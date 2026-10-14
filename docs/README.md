@@ -26,6 +26,7 @@ the way it did, and what was measured to settle it.
 
 - [App pattern](APP-PATTERN.md) — how to build an app, and the bug behind each rule.
 - [UI design](UI-DESIGN.md) — how a screen is laid out: millimetres, touch, spacing, type, shared components.
+- [Shared image decoding](IMAGE-DECODE.md) — PNG pixels, bounded file jobs, alpha and PPA fitting across apps.
 
 ## System
 
@@ -38,6 +39,7 @@ the way it did, and what was measured to settle it.
 Documents about one app each live in [`apps/`](apps/README.md).
 
 - [The apps](apps/README.md) — every app on Home: what it is, and the limitations it states on screen.
+- [Gallery](apps/GALLERY.md) — virtualized thumbnails, swipe viewer, QR visibility and P4 measurements.
 - [Remote ID](apps/REMOTEID.md) — decoding, the aircraft table, and aircraft on the map.
 - [Meshtastic](apps/MESHTASTIC.md) — the LoRa client: radio, presets, crypto, privacy, storage.
 - [NFC](apps/NFC.md) — the ST25R3916 on Flipper Zero's ported stack.

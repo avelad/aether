@@ -7,13 +7,9 @@
  * software decoder would not keep up — and kept in an LRU of decoded RGB565
  * buffers, so panning re-blits rather than re-decodes.
  *
- * PNG tiles are read too, from .png beside .jpg. They are NOT the preferred
- * format and never will be: PNG has no hardware path on this chip, so each one
- * goes through lodepng on the CPU and costs perhaps twenty times a JPEG, which
- * is why the downloader still refuses to fetch them. But refusing to *display*
- * them was a different decision wearing the same justification — plenty of tile
- * sets exist only as PNG, and a card someone filled by hand deserves to draw,
- * slowly, rather than show grey.
+ * PNG tiles on the card use the shared image worker and the same RGB565 LRU.
+ * Reading and decoding them never runs on the UI task. The downloader retains
+ * JPEG as its native P4 hardware-codec format.
  *
  * Attribution: OSM's licence (ODbL) requires crediting contributors whenever
  * OSM-derived tiles are shown, however those tiles reached the card.
@@ -30,7 +26,7 @@
 
 #include "aether_icons.h"
 #include "board.h"
-#include "lvgl_private.h"   /* lv_image_decoder_dsc_t.decoded -- the pixels we want */
+#include "image_decode.h"
 #include "maptile.h"
 #include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
 #include "esp_heap_caps.h"
@@ -93,7 +89,8 @@ typedef struct {
     uint8_t  *pixels;          /* RGB565, TILE_PX square */
     size_t    len;
     uint32_t  used;            /* logical clock for eviction */
-    bool      valid;
+    bool      valid,pending;
+    uint32_t request;
 } tile_t;
 
 EXT_RAM_BSS_ATTR static tile_t   s_cache[CACHE_MAX];
@@ -112,79 +109,41 @@ static tile_t *cache_find(int z, int x, int y)
     return NULL;
 }
 
+static void draw(void);
+static void miss_record(int z,int x,int y);
+static lv_timer_t *s_png_refresh;
+
+static void png_redraw(lv_timer_t *timer)
+{
+    (void)timer;s_png_refresh=NULL;draw();
+}
+
 static tile_t *cache_slot(void)
 {
-    tile_t *victim = &s_cache[0];
-    for (int i = 0; i < CACHE_MAX; i++) {
-        if (!s_cache[i].valid) return &s_cache[i];
-        if (s_cache[i].used < victim->used) victim = &s_cache[i];
+    tile_t *victim=NULL;
+    for(int i=0;i<CACHE_MAX;i++) {
+        if(s_cache[i].pending) continue;
+        if(!s_cache[i].valid) return &s_cache[i];
+        if(!victim || s_cache[i].used<victim->used) victim=&s_cache[i];
     }
-    free(victim->pixels);          /* evict the least recently drawn */
-    victim->pixels = NULL;
-    victim->valid = false;
+    if(victim) {free(victim->pixels);victim->pixels=NULL;victim->valid=false;}
     return victim;
 }
 
-/* Decode a PNG tile to RGB565 on the CPU, through LVGL's lodepng.
- *
- * There is no hardware path for PNG on this chip, so this is as slow as it
- * sounds and is the reason the tile downloader still rejects PNG: filling a
- * card with them over the network would be a trap. Reading one that is already
- * there is a different matter, and the LRU means each tile pays this once.
- *
- * lodepng hands back 8-bit-per-channel pixels; narrowing to RGB565 here keeps
- * every tile in the cache one format wide, whatever it arrived as. */
-static bool png_decode_rgb565(const uint8_t *raw, size_t len, uint8_t **out,
-                              size_t *out_len, uint32_t *w, uint32_t *h)
+static void png_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
 {
-    lv_image_dsc_t src = {0};
-    src.header.magic = LV_IMAGE_HEADER_MAGIC;
-    src.header.cf    = LV_COLOR_FORMAT_RAW;
-    src.data         = raw;
-    src.data_size    = (uint32_t)len;
-
-    lv_image_decoder_dsc_t dsc;
-    if (lv_image_decoder_open(&dsc, &src, NULL) != LV_RESULT_OK) return false;
-
-    const lv_draw_buf_t *db = dsc.decoded;
-    if (!db || !db->data) { lv_image_decoder_close(&dsc); return false; }
-
-    uint32_t iw = db->header.w, ih = db->header.h;
-    uint32_t stride = db->header.stride;
-    lv_color_format_t cf = db->header.cf;
-    uint8_t bpp = (cf == LV_COLOR_FORMAT_ARGB8888 || cf == LV_COLOR_FORMAT_XRGB8888) ? 4
-                : (cf == LV_COLOR_FORMAT_RGB888) ? 3
-                : (cf == LV_COLOR_FORMAT_RGB565) ? 2 : 0;
-    if (bpp == 0 || iw == 0 || ih == 0) { lv_image_decoder_close(&dsc); return false; }
-
-    uint8_t *px = heap_caps_malloc((size_t)iw * ih * 2, MALLOC_CAP_SPIRAM);
-    if (!px) px = malloc((size_t)iw * ih * 2);
-    if (!px) { lv_image_decoder_close(&dsc); return false; }
-
-    for (uint32_t yy = 0; yy < ih; yy++) {
-        const uint8_t *s = db->data + (size_t)yy * stride;
-        uint16_t *d = (uint16_t *)px + (size_t)yy * iw;
-        for (uint32_t xx = 0; xx < iw; xx++) {
-            uint16_t v;
-            if (bpp == 2) {
-                v = (uint16_t)(s[0] | (s[1] << 8));   /* already RGB565 */
-            } else {
-                /* LVGL orders these channels blue, green, red in memory. */
-                v = (uint16_t)(((s[2] & 0xF8) << 8) |
-                               ((s[1] & 0xFC) << 3) |
-                                (s[0] >> 3));
-            }
-            *d++ = v;
-            s += bpp;
-        }
+    tile_t *tile=user;
+    if(tile->request!=request || !tile->pending) return;
+    tile->request=0;tile->pending=false;
+    if(!bitmap->pixels || bitmap->width!=TILE_PX || bitmap->height!=TILE_PX) {
+        miss_record(tile->z,tile->x,tile->y);
+    } else {
+        tile->pixels=bitmap->pixels;tile->len=bitmap->bytes;
+        tile->used=++s_clock;tile->valid=true;memset(bitmap,0,sizeof *bitmap);
     }
-
-    lv_image_decoder_close(&dsc);
-    *out = px;
-    if (out_len) *out_len = (size_t)iw * ih * 2;
-    if (w) *w = iw;
-    if (h) *h = ih;
-    return true;
+    /* A batch of ready tiles asks for one redraw, rather than repainting the
+     * full map once per callback inside the shared completion timer. */
+    if(!s_png_refresh) {s_png_refresh=lv_timer_create(png_redraw,20,NULL);lv_timer_set_repeat_count(s_png_refresh,1);}
 }
 
 /* --- tiles the card does NOT have ---------------------------------------
@@ -241,6 +200,8 @@ static tile_t *tile_get(int z, int x, int y)
 {
     tile_t *hit = cache_find(z, x, y);
     if (hit) return hit;
+    for(int i=0;i<CACHE_MAX;i++)
+        if(s_cache[i].pending && s_cache[i].z==z && s_cache[i].x==x && s_cache[i].y==y) return NULL;
     if (miss_known(z, x, y)) return NULL;
 
     /* JPEG first — it is the format the hardware decoder eats and the only one
@@ -270,12 +231,25 @@ static tile_t *tile_get(int z, int x, int y)
         if (bw != TILE_PX || bh != TILE_PX) { free(px); return NULL; }
 
         tile_t *slot = cache_slot();
+        if(!slot) {free(px);return NULL;}
         slot->z = 0; slot->x = 0; slot->y = 0;
         slot->pixels = px;
         slot->len = px_len;
         slot->used = ++s_clock;
         slot->valid = true;
         return slot;
+    }
+
+    if(is_png) {
+        fclose(f);
+        tile_t *tile=cache_slot();
+        if(!tile) return NULL;
+        *tile=(tile_t){.z=z,.x=x,.y=y,.pending=true};
+        image_file_options_t options={.encoded_limit=512*1024,.png_format=IMAGE_DECODE_RGB565,
+            .source_width=TILE_PX,.source_height=TILE_PX,.background_rgb=0};
+        tile->request=image_decode_submit(path,&options,png_ready,tile);
+        if(!tile->request) tile->pending=false;
+        return NULL;
     }
 
     fseek(f, 0, SEEK_END);
@@ -298,14 +272,13 @@ static tile_t *tile_get(int z, int x, int y)
     uint8_t *px = NULL;
     size_t px_len = 0;
     uint32_t w = 0, h = 0;
-    bool ok = (got == (size_t)len) &&
-              (is_png ? png_decode_rgb565(raw, got, &px, &px_len, &w, &h)
-                      : board_jpeg_decode_rgb565(raw, got, &px, &px_len, &w, &h));
+    bool ok=(got==(size_t)len)&&board_jpeg_decode_rgb565(raw,got,&px,&px_len,&w,&h);
     free(raw);
     if (!ok) { miss_record(z, x, y); return NULL; }
     if (w != TILE_PX || h != TILE_PX) { free(px); miss_record(z, x, y); return NULL; }
 
     tile_t *slot = cache_slot();
+    if(!slot) {free(px);return NULL;}
     slot->z = z; slot->x = x; slot->y = y;
     slot->pixels = px;
     slot->len = px_len;
@@ -316,7 +289,9 @@ static tile_t *tile_get(int z, int x, int y)
 
 static void cache_clear(void)
 {
+    if(s_png_refresh) {lv_timer_delete(s_png_refresh);s_png_refresh=NULL;}
     for (int i = 0; i < CACHE_MAX; i++) {
+        image_decode_cancel(s_cache[i].request);s_cache[i].request=0;s_cache[i].pending=false;
         free(s_cache[i].pixels);
         s_cache[i].pixels = NULL;
         s_cache[i].valid = false;
@@ -1437,6 +1412,13 @@ static void draw(void)
      * long drag queueing screenful after screenful of ground already gone past
      * -- all of it still fetched, ahead of what the map was showing. */
     svc_tiles_retain_view(s_zoom, tx0, ty0, tx1, ty1);
+    int world=1<<s_zoom,first=((tx0%world)+world)%world;
+    for(int i=0;i<CACHE_MAX;i++) if(s_cache[i].pending) {
+        tile_t *tile=&s_cache[i];
+        bool covered=tile->z==s_zoom && tile->y>=ty0 && tile->y<=ty1 &&
+            ((tile->x-first+world)%world)<tx1-tx0+1;
+        if(!covered) {image_decode_cancel(tile->request);memset(tile,0,sizeof *tile);}
+    }
 
     int slot = 0;
     int missing = 0;
@@ -1511,7 +1493,10 @@ static void draw(void)
 
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
+    int png_pending=0;
+    for(int i=0;i<CACHE_MAX;i++) if(s_cache[i].pending) png_pending++;
     if (missing > 0 && ts.pending > 0) lv_label_set_text_fmt(s_hint, "%s %d", T(M_FETCHING), ts.pending);
+    else if (missing > 0 && png_pending > 0) lv_label_set_text(s_hint, T(M_LOADING));
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
     /* GNSS state belongs to its chip, never a second copy in the tile hint. */
     /* The first-use hint: brief, and only while there is nothing to tap. */

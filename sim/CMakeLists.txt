@@ -70,6 +70,7 @@ file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
 file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)
 file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
 file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
+                   ${ROOT}/components/image_decode/*.c
                    ${ROOT}/components/codes/*.c
                    ${ROOT}/components/cal_dates/*.c
                    ${ROOT}/components/alarm_sched/*.c
@@ -156,9 +157,11 @@ if(APPLE)
         COMPILE_FLAGS "-fobjc-arc")
 endif()
 find_package(CURL REQUIRED)
+find_package(ZLIB REQUIRED)
 # The tile fetcher is real here, so it needs a real HTTP client. macOS ships
 # libcurl with TLS; the device uses esp_http_client and its own bundle.
 target_link_libraries(aether_sim PRIVATE CURL::libcurl)
+target_link_libraries(aether_sim PRIVATE ZLIB::ZLIB)
 
 add_dependencies(aether_sim lvconf)
 

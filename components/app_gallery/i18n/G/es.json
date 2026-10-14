@@ -1,8 +1,18 @@
 {
+  "G_CAMERA_FOLDER": "Cámara",
+  "G_CANCEL": "Cancelar",
+  "G_CARD": "microSD",
+  "G_CLOSE": "Cerrar",
   "G_CODE_FOUND": "Código detectado",
   "G_DELETE": "Borrar",
+  "G_DELETEFAIL": "No se pudo borrar la imagen",
+  "G_DELETE_QUESTION": "¿Borrar esta imagen?",
   "G_EMPTY": "Sin imágenes",
+  "G_INFO": "Información",
   "G_LOADFAIL": "No se puede mostrar esta imagen",
+  "G_LOADING": "Cargando…",
   "G_NAME": "Galería",
-  "G_NOSD": "microSD no montada"
+  "G_READFAIL": "No se pudo leer esta carpeta",
+  "G_SORT_NAME": "Nombre",
+  "G_SORT_RECENT": "Más recientes"
 }

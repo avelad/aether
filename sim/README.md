@@ -54,6 +54,24 @@ data set resets the scroll position. `test/ui/run.sh` runs it automatically.
 ./sim/build/aether_sim --test-os-list
 ```
 
+`python3 test/host/run_gallery.py --shots /tmp/aether-gallery-shots` runs the
+Gallery's actual workers and widgets on both panels, in portrait and landscape.
+It checks thumbnail virtualization with 5,000 images, filename taps, horizontal
+swipes, vertical gesture isolation, QR visibility, transparent QR pixels,
+metadata, live rotation, deletion confirmation and rapid close/reopen. Known
+PNG vectors independently cover all five filters, split IDAT, palette and
+one-bit row padding, 16-bit transparency and corrupt data. Viewer and More
+fonts are checked in all six languages. Each run uses a temporary card, store
+and NVS; captures remain outside the repository. `test/ui/run.sh` runs it too.
+P4 ROM DEFLATE, JPEG/PPA performance and real memory pressure need the device;
+the host substitutes zlib and the existing board stubs.
+
+The runner also executes `--test-images` against the real Files, Music and Maps
+clients of `image_decode`: native fitted previews and rotation, folder and
+embedded MP3 PNG covers with preserved alpha, and a complete offline PNG tile
+viewport. It checks the 32-request bound, UI-thread completion and cancellation
+of queued/active jobs. `--suite gallery` or `--suite images` selects one harness.
+
 `--test-calculator` drives the calculator's real button callbacks in portrait and
 landscape. It checks consecutive digits, decimals, backspace, sign, result
 continuation, implicit multiplication and scientific exponents. It also checks

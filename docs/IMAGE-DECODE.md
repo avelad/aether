@@ -1,0 +1,89 @@
+# Shared image decoding
+
+`components/image_decode` owns PNG decoding for Gallery, Files, Music and Maps.
+It does not replace LVGL's global image decoder: the apps submit background
+work and present decoded pixels, so decoding cannot be triggered by drawing an
+encoded PNG on the UI task.
+
+## Pixel contract
+
+`image_decode_png()` takes bounded encoded bytes and returns an owned bitmap.
+RGB565 composites transparency over a caller-selected `0xRRGGBB` background;
+ARGB8888 preserves straight alpha in LVGL's B, G, R, A memory order. There is
+no mutable decoder state shared between calls, and no widget/cache access.
+Call it after LVGL initialization, from a background task.
+
+The non-interlaced path uses the P4's ROM DEFLATE engine, a 32 KiB dictionary,
+two scanlines and an RGBA conversion row. Bundled LodePNG parses color metadata
+and converts a row; byte unfiltering supports all five filters. This avoids
+full inflated and full RGBA intermediates when the output is RGB565. It checks
+chunk CRCs, IDAT ordering, the zlib checksum and exact row counts, and supports
+1–16-bit samples, palettes and tRNS. Adam7 uses bundled LodePNG's full-image
+fallback, limited to 8-bit channels and subject to greater allocation pressure.
+
+Inputs are capped at 4 MiB, dimensions at 65,535 per axis and decoded
+RGBA-equivalent pixels at 12 MiB. Invalid/unsupported data or allocation
+failure returns an empty bitmap. The host substitutes zlib; the row parser,
+unfiltering and pixel conversion remain the production code.
+
+## Files, fitting and completion
+
+`image_decode_file()` reads a file or an embedded-image offset/length on a
+worker. Clients can lower the encoded-size bound and require maximum source
+dimensions. Music supplies static candidate filenames for album art, so lookup
+and decoding both happen on the worker. JPEG goes through the existing board
+hardware codec and its software fallback and returns RGB565.
+
+Fitting produces native-size pixels for the requested aspect-ratio box, up to
+1232 px per axis. A private PPA SRM client supports RGB565 and straight
+ARGB8888; the output buffer and allocation size satisfy the P4's alignment
+requirement. Reductions below 1/16 use two passes. A refused transform uses a
+yielding nearest-neighbour fallback on the worker. The UI draws fitted previews
+and covers at scale 256. Maps keeps its existing zoom-zero presentation scale.
+
+`image_decode_submit()` and `image_decode_cancel()` belong to the UI task.
+A single priority-2 worker on core 1 processes a FIFO of at most 32 outstanding
+requests; the thirty-third is rejected. Static queue state lives in PSRAM.
+There is no allocation of encoded pixels in a queued request. An idle worker
+exits after 200 ms, releasing its 12,288-byte stack; a later submission restarts
+it. The 40 ms LVGL completion timer pauses when there are no requests.
+
+Completion runs on that timer, after the worker publishes an owned bitmap.
+The callback may move it and clear the result; otherwise the service frees it.
+Cancellation suppresses callbacks for queued, ready and active requests. An
+active decoder finishes, discards its stale result, then processes the next
+request. Unique IDs prevent a reused slot from publishing an old result.
+
+## App responsibilities
+
+| App | Shared path | Ownership retained by the app |
+|---|---|---|
+| Gallery | Synchronous PNG API on its image worker, RGB565 on white | Directory jobs, JPEG/PPA board path, virtual thumbnails, image epochs and QR analysis |
+| Files | Asynchronous JPEG/PNG preview fitted to its stage, RGB565 on dark background | Preview descriptor and buffer, resize coalescing and close cancellation |
+| Music | Asynchronous folder/APIC art fitted to the cover box, PNG ARGB8888 | Track identity, placeholder, cover descriptor and replacement cancellation |
+| Maps | Asynchronous 256 × 256 card PNG tiles, RGB565 on black | LRU and viewport, pending-tile cancellation, one redraw for a batch; existing JPEG path |
+
+Widgets and LVGL image-cache operations always remain on the UI task.
+Closing a view detaches its images and frees its retained buffers; active jobs
+may take longer to release their private temporary allocations.
+
+## Verification
+
+`python3 test/host/run_gallery.py` creates isolated cards and settings for both
+shipping panels. Known-answer vectors check RGB565 mattes, BGRA straight alpha,
+PNG filters, packed rows, 16-bit transparency, split IDAT and Adam7. Consumer
+checks use real Files previews and live rotation, folder and APIC Music art,
+complete offline Maps PNG viewports, queue bounds, UI-thread completion and
+rapid close/reopen. The same harness runs under AddressSanitizer.
+
+Device measurements and their scope live in [Gallery](apps/GALLERY.md).
+Simulator layout and pixel tests do not establish P4 timing or allocation
+behavior; ROM DEFLATE and PPA require the board.
+
+On V1 AMOLED, 2026-10-14, an independent four-quadrant 128 × 128 RGBA PNG
+decoded and fitted to 320 × 320 in 26.3 ms as RGB565 and 21.9 ms as ARGB8888.
+Known red pixels and the transparent quadrant/matte were correct; both fits
+completed on the PPA with zero rejected transforms. These two memory tests
+exclude file I/O and do not establish album-loading latency or audio continuity.
+The temporary probe performed no SD or NVS writes and was removed for the
+final firmware.

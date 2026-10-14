@@ -67,7 +67,8 @@ drawn on top of it.
 
 **What it does**
 - Pans and zooms over `{z}/{x}/{y}` JPEG tiles, decoded on the P4's hardware JPEG
-  decoder into an LRU of decoded tiles; PNG tiles are drawn too, in software.
+  decoder into an LRU of decoded tiles. Card PNG tiles use the shared
+  background decoder, with viewport cancellation and batched redraws.
 - Downloads missing tiles when there is a network (Wadamesh by default, or a
   custom URL template), serving the tile on screen first and saving it to the
   microSD for offline use. Settings › Maps manages the source and the cache,
@@ -175,20 +176,20 @@ What the GNSS receiver is doing.
 ## Gallery
 
 **What it does**
-- Lists JPEG and PNG images from `/sdcard/DCIM` (the card root if it has none),
-  full screen with previous/next, and deletes.
-- Reads **QR codes** in the image being shown and offers them in a banner. A
-  JPEG or PNG is decoded once when it opens, to RGB565 (so LVGL's disabled
-  image cache never makes it decode again on each redraw); a PNG's scan reads
-  a grey made in the same pass, with transparency flattened onto white (black
-  modules on a transparent background are the usual export) and a quiet zone
-  for codes cropped to their edge.
-- A PNG with transparency is drawn over the viewer's black stage, so a black
-  QR on a transparent background shows as black on black; the banner still
-  finds it.
+- Browses JPEG/PNG files and folders in a thumbnail mosaic, starting at
+  `/sdcard/DCIM` (the card root if it has none), sorted by name or recency.
+- Shows a fitted picture with adjacent thumbnails, below in portrait and
+  beside it in landscape. Swipe horizontally to change pictures.
+- Reads **QR codes** in the current image. The QR action appears only after a
+  positive result; it stays hidden during analysis and when there is no code.
+  Transparent black QR exports are displayed and scanned over white.
+- More (`…`) provides file information and deletion with confirmation. Image
+  decoding, fitting, directory reads and QR analysis run outside the UI task,
+  with a bounded thumbnail cache. See [Gallery](GALLERY.md) for the design,
+  allocation limits and V1 measurements.
 
 **What it does not do**
-- Edit, rotate, zoom, albums, or video.
+- Edit, rotate the image, zoom, indexed albums, or video.
 
 **Needs** microSD (`needs_sd`). All boards.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
@@ -387,6 +388,9 @@ the screen may be off or locked, the device may not be.
 - Plays **WAV and MP3** from the card (Helix decoder), with ID3v1/v2 titles,
   artists and albums.
 - Folder browser, queue, shuffle, repeat all / one.
+- JPEG/PNG folder covers and embedded MP3 art load and fit in the shared
+  background worker. PNG transparency is retained; changing track or closing
+  the player cancels obsolete covers.
 - Keeps playing while you use other apps; a now-playing bar follows you across
   the OS and on the lock screen. A notification tone never interrupts a track.
 
@@ -417,6 +421,8 @@ only (ES8311).
 **What it does**
 - Browses the card, with Back going up a folder.
 - Previews text and images, shows sizes, and deletes.
+- JPEG/PNG previews load and fit in the shared background worker. Rotation
+  requests a new native-size bitmap; closing cancels a pending preview.
 
 **What it does not do**
 - Rename, move, copy, or create folders; open other file types.

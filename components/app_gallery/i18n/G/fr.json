@@ -1,8 +1,18 @@
 {
+  "G_CAMERA_FOLDER": "Appareil photo",
+  "G_CANCEL": "Annuler",
+  "G_CARD": "microSD",
+  "G_CLOSE": "Fermer",
   "G_CODE_FOUND": "Code détecté",
   "G_DELETE": "Supprimer",
+  "G_DELETEFAIL": "Impossible de supprimer l’image",
+  "G_DELETE_QUESTION": "Supprimer cette image ?",
   "G_EMPTY": "Aucune image",
+  "G_INFO": "Informations",
   "G_LOADFAIL": "Impossible d'afficher cette image",
+  "G_LOADING": "Chargement…",
   "G_NAME": "Galerie",
-  "G_NOSD": "microSD non montée"
+  "G_READFAIL": "Impossible de lire ce dossier",
+  "G_SORT_NAME": "Nom",
+  "G_SORT_RECENT": "Plus récentes"
 }

@@ -18,6 +18,8 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "image_decode.h"
+#include "lvgl_private.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -39,9 +41,6 @@
 /* A FAT long name, not a guess. 64 truncated a real album folder and
  * left this app browsing a directory that does not exist. */
 #define NAME_LEN    OS_DIR_NAME_MAX
-/* TAG is the log tag; TAG_LEN below is an ID3 tag field, unrelated. */
-static const char *TAG = "app_music";
-
 #define TAG_LEN     64
 #define PATHBUF     256
 #define CHUNK       4096
@@ -1266,153 +1265,6 @@ static uint8_t       *s_art_buf;
 static lv_image_dsc_t s_art_dsc;
 static int            s_art_shown = -1;
 
-/* Dimensions straight from the encoded bytes: LVGL needs w/h in the descriptor
- * before its decoder opens an in-memory (VARIABLE) image. */
-static bool image_size(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
-{
-    if (n > 24 && d[0] == 0x89 && memcmp(d + 1, "PNG", 3) == 0) {
-        *w = be32(d + 16);
-        *h = be32(d + 20);
-        return *w && *h;
-    }
-    if (n > 4 && d[0] == 0xFF && d[1] == 0xD8) {          /* JPEG: walk to a SOFn */
-        size_t i = 2;
-        while (i + 9 < n) {
-            if (d[i] != 0xFF) { i++; continue; }
-            uint8_t m = d[i + 1];
-            if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
-            uint32_t seg = ((uint32_t)d[i + 2] << 8) | d[i + 3];
-            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
-                *h = ((uint32_t)d[i + 5] << 8) | d[i + 6];
-                *w = ((uint32_t)d[i + 7] << 8) | d[i + 8];
-                return *w && *h;
-            }
-            if (seg < 2) break;
-            i += 2 + seg;
-        }
-    }
-    return false;
-}
-
-static void free_art(void)
-{
-    if (s_art_buf) { free(s_art_buf); s_art_buf = NULL; }
-    memset(&s_art_dsc, 0, sizeof(s_art_dsc));
-}
-
-/* A cover sitting next to the music, for the many files that carry no APIC.
- *
- * Ripped libraries overwhelmingly put the sleeve in the album folder rather
- * than inside every track, so without this most real collections show the same
- * grey placeholder however much art they actually have. Returns the file's
- * length, and leaves the path in `out`. */
-static size_t folder_art(char *out, size_t cap)
-{
-    static const char *const NAMES[] = {
-        "cover.jpg", "folder.jpg", "album.jpg", "front.jpg",
-        "cover.jpeg", "Cover.jpg", "Folder.jpg", "AlbumArt.jpg",
-        "cover.png", "folder.png",
-    };
-    for (unsigned i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
-        struct stat st;
-        snprintf(out, cap, "%s/%s", s_pl_dir, NAMES[i]);
-        if (stat(out, &st) == 0 && S_ISREG(st.st_mode) &&
-            st.st_size > 0 && st.st_size <= ART_MAX)
-            return (size_t)st.st_size;
-    }
-    out[0] = '\0';
-    return 0;
-}
-
-static bool load_art(const track_t *t)
-{
-    free_art();
-
-    char path[PATHBUF + NAME_LEN];
-    long   off = 0;
-    size_t want = 0;
-
-    if (t->is_mp3 && t->art_len && t->art_len <= ART_MAX) {
-        snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t->file);
-        off = (long)t->art_off;
-        want = t->art_len;
-    } else {
-        /* Embedded art wins when it exists: it is the art for THIS track, and a
-         * folder cover is only ever right for the album as a whole. */
-        want = folder_art(path, sizeof(path));
-        if (!want) { ESP_LOGD(TAG, "art: none (no APIC, no folder cover)"); return false; }
-    }
-
-    FILE *f = fopen(path, "rb");
-    if (!f) { ESP_LOGW(TAG, "art: open failed, %s", path); return false; }
-
-    s_art_buf = heap_caps_malloc(want, MALLOC_CAP_SPIRAM);
-    if (!s_art_buf) s_art_buf = heap_caps_malloc(want, MALLOC_CAP_DEFAULT);
-    if (!s_art_buf) {
-        ESP_LOGW(TAG, "art: no room for %u bytes", (unsigned)want);
-        fclose(f); return false;
-    }
-
-    fseek(f, off, SEEK_SET);
-    size_t got = fread(s_art_buf, 1, want, f);
-    fclose(f);
-
-    uint32_t w = 0, h = 0;
-    if (got != want || !image_size(s_art_buf, got, &w, &h)) {
-        ESP_LOGW(TAG, "art: read %u/%u, size %s", (unsigned)got, (unsigned)want,
-                 got == want ? "unreadable" : "short");
-        free_art(); return false;
-    }
-
-    /* Decode JPEG here rather than handing LVGL the encoded bytes.
-     *
-     * A cover is almost never 140 px, so it is drawn scaled -- and a scaled
-     * LV_COLOR_FORMAT_RAW image is a trap. LVGL's TJPGD decoder works in areas,
-     * not whole frames, so the transform asks it for a strip, then another, and
-     * the JPEG is decoded again for each one. It does not deadlock; it simply
-     * never finishes a frame, and the whole UI stops with the draw lock held.
-     * Opening a track with cover art hung the device, and the first symptom was
-     * the simulator having to be killed.
-     *
-     * board_jpeg_decode_rgb565() is the decoder Maps already leans on: hardware
-     * on the P4, TJPGD on the host. One decode, one bitmap, and the scale is
-     * then an ordinary transform over real pixels.
-     *
-     * PNG stays encoded on purpose -- LODEPNG decodes a whole frame at once, so
-     * it has never had this problem. */
-    if (s_art_buf[0] == 0xFF && s_art_buf[1] == 0xD8) {
-        uint8_t *px = NULL;
-        size_t   px_len = 0;
-        uint32_t dw = 0, dh = 0;
-        if (!board_jpeg_decode_rgb565(s_art_buf, got, &px, &px_len, &dw, &dh) || !px) {
-            ESP_LOGW(TAG, "art: jpeg decode failed, %ux%u, %u bytes",
-                     (unsigned)w, (unsigned)h, (unsigned)got);
-            free_art();
-            return false;
-        }
-        free(s_art_buf);
-        s_art_buf = px;
-        w = dw;
-        h = dh;
-        s_art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-        s_art_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-        s_art_dsc.header.w = (uint16_t)w;
-        s_art_dsc.header.h = (uint16_t)h;
-        s_art_dsc.header.stride = (uint32_t)w * 2;
-        s_art_dsc.data = s_art_buf;
-        s_art_dsc.data_size = (uint32_t)px_len;
-        return true;
-    }
-
-    s_art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    s_art_dsc.header.cf = LV_COLOR_FORMAT_RAW;   /* encoded; the decoder sniffs it */
-    s_art_dsc.header.w = (uint16_t)w;
-    s_art_dsc.header.h = (uint16_t)h;
-    s_art_dsc.data = s_art_buf;
-    s_art_dsc.data_size = got;
-    return true;
-}
-
 static lv_obj_t   *s_art_img;
 static lv_obj_t   *s_art_note;
 static lv_obj_t   *s_art_box;      /* the square the cover is drawn into */
@@ -1431,6 +1283,59 @@ static lv_obj_t   *s_elapsed;
 static lv_obj_t   *s_total;
 static lv_obj_t   *s_playbtn;
 static lv_timer_t *s_ui_timer;
+
+static uint32_t s_art_request;
+static lv_timer_t *s_art_resize;
+static void refresh_art(void);
+
+static void free_art(void)
+{
+    image_decode_cancel(s_art_request);s_art_request=0;
+    if(s_art_img) {lv_image_set_src(s_art_img,NULL);lv_obj_set_hidden(s_art_img,true);}
+    lv_image_cache_drop(&s_art_dsc);
+    free(s_art_buf);s_art_buf=NULL;memset(&s_art_dsc,0,sizeof s_art_dsc);
+}
+
+static const char *const ART_NAMES[]={
+    "cover.jpg","folder.jpg","album.jpg","front.jpg","cover.jpeg",
+    "Cover.jpg","Folder.jpg","AlbumArt.jpg","cover.png","folder.png",
+};
+
+static void art_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
+{
+    (void)user;
+    if(request!=s_art_request || !s_art_img) return;
+    s_art_request=0;
+    if(!bitmap->pixels) return;
+    s_art_buf=bitmap->pixels;
+    s_art_dsc.header.magic=LV_IMAGE_HEADER_MAGIC;
+    s_art_dsc.header.cf=bitmap->format==IMAGE_DECODE_RGB565?LV_COLOR_FORMAT_RGB565:LV_COLOR_FORMAT_ARGB8888;
+    s_art_dsc.header.w=bitmap->width;s_art_dsc.header.h=bitmap->height;
+    s_art_dsc.header.stride=bitmap->stride;s_art_dsc.data=s_art_buf;s_art_dsc.data_size=bitmap->bytes;
+    memset(bitmap,0,sizeof *bitmap);
+    lv_image_set_scale(s_art_img,256);lv_image_set_src(s_art_img,&s_art_dsc);lv_obj_center(s_art_img);
+    lv_obj_set_hidden(s_art_img,false);lv_obj_set_hidden(s_art_note,true);
+}
+
+static image_file_options_t art_options(void)
+{
+    return (image_file_options_t){.encoded_limit=ART_MAX,.png_format=IMAGE_DECODE_ARGB8888,
+        .fit_width=(uint32_t)s_art_side,.fit_height=(uint32_t)s_art_side,.upscale=true};
+}
+
+static bool load_art(const track_t *track)
+{
+    if(track->is_mp3&&track->art_len&&track->art_len<=ART_MAX) {
+        char path[PATHBUF+NAME_LEN];snprintf(path,sizeof path,"%s/%s",s_pl_dir,track->file);
+        image_file_options_t options=art_options();options.offset=track->art_off;options.length=track->art_len;
+        s_art_request=image_decode_submit(path,&options,art_ready,NULL);
+        return s_art_request!=0;
+    }
+    image_file_options_t options=art_options();
+    options.alternate_names=ART_NAMES;options.alternate_count=sizeof ART_NAMES/sizeof ART_NAMES[0];
+    s_art_request=image_decode_submit(s_pl_dir,&options,art_ready,NULL);
+    return s_art_request!=0;
+}
 
 /* THE TRACK CAN CHANGE WITH NOBODY WATCHING.
  *
@@ -1452,18 +1357,15 @@ static void mmss(uint32_t sec, char *out, size_t n)
     snprintf(out, n, "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
 }
 
-/* Swap the cover when the track changes (runs in the LVGL timer, so it is safe
- * to touch widgets here). */
-/* Scale the cover to the square it is in. Called both when the track changes
- * and when the square does, because rotating the device changes the second
- * without touching the first. */
+/* Keep the fitted cover centered; new pixels are requested after a resize. */
 static void fit_art(void)
 {
-    if (!s_art_img || !s_art_dsc.data || s_art_side <= 0) return;
-    uint32_t big = s_art_dsc.header.w > s_art_dsc.header.h ? s_art_dsc.header.w
-                                                          : s_art_dsc.header.h;
-    uint32_t zoom = big ? (256u * (uint32_t)s_art_side) / big : 256u;
-    lv_image_set_scale(s_art_img, zoom ? zoom : 1);
+    if(s_art_img) {lv_image_set_scale(s_art_img,256);lv_obj_center(s_art_img);}
+}
+
+static void art_resize_later(lv_timer_t *timer)
+{
+    (void)timer;s_art_resize=NULL;s_art_shown=-1;refresh_art();
 }
 
 /* The cover takes every pixel it can, and which dimension binds depends on how
@@ -1506,6 +1408,7 @@ static void relayout(lv_obj_t *root)
         s_art_side = side;
         lv_obj_set_size(s_art_box, side, side);
         fit_art();
+        if(!s_art_resize) {s_art_resize=lv_timer_create(art_resize_later,0,NULL);lv_timer_set_repeat_count(s_art_resize,1);}
     }
     lv_obj_set_width(s_info, wide ? LV_SIZE_CONTENT : LV_PCT(100));
     /* Grows either way: across in a row, down in a column. A square cover
@@ -1533,15 +1436,9 @@ static void refresh_art(void)
     if (have) cur = s_pl[ti];
     pl_unlock();
 
-    if (have && load_art(&cur)) {
-        lv_image_set_src(s_art_img, &s_art_dsc);
-        fit_art();
-        lv_obj_set_hidden(s_art_img, false);
-        lv_obj_set_hidden(s_art_note, true);
-    } else {
-        lv_obj_set_hidden(s_art_img, true);
-        lv_obj_set_hidden(s_art_note, false);
-    }
+    free_art();
+    lv_obj_set_hidden(s_art_note,false);
+    if(have && s_art_side>0) load_art(&cur);
 }
 
 /* Write only when it changed.
@@ -1980,6 +1877,7 @@ static void now_playing(lv_obj_t *root)
 
 static void now_playing_destroy(void)
 {
+    if(s_art_resize) {lv_timer_delete(s_art_resize);s_art_resize=NULL;}
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
     free_art();
     s_art_shown = -1;

@@ -186,6 +186,7 @@ aether/
 │   ├── svc_*/             background services (svc_scan, svc_mesh, svc_gnss, svc_net,
 │   │                      svc_tiles, svc_alarms, svc_calendar, svc_trackers, svc_motion, …)
 │   ├── app_*/             the apps (26 plus the launcher)
+│   ├── image_decode/      shared background PNG/file decoding and PPA fitting (IMAGE-DECODE.md)
 │   ├── meshtastic/        protocol stack: header, crypto, protobuf subset, router, NodeDB (§9)
 │   ├── rid_link/          the co-processor link protocol, shared with coproc/firmware
 │   ├── odid/              vendored libopendroneid + container unwrappers

@@ -14,6 +14,8 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "image_decode.h"
+#include "lvgl_private.h"
 #include "os_dirwalk.h"
 #include "os_text.h"
 #include "os_core.h"
@@ -67,6 +69,11 @@ static void populate_list(void);
 #define IMG_CAP (4 * 1024 * 1024)
 static uint8_t       *s_imgbuf;
 static lv_image_dsc_t s_imgdsc;
+static lv_obj_t *s_img_obj, *s_img_stage, *s_img_error;
+static lv_timer_t *s_img_resize;
+static uint32_t s_img_request;
+static int32_t s_img_width,s_img_height;
+
 
 static bool is_image(const char *path)
 {
@@ -74,36 +81,6 @@ static bool is_image(const char *path)
     if (!dot) return false;
     return strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0 ||
            strcasecmp(dot, ".png") == 0;
-}
-
-/* Dimensions straight out of the header -- LVGL needs them before it will
- * decode, and reading them is cheaper than a decode we might throw away. */
-static bool image_dims(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
-{
-    if (n > 24 && d[0] == 0x89 && memcmp(d + 1, "PNG", 3) == 0) {
-        *w = ((uint32_t)d[16] << 24) | ((uint32_t)d[17] << 16) |
-             ((uint32_t)d[18] << 8) | d[19];
-        *h = ((uint32_t)d[20] << 24) | ((uint32_t)d[21] << 16) |
-             ((uint32_t)d[22] << 8) | d[23];
-        return *w && *h;
-    }
-    if (n > 4 && d[0] == 0xFF && d[1] == 0xD8) {
-        size_t i = 2;
-        while (i + 9 < n) {
-            if (d[i] != 0xFF) { i++; continue; }
-            uint8_t m = d[i + 1];
-            if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
-            uint32_t seg = ((uint32_t)d[i + 2] << 8) | d[i + 3];
-            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
-                *h = ((uint32_t)d[i + 5] << 8) | d[i + 6];
-                *w = ((uint32_t)d[i + 7] << 8) | d[i + 8];
-                return *w && *h;
-            }
-            if (seg < 2) break;
-            i += 2 + seg;
-        }
-    }
-    return false;
 }
 
 /* --- helpers --- */
@@ -120,8 +97,14 @@ static bool looks_binary(const char *buf, size_t n)
 
 static void detail_destroy(void)
 {
-    free(s_imgbuf);
-    s_imgbuf = NULL;
+    image_decode_cancel(s_img_request);s_img_request=0;
+    if(s_img_resize) {lv_timer_delete(s_img_resize);s_img_resize=NULL;}
+    if(s_img_obj) lv_image_set_src(s_img_obj,NULL);
+    lv_image_cache_drop(&s_imgdsc);
+    free(s_imgbuf);s_imgbuf=NULL;
+    memset(&s_imgdsc,0,sizeof s_imgdsc);
+    s_img_obj=s_img_stage=s_img_error=NULL;
+    s_img_width=s_img_height=0;
 }
 
 static void delete_cb(lv_event_t *e)
@@ -135,32 +118,52 @@ static void delete_cb(lv_event_t *e)
     os_view_pop();
 }
 
-/* Scale the preview to fit its stage, whenever the stage settles.
- *
- * `e` is NULL for the initial call, so the objects come from statics rather
- * than from the event -- the same handler serves both and cannot disagree
- * with itself. */
-static lv_obj_t *s_img_obj, *s_img_stage;
+/* The stage owns only native-size decoded pixels. File reads, PNG/JPEG decode
+ * and fitting belong to the shared worker; rotation replaces a pending job. */
 
-static void fit_image_cb(lv_event_t *e)
+static void preview_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
 {
-    if (e != NULL) {
-        s_img_stage = lv_event_get_target(e);
-        s_img_obj = (lv_obj_t *)lv_event_get_user_data(e);
+    (void)user;
+    if(request!=s_img_request || !s_img_obj) return;
+    s_img_request=0;
+    if(!bitmap->pixels) {lv_obj_set_hidden(s_img_error,false);return;}
+    s_imgbuf=bitmap->pixels;
+    memset(&s_imgdsc,0,sizeof s_imgdsc);
+    s_imgdsc.header.magic=LV_IMAGE_HEADER_MAGIC;
+    s_imgdsc.header.cf=LV_COLOR_FORMAT_RGB565;
+    s_imgdsc.header.w=bitmap->width;s_imgdsc.header.h=bitmap->height;
+    s_imgdsc.header.stride=bitmap->stride;
+    s_imgdsc.data=s_imgbuf;s_imgdsc.data_size=bitmap->bytes;
+    memset(bitmap,0,sizeof *bitmap);
+    lv_image_set_src(s_img_obj,&s_imgdsc);lv_obj_center(s_img_obj);
+    lv_obj_set_hidden(s_img_obj,false);lv_obj_set_hidden(s_img_error,true);
+}
+
+static void preview_request(lv_timer_t *timer)
+{
+    (void)timer;s_img_resize=NULL;
+    if(!s_img_obj || !s_img_stage) return;
+    lv_obj_update_layout(s_img_stage);
+    int32_t width=lv_obj_get_content_width(s_img_stage),height=lv_obj_get_content_height(s_img_stage);
+    if(width<=0||height<=0||(width==s_img_width&&height==s_img_height)) return;
+    s_img_width=width;s_img_height=height;
+    image_decode_cancel(s_img_request);s_img_request=0;
+    lv_image_set_src(s_img_obj,NULL);lv_obj_set_hidden(s_img_obj,true);
+    lv_image_cache_drop(&s_imgdsc);free(s_imgbuf);s_imgbuf=NULL;
+    lv_obj_set_hidden(s_img_error,true);
+    image_file_options_t options={.encoded_limit=IMG_CAP,.png_format=IMAGE_DECODE_RGB565,
+        .background_rgb=0x0b0e12,.fit_width=width,.fit_height=height};
+    s_img_request=image_decode_submit(s_file,&options,preview_ready,NULL);
+    if(!s_img_request) lv_obj_set_hidden(s_img_error,false);
+}
+
+static void fit_image_cb(lv_event_t *event)
+{
+    if(event && lv_event_get_target(event)!=s_img_stage) return;
+    if(!s_img_resize) {
+        s_img_resize=lv_timer_create(preview_request,0,NULL);
+        lv_timer_set_repeat_count(s_img_resize,1);
     }
-    if (s_img_obj == NULL || s_img_stage == NULL) return;
-    if (!lv_obj_is_in_widget_tree(s_img_obj) || !lv_obj_is_in_widget_tree(s_img_stage)) return;
-
-    const int32_t vw = lv_obj_get_content_width(s_img_stage);
-    const int32_t vh = lv_obj_get_content_height(s_img_stage);
-    const uint32_t iw = s_imgdsc.header.w, ih = s_imgdsc.header.h;
-    if (vw <= 0 || vh <= 0 || iw == 0 || ih == 0) return;
-
-    uint32_t zx = (uint32_t)(256 * vw) / iw;
-    uint32_t zy = (uint32_t)(256 * vh) / ih;
-    uint32_t z = zx < zy ? zx : zy;
-    if (z > 256) z = 256;                 /* never upscale past 1:1 */
-    lv_image_set_scale(s_img_obj, z ? z : 1);
 }
 
 static void file_detail(lv_obj_t *root)
@@ -178,99 +181,22 @@ static void file_detail(lv_obj_t *root)
     lv_label_set_text_fmt(info, "%s: %s", T(T_SIZE), sz);
     lv_obj_set_style_text_color(info, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
-    /* An image gets shown, not called a binary file.
-     *
-     * "THE SAME PATH THE GALLERY USES" WAS THE HALF THAT MATTERED LEAST. The
-     * Gallery reads the bytes in, yes -- and then DECODES a JPEG to RGB565
-     * before handing it over, because it always scales, and a scaled
-     * LV_COLOR_FORMAT_RAW jpeg is the trap its own header warns about: LVGL's
-     * TJPGD decoder works in areas, so the transform asks it for a strip, then
-     * another, and re-decodes the whole file for each one. The refresh never
-     * finishes, with the draw lock held.
-     *
-     * This preview kept the RAW descriptor and scaled it anyway. The simulator
-     * hung on the Files sweep and a sampled stack pointed straight at
-     * lv_draw_sw_transform re-entering the image decoder. On the device it is
-     * the screen going dead.
-     *
-     * That header also notes "Music had the identical bug in its cover art".
-     * Three now, so the rule is worth stating flatly: nothing hands LVGL an
-     * encoded image it also scales. PNG stays encoded on purpose -- LODEPNG
-     * decodes whole frames and has never had this problem. */
-    if (is_image(s_file) && size > 0 && size <= IMG_CAP) {
-        FILE *imf = fopen(s_file, "rb");
-        if (imf) {
-            free(s_imgbuf);
-            s_imgbuf = malloc((size_t)size);
-            size_t rd = s_imgbuf ? fread(s_imgbuf, 1, (size_t)size, imf) : 0;
-            fclose(imf);
-            uint32_t iw = 0, ih = 0;
-            if (rd == (size_t)size && image_dims(s_imgbuf, rd, &iw, &ih)) {
-                memset(&s_imgdsc, 0, sizeof(s_imgdsc));
-                s_imgdsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-                s_imgdsc.header.w = (uint16_t)iw;
-                s_imgdsc.header.h = (uint16_t)ih;
-                s_imgdsc.data = s_imgbuf;
-                s_imgdsc.data_size = rd;
-                s_imgdsc.header.cf = LV_COLOR_FORMAT_RAW;
-
-                if (s_imgbuf[0] == 0xFF && s_imgbuf[1] == 0xD8) {
-                    uint8_t *px = NULL;
-                    size_t   px_len = 0;
-                    uint32_t dw = 0, dh = 0;
-                    if (board_jpeg_decode_rgb565(s_imgbuf, rd, &px, &px_len,
-                                                 &dw, &dh) && px) {
-                        free(s_imgbuf);
-                        s_imgbuf = px;
-                        iw = dw;
-                        ih = dh;
-                        s_imgdsc.header.cf = LV_COLOR_FORMAT_RGB565;
-                        s_imgdsc.header.w = (uint16_t)dw;
-                        s_imgdsc.header.h = (uint16_t)dh;
-                        s_imgdsc.header.stride = (uint32_t)dw * 2;
-                        s_imgdsc.data = s_imgbuf;
-                        s_imgdsc.data_size = (uint32_t)px_len;
-                    } else {
-                        /* Undecodable: show the file as a file rather than
-                         * scaling something that would hang the screen. */
-                        free(s_imgbuf);
-                        s_imgbuf = NULL;
-                        goto not_an_image;
-                    }
-                }
-
-                lv_obj_t *stage = lv_obj_create(root);
-                lv_obj_set_width(stage, LV_PCT(100));
-                lv_obj_set_flex_grow(stage, 1);
-                lv_obj_set_style_bg_color(stage, lv_color_hex(0x0b0e12), LV_PART_MAIN);
-                lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
-                lv_obj_set_style_radius(stage, 12, LV_PART_MAIN);
-                lv_obj_set_scrollable(stage, false);
-
-                lv_obj_t *img = lv_image_create(stage);
-                lv_image_set_src(img, &s_imgdsc);
-                lv_obj_center(img);
-                /* FITTED WHENEVER THE STAGE CHANGES, not once while it is
-                 * still settling. The stage takes its height from flex_grow,
-                 * so measuring it here reads whatever it happens to be before
-                 * the labels above have claimed theirs -- and a `min` fit
-                 * computed against a too-tall stage produces an image taller
-                 * than the box it is in. The sweep saw it as 45 px of picture
-                 * below the fold, sideways, with nothing able to scroll to it.
-                 *
-                 * A rotation is the same problem arriving later, so this is a
-                 * handler rather than a second measurement. */
-                s_img_stage = stage;
-                s_img_obj = img;
-                lv_obj_add_event_cb(stage, fit_image_cb, LV_EVENT_SIZE_CHANGED, img);
-                lv_obj_update_layout(stage);
-                fit_image_cb(NULL);               /* and once for the first draw */
-                goto actions;
-            }
-not_an_image:
-            free(s_imgbuf);
-            s_imgbuf = NULL;
-        }
+    if(is_image(s_file) && size>0 && size<=IMG_CAP) {
+        s_img_stage=lv_obj_create(root);
+        lv_obj_set_size(s_img_stage,LV_PCT(100),0);lv_obj_set_flex_grow(s_img_stage,1);
+        lv_obj_set_style_bg_color(s_img_stage,lv_color_hex(0x0b0e12),0);
+        lv_obj_set_style_border_width(s_img_stage,0,0);lv_obj_set_style_radius(s_img_stage,12,0);
+        lv_obj_set_scrollable(s_img_stage,false);
+        s_img_obj=lv_image_create(s_img_stage);lv_obj_center(s_img_obj);
+        lv_obj_set_hidden(s_img_obj,true);
+        s_img_error=lv_label_create(s_img_stage);lv_label_set_text(s_img_error,T(T_BINARY));
+        lv_obj_set_width(s_img_error,LV_PCT(95));lv_label_set_long_mode(s_img_error,LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_align(s_img_error,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_style_text_color(s_img_error,lv_color_hex(0x7d8590),0);lv_obj_center(s_img_error);
+        lv_obj_set_hidden(s_img_error,true);
+        lv_obj_add_event_cb(s_img_stage,fit_image_cb,LV_EVENT_SIZE_CHANGED,NULL);
+        fit_image_cb(NULL);
+        goto actions;
     }
 
     /* Preview: read a chunk; show as text unless it looks binary. */

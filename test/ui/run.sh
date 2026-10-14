@@ -123,6 +123,13 @@ echo "$list_log" | grep -E '^I os-list:|^E os-list:'
 [ "$list_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "Gallery and shared image workers on both panels:"
+gallery_log=$(python3 "$ROOT/test/host/run_gallery.py")
+gallery_rc=$?
+echo "$gallery_log" | grep -E '^  |^gallery:|^images:'
+[ "$gallery_rc" -eq 0 ] || fail=$((fail+1))
+
+echo
 echo "Files scroll does not activate a row:"
 FILES_SCROLL_OUT=$(mktemp -d /tmp/aether-ui-files-scroll.XXXXXX)
 mkdir -p "$FILES_SCROLL_OUT/sdcard"

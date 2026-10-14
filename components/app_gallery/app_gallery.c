@@ -1,1015 +1,890 @@
-/*
- * Gallery — views JPEG/PNG off the microSD.
- *
- * LVGL's FS drivers are disabled, so images are read into PSRAM and handed over
- * in memory. PNG goes to LODEPNG still encoded (LV_COLOR_FORMAT_RAW); JPEG is
- * decoded to RGB565 up front by board_jpeg_decode_rgb565(), because the viewer
- * always scales and LVGL's TJPGD decoder works in areas -- a scaled RAW jpeg
- * makes the transform re-decode the file for every strip, and the refresh never
- * finishes. Dimensions are parsed here because LVGL needs w/h in the descriptor
- * before it opens a VARIABLE source.
- */
+/* Gallery: a bounded thumbnail window and asynchronous image/QR workers.
+ * LVGL draws already fitted RGB565 pixels at their native size. */
 #include "app_gallery.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/semphr.h"
-#include "lvgl_private.h"   /* lv_image_cache_drop(): private API since LVGL 9.6 */
-#include "esp_timer.h"
-#include "esp_log.h"
-
+#include "gallery_image.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
-
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "codes.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
-#include "os_empty.h"
-#include "os_dirwalk.h"
-#include "os_text.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "lvgl_private.h"
+#include "os_codeinfo.h"
 #include "os_core.h"
-#include "os_metrics.h"
+#include "os_dirwalk.h"
+#include "os_empty.h"
 #include "os_i18n.h"
 #include "os_list.h"
-#include "codes.h"
-#include "os_codeinfo.h"
-#include "os_swipe.h"
-#include "esp_attr.h"
+#include "os_modal.h"
+#include "os_text.h"
+#include "os_ui.h"
 
-#define DCIM_DIR    "/sdcard/DCIM"
-#define ROOT_DIR    "/sdcard"
-/* A FAT long name, not a guess. 64 truncated a real album folder and
- * left this app browsing a directory that does not exist. */
-#define NAME_LEN    OS_DIR_NAME_MAX
-#define PATHBUF     256
-#define IMG_MAX     (4 * 1024 * 1024)   /* refuse absurd files */
-/* And what a file may become once decoded: 12 MB is a little over 6 megapixels,
- * comfortably past anything this camera produces, and still something PSRAM can
- * hold without starving the rest of the system. */
-#define DECODED_MAX (12u * 1024 * 1024)
+#define ROOT_DIR "/sdcard"
+#define DCIM_DIR ROOT_DIR "/DCIM"
+#define CACHE_SLOTS 24
+#define THUMB_MAX 240
+#define GAP 16
+#define POLL_MS 80
 
 #include "app_gallery_i18n_G.inc"
-
-
 static const char *T(int id)
 {
-    const char *s = G_STR[os_i18n_lang()][id];
-    return s ? s : G_STR[OS_LANG_EN][id];
+    const char *value=G_STR[os_i18n_lang()][id];
+    return value?value:G_STR[OS_LANG_EN][id];
 }
-static const char *gallery_name(void) { return T(G_NAME); }
-
-/* --- library --- */
+static const char *gallery_name(void) {return T(G_NAME);}
 
 typedef struct {
-    char name[NAME_LEN];
-    bool isdir;
+    char name[OS_DIR_NAME_MAX];
     long size;
+    time_t mtime;
+    bool directory;
 } entry_t;
+typedef struct {
+    entry_t *entries;
+    int count, capacity, images;
+    char directory[OS_DIR_PATH_MAX];
+    bool failed;
+    uint32_t generation;
+} directory_t;
+typedef struct {
+    char path[OS_DIR_PATH_MAX];
+    uint32_t epoch, ticket, width, height;
+    int index, slot;
+    bool directory;
+} image_job_t;
+typedef enum {CACHE_EMPTY,CACHE_PENDING,CACHE_WORKING,CACHE_READY,CACHE_FAILED} cache_state_t;
+typedef struct {
+    cache_state_t state;
+    uint32_t ticket, used, generation, width, height;
+    int index, pins;
+    image_job_t job;
+    gallery_image_t image;
+    lv_image_dsc_t descriptor;
+} cache_t;
+typedef struct {
+    uint8_t *gray;
+    int width, height;
+    uint32_t epoch;
+} qr_job_t;
 
-static entry_t  *s_entries;            /* grown on demand; no fixed ceiling */
-static int       s_count, s_ecap;      /* entries (folders + images) */
+/* Cold queues/results and every pixel allocation use external RAM. */
+EXT_RAM_BSS_ATTR static struct {
+    bool active, image_running, qr_running;
+    uint32_t generation, epoch, ticket, used;
+    bool directory_pending, directory_available, photo_pending, delete_pending;
+    char directory[OS_DIR_PATH_MAX], delete_path[OS_DIR_PATH_MAX];
+    directory_t *directory_ready;
+    image_job_t photo;
+    gallery_image_t photo_ready;
+    uint32_t photo_ready_epoch;
+    bool photo_available, photo_ok;
+    int delete_result;
+    qr_job_t qr;
+    codes_result_t code;
+    uint32_t code_epoch;
+    bool code_found;
+    cache_t cache[CACHE_SLOTS];
+} s_work;
+static SemaphoreHandle_t s_lock, s_image_wake, s_qr_wake;
 
-static entry_t *entry_push(void)
+typedef struct binding {
+    struct binding *next;
+    lv_obj_t *image, *box, *placeholder;
+    int index, slot;
+    uint32_t ticket, width, height;
+    bool viewer;
+} binding_t;
+static binding_t *s_bindings;
+static directory_t *s_directory;
+static lv_obj_t *s_root, *s_list, *s_header_sub;
+static lv_obj_t *s_view_root, *s_stage, *s_photo, *s_loading, *s_qr_button;
+static lv_timer_t *s_poll, *s_resize;
+static gallery_image_t s_picture;
+static lv_image_dsc_t s_picture_descriptor;
+static int s_index, s_columns, s_tile, s_row_height;
+static int32_t s_scroll;
+static bool s_newest, s_loading_directory, s_picture_ok;
+static uint32_t s_epoch, s_code_seen;
+static char s_dir[OS_DIR_PATH_MAX]=DCIM_DIR;
+static char s_pending[OS_DIR_PATH_MAX];
+static lv_point_t s_press;
+static bool s_pressed;
+
+static void build_browser(void);
+static void build_viewer(void);
+static void open_viewer(int index);
+static void show_index(int index);
+static void request_directory(const char *directory);
+
+static bool image_name(const char *name)
 {
-    if (s_count == s_ecap) {
-        int cap = s_ecap ? s_ecap * 2 : 64;
-        entry_t *n = realloc(s_entries, (size_t)cap * sizeof(entry_t));
-        if (!n) return NULL;
-        s_entries = n;
-        s_ecap = cap;
+    return os_dirwalk_ext_is(name,".jpg")||os_dirwalk_ext_is(name,".jpeg")||os_dirwalk_ext_is(name,".png");
+}
+static bool join_path(char *out,size_t capacity,const char *directory,const char *name)
+{
+    int length=snprintf(out,capacity,"%s/%s",directory,name);
+    return length>0 && (size_t)length<capacity;
+}
+static void free_directory(directory_t *directory)
+{
+    if(directory) {free(directory->entries);free(directory);}
+}
+static void collect_entry(const os_dir_entry_t *entry,void *user)
+{
+    directory_t *directory=user;
+    if(!entry->isdir && !image_name(entry->name)) return;
+    if(directory->count==directory->capacity) {
+        int capacity=directory->capacity?directory->capacity*2:64;
+        entry_t *entries=heap_caps_realloc(directory->entries,(size_t)capacity*sizeof *entries,MALLOC_CAP_SPIRAM);
+        if(!entries) {directory->failed=true;return;}
+        directory->entries=entries;directory->capacity=capacity;
     }
-    return &s_entries[s_count++];
+    entry_t *out=&directory->entries[directory->count++];
+    strlcpy(out->name,entry->name,sizeof out->name);
+    out->size=entry->size;out->mtime=entry->mtime;out->directory=entry->isdir;
+    if(!entry->isdir) directory->images++;
 }
-static int       s_images;             /* image entries only */
-static char      s_dir[PATHBUF] = ROOT_DIR;
-static bool      s_fresh_open = true;   /* opening, not returning */
-static int       s_index;              /* entry index open in the viewer */
-static char      s_pending[PATHBUF * 2];
-static lv_obj_t *s_list;
-static lv_obj_t *s_path_lbl;
-
-static bool is_image(const char *name)
+static directory_t *read_directory(const char *path,uint32_t generation)
 {
-    return os_dirwalk_ext_is(name, ".jpg") || os_dirwalk_ext_is(name, ".jpeg") ||
-           os_dirwalk_ext_is(name, ".png");
+    directory_t *directory=heap_caps_calloc(1,sizeof *directory,MALLOC_CAP_SPIRAM);
+    if(!directory) return NULL;
+    struct stat status;
+    const char *start=path[0]?path:(stat(DCIM_DIR,&status)==0&&S_ISDIR(status.st_mode)?DCIM_DIR:ROOT_DIR);
+    strlcpy(directory->directory,start,sizeof directory->directory);
+    directory->generation=generation;
+    if(!board_sd_mounted() || os_dirwalk(start,collect_entry,directory)<0) directory->failed=true;
+    return directory;
 }
-
-static void take_entry(const os_dir_entry_t *de, void *user)
+/* Read one child for a folder cover, on the worker. There is no recursive index. */
+static bool folder_cover(char *path,size_t capacity)
 {
-    (void)user;
-    /* Folders, and only pictures. That filter is the whole difference between
-     * this app's listing and the Files app's. */
-    if (!de->isdir && !is_image(de->name)) return;
-    entry_t *en = entry_push();
-    if (!en) return;
-    strlcpy(en->name, de->name, NAME_LEN);
-    en->isdir = de->isdir;
-    en->size = de->size;
-    if (!de->isdir) s_images++;
-}
-
-static void scan_dir(void)
-{
-    s_count = 0;
-    s_images = 0;
-    if (!board_sd_mounted()) return;
-    os_dirwalk(s_dir, take_entry, NULL);
-}
-
-/* Start in DCIM when it exists — that's where the Camera saves. */
-static void scan_start_dir(void)
-{
-    struct stat st;
-    strlcpy(s_dir, (stat(DCIM_DIR, &st) == 0 && S_ISDIR(st.st_mode)) ? DCIM_DIR : ROOT_DIR,
-            sizeof(s_dir));
-    scan_dir();
-}
-
-/* --- image loading --- */
-
-static uint8_t       *s_buf;
-/* The decoded photo fitted to the stage by the 2D engine and drawn 1:1. Kept
- * across images; only reallocated when the stage changes size. */
-static uint32_t       s_full_w, s_full_h;   /* the decoded picture's own size */
-static uint8_t       *s_fit;
-static size_t         s_fit_cap;
-static lv_image_dsc_t s_dsc;
-
-/* What the picture on screen holds, refreshed whenever the picture changes. */
-EXT_RAM_BSS_ATTR static codes_result_t s_codes[4];
-static int            s_ncodes;
-/* What the button last showed. Reset with every scan, not kept for the life
- * of the firmware: it was a function static, so after one QR had been shown a
- * second one scanned in under the 300 ms poll (89-96 ms for a clean code on
- * V1) went from 1 to 1 as far as this could tell -- the scan found the code
- * and the button over the NEW viewer stayed hidden. */
-static int s_code_last = -1;
-
-static uint32_t be32(const uint8_t *p)
-{
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
-
-static bool image_size(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
-{
-    if (n > 24 && d[0] == 0x89 && memcmp(d + 1, "PNG", 3) == 0) {
-        *w = be32(d + 16);
-        *h = be32(d + 20);
-        return *w && *h;
+    DIR *directory=opendir(path);
+    if(!directory) return false;
+    struct dirent *entry;
+    char name[OS_DIR_NAME_MAX]="";
+    while((entry=readdir(directory))) {
+        if(entry->d_name[0]!='.' && image_name(entry->d_name)) {
+            strlcpy(name,entry->d_name,sizeof name);break;
+        }
     }
-    if (n > 4 && d[0] == 0xFF && d[1] == 0xD8) {
-        size_t i = 2;
-        while (i + 9 < n) {
-            if (d[i] != 0xFF) { i++; continue; }
-            uint8_t m = d[i + 1];
-            if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
-            uint32_t seg = ((uint32_t)d[i + 2] << 8) | d[i + 3];
-            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
-                *h = ((uint32_t)d[i + 5] << 8) | d[i + 6];
-                *w = ((uint32_t)d[i + 7] << 8) | d[i + 8];
-                return *w && *h;
+    closedir(directory);
+    if(!name[0]) return false;
+    char parent[OS_DIR_PATH_MAX];strlcpy(parent,path,sizeof parent);
+    return join_path(path,capacity,parent,name);
+}
+static void qr_worker(void *arg)
+{
+    (void)arg;
+    for(;;) {
+        qr_job_t job={0};
+        xSemaphoreTake(s_lock,portMAX_DELAY);
+        if(!s_work.active && !s_work.qr.gray) {
+            s_work.qr_running=false;xSemaphoreGive(s_lock);vTaskDelete(NULL);return;
+        }
+        job=s_work.qr;memset(&s_work.qr,0,sizeof s_work.qr);
+        xSemaphoreGive(s_lock);
+        if(!job.gray) {xSemaphoreTake(s_qr_wake,pdMS_TO_TICKS(200));continue;}
+        codes_result_t found={0};
+        int count=codes_scan_gray(job.gray,job.width,job.height,job.width,&found,1);
+        free(job.gray);
+        xSemaphoreTake(s_lock,portMAX_DELAY);
+        if(s_work.active && job.epoch==s_work.epoch) {
+            s_work.code=found;s_work.code_found=count>0;s_work.code_epoch=job.epoch;
+        }
+        xSemaphoreGive(s_lock);
+    }
+}
+static void image_worker(void *arg)
+{
+    (void)arg;
+    for(;;) {
+        image_job_t job={0};
+        char directory[OS_DIR_PATH_MAX]="",delete_path[OS_DIR_PATH_MAX]="";
+        uint32_t generation=0;
+        bool scan=false,photo=false,have_job=false;
+        xSemaphoreTake(s_lock,portMAX_DELAY);
+        if(!s_work.active) {
+            s_work.image_running=false;xSemaphoreGive(s_lock);vTaskDelete(NULL);return;
+        }
+        if(s_work.delete_pending) {
+            strlcpy(delete_path,s_work.delete_path,sizeof delete_path);
+            generation=s_work.generation;s_work.delete_pending=false;
+        } else if(s_work.directory_pending) {
+            strlcpy(directory,s_work.directory,sizeof directory);generation=s_work.generation;
+            s_work.directory_pending=false;scan=true;
+        } else if(s_work.photo_pending) {
+            job=s_work.photo;s_work.photo_pending=false;photo=true;have_job=true;
+        } else {
+            for(int i=0;i<CACHE_SLOTS;i++) if(s_work.cache[i].state==CACHE_PENDING) {
+                job=s_work.cache[i].job;s_work.cache[i].state=CACHE_WORKING;
+                have_job=true;break;
             }
-            if (seg < 2) break;
-            i += 2 + seg;
+        }
+        xSemaphoreGive(s_lock);
+        if(delete_path[0]) {
+            int result=remove(delete_path)==0?1:-1;
+            xSemaphoreTake(s_lock,portMAX_DELAY);
+            if(s_work.active && generation==s_work.generation) s_work.delete_result=result;
+            xSemaphoreGive(s_lock);continue;
+        }
+        if(scan) {
+            directory_t *result=read_directory(directory,generation);
+            xSemaphoreTake(s_lock,portMAX_DELAY);
+            if(s_work.active && generation==s_work.generation) {
+                free_directory(s_work.directory_ready);
+                s_work.directory_ready=result;s_work.directory_available=true;result=NULL;
+            }
+            xSemaphoreGive(s_lock);free_directory(result);continue;
+        }
+        if(!have_job) {xSemaphoreTake(s_image_wake,pdMS_TO_TICKS(200));continue;}
+        gallery_image_t result={0};
+        bool ok=(!job.directory || folder_cover(job.path,sizeof job.path)) &&
+                gallery_image_load(job.path,job.width,job.height,!photo,photo,&result);
+        xSemaphoreTake(s_lock,portMAX_DELAY);
+        if(photo) {
+            if(s_work.active && job.epoch==s_work.epoch) {
+                gallery_image_free(&s_work.photo_ready);
+                s_work.photo_ready=result;memset(&result,0,sizeof result);
+                s_work.photo_ready_epoch=job.epoch;
+                s_work.photo_available=true;s_work.photo_ok=ok;
+                if(s_work.photo_ready.gray && s_work.qr_running) {
+                    free(s_work.qr.gray);
+                    s_work.qr=(qr_job_t){s_work.photo_ready.gray,s_work.photo_ready.gray_width,
+                                        s_work.photo_ready.gray_height,job.epoch};
+                    s_work.photo_ready.gray=NULL;xSemaphoreGive(s_qr_wake);
+                }
+            }
+        } else {
+            cache_t *cache=&s_work.cache[job.slot];
+            if(s_work.active && cache->ticket==job.ticket && cache->state==CACHE_WORKING) {
+                cache->image=result;memset(&result,0,sizeof result);
+                cache->state=ok?CACHE_READY:CACHE_FAILED;
+            }
+        }
+        xSemaphoreGive(s_lock);gallery_image_free(&result);
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+static bool start_workers(void)
+{
+    if(!s_lock) s_lock=xSemaphoreCreateMutex();
+    if(!s_image_wake) s_image_wake=xSemaphoreCreateBinary();
+    if(!s_qr_wake) s_qr_wake=xSemaphoreCreateBinary();
+    if(!s_lock || !s_image_wake || !s_qr_wake) return false;
+    xSemaphoreTake(s_lock,portMAX_DELAY);s_work.active=true;
+    if(!s_work.image_running) {
+        s_work.image_running=true;
+        if(xTaskCreatePinnedToCore(image_worker,"gallery_img",12288,NULL,2,NULL,1)!=pdPASS)
+            s_work.image_running=false;
+    }
+    if(!s_work.qr_running) {
+        s_work.qr_running=true;
+        if(xTaskCreatePinnedToCore(qr_worker,"gallery_qr",8192,NULL,2,NULL,1)!=pdPASS)
+            s_work.qr_running=false;
+    }
+    bool ready=s_work.image_running;
+    xSemaphoreGive(s_lock);return ready;
+}
+static void set_descriptor(lv_image_dsc_t *descriptor,const gallery_image_t *image)
+{
+    memset(descriptor,0,sizeof *descriptor);
+    descriptor->header.magic=LV_IMAGE_HEADER_MAGIC;
+    descriptor->header.cf=LV_COLOR_FORMAT_RGB565;
+    descriptor->header.w=image->width;descriptor->header.h=image->height;
+    descriptor->header.stride=image->width*2;
+    descriptor->data=image->pixels;descriptor->data_size=image->bytes;
+}
+static void detach_binding(binding_t *binding)
+{
+    if(binding->slot<0) return;
+    cache_t *cache=&s_work.cache[binding->slot];
+    if(cache->ticket==binding->ticket && cache->pins>0) cache->pins--;
+    lv_image_set_src(binding->image,NULL);lv_obj_set_hidden(binding->image,true);
+    lv_obj_set_hidden(binding->placeholder,false);binding->slot=-1;
+}
+static void binding_deleted(lv_event_t *event)
+{
+    binding_t *binding=lv_event_get_user_data(event);
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    if(binding->slot>=0) {
+        cache_t *cache=&s_work.cache[binding->slot];
+        if(cache->ticket==binding->ticket && cache->pins>0) cache->pins--;
+    }
+    xSemaphoreGive(s_lock);
+    binding_t **link=&s_bindings;
+    while(*link && *link!=binding) link=&(*link)->next;
+    if(*link) *link=binding->next;
+    free(binding);
+}
+static void clear_cache(void)
+{
+    if(!s_lock) return;
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    for(binding_t *binding=s_bindings;binding;binding=binding->next) detach_binding(binding);
+    for(int i=0;i<CACHE_SLOTS;i++) {
+        cache_t *cache=&s_work.cache[i];
+        if(cache->image.pixels) lv_image_cache_drop(&cache->descriptor);
+        gallery_image_free(&cache->image);
+        cache->ticket=++s_work.ticket;cache->state=CACHE_EMPTY;
+        memset(&cache->descriptor,0,sizeof cache->descriptor);
+    }
+    xSemaphoreGive(s_lock);
+}
+static bool binding_visible(const binding_t *binding)
+{
+    if(!lv_obj_is_visible(binding->box) || (s_view_root!=NULL)!=binding->viewer) return false;
+    lv_area_t box,viewport;
+    lv_obj_get_coords(binding->box,&box);
+    lv_obj_get_coords(binding->viewer?s_view_root:s_list,&viewport);
+    return box.y2>=viewport.y1 && box.y1<=viewport.y2 &&
+           box.x2>=viewport.x1 && box.x1<=viewport.x2;
+}
+static void refresh_thumbnails(void)
+{
+    if(!s_directory || s_loading_directory) return;
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    for(binding_t *binding=s_bindings;binding;binding=binding->next)
+        if(!binding_visible(binding)) detach_binding(binding);
+    for(binding_t *binding=s_bindings;binding;binding=binding->next) {
+        if(!binding_visible(binding) || binding->index>=s_directory->count) continue;
+        int slot=binding->slot;
+        if(slot<0) {
+            for(int i=0;i<CACHE_SLOTS;i++) {
+                cache_t *cache=&s_work.cache[i];
+                if(cache->state!=CACHE_EMPTY && cache->index==binding->index &&
+                   cache->generation==s_directory->generation &&
+                   cache->width==binding->width && cache->height==binding->height) {slot=i;break;}
+            }
+            if(slot<0) {
+                uint32_t oldest=UINT32_MAX;
+                for(int i=0;i<CACHE_SLOTS;i++) if(!s_work.cache[i].pins && s_work.cache[i].used<=oldest) {
+                    slot=i;oldest=s_work.cache[i].used;
+                    if(s_work.cache[i].state==CACHE_EMPTY) break;
+                }
+                if(slot<0) continue;
+                cache_t *cache=&s_work.cache[slot];
+                if(cache->image.pixels) lv_image_cache_drop(&cache->descriptor);
+                gallery_image_free(&cache->image);
+                cache->ticket=++s_work.ticket;cache->index=binding->index;cache->pins=0;
+                cache->generation=s_directory->generation;
+                cache->width=binding->width;cache->height=binding->height;
+                cache->job=(image_job_t){.ticket=cache->ticket,.width=cache->width,
+                    .height=cache->height,.index=binding->index,.slot=slot,
+                    .directory=s_directory->entries[binding->index].directory};
+                if(!join_path(cache->job.path,sizeof cache->job.path,s_dir,
+                              s_directory->entries[binding->index].name)) continue;
+                cache->state=CACHE_PENDING;memset(&cache->descriptor,0,sizeof cache->descriptor);
+                xSemaphoreGive(s_image_wake);
+            }
+            cache_t *cache=&s_work.cache[slot];cache->pins++;
+            binding->slot=slot;binding->ticket=cache->ticket;
+        }
+        cache_t *cache=&s_work.cache[slot];cache->used=++s_work.used;
+        if(cache->state==CACHE_READY && lv_obj_is_hidden(binding->image)) {
+            set_descriptor(&cache->descriptor,&cache->image);
+            lv_image_set_src(binding->image,&cache->descriptor);lv_obj_center(binding->image);
+            lv_obj_set_hidden(binding->image,false);lv_obj_set_hidden(binding->placeholder,true);
         }
     }
-    return false;
+    xSemaphoreGive(s_lock);
 }
-
-/* The grey a PNG's scan reads, made from the same decode as its pixels
- * (png_decode) and handed to the scan task when the picture is shown. */
-static uint8_t *s_png_gray;
-static int      s_png_gw, s_png_gh;
-
-static bool png_decode(size_t len);
-
-static void free_image(void)
+static uint32_t surface(void) {return os_ui_panel_amoled()?0x10151b:0x161b22;}
+static void plain(lv_obj_t *object)
 {
-    s_ncodes = 0;
-    free(s_png_gray);
-    s_png_gray = NULL;
-    if (s_buf) { free(s_buf); s_buf = NULL; }
-    /* s_fit is not freed here: it is sized by the stage, not by the picture,
-     * and the next image wants the same one. It goes with the app. */
-    memset(&s_dsc, 0, sizeof(s_dsc));
+    lv_obj_set_style_bg_opa(object,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(object,0,0);
+    lv_obj_set_style_pad_all(object,0,0);
+    lv_obj_set_scrollable(object,false);lv_obj_set_clickable(object,false);
 }
-
-static bool load_image(int idx)
+static lv_obj_t *text(lv_obj_t *parent,const char *value,const lv_font_t *font,uint32_t color)
 {
-    free_image();
-    if (idx < 0 || idx >= s_count || s_entries[idx].isdir) return false;
-    if (s_entries[idx].size <= 0 || s_entries[idx].size > IMG_MAX) return false;
-
-    char path[PATHBUF * 2];
-    snprintf(path, sizeof(path), "%s/%s", s_dir, s_entries[idx].name);
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-
-    size_t len = (size_t)s_entries[idx].size;
-    s_buf = heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
-    if (!s_buf) s_buf = heap_caps_malloc(len, MALLOC_CAP_DEFAULT);
-    if (!s_buf) { fclose(f); return false; }
-
-    size_t got = fread(s_buf, 1, len, f);
-    fclose(f);
-
-    uint32_t w = 0, h = 0;
-    if (got != len || !image_size(s_buf, got, &w, &h)) { free_image(); return false; }
-
-    /* Decode JPEG here rather than letting LVGL do it while drawing.
-     *
-     * The viewer always scales -- a photo is never exactly the size of the
-     * stage -- and a scaled LV_COLOR_FORMAT_RAW image is a trap. LVGL's TJPGD
-     * decoder works in areas, not whole frames, so the transform asks it for a
-     * strip, then another, and the whole JPEG is decoded again for each one. It
-     * does not deadlock; the refresh simply never finishes, with the draw lock
-     * held, so the device stops dead and the simulator has to be killed. Every
-     * JPEG did it, not just large ones: opening a photo from the Camera's
-     * thumbnail was enough. Music had the identical bug in its cover art.
-     *
-     * board_jpeg_decode_rgb565() is the decoder Maps already leans on: hardware
-     * on the P4, TJPGD on the host. One decode, one bitmap, and the scale is
-     * then an ordinary transform over real pixels.
-     *
-     * PNG goes the same way (png_decode), for a different reason: LVGL's image
-     * cache is off, so a PNG handed over encoded was decoded again on EVERY
-     * redraw -- measured on V1, 0.85 s each for a 1480 px one, half a dozen
-     * times in ten seconds of just looking at it. */
-    if (w && h && s_buf[0] == 0xFF && s_buf[1] == 0xD8) {
-        /* IMG_MAX bounds the FILE; this bounds what it becomes. A 4 MB JPEG can
-         * be 24 megapixels, which is 48 MB of RGB565 and nowhere to put it. Say
-         * so through the viewer's existing "cannot show this" state rather than
-         * failing an allocation halfway down. */
-        if ((uint64_t)w * h * 2 > DECODED_MAX) { free_image(); return false; }
-
-        uint8_t *px = NULL;
-        size_t   px_len = 0;
-        uint32_t dw = 0, dh = 0;
-        if (!board_jpeg_decode_rgb565(s_buf, got, &px, &px_len, &dw, &dh) || !px) {
-            free_image();
-            return false;
-        }
-        free(s_buf);
-        s_buf = px;
-        s_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-        s_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-        s_dsc.header.w = (uint16_t)dw;
-        s_dsc.header.h = (uint16_t)dh;
-        s_dsc.header.stride = dw * 2;
-        s_dsc.data = s_buf;
-        s_dsc.data_size = (uint32_t)px_len;
-        s_full_w = dw;
-        s_full_h = dh;
-        return true;
+    lv_obj_t *label=lv_label_create(parent);lv_label_set_text(label,value);
+    lv_obj_set_style_text_font(label,font,0);lv_obj_set_style_text_color(label,lv_color_hex(color),0);
+    lv_obj_set_clickable(label,false);return label;
+}
+static lv_obj_t *icon_button(lv_obj_t *parent,const char *icon,lv_event_cb_t callback,bool material)
+{
+    lv_obj_t *button=lv_button_create(parent);lv_obj_set_size(button,OS_ROW_MIN,OS_ROW_MIN);
+    lv_obj_set_style_radius(button,12,0);lv_obj_set_style_shadow_width(button,0,0);
+    lv_obj_set_style_bg_color(button,lv_color_hex(surface()),0);
+    lv_obj_add_event_cb(button,callback,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *label=text(button,icon,material?&aether_icons_40:&aether_font_32,0xe6edf3);
+    lv_obj_center(label);return button;
+}
+static lv_obj_t *menu_button(lv_obj_t *parent,const char *label,lv_event_cb_t callback,bool destructive)
+{
+    lv_obj_t *button=lv_button_create(parent);lv_obj_set_size(button,LV_PCT(100),OS_ROW_MIN);
+    lv_obj_set_style_radius(button,12,0);lv_obj_set_style_shadow_width(button,0,0);
+    lv_obj_set_style_bg_color(button,lv_color_hex(destructive?0x402020:surface()),0);
+    lv_obj_add_event_cb(button,callback,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *caption=text(button,label,&aether_font_26,destructive?0xffb4b4:0xe6edf3);
+    lv_obj_center(caption);return button;
+}
+static void close_modal(lv_event_t *event) {(void)event;os_modal_close();}
+static void info_cb(lv_event_t *event)
+{
+    (void)event;
+    if(!s_directory || s_index>=s_directory->count) return;
+    lv_obj_t *card=os_modal_open(OS_MODAL_CENTRE);
+    text(card,T(G_INFO),&aether_font_32,0xe6edf3);
+    char label[OS_DIR_NAME_MAX];os_text_label(s_directory->entries[s_index].name,label,sizeof label);
+    lv_obj_t *name=text(card,label,&aether_font_26,0xe6edf3);
+    lv_obj_set_width(name,LV_PCT(100));lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *path=text(card,s_dir,&aether_font_20,0x9aa4b2);
+    lv_obj_set_width(path,LV_PCT(100));lv_label_set_long_mode(path,LV_LABEL_LONG_MODE_WRAP);
+    char size[32],details[96];os_dirwalk_size_text(s_directory->entries[s_index].size,size,sizeof size);
+    if(s_picture_ok) snprintf(details,sizeof details,"%s  ·  %lu × %lu px  ·  %s",
+        s_picture.png?"PNG":"JPEG",(unsigned long)s_picture.original_width,
+        (unsigned long)s_picture.original_height,size);
+    else strlcpy(details,size,sizeof details);
+    lv_obj_t *detail=text(card,details,&aether_font_26,0xe6edf3);
+    lv_obj_set_width(detail,LV_PCT(100));lv_label_set_long_mode(detail,LV_LABEL_LONG_MODE_WRAP);
+    menu_button(card,T(G_CLOSE),close_modal,false);
+}
+static void delete_confirmed(lv_event_t *event)
+{
+    (void)event;os_modal_close();
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    if(s_directory && s_index<s_directory->count &&
+       join_path(s_work.delete_path,sizeof s_work.delete_path,s_dir,s_directory->entries[s_index].name)) {
+        s_work.delete_pending=true;s_work.delete_result=0;xSemaphoreGive(s_image_wake);
     }
-
-    /* lodepng decodes to ARGB8888 before it becomes RGB565 here, so that is
-     * the size to bound. */
-    if ((uint64_t)w * h * 4 > DECODED_MAX || !png_decode(got)) { free_image(); return false; }
-    return true;
+    xSemaphoreGive(s_lock);
 }
-
-/* --- viewer --- */
-
-static lv_obj_t *s_img;
-static lv_obj_t *s_fail;
-static lv_obj_t *s_caption;
-
-/* Viewer navigation walks entries but skips folders. */
-static int step_image(int from, int dir)
+static void delete_cb(lv_event_t *event)
 {
-    if (s_images == 0) return -1;
-    int i = from;
-    for (int n = 0; n < s_count + 1; n++) {
-        i += dir;
-        if (i < 0) i = s_count - 1;
-        if (i >= s_count) i = 0;
-        if (!s_entries[i].isdir) return i;
+    (void)event;
+    lv_obj_t *card=os_modal_open(OS_MODAL_CENTRE);
+    text(card,T(G_DELETE_QUESTION),&aether_font_32,0xe6edf3);
+    char label[OS_DIR_NAME_MAX];os_text_label(s_directory->entries[s_index].name,label,sizeof label);
+    lv_obj_t *name=text(card,label,&aether_font_26,0x9aa4b2);
+    lv_obj_set_width(name,LV_PCT(100));lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_WRAP);
+    menu_button(card,T(G_DELETE),delete_confirmed,true);
+    menu_button(card,T(G_CANCEL),close_modal,false);
+}
+static void more_cb(lv_event_t *event)
+{
+    (void)event;lv_obj_t *card=os_modal_open(OS_MODAL_SHEET);
+    menu_button(card,T(G_INFO),info_cb,false);menu_button(card,T(G_DELETE),delete_cb,true);
+    menu_button(card,T(G_CANCEL),close_modal,false);
+}
+static void card_root_cb(lv_event_t *event) {(void)event;os_modal_close();request_directory(ROOT_DIR);}
+static void camera_folder_cb(lv_event_t *event) {(void)event;os_modal_close();request_directory(DCIM_DIR);}
+static void folders_cb(lv_event_t *event)
+{
+    (void)event;lv_obj_t *card=os_modal_open(OS_MODAL_SHEET);
+    menu_button(card,T(G_CAMERA_FOLDER),camera_folder_cb,false);
+    menu_button(card,T(G_CARD),card_root_cb,false);
+    menu_button(card,T(G_CANCEL),close_modal,false);
+}
+static int compare_entries(const void *a,const void *b)
+{
+    const entry_t *x=a,*y=b;
+    if(x->directory!=y->directory) return x->directory?-1:1;
+    if(s_newest && !x->directory && x->mtime!=y->mtime) return x->mtime>y->mtime?-1:1;
+    int result=strcasecmp(x->name,y->name);return result?result:strcmp(x->name,y->name);
+}
+static void sort_name_cb(lv_event_t *event)
+{
+    s_newest=lv_event_get_user_data(event)!=NULL;os_modal_close();
+    if(s_directory) qsort(s_directory->entries,(size_t)s_directory->count,sizeof(entry_t),compare_entries);
+    clear_cache();s_scroll=0;build_browser();
+}
+static void sort_cb(lv_event_t *event)
+{
+    (void)event;lv_obj_t *card=os_modal_open(OS_MODAL_SHEET);
+    menu_button(card,T(G_SORT_NAME),sort_name_cb,false);
+    lv_obj_t *recent=menu_button(card,T(G_SORT_RECENT),sort_name_cb,false);
+    lv_obj_remove_event_cb(recent,sort_name_cb);
+    lv_obj_add_event_cb(recent,sort_name_cb,LV_EVENT_CLICKED,(void *)1);
+    menu_button(card,T(G_CANCEL),close_modal,false);
+}
+static lv_obj_t *header(lv_obj_t *root,bool viewer)
+{
+    lv_obj_t *row=lv_obj_create(root);plain(row);
+    lv_obj_set_size(row,LV_PCT(100),OS_ROW_MIN);
+    lv_obj_set_flex_flow(row,LV_FLEX_FLOW_ROW);lv_obj_set_style_pad_column(row,GAP,0);
+    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *titles=lv_obj_create(row);plain(titles);
+    lv_obj_set_flex_grow(titles,1);lv_obj_set_height(titles,LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(titles,LV_FLEX_FLOW_COLUMN);lv_obj_set_style_pad_row(titles,8,0);
+    text(titles,T(G_NAME),&aether_font_32,0xe6edf3);
+    lv_obj_t *sub=text(titles,"",&aether_font_20,0x9aa4b2);
+    lv_obj_set_width(sub,LV_PCT(100));lv_label_set_long_mode(sub,LV_LABEL_LONG_MODE_DOTS);
+    if(viewer) icon_button(row,"…",more_cb,false);
+    else {icon_button(row,AETHER_SYM_FILES,folders_cb,true);icon_button(row,AETHER_SYM_SORT,sort_cb,true);}
+    return sub;
+}
+static void binding_create(lv_obj_t *box,int index,uint32_t width,uint32_t height,bool viewer)
+{
+    lv_obj_t *placeholder=text(box,s_directory->entries[index].directory?
+        AETHER_SYM_FILES:AETHER_SYM_GALLERY,&aether_icons_40,0x6a7c89);
+    lv_obj_center(placeholder);
+    lv_obj_t *image=lv_image_create(box);
+    lv_obj_set_clickable(image,false);lv_obj_set_hidden(image,true);
+    binding_t *binding=calloc(1,sizeof *binding);
+    if(!binding) return;
+    *binding=(binding_t){.next=s_bindings,.image=image,.box=box,.placeholder=placeholder,
+        .index=index,.slot=-1,.width=width,.height=height,.viewer=viewer};
+    s_bindings=binding;
+    lv_obj_add_event_cb(image,binding_deleted,LV_EVENT_DELETE,binding);
+}
+static void tile_cb(lv_event_t *event)
+{
+    if(s_loading_directory || os_list_click_blocked(s_list,event)) return;
+    int index=(int)(intptr_t)lv_event_get_user_data(event);
+    if(!s_directory || index<0 || index>=s_directory->count) return;
+    if(s_directory->entries[index].directory) {
+        char path[OS_DIR_PATH_MAX];
+        if(join_path(path,sizeof path,s_dir,s_directory->entries[index].name)) request_directory(path);
+    } else open_viewer(index);
+}
+static void build_row(lv_obj_t *parent,int row_index,void *user)
+{
+    (void)user;lv_obj_t *row=lv_obj_create(parent);plain(row);
+    lv_obj_set_size(row,LV_PCT(100),s_row_height);
+    lv_obj_set_flex_flow(row,LV_FLEX_FLOW_ROW);lv_obj_set_style_pad_column(row,GAP,0);
+    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
+    for(int column=0;column<s_columns;column++) {
+        int index=row_index*s_columns+column;
+        if(index>=s_directory->count) break;
+        lv_obj_t *tile=lv_button_create(row);lv_obj_set_size(tile,s_tile,s_row_height);
+        lv_obj_set_style_pad_all(tile,0,0);lv_obj_set_style_shadow_width(tile,0,0);
+        lv_obj_set_style_border_width(tile,0,0);lv_obj_set_style_bg_opa(tile,LV_OPA_TRANSP,0);
+        lv_obj_set_style_radius(tile,12,0);
+        lv_obj_add_event_cb(tile,tile_cb,LV_EVENT_CLICKED,(void *)(intptr_t)index);
+        lv_obj_t *box=lv_obj_create(tile);plain(box);lv_obj_set_size(box,s_tile,s_tile);
+        lv_obj_set_style_bg_opa(box,LV_OPA_COVER,0);
+        lv_obj_set_style_bg_color(box,lv_color_hex(surface()),0);
+        lv_obj_set_style_radius(box,12,0);lv_obj_set_style_clip_corner(box,true,0);
+        binding_create(box,index,(uint32_t)s_tile,(uint32_t)s_tile,false);
+        char label[OS_DIR_NAME_MAX];
+        os_text_label(s_directory->entries[index].name,label,sizeof label);
+        lv_obj_t *name=text(tile,label,&aether_font_20,0x9aa4b2);
+        lv_obj_set_width(name,s_tile);lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_pos(name,0,s_tile+8);
+    }
+}
+static void root_style(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(root,32,0);lv_obj_set_style_pad_ver(root,16,0);
+    lv_obj_set_style_pad_row(root,GAP,0);lv_obj_set_style_text_font(root,&aether_font_26,0);
+}
+static void build_browser(void)
+{
+    if(!s_root) return;
+    s_list=NULL;s_header_sub=NULL;lv_obj_clean(s_root);root_style(s_root);
+    s_header_sub=header(s_root,false);
+    const char *path=strncmp(s_dir,ROOT_DIR "/",sizeof(ROOT_DIR))==0?
+        s_dir+sizeof(ROOT_DIR):T(G_CARD);
+    if(s_loading_directory) lv_label_set_text(s_header_sub,path);
+    else lv_label_set_text_fmt(s_header_sub,"%s  ·  %d",path,s_directory?s_directory->images:0);
+    s_list=os_list_create(s_root);
+    if(s_loading_directory) {os_empty(s_list,T(G_LOADING),NULL);return;}
+    if(!s_directory || s_directory->failed) {os_empty(s_list,T(G_READFAIL),NULL);return;}
+    if(!s_directory->count) {os_empty(s_list,T(G_EMPTY),NULL);return;}
+    lv_obj_update_layout(s_root);
+    int width=lv_obj_get_content_width(s_list);
+    s_columns=lv_display_get_horizontal_resolution(NULL)>lv_display_get_vertical_resolution(NULL)?5:2;
+    s_tile=(width-GAP*(s_columns-1))/s_columns;
+    if(s_tile>THUMB_MAX) s_tile=THUMB_MAX;
+    s_tile&=~1;s_row_height=s_tile+36;
+    os_list_set_virtual(s_list,s_row_height);
+    os_list_set(s_list,(s_directory->count+s_columns-1)/s_columns,build_row,NULL);
+    lv_obj_scroll_to_y(s_list,s_scroll,LV_ANIM_OFF);
+}
+static int step_image(int from,int direction)
+{
+    if(!s_directory || !s_directory->images) return -1;
+    int index=from;
+    for(int n=0;n<s_directory->count;n++) {
+        index=(index+direction+s_directory->count)%s_directory->count;
+        if(!s_directory->entries[index].directory) return index;
     }
     return -1;
 }
-
-static int image_ordinal(int idx)          /* 1-based position among images */
+static void film_cb(lv_event_t *event) {show_index((int)(intptr_t)lv_event_get_user_data(event));}
+static void qr_cb(lv_event_t *event)
 {
-    int n = 0;
-    for (int i = 0; i <= idx && i < s_count; i++) if (!s_entries[i].isdir) n++;
-    return n;
+    (void)event;
+    codes_result_t code={0};
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    bool found=s_work.code_found && s_work.code_epoch==s_epoch;
+    if(found) code=s_work.code;
+    xSemaphoreGive(s_lock);
+    if(found) os_codeinfo_show(code.text);
 }
-
-/* --- codes in the picture ---
- *
- * Free, or nearly: the viewer has already decoded the image to RGB565, so the
- * scanner reads the buffer that is on screen rather than touching the file
- * again. A PNG's grey is made in the same pass as its pixels (png_decode). */
-static lv_obj_t      *s_code_btn;
-
-static void code_btn_cb(lv_event_t *e)
+static void swipe_cb(lv_event_t *event)
 {
-    (void)e;
-    if (s_ncodes > 0) os_codeinfo_show(s_codes[0].text);
-}
-
-/* Small enough to finish, big enough to read. See the camera's scan task: the
- * decoder handed a full frame never returns at all -- the task watchdog fired
- * with "CPU 1: cam_scan" holding the core past five seconds -- so nothing was
- * ever decoded, in either app. */
-#define GAL_SCAN_W 360
-#define GAL_SCAN_H 640
-
-
-/* OFF THE UI TASK, AND ON ITS OWN COPY. Measured on a photograph of a
- * screenful of text:
- *
- *   gallery open: decode 286 ms, fit 57 ms, scan 8938 ms
- *
- * Nine seconds of it, on the task that draws. The picture is ready after the
- * first 343 ms and there is no reason to make it wait.
- *
- * THE TASK OWNS ITS BUFFER. The first version of this read s_buf from the
- * scanning task while the UI task was free to call free_image() on it the
- * moment another picture was opened -- a use-after-free with a nine-second
- * window to hit. So the shrink happens here, on the UI task, into a buffer
- * handed over outright: the scanner then touches nothing anyone else can
- * free, and closing the viewer or moving to the next photo needs no
- * cancellation at all. The epoch only decides whether the answer is still
- * wanted. */
-static SemaphoreHandle_t s_code_lock;
-static volatile uint32_t s_scan_epoch;
-
-/* `px` is the RGB565 the viewer already shrank, at GAL_SCAN_W x GAL_SCAN_H;
- * or NULL, and `gray` is a PNG's grey, made when it was decoded (png_decode). */
-typedef struct { uint8_t *px; uint8_t *gray; int gw, gh; uint32_t epoch; } scan_job_t;
-
-/* The pixel budget the JPEG path scans at (GAL_SCAN_W x GAL_SCAN_H), kept for
- * any shape: aspect is preserved rather than letterboxed into a portrait box. */
-#define GAL_SCAN_PIXELS ((uint32_t)GAL_SCAN_W * GAL_SCAN_H)
-/* White added round the picture. A QR needs a quiet zone of four modules, and
- * a PNG cropped to the symbol's edge -- what generators and screenshots of
- * one often are -- has none. */
-#define GAL_SCAN_PAD 16
-
-/* A PNG, DECODED ONCE, ON THE UI TASK, through LVGL's own decoder, into the
- * same RGB565 a JPEG becomes and the grey its scan will read.
- *
- * On the UI task because that is where the viewer's own decodes ran, and two
- * at once do not fit: MEASURED on V1 with a 1480 x 1480 PNG, a scan task
- * decoding while the viewer drew put two 8.8 MB ARGB buffers (plus lodepng's
- * scanlines) in PSRAM at once, and both failed with lodepng error 83.
- *
- * Pixels go over black, the stage they are drawn on, which is how a
- * transparent PNG has always looked here. The grey goes over WHITE: black
- * modules on a transparent background is the usual QR export, and over black
- * it would be black on black. It is box-filtered to the scan budget with a
- * quiet zone round it. */
-static bool png_decode(size_t len)
-{
-    lv_image_dsc_t raw = {0};
-    raw.header.magic = LV_IMAGE_HEADER_MAGIC;
-    raw.header.cf = LV_COLOR_FORMAT_RAW;
-    raw.data = s_buf;
-    raw.data_size = (uint32_t)len;
-
-    lv_image_decoder_dsc_t dsc;
-    if (lv_image_decoder_open(&dsc, &raw, NULL) != LV_RESULT_OK) return false;
-    const lv_draw_buf_t *db = dsc.decoded;
-    if (!db || !db->data) { lv_image_decoder_close(&dsc); return false; }
-    const uint32_t w = db->header.w, h = db->header.h, stride = db->header.stride;
-    const lv_color_format_t cf = db->header.cf;
-    const int bpp = (cf == LV_COLOR_FORMAT_ARGB8888 || cf == LV_COLOR_FORMAT_XRGB8888) ? 4
-                  : cf == LV_COLOR_FORMAT_RGB888 ? 3 : cf == LV_COLOR_FORMAT_RGB565 ? 2 : 0;
-    if (!bpp || !w || !h || w > 0xFFFF || h > 0xFFFF) { lv_image_decoder_close(&dsc); return false; }
-
-    uint32_t f = 1;
-    while ((uint64_t)(w / f) * (h / f) > GAL_SCAN_PIXELS) f++;
-    const int dw = (int)(w / f), dh = (int)(h / f);
-    const int gw = dw + 2 * GAL_SCAN_PAD, gh = dh + 2 * GAL_SCAN_PAD;
-    uint16_t *px = heap_caps_malloc((size_t)w * h * 2, MALLOC_CAP_SPIRAM);
-    uint8_t *gray = heap_caps_malloc((size_t)gw * gh, MALLOC_CAP_SPIRAM);
-    if (!px || !gray) { free(px); free(gray); lv_image_decoder_close(&dsc); return false; }
-    memset(gray, 255, (size_t)gw * gh);
-
-    /* One pass for both: each pixel's colour lands in px, and its luma over
-     * white is summed into the grey cell its box falls in. */
-    uint32_t *acc = calloc((size_t)dw, sizeof *acc);
-    if (!acc) { free(px); free(gray); lv_image_decoder_close(&dsc); return false; }
-    for (uint32_t y = 0; y < h; y++) {
-        const uint8_t *p = db->data + (size_t)y * stride;
-        uint16_t *out = px + (size_t)y * w;
-        for (uint32_t x = 0; x < w; x++, p += bpp) {
-            uint32_t r, g, b, a = 255;
-            if (bpp == 2) {
-                const uint16_t v = (uint16_t)(p[0] | (p[1] << 8));
-                out[x] = v;
-                r = (v >> 8) & 0xF8; g = (v >> 3) & 0xFC; b = (v << 3) & 0xF8;
-            } else {
-                b = p[0]; g = p[1]; r = p[2];      /* LVGL's order in memory */
-                if (cf == LV_COLOR_FORMAT_ARGB8888) a = p[3];
-                const uint32_t rr = r * a / 255u, gg = g * a / 255u, bb = b * a / 255u;
-                out[x] = (uint16_t)(((rr & 0xF8) << 8) | ((gg & 0xFC) << 3) | (bb >> 3));
-            }
-            const uint32_t gx = x / f;
-            if (gx < (uint32_t)dw) {
-                const uint32_t l = (77u * r + 150u * g + 29u * b) >> 8;   /* BT.601 */
-                acc[gx] += (l * a + 255u * (255u - a)) / 255u;           /* over white */
-            }
+    lv_indev_t *input=lv_indev_active();
+    if(!input) return;
+    if(lv_event_get_code(event)==LV_EVENT_PRESSED) {
+        lv_indev_get_point(input,&s_press);s_pressed=true;
+    } else if(lv_event_get_code(event)==LV_EVENT_RELEASED && s_pressed) {
+        lv_point_t point;lv_indev_get_point(input,&point);s_pressed=false;
+        int dx=point.x-s_press.x,dy=point.y-s_press.y;
+        /* A horizontal swipe changes one image on release. Other directions
+         * also stay here rather than bubbling into the notification shade. */
+        if(abs(dx)>=72 && abs(dx)>abs(dy)*3/2) {
+            int index=step_image(s_index,dx<0?1:-1);
+            if(index>=0) show_index(index);
         }
-        if ((y + 1) % f == 0 && y / f < (uint32_t)dh) {
-            uint8_t *row = gray + (size_t)(y / f + GAL_SCAN_PAD) * gw + GAL_SCAN_PAD;
-            for (int gx = 0; gx < dw; gx++) { row[gx] = (uint8_t)(acc[gx] / (f * f)); acc[gx] = 0; }
-        }
+    } else if(lv_event_get_code(event)==LV_EVENT_PRESS_LOST) s_pressed=false;
+}
+static void free_picture(void)
+{
+    if(s_photo) lv_image_set_src(s_photo,NULL);
+    if(s_picture.pixels) lv_image_cache_drop(&s_picture_descriptor);
+    gallery_image_free(&s_picture);
+    memset(&s_picture_descriptor,0,sizeof s_picture_descriptor);s_picture_ok=false;
+}
+static void show_index(int index)
+{
+    if(!s_stage || !s_directory || index<0 || index>=s_directory->count ||
+       s_directory->entries[index].directory) return;
+    s_index=index;s_code_seen=0;s_pressed=false;
+    free_picture();lv_obj_set_hidden(s_qr_button,true);lv_obj_set_hidden(s_photo,true);
+    lv_obj_set_hidden(s_loading,false);lv_label_set_text(s_loading,T(G_LOADING));
+    int ordinal=0;
+    for(int i=0;i<=index;i++) if(!s_directory->entries[i].directory) ordinal++;
+    char name[OS_DIR_NAME_MAX];os_text_label(s_directory->entries[index].name,name,sizeof name);
+    lv_label_set_text_fmt(s_header_sub,"%d / %d  ·  %s",ordinal,s_directory->images,name);
+    lv_obj_update_layout(s_view_root);
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    s_epoch=++s_work.epoch;s_work.code_found=false;
+    gallery_image_free(&s_work.photo_ready);s_work.photo_available=false;
+    free(s_work.qr.gray);memset(&s_work.qr,0,sizeof s_work.qr);
+    s_work.photo=(image_job_t){.epoch=s_epoch,
+        .width=(uint32_t)lv_obj_get_width(s_stage)&~1u,
+        .height=(uint32_t)lv_obj_get_height(s_stage)&~1u,.index=index};
+    if(join_path(s_work.photo.path,sizeof s_work.photo.path,s_dir,s_directory->entries[index].name)) {
+        s_work.photo_pending=true;xSemaphoreGive(s_image_wake);
     }
-    free(acc);
-    lv_image_decoder_close(&dsc);
-
-    free(s_buf);
-    s_buf = (uint8_t *)px;
-    s_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    s_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-    s_dsc.header.w = (uint16_t)w;
-    s_dsc.header.h = (uint16_t)h;
-    s_dsc.header.stride = w * 2;
-    s_dsc.data = s_buf;
-    s_dsc.data_size = (uint32_t)(w * h * 2);
-    s_full_w = w;
-    s_full_h = h;
-    s_png_gray = gray;
-    s_png_gw = gw;
-    s_png_gh = gh;
-    return true;
-}
-
-static void scan_task_entry(void *arg)
-{
-    scan_job_t *job = (scan_job_t *)arg;
-    /* ONE CODE, NOT FOUR. Asking for four is what took nine seconds and held
-     * CPU 1 long enough that IDLE1 never ran and the task watchdog fired --
-     * "CPU 1: gal_scan", over and over, with the screen flashing. On a photo
-     * of a screenful of text the search has hundreds of false candidates to
-     * group, and asking for more answers makes it explore all of them. The
-     * viewer has only ever shown s_codes[0]. And one result, not four: at
-     * ~1 KB each, four made a 4,176-byte frame on this 8 KB task before the
-     * decoder below it had used a byte (-Wframe-larger-than=4096, 2026-09-30). */
-    codes_result_t found[1];
-    const int n = job->px ? codes_scan_rgb565(job->px, GAL_SCAN_W, GAL_SCAN_H,
-                                              GAL_SCAN_W * 2, found, 1)
-                          : codes_scan_gray(job->gray, job->gw, job->gh, job->gw, found, 1);
-    if (s_code_lock) xSemaphoreTake(s_code_lock, portMAX_DELAY);
-    if (job->epoch == s_scan_epoch) {         /* still the picture on screen */
-        memcpy(s_codes, found, sizeof(found));
-        s_ncodes = n;
+    xSemaphoreGive(s_lock);
+    /* Fixed-size film children never affect the stage's dimensions. */
+    lv_obj_t *film=lv_obj_get_user_data(s_view_root);
+    lv_obj_clean(film);
+    int indices[3]={step_image(index,-1),index,step_image(index,1)};
+    int made[3]={-1,-1,-1},count=0;
+    for(int n=0;n<3;n++) {
+        int value=indices[n];bool duplicate=false;
+        for(int j=0;j<count;j++) if(made[j]==value) duplicate=true;
+        if(value<0 || duplicate) continue;
+        made[count++]=value;
+        lv_obj_t *button=lv_button_create(film);
+        lv_obj_set_size(button,OS_ROW_MIN,OS_ROW_MIN);
+        lv_obj_set_style_pad_all(button,4,0);lv_obj_set_style_shadow_width(button,0,0);
+        lv_obj_set_style_radius(button,12,0);
+        lv_obj_set_style_border_width(button,value==index?2:0,0);
+        lv_obj_set_style_border_color(button,lv_color_hex(0x5bd6a0),0);
+        lv_obj_set_style_bg_color(button,lv_color_hex(surface()),0);
+        lv_obj_add_event_cb(button,film_cb,LV_EVENT_CLICKED,(void *)(intptr_t)value);
+        lv_obj_t *box=lv_obj_create(button);plain(box);
+        lv_obj_set_size(box,84,84);lv_obj_center(box);binding_create(box,value,84,84,true);
     }
-    if (s_code_lock) xSemaphoreGive(s_code_lock);
-    free(job->px);
-    free(job->gray);
-    free(job);
-    vTaskDelete(NULL);
 }
-
-static void scan_for_codes(void)
+static void build_viewer(void)
 {
-    const uint32_t mine = ++s_scan_epoch;
-    if (s_code_lock) xSemaphoreTake(s_code_lock, portMAX_DELAY);
-    s_ncodes = 0;
-    s_code_last = -1;   /* whatever this scan finds, the next poll shows it */
-    if (s_code_lock) xSemaphoreGive(s_code_lock);
-
-    if (!s_buf) return;
-
-    if (s_png_gray) {
-        /* A PNG: its grey was made with its pixels, and the task takes it. */
-        scan_job_t *job = calloc(1, sizeof *job);
-        if (!job) return;
-        job->gray = s_png_gray;
-        job->gw = s_png_gw;
-        job->gh = s_png_gh;
-        job->epoch = mine;
-        s_png_gray = NULL;
-        if (xTaskCreatePinnedToCore(scan_task_entry, "gal_scan", 8192, job, 3, NULL, 1)
-                != pdPASS) { free(job->gray); free(job); }
-        return;
-    }
-
-    if (s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
-    if (!s_full_w || !s_full_h || !board_ppa_init()) return;
-
-    const size_t need = (size_t)GAL_SCAN_W * GAL_SCAN_H * 2;
-    const size_t align = board_ppa_align();
-    const size_t cap = (need + align - 1) / align * align;
-    uint8_t *px = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
-    if (!px) return;
-    if (!board_ppa_fit(s_buf, s_full_w, s_full_h, px, cap,
-                       GAL_SCAN_W, GAL_SCAN_H, 0)) { free(px); return; }
-
-    scan_job_t *job = calloc(1, sizeof *job);
-    if (!job) { free(px); return; }
-    job->px = px;
-    job->epoch = mine;
-    if (xTaskCreatePinnedToCore(scan_task_entry, "gal_scan", 8192, job, 3, NULL, 1)
-            != pdPASS) { free(px); free(job); }
+    free_picture();s_stage=s_photo=s_loading=s_qr_button=NULL;
+    lv_obj_clean(s_view_root);root_style(s_view_root);s_header_sub=header(s_view_root,true);
+    bool wide=lv_display_get_horizontal_resolution(NULL)>lv_display_get_vertical_resolution(NULL);
+    lv_obj_t *body=lv_obj_create(s_view_root);plain(body);
+    lv_obj_set_width(body,LV_PCT(100));lv_obj_set_flex_grow(body,1);
+    lv_obj_set_flex_flow(body,wide?LV_FLEX_FLOW_ROW:LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_column(body,GAP,0);
+    s_stage=lv_obj_create(body);plain(s_stage);lv_obj_set_flex_grow(s_stage,1);
+    if(wide) lv_obj_set_height(s_stage,LV_PCT(100));
+    else lv_obj_set_width(s_stage,LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_stage,LV_OPA_COVER,0);
+    lv_obj_set_style_bg_color(s_stage,lv_color_black(),0);
+    lv_obj_set_style_radius(s_stage,12,0);lv_obj_set_style_clip_corner(s_stage,true,0);
+    lv_obj_set_clickable(s_stage,true);lv_obj_set_gesture_bubble(s_stage,false);
+    lv_obj_add_event_cb(s_stage,swipe_cb,LV_EVENT_ALL,NULL);
+    s_photo=lv_image_create(s_stage);lv_obj_set_clickable(s_photo,false);lv_obj_center(s_photo);
+    s_loading=text(s_stage,T(G_LOADING),&aether_font_26,0x9aa4b2);lv_obj_center(s_loading);
+    s_qr_button=lv_button_create(s_stage);lv_obj_set_height(s_qr_button,OS_ROW_MIN);
+    lv_obj_set_width(s_qr_button,LV_PCT(90));lv_obj_align(s_qr_button,LV_ALIGN_BOTTOM_MID,0,-16);
+    lv_obj_set_style_bg_color(s_qr_button,lv_color_hex(0x183329),0);
+    lv_obj_set_style_radius(s_qr_button,12,0);lv_obj_set_style_shadow_width(s_qr_button,0,0);
+    lv_obj_set_gesture_bubble(s_qr_button,false);
+    lv_obj_add_event_cb(s_qr_button,qr_cb,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *label=text(s_qr_button,T(G_CODE_FOUND),&aether_font_26,0x5bd6a0);
+    lv_obj_set_width(label,LV_PCT(100));lv_label_set_long_mode(label,LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(label,LV_TEXT_ALIGN_CENTER,0);lv_obj_center(label);
+    lv_obj_set_hidden(s_qr_button,true);
+    lv_obj_t *film=lv_obj_create(wide?body:s_view_root);plain(film);
+    lv_obj_set_size(film,wide?OS_ROW_MIN:LV_PCT(100),
+                         wide?LV_PCT(100):OS_ROW_MIN);
+    lv_obj_set_flex_flow(film,wide?LV_FLEX_FLOW_COLUMN:LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_row(film,GAP,0);lv_obj_set_style_pad_column(film,GAP,0);
+    lv_obj_set_flex_align(film,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_user_data(s_view_root,film);show_index(s_index);
 }
-
-static lv_timer_t *s_code_timer;
-
-/* The scan finishes on its own task, so the button has to be told to look
- * again rather than being told once at open time. */
-static void code_poll_cb(lv_timer_t *t);
-
-static void refresh_code_btn(void)
-{
-    if (!s_code_btn) return;
-    if (s_ncodes <= 0) { lv_obj_set_hidden(s_code_btn, true); return; }
-    lv_obj_set_hidden(s_code_btn, false);
-    const char *kind = os_codeinfo_kind(s_codes[0].text);
-    lv_label_set_text_fmt(lv_obj_get_child(s_code_btn, 0), "%s%s%s",
-                          T(G_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
-}
-
-static void code_poll_cb(lv_timer_t *t)
-{
-    (void)t;
-    if (s_ncodes != s_code_last) { s_code_last = s_ncodes; refresh_code_btn(); }
-}
-
-static void show_index(int idx)
-{
-    if (!s_img || idx < 0 || idx >= s_count || s_entries[idx].isdir) return;
-    s_index = idx;
-
-    if (load_image(idx)) {
-        /* THE SOURCE IS SET ONCE, AT THE END, AND THE CACHE IS DROPPED FIRST.
-         *
-         * This handed s_img the descriptor here and then handed it the SAME
-         * POINTER again after fitting, with a different width, height, stride
-         * and buffer behind it. LVGL 9 caches decoded images by source
-         * pointer, so the second call found the first call's entry and drew a
-         * 1280x720 picture out of a 548x932 buffer -- off the end of it. That
-         * is the crash on opening a photo.
-         *
-         * Dropping the entry is needed even with one call, because every
-         * picture in the folder arrives through this same &s_dsc. */
-
-        /* On the first open the stage has not been laid out yet, so its size
-         * reads 0 and the zoom below collapses the image to nothing -- which is
-         * why it only appeared after some other interaction forced a relayout. */
-        lv_obj_t *stage = lv_obj_get_parent(s_img);
-        lv_obj_update_layout(stage);
-        int32_t vw = lv_obj_get_width(stage);
-        int32_t vh = lv_obj_get_height(stage);
-
-        /* FIT IT ONCE, IN HARDWARE, AND THEN DRAW IT 1:1.
-         *
-         * lv_image_set_scale() leaves the resampling to the LVGL task, which
-         * redoes it for every redraw of a 1280x720 bitmap. That is what made
-         * opening a photo crawl and flash -- the same fault the camera preview
-         * had before the PPA, and it looks the same from the outside.
-         *
-         * The scale is only ever down: a photo smaller than the stage is left
-         * alone, which is what the old `z > 256` guard said. */
-        bool fitted = false;
-        /* Only pixels can be fitted. A PNG is still encoded in s_buf, and
-         * handing it to the PPA as w x h of RGB565 reads megabytes past the end
-         * of a file-sized buffer; LVGL scales it in software instead, which
-         * LODEPNG's whole-frame decode has always been fine with. */
-        if (s_dsc.header.cf == LV_COLOR_FORMAT_RGB565 &&
-            ((int32_t)s_dsc.header.w > vw || (int32_t)s_dsc.header.h > vh)) {
-            const uint32_t ow = (uint32_t)(vw & ~1), oh = (uint32_t)(vh & ~1);
-            const size_t need = (size_t)ow * oh * 2;
-            const size_t align = board_ppa_align();
-            const size_t cap = (need + align - 1) / align * align;
-            if (ow > 1 && oh > 1 && board_ppa_init()) {
-                if (s_fit == NULL || s_fit_cap != cap) {
-                    free(s_fit);
-                    s_fit = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
-                    s_fit_cap = s_fit ? cap : 0;
-                }
-                if (s_fit) {
-                    memset(s_fit, 0, s_fit_cap);       /* the letterbox */
-                    if (board_ppa_fit(s_buf, s_dsc.header.w, s_dsc.header.h,
-                                      s_fit, s_fit_cap, ow, oh, 0)) {
-                        s_dsc.header.w = (uint16_t)ow;
-                        s_dsc.header.h = (uint16_t)oh;
-                        s_dsc.header.stride = ow * 2;
-                        s_dsc.data = s_fit;
-                        s_dsc.data_size = (uint32_t)need;
-                        fitted = true;
-                    }
-                }
-            }
-        }
-        lv_image_cache_drop(&s_dsc);
-        lv_image_set_src(s_img, &s_dsc);
-        if (fitted) {
-            lv_image_set_scale(s_img, 256);       /* already stage-sized */
-        } else {
-            /* No 2D engine, or it declined: the software path, unchanged. */
-            uint32_t zx = s_dsc.header.w ? (uint32_t)(256 * vw) / s_dsc.header.w : 256;
-            uint32_t zy = s_dsc.header.h ? (uint32_t)(256 * vh) / s_dsc.header.h : 256;
-            uint32_t z = zx < zy ? zx : zy;
-            if (z > 256) z = 256;                 /* never upscale past 1:1 */
-            lv_image_set_scale(s_img, z ? z : 1);
-        }
-        lv_obj_set_hidden(s_img, false);
-        lv_obj_set_hidden(s_fail, true);
-        scan_for_codes();
-    } else {
-        lv_obj_set_hidden(s_img, true);
-        lv_obj_set_hidden(s_fail, false);
-        s_ncodes = 0;
-    }
-    refresh_code_btn();
-    lv_label_set_text_fmt(s_caption, "%s  (%d/%d)", s_entries[idx].name,
-                          image_ordinal(idx), s_images);
-}
-
-static void prev_cb(lv_event_t *e)
-{
-    (void)e;
-    int i = step_image(s_index, -1);
-    if (i >= 0) show_index(i);
-}
-static void next_cb(lv_event_t *e)
-{
-    (void)e;
-    int i = step_image(s_index, +1);
-    if (i >= 0) show_index(i);
-}
-
-static void del_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_count == 0 || s_entries[s_index].isdir) return;
-    char path[PATHBUF * 2];
-    snprintf(path, sizeof(path), "%s/%s", s_dir, s_entries[s_index].name);
-    free_image();
-    remove(path);
-
-    int was = s_index;
-    scan_dir();                                /* indices shift after removal */
-    if (s_images == 0) { os_view_pop(); return; }
-    int i = was < s_count ? was : s_count - 1;
-    if (i < 0 || s_entries[i].isdir) i = step_image(i, +1);
-    if (i >= 0) show_index(i);
-    else os_view_pop();
-}
-
-static lv_obj_t *bar_btn(lv_obj_t *row, const char *sym, uint32_t bg, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(row);
-    lv_obj_set_size(b, 46, 46);
-    os_touch_reach(b, 46, 46);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, sym);
-    lv_obj_center(l);
-    return b;
-}
-
-static void viewer(lv_obj_t *root)
-{
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
-    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t *stage = lv_obj_create(root);
-    lv_obj_set_width(stage, LV_PCT(100));
-    lv_obj_set_flex_grow(stage, 1);
-    lv_obj_set_style_bg_color(stage, lv_color_hex(0x000000), LV_PART_MAIN);
-    lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(stage, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(stage, 0, LV_PART_MAIN);
-    lv_obj_set_style_clip_corner(stage, true, LV_PART_MAIN);
-    lv_obj_set_scrollable(stage, false);
-
-    s_img = lv_image_create(stage);
-    lv_obj_center(s_img);
-
-    s_fail = lv_label_create(stage);
-    lv_label_set_text(s_fail, T(G_LOADFAIL));
-    lv_obj_set_style_text_color(s_fail, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_center(s_fail);
-    lv_obj_set_hidden(s_fail, true);
-
-    /* A banner over the bottom of the picture, only while there is a code in
-     * it. Never automatic: it says what was found and waits to be pressed. */
-    s_code_btn = lv_button_create(root);
-    lv_obj_set_width(s_code_btn, LV_PCT(100));
-    lv_obj_set_style_bg_color(s_code_btn, lv_color_hex(0x1f6feb), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_code_btn, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_code_btn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_code_btn, code_btn_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_set_hidden(s_code_btn, true);
-    lv_obj_t *cbl = lv_label_create(s_code_btn);
-    lv_label_set_text(cbl, T(G_CODE_FOUND));
-    lv_obj_center(cbl);
-
-    s_caption = lv_label_create(root);
-    lv_label_set_long_mode(s_caption, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(s_caption, LV_PCT(100));
-    lv_obj_set_style_text_align(s_caption, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_caption, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-
-    lv_obj_t *bar = lv_obj_create(root);
-    lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(bar, 14, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(bar, false);
-    bar_btn(bar, LV_SYMBOL_LEFT, 0x21262d, prev_cb);
-    bar_btn(bar, LV_SYMBOL_TRASH, 0x8e2a2a, del_cb);
-    bar_btn(bar, LV_SYMBOL_RIGHT, 0x21262d, next_cb);
-
-    show_index(s_index);
-}
-
 static void viewer_destroy(void)
 {
-    free_image();
-    /* s_code_btn belongs here too. It was left dangling, which cost nothing
-     * while refresh_code_btn() only ever ran immediately after an image was
-     * opened -- the button was alive by construction. Polling for a result
-     * that now arrives on another task made the window real, and the poll
-     * walked into a freed object: "Load access fault" in lv_obj_invalidate
-     * by way of lv_obj_get_parent. */
-    s_img = s_fail = s_caption = s_code_btn = NULL;
+    os_modal_close();free_picture();
+    s_stage=s_photo=s_loading=s_qr_button=s_view_root=NULL;s_pressed=false;
+    if(!s_lock) return;
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    s_work.epoch++;s_work.photo_pending=false;s_work.code_found=false;
+    gallery_image_free(&s_work.photo_ready);s_work.photo_available=false;
+    free(s_work.qr.gray);memset(&s_work.qr,0,sizeof s_work.qr);
+    xSemaphoreGive(s_lock);
 }
-
-static void open_viewer(int idx)
+static void resize_later(lv_timer_t *timer)
 {
-    s_index = idx;
-    static os_view_t v;
-    v.on_create = viewer;
-    v.on_destroy = viewer_destroy;
-    os_view_push(&v);
+    (void)timer;s_resize=NULL;os_modal_close();clear_cache();
+    if(s_view_root) build_viewer();else if(s_root) build_browser();
 }
-
-/* --- browser (folders + images), paged by os_list --- */
-
-static void refresh_view(void);
-
-
-static void row_cb(lv_event_t *e)
+static void resized(lv_event_t *event)
 {
-    if (os_list_click_blocked(s_list, e)) return;
-    int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i < 0 || i >= s_count) return;
-    if (s_entries[i].isdir) {
-        char nd[PATHBUF * 2];
-        snprintf(nd, sizeof(nd), "%s/%s", s_dir, s_entries[i].name);
-        strlcpy(s_dir, nd, sizeof(s_dir));
-        scan_dir();
-        refresh_view();
-    } else {
-        open_viewer(i);
+    if(lv_event_get_target(event)!=lv_event_get_current_target(event) || s_resize) return;
+    s_resize=lv_timer_create(resize_later,0,NULL);lv_timer_set_repeat_count(s_resize,1);
+}
+static void viewer_create(lv_obj_t *root)
+{
+    s_view_root=root;build_viewer();
+    lv_obj_add_event_cb(root,resized,LV_EVENT_SIZE_CHANGED,NULL);
+}
+static void open_viewer(int index)
+{
+    if(s_list) s_scroll=lv_obj_get_scroll_y(s_list);
+    s_index=index;
+    const os_view_t view={.on_create=viewer_create,.on_destroy=viewer_destroy};
+    os_view_push(&view);
+}
+static void request_directory(const char *directory)
+{
+    if(s_list) s_scroll=lv_obj_get_scroll_y(s_list);
+    bool changed=directory && strcmp(directory,s_dir)!=0;
+    char path[OS_DIR_PATH_MAX];strlcpy(path,directory?directory:"",sizeof path);
+    if(changed) s_scroll=0;
+    if(path[0]) strlcpy(s_dir,path,sizeof s_dir);
+    clear_cache();s_loading_directory=true;
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    s_work.generation++;strlcpy(s_work.directory,path,sizeof s_work.directory);
+    s_work.directory_pending=true;s_work.directory_available=false;
+    free_directory(s_work.directory_ready);s_work.directory_ready=NULL;
+    xSemaphoreGive(s_image_wake);xSemaphoreGive(s_lock);build_browser();
+}
+static void poll(lv_timer_t *timer)
+{
+    (void)timer;
+    directory_t *directory=NULL;gallery_image_t picture={0};
+    bool directory_available=false,available=false,ok=false;
+    codes_result_t code={0};bool code_found=false;
+    uint32_t code_epoch=0;int deleted=0;
+    xSemaphoreTake(s_lock,portMAX_DELAY);
+    if(s_work.directory_available) {
+        directory=s_work.directory_ready;s_work.directory_ready=NULL;
+        directory_available=true;s_work.directory_available=false;
     }
-}
-
-/* The trash the swipe reveals. Only ever reached on an image row. */
-static void swipe_delete_cb(lv_event_t *e)
-{
-    if (os_list_click_blocked(s_list, e)) return;
-    int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i < 0 || i >= s_count || s_entries[i].isdir) return;
-    char path[PATHBUF * 2];
-    snprintf(path, sizeof(path), "%s/%s", s_dir, s_entries[i].name);
-    remove(path);
-    scan_dir();
-    refresh_view();
-}
-
-static void build_row(lv_obj_t *parent, int i, void *user)
-{
-    (void)user;
-    const entry_t *en = &s_entries[i];
-
-    /* Images swipe aside to reveal a trash; folders do not, for the same reason
-     * as in Files — deleting one takes everything inside with it.
-     *
-     * The viewer keeps its own trash button. Swiping is for sweeping the list;
-     * deleting the photo you are looking at is a different moment and deserves
-     * its own deliberate route. */
-    lv_obj_t *row;
-    if (en->isdir) {
-        row = lv_obj_create(parent);
-        lv_obj_set_width(row, LV_PCT(100));
-        /* §2's floor, which this row was the only one of the three browsers
-         * missing. File rows go through os_swipe and inherit it; folder rows do
-         * not -- deleting a folder is not a gesture -- so it has to be stated,
-         * exactly as Files states it. Without it a folder row was as tall as
-         * its text happened to be, so the same list looked different depending
-         * on which app was showing it. */
-        lv_obj_set_height(row, OS_ROW_MIN);
-        lv_obj_set_clickable(row, true);
-        lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    } else {
-        row = os_swipe_row_create(parent, swipe_delete_cb, row_cb,
-                                  (void *)(intptr_t)i);
+    if(s_work.photo_available && s_work.photo_ready_epoch==s_epoch && s_view_root) {
+        picture=s_work.photo_ready;memset(&s_work.photo_ready,0,sizeof s_work.photo_ready);
+        available=true;ok=s_work.photo_ok;s_work.photo_available=false;
     }
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);   /* §6 */
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-
-    lv_obj_t *ic = lv_label_create(row);
-    lv_label_set_text(ic, en->isdir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_IMAGE);
-    lv_obj_set_style_text_color(ic, lv_color_hex(0x4c8dff), LV_PART_MAIN);
-
-    lv_obj_t *nm = lv_label_create(row);
-    char label[OS_DIR_NAME_MAX];
-    os_text_label(en->name, label, sizeof label);
-    lv_label_set_text(nm, label);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_flex_grow(nm, 1);
-    lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    lv_obj_t *tr = lv_label_create(row);
-    if (en->isdir) {
-        lv_label_set_text(tr, LV_SYMBOL_RIGHT);
-    } else {
-        char sz[24];
-        os_dirwalk_size_text(en->size, sz, sizeof(sz));
-        lv_label_set_text(tr, sz);
+    if(s_work.code_epoch==s_epoch) {
+        code=s_work.code;code_found=s_work.code_found;code_epoch=s_work.code_epoch;
     }
-    lv_obj_set_style_text_color(tr, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    deleted=s_work.delete_result;s_work.delete_result=0;
+    xSemaphoreGive(s_lock);
+    if(directory_available) {
+        free_directory(s_directory);s_directory=directory;s_loading_directory=false;
+        if(directory) {
+            strlcpy(s_dir,directory->directory,sizeof s_dir);
+            if(s_newest) qsort(directory->entries,(size_t)directory->count,sizeof(entry_t),compare_entries);
+        }
+        build_browser();
+        if(s_pending[0] && directory) {
+            const char *name=strrchr(s_pending,'/');name=name?name+1:s_pending;
+            for(int i=0;i<directory->count;i++)
+                if(!directory->entries[i].directory && !strcmp(directory->entries[i].name,name)) {
+                    open_viewer(i);break;
+                }
+            s_pending[0]=0;
+        }
+    }
+    if(available) {
+        free_picture();s_picture=picture;s_picture_ok=ok;
+        if(ok) {
+            set_descriptor(&s_picture_descriptor,&s_picture);
+            lv_image_cache_drop(&s_picture_descriptor);lv_image_set_src(s_photo,&s_picture_descriptor);
+            lv_obj_center(s_photo);lv_obj_set_hidden(s_photo,false);lv_obj_set_hidden(s_loading,true);
+        } else {lv_label_set_text(s_loading,T(G_LOADFAIL));lv_obj_set_hidden(s_loading,false);}
+    }
+    if(s_qr_button && code_epoch && code_epoch!=s_code_seen) {
+        s_code_seen=code_epoch;
+        if(code_found) {
+            const char *kind=os_codeinfo_kind(code.text);
+            lv_label_set_text_fmt(lv_obj_get_child(s_qr_button,0),"%s%s%s",
+                                 T(G_CODE_FOUND),kind?" · ":"",kind?kind:"");
+            lv_obj_set_hidden(s_qr_button,false);
+        }
+    }
+    if(deleted>0) {if(s_view_root) os_view_pop();else request_directory(s_dir);}
+    else if(deleted<0) {
+        lv_obj_t *card=os_modal_open(OS_MODAL_CENTRE);
+        text(card,T(G_DELETEFAIL),&aether_font_26,0xffb4b4);menu_button(card,T(G_CLOSE),close_modal,false);
+    }
+    refresh_thumbnails();
 }
-
-static void update_header(void)
-{
-    if (!s_path_lbl) return;
-    lv_label_set_text(s_path_lbl, s_dir);
-}
-
-static void refresh_view(void)
-{
-    os_swipe_close_open();
-    update_header();
-    if (!s_list) return;
-    os_list_set(s_list, s_count, build_row, NULL);
-
-    /* INSIDE the list, not beside it, and here rather than in on_create. Two
-     * bugs older than os_empty, both found by opening the app against an empty
-     * card rather than by reading it:
-     *
-     *   os_list_create() takes flex_grow 1, so it eats every remaining pixel
-     *   and a sibling added after it is pushed off the bottom of the screen.
-     *   The "no images" message has never once been visible.
-     *
-     *   It was drawn once, when the app opened. Walking into an empty folder
-     *   gave a blank screen with no message at all.
-     *
-     * os_list_set() cleans the list before rendering, so this is rebuilt on
-     * every navigation and never accumulates. */
-    if (s_count == 0) os_empty(s_list, T(G_EMPTY), NULL);
-}
-
-/* Back means "up one folder" while there is one to go up to. The rail's Back
- * used to close the app, because browsing never leaves view depth 1, and the
- * dedicated up button existed only to work around that. Both fixed together. */
-static bool on_back(void)
-{
-    if (strcmp(s_dir, ROOT_DIR) == 0) return false;
-    char *slash = strrchr(s_dir, '/');
-    if (slash && slash != s_dir) *slash = '\0';
-    if (strlen(s_dir) < strlen(ROOT_DIR)) strcpy(s_dir, ROOT_DIR);
-    scan_dir();
-    refresh_view();
-    return true;
-}
-
-static void message(lv_obj_t *parent, const char *text)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(l, 24, LV_PART_MAIN);
-}
-
-/* The list root, kept so returning to it can redraw it. */
-static lv_obj_t *s_grid_root;
-
-static void on_create(lv_obj_t *root);
-
-/* DELETING A PICTURE AND PRESSING BACK LEFT IT IN THE GRID.
- *
- * The viewer removes the file and rescans, so the model was right the whole
- * time -- the list underneath simply kept the thumbnails it had built when it
- * was opened, and os_view_pop() reveals a screen rather than rebuilding one.
- * Rescanned and redrawn here, which is also correct for a photo arriving from
- * the camera while the app sat open. */
-static void on_resume(void)
-{
-    if (s_grid_root == NULL) return;
-    s_fresh_open = false;
-    lv_obj_clean(s_grid_root);
-    scan_dir();
-    on_create(s_grid_root);
-}
-
 static void on_create(lv_obj_t *root)
 {
-    if (!s_code_lock) s_code_lock = xSemaphoreCreateMutex();
-    if (!s_code_timer) s_code_timer = lv_timer_create(code_poll_cb, 300, NULL);
-    s_grid_root = root;
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
-
-    if (!board_sd_mounted()) { message(root, T(G_NOSD)); return; }
-
-    lv_obj_t *hdr = lv_obj_create(root);
-    lv_obj_set_width(hdr, LV_PCT(100));
-    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
-    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(hdr, false);
-
-    s_path_lbl = lv_label_create(hdr);
-    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_flex_grow(s_path_lbl, 1);
-    lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-
-    s_list = os_list_create(root);
-    os_list_set_virtual(s_list, OS_ROW_MIN);
-
-    /* Only on a fresh open -- on_resume() rebuilds through here and would
-     * otherwise walk the user back out of whatever folder they opened. */
-    if (s_fresh_open) { scan_start_dir(); s_fresh_open = false; }
-    else              scan_dir();
-    refresh_view();      /* draws the empty state too, and on every navigation */
-
-    /* Opened via app_gallery_show(): jump straight to that image. */
-    if (s_pending[0]) {
-        const char *base = strrchr(s_pending, '/');
-        base = base ? base + 1 : s_pending;
-        for (int i = 0; i < s_count; i++) {
-            if (!s_entries[i].isdir && strcmp(s_entries[i].name, base) == 0) {
-                open_viewer(i);
-                break;
-            }
-        }
-        s_pending[0] = '\0';
-    }
+    s_root=root;s_scroll=0;
+    if(!start_workers()) {os_empty(root,T(G_READFAIL),NULL);return;}
+    s_poll=lv_timer_create(poll,POLL_MS,NULL);
+    if(s_pending[0]) {
+        char directory[OS_DIR_PATH_MAX];strlcpy(directory,s_pending,sizeof directory);
+        char *slash=strrchr(directory,'/');
+        if(slash) {*slash=0;request_directory(directory);}
+        else request_directory(NULL);
+    } else request_directory(NULL);
+    lv_obj_add_event_cb(root,resized,LV_EVENT_SIZE_CHANGED,NULL);
 }
-
+static void on_resume(void) {if(s_root) request_directory(s_dir);}
+static bool on_back(void)
+{
+    if(!strcmp(s_dir,ROOT_DIR)) return false;
+    char parent[OS_DIR_PATH_MAX];strlcpy(parent,s_dir,sizeof parent);
+    char *slash=strrchr(parent,'/');if(slash) *slash=0;
+    if(strlen(parent)<strlen(ROOT_DIR)) strlcpy(parent,ROOT_DIR,sizeof parent);
+    request_directory(parent);return true;
+}
 static void on_destroy(void)
 {
-    if (s_code_timer) { lv_timer_delete(s_code_timer); s_code_timer = NULL; }
-    s_scan_epoch++;                     /* retire any scan still running */
-    /* Next time the app is OPENED it starts at its own folder again; only a
-     * return from a pushed view keeps where the user was. */
-    s_fresh_open = true;
-    viewer_destroy();
-    free(s_entries);
-    s_entries = NULL;
-    s_count = s_ecap = 0;
-    s_list = NULL;
-    s_path_lbl = NULL;
-    /* The root is gone; on_resume() must not clean a freed object. */
-    s_grid_root = NULL;
+    if(s_poll) {lv_timer_delete(s_poll);s_poll=NULL;}
+    if(s_resize) {lv_timer_delete(s_resize);s_resize=NULL;}
+    viewer_destroy();clear_cache();
+    if(s_lock) {
+        xSemaphoreTake(s_lock,portMAX_DELAY);
+        s_work.active=false;s_work.generation++;
+        s_work.directory_pending=false;s_work.delete_pending=false;s_work.delete_result=0;
+        free_directory(s_work.directory_ready);s_work.directory_ready=NULL;
+        s_work.directory_available=false;
+        xSemaphoreGive(s_image_wake);xSemaphoreGive(s_qr_wake);xSemaphoreGive(s_lock);
+    }
+    free_directory(s_directory);s_directory=NULL;s_root=s_list=s_header_sub=NULL;
+    s_pending[0]=0;s_loading_directory=false;
 }
-
-static const os_app_t GALLERY_APP = {
-    .id = "gallery",
-    .name = gallery_name,
-    .icon = AETHER_SYM_GALLERY,
-    .color = 0x1f9e6e,
-    .needs_sd = true,
-    .on_create = on_create,
-    .on_back = on_back,
-    .on_resume = on_resume,
-    .on_destroy = on_destroy,
-    .notifies = true,
+static const os_app_t GALLERY_APP={
+    .id="gallery",.name=gallery_name,.icon=AETHER_SYM_GALLERY,.color=0x1f9e6e,.needs_sd=true,
+    .on_create=on_create,.on_destroy=on_destroy,.on_resume=on_resume,.on_back=on_back,.notifies=true,
 };
-
-void app_gallery_register(void) { os_app_register(&GALLERY_APP); }
-
+void app_gallery_register(void) {os_app_register(&GALLERY_APP);}
 void app_gallery_show(const char *path)
 {
-    if (path) strlcpy(s_pending, path, sizeof(s_pending));
+    if(!strcmp(os_app_current(),"gallery")) os_app_home();
+    if(path && !strncmp(path,ROOT_DIR "/",sizeof(ROOT_DIR)) && strlen(path)<sizeof s_pending)
+        strlcpy(s_pending,path,sizeof s_pending);
     os_app_open("gallery");
 }

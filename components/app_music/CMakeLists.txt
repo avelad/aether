@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_music.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_text os_metrics os_dirwalk assets lvgl__lvgl os_core os_i18n os_list os_nowplaying os_audio os_ui board chmorgan__esp-libhelix-mp3
+    REQUIRES os_text os_metrics os_dirwalk assets lvgl__lvgl os_core os_i18n os_list os_nowplaying os_audio os_ui board image_decode chmorgan__esp-libhelix-mp3
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.
