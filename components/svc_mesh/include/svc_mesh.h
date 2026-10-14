@@ -59,6 +59,15 @@ bool svc_mesh_running(void);
  * that lies. */
 void svc_mesh_reconfigure(void);
 
+/* Remove a secondary channel from this device: its slot is cleared and saved,
+ * its conversation, unread mark and notifications go, its alert switch is
+ * reset so a channel later added to the slot does not inherit it, and the
+ * radio is reconfigured. One place, so Settings and the conversation's own
+ * information screen cannot drift apart. The primary channel (slot 0) cannot
+ * be removed: false, as for a slot out of range or a save that failed --
+ * nothing is changed then. */
+bool svc_mesh_channel_remove(uint8_t slot);
+
 void svc_mesh_stats(svc_mesh_stats_t *out);
 
 /* Notification preferences are independent of the radio configuration.

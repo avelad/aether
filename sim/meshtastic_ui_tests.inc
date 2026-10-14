@@ -538,6 +538,66 @@ static void run_mesh_thread_test(void)
     }
 }
 
+/* Removing a channel from its information screen: the primary never offers
+ * it, a secondary does, and confirming clears the slot and its history the
+ * way Settings does -- the same svc_mesh_channel_remove() underneath. */
+static void run_mesh_channel_remove_test(void)
+{
+    const int lang = OS_LANG_EN;
+    os_i18n_set_lang(lang);
+    const uint32_t peer = 0x55667788;
+    for (int wide = 0; wide < 2; wide++) {
+        os_app_home(); mesh_ui_seed();
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+        const mesh_conv_t mont = {.channel = 1}, primary = {.channel = 0};
+        mesh_msgs_clear();
+        mesh_msgs_add_rx(&mont, peer, 0x4401, (uint32_t)time(NULL), 1, "Goodbye channel");
+        mesh_msgs_add_rx(&primary, peer, 0x4402, (uint32_t)time(NULL), 1, "Primary stays");
+        mesh_msgs_save();
+
+        /* The primary: its information has no way to remove it. */
+        os_notify_post_ref("meshtastic", OS_NOTE_INFO, "LongFast", "Message", "c0");
+        os_notify_activate(0); settle(400);
+        /* The header heads the open view; the list below it carries the same
+         * name, so the tap goes where the header is drawn -- low in it, under
+         * the notification banner that opening from a notice leaves on top. */
+        const int hx = lv_display_get_horizontal_resolution(NULL) / 2, hy = 48 + 92;
+        tap(hx, hy, 150);
+        step("primary channel information opens", os_view_depth() == 3);
+        step("the primary channel cannot be removed",
+             mesh_ui_button(lv_screen_active(), M_STR[lang][M_CH_REMOVE]) == NULL);
+        os_app_home(); settle(30);
+
+        os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
+        os_notify_activate(0); settle(400);
+        tap(hx, hy, 150);
+        step("secondary channel information opens", os_view_depth() == 3);
+        lv_obj_t *rm = mesh_ui_button(lv_screen_active(), M_STR[lang][M_CH_REMOVE]);
+        step("a secondary channel offers removal", rm != NULL);
+        mesh_ui_shot("channel-info", lang, wide);
+        step("removal asks first", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
+        char named[64];
+        snprintf(named, sizeof named, M_STR[lang][M_CH_REMOVE_NAMED], "Montaña");
+        mesh_ui_shot("channel-remove", lang, wide);
+        step("cancel keeps the channel", mesh_ui_click(M_STR[lang][M_WP_CANCEL]));
+        mesh_config_t cfg; mesh_config_load(&cfg);
+        step("after cancel the slot and its history are intact",
+             cfg.channels[1].enabled && mesh_msgs_find(&mont, 0x4401) != NULL);
+        mesh_ui_click(M_STR[lang][M_CH_REMOVE]);
+        step("the named button removes it", mesh_ui_click(named));
+        settle(120);
+        mesh_config_load(&cfg);
+        step("the slot is cleared and the primary kept",
+             !cfg.channels[1].enabled && cfg.channels[0].enabled);
+        step("its history went and the primary's stayed",
+             !mesh_msgs_find(&mont, 0x4401) && mesh_msgs_find(&primary, 0x4402));
+        step("back at the chat list, without the channel",
+             os_view_depth() == 1 && !find_by_text(lv_screen_active(), "Montaña"));
+        os_app_home();
+    }
+    os_ui_set_rotation_mode(0); settle(30);
+}
+
 static int run_mesh_ui_test(void)
 {
     if (getenv("AETHER_MESH_UI_THREAD_ONLY")) {
@@ -550,6 +610,14 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_PREVIEWS_ONLY")) return run_mesh_preview_test();
+    if (getenv("AETHER_MESH_UI_REMOVE_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock();
+        run_mesh_channel_remove_test();
+        printf("mesh channel removal: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
     if (!os_app_count()) return 1;
     harness_unlock();
@@ -764,6 +832,7 @@ static int run_mesh_ui_test(void)
             } else os_view_pop();
         }
     }
+    run_mesh_channel_remove_test();
     run_mesh_thread_test();
     step("new views have no missing glyphs",s_audit_bad == 0 && s_theme_bad == 0);
     printf("mesh UI: %s\n",s_story_fail ? "FAILED" : "all checks passed");

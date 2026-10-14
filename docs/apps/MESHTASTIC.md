@@ -491,7 +491,14 @@ details do not show it.
 **The thread's header** names the conversation and its security; tapping it
 opens the node (a direct) or the channel's information: its slot and preset,
 its security, its alerts switch, a share link carrying that channel alone in
-add mode, Settings, and *Clear conversation* behind a question.
+add mode, Settings, *Clear conversation* behind a question and, on any channel
+but the primary, *Remove channel* behind a question that names it. Removal is
+`svc_mesh_channel_remove()`, the same call Settings makes: the slot is cleared
+and saved, its history, unread mark and notifications go, its alert switch is
+reset so a later channel in that slot does not inherit it, and the radio is
+reconfigured. A swipe on the channel row was considered and not built: the same
+gesture deletes only a direct's messages, and a channel's key is not something
+to lose to a flick.
 
 Checked in the simulator on both panels in both orientations
 (`--test-mesh-ui`, `--test-meshtastic`, `--test-input`, `--audit-touch`,

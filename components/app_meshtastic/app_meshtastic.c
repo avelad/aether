@@ -3168,6 +3168,44 @@ static void chan_clear_cb(lv_event_t *e)
     big_button(card, M(M_WP_CANCEL), 0x30363d, 0xe6edf3, modal_cancel_cb, NULL);
 }
 
+/* REMOVING THE CHANNEL, behind a question that names it and says what goes
+ * with it. svc_mesh_channel_remove() is the same call Settings makes. The
+ * primary channel never offers it: without slot 0 the node has no channel. */
+static lv_obj_t *s_remove_err;
+
+static void chan_remove_do_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!svc_mesh_channel_remove(s_info_ch)) {
+        if (s_remove_err) {
+            lv_label_set_text(s_remove_err, M(M_CH_REMOVE_ERR));
+            lv_obj_set_hidden(s_remove_err, false);
+        }
+        return;
+    }
+    s_remove_err = NULL;
+    os_modal_close();
+    lv_async_call(rail_go_async, (void *)(intptr_t)SEC_CHATS);
+}
+
+static void chan_remove_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_info_ch == 0) return;
+    char name[48], t[96];
+    const mesh_conv_t c = {.dm = false, .channel = s_info_ch};
+    conv_title(&c, name, sizeof name);
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+    text(card, M(M_CH_REMOVE), &aether_font_32, C_T1);
+    snprintf(t, sizeof t, M(M_CH_REMOVE_NAMED), name);
+    big_button(card, t, 0x8b2c31, 0xffffff, chan_remove_do_cb, NULL);
+    big_button(card, M(M_WP_CANCEL), 0x30363d, 0xe6edf3, modal_cancel_cb, NULL);
+    s_remove_err = text(card, "", &aether_font_20, C_BAD);
+    lv_label_set_long_mode(s_remove_err, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(s_remove_err, LV_PCT(100));
+    lv_obj_set_hidden(s_remove_err, true);
+}
+
 static lv_obj_t *info_row(lv_obj_t *card, const char *sym, const char *label, const char *sub,
                           uint32_t colour, lv_event_cb_t cb)
 {
@@ -3233,6 +3271,8 @@ static void chan_info_create(lv_obj_t *root)
 
     lv_obj_t *danger = group_card(colB);
     info_row(danger, AETHER_SYM_DELETE, M(M_CH_CLEAR), NULL, C_BAD, chan_clear_cb);
+    if (s_info_ch != 0)
+        info_row(danger, AETHER_SYM_CLOSE, M(M_CH_REMOVE), NULL, C_BAD, chan_remove_cb);
 }
 
 static void chan_info_open(void)

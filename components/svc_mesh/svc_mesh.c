@@ -2332,6 +2332,28 @@ bool svc_mesh_running(void) { return s_configured; }
 
 void svc_mesh_reconfigure(void) { s_want_reconfigure = true; }
 
+bool svc_mesh_channel_remove(uint8_t slot)
+{
+    if (slot == 0 || slot >= MESH_CHANNEL_SLOTS) return false;
+    EXT_RAM_BSS_ATTR static mesh_config_t next;
+    mesh_config_load(&next);
+    memset(&next.channels[slot], 0, sizeof next.channels[0]);
+    mesh_config_reprepare(&next);
+    if (!mesh_config_save(&next)) return false;
+    const mesh_conv_t conv = {.channel = slot};
+    mesh_msgs_forget(&conv);
+    char ref[16];
+    snprintf(ref, sizeof ref, "c%u", (unsigned)slot);
+    os_notify_drop_ref("meshtastic", ref);
+    svc_mesh_alert_set_muted(&conv, false);
+    /* Persist the deletion now; the service retries on its next save if the
+     * card is temporarily unavailable. */
+    mesh_msgs_save();
+    svc_mesh_touch();
+    svc_mesh_reconfigure();
+    return true;
+}
+
 void svc_mesh_stats(svc_mesh_stats_t *out)
 {
     if (!out) return;
