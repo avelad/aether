@@ -393,6 +393,38 @@ static void note_append_line(char *body, size_t cap, const char *line)
     body[used + n] = '\0';
 }
 
+/* Written from the LVGL task, read from the radio task: its own small lock,
+ * because the service mutex is already held around some of the paths that
+ * notify. A spinlock on the device; the simulator has no portMUX. */
+#ifdef ESP_PLATFORM
+static portMUX_TYPE s_view_lock = portMUX_INITIALIZER_UNLOCKED;
+#define VIEW_LOCK()   portENTER_CRITICAL(&s_view_lock)
+#define VIEW_UNLOCK() portEXIT_CRITICAL(&s_view_lock)
+#else
+#include <pthread.h>
+static pthread_mutex_t s_view_lock = PTHREAD_MUTEX_INITIALIZER;
+#define VIEW_LOCK()   pthread_mutex_lock(&s_view_lock)
+#define VIEW_UNLOCK() pthread_mutex_unlock(&s_view_lock)
+#endif
+static bool        s_viewing;
+static mesh_conv_t s_view;
+
+void svc_mesh_set_viewing(const mesh_conv_t *conv)
+{
+    VIEW_LOCK();
+    s_viewing = conv != NULL;
+    if (conv) s_view = *conv;
+    VIEW_UNLOCK();
+}
+
+static bool being_viewed(const mesh_conv_t *conv)
+{
+    VIEW_LOCK();
+    const bool v = s_viewing && mesh_conv_same(&s_view, conv);
+    VIEW_UNLOCK();
+    return v;
+}
+
 static void refresh_notes(bool interrupt)
 {
     typedef struct { mesh_conv_t conv; int unread, seen; } note_conv_t;
@@ -401,8 +433,9 @@ static void refresh_notes(bool interrupt)
     int count = 0, total = 0;
     for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
+        /* Muted, or on screen in front of somebody reading it. */
         if (!m || m->state != MESH_MSG_RECEIVED || m->reaction ||
-            svc_mesh_alert_muted(&m->conv)) continue;
+            svc_mesh_alert_muted(&m->conv) || being_viewed(&m->conv)) continue;
         bool seen = false;
         for (int j = 0; j < count; j++)
             if (mesh_conv_same(&convs[j].conv, &m->conv)) { seen = true; break; }

@@ -598,6 +598,73 @@ static void run_mesh_channel_remove_test(void)
     os_ui_set_rotation_mode(0); settle(30);
 }
 
+/* NOTIFICATIONS AGAINST WHAT IS ON SCREEN. A conversation being read is not
+ * notified; one left open behind a dark or locked screen is, and the notice
+ * stays until somebody unlocks and actually sees the thread. Reported on V1:
+ * the lock screen lit up with the notice and it vanished before unlocking,
+ * because the open thread kept marking messages read with nobody looking. */
+static bool mesh_note_has(const char *ref)
+{
+    os_note_view_t note;
+    for (int i = 0; os_notify_at(i, &note); i++)
+        if (!strcmp(note.app_id, "meshtastic") && !strcmp(note.ref, ref)) return true;
+    return false;
+}
+
+static void run_mesh_notify_test(void)
+{
+    os_i18n_set_lang(OS_LANG_EN);
+    const uint32_t peer = 0x55667788;
+    const mesh_conv_t mont = {.channel = 1};
+    const int timeout = os_power_screen_timeout();
+    os_power_set_screen_timeout(0);
+    os_app_home(); mesh_ui_seed();
+    os_ui_set_rotation_mode(0); settle(40);
+    mesh_msgs_clear();
+    mesh_msgs_add_rx(&mont, peer, 0x5501, (uint32_t)time(NULL) - 60, 1, "Earlier");
+    mesh_msgs_save();
+    os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
+    os_notify_activate(0); settle(400);
+    step("notify: the channel's thread is open and read", os_view_depth() == 2 && mesh_msgs_unread(&mont) == 0);
+
+    /* 1. Read in front of us: no notice, and it is read. */
+    mesh_msgs_add_rx(&mont, peer, 0x5502, (uint32_t)time(NULL), 1, "While reading");
+    svc_mesh_refresh_notifications();
+    /* At once, before the thread's next tick: a notice that it posts and the
+     * thread then drops has already been seen and heard. */
+    step("notify: a message in the open conversation is not notified", !mesh_note_has("c1"));
+    settle(450);
+    step("notify: and it is read, being on screen", mesh_msgs_unread(&mont) == 0);
+
+    /* 2. The panel goes dark on its timeout with the thread still open. */
+    /* The harness holds a wake lock so nothing sleeps under it; let go. */
+    os_power_wake_unlock();
+    os_power_set_screen_timeout(1);
+    for (int i = 0; i < 400 && os_power_screen_is_on(); i++) settle(5);
+    step("notify: the screen times out", !os_power_screen_is_on());
+    settle(450);
+    mesh_msgs_add_rx(&mont, peer, 0x5503, (uint32_t)time(NULL), 1, "While dark");
+    svc_mesh_refresh_notifications();
+    settle(800);
+    step("notify: with the screen off it is notified", mesh_note_has("c1"));
+    step("notify: and stays unread", mesh_msgs_unread(&mont) == 1);
+
+    /* 3. It wakes on the lock screen; the notice must survive being shown. */
+    os_power_set_screen_timeout(0);
+    os_power_wake(); os_power_wake_lock(); settle(200);
+    if (!os_lock_is_locked()) os_lock_lock();
+    settle(1500);
+    step("notify: on the lock screen the notice stays", mesh_note_has("c1") && mesh_msgs_unread(&mont) == 1);
+
+    /* 4. Unlocked, the thread is in front again: read, and the notice goes. */
+    os_lock_unlock(); settle(1500);
+    step("notify: once unlocked the thread marks it read", mesh_msgs_unread(&mont) == 0);
+    step("notify: and drops the notice", !mesh_note_has("c1"));
+
+    os_power_set_screen_timeout(timeout);
+    os_app_home(); settle(40);
+}
+
 static int run_mesh_ui_test(void)
 {
     if (getenv("AETHER_MESH_UI_THREAD_ONLY")) {
@@ -610,6 +677,14 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_PREVIEWS_ONLY")) return run_mesh_preview_test();
+    if (getenv("AETHER_MESH_UI_NOTIFY_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock();
+        run_mesh_notify_test();
+        printf("mesh notifications: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_MESH_UI_REMOVE_ONLY")) {
         for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
         if (!os_app_count()) return 1;
@@ -833,6 +908,7 @@ static int run_mesh_ui_test(void)
         }
     }
     run_mesh_channel_remove_test();
+    run_mesh_notify_test();
     run_mesh_thread_test();
     step("new views have no missing glyphs",s_audit_bad == 0 && s_theme_bad == 0);
     printf("mesh UI: %s\n",s_story_fail ? "FAILED" : "all checks passed");

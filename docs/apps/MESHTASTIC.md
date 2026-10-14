@@ -518,6 +518,17 @@ nobody walks to Settings to silence a channel that is bothering them right now.
 Silencing is not leaving: a muted channel still receives and still counts
 unread, and the difference shows the moment it is opened.
 
+**A conversation being read is not notified, and nothing is read unseen.**
+The open thread tells `svc_mesh_set_viewing()` which conversation is in front
+of somebody -- the thread on top, in the app in front, with the screen on and
+unlocked -- and `refresh_notes()` skips it the way it skips a muted one. The
+same test gates marking messages read: the thread kept running behind a dark
+or locked screen and used to mark every arrival read there, so the lock screen
+lit up with the notice and it vanished before anybody had unlocked (V1,
+2026-10-14). Now it stays until the thread is seen again, and is read then. The
+app re-checks every 700 ms; a message in the moment between the screen going
+off and that check is announced quietly when the check runs.
+
 **Tapping a notification opens the conversation it came from — the seam is
 built.** `os_notify_post_ref()` stores an opaque string beside the notification
 and `os_notify_take_ref()` hands it back as the app comes forward; nothing in

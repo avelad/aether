@@ -76,6 +76,12 @@ bool svc_mesh_alert_muted(const mesh_conv_t *conv);
 void svc_mesh_alert_set_muted(const mesh_conv_t *conv, bool muted);
 void svc_mesh_refresh_notifications(void);
 
+/* The conversation a person is reading right now -- open, on top, with the
+ * screen on and unlocked -- or NULL. Its messages are not notified: they are
+ * already on screen. The app owns the "right now" and must clear it (NULL)
+ * the moment that stops being true, or a message would go unannounced. */
+void svc_mesh_set_viewing(const mesh_conv_t *conv);
+
 /* --- transmitting ---------------------------------------------------------
  *
  * QUEUED, NOT SENT. The caller is the UI task and a transmit blocks for the

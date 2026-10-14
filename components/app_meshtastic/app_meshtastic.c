@@ -43,6 +43,8 @@
 #include "os_input.h"
 #include "os_modal.h"
 #include "os_ui.h"
+#include "os_lock.h"
+#include "os_power.h"
 #include "os_clipboard.h"
 #include "os_codeview.h"
 #include "mesh_crypto.h"
@@ -1395,6 +1397,8 @@ static bool        s_th_busy;        /* our own scrolling is not the reader's */
 
 static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar, *s_share_btn;
 static lv_timer_t *s_reflow_timer;   /* see feed_size_cb() */
+static int  s_thread_depth;          /* the view depth the thread was pushed at */
+static bool s_thread_seen;           /* what svc_mesh was last told: see thread_visible() */
 static int32_t     s_feed_w;
 static void share_open_cb(lv_event_t *e);
 
@@ -1512,6 +1516,7 @@ static void thread_kb_cb(int32_t height)
 static void thread_gone(lv_event_t *e)
 {
     (void)e;
+    if (s_thread_seen) { s_thread_seen = false; svc_mesh_set_viewing(NULL); }
     os_input_set_kb_cb(NULL);       /* the screen is going; stop calling it */
     if (s_sender_timer) { lv_timer_delete(s_sender_timer); s_sender_timer = NULL; }
     if (s_thread_timer) { lv_timer_delete(s_thread_timer); s_thread_timer = NULL; }
@@ -1904,6 +1909,30 @@ static void anchor_restore(const th_anchor_t *a, int32_t fallback_y)
     lv_obj_scroll_to_y(feed, it ? lv_obj_get_y(it->obj) - a->off : fallback_y, LV_ANIM_OFF);
 }
 
+/* SEEN MEANS SEEN. The thread lives on behind the lock screen and with the
+ * panel off, and its timer kept marking new messages read there: the lock
+ * screen lit up with the notification and it vanished again before anybody
+ * had unlocked. So "read" needs the thread on top, in the app in front, with
+ * the screen on and unlocked -- and the same test tells svc_mesh not to notify
+ * a conversation somebody is looking at. */
+static bool thread_visible(void)
+{
+    return s_thread_root != NULL && os_view_depth() == s_thread_depth &&
+           strcmp(os_app_current(), "meshtastic") == 0 &&
+           os_power_screen_is_on() && !os_lock_is_locked();
+}
+
+/* Tells svc_mesh when that changes. On the way out of view, anything that
+ * arrived in the moment before is announced after all, quietly. */
+static void thread_visibility_sync(void)
+{
+    const bool seen = thread_visible();
+    if (seen == s_thread_seen) return;
+    s_thread_seen = seen;
+    svc_mesh_set_viewing(seen ? &s_open : NULL);
+    if (!seen) svc_mesh_refresh_notifications();
+}
+
 /* Reading it is what marks it read -- and the service is told, because the mark
  * has to reach the card. Without this the badge came back at the next launch
  * with its old number.
@@ -1991,7 +2020,7 @@ static void thread_sync(void)
     }
     s_th_busy = false;
     jump_update();
-    if (fresh > 0) thread_mark_read();
+    if (fresh > 0 && thread_visible()) thread_mark_read();
 }
 
 /* THE OLDER ONES COME IN ABOVE, AND WHAT IS BEING READ DOES NOT MOVE.
@@ -2103,6 +2132,10 @@ static void thread_live_tick(lv_timer_t *t)
 {
     (void)t;
     if (s_thread_root == NULL) return;
+    thread_visibility_sync();
+    /* Back in view -- unlocked, or the panel back on -- with messages that came
+     * in while nobody could see them: they are read now, not before. */
+    if (s_thread_seen && mesh_msgs_unread(&s_open) > 0) thread_mark_read();
     if (mesh_msgs_revision() == s_thread_rev && mesh_wps_revision() == s_thread_wrev) return;
     thread_sync();
     /* AFTER the sync, not before. Marking the conversation read is itself a
@@ -2371,7 +2404,9 @@ static void thread_create(lv_obj_t *root)
      * make somebody scroll past a month to read a reply. */
     lv_obj_update_layout(root);
     bub_max_update();
+    s_thread_depth = os_view_depth();
     thread_open();
+    thread_visibility_sync();
     /* Taken after the open for the reason given in thread_live_tick(). */
     s_thread_rev = mesh_msgs_revision();
     s_thread_wrev = mesh_wps_revision();
