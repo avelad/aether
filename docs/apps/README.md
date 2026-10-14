@@ -332,11 +332,19 @@ also not yet tried on air.
 
 **What it does**
 - A countdown with pause and resume, showing when it ends.
+- Large hour/minute/second selectors, five presets in a 3+2 grid and a
+  full-width Start button, disabled at zero. Landscape puts the readout and
+  controls in separate panes; rotation retains the draft and active deadline.
+- An 88 px remaining-time readout (64 px with hours), explicit running/paused
+  states and the selected duration. Closing keeps a run counting and a pause
+  paused; the screen states both behaviors.
 - Keeps counting with the app closed (`svc_timer`). At the end it takes the
   whole screen like an alarm (`os_ring`): it rings through Silent and over a
   playing track, vibrates, keeps the screen on, and counts how long it has
   been ringing (−00:42). **Repeat** runs the same duration again; **Stop**
   puts it away.
+- Completion uses its full-screen heading and actions, without adding a
+  notification card, badge or notification preference.
 - If an alarm goes off at the same time, the alarm comes first; the timer
   waits behind it and rings again once the alarm is answered.
 
@@ -358,6 +366,8 @@ driven).
 - Rings with the app closed and over the lock screen; snooze (nine minutes by
   default) or dismiss. The ringing screen is `os_ring`, shared with the Timer;
   an alarm takes precedence over a ringing timer.
+- Ringing does not add a notification card. Reaching the 24-alarm limit shows
+  an in-app dialog instead of leaving a notification behind.
 - Stored in `/store`, so an alarm survives a missing card; the RTC's hardware
   alarm is armed alongside as a backstop against clock changes.
 

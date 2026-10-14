@@ -1137,3 +1137,33 @@ or translations. This also preserves V1 source line tables during verification.
 Checked with `--test-volume` on V2/AMOLED and AIR/TFT in portrait and landscape,
 plus unavailable-audio and V1 cases, raw key timing vectors and real simulator
 captures. Hardware key response and ES8389 playback remain unverified.
+
+## 26. Timer
+
+The timer uses the same physical controls on TFT and AMOLED, with the shell's
+panel background (true black on AMOLED). Its three 112 px-wide rollers have
+64 px selected digits and 20 px unit captions. Presets occupy a 3+2 grid of
+96 px targets with 16 px gaps. Start is a full-width 112 px pill; zero duration
+disables it and explains how to enable it. Presets only select a duration.
+
+Portrait stacks the time and controls. Landscape gives setup a 52% time pane,
+a 40 px gap and the remaining width for presets/Start. Counting uses a 48%
+readout pane and a 48 px gap, with actions stacked to the right. The remaining
+time uses 88 px digits, reduced to 64 px when hours appear. The progress arc
+is 360 px upright and 320 px sideways. Running/paused state and duration stay
+visible; a paused timer explicitly says it stays paused when the app closes.
+
+Duration selection survives Cancel, closing and all four rotation angles.
+Only an LVGL timer rebuilds after rotation, and it waits for pointer release.
+The countdown itself remains in `svc_timer`, so rotating or closing does not
+restart its deadline. Timer completion adds an explicit heading, overtime and
+duration to the shared full-screen takeover. Timer and Alarms produce no
+notification cards and offer no notification switch; sound, vibration, screen
+wake and alarm-over-timer priority remain owned by `os_ring`.
+
+`--test-clocks` covers setup/counting/pause/completion in six languages and both
+orientations, pointer actions, the 88 px floor, unclipped text, zero duration,
+draft retention, background counting and long hour values. `--test-ring` checks
+Repeat/Stop/Snooze and alarm priority, including unchanged notification counts.
+Native simulator captures are compared with the accepted proposal outside the
+repository. Touch comfort and redraw timing still need a device measurement.

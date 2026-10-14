@@ -78,6 +78,7 @@ static int run_ring_test(void)
     os_ui_set_rotation_mode(0);
     settle(30);
     int bad = 0;
+    int notes_before = os_notify_count();
 #define RING_EXPECT(cond, ...) do { if (!(cond)) { printf("E ring: " __VA_ARGS__); printf("\n"); bad++; } } while (0)
 
     /* 1. The timer runs out with nothing open. */
@@ -86,7 +87,9 @@ static int run_ring_test(void)
     ring_settle();
     RING_EXPECT(os_ring_active(OS_RING_TIMER), "timer fired but os_ring is not ringing it");
     RING_EXPECT(ring_label("Repeat") && ring_label("Stop"), "no Repeat/Stop on the takeover");
-    RING_EXPECT(ring_label("Timer \xC2\xB7 1 s"), "caption is not \"Timer \xC2\xB7 1 s\"");
+    RING_EXPECT(ring_label("Time is up") && ring_label("Duration \xC2\xB7 1 s"),
+                "timer heading/duration are missing");
+    RING_EXPECT(os_notify_count() == notes_before, "timer added a notification card");
     bad += ring_check_button("Stop", "portrait");
     /* Option A: the big line counts how long it has been ignored. */
     settle(700);
@@ -101,6 +104,7 @@ static int run_ring_test(void)
     svc_alarms_ring_now(idx);
     ring_settle();
     RING_EXPECT(ring_label("Dismiss") && ring_label("Work"), "the alarm did not take the screen");
+    RING_EXPECT(os_notify_count() == notes_before, "alarm added a notification card");
     RING_EXPECT(!ring_label("Repeat"), "the timer's buttons are still showing under the alarm");
     RING_EXPECT(ring_label_prefix(lv_layer_top(), "Timer \xC2\xB7 -00:"),
                 "no \"Timer \xC2\xB7 -00:ss\" chip for the waiting timer");
@@ -148,6 +152,7 @@ static int run_ring_test(void)
     RING_EXPECT(!os_ring_active(OS_RING_ALARM) && !ring_label("Dismiss"),
                 "the alarm's takeover stayed up after Snooze");
     svc_alarms_dismiss();   /* drop the pending snooze */
+    RING_EXPECT(os_notify_count() == notes_before, "Repeat or Snooze added a notification card");
 
 #undef RING_EXPECT
     if (idx >= 0) svc_alarms_remove(idx);

@@ -1,11 +1,23 @@
 {
+  "T_BACKGROUND": "Sigue contando al salir de la app",
   "T_CANCEL": "Cancelar",
-  "T_DONE": "Se acabó el tiempo",
-  "T_ENDS": "acaba a las",
+  "T_DONE": "Tiempo terminado",
+  "T_DURATION": "Duración",
+  "T_ENDS": "Termina a las",
+  "T_HOURS": "Horas",
+  "T_MINUTES": "Minutos",
   "T_NAME": "Temporizador",
-  "T_PAUSE": "Pausa",
+  "T_OVERDUE": "Finalizado hace %s",
+  "T_PAUSE": "Pausar",
+  "T_PAUSED": "En pausa",
+  "T_PAUSED_BACKGROUND": "Se mantiene en pausa al salir",
+  "T_PAUSED_HINT": "Reanudar para continuar",
+  "T_PRESETS": "Duraciones rápidas",
   "T_REPEAT": "Repetir",
-  "T_RESUME": "Seguir",
+  "T_RESUME": "Continuar",
+  "T_RUNNING": "En marcha",
+  "T_SECONDS": "Segundos",
   "T_START": "Iniciar",
-  "T_STOP": "Detener"
+  "T_STOP": "Detener",
+  "T_ZERO": "Elige una duración para iniciar"
 }

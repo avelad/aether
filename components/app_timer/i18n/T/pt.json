@@ -1,11 +1,23 @@
 {
+  "T_BACKGROUND": "Continua ao sair da aplicação",
   "T_CANCEL": "Cancelar",
   "T_DONE": "Acabou o tempo",
-  "T_ENDS": "acaba às",
+  "T_DURATION": "Duração",
+  "T_ENDS": "Termina às",
+  "T_HOURS": "Horas",
+  "T_MINUTES": "Minutos",
   "T_NAME": "Temporizador",
+  "T_OVERDUE": "Terminou há %s",
   "T_PAUSE": "Pausa",
+  "T_PAUSED": "Em pausa",
+  "T_PAUSED_BACKGROUND": "Mantém a pausa ao sair da aplicação",
+  "T_PAUSED_HINT": "Retomar para continuar",
+  "T_PRESETS": "Durações rápidas",
   "T_REPEAT": "Repetir",
   "T_RESUME": "Continuar",
+  "T_RUNNING": "Em curso",
+  "T_SECONDS": "Segundos",
   "T_START": "Iniciar",
-  "T_STOP": "Parar"
+  "T_STOP": "Parar",
+  "T_ZERO": "Escolhe uma duração para iniciar"
 }

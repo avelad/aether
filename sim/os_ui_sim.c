@@ -162,6 +162,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 
 static int32_t s_mx, s_my;
 static bool    s_pressed;
+static bool    s_injected_pointer;
 
 /* THREE FUNCTIONS os_ui GREW AND THIS FILE DID NOT.
  *
@@ -240,6 +241,9 @@ bool os_ui_was_drag(void)
  * so the code under test cannot tell the difference. */
 void os_ui_sim_touch(int32_t x, int32_t y, bool pressed)
 {
+    /* A harness owns the pointer for this process. Window resize/focus motion
+     * and the user's desktop mouse must not turn a scripted tap into a drag. */
+    s_injected_pointer = true;
     s_mx = x;
     s_my = y;
     s_pressed = pressed;
@@ -256,6 +260,7 @@ void os_ui_sim_pump(void)
                 exit(0);
                 break;
             case SDL_MOUSEMOTION:
+                if (s_injected_pointer) break;
                 /* Mouse coordinates arrive in window points; the display is in
                  * drawable pixels, twice as many on a Retina panel. */
                 s_mx = (int32_t)((float)e.motion.x * s_backing);
@@ -263,6 +268,7 @@ void os_ui_sim_pump(void)
                 break;
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP:
+                if (s_injected_pointer) break;
                 if (e.button.button != SDL_BUTTON_LEFT) break;
                 /* A press on a dark panel wakes it and goes no further. Passed
                  * through, it would land on whatever app was open in the

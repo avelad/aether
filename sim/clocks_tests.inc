@@ -64,6 +64,8 @@ static bool clocks_modal_click(const char *value)
     return true;
 }
 
+#include "timer_tests.inc"
+
 static int run_clocks_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
@@ -211,6 +213,9 @@ static int run_clocks_test(void)
          !strcmp(saved.label, "ééééééééééééééé"));
     svc_alarms_set_enabled(0, false);
     step("reopen alarm for delete", input_test_click("13:37")); settle(100);
+    step("delete entry reaches the existing alarm editor", os_view_depth() == 2 &&
+         find_by_text(input_test_foreground(), "Save") != NULL);
+    clocks_shot("alarm-delete-entry", 0, false);
     step("open delete confirmation", input_test_click(LV_SYMBOL_TRASH)); settle(70);
     clocks_geometry(lv_layer_top(), "alarm-delete");
     step("cancel delete", clocks_modal_click("Cancel"));
@@ -258,10 +263,11 @@ static int run_clocks_test(void)
 
     while (svc_alarms_count()) svc_alarms_remove(0);
     os_app_home();
+    run_timer_ui_tests();
     os_i18n_set_lang(lang_was);
     os_ui_set_rotation_mode(rot_was);
     os_input_set_kb_mode(kb_was);
     int bad = s_story_fail - failures;
-    printf("clocks: %d failure(s), both orientations, six languages, pointer input and rotation\n", bad);
+    printf("clocks: %d failure(s), stopwatch/alarms/timer, both orientations, six languages, pointer input and rotation\n", bad);
     return bad ? 1 : 0;
 }

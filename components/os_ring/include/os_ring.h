@@ -18,7 +18,7 @@
  * THREADING. os_ring_raise() and os_ring_clear() are safe from any task and take
  * no UI lock — only os_ring's own mutex, never held while it calls back out.
  * Everything else happens on the LVGL task, in a 200 ms lv_timer: building the
- * screen, the tone, the buzz, the wake hold, the shade entry. That is why a
+ * screen, the tone, the buzz and the wake hold. That is why a
  * service above LVGL's priority (svc_timer runs at 5) can ring without taking
  * os_ui_lock(), which AGENTS.md forbids for exactly that kind of task.
  */
@@ -45,9 +45,11 @@ typedef enum {
 typedef struct {
     const char *icon;      /* aether_icons symbol */
     uint32_t    color;     /* the icon's colour */
+    const char *(*title)(void); /* optional heading above the reading */
     /* The big line (display face, ASCII plus U+2212) and the caption (body
      * face). Asked again every 200 ms, so a count can move. */
     void (*text)(char *big, size_t big_n, char *sub, size_t sub_n);
+    void (*detail)(char *buf, size_t n); /* optional smaller duration/context */
     /* One line for the chip on ANOTHER source's screen while this one waits
      * behind it. NULL: no chip. */
     void (*chip)(char *buf, size_t n);

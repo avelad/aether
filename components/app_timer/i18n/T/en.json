@@ -1,11 +1,23 @@
 {
+  "T_BACKGROUND": "Keeps counting when you leave the app",
   "T_CANCEL": "Cancel",
   "T_DONE": "Time is up",
-  "T_ENDS": "ends at",
+  "T_DURATION": "Duration",
+  "T_ENDS": "Ends at",
+  "T_HOURS": "Hours",
+  "T_MINUTES": "Minutes",
   "T_NAME": "Timer",
+  "T_OVERDUE": "Finished %s ago",
   "T_PAUSE": "Pause",
+  "T_PAUSED": "Paused",
+  "T_PAUSED_BACKGROUND": "Stays paused when you leave the app",
+  "T_PAUSED_HINT": "Resume to continue",
+  "T_PRESETS": "Quick durations",
   "T_REPEAT": "Repeat",
   "T_RESUME": "Resume",
+  "T_RUNNING": "Running",
+  "T_SECONDS": "Seconds",
   "T_START": "Start",
-  "T_STOP": "Stop"
+  "T_STOP": "Stop",
+  "T_ZERO": "Choose a duration to start"
 }

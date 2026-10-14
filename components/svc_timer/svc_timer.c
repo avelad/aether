@@ -35,7 +35,7 @@ static int64_t remaining_locked(void)
  * os_ui_lock() (AGENTS.md: the mutex would lend LVGL our priority and starve
  * the audio tasks on its core). It used to, to wake the screen. Now it only
  * tells os_ring, through the app's callback, which does the waking, the tone
- * through Silent, the buzz and the shade entry on the LVGL task itself. */
+ * through Silent and the buzz on the LVGL task itself. */
 static void fire(void)
 {
     if (s_ring_cb) s_ring_cb();

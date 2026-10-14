@@ -25,7 +25,6 @@
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
-#include "os_notify.h"
 #include "os_modal.h"
 #include "os_empty.h"
 #include "os_ring.h"
@@ -119,25 +118,12 @@ static const char *ring_dismiss_label(void) { return T(A_DISMISS); }
 static void ring_snooze(void)  { svc_alarms_snooze(); }
 static void ring_dismiss(void) { svc_alarms_dismiss(); }
 
-/* The shade keeps a record of it, quietly: the takeover is already the loud
- * part, and a banner or a chirp underneath it would only be noise. */
-static void ring_notify(void)
-{
-    alarm_t a;
-    if (!svc_alarms_get(svc_alarms_ringing_index(), &a)) return;
-    char t[24];
-    fmt_time(&a, t, sizeof(t));
-    os_notify_post_ref_quiet("alarms", OS_NOTE_ALERT, a.label[0] ? a.label : T(A_ALARM),
-                             t, NULL);
-}
-
 static const os_ring_desc_t RING = {
     .icon = AETHER_SYM_BELL,
     .color = 0xf59f0b,
     .text = ring_text,
     .label = { ring_snooze_label, ring_dismiss_label },
     .action = { ring_snooze, ring_dismiss },
-    .notify = ring_notify,
 };
 
 /* Called on the alarms task: os_ring_raise() is safe from there and takes no
@@ -648,7 +634,12 @@ static void new_cb(lv_event_t *e)
 {
     (void)e;
     if (svc_alarms_count() >= ALARM_MAX) {
-        os_notify_post("alarms", OS_NOTE_WARN, T(A_NAME), T(A_FULL));
+        lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+        lv_obj_set_style_text_font(card, &aether_font_26, LV_PART_MAIN);
+        lv_obj_t *message = text(card, T(A_FULL), &aether_font_32, 0xffffff);
+        lv_obj_set_width(message, LV_PCT(100));
+        lv_obj_t *done = button(card, T(A_DONE), 0x2477f0, modal_close_cb, NULL);
+        lv_obj_set_width(done, LV_PCT(100));
         return;
     }
     open_editor(-1);
@@ -858,7 +849,6 @@ static const os_app_t ALARMS_APP = {
     .on_create = on_create,
     .on_destroy = on_destroy,
     .on_resume = on_resume,
-    .notifies = true,
 };
 
 void app_alarms_register(void)

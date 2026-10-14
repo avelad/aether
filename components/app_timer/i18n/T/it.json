@@ -1,11 +1,23 @@
 {
+  "T_BACKGROUND": "Continua quando esci dall’app",
   "T_CANCEL": "Annulla",
   "T_DONE": "Tempo scaduto",
-  "T_ENDS": "finisce alle",
+  "T_DURATION": "Durata",
+  "T_ENDS": "Termina alle",
+  "T_HOURS": "Ore",
+  "T_MINUTES": "Minuti",
   "T_NAME": "Timer",
+  "T_OVERDUE": "Terminato da %s",
   "T_PAUSE": "Pausa",
+  "T_PAUSED": "In pausa",
+  "T_PAUSED_BACKGROUND": "Resta in pausa quando esci dall’app",
+  "T_PAUSED_HINT": "Riprendi per continuare",
+  "T_PRESETS": "Durate rapide",
   "T_REPEAT": "Ripeti",
   "T_RESUME": "Riprendi",
+  "T_RUNNING": "In corso",
+  "T_SECONDS": "Secondi",
   "T_START": "Avvia",
-  "T_STOP": "Ferma"
+  "T_STOP": "Ferma",
+  "T_ZERO": "Scegli una durata per avviare"
 }

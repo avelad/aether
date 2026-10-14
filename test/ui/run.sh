@@ -194,7 +194,7 @@ for clock_panel in tft amoled; do
   clock_log=$(cd "$CLOCK_OUT/$clock_panel" && AETHER_PANEL="$clock_panel" \
     AETHER_SIM_SD="$CLOCK_OUT/$clock_panel/sdcard" \
     AETHER_SIM_STORE="$CLOCK_OUT/$clock_panel/store" AETHER_SCAN_FEED=/nonexistent-clocks-test \
-    SIM_TIMEOUT=120 run_sim "$SIM" --test-clocks)
+    SIM_TIMEOUT=240 run_sim "$SIM" --test-clocks)
   clock_rc=$?
   echo "$clock_log" | grep -E '^  |^clocks:|^E (touch|clip|offscreen|audit):'
   [ "$clock_rc" -eq 0 ] || fail=$((fail+1))

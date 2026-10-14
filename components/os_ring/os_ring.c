@@ -41,13 +41,13 @@ static void ensure_mutex(void)
 /* --- LVGL task only -------------------------------------------------------- */
 
 static lv_timer_t *s_timer;
-static lv_obj_t   *s_root, *s_big, *s_sub, *s_chip;
+static lv_obj_t   *s_root, *s_big, *s_sub, *s_detail, *s_chip;
 static int         s_on_screen = -1;      /* the source the overlay shows */
 static int         s_chip_src = -1;       /* the source the chip describes */
 static bool        s_built_wide;
 static bool        s_wake_held;
 static bool        s_tone_pending;        /* waiting for the old tone to end */
-static char        s_big_txt[32], s_sub_txt[96], s_chip_txt[64];
+static char        s_big_txt[32], s_sub_txt[96], s_detail_txt[96], s_chip_txt[64];
 
 static bool is_wide(void)
 {
@@ -58,9 +58,9 @@ static bool is_wide(void)
 static void close_overlay(void)
 {
     if (s_root) lv_obj_delete(s_root);
-    s_root = s_big = s_sub = s_chip = NULL;
+    s_root = s_big = s_sub = s_detail = s_chip = NULL;
     s_on_screen = s_chip_src = -1;
-    s_big_txt[0] = s_sub_txt[0] = s_chip_txt[0] = '\0';
+    s_big_txt[0] = s_sub_txt[0] = s_detail_txt[0] = s_chip_txt[0] = '\0';
 }
 
 /* A button press is answered at once, not on the next tick: otherwise the
@@ -111,6 +111,11 @@ static void refresh(const os_ring_desc_t *top, const os_ring_desc_t *waiting)
     lv_obj_set_style_text_font(s_big, font, LV_PART_MAIN);
     set_if_changed(s_big, s_big_txt, sizeof s_big_txt, big);
     set_if_changed(s_sub, s_sub_txt, sizeof s_sub_txt, sub);
+    if (s_detail && top->detail) {
+        char detail[sizeof s_detail_txt] = "";
+        top->detail(detail, sizeof detail);
+        set_if_changed(s_detail, s_detail_txt, sizeof s_detail_txt, detail);
+    }
     if (s_chip && waiting && waiting->chip) {
         char chip[sizeof s_chip_txt] = "";
         waiting->chip(chip, sizeof chip);
@@ -165,6 +170,14 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
                                LV_PART_MAIN);
     lv_obj_set_style_text_color(icon, lv_color_hex(d->color), LV_PART_MAIN);
 
+    if (d->title) {
+        lv_obj_t *title = lv_label_create(info);
+        lv_label_set_text(title, d->title());
+        lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
+        lv_obj_set_width(title, LV_PCT(100));
+        lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    }
+
     s_big = lv_label_create(info);
     lv_label_set_text(s_big, "");
     lv_obj_set_style_text_font(s_big, &aether_digits_88, LV_PART_MAIN);
@@ -176,6 +189,15 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
     lv_obj_set_width(s_sub, LV_PCT(100));
     lv_obj_set_style_text_align(s_sub, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_sub, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+
+    if (d->detail) {
+        s_detail = lv_label_create(info);
+        lv_label_set_text(s_detail, "");
+        lv_obj_set_style_text_font(s_detail, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_detail, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+        lv_obj_set_width(s_detail, LV_PCT(100));
+        lv_obj_set_style_text_align(s_detail, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    }
 
     /* A gap between what it says and what you can do about it. */
     lv_obj_t *actions = ring_pane(s_root);
