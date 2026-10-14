@@ -370,6 +370,21 @@ at the same pixel, and fourteen unread open at the divider. Screens are
 
 ---
 
+## Infrared (AIR app)
+
+`python3 test/host/run_infrared_ui.py --shots /tmp/ir-shots` runs the real app and
+service against isolated cards on TFT/AMOLED, in portrait/landscape. The binary
+also accepts `--test-infrared` with an isolated `AETHER_SIM_SD`. It captures known
+NEC and RAW fixtures, saves grouped buttons, rotates while naming, reloads the
+index, sends multi-button `.ir` records and exercises universal pause/save.
+`AETHER_INFRARED_SPANISH=1` selects Spanish;
+`AETHER_INFRARED_SHOTS` captures its rendered screens.
+
+Physical RMT is the only fake: frames require explicit harness injection, and
+TX still uses the real Flipper encoder. No AIR hardware behavior is established.
+The app registers only with `AETHER_SIM_BOARD=air`; `--test-infrared` selects
+that profile automatically. V1/V2 simulator profiles keep their existing apps.
+
 ## What it cannot prove, in detail
 
 The failure mode here is silent, which is why it is spelled out.

@@ -43,10 +43,9 @@ simulator run, is never recorded as hardware verification.
   V2 now shares V1's LR2021 backend and AIR has an LR1121 backend (both
   built, on-air checks owed). The driver initializes both boards'
   AXP517 and ES8389, but Aether has no battery-reading or audio path for them.
-  AIR's nRF9151 GNSS path is built, never run; its cellular side and
-  infrared await integration (Phase 8).
-  LILYGO's reference HAL provides NEC infrared TX/RX through the P4's RMT;
-  Aether integration and AIR hardware checks are still owed.
+  AIR's nRF9151 GNSS and infrared paths are built, never run; its cellular
+  side awaits integration (Phase 8). Infrared uses the P4's RMT with Flipper
+  codecs, `.ir` learn/replay and universal libraries; AIR hardware checks are owed.
   Its onboard NFC, haptics and GPIO 11 power-key paths are now built,
   with hardware checks still owed.
 - **The largest open debts:** complete the power budget and extend the soak
@@ -61,7 +60,7 @@ simulator run, is never recorded as hardware verification.
 |---|---|---|---|---|
 | **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.11 MB · 19 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. Driver also detects HI8561, LR2021 and QMI8658 + QMC6309 variants; those hardware checks are owed |
 | **T-Display-P4 V2** (`t_display_p4_v2`) | ✅ | ⛔ no board | 5.28 MB · 16 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
-| **T-Display-P4 AIR** (`t_display_p4_air`) | ✅ | ⛔ no board | 4.93 MB · 18 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. NFC is included without a keyboard gate; Sub-GHz and Espectro are excluded. See Phase 8 |
+| **T-Display-P4 AIR** (`t_display_p4_air`) | ✅ | ⛔ no board | 5.60 MiB · 7 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. NFC is included without a keyboard gate; Sub-GHz and Espectro are excluded. See Phase 8 |
 | **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version `1.0.0` (`coproc/firmware/version.txt`); pushed by the P4 at boot when its version differs |
 | **Co-processor ESP32-C5** (`coproc_c5`) | ✅ | ⛔ no board | 1.03 MB · slot 1.875 MB | Same tree, dual-band channel plan |
 
@@ -84,7 +83,7 @@ builds.
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, NFC and nRF9151 GNSS hardware checks owed; battery, audio, cellular and IR integration pending; NEC/RMT reference available for IR |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, NFC, nRF9151 GNSS and infrared hardware checks owed; battery, audio and cellular integration pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, LED and USB host; verify volume keys once audio is available |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
@@ -394,7 +393,7 @@ Every 🟢 below still needs an AIR board.
 | Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Built 2026-10-13: initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and Flipper I²C bridge. Host command vectors and simulator gating/label taps pass; read/write/emulation and stack handoff on AIR hardware unverified |
 | GNSS | 🟢 | nRF9151 UART with RTS/CTS, power control and AT API; explicit init | Built 2026-10-13: powered on first use; LILYGO's AT sequence, GNSS only; NMEA taken out of the AT stream (host-tested against the Serial Modem format); hot/warm/cold restart through `#XGNSSDEL`. GPS + QZSS only. The NMEA switch's name and the notification format are read off LILYGO's sources, not this module ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
 | Cellular | 🔴 | Same modem and AT API | No cellular service path; LILYGO makes it exclusive with GNSS |
-| Infrared | 🔴 | GPIO TX 28 / RX 29; LILYGO's reference HAL implements NEC TX/RX with P4 RMT, 38 kHz carrier and 33% duty cycle | Integration and learn/replay pending; implementation reference available, AIR hardware verification owed |
+| Infrared | 🟢 | GPIO TX 28 / RX 29; P4 RMT, default 38 kHz / 33% carrier | Built 2026-10-14, AIR only: SD-gated Remotes/Capture/Files, decoded and RAW learn/replay, Flipper codecs and TV/audio/projector/AC universals. Independent NEC/.ir vectors and simulator workflows pass; RX/TX, range, long AC frames and appliance response on AIR hardware remain unverified ([INFRARED](apps/INFRARED.md)) |
 | Power key | 🟢 | GPIO 11, active-low in LILYGO's reference HAL | Shared reader enabled on AIR (2026-10-09); short/long press behavior unverified |
 | Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Built 2026-10-13: independent GPIO polling, repeat, lateral panel and synchronized sliders; hidden/inactive until an audio backend is available. Flash save after 5 s since the last actual change. Host/simulator checks pass; AIR hardware checks owed |
 | Front LED | 🔴 | XL9535 IO16, `SetLedEnabled()` | No Aether activity/status policy |
@@ -418,8 +417,10 @@ The volume controls are built but remain hidden until the audio backend is avail
 [`infrared.cpp`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4_air/infrared.cpp)
 provides initialization, standard NEC transmission, reception and repeat decoding.
 The physical emitter/receiver models are unnamed, but the reference supplies a
-NEC implementation path. General raw learn/replay is additional work, and all
-AIR behavior remains unverified here. Details: [HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals).
+NEC implementation path. Aether's AIR-only learn/replay app, RAW frame capture
+and Flipper universal libraries were integrated on 2026-10-14; host and UI checks
+do not establish physical AIR behavior. Details: [INFRARED](apps/INFRARED.md) and
+[HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals).
 
 ---
 
@@ -616,7 +617,7 @@ full USB flash. Update from the internet is not built.
 - V2/AIR front LED policy, V2 USB host / USB Ethernet.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
-- Infrared learn/replay (AIR): NEC/RMT reference available; integration and hardware verification pending (Phase 8).
+- Verify AIR infrared RX/TX, carrier, range and long AC frames; decoded/RAW learn/replay and universal remotes are built (Phase 8).
 - Cellular service through the AIR's nRF9151; verify its GNSS path on hardware (Phase 8).
 - Measure the added Network discovery protocols on V1 Ethernet and hosted Wi-Fi: DNS-SD type enumeration, NetBIOS names and SSDP descriptions; record coverage and latency independently of the earlier reverse-DNS/mDNS measurements.
 - CJK and Cyrillic scripts (per-language fonts on the card).

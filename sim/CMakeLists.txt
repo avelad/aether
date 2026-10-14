@@ -60,6 +60,12 @@ add_custom_target(aether_i18n DEPENDS ${I18N_INC})
 
 file(GLOB LVGL_SRC ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
 file(GLOB_RECURSE LVGL_SRC_ALL ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
+file(GLOB_RECURSE IR_PROTOCOLS ${ROOT}/libraries/flipper-infrared/encoder_decoder/*.c)
+set(IR_ASSETS_HEADER ${CMAKE_BINARY_DIR}/infrared_assets.inc)
+add_custom_command(OUTPUT ${IR_ASSETS_HEADER}
+    COMMAND python3 ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets ${IR_ASSETS_HEADER}
+    DEPENDS ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets/tv.ir ${ROOT}/libraries/flipper-infrared/assets/audio.ir ${ROOT}/libraries/flipper-infrared/assets/projector.ir ${ROOT}/libraries/flipper-infrared/assets/ac.ir)
+set_source_files_properties(${IR_PROTOCOLS} PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;${ROOT}/components/infrared/upstream_alloc.h")
 file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
 file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)
 file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
@@ -131,7 +137,8 @@ add_executable(aether_sim
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
     coproc_stub.c vendor_stub.c update_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
-    audio_sim.c)
+    audio_sim.c infrared_sim.c
+    ${IR_PROTOCOLS} ${ROOT}/components/infrared/ir_codec.c ${ROOT}/components/infrared/ir_file.c ${ROOT}/components/infrared/ir_assets.c ${IR_ASSETS_HEADER})
 
 # The Mac's camera, through AVFoundation — SDL2 has no video capture. Apple
 # only; elsewhere board_sim.c's stub stands and the viewfinder stays blank.
@@ -257,6 +264,9 @@ target_include_directories(aether_sim PRIVATE
 
 target_include_directories(aether_sim PRIVATE
     ${I18N_OUT}
+    ${CMAKE_BINARY_DIR}
+    ${ROOT}/components/infrared/shim
+    ${ROOT}/libraries/flipper-infrared/encoder_decoder
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/shims
     ${ROOT}/managed_components/lvgl__lvgl

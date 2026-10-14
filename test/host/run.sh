@@ -634,3 +634,6 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
    /tmp/aether_subghz_library_fat.o test/host/test_subghz_library.c \
    -o /tmp/aether_subghz_library_fat_test
 /tmp/aether_subghz_library_fat_test
+
+# AIR infrared codecs and .ir validation, against independent wire vectors.
+python3 test/host/run_infrared.py

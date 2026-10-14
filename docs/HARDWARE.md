@@ -625,7 +625,7 @@ every unit carries all of them.
 | 3V3 enable | XL9535 IO0; driver keeps it on | **GPIO 12** | GPIO 12 |
 | I²C port 1 (SDA / SCL) | 7 / 8 (LP I²C) | **9 / 10** (LP I²C) | 9 / 10 (hardware I²C) |
 | I²C port 2 (SDA / SCL) | 20 / 21 (hardware I²C) | **54 / 53** (hardware I²C) | 54 / 53 (hardware I²C) |
-| Infrared | none declared | none declared | TX 28 / RX 29 defined; no Aether learn/replay |
+| Infrared | none declared | none declared | TX 28 / RX 29; AIR-only RMT learn/replay app built, hardware unverified |
 | External UART selector | none declared | none declared | XL9535 IO11, P4/C5 selection |
 | ADL161 signals | none declared | none declared | TRIG IO3 / RESET IO4; peripheral function not established by the driver |
 
@@ -885,8 +885,12 @@ polarity. It sends standard NEC frames with eight-bit address/command and
 decodes normal and repeat frames. Reception is re-armed by the status reader.
 The file does not identify the physical emitter or receiver, but it supplies
 a concrete reference for implementing NEC support; their missing model names
-do not establish an implementation blocker. Aether still has no IR path,
-general raw learn/replay requires more work, and AIR hardware checks are owed.
+do not establish an implementation blocker. Since 2026-10-14 Aether has an
+AIR-only RMT/Flipper learn/replay path, RAW frame capture and SD-backed universal
+libraries. The RX DMA buffer is aligned internal memory; long TX durations are
+split at the 15-bit field limit. RAW captures use the default carrier because
+the receiver supplies an envelope, not carrier measurements. Physical AIR
+checks are still owed. See [INFRARED](apps/INFRARED.md).
 
 **Other declarations do not establish an Aether feature.** The driver declares
 ADL161 TRIG/RESET on IO3/IO4 and parks them low during initialization and shutdown;

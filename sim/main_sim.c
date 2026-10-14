@@ -37,6 +37,7 @@
 #include "app_remoteid.h"
 #include "app_ble.h"
 #include "app_nfc.h"
+#include "app_infrared.h"
 #include "app_subghz.h"
 #include "app_espectro.h"
 #include "app_wifi.h"
@@ -806,6 +807,7 @@ static void start_shell(void)
     app_wifi_register();
     app_net_register();
     app_nfc_register();
+    if(board_info()->target==BOARD_TARGET_T_DISPLAY_P4_AIR) app_infrared_register();
     app_subghz_register();
     app_espectro_register();
     app_updates_register();
@@ -1595,6 +1597,7 @@ static void type_keys(const char *keys)
 #include "ring_tests.inc"
 #include "clocks_tests.inc"
 #include "subghz_tests.inc"
+#include "infrared_tests.inc"
 #include "net_tests.inc"
 #include "espectro_tests.inc"
 
@@ -1636,7 +1639,7 @@ int main(int argc, char **argv)
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
-    bool calculator_test = false, subghz_test = false, espectro_test = false;
+    bool calculator_test = false, subghz_test = false, espectro_test = false, infrared_test = false;
     bool remoteid_test = false, net_test = false;
     bool lock_test = false;
     bool ring_test = false;
@@ -1680,6 +1683,7 @@ int main(int argc, char **argv)
             if (!getenv("AETHER_LAN_FIXTURE")) setenv("AETHER_LAN_FIXTURE", AETHER_NET_FIXTURE_PATH, 1);
         }
         if (!strcmp(argv[i], "--test-subghz")) subghz_test = true;
+        if (!strcmp(argv[i], "--test-infrared")) infrared_test = true;
         if (!strcmp(argv[i], "--test-espectro")) espectro_test = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
@@ -1797,7 +1801,7 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((subghz_test || maps_test || launcher_test || nfc_test || volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((infrared_test || subghz_test || maps_test || launcher_test || nfc_test || volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
         fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-nfc/--test-volume/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
@@ -1812,6 +1816,7 @@ int main(int argc, char **argv)
     }
     if (subghz_test || espectro_test) setenv("AETHER_KEYBOARD","1",1);
     if (volume_test && !getenv("AETHER_SIM_BOARD")) setenv("AETHER_SIM_BOARD","v2",1);
+    if (infrared_test) setenv("AETHER_SIM_BOARD","air",1);
     if (smoke) smoke_sandbox_card();
 
     nvs_flash_init();
@@ -1852,6 +1857,7 @@ int main(int argc, char **argv)
     if (net_test) return run_net_test();
     if (story) return run_story();
     if (subghz_test) return run_subghz_test();
+    if (infrared_test) return run_infrared_test();
     if (espectro_test) return run_espectro_test();
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();

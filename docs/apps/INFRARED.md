@@ -1,0 +1,128 @@
+# Infrared (AIR only)
+
+The app follows the Sub-GHz workbench: **Remotes / Capture / Files**, with
+**Universals inside Remotes**. It registers only in the AIR image and requires
+a mounted microSD (`needs_sd = true`). V1 and V2 neither register the app nor
+compile its service, HAL, codecs or universal resources.
+
+## Hardware and ownership
+
+`components/board/board_infrared.cpp` follows LILYGO's complete
+[`infrared.cpp`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4_air/infrared.cpp):
+TX GPIO 28, RX GPIO 29, active-high TX and active-low
+demodulated RX. The default carrier is 38 kHz at 33% duty. Decoded protocols
+use Flipper's own carrier and duty-cycle metadata; imported RAW files retain
+theirs. The physical emitter and receiver models remain unidentified.
+
+One `svc_infrared` worker owns the channels, decoder/encoder instances and all
+SD I/O. The UI submits bounded requests and reads snapshots with a non-blocking
+mutex acquisition. No SD access, TX wait or decoding runs on the LVGL task.
+Closing the app cancels activity and releases its screen wake lock.
+Cancellation also discards queued send taps; an older request cannot restart
+transmission after Close, Stop or Pause.
+The worker releases RMT channels and capture buffers on close, then sleeps
+until a new request rather than polling while the app is absent.
+
+RX uses the P4's RMT DMA engine with a 64-byte-aligned internal buffer. Its
+4,096 timing limit is explicit: a full receive buffer is rejected rather than
+saved as a complete signal. RX uses an 8 µs tick and Flipper's 150 ms idle frame
+boundary: the lower RX clock preserves long AC spaces within the 15-bit field,
+at 8 µs quantization. RX is allocated first on the 40 MHz crystal: IDF's group
+prescaler gives an exact 20 MHz group and exact RX/TX rates. The default 80 MHz
+PLL would choose a 26.67 MHz group for this RX rate and round both channel rates;
+a static assertion guards the crystal-frequency configuration. TX retains LILYGO's
+1 µs clock and splits durations
+longer than the RMT's 15-bit duration field into same-level chunks, preserving
+long spaces, and leaves the emitter low at the end or on cancellation. TX is
+bounded at 10 seconds per record (the pinned AC library includes a 5.59-second
+record); cancellation is checked every 20 ms during the hardware wait.
+
+**RAW records the latest complete frame while recording is active**, including
+unknown protocols. Stop retains that frame; it does not concatenate separate
+frames or reconstruct silences beyond the 150 ms idle limit. The demodulator does not
+measure carrier frequency or duty cycle: captured RAW uses 38 kHz / 33%.
+Offline decoding and a time-based waveform with zoom are available from Files.
+
+## Protocols and files
+
+`libraries/flipper-infrared/encoder_decoder` is verbatim GPL-3.0 Flipper code:
+NEC, NECext, NEC42, NEC42ext, Samsung32, RC5, RC5X, RC6, SIRC, SIRC15,
+SIRC20, Kaseikyo, RCA and Pioneer. Encoding retains the protocol's minimum
+frame count, including SIRC's repeats. This describes codec coverage, not
+verified reception range or carrier compatibility on AIR hardware.
+
+Files live under `/sdcard/infrared/`:
+
+- Capture saves standard Flipper `IR signals file`, version 1 `.ir` records.
+- Files accepts multiple named parsed/RAW buttons in one `.ir`. Tap sends a
+  button directly; **To a remote** saves the selected signal as its own file.
+- The existing `subghz_library` metadata engine is reused unchanged for names,
+  favorites and button associations, in `infrared/library.tsv`. Its internal
+  header remains `Aether SubGHz Library`; the index is separate from Sub-GHz's.
+- Rename/remove operate on associations. Removing a button or remote preserves
+  the `.ir` files. Atomic index replacement and FAT backup recovery are the
+  existing metadata engine's behavior.
+
+The parser validates each named block independently. A missing address/command
+cannot be borrowed from the next button. Unknown protocols, non-finite duty
+cycles, zero/oversized timings, duplicate fields and incomplete records fail
+without yielding a partial signal. Saved filenames contain hex digits, never
+FAT-invalid colons or user-controlled paths.
+
+## Universal remotes
+
+The four upstream libraries are installed on first use under
+`/sdcard/infrared/universals/{tv,audio,projector,ac}.ir`. They are embedded only
+in AIR, so a fresh card works without a download. Existing libraries are
+preserved, allowing replacement with custom Flipper-compatible data.
+
+TV provides power, volume, mute and channels; audio also provides playback
+controls. Projector provides power, volume and mute. Air conditioning provides
+off, strong/soft cool, strong/soft heat and dry. A generic input-selector or
+temperature-specific 24 °C command is not invented where upstream has none.
+Coverage depends on the library and fitted hardware.
+
+Choose an order to try its matching records sequentially. The display identifies
+the **currently attempted code**; the service separately counts completed
+transmissions. Pause/Stop cancel ongoing work; **It responded** selects the
+currently attempted record, including a long RAW order that was cancelled after
+the appliance responded. Cancellation before a new attempt retains the previous
+code. Test it again or save it as a normal
+remote button. Response is confirmed by the user; AIR does not infer it from
+the appliance.
+
+## Updating Flipper
+
+Run `tools/vendor-flipper-infrared.sh` to update from upstream `dev`, or pass
+a branch, tag or commit. It replaces only the vendored encoder/decoder and four
+assets, copies the GPL license and records the commit in `UPSTREAM.md`.
+ESP-IDF adaptation stays in `components/infrared`, `svc_infrared` and `board`.
+
+The build regenerates the embedded libraries. Already-installed SD libraries
+are deliberately preserved: remove the four default `.ir` files from
+`infrared/universals` to install the newly embedded defaults on the next open.
+Run the independent tests after a sync and review changed upstream counts.
+
+## Validation
+
+`python3 test/host/run_infrared.py` checks an independent NEC wire vector from
+LILYGO's timing constants (including RX quantization), literal long-space RMT
+packing words, exact Flipper record fields, malformed-block rejection
+and all records in the pinned universal libraries.
+
+`python3 test/host/run_infrared_ui.py --shots /tmp/ir-shots` exercises production
+callbacks and the service with isolated cards: capture, RAW, grouped buttons,
+rotation while naming, persistence, multi-button files, offline decoding and
+universal pause/selection/save. It runs portrait/landscape on TFT and AMOLED,
+checks closing with a queued burst of transmissions,
+audits touch/scroll/text geometry and checks every translation in all three UI
+font sizes. Only physical RMT is simulated, and no frame appears without a
+test injection.
+
+The general simulator smoke sweep reports 42 touch-size findings in Calculator
+and Settings plus one smoke failure. A clean snapshot of the preceding commit
+reproduces the same findings; the infrared workflow audit passes.
+
+AIR range, polarity on the fitted receiver, long AC frames, DMA reception,
+carrier accuracy and actual appliance response still require an AIR board.
+Status is maintained in [ROADMAP](../ROADMAP.md).

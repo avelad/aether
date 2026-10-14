@@ -46,6 +46,7 @@ hardware. The keyboard accessory fits V1 and V2, not the AIR.
 | 20 | [Wi-Fi](#wi-fi) | Remote ID or Wi-Fi on |
 | 21 | [Network](#network) | an IP connection |
 | 22 | [NFC](#nfc) | keyboard accessory on V1/V2; onboard on AIR |
+| AIR | [Infrared](#infrared) | microSD; AIR only |
 | 23 | [Sub-GHz](#sub-ghz) | keyboard accessory |
 | 24 | [Espectro](#espectro) | keyboard accessory |
 | 25 | [Updates](#updates) | — |
@@ -559,6 +560,20 @@ still owed.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios),
 [AIR](../ROADMAP.md#phase-8--t-display-p4-air) · **Design**
 [NFC.md](NFC.md).
+
+## Infrared
+
+**AIR only.** Remotes with named buttons and favorites; capture and save decoded
+or RAW signals; browse and send multi-button Flipper `.ir` files. Universals is
+inside Remotes, with TV/audio/projector/AC libraries from Flipper. Pause the
+search, confirm that the appliance responded, and save that code as a button.
+The app requires microSD and is excluded from V1/V2 images.
+
+RAW recording retains the latest complete frame and uses 38 kHz / 33% for
+captured signals; it cannot measure the original carrier or reconstruct long
+inter-frame gaps. Library coverage and AIR reception/transmission remain subject
+to hardware verification. [Design and limits](INFRARED.md);
+[status](../ROADMAP.md#phase-8--t-display-p4-air).
 
 ## Sub-GHz
 
