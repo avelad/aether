@@ -6,6 +6,7 @@
  */
 #include "radio_bus.h"
 #include "board.h"
+#include "board_battery_axp517.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -614,7 +615,6 @@ static constexpr int kTerminatedSoc = 95;
  * called disconnected: long enough to ride out the gauge's 1 s current update
  * and its 20 s cadence in SLEEP when a switch is flipped back on. */
 static constexpr int64_t kDisconnectedUs = 5 * 1000 * 1000;
-#endif
 
 static void bat_defaults(board_battery_t *out)
 {
@@ -624,7 +624,6 @@ static void bat_defaults(board_battery_t *out)
     out->capacity_mah = out->full_mah = out->design_mah = -1;
 }
 
-#if BOARD_IS_BASE
 /* One read of the gauge, which must be initialised. Only the gauge task below
  * calls it. False when the gauge did not answer. */
 static bool gauge_read(board_battery_t *out)
@@ -853,6 +852,8 @@ extern "C" bool board_battery_read(board_battery_t *out)
     *out = s_bat_cache;
     portEXIT_CRITICAL(&s_bat_mux);
     return true;
+#elif BOARD_HAS_AXP517_PMU
+    return board_axp517_battery_read(out);
 #else
     bat_defaults(out);
     return false;
@@ -4782,6 +4783,10 @@ extern "C" bool board_prepare_power_off(void)
      * left to the rails going away on their own -- an unmounted card is a card
      * that survives. */
     auto &d = Driver::GetInstance();
+#if BOARD_HAS_AXP517_PMU
+    /* Stop the battery worker before the driver releases the PMU's I2C bus. */
+    if (!board_axp517_battery_stop()) return false;
+#endif
     bool ok = d.PrepareDriversForPowerOff();
 #if BOARD_IS_V2 || BOARD_IS_AIR
     /* THE 3V3 RAIL IS OURS TO CUT NOW, and it has to be cut last. Up to

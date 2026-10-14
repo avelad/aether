@@ -807,7 +807,7 @@ typedef struct {
      * that is the point: switching a radio on moves `current_ma` by a couple
      * of hundred, and no other screen can show what a feature costs.
      *
-     * `current_ma` IS A MAGNITUDE, NOT A SIGNED READING. The gauge's own
+     * `current_ma` IS A MAGNITUDE, NOT A SIGNED READING. The V1 gauge's own
      * register is signed and the two sources disagree about which way -- TI's
      * datasheet says negative is discharge, cpp_bus_driver's header says
      * discharge is usually positive -- so the direction is taken from the
@@ -817,17 +817,21 @@ typedef struct {
      * -1 where the gauge could not answer. Temperature gets a flag of its own
      * rather than a sentinel, because a negative reading is a real one. */
     int  current_ma;    /* magnitude of the pack current; `charging` says way  */
-    int  power_mw;      /* average power, likewise unsigned                    */
+    int  power_mw;      /* voltage times current, likewise unsigned            */
     int  voltage_mv;    /* pack terminal voltage                               */
     bool has_temp;
     int  temp_c10;      /* tenths of a degree Celsius                          */
-    int  capacity_mah;  /* charge left in the pack                             */
-    int  full_mah;      /* what a full charge holds TODAY, not when it was new */
+    int  capacity_mah;  /* charge left; estimated from SOC/SOH on AXP517        */
+    int  full_mah;      /* current full capacity; nominal times SOH on AXP517  */
     int  design_mah;    /* what it held when it was new                        */
 } board_battery_t;
 
-/* Read the fuel gauge (BQ27220 on base). Returns false if there is no gauge to
- * ask. Returns TRUE with present=false and external=true when the device is
+/* Read cached battery data (BQ27220 on V1, AXP517 on V2/AIR). Returns false if
+ * readings are unavailable. The first boot call starts a polling task; later
+ * calls do not touch I2C. AXP517 temperature is the pack NTC, V1's is the gauge
+ * die. AXP517 capacity and time are nominal/SOH/current estimates; V2's
+ * external-pack capacity is unknown. Optional unavailable fields retain -1.
+ * Returns TRUE with present=false and external=true when the device is
  * running on the cable alone -- no pack, or the battery switch off, which the
  * gauge's own BATTPRES does not see (board.cpp) -- and none of the pack fields
  * mean anything then.
@@ -836,8 +840,8 @@ typedef struct {
  *   !present                        on the cable, no battery connected
  *   external && charging            current is going in
  *   external && full                on a cable, nothing left to put in
- *   external && !charging && !full  on a cable, not yet settled (a few seconds
- *                                   after a switch or a plug, see board.cpp)
+ *   external && !charging && !full  on a cable, charging paused (or V1's
+ *                                   settling after a switch/plug, board.cpp)
  *   !external                       running on the battery */
 bool board_battery_read(board_battery_t *out);
 

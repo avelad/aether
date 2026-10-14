@@ -1,6 +1,6 @@
 # Aether — Roadmap and status
 
-**Status as of 2026-10-13.** This file is the single source of truth for what is
+**Status as of 2026-10-14.** This file is the single source of truth for what is
 finished and what is not. If another document disagrees with it, the other
 document is stale.
 
@@ -42,7 +42,8 @@ simulator run, is never recorded as hardware verification.
 - **V2 and AIR build but have never run.** No board of either is available.
   V2 now shares V1's LR2021 backend and AIR has an LR1121 backend (both
   built, on-air checks owed). The driver initializes both boards'
-  AXP517 and ES8389, but Aether has no battery-reading or audio path for them.
+  AXP517 and ES8389. Aether's AXP517 battery reporting is built and host-tested;
+  application charging/PD policy and ES8389 audio remain pending.
   AIR's nRF9151 GNSS and infrared paths are built, never run; its cellular
   side awaits integration (Phase 8). Infrared uses the P4's RMT with Flipper
   codecs, `.ir` learn/replay and universal libraries; AIR hardware checks are owed.
@@ -83,8 +84,8 @@ builds.
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, NFC, nRF9151 GNSS and infrared hardware checks owed; battery, audio and cellular integration pending |
-| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, LED and USB host; verify volume keys once audio is available |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery, LoRa, NFC, nRF9151 GNSS and infrared hardware checks owed; charging policy, audio and cellular integration pending |
+| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify battery and shared LR2021 path; integrate charging/PD, audio, LED and USB host; verify volume keys once audio is available |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the internet |
@@ -386,7 +387,8 @@ Every 🟢 below still needs an AIR board.
 | Co-processor | 🟢 | ESP32-C5, SDIO and power/download controls | Dual-band C5 image built; link, update and Remote ID unverified |
 | LoRa | 🟢 | LR1121 initialized and left asleep | Meshtastic backend built (2026-10-12): sub-GHz configuration, RX/TX, airtime, RX watchdog and sleep; no on-board/MMCX selector, so Settings omits the antenna controls. On-air checks owed |
 | LoRa IRQ servicing | 🟢 | Radio IRQ directly on P4 GPIO 5, rising | Built 2026-10-12 (shared with V1, verified there). AIR's line and latency unverified ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
-| Battery and charging | 🔴 | AXP517 initialized with ADC/NTC protection; 1000 mAh nominal pack | `board_battery_read()` returns false; reporting and application charging policy pending |
+| Battery reporting | 🟢 | AXP517 with ADC/NTC protection; 1000 mAh nominal pack | Built 2026-10-14: cached SOC/SOH, current, voltage, power, cycles and pack temperature; capacity/time estimates follow LILYGO. Host state/failure/worker tests pass; hardware checks owed (HARDWARE §5d) |
+| Charging policy | 🔴 | AXP517 Type-C sink initialized | Application charging/PD policy pending |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | Playback, recording, tones and alarms have no ES8389 audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
 | Haptics | 🟢 | AW86224 initialized with the `12k_041230_235` RAM library | Shared vibration path enabled on AIR (2026-10-09); actuator feel unverified |
@@ -409,8 +411,8 @@ of keyboard presence.
 **Gate:** an AIR boots and lights the TFT; touch, card, motion and C5 link
 work on the board; the C5 detects Remote ID; power-key short/long presses and
 haptics work. NFC, LoRa and the nRF9151 GNSS need their on-board checks;
-for the GNSS, a capture of the modem's UART first. Battery, audio and
-cellular need their Aether paths before hardware checks can be completed.
+for the GNSS, a capture of the modem's UART first. Battery reporting needs
+pack/cable/NTC checks; charging policy, audio and cellular need their Aether paths.
 The volume controls are built but remain hidden until the audio backend is available.
 
 **Infrared reference audited on 2026-10-13:** LILYGO's
@@ -456,7 +458,8 @@ establish initialization only, not that an Aether app can use the part.
 | Co-processor | 🟢 | ESP32-C5, SDIO pins identical to V1 | Shared C5 image and link/update code |
 | LoRa | 🟢 | LR2021 with V2 power/reset/CS/IRQ wiring | Shared V1 backend enabled (2026-10-09): sub-GHz configuration, RX/TX, airtime, RX watchdog and sleep; no external-antenna selector. On-air checks owed |
 | LoRa IRQ servicing | 🟢 | LR2021 DIO11 directly on P4 GPIO 5, rising | Built 2026-10-12 (shared with V1, verified there). V2's line and latency unverified ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
-| PMIC / battery | 🔴 | AXP517 initialized; 1000 mAh pack, NTC, external-battery selector | `board_battery_read()` returns false; reporting/charging policy pending |
+| PMIC / battery | 🟢 | AXP517; 1000 mAh internal pack, NTC, external-battery selector | Built 2026-10-14: same cached reporting as AIR; EX_VBAT selection leaves capacity/time unknown. Host state/failure/worker tests pass; hardware checks owed |
+| Charging policy | 🔴 | AXP517 charger initialized | Application charging policy pending |
 | PD/PPS | 🔴 | Default sink policy: up to 12 V / 2 A, 512 mA charge | No Aether PD sink polling/negotiation |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | No Aether playback, recording, tone or alarm audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
@@ -468,7 +471,8 @@ establish initialization only, not that an Aether app can use the part.
 **Gate:** a V2 boots; display/touch, card, motion, GNSS and C5 link/update
 work on the board; the keyboard and its radios pass functional checks.
 The shared LR2021 backend needs receive/transmit and sleep/resume checks.
-Battery/audio, front LED and USB host still need Aether integration.
+Battery reporting needs pack/cable/NTC and selector checks. Charging/PD policy,
+audio, front LED and USB host still need Aether integration.
 Volume controls are built and stay hidden until the audio backend is available.
 
 **Build note.** V1 and V2 are one Kconfig device separated by a version choice; `board.cpp`
@@ -611,7 +615,7 @@ full USB flash. Update from the internet is not built.
 
 - Verify LR2021 receive/transmit and sleep/resume on V1/V2, and LR1121 on AIR.
 - LoRa IRQ servicing: validate V2/AIR's direct GPIO 5 path; packet loss in bursts and a soak (MESHTASTIC §1.1).
-- AXP517 battery reporting and application charging/PD policy; ES8389 playback/recording (V2, AIR).
+- Verify AXP517 battery reporting on V2/AIR: pack/cable/full states, current, NTC and V2 EX_VBAT selector; application charging/PD policy and ES8389 playback/recording remain pending.
 - AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware.
 - Verify volume keys and the lateral panel on V2/AIR once ES8389 audio is available.
 - V2/AIR front LED policy, V2 USB host / USB Ethernet.

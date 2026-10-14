@@ -746,13 +746,35 @@ USB host power or run a USB Ethernet adapter. LILYGO's `4eb7249` shows what
 calling it involves: the Type-A port and Type-C OTG share the boost and have
 to be coordinated with the charger.
 
-**Battery initialization is not battery reporting.** On V2 and AIR,
+**Battery reporting is built, not measured on hardware.** On V2 and AIR,
 `board_init()` runs the driver's synchronous `Init()`, which initializes the
 AXP517, selects Type-C sink mode and configures ADC/NTC protection. Both
 configs describe a 1000 mAh pack and a 10 kΩ/B3950 NTC with 50 µA bias.
-`board_battery_read()` still returns false on both boards. The battery UI,
-percentage/current/voltage reporting and application charging policy are
-therefore pending, even if `IsAxp517Ready()` succeeds.
+Since 2026-10-14, `board_battery_read()` reports SOC, SOH, pack voltage/current,
+V × I power, cycle count and NTC pack temperature through a one-second worker
+cache. The first boot read primes it before LVGL starts; later UI reads never
+touch I2C. Three failed polls invalidate the cache without inventing cable-only
+power; failed boot initialization is retried every five seconds. Shutdown joins
+the worker before the driver releases the PMU bus.
+
+The implementation follows LILYGO's complete V2/AIR battery providers at
+[`c16d7df`, V2](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4/v2/battery.cpp)
+and [AIR](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4_air/battery.cpp).
+VBUS stays external at ChargeDone; Aether marks that state full, with charging
+false. Active charging uses the trickle/precharge/CC/CV states. Unlike V1's
+gauge die temperature, this temperature is the pack's NTC.
+
+Capacity is **estimated**, not a measured mAh register: nominal × valid SOH,
+then × SOC for remaining charge. Missing/zero SOH stays unknown in the health
+field and uses nominal capacity for the estimate, as LILYGO does. Time uses
+that capacity and current, with a 5 mA minimum; an idle cable has no countdown.
+The driver's raw gauge time registers have no documented units and are unused.
+V2's EX_VBAT selector suppresses capacity/time estimates because the nominal
+1000 mAh describes only the internal pack. Optional failed readings retain
+unknown sentinels. Host tests exercise both targets' production reader, worker,
+states, estimates, failures, recovery and shutdown. Pack/cable transitions,
+ADC accuracy, NTC and selector behavior still need V2/AIR hardware checks;
+application charging/PD policy is pending.
 
 V2 also exposes `battery_info().default_pd_config`: up to 12 V / 2 A, a
 12 V preference, PPS enabled but not preferred, and 512 mA charging. This is
@@ -785,7 +807,7 @@ the fitted sensor and power rails still need verification. The driver's
 camera metadata selects a profile at build time rather than identifying the
 sensor on a physical V2. The declared L76K PPS pin is not used by Aether.
 
-**Pending Aether integration:** AXP517 battery reporting and charging/PD
+**Pending Aether integration:** AXP517 application charging/PD
 policy, ES8389 playback/recording, volume keys, front LED policy, OTG and USB
 Ethernet. A ready codec flag may advertise a microphone, but `board_audio_ready()` and the audio operations still take
 their unsupported branch on V2/AIR; no app audio path follows from that flag.
@@ -927,8 +949,9 @@ pin. Do not reuse one board's expander bit on the other.
 
 **Power control is built; power behavior is not measured.** AIR's driver
 initializes AXP517 and ES8389, as described in §5d, and initializes the LR1121
-before leaving it asleep. Aether has no battery-reading or audio path; its LR1121
-has a Meshtastic backend, not yet run on hardware. It does use the C5 rail/link controls, and shutdown isolates
+before leaving it asleep. Aether's battery reader is built (§5d), but audio is
+pending; its LR1121 has a Meshtastic backend, not yet run on hardware. It does
+use the C5 rail/link controls, and shutdown isolates
 GPIOs before cutting peripheral 3V3 on GPIO 12. Restart uses the same 5 s
 timed deep sleep as V2, with the OTA exceptions described in §7. AIR declares
 no external RTC or onboard Ethernet in this driver and has no keyboard
@@ -1056,8 +1079,8 @@ eight commits since `00e4138` changed:
   on the ICM-20948.
 - `9d8e0d7` … `0193cd0` and `cpp_bus_driver` `83f8871`: the AXP517 rewrite
   (PD/PPS sink, NTC, 64 mA termination). Aether invokes its board-driver
-  initialization on V2/AIR, but has no battery reporting or application PD
-  sink policy yet (§5d).
+  initialization on V2/AIR; battery reporting was added on 2026-10-14, while
+  application PD sink policy remains pending (§5d).
 - `lewisxhe/sensorlib` 0.4.1 is now pulled in for V1 as well (the QMI8658 and
   QMC6309 come from it), and `bhi2xy_sensorapi_cpp_bus_driver` for V2.
 - The AIR spiffs-include bug is **still present** at `96bf067` and at `b1e4cea`; the patch stays.
@@ -1267,4 +1290,4 @@ code path does not establish a missing physical peripheral.
 
 ### The status bar tells charging from plugged-in
 
-**Battery, charging and full-on-cable seen on two V1s; the switch-off fix is measured and flashed but not yet looked at, and the charge-terminated-at-95 % rule is inferred.** It was one battery outline, always drawn full, with the state in its colour, and charging and "full on a cable" were the same blue. Now the glyph says where the power comes from: bars for the level on battery (green / amber < 35 % / red < 15 %), a bolt while charging, a green plug when full on a cable, and a blue plug with no percentage when the battery is not connected. TWO GAUGE FACTS UNDER IT, both measured or read, not assumed: BatteryStatus() [DSG] is clear in CHARGE *and* in RELAX (TI SLUUBD4A §1.1.11), so `charging` now needs ≥ 40 mA — a magnitude, so the disputed sign stays out of it; and **the battery switch is invisible to BATTPRES** — switched off with USB in, BATTPRES stays set, SOC freezes and 0–9 mA flows (560 mA the moment it is switched back on). A cable in, nothing going in and below 95 % is therefore reported as "battery disconnected" after 5 s; at or above 95 % it is a finished charge, because the LGS4056H terminates before the gauge sets FC (seen idle at 97 %). CHGINH is not used: the gauge runs on its INTERNAL temperature, which is its own die heating under charge (38→46 °C in 30 s), and the charger ignored the flag at 45 °C. The Settings "Temperatura" row is that die, not the cell. Settings → Power & battery gains a Power source row and a "External only · Battery disconnected" screen. **Left: the keyboard's 2×21700 pack is on hold** — the keyboard carries no gauge, charger or ADC tap, and whether it feeds VBUS or VBAT decides if a configurable capacity means anything; asked upstream in [Xinyuan-LilyGO/T-Display-P4#32](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/32). V2/AIR (AXP517) still report no battery through `board_battery_read`.
+**Battery, charging and full-on-cable seen on two V1s; the switch-off fix is measured and flashed but not yet looked at, and the charge-terminated-at-95 % rule is inferred.** It was one battery outline, always drawn full, with the state in its colour, and charging and "full on a cable" were the same blue. Now the glyph says where the power comes from: bars for the level on battery (green / amber < 35 % / red < 15 %), a bolt while charging, a green plug when full on a cable, and a blue plug with no percentage when the battery is not connected. TWO GAUGE FACTS UNDER IT, both measured or read, not assumed: BatteryStatus() [DSG] is clear in CHARGE *and* in RELAX (TI SLUUBD4A §1.1.11), so `charging` now needs ≥ 40 mA — a magnitude, so the disputed sign stays out of it; and **the battery switch is invisible to BATTPRES** — switched off with USB in, BATTPRES stays set, SOC freezes and 0–9 mA flows (560 mA the moment it is switched back on). A cable in, nothing going in and below 95 % is therefore reported as "battery disconnected" after 5 s; at or above 95 % it is a finished charge, because the LGS4056H terminates before the gauge sets FC (seen idle at 97 %). CHGINH is not used: the gauge runs on its INTERNAL temperature, which is its own die heating under charge (38→46 °C in 30 s), and the charger ignored the flag at 45 °C. The Settings "Temperatura" row is that die, not the cell. Settings → Power & battery gains a Power source row and a "External only · Battery disconnected" screen. **Left: the keyboard's 2×21700 pack is on hold** — the keyboard carries no gauge, charger or ADC tap, and whether it feeds VBUS or VBAT decides if a configurable capacity means anything; asked upstream in [Xinyuan-LilyGO/T-Display-P4#32](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/32). V2/AIR (AXP517) battery reporting was added on 2026-10-14 (§5d); its hardware checks remain owed.
