@@ -287,9 +287,38 @@ static void test_shared_waypoint_link(void)
           mesh_msgs_at(0)->wp_id == 0, "old lines parse");
 }
 
+/* An alert is a mark on the message, written as "al:1" after the other tokens.
+ * The expected line is spelled out, not produced by a round trip. */
+static void test_alert_mark(void)
+{
+    printf("msgs: an alert is kept on the card, and text cannot forge one\n");
+    mesh_msgs_clear();
+    mesh_hist_t *a = mesh_msgs_add_rx(&CH0, 0x11111111u, 0xB001u, 3000, 1, "Fuego en el collado");
+    CHECK(a != NULL, "add");
+    a->alert = true;
+    static char text[4096];
+    CHECK(mesh_msgs_format(text, sizeof text) > 0, "format");
+    CHECK(strstr(text, "0000b001 c0 11111111 3000 0 0 1 al:1 Fuego en el collado\n") != NULL,
+          "the alert line, got \"%s\"", text);
+
+    CHECK(mesh_msgs_parse("0000b002 c0 11111111 3001 0 0 1 al:1 Bajad ya\n", NULL) == 1 &&
+          mesh_msgs_at(0)->alert && !strcmp(mesh_msgs_at(0)->text, "Bajad ya"),
+          "a stored alert loads as one, without its token");
+    CHECK(mesh_msgs_parse("0000b003 c0 11111111 3002 0 0 1 hola\n", NULL) == 1 &&
+          !mesh_msgs_at(0)->alert, "a line from before the token is not an alert");
+
+    mesh_msgs_clear();
+    mesh_msgs_add_rx(&CH0, 0x11111111u, 0xB004u, 3003, 1, "al:1 not an alert");
+    CHECK(mesh_msgs_format(text, sizeof text) > 0, "format imitation");
+    CHECK(mesh_msgs_parse(text, NULL) == 1 && !mesh_msgs_at(0)->alert &&
+          !strcmp(mesh_msgs_at(0)->text, "al:1 not an alert"),
+          "text that looks like the token stays text");
+}
+
 int main(void)
 {
     printf("mesh_msgs: the history and its acknowledgements\n");
+    test_alert_mark();
     test_ack_states();
     test_shared_waypoint_link();
     test_ack_only_ours();

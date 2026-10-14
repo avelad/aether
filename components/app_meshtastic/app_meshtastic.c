@@ -38,6 +38,8 @@
 #include "os_list.h"
 #include "os_notify.h"
 #include "os_power.h"
+#include "os_ring.h"
+#include "esp_timer.h"
 #include <time.h>
 
 #include "os_input.h"
@@ -669,6 +671,9 @@ static lv_obj_t *kv_row(lv_obj_t *card, const char *k, const char *v, uint32_t c
  * never a rebuild inside SIZE_CHANGED, which is the layout that never settles. */
 typedef enum { SEC_CHATS = 0, SEC_NODES, SEC_PINS, SEC_COUNT } mesh_sec_t;
 static mesh_sec_t s_sec;
+/* A conversation to open on the next on_create(): set by an alert's Open. */
+static mesh_conv_t s_pending_open;
+static bool        s_pending_open_set;
 
 static void section_go(mesh_sec_t sec);
 
@@ -1162,6 +1167,21 @@ static lv_obj_t *bubble(lv_obj_t *root, const mesh_hist_t *m)
     lv_obj_set_scrollable(b, false);
     const int32_t inner = s_bub_max - 40;
 
+    /* AN ALERT STANDS OUT, and stays that way: a red edge and its word on top,
+     * ours or theirs, long after the ringing has stopped. */
+    if (m->alert) {
+        lv_obj_set_style_border_color(b, lv_color_hex(C_BAD), LV_PART_MAIN);
+        lv_obj_set_style_border_width(b, 3, LV_PART_MAIN);
+        lv_obj_t *tag = box(b);
+        lv_obj_set_size(tag, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(tag, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(tag, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(tag, 6, LV_PART_MAIN);
+        const uint32_t col = mine ? 0xffc2bf : C_BAD;
+        glyph(tag, AETHER_SYM_WARNING, &aether_icons_20, col);
+        text(tag, M(M_ALERT), &aether_font_20, col);
+    }
+
     /* WHO, IN THEIR COLOUR, AND ONLY WHEN IT CHANGES. On a channel the sender
      * heads the bubble; a run of messages from one node a moment apart shows it
      * once. In a direct the title already says who. */
@@ -1446,9 +1466,13 @@ static void thread_to_bottom(lv_anim_enable_t anim);
 static lv_obj_t *s_main_root;      /* the tab screen */
 static lv_obj_t *s_detail_root;    /* the node detail */
 
+static bool s_send_long;      /* the long press on Send just opened its sheet */
+
 static void send_cb(lv_event_t *e)
 {
-    (void)e;
+    /* The release that ends a long press is still a click to LVGL: the sheet
+     * it opened is the answer to that press, not a plain send. */
+    if (e && lv_event_get_code(e) == LV_EVENT_CLICKED && s_send_long) { s_send_long = false; return; }
     if (!s_compose) return;
     const char *t = lv_textarea_get_text(s_compose);
     if (t == NULL || t[0] == '\0') return;
@@ -1945,9 +1969,11 @@ static void thread_mark_read(void)
 {
     mesh_msgs_mark_read(&s_open, now_s());
     svc_mesh_touch();
-    char ref[24];
+    char ref[24], aref[28];
     conv_ref(&s_open, ref, sizeof ref);
     os_notify_drop_ref("meshtastic", ref);
+    snprintf(aref, sizeof aref, "a%s", ref);         /* and an alert's notice */
+    os_notify_drop_ref("meshtastic", aref);
     svc_mesh_refresh_notifications();
 }
 
@@ -2143,6 +2169,149 @@ static void thread_live_tick(lv_timer_t *t)
      * own write looking like news and walk the thread every tick, for ever. */
     s_thread_rev = mesh_msgs_revision();
     s_thread_wrev = mesh_wps_revision();
+}
+
+/* --- sending one as an alert ---------------------------------------------------
+ *
+ * A long press on Send offers it; a plain tap still sends an ordinary message.
+ * It always asks first, showing the text, where it goes and who can read it,
+ * and the same conversation can raise one at most every 30 seconds -- holding
+ * the button is not a way to flood the mesh. */
+static lv_obj_t *big_button(lv_obj_t *parent, const char *label, uint32_t bg, uint32_t fg,
+                            lv_event_cb_t cb, void *ud);
+static void sheet_action(lv_obj_t *list, const char *sym, const char *label,
+                         lv_event_cb_t cb, uint32_t colour);
+static void modal_cancel_cb(lv_event_t *e);
+
+#define ALERT_SEND_GAP_S 30
+static struct { mesh_conv_t conv; uint32_t at_s; } s_alert_sent[8];
+static lv_obj_t *s_alert_err;
+
+static int alert_wait_s(const mesh_conv_t *c)
+{
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000);
+    for (int i = 0; i < 8; i++)
+        if (s_alert_sent[i].at_s && mesh_conv_same(&s_alert_sent[i].conv, c) &&
+            now - s_alert_sent[i].at_s < ALERT_SEND_GAP_S)
+            return (int)(ALERT_SEND_GAP_S - (now - s_alert_sent[i].at_s));
+    return 0;
+}
+
+static void alert_sent_now(const mesh_conv_t *c)
+{
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000);
+    int slot = 0;
+    for (int i = 0; i < 8; i++) {
+        if (mesh_conv_same(&s_alert_sent[i].conv, c)) { slot = i; break; }
+        if (s_alert_sent[i].at_s < s_alert_sent[slot].at_s) slot = i;
+    }
+    s_alert_sent[slot].conv = *c;
+    s_alert_sent[slot].at_s = now ? now : 1;
+}
+
+static void alert_send_do_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_compose) { os_modal_close(); return; }
+    const char *t = lv_textarea_get_text(s_compose);
+    const int wait = alert_wait_s(&s_open);
+    if (wait > 0) {
+        if (s_alert_err) {
+            lv_label_set_text_fmt(s_alert_err, M(M_ALERT_WAIT), wait);
+            lv_obj_set_hidden(s_alert_err, false);
+        }
+        return;
+    }
+    const svc_mesh_tx_t r = svc_mesh_send_alert(&s_open, t ? t : "");
+    if (r != SVC_MESH_TX_OK) {
+        if (s_alert_err) {
+            lv_label_set_text(s_alert_err,
+                r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
+                r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
+                r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL) :
+                r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) :
+                r == SVC_MESH_TX_TOO_LONG ? M(M_TX_LONG) : M(M_TX_BUSY));
+            lv_obj_set_hidden(s_alert_err, false);
+        }
+        return;
+    }
+    alert_sent_now(&s_open);
+    os_modal_close();
+    s_alert_err = NULL;
+    lv_textarea_set_text(s_compose, "");
+    tx_err_set("");
+    if (s_thread_root) { thread_sync(); thread_to_bottom(LV_ANIM_ON); }
+}
+
+static void alert_confirm_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_compose) return;
+    char where[64];
+    conv_title(&s_open, where, sizeof where);
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+    lv_obj_set_style_pad_row(card, 16, 0);
+    text(card, M(M_ALERT_Q), &aether_font_32, C_T1);
+    lv_obj_t *q = text(card, lv_textarea_get_text(s_compose), &aether_font_26, C_T1);
+    lv_label_set_long_mode(q, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(q, LV_PCT(100));
+    lv_obj_set_style_bg_color(q, lv_color_hex(c_s2()), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(q, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(q, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(q, 22, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(q, 16, LV_PART_MAIN);
+    /* Where it goes, and who can read it. */
+    lv_obj_t *w = box(card);
+    lv_obj_set_size(w, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(w, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(w, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(w, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(w, 8, LV_PART_MAIN);
+    glyph(w, s_open.dm ? AETHER_SYM_PERSON : AETHER_SYM_TAG, &aether_icons_20, C_T2);
+    text(w, where, &aether_font_20, C_T2);
+    security_chip(w, conv_security(&s_open), false);
+    lv_obj_t *go = big_button(card, M(M_ALERT_DO), 0x8b2c31, 0xffffff, alert_send_do_cb, NULL);
+    lv_obj_set_style_bg_color(go, lv_color_hex(C_BAD), LV_PART_MAIN);
+    big_button(card, M(M_WP_CANCEL), 0x30363d, 0xe6edf3, modal_cancel_cb, NULL);
+    s_alert_err = text(card, "", &aether_font_20, C_BAD);
+    lv_label_set_long_mode(s_alert_err, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(s_alert_err, LV_PCT(100));
+    lv_obj_set_hidden(s_alert_err, true);
+}
+
+static void send_plain_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    send_cb(NULL);
+}
+
+/* Long press on Send: send it as it is, or as an alert. Nothing to send, no sheet. */
+static void send_long_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_compose || lv_obj_has_state(lv_event_get_target(e), LV_STATE_DISABLED)) return;
+    const char *t = lv_textarea_get_text(s_compose);
+    if (t == NULL || t[0] == '\0') return;
+    s_send_long = true;
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    lv_obj_set_style_pad_hor(card, 24, 0);
+    lv_obj_t *list = group_card(card);
+    lv_obj_set_style_bg_color(list, lv_color_hex(c_s2()), LV_PART_MAIN);
+    sheet_action(list, AETHER_SYM_SEND, M(M_SEND_MSG), send_plain_cb, C_T1);
+    if (lv_obj_get_child_count(list) > 0) hairline(list, 76);
+    lv_obj_t *r = lv_obj_create(list);
+    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(r, ROW_H, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    row_style(r);
+    lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);
+    lv_obj_add_event_cb(r, alert_confirm_cb, LV_EVENT_CLICKED, NULL);
+    glyph(r, AETHER_SYM_WARNING, &aether_icons_28, C_BAD);
+    lv_obj_t *mid = row_middle(r);
+    lv_obj_set_style_pad_row(mid, 0, LV_PART_MAIN);
+    text(mid, M(M_SEND_ALERT), &aether_font_26, C_BAD);
+    text(mid, M(M_SEND_ALERT_SUB), &aether_font_20, C_T2);
 }
 
 static void node_open(uint32_t num);
@@ -2379,6 +2548,7 @@ static void thread_create(lv_obj_t *root)
     lv_obj_set_style_bg_color(sb, lv_color_hex(c_s1()), LV_PART_MAIN | LV_STATE_DISABLED);
     lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(sb, send_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(sb, send_long_cb, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_center(glyph(sb, AETHER_SYM_SEND, &aether_icons_28, 0xffffff));
 
     /* A DIRECT MESSAGE WITHOUT THEIR KEY CANNOT BE SENT, so it is not offered.
@@ -2582,6 +2752,11 @@ static void conv_row(lv_obj_t *card, int index)
             snprintf(who, sizeof who, "%s", n ? mesh_nodedb_name(n, nm, sizeof nm) : "");
             if (who[0] == '\0') snprintf(who, sizeof who, "!%08x", (unsigned)m->from);
             snprintf(sub, sizeof sub, "%s: %s", who, m->text);
+        }
+        if (m->alert) {
+            /* The row keeps the ⚠ of its last message being an alert. */
+            lv_obj_t *wg = glyph(r, AETHER_SYM_WARNING, &aether_icons_20, C_BAD);
+            lv_obj_move_to_index(wg, 0);
         }
         lv_obj_t *pl = conv_preview(r, sub);
         lv_obj_set_width(pl, 0);
@@ -5558,6 +5733,23 @@ static void on_create(lv_obj_t *root)
             const unsigned long id = strtoul(ref + 1, &end, 16);
             if (*end == '\0' && id > 0 && id <= UINT32_MAX) open_wp = (uint32_t)id;
         }
+    } else if (ref != NULL && ref[0] == 'a' && ref[1] != '\0') {
+        /* An alert's notice: the conversation it came from. */
+        ref++;
+        s_sec = SEC_CHATS;
+        if (ref[0] == 'd' && strlen(ref) == 9) {
+            char *end;
+            unsigned long node = strtoul(ref + 1, &end, 16);
+            if (*end == '\0' && node > 0 && node <= UINT32_MAX) {
+                target.dm = true; target.node = (uint32_t)node; open_thread = true;
+            }
+        } else if (ref[0] == 'c') {
+            char *end;
+            unsigned long channel = strtoul(ref + 1, &end, 10);
+            if (end != ref + 1 && *end == '\0' && channel < MESH_CHANNEL_SLOTS) {
+                target.channel = (uint8_t)channel; open_thread = true;
+            }
+        }
     } else if (ref != NULL && ref[0] != '\0') {
         s_sec = SEC_CHATS;
         if (ref[0] == 'd' && strlen(ref) == 9) {
@@ -5578,6 +5770,13 @@ static void on_create(lv_obj_t *root)
         }
     }
 
+    if (s_pending_open_set) {
+        /* Opened from an alert's ringing screen. */
+        s_pending_open_set = false;
+        target = s_pending_open;
+        open_thread = true;
+        s_sec = SEC_CHATS;
+    }
     rebuild(root);
     if (open_wp) wp_open(open_wp);
     if (open_thread) {
@@ -5709,6 +5908,151 @@ static const os_app_t APP = {
     .notifies = true,
 };
 
+/* --- a critical alert, ringing ------------------------------------------------
+ *
+ * svc_mesh files the message and hands it here, on the radio task, at most once
+ * a minute per sender. It rings the way the alarm does -- os_ring: the full
+ * screen in front of the lock, the tone through Silent, the buzz, the screen
+ * held on -- and a muted conversation rings too: it is an alert. Sixty seconds,
+ * then it stops by itself and stays behind as a notice until it is read.
+ * Silence stops the sound and keeps the notice; Open goes to the conversation.
+ * The clock alarm outranks it (os_ring's order). */
+#define ALERT_RING_S 60
+
+#ifdef ESP_PLATFORM
+static portMUX_TYPE s_ring_lock = portMUX_INITIALIZER_UNLOCKED;
+#define RING_LOCK()   portENTER_CRITICAL(&s_ring_lock)
+#define RING_UNLOCK() portEXIT_CRITICAL(&s_ring_lock)
+#else
+#include <pthread.h>
+static pthread_mutex_t s_ring_lock = PTHREAD_MUTEX_INITIALIZER;
+#define RING_LOCK()   pthread_mutex_lock(&s_ring_lock)
+#define RING_UNLOCK() pthread_mutex_unlock(&s_ring_lock)
+#endif
+static svc_mesh_alert_t s_ring_alert;
+static int64_t          s_ring_at_us;
+static bool             s_ring_expiring;
+
+static void ring_snapshot(svc_mesh_alert_t *out, int64_t *at)
+{
+    RING_LOCK();
+    *out = s_ring_alert;
+    if (at) *at = s_ring_at_us;
+    RING_UNLOCK();
+}
+
+static void ring_expire_async(void *p) { (void)p; s_ring_expiring = false; os_ring_clear(OS_RING_MESH); }
+
+static const char *ring_title(void)
+{
+    static char who[64];
+    svc_mesh_alert_t a;
+    ring_snapshot(&a, NULL);
+    node_label(a.from, who, sizeof who);
+    return who;
+}
+
+static void ring_text(char *big, size_t big_n, char *sub, size_t sub_n)
+{
+    svc_mesh_alert_t a;
+    int64_t at;
+    ring_snapshot(&a, &at);
+    snprintf(big, big_n, "%s", M(M_ALERT));         /* ASCII in every language */
+    snprintf(sub, sub_n, "%s", a.text);
+    /* Asked every 200 ms: the clock that ends the ring lives here. */
+    if (!s_ring_expiring && esp_timer_get_time() - at >= (int64_t)ALERT_RING_S * 1000000) {
+        s_ring_expiring = true;
+        lv_async_call(ring_expire_async, NULL);
+    }
+}
+
+static void ring_detail(char *buf, size_t n)
+{
+    svc_mesh_alert_t a;
+    ring_snapshot(&a, NULL);
+    char where[64], hops[32], when[16];
+    conv_title(&a.conv, where, sizeof where);
+    hops_text(hops, sizeof hops, a.hops);
+    clock_text(when, sizeof when, a.time_s);
+    if (a.conv.dm) snprintf(buf, n, "%s · %s", hops, when);
+    else snprintf(buf, n, "#%s · %s · %s", where, hops, when);
+}
+
+static void ring_chip(char *buf, size_t n)
+{
+    snprintf(buf, n, M(M_ALERT_FROM), ring_title());
+}
+
+static const char *ring_silence_label(void) { return M(M_ALERT_SILENCE); }
+static const char *ring_open_label(void)    { return M(M_ALERT_OPEN); }
+
+/* Opening: into the app if it is not in front, then to that conversation. */
+
+static void alert_open_async(void *p)
+{
+    (void)p;
+    svc_mesh_alert_t a;
+    ring_snapshot(&a, NULL);
+    if (strcmp(os_app_current(), "meshtastic") != 0 || s_main_root == NULL) {
+        s_pending_open = a.conv;
+        s_pending_open_set = true;
+        os_app_open("meshtastic");
+        return;
+    }
+    s_map_origin = s_wp_map_origin = s_e_map_origin = false;
+    os_modal_close();
+    while (os_view_depth() > 1) os_view_pop();
+    s_sec = SEC_CHATS;
+    rebuild(s_main_root);
+    s_open = a.conv;
+    const os_view_t v = {.on_create = thread_create};
+    os_view_push(&v);
+}
+
+static void ring_silence(void) { os_ring_clear(OS_RING_MESH); }
+static void ring_open(void)
+{
+    os_ring_clear(OS_RING_MESH);
+    lv_async_call(alert_open_async, NULL);
+}
+
+/* The notice it leaves: its own reference, "a" + the conversation's, so the
+ * conversation's ordinary notice and this one do not replace each other, and
+ * reading the conversation drops both (thread_mark_read). */
+static void ring_notify(void)
+{
+    svc_mesh_alert_t a;
+    ring_snapshot(&a, NULL);
+    char ref[24], cref[20], title[OS_NOTE_TITLE_LEN];
+    conv_ref(&a.conv, cref, sizeof cref);
+    snprintf(ref, sizeof ref, "a%s", cref);
+    snprintf(title, sizeof title, M(M_ALERT_FROM), ring_title());
+    os_notify_post_ref_quiet("meshtastic", OS_NOTE_ALERT, title, a.text, ref);
+}
+
+static const os_ring_desc_t ALERT_RING = {
+    .icon = AETHER_SYM_WARNING,
+    .color = C_BAD,
+    .title = ring_title,
+    .text = ring_text,
+    .detail = ring_detail,
+    .chip = ring_chip,
+    .label = { ring_silence_label, ring_open_label },
+    .action = { ring_silence, ring_open },
+    .notify = ring_notify,
+};
+
+/* On the radio task: os_ring_raise() is safe from any task. */
+static void on_mesh_alert(const svc_mesh_alert_t *a)
+{
+    RING_LOCK();
+    s_ring_alert = *a;
+    s_ring_at_us = esp_timer_get_time();
+    RING_UNLOCK();
+    s_ring_expiring = false;
+    os_ring_raise(OS_RING_MESH, &ALERT_RING, true);
+}
+
 /* Handed a node number by the map's card. The map knows where the dot is; only
  * this app knows the rest, and this is the way in without Home > Meshtastic >
  * Nodes > find the row again for a node already under the thumb. */
@@ -5739,6 +6083,8 @@ void app_meshtastic_sim_editor_dest(void) { if (s_e_root) e_chan_cb(NULL); }
 void app_meshtastic_register(void)
 {
     os_app_register(&APP);
+    os_ring_init();
+    svc_mesh_set_alert_handler(on_mesh_alert);
     app_maps_set_mesh_handler(map_open_node);
     app_maps_set_waypoint_handler(map_open_wp, map_new_wp);
 }

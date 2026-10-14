@@ -269,9 +269,14 @@ static void mesh_test_traceroute(void)
     const int unread_before_alert = mesh_msgs_unread(&ch0);
     mesh_phy_fake_receive(who_frame, text_len, -79, 3.0f);
     const mesh_hist_t *stored_alert = mesh_msgs_find(&ch0, text_hdr.id);
-    step("alert port is filed as a plain text message",
-         stored_alert && !strcmp(stored_alert->text, "Alerta") &&
+    step("alert port is filed as a message marked as an alert",
+         stored_alert && stored_alert->alert && !strcmp(stored_alert->text, "Alerta") &&
          mesh_msgs_unread(&ch0) == unread_before_alert + 1);
+    /* It rings now (mesh_test_alerts covers that); answer it, or its full
+     * screen stays over everything this test does next. */
+    settle(30);
+    os_ring_clear(OS_RING_MESH);
+    settle(30);
     const uint32_t named_without_role = 0xaabbccdeu;
     mesh_nodedb_heard(named_without_role, (uint32_t)time(NULL), -78, 3.0f, 0);
     mesh_nodedb_set_user(named_without_role, "Nodo sin rol", "NSR", 0);
@@ -1551,6 +1556,143 @@ static void mesh_test_waypoint_dynamic_ui(void)
     os_app_home();
 }
 
+/* --- critical alerts: ALERT_APP and BEL, both ways -------------------------- */
+static void mesh_test_rx_text(const mesh_channel_t *ch, uint32_t from, uint32_t pkt,
+                              uint8_t port, const char *text)
+{
+    mesh_header_t h = {.from = from, .to = MESH_NODE_BROADCAST, .id = pkt,
+                       .hop_start = 3, .hop_limit = 2};
+    mesh_data_t d = {.portnum = port, .payload = (const uint8_t *)text, .payload_len = strlen(text)};
+    uint8_t frame[MESH_MAX_LORA_LEN];
+    const size_t len = mesh_msg_build(ch, &h, &d, frame, sizeof frame);
+    mesh_phy_fake_receive(frame, len, -80, 3.0f);
+    settle(20);
+}
+
+static bool mesh_test_has_prefix(lv_obj_t *o, const char *prefix)
+{
+    if (lv_obj_is_hidden(o)) return false;
+    if (lv_obj_check_type(o, &lv_label_class) &&
+        !strncmp(lv_label_get_text(o), prefix, strlen(prefix))) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        if (mesh_test_has_prefix(lv_obj_get_child(o, i), prefix)) return true;
+    return false;
+}
+
+static lv_obj_t *mesh_test_textarea(lv_obj_t *o)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o, &lv_textarea_class)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *t = mesh_test_textarea(lv_obj_get_child(o, i));
+        if (t) return t;
+    }
+    return NULL;
+}
+
+static void mesh_test_alerts(void)
+{
+    const uint32_t us = 0x10203040u, a1 = 0x0a1e0001u, a2 = 0x0a1e0002u, a3 = 0x0a1e0003u;
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, us);
+    step("alerts: config saved", mesh_config_save(&cfg));
+    os_radio_set(OS_RADIO_MESH, true);
+    svc_mesh_start();
+    for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
+    step("alerts: radio running", svc_mesh_running());
+    if (!svc_mesh_running()) return;
+    mesh_msgs_clear();
+    mesh_nodedb_set_user(a1, "Base Montana", "BASE", 0);
+    const mesh_conv_t ch0 = {.channel = 0};
+    /* A muted conversation still rings: it is an alert. */
+    svc_mesh_alert_set_muted(&ch0, true);
+    os_app_home(); settle(30);
+
+    mesh_test_rx_text(&cfg.channels[0], a1, 0x7a110001u, MESH_PORT_ALERT, "Fuego en el collado");
+    settle(60);
+    const mesh_hist_t *m = mesh_msgs_find(&ch0, 0x7a110001u);
+    step("alerts: ALERT_APP is filed as a marked message", m && m->alert && !strcmp(m->text, "Fuego en el collado"));
+    step("alerts: it rings, even with the conversation muted", os_ring_active(OS_RING_MESH));
+    step("alerts: the ringing screen says what it is", has_text("ALERT") && has_text("Base Montana") &&
+         has_text("Fuego en el collado") && has_text("Silence") && has_text("Open"));
+    test_shot("alert_ring");
+    step("alerts: Silence stops it", click_text("Silence") && (settle(40), !os_ring_active(OS_RING_MESH)));
+    bool notice = false;
+    { os_note_view_t note;
+      for (int i = 0; os_notify_at(i, &note); i++)
+          notice |= !strcmp(note.app_id, "meshtastic") && !strcmp(note.ref, "ac0"); }
+    step("alerts: and leaves its notice behind", notice);
+
+    mesh_test_rx_text(&cfg.channels[0], a1, 0x7a110002u, MESH_PORT_ALERT, "Segunda");
+    settle(60);
+    step("alerts: the same sender inside a minute is filed but does not ring again",
+         mesh_msgs_find(&ch0, 0x7a110002u) && mesh_msgs_find(&ch0, 0x7a110002u)->alert &&
+         !os_ring_active(OS_RING_MESH));
+
+    /* A BEL in ordinary text is the stock way to ring: same thing, BEL removed. */
+    mesh_test_rx_text(&cfg.channels[0], a2, 0x7a110003u, MESH_PORT_TEXT_MESSAGE, "Bajad ya\a");
+    settle(60);
+    m = mesh_msgs_find(&ch0, 0x7a110003u);
+    step("alerts: text with a BEL is an alert, without the BEL", m && m->alert && !strcmp(m->text, "Bajad ya"));
+    step("alerts: another sender rings", os_ring_active(OS_RING_MESH));
+    step("alerts: Open goes to the conversation",
+         click_text("Open") && (settle(300), !os_ring_active(OS_RING_MESH)) &&
+         !strcmp(os_app_current(), "meshtastic") && os_view_depth() == 2 && has_text("Bajad ya"));
+    test_shot("alert_thread");
+
+    /* It stops by itself after sixty seconds. */
+    mesh_test_rx_text(&cfg.channels[0], a3, 0x7a110004u, MESH_PORT_ALERT, "Sin respuesta");
+    settle(40);
+    step("alerts: a third sender rings", os_ring_active(OS_RING_MESH));
+    const int64_t t0 = esp_timer_get_time();
+    while (os_ring_active(OS_RING_MESH) && esp_timer_get_time() - t0 < 75LL * 1000000) settle(20);
+    const int64_t rang = (esp_timer_get_time() - t0) / 1000000;
+    step("alerts: the ring stops by itself after a minute", !os_ring_active(OS_RING_MESH) && rang >= 55 && rang <= 65);
+
+    /* SENDING: a long press on Send, the choice, the question, port 11 + BEL. */
+    svc_mesh_alert_set_muted(&ch0, false);
+    lv_obj_t *ta = mesh_test_textarea(lv_screen_active());
+    if (ta) lv_textarea_set_text(ta, "Necesito ayuda");
+    lv_obj_t *send = find_visible(lv_screen_active(), AETHER_SYM_SEND);
+    send = send ? lv_obj_get_parent(send) : NULL;
+    if (send) lv_obj_send_event(send, LV_EVENT_LONG_PRESSED, NULL);
+    settle(40);
+    step("alerts: a long press on Send offers it as an alert", ta && send && has_text("Send as alert"));
+    test_shot("alert_choice");
+    step("alerts: it asks first", click_visible("Send as alert") && (settle(40), has_text("Send alert?")));
+    test_shot("alert_confirm");
+    const int sent_before = mesh_phy_fake_sent_count();
+    step("alerts: confirming sends it", click_visible("Send alert"));
+    settle(400);
+    bool on_air = false;
+    for (int i = sent_before; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n = 0;
+        const uint8_t *f = mesh_phy_fake_sent(i, &n);
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        if (f && mesh_msg_parse(f, n, cfg.channels, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == MESH_PORT_ALERT && msg.data.payload_len == strlen("Necesito ayuda") + 1 &&
+            !memcmp(msg.data.payload, "Necesito ayuda\a", msg.data.payload_len))
+            on_air = true;
+    }
+    step("alerts: it goes out on ALERT_APP with a BEL", on_air);
+    const mesh_hist_t *mine = NULL;
+    for (int i = 0; i < mesh_msgs_count(); i++)
+        if (mesh_msgs_at(i)->from == 0) mine = mesh_msgs_at(i);
+    step("alerts: our copy is marked, without the BEL", mine && mine->alert && !strcmp(mine->text, "Necesito ayuda"));
+    if (ta) lv_textarea_set_text(ta, "Otra");
+    if (send) lv_obj_send_event(send, LV_EVENT_LONG_PRESSED, NULL);
+    settle(40);
+    click_visible("Send as alert"); settle(40);
+    const int sent_mid = mesh_phy_fake_sent_count();
+    click_visible("Send alert"); settle(100);
+    step("alerts: a second one inside 30 s is held back, and says so",
+         mesh_phy_fake_sent_count() == sent_mid && mesh_test_has_prefix(lv_layer_top(), "Wait ") &&
+         find_visible(lv_layer_top(), "Send alert?") != NULL);
+    os_modal_close();
+    os_app_home(); settle(30);
+}
+
 static void mesh_test_swipe(lv_obj_t *front)
 {
     lv_area_t a;
@@ -1818,6 +1960,7 @@ static int run_meshtastic_test(void)
     mesh_test_waypoint_direct_ui();
     mesh_test_waypoint_dynamic_ui();
     mesh_test_keyboard_nav();
+    mesh_test_alerts();
     printf("meshtastic: %d failures\n", s_story_fail);
     return s_story_fail ? 1 : 0;
 }

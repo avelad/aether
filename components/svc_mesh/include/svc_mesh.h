@@ -82,6 +82,7 @@ void svc_mesh_refresh_notifications(void);
  * the moment that stops being true, or a message would go unannounced. */
 void svc_mesh_set_viewing(const mesh_conv_t *conv);
 
+
 /* --- transmitting ---------------------------------------------------------
  *
  * QUEUED, NOT SENT. The caller is the UI task and a transmit blocks for the
@@ -112,6 +113,27 @@ typedef enum {
 svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text);
 svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
                                      uint32_t reply_id, bool reaction);
+
+/* --- critical alerts --------------------------------------------------------
+ *
+ * Send `text` as a critical alert: on ALERT_APP (port 11), which the Android
+ * app raises as a critical notification, with an ASCII BEL appended so a stock
+ * node rings its alert bell. The history keeps it marked as an alert, without
+ * the BEL. Same refusals as svc_mesh_send_text_ref(), and TOO_LONG one byte
+ * sooner, for the BEL. */
+svc_mesh_tx_t svc_mesh_send_alert(const mesh_conv_t *conv, const char *text);
+
+/* An alert that arrived -- on ALERT_APP, or as text carrying a BEL. Handed to
+ * the registered handler ON THE RADIO TASK, at most once a minute per sender;
+ * the message itself is always filed, marked. Muting does not stop it: it is
+ * an alert. */
+typedef struct {
+    mesh_conv_t conv;
+    uint32_t    from, id, time_s;
+    int8_t      hops;
+    char        text[MESH_TEXT_MAX];
+} svc_mesh_alert_t;
+void svc_mesh_set_alert_handler(void (*fn)(const svc_mesh_alert_t *a));
 bool svc_mesh_can_dm(uint32_t node);
 
 /* Announce who we are: our NodeInfo, broadcast to the primary channel.

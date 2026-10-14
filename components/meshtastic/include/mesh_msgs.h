@@ -63,6 +63,10 @@ typedef struct {
      * link, and it may point at a pin that has since expired or been deleted. */
     uint32_t         wp_id;
     bool             reaction;
+    /* Sent as a critical alert: Meshtastic's ALERT_APP (port 11), or text that
+     * carries an ASCII BEL, which is how stock nodes ring their alert bell. The
+     * BEL itself is not kept in `text`. */
+    bool             alert;
     char             text[MESH_TEXT_MAX];
 } mesh_hist_t;
 /* Named for the history rather than for a message: mesh_msg.h already has

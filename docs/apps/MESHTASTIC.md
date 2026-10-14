@@ -646,6 +646,38 @@ bubbles (172 ms with 30) — a plain scrolling frame there is ~46 ms. About half
 of a load is LVGL laying out the new wrapped labels; marking read and
 refreshing notifications are ~5 ms. The button returns to the end and hides.
 
+### 4.4 Critical alerts
+
+**What upstream does, read from the code.** The protocol calls `ALERT_APP`
+(11) "same as Text Message but used for critical alerts" (`portnums.proto`).
+The Android app raises it as its own critical notification, even over the
+conversation on screen, and only conversation mute silences it
+(`MeshDataHandlerImpl.kt`). The firmware also treats as an alert any text that
+carries an ASCII BEL while an alert-bell output is enabled, and that one breaks
+through mute (`MeshService::isAlertPayload`). No official app was found that
+sends one.
+
+**Received.** Port 11, or text with a BEL (the BEL is removed), is filed as a
+message marked `alert` (stored as an `al:1` token, host-tested) and drawn with a
+red edge and "ALERT" in the thread and a ⚠ in the list. It rings through
+`os_ring` -- the alarm's mechanism: full screen in front of the lock, the tone
+through Silent, the buzz, the screen held on -- **even when the conversation is
+muted**: it is an alert. At most one ring a minute per sender (the rest are
+filed, marked, silent); it stops by itself after 60 s. *Silence* stops it and
+keeps its notice (reference `a` + the conversation's); *Open* goes to the
+conversation. The clock alarm outranks it. Alerts are left out of the ordinary
+message notice, which they would duplicate.
+
+**Sent.** A long press on Send offers *Send as alert*; it always asks first,
+with the text, where it goes and that conversation's security label. It goes on
+port 11 with a BEL appended, so a stock node rings its alert bell too; our copy
+is marked and kept without the BEL. One per conversation every 30 s.
+
+Checked in the simulator on both panels (`--test-meshtastic`): both received
+forms, muted conversation, once-a-minute, 60 s stop, Silence, Open, and the
+frame we send decoded off the air. Not yet checked on the air against a stock
+T-Deck or a phone.
+
 ### v2 features
 
 - **PKC direct messages.** X25519 + AES-CCM;
@@ -814,7 +846,7 @@ receives channel traffic and answers requests addressed to itself.
 | `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Decode received EnvironmentMetrics (variant 3: temperature, relative humidity, barometric pressure — fields 1–3, `optional`, so a BMP280's missing humidity stays missing and 0 °C is a reading); we have no sensor and never send it. Readings outside −90…70 °C, 0…100 %, 300…1100 hPa are dropped one by one; they live in memory only, like voltage. Other variants (air quality, power, health, …) are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 features) |
-| `ALERT_APP` (11) | Filed as a plain text message (stock firmware and both official apps show it as one; nothing sends it). Not sent |
+| `ALERT_APP` (11) | A critical alert (§4.4): received on port 11 or as text carrying an ASCII BEL, filed marked, and rung full screen; sent on port 11 with a BEL appended |
 | `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |
 | Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
 
@@ -844,7 +876,7 @@ seen decoded on the far side, not inferred from our own log.
 | Telemetry, both ways | ✓ battery (101 on USB), voltage, Channel Util, Air Util TX |
 | Their position | ✓ stored as sent, already truncated by *their* channel's `position_precision` |
 | Quoted reply and reaction, both ways | ✓ `reply_id`, `emoji = 1` |
-| Alert (port 11) from them | ✓ filed as text |
+| Alert (port 11) from them | ✓ filed as text (2026-09-30; since 2026-10-14 it rings, §4.4 -- not yet re-checked on the air) |
 | Traceroute, both ways | ✓ the reply comes back, SNR towards and back reported |
 | Waypoints, both ways, on a channel and sealed to one node | ✓ icon, expiry, description; the sealed one acked |
 | DM retries with the T-Deck unable to transmit | ✓ after a fix — SENDING through three attempts, then UNACKED; acked on a retry once it transmits again |

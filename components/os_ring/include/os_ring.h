@@ -36,7 +36,8 @@ extern "C" {
  * waits behind it, then rings again when it comes back to the front. */
 typedef enum {
     OS_RING_TIMER = 0,
-    OS_RING_ALARM = 1,
+    OS_RING_MESH  = 1,   /* a Meshtastic critical alert: above a timer, below the alarm */
+    OS_RING_ALARM = 2,
     OS_RING_SOURCES
 } os_ring_source_t;
 

@@ -273,7 +273,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck, 2026-09-30 |
 | Traceroute | ✅ | Both ways with a stock T-Deck, 2026-09-30; the reply returns |
 | Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; whether a phone app draws ours is untested |
-| `ALERT_APP` (port 11) | ✅ | Received as text from a stock T-Deck |
+| `ALERT_APP` (port 11) | 🟢 | Received as text from a stock T-Deck (2026-09-30). Since 2026-10-14 a critical alert both ways: rings full screen (60 s, once a minute per sender, through Silent and mute), sent with a long press on Send on port 11 + BEL. Simulator, both panels; on-air check owed ([MESHTASTIC §4.4](apps/MESHTASTIC.md#44-critical-alerts)) |
 | LoRa on V1's LR2021 module (TFT SKU H753-01-B) | 🟢 | `board_lora_*` backend after LILYGO's reference; built, no LR2021 board to try it on |
 | LoRa on V2 (LR2021) | 🟢 built / ⛔ hardware | Shared V1 LR2021 configuration, RX/TX, airtime and SPI locking; V2 init/sleep APIs. Antenna selector hidden (V1 only). No on-air test |
 | LoRa on AIR (LR1121) | 🟢 built / ⛔ hardware | Own `board_lora_*` backend after LILYGO's AIR `radio.cpp`: HP PA at +22 dBm, image calibration per band, single-packet RX, internal antenna only. `mesh_phy` unchanged. No on-air test |

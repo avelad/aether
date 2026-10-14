@@ -362,10 +362,14 @@ size_t mesh_msgs_format(char *out, size_t cap)
         char wp[16] = "";
         if (m->wp_id || !strncmp(m->text, "wp:", 3))
             snprintf(wp, sizeof wp, "wp:%08x ", (unsigned)m->wp_id);
-        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s\n",
+        /* "al:1" marks an alert, last of the tokens; the same guard applies. */
+        char al[8] = "";
+        if (m->alert || !strncmp(m->text, "al:", 3))
+            snprintf(al, sizeof al, "al:%u ", m->alert ? 1u : 0u);
+        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s%s\n",
                      (unsigned)m->id, conv, (unsigned)m->from,
                      (unsigned)m->time_s, (int)m->state, m->tries,
-                     (int)m->hops, meta, wp, esc);
+                     (int)m->hops, meta, wp, al, esc);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }
@@ -448,6 +452,12 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
             meta_len = 0;
             if (sscanf(body, "wp:%8x %n", &wpid, &meta_len) == 1 && meta_len > 0) {
                 m->wp_id = wpid;
+                body += meta_len;
+            }
+            unsigned alert = 0;
+            meta_len = 0;
+            if (sscanf(body, "al:%u %n", &alert, &meta_len) == 1 && meta_len > 0 && alert <= 1) {
+                m->alert = alert != 0;
                 body += meta_len;
             }
             unescape(body, m->text, sizeof m->text);

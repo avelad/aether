@@ -105,6 +105,7 @@ typedef struct {
     char        text[MESH_TEXT_MAX];
     uint32_t    reply_id;
     bool        reaction;
+    bool        alert;         /* ALERT_APP, with a BEL for stock alert bells */
     bool        nodeinfo;      /* an announcement rather than a text message */
     bool        nodeinfo_request; /* directed identity exchange */
     uint32_t    nodeinfo_reply_id;
@@ -393,6 +394,45 @@ static void note_append_line(char *body, size_t cap, const char *line)
     body[used + n] = '\0';
 }
 
+/* --- critical alerts -------------------------------------------------------
+ *
+ * The service files the message; whoever registered (the app) does the ringing.
+ * ONE RING A MINUTE PER SENDER: a node that sends ten alerts in a row has ten
+ * marked messages, and one ringing screen. */
+#define ALERT_RING_GAP_US (60LL * 1000000LL)
+static void (*s_alert_handler)(const svc_mesh_alert_t *a);
+static struct { uint32_t from; int64_t at_us; } s_alert_last[8];
+
+void svc_mesh_set_alert_handler(void (*fn)(const svc_mesh_alert_t *a))
+{
+    s_alert_handler = fn;
+}
+
+static void alert_raise(const mesh_hist_t *m)
+{
+    if (s_alert_handler == NULL) return;
+    const int64_t now = esp_timer_get_time();
+    int slot = -1, oldest = 0;
+    for (int i = 0; i < (int)(sizeof s_alert_last / sizeof s_alert_last[0]); i++) {
+        if (s_alert_last[i].from == m->from) { slot = i; break; }
+        if (s_alert_last[i].at_us < s_alert_last[oldest].at_us) oldest = i;
+    }
+    if (slot >= 0 && s_alert_last[slot].at_us != 0 &&
+        now - s_alert_last[slot].at_us < ALERT_RING_GAP_US) return;
+    if (slot < 0) slot = oldest;
+    s_alert_last[slot].from = m->from;
+    s_alert_last[slot].at_us = now;
+    svc_mesh_alert_t a;
+    memset(&a, 0, sizeof a);
+    a.conv = m->conv;
+    a.from = m->from;
+    a.id = m->id;
+    a.time_s = m->time_s;
+    a.hops = m->hops;
+    snprintf(a.text, sizeof a.text, "%s", m->text);
+    s_alert_handler(&a);
+}
+
 /* Written from the LVGL task, read from the radio task: its own small lock,
  * because the service mutex is already held around some of the paths that
  * notify. A spinlock on the device; the simulator has no portMUX. */
@@ -433,8 +473,9 @@ static void refresh_notes(bool interrupt)
     int count = 0, total = 0;
     for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        /* Muted, or on screen in front of somebody reading it. */
-        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction ||
+        /* Muted, on screen in front of somebody reading it, or an alert --
+         * which has its own ringing screen and its own notice. */
+        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert ||
             svc_mesh_alert_muted(&m->conv) || being_viewed(&m->conv)) continue;
         bool seen = false;
         for (int j = 0; j < count; j++)
@@ -480,7 +521,7 @@ static void refresh_notes(bool interrupt)
     int shown = 0;
     for (int i = mesh_msgs_count() - 1; i >= 0 && shown < 3; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction) continue;
+        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert) continue;
         for (int j = 0; j < count; j++) {
             if (!mesh_conv_same(&convs[j].conv, &m->conv)) continue;
             if (convs[j].seen++ >= convs[j].unread) break;
@@ -1024,9 +1065,11 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             }
             break;
         }
-        /* ALERT_APP is plain UTF-8 text on another port. Stock firmware and
-         * both official apps show it as a message and nothing sends it, so it
-         * is filed exactly like one. */
+        /* ALERT_APP is text on another port, meant for critical alerts: the
+         * Android app raises it as a critical notification. A text that
+         * carries an ASCII BEL is the other form -- stock nodes ring their
+         * alert bell on it -- so both are filed as the same thing: a message
+         * marked as an alert, which rings (alert_raise) even when muted. */
         case MESH_PORT_ALERT:
         case MESH_PORT_TEXT_MESSAGE: {
             /* Not NUL-terminated on the wire, and not necessarily printable
@@ -1036,6 +1079,16 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             if (n >= sizeof text) n = sizeof text - 1;
             memcpy(text, msg.data.payload, n);
             text[n] = '\0';
+            /* The BEL is a signal, not something to draw: taken out, noted. */
+            bool alert = msg.data.portnum == MESH_PORT_ALERT;
+            size_t k = 0;
+            for (size_t i = 0; text[i]; i++) {
+                if (text[i] == '\a') { alert = true; continue; }
+                text[k++] = text[i];
+            }
+            text[k] = '\0';
+            const bool reaction = msg.data.emoji != 0;
+            if (reaction) alert = false;
 
             const bool dm = (h.to != MESH_NODE_BROADCAST);
             mesh_conv_t conv = {
@@ -1043,12 +1096,16 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                 .channel = dm ? 0 : (uint8_t)(msg.channel < 0 ? 0 : msg.channel),
                 .node = dm ? h.from : 0,
             };
-            mesh_msgs_add_rx_ref(&conv, h.from, h.id, now_s, hops, text,
-                                 msg.data.reply_id, msg.data.emoji != 0);
+            mesh_hist_t *m = mesh_msgs_add_rx_ref(&conv, h.from, h.id, now_s, hops, text,
+                                                  msg.data.reply_id, reaction);
+            if (m && alert) {
+                m->alert = true;
+                alert_raise(m);
+            }
             request_unknown_sender(h.from);
 
-            refresh_notes(msg.data.emoji == 0);
-            ESP_LOGD(TAG, "   text from !%08x%s: \"%s\"",
+            refresh_notes(!reaction);
+            ESP_LOGD(TAG, "   %s from !%08x%s: \"%s\"", alert ? "alert" : "text",
                      (unsigned)h.from, dm ? " (direct)" : "", text);
             break;
         }
@@ -1527,6 +1584,20 @@ static void tx_one(const txq_item_t *it)
          * retry and delivery machinery. */
         h.to = it->conv.dm ? it->conv.node : MESH_NODE_BROADCAST;
         h.want_ack = it->conv.dm;
+    } else if (it->alert) {
+        /* A CRITICAL ALERT, both ways a receiver can know it: on ALERT_APP,
+         * which the Android app raises as a critical notification, and with an
+         * ASCII BEL in the text, which is what makes a stock node ring its
+         * alert bell (MeshService::isAlertPayload). The BEL lives only on the
+         * air; the history keeps the text without it. */
+        static char alert_payload[MESH_TEXT_MAX + 1];
+        snprintf(alert_payload, sizeof alert_payload, "%s\a", it->text);
+        d.portnum = MESH_PORT_ALERT;
+        d.payload = (const uint8_t *)alert_payload;
+        d.payload_len = strlen(alert_payload);
+        d.reply_id = it->reply_id;
+        h.to = it->conv.dm ? it->conv.node : MESH_NODE_BROADCAST;
+        h.want_ack = it->conv.dm;
     } else {
         d.portnum = MESH_PORT_TEXT_MESSAGE;
         d.payload = (const uint8_t *)it->text;
@@ -1742,8 +1813,24 @@ svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
     return svc_mesh_send_text_ref(conv, text, 0, false);
 }
 
+static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
+                               uint32_t reply_id, bool reaction, bool alert);
+
 svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
                                     uint32_t reply_id, bool reaction)
+{
+    return send_text(conv, text, reply_id, reaction, false);
+}
+
+svc_mesh_tx_t svc_mesh_send_alert(const mesh_conv_t *conv, const char *text)
+{
+    /* Room for the BEL that goes out with it. */
+    if (text && strlen(text) + 1 >= MESH_TEXT_MAX) return SVC_MESH_TX_TOO_LONG;
+    return send_text(conv, text, 0, false, true);
+}
+
+static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
+                               uint32_t reply_id, bool reaction, bool alert)
 {
     if (conv == NULL || text == NULL || text[0] == '\0') return SVC_MESH_TX_TOO_LONG;
     if (reaction && reply_id == 0) return SVC_MESH_TX_TOO_LONG;
@@ -1782,6 +1869,7 @@ svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
     snprintf(it.text, sizeof it.text, "%s", text);
     it.reply_id = reply_id;
     it.reaction = reaction;
+    it.alert = alert;
 
     lock();
     int pending_slot = -1;
@@ -1798,8 +1886,9 @@ svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
     const svc_mesh_tx_t r = txq_push_locked(&it);
     if (r != SVC_MESH_TX_OK) { unlock(); return r; }
     /* The history and retry slot exist before the mesh task can pop the item. */
-    mesh_msgs_add_tx_ref(conv, it.id, (uint32_t)time(NULL), text,
-                         reply_id, reaction);
+    mesh_hist_t *sent = mesh_msgs_add_tx_ref(conv, it.id, (uint32_t)time(NULL), text,
+                                            reply_id, reaction);
+    if (sent) sent->alert = alert;
     if (pending_slot >= 0) {
         s_dm_pending[pending_slot].item = it;
         s_dm_pending[pending_slot].deadline_us = 0;
