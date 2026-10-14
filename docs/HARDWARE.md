@@ -761,28 +761,55 @@ The implementation follows LILYGO's complete V2/AIR battery providers at
 [`c16d7df`, V2](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4/v2/battery.cpp)
 and [AIR](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4_air/battery.cpp).
 VBUS stays external at ChargeDone; Aether marks that state full, with charging
-false. Active charging uses the trickle/precharge/CC/CV states. Unlike V1's
-gauge die temperature, this temperature is the pack's NTC.
+false. The later [LILYGO charge filter at `384a4e6`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/384a4e6905b2d769bb92cf7eee45ac667b207211/main/hal/device/common/axp517_charge_filter.h)
+also applies: net discharge overrides active charging, the ±30 mA dead zone
+retains stable state, and display SOC 100% alone does not prove termination.
+Unlike V1's gauge die temperature, this temperature is the pack's NTC.
 
 Capacity is **estimated**, not a measured mAh register: nominal × valid SOH,
 then × SOC for remaining charge. Missing/zero SOH stays unknown in the health
 field and uses nominal capacity for the estimate, as LILYGO does. Time uses
-that capacity and current, with a 5 mA minimum; an idle cable has no countdown.
+that capacity and direction-matching net current outside the ±30 mA dead zone;
+an idle cable has no countdown.
 The driver's raw gauge time registers have no documented units and are unused.
 V2's EX_VBAT selector suppresses capacity/time estimates because the nominal
 1000 mAh describes only the internal pack. Optional failed readings retain
 unknown sentinels. Host tests exercise both targets' production reader, worker,
 states, estimates, failures, recovery and shutdown. Pack/cable transitions,
 ADC accuracy, NTC and selector behavior still need V2/AIR hardware checks;
-application charging/PD policy is pending.
+charging/PD policy is built as described below, with its hardware checks owed.
 
 V2 also exposes `battery_info().default_pd_config`: up to 12 V / 2 A, a
 12 V preference, PPS enabled but not preferred, and 512 mA charging. This is
 a policy for an application-owned `Axp517Sink`, **not a negotiated contract**.
-Aether does not poll that sink. `IsExternalBatterySelected()` reads GPIO 8
+Since 2026-10-14 Aether polls that sink every 2 ms from the battery worker.
+Battery/NTC sampling remains at 1 Hz and is deferred during negotiation or
+voltage settling, so it cannot consume the PD sender's 30 ms response window.
+The controller applies LILYGO's `ChargeProfile` (4.2 V, 512 mA runtime/suspend/
+shutdown, 128 mA precharge, 64 mA termination); existing board-specific NTC
+protection stays enabled. A profile setup failure sets zero charge current
+without disabling the system buck and retries after five seconds.
+
+V2's Sink uses the declared board profile: 12 V / 2 A input maximum, fixed
+power preferred over equivalent PPS, 100 ms enable debounce and battery
+presence required. Only actual PMIC VBUS matching the contract permits the
+negotiated input limits; PPS renews every five seconds. Failure restores the
+profile's fallback input/charge limits and requests withdrawal by hard reset.
+It waits for detach/replug before restarting negotiation. Shutdown disables
+the sink before joining the worker and releasing the PMU bus; autonomous
+charging/NTC settings persist. Contract establishment is logged on the worker,
+not the UI. Host tests feed fixed PDO/PPS APDO and control-message wire words
+into the production vendored Sink and check selection, rejection, deadlines,
+voltage settling, renewal, failure fallback and shutdown. Worker tests use
+one continuous thread and verify the 2 ms/1 Hz split. None verifies a physical
+charger or the PMU ADC; those checks remain owed.
+
+`IsExternalBatterySelected()` reads GPIO 8
 low as selection of EX_VBAT; it does not detect whether a pack is connected.
 AIR has the NTC configuration, but its board API does not expose V2's default
-PD profile or external-battery selector.
+PD profile or external-battery selector. AIR therefore applies the charging
+profile while retaining its initialized 5 V input path; V2's 12 V/PPS limits
+are not transferred to AIR without board ratings.
 
 **V2 shares the existing V1 LR2021 backend**, enabled 2026-10-09 in
 [`board.cpp`](../components/board/board.cpp). `BOARD_HAS_MESH_LORA` includes
@@ -807,8 +834,8 @@ the fitted sensor and power rails still need verification. The driver's
 camera metadata selects a profile at build time rather than identifying the
 sensor on a physical V2. The declared L76K PPS pin is not used by Aether.
 
-**Pending Aether integration:** AXP517 application charging/PD
-policy, ES8389 playback/recording, volume keys, front LED policy, OTG and USB
+**Pending Aether integration:** ES8389 playback/recording, volume keys,
+front LED policy, OTG and USB
 Ethernet. A ready codec flag may advertise a microphone, but `board_audio_ready()` and the audio operations still take
 their unsupported branch on V2/AIR; no app audio path follows from that flag.
 
@@ -1080,7 +1107,8 @@ eight commits since `00e4138` changed:
 - `9d8e0d7` … `0193cd0` and `cpp_bus_driver` `83f8871`: the AXP517 rewrite
   (PD/PPS sink, NTC, 64 mA termination). Aether invokes its board-driver
   initialization on V2/AIR; battery reporting was added on 2026-10-14, while
-  application PD sink policy remains pending (§5d).
+  charging policy and V2 PD/PPS servicing are also built (§5d), with hardware
+  verification owed.
 - `lewisxhe/sensorlib` 0.4.1 is now pulled in for V1 as well (the QMI8658 and
   QMC6309 come from it), and `bhi2xy_sensorapi_cpp_bus_driver` for V2.
 - The AIR spiffs-include bug is **still present** at `96bf067` and at `b1e4cea`; the patch stays.

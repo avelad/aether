@@ -3,6 +3,7 @@
  * ChargeDone means external power and a full pack; Aether's charging flag
  * means charge is still going in. Capacity/time are estimates, as upstream. */
 #include "board_battery_axp517.h"
+#include "board_axp517_power.h"
 
 #include <cmath>
 
@@ -28,6 +29,7 @@ static board_battery_t s_cache;
 static bool s_valid;
 static bool s_primed;
 static bool s_stopping;
+static bool s_shutdown_ok = true;
 static TaskHandle_t s_task;
 
 static void battery_defaults(board_battery_t *out)
@@ -36,6 +38,35 @@ static void battery_defaults(board_battery_t *out)
     out->percent = out->health = out->cycles = out->minutes_left = -1;
     out->current_ma = out->power_mw = out->voltage_mv = -1;
     out->capacity_mah = out->full_mah = out->design_mah = -1;
+}
+
+enum class ChargeState { kIdle, kCharging, kFull };
+/* LILYGO's 384a4e6 axp517_charge_filter.h: one owner here, so no extra mutex.
+ * A displayed 100% is not ChargeDone. Net discharge overrides charging,
+ * and the +/-30 mA ADC dead zone retains the previous stable state. */
+static ChargeState battery_charge_state(const Pmu::Status &status, float current)
+{
+    static bool initialized;
+    static ChargeState state = ChargeState::kIdle;
+    if (!status.battery_present || !status.vbus_good) {
+        initialized = false;
+        return state = ChargeState::kIdle;
+    }
+    if (status.charge == Pmu::ChargeStatus::kChargeDone) {
+        initialized = true;
+        return state = ChargeState::kFull;
+    }
+    const bool active = status.charge == Pmu::ChargeStatus::kTrickleCharge ||
+        status.charge == Pmu::ChargeStatus::kPrecharge ||
+        status.charge == Pmu::ChargeStatus::kConstantCurrent ||
+        status.charge == Pmu::ChargeStatus::kConstantVoltage;
+    if (!initialized) {
+        initialized = true;
+        state = active && current >= -30 ? ChargeState::kCharging : ChargeState::kIdle;
+    } else if (std::fabs(current) > 30) {
+        state = active && current > 30 ? ChargeState::kCharging : ChargeState::kIdle;
+    }
+    return state;
 }
 
 static bool battery_sample(board_battery_t *out)
@@ -49,7 +80,10 @@ static bool battery_sample(board_battery_t *out)
 
     out->present = status.battery_present;
     out->external = status.vbus_good;
-    if (!out->present) return true;
+    if (!out->present) {
+        battery_charge_state(status, 0);
+        return true;
+    }
 
     uint16_t voltage;
     uint8_t percent;
@@ -62,12 +96,9 @@ static bool battery_sample(board_battery_t *out)
     out->voltage_mv = voltage;
     out->current_ma = static_cast<int>(std::lround(std::fabs(current)));
     out->power_mw = out->voltage_mv * out->current_ma / 1000;
-    out->full = status.charge == Pmu::ChargeStatus::kChargeDone || percent == 100;
-    out->charging = out->external && !out->full &&
-        (status.charge == Pmu::ChargeStatus::kTrickleCharge ||
-         status.charge == Pmu::ChargeStatus::kPrecharge ||
-         status.charge == Pmu::ChargeStatus::kConstantCurrent ||
-         status.charge == Pmu::ChargeStatus::kConstantVoltage);
+    const auto charge = battery_charge_state(status, current);
+    out->full = charge == ChargeState::kFull;
+    out->charging = charge == ChargeState::kCharging;
 
     uint8_t health;
     if (pmu.GetBatterySoh(health) && health > 0 && health <= 100) out->health = health;
@@ -90,10 +121,12 @@ static bool battery_sample(board_battery_t *out)
         out->full_mah = out->health > 0 ? nominal * out->health / 100 : nominal;
         if (out->full_mah < 1) out->full_mah = 1;
         out->capacity_mah = out->full_mah * percent / 100;
-        /* Upstream uses 5 mA as the minimum for an estimate. Its raw gauge
-         * time registers have no documented units; do not call them minutes.
+        /* Upstream now excludes the +/-30 mA dead zone for time estimates.
+         * Require a net current in the same direction as the estimate.
+         * Its raw gauge time registers have no documented units; do not call
+         * them minutes.
          * An idle cable has no countdown to empty or to full. */
-        if (out->current_ma >= 5 && (!out->external || out->charging)) {
+        if ((out->charging && current >= 31) || (!out->external && current <= -31)) {
             const int remaining = out->charging ? 100 - percent : percent;
             out->minutes_left = static_cast<int>(
                 static_cast<int64_t>(out->full_mah) * remaining * 60 /
@@ -114,8 +147,10 @@ static void battery_publish(const board_battery_t *out, bool valid)
 static void battery_task(void *)
 {
     auto &d = BatteryDriver::GetInstance();
+    std::optional<BoardAxp517Power> power;
     int missed = 0;
     int64_t next_init = 0;
+    int64_t next_sample = 0;
     for (;;) {
         portENTER_CRITICAL(&s_mux);
         const bool stopping = s_stopping;
@@ -123,23 +158,46 @@ static void battery_task(void *)
         if (stopping) break;
         const int64_t now = esp_timer_get_time();
         if (!d.IsAxp517Ready() && now >= next_init) {
+            power.reset();
             next_init = now + kRetryUs;
-            d.InitAxp517();
+            if (d.InitAxp517()) next_init = 0;
         }
-        board_battery_t b;
-        if (battery_sample(&b)) {
-            missed = 0;
-            battery_publish(&b, true);
-        } else if (++missed >= kMissedPolls) {
-            missed = kMissedPolls;
-            battery_defaults(&b);
-            /* Unlike V1's battery-powered gauge, a silent PMU does not prove
-             * cable-only power. Invalidate stale data and keep polling. */
-            battery_publish(&b, false);
+        if (d.IsAxp517Ready()) {
+            if (!power && now >= next_init) {
+                const cpp_bus_driver::Axp517Sink::Config *pd_config = nullptr;
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+                pd_config = d.battery_info().default_pd_config;
+#endif
+                power.emplace(*d.chip().axp517, pd_config);
+                if (!power->start()) {
+                    power.reset();
+                    next_init = now + kRetryUs;
+                }
+            }
+            if (power) power->poll(now / 1000);
         }
-        vTaskDelay(pdMS_TO_TICKS(kPollMs));
+        if (now >= next_sample && (!power || power->can_sample())) {
+            next_sample = now + kPollMs * 1000LL;
+            board_battery_t b;
+            if (battery_sample(&b)) {
+                missed = 0;
+                battery_publish(&b, true);
+            } else if (++missed >= kMissedPolls) {
+                missed = kMissedPolls;
+                battery_defaults(&b);
+                /* Unlike V1's battery-powered gauge, a silent PMU does not
+                 * prove cable-only power. Invalidate and keep polling. */
+                battery_publish(&b, false);
+            }
+        }
+        /* LILYGO's Sink requests a 2 ms cadence. Battery samples stay at 1 Hz.
+         * At least one RTOS tick even on a build with a slower tick rate. */
+        const TickType_t delay = pdMS_TO_TICKS(power && power->has_pd() ? 2 : kPollMs);
+        vTaskDelay(delay > 0 ? delay : 1);
     }
+    const bool shutdown_ok = !power || power->stop(esp_timer_get_time() / 1000);
     portENTER_CRITICAL(&s_mux);
+    s_shutdown_ok = shutdown_ok;
     s_task = nullptr;
     portEXIT_CRITICAL(&s_mux);
     vTaskDelete(nullptr);
@@ -189,8 +247,9 @@ bool board_axp517_battery_stop(void)
     for (int waited = 0; waited < 5000; waited += 10) {
         portENTER_CRITICAL(&s_mux);
         const bool stopped = s_task == nullptr;
+        const bool shutdown_ok = s_shutdown_ok;
         portEXIT_CRITICAL(&s_mux);
-        if (stopped) return true;
+        if (stopped) return shutdown_ok;
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     return false;

@@ -1,5 +1,5 @@
 /* Independent examples from LILYGO's c16d7df battery providers: SOH scales
- * nominal capacity; 5 mA minimum for time estimates; VBUS remains true at
+ * nominal capacity; VBUS remains true at
  * ChargeDone. Aether keeps ChargeDone separate from active charging and uses
  * -1 for unknown values. Exercise the production worker and cached C API. */
 #include "board_battery_axp517.h"
@@ -11,13 +11,18 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
-static TaskFunction_t worker;
-static bool create_ok = true, in_worker;
+static bool create_ok = true, finishing, at_boundary;
 static int polls;
-static int64_t now_us = 1000000;
+static std::atomic<int64_t> now_us{1000000};
+static std::thread worker;
+static std::mutex scheduler;
+static std::condition_variable clock_tick;
 static std::function<void()> after_poll;
-struct PollsDone {};
 struct TaskDeleted {};
 
 int64_t esp_timer_get_time(void) { return now_us; }
@@ -26,39 +31,53 @@ int xTaskCreate(TaskFunction_t fn, const char *, uint32_t stack, void *,
 {
     assert(stack == 4096 && priority == 2);
     if (!create_ok) return pdFAIL;
-    worker = fn;
     *out = reinterpret_cast<void *>(1);
+    worker = std::thread([fn] {
+        {
+            std::unique_lock<std::mutex> lock(scheduler);
+            clock_tick.wait(lock, [] { return polls > 0 || finishing; });
+        }
+        try { fn(nullptr); } catch (const TaskDeleted &) {}
+    });
     return pdPASS;
 }
 void vTaskDelete(TaskHandle_t task) { assert(!task); throw TaskDeleted{}; }
 void vTaskDelay(TickType_t ticks)
 {
-    now_us += ticks * 1000LL;
-    if (in_worker) {
+    if (std::this_thread::get_id() == worker.get_id()) {
+        now_us += ticks * 1000LL;
         if (after_poll) after_poll();
-        if (--polls == 0) throw PollsDone{};
+        std::unique_lock<std::mutex> lock(scheduler);
+        --polls;
+        at_boundary = true;
+        clock_tick.notify_all();
+        clock_tick.wait(lock, [] { return polls > 0 || finishing; });
+        at_boundary = false;
     } else {
-        /* During stop(), allow the worker to notice the request and exit. */
-        in_worker = true;
-        try { worker(nullptr); } catch (const TaskDeleted &) {}
-        in_worker = false;
+        {
+            std::lock_guard<std::mutex> lock(scheduler);
+            finishing = true;
+            clock_tick.notify_all();
+        }
+        if (worker.joinable()) worker.join();
     }
 }
 static void run_polls(int count = 1)
 {
+    std::unique_lock<std::mutex> lock(scheduler);
     polls = count;
-    in_worker = true;
-    try { worker(nullptr); } catch (const PollsDone &) {}
-    in_worker = false;
+    at_boundary = false;
+    clock_tick.notify_all();
+    clock_tick.wait(lock, [] { return at_boundary && polls == 0; });
 }
 static board_battery_t read_cache()
 {
     auto &d = lilygo_device_driver::BatteryTestDriver::GetInstance();
-    const int reads = d.chips.axp517 ? d.chips.axp517->reads : 0;
+    const int reads = test_pmu.reads;
     const int inits = d.init_calls;
     board_battery_t b;
     assert(board_axp517_battery_read(&b));
-    assert(!d.chips.axp517 || d.chips.axp517->reads == reads);
+    assert(test_pmu.reads == reads);
     assert(d.init_calls == inits);
     return b;
 }
@@ -73,14 +92,14 @@ static void assert_unknown(const board_battery_t &b)
 int main(int argc, char **argv)
 {
     auto &d = lilygo_device_driver::BatteryTestDriver::GetInstance();
-    auto &pmu = *d.chips.axp517;
+    auto &pmu = test_pmu;
     assert(!board_axp517_battery_read(nullptr));
     board_battery_t b;
     if (argc > 1 && !strcmp(argv[1], "missing")) {
         d.chips.axp517.reset();
         assert(!board_axp517_battery_read(&b));
         assert_unknown(b);
-        d.chips.axp517 = std::make_unique<cpp_bus_driver::Axp517>();
+        d.chips.axp517 = std::make_unique<cpp_bus_driver::Axp517>(nullptr);
         run_polls();
         assert(read_cache().percent == 50);
     } else if (argc > 1 && !strcmp(argv[1], "init")) {
@@ -90,8 +109,24 @@ int main(int argc, char **argv)
         run_polls(6);
         assert(d.init_calls == 2);  /* at t=1 s and t=6 s, not every poll */
         d.init_ok = true;
-        run_polls();
+        run_polls(5);
+        assert(d.init_calls == 3);
         assert(read_cache().percent == 50);
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+    } else if (argc > 1 && !strcmp(argv[1], "pd")) {
+        cpp_bus_driver::Axp517Sink::Config config;
+        config.max_input_voltage_mv = config.preferred_voltage_mv = 12000;
+        config.max_input_current_ma = config.fallback_input_current_ma = 2000;
+        config.contract_charge_current_ma = config.fallback_charge_current_ma = 512;
+        config.manage_charge_current = config.require_battery_present = config.enable_pps = true;
+        d.info.default_pd_config = &config;
+        assert(board_axp517_battery_read(&b));
+        run_polls(501); /* 2 ms service, two 1 Hz samples plus the boot sample */
+        assert(read_cache().percent == 50);
+        assert(pmu.setups == 1 && pmu.level_reads == 3);
+        assert(board_axp517_battery_stop());
+        d.info.default_pd_config = nullptr;
+#endif
     } else if (argc > 1 && !strcmp(argv[1], "task")) {
         create_ok = false;
         assert(!board_axp517_battery_read(&b));
@@ -125,6 +160,19 @@ int main(int argc, char **argv)
             assert(b.external && b.charging && !b.full);
             assert(b.capacity_mah == 576 && b.minutes_left == 37 && b.power_mw == 2099);
         }
+        pmu.current = -200;
+        run_polls();
+        b = read_cache();
+        assert(b.external && !b.charging && b.minutes_left == -1);
+        pmu.current = 512;
+        run_polls();
+        assert(read_cache().charging);
+        pmu.current = -10;
+        pmu.status.charge = cpp_bus_driver::Axp517::ChargeStatus::kNotCharging;
+        run_polls();
+        b = read_cache();
+        assert(b.charging && b.minutes_left == -1); /* retain state in ADC dead zone */
+        pmu.current = 512;
         pmu.status.charge = cpp_bus_driver::Axp517::ChargeStatus::kChargeDone;
         run_polls();
         b = read_cache();
@@ -135,12 +183,12 @@ int main(int argc, char **argv)
         assert(b.external && !b.charging && !b.full && b.minutes_left == -1);
         pmu.percent = 100;
         run_polls();
-        assert(read_cache().full);
+        assert(!read_cache().full); /* Display SOC does not prove termination. */
         pmu.status.vbus_good = false;
         pmu.current = -300;
         run_polls();
         b = read_cache();
-        assert(!b.external && b.full && b.minutes_left == 180);
+        assert(!b.external && !b.full && b.minutes_left == 180);
 
         pmu.status.battery_present = false;
         pmu.status.vbus_good = true;
@@ -157,6 +205,9 @@ int main(int argc, char **argv)
         run_polls();
         assert(read_cache().minutes_left == -1);
         pmu.current = -5;
+        run_polls();
+        assert(read_cache().minutes_left == -1);
+        pmu.current = -31; /* LILYGO 384a4e6 excludes the +/-30 mA dead zone. */
         run_polls();
         b = read_cache();
         assert(b.minutes_left == 0 && b.percent == 0);
