@@ -826,6 +826,13 @@ static lv_obj_t *frame(lv_obj_t *root, mesh_sec_t sec, bool segmented)
 /* A body that scrolls as a whole: the detail screens. */
 static void body_scrolls(lv_obj_t *body)
 {
+    /* CLICKABLE, OR THE DRAG GOES NOWHERE. LVGL hands a press to the nearest
+     * clickable object under the finger and scrolls from there up; the cards,
+     * tiles and labels in a detail are not clickable, and box() made this body
+     * not clickable either, so a drag that started on the table found the view
+     * root -- which does not scroll -- and only a drag begun on a button moved
+     * the screen. */
+    lv_obj_set_clickable(body, true);
     lv_obj_set_scrollable(body, true);
     lv_obj_set_scroll_dir(body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_ACTIVE);

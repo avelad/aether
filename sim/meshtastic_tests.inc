@@ -520,6 +520,34 @@ static void mesh_test_traceroute(void)
     settle(30);
     step("known peer role appears", find_by_text(lv_screen_active(), "CLIENT_MUTE") != NULL);
     step("position offers map", find_by_text(lv_screen_active(), "View on map") != NULL);
+    /* A DRAG FROM THE TABLE SCROLLS TOO. On the device the detail only moved
+     * when the finger started on a button: the scrolling body was not
+     * clickable, so a press on its text found nothing to scroll. Checked on its
+     * side, where this detail is taller than the screen. */
+    {
+        const int mode = os_ui_rotation_mode();
+        os_ui_set_rotation_mode(90); settle(80);
+        lv_obj_t *key = find_visible(lv_screen_active(), "Role");
+        lv_obj_t *body = key;
+        while (body && !(lv_obj_has_flag(body, LV_OBJ_FLAG_SCROLLABLE) &&
+                         lv_obj_get_scroll_dir(body) == LV_DIR_VER))
+            body = lv_obj_get_parent(body);
+        bool moved = false;
+        if (key && body) lv_obj_update_layout(body);
+        const bool overflows = body && lv_obj_get_scroll_bottom(body) > 40;
+        if (overflows) {
+            lv_area_t a; lv_obj_get_coords(key, &a);
+            const int x = (a.x1 + a.x2) / 2, y = (a.y1 + a.y2) / 2;
+            const int32_t before = lv_obj_get_scroll_y(body);
+            os_ui_sim_touch(x, y, true); settle(10);
+            for (int i = 1; i <= 20; i++) { os_ui_sim_touch(x, y - 8 * i, true); settle(3); }
+            os_ui_sim_touch(x, y - 160, false); settle(60);
+            moved = lv_obj_get_scroll_y(body) > before;
+        }
+        step("the landscape node detail is taller than the screen", overflows);
+        step("a drag that starts on the detail's table scrolls it", moved);
+        os_ui_set_rotation_mode(mode); settle(80);
+    }
     step("encrypted message action appears for keyed peer",
          find_by_text(lv_screen_active(), "Message") != NULL);
     step("trace action appears beside node actions", click_text("Trace route"));
