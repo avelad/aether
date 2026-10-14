@@ -231,7 +231,10 @@ static void input_nav_pass(int wide)
     const os_view_t fixture = {.on_create = input_test_create};
     os_ui_set_rotation_mode(wide ? 90 : 0); settle(80);
     setenv("AETHER_KEYBOARD", "1", 1); os_input_set_kb_mode(OS_KB_BOTH);
-    os_app_open("settings"); os_view_push(&fixture); settle(80);
+    /* The preceding contract pass disconnects the accessory. Allow its
+     * 500 ms presence poll to notice reattachment before testing the keys;
+     * navigation itself retains the 40 ms assertion window below. */
+    os_app_open("settings"); os_view_push(&fixture); settle(600);
     lv_obj_t *root = input_test_root;
     sim_key_push(BOARD_KEY_DOWN, 0); settle(40);
     step("first arrow rings the first control without editing it",
