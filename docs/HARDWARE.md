@@ -615,7 +615,7 @@ every unit carries all of them.
 | RTC | PCF8563 | **none** — the P4's internal one | internal |
 | IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6310N |
 | Haptics | AW86224 | AW86224 | AW86224; shared Aether vibration API |
-| Ethernet | IP101 PHY | no onboard PHY; USB adapter supported by LILYGO's app, not Aether | no onboard Ethernet declared |
+| Ethernet | IP101 PHY | **onboard RTL8152B**, GL852G USB hub port 2; Aether backend built, hardware checks owed | no onboard Ethernet declared |
 | USB host power API | — | **XL9535 IO10** + AXP517 boost | no API in the current AIR driver |
 | GNSS / cellular | L76K (22/23), no cellular | **L76K** (37/38, PPS on 36), no cellular | nRF9151 cellular/GNSS; UART TX 23 / RX 22, RTS 21 / CTS 20 |
 | TFT backlight | PT4103 on GPIO 51, ≤ 1 kHz PWM | **SY7200A on GPIO 50**, 20 kHz PWM | SY7200A on GPIO 50, 20 kHz PWM |
@@ -738,13 +738,48 @@ on a V1 on 2026-09-23: the accessory
 comes up whole on the new bus (XL9555, TCA8418, backlight, CC1101, nRF24,
 ST25R3916 all `success`).
 
-**USB host power is V2's alone in the current driver.**
-`SetUsbHostPowerEnabled()` gates IO10 and the AXP517's 5 V boost. The AIR
-header and implementation at `b1e4cea` have no such API; the historical no-op
-described in §7 must not be read as current support. Aether does not enable
-USB host power or run a USB Ethernet adapter. LILYGO's `4eb7249` shows what
-calling it involves: the Type-A port and Type-C OTG share the boost and have
-to be coordinated with the charger.
+**USB host and Ethernet are V2-only in Aether.** The published V2 evaluation
+schematic (2026-05-22, pages 2/6) connects an onboard RTL8152B to GL852G
+port 2 and Type-A to port 4. Ethernet receives SYS-5V independently of the
+Type-A IO10 load gate; there is no native RMII/IP101 path on V2. The reference
+is LILYGO's complete `usb_host_service.cpp`, `usb_ethernet_manager.cpp`,
+`ethernet_transport.cpp` and V2 `ethernet.cpp` at
+[`384a4e6`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/tree/384a4e6905b2d769bb92cf7eee45ac667b207211/main/hal/usb).
+
+Aether selects ECM configuration 2 for VID/PID 0BDA:8152, filters GL852G
+05E3:0610 port 2, and uses pinned `iot_usbh_ecm` 0.4.0 / `iot_eth` 1.1.0
+with CDC. LILYGO's transport fixes retain USB short-packet termination,
+late-client device discovery, explicit CDC port closure and a stable local
+MAC derived from the P4 without writing the controller's OTP. The ETH_DEF
+netif persists across driver sessions so routing and mDNS cannot retain a
+freed pointer. Device presence, link and DHCP are distinct states; no timer
+assumes a link and no unknown speed/duplex is reported as measured.
+
+The battery/PD worker is the only runtime writer of USB power settings. It
+keeps boost enabled while Ethernet or Type-A needs it, gates IO10 for Type-A
+alone, and never changes Type-C's sink role/RBFET for these consumers. The
+Type-A preference defaults off; Ethernet retains its existing remembered
+preference. Stopping one leaves the other's rail and host reference intact.
+Shutdown joins USB clients and host cleanup before stopping the power worker.
+Settings exposes Type-A power separately, with cached applied/error status.
+
+Source selection, component-manager conditions, linker wrappers and USB
+Kconfig options apply only to V2. V1 retains IP101; AIR retains its existing
+power path. Type-A has host infrastructure and power, but this change adds
+no MSC/HID class driver. Type-C reverse power and host data remain pending;
+IDF 5.5.5 permits host on either P4 controller but only one at a time.
+
+Validation: `bash test/host/run_usb.sh`, `python3 test/host/run_board_battery.py`
+and `python3 test/host/run_usb_ui.py --shots /tmp/aether-usb-shots` exercise
+power truth tables/failures, production host-task ownership/cleanup, existing
+PD wire/deadline tests, USB UI states, pointer operation and translations.
+All three P4 variants compile. `check_usb_isolation.py` verifies the compiled
+source lists, registry dependency lists and embedded strings: V1/AIR contain
+none of the new USB modules. Against builds captured before this integration,
+V1 remains 5,399,584 bytes and AIR 5,937,984 bytes (zero size increase).
+These establish logic and layout, not V2 electrical behavior. A physical V2
+still owes topology/descriptors, DHCP/DNS/traffic, cable transitions, concurrent
+Wi-Fi/SD/radios, boost voltage/current, PD charging and power-off tests.
 
 **Battery reporting is built, not measured on hardware.** On V2 and AIR,
 `board_init()` runs the driver's synchronous `Init()`, which initializes the

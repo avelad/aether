@@ -18,6 +18,9 @@
 #include <unistd.h>
 
 #include "sdkconfig.h"
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#include "board_usb_power.h"
+#endif
 #include "esp_log.h"
 extern "C" {
 #include "src/libs/tjpgd/tjpgd.h"
@@ -4784,6 +4787,9 @@ extern "C" bool board_prepare_power_off(void)
      * that survives. */
     auto &d = Driver::GetInstance();
 #if BOARD_HAS_AXP517_PMU
+#if BOARD_IS_V2
+    if (!board_usb_power_shutdown()) return false;
+#endif
     /* Stop the battery worker before the driver releases the PMU's I2C bus. */
     if (!board_axp517_battery_stop()) return false;
     board_front_led_quiesce();

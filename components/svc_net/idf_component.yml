@@ -1,0 +1,13 @@
+dependencies:
+  espressif/iot_usbh_cdc:
+    version: "3.1.0"
+    matches:
+      - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4} == True && $CONFIG{LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2} == True"
+  espressif/iot_usbh_ecm:
+    version: "0.4.0"
+    matches:
+      - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4} == True && $CONFIG{LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2} == True"
+  espressif/iot_eth:
+    version: "1.1.0"
+    matches:
+      - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4} == True && $CONFIG{LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2} == True"

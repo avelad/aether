@@ -1,0 +1,15 @@
+{
+  "U_CONNECTED": "Connected",
+  "U_DHCP": "Obtaining IP",
+  "U_ERROR": "Error",
+  "U_ETH_NOTE": "Onboard Ethernet over USB. Link speed is unavailable.",
+  "U_ETH_OFF_NOTE": "Switching it off disconnects Ethernet. USB Type-A power is independent.",
+  "U_NO_DEVICE": "Device not detected",
+  "U_NO_LINK": "No cable",
+  "U_OFF": "Off",
+  "U_ON": "On",
+  "U_POWER": "USB power",
+  "U_POWER_NOTE": "Supplies 5 V to Type-A. Ethernet works independently.",
+  "U_STARTING": "Starting…",
+  "U_TYPE_A": "USB Type-A"
+}

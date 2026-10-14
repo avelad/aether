@@ -466,14 +466,16 @@ establish initialization only, not that an Aether app can use the part.
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
 | Volume keys | 🟢 | BOOT 35 (up) / KEY 26 (down) | Built 2026-10-13: independent GPIO polling, repeat, lateral panel and synchronized sliders; hidden/inactive until an audio backend is available. Flash save after 5 s since the last actual change. Host/simulator checks pass; V2 hardware checks owed |
 | Front LED | 🟢 | XL9535 IO12 | Built 2026-10-14: shared notification reminder until unlock, serialized expander writes and shutdown quiescence. Physical checks owed |
-| OTG / USB Ethernet | 🔴 | Type-A power gate on XL9535 IO10 + AXP517 boost | USB host stack and adapter path pending; no onboard Ethernet PHY |
+| USB Ethernet | 🟢 | Onboard RTL8152B, GL852G port 2, AXP517 boost | Built 2026-10-14: V2-only ECM backend, DHCP/DNS/SNTP, persistent ETH_DEF and existing Wi-Fi route priority. Host/power/UI tests; physical topology, traffic and power checks owed (HARDWARE §5d) |
+| USB Type-A host / power | 🟢 | GL852G port 4; XL9535 IO10 load gate | Shared High-Speed host lifecycle and independent remembered 5 V control built; no MSC/HID driver yet. Hardware checks owed |
+| Type-C OTG | 🔴 | Separate Full-Speed controller; AXP517 RBFET | Reverse-power and host-data role switching pending; Type-C remains the charging/debug path |
 | RTC / system time | 🟢 | P4 internal RTC; no external RTC | Shared system clock; the external-chip `board_rtc_*` API is unavailable |
 
 **Gate:** a V2 boots; display/touch, card, motion, GNSS and C5 link/update
 work on the board; the keyboard and its radios pass functional checks.
 The shared LR2021 backend needs receive/transmit and sleep/resume checks.
 Battery reporting and charging/PD need pack/cable/NTC, selector, termination and
-contract checks. Audio and USB host still need Aether integration.
+contract checks. Audio and Type-C OTG still need Aether integration; USB Ethernet/Type-A need physical checks.
 Volume controls are built and stay hidden until the audio backend is available.
 
 **Build note.** V1 and V2 are one Kconfig device separated by a version choice; `board.cpp`
@@ -620,7 +622,7 @@ full USB flash. Update from the internet is not built.
 - AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware.
 - Verify volume keys and the lateral panel on V2/AIR once ES8389 audio is available.
 - Verify V2/AIR front LED polarity, visibility, current and screen-off reminders.
-- V2 USB host / USB Ethernet.
+- Verify V2 onboard USB Ethernet topology, DHCP/DNS/traffic, Wi-Fi route fallback, independent Type-A power, PD charging and orderly USB shutdown. Type-A MSC/HID and Type-C OTG remain pending.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
 - Verify AIR infrared RX/TX, carrier, range and long AC frames; decoded/RAW learn/replay and universal remotes are built (Phase 8).

@@ -63,7 +63,7 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | RTC | PCF8563 | P4 internal | P4 internal |
 | Haptics | AW86224 | AW86224 | AW86224 |
 | Camera | OV2710 (MIPI-CSI) via `esp_video` | same | same |
-| Ethernet | IP101 (RMII) | USB adapter — not driven | — |
+| Ethernet | IP101 (RMII) | Onboard RTL8152B over GL852G USB hub; V2-only backend built, hardware checks owed | — |
 | Keys | BOOT | power (GPIO 11), volume (35 / 26) | power (GPIO 11); BOOT/KEY unmapped |
 | Keyboard accessory | yes (§2.1) | yes, on V2's pins | — |
 

@@ -8,6 +8,9 @@
 #include <cmath>
 
 #include "sdkconfig.h"
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#include "board_usb_power.h"
+#endif
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -160,7 +163,12 @@ static void battery_task(void *)
         if (!d.IsAxp517Ready() && now >= next_init) {
             power.reset();
             next_init = now + kRetryUs;
-            if (d.InitAxp517()) next_init = 0;
+            if (d.InitAxp517()) {
+                next_init = 0;
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+                board_usb_power_reset();
+#endif
+            }
         }
         if (d.IsAxp517Ready()) {
             if (!power && now >= next_init) {
@@ -176,6 +184,9 @@ static void battery_task(void *)
             }
             if (power) power->poll(now / 1000);
         }
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+        if (power && power->can_sample()) board_usb_power_poll();
+#endif
         if (now >= next_sample && (!power || power->can_sample())) {
             next_sample = now + kPollMs * 1000LL;
             board_battery_t b;
@@ -195,7 +206,10 @@ static void battery_task(void *)
         const TickType_t delay = pdMS_TO_TICKS(power && power->has_pd() ? 2 : kPollMs);
         vTaskDelay(delay > 0 ? delay : 1);
     }
-    const bool shutdown_ok = !power || power->stop(esp_timer_get_time() / 1000);
+    bool shutdown_ok = !power || power->stop(esp_timer_get_time() / 1000);
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+    shutdown_ok = board_usb_power_stop() && shutdown_ok;
+#endif
     portENTER_CRITICAL(&s_mux);
     s_shutdown_ok = shutdown_ok;
     s_task = nullptr;

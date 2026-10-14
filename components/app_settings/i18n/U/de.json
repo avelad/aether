@@ -1,0 +1,15 @@
+{
+  "U_CONNECTED": "Verbunden",
+  "U_DHCP": "IP wird bezogen",
+  "U_ERROR": "Fehler",
+  "U_ETH_NOTE": "Integriertes Ethernet über USB. Verbindungstempo nicht verfügbar.",
+  "U_ETH_OFF_NOTE": "Ausschalten trennt Ethernet. Die USB-Type-A-Stromversorgung ist unabhängig.",
+  "U_NO_DEVICE": "Gerät nicht erkannt",
+  "U_NO_LINK": "Kein Kabel",
+  "U_OFF": "Aus",
+  "U_ON": "Ein",
+  "U_POWER": "USB-Strom",
+  "U_POWER_NOTE": "Versorgt Type-A mit 5 V. Ethernet arbeitet unabhängig.",
+  "U_STARTING": "Startet…",
+  "U_TYPE_A": "USB Type-A"
+}

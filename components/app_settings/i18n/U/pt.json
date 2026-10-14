@@ -1,0 +1,15 @@
+{
+  "U_CONNECTED": "Ligado",
+  "U_DHCP": "A obter IP",
+  "U_ERROR": "Erro",
+  "U_ETH_NOTE": "Ethernet integrado por USB. Velocidade de ligação indisponível.",
+  "U_ETH_OFF_NOTE": "Ao desligar, Ethernet é desligado. A alimentação USB Type-A é independente.",
+  "U_NO_DEVICE": "Dispositivo não detetado",
+  "U_NO_LINK": "Sem cabo",
+  "U_OFF": "Desligado",
+  "U_ON": "Ligado",
+  "U_POWER": "Alimentação USB",
+  "U_POWER_NOTE": "Alimenta Type-A a 5 V. Ethernet funciona de forma independente.",
+  "U_STARTING": "A iniciar…",
+  "U_TYPE_A": "USB Type-A"
+}

@@ -25,6 +25,15 @@ static std::condition_variable clock_tick;
 static std::function<void()> after_poll;
 struct TaskDeleted {};
 
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+/* USB hardware has its own production-policy test; retain the worker seam
+ * here so the battery/PD timing test exercises the V2 integration too. */
+static int usb_polls;
+void board_usb_power_poll() { ++usb_polls; }
+void board_usb_power_reset() {}
+bool board_usb_power_stop() { return true; }
+#endif
+
 int64_t esp_timer_get_time(void) { return now_us; }
 int xTaskCreate(TaskFunction_t fn, const char *, uint32_t stack, void *,
                 uint32_t priority, TaskHandle_t *out)

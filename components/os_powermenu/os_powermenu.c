@@ -6,6 +6,9 @@
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
+#ifndef AETHER_SIM
+#include "sdkconfig.h"
+#endif
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_ui.h"
@@ -76,7 +79,16 @@ static void do_power_off(lv_timer_t *t)
 {
     lv_timer_delete(t);
     ESP_LOGW(TAG, "powering off");
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+    if (!board_prepare_power_off()) {
+        /* Do not enter deep sleep while a USB client still owns transfers. */
+        ESP_LOGE(TAG, "USB/board shutdown incomplete; restarting safely");
+        board_restart();
+        return;
+    }
+#else
     board_prepare_power_off();
+#endif
     /* PrepareDriversForPowerOff() drops LDO 3 and 4 and leaves every enable
      * line safe; on a device with a battery the rail does not actually go, so
      * deep sleep is what makes it stay off. */

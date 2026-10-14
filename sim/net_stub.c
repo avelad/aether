@@ -27,6 +27,8 @@
 #include <time.h>
 
 #include "svc_net.h"
+#include "svc_net_usb.h"
+#include "board.h"
 
 static net_status_t s_st;
 static time_t       s_checked;
@@ -171,6 +173,7 @@ void net_hosted_scan(void) { }
  * ========================================================================== */
 
 static bool s_eth_on = true;
+static bool s_type_a_on;
 
 bool svc_net_eth_enabled(void) { return s_eth_on; }
 
@@ -186,6 +189,19 @@ bool svc_net_eth_status(net_status_t *out)
     memset(out, 0, sizeof *out);
     if (!s_eth_on) return false;
 
+    const char *fixture = getenv("AETHER_USB_STATE");
+    if (board_info()->target == BOARD_TARGET_T_DISPLAY_P4_V2 && fixture) {
+        out->backend = NET_BACKEND_ETH;
+        if (!strcmp(fixture, "connected")) {
+            out->connected = true;
+            strcpy(out->ip, "192.0.2.10");
+            strcpy(out->netmask, "255.255.255.0");
+            strcpy(out->gw, "192.0.2.1");
+            strcpy(out->dns, "192.0.2.1");
+        }
+        return true;
+    }
+
     refresh();
     *out = s_st;
     out->backend = NET_BACKEND_ETH;
@@ -197,5 +213,27 @@ bool svc_net_eth_status(net_status_t *out)
          * ten. Marked here so nobody reads it as measured. */
         snprintf(out->dns, sizeof out->dns, "%s", out->gw);
     }
+    if (board_info()->target == BOARD_TARGET_T_DISPLAY_P4_V2) out->speed_mbps = 0;
     return true;
+}
+
+bool svc_net_usb_power_enabled(void) { return s_type_a_on; }
+void svc_net_usb_power_enable(bool on) { s_type_a_on = on; }
+bool svc_net_usb_stop(void) { return true; }
+void svc_net_usb_status(net_usb_status_t *out)
+{
+    memset(out, 0, sizeof *out);
+    out->power_known = true;
+    out->type_a_requested = out->type_a_powered = s_type_a_on;
+    const char *state = getenv("AETHER_USB_STATE");
+    if (!s_eth_on) out->phase = NET_USB_OFF;
+    else if (state && !strcmp(state, "starting")) out->phase = NET_USB_STARTING;
+    else if (state && !strcmp(state, "missing")) out->phase = NET_USB_NO_DEVICE;
+    else if (state && !strcmp(state, "dhcp")) out->phase = NET_USB_DHCP;
+    else if (state && !strcmp(state, "error")) out->phase = NET_USB_ERROR;
+    else {
+        net_status_t net;
+        svc_net_eth_status(&net);
+        out->phase = net.connected ? NET_USB_CONNECTED : NET_USB_NO_LINK;
+    }
 }

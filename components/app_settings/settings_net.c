@@ -29,6 +29,13 @@
 #include "os_core.h"
 #include "os_svc.h"
 #include "svc_net.h"
+#ifndef AETHER_SIM
+#include "sdkconfig.h"
+#endif
+#if defined(AETHER_SIM) || (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
+#define SETTINGS_USB 1
+#include "settings_usb.h"
+#endif
 
 /* Everything on these two screens is read again on this beat. One second is
  * slower than a person can notice a stale address and fast enough that pulling
@@ -90,6 +97,12 @@ static lv_timer_t *s_list_tick;
 
 static void eth_summary(char *out, size_t cap, const net_status_t *eth, bool on)
 {
+#if SETTINGS_USB
+    if (settings_usb_supported() && !eth->connected) {
+        snprintf(out, cap, "%s", settings_usb_eth_state());
+        return;
+    }
+#endif
     if (!on)                 { snprintf(out, cap, "%s", settings_d(D_OFF_STATE)); return; }
     if (!eth->connected)     { snprintf(out, cap, "%s", settings_d(D_NO_CABLE)); return; }
     if (eth->speed_mbps)
@@ -253,6 +266,9 @@ static void eth_tick(lv_timer_t *t)
         return;
     }
     set_text(s_e_state, st.connected ? settings_d(D_CP_CONN) : settings_d(D_NO_CABLE));
+#if SETTINGS_USB
+    if (settings_usb_supported()) set_text(s_e_state, settings_usb_eth_state());
+#endif
 
     /* The negotiated pair, and it is a real one: auto-negotiation settles again
      * on every plug-in and does not have to settle the same way twice. */
@@ -283,12 +299,20 @@ void settings_eth_detail(lv_obj_t *root)
     lv_obj_t *sw = lv_switch_create(row);
     lv_obj_add_event_cb(sw, eth_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_mirror_add(sw, MIRROR_SWITCH, rd_eth);
+#if SETTINGS_USB
+    settings_hint(root, settings_usb_supported() ? settings_usb_eth_off_note() : settings_d(D_ETH_OFF_NOTE));
+#else
     settings_hint(root, settings_d(D_ETH_OFF_NOTE));
+#endif
 
     settings_group_head(root, settings_d(D_LINK));
     lv_obj_t *c2 = settings_card(root);
     s_e_state = settings_value_row(c2, settings_d(D_VDB_STATE), "…");
     s_e_speed = settings_value_row(c2, settings_d(D_VDB_RATE), "…");
+
+#if SETTINGS_USB
+    if (settings_usb_supported()) settings_usb_create(root);
+#endif
 
     settings_group_head(root, settings_d(D_ADDRESS));
     s_e_addr_head = lv_obj_get_child(root, lv_obj_get_child_count(root) - 1);
@@ -299,7 +323,11 @@ void settings_eth_detail(lv_obj_t *root)
     s_e_gw   = settings_value_row(c3, settings_d(D_ROUTER),   "…");
     s_e_dns  = settings_value_row(c3, settings_d(D_DNS),      "…");
 
+#if SETTINGS_USB
+    settings_hint(root, settings_usb_supported() ? settings_usb_eth_note() : settings_d(D_ETH_NOTE));
+#else
     settings_hint(root, settings_d(D_ETH_NOTE));
+#endif
 
     eth_tick(NULL);
     s_eth_tick = lv_timer_create(eth_tick, TICK_MS, NULL);

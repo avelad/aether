@@ -827,3 +827,16 @@ retrieval are tested against independent localhost responders in
 the shared parser library independently of SDL. Local socket access is required.
 Real device timing and Ethernet/hosted-Wi-Fi behaviour require hardware tests.
 See [Network](../docs/apps/NETWORK.md) for the protocol budgets and limits.
+
+### V2 USB Ethernet and Type-A power
+
+`python3 test/host/run_usb_ui.py --shots /tmp/aether-usb-shots` verifies the
+existing Ethernet detail screen on both V2 panels/orientations, English USB
+phase labels, pointer-controlled Type-A power, independent Ethernet/Type-A
+toggles and six-language glyphs. V1/AIR checks ensure the controls are absent.
+`AETHER_USB_STATE=starting|missing|no-link|dhcp|connected|error` selects a V2-only
+fixture. `bash test/host/run_usb.sh` exercises production host lifecycle and
+power policy. After building all three variants, run
+`python3 test/host/check_usb_isolation.py`; optional `--baseline-v1` and
+`--baseline-air` compare application sizes to saved pre-change binaries.
+The simulator proves neither physical USB transfers nor power.
