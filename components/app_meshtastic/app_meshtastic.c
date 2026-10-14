@@ -3618,6 +3618,28 @@ static void node_detail_create(lv_obj_t *root)
     if (tn % 2 == 1) lv_obj_set_width(lv_obj_get_child(tiles, tn - 1), LV_PCT(100));
     if (tn == 0) lv_obj_set_hidden(tiles, true);
 
+    /* The weather, when this node is a station: one line the way a person
+     * reads it out, only the readings its sensor has, and under it how old
+     * the reading is. Its own full-width tile, because three readings do not
+     * fit half a row. */
+    if (n->has_temperature || n->has_relative_humidity || n->has_barometric_pressure) {
+        size_t used = 0;
+        v[0] = '\0';
+        if (n->has_temperature)
+            used += snprintf(v + used, sizeof v - used, "%.1f °C", (double)n->temperature_c);
+        if (n->has_relative_humidity && used < sizeof v)
+            used += snprintf(v + used, sizeof v - used, "%s%.0f %%", used ? " · " : "",
+                             (double)n->relative_humidity);
+        if (n->has_barometric_pressure && used < sizeof v)
+            snprintf(v + used, sizeof v - used, "%s%.0f hPa", used ? " · " : "",
+                     (double)n->barometric_pressure_hpa);
+        char seen[16], heard[48];
+        ago(seen, sizeof seen, n->env_heard_s, now_s());
+        snprintf(heard, sizeof heard, M(M_HEARD_AGO), seen);
+        lv_obj_t *env = stat_tile(colB, M(M_ENVIRONMENT), v, heard);
+        lv_obj_set_width(lv_obj_get_parent(env), LV_PCT(100));
+    }
+
     lv_obj_t *c = group_card(colB);
     if (n->has_pos) {
         snprintf(v, sizeof v, "%.4f, %.4f", n->lat / 1e7, n->lon / 1e7);

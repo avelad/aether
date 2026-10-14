@@ -907,8 +907,11 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
         }
         case MESH_PORT_TELEMETRY: {
             mesh_device_metrics_t metrics;
+            mesh_environment_metrics_t env;
             if (mesh_device_metrics_decode(msg.data.payload, msg.data.payload_len, &metrics))
                 mesh_nodedb_set_metrics(h.from, &metrics);
+            else if (mesh_environment_metrics_decode(msg.data.payload, msg.data.payload_len, &env))
+                mesh_nodedb_set_environment(h.from, &env, now_s);
             break;
         }
         case MESH_PORT_TRACEROUTE: {

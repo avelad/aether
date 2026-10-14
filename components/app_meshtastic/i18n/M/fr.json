@@ -32,6 +32,7 @@
   "M_DISTANCE": "Distance",
   "M_DMTO": "Message direct",
   "M_DM_WAITKEY": "En attente de sa clé publique. Sans elle, aucun message direct n'est possible.",
+  "M_ENVIRONMENT": "Environnement",
   "M_EXTERNAL_POWER": "Alimentation externe",
   "M_FAV": "Favori",
   "M_FAV_ONLY": "Favoris",

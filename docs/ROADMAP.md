@@ -268,6 +268,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Maps layer (nodes, distance, bearing) | ✅ | |
 | Position broadcast | 🟢 | Aether → Aether on the air, 2026-10-06 (11 and 16 bits, truncated as sent). Precision went out as field 11 (PDOP) instead of 23 until then; fixed. A stock receiver is still owed |
 | Device telemetry (battery, voltage, channel/air util) | ✅ | Both ways with a stock T-Deck, 2026-09-30; ours every 30 min |
+| Environment telemetry from weather stations (temperature, humidity, pressure; receive only) | ✅ simulator | 2026-10-14: decoder against vectors serialized by the official meshtastic Python package, end to end through the radio path into the node detail (both orientations); V1 compile. A real station on the air is owed |
 | Favourites, search, sort | ✅ | |
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck, 2026-09-30 |
 | Traceroute | ✅ | Both ways with a stock T-Deck, 2026-09-30; the reply returns |

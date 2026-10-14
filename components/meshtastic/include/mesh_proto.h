@@ -181,6 +181,25 @@ bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
 size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
                                   uint32_t time_s, uint8_t *out, size_t cap);
 
+/* EnvironmentMetrics inside Telemetry (port 67, variant field 3), from
+ * meshtastic/telemetry.proto v2.7.26 — receive only; we have no sensor:
+ *
+ *   optional float temperature = 1;          degrees Celsius
+ *   optional float relative_humidity = 2;    percent
+ *   optional float barometric_pressure = 3;  hPa, as measured (not sea level)
+ *
+ * The weather-station subset (BME280/BMP280/SHT*). Every field is `optional`,
+ * so a BMP280 sends no humidity and an SHT no pressure: absent stays absent,
+ * never 0. The other twenty fields (gas, lux, wind, rain, ...) are skipped.
+ * False when the packet carries no environment variant or is malformed —
+ * a DeviceMetrics packet is not an error, just not this. */
+typedef struct {
+    bool has_temperature, has_relative_humidity, has_barometric_pressure;
+    float temperature, relative_humidity, barometric_pressure;
+} mesh_environment_metrics_t;
+bool mesh_environment_metrics_decode(const uint8_t *buf, size_t len,
+                                     mesh_environment_metrics_t *out);
+
 /* --- what rides inside a Data, for the two ports that populate a node list ---
  *
  * These were the missing half of the receive path: the stack could decrypt a

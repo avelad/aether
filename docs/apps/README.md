@@ -252,7 +252,8 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 - Conversations: channels and PKC direct messages, with delivery state, retries,
   quoted replies, emoji reactions and per-conversation muting.
 - Node list: search, sort, favourites, hops, signal, battery and position;
-  node detail with distance, bearing, telemetry, "ask who this is" and
+  node detail with distance, bearing, telemetry (a weather station's
+  temperature, humidity and pressure too), "ask who this is" and
   **traceroute**.
 - **Waypoints**: a Pins tab, an editor, sending to a channel or sealed to one
   direct chat, locking, expiry, delete for me or for everyone.

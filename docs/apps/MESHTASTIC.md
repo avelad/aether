@@ -429,7 +429,7 @@ half of it. Meshtastic is not "text over LoRa".
 | **Nodes on the map, with a layers button** | The map already draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
-| **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present. Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
+| **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present, and a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only: the node detail shows "21.5 °C · 65 % · 1013 hPa" with how long ago it arrived). Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint. Enforced (360 s per rolling hour, refused sends say so) and shown in Settings › Meshtastic › Radio with channel use — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 | Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453. Internal is forced every time the radio comes up; External lasts only for the session. V2/AIR have no selector and omit these controls |
@@ -811,7 +811,7 @@ receives channel traffic and answers requests addressed to itself.
 | `POSITION_APP` (3) | Receive and store node positions; send our own position only when enabled, GNSS has a recent fix, and the configured movement/interval policy permits it |
 | `NODEINFO_APP` (4) | Receive and store names, key and advertised role (including proto3's omitted default `CLIENT`); directed identity requests send our full User with `want_response`, including the fixed CLIENT_MUTE role, and responses carry the request ID. Unknown text senders trigger rate-limited identity requests; opening a node missing a name or role that was heard in the last five minutes can ask once per minute. A peer can suppress its reply when its own airtime limits apply |
 | `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
-| `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Other telemetry variants are ignored |
+| `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Decode received EnvironmentMetrics (variant 3: temperature, relative humidity, barometric pressure — fields 1–3, `optional`, so a BMP280's missing humidity stays missing and 0 °C is a reading); we have no sensor and never send it. Readings outside −90…70 °C, 0…100 %, 300…1100 hPa are dropped one by one; they live in memory only, like voltage. Other variants (air quality, power, health, …) are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 features) |
 | `ALERT_APP` (11) | Filed as a plain text message (stock firmware and both official apps show it as one; nothing sends it). Not sent |
@@ -1311,7 +1311,7 @@ against what this firmware ships:
 | CLIENT_MUTE for personal and indoor nodes | CLIENT — Meshtastic's own default | **CLIENT_MUTE** |
 | Mobile position: 1800 s minimum, smart position off | smart on, 300 s floor | smart on, **1800 s floor** |
 | Device metrics from this handheld | Off | **On, every 30 min** (first one a minute after the radio comes up): battery, voltage, Channel Util, Air Util TX. Metrics received from other nodes are shown |
-| Environmental metrics off | off | unchanged ✅ |
+| Environmental metrics off | off | unchanged ✅ — we have no sensor and send none; stations' readings are received and shown |
 
 Two deliberate departures, both recorded rather than glossed:
 

@@ -61,6 +61,16 @@ typedef struct {
     bool     has_voltage, has_channel_utilization, has_air_util_tx;
     float    channel_utilization, air_util_tx;
 
+    /* Weather, from EnvironmentMetrics telemetry (a community station's
+     * BME280/BMP280/SHT). Each reading is independent: a BMP280 has no
+     * humidity. `env_heard_s` is OUR clock when the last reading arrived, so
+     * the screen can say how old it is — a temperature from yesterday is not
+     * the temperature. In memory only, like voltage: the next report (half an
+     * hour by default) refills it after a reboot. */
+    bool     has_temperature, has_relative_humidity, has_barometric_pressure;
+    float    temperature_c, relative_humidity, barometric_pressure_hpa;
+    uint32_t env_heard_s;
+
     /* Their X25519 public key, from NodeInfo. Without it a direct message to
      * this node falls back to channel encryption — which on the default channel
      * means everybody reads it — so `has_pkc` is not a detail, it is the
@@ -158,6 +168,12 @@ bool mesh_nodedb_set_role(uint32_t num, uint32_t role);
 bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
                               bool has_alt, int32_t alt_m);
 bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics);
+/* Readings outside what the atmosphere does (-90..+70 °C, 0..100 %,
+ * 300..1100 hPa) are a broken sensor or a bad packet and are dropped one by
+ * one; the rest of the reading still lands. False when nothing usable arrived
+ * or the table is full of favourites. */
+bool mesh_nodedb_set_environment(uint32_t num, const mesh_environment_metrics_t *env,
+                                 uint32_t now_s);
 
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
 

@@ -5,6 +5,7 @@
  * not "does it store one" but what happens when it is full, when a favourite is
  * silent, and when a node has told us nothing about itself yet.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -468,6 +469,24 @@ int main(void)
           metric_node->has_voltage && metric_node->has_channel_utilization &&
           metric_node->has_air_util_tx && metric_node->air_util_tx == 0.75f,
           "telemetry fields missing");
+    mesh_environment_metrics_t env = {
+        .has_temperature = true, .temperature = 21.5f,
+        .has_relative_humidity = true, .relative_humidity = 140.0f,   /* broken */
+        .has_barometric_pressure = true, .barometric_pressure = 1013.25f,
+    };
+    CHECK(mesh_nodedb_set_environment(0xAA, &env, 1790000000u), "environment stored");
+    CHECK(metric_node->has_temperature && metric_node->temperature_c == 21.5f &&
+          !metric_node->has_relative_humidity &&
+          metric_node->has_barometric_pressure &&
+          metric_node->barometric_pressure_hpa == 1013.25f &&
+          metric_node->env_heard_s == 1790000000u,
+          "an impossible humidity is dropped, the rest of the reading kept");
+    const mesh_environment_metrics_t junk = {.has_temperature = true, .temperature = NAN};
+    CHECK(!mesh_nodedb_set_environment(0xAA, &junk, 1790000600u) &&
+          metric_node->temperature_c == 21.5f && metric_node->env_heard_s == 1790000000u,
+          "a reading with nothing usable changes nothing");
+    CHECK(!mesh_nodedb_set_environment(0xBB, &junk, 1790000600u) &&
+          !mesh_nodedb_find(0xBB), "and does not invent a node");
     CHECK(mesh_nodedb_set_role(0xAA, 1), "peer role stored");
     CHECK(mesh_nodedb_set_user(0xAA, "", "", 43), "peer hardware stored");
     char role_file[512];

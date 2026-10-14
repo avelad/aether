@@ -45,6 +45,42 @@ bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
     return true;
 }
 
+bool mesh_environment_metrics_decode(const uint8_t *buf, size_t len,
+                                     mesh_environment_metrics_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    mesh_pb_reader_t outer;
+    mesh_pb_reader_init(&outer, buf, len);
+    uint32_t field; uint8_t wire;
+    bool found = false;
+    while (mesh_pb_tag(&outer, &field, &wire)) {
+        if (field != 3 || wire != MESH_PB_BYTES) {
+            if (!mesh_pb_skip(&outer, wire)) break;
+            continue;
+        }
+        const uint8_t *payload; size_t n;
+        if (!mesh_pb_bytes(&outer, &payload, &n)) break;
+        mesh_pb_reader_t inner;
+        mesh_pb_reader_init(&inner, payload, n);
+        while (mesh_pb_tag(&inner, &field, &wire)) {
+            if (field >= 1 && field <= 3 && wire == MESH_PB_I32) {
+                uint32_t bits;
+                if (!mesh_pb_fixed32(&inner, &bits)) break;
+                float value;
+                memcpy(&value, &bits, sizeof value);
+                if (field == 1) { out->temperature = value; out->has_temperature = true; }
+                else if (field == 2) { out->relative_humidity = value; out->has_relative_humidity = true; }
+                else { out->barometric_pressure = value; out->has_barometric_pressure = true; }
+            } else if (!mesh_pb_skip(&inner, wire)) break;
+        }
+        if (!mesh_pb_ok(&inner)) break;
+        found = true;
+    }
+    if (!mesh_pb_ok(&outer) || !found) { memset(out, 0, sizeof *out); return false; }
+    return true;
+}
+
 size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
                                   uint32_t time_s, uint8_t *out, size_t cap)
 {

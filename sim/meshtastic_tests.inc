@@ -505,6 +505,28 @@ static void mesh_test_traceroute(void)
     svc_mesh_trace_snapshot(&snap);
     step("traceroute times out at 30 seconds", snap.state == SVC_MESH_TRACE_TIMEOUT);
 
+    /* A weather station's EnvironmentMetrics, through the radio path. Bytes
+     * from the official meshtastic Python package: 21.5 C, 65 %, 1013.25 hPa
+     * plus gas resistance and IAQ, which are skipped. */
+    {
+        static const uint8_t env_pb[] = {
+            0x0d, 0x80, 0x3b, 0xb1, 0x6a, 0x1a, 0x16, 0x0d, 0x00, 0x00, 0xac, 0x41,
+            0x15, 0x00, 0x00, 0x82, 0x42, 0x1d, 0x00, 0x50, 0x7d, 0x44, 0x25, 0x00,
+            0x00, 0x40, 0x41, 0x38, 0x2a,
+        };
+        mesh_header_t env_hdr = {.from = target, .to = MESH_NODE_BROADCAST,
+                                 .id = 0xe0e0e001, .hop_start = 3, .hop_limit = 2};
+        mesh_data_t env_data = {.portnum = MESH_PORT_TELEMETRY,
+                                .payload = env_pb, .payload_len = sizeof env_pb};
+        uint8_t env_frame[MESH_MAX_LORA_LEN];
+        const size_t env_len = mesh_msg_build(&cfg.channels[0], &env_hdr, &env_data,
+                                              env_frame, sizeof env_frame);
+        mesh_phy_fake_receive(env_frame, env_len, -88, 6.0f);
+        const mesh_node_t *station = mesh_nodedb_find(target);
+        step("environment telemetry reaches the node",
+             station && station->has_temperature && station->temperature_c == 21.5f &&
+             station->has_relative_humidity && station->has_barometric_pressure);
+    }
     mesh_nodedb_set_user(target, "Refugio Norte", "RNOR", 0);
     mesh_nodedb_set_role(target, 1);
     mesh_nodedb_set_position(target, 394788900, -64487400, false, 0);
@@ -519,6 +541,9 @@ static void mesh_test_traceroute(void)
     step("landscape node detail opens", click_text("Refugio Norte"));
     settle(30);
     step("known peer role appears", find_by_text(lv_screen_active(), "CLIENT_MUTE") != NULL);
+    step("node detail shows the station's weather",
+         find_by_text(lv_screen_active(), "21.5 °C · 65 % · 1013 hPa") != NULL &&
+         find_by_text(lv_screen_active(), "Environment") != NULL);
     step("position offers map", find_by_text(lv_screen_active(), "View on map") != NULL);
     /* A DRAG FROM THE TABLE SCROLLS TOO. On the device the detail only moved
      * when the finger started on a button: the scrolling body was not

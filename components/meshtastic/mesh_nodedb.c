@@ -284,6 +284,27 @@ bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics)
     return true;
 }
 
+bool mesh_nodedb_set_environment(uint32_t num, const mesh_environment_metrics_t *env,
+                                 uint32_t now_s)
+{
+    if (!env) return false;
+    const bool t = env->has_temperature && isfinite(env->temperature) &&
+                   env->temperature >= -90.0f && env->temperature <= 70.0f;
+    const bool rh = env->has_relative_humidity && isfinite(env->relative_humidity) &&
+                    env->relative_humidity >= 0.0f && env->relative_humidity <= 100.0f;
+    const bool p = env->has_barometric_pressure && isfinite(env->barometric_pressure) &&
+                   env->barometric_pressure >= 300.0f && env->barometric_pressure <= 1100.0f;
+    if (!t && !rh && !p) return false;
+    mesh_node_t *n = ensure(num);
+    if (!n) return false;
+    if (t) { n->temperature_c = env->temperature; n->has_temperature = true; }
+    if (rh) { n->relative_humidity = env->relative_humidity; n->has_relative_humidity = true; }
+    if (p) { n->barometric_pressure_hpa = env->barometric_pressure; n->has_barometric_pressure = true; }
+    n->env_heard_s = now_s;
+    s_revision++;
+    return true;
+}
+
 bool mesh_nodedb_set_favourite(uint32_t num, bool on)
 {
     mesh_node_t *n = mesh_nodedb_find(num);
