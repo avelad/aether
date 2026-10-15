@@ -31,6 +31,9 @@ extern "C" {
 #define MESH_NODES_MAX      1024
 #define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 192 + 1)
 #define MESH_NODEDB_PATH    "/sdcard/Meshtastic/nodes.txt"
+/* Statuses in a file of their own: 80 bytes of somebody's sentence would more
+ * than double the longest line of nodes.txt, and most nodes publish none. */
+#define MESH_NODEDB_STATUS_PATH "/sdcard/Meshtastic/status.txt"
 
 typedef struct {
     uint32_t num;                          /* the identity everyone keys on */
@@ -83,6 +86,13 @@ typedef struct {
      * here. Taking the new one silently would make the second case free. */
     bool     has_pkc;
     uint8_t  pkc_public[32];
+
+    /* Their status (NODE_STATUS_APP), as they last published it; empty for
+     * none. `status_s` is OUR clock when it arrived: a stock node repeats it
+     * only every 12 hours, so "3 h ago" is part of what it means. PERSISTED
+     * (status.txt), or a reboot would hide it for up to half a day. */
+    char     status[MESH_STATUS_MAX];
+    uint32_t status_s;
 
     uint32_t last_heard_s;                 /* wall clock, seconds */
     bool     favourite;                    /* pinned to the top; see below */
@@ -177,6 +187,11 @@ bool mesh_nodedb_set_environment(uint32_t num, const mesh_environment_metrics_t 
 
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
 
+/* Their status, from a NODE_STATUS packet. An empty one CLEARS what we held:
+ * that is how a node takes its sentence back. Does not create the entry -- the
+ * packet that carried it already did. False when there is no such node. */
+bool mesh_nodedb_set_status(uint32_t num, const char *status, uint32_t now_s);
+
 /* Record a node's public key, learned from its NodeInfo.
  *
  * Returns true when the key was stored, false when there is no such node OR
@@ -210,6 +225,13 @@ bool mesh_nodedb_pkc(uint32_t num, uint8_t out[32]);
  * unreadable lines are skipped and counted in `*bad`, never fatal. */
 size_t mesh_nodedb_format(char *out, size_t cap);
 int    mesh_nodedb_parse(const char *text, int *bad);
+
+/* The statuses, the same way: `num heard text` per line, for nodes already in
+ * the table. Parse after mesh_nodedb_parse(); a line for a node that is not in
+ * the table (pruned, evicted) is dropped. Format returns the length -- the
+ * header alone when nobody has a status -- or 0 if it did not fit. */
+size_t mesh_nodedb_status_format(char *out, size_t cap);
+int    mesh_nodedb_status_parse(const char *text);
 
 /* Load from and save to MESH_NODEDB_PATH on the microSD.
  *

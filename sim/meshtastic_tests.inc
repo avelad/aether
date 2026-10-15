@@ -107,6 +107,43 @@ static void mesh_test_traceroute(void)
     }
     step("battery and radio-use telemetry sent on primary", telemetry_sent);
 
+    /* OUR STATUS: a change goes on the air at once, as a broadcast on the
+     * primary channel that asks nobody for anything; clearing it sends one
+     * empty StatusMessage so the mesh forgets the old sentence. */
+    for (int round = 0; round < 2; round++) {
+        const char *want = round == 0 ? "Cumbre alcanzada" : "";
+        const int before = mesh_phy_fake_sent_count();
+        svc_mesh_set_status(want);
+        bool sent = false;
+        for (int wait = 0; wait < 400 && !sent; wait++) {
+            settle(5);
+            for (int i = before; i < mesh_phy_fake_sent_count(); i++) {
+                size_t n;
+                uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+                mesh_msg_t msg;
+                mesh_header_t h;
+                char st[MESH_STATUS_MAX];
+                const uint8_t *sent_frame = mesh_phy_fake_sent(i, &n);
+                if (mesh_header_unpack(sent_frame, n, &h) &&
+                    mesh_msg_parse(sent_frame, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                                   scratch, sizeof scratch, &msg) &&
+                    msg.data.portnum == MESH_PORT_NODE_STATUS &&
+                    mesh_status_decode(msg.data.payload, msg.data.payload_len, st)) {
+                    sent = h.to == MESH_NODE_BROADCAST && !h.want_ack &&
+                           msg.channel == 0 && strcmp(st, want) == 0;
+                    break;
+                }
+            }
+        }
+        step(round == 0 ? "a new status is broadcast on the primary channel"
+                        : "clearing the status sends an empty one", sent);
+    }
+    {
+        svc_mesh_status_info_t in;
+        svc_mesh_status_info(&in);
+        step("the status schedule reports the send", in.on_air && in.sent && !in.pending);
+    }
+
     const uint32_t stranger = 0xaabbccdd;
     const int request_before = mesh_phy_fake_sent_count();
     step("whois request queued", svc_mesh_request_nodeinfo(stranger) == SVC_MESH_TX_OK);
@@ -532,6 +569,24 @@ static void mesh_test_traceroute(void)
              station && station->has_temperature && station->temperature_c == 21.5f &&
              station->has_relative_humidity && station->has_barometric_pressure);
     }
+    /* Their status, through the radio path. Bytes from the official
+     * StatusMessage (protoc + Google's protobuf), not from our encoder. */
+    {
+        static const uint8_t st_pb[] = {
+            0x0a, 0x11, 0x45, 0x6e, 0x20, 0x72, 0x65, 0x66, 0x75, 0x67, 0x69, 0x6f,
+            0x20, 0x47, 0xc3, 0xb3, 0x72, 0x69, 0x7a};
+        mesh_header_t st_hdr = {.from = target, .to = MESH_NODE_BROADCAST,
+                                .id = 0xe0e0e002, .hop_start = 3, .hop_limit = 2};
+        mesh_data_t st_data = {.portnum = MESH_PORT_NODE_STATUS,
+                               .payload = st_pb, .payload_len = sizeof st_pb};
+        uint8_t st_frame[MESH_MAX_LORA_LEN];
+        const size_t st_len = mesh_msg_build(&cfg.channels[0], &st_hdr, &st_data,
+                                             st_frame, sizeof st_frame);
+        mesh_phy_fake_receive(st_frame, st_len, -88, 6.0f);
+        const mesh_node_t *who = mesh_nodedb_find(target);
+        step("a node status reaches the node list",
+             who && strcmp(who->status, "En refugio Góriz") == 0 && who->status_s != 0);
+    }
     mesh_nodedb_set_user(target, "Refugio Norte", "RNOR", 0);
     mesh_nodedb_set_role(target, 1);
     mesh_nodedb_set_position(target, 394788900, -64487400, false, 0);
@@ -543,8 +598,37 @@ static void mesh_test_traceroute(void)
     settle(80);
     step("landscape nodes tab opens", click_visible("Nodes"));
     settle(70);
+    step("the node row carries its status", find_visible(lv_screen_active(), "En refugio Góriz") != NULL);
+    {
+        /* One line that scrolls when it does not fit: the same label still
+         * there seconds later (a rebuild would restart the pause before every
+         * pass, for ever) with its scroll animation running. */
+        static const char *const longer =
+            "En refugio Góriz, bajamos mañana a las 8 por la senda de los cazadores";
+        mesh_nodedb_set_status(target, longer, (uint32_t)time(NULL));
+        svc_mesh_touch();
+        lv_obj_t *st = NULL;
+        for (int i = 0; i < 60 && !st; i++) {
+            settle(20);
+            st = find_visible(lv_screen_active(), longer);
+        }
+        settle(300);
+        lv_obj_t *again = find_visible(lv_screen_active(), longer);
+        step("a long status scrolls on one line in its row",
+             st && again == st &&
+             lv_label_get_long_mode(st) == LV_LABEL_LONG_MODE_SCROLL_CIRCULAR &&
+             lv_anim_get(st, NULL) != NULL &&
+             lv_obj_get_height(st) <= lv_font_get_line_height(lv_obj_get_style_text_font(st, 0)) + 2);
+        mesh_nodedb_set_status(target, "En refugio Góriz", (uint32_t)time(NULL));
+        svc_mesh_touch();
+        for (int i = 0; i < 60 && !find_visible(lv_screen_active(), "En refugio Góriz"); i++)
+            settle(20);
+    }
     step("landscape node detail opens", click_text("Refugio Norte"));
     settle(30);
+    step("node detail shows the status card",
+         find_visible(lv_screen_active(), "En refugio Góriz") != NULL &&
+         find_visible(lv_screen_active(), "Status") != NULL);
     step("known peer role appears", find_by_text(lv_screen_active(), "CLIENT_MUTE") != NULL);
     step("node detail shows the station's weather",
          find_by_text(lv_screen_active(), "21.5 °C · 65 % · 1013 hPa") != NULL &&
@@ -564,6 +648,9 @@ static void mesh_test_traceroute(void)
             body = lv_obj_get_parent(body);
         bool moved = false;
         if (key && body) lv_obj_update_layout(body);
+        /* On the glass first: a status card above the tiles can push the
+         * table below the screen's edge, and a touch there touches nothing. */
+        if (key && body) { lv_obj_scroll_to_view_recursive(key, LV_ANIM_OFF); lv_obj_update_layout(body); }
         const bool overflows = body && lv_obj_get_scroll_bottom(body) > 40;
         if (overflows) {
             lv_area_t a; lv_obj_get_coords(key, &a);

@@ -144,6 +144,21 @@ bool svc_mesh_can_dm(uint32_t node);
  * is what makes us appear on everybody else's screen. */
 svc_mesh_tx_t svc_mesh_announce(void);
 
+/* Our status (NODE_STATUS_APP), already saved in the config by the caller.
+ * A change is broadcast on the primary channel straight away, then every 12
+ * hours as the firmware does; clearing it sends one empty status so the mesh
+ * forgets the old sentence. Nothing is sent while the radio is off. */
+void svc_mesh_set_status(const char *status);
+
+typedef struct {
+    bool     on_air;        /* the radio is up, so the schedule is running */
+    bool     sent;          /* sent at least once since boot */
+    uint32_t ago_s;         /* since the last send, when `sent` */
+    bool     pending;       /* due now or waiting in the queue */
+    uint32_t next_s;        /* until the next repeat; 0 when not scheduled */
+} svc_mesh_status_info_t;
+void svc_mesh_status_info(svc_mesh_status_info_t *out);
+
 /* Ask one node who it is.
  *
  * Send an empty directed NODEINFO_APP with want_response set, as official
@@ -162,6 +177,8 @@ void svc_mesh_test_expire_dm(uint32_t id);
 void svc_mesh_test_age_trace(uint32_t seconds);
 /* Make the measured battery report due in the simulator. */
 void svc_mesh_test_due_telemetry(void);
+/* Make our status due now. */
+void svc_mesh_test_due_status(void);
 #endif
 
 typedef enum {
@@ -251,6 +268,7 @@ void svc_mesh_fmt_distance(char *out, size_t cap, uint32_t metres);      /* 760 
 /* "3,2 km · 041° NE" from our own fix; false (and empty) when there is none. */
 bool svc_mesh_fmt_relative(char *out, size_t cap, int32_t lat, int32_t lon);
 void svc_mesh_fmt_age(char *out, size_t cap, uint32_t age_s);            /* 2 h ago */
+void svc_mesh_fmt_span(char *out, size_t cap, uint32_t s);               /* 12 min, 11 h, 3 d */
 /* "Expires in 5 h", "No expiry" or "Expired". */
 void svc_mesh_fmt_expiry(char *out, size_t cap, uint32_t expire_s, uint32_t now_s);
 /* The channel's name as the node list shows it, or "Ch N" when unknown. */

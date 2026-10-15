@@ -3744,6 +3744,37 @@ static void node_detail_create(lv_obj_t *root)
     action_tile(grid, AETHER_SYM_STAR, M(M_FAV), false, n->favourite, fav_cb, (void *)(uintptr_t)n->num);
     grid_fill(grid);
 
+    /* --- what they say about themselves ------------------------------------
+     * First on the right, the full width and the whole sentence: it is the one
+     * thing on this screen they wrote, and the reason it is worth opening. */
+    if (n->status[0]) {
+        lv_obj_t *t = box(colB);
+        lv_obj_set_size(t, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(t, lv_color_hex(c_s1()), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(t, 24, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(t, 20, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(t, 14, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(t, 6, LV_PART_MAIN);
+        lv_obj_set_flex_flow(t, LV_FLEX_FLOW_COLUMN);
+        lv_obj_t *head = box(t);
+        lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(head, 8, LV_PART_MAIN);
+        glyph(head, AETHER_SYM_NOTES, &aether_icons_20, C_T3);
+        lv_obj_t *k = text(head, M(M_STATUS), &aether_font_20, C_T3);
+        lv_obj_set_flex_grow(k, 1);
+        if (n->status_s && n->status_s <= now_s()) {
+            char when[32];
+            svc_mesh_fmt_age(when, sizeof when, now_s() - n->status_s);
+            text(head, when, &aether_font_20, C_T3);
+        }
+        lv_obj_t *sv = text(t, n->status, &aether_font_26, C_T1);
+        lv_label_set_long_mode(sv, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(sv, LV_PCT(100));
+    }
+
     /* --- what we know ------------------------------------------------------ */
     lv_obj_t *tiles = box(colB);
     lv_obj_set_size(tiles, LV_PCT(100), LV_SIZE_CONTENT);
@@ -4211,11 +4242,33 @@ static void rebuild_index(void)
             snprintf(id, sizeof id, "!%08x", (unsigned)nd->num);
             if (!contains_ci(mesh_nodedb_name(nd, nm, sizeof nm), s_search) &&
                 !contains_ci(id, s_search) &&
-                !contains_ci(nd->short_name, s_search)) continue;
+                !contains_ci(nd->short_name, s_search) &&
+                !contains_ci(nd->status, s_search)) continue;
         }
         s_idx[s_idx_n++] = (uint16_t)i;
     }
     if (s_idx_n > 1) qsort(s_idx, (size_t)s_idx_n, sizeof s_idx[0], cmp_nodes);
+}
+
+/* THEIR STATUS, UNDER THEIR NAME, the way every Meshtastic client draws it:
+ * the Notes glyph in a quiet colour and the sentence in the ordinary one --
+ * never tinted, because it is their words and not our verdict. One line here,
+ * because the list is virtual at a fixed pitch. */
+static void status_line(lv_obj_t *parent, const char *status)
+{
+    lv_obj_t *r = box(parent);
+    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(r, 8, LV_PART_MAIN);
+    glyph(r, AETHER_SYM_NOTES, &aether_icons_20, C_T3);
+    lv_obj_t *t = text(r, status, &aether_font_20, C_T1);
+    lv_obj_set_width(t, 0);
+    lv_obj_set_flex_grow(t, 1);
+    /* One line that scrolls when it does not fit, rather than dots: the
+     * sentence is short enough to be read whole, and the row stays at its
+     * fixed pitch. Still when it fits. */
+    os_ui_label_scroll_circular(t);
 }
 
 static void node_row(lv_obj_t *parent, int index, void *user)
@@ -4273,6 +4326,7 @@ static void node_row(lv_obj_t *parent, int index, void *user)
         snprintf(sub, sizeof sub, "%s · %s", hops, seen);
     lv_obj_t *meta = line(mid, sub, C_T2);
     lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
+    if (n->status[0]) status_line(mid, n->status);
 
     /* Sideways there is room for the battery as its own column. */
     if (screen_wide() && n->has_battery) {

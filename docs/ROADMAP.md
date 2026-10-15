@@ -269,6 +269,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Position broadcast | 🟢 | Aether → Aether on the air, 2026-10-06 (11 and 16 bits, truncated as sent). Precision went out as field 11 (PDOP) instead of 23 until then; fixed. A stock receiver is still owed |
 | Device telemetry (battery, voltage, channel/air util) | ✅ | Both ways with a stock T-Deck, 2026-09-30; ours every 30 min |
 | Environment telemetry from weather stations (temperature, humidity, pressure; receive only) | ✅ simulator | 2026-10-14: decoder against vectors serialized by the official meshtastic Python package, end to end through the radio path into the node detail (both orientations); V1 compile. A real station on the air is owed |
+| Node status (`NODE_STATUS_APP`, port 36) both ways | ✅ simulator | 2026-10-15: theirs under the name in the list (one scrolling line) and as the detail's first card, kept in `status.txt`; ours in Settings › Identity (80 bytes), sent on a change and every 12 h, cleared with an empty one. Codec against protobuf-serialized vectors; both panels and orientations; V1 compile. On-air check against a stock node owed ([MESHTASTIC §4.5](apps/MESHTASTIC.md#45-node-status)) |
 | Favourites, search, sort | ✅ | |
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck, 2026-09-30 |
 | Traceroute | ✅ | Both ways with a stock T-Deck, 2026-09-30; the reply returns |

@@ -1161,6 +1161,109 @@ static lv_obj_t     *s_mesh_long;
 static lv_obj_t     *s_mesh_short;
 static lv_obj_t     *s_mesh_name_note;
 static lv_timer_t   *s_mesh_name_timer;
+static lv_obj_t     *s_mesh_status;        /* the sentence, under the names */
+static lv_obj_t     *s_mesh_status_count;  /* "41 / 80 bytes" */
+static lv_obj_t     *s_mesh_status_when;   /* "Sent 3 min ago · again in 11 h" */
+static lv_obj_t     *s_mesh_status_x;      /* clear, only while there is text */
+static lv_timer_t   *s_mesh_status_timer;
+static bool          s_mesh_status_fixing; /* our own set_text, not typing */
+
+/* THE STATUS IS SENT WHEN IT IS DONE, NOT WHILE IT IS TYPED. The names save on
+ * a half-second pause because saving costs nothing; a status that saved the
+ * same way would go on the air at every pause, and every one of those is a
+ * broadcast the whole mesh pays airtime for. So it is applied when the field
+ * loses focus, on Enter, on the clear button and when the screen goes. */
+static void mesh_status_apply(void)
+{
+    if (s_mesh_status == NULL) return;
+    char old[MESH_STATUS_MAX];
+    snprintf(old, sizeof old, "%s", s_mesh_cfg.status);
+    mesh_config_set_status(&s_mesh_cfg, lv_textarea_get_text(s_mesh_status));
+    if (strcmp(old, s_mesh_cfg.status) == 0) return;
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_set_status(s_mesh_cfg.status);
+}
+
+static void mesh_status_when_refresh(void)
+{
+    if (s_mesh_status_when == NULL) return;
+    svc_mesh_status_info_t in;
+    svc_mesh_status_info(&in);
+    char a[16], b[16], t[96];
+    if (s_mesh_cfg.status[0] == '\0' && !in.pending) {
+        t[0] = '\0';
+    } else if (!in.on_air) {
+        snprintf(t, sizeof t, "%s", settings_d(D_MESH_STATUS_OFF));
+    } else if (in.pending) {
+        snprintf(t, sizeof t, "%s", settings_d(D_MESH_STATUS_SENDING));
+    } else if (in.sent && in.next_s) {
+        svc_mesh_fmt_span(a, sizeof a, in.ago_s);
+        svc_mesh_fmt_span(b, sizeof b, in.next_s);
+        snprintf(t, sizeof t, settings_d(D_MESH_STATUS_SENT), a, b);
+    } else if (in.sent) {
+        svc_mesh_fmt_span(a, sizeof a, in.ago_s);
+        snprintf(t, sizeof t, settings_d(D_MESH_STATUS_SENT_ONLY), a);
+    } else if (in.next_s) {
+        svc_mesh_fmt_span(b, sizeof b, in.next_s);
+        snprintf(t, sizeof t, settings_d(D_MESH_STATUS_FIRST), b);
+    } else {
+        t[0] = '\0';
+    }
+    lv_label_set_text(s_mesh_status_when, t);
+    lv_obj_set_hidden(s_mesh_status_when, t[0] == '\0');
+}
+
+static void mesh_status_tick(lv_timer_t *t) { (void)t; mesh_status_when_refresh(); }
+
+/* The budget is BYTES, the firmware's nanopb max_size, and the textarea only
+ * counts characters -- an "ñ" is two and an emoji four. So the cut is made
+ * here, on a character boundary, and the counter says bytes. */
+static void mesh_status_changed(lv_event_t *e)
+{
+    (void)e;
+    if (s_mesh_status == NULL || s_mesh_status_fixing) return;
+    const char *t = lv_textarea_get_text(s_mesh_status);
+    size_t n = strlen(t);
+    if (n > MESH_STATUS_MAX - 1) {
+        char cut[MESH_STATUS_MAX];
+        n = MESH_STATUS_MAX - 1;
+        while (n && ((unsigned char)t[n] & 0xC0u) == 0x80u) n--;
+        memcpy(cut, t, n);
+        cut[n] = '\0';
+        s_mesh_status_fixing = true;
+        lv_textarea_set_text(s_mesh_status, cut);
+        s_mesh_status_fixing = false;
+        os_haptic_tick();
+    }
+    char c[32];
+    snprintf(c, sizeof c, settings_d(D_MESH_STATUS_BYTES), (unsigned)n);
+    lv_label_set_text(s_mesh_status_count, c);
+    lv_obj_set_hidden(s_mesh_status_x, n == 0);
+}
+
+static void mesh_status_done(lv_event_t *e)
+{
+    (void)e;
+    mesh_status_apply();
+    mesh_status_when_refresh();
+}
+
+static void mesh_status_clear_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_mesh_status == NULL) return;
+    lv_textarea_set_text(s_mesh_status, "");
+    mesh_status_apply();
+    mesh_status_when_refresh();
+}
+
+static void mesh_status_deleted(lv_event_t *e)
+{
+    (void)e;
+    mesh_status_apply();               /* leaving the screen is being done */
+    if (s_mesh_status_timer) lv_timer_delete(s_mesh_status_timer);
+    s_mesh_status_timer = NULL;
+    s_mesh_status = s_mesh_status_count = s_mesh_status_when = s_mesh_status_x = NULL;
+}
 
 /* Both names travel over the air, so what is stored has to be what other nodes
  * will see. The short one has a MINIMUM as well as a maximum — the real client
@@ -2189,6 +2292,61 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_add_event_cb(s_mesh_short, mesh_name_changed, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(s_mesh_long, mesh_name_cb, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(s_mesh_short, mesh_name_cb, LV_EVENT_READY, NULL);
+
+    /* The status, under the names it travels with: the label with its byte
+     * budget on one line, the field with its clear button, and when it last
+     * went out. */
+    lv_obj_t *st = settings_stacked(c, settings_d(D_MESH_STATUS));
+    lv_obj_t *st_label = lv_obj_get_child(st, 0);
+    lv_obj_t *st_head = lv_obj_create(st);
+    lv_obj_remove_style_all(st_head);
+    lv_obj_set_size(st_head, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(st_head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(st_head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_move_to_index(st_head, 0);
+    lv_obj_set_parent(st_label, st_head);
+    s_mesh_status_count = lv_label_create(st_head);
+    lv_obj_set_style_text_font(s_mesh_status_count, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_mesh_status_count, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+    lv_obj_t *st_row = lv_obj_create(st);
+    lv_obj_remove_style_all(st_row);
+    lv_obj_set_size(st_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(st_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(st_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(st_row, 8, LV_PART_MAIN);
+    s_mesh_status = lv_textarea_create(st_row);
+    lv_obj_set_width(s_mesh_status, 0);
+    lv_obj_set_flex_grow(s_mesh_status, 1);
+    lv_textarea_set_one_line(s_mesh_status, true);
+    lv_textarea_set_text(s_mesh_status, s_mesh_cfg.status);
+    os_input_bind(s_mesh_status);
+    s_mesh_status_x = lv_button_create(st_row);
+    /* 72 drawn beside a 52 px field, 96 under a thumb (§2's 48 dp). */
+    lv_obj_set_size(s_mesh_status_x, 72, 72);
+    lv_obj_set_ext_click_area(s_mesh_status_x, 12);
+    lv_obj_set_style_radius(s_mesh_status_x, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_mesh_status_x, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_mesh_status_x, 0, LV_PART_MAIN);
+    lv_obj_t *xl = lv_label_create(s_mesh_status_x);
+    lv_label_set_text(xl, AETHER_SYM_CLOSE);
+    lv_obj_set_style_text_font(xl, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_center(xl);
+    lv_obj_add_event_cb(s_mesh_status_x, mesh_status_clear_cb, LV_EVENT_CLICKED, NULL);
+
+    s_mesh_status_when = lv_label_create(st);
+    lv_obj_set_style_text_font(s_mesh_status_when, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_mesh_status_when, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+    lv_obj_add_event_cb(s_mesh_status, mesh_status_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_mesh_status, mesh_status_done, LV_EVENT_DEFOCUSED, NULL);
+    lv_obj_add_event_cb(s_mesh_status, mesh_status_done, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(s_mesh_status, mesh_status_deleted, LV_EVENT_DELETE, NULL);
+    mesh_status_changed(NULL);
+    mesh_status_when_refresh();
+    s_mesh_status_timer = lv_timer_create(mesh_status_tick, 2000, NULL);
 
     s_mesh_name_note = lv_label_create(c);
     lv_label_set_long_mode(s_mesh_name_note, LV_LABEL_LONG_MODE_WRAP);

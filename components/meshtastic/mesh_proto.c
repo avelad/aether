@@ -649,6 +649,43 @@ bool mesh_waypoint_decode(const uint8_t *buf, size_t len, mesh_waypoint_t *out)
     return true;
 }
 
+/* --------------------------------------------------------- StatusMessage -- */
+
+bool mesh_status_decode(const uint8_t *buf, size_t len, char out[MESH_STATUS_MAX])
+{
+    if (!out) return false;
+    out[0] = '\0';
+    if (!buf && len) return false;
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+    uint32_t field; uint8_t wire;
+    while (mesh_pb_tag(&r, &field, &wire)) {
+        if (field == 1 && wire == MESH_PB_BYTES) {
+            const uint8_t *b; size_t n;
+            if (!mesh_pb_bytes(&r, &b, &n)) { out[0] = '\0'; return false; }
+            copy_utf8(out, MESH_STATUS_MAX, b, n);
+        } else if (!mesh_pb_skip(&r, wire)) {
+            out[0] = '\0';
+            return false;
+        }
+    }
+    if (!mesh_pb_ok(&r)) { out[0] = '\0'; return false; }
+    return true;
+}
+
+bool mesh_status_encode(const char *status, uint8_t *out, size_t cap, size_t *len)
+{
+    if (!out || !len) return false;
+    *len = 0;
+    mesh_pb_writer_t w;
+    mesh_pb_writer_init(&w, out, cap);
+    const size_t n = status ? strnlen(status, MESH_STATUS_MAX - 1) : 0;
+    if (n) mesh_pb_put_bytes(&w, 1, (const uint8_t *)status, n);
+    if (!mesh_pb_writer_ok(&w)) return false;
+    *len = w.len;
+    return true;
+}
+
 size_t mesh_waypoint_encode(const mesh_waypoint_t *w, uint8_t *out, size_t cap)
 {
     if (!w || !out || !w->has_lat || !w->has_lon) return 0;

@@ -499,6 +499,31 @@ int main(void)
           "CLIENT_MUTE role survives reboot");
     CHECK(metric_node && strcmp(metric_node->hw_model, "43") == 0,
           "hardware ID survives reboot");
+
+    /* Statuses: set, cleared by an empty one, persisted in their own file and
+     * reattached only to nodes that are still in the table. */
+    CHECK(mesh_nodedb_set_status(0xAA, "En refugio Góriz", 1790001000u), "status stored");
+    CHECK(!mesh_nodedb_set_status(0xCC, "x", 1790001000u) && !mesh_nodedb_find(0xCC),
+          "a status does not invent a node");
+    char st_file[512];
+    CHECK(mesh_nodedb_status_format(st_file, sizeof st_file) > 0, "statuses serialize");
+    CHECK(strstr(st_file, "000000aa 1790001000 En refugio Góriz\n") != NULL,
+          "status line: %s", st_file);
+    CHECK(mesh_nodedb_format(role_file, sizeof role_file) > 0 &&
+          mesh_nodedb_parse(role_file, NULL) == 1, "node file reloads");
+    CHECK(mesh_nodedb_find(0xAA)->status[0] == '\0', "node file alone carries no status");
+    CHECK(mesh_nodedb_status_parse(st_file) == 1, "status file reloads");
+    metric_node = mesh_nodedb_find(0xAA);
+    CHECK(strcmp(metric_node->status, "En refugio Góriz") == 0 &&
+          metric_node->status_s == 1790001000u, "status survives reboot");
+    CHECK(mesh_nodedb_status_parse("000000bb 1 orphan\n# c\n\ngarbage\n") == 0,
+          "an orphan or garbage line is dropped");
+    CHECK(mesh_nodedb_set_status(0xAA, "", 1790002000u) &&
+          metric_node->status[0] == '\0' && metric_node->status_s == 0,
+          "an empty status clears it");
+    CHECK(mesh_nodedb_status_format(st_file, sizeof st_file) > 0 &&
+          strchr(st_file, '\n') == st_file + strlen(st_file) - 1,
+          "a cleared status is not written");
     /* Full-capacity persistence, with the largest names and public keys, not
      * just 1024 tiny entries. Uses the same budget as the production SD store. */
     CHECK(MESH_NODES_MAX == 1024, "requested node capacity");
@@ -517,6 +542,15 @@ int main(void)
     }
     static char full[MESH_NODEDB_TEXT_MAX];
     CHECK(mesh_nodedb_format(full, sizeof full) > 0, "full database serializes");
+    for (uint32_t i = 1; i <= MESH_NODES_MAX; i++) {
+        char longest[MESH_STATUS_MAX];
+        memset(longest, 'S', sizeof longest - 1);
+        longest[sizeof longest - 1] = 0;
+        mesh_nodedb_set_status(i, longest, UINT32_MAX);
+    }
+    static char full_status[MESH_NODEDB_TEXT_MAX];
+    CHECK(mesh_nodedb_status_format(full_status, sizeof full_status) > 0,
+          "1024 longest statuses fit the store's buffer");
     int bad_full = 0;
     CHECK(mesh_nodedb_parse(full, &bad_full) == MESH_NODES_MAX && !bad_full, "all 1024 reload");
     CHECK(mesh_nodedb_find(MESH_NODES_MAX) && mesh_nodedb_find(MESH_NODES_MAX)->has_pkc, "last key survives");

@@ -413,6 +413,31 @@ static void test_pkc_key(void)
     CHECK(!b.has_pkc_key, "and is refused too");
 }
 
+static void test_status(void)
+{
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x10203040u);
+    CHECK(cfg.status[0] == '\0', "no status by default");
+    mesh_config_set_status(&cfg, "  Cumbre\talcanzada  ");
+    CHECK(strcmp(cfg.status, "Cumbre alcanzada") == 0, "status cleaned: \"%s\"", cfg.status);
+    char text[4096];
+    const size_t n = mesh_config_format(&cfg, text, sizeof text);
+    CHECK(n > 0 && strstr(text, "status = Cumbre alcanzada\n"), "status written");
+    mesh_config_t back;
+    CHECK(mesh_config_parse(text, &back, NULL) && strcmp(back.status, cfg.status) == 0,
+          "status reloads");
+    /* 79 ASCII and a two-byte character: 81 bytes, so the "ñ" goes whole. */
+    char lng[96];
+    memset(lng, 'a', 79);
+    strcpy(lng + 79, "ñ");
+    mesh_config_set_status(&cfg, lng);
+    CHECK(strlen(cfg.status) == 79, "cut on a character boundary: %zu", strlen(cfg.status));
+    mesh_config_set_status(&cfg, "   ");
+    CHECK(cfg.status[0] == '\0', "blank clears");
+    CHECK(mesh_config_format(&cfg, text, sizeof text) > 0 && !strstr(text, "status"),
+          "no status line when empty");
+}
+
 int main(void)
 {
     printf("mesh_config: persistence\n");
@@ -425,6 +450,7 @@ int main(void)
     test_foreign_text();
     test_position_cannot_disagree();
     test_never_truncates();
+    test_status();
 
     if (fails) {
         printf("mesh_config: %d FAILED\n", fails);

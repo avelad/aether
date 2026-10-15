@@ -387,6 +387,51 @@ static void test_fuzz(void)
     printf("        %d accepted, none out of bounds\n", accepted);
 }
 
+/* NODE_STATUS_APP. Expected bytes from the official StatusMessage, compiled
+ * from meshtastic/protobufs mesh.proto with protoc and serialized by Google's
+ * protobuf library -- not from our encoder. */
+static void test_status(void)
+{
+    static const uint8_t ready[] = {0x0a, 0x05, 0x52, 0x65, 0x61, 0x64, 0x79};
+    static const uint8_t goriz[] = {
+        0x0a, 0x11, 0x45, 0x6e, 0x20, 0x72, 0x65, 0x66, 0x75, 0x67, 0x69, 0x6f,
+        0x20, 0x47, 0xc3, 0xb3, 0x72, 0x69, 0x7a};
+    uint8_t buf[96];
+    size_t n = 99;
+    CHECK(mesh_status_encode("Ready", buf, sizeof buf, &n), "status did not encode");
+    expect_bytes("status Ready", buf, n, ready, sizeof ready);
+    CHECK(mesh_status_encode("En refugio Góriz", buf, sizeof buf, &n), "UTF-8 status");
+    expect_bytes("status UTF-8", buf, n, goriz, sizeof goriz);
+    CHECK(mesh_status_encode("", buf, sizeof buf, &n) && n == 0,
+          "an empty status is a valid zero-byte payload, got %zu", n);
+    CHECK(!mesh_status_encode("Ready", buf, 3, &n), "overflow must be refused");
+
+    char st[MESH_STATUS_MAX];
+    CHECK(mesh_status_decode(goriz, sizeof goriz, st) &&
+          strcmp(st, "En refugio Góriz") == 0, "decode: got \"%s\"", st);
+    strcpy(st, "stale");
+    CHECK(mesh_status_decode(NULL, 0, st) && st[0] == '\0',
+          "a zero-byte payload clears the status");
+
+    /* Somebody else's firmware may not respect 80 bytes: the cut lands on a
+     * character boundary, never inside the two bytes of "ó". */
+    uint8_t lng[2 + 90];
+    lng[0] = 0x0a; lng[1] = 90;
+    memset(lng + 2, 'a', 90);
+    lng[2 + 79] = 0xc3; lng[2 + 80] = 0xb3;
+    CHECK(mesh_status_decode(lng, sizeof lng, st) && strlen(st) == 79,
+          "long status cut at %zu bytes, want 79", strlen(st));
+
+    /* A newline is a line break in status.txt: it becomes a space. Unknown
+     * fields from a later schema are skipped. */
+    static const uint8_t ctl[] = {0x10, 0x01, 0x0a, 0x03, 'a', '\n', 'b'};
+    CHECK(mesh_status_decode(ctl, sizeof ctl, st) && strcmp(st, "a b") == 0,
+          "control characters: got \"%s\"", st);
+    static const uint8_t cut[] = {0x0a, 0x05, 'R', 'e'};
+    CHECK(!mesh_status_decode(cut, sizeof cut, st) && st[0] == '\0',
+          "a truncated payload is refused and leaves nothing");
+}
+
 int main(void)
 {
     printf("mesh_proto: protobuf against meshtastic/protobufs v2.7.26\n");
@@ -400,6 +445,7 @@ int main(void)
     test_failure_leaves_nothing();
     test_writer_overflow();
     test_route_discovery();
+    test_status();
     test_fuzz();
 
     if (fails) {

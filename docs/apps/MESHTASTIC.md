@@ -424,7 +424,7 @@ half of it. Meshtastic is not "text over LoRa".
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
 | Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message now has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
 | Node list with **hop count** | `hop_start − hop_limit` from the header. The relay byte is stored (`relay_low_byte`) but not shown. The list searches name, short name and `!id`, sorts by recent/name/hops/signal and filters to favourites |
-| **Node detail** | Names, `!id`, hardware model, role, hops, RSSI/SNR, position, battery, voltage, Channel Util, Air Util TX, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
+| **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR, position, battery, voltage, Channel Util, Air Util TX, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
 | **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. The detail adds distance and compass bearing from our own GNSS fix when there is one |
 | **Nodes on the map, with a layers button** | The map already draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
@@ -678,6 +678,45 @@ forms, muted conversation, once-a-minute, 60 s stop, Silence, Open, and the
 frame we send decoded off the air. Not yet checked on the air against a stock
 T-Deck or a phone.
 
+### 4.5 Node status
+
+A node publishes one short sentence about itself — "En refugio Góriz",
+"Batería baja" — on `NODE_STATUS_APP` (port 36), a `StatusMessage` with one
+string of at most **80 bytes** (`mesh.options`). Firmware 2.7.20 and later
+carry it (`StatusMessageModule`); the Meshtastic design decision is
+[meshtastic/design#115](https://github.com/meshtastic/design/issues/115), and
+Android, iOS and the stock screens (BaseUI) all draw it. The T-Deck's colour UI
+(`device-ui`) did not at the time of writing.
+
+**Theirs.** Shown under the name in the node list (Notes glyph, ordinary text
+colour, never tinted) on one line that scrolls when it does not fit
+(`os_ui_label_scroll_circular`), because the list is virtual at a fixed row
+height; and as the first card of the node detail, whole, with how long ago it
+arrived. The search matches it. An empty status clears what we held — proto3
+sends `""` as zero bytes, and that is how a node takes its sentence back. It is
+never a notification: it is not a message to anybody. Stored with the time
+heard in `/sdcard/Meshtastic/status.txt` (`num heard text`, a file of its own
+because 80 bytes would double the longest line of `nodes.txt`), so a reboot
+does not hide it for up to the 12 hours a stock node takes to repeat it.
+
+**Ours.** Settings › Meshtastic › Identity, under the short name: a one-line
+field with its byte count ("41 / 80 bytes" — the budget is bytes, so an "ñ"
+costs two and an emoji four; the cut is made on a character boundary), a clear
+button, and when it last went out. It is applied when it is done — on leaving
+the field, Enter, the clear button or leaving the screen — and never on each
+pause in typing, because every application is a broadcast the mesh pays for.
+`svc_mesh` sends it as the firmware does: a broadcast on the primary channel,
+no acknowledgement, two minutes after the radio comes up and every 12 hours,
+plus at once when it changes. Clearing it sends one empty status so the mesh
+forgets the old sentence; with no status nothing is sent. Stored as
+`status = …` in `/store/mesh.cfg`.
+
+Checked: the codec against `StatusMessage` bytes serialized by Google's
+protobuf from the upstream `mesh.proto` (host); in the simulator, a received
+status through the radio path into the list (one line, scrolling) and the
+detail, ours sent on a change and cleared with an empty one, both panels and
+both orientations; V1 compile. Not yet on the air against a stock node.
+
 ### v2 features
 
 - **PKC direct messages.** X25519 + AES-CCM;
@@ -846,6 +885,7 @@ receives channel traffic and answers requests addressed to itself.
 | `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Decode received EnvironmentMetrics (variant 3: temperature, relative humidity, barometric pressure — fields 1–3, `optional`, so a BMP280's missing humidity stays missing and 0 °C is a reading); we have no sensor and never send it. Readings outside −90…70 °C, 0…100 %, 300…1100 hPa are dropped one by one; they live in memory only, like voltage. Other variants (air quality, power, health, …) are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 features) |
+| `NODE_STATUS_APP` (36) | Received into the node list (§4.5); ours sent on the primary channel on a change, two minutes after the radio comes up and every 12 h, and an empty one when cleared |
 | `ALERT_APP` (11) | A critical alert (§4.4): received on port 11 or as text carrying an ASCII BEL, filed marked, and rung full screen; sent on port 11 with a BEL appended |
 | `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |
 | Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
@@ -1187,8 +1227,9 @@ mesh as a second, ghost node.
 - **Configuration → internal flash** (`/store`), beside contacts and the
   calendar. Survives a missing card and a reflash.
 - **Data → microSD**: `/sdcard/Meshtastic/nodes.txt` (up to 1024 nodes, positions
-  and public keys included) and `/sdcard/Meshtastic/messages.txt` (up to 300
-  messages). `svc_mesh` writes both at most once a minute, from its own task,
+  and public keys included), `/sdcard/Meshtastic/status.txt` (their statuses,
+  §4.5) and `/sdcard/Meshtastic/messages.txt` (up to 300
+  messages). `svc_mesh` writes them at most once a minute, from its own task,
   when something changed. The app sets `.needs_sd = true` and explains itself
   when there is no card.
 

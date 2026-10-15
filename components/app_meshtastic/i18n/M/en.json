@@ -102,6 +102,7 @@
   "M_SORT_RECENT": "Recent",
   "M_SORT_SIGNAL": "Signal",
   "M_STATE": "Status",
+  "M_STATUS": "Status",
   "M_ST_DELIVERED": "Delivered",
   "M_ST_FAILED": "Not confirmed",
   "M_ST_SENDING": "Sending",

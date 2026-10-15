@@ -315,6 +315,18 @@ bool mesh_nodedb_set_favourite(uint32_t num, bool on)
     return true;
 }
 
+bool mesh_nodedb_set_status(uint32_t num, const char *status, uint32_t now_s)
+{
+    mesh_node_t *n = mesh_nodedb_find(num);
+    if (n == NULL) return false;
+    if (status == NULL) status = "";
+    n->status_s = status[0] ? now_s : 0;
+    if (strcmp(n->status, status) == 0) return true;
+    snprintf(n->status, sizeof n->status, "%s", status);
+    s_revision++;
+    return true;
+}
+
 const char *mesh_nodedb_name(const mesh_node_t *n, char *buf, size_t cap)
 {
     if (n == NULL || buf == NULL || cap == 0) return "";
@@ -571,6 +583,63 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
     return s_count;
 }
 
+size_t mesh_nodedb_status_format(char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return 0;
+    int n = snprintf(out, cap,
+                     "# Aether Meshtastic node statuses. num heard text\n");
+    if (n < 0 || (size_t)n >= cap) return 0;
+    size_t used = (size_t)n;
+    for (int i = 0; i < s_count; i++) {
+        const mesh_node_t *e = &s_nodes[i];
+        if (e->status[0] == '\0') continue;
+        n = snprintf(out + used, cap - used, "%08x %u %s\n",
+                     (unsigned)e->num, (unsigned)e->status_s, e->status);
+        if (n < 0 || (size_t)n >= cap - used) return 0;   /* never a partial line */
+        used += (size_t)n;
+    }
+    return used;
+}
+
+int mesh_nodedb_status_parse(const char *text)
+{
+    if (text == NULL) return 0;
+    int loaded = 0;
+    const char *p = text;
+    while (*p) {
+        char line[24 + MESH_STATUS_MAX];
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len >= sizeof line) len = sizeof line - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+        p = nl ? nl + 1 : p + strlen(p);
+        if (line[0] == '\0' || line[0] == '#') continue;
+
+        unsigned num = 0, heard = 0;
+        int consumed = 0;
+        if (sscanf(line, "%8x %u %n", &num, &heard, &consumed) != 2 || consumed <= 0)
+            continue;
+        mesh_node_t *e = mesh_nodedb_find(num);
+        if (e == NULL || line[consumed] == '\0') continue;
+        /* Through the same cut the radio path makes: a file is no more
+         * trustworthy than a packet. */
+        size_t n = strlen(line + consumed);
+        if (n >= sizeof e->status) {
+            n = sizeof e->status - 1;
+            while (n && ((unsigned char)line[consumed + n] & 0xC0u) == 0x80u) n--;
+        }
+        memcpy(e->status, line + consumed, n);
+        e->status[n] = '\0';
+        for (char *c = e->status; *c; c++)
+            if ((unsigned char)*c < 0x20 || *c == 0x7f) *c = ' ';
+        e->status_s = heard;
+        loaded++;
+    }
+    if (loaded) s_revision++;
+    return loaded;
+}
+
 #ifndef MESH_NODEDB_NO_STORE
 #include "board.h"
 #include "os_storage.h"
@@ -596,6 +665,16 @@ bool mesh_nodedb_load(uint32_t now_s)
     text[n] = '\0';
 
     mesh_nodedb_parse(text, NULL);
+
+    /* The statuses, onto the nodes just loaded. Reusing the buffer: the node
+     * text is parsed and done with. */
+    FILE *sf = fopen(MESH_NODEDB_STATUS_PATH, "r");
+    if (sf != NULL) {
+        const size_t sn = fread(text, 1, NODEDB_TEXT_MAX - 1, sf);
+        fclose(sf);
+        text[sn] = '\0';
+        mesh_nodedb_status_parse(text);
+    }
     free(text);
 
     /* Cleaned on the way in, which is the natural moment: the file is the only
@@ -604,6 +683,22 @@ bool mesh_nodedb_load(uint32_t now_s)
      * everybody is ancient. */
     if (now_s != 0) mesh_nodedb_prune(now_s, MESH_NODE_STALE_S);
     return true;
+}
+
+/* Write and rename, never in place. The node list is rewritten often and a
+ * power cut during a rewrite would otherwise take the whole file -- the same
+ * rule os_store_write follows on the internal partition (§7). */
+static bool write_replace(const char *path, const char *text, size_t n)
+{
+    char tmp[64];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (f == NULL) return false;
+    const size_t w = fwrite(text, 1, n, f);
+    const bool ok = (fclose(f) == 0) && (w == n);
+    if (!ok) { remove(tmp); return false; }
+    remove(path);
+    return rename(tmp, path) == 0;
 }
 
 bool mesh_nodedb_save(void)
@@ -620,21 +715,11 @@ bool mesh_nodedb_save(void)
 
     char *text = malloc(NODEDB_TEXT_MAX);
     if (!text) return false;
-    const size_t n = mesh_nodedb_format(text, NODEDB_TEXT_MAX);
-    if (n == 0) { free(text); return false; }
-
-    /* Write and rename, never in place. The node list is rewritten often and a
-     * power cut during a rewrite would otherwise take the whole file -- the
-     * same rule os_store_write follows on the internal partition (§7). */
-    const char *tmp = MESH_NODEDB_PATH ".tmp";
-    FILE *f = fopen(tmp, "w");
-    if (f == NULL) { free(text); return false; }
-    const size_t w = fwrite(text, 1, n, f);
+    size_t n = mesh_nodedb_format(text, NODEDB_TEXT_MAX);
+    bool ok = n != 0 && write_replace(MESH_NODEDB_PATH, text, n);
+    n = mesh_nodedb_status_format(text, NODEDB_TEXT_MAX);
+    ok = n != 0 && write_replace(MESH_NODEDB_STATUS_PATH, text, n) && ok;
     free(text);
-    const bool ok = (fclose(f) == 0) && (w == n);
-    if (!ok) { remove(tmp); return false; }
-
-    remove(MESH_NODEDB_PATH);
-    return rename(tmp, MESH_NODEDB_PATH) == 0;
+    return ok;
 }
 #endif

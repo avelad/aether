@@ -57,6 +57,10 @@ typedef struct {
     uint32_t node_num;
     char     long_name[MESH_LONG_NAME_MAX];
     char     short_name[MESH_SHORT_NAME_MAX];
+    /* What we tell the mesh about ourselves (NODE_STATUS_APP): one sentence,
+     * 80 bytes, empty for none. Beside the names because it travels like them
+     * and is read on other people's screens like them. */
+    char     status[MESH_STATUS_MAX];
 
     /* Radio. `preset` is a name from mesh_presets[]; `slot` of 0 means derive
      * it from the channel name, as the firmware does. */
@@ -130,6 +134,11 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num);
  * did. False means the MAC was unusable and the caller has no identity to work
  * with, which is a state to report, not to paper over with zeros. */
 bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6]);
+
+/* Set our status from what somebody typed: leading and trailing blanks go,
+ * control characters become spaces and the cut at 80 bytes is never inside a
+ * UTF-8 character. NULL or blank clears it. */
+void mesh_config_set_status(mesh_config_t *cfg, const char *text);
 
 /* Re-derive every channel's cached key and hash from the current preset.
  *

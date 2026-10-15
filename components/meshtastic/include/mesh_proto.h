@@ -99,9 +99,10 @@ bool mesh_pb_writer_ok(const mesh_pb_writer_t *w);
 
 /* ------------------------------------------------------------------ Data -- */
 
-/* PortNum, from meshtastic/portnums.proto v2.7.26. Only the ones this project
- * has a use for; the field is an enum on the wire, so an unknown value decodes
- * fine and is simply not one of these. */
+/* PortNum, from meshtastic/portnums.proto v2.7.26 (NODE_STATUS from firmware
+ * 2.7.20 onwards). Only the ones this project has a use for; the field is an
+ * enum on the wire, so an unknown value decodes fine and is simply not one of
+ * these. */
 typedef enum {
     MESH_PORT_UNKNOWN       = 0,
     MESH_PORT_TEXT_MESSAGE  = 1,
@@ -110,6 +111,7 @@ typedef enum {
     MESH_PORT_ROUTING       = 5,
     MESH_PORT_WAYPOINT      = 8,
     MESH_PORT_ALERT         = 11,
+    MESH_PORT_NODE_STATUS   = 36,
     MESH_PORT_TELEMETRY     = 67,
     MESH_PORT_TRACEROUTE    = 70,
 } mesh_port_t;
@@ -279,6 +281,28 @@ size_t mesh_waypoint_encode(const mesh_waypoint_t *w, uint8_t *out, size_t cap);
 /* Control characters -> spaces, in place. Shared with the store so what is
  * written back is what would have been decoded. */
 void   mesh_text_sanitize(char *s);
+
+/* NODE_STATUS_APP (port 36). meshtastic.StatusMessage, mesh.proto:
+ *
+ *   string status = 1;
+ *
+ * mesh.options caps it at 80 BYTES (nanopb max_size), the same budget as
+ * ModuleConfig.StatusMessageConfig.node_status, so the buffer is that plus the
+ * terminator. One short sentence a node publishes about itself ("En refugio
+ * Góriz"), broadcast on the primary channel and repeated every 12 hours by the
+ * firmware's StatusMessageModule.
+ *
+ * AN EMPTY STATUS IS A STATUS. Proto3 omits an empty string, so "I have cleared
+ * mine" is a payload of zero bytes -- and decoding it as anything but "" would
+ * leave a stale sentence on every screen that heard the old one. The text is a
+ * stranger's: control characters become spaces and a cut is never made inside
+ * a UTF-8 sequence, as for a waypoint's name. */
+#define MESH_STATUS_MAX 81
+
+bool mesh_status_decode(const uint8_t *buf, size_t len, char out[MESH_STATUS_MAX]);
+/* `*len` is 0 for an empty status, which is a valid encoding, so success is
+ * the return value and not the length. False only when it did not fit. */
+bool mesh_status_encode(const char *status, uint8_t *out, size_t cap, size_t *len);
 
 #ifdef __cplusplus
 }

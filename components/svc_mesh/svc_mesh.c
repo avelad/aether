@@ -1,5 +1,6 @@
 #include "svc_mesh.h"
 
+#include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -41,6 +42,12 @@ static const char *TAG = "svc_mesh";
 #define POSITION_RETRY_US (30LL * 1000000LL)
 #define TELEMETRY_INTERVAL_US (30LL * 60 * 1000000LL)
 #define TELEMETRY_RETRY_US (5LL * 60 * 1000000LL)
+/* Our status (NODE_STATUS_APP) on the firmware's own schedule: two minutes
+ * after the radio comes up, then every twelve hours (StatusMessageModule).
+ * A change goes out at once rather than waiting half a day. */
+#define STATUS_FIRST_US (2LL * 60 * 1000000LL)
+#define STATUS_INTERVAL_US (12LL * 3600 * 1000000LL)
+#define STATUS_RETRY_US (5LL * 60 * 1000000LL)
 
 /* Meshtastic's own RF constants, and neither is ours to choose.
  *
@@ -111,6 +118,7 @@ typedef struct {
     uint32_t    nodeinfo_reply_id;
     bool        position;
     bool        telemetry;
+    bool        status;        /* our NODE_STATUS, the sentence in `text` */
     mesh_device_metrics_t metrics;
     bool        retry;
     int32_t     latitude_i, longitude_i;
@@ -157,6 +165,13 @@ static uint32_t s_position_last_s;
 static int64_t s_position_retry_after_us;
 static int64_t s_telemetry_next_us;
 static bool s_telemetry_queued;
+/* Written by Settings through svc_mesh_set_status() and read by the radio
+ * task, so under the service lock. `s_status_clear` is one empty status still
+ * owed to the mesh: proto3's "" is how a node takes its sentence back, and
+ * without it everybody who heard the old one keeps showing it. */
+static char s_status[MESH_STATUS_MAX];
+static bool s_status_clear, s_status_queued;
+static int64_t s_status_next_us, s_status_sent_us;
 static svc_mesh_trace_t s_trace;
 static int64_t s_trace_sent_us;
 #define TRACE_TIMEOUT_US (30LL * 1000000LL)
@@ -615,6 +630,8 @@ static void span_text(char *out, size_t cap, uint32_t s)
     else snprintf(out, cap, "%u d", (unsigned)(s / 86400));
 }
 
+void svc_mesh_fmt_span(char *out, size_t cap, uint32_t s) { span_text(out, cap, s); }
+
 void svc_mesh_fmt_age(char *out, size_t cap, uint32_t age_s)
 {
     static const char *const f[OS_LANG_COUNT] = {
@@ -943,6 +960,16 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                          (unsigned)h.from, pos.latitude_i / 1e7,
                          pos.longitude_i / 1e7,
                          pos.has_altitude ? " (with altitude)" : "");
+            }
+            break;
+        }
+        case MESH_PORT_NODE_STATUS: {
+            /* One sentence about themselves. Shown where their name is shown;
+             * never a notification -- it is not a message to anybody. */
+            char st[MESH_STATUS_MAX];
+            if (mesh_status_decode(msg.data.payload, msg.data.payload_len, st)) {
+                mesh_nodedb_set_status(h.from, st, now_s);
+                ESP_LOGD(TAG, "   status !%08x: \"%s\"", (unsigned)h.from, st);
             }
             break;
         }
@@ -1293,6 +1320,9 @@ static bool build_radio_cfg(void)
     };
     snprintf(s_long_name, sizeof s_long_name, "%s", cfg.long_name);
     snprintf(s_short_name, sizeof s_short_name, "%s", cfg.short_name);
+    lock();
+    snprintf(s_status, sizeof s_status, "%s", cfg.status);
+    unlock();
     mesh_router_init(&s_router, cfg.node_num);
 
     /* What we already knew, so a reboot does not empty the node list. */
@@ -1318,13 +1348,14 @@ static void radio_down(void)
     }
     s_position_queued = false;
     s_telemetry_queued = false;
+    s_status_queued = false;
     mesh_phy()->set_rx_handler(NULL, NULL);
     board_lora_stop();
     s_radio_name = "none";
     lock();
     while (s_txq_count > 0) {
         const txq_item_t *it = &s_txq[s_txq_head];
-        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry &&
+        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->status &&
             !(it->waypoint && !it->conv.dm) && mesh_msgs_nak(it->id)) s_dirty = true;
         s_txq_head = (s_txq_head + 1) % TXQ_SLOTS;
         s_txq_count--;
@@ -1384,6 +1415,7 @@ static bool radio_up(void)
     s_position_ever_sent = false;
     s_position_retry_after_us = 0;
     s_telemetry_next_us = esp_timer_get_time() + 60000000LL;
+    s_status_next_us = esp_timer_get_time() + STATUS_FIRST_US;
 
     /* NOT MEASURED HERE ANY MORE. This reported the high-water mark right after
      * radio_up() under a comment claiming it was "after the deepest call this
@@ -1414,6 +1446,11 @@ static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
 
 static void tx_failed(const txq_item_t *it)
 {
+    if (it->status) {
+        s_status_queued = false;
+        s_status_next_us = esp_timer_get_time() + STATUS_RETRY_US;
+        return;
+    }
     if (it->telemetry) {
         s_telemetry_queued = false;
         s_telemetry_next_us = esp_timer_get_time() + TELEMETRY_RETRY_US;
@@ -1501,7 +1538,19 @@ static void tx_one(const txq_item_t *it)
     mesh_data_t d;
     memset(&d, 0, sizeof d);
 
-    if (it->telemetry) {
+    if (it->status) {
+        /* A broadcast on the primary channel, never acknowledged: what the
+         * firmware sends, so a stock node files it the same way. */
+        d.portnum = MESH_PORT_NODE_STATUS;
+        size_t len = 0;
+        if (!mesh_status_encode(it->text, payload, sizeof payload, &len)) {
+            tx_failed(it);
+            return;
+        }
+        d.payload = len ? payload : NULL;
+        d.payload_len = len;
+        h.to = MESH_NODE_BROADCAST;
+    } else if (it->telemetry) {
         d.portnum = MESH_PORT_TELEMETRY;
         const uint32_t wall_s = (uint32_t)time(NULL);
         const uint32_t valid_time = wall_s > 1700000000u ? wall_s : 0;
@@ -1697,6 +1746,7 @@ static void tx_one(const txq_item_t *it)
     ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
              it->ack ? "ack" : it->nodeinfo ? "nodeinfo" : it->trace ? "trace" :
              it->position ? "position" : it->telemetry ? "telemetry" :
+             it->status ? "status" :
              it->waypoint ? "waypoint" : "text",
              (unsigned)it->id, (unsigned)h.to, (unsigned)n,
              ok ? "sent" : "REFUSED");
@@ -1721,6 +1771,20 @@ static void tx_one(const txq_item_t *it)
         s_telemetry_queued = false;
         s_telemetry_next_us = esp_timer_get_time() +
             (ok ? TELEMETRY_INTERVAL_US : TELEMETRY_RETRY_US);
+    }
+    if (it->status) {
+        const int64_t now = esp_timer_get_time();
+        lock();
+        s_status_queued = false;
+        if (ok) {
+            s_status_sent_us = now;
+            /* The clear is paid only if nothing new was typed meanwhile. */
+            if (it->text[0] == '\0' && s_status[0] == '\0') s_status_clear = false;
+        }
+        /* An edit while this was in the queue left next at 0: keep it due. */
+        if (s_status_next_us != 0 || !ok)
+            s_status_next_us = now + (ok ? STATUS_INTERVAL_US : STATUS_RETRY_US);
+        unlock();
     }
     if (it->position) {
         s_position_queued = false;
@@ -1784,7 +1848,7 @@ static void tx_one(const txq_item_t *it)
         unlock();
         if (changed) s_dirty = true;
     } else if (ok && !it->nodeinfo && !it->ack && !it->trace && !it->telemetry &&
-        h.to == MESH_NODE_BROADCAST) {
+               !it->status && h.to == MESH_NODE_BROADCAST) {
         mesh_msgs_ack(it->id);
         s_dirty = true;
     }
@@ -2250,7 +2314,59 @@ static void telemetry_tick(void)
 
 #ifdef AETHER_SIM
 void svc_mesh_test_due_telemetry(void) { s_telemetry_next_us = 0; }
+void svc_mesh_test_due_status(void) { s_status_next_us = 0; }
 #endif
+
+static void status_tick(void)
+{
+    const int64_t now = esp_timer_get_time();
+    txq_item_t it = {0};
+    lock();
+    if (s_status_queued || now < s_status_next_us) { unlock(); return; }
+    if (s_status[0] == '\0' && !s_status_clear) {
+        /* Nothing to say: asleep until svc_mesh_set_status() wakes it. */
+        s_status_next_us = INT64_MAX;
+        unlock();
+        return;
+    }
+    snprintf(it.text, sizeof it.text, "%s", s_status);
+    unlock();
+    it.status = true;
+    it.id = esp_random();
+    if (txq_push(&it) == SVC_MESH_TX_OK) s_status_queued = true;
+    else s_status_next_us = now + STATUS_RETRY_US;
+}
+
+void svc_mesh_set_status(const char *status)
+{
+    if (status == NULL) status = "";
+    lock();
+    if (strcmp(s_status, status) != 0) {
+        if (status[0] == '\0' && s_status[0] != '\0') s_status_clear = true;
+        if (status[0] != '\0') s_status_clear = false;
+        snprintf(s_status, sizeof s_status, "%s", status);
+        s_status_next_us = 0;          /* a change is news: now, not in 12 h */
+    }
+    unlock();
+}
+
+void svc_mesh_status_info(svc_mesh_status_info_t *out)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof *out);
+    const int64_t now = esp_timer_get_time();
+    lock();
+    if (s_status_sent_us > 0) {
+        out->sent = true;
+        out->ago_s = (uint32_t)((now - s_status_sent_us) / 1000000LL);
+    }
+    out->on_air = s_configured;
+    out->pending = s_configured && (s_status_queued || s_status_next_us <= now) &&
+                   (s_status[0] || s_status_clear);
+    if (s_configured && s_status[0] && !out->pending && s_status_next_us != INT64_MAX)
+        out->next_s = (uint32_t)((s_status_next_us - now) / 1000000LL);
+    unlock();
+}
 
 svc_mesh_tx_t svc_mesh_trace_start(uint32_t node)
 {
@@ -2389,6 +2505,7 @@ static void mesh_task(void *arg)
             pending_tick();
             position_tick();
             telemetry_tick();
+            status_tick();
         }
 
         /* Drain one packet per pass: the send blocks for its airtime, and a

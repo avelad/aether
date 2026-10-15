@@ -188,6 +188,26 @@ uint32_t mesh_config_frequency_hz(const mesh_config_t *cfg)
 
 /* ------------------------------------------------------------- parsing --- */
 
+void mesh_config_set_status(mesh_config_t *cfg, const char *text)
+{
+    if (cfg == NULL) return;
+    char *d = cfg->status;
+    d[0] = '\0';
+    if (text == NULL) return;
+    while (*text == ' ' || *text == '\t') text++;
+    size_t n = strlen(text);
+    if (n >= MESH_STATUS_MAX) {
+        /* Never inside a character: an emoji cut in half is not 80 bytes of
+         * status, it is 78 and a replacement glyph on somebody else's screen. */
+        n = MESH_STATUS_MAX - 1;
+        while (n && ((unsigned char)text[n] & 0xC0u) == 0x80u) n--;
+    }
+    memcpy(d, text, n);
+    d[n] = '\0';
+    mesh_text_sanitize(d);          /* one line in the file, one on the air */
+    while (n && d[n - 1] == ' ') d[--n] = '\0';
+}
+
 static void trim(char *s)
 {
     char *p = s;
@@ -300,6 +320,7 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "pkc_key"))   cfg->has_pkc_key = hex_in(val, cfg->pkc_private, 32);
         else if (key_is(key, "long"))      snprintf(cfg->long_name, sizeof cfg->long_name, "%s", val);
         else if (key_is(key, "short"))     snprintf(cfg->short_name, sizeof cfg->short_name, "%s", val);
+        else if (key_is(key, "status"))    mesh_config_set_status(cfg, val);
         else if (key_is(key, "preset"))    snprintf(cfg->preset, sizeof cfg->preset, "%s", val);
         else if (key_is(key, "slot"))      cfg->slot = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "freq_hz"))   cfg->override_freq_hz = (uint32_t)strtoul(val, NULL, 10);
@@ -373,6 +394,14 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
                      "ch%d.name = %s\nch%d.psk = %s\n",
                      i, c->name, i, c->psk_len ? b64 : "");
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
+        used += (size_t)n;
+    }
+
+    /* Only when there is one: an absent key is an empty status, and a file
+     * written before the key existed loads the same way. */
+    if (cfg->status[0]) {
+        n = snprintf(out + used, cap - used, "status = %s\n", cfg->status);
+        if (n < 0 || (size_t)n >= cap - used) return 0;
         used += (size_t)n;
     }
 
