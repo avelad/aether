@@ -910,6 +910,8 @@ the shared music card and scroll within that space when necessary. Landscape
 without a PIN keeps one full-width stack; with a PIN the keypad and its header
 occupy the right side. Without media, the original lock layout remains,
 including the separate landscape preview column without a PIN.
+With media and no PIN, the time and date remain stacked and centered in the
+free space above the previews and player, in either orientation.
 With a PIN only app names/counts appear, using 20px captions and
 non-actionable cards. An incorrect PIN shows a localized error until typing
 the next attempt.

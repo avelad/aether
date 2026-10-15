@@ -210,6 +210,7 @@ static void layout_without_media(bool wide, bool has_pin)
     lv_obj_set_style_max_height(s_notes_box, LV_COORD_MAX, 0);
     lv_obj_set_scrollable(s_notes_box, false);
     lv_obj_set_flex_flow(s_clock_row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_grow(s_clock_row, 0);
     lv_obj_set_style_pad_row(s_clock_row, 8, 0);
     lv_obj_set_flex_align(s_clock_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     int clock_h = has_pin ? aether_display_28.line_height : aether_display_48.line_height;
@@ -272,13 +273,17 @@ static void overlay_reflow_cb(lv_event_t *e)
 
     const int clock_h = has_pin ? aether_display_28.line_height : aether_display_48.line_height;
     const int date_h = has_pin ? aether_font_20.line_height : aether_font_26.line_height;
-    const int clock_block = wide ? clock_h : clock_h + date_h + (has_pin ? 4 : 10);
+    const int clock_gap = has_pin ? 4 : wide ? 8 : 10;
+    const int clock_block = wide && has_pin ? clock_h : clock_h + date_h + clock_gap;
     lv_obj_set_size(s_clock_row, w, clock_block);
-    lv_obj_set_flex_flow(s_clock_row, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_clock_row, wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+    /* Without a PIN the clock owns the free area above previews and music.
+     * Center its two lines there instead of leaving an empty spacer below. */
+    lv_obj_set_flex_grow(s_clock_row, has_pin ? 0 : 1);
+    lv_obj_set_flex_flow(s_clock_row, wide && has_pin ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_clock_row, wide && has_pin ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(s_clock_row, 24, 0);
-    lv_obj_set_style_pad_row(s_clock_row, has_pin ? 4 : 10, 0);
+    lv_obj_set_style_pad_row(s_clock_row, clock_gap, 0);
     lv_obj_set_style_text_font(s_date, has_pin ? &aether_font_20 : &aether_font_26, 0);
 
     const bool footer_row = wide && has_pin;
@@ -303,13 +308,12 @@ static void overlay_reflow_cb(lv_event_t *e)
      * block must never push the PIN keys or transport targets off the glass. */
     int music_h = music ? lv_obj_get_height(s_np_bar) : 0;
     int notes_h = head_h - clock_block - music_h - (split ? 0 : footer_h) - gap * (split ? 2 : 3);
-    if (!has_pin) notes_h -= gap; /* growing spacer has its own gap */
     lv_obj_set_style_pad_top(s_notes_box, 0, 0);
     lv_obj_set_style_max_height(s_notes_box, LV_MAX(64, notes_h), 0);
     lv_obj_set_scrollable(s_notes_box, true);
     lv_obj_set_scroll_dir(s_notes_box, LV_DIR_VER);
-    lv_obj_set_hidden(s_spacer, has_pin);
-    lv_obj_set_flex_grow(s_spacer, has_pin ? 0 : 1);
+    lv_obj_set_hidden(s_spacer, true);
+    lv_obj_set_flex_grow(s_spacer, 0);
 }
 
 /* THE PIN KEY, and why it is the COMFORTABLE number and not the floor.

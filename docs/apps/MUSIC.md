@@ -42,6 +42,8 @@ reduces only its grip's spare padding so all controls fit.
 The lock screen uses the full width without a PIN and keeps the keypad beside
 the card with a PIN. Notification cards scroll in the space left above the
 player, preserving access to the keypad and partial PIN through rotation.
+Without a PIN, the time and date are centered on separate lines in the free
+space above previews and the player, in both orientations.
 In landscape with media, the prompt and PIN dots sit directly above the
 112 px keypad; error feedback temporarily uses that whole header. Without
 media, both the lock screen and control center retain their original layout;
@@ -100,6 +102,10 @@ control center. All 12 are pixel-identical. Media tests check the original
 full-width 52 px slider rows above the card, immediate original-layout restore
 on Stop, the PIN header above its keypad and single-line error feedback in all
 six languages. Volume-key checks exercise the landscape media card as well.
+The no-PIN clock correction compares all 16 panel/orientation/media/PIN
+combinations with native captures: the 12 unaffected combinations remain
+pixel-identical. Clock-centering checks also cover notification previews/removal
+and live rotation while the player remains visible.
 The 2026-10-15 revision passes Music, lock and volume simulator suites on both
 panels. An additional `--test-ring` run fails its alarm-over-timer takeover;
 the unchanged `044a4dd` baseline reproduces the same failure, so that suite is

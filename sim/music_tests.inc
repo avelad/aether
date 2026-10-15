@@ -102,6 +102,26 @@ static bool music_sliders_above_card(lv_obj_t *surface)
            lv_obj_get_width(brightness) == lv_obj_get_width(card) && lv_obj_get_width(volume) == lv_obj_get_width(card) &&
            b.y2 < v.y1 && v.y2 < c.y1;
 }
+/* The no-PIN clock belongs at the center of the space above the next visible
+ * block, independently of whether that block is previews or the player. */
+static bool music_lock_clock_centered(lv_obj_t *surface)
+{
+    lv_obj_t *head = lv_obj_get_child(surface, 0);
+    lv_obj_t *row = lv_obj_get_child(head, 0);
+    lv_obj_t *clock = lv_obj_get_child(row, 0), *date = lv_obj_get_child(row, 1);
+    lv_obj_t *next = NULL;
+    for (unsigned i = 1; i < lv_obj_get_child_count(head) && !next; i++) {
+        lv_obj_t *child = lv_obj_get_child(head, i);
+        if (lv_obj_is_visible(child)) next = child;
+    }
+    if (!clock || !date || !next) return false;
+    lv_area_t c, d, n;
+    lv_obj_get_coords(clock, &c); lv_obj_get_coords(date, &d); lv_obj_get_coords(next, &n);
+    int w = lv_display_get_horizontal_resolution(NULL), h = lv_display_get_vertical_resolution(NULL);
+    int top = w > h ? 20 : 64, gap = w > h ? 8 : 24;
+    return abs(c.x1 + c.x2 - (w - 1)) <= 2 && abs(d.x1 + d.x2 - (w - 1)) <= 2 &&
+           d.y1 > c.y2 && abs(c.y1 + d.y2 - (top + n.y1 - gap - 1)) <= 2;
+}
 static void music_system_transport_test(bool wide)
 {
     /* Four ordered fixture songs: the first has no previous, the middle two
@@ -117,6 +137,7 @@ static void music_system_transport_test(bool wide)
         lv_obj_t *surface = lv_obj_get_child(lv_layer_top(), -1);
         gallery_check("system card has round controls and a small upper-right Stop", music_system_geometry(surface));
         if (!locked) gallery_check("original full-width sliders precede the music card", music_sliders_above_card(surface));
+        if (locked == 1) gallery_check("no-PIN clock/date are centered above notification previews", music_lock_clock_centered(surface));
         lv_obj_t *art = music_system_cover(surface);
         gallery_check("system card draws this song's known artwork at native size", music_cover_color(art, false) && lv_image_get_scale_x(art) == 256);
         if (locked == 2) {
@@ -183,11 +204,19 @@ static void music_system_transport_test(bool wide)
             os_ui_set_rotation_mode(wide ? 90 : 0); gallery_wait(200);
             gallery_check("rotation retains the partial PIN and circular media controls", lock_test_dots(surface) == 1 && lock_test_keys_visible() && music_system_geometry(surface));
         }
-        if (locked) os_lock_unlock(); else os_notify_close_shade();
         for (int i = 0; i < 3; i++) {
             char app[24]; snprintf(app, sizeof app, "music-test-%d", i);
             os_notify_drop_ref(app, "music");
         }
+        if (locked == 1) {
+            gallery_wait(1100);
+            gallery_check("removing previews centers the clock above the player", music_lock_clock_centered(surface));
+            gallery_shot(wide ? "music-lock-clear-wide" : "music-lock-clear");
+            os_ui_set_rotation_mode(wide ? 0 : 90); gallery_wait(200);
+            gallery_check("no-PIN clock stays centered after live rotation", music_lock_clock_centered(surface) && music_system_geometry(surface));
+            os_ui_set_rotation_mode(wide ? 90 : 0); gallery_wait(200);
+        }
+        if (locked) os_lock_unlock(); else os_notify_close_shade();
         os_lock_set_pin("");
         gallery_wait(50);
     }
