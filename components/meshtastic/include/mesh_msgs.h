@@ -42,6 +42,23 @@ typedef enum {
 /* Which thread a message belongs to. A channel message is keyed by its slot; a
  * direct message by the OTHER node, whichever direction it went, so a
  * conversation reads as one thread rather than two half-threads. */
+/* DETECTION_SENSOR_APP (port 10) is TEXT, not a protobuf: the firmware's
+ * DetectionSensorModule sends "<name> detected" when its pin triggers and
+ * "<name> state: 0|1" as a heartbeat on a timer, a BEL appended to the first
+ * when send_bell is set. The two are worth telling apart: an event is news, a
+ * heartbeat is a sensor saying it is still alive, and a heartbeat every few
+ * minutes that counted as unread would bury the event it is guarding. */
+typedef enum {
+    MESH_SENSOR_NONE = 0,   /* an ordinary message */
+    MESH_SENSOR_EVENT,      /* "Motion detected", or anything not a heartbeat */
+    MESH_SENSOR_STATE,      /* "Motion state: 1" -- stored, never unread */
+} mesh_sensor_t;
+
+/* Which of the two a sensor's text is. A heartbeat is " state: " and digits at
+ * the end; everything else -- "detected" or a firmware's own wording -- is an
+ * event. `*state` gets the number when it is a heartbeat and is not NULL. */
+mesh_sensor_t mesh_sensor_classify(const char *text, int *state);
+
 typedef struct {
     bool     dm;
     uint8_t  channel;   /* when !dm */
@@ -67,6 +84,7 @@ typedef struct {
      * carries an ASCII BEL, which is how stock nodes ring their alert bell. The
      * BEL itself is not kept in `text`. */
     bool             alert;
+    uint8_t          sensor;    /* mesh_sensor_t: from a detection sensor */
     char             text[MESH_TEXT_MAX];
 } mesh_hist_t;
 /* Named for the history rather than for a message: mesh_msg.h already has

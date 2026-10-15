@@ -1903,6 +1903,65 @@ static void mesh_test_keyboard_nav(void)
     unsetenv("AETHER_KEYBOARD");
 }
 
+/* DETECTION_SENSOR_APP (port 10): the firmware's own texts, verbatim from
+ * DetectionSensorModule.cpp -- "%s detected", "%s state: %i", a BEL appended
+ * when send_bell is set. */
+static void mesh_test_sensors(void)
+{
+    const uint32_t us = 0x10203040u, pir = 0x0b0b0b0bu;
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, us);
+    step("sensors: config saved", mesh_config_save(&cfg));
+    os_radio_set(OS_RADIO_MESH, true);
+    svc_mesh_start();
+    for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
+    step("sensors: radio running", svc_mesh_running());
+    if (!svc_mesh_running()) return;
+    mesh_msgs_clear();
+    const mesh_conv_t ch0 = {.channel = 0};
+    svc_mesh_alert_set_muted(&ch0, false);
+    os_app_home(); settle(30);
+    mesh_test_rx_text(&cfg.channels[0], pir, 0x5e500001u, MESH_PORT_DETECTION_SENSOR, "Puerta state: 0");
+    mesh_nodedb_set_user(pir, "Puerta cabaña", "PIR3", 0);
+    settle(60);
+    const int notes_before = os_notify_count();
+    const mesh_hist_t *m = mesh_msgs_find(&ch0, 0x5e500001u);
+    step("sensors: a heartbeat is filed as one, and is not unread",
+         m && m->sensor == MESH_SENSOR_STATE && mesh_msgs_unread(&ch0) == 0);
+
+    mesh_test_rx_text(&cfg.channels[0], pir, 0x5e500002u, MESH_PORT_DETECTION_SENSOR, "Puerta detected");
+    settle(60);
+    m = mesh_msgs_find(&ch0, 0x5e500002u);
+    step("sensors: an event is filed, unread, and notifies",
+         m && m->sensor == MESH_SENSOR_EVENT && !m->alert && mesh_msgs_unread(&ch0) == 1 &&
+         os_notify_count() > notes_before);
+
+    os_app_open("meshtastic"); settle(120);
+    step("sensors: nodes opens", click_visible("Nodes"));
+    settle(80);
+    step("sensors: the row says what it last detected",
+         mesh_test_has_prefix(lv_screen_active(), "Puerta detected · "));
+    step("sensors: the detail opens", click_text("Puerta cabaña"));
+    settle(60);
+    char sub[96];
+    snprintf(sub, sizeof sub, "%s · 1 events in 24 h", "Clear now");
+    step("sensors: the detail has the sensor card",
+         find_visible(lv_screen_active(), "Sensor") != NULL &&
+         find_visible(lv_screen_active(), "Puerta detected") != NULL &&
+         find_visible(lv_screen_active(), sub) != NULL);
+    test_shot("sensor_detail");
+    os_app_home(); settle(30);
+
+    mesh_test_rx_text(&cfg.channels[0], pir, 0x5e500003u, MESH_PORT_DETECTION_SENSOR, "Puerta detected\a");
+    settle(60);
+    m = mesh_msgs_find(&ch0, 0x5e500003u);
+    step("sensors: with a BEL it is an alert event, without the BEL",
+         m && m->alert && m->sensor == MESH_SENSOR_EVENT && !strcmp(m->text, "Puerta detected") &&
+         os_ring_active(OS_RING_MESH));
+    if (os_ring_active(OS_RING_MESH)) { click_text("Silence"); settle(40); }
+    os_app_home(); settle(30);
+}
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -2066,6 +2125,7 @@ static int run_meshtastic_test(void)
     mesh_test_waypoint_dynamic_ui();
     mesh_test_keyboard_nav();
     mesh_test_alerts();
+    mesh_test_sensors();
     printf("meshtastic: %d failures\n", s_story_fail);
     return s_story_fail ? 1 : 0;
 }

@@ -253,6 +253,21 @@ void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
      * seeing a badge that is too big. */
 }
 
+mesh_sensor_t mesh_sensor_classify(const char *text, int *state)
+{
+    if (text == NULL) return MESH_SENSOR_EVENT;
+    const size_t n = strlen(text);
+    size_t d = n;
+    while (d > 0 && text[d - 1] >= '0' && text[d - 1] <= '9') d--;
+    static const char tag[] = " state: ";
+    const size_t tl = sizeof tag - 1;
+    if (d < n && n - d <= 6 && d >= tl && memcmp(text + d - tl, tag, tl) == 0) {
+        if (state) *state = atoi(text + d);
+        return MESH_SENSOR_STATE;
+    }
+    return MESH_SENSOR_EVENT;
+}
+
 int mesh_msgs_unread(const mesh_conv_t *conv)
 {
     if (conv == NULL) return 0;
@@ -268,7 +283,8 @@ int mesh_msgs_unread(const mesh_conv_t *conv)
     bool after_id = !marker_present;
     int n = 0;
     for (int i = 0; i < s_count; i++) {
-        if (s_msgs[i].state != MESH_MSG_RECEIVED || s_msgs[i].reaction) continue;
+        if (s_msgs[i].state != MESH_MSG_RECEIVED || s_msgs[i].reaction ||
+            s_msgs[i].sensor == MESH_SENSOR_STATE) continue;
         if (!mesh_conv_same(&s_msgs[i].conv, conv)) continue;
         if (marker_present && !after_id) {
             if (s_msgs[i].id == last_id) after_id = true;
@@ -366,10 +382,15 @@ size_t mesh_msgs_format(char *out, size_t cap)
         char al[8] = "";
         if (m->alert || !strncmp(m->text, "al:", 3))
             snprintf(al, sizeof al, "al:%u ", m->alert ? 1u : 0u);
-        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s%s\n",
+        /* "sn:1|2" marks a detection sensor's message, after the alert; the
+         * same guard applies, as "sn:0". */
+        char sn[8] = "";
+        if (m->sensor || !strncmp(m->text, "sn:", 3))
+            snprintf(sn, sizeof sn, "sn:%u ", (unsigned)m->sensor);
+        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s%s%s\n",
                      (unsigned)m->id, conv, (unsigned)m->from,
                      (unsigned)m->time_s, (int)m->state, m->tries,
-                     (int)m->hops, meta, wp, al, esc);
+                     (int)m->hops, meta, wp, al, sn, esc);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }
@@ -456,8 +477,17 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
             }
             unsigned alert = 0;
             meta_len = 0;
-            if (sscanf(body, "al:%u %n", &alert, &meta_len) == 1 && meta_len > 0 && alert <= 1) {
+            const bool had_alert_token =
+                sscanf(body, "al:%u %n", &alert, &meta_len) == 1 && meta_len > 0 && alert <= 1;
+            if (had_alert_token) {
                 m->alert = alert != 0;
+                body += meta_len;
+            }
+            unsigned sensor = 0;
+            meta_len = 0;
+            if (sscanf(body, "sn:%u %n", &sensor, &meta_len) == 1 && meta_len > 0 &&
+                sensor <= MESH_SENSOR_STATE) {
+                m->sensor = (uint8_t)sensor;
                 body += meta_len;
             }
             unescape(body, m->text, sizeof m->text);

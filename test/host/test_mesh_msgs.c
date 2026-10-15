@@ -315,10 +315,55 @@ static void test_alert_mark(void)
           "text that looks like the token stays text");
 }
 
+/* Detection sensors. The texts are the firmware's own formats, verbatim from
+ * DetectionSensorModule.cpp: "%s detected" and "%s state: %i". */
+static void test_sensor(void)
+{
+    printf("msgs: a sensor's events and heartbeats\n");
+    int v = -1;
+    CHECK(mesh_sensor_classify("Motion detected", &v) == MESH_SENSOR_EVENT && v == -1,
+          "an event");
+    CHECK(mesh_sensor_classify("Motion state: 1", &v) == MESH_SENSOR_STATE && v == 1,
+          "a heartbeat, active");
+    CHECK(mesh_sensor_classify("Puerta cabaña state: 0", &v) == MESH_SENSOR_STATE && v == 0,
+          "a heartbeat, clear, with a UTF-8 name");
+    CHECK(mesh_sensor_classify("state: 1", NULL) == MESH_SENSOR_EVENT,
+          "no name is not the firmware's heartbeat");
+    CHECK(mesh_sensor_classify("Motion state: on", NULL) == MESH_SENSOR_EVENT &&
+          mesh_sensor_classify("", NULL) == MESH_SENSOR_EVENT &&
+          mesh_sensor_classify(NULL, NULL) == MESH_SENSOR_EVENT,
+          "anything else is an event");
+
+    mesh_msgs_clear();
+    mesh_hist_t *e = mesh_msgs_add_rx(&CH0, 0x22222222u, 0xC001u, 4000, 0, "Motion detected");
+    mesh_hist_t *h = mesh_msgs_add_rx(&CH0, 0x22222222u, 0xC002u, 4001, 0, "Motion state: 0");
+    CHECK(e && h, "add");
+    e->sensor = MESH_SENSOR_EVENT;
+    h->sensor = MESH_SENSOR_STATE;
+    CHECK(mesh_msgs_unread(&CH0) == 1, "a heartbeat is never unread, got %d",
+          mesh_msgs_unread(&CH0));
+    static char text[4096];
+    CHECK(mesh_msgs_format(text, sizeof text) > 0, "format");
+    CHECK(strstr(text, "0000c001 c0 22222222 4000 0 0 0 sn:1 Motion detected\n") &&
+          strstr(text, "0000c002 c0 22222222 4001 0 0 0 sn:2 Motion state: 0\n"),
+          "the sensor lines, got \"%s\"", text);
+    CHECK(mesh_msgs_parse("0000c003 c0 22222222 4002 0 0 0 al:1 sn:1 Motion detected\n", NULL) == 1 &&
+          mesh_msgs_at(0)->alert && mesh_msgs_at(0)->sensor == MESH_SENSOR_EVENT &&
+          !strcmp(mesh_msgs_at(0)->text, "Motion detected"), "an alerting event loads");
+
+    mesh_msgs_clear();
+    mesh_msgs_add_rx(&CH0, 0x22222222u, 0xC004u, 4003, 0, "sn:2 not a sensor");
+    CHECK(mesh_msgs_format(text, sizeof text) > 0, "format imitation");
+    CHECK(mesh_msgs_parse(text, NULL) == 1 && mesh_msgs_at(0)->sensor == MESH_SENSOR_NONE &&
+          !strcmp(mesh_msgs_at(0)->text, "sn:2 not a sensor"),
+          "text that looks like the token stays text");
+}
+
 int main(void)
 {
     printf("mesh_msgs: the history and its acknowledgements\n");
     test_alert_mark();
+    test_sensor();
     test_ack_states();
     test_shared_waypoint_link();
     test_ack_only_ours();

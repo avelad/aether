@@ -330,6 +330,10 @@ static void hops_text(char *out, size_t cap, int hops)
 #define C_MINE_TXT 0xd6d0ff   /* clock and ticks on them */
 #define C_OK       0x46c46e
 #define C_WARN     0xe5a03a
+/* A detection sensor's mark: Material's "radar" (U+F04E), already in the icon
+ * fonts as the Remote ID app's symbol, rather than a font regeneration for one
+ * more glyph that would read the same. */
+#define SYM_SENSOR AETHER_SYM_REMOTEID
 #define C_BAD      0xf0605d
 #define C_WARN_DIM 0x3a2a10
 #define C_BAD_DIM  0x3a1618
@@ -1181,6 +1185,24 @@ static lv_obj_t *bubble(lv_obj_t *root, const mesh_hist_t *m)
         glyph(tag, AETHER_SYM_WARNING, &aether_icons_20, col);
         text(tag, M(M_ALERT), &aether_font_20, col);
     }
+    /* A SENSOR, NOT A PERSON: the radar mark and the word above the text, in
+     * amber with an amber edge for an event. A heartbeat ("state: 0") is the
+     * sensor saying it is alive -- drawn quiet, because it is not news. */
+    const bool heartbeat = m->sensor == MESH_SENSOR_STATE;
+    if (m->sensor) {
+        if (!m->alert && !heartbeat) {
+            lv_obj_set_style_border_color(b, lv_color_hex(C_WARN), LV_PART_MAIN);
+            lv_obj_set_style_border_width(b, 2, LV_PART_MAIN);
+        }
+        lv_obj_t *tag = box(b);
+        lv_obj_set_size(tag, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(tag, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(tag, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(tag, 6, LV_PART_MAIN);
+        const uint32_t col = heartbeat ? C_T3 : C_WARN;
+        glyph(tag, SYM_SENSOR, &aether_icons_20, col);
+        text(tag, M(M_SENSOR), &aether_font_20, col);
+    }
 
     /* WHO, IN THEIR COLOUR, AND ONLY WHEN IT CHANGES. On a channel the sender
      * heads the bubble; a run of messages from one node a moment apart shows it
@@ -1213,7 +1235,8 @@ static lv_obj_t *bubble(lv_obj_t *root, const mesh_hist_t *m)
         lv_label_set_long_mode(q, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_max_width(q, inner, LV_PART_MAIN);
     }
-    lv_obj_t *t = text(b, m->text, &aether_font_26, mine ? 0xffffff : C_T1);
+    lv_obj_t *t = text(b, m->text, heartbeat ? &aether_font_20 : &aether_font_26,
+                       mine ? 0xffffff : heartbeat ? C_T2 : C_T1);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_max_width(t, inner, LV_PART_MAIN);
 
@@ -1676,7 +1699,8 @@ static void tl_build(void)
         s_tl[n++] = (tl_entry_t){
             .id = m->id, .from = m->from, .when = m->time_s, .sig = msg_sig(m, now),
             .at = (int16_t)i, .wp = false,
-            .received = (m->state == MESH_MSG_RECEIVED && !m->reaction)};
+            .received = (m->state == MESH_MSG_RECEIVED && !m->reaction &&
+                         m->sensor != MESH_SENSOR_STATE)};
     }
     for (; wi < wn && n < TL_MAX; wi++) {
         const mesh_wp_t *w = mesh_wps_find(wids[wi]);
@@ -3659,6 +3683,39 @@ static lv_obj_t *signal_bars(lv_obj_t *parent, int level)
     return b;
 }
 
+/* WHAT A DETECTION SENSOR HAS SAID, from the message store rather than a copy
+ * in the node table: the store already keeps every one, across reboots, and a
+ * second record of the same events could only disagree with it. Newest first;
+ * a scan of at most MESH_MSGS_MAX for each row drawn. */
+typedef struct {
+    bool               any;           /* this node has sent a sensor message */
+    const mesh_hist_t *event;         /* the newest event, or NULL */
+    bool               has_state;
+    int                state;         /* the newest heartbeat's value */
+    int                events_24h;
+} sensor_sum_t;
+
+static void sensor_summary(uint32_t num, sensor_sum_t *out)
+{
+    memset(out, 0, sizeof *out);
+    const uint32_t now = now_s();
+    for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (!m || m->from != num || !m->sensor) continue;
+        out->any = true;
+        if (m->sensor == MESH_SENSOR_STATE) {
+            int v = 0;
+            if (!out->has_state && mesh_sensor_classify(m->text, &v) == MESH_SENSOR_STATE) {
+                out->has_state = true;
+                out->state = v;
+            }
+            continue;
+        }
+        if (!out->event) out->event = m;
+        if (m->time_s && m->time_s <= now && now - m->time_s < 86400u) out->events_24h++;
+    }
+}
+
 static void node_detail_create(lv_obj_t *root)
 {
     s_detail_root = root;
@@ -3773,6 +3830,46 @@ static void node_detail_create(lv_obj_t *root)
         lv_obj_t *sv = text(t, n->status, &aether_font_26, C_T1);
         lv_label_set_long_mode(sv, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(sv, LV_PCT(100));
+    }
+
+    /* --- what its sensor has said ------------------------------------------ */
+    sensor_sum_t ss;
+    sensor_summary(n->num, &ss);
+    if (ss.any) {
+        lv_obj_t *t = box(colB);
+        lv_obj_set_size(t, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(t, lv_color_hex(c_s1()), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(t, 24, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(t, 20, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(t, 14, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(t, 6, LV_PART_MAIN);
+        lv_obj_set_flex_flow(t, LV_FLEX_FLOW_COLUMN);
+        lv_obj_t *head = box(t);
+        lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(head, 8, LV_PART_MAIN);
+        glyph(head, SYM_SENSOR, &aether_icons_20, C_WARN);
+        lv_obj_t *k = text(head, M(M_SENSOR), &aether_font_20, C_T3);
+        lv_obj_set_flex_grow(k, 1);
+        if (ss.event && ss.event->time_s && ss.event->time_s <= now_s()) {
+            char when[32];
+            svc_mesh_fmt_age(when, sizeof when, now_s() - ss.event->time_s);
+            text(head, when, &aether_font_20, C_T3);
+        }
+        lv_obj_t *sv = text(t, ss.event ? ss.event->text : M(M_SENSOR_NONE),
+                            &aether_font_26, ss.event ? C_T1 : C_T2);
+        lv_label_set_long_mode(sv, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(sv, LV_PCT(100));
+        char sub[96], cnt[48];
+        snprintf(cnt, sizeof cnt, M(M_SENSOR_EVENTS), ss.events_24h);
+        if (ss.has_state)
+            snprintf(sub, sizeof sub, "%s · %s",
+                     ss.state ? M(M_SENSOR_NOW_ON) : M(M_SENSOR_NOW_OFF), cnt);
+        else
+            snprintf(sub, sizeof sub, "%s", cnt);
+        text(t, sub, &aether_font_20, ss.has_state && ss.state ? C_WARN : C_T2);
     }
 
     /* --- what we know ------------------------------------------------------ */
@@ -4254,14 +4351,14 @@ static void rebuild_index(void)
  * the Notes glyph in a quiet colour and the sentence in the ordinary one --
  * never tinted, because it is their words and not our verdict. One line here,
  * because the list is virtual at a fixed pitch. */
-static void status_line(lv_obj_t *parent, const char *status)
+static void status_line(lv_obj_t *parent, const char *sym, uint32_t sym_col, const char *status)
 {
     lv_obj_t *r = box(parent);
     lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(r, 8, LV_PART_MAIN);
-    glyph(r, AETHER_SYM_NOTES, &aether_icons_20, C_T3);
+    glyph(r, sym, &aether_icons_20, sym_col);
     lv_obj_t *t = text(r, status, &aether_font_20, C_T1);
     lv_obj_set_width(t, 0);
     lv_obj_set_flex_grow(t, 1);
@@ -4309,6 +4406,9 @@ static void node_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_style_max_width(name, LV_PCT(88), LV_PART_MAIN);
     /* One mark for a favourite, the same star as the detail and the filter. */
     if (n->favourite) glyph(nr, AETHER_SYM_STAR, &aether_icons_20, C_WARN);
+    sensor_sum_t ss;
+    sensor_summary(n->num, &ss);
+    if (ss.any) glyph(nr, SYM_SENSOR, &aether_icons_20, C_WARN);
 
     /* Wide enough for the worst case the compiler can prove: -Werror=format-
      * truncation is right to insist rather than let a line silently lose its end. */
@@ -4326,7 +4426,16 @@ static void node_row(lv_obj_t *parent, int index, void *user)
         snprintf(sub, sizeof sub, "%s · %s", hops, seen);
     lv_obj_t *meta = line(mid, sub, C_T2);
     lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
-    if (n->status[0]) status_line(mid, n->status);
+    /* Their own words first; a sensor that publishes none says what it last
+     * detected, and when. */
+    if (n->status[0]) {
+        status_line(mid, AETHER_SYM_NOTES, C_T3, n->status);
+    } else if (ss.event) {
+        char ev[MESH_TEXT_MAX + 24], when[16];
+        ago(when, sizeof when, ss.event->time_s, now_s());
+        snprintf(ev, sizeof ev, "%s · %s", ss.event->text, when);
+        status_line(mid, SYM_SENSOR, C_WARN, ev);
+    }
 
     /* Sideways there is room for the battery as its own column. */
     if (screen_wide() && n->has_battery) {

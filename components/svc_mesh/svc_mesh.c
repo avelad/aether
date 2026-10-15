@@ -495,6 +495,7 @@ static void refresh_notes(bool interrupt)
         /* Muted, on screen in front of somebody reading it, or an alert --
          * which has its own ringing screen and its own notice. */
         if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert ||
+            m->sensor == MESH_SENSOR_STATE ||
             svc_mesh_alert_muted(&m->conv) || being_viewed(&m->conv)) continue;
         bool seen = false;
         for (int j = 0; j < count; j++)
@@ -540,7 +541,8 @@ static void refresh_notes(bool interrupt)
     int shown = 0;
     for (int i = mesh_msgs_count() - 1; i >= 0 && shown < 3; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert) continue;
+        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert ||
+            m->sensor == MESH_SENSOR_STATE) continue;
         for (int j = 0; j < count; j++) {
             if (!mesh_conv_same(&convs[j].conv, &m->conv)) continue;
             if (convs[j].seen++ >= convs[j].unread) break;
@@ -1138,6 +1140,50 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             refresh_notes(!reaction);
             ESP_LOGD(TAG, "   %s from !%08x%s: \"%s\"", alert ? "alert" : "text",
                      (unsigned)h.from, dm ? " (direct)" : "", text);
+            break;
+        }
+        case MESH_PORT_DETECTION_SENSOR: {
+            /* A DETECTION SENSOR: text, from the firmware's DetectionSensorModule
+             * -- "Motion detected", or "Motion state: 1" as a heartbeat. Filed in
+             * its conversation as the apps do, marked so the thread can show it
+             * as a sensor's and not a person's. An event notifies like a
+             * message, and rings as an alert when the sensor sends a BEL; a
+             * heartbeat is stored and nothing more, or a sensor reporting every
+             * few minutes would keep the conversation permanently unread. The
+             * sender refuses to transmit on the public default channel, so these
+             * only ever come over a private one. */
+            char text[MESH_TEXT_MAX];
+            size_t n = msg.data.payload_len;
+            if (n >= sizeof text) n = sizeof text - 1;
+            memcpy(text, msg.data.payload, n);
+            text[n] = '\0';
+            bool bell = false;
+            size_t k = 0;
+            for (size_t i = 0; text[i]; i++) {
+                if (text[i] == '\a') { bell = true; continue; }
+                text[k++] = text[i];
+            }
+            text[k] = '\0';
+            const mesh_sensor_t kind = mesh_sensor_classify(text, NULL);
+            const bool dm = (h.to != MESH_NODE_BROADCAST);
+            if (dm && h.to != s_node_num) break;
+            mesh_conv_t conv = {
+                .dm = dm,
+                .channel = dm ? 0 : (uint8_t)(msg.channel < 0 ? 0 : msg.channel),
+                .node = dm ? h.from : 0,
+            };
+            mesh_hist_t *m = mesh_msgs_add_rx_ref(&conv, h.from, h.id, now_s, hops, text, 0, false);
+            if (m) {
+                m->sensor = (uint8_t)kind;
+                if (bell && kind == MESH_SENSOR_EVENT) {
+                    m->alert = true;
+                    alert_raise(m);
+                }
+            }
+            request_unknown_sender(h.from);
+            refresh_notes(kind == MESH_SENSOR_EVENT);
+            ESP_LOGD(TAG, "   sensor %s from !%08x: \"%s\"",
+                     kind == MESH_SENSOR_STATE ? "state" : "event", (unsigned)h.from, text);
             break;
         }
         case MESH_PORT_ROUTING: {

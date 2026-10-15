@@ -110,6 +110,7 @@ typedef enum {
     MESH_PORT_NODEINFO      = 4,
     MESH_PORT_ROUTING       = 5,
     MESH_PORT_WAYPOINT      = 8,
+    MESH_PORT_DETECTION_SENSOR = 10,
     MESH_PORT_ALERT         = 11,
     MESH_PORT_NODE_STATUS   = 36,
     MESH_PORT_TELEMETRY     = 67,

@@ -717,6 +717,38 @@ status through the radio path into the list (one line, scrolling) and the
 detail, ours sent on a change and cleared with an empty one, both panels and
 both orientations; V1 compile. Not yet on the air against a stock node.
 
+### 4.6 Detection sensors
+
+A node with a PIR, a reed switch or a radar on a pin runs the firmware's
+`DetectionSensorModule` and sends **text** on `DETECTION_SENSOR_APP` (port 10):
+`"<name> detected"` when the pin triggers and `"<name> state: 0|1"` as a
+heartbeat on a timer, with an ASCII BEL appended to the first when `send_bell`
+is set. The sender refuses to transmit on the public default channel, so these
+arrive only over a private one. Android files them as text, iOS as text with a
+sensor badge plus a per-node log and chart, the T-Deck's screens as text.
+
+Here they are filed in their conversation as text, marked (`sn:1` an event,
+`sn:2` a heartbeat, in `messages.txt`), and drawn as a sensor's: the radar mark
+and "Sensor" above the text, with an amber edge for an event and quietly for a
+heartbeat. **An event** counts as unread and notifies like a message; with a
+BEL it is a critical alert (§4.4). **A heartbeat** is stored and nothing more —
+not unread, no notification, and not counted when the thread places its "New
+messages" divider — or a sensor reporting every few minutes would keep its
+conversation permanently unread and bury the event it guards.
+
+The node list marks a sensor with the radar beside its name and, when the node
+publishes no status (§4.5), says what it last detected and when. The node
+detail has a Sensor card: the last event, how long ago, whether the latest
+heartbeat says it is triggered now, and the events in the last 24 hours. All of
+it is derived from the message store rather than kept twice, so it survives a
+reboot with the history. The radar glyph is the one the icon fonts already
+carry (U+F04E, Remote ID's), not a regenerated font.
+
+Checked: the classifier and the store tokens against the firmware's own texts
+(host); in the simulator, a heartbeat, an event and a BEL event through the
+radio path — unread, notification, ring, the row and the detail card — and the
+thread on both panels; V1 compile. Not yet from a real sensor on the air.
+
 ### v2 features
 
 - **PKC direct messages.** X25519 + AES-CCM;
@@ -886,6 +918,7 @@ receives channel traffic and answers requests addressed to itself.
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 features) |
 | `NODE_STATUS_APP` (36) | Received into the node list (§4.5); ours sent on the primary channel on a change, two minutes after the radio comes up and every 12 h, and an empty one when cleared |
+| `DETECTION_SENSOR_APP` (10) | Received (§4.6): filed in its conversation as a sensor's message; an event notifies, and rings as an alert with a BEL; a heartbeat is stored, never unread. Never sent |
 | `ALERT_APP` (11) | A critical alert (§4.4): received on port 11 or as text carrying an ASCII BEL, filed marked, and rung full screen; sent on port 11 with a BEL appended |
 | `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |
 | Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
@@ -1001,7 +1034,8 @@ the local node.
   section 2 describes it; it is not v1 or v2.
 - **Store & forward** — belongs to a mains-powered router, not a handheld.
 - **Range test** — floods the channel by design.
-- **Neighbour info**, **detection sensor**, **audio/codec2**.
+- **Neighbour info**, **audio/codec2**. (The detection sensor was here; since
+  2026-10-15 its messages are received, §4.6. We have no sensor pin to send.)
 - **Canned messages** and **ignored nodes** — decided (2026-09-30): not wanted.
 - **Compressed text** (port 7, Unishox2) — decided (2026-09-30): not wanted.
   Stock firmware neither sends nor decompresses it (both paths are commented
