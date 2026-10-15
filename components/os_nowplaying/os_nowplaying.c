@@ -75,15 +75,24 @@ void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void))
     s_toggle = toggle;
 }
 
+static void step_available(lv_obj_t *button, bool available)
+{
+    /* Retain the hit target: clearing CLICKABLE would let a disabled tap
+     * open the bar underneath. LVGL suppresses input for a disabled object. */
+    if (available) lv_obj_remove_state(button, LV_STATE_DISABLED);
+    else lv_obj_add_state(button, LV_STATE_DISABLED);
+    lv_obj_set_style_opa(button, available ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
+}
+
 void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void))
 {
     s_prev = prev;
     s_next = next;
-    /* Existing bars survive track changes. Update their visibility without
+    /* Existing bars survive track changes. Update their availability without
      * rebuilding either the bar or its parent screen. */
     for (step_binding_t *b = s_steps; b; b = b->next) {
-        lv_obj_set_hidden(b->prev, prev == NULL);
-        lv_obj_set_hidden(b->forward, next == NULL);
+        step_available(b->prev, prev != NULL);
+        step_available(b->forward, next != NULL);
     }
 }
 
@@ -390,7 +399,7 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     step_binding_t *steps = with_steps ? calloc(1, sizeof *steps) : NULL;
     if (steps) {
         steps->prev = step_button(bar, LV_SYMBOL_PREV, prev_cb);
-        lv_obj_set_hidden(steps->prev, s_prev == NULL);
+        step_available(steps->prev, s_prev != NULL);
     }
 
     if (s_toggle != NULL) {
@@ -412,7 +421,7 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
 
     if (steps) {
         steps->forward = step_button(bar, LV_SYMBOL_NEXT, next_cb);
-        lv_obj_set_hidden(steps->forward, s_next == NULL);
+        step_available(steps->forward, s_next != NULL);
         steps->next = s_steps;
         s_steps = steps;
         lv_obj_add_event_cb(bar, steps_gone, LV_EVENT_DELETE, steps);

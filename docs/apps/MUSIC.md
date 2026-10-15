@@ -26,8 +26,12 @@ returns to the catalog and removes its bottom mini-player. That mini-player has
 its own cover, title/artist and play/pause; tapping its text opens the player.
 Seek, shuffle and repeat remain directly accessible. System volume stays in
 the control center. There is no file-information or containing-folder menu.
-The lock-screen and control-center bars hide unavailable Previous/Next actions
-and update in place when the queue advances or its repeat mode changes.
+The lock-screen and control-center bars keep unavailable Previous/Next actions
+visible, dimmed and disabled, preserving transport positions. They update in
+place when the queue advances or its repeat mode changes. A disabled tap does
+not change the song or open Music.
+Player and mini-player titles/artists reuse Home's circular-scroll helper:
+text that fits remains still; overflowing text scrolls after the same pause.
 
 ## Work and allocation ownership
 

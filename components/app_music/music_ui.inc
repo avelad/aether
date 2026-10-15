@@ -518,6 +518,7 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_bg_color(s_art_box,lv_color_hex(MUSIC_SURFACE),0); lv_obj_set_style_radius(s_art_box,20,0); lv_obj_set_style_clip_corner(s_art_box,true,0);
     s_art_note=text_label(s_art_box,LV_SYMBOL_AUDIO,&aether_font_32,0x8e818a); s_art_img=lv_image_create(s_art_box); lv_obj_set_hidden(s_art_img,true);
     s_meta=flat_box(root); s_title=text_label(s_meta,"",&aether_font_32,0xf6eee9); s_artist=text_label(s_meta,"",&aether_font_26,0xb6a8b0);
+    os_ui_label_scroll_circular(s_title); os_ui_label_scroll_circular(s_artist);
     s_progress=flat_box(root); lv_obj_set_gesture_bubble(s_progress,false);
     s_bar=lv_slider_create(s_progress); lv_slider_set_range(s_bar,0,1000); lv_obj_set_gesture_bubble(s_bar,false);
     lv_obj_add_event_cb(s_bar,bar_cb,LV_EVENT_RELEASED,NULL); os_touch_reach(s_bar,200,6);
@@ -668,6 +669,7 @@ static void browser_update(void)
         lv_obj_t *col=flat_box(s_mini); lv_obj_set_height(col,72); lv_obj_set_flex_grow(col,1);
         s_mini_title=text_label(col,disp_title(&t),&aether_font_26,0xf6eee9); lv_obj_set_width(s_mini_title,LV_PCT(100));
         s_mini_artist=text_label(col,t.artist[0]?t.artist:T(M_UNKNOWN),&aether_font_20,0xb6a8b0);
+        os_ui_label_scroll_circular(s_mini_title); os_ui_label_scroll_circular(s_mini_artist);
         lv_obj_set_width(s_mini_artist,LV_PCT(100)); lv_obj_set_y(s_mini_artist,40);
         s_mini_play=round_btn(s_mini,LV_SYMBOL_PAUSE,96,0x513b36,playpause_cb);
         s_mini_track=ti; s_mini_generation=s_pl_generation; browser_layout();
