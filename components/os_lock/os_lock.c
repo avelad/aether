@@ -704,7 +704,12 @@ static void show(void)
         lv_obj_set_style_pad_bottom(hint, 32, LV_PART_MAIN);
     }
     lv_obj_add_event_cb(s_overlay, overlay_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
-    if (s_np_bar) lv_obj_add_event_cb(s_np_bar, overlay_reflow_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    if (s_np_bar) {
+        lv_obj_add_event_cb(s_np_bar, overlay_reflow_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        /* Rotation changes the card height after the overlay's first reflow.
+         * Re-budget previews once that height is applied to the child. */
+        lv_obj_add_event_cb(s_np_bar, overlay_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    }
     overlay_reflow_cb(NULL);
 
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
