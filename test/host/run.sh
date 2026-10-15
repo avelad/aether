@@ -2,6 +2,7 @@
 # Host tests — no ESP-IDF, no board. Run: ./test/host/run.sh
 set -e
 cd "$(dirname "$0")/../.."
+bash test/host/run_file_ops.sh
 bash test/host/run_volume_policy.sh
 bash test/host/run_air_net.sh
 cc -std=c11 -Wall -Wextra -Werror -O1 \

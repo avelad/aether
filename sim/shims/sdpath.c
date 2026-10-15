@@ -8,6 +8,9 @@
 #undef remove
 #undef rename
 #undef rmdir
+#undef open
+#undef lstat
+#undef renamex_np
 
 #define SIM_PATH_IMPL 1
 #include "sdpath.h"
@@ -15,6 +18,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdarg.h>
+#include <errno.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 
 #define SD_ON_DEVICE "/sdcard"
 #define STORE_ON_DEVICE "/store"      /* the internal LittleFS partition */
@@ -56,6 +64,27 @@ int   sim_stat(const char *p, struct stat *st) { return stat(sim_path(p), st); }
 int   sim_mkdir(const char *p, mode_t m) { return mkdir(sim_path(p), m); }
 int   sim_remove(const char *p) { return remove(sim_path(p)); }
 int   sim_rmdir(const char *p) { return rmdir(sim_path(p)); }
+int   sim_lstat(const char *p, struct stat *st) { return lstat(sim_path(p), st); }
+int sim_open(const char *p, int flags, ...)
+{
+    mode_t mode = 0;
+    if (flags & O_CREAT) {
+        va_list args; va_start(args, flags); mode = (mode_t)va_arg(args, int); va_end(args);
+    }
+    return open(sim_path(p), flags, mode);
+}
+int sim_rename_noreplace(const char *a, const char *b)
+{
+    char from[512];
+    snprintf(from, sizeof from, "%s", sim_path(a));
+#ifdef __APPLE__
+    return renamex_np(from, sim_path(b), RENAME_EXCL);
+#elif defined(__linux__) && defined(SYS_renameat2)
+    return syscall(SYS_renameat2,AT_FDCWD,from,AT_FDCWD,sim_path(b),1);
+#else
+    errno=ENOTSUP;return -1;
+#endif
+}
 
 int sim_rename(const char *a, const char *b)
 {

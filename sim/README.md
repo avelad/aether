@@ -61,6 +61,15 @@ Queue/Stop/mini-player, live rotation, 5,000-track virtualization and six-langua
 fonts on both panels. It creates a temporary card/store/NVS and never changes
 the fixture card. `test/ui/run.sh` runs it too.
 
+`python3 test/host/run_files.py --shots /tmp/aether-files-shots` drives Files'
+actual pointer events, workers and card operations on both panels/orientations.
+Its temporary card has independent known bytes, collision targets, long paths,
+5,000 entries, images and two distinct songs. It checks copy/move/rename/create,
+confirmed deletion, selection, bounded text, native previews, media handoffs,
+Back/Stop return, scroll history, rotation and all six languages. It never
+mutates the fixture card; `test/ui/run.sh` runs it too. The pure operation seam
+has separate ASan/UBSan known-answer coverage in `test/host/run_file_ops.sh`.
+
 `python3 test/host/run_gallery.py --shots /tmp/aether-gallery-shots` runs the
 Gallery's actual workers and widgets on both panels, in portrait and landscape.
 It checks thumbnail virtualization with 5,000 images, filename taps, horizontal
@@ -613,10 +622,9 @@ private-use block sitting in a box measured to it, and flagging those buried the
 one real finding under four false ones.
 
 It runs on a **copy of the card**, never the card. Clicking every control means
-clicking the Recorder's record button and the Camera's shutter — and the trash
-that Gallery, Files, Notes and Recorder reveal behind a swipe row, which is a
-button like any other. The sweep therefore both creates files and **destroys**
-them. It cost a photograph off this card before anyone noticed, because a run
+clicking the Recorder's record button, the Camera's shutter and destructive
+actions in Gallery, Files, Notes and Recorder. The sweep therefore both creates
+files and **destroys** them. It cost a photograph off this card before anyone noticed, because a run
 that quietly removes one file out of four looks exactly like a run that removed
 nothing at all.
 

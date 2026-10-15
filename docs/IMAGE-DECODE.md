@@ -59,7 +59,7 @@ request. Unique IDs prevent a reused slot from publishing an old result.
 | App | Shared path | Ownership retained by the app |
 |---|---|---|
 | Gallery | Synchronous PNG API on its image worker, RGB565 on white | Directory jobs, JPEG/PPA board path, virtual thumbnails, image epochs and QR analysis |
-| Files | Asynchronous JPEG/PNG preview fitted to its stage, RGB565 on dark background | Preview descriptor and buffer, resize coalescing and close cancellation |
+| Files | Asynchronous 80 px JPEG/PNG thumbnails and landscape stage preview, RGB565 on dark background; portrait opens Gallery | 24 cache slots pinned by mounted rows, preview descriptor and buffer, resize coalescing and close cancellation |
 | Music | Asynchronous folder/APIC art fitted to the cover box, PNG ARGB8888 | Track identity, placeholder, cover descriptor and replacement cancellation |
 | Maps | Asynchronous 256 × 256 card PNG tiles, RGB565 on black | LRU and viewport, pending-tile cancellation, one redraw for a batch; existing JPEG path |
 

@@ -6,6 +6,9 @@ static pthread_t images_ui_thread;
 static int images_callbacks;
 static bool images_callback_on_ui;
 static image_bitmap_t images_result;
+/* Files' virtual-row helper scrolls mounted overscan rows into the viewport
+ * and waits for the shared list's scroll/tap guard before a pointer press. */
+static bool files_open_row(const char *name);
 
 static void images_done(uint32_t request,image_bitmap_t *bitmap,void *user)
 {
@@ -72,18 +75,24 @@ static int run_image_decode_test(void)
 
     for(int wide=0;wide<2;wide++) {
         os_app_home();os_ui_set_rotation_mode(wide?90:0);gallery_wait(100);
-        os_app_open("files");gallery_wait(150);
-        gallery_check("Files reaches the image folder",gallery_pointer_label("Images"));
-        gallery_check("Files opens PNG preview",gallery_pointer_label("large.png"));
+        os_app_open("files");
+        gallery_check("Files reaches the image folder",gallery_until("Images",4000)&&files_open_row("Images")&&gallery_until("large.png",4000));
+        gallery_check("Files opens PNG content",files_open_row("large.png"));
+        gallery_check("portrait delegates images to Gallery; landscape previews inline",
+            !strcmp(os_app_current(),wide?"files":"gallery"));
         lv_obj_t *preview=images_until(LV_COLOR_FORMAT_RGB565,100,4000);
-        gallery_check("Files draws a fitted bitmap without an LVGL scale",
+        gallery_check("the image consumer draws a fitted bitmap without an LVGL scale",
             preview&&lv_image_get_scale_x(preview)==256&&lv_image_get_scale_y(preview)==256&&
             lv_obj_get_width(preview)<=lv_obj_get_content_width(lv_obj_get_parent(preview))&&
             lv_obj_get_height(preview)<=lv_obj_get_content_height(lv_obj_get_parent(preview)));
         gallery_shot(wide?"files-wide":"files");
         os_ui_set_rotation_mode(wide?0:90);gallery_wait(500);
+        if(wide) {
+            gallery_check("portrait Files returns to its folder list",!strcmp(os_app_current(),"files")&&gallery_find_label(lv_screen_active(),"large.png"));
+            os_ui_set_rotation_mode(90);gallery_wait(200);
+        }
         preview=images_until(LV_COLOR_FORMAT_RGB565,100,3000);
-        gallery_check("Files replaces the fitted preview after rotation",preview&&
+        gallery_check("the image consumer refits its preview after rotation",preview&&
             lv_obj_get_width(preview)<=lv_obj_get_content_width(lv_obj_get_parent(preview)));
         os_app_home();os_ui_set_rotation_mode(wide?90:0);gallery_wait(100);
 
@@ -120,7 +129,8 @@ static int run_image_decode_test(void)
         os_app_home();gallery_wait(100);
     }
     for(int i=0;i<8;i++) {
-        os_app_open("files");gallery_wait(40);gallery_pointer_label("Images");gallery_pointer_label("large.png");
+        os_app_open("files");gallery_until("Images",4000);files_open_row("Images");
+        gallery_until("large.png",4000);files_open_row("large.png");
         os_app_home();gallery_wait(20);
         app_maps_focus(0,0,NULL);os_app_open("maps");gallery_wait(20);os_app_home();gallery_wait(20);
     }

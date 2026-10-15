@@ -42,7 +42,7 @@
  * left this app browsing a directory that does not exist. */
 #define NAME_LEN    OS_DIR_NAME_MAX
 #define TAG_LEN     64
-#define PATHBUF     256
+#define PATHBUF     OS_DIR_PATH_MAX
 #define CHUNK       4096
 /* 8 KB, matching LILYGO's own reader. 2 KB meant an SD read every couple of
  * frames, and each of those is a chance for the decode task to arrive after
@@ -1149,3 +1149,4 @@ static void player_start(int track)
 }
 
 #include "music_ui.inc"
+#include "music_open.inc"

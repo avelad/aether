@@ -421,18 +421,22 @@ only (ES8311).
 ## Files
 
 **What it does**
-- Browses the card, with Back going up a folder.
-- Previews text and images, shows sizes, and deletes.
-- JPEG/PNG previews load and fit in the shared background worker. Rotation
-  requests a new native-size bitmap; closing cancels a pending preview.
+- Browses the card's actual folders, with search, one sort selector and Back
+  preserving folder/search/scroll history. No preset locations.
+- Renames, copies, moves, creates folders and confirms deletion, including
+  multiple selection. Background operations support cancellation and never
+  replace an existing destination.
+- Reads text without an Information action; landscape has an inline preview.
+  JPEG/PNG thumbnails and previews use the shared background decoder.
+- Opens images in Gallery and songs directly in Music's now-playing view.
+  Back from either viewer returns to the original Files folder.
 
 **What it does not do**
-- Rename, move, copy, or create folders; open other file types.
-
-⚠️ A folder whose name holds a character the card's filesystem will not accept
-cannot be opened, and says so.
+- Recursive search, general document editing, or previews of arbitrary binary
+  formats. Text previews are limited to 16 KiB and explicitly marked.
 
 **Needs** microSD (`needs_sd`). All boards.
+**Design and limits** [FILES](FILES.md).
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Remote ID

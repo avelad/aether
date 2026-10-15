@@ -137,6 +137,13 @@ echo "$music_log" | grep -E '^  |^Music:'
 [ "$music_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "Files navigation, mutations and media handoffs on both panels:"
+files_log=$(python3 "$ROOT/test/host/run_files.py")
+files_rc=$?
+echo "$files_log" | grep -E '^  |^Files:'
+[ "$files_rc" -eq 0 ] || fail=$((fail+1))
+
+echo
 echo "Files scroll does not activate a row:"
 FILES_SCROLL_OUT=$(mktemp -d /tmp/aether-ui-files-scroll.XXXXXX)
 mkdir -p "$FILES_SCROLL_OUT/sdcard"

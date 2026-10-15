@@ -119,6 +119,7 @@ static char s_dir[OS_DIR_PATH_MAX]=DCIM_DIR;
 static char s_pending[OS_DIR_PATH_MAX];
 static lv_point_t s_press;
 static bool s_pressed;
+static void (*s_external_return)(void);
 
 static void build_browser(void);
 static void build_viewer(void);
@@ -756,11 +757,16 @@ static void viewer_create(lv_obj_t *root)
     s_view_root=root;build_viewer();
     lv_obj_add_event_cb(root,resized,LV_EVENT_SIZE_CHANGED,NULL);
 }
+static bool external_back(void)
+{
+    if(!s_external_return)return false;
+    void (*back)(void)=s_external_return;s_external_return=NULL;back();return true;
+}
 static void open_viewer(int index)
 {
     if(s_list) s_scroll=lv_obj_get_scroll_y(s_list);
     s_index=index;
-    const os_view_t view={.on_create=viewer_create,.on_destroy=viewer_destroy};
+    const os_view_t view={.on_create=viewer_create,.on_destroy=viewer_destroy,.on_back=external_back};
     os_view_push(&view);
 }
 static void request_directory(const char *directory)
@@ -854,6 +860,7 @@ static void on_create(lv_obj_t *root)
 static void on_resume(void) {if(s_root) request_directory(s_dir);}
 static bool on_back(void)
 {
+    if(s_external_return)return external_back(); /* Also return while the folder is loading. */
     if(!strcmp(s_dir,ROOT_DIR)) return false;
     char parent[OS_DIR_PATH_MAX];strlcpy(parent,s_dir,sizeof parent);
     char *slash=strrchr(parent,'/');if(slash) *slash=0;
@@ -862,6 +869,7 @@ static bool on_back(void)
 }
 static void on_destroy(void)
 {
+    s_external_return=NULL;
     if(s_poll) {lv_timer_delete(s_poll);s_poll=NULL;}
     if(s_resize) {lv_timer_delete(s_resize);s_resize=NULL;}
     viewer_destroy();clear_cache();
@@ -883,8 +891,13 @@ static const os_app_t GALLERY_APP={
 void app_gallery_register(void) {os_app_register(&GALLERY_APP);}
 void app_gallery_show(const char *path)
 {
+    app_gallery_show_from(path,NULL);
+}
+void app_gallery_show_from(const char *path,void (*on_return)(void))
+{
     if(!strcmp(os_app_current(),"gallery")) os_app_home();
     if(path && !strncmp(path,ROOT_DIR "/",sizeof(ROOT_DIR)) && strlen(path)<sizeof s_pending)
         strlcpy(s_pending,path,sizeof s_pending);
     os_app_open("gallery");
+    s_external_return=on_return;
 }

@@ -1603,6 +1603,7 @@ static void type_keys(const char *keys)
 #include "gallery_tests.inc"
 #include "image_decode_tests.inc"
 #include "music_tests.inc"
+#include "files_tests.inc"
 #include "subghz_tests.inc"
 #include "infrared_tests.inc"
 #include "net_tests.inc"
@@ -1654,6 +1655,7 @@ int main(int argc, char **argv)
     bool gallery_test = false;
     bool images_test = false;
     bool music_test = false;
+    bool files_test = false;
     bool maps_test = false;
     bool settings_test = false;
     bool usb_test = false;
@@ -1706,6 +1708,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-gallery")) gallery_test = true;
         if (!strcmp(argv[i], "--test-images")) images_test = true;
         if (!strcmp(argv[i], "--test-music")) music_test = true;
+        if (!strcmp(argv[i], "--test-files")) files_test = true;
         if (!strcmp(argv[i], "--test-maps")) maps_test = true;
         if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
         if (!strcmp(argv[i], "--test-mesh-ui")) mesh_ui_test = true;
@@ -1886,6 +1889,7 @@ int main(int argc, char **argv)
     if (gallery_test) return run_gallery_test();
     if (images_test) return run_image_decode_test();
     if (music_test) return run_music_test();
+    if (files_test) return run_files_test();
     if (maps_test) return run_maps_test();
     if (settings_test) return run_settings_test();
     if (usb_test) return run_usb_test();

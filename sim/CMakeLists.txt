@@ -70,6 +70,7 @@ file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
 file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)
 file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
 file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
+                   ${ROOT}/components/file_ops/*.c
                    ${ROOT}/components/image_decode/*.c
                    ${ROOT}/components/codes/*.c
                    ${ROOT}/components/cal_dates/*.c
