@@ -171,6 +171,10 @@ static bool s_telemetry_queued;
  * without it everybody who heard the old one keeps showing it. */
 static char s_status[MESH_STATUS_MAX];
 static bool s_status_clear, s_status_queued;
+/* An edit not yet in a packet. Set by svc_mesh_set_status(), cleared when the
+ * packet is queued: a send that finishes with it still clear schedules the
+ * next repeat; one that finishes with it set leaves the newer text due. */
+static bool s_status_dirty;
 static int64_t s_status_next_us, s_status_sent_us;
 static svc_mesh_trace_t s_trace;
 static int64_t s_trace_sent_us;
@@ -1781,8 +1785,10 @@ static void tx_one(const txq_item_t *it)
             /* The clear is paid only if nothing new was typed meanwhile. */
             if (it->text[0] == '\0' && s_status[0] == '\0') s_status_clear = false;
         }
-        /* An edit while this was in the queue left next at 0: keep it due. */
-        if (s_status_next_us != 0 || !ok)
+        /* An edit while this was in the queue stays due; otherwise the next
+         * repeat. Testing next_us for 0 here instead resent the same status
+         * on every pass, for ever: nothing moved it off 0 when it was queued. */
+        if (!s_status_dirty || !ok)
             s_status_next_us = now + (ok ? STATUS_INTERVAL_US : STATUS_RETRY_US);
         unlock();
     }
@@ -2330,6 +2336,7 @@ static void status_tick(void)
         return;
     }
     snprintf(it.text, sizeof it.text, "%s", s_status);
+    s_status_dirty = false;
     unlock();
     it.status = true;
     it.id = esp_random();
@@ -2346,6 +2353,7 @@ void svc_mesh_set_status(const char *status)
         if (status[0] != '\0') s_status_clear = false;
         snprintf(s_status, sizeof s_status, "%s", status);
         s_status_next_us = 0;          /* a change is news: now, not in 12 h */
+        s_status_dirty = true;
     }
     unlock();
 }

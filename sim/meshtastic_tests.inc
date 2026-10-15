@@ -137,6 +137,24 @@ static void mesh_test_traceroute(void)
         }
         step(round == 0 ? "a new status is broadcast on the primary channel"
                         : "clearing the status sends an empty one", sent);
+        /* ONCE. A send that left the schedule due went out again on every
+         * pass of the radio task, and Settings said "Sending..." for ever. */
+        settle(400);
+        int copies = 0;
+        for (int i = before; i < mesh_phy_fake_sent_count(); i++) {
+            size_t n;
+            uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+            mesh_msg_t msg;
+            const uint8_t *f = mesh_phy_fake_sent(i, &n);
+            if (mesh_msg_parse(f, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                               scratch, sizeof scratch, &msg) &&
+                msg.data.portnum == MESH_PORT_NODE_STATUS) copies++;
+        }
+        svc_mesh_status_info_t in;
+        svc_mesh_status_info(&in);
+        step(round == 0 ? "a new status goes out once and is no longer pending"
+                        : "the clear goes out once and is no longer pending",
+             copies == 1 && in.sent && !in.pending);
     }
     {
         svc_mesh_status_info_t in;
