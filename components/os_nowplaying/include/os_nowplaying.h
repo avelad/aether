@@ -41,7 +41,8 @@ void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void));
 /* Stepping, for a bar that shows transport controls. Registered separately
  * from the two above because not every player has a next: a voice memo does
  * not, and a bar drawn for one should not offer buttons that do nothing.
- * Either may be NULL and that button is then simply not built. */
+ * Either may be NULL and that button is hidden. Publish current availability
+ * after queue, position or repeat changes; existing bars update in place. */
 void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void));
 
 /* Stopping, which is what swiping the bar aside offers.

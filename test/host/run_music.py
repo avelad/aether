@@ -46,6 +46,14 @@ for panel in ('tft', 'amoled'):
             (music / f'{i+1:02d} Folder').mkdir()
         long_titles = music / 'Long titles'
         long_titles.mkdir()
+        advancing = music / 'Auto advance'
+        advancing.mkdir()
+        # Use enough PCM to keep the first song loaded while opening an
+        # overlay; a tiny low-rate WAV fits entirely in the decode buffer.
+        for name, seconds in (('01-first.wav', 3), ('02-last.wav', 10)):
+            with wave.open(str(advancing / name), 'wb') as audio:
+                audio.setnchannels(2); audio.setsampwidth(2); audio.setframerate(48000)
+                audio.writeframes(bytes(48000 * 4 * seconds))
         source = (ROOT / 'sim/sdcard/Music/05 - Untagged.mp3').read_bytes()
         if source[:3] == b'ID3':
             source = source[10 + sum((source[6+i] & 127) << (21-7*i) for i in range(4)):]

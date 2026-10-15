@@ -47,6 +47,58 @@ static int music_back_controls(lv_obj_t *root)
     for(unsigned i=0;i<lv_obj_get_child_count(root);i++) count+=music_back_controls(lv_obj_get_child(root,i));
     return count;
 }
+static bool music_transport_is(lv_obj_t *root, bool prev, bool next)
+{
+    return (gallery_find_label(root, LV_SYMBOL_PREV) != NULL) == prev &&
+           (gallery_find_label(root, LV_SYMBOL_NEXT) != NULL) == next;
+}
+static void music_system_transport_test(bool wide)
+{
+    /* Four ordered fixture songs: the first has no previous, the middle two
+     * have both, and the fourth has no next with repeat off. */
+    for (int locked = 0; locked < 2; locked++) {
+        if (locked) os_lock_lock(); else os_notify_open_shade();
+        gallery_wait(100);
+        lv_obj_t *surface = lv_obj_get_child(lv_layer_top(), -1);
+        gallery_check(locked ? "lock: first song hides Previous" : "control: first song hides Previous",
+                      music_transport_is(surface, false, true));
+        gallery_shot(locked ? (wide ? "music-lock-first-wide" : "music-lock-first") :
+                              (wide ? "music-control-first-wide" : "music-control-first"));
+        gallery_check("system Next accepts a physical tap", gallery_pointer_label(LV_SYMBOL_NEXT));
+        gallery_check("existing system card gains Previous on the middle song",
+                      music_transport_is(surface, true, true));
+        gallery_pointer_label(LV_SYMBOL_NEXT);
+        gallery_pointer_label(LV_SYMBOL_NEXT);
+        gallery_check(locked ? "lock: last song hides Next" : "control: last song hides Next",
+                      music_transport_is(surface, true, false));
+        gallery_shot(locked ? (wide ? "music-lock-last-wide" : "music-lock-last") :
+                              (wide ? "music-control-last-wide" : "music-control-last"));
+        gallery_pointer_label(LV_SYMBOL_PREV);
+        gallery_check("existing system card restores Next when stepping back",
+                      music_transport_is(surface, true, true));
+        gallery_pointer_label(LV_SYMBOL_PREV);
+        gallery_pointer_label(LV_SYMBOL_PREV);
+        gallery_check("returning to the first song hides Previous again",
+                      music_transport_is(surface, false, true));
+        if (locked) os_lock_unlock(); else os_notify_close_shade();
+        gallery_wait(50);
+    }
+    gallery_pointer_label(LV_SYMBOL_LOOP);  /* repeat all */
+    os_notify_open_shade(); gallery_wait(80);
+    lv_obj_t *shade = lv_obj_get_child(lv_layer_top(), -1);
+    gallery_check("repeat all exposes both directions at the first song", music_transport_is(shade, true, true));
+    os_lock_lock(); gallery_wait(80);
+    gallery_pointer_label(LV_SYMBOL_PREV);  /* wrap to the last song */
+    gallery_check("repeat all wraps and keeps Next available", gallery_find_label(lv_layer_top(), "04-no-cover.wav") &&
+                  music_transport_is(lv_obj_get_child(lv_layer_top(), -1), true, true));
+    gallery_pointer_label(LV_SYMBOL_NEXT);
+    os_lock_unlock(); os_notify_close_shade();
+    gallery_pointer_label(LV_SYMBOL_LOOP);  /* repeat one */
+    os_notify_open_shade(); gallery_wait(80);
+    gallery_check("repeat one still respects the queue boundaries",
+                  music_transport_is(lv_obj_get_child(lv_layer_top(), -1), false, true));
+    os_notify_close_shade(); gallery_pointer_label(LV_SYMBOL_LOOP);  /* repeat off */
+}
 static int run_music_test(void)
 {
     for(int i=0;i<2500&&!os_app_count();i++) {sim_tick();usleep(2000);}
@@ -73,6 +125,7 @@ static int run_music_test(void)
         gallery_check("player cover is native size",cover && lv_image_get_scale_x(cover)==256);
         gallery_check("all player controls remain on screen",music_controls_fit(lv_screen_active()));
         gallery_shot(wide?"music-player-wide":"music-player");
+        music_system_transport_test(wide);
         gallery_check("Queue button opens the next view",gallery_pointer_label("Queue"));
         gallery_check("queue is on the view stack",os_view_depth()==3);
         gallery_shot(wide?"music-queue-wide":"music-queue");
@@ -123,6 +176,35 @@ static int run_music_test(void)
             lv_label_get_long_mode(long_title)==LV_LABEL_LONG_MODE_DOTS&&
             lv_obj_get_width(long_title)<=lv_obj_get_content_width(lv_obj_get_parent(long_title))&&music_controls_fit(lv_screen_active()));
         gallery_shot(wide?"music-long-player-wide":"music-long-player");
+        for (int repeat = 0; repeat < 2; repeat++) {
+            if (repeat) gallery_pointer_label(LV_SYMBOL_LOOP);
+            for (int locked = 0; locked < 2; locked++) {
+                if (locked) os_lock_lock(); else os_notify_open_shade();
+                gallery_wait(80);
+                gallery_check("a single-song queue offers neither step, even with repeat all",
+                              music_transport_is(lv_obj_get_child(lv_layer_top(), -1), false, false));
+                if (locked) os_lock_unlock(); else os_notify_close_shade();
+            }
+        }
+        gallery_pointer_label(LV_SYMBOL_LOOP); gallery_pointer_label(LV_SYMBOL_LOOP);
+        gallery_pointer_label(LV_SYMBOL_STOP);
+    }
+    os_app_home(); os_app_open("music"); gallery_until("01 Folder", 3000);
+    lv_obj_t *opening = music_catalog_list();
+    if (opening) { lv_obj_scroll_to_y(opening, 100000, LV_ANIM_OFF); gallery_wait(200); }
+    gallery_check("automatic-transition fixture opens", gallery_pointer_label("Auto advance"));
+    gallery_until("01-first.wav", 3000);
+    for (int locked = 0; locked < 2; locked++) {
+        gallery_pointer_label("01-first.wav");
+        if (locked) os_lock_lock(); else os_notify_open_shade();
+        gallery_wait(80);
+        gallery_check("automatic queue starts with only Next available",
+                      music_transport_is(lv_obj_get_child(lv_layer_top(), -1), false, true));
+        for (int i = 0; i < 120 && !gallery_find_label(lv_layer_top(), "02-last.wav"); i++) gallery_wait(50);
+        gallery_check("automatic advance updates the existing system card and its buttons",
+                      gallery_find_label(lv_layer_top(), "02-last.wav") &&
+                      music_transport_is(lv_obj_get_child(lv_layer_top(), -1), true, false));
+        if (locked) os_lock_unlock(); else os_notify_close_shade();
         gallery_pointer_label(LV_SYMBOL_STOP);
     }
     int audit_before=s_audit_bad+s_theme_bad;

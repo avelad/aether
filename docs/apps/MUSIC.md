@@ -26,6 +26,8 @@ returns to the catalog and removes its bottom mini-player. That mini-player has
 its own cover, title/artist and play/pause; tapping its text opens the player.
 Seek, shuffle and repeat remain directly accessible. System volume stays in
 the control center. There is no file-information or containing-folder menu.
+The lock-screen and control-center bars hide unavailable Previous/Next actions
+and update in place when the queue advances or its repeat mode changes.
 
 ## Work and allocation ownership
 
@@ -59,7 +61,8 @@ waits for the UI lock.
 `python3 test/host/run_music.py --shots /tmp/aether-music-shots` uses an isolated
 card, store and NVS. It checks known per-song APIC colors in one mixed folder,
 filename fallback, long-title clipping, missing artwork despite a folder PNG, physical label taps,
-folder/scroll history, Queue, Stop, mini-player, live rotation, short-list drag
+folder/scroll history, Queue, Stop, mini-player, system transport boundaries and
+repeat modes, automatic advances, live rotation, short-list drag
 suppression, 5,000-track virtualization/direct jumps, cancellation and six
 language fonts. It runs portrait and landscape on both TFT and AMOLED. The
 shared decoder suite also checks embedded PNG alpha. Captures stay outside Git.

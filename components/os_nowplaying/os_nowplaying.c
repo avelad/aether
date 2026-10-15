@@ -3,6 +3,7 @@
 #include "os_nowplaying.h"
 
 #include <string.h>
+#include <stdlib.h>
 
 #include "aether_font.h"
 #include "aether_icons.h"
@@ -32,6 +33,21 @@ static void (*s_prev)(void);
 static void (*s_next)(void);
 static void (*s_stop)(void);
 static lv_obj_t *s_row;      /* the swipe row, so stopping can take it away */
+
+typedef struct step_binding {
+    struct step_binding *next;
+    lv_obj_t *prev, *forward;
+} step_binding_t;
+static step_binding_t *s_steps;
+
+static void steps_gone(lv_event_t *e)
+{
+    step_binding_t *binding = lv_event_get_user_data(e);
+    step_binding_t **p = &s_steps;
+    while (*p && *p != binding) p = &(*p)->next;
+    if (*p) *p = binding->next;
+    free(binding);
+}
 
 /* Defined with the widget below; os_nowplaying_set() needs it above. */
 static void push_state(void);
@@ -63,6 +79,12 @@ void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void))
 {
     s_prev = prev;
     s_next = next;
+    /* Existing bars survive track changes. Update their visibility without
+     * rebuilding either the bar or its parent screen. */
+    for (step_binding_t *b = s_steps; b; b = b->next) {
+        lv_obj_set_hidden(b->prev, prev == NULL);
+        lv_obj_set_hidden(b->forward, next == NULL);
+    }
 }
 
 static void prev_cb(lv_event_t *e) { (void)e; if (s_prev) s_prev(); }
@@ -227,7 +249,7 @@ static void toggle_cb(lv_event_t *e)
 }
 
 /* Same shape as the play/pause button, so the three read as one control. */
-static void step_button(lv_obj_t *bar, const char *sym, lv_event_cb_t cb)
+static lv_obj_t *step_button(lv_obj_t *bar, const char *sym, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(bar);
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -250,6 +272,7 @@ static void step_button(lv_obj_t *bar, const char *sym, lv_event_cb_t cb)
     lv_obj_set_style_text_font(g, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(g, lv_color_hex(0xcddffa), LV_PART_MAIN);
     lv_obj_center(g);
+    return b;
 }
 
 static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
@@ -364,7 +387,11 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     /* Previous sits BEFORE play/pause, which is the order every transport has
      * had since cassette decks; drawing it after would put the button that
      * goes back on the right of the one that goes forward. */
-    if (with_steps && s_prev != NULL) step_button(bar, LV_SYMBOL_PREV, prev_cb);
+    step_binding_t *steps = with_steps ? calloc(1, sizeof *steps) : NULL;
+    if (steps) {
+        steps->prev = step_button(bar, LV_SYMBOL_PREV, prev_cb);
+        lv_obj_set_hidden(steps->prev, s_prev == NULL);
+    }
 
     if (s_toggle != NULL) {
         lv_obj_t *b = lv_button_create(bar);
@@ -383,7 +410,13 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
         lv_obj_add_event_cb(g, glyph_gone, LV_EVENT_DELETE, NULL);
     }
 
-    if (with_steps && s_next != NULL) step_button(bar, LV_SYMBOL_NEXT, next_cb);
+    if (steps) {
+        steps->forward = step_button(bar, LV_SYMBOL_NEXT, next_cb);
+        lv_obj_set_hidden(steps->forward, s_next == NULL);
+        steps->next = s_steps;
+        s_steps = steps;
+        lv_obj_add_event_cb(bar, steps_gone, LV_EVENT_DELETE, steps);
+    }
     return row ? row : bar;
 }
 

@@ -144,6 +144,8 @@ static void now_playing(lv_obj_t *root);
 static void now_playing_destroy(void);
 static void np_push(void);
 static void browser_update(void);
+static void np_prev_cb(void);
+static void np_next_cb(void);
 static void set_text_if(lv_obj_t *label, const char *text)
 {
     if (label && text && strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
@@ -152,7 +154,9 @@ static void set_text_if(lv_obj_t *label, const char *text)
 static void publish_np(void)
 {
     pl_lock(); int ti = cur_track(); bool have = ti >= 0 && s_state != PL_STOPPED;
-    track_t t; if (have) t = s_pl[ti]; bool playing = s_state == PL_PLAYING; pl_unlock();
+    track_t t; if (have) t = s_pl[ti]; bool playing = s_state == PL_PLAYING;
+    bool prev = have && can_step(-1), next = have && can_step(1); pl_unlock();
+    os_nowplaying_set_steps(prev ? np_prev_cb : NULL, next ? np_next_cb : NULL);
     if (have) os_nowplaying_set(disp_title(&t), t.artist, playing); else os_nowplaying_clear();
     browser_update();
 }
@@ -194,10 +198,12 @@ static void bar_cb(lv_event_t *e)
 static void shuffle_cb(lv_event_t *e)
 {
     (void)e; pl_lock(); int current = cur_track(); s_shuffle = !s_shuffle; rebuild_order(current); pl_unlock();
+    publish_np();
 }
 static void repeat_cb(lv_event_t *e)
 {
     (void)e; s_repeat = s_repeat == REP_OFF ? REP_ALL : s_repeat == REP_ALL ? REP_ONE : REP_OFF;
+    publish_np();
 }
 static void set_enabled(lv_obj_t *b, bool on)
 {
@@ -732,5 +738,5 @@ void app_music_register(void)
     if(!s_scan_wake) s_scan_wake=xSemaphoreCreateBinary();
     if(!s_scan_task) xTaskCreatePinnedToCore(catalog_worker,"music_catalog",8192,NULL,2,&s_scan_task,1);
     os_app_register(&MUSIC_APP);
-    os_nowplaying_set_controls(np_open_cb,np_toggle_cb); os_nowplaying_set_steps(np_prev_cb,np_next_cb); os_nowplaying_set_stop(np_stop_cb);
+    os_nowplaying_set_controls(np_open_cb,np_toggle_cb); os_nowplaying_set_steps(NULL,NULL); os_nowplaying_set_stop(np_stop_cb);
 }
