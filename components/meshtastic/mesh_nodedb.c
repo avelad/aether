@@ -67,9 +67,9 @@ static void move_to_place(int from)
 
 /* The entry to throw away when the table is full.
  *
- * Never a favourite. A favourite that vanished the moment the mesh got busy
- * would be the opposite of pinned, and on a 107-node mesh "busy" is normal.
- * Returns -1 when everything is a favourite, in which case the new node is
+ * Never a favourite or a node with a saved direct chat. Losing one when the
+ * mesh gets busy would discard the identity and key of somebody we talk to.
+ * Returns -1 when everything is protected, in which case the new node is
  * simply not recorded -- which is honest, and rarer than filling the table with
  * strangers and losing the nodes somebody chose.
  */
@@ -77,7 +77,7 @@ static int victim(void)
 {
     int worst = -1;
     for (int i = 0; i < s_count; i++) {
-        if (s_nodes[i].favourite) continue;
+        if (s_nodes[i].favourite || s_nodes[i].has_chat) continue;
         if (worst < 0 || s_nodes[i].last_heard_s < s_nodes[worst].last_heard_s) {
             worst = i;
         }
@@ -101,7 +101,7 @@ mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
             slot = s_count++;
         } else {
             slot = victim();
-            if (slot < 0) return NULL;      /* all favourites; keep them */
+            if (slot < 0) return NULL;      /* all protected; keep them */
         }
         memset(&s_nodes[slot], 0, sizeof s_nodes[slot]);
         s_nodes[slot].num = num;
@@ -154,7 +154,7 @@ int mesh_nodedb_prune(uint32_t now_s, uint32_t older_than_s)
         const mesh_node_t *n = &s_nodes[r];
 
         bool stale = false;
-        if (!n->favourite) {
+        if (!n->favourite && !n->has_chat) {
             /* Only look backwards. A timestamp in the future means the clock
              * moved, not that the node is old, and treating it as age would
              * empty the whole list on one SNTP step. */
@@ -172,6 +172,7 @@ int mesh_nodedb_prune(uint32_t now_s, uint32_t older_than_s)
      * order, so nothing needs re-sorting. */
     for (int i = w; i < s_count; i++) memset(&s_nodes[i], 0, sizeof s_nodes[i]);
     s_count = w;
+    if (removed) s_revision++;
     return removed;
 }
 
@@ -315,6 +316,17 @@ bool mesh_nodedb_set_favourite(uint32_t num, bool on)
     return true;
 }
 
+bool mesh_nodedb_set_chat(uint32_t num, bool open)
+{
+    mesh_node_t *n = open ? ensure(num) : mesh_nodedb_find(num);
+    if (!n) return false;
+    if (n->has_chat != open) {
+        n->has_chat = open;
+        s_revision++;
+    }
+    return true;
+}
+
 bool mesh_nodedb_set_status(uint32_t num, const char *status, uint32_t now_s)
 {
     mesh_node_t *n = mesh_nodedb_find(num);
@@ -391,7 +403,7 @@ size_t mesh_nodedb_format(char *out, size_t cap)
 
     int n = snprintf(out, cap,
                      "# Aether Meshtastic node list. Learned from packets.\n"
-                     "# num heard hops rssi fav lat lon batt key role [hardware] name\n");
+                     "# num heard hops rssi fav lat lon batt key role [hardware] [short] [chat] name\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
 
@@ -434,13 +446,14 @@ size_t mesh_nodedb_format(char *out, size_t cap)
         }
 
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s %s\n",
+                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s @C%d %s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
                      e->has_battery ? e->battery_pct : 0, key,
                      e->has_role ? (int)e->role : -1,
-                     e->hw_model[0] ? " @H" : "", e->hw_model, shorthex, e->long_name);
+                     e->hw_model[0] ? " @H" : "", e->hw_model, shorthex,
+                     e->has_chat ? 1 : 0, e->long_name);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -458,7 +471,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
     int bad = 0;
     const char *p = text;
     while (*p) {
-        char line[192];
+        char line[224];
         const char *nl = strchr(p, '\n');
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
         if (len >= sizeof line) len = sizeof line - 1;
@@ -566,6 +579,13 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
             e->short_name[k] = '\0';
             while (*h && *h != ' ') h++;
             consumed = (int)(h - line) + (*h == ' ');
+        }
+        /* A saved chat is independent of the messages file and favourites. */
+        if (consumed > 0 && line[consumed] == '@' && line[consumed + 1] == 'C' &&
+            (line[consumed + 2] == '0' || line[consumed + 2] == '1') &&
+            line[consumed + 3] == ' ') {
+            e->has_chat = line[consumed + 2] == '1';
+            consumed += 4;
         }
         /* An older file wrote "!<num>" for a node with no name. That is not a
          * name, and taking it as one hid the node from every NodeInfo request. */

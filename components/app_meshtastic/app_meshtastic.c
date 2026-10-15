@@ -531,7 +531,7 @@ static sec_look_t channel_security(uint8_t ch)
 
 static sec_look_t direct_security(uint32_t node)
 {
-    if (svc_mesh_can_dm(node))
+    if (mesh_nodedb_has_pkc(node))
         return (sec_look_t){AETHER_SYM_ENCRYPTED, M_SEC_E2E, C_OK, C_OK_DIM};
     return (sec_look_t){AETHER_SYM_KEY_OFF, M_SEC_WAITKEY, C_T2, 0x262c35};
 }
@@ -959,6 +959,18 @@ static void collect_convs(void)
             if (mesh_conv_same(&s_conv[k], &m->conv)) { seen = true; break; }
         }
         if (!seen) s_conv[s_conv_n++] = m->conv;
+    }
+
+    /* A saved direct chat survives bounded/expired message history. Keep its
+     * row reachable so the person can write again or explicitly delete it. */
+    for (int i = 0; i < mesh_nodedb_count() && s_conv_n < CONV_MAX; i++) {
+        const mesh_node_t *node = mesh_nodedb_at(i);
+        if (!node || !node->has_chat) continue;
+        const mesh_conv_t chat = {.dm = true, .node = node->num};
+        bool seen = false;
+        for (int k = 0; k < s_conv_n; k++)
+            if (mesh_conv_same(&s_conv[k], &chat)) { seen = true; break; }
+        if (!seen) s_conv[s_conv_n++] = chat;
     }
 
     /* AND EVERY CHANNEL WE ARE ON, TALKING OR NOT.
@@ -2428,6 +2440,7 @@ static void feed_size_cb(lv_event_t *e)
 
 static void thread_create(lv_obj_t *root)
 {
+    if (s_open.dm) svc_mesh_chat_open(s_open.node);
     s_reply_id = 0;
     lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
     lv_obj_t *body = frame(root, SEC_CHATS, false);
@@ -2628,6 +2641,7 @@ static void conv_delete_cb(lv_event_t *e)
     if (index < 0 || index >= s_conv_n || !s_conv[index].dm) return;
     const mesh_conv_t conv = s_conv[index];
     mesh_msgs_forget(&conv);
+    mesh_nodedb_set_chat(conv.node, false);
     char ref[24];
     conv_ref(&conv, ref, sizeof ref);
     os_notify_drop_ref("meshtastic", ref);
@@ -5172,6 +5186,15 @@ static int direct_chats(uint32_t *nodes, uint32_t *last_s, int cap)
         last_s[n] = m->time_s;
         n++;
     }
+    for (int i = 0; i < mesh_nodedb_count() && n < cap; i++) {
+        const mesh_node_t *peer = mesh_nodedb_at(i);
+        if (!peer || !peer->has_chat || !svc_mesh_can_dm(peer->num)) continue;
+        bool seen = false;
+        for (int k = 0; k < n; k++) if (nodes[k] == peer->num) { seen = true; break; }
+        if (seen) continue;
+        nodes[n] = peer->num;
+        last_s[n++] = 0;   /* no surviving message; do not invent a date */
+    }
     return n;
 }
 
@@ -5874,12 +5897,7 @@ static void on_create(lv_obj_t *root)
      * has never run (radio disabled), the app still needs the card history.
      * Never reload a populated live store: the card can lag reception by a
      * minute and a reload would erase the very message that notified us. */
-    static bool opened_once;
-    if (!opened_once) {
-        opened_once = true;
-        if (mesh_nodedb_count() == 0) mesh_nodedb_load(now_s());
-        if (mesh_msgs_count() == 0) mesh_msgs_load(now_s());
-    }
+    svc_mesh_history_load();
 
     /* Opened from a notification? Then go where it points rather than to the
      * list — the reference is consumed, so opening the app by hand afterwards

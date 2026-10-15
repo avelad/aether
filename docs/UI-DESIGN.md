@@ -982,7 +982,7 @@ hidden by its card moves the camera once; received coordinates never change.
 
 Aircraft use heading-oriented triangles (no heading stub for unknown direction);
 nodes use green/amber circles. Both selected types have a halo and contrasted
-labels. Hit storage covers all 1024 nodes, not just 24. Taps within a 44px radius
+labels. Hit storage covers all 2048 nodes, not just 24. Taps within a 44px radius
 that include multiple entities offer a scrollable identity picker.
 
 Layers have an explicit 96px close action, 96px whole-row toggles, position
@@ -996,8 +996,8 @@ optional keyboard. Waiting for coverage appears only in that chip, never again
 in the tile hint, including after tapping Location.
 
 Maps and Meshtastic load nodes with the same 30-day policy: ordinary expired
-nodes are omitted; favorites remain. Saved coordinates and last contact are
-identified separately, without inventing a position timestamp. The map card
+nodes are omitted; favorites and saved direct correspondents remain. Saved
+coordinates and last contact are identified separately, without inventing a position timestamp. The map card
 shows unknown Remote ID height/speed and absent node RSSI as missing, not zero.
 
 Node detail scrolls and reflows into metadata/actions in landscape. Field values
@@ -1006,7 +1006,7 @@ Maps expose a one-shot "Back to map" action and the shell Back uses the same
 route. Both restore camera, user-selected zoom (even uncached), selection and
 layer visibility. Normal detail navigation remains unchanged.
 
-The database capacity is 1024. Its SD text budget covers full names and public
+The database capacity is 2048. Its SD text budget covers full names and public
 keys for every slot; temporary buffers are allocated only for load/save. Node
 list indexes are 16-bit so entries beyond 255 can be searched and sorted.
 

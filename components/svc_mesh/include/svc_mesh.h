@@ -76,6 +76,15 @@ bool svc_mesh_alert_muted(const mesh_conv_t *conv);
 void svc_mesh_alert_set_muted(const mesh_conv_t *conv, bool muted);
 void svc_mesh_refresh_notifications(void);
 
+/* Restore nodes and messages together, once the card is available. Migrate
+ * existing direct chats before pruning either store; never reload live data. */
+void svc_mesh_history_load(void);
+/* Apply the shared 30-day policy with a valid clock, deferring the card write.
+ * Safe to request when opening Maps; skips an in-progress legacy migration. */
+void svc_mesh_nodes_prune(void);
+/* Keep this peer until its direct conversation is explicitly deleted. */
+void svc_mesh_chat_open(uint32_t node);
+
 /* The conversation a person is reading right now -- open, on top, with the
  * screen on and unlocked -- or NULL. Its messages are not notified: they are
  * already on screen. The app owns the "right now" and must clear it (NULL)
@@ -179,6 +188,8 @@ void svc_mesh_test_age_trace(uint32_t seconds);
 void svc_mesh_test_due_telemetry(void);
 /* Make our status due now. */
 void svc_mesh_test_due_status(void);
+/* Run the hourly node-maintenance path without an hour-long simulator wait. */
+void svc_mesh_test_due_node_prune(void);
 #endif
 
 typedef enum {

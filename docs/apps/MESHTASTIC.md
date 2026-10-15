@@ -568,15 +568,37 @@ The order is computed on insert, not on read: a list that re-sorts while
 somebody is scrolling moves the row out from under their thumb, and on a mesh
 where a packet lands every few seconds that would be constant.
 
-**And it gets cleaned out.** Eviction only fires when the table is full, which
-on a quiet mesh is never — so a device left running for a year would show a
-hundred nodes that stopped existing months ago. `mesh_nodedb_prune()` forgets
-anything unheard for **a month**, the same cutoff the Calendar's prune uses, and
-returns the count so a screen could say "forgot 34 nodes". Today it runs only
-inside `mesh_nodedb_load()` (and messages likewise inside `mesh_msgs_load()`),
-so it happens at load time and no screen reports it.
+**Capacity and retention (2026-10-15).** The table holds **2048 nodes** in
+PSRAM. When full, it replaces the least recently heard node that is **neither
+a favourite nor a saved direct correspondent**. If every entry is protected,
+new entries are refused; existing peers continue updating normally.
 
-Two rules, both with negative controls. **A favourite is never pruned** — a
+Opening a direct chat, receiving a direct message or sending one saves a
+`has_chat` marker with the node (`@C1` in `nodes.txt`). It is independent of
+the bounded message history, so losing the last message to the 300-message
+limit or expiry does not lose the peer's name, position or public key. The
+empty chat remains in Chats and can still receive a private waypoint. Explicit
+chat deletion clears the marker; a favourite remains protected independently.
+Its encryption label reflects the saved key even with the radio switched off.
+
+`mesh_nodedb_prune()` forgets unprotected nodes unheard for **30 days**. The
+service runs it on restore and every hour, including while the radio is off,
+using monotonic time for scheduling and requiring a plausible wall clock for
+expiry. Removal increments the node revision so an open list refreshes, and
+the service defers the card write to its normal save cycle. Startup restores
+nodes and messages together **before pruning**, migrating direct chats from
+legacy message files even when those messages have already expired. Maps and
+Meshtastic use the same restore path and never reload over live traffic.
+
+Verification: `test_mesh_nodedb.c` checks independently written chat-marker
+records, mixed protected full tables and full-capacity names/keys/statuses under
+ASan/UBSan. `test/host/run_mesh_retention.py --retention-only` exercises legacy
+file migration, hourly maintenance with the radio off, ring rollover, card
+reload and actual swipe deletion on TFT/AMOLED in both orientations. The table
+occupies 528 KiB of PSRAM in the V1 link map; the shared temporary text buffer
+is bounded at 448 KiB. Device latency and a long-running radio soak are unmeasured.
+
+Two rules, both with negative controls. **A favourite or saved chat is never pruned** — a
 repeater somebody depends on going quiet for a month is exactly when they want
 to see that, not to have the evidence deleted. And **a clock that jumped
 backwards prunes nobody**: `last_heard_s` is wall clock, so an SNTP step or a
@@ -1260,8 +1282,8 @@ mesh as a second, ghost node.
 
 - **Configuration → internal flash** (`/store`), beside contacts and the
   calendar. Survives a missing card and a reflash.
-- **Data → microSD**: `/sdcard/Meshtastic/nodes.txt` (up to 1024 nodes, positions
-  and public keys included), `/sdcard/Meshtastic/status.txt` (their statuses,
+- **Data → microSD**: `/sdcard/Meshtastic/nodes.txt` (up to 2048 nodes, positions,
+  public keys and independent direct-chat markers included), `/sdcard/Meshtastic/status.txt` (their statuses,
   §4.5) and `/sdcard/Meshtastic/messages.txt` (up to 300
   messages). `svc_mesh` writes them at most once a minute, from its own task,
   when something changed. The app sets `.needs_sd = true` and explains itself
@@ -1282,9 +1304,9 @@ half-written line costs one node where a truncated struct array costs the file.
 The name goes **last on the line** because real Spanish node names contain
 spaces and emoji.
 
-Loading **prunes as it goes** — the file is the only place a month-old node
-survives a reboot — and is skipped when the clock is not yet trustworthy, or a
-device that has not synced since boot would decide everybody is ancient. Lines
+The service restores both files, marks legacy direct correspondents, then
+**prunes** unprotected old nodes and expired messages. Pruning is skipped when
+the wall clock is not plausible yet. Lines
 from the file go through the same `mesh_nodedb_heard()` as packets do: **a file
 is a packet somebody could have edited**, so node 0, the broadcast address and a
 99-hop entry are rejected or clamped identically.

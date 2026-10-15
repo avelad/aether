@@ -454,6 +454,47 @@ static void test_pkc_persists(void)
           "with the name still the name, not a mangled key");
 }
 
+static void test_chat_retention(void)
+{
+    const uint32_t now = 1790000000u;
+    mesh_nodedb_clear();
+    mesh_nodedb_heard(0xA1, now - 40u * 86400u, -90, 1, 1);
+    mesh_nodedb_heard(0xA2, now - 40u * 86400u, -90, 1, 1);
+    CHECK(mesh_nodedb_set_chat(0xA1, true), "save direct chat independently of messages");
+    const uint32_t rev = mesh_nodedb_revision();
+    CHECK(mesh_nodedb_prune(now, MESH_NODE_STALE_S) == 1, "only stranger expires");
+    CHECK(mesh_nodedb_find(0xA1) && !mesh_nodedb_find(0xA2), "chat survives silence");
+    CHECK(mesh_nodedb_revision() != rev, "maintenance wakes the live list");
+    CHECK(mesh_nodedb_set_chat(0xA1, false), "explicit deletion releases protection");
+    CHECK(mesh_nodedb_prune(now, MESH_NODE_STALE_S) == 1, "deleted chat may expire");
+    CHECK(!mesh_nodedb_set_chat(0, true) && !mesh_nodedb_set_chat(UINT32_MAX, true),
+          "invalid peer numbers cannot become chats");
+
+    /* Known file bytes, independent of the writer, including a pre-marker row. */
+    CHECK(mesh_nodedb_parse("000000a1 1000 1 -90 0 0 0 0 - @R0 @H43 @S414e41 @C1 Ana\n"
+                           "000000a2 1000 1 -90 0 0 0 0 - @R0 Bea\n", NULL) == 2,
+          "new chat marker and legacy node file both load");
+    CHECK(mesh_nodedb_find(0xA1)->has_chat && !mesh_nodedb_find(0xA2)->has_chat,
+          "legacy nodes do not invent chats");
+    char file[1024];
+    CHECK(mesh_nodedb_format(file, sizeof file) > 0 &&
+          strstr(file, "@S414e41 @C1 Ana\n") && strstr(file, "@C0 Bea\n"),
+          "writer saves the independent chat marker");
+
+    mesh_nodedb_clear();
+    for (uint32_t i = 1; i <= MESH_NODES_MAX; i++) {
+        mesh_nodedb_heard(i, i, -90, 1, 1);
+        if (i & 1) mesh_nodedb_set_chat(i, true);
+        else mesh_nodedb_set_favourite(i, true);
+    }
+    CHECK(!mesh_nodedb_heard(0xFFFFFFFE, now, -70, 1, 1), "mixed protected full table refuses new peer");
+    CHECK(!mesh_nodedb_set_user(0xFFFFFFFE, "New", "NEW", 43), "setters also respect protected capacity");
+    CHECK(mesh_nodedb_prune(now, 1) == 0, "neither protection expires");
+    mesh_nodedb_set_chat(3, false);
+    CHECK(mesh_nodedb_heard(0xFFFFFFFE, now, -70, 1, 1) && !mesh_nodedb_find(3) &&
+          mesh_nodedb_find(1) && mesh_nodedb_find(2), "evict only the released chat");
+}
+
 int main(void)
 {
     mesh_nodedb_clear();
@@ -525,15 +566,18 @@ int main(void)
           strchr(st_file, '\n') == st_file + strlen(st_file) - 1,
           "a cleared status is not written");
     /* Full-capacity persistence, with the largest names and public keys, not
-     * just 1024 tiny entries. Uses the same budget as the production SD store. */
-    CHECK(MESH_NODES_MAX == 1024, "requested node capacity");
+     * just 2048 tiny entries. Uses the same budget as the production SD store. */
+    CHECK(MESH_NODES_MAX == 2048, "requested node capacity");
     mesh_nodedb_clear();
     for (uint32_t i = 1; i <= MESH_NODES_MAX; i++) {
         mesh_node_t *n = mesh_nodedb_heard(i, UINT32_MAX - i, -32768, 0, 7);
-        CHECK(n != NULL, "all 1024 nodes fit");
+        CHECK(n != NULL, "all 2048 nodes fit");
         if (!n) continue;
         memset(n->long_name, 'N', sizeof n->long_name - 1);
         n->long_name[sizeof n->long_name - 1] = 0;
+        memcpy(n->short_name, "ABCD", 5);
+        n->has_role = true; n->role = 255;
+        n->has_chat = true;
         n->has_pos = true; n->lat = -900000000; n->lon = -1800000000;
         n->has_battery = true; n->battery_pct = 100;
         snprintf(n->hw_model, sizeof n->hw_model, "%u", UINT32_MAX);
@@ -550,9 +594,11 @@ int main(void)
     }
     static char full_status[MESH_NODEDB_TEXT_MAX];
     CHECK(mesh_nodedb_status_format(full_status, sizeof full_status) > 0,
-          "1024 longest statuses fit the store's buffer");
+          "2048 longest statuses fit the store's buffer");
     int bad_full = 0;
-    CHECK(mesh_nodedb_parse(full, &bad_full) == MESH_NODES_MAX && !bad_full, "all 1024 reload");
+    CHECK(mesh_nodedb_parse(full, &bad_full) == MESH_NODES_MAX && !bad_full, "all 2048 reload");
+    CHECK(mesh_nodedb_find(MESH_NODES_MAX) && mesh_nodedb_find(MESH_NODES_MAX)->has_chat &&
+          !strcmp(mesh_nodedb_find(MESH_NODES_MAX)->short_name, "ABCD"), "last chat and short name survive");
     CHECK(mesh_nodedb_find(MESH_NODES_MAX) && mesh_nodedb_find(MESH_NODES_MAX)->has_pkc, "last key survives");
     CHECK(mesh_nodedb_find(MESH_NODES_MAX) &&
           strcmp(mesh_nodedb_find(MESH_NODES_MAX)->hw_model, "4294967295") == 0,
@@ -566,6 +612,7 @@ int main(void)
     test_order();
     test_favourites();
     test_full();
+    test_chat_retention();
     test_prune();
     test_prune_keeps_favourites();
     test_prune_backwards_clock();

@@ -437,6 +437,8 @@ static void mesh_test_traceroute(void)
     step("peer public key created", mesh_pkc_keypair(peer_private, peer_public));
     step("peer public key stored", mesh_nodedb_set_pkc(target, peer_public));
     step("direct message queued for retry", svc_mesh_send_text(&retry_dm, "Retry test") == SVC_MESH_TX_OK);
+    step("sending a direct message protects its peer", mesh_nodedb_find(target) &&
+         mesh_nodedb_find(target)->has_chat);
     mesh_hist_t *retry_hist = mesh_msgs_at(mesh_msgs_count() - 1);
     const uint32_t retry_id = retry_hist ? retry_hist->id : 0;
     for (int wait = 0; wait < 400 && mesh_test_sent_id(retry_id) < 1; wait++) settle(5);
@@ -1962,6 +1964,72 @@ static void mesh_test_sensors(void)
     os_app_home(); settle(30);
 }
 
+static void mesh_test_node_retention(void)
+{
+    os_radio_set(OS_RADIO_MESH, false);
+    svc_mesh_start();
+    for (int i = 0; i < 200 && svc_mesh_running(); i++) settle(5);
+    step("retention maintenance also runs with the radio off", !svc_mesh_running());
+    const uint32_t peer = 0x61ABC001, fav = 0x61ABC002, stale = 0x61ABC003;
+    const uint32_t now = (uint32_t)time(NULL), old = now - 40u * 86400u;
+    const mesh_conv_t dm = {.dm = true, .node = peer}, channel = {.channel = 0};
+    for (int wide = 0; wide < 2; wide++) {
+        os_app_home();
+        os_ui_set_rotation_mode(wide ? 90 : 0);
+        settle(50);
+        step("retention uses the requested display orientation",
+             (lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL)) == (wide != 0));
+        mesh_msgs_clear(); mesh_nodedb_clear();
+        for (uint32_t i = 0; i < 2048; i++)
+            mesh_nodedb_heard(peer + i, i < 3 ? old : now, -75, 5, 1);
+        mesh_nodedb_set_user(peer, "Retained chat", "CHAT", 43);
+        mesh_nodedb_set_favourite(fav, true);
+        uint8_t key[32]; memset(key, 0x51, sizeof key);
+        mesh_nodedb_set_pkc(peer, key);
+        mesh_msgs_add_rx(&dm, peer, 0x6101, old, 1, "Old direct message");
+        os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Chat", "Open", "d61abc001");
+        os_notify_activate(0); settle(50);
+        step("opening a direct chat protects its node", mesh_nodedb_find(peer)->has_chat);
+        os_app_home();
+        for (uint32_t i = 0; i < 300; i++)
+            mesh_msgs_add_rx(&channel, fav, 0x6200 + i, now, 1, "Channel history");
+        step("direct history has rolled out", mesh_msgs_find(&dm, 0x6101) == NULL);
+        svc_mesh_test_due_node_prune(); settle(800);
+        step("hourly maintenance expires only the unprotected silent node",
+             mesh_nodedb_count() == 2047 && !mesh_nodedb_find(stale) &&
+             mesh_nodedb_find(fav) && mesh_nodedb_find(peer) && mesh_nodedb_find(peer)->has_pkc);
+        /* The next pass is not another prune: maintenance is hourly. */
+        mesh_nodedb_heard(stale, old, -75, 5, 1); settle(800);
+        step("maintenance waits an hour between passes", mesh_nodedb_find(stale) != NULL);
+        step("2048 nodes and independent chats save", mesh_nodedb_save() && mesh_msgs_save());
+        mesh_nodedb_clear(); mesh_msgs_clear();
+        step("chat marker survives card reload", mesh_nodedb_load(now) &&
+             mesh_msgs_load(now) && mesh_nodedb_find(peer) && mesh_nodedb_find(peer)->has_chat &&
+             mesh_nodedb_find(peer)->has_pkc);
+        os_app_open("meshtastic"); settle(100);
+        step("chat without surviving messages remains in Chats",
+             find_by_text(lv_screen_active(), "Retained chat") != NULL);
+        step("radio off does not claim the saved peer key is missing",
+             find_by_text(lv_screen_active(), "Waiting for their key") == NULL);
+        test_shot(wide ? "retained-chat-landscape" : "retained-chat-portrait");
+        lv_obj_t *label = find_by_text(lv_screen_active(), "Retained chat");
+        if (label) {
+            lv_obj_t *front = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(label)));
+            mesh_test_swipe(front);
+            lv_obj_t *trash = lv_obj_get_child(lv_obj_get_parent(front), 0);
+            lv_area_t a; lv_obj_get_coords(trash, &a);
+            tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 450);
+        }
+        step("explicit deletion releases an empty chat", mesh_nodedb_find(peer) &&
+             !mesh_nodedb_find(peer)->has_chat &&
+             find_by_text(lv_screen_active(), "Retained chat") == NULL);
+        svc_mesh_test_due_node_prune(); settle(800);
+        step("deleted silent chat can expire; favourite remains",
+             !mesh_nodedb_find(peer) && mesh_nodedb_find(fav));
+        os_app_home();
+    }
+}
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -1969,6 +2037,20 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_MIGRATION")) {
+        svc_mesh_history_load();
+        const mesh_node_t *legacy = mesh_nodedb_find(0x61ABC000);
+        step("legacy direct history protects identity before either store is pruned",
+             legacy && legacy->has_chat && legacy->has_pkc &&
+             !strcmp(legacy->long_name, "Legacy chat") && !mesh_nodedb_find(0x61ABC009) &&
+             mesh_msgs_count() == 0);
+        mesh_nodedb_clear();
+    }
+    if (getenv("AETHER_TEST_MESH_RETENTION_ONLY")) {
+        mesh_test_node_retention();
+        printf("meshtastic retention: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     mesh_msgs_clear();
     const mesh_conv_t ch = {.channel = 0};
     const mesh_conv_t dm = {.dm = true, .node = 0x12345678};
@@ -2126,6 +2208,7 @@ static int run_meshtastic_test(void)
     mesh_test_keyboard_nav();
     mesh_test_alerts();
     mesh_test_sensors();
+    mesh_test_node_retention();
     printf("meshtastic: %d failures\n", s_story_fail);
     return s_story_fail ? 1 : 0;
 }

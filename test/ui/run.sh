@@ -223,7 +223,7 @@ done
 case "$CLOCK_OUT" in /tmp/aether-ui-clocks.*) rm -rf -- "$CLOCK_OUT";; esac
 
 echo
-echo "maps, 1024 nodes and cross-app return:"
+echo "maps, 2048 nodes and cross-app return:"
 MAP_OUT=$(mktemp -d /tmp/aether-ui-maps.XXXXXX)
 mkdir -p "$MAP_OUT/sim/store" "$MAP_OUT/sdcard/Meshtastic"
 cp "$ROOT/test/ui/maps-nvs.txt" "$MAP_OUT/sim_nvs.txt"
@@ -236,6 +236,10 @@ maps_rc=$?
 echo "$maps_log" | grep -E '^  |^maps:'
 [ "$maps_rc" -eq 0 ] || fail=$((fail+1))
 case "$MAP_OUT" in /tmp/aether-ui-maps.*) rm -rf -- "$MAP_OUT";; esac
+
+echo
+echo "Meshtastic node retention, legacy migration and empty chats:"
+python3 "$ROOT/test/host/run_mesh_retention.py" --binary "$SIM" --retention-only || fail=$((fail+1))
 
 echo
 echo "Sub-GHz workbench, both panels and orientations:"

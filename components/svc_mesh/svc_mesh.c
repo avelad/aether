@@ -36,6 +36,7 @@ static const char *TAG = "svc_mesh";
 
 #define POLL_MS 500
 #define SAVE_EVERY_TICKS (60000 / POLL_MS)   /* a minute */
+#define NODE_PRUNE_INTERVAL_US (3600LL * 1000000LL)
 #define DM_ACK_TIMEOUT_US (30LL * 1000000LL)
 #define DM_MAX_ATTEMPTS 3
 #define DM_PENDING_SLOTS 16
@@ -90,6 +91,8 @@ static volatile int      s_last_rssi_v;
 static volatile float    s_last_snr_v;
 static volatile int64_t  s_last_heard_v;
 static volatile bool s_dirty;
+static bool s_history_loaded, s_history_loading;
+static int64_t s_node_prune_us;
 static int64_t s_whois_last_us;
 EXT_RAM_BSS_ATTR static struct { uint32_t node; int64_t at_us; } s_whois_recent[64];
 static unsigned s_whois_next;
@@ -742,6 +745,76 @@ void svc_mesh_refresh_notifications(void)
     refresh_wp_notes(false);
 }
 
+void svc_mesh_chat_open(uint32_t node)
+{
+    const mesh_node_t *n = mesh_nodedb_find(node);
+    if (n && n->has_chat) return;
+    if (mesh_nodedb_set_chat(node, true)) s_dirty = true;
+}
+
+void svc_mesh_history_load(void)
+{
+    if (!board_sd_mounted()) return;
+    /* The app may open while the service is restoring. Claim the load without
+     * making the UI wait on card I/O; revisions refresh its initial empty view. */
+    lock();
+    if (s_history_loaded || s_history_loading) { unlock(); return; }
+    s_history_loading = true;
+    unlock();
+    /* Old files have no chat marker. Restore the unpruned history first so a
+     * silent correspondent keeps their identity and key during migration. */
+    if (mesh_nodedb_count() == 0) mesh_nodedb_load(0);
+    if (mesh_msgs_count() == 0) mesh_msgs_load(0);
+    /* Protect known correspondents before creating missing ones: otherwise a
+     * full legacy table could evict the next chat's key during migration. */
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < mesh_msgs_count(); i++) {
+            const mesh_hist_t *m = mesh_msgs_at(i);
+            if (!m || !m->conv.dm || m->reaction) continue;
+            const bool known = mesh_nodedb_find(m->conv.node) != NULL;
+            if (known == (pass == 0)) svc_mesh_chat_open(m->conv.node);
+        }
+    const uint32_t now = (uint32_t)time(NULL);
+    if (mesh_wp_clock_ok(now)) {
+        const int gone = mesh_nodedb_prune(now, MESH_NODE_STALE_S);
+        const int messages = mesh_msgs_prune(now, MESH_MSG_STALE_S);
+        if (gone || messages) s_dirty = true;
+        s_node_prune_us = esp_timer_get_time();
+    }
+    lock();
+    s_history_loaded = true;
+    s_history_loading = false;
+    unlock();
+}
+
+void svc_mesh_nodes_prune(void)
+{
+    lock();
+    const bool loading = s_history_loading;
+    unlock();
+    if (loading) return;
+    const uint32_t now = (uint32_t)time(NULL);
+    if (!mesh_wp_clock_ok(now)) return;
+    const int gone = mesh_nodedb_prune(now, MESH_NODE_STALE_S);
+    if (gone) {
+        s_dirty = true;
+        ESP_LOGI(TAG, "forgot %d stale node(s); favourites and direct chats kept", gone);
+    }
+}
+
+static void node_prune_tick(void)
+{
+    const int64_t now_us = esp_timer_get_time();
+    if (s_node_prune_us && now_us - s_node_prune_us < NODE_PRUNE_INTERVAL_US) return;
+    if (!mesh_wp_clock_ok((uint32_t)time(NULL))) return;
+    svc_mesh_nodes_prune();
+    s_node_prune_us = now_us;
+}
+
+#ifdef AETHER_SIM
+void svc_mesh_test_due_node_prune(void) { s_node_prune_us = 0; }
+#endif
+
 /* --- what arrives off the air --------------------------------------------- */
 
 static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *user)
@@ -1087,6 +1160,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                 snprintf(text, sizeof text, "\xF0\x9F\x93\x8D %s", w.name);
                 const mesh_conv_t conv = {.dm = true, .channel = 0, .node = h.from};
                 mesh_hist_t *m = mesh_msgs_add_rx_ref(&conv, h.from, h.id, now_s, hops, text, 0, false);
+                if (m) svc_mesh_chat_open(h.from);
                 if (m && held && r != MESH_WP_RX_LOCKED) m->wp_id = w.id;
                 request_unknown_sender(h.from);
                 refresh_notes(true);
@@ -1131,6 +1205,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             };
             mesh_hist_t *m = mesh_msgs_add_rx_ref(&conv, h.from, h.id, now_s, hops, text,
                                                   msg.data.reply_id, reaction);
+            if (m && dm && h.to == s_node_num) svc_mesh_chat_open(h.from);
             if (m && alert) {
                 m->alert = true;
                 alert_raise(m);
@@ -1173,6 +1248,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                 .node = dm ? h.from : 0,
             };
             mesh_hist_t *m = mesh_msgs_add_rx_ref(&conv, h.from, h.id, now_s, hops, text, 0, false);
+            if (m && dm) svc_mesh_chat_open(h.from);
             if (m) {
                 m->sensor = (uint8_t)kind;
                 if (bell && kind == MESH_SENSOR_EVENT) {
@@ -1376,14 +1452,7 @@ static bool build_radio_cfg(void)
     mesh_router_init(&s_router, cfg.node_num);
 
     /* What we already knew, so a reboot does not empty the node list. */
-    static bool loaded;
-    if (!loaded) {
-        loaded = true;
-        mesh_nodedb_load((uint32_t)time(NULL));
-        mesh_msgs_load((uint32_t)time(NULL));
-        ESP_LOGI(TAG, "%d node(s), %d message(s) restored",
-                 mesh_nodedb_count(), mesh_msgs_count());
-    }
+    svc_mesh_history_load();
     svc_mesh_waypoints_load();
     return true;
 }
@@ -2004,6 +2073,7 @@ static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
     /* The history and retry slot exist before the mesh task can pop the item. */
     mesh_hist_t *sent = mesh_msgs_add_tx_ref(conv, it.id, (uint32_t)time(NULL), text,
                                             reply_id, reaction);
+    if (sent && conv->dm) svc_mesh_chat_open(conv->node);
     if (sent) sent->alert = alert;
     if (pending_slot >= 0) {
         s_dm_pending[pending_slot].item = it;
@@ -2131,6 +2201,8 @@ svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w)
 /* Is there already a direct conversation with this node? */
 static bool have_direct_chat(uint32_t node)
 {
+    const mesh_node_t *n = mesh_nodedb_find(node);
+    if (n && n->has_chat) return true;
     for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
         if (m && m->conv.dm && m->conv.node == node) return true;
@@ -2545,6 +2617,8 @@ static void mesh_task(void *arg)
     int ticks = 0;
     channel_names_prime();
     for (;;) {
+        svc_mesh_history_load();
+        node_prune_tick();
         const bool want = should_run();
 
         if (want && (!s_configured || s_want_reconfigure)) {

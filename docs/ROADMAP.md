@@ -256,6 +256,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Feature | State | Evidence |
 |---|---|---|
 | Stack (crypto, protobuf, router, node DB) | ✅ | Host suites; a whole encrypted frame captured from a T-Deck is a regression fixture |
+| Node capacity and retention | ✅ simulator | 2026-10-15: 2048 nodes; favourites and saved direct chats survive eviction and 30-day pruning. Chats remain after message rollover/expiry until explicitly deleted; legacy history migrates before pruning. Hourly maintenance with the radio off, card reload and swipe deletion on both panels/orientations; ASan/UBSan storage checks and V1 build. Device soak not measured |
 | Channel text, both ways | ✅ | V1 ↔ T-Deck Plus on SFNarrow |
 | PKC direct messages, acks | ✅ | Both ways with acknowledgements |
 | Direct-message retries | ✅ | On the air 2026-09-30: three attempts then *unacked*; a relay's echo is no longer taken as delivery |

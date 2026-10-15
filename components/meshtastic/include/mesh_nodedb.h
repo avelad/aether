@@ -28,8 +28,8 @@ extern "C" {
 #endif
 
 /* Bounded in-memory database, persisted on the microSD. */
-#define MESH_NODES_MAX      1024
-#define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 192 + 1)
+#define MESH_NODES_MAX      2048
+#define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 224 + 1)
 #define MESH_NODEDB_PATH    "/sdcard/Meshtastic/nodes.txt"
 /* Statuses in a file of their own: 80 bytes of somebody's sentence would more
  * than double the longest line of nodes.txt, and most nodes publish none. */
@@ -97,6 +97,7 @@ typedef struct {
     uint32_t last_heard_s;                 /* wall clock, seconds */
     bool     favourite;                    /* pinned to the top; see below */
     bool     encrypted;                    /* the packet we heard was encrypted */
+    bool     has_chat;                     /* kept until the direct chat is deleted */
 } mesh_node_t;
 
 /* How long a node can go unheard before it is forgotten.
@@ -110,7 +111,7 @@ typedef struct {
 
 /* Forget nodes not heard for `older_than_s`, and return how many went.
  *
- * NEVER a favourite, for the same reason a full table never evicts one: pinning
+ * NEVER a favourite or a saved direct chat, just like full-table eviction. Pinning
  * a node means "keep telling me about this one", and a month of silence from a
  * repeater somebody depends on is exactly when they want to see that it has
  * gone quiet — not to have the evidence deleted.
@@ -131,9 +132,8 @@ void mesh_nodedb_clear(void);
 /* Note that we heard from a node, creating its entry if this is the first time.
  *
  * Returns the entry, or NULL when the table is full AND every slot is either a
- * favourite or more recently heard than this one — a full table evicts the
- * stalest ordinary node, never a favourite, because a favourite that vanished
- * from the list the moment the mesh got busy would be the opposite of pinned.
+ * favourite or a saved direct chat. Otherwise it evicts the stalest ordinary
+ * node, preserving the identities and keys the person chose to keep.
  *
  * Only the link fields are touched here. Names, position and telemetry arrive
  * in their own packets and have their own calls, because a node heard through a
@@ -167,7 +167,7 @@ mesh_node_t *mesh_nodedb_at(int index);
  * however much traffic the radio decoded.
  *
  * Creates the entry if it does not exist -- learning a name is learning a node.
- * Returns false only when the table is full of favourites. */
+ * Returns false when the table is full of protected nodes or the ID is invalid. */
 bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
                           const char *short_name, uint32_t hw_model);
 bool mesh_nodedb_set_role(uint32_t num, uint32_t role);
@@ -181,11 +181,17 @@ bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics)
 /* Readings outside what the atmosphere does (-90..+70 °C, 0..100 %,
  * 300..1100 hPa) are a broken sensor or a bad packet and are dropped one by
  * one; the rest of the reading still lands. False when nothing usable arrived
- * or the table is full of favourites. */
+ * or the table is full of protected nodes. */
 bool mesh_nodedb_set_environment(uint32_t num, const mesh_environment_metrics_t *env,
                                  uint32_t now_s);
 
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
+
+/* A direct chat outlives its messages (bounded history and 30-day expiry).
+ * Saved in nodes.txt, independent of favourites. Opening or exchanging a DM
+ * keeps the node and its key until the person explicitly deletes the chat.
+ * Opening may create an unknown node without claiming it was heard. */
+bool mesh_nodedb_set_chat(uint32_t num, bool open);
 
 /* Their status, from a NODE_STATUS packet. An empty one CLEARS what we held:
  * that is how a node takes its sentence back. Does not create the entry -- the

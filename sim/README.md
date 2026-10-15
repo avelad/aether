@@ -54,6 +54,15 @@ data set resets the scroll position. `test/ui/run.sh` runs it automatically.
 ./sim/build/aether_sim --test-os-list
 ```
 
+`python3 test/host/run_mesh_retention.py --retention-only --shots /tmp/aether-mesh-shots`
+checks 2048 node slots, migration from independently written legacy card files,
+hourly pruning with the radio off, and direct chats that survive message-ring
+rollover and card reload until explicitly deleted. Both panels and orientations
+use the real chat rows and swipe deletion. Omit `--retention-only` to also run
+the complete Meshtastic radio/UI regression suite. Each run isolates its card,
+store and NVS. The focused checks run in `test/ui/run.sh`; `--test-maps` also
+checks search, selection and cross-app return for node 2048.
+
 `python3 test/host/run_music.py --shots /tmp/aether-music-shots` checks Music's
 real catalog/image workers, per-song known artwork, native Back and scroll
 history, physical label taps, short-list drag suppression, full-screen player,
