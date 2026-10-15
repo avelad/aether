@@ -2030,6 +2030,8 @@ static void mesh_test_node_retention(void)
     }
 }
 
+#include "paging_tests.inc"
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -2037,6 +2039,11 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_PAGING_ONLY")) {
+        mesh_test_paging();
+        printf("meshtastic paging: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_MIGRATION")) {
         svc_mesh_history_load();
         const mesh_node_t *legacy = mesh_nodedb_find(0x61ABC000);
@@ -2207,6 +2214,7 @@ static int run_meshtastic_test(void)
     mesh_test_waypoint_dynamic_ui();
     mesh_test_keyboard_nav();
     mesh_test_alerts();
+    mesh_test_paging();
     mesh_test_sensors();
     mesh_test_node_retention();
     printf("meshtastic: %d failures\n", s_story_fail);

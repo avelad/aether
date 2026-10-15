@@ -17,7 +17,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define RING_Q_SOURCES 2
+#define RING_Q_SOURCES 4
 
 typedef struct {
     bool     active[RING_Q_SOURCES];

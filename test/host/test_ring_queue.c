@@ -6,7 +6,7 @@
 
 #include "ring_queue.h"
 
-enum { TIMER = 0, ALARM = 1 };   /* the order os_ring.h gives them */
+enum { TIMER = 0, PAGE = 1, MESH = 2, ALARM = 3 }; /* public priority order */
 
 static int fails;
 
@@ -117,6 +117,20 @@ static void test_bad_source(void)
 
 int main(void)
 {
+    ring_q_t q;
+    ring_q_init(&q);
+    ring_q_raise(&q, TIMER);
+    ring_q_raise(&q, PAGE);
+    ring_q_raise(&q, MESH);
+    ring_q_raise(&q, ALARM);
+    expect("alarm wins over critical alert and page", ring_q_step(&q),
+           ALARM, MESH, true, true, false, 15);
+    ring_q_clear(&q, ALARM);
+    expect("critical alert precedes page", ring_q_step(&q),
+           MESH, PAGE, true, true, false, 0);
+    ring_q_clear(&q, MESH);
+    expect("page precedes timer", ring_q_step(&q),
+           PAGE, TIMER, true, true, false, 0);
     test_idle();
     test_timer_alone();
     test_alarm_preempts_timer();

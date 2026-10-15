@@ -3,8 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
 
-static mesh_hist_t s_msgs[MESH_MSGS_MAX];
+EXT_RAM_BSS_ATTR static mesh_hist_t s_msgs[MESH_MSGS_MAX];
 static int        s_count;
 
 /* When each conversation was last opened, so "unread" is a count and not a
@@ -22,6 +27,7 @@ static int s_read_n;
 static uint32_t s_rev;
 
 static void bump(void) { s_rev++; }
+void mesh_msgs_changed(void) { bump(); }
 
 uint32_t mesh_msgs_revision(void) { return s_rev; }
 
@@ -42,6 +48,19 @@ void mesh_msgs_clear(void)
 
 int mesh_msgs_count(void) { return s_count; }
 
+static bool page_protected(const mesh_hist_t *m)
+{
+    return m->paging && (!m->page_confirmed ||
+                        (m->from && m->page_ack_state != MESH_PAGE_ACK_DELIVERED));
+}
+
+bool mesh_msgs_can_add(void)
+{
+    if (s_count < MESH_MSGS_MAX) return true;
+    for (int i = 0; i < s_count; i++) if (!page_protected(&s_msgs[i])) return true;
+    return false;
+}
+
 mesh_hist_t *mesh_msgs_at(int i)
 {
     return (i < 0 || i >= s_count) ? NULL : &s_msgs[i];
@@ -54,7 +73,10 @@ mesh_hist_t *mesh_msgs_at(int i)
 static mesh_hist_t *append(void)
 {
     if (s_count == MESH_MSGS_MAX) {
-        memmove(&s_msgs[0], &s_msgs[1], sizeof(mesh_hist_t) * (MESH_MSGS_MAX - 1));
+        int drop = 0;
+        while (drop < s_count && page_protected(&s_msgs[drop])) drop++;
+        if (drop == s_count) return NULL;
+        memmove(&s_msgs[drop], &s_msgs[drop + 1], sizeof(mesh_hist_t) * (s_count - drop - 1));
         s_count--;
     }
     mesh_hist_t *m = &s_msgs[s_count++];
@@ -70,6 +92,7 @@ static mesh_hist_t *add(const mesh_conv_t *conv, uint32_t from, uint32_t id,
 {
     if (conv == NULL || text == NULL) return NULL;
     mesh_hist_t *m = append();
+    if (!m) return NULL;
     m->conv = *conv;
     m->from = from;
     m->id = id;
@@ -117,6 +140,32 @@ const mesh_hist_t *mesh_msgs_find(const mesh_conv_t *conv, uint32_t id)
     for (int i = s_count - 1; i >= 0; i--)
         if (s_msgs[i].id == id && mesh_conv_same(&s_msgs[i].conv, conv)) return &s_msgs[i];
     return NULL;
+}
+
+mesh_hist_t *mesh_msgs_page_find(uint32_t peer, uint32_t id, bool outgoing)
+{
+    for (int i = s_count - 1; i >= 0; i--) {
+        mesh_hist_t *m = &s_msgs[i];
+        if (m->paging && m->id == id && m->conv.dm && m->conv.node == peer &&
+            (outgoing ? m->from == 0 : m->from == peer)) return m;
+    }
+    return NULL;
+}
+
+bool mesh_msgs_page_ack(uint32_t peer, uint32_t ack_id, bool delivered)
+{
+    for (int i = s_count - 1; i >= 0; i--) {
+        mesh_hist_t *m = &s_msgs[i];
+        if (!m->paging || !m->from || !m->page_confirmed || m->conv.node != peer ||
+            m->page_ack_id != ack_id ||
+            (m->page_ack_state != MESH_PAGE_ACK_QUEUED &&
+             !(delivered && m->page_ack_state == MESH_PAGE_ACK_FAILED))) continue;
+        m->page_ack_state = delivered ? MESH_PAGE_ACK_DELIVERED : MESH_PAGE_ACK_FAILED;
+        m->page_notified = false;
+        bump();
+        return true;
+    }
+    return false;
 }
 
 bool mesh_msgs_ack(uint32_t id)
@@ -179,7 +228,7 @@ int mesh_msgs_prune(uint32_t now_s, uint32_t older_than_s)
         /* Only look backwards: a timestamp in the future means the clock moved,
          * not that the message is old. */
         if (now_s >= s_msgs[r].time_s) {
-            stale = (now_s - s_msgs[r].time_s) > older_than_s;
+            stale = !page_protected(&s_msgs[r]) && (now_s - s_msgs[r].time_s) > older_than_s;
         }
         if (stale) { removed++; continue; }
         if (w != r) s_msgs[w] = s_msgs[r];
@@ -328,6 +377,7 @@ size_t mesh_msgs_format(char *out, size_t cap)
     if (out == NULL || cap == 0) return 0;
     int n = snprintf(out, cap,
                      "# Aether Meshtastic messages.\n"
+                     "# paging-v1\n"
                      "# id conv from time state tries hops [v2:reply:reaction] text\n"
                      "# r conv time   -- how far this conversation was read\n");
     if (n < 0 || (size_t)n >= cap) return 0;
@@ -387,10 +437,15 @@ size_t mesh_msgs_format(char *out, size_t cap)
         char sn[8] = "";
         if (m->sensor || !strncmp(m->text, "sn:", 3))
             snprintf(sn, sizeof sn, "sn:%u ", (unsigned)m->sensor);
-        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s%s%s\n",
+        char pg[64] = "";
+        if (m->paging || !strncmp(m->text, "pg:", 3))
+            snprintf(pg, sizeof pg, "pg:%u:%u:%u:%u:%u:%08x ", m->paging ? 1u : 0u,
+                     m->page_confirmed ? 1u : 0u, m->page_silenced ? 1u : 0u,
+                     m->page_ack_state, (unsigned)m->page_confirmed_s, (unsigned)m->page_ack_id);
+        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s%s%s%s\n",
                      (unsigned)m->id, conv, (unsigned)m->from,
                      (unsigned)m->time_s, (int)m->state, m->tries,
-                     (int)m->hops, meta, wp, al, sn, esc);
+                     (int)m->hops, meta, wp, al, sn, pg, esc);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }
@@ -404,15 +459,17 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
     if (text == NULL) return 0;
 
     int bad = 0;
+    bool paging_tokens = false;
     const char *p = text;
     while (*p) {
-        char line[MESH_TEXT_MAX * 2 + 96];
+        char line[MESH_TEXT_MAX * 2 + 192];
         const char *nl = strchr(p, '\n');
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
         if (len >= sizeof line) len = sizeof line - 1;
         memcpy(line, p, len);
         line[len] = '\0';
         p = nl ? nl + 1 : p + strlen(p);
+        if (!strcmp(line, "# paging-v1")) paging_tokens = true;
         if (line[0] == '\0' || line[0] == '#') continue;
 
         /* A read mark rather than a message. Distinguished by the leading
@@ -452,6 +509,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
         if (state < MESH_MSG_RECEIVED || state > MESH_MSG_UNACKED) { bad++; continue; }
 
         mesh_hist_t *m = append();
+        if (!m) { bad++; continue; }
         m->id = id;
         m->conv = c;
         m->from = from;
@@ -490,6 +548,25 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
                 m->sensor = (uint8_t)sensor;
                 body += meta_len;
             }
+            unsigned page = 0, confirmed = 0, silenced = 0, ackstate = 0, at = 0, ack = 0;
+            meta_len = 0;
+            if (paging_tokens && sscanf(body, "pg:%u:%u:%u:%u:%u:%8x %n", &page, &confirmed, &silenced,
+                       &ackstate, &at, &ack, &meta_len) == 6 && meta_len > 0 &&
+                page <= 1 && confirmed <= 1 && silenced <= 1 && ackstate <= MESH_PAGE_ACK_FAILED) {
+                m->paging = page != 0;
+                m->page_confirmed = confirmed != 0;
+                /* Old success receipts are history, not new notifications on
+                 * every boot. Incoming unresolved pages are announced quietly. */
+                m->page_notified = m->paging && !m->from && m->page_confirmed;
+                /* A restart never starts yesterday's sound again. */
+                m->page_silenced = m->paging || silenced != 0;
+                m->page_ack_state = (uint8_t)ackstate;
+                if (m->paging && m->from && m->page_confirmed && (!ack || !ackstate))
+                    m->page_ack_state = MESH_PAGE_ACK_FAILED;
+                m->page_confirmed_s = at;
+                m->page_ack_id = ack;
+                body += meta_len;
+            }
             unescape(body, m->text, sizeof m->text);
         }
 
@@ -497,6 +574,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
          * being retried -- nothing is retrying it. Reloading it as SENDING
          * would show a spinner that can never finish. */
         if (m->state == MESH_MSG_SENDING) m->state = MESH_MSG_UNACKED;
+        if (m->paging && !m->from && m->page_confirmed) m->state = MESH_MSG_DELIVERED;
     }
 
     if (bad_lines) *bad_lines = bad;
@@ -507,7 +585,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
 #include "board.h"
 #include "os_storage.h"
 
-#define MSGS_TEXT_MAX (MESH_MSGS_MAX * 120)
+#define MSGS_TEXT_MAX (MESH_MSGS_MAX * (MESH_TEXT_MAX * 2 + 192) + 2048)
 
 bool mesh_msgs_load(uint32_t now_s)
 {
@@ -516,7 +594,7 @@ bool mesh_msgs_load(uint32_t now_s)
 
     FILE *f = fopen(MESH_MSGS_PATH, "r");
     if (f == NULL) return false;
-    static char text[MSGS_TEXT_MAX];
+    EXT_RAM_BSS_ATTR static char text[MSGS_TEXT_MAX];
     const size_t n = fread(text, 1, sizeof text - 1, f);
     fclose(f);
     text[n] = '\0';
@@ -532,7 +610,7 @@ bool mesh_msgs_save(void)
     /* Same as the node list: /sdcard/Meshtastic does not create itself, and a
      * save that fails at fopen() has nobody to tell. */
     if (!os_storage_ensure_parent(MESH_MSGS_PATH)) return false;
-    static char text[MSGS_TEXT_MAX];
+    EXT_RAM_BSS_ATTR static char text[MSGS_TEXT_MAX];
     const size_t n = mesh_msgs_format(text, sizeof text);
     if (n == 0) return false;
 

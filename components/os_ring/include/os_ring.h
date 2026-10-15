@@ -36,8 +36,9 @@ extern "C" {
  * waits behind it, then rings again when it comes back to the front. */
 typedef enum {
     OS_RING_TIMER = 0,
-    OS_RING_MESH  = 1,   /* a Meshtastic critical alert: above a timer, below the alarm */
-    OS_RING_ALARM = 2,
+    OS_RING_PAGING = 1,
+    OS_RING_MESH  = 2,   /* critical alerts outrank an ordinary page */
+    OS_RING_ALARM = 3,
     OS_RING_SOURCES
 } os_ring_source_t;
 
@@ -46,6 +47,8 @@ typedef enum {
 typedef struct {
     const char *icon;      /* aether_icons symbol */
     uint32_t    color;     /* the icon's colour */
+    uint32_t    action_color; /* 0 keeps the default red primary action */
+    bool        message;  /* prose heading and full wrapped body, not digits */
     const char *(*title)(void); /* optional heading above the reading */
     /* The big line (display face, ASCII plus U+2212) and the caption (body
      * face). Asked again every 200 ms, so a count can move. */

@@ -771,6 +771,92 @@ Checked: the classifier and the store tokens against the firmware's own texts
 radio path — unread, notification, ring, the row and the detail card — and the
 thread on both panels; V1 compile. Not yet from a real sensor on the air.
 
+### 4.7 Acknowledged pages (Aether private v1)
+
+A long press on **Send** keeps **Send as alert** and adds **Page with
+confirmation**. It is available in direct chats only. The confirmation sheet
+shows the recipient, encryption and text, and explicitly says that the receiver
+needs Aether. A page is limited to **159 UTF-8 bytes**. Sending another page to
+the same peer within 30 seconds is refused by the service, including resends.
+
+**Compatibility is deliberately explicit.** Upstream
+[protobufs#1052](https://github.com/meshtastic/protobufs/pull/1052) reserves
+`PAGING_APP = 38` only; its description says the `PagingPacket` / `Page` /
+`PageAck` schema will accompany the firmware module for review. This feature
+therefore uses **PRIVATE_APP (256)** with an Aether-specific envelope. It neither
+sends nor interprets this private format on port 38, and does not fall back to
+text or `ALERT_APP`. A stock device's radio ACK must never be presented as a
+human confirmation. Migration to port 38 requires a verified upstream schema
+and interoperability vectors.
+
+The sender's chat card separately shows transport delivery and **Waiting for
+human confirmation**. Only a matching, sealed human receipt from that peer
+changes it to **Confirmed by recipient**. Five minutes changes the wording to
+**No human confirmation yet**, without expiring the page; a late receipt still
+settles it. A receiver reports a deliberate confirmation, not that its owner
+is safe or intends to act.
+
+**Receiver policy.** Favourites may interrupt through `os_ring`; other senders
+leave a quiet notification and a pending card with the same explicit action.
+Receiving a page never grants permission to interrupt subsequent pages. The
+ring shows the sender, full message, **Silence** and **Confirm receipt**, with
+wrapped prose and two panes sideways. The active page lasts at most 60 seconds;
+further pages wait without replacing it. Priority is alarm, critical mesh alert,
+page, timer. Sound follows the existing `os_ring` alarm policy (including Silent),
+and vibration still follows the master haptic policy. V2/AIR's ES8389 audio path
+remains pending; the paging feature does not add that backend.
+
+**Silence is not confirmation.** Opening the shade or chat, marking messages
+read, unlocking, timeout and duplicate reception never generate a human receipt.
+On a locked screen, the ring hides the sender and body. Its primary action
+returns to the lock screen; after unlocking the user must explicitly confirm
+from the pending chat card. Opening or discarding the notification does not
+resolve that card. Notifications carry a page-and-direction-specific reference.
+
+**Reliable intent, bounded delivery.** The button records the user's confirmation
+and receipt packet id in the history. The mesh worker saves it before queueing
+the receipt; no UI callback writes the card or waits for radio airtime. A receipt
+uses the direct-message retry path: three transmissions, each with a 30-second
+transport-ACK window and the normal airtime limit. Failure leaves **Confirmation
+could not be delivered** and **Retry confirmation**. Retrying uses a new receipt
+packet id; a repeated page may also retry the already confirmed intent. Duplicate
+pages are not filed or rung twice. Queued receipt intents resume after reboot;
+restoring a page never starts its old sound. Unresolved pages are protected from
+history eviction and age pruning. If all 300 history slots are protected, a new
+message is refused rather than erasing an unresolved page.
+
+The existing message file carries an optional `pg:` metadata token after `sn:`.
+The `# paging-v1` header enables parsing that token: legacy message text cannot
+be reinterpreted as a confirmed page on upgrade. New literal text starting with
+`pg:` is guarded with an explicit empty token, like `al:` and `sn:`.
+
+**Private wire contract.** Both kinds are direct, PKC-sealed `Data` on port 256,
+with `want_ack` in the radio header and no automatic `want_response` request:
+
+| Offset | Bytes | Meaning |
+|---|---|---|
+| 0 | 4 | ASCII `AEPG` |
+| 4 | 1 | Version, `1` |
+| 5 | 1 | Kind: `1` page, `2` human confirmation |
+| 6 | 2 | Reserved, both zero |
+| 8 | 4 | Page id, little endian |
+| 12 | 0–159 | UTF-8 text for a page; absent for a confirmation |
+
+A page id is its original radio packet id; retries retain it. A confirmation
+has its own radio packet id and references the original page in the envelope.
+The sender and direction are part of the identity. Zero ids, unknown versions
+or kinds, nonzero reserved bytes, malformed UTF-8, NUL/ASCII control characters other
+than newline, empty pages and confirmations carrying text are refused. Broadcast
+and channel-encrypted lookalikes are never accepted as pages or human receipts.
+
+Validation: `test/host/test_mesh_paging.c` uses independently specified wire and
+card bytes, malformed cases, direction/peer checks and protected-history limits.
+`python3 test/host/run_mesh_paging.py --shots /tmp/aether-paging-shots` exercises
+real pointer hold/taps, the existing send menu, privacy under lock, silence and
+read negative controls, sealed packets in both directions, lost-receipt retries,
+late confirmations and card reload. It captures both panels/orientations and the
+receiver in all six languages. Hardware checks are tracked in ROADMAP, not here.
+
 ### v2 features
 
 - **PKC direct messages.** X25519 + AES-CCM;

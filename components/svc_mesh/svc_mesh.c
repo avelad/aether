@@ -16,6 +16,7 @@
 
 #include "mesh_msg.h"
 #include "mesh_msgs.h"
+#include "mesh_paging.h"
 #include "mesh_waypoints.h"
 #include "mesh_nodedb.h"
 #include "mesh_packet.h"
@@ -92,6 +93,9 @@ static volatile float    s_last_snr_v;
 static volatile int64_t  s_last_heard_v;
 static volatile bool s_dirty;
 static bool s_history_loaded, s_history_loading;
+static volatile bool s_page_flush;
+static int64_t s_page_save_retry_us;
+static struct { uint32_t peer; int64_t at_us; } s_page_sent[8];
 static int64_t s_node_prune_us;
 static int64_t s_whois_last_us;
 EXT_RAM_BSS_ATTR static struct { uint32_t node; int64_t at_us; } s_whois_recent[64];
@@ -116,6 +120,8 @@ typedef struct {
     uint32_t    reply_id;
     bool        reaction;
     bool        alert;         /* ALERT_APP, with a BEL for stock alert bells */
+    bool        paging, page_ack;
+    uint32_t    page_id;
     bool        nodeinfo;      /* an announcement rather than a text message */
     bool        nodeinfo_request; /* directed identity exchange */
     uint32_t    nodeinfo_reply_id;
@@ -287,6 +293,16 @@ static int pending_find(uint32_t id)
     return -1;
 }
 
+static bool page_packet_id_used(uint32_t id)
+{
+    if (!id || pending_find(id) >= 0) return true;
+    for (int i = 0; i < mesh_msgs_count(); i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (m && (m->id == id || (m->paging && m->page_ack_id == id))) return true;
+    }
+    return false;
+}
+
 static void pending_finish(uint32_t id)
 {
     lock();
@@ -305,6 +321,8 @@ static void pending_tick(void)
             continue;
         if (s_dm_pending[i].attempts >= DM_MAX_ATTEMPTS) {
             if (mesh_msgs_nak(s_dm_pending[i].item.id)) s_dirty = true;
+            if (mesh_msgs_page_ack(s_dm_pending[i].item.conv.node,
+                                  s_dm_pending[i].item.id, false)) s_page_flush = true;
             s_dm_pending[i].active = false;
             continue;
         }
@@ -497,7 +515,7 @@ static void refresh_notes(bool interrupt)
         const mesh_hist_t *m = mesh_msgs_at(i);
         /* Muted, on screen in front of somebody reading it, or an alert --
          * which has its own ringing screen and its own notice. */
-        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert ||
+        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert || m->paging ||
             m->sensor == MESH_SENSOR_STATE ||
             svc_mesh_alert_muted(&m->conv) || being_viewed(&m->conv)) continue;
         bool seen = false;
@@ -544,7 +562,7 @@ static void refresh_notes(bool interrupt)
     int shown = 0;
     for (int i = mesh_msgs_count() - 1; i >= 0 && shown < 3; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert ||
+        if (!m || m->state != MESH_MSG_RECEIVED || m->reaction || m->alert || m->paging ||
             m->sensor == MESH_SENSOR_STATE) continue;
         for (int j = 0; j < count; j++) {
             if (!mesh_conv_same(&convs[j].conv, &m->conv)) continue;
@@ -765,6 +783,11 @@ void svc_mesh_history_load(void)
      * silent correspondent keeps their identity and key during migration. */
     if (mesh_nodedb_count() == 0) mesh_nodedb_load(0);
     if (mesh_msgs_count() == 0) mesh_msgs_load(0);
+    for (int i = 0; i < mesh_msgs_count(); i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (m && m->paging && m->from && m->page_confirmed &&
+            m->page_ack_state == MESH_PAGE_ACK_QUEUED) s_page_flush = true;
+    }
     /* Protect known correspondents before creating missing ones: otherwise a
      * full legacy table could evict the next chat's key during migration. */
     for (int pass = 0; pass < 2; pass++)
@@ -976,6 +999,49 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             a.conv.channel = (uint8_t)msg.channel;
         }
         txq_push(&a);
+    }
+
+    /* Private paging is handled for duplicates too: after a human has confirmed,
+     * a repeated page can recover a lost receipt without asking them again.
+     * Channel-encrypted and broadcast lookalikes can never ring or confirm. */
+    if (decoded && msg.data.portnum == MESH_PAGING_PORT && verdict != MESH_RX_OURS) {
+        mesh_paging_packet_t p;
+        if (h.to != s_node_num || msg.channel >= 0 ||
+            !mesh_paging_decode(msg.data.payload, msg.data.payload_len, &p)) return;
+        lock();
+        mesh_hist_t *m = mesh_msgs_page_find(h.from, p.id, p.kind == MESH_PAGING_CONFIRM);
+        if (p.kind == MESH_PAGING_CONFIRM) {
+            if (m && !m->page_confirmed) {
+                m->page_confirmed = true;
+                m->page_confirmed_s = now_s;
+                /* The human receipt also proves the page reached this peer. */
+                m->state = MESH_MSG_DELIVERED;
+                const int pending = pending_find(m->id);
+                if (pending >= 0) s_dm_pending[pending].active = false;
+                mesh_msgs_changed();
+                s_page_flush = s_dirty = true;
+            }
+        } else if (p.id == h.id) {
+            if (!m) {
+                const mesh_conv_t conv = {.dm = true, .node = h.from};
+                const mesh_node_t *peer = mesh_nodedb_find(h.from);
+                const bool trusted = peer && peer->favourite;
+                m = mesh_msgs_add_rx(&conv, h.from, p.id, now_s, hops, p.text);
+                if (m) {
+                    m->paging = true;
+                    m->page_silenced = !trusted;
+                    svc_mesh_chat_open(h.from);
+                    s_page_flush = s_dirty = true;
+                }
+            } else if (m->page_confirmed && m->page_ack_state == MESH_PAGE_ACK_FAILED) {
+                /* The existing, explicitly confirmed receipt is safe to retry. */
+                m->page_ack_state = MESH_PAGE_ACK_QUEUED;
+                mesh_msgs_changed();
+                s_page_flush = true;
+            }
+        }
+        unlock();
+        return;
     }
 
     /* OURS is an echo of something we sent: evidence that it was repeated, handled
@@ -1286,6 +1352,21 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             const uint32_t rid = msg.data.request_id;
             if (rid == 0) break;
 
+            /* A routing ACK can settle transport only. A sealed receipt for our
+             * human-confirmation packet is matched to the exact peer as well. */
+            if (msg.channel < 0 && mesh_msgs_page_ack(h.from, rid, err == 0)) {
+                pending_finish(rid);
+                s_page_flush = s_dirty = true;
+            }
+            const mesh_hist_t *page = mesh_msgs_page_find(h.from, rid, true);
+            bool another_page = false;
+            for (int i = 0; i < mesh_msgs_count(); i++) {
+                const mesh_hist_t *candidate = mesh_msgs_at(i);
+                if (candidate && candidate->paging && !candidate->from && candidate->id == rid)
+                    another_page = true;
+            }
+            if (another_page && (!page || msg.channel >= 0)) break;
+
             lock();
             if (s_trace.state == SVC_MESH_TRACE_WAITING &&
                 s_trace.request_id == rid && err) {
@@ -1483,6 +1564,8 @@ static void radio_down(void)
         if (s_dm_pending[i].active &&
             mesh_msgs_nak(s_dm_pending[i].item.id)) s_dirty = true;
         s_dm_pending[i].active = false;
+        if (mesh_msgs_page_ack(s_dm_pending[i].item.conv.node,
+                              s_dm_pending[i].item.id, false)) s_page_flush = true;
     }
     if (s_trace.state == SVC_MESH_TRACE_QUEUED ||
         s_trace.state == SVC_MESH_TRACE_WAITING) {
@@ -1565,6 +1648,7 @@ static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
 
 static void tx_failed(const txq_item_t *it)
 {
+    if (it->page_ack && mesh_msgs_page_ack(it->conv.node, it->id, false)) s_page_flush = true;
     if (it->status) {
         s_status_queued = false;
         s_status_next_us = esp_timer_get_time() + STATUS_RETRY_US;
@@ -1657,7 +1741,17 @@ static void tx_one(const txq_item_t *it)
     mesh_data_t d;
     memset(&d, 0, sizeof d);
 
-    if (it->status) {
+    if (it->paging) {
+        mesh_paging_packet_t p = {.kind = it->page_ack ? MESH_PAGING_CONFIRM : MESH_PAGING_PAGE,
+                                  .id = it->page_id};
+        if (!it->page_ack) snprintf(p.text, sizeof p.text, "%s", it->text);
+        d.portnum = MESH_PAGING_PORT;
+        d.payload_len = mesh_paging_encode(&p, payload, sizeof payload);
+        if (!d.payload_len) { tx_failed(it); return; }
+        d.payload = payload;
+        h.to = it->conv.node;
+        h.want_ack = true;
+    } else if (it->status) {
         /* A broadcast on the primary channel, never acknowledged: what the
          * firmware sends, so a stock node files it the same way. */
         d.portnum = MESH_PORT_NODE_STATUS;
@@ -1796,6 +1890,7 @@ static void tx_one(const txq_item_t *it)
     const bool pkc = s_has_key && !it->nodeinfo && !it->trace &&
                      (it->ack ? it->ack_pkc : it->conv.dm) &&
                      mesh_nodedb_pkc(h.to, their_pub);
+    if (it->paging && !pkc) { tx_failed(it); return; }
     if (pkc) {
         uint8_t shared[32];
         if (mesh_pkc_shared(s_pkc_priv, their_pub, shared)) {
@@ -1932,6 +2027,7 @@ static void tx_one(const txq_item_t *it)
                 }
             } else {
                 if (mesh_msgs_nak(it->id)) s_dirty = true;
+                if (mesh_msgs_page_ack(it->conv.node, it->id, false)) s_page_flush = true;
                 s_dm_pending[i].active = false;
             }
         }
@@ -1999,23 +2095,34 @@ svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
 }
 
 static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
-                               uint32_t reply_id, bool reaction, bool alert);
+                               uint32_t reply_id, bool reaction, bool alert, bool paging);
 
 svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
                                     uint32_t reply_id, bool reaction)
 {
-    return send_text(conv, text, reply_id, reaction, false);
+    return send_text(conv, text, reply_id, reaction, false, false);
 }
 
 svc_mesh_tx_t svc_mesh_send_alert(const mesh_conv_t *conv, const char *text)
 {
     /* Room for the BEL that goes out with it. */
     if (text && strlen(text) + 1 >= MESH_TEXT_MAX) return SVC_MESH_TX_TOO_LONG;
-    return send_text(conv, text, 0, false, true);
+    return send_text(conv, text, 0, false, true, false);
+}
+
+svc_mesh_tx_t svc_mesh_send_page(const mesh_conv_t *conv, const char *text)
+{
+    if (!conv || !conv->dm) return SVC_MESH_TX_NOT_ALLOWED;
+    mesh_paging_packet_t p = {.kind = MESH_PAGING_PAGE, .id = 1};
+    if (!text || strlen(text) >= sizeof p.text) return SVC_MESH_TX_TOO_LONG;
+    snprintf(p.text, sizeof p.text, "%s", text);
+    uint8_t wire[MESH_PAGING_HEADER + MESH_PAGING_TEXT_MAX];
+    if (!mesh_paging_encode(&p, wire, sizeof wire)) return SVC_MESH_TX_TOO_LONG;
+    return send_text(conv, text, 0, false, false, true);
 }
 
 static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
-                               uint32_t reply_id, bool reaction, bool alert)
+                               uint32_t reply_id, bool reaction, bool alert, bool paging)
 {
     if (conv == NULL || text == NULL || text[0] == '\0') return SVC_MESH_TX_TOO_LONG;
     if (reaction && reply_id == 0) return SVC_MESH_TX_TOO_LONG;
@@ -2055,11 +2162,27 @@ static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
     it.reply_id = reply_id;
     it.reaction = reaction;
     it.alert = alert;
+    it.paging = paging;
 
     lock();
     int pending_slot = -1;
+    if (!mesh_msgs_can_add()) { unlock(); return SVC_MESH_TX_BUSY; }
+    int page_slot = 0;
+    if (paging) {
+        const int64_t now = esp_timer_get_time();
+        for (int i = 0; i < 8; i++) {
+            if (s_page_sent[i].peer == conv->node) {
+                if (now - s_page_sent[i].at_us < 30000000LL) {
+                    unlock(); return SVC_MESH_TX_BUSY;
+                }
+                page_slot = i;
+                break;
+            }
+            if (s_page_sent[i].at_us < s_page_sent[page_slot].at_us) page_slot = i;
+        }
+    }
     if (conv->dm) {
-        while (pending_find(it.id) >= 0) {
+        while (pending_find(it.id) >= 0 || (paging && page_packet_id_used(it.id))) {
             it.id = esp_random();
             if (it.id == 0) it.id = 1;
         }
@@ -2068,6 +2191,7 @@ static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
         }
         if (pending_slot < 0) { unlock(); return SVC_MESH_TX_BUSY; }
     }
+    if (paging) it.page_id = it.id;
     const svc_mesh_tx_t r = txq_push_locked(&it);
     if (r != SVC_MESH_TX_OK) { unlock(); return r; }
     /* The history and retry slot exist before the mesh task can pop the item. */
@@ -2075,6 +2199,12 @@ static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
                                             reply_id, reaction);
     if (sent && conv->dm) svc_mesh_chat_open(conv->node);
     if (sent) sent->alert = alert;
+    if (sent) sent->paging = paging;
+    if (paging) s_page_flush = true;
+    if (paging) {
+        s_page_sent[page_slot].peer = conv->node;
+        s_page_sent[page_slot].at_us = esp_timer_get_time();
+    }
     if (pending_slot >= 0) {
         s_dm_pending[pending_slot].item = it;
         s_dm_pending[pending_slot].deadline_us = 0;
@@ -2091,6 +2221,104 @@ bool svc_mesh_can_dm(uint32_t node)
 {
     return s_configured && node != 0 && node != s_node_num && s_has_key &&
            mesh_nodedb_has_pkc(node);
+}
+
+bool svc_mesh_page_snapshot(uint32_t peer, uint32_t id, bool outgoing, mesh_hist_t *out)
+{
+    if (!out) return false;
+    lock();
+    const mesh_hist_t *m = mesh_msgs_page_find(peer, id, outgoing);
+    if (m) *out = *m;
+    unlock();
+    return m != NULL;
+}
+
+bool svc_mesh_page_next(mesh_hist_t *out)
+{
+    if (!out) return false;
+    lock();
+    bool found = false;
+    for (int i = 0; i < mesh_msgs_count(); i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (m && m->paging && m->from && !m->page_confirmed && !m->page_silenced) {
+            *out = *m;
+            found = true;
+            break;
+        }
+    }
+    unlock();
+    return found;
+}
+
+void svc_mesh_page_silence(uint32_t peer, uint32_t id)
+{
+    lock();
+    mesh_hist_t *m = mesh_msgs_page_find(peer, id, false);
+    if (m && !m->page_silenced) {
+        m->page_silenced = true;
+        mesh_msgs_changed();
+        s_page_flush = s_dirty = true;
+    }
+    unlock();
+}
+
+svc_mesh_tx_t svc_mesh_page_confirm(uint32_t peer, uint32_t id)
+{
+    if (!s_configured) return SVC_MESH_TX_NO_RADIO;
+    if (!svc_mesh_can_dm(peer)) return SVC_MESH_TX_NO_KEY;
+    lock();
+    mesh_hist_t *m = mesh_msgs_page_find(peer, id, false);
+    if (!m) { unlock(); return SVC_MESH_TX_NO_SUCH; }
+    if (!m->page_confirmed || m->page_ack_state == MESH_PAGE_ACK_FAILED) {
+        uint32_t ack_id;
+        do { ack_id = esp_random(); } while (page_packet_id_used(ack_id));
+        m->page_confirmed = m->page_silenced = true;
+        if (!m->page_confirmed_s) m->page_confirmed_s = (uint32_t)time(NULL);
+        m->page_ack_id = ack_id;
+        m->page_ack_state = MESH_PAGE_ACK_QUEUED;
+        m->page_notified = false;
+        mesh_msgs_changed();
+        s_page_flush = s_dirty = true;
+    }
+    unlock();
+    return SVC_MESH_TX_OK;
+}
+
+/* Save the user's explicit intent BEFORE any receipt reaches the transmit
+ * queue. A full queue or a missing card cannot turn a button into a false
+ * delivery claim. After reboot, queued intents resume with the same packet id. */
+static void paging_tick(void)
+{
+    const int64_t now = esp_timer_get_time();
+    if (s_page_flush) {
+        if (now < s_page_save_retry_us) return;
+        s_page_flush = false;
+        if (!mesh_msgs_save()) {
+            s_page_flush = true;
+            s_page_save_retry_us = now + 5000000LL;
+            return;
+        }
+        s_page_save_retry_us = 0;
+    }
+    lock();
+    for (int i = 0; i < mesh_msgs_count() && !s_page_flush; i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (!m || !m->paging || !m->from || !m->page_confirmed ||
+            m->page_ack_state != MESH_PAGE_ACK_QUEUED || !m->page_ack_id ||
+            pending_find(m->page_ack_id) >= 0) continue;
+        int slot = -1;
+        for (int j = 0; j < DM_PENDING_SLOTS; j++)
+            if (!s_dm_pending[j].active) { slot = j; break; }
+        if (slot < 0) break;
+        txq_item_t it = {.conv = m->conv, .id = m->page_ack_id, .page_id = m->id,
+                          .paging = true, .page_ack = true};
+        if (txq_push_locked(&it) != SVC_MESH_TX_OK) break;
+        s_dm_pending[slot].item = it;
+        s_dm_pending[slot].attempts = 0;
+        s_dm_pending[slot].deadline_us = 0;
+        s_dm_pending[slot].active = s_dm_pending[slot].queued = true;
+    }
+    unlock();
 }
 
 /* --- waypoints ------------------------------------------------------------ */
@@ -2631,6 +2859,7 @@ static void mesh_task(void *arg)
 
         if (s_configured) {
             pending_tick();
+            paging_tick();
             position_tick();
             telemetry_tick();
             status_tick();

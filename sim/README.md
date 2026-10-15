@@ -403,6 +403,15 @@ Direct, preserves channel conversations, and reloads the saved history. Run
 with an isolated working directory (NVS and internal store) and an isolated
 `AETHER_SIM_SD`, with `setup/done=1` in the test NVS file.
 
+`python3 test/host/run_mesh_paging.py --shots /tmp/aether-paging-shots` isolates
+the acknowledged-page flow on both panels: real Send hold, both menu options,
+explicit confirmation, silence/read/lock negative controls, sealed radio and
+human receipts kept separate, three-attempt receipt exhaustion, retry, late
+confirmation and persistence. Receiver captures cover six languages and both
+orientations. Set `AETHER_TEST_MESH_PAGING_ONLY=1` to select the same subset of
+`--test-meshtastic` manually. This is Aether's private v1 format on port 256,
+not the upstream reserved `PAGING_APP` format; see MESHTASTIC §4.7.
+
 `--test-mesh-ui` checks message actions, every emoji page, rotation, Unicode
 reaction references, keyboard sequence insertion/deletion and automatic page
 growth, channel creation/removal/cancellation, and invitation add/replacement

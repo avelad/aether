@@ -145,6 +145,15 @@ typedef struct {
 void svc_mesh_set_alert_handler(void (*fn)(const svc_mesh_alert_t *a));
 bool svc_mesh_can_dm(uint32_t node);
 
+/* Aether private paging v1. Direct, PKC-only; routing and human receipts are
+ * separate. Confirmation queues a durable intent; only the mesh task writes
+ * the card and transmits it. No LVGL callback performs storage or radio I/O. */
+svc_mesh_tx_t svc_mesh_send_page(const mesh_conv_t *conv, const char *text);
+svc_mesh_tx_t svc_mesh_page_confirm(uint32_t peer, uint32_t id);
+void svc_mesh_page_silence(uint32_t peer, uint32_t id);
+bool svc_mesh_page_next(mesh_hist_t *out);
+bool svc_mesh_page_snapshot(uint32_t peer, uint32_t id, bool outgoing, mesh_hist_t *out);
+
 /* Announce who we are: our NodeInfo, broadcast to the primary channel.
  *
  * WHY IT IS ALSO WORTH SENDING FOR OUR OWN SAKE. A node list fills from other

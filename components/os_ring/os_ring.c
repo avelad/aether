@@ -16,6 +16,7 @@
 #include "ring_queue.h"
 
 #define TICK_MS 200
+_Static_assert(RING_Q_SOURCES == OS_RING_SOURCES, "ring priorities must cover every source");
 
 /* --- shared with any task, under s_mtx ------------------------------------ */
 
@@ -42,12 +43,14 @@ static void ensure_mutex(void)
 
 static lv_timer_t *s_timer;
 static lv_obj_t   *s_root, *s_big, *s_sub, *s_detail, *s_chip;
+static lv_obj_t   *s_title, *s_button_label[2];
 static int         s_on_screen = -1;      /* the source the overlay shows */
 static int         s_chip_src = -1;       /* the source the chip describes */
 static bool        s_built_wide;
 static bool        s_wake_held;
 static bool        s_tone_pending;        /* waiting for the old tone to end */
-static char        s_big_txt[32], s_sub_txt[96], s_detail_txt[96], s_chip_txt[64];
+static char        s_big_txt[96], s_sub_txt[256], s_detail_txt[96], s_chip_txt[64];
+static char        s_title_txt[80], s_button_txt[2][96];
 
 static bool is_wide(void)
 {
@@ -59,6 +62,8 @@ static void close_overlay(void)
 {
     if (s_root) lv_obj_delete(s_root);
     s_root = s_big = s_sub = s_detail = s_chip = NULL;
+    s_title = s_button_label[0] = s_button_label[1] = NULL;
+    s_title_txt[0] = s_button_txt[0][0] = s_button_txt[1][0] = '\0';
     s_on_screen = s_chip_src = -1;
     s_big_txt[0] = s_sub_txt[0] = s_detail_txt[0] = s_chip_txt[0] = '\0';
 }
@@ -76,7 +81,7 @@ static void button_cb(lv_event_t *e)
     tick(NULL);
 }
 
-static void ring_button(lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t fg,
+static lv_obj_t *ring_button(lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t fg,
                         bool wide, void (*action)(void))
 {
     lv_obj_t *b = lv_button_create(parent);
@@ -89,10 +94,14 @@ static void ring_button(lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, button_cb, LV_EVENT_CLICKED, (void *)action);
     lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_label_set_text(l, txt ? txt : "");
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
     lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7 body */
     lv_obj_center(l);
+    return l;
 }
 
 static void set_if_changed(lv_obj_t *label, char *cache, size_t n, const char *txt)
@@ -106,11 +115,16 @@ static void refresh(const os_ring_desc_t *top, const os_ring_desc_t *waiting)
 {
     char big[sizeof s_big_txt] = "", sub[sizeof s_sub_txt] = "";
     if (top->text) top->text(big, sizeof big, sub, sizeof sub);
-    const lv_font_t *font = strlen(big) > 8 ? &aether_display_48 :
+    const lv_font_t *font = top->message ? &aether_font_32 : strlen(big) > 8 ? &aether_display_48 :
                             strlen(big) > 5 ? &aether_display_64 : &aether_digits_88;
     lv_obj_set_style_text_font(s_big, font, LV_PART_MAIN);
     set_if_changed(s_big, s_big_txt, sizeof s_big_txt, big);
     set_if_changed(s_sub, s_sub_txt, sizeof s_sub_txt, sub);
+    if (s_title && top->title)
+        set_if_changed(s_title, s_title_txt, sizeof s_title_txt, top->title());
+    for (int i = 0; i < 2; i++)
+        if (top->label[i]) set_if_changed(s_button_label[i], s_button_txt[i],
+                                        sizeof s_button_txt[i], top->label[i]());
     if (s_detail && top->detail) {
         char detail[sizeof s_detail_txt] = "";
         top->detail(detail, sizeof detail);
@@ -145,7 +159,8 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
 
     s_root = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_root, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_root, d->message ?
+        lv_obj_get_style_bg_color(lv_screen_active(), LV_PART_MAIN) : lv_color_hex(0x0b0e12), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_root, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_root, 0, LV_PART_MAIN);
@@ -163,6 +178,12 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
 
     lv_obj_t *info = ring_pane(s_root);
     if (wide) lv_obj_set_width(info, LV_PCT(45));
+    if (d->message) {
+        lv_obj_set_style_max_height(info, wide ? LV_PCT(100) : LV_PCT(65), LV_PART_MAIN);
+        lv_obj_set_scrollable(info, true);
+        lv_obj_set_scroll_dir(info, LV_DIR_VER);
+        lv_obj_set_flex_align(info, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    }
 
     lv_obj_t *icon = lv_label_create(info);
     lv_label_set_text(icon, d->icon ? d->icon : AETHER_SYM_BELL);
@@ -171,7 +192,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
     lv_obj_set_style_text_color(icon, lv_color_hex(d->color), LV_PART_MAIN);
 
     if (d->title) {
-        lv_obj_t *title = lv_label_create(info);
+        lv_obj_t *title = s_title = lv_label_create(info);
         lv_label_set_text(title, d->title());
         lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
         lv_obj_set_width(title, LV_PCT(100));
@@ -182,10 +203,15 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
     lv_label_set_text(s_big, "");
     lv_obj_set_style_text_font(s_big, &aether_digits_88, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_big, lv_color_hex(0xffffff), LV_PART_MAIN);
+    if (d->message) {
+        lv_obj_set_width(s_big, LV_PCT(100));
+        lv_obj_set_style_text_align(s_big, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_label_set_long_mode(s_big, LV_LABEL_LONG_MODE_WRAP);
+    }
 
     s_sub = lv_label_create(info);
     lv_label_set_text(s_sub, "");
-    lv_label_set_long_mode(s_sub, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_long_mode(s_sub, d->message ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(s_sub, LV_PCT(100));
     lv_obj_set_style_text_align(s_sub, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_sub, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
@@ -206,10 +232,11 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
         lv_obj_set_flex_grow(actions, 1);
     }
 
-    ring_button(actions, d->label[0] ? d->label[0]() : "", 0x21262d, 0xe6edf3, wide,
-                d->action[0]);
-    ring_button(actions, d->label[1] ? d->label[1]() : "", 0xe5484d, 0xffffff, wide,
-                d->action[1]);
+    s_button_label[0] = ring_button(actions, d->label[0] ? d->label[0]() : "", 0x21262d, 0xe6edf3, wide,
+                                    d->action[0]);
+    s_button_label[1] = ring_button(actions, d->label[1] ? d->label[1]() : "",
+                                    d->action_color ? d->action_color : 0xe5484d, 0xffffff, wide,
+                                    d->action[1]);
 
     /* What is waiting behind this one, so the screen that appears after it is
      * not a surprise. Not a control: it is not tappable, and the source behind

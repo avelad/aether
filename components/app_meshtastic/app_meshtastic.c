@@ -53,6 +53,7 @@
 #include "mesh_url.h"
 #include "app_settings.h"
 #include "svc_mesh.h"
+#include "mesh_paging.h"
 #include "os_time.h"
 
 #include "app_meshtastic_i18n_M.inc"
@@ -1133,6 +1134,16 @@ static int32_t s_bub_max = 400;
 static void senders_tick(lv_timer_t *t);
 
 static lv_obj_t *wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m);
+static void page_bubble_confirm_cb(lv_event_t *e);
+static void page_drop_notes(const mesh_conv_t *conv);
+static const char *page_state_text(const mesh_hist_t *m)
+{
+    if (!m->from) return M(m->page_confirmed ? M_PAGE_CONFIRMED :
+                          m->page_late ? M_PAGE_LATE : M_PAGE_WAIT);
+    if (!m->page_confirmed) return M(M_PAGE_WAIT_RX);
+    return M(m->page_ack_state == MESH_PAGE_ACK_DELIVERED ? M_PAGE_ACK_SENT :
+             m->page_ack_state == MESH_PAGE_ACK_FAILED ? M_PAGE_ACK_FAILED : M_PAGE_ACK_PENDING);
+}
 
 /* One message, as one direct child of `root`, which is returned (NULL for a
  * reaction drawn as a chip on its original). The sender label, when there is
@@ -1197,6 +1208,14 @@ static lv_obj_t *bubble(lv_obj_t *root, const mesh_hist_t *m)
         glyph(tag, AETHER_SYM_WARNING, &aether_icons_20, col);
         text(tag, M(M_ALERT), &aether_font_20, col);
     }
+    if (m->paging) {
+        lv_obj_set_width(b, s_bub_max);
+        lv_obj_set_style_border_color(b, lv_color_hex(C_ACC), LV_PART_MAIN);
+        lv_obj_set_style_border_width(b, 3, LV_PART_MAIN);
+        lv_obj_t *tag = text(b, M(M_PAGE_SEND_OPT), &aether_font_20, mine ? C_MINE_TXT : C_ACC_TXT);
+        lv_obj_set_width(tag, inner);
+        lv_label_set_long_mode(tag, LV_LABEL_LONG_MODE_WRAP);
+    }
     /* A SENSOR, NOT A PERSON: the radar mark and the word above the text, in
      * amber with an amber edge for an event. A heartbeat ("state: 0") is the
      * sensor saying it is alive -- drawn quiet, because it is not news. */
@@ -1251,6 +1270,29 @@ static lv_obj_t *bubble(lv_obj_t *root, const mesh_hist_t *m)
                        mine ? 0xffffff : heartbeat ? C_T2 : C_T1);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_max_width(t, inner, LV_PART_MAIN);
+    if (m->paging) {
+        if (mine && m->state == MESH_MSG_DELIVERED) {
+            lv_obj_t *radio = text(b, M(M_PAGE_RADIO), &aether_font_20, C_MINE_TXT);
+            lv_obj_set_width(radio, inner);
+            lv_label_set_long_mode(radio, LV_LABEL_LONG_MODE_WRAP);
+        }
+        lv_obj_t *st = text(b, page_state_text(m), &aether_font_20,
+                             m->page_confirmed && (!m->from || m->page_ack_state == MESH_PAGE_ACK_DELIVERED)
+                                 ? C_OK : mine ? C_MINE_TXT : C_T2);
+        lv_obj_set_width(st, inner);
+        lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_WRAP);
+        if (!mine && (!m->page_confirmed || m->page_ack_state == MESH_PAGE_ACK_FAILED)) {
+            lv_obj_t *go = wide_button(b, AETHER_SYM_CHECK,
+                M(m->page_confirmed ? M_PAGE_RETRY : M_PAGE_CONFIRM), true,
+                page_bubble_confirm_cb, (void *)(uintptr_t)m->id);
+            lv_obj_set_width(go, inner);
+            lv_obj_set_height(go, OS_TOUCH_COMFY);
+            lv_obj_t *label = lv_obj_get_child(go, 1);
+            lv_obj_set_width(label, inner - 72);
+            lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        }
+    }
 
     /* A reaction is a separate Meshtastic packet but reads as a chip on the
      * referenced message. Reactions whose original is missing use the compact
@@ -1641,6 +1683,11 @@ static uint32_t wp_sig(const mesh_wp_t *w)
 static uint32_t msg_sig(const mesh_hist_t *m, uint32_t now)
 {
     uint32_t h = mix(2166136261u, (uint32_t)m->state);
+    if (m->paging) {
+        h = mix(h, m->page_confirmed);
+        h = mix(h, m->page_ack_state);
+        h = mix(h, m->page_late);
+    }
     if (m->wp_id) {
         const mesh_wp_t *w = mesh_wps_find(m->wp_id);
         h = mix(h, (w && mesh_wp_active(w, now)) ? wp_sig(w) : 1u);
@@ -2222,6 +2269,7 @@ static void modal_cancel_cb(lv_event_t *e);
 #define ALERT_SEND_GAP_S 30
 static struct { mesh_conv_t conv; uint32_t at_s; } s_alert_sent[8];
 static lv_obj_t *s_alert_err;
+static bool s_send_page;
 
 static int alert_wait_s(const mesh_conv_t *c)
 {
@@ -2258,7 +2306,8 @@ static void alert_send_do_cb(lv_event_t *e)
         }
         return;
     }
-    const svc_mesh_tx_t r = svc_mesh_send_alert(&s_open, t ? t : "");
+    const svc_mesh_tx_t r = s_send_page ? svc_mesh_send_page(&s_open, t ? t : "") :
+                                         svc_mesh_send_alert(&s_open, t ? t : "");
     if (r != SVC_MESH_TX_OK) {
         if (s_alert_err) {
             lv_label_set_text(s_alert_err,
@@ -2279,15 +2328,17 @@ static void alert_send_do_cb(lv_event_t *e)
     if (s_thread_root) { thread_sync(); thread_to_bottom(LV_ANIM_ON); }
 }
 
-static void alert_confirm_cb(lv_event_t *e)
+static void priority_confirm(bool page)
 {
-    (void)e;
     if (!s_compose) return;
+    s_send_page = page;
     char where[64];
     conv_title(&s_open, where, sizeof where);
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_set_style_pad_row(card, 16, 0);
-    text(card, M(M_ALERT_Q), &aether_font_32, C_T1);
+    lv_obj_t *heading = text(card, M(page ? M_PAGE_Q : M_ALERT_Q), &aether_font_32, C_T1);
+    lv_obj_set_width(heading, LV_PCT(100));
+    lv_label_set_long_mode(heading, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_t *q = text(card, lv_textarea_get_text(s_compose), &aether_font_26, C_T1);
     lv_label_set_long_mode(q, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(q, LV_PCT(100));
@@ -2306,14 +2357,22 @@ static void alert_confirm_cb(lv_event_t *e)
     glyph(w, s_open.dm ? AETHER_SYM_PERSON : AETHER_SYM_TAG, &aether_icons_20, C_T2);
     text(w, where, &aether_font_20, C_T2);
     security_chip(w, conv_security(&s_open), false);
-    lv_obj_t *go = big_button(card, M(M_ALERT_DO), 0x8b2c31, 0xffffff, alert_send_do_cb, NULL);
-    lv_obj_set_style_bg_color(go, lv_color_hex(C_BAD), LV_PART_MAIN);
+    if (page) {
+        lv_obj_t *help = text(card, M(M_PAGE_REQUIRE), &aether_font_20, C_T2);
+        lv_obj_set_width(help, LV_PCT(100));
+        lv_label_set_long_mode(help, LV_LABEL_LONG_MODE_WRAP);
+    }
+    lv_obj_t *go = big_button(card, M(page ? M_PAGE_SEND : M_ALERT_DO), 0x8b2c31, 0xffffff, alert_send_do_cb, NULL);
+    lv_obj_set_style_bg_color(go, lv_color_hex(page ? C_ACC : C_BAD), LV_PART_MAIN);
     big_button(card, M(M_WP_CANCEL), 0x30363d, 0xe6edf3, modal_cancel_cb, NULL);
     s_alert_err = text(card, "", &aether_font_20, C_BAD);
     lv_label_set_long_mode(s_alert_err, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_alert_err, LV_PCT(100));
     lv_obj_set_hidden(s_alert_err, true);
 }
+
+static void alert_confirm_cb(lv_event_t *e) { (void)e; priority_confirm(false); }
+static void page_send_confirm_cb(lv_event_t *e) { (void)e; priority_confirm(true); }
 
 static void send_plain_cb(lv_event_t *e)
 {
@@ -2348,6 +2407,22 @@ static void send_long_cb(lv_event_t *e)
     lv_obj_set_style_pad_row(mid, 0, LV_PART_MAIN);
     text(mid, M(M_SEND_ALERT), &aether_font_26, C_BAD);
     text(mid, M(M_SEND_ALERT_SUB), &aether_font_20, C_T2);
+    hairline(list, 76);
+    r = lv_obj_create(list);
+    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(r, ROW_H, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    row_style(r);
+    lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);
+    if (s_open.dm) lv_obj_add_event_cb(r, page_send_confirm_cb, LV_EVENT_CLICKED, NULL);
+    else { lv_obj_add_state(r, LV_STATE_DISABLED); lv_obj_set_clickable(r, false); }
+    glyph(r, AETHER_SYM_BELL, &aether_icons_28, s_open.dm ? C_ACC_TXT : C_T3);
+    mid = row_middle(r);
+    lv_obj_set_style_pad_row(mid, 0, LV_PART_MAIN);
+    text(mid, M(M_PAGE_SEND_OPT), &aether_font_26, s_open.dm ? C_T1 : C_T3);
+    lv_obj_t *sub = text(mid, M(s_open.dm ? M_PAGE_SEND_SUB : M_PAGE_ONLY_DM), &aether_font_20, C_T2);
+    lv_obj_set_width(sub, LV_PCT(100));
+    lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_WRAP);
 }
 
 static void node_open(uint32_t num);
@@ -2640,6 +2715,7 @@ static void conv_delete_cb(lv_event_t *e)
     const int index = (int)(intptr_t)lv_event_get_user_data(e);
     if (index < 0 || index >= s_conv_n || !s_conv[index].dm) return;
     const mesh_conv_t conv = s_conv[index];
+    page_drop_notes(&conv);
     mesh_msgs_forget(&conv);
     mesh_nodedb_set_chat(conv.node, false);
     char ref[24];
@@ -3132,8 +3208,10 @@ static void press_resend_cb(lv_event_t *e)
     char t[MESH_TEXT_MAX];
     snprintf(t, sizeof t, "%s", m->text);
     const uint32_t reply = m->reply_id;
+    const bool paging = m->paging, alert = m->alert;
     os_modal_close();
-    const svc_mesh_tx_t r = svc_mesh_send_text_ref(&s_open, t, reply, false);
+    const svc_mesh_tx_t r = paging ? svc_mesh_send_page(&s_open, t) :
+        alert ? svc_mesh_send_alert(&s_open, t) : svc_mesh_send_text_ref(&s_open, t, reply, false);
     if (r != SVC_MESH_TX_OK) {
         tx_err_set(r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
                    r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
@@ -3268,7 +3346,8 @@ static void bubble_long_cb(lv_event_t *e)
 
     lv_obj_t *actions = group_card(card);
     lv_obj_set_style_bg_color(actions, lv_color_hex(c_s2()), LV_PART_MAIN);
-    if (mine && message->state == MESH_MSG_UNACKED)
+    if (mine && (message->state == MESH_MSG_UNACKED ||
+                 (message->paging && message->page_late && !message->page_confirmed)))
         sheet_action(actions, AETHER_SYM_REFRESH, M(M_RESEND), press_resend_cb, C_T1);
     sheet_action(actions, AETHER_SYM_REPLY, M(M_REPLY), press_reply_cb, C_T1);
     sheet_action(actions, AETHER_SYM_COPY, M(M_COPY), press_copy_cb, C_T1);
@@ -5906,7 +5985,15 @@ static void on_create(lv_obj_t *root)
     mesh_conv_t target = {0};
     bool open_thread = false;
     uint32_t open_wp = 0;
-    if (ref != NULL && ref[0] == 'w') {
+    if (ref != NULL && ref[0] == 'p' && strlen(ref) == 20) {
+        unsigned peer = 0, id = 0;
+        char direction = 0;
+        if (sscanf(ref, "p%8x:%8x:%c", &peer, &id, &direction) == 3 && peer &&
+            (direction == 'i' || direction == 'o') &&
+            mesh_msgs_page_find(peer, id, direction == 'o')) {
+            target.dm = true; target.node = peer; open_thread = true;
+        }
+    } else if (ref != NULL && ref[0] == 'w') {
         /* A waypoint notification: its detail, or the Pins tab for the summary. */
         s_sec = SEC_PINS;
         if (strlen(ref) == 9) {
@@ -6262,11 +6349,14 @@ void app_meshtastic_sim_editor_name(const char *name)
 void app_meshtastic_sim_editor_dest(void) { if (s_e_root) e_chan_cb(NULL); }
 #endif
 
+#include "meshtastic_paging.inc"
+
 void app_meshtastic_register(void)
 {
     os_app_register(&APP);
     os_ring_init();
     svc_mesh_set_alert_handler(on_mesh_alert);
+    lv_timer_create(page_ui_tick, 200, NULL);
     app_maps_set_mesh_handler(map_open_node);
     app_maps_set_waypoint_handler(map_open_wp, map_new_wp);
 }

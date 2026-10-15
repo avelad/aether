@@ -91,6 +91,12 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_ring_queue_test
 /tmp/aether_ring_queue_test
 
+cc -std=c11 -Wall -Wextra -Werror -O1 -DMESH_MSGS_NO_STORE \
+   -I components/meshtastic/include test/host/test_mesh_paging.c \
+   components/meshtastic/mesh_paging.c components/meshtastic/mesh_msgs.c \
+   -o /tmp/aether_mesh_paging_test
+/tmp/aether_mesh_paging_test
+
 # The 2.4 GHz scan's sliding window, against a brute-force recount of the same
 # sweeps: a ring that drifts by one is invisible on a graph.
 cc -std=c11 -Wall -Wextra -O1 \

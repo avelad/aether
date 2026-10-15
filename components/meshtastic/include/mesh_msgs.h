@@ -54,6 +54,13 @@ typedef enum {
     MESH_SENSOR_STATE,      /* "Motion state: 1" -- stored, never unread */
 } mesh_sensor_t;
 
+typedef enum {
+    MESH_PAGE_ACK_NONE = 0,
+    MESH_PAGE_ACK_QUEUED,
+    MESH_PAGE_ACK_DELIVERED,
+    MESH_PAGE_ACK_FAILED,
+} mesh_page_ack_t;
+
 /* Which of the two a sensor's text is. A heartbeat is " state: " and digits at
  * the end; everything else -- "detected" or a firmware's own wording -- is an
  * event. `*state` gets the number when it is a heartbeat and is not NULL. */
@@ -85,6 +92,14 @@ typedef struct {
      * BEL itself is not kept in `text`. */
     bool             alert;
     uint8_t          sensor;    /* mesh_sensor_t: from a detection sensor */
+    bool             paging;
+    bool             page_confirmed; /* never set by reading or a routing ACK */
+    bool             page_silenced;
+    bool             page_notified; /* transient; rebuilt once after restoring */
+    bool             page_late; /* transient display deadline, not wire expiry */
+    uint8_t          page_ack_state; /* incoming: delivery of our human receipt */
+    uint32_t         page_confirmed_s;
+    uint32_t         page_ack_id;
     char             text[MESH_TEXT_MAX];
 } mesh_hist_t;
 /* Named for the history rather than for a message: mesh_msg.h already has
@@ -94,6 +109,7 @@ typedef struct {
 
 void mesh_msgs_clear(void);
 int  mesh_msgs_count(void);
+bool mesh_msgs_can_add(void); /* unresolved pages are never evicted */
 
 /* A number that changes whenever anything a list would draw has changed — a
  * message arriving, one of ours being acknowledged or refused, a conversation
@@ -122,6 +138,11 @@ mesh_hist_t *mesh_msgs_add_tx_ref(const mesh_conv_t *conv, uint32_t id,
                                  uint32_t now_s, const char *text,
                                  uint32_t reply_id, bool reaction);
 const mesh_hist_t *mesh_msgs_find(const mesh_conv_t *conv, uint32_t id);
+/* Direction is part of a page's identity: two peers may choose the same id. */
+mesh_hist_t *mesh_msgs_page_find(uint32_t peer, uint32_t id, bool outgoing);
+/* Notify views after editing page metadata under the service's mutex. */
+void mesh_msgs_changed(void);
+bool mesh_msgs_page_ack(uint32_t peer, uint32_t ack_id, bool delivered);
 
 /* An acknowledgement arrived for this packet id. Returns false when no message
  * of ours is waiting on it — which is the ordinary answer for a duplicate ack,
