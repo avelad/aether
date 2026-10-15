@@ -30,6 +30,33 @@ static bool music_cover_color(lv_obj_t *image,bool blue)
     const uint8_t *p=d->data+4*4+4*d->header.stride;
     return blue?(p[0]==170 && p[1]==50 && p[2]==20):(p[0]==20 && p[1]==70 && p[2]==170);
 }
+static bool music_jpeg_edges(lv_obj_t *root, int minimum, int *count)
+{
+    if(!lv_obj_is_visible(root)) return true;
+    if(lv_obj_check_type(root,&lv_image_class)) {
+        const void *src=lv_image_get_src(root);
+        if(src && lv_image_src_get_type(src)==LV_IMAGE_SRC_VARIABLE) {
+            const lv_image_dsc_t *d=src;
+            if(d->data && d->header.cf==LV_COLOR_FORMAT_RGB565 && d->header.w>=(unsigned)minimum) {
+                (*count)++;
+                /* Pillow creates red JPEGs with no black border. Check the
+                 * right and bottom edges that a quantized PPA scale left blank. */
+                for(unsigned y=0;y<d->header.h;y++) {
+                    uint16_t p;memcpy(&p,d->data+y*d->header.stride+(d->header.w-1)*2,2);
+                    if((p>>11)<28 || ((p>>5)&63)>12 || (p&31)>4) return false;
+                }
+                const uint8_t *last=d->data+(d->header.h-1)*d->header.stride;
+                for(unsigned x=0;x<d->header.w;x++) {
+                    uint16_t p;memcpy(&p,last+x*2,2);
+                    if((p>>11)<28 || ((p>>5)&63)>12 || (p&31)>4) return false;
+                }
+            }
+        }
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(root);i++)
+        if(!music_jpeg_edges(lv_obj_get_child(root,i),minimum,count)) return false;
+    return true;
+}
 static bool music_controls_fit(lv_obj_t *root)
 {
     if(!lv_obj_is_visible(root)) return true;
@@ -261,11 +288,18 @@ static int run_music_test(void)
         lv_obj_t *cover=images_until(LV_COLOR_FORMAT_ARGB8888,100,4000);
         gallery_check("player draws the selected song's known cover",os_view_depth()==2 && music_cover_color(cover,false));
         gallery_check("player has only the system Back",music_back_controls(lv_screen_active())==1);
+        gallery_check("Queue and Stop use centered icons without captions",
+                      !gallery_find_label(lv_screen_active(), "Queue") && !gallery_find_label(lv_screen_active(), "Stop"));
+        lv_obj_t *title = gallery_find_label(lv_screen_active(), "Amber nights");
+        gallery_wait(1500);
+        gallery_check("a fitting title stays still after the marquee delay", title &&
+                      lv_obj_get_content_height(title) >= aether_font_32.line_height &&
+                      ((lv_label_t *)title)->offset.x == 0 && ((lv_label_t *)title)->offset.y == 0);
         gallery_check("player cover is native size",cover && lv_image_get_scale_x(cover)==256);
         gallery_check("all player controls remain on screen",music_controls_fit(lv_screen_active()));
         gallery_shot(wide?"music-player-wide":"music-player");
         music_system_transport_test(wide);
-        gallery_check("Queue button opens the next view",gallery_pointer_label("Queue"));
+        gallery_check("Queue button opens the next view",gallery_pointer_label(LV_SYMBOL_LIST));
         gallery_check("queue is on the view stack",os_view_depth()==3);
         gallery_shot(wide?"music-queue-wide":"music-queue");
         gallery_check("queue track tap changes the current song",gallery_pointer_label("Blue river"));
@@ -278,7 +312,7 @@ static int run_music_test(void)
         gallery_check("Back from player keeps the catalog and mini-player",os_view_depth()==1&&gallery_find_label(lv_screen_active(),"Amber nights")!=NULL&&music_images(lv_screen_active(),80)>=3);
         gallery_shot(wide?"music-mini-wide":"music-mini");
         gallery_check("mini-player title reopens the player",gallery_pointer_label("Blue river"));gallery_wait(200);
-        gallery_check("Stop is visible and stops playback",gallery_pointer_label("Stop"));gallery_wait(150);
+        gallery_check("Stop is visible and stops playback",gallery_pointer_label(LV_SYMBOL_STOP));gallery_wait(150);
         gallery_check("Stop returns to the catalog and removes the mini-player",os_view_depth()==1&&music_images(lv_screen_active(),80)==2);
         lv_obj_t *song=gallery_find_label(lv_screen_active(),"Amber nights");
         if(song) {
@@ -291,7 +325,7 @@ static int run_music_test(void)
         gallery_check("a vertical drag in a short list cannot start a song",os_view_depth()==1);
         gallery_check("WAV without APIC can play",gallery_pointer_label("04-no-cover.wav"));gallery_wait(300);
         gallery_check("a folder cover is never inherited by a song",images_find(lv_screen_active(),LV_COLOR_FORMAT_ARGB8888,100)==NULL);
-        gallery_pointer_label("Stop");os_view_pop();gallery_wait(200);
+        gallery_pointer_label(LV_SYMBOL_STOP);os_view_pop();gallery_wait(200);
         gallery_check("Back restores the root folder's scroll position",gallery_until("Mezcla",3000));
         lv_obj_t *root_folder=gallery_find_label(lv_screen_active(),"Mezcla");
         if(root_folder) {for(int i=0;i<4;i++) root_folder=lv_obj_get_parent(root_folder);}
@@ -316,6 +350,8 @@ static int run_music_test(void)
             lv_obj_get_width(long_title)<=lv_obj_get_content_width(lv_obj_get_parent(long_title))&&music_controls_fit(lv_screen_active()));
         gallery_shot(wide?"music-long-player-wide":"music-long-player");
         gallery_wait(1400);
+        gallery_check("an overflowing title scrolls horizontally only", long_title &&
+                      ((lv_label_t *)long_title)->offset.x < 0 && ((lv_label_t *)long_title)->offset.y == 0);
         gallery_shot(wide?"music-long-player-scrolled-wide":"music-long-player-scrolled");
         for (int repeat = 0; repeat < 2; repeat++) {
             if (repeat) gallery_pointer_label(LV_SYMBOL_LOOP);
@@ -334,11 +370,38 @@ static int run_music_test(void)
         gallery_pointer_label(LV_SYMBOL_LOOP); gallery_pointer_label(LV_SYMBOL_LOOP);
         gallery_pointer_label(LV_SYMBOL_STOP);
     }
+    for(int wide=0;wide<2;wide++) {
+        os_app_home();os_ui_set_rotation_mode(wide?90:0);os_app_open("music");gallery_until("01 Folder",3000);
+        lv_obj_t *list=music_catalog_list();
+        if(list) {lv_obj_scroll_to_y(list,100000,LV_ANIM_OFF);gallery_wait(200);}
+        gallery_check("JPEG artwork fixtures open",gallery_pointer_label("JPEG covers") && gallery_until("01-software.mp3",3000));
+        gallery_wait(500);
+        int count=0;
+        gallery_check("both JPEG catalog covers have painted edges",music_jpeg_edges(lv_screen_active(),80,&count) && count==2);
+        gallery_shot(wide?"music-jpeg-catalog-wide":"music-jpeg-catalog");
+        for(int song=0;song<2;song++) {
+            gallery_pointer_label(song?"02-hardware.mp3":"01-software.mp3");
+            images_until(LV_COLOR_FORMAT_RGB565,100,3000);count=0;
+            gallery_check("JPEG player cover retains its right and bottom edges",music_jpeg_edges(lv_screen_active(),100,&count) && count==1);
+            gallery_shot(wide?"music-jpeg-player-wide":"music-jpeg-player");
+            gallery_pointer_label(LV_SYMBOL_LIST);gallery_wait(100);count=0;
+            lv_obj_t *heading=gallery_find_label(lv_screen_active(),"Up next");
+            lv_obj_t *queue=heading?lv_obj_get_parent(lv_obj_get_parent(heading)):NULL;
+            gallery_check("JPEG queue covers retain their right and bottom edges",queue &&
+                          music_jpeg_edges(queue,80,&count) && count==2-song);
+            os_view_pop();gallery_pointer_label(LV_SYMBOL_STOP);gallery_wait(600);
+        }
+    }
     os_app_home(); os_app_open("music"); gallery_until("01 Folder", 3000);
     lv_obj_t *opening = music_catalog_list();
-    if (opening) { lv_obj_scroll_to_y(opening, 100000, LV_ANIM_OFF); gallery_wait(200); }
+    if (opening) {
+        /* 00 Library + 20 numbered folders precede this fixture. Keep its
+         * complete row inside the viewport, clear of the clipped top row. */
+        int columns=lv_display_get_horizontal_resolution(NULL)>lv_display_get_vertical_resolution(NULL)?2:1;
+        lv_obj_scroll_to_y(opening,(21/columns-1)*120,LV_ANIM_OFF);gallery_wait(250);
+    }
     gallery_check("automatic-transition fixture opens", gallery_pointer_label("Auto advance"));
-    gallery_until("01-first.wav", 3000);
+    gallery_check("automatic-transition folder finishes loading",gallery_until("01-first.wav", 3000));
     for (int locked = 0; locked < 2; locked++) {
         gallery_pointer_label("01-first.wav");
         if (locked) os_lock_lock(); else os_notify_open_shade();

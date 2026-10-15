@@ -53,6 +53,15 @@ static uint8_t *aligned_bitmap(uint32_t w,uint32_t h,unsigned bpp,size_t *capaci
 static bool hardware_fit(const image_bitmap_t *source,uint8_t *out,size_t capacity,uint32_t w,uint32_t h)
 {
 #ifndef AETHER_SIM
+    /* SRM has four fractional scale bits. ESP-IDF truncates the requested
+     * ratio and may return success after painting only part of this buffer:
+     * 500 -> 80 becomes 500 * 2/16 = 62 pixels. Require exact dimensions;
+     * other ratios use the yielding worker fallback below. */
+    uint32_t sx16=16u*w/source->width,sy16=16u*h/source->height;
+    unsigned bpp=source->format==IMAGE_DECODE_RGB565?2:4;
+    if(!sx16||!sy16||sx16>=256||sy16>=256||
+       source->width*sx16!=16u*w||source->height*sy16!=16u*h||
+       source->stride!=source->width*bpp) return false;
     /* A private SRM client covers RGB565 and straight ARGB8888. The driver
      * arbitrates it with the display/camera clients; it is created and used
      * only by the one file worker, so no lazy-init race exists here. */
@@ -61,16 +70,13 @@ static bool hardware_fit(const image_bitmap_t *source,uint8_t *out,size_t capaci
         ppa_client_config_t config={.oper_type=PPA_OPERATION_SRM,.max_pending_trans_num=1};
         if(ppa_register_client(&config,&client)!=ESP_OK) return false;
     }
-    float scale=(float)w/source->width;
-    float sy=(float)h/source->height;
-    if(sy<scale) scale=sy;
     ppa_srm_color_mode_t color=source->format==IMAGE_DECODE_RGB565?
         PPA_SRM_COLOR_MODE_RGB565:PPA_SRM_COLOR_MODE_ARGB8888;
     ppa_srm_oper_config_t op={0};
     op.in.buffer=source->pixels;op.in.pic_w=source->width;op.in.pic_h=source->height;
     op.in.block_w=source->width;op.in.block_h=source->height;op.in.srm_cm=color;
     op.out.buffer=out;op.out.buffer_size=capacity;op.out.pic_w=w;op.out.pic_h=h;op.out.srm_cm=color;
-    op.scale_x=scale;op.scale_y=scale;op.alpha_update_mode=PPA_ALPHA_NO_CHANGE;
+    op.scale_x=sx16/16.0f;op.scale_y=sy16/16.0f;op.alpha_update_mode=PPA_ALPHA_NO_CHANGE;
     op.mode=PPA_TRANS_MODE_BLOCKING;
     return ppa_do_scale_rotate_mirror(client,&op)==ESP_OK;
 #else

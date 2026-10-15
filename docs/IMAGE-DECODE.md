@@ -30,15 +30,19 @@ unfiltering and pixel conversion remain the production code.
 
 `image_decode_file()` reads a file or an embedded-image offset/length on a
 worker. Clients can lower the encoded-size bound and require maximum source
-dimensions. Music supplies static candidate filenames for album art, so lookup
-and decoding both happen on the worker. JPEG goes through the existing board
+dimensions. Music supplies each track's APIC offset/length, so embedded-image
+reads and decoding both happen on the worker. JPEG goes through the existing board
 hardware codec and its software fallback and returns RGB565.
 
 Fitting produces native-size pixels for the requested aspect-ratio box, up to
 1232 px per axis. A private PPA SRM client supports RGB565 and straight
 ARGB8888; the output buffer and allocation size satisfy the P4's alignment
-requirement. Reductions below 1/16 use two passes. A refused transform uses a
-yielding nearest-neighbour fallback on the worker. The UI draws fitted previews
+requirement. SRM has four fractional scale bits: the IDF driver truncates a
+ratio such as 80/500 to 2/16 and can return success after painting only 62 of
+80 columns/rows. Hardware fits therefore require exact representable dimensions
+on both axes and a tightly packed source stride. Other ratios and refused
+transforms use a yielding nearest-neighbour fallback on the worker. Reductions
+below 1/16 try two passes, subject to the same checks. The UI draws fitted previews
 and covers at scale 256. Maps keeps its existing zoom-zero presentation scale.
 
 `image_decode_submit()` and `image_decode_cancel()` belong to the UI task.
@@ -60,7 +64,7 @@ request. Unique IDs prevent a reused slot from publishing an old result.
 |---|---|---|
 | Gallery | Synchronous PNG API on its image worker, RGB565 on white | Directory jobs, JPEG/PPA board path, virtual thumbnails, image epochs and QR analysis |
 | Files | Asynchronous 80 px JPEG/PNG thumbnails and landscape stage preview, RGB565 on dark background; portrait opens Gallery | 24 cache slots pinned by mounted rows, preview descriptor and buffer, resize coalescing and close cancellation |
-| Music | Asynchronous folder/APIC art fitted to the cover box, PNG ARGB8888 | Track identity, placeholder, cover descriptor and replacement cancellation |
+| Music | Asynchronous per-track APIC art fitted to the cover box, PNG ARGB8888 | Track identity, placeholder, cover descriptor and replacement cancellation |
 | Maps | Asynchronous 256 × 256 card PNG tiles, RGB565 on black | LRU and viewport, pending-tile cancellation, one redraw for a batch; existing JPEG path |
 
 Widgets and LVGL image-cache operations always remain on the UI task.
@@ -79,6 +83,22 @@ rapid close/reopen. The same harness runs under AddressSanitizer.
 Device measurements and their scope live in [Gallery](apps/GALLERY.md).
 Simulator layout and pixel tests do not establish P4 timing or allocation
 behavior; ROM DEFLATE and PPA require the board.
+
+`bash test/host/run_image_fit.sh` exercises the production fitter against a
+PPA driver stub with the IDF 5.5.5 four-bit fractional scale contract. Known
+solid RGB565/ARGB8888 frames must cover every output pixel for 500 x 500 to
+80/112 px, non-square images, exact hardware ratios, two-pass reductions and
+hardware rejection. The pre-fix 500-to-80 case fails at column 62. This is
+geometry/coverage regression evidence, not a hardware performance measurement.
+
+On V1 AMOLED, 2026-10-15, a temporary priority-2 worker compared the previous
+hardware-fit function with the corrected fitter on known solid-red frames.
+For 500 x 500 to 80 x 80, the old PPA call returned success with only 3,844
+of 6,400 pixels matching the reference, in both RGB565 and ARGB8888. The
+corrected fitter produced all 6,400 expected pixels; 112 x 112 produced all
+12,544, and the representable 128 x 128 to 80 x 80 case remained correct.
+These are bitmap coverage checks, not loading-time or acoustic measurements.
+The probe did no SD/NVS writes and was removed from the final sources.
 
 On V1 AMOLED, 2026-10-14, an independent four-quadrant 128 × 128 RGBA PNG
 decoded and fitted to 320 × 320 in 26.3 ms as RGB565 and 21.9 ms as ARGB8888.

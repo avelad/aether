@@ -463,14 +463,16 @@ static void player_layout(void)
         meta_y = top + head + 8;
     } else {
         lv_obj_set_parent(s_art_box, s_np_root); place(s_art_box, (w-art)/2, top+head+12, art, art);
-        lv_obj_set_parent(s_meta, s_np_root); place(s_meta, inset, top+head+art+24, cw, 68);
+        lv_obj_set_parent(s_meta, s_np_root); place(s_meta, inset, top+head+art+24, cw, 80);
         meta_y = top+head+art+100;
     }
     lv_obj_set_style_text_align(s_title, wide ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_align(s_artist, wide ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
     int meta_width = wide ? cw - art - 240 : cw;
-    place(s_title, 0, 0, meta_width, 38);
-    place(s_artist, 0, 42, meta_width, 32);
+    /* Circular labels also scroll vertically when a full line does not fit.
+     * The 32 px face has a 40 px line height, not a 32 px line height. */
+    place(s_title, 0, 0, meta_width, lv_font_get_line_height(&aether_font_32));
+    place(s_artist, 0, 48, meta_width, lv_font_get_line_height(&aether_font_26));
     place(s_progress, inset+12, meta_y, cw-24, 80);
     place(s_bar, 0, 16, cw-24, 6);
     place(s_elapsed, 0, 40, 120, 28); place(s_total, cw-144, 40, 120, 28);
@@ -507,19 +509,13 @@ static void ui_tick(lv_timer_t *timer)
     lv_obj_set_style_bg_color(s_repbtn,lv_color_hex(s_repeat!=REP_OFF?0x654333:MUSIC_SURFACE),0);
     set_text_if(lv_obj_get_child(s_repbtn,0),s_repeat==REP_ONE?LV_SYMBOL_LOOP "1":LV_SYMBOL_LOOP);
 }
-static void button_caption(lv_obj_t *button, const char *caption)
-{
-    lv_obj_align(lv_obj_get_child(button,0),LV_ALIGN_CENTER,0,-12);
-    lv_obj_t *l=text_label(button,caption,&aether_font_20,0xd8c5bc); lv_obj_align(l,LV_ALIGN_CENTER,0,22);
-    lv_obj_set_width(l,92); lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
-}
 static void now_playing(lv_obj_t *root)
 {
     s_np_root=root; lv_obj_set_style_pad_all(root,0,0); lv_obj_set_style_bg_color(root,lv_color_hex(MUSIC_BG),0);
     lv_obj_add_event_cb(root,player_resized,LV_EVENT_SIZE_CHANGED,NULL);
     s_head=flat_box(root); s_now_label=text_label(s_head,T(M_NOWPLAYING),&aether_font_26,0xb6a8b0);
-    s_queuebtn=round_btn(s_head,LV_SYMBOL_LIST,96,MUSIC_SURFACE,queue_cb); button_caption(s_queuebtn,T(M_QUEUE));
-    s_stopbtn=round_btn(s_head,LV_SYMBOL_STOP,96,MUSIC_SURFACE,stop_cb); button_caption(s_stopbtn,T(M_STOP));
+    s_queuebtn=round_btn(s_head,LV_SYMBOL_LIST,96,MUSIC_SURFACE,queue_cb);
+    s_stopbtn=round_btn(s_head,LV_SYMBOL_STOP,96,MUSIC_SURFACE,stop_cb);
     s_art_box=flat_box(root); lv_obj_set_style_bg_opa(s_art_box,LV_OPA_COVER,0);
     lv_obj_set_style_bg_color(s_art_box,lv_color_hex(MUSIC_SURFACE),0); lv_obj_set_style_radius(s_art_box,20,0); lv_obj_set_style_clip_corner(s_art_box,true,0);
     s_art_note=text_label(s_art_box,LV_SYMBOL_AUDIO,&aether_font_32,0x8e818a); s_art_img=lv_image_create(s_art_box); lv_obj_set_hidden(s_art_img,true);

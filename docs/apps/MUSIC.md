@@ -21,9 +21,10 @@ Dragging a row cannot play it, including when a short list cannot scroll.
 The player occupies the whole app canvas in either orientation. Portrait has
 a large square cover; landscape keeps a sharp 112 px cover beside the title.
 Controls are round: 96 px previous/next and secondary actions, with a 128 px
-play/pause button. Queue and Stop remain visible at the top. Stop ends playback,
-returns to the catalog and removes its bottom mini-player. That mini-player has
-its own cover, title/artist and play/pause; tapping its text opens the player.
+play/pause button. Queue and Stop are centered icons without captions at the
+top. Stop ends playback, returns to the catalog and removes its bottom
+mini-player. That mini-player has its own cover, title/artist and play/pause;
+tapping its text opens the player.
 Seek, shuffle and repeat remain directly accessible. System volume stays in
 the control center. There is no file-information or containing-folder menu.
 The lock-screen and control-center bars keep unavailable Previous/Next actions
@@ -50,6 +51,8 @@ follows the configured PIN. Stop restores the no-media information layout;
 the control center retains its original no-media layout.
 Player, mini-player and system-card titles/artists reuse Home's circular-scroll helper:
 text that fits remains still; overflowing text scrolls after the same pause.
+The player reserves the font's full 40 px line height for its title, preventing
+LVGL from starting a vertical circular animation on a short song name.
 
 ## Work and allocation ownership
 
@@ -65,6 +68,10 @@ Its existing hardware JPEG/PPA paths and software fallbacks remain in use.
 Images are drawn at native size; there is no LVGL image scaling. PNG alpha is
 retained. The canvas tint samples one pixel rather than blurring a full frame
 on LVGL. Unsupported JPEG hardware dimensions still take the software path.
+The PPA is used only when its 1/16 scale steps produce the exact fitted
+dimensions. Other sizes use the yielding software fit on the image worker;
+they never publish a partially painted bitmap as a complete cover. This applies
+to catalog, player, queue and system-card artwork.
 
 There are 48 LRU thumbnail slots at 80 px, about 1.23 MB for fully populated
 ARGB8888 pixels before alignment. Bound widgets pin their descriptors; deleting
@@ -93,6 +100,13 @@ repeat modes, automatic advances, live rotation, short-list drag
 suppression, 5,000-track virtualization/direct jumps, cancellation and six
 language fonts. It runs portrait and landscape on both TFT and AMOLED. The
 shared decoder suite also checks embedded PNG alpha. Captures stay outside Git.
+Regression checks exercise fitting titles after the marquee delay, horizontal
+motion for long titles, icon-only Queue/Stop taps and JPEG artwork edges in
+catalog, player and queue. The JPEG fixtures include 500 x 435 and 512 x 512
+sources. `bash test/host/run_image_fit.sh` runs the production fitter against
+the ESP-IDF 5.5.5 scale quantization contract, with independent solid-color
+coverage expectations for both pixel formats, two-pass reductions and a
+rejected hardware operation. AddressSanitizer and UBSan are enabled.
 System-card checks cover known artwork changes and missing-art fallback,
 known elapsed/remaining times, small Stop taps, circular geometry, transport
 boundaries and the original full-width sliders. Lock tests cover a real swipe
