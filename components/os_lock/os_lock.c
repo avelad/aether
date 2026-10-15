@@ -249,6 +249,7 @@ static void overlay_reflow_cb(lv_event_t *e)
     if (lv_obj_get_parent(s_footer) != footer_parent) lv_obj_set_parent(s_footer, footer_parent);
     lv_obj_move_to_index(s_footer, wide && has_pin ? 0 : lv_obj_get_child_count(s_head) - 1);
     const bool split = wide && has_pin;
+    const bool top_clock = !wide && !has_pin;
     const int gap = wide ? 8 : has_pin ? 16 : 24;
     lv_obj_set_flex_flow(s_overlay, split ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(s_overlay, split ? 48 : wide ? 20 : 24, 0);
@@ -276,9 +277,9 @@ static void overlay_reflow_cb(lv_event_t *e)
     const int clock_gap = has_pin ? 4 : wide ? 8 : 10;
     const int clock_block = clock_h + date_h + clock_gap;
     lv_obj_set_size(s_clock_row, w, clock_block);
-    /* Without a PIN the clock owns the free area above previews and music.
-     * Center its two lines there instead of leaving an empty spacer below. */
-    lv_obj_set_flex_grow(s_clock_row, has_pin ? 0 : 1);
+    /* Without a PIN, portrait anchors the clock at the top while landscape
+     * centers it in the free space above previews and music. */
+    lv_obj_set_flex_grow(s_clock_row, wide && !has_pin ? 1 : 0);
     lv_obj_set_flex_flow(s_clock_row, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_clock_row, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -308,12 +309,13 @@ static void overlay_reflow_cb(lv_event_t *e)
      * block must never push the PIN keys or transport targets off the glass. */
     int music_h = music ? lv_obj_get_height(s_np_bar) : 0;
     int notes_h = head_h - clock_block - music_h - (split ? 0 : footer_h) - gap * (split ? 2 : 3);
+    if (top_clock) notes_h -= gap; /* the growing spacer has its own gap */
     lv_obj_set_style_pad_top(s_notes_box, 0, 0);
     lv_obj_set_style_max_height(s_notes_box, LV_MAX(64, notes_h), 0);
     lv_obj_set_scrollable(s_notes_box, true);
     lv_obj_set_scroll_dir(s_notes_box, LV_DIR_VER);
-    lv_obj_set_hidden(s_spacer, true);
-    lv_obj_set_flex_grow(s_spacer, 0);
+    lv_obj_set_hidden(s_spacer, !top_clock);
+    lv_obj_set_flex_grow(s_spacer, top_clock ? 1 : 0);
 }
 
 /* THE PIN KEY, and why it is the COMFORTABLE number and not the floor.

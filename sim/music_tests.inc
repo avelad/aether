@@ -102,8 +102,8 @@ static bool music_sliders_above_card(lv_obj_t *surface)
            lv_obj_get_width(brightness) == lv_obj_get_width(card) && lv_obj_get_width(volume) == lv_obj_get_width(card) &&
            b.y2 < v.y1 && v.y2 < c.y1;
 }
-/* Both clock lines share the media column's center. Without a PIN the block
- * also centers in the free space above the next preview or the player. */
+/* Both clock lines share the media column's center. Without a PIN, portrait
+ * pins the clock to the top and landscape centers it above previews/player. */
 static bool music_lock_clock_centered(lv_obj_t *surface, bool no_pin)
 {
     lv_obj_t *head = lv_obj_get_child(surface, 0);
@@ -122,7 +122,8 @@ static bool music_lock_clock_centered(lv_obj_t *surface, bool no_pin)
     int top = w > h ? 20 : 64, gap = w > h ? 8 : 24;
     return abs(c.x1 + c.x2 - (a.x1 + a.x2)) <= 2 && abs(d.x1 + d.x2 - (a.x1 + a.x2)) <= 2 &&
            d.y1 > c.y2 && c.y1 >= a.y1 && d.y2 < n.y1 &&
-           (!no_pin || abs(c.y1 + d.y2 - (top + n.y1 - gap - 1)) <= 2);
+           (!no_pin || (w > h ? abs(c.y1 + d.y2 - (top + n.y1 - gap - 1)) <= 2 :
+                               abs(c.y1 - 64) <= 1));
 }
 static void music_system_transport_test(bool wide)
 {
