@@ -225,6 +225,15 @@ so while it is up it sits over the navigation bar. **The bar is not a
 guaranteed way out while typing**, and there is no global back gesture. Any
 flow that traps the user behind a keyboard has to provide its own escape.
 
+The shared keyboard keeps its keycaps **32 px from both lateral edges and the
+bottom** (about 2.5 mm). Its background still spans the display and its reserved
+height is unchanged. Column gaps are 4 px and row gaps 8 px: narrower column gaps
+recover the width spent on the inset, including the eleven-column German layout.
+The six-row emoji page uses 4 px row gaps and top padding so its 28 px glyphs
+still fit in landscape. This perimeter applies to every keyboard mode. LVGL
+also extends the outer keys' hit areas into part of that padding; the inset is
+for the visible keycaps, not a requirement to discard near-edge touches.
+
 ## 5. Home — **built**
 
 Home uses a compact springboard: **four columns in portrait and eight in

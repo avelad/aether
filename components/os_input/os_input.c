@@ -21,6 +21,14 @@
 #define KB_MIN 190
 #define KB_MAX 420
 
+/* Keep the outer keycaps away from the bezel and rounded bottom corners.
+ * Narrow column gaps recover the space spent on the inset, so letters do not
+ * become thinner on the portrait panel (including the 11-column German map).
+ * The full-width background still catches touches over the covered app. */
+#define KB_EDGE_INSET 32
+#define KB_ROW_GAP 8
+#define KB_COLUMN_GAP 4
+
 static int kb_height(void)
 {
     int h = (int)lv_display_get_vertical_resolution(NULL) * KB_PCT / 100;
@@ -295,9 +303,13 @@ static void build_emoji_map(void)
  * land in the same place on either page. */
 static void set_mode(lv_keyboard_mode_t mode)
 {
+    const bool emoji = mode == LV_KEYBOARD_MODE_USER_2;
+    /* The emoji page has six rows and a 28 px face. Compact its inner gaps
+     * so the bottom inset does not squeeze those glyphs in landscape. */
+    lv_obj_set_style_pad_top(s_keyboard, emoji ? KB_COLUMN_GAP : KB_ROW_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_keyboard, emoji ? KB_COLUMN_GAP : KB_ROW_GAP, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_keyboard,
-                               (mode == LV_KEYBOARD_MODE_USER_2) ? emoji_font_key()
-                                                               : &aether_font_16,
+                               emoji ? emoji_font_key() : &aether_font_16,
                                0);
     lv_keyboard_set_mode(s_keyboard, mode);
 }
@@ -1348,6 +1360,12 @@ void os_input_init(void)
 
     s_keyboard = lv_keyboard_create(lv_layer_top());
     lv_obj_set_size(s_keyboard, LV_PCT(100), kb_height());
+    lv_obj_set_style_pad_left(s_keyboard, KB_EDGE_INSET, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(s_keyboard, KB_EDGE_INSET, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_keyboard, KB_ROW_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(s_keyboard, KB_EDGE_INSET, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_keyboard, KB_ROW_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_keyboard, KB_COLUMN_GAP, LV_PART_MAIN);
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_hidden(s_keyboard, true);
 
