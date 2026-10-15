@@ -30,7 +30,17 @@ The lock-screen and control-center bars keep unavailable Previous/Next actions
 visible, dimmed and disabled, preserving transport positions. They update in
 place when the queue advances or its repeat mode changes. A disabled tap does
 not change the song or open Music.
-Player and mini-player titles/artists reuse Home's circular-scroll helper:
+Their shared card shows the song's embedded artwork (or a note), elapsed and
+remaining time, a progress track, 96 px round Previous/Next controls and a
+112 px Play/Pause control. Stop is a 64 px icon-only circle inside a 96 px
+target at the upper right of the metadata header. Landscape keeps the header,
+progress and centered transport on separate rows in a 287 px card; PIN metadata
+uses a smaller cover/text without shrinking the transport. Control-center
+sliders sit side by side in landscape, and the shade fills the screen.
+The lock screen uses the full width without a PIN and keeps the keypad beside
+the card with a PIN. Notification cards scroll in the space left above the
+player, preserving access to the keypad and partial PIN through rotation.
+Player, mini-player and system-card titles/artists reuse Home's circular-scroll helper:
 text that fits remains still; overflowing text scrolls after the same pause.
 
 ## Work and allocation ownership
@@ -55,6 +65,11 @@ file size, modification time and APIC range. Queue saturation retries later;
 missing/corrupt art and cache pressure leave a note. Player art has a separate
 single fitted bitmap and cancels obsolete requests on rotation/track change.
 All pixels and the fixed history/cache metadata live in PSRAM.
+System cards own their fitted artwork separately, through the same worker;
+track changes/rotation cancel obsolete requests and release pixels after
+detaching the LVGL image. Closed cards retain no decoded artwork. Progress is
+published by the existing 250 ms LVGL playback timer, with unchanged labels
+left alone so their circular animation is not restarted.
 
 Decoder, PCM ring, writer priority and codec ownership are unchanged. UI timers
 publish track transitions to the OS now-playing service; no high-priority timer
@@ -70,6 +85,13 @@ repeat modes, automatic advances, live rotation, short-list drag
 suppression, 5,000-track virtualization/direct jumps, cancellation and six
 language fonts. It runs portrait and landscape on both TFT and AMOLED. The
 shared decoder suite also checks embedded PNG alpha. Captures stay outside Git.
+System-card checks also cover known artwork changes and missing-art fallback,
+known elapsed/remaining times, small Stop taps, circular geometry, all PIN keys
+with three notification groups, partial PIN rotation and all six language fonts.
+The 2026-10-15 revision passes Music, lock and volume simulator suites on both
+panels. An additional `--test-ring` run fails its alarm-over-timer takeover;
+the unchanged `044a4dd` baseline reproduces the same failure, so that suite is
+not counted as passing for this revision.
 
 ### V1 measurements, 2026-10-15
 

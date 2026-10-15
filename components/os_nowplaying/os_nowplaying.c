@@ -1,193 +1,212 @@
-/* See os_nowplaying.h for why this is a component and not a function in the
- * Music app. */
+/* Shared system card; playback and file decoding stay with their owners. */
 #include "os_nowplaying.h"
 
-#include <string.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "image_decode.h"
+#include "lvgl_private.h"
 #include "os_lock.h"
 #include "os_metrics.h"
 #include "os_notify.h"
-#include "os_swipe.h"
 #include "os_ui.h"
 
-#define TITLE_MAX   64
-#define ARTIST_MAX  48
+#define TITLE_MAX  64
+#define ARTIST_MAX 64
+#define ART_PATH_MAX 768
+#define ART_LIMIT (512 * 1024)
+#define NP_SURFACE 0x30252a
+#define NP_ACTION  0x493a41
+#define NP_ACCENT  0xe48860
+#define NP_INK     0xf6eee9
+#define NP_MUTED   0xc5b4bb
 
-/* Written by the player's task, read by the LVGL task building a bar.
- *
- * Both go through the UI lock in practice -- os_nowplaying_set() is called
- * from the Music app's own callbacks, which run on the LVGL task -- so no
- * additional locking is taken here. If a player ever publishes from a decode
- * task this needs revisiting, and that is worth saying out loud rather than
- * discovering through a torn title. */
-static char s_title[TITLE_MAX];
-static char s_artist[ARTIST_MAX];
-static bool s_active;
-static bool s_playing;
-static void (*s_open)(void);
-static void (*s_toggle)(void);
-static void (*s_prev)(void);
-static void (*s_next)(void);
-static void (*s_stop)(void);
-static lv_obj_t *s_row;      /* the swipe row, so stopping can take it away */
+/* All setters run on LVGL's task. The audio worker publishes through Music's
+ * UI timer, never by taking the UI lock from a higher-priority task. */
+static char s_title[TITLE_MAX], s_artist[ARTIST_MAX], s_art_path[ART_PATH_MAX];
+static bool s_active, s_playing;
+static uint32_t s_elapsed, s_duration, s_art_offset, s_art_length, s_art_revision;
+static void (*s_open)(void), (*s_toggle)(void), (*s_prev)(void), (*s_next)(void), (*s_stop)(void);
 
-typedef struct step_binding {
-    struct step_binding *next;
-    lv_obj_t *prev, *forward;
-} step_binding_t;
-static step_binding_t *s_steps;
+typedef struct card_binding {
+    struct card_binding *next;
+    lv_obj_t *card, *head, *art, *image, *note, *copy, *title, *artist;
+    lv_obj_t *progress, *track, *elapsed, *remaining, *transport;
+    lv_obj_t *prev, *play, *glyph, *forward, *stop;
+    bool compact, art_known;
+    int art_side;
+    uint32_t art_revision, request;
+    image_bitmap_t bitmap;
+    lv_image_dsc_t descriptor;
+} card_binding_t;
+static card_binding_t *s_cards;
+static void push_state(void);
 
-static void steps_gone(lv_event_t *e)
+static void set_text(lv_obj_t *label, const char *text)
 {
-    step_binding_t *binding = lv_event_get_user_data(e);
-    step_binding_t **p = &s_steps;
-    while (*p && *p != binding) p = &(*p)->next;
-    if (*p) *p = binding->next;
-    free(binding);
+    /* Reassigning an unchanged label restarts its circular animation. */
+    if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
 }
 
-/* Defined with the widget below; os_nowplaying_set() needs it above. */
-static void push_state(void);
+static void available(lv_obj_t *button, bool on)
+{
+    /* Keep the hit target: a disabled tap must not open the card below it. */
+    if (on) lv_obj_remove_state(button, LV_STATE_DISABLED);
+    else lv_obj_add_state(button, LV_STATE_DISABLED);
+    lv_obj_set_style_opa(button, on ? LV_OPA_COVER : LV_OPA_40, 0);
+}
+
+static void art_clear(card_binding_t *b)
+{
+    image_decode_cancel(b->request);
+    b->request = 0;
+    lv_obj_set_hidden(b->image, true);
+    lv_obj_set_hidden(b->note, false);
+    lv_image_set_src(b->image, NULL);
+    lv_image_cache_drop(&b->descriptor);
+    image_bitmap_free(&b->bitmap);
+    memset(&b->descriptor, 0, sizeof b->descriptor);
+    b->art_known = false;
+}
+
+static void art_ready(uint32_t request, image_bitmap_t *bitmap, void *user)
+{
+    card_binding_t *b = user;
+    if (request != b->request) return;
+    b->request = 0;
+    b->art_known = true;
+    b->bitmap = *bitmap;
+    memset(bitmap, 0, sizeof *bitmap);
+    if (!b->bitmap.pixels) return;
+    lv_image_dsc_t *d = &b->descriptor;
+    d->header.magic = LV_IMAGE_HEADER_MAGIC;
+    d->header.cf = b->bitmap.format == IMAGE_DECODE_RGB565 ? LV_COLOR_FORMAT_RGB565 : LV_COLOR_FORMAT_ARGB8888;
+    d->header.w = b->bitmap.width;
+    d->header.h = b->bitmap.height;
+    d->header.stride = b->bitmap.stride;
+    d->data = b->bitmap.pixels;
+    d->data_size = b->bitmap.bytes;
+    lv_image_set_src(b->image, d);
+    lv_obj_center(b->image);
+    lv_obj_set_hidden(b->image, false);
+    lv_obj_set_hidden(b->note, true);
+}
+
+static void art_update(card_binding_t *b)
+{
+    if (b->art_revision != s_art_revision) {
+        art_clear(b);
+        b->art_revision = s_art_revision;
+    }
+    if (!s_active || !s_art_length || !s_art_path[0] || b->request || b->art_known) return;
+    image_file_options_t options = {
+        .offset=s_art_offset, .length=s_art_length, .encoded_limit=ART_LIMIT,
+        .fit_width=b->art_side, .fit_height=b->art_side,
+        .upscale=true, .png_format=IMAGE_DECODE_ARGB8888,
+    };
+    b->request = image_decode_submit(s_art_path, &options, art_ready, b);
+    /* A saturated queue returns zero; the playback UI timer retries. */
+}
 
 void os_nowplaying_set(const char *title, const char *artist, bool playing)
 {
-    if (title == NULL || title[0] == '\0') { os_nowplaying_clear(); return; }
+    if (!title || !title[0]) { os_nowplaying_clear(); return; }
     strlcpy(s_title, title, sizeof s_title);
     strlcpy(s_artist, artist ? artist : "", sizeof s_artist);
-    s_playing = playing;
     s_active = true;
+    s_playing = playing;
+    push_state();
+}
+
+void os_nowplaying_set_artwork(const char *path, uint32_t offset, uint32_t length)
+{
+    if (!path || !length || length > ART_LIMIT) { path = ""; offset = length = 0; }
+    if (s_art_offset == offset && s_art_length == length && !strcmp(s_art_path, path)) return;
+    strlcpy(s_art_path, path, sizeof s_art_path);
+    s_art_offset = offset;
+    s_art_length = length;
+    ++s_art_revision;
+    for (card_binding_t *b = s_cards; b; b = b->next) art_update(b);
+}
+
+void os_nowplaying_set_progress(uint32_t elapsed, uint32_t duration)
+{
+    s_duration = duration;
+    s_elapsed = duration && elapsed > duration ? duration : elapsed;
     push_state();
 }
 
 void os_nowplaying_clear(void)
 {
+    s_active = s_playing = false;
     s_title[0] = s_artist[0] = '\0';
-    s_active = false;
-    s_playing = false;
+    s_elapsed = s_duration = 0;
+    os_nowplaying_set_artwork(NULL, 0, 0);
+    push_state();
 }
 
 void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void))
 {
-    s_open = open;
-    s_toggle = toggle;
-}
-
-static void step_available(lv_obj_t *button, bool available)
-{
-    /* Retain the hit target: clearing CLICKABLE would let a disabled tap
-     * open the bar underneath. LVGL suppresses input for a disabled object. */
-    if (available) lv_obj_remove_state(button, LV_STATE_DISABLED);
-    else lv_obj_add_state(button, LV_STATE_DISABLED);
-    lv_obj_set_style_opa(button, available ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
+    s_open = open; s_toggle = toggle;
+    push_state();
 }
 
 void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void))
 {
-    s_prev = prev;
-    s_next = next;
-    /* Existing bars survive track changes. Update their availability without
-     * rebuilding either the bar or its parent screen. */
-    for (step_binding_t *b = s_steps; b; b = b->next) {
-        step_available(b->prev, prev != NULL);
-        step_available(b->forward, next != NULL);
+    s_prev = prev; s_next = next;
+    for (card_binding_t *b = s_cards; b; b = b->next) {
+        available(b->prev, prev != NULL);
+        available(b->forward, next != NULL);
     }
 }
 
+void os_nowplaying_set_stop(void (*stop)(void))
+{
+    s_stop = stop;
+    for (card_binding_t *b = s_cards; b; b = b->next) available(b->stop, stop != NULL);
+}
+void os_nowplaying_stop(void) { if (s_stop) s_stop(); }
 static void prev_cb(lv_event_t *e) { (void)e; if (s_prev) s_prev(); }
 static void next_cb(lv_event_t *e) { (void)e; if (s_next) s_next(); }
+static void stop_cb(lv_event_t *e) { (void)e; os_nowplaying_stop(); }
+static void toggle_cb(lv_event_t *e) { (void)e; if (s_toggle) s_toggle(); }
 
-void os_nowplaying_set_stop(void (*stop)(void)) { s_stop = stop; }
-void os_nowplaying_stop(void) { if (s_stop) s_stop(); }
-
-static void row_gone(lv_event_t *e)
+static void time_text(char *out, size_t size, uint32_t seconds, bool remaining)
 {
-    if (lv_event_get_target(e) == s_row) s_row = NULL;
+    snprintf(out, size, "%s%lu:%02lu", remaining ? "−" : "",
+             (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
 }
 
-static void row_delete_async(void *p)
-{
-    lv_obj_t *row = (lv_obj_t *)p;
-    if (row != NULL && lv_obj_is_in_widget_tree(row)) lv_obj_delete(row);
-}
-
-static void stop_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_stop) s_stop();
-    /* AND THE BAR GOES WITH IT. The player publishes "nothing is playing" and
-     * every screen that builds a bar from scratch will then not build one --
-     * but this one is already on screen, and the lock screen builds its cards
-     * once. Removing it here is what makes the gesture look like it worked.
-     *
-     * Deferred, because this runs from a button INSIDE the row being removed. */
-    if (s_row != NULL) lv_async_call(row_delete_async, s_row);
-}
-
-/* The glyph of the bar most recently built, so a toggle can correct it.
- *
- * Cleared when that label dies: the control centre's bar is destroyed with the
- * shade, and a stale pointer here would be written into freed memory the next
- * time somebody pressed pause. */
-static lv_obj_t *s_glyph;
-/* The labels of the bar currently on screen, so a track change or a pause
- * reaches it without anybody rebuilding anything. */
-static lv_obj_t *s_title_lbl;
-static lv_obj_t *s_artist_lbl;
-
-static void glyph_gone(lv_event_t *e)
-{
-    if (lv_event_get_target(e) == s_glyph) s_glyph = NULL;
-}
-
-static void label_gone(lv_event_t *e)
-{
-    lv_obj_t *o = lv_event_get_target(e);
-    if (o == s_title_lbl)  s_title_lbl = NULL;
-    if (o == s_artist_lbl) s_artist_lbl = NULL;
-}
-
-/* Push the current state into whatever bar is on screen.
- *
- * A BAR IS NOT REBUILT WHEN THE MUSIC CHANGES. The control centre and the lock
- * screen each build one and leave it standing, so pausing from elsewhere -- or
- * a track simply ending and the next starting -- left them showing a name
- * nobody was playing and a glyph pointing the wrong way. The lock screen is
- * the worst of it: built once and up for hours. */
 static void push_state(void)
 {
-    if (s_title_lbl)  lv_label_set_text(s_title_lbl, s_title);
-    if (s_artist_lbl) lv_label_set_text(s_artist_lbl, s_artist);
-    if (s_glyph)      lv_label_set_text(s_glyph,
-                          s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    for (card_binding_t *b = s_cards; b; b = b->next) {
+        lv_obj_set_hidden(b->card, !s_active);
+        if (!s_active) continue;
+        set_text(b->title, s_title);
+        set_text(b->artist, s_artist);
+        lv_obj_set_hidden(b->artist, !s_artist[0]);
+        set_text(b->glyph, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+        available(b->play, s_toggle != NULL);
+        char text[32];
+        time_text(text, sizeof text, s_elapsed, false); set_text(b->elapsed, text);
+        time_text(text, sizeof text, s_duration > s_elapsed ? s_duration - s_elapsed : 0, true);
+        set_text(b->remaining, text);
+        lv_bar_set_value(b->track, s_duration ? (int)((uint64_t)s_elapsed * 1000 / s_duration) : 0, LV_ANIM_OFF);
+        art_update(b);
+    }
 }
 
-/* THE SHADE HAS TO GET OUT OF THE WAY FIRST.
- *
- * Tapping this row in the control centre opened Music UNDERNEATH the shade,
- * which from the front looks like nothing happening -- so it was tapped again,
- * and again, and the app only appeared when the shade was finally dismissed by
- * hand. Reported as "either nothing happens or it takes ages".
- *
- * Done asynchronously because this callback belongs to an object INSIDE the
- * shade: closing it here would delete the widget whose event is still being
- * dispatched. One deferred call does the close and the open in the right
- * order, after the event has finished. */
+/* Opening is deferred: closing the shade/lock deletes the tapped widget.
+ * A PIN-protected card can control playback but never bypass authentication. */
 static bool s_open_pending;
-
 static void open_async(void *p)
 {
     (void)p;
     s_open_pending = false;
-    os_notify_close_shade();          /* no-op when it is not up */
-    /* AND THE LOCK SCREEN -- the same trap one overlay along. Tapping the bar
-     * there opened Music UNDERNEATH a full-screen lock overlay, so from the
-     * front nothing happened at all.
-     *
-     * Only without a PIN. With one, a tap on a music bar must not be a way
-     * into the device: the glyph still pauses, and that is all it may do. */
+    os_notify_close_shade();
     if (os_lock_is_locked()) {
         if (os_lock_has_pin()) return;
         os_lock_unlock();
@@ -195,238 +214,197 @@ static void open_async(void *p)
     if (s_open) s_open();
 }
 
-/* A TAP WE JUDGE OURSELVES, rather than LV_EVENT_CLICKED.
- *
- * LVGL cancels a click as soon as the press travels past the scroll limit,
- * and this bar sits inside the notification shade, which scrolls. Raising the
- * limit to a sane figure for a 2x panel helped and did not finish the job: a
- * press that drifts while a finger lifts is still a scroll to LVGL, and four
- * taps in five were being thrown away.
- *
- * So the whole surface is a target and the rule is ours: press here, release
- * within TAP_SLOP of where it started, and that is a tap -- whatever the
- * ancestors thought was happening. Deliberate scrolling still travels much
- * further and is still ignored.
- *
- * The play/pause button is untouched: it is a real button, it sits on top,
- * and its own handler runs first. */
-#define TAP_SLOP 40         /* 20 dp on this panel */
-
+#define TAP_SLOP 40
 static lv_point_t s_press;
-static bool       s_pressed;
-
+static bool s_pressed;
 static void press_lost_cb(lv_event_t *e) { (void)e; s_pressed = false; }
-
 static void press_cb(lv_event_t *e)
 {
     (void)e;
     lv_indev_t *in = lv_indev_active();
-    if (in == NULL) return;
+    if (!in) return;
     lv_indev_get_point(in, &s_press);
     s_pressed = true;
 }
-
 static void release_cb(lv_event_t *e)
 {
     (void)e;
     if (!s_pressed) return;
     s_pressed = false;
-    if (s_open == NULL || s_open_pending) return;
-
+    if (!s_open || s_open_pending) return;
     lv_indev_t *in = lv_indev_active();
-    if (in != NULL) {
-        lv_point_t p;
-        lv_indev_get_point(in, &p);
-        const int32_t dx = p.x - s_press.x, dy = p.y - s_press.y;
-        if (dx * dx + dy * dy > TAP_SLOP * TAP_SLOP) return;   /* a drag */
+    if (in) {
+        lv_point_t p; lv_indev_get_point(in, &p);
+        int32_t dx = p.x - s_press.x, dy = p.y - s_press.y;
+        if (dx * dx + dy * dy > TAP_SLOP * TAP_SLOP) return;
     }
     s_open_pending = true;
     lv_async_call(open_async, NULL);
 }
 
-static void toggle_cb(lv_event_t *e)
+static lv_obj_t *flat_box(lv_obj_t *parent)
 {
-    (void)e;
-    if (!s_toggle) return;
-    s_toggle();
-    /* READ BACK, NOT FLIPPED. s_toggle() publishes the state it actually
-     * reached, so a player that refused to start does not get drawn as
-     * playing. Without this the control centre's bar kept showing "pause"
-     * after pausing -- the widget is not rebuilt while the shade is open. */
-    if (s_glyph != NULL)
-        lv_label_set_text(s_glyph, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
+    return o;
 }
 
-/* Same shape as the play/pause button, so the three read as one control. */
-static lv_obj_t *step_button(lv_obj_t *bar, const char *sym, lv_event_cb_t cb)
+static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
 {
-    lv_obj_t *b = lv_button_create(bar);
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    /* §2's floor, stated as a SIZE. These were sized by their glyph plus
-     * padding and came out at 57x66 -- and an ext_click_area cannot rescue a
-     * transport control: unlike an icon inside a list row, this IS the thing
-     * you aim at, and three of them sit side by side where a near-miss hits
-     * the wrong one. os_touch_reach() would compute a SMALLER pad than the one
-     * already set here, which is how an earlier attempt made them worse. */
-    lv_obj_set_size(b, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *g = lv_label_create(b);
-    lv_label_set_text(g, sym);
-    /* THE SAME FACE AS PLAY/PAUSE. At font_20 these came out 72x79 -- under
-     * §2's 88 px floor, which the sweep flagged, and visibly smaller than the
-     * button between them. Three transport controls of two different sizes is
-     * the opposite of the uniformity this widget exists to provide. */
-    lv_obj_set_style_text_font(g, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(g, lv_color_hex(0xcddffa), LV_PART_MAIN);
-    lv_obj_center(g);
-    return b;
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, "");
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    return l;
 }
 
-static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
+static lv_obj_t *round_button(lv_obj_t *parent, const char *symbol, int side,
+                              uint32_t color, lv_event_cb_t callback)
 {
-    if (parent == NULL || !s_active) return NULL;
-
-    /* With somewhere to stop, the bar rides in a swipe row and the caller is
-     * handed the ROW: it is what has to be sized and positioned, and handing
-     * back the inner panel would leave callers styling something inside a
-     * container they did not know existed. */
-    lv_obj_t *host = parent, *row = NULL;
-    if (s_stop != NULL) {
-        lv_obj_t *front = os_swipe_row_create(parent, stop_cb, NULL, NULL);
-        if (front != NULL) {
-            host = front;
-            row = lv_obj_get_parent(front);
-            s_row = row;
-            lv_obj_add_event_cb(row, row_gone, LV_EVENT_DELETE, NULL);
-            /* The front is opaque by default so a closed row genuinely hides
-             * its trash. Here the bar itself is opaque and fills the front, so
-             * that job is already done -- and leaving the panel visible put a
-             * dark frame around the bar, which the simulator showed plainly.
-             * Stripped to nothing, and the bar below is told to fill it. */
-            lv_obj_set_style_bg_opa(front, LV_OPA_TRANSP, LV_PART_MAIN);
-            lv_obj_set_style_border_width(front, 0, LV_PART_MAIN);
-            lv_obj_set_style_pad_all(front, 0, LV_PART_MAIN);
-            /* The row clips to its own corners, and the trash behind is
-             * square: without matching the bar's radius, red showed along the
-             * edge where the bar curved away from it. */
-            lv_obj_set_style_radius(row, 14, LV_PART_MAIN);
-            lv_obj_set_style_radius(front, 14, LV_PART_MAIN);
-        }
-    }
-
-    lv_obj_t *bar = lv_obj_create(host);
-    lv_obj_set_width(bar, LV_PCT(100));
-    /* Inside a swipe row the bar must FILL it, not hug its text: os_swipe
-     * gives its front OS_ROW_MIN as a floor and copies that height onto the
-     * revealed trash, so a shorter bar leaves a red sliver showing along the
-     * bottom of a row that is supposed to look closed. Seen in the simulator,
-     * which is the only reason it was seen at all. */
-    lv_obj_set_height(bar, row ? LV_PCT(100) : LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(bar, 14, LV_PART_MAIN);
-    /* Half again the original, which was cramped enough that the artist line
-     * read as a footnote rather than as part of the same object. */
-    lv_obj_set_style_pad_all(bar, 15, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(bar, 15, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(bar, false);
-    if (s_open != NULL) {
-        lv_obj_set_clickable(bar, true);
-        lv_obj_add_event_cb(bar, press_cb, LV_EVENT_PRESSED, NULL);
-        lv_obj_add_event_cb(bar, release_cb, LV_EVENT_RELEASED, NULL);
-        /* LV_EVENT_PRESS_LOST fires when the press is stolen -- by a scroll,
-         * or by the finger leaving the object. Either way it is not a tap. */
-        lv_obj_add_event_cb(bar, press_lost_cb, LV_EVENT_PRESS_LOST, NULL);
-    }
-
-    /* A glyph rather than the cover. The artwork lives in the player's own
-     * decoded buffer and handing that around would tie this widget's lifetime
-     * to a track change; the mark is only here to say "music". */
-    lv_obj_t *ic = lv_label_create(bar);
-    lv_label_set_text(ic, AETHER_SYM_MUSIC);
-    lv_obj_set_style_text_font(ic, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ic, lv_color_hex(0xcddffa), LV_PART_MAIN);
-
-    lv_obj_t *col = lv_obj_create(bar);
-    lv_obj_remove_style_all(col);
-    lv_obj_set_flex_grow(col, 1);
-    lv_obj_set_width(col, 0);           /* grow decides it; 0 lets it shrink */
-    lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(col, false);
-    /* AND NOT CLICKABLE, WHICH IS WHY THE MIDDLE OF THE BAR WAS DEAD.
-     *
-     * lv_obj_create() sets LV_OBJ_FLAG_CLICKABLE by default -- lv_obj.c:584 --
-     * and this container has flex_grow 1, so it covers everything between the
-     * icon and the button and swallowed every press that landed on the title.
-     * What still worked was the narrow icon and the padding either side of it,
-     * which is exactly the one-in-five that got through.
-     *
-     * The bubble flag is belt and braces: anything that does reach a child is
-     * passed up to the bar rather than stopping here. */
-    lv_obj_set_clickable(col, false);
-    lv_obj_set_event_bubble(col, true);
-
-    lv_obj_t *t = lv_label_create(col);
-    s_title_lbl = t;
-    lv_obj_add_event_cb(t, label_gone, LV_EVENT_DELETE, NULL);
-    lv_label_set_text(t, s_title);
-    os_ui_label_scroll_circular(t);
-    lv_obj_set_width(t, LV_PCT(100));
-    /* The text face, not the display one: titles carry accents. */
-    lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    if (s_artist[0] != '\0') {
-        lv_obj_t *a = lv_label_create(col);
-        s_artist_lbl = a;
-        lv_obj_add_event_cb(a, label_gone, LV_EVENT_DELETE, NULL);
-        lv_label_set_text(a, s_artist);
-        os_ui_label_scroll_circular(a);
-        lv_obj_set_width(a, LV_PCT(100));
-        lv_obj_set_style_text_font(a, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(a, lv_color_hex(0x8fb0dd), LV_PART_MAIN);
-    }
-
-    /* Previous sits BEFORE play/pause, which is the order every transport has
-     * had since cassette decks; drawing it after would put the button that
-     * goes back on the right of the one that goes forward. */
-    step_binding_t *steps = with_steps ? calloc(1, sizeof *steps) : NULL;
-    if (steps) {
-        steps->prev = step_button(bar, LV_SYMBOL_PREV, prev_cb);
-        step_available(steps->prev, s_prev != NULL);
-    }
-
-    if (s_toggle != NULL) {
-        lv_obj_t *b = lv_button_create(bar);
-        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        /* Same floor as the two beside it -- see step_button(). */
-        lv_obj_set_size(b, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
-        lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, toggle_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *g = lv_label_create(b);
-        lv_label_set_text(g, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
-        lv_obj_set_style_text_font(g, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(g, lv_color_hex(0xcddffa), LV_PART_MAIN);
-        lv_obj_center(g);
-        s_glyph = g;
-        lv_obj_add_event_cb(g, glyph_gone, LV_EVENT_DELETE, NULL);
-    }
-
-    if (steps) {
-        steps->forward = step_button(bar, LV_SYMBOL_NEXT, next_cb);
-        step_available(steps->forward, s_next != NULL);
-        steps->next = s_steps;
-        s_steps = steps;
-        lv_obj_add_event_cb(bar, steps_gone, LV_EVENT_DELETE, steps);
-    }
-    return row ? row : bar;
+    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_set_size(button, side, side);
+    lv_obj_set_style_bg_color(button, lv_color_hex(color), 0);
+    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_all(button, 0, 0);
+    lv_obj_set_style_shadow_width(button, 0, 0);
+    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *glyph = label(button, side == OS_TOUCH_COMFY ? &aether_font_32 : &aether_font_26,
+                            side == OS_TOUCH_COMFY ? 0x291b16 : NP_INK);
+    lv_label_set_text(glyph, symbol);
+    lv_obj_center(glyph);
+    return button;
 }
 
-lv_obj_t *os_nowplaying_bar(lv_obj_t *parent) { return build_bar(parent, true); }
+static void layout_card(card_binding_t *b)
+{
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    int pad = wide || b->compact ? 16 : 20;
+    int gap = b->compact ? 16 : wide ? 8 : 20;
+    int side = b->compact ? 80 : wide ? 96 : 104;
+    int head_h = side > OS_ROW_MIN ? side : OS_ROW_MIN;
+    int progress_h = 6 + aether_font_20.line_height + (wide ? 0 : 10);
+    lv_obj_set_style_pad_all(b->card, pad, 0);
+    lv_obj_set_style_pad_row(b->card, gap, 0);
+    lv_obj_set_height(b->card, pad * 2 + head_h + progress_h + OS_TOUCH_COMFY + gap * 2);
+    lv_obj_set_height(b->head, head_h);
+    lv_obj_set_size(b->art, side, side);
+    lv_obj_set_style_text_font(b->title, b->compact ? &aether_font_26 : &aether_font_32, 0);
+    lv_obj_set_style_text_font(b->artist, b->compact ? &aether_font_20 : &aether_font_26, 0);
+    lv_obj_set_height(b->progress, progress_h);
+    lv_obj_align(b->elapsed, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_align(b->remaining, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    if (b->art_side != side) {
+        art_clear(b);
+        b->art_side = side;
+    }
+    art_update(b);
+}
+
+static void card_resized(lv_event_t *e) { layout_card(lv_event_get_user_data(e)); }
+static void card_gone(lv_event_t *e)
+{
+    card_binding_t *b = lv_event_get_user_data(e);
+    card_binding_t **p = &s_cards;
+    while (*p && *p != b) p = &(*p)->next;
+    if (*p) *p = b->next;
+    /* DELETE is delivered before children die; release references first. */
+    art_clear(b);
+    free(b);
+}
+
+lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
+{
+    if (!parent || !s_active) return NULL;
+    card_binding_t *b = calloc(1, sizeof *b);
+    if (!b) return NULL;
+    b->compact = compact;
+    b->art_revision = s_art_revision;
+    b->card = lv_obj_create(parent);
+    lv_obj_set_width(b->card, LV_PCT(100));
+    lv_obj_set_style_bg_color(b->card, lv_color_hex(NP_SURFACE), 0);
+    lv_obj_set_style_bg_opa(b->card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(b->card, 0, 0);
+    lv_obj_set_style_radius(b->card, 24, 0);
+    lv_obj_set_scrollable(b->card, false);
+    lv_obj_set_flex_flow(b->card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_add_event_cb(b->card, press_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(b->card, release_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(b->card, press_lost_cb, LV_EVENT_PRESS_LOST, NULL);
+
+    b->head = flat_box(b->card);
+    lv_obj_set_width(b->head, LV_PCT(100));
+    lv_obj_set_flex_flow(b->head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(b->head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(b->head, 0, 0);
+    b->art = flat_box(b->head);
+    lv_obj_set_style_margin_right(b->art, 24, 0);
+    lv_obj_set_style_bg_color(b->art, lv_color_hex(0x44383f), 0);
+    lv_obj_set_style_bg_opa(b->art, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(b->art, 14, 0);
+    lv_obj_set_style_clip_corner(b->art, true, 0);
+    b->note = label(b->art, &aether_icons_28, NP_MUTED);
+    lv_label_set_text(b->note, AETHER_SYM_MUSIC);
+    lv_obj_center(b->note);
+    b->image = lv_image_create(b->art);
+    lv_obj_set_hidden(b->image, true);
+
+    b->copy = flat_box(b->head);
+    lv_obj_set_style_margin_right(b->copy, 16, 0);
+    lv_obj_set_width(b->copy, 0);
+    lv_obj_set_height(b->copy, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(b->copy, 1);
+    lv_obj_set_flex_flow(b->copy, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(b->copy, 8, 0);
+    b->title = label(b->copy, &aether_font_32, NP_INK);
+    b->artist = label(b->copy, &aether_font_26, NP_MUTED);
+    lv_obj_set_width(b->title, LV_PCT(100));
+    lv_obj_set_width(b->artist, LV_PCT(100));
+    os_ui_label_scroll_circular(b->title);
+    os_ui_label_scroll_circular(b->artist);
+
+    b->stop = round_button(b->head, LV_SYMBOL_STOP, OS_ROW_MIN, NP_ACTION, stop_cb);
+    lv_obj_set_style_bg_opa(b->stop, LV_OPA_TRANSP, 0);
+    /* A small visible circle inside the full 96 px target. */
+    lv_obj_t *mark = flat_box(b->stop);
+    lv_obj_set_size(mark, 64, 64);
+    lv_obj_set_style_bg_color(mark, lv_color_hex(NP_ACTION), 0);
+    lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
+    lv_obj_center(mark);
+    lv_obj_t *stop_glyph = lv_obj_get_child(b->stop, 0);
+    lv_obj_set_parent(stop_glyph, mark);
+    lv_obj_center(stop_glyph);
+
+    b->progress = flat_box(b->card);
+    lv_obj_set_width(b->progress, LV_PCT(100));
+    b->track = lv_bar_create(b->progress);
+    lv_obj_set_size(b->track, LV_PCT(100), 6);
+    lv_obj_set_style_bg_color(b->track, lv_color_hex(0x67535c), 0);
+    lv_obj_set_style_bg_color(b->track, lv_color_hex(NP_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_border_width(b->track, 0, 0);
+    lv_obj_set_style_radius(b->track, 8, 0);
+    lv_obj_set_style_radius(b->track, 8, LV_PART_INDICATOR);
+    lv_bar_set_range(b->track, 0, 1000);
+    b->elapsed = label(b->progress, &aether_font_20, NP_MUTED);
+    b->remaining = label(b->progress, &aether_font_20, NP_MUTED);
+    b->transport = flat_box(b->card);
+    lv_obj_set_size(b->transport, LV_PCT(100), OS_TOUCH_COMFY);
+    lv_obj_set_flex_flow(b->transport, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(b->transport, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(b->transport, OS_TOUCH_GAP, 0);
+    b->prev = round_button(b->transport, LV_SYMBOL_PREV, OS_ROW_MIN, NP_ACTION, prev_cb);
+    b->play = round_button(b->transport, LV_SYMBOL_PAUSE, OS_TOUCH_COMFY, NP_ACCENT, toggle_cb);
+    b->glyph = lv_obj_get_child(b->play, 0);
+    b->forward = round_button(b->transport, LV_SYMBOL_NEXT, OS_ROW_MIN, NP_ACTION, next_cb);
+    available(b->prev, s_prev != NULL);
+    available(b->forward, s_next != NULL);
+    available(b->stop, s_stop != NULL);
+    b->next = s_cards; s_cards = b;
+    layout_card(b);
+    lv_obj_add_event_cb(b->card, card_resized, LV_EVENT_SIZE_CHANGED, b);
+    lv_obj_add_event_cb(b->card, card_gone, LV_EVENT_DELETE, b);
+    push_state();
+    return b->card;
+}

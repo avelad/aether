@@ -1032,9 +1032,11 @@ static void publish_np(void);
 static void np_tick(lv_timer_t *t)
 {
     (void)t;
-    if (!s_np_dirty) return;
-    s_np_dirty = false;
-    publish_np();
+    if (s_np_dirty) {
+        s_np_dirty = false;
+        publish_np();
+    }
+    os_nowplaying_set_progress(s_pos_sec, s_dur_sec);
 }
 
 static void play_task(void *arg)

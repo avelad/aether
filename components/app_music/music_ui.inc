@@ -155,9 +155,15 @@ static void publish_np(void)
 {
     pl_lock(); int ti = cur_track(); bool have = ti >= 0 && s_state != PL_STOPPED;
     track_t t; if (have) t = s_pl[ti]; bool playing = s_state == PL_PLAYING;
+    char path[PATHBUF + NAME_LEN] = "";
+    if (have) snprintf(path, sizeof path, "%s/%s", s_pl_dir, t.file);
     bool prev = have && can_step(-1), next = have && can_step(1); pl_unlock();
     os_nowplaying_set_steps(prev ? np_prev_cb : NULL, next ? np_next_cb : NULL);
-    if (have) os_nowplaying_set(disp_title(&t), t.artist, playing); else os_nowplaying_clear();
+    if (have) {
+        os_nowplaying_set_artwork(path, t.art_off, t.art_len);
+        os_nowplaying_set(disp_title(&t), t.artist, playing);
+        os_nowplaying_set_progress(s_pos_sec, s_dur_sec);
+    } else os_nowplaying_clear();
     browser_update();
 }
 static void np_open_cb(void) { os_app_open("music"); np_push(); }

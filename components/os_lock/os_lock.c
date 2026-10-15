@@ -164,6 +164,7 @@ static lv_obj_t *s_head;    /* clock + date + prompt + dots, as one block */
 static lv_obj_t *s_notes_box;
 static lv_obj_t *s_np_bar;
 static lv_obj_t *s_spacer;   /* pushes the bar and the hint to the bottom */
+static lv_obj_t *s_clock_row, *s_footer, *s_hint;
 
 /* Stacked in portrait, side by side sideways. Called on every size change and
  * once at build time, because the first layout happens before any event. */
@@ -172,43 +173,65 @@ static void overlay_reflow_cb(lv_event_t *e)
     (void)e;
     if (s_overlay == NULL) return;
     bool wide = lv_obj_get_width(s_overlay) > lv_obj_get_height(s_overlay);
-    lv_obj_set_flex_flow(s_overlay, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    /* Sideways the two blocks want room between them; stacked they do not, and
-     * 48 px of it would push the keypad off the bottom of the shorter axis. */
-    lv_obj_set_style_pad_column(s_overlay, wide ? 48 : 0, LV_PART_MAIN);
-
-    /* THE CARDS GET A REAL WIDTH HERE. Sideways they share the screen with the
-     * keypad and may have half of it; stacked they have all of it. Either way
-     * it is a number of pixels, because their parent has no width of its own
-     * for a percentage to be a percentage OF. */
-    /* CONTENT width, not the object's: lv_obj_get_width() includes the 24 px
-     * padding either side, so sizing to it pushed the bar past both edges of
-     * the screen. */
-    const int32_t avail = lv_obj_get_content_width(s_overlay);
-    const int32_t w = wide ? (avail / 2 - 24) : avail;
     const bool has_pin = (s_pin[0] != '\0');
-    if (s_notes_box) {
-        lv_obj_t *parent = wide && !has_pin ? s_overlay : s_head;
-        if (lv_obj_get_parent(s_notes_box) != parent) lv_obj_set_parent(s_notes_box, parent);
-        lv_obj_move_to_index(s_notes_box, wide && !has_pin ? 1 : 2);
+    const bool split = wide && has_pin;
+    const int gap = wide ? 8 : has_pin ? 16 : 24;
+    lv_obj_set_flex_flow(s_overlay, split ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(s_overlay, split ? 48 : wide ? 20 : 24, 0);
+    lv_obj_set_style_pad_top(s_overlay, wide ? 20 : has_pin ? 24 : 64, 0);
+    lv_obj_set_style_pad_bottom(s_overlay, wide ? 20 : 24, 0);
+    lv_obj_set_style_pad_column(s_overlay, split ? 48 : 0, 0);
+    lv_obj_set_style_pad_row(s_overlay, has_pin ? 16 : 0, 0);
+    lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    const int w = lv_obj_get_content_width(s_overlay) - (split ? 368 + 48 : 0);
+    const int head_h = lv_obj_get_content_height(s_overlay) - (has_pin && !wide ? 496 + 16 : 0);
+    lv_obj_set_size(s_head, w, head_h);
+    lv_obj_set_style_pad_row(s_head, gap, 0);
+    lv_obj_set_flex_align(s_head, has_pin ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_width(s_notes_box, w);
+    if (s_np_bar) {
+        lv_obj_set_width(s_np_bar, w);
+        lv_obj_set_style_margin_top(s_np_bar, 0, 0);
     }
-    if (s_head) lv_obj_set_width(s_head, w);
-    if (s_notes_box) lv_obj_set_width(s_notes_box, w);
-    if (s_np_bar)    lv_obj_set_width(s_np_bar, w);
 
-    /* IN PORTRAIT SWIPE MODE, THE CLOCK MOVES UP.
-     * In swipe mode without a PIN, the clock belongs near the top and the swipe
-     * hint belongs at the bottom where the thumb gestures. */
-    const bool spread = !wide && !has_pin;
-    lv_obj_set_flex_align(s_overlay,
-        spread ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
-        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_top(s_overlay, spread ? 64 : 24, LV_PART_MAIN);
+    const int clock_h = has_pin ? aether_display_28.line_height : aether_display_48.line_height;
+    const int date_h = has_pin ? aether_font_20.line_height : aether_font_26.line_height;
+    const int clock_block = wide ? clock_h : clock_h + date_h + (has_pin ? 4 : 10);
+    lv_obj_set_size(s_clock_row, w, clock_block);
+    lv_obj_set_flex_flow(s_clock_row, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_clock_row, wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(s_clock_row, 24, 0);
+    lv_obj_set_style_pad_row(s_clock_row, has_pin ? 4 : 10, 0);
+    lv_obj_set_style_text_font(s_date, has_pin ? &aether_font_20 : &aether_font_26, 0);
 
-    /* The block takes the whole column when it has something to spread;
-     * with a keypad beside it sideways, it goes back to hugging its contents. */
-    if (s_head) lv_obj_set_height(s_head, spread ? LV_PCT(100) : LV_SIZE_CONTENT);
-    if (s_spacer) lv_obj_set_flex_grow(s_spacer, spread ? 1 : 0);
+    const bool footer_row = wide && has_pin;
+    lv_obj_set_flex_flow(s_footer, footer_row ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_column(s_footer, 24, 0);
+    lv_obj_set_style_pad_row(s_footer, has_pin ? 12 : 0, 0);
+    lv_obj_set_style_text_font(s_hint, wide && has_pin ? &aether_font_20 : &aether_font_26, 0);
+    lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_top(s_hint, has_pin || wide ? 0 : 4, 0);
+    lv_obj_set_style_pad_bottom(s_hint, has_pin || wide ? 0 : 4, 0);
+    lv_obj_set_width(s_hint, footer_row ? LV_SIZE_CONTENT : w);
+    const int hint_h = (wide && has_pin ? aether_font_20.line_height : aether_font_26.line_height);
+    const int footer_h = has_pin ? (wide ? hint_h : hint_h + 12 + 16) : hint_h + (wide ? 0 : 8);
+    lv_obj_set_size(s_footer, w, footer_h);
+
+    /* Notifications may scroll inside their own remaining space. Growing this
+     * block must never push the PIN keys or transport targets off the glass. */
+    bool music = s_np_bar && !lv_obj_is_hidden(s_np_bar);
+    int music_h = music ? lv_obj_get_height(s_np_bar) : 0;
+    int notes_h = head_h - clock_block - music_h - footer_h - gap * (music ? 3 : 2);
+    if (!has_pin) notes_h -= gap; /* growing spacer has its own gap */
+    lv_obj_set_style_pad_top(s_notes_box, 0, 0);
+    lv_obj_set_style_max_height(s_notes_box, LV_MAX(64, notes_h), 0);
+    lv_obj_set_scrollable(s_notes_box, true);
+    lv_obj_set_scroll_dir(s_notes_box, LV_DIR_VER);
+    lv_obj_set_hidden(s_spacer, has_pin);
+    lv_obj_set_flex_grow(s_spacer, has_pin ? 0 : 1);
 }
 
 /* THE PIN KEY, and why it is the COMFORTABLE number and not the floor.
@@ -528,7 +551,11 @@ static void show(void)
 
     const bool has_pin = (s_pin[0] != '\0');
 
-    s_clock = lv_label_create(head);
+    s_clock_row = lv_obj_create(head);
+    lv_obj_remove_style_all(s_clock_row);
+    lv_obj_set_clickable(s_clock_row, false);
+    lv_obj_set_scrollable(s_clock_row, false);
+    s_clock = lv_label_create(s_clock_row);
     lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
     /* THE CLOCK GIVES WAY TO THE KEYPAD. 48 px is right when the time is all
      * there is; with eleven keys and the notifications below it, it is the one
@@ -536,7 +563,7 @@ static void show(void)
      * pixel while typing a PIN. */
     lv_obj_set_style_text_font(s_clock,
         has_pin ? &aether_display_28 : &aether_display_48, LV_PART_MAIN);
-    s_date = lv_label_create(head);
+    s_date = lv_label_create(s_clock_row);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     /* Localized: the date carries weekday and month names. */
     lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
@@ -558,30 +585,29 @@ static void show(void)
     lv_obj_set_scrollable(s_spacer, false);
     lv_obj_set_clickable(s_spacer, false);
 
-    lv_obj_t *np = os_nowplaying_bar(head);
+    lv_obj_t *np = os_nowplaying_bar(head, has_pin);
     s_np_bar = np;
-    if (np != NULL) {
-        /* Height pinned: the bar is LV_SIZE_CONTENT and a flex column with a
-         * keypad under it stretched it to fill, which is how it became a tall
-         * blue panel. Its own contents decide, and nothing else may. */
-        lv_obj_set_height(np, LV_SIZE_CONTENT);
-        lv_obj_set_style_margin_top(np, 12, LV_PART_MAIN);
-    }
 
     s_entry_len = 0;
     s_entry[0] = '\0';
+    s_footer = lv_obj_create(head);
+    lv_obj_remove_style_all(s_footer);
+    lv_obj_set_clickable(s_footer, false);
+    lv_obj_set_scrollable(s_footer, false);
+    lv_obj_set_flex_align(s_footer, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (has_pin) {
-        lv_obj_t *hint = lv_label_create(head);
-        s_pin_hint = hint;
+        lv_obj_t *hint = lv_label_create(s_footer);
+        s_pin_hint = s_hint = hint;
         lv_obj_set_width(hint, LV_PCT(100));
         lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_label_set_text(hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 12, LV_PART_MAIN);
-        build_keypad(head, s_overlay);
+        build_keypad(s_footer, s_overlay);
     } else {
-        lv_obj_t *hint = lv_label_create(head);
+        lv_obj_t *hint = lv_label_create(s_footer);
+        s_hint = hint;
         lv_label_set_text_fmt(hint, LV_SYMBOL_UP "  %s", L(L_SWIPE));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x8a949e), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 24, LV_PART_MAIN);
@@ -605,6 +631,7 @@ static void hide(void)
     /* Cleared with the rest: the reflow runs on size changes and would size
      * two freed objects. */
     s_notes_box = s_np_bar = s_spacer = NULL;
+    s_clock_row = s_footer = s_hint = NULL;
     memset(s_cards, 0, sizeof s_cards);
     s_card_count = 0;
     s_pin_hint = NULL;

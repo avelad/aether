@@ -310,8 +310,22 @@ void os_ctrl_build(lv_obj_t *parent)
     /* ONLY WHEN THERE IS SOMETHING TO REACH. os_nowplaying_bar() returns NULL
      * when nothing is loaded, so a silent device gets no row and no gap --
      * the same rule the screenshot tile above follows. */
-    os_nowplaying_bar(box);
+    os_nowplaying_bar(box, false);
 
-    make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
-    make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);
+    lv_obj_t *sliders = lv_obj_create(box);
+    lv_obj_remove_style_all(sliders);
+    lv_obj_set_width(sliders, LV_PCT(100));
+    lv_obj_set_height(sliders, LV_SIZE_CONTENT);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    lv_obj_set_flex_flow(sliders, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_column(sliders, 24, 0);
+    lv_obj_set_style_pad_row(sliders, 8, 0);
+    lv_obj_set_clickable(sliders, false);
+    lv_obj_set_scrollable(sliders, false);
+    lv_obj_t *brightness = make_slider(sliders, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
+    lv_obj_t *volume = make_slider(sliders, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);
+    if (wide) {
+        lv_obj_set_width(brightness, 0); lv_obj_set_flex_grow(brightness, 1);
+        lv_obj_set_width(volume, 0); lv_obj_set_flex_grow(volume, 1);
+    }
 }

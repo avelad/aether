@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "lvgl.h"
 
@@ -29,13 +30,19 @@ extern "C" {
  * different title is how a track change reaches every bar on screen. */
 void os_nowplaying_set(const char *title, const char *artist, bool playing);
 
+/* Embedded artwork belonging to this song, never its folder. NULL/zero length
+ * selects a music note. The widget owns its fitted pixels and decodes through
+ * image_decode's worker only while a card is mounted. All setters run on the
+ * UI task (or under its lock), including progress from a playback UI timer. */
+void os_nowplaying_set_artwork(const char *path, uint32_t offset, uint32_t length);
+void os_nowplaying_set_progress(uint32_t elapsed, uint32_t duration);
+
 /* Nothing is loaded any more -- Stop, or the app going away. Every bar hides. */
 void os_nowplaying_clear(void);
 
 /* What the bar does when it is touched. `open` is the row itself: bring the
  * user to the full now-playing view. `toggle` is the play/pause glyph. Either
- * may be NULL, and the widget then simply does not offer that action -- which
- * is the honest behaviour for a player that has gone away. */
+ * may be NULL; a missing toggle leaves its target visible and disabled. */
 void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void));
 
 /* Stepping, for a bar that shows transport controls. Registered separately
@@ -45,14 +52,7 @@ void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void));
  * after queue, position or repeat changes; existing bars update in place. */
 void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void));
 
-/* Stopping, which is what swiping the bar aside offers.
- *
- * When this is registered the bar becomes an os_swipe row: the gesture only
- * REVEALS a trash, and stopping takes a second deliberate tap on it. That is
- * the OS's one idiom for "swipe to remove", and it is the right one here --
- * a careless flick while scrolling a list should not silence the music.
- *
- * NULL leaves the bar as a plain row that does not swipe. */
+/* The small icon-only Stop at the top right. NULL disables its action. */
 void os_nowplaying_set_stop(void (*stop)(void));
 
 /* Press it from somewhere that is not the bar. The alarm clock is the caller:
@@ -61,22 +61,14 @@ void os_nowplaying_set_stop(void (*stop)(void));
  * the file in silence and starts the next track. Safe when nothing is playing
  * and when no player has registered. */
 void os_nowplaying_stop(void);
-
-
-
 /* Build the bar into `parent`, or return NULL when nothing is playing.
  *
  * Returning NULL rather than an empty row is deliberate: the caller decides
  * what an absent bar means for its layout, and a zero-height placeholder in a
- * flex column is a gap nobody asked for. */
-lv_obj_t *os_nowplaying_bar(lv_obj_t *parent);
-
-/* THERE IS ONE BAR AND IT IS THE SAME EVERYWHERE. There used to be two -- a
- * compact one for lists and a full one for the lock screen -- and the result
- * was three screens showing the same player with different controls on it.
- * Which buttons you get should not depend on which way you reached the music.
- * The full set is the one that survives: previous and next are the reason to
- * have a bar somewhere other than the app. */
+ * flex column is a gap nobody asked for.
+ * Compact metadata leaves room for the PIN keypad; transport targets retain
+ * their 96/112 px sizes. Both orientations use the same stacked card. */
+lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact);
 
 #ifdef __cplusplus
 }

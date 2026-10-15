@@ -58,14 +58,59 @@ static bool music_transport_is(lv_obj_t *root, bool prev, bool next)
            (lv_obj_get_style_opa(p, 0) == LV_OPA_COVER) == prev &&
            (lv_obj_get_style_opa(n, 0) == LV_OPA_COVER) == next;
 }
+static bool music_system_geometry(lv_obj_t *surface)
+{
+    lv_obj_t *play = gallery_find_label(surface, LV_SYMBOL_PAUSE);
+    if (!play) play = gallery_find_label(surface, LV_SYMBOL_PLAY);
+    lv_obj_t *prev = gallery_find_label(surface, LV_SYMBOL_PREV);
+    lv_obj_t *next = gallery_find_label(surface, LV_SYMBOL_NEXT);
+    lv_obj_t *stop = gallery_find_label(surface, LV_SYMBOL_STOP);
+    if (!play || !prev || !next || !stop) return false;
+    lv_obj_t *button = lv_obj_get_parent(play);
+    lv_obj_t *card = lv_obj_get_parent(lv_obj_get_parent(button));
+    lv_obj_t *mark = lv_obj_get_parent(stop);
+    lv_obj_t *stop_target = lv_obj_get_parent(mark);
+    lv_area_t c, p, s;
+    lv_obj_get_coords(card, &c); lv_obj_get_coords(button, &p); lv_obj_get_coords(stop_target, &s);
+    return lv_obj_get_width(button) == 112 && lv_obj_get_height(button) == 112 &&
+           lv_obj_get_width(lv_obj_get_parent(prev)) == 96 && lv_obj_get_height(lv_obj_get_parent(prev)) == 96 &&
+           lv_obj_get_width(lv_obj_get_parent(next)) == 96 && lv_obj_get_height(lv_obj_get_parent(next)) == 96 &&
+           lv_obj_get_width(mark) == 64 && lv_obj_get_height(mark) == 64 &&
+           lv_obj_get_width(stop_target) == 96 && lv_obj_get_height(stop_target) == 96 &&
+           s.x2 >= c.x2 - 20 && s.x1 > (c.x1 + c.x2) / 2 && s.y1 <= c.y1 + 24 && s.y2 < p.y1 &&
+           abs((p.x1 + p.x2) - (c.x1 + c.x2)) <= 2 && music_controls_fit(surface);
+}
+static lv_obj_t *music_system_cover(lv_obj_t *surface)
+{
+    lv_obj_t *image = NULL;
+    for (int i = 0; i < 50 && !image; i++) {
+        gallery_wait(20);
+        image = images_find(surface, LV_COLOR_FORMAT_ARGB8888, 80);
+    }
+    return image;
+}
 static void music_system_transport_test(bool wide)
 {
     /* Four ordered fixture songs: the first has no previous, the middle two
      * have both, and the fourth has no next with repeat off. */
-    for (int locked = 0; locked < 2; locked++) {
+    for (int locked = 0; locked < 3; locked++) {
+        os_lock_set_pin(locked == 2 ? "123456" : "");
+        if (locked) for (int i = 0; i < 3; i++) {
+            char app[24]; snprintf(app, sizeof app, "music-test-%d", i);
+            os_notify_post_ref(app, OS_NOTE_INFO, "PRIVATE TITLE", "SECRET BODY", "music");
+        }
         if (locked) os_lock_lock(); else os_notify_open_shade();
         gallery_wait(100);
         lv_obj_t *surface = lv_obj_get_child(lv_layer_top(), -1);
+        gallery_check("system card has round controls and a small upper-right Stop", music_system_geometry(surface));
+        lv_obj_t *art = music_system_cover(surface);
+        gallery_check("system card draws this song's known artwork at native size", music_cover_color(art, false) && lv_image_get_scale_x(art) == 256);
+        if (locked == 2) {
+            gallery_check("PIN privacy survives the media card", !gallery_find_label(surface, "SECRET"));
+            gallery_check("PIN keys fit beside/below the media card", lock_test_keys_visible());
+        }
+        os_nowplaying_set_progress(65, 200);
+        gallery_check("system progress formats known elapsed and remaining times", gallery_find_label(surface, "1:05") && gallery_find_label(surface, "−2:15"));
         gallery_check(locked ? "lock: first song disables Previous" : "control: first song disables Previous",
                       music_transport_is(surface, false, true));
         int depth = os_view_depth();
@@ -75,11 +120,12 @@ static void music_system_transport_test(bool wide)
                       gallery_find_label(surface, "Amber nights") && music_transport_is(surface, false, true));
         lv_obj_t *play = gallery_find_label(surface, LV_SYMBOL_PAUSE);
         lv_area_t play_before = {0}; if (play) lv_obj_get_coords(play, &play_before);
-        gallery_shot(locked ? (wide ? "music-lock-first-wide" : "music-lock-first") :
+        gallery_shot(locked == 2 ? (wide ? "music-lock-pin-wide" : "music-lock-pin") : locked ? (wide ? "music-lock-first-wide" : "music-lock-first") :
                               (wide ? "music-control-first-wide" : "music-control-first"));
         gallery_check("system Next accepts a physical tap", gallery_pointer_label(LV_SYMBOL_NEXT));
         gallery_check("existing system card enables Previous on the middle song",
                       music_transport_is(surface, true, true));
+        gallery_check("system artwork follows the new song", music_cover_color(music_system_cover(surface), true));
         play = gallery_find_label(surface, LV_SYMBOL_PAUSE);
         lv_area_t play_after = {0}; if (play) lv_obj_get_coords(play, &play_after);
         gallery_check("Play/Pause stays in place when step availability changes",
@@ -92,6 +138,7 @@ static void music_system_transport_test(bool wide)
         gallery_check("disabled Next neither changes the song nor opens Music",
                       lv_obj_is_in_widget_tree(surface) && os_view_depth() == depth &&
                       gallery_find_label(surface, "04-no-cover.wav") && music_transport_is(surface, true, false));
+        gallery_check("system card shows a note rather than the folder cover", !images_find(surface, LV_COLOR_FORMAT_ARGB8888, 80) && gallery_find_label(surface, AETHER_SYM_MUSIC));
         gallery_shot(locked ? (wide ? "music-lock-last-wide" : "music-lock-last") :
                               (wide ? "music-control-last-wide" : "music-control-last"));
         gallery_pointer_label(LV_SYMBOL_PREV);
@@ -101,7 +148,24 @@ static void music_system_transport_test(bool wide)
         gallery_pointer_label(LV_SYMBOL_PREV);
         gallery_check("returning to the first song disables Previous again",
                       music_transport_is(surface, false, true));
+        if (locked == 2) {
+            gallery_pointer_label("Amber nights");
+            gallery_check("tapping the PIN-protected metadata cannot open Music", os_lock_is_locked() && os_view_depth() == depth);
+            lv_obj_t *digit = calculator_button(surface, "1");
+            if (digit) {
+                lv_area_t a; lv_obj_get_coords(digit, &a);
+                tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 30);
+            }
+            os_ui_set_rotation_mode(wide ? 0 : 90); gallery_wait(200);
+            os_ui_set_rotation_mode(wide ? 90 : 0); gallery_wait(200);
+            gallery_check("rotation retains the partial PIN and circular media controls", lock_test_dots(surface) == 1 && lock_test_keys_visible() && music_system_geometry(surface));
+        }
         if (locked) os_lock_unlock(); else os_notify_close_shade();
+        for (int i = 0; i < 3; i++) {
+            char app[24]; snprintf(app, sizeof app, "music-test-%d", i);
+            os_notify_drop_ref(app, "music");
+        }
+        os_lock_set_pin("");
         gallery_wait(50);
     }
     gallery_pointer_label(LV_SYMBOL_LOOP);  /* repeat all */
@@ -206,6 +270,10 @@ static int run_music_test(void)
                 gallery_wait(80);
                 gallery_check("a single-song queue offers neither step, even with repeat all",
                               music_transport_is(lv_obj_get_child(lv_layer_top(), -1), false, false));
+                lv_obj_t *title = gallery_find_label(lv_layer_top(), "A very long song");
+                gallery_check("system titles use Home's circular scrolling", title &&
+                              lv_label_get_long_mode(title) == LV_LABEL_LONG_MODE_SCROLL_CIRCULAR &&
+                              lv_obj_get_width(title) <= lv_obj_get_content_width(lv_obj_get_parent(title)));
                 if (locked) os_lock_unlock(); else os_notify_close_shade();
             }
         }
@@ -227,6 +295,8 @@ static int run_music_test(void)
         gallery_check("automatic advance updates the existing system card and its buttons",
                       gallery_find_label(lv_layer_top(), "02-last.wav") &&
                       music_transport_is(lv_obj_get_child(lv_layer_top(), -1), true, false));
+        gallery_check("small system Stop accepts a physical tap", gallery_pointer_label(LV_SYMBOL_STOP));
+        gallery_check("Stop removes the existing system card", !gallery_find_label(lv_layer_top(), LV_SYMBOL_PREV));
         if (locked) os_lock_unlock(); else os_notify_close_shade();
         gallery_pointer_label(LV_SYMBOL_STOP);
     }
@@ -236,6 +306,17 @@ static int run_music_test(void)
         lv_obj_t *list=music_catalog_list();if(list){lv_obj_update_layout(list);lv_obj_scroll_to_y(list,100000,LV_ANIM_OFF);gallery_wait(200);}
         gallery_pointer_label("Mezcla");gallery_until("Amber nights",3000);audit_all_layers("music",OS_LANG_LABELS[language]);
         gallery_pointer_label("Amber nights");gallery_wait(200);audit_all_layers("music",OS_LANG_LABELS[language]);
+        for (int wide = 0; wide < 2; wide++) {
+            os_ui_set_rotation_mode(wide ? 90 : 0); gallery_wait(60);
+            os_notify_open_shade(); gallery_wait(60); audit_all_layers("system-music", OS_LANG_LABELS[language]);
+            os_notify_close_shade();
+            for (int pin = 0; pin < 2; pin++) {
+                os_lock_set_pin(pin ? "123456" : ""); os_lock_lock(); gallery_wait(60);
+                audit_all_layers("system-music", OS_LANG_LABELS[language]);
+                os_lock_unlock();
+            }
+            os_lock_set_pin("");
+        }
         gallery_pointer_label(LV_SYMBOL_LIST);gallery_wait(100);audit_all_layers("music",OS_LANG_LABELS[language]);
         if(language==OS_LANG_ES) {
             for(int wide=0;wide<2;wide++) {
