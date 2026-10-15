@@ -104,10 +104,10 @@ through PIN entry/cancellation. Both phases receive six-language font checks.
 Native captures cover 24 panel/orientation/media/PIN/phase combinations. The
 PIN page is pixel-identical with/without media in all four panel/orientation
 pairs, and the eight no-PIN information views match the approved layouts.
-Captures and design mockups remain outside the repository. Music, lock and
-volume simulator suites pass on TFT and AMOLED. An earlier `--test-ring` run
-recorded an alarm-over-timer failure also present on unchanged `044a4dd`;
-that historical run is not counted as validation of this change.
+Captures and design mockups remain outside the repository. Music, lock,
+volume and timer/alarm simulator suites pass on TFT and AMOLED. Notification
+LED checks also pass on V1/V2 (both panels) and AIR (TFT), including PIN entry
+and acknowledgment only after a completed unlock.
 
 ### V1 measurements, 2026-10-15
 
