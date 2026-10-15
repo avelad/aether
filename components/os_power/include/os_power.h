@@ -73,6 +73,9 @@ bool os_power_screen_is_on(void);
 /* Called each time the screen turns back on (used to re-show the lock screen). */
 void os_power_set_wake_cb(void (*cb)(void));
 
+/* Called after the panel turns off, under the same UI ownership as wake. */
+void os_power_set_sleep_cb(void (*cb)(void));
+
 /* Start watching the power button: short press toggles the screen, long press
  * opens the power menu. V2/AIR use the driver's GPIO 11, active-low. On V1
  * the pin is still unknown: it logs and returns until the schematic confirms

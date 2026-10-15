@@ -6,8 +6,9 @@
  * device that simply never locks. A screen that wakes straight into whatever
  * app was open is also the wrong default for something carried in a pocket.
  *
- * So: waking always lands here. Swipe up to get in, or enter the PIN if one is
- * set. Setting a PIN is a choice; having a lock screen is not.
+ * Waking always shows the information screen. Swipe up to get in: a configured
+ * PIN opens a separate keypad first. Sleep cancels any PIN attempt and returns
+ * to the information screen. Setting a PIN is optional; locking is not.
  */
 #pragma once
 
@@ -21,7 +22,7 @@ extern "C" {
  * shell is up (os_core_start). */
 void os_lock_init(void);
 
-void os_lock_lock(void);     /* show the lock screen */
+void os_lock_lock(void);     /* show/reset to the information screen */
 void os_lock_unlock(void);
 bool os_lock_is_locked(void);
 

@@ -1219,6 +1219,7 @@ static void harness_unlock(void);
  * consecutive-digit regression happens before an expression reaches it. */
 static lv_obj_t *calculator_button(lv_obj_t *o, const char *text)
 {
+    if (!lv_obj_is_visible(o)) return NULL;
     /* The readout can say "9" too. It is not the key labelled "9". */
     if (lv_obj_check_type(o, &lv_button_class) && find_by_text(o, text)) return o;
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
@@ -1673,7 +1674,7 @@ int main(int argc, char **argv)
     int wifi_join_cred = 1;
     const char *code_payload = NULL;
     const char *joined = NULL;
-    bool lock_notes = false, lock_music = false, lock_pin = false;
+    bool lock_notes = false, lock_music = false, lock_pin = false, lock_pin_entry = false;
     bool gps_off = false;
     const char *section = NULL;
     const char *keys = NULL;
@@ -1784,6 +1785,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--lock-notes")) lock_notes = true;
         if (!strcmp(argv[i], "--lock-music")) lock_music = true;
         if (!strcmp(argv[i], "--lock-pin"))   lock_pin = true;
+        if (!strcmp(argv[i], "--lock-pin-entry")) lock_pin = lock_pin_entry = true;
         /* --panel amoled|tft picks which of the two shipping screens this run
          * is. Set into the environment rather than passed down: board_sim and
          * os_ui_sim both need the answer, and the environment is the one place
@@ -1993,6 +1995,7 @@ int main(int argc, char **argv)
             os_lock_unlock();
             os_lock_lock();
             for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
+            if (lock_pin_entry) lock_test_swipe();
             type_keys(keys);
             os_ui_lock();
             lv_obj_invalidate(lv_screen_active());

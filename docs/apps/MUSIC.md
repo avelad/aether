@@ -34,22 +34,20 @@ Their shared card shows the song's embedded artwork (or a note), elapsed and
 remaining time, a progress track, 96 px round Previous/Next controls and a
 112 px Play/Pause control. Stop is a 64 px icon-only circle inside a 96 px
 target at the upper right of the metadata header. Landscape keeps the header,
-progress and centered transport on separate rows in a 287 px card; PIN metadata
-uses a smaller cover/text without shrinking the transport. The control center
+progress and centered transport on separate rows in a 287 px card. The control
+center uses compact metadata without shrinking the transport. The control center
 keeps the original full-width brightness and volume sliders, in that order,
 above the music card. With media in landscape, the shade fills the screen and
 reduces only its grip's spare padding so all controls fit.
-The lock screen uses the full width without a PIN and keeps the keypad beside
-the card with a PIN. Notification cards scroll in the space left above the
-player, preserving access to the keypad and partial PIN through rotation.
-Without a PIN, the time and date stay centered on separate lines at the top
-in portrait, and in the free space above previews and the player in landscape.
-With a PIN, the time and date also remain stacked and centered above the
-player, including the left column in landscape.
-In landscape with media, the prompt and PIN dots sit directly above the
-112 px keypad; error feedback temporarily uses that whole header. Without
-media, both the lock screen and control center retain their original layout;
-Stop restores those layouts immediately.
+The lock screen always shows the full-width music card in its information
+phase. Its clock stays centered at the top in portrait and in the free space
+above previews/player in landscape, regardless of whether a PIN is configured.
+The upward unlock gesture opens a separate keypad if needed; that page hides
+clock, notifications and music controls while playback continues. Back restores
+the player and clears the PIN attempt. Sleep discards the attempt/error and
+wake always returns to the information screen. Notification privacy still
+follows the configured PIN. Stop restores the no-media information layout;
+the control center retains its original no-media layout.
 Player, mini-player and system-card titles/artists reuse Home's circular-scroll helper:
 text that fits remains still; overflowing text scrolls after the same pause.
 
@@ -95,23 +93,21 @@ repeat modes, automatic advances, live rotation, short-list drag
 suppression, 5,000-track virtualization/direct jumps, cancellation and six
 language fonts. It runs portrait and landscape on both TFT and AMOLED. The
 shared decoder suite also checks embedded PNG alpha. Captures stay outside Git.
-System-card checks also cover known artwork changes and missing-art fallback,
-known elapsed/remaining times, small Stop taps, circular geometry, all PIN keys
-with three notification groups, partial PIN rotation and all six language fonts.
-The follow-up layout pass compares 12 native no-media captures against the
-original `044a4dd` UI: both panels/orientations, lock with/without PIN and
-control center. All 12 are pixel-identical. Media tests check the original
-full-width 52 px slider rows above the card, immediate original-layout restore
-on Stop, the PIN header above its keypad and single-line error feedback in all
-six languages. Volume-key checks exercise the landscape media card as well.
-The portrait clock refinement compares all 16 panel/orientation/media/PIN
-combinations against `f08975e` with native captures: the 14 unaffected
-combinations remain pixel-identical. Clock layout checks cover notification
-previews and removal, and live rotation while the player remains visible.
-The 2026-10-15 revision passes Music, lock and volume simulator suites on both
-panels. An additional `--test-ring` run fails its alarm-over-timer takeover;
-the unchanged `044a4dd` baseline reproduces the same failure, so that suite is
-not counted as passing for this revision.
+System-card checks cover known artwork changes and missing-art fallback,
+known elapsed/remaining times, small Stop taps, circular geometry, transport
+boundaries and the original full-width sliders. Lock tests cover a real swipe
+into the PIN page, direct touch and physical entry, Back, rotation between
+phases, notification privacy/arrivals, partial attempts, incorrect PIN feedback,
+and both touch and programmatic wake after screen-off. Media keeps playing
+through PIN entry/cancellation. Both phases receive six-language font checks.
+
+Native captures cover 24 panel/orientation/media/PIN/phase combinations. The
+PIN page is pixel-identical with/without media in all four panel/orientation
+pairs, and the eight no-PIN information views match the approved layouts.
+Captures and design mockups remain outside the repository. Music, lock and
+volume simulator suites pass on TFT and AMOLED. An earlier `--test-ring` run
+recorded an alarm-over-timer failure also present on unchanged `044a4dd`;
+that historical run is not counted as validation of this change.
 
 ### V1 measurements, 2026-10-15
 

@@ -7,6 +7,15 @@ static uint32_t lock_test_clock(void)
     return s_lock_test_clock_cb() + s_lock_test_offset;
 }
 
+static bool lock_test_says(lv_obj_t *o, const char *text)
+{
+    if (!lv_obj_is_visible(o)) return false;
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), text)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        if (lock_test_says(lv_obj_get_child(o, i), text)) return true;
+    return false;
+}
+
 static void lock_test_refresh(void)
 {
     /* The sim uses SDL_GetTicks, so lv_tick_inc alone would do nothing. */
@@ -16,6 +25,7 @@ static void lock_test_refresh(void)
 
 static int lock_test_dots(lv_obj_t *o)
 {
+    if (!lv_obj_is_visible(o)) return 0;
     int n = lv_obj_get_width(o) == 16 && lv_obj_get_height(o) == 16 &&
             (lv_color_to_u32(lv_obj_get_style_bg_color(o, LV_PART_MAIN)) & 0xffffff) == 0xffffff;
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
@@ -40,11 +50,38 @@ static bool lock_test_touch(const char *digits)
     for (const char *p = digits; *p; p++) {
         char label[] = {*p, 0};
         lv_obj_t *b = calculator_button(lv_layer_top(), label);
-        if (!b) return false;
+        if (!b || !lv_obj_is_visible(b)) return false;
         lv_area_t a;
         lv_obj_get_coords(b, &a);
         tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 30);
     }
+    return true;
+}
+
+/* An actual pointer gesture: do not bypass the overview-to-PIN transition. */
+static void lock_test_swipe(void)
+{
+    int h = lv_display_get_vertical_resolution(NULL);
+    /* The left margin avoids media controls and notification cards. */
+    os_ui_sim_touch(8, h * 3 / 4, true); settle(30);
+    for (int k = 1; k <= 3; k++) {
+        os_ui_sim_touch(8, h * 3 / 4 - h * k / 6, true); settle(20);
+    }
+    os_ui_sim_touch(8, h / 4, false); settle(30);
+}
+
+static bool lock_test_pin_visible(void)
+{
+    lv_obj_t *key = calculator_button(lv_layer_top(), "1");
+    return key && lv_obj_is_visible(key);
+}
+
+static bool lock_test_back(void)
+{
+    lv_obj_t *back = calculator_button(lv_layer_top(), AETHER_SYM_BACK);
+    if (!back || !lv_obj_is_visible(back)) return false;
+    lv_area_t a; lv_obj_get_coords(back, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 30);
     return true;
 }
 
@@ -118,13 +155,19 @@ static int run_lock_test(void)
             os_ui_set_rotation_mode(wide ? 90 : 0);
             lock_test_clear();
             os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "PRIVATE A", "SECRET BODY A", "a");
+            settle(12);
             step("banner shows the notification body before locking",
-                 screen_says(lv_layer_top(), "SECRET BODY A"));
+                 lock_test_says(lv_layer_top(), "SECRET BODY A"));
             os_lock_set_pin("123456");
             os_lock_lock();
             settle(12);
-            step("existing banner closes when locking", !screen_says(lv_layer_top(), "PRIVATE"));
-            step("PIN cards show neither title nor body", !screen_says(lv_layer_top(), "SECRET"));
+            step("existing banner closes when locking", !lock_test_says(lv_layer_top(), "PRIVATE"));
+            step("PIN cards show neither title nor body", !lock_test_says(lv_layer_top(), "SECRET"));
+            step("PIN starts on the information screen without keys", !lock_test_pin_visible());
+            type_keys("123456");
+            step("digits cannot skip the unlock gesture", os_lock_is_locked() && !lock_test_pin_visible());
+            lock_test_swipe();
+            step("upward swipe opens the dedicated PIN page", os_lock_is_locked() && lock_test_pin_visible());
             step("PIN touch keypad fits in both orientations", lock_test_keys_visible());
             step("touch digits work without the accessory", lock_test_touch("12") &&
                  lock_test_dots(lv_layer_top()) == 2);
@@ -138,14 +181,14 @@ static int run_lock_test(void)
             os_notify_post_ref("lock-test-b", OS_NOTE_INFO, "PRIVATE B", "SECRET BODY B", "b");
             os_notify_post_ref("lock-test-c", OS_NOTE_INFO, "PRIVATE C", "SECRET BODY C", "c");
             lock_test_refresh();
-            step("late notifications update without resetting the PIN",
-                 os_notify_revision() != revision && screen_says(lv_layer_top(), "lock-test-c") &&
+            step("late notifications leave only the PIN page visible",
+                 os_notify_revision() != revision && !lock_test_says(lv_layer_top(), "lock-test-c") &&
                  lock_test_dots(lv_layer_top()) == 2);
             step("late banners cannot expose PIN notification contents",
-                 !screen_says(lv_layer_top(), "PRIVATE") && !screen_says(lv_layer_top(), "SECRET"));
+                 !lock_test_says(lv_layer_top(), "PRIVATE") && !lock_test_says(lv_layer_top(), "SECRET"));
             step("three PIN summaries retain all 112px keys", lock_test_keys_visible());
             os_notify_open_shade();
-            step("shade cannot reveal content while locked", !screen_says(lv_layer_top(), "SECRET"));
+            step("shade cannot reveal content while locked", !lock_test_says(lv_layer_top(), "SECRET"));
             os_note_view_t note;
             os_notify_at(0, &note);
             step("activation is blocked until unlock", !os_notify_activate_id(note.id));
@@ -158,10 +201,45 @@ static int run_lock_test(void)
             step("touch finishes the existing PIN", lock_test_touch("3456") && !os_lock_is_locked());
             os_lock_lock();
             settle(12);
+            lock_test_swipe();
             step("incorrect touch PIN stays locked with feedback", lock_test_touch("000000") &&
-                 os_lock_is_locked() && screen_says(lv_layer_top(), "Incorrect PIN"));
+                 os_lock_is_locked() && lock_test_says(lv_layer_top(), "Incorrect PIN"));
             step("new digit clears incorrect-PIN feedback", lock_test_touch("1") &&
-                 !screen_says(lv_layer_top(), "Incorrect PIN") && lock_test_dots(lv_layer_top()) == 1);
+                 !lock_test_says(lv_layer_top(), "Incorrect PIN") && lock_test_dots(lv_layer_top()) == 1);
+            step("Back cancels the attempt and restores private summaries", lock_test_back() &&
+                 os_lock_is_locked() && !lock_test_pin_visible() &&
+                 lock_test_says(lv_layer_top(), "lock-test-c") && lock_test_dots(lv_layer_top()) == 0);
+            lock_test_swipe();
+            step("a new gesture starts an empty PIN attempt", lock_test_dots(lv_layer_top()) == 0 && lock_test_pin_visible());
+            lock_test_touch("1");
+            int timeout_was = os_power_screen_timeout();
+            os_power_set_screen_timeout(15);
+            os_power_wake_unlock();
+            lv_display_trigger_activity(os_ui_display());
+            s_lock_test_offset += 16000; settle(30);
+            step("sleep cancels partial PIN entry", !os_power_screen_is_on() &&
+                 !lock_test_pin_visible() && lock_test_dots(lv_layer_top()) == 0);
+            os_ui_sim_touch(8, 200, true); settle(30);
+            os_ui_sim_touch(8, 200, false); settle(30);
+            step("the wake touch returns to overview without entering a PIN", os_power_screen_is_on() &&
+                 os_lock_is_locked() && !lock_test_pin_visible());
+            os_power_wake_lock();
+            os_power_set_screen_timeout(timeout_was);
+            lock_test_swipe();
+            step("gesture after waking opens an empty keypad", lock_test_pin_visible() && lock_test_dots(lv_layer_top()) == 0);
+            lock_test_touch("000000");
+            os_power_set_screen_timeout(15);
+            os_power_wake_unlock();
+            lv_display_trigger_activity(os_ui_display());
+            s_lock_test_offset += 16000; settle(30);
+            os_power_wake(); settle(30);
+            step("programmatic wake also discards incorrect-PIN feedback", os_power_screen_is_on() &&
+                 os_lock_is_locked() && !lock_test_pin_visible() && !lock_test_says(lv_layer_top(), "Incorrect PIN"));
+            os_power_wake_lock();
+            os_power_set_screen_timeout(timeout_was);
+            if (accessory) type_keys("\\n"); else lock_test_swipe();
+            step("accessory Enter also opens the PIN phase", lock_test_pin_visible());
+            lock_test_touch("1");
             if (accessory) {
                 type_keys("\\b123456");
                 step("optional physical keyboard shares PIN entry and delete", !os_lock_is_locked());
@@ -189,7 +267,7 @@ static int run_lock_test(void)
             os_notify_update("lock-test-b", "Preview B", "Updated body");
             lock_test_refresh();
             step("body-only updates refresh with an unchanged count",
-                 os_notify_revision() != revision && screen_says(lv_layer_top(), "Updated body"));
+                 os_notify_revision() != revision && lock_test_says(lv_layer_top(), "Updated body"));
             if (accessory) {
                 type_keys("123456z");
                 sim_key_push(BOARD_KEY_LOGO, 0);
@@ -317,6 +395,7 @@ static int run_lock_test(void)
             os_lock_set_pin("123456");
             os_lock_lock();
             settle(12);
+            lock_test_swipe();
             for (int i = 0; i < 6; i++) {
                 lv_obj_t *zero = calculator_button(lv_layer_top(), "0");
                 if (zero) lv_obj_send_event(zero, LV_EVENT_CLICKED, NULL);

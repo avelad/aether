@@ -1,4 +1,5 @@
 #include "aether_font.h"
+#include "aether_icons.h"
 #include "os_metrics.h"
 #include "os_lock.h"
 
@@ -40,12 +41,17 @@ static int         s_dot_count;
 static char        s_entry[PIN_MAX + 1];
 static int         s_entry_len;
 static lv_obj_t   *s_pin_hint;
-static lv_obj_t   *s_pin_column, *s_dots_box;
+static lv_obj_t   *s_pin_page, *s_pin_column, *s_pin_header, *s_dots_box, *s_pin_back;
+static bool        s_pin_active;
 static bool        s_pin_error;
 static uint32_t    s_notes_revision;
 static void sync_notifications(void);
 static void overlay_reflow_cb(lv_event_t *e);
 static void pin_feedback_layout(void);
+static void pin_reflow_cb(lv_event_t *e);
+static void build_pin_page(void);
+static void show_overview(void);
+static void begin_unlock(void);
 
 /* --- persistence --- */
 
@@ -91,12 +97,12 @@ static void refresh_dots(void)
 static void take_digit(char d)
 {
     int pin_len = (int)strlen(s_pin);
-    if (!pin_len) return;
+    if (!s_pin_active || !os_power_screen_is_on() || !pin_len) return;
     if (s_entry_len >= pin_len || s_entry_len >= PIN_MAX) return;
     if (s_entry_len == 0 && s_pin_hint) {
         s_pin_error = false;
         lv_label_set_text(s_pin_hint, L(L_ENTER_PIN));
-        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
         pin_feedback_layout();
     }
     s_entry[s_entry_len++] = d;
@@ -126,7 +132,7 @@ static void digit_cb(lv_event_t *e)
 
 static void take_del(void)
 {
-    if (s_entry_len == 0) return;
+    if (!s_pin_active || !os_power_screen_is_on() || s_entry_len == 0) return;
     s_entry[--s_entry_len] = '\0';
     refresh_dots();
 }
@@ -137,33 +143,30 @@ static void del_cb(lv_event_t *e)
     take_del();
 }
 
-/* THE PHYSICAL KEYBOARD, WHILE THE LOCK IS UP.
- *
- * It claims every key rather than only the digits, and that is the point: the
- * logo key is Home, and a lock screen that let Home be pressed would not be a
- * lock. Everything is swallowed; the number row and Backspace are the only
- * two that also do something.
- *
- * Without a PIN keys are still claimed, so the optional accessory cannot type
- * into a focused app underneath the overlay. Touch swipe remains available. */
+/* Claim every key while locked. Enter/Up is the accessory equivalent of
+ * swiping; digits belong only to the explicit PIN phase. */
 static bool lock_key(int key, char ch)
 {
     if (!s_locked) return false;
-    if (s_pin[0] && key == BOARD_KEY_CHAR && ch >= '0' && ch <= '9') take_digit(ch);
-    else if (key == BOARD_KEY_BACKSPACE)                 take_del();
+    if (!os_power_screen_is_on()) return true;
+    if (!s_pin_active) {
+        if (key == BOARD_KEY_ENTER || key == BOARD_KEY_UP) begin_unlock();
+    } else if (key == BOARD_KEY_ESC) show_overview();
+    else if (key == BOARD_KEY_CHAR && ch >= '0' && ch <= '9') take_digit(ch);
+    else if (key == BOARD_KEY_BACKSPACE) take_del();
     return true;
 }
 
 static void overlay_gesture_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_pin[0] == '\0' &&
-        lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP) {
-        os_lock_unlock();
+    if (!s_pin_active && lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP) {
+        lv_indev_wait_release(lv_indev_active());
+        begin_unlock();
     }
 }
 
-static lv_obj_t *s_head;    /* clock + date + prompt + dots, as one block */
+static lv_obj_t *s_head;    /* overview clock, previews and media */
 /* Sized by the reflow, not by a percentage: s_head is LV_SIZE_CONTENT, and a
  * percentage width inside a content-sized parent is circular. LVGL resolves it
  * by collapsing the child -- which is exactly how the music bar came out as a
@@ -176,146 +179,114 @@ static lv_obj_t *s_clock_row, *s_footer, *s_hint;
 static void pin_feedback_layout(void)
 {
     if (!s_pin_hint || !s_dots_box) return;
-    bool beside = lv_obj_get_parent(s_footer) == s_pin_column;
-    lv_obj_set_hidden(s_dots_box, beside && s_pin_error);
-    /* A failed attempt resets the digits. Give its full localized feedback
-     * the header width until the next digit restores the prompt and dots. */
-    lv_obj_set_width(s_pin_hint, beside && !s_pin_error ? LV_SIZE_CONTENT : LV_PCT(100));
+    bool wide = lv_obj_get_width(s_pin_page) > lv_obj_get_height(s_pin_page);
+    lv_obj_set_hidden(s_dots_box, wide && s_pin_error);
+    lv_obj_set_width(s_pin_hint, wide && !s_pin_error ? LV_SIZE_CONTENT : 400);
+    lv_obj_set_style_max_height(s_pin_hint, wide ? aether_font_20.line_height :
+                               2 * aether_font_26.line_height, 0);
 }
 
-/* Preserve the original lock exactly when there is no media card. Wrappers
- * around clock/date and prompt/dots account for their original internal gaps. */
-static void layout_without_media(bool wide, bool has_pin)
+static void pin_reflow_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_pin_page) return;
+    bool wide = lv_obj_get_width(s_pin_page) > lv_obj_get_height(s_pin_page);
+    /* The landscape keypad stays 496 px high; a 25 px inline header fits
+     * above it on the shorter 540 px panel. Portrait reserves two error lines
+     * so incorrect attempts never move the keys under a finger. */
+    lv_obj_set_size(s_pin_column, 400, wide ? 529 : 612);
+    lv_obj_set_style_pad_row(s_pin_column, wide ? 8 : 24, 0);
+    lv_obj_set_size(s_pin_header, 400, wide ? 25 : 92);
+    lv_obj_set_flex_flow(s_pin_header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_pin_header, wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(s_pin_header, 12, 0);
+    lv_obj_set_style_pad_column(s_pin_header, 16, 0);
+    lv_obj_set_style_text_font(s_pin_hint, wide ? &aether_font_20 : &aether_font_26, 0);
+    pin_feedback_layout();
+}
+
+/* The overview has the same geometry whether or not a PIN is configured.
+ * Privacy still controls the notification content, never the layout phase. */
+static void layout_without_media(bool wide)
 {
     lv_obj_set_flex_flow(s_overlay, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(s_overlay, 24, 0);
-    lv_obj_set_style_pad_top(s_overlay, !wide && !has_pin ? 64 : 24, 0);
+    lv_obj_set_style_pad_top(s_overlay, wide ? 24 : 64, 0);
     lv_obj_set_style_pad_bottom(s_overlay, 24, 0);
     lv_obj_set_style_pad_column(s_overlay, wide ? 48 : 0, 0);
     lv_obj_set_style_pad_row(s_overlay, 8, 0);
-    lv_obj_set_flex_align(s_overlay, !wide && !has_pin ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+    lv_obj_set_flex_align(s_overlay, wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     int avail = lv_obj_get_content_width(s_overlay);
     int w = wide ? avail / 2 - 24 : avail;
-    if (lv_obj_get_parent(s_footer) != s_head) lv_obj_set_parent(s_footer, s_head);
-    lv_obj_move_to_index(s_footer, lv_obj_get_child_count(s_head) - 1);
-    lv_obj_t *notes_parent = wide && !has_pin ? s_overlay : s_head;
+    lv_obj_t *notes_parent = wide ? s_overlay : s_head;
     if (lv_obj_get_parent(s_notes_box) != notes_parent) lv_obj_set_parent(s_notes_box, notes_parent);
     lv_obj_move_to_index(s_notes_box, 1);
-    lv_obj_set_size(s_head, w, !wide && !has_pin ? LV_PCT(100) : LV_SIZE_CONTENT);
+    lv_obj_set_size(s_head, w, wide ? LV_SIZE_CONTENT : LV_PCT(100));
     lv_obj_set_style_pad_row(s_head, 8, 0);
     lv_obj_set_flex_align(s_head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_width(s_notes_box, w);
     lv_obj_set_style_pad_top(s_notes_box, 14, 0);
     lv_obj_set_style_max_height(s_notes_box, LV_COORD_MAX, 0);
     lv_obj_set_scrollable(s_notes_box, false);
-    lv_obj_set_flex_flow(s_clock_row, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_grow(s_clock_row, 0);
     lv_obj_set_style_pad_row(s_clock_row, 8, 0);
-    lv_obj_set_flex_align(s_clock_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    int clock_h = has_pin ? aether_display_28.line_height : aether_display_48.line_height;
-    lv_obj_set_size(s_clock_row, w, clock_h + 8 + aether_font_20.line_height);
+    lv_obj_set_size(s_clock_row, w, aether_display_48.line_height + 8 + aether_font_20.line_height);
     lv_obj_set_style_text_font(s_date, &aether_font_20, 0);
     lv_obj_set_hidden(s_spacer, false);
-    lv_obj_set_flex_grow(s_spacer, !wide && !has_pin ? 1 : 0);
-    lv_obj_set_flex_flow(s_footer, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_grow(s_spacer, wide ? 0 : 1);
     lv_obj_set_style_pad_row(s_footer, 8, 0);
-    lv_obj_set_size(s_footer, w, has_pin ? 12 + aether_font_26.line_height + 8 + 16 : 24 + aether_font_26.line_height + 32);
-    lv_obj_set_style_text_font(s_hint, &aether_font_26, 0);
-    lv_obj_set_style_text_align(s_hint, has_pin ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_style_pad_top(s_hint, has_pin ? 12 : 24, 0);
-    lv_obj_set_style_pad_bottom(s_hint, has_pin ? 0 : 32, 0);
-    lv_obj_set_width(s_hint, has_pin ? LV_PCT(100) : LV_SIZE_CONTENT);
-    if (s_pin_column) {
-        lv_obj_set_size(s_pin_column, 368, 496);
-        lv_obj_set_style_pad_row(s_pin_column, 0, 0);
-    }
-    pin_feedback_layout();
+    lv_obj_set_size(s_footer, w, 24 + aether_font_26.line_height + 32);
+    lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_style_pad_top(s_hint, 24, 0);
+    lv_obj_set_style_pad_bottom(s_hint, 32, 0);
+    lv_obj_set_width(s_hint, LV_SIZE_CONTENT);
 }
 
-/* Stacked in portrait, side by side sideways. Called on every size change and
- * once at build time, because the first layout happens before any event. */
 static void overlay_reflow_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_overlay == NULL) return;
+    if (!s_overlay) return;
     bool wide = lv_obj_get_width(s_overlay) > lv_obj_get_height(s_overlay);
-    const bool has_pin = (s_pin[0] != '\0');
-    const bool music = s_np_bar && !lv_obj_is_hidden(s_np_bar);
-    if (!music) { layout_without_media(wide, has_pin); return; }
+    bool music = s_np_bar && !lv_obj_is_hidden(s_np_bar);
+    if (!music) { layout_without_media(wide); return; }
     if (lv_obj_get_parent(s_notes_box) != s_head) lv_obj_set_parent(s_notes_box, s_head);
     lv_obj_move_to_index(s_notes_box, 1);
-    lv_obj_t *footer_parent = wide && has_pin ? s_pin_column : s_head;
-    if (lv_obj_get_parent(s_footer) != footer_parent) lv_obj_set_parent(s_footer, footer_parent);
-    lv_obj_move_to_index(s_footer, wide && has_pin ? 0 : lv_obj_get_child_count(s_head) - 1);
-    const bool split = wide && has_pin;
-    const bool top_clock = !wide && !has_pin;
-    const int gap = wide ? 8 : has_pin ? 16 : 24;
-    lv_obj_set_flex_flow(s_overlay, split ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_hor(s_overlay, split ? 48 : wide ? 20 : 24, 0);
-    int vertical_pad = split ? LV_MAX(4, (lv_obj_get_height(s_overlay) - 530) / 2) : wide ? 20 : 24;
-    lv_obj_set_style_pad_top(s_overlay, !wide && !has_pin ? 64 : vertical_pad, 0);
-    lv_obj_set_style_pad_bottom(s_overlay, vertical_pad, 0);
-    lv_obj_set_style_pad_column(s_overlay, split ? 48 : 0, 0);
-    lv_obj_set_style_pad_row(s_overlay, has_pin ? 16 : 0, 0);
+    const int gap = wide ? 8 : 24;
+    lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(s_overlay, wide ? 20 : 24, 0);
+    lv_obj_set_style_pad_top(s_overlay, wide ? 20 : 64, 0);
+    lv_obj_set_style_pad_bottom(s_overlay, wide ? 20 : 24, 0);
+    lv_obj_set_style_pad_column(s_overlay, 0, 0);
+    lv_obj_set_style_pad_row(s_overlay, 0, 0);
     lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    const int w = lv_obj_get_content_width(s_overlay) - (split ? 400 + 48 : 0);
-    const int head_h = lv_obj_get_content_height(s_overlay) - (has_pin && !wide ? 496 + 16 : 0);
+    int w = lv_obj_get_content_width(s_overlay), head_h = lv_obj_get_content_height(s_overlay);
     lv_obj_set_size(s_head, w, head_h);
     lv_obj_set_style_pad_row(s_head, gap, 0);
-    lv_obj_set_flex_align(s_head, has_pin ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_width(s_notes_box, w);
-    if (s_np_bar) {
-        lv_obj_set_width(s_np_bar, w);
-        lv_obj_set_style_margin_top(s_np_bar, 0, 0);
-    }
-
-    const int clock_h = has_pin ? aether_display_28.line_height : aether_display_48.line_height;
-    const int date_h = has_pin ? aether_font_20.line_height : aether_font_26.line_height;
-    const int clock_gap = has_pin ? 4 : wide ? 8 : 10;
-    const int clock_block = clock_h + date_h + clock_gap;
+    lv_obj_set_width(s_np_bar, w);
+    lv_obj_set_style_margin_top(s_np_bar, 0, 0);
+    int clock_block = aether_display_48.line_height + aether_font_26.line_height + (wide ? 8 : 10);
     lv_obj_set_size(s_clock_row, w, clock_block);
-    /* Without a PIN, portrait anchors the clock at the top while landscape
-     * centers it in the free space above previews and music. */
-    lv_obj_set_flex_grow(s_clock_row, wide && !has_pin ? 1 : 0);
-    lv_obj_set_flex_flow(s_clock_row, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_clock_row, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(s_clock_row, 24, 0);
-    lv_obj_set_style_pad_row(s_clock_row, clock_gap, 0);
-    lv_obj_set_style_text_font(s_date, has_pin ? &aether_font_20 : &aether_font_26, 0);
-
-    const bool footer_row = wide && has_pin;
-    lv_obj_set_flex_flow(s_footer, footer_row ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_column(s_footer, 16, 0);
-    lv_obj_set_style_pad_row(s_footer, has_pin ? 12 : 0, 0);
-    lv_obj_set_style_text_font(s_hint, wide && has_pin ? &aether_font_20 : &aether_font_26, 0);
+    lv_obj_set_flex_grow(s_clock_row, wide ? 1 : 0);
+    lv_obj_set_style_pad_row(s_clock_row, wide ? 8 : 10, 0);
+    lv_obj_set_style_text_font(s_date, &aether_font_26, 0);
+    lv_obj_set_style_pad_row(s_footer, 0, 0);
     lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(s_hint, has_pin || wide ? 0 : 4, 0);
-    lv_obj_set_style_pad_bottom(s_hint, has_pin || wide ? 0 : 4, 0);
-    lv_obj_set_width(s_hint, footer_row ? LV_SIZE_CONTENT : w);
-    const int hint_h = (wide && has_pin ? aether_font_20.line_height : aether_font_26.line_height);
-    const int footer_h = has_pin ? (wide ? hint_h : hint_h + 12 + 16) : hint_h + (wide ? 0 : 8);
-    lv_obj_set_size(s_footer, split ? 400 : w, footer_h);
-    if (s_pin_column) {
-        lv_obj_set_size(s_pin_column, split ? 400 : 368, split ? 529 : 496);
-        lv_obj_set_style_pad_row(s_pin_column, split ? 8 : 0, 0);
-    }
-    pin_feedback_layout();
-
-    /* Notifications may scroll inside their own remaining space. Growing this
-     * block must never push the PIN keys or transport targets off the glass. */
-    int music_h = music ? lv_obj_get_height(s_np_bar) : 0;
-    int notes_h = head_h - clock_block - music_h - (split ? 0 : footer_h) - gap * (split ? 2 : 3);
-    if (top_clock) notes_h -= gap; /* the growing spacer has its own gap */
+    lv_obj_set_style_pad_top(s_hint, wide ? 0 : 4, 0);
+    lv_obj_set_style_pad_bottom(s_hint, wide ? 0 : 4, 0);
+    lv_obj_set_width(s_hint, w);
+    int footer_h = aether_font_26.line_height + (wide ? 0 : 8);
+    lv_obj_set_size(s_footer, w, footer_h);
+    int notes_h = head_h - clock_block - lv_obj_get_height(s_np_bar) - footer_h - gap * (wide ? 3 : 4);
     lv_obj_set_style_pad_top(s_notes_box, 0, 0);
     lv_obj_set_style_max_height(s_notes_box, LV_MAX(64, notes_h), 0);
     lv_obj_set_scrollable(s_notes_box, true);
     lv_obj_set_scroll_dir(s_notes_box, LV_DIR_VER);
-    lv_obj_set_hidden(s_spacer, !top_clock);
-    lv_obj_set_flex_grow(s_spacer, top_clock ? 1 : 0);
+    lv_obj_set_hidden(s_spacer, wide);
+    lv_obj_set_flex_grow(s_spacer, wide ? 0 : 1);
 }
 
 /* THE PIN KEY, and why it is the COMFORTABLE number and not the floor.
@@ -486,9 +457,8 @@ static void sync_notifications(void)
     s_notes_revision = os_notify_revision();
 }
 
-static void build_notifications(lv_obj_t *head, bool has_pin)
+static void build_notifications(lv_obj_t *head)
 {
-    (void)has_pin;
     s_notes_box = lv_obj_create(head);
     lv_obj_remove_style_all(s_notes_box);
     lv_obj_set_height(s_notes_box, LV_SIZE_CONTENT);
@@ -583,6 +553,102 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
     lv_obj_center(dl);
 }
 
+static void back_cb(lv_event_t *e)
+{
+    (void)e;
+    show_overview();
+}
+
+static void build_pin_page(void)
+{
+    s_pin_page = lv_obj_create(lv_layer_top());
+    lv_obj_set_style_text_font(s_pin_page, &aether_font_26, 0);
+    lv_obj_set_size(s_pin_page, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_pin_page, lv_color_hex(0x101826), 0);
+    lv_obj_set_style_bg_opa(s_pin_page, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_pin_page, 0, 0);
+    lv_obj_set_style_radius(s_pin_page, 0, 0);
+    lv_obj_set_style_pad_all(s_pin_page, 0, 0);
+    lv_obj_set_scrollable(s_pin_page, false);
+    lv_obj_set_gesture_bubble(s_pin_page, false);
+    lv_obj_set_flex_flow(s_pin_page, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_pin_page, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_pin_column = lv_obj_create(s_pin_page);
+    lv_obj_remove_style_all(s_pin_column);
+    lv_obj_set_scrollable(s_pin_column, false);
+    lv_obj_set_clickable(s_pin_column, false);
+    lv_obj_set_flex_flow(s_pin_column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_pin_column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_pin_header = lv_obj_create(s_pin_column);
+    lv_obj_remove_style_all(s_pin_header);
+    lv_obj_set_scrollable(s_pin_header, false);
+    lv_obj_set_clickable(s_pin_header, false);
+    s_pin_hint = lv_label_create(s_pin_header);
+    lv_label_set_long_mode(s_pin_hint, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(s_pin_hint, LV_TEXT_ALIGN_CENTER, 0);
+    build_keypad(s_pin_header, s_pin_column);
+    s_pin_back = lv_button_create(s_pin_page);
+    lv_obj_set_ignore_layout(s_pin_back, true);
+    lv_obj_set_pos(s_pin_back, OS_CORNER_INSET, OS_CORNER_INSET);
+    lv_obj_set_size(s_pin_back, OS_ROW_MIN, OS_ROW_MIN);
+    lv_obj_set_style_radius(s_pin_back, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(s_pin_back, lv_color_hex(0x21262d), 0);
+    lv_obj_set_style_shadow_width(s_pin_back, 0, 0);
+    lv_obj_add_event_cb(s_pin_back, back_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *label = lv_label_create(s_pin_back);
+    lv_obj_set_style_text_font(label, &aether_icons_28, 0);
+    lv_label_set_text(label, AETHER_SYM_BACK);
+    lv_obj_center(label);
+    lv_obj_add_event_cb(s_pin_page, pin_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    pin_reflow_cb(NULL);
+}
+
+static void reset_entry(void)
+{
+    memset(s_entry, 0, sizeof s_entry);
+    s_entry_len = 0;
+    s_pin_error = false;
+    refresh_dots();
+    if (s_pin_hint) {
+        lv_label_set_text(s_pin_hint, L(L_ENTER_PIN));
+        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x9aa4b2), 0);
+        pin_feedback_layout();
+    }
+}
+
+static void show_overview(void)
+{
+    s_pin_active = false;
+    reset_entry();
+    if (s_pin_page) lv_obj_set_hidden(s_pin_page, true);
+    if (s_overlay) {
+        lv_obj_set_hidden(s_overlay, false);
+        lv_obj_move_foreground(s_overlay);
+    }
+}
+
+static void begin_unlock(void)
+{
+    if (!s_locked || !os_power_screen_is_on()) return;
+    if (!s_pin[0]) { os_lock_unlock(); return; }
+    if (!s_pin_page) build_pin_page();
+    reset_entry();
+    s_pin_active = true;
+    lv_obj_set_hidden(s_overlay, true);
+    lv_obj_set_hidden(s_pin_page, false);
+    lv_obj_move_foreground(s_pin_page);
+}
+
+/* The screen is already dark when power calls this. Reset while it is dark;
+ * the wake path resets again before lighting the panel. Neither acknowledges
+ * notifications or reports an unlock. */
+static void on_sleep(void)
+{
+    os_ui_lock();
+    if (s_locked) show_overview();
+    os_ui_unlock();
+}
+
 static void show(void)
 {
     if (s_overlay != NULL) return;
@@ -615,15 +681,7 @@ static void show(void)
     lv_obj_set_gesture_bubble(s_overlay, false);
     lv_obj_add_event_cb(s_overlay, overlay_gesture_cb, LV_EVENT_GESTURE, NULL);
 
-    /* THE CLOCK AND THE KEYPAD ARE TWO BLOCKS, so they can sit one above the
-     * other or side by side. Everything used to be a direct child of one flex
-     * column, and sideways that column is 496 px of keypad plus 160 px of clock
-     * in 568 px of screen: the time went off the top and the 0 and the delete
-     * key went off the bottom. The device was unusable on its side — you could
-     * not finish typing the PIN.
-     *
-     * Same answer the shell already uses for the nav bar: one tree, reflowed on
-     * LV_EVENT_SIZE_CHANGED, rather than two layouts to keep in step. */
+    /* One information screen; authentication has its own page. */
     lv_obj_t *head = lv_obj_create(s_overlay);
     lv_obj_remove_style_all(head);
     lv_obj_set_size(head, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -634,26 +692,21 @@ static void show(void)
     lv_obj_set_scrollable(head, false);
     s_head = head;
 
-    const bool has_pin = (s_pin[0] != '\0');
-
     s_clock_row = lv_obj_create(head);
     lv_obj_remove_style_all(s_clock_row);
     lv_obj_set_clickable(s_clock_row, false);
     lv_obj_set_scrollable(s_clock_row, false);
     s_clock = lv_label_create(s_clock_row);
     lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
-    /* THE CLOCK GIVES WAY TO THE KEYPAD. 48 px is right when the time is all
-     * there is; with eleven keys and the notifications below it, it is the one
-     * element that can afford to shrink -- nobody is reading the hour to the
-     * pixel while typing a PIN. */
-    lv_obj_set_style_text_font(s_clock,
-        has_pin ? &aether_display_28 : &aether_display_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
     s_date = lv_label_create(s_clock_row);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     /* Localized: the date carries weekday and month names. */
     lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
 
-    build_notifications(head, has_pin);
+    lv_obj_set_flex_flow(s_clock_row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_clock_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    build_notifications(head);
 
     /* Reused, not redrawn: the same bar Music and the control centre build, so
      * three places cannot disagree about what paused looks like. The full
@@ -670,7 +723,7 @@ static void show(void)
     lv_obj_set_scrollable(s_spacer, false);
     lv_obj_set_clickable(s_spacer, false);
 
-    lv_obj_t *np = os_nowplaying_bar(head, has_pin);
+    lv_obj_t *np = os_nowplaying_bar(head, false);
     s_np_bar = np;
 
     s_entry_len = 0;
@@ -681,30 +734,10 @@ static void show(void)
     lv_obj_set_clickable(s_footer, false);
     lv_obj_set_scrollable(s_footer, false);
     lv_obj_set_flex_align(s_footer, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    if (has_pin) {
-        lv_obj_t *hint = lv_label_create(s_footer);
-        s_pin_hint = s_hint = hint;
-        lv_obj_set_width(hint, LV_PCT(100));
-        lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_label_set_text(hint, L(L_ENTER_PIN));
-        lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(hint, 12, LV_PART_MAIN);
-        s_pin_column = lv_obj_create(s_overlay);
-        lv_obj_remove_style_all(s_pin_column);
-        lv_obj_set_flex_flow(s_pin_column, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(s_pin_column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_clickable(s_pin_column, false);
-        lv_obj_set_scrollable(s_pin_column, false);
-        build_keypad(s_footer, s_pin_column);
-    } else {
-        lv_obj_t *hint = lv_label_create(s_footer);
-        s_hint = hint;
-        lv_label_set_text_fmt(hint, LV_SYMBOL_UP "  %s", L(L_SWIPE));
-        lv_obj_set_style_text_color(hint, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(hint, 24, LV_PART_MAIN);
-        lv_obj_set_style_pad_bottom(hint, 32, LV_PART_MAIN);
-    }
+    lv_obj_set_flex_flow(s_footer, LV_FLEX_FLOW_COLUMN);
+    s_hint = lv_label_create(s_footer);
+    lv_label_set_text_fmt(s_hint, LV_SYMBOL_UP "  %s", L(L_SWIPE));
+    lv_obj_set_style_text_color(s_hint, lv_color_hex(0x8a949e), 0);
     lv_obj_add_event_cb(s_overlay, overlay_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
     if (s_np_bar) {
         lv_obj_add_event_cb(s_np_bar, overlay_reflow_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -723,6 +756,8 @@ static void show(void)
 static void hide(void)
 {
     os_input_set_key_sink(NULL);
+    if (s_pin_page) { lv_obj_delete(s_pin_page); s_pin_page = NULL; }
+    s_pin_active = false;
     if (s_timer != NULL) { lv_timer_delete(s_timer); s_timer = NULL; }
     if (s_overlay != NULL) { lv_obj_delete(s_overlay); s_overlay = NULL; }
     s_clock = s_date = s_head = NULL;
@@ -730,7 +765,7 @@ static void hide(void)
      * two freed objects. */
     s_notes_box = s_np_bar = s_spacer = NULL;
     s_clock_row = s_footer = s_hint = NULL;
-    s_pin_column = s_dots_box = NULL;
+    s_pin_column = s_pin_header = s_dots_box = s_pin_back = NULL;
     memset(s_cards, 0, sizeof s_cards);
     s_card_count = 0;
     s_pin_hint = NULL;
@@ -747,6 +782,7 @@ void os_lock_lock(void)
 {
     os_ui_lock();
     show();
+    show_overview();
     os_ui_unlock();
 }
 
@@ -795,5 +831,6 @@ void os_lock_init(void)
      * which is the point of the change rather than a migration to write. */
 
     os_power_set_wake_cb(os_lock_lock);
+    os_power_set_sleep_cb(on_sleep);
     os_lock_lock();
 }

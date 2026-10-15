@@ -140,21 +140,12 @@ static void music_system_transport_test(bool wide)
         lv_obj_t *surface = lv_obj_get_child(lv_layer_top(), -1);
         gallery_check("system card has round controls and a small upper-right Stop", music_system_geometry(surface));
         if (!locked) gallery_check("original full-width sliders precede the music card", music_sliders_above_card(surface));
-        if (locked) gallery_check("clock/date are stacked and centered above notification previews", music_lock_clock_centered(surface, locked == 1));
+        if (locked) gallery_check("overview clock layout is independent of the configured PIN", music_lock_clock_centered(surface, true));
         lv_obj_t *art = music_system_cover(surface);
         gallery_check("system card draws this song's known artwork at native size", music_cover_color(art, false) && lv_image_get_scale_x(art) == 256);
         if (locked == 2) {
             gallery_check("PIN privacy survives the media card", !gallery_find_label(surface, "SECRET"));
-            gallery_check("PIN keys fit beside/below the media card", lock_test_keys_visible());
-            if (wide) {
-                lv_obj_t *hint = gallery_find_label(surface, "Enter PIN");
-                lv_obj_t *key = calculator_button(surface, "1");
-                lv_area_t h = {0}, k = {0};
-                if (hint) lv_obj_get_coords(hint, &h);
-                if (key) lv_obj_get_coords(key, &k);
-                gallery_check("landscape PIN header belongs above the keypad", hint && key && h.y2 < k.y1 &&
-                              lv_obj_get_parent(lv_obj_get_parent(hint)) == lv_obj_get_parent(lv_obj_get_parent(key)));
-            }
+            gallery_check("media overview has no PIN keys", !lock_test_pin_visible());
         }
         os_nowplaying_set_progress(65, 200);
         gallery_check("system progress formats known elapsed and remaining times", gallery_find_label(surface, "1:05") && gallery_find_label(surface, "−2:15"));
@@ -198,14 +189,22 @@ static void music_system_transport_test(bool wide)
         if (locked == 2) {
             gallery_pointer_label("Amber nights");
             gallery_check("tapping the PIN-protected metadata cannot open Music", os_lock_is_locked() && os_view_depth() == depth);
-            lv_obj_t *digit = calculator_button(surface, "1");
+            lock_test_swipe(); gallery_wait(80);
+            gallery_check("the unlock gesture opens only the PIN keypad", lock_test_keys_visible() &&
+                          !gallery_find_label(lv_layer_top(), "Amber nights") &&
+                          !gallery_find_label(lv_layer_top(), LV_SYMBOL_PREV));
+            gallery_shot(wide ? "music-pin-page-wide" : "music-pin-page");
+            lv_obj_t *digit = calculator_button(lv_layer_top(), "1");
             if (digit) {
                 lv_area_t a; lv_obj_get_coords(digit, &a);
                 tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 30);
             }
             os_ui_set_rotation_mode(wide ? 0 : 90); gallery_wait(200);
+            gallery_check("rotation retains the dedicated keypad and partial PIN", lock_test_dots(lv_layer_top()) == 1 && lock_test_keys_visible());
+            gallery_check("Back restores the playing track and clears the attempt", lock_test_back() &&
+                          gallery_find_label(surface, "Amber nights") && gallery_find_label(surface, LV_SYMBOL_PAUSE) &&
+                          lock_test_dots(lv_layer_top()) == 0 && music_system_geometry(surface) && music_lock_clock_centered(surface, true));
             os_ui_set_rotation_mode(wide ? 90 : 0); gallery_wait(200);
-            gallery_check("rotation retains the partial PIN, centered clock and circular controls", lock_test_dots(surface) == 1 && lock_test_keys_visible() && music_system_geometry(surface) && music_lock_clock_centered(surface, false));
         }
         for (int i = 0; i < 3; i++) {
             char app[24]; snprintf(app, sizeof app, "music-test-%d", i);
@@ -376,15 +375,19 @@ static int run_music_test(void)
             for (int pin = 0; pin < 2; pin++) {
                 os_lock_set_pin(pin ? "123456" : ""); os_lock_lock(); gallery_wait(60);
                 audit_all_layers("system-music", OS_LANG_LABELS[language]);
-                if (pin && wide) {
+                if (pin) {
+                    lock_test_swipe();
+                    audit_all_layers("system-pin", OS_LANG_LABELS[language]);
                     lock_test_touch("000000");
                     lv_obj_t *error = gallery_find_label(lv_layer_top(), "PIN");
                     gallery_check("localized PIN error fits above the full-size keypad", error &&
-                                  lv_obj_get_height(error) <= aether_font_20.line_height && lock_test_keys_visible());
+                                  lv_obj_get_height(error) <= (wide ? aether_font_20.line_height : 2 * aether_font_26.line_height) && lock_test_keys_visible());
                     audit_all_layers("system-music-error", OS_LANG_LABELS[language]);
                     gallery_shot(language == OS_LANG_ES ? "music-pin-error-es-wide" : "music-pin-error-wide");
                     lock_test_touch("1");
                     gallery_check("typing restores the PIN prompt and dots", lock_test_dots(lv_layer_top()) == 1 && lock_test_keys_visible());
+                    gallery_check("Back returns to media after localized PIN feedback", lock_test_back() &&
+                                  gallery_find_label(lv_layer_top(), LV_SYMBOL_PAUSE));
                 }
                 os_lock_unlock();
             }

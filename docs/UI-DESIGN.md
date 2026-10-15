@@ -903,30 +903,37 @@ it using the stable `board_keyboard_present()` capability. Preserve that gating.
 Attaching the accessory can hold landscape if the user's keyboard-rotation
 setting is enabled; it must not force an assumption in the layout itself.
 
-The lock keeps its 112px PIN keys visible even with three notification groups.
-Without a PIN, notification previews use 26px body text, a minimum 96px card
-and at most two wrapped lines. With music loaded, previews use the space above
-the shared music card and scroll within that space when necessary. Landscape
-without a PIN keeps one full-width stack; with a PIN the keypad and its header
-occupy the right side. Without media, the original lock layout remains,
-including the separate landscape preview column without a PIN.
-With media and no PIN, the time and date remain stacked and horizontally
-centered: at the top in portrait, in the free space above previews and player
-in landscape.
-With media and a PIN they also remain stacked and centered over the player,
-including the left column beside the landscape keypad.
-With a PIN only app names/counts appear, using 20px captions and
-non-actionable cards. An incorrect PIN shows a localized error until typing
-the next attempt.
+The lock has two phases. Waking always shows the information screen: clock,
+date, notification summaries/previews and the shared music card when a track
+is loaded. The clock and media geometry no longer depend on whether a PIN is
+configured. Portrait keeps the clock at the top; landscape uses the full-width
+media stack. Without media, landscape retains its separate preview column.
 
-Notification changes reconcile cards live, preserving partial PIN input and
-unchanged card objects. Stable notification identities, rather than mutable
-ring indexes, determine what a preview opens after unlocking. Locking closes
-existing banners/shade and blocks future notification overlays/activation until
-unlock; notifications remain stored and can still sound/vibrate as configured.
-Physical keys, including Home and Record, are claimed even without a PIN so
-they cannot type into or activate the app underneath. Touch always remains
-available; physical PIN entry is an additional route, not a requirement.
+An upward swipe unlocks directly without a PIN, or opens a dedicated PIN page
+when one is configured. That page contains only the prompt, dots, a 112px
+keypad and a 96px Back target. It has no clock, notifications or media controls.
+The landscape layout is a centered 400 x 529px block: a 25px inline header,
+8px gap and the 368 x 496px keypad. Portrait reserves two lines for localized
+error feedback so mistakes never move the keys. Back cancels the attempt and
+returns to the information screen. Rotation preserves the current phase and
+partial PIN; sleep clears the digits/error and returns to the information
+screen. Wake resets that phase before lighting the panel.
+
+A configured PIN still limits notifications to app names/counts, using 20px
+captions and non-actionable cards. Without a PIN, previews use 26px body text,
+a minimum 96px card and at most two wrapped lines. With music loaded, previews
+scroll in the space left above the player. Notifications reconcile in the
+information screen even while the PIN page is visible; arrivals do not change
+the phase or reset the attempt. Stable notification identities determine what
+a preview opens after unlocking. Locking closes banners/shade and blocks
+notification activation until unlock. Stored notifications can still
+sound/vibrate as configured.
+
+All physical keys are claimed while locked. Enter or Up requests unlocking,
+as the accessory equivalent of the swipe. Digits and Backspace only operate
+in the PIN phase; Escape cancels it. Touch remains sufficient with no accessory.
+Entering/cancelling a PIN or sleeping does not acknowledge notifications;
+only a completed unlock does.
 
 ## 19. Settings home
 

@@ -48,8 +48,10 @@ static int  s_wake_locks;
 static bool s_screen_on = true;
 static lv_timer_t *s_timer;
 static void (*s_wake_cb)(void);
+static void (*s_sleep_cb)(void);
 
 void os_power_set_wake_cb(void (*cb)(void)) { s_wake_cb = cb; }
+void os_power_set_sleep_cb(void (*cb)(void)) { s_sleep_cb = cb; }
 
 static void nvs_save(const char *key, int32_t value)
 {
@@ -142,6 +144,7 @@ static void set_screen(bool on)
     } else {
         board_screen_off(true);
         board_set_keyboard_backlight(0);
+        if (s_sleep_cb) s_sleep_cb();
     }
     ESP_LOGI(TAG, "screen %s", on ? "on" : "off");
 }

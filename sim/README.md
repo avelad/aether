@@ -898,3 +898,11 @@ power policy. After building all three variants, run
 `python3 test/host/check_usb_isolation.py`; optional `--baseline-v1` and
 `--baseline-air` compare application sizes to saved pre-change binaries.
 The simulator proves neither physical USB transfers nor power.
+
+`--test-lock` checks both information and PIN phases, real upward swipes,
+physical/touch entry, Back, private notification arrivals, rotation and screen
+timeout followed by touch/programmatic wake. Run on both panels with isolated
+NVS/store/card fixtures. `--shot lock` captures the information phase; add
+`--lock-pin` to configure privacy, `--lock-pin-entry` to swipe into the keypad,
+`--lock-music` for media and `--landscape` for rotation. PIN entry captures
+contain no clock, notifications or playback controls.

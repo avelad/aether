@@ -53,6 +53,7 @@ static int run_front_led_test(void)
     os_lock_set_pin("123456");
     os_lock_lock();
     settle(30);  /* Hit-test only after the new keypad has been laid out. */
+    lock_test_swipe();
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "PIN notice", "", "pin");
     step("wrong PIN leaves the reminder pending", lock_test_touch("111111") &&
          os_lock_is_locked() && screen_says(lv_layer_top(), "Incorrect PIN") &&
