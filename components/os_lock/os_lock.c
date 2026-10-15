@@ -274,13 +274,13 @@ static void overlay_reflow_cb(lv_event_t *e)
     const int clock_h = has_pin ? aether_display_28.line_height : aether_display_48.line_height;
     const int date_h = has_pin ? aether_font_20.line_height : aether_font_26.line_height;
     const int clock_gap = has_pin ? 4 : wide ? 8 : 10;
-    const int clock_block = wide && has_pin ? clock_h : clock_h + date_h + clock_gap;
+    const int clock_block = clock_h + date_h + clock_gap;
     lv_obj_set_size(s_clock_row, w, clock_block);
     /* Without a PIN the clock owns the free area above previews and music.
      * Center its two lines there instead of leaving an empty spacer below. */
     lv_obj_set_flex_grow(s_clock_row, has_pin ? 0 : 1);
-    lv_obj_set_flex_flow(s_clock_row, wide && has_pin ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_clock_row, wide && has_pin ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+    lv_obj_set_flex_flow(s_clock_row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_clock_row, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(s_clock_row, 24, 0);
     lv_obj_set_style_pad_row(s_clock_row, clock_gap, 0);

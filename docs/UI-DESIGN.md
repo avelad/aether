@@ -912,6 +912,8 @@ occupy the right side. Without media, the original lock layout remains,
 including the separate landscape preview column without a PIN.
 With media and no PIN, the time and date remain stacked and centered in the
 free space above the previews and player, in either orientation.
+With media and a PIN they also remain stacked and centered over the player,
+including the left column beside the landscape keypad.
 With a PIN only app names/counts appear, using 20px captions and
 non-actionable cards. An incorrect PIN shows a localized error until typing
 the next attempt.
