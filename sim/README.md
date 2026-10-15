@@ -247,11 +247,12 @@ easier than they are. Those three stay hardware questions — see
 
 `AETHER_SIM_BOARD=v2` or `air` enables the board-specific volume-key path.
 The host audio backend exercises the real controls; `AETHER_SIM_AUDIO=0`
-checks that unavailable audio hides both volume sliders and the panel.
+checks that unavailable audio hides the Settings volume slider and the panel.
 This validates the UI, not the ES8389 electronics.
 
 `--test-volume` feeds raw key levels through the production recognizer and
-checks repeat, touch ownership, control-centre/Settings synchronization,
+checks repeat, touch ownership, Settings synchronization, the brightness-only
+V2/AIR control centre and lateral feedback above the shade (also over Settings),
 locking, screen-off behavior, six-language fonts and the five-second NVS
 deadline. Run it from a scratch directory containing a seeded `sim_nvs.txt`
 (`setup<TAB>done<TAB>i<TAB>1`), with isolated `AETHER_SIM_SD` and

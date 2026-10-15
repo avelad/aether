@@ -1121,10 +1121,11 @@ The capsule is 384 px tall in portrait and 320 px in landscape. The panel
 clears the status bar and landscape
 navigation rail, reflows on rotation and expires 1.8 s after interaction.
 
-A visible volume slider in the control centre or Sound & haptics owns the
-feedback: keys update its value/percentage and suppress the duplicate panel.
-If the shade's volume is hidden or clipped out of view, the panel appears
-without scrolling the shade. Pointer interaction owns the volume until
+A visible volume slider in Sound & haptics owns the feedback: keys update its
+value/percentage and suppress the duplicate panel. The V2/AIR control centre
+has only the brightness slider; physical volume keys show the lateral panel,
+including when the shade covers Sound & haptics. V1 retains its control-centre
+volume slider. Pointer interaction owns the volume until
 release; key events during that gesture are discarded, not replayed afterward.
 Blank capsule space absorbs touches instead of activating content underneath,
 but nothing outside the capsule is touched: it is built on the top layer
@@ -1135,7 +1136,7 @@ On the lock screen the panel is informational and absorbs swipes without
 operating controls or unlocking. With the screen off, keys adjust volume
 without waking it.
 
-When `board_audio_ready()` is false, the panel and both volume sliders are
+When `board_audio_ready()` is false, the panel and Settings volume slider are
 hidden, and physical volume keys have no effect. There is no unavailable-audio
 message. Media volume does not change the notification ringer mode.
 

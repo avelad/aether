@@ -28,8 +28,8 @@ static bool s_initialized;
 static int s_last_nonzero = 90;
 static volume_button_t s_up, s_down;
 static lv_obj_t *s_panel, *s_slider, *s_icon, *s_percent;
-static lv_obj_t *s_control, *s_control_percent, *s_settings, *s_settings_percent;
-static bool s_control_audio_hidden, s_settings_audio_hidden;
+static lv_obj_t *s_shade, *s_settings, *s_settings_percent;
+static bool s_settings_audio_hidden;
 static uint32_t s_shown_at;
 static int s_drawn = -1, s_width, s_height;
 static bool (*s_screen_on)(void), (*s_locked)(void);
@@ -143,16 +143,14 @@ static bool visible(lv_obj_t *obj)
 static lv_obj_t *visible_control(void)
 {
     if (!s_locked || s_locked()) return NULL;
-    /* A shade can cover Settings. Its hidden/scrolled volume must not be
-     * mistaken for the still-existing Settings slider underneath it. */
-    if (s_control) return visible(s_control) ? s_control : NULL;
+    /* The shade has no volume slider, and covers any Settings feedback. */
+    if (visible(s_shade)) return NULL;
     return visible(s_settings) ? s_settings : NULL;
 }
 
 static bool dragging(void)
 {
     return (s_slider && lv_obj_has_state(s_slider, LV_STATE_PRESSED)) ||
-           (s_control && lv_obj_has_state(s_control, LV_STATE_PRESSED)) ||
            (s_settings && lv_obj_has_state(s_settings, LV_STATE_PRESSED));
 }
 
@@ -264,7 +262,7 @@ static void controls_deleted(lv_event_t *event)
         s_touch_slider = NULL;
         atomic_store(&s_touch_owns_volume, false);
     }
-    if (target == s_control) { s_control = s_control_percent = NULL; s_control_audio_hidden = false; }
+    if (target == s_shade) s_shade = NULL;
     if (target == s_settings) { s_settings = s_settings_percent = NULL; s_settings_audio_hidden = false; }
 }
 
@@ -279,14 +277,11 @@ static lv_obj_t *add_percent(lv_obj_t *slider)
     return label;
 }
 
-void os_volume_bind_control(lv_obj_t *slider)
+void os_volume_bind_shade(lv_obj_t *shade)
 {
-    if (!os_volume_supported() || s_control == slider) return;
-    s_control = slider;
-    s_control_percent = add_percent(slider);
-    s_control_audio_hidden = !board_audio_ready();
-    if (s_control_audio_hidden) lv_obj_set_hidden(lv_obj_get_parent(slider), true);
-    hide_panel();
+    if (!os_volume_supported() || s_shade == shade) return;
+    s_shade = shade;
+    lv_obj_add_event_cb(shade, controls_deleted, LV_EVENT_DELETE, NULL);
 }
 
 static void show_panel(void)
@@ -334,9 +329,7 @@ static void volume_tick(lv_timer_t *timer)
     if (delta && board_audio_ready() && !dragging()) { publish(os_volume_value() + delta); show_panel(); }
     int value = os_volume_value();
     bool available = board_audio_ready();
-    audio_visibility(s_control, &s_control_audio_hidden, available);
     audio_visibility(s_settings, &s_settings_audio_hidden, available);
-    percent_sync(s_control, s_control_percent, value);
     percent_sync(s_settings, s_settings_percent, value);
     if (!s_panel) return;
     if (!available || !s_screen_on || !s_screen_on() || visible_control() ||

@@ -135,7 +135,7 @@ builds.
 | Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy`. `os_actionbar` measured and deliberately not built |
 | Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
 | Notifications | ✅ | Shade, banners with body, per-app mute, aggregated per-app cards, sound and vibration by ringer mode (four modes) |
-| Control centre | ✅ | Ringer, rotation lock, radio toggles, brightness and volume |
+| Control centre | ✅ | Ringer, radio toggles and brightness; volume slider on V1 only (V2/AIR use physical keys and the lateral panel) |
 | Lock screen | ✅ | Information screen first; swipe unlocks or opens a separate 6-digit PIN keypad; private notifications; touch/accessory entry; sleep cancels attempts and wake returns to information |
 | Power and screen (`os_power`) | ✅ | Auto-off, wake locks, brightness; battery screen with live draw, voltage, temperature and health; charging vs. plugged-in vs. battery switched off |
 | Input | ✅ | On-screen keyboard with six per-language layouts and accent popovers; numeric keypad; multiline; explicit focus except attached physical-only entry; keyboard viewport and covered-view isolation; clipboard; colour emoji OS-wide (three picker pages) |

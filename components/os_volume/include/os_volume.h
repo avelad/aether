@@ -7,7 +7,7 @@ bool os_volume_supported(void);
 void os_volume_init(int initial, bool (*persist)(int));
 int os_volume_value(void);
 void os_volume_set(int percent);
-void os_volume_bind_control(lv_obj_t *slider);
+void os_volume_bind_shade(lv_obj_t *shade);
 bool os_volume_panel_visible(void);
 /* Settings already depends on power and lock; registering readers avoids an
  * audio -> volume -> shell -> control-centre -> audio dependency cycle. */

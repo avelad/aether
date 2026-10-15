@@ -40,6 +40,20 @@ static lv_obj_t *volume_test_slider(lv_obj_t *obj, int value)
     return NULL;
 }
 
+static int volume_control_sliders(void)
+{
+    lv_obj_t *icon = find_by_text(lv_layer_top(), LV_SYMBOL_EYE_OPEN);
+    if (!icon) return -1;
+    lv_obj_t *box = lv_obj_get_parent(lv_obj_get_parent(icon));
+    int count = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(box); ++i) {
+        lv_obj_t *row = lv_obj_get_child(box, i);
+        if (lv_obj_get_child_count(row) >= 2 &&
+            lv_obj_check_type(lv_obj_get_child(row, 1), &lv_slider_class)) ++count;
+    }
+    return count;
+}
+
 static int volume_stored(void)
 {
     nvs_handle_t h; int32_t value=-1;
@@ -69,13 +83,16 @@ static int run_volume_test(void)
     if(!os_volume_supported()){
         int value=os_audio_volume();volume_press(true,100);
         step("V1 has no volume-key handler or panel",os_audio_volume()==value&&!os_volume_panel_visible());
+        os_notify_open_shade();volume_wait(100);
+        step("V1 retains brightness and volume in the control centre",volume_control_sliders()==2);
+        os_notify_close_shade();
         printf("volume: %d failures\n",s_story_fail);return s_story_fail?1:0;
     }
     if(!board_audio_ready()){
         int value=os_audio_volume();volume_press(true,100);
         step("unavailable audio ignores physical keys",os_audio_volume()==value&&!os_volume_panel_visible());
         os_notify_open_shade();volume_wait(100);
-        step("unavailable audio hides the control-centre volume",!volume_test_slider(lv_layer_top(),value));
+        step("unavailable audio leaves only brightness in the control centre",volume_control_sliders()==1);
         os_notify_close_shade();os_app_open("settings");settle(200);
         click_text("Sound & haptics");volume_wait(120);
         lv_obj_t *slider=os_volume_settings_control();
@@ -119,30 +136,31 @@ static int run_volume_test(void)
         }else step("panel mute target is present",false);
         if (wide) os_nowplaying_set("Volume media fixture", "System card", true);
         os_notify_open_shade();volume_wait(100);volume_press(true,160);
-        lv_obj_t *slider=volume_test_slider(lv_layer_top(),54);
-        step("control centre mirrors keys without a second panel",slider&&!os_volume_panel_visible());
+        step("control centre retains only its brightness slider",volume_control_sliders()==1);
+        step("keys show the lateral panel over the control centre",os_audio_volume()==54&&os_volume_panel_visible());
         volume_shot("control");
+        os_audio_set_volume(56);
+        os_notify_close_shade();os_nowplaying_clear();os_app_open("settings");settle(200);
+        click_text("Sound & haptics");volume_wait(100);volume_press(false,160);
+        lv_obj_t *slider=os_volume_settings_control();
+        step("Settings mirrors keys without a duplicate panel",slider&&lv_slider_get_value(slider)==54&&!os_volume_panel_visible());
+        volume_shot("settings");
         if(slider){
-            lv_obj_t *row=lv_obj_get_parent(slider);
-            lv_obj_set_hidden(row,true);volume_press(true,160);
-            step("offscreen control uses the panel without changing scroll",os_audio_volume()==56&&os_volume_panel_visible());
-            lv_obj_set_hidden(row,false);volume_wait(60);
-            step("revealing the control removes the duplicate panel",!os_volume_panel_visible());
             lv_obj_add_state(slider,LV_STATE_PRESSED);
             lv_obj_send_event(slider,LV_EVENT_PRESSED,NULL);volume_press(true,160);
-            step("touch drag owns the volume; ignored key steps are not queued",os_audio_volume()==56);
+            step("touch drag owns the volume; ignored key steps are not queued",os_audio_volume()==54);
             lv_obj_remove_state(slider,LV_STATE_PRESSED);
             lv_obj_send_event(slider,LV_EVENT_RELEASED,NULL);
             lv_obj_send_event(slider,LV_EVENT_PRESSED,NULL);
-            os_notify_close_shade();volume_press(true,160);
-            step("deleting a dragged control releases volume ownership",os_audio_volume()==58);
-            os_audio_set_volume(56);
+            os_app_home();volume_press(true,160);
+            step("deleting a dragged control releases volume ownership",os_audio_volume()==56);
+            os_app_open("settings");settle(200);
+            click_text("Sound & haptics");volume_wait(100);
+            os_notify_open_shade();volume_wait(100);volume_press(false,160);
+            step("shade over Settings still uses the lateral panel",os_audio_volume()==54&&os_volume_panel_visible()&&volume_control_sliders()==1);
+            os_notify_close_shade();volume_wait(100);
+            step("closing the shade restores Settings feedback",!os_volume_panel_visible());
         }
-        os_notify_close_shade();os_nowplaying_clear();os_app_open("settings");settle(200);
-        click_text("Sound & haptics");volume_wait(100);volume_press(false,160);
-        slider=os_volume_settings_control();
-        step("Settings mirrors keys without a duplicate panel",slider&&lv_slider_get_value(slider)==54&&!os_volume_panel_visible());
-        volume_shot("settings");
         os_app_home();os_lock_lock();volume_press(false,160);
         step("locked volume changes without unlocking",os_lock_is_locked()&&os_audio_volume()==52&&os_volume_panel_visible());
         volume_shot("locked");
