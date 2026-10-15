@@ -595,7 +595,8 @@ static void catalog_entry(lv_obj_t *parent,int index,int width)
     lv_obj_t *col=flat_box(row); lv_obj_set_height(col,72); lv_obj_set_flex_grow(col,1);
     char name[NAME_LEN]; os_text_label(entry->name,name,sizeof name);
     lv_obj_t *title=text_label(col,t?disp_title(t):name,&aether_font_26,0xf6eee9);
-    lv_obj_set_width(title,LV_PCT(100)); lv_obj_set_y(title,t?0:20);
+    lv_obj_set_width(title,LV_PCT(100));
+    if(!t) lv_obj_align(title,LV_ALIGN_LEFT_MID,0,0);
     if(t) {
         lv_obj_t *artist=text_label(col,t->artist[0]?t->artist:T(M_UNKNOWN),&aether_font_20,0xab9ea7);
         lv_obj_set_width(artist,LV_PCT(100)); lv_obj_set_y(artist,39);

@@ -11,6 +11,7 @@ have a neutral folder icon. Songs show their own embedded APIC cover, title and
 artist; an untagged song keeps its filename, and missing artwork uses a note.
 A neighboring `cover.jpg`/`cover.png` is never assigned to a song. The catalog
 uses one column in portrait and two in landscape, with virtual 112 px rows.
+Folder names stay vertically centered beside their icon when they wrap to two lines.
 
 The system Back beside Home is the only Back control. Folder visits preserve
 the parent path and scroll position. Back from the player reveals that same
