@@ -117,6 +117,7 @@ static int run_volume_test(void)
             tap((bounds.x1+bounds.x2)/2,(bounds.y1+bounds.y2)/2,40);
             step("tapping again restores the previous volume",os_audio_volume()==52);
         }else step("panel mute target is present",false);
+        if (wide) os_nowplaying_set("Volume media fixture", "System card", true);
         os_notify_open_shade();volume_wait(100);volume_press(true,160);
         lv_obj_t *slider=volume_test_slider(lv_layer_top(),54);
         step("control centre mirrors keys without a second panel",slider&&!os_volume_panel_visible());
@@ -137,7 +138,7 @@ static int run_volume_test(void)
             step("deleting a dragged control releases volume ownership",os_audio_volume()==58);
             os_audio_set_volume(56);
         }
-        os_notify_close_shade();os_app_open("settings");settle(200);
+        os_notify_close_shade();os_nowplaying_clear();os_app_open("settings");settle(200);
         click_text("Sound & haptics");volume_wait(100);volume_press(false,160);
         slider=os_volume_settings_control();
         step("Settings mirrors keys without a duplicate panel",slider&&lv_slider_get_value(slider)==54&&!os_volume_panel_visible());

@@ -183,7 +183,9 @@ static void time_text(char *out, size_t size, uint32_t seconds, bool remaining)
 static void push_state(void)
 {
     for (card_binding_t *b = s_cards; b; b = b->next) {
+        bool was_hidden = lv_obj_is_hidden(b->card);
         lv_obj_set_hidden(b->card, !s_active);
+        if (was_hidden != !s_active) lv_obj_send_event(b->card, LV_EVENT_VALUE_CHANGED, NULL);
         if (!s_active) continue;
         set_text(b->title, s_title);
         set_text(b->artist, s_artist);

@@ -40,9 +40,12 @@ static int         s_dot_count;
 static char        s_entry[PIN_MAX + 1];
 static int         s_entry_len;
 static lv_obj_t   *s_pin_hint;
+static lv_obj_t   *s_pin_column, *s_dots_box;
+static bool        s_pin_error;
 static uint32_t    s_notes_revision;
 static void sync_notifications(void);
 static void overlay_reflow_cb(lv_event_t *e);
+static void pin_feedback_layout(void);
 
 /* --- persistence --- */
 
@@ -91,8 +94,10 @@ static void take_digit(char d)
     if (!pin_len) return;
     if (s_entry_len >= pin_len || s_entry_len >= PIN_MAX) return;
     if (s_entry_len == 0 && s_pin_hint) {
+        s_pin_error = false;
         lv_label_set_text(s_pin_hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+        pin_feedback_layout();
     }
     s_entry[s_entry_len++] = d;
     s_entry[s_entry_len] = '\0';
@@ -105,8 +110,10 @@ static void take_digit(char d)
         s_entry[0] = '\0';
         refresh_dots();
         if (s_pin_hint) {
+            s_pin_error = true;
             lv_label_set_text(s_pin_hint, L(L_PIN_BAD));
             lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0xff7b72), LV_PART_MAIN);
+            pin_feedback_layout();
         }
     }
 }
@@ -166,6 +173,65 @@ static lv_obj_t *s_np_bar;
 static lv_obj_t *s_spacer;   /* pushes the bar and the hint to the bottom */
 static lv_obj_t *s_clock_row, *s_footer, *s_hint;
 
+static void pin_feedback_layout(void)
+{
+    if (!s_pin_hint || !s_dots_box) return;
+    bool beside = lv_obj_get_parent(s_footer) == s_pin_column;
+    lv_obj_set_hidden(s_dots_box, beside && s_pin_error);
+    /* A failed attempt resets the digits. Give its full localized feedback
+     * the header width until the next digit restores the prompt and dots. */
+    lv_obj_set_width(s_pin_hint, beside && !s_pin_error ? LV_SIZE_CONTENT : LV_PCT(100));
+}
+
+/* Preserve the original lock exactly when there is no media card. Wrappers
+ * around clock/date and prompt/dots account for their original internal gaps. */
+static void layout_without_media(bool wide, bool has_pin)
+{
+    lv_obj_set_flex_flow(s_overlay, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(s_overlay, 24, 0);
+    lv_obj_set_style_pad_top(s_overlay, !wide && !has_pin ? 64 : 24, 0);
+    lv_obj_set_style_pad_bottom(s_overlay, 24, 0);
+    lv_obj_set_style_pad_column(s_overlay, wide ? 48 : 0, 0);
+    lv_obj_set_style_pad_row(s_overlay, 8, 0);
+    lv_obj_set_flex_align(s_overlay, !wide && !has_pin ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    int avail = lv_obj_get_content_width(s_overlay);
+    int w = wide ? avail / 2 - 24 : avail;
+    if (lv_obj_get_parent(s_footer) != s_head) lv_obj_set_parent(s_footer, s_head);
+    lv_obj_move_to_index(s_footer, lv_obj_get_child_count(s_head) - 1);
+    lv_obj_t *notes_parent = wide && !has_pin ? s_overlay : s_head;
+    if (lv_obj_get_parent(s_notes_box) != notes_parent) lv_obj_set_parent(s_notes_box, notes_parent);
+    lv_obj_move_to_index(s_notes_box, 1);
+    lv_obj_set_size(s_head, w, !wide && !has_pin ? LV_PCT(100) : LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_row(s_head, 8, 0);
+    lv_obj_set_flex_align(s_head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_width(s_notes_box, w);
+    lv_obj_set_style_pad_top(s_notes_box, 14, 0);
+    lv_obj_set_style_max_height(s_notes_box, LV_COORD_MAX, 0);
+    lv_obj_set_scrollable(s_notes_box, false);
+    lv_obj_set_flex_flow(s_clock_row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_clock_row, 8, 0);
+    lv_obj_set_flex_align(s_clock_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    int clock_h = has_pin ? aether_display_28.line_height : aether_display_48.line_height;
+    lv_obj_set_size(s_clock_row, w, clock_h + 8 + aether_font_20.line_height);
+    lv_obj_set_style_text_font(s_date, &aether_font_20, 0);
+    lv_obj_set_hidden(s_spacer, false);
+    lv_obj_set_flex_grow(s_spacer, !wide && !has_pin ? 1 : 0);
+    lv_obj_set_flex_flow(s_footer, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_footer, 8, 0);
+    lv_obj_set_size(s_footer, w, has_pin ? 12 + aether_font_26.line_height + 8 + 16 : 24 + aether_font_26.line_height + 32);
+    lv_obj_set_style_text_font(s_hint, &aether_font_26, 0);
+    lv_obj_set_style_text_align(s_hint, has_pin ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_style_pad_top(s_hint, has_pin ? 12 : 24, 0);
+    lv_obj_set_style_pad_bottom(s_hint, has_pin ? 0 : 32, 0);
+    lv_obj_set_width(s_hint, has_pin ? LV_PCT(100) : LV_SIZE_CONTENT);
+    if (s_pin_column) {
+        lv_obj_set_size(s_pin_column, 368, 496);
+        lv_obj_set_style_pad_row(s_pin_column, 0, 0);
+    }
+    pin_feedback_layout();
+}
+
 /* Stacked in portrait, side by side sideways. Called on every size change and
  * once at build time, because the first layout happens before any event. */
 static void overlay_reflow_cb(lv_event_t *e)
@@ -174,17 +240,25 @@ static void overlay_reflow_cb(lv_event_t *e)
     if (s_overlay == NULL) return;
     bool wide = lv_obj_get_width(s_overlay) > lv_obj_get_height(s_overlay);
     const bool has_pin = (s_pin[0] != '\0');
+    const bool music = s_np_bar && !lv_obj_is_hidden(s_np_bar);
+    if (!music) { layout_without_media(wide, has_pin); return; }
+    if (lv_obj_get_parent(s_notes_box) != s_head) lv_obj_set_parent(s_notes_box, s_head);
+    lv_obj_move_to_index(s_notes_box, 1);
+    lv_obj_t *footer_parent = wide && has_pin ? s_pin_column : s_head;
+    if (lv_obj_get_parent(s_footer) != footer_parent) lv_obj_set_parent(s_footer, footer_parent);
+    lv_obj_move_to_index(s_footer, wide && has_pin ? 0 : lv_obj_get_child_count(s_head) - 1);
     const bool split = wide && has_pin;
     const int gap = wide ? 8 : has_pin ? 16 : 24;
     lv_obj_set_flex_flow(s_overlay, split ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(s_overlay, split ? 48 : wide ? 20 : 24, 0);
-    lv_obj_set_style_pad_top(s_overlay, wide ? 20 : has_pin ? 24 : 64, 0);
-    lv_obj_set_style_pad_bottom(s_overlay, wide ? 20 : 24, 0);
+    int vertical_pad = split ? LV_MAX(4, (lv_obj_get_height(s_overlay) - 530) / 2) : wide ? 20 : 24;
+    lv_obj_set_style_pad_top(s_overlay, !wide && !has_pin ? 64 : vertical_pad, 0);
+    lv_obj_set_style_pad_bottom(s_overlay, vertical_pad, 0);
     lv_obj_set_style_pad_column(s_overlay, split ? 48 : 0, 0);
     lv_obj_set_style_pad_row(s_overlay, has_pin ? 16 : 0, 0);
     lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    const int w = lv_obj_get_content_width(s_overlay) - (split ? 368 + 48 : 0);
+    const int w = lv_obj_get_content_width(s_overlay) - (split ? 400 + 48 : 0);
     const int head_h = lv_obj_get_content_height(s_overlay) - (has_pin && !wide ? 496 + 16 : 0);
     lv_obj_set_size(s_head, w, head_h);
     lv_obj_set_style_pad_row(s_head, gap, 0);
@@ -209,7 +283,7 @@ static void overlay_reflow_cb(lv_event_t *e)
 
     const bool footer_row = wide && has_pin;
     lv_obj_set_flex_flow(s_footer, footer_row ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_column(s_footer, 24, 0);
+    lv_obj_set_style_pad_column(s_footer, 16, 0);
     lv_obj_set_style_pad_row(s_footer, has_pin ? 12 : 0, 0);
     lv_obj_set_style_text_font(s_hint, wide && has_pin ? &aether_font_20 : &aether_font_26, 0);
     lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
@@ -218,13 +292,17 @@ static void overlay_reflow_cb(lv_event_t *e)
     lv_obj_set_width(s_hint, footer_row ? LV_SIZE_CONTENT : w);
     const int hint_h = (wide && has_pin ? aether_font_20.line_height : aether_font_26.line_height);
     const int footer_h = has_pin ? (wide ? hint_h : hint_h + 12 + 16) : hint_h + (wide ? 0 : 8);
-    lv_obj_set_size(s_footer, w, footer_h);
+    lv_obj_set_size(s_footer, split ? 400 : w, footer_h);
+    if (s_pin_column) {
+        lv_obj_set_size(s_pin_column, split ? 400 : 368, split ? 529 : 496);
+        lv_obj_set_style_pad_row(s_pin_column, split ? 8 : 0, 0);
+    }
+    pin_feedback_layout();
 
     /* Notifications may scroll inside their own remaining space. Growing this
      * block must never push the PIN keys or transport targets off the glass. */
-    bool music = s_np_bar && !lv_obj_is_hidden(s_np_bar);
     int music_h = music ? lv_obj_get_height(s_np_bar) : 0;
-    int notes_h = head_h - clock_block - music_h - footer_h - gap * (music ? 3 : 2);
+    int notes_h = head_h - clock_block - music_h - (split ? 0 : footer_h) - gap * (split ? 2 : 3);
     if (!has_pin) notes_h -= gap; /* growing spacer has its own gap */
     lv_obj_set_style_pad_top(s_notes_box, 0, 0);
     lv_obj_set_style_max_height(s_notes_box, LV_MAX(64, notes_h), 0);
@@ -419,6 +497,7 @@ static void build_notifications(lv_obj_t *head, bool has_pin)
 static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
 {
     lv_obj_t *dots = lv_obj_create(head);
+    s_dots_box = dots;
     lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(dots, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(dots, 0, LV_PART_MAIN);
@@ -590,6 +669,7 @@ static void show(void)
 
     s_entry_len = 0;
     s_entry[0] = '\0';
+    s_pin_error = false;
     s_footer = lv_obj_create(head);
     lv_obj_remove_style_all(s_footer);
     lv_obj_set_clickable(s_footer, false);
@@ -604,7 +684,13 @@ static void show(void)
         lv_label_set_text(hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 12, LV_PART_MAIN);
-        build_keypad(s_footer, s_overlay);
+        s_pin_column = lv_obj_create(s_overlay);
+        lv_obj_remove_style_all(s_pin_column);
+        lv_obj_set_flex_flow(s_pin_column, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(s_pin_column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_clickable(s_pin_column, false);
+        lv_obj_set_scrollable(s_pin_column, false);
+        build_keypad(s_footer, s_pin_column);
     } else {
         lv_obj_t *hint = lv_label_create(s_footer);
         s_hint = hint;
@@ -614,6 +700,7 @@ static void show(void)
         lv_obj_set_style_pad_bottom(hint, 32, LV_PART_MAIN);
     }
     lv_obj_add_event_cb(s_overlay, overlay_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    if (s_np_bar) lv_obj_add_event_cb(s_np_bar, overlay_reflow_cb, LV_EVENT_VALUE_CHANGED, NULL);
     overlay_reflow_cb(NULL);
 
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
@@ -632,6 +719,7 @@ static void hide(void)
      * two freed objects. */
     s_notes_box = s_np_bar = s_spacer = NULL;
     s_clock_row = s_footer = s_hint = NULL;
+    s_pin_column = s_dots_box = NULL;
     memset(s_cards, 0, sizeof s_cards);
     s_card_count = 0;
     s_pin_hint = NULL;

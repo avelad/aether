@@ -705,7 +705,7 @@ void os_notify_open_shade(void)
 
     lv_obj_t *panel = lv_obj_create(s_shade);
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-    lv_obj_set_size(panel, LV_PCT(100), LV_PCT(wide ? 100 : 74));
+    lv_obj_set_size(panel, LV_PCT(100), LV_PCT(74));
     lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x0d1117), LV_PART_MAIN);
     lv_obj_set_style_border_width(panel, 0, LV_PART_MAIN);
@@ -733,6 +733,14 @@ void os_notify_open_shade(void)
 
     /* Quick controls (control center) at the top of the shade. */
     if (s_header_builder != NULL) s_header_builder(panel);
+    lv_obj_update_layout(panel);
+    if (wide && lv_obj_get_scroll_bottom(panel) > 0) {
+        lv_obj_set_height(panel, LV_PCT(100));
+        /* Keep both original full-width sliders. Spend the grip's spare
+         * vertical padding on the taller media card instead. */
+        lv_obj_set_style_pad_ver(panel, 0, LV_PART_MAIN);
+        lv_obj_set_height(grip, 22);
+    }
 
     /* Nothing is drawn when there is nothing: an empty space under the control
      * centre already says there are no notifications, and a line telling you so

@@ -905,9 +905,11 @@ setting is enabled; it must not force an assumption in the layout itself.
 
 The lock keeps its 112px PIN keys visible even with three notification groups.
 Without a PIN, notification previews use 26px body text, a minimum 96px card
-and at most two wrapped lines. Previews use the space above the shared music
-card and scroll within that space when necessary. Landscape without a PIN
-keeps one full-width stack; with a PIN the keypad occupies the right side.
+and at most two wrapped lines. With music loaded, previews use the space above
+the shared music card and scroll within that space when necessary. Landscape
+without a PIN keeps one full-width stack; with a PIN the keypad and its header
+occupy the right side. Without media, the original lock layout remains,
+including the separate landscape preview column without a PIN.
 With a PIN only app names/counts appear, using 20px captions and
 non-actionable cards. An incorrect PIN shows a localized error until typing
 the next attempt.

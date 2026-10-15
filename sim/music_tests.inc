@@ -89,6 +89,19 @@ static lv_obj_t *music_system_cover(lv_obj_t *surface)
     }
     return image;
 }
+static bool music_sliders_above_card(lv_obj_t *surface)
+{
+    lv_obj_t *prev = gallery_find_label(surface, LV_SYMBOL_PREV);
+    if (!prev) return false;
+    lv_obj_t *card = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(prev)));
+    lv_obj_t *box = lv_obj_get_parent(card);
+    lv_obj_t *brightness = lv_obj_get_child(box, 1), *volume = lv_obj_get_child(box, 2);
+    lv_area_t b, v, c;
+    lv_obj_get_coords(brightness, &b); lv_obj_get_coords(volume, &v); lv_obj_get_coords(card, &c);
+    return lv_obj_get_height(brightness) == 52 && lv_obj_get_height(volume) == 52 &&
+           lv_obj_get_width(brightness) == lv_obj_get_width(card) && lv_obj_get_width(volume) == lv_obj_get_width(card) &&
+           b.y2 < v.y1 && v.y2 < c.y1;
+}
 static void music_system_transport_test(bool wide)
 {
     /* Four ordered fixture songs: the first has no previous, the middle two
@@ -103,11 +116,21 @@ static void music_system_transport_test(bool wide)
         gallery_wait(100);
         lv_obj_t *surface = lv_obj_get_child(lv_layer_top(), -1);
         gallery_check("system card has round controls and a small upper-right Stop", music_system_geometry(surface));
+        if (!locked) gallery_check("original full-width sliders precede the music card", music_sliders_above_card(surface));
         lv_obj_t *art = music_system_cover(surface);
         gallery_check("system card draws this song's known artwork at native size", music_cover_color(art, false) && lv_image_get_scale_x(art) == 256);
         if (locked == 2) {
             gallery_check("PIN privacy survives the media card", !gallery_find_label(surface, "SECRET"));
             gallery_check("PIN keys fit beside/below the media card", lock_test_keys_visible());
+            if (wide) {
+                lv_obj_t *hint = gallery_find_label(surface, "Enter PIN");
+                lv_obj_t *key = calculator_button(surface, "1");
+                lv_area_t h = {0}, k = {0};
+                if (hint) lv_obj_get_coords(hint, &h);
+                if (key) lv_obj_get_coords(key, &k);
+                gallery_check("landscape PIN header belongs above the keypad", hint && key && h.y2 < k.y1 &&
+                              lv_obj_get_parent(lv_obj_get_parent(hint)) == lv_obj_get_parent(lv_obj_get_parent(key)));
+            }
         }
         os_nowplaying_set_progress(65, 200);
         gallery_check("system progress formats known elapsed and remaining times", gallery_find_label(surface, "1:05") && gallery_find_label(surface, "−2:15"));
@@ -297,6 +320,14 @@ static int run_music_test(void)
                       music_transport_is(lv_obj_get_child(lv_layer_top(), -1), true, false));
         gallery_check("small system Stop accepts a physical tap", gallery_pointer_label(LV_SYMBOL_STOP));
         gallery_check("Stop removes the existing system card", !gallery_find_label(lv_layer_top(), LV_SYMBOL_PREV));
+        lv_obj_t *surface = lv_obj_get_child(lv_layer_top(), -1);
+        int sw = lv_display_get_horizontal_resolution(NULL), sh = lv_display_get_vertical_resolution(NULL);
+        if (locked) {
+            int width = sw > sh ? (sw - 48) / 2 - 24 : sw - 48;
+            gallery_check("Stop restores the original lock layout immediately", lv_obj_get_width(lv_obj_get_child(surface, 0)) == width);
+        } else {
+            gallery_check("Stop restores the original control-center height", abs(lv_obj_get_height(lv_obj_get_child(surface, 0)) - sh * 74 / 100) <= 1);
+        }
         if (locked) os_lock_unlock(); else os_notify_close_shade();
         gallery_pointer_label(LV_SYMBOL_STOP);
     }
@@ -313,6 +344,16 @@ static int run_music_test(void)
             for (int pin = 0; pin < 2; pin++) {
                 os_lock_set_pin(pin ? "123456" : ""); os_lock_lock(); gallery_wait(60);
                 audit_all_layers("system-music", OS_LANG_LABELS[language]);
+                if (pin && wide) {
+                    lock_test_touch("000000");
+                    lv_obj_t *error = gallery_find_label(lv_layer_top(), "PIN");
+                    gallery_check("localized PIN error fits above the full-size keypad", error &&
+                                  lv_obj_get_height(error) <= aether_font_20.line_height && lock_test_keys_visible());
+                    audit_all_layers("system-music-error", OS_LANG_LABELS[language]);
+                    gallery_shot(language == OS_LANG_ES ? "music-pin-error-es-wide" : "music-pin-error-wide");
+                    lock_test_touch("1");
+                    gallery_check("typing restores the PIN prompt and dots", lock_test_dots(lv_layer_top()) == 1 && lock_test_keys_visible());
+                }
                 os_lock_unlock();
             }
             os_lock_set_pin("");

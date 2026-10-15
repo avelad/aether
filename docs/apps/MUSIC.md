@@ -35,11 +35,17 @@ remaining time, a progress track, 96 px round Previous/Next controls and a
 112 px Play/Pause control. Stop is a 64 px icon-only circle inside a 96 px
 target at the upper right of the metadata header. Landscape keeps the header,
 progress and centered transport on separate rows in a 287 px card; PIN metadata
-uses a smaller cover/text without shrinking the transport. Control-center
-sliders sit side by side in landscape, and the shade fills the screen.
+uses a smaller cover/text without shrinking the transport. The control center
+keeps the original full-width brightness and volume sliders, in that order,
+above the music card. With media in landscape, the shade fills the screen and
+reduces only its grip's spare padding so all controls fit.
 The lock screen uses the full width without a PIN and keeps the keypad beside
 the card with a PIN. Notification cards scroll in the space left above the
 player, preserving access to the keypad and partial PIN through rotation.
+In landscape with media, the prompt and PIN dots sit directly above the
+112 px keypad; error feedback temporarily uses that whole header. Without
+media, both the lock screen and control center retain their original layout;
+Stop restores those layouts immediately.
 Player, mini-player and system-card titles/artists reuse Home's circular-scroll helper:
 text that fits remains still; overflowing text scrolls after the same pause.
 
@@ -88,6 +94,12 @@ shared decoder suite also checks embedded PNG alpha. Captures stay outside Git.
 System-card checks also cover known artwork changes and missing-art fallback,
 known elapsed/remaining times, small Stop taps, circular geometry, all PIN keys
 with three notification groups, partial PIN rotation and all six language fonts.
+The follow-up layout pass compares 12 native no-media captures against the
+original `044a4dd` UI: both panels/orientations, lock with/without PIN and
+control center. All 12 are pixel-identical. Media tests check the original
+full-width 52 px slider rows above the card, immediate original-layout restore
+on Stop, the PIN header above its keypad and single-line error feedback in all
+six languages. Volume-key checks exercise the landscape media card as well.
 The 2026-10-15 revision passes Music, lock and volume simulator suites on both
 panels. An additional `--test-ring` run fails its alarm-over-timer takeover;
 the unchanged `044a4dd` baseline reproduces the same failure, so that suite is
