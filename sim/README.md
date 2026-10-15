@@ -54,6 +54,13 @@ data set resets the scroll position. `test/ui/run.sh` runs it automatically.
 ./sim/build/aether_sim --test-os-list
 ```
 
+`python3 test/host/run_music.py --shots /tmp/aether-music-shots` checks Music's
+real catalog/image workers, per-song known artwork, native Back and scroll
+history, physical label taps, short-list drag suppression, full-screen player,
+Queue/Stop/mini-player, live rotation, 5,000-track virtualization and six-language
+fonts on both panels. It creates a temporary card/store/NVS and never changes
+the fixture card. `test/ui/run.sh` runs it too.
+
 `python3 test/host/run_gallery.py --shots /tmp/aether-gallery-shots` runs the
 Gallery's actual workers and widgets on both panels, in portrait and landscape.
 It checks thumbnail virtualization with 5,000 images, filename taps, horizontal

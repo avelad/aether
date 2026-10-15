@@ -1,10 +1,13 @@
 {
+  "M_CONTENTS": "%d dossiers · %d titres",
+  "M_LOADING": "Chargement…",
   "M_NAME": "Musique",
   "M_NOSD": "microSD non montée",
   "M_NOTRACKS": "Aucun fichier audio",
   "M_NOWPLAYING": "Lecture",
   "M_NTRACKS": "%d pistes",
   "M_QUEUE": "File d'attente",
+  "M_READERROR": "Impossible de lire ce dossier",
   "M_STOP": "Arrêter",
   "M_UNKNOWN": "Artiste inconnu",
   "M_UPNEXT": "À suivre"

@@ -1,10 +1,13 @@
 {
+  "M_CONTENTS": "%d cartelle · %d brani",
+  "M_LOADING": "Caricamento…",
   "M_NAME": "Musica",
   "M_NOSD": "microSD non montata",
   "M_NOTRACKS": "Nessun file audio",
   "M_NOWPLAYING": "In riproduzione",
   "M_NTRACKS": "%d brani",
   "M_QUEUE": "Coda",
+  "M_READERROR": "Impossibile leggere la cartella",
   "M_STOP": "Ferma",
   "M_UNKNOWN": "Artista sconosciuto",
   "M_UPNEXT": "A seguire"

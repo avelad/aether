@@ -89,7 +89,11 @@ static int run_image_decode_test(void)
 
         os_app_open("music");gallery_wait(150);
         gallery_check("Music reaches the album",gallery_pointer_label("Album"));
-        gallery_check("Music opens a track with a folder PNG",gallery_pointer_label("tone.wav"));
+        gallery_check("Music opens a track without embedded art",gallery_pointer_label("tone.wav"));
+        gallery_wait(300);
+        gallery_check("Music does not borrow the folder PNG",images_find(lv_screen_active(),LV_COLOR_FORMAT_ARGB8888,100)==NULL);
+        gallery_pointer_label(LV_SYMBOL_STOP);gallery_wait(100);
+        gallery_check("Music opens a PNG embedded in APIC",gallery_pointer_label("Embedded PNG"));
         lv_obj_t *cover=images_until(LV_COLOR_FORMAT_ARGB8888,100,4000);
         gallery_check("Music draws its PNG cover natively and retains transparency",
             cover&&lv_image_get_scale_x(cover)==256&&lv_image_get_scale_y(cover)==256);
@@ -99,10 +103,6 @@ static int run_image_decode_test(void)
             gallery_check("the transparent cover quadrant remains transparent",corner[3]==0);
         }
         gallery_shot(wide?"music-wide":"music");
-        gallery_pointer_label(LV_SYMBOL_STOP);gallery_wait(100);
-        gallery_check("Music opens a PNG embedded in APIC",gallery_pointer_label("Embedded PNG"));
-        cover=images_until(LV_COLOR_FORMAT_ARGB8888,100,4000);
-        gallery_check("the shared reader respects embedded-image offsets",cover!=NULL);
         gallery_pointer_label(LV_SYMBOL_STOP);os_app_home();gallery_wait(100);
 
         svc_tiles_set_enabled(false);app_maps_focus(0,0,NULL);os_app_open("maps");

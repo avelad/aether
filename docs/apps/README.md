@@ -385,12 +385,14 @@ the screen may be off or locked, the device may not be.
 ## Music
 
 **What it does**
-- Plays **WAV and MP3** from the card (Helix decoder), with ID3v1/v2 titles,
-  artists and albums.
-- Folder browser, queue, shuffle, repeat all / one.
-- JPEG/PNG folder covers and embedded MP3 art load and fit in the shared
-  background worker. PNG transparency is retained; changing track or closing
-  the player cancels obsolete covers.
+- Plays **WAV and MP3** from the card (Helix decoder), with ID3v1/v2 titles
+  and artists.
+- Folder catalog with per-song thumbnails and preserved Back/scroll history;
+  directory/tag reads run off the UI task. Queue, shuffle, repeat all / one.
+- Full-screen player in both orientations, round controls and visible Stop.
+  Embedded JPEG/PNG artwork loads and fits in the shared worker; a folder cover
+  is never assigned to a song. PNG alpha is retained. See [Music](MUSIC.md)
+  for ownership, limits, tests and V1 performance measurements.
 - Keeps playing while you use other apps; a now-playing bar follows you across
   the OS and on the lock screen. A notification tone never interrupts a track.
 

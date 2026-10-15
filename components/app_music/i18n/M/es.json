@@ -1,11 +1,14 @@
 {
+  "M_CONTENTS": "%d carpetas · %d canciones",
+  "M_LOADING": "Cargando…",
   "M_NAME": "Música",
   "M_NOSD": "microSD no montada",
   "M_NOTRACKS": "Sin archivos de audio",
   "M_NOWPLAYING": "Reproduciendo",
   "M_NTRACKS": "%d pistas",
   "M_QUEUE": "Cola",
-  "M_STOP": "Parar",
+  "M_READERROR": "No se puede leer esta carpeta",
+  "M_STOP": "Detener",
   "M_UNKNOWN": "Artista desconocido",
   "M_UPNEXT": "Siguientes"
 }

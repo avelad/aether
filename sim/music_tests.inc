@@ -1,0 +1,159 @@
+/* Independent APIC colors and directory fixtures come from run_music.py. */
+static lv_obj_t *music_catalog_list(void)
+{
+    lv_obj_t *label=gallery_find_label(lv_screen_active(),"track-0000.wav");
+    if(!label) label=gallery_find_label(lv_screen_active(),"Directos");
+    if(!label) label=gallery_find_label(lv_screen_active(),"00 Library");
+    if(!label) return NULL;
+    for(int i=0;i<4;i++) label=lv_obj_get_parent(label);
+    return label;
+}
+static int music_images(lv_obj_t *root,int side)
+{
+    if(!lv_obj_is_visible(root)) return 0;
+    int count=0;
+    if(lv_obj_check_type(root,&lv_image_class)) {
+        const void *src=lv_image_get_src(root);
+        if(src && lv_image_src_get_type(src)==LV_IMAGE_SRC_VARIABLE) {
+            const lv_image_dsc_t *d=src;
+            if(d->data && d->header.w==(uint32_t)side) count++;
+        }
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(root);i++) count+=music_images(lv_obj_get_child(root,i),side);
+    return count;
+}
+static bool music_cover_color(lv_obj_t *image,bool blue)
+{
+    if(!image) return false;
+    const lv_image_dsc_t *d=lv_image_get_src(image);
+    if(d->header.cf!=LV_COLOR_FORMAT_ARGB8888) return false;
+    const uint8_t *p=d->data+4*4+4*d->header.stride;
+    return blue?(p[0]==170 && p[1]==50 && p[2]==20):(p[0]==20 && p[1]==70 && p[2]==170);
+}
+static bool music_controls_fit(lv_obj_t *root)
+{
+    if(!lv_obj_is_visible(root)) return true;
+    if(lv_obj_check_type(root,&lv_button_class) && lv_obj_get_width(root)>=96) {
+        lv_area_t a;lv_obj_get_coords(root,&a);
+        int w=lv_display_get_horizontal_resolution(NULL),h=lv_display_get_vertical_resolution(NULL);
+        if(a.x1<0||a.y1<0||a.x2>=w||a.y2>=h) return false;
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(root);i++) if(!music_controls_fit(lv_obj_get_child(root,i))) return false;
+    return true;
+}
+static int music_back_controls(lv_obj_t *root)
+{
+    int count=lv_obj_check_type(root,&lv_label_class)&&!strcmp(lv_label_get_text(root),AETHER_SYM_BACK);
+    for(unsigned i=0;i<lv_obj_get_child_count(root);i++) count+=music_back_controls(lv_obj_get_child(root,i));
+    return count;
+}
+static int run_music_test(void)
+{
+    for(int i=0;i<2500&&!os_app_count();i++) {sim_tick();usleep(2000);}
+    harness_unlock();gallery_failures=0;
+    for(int wide=0;wide<2;wide++) {
+        os_app_home();os_ui_set_rotation_mode(wide?90:0);gallery_wait(100);os_app_open("music");
+        gallery_check("catalog worker publishes the opening folder",gallery_until("01 Folder",4000));
+        gallery_check("catalog has only the system Back",music_back_controls(lv_screen_active())==1);
+        lv_obj_t *list=music_catalog_list();
+        gallery_check("root catalog has a real scrollable list",list!=NULL);
+        if(list) {lv_obj_scroll_to_y(list,100000,LV_ANIM_OFF);gallery_wait(250);}
+        int32_t saved=list?lv_obj_get_scroll_y(list):0;
+        gallery_check("tap on a folder label enters that folder",gallery_pointer_label("Mezcla"));
+        gallery_check("mixed catalog loads track tags",gallery_until("Amber nights",4000));gallery_wait(500);
+        gallery_check("two songs in one folder have independent artwork",music_images(lv_screen_active(),80)==2);
+        gallery_check("missing title falls back to the filename",gallery_find_label(lv_screen_active(),"03-untagged.mp3")!=NULL);
+        gallery_shot(wide?"music-catalog-wide":"music-catalog");
+        gallery_check("nested folder opens by its label",gallery_pointer_label("Directos"));gallery_until("No audio",3000);
+        os_view_pop();gallery_check("native Back restores the parent folder",gallery_until("Amber nights",4000));
+        gallery_check("song label opens the full player",gallery_pointer_label("Amber nights"));
+        lv_obj_t *cover=images_until(LV_COLOR_FORMAT_ARGB8888,100,4000);
+        gallery_check("player draws the selected song's known cover",os_view_depth()==2 && music_cover_color(cover,false));
+        gallery_check("player has only the system Back",music_back_controls(lv_screen_active())==1);
+        gallery_check("player cover is native size",cover && lv_image_get_scale_x(cover)==256);
+        gallery_check("all player controls remain on screen",music_controls_fit(lv_screen_active()));
+        gallery_shot(wide?"music-player-wide":"music-player");
+        gallery_check("Queue button opens the next view",gallery_pointer_label("Queue"));
+        gallery_check("queue is on the view stack",os_view_depth()==3);
+        gallery_shot(wide?"music-queue-wide":"music-queue");
+        gallery_check("queue track tap changes the current song",gallery_pointer_label("Blue river"));
+        gallery_wait(400);cover=images_until(LV_COLOR_FORMAT_ARGB8888,100,3000);
+        gallery_check("queue selection returns to the player with its own artwork",os_view_depth()==2&&music_cover_color(cover,true));
+        os_ui_set_rotation_mode(wide?0:90);gallery_wait(500);cover=images_until(LV_COLOR_FORMAT_ARGB8888,100,3000);
+        gallery_check("rotation keeps a sharp visible cover",cover && lv_image_get_scale_x(cover)==256 && music_controls_fit(lv_screen_active()));
+        os_ui_set_rotation_mode(wide?90:0);gallery_wait(300);
+        os_view_pop();gallery_wait(100);
+        gallery_check("Back from player keeps the catalog and mini-player",os_view_depth()==1&&gallery_find_label(lv_screen_active(),"Amber nights")!=NULL&&music_images(lv_screen_active(),80)>=3);
+        gallery_shot(wide?"music-mini-wide":"music-mini");
+        gallery_check("mini-player title reopens the player",gallery_pointer_label("Blue river"));gallery_wait(200);
+        gallery_check("Stop is visible and stops playback",gallery_pointer_label("Stop"));gallery_wait(150);
+        gallery_check("Stop returns to the catalog and removes the mini-player",os_view_depth()==1&&music_images(lv_screen_active(),80)==2);
+        lv_obj_t *song=gallery_find_label(lv_screen_active(),"Amber nights");
+        if(song) {
+            lv_area_t area;lv_obj_get_coords(song,&area);
+            int x=(area.x1+area.x2)/2,y=(area.y1+area.y2)/2;
+            os_ui_sim_touch(x,y,true);gallery_wait(40);
+            for(int i=1;i<=12;i++){os_ui_sim_touch(x,y+200*i/12,true);gallery_wait(15);}
+            os_ui_sim_touch(x,y+200,false);gallery_wait(150);
+        }
+        gallery_check("a vertical drag in a short list cannot start a song",os_view_depth()==1);
+        gallery_check("WAV without APIC can play",gallery_pointer_label("04-no-cover.wav"));gallery_wait(300);
+        gallery_check("a folder cover is never inherited by a song",images_find(lv_screen_active(),LV_COLOR_FORMAT_ARGB8888,100)==NULL);
+        gallery_pointer_label("Stop");os_view_pop();gallery_wait(200);
+        gallery_check("Back restores the root folder's scroll position",gallery_until("Mezcla",3000));
+        lv_obj_t *root_folder=gallery_find_label(lv_screen_active(),"Mezcla");
+        if(root_folder) {for(int i=0;i<4;i++) root_folder=lv_obj_get_parent(root_folder);}
+        gallery_check("parent scroll is restored exactly",root_folder&&lv_obj_get_scroll_y(root_folder)==saved);
+        os_app_home();os_app_open("music");gallery_until("01 Folder",3000);gallery_pointer_label("00 Library");
+        gallery_check("large catalog finishes asynchronously",gallery_until("track-0000.wav",10000));
+        list=music_catalog_list();int before=gallery_object_count(lv_screen_active());
+        if(list) {lv_obj_scroll_to_y(list,4000/ (wide?2:1)*120,LV_ANIM_OFF);gallery_wait(400);}
+        gallery_check("5000 tracks mount bounded widget counts",before<600&&gallery_object_count(lv_screen_active())<600);
+        gallery_check("distant catalog entries are reachable",gallery_find_label(lv_screen_active(),"track-4000.wav")!=NULL);
+        gallery_shot(wide?"music-large-wide":"music-large");
+        os_app_home();os_app_open("music");os_app_home();gallery_wait(200);os_app_open("music");
+        gallery_check("late worker completion cannot replace a new screen",gallery_until("01 Folder",4000));
+        list=music_catalog_list();if(list){lv_obj_update_layout(list);lv_obj_scroll_to_y(list,100000,LV_ANIM_OFF);gallery_wait(200);}
+        gallery_check("long-title fixture folder opens after rapid reopen",gallery_pointer_label("Long titles"));
+        gallery_check("long-title folder publishes its track",gallery_until("A very long song",3000));
+        gallery_shot(wide?"music-long-catalog-wide":"music-long-catalog");
+        gallery_pointer_label("A very long song");gallery_wait(400);
+        lv_obj_t *long_title=gallery_find_label(lv_screen_active(),"A very long song");
+        gallery_check("long title stays inside its metadata area",long_title&&
+            lv_label_get_long_mode(long_title)==LV_LABEL_LONG_MODE_DOTS&&
+            lv_obj_get_width(long_title)<=lv_obj_get_content_width(lv_obj_get_parent(long_title))&&music_controls_fit(lv_screen_active()));
+        gallery_shot(wide?"music-long-player-wide":"music-long-player");
+        gallery_pointer_label(LV_SYMBOL_STOP);
+    }
+    int audit_before=s_audit_bad+s_theme_bad;
+    for(int language=0;language<OS_LANG_COUNT;language++) {
+        os_i18n_set_lang((os_lang_t)language);os_app_home();os_app_open("music");gallery_until("01 Folder",3000);
+        lv_obj_t *list=music_catalog_list();if(list){lv_obj_update_layout(list);lv_obj_scroll_to_y(list,100000,LV_ANIM_OFF);gallery_wait(200);}
+        gallery_pointer_label("Mezcla");gallery_until("Amber nights",3000);audit_all_layers("music",OS_LANG_LABELS[language]);
+        gallery_pointer_label("Amber nights");gallery_wait(200);audit_all_layers("music",OS_LANG_LABELS[language]);
+        gallery_pointer_label(LV_SYMBOL_LIST);gallery_wait(100);audit_all_layers("music",OS_LANG_LABELS[language]);
+        if(language==OS_LANG_ES) {
+            for(int wide=0;wide<2;wide++) {
+                os_ui_set_rotation_mode(wide?90:0);gallery_wait(250);
+                gallery_shot(wide?"music-queue-es-wide":"music-queue-es");
+            }
+            os_view_pop();
+            for(int wide=0;wide<2;wide++) {
+                os_ui_set_rotation_mode(wide?90:0);gallery_wait(350);
+                gallery_shot(wide?"music-player-es-wide":"music-player-es");
+            }
+            os_view_pop();
+            for(int wide=0;wide<2;wide++) {
+                os_ui_set_rotation_mode(wide?90:0);gallery_wait(250);
+                gallery_shot(wide?"music-mini-es-wide":"music-mini-es");
+            }
+            gallery_pointer_label("Amber nights");gallery_wait(100);gallery_pointer_label(LV_SYMBOL_STOP);
+            for(int wide=0;wide<2;wide++) {
+                os_ui_set_rotation_mode(wide?90:0);gallery_wait(250);
+                gallery_shot(wide?"music-catalog-es-wide":"music-catalog-es");
+            }
+        } else {os_view_pop();gallery_pointer_label(LV_SYMBOL_STOP);}
+    }
+    gallery_check("catalog/player/queue support all six language fonts",s_audit_bad+s_theme_bad==audit_before);
+    os_app_home();printf("Music: %d failure(s)\n",gallery_failures);return gallery_failures?1:0;
+}

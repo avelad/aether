@@ -70,6 +70,8 @@ typedef struct {
     uint32_t id3_skip;   /* bytes of ID3v2 to skip before the first frame */
     uint32_t art_off;    /* file offset of embedded APIC image data (0 = none) */
     uint32_t art_len;
+    long file_size;
+    time_t mtime;
     uint8_t  art_type;   /* APIC picture type; 3 = front cover */
 } track_t;
 
@@ -80,12 +82,11 @@ typedef struct {
 } entry_t;
 
 static char     s_dir[PATHBUF] = ROOT_DIR;  /* folder being browsed */
-static const char *s_start_dir = ROOT_DIR;  /* Back exits at the opening folder */
 static bool     s_fresh_open = true;        /* opening the app, not returning to it */
 static entry_t *s_entries;                  /* grown on demand, no ceiling */
-static int      s_ecount, s_ecap;
+static int      s_ecount;
 static track_t *s_tracks;                   /* audio in the browsed folder */
-static int      s_count, s_tcap;
+static int      s_count;
 
 /* The player owns a snapshot so browsing away can't move the ground under it.
  * The audio task and the UI both read it, so it is mutex-guarded: the browser
@@ -93,34 +94,11 @@ static int      s_count, s_tcap;
 static char             s_pl_dir[PATHBUF];
 static track_t         *s_pl;
 static int              s_pl_count;
+static unsigned         s_pl_generation;
 static SemaphoreHandle_t s_pl_lock;
 
 static void pl_lock(void)   { if (s_pl_lock) xSemaphoreTake(s_pl_lock, portMAX_DELAY); }
 static void pl_unlock(void) { if (s_pl_lock) xSemaphoreGive(s_pl_lock); }
-
-static entry_t *entry_push(void)
-{
-    if (s_ecount == s_ecap) {
-        int cap = s_ecap ? s_ecap * 2 : 64;
-        entry_t *n = realloc(s_entries, (size_t)cap * sizeof(entry_t));
-        if (!n) return NULL;
-        s_entries = n;
-        s_ecap = cap;
-    }
-    return &s_entries[s_ecount++];
-}
-
-static track_t *track_push(void)
-{
-    if (s_count == s_tcap) {
-        int cap = s_tcap ? s_tcap * 2 : 32;
-        track_t *n = realloc(s_tracks, (size_t)cap * sizeof(track_t));
-        if (!n) return NULL;
-        s_tracks = n;
-        s_tcap = cap;
-    }
-    return &s_tracks[s_count++];
-}
 
 static const char *disp_title(const track_t *t)
 {
@@ -415,59 +393,124 @@ static void memo_put(const os_dir_entry_t *de, const track_t *t)
     s_memo[slot].t = *t;
 }
 
+typedef struct {
+    entry_t *entries;
+    track_t *tracks;
+    int count, capacity, tracks_n, tracks_cap;
+    char path[PATHBUF];
+    const char *start;
+    unsigned epoch;
+    bool failed;
+} catalog_t;
+
+static SemaphoreHandle_t s_scan_lock, s_scan_wake;
+static TaskHandle_t s_scan_task;
+static catalog_t *s_scan_result;
+static char s_scan_path[PATHBUF];
+static unsigned s_scan_epoch, s_scan_error;
+static bool s_scan_fresh;
+
+static void catalog_free(catalog_t *c)
+{
+    if (!c) return;
+    free(c->entries); free(c->tracks); free(c);
+}
+
 static void take_entry(const os_dir_entry_t *de, void *user)
 {
-    (void)user;
-    if (de->isdir) {
-        entry_t *en = entry_push();
-        if (!en) return;
-        strlcpy(en->name, de->name, NAME_LEN);
-        en->isdir = true;
-        en->track = -1;
-        return;
-    }
-
-    /* Audio only, and a parallel track table with the ID3 tags read out of it.
-     * That second table is why this app keeps its own callback rather than
-     * sharing one: Gallery and Files have nothing like it. */
+    catalog_t *c = user;
+    xSemaphoreTake(s_scan_lock, portMAX_DELAY);
+    bool stale = c->epoch != s_scan_epoch;
+    xSemaphoreGive(s_scan_lock);
+    if (stale || c->failed) return;
     bool mp3 = os_dirwalk_ext_is(de->name, ".mp3");
-    if (!mp3 && !os_dirwalk_ext_is(de->name, ".wav")) return;
-
-    track_t *t = track_push();
-    if (!t) return;
-    if (!memo_get(de, t)) {
-        memset(t, 0, sizeof(*t));
-        strlcpy(t->file, de->name, NAME_LEN);
-        t->is_mp3 = mp3;
-        if (mp3) {
-            /* de->path is the join the walker already built and bounded. */
-            FILE *f = fopen(de->path, "rb");
-            if (f) { id3_read(f, t); fclose(f); }
-        }
-        memo_put(de, t);
+    if (!de->isdir && !mp3 && !os_dirwalk_ext_is(de->name, ".wav")) return;
+    if (c->count == c->capacity) {
+        int cap = c->capacity ? c->capacity * 2 : 64;
+        entry_t *p = heap_caps_realloc(c->entries, (size_t)cap * sizeof *p, MALLOC_CAP_SPIRAM);
+        if (!p) { c->failed = true; return; }
+        c->entries = p; c->capacity = cap;
     }
-    entry_t *en = entry_push();
-    if (!en) return;
-    strlcpy(en->name, de->name, NAME_LEN);
-    en->isdir = false;
-    en->track = s_count - 1;
+    int ti = -1;
+    if (!de->isdir) {
+        if (c->tracks_n == c->tracks_cap) {
+            int cap = c->tracks_cap ? c->tracks_cap * 2 : 32;
+            track_t *p = heap_caps_realloc(c->tracks, (size_t)cap * sizeof *p, MALLOC_CAP_SPIRAM);
+            if (!p) { c->failed = true; return; }
+            c->tracks = p; c->tracks_cap = cap;
+        }
+        ti = c->tracks_n++;
+        track_t *t = &c->tracks[ti];
+        if (!memo_get(de, t)) {
+            memset(t, 0, sizeof *t);
+            strlcpy(t->file, de->name, sizeof t->file);
+            t->is_mp3 = mp3;
+            t->file_size = de->size; t->mtime = de->mtime;
+            if (mp3) {
+                FILE *f = fopen(de->path, "rb");
+                if (f) { id3_read(f, t); fclose(f); }
+            }
+            memo_put(de, t);
+        }
+    }
+    entry_t *e = &c->entries[c->count++];
+    strlcpy(e->name, de->name, sizeof e->name);
+    e->isdir = de->isdir; e->track = ti;
+}
+
+/* One owner does all directory/stat/tag I/O. Only complete snapshots cross
+ * into LVGL; closing or changing folders invalidates an outstanding epoch. */
+static void catalog_worker(void *arg)
+{
+    (void)arg;
+    unsigned processed_epoch = 0;
+    for (;;) {
+        xSemaphoreTake(s_scan_wake, portMAX_DELAY);
+        catalog_t *c = calloc(1, sizeof *c);
+        if (!c) {
+            xSemaphoreTake(s_scan_lock, portMAX_DELAY);
+            s_scan_error = s_scan_epoch;
+            xSemaphoreGive(s_scan_lock);
+            continue;
+        }
+        xSemaphoreTake(s_scan_lock, portMAX_DELAY);
+        c->epoch = s_scan_epoch;
+        /* A request can arrive between taking the wake and copying the job.
+         * Do not publish that same snapshot again from its remaining wake:
+         * a duplicate completion would reset a viewport already being used. */
+        if (c->epoch == processed_epoch) {
+            xSemaphoreGive(s_scan_lock);
+            catalog_free(c);
+            continue;
+        }
+        processed_epoch = c->epoch;
+        strlcpy(c->path, s_scan_path, sizeof c->path);
+        bool fresh = s_scan_fresh;
+        xSemaphoreGive(s_scan_lock);
+        if (fresh) {
+            struct stat st;
+            c->start = stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode) ? MUSIC_DIR : ROOT_DIR;
+            strlcpy(c->path, c->start, sizeof c->path);
+        }
+        if (!board_sd_mounted() || os_dirwalk(c->path, take_entry, c) < 0) c->failed = true;
+        xSemaphoreTake(s_scan_lock, portMAX_DELAY);
+        if (c->epoch == s_scan_epoch) {
+            catalog_free(s_scan_result); s_scan_result = c; c = NULL;
+        }
+        xSemaphoreGive(s_scan_lock);
+        catalog_free(c);
+    }
 }
 
 static void scan_dir(void)
 {
-    s_count = 0;
-    s_ecount = 0;
-    if (!board_sd_mounted()) return;
-    os_dirwalk(s_dir, take_entry, NULL);
-}
-
-/* Start in /sdcard/Music when it exists. */
-static void scan_start_dir(void)
-{
-    struct stat st;
-    s_start_dir = (stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode)) ? MUSIC_DIR : ROOT_DIR;
-    strlcpy(s_dir, s_start_dir, sizeof(s_dir));
-    scan_dir();
+    xSemaphoreTake(s_scan_lock, portMAX_DELAY);
+    ++s_scan_epoch;
+    strlcpy(s_scan_path, s_dir, sizeof s_scan_path);
+    s_scan_fresh = s_fresh_open;
+    catalog_free(s_scan_result); s_scan_result = NULL;
+    xSemaphoreGive(s_scan_lock);
+    xSemaphoreGive(s_scan_wake);
 }
 
 /* ================= WAV ================= */
@@ -1054,11 +1097,12 @@ static void play_task(void *arg)
 static void player_adopt_folder(void)
 {
     pl_lock();
-    track_t *n = realloc(s_pl, (size_t)(s_count > 0 ? s_count : 1) * sizeof(track_t));
+    track_t *n = heap_caps_realloc(s_pl, (size_t)(s_count > 0 ? s_count : 1) * sizeof(track_t), MALLOC_CAP_SPIRAM);
     if (n) {
         s_pl = n;
         for (int i = 0; i < s_count; i++) s_pl[i] = s_tracks[i];
         s_pl_count = s_count;
+        ++s_pl_generation;
         strlcpy(s_pl_dir, s_dir, sizeof(s_pl_dir));
         s_index = 0;
         rebuild_order(-1);
@@ -1104,1016 +1148,4 @@ static void player_start(int track)
         if (s_order[i] == track) { player_start_pos(i); return; }
 }
 
-static void set_enabled(lv_obj_t *b, bool on);
-static void queue_cb(lv_event_t *e);
-
-/* ================= queue ================= */
-
-static lv_obj_t *s_qlist;
-
-static void qrow_cb(lv_event_t *e)
-{
-    if (os_list_click_blocked(s_qlist, e)) return;
-    player_start_pos((int)(intptr_t)lv_event_get_user_data(e));
-    os_view_pop();                 /* back to the track you just chose */
-}
-
-/* One row of the queue. `pos` is a position in the play order, so with shuffle
- * on this lists the deck rather than the folder -- what will actually happen,
- * not what the card happens to contain. */
-static void queue_row(lv_obj_t *parent, int pos, bool playing)
-{
-    int ti = track_at(pos);
-    if (ti < 0) return;
-    const track_t *tr = &s_pl[ti];
-
-    lv_obj_t *row = lv_button_create(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_style_bg_color(row, lv_color_hex(playing ? 0x161b22 : 0x0d1117),
-                              LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    if (playing) {
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 3, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(0x1f6feb), LV_PART_MAIN);
-    } else {
-        lv_obj_add_event_cb(row, qrow_cb, LV_EVENT_CLICKED, (void *)(intptr_t)pos);
-    }
-
-    lv_obj_t *ic = lv_label_create(row);
-    lv_label_set_text(ic, playing ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_AUDIO);
-    lv_obj_set_style_text_color(ic, lv_color_hex(playing ? 0x1f6feb : 0x4c8dff),
-                                LV_PART_MAIN);
-
-    lv_obj_t *col = lv_obj_create(row);
-    lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(col, 1);
-    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(col, false);
-    /* Same trap as the library rows: a clickable box over the button eats the
-     * press, and the only live strip would be the icon at the left edge. */
-    lv_obj_set_clickable(col, false);
-
-    lv_obj_t *nm = lv_label_create(col);
-    lv_label_set_text(nm, disp_title(tr));
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(nm, LV_PCT(100));
-    lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    lv_obj_t *ar = lv_label_create(col);
-    lv_label_set_text(ar, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
-    lv_obj_set_style_text_font(ar, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_label_set_long_mode(ar, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(ar, LV_PCT(100));
-    lv_obj_set_style_text_color(ar, lv_color_hex(0x8b949e), LV_PART_MAIN);
-}
-
-/* os_list counts from zero; the queue starts one past whatever is playing. */
-static void queue_build_row(lv_obj_t *parent, int i, void *user)
-{
-    (void)user;
-    queue_row(parent, s_index + 1 + i, false);
-}
-
-static lv_obj_t *section(lv_obj_t *parent, const char *text)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x6e7681), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(l, 10, LV_PART_MAIN);
-    return l;
-}
-
-static void queue_view(lv_obj_t *root)
-{
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 6, LV_PART_MAIN);
-
-    pl_lock();
-    section(root, T(M_NOWPLAYING));
-    queue_row(root, s_index, true);
-
-    int left = s_order_n - s_index - 1;
-    if (left < 0) left = 0;
-
-    /* "Siguientes" on the left, how many on the right. */
-    lv_obj_t *hdr = lv_obj_create(root);
-    lv_obj_set_width(hdr, LV_PCT(100));
-    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(hdr, 14, LV_PART_MAIN);
-    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(hdr, false);
-    lv_obj_set_clickable(hdr, false);
-    lv_obj_t *hl = lv_label_create(hdr);
-    lv_label_set_text(hl, T(M_UPNEXT));
-    lv_obj_set_style_text_color(hl, lv_color_hex(0x6e7681), LV_PART_MAIN);
-    lv_obj_t *hn = lv_label_create(hdr);
-    lv_label_set_text_fmt(hn, T(M_NTRACKS), left);
-    lv_obj_set_style_text_color(hn, lv_color_hex(0x484f58), LV_PART_MAIN);
-
-    s_qlist = os_list_create(root);
-    os_list_set_virtual(s_qlist, OS_ROW_MIN);
-    os_list_set(s_qlist, left, queue_build_row, NULL);
-    pl_unlock();
-}
-
-static void queue_destroy(void) { s_qlist = NULL; }
-
-static void queue_cb(lv_event_t *e)
-{
-    (void)e;
-    static os_view_t v;
-    v.on_create = queue_view;
-    v.on_destroy = queue_destroy;
-    os_view_push(&v);
-}
-
-/* ================= now playing ================= */
-
-/* The cover fills the width it is given. It used to be a fixed 140 px box in
- * the middle of a 540 px screen -- a stamp floating in empty space, with the
- * art the smallest thing on a screen that exists to show it.
- *
- * ART_MIN only guards the degenerate case: a window so short that a square the
- * width of the screen would push the transport off the bottom. */
-#define ART_MIN 120
-#define ART_MAX (512 * 1024)
-
-/* What the rest of the portrait column needs below the cover: three lines of
- * metadata, the format line, the progress bar with its two times, and the
- * transport row. Measured against the real font, with room to breathe. */
-#define BELOW_ART 300
-
-static uint8_t       *s_art_buf;
-static lv_image_dsc_t s_art_dsc;
-static int            s_art_shown = -1;
-
-static lv_obj_t   *s_art_img;
-static lv_obj_t   *s_art_note;
-static lv_obj_t   *s_art_box;      /* the square the cover is drawn into */
-static lv_obj_t   *s_info;         /* everything that is not the cover */
-static lv_obj_t   *s_fmt_lbl;
-static lv_obj_t   *s_prevbtn, *s_nextbtn, *s_shufbtn, *s_repbtn;
-static int32_t     s_art_side;     /* current side length, set by relayout() */
-/* The stack depth now-playing sits at. Its timer keeps running while the queue
- * is pushed on top, and without this the rename below would retitle the queue. */
-static int         s_np_depth;
-static lv_obj_t   *s_title;
-static lv_obj_t   *s_artist;
-static lv_obj_t   *s_album;
-static lv_obj_t   *s_bar;
-static lv_obj_t   *s_elapsed;
-static lv_obj_t   *s_total;
-static lv_obj_t   *s_playbtn;
-static lv_timer_t *s_ui_timer;
-
-static uint32_t s_art_request;
-static lv_timer_t *s_art_resize;
-static void refresh_art(void);
-
-static void free_art(void)
-{
-    image_decode_cancel(s_art_request);s_art_request=0;
-    if(s_art_img) {lv_image_set_src(s_art_img,NULL);lv_obj_set_hidden(s_art_img,true);}
-    lv_image_cache_drop(&s_art_dsc);
-    free(s_art_buf);s_art_buf=NULL;memset(&s_art_dsc,0,sizeof s_art_dsc);
-}
-
-static const char *const ART_NAMES[]={
-    "cover.jpg","folder.jpg","album.jpg","front.jpg","cover.jpeg",
-    "Cover.jpg","Folder.jpg","AlbumArt.jpg","cover.png","folder.png",
-};
-
-static void art_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
-{
-    (void)user;
-    if(request!=s_art_request || !s_art_img) return;
-    s_art_request=0;
-    if(!bitmap->pixels) return;
-    s_art_buf=bitmap->pixels;
-    s_art_dsc.header.magic=LV_IMAGE_HEADER_MAGIC;
-    s_art_dsc.header.cf=bitmap->format==IMAGE_DECODE_RGB565?LV_COLOR_FORMAT_RGB565:LV_COLOR_FORMAT_ARGB8888;
-    s_art_dsc.header.w=bitmap->width;s_art_dsc.header.h=bitmap->height;
-    s_art_dsc.header.stride=bitmap->stride;s_art_dsc.data=s_art_buf;s_art_dsc.data_size=bitmap->bytes;
-    memset(bitmap,0,sizeof *bitmap);
-    lv_image_set_scale(s_art_img,256);lv_image_set_src(s_art_img,&s_art_dsc);lv_obj_center(s_art_img);
-    lv_obj_set_hidden(s_art_img,false);lv_obj_set_hidden(s_art_note,true);
-}
-
-static image_file_options_t art_options(void)
-{
-    return (image_file_options_t){.encoded_limit=ART_MAX,.png_format=IMAGE_DECODE_ARGB8888,
-        .fit_width=(uint32_t)s_art_side,.fit_height=(uint32_t)s_art_side,.upscale=true};
-}
-
-static bool load_art(const track_t *track)
-{
-    if(track->is_mp3&&track->art_len&&track->art_len<=ART_MAX) {
-        char path[PATHBUF+NAME_LEN];snprintf(path,sizeof path,"%s/%s",s_pl_dir,track->file);
-        image_file_options_t options=art_options();options.offset=track->art_off;options.length=track->art_len;
-        s_art_request=image_decode_submit(path,&options,art_ready,NULL);
-        return s_art_request!=0;
-    }
-    image_file_options_t options=art_options();
-    options.alternate_names=ART_NAMES;options.alternate_count=sizeof ART_NAMES/sizeof ART_NAMES[0];
-    s_art_request=image_decode_submit(s_pl_dir,&options,art_ready,NULL);
-    return s_art_request!=0;
-}
-
-/* THE TRACK CAN CHANGE WITH NOBODY WATCHING.
- *
- * publish_np() was called from every transition a person starts, and from none
- * that the player makes on its own: when a track ended, play_task advanced the
- * index and said nothing. It cannot say anything -- it is not the LVGL task and
- * os_nowplaying draws. So the shade, the control centre and the lock screen
- * kept naming the previous song until something was tapped, which is most
- * visible coming back from sleep because that is when the change is least
- * likely to have been seen.
- *
- * The task raises a flag; a timer that lives as long as playback, rather than
- * as long as the now-playing view, lowers it on the right thread. */
-static volatile bool s_np_dirty;
-static lv_timer_t   *s_np_timer;
-
-static void mmss(uint32_t sec, char *out, size_t n)
-{
-    snprintf(out, n, "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
-}
-
-/* Keep the fitted cover centered; new pixels are requested after a resize. */
-static void fit_art(void)
-{
-    if(s_art_img) {lv_image_set_scale(s_art_img,256);lv_obj_center(s_art_img);}
-}
-
-static void art_resize_later(lv_timer_t *timer)
-{
-    (void)timer;s_art_resize=NULL;s_art_shown=-1;refresh_art();
-}
-
-/* The cover takes every pixel it can, and which dimension binds depends on how
- * the device is being held.
- *
- * Upright, the width binds: a square as wide as the screen still leaves room
- * underneath for everything else. On its side there is no height to spare, so
- * the cover is bounded by that instead and the rest moves alongside it. Driven
- * off LV_EVENT_SIZE_CHANGED rather than computed once, because rotation is a
- * resize and a layout decided at build time would be wrong the moment the
- * device turned. */
-static void relayout(lv_obj_t *root)
-{
-    if (!root || !s_art_box || !s_info) return;
-    lv_obj_update_layout(root);
-    int32_t cw = lv_obj_get_content_width(root);
-    int32_t ch = lv_obj_get_content_height(root);
-    if (cw <= 0 || ch <= 0) return;
-
-    bool wide = cw > ch;
-    int32_t side;
-    if (wide) {
-        side = ch;
-        /* Never more than half the width: past that the metadata column gets
-         * too narrow to read a long title in. */
-        if (side > cw / 2) side = cw / 2;
-        lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-    } else {
-        side = cw;
-        if (side > ch - BELOW_ART) side = ch - BELOW_ART;
-        lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-    }
-    if (side < ART_MIN) side = ART_MIN;
-
-    if (side != s_art_side) {
-        s_art_side = side;
-        lv_obj_set_size(s_art_box, side, side);
-        fit_art();
-        if(!s_art_resize) {s_art_resize=lv_timer_create(art_resize_later,0,NULL);lv_timer_set_repeat_count(s_art_resize,1);}
-    }
-    lv_obj_set_width(s_info, wide ? LV_SIZE_CONTENT : LV_PCT(100));
-    /* Grows either way: across in a row, down in a column. A square cover
-     * capped by the width of a 540x1168 screen cannot fill it, and the slack
-     * has to go somewhere -- centred in the space under the cover, rather than
-     * left as a dead band along the bottom. */
-    lv_obj_set_flex_grow(s_info, 1);
-    lv_obj_set_height(s_info, wide ? LV_SIZE_CONTENT : LV_PCT(100));
-}
-
-static void root_resized_cb(lv_event_t *e)
-{
-    relayout(lv_event_get_target(e));
-}
-
-static void refresh_art(void)
-{
-    if (!s_art_img || s_art_shown == s_index) return;
-    s_art_shown = s_index;
-
-    pl_lock();
-    int ti = cur_track();
-    bool have = (ti >= 0);
-    track_t cur;
-    if (have) cur = s_pl[ti];
-    pl_unlock();
-
-    free_art();
-    lv_obj_set_hidden(s_art_note,false);
-    if(have && s_art_side>0) load_art(&cur);
-}
-
-/* Write only when it changed.
- *
- * lv_label_set_text() copies into the label's own heap allocation every time,
- * so a 2 Hz timer rewriting a title that changes once a song is a steady churn
- * of malloc/free for nothing -- and on a device with no MMU that is
- * fragmentation, not just waste. The format label two lines below already
- * guarded itself this way; the rest did not. */
-static void set_text_if(lv_obj_t *lbl, const char *txt)
-{
-    if (lbl == NULL || txt == NULL) return;
-    const char *cur = lv_label_get_text(lbl);
-    if (cur != NULL && strcmp(cur, txt) == 0) return;
-    lv_label_set_text(lbl, txt);
-}
-
-static void ui_tick(lv_timer_t *t)
-{
-    (void)t;
-    if (!s_title || s_pl_count == 0) return;
-    refresh_art();
-    if (s_fmt_lbl && strcmp(lv_label_get_text(s_fmt_lbl), s_fmt) != 0)
-        lv_label_set_text(s_fmt_lbl, s_fmt);
-    pl_lock();
-    int ti = cur_track();
-    if (ti < 0) { pl_unlock(); return; }
-    track_t copy = s_pl[ti];
-    pl_unlock();
-    const track_t *tr = &copy;
-    set_text_if(s_title, disp_title(tr));
-    /* The nav bar names the track, so it has to follow the track -- but only
-     * while this screen is the one on top. */
-    if (os_view_depth() == s_np_depth)    set_text_if(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
-    set_text_if(s_album, tr->album);
-
-    char b[16];
-    mmss(s_pos_sec, b, sizeof(b));
-    set_text_if(s_elapsed, b);
-    mmss(s_dur_sec, b, sizeof(b));
-    set_text_if(s_total, b);
-    /* Never while a finger is on it: the clock and the hand would fight, and
-     * the hand would lose twice a second. */
-    if (!lv_obj_has_state(s_bar, LV_STATE_PRESSED)) {
-        int32_t v = s_dur_sec ? (int32_t)(((uint64_t)s_pos_sec * 1000) / s_dur_sec) : 0;
-        lv_slider_set_value(s_bar, v, LV_ANIM_OFF);
-    }
-    set_text_if(lv_obj_get_child(s_playbtn, 0),
-                s_state == PL_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
-
-    /* A step that leads nowhere is switched off rather than left to be pressed
-     * for nothing: with repeat off, back on the first track and forward on the
-     * last have no destination. */
-    set_enabled(s_prevbtn, can_step(-1));
-    set_enabled(s_nextbtn, can_step(+1));
-
-    lv_obj_set_style_bg_color(s_shufbtn,
-                              lv_color_hex(s_shuffle ? 0x1f6feb : 0x0d1117), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_repbtn,
-                              lv_color_hex(s_repeat != REP_OFF ? 0x1f6feb : 0x0d1117),
-                              LV_PART_MAIN);
-    /* FontAwesome has no repeat-one glyph, so the count is spelled out beside
-     * the loop rather than mimed with an icon that does not exist. It fits
-     * because round_btn() takes the theme's button padding off -- see there. */
-    lv_label_set_text(lv_obj_get_child(s_repbtn, 0),
-                      s_repeat == REP_ONE ? LV_SYMBOL_LOOP "1" : LV_SYMBOL_LOOP);
-}
-
-/* THE ONE PLACE THAT TELLS THE REST OF THE OS WHAT IS PLAYING.
- *
- * Called after every transition rather than at each of them, so a new state
- * cannot be added without the control centre learning about it. */
-static void publish_np(void)
-{
-    pl_lock();
-    const int ti = cur_track();
-    const bool have = (ti >= 0) && (s_state != PL_STOPPED);
-    track_t cur;
-    if (have) cur = s_pl[ti];
-    const bool playing = (s_state == PL_PLAYING);
-    pl_unlock();
-
-    if (have) os_nowplaying_set(disp_title(&cur), cur.artist, playing);
-    else      os_nowplaying_clear();
-}
-
-static void now_playing(lv_obj_t *root);
-static void now_playing_destroy(void);
-
-/* WHAT THE SHARED BAR DOES WHEN IT IS TOUCHED, from wherever it is drawn.
- *
- * From Music's own list this is a view push and nothing more. From the control
- * centre the app is not even open, so it is opened first -- os_app_open()
- * clears the view stack and builds the list, and the now-playing view then
- * goes on top of it, which leaves Back working the way it does everywhere
- * else. */
-static void np_push(void);
-
-static void np_open_cb(void)
-{
-    os_app_open("music");
-    np_push();
-}
-
-static void np_toggle_cb(void)
-{
-    if (s_task == NULL) player_start(s_index);
-    else s_state = (s_state == PL_PLAYING) ? PL_PAUSED : PL_PLAYING;
-    publish_np();
-}
-
-static void np_push(void)
-{
-    pl_lock();
-    const int ti = cur_track();
-    pl_unlock();
-    if (ti < 0) return;
-    static os_view_t v;
-    v.on_create = now_playing;
-    v.on_destroy = now_playing_destroy;
-    os_view_push(&v);
-}
-
-static void stop_cb(lv_event_t *e)
-{
-    (void)e;
-    s_stop_req = true;
-    s_state = PL_STOPPED;
-    publish_np();
-    /* Back to the list: the screen this button is on is about a track that is
-     * no longer playing, and leaving somebody looking at it would be the same
-     * confusion the bar below is meant to remove. */
-    os_view_pop();
-}
-
-static void playpause_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_task == NULL) player_start(s_index);
-    else s_state = (s_state == PL_PLAYING) ? PL_PAUSED : PL_PLAYING;
-    publish_np();
-}
-/* Stepping wraps when the whole list repeats, and refuses at the ends when it
- * does not -- the same rule can_step() uses to grey the buttons out, so what
- * they look like and what they do cannot drift apart. */
-static void step(int dir)
-{
-    if (!can_step(dir)) return;
-    int to = s_index + dir;
-    if (to < 0) to = s_order_n - 1;
-    else if (to >= s_order_n) to = 0;
-    player_start_pos(to);
-}
-
-/* Stepping from a bar somewhere else in the OS -- the control centre, the lock
- * screen. Same can_step() gate as the buttons in this app, so a bar cannot
- * walk off the end of a playlist that the app itself refuses to. */
-static void np_prev_cb(void) { step(-1); }
-static void np_next_cb(void) { step(1); }
-
-/* Swiping the bar aside and tapping the trash means STOP -- not pause. The
- * same request the app's own stop button makes, so there is one way to end
- * playback and it behaves identically wherever it is asked for. */
-static void np_stop_cb(void)
-{
-    s_stop_req = true;
-    s_state = PL_STOPPED;
-    publish_np();
-}
-
-static void prev_cb(lv_event_t *e) { (void)e; step(-1); }
-static void next_cb(lv_event_t *e) { (void)e; step(+1); }
-
-static void seek_by(int delta)
-{
-    if (s_task == NULL || s_dur_sec == 0) return;
-    long to = (long)s_pos_sec + delta;
-    if (to < 0) to = 0;
-    if (to > (long)s_dur_sec - 1) to = (long)s_dur_sec - 1;
-    s_seek_req = (int)to;
-}
-
-static void back10_cb(lv_event_t *e)  { (void)e; seek_by(-10); }
-static void fwd30_cb(lv_event_t *e)   { (void)e; seek_by(+30); }
-
-static void bar_cb(lv_event_t *e)
-{
-    if (s_dur_sec == 0) return;
-    int32_t v = lv_slider_get_value(lv_event_get_target(e));
-    s_seek_req = (int)(((int64_t)v * s_dur_sec) / 1000);
-}
-
-static void shuffle_cb(lv_event_t *e)
-{
-    (void)e;
-    s_shuffle = !s_shuffle;
-    pl_lock();
-    rebuild_order(cur_track());     /* keep playing what is playing */
-    pl_unlock();
-}
-
-static void repeat_cb(lv_event_t *e)
-{
-    (void)e;
-    s_repeat = (s_repeat == REP_OFF) ? REP_ALL : (s_repeat == REP_ALL) ? REP_ONE : REP_OFF;
-}
-
-/* Off means off: not only grey but unclickable, so a button that cannot lead
- * anywhere does not swallow a press and look broken. */
-static void set_enabled(lv_obj_t *b, bool on)
-{
-    if (!b) return;
-    if (on) {
-        lv_obj_set_clickable(b, true);
-        lv_obj_set_style_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    } else {
-        lv_obj_set_clickable(b, false);
-        lv_obj_set_style_opa(b, LV_OPA_40, LV_PART_MAIN);
-    }
-}
-
-static lv_obj_t *round_btn(lv_obj_t *row, const char *sym, int size, uint32_t bg,
-                           lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(row);
-    lv_obj_set_size(b, size, size);
-    os_touch_reach(b, size, size);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    /* NO PADDING, WHICH IS WHY REPEAT-ONE FITS. The theme gives a button a
-     * default inset, and inside a fixed-size circle that inset is the whole
-     * budget: "loop" alone cleared it and "loop 1" did not, so the label spilled
-     * out of both sides of the blue disc with the digit clipped against the
-     * edge. Nothing here is a text button with a background to breathe against
-     * -- every one of them is a glyph in the middle of a circle, and the circle
-     * IS the padding. */
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, sym);
-    lv_obj_center(l);
-    return b;
-}
-
-static lv_obj_t *meta_label(lv_obj_t *root, uint32_t color)
-{
-    lv_obj_t *l = lv_label_create(root);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
-    return l;
-}
-
-static void now_playing(lv_obj_t *root)
-{
-    /* Flow and alignment are set by relayout(); this is only the padding that
-     * holds either arrangement off the edges. */
-    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(root, 16, LV_PART_MAIN);
-    lv_obj_add_event_cb(root, root_resized_cb, LV_EVENT_SIZE_CHANGED, NULL);
-
-    s_art_box = lv_obj_create(root);
-    s_art_side = 0;
-    lv_obj_set_size(s_art_box, ART_MIN, ART_MIN);      /* relayout() sizes it */
-    lv_obj_set_style_radius(s_art_box, 18, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_art_box, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_art_box, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_art_box, 0, LV_PART_MAIN);
-    lv_obj_set_style_clip_corner(s_art_box, true, LV_PART_MAIN);
-    lv_obj_set_scrollable(s_art_box, false);
-    lv_obj_set_clickable(s_art_box, false);
-
-    s_art_note = lv_label_create(s_art_box);
-    lv_label_set_text(s_art_note, LV_SYMBOL_AUDIO);
-    lv_obj_set_style_text_color(s_art_note, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_center(s_art_note);
-
-    s_art_img = lv_image_create(s_art_box);   /* ID3 cover, or one in the folder */
-    lv_obj_center(s_art_img);
-    lv_obj_set_hidden(s_art_img, true);
-    s_art_shown = -1;
-
-    /* Everything that is not the cover, so the two can sit in a column upright
-     * and a row on the side without any of this being rebuilt. */
-    s_info = lv_obj_create(root);
-    lv_obj_set_height(s_info, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(s_info, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_info, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_info, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_info, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(s_info, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(s_info, false);
-    lv_obj_set_clickable(s_info, false);
-
-    s_title  = meta_label(s_info, 0xffffff);
-    /* THE TEXT FACE, NOT THE DISPLAY ONE. A song title is text -- it is exactly
-     * the case the display faces were not drawn for, and their glyph set was
-     * chosen for numbers and cardinals. Same Roboto at the same size, so this
-     * costs nothing and gains every accented character. */
-    lv_obj_set_style_text_font(s_title, &aether_font_20, LV_PART_MAIN);
-    s_artist = meta_label(s_info, 0x9aa4b2);
-    s_album  = meta_label(s_info, 0x6e7681);
-
-    /* Codec, rate and depth. Real numbers off the decoder, not the file name. */
-    s_fmt_lbl = meta_label(s_info, 0x484f58);
-
-    lv_obj_t *prog = lv_obj_create(s_info);
-    lv_obj_set_width(prog, LV_PCT(100));
-    lv_obj_set_height(prog, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(prog, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(prog, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(prog, 0, LV_PART_MAIN);
-    /* A 6 px track with 7 px knob padding protrudes 10 px at each
-     * endpoint and 7 px vertically; pressing adds another 3 px. */
-    lv_obj_set_style_pad_hor(prog, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(prog, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(prog, 10, LV_PART_MAIN);
-    lv_obj_set_flex_flow(prog, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(prog, false);
-    lv_obj_set_clickable(prog, false);
-
-    /* A slider, not a bar: the same shape, but it can be dragged. */
-    s_bar = lv_slider_create(prog);
-    lv_slider_set_range(s_bar, 0, 1000);
-    lv_obj_add_event_cb(s_bar, bar_cb, LV_EVENT_RELEASED, NULL);
-    lv_obj_set_width(s_bar, LV_PCT(100));
-    lv_obj_set_height(s_bar, 6);
-    lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x1f6feb), LV_PART_KNOB);
-    lv_obj_set_style_pad_all(s_bar, 7, LV_PART_KNOB);   /* a thumb-sized target */
-    /* A drag along the bar IS a horizontal swipe, and a horizontal swipe is how
-     * you go back -- so without this, scrubbing closed the screen instead of
-     * seeking. Same trap os_swipe documents for its front panel and Maps hit
-     * when panning. */
-    lv_obj_set_gesture_bubble(s_bar, false);
-    /* AND THE FLAG ON THE BAR ALONE WAS NOT ENOUGH, because the finger does
-     * not always land ON the bar: it is 6 px tall, and a press a few pixels
-     * off lands on the container behind it, whose gesture still bubbles all
-     * the way to the screen -- and out of the screen. So the container is
-     * silenced too, and the bar is given a target a thumb can actually hit;
-     * scrubbing a six-pixel line was never going to work anyway. */
-    lv_obj_set_gesture_bubble(prog, false);
-    os_touch_reach(s_bar, 200, 6);
-    /* The unplayed part has to be visible, or the bar reads as a short blue
-     * line floating in the dark rather than as progress through a track. */
-    lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x30363d), LV_PART_MAIN);
-    /* The colour alone did nothing: the theme leaves the bar's MAIN part fully
-     * transparent, so the unplayed portion was not being drawn at all and the
-     * bar looked like a short blue line that stopped in mid-air. */
-    lv_obj_set_style_bg_opa(s_bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x1f6feb), LV_PART_INDICATOR);
-
-    lv_obj_t *times = lv_obj_create(prog);
-    lv_obj_set_width(times, LV_PCT(100));
-    lv_obj_set_height(times, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(times, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(times, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(times, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(times, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(times, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(times, false);
-    lv_obj_set_clickable(times, false);
-    s_elapsed = lv_label_create(times);
-    lv_obj_set_style_text_color(s_elapsed, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    s_total = lv_label_create(times);
-    lv_obj_set_style_text_color(s_total, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-
-    lv_obj_t *ctl = lv_obj_create(s_info);
-    lv_obj_set_width(ctl, LV_PCT(100));
-    lv_obj_set_height(ctl, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(ctl, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(ctl, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(ctl, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(ctl, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(ctl, 18, LV_PART_MAIN);
-    lv_obj_set_flex_flow(ctl, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(ctl, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(ctl, false);
-    lv_obj_set_clickable(ctl, false);
-    /* FIVE, AND THE PLAY BUTTON IN THE MIDDLE OF THEM.
-     *
-     * This row is a symmetry: a big circle with a step either side of it and a
-     * skip either side of those. Stop used to be a sixth control bolted onto
-     * the left end, which pushed the whole row thirty pixels right of centre --
-     * so the play button no longer lined up with anything, least of all with
-     * the three mode buttons underneath, which ARE centred. That is what "the
-     * stop button breaks the harmony of the screen" was, and it is a layout
-     * fault rather than a taste: two rows on one screen disagreeing about
-     * where the middle is.
-     *
-     * Stop is now in the row below, which is where it belonged. Everything in
-     * this row moves the position within what is playing; stop is not a
-     * position, it is a decision to stop playing -- the same kind of thing as
-     * shuffle, repeat and the queue.
-     *
-     * Still no volume slider: the control centre owns volume for the whole
-     * system, and having it in two places is two places to disagree. */
-    round_btn(ctl, "-10", 44, 0x161b22, back10_cb);
-    s_prevbtn = round_btn(ctl, LV_SYMBOL_PREV, 52, 0x21262d, prev_cb);
-    s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 72, 0x1f6feb, playpause_cb);
-    s_nextbtn = round_btn(ctl, LV_SYMBOL_NEXT, 52, 0x21262d, next_cb);
-    round_btn(ctl, "+30", 44, 0x161b22, fwd30_cb);
-
-    lv_obj_t *modes = lv_obj_create(s_info);
-    lv_obj_set_width(modes, LV_PCT(100));
-    lv_obj_set_height(modes, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(modes, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(modes, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(modes, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(modes, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(modes, 34, LV_PART_MAIN);
-    lv_obj_set_flex_flow(modes, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(modes, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(modes, false);
-    lv_obj_set_clickable(modes, false);
-    s_shufbtn = round_btn(modes, LV_SYMBOL_SHUFFLE, 44, 0x0d1117, shuffle_cb);
-    s_repbtn  = round_btn(modes, LV_SYMBOL_LOOP, 44, 0x0d1117, repeat_cb);
-
-    round_btn(modes, LV_SYMBOL_LIST, 44, 0x0d1117, queue_cb);
-    /* Last, and deliberately at the end: it is the only one here that ENDS
-     * something rather than changing how it goes on. */
-    round_btn(modes, LV_SYMBOL_STOP, 44, 0x0d1117, stop_cb);
-
-    relayout(root);
-    s_np_depth = os_view_depth();
-    s_ui_timer = lv_timer_create(ui_tick, 500, NULL);
-    ui_tick(NULL);
-}
-
-static void now_playing_destroy(void)
-{
-    if(s_art_resize) {lv_timer_delete(s_art_resize);s_art_resize=NULL;}
-    if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
-    free_art();
-    s_art_shown = -1;
-    s_art_img = s_art_note = NULL;
-    s_title = s_artist = s_album = s_bar = s_elapsed = s_total = s_playbtn = NULL;
-    s_art_box = s_info = s_fmt_lbl = NULL;
-    s_prevbtn = s_nextbtn = s_shufbtn = s_repbtn = NULL;
-    s_art_side = 0;
-    s_fmt[0] = '\0';
-}
-
-/* ================= browser (folders + tracks) ================= */
-
-static lv_obj_t *s_list;
-static lv_obj_t *s_browser_root;
-static lv_obj_t *s_path_lbl;
-
-static void refresh_view(void);
-
-static void row_cb(lv_event_t *e)
-{
-    if (os_list_click_blocked(s_list, e)) return;
-    int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i < 0 || i >= s_ecount) return;
-
-    if (s_entries[i].isdir) {
-        char nd[PATHBUF * 2];
-        snprintf(nd, sizeof(nd), "%s/%s", s_dir, s_entries[i].name);
-        strlcpy(s_dir, nd, sizeof(s_dir));
-        scan_dir();
-        refresh_view();
-        return;
-    }
-
-    player_adopt_folder();               /* this folder becomes the playlist */
-    int track = s_entries[i].track;
-    player_start(track);
-
-    static os_view_t v;
-    v.on_create = now_playing;
-    v.on_destroy = now_playing_destroy;
-    os_view_push(&v);
-}
-
-static void build_row(lv_obj_t *parent, int i, void *user)
-{
-    (void)user;
-    const entry_t *en = &s_entries[i];
-    const track_t *tr = en->isdir ? NULL : &s_tracks[en->track];
-
-    lv_obj_t *row = lv_button_create(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);   /* §6 */
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-
-    lv_obj_t *ic = lv_label_create(row);
-    lv_label_set_text(ic, en->isdir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_AUDIO);
-    lv_obj_set_style_text_color(ic, lv_color_hex(0x4c8dff), LV_PART_MAIN);
-
-    lv_obj_t *col = lv_obj_create(row);
-    lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(col, 1);
-    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(col, 1, LV_PART_MAIN);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    /* lv_obj_create() makes this clickable, and LVGL hit-tests children
-     * before their parent -- so this column sat on top of the row and ate
-     * every press aimed at the title. Only the icon at the left edge, the
-     * one strip of row this box does not cover, actually opened anything. */
-    lv_obj_set_clickable(col, false);
-    lv_obj_set_scrollable(col, false);
-
-    lv_obj_t *nm = lv_label_create(col);
-    char label[OS_DIR_NAME_MAX];
-    os_text_label(en->name, label, sizeof label);
-    lv_label_set_text(nm, tr ? disp_title(tr) : label);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(nm, LV_PCT(100));
-    lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    if (tr && tr->artist[0]) {
-        lv_obj_t *ar = lv_label_create(col);
-        lv_label_set_text(ar, tr->artist);
-        lv_label_set_long_mode(ar, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_width(ar, LV_PCT(100));
-        lv_obj_set_style_text_color(ar, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    }
-
-    if (en->isdir) {
-        lv_obj_t *ch = lv_label_create(row);
-        lv_label_set_text(ch, LV_SYMBOL_RIGHT);
-        lv_obj_set_style_text_color(ch, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    }
-}
-
-static void update_header(void)
-{
-    if (!s_path_lbl) return;
-    lv_label_set_text(s_path_lbl, s_dir);
-}
-
-static void refresh_view(void)
-{
-    update_header();
-    if (s_list) os_list_set(s_list, s_ecount, build_row, NULL);
-}
-
-/* Back climbs subfolders, then leaves the app at the folder chosen on open. */
-static bool on_back(void)
-{
-    if (strcmp(s_dir, s_start_dir) == 0) return false;
-    char *slash = strrchr(s_dir, '/');
-    if (slash && slash != s_dir) *slash = '\0';
-    if (strlen(s_dir) < strlen(s_start_dir)) strcpy(s_dir, s_start_dir);
-    scan_dir();
-    refresh_view();
-    return true;
-}
-
-static void message(lv_obj_t *parent, const char *text)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(l, 24, LV_PART_MAIN);
-}
-
-static void on_create(lv_obj_t *root)
-{
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
-
-    s_browser_root = root;
-    if (!board_sd_mounted()) { message(root, T(M_NOSD)); return; }
-
-    lv_obj_t *hdr = lv_obj_create(root);
-    lv_obj_set_width(hdr, LV_PCT(100));
-    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
-    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(hdr, false);
-
-    s_path_lbl = lv_label_create(hdr);
-    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_flex_grow(s_path_lbl, 1);
-    lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-
-    /* A WAY BACK TO WHAT IS PLAYING.
-     *
-     * Starting a track pushes the now-playing view; pressing Back returns to
-     * the list and the music keeps going -- which is right -- but there was
-     * then no way to reach it again short of restarting the track from the
-     * beginning.
-     *
-     * The bar itself now lives in os_nowplaying, because the control centre
-     * wants the same one and two copies would drift. */
-    os_nowplaying_bar(root);
-
-    s_list = os_list_create(root);
-    os_list_set_virtual(s_list, OS_ROW_MIN);
-
-    /* ONLY ON A FRESH OPEN. on_resume() rebuilds through here when the
-     * now-playing view is popped, and scan_start_dir() resets the browser to
-     * /sdcard/Music -- so picking a song three folders in and pressing Back
-     * landed on the root, with the folder you were in nowhere in sight. */
-    if (s_fresh_open) { scan_start_dir(); s_fresh_open = false; }
-    else              scan_dir();
-    refresh_view();
-    if (s_ecount == 0) message(root, T(M_NOTRACKS));
-}
-
-static void on_resume(void)
-{
-    if (s_browser_root == NULL) return;
-    s_fresh_open = false;          /* keep the folder the user walked to */
-    lv_obj_clean(s_browser_root);
-    s_list = NULL;
-    on_create(s_browser_root);
-}
-
-static void on_destroy(void)
-{
-    /* Next time the app is OPENED it starts at its own folder again; only a
-     * return from a pushed view keeps where the user was. */
-    s_fresh_open = true;
-    now_playing_destroy();
-    s_list = NULL;
-    s_path_lbl = NULL;
-    s_browser_root = NULL;
-}
-
-static const os_app_t MUSIC_APP = {
-    .id = "music",
-    .name = music_name,
-    .icon = AETHER_SYM_MUSIC,
-    .color = 0xd9480f,
-    .needs_sd = true,
-    .on_create = on_create,
-    .on_back = on_back,
-    .on_destroy = on_destroy,
-    /* THE SAME TRAP MESHTASTIC FELL INTO, in the app next door.
-     *
-     * os_view_pop() reveals the app's root as it was left rather than
-     * rebuilding it, so coming back from the now-playing view showed a list
-     * built before anything was playing -- and the bar that says what IS
-     * playing only appeared after closing and reopening the whole app, which is
-     * exactly how it was reported. */
-    .on_resume = on_resume,
-};
-
-void app_music_register(void)
-{
-    if (!s_pl_lock) s_pl_lock = xSemaphoreCreateMutex();
-    os_app_register(&MUSIC_APP);
-    /* Registered once at boot rather than when the app opens: the control
-     * centre may draw the bar long after Music has been closed, and a player
-     * that is still running should still be reachable from it. */
-    os_nowplaying_set_controls(np_open_cb, np_toggle_cb);
-    os_nowplaying_set_steps(np_prev_cb, np_next_cb);
-    os_nowplaying_set_stop(np_stop_cb);
-}
+#include "music_ui.inc"
