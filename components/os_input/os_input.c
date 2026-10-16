@@ -1037,7 +1037,7 @@ static bool nav_covered(lv_obj_t *o)
         const int32_t cnt = (int32_t)lv_obj_get_child_count(p);
         for (int32_t i = lv_obj_get_index(n) + 1; i < cnt; i++) {
             lv_obj_t *s = lv_obj_get_child(p, i);
-            if (lv_obj_is_hidden(s) || lv_obj_has_flag(s, LV_OBJ_FLAG_FLOATING)) continue;
+            if (lv_obj_is_hidden(s) || lv_obj_is_floating(s)) continue;
             lv_area_t sa;
             lv_obj_get_coords(s, &sa);
             if (nav_inside(&sa, c.x, c.y)) return true;
@@ -1051,7 +1051,7 @@ static bool nav_covered(lv_obj_t *o)
  * and not hidden under something else. */
 static bool nav_candidate(lv_obj_t *o)
 {
-    if (!lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return false;
+    if (!lv_obj_is_clickable(o)) return false;
     if (lv_obj_get_width(o) <= 0 || lv_obj_get_height(o) <= 0) return false;
     if (!find_field(o) && lv_obj_get_event_count(o) == 0) return false;
     return eligible(o) && !nav_covered(o);
