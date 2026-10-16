@@ -300,6 +300,23 @@ static lv_obj_t *mesh_thread_jump(lv_obj_t *feed)
     }
     return NULL;
 }
+/* The Chats count on the rail of the view the feed sits in, or NULL without one:
+ * the rail is the view's first child, its Chats item the first in it, and the
+ * badge the second thing on that item's pill after the glyph. */
+static const char *mesh_thread_rail_badge(lv_obj_t *feed)
+{
+    for (lv_obj_t *v = feed; v; v = lv_obj_get_parent(v)) {
+        if (lv_obj_get_child_count(v) < 2) continue;
+        lv_obj_t *rail = lv_obj_get_child(v, 0);
+        if (lv_obj_get_child_count(rail) != 3 ||
+            lv_obj_get_style_border_side(rail, LV_PART_MAIN) != LV_BORDER_SIDE_RIGHT) continue;
+        lv_obj_t *item = lv_obj_get_child(rail, 0);
+        lv_obj_t *pill = lv_obj_get_child_count(item) ? lv_obj_get_child(item, 0) : NULL;
+        if (!pill) continue;
+        return lv_obj_get_child_count(pill) > 1 ? lv_label_get_text(lv_obj_get_child(pill, 1)) : NULL;
+    }
+    return NULL;
+}
 static const char *mesh_thread_badge(lv_obj_t *jump)
 {
     for (uint32_t i = 0; jump && i < lv_obj_get_child_count(jump); i++) {
@@ -534,6 +551,21 @@ static void run_mesh_thread_test(void)
              jump && !lv_obj_is_hidden(jump) && mesh_thread_badge(jump) != NULL);
         mesh_ui_shot("thread-unread", lang, wide);
         step("thread: opening marked them read", mesh_msgs_unread(&mont) == 0);
+        {
+            /* What is still unread elsewhere stays counted; what was read does not. */
+            const mesh_conv_t primary = {.channel = 0};
+            char want[8];
+            snprintf(want, sizeof want, "%d", mesh_msgs_unread(&primary));
+            const char *rb = mesh_thread_rail_badge(feed);
+            step("thread: and the rail's Chats count went down with them",
+                 rb && !strcmp(rb, want));
+            mesh_msgs_add_rx(&primary, luis, 0x9400, t + 700, 1, "Otro canal");
+            settle(1500);
+            snprintf(want, sizeof want, "%d", mesh_msgs_unread(&primary));
+            rb = mesh_thread_rail_badge(feed);
+            step("thread: a message for another chat reaches the rail while it is open",
+                 rb && !strcmp(rb, want));
+        }
         os_app_home();
     }
 }

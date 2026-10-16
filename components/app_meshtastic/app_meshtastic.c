@@ -705,7 +705,7 @@ static const char *sec_icon(mesh_sec_t s)
 
 static lv_obj_t *count_badge(lv_obj_t *parent, int n, bool inverted)
 {
-    char t[8];
+    char t[16];
     snprintf(t, sizeof t, "%d", n > 99 ? 99 : n);
     lv_obj_t *b = text(parent, t, &aether_font_20, inverted ? C_ACC : 0xffffff);
     lv_obj_set_style_bg_color(b, lv_color_hex(inverted ? 0xffffff : C_ACC), LV_PART_MAIN);
@@ -716,6 +716,46 @@ static lv_obj_t *count_badge(lv_obj_t *parent, int n, bool inverted)
     lv_obj_set_style_min_width(b, 36, LV_PART_MAIN);
     lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     return b;
+}
+
+/* The Chats count on the rail, drawn, changed or removed to match `n`. The pill
+ * holds the glyph first and the floating badge, when there is one, second. */
+static void rail_badge_set(lv_obj_t *pill, int n)
+{
+    lv_obj_t *b = lv_obj_get_child_count(pill) > 1 ? lv_obj_get_child(pill, 1) : NULL;
+    if (n <= 0) {
+        if (b) lv_obj_delete(b);
+        return;
+    }
+    if (b) {
+        char t[16];
+        snprintf(t, sizeof t, "%d", n > 99 ? 99 : n);
+        if (strcmp(lv_label_get_text(b), t) != 0) lv_label_set_text(b, t);
+        return;
+    }
+    b = count_badge(pill, n, false);
+    lv_obj_set_floating(b, true);
+    /* Inside the item's width: the rail clips what crosses it. */
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, 0);
+    lv_obj_set_style_text_font(b, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_min_width(b, 28, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(b, 0, LV_PART_MAIN);
+    lv_obj_set_overflow_visible(pill, true);
+    lv_obj_set_overflow_visible(lv_obj_get_parent(pill), true);
+}
+
+/* A pushed view builds its own rail once, so its count went stale while the
+ * view stayed up: opening a conversation marks it read and the badge beside it
+ * kept the old number until the thread was left. `root` is that view's root. */
+static void rail_badge_sync(lv_obj_t *root)
+{
+    if (root == NULL || lv_obj_get_child_count(root) < 1) return;
+    lv_obj_t *rail = lv_obj_get_child(root, 0);
+    if (lv_obj_get_child_count(rail) <= SEC_CHATS) return;
+    lv_obj_t *it = lv_obj_get_child(rail, SEC_CHATS);
+    if (lv_obj_get_child_count(it) < 1) return;
+    rail_badge_set(lv_obj_get_child(it, 0), unread_total());
 }
 
 static void rail_build(lv_obj_t *root, mesh_sec_t sel)
@@ -748,18 +788,7 @@ static void rail_build(lv_obj_t *root, mesh_sec_t sel)
         lv_obj_t *l = text(it, sec_label((mesh_sec_t)s), &aether_font_20, on ? C_T1 : C_T2);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_max_width(l, RAIL_W - 8, LV_PART_MAIN);
-        if (s == SEC_CHATS && unread > 0) {
-            lv_obj_t *b = count_badge(pill, unread, false);
-            lv_obj_set_floating(b, true);
-            /* Inside the item's width: the rail clips what crosses it. */
-            lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, 0);
-            lv_obj_set_style_text_font(b, &aether_font_16, LV_PART_MAIN);
-            lv_obj_set_style_min_width(b, 28, LV_PART_MAIN);
-            lv_obj_set_style_pad_hor(b, 6, LV_PART_MAIN);
-            lv_obj_set_style_pad_ver(b, 0, LV_PART_MAIN);
-            lv_obj_set_overflow_visible(pill, true);
-            lv_obj_set_overflow_visible(it, true);
-        }
+        if (s == SEC_CHATS) rail_badge_set(pill, unread);
     }
 }
 
@@ -1495,6 +1524,7 @@ static bool        s_th_busy;        /* our own scrolling is not the reader's */
 static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar, *s_share_btn;
 static lv_timer_t *s_reflow_timer;   /* see feed_size_cb() */
 static int  s_thread_depth;          /* the view depth the thread was pushed at */
+static lv_obj_t *s_thread_view;      /* the thread's view root, whose rail carries the Chats count */
 static bool s_thread_seen;           /* what svc_mesh was last told: see thread_visible() */
 static int32_t     s_feed_w;
 static void share_open_cb(lv_event_t *e);
@@ -1641,6 +1671,7 @@ static void thread_gone(lv_event_t *e)
     s_feed_w = 0;
     s_items_n = 0;
     s_head = s_jump = s_jump_badge = s_div_obj = NULL;
+    s_thread_view = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = s_share_btn = NULL;
     s_reply_id = 0;
     gnss_sync();
@@ -2268,6 +2299,7 @@ static void thread_live_tick(lv_timer_t *t)
      * own write looking like news and walk the thread every tick, for ever. */
     s_thread_rev = mesh_msgs_revision();
     s_thread_wrev = mesh_wps_revision();
+    rail_badge_sync(s_thread_view);
 }
 
 /* --- sending one as an alert ---------------------------------------------------
@@ -2534,6 +2566,7 @@ static void thread_create(lv_obj_t *root)
     if (s_open.dm) svc_mesh_chat_open(s_open.node);
     s_reply_id = 0;
     lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
+    s_thread_view = root;
     lv_obj_t *body = frame(root, SEC_CHATS, false);
     thread_header(body);
 
@@ -2712,6 +2745,7 @@ static void thread_create(lv_obj_t *root)
     gnss_sync();
     thread_open();
     thread_visibility_sync();
+    rail_badge_sync(root);      /* opening marked it read */
     /* Taken after the open for the reason given in thread_live_tick(). */
     s_thread_rev = mesh_msgs_revision();
     s_thread_wrev = mesh_wps_revision();
