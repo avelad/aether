@@ -13,6 +13,58 @@
 #include "os_modal.h"
 #include <math.h>
 
+static void test_shot(const char *name);
+static lv_obj_t *find_visible(lv_obj_t *o, const char *text);
+
+/* Count only outgoing route requests, after parsing the actual radio frames.
+ * Opening a nameless node may independently request NodeInfo. */
+static int mesh_test_requests(const mesh_config_t *cfg, uint32_t port, uint32_t target)
+{
+    int count = 0;
+    for (int i = 0; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        const uint8_t *frame = mesh_phy_fake_sent(i, &n);
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        mesh_header_t header;
+        if (mesh_header_unpack(frame, n, &header) &&
+            mesh_msg_parse(frame, n, cfg->channels, MESH_CHANNEL_SLOTS,
+                           scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == port && msg.data.want_response && (!target || header.to == target))
+            count++;
+    }
+    return count;
+}
+
+static int mesh_test_trace_requests(const mesh_config_t *cfg)
+{
+    return mesh_test_requests(cfg, MESH_PORT_TRACEROUTE, 0);
+}
+
+static lv_obj_t *mesh_test_trace_label(lv_obj_t *root, const char *text)
+{
+    if (lv_obj_is_hidden(root)) return NULL;
+    for (int i = (int)lv_obj_get_child_count(root) - 1; i >= 0; i--) {
+        lv_obj_t *label = mesh_test_trace_label(lv_obj_get_child(root, i), text);
+        if (label) return label;
+    }
+    if (lv_obj_check_type(root, &lv_label_class) && !strcmp(lv_label_get_text(root), text)) return root;
+    return NULL;
+}
+
+static bool mesh_test_trace_tap(const char *text)
+{
+    lv_obj_t *label = mesh_test_trace_label(lv_screen_active(), text);
+    lv_obj_t *control = label;
+    while (control && !lv_obj_is_clickable(control)) control = lv_obj_get_parent(control);
+    if (!control || lv_obj_has_state(control, LV_STATE_DISABLED)) return false;
+    lv_obj_scroll_to_view_recursive(control, LV_ANIM_OFF);
+    settle(30);
+    lv_area_t a; lv_obj_get_coords(label, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80);
+    return true;
+}
+
 static int mesh_test_sent_id(uint32_t id)
 {
     int count = 0;
@@ -644,12 +696,20 @@ static void mesh_test_traceroute(void)
         for (int i = 0; i < 60 && !find_visible(lv_screen_active(), "En refugio Góriz"); i++)
             settle(20);
     }
+    const int trace_before_open = mesh_test_trace_requests(&cfg);
+    svc_mesh_trace_t before_open; svc_mesh_trace_snapshot(&before_open);
     step("landscape node detail opens", click_text("Refugio Norte"));
     settle(30);
     step("node detail shows the status card",
          find_visible(lv_screen_active(), "En refugio Góriz") != NULL &&
          find_visible(lv_screen_active(), "Status") != NULL);
-    step("known peer role appears", find_by_text(lv_screen_active(), "CLIENT_MUTE") != NULL);
+    step("known peer role appears only in the hero",
+         find_visible(lv_screen_active(), "CLIENT_MUTE") != NULL &&
+         !find_visible(lv_screen_active(), "Role") && !find_visible(lv_screen_active(), "Name"));
+    svc_mesh_trace_snapshot(&snap);
+    step("opening node detail does not query a route",
+         snap.request_id == before_open.request_id &&
+         mesh_test_trace_requests(&cfg) == trace_before_open);
     step("node detail shows the station's weather",
          find_by_text(lv_screen_active(), "21.5 °C · 65 % · 1013 hPa") != NULL &&
          find_by_text(lv_screen_active(), "Environment") != NULL);
@@ -661,9 +721,9 @@ static void mesh_test_traceroute(void)
     {
         const int mode = os_ui_rotation_mode();
         os_ui_set_rotation_mode(90); settle(80);
-        lv_obj_t *key = find_visible(lv_screen_active(), "Role");
+        lv_obj_t *key = find_visible(lv_screen_active(), "Position");
         lv_obj_t *body = key;
-        while (body && !(lv_obj_has_flag(body, LV_OBJ_FLAG_SCROLLABLE) &&
+        while (body && !(lv_obj_is_scrollable(body) &&
                          lv_obj_get_scroll_dir(body) == LV_DIR_VER))
             body = lv_obj_get_parent(body);
         bool moved = false;
@@ -671,15 +731,16 @@ static void mesh_test_traceroute(void)
         /* On the glass first: a status card above the tiles can push the
          * table below the screen's edge, and a touch there touches nothing. */
         if (key && body) { lv_obj_scroll_to_view_recursive(key, LV_ANIM_OFF); lv_obj_update_layout(body); }
-        const bool overflows = body && lv_obj_get_scroll_bottom(body) > 40;
+        const bool overflows = body && lv_obj_get_scroll_y(body) + lv_obj_get_scroll_bottom(body) > 40;
         if (overflows) {
             lv_area_t a; lv_obj_get_coords(key, &a);
             const int x = (a.x1 + a.x2) / 2, y = (a.y1 + a.y2) / 2;
             const int32_t before = lv_obj_get_scroll_y(body);
+            const int direction = before > 40 ? 1 : -1;
             os_ui_sim_touch(x, y, true); settle(10);
-            for (int i = 1; i <= 20; i++) { os_ui_sim_touch(x, y - 8 * i, true); settle(3); }
-            os_ui_sim_touch(x, y - 160, false); settle(60);
-            moved = lv_obj_get_scroll_y(body) > before;
+            for (int i = 1; i <= 20; i++) { os_ui_sim_touch(x, y + direction * 8 * i, true); settle(3); }
+            os_ui_sim_touch(x, y + direction * 160, false); settle(60);
+            moved = abs(lv_obj_get_scroll_y(body) - before) > 8;
         }
         step("the landscape node detail is taller than the screen", overflows);
         step("a drag that starts on the detail's table scrolls it", moved);
@@ -687,56 +748,173 @@ static void mesh_test_traceroute(void)
     }
     step("encrypted message action appears for keyed peer",
          find_by_text(lv_screen_active(), "Message") != NULL);
-    step("trace action appears beside node actions", click_text("Trace route"));
-    settle(30);
-    step("trace view opens in landscape", find_by_text(lv_screen_active(),
-         "Trace route · Refugio Norte") != NULL);
-    for (int i = 0; i < 400; i++) {
+    const char *long_name = "Refugio Norte de la Sierra de Madrid";
+    mesh_nodedb_set_user(target, long_name, "RNOR", 0);
+    mesh_nodedb_set_user(0x33334444u, "Alto de Sierra", "ALTO", 0);
+    settle(450);
+    /* Literal RouteDiscovery fields from mesh.proto: two packed fixed32
+     * relays, quarter-dB int32 values 16/-8/8 and an unpacked return relay.
+     * The UI expectation does not come from mesh_route_encode(). */
+    static const uint8_t ui_route[] = {
+        0x0a, 0x08, 0x12, 0xef, 0xcd, 0xab, 0x44, 0x44, 0x33, 0x33,
+        0x12, 0x0c, 0x10, 0xf8, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0x01, 0x08,
+        0x1d, 0xcd, 0xab, 0x34, 0x12, 0x20, 0x04,
+    };
+    for (int wide = 1; wide >= 0; wide--) {
+        const int before_rotation = mesh_test_trace_requests(&cfg);
+        svc_mesh_trace_t before_rotation_snap; svc_mesh_trace_snapshot(&before_rotation_snap);
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(150);
+        svc_mesh_trace_snapshot(&snap);
+        step("rotation preserves route request without transmitting",
+             snap.request_id == before_rotation_snap.request_id &&
+             mesh_test_trace_requests(&cfg) == before_rotation);
+        lv_obj_t *name = find_visible(lv_screen_active(), long_name);
+        settle(550);
+        step("long hero name scrolls in one stable line",
+             name && name == find_visible(lv_screen_active(), long_name) &&
+             lv_label_get_long_mode(name) == LV_LABEL_LONG_MODE_SCROLL_CIRCULAR &&
+             lv_anim_get(name, NULL) &&
+             lv_obj_get_height(name) <= lv_font_get_line_height(lv_obj_get_style_text_font(name, 0)) + 2);
+        step("node metadata omits duplicate name and role rows",
+             !find_visible(lv_screen_active(), "Name") && !find_visible(lv_screen_active(), "Role"));
+
+        const int before_query = mesh_test_trace_requests(&cfg);
+        const uint32_t previous_request = snap.request_id;
+        step("route query button accepts a real label tap",
+             mesh_test_trace_tap(wide ? "Retry" : "Refresh"));
+        for (int wait = 0; wait < 400; wait++) {
+            svc_mesh_trace_snapshot(&snap);
+            if (snap.state == SVC_MESH_TRACE_WAITING) break;
+            settle(5);
+        }
+        settle(120);
+        step("manual query sends one request inside the node detail",
+             os_view_depth() == 2 && snap.target == target && snap.request_id != previous_request &&
+             snap.state == SVC_MESH_TRACE_WAITING && mesh_test_trace_requests(&cfg) == before_query + 1);
+        lv_obj_t *status = find_visible(lv_screen_active(), "Waiting for route response…");
+        bool layout_ok = false;
+        if (status) {
+            lv_obj_t *banner = lv_obj_get_parent(status);
+            if (lv_obj_get_child_count(banner) == 3) {
+                lv_area_t label_box, spinner_box, countdown_box;
+                lv_obj_get_coords(status, &label_box);
+                lv_obj_get_coords(lv_obj_get_child(banner, 1), &spinner_box);
+                lv_obj_get_coords(lv_obj_get_child(banner, 2), &countdown_box);
+                layout_ok = label_box.x2 < spinner_box.x1 && spinner_box.x2 < countdown_box.x1 &&
+                            countdown_box.y2 - countdown_box.y1 + 1 <= 32;
+            }
+        }
+        step("inline waiting status, spinner and countdown fit", layout_ok);
+        test_shot(wide ? "mesh-node-waiting-landscape" : "mesh-node-waiting-portrait");
+
+        hdr.id++;
+        data.payload = ui_route; data.payload_len = sizeof ui_route;
+        data.request_id = snap.request_id;
+        frame_len = mesh_msg_build(&cfg.channels[0], &hdr, &data, frame, sizeof frame);
+        mesh_phy_fake_receive(frame, frame_len, -95, 2.0f);
+        settle(450);
+        step("inline route renders independent relay and SNR values",
+             os_view_depth() == 2 && find_visible(lv_screen_active(), "Route received") &&
+             find_visible(lv_screen_active(), "PLAZ") && find_visible(lv_screen_active(), "ALTO") &&
+             find_visible(lv_screen_active(), "4.0 dB") && find_visible(lv_screen_active(), "-2.0 dB") &&
+             find_visible(lv_screen_active(), "2.0 dB") &&
+             find_visible(lv_screen_active(), "Refugio Norte de la Sierra de Madrid  ›  Rep. Sierra  ›  You"));
+        test_shot(wide ? "mesh-node-received-landscape" : "mesh-node-received-portrait");
+        const int before_fold = mesh_test_trace_requests(&cfg);
+        const uint32_t request_before_fold = snap.request_id;
+        step("route header folds with a real label tap", mesh_test_trace_tap("Traceroute"));
+        svc_mesh_trace_snapshot(&snap);
+        step("folding keeps the result and sends no request",
+             snap.request_id == request_before_fold && snap.state == SVC_MESH_TRACE_RECEIVED &&
+             mesh_test_trace_requests(&cfg) == before_fold && find_visible(lv_screen_active(), "Show route") &&
+             !find_visible(lv_screen_active(), "Outbound · SNR"));
+        test_shot(wide ? "mesh-node-folded-landscape" : "mesh-node-folded-portrait");
+        step("folded route expands with a real label tap", mesh_test_trace_tap("Show route"));
+        step("expanding sends no request", mesh_test_trace_requests(&cfg) == before_fold);
+        const int bad_before = s_audit_bad;
+        audit_obj(lv_screen_active(), "meshtastic-node", "en");
+        step("expanded node route fonts have no missing glyphs", s_audit_bad == bad_before);
+    }
+    /* Reopen the cached result in all six languages and both orientations.
+     * This exercises real translated widgets, including both fold states. */
+    const int before_languages = mesh_test_trace_requests(&cfg);
+    static const char *const expand_labels[OS_LANG_COUNT] = {
+        "Show route", "Ver recorrido", "Voir le trajet", "Route anzeigen", "Mostra percorso", "Ver percurso"
+    };
+    static const char *const language_codes[OS_LANG_COUNT] = {"en", "es", "fr", "de", "it", "pt"};
+    os_view_pop(); settle(60);
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++) {
+        os_i18n_set_lang(lang);
+        for (int wide = 0; wide < 2; wide++) {
+            os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+            step("cached node opens in each language", click_text("RNOR")); settle(100);
+            const int bad_before = s_audit_bad;
+            audit_obj(lv_screen_active(), "meshtastic-node", language_codes[lang]);
+            step("translated expanded route has all glyphs", s_audit_bad == bad_before);
+            if (lang == OS_LANG_ES) test_shot(wide ? "mesh-node-es-landscape" : "mesh-node-es-portrait");
+            step("translated route folds", mesh_test_trace_tap("Traceroute"));
+            audit_obj(lv_screen_active(), "meshtastic-node", language_codes[lang]);
+            step("translated folded route has all glyphs", s_audit_bad == bad_before);
+            step("translated route expands", mesh_test_trace_tap(expand_labels[lang]));
+            step("language, opening and folding never query the radio",
+                 mesh_test_trace_requests(&cfg) == before_languages);
+            os_view_pop(); settle(60);
+        }
+    }
+    os_i18n_set_lang(OS_LANG_EN);
+    os_ui_set_rotation_mode(0); settle(60);
+    step("node reopens after language coverage", click_text("RNOR")); settle(100);
+
+    /* Node -> Message -> thread header -> another node detail. Popping the
+     * inner detail must not destroy the outer card's timer or query binding. */
+    const int before_nested = mesh_test_trace_requests(&cfg);
+    step("message opens over node information", mesh_test_trace_tap("Message") && os_view_depth() == 3);
+    step("thread header opens nested node information", mesh_test_trace_tap("RNOR") && os_view_depth() == 4);
+    step("nested information does not transmit", mesh_test_trace_requests(&cfg) == before_nested);
+    step("nested card can explicitly query", mesh_test_trace_tap("Refresh"));
+    for (int wait = 0; wait < 400; wait++) {
         svc_mesh_trace_snapshot(&snap);
         if (snap.state == SVC_MESH_TRACE_WAITING) break;
         settle(5);
     }
-    lv_obj_t *trace_status = NULL;
-    for (int wait = 0; wait < 20 && !trace_status; wait++) {
-        settle(50);
-        trace_status = find_by_text(lv_screen_active(),
-                                    "Waiting for route response…");
+    os_view_pop(); settle(80);
+    os_view_pop(); settle(100);
+    step("outer node card follows the pending request after Back",
+         os_view_depth() == 2 && mesh_test_trace_label(lv_screen_active(), "Waiting for route response…") &&
+         mesh_test_trace_requests(&cfg) == before_nested + 1);
+    hdr.id++; data.request_id = snap.request_id;
+    frame_len = mesh_msg_build(&cfg.channels[0], &hdr, &data, frame, sizeof frame);
+    mesh_phy_fake_receive(frame, frame_len, -95, 2.0f); settle(250);
+    step("outer card still receives its result", mesh_test_trace_label(lv_screen_active(), "Route received") != NULL);
+    step("inline query can be retried", mesh_test_trace_tap("Refresh"));
+    for (int wait = 0; wait < 400; wait++) {
+        svc_mesh_trace_snapshot(&snap);
+        if (snap.state == SVC_MESH_TRACE_WAITING) break;
+        settle(5);
     }
-    bool trace_layout_ok = false;
-    if (trace_status) {
-        lv_obj_t *banner = lv_obj_get_parent(trace_status);
-        if (lv_obj_get_child_count(banner) >= 3) {
-            lv_area_t label_box, spinner_box, countdown_box;
-            lv_obj_get_coords(trace_status, &label_box);
-            lv_obj_get_coords(lv_obj_get_child(banner, 1), &spinner_box);
-            lv_obj_get_coords(lv_obj_get_child(banner, 2), &countdown_box);
-            trace_layout_ok = label_box.x2 < spinner_box.x1 &&
-                              spinner_box.x2 < countdown_box.x1;
-            if (!trace_layout_ok)
-                fprintf(stderr, "trace geometry: status %d..%d spinner %d..%d countdown %d..%d\n",
-                        label_box.x1, label_box.x2, spinner_box.x1, spinner_box.x2,
-                        countdown_box.x1, countdown_box.x2);
-        }
-    }
-    step("traceroute spinner and countdown do not cover status", trace_layout_ok);
-    if (trace_layout_ok) {
-        lv_obj_t *countdown = lv_obj_get_child(lv_obj_get_parent(trace_status), 2);
-        lv_area_t box;
-        lv_obj_get_coords(countdown, &box);
-        step("traceroute countdown stays on one line",
-             box.y2 - box.y1 + 1 <= 32);
-    }
-    hdr.id++;
-    data.request_id = snap.request_id;
-    frame_len = mesh_msg_build(&cfg.channels[0], &hdr, &data,
-                               frame, sizeof frame);
-    mesh_phy_fake_receive(frame, frame_len, -95, 2.0f);
-    settle(450);
-    step("landscape route renders named hops", find_by_text(lv_screen_active(),
-         "Route received") != NULL && find_by_text(lv_screen_active(),
-         "Nodo Plaza") != NULL && find_by_text(lv_screen_active(),
-         "Rep. Sierra") != NULL);
-    os_view_pop();
+    svc_mesh_test_age_trace(30); settle(200);
+    step("inline timeout offers retry", find_visible(lv_screen_active(), "Timed out · no response") &&
+         find_visible(lv_screen_active(), "Retry"));
+    test_shot("mesh-node-timeout-portrait");
+    os_view_pop(); settle(100);
+    const int before_other_node = mesh_test_trace_requests(&cfg);
+    step("another node opens", click_text("Nodo Plaza")); settle(150);
+    step("another node has an unqueried route, without sending",
+         find_visible(lv_screen_active(), "Not queried") && find_visible(lv_screen_active(), "Query") &&
+         !find_visible(lv_screen_active(), "Timed out · no response") &&
+         mesh_test_trace_requests(&cfg) == before_other_node);
+    test_shot("mesh-node-unqueried-portrait");
+    os_ui_set_rotation_mode(90); settle(100);
+    test_shot("mesh-node-unqueried-landscape");
+    os_ui_set_rotation_mode(0); settle(100);
+    os_view_pop(); settle(100);
+    /* The list's dots mode mutates its visible label text; the short-name
+     * avatar is stable and taps the same row as the long name. */
+    step("original node reopens", click_text("RNOR")); settle(150);
+    step("reopening uses cached route state without sending",
+         find_visible(lv_screen_active(), "Timed out · no response") &&
+         mesh_test_trace_requests(&cfg) == before_other_node);
     mesh_nodedb_set_user(target, "Ruta Actualizada", "RUTA", 0);
     settle(850);
     step("open node detail updates when NodeInfo arrives",
@@ -775,13 +953,13 @@ static void mesh_test_traceroute(void)
     step("opening recent nameless detail requests NodeInfo", detail_requested);
     os_view_pop();
     settle(100);
-    const int repeat_before = mesh_phy_fake_sent_count();
+    const int repeat_before = mesh_test_requests(&cfg, MESH_PORT_NODEINFO, recent_node);
     step("recent nameless node reopens", click_text("!89abcdef"));
     step("recent identity request remains visible on reopen",
          find_by_text(lv_screen_active(), "Asked") != NULL);
     settle(600);
     step("reopening detail respects whois cooldown",
-         mesh_phy_fake_sent_count() == repeat_before);
+         mesh_test_requests(&cfg, MESH_PORT_NODEINFO, recent_node) == repeat_before);
     os_view_pop();
     mesh_nodedb_heard(0x89abcdeeu, (uint32_t)time(NULL) - 600,
                       -90, 1.0f, 2);
@@ -2039,6 +2217,11 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_TRACE_ONLY")) {
+        mesh_test_traceroute();
+        printf("meshtastic traceroute: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_PAGING_ONLY")) {
         mesh_test_paging();
         printf("meshtastic paging: %d failures\n", s_story_fail);

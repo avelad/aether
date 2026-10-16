@@ -468,6 +468,23 @@ node's bubbles in a channel thread. Node rows add signal bars (−75/−90/−10
 steps) beside the dBm, and a battery column sideways. Search, the favourites
 filter and the sort share one row; the sort is a sheet.
 
+**Node information** keeps the full name and role in the header only. The name
+uses `os_ui_label_scroll_circular()` on one line when it does not fit. Message,
+Map and Favourite share one row; their labels also scroll when needed. The
+node's status stays under its identity. Portrait stacks the information;
+landscape puts identity and actions on the left, with traceroute and readings
+on the right.
+
+**Traceroute stays inside node information**, in a folding card. Only Query,
+Refresh or Retry starts a transmission: opening the node, live rotation,
+language changes and folding only display the service's snapshot. The last
+result belongs to its target; another node shows Not queried. A manual query
+shows queue/wait status and the 30-second countdown, then opens the received
+route with per-link SNR and the return path. Hop slots prefer short names, with
+a scrolling full-name/ID fallback. Long paths wrap into rows of up to four
+nodes; an unavailable return route is stated explicitly. Closing the card
+releases its UI timer and wake lock; the radio service owns the request.
+
 **Who can read it, in the thread's header and the channel's information** —
 a label and a colour, no explanation:
 

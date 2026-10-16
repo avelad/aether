@@ -71,6 +71,15 @@ the complete Meshtastic radio/UI regression suite. Each run isolates its card,
 store and NVS. The focused checks run in `test/ui/run.sh`; `--test-maps` also
 checks search, selection and cross-app return for node 2048.
 
+For the radio and inline node-traceroute checks alone, run
+`AETHER_TEST_MESH_TRACE_ONLY=1 python3 test/host/run_mesh_retention.py --shots /tmp/aether-trace-shots`.
+This uses isolated card/store/NVS fixtures on both panels. Real label taps,
+both orientations and all six languages cover query, waiting, reply, folding,
+timeout and cached state. Parsed outgoing port-70 requests verify that opening,
+rotation, language changes and folding send nothing. Reply fields are literal
+protobuf vectors, independent of our route encoder. Captures stay outside Git;
+the fake radio does not establish on-air behavior.
+
 `python3 test/host/run_music.py --shots /tmp/aether-music-shots` checks Music's
 real catalog/image workers, per-song known artwork, native Back and scroll
 history, physical label taps, short-list drag suppression, full-screen player,
