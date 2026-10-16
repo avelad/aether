@@ -1174,8 +1174,8 @@ static void sender_text(char *out, size_t cap, uint32_t num, uint32_t when)
  * sender a moment earlier, so this one joins it without repeating the name. */
 static bool    s_draw_cont;
 /* The widest a bubble may grow, from the feed's width when the thread was laid
- * out: four fifths upright, a little under three quarters on its side, where a
- * full-width line of text is too long to read. */
+ * out: 85% in either orientation. The same cap keeps long messages readable
+ * while making consistent use of the available conversation area. */
 static int32_t s_bub_max = 400;
 
 static void senders_tick(lv_timer_t *t);
@@ -2551,7 +2551,7 @@ static void thread_header(lv_obj_t *body)
 static void bub_max_update(void)
 {
     s_feed_w = lv_obj_get_content_width(s_thread_root);
-    s_bub_max = s_feed_w * (screen_wide() ? 72 : 82) / 100;
+    s_bub_max = s_feed_w * 85 / 100;
     if (s_bub_max < 240) s_bub_max = 240;
 }
 
