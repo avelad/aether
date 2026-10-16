@@ -37,6 +37,7 @@ extern "C" {
 /* Meshtastic's own field sizes, from meshtastic/mesh.proto v2.7.26. */
 #define MESH_LONG_NAME_MAX    40
 #define MESH_SHORT_NAME_MAX   5
+#define MESH_RADIO_NAME_MAX   20
 
 /* Position precision is a number of BITS kept in the latitude and longitude
  * that go out in a position packet, not a distance. Zero means no position is
@@ -62,9 +63,15 @@ typedef struct {
      * and is read on other people's screens like them. */
     char     status[MESH_STATUS_MAX];
 
-    /* Radio. `preset` is a name from mesh_presets[]; `slot` of 0 means derive
-     * it from the channel name, as the firmware does. */
-    char     preset[MESH_CHANNEL_NAME_MAX];
+    /* Radio state is persisted independently: region, standard modem preset,
+     * and optional community profile. A custom modem carries its own values. */
+    uint8_t  region;                 /* canonical Meshtastic RegionCode */
+    char     preset[MESH_RADIO_NAME_MAX];
+    char     community_profile[MESH_RADIO_NAME_MAX];
+    bool     use_preset;
+    uint32_t bandwidth_hz;           /* used only when use_preset is false */
+    uint8_t  spread_factor;
+    uint8_t  coding_rate;
     uint8_t  slot;
     uint32_t override_freq_hz;     /* 0 = derive from preset/slot */
     uint8_t  hop_limit;             /* 0-7 — three bits on the wire, not a policy */
@@ -162,6 +169,10 @@ void mesh_config_reprepare(mesh_config_t *cfg);
 /* The frequency the radio must use. Returns 0 for an invalid preset, slot or
  * explicit frequency, so Settings and the PHY cannot silently disagree. */
 uint32_t mesh_config_frequency_hz(const mesh_config_t *cfg);
+uint32_t mesh_config_bandwidth_hz(const mesh_config_t *cfg);
+uint8_t mesh_config_spread_factor(const mesh_config_t *cfg);
+uint8_t mesh_config_coding_rate(const mesh_config_t *cfg);
+bool mesh_config_apply_community(mesh_config_t *cfg, const char *name);
 
 /* Parse a config file. Returns false only if `text` or `cfg` is NULL — a file
  * with unreadable lines loads what it can, because refusing the whole

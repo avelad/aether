@@ -10,6 +10,38 @@
 #include <string.h>
 
 #include "mesh_url.h"
+#include "mesh_presets.h"
+
+static bool fake_lr2021 = true;
+
+bool board_lora_prepare_region(uint8_t region)
+{
+    if (region == MESH_REGION_LORA_24) return fake_lr2021;
+    return mesh_region_by_code(region) != NULL;
+}
+
+bool board_lora_supports_region(uint8_t region)
+{
+    return board_lora_prepare_region(region);
+}
+
+bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwidth_hz)
+{
+    if (!bandwidth_hz) return false;
+    if (freq_hz >= 2400000000u)
+        return fake_lr2021 && freq_hz + bandwidth_hz / 2u <= 2483500000u;
+    return (freq_hz >= 430000000u && freq_hz <= 440000000u) ||
+           (freq_hz >= 863000000u && freq_hz <= 870000000u);
+}
+
+bool board_lora_supports_bandwidth(uint32_t freq_hz, uint32_t bandwidth_hz)
+{
+    if (freq_hz >= 2400000000u)
+        return fake_lr2021 && (bandwidth_hz == 406250u || bandwidth_hz == 812500u);
+    return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
+           bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
+           bandwidth_hz == 250000u || bandwidth_hz == 500000u;
+}
 
 static int fails;
 
@@ -43,6 +75,34 @@ static void to_url(const uint8_t *blob, size_t n, char *out)
     }
     if (bits) out[o++] = B64U[(acc << (6 - bits)) & 0x3F];
     out[o] = '\0';
+}
+
+/* Independent QR payload decoder used to compare complete export vectors with
+ * bytes written from the protobuf field numbers and scalar encodings. */
+static int from_url(const char *url, uint8_t *out, size_t cap)
+{
+    const char *p = strchr(url, '#');
+    p = p ? p + 1 : url;
+    uint32_t acc = 0;
+    unsigned bits = 0;
+    size_t n = 0;
+    for (; *p && *p != '?'; p++) {
+        const char *digit = strchr(B64U, *p);
+        if (!digit) return -1;
+        acc = (acc << 6) | (uint32_t)(digit - B64U);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (n == cap) return -1;
+            out[n++] = (uint8_t)(acc >> bits);
+        }
+    }
+    return (int)n;
+}
+
+static bool set_sfnarrow(mesh_config_t *cfg)
+{
+    return mesh_config_apply_community(cfg, "SFNarrow");
 }
 
 /* A ChannelSet with one channel (PSK "AQ==", no name) and a LoRaConfig saying
@@ -128,8 +188,8 @@ static void test_round_trip(void)
 
     mesh_config_t cfg;
     mesh_config_defaults(&cfg, 0x5A111D02u);
-    snprintf(cfg.preset, sizeof cfg.preset, "%s", "SFNarrow");
-    cfg.slot = 4;
+    CHECK(set_sfnarrow(&cfg), "SFNarrow profile should apply");
+    cfg.override_freq_hz = 869618000u;
     cfg.hop_limit = 5;
     cfg.channels[1].enabled = true;
     snprintf(cfg.channels[1].name, sizeof cfg.channels[1].name, "%s", "Ruta");
@@ -160,6 +220,85 @@ static void test_round_trip(void)
     CHECK(u.hop_limit == 5, "hop limit %u", u.hop_limit);
     CHECK(u.slot == 4, "slot %u", u.slot);
     CHECK(u.region == 3, "region %u", u.region);
+    CHECK(!u.use_preset && u.bandwidth_code == 62 && u.spread_factor == 7 && u.coding_rate == 5,
+          "SFNarrow must export its explicit 62.5 kHz/SF7/CR4/5 modem fields");
+    CHECK(u.override_freq_mhz > 869.6179f && u.override_freq_mhz < 869.6181f,
+          "SFNarrow's explicit 869.618 MHz override was not exported");
+}
+
+static void test_sfnarrow_wire_vector(void)
+{
+    printf("url: SFNarrow exports use_preset=false and preserves explicit frequency\n");
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x5A111D02u);
+    CHECK(set_sfnarrow(&cfg), "SFNarrow profile should apply");
+    cfg.override_freq_hz = 869618000u;
+    char url[MESH_URL_MAX];
+    CHECK(mesh_url_encode(&cfg, false, url, sizeof url) > 0, "encode failed");
+
+    const uint8_t expected[] = {
+        0x0A, 0x0D, 0x12, 0x01, 0x01, 0x1A, 0x08,
+        'S','F','N','a','r','r','o','w',
+        0x12, 0x13, 0x08, 0x00, 0x18, 0x3E, 0x20, 0x07, 0x28, 0x05,
+        0x38, 0x03, 0x40, 0x03, 0x58, 0x04, 0x75, 0x8D, 0x67, 0x59, 0x44,
+    };
+    uint8_t actual[64];
+    const int n = from_url(url, actual, sizeof actual);
+    CHECK(n == (int)sizeof expected && memcmp(actual, expected, sizeof expected) == 0,
+          "SFNarrow QR bytes differ from the independent protobuf vector");
+}
+
+static void test_medium24_wire_vector(void)
+{
+    printf("url: Medium24 exports the standard modem enum with its frequency override\n");
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x5A111D02u);
+    CHECK(mesh_config_apply_community(&cfg, "Medium24"), "Medium24 profile should apply");
+    CHECK(cfg.region == MESH_REGION_LORA_24 && cfg.use_preset &&
+          strcmp(cfg.preset, "MediumSlow") == 0 && cfg.override_freq_hz == 2482000000u,
+          "Medium24 must remain a community profile over MEDIUM_SLOW");
+    CHECK(cfg.hop_limit == 3 && cfg.channels[0].enabled &&
+          strcmp(cfg.channels[0].name, "Medium24") == 0 &&
+          cfg.channels[0].psk_len == 1 && cfg.channels[0].psk[0] == 0x01,
+          "Medium24 primary channel does not match the profile");
+
+    char url[MESH_URL_MAX];
+    CHECK(mesh_url_encode(&cfg, false, url, sizeof url) > 0, "encode failed");
+    /* Hand-computed protobuf: primary channel + use_preset=1, MEDIUM_SLOW=3,
+     * LORA_24=13, hop limit 3 and float 2482.0 MHz (little-endian fixed32). */
+    const uint8_t expected[] = {
+        0x0A, 0x0D, 0x12, 0x01, 0x01, 0x1A, 0x08,
+        'M','e','d','i','u','m','2','4',
+        0x12, 0x0D, 0x08, 0x01, 0x10, 0x03, 0x38, 0x0D,
+        0x40, 0x03, 0x75, 0x00, 0x20, 0x1B, 0x45,
+    };
+    uint8_t actual[64];
+    const int n = from_url(url, actual, sizeof actual);
+    CHECK(n == (int)sizeof expected && memcmp(actual, expected, sizeof expected) == 0,
+          "Medium24 QR bytes differ from the independent protobuf vector");
+
+    mesh_url_t decoded;
+    CHECK(mesh_url_decode(url, &decoded), "Medium24 export did not decode");
+    CHECK(decoded.use_preset && decoded.modem_preset == 3 && decoded.region == 13 &&
+          decoded.override_freq_mhz == 2482.0f && decoded.hop_limit == 3,
+          "Medium24 QR does not carry use_preset, MEDIUM_SLOW, LORA_24, 2482 MHz and hop limit 3");
+
+    mesh_config_t before = cfg;
+    fake_lr2021 = false;
+    int placed = -1;
+    CHECK(!mesh_url_join(&decoded, &cfg, &placed), "non-LR2021 hardware accepted LORA_24");
+    CHECK(placed == 0 && memcmp(&cfg, &before, sizeof cfg) == 0,
+          "unsupported LORA_24 import partially changed channels or keys");
+    fake_lr2021 = true;
+
+    /* The enum exists and is decodable, but the LR2021/controller does not
+     * support the 1625 kHz wide-LoRa mode used by Turbo presets. */
+    mesh_url_t turbo = decoded;
+    turbo.modem_preset = 8;
+    before = cfg;
+    CHECK(!mesh_url_join(&turbo, &cfg, &placed), "LORA_24 ShortTurbo was accepted");
+    CHECK(placed == 0 && memcmp(&cfg, &before, sizeof cfg) == 0,
+          "rejected LORA_24 Turbo import changed the saved configuration");
 }
 
 /* The 500 kHz presets exist in the enum and cannot work here. A link built on
@@ -172,9 +311,11 @@ static void test_preset_we_cannot_run(void)
     CHECK(mesh_url_preset_name(0) != NULL, "LONG_FAST should map");
     CHECK(strcmp(mesh_url_preset_name(0), "LongFast") == 0, "LONG_FAST name");
     CHECK(strcmp(mesh_url_preset_name(7), "LongMod") == 0,
-          "LONG_MODERATE should map to the firmware's own name");
-    CHECK(mesh_url_preset_name(8) == NULL, "ShortTurbo is 500 kHz — not usable here");
-    CHECK(mesh_url_preset_name(9) == NULL, "LongTurbo is 500 kHz — not usable here");
+          "LONG_MODERATE should map to Meshtastic's canonical display name");
+    CHECK(strcmp(mesh_url_preset_name(8), "ShortTurbo") == 0,
+          "ShortTurbo must remain a canonical, decodable modem enum");
+    CHECK(strcmp(mesh_url_preset_name(9), "LongTurbo") == 0,
+          "LongTurbo must remain a canonical, decodable modem enum");
     CHECK(mesh_url_preset_name(99) == NULL, "an unknown enum value must not map");
     /* Deprecated upstream but still decodable, because its parameters are still
      * in modemPresetToParams(). */
@@ -259,8 +400,7 @@ static void test_add_mode(void)
 
     mesh_config_t cfg;
     mesh_config_defaults(&cfg, 0x5A111D02u);
-    snprintf(cfg.preset, sizeof cfg.preset, "%s", "SFNarrow");
-    cfg.slot = 4;
+    CHECK(set_sfnarrow(&cfg), "SFNarrow profile should apply");
     cfg.channels[1].enabled = true;
     snprintf(cfg.channels[1].name, sizeof cfg.channels[1].name, "%s", "Ruta");
     cfg.channels[1].psk[0] = 0x02;
@@ -290,10 +430,10 @@ static void test_add_mode(void)
           "channels differ between modes: %d vs %d", ua.channel_count, ur.channel_count);
     CHECK(strcmp(ua.channels[1].name, "Ruta") == 0, "add mode lost the name");
 
-    /* An add link has no sender preset, so an unnamed channel cannot resolve
-     * one — it falls back to "Custom", exactly as the firmware does. */
-    CHECK(strcmp(mesh_channel_effective_name(&ua.channels[0]), "Custom") == 0,
-          "with no LoRa config an unnamed channel should be \"Custom\", got \"%s\"",
+    /* SFNarrow carries its community channel name explicitly; add mode keeps
+     * that channel while omitting radio settings. */
+    CHECK(strcmp(mesh_channel_effective_name(&ua.channels[0]), "SFNarrow") == 0,
+          "the add link lost SFNarrow's explicit channel name, got \"%s\"",
           mesh_channel_effective_name(&ua.channels[0]));
 
     /* The flag is also accepted as an ordinary query, which is the other form
@@ -339,7 +479,7 @@ static void test_join(void)
 
     mesh_config_t mine;
     mesh_config_defaults(&mine, 0x5A111D02u);
-    snprintf(mine.preset, sizeof mine.preset, "%s", "SFNarrow");
+    CHECK(set_sfnarrow(&mine), "SFNarrow profile should apply");
     mesh_config_reprepare(&mine);
     const uint8_t primary_hash = mine.channels[0].hash;
     const size_t  primary_psk  = mine.channels[0].psk_len;
@@ -369,17 +509,17 @@ static void test_join(void)
     CHECK(mine.channels[0].hash == primary_hash,
           "the primary channel's hash moved during an add-mode join");
     CHECK(mine.channels[0].psk_len == primary_psk, "the primary's key changed");
-    CHECK(strcmp(mine.preset, "SFNarrow") == 0,
-          "an add-mode join changed the radio preset to \"%s\"", mine.preset);
+    CHECK(strcmp(mine.community_profile, "SFNarrow") == 0 &&
+          strcmp(mine.preset, "LongFast") == 0,
+          "an add-mode join changed SFNarrow's community profile or modem");
 
     CHECK(mine.channels[1].enabled &&
           strcmp(mine.channels[1].name, "Ruta") == 0,
           "the new channel did not land in slot 1");
     CHECK(mine.channels[1].psk_len == 16, "the new channel's key was lost");
     /* And it hashes against OUR preset now, not theirs. */
-    CHECK(mine.channels[1].preset_name != NULL &&
-          strcmp(mine.channels[1].preset_name, "SFNarrow") == 0,
-          "the joined channel kept the sender's preset for hashing");
+    CHECK(mine.channels[1].preset_name == NULL,
+          "the joined channel kept a community profile as a modem preset");
 
     /* Scanning the same code again updates in place rather than filling the
      * list with copies. */
@@ -413,8 +553,7 @@ static void test_join_replace(void)
 
     mesh_config_t theirs;
     mesh_config_defaults(&theirs, 0x11112222u);
-    snprintf(theirs.preset, sizeof theirs.preset, "%s", "SFNarrow");
-    theirs.slot = 4;
+    CHECK(set_sfnarrow(&theirs), "SFNarrow profile should apply");
     theirs.override_freq_hz = 869618000;
     theirs.hop_limit = 5;
     mesh_config_reprepare(&theirs);
@@ -427,8 +566,9 @@ static void test_join_replace(void)
 
     int placed = 0;
     CHECK(mesh_url_join(&u, &mine, &placed), "join failed");
-    CHECK(strcmp(mine.preset, "SFNarrow") == 0,
-          "replace mode should have taken the preset, got \"%s\"", mine.preset);
+    CHECK(strcmp(mine.community_profile, "SFNarrow") == 0 &&
+          strcmp(mine.preset, "LongFast") == 0,
+          "replace mode should retain SFNarrow as a community profile over LongFast");
     CHECK(mine.hop_limit == 5, "replace mode should have taken the hop limit");
     CHECK(mine.slot == 4, "replace mode should have taken the slot");
     CHECK(u.override_freq_mhz > 869.6179f && u.override_freq_mhz < 869.6181f,
@@ -465,6 +605,8 @@ int main(void)
     test_add_mode();
     test_named_channel();
     test_round_trip();
+    test_sfnarrow_wire_vector();
+    test_medium24_wire_vector();
     test_bandwidth_code();
     test_preset_we_cannot_run();
     test_join();

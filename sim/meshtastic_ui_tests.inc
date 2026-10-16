@@ -35,6 +35,16 @@ static bool mesh_ui_click(const char *text)
     tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80);
     return true;
 }
+static lv_obj_t *mesh_ui_dropdown(lv_obj_t *o)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o, &lv_dropdown_class)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) {
+        lv_obj_t *dd = mesh_ui_dropdown(lv_obj_get_child(o, i));
+        if (dd) return dd;
+    }
+    return NULL;
+}
 static void mesh_ui_shot(const char *name, int lang, int wide)
 {
     const char *dir = getenv("AETHER_MESH_UI_SHOTS");
@@ -800,7 +810,39 @@ static void run_mesh_config_test(void)
         os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(50);
         step("settings retains radio and position", find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RADIO]) && find_by_text(lv_screen_active(), D_STR[lang][D_MESH_LOCATION]));
         step("settings omits identity, channels and duplicate alerts", !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_IDENTITY]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_CHANS]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ALERTS]));
-        step("power has no maximum suffix", find_by_text(lv_screen_active(), "22 dBm") != NULL);
+        step("settings explains that band choice depends on the device", find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RF_NOTE]) != NULL);
+        step("power shows the board's conducted limit", find_by_text(lv_screen_active(), "22 dBm") != NULL);
+        step("2.4 GHz antenna guidance follows LR2021 hardware",
+             (find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ANT_24_NOTE]) != NULL) ==
+                 (board_lora_kind() == BOARD_LORA_LR2021));
+        lv_obj_t *region_dd = mesh_ui_dropdown(lv_screen_active());
+        const bool lr2021 = board_lora_kind() == BOARD_LORA_LR2021;
+        const bool has_ant_selector =
+            find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ANT_EXT]) != NULL;
+        if (lr2021 && has_ant_selector && !board_lora_supports_region(13)) {
+            const char *before = region_dd ? lv_dropdown_get_options(region_dd) : "";
+            const bool hidden_on_internal = before && !strstr(before, "LORA_24");
+            const bool selected_external = mesh_ui_click(D_STR[lang][D_MESH_ANT_EXT]);
+            step("V1 LR2021 requires its external antenna path for 2.4 GHz",
+                 hidden_on_internal && selected_external && board_lora_supports_region(13));
+        }
+        char selected_region[32] = {0};
+        if (region_dd) lv_dropdown_get_selected_str(region_dd, selected_region, sizeof selected_region);
+        bool opened_regions = region_dd && !strcmp(selected_region, "EU_868");
+        if (opened_regions) lv_dropdown_open(region_dd);
+        settle(30);
+        const char *region_options = region_dd ? lv_dropdown_get_options(region_dd) : "";
+        bool has_24 = region_options && strstr(region_options, "LORA_24");
+        step("2.4 GHz region follows LR2021 antenna capability",
+             opened_regions && (has_24 == board_lora_supports_region(13)) &&
+                 (!lr2021 || has_24));
+        mesh_ui_shot("config-regions", lang, wide);
+        if (board_lora_supports_region(2) && board_lora_supports_region(3)) {
+            step("433 and 868 regions are offered for user selection",
+                 region_options && strstr(region_options, "EU_433") &&
+                 strstr(region_options, "EU_868"));
+        }
+        if (opened_regions) lv_dropdown_close(region_dd);
         mesh_ui_shot("config-settings", lang, wide);
         audit_all_layers("mesh-settings", OS_LANG_LABELS[lang]);
         os_app_home();

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "mesh_presets.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -52,7 +53,7 @@ static const char *TAG = "mesh_phy";
  * Accounted in one-minute buckets over a rolling hour: cheap, and wrong by at
  * most a minute's worth at the edge, which is the right side to be wrong on. */
 #define DUTY_BUCKETS  60
-#define DUTY_LIMIT_MS 360000u
+#define DUTY_DEFAULT_LIMIT_MS 360000u
 
 static uint32_t s_bucket_ms[DUTY_BUCKETS];
 static int64_t  s_bucket_epoch_min = -1;
@@ -60,6 +61,8 @@ static int      s_bucket_head;
 /* The mesh task charges the budget and Settings reads it once a second from
  * the LVGL task. Reading also rolls the ring forward, so both paths write. */
 static portMUX_TYPE s_duty_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t s_duty_limit_ms = DUTY_DEFAULT_LIMIT_MS;
+static bool s_tx_region_enabled;
 
 /* One-minute channel occupancy, including our TX, valid RX and modem-reported
  * CRC/header failures. Ten-second buckets decay without a wall-clock fix. */
@@ -288,6 +291,16 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
         ESP_LOGW(TAG, "no LoRa radio available");
         return false;
     }
+    const uint32_t region_limit = mesh_region_duty_limit_ms(cfg->region);
+    if (!region_limit || !mesh_region_channel_fits(cfg->region, cfg->bandwidth_hz, cfg->freq_hz) ||
+        !board_lora_supports_region(cfg->region) ||
+        !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz) ||
+        !board_lora_supports_bandwidth(cfg->freq_hz, cfg->bandwidth_hz)) {
+        ESP_LOGW(TAG, "radio region %u is not supported by the fitted RF module", cfg->region);
+        return false;
+    }
+    const mesh_region_t *region = mesh_region_by_code(cfg->region);
+    if (!region) return false;
 
     const board_lora_cfg_t b = {
         .freq_hz      = cfg->freq_hz,
@@ -305,6 +318,12 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
     }
 
     s_cfg = *cfg;
+    /* Keep the rolling buckets intact across profile changes. EU_868 and
+     * EU_N_868 intentionally share this history because they share a subband. */
+    portENTER_CRITICAL(&s_duty_lock);
+    s_duty_limit_ms = region_limit;
+    s_tx_region_enabled = !region->tx_requires_mitigation;
+    portEXIT_CRITICAL(&s_duty_lock);
     portENTER_CRITICAL(&s_util_lock);
     memset(s_util_ms, 0, sizeof s_util_ms);
     s_util_epoch_10s = -1;
@@ -337,7 +356,11 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
 
 static bool phy_send(const uint8_t *buf, size_t len)
 {
-    if (!s_configured || !buf || len == 0) return false;
+    portENTER_CRITICAL(&s_duty_lock);
+    const bool tx_allowed = s_tx_region_enabled;
+    const uint32_t limit = s_duty_limit_ms;
+    portEXIT_CRITICAL(&s_duty_lock);
+    if (!s_configured || !tx_allowed || !buf || len == 0) return false;
 
     const uint32_t air = board_lora_airtime_ms(
         &(board_lora_cfg_t){
@@ -346,9 +369,9 @@ static bool phy_send(const uint8_t *buf, size_t len)
             .preamble_len = s_cfg.preamble_len,
         }, len);
 
-    if (duty_spent_ms() + air > DUTY_LIMIT_MS) {
+    if (duty_spent_ms() + air > limit) {
         ESP_LOGW(TAG, "duty cycle spent: %lu of %lu ms this hour, packet needs %lu",
-                 (unsigned long)duty_spent_ms(), (unsigned long)DUTY_LIMIT_MS,
+                 (unsigned long)duty_spent_ms(), (unsigned long)limit,
                  (unsigned long)air);
         return false;
     }
@@ -385,9 +408,18 @@ static void phy_set_rx_handler(mesh_phy_rx_cb_t fn, void *user)
 
 static uint32_t phy_airtime_ms(void) { return duty_spent_ms(); }
 static float phy_channel_utilization_pct(void) { return util_percent(); }
-static float phy_air_util_tx_pct(void) { return (float)duty_spent_ms() / 36000.0f; }
+static float phy_air_util_tx_pct(void)
+{
+    portENTER_CRITICAL(&s_duty_lock);
+    const uint32_t limit = s_duty_limit_ms;
+    portEXIT_CRITICAL(&s_duty_lock);
+    return limit ? (float)duty_spent_ms() * 100.0f / (float)limit : 0.0f;
+}
 
-static int8_t phy_max_power_dbm(void) { return board_lora_max_power_dbm(); }
+static int8_t phy_max_power_dbm(void)
+{
+    return s_configured ? s_cfg.tx_power_dbm : board_lora_max_power_dbm();
+}
 
 static const mesh_phy_t PHY = {
     .configure      = phy_configure,

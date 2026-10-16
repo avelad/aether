@@ -2,88 +2,186 @@
 
 #include <string.h>
 
-/* ==========================================================================
- * THE TABLE. Edit here and nowhere else.
- *
- * Parameters transcribed from modemPresetToParams() in src/mesh/MeshRadio.h at
- * meshtastic/firmware v2.7.26.54e0d8d — the non-wideLora column, since wideLora
- * is the 2.4 GHz SX1280 and neither of our boards carries one.
- *
- * TWO STOCK PRESETS ARE DELIBERATELY ABSENT. ShortTurbo and LongTurbo are
- * 500 kHz, and EU868's whole span is 250 kHz. The firmware checks exactly this
- * — `if ((freqEnd - freqStart) < bw / 1000)` in applyModemConfig() — and
- * responds by refusing the setting and falling back to LongFast. Offering them
- * would be offering a choice that silently becomes a different choice.
- * ========================================================================== */
+/* Modem names, enum ids and PHY values mirror Meshtastic's MeshRadio.h. */
 const mesh_preset_t mesh_presets[] = {
-    /* name              bw Hz     sf  cr  slot  community */
-    {"ShortFast",        250000,    7,  5,  0,   false},
-    {"ShortSlow",        250000,    8,  5,  0,   false},
-    {"MediumFast",       250000,    9,  5,  0,   false},
-    {"MediumSlow",       250000,   10,  5,  0,   false},
-    {"LongFast",         250000,   11,  5,  0,   false},  /* Meshtastic's default */
-    {"LongMod",          125000,   11,  8,  0,   false},  /* the firmware's own name */
-    /* LONG_SLOW = 1 is marked [deprecated = true] in config.proto, but
-     * modemPresetToParams() still carries its case, so a node configured with it
-     * still interoperates. Kept for that reason and no other — do not offer it
-     * as a suggestion. */
-    {"LongSlow",         125000,   12,  8,  0,   false},
-
-    /* The Spanish community configuration. Not a Meshtastic preset — it is
-     * use_preset=false with these parameters and an explicit slot, which is
-     * exactly why this table carries full parameters instead of an enum.
-     *
-     * Slot 4 at 62.5 kHz is 869.61875 MHz, which is the 869.618 quoted in the
-     * community document. The frequency is not arbitrary: it is where the
-     * fourth 62.5 kHz channel of EU868 falls. */
-    {"SFNarrow",          62500,    7,  5,  4,   true},
+    /* name             sub-GHz  2.4 GHz   SF  CR  slot community enum */
+    {"LongFast",         250000,  812500, 11, 5, 0, false, 0},
+    {"LongSlow",         125000,  406250, 12, 8, 0, false, 1},
+    {"MediumSlow",       250000,  812500, 10, 5, 0, false, 3},
+    {"MediumFast",       250000,  812500,  9, 5, 0, false, 4},
+    {"ShortSlow",        250000,  812500,  8, 5, 0, false, 5},
+    {"ShortFast",        250000,  812500,  7, 5, 0, false, 6},
+    {"LongMod",          125000,  406250, 11, 8, 0, false, 7},
+    {"ShortTurbo",       500000, 1625000,  7, 5, 0, false, 8},
+    {"LongTurbo",        500000, 1625000, 11, 8, 0, false, 9},
+    {"LiteFast",         125000,       0,  9, 5, 0, false, 10},
+    {"LiteSlow",         125000,       0, 10, 5, 0, false, 11},
+    {"NarrowFast",        62500,       0,  7, 6, 0, false, 12},
+    {"NarrowSlow",        62500,       0,  8, 6, 0, false, 13},
+    {"MediumTurbo",      500000, 1625000,  9, 5, 0, false, 16},
 };
-
 const size_t mesh_preset_count = sizeof mesh_presets / sizeof *mesh_presets;
 
-uint32_t mesh_preset_slots(uint32_t bandwidth_hz)
+/* Frequencies, spacing, padding, default slots and per-region modem lists are
+ * copied from Meshtastic's operational regions table. EU_874 and EU_917 are
+ * protocol codes only; neither has an operational entry in that table. */
+const mesh_region_t mesh_regions[] = {
+    {MESH_REGION_EU_433, "EU_433", 433000000u, 434000000u, 0, 0, 100, 10, MESH_POWER_ERP, false, false, 0, "LongFast"},
+    {MESH_REGION_EU_868, "EU_868", 869400000u, 869650000u, 0, 0, 100, 27, MESH_POWER_ERP, false, false, 0, "LongFast"},
+    {MESH_REGION_EU_866, "EU_866", 865600000u, 867600000u, 400000u, 37500u, 25, 27, MESH_POWER_ERP, false, true, 0, "LiteFast"},
+    {MESH_REGION_EU_N_868, "EU_N_868", 869400000u, 869650000u, 0, 10400u, 100, 27, MESH_POWER_ERP, false, false, 1, "NarrowSlow"},
+    {MESH_REGION_LORA_24, "LORA_24", 2400000000u, 2483500000u, 0, 0, 1000, 10, MESH_POWER_EIRP, true, false, 0, "LongFast"},
+};
+const size_t mesh_region_count = sizeof mesh_regions / sizeof *mesh_regions;
+
+const mesh_community_profile_t mesh_community_profiles[] = {
+    {"SFNarrow", MESH_REGION_EU_868, "LongFast", false, 62500, 7, 5, 4, 0, "SFNarrow", 0x01, 0},
+    {"Medium24", MESH_REGION_LORA_24, "MediumSlow", true, 0, 0, 0, 0,
+     2482000000u, "Medium24", 0x01, 3},
+};
+const size_t mesh_community_profile_count =
+    sizeof mesh_community_profiles / sizeof *mesh_community_profiles;
+
+static uint32_t round_ratio(uint64_t numerator, uint32_t denominator)
 {
-    if (bandwidth_hz == 0) return 0;
-    const uint32_t step = MESH_EU868_SPACING_HZ + bandwidth_hz;
-    const uint32_t span = MESH_EU868_END_HZ - MESH_EU868_START_HZ;
-    return span / step;                 /* integer division is the floor() */
+    if (!denominator) return 0;
+    return (uint32_t)((numerator + denominator / 2u) / denominator);
 }
 
-uint32_t mesh_preset_freq_hz(uint32_t bandwidth_hz, uint8_t slot)
+const mesh_region_t *mesh_region_by_code(uint8_t code)
 {
-    const uint32_t n = mesh_preset_slots(bandwidth_hz);
-    if (slot == 0 || slot > n) return 0;
-    /* The firmware's formula, in Hz rather than MHz floats:
-     *   freqStart + bw/2 + (slot - 1) * bw
-     * Integer arithmetic throughout, because 62500/2 is exact and a float MHz
-     * value would land on 869.618750001 and print wrong. */
-    return MESH_EU868_START_HZ + bandwidth_hz / 2 + (uint32_t)(slot - 1) * bandwidth_hz;
+    for (size_t i = 0; i < mesh_region_count; i++)
+        if ((uint8_t)mesh_regions[i].code == code) return &mesh_regions[i];
+    return NULL;
+}
+
+const mesh_region_t *mesh_region_by_name(const char *name)
+{
+    if (!name) return NULL;
+    for (size_t i = 0; i < mesh_region_count; i++)
+        if (strcmp(mesh_regions[i].name, name) == 0) return &mesh_regions[i];
+    return NULL;
+}
+
+const mesh_preset_t *mesh_preset_by_name(const char *name)
+{
+    if (!name) return NULL;
+    for (size_t i = 0; i < mesh_preset_count; i++)
+        if (strcmp(mesh_presets[i].name, name) == 0) return &mesh_presets[i];
+    return NULL;
+}
+
+const mesh_community_profile_t *mesh_community_profile_by_name(const char *name)
+{
+    if (!name || !name[0]) return NULL;
+    for (size_t i = 0; i < mesh_community_profile_count; i++)
+        if (strcmp(mesh_community_profiles[i].name, name) == 0) return &mesh_community_profiles[i];
+    return NULL;
+}
+
+const mesh_preset_t *mesh_region_default_preset(uint8_t region)
+{
+    const mesh_region_t *r = mesh_region_by_code(region);
+    return r ? mesh_preset_by_name(r->default_preset) : NULL;
+}
+
+uint32_t mesh_preset_bandwidth_for_region(const mesh_preset_t *preset, uint8_t region)
+{
+    if (!preset) return 0;
+    const mesh_region_t *r = mesh_region_by_code(region);
+    if (!r) return 0;
+    return r->wide_lora ? preset->wide_bandwidth_hz : preset->bandwidth_hz;
+}
+
+bool mesh_region_preset_allowed(uint8_t region, const mesh_preset_t *preset)
+{
+    if (!preset || preset->community) return false;
+    const uint8_t id = region ? region : MESH_REGION_EU_868;
+    const mesh_region_t *r = mesh_region_by_code(id);
+    if (!r || !mesh_preset_bandwidth_for_region(preset, id)) return false;
+    switch (r->code) {
+        case MESH_REGION_EU_868:
+            if (preset->modem_enum == 8 || preset->modem_enum == 9 || preset->modem_enum == 10 ||
+                preset->modem_enum == 11 || preset->modem_enum == 12 || preset->modem_enum == 13 ||
+                preset->modem_enum == 16) return false;
+            break;
+        case MESH_REGION_EU_866:
+            if (preset->modem_enum != 10 && preset->modem_enum != 11) return false;
+            break;
+        case MESH_REGION_EU_N_868:
+            if (preset->modem_enum != 12 && preset->modem_enum != 13) return false;
+            break;
+        case MESH_REGION_EU_433:
+        case MESH_REGION_LORA_24:
+            if (preset->modem_enum == 10 || preset->modem_enum == 11 ||
+                preset->modem_enum == 12 || preset->modem_enum == 13) return false;
+            break;
+        default:
+            return false;
+    }
+    const uint32_t bw = mesh_preset_bandwidth_for_region(preset, id);
+    const uint32_t width = r->spacing_hz + 2u * r->padding_hz + bw;
+    return (r->end_hz - r->start_hz) >= width;
+}
+
+uint32_t mesh_region_slot_count(uint8_t region, uint32_t bandwidth_hz)
+{
+    const mesh_region_t *r = mesh_region_by_code(region ? region : MESH_REGION_EU_868);
+    if (!r || !bandwidth_hz) return 0;
+    const uint32_t step = r->spacing_hz + 2u * r->padding_hz + bandwidth_hz;
+    return round_ratio((uint64_t)(r->end_hz - r->start_hz) + r->spacing_hz, step);
+}
+
+uint32_t mesh_region_freq_hz(uint8_t region, uint32_t bandwidth_hz, uint8_t slot)
+{
+    const mesh_region_t *r = mesh_region_by_code(region ? region : MESH_REGION_EU_868);
+    const uint32_t count = mesh_region_slot_count(region, bandwidth_hz);
+    if (!r || !slot || slot > count) return 0;
+    const uint64_t step = (uint64_t)r->spacing_hz + 2u * r->padding_hz + bandwidth_hz;
+    return r->start_hz + bandwidth_hz / 2u + r->padding_hz + (uint32_t)(slot - 1u) * (uint32_t)step;
+}
+
+bool mesh_region_channel_fits(uint8_t region, uint32_t bandwidth_hz, uint32_t frequency_hz)
+{
+    const mesh_region_t *r = mesh_region_by_code(region ? region : MESH_REGION_EU_868);
+    if (!r || !bandwidth_hz || !frequency_hz) return false;
+    const uint64_t low = (uint64_t)frequency_hz - bandwidth_hz / 2u;
+    const uint64_t high = (uint64_t)frequency_hz + (bandwidth_hz - bandwidth_hz / 2u);
+    uint32_t legal_start = r->start_hz;
+    if (r->code == MESH_REGION_EU_433) legal_start = 433050000u;
+    return low >= legal_start && high <= r->end_hz;
+}
+
+uint32_t mesh_region_duty_limit_ms(uint8_t region)
+{
+    const mesh_region_t *r = mesh_region_by_code(region ? region : MESH_REGION_EU_868);
+    return r ? (3600000u * r->duty_cycle_permille) / 1000u : 0;
 }
 
 uint32_t mesh_preset_name_hash(const char *name)
 {
     uint32_t h = 5381;
-    if (name == NULL) return h;
-    for (const unsigned char *s = (const unsigned char *)name; *s; s++)
+    if (name) for (const unsigned char *s = (const unsigned char *)name; *s; s++)
         h = ((h << 5) + h) + *s;
     return h;
 }
 
-uint8_t mesh_preset_slot(const mesh_preset_t *p, const char *primary_name)
+uint8_t mesh_preset_slot(const mesh_preset_t *preset, const char *primary_name)
 {
-    if (p == NULL) return 0;
-    const uint32_t n = mesh_preset_slots(p->bandwidth_hz);
-    if (n == 0) return 0;
-    if (p->slot) return p->slot;
-    const char *name = (primary_name && primary_name[0]) ? primary_name : p->name;
-    return (uint8_t)(mesh_preset_name_hash(name) % n + 1u);
+    if (!preset) return 0;
+    const uint32_t count = mesh_region_slot_count(MESH_REGION_EU_868, preset->bandwidth_hz);
+    if (!count) return 0;
+    if (preset->slot) return preset->slot;
+    const char *name = primary_name && primary_name[0] ? primary_name : preset->name;
+    return (uint8_t)(mesh_preset_name_hash(name) % count + 1u);
 }
 
-const mesh_preset_t *mesh_preset_by_name(const char *name)
+uint32_t mesh_preset_slots(uint32_t bandwidth_hz)
 {
-    if (name == NULL) return NULL;
-    for (size_t i = 0; i < mesh_preset_count; i++) {
-        if (strcmp(mesh_presets[i].name, name) == 0) return &mesh_presets[i];
-    }
-    return NULL;
+    return mesh_region_slot_count(MESH_REGION_EU_868, bandwidth_hz);
+}
+
+uint32_t mesh_preset_freq_hz(uint32_t bandwidth_hz, uint8_t slot)
+{
+    return mesh_region_freq_hz(MESH_REGION_EU_868, bandwidth_hz, slot);
 }

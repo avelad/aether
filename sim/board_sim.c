@@ -331,9 +331,59 @@ board_lora_ant_t board_lora_antenna(void) { return s_sim_ant; }
 /* svc_mesh displays the fitted chip while mesh_phy_fake supplies traffic. */
 board_lora_kind_t board_lora_kind(void)
 {
+    const char *sim_radio = getenv("AETHER_SIM_LORA");
+    if (sim_radio && !strcmp(sim_radio, "lr2021") &&
+        INFO.target == BOARD_TARGET_T_DISPLAY_P4) return BOARD_LORA_LR2021;
     if (INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR) return BOARD_LORA_LR1121;
     return INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2
          ? BOARD_LORA_LR2021 : BOARD_LORA_SX1262;
+}
+
+bool board_lora_supports_region(uint8_t region_code)
+{
+    const board_lora_kind_t kind = board_lora_kind();
+    if (region_code == 13)
+        return kind == BOARD_LORA_LR2021 &&
+               (INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2 ||
+                (INFO.target == BOARD_TARGET_T_DISPLAY_P4 && board_lora_antenna() == BOARD_ANT_EXTERNAL));
+    if (region_code == 2) return kind == BOARD_LORA_LR2021 || kind == BOARD_LORA_SX1262;
+    if (region_code == 29) return kind == BOARD_LORA_LR2021 || kind == BOARD_LORA_SX1262;
+    if (region_code == 3 || region_code == 32) return kind != BOARD_LORA_NONE;
+    return false;
+}
+
+bool board_lora_prepare_region(uint8_t region_code)
+{
+    return board_lora_supports_region(region_code);
+}
+
+bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwidth_hz)
+{
+    if (!freq_hz || !bandwidth_hz) return false;
+    const uint64_t low = (uint64_t)freq_hz - bandwidth_hz / 2u;
+    const uint64_t high = (uint64_t)freq_hz + (bandwidth_hz - bandwidth_hz / 2u);
+    if (freq_hz >= 2400000000u)
+        return board_lora_kind() == BOARD_LORA_LR2021 &&
+               ((INFO.target == BOARD_TARGET_T_DISPLAY_P4 && board_lora_antenna() == BOARD_ANT_EXTERNAL) ||
+                INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2) &&
+               low >= 2400000000u && high <= 2483500000u;
+    if (freq_hz >= 430000000u && freq_hz <= 440000000u)
+        return board_lora_supports_region(2);
+    return freq_hz >= 863000000u && freq_hz <= 870000000u && board_lora_kind() != BOARD_LORA_NONE;
+}
+
+bool board_lora_supports_bandwidth(uint32_t freq_hz, uint32_t bandwidth_hz)
+{
+    if (freq_hz >= 2400000000u)
+        return board_lora_kind() == BOARD_LORA_LR2021 &&
+               (bandwidth_hz == 406250u || bandwidth_hz == 812500u);
+    return bandwidth_hz == 31250u || bandwidth_hz == 41700u || bandwidth_hz == 62500u ||
+           bandwidth_hz == 125000u || bandwidth_hz == 250000u || bandwidth_hz == 500000u;
+}
+
+int8_t board_lora_max_power_dbm_for_frequency(uint32_t freq_hz)
+{
+    return freq_hz >= 2400000000u ? 5 : (freq_hz < 700000000u ? 20 : 22);
 }
 
 /* --- GNSS: a canned capture, replayed --------------------------------- */

@@ -3685,13 +3685,15 @@ static uint8_t ldro_of(uint8_t sf, uint32_t bw_hz)
  * does not expose V1's SKY13453 internal/external antenna selector.
  *
  * Everything below mirrors that reference rather than our own reading of the
- * datasheet: its PA table, receive boost 7, single-packet receive re-armed
- * after every event with the RX FIFO cleared, and TX by FIFO + SetTx. Only the
- * sub-GHz half is used -- Meshtastic lives below 1 GHz -- so the PA is always
- * the LF one. */
+ * datasheet: its PA tables, receive boost 7, single-packet receive re-armed
+ * after every event with the RX FIFO cleared, and TX by FIFO + SetTx. The
+ * LR2021 shares one RF interface across sub-GHz and 2.4 GHz. Its HF PA and RX
+ * path are used above 2.4 GHz; board power is capped at 5 dBm there. */
 static lr20xx_radio_lora_bw_t lr_bw_of(uint32_t hz)
 {
     switch (hz) {
+    case 812500: return LR20XX_RADIO_LORA_BW_812;
+    case 406250: return LR20XX_RADIO_LORA_BW_406;
     case 500000: return LR20XX_RADIO_LORA_BW_500;
     case 250000: return LR20XX_RADIO_LORA_BW_250;
     case 125000: return LR20XX_RADIO_LORA_BW_125;
@@ -3699,6 +3701,19 @@ static lr20xx_radio_lora_bw_t lr_bw_of(uint32_t hz)
     case  41700: return LR20XX_RADIO_LORA_BW_41;
     case  31250: return LR20XX_RADIO_LORA_BW_31;
     default:     return LR20XX_RADIO_LORA_BW_125;
+    }
+}
+
+static bool lr_bw_supported(const board_lora_cfg_t *cfg)
+{
+    if (!cfg) return false;
+    if (cfg->freq_hz >= 2400000000u)
+        return cfg->bandwidth_hz == 406250u || cfg->bandwidth_hz == 812500u;
+    switch (cfg->bandwidth_hz) {
+    case 31250: case 41700: case 62500: case 125000: case 250000: case 500000:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -3754,12 +3769,35 @@ static const lr_pa_entry_t LR_PA_490[] = {
     {40, 7, 7}, {38, 7, 7}, {36, 7, 6}, {34, 7, 6}, {32, 7, 6}, {31, 7, 4},
     {31, 6, 4}, {29, 7, 2}, {30, 5, 3}, {29, 5, 2}, {31, 4, 2},
 };
+/* HF PA rows from lilygo_device_driver's pinned LR20xx reference table,
+ * clipped at the V1 board's 5 dBm limit. Index zero is -17 dBm. */
+static const lr_pa_entry_t LR_PA_HF_UP_TO_5[] = {
+    {-39, 29, 7}, {-39, 16, 7}, {-35, 19, 7}, {-32, 19, 7}, {-29, 19, 7},
+    {-27, 16, 7}, {-24, 17, 7}, {-22, 16, 7}, {-19, 18, 7}, {-17, 16, 7},
+    {-14, 21, 7}, {-12, 18, 7}, {-7, 30, 7}, {-8, 16, 7}, {-5, 24, 7},
+    {-2, 27, 7}, {1, 29, 7}, {4, 30, 7}, {6, 30, 7}, {7, 28, 7},
+    {8, 25, 7}, {10, 25, 7}, {15, 31, 7},
+};
+static_assert(sizeof LR_PA_HF_UP_TO_5 / sizeof LR_PA_HF_UP_TO_5[0] == 23, "-17..5 dBm");
 static_assert(sizeof LR_PA_915 / sizeof LR_PA_915[0] == 13, "22..10 dBm");
 static_assert(sizeof LR_PA_490 / sizeof LR_PA_490[0] == 11, "20..10 dBm");
 
 static void lr_power_of(const board_lora_cfg_t *cfg, lr20xx_radio_common_pa_cfg_t *pa,
                         int8_t *half_dbm)
 {
+    if (cfg->freq_hz >= 2400000000u) {
+        int8_t dbm = cfg->tx_power_dbm;
+        if (dbm > 5) dbm = 5;
+        if (dbm < -17) dbm = -17;
+        const lr_pa_entry_t &e = LR_PA_HF_UP_TO_5[dbm + 17];
+        pa->pa_sel = LR20XX_RADIO_COMMON_PA_SEL_HF;
+        pa->pa_lf_mode = LR20XX_RADIO_COMMON_PA_LF_MODE_FSM;
+        pa->pa_lf_duty_cycle = 6;
+        pa->pa_lf_slices = e.slices;
+        pa->pa_hf_duty_cycle = e.duty_cycle;
+        *half_dbm = e.half_power;
+        return;
+    }
     const bool low_band = cfg->freq_hz < 700000000u;
     const int8_t top = low_band ? 20 : 22;
     int8_t dbm = cfg->tx_power_dbm;
@@ -3933,6 +3971,106 @@ extern "C" board_lora_kind_t board_lora_kind(void)
 #endif
 }
 
+extern "C" bool board_lora_supports_region(uint8_t region_code)
+{
+#if BOARD_HAS_MESH_LORA
+    if (s_lora_kind == BOARD_LORA_NONE) return false;
+    if (region_code == 13) { /* LORA_24 */
+#if BOARD_IS_BASE
+        return s_lora_kind == BOARD_LORA_LR2021 && board_lora_antenna() == BOARD_ANT_EXTERNAL;
+#elif BOARD_IS_V2
+        return s_lora_kind == BOARD_LORA_LR2021;
+#else
+        return false;
+#endif
+    }
+    if (region_code == 2) { /* EU_433 */
+        return s_lora_kind == BOARD_LORA_SX1262 || s_lora_kind == BOARD_LORA_LR2021;
+    }
+    if (region_code == 29) { /* EU_866 */
+        return s_lora_kind == BOARD_LORA_SX1262 || s_lora_kind == BOARD_LORA_LR2021;
+    }
+    if (region_code == 3 || region_code == 32) { /* EU_868 / EU_N_868 */
+        return s_lora_kind == BOARD_LORA_SX1262 || s_lora_kind == BOARD_LORA_LR1121 ||
+               s_lora_kind == BOARD_LORA_LR2021;
+    }
+#else
+    (void)region_code;
+#endif
+    return false;
+}
+
+extern "C" bool board_lora_prepare_region(uint8_t region_code)
+{
+    return board_lora_start() != BOARD_LORA_NONE && board_lora_supports_region(region_code);
+}
+
+extern "C" bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwidth_hz)
+{
+#if BOARD_HAS_MESH_LORA
+    if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) return false;
+    const uint64_t low = (uint64_t)freq_hz - bandwidth_hz / 2u;
+    const uint64_t high = (uint64_t)freq_hz + (bandwidth_hz - bandwidth_hz / 2u);
+    if (freq_hz >= 2400000000u) {
+#if BOARD_IS_BASE || BOARD_IS_V2
+        return s_lora_kind == BOARD_LORA_LR2021 &&
+#if BOARD_IS_BASE
+               board_lora_antenna() == BOARD_ANT_EXTERNAL &&
+#endif
+               low >= 2400000000u && high <= 2483500000u;
+#else
+        return false;
+#endif
+    }
+    if (freq_hz >= 430000000u && freq_hz <= 440000000u) {
+        return s_lora_kind == BOARD_LORA_LR2021 || s_lora_kind == BOARD_LORA_SX1262;
+    }
+    if (freq_hz >= 863000000u && freq_hz <= 870000000u) {
+        return s_lora_kind == BOARD_LORA_LR2021 || s_lora_kind == BOARD_LORA_LR1121 ||
+               s_lora_kind == BOARD_LORA_SX1262;
+    }
+#else
+    (void)freq_hz; (void)bandwidth_hz;
+#endif
+    return false;
+}
+
+extern "C" bool board_lora_supports_bandwidth(uint32_t freq_hz, uint32_t bandwidth_hz)
+{
+#if BOARD_HAS_MESH_LORA
+    if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) return false;
+    if (freq_hz >= 2400000000u) {
+        return s_lora_kind == BOARD_LORA_LR2021 &&
+               (bandwidth_hz == 406250u || bandwidth_hz == 812500u);
+    }
+#if BOARD_HAS_LR2021
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
+               bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
+               bandwidth_hz == 250000u || bandwidth_hz == 500000u;
+    }
+#endif
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
+               bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
+               bandwidth_hz == 250000u || bandwidth_hz == 500000u;
+    }
+#endif
+#if BOARD_HAS_LR1121
+    if (s_lora_kind == BOARD_LORA_LR1121) {
+        return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
+               bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
+               bandwidth_hz == 250000u || bandwidth_hz == 500000u ||
+               bandwidth_hz == 406250u || bandwidth_hz == 812500u;
+    }
+#endif
+#else
+    (void)freq_hz; (void)bandwidth_hz;
+#endif
+    return false;
+}
+
 extern "C" board_lora_kind_t board_lora_start(void)
 {
 #if BOARD_HAS_MESH_LORA
@@ -4005,7 +4143,8 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg);
 extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
 {
 #if BOARD_HAS_MESH_LORA
-    if (!cfg || s_lora_kind == BOARD_LORA_NONE) return false;
+    if (!cfg || s_lora_kind == BOARD_LORA_NONE ||
+        !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz)) return false;
     lora_lock();
     const bool ok = lora_configure_locked(cfg);
     lora_unlock();
@@ -4023,7 +4162,8 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
     auto &d = Driver::GetInstance();
     /* Standby first, which is also how a sleeping LR2021 wakes: the driver's
      * InitLr2021() ends asleep, like InitSx1262(). */
-    if (!d.chip().lr2021 ||
+    if (!lr_bw_supported(cfg) || !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz) ||
+        !d.chip().lr2021 ||
         !lora_mode_locked(false)) return false;
     auto &r = *d.chip().lr2021;
 
@@ -4033,7 +4173,8 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
     lc.packet = lr_pkt_of(cfg, 255);
     /* One byte on this chip too, and the same byte: 0x2B is Meshtastic's. */
     lc.sync_word = cfg->sync_word;
-    lc.rx_path = LR20XX_RADIO_COMMON_RX_PATH_LF;
+    lc.rx_path = cfg->freq_hz >= 2400000000u ? LR20XX_RADIO_COMMON_RX_PATH_HF
+                                             : LR20XX_RADIO_COMMON_RX_PATH_LF;
     lc.rx_boost_mode = cfg->boosted_rx ? LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7
                                        : LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_NONE;
     lr_power_of(cfg, &lc.pa, &lc.output_power_half_dbm);
@@ -4127,12 +4268,19 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
     lc.sync_word         = cfg->sync_word;
     lc.rx_boosted        = cfg->boosted_rx;
     /* The PA is the ceiling, not the request. See board_lora_max_power_dbm. */
-    lc.output_power_dbm  = cfg->tx_power_dbm > board_lora_max_power_dbm()
-                         ? board_lora_max_power_dbm() : cfg->tx_power_dbm;
-    /* Image calibration is a band, and the default in the driver is the 902-928
-     * one for US915. Leaving it there on 869 MHz miscalibrates the receiver. */
-    lc.image_calibration_min_mhz = 863;
-    lc.image_calibration_max_mhz = 870;
+    lc.output_power_dbm  = cfg->tx_power_dbm > board_lora_max_power_dbm_for_frequency(cfg->freq_hz)
+                         ? board_lora_max_power_dbm_for_frequency(cfg->freq_hz) : cfg->tx_power_dbm;
+    /* Calibrate the image-reject filters for the carrier's RF band. */
+    if (cfg->freq_hz >= 430000000u && cfg->freq_hz < 500000000u) {
+        lc.image_calibration_min_mhz = 430;
+        lc.image_calibration_max_mhz = 440;
+    } else if (cfg->freq_hz >= 863000000u && cfg->freq_hz <= 870000000u) {
+        lc.image_calibration_min_mhz = 863;
+        lc.image_calibration_max_mhz = 870;
+    } else {
+        ESP_LOGE(TAG, "LoRa (SX1262): unsupported module band at %lu Hz", (unsigned long)cfg->freq_hz);
+        return false;
+    }
 
     if (!r.Configure(lc)) {
         ESP_LOGE(TAG, "LoRa: configure failed (%lu Hz, BW %lu, SF%u, CR4/%u)",
@@ -4695,6 +4843,15 @@ extern "C" int8_t board_lora_max_power_dbm(void)
      * 869.4-869.65 sub-band permits 27 at a 10% duty cycle, which is why
      * SFNarrow sits there -- but a part limit, and the one that decides what
      * actually leaves the antenna. */
+    return board_lora_max_power_dbm_for_frequency(s_lora_cfg_valid ? s_lora_cfg.freq_hz : 869500000u);
+}
+
+extern "C" int8_t board_lora_max_power_dbm_for_frequency(uint32_t freq_hz)
+{
+    if (freq_hz >= 2400000000u) return 5;
+#if BOARD_HAS_LR2021
+    if (s_lora_kind == BOARD_LORA_LR2021 && freq_hz < 700000000u) return 20;
+#endif
     return 22;
 }
 

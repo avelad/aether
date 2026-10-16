@@ -157,7 +157,9 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     }
 
     /* This handheld is always CLIENT_MUTE; role is not configurable. */
+    cfg->region = MESH_REGION_EU_868;
     snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongFast");
+    cfg->use_preset = true;
     cfg->slot = 0;                     /* derive from the channel name */
     cfg->override_freq_hz = 0;
     cfg->hop_limit = 3;                /* Meshtastic's default */
@@ -212,32 +214,107 @@ bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6])
 void mesh_config_reprepare(mesh_config_t *cfg)
 {
     if (cfg == NULL) return;
-    /* The preset's name is what an empty channel name resolves to, so it has to
-     * reach every channel before its hash is computed. Pointing at the table's
-     * own string rather than copying keeps the two from drifting. */
-    const mesh_preset_t *pre = mesh_preset_by_name(cfg->preset);
+    /* An empty channel name resolves to Meshtastic's display name only when
+     * use_preset is true. Custom modems hash as "Custom"; their visible
+     * community profile is not a modem preset and must never be substituted. */
+    const mesh_preset_t *pre = cfg->use_preset ? mesh_preset_by_name(cfg->preset) : NULL;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         cfg->channels[i].preset_name = pre ? pre->name : NULL;
         if (cfg->channels[i].enabled) mesh_channel_prepare(&cfg->channels[i]);
     }
 }
 
+uint32_t mesh_config_bandwidth_hz(const mesh_config_t *cfg)
+{
+    if (!cfg) return 0;
+    if (!cfg->use_preset) return cfg->bandwidth_hz;
+    const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
+    return mesh_preset_bandwidth_for_region(p, cfg->region);
+}
+
+uint8_t mesh_config_spread_factor(const mesh_config_t *cfg)
+{
+    if (!cfg) return 0;
+    if (!cfg->use_preset) return cfg->spread_factor;
+    const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
+    return p ? p->spread_factor : 0;
+}
+
+uint8_t mesh_config_coding_rate(const mesh_config_t *cfg)
+{
+    if (!cfg) return 0;
+    if (!cfg->use_preset) return cfg->coding_rate;
+    const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
+    return p ? p->coding_rate : 0;
+}
+
 uint32_t mesh_config_frequency_hz(const mesh_config_t *cfg)
 {
     if (!cfg) return 0;
-    const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
-    if (!p) return 0;
+    const uint8_t region = cfg->region ? cfg->region : MESH_REGION_EU_868;
+    const uint32_t bw = mesh_config_bandwidth_hz(cfg);
+    if (!bw) return 0;
+    if (cfg->use_preset && !mesh_region_preset_allowed(region, mesh_preset_by_name(cfg->preset))) return 0;
+    if (!cfg->use_preset && (cfg->spread_factor < 5 || cfg->spread_factor > 12 ||
+                             cfg->coding_rate < 5 || cfg->coding_rate > 8)) return 0;
     if (cfg->override_freq_hz) {
-        const uint32_t half = p->bandwidth_hz / 2;
-        if (cfg->override_freq_hz < MESH_EU868_START_HZ + half ||
-            cfg->override_freq_hz > MESH_EU868_END_HZ - half) return 0;
+        if (!mesh_region_channel_fits(region, bw, cfg->override_freq_hz)) return 0;
         return cfg->override_freq_hz;
     }
-    /* The primary channel's stored name, not the cached effective name: this
-     * takes a const config whose channel caches may predate a preset change. */
-    return mesh_preset_freq_hz(p->bandwidth_hz,
-                               cfg->slot ? cfg->slot
-                                         : mesh_preset_slot(p, cfg->channels[0].name));
+    const mesh_region_t *r = mesh_region_by_code(region);
+    const uint32_t count = mesh_region_slot_count(region, bw);
+    if (!r || !count) return 0;
+    uint8_t slot = cfg->slot;
+    if (!slot) {
+        if (r->default_slot) slot = r->default_slot;
+        else {
+            const char *fallback_name = cfg->use_preset ? cfg->preset : "Custom";
+            const char *name = cfg->channels[0].name[0] ? cfg->channels[0].name : fallback_name;
+            slot = (uint8_t)(mesh_preset_name_hash(name) % count + 1u);
+        }
+    }
+    const uint32_t frequency = mesh_region_freq_hz(region, bw, slot);
+    return mesh_region_channel_fits(region, bw, frequency) ? frequency : 0;
+}
+
+bool mesh_config_apply_community(mesh_config_t *cfg, const char *name)
+{
+    if (!cfg || !name) return false;
+    const mesh_community_profile_t *p = mesh_community_profile_by_name(name);
+    if (!p) return false;
+    const mesh_preset_t *modem = mesh_preset_by_name(p->modem_preset);
+    if (!modem) return false;
+
+    mesh_config_t next = *cfg;
+    next.region = (uint8_t)p->region;
+    snprintf(next.preset, sizeof next.preset, "%s", modem->name);
+    snprintf(next.community_profile, sizeof next.community_profile, "%s", p->name);
+    next.use_preset = p->use_preset;
+    next.bandwidth_hz = p->bandwidth_hz;
+    next.spread_factor = p->spread_factor;
+    next.coding_rate = p->coding_rate;
+    next.slot = p->slot;
+    next.override_freq_hz = p->override_freq_hz;
+    if (!p->override_freq_hz && cfg->override_freq_hz && cfg->region == (uint8_t)p->region) {
+        const uint32_t profile_bw = p->use_preset
+            ? mesh_preset_bandwidth_for_region(modem, (uint8_t)p->region)
+            : p->bandwidth_hz;
+        if (mesh_region_channel_fits((uint8_t)p->region, profile_bw, cfg->override_freq_hz))
+            next.override_freq_hz = cfg->override_freq_hz;
+    }
+    if (p->hop_limit) next.hop_limit = p->hop_limit;
+    if (p->primary_channel) {
+        mesh_channel_t *primary = &next.channels[0];
+        memset(primary, 0, sizeof *primary);
+        primary->enabled = true;
+        snprintf(primary->name, sizeof primary->name, "%s", p->primary_channel);
+        primary->psk[0] = p->primary_psk;
+        primary->psk_len = 1;
+    }
+    mesh_config_reprepare(&next);
+    if (!mesh_config_frequency_hz(&next)) return false;
+    *cfg = next;
+    return true;
 }
 
 /* ------------------------------------------------------------- parsing --- */
@@ -327,6 +404,7 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
      * rather than a zero, and so an empty file is a working configuration. */
     mesh_config_defaults(cfg, 0);
     int bad = 0;
+    bool region_seen = false;
 
     const char *p = text;
     while (*p) {
@@ -375,7 +453,13 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "long"))      snprintf(cfg->long_name, sizeof cfg->long_name, "%s", val);
         else if (key_is(key, "short"))     snprintf(cfg->short_name, sizeof cfg->short_name, "%s", val);
         else if (key_is(key, "status"))    mesh_config_set_status(cfg, val);
+        else if (key_is(key, "region"))    { cfg->region = (uint8_t)strtoul(val, NULL, 10); region_seen = true; }
         else if (key_is(key, "preset"))    snprintf(cfg->preset, sizeof cfg->preset, "%s", val);
+        else if (key_is(key, "community")) snprintf(cfg->community_profile, sizeof cfg->community_profile, "%s", val);
+        else if (key_is(key, "use_preset")) cfg->use_preset = key_is(val, "true") || key_is(val, "on") || key_is(val, "1");
+        else if (key_is(key, "bw_hz"))     cfg->bandwidth_hz = (uint32_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "sf"))        cfg->spread_factor = (uint8_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "cr"))        cfg->coding_rate = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "slot"))      cfg->slot = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "freq_hz"))   cfg->override_freq_hz = (uint32_t)strtoul(val, NULL, 10);
         /* "tx" was a power setting the radio never applied; the service always
@@ -389,6 +473,24 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "pos_move"))  cfg->position_min_distance_m = (uint16_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos_floor")) cfg->position_min_interval_s = (uint16_t)strtoul(val, NULL, 10);
         /* else: a key from a later version. Ignored on purpose. */
+    }
+
+    /* Files written before region persistence were EU_868. This migration only
+     * fills the missing region; the channel list, keys and explicit frequency
+     * remain byte-for-byte as parsed. */
+    if (!region_seen) cfg->region = MESH_REGION_EU_868;
+    if (strcmp(cfg->preset, "SFNarrow") == 0) {
+        snprintf(cfg->community_profile, sizeof cfg->community_profile, "%s", "SFNarrow");
+        snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongFast");
+        cfg->use_preset = false;
+        cfg->bandwidth_hz = 62500;
+        cfg->spread_factor = 7;
+        cfg->coding_rate = 5;
+        if (!cfg->slot) cfg->slot = 4;
+    } else if (strcmp(cfg->preset, "LongModerate") == 0) {
+        /* Older experimental builds wrote the enum's long name instead of
+         * Meshtastic's display name, which participates in channel hashing. */
+        snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongMod");
     }
 
     /* Position off and a precision of 0 are the same statement; keep them from
@@ -417,7 +519,13 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "node = %u\n"
         "long = %s\n"
         "short = %s\n"
+        "region = %u\n"
         "preset = %s\n"
+        "community = %s\n"
+        "use_preset = %s\n"
+        "bw_hz = %u\n"
+        "sf = %u\n"
+        "cr = %u\n"
         "slot = %u\n"
         "freq_hz = %u\n"
         "hops = %u\n"
@@ -428,7 +536,10 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "pos_move = %u\n"
         "pos_floor = %u\n",
         (unsigned)cfg->node_num, cfg->long_name, cfg->short_name,
-        cfg->preset, (unsigned)cfg->slot, (unsigned)cfg->override_freq_hz,
+        (unsigned)cfg->region, cfg->preset, cfg->community_profile,
+        cfg->use_preset ? "true" : "false", (unsigned)cfg->bandwidth_hz,
+        (unsigned)cfg->spread_factor, (unsigned)cfg->coding_rate,
+        (unsigned)cfg->slot, (unsigned)cfg->override_freq_hz,
         (unsigned)cfg->hop_limit,
         cfg->position_enabled ? "on" : "off",
         (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,

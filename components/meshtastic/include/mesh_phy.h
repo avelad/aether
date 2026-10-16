@@ -28,6 +28,7 @@ extern "C" {
  * float has already caused one rounding argument in this project. */
 typedef struct {
     uint32_t freq_hz;
+    uint8_t  region;          /* canonical Meshtastic RegionCode */
     uint32_t bandwidth_hz;   /* 62500 for SFNarrow, 125000/250000 for the rest */
     uint8_t  spread_factor;  /* 7-12 */
     uint8_t  coding_rate;    /* 5-8, meaning 4/5 .. 4/8 */
@@ -53,9 +54,8 @@ typedef struct {
 
     void (*set_rx_handler)(mesh_phy_rx_cb_t fn, void *user);
 
-    /* Milliseconds of transmit time this hour, for the duty-cycle budget. The
-     * EU 869.4-869.65 MHz sub-band allows 10%, which is a real constraint and
-     * not a formality — see docs/apps/MESHTASTIC.md 2. */
+    /* Milliseconds of transmit time this hour, under the active region's
+     * rolling-hour budget. */
     uint32_t (*airtime_ms)(void);
 
     /* Rolling utilization: all detected LoRa activity over one minute, and

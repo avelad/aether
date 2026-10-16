@@ -110,14 +110,12 @@ static void test_defaults(void)
     CHECK(strcmp(c.preset, "LongFast") == 0, "the default preset is LongFast");
     CHECK(mesh_config_frequency_hz(&c) == 869525000,
           "default radio frequency should be 869525000 Hz");
-    /* LongMod has two 125 kHz slots and hashes to the second, as upstream
-     * does -- the radio and Settings both read this one resolver. */
+    /* LongMod is the display name hashed by Meshtastic for enum 7. */
     snprintf(c.preset, sizeof c.preset, "%s", "LongMod");
     CHECK(mesh_config_frequency_hz(&c) == 869587500,
           "LongMod should tune slot 2, 869587500 Hz, got %u",
           (unsigned)mesh_config_frequency_hz(&c));
-    snprintf(c.preset, sizeof c.preset, "%s", "SFNarrow");
-    c.slot = 1;
+    CHECK(mesh_config_apply_community(&c, "SFNarrow"), "SFNarrow profile should apply");
     c.override_freq_hz = 869618000;
     CHECK(mesh_config_frequency_hz(&c) == 869618000,
           "explicit frequency must win over a slot");
@@ -127,6 +125,8 @@ static void test_defaults(void)
     c.override_freq_hz = 0;
     c.slot = 0;
     snprintf(c.preset, sizeof c.preset, "%s", "LongFast");
+    c.community_profile[0] = '\0';
+    c.use_preset = true;
 
     /* The one that matters most, and the one a refactor could quietly flip. */
     CHECK(!c.position_enabled, "position broadcasting must default to OFF");
@@ -151,18 +151,61 @@ static void test_defaults(void)
     CHECK(big.hop_limit == MESH_HOP_MAX, "hops 9 should clamp to %u, got %u",
           MESH_HOP_MAX, big.hop_limit);
 
-    /* Channel 0 is the public default: empty name, PSK index 1, and a hash that
-     * resolves through the preset name rather than the empty string. */
-    CHECK(c.channels[0].enabled, "channel 0 should be on");
-    CHECK(c.channels[0].name[0] == '\0', "channel 0's name is stored empty");
-    CHECK(c.channels[0].psk_len == 1 && c.channels[0].psk[0] == 0x01,
+    /* Channel 0 on a fresh device is the public default: empty name, PSK 1,
+     * and the stock preset display name used for hashing. */
+    mesh_config_t defaults;
+    mesh_config_defaults(&defaults, 0x28B51A3Cu);
+    CHECK(defaults.channels[0].enabled, "channel 0 should be on");
+    CHECK(defaults.channels[0].name[0] == '\0', "channel 0's name is stored empty");
+    CHECK(defaults.channels[0].psk_len == 1 && defaults.channels[0].psk[0] == 0x01,
           "channel 0 should carry PSK index 1");
-    CHECK(c.channels[0].key_len == 16, "which expands to AES-128");
-    CHECK(strcmp(mesh_channel_effective_name(&c.channels[0]), "LongFast") == 0,
+    CHECK(defaults.channels[0].key_len == 16, "which expands to AES-128");
+    CHECK(strcmp(mesh_channel_effective_name(&defaults.channels[0]), "LongFast") == 0,
           "channel 0 must hash as LongFast, not as \"\"");
     for (int i = 1; i < MESH_CHANNEL_SLOTS; i++) {
-        CHECK(!c.channels[i].enabled, "channel %d should be off", i);
+        CHECK(!defaults.channels[i].enabled, "channel %d should be off", i);
     }
+}
+
+static void test_community_profiles(void)
+{
+    printf("config: community profiles keep modem, channel and privacy separate\n");
+    mesh_config_t c;
+    mesh_config_defaults(&c, 0x28B51A3Cu);
+    c.position_enabled = true;
+    c.position_precision = 12;
+    c.position_interval_s = 777;
+    c.channels[1].enabled = true;
+    snprintf(c.channels[1].name, sizeof c.channels[1].name, "%s", "Spare");
+    c.channels[1].psk[0] = 0x02;
+    c.channels[1].psk_len = 1;
+    CHECK(mesh_config_apply_community(&c, "Medium24"), "Medium24 profile should apply");
+    CHECK(c.region == MESH_REGION_LORA_24 && c.use_preset &&
+          strcmp(c.preset, "MediumSlow") == 0 && strcmp(c.community_profile, "Medium24") == 0,
+          "Medium24 region, modem enum and visible profile were conflated");
+    CHECK(mesh_config_bandwidth_hz(&c) == 812500 && mesh_config_spread_factor(&c) == 10 &&
+          mesh_config_coding_rate(&c) == 5 && mesh_config_frequency_hz(&c) == 2482000000u,
+          "Medium24's modem parameters or frequency changed");
+    CHECK(c.hop_limit == 3 && strcmp(c.channels[0].name, "Medium24") == 0 &&
+          c.channels[0].psk_len == 1 && c.channels[0].psk[0] == 0x01,
+          "Medium24 primary channel or hop limit changed");
+    CHECK(c.channels[1].enabled && strcmp(c.channels[1].name, "Spare") == 0 &&
+          c.channels[1].psk_len == 1 && c.channels[1].psk[0] == 0x02,
+          "applying a community profile changed a secondary channel or its key");
+    CHECK(c.position_enabled && c.position_precision == 12 && c.position_interval_s == 777,
+          "applying Medium24 changed the existing location privacy settings");
+
+    CHECK(mesh_config_apply_community(&c, "SFNarrow"), "SFNarrow profile should apply");
+    CHECK(c.region == MESH_REGION_EU_868 && !c.use_preset && c.bandwidth_hz == 62500 &&
+          c.spread_factor == 7 && c.coding_rate == 5 && c.slot == 4 &&
+          strcmp(c.preset, "LongFast") == 0 && strcmp(c.community_profile, "SFNarrow") == 0,
+          "SFNarrow must stay an explicit community modem over the canonical LongFast placeholder");
+    CHECK(strcmp(c.channels[0].name, "SFNarrow") == 0 &&
+          strcmp(mesh_channel_effective_name(&c.channels[0]), "SFNarrow") == 0,
+          "SFNarrow's channel name must remain explicit for channel hashing");
+    c.override_freq_hz = 869618000u;
+    CHECK(mesh_config_apply_community(&c, "SFNarrow") && c.override_freq_hz == 869618000u,
+          "reapplying SFNarrow replaced an imported explicit frequency");
 }
 
 /* The gate: a reboot is format then parse. */
@@ -172,7 +215,7 @@ static void test_round_trip(void)
 
     mesh_config_t a;
     mesh_config_defaults(&a, 0x28B51A3Cu);
-    snprintf(a.preset, sizeof a.preset, "%s", "SFNarrow");
+    CHECK(mesh_config_apply_community(&a, "SFNarrow"), "SFNarrow profile should apply before persistence");
     a.slot = 4;
     a.override_freq_hz = 869618000;
     a.hop_limit = 5;
@@ -209,7 +252,11 @@ static void test_round_trip(void)
     CHECK(strcmp(b.long_name, a.long_name) == 0, "long name lost: \"%s\"", b.long_name);
     CHECK(strcmp(b.short_name, a.short_name) == 0, "short name lost");
     CHECK(strstr(text, "role =") == NULL, "fixed role must not be serialized");
-    CHECK(strcmp(b.preset, "SFNarrow") == 0, "preset lost");
+    CHECK(strcmp(b.preset, "LongFast") == 0 && !b.use_preset &&
+          strcmp(b.community_profile, "SFNarrow") == 0 && b.region == MESH_REGION_EU_868,
+          "region/modem/community profile were not kept separate");
+    CHECK(b.bandwidth_hz == 62500 && b.spread_factor == 7 && b.coding_rate == 5,
+          "SFNarrow custom modem parameters were lost");
     CHECK(b.slot == 4, "slot lost");
     CHECK(b.override_freq_hz == 869618000 &&
           mesh_config_frequency_hz(&b) == 869618000,
@@ -248,8 +295,7 @@ static void test_preset_changes_default_channel_hash(void)
     CHECK(strcmp(mesh_channel_effective_name(&c.channels[0]), "LongFast") == 0,
           "setup: channel 0 should start on LongFast");
 
-    snprintf(c.preset, sizeof c.preset, "%s", "SFNarrow");
-    mesh_config_reprepare(&c);
+    CHECK(mesh_config_apply_community(&c, "SFNarrow"), "SFNarrow profile should apply");
 
     CHECK(strcmp(mesh_channel_effective_name(&c.channels[0]), "SFNarrow") == 0,
           "the default channel did not follow the preset");
@@ -262,6 +308,8 @@ static void test_preset_changes_default_channel_hash(void)
     mesh_config_reprepare(&c);
     const uint8_t named = c.channels[0].hash;
     snprintf(c.preset, sizeof c.preset, "%s", "LongFast");
+    c.community_profile[0] = '\0';
+    c.use_preset = true;
     mesh_config_reprepare(&c);
     CHECK(c.channels[0].hash == named,
           "a named channel must not move when the preset changes");
@@ -294,6 +342,9 @@ static void test_foreign_text(void)
     CHECK(c.channels[2].psk_len == 1 && c.channels[2].psk[0] == 0x01,
           "unpadded base64 was not accepted");
     CHECK(c.channels[0].psk_len == 1, "padded base64 was not accepted");
+    CHECK(c.region == MESH_REGION_EU_868 && !c.use_preset &&
+          strcmp(c.community_profile, "SFNarrow") == 0 && c.slot == 4,
+          "legacy SFNarrow config must migrate to EU_868 custom modem fields");
 
     /* A broken line is counted and skipped, not fatal: refusing the whole
      * configuration over one bad line would strand a device. */
@@ -309,6 +360,26 @@ static void test_foreign_text(void)
     CHECK(mesh_config_parse("", &c, &bad), "an empty config should load");
     CHECK(!c.position_enabled,
           "an empty config should be the defaults");
+}
+
+static void test_legacy_region_migration(void)
+{
+    const char *legacy =
+        "node = 0x12345678\nlong = Old node\nshort = Old\n"
+        "preset = SFNarrow\nslot = 4\nfreq_hz = 869618000\n"
+        "pos = off\nch0.name = Main\nch0.psk = AQ==\n"
+        "ch1.name = Spare\nch1.psk = Ag==\n";
+    mesh_config_t c;
+    CHECK(mesh_config_parse(legacy, &c, NULL), "legacy config parse");
+    CHECK(c.region == MESH_REGION_EU_868, "legacy no-region file migrates to EU_868");
+    CHECK(c.override_freq_hz == 869618000 && mesh_config_frequency_hz(&c) == 869618000,
+          "legacy explicit frequency was changed");
+    CHECK(c.node_num == 0x12345678u && strcmp(c.long_name, "Old node") == 0 && strcmp(c.short_name, "Old") == 0,
+          "legacy identity was changed");
+    CHECK(!c.position_enabled && c.channels[0].enabled && c.channels[1].enabled &&
+          strcmp(c.channels[0].name, "Main") == 0 && strcmp(c.channels[1].name, "Spare") == 0 &&
+          c.channels[0].psk[0] == 1 && c.channels[1].psk[0] == 2,
+          "legacy channels, keys or position changed");
 }
 
 /* Position off and precision 0 are one fact. Two switches for one fact is how a
@@ -470,10 +541,12 @@ int main(void)
     printf("mesh_config: persistence\n");
     test_node_num();
     test_defaults();
+    test_community_profiles();
     test_pkc_key();
     test_adopt_identity();
     test_round_trip();
     test_preset_changes_default_channel_hash();
+    test_legacy_region_migration();
     test_foreign_text();
     test_position_cannot_disagree();
     test_never_truncates();

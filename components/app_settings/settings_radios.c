@@ -1157,6 +1157,13 @@ static lv_obj_t     *s_mesh_prec;
 static lv_obj_t     *s_mesh_every;
 static lv_obj_t     *s_mesh_smart;
 static lv_obj_t     *s_mesh_dist;
+static lv_obj_t     *s_mesh_region_dd;
+static lv_obj_t     *s_mesh_preset_dd;
+static lv_obj_t     *s_mesh_community_dd;
+static uint8_t       s_mesh_region_options[8];
+static uint8_t       s_mesh_preset_options[24];
+static uint8_t       s_mesh_community_options[8];
+static size_t        s_mesh_region_count, s_mesh_preset_count, s_mesh_community_count;
 
 /* The intervals worth offering, in seconds, and the distances in metres. The
  * device's own defaults (7200 s, 100 m) are in both lists so a stock config
@@ -1235,6 +1242,8 @@ static void mesh_detail_forget(void)
 {
     s_mesh_params = s_mesh_prec = NULL;
     s_mesh_every = s_mesh_smart = s_mesh_dist = NULL;
+    s_mesh_region_dd = s_mesh_preset_dd = s_mesh_community_dd = NULL;
+    s_mesh_region_count = s_mesh_preset_count = s_mesh_community_count = 0;
     s_air_value = s_air_bar = s_air_detail = s_air_util = s_air_note = NULL;
 }
 
@@ -1295,30 +1304,109 @@ static void mesh_pos_cb(lv_event_t *e)
     mesh_pos_sync();
 }
 
+static bool mesh_region_visible(const mesh_region_t *region)
+{
+    const board_lora_kind_t kind = board_lora_kind();
+    if (!region || kind == BOARD_LORA_NONE) return false;
+    if ((uint8_t)region->code == MESH_REGION_LORA_24 && kind != BOARD_LORA_LR2021) return false;
+    return board_lora_supports_region((uint8_t)region->code);
+}
+
+static bool mesh_preset_visible(uint8_t region, const mesh_preset_t *preset)
+{
+    if (!mesh_region_preset_allowed(region, preset)) return false;
+    const mesh_region_t *r = mesh_region_by_code(region);
+    const uint32_t bw = mesh_preset_bandwidth_for_region(preset, region);
+    if (!r || !bw) return false;
+    if (region == MESH_REGION_LORA_24 && bw != 406250u && bw != 812500u) return false;
+    const uint32_t center = r->start_hz + (r->end_hz - r->start_hz) / 2u;
+    return board_lora_supports_bandwidth(center, bw);
+}
+
+static void mesh_radio_refresh_options(void)
+{
+    if (!s_mesh_region_dd || !s_mesh_preset_dd || !s_mesh_community_dd) return;
+    char opts[384];
+    size_t used = 0;
+    s_mesh_region_count = 0;
+    for (size_t i = 0; i < mesh_region_count && s_mesh_region_count < 8; i++) {
+        const mesh_region_t *r = &mesh_regions[i];
+        if (!mesh_region_visible(r)) continue;
+        s_mesh_region_options[s_mesh_region_count++] = (uint8_t)r->code;
+        used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s",
+                                 used ? "\n" : "", r->name);
+    }
+    settings_dropdown_options(s_mesh_region_dd, s_mesh_region_count ? opts : "");
+    uint32_t region_sel = 0;
+    for (size_t i = 0; i < s_mesh_region_count; i++)
+        if (s_mesh_region_options[i] == s_mesh_cfg.region) region_sel = (uint32_t)i;
+    if (s_mesh_region_count) lv_dropdown_set_selected(s_mesh_region_dd, region_sel);
+
+    const uint8_t region = s_mesh_region_count ? s_mesh_region_options[region_sel] : s_mesh_cfg.region;
+    used = 0;
+    s_mesh_preset_count = 0;
+    for (size_t i = 0; i < mesh_preset_count && s_mesh_preset_count < 24; i++) {
+        if (!mesh_preset_visible(region, &mesh_presets[i])) continue;
+        s_mesh_preset_options[s_mesh_preset_count++] = (uint8_t)i;
+        used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s",
+                                 used ? "\n" : "", mesh_presets[i].name);
+    }
+    settings_dropdown_options(s_mesh_preset_dd, s_mesh_preset_count ? opts : "");
+    uint32_t preset_sel = 0;
+    for (size_t i = 0; i < s_mesh_preset_count; i++) {
+        const mesh_preset_t *p = &mesh_presets[s_mesh_preset_options[i]];
+        if (strcmp(p->name, s_mesh_cfg.preset) == 0) preset_sel = (uint32_t)i;
+    }
+    if (s_mesh_preset_count) lv_dropdown_set_selected(s_mesh_preset_dd, preset_sel);
+
+    used = (size_t)snprintf(opts, sizeof opts, "%s", settings_d(D_MESH_NONE));
+    s_mesh_community_count = 1;
+    s_mesh_community_options[0] = 0xff;
+    for (size_t i = 0; i < mesh_community_profile_count && s_mesh_community_count < 8; i++) {
+        const mesh_community_profile_t *p = &mesh_community_profiles[i];
+        if (!mesh_region_visible(mesh_region_by_code((uint8_t)p->region))) continue;
+        const mesh_preset_t *modem = mesh_preset_by_name(p->modem_preset);
+        const uint32_t bw = p->use_preset ? mesh_preset_bandwidth_for_region(modem, p->region)
+                                           : p->bandwidth_hz;
+        const uint32_t freq = p->override_freq_hz ? p->override_freq_hz :
+                              mesh_region_freq_hz(p->region, bw, p->slot ? p->slot : 1);
+        if (!modem || !board_lora_supports_bandwidth(freq, bw)) continue;
+        s_mesh_community_options[s_mesh_community_count++] = (uint8_t)i;
+        used += (size_t)snprintf(opts + used, sizeof opts - used, "\n%s", p->name);
+    }
+    settings_dropdown_options(s_mesh_community_dd, opts);
+    uint32_t community_sel = 0;
+    for (size_t i = 1; i < s_mesh_community_count; i++) {
+        const mesh_community_profile_t *p = &mesh_community_profiles[s_mesh_community_options[i]];
+        if (strcmp(p->name, s_mesh_cfg.community_profile) == 0) community_sel = (uint32_t)i;
+    }
+    lv_dropdown_set_selected(s_mesh_community_dd, community_sel);
+}
+
 /* "62.5 kHz · SF7 · CR 4/5 · 869.618 MHz · slot 4" — what the chosen preset
  * resolves to. Written out because a preset name means nothing to somebody
  * comparing against another node's screen. */
 static void mesh_params_text(char *out, size_t cap, const mesh_config_t *cfg)
 {
-    const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
-    if (p == NULL) { snprintf(out, cap, "-"); return; }
-
+    const uint32_t bw_hz = mesh_config_bandwidth_hz(cfg);
+    const uint8_t sf = mesh_config_spread_factor(cfg);
+    const uint8_t cr = mesh_config_coding_rate(cfg);
     const uint32_t hz = mesh_config_frequency_hz(cfg);
-    if (!hz) { snprintf(out, cap, "-"); return; }
+    if (!hz || !bw_hz || !sf || !cr) { snprintf(out, cap, "-"); return; }
 
     char bw[16];
-    if (p->bandwidth_hz % 1000 == 0) {
-        snprintf(bw, sizeof bw, "%u kHz", (unsigned)(p->bandwidth_hz / 1000));
+    if (bw_hz % 1000 == 0) {
+        snprintf(bw, sizeof bw, "%u kHz", (unsigned)(bw_hz / 1000));
     } else {
         /* 62 500 Hz is 62.5 kHz, and rounding it to 62 or 63 would print a
          * bandwidth that does not exist. */
-        snprintf(bw, sizeof bw, "%u.%u kHz", (unsigned)(p->bandwidth_hz / 1000),
-                 (unsigned)((p->bandwidth_hz % 1000) / 100));
+        snprintf(bw, sizeof bw, "%u.%u kHz", (unsigned)(bw_hz / 1000),
+                 (unsigned)((bw_hz % 1000) / 100));
     }
 
     snprintf(out, cap, "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET
                        " CR 4/%u " LV_SYMBOL_BULLET " %u.%03u MHz",
-             bw, p->spread_factor, p->coding_rate,
+             bw, sf, cr,
              (unsigned)(hz / 1000000u), (unsigned)((hz / 1000u) % 1000u));
 }
 
@@ -1333,11 +1421,16 @@ static void mesh_params_refresh(void)
 static void mesh_preset_cb(lv_event_t *e)
 {
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= mesh_preset_count) return;
+    if (i >= s_mesh_preset_count) return;
+    const mesh_preset_t *p = &mesh_presets[s_mesh_preset_options[i]];
 
-    snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s",
-             mesh_presets[i].name);
-    s_mesh_cfg.slot = mesh_presets[i].slot;
+    snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", p->name);
+    s_mesh_cfg.community_profile[0] = '\0';
+    s_mesh_cfg.use_preset = true;
+    s_mesh_cfg.bandwidth_hz = 0;
+    s_mesh_cfg.spread_factor = 0;
+    s_mesh_cfg.coding_rate = 0;
+    s_mesh_cfg.slot = p->slot;
     s_mesh_cfg.override_freq_hz = 0;
     /* Not housekeeping: a channel with an empty name hashes the PRESET's name,
      * so changing the preset moves the default channel's hash. Leaving the old
@@ -1346,6 +1439,58 @@ static void mesh_preset_cb(lv_event_t *e)
     /* And retune: a preset that is saved but not applied is a screen showing
      * one frequency while the antenna listens on another. */
     if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
+    mesh_radio_refresh_options();
+    mesh_params_refresh();
+}
+
+static void mesh_region_cb(lv_event_t *e)
+{
+    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i >= s_mesh_region_count) return;
+    const uint8_t region = s_mesh_region_options[i];
+    const mesh_preset_t *preset = mesh_region_default_preset(region);
+    if (!preset || !mesh_preset_visible(region, preset)) {
+        preset = NULL;
+        for (size_t p = 0; p < mesh_preset_count; p++) {
+            if (mesh_preset_visible(region, &mesh_presets[p])) { preset = &mesh_presets[p]; break; }
+        }
+    }
+    if (!preset) return;
+    s_mesh_cfg.region = region;
+    snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", preset->name);
+    s_mesh_cfg.community_profile[0] = '\0';
+    s_mesh_cfg.use_preset = true;
+    s_mesh_cfg.bandwidth_hz = s_mesh_cfg.spread_factor = s_mesh_cfg.coding_rate = 0;
+    s_mesh_cfg.slot = 0;
+    s_mesh_cfg.override_freq_hz = 0;
+    mesh_config_reprepare(&s_mesh_cfg);
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
+    mesh_radio_refresh_options();
+    mesh_params_refresh();
+}
+
+static void mesh_community_cb(lv_event_t *e)
+{
+    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i >= s_mesh_community_count) return;
+    const uint8_t profile_index = s_mesh_community_options[i];
+    if (profile_index == 0xff) {
+        const mesh_preset_t *preset = mesh_region_default_preset(s_mesh_cfg.region);
+        if (!preset) return;
+        snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", preset->name);
+        s_mesh_cfg.community_profile[0] = '\0';
+        s_mesh_cfg.use_preset = true;
+        s_mesh_cfg.bandwidth_hz = s_mesh_cfg.spread_factor = s_mesh_cfg.coding_rate = 0;
+        s_mesh_cfg.slot = 0;
+        s_mesh_cfg.override_freq_hz = 0;
+        mesh_config_reprepare(&s_mesh_cfg);
+    } else {
+        const mesh_community_profile_t *p = &mesh_community_profiles[profile_index];
+        if (!board_lora_supports_region((uint8_t)p->region) ||
+            !mesh_config_apply_community(&s_mesh_cfg, p->name)) return;
+    }
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
+    mesh_radio_refresh_options();
     mesh_params_refresh();
 }
 
@@ -1376,6 +1521,15 @@ static void mesh_hops_cb(lv_event_t *e)
 static void mesh_air_tick(lv_timer_t *t)
 {
     (void)t;
+    static board_lora_kind_t last_kind = BOARD_LORA_NONE;
+    static board_lora_ant_t last_ant = BOARD_ANT_INTERNAL;
+    const board_lora_kind_t kind = board_lora_kind();
+    const board_lora_ant_t antenna = board_lora_antenna();
+    if ((kind != last_kind || antenna != last_ant) && s_mesh_region_dd) {
+        last_kind = kind;
+        last_ant = antenna;
+        mesh_radio_refresh_options();
+    }
     if (s_air_value == NULL) return;
     svc_mesh_stats_t st;
     svc_mesh_stats(&st);
@@ -1395,7 +1549,9 @@ static void mesh_air_tick(lv_timer_t *t)
     lv_bar_set_value(s_air_bar, (int32_t)pct, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_air_bar, lv_color_hex(colour), LV_PART_INDICATOR);
 
-    snprintf(buf, sizeof buf, "%u %% %s", (unsigned)pct, settings_d(D_MESH_AIRTIME_OF));
+    char of[96];
+    snprintf(of, sizeof of, settings_d(D_MESH_AIRTIME_OF), (unsigned)(limit / 1000u));
+    snprintf(buf, sizeof buf, "%u %% %s", (unsigned)pct, of);
     lv_label_set_text(s_air_detail, buf);
 
     snprintf(buf, sizeof buf, "%u %% " LV_SYMBOL_BULLET " %s",
@@ -1424,6 +1580,7 @@ static void ant_cb(lv_event_t *e)
 {
     board_lora_set_antenna((board_lora_ant_t)(intptr_t)lv_event_get_user_data(e));
     ant_paint();
+    mesh_radio_refresh_options();
 }
 
 static lv_obj_t *ant_chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
@@ -1497,29 +1654,23 @@ void settings_mesh_detail(lv_obj_t *root)
 #endif
 
 
-    /* Region is a label, not a control: the preset table, its slot arithmetic
-     * and the 250 kHz span it is checked against are all EU868. Offering a
-     * dropdown with one entry would imply the others were coming. */
     settings_group_head(root, settings_d(D_MESH_RADIO));
     c = settings_card(root);
-    settings_info_row(c, settings_d(D_MESH_REGION), "EU 868");
+    lv_obj_t *rr = settings_row(c, settings_d(D_MESH_REGION));
+    s_mesh_region_dd = settings_dropdown(rr, 180);
+    lv_obj_add_event_cb(s_mesh_region_dd, mesh_region_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    radio_note(c, settings_d(D_MESH_RF_NOTE));
 
     lv_obj_t *pr = settings_row(c, settings_d(D_MESH_PRESET));
-    lv_obj_t *dd = settings_dropdown(pr, 130);
-    char opts[192];
-    size_t o = 0;
-    for (size_t i = 0; i < mesh_preset_count && o < sizeof opts; i++) {
-        o += (size_t)snprintf(opts + o, sizeof opts - o, "%s%s",
-                              i ? "\n" : "", mesh_presets[i].name);
-    }
-    settings_dropdown_options(dd, opts);
-    for (size_t i = 0; i < mesh_preset_count; i++) {
-        if (strcmp(mesh_presets[i].name, s_mesh_cfg.preset) == 0) {
-            lv_dropdown_set_selected(dd, (uint32_t)i);
-            break;
-        }
-    }
-    lv_obj_add_event_cb(dd, mesh_preset_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_mesh_preset_dd = settings_dropdown(pr, 180);
+    lv_obj_add_event_cb(s_mesh_preset_dd, mesh_preset_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *cr = settings_row(c, settings_d(D_MESH_COMMUNITY));
+    s_mesh_community_dd = settings_dropdown(cr, 180);
+    lv_obj_add_event_cb(s_mesh_community_dd, mesh_community_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mesh_radio_refresh_options();
+    if (board_lora_kind() == BOARD_LORA_LR2021)
+        radio_note(c, settings_d(D_MESH_ANT_24_NOTE));
 
     s_mesh_params = lv_label_create(c);
     lv_obj_set_style_text_color(s_mesh_params, lv_color_hex(0x6e7681), 0);
@@ -1533,14 +1684,15 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_dropdown_set_selected(hd, s_mesh_cfg.hop_limit);
     lv_obj_add_event_cb(hd, mesh_hops_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    /* No power control. The service always transmits at the fitted PA's
-     * ceiling (22 dBm on both chips), which in EU868's 869.4-869.65 MHz
-     * sub-band is still below the 27 dBm it allows. A slider here used to be
-     * saved and never applied; the row says what is actually emitted. */
     {
         char pw[64];
-        snprintf(pw, sizeof pw, "%d dBm", mesh_phy()->max_power_dbm());
+        const uint32_t frequency = mesh_config_frequency_hz(&s_mesh_cfg);
+        const int8_t tx_power = board_lora_max_power_dbm_for_frequency(frequency);
+        snprintf(pw, sizeof pw, "%d dBm", tx_power);
         settings_info_row(c, settings_d(D_MESH_POWER), pw);
+        radio_note(c, settings_d(D_MESH_POWER_NOTE));
+        if (s_mesh_cfg.region == MESH_REGION_EU_866)
+            radio_note(c, settings_d(D_MESH_TX_BLOCKED));
     }
 
     /* Airtime: value, bar, what the percentage is of, channel use, and a note

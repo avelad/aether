@@ -1439,14 +1439,16 @@ static bool build_radio_cfg(void)
         ESP_LOGW(TAG, "invalid frequency for preset '%s'", cfg.preset);
         return false;
     }
-    s_radio.bandwidth_hz   = p->bandwidth_hz;
-    s_radio.spread_factor  = p->spread_factor;
-    s_radio.coding_rate    = p->coding_rate;
-    s_radio.preamble_len   = MESH_PREAMBLE;
+    s_radio.region         = cfg.region ? cfg.region : MESH_REGION_EU_868;
+    s_radio.bandwidth_hz   = mesh_config_bandwidth_hz(&cfg);
+    s_radio.spread_factor  = mesh_config_spread_factor(&cfg);
+    s_radio.coding_rate    = mesh_config_coding_rate(&cfg);
+    s_radio.preamble_len   = s_radio.region == MESH_REGION_LORA_24 ? 12 : MESH_PREAMBLE;
     s_radio.sync_word      = MESH_SYNC_WORD;
     s_radio.boosted_rx_gain = true;
-    s_radio.tx_power_dbm   = mesh_phy()->max_power_dbm();
-    snprintf(s_preset, sizeof s_preset, "%s", p->name);
+    s_radio.tx_power_dbm   = board_lora_max_power_dbm_for_frequency(s_radio.freq_hz);
+    snprintf(s_preset, sizeof s_preset, "%s",
+             cfg.community_profile[0] ? cfg.community_profile : p->name);
 
     /* Keys and hashes derived before the copy: the preset name is what an empty
      * channel name hashes as, so it has to reach every channel first. The
@@ -2971,6 +2973,6 @@ void svc_mesh_stats(svc_mesh_stats_t *out)
     out->last_snr      = s_last_snr_v;
     out->last_heard_us = s_last_heard_v;
     out->airtime_ms    = mesh_phy()->airtime_ms();
-    out->airtime_limit_ms = 360000u;
+    out->airtime_limit_ms = mesh_region_duty_limit_ms(s_radio.region);
     out->channel_util_pct = mesh_phy()->channel_utilization_pct();
 }

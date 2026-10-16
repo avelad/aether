@@ -246,12 +246,27 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 
 ## Phase 6 — Meshtastic
 
-**State: 🟡 — v2 checked against a stock T-Deck on 2026-09-30, QR links on 2026-10-06; our position on a stock receiver remains.**
+**State: 🟡 — existing V1 ↔ T-Deck traffic and SFNarrow QR are radio-tested; the new regional profiles and LR2021 2.4 GHz path are host/simulator/build-validated only.**
 Detail: [MESHTASTIC.md](apps/MESHTASTIC.md)
 
-Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays). EU868
-presets pinned against firmware v2.7.26 plus SFNarrow; TX is fixed at the PA
-ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
+Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays).
+Settings separates canonical regions, standard modem presets and community
+profiles: `EU_433`, `EU_868`, `EU_866`, `EU_N_868` and LR2021-only `LORA_24`.
+The 433/868 choice is shown for supported SX1262/LR2021 radios and is the
+owner's responsibility for the fitted RF module and antenna. `SFNarrow` stays
+an explicit `EU_868` community profile; `Medium24` uses standard
+`MediumSlow` with its own channel and 2482 MHz override. Turbo presets are
+region-limited rather than excluded from all of Europe: 500 kHz fits the
+1 MHz `EU_433` plan but not the 250 kHz `EU_868` plan; LR2021 does not support
+the 1.625 MHz wide-LoRa Turbo bandwidth at 2.4 GHz.
+
+The displayed conducted transmit output follows the fitted PA limit (up to
+22 dBm sub-GHz, with LR2021's reviewed low-band table capped at 20 dBm below
+700 MHz, and 5 dBm on LR2021 at 2.4 GHz). ERP/EIRP depends on antenna gain and
+is shown separately in Settings guidance; the board cap is not a certification
+of regulatory compliance. `EU_866` remains receive-only until spectrum access
+and network/APC or equivalent mitigation requirements are resolved. Its
+metadata budget is 90 s/h; `EU_868` and `EU_N_868` share an airtime history.
 
 | Feature | State | Evidence |
 |---|---|---|
@@ -267,6 +282,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Redesign: sections rail, avatars, security labels, message sheet, channel information | ✅ simulator | 2026-10-13: Chats/Nodes/Pins as a segmented control upright and a rail on every view sideways; violet accent; true black on the AMOLED; channel security from the PSK (host-tested against the published default key); tap-a-message sheet with quick reactions, copy, resend and details. Both panels, both orientations, six languages; V1, V2 and AIR builds. Hardware check owed ([MESHTASTIC §4.3](apps/MESHTASTIC.md#43-how-it-looks-redesign-2026-10-13)) |
 | Identity and channel actions in the app | ✅ simulator | 2026-10-16: fourth My node section; one identity editor with Save/Cancel and an 80-byte UTF-8 status limit; Add channel in Chats for QR, links, creation and full configuration sharing. Settings retains its radio/position cards, without duplicate alerts, and shows 22 dBm. Both panels, both orientations, six languages and V1 build; hardware check owed |
 | Channel key entry and terminology | ✅ simulator | 2026-10-16: compact “+ Add” action; Default (AQ==), Generate key, Enter key and No encryption with explanations. Visible generated keys, regeneration and literal Base64/hex paste; malformed/weak lengths refused before save. Known-answer host vectors and UI flows on both panels/orientations in six languages; V1 build and boot checked, physical UI review owed |
+| European profiles, RF selection and policy | ✅ host / simulator / build | Host known answers cover region geometry, modem parameters, full channel width, canonical names, migration, privacy preservation, SFNarrow and Medium24 protobuf exports. Settings shows the device-band note; 2.4 GHz is exposed only for LR2021; V1 requires the external MMCX1 antenna path, while V2 uses its dedicated MMCX2 path. Conducted output respects board/PA caps, while EU_866 TX is blocked. No new profile exchange has been tested over the air; no claim of an official phone-client decode for the Medium24 QR |
 | Conversation thread (incremental updates, upward loading, jump button) | ✅ | 2026-10-12: a change elsewhere in the store leaves the thread untouched; arrivals while reading are counted on a WhatsApp-style corner button; older messages load above without moving the bubble being read; many unread open at the divider. Both panels, portrait/landscape in the simulator; on V1 (landscape, probe): open 151 ms, another channel's message 4.9 ms and no movement, each load from the top 82 ms with the read bubble in place. Not yet tried by hand on the device ([MESHTASTIC §4.2](apps/MESHTASTIC.md#42-the-conversation-thread)) |
 | Maps layer (nodes, distance, bearing) | ✅ | |
 | GPS requests by view | ✅ simulator | 2026-10-16: Pins and direct conversations request a fix; Chats, channels and node views do not. Back, notifications, rotation and GPS preference changes checked on both panels and orientations. Hardware check owed |

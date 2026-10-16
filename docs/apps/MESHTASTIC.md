@@ -65,11 +65,24 @@ the internal antenna only. LR11xx buffers, packet metrics and commands differ
 from LR20xx, so nothing but the policy is shared. The LR2021 code is compiled
 out of AIR and the LR1121 code out of V1/V2. Built, not tried on air.
 
-The V1 LR2021 TFT SKU H753-01-B uses the V1.0 main board and SKY13453 antenna
-switch. The shared LR2021 backend follows LILYGO's LF PA tables, receive boost
-7, single-packet receive re-armed after every event, and the sub-GHz path only.
-V2 and AIR have no internal/MMCX selector; Settings offers that control only
-on V1. Hardware evidence and remaining gates belong in
+SX1262 silicon can tune both 433 and 868 MHz, but its RF module and antenna
+determine which band a particular unit supports. Settings offers EU_433 and
+EU_868 to the user on SX1262 and LR2021 devices; the user chooses the band that
+matches the fitted module and antenna. This is not a claim that every module is
+dual-band. SX1262 image calibration follows the selected band (430–440 MHz or
+863–870 MHz).
+
+On V1, LILYGO confirms that the LR2021 shares its RF interface between
+sub-GHz and 2.4 GHz. The external 2.4 GHz path is MMCX1 through the SKY13453;
+VCTL high selects the internal path and low the external path. Since the
+internal antenna depends on the purchased variant, Aether requires the external
+path for 2.4 GHz and says “2.4 GHz requires a suitable external antenna.” V2
+LR2021 variants use MMCX1 for sub-GHz and a dedicated MMCX2 path for 2.4 GHz.
+Settings offers LORA_24 only for LR2021;
+AIR's LR1121 remains on its existing sub-GHz profile and was not widened by
+analogy. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
+limited by the fitted band and driver table. LR2021 support is built, not
+verified over the air. Hardware evidence and remaining gates belong in
 [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
 
 ### 1.1 Radio interrupts
@@ -258,153 +271,124 @@ and [expander reads/acknowledgment](../../libraries/cpp_bus_driver/src/chip/i2c/
 
 ---
 
-## 2. Transmit power — the chip decides, and it says 22
+## 2. Transmit power and airtime
 
-The community SFNarrow config says **27 dBm**. Two separate facts, and the
-usual reading of them is wrong:
+The radio is configured in **conducted dBm** and uses the fitted PA's per-band
+board limit: up to 22 dBm on sub-GHz bands (the LR2021 LF PA table is limited
+to 20 dBm below 700 MHz), and 5 dBm on LR2021 at 2.4 GHz. The service does not
+apply the earlier fixed 10 dBi antenna margin or silently lower the selected
+board output to an ERP/EIRP-derived value. Settings labels the value as
+conducted power; actual ERP/EIRP also includes antenna gain, so the antenna and
+regional power rules must be checked for the selected installation. Aether does
+not claim regulatory approval from the modem profile alone.
 
-**The frequency is not the problem.** 869.618 MHz sits inside the
-**869.4–869.65 MHz** sub-band, which in the EU permits substantially higher
-power (commonly cited as 500 mW ERP, i.e. 27 dBm) at a **10 % duty cycle** —
-and that is precisely *why* SFNarrow chose that frequency. An earlier note in
-this project said 27 dBm "exceeds the EU868 limit"; that was wrong for this
-sub-band and is corrected here.
+This board cap is independent of the regional airtime budget. Budgets are
+rolling-hour totals charged before a send, and changing profiles does not clear
+them. EU_868 and EU_N_868 share the same accounting window because they occupy
+the same 869.4–869.65 MHz sub-band. EU_866 has a 2.5% budget (90 seconds per
+hour) in its region metadata, but **transmission is disabled** until network,
+APC or equivalent mitigation and spectrum-access requirements have been
+resolved for this CLIENT_MUTE device. The Settings notice says that Aether will
+not send messages, announcements or location on EU_866. No duty-cycle figure or
+transmit-power setting by itself demonstrates compliance.
 
-**The chip is the problem.** The SX1262's PA tops out at **+22 dBm** and the
-LR1121's high-power PA likewise. Neither board carries an external amplifier.
-So a node configured for 27 dBm transmits at 22 and says nothing about it.
-
-**What the plan was:** offer the range the fitted chip actually supports, show
-the ceiling on the screen, and when a config arrives asking for more **say it was
-clamped** rather than display 27 and emit 22; show the duty-cycle budget beside
-it.
-
-**What the code does (2026-09-28):**
-
-- `board_lora_max_power_dbm()` returns 22 and `board_lora_configure()` clamps any
-  request to it.
-- **There is no power control.** The service always transmits at
-  `mesh_phy()->max_power_dbm()` — the fitted PA's ceiling — which in this
-  sub-band is below what the regulation allows, so there is nothing to clamp
-  and nothing to say. A 0–22 dBm slider used to sit in Settings; it was saved
-  and never applied, and was removed (2026-09-28). An old `tx =` line in
-  `/store/mesh.cfg` is ignored like any unknown key.
-- The **duty-cycle budget is enforced and shown**. `mesh_phy_board.c` keeps a
-  rolling hour in one-minute buckets, refuses a packet that would exceed 360 s,
-  and the compose bar says "This hour's airtime is spent". Settings ›
-  Meshtastic › Radio shows it: a read-only "Power · 22 dBm ·
-  chip maximum" row, "Airtime this hour" with a bar against 360 s, the
-  percentage, "Channel use" over the last minute, and a note — green while
-  there is room, amber from 80 % ("Nearly spent"), red at 100 % ("Spent").
-  It reads `svc_mesh_stats()` from a one-second LVGL timer that lives and dies
-  with the screen; the duty buckets are behind a spinlock because that read
-  also rolls them forward. The simulator presets both counters with
-  `AETHER_MESH_AIRTIME="<tx ms>,<channel ms>"`.
-
-> Still to verify on hardware: the actual conducted power, and whether
-> `usp_cpp_bus_driver`'s `Sx126x::Configure()` selects the SX1262's high-power PA
-> configuration for +22 dBm or leaves it at its default.
+The simulator's rolling-hour display is driven by `svc_mesh_stats()`. The
+one-minute occupancy display counts received radio activity and transmitted
+airtime. The board PHY enforces the active region budget and retains usage while
+profiles change.
 
 ---
 
-## 3. Presets — EU868, all of them, plus SFNarrow
+## 3. Regions, modem presets and community profiles
 
-The list is **ours**, not Meshtastic's enum, for one reason: **SFNarrow is not a
-preset**. It is `use_preset = false` with hand-entered bandwidth, spreading
-factor and coding rate *plus* a frequency override. A UI built around the enum
-cannot express it, so each entry in our list carries its full parameter set and
-SFNarrow is a first-class row like any other.
+These are separate parts of configuration. A **region** selects Meshtastic's
+canonical frequency geometry, hash/slot rules, regulatory metadata and airtime
+budget. A **modem preset** is a standard LoRa parameter set. A **community
+profile** combines a region and standard or explicit modem parameters with its
+own channel name, key and optional frequency override. A community name is
+never exported as a made-up Meshtastic modem enum.
 
-**SFNarrow, verified from the community document:**
+The operational regions and slot geometry follow the current Meshtastic
+[`RadioInterface.cpp`](https://github.com/meshtastic/firmware/blob/develop/src/mesh/RadioInterface.cpp)
+and modem parameters follow
+[`MeshRadio.h`](https://github.com/meshtastic/firmware/blob/develop/src/mesh/MeshRadio.h):
 
-| Field | Value |
-|---|---|
-| Region | EU 868 |
-| Use preset | **off** |
-| Bandwidth | 62.5 kHz |
-| Spreading factor | SF 7 |
-| Coding rate | 4/5 |
-| Frequency override | **869.618 MHz** |
-| Frequency slot | 4 |
-| Hop limit | 5 |
-| TX power | 27 dBm *(clamped to the chip — see §2)* |
-| Boosted RX gain | on |
-| Channel 0 | name `SFNarrow`, PSK `AQ==` |
+| Region | Frequency geometry | Default | Airtime / TX policy |
+|---|---|---|---|
+| `EU_433` | 433–434 MHz; 0 spacing, 0 padding | `LongFast`, channel-name hash | 10% metadata; the first 250 kHz slot starts at 433 MHz and its full width crosses the 433.05 MHz harmonised edge, so that channel is rejected without moving it |
+| `EU_868` | 869.4–869.65 MHz; 0 spacing, 0 padding | `LongFast`, channel-name hash | 10%; shared accounting with `EU_N_868` |
+| `EU_866` | 865.6–867.6 MHz; 400 kHz spacing, 37.5 kHz padding; 865.7 / 866.3 / 866.9 / 867.5 MHz centers for Lite | `LiteFast`, channel-name hash | 2.5% (90 s/h); receive-only until spectrum access and mitigation are resolved |
+| `EU_N_868` | 869.4–869.65 MHz; 0 spacing, 10.4 kHz padding | `NarrowSlow`, fixed slot 1 | 10%; shares the `EU_868` airtime history |
+| `LORA_24` | 2400–2483.5 MHz; 0 spacing, 0 padding | `LongFast`, channel-name hash | LR2021 only; 2.4 GHz preamble is 12 symbols; board PA cap is 5 dBm |
 
-`AQ==` is the **default key**: it encrypts, it does not protect. Anyone on the
-same preset reads the traffic. The channel screen says so.
+`EU_874` and `EU_917` are protocol region codes but have no operational
+entries in the current upstream table, so Aether does not offer them. Amateur
+radio allocations need a separate policy for identification, traffic content,
+power and duty-cycle restrictions; they are not enabled by choosing one of
+these profiles.
 
-**All EU868 presets ship, and they live in exactly one file.**
-`components/meshtastic/mesh_presets.c` holds a plain table — name, bandwidth,
-spreading factor, coding rate, optional frequency override, and whether it is a
-stock Meshtastic preset or a community one. One file so a correction is one
-diff, and a host test asserts the invariants that a table invites: unique
-names, legal BW/SF/CR combinations, and any override inside the region's band.
+### Standard modem catalogue
 
-A card override (`/sdcard/Meshtastic/presets.txt`, same shape) is worth having
-so a new community config can be tried in the field without a reflash — the
-built-in table stays the fallback, exactly as the vendor tables work. **Not
-built**: nothing reads such a file.
+Bandwidths are **sub-GHz / LORA_24**. Presets shown in Settings are filtered by
+region and radio controller. `ShortTurbo`, `MediumTurbo` and `LongTurbo` use
+500 kHz below 1 GHz and 1.625 MHz at 2.4 GHz. Their 500 kHz sub-GHz variants
+fit `EU_433` but not `EU_868`; the 1.625 MHz variants are not offered on LR2021
+because its reviewed controller has no 1.625 MHz LoRa bandwidth enum.
 
-**Defaults shipped** (`mesh_config_defaults()`): LongFast, hop limit 3,
-position off, channel 0 empty-named with PSK `AQ==`. SFNarrow is one row of the
-preset dropdown and arrives with a QR link; it is not the default.
+| Preset | Bandwidth | SF | Coding rate | Regions offered |
+|---|---:|---:|---:|---|
+| `LongFast` | 250 / 812.5 kHz | 11 | 4/5 | `EU_433`, `EU_868`, `LORA_24` |
+| `LongSlow` | 125 / 406.25 kHz | 12 | 4/8 | `EU_433`, `EU_868`, `LORA_24` |
+| `MediumSlow` | 250 / 812.5 kHz | 10 | 4/5 | `EU_433`, `EU_868`, `LORA_24` |
+| `MediumFast` | 250 / 812.5 kHz | 9 | 4/5 | `EU_433`, `EU_868`, `LORA_24` |
+| `ShortSlow` | 250 / 812.5 kHz | 8 | 4/5 | `EU_433`, `EU_868`, `LORA_24` |
+| `ShortFast` | 250 / 812.5 kHz | 7 | 4/5 | `EU_433`, `EU_868`, `LORA_24` |
+| `LongMod` | 125 / 406.25 kHz | 11 | 4/8 | `EU_433`, `EU_868`, `LORA_24` |
+| `ShortTurbo` | 500 / 1,625 kHz | 7 | 4/5 | `EU_433`; 2.4 GHz controller support required |
+| `LongTurbo` | 500 / 1,625 kHz | 11 | 4/8 | `EU_433`; 2.4 GHz controller support required |
+| `LiteFast` | 125 kHz / — | 9 | 4/5 | `EU_866` |
+| `LiteSlow` | 125 kHz / — | 10 | 4/5 | `EU_866` |
+| `NarrowFast` | 62.5 kHz / — | 7 | 4/6 | `EU_N_868` |
+| `NarrowSlow` | 62.5 kHz / — | 8 | 4/6 | `EU_N_868` |
+| `MediumTurbo` | 500 / 1,625 kHz | 9 | 4/5 | `EU_433`; 2.4 GHz controller support required |
 
-**The stock presets are now pinned** against `modemPresetToParams()` in
-`src/mesh/MeshRadio.h` at **v2.7.26.54e0d8d**, and checking them turned up three
-things the earlier plan had wrong.
+The seven stock presets that already worked in EU_868 remain there, including
+`LongSlow` for interoperability. The three 500 kHz sub-GHz Turbo presets are
+not a blanket European exclusion: the 1 MHz `EU_433` plan can fit them, while
+the 250 kHz `EU_868` plan cannot. LR2021's unavailability of the separate 1.625
+MHz wide-LoRa mode also keeps 2.4 GHz Turbo out of its UI.
 
-**ShortTurbo and LongTurbo cannot be offered in Europe.** Both are 500 kHz, and
-EU868's whole span is 250 kHz — `RDEF(EU_868, 869.4f, 869.65f, 10, 0, 27, …)`.
-The firmware checks exactly this (`if ((freqEnd - freqStart) < bw / 1000)`) and
-responds by *silently* refusing the setting and falling back to LongFast.
-Offering them would be offering a choice that quietly becomes a different one,
-so the table ships **seven** stock presets plus SFNarrow, not nine.
+### Community profiles
 
-**SFNarrow's frequency is not arbitrary.** `numChannels = floor(span / bw)`
-gives EU868 four slots at 62.5 kHz, and `freq = freqStart + bw/2 + (slot-1)*bw`
-puts slot 4 on **869.61875 MHz** — the 869.618 the community document quotes.
-The slot and the frequency are the same fact, not two settings that have to
-agree.
+Community profiles remain separate from the standard modem catalogue:
 
-**LONG_MODERATE is called `LongMod`**, not "LongModerate"
-(`DisplayFormatters::getModemPresetDisplayName`). That is not cosmetic: see
-below.
+| Profile | Region / modem | Channel and radio settings |
+|---|---|---|
+| `SFNarrow` | `EU_868`, `use_preset=false`, BW 62.5 kHz, SF7, CR 4/5, slot 4 | Channel `SFNarrow`, key `AQ==`; calculated center 869,618,750 Hz. An imported explicit override such as 869,618,000 Hz is kept exactly. It stays `SFNarrow`, is never renamed to `NarrowFast`, and is never migrated to `EU_N_868`. |
+| `Medium24` | `LORA_24`, standard `MediumSlow` (BW 812.5 kHz, SF10, CR 4/5) | Override 2,482,000,000 Hz; primary channel `Medium24`, key `AQ==`, hop limit 3. The QR carries `use_preset=true`, `MEDIUM_SLOW=3`, `LORA_24=13` and the frequency override; it does not invent a `Medium24` modem enum or use the 250 kHz sub-GHz value. |
 
-### The channel name is not the channel name
+Applying `Medium24` changes only the radio and primary channel profile. Existing
+position and privacy preferences remain unchanged; MQTT, location sharing and
+other publishing settings are not enabled as a side effect.
 
-The single most dangerous thing found so far, and it was already written into
-this codebase before it was caught.
+Meshtastic display names participate in channel hashing, so Aether keeps their
+canonical spelling. The standard enum `LONG_MODERATE` is displayed and hashed
+as `LongMod`, not `LongModerate`. When `use_preset=false`, QR exports carry the
+explicit modem parameters; the community profile's visible name is not used as
+a modem enum. Slot arithmetic and the full occupied channel width are checked
+before applying a config. This intentionally rejects the historical first
+`EU_433` channel that extends below 433.05 MHz and any rounded `LORA_24` slot
+whose occupied width crosses 2483.5 MHz, without silently shifting a channel or
+changing the hash's slot count.
 
-`Channels::generateHash()` hashes `getName()`, **not** the stored name field —
-and `getName()` substitutes the preset's display name whenever the stored name
-is empty. The primary channel stores `""`. So the default channel's hash is
-`xorHash("LongFast") ^ xorHash(key)`, **not** `xorHash("") ^ xorHash(key)`,
-which is what this document and the first implementation both said.
+Old `/store/mesh.cfg` files without a region load as `EU_868`. The migration
+keeps channel names and keys, node identity, position settings and explicit
+frequency overrides. Legacy `preset=SFNarrow` is migrated to the explicit modem
+parameters while retaining its exact channel, key, identity and frequency.
 
-The consequence of getting it wrong is not a crash. It is a channel byte no real
-node ever transmits, so every default-channel message from every other node is
-skipped as a hash miss — a radio that looks broken rather than misconfigured,
-with nothing in any log to say why. `mesh_channel_effective_name()` is the one
-function that applies the substitution, and the channel hash uses it.
-
-Which is also why the preset names have to be the firmware's exact strings.
-"LongModerate" would hash to a different channel than "LongMod".
-
-**The frequency slot uses it too — as upstream does.** `applyModemConfig()`
-computes `channel_num = hash(getName(primary)) % numChannels` (djb2 over
-unsigned bytes) unless a slot is pinned. `mesh_preset_slot(p, primary_name)`
-does the same, and `mesh_config_frequency_hz()` and the QR join both call it.
-At 250 kHz EU868 has one slot, so every 250 kHz preset lands on slot 1. At
-125 kHz there are two: **LongMod hashes to slot 2 (869.5875 MHz)** and LongSlow
-to slot 1. Until 2026-09-28 every stock preset tuned slot 1, which put LongMod
-on the wrong frequency. The hash is pinned by a foreign vector — LongFast's US
-default, slot 20 of 104 — and a negative control restoring the old rule fails
-the suite.
-
-The stock table has been checked against the named firmware version above.
-The community SFNarrow override is separate from those stock presets; it needs
-its own field check when radio settings change.
+The presets, region geometry and migration have host known-answer tests. The QR
+vectors are hand-computed protobuf bytes checked independently of the encoder;
+physical LR2021 exchange for `Medium24` remains unverified.
 
 ---
 
@@ -430,9 +414,9 @@ half of it. Meshtastic is not "text over LoRa".
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
 | **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present, and a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only: the node detail shows "21.5 °C · 65 % · 1013 hPa" with how long ago it arrived). Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
-| Duty-cycle and airtime budget | A 10 % limit is a real constraint. Enforced (360 s per rolling hour, refused sends say so) and shown in Settings › Meshtastic › Radio with channel use — see §2 |
+| Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but currently receive-only, and EU_868 / EU_N_868 share usage — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
-| Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453. Internal is forced every time the radio comes up; External lasts only for the session. V2/AIR have no selector and omit these controls |
+| Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453; 2.4 GHz requires External. V2 LR2021 uses its separate 2.4 GHz MMCX2 path; AIR/LR1121 remains unchanged |
 | Conversations | Four sections, Chats / Nodes / Pins / My node (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
 Conversation rows follow their content height, with a 112 px minimum. The
@@ -1540,7 +1524,8 @@ URL codec has, and the first produced by a generator rather than a test suite.
 frequency through `mesh_url_join()`, `/store/mesh.cfg`, shared QR generation and
 the common resolver used by Settings and the radio. Add-only links leave the
 receiver's radio unchanged. A replacement link with an unsupported preset,
-region or frequency outside the EU868 band is refused before changing channels.
+region, hardware combination or occupied channel width is refused before
+changing channels or keys.
 
 #### The best-practice guide
 

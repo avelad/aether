@@ -589,7 +589,8 @@ if [ -f "$MBEDTLS/library/aes.c" ]; then
 
   cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
      -DMESH_CONFIG_NO_STORE \
-     -I components/meshtastic/include -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
+     -I components/meshtastic/include -I components/board/include \
+     -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
      test/host/test_mesh_url.c components/meshtastic/mesh_url.c \
      components/meshtastic/mesh_config.c components/meshtastic/mesh_msg.c \
      components/meshtastic/mesh_presets.c components/meshtastic/mesh_proto.c \
