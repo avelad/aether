@@ -2209,6 +2209,7 @@ static void mesh_test_node_retention(void)
 }
 
 #include "paging_tests.inc"
+#include "meshtastic_gnss_tests.inc"
 
 static int run_meshtastic_test(void)
 {
@@ -2217,6 +2218,11 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_GNSS_ONLY")) {
+        mesh_test_gnss();
+        printf("meshtastic GNSS: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_TRACE_ONLY")) {
         mesh_test_traceroute();
         printf("meshtastic traceroute: %d failures\n", s_story_fail);

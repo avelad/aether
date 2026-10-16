@@ -80,6 +80,14 @@ rotation, language changes and folding send nothing. Reply fields are literal
 protobuf vectors, independent of our route encoder. Captures stay outside Git;
 the fake radio does not establish on-air behavior.
 
+`python3 test/host/run_mesh_gnss.py --shots /tmp/aether-mesh-gnss-shots`
+checks that opening Meshtastic, channels and nodes does not request GPS, while
+Pins and direct conversations do. It exercises label taps, Back, rotation,
+notification entry and preference changes on both panels and orientations,
+using the production GNSS supervisor and isolated card/store/NVS fixtures.
+The check clears the shared warm-start linger by toggling the GPS preference;
+actual receiver power follows the board stub, not a test-only app flag.
+
 `python3 test/host/run_music.py --shots /tmp/aether-music-shots` checks Music's
 real catalog/image workers, per-song known artwork, native Back and scroll
 history, physical label taps, short-list drag suppression, full-screen player,

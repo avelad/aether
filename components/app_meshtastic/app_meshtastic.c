@@ -1543,6 +1543,21 @@ static void thread_to_bottom(lv_anim_enable_t anim);
 static lv_obj_t *s_main_root;      /* the tab screen */
 static lv_obj_t *s_detail_root;    /* the node detail */
 
+/* Only Pins and the direct thread's location picker need a fresh fix. A
+ * channel or node view may use an existing fix without waking the receiver. */
+static bool s_gnss_held;
+
+static void gnss_sync(void)
+{
+    const bool needed = s_main_root && svc_gnss_enabled() &&
+        (s_thread_root ? s_open.dm && os_view_depth() == s_thread_depth
+                       : s_sec == SEC_PINS);
+    if (needed == s_gnss_held) return;
+    if (needed) svc_gnss_acquire();
+    else svc_gnss_release();
+    s_gnss_held = needed;
+}
+
 static bool s_send_long;      /* the long press on Send just opened its sheet */
 
 static void send_cb(lv_event_t *e)
@@ -1628,6 +1643,7 @@ static void thread_gone(lv_event_t *e)
     s_head = s_jump = s_jump_badge = s_div_obj = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = s_share_btn = NULL;
     s_reply_id = 0;
+    gnss_sync();
 }
 
 /* The reference svc_mesh posts notifications under. The two have to agree, so
@@ -2693,6 +2709,7 @@ static void thread_create(lv_obj_t *root)
     lv_obj_update_layout(root);
     bub_max_update();
     s_thread_depth = os_view_depth();
+    gnss_sync();
     thread_open();
     thread_visibility_sync();
     /* Taken after the open for the reason given in thread_live_tick(). */
@@ -5573,7 +5590,6 @@ static void wp_open(uint32_t id)
 
 /* ---- the Pins tab -------------------------------------------------------- */
 
-static bool s_gnss_held;                         /* this app holds the receiver for distances */
 EXT_RAM_BSS_ATTR static uint32_t s_pin_ids[MESH_WPS_MAX];
 static int  s_pin_n;
 static lv_obj_t *s_pin_btn;
@@ -6016,6 +6032,7 @@ static void section_go(mesh_sec_t sec)
 static void rebuild(lv_obj_t *root)
 {
     s_main_root = root;
+    gnss_sync();
     /* Whatever this draw is about to show IS the current revision -- recorded
      * here so the watcher below does not immediately redraw it again. */
     s_seen_rev = mesh_msgs_revision();
@@ -6048,9 +6065,6 @@ static void on_create(lv_obj_t *root)
     s_sec = SEC_CHATS;
     mesh_config_load(&s_cfg);
     svc_mesh_waypoints_load();
-    /* A distance needs a fix, and a fix needs the receiver held while this app is
-     * open -- only when the user has GPS on at all, which is theirs to decide. */
-    if (svc_gnss_enabled() && !s_gnss_held) { svc_gnss_acquire(); s_gnss_held = true; }
     /* When the radio has run, svc_mesh already restored these stores. When it
      * has never run (radio disabled), the app still needs the card history.
      * Never reload a populated live store: the card can lag reception by a
@@ -6148,6 +6162,7 @@ static void live_tick(lv_timer_t *t)
 {
     (void)t;
     if (s_main_root == NULL) return;
+    gnss_sync();
     pins_sync_btn();                 /* a fix arriving enables the button */
     {
         /* Expiries, ages and distances tick on their own; a pin that lapsed has
@@ -6228,7 +6243,7 @@ static void on_destroy(void)
     for (trace_card_t *ctx = s_trace_cards; ctx; ctx = ctx->next) trace_card_stop(ctx);
     s_main_root = s_detail_root = s_detail_body = NULL;
     s_wp_detail_root = s_wp_err = s_pin_btn = NULL;
-    if (s_gnss_held) { svc_gnss_release(); s_gnss_held = false; }
+    gnss_sync();
     s_thread_root = s_compose_bar = s_compose = s_tx_err = s_share_btn = NULL;
     s_search_ta = NULL;
 }

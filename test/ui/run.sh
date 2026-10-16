@@ -249,6 +249,10 @@ echo "Meshtastic node retention, legacy migration and empty chats:"
 python3 "$ROOT/test/host/run_mesh_retention.py" --binary "$SIM" --retention-only || fail=$((fail+1))
 
 echo
+echo "Meshtastic GPS requests on both panels:"
+python3 "$ROOT/test/host/run_mesh_gnss.py" --binary "$SIM" || fail=$((fail+1))
+
+echo
 echo "Sub-GHz workbench, both panels and orientations:"
 for sg_panel in amoled tft; do
   SG_OUT=$(mktemp -d /tmp/aether-ui-subghz.XXXXXX)

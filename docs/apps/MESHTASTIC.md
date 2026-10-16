@@ -982,9 +982,14 @@ receiver in all six languages. Hardware checks are tracked in ROADMAP, not here.
     one summary that opens Pins. Only for a new or changed, still-active `id`,
     never for expiry; a muted channel stays silent; opening it takes the line
     down.
-  - **GNSS.** The app holds the receiver while it is open, *if* the user has
-    GPS on, so distances and "Set at my position" have a fix. That is a
-    battery cost paid only while Meshtastic is in front.
+  - **GNSS.** With GPS enabled, the app holds the receiver only in **Pins**
+    (including its pin views) or a visible **direct conversation**, for
+    "Set at my position" and "Send my location". Opening Chats, a channel or
+    a node does not request GPS; distances may still use a fix obtained by
+    another client. Section changes, Back and app exit release the hold;
+    notification entry follows the same policy. The shared service retains
+    its two-minute warm-start linger and other clients' independent holds.
+    Disabling GPS is always respected, including while either view is open.
   - **Bugs this work found and fixed.** Maps reloaded the node file from the card on every open, discarding what the
     radio had learned since the last save — a node's public key included, so opening
     the map switched off direct messages to anybody heard in that minute; it now
