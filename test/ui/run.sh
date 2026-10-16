@@ -137,6 +137,13 @@ echo "$music_log" | grep -E '^  |^Music:'
 [ "$music_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "Now-playing touch seeks on both panels:"
+seek_log=$(python3 "$ROOT/test/host/run_nowplaying_seek.py")
+seek_rc=$?
+echo "$seek_log" | grep -E '^  |^Now-playing seek:'
+[ "$seek_rc" -eq 0 ] || fail=$((fail+1))
+
+echo
 echo "Files navigation, mutations and media handoffs on both panels:"
 files_log=$(python3 "$ROOT/test/host/run_files.py")
 files_rc=$?

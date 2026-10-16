@@ -1604,6 +1604,7 @@ static void type_keys(const char *keys)
 #include "gallery_tests.inc"
 #include "image_decode_tests.inc"
 #include "music_tests.inc"
+#include "nowplaying_seek_tests.inc"
 #include "files_tests.inc"
 #include "subghz_tests.inc"
 #include "infrared_tests.inc"
@@ -1656,6 +1657,7 @@ int main(int argc, char **argv)
     bool gallery_test = false;
     bool images_test = false;
     bool music_test = false;
+    bool nowplaying_seek_test = false;
     bool files_test = false;
     bool maps_test = false;
     bool settings_test = false;
@@ -1709,6 +1711,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-gallery")) gallery_test = true;
         if (!strcmp(argv[i], "--test-images")) images_test = true;
         if (!strcmp(argv[i], "--test-music")) music_test = true;
+        if (!strcmp(argv[i], "--test-nowplaying-seek")) nowplaying_seek_test = true;
         if (!strcmp(argv[i], "--test-files")) files_test = true;
         if (!strcmp(argv[i], "--test-maps")) maps_test = true;
         if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
@@ -1823,17 +1826,17 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((infrared_test || subghz_test || maps_test || launcher_test || nfc_test || volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((infrared_test || subghz_test || maps_test || launcher_test || nfc_test || volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test || nowplaying_seek_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
-        fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-nfc/--test-volume/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
+        fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-nfc/--test-volume/--test-meshtastic/--test-mesh-ui/--test-nowplaying-seek need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
-    if ((clocks_test || volume_test) && (!getenv("AETHER_SIM_STORE") ||
+    if ((clocks_test || volume_test || nowplaying_seek_test) && (!getenv("AETHER_SIM_STORE") ||
                        !strcmp(getenv("AETHER_SIM_STORE"), "store") ||
                        !strcmp(getenv("AETHER_SIM_STORE"), "sim/store"))) {
-        fprintf(stderr, "--test-clocks/--test-volume need an isolated AETHER_SIM_STORE; they replace fixtures and preferences.\n");
+        fprintf(stderr, "--test-clocks/--test-volume/--test-nowplaying-seek need an isolated AETHER_SIM_STORE; they replace fixtures and preferences.\n");
         return 2;
     }
     if (subghz_test || espectro_test) setenv("AETHER_KEYBOARD","1",1);
@@ -1891,6 +1894,7 @@ int main(int argc, char **argv)
     if (gallery_test) return run_gallery_test();
     if (images_test) return run_image_decode_test();
     if (music_test) return run_music_test();
+    if (nowplaying_seek_test) return run_nowplaying_seek_test();
     if (files_test) return run_files_test();
     if (maps_test) return run_maps_test();
     if (settings_test) return run_settings_test();

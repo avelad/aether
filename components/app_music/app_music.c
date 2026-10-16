@@ -1036,7 +1036,8 @@ static void np_tick(lv_timer_t *t)
         s_np_dirty = false;
         publish_np();
     }
-    os_nowplaying_set_progress(s_pos_sec, s_dur_sec);
+    int pending = s_seek_req;
+    os_nowplaying_set_progress(pending >= 0 ? (uint32_t)pending : s_pos_sec, s_dur_sec);
 }
 
 static void play_task(void *arg)
@@ -1114,12 +1115,19 @@ static void player_adopt_folder(void)
 
 static void publish_np(void);
 
+static void np_seek_cb(uint32_t elapsed)
+{
+    if (!s_task || s_task_done || s_state == PL_STOPPED || !s_dur_sec) return;
+    s_seek_req = (int)(elapsed > s_dur_sec ? s_dur_sec : elapsed);
+}
+
 /* Play the track at a POSITION in the order. */
 static void player_start_pos(int pos)
 {
     if (pos < 0 || pos >= s_order_n) return;
     s_index = pos;
     s_seek_req = -1;
+    os_nowplaying_set_seek(np_seek_cb);
     /* A task that has announced its exit is not a task that can take work. It
      * may still be executing its last instructions, so its handle is dropped
      * here -- on the UI side, after the announcement -- and a fresh one is

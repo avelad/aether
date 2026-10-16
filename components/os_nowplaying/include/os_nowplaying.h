@@ -37,6 +37,11 @@ void os_nowplaying_set(const char *title, const char *artist, bool playing);
 void os_nowplaying_set_artwork(const char *path, uint32_t offset, uint32_t length);
 void os_nowplaying_set_progress(uint32_t elapsed, uint32_t duration);
 
+/* Seek in seconds, committed once when the progress slider is released.
+ * NULL or an unknown duration leaves the track visible but disabled. The
+ * callback queues work with the player; it must not decode/seek on LVGL. */
+void os_nowplaying_set_seek(void (*seek)(uint32_t elapsed));
+
 /* Nothing is loaded any more -- Stop, or the app going away. Every bar hides. */
 void os_nowplaying_clear(void);
 

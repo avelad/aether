@@ -30,13 +30,15 @@ static char s_title[TITLE_MAX], s_artist[ARTIST_MAX], s_art_path[ART_PATH_MAX];
 static bool s_active, s_playing;
 static uint32_t s_elapsed, s_duration, s_art_offset, s_art_length, s_art_revision;
 static void (*s_open)(void), (*s_toggle)(void), (*s_prev)(void), (*s_next)(void), (*s_stop)(void);
+static void (*s_seek)(uint32_t elapsed);
 
 typedef struct card_binding {
     struct card_binding *next;
     lv_obj_t *card, *head, *art, *image, *note, *copy, *title, *artist;
     lv_obj_t *progress, *track, *elapsed, *remaining, *transport;
     lv_obj_t *prev, *play, *glyph, *forward, *stop;
-    bool compact, art_known;
+    bool compact, art_known, seeking;
+    uint32_t seek_duration;
     int art_side;
     uint32_t art_revision, request;
     image_bitmap_t bitmap;
@@ -114,6 +116,8 @@ static void art_update(card_binding_t *b)
 void os_nowplaying_set(const char *title, const char *artist, bool playing)
 {
     if (!title || !title[0]) { os_nowplaying_clear(); return; }
+    if (strcmp(s_title, title) || strcmp(s_artist, artist ? artist : ""))
+        for (card_binding_t *b = s_cards; b; b = b->next) b->seeking = false;
     strlcpy(s_title, title, sizeof s_title);
     strlcpy(s_artist, artist ? artist : "", sizeof s_artist);
     s_active = true;
@@ -136,6 +140,13 @@ void os_nowplaying_set_progress(uint32_t elapsed, uint32_t duration)
 {
     s_duration = duration;
     s_elapsed = duration && elapsed > duration ? duration : elapsed;
+    push_state();
+}
+
+void os_nowplaying_set_seek(void (*seek)(uint32_t elapsed))
+{
+    for (card_binding_t *b = s_cards; b; b = b->next) b->seeking = false;
+    s_seek = seek;
     push_state();
 }
 
@@ -180,23 +191,59 @@ static void time_text(char *out, size_t size, uint32_t seconds, bool remaining)
              (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
 }
 
+static void progress_text(card_binding_t *b, uint32_t elapsed)
+{
+    char text[32];
+    time_text(text, sizeof text, elapsed, false); set_text(b->elapsed, text);
+    time_text(text, sizeof text, s_duration > elapsed ? s_duration - elapsed : 0, true);
+    set_text(b->remaining, text);
+}
+
+static uint32_t seek_position(card_binding_t *b)
+{
+    return (uint32_t)((uint64_t)lv_slider_get_value(b->track) * b->seek_duration / 1000);
+}
+
+static void seek_cb(lv_event_t *e)
+{
+    card_binding_t *b = lv_event_get_user_data(e);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED) {
+        b->seeking = s_active && s_seek && s_duration;
+        b->seek_duration = s_duration;
+    } else if (code == LV_EVENT_VALUE_CHANGED && b->seeking) {
+        progress_text(b, seek_position(b));
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        bool commit = b->seeking && code == LV_EVENT_RELEASED;
+        uint32_t elapsed = seek_position(b);
+        b->seeking = false;
+        if (commit && s_active && s_seek && s_duration == b->seek_duration) {
+            s_elapsed = elapsed;
+            s_seek(elapsed);
+        }
+        push_state();
+    }
+}
+
 static void push_state(void)
 {
     for (card_binding_t *b = s_cards; b; b = b->next) {
         bool was_hidden = lv_obj_is_hidden(b->card);
         lv_obj_set_hidden(b->card, !s_active);
         if (was_hidden != !s_active) lv_obj_send_event(b->card, LV_EVENT_VALUE_CHANGED, NULL);
-        if (!s_active) continue;
+        if (!s_active) { b->seeking = false; continue; }
         set_text(b->title, s_title);
         set_text(b->artist, s_artist);
         lv_obj_set_hidden(b->artist, !s_artist[0]);
         set_text(b->glyph, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
         available(b->play, s_toggle != NULL);
-        char text[32];
-        time_text(text, sizeof text, s_elapsed, false); set_text(b->elapsed, text);
-        time_text(text, sizeof text, s_duration > s_elapsed ? s_duration - s_elapsed : 0, true);
-        set_text(b->remaining, text);
-        lv_bar_set_value(b->track, s_duration ? (int)((uint64_t)s_elapsed * 1000 / s_duration) : 0, LV_ANIM_OFF);
+        bool seekable = s_seek && s_duration;
+        if (!seekable || b->seek_duration != s_duration) b->seeking = false;
+        available(b->track, seekable);
+        if (!b->seeking) {
+            progress_text(b, s_elapsed);
+            lv_slider_set_value(b->track, s_duration ? (int)((uint64_t)s_elapsed * 1000 / s_duration) : 0, LV_ANIM_OFF);
+        }
         art_update(b);
     }
 }
@@ -283,10 +330,12 @@ static void layout_card(card_binding_t *b)
 {
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     int pad = wide || b->compact ? 16 : 20;
-    int gap = b->compact ? 16 : wide ? 8 : 20;
+    /* Move 5 px from each row gap into progress so the knob fits without
+     * increasing the card's height on the landscape control centre. */
+    int gap = (b->compact ? 16 : wide ? 8 : 20) - 5;
     int side = b->compact ? 80 : wide ? 96 : 104;
     int head_h = side > OS_ROW_MIN ? side : OS_ROW_MIN;
-    int progress_h = 6 + aether_font_20.line_height + (wide ? 0 : 10);
+    int progress_h = 16 + aether_font_20.line_height + (wide ? 0 : 10);
     lv_obj_set_style_pad_all(b->card, pad, 0);
     lv_obj_set_style_pad_row(b->card, gap, 0);
     lv_obj_set_height(b->card, pad * 2 + head_h + progress_h + OS_TOUCH_COMFY + gap * 2);
@@ -381,14 +430,26 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
 
     b->progress = flat_box(b->card);
     lv_obj_set_width(b->progress, LV_PCT(100));
-    b->track = lv_bar_create(b->progress);
+    lv_obj_set_style_pad_top(b->progress, 5, 0);
+    lv_obj_set_style_pad_hor(b->progress, 5, 0);
+    b->track = lv_slider_create(b->progress);
     lv_obj_set_size(b->track, LV_PCT(100), 6);
+    lv_obj_set_gesture_bubble(b->track, false);
+    os_touch_reach(b->track, 200, 6);
+    lv_obj_add_event_cb(b->track, seek_cb, LV_EVENT_PRESSED, b);
+    lv_obj_add_event_cb(b->track, seek_cb, LV_EVENT_VALUE_CHANGED, b);
+    lv_obj_add_event_cb(b->track, seek_cb, LV_EVENT_RELEASED, b);
+    lv_obj_add_event_cb(b->track, seek_cb, LV_EVENT_PRESS_LOST, b);
     lv_obj_set_style_bg_color(b->track, lv_color_hex(0x67535c), 0);
     lv_obj_set_style_bg_color(b->track, lv_color_hex(NP_ACCENT), LV_PART_INDICATOR);
     lv_obj_set_style_border_width(b->track, 0, 0);
     lv_obj_set_style_radius(b->track, 8, 0);
     lv_obj_set_style_radius(b->track, 8, LV_PART_INDICATOR);
-    lv_bar_set_range(b->track, 0, 1000);
+    lv_obj_set_style_bg_color(b->track, lv_color_hex(NP_ACCENT), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(b->track, 5, LV_PART_KNOB);
+    lv_obj_set_style_transform_width(b->track, 0, LV_PART_KNOB | LV_STATE_PRESSED);
+    lv_obj_set_style_transform_height(b->track, 0, LV_PART_KNOB | LV_STATE_PRESSED);
+    lv_slider_set_range(b->track, 0, 1000);
     b->elapsed = label(b->progress, &aether_font_20, NP_MUTED);
     b->remaining = label(b->progress, &aether_font_20, NP_MUTED);
     b->transport = flat_box(b->card);
