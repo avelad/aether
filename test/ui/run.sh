@@ -253,6 +253,10 @@ echo "Meshtastic GPS requests on both panels:"
 python3 "$ROOT/test/host/run_mesh_gnss.py" --binary "$SIM" || fail=$((fail+1))
 
 echo
+echo "Meshtastic identity drafts and app-owned configuration on both panels:"
+python3 "$ROOT/test/host/run_mesh_config.py" || fail=$((fail+1))
+
+echo
 echo "Sub-GHz workbench, both panels and orientations:"
 for sg_panel in amoled tft; do
   SG_OUT=$(mktemp -d /tmp/aether-ui-subghz.XXXXXX)

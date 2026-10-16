@@ -1193,3 +1193,16 @@ draft retention, background counting and long hour values. `--test-ring` checks
 Repeat/Stop/Snooze and alarm priority, including unchanged notification counts.
 Native simulator captures are compared with the accepted proposal outside the
 repository. Touch comfort and redraw timing still need a device measurement.
+
+## 27. Meshtastic identity and channel actions
+
+Meshtastic has four sections: Chats, Nodes, Pins and My node. Portrait uses the
+20 px caption face for all four segment labels, with complete scrolling labels
+and an 88 px hit area. Landscape keeps the app rail, with four 104 px rows so
+all sections fit the TFT's 492 px app height. My node uses the existing split
+layout, one explicit editor action, and Save/Cancel for identity drafts.
+
+Add channel is beside the channel heading in Chats. Joining, creation and full
+configuration sharing belong there; each channel's information owns its alerts
+and removal. Settings keeps its standard scrolling cards for radio and position,
+with no duplicate identity, channel or alert controls. Power reads simply 22 dBm.

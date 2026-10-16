@@ -26,7 +26,7 @@
   "M_CH_REMOVE_ERR": "Die Kanaleinstellungen konnten nicht gespeichert werden. Versuche es erneut.",
   "M_CH_REMOVE_NAMED": "%s entfernen",
   "M_CH_SETTINGS": "Meshtastic-Einstellungen",
-  "M_CH_SETTINGS_SUB": "Name, Schlüssel und Position",
+  "M_CH_SETTINGS_SUB": "Funk und Position",
   "M_CH_SHARE": "Kanal teilen",
   "M_CH_SHARE_SUB": "QR-Code oder Link",
   "M_CH_SLOT": "Kanal %d",

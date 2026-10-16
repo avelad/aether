@@ -419,7 +419,7 @@ half of it. Meshtastic is not "text over LoRa".
 |---|---|
 | Primary + secondary channels (8 slots) | The mesh has them; a client that only does channel 0 cannot join a group |
 | **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf. The codec and both join/share screens are built, including the explicit frequency in full links. Joining happens from the code reader (`os_codeinfo`); sharing offers "Channel only" (`?add=true`) and "Channel and radio" |
-| **Manual channel editor** | Built. An empty slot in Settings › Meshtastic › Channels opens it: name, and a key that is the published one, a fresh random 32-byte key, or none. Slot 0 cannot be deleted |
+| **Manual channel editor** | Built. Meshtastic › Chats › Add channel › Create opens it: name, and a key that is the published one, a fresh random 32-byte key, or none. Slot 0 cannot be deleted |
 | Text on a channel | The point |
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
 | Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message now has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
@@ -433,7 +433,7 @@ half of it. Meshtastic is not "text over LoRa".
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint. Enforced (360 s per rolling hour, refused sends say so) and shown in Settings › Meshtastic › Radio with channel use — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 | Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453. Internal is forced every time the radio comes up; External lasts only for the session. V2/AIR have no selector and omit these controls |
-| Conversations | Three sections, Chats / Nodes / Pins (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
+| Conversations | Four sections, Chats / Nodes / Pins / My node (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
 Conversation rows follow their content height, with a 112 px minimum. The
 last-message preview shows at most two visual lines and preserves explicit
@@ -445,12 +445,17 @@ virtual-row pitch.
 
 ### 4.3 How it looks (redesign, 2026-10-13)
 
-**Three places, always in sight.** The old five chips mixed three conversation
-filters with two sections, and "Pins" fell off a portrait screen. Chats, Nodes
-and Pins are now a segmented control on each section's own screen when
+**Four places, always in sight.** The old five chips mixed three conversation
+filters with two sections, and "Pins" fell off a portrait screen. Chats, Nodes,
+Pins and My node are a segmented control on each section's own screen when
 upright, and a rail down the left of **every** view when sideways — a node's
-detail still says "Nodes" beside it. Back pops one view and leaves the list as
-it was (filters, search, scroll); the rail goes to the top of a section from
+detail still says "Nodes" beside it. My node holds our identity, status and one
+Edit name and status action; its editor saves explicitly, so Cancel or leaving
+it discards the draft. Chats offers Add channel beside the channel heading: scan
+a QR, use an invitation link or create a channel. Sharing the full configuration
+remains available there. Settings retains the radio and position controls in
+its standard cards, without identity, channels or duplicate message switches.
+Back pops one view and leaves the list as it was (filters, search, scroll); the rail goes to the top of a section from
 anywhere, clearing the search and keeping the favourites filter and the sort,
 which are preferences. Each view is `[rail | body]`; the rail exists in both
 orientations and is only shown sideways, so a rotation changes flags and flex
@@ -535,10 +540,9 @@ Both use the app's message and node stores; notification references are handled
 by the OS and consumed when the app opens.
 
 **Notifications configurable per conversation.** One switch for direct
-messages and one per enabled channel, in *Settings › Meshtastic › Message
-alerts*, on a long-press of the conversation row and in the channel's
-information (stored as a bit mask
-in NVS namespace `mesh_alert`, not in `mesh.cfg`) — the same setting in both places, because
+messages and one per enabled channel, on a long-press of the conversation row
+and in the channel's information (stored as a bit mask
+in NVS namespace `mesh_alert`, not in `mesh.cfg`) — the same stored setting, because
 nobody walks to Settings to silence a channel that is bothering them right now.
 Silencing is not leaving: a muted channel still receives and still counts
 unread, and the difference shows the moment it is opened.
@@ -738,13 +742,13 @@ heard in `/sdcard/Meshtastic/status.txt` (`num heard text`, a file of its own
 because 80 bytes would double the longest line of `nodes.txt`), so a reboot
 does not hide it for up to the 12 hours a stock node takes to repeat it.
 
-**Ours.** Settings › Meshtastic › Identity, under the short name: a one-line
-field with its byte count ("41 / 80 bytes" — the budget is bytes, so an "ñ"
-costs two and an emoji four; the cut is made on a character boundary), a clear
-button, and when it last went out. It is applied when it is done — on leaving
-the field, Enter, the clear button or leaving the screen — and never on each
-pause in typing, because every application is a broadcast the mesh pays for.
-`svc_mesh` sends it as the firmware does: a broadcast on the primary channel,
+**Ours.** Meshtastic › My node › Edit name and status: a one-line field
+with its byte count ("41 / 80 bytes" — an "ñ" costs two and an emoji four;
+the cut is made on a character boundary). Save applies the names and status;
+Cancel, Back and a section change leave the stored identity unchanged. The
+profile shows the status and when it last went out. Clearing the field and
+saving removes the status. `svc_mesh` sends it as the firmware does: a broadcast
+on the primary channel,
 no acknowledgement, two minutes after the radio comes up and every 12 hours,
 plus at once when it changes. Clearing it sends one empty status so the mesh
 forgets the old sentence; with no status nothing is sent. Stored as
@@ -1792,7 +1796,7 @@ settles several open items — and contradicts two.
   empty-name rule that the channel hash turns on.
 - **Long name 1–40 characters, short name 2–4.** Ours are 40 and 5 (4 + NUL).
   The **minimum of 2** is enforced now: a one-character entry is refused and
-  said, rather than stored. Both names are editable in Settings — an earlier
+  said, rather than stored. Both names are editable in Meshtastic › My node — an earlier
   version showed the long one read-only and the short one not at all, which
   meant a device could only ever be on the mesh as "Meshtastic 1d02".
 - Channel role is `PRIMARY` / `SECONDARY` / `DISABLED`, "only one PRIMARY
@@ -1859,8 +1863,8 @@ without editing either UI. Invisible sequence continuations and receive-only
 aliases remain rendering details. In the keyboard, the opener types its face
 when already on an emoji page.
 
-Settings lists configured channels and offers separate Join and Create actions.
-Join accepts a camera QR or a pasted invitation link, then shows the affected
+Meshtastic lists configured channels in Chats and offers Add channel.
+Joining accepts a camera QR or a pasted invitation link, then shows the affected
 channels and key type before applying it. Add-only links distinguish an existing
 channel update from a new secondary channel; full invitations explicitly offer
 **Replace configuration** and explain whether radio settings change. Imports

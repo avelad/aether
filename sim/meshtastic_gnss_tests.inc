@@ -83,6 +83,10 @@ static void mesh_test_gnss(void)
         mesh_gnss_expect("opening Meshtastic leaves GPS idle", false);
         test_shot(wide ? "gnss-chats-landscape" : "gnss-chats-portrait");
 
+        step("open My node", mesh_gnss_tap("My node")); settle(80);
+        mesh_gnss_expect("our node information leaves GPS idle", false);
+        step("return from My node to Chats", mesh_gnss_tap("Chats")); settle(80);
+
         step("open channel by tapping its label", mesh_gnss_tap("GPS Channel"));
         step("channel thread opened", os_view_depth() == 2);
         mesh_gnss_expect("channel thread leaves GPS idle", false);

@@ -49,6 +49,8 @@
 #include "os_power.h"
 #include "os_clipboard.h"
 #include "os_codeview.h"
+#include "os_codeinfo.h"
+#include "esp_random.h"
 #include "mesh_crypto.h"
 #include "mesh_url.h"
 #include "app_settings.h"
@@ -65,6 +67,14 @@ static const char *M(int id)
 {
     const char *s = M_STR[os_i18n_lang()][id];
     return s ? s : M_STR[OS_LANG_EN][id];
+}
+
+#include "app_meshtastic_i18n_N.inc"
+
+static const char *N(int id)
+{
+    const char *s = N_STR[os_i18n_lang()][id];
+    return s ? s : N_STR[OS_LANG_EN][id];
 }
 
 /* The wall clock, in seconds. os_time has no "now" of its own -- it formats
@@ -674,7 +684,7 @@ static lv_obj_t *kv_row(lv_obj_t *card, const char *k, const char *v, uint32_t c
  * Each view is root = [rail | body]. The rail is built in both orientations
  * and only shown on its side, so a rotation is a change of flags and flow --
  * never a rebuild inside SIZE_CHANGED, which is the layout that never settles. */
-typedef enum { SEC_CHATS = 0, SEC_NODES, SEC_PINS, SEC_COUNT } mesh_sec_t;
+typedef enum { SEC_CHATS = 0, SEC_NODES, SEC_PINS, SEC_OWN, SEC_COUNT } mesh_sec_t;
 static mesh_sec_t s_sec;
 /* A conversation to open on the next on_create(): set by an alert's Open. */
 static mesh_conv_t s_pending_open;
@@ -695,12 +705,12 @@ static void rail_cb(lv_event_t *e)
 
 static const char *sec_label(mesh_sec_t s)
 {
-    return s == SEC_CHATS ? M(M_SEC_CHATS) : s == SEC_NODES ? M(M_NODES) : M(M_PINS);
+    return s == SEC_CHATS ? M(M_SEC_CHATS) : s == SEC_NODES ? M(M_NODES) : s == SEC_PINS ? M(M_PINS) : N(N_MY_NODE);
 }
 
 static const char *sec_icon(mesh_sec_t s)
 {
-    return s == SEC_CHATS ? AETHER_SYM_MESH : s == SEC_NODES ? AETHER_SYM_NODES : AETHER_SYM_PIN;
+    return s == SEC_CHATS ? AETHER_SYM_MESH : s == SEC_NODES ? AETHER_SYM_NODES : s == SEC_PINS ? AETHER_SYM_PIN : AETHER_SYM_PERSON;
 }
 
 static lv_obj_t *count_badge(lv_obj_t *parent, int n, bool inverted)
@@ -773,7 +783,7 @@ static void rail_build(lv_obj_t *root, mesh_sec_t sel)
     for (int s = 0; s < SEC_COUNT; s++) {
         const bool on = (s == (int)sel);
         lv_obj_t *it = box(rail);
-        lv_obj_set_size(it, RAIL_W - 8, ROW_H);
+        lv_obj_set_size(it, RAIL_W - 8, 104);
         lv_obj_set_clickable(it, true);
         lv_obj_add_event_cb(it, rail_cb, LV_EVENT_CLICKED, (void *)(intptr_t)s);
         lv_obj_set_flex_flow(it, LV_FLEX_FLOW_COLUMN);
@@ -794,7 +804,7 @@ static void rail_build(lv_obj_t *root, mesh_sec_t sel)
 
 static void seg_cb(lv_event_t *e);
 
-/* Portrait's version of the rail: one control, three segments, on the
+/* Portrait's version of the rail: one control, four segments, on the
  * section's own screen. Drawn 80 px, each segment reached at 88. */
 static void segmented_build(lv_obj_t *body, mesh_sec_t sel)
 {
@@ -826,7 +836,11 @@ static void segmented_build(lv_obj_t *body, mesh_sec_t sel)
         lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(b, 8, LV_PART_MAIN);
         lv_obj_t *l = text(b, sec_label((mesh_sec_t)s), &aether_font_26, on ? 0xffffff : C_T2);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_font(l, &aether_font_20, 0);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(l, 0);
+        lv_obj_set_flex_grow(l, 1);
+        os_ui_label_scroll_circular(l);
 
         if (s == SEC_CHATS && unread > 0) count_badge(b, unread, on);
     }
@@ -2848,7 +2862,7 @@ static void conv_row(lv_obj_t *card, int index)
     lv_obj_t *row;
     if (c->dm) {
         /* Swipe to delete, for a direct only: a channel is configuration and
-         * goes from Settings, not from a flick. */
+         * is removed from its information screen. */
         row = os_swipe_row_create(card, conv_delete_cb, conv_open_cb, (void *)(intptr_t)index);
         lv_obj_set_style_bg_color(row, lv_color_hex(c_s1()), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
@@ -2946,15 +2960,11 @@ static void conv_item(lv_obj_t *parent, int index, void *user)
     int first_dm = 0;
     while (first_dm < s_conv_n && !s_conv[first_dm].dm) first_dm++;
     const bool has_ch = first_dm > 0, has_dm = first_dm < s_conv_n;
-    /* Items are: [heading, card] for channels, then [heading, card] for directs. */
-    int item = index;
-    if (!has_ch) item += 2;
-    const bool dm = item >= 2;
+    /* The channel heading and Add action stay above the scrolling list. */
+    const bool dm = !has_ch || index > 0;
+    const int item = index - (has_ch ? 1 : 0);
     if (dm && !has_dm) return;
-    if ((item & 1) == 0) {
-        section_label(parent, dm ? M(M_DIRECTS) : M(M_CHANNELS));
-        return;
-    }
+    if (dm && item == 0) { section_label(parent, M(M_DIRECTS)); return; }
     lv_obj_t *card = group_card(parent);
     const int from = dm ? first_dm : 0, to = dm ? s_conv_n : first_dm;
     for (int i = from; i < to; i++) {
@@ -2967,7 +2977,7 @@ static int conv_item_count(void)
 {
     int first_dm = 0;
     while (first_dm < s_conv_n && !s_conv[first_dm].dm) first_dm++;
-    return (first_dm > 0 ? 2 : 0) + (first_dm < s_conv_n ? 2 : 0);
+    return (first_dm > 0 ? 1 : 0) + (first_dm < s_conv_n ? 2 : 0);
 }
 
 /* ------------------------------------------------------------- the nodes -- */
@@ -5928,6 +5938,8 @@ static lv_obj_t *tool_button(lv_obj_t *bar, const char *sym, const char *label, 
     return b;
 }
 
+#include "meshtastic_config.inc"
+
 /* Whether the radio is listening, on what, and how many it has heard -- the
  * difference between an empty list and a broken one, said before anything. */
 static void radio_line(lv_obj_t *body)
@@ -6030,6 +6042,7 @@ static void nodes_build(lv_obj_t *body)
 static void chats_build(lv_obj_t *body)
 {
     collect_convs();
+    config_channel_heading(body);
     if (s_conv_n == 0) { empty(body, M(M_NOMSG), M(M_QUIET)); return; }
     s_list = os_list_create(body);
     lv_obj_set_style_pad_row(s_list, 0, LV_PART_MAIN);
@@ -6083,6 +6096,7 @@ static void rebuild(lv_obj_t *root)
     s_list = NULL;
     lv_obj_clean(root);
     lv_obj_t *body = frame(root, s_sec, true);
+    if (s_sec == SEC_OWN) { own_build(body); lv_obj_update_layout(root); return; }
     radio_line(body);
 
     if (s_sec == SEC_PINS) pins_build(body);
@@ -6098,6 +6112,9 @@ static void on_create(lv_obj_t *root)
     s_wp_map_origin = false;
     s_sec = SEC_CHATS;
     mesh_config_load(&s_cfg);
+    uint8_t mac[6];
+    if (s_cfg.node_num == 0 && board_mac(mac) && mesh_config_adopt_identity(&s_cfg, mac))
+        mesh_config_save(&s_cfg);
     svc_mesh_waypoints_load();
     /* When the radio has run, svc_mesh already restored these stores. When it
      * has never run (radio disabled), the app still needs the card history.

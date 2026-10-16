@@ -95,6 +95,7 @@ static lv_obj_t *input_test_foreground(void)
 }
 static lv_obj_t *input_test_action(lv_obj_t *root, lv_obj_t *o, const char *text)
 {
+    if (lv_obj_is_hidden(o)) return NULL;
     if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) {
         lv_obj_t *action = o;
         while (action && action != root) {
@@ -310,12 +311,12 @@ static void input_extra_pass(int wide)
     setenv("AETHER_KEYBOARD", "0", 1); os_input_set_kb_mode(OS_KB_BOTH);
     os_app_open("settings"); app_settings_open_section("Lock screen"); settle(80);
     input_test_real("settings-pin", wide);
-    os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(80);
-    step("open channel list", input_test_click("Channels")); settle(80);
+    os_app_open("meshtastic"); settle(80);
+    step("open channel actions", input_test_click("Add channel")); settle(80);
     step("open channel-name editor", input_test_click("Create a channel")); settle(80);
     input_test_real("mesh-channel-name", wide);
     os_view_pop(); settle(80);
-    step("open channel-link entry", input_test_click("Join a channel")); settle(80);
+    step("open channel-link entry", input_test_click("Use link")); settle(80);
     input_test_real("mesh-channel-link", wide);
     os_radio_set(OS_RADIO_MESH, true); svc_mesh_start();
     os_app_open("meshtastic"); settle(80);
@@ -361,20 +362,23 @@ static int run_input_test(void)
         input_contract_pass(wide);
         input_case_pass(wide);
         input_extra_pass(wide);
-        const char *sections[] = {"Meshtastic", "About", "Maps"};
-        const char *names[] = {"settings-meshtastic", "settings-device", "settings-maps"};
-        for (int i = 0; i < 3; i++) {
+        const char *sections[] = {"About", "Maps"};
+        const char *names[] = {"settings-device", "settings-maps"};
+        for (int i = 0; i < 2; i++) {
             os_app_open("settings"); app_settings_open_section(sections[i]); settle(100);
             input_test_real(names[i], wide);
-            if (i == 0) {
-                setenv("AETHER_KEYBOARD", "1", 1); os_input_set_kb_mode(OS_KB_PHYSICAL);
-                os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(80);
-                lv_obj_t *first = input_test_field(input_test_foreground(), false);
-                step("Meshtastic physical-only enters with name focused", first && lv_obj_has_state(first, LV_STATE_FOCUSED) && !input_test_up());
-                input_test_shot("settings-meshtastic-physical", wide);
-                setenv("AETHER_KEYBOARD", "0", 1); os_input_set_kb_mode(OS_KB_BOTH);
-            }
         }
+        os_app_open("meshtastic"); settle(80);
+        step("open own-node section", input_test_click("My node")); settle(80);
+        step("open identity editor", input_test_click("Edit name and status")); settle(80);
+        input_test_real("mesh-identity", wide);
+        setenv("AETHER_KEYBOARD", "1", 1); os_input_set_kb_mode(OS_KB_PHYSICAL);
+        os_app_open("meshtastic"); settle(80);
+        input_test_click("My node"); input_test_click("Edit name and status"); settle(80);
+        lv_obj_t *identity_field = input_test_field(input_test_foreground(), false);
+        step("identity editor focuses the name with physical-only input", identity_field &&
+             lv_obj_has_state(identity_field, LV_STATE_FOCUSED) && !input_test_up());
+        setenv("AETHER_KEYBOARD", "0", 1); os_input_set_kb_mode(OS_KB_BOTH);
         input_wifi_pass(wide);
         const char *apps[] = {"notes", "contacts", "net"};
         for (int i = 0; i < 3; i++) {

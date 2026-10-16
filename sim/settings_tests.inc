@@ -133,60 +133,12 @@ static int run_settings_test(void)
             }
             step(details[i], os_view_depth() == 2);
             if (i == 3 && os_view_depth() == 2) {
-                lv_obj_t *slider = settings_test_slider(lv_screen_active());
-                step("Meshtastic TX slider exists", slider != NULL);
-                if (slider) {
-                    const int32_t initial_power = lv_slider_get_value(slider);
-                    lv_obj_scroll_to_view_recursive(slider, LV_ANIM_OFF);
-                    settle(80);
-                    lv_area_t track;
-                    lv_obj_get_coords(slider, &track);
-                    const int y = (track.y1 + track.y2) / 2;
-                    const int x1 = track.x1 + (track.x2 - track.x1) / 4;
-                    const int x2 = track.x1 + (track.x2 - track.x1) * 3 / 4;
-                    os_ui_sim_touch(x1, y, true);
-                    settle(12);
-                    for (int n = 1; n <= 12; ++n) {
-                        os_ui_sim_touch(x1 + (x2 - x1) * n / 12, y, true);
-                        settle(3);
-                    }
-                    os_ui_sim_touch(x2, y, false);
-                    settle(80);
-                    step("dragging Meshtastic TX stays in settings", os_view_depth() == 2);
-                    step("dragging Meshtastic TX changes power",
-                         os_view_depth() == 2 && lv_slider_get_value(slider) > 11);
-                    if (os_view_depth() == 2) {
-                        lv_slider_set_value(slider, initial_power, LV_ANIM_OFF);
-                        lv_obj_send_event(slider, LV_EVENT_VALUE_CHANGED, NULL);
-                    }
-                }
-                lv_obj_t *short_label = find_by_text(lv_screen_active(), "Short name");
-                lv_obj_t *short_field = NULL;
-                if (short_label) {
-                    lv_obj_t *short_row = lv_obj_get_parent(short_label);
-                    for (uint32_t k = 0; k < lv_obj_get_child_count(short_row); k++) {
-                        lv_obj_t *child = lv_obj_get_child(short_row, k);
-                        if (lv_obj_check_type(child, &lv_textarea_class)) short_field = child;
-                    }
-                }
-                step("Meshtastic short-name field exists", short_field != NULL);
-                if (short_field) {
-                    mesh_config_t before, saved;
-                    mesh_config_load(&before);
-                    lv_textarea_set_text(short_field, "aep4");
-                    lv_obj_send_event(short_field, LV_EVENT_VALUE_CHANGED, NULL);
-                    settle(350);
-                    mesh_config_load(&saved);
-                    step("short name saves while detail stays open",
-                         !strcmp(saved.short_name, "aep4"));
-                    os_view_pop();
-                    settle(50);
-                    mesh_config_load(&saved);
-                    step("short name survives leaving settings",
-                         !strcmp(saved.short_name, "aep4"));
-                    mesh_config_save(&before);
-                    svc_mesh_reconfigure();
-                }
+                step("Meshtastic power is a read-only value", settings_test_slider(lv_screen_active()) == NULL &&
+                     find_by_text(lv_screen_active(), "22 dBm") != NULL);
+                step("identity and channels belong to Meshtastic",
+                     !find_by_text(lv_screen_active(), "Short name") &&
+                     !find_by_text(lv_screen_active(), "Channels") &&
+                     !find_by_text(lv_screen_active(), "Message alerts"));
             }
             if (!strcmp(details[i], "Maps") && board_sd_mounted()) {
                 lv_obj_t *dd = settings_test_dropdown(lv_screen_active());

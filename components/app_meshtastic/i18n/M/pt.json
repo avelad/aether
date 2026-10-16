@@ -26,7 +26,7 @@
   "M_CH_REMOVE_ERR": "Não foi possível guardar as definições. Tenta novamente.",
   "M_CH_REMOVE_NAMED": "Remover %s",
   "M_CH_SETTINGS": "Definições Meshtastic",
-  "M_CH_SETTINGS_SUB": "Nome, chave e posição",
+  "M_CH_SETTINGS_SUB": "Rádio e localização",
   "M_CH_SHARE": "Partilhar canal",
   "M_CH_SHARE_SUB": "Código QR ou ligação",
   "M_CH_SLOT": "Canal %d",

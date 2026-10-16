@@ -26,7 +26,7 @@
   "M_CH_REMOVE_ERR": "No se pudieron guardar los ajustes del canal. Inténtalo de nuevo.",
   "M_CH_REMOVE_NAMED": "Quitar %s",
   "M_CH_SETTINGS": "Ajustes de Meshtastic",
-  "M_CH_SETTINGS_SUB": "Nombre, clave y posición",
+  "M_CH_SETTINGS_SUB": "Radio y ubicación",
   "M_CH_SHARE": "Compartir canal",
   "M_CH_SHARE_SUB": "Código QR o enlace",
   "M_CH_SLOT": "Canal %d",

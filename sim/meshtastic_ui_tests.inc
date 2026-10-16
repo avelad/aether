@@ -7,6 +7,7 @@
 #include "../components/app_settings/settings_internal.h" /* Test-only string ids. */
 #include "app_settings_i18n_D.inc"
 #include "app_meshtastic_i18n_M.inc"
+#include "app_meshtastic_i18n_N.inc"
 #include "os_codeinfo_i18n_T.inc"
 
 static lv_obj_t *mesh_ui_button(lv_obj_t *o, const char *text)
@@ -17,7 +18,7 @@ static lv_obj_t *mesh_ui_button(lv_obj_t *o, const char *text)
             if (lv_obj_check_type(p, &lv_button_class) ||
                 (lv_obj_is_clickable(p) && lv_obj_get_event_count(p) > 0 && lv_obj_get_height(p) <= 120)) return p;
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+    for (int i = (int)lv_obj_get_child_count(o) - 1; i >= 0; i--) {
         lv_obj_t *b = mesh_ui_button(lv_obj_get_child(o, i), text);
         if (b) return b;
     }
@@ -308,7 +309,7 @@ static const char *mesh_thread_rail_badge(lv_obj_t *feed)
     for (lv_obj_t *v = feed; v; v = lv_obj_get_parent(v)) {
         if (lv_obj_get_child_count(v) < 2) continue;
         lv_obj_t *rail = lv_obj_get_child(v, 0);
-        if (lv_obj_get_child_count(rail) != 3 ||
+        if (lv_obj_get_child_count(rail) != 4 ||
             lv_obj_get_style_border_side(rail, LV_PART_MAIN) != LV_BORDER_SIDE_RIGHT) continue;
         lv_obj_t *item = lv_obj_get_child(rail, 0);
         lv_obj_t *pill = lv_obj_get_child_count(item) ? lv_obj_get_child(item, 0) : NULL;
@@ -697,8 +698,127 @@ static void run_mesh_notify_test(void)
     os_app_home(); settle(40);
 }
 
+static lv_obj_t *mesh_config_field(const char *label)
+{
+    lv_obj_t *l = find_by_text(lv_screen_active(), label);
+    if (!l) return NULL;
+    lv_obj_t *parent = lv_obj_get_parent(l);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+        lv_obj_t *child = lv_obj_get_child(parent, i);
+        if (lv_obj_check_type(child, &lv_textarea_class)) return child;
+    }
+    return NULL;
+}
+
+/* Read the independently known fixture bytes without reloading the live model.
+ * mesh_msgs_load() clears that model before opening the file; the supervisor
+ * can save concurrently, so using load here can destroy the test's own fixture. */
+static bool mesh_saved_removal(void)
+{
+    char saved[4096];
+    for (int attempt = 0; attempt < 20; attempt++) {
+        FILE *file = fopen(MESH_MSGS_PATH, "r");
+        if (file) {
+            const size_t n = fread(saved, 1, sizeof saved - 1, file);
+            saved[n] = '\0';
+            fclose(file);
+            if (!strstr(saved, "12345678 ") && strstr(saved, "Primary survives") &&
+                strstr(saved, "Direct survives")) return true;
+        }
+        settle(5);
+    }
+    return false;
+}
+
+static void run_mesh_config_test(void)
+{
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++) for (int wide = 0; wide < 2; wide++) {
+        os_app_home(); os_i18n_set_lang((os_lang_t)lang);
+        os_ui_set_keyboard_landscape(false); os_ui_set_rotation_mode(wide ? 90 : 0);
+        mesh_config_t cfg;
+        mesh_config_defaults(&cfg, 0x10203040);
+        snprintf(cfg.long_name, sizeof cfg.long_name, "My test node");
+        snprintf(cfg.short_name, sizeof cfg.short_name, "SELF");
+        snprintf(cfg.status, sizeof cfg.status, "On the trail");
+        mesh_config_save(&cfg);
+        os_app_open("meshtastic"); settle(80);
+        mesh_ui_shot("config-chats", lang, wide);
+        step("the fourth section opens my node", mesh_ui_click(N_STR[lang][N_MY_NODE]) && os_view_depth() == 1);
+        mesh_ui_shot("config-own", lang, wide);
+        lv_obj_t *radio_settings = mesh_ui_button(lv_screen_active(), M_STR[lang][M_CH_SETTINGS]);
+        step("own-node settings action fits without scrolling", radio_settings && mesh_ui_inside(radio_settings));
+        audit_all_layers("mesh-own", OS_LANG_LABELS[lang]);
+        step("one explicit edit action opens the editor", mesh_ui_click(N_STR[lang][N_EDIT_NODE]) && os_view_depth() == 2);
+        lv_obj_t *ln = mesh_config_field(N_STR[lang][N_LONG]);
+        lv_obj_t *sn = mesh_config_field(N_STR[lang][N_SHORT]);
+        lv_obj_t *st = mesh_config_field(N_STR[lang][N_STATUS]);
+        step("the identity editor has all three fields", ln && sn && st);
+        if (ln && sn && st) {
+            lv_textarea_set_text(ln, "Álvaro on air");
+            lv_textarea_set_text(sn, "P4");
+            lv_textarea_set_text(st, "Cumbre alcanzada");
+            mesh_config_t before;
+            mesh_config_load(&before);
+            step("typing leaves the saved identity untouched", !strcmp(before.long_name, "My test node") && !strcmp(before.status, "On the trail"));
+            lv_obj_t *save_action = mesh_ui_button(lv_screen_active(), N_STR[lang][N_SAVE]);
+            lv_obj_t *cancel_action = mesh_ui_button(lv_screen_active(), N_STR[lang][N_CANCEL]);
+            step("identity Save and Cancel fit without scrolling", save_action && cancel_action && mesh_ui_inside(save_action) && mesh_ui_inside(cancel_action));
+            mesh_ui_shot("config-editor", lang, wide);
+            audit_all_layers("mesh-own-editor", OS_LANG_LABELS[lang]);
+            step("cancel returns to own node", mesh_ui_click(N_STR[lang][N_CANCEL]) && os_view_depth() == 1);
+            mesh_config_load(&before);
+            step("cancel keeps the original identity", !strcmp(before.long_name, "My test node") && !strcmp(before.status, "On the trail"));
+            mesh_ui_click(N_STR[lang][N_EDIT_NODE]);
+            ln = mesh_config_field(N_STR[lang][N_LONG]); sn = mesh_config_field(N_STR[lang][N_SHORT]); st = mesh_config_field(N_STR[lang][N_STATUS]);
+            lv_textarea_set_text(ln, "Álvaro on air"); lv_textarea_set_text(sn, "x");
+            step("one-byte short names are refused", mesh_ui_click(N_STR[lang][N_SAVE]) && os_view_depth() == 2 && find_by_text(lv_screen_active(), N_STR[lang][N_NAME_BAD]));
+            lv_textarea_set_text(sn, "P4"); lv_textarea_set_text(st, "Cumbre alcanzada");
+            step("save returns to my node", mesh_ui_click(N_STR[lang][N_SAVE]) && os_view_depth() == 1);
+            mesh_config_load(&before);
+            step("save persists exact names and status", !strcmp(before.long_name, "Álvaro on air") && !strcmp(before.short_name, "P4") && !strcmp(before.status, "Cumbre alcanzada"));
+            step("identity edits preserve radio and channels", !strcmp(before.preset, cfg.preset) && before.channels[0].enabled && before.channels[0].psk[0] == 1 && !before.position_enabled);
+            step("the node profile refreshes after save", find_by_text(lv_screen_active(), "Álvaro on air") && find_by_text(lv_screen_active(), "Cumbre alcanzada"));
+            mesh_ui_click(N_STR[lang][N_EDIT_NODE]);
+            st = mesh_config_field(N_STR[lang][N_STATUS]); lv_textarea_set_text(st, "");
+            mesh_ui_click(N_STR[lang][N_SAVE]); mesh_config_load(&before);
+            step("an empty status clears it", !before.status[0]);
+            mesh_ui_click(N_STR[lang][N_EDIT_NODE]);
+            st = mesh_config_field(N_STR[lang][N_STATUS]);
+            char eighty[81], over[85];
+            for (int i = 0; i < 40; i++) memcpy(eighty + i * 2, "ñ", 2);
+            eighty[80] = '\0';
+            snprintf(over, sizeof over, "%s🧭", eighty);
+            lv_textarea_set_text(st, over);
+            step("status budget keeps 80 bytes on a UTF-8 boundary", !strcmp(lv_textarea_get_text(st), eighty));
+            os_ui_set_rotation_mode(wide ? 0 : 90); settle(60);
+            step("rotation keeps the unsaved status", !strcmp(lv_textarea_get_text(st), eighty));
+            mesh_ui_click(N_STR[lang][N_CANCEL]);
+            os_ui_set_rotation_mode(wide ? 90 : 0); settle(60);
+            mesh_config_load(&before);
+            step("cancel after rotation still discards the draft", !before.status[0]);
+        }
+        os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(50);
+        step("settings retains radio and position", find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RADIO]) && find_by_text(lv_screen_active(), D_STR[lang][D_MESH_LOCATION]));
+        step("settings omits identity, channels and duplicate alerts", !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_IDENTITY]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_CHANS]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ALERTS]));
+        step("power has no maximum suffix", find_by_text(lv_screen_active(), "22 dBm") != NULL);
+        mesh_ui_shot("config-settings", lang, wide);
+        audit_all_layers("mesh-settings", OS_LANG_LABELS[lang]);
+        os_app_home();
+    }
+    os_i18n_set_lang(OS_LANG_EN); mesh_ui_seed();
+}
+
 static int run_mesh_ui_test(void)
 {
+    if (getenv("AETHER_MESH_UI_CONFIG_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock(); s_story_fail = 0;
+        run_mesh_config_test();
+        step("configuration screens have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
+        printf("mesh configuration: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_MESH_UI_THREAD_ONLY")) {
         for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
         if (!os_app_count()) return 1;
@@ -748,10 +868,11 @@ static int run_mesh_ui_test(void)
             mesh_msgs_save();
             os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
             os_app_open("meshtastic"); settle(80);
-            /* Three sections, all in reach without scrolling, in every
+            /* Four sections, all in reach without scrolling, in every
              * language: a segmented control upright, a rail sideways. */
             lv_obj_t *pins = mesh_ui_button(lv_screen_active(), M_STR[lang][M_PINS]);
-            step("every section is visible without scrolling", pins && mesh_ui_inside(pins));
+            lv_obj_t *own = mesh_ui_button(lv_screen_active(), N_STR[lang][N_MY_NODE]);
+            step("every section is visible without scrolling", pins && own && mesh_ui_inside(pins) && mesh_ui_inside(own));
             mesh_ui_shot("sections", lang, wide);
             step("nodes section opens", mesh_ui_click(M_STR[lang][M_NODES]));
             settle(30);
@@ -760,6 +881,7 @@ static int run_mesh_ui_test(void)
             mesh_ui_shot("filters", lang, wide);
             audit_all_layers("meshtastic", OS_LANG_LABELS[lang]);
             os_app_home();
+            if (getenv("AETHER_MESH_UI_CHANNELS_ONLY")) goto channel_flows;
             if (getenv("AETHER_MESH_UI_CHIPS_ONLY")) continue;
             os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
             os_notify_activate(0); settle(850);
@@ -823,15 +945,15 @@ static int run_mesh_ui_test(void)
                 step("reaction preserves Unicode, channel and message reference", referenced);
             } else os_view_pop();
             settle(20);
-            os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(60);
-            step("channel row opens configured list", mesh_ui_click(D_STR[lang][D_MESH_CHANS]));
+channel_flows:
+            os_app_home(); os_app_open("meshtastic"); settle(60);
             mesh_ui_shot("channels", lang, wide);
             audit_all_layers("mesh-channels", "fixture");
-            step("channel title is tappable", mesh_ui_click("Montaña"));
-            step("remove opens confirmation", mesh_ui_click(D_STR[lang][D_MESH_CHAN_REMOVE]));
+            step("channel title is tappable", mesh_ui_click("Montaña") && mesh_ui_click("Montaña"));
+            step("remove opens confirmation", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
             mesh_ui_shot("remove", lang, wide);
             audit_all_layers("mesh-remove", "fixture");
-            step("cancel keeps channel", mesh_ui_click(D_STR[lang][D_MESH_CHAN_CANCEL]));
+            step("cancel keeps channel", mesh_ui_click(M_STR[lang][M_WP_CANCEL]));
             mesh_config_t cfg; mesh_config_load(&cfg);
             step("cancel retains key and history", cfg.channels[1].enabled && cfg.channels[1].psk[0] == 0x42 && mesh_msgs_find(&conv,0x12345678));
             const mesh_conv_t primary = {.channel = 0};
@@ -839,12 +961,12 @@ static int run_mesh_ui_test(void)
             mesh_msgs_add_rx(&primary, peer, 0x101, (uint32_t)time(NULL), 1, "Primary survives");
             mesh_msgs_add_rx(&direct, peer, 0x102, (uint32_t)time(NULL), 1, "Direct survives");
             os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Delete this notice", "c1");
-            mesh_ui_click(D_STR[lang][D_MESH_CHAN_REMOVE]);
-            char remove[128]; snprintf(remove,sizeof remove,D_STR[lang][D_MESH_CHAN_REMOVE_NAMED],"Montaña");
+            mesh_ui_click(M_STR[lang][M_CH_REMOVE]);
+            char remove[128]; snprintf(remove,sizeof remove,M_STR[lang][M_CH_REMOVE_NAMED],"Montaña");
             step("named remove confirms", mesh_ui_click(remove));
             mesh_config_load(&cfg);
             step("removal preserves primary and deletes history", !cfg.channels[1].enabled && cfg.channels[0].enabled && !mesh_msgs_find(&conv,0x12345678));
-            step("deleted history stays deleted after reload", mesh_msgs_load((uint32_t)time(NULL)) && !mesh_msgs_find(&conv,0x12345678));
+            step("saved history removes only the selected channel", mesh_saved_removal());
             step("other conversations survive deletion", mesh_msgs_find(&primary, 0x101) && mesh_msgs_find(&direct, 0x102));
             bool stale_notice = false;
             os_note_view_t note;
@@ -854,32 +976,33 @@ static int run_mesh_ui_test(void)
             os_app_home(); os_app_open("meshtastic"); settle(100);
             step("deleted channel chat disappears", !find_by_text(lv_screen_active(), "Montaña") && !find_by_text(lv_screen_active(), "Ana: Nos vemos en la cima"));
             mesh_ui_shot("removed-chat", lang, wide);
-            os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(60);
-            mesh_ui_click(D_STR[lang][D_MESH_CHANS]);
-            step("create opens editor", mesh_ui_click(D_STR[lang][D_MESH_CHAN_CREATE]));
+            os_app_home(); os_app_open("meshtastic"); settle(60);
+            step("add channel opens in the app", mesh_ui_click(N_STR[lang][N_ADD_CHANNEL]));
+            step("create opens editor", mesh_ui_click(N_STR[lang][N_CHAN_CREATE]));
             mesh_ui_shot("create",lang,wide);
             audit_all_layers("mesh-create","fixture");
             lv_obj_t *name = mesh_ui_textarea(lv_screen_active());
             if (name) lv_textarea_set_text(name,"Local");
-            mesh_ui_click(D_STR[lang][D_MESH_CHAN_PRIVATE]);
-            step("new channel saves",name && mesh_ui_click(D_STR[lang][D_MESH_CHAN_SAVE]));
+            mesh_ui_click(N_STR[lang][N_CHAN_PRIVATE]);
+            step("new channel saves",name && mesh_ui_click(N_STR[lang][N_CHAN_SAVE]));
             mesh_config_load(&cfg);
             step("new private channel gets a key",cfg.channels[1].enabled && !strcmp(cfg.channels[1].name,"Local") && cfg.channels[1].psk_len == 32);
             /* Free the fixture slot for the independent invitation vector. */
-            mesh_ui_click("Local"); mesh_ui_click(D_STR[lang][D_MESH_CHAN_REMOVE]);
-            snprintf(remove,sizeof remove,D_STR[lang][D_MESH_CHAN_REMOVE_NAMED],"Local");
+            mesh_ui_click("Local"); mesh_ui_click("Local"); mesh_ui_click(M_STR[lang][M_CH_REMOVE]);
+            snprintf(remove,sizeof remove,M_STR[lang][M_CH_REMOVE_NAMED],"Local");
             mesh_ui_click(remove);
-            step("join opens entry", mesh_ui_click(D_STR[lang][D_MESH_CHAN_JOIN]));
-            mesh_ui_click(D_STR[lang][D_MESH_CHAN_LINK]);
+            step("add channel reopens", mesh_ui_click(N_STR[lang][N_ADD_CHANNEL]));
+            step("join opens entry", mesh_ui_click(N_STR[lang][N_CHAN_LINK]));
+            mesh_ui_click(N_STR[lang][N_CHAN_LINK]);
             os_view_pop();settle(40);
             step("back from link entry closes its keyboard",mesh_ui_keyboard(lv_layer_top()) == NULL);
-            step("join entry reopens after cancellation",mesh_ui_click(D_STR[lang][D_MESH_CHAN_JOIN]));
+            step("join entry reopens after cancellation",mesh_ui_click(N_STR[lang][N_CHAN_LINK]));
             mesh_ui_shot("join", lang, wide);
             audit_all_layers("mesh-join","fixture");
-            lv_obj_t *preview = mesh_ui_button(lv_screen_active(),D_STR[lang][D_MESH_CHAN_PREVIEW]);
+            lv_obj_t *preview = mesh_ui_button(lv_screen_active(),N_STR[lang][N_CHAN_PREVIEW]);
             step("preview action fits display", preview && mesh_ui_inside(preview));
             if (lang == OS_LANG_EN && !wide) {
-                mesh_ui_click(D_STR[lang][D_MESH_CHAN_LINK]);
+                mesh_ui_click(N_STR[lang][N_CHAN_LINK]);
                 lv_obj_t *field=mesh_ui_textarea(lv_screen_active());
                 if (field) lv_textarea_set_text(field,"");
                 step("keyboard opens emoji page",mesh_ui_key(AETHER_EMOJI_KEY));
@@ -891,8 +1014,8 @@ static int run_mesh_ui_test(void)
                 os_input_hide();
             }
             os_clipboard_set("https://meshtastic.org/e/#ChgSEEFCQ0RFRkdISUpLTE1OT1AaBFJ1dGE?add=true");
-            step("paste link action", mesh_ui_click(D_STR[lang][D_MESH_CHAN_PASTE]));
-            step("preview opens invitation", mesh_ui_click(D_STR[lang][D_MESH_CHAN_PREVIEW]));
+            step("paste link action", mesh_ui_click(N_STR[lang][N_CHAN_PASTE]));
+            step("preview opens invitation", mesh_ui_click(N_STR[lang][N_CHAN_PREVIEW]));
             mesh_ui_shot("preview-add",lang,wide);
             audit_all_layers("mesh-preview","fixture");
             step("join invitation applies",mesh_ui_click(T_STR[lang][T_MESH_JOIN]));
@@ -938,6 +1061,10 @@ static int run_mesh_ui_test(void)
                 os_view_pop();
             } else os_view_pop();
         }
+    }
+    if (getenv("AETHER_MESH_UI_CHANNELS_ONLY")) {
+        printf("mesh channel flows: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
     }
     run_mesh_channel_remove_test();
     run_mesh_notify_test();

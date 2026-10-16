@@ -26,7 +26,7 @@
   "M_CH_REMOVE_ERR": "Impossibile salvare le impostazioni. Riprova.",
   "M_CH_REMOVE_NAMED": "Rimuovi %s",
   "M_CH_SETTINGS": "Impostazioni Meshtastic",
-  "M_CH_SETTINGS_SUB": "Nome, chiave e posizione",
+  "M_CH_SETTINGS_SUB": "Radio e posizione",
   "M_CH_SHARE": "Condividi canale",
   "M_CH_SHARE_SUB": "Codice QR o link",
   "M_CH_SLOT": "Canale %d",

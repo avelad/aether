@@ -26,7 +26,7 @@
   "M_CH_REMOVE_ERR": "Could not save the channel settings. Try again.",
   "M_CH_REMOVE_NAMED": "Remove %s",
   "M_CH_SETTINGS": "Meshtastic settings",
-  "M_CH_SETTINGS_SUB": "Name, key and position",
+  "M_CH_SETTINGS_SUB": "Radio and position",
   "M_CH_SHARE": "Share channel",
   "M_CH_SHARE_SUB": "QR code or link",
   "M_CH_SLOT": "Channel %d",
