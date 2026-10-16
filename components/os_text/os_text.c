@@ -267,6 +267,44 @@ static size_t encode(uint32_t cp, char *out, size_t cap)
     return 4;
 }
 
+bool os_text_sentence_start(const char *s, uint32_t cursor)
+{
+    if (!s) return true;
+    size_t at = os_text_byte_offset(s, cursor);
+    bool space = false;
+    while (at) {
+        size_t prev = at - 1;
+        while (prev && is_cont((unsigned char)s[prev])) prev--;
+        uint32_t cp;
+        decode(s + prev, &cp);
+        at = prev;
+        if (cp == '\n' || cp == '\r' || cp == 0x2028 || cp == 0x2029) return true;
+        if (cp == ' ' || cp == '\t' || cp == 0xA0 || cp == 0x202F ||
+            (cp >= 0x2000 && cp <= 0x200A)) { space = true; continue; }
+        if (cp == '"' || cp == '\'' || cp == '(' || cp == '[' || cp == '{' ||
+            cp == ')' || cp == ']' || cp == '}' || cp == 0xAB || cp == 0xBB ||
+            (cp >= 0x2018 && cp <= 0x201D) || cp == 0xBF || cp == 0xA1) continue;
+        return space && (cp == '.' || cp == '?' || cp == '!');
+    }
+    return true;
+}
+
+bool os_text_upper_letter(const char *s, char out[5])
+{
+    if (!s || !*s || !out) return false;
+    uint32_t cp;
+    size_t bytes = decode(s, &cp);
+    if (s[bytes]) return false;
+    if ((cp >= 'a' && cp <= 'z') || (cp >= 0xE0 && cp <= 0xF6) ||
+        (cp >= 0xF8 && cp <= 0xFE)) cp -= 0x20;
+    else if (cp == 0x153) cp = 0x152;  /* French œ → Œ. */
+    else if (!((cp >= 'A' && cp <= 'Z') || (cp >= 0xC0 && cp <= 0xD6) ||
+               (cp >= 0xD8 && cp <= 0xDE) || cp == 0x152 || cp == 0xDF)) return false;
+    /* Keep ß, just as the keyboard's uppercase German map does. */
+    out[encode(cp, out, 4)] = '\0';
+    return true;
+}
+
 static uint32_t compose_pair(uint32_t base, uint32_t mark)
 {
     for (size_t i = 0; i < sizeof COMPOSE / sizeof COMPOSE[0]; i++)

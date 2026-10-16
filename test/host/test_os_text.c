@@ -203,6 +203,38 @@ static void test_label(void)
     CHECK((small[strlen(small) - 1] & 0xC0) != 0x80, "and never ends mid-character");
 }
 
+static void test_sentence_case(void)
+{
+    /* Expected typing positions, specified independently of the helper. */
+    const struct { const char *text; uint32_t cursor; bool upper; } cases[] = {
+        {"", 0, true}, {NULL, 0, true}, {"  ¿", 3, true},
+        {"Hola. ", 6, true}, {"¿Qué? ¡", 7, true}, {"Bien!\t", 6, true},
+        {"«Hola.» ", 8, true}, {"Hola\n  ", 7, true}, {"Hola\r\n", 6, true},
+        {"Hola\xE2\x80\xA8", 5, true}, {"Hola.\xC2\xA0", 6, true},
+        {"hola mundo", 0, true}, {"Hola. mundo", 6, true},
+        {"Hola. mundo", 8, false}, {"Hola ", 5, false}, {"Árbol ", 6, false},
+        {"3.", 2, false}, {"3.14", 2, false}, {"hola.com", 5, false},
+        {"Hola, ", 6, false}, {"Hola: ", 6, false}, {"Hola; ", 6, false},
+        {"Hola... ", 8, true}, {"Hola", 999, false}, {"🙂 ", 2, false},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        if (os_text_sentence_start(cases[i].text, cases[i].cursor) != cases[i].upper) {
+            printf("  FAIL: sentence case vector %zu\n", i); fails++;
+        }
+    }
+    const char *lower[] = {"a", "z", "á", "é", "í", "ó", "ú", "ñ", "ü", "ç", "à", "ã", "ö", "œ", "ß", "A"};
+    const char *upper[] = {"A", "Z", "Á", "É", "Í", "Ó", "Ú", "Ñ", "Ü", "Ç", "À", "Ã", "Ö", "Œ", "ß", "A"};
+    for (size_t i = 0; i < sizeof lower / sizeof lower[0]; i++) {
+        char out[5];
+        CHECK(os_text_upper_letter(lower[i], out), "keyboard letter is supported");
+        eqs(out, upper[i], "typed letter has the expected uppercase form");
+    }
+    char out[5];
+    const char *literal[] = {"", "hola", "🙂", ".", " ", "1", "×", "÷"};
+    for (size_t i = 0; i < sizeof literal / sizeof literal[0]; i++)
+        CHECK(!os_text_upper_letter(literal[i], out), "non-letter input is unchanged");
+}
+
 int main(void)
 {
     test_count();
@@ -211,6 +243,7 @@ int main(void)
     test_remove();
 
     test_label();
+    test_sentence_case();
 
     if (fails) { printf("\n%d os_text test(s) failed.\n", fails); return 1; }
     printf("\nAll os_text tests passed.\n");

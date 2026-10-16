@@ -2646,6 +2646,7 @@ static void thread_create(lv_obj_t *root)
     lv_textarea_set_placeholder_text(s_compose, M(M_COMPOSE));
     lv_textarea_set_max_length(s_compose, MESH_TEXT_MAX - 1);
     os_input_bind(s_compose);
+    os_input_set_autocap(s_compose, true);
     /* ENTER SENDS. The compose field is single-line, so the accessory
      * keyboard's Enter can only ever mean "done with this message" -- and
      * without this it meant nothing at all: os_input raises LV_EVENT_READY and
@@ -5017,6 +5018,7 @@ static lv_obj_t *e_textarea(lv_obj_t *parent, const char *text, const char *plac
     lv_obj_set_height(ta, OS_ROW_MIN);
     lv_obj_add_event_cb(ta, e_text_cb, LV_EVENT_VALUE_CHANGED, NULL);
     os_input_bind(ta);
+    os_input_set_autocap(ta, true);
     return ta;
 }
 

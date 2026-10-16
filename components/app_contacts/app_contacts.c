@@ -677,6 +677,10 @@ static void editor_build(lv_obj_t *root)
     s_f_family = field(root, T(K_FAMILY), s_edit.family, false);
     s_f_org    = field(root, T(K_ORG), s_edit.org, false);
     s_f_title  = field(root, T(K_TITLE), s_edit.title, false);
+    os_input_set_autocap(s_f_given, true);
+    os_input_set_autocap(s_f_family, true);
+    os_input_set_autocap(s_f_org, true);
+    os_input_set_autocap(s_f_title, true);
 
     /* Only the ones that exist, and a button to add another. Four empty slots
      * apiece filled the screen with nothing and made the note unreachable. */

@@ -344,14 +344,22 @@ static int run_input_extra_test(void)
     return s_story_fail ? 1 : 0;
 }
 
+#include "input_case_tests.inc"
+
 static int run_input_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
     if (!os_app_count()) return 1;
     harness_unlock(); s_story_fail = 0;
     os_i18n_set_lang(OS_LANG_EN); os_ui_set_keyboard_landscape(false);
+    if (getenv("AETHER_INPUT_CASE_ONLY")) {
+        for (int wide = 0; wide < 2; wide++) input_case_pass(wide);
+        printf("input case: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     for (int wide = 0; wide < 2; wide++) {
         input_contract_pass(wide);
+        input_case_pass(wide);
         input_extra_pass(wide);
         const char *sections[] = {"Meshtastic", "About", "Maps"};
         const char *names[] = {"settings-meshtastic", "settings-device", "settings-maps"};
@@ -425,6 +433,7 @@ static int run_input_smoke_test(void)
     os_i18n_set_lang(OS_LANG_EN); os_ui_set_keyboard_landscape(false);
     for (int wide = 0; wide < 2; wide++) {
         input_contract_pass(wide);
+        input_case_pass(wide);
         input_nav_pass(wide);
         input_wifi_pass(wide);
         input_extra_pass(wide);

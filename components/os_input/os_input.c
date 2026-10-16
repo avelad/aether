@@ -11,6 +11,7 @@
 #include "emoji.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_text.h"
 #include "os_ui.h"
 
 /* The keyboard is sized as a fraction of the screen, not a constant: rotating
@@ -50,6 +51,7 @@ typedef struct input_field {
     lv_obj_t *obj;
     lv_keyboard_mode_t mode;
     bool multiline;
+    bool autocap;
 } input_field_t;
 static input_field_t *s_fields;
 static lv_obj_t *s_active, *s_view, *s_overlay;
@@ -64,6 +66,7 @@ static lv_obj_t *s_nav_lost_scope;  /* see nav_deleted() */
 static void nav_clear(void);
 static bool nav_candidate(lv_obj_t *o);
 static void nav_restore(void);
+static input_field_t *find_field(lv_obj_t *ta);
 #define REPEAT_DELAY_MS 450
 #define REPEAT_EVERY_MS 55
 
@@ -98,6 +101,9 @@ static lv_obj_t *s_popover;   /* iOS-style accent picker, spawned on long-press 
 static uint32_t  s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
 static bool      s_long_fired;
 static bool      s_inserted;   /* the press put a character in, and it can be taken back */
+static enum { CASE_AUTO, CASE_LOWER_ONCE, CASE_UPPER_LOCK } s_case, s_press_case;
+static uint32_t s_case_cursor;
+static bool s_case_dirty = true;
 
 /* ==========================================================================
  * 1. Layouts — real per-language maps (QWERTY / AZERTY / QWERTZ), iOS-like.
@@ -314,6 +320,47 @@ static void set_mode(lv_keyboard_mode_t mode)
     lv_keyboard_set_mode(s_keyboard, mode);
 }
 
+static bool autocap_enabled(lv_obj_t *ta)
+{
+    input_field_t *f = find_field(ta);
+    return f && f->autocap && f->mode != LV_KEYBOARD_MODE_NUMBER &&
+           !lv_textarea_get_password_mode(ta);
+}
+
+static void sync_case(void)
+{
+    /* Keep the pressed map intact until release: long-press needs the case
+     * of the base letter when it chooses the accent palette. */
+    if (!s_active || !autocap_enabled(s_active) || s_popover ||
+        s_active_btn != LV_BUTTONMATRIX_BUTTON_NONE) return;
+    lv_keyboard_mode_t mode = lv_keyboard_get_mode(s_keyboard);
+    if (mode != LV_KEYBOARD_MODE_TEXT_LOWER && mode != LV_KEYBOARD_MODE_TEXT_UPPER) return;
+    uint32_t pos = lv_textarea_get_cursor_pos(s_active);
+    if (!s_case_dirty && pos == s_case_cursor) return;
+    s_case_dirty = false;
+    s_case_cursor = pos;
+    bool upper = s_case == CASE_UPPER_LOCK || (s_case == CASE_AUTO &&
+                 os_text_sentence_start(lv_textarea_get_text(s_active), pos));
+    lv_keyboard_mode_t wanted = upper ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER;
+    if (mode != wanted) set_mode(wanted);
+}
+
+static void add_typed(lv_obj_t *ta, const char *text)
+{
+    char upper[5];
+    bool letter = autocap_enabled(ta) && os_text_upper_letter(text, upper);
+    if (letter && (s_case == CASE_UPPER_LOCK || (s_case == CASE_AUTO &&
+        os_text_sentence_start(lv_textarea_get_text(ta), lv_textarea_get_cursor_pos(ta))))) text = upper;
+    uint32_t before = lv_textarea_get_cursor_pos(ta);
+    /* Only keyboard input passes here. Drafts and pastes keep their case,
+     * even when LVGL inserts them character by character to enforce limits. */
+    lv_textarea_add_text(ta, text);
+    if (s_active == ta && letter && s_case == CASE_LOWER_ONCE &&
+        lv_textarea_get_cursor_pos(ta) != before) s_case = CASE_AUTO;
+    s_case_dirty = true;
+    sync_case();
+}
+
 static void apply_language_map(os_lang_t lang)
 {
     if (!s_keyboard) return;
@@ -398,8 +445,9 @@ static void popover_event_cb(lv_event_t *e)
     uint32_t id = lv_buttonmatrix_get_selected_button(btnm);
     const char *txt = lv_buttonmatrix_get_button_text(btnm, id);
     lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
-    if (ta && txt && txt[0]) { lv_textarea_add_text(ta, txt); os_haptic_tick(); }
+    if (ta && txt && txt[0]) { add_typed(ta, txt); os_haptic_tick(); }
     close_popover();
+    sync_case();
 }
 
 static void spawn_accent_popover(const char **accents)
@@ -636,9 +684,14 @@ static bool handle_key(const char *txt)
         set_mode(LV_KEYBOARD_MODE_USER_1);
     } else if (strcmp(txt, "abc") == 0) {
         set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
+        s_case_dirty = true;
     } else if (strcmp(txt, LV_SYMBOL_UP) == 0) {
+        s_case = CASE_UPPER_LOCK;
+        s_case_dirty = true;
         set_mode(LV_KEYBOARD_MODE_TEXT_UPPER);
     } else if (strcmp(txt, LV_SYMBOL_DOWN) == 0) {
+        s_case = CASE_LOWER_ONCE;
+        s_case_dirty = true;
         set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
     } else if (strcmp(txt, LV_SYMBOL_NEW_LINE) == 0) {
         /* Only ever on the map while a multiline field has focus. */
@@ -651,7 +704,7 @@ static bool handle_key(const char *txt)
     } else if (strcmp(txt, LV_SYMBOL_BACKSPACE) == 0) {
         delete_glyph(ta);
     } else {
-        lv_textarea_add_text(ta, txt);
+        add_typed(ta, txt);
         return true;                  /* a literal character went in */
     }
     return false;
@@ -683,6 +736,7 @@ static void keyboard_event(lv_event_t *e)
              * character back below before opening. */
             const uint32_t id = lv_buttonmatrix_get_selected_button(kb);
             s_active_btn = id;
+            s_press_case = s_case;
             s_inserted = false;
             if (id != LV_BUTTONMATRIX_BUTTON_NONE)
                 s_inserted = handle_key(lv_buttonmatrix_get_button_text(kb, id));
@@ -704,6 +758,7 @@ static void keyboard_event(lv_event_t *e)
                 if (s_inserted) {
                     lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
                     if (ta) lv_textarea_delete_char(ta);
+                    s_case = s_press_case;
                     s_inserted = false;
                 }
                 spawn_accent_popover(acc);
@@ -737,6 +792,7 @@ static void keyboard_event(lv_event_t *e)
              * only clears the state the long-press handler reads. */
             s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
             s_inserted = false;
+            sync_case();
             break;
 
         default:
@@ -778,6 +834,8 @@ static void activate(lv_obj_t *ta)
     apply_language_map(os_i18n_lang());
     set_mode(f->mode);
     lv_keyboard_set_textarea(s_keyboard, ta);
+    s_case_dirty = true;
+    sync_case();
     show_kb(true);
     reveal_focused(ta);
 }
@@ -804,6 +862,8 @@ static void textarea_event(lv_event_t *e)
         input_field_t **link = &s_fields;
         while (*link && (*link)->obj != ta) link = &(*link)->next;
         if (*link) { input_field_t *f = *link; *link = f->next; lv_free(f); }
+    } else if (code == LV_EVENT_VALUE_CHANGED && s_active == ta) {
+        s_case_dirty = true;
     }
 }
 
@@ -863,6 +923,7 @@ static void input_tick(lv_timer_t *t)
     }
     if (s_active && s_kb_mode == OS_KB_PHYSICAL && board_keyboard_present() && s_kb_shown)
         show_kb(false);
+    sync_case();
     if (s_kb_shown && s_active) {
         /* Rotation and cursor movement can change the visible editing area. */
         lv_obj_set_height(s_keyboard, kb_height());
@@ -1195,7 +1256,10 @@ static void nav_key(board_key_t key, char ch)
             lv_obj_t *ta = s_nav;
             nav_clear();
             activate(ta);
-            if (focused_ta() == ta) lv_textarea_add_char(ta, (uint32_t)ch);
+            if (focused_ta() == ta) {
+                char text[] = {ch, '\0'};
+                add_typed(ta, text);
+            }
         }
         break;
     default: break;
@@ -1222,7 +1286,11 @@ static void apply_key(board_key_t key, char ch)
     lv_obj_t *ta = focused_ta();
     if (ta == NULL) { nav_key(key, ch); return; }
     switch (key) {
-    case BOARD_KEY_CHAR:      lv_textarea_add_char(ta, (uint32_t)ch); break;
+    case BOARD_KEY_CHAR: {
+        char text[] = {ch, '\0'};
+        add_typed(ta, text);
+        break;
+    }
     case BOARD_KEY_BACKSPACE: lv_textarea_delete_char(ta); break;
     case BOARD_KEY_LEFT:      lv_textarea_cursor_left(ta); break;
     case BOARD_KEY_RIGHT:     lv_textarea_cursor_right(ta); break;
@@ -1426,6 +1494,7 @@ static void bind_field(lv_obj_t *ta, lv_keyboard_mode_t mode, bool multiline)
     }
     f->mode = mode;
     f->multiline = multiline;
+    f->autocap = multiline;
     os_ui_unlock();
 }
 
@@ -1433,12 +1502,27 @@ void os_input_bind(lv_obj_t *ta) { bind_field(ta, LV_KEYBOARD_MODE_TEXT_LOWER, f
 void os_input_bind_multiline(lv_obj_t *ta) { bind_field(ta, LV_KEYBOARD_MODE_TEXT_LOWER, true); }
 void os_input_bind_number(lv_obj_t *ta) { bind_field(ta, LV_KEYBOARD_MODE_NUMBER, false); }
 
+void os_input_set_autocap(lv_obj_t *ta, bool enabled)
+{
+    os_ui_lock();
+    input_field_t *f = find_field(ta);
+    if (f) {
+        f->autocap = enabled;
+        s_case_dirty = true;
+        if (s_active == ta) sync_case();
+    }
+    os_ui_unlock();
+}
+
 void os_input_hide(void)
 {
     os_ui_lock();
     lv_obj_t *ta = s_active;
     s_active = NULL;
     s_held = BOARD_KEY_NONE;
+    s_case = CASE_AUTO;
+    s_case_dirty = true;
+    s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
     if (s_keyboard) {
         lv_keyboard_set_textarea(s_keyboard, NULL);
         show_kb(false);

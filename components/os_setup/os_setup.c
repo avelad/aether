@@ -194,6 +194,7 @@ static void show_name(void)
     lv_textarea_set_one_line(s_name_ta, true);
     lv_textarea_set_text(s_name_ta, s_name);
     os_input_bind(s_name_ta);
+    os_input_set_autocap(s_name_ta, true);
 
     primary_button(scr, W(W_NEXT), name_next_cb);
 }

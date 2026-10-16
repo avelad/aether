@@ -404,6 +404,7 @@ static void build_label(lv_obj_t *root)
     /* one_line resets the height to content; restore the physical touch size. */
     lv_obj_set_height(s_label_ta, OS_ROW_MIN);
     os_input_bind(s_label_ta);
+    os_input_set_autocap(s_label_ta, true);
     lv_obj_add_event_cb(s_label_ta, label_done_cb, LV_EVENT_READY, NULL);
     s_label_done = button(root, T(A_DONE), 0x2477f0, label_done_cb, NULL);
     lv_obj_set_width(s_label_done, LV_PCT(100));

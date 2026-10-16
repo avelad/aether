@@ -1907,6 +1907,7 @@ static void chan_edit_create(lv_obj_t *root)
     lv_textarea_set_max_length(s_ce_name, MESH_CHANNEL_NAME_MAX - 1);
     lv_textarea_set_text(s_ce_name, ch->name);
     os_input_bind(s_ce_name);
+    os_input_set_autocap(s_ce_name, true);
 
     lv_obj_t *kb = lv_obj_create(c);
     lv_obj_set_size(kb, LV_PCT(100), LV_SIZE_CONTENT);
@@ -2274,6 +2275,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_textarea_set_max_length(s_mesh_long, MESH_LONG_NAME_MAX - 1);
     lv_textarea_set_text(s_mesh_long, s_mesh_cfg.long_name);
     os_input_bind(s_mesh_long);
+    os_input_set_autocap(s_mesh_long, true);
 
     lv_obj_t *sr = settings_row(c, settings_d(D_MESH_SHORT));
     s_mesh_short = lv_textarea_create(sr);
@@ -2282,6 +2284,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_textarea_set_max_length(s_mesh_short, MESH_SHORT_NAME_MAX - 1);
     lv_textarea_set_text(s_mesh_short, s_mesh_cfg.short_name);
     os_input_bind(s_mesh_short);
+    os_input_set_autocap(s_mesh_short, true);
 
     /* Saved when the field loses focus rather than behind a button: every other
      * control on this screen writes through, and one that needed a separate
@@ -2323,6 +2326,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_textarea_set_one_line(s_mesh_status, true);
     lv_textarea_set_text(s_mesh_status, s_mesh_cfg.status);
     os_input_bind(s_mesh_status);
+    os_input_set_autocap(s_mesh_status, true);
     s_mesh_status_x = lv_button_create(st_row);
     /* 72 drawn beside a 52 px field, 96 under a thumb (§2's 48 dp). */
     lv_obj_set_size(s_mesh_status_x, 72, 72);

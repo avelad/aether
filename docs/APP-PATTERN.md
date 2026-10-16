@@ -616,6 +616,32 @@ the viewport. `os_input_hide()` ends editing and clears focus and the keyboard's
 binding; do not remove `LV_STATE_FOCUSED` manually. Single-line OK/Enter raises
 `LV_EVENT_READY` before ending editing; multiline Enter inserts a newline.
 
+**Capitalization follows the type of text.** After the final `os_input_bind()`,
+call `os_input_set_autocap(ta, true)` for names, labels, messages and prose.
+`os_input_bind_multiline()` enables it by default; use
+`os_input_set_autocap(ta, false)` for multiline code or other literal content.
+Rebinding resets this choice. Keep capitalization off for passwords (even when
+revealed), URLs, email addresses, usernames, keys, hostnames, paths/filenames
+and search queries. Password mode and numeric bindings also suppress it.
+
+Both the virtual keyboard and the physical accessory capitalize a typed letter
+at the start of text, after a line break, and after `.?!` followed by whitespace.
+Quotes, brackets and Spanish `¿`/`¡` can precede it. The rule uses the cursor's
+position, including when editing existing text; it is a heuristic with no
+dictionary for abbreviations or proper names. Latin accents follow the same
+case as their base letter. Loaded drafts, programmatic updates and pasted text
+keep their original case, subject to the field's normal length/character limits.
+
+On a capitalizing field the virtual key labels return to lowercase after the
+initial letter. Tap the down arrow to keep the next letter lowercase instead;
+automatic casing resumes after that letter. Tap the up arrow to keep typing
+uppercase until the down arrow is tapped or editing ends. The accent picker
+retains the case of the held key. Explicit uppercase from the physical keyboard
+is preserved.
+The physical accessory uses these rules in **both** and **physical only** modes;
+**on-screen only** ignores accessory typing as usual. Attaching an accessory
+does not change the field's capitalization policy.
+
 **Arrow keys on the accessory.** With no field being edited, the arrows move a
 ring (`LV_STATE_FOCUS_KEY`, drawn inside the control's edge) to the nearest
 control in that direction within the same scope; Enter presses it the way a

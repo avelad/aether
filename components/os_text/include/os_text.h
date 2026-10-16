@@ -16,6 +16,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -35,6 +36,17 @@ size_t os_text_slice(const char *s, uint32_t from, uint32_t to, char *out, size_
 
 /* Remove characters [from, to) from s in place. Returns the new byte length. */
 size_t os_text_remove(char *s, uint32_t from, uint32_t to);
+
+/* Sentence casing for text typed at a character-indexed cursor. Start of text,
+ * a line break, or .!? followed by whitespace starts a sentence. Quotes,
+ * brackets and Spanish opening punctuation may precede the first letter.
+ * This is a typing heuristic, not an abbreviation or grammar dictionary. */
+bool os_text_sentence_start(const char *s, uint32_t cursor);
+
+/* Uppercase one typed letter from the keyboard's Latin repertoire. Returns
+ * false for punctuation, emoji, multiple characters and unsupported letters.
+ * out needs five bytes (one UTF-8 code point and NUL). */
+bool os_text_upper_letter(const char *s, char out[5]);
 
 /* Turn a name the filesystem holds into one a person can read.
  *

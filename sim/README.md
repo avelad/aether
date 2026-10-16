@@ -45,6 +45,14 @@ NVS and an isolated `AETHER_SIM_SD`. Set `AETHER_INPUT_SHOTS` to an existing
 scratch directory to capture each state. Run once per `--panel tft` / `amoled`;
 each run covers portrait and landscape. Captures stay outside the repository.
 
+`python3 test/host/run_input.py --shots /tmp/aether-input-shots` runs the input
+suite with isolated card/store/NVS fixtures on both panels and orientations.
+It also checks sentence capitalization through real pointer taps and accessory
+events: mixed keyboards, physical-only mode, manual case, held-key accents,
+six language maps, cursor movement, deletion, literal/number/password fields
+and unchanged drafts/pastes. These casing checks also run with `--smoke`.
+Add `--case-only` to run just those focused casing scenarios.
+
 `--test-os-list` checks the opt-in virtual list with 5,000 synthetic rows. It
 jumps to distant indices, verifies that the corresponding row is present while
 the number of mounted children stays bounded, and checks that replacing the

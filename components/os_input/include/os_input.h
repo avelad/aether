@@ -29,6 +29,12 @@ void os_input_bind_number(lv_obj_t *textarea);
  * or a name field, where a newline is nonsense. */
 void os_input_bind_multiline(lv_obj_t *textarea);
 
+/* Opt in a bound name/message field to sentence capitalization (multiline
+ * fields opt in by default). Call after binding; rebinding resets the policy.
+ * Passwords and numeric fields never capitalize. Only typed letters change;
+ * programmatic text and clipboard contents keep their case. */
+void os_input_set_autocap(lv_obj_t *textarea, bool enabled);
+
 /* End editing, clear focus and binding, and restore the viewport.
  * Single-line fields do this from their own "done" key;
  * a multiline field has no such key, so its app must offer the control. */

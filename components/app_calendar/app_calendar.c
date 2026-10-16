@@ -833,6 +833,7 @@ static lv_obj_t *ev_field(lv_obj_t *p, const char *label, const char *val, int w
     lv_obj_set_style_border_width(ta, 1, LV_PART_MAIN);
     lv_obj_set_style_text_color(ta, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     os_input_bind(ta);
+    os_input_set_autocap(ta, true);
     return ta;
 }
 

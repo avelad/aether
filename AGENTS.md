@@ -45,6 +45,18 @@ docs hold the *why*.
   app — fonts and i18n bite).
 - **Mockups never go into the repo** — show them in the chat or keep them in a scratch
   dir; no `docs/mockups/`, no links to mock files from the docs.
+- **Choose text capitalization by the field's meaning.** After `os_input_bind()`,
+  enable `os_input_set_autocap(textarea, true)` for human names, labels, messages,
+  descriptions and other prose. `os_input_bind_multiline()` enables it by default;
+  turn it off explicitly for multiline code or other literal text. Keep it off for
+  passwords (including revealed passwords), URLs, email addresses, usernames,
+  API keys, hostnames, paths/filenames and search queries; numeric bindings never
+  capitalize. Rebinding resets the policy, so set it **after** the final bind.
+  The shared input layer applies the same sentence rules to the touch keyboard
+  and the accessory, including physical-only mode: the first letter at the start
+  of text, after a line break, or after `.?!` plus whitespace is capitalized.
+  Loaded drafts and clipboard text retain their exact case. See
+  `docs/APP-PATTERN.md` §Text input and focus for manual case controls and limits.
 - **Probes must not block the LVGL task, and must be removed in the same session.** See
   the serial trap below — even a read-only monitor can freeze the UI.
 - Don't touch another session's in-flight files. **Commit with a pathspec**

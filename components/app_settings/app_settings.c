@@ -719,6 +719,7 @@ static void about_detail(lv_obj_t *root)
     lv_textarea_set_max_length(s_name_ta, 24);
     lv_textarea_set_text(s_name_ta, os_setup_device_name());
     os_input_bind(s_name_ta);
+    os_input_set_autocap(s_name_ta, true);
 
     lv_obj_t *sv = lv_button_create(c);
     lv_obj_set_width(sv, LV_PCT(100));

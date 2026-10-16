@@ -187,6 +187,7 @@ static void save_form_for_remote(uint32_t id) {
         lv_obj_t* remote_box=box(fields,LV_FLEX_FLOW_COLUMN,false);
         if(wide()) sg_grow(remote_box);
         remote_field=field(remote_box,W(W_REMOTE_NAME),"",SG_REMOTE_NAME);
+        os_input_set_autocap(remote_field,true);
     }
     lv_obj_t* button_box=box(fields,LV_FLEX_FLOW_COLUMN,false);
     if(wide()) sg_grow(button_box);
@@ -200,6 +201,7 @@ static void save_form_for_remote(uint32_t id) {
         if(!taken) break;
     }
     button_field=field(button_box,W(W_BUTTON_NAME),initial,SG_BUTTON_NAME);
+    os_input_set_autocap(button_field,true);
     form_error=prose(content,"",&aether_font_20,0xf85149);
     lv_obj_t* row=sg_row(m,OS_ROW_MIN);
     sg_grow(button(row,W(W_CANCEL),OS_ROW_MIN,SG_INSET,close_modal,0));
@@ -321,6 +323,7 @@ static void button_edit(lv_event_t* e) {
     lv_obj_t* m=os_modal_open(OS_MODAL_CENTRE);
     label(m,W(W_EDIT_BUTTON),&aether_font_32,0xffffff);
     button_field=field(m,W(W_BUTTON_NAME),library->buttons[form_button].name,SG_BUTTON_NAME);
+    os_input_set_autocap(button_field,true);
     prose(m,library->buttons[form_button].file,&aether_font_20,MUTED);
     form_error=prose(m,"",&aether_font_20,0xf85149);
     full_button(m,W(W_SAVE),BLUE,button_edit_save,0);
@@ -346,6 +349,7 @@ static void library_edit(lv_event_t* e) {
     lv_obj_t* m=os_modal_open(OS_MODAL_CENTRE);
     label(m,W(W_EDIT_REMOTE),&aether_font_32,0xffffff);
     remote_field=field(m,W(W_REMOTE_NAME),r->name,SG_REMOTE_NAME);
+    os_input_set_autocap(remote_field,true);
     lv_obj_t* row=box(m,LV_FLEX_FLOW_ROW,false); lv_obj_set_height(row,OS_ROW_MIN);
     lv_obj_set_flex_align(row,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
     label(row,W(W_FAVORITE),&aether_font_26,0xffffff);

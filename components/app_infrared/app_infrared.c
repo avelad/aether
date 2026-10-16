@@ -353,7 +353,8 @@ static lv_obj_t *field(lv_obj_t *parent,const char *name,const char *value,size_
     label(parent,name,&aether_font_20,SG_MUTED);
     lv_obj_t *f=lv_textarea_create(parent); lv_textarea_set_one_line(f,true); lv_textarea_set_max_length(f,maximum-1);
     lv_obj_set_size(f,LV_PCT(100),OS_ROW_MIN); lv_obj_set_style_text_font(f,&aether_font_26,0);
-    lv_textarea_set_text(f,value?value:""); os_input_bind(f); return f;
+    lv_textarea_set_text(f,value?value:""); os_input_bind(f);
+    os_input_set_autocap(f,modal_kind!=M_SEARCH); return f;
 }
 static void modal_build(modal_t kind,const char *remote_name,const char *button_name,bool favorite) {
     os_input_hide(); lv_obj_t *card=os_modal_open(OS_MODAL_CENTRE); modal_kind=kind;
