@@ -533,7 +533,11 @@ static sec_look_t channel_security(uint8_t ch)
     const mesh_channel_t *c = ch < MESH_CHANNEL_SLOTS ? &s_cfg.channels[ch] : NULL;
     switch (c ? mesh_psk_kind(c->psk, c->psk_len) : MESH_PSK_NONE) {
     case MESH_PSK_NONE:   return (sec_look_t){AETHER_SYM_NO_ENCRYPTION, M_SEC_NONE, C_BAD, C_BAD_DIM};
-    case MESH_PSK_KNOWN:  return (sec_look_t){AETHER_SYM_LOCK_OPEN, M_SEC_KNOWN, C_WARN, C_WARN_DIM};
+    case MESH_PSK_KNOWN: {
+        const bool standard = (c->psk_len == 1 && c->psk[0] == 1) ||
+            (c->psk_len == sizeof MESH_DEFAULT_PSK && !memcmp(c->psk, MESH_DEFAULT_PSK, sizeof MESH_DEFAULT_PSK));
+        return (sec_look_t){AETHER_SYM_LOCK_OPEN, standard ? M_SEC_DEFAULT : M_SEC_KNOWN, C_WARN, C_WARN_DIM};
+    }
     case MESH_PSK_WEAK:   return (sec_look_t){AETHER_SYM_LOCK, M_SEC_WEAK, C_WARN, C_WARN_DIM};
     case MESH_PSK_AES128: return (sec_look_t){AETHER_SYM_LOCK, M_SEC_AES128, C_OK, C_OK_DIM};
     default:              return (sec_look_t){AETHER_SYM_LOCK, M_SEC_AES256, C_OK, C_OK_DIM};

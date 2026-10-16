@@ -140,6 +140,13 @@ bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6]);
  * UTF-8 character. NULL or blank clears it. */
 void mesh_config_set_status(mesh_config_t *cfg, const char *text);
 
+/* Channel PSKs entered by a person: Base64 (optionally "base64:") or hex
+ * (optionally "0x"). Accept the Meshtastic one-byte shorthand and full
+ * 16/32-byte keys; reject malformed or weak-length input. Returns bytes or -1.
+ * These are shared channel keys, never the node's X25519 private key. */
+int mesh_config_psk_parse(const char *text, uint8_t out[MESH_KEY_MAX]);
+size_t mesh_config_psk_format(const uint8_t *key, size_t size, char *out, size_t cap);
+
 /* Re-derive every channel's cached key and hash from the current preset.
  *
  * MUST be called after changing `preset` or any channel's name or PSK. It is

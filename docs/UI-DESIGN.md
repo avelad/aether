@@ -1202,7 +1202,11 @@ and an 88 px hit area. Landscape keeps the app rail, with four 104 px rows so
 all sections fit the TFT's 492 px app height. My node uses the existing split
 layout, one explicit editor action, and Save/Cancel for identity drafts.
 
-Add channel is beside the channel heading in Chats. Joining, creation and full
+The channel heading in Chats uses a transparent “+ Add” action with an 88 px
+touch target. Creation names the choices Default (AQ==), Generate key, Enter key
+and No encryption. The selected choice has a short explanation; manual and
+generated keys are visible, accept paste, and preserve their draft on rotation.
+Save validates Base64/hex input before writing anything. Joining, creation and full
 configuration sharing belong there; each channel's information owns its alerts
 and removal. Settings keeps its standard scrolling cards for radio and position,
 with no duplicate identity, channel or alert controls. Power reads simply 22 dBm.

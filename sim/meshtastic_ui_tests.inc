@@ -808,13 +808,81 @@ static void run_mesh_config_test(void)
     os_i18n_set_lang(OS_LANG_EN); mesh_ui_seed();
 }
 
+/* Channel keys are independent of the node's fixed identity fixture. */
+static void run_mesh_key_input_test(void)
+{
+    static const char literal[] = "QUJDREVGR0hJSktMTU5PUA==";
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++) for (int wide = 0; wide < 2; wide++) {
+        os_app_home(); os_i18n_set_lang((os_lang_t)lang);
+        os_ui_set_keyboard_landscape(false); os_ui_set_rotation_mode(wide ? 90 : 0);
+        mesh_config_t cfg;
+        mesh_config_defaults(&cfg, 0x10203040);
+        cfg.has_pkc_key = true; memset(cfg.pkc_private, 0xa5, sizeof cfg.pkc_private);
+        mesh_config_save(&cfg);
+        os_app_open("meshtastic"); settle(60);
+        lv_obj_t *add = mesh_ui_button(lv_screen_active(), N_STR[lang][N_ADD]);
+        step("compact add action fits and retains its touch target", add && mesh_ui_inside(add) && lv_obj_get_width(add) < 280 && lv_obj_get_height(add) >= 88);
+        mesh_ui_shot("keys-chats", lang, wide);
+        step("compact add action opens channel actions", mesh_ui_click(N_STR[lang][N_ADD]));
+        step("create opens key form", mesh_ui_click(N_STR[lang][N_CHAN_CREATE]));
+        mesh_ui_shot("keys-default", lang, wide);
+        step("default explains the actual AQ== key", find_by_text(lv_screen_active(), N_STR[lang][N_CHAN_DEFAULT_NOTE]) != NULL);
+        step("key selector opens", mesh_ui_click(N_STR[lang][N_CHAN_DEFAULT]));
+        mesh_ui_shot("keys-options", lang, wide);
+        audit_all_layers("mesh-key-options", OS_LANG_LABELS[lang]);
+        step("manual key can be chosen", mesh_ui_click(N_STR[lang][N_CHAN_ENTER]));
+        lv_obj_t *name = mesh_config_field(N_STR[lang][N_CHAN_NAME]);
+        lv_obj_t *key = mesh_config_field(N_STR[lang][N_CHAN_KEY_VALUE]);
+        step("manual key field is visible", name && key && !lv_obj_is_hidden(lv_obj_get_parent(key)));
+        if (!name || !key) { os_app_home(); continue; }
+        lv_textarea_set_text(name, "Manual"); lv_textarea_set_text(key, "notakey");
+        mesh_ui_click(N_STR[lang][N_CHAN_SAVE]);
+        mesh_config_load(&cfg);
+        step("invalid key reports an error without adding a channel", os_view_depth() == 3 && !cfg.channels[1].enabled && find_by_text(lv_screen_active(), N_STR[lang][N_CHAN_KEY_ERROR]));
+        os_clipboard_set(literal); step("paste key action", mesh_ui_click(N_STR[lang][N_CHAN_PASTE_KEY]));
+        step("pasting preserves literal Base64 case", !strcmp(lv_textarea_get_text(key), literal));
+        os_ui_set_rotation_mode(wide ? 0 : 90); settle(40);
+        step("rotation preserves the channel draft", !strcmp(lv_textarea_get_text(key), literal) && !strcmp(lv_textarea_get_text(name), "Manual"));
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(40);
+        mesh_ui_shot("keys-manual", lang, wide);
+        audit_all_layers("mesh-key-manual", OS_LANG_LABELS[lang]);
+        step("manual key saves", mesh_ui_click(N_STR[lang][N_CHAN_SAVE]) && os_view_depth() == 1);
+        mesh_config_load(&cfg);
+        step("manual key stores independent known bytes", cfg.channels[1].enabled && cfg.channels[1].psk_len == 16 && !memcmp(cfg.channels[1].psk, "ABCDEFGHIJKLMNOP", 16));
+        step("channel creation preserves node identity", cfg.has_pkc_key && cfg.pkc_private[0] == 0xa5 && cfg.pkc_private[31] == 0xa5 && cfg.node_num == 0x10203040);
+        mesh_ui_click(N_STR[lang][N_ADD]); mesh_ui_click(N_STR[lang][N_CHAN_CREATE]);
+        name = mesh_config_field(N_STR[lang][N_CHAN_NAME]); lv_textarea_set_text(name, "Generated");
+        mesh_ui_click(N_STR[lang][N_CHAN_DEFAULT]); mesh_ui_click(N_STR[lang][N_CHAN_GENERATE]);
+        key = mesh_config_field(N_STR[lang][N_CHAN_KEY_VALUE]);
+        uint8_t first[32], second[32];
+        step("generated key is visible as AES-256", key && mesh_config_psk_parse(lv_textarea_get_text(key), first) == 32);
+        step("regenerate key action", mesh_ui_click(N_STR[lang][N_CHAN_REGENERATE]));
+        step("regeneration changes only the draft", mesh_config_psk_parse(lv_textarea_get_text(key), second) == 32 && memcmp(first, second, 32));
+        mesh_ui_shot("keys-generated", lang, wide);
+        mesh_ui_click(N_STR[lang][N_CHAN_SAVE]); mesh_config_load(&cfg);
+        step("save keeps the exact displayed key", cfg.channels[2].enabled && cfg.channels[2].psk_len == 32 && !memcmp(cfg.channels[2].psk, second, 32));
+        for (int clear = 0; clear < 2; clear++) {
+            mesh_ui_click(N_STR[lang][N_ADD]); mesh_ui_click(N_STR[lang][N_CHAN_CREATE]);
+            name = mesh_config_field(N_STR[lang][N_CHAN_NAME]); lv_textarea_set_text(name, clear ? "Clear" : "Default");
+            if (clear) { mesh_ui_click(N_STR[lang][N_CHAN_DEFAULT]); mesh_ui_click(N_STR[lang][N_CHAN_CLEAR]); }
+            mesh_ui_click(N_STR[lang][N_CHAN_SAVE]); mesh_config_load(&cfg);
+            step("default and no-encryption have distinct keys", clear ? cfg.channels[4].enabled && cfg.channels[4].psk_len == 0 : cfg.channels[3].enabled && cfg.channels[3].psk_len == 1 && cfg.channels[3].psk[0] == 1);
+        }
+        mesh_ui_click("Default"); mesh_ui_click("Default");
+        step("default channel uses the default-key label", find_by_text(lv_screen_active(), M_STR[lang][M_SEC_DEFAULT]) != NULL);
+        os_app_home();
+    }
+    os_i18n_set_lang(OS_LANG_EN);
+}
+
 static int run_mesh_ui_test(void)
 {
-    if (getenv("AETHER_MESH_UI_CONFIG_ONLY")) {
+    if (getenv("AETHER_MESH_UI_CONFIG_ONLY") || getenv("AETHER_MESH_UI_KEYS_ONLY")) {
         for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
         if (!os_app_count()) return 1;
         harness_unlock(); s_story_fail = 0;
-        run_mesh_config_test();
+        if (!getenv("AETHER_MESH_UI_KEYS_ONLY")) run_mesh_config_test();
+        run_mesh_key_input_test();
         step("configuration screens have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
         printf("mesh configuration: %s\n", s_story_fail ? "FAILED" : "all checks passed");
         return s_story_fail ? 1 : 0;
@@ -977,13 +1045,14 @@ channel_flows:
             step("deleted channel chat disappears", !find_by_text(lv_screen_active(), "Montaña") && !find_by_text(lv_screen_active(), "Ana: Nos vemos en la cima"));
             mesh_ui_shot("removed-chat", lang, wide);
             os_app_home(); os_app_open("meshtastic"); settle(60);
-            step("add channel opens in the app", mesh_ui_click(N_STR[lang][N_ADD_CHANNEL]));
+            step("add channel opens in the app", mesh_ui_click(N_STR[lang][N_ADD]));
             step("create opens editor", mesh_ui_click(N_STR[lang][N_CHAN_CREATE]));
             mesh_ui_shot("create",lang,wide);
             audit_all_layers("mesh-create","fixture");
-            lv_obj_t *name = mesh_ui_textarea(lv_screen_active());
+            lv_obj_t *name = mesh_config_field(N_STR[lang][N_CHAN_NAME]);
             if (name) lv_textarea_set_text(name,"Local");
-            mesh_ui_click(N_STR[lang][N_CHAN_PRIVATE]);
+            mesh_ui_click(N_STR[lang][N_CHAN_DEFAULT]);
+            mesh_ui_click(N_STR[lang][N_CHAN_GENERATE]);
             step("new channel saves",name && mesh_ui_click(N_STR[lang][N_CHAN_SAVE]));
             mesh_config_load(&cfg);
             step("new private channel gets a key",cfg.channels[1].enabled && !strcmp(cfg.channels[1].name,"Local") && cfg.channels[1].psk_len == 32);
@@ -991,7 +1060,7 @@ channel_flows:
             mesh_ui_click("Local"); mesh_ui_click("Local"); mesh_ui_click(M_STR[lang][M_CH_REMOVE]);
             snprintf(remove,sizeof remove,M_STR[lang][M_CH_REMOVE_NAMED],"Local");
             mesh_ui_click(remove);
-            step("add channel reopens", mesh_ui_click(N_STR[lang][N_ADD_CHANNEL]));
+            step("add channel reopens", mesh_ui_click(N_STR[lang][N_ADD]));
             step("join opens entry", mesh_ui_click(N_STR[lang][N_CHAN_LINK]));
             mesh_ui_click(N_STR[lang][N_CHAN_LINK]);
             os_view_pop();settle(40);

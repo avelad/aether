@@ -312,9 +312,30 @@ static void input_extra_pass(int wide)
     os_app_open("settings"); app_settings_open_section("Lock screen"); settle(80);
     input_test_real("settings-pin", wide);
     os_app_open("meshtastic"); settle(80);
-    step("open channel actions", input_test_click("Add channel")); settle(80);
+    step("open channel actions", input_test_click("Add")); settle(80);
     step("open channel-name editor", input_test_click("Create a channel")); settle(80);
     input_test_real("mesh-channel-name", wide);
+    step("open channel key choices", input_test_click("Default")); settle(80);
+    lv_obj_t *manual = input_test_action(lv_layer_top(), lv_layer_top(), "Enter key");
+    step("choose manual channel key", manual != NULL);
+    if (manual) input_test_tap(manual);
+    input_test_real("mesh-channel-key", wide);
+    lv_obj_t *key = input_test_field(input_test_foreground(), true);
+    if (key) {
+        lv_textarea_set_text(key, ""); input_test_tap(key);
+        lv_obj_t *kb = input_test_keyboard(lv_layer_top());
+        bool typed = false;
+        for (uint32_t i = 0; kb && i < 100; i++) {
+            const char *value = lv_buttonmatrix_get_button_text(kb, i);
+            if (!value) break;
+            if (strcmp(value, "a")) continue;
+            lv_buttonmatrix_set_selected_button(kb, i);
+            lv_obj_send_event(kb, LV_EVENT_PRESSED, NULL);
+            settle(40); typed = true; break;
+        }
+        step("channel keys never capitalize the first letter", typed && !strcmp(lv_textarea_get_text(key), "a"));
+        os_input_hide(); settle(40);
+    }
     os_view_pop(); settle(80);
     step("open channel-link entry", input_test_click("Use link")); settle(80);
     input_test_real("mesh-channel-link", wide);

@@ -3,9 +3,12 @@
 static lv_timer_t *s_own_timer;
 static lv_obj_t *s_own_when;
 static lv_obj_t *s_own_long, *s_own_short, *s_own_status, *s_own_bytes, *s_own_error;
-static lv_obj_t *s_config_name, *s_config_error, *s_config_key_buttons[3];
+static lv_obj_t *s_config_name, *s_config_error, *s_config_key, *s_config_key_area;
+static lv_obj_t *s_config_key_choice, *s_config_key_note, *s_config_key_new;
 static lv_obj_t *s_config_link, *s_config_link_error;
 static int s_config_key_kind;
+enum { CONFIG_KEY_DEFAULT, CONFIG_KEY_RANDOM, CONFIG_KEY_ENTER, CONFIG_KEY_NONE };
+static const int CONFIG_KEY_LABEL[] = {N_CHAN_DEFAULT, N_CHAN_GENERATE, N_CHAN_ENTER, N_CHAN_CLEAR};
 
 static void own_build(lv_obj_t *body);
 static void config_add_create(lv_obj_t *root);
@@ -276,36 +279,74 @@ static void own_build(lv_obj_t *parent)
 static void config_channel_heading(lv_obj_t *body)
 {
     lv_obj_t *row = box(body);
-    lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_size(row, LV_PCT(100), 88);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     text(row, M(M_CHANNELS), &aether_font_20, C_T3);
-    lv_obj_t *button = config_button(row, NULL, N(N_ADD_CHANNEL), false, config_add_open, NULL);
-    lv_obj_set_width(button, screen_wide() ? 280 : 300);
-    lv_obj_set_style_bg_color(button, lv_color_hex(C_ACC_DIM), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(button, 0), lv_color_hex(C_ACC_TXT), 0);
+    lv_obj_t *button = tool_button(row, AETHER_SYM_ADD, N(N_ADD), false, C_ACC_TXT, config_add_open);
+    lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_pad_hor(button, 16, 0);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(button); i++)
+        lv_obj_set_style_text_color(lv_obj_get_child(button, i), lv_color_hex(C_ACC_TXT), 0);
 }
 
-static void config_key_paint(void)
+static void config_key_generate(lv_event_t *e)
 {
-    for (int i = 0; i < 3; i++) {
-        if (s_config_key_buttons[i])
-            lv_obj_set_style_bg_color(s_config_key_buttons[i],
-                lv_color_hex(i == s_config_key_kind ? C_ACC : c_s2()), 0);
-    }
+    (void)e;
+    uint8_t key[32];
+    char encoded[45];
+    esp_fill_random(key, sizeof key);
+    mesh_config_psk_format(key, sizeof key, encoded, sizeof encoded);
+    lv_textarea_set_text(s_config_key, encoded);
+    config_error(s_config_error, "");
+}
+
+static void config_key_refresh(void)
+{
+    lv_label_set_text(s_config_key_choice, N(CONFIG_KEY_LABEL[s_config_key_kind]));
+    static const int note[] = {N_CHAN_DEFAULT_NOTE, N_CHAN_GENERATE_NOTE,
+                               N_CHAN_ENTER_NOTE, N_CHAN_CLEAR_NOTE};
+    lv_label_set_text(s_config_key_note, N(note[s_config_key_kind]));
+    const bool editable = s_config_key_kind == CONFIG_KEY_RANDOM || s_config_key_kind == CONFIG_KEY_ENTER;
+    lv_obj_set_hidden(s_config_key_area, !editable);
+    lv_obj_set_hidden(s_config_key_new, s_config_key_kind != CONFIG_KEY_RANDOM);
 }
 
 static void config_key_pick(lv_event_t *e)
 {
     s_config_key_kind = (int)(intptr_t)lv_event_get_user_data(e);
-    config_key_paint();
+    os_modal_close();
+    os_input_hide();
+    if (s_config_key_kind == CONFIG_KEY_RANDOM) config_key_generate(NULL);
+    config_key_refresh();
+    config_error(s_config_error, "");
+}
+
+static void config_key_options(lv_event_t *e)
+{
+    (void)e;
+    os_input_hide();
+    lv_obj_t *sheet = os_modal_open(OS_MODAL_SHEET);
+    config_caption(sheet, N(N_CHAN_KEY));
+    for (int i = 0; i < 4; i++)
+        config_button(sheet, i == s_config_key_kind ? AETHER_SYM_CHECK : NULL,
+                      N(CONFIG_KEY_LABEL[i]), i == s_config_key_kind, config_key_pick, (void *)(intptr_t)i);
+}
+
+static void config_key_paste(lv_event_t *e)
+{
+    (void)e;
+    if (s_config_key) lv_textarea_set_text(s_config_key, os_clipboard_get());
+    config_error(s_config_error, "");
 }
 
 static void config_editor_deleted(lv_event_t *e)
 {
     (void)e; os_input_hide();
-    s_config_name = s_config_error = NULL;
-    memset(s_config_key_buttons, 0, sizeof s_config_key_buttons);
+    os_modal_close();
+    s_config_name = s_config_error = s_config_key = s_config_key_area = NULL;
+    s_config_key_choice = s_config_key_note = s_config_key_new = NULL;
 }
 
 static void config_channel_save(lv_event_t *e)
@@ -329,13 +370,14 @@ static void config_channel_save(lv_event_t *e)
     mesh_channel_t *channel = &next.channels[slot];
     memset(channel, 0, sizeof *channel);
     snprintf(channel->name, sizeof channel->name, "%s", name);
-    if (s_config_key_kind == 0) { channel->psk[0] = 1; channel->psk_len = 1; }
-    else if (s_config_key_kind == 1) {
-        for (size_t i = 0; i < 32; i += 4) {
-            const uint32_t random = esp_random();
-            memcpy(channel->psk + i, &random, sizeof random);
+    if (s_config_key_kind == CONFIG_KEY_DEFAULT) { channel->psk[0] = 1; channel->psk_len = 1; }
+    else if (s_config_key_kind != CONFIG_KEY_NONE) {
+        const int count = mesh_config_psk_parse(lv_textarea_get_text(s_config_key), channel->psk);
+        if (count < 0) {
+            config_error(s_config_error, N(N_CHAN_KEY_ERROR));
+            return;
         }
-        channel->psk_len = 32;
+        channel->psk_len = (size_t)count;
     }
     channel->enabled = true;
     mesh_config_reprepare(&next);
@@ -350,20 +392,45 @@ static void config_channel_save(lv_event_t *e)
 static void config_channel_create(lv_obj_t *root)
 {
     lv_obj_add_event_cb(root, config_editor_deleted, LV_EVENT_DELETE, NULL);
-    lv_obj_t *body = config_body(root, N(N_CHAN_CREATE)), *left, *right;
-    split_create(body, &left, &right);
+    lv_obj_t *body = frame(root, SEC_CHATS, false), *left, *right;
+    lv_obj_set_style_pad_ver(body, 16, 0);
+    lv_obj_set_style_pad_row(body, 16, 0);
+    lv_obj_set_style_pad_top(view_title(body, N(N_CHAN_CREATE)), 0, 0);
+    /* Keep Save/Cancel below the form in both orientations. Only the fields
+     * scroll, so finishing or discarding never depends on finding the footer. */
+    lv_obj_t *form = box(body);
+    lv_obj_set_size(form, LV_PCT(100), 0);
+    lv_obj_set_flex_grow(form, 1);
+    body_scrolls(form);
+    split_create(form, &left, &right);
     s_config_name = config_field(left, N(N_CHAN_NAME), "", MESH_CHANNEL_NAME_MAX - 1, true);
-    static const int kind[] = {N_CHAN_PUBLIC, N_CHAN_PRIVATE, N_CHAN_CLEAR};
-    s_config_key_kind = 0;
-    for (int i = 0; i < 3; i++)
-        s_config_key_buttons[i] = config_button(right, NULL, N(kind[i]), false,
-                                             config_key_pick, (void *)(intptr_t)i);
-    config_key_paint();
-    s_config_error = config_caption(left, "");
+    config_caption(left, N(N_CHAN_NEW_NOTE));
+    config_caption(right, N(N_CHAN_KEY));
+    lv_obj_t *choice = config_button(right, NULL, "", false, config_key_options, NULL);
+    s_config_key_choice = lv_obj_get_child(choice, -1);
+    lv_obj_set_style_text_align(s_config_key_choice, LV_TEXT_ALIGN_LEFT, 0);
+    glyph(choice, AETHER_SYM_CHEVRON, &aether_icons_28, C_T2);
+    s_config_key_note = config_caption(left, "");
+    s_config_key_area = box(right);
+    lv_obj_set_size(s_config_key_area, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_config_key_area, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_config_key_area, 16, 0);
+    s_config_key = config_field(s_config_key_area, N(N_CHAN_KEY_VALUE), "", 96, false);
+    lv_textarea_set_placeholder_text(s_config_key, N(N_CHAN_KEY_HINT));
+    lv_obj_t *tools = box(s_config_key_area);
+    lv_obj_set_size(tools, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_flex_flow(tools, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(tools, 16, 0);
+    lv_obj_t *paste = config_button(tools, NULL, N(N_CHAN_PASTE_KEY), false, config_key_paste, NULL);
+    lv_obj_set_width(paste, 0); lv_obj_set_flex_grow(paste, 1);
+    s_config_key_new = config_button(tools, NULL, N(N_CHAN_REGENERATE), false, config_key_generate, NULL);
+    lv_obj_set_width(s_config_key_new, 0); lv_obj_set_flex_grow(s_config_key_new, 1);
+    s_config_error = config_caption(body, "");
     lv_obj_set_hidden(s_config_error, true);
     lv_obj_set_style_text_color(s_config_error, lv_color_hex(C_BAD), 0);
-    config_actions(left, N(N_CHAN_SAVE), config_channel_save);
-    config_caption(left, N(N_CHAN_NEW_NOTE));
+    config_actions(body, N(N_CHAN_SAVE), config_channel_save);
+    s_config_key_kind = CONFIG_KEY_DEFAULT;
+    config_key_refresh();
 }
 
 static void config_create_open(lv_event_t *e)

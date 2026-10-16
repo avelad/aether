@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #include "mesh_presets.h"
 
@@ -71,6 +72,59 @@ static int b64_decode(const char *s, uint8_t *out, size_t cap)
         }
     }
     return (int)o;
+}
+
+static int hex_value(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+int mesh_config_psk_parse(const char *text, uint8_t out[MESH_KEY_MAX])
+{
+    if (!text || !out) return -1;
+    while (isspace((unsigned char)*text)) text++;
+    size_t len = strlen(text);
+    while (len && isspace((unsigned char)text[len - 1])) len--;
+    bool hex = len >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+    if (hex) { text += 2; len -= 2; }
+    else if (len >= 7 && !strncmp(text, "base64:", 7)) { text += 7; len -= 7; }
+    else if (len == 32 || len == 64) {
+        hex = true;
+        for (size_t i = 0; i < len; i++) if (hex_value(text[i]) < 0) hex = false;
+    }
+    uint8_t key[MESH_KEY_MAX];
+    if (hex) {
+        if (len != 2 && len != 32 && len != 64) return -1;
+        for (size_t i = 0; i < len; i += 2) {
+            const int a = hex_value(text[i]), b = hex_value(text[i + 1]);
+            if (a < 0 || b < 0) return -1;
+            key[i / 2] = (uint8_t)((a << 4) | b);
+        }
+        memcpy(out, key, len / 2);
+        return (int)(len / 2);
+    }
+    if (!len || len > 44) return -1;
+    char encoded[45], canonical[45];
+    memcpy(encoded, text, len); encoded[len] = '\0';
+    const int count = b64_decode(encoded, key, sizeof key);
+    if (count != 1 && count != 16 && count != 32) return -1;
+    const size_t full = b64_encode(key, (size_t)count, canonical, sizeof canonical);
+    size_t bare = full;
+    while (bare && canonical[bare - 1] == '=') bare--;
+    /* Compare to the canonical encoding: misplaced padding, ignored whitespace
+     * and nonzero trailing bits must never silently change a pasted key. */
+    if ((len != bare && len != full) || memcmp(encoded, canonical, len)) return -1;
+    memcpy(out, key, (size_t)count);
+    return count;
+}
+
+size_t mesh_config_psk_format(const uint8_t *key, size_t size, char *out, size_t cap)
+{
+    if (!key || !out || (size != 1 && size != 16 && size != 32)) return 0;
+    return b64_encode(key, size, out, cap);
 }
 
 /* ------------------------------------------------------------- identity -- */

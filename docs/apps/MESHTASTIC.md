@@ -419,7 +419,7 @@ half of it. Meshtastic is not "text over LoRa".
 |---|---|
 | Primary + secondary channels (8 slots) | The mesh has them; a client that only does channel 0 cannot join a group |
 | **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf. The codec and both join/share screens are built, including the explicit frequency in full links. Joining happens from the code reader (`os_codeinfo`); sharing offers "Channel only" (`?add=true`) and "Channel and radio" |
-| **Manual channel editor** | Built. Meshtastic › Chats › Add channel › Create opens it: name, and a key that is the published one, a fresh random 32-byte key, or none. Slot 0 cannot be deleted |
+| **Manual channel editor** | Built. Meshtastic › Chats › Add › Create opens it: name, and Default (AQ==), Generate key, Enter key or No encryption. Generated 32-byte keys are shown before saving and can be regenerated. Manual keys accept Base64/hex (1-byte shorthand or 16/32 bytes); invalid/weak lengths are refused. Slot 0 cannot be deleted |
 | Text on a channel | The point |
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
 | Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message now has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
@@ -496,7 +496,8 @@ a label and a colour, no explanation:
 | Label | When | Source |
 |---|---|---|
 | Not encrypted | PSK empty or index 0 | `mesh_psk_kind()` |
-| Public key | a one-byte index 1–255, or the default key written out | the published key, `1PG7OiApB1nwvP+rz05pAQ==` |
+| Default key | index 1 (`AQ==`), or the default key written out | the published key, `1PG7OiApB1nwvP+rz05pAQ==` |
+| Known key | the other one-byte indices or their expanded default-key variants | publicly known keys, without implying a node public/private key pair |
 | Weak key | any other length, which the firmware zero-pads | |
 | Private · AES-128 / AES-256 | 16 / 32 bytes | |
 | End-to-end | a direct, with the peer's public key (X25519 + AES-CCM) | `svc_mesh_can_dm()` |

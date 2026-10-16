@@ -438,6 +438,33 @@ static void test_status(void)
           "no status line when empty");
 }
 
+static void test_channel_key_input(void)
+{
+    /* Literal RFC 4648 encodings of ASCII A..P and bytes 0..31. */
+    static const uint8_t ascii[] = "ABCDEFGHIJKLMNOP";
+    static const char key32[] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+    uint8_t key[32];
+    CHECK(mesh_config_psk_parse("AQ==", key) == 1 && key[0] == 1, "default shorthand");
+    CHECK(mesh_config_psk_parse("AQ", key) == 1 && key[0] == 1, "unpadded shorthand");
+    CHECK(mesh_config_psk_parse("  QUJDREVGR0hJSktMTU5PUA==\n", key) == 16 && !memcmp(key, ascii, 16), "Base64 exact bytes");
+    CHECK(mesh_config_psk_parse("base64:QUJDREVGR0hJSktMTU5PUA", key) == 16 && !memcmp(key, ascii, 16), "optional prefix and padding");
+    CHECK(mesh_config_psk_parse("4142434445464748494A4B4C4D4E4F50", key) == 16 && !memcmp(key, ascii, 16), "bare hex");
+    CHECK(mesh_config_psk_parse("0x4142434445464748494a4b4c4d4e4f50", key) == 16 && !memcmp(key, ascii, 16), "prefixed hex");
+    CHECK(mesh_config_psk_parse(key32, key) == 32, "AES-256 input");
+    for (int i = 0; i < 32; i++) CHECK(key[i] == i, "AES-256 byte %d", i);
+    CHECK(mesh_config_psk_parse("0x000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F", key) == 32, "AES-256 hex input");
+    for (int i = 0; i < 32; i++) CHECK(key[i] == i, "hex byte %d", i);
+    char encoded[45];
+    CHECK(mesh_config_psk_format(ascii, 16, encoded, sizeof encoded) == 24 && !strcmp(encoded, "QUJDREVGR0hJSktMTU5PUA=="), "canonical export");
+    CHECK(mesh_config_psk_format(key, 32, encoded, sizeof encoded) == 44 && !strcmp(encoded, key32), "canonical AES-256 export");
+    static const char *bad[] = {"", " ", "A", "A===", "AR==", "AQ=", "A=Q=", "AQ==x", "AQ====", "A Q==", "Zm9v", "0x01z1", "0x123", "0x001122", "https://meshtastic.org/e/#AQ=="};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        memset(key, 0xa5, sizeof key);
+        CHECK(mesh_config_psk_parse(bad[i], key) < 0, "reject malformed/weak key %s", bad[i]);
+        for (int j = 0; j < 32; j++) CHECK(key[j] == 0xa5, "failure leaves output untouched");
+    }
+}
+
 int main(void)
 {
     printf("mesh_config: persistence\n");
@@ -451,6 +478,7 @@ int main(void)
     test_position_cannot_disagree();
     test_never_truncates();
     test_status();
+    test_channel_key_input();
 
     if (fails) {
         printf("mesh_config: %d FAILED\n", fails);
