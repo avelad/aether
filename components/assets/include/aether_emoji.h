@@ -43,10 +43,9 @@ typedef struct {
 extern const aether_emoji_seq_t aether_emoji_seq_table[];
 extern const uint16_t           aether_emoji_seq_table_len;
 
-/* The picker's three pages, in the order it shows them, as UTF-8 strings.
- * Page 1 is what a mesh conversation needs; page 2 is what a person needs;
- * page 3 is what a mesh actually says about itself -- hop-count keypad, tower,
- * solar, the Spanish flag. */
+/* The three source groups, as UTF-8 strings: mesh conversation, people, and
+ * observed mesh traffic. Picker consumers paginate the complete catalogue
+ * below; these groups need not match screen pages. */
 extern const char *const aether_emoji_palette[];
 extern const uint16_t    aether_emoji_palette_len;
 extern const char *const aether_emoji_palette2[];
@@ -80,6 +79,7 @@ extern const uint16_t    aether_emoji_catalog_len;
 /* fun:     🥳 😁 👹 👽 🧌 🛸 */
 /* animals: 🦅 🐱 🦜 🦋 🦁 🐺 🐋 🐇 */
 /* odds:    🔆 🚜 ⛱ 🗽 🥔 🍍 🕸 🚀 🗳 */
+/* traffic: 🤖 🏓 📶 🕐 🦟 📱 🖐 */
 
 #ifdef __cplusplus
 }

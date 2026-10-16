@@ -66,12 +66,9 @@ import urllib.request
 # a phone: an answer, a problem, a place, the weather, and the kit you are
 # carrying. Order within a group is the order the keyboard shows them.
 #
-# The count is deliberately a multiple of the picker's column count (9), so the
-# grid comes out square with no short last row. 👋 and 🏠 were the two that took
-# it from 43 to 45: a greeting is how a mesh conversation starts, and "home" is
-# the destination people report reaching. If you add one, add nine — or accept
-# a ragged row, which the hidden-button padding in os_input.c will space evenly
-# but cannot make look deliberate.
+# The original groups each held 45 entries. Consumers now paginate the shared
+# catalogue themselves and pad the last row with hidden buttons, so additions
+# need no unused filler glyphs or picker layout changes.
 # --------------------------------------------------------------------------
 GROUPS = [
     ("answers", [
@@ -194,6 +191,15 @@ GROUPS3 = [
         (0x1F5FD, "LIBERTY"), (0x1F954, "POTATO"), (0x1F34D, "PINEAPPLE"),
         (0x1F578, "WEB"), (0x1F680, "ROCKET"), (0x1F5F3, "BALLOT"),
     ]),
+    # A later Madrid dump (1,114 nodes, 205 texts, 95 reactions) had seven
+    # missing emoji with at least three appearances: 51, 26, 14, 8, 8, 5, 3.
+    # The first five recur in link-test replies; the phone is in node names
+    # and the splayed hand is a reaction distinct from the existing ✋.
+    ("traffic", [
+        (0x1F916, "ROBOT"), (0x1F3D3, "PING_PONG"), (0x1F4F6, "SIGNAL"),
+        (0x1F550, "ONE_OCLOCK"), (0x1F99F, "MOSQUITO"),
+        (0x1F4F1, "PHONE"), (0x1F590, "SPLAYED_HAND"),
+    ]),
 ]
 
 # Drawn when RECEIVED, never offered: (sequence, name, the entry whose image it
@@ -211,9 +217,10 @@ KB_KEY = (0x263A, "KEYBOARD_KEY")
 
 # Emoji_Presentation=No: a phone draws these as a black-and-white symbol unless
 # U+FE0F follows, and nodes in the wild carry it ("⛰️"). The picker types them
-# with it, so what we send is what a phone shows as the emoji. Only the ones on
-# page three; the older pages send the bare codepoint and want the same pass.
-TEXT_DEFAULT = {0x26F0, 0x1F6F0, 0x26F1, 0x1F5F3}
+# with it, so what we send is what a phone shows as the emoji. These entries
+# include the splayed hand from the later traffic sample; older groups still
+# retain their original bare-codepoint forms.
+TEXT_DEFAULT = {0x26F0, 0x1F6F0, 0x26F1, 0x1F5F3, 0x1F590}
 
 # Rendered as a 1x1 transparent pixel instead of being left out.
 #
@@ -400,13 +407,10 @@ def main():
     visible = page1 + page2 + page3 + [KB_KEY]
     all_entries = visible + INVISIBLE
 
-    # Fail here, not on a keyboard: a page that is not whole rows leaves a
-    # ragged last row, and a repeated glyph is a wasted slot.
+    # Fail here, not on a keyboard: a repeated glyph is a wasted slot.
+    # Source groups need not fill rows; consumers pad their final page.
     seen = set()
-    for page, name in ((page1, "1"), (page2, "2"), (page3, "3")):
-        if len(page) % 9:
-            print("warning: page %s has %d glyphs, not a multiple of 9" %
-                  (name, len(page)))
+    for page in (page1, page2, page3):
         for spec, gname in page:
             if spec in seen:
                 sys.exit("%s (%s) appears twice in the palette" %
@@ -493,7 +497,7 @@ def main():
     # The picker's order: groups in the order declared above, which is also the
     # order the header documents. The keyboard key is NOT here.
     for which, groups in (("", GROUPS), ("2", GROUPS2), ("3", GROUPS3)):
-        src.append("/* Keyboard picker page %s — grouped by purpose, not by codepoint. */"
+        src.append("/* Source group %s — grouped by purpose, not by codepoint. */"
                    % (which or "1"))
         src.append("const char *const aether_emoji_palette%s[] = {" % which)
         for gname, group in groups:
@@ -569,10 +573,9 @@ typedef struct {
 extern const aether_emoji_seq_t aether_emoji_seq_table[];
 extern const uint16_t           aether_emoji_seq_table_len;
 
-/* The picker's three pages, in the order it shows them, as UTF-8 strings.
- * Page 1 is what a mesh conversation needs; page 2 is what a person needs;
- * page 3 is what a mesh actually says about itself -- hop-count keypad, tower,
- * solar, the Spanish flag. */
+/* The three source groups, as UTF-8 strings: mesh conversation, people, and
+ * observed mesh traffic. Picker consumers paginate the complete catalogue
+ * below; these groups need not match screen pages. */
 extern const char *const aether_emoji_palette[];
 extern const uint16_t    aether_emoji_palette_len;
 extern const char *const aether_emoji_palette2[];
