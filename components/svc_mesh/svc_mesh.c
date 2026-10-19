@@ -2957,6 +2957,15 @@ static void mesh_task(void *arg)
     (void)arg;
     int ticks = 0;
     channel_names_prime();
+    /* WHICH CHIP, BEFORE ANYBODY SWITCHES IT ON. Settings offers the regions
+     * and profiles the fitted radio supports, and board_lora_kind() only knows
+     * after board_lora_start() -- which used to run when Meshtastic came on.
+     * After a factory reset (Meshtastic off) the region list was empty until
+     * the switch was flipped. Identified once here, off the UI task (the
+     * probe walks SX1262 then LR2021 over SPI); the chip is left asleep, which
+     * is where radio_down() leaves it anyway. Settings refreshes when the
+     * answer arrives (mesh_air_tick watches board_lora_kind()). */
+    board_lora_start();
     for (;;) {
         svc_mesh_history_load();
         node_prune_tick();

@@ -950,6 +950,9 @@ static bool s_lora_asleep;
 
 bool board_coproc_power(bool on)   { s_coproc_powered = on;    return true; }
 bool board_lora_sleep(bool sleep)  { s_lora_asleep = sleep;    return true; }
+/* The simulator's chip is known from the start (board_lora_kind()); this is
+ * only the boot-time identification svc_mesh asks for, left asleep. */
+board_lora_kind_t board_lora_start(void) { s_lora_asleep = true; return board_lora_kind(); }
 void board_lora_stop(void) { s_lora_asleep = true; }
 bool board_prepare_power_off(void) { return true; }
 
