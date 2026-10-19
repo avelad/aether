@@ -1234,6 +1234,7 @@ static void mesh_radio_refresh_options(void)
     }
     for (size_t i = 0; i < mesh_community_profile_count && s_mesh_profile_count < 32; i++) {
         const mesh_community_profile_t *p = &mesh_community_profiles[i];
+        if ((uint8_t)p->region != region) continue;
         if (!mesh_region_visible(mesh_region_by_code((uint8_t)p->region))) continue;
         const mesh_preset_t *modem = mesh_preset_by_name(p->modem_preset);
         const uint32_t bw = p->use_preset ? mesh_preset_bandwidth_for_region(modem, p->region)

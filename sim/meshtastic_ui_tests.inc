@@ -891,32 +891,74 @@ static void run_mesh_config_test(void)
                  D_STR[lang][D_MESH_COMMUNITY_TAG]);
         const int sfnarrow_index = mesh_ui_dropdown_option(profile_dd, sfnarrow_option);
         const int medium24_index = mesh_ui_dropdown_option(profile_dd, medium24_option);
-        step("community profiles appear in the unified selector",
-             sfnarrow_index >= 0 && (medium24_index >= 0) == board_lora_supports_region(13));
+        step("only the selected region's community profile appears",
+             sfnarrow_index >= 0 && medium24_index < 0);
         if (lang == OS_LANG_EN && !wide && board_lora_supports_region(13) &&
-            sfnarrow_index >= 0 && medium24_index >= 0) {
+            sfnarrow_index >= 0) {
             mesh_config_t selected;
             mesh_config_load(&selected);
             step("opening SFNarrow keeps its imported explicit frequency",
                  selected.region == MESH_REGION_EU_868 &&
                  selected.override_freq_hz == 869618000u &&
                  mesh_config_frequency_hz(&selected) == 869618000u);
-            lv_dropdown_set_selected(profile_dd, (uint32_t)medium24_index);
-            lv_obj_send_event(profile_dd, LV_EVENT_VALUE_CHANGED, NULL);
+
+            const int lora24_index = mesh_ui_dropdown_option(region_dd, "LORA_24");
+            if (lora24_index >= 0) {
+                lv_dropdown_set_selected(region_dd, (uint32_t)lora24_index);
+                lv_obj_send_event(region_dd, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+            profile_dd = mesh_ui_labeled_dropdown(D_STR[lang][D_MESH_PRESET]);
+            const int medium24_in_lora24 = mesh_ui_dropdown_option(profile_dd, medium24_option);
+            const int sfnarrow_in_lora24 = mesh_ui_dropdown_option(profile_dd, sfnarrow_option);
+            char active_region[32] = {0};
+            if (region_dd) lv_dropdown_get_selected_str(region_dd, active_region, sizeof active_region);
+            step("Medium24 appears only after selecting LORA_24",
+                 lora24_index >= 0 && medium24_in_lora24 >= 0 &&
+                 sfnarrow_in_lora24 < 0 && !strcmp(active_region, "LORA_24"));
+            if (lora24_index >= 0 && medium24_in_lora24 >= 0) {
+                lv_dropdown_set_selected(profile_dd, (uint32_t)medium24_in_lora24);
+                lv_obj_send_event(profile_dd, LV_EVENT_VALUE_CHANGED, NULL);
+            }
             mesh_config_load(&selected);
             step("selecting Medium24 applies its own region and channel",
+                 lora24_index >= 0 && medium24_in_lora24 >= 0 &&
                  selected.region == MESH_REGION_LORA_24 &&
                  !strcmp(selected.community_profile, "Medium24") &&
                  !strcmp(mesh_config_display_name(&selected), "Medium24") &&
                  mesh_config_frequency_hz(&selected) == 2482000000u);
+
+            const int eu868_index = mesh_ui_dropdown_option(region_dd, "EU_868");
+            if (eu868_index >= 0) {
+                lv_dropdown_set_selected(region_dd, (uint32_t)eu868_index);
+                lv_obj_send_event(region_dd, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+
+            const int eu433_index = mesh_ui_dropdown_option(region_dd, "EU_433");
+            if (eu433_index >= 0) {
+                lv_dropdown_set_selected(region_dd, (uint32_t)eu433_index);
+                lv_obj_send_event(region_dd, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+            profile_dd = mesh_ui_labeled_dropdown(D_STR[lang][D_MESH_PRESET]);
+            const int sfnarrow_in_eu433 = mesh_ui_dropdown_option(profile_dd, sfnarrow_option);
+            const int medium24_in_eu433 = mesh_ui_dropdown_option(profile_dd, medium24_option);
+            step("neither community profile appears in EU_433",
+                 eu433_index >= 0 && sfnarrow_in_eu433 < 0 && medium24_in_eu433 < 0);
+
+            if (eu868_index >= 0) {
+                lv_dropdown_set_selected(region_dd, (uint32_t)eu868_index);
+                lv_obj_send_event(region_dd, LV_EVENT_VALUE_CHANGED, NULL);
+            }
             profile_dd = mesh_ui_labeled_dropdown(D_STR[lang][D_MESH_PRESET]);
             const int restore_sfnarrow = mesh_ui_dropdown_option(profile_dd, sfnarrow_option);
-            if (restore_sfnarrow >= 0) {
+            const int medium24_in_eu868 = mesh_ui_dropdown_option(profile_dd, medium24_option);
+            if (eu868_index >= 0 && restore_sfnarrow >= 0) {
                 lv_dropdown_set_selected(profile_dd, (uint32_t)restore_sfnarrow);
                 lv_obj_send_event(profile_dd, LV_EVENT_VALUE_CHANGED, NULL);
             }
             mesh_config_load(&selected);
             step("switching back selects the named SFNarrow profile",
+                 eu868_index >= 0 && restore_sfnarrow >= 0 &&
+                 medium24_in_eu868 < 0 &&
                  selected.region == MESH_REGION_EU_868 &&
                  !strcmp(selected.community_profile, "SFNarrow") &&
                  mesh_config_frequency_hz(&selected) == 869618750u &&

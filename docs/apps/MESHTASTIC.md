@@ -364,11 +364,13 @@ MHz wide-LoRa mode also keeps 2.4 GHz Turbo out of its UI.
 
 ### Community profiles
 
-Settings presents standard modem presets and community profiles in one **Radio
-profile** selector. Standard entries keep their canonical Meshtastic names;
-community entries are tagged “Community” and show their profile name in
-Settings and throughout the Meshtastic app. That display name never replaces
-the canonical modem preset used by channel hashing, radio setup or QR export.
+Settings presents standard modem presets and community profiles for the
+selected region in one **Radio profile** selector. Choose a region first;
+community profiles from other regions do not appear in its list. Standard
+entries keep their canonical Meshtastic names; community entries are tagged
+“Community” and show their profile name in Settings and throughout the
+Meshtastic app. That display name never replaces the canonical modem preset
+used by channel hashing, radio setup or QR export.
 
 Community profiles remain separate from the standard modem catalogue:
 
