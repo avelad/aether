@@ -472,6 +472,7 @@ extern "C" const board_info_t *board_info(void)
 /* See board_screen_off(): the stream is deleted while the panel sleeps. */
 static volatile bool s_flush_busy;   /* a DPI copy is in flight */
 static bool s_stream_down;           /* DPI panel and DSI bus deleted */
+static bool s_screen_dark;           /* board_screen_off(true) is in force */
 
 extern "C" esp_lcd_panel_handle_t board_display_panel(void)
 {
@@ -484,8 +485,10 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
 {
     if (percent > 100) percent = 100;
     auto &d = Driver::GetInstance();
-    /* No DSI link to send the command over; os_power sets it again on wake. */
-    if (s_stream_down) return ESP_ERR_INVALID_STATE;
+    /* No DSI link to send the command over; os_power sets it again on wake.
+     * Dark is the same answer: on a TFT this would light the backlight
+     * behind a blank panel. */
+    if (s_stream_down || s_screen_dark) return ESP_ERR_INVALID_STATE;
 
 #if BOARD_HAS_PANEL_CHOICE
     if (d.screen_type() !=
@@ -1552,11 +1555,53 @@ extern "C" bool board_display_resume(void)
     return true;
 }
 
+static bool panel_is_tft(Driver &d)
+{
+#if BOARD_HAS_PANEL_CHOICE
+    return panel_is_hi8561(d);
+#else
+    (void)d;
+    return true;   /* the AIR's only panel is an HI8561 */
+#endif
+}
+
 extern "C" void board_screen_off(bool off)
 {
     auto &d = Driver::GetInstance();
     if (off && s_stream_down) return;   /* already dark, and no link to say so */
     if (!off) board_display_resume();   /* idempotent; os_power calls it first */
+
+    /* A TFT GOES DARK BY ITS BACKLIGHT, AND IS NOT PUT TO SLEEP.
+     *
+     * The HI8561 makes no light of its own: blanking it left the PWM backlight
+     * behind it wherever board_set_brightness() had put it. And SLPIN, the
+     * AMOLED's path below, wakes it straight back up: its touch controller is
+     * the same chip, and for the first few seconds after SLPIN it reports
+     * contacts nobody made (x near 430, y anywhere) on up to 22 of every 25
+     * reads. A touch is what wakes a dark screen, so every screen-off timeout
+     * came straight back into the lock screen, lit. Measured on V1, untouched,
+     * 2026-10-19: the burst came with SLPIN whether the backlight was on or
+     * off, and DISPOFF alone gave none in a minute of reads.
+     *
+     * So the TFT gets backlight off and DISPOFF, the panel stays out of sleep
+     * and its touch keeps scanning as it does while awake; waking is DISPON,
+     * and os_power's board_set_brightness() then restores the backlight. The
+     * video stream keeps running, as it always has on this panel (see
+     * stream_teardown_supported()). */
+    if (panel_is_tft(d)) {
+        if (off) {
+            s_screen_dark = true;
+            if (BOARD_BACKLIGHT(d)) {
+                cpp_bus_driver::Pwm::DutyCycle dark;
+                dark.value = 0;
+                dark.scale = 100;
+                BOARD_BACKLIGHT(d)->SetDuty(dark);
+            }
+        }
+        if (d.chip().hi8561) d.chip().hi8561->SetScreenOff(off);
+        if (!off) s_screen_dark = false;
+        return;
+    }
 
     /* DISPON ALONE DOES NOT BRING THIS PANEL BACK — the same lesson as the
      * black screen at boot, in the other direction. SetScreenOff() sends only
