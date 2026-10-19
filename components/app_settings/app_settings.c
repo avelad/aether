@@ -67,7 +67,7 @@ static const char *T(int id)
 }
 static const char *settings_name(void) { return T(T_NAME); }
 
-static const int ROT_VALUES[] = {0, 90, 180, 270};
+static const int ROT_VALUES[] = {0, 90};
 #define ROT_COUNT ((int)(sizeof(ROT_VALUES) / sizeof(ROT_VALUES[0])))
 
 static const uint32_t HOME_SWATCHES[] = {
@@ -380,12 +380,14 @@ static void display_detail(lv_obj_t *root)
 
     lv_obj_t *ro = settings_row(c, T(T_ROTATION));
     lv_obj_t *rot = settings_dropdown(ro, 130);
-    char ropts[48];
-    snprintf(ropts, sizeof(ropts), "0\n90\n180\n270");
+    char ropts[96];
+    snprintf(ropts, sizeof(ropts), "%s (0°)\n%s (90°)",
+             T(T_ROT_PORTRAIT), T(T_ROT_LANDSCAPE));
     settings_dropdown_options(rot, ropts);
-    for (int i = 0; i < ROT_COUNT; i++) {
-        if (ROT_VALUES[i] == os_ui_rotation_mode()) { lv_dropdown_set_selected(rot, i); break; }
-    }
+    const int current_rotation = os_ui_rotation_mode();
+    const uint32_t selected_rotation =
+        (current_rotation == 90 || current_rotation == 270) ? 1 : 0;
+    lv_dropdown_set_selected(rot, selected_rotation);
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     /* No rotation-lock switch: with fixed angles there is nothing to lock

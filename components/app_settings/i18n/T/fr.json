@@ -50,6 +50,8 @@
   "T_POWER": "Alimentation et batterie",
   "T_RESET": "Réinitialisation d'usine",
   "T_ROTATION": "Rotation",
+  "T_ROT_LANDSCAPE": "Paysage",
+  "T_ROT_PORTRAIT": "Portrait",
   "T_SAVE": "Enregistrer",
   "T_SCREENRES": "Écran",
   "T_SCREEN_OFF": "Extinction écran",

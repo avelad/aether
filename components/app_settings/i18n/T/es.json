@@ -50,6 +50,8 @@
   "T_POWER": "Energía y batería",
   "T_RESET": "Restablecer de fábrica",
   "T_ROTATION": "Rotación",
+  "T_ROT_LANDSCAPE": "Horizontal",
+  "T_ROT_PORTRAIT": "Vertical",
   "T_SAVE": "Guardar",
   "T_SCREENRES": "Pantalla",
   "T_SCREEN_OFF": "Apagar pantalla",

@@ -50,6 +50,8 @@
   "T_POWER": "Power & battery",
   "T_RESET": "Factory reset",
   "T_ROTATION": "Rotation",
+  "T_ROT_LANDSCAPE": "Landscape",
+  "T_ROT_PORTRAIT": "Portrait",
   "T_SAVE": "Save",
   "T_SCREENRES": "Screen",
   "T_SCREEN_OFF": "Screen off",

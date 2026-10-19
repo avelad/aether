@@ -50,6 +50,8 @@
   "T_POWER": "Energie und Akku",
   "T_RESET": "Werkseinstellungen",
   "T_ROTATION": "Drehung",
+  "T_ROT_LANDSCAPE": "Querformat",
+  "T_ROT_PORTRAIT": "Hochformat",
   "T_SAVE": "Speichern",
   "T_SCREENRES": "Bildschirm",
   "T_SCREEN_OFF": "Bildschirm aus",
