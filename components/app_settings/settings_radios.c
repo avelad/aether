@@ -37,7 +37,6 @@
 #include "svc_mesh.h"
 #include "app_settings.h"
 #include "esp_timer.h"
-#include "mesh_position.h"
 #include "mesh_presets.h"
 #include "mesh_phy.h"
 #include "esp_attr.h"
@@ -1153,10 +1152,6 @@ void settings_rid_detail(lv_obj_t *root)
  */
 EXT_RAM_BSS_ATTR static mesh_config_t s_mesh_cfg;
 static lv_obj_t     *s_mesh_params;
-static lv_obj_t     *s_mesh_prec;
-static lv_obj_t     *s_mesh_every;
-static lv_obj_t     *s_mesh_smart;
-static lv_obj_t     *s_mesh_dist;
 static lv_obj_t     *s_mesh_region_dd;
 static lv_obj_t     *s_mesh_profile_dd;
 static uint8_t       s_mesh_region_options[8];
@@ -1167,83 +1162,13 @@ typedef struct {
 static mesh_profile_option_t s_mesh_profile_options[32];
 static size_t        s_mesh_region_count, s_mesh_profile_count;
 
-/* The intervals worth offering, in seconds, and the distances in metres. The
- * device's own defaults (7200 s, 100 m) are in both lists so a stock config
- * lands on a real entry rather than being rounded to the nearest offer. */
-static const uint16_t POS_EVERY_S[] = {900, 1800, 3600, 7200, 14400};
-static const uint16_t POS_DIST_M[]  = {50, 100, 250, 500, 1000};
-#define POS_EVERY_COUNT ((int)(sizeof POS_EVERY_S / sizeof *POS_EVERY_S))
-#define POS_DIST_COUNT  ((int)(sizeof POS_DIST_M / sizeof *POS_DIST_M))
-
-static uint32_t every_index(uint16_t s)
-{
-    for (int i = 0; i < POS_EVERY_COUNT; i++) if (POS_EVERY_S[i] == s) return (uint32_t)i;
-    return 3;   /* 2 h, the device's own */
-}
-static uint32_t dist_index(uint16_t m)
-{
-    for (int i = 0; i < POS_DIST_COUNT; i++) if (POS_DIST_M[i] == m) return (uint32_t)i;
-    return 1;   /* 100 m */
-}
-
-static void mesh_every_cb(lv_event_t *e)
-{
-    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= (uint32_t)POS_EVERY_COUNT) return;
-    s_mesh_cfg.position_interval_s = POS_EVERY_S[i];
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
-}
-static void mesh_dist_cb(lv_event_t *e)
-{
-    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= (uint32_t)POS_DIST_COUNT) return;
-    s_mesh_cfg.position_min_distance_m = POS_DIST_M[i];
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
-}
-static void mesh_smart_cb(lv_event_t *e);
-
-/* The precisions worth offering. Not every value 1..32: most are squares nobody
- * would choose, and a list of thirty-two entries is not a choice, it is a
- * puzzle. These span "a city" to "a street" plus exact, and the labels are
- * computed from the truncation rule rather than written down beside it. */
-static const uint8_t MESH_PREC_BITS[] = {11, 12, 13, 14, 16, 19, 32};
-#define MESH_PREC_COUNT ((int)(sizeof MESH_PREC_BITS / sizeof *MESH_PREC_BITS))
-
-static void prec_label(char *out, size_t cap, uint8_t bits)
-{
-    if (bits >= 32) { snprintf(out, cap, "%s", settings_d(D_MESH_POS_EXACT)); return; }
-    const uint64_t cm = mesh_position_bucket_cm(bits);
-    const uint32_t m = (uint32_t)(cm / 100u);
-    if (m >= 1000) snprintf(out, cap, "~%u km", (unsigned)((m + 500) / 1000));
-    else           snprintf(out, cap, "~%u m", (unsigned)m);
-}
-
-static uint32_t prec_index(uint8_t bits)
-{
-    for (int i = 0; i < MESH_PREC_COUNT; i++) {
-        if (MESH_PREC_BITS[i] == bits) return (uint32_t)i;
-    }
-    return 0;   /* the coarsest — the safe end to land on */
-}
-
-/* Greyed out when broadcasting is off, because a precision that is not being
- * used is not a setting, it is a decoy. */
-/* Every pointer below belongs to the detail screen, and os_view_pop() frees
- * that screen without telling anyone. Read one afterwards and it is a
- * use-after-free -- which is exactly what happened: the smoke sweep opened this
- * screen twice, and the second build called mesh_pos_sync() while s_mesh_every
- * still pointed at the first screen's dropdown. AddressSanitizer named it.
- *
- * So they are dropped both when the screen dies and before it is rebuilt. The
- * NULL guards in mesh_pos_sync() are only real once somebody does this. */
 /* The airtime rows, refreshed once a second while the screen is open. */
 static lv_obj_t   *s_air_value, *s_air_bar, *s_air_detail, *s_air_util, *s_air_note;
 static lv_timer_t *s_air_timer;
 
 static void mesh_detail_forget(void)
 {
-    s_mesh_params = s_mesh_prec = NULL;
-    s_mesh_every = s_mesh_smart = s_mesh_dist = NULL;
+    s_mesh_params = NULL;
     s_mesh_region_dd = s_mesh_profile_dd = NULL;
     s_mesh_region_count = s_mesh_profile_count = 0;
     s_air_value = s_air_bar = s_air_detail = s_air_util = s_air_note = NULL;
@@ -1257,53 +1182,6 @@ static void mesh_detail_gone(lv_event_t *e)
         s_air_timer = NULL;
     }
     mesh_detail_forget();
-}
-
-static void mesh_pos_sync(void)
-{
-    /* Everything below the switch is greyed out when broadcasting is off, and
-     * the movement distance is greyed out when movement is off: a control that
-     * cannot affect anything is a decoy, not a setting. */
-    const bool on = s_mesh_cfg.position_enabled;
-    lv_obj_t *const gated[] = {s_mesh_prec, s_mesh_every, s_mesh_smart};
-    for (size_t i = 0; i < sizeof gated / sizeof *gated; i++) {
-        if (gated[i] == NULL) continue;
-        if (on) lv_obj_remove_state(gated[i], LV_STATE_DISABLED);
-        else    lv_obj_add_state(gated[i], LV_STATE_DISABLED);
-    }
-    if (s_mesh_dist != NULL) {
-        if (on && s_mesh_cfg.position_smart) lv_obj_remove_state(s_mesh_dist, LV_STATE_DISABLED);
-        else                                 lv_obj_add_state(s_mesh_dist, LV_STATE_DISABLED);
-    }
-}
-
-static void mesh_smart_cb(lv_event_t *e)
-{
-    s_mesh_cfg.position_smart = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
-    mesh_pos_sync();
-}
-
-static void mesh_prec_cb(lv_event_t *e)
-{
-    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= (uint32_t)MESH_PREC_COUNT) return;
-    s_mesh_cfg.position_precision = MESH_PREC_BITS[i];
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
-}
-
-static void mesh_pos_cb(lv_event_t *e)
-{
-    const bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-    s_mesh_cfg.position_enabled = on;
-    /* Turning it on must not silently mean "exact": land on the coarsest of the
-     * offered options unless a precision was already chosen. */
-    if (on && s_mesh_cfg.position_precision == MESH_POS_PRECISION_OFF) {
-        s_mesh_cfg.position_precision = MESH_PREC_BITS[0];
-        if (s_mesh_prec) lv_dropdown_set_selected(s_mesh_prec, 0);
-    }
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
-    mesh_pos_sync();
 }
 
 static bool mesh_region_visible(const mesh_region_t *region)
@@ -1711,55 +1589,6 @@ void settings_mesh_detail(lv_obj_t *root)
     mesh_air_tick(NULL);
     if (s_air_timer) lv_timer_delete(s_air_timer);
     s_air_timer = lv_timer_create(mesh_air_tick, 1000, NULL);
-
-    /* Position, last and off. §6 of the analysis: a choice with a stated
-     * consequence, never a side effect of anything else. */
-    settings_group_head(root, settings_d(D_MESH_LOCATION));
-    c = settings_card(root);
-    lv_obj_t *pw = settings_row(c, settings_d(D_MESH_POS));
-    lv_obj_t *psw = lv_switch_create(pw);
-    if (s_mesh_cfg.position_enabled) lv_obj_add_state(psw, LV_STATE_CHECKED);
-
-    lv_obj_t *pp = settings_row(c, settings_d(D_MESH_POS_PREC));
-    s_mesh_prec = settings_dropdown(pp, 150);
-    /* The consequence in metres, not the mechanism in bits. Built from
-     * mesh_position_bucket_cm() so the labels cannot drift from what the
-     * truncation actually does. */
-    char popts[192];
-    size_t po = 0;
-    for (int i = 0; i < MESH_PREC_COUNT; i++) {
-        char one[32];
-        prec_label(one, sizeof one, MESH_PREC_BITS[i]);
-        po += (size_t)snprintf(popts + po, sizeof popts - po, "%s%s",
-                               i ? "\n" : "", one);
-    }
-    settings_dropdown_options(s_mesh_prec, popts);
-    lv_dropdown_set_selected(s_mesh_prec, prec_index(s_mesh_cfg.position_precision));
-    lv_obj_add_event_cb(s_mesh_prec, mesh_prec_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_add_event_cb(psw, mesh_pos_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    /* No sync here: two of the three controls it greys out do not exist yet.
-     * The call after the last of them is the one that can tell the truth. */
-    radio_note(c, settings_d(D_MESH_POS_NOTE));
-
-    /* When to send it. The plain timer, then movement on top of it. */
-    lv_obj_t *er = settings_row(c, settings_d(D_MESH_POS_EVERY));
-    s_mesh_every = settings_dropdown(er, 110);
-    settings_dropdown_options(s_mesh_every, "15 min\n30 min\n1 h\n2 h\n4 h");
-    lv_dropdown_set_selected(s_mesh_every, every_index(s_mesh_cfg.position_interval_s));
-    lv_obj_add_event_cb(s_mesh_every, mesh_every_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    lv_obj_t *mr = settings_row(c, settings_d(D_MESH_POS_MOVE));
-    s_mesh_smart = lv_switch_create(mr);
-    if (s_mesh_cfg.position_smart) lv_obj_add_state(s_mesh_smart, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(s_mesh_smart, mesh_smart_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    lv_obj_t *dr = settings_row(c, settings_d(D_MESH_POS_DIST));
-    s_mesh_dist = settings_dropdown(dr, 110);
-    settings_dropdown_options(s_mesh_dist, "50 m\n100 m\n250 m\n500 m\n1 km");
-    lv_dropdown_set_selected(s_mesh_dist, dist_index(s_mesh_cfg.position_min_distance_m));
-    lv_obj_add_event_cb(s_mesh_dist, mesh_dist_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mesh_pos_sync();
-    radio_note(c, settings_d(D_MESH_POS_MOVE_NOTE));
 
     settings_mirror_start(root);
 }

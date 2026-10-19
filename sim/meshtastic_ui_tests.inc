@@ -843,7 +843,9 @@ static void run_mesh_config_test(void)
             step("cancel after rotation still discards the draft", !before.status[0]);
         }
         os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(50);
-        step("settings retains radio and position", find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RADIO]) && find_by_text(lv_screen_active(), D_STR[lang][D_MESH_LOCATION]));
+        step("settings retains radio and moves position to my node",
+             find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RADIO]) &&
+             !find_by_text(lv_screen_active(), N_STR[lang][N_LOCATION]));
         step("settings omits identity, channels and duplicate alerts", !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_IDENTITY]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_CHANS]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ALERTS]));
         step("standard and community choices share one profile selector",
              find_by_text(lv_screen_active(), D_STR[lang][D_MESH_COMMUNITY]) == NULL);

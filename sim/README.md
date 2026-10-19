@@ -65,9 +65,9 @@ data set resets the scroll position. `test/ui/run.sh` runs it automatically.
 `python3 test/host/run_mesh_config.py --full --shots /tmp/aether-mesh-config-shots`
 checks the four Meshtastic sections, explicit identity Save/Cancel, status limits,
 channel creation and invitation imports on both panels and orientations in all
-six languages. It also checks that Settings retains radio/position controls and
-omits identity, channels and duplicate alerts. Fixtures and captures stay outside
-Git. The host does not establish radio behavior on a physical board.
+six languages. It also checks that Settings retains radio controls and omits
+position, identity, channels and duplicate alerts. Fixtures and captures stay
+outside Git. The host does not establish radio behavior on a physical board.
 
 `python3 test/host/run_mesh_retention.py --retention-only --shots /tmp/aether-mesh-shots`
 checks 2048 node slots, migration from independently written legacy card files,

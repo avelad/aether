@@ -1,17 +1,314 @@
-/* Identity and channel actions belong to the app that uses them. Settings
- * retains the radio and position controls, with its own layout vocabulary. */
+/* Identity, channel and position controls belong to the app that uses them.
+ * Settings keeps the Meshtastic radio configuration. */
 static lv_timer_t *s_own_timer;
 static lv_obj_t *s_own_when;
 static lv_obj_t *s_own_long, *s_own_short, *s_own_status, *s_own_bytes, *s_own_error;
+static lv_obj_t *s_own_position_state;
 static lv_obj_t *s_config_name, *s_config_error, *s_config_key, *s_config_key_area;
 static lv_obj_t *s_config_key_choice, *s_config_key_note, *s_config_key_new;
 static lv_obj_t *s_config_link, *s_config_link_error;
+static lv_obj_t *s_position_share, *s_position_status, *s_position_precision;
+static lv_obj_t *s_position_every, *s_position_smart, *s_position_distance, *s_position_error;
+EXT_RAM_BSS_ATTR static mesh_config_t s_position_cfg;
 static int s_config_key_kind;
 enum { CONFIG_KEY_DEFAULT, CONFIG_KEY_RANDOM, CONFIG_KEY_ENTER, CONFIG_KEY_NONE };
 static const int CONFIG_KEY_LABEL[] = {N_CHAN_DEFAULT, N_CHAN_GENERATE, N_CHAN_ENTER, N_CHAN_CLEAR};
 
+static const uint16_t POSITION_EVERY_S[] = {900, 1800, 3600, 7200, 14400};
+static const uint16_t POSITION_DISTANCE_M[] = {50, 100, 250, 500, 1000};
+static const uint8_t POSITION_PRECISION_BITS[] = {11, 12, 13, 14, 16, 19, 32};
+#define POSITION_EVERY_COUNT ((int)(sizeof POSITION_EVERY_S / sizeof *POSITION_EVERY_S))
+#define POSITION_DISTANCE_COUNT ((int)(sizeof POSITION_DISTANCE_M / sizeof *POSITION_DISTANCE_M))
+#define POSITION_PRECISION_COUNT ((int)(sizeof POSITION_PRECISION_BITS / sizeof *POSITION_PRECISION_BITS))
+
 static void own_build(lv_obj_t *body);
 static void config_add_create(lv_obj_t *root);
+static void location_create(lv_obj_t *root);
+static void location_open(lv_event_t *e);
+static lv_obj_t *config_caption(lv_obj_t *parent, const char *value);
+static lv_obj_t *config_body_section(lv_obj_t *root, const char *title, mesh_sec_t section);
+
+static uint32_t position_every_index(uint16_t seconds)
+{
+    for (int i = 0; i < POSITION_EVERY_COUNT; i++)
+        if (POSITION_EVERY_S[i] == seconds) return (uint32_t)i;
+    return 3;
+}
+
+static uint32_t position_distance_index(uint16_t metres)
+{
+    for (int i = 0; i < POSITION_DISTANCE_COUNT; i++)
+        if (POSITION_DISTANCE_M[i] == metres) return (uint32_t)i;
+    return 1;
+}
+
+static uint32_t position_precision_index(uint8_t bits)
+{
+    for (int i = 0; i < POSITION_PRECISION_COUNT; i++)
+        if (POSITION_PRECISION_BITS[i] == bits) return (uint32_t)i;
+    return 0;
+}
+
+static void position_precision_label(char *out, size_t cap, uint8_t bits)
+{
+    if (bits >= MESH_POS_PRECISION_EXACT) {
+        snprintf(out, cap, "%s", N(N_POS_EXACT));
+        return;
+    }
+    const uint64_t cm = mesh_position_bucket_cm(bits);
+    const uint32_t metres = (uint32_t)(cm / 100u);
+    if (metres >= 1000) snprintf(out, cap, "~%u km", (unsigned)((metres + 500) / 1000));
+    else               snprintf(out, cap, "~%u m", (unsigned)metres);
+}
+
+/* Dropdowns live in a detail view that can be narrower than the view they
+ * cover. Fit the opened list after LVGL has positioned it, and measure the
+ * closed control from its localized options so its arrow cannot cover text. */
+static void position_dropdown_fit(void *p)
+{
+    lv_obj_t *list = (lv_obj_t *)p;
+    if (list == NULL || !lv_obj_is_in_widget_tree(list)) return;
+    lv_obj_update_layout(list);
+    const int32_t width = lv_display_get_horizontal_resolution(NULL);
+    const int32_t margin = 8;
+    int32_t list_width = lv_obj_get_width(list);
+    if (list_width > width - 2 * margin) {
+        list_width = width - 2 * margin;
+        lv_obj_set_width(list, list_width);
+        lv_obj_update_layout(list);
+    }
+    int32_t x = lv_obj_get_x(list);
+    if (x + list_width > width - margin) x = width - margin - list_width;
+    if (x < margin) x = margin;
+    lv_obj_set_x(list, x);
+}
+
+static void position_dropdown_ready(lv_event_t *e)
+{
+    lv_async_call(position_dropdown_fit, lv_dropdown_get_list(lv_event_get_target(e)));
+}
+
+static void position_dropdown_options(lv_obj_t *dd, const char *options)
+{
+    lv_dropdown_set_options(dd, options);
+    if (options == NULL) return;
+
+    lv_obj_t *probe = lv_label_create(lv_obj_get_parent(dd));
+    lv_obj_set_hidden(probe, true);
+    lv_obj_set_style_text_font(probe, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_width(probe, LV_SIZE_CONTENT);
+
+    int32_t widest = 0;
+    const char *p = options;
+    while (*p) {
+        const char *newline = strchr(p, '\n');
+        const size_t length = newline ? (size_t)(newline - p) : strlen(p);
+        char option[48];
+        const size_t count = length < sizeof option - 1 ? length : sizeof option - 1;
+        memcpy(option, p, count);
+        option[count] = '\0';
+        lv_label_set_text(probe, option);
+        lv_obj_update_layout(probe);
+        const int32_t measured = lv_obj_get_width(probe);
+        if (measured > widest) widest = measured;
+        if (newline == NULL) break;
+        p = newline + 1;
+    }
+    lv_label_set_text(probe, LV_SYMBOL_DOWN);
+    lv_obj_update_layout(probe);
+    const int32_t arrow = lv_obj_get_width(probe);
+    lv_obj_delete(probe);
+
+    const int32_t padding = lv_obj_get_style_pad_left(dd, LV_PART_MAIN) +
+                            lv_obj_get_style_pad_right(dd, LV_PART_MAIN);
+    int32_t desired = widest + arrow + 12 + padding;
+    const int32_t limit = lv_display_get_horizontal_resolution(NULL) / 2;
+    if (desired > limit) desired = limit;
+    if (desired > lv_obj_get_width(dd)) lv_obj_set_width(dd, desired);
+}
+
+static void position_refresh(void)
+{
+    const bool enabled = s_position_cfg.position_enabled;
+    if (s_position_status)
+        lv_label_set_text(s_position_status, N(enabled ? N_POSITION_ON : N_POSITION_OFF));
+    if (s_own_position_state)
+        lv_label_set_text(s_own_position_state, N(enabled ? N_POSITION_ON : N_POSITION_OFF));
+    if (s_position_share) {
+        if (enabled) lv_obj_add_state(s_position_share, LV_STATE_CHECKED);
+        else         lv_obj_remove_state(s_position_share, LV_STATE_CHECKED);
+    }
+    if (s_position_precision) {
+        lv_dropdown_set_selected(s_position_precision,
+                                 position_precision_index(s_position_cfg.position_precision));
+        if (enabled) lv_obj_remove_state(s_position_precision, LV_STATE_DISABLED);
+        else         lv_obj_add_state(s_position_precision, LV_STATE_DISABLED);
+    }
+    if (s_position_every) {
+        lv_dropdown_set_selected(s_position_every,
+                                 position_every_index(s_position_cfg.position_interval_s));
+        if (enabled) lv_obj_remove_state(s_position_every, LV_STATE_DISABLED);
+        else         lv_obj_add_state(s_position_every, LV_STATE_DISABLED);
+    }
+    if (s_position_smart) {
+        if (s_position_cfg.position_smart) lv_obj_add_state(s_position_smart, LV_STATE_CHECKED);
+        else                               lv_obj_remove_state(s_position_smart, LV_STATE_CHECKED);
+        if (enabled) lv_obj_remove_state(s_position_smart, LV_STATE_DISABLED);
+        else         lv_obj_add_state(s_position_smart, LV_STATE_DISABLED);
+    }
+    if (s_position_distance) {
+        lv_dropdown_set_selected(s_position_distance,
+                                 position_distance_index(s_position_cfg.position_min_distance_m));
+        if (enabled && s_position_cfg.position_smart)
+            lv_obj_remove_state(s_position_distance, LV_STATE_DISABLED);
+        else
+            lv_obj_add_state(s_position_distance, LV_STATE_DISABLED);
+    }
+}
+
+static void position_save(mesh_config_t *next)
+{
+    if (!mesh_config_save(next)) {
+        if (s_position_error) {
+            lv_label_set_text(s_position_error, N(N_POS_SAVE_ERROR));
+            lv_obj_set_hidden(s_position_error, false);
+        }
+        position_refresh();
+        return;
+    }
+    s_position_cfg = *next;
+    s_cfg = *next;
+    svc_mesh_reconfigure();
+    if (s_position_error) lv_obj_set_hidden(s_position_error, true);
+    position_refresh();
+}
+
+static void position_share_cb(lv_event_t *e)
+{
+    mesh_config_t next;
+    mesh_config_load(&next);
+    next.position_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    if (next.position_enabled && next.position_precision == MESH_POS_PRECISION_OFF)
+        next.position_precision = POSITION_PRECISION_BITS[0];
+    position_save(&next);
+}
+
+static void position_precision_cb(lv_event_t *e)
+{
+    const uint32_t index = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (index >= (uint32_t)POSITION_PRECISION_COUNT) return;
+    mesh_config_t next;
+    mesh_config_load(&next);
+    next.position_precision = POSITION_PRECISION_BITS[index];
+    position_save(&next);
+}
+
+static void position_every_cb(lv_event_t *e)
+{
+    const uint32_t index = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (index >= (uint32_t)POSITION_EVERY_COUNT) return;
+    mesh_config_t next;
+    mesh_config_load(&next);
+    next.position_interval_s = POSITION_EVERY_S[index];
+    position_save(&next);
+}
+
+static void position_smart_cb(lv_event_t *e)
+{
+    mesh_config_t next;
+    mesh_config_load(&next);
+    next.position_smart = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    position_save(&next);
+}
+
+static void position_distance_cb(lv_event_t *e)
+{
+    const uint32_t index = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (index >= (uint32_t)POSITION_DISTANCE_COUNT) return;
+    mesh_config_t next;
+    mesh_config_load(&next);
+    next.position_min_distance_m = POSITION_DISTANCE_M[index];
+    position_save(&next);
+}
+
+static lv_obj_t *position_dropdown_row(lv_obj_t *card, const char *sym,
+                                      const char *label, lv_event_cb_t callback)
+{
+    lv_obj_t *row = info_row(card, sym, label, NULL, C_T1, NULL);
+    lv_obj_t *dd = lv_dropdown_create(row);
+    lv_obj_set_width(dd, 110);
+    lv_obj_set_style_text_font(dd, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_ext_click_area(dd, 24);
+    lv_obj_add_event_cb(dd, position_dropdown_ready, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(dd, callback, LV_EVENT_VALUE_CHANGED, NULL);
+    return dd;
+}
+
+static void position_detail_destroy(void)
+{
+    s_position_share = s_position_status = s_position_precision = NULL;
+    s_position_every = s_position_smart = s_position_distance = s_position_error = NULL;
+}
+
+static void location_create(lv_obj_t *root)
+{
+    mesh_config_load(&s_position_cfg);
+    lv_obj_t *body = config_body_section(root, N(N_LOCATION), SEC_OWN);
+    lv_obj_t *left, *right;
+    split_create(body, &left, &right);
+
+    lv_obj_t *card = group_card(left);
+    lv_obj_t *share = info_row(card, AETHER_SYM_PIN, N(N_POS),
+                               N(s_position_cfg.position_enabled ? N_POSITION_ON : N_POSITION_OFF),
+                               C_T1, NULL);
+    lv_obj_t *middle = lv_obj_get_child(share, 1);
+    s_position_status = middle ? lv_obj_get_child(middle, 1) : NULL;
+    s_position_share = lv_switch_create(share);
+    lv_obj_set_size(s_position_share, 88, 48);
+    lv_obj_set_ext_click_area(s_position_share, 20);
+    lv_obj_set_style_bg_color(s_position_share, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s_position_share, position_share_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *note = config_caption(card, N(N_POS_NOTE));
+    lv_obj_set_style_pad_hor(note, 20, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(note, 16, LV_PART_MAIN);
+
+    config_caption(right, N(N_POS_SEND));
+    card = group_card(right);
+    char options[192] = {0};
+    size_t used = 0;
+    for (int i = 0; i < POSITION_PRECISION_COUNT; i++) {
+        char label[32];
+        position_precision_label(label, sizeof label, POSITION_PRECISION_BITS[i]);
+        const int written = snprintf(options + used, sizeof options - used, "%s%s",
+                                     i ? "\n" : "", label);
+        if (written < 0 || (size_t)written >= sizeof options - used) break;
+        used += (size_t)written;
+    }
+    s_position_precision = position_dropdown_row(card, AETHER_SYM_GPSINFO,
+                                                  N(N_POS_PREC), position_precision_cb);
+    position_dropdown_options(s_position_precision, options);
+
+    s_position_every = position_dropdown_row(card, AETHER_SYM_CLOCK,
+                                              N(N_POS_EVERY), position_every_cb);
+    position_dropdown_options(s_position_every, "15 min\n30 min\n1 h\n2 h\n4 h");
+
+    lv_obj_t *move = info_row(card, AETHER_SYM_ROUTE, N(N_POS_MOVE), N(N_POS_MOVE_NOTE), C_T1, NULL);
+    s_position_smart = lv_switch_create(move);
+    lv_obj_set_size(s_position_smart, 88, 48);
+    lv_obj_set_ext_click_area(s_position_smart, 20);
+    lv_obj_set_style_bg_color(s_position_smart, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s_position_smart, position_smart_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    s_position_distance = position_dropdown_row(card, AETHER_SYM_COMPASS,
+                                                 N(N_POS_DIST), position_distance_cb);
+    position_dropdown_options(s_position_distance, "50 m\n100 m\n250 m\n500 m\n1 km");
+
+    s_position_error = config_caption(right, "");
+    lv_obj_set_style_text_color(s_position_error, lv_color_hex(C_BAD), LV_PART_MAIN);
+    lv_obj_set_hidden(s_position_error, true);
+    position_refresh();
+}
 
 static lv_obj_t *config_caption(lv_obj_t *parent, const char *value)
 {
@@ -124,6 +421,7 @@ static void own_deleted(lv_event_t *e)
     if (s_own_timer) lv_timer_delete(s_own_timer);
     s_own_timer = NULL;
     s_own_when = NULL;
+    s_own_position_state = NULL;
 }
 
 static void own_editor_deleted(lv_event_t *e)
@@ -211,6 +509,13 @@ static void own_edit_open(lv_event_t *e)
     os_view_push(&v);
 }
 
+static void location_open(lv_event_t *e)
+{
+    (void)e;
+    const os_view_t v = {.on_create = location_create, .on_destroy = position_detail_destroy};
+    os_view_push(&v);
+}
+
 static void config_add_open(lv_event_t *e)
 {
     (void)e;
@@ -271,8 +576,11 @@ static void own_build(lv_obj_t *parent)
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) enabled += cfg.channels[i].enabled;
     snprintf(count, sizeof count, N(N_CHAN_COUNT), enabled, (unsigned)MESH_CHANNEL_SLOTS);
     info_row(card, AETHER_SYM_TAG, N(N_CHANS), count, C_T1, config_add_open);
-    info_row(card, AETHER_SYM_PIN, N(N_LOCATION),
-             N(cfg.position_enabled ? N_POSITION_ON : N_POSITION_OFF), C_T1, NULL);
+    lv_obj_t *location = info_row(card, AETHER_SYM_PIN, N(N_LOCATION),
+                                  N(cfg.position_enabled ? N_POSITION_ON : N_POSITION_OFF),
+                                  C_T1, location_open);
+    lv_obj_t *location_middle = lv_obj_get_child(location, 1);
+    s_own_position_state = location_middle ? lv_obj_get_child(location_middle, 1) : NULL;
     config_button(right, AETHER_SYM_SETTINGS, M(M_CH_SETTINGS), false, chan_settings_cb, NULL);
     lv_obj_add_event_cb(body, own_layout, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_send_event(body, LV_EVENT_SIZE_CHANGED, NULL);

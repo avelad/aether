@@ -1194,13 +1194,18 @@ Repeat/Stop/Snooze and alarm priority, including unchanged notification counts.
 Native simulator captures are compared with the accepted proposal outside the
 repository. Touch comfort and redraw timing still need a device measurement.
 
-## 27. Meshtastic identity and channel actions
+## 27. Meshtastic identity, channels and position
 
 Meshtastic has four sections: Chats, Nodes, Pins and My node. Portrait uses the
 20 px caption face for all four segment labels, with complete scrolling labels
 and an 88 px hit area. Landscape keeps the app rail, with four 104 px rows so
 all sections fit the TFT's 492 px app height. My node uses the existing split
 layout, one explicit editor action, and Save/Cancel for identity drafts.
+The Location row opens a pushed detail screen using the same split layout and
+section rail. Sharing and its privacy note sit in one card; precision, interval,
+movement and minimum distance sit in another. Portrait stacks the cards, while
+landscape places them side by side. Settings keeps the radio cards and no longer
+duplicates the position controls.
 
 The channel heading in Chats uses a transparent “+ Add” action with an 88 px
 touch target. Creation names the choices Default (AQ==), Generate key, Enter key
@@ -1208,5 +1213,5 @@ and No encryption. The selected choice has a short explanation; manual and
 generated keys are visible, accept paste, and preserve their draft on rotation.
 Save validates Base64/hex input before writing anything. Joining, creation and full
 configuration sharing belong there; each channel's information owns its alerts
-and removal. Settings keeps its standard scrolling cards for radio and position,
-with no duplicate identity, channel or alert controls. Power reads simply 22 dBm.
+and removal. Settings keeps its standard scrolling radio cards, with no duplicate
+identity, channel, position or alert controls. Power reads simply 22 dBm.

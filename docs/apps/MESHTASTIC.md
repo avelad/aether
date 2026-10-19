@@ -443,8 +443,10 @@ detail still says "Nodes" beside it. My node holds our identity, status and one
 Edit name and status action; its editor saves explicitly, so Cancel or leaving
 it discards the draft. Chats offers Add channel beside the channel heading: scan
 a QR, use an invitation link or create a channel. Sharing the full configuration
-remains available there. Settings retains the radio and position controls in
-its standard cards, without identity, channels or duplicate message switches.
+remains available there. Settings retains the radio controls in its standard
+cards, without identity, channels, position controls or duplicate message
+switches. Position sharing and its precision and movement rules live under
+My node → Location.
 Back pops one view and leaves the list as it was (filters, search, scroll); the rail goes to the top of a section from
 anywhere, clearing the search and keeping the favourites filter and the sort,
 which are preferences. Each view is `[rail | body]`; the rail exists in both
@@ -1445,11 +1447,12 @@ mesh as a second, ghost node.
   when something changed. The app sets `.needs_sd = true` and explains itself
   when there is no card.
 
-**Settings changes reach the radio.** Name, preset, hop limit, position and
-channel changes all save and then call `svc_mesh_reconfigure()`, which retunes
-on the service's next tick (it caches the preset, channels and hop limit when
-the radio comes up). Until 2026-09-28 the preset and hop-limit controls only
-saved.
+**Configuration changes reach the radio.** Name, position, preset, hop limit
+and channel changes all save and then call `svc_mesh_reconfigure()`, which
+retunes on the service's next tick (it caches the preset, channels and hop limit
+when the radio comes up). Position sharing is under My node → Location; radio
+region and profile remain in Settings. Until 2026-09-28 the preset and hop-limit
+controls only saved.
 
 The NodeDB is rewritten often. It must be written **to a temporary file and
 renamed**, not updated in place, or one power cut takes the whole node list —
@@ -1551,7 +1554,7 @@ Scope and gate of each tranche. Progress against the gates is in the ROADMAP.
 | **M0** | Colour emoji set, `lv_imgfont` binding, the keyboard picker pages | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | The `mesh_phy` seam, header, PSK expansion, channel hash, nonce, cipher, `Data` codec, whole-frame build/parse and receive deduplication — all host-tested, with a fake PHY | **Host**: decrypt and decode known-good captured packets (payloads from the Extremadura mesh; a whole encrypted frame from a stock T-Deck); round-trip a text message |
 | **M2** | `mesh_phy_board` drives the radio with duty-cycle accounting (SX1262 or LR2021 on V1, shared LR2021 backend on V2, separate LR1121 backend for AIR — §1) | **Hardware**: exchange channel text and PKC direct messages with a stock node on SFNarrow |
-| **M3** | Settings: presets, channels, QR join/share, manual channel editor, position precision and movement rules, position broadcast | Config and QR checks; position packet and precision confirmed on a stock receiver |
+| **M3** | Settings and My node: presets, channels, QR join/share, manual channel editor, position precision and movement rules, position broadcast | Config and QR checks; position packet and precision confirmed on a stock receiver |
 | **M4** | The app: conversations, node list, acknowledgements and routing errors, favourites, prune, direct-message retries (two retries at 30 s, then UNACKED) | Retries, ACK cancellation and final UNACKED against a silent stock peer |
 | **M5** | The mesh layer in Maps, from the same NodeDB, behind the layers button; node card with a way into the app | A layer switched off stops being drawn and changes nothing about the radio |
 | **M6** | GPIO ISR notifications and radio task ownership for RX/TX; direct V2/AIR IRQ and shared V1 expander route (§1.1) — built 2026-10-12, verified on V1 | Deterministic event/lifecycle tests, hardware IRQ routing and packet exchange; measured latency, bus traffic and loss against polling, then a soak |
@@ -1719,9 +1722,10 @@ Two things were found by looking rather than by building:
   the layer was empty, and an empty layer looks exactly like a quiet mesh.
 - **A use-after-free in Settings, older than M5.** The smoke sweep died with
   SIGSEGV in landscape Settings — on a clean tree too, which is how it was ruled
-  out as M5's. `settings_mesh_detail()` keeps eight pointers into its own
-  screen, `os_view_pop()` frees that screen without telling anyone, and the
-  second visit called `mesh_pos_sync()` on the first visit's dropdown.
+  out as M5's. Before position controls moved to My node, `settings_mesh_detail()`
+  kept pointers into its own screen, `os_view_pop()` freed that screen without
+  telling anyone, and the second visit called `mesh_pos_sync()` on the first
+  visit's dropdown.
   AddressSanitizer named it in one run, after guesswork had already produced two
   fixes that changed nothing. `sim/` now takes a `build-asan` configuration:
 
