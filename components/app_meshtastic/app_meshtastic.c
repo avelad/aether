@@ -1541,10 +1541,13 @@ static tl_entry_t  s_div;            /* first unread when the thread was opened 
 static bool        s_div_set;
 static lv_obj_t   *s_div_obj;
 static lv_obj_t   *s_head;           /* "loading earlier" / "start of the conversation" */
+static lv_obj_t   *s_history_wait_label;
 static lv_obj_t   *s_jump, *s_jump_badge;
 static int         s_jump_new;       /* received while the reader was elsewhere */
 static tl_entry_t  s_jump_to;        /* the first of them */
 static lv_timer_t *s_load_timer;
+static lv_timer_t *s_history_timer;
+static bool        s_thread_waiting_history;
 static bool        s_th_busy;        /* our own scrolling is not the reader's */
 
 static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar, *s_share_btn;
@@ -1693,10 +1696,12 @@ static void thread_gone(lv_event_t *e)
     if (s_sender_timer) { lv_timer_delete(s_sender_timer); s_sender_timer = NULL; }
     if (s_thread_timer) { lv_timer_delete(s_thread_timer); s_thread_timer = NULL; }
     if (s_load_timer)   { lv_timer_delete(s_load_timer);   s_load_timer = NULL; }
+    if (s_history_timer) { lv_timer_delete(s_history_timer); s_history_timer = NULL; }
     if (s_reflow_timer) { lv_timer_delete(s_reflow_timer); s_reflow_timer = NULL; }
     s_feed_w = 0;
     s_items_n = 0;
-    s_head = s_jump = s_jump_badge = s_div_obj = NULL;
+    s_head = s_history_wait_label = s_jump = s_jump_badge = s_div_obj = NULL;
+    s_thread_waiting_history = false;
     s_thread_view = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = s_share_btn = NULL;
     s_reply_id = 0;
@@ -2045,6 +2050,7 @@ static void thread_render(int first)
     lv_obj_t *feed = s_thread_root;
     s_th_busy = true;
     dyn_reset(VIEW_THREAD);
+    s_history_wait_label = NULL;
     lv_obj_clean(feed);
     s_div_obj = NULL;
     s_items_n = 0;
@@ -2307,6 +2313,28 @@ static void thread_open(void)
     load_check();
 }
 
+/* The radio task may already be restoring the card when this view is opened.
+ * Do not place the read mark against an empty store: wait for that restore, then
+ * build and position the thread from the complete history. */
+static void thread_history_finish_wait(void)
+{
+    if (!s_thread_waiting_history || s_thread_root == NULL || svc_mesh_history_loading()) return;
+    s_thread_waiting_history = false;
+    if (s_history_timer) { lv_timer_delete(s_history_timer); s_history_timer = NULL; }
+    s_history_wait_label = NULL;   /* thread_render() removes the placeholder */
+    thread_open();
+    thread_visibility_sync();
+    rail_badge_sync(s_thread_view);
+    s_thread_rev = mesh_msgs_revision();
+    s_thread_wrev = mesh_wps_revision();
+}
+
+static void thread_history_wait_tick(lv_timer_t *t)
+{
+    (void)t;
+    thread_history_finish_wait();
+}
+
 /* Redraws an open thread when the store moves under it. thread_sync() compares
  * before it touches anything, so a revision that belonged to another chat costs
  * a walk of the store and nothing on screen. */
@@ -2315,6 +2343,10 @@ static void thread_live_tick(lv_timer_t *t)
     (void)t;
     if (s_thread_root == NULL) return;
     thread_visibility_sync();
+    if (s_thread_waiting_history) {
+        thread_history_finish_wait();
+        return;
+    }
     /* Back in view -- unlocked, or the panel back on -- with messages that came
      * in while nobody could see them: they are read now, not before. */
     if (s_thread_seen && mesh_msgs_unread(&s_open) > 0) thread_mark_read();
@@ -2567,7 +2599,7 @@ static void reflow_timer_cb(lv_timer_t *t)
 {
     (void)t;
     s_reflow_timer = NULL;
-    if (s_thread_root == NULL) return;
+    if (s_thread_root == NULL || s_thread_waiting_history) return;
     const bool bottom = thread_at_bottom();
     bub_max_update();
     thread_render(s_first);
@@ -2580,7 +2612,8 @@ static void feed_size_cb(lv_event_t *e)
     (void)e;
     /* s_feed_w is 0 until thread_create() has laid the thread out once: the
      * first layout is the one that SETS the width, not a change of it. */
-    if (s_thread_root == NULL || s_reflow_timer != NULL || s_feed_w == 0) return;
+    if (s_thread_root == NULL || s_thread_waiting_history ||
+        s_reflow_timer != NULL || s_feed_w == 0) return;
     const int32_t w = lv_obj_get_content_width(s_thread_root);
     if (w == s_feed_w || w <= 0) return;
     s_reflow_timer = lv_timer_create(reflow_timer_cb, 0, NULL);
@@ -2618,6 +2651,12 @@ static void thread_create(lv_obj_t *root)
     lv_obj_add_event_cb(feed, feed_scroll_cb, LV_EVENT_SCROLL, NULL);
     lv_obj_add_event_cb(feed, feed_size_cb, LV_EVENT_SIZE_CHANGED, NULL);
     s_thread_root = feed;
+    if (svc_mesh_history_loading()) {
+        s_history_wait_label = text(feed, M(M_LOADING_CHAT), &aether_font_20, C_T3);
+        lv_obj_set_width(s_history_wait_label, LV_PCT(100));
+        lv_obj_set_style_text_align(s_history_wait_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(s_history_wait_label, 20, LV_PART_MAIN);
+    }
 
     /* FOUR SENTENCES REPLACED BY A DISABLED BUTTON.
      *
@@ -2769,9 +2808,14 @@ static void thread_create(lv_obj_t *root)
     bub_max_update();
     s_thread_depth = os_view_depth();
     gnss_sync();
-    thread_open();
+    s_thread_waiting_history = svc_mesh_history_loading();
+    if (s_thread_waiting_history) {
+        s_history_timer = lv_timer_create(thread_history_wait_tick, 50, NULL);
+    } else {
+        thread_open();
+    }
     thread_visibility_sync();
-    rail_badge_sync(root);      /* opening marked it read */
+    rail_badge_sync(root);      /* opening marked it read, once history is ready */
     /* Taken after the open for the reason given in thread_live_tick(). */
     s_thread_rev = mesh_msgs_revision();
     s_thread_wrev = mesh_wps_revision();

@@ -80,6 +80,8 @@ void svc_mesh_refresh_notifications(void);
 /* Restore nodes and messages together, once the card is available. Migrate
  * existing direct chats before pruning either store; never reload live data. */
 void svc_mesh_history_load(void);
+/* True while another task is restoring card history. */
+bool svc_mesh_history_loading(void);
 /* Apply the shared 30-day policy with a valid clock, deferring the card write.
  * Safe to request when opening Maps; skips an in-progress legacy migration. */
 void svc_mesh_nodes_prune(void);

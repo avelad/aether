@@ -821,6 +821,14 @@ void svc_mesh_history_load(void)
     unlock();
 }
 
+bool svc_mesh_history_loading(void)
+{
+    lock();
+    const bool loading = s_history_loading;
+    unlock();
+    return loading;
+}
+
 void svc_mesh_nodes_prune(void)
 {
     lock();

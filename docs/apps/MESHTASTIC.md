@@ -660,7 +660,9 @@ heights, the newest at the bottom, and older ones arriving above.
 - **Unread.** The "New messages" divider stays where it was placed on open.
   With more unread than fit on screen, the thread opens at the divider rather
   than at the last bubble, and the button counts the unread still below.
-  Opening still marks the conversation read and drops its notification.
+  If the card history is still being restored, opening waits for it before
+  placing the divider or marking the conversation read. Opening then drops its
+  notification.
 - **Sender names** are repainted on every drawn bubble. The old list of 24
   labels filled oldest first, so in a window of forty the newest senders, the
   ones on screen, never picked up their NodeInfo name.
