@@ -218,6 +218,31 @@ answer; anchoring it to a physical edge means knowing which way you turned.
 Swiping down still opens it. The status bar is still the tap target, in both
 orientations, because that is where the clock is. Nothing about the shade moves.
 
+### The camera hole (V1 TFT)
+
+The V1's HI8561 TFT has a front camera punched through the glass, centred on
+the top short edge. Measured from a photo against the panel's 540 px width
+(2026-10-19): a ring of about **62 px**, centre **(270, 47)**, lower edge near
+**y = 78** — taller than the 48 px status bar. V2 and AIR have not been looked
+at, so `OS_CAMERA_CUTOUT_SUPPORTED` (`os_ui.h`) is on for the V1 build only and
+`os_ui_camera_cutout()` adds the runtime check for the TFT panel. **The AMOLED
+is untouched**, and so is every other board.
+
+- **Portrait: the status bar becomes two ears, 88 px tall**
+  (`OS_CUTOUT_SAFE_TOP`, the ring's lower edge plus 10). Clock over date on
+  the left, battery over the listening icons on the right, each ear stopping
+  16 px short of the ring; nothing is centred. Apps get **540 × 984** and do
+  not need to know the hole exists.
+- **Landscape: only home moves.** Settings offers one landscape (90°), with the
+  rail on the right, and the hole falls in the middle of the rail; back stays
+  at the top, home takes the lower third, the middle stays empty.
+- **Views drawn from the top of the glass** ask `os_ui_cutout_top()`: the
+  first-boot wizard starts below it, the lock screen's clock starts 16 px below
+  it, the notification banner drops to it, and the shade's grip grows past it
+  with its arrow at the lower end.
+- The simulator draws the ring on `--panel tft`, so screenshots show what the
+  glass hides.
+
 ### The keyboard covers the bar
 
 `os_input`'s keyboard is parented to `lv_layer_top()` and aligned to the bottom,

@@ -368,7 +368,9 @@ static void banner_show(const note_t *n)
     lv_obj_set_style_text_font(s_banner, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_width(s_banner, LV_PCT(94));
     lv_obj_set_height(s_banner, LV_SIZE_CONTENT);
-    lv_obj_align(s_banner, LV_ALIGN_TOP_MID, 0, 34);
+    /* Below the V1 TFT's camera hole in portrait, not across it. */
+    lv_obj_align(s_banner, LV_ALIGN_TOP_MID, 0,
+                 os_ui_cutout_top() > 0 ? os_ui_cutout_top() : 34);
     lv_obj_set_style_bg_color(s_banner, lv_color_hex(0x1c2129), LV_PART_MAIN);
     lv_obj_set_style_border_color(s_banner, lv_color_hex(0x30363d), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_banner, 1, LV_PART_MAIN);
@@ -729,6 +731,12 @@ void os_notify_open_shade(void)
     lv_obj_t *hint = lv_label_create(grip);
     lv_label_set_text(hint, LV_SYMBOL_UP);   /* swipe up, or tap here */
     lv_obj_center(hint);
+    /* The grip is where the V1 TFT's camera hole is: grow it past the hole
+     * and put the arrow at its lower end, where it can be seen. */
+    if (os_ui_cutout_top() > 0) {
+        lv_obj_set_height(grip, os_ui_cutout_top() - 12);
+        lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, 0);
+    }
     lv_obj_set_style_text_color(hint, lv_color_hex(0x484f58), LV_PART_MAIN);
 
     /* Quick controls (control center) at the top of the shade. */

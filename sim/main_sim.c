@@ -231,7 +231,9 @@ static const char *const LANG_NAME[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
  * review. LONG_DOT and LONG_SCROLL are deliberate, and excluded. */
 static void check_clipping(lv_obj_t *o, const char *app)
 {
-    if (lv_obj_check_type(o, &lv_label_class)) {
+    /* A hidden label is not on screen, so it cannot be read clipped either:
+     * the status bar's "EXT" waits in an empty, hidden-only cluster. */
+    if (lv_obj_check_type(o, &lv_label_class) && !lv_obj_is_hidden(o)) {
         lv_label_long_mode_t lm = lv_label_get_long_mode(o);
         /* Only text a person reads. An icon is one glyph from the private-use
          * block, and it sits in a box measured to it — flagging those buried

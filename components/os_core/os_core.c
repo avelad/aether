@@ -34,7 +34,13 @@ static lv_obj_t *s_back;
 static lv_obj_t *s_home;
 static lv_obj_t *s_navbar;
 static void publish_bottom_inset(void);
+static void statusbar_layout(bool wide);
 static lv_obj_t *s_band;
+static lv_obj_t *s_statusbar;
+static lv_obj_t *s_sb_left;    /* clock + date */
+static lv_obj_t *s_sb_right;   /* s_sb_icons + s_sb_power */
+static lv_obj_t *s_sb_icons;   /* what is listening, and the unread dot */
+static lv_obj_t *s_sb_power;   /* battery glyph and percentage */
 static lv_obj_t *s_time;
 static lv_obj_t *s_date;
 static lv_obj_t *s_batt;
@@ -154,8 +160,16 @@ static void reflow_chrome(void)
     const bool wide = lv_display_get_horizontal_resolution(NULL) >
                       lv_display_get_vertical_resolution(NULL);
 
+    statusbar_layout(wide);
     lv_obj_set_flex_flow(s_band, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_flow(s_navbar, wide ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    /* With the camera hole the rail's middle third is under the glass's hole
+     * (landscape is 90° only, rail on the right), so home takes the lower
+     * third and the middle stays empty. Portrait keeps the side by side keys. */
+    lv_obj_set_flex_align(s_navbar,
+                          (wide && os_ui_camera_cutout()) ? LV_FLEX_ALIGN_SPACE_BETWEEN
+                                                          : LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     /* Thirds along whichever axis the rail runs. */
     lv_obj_set_size(s_back, wide ? LV_PCT(100) : LV_PCT(33),
@@ -170,7 +184,7 @@ static void reflow_chrome(void)
         /* Home used to be centred by hand here, with IGNORE_LAYOUT to stop the
          * flex flow undoing it. The thirds do that on their own now, in both
          * orientations and with one rule: back first, home second, the last
-         * third empty. */
+         * third empty -- except under the camera hole, above. */
         lv_obj_set_ignore_layout(s_home, false);
     } else {
         lv_obj_set_size(s_navbar, LV_PCT(100), 96);
@@ -813,6 +827,102 @@ static void status_tick(lv_timer_t *t)
     for (int i = 0; i < s_tick_n; i++) s_ticks[i].fn();
 }
 
+/* A transparent, unclickable group inside the status bar. Clickable would
+ * swallow the tap that opens the shade: LVGL events do not bubble. */
+static lv_obj_t *sb_cluster(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_set_size(o, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(o, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(o, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_scrollable(o, false);
+    return o;
+}
+
+/* The status bar in its two shapes (UI-DESIGN §4, "The camera hole").
+ *
+ * One line, 48 px: clock, date centred, cluster at the right end.
+ * Ears, OS_CUTOUT_SAFE_TOP tall, portrait on a glass with the camera hole:
+ * the hole sits in the middle of the bar, so nothing may be centred. The
+ * left ear stacks the clock over the date, the right ear the battery over
+ * the listening icons, and each ear stops OS_CUTOUT_CLEAR short of the ring.
+ * The bar is taller rather than the content cut around the hole: every app
+ * then starts below it without knowing it exists. */
+static void statusbar_layout(bool wide)
+{
+    if (s_statusbar == NULL) return;
+    const bool ears = !wide && os_ui_camera_cutout();
+
+    lv_obj_set_height(s_statusbar, ears ? OS_CUTOUT_SAFE_TOP : OS_STATUSBAR_H);
+    lv_obj_set_flex_align(s_statusbar, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          ears ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    if (ears) {
+        const int32_t w = lv_display_get_horizontal_resolution(NULL);
+        int32_t ear = OS_CUTOUT_CX - OS_CUTOUT_D / 2 - OS_CUTOUT_CLEAR -
+                      OS_CORNER_INSET;
+        const int32_t other = w - OS_CUTOUT_CX - OS_CUTOUT_D / 2 -
+                              OS_CUTOUT_CLEAR - OS_CORNER_INSET;
+        if (other < ear) ear = other;
+        /* Two lines centred on the ring rather than on the bar: the clock
+         * reads level with the camera, which is what the eye lines it up
+         * against. */
+        const int32_t lines = lv_font_get_line_height(lv_obj_get_style_text_font(s_time, LV_PART_MAIN)) +
+                              aether_font_20.line_height;
+        int32_t top = OS_CUTOUT_CY - lines / 2;
+        if (top < 4) top = 4;
+        lv_obj_set_style_pad_top(s_statusbar, top, LV_PART_MAIN);
+
+        lv_obj_set_flex_grow(s_sb_left, 0);
+        lv_obj_set_width(s_sb_left, ear);
+        lv_obj_set_flex_flow(s_sb_left, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(s_sb_left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_grow(s_date, 0);
+        lv_obj_set_width(s_date, LV_PCT(100));
+        lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+        lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_DOTS);
+
+        lv_obj_set_width(s_sb_right, ear);
+        lv_obj_set_flex_flow(s_sb_right, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(s_sb_right, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END,
+                              LV_FLEX_ALIGN_END);
+        /* Battery level with the clock, the icons under it. */
+        lv_obj_move_to_index(s_sb_power, 0);
+        lv_obj_set_height(s_sb_power, lv_font_get_line_height(lv_obj_get_style_text_font(s_time, LV_PART_MAIN)));
+        lv_obj_set_style_max_width(s_sb_icons, ear, LV_PART_MAIN);
+    } else {
+        lv_obj_set_style_pad_top(s_statusbar, 0, LV_PART_MAIN);
+
+        lv_obj_set_width(s_sb_left, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(s_sb_left, 1);
+        lv_obj_set_flex_flow(s_sb_left, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(s_sb_left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_width(s_date, 0);
+        lv_obj_set_flex_grow(s_date, 1);
+        lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_CLIP);
+
+        lv_obj_set_width(s_sb_right, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(s_sb_right, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(s_sb_right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_move_to_index(s_sb_power, -1);
+        lv_obj_set_height(s_sb_power, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_width(s_sb_icons, LV_COORD_MAX, LV_PART_MAIN);
+    }
+}
+
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)
 {
     lv_obj_t *o = lv_obj_create(parent);
@@ -872,11 +982,13 @@ void os_core_start(void)
      * described, so --audit-touch can read it. */
     os_touch_exempt(sb);
 
-    s_time = lv_label_create(sb);
+    s_statusbar = sb;
+    s_sb_left = sb_cluster(sb);
+    s_time = lv_label_create(s_sb_left);
     lv_obj_set_style_text_color(s_time, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_label_set_text(s_time, "--:--");
 
-    s_date = lv_label_create(sb);
+    s_date = lv_label_create(s_sb_left);
     lv_obj_set_width(s_date, 0);
     lv_obj_set_flex_grow(s_date, 1);
     lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
@@ -885,17 +997,10 @@ void os_core_start(void)
     lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_CLIP);
     lv_label_set_text(s_date, "");
 
-    lv_obj_t *right = lv_obj_create(sb);
-    lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(right, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(right, 6, LV_PART_MAIN);
-    lv_obj_set_clickable(right, false);
-    lv_obj_set_scrollable(right, false);
+    s_sb_right = sb_cluster(sb);
+    s_sb_icons = sb_cluster(s_sb_right);
+    s_sb_power = sb_cluster(s_sb_right);
+    lv_obj_t *right = s_sb_icons;
 
     /* WHAT IS LISTENING, WHERE THE NAME USED TO BE.
      *
@@ -932,12 +1037,12 @@ void os_core_start(void)
     lv_obj_set_style_border_width(s_unread_dot, 0, LV_PART_MAIN);
     lv_obj_set_hidden(s_unread_dot, true);
 
-    s_batt_icon = lv_label_create(right);
+    s_batt_icon = lv_label_create(s_sb_power);
     lv_label_set_text(s_batt_icon, AETHER_SYM_BATTERY);
     lv_obj_set_style_text_font(s_batt_icon, &aether_icons_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(0x3fb950), LV_PART_MAIN);
 
-    s_batt = lv_label_create(right);
+    s_batt = lv_label_create(s_sb_power);
     lv_obj_set_style_text_color(s_batt, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_label_set_text(s_batt, "");
 

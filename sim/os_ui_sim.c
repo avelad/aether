@@ -330,6 +330,39 @@ static void rebuild_texture(void)
                                   SDL_TEXTUREACCESS_STREAMING, s_res_w, s_res_h);
 }
 
+/* THE CAMERA HOLE, DRAWN. The V1 TFT's glass has a front camera in it
+ * (os_ui.h); the host window has none, so a screenshot would show text the
+ * device hides. A black ring on the system layer, above everything, puts it
+ * back where the glass has it for the applied angle. */
+static lv_obj_t *s_cutout;
+
+static void place_cutout(int deg)
+{
+    if (!os_ui_camera_cutout()) return;
+    if (s_cutout == NULL) {
+        s_cutout = lv_obj_create(lv_layer_sys());
+        lv_obj_remove_style_all(s_cutout);
+        lv_obj_set_size(s_cutout, OS_CUTOUT_D, OS_CUTOUT_D);
+        lv_obj_set_style_radius(s_cutout, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(s_cutout, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(s_cutout, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(s_cutout, lv_color_hex(0x2a2a2a), 0);
+        lv_obj_set_style_border_width(s_cutout, 3, 0);
+        lv_obj_set_clickable(s_cutout, false);
+    }
+    /* Native portrait centre, turned the way the panel is. 90 is the one
+     * landscape Settings offers, with the hole at the right edge. */
+    int32_t cx = OS_CUTOUT_CX, cy = OS_CUTOUT_CY;
+    int32_t x, y;
+    switch (deg) {
+    case 90:  x = s_ph - cy; y = cx;        break;
+    case 180: x = s_pw - cx; y = s_ph - cy; break;
+    case 270: x = cy;        y = s_pw - cx; break;
+    default:  x = cx;        y = cy;        break;
+    }
+    lv_obj_set_pos(s_cutout, x - OS_CUTOUT_D / 2, y - OS_CUTOUT_D / 2);
+}
+
 /* Deliberately NOT lv_display_set_rotation(): what the apps react to is the
  * resolution, and rotating the framebuffer is a display-port concern only the
  * board can exercise. */
@@ -344,6 +377,7 @@ static void apply_rotation(int deg)
     lv_display_set_resolution(s_display, s_res_w, s_res_h);
     rebuild_texture();
     size_window_1to1();
+    place_cutout(deg);
 }
 
 /* The board persists this in os_ui.c; the simulator was not, which is why the
@@ -522,6 +556,7 @@ esp_err_t os_ui_init(void)
         nvs_close(rh);
     }
     if (s_rot_mode >= 0) apply_rotation(s_rot_mode);
+    else                 place_cutout(0);
 
     lv_tick_set_cb(SDL_GetTicks);
     return ESP_OK;

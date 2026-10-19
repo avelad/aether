@@ -85,6 +85,10 @@ static lv_obj_t *page(lv_flex_align_t main_align)
     lv_obj_clean(scr);
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0b0e12), LV_PART_MAIN);
     lv_obj_set_style_pad_all(scr, 22, LV_PART_MAIN);
+    /* The wizard has no status bar to hide the V1 TFT's camera hole behind,
+     * and its title is centred right under it. */
+    if (os_ui_cutout_top() > 0)
+        lv_obj_set_style_pad_top(scr, os_ui_cutout_top(), LV_PART_MAIN);
     lv_obj_set_style_pad_row(scr, 12, LV_PART_MAIN);
     lv_obj_set_scrollable(scr, false);
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);

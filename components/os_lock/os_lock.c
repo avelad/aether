@@ -206,13 +206,21 @@ static void pin_reflow_cb(lv_event_t *e)
     pin_feedback_layout();
 }
 
+/* Where the portrait clock starts. At 64 px its digits touched the lower edge
+ * of the V1 TFT's camera hole (photo, 2026-10-19), so there it starts 16 px
+ * below the hole's safe top instead. */
+static int32_t portrait_top(void)
+{
+    return os_ui_camera_cutout() ? OS_CUTOUT_SAFE_TOP + 16 : 64;
+}
+
 /* The overview has the same geometry whether or not a PIN is configured.
  * Privacy still controls the notification content, never the layout phase. */
 static void layout_without_media(bool wide)
 {
     lv_obj_set_flex_flow(s_overlay, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(s_overlay, 24, 0);
-    lv_obj_set_style_pad_top(s_overlay, wide ? 24 : 64, 0);
+    lv_obj_set_style_pad_top(s_overlay, wide ? 24 : portrait_top(), 0);
     lv_obj_set_style_pad_bottom(s_overlay, 24, 0);
     lv_obj_set_style_pad_column(s_overlay, wide ? 48 : 0, 0);
     lv_obj_set_style_pad_row(s_overlay, 8, 0);
@@ -256,7 +264,7 @@ static void overlay_reflow_cb(lv_event_t *e)
     const int gap = wide ? 8 : 24;
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(s_overlay, wide ? 20 : 24, 0);
-    lv_obj_set_style_pad_top(s_overlay, wide ? 20 : 64, 0);
+    lv_obj_set_style_pad_top(s_overlay, wide ? 20 : portrait_top(), 0);
     lv_obj_set_style_pad_bottom(s_overlay, wide ? 20 : 24, 0);
     lv_obj_set_style_pad_column(s_overlay, 0, 0);
     lv_obj_set_style_pad_row(s_overlay, 0, 0);

@@ -12,6 +12,9 @@
 #include "esp_err.h"
 #include "lvgl.h"
 #include "board.h"
+#ifndef AETHER_SIM
+#include "sdkconfig.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,6 +33,56 @@ static inline bool os_ui_panel_amoled(void)
     const board_info_t *b = board_info();
     return b != NULL && b->panel == BOARD_PANEL_AMOLED;
 }
+/* THE V1 TFT HAS A FRONT CAMERA IN THE GLASS.
+ *
+ * A punch hole, centred on the short edge that is the top in portrait. Only
+ * the V1 with the HI8561 TFT is known to have it; V2 and AIR are unknown, so
+ * they stay off until somebody looks at one. The simulator carries it so the
+ * TFT run (`--panel tft`) shows the same layout.
+ *
+ * Geometry in the panel's native portrait pixels, MEASURED FROM A PHOTO of the
+ * lock screen (V1, 2026-10-19) against the panel's 540 px width: ring of
+ * about 62 px, centre (270, 47), so its lower edge sits near y = 78. Not a
+ * gauge measurement; adjust here, once, if one is ever made.
+ *
+ * Portrait: the status bar grows to OS_CUTOUT_SAFE_TOP and splits into two
+ * ears either side of the hole; full-screen views start below it.
+ * Landscape (only 90°, rail on the right): the hole sits in the middle of the
+ * rail, so home moves to the rail's lower end. */
+#if defined(AETHER_SIM) || \
+    !(defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
+      defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR))
+#define OS_CAMERA_CUTOUT_SUPPORTED 1
+#else
+#define OS_CAMERA_CUTOUT_SUPPORTED 0
+#endif
+
+#define OS_CUTOUT_CX        270   /* centre, native portrait px */
+#define OS_CUTOUT_CY         47
+#define OS_CUTOUT_D          62   /* ring included */
+#define OS_CUTOUT_SAFE_TOP   88   /* lower edge + 10 px */
+#define OS_CUTOUT_CLEAR      16   /* kept free either side of the ring */
+
+/* True on a device whose glass has the hole, whatever the orientation. */
+static inline bool os_ui_camera_cutout(void)
+{
+#if OS_CAMERA_CUTOUT_SUPPORTED
+    const board_info_t *b = board_info();
+    return b != NULL && b->panel == BOARD_PANEL_TFT;
+#else
+    return false;
+#endif
+}
+
+/* What a view that draws from the very top of the screen has to leave clear:
+ * the hole's safe top in portrait, 0 sideways or without a hole. */
+static inline int32_t os_ui_cutout_top(void)
+{
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+    return (!wide && os_ui_camera_cutout()) ? OS_CUTOUT_SAFE_TOP : 0;
+}
+
 static inline uint32_t os_ui_color_bg(void)  { return os_ui_panel_amoled() ? 0x000000 : 0x0e1116; }
 static inline uint32_t os_ui_color_bar(void) { return os_ui_panel_amoled() ? 0x000000 : 0x0b0e12; }
 static inline uint32_t os_ui_color_nav(void) { return os_ui_panel_amoled() ? 0x000000 : 0x10151c; }
