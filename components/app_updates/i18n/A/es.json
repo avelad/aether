@@ -15,6 +15,7 @@
   "A_CP_CARRIED": "el que trae el sistema",
   "A_CP_CONNECTING": "Conectando…",
   "A_CP_DIFFERENT": "distinto del que trae el sistema",
+  "A_CP_FOREIGN": "firmware de fábrica: grábalo por USB-TTL",
   "A_CP_PINNED": "elegido a mano",
   "A_DONE_CP": "Coprocesador instalado: %s",
   "A_EMPTY": "No hay actualizaciones en la tarjeta",

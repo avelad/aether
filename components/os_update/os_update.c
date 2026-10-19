@@ -32,6 +32,7 @@
 #include "coproc.h"
 #include "os_busy.h"
 #include "os_i18n.h"
+#include "os_notify.h"
 #include "os_svc.h"
 #include "svc_scan.h"
 
@@ -55,7 +56,10 @@ static const char *U(int id)
  * cp_pin     the co-processor was chosen by hand ("system only", or a
  *            co-processor image from the card): the boot sync leaves it alone.
  * after_sys  a combined install has just rebooted: the sync is step 2 of 2,
- *            and says so on the curtain. */
+ *            and says so on the curtain.
+ * cp_foreign the co-processor was last found running somebody else's firmware
+ *            (V1's factory ESP-AT): the alert is posted at every boot, before
+ *            the chip is even asked, until our firmware answers. */
 #define NVS_NS "update"
 
 static bool nvs_flag(const char *key)
@@ -121,6 +125,61 @@ static void host_of(fw_host_t *h)
 #endif
 }
 
+/* --- a co-processor that is not running our firmware -----------------------
+ *
+ * ONLY V1. Its C6 ships with LILYGO's ESP-AT slave, which enumerates on the
+ * SDIO bus like ours and never answers rid_link -- and the P4 has no BOOT
+ * line to replace it, so nothing here can fix it: it needs the one-time USB-TTL
+ * flash in coproc/README.md. V2 and the AIR (C5) do not ship that way, and a
+ * silent C5 there stays "not answering". */
+
+static bool foreign_possible(void)
+{
+    fw_host_t h;
+    host_of(&h);
+    return h.board == FW_BOARD_V1;
+}
+
+#define FOREIGN_REF "cp_foreign"
+
+static bool s_foreign_alerted;   /* once per boot */
+
+/* From the worker, never the LVGL task: os_notify takes the UI lock. */
+static void foreign_alert(void)
+{
+    /* The switches stay as chosen; the apps behind them close their doors. */
+    os_radio_set_unusable(OS_RADIO_C6);
+    if (s_foreign_alerted) return;
+    s_foreign_alerted = true;
+    ESP_LOGW(TAG, "alert posted: the co-processor is not running our firmware");
+    os_notify_post_ref("updates", OS_NOTE_ALERT, U(U_FOREIGN_TITLE),
+                       U(U_FOREIGN_BODY), FOREIGN_REF);
+}
+
+static void foreign_clear(void)
+{
+    os_radio_set_unusable(0);
+    if (!nvs_flag("cp_foreign")) return;
+    nvs_set_flag("cp_foreign", false);
+    os_notify_drop_ref("updates", FOREIGN_REF);
+    ESP_LOGI(TAG, "co-processor answers with our firmware now; alert cleared");
+}
+
+/* The link is up and the chip would not say what it runs. True if that is
+ * because it runs somebody else's firmware -- recorded and announced. */
+static bool foreign_check(void)
+{
+    if (!foreign_possible()) return false;
+    char hint[64];
+    if (coproc_identify(hint, sizeof hint) != COPROC_FW_FOREIGN) return false;
+    ESP_LOGE(TAG, "the co-processor runs firmware that is not Aether's%s%s%s; "
+                  "it must be flashed once by USB-TTL (coproc/README.md)",
+             hint[0] ? " (\"" : "", hint, hint[0] ? "\")" : "");
+    nvs_set_flag("cp_foreign", true);
+    foreign_alert();
+    return true;
+}
+
 void os_update_running(os_update_running_t *out)
 {
     memset(out, 0, sizeof *out);
@@ -181,7 +240,13 @@ static bool take_link(void)
 static void give_link(void)
 {
     if (s_borrowed) { s_borrowed = false; svc_scan_link_return(); }
-    if (!svc_scan_running()) coproc_stop();
+    /* A receiver that is "running" never takes back a chip that is not ours
+     * (svc_scan's link_start refuses it), so nobody else would cut the rail. */
+    if (!svc_scan_running() || coproc_foreign()) {
+        if (coproc_foreign() && coproc_is_up())
+            ESP_LOGW(TAG, "co-processor powered off: it is not running our firmware");
+        coproc_stop();
+    }
 }
 
 static void on_progress(int pct) { s_pct = pct; }
@@ -209,10 +274,11 @@ static void read_coproc(void)
     os_update_coproc_t cp = s_cp;
     cp.pinned = nvs_flag("cp_pin");
     if (!coproc_version(v, sizeof v)) {
-        cp.state = OS_UPD_CP_ABSENT;
+        cp.state = foreign_check() ? OS_UPD_CP_FOREIGN : OS_UPD_CP_ABSENT;
         s_cp = cp;
         return;
     }
+    foreign_clear();
     char *at = strchr(v, '@');
     if (at) { *at = '\0'; snprintf(cp.slot, sizeof cp.slot, "%s", at + 1); }
     else    snprintf(cp.slot, sizeof cp.slot, "?");
@@ -440,6 +506,16 @@ static void sync_body(void)
 {
     mark_valid();
 
+    /* FROM WHAT THE LAST BOOT FOUND, before anything is powered: an alert that
+     * waited for the chip would never come in airplane mode. The check below
+     * clears it once our firmware answers. */
+    if (foreign_possible() && nvs_flag("cp_foreign")) {
+        os_update_coproc_t cp = s_cp;
+        cp.state = OS_UPD_CP_FOREIGN;
+        s_cp = cp;
+        foreign_alert();
+    }
+
     /* NOT WHILE ITS RAIL IS MEANT TO BE OFF. With every co-processor radio off
      * -- airplane mode above all -- the rail is cut, and asking the chip what it
      * runs means powering it. MEASURED on V1: every boot in airplane mode
@@ -479,6 +555,18 @@ static void sync_body(void)
     }
     /* Every way out from here gives the link back when the worker ends. */
     s_release_wanted = true;
+    if (foreign_possible() && coproc_foreign()) {
+        /* The receiver already found out, on its own power cycle: asking
+         * again would cost a second for the same answer. Checked after the
+         * borrow, which is what waits for the receiver to finish trying. */
+        nvs_set_flag("cp_foreign", true);
+        os_update_coproc_t cp = s_cp;
+        cp.state = OS_UPD_CP_FOREIGN;
+        s_cp = cp;
+        foreign_alert();
+        end(OS_UPD_IDLE, OS_UPD_E_LINK);
+        return;
+    }
     if (!coproc_is_up() && !coproc_start()) {
         ESP_LOGW(TAG, "no co-processor to sync with");
         end(OS_UPD_IDLE, OS_UPD_E_LINK);
@@ -486,10 +574,17 @@ static void sync_body(void)
     }
     char theirs[64] = {0};
     if (!coproc_version(theirs, sizeof theirs)) {
-        ESP_LOGW(TAG, "the co-processor will not say what it runs");
+        if (foreign_check()) {
+            os_update_coproc_t cp = s_cp;
+            cp.state = OS_UPD_CP_FOREIGN;
+            s_cp = cp;
+        } else {
+            ESP_LOGW(TAG, "the co-processor will not say what it runs");
+        }
         end(OS_UPD_IDLE, OS_UPD_E_LINK);
         return;
     }
+    foreign_clear();
 
     /* THE NUMBER WHEN BOTH HAVE ONE. The co-processor is versioned by hand
      * (coproc/firmware/version.txt, bumped in the commit that changes it), so

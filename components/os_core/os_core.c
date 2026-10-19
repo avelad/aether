@@ -247,7 +247,7 @@ void os_app_open(const char *id)
         svc_net_get(&net);
         if (!net.connected) return;
     }
-    if (next->needs_radio && !os_radio_any(next->needs_radio)) return;
+    if (next->needs_radio && !os_radio_usable(next->needs_radio)) return;
     if (next->needs_keyboard && !board_keyboard_present()) return;
 
     os_input_set_view(NULL);
@@ -480,6 +480,17 @@ static void gates_tick(void)
     }
     net_was = net_now;
 
+    /* A RADIO CAN GO UNUSABLE WITH ITS SWITCH STILL ON: the boot sync finding
+     * the C6 on its factory firmware, seconds after Home was drawn. */
+    static uint32_t unusable_was;
+    const uint32_t unusable_now = os_radio_unusable();
+    if (unusable_now != unusable_was) {
+        if (s_current != NULL && s_current->needs_radio &&
+            !os_radio_usable(s_current->needs_radio)) os_app_home();
+        else if (on_home) os_app_reload();
+    }
+    unusable_was = unusable_now;
+
     /* All four radios at once. Watching only Remote ID was enough while it was
      * the only one; now switching Wi-Fi on turns Remote ID off underneath, and
      * a watcher that only looked at one flag would miss the app it just
@@ -555,7 +566,7 @@ static void gates_tick(void)
             /* Home only if nothing the app accepts is left: the BLE scanner
              * survives Remote ID going off as long as Bluetooth came up. */
             if (s_current != NULL && s_current->needs_radio &&
-                !os_radio_any(s_current->needs_radio)) os_app_home();
+                !os_radio_usable(s_current->needs_radio)) os_app_home();
             else if (on_home) os_app_reload();
         }
     }

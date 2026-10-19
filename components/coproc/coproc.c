@@ -719,6 +719,59 @@ void coproc_report(void)
              log_in, log_out);
 }
 
+/* Mirrors LINK_STAGE_LINK_UP in coproc/firmware/main/link.h: the stage our
+ * firmware writes the moment its SDIO slave starts, before the host can
+ * enumerate it. */
+#define LINK_STAGE_LINK_UP 2
+
+/* Once foreign, foreign until the P4 restarts: replacing that firmware takes a
+ * USB-TTL flash, and the P4 runs its preparation image for that. */
+static bool s_foreign;
+
+bool coproc_foreign(void) { return s_foreign; }
+
+coproc_fw_t coproc_identify(char *hint, size_t cap)
+{
+    if (hint && cap) hint[0] = '\0';
+    if (!s_up || !bus_lock(500)) return COPROC_FW_UNKNOWN;
+
+    /* THE STAGE REGISTER IS OURS ALONE. Our firmware writes it before its slave
+     * can be enumerated, and a power cycle -- which coproc_start() always does
+     * -- clears it, so a chip that enumerates and leaves it at zero is not
+     * running our firmware, whatever else it is. */
+    uint8_t stage = 0;
+    const bool read = essl_read_reg(s_essl, 0, &stage, 200) == ESP_OK;
+
+    /* Whatever it pushed unasked. LILYGO's ESP-AT slave announces itself in
+     * text; kept only to name it in the log, never as the verdict. */
+    uint32_t avail = 0;
+    if (hint && cap > 1 && link_avail(&avail) && avail > 0) {
+        if (avail > 512) avail = 512;
+        uint8_t *raw = heap_caps_aligned_alloc(DMA_ALIGN, 512,
+                                               MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (raw && link_take(raw, avail)) {
+            size_t n = 0;
+            for (uint32_t i = 0; i < avail && n + 1 < cap; i++) {
+                const uint8_t c = raw[i];
+                if (c >= 0x20 && c < 0x7f) hint[n++] = (char)c;
+                else if (n > 0 && hint[n - 1] != ' ') hint[n++] = ' ';
+            }
+            while (n > 0 && hint[n - 1] == ' ') n--;
+            hint[n] = '\0';
+        }
+        free(raw);
+    }
+    bus_unlock();
+
+    ESP_LOGW(TAG, "identify: stage register %s %u, %u bytes unasked%s%s",
+             read ? "=" : "unreadable,", stage, (unsigned)avail,
+             hint && hint[0] ? ": " : "", hint ? hint : "");
+    if (!read) return COPROC_FW_UNKNOWN;
+    if (stage >= LINK_STAGE_LINK_UP) return COPROC_FW_OURS;
+    s_foreign = true;
+    return COPROC_FW_FOREIGN;
+}
+
 bool coproc_log_tail(char *out, size_t cap)
 {
     if (!s_up || !out || cap == 0) return false;

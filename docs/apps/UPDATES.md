@@ -33,6 +33,40 @@ switch. A separate "system without its co-processor" build was rejected: it
 would break the USB route, where a freshly flashed P4 is what brings the
 co-processor up to date without a USB-TTL adapter.
 
+### 1.1 A V1 whose C6 still runs the factory firmware
+
+V1 boards ship with LILYGO's ESP-AT SDIO slave on the C6
+([coproc/README.md](../../coproc/README.md)). It enumerates on the bus like
+ours and never answers `rid_link`, and the P4 has no BOOT line to replace it:
+only the one-time USB-TTL flash can. Until then Wi-Fi, Bluetooth and Remote ID
+cannot work, and that used to surface only as "not answering".
+
+When the link comes up and the version request goes unanswered,
+`coproc_identify()` reads the stage register our firmware writes before its
+slave can be enumerated (a power cycle clears it): zero means somebody else's
+firmware. The verdict is not a timeout, which a busy or crashed firmware of
+ours would also give. The sync (or the Updates app's probe) then records
+`update/cp_foreign` and posts an alert notification from Updates; the
+co-processor card shows *factory firmware* in red. The flag re-posts the alert
+at **every boot** before the chip is even powered, so airplane mode does not
+hide it, and it is cleared the first time our firmware answers.
+
+The apps that need those radios close their doors too: `os_radio_set_unusable(OS_RADIO_C6)`
+leaves the switches as chosen, but `os_radio_usable()` — which the launcher
+and `os_app_open()` ask for `needs_radio` — no longer counts them, so Remote ID,
+Bluetooth and Wi-Fi are dimmed and say why when tapped. The receiver stops
+retrying as well: measured on a factory V1 (2026-10-19), `svc_scan` power-cycled
+the C6 every 6 s for as long as it was left; now its first failure asks
+`coproc_identify()`, `coproc_foreign()` keeps it from starting again, and the
+sync cuts the rail when it hands the link back.
+
+Measured on that board: the stage register read 0 and the chip pushed nothing
+unasked; the alert is posted ~9.5 s into every boot and the C6 is powered off
+~11 s in, after one power cycle.
+
+**V1 only.** V2 and the AIR (C5) do not ship that way; a silent C5 stays
+"not answering".
+
 ## 2. A file is what its header says
 
 Names are typed by people, and all three P4 builds are called `aether.bin`, so

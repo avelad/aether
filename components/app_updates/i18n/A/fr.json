@@ -15,6 +15,7 @@
   "A_CP_CARRIED": "celui fourni avec le système",
   "A_CP_CONNECTING": "Connexion…",
   "A_CP_DIFFERENT": "différent de celui fourni avec le système",
+  "A_CP_FOREIGN": "firmware d'usine : à flasher en USB-TTL",
   "A_CP_PINNED": "choisi à la main",
   "A_DONE_CP": "Coprocesseur installé : %s",
   "A_EMPTY": "Aucune mise à jour sur la carte",

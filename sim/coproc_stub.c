@@ -18,9 +18,28 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <stdlib.h>
+
 #include "coproc.h"
 
 static bool s_up;
+
+/* AETHER_SIM_COPROC=foreign stands in for a V1 whose C6 still runs LILYGO's
+ * ESP-AT slave: the link comes up and nothing on it answers. */
+static bool foreign(void)
+{
+    const char *v = getenv("AETHER_SIM_COPROC");
+    return v && strcmp(v, "foreign") == 0;
+}
+
+coproc_fw_t coproc_identify(char *hint, size_t cap)
+{
+    if (hint && cap) snprintf(hint, cap, "%s", foreign() ? "ready" : "");
+    if (!s_up) return COPROC_FW_UNKNOWN;
+    return foreign() ? COPROC_FW_FOREIGN : COPROC_FW_OURS;
+}
+
+bool coproc_foreign(void) { return s_up && foreign(); }
 static int  s_slot = 0;
 
 bool coproc_start(void)
@@ -39,7 +58,7 @@ bool coproc_is_up(void) { return s_up; }
 
 bool coproc_version(char *out, size_t cap)
 {
-    if (!s_up || out == NULL || cap == 0) return false;
+    if (!s_up || out == NULL || cap == 0 || foreign()) return false;
     snprintf(out, cap, "sim-1a2b3c@ota_%d", s_slot);
     return true;
 }

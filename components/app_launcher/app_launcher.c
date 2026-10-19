@@ -326,7 +326,7 @@ static void drag_end(void)
         bool gated = a && ((a->needs_sd && !board_sd_mounted()) ||
             (a->needs_gps && !svc_gnss_enabled()) ||
             (a->needs_internet && !net_connected()) ||
-            (a->needs_radio && !os_radio_any(a->needs_radio)));
+            (a->needs_radio && !os_radio_usable(a->needs_radio)));
         lv_obj_set_style_opa(s_drag_cell, gated ? LV_OPA_40 : LV_OPA_COVER, LV_PART_MAIN);
         s_drag_cell = NULL;
     }
@@ -508,6 +508,16 @@ static const char *const WHY_AIR[OS_LANG_COUNT] = {
     [OS_LANG_IT] = "La modalità aereo è attiva, quindi tutti i trasmettitori sono spenti. Disattivala nel centro di controllo, o riaccendi solo la radio che ti serve: la modalità resta impostata.",
     [OS_LANG_PT] = "O modo avião está ligado, por isso todos os transmissores estão desligados. Desligue-o no centro de controlo, ou volte a ligar apenas a rádio de que precisa — o modo mantém-se.",
 };
+/* The radio is on and the co-processor behind it is not running our firmware
+ * (V1's factory ESP-AT): no switch fixes that, so none is pointed at. */
+static const char *const WHY_COPROC[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "The ESP32-C6 still runs LILYGO's factory firmware, so its radios cannot work. Flash Aether's co-processor firmware once with a USB-TTL adapter.",
+    [OS_LANG_ES] = "El ESP32-C6 sigue con el firmware de fábrica de LILYGO, así que sus radios no pueden funcionar. Graba una vez el firmware del coprocesador de Aether con un adaptador USB-TTL.",
+    [OS_LANG_FR] = "L'ESP32-C6 utilise encore le firmware d'usine de LILYGO : ses radios ne peuvent pas fonctionner. Flashez une fois le firmware coprocesseur d'Aether avec un adaptateur USB-TTL.",
+    [OS_LANG_DE] = "Der ESP32-C6 läuft noch mit der Werks-Firmware von LILYGO, seine Funkmodule können nicht arbeiten. Flashen Sie einmal die Koprozessor-Firmware von Aether per USB-TTL-Adapter.",
+    [OS_LANG_IT] = "L'ESP32-C6 usa ancora il firmware di fabbrica di LILYGO, quindi le sue radio non possono funzionare. Flasha una volta il firmware del coprocessore di Aether con un adattatore USB-TTL.",
+    [OS_LANG_PT] = "O ESP32-C6 ainda usa o firmware de fábrica da LILYGO, por isso as suas rádios não podem funcionar. Grave uma vez o firmware do coprocessador do Aether com um adaptador USB-TTL.",
+};
 static const char *const WHY_WIFI_OR_RID[OS_LANG_COUNT] = {
     [OS_LANG_EN] = "Needs either the Remote ID receiver or Wi-Fi — both list networks, and either will do. Switch one on in the control centre.",
     [OS_LANG_ES] = "Necesita el receptor Remote ID o el Wi-Fi: ambos listan redes y cualquiera vale. Enciende uno en el centro de control.",
@@ -553,6 +563,8 @@ static void why_show(const os_app_t *a)
           a->needs_sd  && !board_sd_mounted()          ? WHY_SD
         : a->needs_gps && !svc_gnss_enabled()          ? WHY_GPS
         : a->needs_internet && !net_connected()         ? WHY_INTERNET
+        : a->needs_radio && os_radio_any(a->needs_radio) &&
+          !os_radio_usable(a->needs_radio)             ? WHY_COPROC
         : os_airplane()                                ? WHY_AIR
         : a->needs_radio == (OS_RADIO_RID | OS_RADIO_WIFI) ? WHY_WIFI_OR_RID
         : a->needs_radio == (OS_RADIO_RID | OS_RADIO_BT)   ? WHY_BT_OR_RID
@@ -716,7 +728,7 @@ static void build_home(lv_obj_t *root)
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
                      (a->needs_gps && !svc_gnss_enabled()) ||
                      (a->needs_internet && !net_connected()) ||
-                     (a->needs_radio && !os_radio_any(a->needs_radio));
+                     (a->needs_radio && !os_radio_usable(a->needs_radio));
         if (gated) {
             lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);
             /* Still tappable — it explains itself instead of opening. */

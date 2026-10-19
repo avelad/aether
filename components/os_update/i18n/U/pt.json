@@ -3,6 +3,8 @@
   "U_CP_TITLE": "A instalar o coprocessador",
   "U_CP_WARN": "Não retires a alimentação nem desligues o dispositivo. Se for interrompido, o coprocessador mantém o firmware que tinha e a instalação tem de recomeçar.",
   "U_DEC": ",",
+  "U_FOREIGN_BODY": "O ESP32-C6 ainda usa o firmware de fábrica da LILYGO, por isso Wi-Fi, Bluetooth e Remote ID não funcionam. O dispositivo não o consegue substituir sozinho: grave-o uma vez com um adaptador USB-TTL.",
+  "U_FOREIGN_TITLE": "Coprocessador sem firmware Aether",
   "U_RESTARTING": "A reiniciar…",
   "U_STEP_1": "1 de 2",
   "U_STEP_2": "2 de 2",

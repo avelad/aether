@@ -15,6 +15,7 @@
   "A_CP_CARRIED": "der vom System mitgebrachte",
   "A_CP_CONNECTING": "Verbinde…",
   "A_CP_DIFFERENT": "nicht der vom System mitgebrachte",
+  "A_CP_FOREIGN": "Werks-Firmware: per USB-TTL flashen",
   "A_CP_PINNED": "von Hand gewählt",
   "A_DONE_CP": "Coprozessor installiert: %s",
   "A_EMPTY": "Keine Updates auf der Karte",

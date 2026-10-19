@@ -220,6 +220,7 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 | Co-processor firmware | ✅ | One tree for C6 and C5: link, OTA receiver, mode negotiation, BLE observer, Wi-Fi capture |
 | P4 ↔ co-processor link | ✅ | COBS + CRC16 over SDIO, both ways, beside the microSD. 1,536-byte frames: 700 KB/s down, 898 KB/s up |
 | Co-processor self-update | ✅ | P4 compares image SHA at boot and pushes over the link (965 KB in 1.9 s), under the `os_busy` curtain |
+| Factory C6 detection (V1) | ✅ | A C6 still on LILYGO's ESP-AT is recognised by its stage register, alerted at every boot, its apps dimmed and its rail cut; measured on a factory V1 2026-10-19 ([UPDATES §1.1](apps/UPDATES.md)) |
 | Mode negotiation | ✅ | Radio state set at runtime; no reboot and no strapping pin |
 | Shared 2.4 GHz front end | ✅ | BLE and Wi-Fi capture take turns (6 s / 4 s), only for the ears the P4 wants; measured 19–20 networks and 43 BLE devices alive with an aircraft tracked |
 | Remote ID (`app_remoteid`, `rid_table`, `odid`) | ✅ | **Verified on the board against a transmitter cycling BT4, BT5 Long Range, Wi-Fi Beacon and Wi-Fi NAN.** List, live detail, map overlay, new-aircraft notification |

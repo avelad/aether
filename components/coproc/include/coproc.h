@@ -37,6 +37,26 @@ bool coproc_is_up(void);
 /* The firmware string the co-processor reports. False if it does not answer. */
 bool coproc_version(char *out, size_t cap);
 
+/* WHOSE FIRMWARE ANSWERED THE BUS, for a link that came up and then would not
+ * answer a request. LILYGO ships the co-processor with an ESP-AT SDIO slave
+ * (coproc/README.md): it enumerates like ours and never speaks rid_link, and
+ * the P4 cannot replace it -- only a USB-TTL adapter can. Decided on the stage
+ * register our firmware writes before its slave is up (zero means not ours),
+ * not on a timeout, which a busy or crashed firmware of ours would also give.
+ * `hint`, if given, gets whatever text the chip pushed unasked -- for the log.
+ * Needs the link up and the caller holding it, like every request. */
+typedef enum {
+    COPROC_FW_UNKNOWN = 0,   /* no link, or the register could not be read */
+    COPROC_FW_OURS,
+    COPROC_FW_FOREIGN,
+} coproc_fw_t;
+coproc_fw_t coproc_identify(char *hint, size_t cap);
+
+/* coproc_identify() has said FOREIGN since this boot. Every request to that
+ * chip would time out, and every retry costs a power cycle -- MEASURED on a
+ * factory V1: svc_scan cycled the C6 every 6 s for as long as it was left. */
+bool coproc_foreign(void);
+
 /* Logs how far the co-processor's firmware got, read from registers rather
  * than from the packet path -- it has no console, because its SDIO slave holds
  * UART0's pins. */

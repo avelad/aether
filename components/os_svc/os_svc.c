@@ -62,6 +62,12 @@ bool os_radio_any(uint32_t mask)
     return false;
 }
 
+static volatile uint32_t s_unusable;
+
+void     os_radio_set_unusable(uint32_t mask) { s_unusable = mask; }
+uint32_t os_radio_unusable(void) { return s_unusable; }
+bool     os_radio_usable(uint32_t mask) { return os_radio_any(mask & ~s_unusable); }
+
 /* THE ONE PLACE THAT TOUCHES THE RAILS.
  *
  * Everything above this line is a preference in NVS; this is what makes the

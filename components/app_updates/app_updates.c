@@ -238,6 +238,13 @@ static void cp_render(void)
             dot = C_AMBER;
         }
         break;
+    case OS_UPD_CP_FOREIGN:
+        /* Nothing on the card can fix this one: the P4 cannot reach the C6's
+         * boot strap, so it is said in red rather than offered as an install. */
+        lv_label_set_text(s_cp_val, "-");
+        snprintf(line, sizeof line, "%s  \xC2\xB7  %s", chip, T(A_CP_FOREIGN));
+        dot = C_RED;
+        break;
     case OS_UPD_CP_ABSENT:
         lv_label_set_text(s_cp_val, "-");
         snprintf(line, sizeof line, "%s  \xC2\xB7  %s", chip, T(A_CP_ABSENT));

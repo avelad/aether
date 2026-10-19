@@ -72,6 +72,10 @@ typedef enum {
     OS_UPD_CP_CONNECTING,
     OS_UPD_CP_READY,
     OS_UPD_CP_ABSENT,
+    /* V1 only: the C6 enumerates and never answers, and the stage register
+     * says it is not our firmware -- LILYGO's ESP-AT slave, as shipped. The P4
+     * cannot replace it; coproc/README.md is the one-time USB-TTL flash. */
+    OS_UPD_CP_FOREIGN,
 } os_update_cp_state_t;
 
 typedef struct {

@@ -94,6 +94,16 @@ void os_radio_set(os_radio_t r, bool on);
  * station scan, so either will do. */
 bool os_radio_any(uint32_t mask);
 
+/* RADIOS THAT ARE ON AND STILL CANNOT WORK. A V1 whose C6 runs LILYGO's factory
+ * firmware has its three co-processor radios switched on and nothing behind
+ * them (os_update finds out and sets OS_RADIO_C6 here). The switches keep
+ * meaning what the person chose; an app that needs one of these asks
+ * os_radio_usable(), which is os_radio_any() minus this mask, and the launcher
+ * dims it with the reason. */
+void     os_radio_set_unusable(uint32_t mask);
+uint32_t os_radio_unusable(void);
+bool     os_radio_usable(uint32_t mask);
+
 /* Airplane mode: every transmitter off — the whole C6 and LoRa. GNSS and
  * Ethernet are untouched because neither emits. Setting it off does NOT restore
  * what was on before; that is deliberate, so leaving airplane mode cannot

@@ -401,6 +401,10 @@ static void link_task(void *arg)
         }
     } else {
         ESP_LOGE("svc_scan", "the co-processor would not start listening");
+        /* Asked while the bus is still up: a chip that is not running our
+         * firmware stops link_start() from power-cycling it again. */
+        if (coproc_is_up() && coproc_identify(NULL, 0) == COPROC_FW_FOREIGN)
+            ESP_LOGE("svc_scan", "not our firmware on the co-processor; receiver stays off");
         s_source = SCAN_SOURCE_NONE;
     }
     /* Not when yielding: the borrower is about to use this link, and pulling
@@ -511,6 +515,7 @@ static void link_start(void)
      * so the receiver comes back within a second either way. */
     s_link_stop = false;
     if (s_link_task) { coproc_on_observation(on_observation); return; }
+    if (coproc_foreign()) return;      /* nothing on it will ever answer */
     if (!s_ring) {
         s_ring = heap_caps_malloc(sizeof(*s_ring) * OBS_RING, MALLOC_CAP_SPIRAM);
         if (!s_ring) return;

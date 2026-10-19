@@ -15,6 +15,7 @@
   "A_CP_CARRIED": "the one the system carries",
   "A_CP_CONNECTING": "Connecting…",
   "A_CP_DIFFERENT": "not the one the system carries",
+  "A_CP_FOREIGN": "factory firmware: flash it by USB-TTL",
   "A_CP_PINNED": "chosen by hand",
   "A_DONE_CP": "Co-processor installed: %s",
   "A_EMPTY": "No updates on the card",
