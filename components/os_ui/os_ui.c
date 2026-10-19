@@ -7,7 +7,6 @@
 #include "board.h"
 
 #include "esp_heap_caps.h"
-#include "esp_lcd_mipi_dsi.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -236,13 +235,9 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
     }
 }
 
-static bool dpi_trans_done(esp_lcd_panel_handle_t panel,
-                           esp_lcd_dpi_panel_event_data_t *edata, void *ctx)
+static void flush_done(void *ctx)
 {
-    (void)panel;
-    (void)edata;
     lv_display_flush_ready((lv_display_t *)ctx);
-    return false;
 }
 
 /* The furthest the finger has been from where it went down, squared, for the
@@ -462,21 +457,13 @@ esp_err_t os_ui_init(void)
     lv_indev_set_display(indev, s_display);
 
 
-    esp_lcd_panel_handle_t panel = board_display_panel();
-    if (panel != NULL) {
-        esp_lcd_dpi_panel_event_callbacks_t cbs = {
-            .on_color_trans_done = dpi_trans_done,
-        };
-        /* This return used to be dropped. It is the only thing that calls
-         * lv_display_flush_ready on the normal path, so a failure here is a
-         * screen that freezes after one frame with nothing said about why. */
-        esp_err_t rc = esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, s_display);
-        if (rc != ESP_OK) {
-            ESP_LOGE(TAG, "DPI callbacks: %s — flushes will never complete",
-                     esp_err_to_name(rc));
-        }
-    } else {
-        ESP_LOGE(TAG, "no DPI panel handle — flush completion cannot be signalled");
+    /* This return used to be dropped. It is the only thing that calls
+     * lv_display_flush_ready on the normal path, so a failure here is a
+     * screen that freezes after one frame with nothing said about why. The
+     * board owns the registration because it re-creates the DPI panel when
+     * the screen wakes (board_screen_off). */
+    if (!board_display_set_flush_done_cb(flush_done, s_display)) {
+        ESP_LOGE(TAG, "DPI callbacks failed — flushes will never complete");
     }
 
     lv_tick_set_cb(tick_get_ms);

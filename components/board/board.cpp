@@ -32,6 +32,7 @@ extern "C" {
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
+#include "esp_lcd_mipi_dsi.h"
 #include "esp_memory_utils.h"
 #include "esp_vfs_fat.h"
 #include "driver/gpio.h"
@@ -468,6 +469,10 @@ extern "C" const board_info_t *board_info(void)
     return &s_info;
 }
 
+/* See board_screen_off(): the stream is deleted while the panel sleeps. */
+static volatile bool s_flush_busy;   /* a DPI copy is in flight */
+static bool s_stream_down;           /* DPI panel and DSI bus deleted */
+
 extern "C" esp_lcd_panel_handle_t board_display_panel(void)
 {
     auto &d = Driver::GetInstance();
@@ -479,6 +484,8 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
 {
     if (percent > 100) percent = 100;
     auto &d = Driver::GetInstance();
+    /* No DSI link to send the command over; os_power sets it again on wake. */
+    if (s_stream_down) return ESP_ERR_INVALID_STATE;
 
 #if BOARD_HAS_PANEL_CHOICE
     if (d.screen_type() !=
@@ -1353,10 +1360,21 @@ extern "C" bool board_screen_ready(void)
     return Driver::GetInstance().IsScreenReady();
 }
 
+static bool screen_flush(Driver &d, int x1, int y1, int x2, int y2, const void *px);
+
 extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
 {
-    auto &d = Driver::GetInstance();
+    /* Nothing to copy into while the stream is down: LVGL is told the frame is
+     * done, and the wake redraws the whole screen anyway. */
+    if (s_stream_down) return false;
+    s_flush_busy = true;   /* before, or a fast completion could be overwritten */
+    const bool started = screen_flush(Driver::GetInstance(), x1, y1, x2, y2, px);
+    if (!started) s_flush_busy = false;
+    return started;
+}
 
+static bool screen_flush(Driver &d, int x1, int y1, int x2, int y2, const void *px)
+{
     /* THE PANEL'S EDGE IS NOT A SUGGESTION. esp_lcd_panel_draw_bitmap copies
      * (x2 - x1) pixels into frame-buffer lines that are screen_w wide and does
      * not check, so an area past the edge writes past the buffer. That is
@@ -1418,8 +1436,128 @@ extern "C" bool board_touch_read(int *x, int *y)
     return read_touch_point(d.chip().hi8561_touch.get(), x, y);
 }
 
+/* ---- the video stream, stopped while the panel sleeps ----------------------
+ *
+ * A SLEEPING PANEL STILL HAD THE P4 SENDING IT 60 FRAMES A SECOND. Screen-off
+ * only put the panel to sleep, so the DPI DMA kept reading the 1.4 MB frame
+ * buffer out of PSRAM and the DSI PHY kept clocking for nobody.
+ *
+ * (Deleting the DPI panel also drops its ESP_PM_CPU_FREQ_MAX lock, which is
+ * what frequency scaling would need. That was tried and reverted: on IDF
+ * 5.5.5 with 200 MHz PSRAM every switch below 200 MHz retunes the MSPI, and
+ * it deadlocked in esp_ipc_isr_release_other_cpu within minutes even at a
+ * 180 MHz floor -- HARDWARE §6.1.)
+ *
+ * So the P4's side goes and the panel's stays. SLPIN first, then the DPI panel
+ * and the DSI bus are deleted; the panel keeps its registers (no reset line is
+ * touched), so waking is the boot order again without the init sequence: bus
+ * and DPI back, stream started, a frame drawn, then SLPOUT and DISPON with the
+ * video live (board_init's WAKE THE PANEL AFTER THE VIDEO STREAM IS LIVE).
+ *
+ * THE FRAME BUFFER IS RESERVED WHILE IT IS GONE. Deleting the DPI panel frees
+ * its 1.4 MB buffer in PSRAM, and a heap that hands that block to somebody
+ * else while the screen is dark is a device that cannot light its screen
+ * again. A placeholder of the same size is taken the moment it is freed and
+ * given back just before the panel asks for it.
+ *
+ * Verified on V1's RM69A10 AMOLED only. The HI8561 TFT keeps today's
+ * behaviour (stream running, panel asleep) until it is tried on hardware. */
+typedef void (*flush_done_fn)(void *ctx);
+static flush_done_fn s_flush_done;
+static void *s_flush_done_ctx;
+static void *s_fb_hold;              /* PSRAM kept for the frame buffer */
+static size_t s_fb_bytes;
+
+static bool dpi_trans_done(esp_lcd_panel_handle_t panel,
+                           esp_lcd_dpi_panel_event_data_t *edata, void *ctx)
+{
+    (void)panel; (void)edata; (void)ctx;
+    s_flush_busy = false;
+    if (s_flush_done) s_flush_done(s_flush_done_ctx);
+    return false;
+}
+
+static bool register_flush_done(void)
+{
+    esp_lcd_panel_handle_t panel = board_display_panel();
+    if (panel == nullptr) return false;
+    esp_lcd_dpi_panel_event_callbacks_t cbs = {};
+    cbs.on_color_trans_done = dpi_trans_done;
+    return esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, nullptr) == ESP_OK;
+}
+
+extern "C" bool board_display_set_flush_done_cb(void (*cb)(void *ctx), void *ctx)
+{
+    s_flush_done = cb;
+    s_flush_done_ctx = ctx;
+    return register_flush_done();
+}
+
+static bool stream_teardown_supported(Driver &d)
+{
+#if BOARD_HAS_PANEL_CHOICE
+    return !panel_is_hi8561(d);
+#else
+    (void)d;
+    return false;
+#endif
+}
+
+static void stream_stop(Driver &d)
+{
+    auto mipi = d.bus().screen_mipi_bus;
+    if (s_stream_down || !mipi || !stream_teardown_supported(d)) return;
+
+    /* The last flush may still be copying into the frame buffer; deleting the
+     * panel under it would leave LVGL waiting for a completion that never
+     * comes. A full-screen copy is a few milliseconds. */
+    for (int i = 0; s_flush_busy && i < 100; i++) vTaskDelay(pdMS_TO_TICKS(1));
+    if (s_flush_busy) {
+        ESP_LOGW(TAG, "stream kept: a flush never completed");
+        return;
+    }
+
+    const auto &si = d.screen_info();
+    s_fb_bytes = (size_t)si.width * si.height * si.bits_per_pixel / 8;
+    if (!mipi->Deinit()) {
+        ESP_LOGE(TAG, "DSI teardown failed; stream state unknown");
+    }
+    s_stream_down = true;
+    s_fb_hold = heap_caps_malloc(s_fb_bytes, MALLOC_CAP_SPIRAM);
+    if (s_fb_hold == nullptr) {
+        ESP_LOGW(TAG, "frame buffer not reserved (%u bytes)", (unsigned)s_fb_bytes);
+    }
+}
+
+extern "C" bool board_display_resume(void)
+{
+    if (!s_stream_down) return false;
+    auto &d = Driver::GetInstance();
+    auto mipi = d.bus().screen_mipi_bus;
+    heap_caps_free(s_fb_hold);
+    s_fb_hold = nullptr;
+
+    const int64_t t0 = esp_timer_get_time();
+    const auto &si = d.screen_info();
+    bool ok = mipi && mipi->Init(si.mipi_dsi_dpi_clk_mhz, si.lane_bit_rate_mbps) &&
+              mipi->StartTransmit();
+    if (ok) ok = register_flush_done();
+    if (!ok) {
+        ESP_LOGE(TAG, "DSI stream would not come back");
+        return false;
+    }
+    s_stream_down = false;
+    ESP_LOGI(TAG, "DSI stream back in %lld ms",
+             (long long)((esp_timer_get_time() - t0) / 1000));
+    return true;
+}
+
 extern "C" void board_screen_off(bool off)
 {
+    auto &d = Driver::GetInstance();
+    if (off && s_stream_down) return;   /* already dark, and no link to say so */
+    if (!off) board_display_resume();   /* idempotent; os_power calls it first */
+
     /* DISPON ALONE DOES NOT BRING THIS PANEL BACK — the same lesson as the
      * black screen at boot, in the other direction. SetScreenOff() sends only
      * DISPOFF/DISPON, so the screen-off timeout blanked the display and waking
@@ -1427,7 +1565,9 @@ extern "C" void board_screen_off(bool off)
      * composite the driver already has and the one LILYGO's application uses
      * for its own screen on and off. Sleeping the panel is also the deeper
      * saving of the two, which is what a screen-off timeout is for. */
-    Driver::GetInstance().SetScreenSleep(off);
+    d.SetScreenSleep(off);
+
+    if (off) stream_stop(d);
 }
 
 /* ---- motion: one frame for three sensors ----------------------------------

@@ -85,8 +85,21 @@ esp_lcd_panel_handle_t board_display_panel(void);
 esp_err_t board_set_brightness(uint8_t percent);
 
 /* Turn the display off (pixels off, low power) or back on. Touch still works,
- * so a tap can wake it (os_power drives this). */
+ * so a tap can wake it (os_power drives this).
+ *
+ * Off also stops the P4's video stream where the panel allows it (the DPI
+ * panel and DSI bus are deleted, which releases their PM locks); flushes are
+ * then refused and the frame buffer's contents are gone. */
 void board_screen_off(bool off);
+
+/* Bring the video stream back after board_screen_off(true) stopped it, with
+ * the panel still asleep, so a full frame can be drawn before it is lit.
+ * True if the stream was down and is back: the caller must redraw everything. */
+bool board_display_resume(void);
+
+/* Called (from an ISR) when a flush handed to board_screen_flush() has been
+ * copied into the frame buffer. Kept across stream restarts. */
+bool board_display_set_flush_done_cb(void (*cb)(void *ctx), void *ctx);
 
 /* V2/AIR front LED. Callers must be compiled out on V1 (no implementation).
  * Writes are synchronous; use the notification worker, never an LVGL timer.

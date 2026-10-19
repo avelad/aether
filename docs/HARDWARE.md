@@ -1070,10 +1070,9 @@ window was 1–3 mA). Pack ~3.85 V, brightness 100 %, the lock screen showing.
 What it says:
 
 - **The floor is 164 mA with the screen dark and every radio off** — about 6 h
-  on the 1000 mAh pack. Most likely the P4 itself: the DPI panel holds a max-CPU
-  PM lock while it exists and screen-off only blanks it. That attribution is
-  inferred, not isolated; tearing the panel down at screen-off is the
-  experiment that would show it.
+  on the 1000 mAh pack. Part of it was the video stream: screen-off only put
+  the panel to sleep, and the P4 went on sending it 60 frames a second (see
+  *Stopping the stream* below, 2026-10-19).
 - **The co-processor costs ~80–95 mA whatever it listens with**: one radio
   receiving is the cost, so BLE alone is nearly as dear as Remote ID's two ears.
   Its rail off (airplane, or no C6 toggle) is the saving.
@@ -1092,6 +1091,48 @@ the pack carried under 40 mA for more than 5 s below 95 %, which is what
 
 Not measured: Wi-Fi associated (the saved network was out of range, `NO_AP_FOUND`),
 Ethernet with a link (no cable), brightness levels, GNSS, and the USB side.
+
+**Stopping the stream, and why the CPU clock stays at 360 MHz (V1, 2026-10-19).**
+Screen-off now deletes the DPI panel and the DSI bus once the panel is in
+SLPIN, and rebuilds them on wake (8–9 ms, measured) before the lock screen is
+drawn; the panel keeps its registers, so no init sequence is replayed. Same
+method as above (probe on battery, USB unplugged, 15 s settle, 30 samples),
+the two states alternated twice in one run, mesh receiving, brightness as the
+user left it:
+
+| State | mA |
+|---|---:|
+| Screen on (lock screen) | 157 |
+| Screen off, stream running under a sleeping panel (before) | 142, 135 |
+| Screen off, stream stopped (now) | 119, 118 |
+| Screen on again after the wake | 157 |
+
+About **17 mA, 13 %** of the screen-off draw. The first "before" window
+spread 118–173 mA; the second (134–139) is the clean one. The draw after the
+wake matching the first screen-on window is the evidence the panel really
+lights again. Verified on the RM69A10 AMOLED only; the HI8561 TFT (and so
+AIR) keeps the stream running until it is tried.
+
+**Frequency scaling was tried and reverted.** With the DPI panel gone its
+`ESP_PM_CPU_FREQ_MAX` lock goes too, so `CONFIG_PM_ENABLE` with a lower floor
+could take hold — and it hung the board. Below the PSRAM's 200 MHz, IDF 5.5.5
+retunes the MSPI to 20 MHz on every switch (`clk_utils.c`,
+`mspi_timing_change_speed_mode_cache_safe`: stall the other core, freeze the
+cache), and drivers switch the clock every time they take and drop their own
+locks. Within seconds to minutes a switch deadlocked: an interrupt-watchdog
+panic in `esp_ipc_isr_release_other_cpu` under `do_switch`, or a hardware
+watchdog reset (`HP_SYS_HP_WDT_RESET`) with no panic at all. It happened with
+a 180 MHz floor as well as 90 and 40, so on this board there is no lower
+frequency that avoids the retune. Measured before it failed, with the stream
+stopped: 143 mA at a held 360 MHz in that run's radio state (no clean
+lower-clock figure survived).
+
+**A side effect of the battery switch:** with the switch on, an EN reset over
+the CH343 brought the P4 up in download mode (`boot:0x307`) every time, from
+`idf.py monitor`, esptool and a hand-driven RTS pulse alike; a cold boot (USB
+out, switch off, USB in) booted normally. Unconfirmed guess: the strapping
+pin GPIO 35 is also RMII TXD1, and the Ethernet PHY stays powered across an
+EN reset.
 4. **AMOLED sleep versus blank** (§3).
 5. **microSD removal detection** with a card pulled mid-write (§5b).
 6. §5's list from LILYGO's application, in order: power-off charging first.

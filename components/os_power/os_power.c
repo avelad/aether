@@ -127,6 +127,12 @@ static void set_screen(bool on)
     os_ui_gate_input(!on);
 
     if (on) {
+        /* THE STREAM FIRST: screen-off deleted it, and the frame buffer it
+         * comes back with holds nothing we drew. Everything is redrawn into
+         * it before the panel is lit below. */
+        if (board_display_resume()) {
+            lv_obj_invalidate(lv_display_get_screen_active(os_ui_display()));
+        }
         /* LOCK FIRST, DRAW, THEN LIGHT THE PANEL -- BUT NOT WITH lv_refr_now().
          *
          * Turning the display on before the lock screen exists showed whatever
@@ -314,12 +320,14 @@ void os_power_wake_unlock(void)
 
 void os_power_wake(void)
 {
+    /* Under the UI lock: waking re-creates the display stream LVGL flushes
+     * into, and an alarm or a notification wakes from its own task. */
+    os_ui_lock();
     if (!s_screen_on) set_screen(true);
     /* THE SECOND HALF OF WHAT THE HEADER PROMISES: "force the screen on and
      * reset the idle timer". It only ever did the first, so anything that woke
      * the device without a finger -- an alarm, a notification -- got a screen
      * that was already past its timeout and went dark at the next poll. */
-    os_ui_lock();
     lv_display_trigger_activity(os_ui_display());
     os_ui_unlock();
 }

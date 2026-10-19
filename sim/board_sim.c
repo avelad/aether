@@ -172,6 +172,8 @@ void os_ui_sim_set_blank(bool blank);
  * timeout could be "working" with nothing to see -- and screen off is the one
  * behaviour on this device that cannot be checked by reading the code. */
 void board_screen_off(bool off) { os_ui_sim_set_blank(off); }
+bool board_display_resume(void) { return false; }
+bool board_display_set_flush_done_cb(void (*cb)(void *ctx), void *ctx) { (void)cb; (void)ctx; return true; }
 int  board_screen_bpp(void) { return 16; }
 bool board_screen_ready(void) { return true; }
 bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)

@@ -353,10 +353,14 @@ arrived and runs continuously; what remains is the measured, long-duration part.
 ### 7.3 Remaining checks
 
 - [x] **Power budget, battery side** (2026-10-01, HARDWARE §6.1): screen-off floor
-      164 mA (most likely the P4 held at max CPU by the DPI panel's PM lock; not isolated), screen ≈ +200 mA,
+      164 mA, screen ≈ +200 mA,
       co-processor ≈ +80–95 mA with any ear, LoRa RX +5 mA; Remote ID + Meshtastic
       with the screen off ≈ 3.9 h. Owed: Wi-Fi associated, Ethernet with a link,
       brightness levels, the USB side.
+- [x] **Screen-off stops the DSI stream** (2026-10-19, HARDWARE §6.1): 135 →
+      118 mA screen off on V1's AMOLED, 8–9 ms to rebuild on wake. CPU
+      frequency scaling deadlocks in IDF 5.5.5's PSRAM retune and stays off.
+      Owed: the HI8561 TFT path (V1 TFT, V2, AIR).
 - [ ] **Soak run.** Multi-hour run with Remote ID, Meshtastic and the scanners
       on; heap minimum, task stacks, no watchdog. **First pass, 95 min on V1
       (2026-10-05)**, Remote ID + Meshtastic (scanners fed by the sniffer;
