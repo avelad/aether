@@ -347,7 +347,7 @@ bool board_lora_supports_region(uint8_t region_code)
     if (region_code == 13)
         return kind == BOARD_LORA_LR2021 &&
                (INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2 ||
-                (INFO.target == BOARD_TARGET_T_DISPLAY_P4 && board_lora_antenna() == BOARD_ANT_EXTERNAL));
+                INFO.target == BOARD_TARGET_T_DISPLAY_P4);
     if (region_code == 2) return kind == BOARD_LORA_LR2021 || kind == BOARD_LORA_SX1262;
     if (region_code == 29) return kind == BOARD_LORA_LR2021 || kind == BOARD_LORA_SX1262;
     if (region_code == 3 || region_code == 32) return kind != BOARD_LORA_NONE;
@@ -366,7 +366,7 @@ bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwidth_hz)
     const uint64_t high = (uint64_t)freq_hz + (bandwidth_hz - bandwidth_hz / 2u);
     if (freq_hz >= 2400000000u)
         return board_lora_kind() == BOARD_LORA_LR2021 &&
-               ((INFO.target == BOARD_TARGET_T_DISPLAY_P4 && board_lora_antenna() == BOARD_ANT_EXTERNAL) ||
+               (INFO.target == BOARD_TARGET_T_DISPLAY_P4 ||
                 INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2) &&
                low >= 2400000000u && high <= 2483500000u;
     if (freq_hz >= 430000000u && freq_hz <= 440000000u)

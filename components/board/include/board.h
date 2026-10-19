@@ -1025,8 +1025,9 @@ board_lora_kind_t board_lora_kind(void);
  * EU_433 and EU_868 remain user-selectable on SX1262 and LR2021; chip detection
  * cannot identify the fitted sub-GHz RF module or antenna. The user is
  * responsible for choosing a supported band. V1 LR2021 shares its sub-GHz / 2.4
- * GHz RF path and requires external MMCX1 for 2.4 GHz. V2 LR2021 uses dedicated
- * MMCX2 for 2.4 GHz. AIR/LR1121 retains its existing sub-GHz range and is not
+ * GHz RF path and its internal/MMCX1 switch: 2.4 GHz is offered on either
+ * antenna, capped at 5 dBm, and the internal one may be tuned for sub-GHz only.
+ * V2 LR2021 uses dedicated MMCX2 for 2.4 GHz. AIR/LR1121 retains its existing sub-GHz range and is not
  * extended to 2.4 GHz by analogy. */
 void              board_lora_stop(void);
 

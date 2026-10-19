@@ -858,19 +858,14 @@ static void run_mesh_config_test(void)
              profile_dd && !strcmp(selected_profile, expected_profile));
         step("settings explains that band choice depends on the device", find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RF_NOTE]) != NULL);
         step("power shows the board's conducted limit", find_by_text(lv_screen_active(), "22 dBm") != NULL);
-        step("2.4 GHz antenna guidance follows LR2021 hardware",
-             (find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ANT_24_NOTE]) != NULL) ==
-                 (board_lora_kind() == BOARD_LORA_LR2021));
         lv_obj_t *region_dd = mesh_ui_dropdown(lv_screen_active());
         const bool lr2021 = board_lora_kind() == BOARD_LORA_LR2021;
         const bool has_ant_selector =
             find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ANT_EXT]) != NULL;
-        if (lr2021 && has_ant_selector && !board_lora_supports_region(13)) {
+        if (lr2021 && has_ant_selector && board_lora_antenna() == BOARD_ANT_INTERNAL) {
             const char *before = region_dd ? lv_dropdown_get_options(region_dd) : "";
-            const bool hidden_on_internal = before && !strstr(before, "LORA_24");
-            const bool selected_external = mesh_ui_click(D_STR[lang][D_MESH_ANT_EXT]);
-            step("V1 LR2021 requires its external antenna path for 2.4 GHz",
-                 hidden_on_internal && selected_external && board_lora_supports_region(13));
+            step("V1 LR2021 offers 2.4 GHz on its internal antenna too",
+                 before && strstr(before, "LORA_24") && board_lora_supports_region(13));
         }
         char selected_region[32] = {0};
         if (region_dd) lv_dropdown_get_selected_str(region_dd, selected_region, sizeof selected_region);

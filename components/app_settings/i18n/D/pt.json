@@ -90,7 +90,6 @@
   "D_MESH_ALERTS": "Avisos de mensagens",
   "D_MESH_ALERT_DIRECT": "Mensagens diretas",
   "D_MESH_ANT": "Antena",
-  "D_MESH_ANT_24_NOTE": "2,4 GHz requer uma antena externa adequada.",
   "D_MESH_ANT_EXT": "Externa (MMCX)",
   "D_MESH_ANT_INT": "Interna",
   "D_MESH_ANT_NOTE": "Que antena o rádio LoRa usa. A da placa está sempre ligada e é escolhida de novo em cada arranque, porque transmitir com o conector vazio danifica o amplificador: por isso «Externa» vale só para esta sessão e nunca é recordada. Medido neste dispositivo: a externa ouviu um nó 4 dB mais forte.",

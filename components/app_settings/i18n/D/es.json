@@ -90,7 +90,6 @@
   "D_MESH_ALERTS": "Avisos de mensajes",
   "D_MESH_ALERT_DIRECT": "Mensajes directos",
   "D_MESH_ANT": "Antena",
-  "D_MESH_ANT_24_NOTE": "2,4 GHz requiere una antena externa adecuada.",
   "D_MESH_ANT_EXT": "Externa (MMCX)",
   "D_MESH_ANT_INT": "Interna",
   "D_MESH_ANT_NOTE": "Selecciona la antena conectada.",

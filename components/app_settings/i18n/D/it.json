@@ -90,7 +90,6 @@
   "D_MESH_ALERTS": "Avvisi dei messaggi",
   "D_MESH_ALERT_DIRECT": "Messaggi diretti",
   "D_MESH_ANT": "Antenna",
-  "D_MESH_ANT_24_NOTE": "Il 2,4 GHz richiede un’antenna esterna adatta.",
   "D_MESH_ANT_EXT": "Esterna (MMCX)",
   "D_MESH_ANT_INT": "Interna",
   "D_MESH_ANT_NOTE": "Quale antenna usa la radio LoRa. Quella integrata è sempre collegata e viene riselezionata a ogni avvio, perché trasmettere su un connettore vuoto danneggia l'amplificatore: «Esterna» vale solo per questa sessione e non viene mai ricordata. Misurato su questo dispositivo: l'antenna esterna ha sentito un nodo 4 dB più forte.",

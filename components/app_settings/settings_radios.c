@@ -1534,8 +1534,6 @@ void settings_mesh_detail(lv_obj_t *root)
     s_mesh_profile_dd = settings_dropdown(pr, 250);
     lv_obj_add_event_cb(s_mesh_profile_dd, mesh_profile_cb, LV_EVENT_VALUE_CHANGED, NULL);
     mesh_radio_refresh_options();
-    if (board_lora_kind() == BOARD_LORA_LR2021)
-        radio_note(c, settings_d(D_MESH_ANT_24_NOTE));
 
     s_mesh_params = lv_label_create(c);
     lv_obj_set_style_text_color(s_mesh_params, lv_color_hex(0x6e7681), 0);

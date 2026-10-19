@@ -73,11 +73,15 @@ dual-band. SX1262 image calibration follows the selected band (430–440 MHz or
 863–870 MHz).
 
 On V1, LILYGO confirms that the LR2021 shares its RF interface between
-sub-GHz and 2.4 GHz. The external 2.4 GHz path is MMCX1 through the SKY13453;
-VCTL high selects the internal path and low the external path. Since the
-internal antenna depends on the purchased variant, Aether requires the external
-path for 2.4 GHz and says “2.4 GHz requires a suitable external antenna.” V2
-LR2021 variants use MMCX1 for sub-GHz and a dedicated MMCX2 path for 2.4 GHz.
+sub-GHz and 2.4 GHz, and that the SKY13453 internal/external switch applies
+to both (VCTL high internal, low MMCX1) — it does not restrict 2.4 GHz to
+either ([T-Display-P4#33](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/33)).
+Since 2026-10-19 Aether offers `LORA_24` on V1 with either antenna; the
+protection that matters is the 5 dBm HF cap, applied by frequency. The internal
+antenna is the one fitted for the purchased sub-GHz variant, so it may be poorly
+matched at 2.4 GHz — a range limit, not a safety one. Settings shows no 2.4 GHz
+antenna note. V2 LR2021 variants use MMCX1 for sub-GHz and a dedicated MMCX2
+path for 2.4 GHz.
 Settings offers LORA_24 only for LR2021;
 AIR's LR1121 remains on its existing sub-GHz profile and was not widened by
 analogy. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
@@ -422,7 +426,7 @@ half of it. Meshtastic is not "text over LoRa".
 | **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present, and a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only: the node detail shows "21.5 °C · 65 % · 1013 hPa" with how long ago it arrived). Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
 | Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but currently receive-only, and EU_868 / EU_N_868 share usage — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
-| Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453; 2.4 GHz requires External. V2 LR2021 uses its separate 2.4 GHz MMCX2 path; AIR/LR1121 remains unchanged |
+| Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2 LR2021 uses its separate 2.4 GHz MMCX2 path; AIR/LR1121 remains unchanged |
 | Conversations | Four sections, Chats / Nodes / Pins / My node (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
 Conversation rows follow their content height, with a 112 px minimum. The

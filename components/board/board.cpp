@@ -4116,9 +4116,13 @@ extern "C" bool board_lora_supports_region(uint8_t region_code)
 #if BOARD_HAS_MESH_LORA
     if (s_lora_kind == BOARD_LORA_NONE) return false;
     if (region_code == 13) { /* LORA_24 */
-#if BOARD_IS_BASE
-        return s_lora_kind == BOARD_LORA_LR2021 && board_lora_antenna() == BOARD_ANT_EXTERNAL;
-#elif BOARD_IS_V2
+#if BOARD_IS_BASE || BOARD_IS_V2
+        /* EITHER ANTENNA ON V1. LILYGO (T-Display-P4 issue #33): the LR2021's
+         * one RF port feeds the same internal/MMCX switch for sub-GHz and
+         * 2.4 GHz, and the limit that protects the chip is 5 dBm at 2.4 GHz,
+         * which lr_power_of() applies by frequency whatever the antenna. The
+         * internal antenna is the one fitted for the SKU's sub-GHz band, so it
+         * may be badly matched there -- a range question, not a safety one. */
         return s_lora_kind == BOARD_LORA_LR2021;
 #else
         return false;
@@ -4154,9 +4158,6 @@ extern "C" bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwid
     if (freq_hz >= 2400000000u) {
 #if BOARD_IS_BASE || BOARD_IS_V2
         return s_lora_kind == BOARD_LORA_LR2021 &&
-#if BOARD_IS_BASE
-               board_lora_antenna() == BOARD_ANT_EXTERNAL &&
-#endif
                low >= 2400000000u && high <= 2483500000u;
 #else
         return false;
