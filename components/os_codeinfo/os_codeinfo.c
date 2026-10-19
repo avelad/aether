@@ -24,6 +24,11 @@
 #include "app_calendar.h"
 #include "ical.h"
 #include "os_time.h"
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
 
 typedef enum {
     K_WIFI, K_GEO, K_URL, K_TEL, K_SMS, K_CONTACT, K_EVENT, K_TEXT, K_MESH,
@@ -44,6 +49,11 @@ static const char *pick(int id)
 
 static char *s_payload;
 static bool  s_pass_shown;
+/* The channel table grows beyond stock Meshtastic's eight slots. Keep decoded
+ * QR/config workspaces in PSRAM instead of consuming most of the LVGL stack. */
+EXT_RAM_BSS_ATTR static mesh_url_t s_mesh_url_work;
+EXT_RAM_BSS_ATTR static mesh_config_t s_mesh_config_current;
+EXT_RAM_BSS_ATTR static mesh_config_t s_mesh_config_next;
 
 static bool starts(const char *s, const char *p)
 {
@@ -186,17 +196,15 @@ static const char *mesh_import_error(const mesh_url_t *u)
 static void mesh_join_cb(lv_event_t *e)
 {
     (void)e;
-    mesh_url_t u;
-    mesh_config_t next;
-    if (!mesh_url_decode(s_payload, &u)) {
+    if (!mesh_url_decode(s_payload, &s_mesh_url_work)) {
         if (s_mesh_error) lv_label_set_text(s_mesh_error, pick(T_MESH_INVALID));
         return;
     }
-    if (!mesh_import_prepare(&u, &next)) {
-        if (s_mesh_error) lv_label_set_text(s_mesh_error, mesh_import_error(&u));
+    if (!mesh_import_prepare(&s_mesh_url_work, &s_mesh_config_next)) {
+        if (s_mesh_error) lv_label_set_text(s_mesh_error, mesh_import_error(&s_mesh_url_work));
         return;
     }
-    if (!mesh_config_save(&next)) {
+    if (!mesh_config_save(&s_mesh_config_next)) {
         if (s_mesh_error) lv_label_set_text(s_mesh_error, pick(T_MESH_SAVE_ERROR));
         return;
     }
@@ -376,18 +384,16 @@ static void mesh_preview_create(lv_obj_t *root)
     os_corner_list_end(info, 16);
     lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(actions, 16, 0);
-    mesh_url_t u;
-    mesh_config_t current, next;
-    mesh_config_load(&current);
-    const bool decoded = mesh_url_decode(s_payload, &u);
-    const bool ready = decoded && mesh_import_prepare(&u, &next);
+    mesh_config_load(&s_mesh_config_current);
+    const bool decoded = mesh_url_decode(s_payload, &s_mesh_url_work);
+    const bool ready = decoded && mesh_import_prepare(&s_mesh_url_work, &s_mesh_config_next);
     if (decoded) {
-        const char *effect = pick(u.add_only ? T_MESH_ADD :
-                                u.has_lora ? T_MESH_REPLACE : T_MESH_REPLACE_CHANNELS);
+        const char *effect = pick(s_mesh_url_work.add_only ? T_MESH_ADD :
+                                s_mesh_url_work.has_lora ? T_MESH_REPLACE : T_MESH_REPLACE_CHANNELS);
         lv_obj_t *explanation = mesh_label(info, effect, true);
-        if (!u.add_only) lv_obj_set_style_text_color(explanation, lv_color_hex(0xf0b429), 0);
-        for (int i = 0; i < u.channel_count; i++) {
-            const mesh_channel_t *ch = &u.channels[i];
+        if (!s_mesh_url_work.add_only) lv_obj_set_style_text_color(explanation, lv_color_hex(0xf0b429), 0);
+        for (int i = 0; i < s_mesh_url_work.channel_count; i++) {
+            const mesh_channel_t *ch = &s_mesh_url_work.channels[i];
             lv_obj_t *c = lv_obj_create(info);
             lv_obj_set_size(c, LV_PCT(100), LV_SIZE_CONTENT);
             lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
@@ -400,22 +406,22 @@ static void mesh_preview_create(lv_obj_t *root)
             mesh_label(c, mesh_channel_effective_name(ch), true);
             const bool clear = ch->psk_len == 0 || (ch->psk_len == 1 && ch->psk[0] == 0);
             mesh_label(c, pick(clear ? T_MESH_CLEAR : ch->psk_len == 1 ? T_MESH_PUBLIC : T_MESH_PRIVATE), false);
-            if (u.add_only) {
+            if (s_mesh_url_work.add_only) {
                 bool existing = false;
                 for (int j = 0; j < MESH_CHANNEL_SLOTS; j++)
-                    if (current.channels[j].enabled && !strcmp(current.channels[j].name, ch->name))
+                    if (s_mesh_config_current.channels[j].enabled && !strcmp(s_mesh_config_current.channels[j].name, ch->name))
                         existing = true;
                 mesh_label(c, pick(existing ? T_MESH_UPDATE : T_MESH_SECONDARY), false);
             }
         }
-        if (!u.add_only && u.has_lora && u.override_freq_mhz > 0) {
+        if (!s_mesh_url_work.add_only && s_mesh_url_work.has_lora && s_mesh_url_work.override_freq_mhz > 0) {
             char freq[96];
-            snprintf(freq, sizeof freq, "%s: %.5f MHz", pick(T_MESH_FREQ), (double)u.override_freq_mhz);
+            snprintf(freq, sizeof freq, "%s: %.5f MHz", pick(T_MESH_FREQ), (double)s_mesh_url_work.override_freq_mhz);
             mesh_label(info, freq, false);
         }
         mesh_label(info, pick(T_MESH_KEY), false);
     }
-    lv_obj_t *join = action(actions, pick(decoded && !u.add_only ? T_MESH_REPLACE_ACTION : T_MESH_JOIN), ready, mesh_join_cb, NULL);
+    lv_obj_t *join = action(actions, pick(decoded && !s_mesh_url_work.add_only ? T_MESH_REPLACE_ACTION : T_MESH_JOIN), ready, mesh_join_cb, NULL);
     lv_obj_set_height(join, OS_ROW_MIN);
     lv_obj_t *join_label = lv_obj_get_child(join, 0);
     lv_obj_set_style_text_font(join_label, &aether_font_26, 0);
@@ -425,11 +431,11 @@ static void mesh_preview_create(lv_obj_t *root)
     lv_obj_set_width(lv_obj_get_child(join, 0), LV_PCT(100));
     lv_obj_set_style_text_align(lv_obj_get_child(join, 0), LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(lv_obj_get_child(join, 0));
-    if (ready) lv_obj_set_style_bg_color(join, lv_color_hex(decoded && !u.add_only ? 0x5a1e1e : 0x1f6feb), 0);
+    if (ready) lv_obj_set_style_bg_color(join, lv_color_hex(decoded && !s_mesh_url_work.add_only ? 0x5a1e1e : 0x1f6feb), 0);
     lv_obj_t *copy = action(actions, pick(T_COPY), true, copy_cb, s_payload);
     lv_obj_set_height(copy, OS_ROW_MIN);
     lv_obj_set_style_text_font(lv_obj_get_child(copy, 0), &aether_font_26, 0);
-    s_mesh_error = mesh_label(actions, ready ? "" : decoded ? mesh_import_error(&u) : pick(T_MESH_INVALID), false);
+    s_mesh_error = mesh_label(actions, ready ? "" : decoded ? mesh_import_error(&s_mesh_url_work) : pick(T_MESH_INVALID), false);
     lv_obj_set_style_text_color(s_mesh_error, lv_color_hex(0xff7b72), 0);
     lv_obj_add_event_cb(root, mesh_preview_layout, LV_EVENT_SIZE_CHANGED, columns);
     lv_obj_update_layout(root);
@@ -439,8 +445,7 @@ static void mesh_preview_create(lv_obj_t *root)
 static void on_create(lv_obj_t *root)
 {
     os_input_hide();
-    mesh_url_t probe;
-    if (classify(s_payload) == K_MESH || mesh_url_decode(s_payload, &probe)) {
+    if (classify(s_payload) == K_MESH || mesh_url_decode(s_payload, &s_mesh_url_work)) {
         mesh_preview_create(root);
         return;
     }

@@ -1068,7 +1068,7 @@ and Meshtastic nodes (144 px). A new caller must choose a fixed height and
 check its touch interactions before enabling it.
 
 Meshtastic conversations use the normal flex list: `CONV_MAX` bounds it to
-24 cards, below the default page size of 60. Each card follows its heading,
+56 cards, below the default page size of 60. Each card follows its heading,
 optional mute notice and one- or two-line preview, with a 96 px touch floor.
 The preview preserves explicit and empty line breaks, treats CRLF as one
 break, and adds dots for hidden text. The complete message stays unchanged.

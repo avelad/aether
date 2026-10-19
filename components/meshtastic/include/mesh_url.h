@@ -45,9 +45,9 @@ extern "C" {
 
 #define MESH_URL_PREFIX "https://meshtastic.org/e/#"
 
-/* Longest URL we will build or accept. Eight channels with 32-byte keys and
- * 11-byte names, base64'd, plus the LoRa config and the prefix. */
-#define MESH_URL_MAX 512
+/* Longest URL we will build or accept. Thirty-two channels with 32-byte keys
+ * and 11-byte names, base64'd, plus the LoRa config and the prefix. */
+#define MESH_URL_MAX 2304
 
 /* What a decoded URL yielded. Channels are in the order they appeared, which is
  * the order the sender had them in — slot 0 is their PRIMARY. */

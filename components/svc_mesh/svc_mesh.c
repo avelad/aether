@@ -75,7 +75,7 @@ static bool              s_want_reconfigure;
  * mesh_config_load() puts 4096 bytes of config text on the stack, which is what
  * crashed the supervisor task an hour ago, and doing it per packet would be
  * worse than that. Copied once when the radio is tuned, read-only after. */
-static mesh_channel_t s_channels[MESH_CHANNEL_SLOTS];
+EXT_RAM_BSS_ATTR static mesh_channel_t s_channels[MESH_CHANNEL_SLOTS];
 static size_t         s_channel_n;
 
 /* WRITTEN BY THE RADIO TASK, READ BY THE SCREEN, AND DELIBERATELY UNLOCKED.
@@ -102,6 +102,7 @@ static int64_t s_whois_last_us;
 EXT_RAM_BSS_ATTR static struct { uint32_t node; int64_t at_us; } s_whois_recent[64];
 static unsigned s_whois_next;
 static uint32_t s_alert_mask;
+static uint32_t s_alert_mask_hi;
 static bool s_alert_loaded;
 static bool s_summary_note;
 static char s_single_note_ref[16];
@@ -365,21 +366,33 @@ static void alert_load(void)
     if (nvs_open("mesh_alert", NVS_READONLY, &h) == ESP_OK) {
         int32_t v;
         if (nvs_get_i32(h, "muted", &v) == ESP_OK) s_alert_mask = (uint32_t)v;
+        if (nvs_get_i32(h, "muted_hi", &v) == ESP_OK) s_alert_mask_hi = (uint32_t)v;
         nvs_close(h);
     }
 }
 
-static uint32_t alert_bit(const mesh_conv_t *conv)
+static uint32_t alert_bit(const mesh_conv_t *conv, bool *high)
 {
+    if (high) *high = false;
     if (!conv) return 0;
-    if (conv->dm) return 1u << MESH_CHANNEL_SLOTS;
-    return conv->channel < MESH_CHANNEL_SLOTS ? 1u << conv->channel : 0;
+    /* Keep the original low mask layout so upgrades preserve channel 0-7 and
+     * direct-message mute settings. New local channels use a second mask. */
+    if (conv->dm) return 1u << 8;
+    if (conv->channel < 8) return 1u << conv->channel;
+    if (conv->channel < MESH_CHANNEL_SLOTS) {
+        if (high) *high = true;
+        return 1u << (conv->channel - 8u);
+    }
+    return 0;
 }
 
 bool svc_mesh_alert_muted(const mesh_conv_t *conv)
 {
     alert_load();
-    return (s_alert_mask & alert_bit(conv)) != 0;
+    bool high;
+    const uint32_t bit = alert_bit(conv, &high);
+    const uint32_t mask = high ? s_alert_mask_hi : s_alert_mask;
+    return (mask & bit) != 0;
 }
 
 static void note_ref(const mesh_conv_t *conv, char out[16])
@@ -394,14 +407,16 @@ static void refresh_wp_notes(bool interrupt);
 
 void svc_mesh_alert_set_muted(const mesh_conv_t *conv, bool muted)
 {
-    const uint32_t bit = alert_bit(conv);
+    bool high;
+    const uint32_t bit = alert_bit(conv, &high);
     if (!bit) return;
     alert_load();
-    if (muted) s_alert_mask |= bit;
-    else s_alert_mask &= ~bit;
+    uint32_t *mask = high ? &s_alert_mask_hi : &s_alert_mask;
+    if (muted) *mask |= bit;
+    else *mask &= ~bit;
     nvs_handle_t h;
     if (nvs_open("mesh_alert", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "muted", (int32_t)s_alert_mask);
+        nvs_set_i32(h, high ? "muted_hi" : "muted", (int32_t)*mask);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -1470,7 +1485,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
  * firmware update can produce and which must not silently become LongFast. */
 static bool build_radio_cfg(void)
 {
-    mesh_config_t cfg;
+    EXT_RAM_BSS_ATTR static mesh_config_t cfg;
     if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
     /* The service may start before anyone opens Settings. A zero source node
      * number makes every packet, including a trace request, unroutable. */
@@ -2930,7 +2945,7 @@ static bool should_run(void)
  * on this task (which is sized for mesh_config_load()) and before the loop. */
 static void channel_names_prime(void)
 {
-    mesh_config_t cfg;
+    EXT_RAM_BSS_ATTR static mesh_config_t cfg;
     if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
     mesh_config_reprepare(&cfg);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) s_channels[i] = cfg.channels[i];
@@ -2998,19 +3013,17 @@ void svc_mesh_start(void)
 {
     if (s_task) return;
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    /* EIGHT KILOBYTES, AND THE ARITHMETIC IS WHY.
+    /* TWELVE KILOBYTES, FOR THE CALL DEPTH.
      *
-     * 4096 crashed on the first boot that reached it -- "Stack protection
-     * fault ... in task mesh", the stack pointer 1076 bytes below its own
-     * floor. build_radio_cfg() holds a mesh_config_t (1080 bytes) and calls
-     * mesh_config_load(), which puts CONFIG_TEXT_MAX -- 4096 -- on the stack
-     * and then calls mesh_config_parse() with another 256. That is 5432 before
-     * anything FreeRTOS or the logger wants, on a 4096-byte stack.
+     * A 4096-byte stack crashed on the first boot that reached build_radio_cfg:
+     * the old 8-slot mesh_config_t (1080 bytes), the 4096-byte config text in
+     * mesh_config_load(), and another 256 bytes in mesh_config_parse() made
+     * 5432 bytes before FreeRTOS or logging. The enlarged config structs now
+     * live in PSRAM; the loader text and parse line remain on the stack.
      *
-     * -Wframe-larger-than would not have caught it: no single frame here is
-     * large, the depth is. What catches it is knowing what the callee costs,
-     * which is why the number is written down rather than rounded up until it
-     * stopped crashing. */
+     * -Wframe-larger-than would not catch the old failure: no single frame was
+     * large, the depth was. Keep the measured 12 KB task stack for that depth
+     * and the deeper X25519 path used by direct messages. */
     /* Also below the UI: this one writes the node list to the SD card once a
      * minute and blocks for a packet's whole airtime when it transmits. */
     /* 12 KB, RAISED FROM 8. The old size left 648 bytes free measured after the

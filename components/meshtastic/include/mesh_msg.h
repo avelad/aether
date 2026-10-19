@@ -33,9 +33,12 @@
 extern "C" {
 #endif
 
-/* Meshtastic allows 12 bytes of channel name including the terminator. */
+/* Meshtastic allows 12 bytes of channel name including the terminator. Channel
+ * slots are local configuration indices; Aether supports more local channels
+ * than the eight slots exposed by stock Meshtastic clients. On-air packets
+ * identify channels by hash, not by this slot number. */
 #define MESH_CHANNEL_NAME_MAX 12
-#define MESH_CHANNEL_SLOTS    8
+#define MESH_CHANNEL_SLOTS    32
 
 /* A configured channel, with the values derived from its PSK cached.
  *

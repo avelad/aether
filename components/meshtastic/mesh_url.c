@@ -3,9 +3,21 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
+
 #include "mesh_presets.h"
 #include "mesh_proto.h"
 #include "board_lora_caps.h"
+
+/* A config now carries 32 channel entries. Keep copy-on-write join buffers in
+ * PSRAM so QR invitation previews do not stack two full configs on the UI. */
+EXT_RAM_BSS_ATTR static mesh_config_t s_url_join_next;
+EXT_RAM_BSS_ATTR static mesh_config_t s_beacon_join_next;
+EXT_RAM_BSS_ATTR static mesh_url_t s_beacon_join_url;
 
 /* base64url: the standard alphabet with - and _ in place of + and /, and no
  * padding. Meshtastic's own links are written this way, but plenty of tools
@@ -253,7 +265,7 @@ bool mesh_url_decode(const char *url, mesh_url_t *out)
     payload[plen] = '\0';
     if (plen == 0) return false;
 
-    uint8_t blob[384];
+    uint8_t blob[2048];
     const int n = b64u_decode(payload, blob, sizeof blob);
     if (n <= 0) return false;
 
@@ -299,7 +311,7 @@ size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_
 {
     if (cfg == NULL || out == NULL) return 0;
 
-    uint8_t blob[384];
+    uint8_t blob[2048];
     mesh_pb_writer_t w;
     mesh_pb_writer_init(&w, blob, sizeof blob);
 
@@ -449,45 +461,46 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
         if (!board_lora_supports_bandwidth(frequency_hz, bw)) return false;
     }
 
-    mesh_config_t next = *cfg;
+    mesh_config_t *next = &s_url_join_next;
+    *next = *cfg;
     int n = 0;
 
     if (!u->add_only) {
         /* Replace: their list becomes ours, in their order, and slot 0 is
          * theirs to set because that is what the link says. */
         for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
-            memset(&next.channels[i], 0, sizeof next.channels[i]);
+            memset(&next->channels[i], 0, sizeof next->channels[i]);
         }
         for (int i = 0; i < u->channel_count && i < MESH_CHANNEL_SLOTS; i++) {
-            next.channels[i] = u->channels[i];
+            next->channels[i] = u->channels[i];
             n++;
         }
         /* And the radio, when the link carried one. */
         if (u->has_lora) {
-            next.region = target_region;
-            next.use_preset = u->use_preset;
-            next.community_profile[0] = '\0';
+            next->region = target_region;
+            next->use_preset = u->use_preset;
+            next->community_profile[0] = '\0';
             if (u->use_preset) {
-                snprintf(next.preset, sizeof next.preset, "%s", target->name);
-                next.bandwidth_hz = 0;
-                next.spread_factor = 0;
-                next.coding_rate = 0;
+                snprintf(next->preset, sizeof next->preset, "%s", target->name);
+                next->bandwidth_hz = 0;
+                next->spread_factor = 0;
+                next->coding_rate = 0;
             } else {
-                snprintf(next.preset, sizeof next.preset, "%s", "LongFast");
-                next.bandwidth_hz = mesh_url_bandwidth_hz(u->bandwidth_code);
-                next.spread_factor = u->spread_factor;
-                next.coding_rate = u->coding_rate;
+                snprintf(next->preset, sizeof next->preset, "%s", "LongFast");
+                next->bandwidth_hz = mesh_url_bandwidth_hz(u->bandwidth_code);
+                next->spread_factor = u->spread_factor;
+                next->coding_rate = u->coding_rate;
             }
-            if (u->hop_limit) next.hop_limit = u->hop_limit;
-            next.slot = u->slot;
-            next.override_freq_hz = override_hz;
+            if (u->hop_limit) next->hop_limit = u->hop_limit;
+            next->slot = u->slot;
+            next->override_freq_hz = override_hz;
         }
     } else {
         /* Add: the primary and the radio settings are untouched. */
         for (int i = 0; i < u->channel_count; i++) {
-            const int slot = slot_for(&next, u->channels[i].name);
+            const int slot = slot_for(next, u->channels[i].name);
             if (slot < 0) continue;               /* full; say so, do not evict */
-            next.channels[slot] = u->channels[i];
+            next->channels[slot] = u->channels[i];
             n++;
         }
     }
@@ -495,23 +508,23 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
     if (n == 0) return false;
     /* The incoming channels carried the SENDER'S preset name for hashing. Ours
      * is what they must hash against now, so every cached hash is rebuilt. */
-    mesh_config_reprepare(&next);
-    if (!u->add_only && u->has_lora && !mesh_config_frequency_hz(&next)) return false;
+    mesh_config_reprepare(next);
+    if (!u->add_only && u->has_lora && !mesh_config_frequency_hz(next)) return false;
     if (!u->add_only && u->has_lora &&
-        !board_lora_supports_frequency(mesh_config_frequency_hz(&next), mesh_config_bandwidth_hz(&next))) return false;
+        !board_lora_supports_frequency(mesh_config_frequency_hz(next), mesh_config_bandwidth_hz(next))) return false;
     if (!u->add_only && u->has_lora) {
-        if (next.region == MESH_REGION_EU_868 && !next.use_preset &&
-            next.bandwidth_hz == 62500 && next.spread_factor == 7 && next.coding_rate == 5 && next.slot == 4) {
-            snprintf(next.community_profile, sizeof next.community_profile, "%s", "SFNarrow");
-        } else if (next.region == MESH_REGION_LORA_24 && next.use_preset &&
-                   strcmp(next.preset, "MediumSlow") == 0 && next.override_freq_hz == 2482000000u &&
-                   next.channels[0].enabled && strcmp(next.channels[0].name, "Medium24") == 0 &&
-                   next.channels[0].psk_len == 1 && next.channels[0].psk[0] == 0x01) {
-            snprintf(next.community_profile, sizeof next.community_profile, "%s", "Medium24");
+        if (next->region == MESH_REGION_EU_868 && !next->use_preset &&
+            next->bandwidth_hz == 62500 && next->spread_factor == 7 && next->coding_rate == 5 && next->slot == 4) {
+            snprintf(next->community_profile, sizeof next->community_profile, "%s", "SFNarrow");
+        } else if (next->region == MESH_REGION_LORA_24 && next->use_preset &&
+                   strcmp(next->preset, "MediumSlow") == 0 && next->override_freq_hz == 2482000000u &&
+                   next->channels[0].enabled && strcmp(next->channels[0].name, "Medium24") == 0 &&
+                   next->channels[0].psk_len == 1 && next->channels[0].psk[0] == 0x01) {
+            snprintf(next->community_profile, sizeof next->community_profile, "%s", "Medium24");
         }
     }
-    mesh_config_reprepare(&next);
-    *cfg = next;
+    mesh_config_reprepare(next);
+    *cfg = *next;
     if (placed) *placed = n;
     return true;
 }
@@ -653,40 +666,41 @@ bool mesh_beacon_join(const mesh_beacon_t *b, const mesh_beacon_plan_t *plan,
     if (b == NULL || plan == NULL || cfg == NULL || !b->has_channel) return false;
     if (plan->option != MESH_BEACON_ADD && plan->option != MESH_BEACON_SWITCH) return false;
 
-    static mesh_url_t u;              /* ~1 KB: not on a UI task's stack */
-    memset(&u, 0, sizeof u);
-    u.channels[0] = b->channel;
-    u.channels[0].preset_name = NULL; /* reprepared against the radio it lands on */
-    u.channels[0].enabled = true;
-    u.channel_count = 1;
+    mesh_url_t *u = &s_beacon_join_url;
+    mesh_config_t *next = &s_beacon_join_next;
+    memset(u, 0, sizeof *u);
+    u->channels[0] = b->channel;
+    u->channels[0].preset_name = NULL; /* reprepared against the radio it lands on */
+    u->channels[0].enabled = true;
+    u->channel_count = 1;
     if (plan->option == MESH_BEACON_ADD) {
-        u.add_only = true;
+        u->add_only = true;
     } else {
-        u.add_only = false;
-        u.has_lora = true;
-        u.region = plan->region;
+        u->add_only = false;
+        u->has_lora = true;
+        u->region = plan->region;
         if (b->has_preset) {
-            u.use_preset = true;
-            u.modem_preset = b->preset;
+            u->use_preset = true;
+            u->modem_preset = b->preset;
         } else if (cfg->use_preset) {
             const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
             if (p == NULL || p->modem_enum < 0) return false;
-            u.use_preset = true;
-            u.modem_preset = (uint32_t)p->modem_enum;
+            u->use_preset = true;
+            u->modem_preset = (uint32_t)p->modem_enum;
         } else {                       /* riding our custom modem */
-            u.bandwidth_code = bandwidth_code_of(mesh_config_bandwidth_hz(cfg));
-            u.spread_factor = mesh_config_spread_factor(cfg);
-            u.coding_rate = mesh_config_coding_rate(cfg);
+            u->bandwidth_code = bandwidth_code_of(mesh_config_bandwidth_hz(cfg));
+            u->spread_factor = mesh_config_spread_factor(cfg);
+            u->coding_rate = mesh_config_coding_rate(cfg);
         }
-        u.slot = plan->slot;           /* 0: derived, as the plan derived it */
+        u->slot = plan->slot;           /* 0: derived, as the plan derived it */
     }
-    mesh_config_t next = *cfg;
+    *next = *cfg;
     int placed = 0;
-    if (!mesh_url_join(&u, &next, &placed) || placed != 1) return false;
+    if (!mesh_url_join(u, next, &placed) || placed != 1) return false;
     if (plan->option == MESH_BEACON_SWITCH) {
-        next.position_enabled = false;
-        next.position_precision = MESH_POS_PRECISION_OFF;
+        next->position_enabled = false;
+        next->position_precision = MESH_POS_PRECISION_OFF;
     }
-    *cfg = next;
+    *cfg = *next;
     return true;
 }

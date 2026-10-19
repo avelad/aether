@@ -7,7 +7,7 @@
 
 #include "mesh_presets.h"
 
-/* Big enough for eight channels with 32-byte keys and every scalar, with room
+/* Big enough for 32 channels with 32-byte keys and every scalar, with room
  * to grow. The store is 6 MB; this is not the thing to economise on. */
 #define CONFIG_TEXT_MAX 4096
 
@@ -367,12 +367,18 @@ static bool key_is(const char *key, const char *want) { return strcmp(key, want)
 static int channel_key(const char *key, const char **tail)
 {
     if (strncmp(key, "ch", 2) != 0) return -1;
-    if (key[2] < '0' || key[2] > '9') return -1;
-    const int idx = key[2] - '0';
-    if (key[3] != '.') return -1;
-    if (idx >= MESH_CHANNEL_SLOTS) return -1;
-    *tail = key + 4;
-    return idx;
+    const char *p = key + 2;
+    if (*p < '0' || *p > '9') return -1;
+    unsigned idx = 0;
+    do {
+        const unsigned digit = (unsigned)(*p - '0');
+        if (idx > (MESH_CHANNEL_SLOTS - 1u - digit) / 10u) return -1;
+        idx = idx * 10u + digit;
+        p++;
+    } while (*p >= '0' && *p <= '9');
+    if (*p != '.' || idx >= MESH_CHANNEL_SLOTS) return -1;
+    *tail = p + 1;
+    return (int)idx;
 }
 
 /* The private key travels as 64 hex characters. Base64 like the PSKs would have

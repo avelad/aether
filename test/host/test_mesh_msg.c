@@ -160,8 +160,8 @@ static void test_captured_frame(void)
           "a wrong key accepted the captured frame");
 }
 
-/* Hashes collide by design — one byte, eight slots. The receiver must keep
- * trying, and must not have destroyed the ciphertext on the first attempt. */
+/* Hashes collide by design — one byte, so the receiver must keep trying
+ * candidates and must not destroy the ciphertext on the first attempt. */
 static void test_hash_collision(void)
 {
     printf("frame: a colliding hash does not stop the search\n");

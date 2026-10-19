@@ -407,7 +407,7 @@ half of it. Meshtastic is not "text over LoRa".
 
 | Feature | Why it earns its place |
 |---|---|
-| Primary + secondary channels (8 slots) | The mesh has them; a client that only does channel 0 cannot join a group |
+| Primary + secondary channels (32 local slots) | Aether accepts more locally than stock Meshtastic clients' 8 slots; slot numbers are local, while packets identify the channel by hash |
 | **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf. The codec and both join/share screens are built, including the explicit frequency in full links. Joining happens from the code reader (`os_codeinfo`); sharing offers "Channel only" (`?add=true`) and "Channel and radio" |
 | **Manual channel editor** | Built. Meshtastic › Chats › Add › Create opens it: name, and Default (AQ==), Generate key, Enter key or No encryption. Generated 32-byte keys are shown before saving and can be regenerated. Manual keys accept Base64/hex (1-byte shorthand or 16/32 bytes); invalid/weak lengths are refused. Slot 0 cannot be deleted |
 | Text on a channel | The point |
@@ -430,7 +430,7 @@ last-message preview shows at most two visual lines and preserves explicit
 and empty line breaks; CRLF is displayed as one break. Hidden text ends in dots.
 Headings and mute notices each have their own line. Opening the conversation
 shows the unchanged complete message. The ordinary flex list fits all
-`CONV_MAX` (24) rows in its first page, so variable heights do not need a fixed
+`CONV_MAX` (56) rows in its first page, so variable heights do not need a fixed
 virtual-row pitch.
 
 ### 4.3 How it looks (redesign, 2026-10-13)
@@ -1835,8 +1835,9 @@ settles several open items — and contradicts two.
 
 ### What it confirms
 
-- **Eight channel slots**, and the first three named (`SFNarrow`, `Iberia`,
-  `Madrid`) with the rest `Cnl 3`…`Cnl 7`. Matches `MESH_CHANNEL_SLOTS`.
+- **Eight channel slots** in the stock T-Deck client, and the first three named
+  (`SFNarrow`, `Iberia`, `Madrid`) with the rest `Cnl 3`…`Cnl 7`. Aether extends
+  its local table to 32 slots; the slot number is not carried in radio packets.
 - **"Longitudes PSK soportadas: 256-bit, 128-bit, 8-bit, Vacío (0-bit)"** —
   exactly the four forms `mesh_key_expand()` implements, including the 8-bit
   index.

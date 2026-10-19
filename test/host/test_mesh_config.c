@@ -449,7 +449,7 @@ static void test_never_truncates(void)
 
     char big[4096];
     size_t n = mesh_config_format(&c, big, sizeof big);
-    CHECK(n > 0, "eight full channels should fit in 4 KB");
+    CHECK(n > 0, "all full local channels should fit in 4 KB");
     mesh_config_t back;
     mesh_config_parse(big, &back, NULL);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {

@@ -13,9 +13,9 @@ EXT_RAM_BSS_ATTR static mesh_hist_t s_msgs[MESH_MSGS_MAX];
 static int        s_count;
 
 /* When each conversation was last opened, so "unread" is a count and not a
- * flag somebody has to remember to clear. Small and fixed: eight channels plus
- * the direct conversations worth tracking. */
-#define READ_MARKS 24
+ * flag somebody has to remember to clear. Leave room for every local channel
+ * and a useful set of direct conversations. */
+#define READ_MARKS 56
 static struct { mesh_conv_t conv; uint32_t at_s, at_id; } s_read[READ_MARKS];
 static int s_read_n;
 

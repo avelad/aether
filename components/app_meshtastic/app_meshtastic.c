@@ -990,24 +990,25 @@ static lv_obj_t *row_card(lv_obj_t *parent)
 /* ---------------------------------------------------- the conversations -- */
 
 /* Which conversations have anything in them, newest first. Built on demand
- * rather than kept: there are at most eight channels plus a handful of
- * directs, and a cached index is one more thing to invalidate. */
-#define CONV_MAX 24
+ * rather than kept: channel slots are bounded locally, and a cached index is
+ * one more thing to invalidate. */
+#define CONV_MAX 56
 static mesh_conv_t s_conv[CONV_MAX];
 static int         s_conv_n;
 
 /* CHANNELS FIRST, THEN PEOPLE -- as two groups rather than three filters.
  *
  * "All", "Channels" and "Directs" were chips: the same list three ways, one of
- * them always hiding the other two. There are at most eight channels and a
- * handful of directs, so both fit on one screen under their own headings, each
- * group newest first. */
+ * them always hiding the other two. There are up to 32 local channels and a
+ * useful set of directs, so both fit in one scrolling list under their
+ * headings, each group newest first. */
 static void collect_convs(void)
 {
     s_conv_n = 0;
     /* Newest message first, so walking the history backwards gives the order
      * the list wants without a sort. */
-    for (int i = mesh_msgs_count() - 1; i >= 0 && s_conv_n < CONV_MAX; i--) {
+    const int history_limit = CONV_MAX - MESH_CHANNEL_SLOTS;
+    for (int i = mesh_msgs_count() - 1; i >= 0 && s_conv_n < history_limit; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
         if (m->reaction) continue;
         bool seen = false;
@@ -1019,7 +1020,7 @@ static void collect_convs(void)
 
     /* A saved direct chat survives bounded/expired message history. Keep its
      * row reachable so the person can write again or explicitly delete it. */
-    for (int i = 0; i < mesh_nodedb_count() && s_conv_n < CONV_MAX; i++) {
+    for (int i = 0; i < mesh_nodedb_count() && s_conv_n < history_limit; i++) {
         const mesh_node_t *node = mesh_nodedb_at(i);
         if (!node || !node->has_chat) continue;
         const mesh_conv_t chat = {.dm = true, .node = node->num};
@@ -6108,7 +6109,7 @@ static void chats_build(lv_obj_t *body)
     s_list = os_list_create(body);
     lv_obj_set_style_pad_row(s_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(s_list, 24, LV_PART_MAIN);
-    /* At most CONV_MAX (24) rows in two cards: the normal list holds them in
+    /* At most CONV_MAX (56) rows in two cards: the normal list holds them in
      * one page and lets each row follow its one- or two-line preview. */
     os_list_set(s_list, conv_item_count(), conv_item, NULL);
 }
