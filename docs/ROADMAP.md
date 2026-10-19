@@ -60,7 +60,7 @@ simulator run, is never recorded as hardware verification.
 
 | Target | Build | Hardware | Image (app slot 6 MiB) | Notes |
 |---|---|---|---|---|
-| **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.11 MB · 19 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. Driver also detects HI8561, LR2021 and QMI8658 + QMC6309 variants; those hardware checks are owed |
+| **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.11 MB · 19 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. Driver also detects HI8561, LR2021 and QMI8658 + QMC6309 variants; a second V1 (HI8561 TFT + LR2021) boots Aether and its LR2021 talked to a stock T-Deck on 868 MHz both ways (HARDWARE §V2 radio note, 2026-10-19); the QMI8658 + QMC6309 check is owed |
 | **T-Display-P4 V2** (`t_display_p4_v2`) | ✅ | ⛔ no board | 5.28 MB · 16 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
 | **T-Display-P4 AIR** (`t_display_p4_air`) | ✅ | ⛔ no board | 5.60 MiB · 7 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. NFC is included without a keyboard gate; Sub-GHz and Espectro are excluded. See Phase 8 |
 | **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version `1.0.0` (`coproc/firmware/version.txt`); pushed by the P4 at boot when its version differs |
@@ -83,7 +83,7 @@ builds.
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V2 (V1 sub-GHz done 2026-10-19, 2.4 GHz owed); LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS and infrared hardware checks owed; audio and cellular integration pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify battery/charging/PD and shared LR2021 path; integrate audio, LED and USB host; verify volume keys once audio is available |

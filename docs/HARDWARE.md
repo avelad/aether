@@ -854,9 +854,19 @@ Configuration, sub-GHz PA tables, RX/TX, airtime, RX watchdog and radio/bus
 locking are shared. This Meshtastic path uses the LF radio; it does not add
 2.4 GHz LoRa. LILYGO's V2 and AIR radio providers both declare
 `supports_external_antenna = false`: Settings shows the on-board/MMCX selector
-only on V1, and V2 accepts only the internal route. Neither the V1 LR2021
-variant nor V2 has a recorded LR2021 on-air test here; V1's measured radio is
-the SX1262. AIR's LR1121 is a different chip with its own backend (built
+only on V1, and V2 accepts only the internal route. V2 has no recorded LR2021
+on-air test here.
+
+**V1 LR2021 on air, 2026-10-19** (TFT + LR2021 unit, USB serial 5C84308131,
+internal antenna, against the stock T-Deck `!0f18702b` on the same desk):
+`board: LoRa: LR2021`, tuned to SFNarrow at 869 617 981 Hz, BW 62.5 kHz, SF7,
+CR 4/5, 22 dBm. The T-Deck received our NodeInfo and channel text at
+-36..-38 dBm, SNR 12.5; we received its channel text at -35 dBm, SNR 13.5.
+Direct messages were acknowledged both ways by the target itself: ours to the
+T-Deck in 0.26 s; the T-Deck's to us (PKC, `pkiEncrypted`) acknowledged after
+one retransmission. On LongFast (869.525 MHz, SF11) it also decoded six packets
+from the real mesh at -102 dBm, SNR 8.75, none malformed. Not measured: conducted
+power (no instrument), range, and the 2.4 GHz path (no 2.4 GHz LoRa peer). AIR's LR1121 is a different chip with its own backend (built
 2026-10-12, not tried on air); it shares only the policy above it.
 
 **What Aether wires on V2**, audited 2026-10-09: the keyboard expansion
