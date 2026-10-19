@@ -346,6 +346,9 @@ static void hops_text(char *out, size_t cap, int hops)
  * fonts as the Remote ID app's symbol, rather than a font regeneration for one
  * more glyph that would read the same. */
 #define SYM_SENSOR AETHER_SYM_REMOTEID
+/* A mesh beacon: Material's "settings_input_antenna" (U+E8BF), a transmitter,
+ * already in the fonts as the Sub-GHz app's symbol. */
+#define SYM_BEACON AETHER_SYM_SUBGHZ
 #define C_BAD      0xf0605d
 #define C_WARN_DIM 0x3a2a10
 #define C_BAD_DIM  0x3a1618
@@ -529,9 +532,8 @@ static lv_obj_t *channel_avatar(lv_obj_t *parent, int32_t size)
  * and not being able to send at all. */
 typedef struct { const char *sym; int label; uint32_t fg, bg; } sec_look_t;
 
-static sec_look_t channel_security(uint8_t ch)
+static sec_look_t psk_security(const mesh_channel_t *c)
 {
-    const mesh_channel_t *c = ch < MESH_CHANNEL_SLOTS ? &s_cfg.channels[ch] : NULL;
     switch (c ? mesh_psk_kind(c->psk, c->psk_len) : MESH_PSK_NONE) {
     case MESH_PSK_NONE:   return (sec_look_t){AETHER_SYM_NO_ENCRYPTION, M_SEC_NONE, C_BAD, C_BAD_DIM};
     case MESH_PSK_KNOWN: {
@@ -543,6 +545,11 @@ static sec_look_t channel_security(uint8_t ch)
     case MESH_PSK_AES128: return (sec_look_t){AETHER_SYM_LOCK, M_SEC_AES128, C_OK, C_OK_DIM};
     default:              return (sec_look_t){AETHER_SYM_LOCK, M_SEC_AES256, C_OK, C_OK_DIM};
     }
+}
+
+static sec_look_t channel_security(uint8_t ch)
+{
+    return psk_security(ch < MESH_CHANNEL_SLOTS ? &s_cfg.channels[ch] : NULL);
 }
 
 static sec_look_t direct_security(uint32_t node)
@@ -6116,6 +6123,186 @@ static void rebuild(lv_obj_t *root)
     lv_obj_update_layout(root);
 }
 
+/* ============================================================ mesh beacons
+ *
+ * THE INVITATION, ONE BUTTON. A beacon's offered channel can be added only
+ * when its mesh is on our radio -- every channel shares the primary's
+ * frequency and modem -- and otherwise joining moves the whole radio. So the
+ * sheet asks mesh_beacon_plan() which of the two it is and offers that one,
+ * with the cost stated beside it; a switch asks once more, because it replaces
+ * the channels and turns location sharing off. Reached from the beacon's
+ * notification; nothing is applied without a press. */
+static uint32_t  s_beacon_id;
+static lv_obj_t *s_beacon_err;
+EXT_RAM_BSS_ATTR static mesh_config_t s_beacon_next;
+
+static void beacon_sheet_open(uint32_t id);
+
+static void beacon_say(const char *t)
+{
+    if (s_beacon_err == NULL) return;
+    lv_label_set_text(s_beacon_err, t);
+    lv_obj_set_hidden(s_beacon_err, false);
+}
+
+static void beacon_drop_note(void)
+{
+    char ref[16];
+    snprintf(ref, sizeof ref, "b%08x", (unsigned)s_beacon_id);
+    os_notify_drop_ref("meshtastic", ref);
+}
+
+static void beacon_apply(void)
+{
+    svc_mesh_beacon_t e;
+    if (!svc_mesh_beacon_get(s_beacon_id, &e)) { beacon_say(M(M_BEACON_GONE)); return; }
+    mesh_config_load(&s_beacon_next);
+    mesh_beacon_plan_t plan;
+    mesh_beacon_plan(&e.beacon, &s_beacon_next, &plan);
+    if (!mesh_beacon_join(&e.beacon, &plan, &s_beacon_next)) {
+        beacon_say(plan.option == MESH_BEACON_ADD ? M(M_BEACON_FULL) : M(M_BEACON_FAILED));
+        return;
+    }
+    if (!mesh_config_save(&s_beacon_next)) { beacon_say(M(M_BEACON_FAILED)); return; }
+    svc_mesh_reconfigure();
+    beacon_drop_note();
+    s_beacon_err = NULL;
+    os_modal_close();
+    if (s_main_root) rebuild(s_main_root);
+}
+
+static void beacon_add_cb(lv_event_t *e) { (void)e; beacon_apply(); }
+static void beacon_switch_do_cb(lv_event_t *e) { (void)e; beacon_apply(); }
+static void beacon_back_cb(lv_event_t *e) { (void)e; beacon_sheet_open(s_beacon_id); }
+
+static void beacon_ignore_cb(lv_event_t *e)
+{
+    (void)e;
+    beacon_drop_note();
+    s_beacon_err = NULL;
+    os_modal_close();
+}
+
+static lv_obj_t *beacon_wrap(lv_obj_t *parent, const char *t, const lv_font_t *font, uint32_t col)
+{
+    lv_obj_t *l = text(parent, t, font, col);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(l, LV_PCT(100));
+    return l;
+}
+
+static void beacon_error_line(lv_obj_t *card)
+{
+    s_beacon_err = beacon_wrap(card, "", &aether_font_20, C_BAD);
+    lv_obj_set_hidden(s_beacon_err, true);
+}
+
+static void beacon_switch_cb(lv_event_t *e)
+{
+    (void)e;
+    svc_mesh_beacon_t b;
+    if (!svc_mesh_beacon_get(s_beacon_id, &b)) { beacon_say(M(M_BEACON_GONE)); return; }
+    mesh_config_load(&s_beacon_next);
+    mesh_beacon_plan_t plan;
+    mesh_beacon_plan(&b.beacon, &s_beacon_next, &plan);
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+    lv_obj_set_style_pad_row(card, 16, 0);
+    text(card, M(M_BEACON_SWITCH_Q), &aether_font_32, C_T1);
+    char note[320];
+    snprintf(note, sizeof note, M(M_BEACON_SWITCH_NOTE), plan.our_modem ? plan.our_modem : "—");
+    beacon_wrap(card, note, &aether_font_26, C_T1);
+    big_button(card, M(M_BEACON_SWITCH_DO), 0x1f6feb, 0xffffff, beacon_switch_do_cb, NULL);
+    big_button(card, M(M_WP_CANCEL), 0x30363d, 0xe6edf3, beacon_back_cb, NULL);
+    beacon_error_line(card);
+}
+
+static void beacon_freq_text(char *out, size_t cap, uint32_t hz)
+{
+    if (hz == 0) snprintf(out, cap, "—");
+    else snprintf(out, cap, "%.3f MHz", hz / 1e6);
+}
+
+static void beacon_sheet_open(uint32_t id)
+{
+    s_beacon_id = id;
+    s_beacon_err = NULL;
+    svc_mesh_beacon_t e;
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    lv_obj_set_style_pad_hor(card, 24, 0);
+    lv_obj_set_style_pad_row(card, 14, 0);
+    if (!svc_mesh_beacon_get(id, &e)) {
+        beacon_wrap(card, M(M_BEACON_GONE), &aether_font_26, C_T2);
+        big_button(card, M(M_BEACON_IGNORE), 0x30363d, 0xe6edf3, beacon_ignore_cb, NULL);
+        return;
+    }
+    mesh_config_load(&s_beacon_next);
+    mesh_beacon_plan_t plan;
+    mesh_beacon_plan(&e.beacon, &s_beacon_next, &plan);
+
+    /* Who invites, and to what. */
+    lv_obj_t *head = box(card);
+    lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(head, 14, LV_PART_MAIN);
+    glyph(head, SYM_BEACON, &aether_icons_28, C_ACC);
+    lv_obj_t *t = text(head, e.beacon.has_channel && e.beacon.channel.name[0]
+                                 ? e.beacon.channel.name : M(M_BEACON_TITLE),
+                       &aether_font_32, C_T1);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(t, 0);
+    lv_obj_set_flex_grow(t, 1);
+    char who[48], seen[16], heard[48], from[128];
+    ago(seen, sizeof seen, e.heard_s, now_s());
+    if (e.rssi) snprintf(heard, sizeof heard, "%d dBm · %s", e.rssi, seen);
+    else snprintf(heard, sizeof heard, "%s", seen);
+    snprintf(from, sizeof from, M(M_BEACON_FROM), node_label(e.from, who, sizeof who), heard);
+    text(card, from, &aether_font_20, C_T2);
+    if (e.beacon.message[0]) beacon_wrap(card, e.beacon.message, &aether_font_26, C_T1);
+
+    /* What it offers, beside what we have: the radio decides the button. */
+    if (e.beacon.has_channel) {
+        lv_obj_t *c = group_card(card);
+        lv_obj_set_style_bg_color(c, lv_color_hex(c_s2()), LV_PART_MAIN);
+        const bool same_modem = plan.modem && plan.our_modem && !strcmp(plan.modem, plan.our_modem);
+        char v[96], yours[64];
+        snprintf(yours, sizeof yours, M(M_BEACON_YOURS), plan.our_modem ? plan.our_modem : "—");
+        snprintf(v, sizeof v, "%s · %s", plan.modem ? plan.modem : "—",
+                 same_modem ? M(M_BEACON_SAME) : yours);
+        kv_row(c, M(M_BEACON_RADIO), v, same_modem ? C_T1 : C_WARN);
+        char f[24], of[24];
+        beacon_freq_text(f, sizeof f, plan.freq_hz);
+        beacon_freq_text(of, sizeof of, plan.our_freq_hz);
+        const bool same_freq = plan.freq_hz && plan.freq_hz == plan.our_freq_hz;
+        snprintf(yours, sizeof yours, M(M_BEACON_YOURS), of);
+        snprintf(v, sizeof v, "%s · %s", f, same_freq ? M(M_BEACON_SAME) : yours);
+        kv_row(c, M(M_BEACON_FREQ), v, same_freq ? C_T1 : C_WARN);
+        const mesh_region_t *r = mesh_region_by_code(plan.region);
+        kv_row(c, M(M_BEACON_REGION), r ? r->name : "—", C_T1);
+        const sec_look_t sec = psk_security(&e.beacon.channel);
+        kv_row(c, M(M_SECURITY), M(sec.label), sec.fg);
+    }
+
+    char note[320];
+    switch (plan.option) {
+    case MESH_BEACON_ADD:         snprintf(note, sizeof note, "%s", M(M_BEACON_ADD_NOTE)); break;
+    case MESH_BEACON_JOINED:      snprintf(note, sizeof note, "%s", M(M_BEACON_JOINED)); break;
+    case MESH_BEACON_UNSUPPORTED: snprintf(note, sizeof note, "%s", M(M_BEACON_UNSUPPORTED)); break;
+    case MESH_BEACON_SWITCH:
+        snprintf(note, sizeof note, M(M_BEACON_SWITCH_NOTE), plan.our_modem ? plan.our_modem : "—");
+        break;
+    default:                      snprintf(note, sizeof note, "%s", M(M_BEACON_TEXT)); break;
+    }
+    beacon_wrap(card, note, &aether_font_20, C_T2);
+
+    if (plan.option == MESH_BEACON_ADD)
+        big_button(card, M(M_BEACON_ADD), 0x1f6feb, 0xffffff, beacon_add_cb, NULL);
+    else if (plan.option == MESH_BEACON_SWITCH)
+        big_button(card, M(M_BEACON_SWITCH), 0x1f6feb, 0xffffff, beacon_switch_cb, NULL);
+    big_button(card, M(M_BEACON_IGNORE), 0x30363d, 0xe6edf3, beacon_ignore_cb, NULL);
+    beacon_error_line(card);
+}
+
 static void on_create(lv_obj_t *root)
 {
     s_map_origin = false;
@@ -6138,8 +6325,13 @@ static void on_create(lv_obj_t *root)
     const char *ref = os_notify_take_ref("meshtastic");
     mesh_conv_t target = {0};
     bool open_thread = false;
-    uint32_t open_wp = 0;
-    if (ref != NULL && ref[0] == 'p' && strlen(ref) == 20) {
+    uint32_t open_wp = 0, open_beacon = 0;
+    if (ref != NULL && ref[0] == 'b' && strlen(ref) == 9) {
+        /* A mesh beacon's invitation, over whatever section was showing. */
+        char *end;
+        const unsigned long id = strtoul(ref + 1, &end, 16);
+        if (*end == '\0' && id > 0 && id <= UINT32_MAX) open_beacon = (uint32_t)id;
+    } else if (ref != NULL && ref[0] == 'p' && strlen(ref) == 20) {
         unsigned peer = 0, id = 0;
         char direction = 0;
         if (sscanf(ref, "p%8x:%8x:%c", &peer, &id, &direction) == 3 && peer &&
@@ -6201,6 +6393,7 @@ static void on_create(lv_obj_t *root)
     }
     rebuild(root);
     if (open_wp) wp_open(open_wp);
+    if (open_beacon) beacon_sheet_open(open_beacon);
     if (open_thread) {
         s_open = target;
         const os_view_t v = {.on_create = thread_create};

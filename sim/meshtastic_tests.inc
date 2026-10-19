@@ -2211,6 +2211,141 @@ static void mesh_test_node_retention(void)
 #include "paging_tests.inc"
 #include "meshtastic_gnss_tests.inc"
 
+/* MESH_BEACON_APP (port 37). The payloads are MeshBeacon messages built from
+ * the upstream mesh_beacon.proto with protoc and serialized by Google's
+ * protobuf library, the same vectors as test_mesh_url.c. Zero-hop, as the
+ * firmware sends them. */
+static const uint8_t SIM_BEACON_SWITCH[] = {
+    0x0a, 0x10, 0xc3, 0x9a, 0x6e, 0x65, 0x74, 0x65, 0x20, 0x61, 0x20, 0x50, 0x69,
+    0x72, 0x69, 0x6e, 0x65, 0x6f, 0x12, 0x1b, 0x12, 0x10, 0x01, 0x02, 0x03, 0x04,
+    0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x1a,
+    0x07, 0x50, 0x69, 0x72, 0x69, 0x6e, 0x65, 0x6f, 0x18, 0x03, 0x20, 0x04, 0x28,
+    0x04};
+static const uint8_t SIM_BEACON_ADD[] = {
+    0x12, 0x1b, 0x12, 0x10, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+    0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x1a, 0x07, 0x52, 0x65, 0x66, 0x75,
+    0x67, 0x69, 0x6f, 0x20, 0x00};
+
+static void mesh_test_rx_beacon(const mesh_channel_t *ch, uint32_t from, uint32_t pkt,
+                                const uint8_t *pb, size_t n)
+{
+    mesh_header_t h = {.from = from, .to = MESH_NODE_BROADCAST, .id = pkt,
+                       .hop_start = 0, .hop_limit = 0};
+    mesh_data_t d = {.portnum = MESH_PORT_MESH_BEACON, .payload = pb, .payload_len = n};
+    uint8_t frame[MESH_MAX_LORA_LEN];
+    const size_t len = mesh_msg_build(ch, &h, &d, frame, sizeof frame);
+    mesh_phy_fake_receive(frame, len, -98, 2.0f);
+    settle(40);
+}
+
+/* Index of the notification carrying `ref`, or -1. */
+static int mesh_test_note(const char *ref)
+{
+    for (int i = 0; i < os_notify_count(); i++) {
+        os_note_view_t v;
+        if (os_notify_at(i, &v) && v.ref && !strcmp(v.ref, ref)) return i;
+    }
+    return -1;
+}
+
+static void mesh_test_beacons(void)
+{
+    const uint32_t us = 0x10203040u, ord = 0x0be0be01u;
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, us);
+    cfg.position_enabled = true;
+    cfg.position_precision = 16;
+    step("beacons: config saved", mesh_config_save(&cfg));
+    os_radio_set(OS_RADIO_MESH, true);
+    svc_mesh_start();
+    svc_mesh_reconfigure();
+    for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
+    settle(100);
+    step("beacons: radio running", svc_mesh_running());
+    if (!svc_mesh_running()) return;
+    mesh_nodedb_set_user(ord, "Ordesa repetidor", "ORD1", 0);
+    os_app_home(); settle(30);
+
+    /* Our own primary, offered back: kept, never announced. */
+    {
+        uint8_t pb[64];
+        mesh_pb_writer_t w, cw;
+        uint8_t chb[48];
+        mesh_pb_writer_init(&cw, chb, sizeof chb);
+        mesh_pb_put_bytes(&cw, 2, cfg.channels[0].psk, cfg.channels[0].psk_len);
+        mesh_pb_writer_init(&w, pb, sizeof pb);
+        mesh_pb_put_bytes(&w, 2, chb, cw.len);
+        mesh_pb_put_varint(&w, 4, 0);
+        const int before = os_notify_count();
+        mesh_test_rx_beacon(&cfg.channels[0], ord, 0xbe000001u, pb, w.len);
+        step("beacons: an offer of the channel we are on is not announced",
+             os_notify_count() == before);
+    }
+
+    const int before = os_notify_count();
+    mesh_test_rx_beacon(&cfg.channels[0], ord, 0xbe000002u, SIM_BEACON_ADD, sizeof SIM_BEACON_ADD);
+    int add_note = -1;
+    char add_ref[16] = "";
+    for (int i = 0; i < os_notify_count(); i++) {
+        os_note_view_t v;
+        if (os_notify_at(i, &v) && v.ref && v.ref[0] == 'b' && strlen(v.ref) == 9) {
+            snprintf(add_ref, sizeof add_ref, "%s", v.ref);
+            add_note = i;
+        }
+    }
+    svc_mesh_beacon_t got;
+    const uint32_t add_id = add_note >= 0 ? (uint32_t)strtoul(add_ref + 1, NULL, 16) : 0;
+    step("beacons: an invitation is kept and announced once",
+         os_notify_count() == before + 1 && add_note >= 0 &&
+         svc_mesh_beacon_get(add_id, &got) && got.from == ord &&
+         !strcmp(got.beacon.channel.name, "Refugio") && got.rssi == -98);
+    mesh_test_rx_beacon(&cfg.channels[0], ord, 0xbe000003u, SIM_BEACON_ADD, sizeof SIM_BEACON_ADD);
+    step("beacons: its hourly repeat is not announced again", os_notify_count() == before + 1);
+
+    os_notify_activate(mesh_test_note(add_ref)); settle(200);
+    step("beacons: the notification opens the invitation, with one way in",
+         find_visible(lv_layer_top(), "Refugio") != NULL &&
+         find_visible(lv_layer_top(), "Add channel") != NULL &&
+         find_visible(lv_layer_top(), "Switch to this mesh…") == NULL);
+    test_shot("beacon_add");
+    click_visible("Add channel"); settle(120);
+    mesh_config_t after;
+    mesh_config_load(&after);
+    int refugio = -1;
+    for (int i = 1; i < MESH_CHANNEL_SLOTS; i++)
+        if (after.channels[i].enabled && !strcmp(after.channels[i].name, "Refugio")) refugio = i;
+    step("beacons: adding takes a free slot and keeps the radio",
+         refugio > 0 && !strcmp(after.preset, "LongFast") && after.position_enabled &&
+         mesh_test_note(add_ref) < 0 && !os_modal_is_open());
+
+    os_app_home(); settle(30);
+    mesh_test_rx_beacon(&cfg.channels[0], ord, 0xbe000004u, SIM_BEACON_SWITCH, sizeof SIM_BEACON_SWITCH);
+    char sw_ref[16] = "";
+    for (int i = 0; i < os_notify_count(); i++) {
+        os_note_view_t v;
+        if (os_notify_at(i, &v) && v.ref && v.ref[0] == 'b' && strcmp(v.ref, add_ref))
+            snprintf(sw_ref, sizeof sw_ref, "%s", v.ref);
+    }
+    step("beacons: another mesh's invitation is announced", sw_ref[0] != '\0');
+    os_notify_activate(mesh_test_note(sw_ref)); settle(200);
+    step("beacons: another modem offers a switch, not an add",
+         find_visible(lv_layer_top(), "Pirineo") != NULL &&
+         find_visible(lv_layer_top(), "Switch to this mesh…") != NULL &&
+         find_visible(lv_layer_top(), "Add channel") == NULL &&
+         find_visible(lv_layer_top(), "Únete a Pirineo") != NULL);
+    test_shot("beacon_switch");
+    click_visible("Switch to this mesh…"); settle(60);
+    step("beacons: switching asks first", find_visible(lv_layer_top(), "Switch to this mesh?") != NULL);
+    click_visible("Switch"); settle(150);
+    mesh_config_load(&after);
+    step("beacons: the radio moves, the channels are theirs, location goes off",
+         !strcmp(after.preset, "MediumFast") && !strcmp(after.channels[0].name, "Pirineo") &&
+         !after.channels[refugio > 0 ? refugio : 1].enabled && !after.position_enabled &&
+         mesh_test_note(sw_ref) < 0);
+    os_app_home(); settle(30);
+    os_radio_set(OS_RADIO_MESH, false);
+}
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -2406,6 +2541,7 @@ static int run_meshtastic_test(void)
     mesh_test_paging();
     mesh_test_sensors();
     mesh_test_node_retention();
+    mesh_test_beacons();
     printf("meshtastic: %d failures\n", s_story_fail);
     return s_story_fail ? 1 : 0;
 }

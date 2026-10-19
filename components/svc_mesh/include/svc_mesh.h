@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "mesh_msgs.h"
+#include "mesh_url.h"
 #include "mesh_proto.h"
 #include "mesh_waypoints.h"
 
@@ -161,6 +162,19 @@ bool svc_mesh_page_snapshot(uint32_t peer, uint32_t id, bool outgoing, mesh_hist
  * a listener that never speaks learns names very slowly. Announcing ourselves
  * is what makes us appear on everybody else's screen. */
 svc_mesh_tx_t svc_mesh_announce(void);
+
+/* A mesh beacon heard (MESH_BEACON_APP): who sent it, how loud, and its
+ * offer. `id` names it in the notification ("b%08x") the app opens it from;
+ * the same beacon repeated keeps its id. */
+typedef struct {
+    uint32_t      id;
+    uint32_t      from;
+    uint32_t      heard_s;
+    int16_t       rssi;
+    float         snr;
+    mesh_beacon_t beacon;
+} svc_mesh_beacon_t;
+bool svc_mesh_beacon_get(uint32_t id, svc_mesh_beacon_t *out);
 
 /* Our status (NODE_STATUS_APP), already saved in the config by the caller.
  * A change is broadcast on the primary channel straight away, then every 12

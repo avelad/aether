@@ -869,6 +869,56 @@ read negative controls, sealed packets in both directions, lost-receipt retries,
 late confirmations and card reload. It captures both panels/orientations and the
 receiver in all six languages. Hardware checks are tracked in ROADMAP, not here.
 
+### 4.8 Mesh beacons
+
+A node in beacon mode (firmware 2.8, `MeshBeaconModule`) broadcasts a
+`MeshBeacon` on `MESH_BEACON_APP` (port 37): a welcome of up to 100 bytes and,
+optionally, an **offer** — a channel (name and PSK), a region, a modem preset
+and a frequency slot. It goes out zero-hop, at most once an hour, and possibly
+on a preset other than the one it advertises, so only neighbours hear it and
+only where they already listen. The firmware never applies an offer; the
+clients ask. Android files it and notifies once when it is new and not already
+joined; iOS feeds it to its mesh-discovery scan. The T-Deck's screens show
+nothing. The client editor's rules are
+[meshtastic/design#140](https://github.com/meshtastic/design/issues/140).
+
+**One button, never two.** Every channel on a radio shares the primary's
+region, modem and frequency (a slot hashed from the primary's name unless
+pinned). So the offered channel can be *added* only when its mesh resolves to
+exactly our radio; anywhere else, joining means *switching* the whole radio.
+`mesh_beacon_plan()` (in `mesh_url.c`, beside the QR codec it reuses) resolves
+the offer the way any node on that channel would — the advertised slot when
+given and valid, else the region's pinned slot, else the hash of the offered
+name — and compares the frequency, bandwidth, spreading factor and coding rate
+with ours, so a community profile such as SFNarrow and a region's fixed slot
+compare as what they are. An absent preset rides ours, as Android and iOS read
+it. The answer is one of: text only, already joined, **add**, **switch**, or
+unsupported (a region or modem we cannot express). It is pure: whether this
+radio can tune there is asked when joining. At EU_868's 250 kHz every 250 kHz
+modem has one slot, so there the modem alone decides.
+
+**The flow.** `svc_mesh` keeps the last eight beacons heard (sender, RSSI,
+offer) and posts one notification per new beacon — not for its hourly repeats,
+and not when it offers the channel we are already on. Opening it shows the
+invitation sheet: who sent it and how loud, their message, the offer beside
+ours (radio, frequency, region, security; amber where it differs), what
+joining would do, and the one button. **Add channel** puts it in a free slot
+through `mesh_url_join()` in add mode, radio untouched. **Switch to this
+mesh…** asks again, then joins in replace mode with their region, modem and
+slot — the channels become theirs, exactly as a "Channel and radio" QR — and
+turns location sharing off, because our position goes out on the primary and
+the primary is now a stranger's. A full channel list or a frequency this radio
+cannot use is refused and said. Beacons are not stored across a reboot, and an
+ignored invitation is gone; we never send one.
+
+Checked: the codec against `MeshBeacon` bytes serialized by Google's protobuf
+from the upstream `mesh_beacon.proto` (host), the plan against EU_868 LongFast,
+MediumFast and SFNarrow's slot 4 (869.61875 MHz) and slot 3, joins into a free
+and a full list; in the simulator, zero-hop beacons through the radio path —
+joined offers silent, one notification per beacon, the sheet from the
+notification, add and the confirmed switch; V1 compile. Not yet from a stock
+node in beacon mode.
+
 ### v2 features
 
 - **PKC direct messages.** X25519 + AES-CCM;
@@ -1043,6 +1093,7 @@ receives channel traffic and answers requests addressed to itself.
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 features) |
 | `NODE_STATUS_APP` (36) | Received into the node list (§4.5); ours sent on the primary channel on a change, two minutes after the radio comes up and every 12 h, and an empty one when cleared |
+| `MESH_BEACON_APP` (37) | Received (§4.8): an invitation from a nearby mesh, kept and announced once; joined only on a press, by adding the channel or switching the radio, whichever its radio makes possible. Never sent |
 | `DETECTION_SENSOR_APP` (10) | Received (§4.6): filed in its conversation as a sensor's message; an event notifies, and rings as an alert with a BEL; a heartbeat is stored, never unread. Never sent |
 | `ALERT_APP` (11) | A critical alert (§4.4): received on port 11 or as text carrying an ASCII BEL, filed marked, and rung full screen; sent on port 11 with a BEL appended |
 | `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |

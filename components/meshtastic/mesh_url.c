@@ -515,3 +515,178 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
     if (placed) *placed = n;
     return true;
 }
+
+/* --- mesh beacons ----------------------------------------------------------- */
+
+bool mesh_beacon_decode(const uint8_t *buf, size_t len, mesh_beacon_t *out)
+{
+    if (out == NULL) return false;
+    memset(out, 0, sizeof *out);
+    if (buf == NULL && len) return false;
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+    uint32_t f;
+    uint8_t w;
+    while (mesh_pb_tag(&r, &f, &w)) {
+        const uint8_t *p;
+        size_t n;
+        uint64_t v;
+        if ((f == 1 || f == 2) && w == MESH_PB_BYTES) {
+            if (!mesh_pb_bytes(&r, &p, &n)) goto bad;
+            if (f == 1) {
+                if (n >= sizeof out->message) {
+                    n = sizeof out->message - 1;
+                    while (n && (p[n] & 0xC0u) == 0x80u) n--;   /* never mid-character */
+                }
+                memcpy(out->message, p, n);
+                out->message[n] = '\0';
+                mesh_text_sanitize(out->message);
+            } else {
+                if (!parse_channel(p, n, &out->channel)) goto bad;
+                out->has_channel = true;
+            }
+        } else if (f >= 3 && f <= 5 && w == MESH_PB_VARINT) {
+            if (!mesh_pb_varint(&r, &v) || v > UINT32_MAX) goto bad;
+            if (f == 3) out->region = (uint32_t)v;
+            else if (f == 4) { out->preset = (uint32_t)v; out->has_preset = true; }
+            else out->slot = (uint32_t)v;
+        } else if (!mesh_pb_skip(&r, w)) {
+            goto bad;
+        }
+    }
+    if (mesh_pb_ok(&r)) return true;
+bad:
+    memset(out, 0, sizeof *out);
+    return false;
+}
+
+/* The same channel: the name it hashes under and the key it decrypts with.
+ * Same name, different key is a different mesh. */
+static bool same_channel(const mesh_channel_t *a, const char *a_fallback,
+                         const mesh_channel_t *b, const char *b_fallback)
+{
+    const char *na = a->name[0] ? a->name : a_fallback;
+    const char *nb = b->name[0] ? b->name : b_fallback;
+    return na && nb && strcmp(na, nb) == 0 && a->psk_len == b->psk_len &&
+           memcmp(a->psk, b->psk, a->psk_len) == 0;
+}
+
+void mesh_beacon_plan(const mesh_beacon_t *b, const mesh_config_t *cfg,
+                      mesh_beacon_plan_t *out)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof *out);
+    out->option = MESH_BEACON_UNSUPPORTED;
+    if (b == NULL || cfg == NULL) return;
+
+    const uint8_t our_region = cfg->region ? cfg->region : MESH_REGION_EU_868;
+    const uint32_t our_bw = mesh_config_bandwidth_hz(cfg);
+    const uint8_t our_sf = mesh_config_spread_factor(cfg), our_cr = mesh_config_coding_rate(cfg);
+    const char *our_name = cfg->use_preset ? cfg->preset : "Custom";
+    out->our_modem = cfg->community_profile[0] ? cfg->community_profile : our_name;
+    out->our_freq_hz = mesh_config_frequency_hz(cfg);
+    if (!b->has_channel) { out->option = MESH_BEACON_TEXT_ONLY; return; }
+
+    const uint8_t region = b->region ? (uint8_t)b->region : our_region;
+    const mesh_region_t *r = mesh_region_by_code(region);
+    out->region = region;
+    if (r == NULL) return;
+
+    /* No preset offered: the offer rides the modem it was heard on, which is
+     * ours -- the Android and iOS reading of an absent field. */
+    uint32_t bw;
+    uint8_t sf, cr;
+    const char *hash_name;
+    if (b->has_preset || cfg->use_preset) {
+        const mesh_preset_t *p = b->has_preset
+            ? mesh_preset_by_name(mesh_url_preset_name(b->preset))
+            : mesh_preset_by_name(cfg->preset);
+        if (p == NULL || !mesh_region_preset_allowed(region, p)) return;
+        bw = mesh_preset_bandwidth_for_region(p, region);
+        sf = p->spread_factor;
+        cr = p->coding_rate;
+        hash_name = p->name;
+        out->modem = p->name;
+    } else {
+        bw = our_bw; sf = our_sf; cr = our_cr;
+        hash_name = "Custom";
+        out->modem = out->our_modem;
+    }
+    const uint32_t count = mesh_region_slot_count(region, bw);
+    if (count == 0) return;
+    uint8_t slot;
+    if (b->slot >= 1 && b->slot <= count) {
+        slot = (uint8_t)b->slot;
+        out->slot = slot;
+    } else if (r->default_slot) {
+        slot = r->default_slot;
+    } else {
+        /* Derived the way any node on that channel derives it. Our own pin
+         * describes where WE sit, never where they do. */
+        const char *name = b->channel.name[0] ? b->channel.name : hash_name;
+        slot = (uint8_t)(mesh_preset_name_hash(name) % count + 1u);
+    }
+    out->freq_hz = mesh_region_freq_hz(region, bw, slot);
+    if (out->freq_hz == 0 || !mesh_region_channel_fits(region, bw, out->freq_hz)) {
+        out->freq_hz = 0;
+        return;
+    }
+
+    if (region != our_region || out->freq_hz != out->our_freq_hz ||
+        bw != our_bw || sf != our_sf || cr != our_cr) {
+        out->option = MESH_BEACON_SWITCH;
+        return;
+    }
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        if (cfg->channels[i].enabled &&
+            same_channel(&cfg->channels[i], our_name, &b->channel, hash_name)) {
+            out->option = MESH_BEACON_JOINED;
+            return;
+        }
+    }
+    out->option = MESH_BEACON_ADD;
+}
+
+bool mesh_beacon_join(const mesh_beacon_t *b, const mesh_beacon_plan_t *plan,
+                      mesh_config_t *cfg)
+{
+    if (b == NULL || plan == NULL || cfg == NULL || !b->has_channel) return false;
+    if (plan->option != MESH_BEACON_ADD && plan->option != MESH_BEACON_SWITCH) return false;
+
+    static mesh_url_t u;              /* ~1 KB: not on a UI task's stack */
+    memset(&u, 0, sizeof u);
+    u.channels[0] = b->channel;
+    u.channels[0].preset_name = NULL; /* reprepared against the radio it lands on */
+    u.channels[0].enabled = true;
+    u.channel_count = 1;
+    if (plan->option == MESH_BEACON_ADD) {
+        u.add_only = true;
+    } else {
+        u.add_only = false;
+        u.has_lora = true;
+        u.region = plan->region;
+        if (b->has_preset) {
+            u.use_preset = true;
+            u.modem_preset = b->preset;
+        } else if (cfg->use_preset) {
+            const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
+            if (p == NULL || p->modem_enum < 0) return false;
+            u.use_preset = true;
+            u.modem_preset = (uint32_t)p->modem_enum;
+        } else {                       /* riding our custom modem */
+            u.bandwidth_code = bandwidth_code_of(mesh_config_bandwidth_hz(cfg));
+            u.spread_factor = mesh_config_spread_factor(cfg);
+            u.coding_rate = mesh_config_coding_rate(cfg);
+        }
+        u.slot = plan->slot;           /* 0: derived, as the plan derived it */
+    }
+    mesh_config_t next = *cfg;
+    int placed = 0;
+    if (!mesh_url_join(&u, &next, &placed) || placed != 1) return false;
+    if (plan->option == MESH_BEACON_SWITCH) {
+        next.position_enabled = false;
+        next.position_precision = MESH_POS_PRECISION_OFF;
+    }
+    *cfg = next;
+    return true;
+}

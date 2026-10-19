@@ -27,6 +27,7 @@
 #include "svc_gnss.h"
 #include "esp_random.h"
 #include "mesh_router.h"
+#include "mesh_url.h"
 #include "os_notify.h"
 #include "os_i18n.h"
 #include "os_svc.h"
@@ -174,6 +175,15 @@ static uint32_t s_position_last_s;
 static int64_t s_position_retry_after_us;
 static int64_t s_telemetry_next_us;
 static bool s_telemetry_queued;
+/* MESH BEACONS HEARD (port 37): the invitations, newest replacing the oldest.
+ * A beacon repeats at most hourly and only reaches its neighbours, so a
+ * handful is a whole valley. `s_beacon_cfg` is the configuration the radio was
+ * built from -- what an offer is compared with to know whether it is news. */
+#define BEACON_SLOTS 8
+EXT_RAM_BSS_ATTR static svc_mesh_beacon_t s_beacons[BEACON_SLOTS];
+EXT_RAM_BSS_ATTR static mesh_config_t s_beacon_cfg;
+static bool s_beacon_cfg_ok;
+
 /* Written by Settings through svc_mesh_set_status() and read by the radio
  * task, so under the service lock. `s_status_clear` is one empty status still
  * owed to the mesh: proto3's "" is how a node takes its sentence back, and
@@ -379,6 +389,7 @@ static void note_ref(const mesh_conv_t *conv, char out[16])
 }
 
 static void refresh_notes(bool interrupt);
+static void beacon_note(const svc_mesh_beacon_t *e);
 static void refresh_wp_notes(bool interrupt);
 
 void svc_mesh_alert_set_muted(const mesh_conv_t *conv, bool muted)
@@ -1283,6 +1294,44 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                      (unsigned)h.from, dm ? " (direct)" : "", text);
             break;
         }
+        case MESH_PORT_MESH_BEACON: {
+            /* AN INVITATION FROM A NEARBY MESH. Zero-hop and at most hourly, so
+             * what arrives was sent by a neighbour. Kept for the app, and
+             * announced once -- not on every repeat, and not at all when it
+             * offers the channel we are already on. Nothing is applied here:
+             * the offer is advisory, and joining is a person's decision. */
+            mesh_beacon_t b;
+            if (!mesh_beacon_decode(msg.data.payload, msg.data.payload_len, &b) ||
+                (!b.message[0] && !b.has_channel)) break;
+            uint32_t id = 5381u ^ h.from;
+            for (size_t i = 0; i < msg.data.payload_len; i++)
+                id = id * 33u + msg.data.payload[i];
+            if (id == 0) id = 1;
+            mesh_beacon_plan_t plan = {0};
+            bool fresh = true;
+            lock();
+            if (s_beacon_cfg_ok) mesh_beacon_plan(&b, &s_beacon_cfg, &plan);
+            int slot = -1, oldest = 0;
+            for (int i = 0; i < BEACON_SLOTS; i++) {
+                if (s_beacons[i].id == id) { slot = i; fresh = false; break; }
+                if (s_beacons[i].heard_s < s_beacons[oldest].heard_s) oldest = i;
+            }
+            if (slot < 0) slot = oldest;
+            svc_mesh_beacon_t *e = &s_beacons[slot];
+            e->id = id;
+            e->from = h.from;
+            e->heard_s = now_s;
+            e->rssi = (int16_t)rssi;
+            e->snr = snr;
+            e->beacon = b;
+            unlock();
+            request_unknown_sender(h.from);
+            if (fresh && plan.option != MESH_BEACON_JOINED) beacon_note(e);
+            ESP_LOGI(TAG, "beacon %08x from !%08x: \"%s\" offer %s (plan %d)",
+                     (unsigned)id, (unsigned)h.from, b.message,
+                     b.has_channel ? b.channel.name : "-", (int)plan.option);
+            break;
+        }
         case MESH_PORT_DETECTION_SENSOR: {
             /* A DETECTION SENSOR: text, from the firmware's DetectionSensorModule
              * -- "Motion detected", or "Motion state: 1" as a heartbeat. Filed in
@@ -1454,6 +1503,10 @@ static bool build_radio_cfg(void)
      * channel name hashes as, so it has to reach every channel first. The
      * preset_name pointer is into the static preset table, so it survives. */
     mesh_config_reprepare(&cfg);
+    lock();
+    s_beacon_cfg = cfg;
+    s_beacon_cfg_ok = true;
+    unlock();
     s_channel_n = MESH_CHANNEL_SLOTS;
     int enabled_channels = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
@@ -2690,6 +2743,41 @@ static void status_tick(void)
     it.id = esp_random();
     if (txq_push(&it) == SVC_MESH_TX_OK) s_status_queued = true;
     else s_status_next_us = now + STATUS_RETRY_US;
+}
+
+/* The banner for a beacon: who invites, to what, in their words. */
+static void beacon_note(const svc_mesh_beacon_t *e)
+{
+    static const char *const titles[OS_LANG_COUNT] = {
+        "Mesh nearby", "Malla cercana", "Réseau maillé proche", "Mesh in der Nähe",
+        "Rete mesh vicina", "Malha próxima"};
+    static const char *const invites[OS_LANG_COUNT] = {
+        "Invitation to channel %s", "Invitación al canal %s", "Invitation au canal %s",
+        "Einladung zum Kanal %s", "Invito al canale %s", "Convite para o canal %s"};
+    const int l = os_i18n_lang();
+    char title[48], body[OS_NOTE_BODY_LEN], ref[16];
+    if (e->beacon.has_channel && e->beacon.channel.name[0])
+        snprintf(title, sizeof title, "%s · %s", titles[l], e->beacon.channel.name);
+    else
+        snprintf(title, sizeof title, "%s", titles[l]);
+    if (e->beacon.message[0])
+        snprintf(body, sizeof body, "%s", e->beacon.message);
+    else
+        snprintf(body, sizeof body, invites[l],
+                 e->beacon.channel.name[0] ? e->beacon.channel.name : "—");
+    snprintf(ref, sizeof ref, "b%08x", (unsigned)e->id);
+    os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
+}
+
+bool svc_mesh_beacon_get(uint32_t id, svc_mesh_beacon_t *out)
+{
+    if (out == NULL || id == 0) return false;
+    bool found = false;
+    lock();
+    for (int i = 0; i < BEACON_SLOTS && !found; i++)
+        if (s_beacons[i].id == id) { *out = s_beacons[i]; found = true; }
+    unlock();
+    return found;
 }
 
 void svc_mesh_set_status(const char *status)

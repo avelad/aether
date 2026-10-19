@@ -597,6 +597,165 @@ static void test_join_replace(void)
           "a refused QR mutated the config");
 }
 
+/* MESH_BEACON_APP. The wire vectors are MeshBeacon messages built from the
+ * upstream mesh_beacon.proto with protoc and serialized by Google's protobuf
+ * library -- not by anything in this tree. */
+static const uint8_t BEACON_TEXT[] = {
+    0x0a, 0x13, 0x42, 0x69, 0x65, 0x6e, 0x76, 0x65, 0x6e, 0x69, 0x64, 0x6f, 0x20,
+    0x61, 0x20, 0x4f, 0x72, 0x64, 0x65, 0x73, 0x61};
+/* "Únete a Pirineo", channel Pirineo with PSK 01..10, EU_868, MEDIUM_FAST, slot 4. */
+static const uint8_t BEACON_SWITCH[] = {
+    0x0a, 0x10, 0xc3, 0x9a, 0x6e, 0x65, 0x74, 0x65, 0x20, 0x61, 0x20, 0x50, 0x69,
+    0x72, 0x69, 0x6e, 0x65, 0x6f, 0x12, 0x1b, 0x12, 0x10, 0x01, 0x02, 0x03, 0x04,
+    0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x1a,
+    0x07, 0x50, 0x69, 0x72, 0x69, 0x6e, 0x65, 0x6f, 0x18, 0x03, 0x20, 0x04, 0x28,
+    0x04};
+/* Channel Refugio, PSK 01..10, offer_preset LONG_FAST -- which is 0, and
+ * present: an `optional` field says so by being on the wire. */
+static const uint8_t BEACON_LONGFAST[] = {
+    0x12, 0x1b, 0x12, 0x10, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+    0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x1a, 0x07, 0x52, 0x65, 0x66, 0x75,
+    0x67, 0x69, 0x6f, 0x20, 0x00};
+
+static void test_beacon_decode(void)
+{
+    printf("beacon: decoded from protobuf-serialized vectors\n");
+    mesh_beacon_t b;
+    CHECK(mesh_beacon_decode(BEACON_TEXT, sizeof BEACON_TEXT, &b) &&
+          !strcmp(b.message, "Bienvenido a Ordesa") && !b.has_channel && !b.has_preset,
+          "text-only beacon");
+    CHECK(mesh_beacon_decode(BEACON_SWITCH, sizeof BEACON_SWITCH, &b), "full offer decodes");
+    CHECK(!strcmp(b.message, "Únete a Pirineo") && b.has_channel &&
+          !strcmp(b.channel.name, "Pirineo") && b.channel.psk_len == 16 &&
+          b.channel.psk[0] == 1 && b.channel.psk[15] == 16 &&
+          b.region == 3 && b.has_preset && b.preset == 4 && b.slot == 4,
+          "offer fields");
+    CHECK(mesh_beacon_decode(BEACON_LONGFAST, sizeof BEACON_LONGFAST, &b) &&
+          b.has_preset && b.preset == 0 && b.region == 0 && b.slot == 0,
+          "LONG_FAST is 0 and still an offered preset");
+    CHECK(!mesh_beacon_decode(BEACON_SWITCH, sizeof BEACON_SWITCH - 3, &b) && !b.has_channel,
+          "a truncated beacon is refused and leaves nothing");
+    CHECK(mesh_beacon_decode(NULL, 0, &b) && b.message[0] == '\0' && !b.has_channel,
+          "an empty beacon is valid and offers nothing");
+}
+
+static void test_beacon_plan(void)
+{
+    printf("beacon: add, switch, joined -- one answer, never two\n");
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x10203040u);             /* EU_868 LongFast, default primary */
+    mesh_beacon_t b;
+    mesh_beacon_plan_t plan;
+
+    mesh_beacon_decode(BEACON_TEXT, sizeof BEACON_TEXT, &b);
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_TEXT_ONLY, "no channel, nothing to join");
+
+    /* EU_868 is 250 kHz wide: a 250 kHz modem has one slot, so the advertised
+     * slot 4 is out of range and the frequency is the band's only one. The
+     * modem still differs, which is what makes this a switch. */
+    mesh_beacon_decode(BEACON_SWITCH, sizeof BEACON_SWITCH, &b);
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_SWITCH && !strcmp(plan.modem, "MediumFast") &&
+          plan.region == 3 && plan.slot == 0 && plan.freq_hz == 869525000u &&
+          !strcmp(plan.our_modem, "LongFast") && plan.our_freq_hz == 869525000u,
+          "another modem is a switch, got %d %s %u", plan.option,
+          plan.modem ? plan.modem : "-", (unsigned)plan.freq_hz);
+
+    mesh_beacon_decode(BEACON_LONGFAST, sizeof BEACON_LONGFAST, &b);
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_ADD, "our modem and frequency add, got %d", plan.option);
+
+    /* Our own primary, offered back: nothing to do. */
+    memset(&b, 0, sizeof b);
+    b.has_channel = true;
+    b.channel = cfg.channels[0];
+    b.has_preset = true;                                   /* LONG_FAST */
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_JOINED, "the channel we are on is joined, got %d", plan.option);
+    b.has_preset = false;
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_JOINED, "an absent preset rides ours");
+
+    b.region = 1;                                          /* US: not a region we carry */
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_UNSUPPORTED, "an unknown region is refused");
+    b.region = 3; b.has_preset = true; b.preset = 8;       /* SHORT_TURBO, 500 kHz */
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_UNSUPPORTED, "a modem the region cannot run is refused");
+
+    /* SFNarrow: a custom 62.5 kHz modem pinned to slot 4 of four. An offer
+     * with no preset rides it; the slot decides. 869.61875 MHz is slot 4 by
+     * the community's own figure (869.618). */
+    mesh_config_t narrow = cfg;
+    CHECK(mesh_config_apply_community(&narrow, "SFNarrow"), "SFNarrow applies");
+    memset(&b, 0, sizeof b);
+    b.has_channel = true;
+    snprintf(b.channel.name, sizeof b.channel.name, "Refugio");
+    b.channel.psk_len = 1; b.channel.psk[0] = 1;
+    b.slot = 4;
+    mesh_beacon_plan(&b, &narrow, &plan);
+    CHECK(plan.option == MESH_BEACON_ADD && plan.freq_hz == 869618750u &&
+          plan.our_freq_hz == 869618750u && !strcmp(plan.our_modem, "SFNarrow"),
+          "same community radio adds, got %d %u", plan.option, (unsigned)plan.freq_hz);
+    b.slot = 3;
+    mesh_beacon_plan(&b, &narrow, &plan);
+    CHECK(plan.option == MESH_BEACON_SWITCH && plan.freq_hz == 869556250u,
+          "another slot of it is a switch, got %d %u", plan.option, (unsigned)plan.freq_hz);
+}
+
+static void test_beacon_join(void)
+{
+    printf("beacon: joining goes through mesh_url_join\n");
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x10203040u);
+    cfg.position_enabled = true;
+    cfg.position_precision = 16;
+    mesh_beacon_t b;
+    mesh_beacon_plan_t plan;
+
+    mesh_beacon_decode(BEACON_LONGFAST, sizeof BEACON_LONGFAST, &b);
+    mesh_beacon_plan(&b, &cfg, &plan);
+    mesh_config_t added = cfg;
+    CHECK(mesh_beacon_join(&b, &plan, &added) && added.channels[1].enabled &&
+          !strcmp(added.channels[1].name, "Refugio") && added.channels[1].psk_len == 16 &&
+          !strcmp(added.preset, "LongFast") && added.region == cfg.region &&
+          mesh_config_frequency_hz(&added) == mesh_config_frequency_hz(&cfg) &&
+          added.channels[0].psk_len == cfg.channels[0].psk_len && added.position_enabled,
+          "add: a free slot, radio and primary untouched");
+    mesh_beacon_plan(&b, &added, &plan);
+    CHECK(plan.option == MESH_BEACON_JOINED, "and afterwards it reads as joined");
+
+    mesh_config_t full = cfg;
+    for (int i = 1; i < MESH_CHANNEL_SLOTS; i++) {
+        full.channels[i] = cfg.channels[0];
+        snprintf(full.channels[i].name, sizeof full.channels[i].name, "c%d", i);
+        full.channels[i].enabled = true;
+    }
+    mesh_beacon_plan(&b, &full, &plan);
+    mesh_config_t before = full;
+    CHECK(plan.option == MESH_BEACON_ADD && !mesh_beacon_join(&b, &plan, &full) &&
+          !memcmp(&before, &full, sizeof full),
+          "add into a full list refuses, evicts nobody and changes nothing");
+
+    mesh_beacon_decode(BEACON_SWITCH, sizeof BEACON_SWITCH, &b);
+    mesh_beacon_plan(&b, &cfg, &plan);
+    mesh_config_t moved = cfg;
+    moved.channels[2] = cfg.channels[0];
+    snprintf(moved.channels[2].name, sizeof moved.channels[2].name, "Viejo");
+    CHECK(mesh_beacon_join(&b, &plan, &moved) && !strcmp(moved.preset, "MediumFast") &&
+          moved.use_preset && moved.region == 3 && !strcmp(moved.channels[0].name, "Pirineo") &&
+          !moved.channels[2].enabled && !moved.position_enabled &&
+          moved.position_precision == MESH_POS_PRECISION_OFF &&
+          mesh_config_frequency_hz(&moved) == plan.freq_hz,
+          "switch: their modem and primary on the planned frequency; ours gone; position off");
+    mesh_beacon_plan(&b, &moved, &plan);
+    CHECK(plan.option == MESH_BEACON_JOINED, "and afterwards it reads as joined, got %d", plan.option);
+
+    plan.option = MESH_BEACON_JOINED;
+    CHECK(!mesh_beacon_join(&b, &plan, &moved), "nothing to join is not a join");
+}
+
 int main(void)
 {
     printf("mesh_url: channel links, against protobufs v2.7.26\n");
@@ -612,6 +771,9 @@ int main(void)
     test_join();
     test_join_replace();
     test_malformed();
+    test_beacon_decode();
+    test_beacon_plan();
+    test_beacon_join();
 
     if (fails) { printf("mesh_url: %d FAILED\n", fails); return 1; }
     printf("mesh_url: all checks passed\n");

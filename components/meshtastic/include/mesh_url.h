@@ -139,6 +139,79 @@ uint32_t mesh_url_bandwidth_hz(uint32_t code);
  * slot taken. */
 bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed);
 
+/* --- mesh beacons (MESH_BEACON_APP, port 37) -------------------------------
+ *
+ * meshtastic.MeshBeacon, mesh_beacon.proto (firmware 2.8):
+ *
+ *   string message = 1;                                   welcome text
+ *   ChannelSettings offer_channel = 2;                    name + PSK, to join
+ *   Config.LoRaConfig.RegionCode offer_region = 3;        0 = not offered
+ *   optional Config.LoRaConfig.ModemPreset offer_preset = 4;
+ *   optional uint32 offer_frequency_slot = 5;             1-based, 0 = absent
+ *
+ * A node in beacon mode broadcasts one zero-hop, at most hourly, possibly on a
+ * preset other than the one it advertises, so we hear only the beacons sent
+ * where we already listen. The offer is ADVISORY: nothing is applied without a
+ * person saying so. Here because it is a ChannelSettings and a preset, which
+ * is what this file already reads for QR links -- and a beacon is joined
+ * through mesh_url_join(), the same rules a scanned code goes through. */
+#define MESH_BEACON_MSG_MAX 101   /* "Max 100 bytes enforced by firmware on send" */
+
+typedef struct {
+    char           message[MESH_BEACON_MSG_MAX];
+    bool           has_channel;
+    mesh_channel_t channel;       /* name and PSK; enabled when present */
+    uint32_t       region;        /* RegionCode, 0 when not offered */
+    bool           has_preset;    /* LONG_FAST is 0 and still an offer */
+    uint32_t       preset;
+    uint32_t       slot;          /* 0 when not advertised */
+} mesh_beacon_t;
+
+/* False only on malformed input. The message is a stranger's text: control
+ * characters become spaces and the cut is never inside a UTF-8 character. */
+bool mesh_beacon_decode(const uint8_t *buf, size_t len, mesh_beacon_t *out);
+
+/* WHAT JOINING WOULD MEAN, and there is only ever one answer -- which is why
+ * the invitation has one button and not two. Every channel on a Meshtastic
+ * radio shares the primary's radio: region, modem and frequency (a slot that is
+ * a hash of the primary's name unless pinned). So the offered channel can be
+ * ADDED only when the mesh it belongs to is on exactly our frequency and modem;
+ * anywhere else, joining means moving the whole radio. Mirrors the Android
+ * client's beaconJoinOption(), itself after the iOS one, but compares the
+ * radios the two configurations resolve to rather than their names, so a
+ * community profile and a region's pinned slot compare as what they are. */
+typedef enum {
+    MESH_BEACON_TEXT_ONLY = 0,    /* no channel offered: a welcome, nothing to join */
+    MESH_BEACON_JOINED,           /* that channel, on that radio, is already ours */
+    MESH_BEACON_ADD,              /* our radio: a free slot takes it, no retune */
+    MESH_BEACON_SWITCH,           /* elsewhere: the radio moves, channels replaced */
+    MESH_BEACON_UNSUPPORTED,      /* a region or modem we cannot express */
+} mesh_beacon_join_t;
+
+typedef struct {
+    mesh_beacon_join_t option;
+    uint8_t     region;           /* the offered mesh's; ours when not offered */
+    const char *modem;            /* its preset name, or "Custom" riding ours */
+    uint32_t    freq_hz;          /* the frequency it resolves to, 0 unknown */
+    uint8_t     slot;             /* the advertised slot, 0 when derived */
+    const char *our_modem;
+    uint32_t    our_freq_hz;
+} mesh_beacon_plan_t;
+
+/* Pure: reads the tables and the configuration, touches no hardware. Whether
+ * THIS radio can tune there is asked when joining, by mesh_url_join(). */
+void mesh_beacon_plan(const mesh_beacon_t *b, const mesh_config_t *cfg,
+                      mesh_beacon_plan_t *out);
+
+/* Apply the plan to the configuration: ADD is mesh_url_join() in add mode,
+ * SWITCH in replace mode with the offered region, modem and slot -- and with
+ * position sharing switched off, because the primary becomes a stranger's
+ * channel and our location goes out on the primary. False, with `cfg`
+ * untouched, when the plan is not ADD or SWITCH or the join refused (a full
+ * channel list, a region or bandwidth this radio cannot use). */
+bool mesh_beacon_join(const mesh_beacon_t *b, const mesh_beacon_plan_t *plan,
+                      mesh_config_t *cfg);
+
 #ifdef __cplusplus
 }
 #endif
