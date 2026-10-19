@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_calculator.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_metrics os_modal os_empty conv_engine assets calc_engine lvgl__lvgl os_core os_haptic os_i18n nvs_flash
+    REQUIRES os_metrics os_modal os_empty conv_engine assets calc_engine lvgl__lvgl os_core os_haptic os_i18n os_input board nvs_flash
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

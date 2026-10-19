@@ -30,6 +30,8 @@
 #include "os_haptic.h"
 #include "os_modal.h"
 #include "os_i18n.h"
+#include "os_input.h"
+#include "board.h"
 
 /* --- i18n ------------------------------------------------------------- */
 
@@ -132,6 +134,7 @@ static lv_obj_t *s_display;
 static lv_obj_t *s_modelbl;
 static lv_obj_t *s_keys;          /* rebuilt on rotation */
 static lv_obj_t *s_histpanel;
+static lv_obj_t *s_menu;
 static bool      s_was_landscape;
 
 /* --- converter state -------------------------------------------------- */
@@ -507,9 +510,8 @@ static void build(void);
 
 static void cv_on_key(const char *k);
 
-static void on_key(lv_event_t *ev)
+static void press_key(const char *k)
 {
-    const char *k = (const char *)lv_event_get_user_data(ev);
     if (s_mode == MODE_CONV) { cv_on_key(k); return; }
     os_haptic_tick();
 
@@ -577,6 +579,68 @@ static void on_key(lv_event_t *ev)
     else if (!strcmp(k, "mr")) { push_number(s_mem); }
 
     refresh_display();
+}
+
+static void on_key(lv_event_t *ev)
+{
+    press_key((const char *)lv_event_get_user_data(ev));
+}
+
+/* The accessory is a text keyboard, but a calculator only has a small set of
+ * useful text keys. Route those through the same handler as the touch keypad;
+ * leave navigation, system keys and unrelated letters to the shell. */
+static bool calculator_key(int key, char ch)
+{
+    if (!s_root || s_menu || s_histpanel || s_cv_picker) return false;
+
+    if (key == BOARD_KEY_BACKSPACE) {
+        press_key(BSP);
+        return true;
+    }
+
+    if (key != BOARD_KEY_CHAR) return false;
+
+    char token[2] = {ch, '\0'};
+    switch (ch) {
+    case '0': case '1': case '2': case '3': case '4':
+    case '5': case '6': case '7': case '8': case '9':
+    case '.': case ',':
+        press_key(token);
+        return true;
+    case '+':
+        if (s_mode != MODE_CONV) { press_key("+"); return true; }
+        break;
+    case '-':
+        if (s_mode == MODE_CONV) press_key("+/−");
+        else press_key("−");
+        return true;
+    case '*':
+        if (s_mode != MODE_CONV) { press_key("×"); return true; }
+        break;
+    case '/':
+        if (s_mode != MODE_CONV) { press_key("÷"); return true; }
+        break;
+    case '%':
+        if (s_mode != MODE_CONV) { press_key("%"); return true; }
+        break;
+    case '(':
+    case ')':
+        if (s_mode == MODE_SCI) { press_key(token); return true; }
+        break;
+    case '^':
+        if (s_mode == MODE_SCI) { press_key("xʸ"); return true; }
+        break;
+    case '!':
+        if (s_mode == MODE_SCI) { press_key("x!"); return true; }
+        break;
+    case '=':
+        if (s_mode != MODE_CONV) { press_key("="); return true; }
+        break;
+    default:
+        break;
+    }
+
+    return false;
 }
 
 /* --- layout ----------------------------------------------------------- */
@@ -1177,8 +1241,6 @@ static void set_mode(calc_mode_t m)
     build();
 }
 
-static lv_obj_t *s_menu;   /* the backdrop holding the mode menu, or NULL */
-
 static void menu_close(void)
 {
     if (s_menu) { os_modal_close(); s_menu = NULL; }
@@ -1326,6 +1388,7 @@ static void on_create(lv_obj_t *root)
     s_nhist = 0;
     s_root = root;
     s_histpanel = NULL;
+    os_input_set_key_sink(calculator_key);
     s_was_landscape = lv_display_get_horizontal_resolution(NULL) >
                       lv_display_get_vertical_resolution(NULL);
 
@@ -1339,6 +1402,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_input_set_key_sink(NULL);
     /* Overlays live on lv_layer_top(), which outlives the app root, so they
      * must be torn down explicitly or they leak onto the next screen. */
     cv_picker_close();
