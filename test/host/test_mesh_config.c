@@ -108,6 +108,8 @@ static void test_defaults(void)
     CHECK(strcmp(c.short_name, "1a3c") == 0, "short name is \"%s\"", c.short_name);
 
     CHECK(strcmp(c.preset, "LongFast") == 0, "the default preset is LongFast");
+    CHECK(strcmp(mesh_config_display_name(&c), "LongFast") == 0,
+          "a standard preset remains its own display name");
     CHECK(mesh_config_frequency_hz(&c) == 869525000,
           "default radio frequency should be 869525000 Hz");
     /* LongMod is the display name hashed by Meshtastic for enum 7. */
@@ -183,6 +185,8 @@ static void test_community_profiles(void)
     CHECK(c.region == MESH_REGION_LORA_24 && c.use_preset &&
           strcmp(c.preset, "MediumSlow") == 0 && strcmp(c.community_profile, "Medium24") == 0,
           "Medium24 region, modem enum and visible profile were conflated");
+    CHECK(strcmp(mesh_config_display_name(&c), "Medium24") == 0,
+          "the community profile, not its modem preset, is the display name");
     CHECK(mesh_config_bandwidth_hz(&c) == 812500 && mesh_config_spread_factor(&c) == 10 &&
           mesh_config_coding_rate(&c) == 5 && mesh_config_frequency_hz(&c) == 2482000000u,
           "Medium24's modem parameters or frequency changed");
@@ -200,6 +204,8 @@ static void test_community_profiles(void)
           c.spread_factor == 7 && c.coding_rate == 5 && c.slot == 4 &&
           strcmp(c.preset, "LongFast") == 0 && strcmp(c.community_profile, "SFNarrow") == 0,
           "SFNarrow must stay an explicit community modem over the canonical LongFast placeholder");
+    CHECK(strcmp(mesh_config_display_name(&c), "SFNarrow") == 0,
+          "SFNarrow display name must not fall back to LongFast");
     CHECK(strcmp(c.channels[0].name, "SFNarrow") == 0 &&
           strcmp(mesh_channel_effective_name(&c.channels[0]), "SFNarrow") == 0,
           "SFNarrow's channel name must remain explicit for channel hashing");

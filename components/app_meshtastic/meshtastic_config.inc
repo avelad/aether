@@ -263,7 +263,9 @@ static void own_build(lv_obj_t *parent)
     config_button(left, NULL, N(N_EDIT_NODE), false, own_edit_open, NULL);
     card = group_card(right);
     char radio[64], count[48];
-    snprintf(radio, sizeof radio, "%s · EU 868", cfg.preset);
+    const mesh_region_t *region = mesh_region_by_code(cfg.region);
+    snprintf(radio, sizeof radio, "%s · %s", mesh_config_display_name(&cfg),
+             region ? region->name : "");
     info_row(card, AETHER_SYM_NODES, N(N_RADIO), radio, C_T1, NULL);
     unsigned enabled = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) enabled += cfg.channels[i].enabled;

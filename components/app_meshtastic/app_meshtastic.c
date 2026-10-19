@@ -25,6 +25,7 @@
 #include "aether_icons.h"
 #include "mesh_config.h"
 #include "mesh_hw_model.h"
+#include "mesh_presets.h"
 #include "mesh_msgs.h"
 #include "app_maps.h"
 #include "mesh_nodedb.h"
@@ -3652,7 +3653,9 @@ static void chan_info_create(lv_obj_t *root)
     lv_obj_set_style_max_width(nl, LV_PCT(100), LV_PART_MAIN);
     if (s_info_ch == 0) snprintf(slot, sizeof slot, "%s", M(M_CH_PRIMARY));
     else snprintf(slot, sizeof slot, M(M_CH_SLOT), (int)s_info_ch);
-    snprintf(sub, sizeof sub, "%s · %s", slot, s_cfg.preset);
+    const mesh_region_t *region = mesh_region_by_code(s_cfg.region);
+    snprintf(sub, sizeof sub, "%s · %s · %s", slot,
+             mesh_config_display_name(&s_cfg), region ? region->name : "");
     text(colA, sub, &aether_font_20, C_T2);
     security_chip(colA, channel_security(s_info_ch), true);
 
@@ -5962,16 +5965,19 @@ static void radio_line(lv_obj_t *body)
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(dot, lv_color_hex(on ? C_OK : C_T3), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, LV_PART_MAIN);
-    char t[96], nodes[32];
+    char t[128], nodes[32];
     int heard = 0;
     for (int i = 0; i < mesh_nodedb_count(); i++) {
         const mesh_node_t *n = mesh_nodedb_at(i);
         if (n && n->num != s_cfg.node_num) heard++;
     }
     snprintf(nodes, sizeof nodes, M(M_NODES_N), heard);
-    const char *preset = s_cfg.preset;
-    if (on) snprintf(t, sizeof t, "%s · %s", preset, nodes);
-    else snprintf(t, sizeof t, "%s · %s", M(M_RADIO_OFF), nodes);
+    const mesh_region_t *region = mesh_region_by_code(s_cfg.region);
+    const char *region_name = region ? region->name : "";
+    if (on) snprintf(t, sizeof t, "%s · %s · %s", mesh_config_display_name(&s_cfg),
+                     region_name, nodes);
+    else snprintf(t, sizeof t, "%s · %s · %s · %s", mesh_config_display_name(&s_cfg),
+                  region_name, M(M_RADIO_OFF), nodes);
     lv_obj_t *l = text(r, t, &aether_font_20, C_T2);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(l, 0);

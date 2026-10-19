@@ -9,6 +9,7 @@
 #include "app_meshtastic_i18n_M.inc"
 #include "app_meshtastic_i18n_N.inc"
 #include "os_codeinfo_i18n_T.inc"
+#include "mesh_presets.h"
 
 static lv_obj_t *mesh_ui_button(lv_obj_t *o, const char *text)
 {
@@ -44,6 +45,34 @@ static lv_obj_t *mesh_ui_dropdown(lv_obj_t *o)
         if (dd) return dd;
     }
     return NULL;
+}
+static lv_obj_t *mesh_ui_labeled_dropdown(const char *label)
+{
+    lv_obj_t *text = find_by_text(lv_screen_active(), label);
+    if (!text) return NULL;
+    lv_obj_t *row = lv_obj_get_parent(text);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+        lv_obj_t *child = lv_obj_get_child(row, i);
+        if (lv_obj_check_type(child, &lv_dropdown_class)) return child;
+    }
+    return NULL;
+}
+static int mesh_ui_dropdown_option(const lv_obj_t *dropdown, const char *wanted)
+{
+    if (!dropdown || !wanted) return -1;
+    const char *options = lv_dropdown_get_options(dropdown);
+    if (!options) return -1;
+    size_t wanted_len = strlen(wanted);
+    int index = 0;
+    for (const char *start = options; *start;) {
+        const char *end = strchr(start, '\n');
+        const size_t len = end ? (size_t)(end - start) : strlen(start);
+        if (len == wanted_len && memcmp(start, wanted, len) == 0) return index;
+        index++;
+        if (!end) break;
+        start = end + 1;
+    }
+    return -1;
 }
 static void mesh_ui_shot(const char *name, int lang, int wide)
 {
@@ -747,6 +776,10 @@ static void run_mesh_config_test(void)
         os_ui_set_keyboard_landscape(false); os_ui_set_rotation_mode(wide ? 90 : 0);
         mesh_config_t cfg;
         mesh_config_defaults(&cfg, 0x10203040);
+        step("community-profile fixture applies SFNarrow",
+             mesh_config_apply_community(&cfg, "SFNarrow"));
+        cfg.override_freq_hz = 869618000u;
+        mesh_config_reprepare(&cfg);
         snprintf(cfg.long_name, sizeof cfg.long_name, "My test node");
         snprintf(cfg.short_name, sizeof cfg.short_name, "SELF");
         snprintf(cfg.status, sizeof cfg.status, "On the trail");
@@ -757,6 +790,8 @@ static void run_mesh_config_test(void)
         mesh_ui_shot("config-own", lang, wide);
         lv_obj_t *radio_settings = mesh_ui_button(lv_screen_active(), M_STR[lang][M_CH_SETTINGS]);
         step("own-node settings action fits without scrolling", radio_settings && mesh_ui_inside(radio_settings));
+        step("My node shows the community profile and selected region",
+             find_by_text(lv_screen_active(), "SFNarrow · EU_868") != NULL);
         audit_all_layers("mesh-own", OS_LANG_LABELS[lang]);
         step("one explicit edit action opens the editor", mesh_ui_click(N_STR[lang][N_EDIT_NODE]) && os_view_depth() == 2);
         lv_obj_t *ln = mesh_config_field(N_STR[lang][N_LONG]);
@@ -810,6 +845,15 @@ static void run_mesh_config_test(void)
         os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(50);
         step("settings retains radio and position", find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RADIO]) && find_by_text(lv_screen_active(), D_STR[lang][D_MESH_LOCATION]));
         step("settings omits identity, channels and duplicate alerts", !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_IDENTITY]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_CHANS]) && !find_by_text(lv_screen_active(), D_STR[lang][D_MESH_ALERTS]));
+        step("standard and community choices share one profile selector",
+             find_by_text(lv_screen_active(), D_STR[lang][D_MESH_COMMUNITY]) == NULL);
+        lv_obj_t *profile_dd = mesh_ui_labeled_dropdown(D_STR[lang][D_MESH_PRESET]);
+        char selected_profile[80] = {0}, expected_profile[80];
+        snprintf(expected_profile, sizeof expected_profile, "SFNarrow · %s",
+                 D_STR[lang][D_MESH_COMMUNITY_TAG]);
+        if (profile_dd) lv_dropdown_get_selected_str(profile_dd, selected_profile, sizeof selected_profile);
+        step("the profile selector names SFNarrow, not its modem placeholder",
+             profile_dd && !strcmp(selected_profile, expected_profile));
         step("settings explains that band choice depends on the device", find_by_text(lv_screen_active(), D_STR[lang][D_MESH_RF_NOTE]) != NULL);
         step("power shows the board's conducted limit", find_by_text(lv_screen_active(), "22 dBm") != NULL);
         step("2.4 GHz antenna guidance follows LR2021 hardware",
@@ -843,6 +887,44 @@ static void run_mesh_config_test(void)
                  strstr(region_options, "EU_868"));
         }
         if (opened_regions) lv_dropdown_close(region_dd);
+        char sfnarrow_option[80], medium24_option[80];
+        snprintf(sfnarrow_option, sizeof sfnarrow_option, "SFNarrow · %s",
+                 D_STR[lang][D_MESH_COMMUNITY_TAG]);
+        snprintf(medium24_option, sizeof medium24_option, "Medium24 · %s",
+                 D_STR[lang][D_MESH_COMMUNITY_TAG]);
+        const int sfnarrow_index = mesh_ui_dropdown_option(profile_dd, sfnarrow_option);
+        const int medium24_index = mesh_ui_dropdown_option(profile_dd, medium24_option);
+        step("community profiles appear in the unified selector",
+             sfnarrow_index >= 0 && (medium24_index >= 0) == board_lora_supports_region(13));
+        if (lang == OS_LANG_EN && !wide && board_lora_supports_region(13) &&
+            sfnarrow_index >= 0 && medium24_index >= 0) {
+            mesh_config_t selected;
+            mesh_config_load(&selected);
+            step("opening SFNarrow keeps its imported explicit frequency",
+                 selected.region == MESH_REGION_EU_868 &&
+                 selected.override_freq_hz == 869618000u &&
+                 mesh_config_frequency_hz(&selected) == 869618000u);
+            lv_dropdown_set_selected(profile_dd, (uint32_t)medium24_index);
+            lv_obj_send_event(profile_dd, LV_EVENT_VALUE_CHANGED, NULL);
+            mesh_config_load(&selected);
+            step("selecting Medium24 applies its own region and channel",
+                 selected.region == MESH_REGION_LORA_24 &&
+                 !strcmp(selected.community_profile, "Medium24") &&
+                 !strcmp(mesh_config_display_name(&selected), "Medium24") &&
+                 mesh_config_frequency_hz(&selected) == 2482000000u);
+            profile_dd = mesh_ui_labeled_dropdown(D_STR[lang][D_MESH_PRESET]);
+            const int restore_sfnarrow = mesh_ui_dropdown_option(profile_dd, sfnarrow_option);
+            if (restore_sfnarrow >= 0) {
+                lv_dropdown_set_selected(profile_dd, (uint32_t)restore_sfnarrow);
+                lv_obj_send_event(profile_dd, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+            mesh_config_load(&selected);
+            step("switching back selects the named SFNarrow profile",
+                 selected.region == MESH_REGION_EU_868 &&
+                 !strcmp(selected.community_profile, "SFNarrow") &&
+                 mesh_config_frequency_hz(&selected) == 869618750u &&
+                 !strcmp(mesh_config_display_name(&selected), "SFNarrow"));
+        }
         mesh_ui_shot("config-settings", lang, wide);
         audit_all_layers("mesh-settings", OS_LANG_LABELS[lang]);
         os_app_home();

@@ -250,8 +250,11 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 Detail: [MESHTASTIC.md](apps/MESHTASTIC.md)
 
 Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays).
-Settings separates canonical regions, standard modem presets and community
-profiles: `EU_433`, `EU_868`, `EU_866`, `EU_N_868` and LR2021-only `LORA_24`.
+Settings offers canonical regions and a unified radio-profile selector for
+standard modem presets and named community profiles: `EU_433`, `EU_868`,
+`EU_866`, `EU_N_868` and LR2021-only `LORA_24`. Community profile names are
+shown throughout Settings and Meshtastic while canonical modem names remain
+the protocol values for hashes and QR exports.
 The 433/868 choice is shown for supported SX1262/LR2021 radios and is the
 owner's responsibility for the fitted RF module and antenna. `SFNarrow` stays
 an explicit `EU_868` community profile; `Medium24` uses standard

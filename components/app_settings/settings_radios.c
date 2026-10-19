@@ -1146,7 +1146,7 @@ void settings_rid_detail(lv_obj_t *root)
  * screen that remembered changes in RAM until some future Save would lose them
  * on the first back-swipe.
  *
- * Every parameter shown under the preset is DERIVED, never typed. The bandwidth,
+ * Every parameter shown under the selected profile is DERIVED, never typed. The bandwidth,
  * spreading factor, coding rate and frequency all come from mesh_presets[] and
  * the firmware's own slot arithmetic, so the line cannot drift from what the
  * radio would actually be configured with.
@@ -1158,12 +1158,14 @@ static lv_obj_t     *s_mesh_every;
 static lv_obj_t     *s_mesh_smart;
 static lv_obj_t     *s_mesh_dist;
 static lv_obj_t     *s_mesh_region_dd;
-static lv_obj_t     *s_mesh_preset_dd;
-static lv_obj_t     *s_mesh_community_dd;
+static lv_obj_t     *s_mesh_profile_dd;
 static uint8_t       s_mesh_region_options[8];
-static uint8_t       s_mesh_preset_options[24];
-static uint8_t       s_mesh_community_options[8];
-static size_t        s_mesh_region_count, s_mesh_preset_count, s_mesh_community_count;
+typedef struct {
+    uint8_t community;
+    uint8_t index;
+} mesh_profile_option_t;
+static mesh_profile_option_t s_mesh_profile_options[32];
+static size_t        s_mesh_region_count, s_mesh_profile_count;
 
 /* The intervals worth offering, in seconds, and the distances in metres. The
  * device's own defaults (7200 s, 100 m) are in both lists so a stock config
@@ -1242,8 +1244,8 @@ static void mesh_detail_forget(void)
 {
     s_mesh_params = s_mesh_prec = NULL;
     s_mesh_every = s_mesh_smart = s_mesh_dist = NULL;
-    s_mesh_region_dd = s_mesh_preset_dd = s_mesh_community_dd = NULL;
-    s_mesh_region_count = s_mesh_preset_count = s_mesh_community_count = 0;
+    s_mesh_region_dd = s_mesh_profile_dd = NULL;
+    s_mesh_region_count = s_mesh_profile_count = 0;
     s_air_value = s_air_bar = s_air_detail = s_air_util = s_air_note = NULL;
 }
 
@@ -1325,8 +1327,8 @@ static bool mesh_preset_visible(uint8_t region, const mesh_preset_t *preset)
 
 static void mesh_radio_refresh_options(void)
 {
-    if (!s_mesh_region_dd || !s_mesh_preset_dd || !s_mesh_community_dd) return;
-    char opts[384];
+    if (!s_mesh_region_dd || !s_mesh_profile_dd) return;
+    char opts[768];
     size_t used = 0;
     s_mesh_region_count = 0;
     for (size_t i = 0; i < mesh_region_count && s_mesh_region_count < 8; i++) {
@@ -1344,25 +1346,15 @@ static void mesh_radio_refresh_options(void)
 
     const uint8_t region = s_mesh_region_count ? s_mesh_region_options[region_sel] : s_mesh_cfg.region;
     used = 0;
-    s_mesh_preset_count = 0;
-    for (size_t i = 0; i < mesh_preset_count && s_mesh_preset_count < 24; i++) {
+    s_mesh_profile_count = 0;
+    for (size_t i = 0; i < mesh_preset_count && s_mesh_profile_count < 24; i++) {
         if (!mesh_preset_visible(region, &mesh_presets[i])) continue;
-        s_mesh_preset_options[s_mesh_preset_count++] = (uint8_t)i;
+        s_mesh_profile_options[s_mesh_profile_count++] =
+            (mesh_profile_option_t){.community = 0, .index = (uint8_t)i};
         used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s",
                                  used ? "\n" : "", mesh_presets[i].name);
     }
-    settings_dropdown_options(s_mesh_preset_dd, s_mesh_preset_count ? opts : "");
-    uint32_t preset_sel = 0;
-    for (size_t i = 0; i < s_mesh_preset_count; i++) {
-        const mesh_preset_t *p = &mesh_presets[s_mesh_preset_options[i]];
-        if (strcmp(p->name, s_mesh_cfg.preset) == 0) preset_sel = (uint32_t)i;
-    }
-    if (s_mesh_preset_count) lv_dropdown_set_selected(s_mesh_preset_dd, preset_sel);
-
-    used = (size_t)snprintf(opts, sizeof opts, "%s", settings_d(D_MESH_NONE));
-    s_mesh_community_count = 1;
-    s_mesh_community_options[0] = 0xff;
-    for (size_t i = 0; i < mesh_community_profile_count && s_mesh_community_count < 8; i++) {
+    for (size_t i = 0; i < mesh_community_profile_count && s_mesh_profile_count < 32; i++) {
         const mesh_community_profile_t *p = &mesh_community_profiles[i];
         if (!mesh_region_visible(mesh_region_by_code((uint8_t)p->region))) continue;
         const mesh_preset_t *modem = mesh_preset_by_name(p->modem_preset);
@@ -1371,21 +1363,29 @@ static void mesh_radio_refresh_options(void)
         const uint32_t freq = p->override_freq_hz ? p->override_freq_hz :
                               mesh_region_freq_hz(p->region, bw, p->slot ? p->slot : 1);
         if (!modem || !board_lora_supports_bandwidth(freq, bw)) continue;
-        s_mesh_community_options[s_mesh_community_count++] = (uint8_t)i;
-        used += (size_t)snprintf(opts + used, sizeof opts - used, "\n%s", p->name);
+        s_mesh_profile_options[s_mesh_profile_count++] =
+            (mesh_profile_option_t){.community = 1, .index = (uint8_t)i};
+        used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s \302\267 %s",
+                                 used ? "\n" : "", p->name,
+                                 settings_d(D_MESH_COMMUNITY_TAG));
     }
-    settings_dropdown_options(s_mesh_community_dd, opts);
-    uint32_t community_sel = 0;
-    for (size_t i = 1; i < s_mesh_community_count; i++) {
-        const mesh_community_profile_t *p = &mesh_community_profiles[s_mesh_community_options[i]];
-        if (strcmp(p->name, s_mesh_cfg.community_profile) == 0) community_sel = (uint32_t)i;
+    settings_dropdown_options(s_mesh_profile_dd, s_mesh_profile_count ? opts : "");
+    uint32_t selected = 0;
+    for (size_t i = 0; i < s_mesh_profile_count; i++) {
+        const mesh_profile_option_t option = s_mesh_profile_options[i];
+        if (option.community) {
+            const mesh_community_profile_t *p = &mesh_community_profiles[option.index];
+            if (strcmp(p->name, s_mesh_cfg.community_profile) == 0) selected = (uint32_t)i;
+        } else if (!s_mesh_cfg.community_profile[0]) {
+            const mesh_preset_t *p = &mesh_presets[option.index];
+            if (strcmp(p->name, s_mesh_cfg.preset) == 0) selected = (uint32_t)i;
+        }
     }
-    lv_dropdown_set_selected(s_mesh_community_dd, community_sel);
+    if (s_mesh_profile_count) lv_dropdown_set_selected(s_mesh_profile_dd, selected);
 }
 
-/* "62.5 kHz · SF7 · CR 4/5 · 869.618 MHz · slot 4" — what the chosen preset
- * resolves to. Written out because a preset name means nothing to somebody
- * comparing against another node's screen. */
+/* Show the effective modem values and a pinned slot below the selected profile.
+ * The community name in the selector remains separate from protocol fields. */
 static void mesh_params_text(char *out, size_t cap, const mesh_config_t *cfg)
 {
     const uint32_t bw_hz = mesh_config_bandwidth_hz(cfg);
@@ -1404,10 +1404,24 @@ static void mesh_params_text(char *out, size_t cap, const mesh_config_t *cfg)
                  (unsigned)((bw_hz % 1000) / 100));
     }
 
-    snprintf(out, cap, "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET
-                       " CR 4/%u " LV_SYMBOL_BULLET " %u.%03u MHz",
-             bw, sf, cr,
-             (unsigned)(hz / 1000000u), (unsigned)((hz / 1000u) % 1000u));
+    char frequency[24];
+    snprintf(frequency, sizeof frequency, "%u.%06u",
+             (unsigned)(hz / 1000000u), (unsigned)(hz % 1000000u));
+    size_t frequency_len = strlen(frequency);
+    while (frequency_len && frequency[frequency_len - 1] == '0')
+        frequency[--frequency_len] = '\0';
+    if (frequency_len && frequency[frequency_len - 1] == '.')
+        frequency[--frequency_len] = '\0';
+
+    if (cfg->slot) {
+        snprintf(out, cap, "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET
+                           " CR 4/%u " LV_SYMBOL_BULLET " %s MHz " LV_SYMBOL_BULLET " Slot %u",
+                 bw, sf, cr, frequency, cfg->slot);
+    } else {
+        snprintf(out, cap, "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET
+                           " CR 4/%u " LV_SYMBOL_BULLET " %s MHz",
+                 bw, sf, cr, frequency);
+    }
 }
 
 static void mesh_params_refresh(void)
@@ -1418,26 +1432,28 @@ static void mesh_params_refresh(void)
     lv_label_set_text(s_mesh_params, line);
 }
 
-static void mesh_preset_cb(lv_event_t *e)
+static void mesh_profile_cb(lv_event_t *e)
 {
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= s_mesh_preset_count) return;
-    const mesh_preset_t *p = &mesh_presets[s_mesh_preset_options[i]];
-
-    snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", p->name);
-    s_mesh_cfg.community_profile[0] = '\0';
-    s_mesh_cfg.use_preset = true;
-    s_mesh_cfg.bandwidth_hz = 0;
-    s_mesh_cfg.spread_factor = 0;
-    s_mesh_cfg.coding_rate = 0;
-    s_mesh_cfg.slot = p->slot;
-    s_mesh_cfg.override_freq_hz = 0;
-    /* Not housekeeping: a channel with an empty name hashes the PRESET's name,
-     * so changing the preset moves the default channel's hash. Leaving the old
-     * one behind would match nothing and look like a dead radio. */
-    mesh_config_reprepare(&s_mesh_cfg);
-    /* And retune: a preset that is saved but not applied is a screen showing
-     * one frequency while the antenna listens on another. */
+    if (i >= s_mesh_profile_count) return;
+    const mesh_profile_option_t option = s_mesh_profile_options[i];
+    if (option.community) {
+        const mesh_community_profile_t *profile = &mesh_community_profiles[option.index];
+        if (!board_lora_supports_region((uint8_t)profile->region) ||
+            !mesh_config_apply_community(&s_mesh_cfg, profile->name)) return;
+    } else {
+        const mesh_preset_t *preset = &mesh_presets[option.index];
+        snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", preset->name);
+        s_mesh_cfg.community_profile[0] = '\0';
+        s_mesh_cfg.use_preset = true;
+        s_mesh_cfg.bandwidth_hz = 0;
+        s_mesh_cfg.spread_factor = 0;
+        s_mesh_cfg.coding_rate = 0;
+        s_mesh_cfg.slot = preset->slot;
+        s_mesh_cfg.override_freq_hz = 0;
+        /* Channel hashes follow canonical modem names, not display labels. */
+        mesh_config_reprepare(&s_mesh_cfg);
+    }
     if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
     mesh_radio_refresh_options();
     mesh_params_refresh();
@@ -1464,31 +1480,6 @@ static void mesh_region_cb(lv_event_t *e)
     s_mesh_cfg.slot = 0;
     s_mesh_cfg.override_freq_hz = 0;
     mesh_config_reprepare(&s_mesh_cfg);
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
-    mesh_radio_refresh_options();
-    mesh_params_refresh();
-}
-
-static void mesh_community_cb(lv_event_t *e)
-{
-    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= s_mesh_community_count) return;
-    const uint8_t profile_index = s_mesh_community_options[i];
-    if (profile_index == 0xff) {
-        const mesh_preset_t *preset = mesh_region_default_preset(s_mesh_cfg.region);
-        if (!preset) return;
-        snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", preset->name);
-        s_mesh_cfg.community_profile[0] = '\0';
-        s_mesh_cfg.use_preset = true;
-        s_mesh_cfg.bandwidth_hz = s_mesh_cfg.spread_factor = s_mesh_cfg.coding_rate = 0;
-        s_mesh_cfg.slot = 0;
-        s_mesh_cfg.override_freq_hz = 0;
-        mesh_config_reprepare(&s_mesh_cfg);
-    } else {
-        const mesh_community_profile_t *p = &mesh_community_profiles[profile_index];
-        if (!board_lora_supports_region((uint8_t)p->region) ||
-            !mesh_config_apply_community(&s_mesh_cfg, p->name)) return;
-    }
     if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
     mesh_radio_refresh_options();
     mesh_params_refresh();
@@ -1662,12 +1653,8 @@ void settings_mesh_detail(lv_obj_t *root)
     radio_note(c, settings_d(D_MESH_RF_NOTE));
 
     lv_obj_t *pr = settings_row(c, settings_d(D_MESH_PRESET));
-    s_mesh_preset_dd = settings_dropdown(pr, 180);
-    lv_obj_add_event_cb(s_mesh_preset_dd, mesh_preset_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    lv_obj_t *cr = settings_row(c, settings_d(D_MESH_COMMUNITY));
-    s_mesh_community_dd = settings_dropdown(cr, 180);
-    lv_obj_add_event_cb(s_mesh_community_dd, mesh_community_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_mesh_profile_dd = settings_dropdown(pr, 250);
+    lv_obj_add_event_cb(s_mesh_profile_dd, mesh_profile_cb, LV_EVENT_VALUE_CHANGED, NULL);
     mesh_radio_refresh_options();
     if (board_lora_kind() == BOARD_LORA_LR2021)
         radio_note(c, settings_d(D_MESH_ANT_24_NOTE));

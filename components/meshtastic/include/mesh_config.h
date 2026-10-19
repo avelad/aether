@@ -126,6 +126,11 @@ uint32_t mesh_config_node_num_from_mac(const uint8_t mac[6]);
  * case the names are left empty for the caller to fill once it has a MAC. */
 void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num);
 
+/* Human-facing radio profile name. Community names take precedence over the
+ * canonical modem preset name; this is presentation-only and must never feed
+ * hashes, modem configuration or Meshtastic QR encoding. */
+const char *mesh_config_display_name(const mesh_config_t *cfg);
+
 /* Give a config an identity from the device's MAC, if it does not have one.
  *
  * Does NOTHING if node_num is already set. That is the whole point: the number

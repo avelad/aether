@@ -224,6 +224,17 @@ void mesh_config_reprepare(mesh_config_t *cfg)
     }
 }
 
+const char *mesh_config_display_name(const mesh_config_t *cfg)
+{
+    if (cfg == NULL) return "";
+    if (cfg->community_profile[0]) {
+        const mesh_community_profile_t *profile =
+            mesh_community_profile_by_name(cfg->community_profile);
+        if (profile && (uint8_t)profile->region == cfg->region) return profile->name;
+    }
+    return cfg->preset[0] ? cfg->preset : "";
+}
+
 uint32_t mesh_config_bandwidth_hz(const mesh_config_t *cfg)
 {
     if (!cfg) return 0;
