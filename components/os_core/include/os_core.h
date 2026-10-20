@@ -52,6 +52,13 @@ typedef struct os_app {
      * accessory nobody has is clutter; a missing one is honest. Sends the app
      * Home if the accessory is unplugged while it is open. */
     bool        needs_keyboard;
+    /* The same door for hardware that comes in more than one shape: when set,
+     * this decides alone whether the app is on Home and may stay open, and
+     * `needs_keyboard` is not consulted. Espectro is the case -- the keyboard's
+     * radios OR the LR2021 will do. Cheap and side-effect free: Home calls it
+     * while it is drawn. Re-asked once a second by the gate tick, so hardware
+     * that is identified after boot (the LoRa chip) brings its tile in. */
+    bool (*present)(void);
     /* Radios the app needs — ANY ONE of them will do. 0 means none.
      *
      * A mask rather than a flag because the answer is genuinely plural: the
@@ -99,6 +106,10 @@ void os_app_register(const os_app_t *app);
 int  os_app_count(void);
 const os_app_t *os_app_at(int index);
 const os_app_t *os_app_find(const char *id);
+
+/* Whether the app's hardware is here: its `present` when it has one, else the
+ * keyboard when it `needs_keyboard`, else true. Home and the gates ask this. */
+bool os_app_hardware_present(const os_app_t *app);
 
 /* Build the shell and open the launcher. Call once, after os_ui_init(). */
 void os_core_start(void);

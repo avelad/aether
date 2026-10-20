@@ -38,10 +38,14 @@
  * across the very band being measured. It reads whatever the table already
  * holds: Remote ID's passive survey fills it, and so does Settings' list.
  *
- * NO EMPTY STATE FOR A MISSING RADIO, deliberately: the descriptor carries
- * needs_keyboard, so without the accessory this app is not on Home at all and
- * os_core sends it Home if the accessory leaves while it is open. A screen
- * explaining an absent module would be a screen nobody can reach.
+ * NO EMPTY STATE FOR A MISSING RADIO, deliberately: the descriptor's
+ * `present` asks for the keyboard's radios OR the LR2021, so with neither this
+ * app is not on Home at all and os_core sends it Home if the last one goes
+ * while it is open. A screen explaining an absent module would be a screen
+ * nobody can reach. Which bands are on offer follows the same answer
+ * (sg_bands): the keyboard gives the nRF24's 2.4 GHz and the CC1101's bands,
+ * the LR2021 2.4 GHz in dBm and 150-960 MHz unbroken -- and every sub-GHz band
+ * when there is no keyboard.
  */
 #include "app_espectro.h"
 
@@ -165,6 +169,7 @@ static void settings_load(void)
         if (nvs_get_i32(h, "ism", &v) == ESP_OK)  s_ism = v != 0;
         if (nvs_get_i32(h, "nets", &v) == ESP_OK) s_nets = v != 0;
         if (nvs_get_i32(h, "band", &v) == ESP_OK && v >= 0 && v < ESP_BAND_COUNT) s_band = (int)v;
+        else s_band = sg_band_default();
         if (nvs_get_i32(h, "hold", &v) == ESP_OK && v >= 0 && v <= 2) sg_set_hold((uint8_t)v);
         if (nvs_get_i32(h, "cadence", &v) == ESP_OK && v >= 0 && v <= BOARD_NRF_SENSITIVE) {
             cadence = (uint8_t)v;
@@ -174,6 +179,9 @@ static void settings_load(void)
         }
         nvs_close(h);
     }
+    /* A band remembered from other hardware -- the keyboard's, last time --
+     * is not one this board can measure now. */
+    if (sg_band_source(s_band) == ESP_SRC_NONE) s_band = sg_band_default();
     board_nrf_set_window(window);
     board_nrf_set_cadence((board_nrf_cadence_t)cadence);
 }
@@ -736,9 +744,33 @@ static void telemetry_paint(void)
 
 /* --------------------------------------------------------------------- tick */
 
+static void band_set(int band);
+static void band_restart(void);
+
+/* THE HARDWARE CAN CHANGE UNDER AN OPEN APP. Pulling the keyboard with the
+ * LR2021 still here keeps the app open (its `present` holds), but the band on
+ * screen may have lost its radio, or a fine band may now belong to the other
+ * one. Checked once a second, from the tick, never from a hot-plug callback. */
+static void hardware_check(void)
+{
+    static int ticks;
+    if (++ticks < 10) return;
+    ticks = 0;
+    const esp_src_t want = sg_band_source(s_band);
+    if (want == ESP_SRC_NONE) {
+        /* The sheet's chips name bands that may no longer be on offer. */
+        if (os_modal_is_open()) os_modal_close();
+        band_set(sg_band_default());
+    } else if (s_band != ESP_BAND_24 && want != sg_source()) {
+        band_restart();
+    }
+}
+
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    hardware_check();
+    if (!s_root) return;
     if (s_band != ESP_BAND_24) {
         sg_tick(s_paused);
         return;
@@ -860,8 +892,6 @@ static void chips_repaint(void)
     }
 }
 
-static void band_set(int band);
-
 /* Deferred: the chip that asked lives on the sheet, and closing the sheet from
  * inside its own click deletes the object whose event is still running. */
 static void band_async(void *arg)
@@ -934,8 +964,8 @@ static lv_obj_t *sheet_column(lv_obj_t *parent)
     return c;
 }
 
-static void sheet_group(lv_obj_t *card, const char *title, uint8_t group,
-                        const char *const *labels, int n)
+static void sheet_group_values(lv_obj_t *card, const char *title, uint8_t group,
+                               const char *const *labels, const int *values, int n)
 {
     lv_obj_t *lab = lv_label_create(card);
     lv_label_set_text(lab, title);
@@ -958,14 +988,31 @@ static void sheet_group(lv_obj_t *card, const char *title, uint8_t group,
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
 
     for (int i = 0; i < n && s_nchips < CHIPS_MAX; i++) {
-        lv_obj_t *c = chip_make(row, labels[i], chip_is_on(group, (uint8_t)i), false);
+        const uint8_t value = (uint8_t)(values ? values[i] : i);
+        lv_obj_t *c = chip_make(row, labels[i], chip_is_on(group, value), false);
         lv_obj_add_event_cb(c, sheet_chip_cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)((group << 8) | i));
+                            (void *)(intptr_t)((group << 8) | value));
         s_chips[s_nchips].obj = c;
         s_chips[s_nchips].group = group;
-        s_chips[s_nchips].value = (uint8_t)i;
+        s_chips[s_nchips].value = value;
         s_nchips++;
     }
+}
+
+static void sheet_group(lv_obj_t *card, const char *title, uint8_t group,
+                        const char *const *labels, int n)
+{
+    sheet_group_values(card, title, group, labels, NULL, n);
+}
+
+/* The bands this hardware has, with the band's own number as the chip's. */
+static void band_group(lv_obj_t *card)
+{
+    int ids[ESP_BAND_COUNT];
+    const char *labels[ESP_BAND_COUNT];
+    const int n = sg_bands(ids, ESP_BAND_COUNT);
+    for (int i = 0; i < n; i++) labels[i] = sg_band_label(ids[i]);
+    sheet_group_values(card, T(T_BAND), G_BAND, labels, ids, n);
 }
 
 static void options_open(lv_event_t *ev)
@@ -1005,15 +1052,13 @@ static void options_open(lv_event_t *ev)
 
     /* The band is a chip on the bar sideways; upright the bar is full, so it
      * leads the sheet. */
-    const char *bands[ESP_BAND_COUNT];
-    for (int b = 0; b < ESP_BAND_COUNT; b++) bands[b] = sg_band_label(b);
-    if (!s_wide) sheet_group(card, T(T_BAND), G_BAND, bands, ESP_BAND_COUNT);
+    if (!s_wide) band_group(card);
 
     if (s_band != ESP_BAND_24) {
         const char *hold[3] = { "1 s", "3 s", "10 s" };
         sheet_group(colA, T(T_HOLD), G_HOLD, hold, 3);
         lv_obj_t *foot = lv_label_create(card);
-        lv_label_set_text(foot, T(T_FOOT_SG));
+        lv_label_set_text(foot, T(sg_source() == ESP_SRC_LR2021 ? T_FOOT_LR : T_FOOT_SG));
         lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(foot, LV_PCT(100));
         lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
@@ -1052,9 +1097,7 @@ static void band_open(lv_event_t *ev)
     s_nchips = 0;
     memset(s_chips, 0, sizeof s_chips);
     lv_obj_add_event_cb(card, sheet_gone, LV_EVENT_DELETE, NULL);
-    const char *bands[ESP_BAND_COUNT];
-    for (int b = 0; b < ESP_BAND_COUNT; b++) bands[b] = sg_band_label(b);
-    sheet_group(card, T(T_BAND), G_BAND, bands, ESP_BAND_COUNT);
+    band_group(card);
 }
 
 static void view_cb(lv_event_t *ev)
@@ -1148,7 +1191,7 @@ static void stat_tag(lv_obj_t *parent, const char *txt)
 
 /* The dot (green while the radio sweeps) and the chip's name, at the end of
  * the telemetry strip. Returns the dot. */
-lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name)
+lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name, lv_obj_t **note)
 {
     lv_obj_t *statusrow = lv_obj_create(tel);
     lv_obj_set_size(statusrow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -1167,10 +1210,33 @@ lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name)
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(dot, lv_color_hex(C_DIM), LV_PART_MAIN);
 
-    lv_obj_t *chip = lv_label_create(statusrow);
+    /* With a note the name and the note stack, so the strip gives up no
+     * width for a line that is usually hidden. */
+    lv_obj_t *names = statusrow;
+    if (note) {
+        names = lv_obj_create(statusrow);
+        lv_obj_set_size(names, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(names, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(names, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(names, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(names, 2, LV_PART_MAIN);
+        lv_obj_set_scrollable(names, false);
+        lv_obj_set_clickable(names, false);
+        lv_obj_set_flex_flow(names, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(names, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END,
+                              LV_FLEX_ALIGN_END);
+    }
+    lv_obj_t *chip = lv_label_create(names);
     lv_label_set_text(chip, chip_name);
     lv_obj_set_style_text_font(chip, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(chip, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    if (note) {
+        *note = lv_label_create(names);
+        lv_label_set_text(*note, T(T_MESH_PAUSED));
+        lv_obj_set_style_text_font(*note, &aether_font_16, LV_PART_MAIN);
+        lv_obj_set_style_text_color(*note, lv_color_hex(C_YELLOW), LV_PART_MAIN);
+        lv_obj_set_hidden(*note, true);
+    }
     return dot;
 }
 
@@ -1308,7 +1374,7 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_rate, "—");
     lv_obj_set_style_text_font(s_rate, &aether_font_26, LV_PART_MAIN);
 
-    s_dot = esp_status(tel, "nRF24L01+");
+    s_dot = esp_status(tel, "nRF24L01+", NULL);
 
     /* The plot. */
     lv_obj_t *plot = card_make(body);
@@ -1357,7 +1423,7 @@ static void on_resize(lv_event_t *ev)
 static void band_set(int band)
 {
     if (band < 0 || band >= ESP_BAND_COUNT || !s_root) return;
-    if (band == s_band) return;
+    if (band == s_band || sg_band_source(band) == ESP_SRC_NONE) return;
     if (s_band == ESP_BAND_24) board_nrf_stop();
     else                       sg_stop();
     s_band = band;
@@ -1366,6 +1432,21 @@ static void band_set(int band)
     if (s_band == ESP_BAND_24) board_nrf_start(board_nrf_cadence());
     else                       sg_start(s_band);
 
+    s_canvas = NULL;
+    s_stage = NULL;
+    sg_forget();
+    lv_obj_clean(s_root);
+    build_face(s_root);
+}
+
+/* The same band on its other radio: the keyboard came, or went. */
+static void band_restart(void)
+{
+    if (!s_root || s_band == ESP_BAND_24) return;
+    if (os_modal_is_open()) os_modal_close();
+    sg_stop();
+    s_cursor = -1;
+    sg_start(s_band);
     s_canvas = NULL;
     s_stage = NULL;
     sg_forget();
@@ -1441,12 +1522,18 @@ static void on_destroy(void)
     s_nets_chip = NULL;
 }
 
+/* The keyboard's nRF24 and CC1101, or the LR2021: either is a spectrum. */
+static bool espectro_present(void)
+{
+    return board_keyboard_present() || board_lora_spectrum_available();
+}
+
 static const os_app_t ESPECTRO_APP = {
     .id = "espectro",
     .name = espectro_name,
     .icon = AETHER_SYM_SPECTRUM,
     .color = 0xbf5af2,
-    .needs_keyboard = true,
+    .present = espectro_present,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

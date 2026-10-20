@@ -361,6 +361,9 @@ static bool phy_send(const uint8_t *buf, size_t len)
     const uint32_t limit = s_duty_limit_ms;
     portEXIT_CRITICAL(&s_duty_lock);
     if (!s_configured || !tx_allowed || !buf || len == 0) return false;
+    /* Lent to Espectro's sweep: the board would refuse it, and a refused frame
+     * must not be charged to the hour's budget. */
+    if (board_lora_lent()) return false;
 
     const uint32_t air = board_lora_airtime_ms(
         &(board_lora_cfg_t){

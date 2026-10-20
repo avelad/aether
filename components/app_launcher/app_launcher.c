@@ -104,7 +104,7 @@ static void order_save(void)
     memcpy(saved, s_order, n * sizeof *saved);
     for (int i = 0; i < s_all_order_n && n < ORDER_MAX; ++i) {
         const os_app_t *a = s_all_order[i];
-        if (!a->needs_keyboard || board_keyboard_present()) continue;
+        if (os_app_hardware_present(a)) continue;
         bool already_saved = false;
         for (int k = 0; k < n; ++k) if (saved[k] == a) { already_saved = true; break; }
         if (already_saved) continue; /* accessory changed before the gate poll */
@@ -197,7 +197,7 @@ static void order_load(void)
     memcpy(s_all_order, s_order, s_order_n * sizeof *s_order);
     int w = 0;
     for (int i = 0; i < s_order_n; i++) {
-        if (s_order[i]->needs_keyboard && !board_keyboard_present()) continue;
+        if (!os_app_hardware_present(s_order[i])) continue;
         s_order[w++] = s_order[i];
     }
     s_order_n = w;

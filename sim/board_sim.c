@@ -1150,6 +1150,10 @@ static uint16_t s_sp_n;
 static uint8_t s_sp_bw;
 static uint16_t s_sp_rate_x10;
 static bool s_sp_on;
+/* Which radio the one synthesised sweep is: the CC1101's or the LR2021's.
+ * The app runs one at a time, as the device does. */
+static bool s_sp_lora;
+static float s_sp_rbw_mhz = 0.812f, s_sp_floor_db = -91.0f;
 static uint32_t s_sp_last_ms, s_sp_t0_ms;
 static uint32_t s_sp_fixture_hz;
 
@@ -1186,8 +1190,7 @@ static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
     if (s_sp_fixture_hz) return hz == s_sp_fixture_hz ? -40.0f : -100.0f;
     const float mhz = (float)hz / 1e6f;
     float db = floor_db + (float)((rand() % 30) - 15) / 10.0f;
-    float rbw = s_sp_bw == 0x00 ? 0.812f : s_sp_bw == 0x80 ? 0.203f
-              : s_sp_bw == 0xC0 ? 0.101f : 0.058f;
+    const float rbw = s_sp_rbw_mhz;
     #define SP_PEAK(c, p, w) do { float d_ = fabsf(mhz - (c)); float v_ = (p) - d_ / ((w) + rbw) * 30.0f; \
                                   if (v_ > db) db = v_; } while (0)
     for (float c = 925.2f; c < 960.0f; c += 1.6f) SP_PEAK(c, -62.0f - (float)(((int)(c * 10)) % 7) * 2.5f, 0.1f);
@@ -1196,6 +1199,24 @@ static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
     SP_PEAK(920.0f, -61.0f, 0.02f);
     if ((t_ms / 1000u) % 4u == 0) SP_PEAK(433.92f, -44.0f, 0.15f);
     if ((t_ms / 700u) % 9u == 0) SP_PEAK(869.6f, -58.0f, 0.06f);
+    /* What only the LR2021 reaches: the LTE-800 downlink as V1 saw it on
+     * 2026-10-20 (-61 at its strongest), a few DVB-T multiplexes, the
+     * board's 880 MHz spur, and 2.4 GHz -- Wi-Fi on 1, 6 and 11 in bursts,
+     * BLE advertising on 37/38/39. */
+    for (float c = 793.0f; c < 821.0f; c += 5.0f) SP_PEAK(c, -61.0f - (float)(((int)c) % 3) * 4.0f, 2.2f);
+    SP_PEAK(498.0f, -84.0f, 3.8f);
+    SP_PEAK(618.0f, -80.0f, 3.8f);
+    SP_PEAK(880.0f, -75.0f, 0.01f);
+    if (mhz > 1500.0f) {
+        SP_PEAK(1842.5f, -71.0f, 30.0f);      /* LTE 1800 downlink */
+        SP_PEAK(2140.0f, -74.0f, 25.0f);      /* LTE 2100 downlink */
+    }
+    if (mhz > 2000.0f) {
+        if ((t_ms / 90u) % 3u != 0) SP_PEAK(2437.0f, -52.0f - (float)(rand() % 8), 9.0f);
+        if ((t_ms / 130u) % 4u == 0) SP_PEAK(2412.0f, -60.0f, 9.0f);
+        if ((t_ms / 170u) % 5u == 0) SP_PEAK(2462.0f, -66.0f, 9.0f);
+        if ((t_ms / 50u) % 7u == 0) { SP_PEAK(2402.0f, -58.0f, 0.5f); SP_PEAK(2480.0f, -58.0f, 0.5f); }
+    }
     #undef SP_PEAK
     return db;
 }
@@ -1210,7 +1231,7 @@ static void sp_pump(void)
     if (due == 0) return;
     s_sp_last_ms = now;
     if (due > 8) due = 8;
-    const float floor_db = s_sp_bw == 0xF0 ? -97.0f : s_sp_bw == 0xC0 ? -95.0f : -91.0f;
+    const float floor_db = s_sp_floor_db;
     for (uint32_t k = 0; k < due; k++) {
         for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = sp_air(s_sp_freq[i], now - s_sp_t0_ms, floor_db);
         spec_acc_push(&s_sp_acc, s_sp_sweep);
@@ -1226,6 +1247,10 @@ bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chan
     s_sp_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
     memcpy(s_sp_freq, freqs, sizeof(uint32_t) * s_sp_n);
     s_sp_bw = chanbw;
+    s_sp_lora = false;
+    s_sp_rbw_mhz = chanbw == 0x00 ? 0.812f : chanbw == 0x80 ? 0.203f
+                 : chanbw == 0xC0 ? 0.101f : 0.058f;
+    s_sp_floor_db = chanbw == 0xF0 ? -97.0f : chanbw == 0xC0 ? -95.0f : -91.0f;
     /* The device's own figure: ~250 us a step plus the dwell. */
     const uint32_t sweep_us = (uint32_t)s_sp_n * (250u + dwell_us) + 2000u;
     s_sp_rate_x10 = (uint16_t)(10000000u / sweep_us);
@@ -1235,7 +1260,7 @@ bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chan
     s_sp_last_ms = 0;
     /* Pre-filled, as the nRF24's is: a --shot fires the instant the screen
      * exists, and a waterfall of two rows is a picture of nothing. */
-    const float floor_db = s_sp_bw == 0xF0 ? -97.0f : s_sp_bw == 0xC0 ? -95.0f : -91.0f;
+    const float floor_db = s_sp_floor_db;
     for (int k = 0; k < SPEC_ROWS * row_sweeps / 2; k++) {
         const uint32_t t = (uint32_t)k * 10000u / (s_sp_rate_x10 ? s_sp_rate_x10 : 1u);
         for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = sp_air(s_sp_freq[i], t, floor_db);
@@ -1244,10 +1269,17 @@ bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chan
     return true;
 }
 
-void board_subghz_spectrum_stop(void) { s_sp_on = false; }
-bool board_subghz_spectrum_running(void) { return s_sp_on; }
+void board_subghz_spectrum_stop(void) { if (!s_sp_lora) s_sp_on = false; }
+bool board_subghz_spectrum_running(void) { return s_sp_on && !s_sp_lora; }
 
+static bool sp_read(board_spectrum_snapshot_t *out, uint16_t win_rows);
 bool board_subghz_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
+{
+    if (out && s_sp_lora) { out->running = false; out->n = 0; return false; }
+    return sp_read(out, win_rows);
+}
+
+static bool sp_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
 {
     if (!out) return false;
     sp_pump();
@@ -1269,10 +1301,61 @@ bool board_subghz_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_row
 
 size_t board_subghz_spectrum_rows(int8_t *dst, size_t max_rows)
 {
-    if (!dst || !s_sp_on) return 0;
+    if (!dst || !s_sp_on || s_sp_lora) return 0;
     sp_pump();
     return spec_acc_rows(&s_sp_acc, dst, max_rows);
 }
+
+/* --- the LR2021's sweep, on the same synthesised air ------------------------
+ * board.cpp's real one lends Meshtastic's radio; here there is nothing to lend,
+ * so "lent from Meshtastic" follows the same question the device asks -- was
+ * Meshtastic on? AETHER_SIM_LORA=lr2021 (V1) or the V2 target fits the chip. */
+#include "svc_mesh.h"
+static bool s_ls_from_mesh;
+
+bool board_lora_spectrum_available(void) { return board_lora_kind() == BOARD_LORA_LR2021; }
+
+bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
+                               uint16_t dwell_us, uint8_t row_sweeps)
+{
+    if (!board_lora_spectrum_available() || !freqs || n == 0) return false;
+    s_sp_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
+    memcpy(s_sp_freq, freqs, sizeof(uint32_t) * s_sp_n);
+    s_sp_lora = true;
+    s_sp_rbw_mhz = (float)rbw_hz / 1e6f;
+    /* -105 dBm at 128 kHz as measured, widening with the filter. */
+    s_sp_floor_db = -105.0f + 10.0f * log10f(s_sp_rbw_mhz / 0.128f);
+    /* The device's figure: ~400 us a step plus the dwell. */
+    const uint32_t sweep_us = (uint32_t)s_sp_n * (400u + dwell_us) + 2000u;
+    s_sp_rate_x10 = (uint16_t)(10000000u / sweep_us);
+    spec_acc_init(&s_sp_acc, s_sp_n, row_sweeps, s_sp_rows);
+    s_sp_on = true;
+    s_ls_from_mesh = svc_mesh_running();
+    s_sp_t0_ms = sp_now_ms();
+    s_sp_last_ms = 0;
+    for (int k = 0; k < SPEC_ROWS * row_sweeps / 2; k++) {
+        const uint32_t t = (uint32_t)k * 10000u / (s_sp_rate_x10 ? s_sp_rate_x10 : 1u);
+        for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = sp_air(s_sp_freq[i], t, s_sp_floor_db);
+        spec_acc_push(&s_sp_acc, s_sp_sweep);
+    }
+    return true;
+}
+
+void board_lora_spectrum_stop(void) { if (s_sp_lora) { s_sp_on = false; s_sp_lora = false; } }
+bool board_lora_spectrum_running(void) { return s_sp_on && s_sp_lora; }
+bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
+{
+    if (out && !s_sp_lora) { out->running = false; out->n = 0; return false; }
+    return sp_read(out, win_rows);
+}
+size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows)
+{
+    if (!dst || !s_sp_on || !s_sp_lora) return 0;
+    sp_pump();
+    return spec_acc_rows(&s_sp_acc, dst, max_rows);
+}
+bool board_lora_lent(void) { return s_sp_on && s_sp_lora; }
+bool board_lora_lent_from_mesh(void) { return board_lora_lent() && s_ls_from_mesh; }
 bool board_subghz_analysing(void) { return s_sg_sweeping; }
 
 uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)

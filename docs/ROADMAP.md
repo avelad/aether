@@ -130,7 +130,7 @@ builds.
 
 | Item | State | Notes |
 |---|---|---|
-| App framework (`os_core`) | ✅ | Registry, lifecycle, navigation stack with Back/Home controls (no global back gesture), gates (`needs_*`, `wants_*`, `needs_keyboard`) |
+| App framework (`os_core`) | ✅ | Registry, lifecycle, navigation stack with Back/Home controls (no global back gesture), gates (`needs_*`, `wants_*`, `needs_keyboard`, `present`) |
 | Shell layout (UI-DESIGN §4) | ✅ | 48 px status bar with title, 96 px navigation bar in portrait, 96 px rail in landscape, rounded-corner safe area; V1 TFT camera hole: 88 px two-ear status bar in portrait, home at the rail's lower end in landscape (UI-DESIGN §4) |
 | Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy`. `os_actionbar` measured and deliberately not built |
 | Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
@@ -583,6 +583,15 @@ current tree, as confirmed by the user. The earlier five-second pause's cause
 was not isolated (ESPECTRO §6). Pointer-driven simulator return trips also pass
 in Bars/Waterfall, both panels/orientations and AddressSanitizer.
 **Owed:** reception/sensitivity at the new endpoints on hardware.
+
+✅ **LR2021 on V1, no keyboard** (2026-10-20): Espectro on the LR2021 SKU
+— 2.4 GHz in dBm (101 steps, 20 sweeps/s), an unbroken 150–960 MHz panorama
+(406, 5.0/s), 1.5–2.5 GHz (501, 4.2/s) and the fine spans (433: 26.4/s); the
+keyboard's radios keep the bands they can measure. Meshtastic's radio is lent
+and given back: refused broadcasts while open, `sent` after (ESPECTRO §8).
+Read from the screen's labels over the console (board locked); screens and
+plug/pull transitions in the simulator on both panels. **Owed:** the
+315/868/915 rates and V2's LR2021 on hardware; a Wi-Fi layer on the dBm view.
 
 ✅ **Wi-Fi layer on V1** (2026-10-07): the networks `svc_scan` holds drawn
 over the 2.4 GHz plot and named in the telemetry; read from the table only,

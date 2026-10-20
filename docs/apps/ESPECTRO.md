@@ -1,11 +1,12 @@
-# Espectro — 2.4 GHz occupancy on the nRF24L01+, sub-GHz power on the CC1101
+# Espectro — 2.4 GHz occupancy on the nRF24L01+, power in dBm on the CC1101 and the LR2021
 
 Status lives in [ROADMAP.md](../ROADMAP.md). This is the *why*.
 
 The keyboard accessory carries an nRF24L01+ beside the CC1101 and the ST25R3916.
 The nRF24 is a 2.4 GHz transceiver, not a spectrum analyser, and the difference
 is the whole design of §1–5. The CC1101 can say how strong a signal is, and §7
-is what changes when it can.
+is what changes when it can. §8 is the LR2021 — Meshtastic's LoRa chip on the
+V1 TFT SKU and on V2 — which can say it too, with no accessory at all.
 
 ---
 
@@ -213,10 +214,17 @@ Zigbee.
 
 ## 6. The gate
 
-`.needs_keyboard` — the tile is **absent**, not dimmed, without the accessory,
-and `os_core` sends the app Home if the accessory is unplugged while it is open.
-So there is deliberately **no empty state for a missing radio**: it would be a
-screen nobody can reach.
+`.present` — the keyboard **or** the LR2021 (`board_lora_spectrum_available()`).
+With neither, the tile is **absent**, not dimmed, and `os_core` sends the app
+Home if the last of them goes while it is open. So there is deliberately **no
+empty state for a missing radio**: it would be a screen nobody can reach. The
+LoRa chip is identified by `svc_mesh` seconds after Home is drawn; the shell's
+gate tick watches `board_lora_kind()` and brings the tile in then.
+
+Which bands are offered follows the same answer (§8.2), and the app looks at it
+once a second: pulling the keyboard with the LR2021 present keeps the app open
+and moves an open keyboard band to the LR2021's equivalent, and plugging it in
+moves a fine sub-GHz band back to the CC1101.
 
 The module's power rail (`kTMixRfEn`, XL9555 IO0) is shared with the CC1101 and
 is switched off when the expansion sleeps, so the scan stops with the screen.
@@ -356,3 +364,85 @@ swept yet.
 **One owner of the chip.** Starting the receiver or the analyser stops the
 spectrum, and the spectrum stops them; stopping reloads the receive preset, so
 whoever tunes next gets autocalibration back.
+
+## 8. The LR2021
+
+The LR2021 reads an instantaneous RSSI in dBm too
+(`lr20xx_radio_common_get_rssi_inst`), so `board_lora_spectrum_*` keeps the
+CC1101 spectrum's contract — the same list of frequencies, the same
+`spec_acc`, the same snapshot — and `espectro_subghz.c` draws both.
+
+### 8.1 Measured before anything was drawn
+
+V1 TFT + LR2021 unit (serial 5C84308131), 2026-10-20, with a session probe
+(removed): FSK receive, standby XOSC → frequency → continuous RX → read.
+
+- **A step costs ~500 µs**: ~290 µs for the three tune commands, ~100 µs for
+  the filter to settle at 128 kHz, ~104 µs for the read. The app measures
+  444–499 µs per step across its bands.
+- **A read before the filter settles answers −255 dBm**, never the previous
+  step's level (the CC1101 did, §7.1). Hopping between the board's 880.000 MHz
+  spur (−75 dBm) and 879 MHz (−107) read −255 below 80 µs and the right levels
+  from 100 µs. So the sweep re-reads an unsettled step every 20 µs, up to
+  40 times, instead of trusting a dwell measured for one filter.
+- **One front-end calibration per band is enough**: a 300–884 MHz sweep
+  calibrated once at 300 MHz matched the same sweep recalibrated every 4 MHz
+  within ~1 dB (880 MHz spur −75 against −74). A calibration costs 9.5 ms.
+- **Range**: the LF path read real signals from 140 MHz to 1.1 GHz (LTE
+  700–960 up to −61 dBm), the HF path from 1.5 to 2.75 GHz (Wi-Fi bursts to
+  −44 dBm). The bands stop at the datasheet's 960 MHz and 2.5 GHz.
+- Floor at 128 kHz: −105 to −125 dBm sub-GHz, −100 to −112 on the HF path.
+
+### 8.2 Bands and who measures them
+
+| Band | Range | Step | Filter | Steps | Sweeps/s (V1) |
+|---|---|---|---|---|---|
+| 2.4 GHz (dBm) | 2400–2500 MHz | 1 MHz | 1111 kHz | 101 | 20.0 |
+| Panorama 150–960 | 150–960 MHz, unbroken | 2 MHz | 2222 kHz | 406 | 5.0 |
+| 1.5–2.5 GHz | 1500–2500 MHz | 2 MHz | 2222 kHz | 501 | 4.2 |
+| 433 MHz | 433.050–434.775 | 25 kHz | 59 kHz | 70 | 26.4 |
+| 315 / 868 / 915 | as §7.2 | as §7.2 | 222 / 111 / 222 kHz | as §7.2 | not measured |
+
+The filters are the chip's own, at or above the CC1101's; the wide ones are as
+wide as the step, so nothing between steps goes unheard. A one-segment axis
+carries landmarks instead of the step footnote: the antenna bands under the
+panorama, W1/W6/W11 under 2.4 GHz, GNSS L1 and the LTE 1800/2100 downlinks
+(bands 3 and 1) and the ISM band under 1.5–2.5 GHz.
+
+**The keyboard's radios come first** wherever both could measure a band,
+because lending the LR2021 stops Meshtastic (§8.3) and the CC1101 and nRF24 do
+not. So:
+
+| Hardware | Bands |
+|---|---|
+| Keyboard only | as before: 2.4 GHz (nRF24), 315/433/868/915 and the panorama (CC1101) |
+| LR2021 only | 2.4 GHz, 315/433/868/915, Panorama (150–960) and 1.5–2.5 GHz, all LR2021 |
+| Both | the keyboard's, plus *2.4 GHz · dBm*, *150–960 MHz* and 1.5–2.5 GHz on the LR2021 |
+
+### 8.3 Meshtastic's radio is lent
+
+While an LR2021 band is open the chip belongs to the sweep: `board_lora_service`
+reports nothing (V1's shared expander INT is still acknowledged),
+`board_lora_tx_start` refuses — `mesh_phy_board` refuses first, so a refused
+frame is not charged to the duty-cycle budget — and a configure, sleep or stop
+asked for meanwhile is only remembered. A transmit in flight finishes before
+the radio changes hands. When the band closes the sweep recalibrates the front
+end at Meshtastic's carrier (the driver skips a calibration it thinks it
+already made) and applies Meshtastic's configuration, or puts the chip back to
+sleep if Meshtastic was off.
+
+The telemetry says **Meshtastic paused** under the chip's name only when
+Meshtastic actually had the radio. **Checked on V1, 2026-10-20**: with
+SFNarrow configured, broadcasts queued meanwhile were refused (telemetry,
+status); after leaving the app the next telemetry went out (`sent`) and the
+receive watchdog never had to re-arm. Frames meant for this node while the band
+is open are not heard.
+
+The labels of every band were read back from the screen over the console; the
+board was locked, so no screenshot of it exists. Screens and the hardware
+transitions are in the simulator (`--test-espectro` with
+`AETHER_SIM_LORA=lr2021`), on both panels.
+
+**Not measured**: the 315/868/915 rates and the filter settling of the narrow
+LR2021 bands beyond what the re-read loop absorbs; sensitivity at the band
+edges; V2's LR2021 (same backend, no board).

@@ -24,6 +24,15 @@
  * would give half the plot to the 315 MHz hole and leave the 433 band five
  * pixels wide, so the axis is BROKEN: each hole is a hatched strip of fixed
  * width, and tapping it identifies an interval outside the sweep.
+ *
+ * THE LR2021 DRAWS ON THE SAME AXIS. It is Meshtastic's LoRa chip, not the
+ * keyboard's, and it reads an RSSI in dBm per step too (board_lora_spectrum_*,
+ * the same snapshot): so the same half draws it. It adds what the keyboard
+ * cannot -- 150-960 MHz in ONE segment (no holes: its LF path covers it all)
+ * and 2.4 GHz in dBm rather than the nRF24's one bit -- and, with no keyboard,
+ * it takes the fine bands as well. Where both radios could measure a band the
+ * keyboard's wins (sg_band_source), because borrowing the LR2021 stops
+ * Meshtastic for as long as the band is open, and the telemetry says so.
  */
 #include "espectro_priv.h"
 
@@ -59,7 +68,15 @@ typedef struct {
     uint16_t rbw_khz;      /* the same, for the screen */
     uint16_t dwell_us;
     uint8_t  row_sweeps;
+    /* The same band on the LR2021: its filter (one of the chip's own, in kHz,
+     * so what the screen says is what the chip uses) and the wait before the
+     * first read. 0 = the LR2021 does not measure this band. */
+    uint16_t lr_rbw_khz;
+    uint16_t lr_dwell_us;
+    uint8_t  marks;        /* MARKS_*: what is labelled under a one-segment axis */
 } band_t;
+
+enum { MARKS_NONE = 0, MARKS_ANTENNA, MARKS_WIFI, MARKS_HF };
 
 /* Index = ESP_BAND_*; ESP_BAND_24 is the nRF24's and has no row here. Rates on
  * V1: 433 12.9 Hz, 868 7.8, 915 10.7, the old 392-step panorama 4.9.
@@ -67,13 +84,23 @@ typedef struct {
  * the 315 band now starts at 281 with the panorama, for the Spanish gate
  * remotes below the datasheet's floor). Rows are kept at about four a
  * second. */
+/* The LR2021's filters are the nearest of its own at or above the CC1101's.
+ * Its dwell is a floor: a step that has not settled reads again (board.cpp),
+ * so too short a dwell costs time, never a wrong reading. 2.4 GHz is 101 steps
+ * of 1 MHz under a 1.1 MHz filter; 150-960 is 406 of 2 MHz under 2.2 MHz, so
+ * the steps touch and nothing between them goes unheard. */
 static const band_t BANDS[ESP_BAND_COUNT] = {
-    [ESP_BAND_315] = { 1, {{281000, 320000}}, 200, 0x80, 203, 400, 2 },
-    [ESP_BAND_433] = { 1, {{433050, 434775}}, 25, 0xF0, 58, 800, 3 },
-    [ESP_BAND_868] = { 1, {{863000, 870000}}, 50, 0xC0, 101, 600, 2 },
-    [ESP_BAND_915] = { 1, {{902000, 928000}}, 200, 0x80, 203, 400, 3 },
+    [ESP_BAND_315] = { 1, {{281000, 320000}}, 200, 0x80, 203, 400, 2, 222, 100, 0 },
+    [ESP_BAND_433] = { 1, {{433050, 434775}}, 25, 0xF0, 58, 800, 3, 59, 150, 0 },
+    [ESP_BAND_868] = { 1, {{863000, 870000}}, 50, 0xC0, 101, 600, 2, 111, 100, 0 },
+    [ESP_BAND_915] = { 1, {{902000, 928000}}, 200, 0x80, 203, 400, 3, 222, 100, 0 },
     [ESP_BAND_PANORAMA] = { 3, {{281000, 361000}, {378000, 481000}, {749000, 962000}},
-                            750, 0x00, 812, 200, 1 },
+                            750, 0x00, 812, 200, 1, 0, 0, 0 },
+    [ESP_BAND_LR24] = { 1, {{2400000, 2500000}}, 1000, 0, 0, 0, 4, 1111, 100, MARKS_WIFI },
+    [ESP_BAND_LRSUB] = { 1, {{150000, 960000}}, 2000, 0, 0, 0, 1, 2222, 100, MARKS_ANTENNA },
+    /* The HF path end to end, 501 steps of 2 MHz. Swept to 2.75 GHz on V1
+     * (2026-10-20); the datasheet's 2.5 is where this stops. */
+    [ESP_BAND_LRHF] = { 1, {{1500000, 2500000}}, 2000, 0, 0, 0, 1, 2222, 100, MARKS_HF },
 };
 
 /* Where an antenna path is matched, marked under the panorama's axis. */
@@ -81,8 +108,60 @@ static const struct { uint32_t khz; const char *tag; } ANT[4] = {
     { 315000, "315" }, { 433920, "433" }, { 868300, "868" }, { 915000, "915" },
 };
 
+/* The Wi-Fi channels the nRF24's view marks, under the 2.4 GHz dBm axis. */
+static const struct { uint32_t khz; const char *tag; } WIFI_MARKS[3] = {
+    { 2412000, "W1" }, { 2437000, "W6" }, { 2462000, "W11" },
+};
+
+/* Landmarks of 1.5-2.5 GHz: GNSS L1, the LTE 1800 and 2100 downlinks (bands 3
+ * and 1, centres), and the 2.4 GHz ISM band's middle. */
+static const struct { uint32_t khz; const char *tag; } HF_MARKS[4] = {
+    { 1575420, "L1" }, { 1842500, "B3" }, { 2140000, "B1" }, { 2441750, "ISM" },
+};
+
+esp_src_t sg_band_source(int band)
+{
+    const bool kbd = board_keyboard_present();
+    const bool lr = board_lora_spectrum_available();
+    switch (band) {
+        case ESP_BAND_24:
+            return kbd ? ESP_SRC_NRF24 : ESP_SRC_NONE;
+        case ESP_BAND_PANORAMA:
+            return kbd ? ESP_SRC_CC1101 : ESP_SRC_NONE;
+        case ESP_BAND_315: case ESP_BAND_433: case ESP_BAND_868: case ESP_BAND_915:
+            return kbd ? ESP_SRC_CC1101 : lr ? ESP_SRC_LR2021 : ESP_SRC_NONE;
+        case ESP_BAND_LR24: case ESP_BAND_LRSUB: case ESP_BAND_LRHF:
+            return lr ? ESP_SRC_LR2021 : ESP_SRC_NONE;
+        default:
+            return ESP_SRC_NONE;
+    }
+}
+
+int sg_bands(int *out, int cap)
+{
+    /* 2.4 GHz first, then sub-GHz from fine to wide, as before; the LR2021's
+     * views sit after the keyboard's equivalents. */
+    static const int ORDER[] = {
+        ESP_BAND_24, ESP_BAND_LR24, ESP_BAND_315, ESP_BAND_433, ESP_BAND_868,
+        ESP_BAND_915, ESP_BAND_PANORAMA, ESP_BAND_LRSUB, ESP_BAND_LRHF,
+    };
+    int n = 0;
+    for (unsigned i = 0; i < sizeof ORDER / sizeof ORDER[0] && n < cap; i++) {
+        if (sg_band_source(ORDER[i]) != ESP_SRC_NONE) out[n++] = ORDER[i];
+    }
+    return n;
+}
+
+int sg_band_default(void)
+{
+    return board_keyboard_present() ? ESP_BAND_24 : ESP_BAND_LR24;
+}
+
 const char *sg_band_label(int band)
 {
+    /* With the keyboard the LR2021's views stand beside its own and have to
+     * say which is which; alone they are simply 2.4 GHz and the panorama. */
+    const bool kbd = board_keyboard_present();
     switch (band) {
         case ESP_BAND_24:       return T(T_BAND_24);
         case ESP_BAND_315:      return "315 MHz";
@@ -90,6 +169,9 @@ const char *sg_band_label(int band)
         case ESP_BAND_868:      return "868 MHz";
         case ESP_BAND_915:      return "915 MHz";
         case ESP_BAND_PANORAMA: return T(T_PANORAMA);
+        case ESP_BAND_LR24:     return kbd ? T(T_BAND_24_DB) : T(T_BAND_24);
+        case ESP_BAND_LRSUB:    return kbd ? "150–960 MHz" : T(T_PANORAMA);
+        case ESP_BAND_LRHF:     return T(T_BAND_HF);
         default:                return "";
     }
 }
@@ -99,6 +181,7 @@ const char *sg_band_label(int band)
 enum { VIEW_BARS = 0, VIEW_WATERFALL = 1 };
 
 static int s_band = -1;
+static esp_src_t s_src;                    /* the radio measuring s_band */
 static uint16_t s_n;                       /* steps */
 static uint32_t s_freq[BOARD_SPECTRUM_STEPS_MAX];
 static uint8_t  s_seg_of[BOARD_SPECTRUM_STEPS_MAX];
@@ -123,6 +206,7 @@ static lv_obj_t *s_now, *s_max, *s_floor;  /* landscape only */
 static lv_obj_t *s_now_col, *s_max_col, *s_floor_col;
 static lv_obj_t *s_note_col, *s_note;      /* the hole's explanation */
 static lv_obj_t *s_rate, *s_dot;
+static lv_obj_t *s_mesh_note;              /* "Meshtastic paused", LR2021 only */
 
 uint8_t sg_hold(void) { return s_hold; }
 void sg_set_hold(uint8_t idx) { s_hold = idx > 2 ? 2 : idx; }
@@ -141,11 +225,19 @@ static uint16_t win_rows(void)
 
 /* ---------------------------------------------------------------- radio */
 
+static uint16_t rbw_khz_of(const band_t *b)
+{
+    return s_src == ESP_SRC_LR2021 ? b->lr_rbw_khz : b->rbw_khz;
+}
+
 bool sg_start(int band)
 {
     if (band <= ESP_BAND_24 || band >= ESP_BAND_COUNT) return false;
+    const esp_src_t src = sg_band_source(band);
+    if (src != ESP_SRC_CC1101 && src != ESP_SRC_LR2021) return false;
     const band_t *b = &BANDS[band];
     s_band = band;
+    s_src = src;
     s_n = 0;
     for (uint8_t sgi = 0; sgi < b->nseg; sgi++) {
         s_seg_first[sgi] = s_n;
@@ -171,14 +263,25 @@ bool sg_start(int band)
         s_rows = heap_caps_malloc((size_t)(WF_MAX_H / WF_ROW_PX) * BOARD_SPECTRUM_STEPS_MAX,
                                   MALLOC_CAP_SPIRAM);
     }
+    if (s_src == ESP_SRC_LR2021) {
+        return board_lora_spectrum_start(s_freq, s_n, (uint32_t)b->lr_rbw_khz * 1000u,
+                                         b->lr_dwell_us, b->row_sweeps);
+    }
     return board_subghz_spectrum_start(s_freq, s_n, b->chanbw, b->dwell_us, b->row_sweeps);
 }
 
 void sg_stop(void)
 {
+    /* Both: stopping one that is not running costs nothing, and the source a
+     * band had may not be the one it has now (the keyboard came or went). */
     board_subghz_spectrum_stop();
+    board_lora_spectrum_stop();
     s_band = -1;
+    s_src = ESP_SRC_NONE;
 }
+
+int sg_band(void) { return s_band; }
+esp_src_t sg_source(void) { return s_src; }
 
 void sg_free(void)
 {
@@ -222,6 +325,11 @@ static bool geom_of(geom_t *g)
     int pitch = (int)((avail - holes * 48) / s_n);
     if (pitch < 1) pitch = 1;
     if (holes && s_wide && pitch < 2) pitch = 2;
+    /* One segment and whole pixels can leave a fifth of the plot empty (406
+     * steps at 2 px in ~1000). A wider pitch then folds a few steps per column,
+     * as a narrow screen already does, rather than painting nothing there. */
+    if (!holes && (int32_t)pitch * s_n < avail * 9 / 10 &&
+        avail / (pitch + 1) >= s_n * 2 / 3) pitch++;
     g->ncols = s_n;
     const int capacity = (avail - holes * 24) / pitch;
     if (capacity < g->ncols) g->ncols = capacity;
@@ -463,7 +571,8 @@ static void stage_draw(lv_event_t *ev)
         }
     } else {
         /* A fine span: round-number ticks, as many as fit. */
-        static const uint32_t TICK_KHZ[] = { 100, 250, 500, 1000, 2000, 5000, 10000 };
+        static const uint32_t TICK_KHZ[] = { 100, 250, 500, 1000, 2000, 5000, 10000,
+                                             20000, 50000, 100000, 200000 };
         const uint32_t span = b->seg[0].hi_khz - b->seg[0].lo_khz;
         uint32_t tick = TICK_KHZ[0];
         for (unsigned t = 0; t < sizeof TICK_KHZ / sizeof TICK_KHZ[0]; t++) {
@@ -480,10 +589,32 @@ static void stage_draw(lv_event_t *ev)
             esp_draw_text(layer, buf, x, g.py2 + 6, C_DIM, &aether_font_16,
                           LV_TEXT_ALIGN_CENTER);
         }
-        /* Step and filter, because they change what one bar means. */
-        snprintf(buf, sizeof buf, T(T_STEP_RBW), (unsigned)b->step_khz, (unsigned)b->rbw_khz);
-        esp_draw_text(layer, buf, g.px1, g.py2 + 26, 0x4a525e, &aether_font_16,
-                      LV_TEXT_ALIGN_LEFT);
+        if (b->marks != MARKS_NONE) {
+            /* Where the antennas are matched (150-960), or the Wi-Fi channels
+             * (2.4 GHz): the row the step's footnote would take. */
+            const int nm = b->marks == MARKS_WIFI ? 3 : 4;
+            for (int k = 0; k < nm; k++) {
+                const uint32_t mk = b->marks == MARKS_WIFI ? WIFI_MARKS[k].khz
+                                  : b->marks == MARKS_HF ? HF_MARKS[k].khz : ANT[k].khz;
+                const char *tag = b->marks == MARKS_WIFI ? WIFI_MARKS[k].tag
+                                : b->marks == MARKS_HF ? HF_MARKS[k].tag : ANT[k].tag;
+                for (int i = 0; i + 1 < s_n; i++) {
+                    if (s_freq[i] / 1000u <= mk && s_freq[i + 1] / 1000u > mk) {
+                        const int32_t x = step_x(&g, i);
+                        esp_fill(layer, x, g.py2 + 1, x + 1, g.py2 + 5, C_ACCENT, LV_OPA_COVER);
+                        esp_draw_text(layer, tag, x, g.py2 + 24, 0x8fb4ff, &aether_font_16,
+                                      LV_TEXT_ALIGN_CENTER);
+                        break;
+                    }
+                }
+            }
+        } else {
+            /* Step and filter, because they change what one bar means. */
+            snprintf(buf, sizeof buf, T(T_STEP_RBW), (unsigned)b->step_khz,
+                     (unsigned)rbw_khz_of(b));
+            esp_draw_text(layer, buf, g.px1, g.py2 + 26, 0x4a525e, &aether_font_16,
+                          LV_TEXT_ALIGN_LEFT);
+        }
         esp_draw_text(layer, "MHz", g.px2, g.py2 + 26, 0x4a525e, &aether_font_16,
                       LV_TEXT_ALIGN_RIGHT);
     }
@@ -516,7 +647,9 @@ static void wf_paint(void)
         image = lv_canvas_get_image(s_canvas);
         if (!image || !image->header.w || !image->header.h) return;
     }
-    const size_t got = board_subghz_spectrum_rows(s_rows, (size_t)rows);
+    const size_t got = s_src == ESP_SRC_LR2021
+        ? board_lora_spectrum_rows(s_rows, (size_t)rows)
+        : board_subghz_spectrum_rows(s_rows, (size_t)rows);
 
     for (int r = 0; r < rows; r++) {
         int c = 0;
@@ -645,12 +778,21 @@ static void telemetry_paint(void)
         lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_snap.running ? C_GREEN : C_DIM),
                                   LV_PART_MAIN);
     }
+    /* Only while the radio is actually Meshtastic's and actually lent: with
+     * Meshtastic off there is nothing paused to own up to. */
+    if (s_mesh_note) {
+        lv_obj_set_hidden(s_mesh_note,
+                          !(s_src == ESP_SRC_LR2021 && board_lora_lent_from_mesh()));
+    }
 }
 
 void sg_tick(bool paused)
 {
     if (s_band <= ESP_BAND_24) return;
-    if (!paused) board_subghz_spectrum_read(&s_snap, win_rows());
+    if (!paused) {
+        if (s_src == ESP_SRC_LR2021) board_lora_spectrum_read(&s_snap, win_rows());
+        else                         board_subghz_spectrum_read(&s_snap, win_rows());
+    }
 
     if (s_view == VIEW_WATERFALL) {
         const uint32_t rows = s_snap.sweeps / BANDS[s_band].row_sweeps;
@@ -716,6 +858,7 @@ void sg_forget(void)
     s_big = s_sub = s_now = s_max = s_floor = NULL;
     s_now_col = s_max_col = s_floor_col = s_note_col = s_note = NULL;
     s_rate = s_dot = NULL;
+    s_mesh_note = NULL;
 }
 
 void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
@@ -776,7 +919,8 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     lv_obj_t *right = esp_stat_col(tel, false);
     esp_stat_tag(right, T(T_SWEEPS));
     s_rate = value_label(right, &aether_font_26);
-    s_dot = esp_status(tel, "CC1101");
+    s_dot = esp_status(tel, s_src == ESP_SRC_LR2021 ? "LR2021" : "CC1101",
+                       s_src == ESP_SRC_LR2021 ? &s_mesh_note : NULL);
 
     lv_obj_t *plot = esp_card(body);
     lv_obj_set_flex_grow(plot, 1);

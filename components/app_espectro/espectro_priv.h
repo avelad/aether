@@ -52,26 +52,52 @@ void esp_fill(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2,
 lv_obj_t *esp_card(lv_obj_t *parent);
 lv_obj_t *esp_stat_col(lv_obj_t *parent, bool grow);
 void esp_stat_tag(lv_obj_t *parent, const char *txt);
-/* The dot and the chip's name at the end of the telemetry strip. */
-lv_obj_t *esp_status(lv_obj_t *tel, const char *chip);
+/* The dot and the chip's name at the end of the telemetry strip. With `note`,
+ * a hidden second line under the name, for what the chip's use costs. */
+lv_obj_t *esp_status(lv_obj_t *tel, const char *chip, lv_obj_t **note);
 
 /* --- the sub-GHz half ------------------------------------------------------ */
 
-/* Bands, in the order the picker offers them. ESP_BAND_24 is the nRF24's. */
+/* Bands. The value is what NVS stores, so new ones go at the end; the order
+ * the picker shows is sg_bands()'. ESP_BAND_24 is the nRF24's and the only one
+ * app_espectro.c draws itself; every other band is this half's, on the CC1101
+ * or the LR2021. */
 enum {
     ESP_BAND_24 = 0,
     ESP_BAND_315,
     ESP_BAND_433,
     ESP_BAND_868,
     ESP_BAND_915,
-    ESP_BAND_PANORAMA,
+    ESP_BAND_PANORAMA,      /* the CC1101's three-segment panorama */
+    ESP_BAND_LR24,          /* 2.4 GHz in dBm, LR2021 */
+    ESP_BAND_LRSUB,         /* 150-960 MHz unbroken, LR2021 */
+    ESP_BAND_LRHF,          /* 1.5-2.5 GHz, the LR2021's HF path */
     ESP_BAND_COUNT,
 };
+
+/* Which radio measures a band on the hardware that is here. THE KEYBOARD'S
+ * RADIOS COME FIRST where both could: they leave Meshtastic listening, and the
+ * LR2021 is Meshtastic's radio. The LR2021 serves the bands nothing on the
+ * keyboard can, and every sub-GHz band when there is no keyboard. */
+typedef enum {
+    ESP_SRC_NONE = 0,
+    ESP_SRC_NRF24,
+    ESP_SRC_CC1101,
+    ESP_SRC_LR2021,
+} esp_src_t;
+esp_src_t sg_band_source(int band);
+/* The bands this hardware offers, in the picker's order; returns how many. */
+int sg_bands(int *out, int cap);
+/* Where to go when the remembered band is not on offer. */
+int sg_band_default(void);
 
 const char *sg_band_label(int band);
 
 bool sg_start(int band);
 void sg_stop(void);
+/* The band running and the radio measuring it; -1 / ESP_SRC_NONE when off. */
+int sg_band(void);
+esp_src_t sg_source(void);
 
 /* Build the telemetry strip and the plot inside `body`. */
 void sg_build(lv_obj_t *body, bool wide, int view, bool paused);

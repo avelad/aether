@@ -62,6 +62,90 @@ static void espectro_change_band(const char *from, const char *to)
     step("band selection closes its sheet", !os_modal_is_open());
 }
 
+/* The LR2021's half: which bands each hardware offers, which radio measures
+ * each, and that the keyboard coming or going moves an open band to its other
+ * radio. AETHER_SIM_LORA=lr2021 fits the chip; AETHER_KEYBOARD is read on
+ * every call, so the story plugs and pulls the accessory itself. */
+static bool espectro_sweep_is(uint32_t first, uint32_t last, uint16_t n)
+{
+    uint32_t f[576];
+    const uint16_t got = board_sim_spectrum_frequencies(f, 576);
+    return got == n && f[0] == first && f[got - 1] == last;
+}
+
+/* The app looks at the hardware once a second and the shell's gates do too,
+ * so a change is waited for by the condition, up to three seconds of wall
+ * clock, never by a frame count. */
+#define ESPECTRO_WAIT(cond) do { \
+        const int64_t until_ = esp_timer_get_time() + 3000000; \
+        while (!(cond) && esp_timer_get_time() < until_) settle(10); \
+    } while (0)
+
+static void espectro_lr2021_story(void)
+{
+    const char *kbd_was = getenv("AETHER_KEYBOARD");
+    char kbd_saved[8] = "";
+    if (kbd_was) snprintf(kbd_saved, sizeof kbd_saved, "%s", kbd_was);
+    os_ui_set_rotation_mode(90);
+    setenv("AETHER_KEYBOARD", "0", 1);
+    os_app_open("launcher"); settle(150);
+    step("LR2021 alone keeps Espectro on Home", os_app_hardware_present(os_app_find("espectro")));
+    nvs_handle_t h;
+    if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0);
+        nvs_commit(h); nvs_close(h);
+    }
+    os_app_open("espectro"); settle(80);
+    step("the keyboard's 2.4 GHz falls back to the LR2021's",
+         board_lora_spectrum_running() && !board_nrf_running() && says("LR2021") &&
+         espectro_sweep_is(2400000000u, 2500000000u, 101));
+    step("open the band sheet", click_text("2,4 GHz")); settle(20);
+    step("no keyboard: its panorama is not offered", !says("150–960 MHz") && says("1,5–2,5 GHz"));
+    step("select the LR2021 panorama", click_text("Panorama")); settle(80);
+    step("150-960 MHz in one run of 2 MHz", espectro_sweep_is(150000000u, 960000000u, 406));
+    espectro_shot(1, "lr2021-panorama");
+    step("open the band sheet", click_text("Panorama")); settle(20);
+    step("select 1.5-2.5 GHz", click_text("1,5–2,5 GHz")); settle(80);
+    step("1.5-2.5 GHz in 501 steps", espectro_sweep_is(1500000000u, 2500000000u, 501));
+    espectro_shot(1, "lr2021-hf");
+    step("open the band sheet", click_text("1,5–2,5 GHz")); settle(20);
+    step("select 433 MHz", click_text("433 MHz")); settle(80);
+    step("no keyboard: the LR2021 takes 433 MHz",
+         board_lora_spectrum_running() && says("LR2021") &&
+         espectro_sweep_is(433050000u, 434775000u, 70));
+    step("its footnote names the cost", click_text("Opciones") &&
+         says("Es también la radio de Meshtastic, así que Meshtastic se pausa mientras barre."));
+    os_modal_close(); settle(20);
+    setenv("AETHER_KEYBOARD", "1", 1);
+    ESPECTRO_WAIT(board_subghz_spectrum_running()); settle(20);
+    step("plugging the keyboard moves 433 MHz to the CC1101",
+         board_subghz_spectrum_running() && !board_lora_spectrum_running() && says("CC1101"));
+    step("open the band sheet", click_text("433 MHz")); settle(20);
+    step("both: the LR2021's views stand beside the keyboard's",
+         says("2,4 GHz · dBm") && says("150–960 MHz") && says("Panorama"));
+    espectro_shot(1, "both-bands");
+    step("select the nRF24's 2.4 GHz", click_text("2,4 GHz")); settle(80);
+    step("the nRF24 owns 2.4 GHz with the keyboard", board_nrf_running());
+    setenv("AETHER_KEYBOARD", "0", 1);
+    ESPECTRO_WAIT(board_lora_spectrum_running()); settle(20);
+    step("pulling the keyboard keeps the app and moves to the LR2021",
+         !strcmp(os_app_current(), "espectro") && !board_nrf_running() &&
+         board_lora_spectrum_running() && espectro_sweep_is(2400000000u, 2500000000u, 101));
+    const int fonts = s_audit_bad, clips = s_clip_bad;
+    audit_all_layers("espectro", "es");
+    check_clipping(lv_screen_active(), "espectro");
+    step("LR2021 text fits and glyphs resolve", fonts == s_audit_bad && clips == s_clip_bad);
+    setenv("AETHER_SIM_LORA", "none", 1);
+    ESPECTRO_WAIT(strcmp(os_app_current(), "espectro") != 0); settle(20);
+    step("with neither radio Espectro leaves and is off Home",
+         strcmp(os_app_current(), "espectro") != 0 &&
+         !os_app_hardware_present(os_app_find("espectro")));
+    setenv("AETHER_SIM_LORA", "lr2021", 1);
+    os_app_open("launcher"); settle(50);
+    if (kbd_was) setenv("AETHER_KEYBOARD", kbd_saved, 1);
+    else unsetenv("AETHER_KEYBOARD");
+}
+
 static int run_espectro_test(void)
 {
     s_story_fail = 0;
@@ -190,6 +274,7 @@ static int run_espectro_test(void)
         }
         os_app_open("launcher"); board_sim_spectrum_carrier(0);
     }
+    if (board_lora_spectrum_available()) espectro_lr2021_story();
     os_ui_set_keyboard_landscape(keyboard_was);
     os_ui_keyboard_landscape_apply(board_keyboard_attached());
     os_ui_set_rotation_mode(rotation_was); os_i18n_set_lang(lang_was);

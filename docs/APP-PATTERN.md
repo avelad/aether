@@ -56,6 +56,13 @@ NFC and Sub-GHz, so showing an unusable tile to someone without it adds clutter.
 The tile returns in its saved position when the accessory is attached, and an
 open app is sent Home if it is removed.
 
+`.present` is the same hidden door for hardware that comes in more than one
+shape: when set it decides alone, and `needs_keyboard` is not consulted.
+Espectro uses it — the keyboard's radios **or** the LR2021. It must be cheap and
+free of side effects (Home calls it while drawing), and it is re-asked once a
+second, including when the LoRa chip is identified after boot. Ask through
+`os_app_hardware_present()`.
+
 Use them only when the app is genuinely useless without that thing — the Compass
 reads a magnetometer and works with no GPS at all, so it sets none of them.
 

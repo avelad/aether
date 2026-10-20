@@ -99,8 +99,9 @@ the AIR), not a build target. It carries:
 interrupt line up and the mainboard pulls it down, so the line reads high only
 when something is attached. Apps that need the accessory declare
 `needs_keyboard` and are **hidden** from Home — not dimmed — while it is absent:
-NFC ([NFC.md](apps/NFC.md)), Sub-GHz ([SUBGHZ.md](apps/SUBGHZ.md)) and the 2.4 GHz
-scanner ([ESPECTRO.md](apps/ESPECTRO.md)). Sub-GHz and Espectro are not compiled
+NFC ([NFC.md](apps/NFC.md)) and Sub-GHz ([SUBGHZ.md](apps/SUBGHZ.md)). Espectro
+([ESPECTRO.md](apps/ESPECTRO.md)) declares `present` instead — the accessory or
+an LR2021 — and stays when only the LR2021 is there. Sub-GHz and Espectro are not compiled
 into AIR. Its NFC app uses the onboard I2C ST25R3916 and does not require a keyboard.
 
 ### 2.2 The driver dependency
@@ -223,7 +224,7 @@ fonts, gates, lifecycle and the traps behind each rule — is
 | Level | Mechanism | Example |
 |---|---|---|
 | Compile time | Kconfig target in `main/app_main.c` | The accessory's apps are not built for the AIR |
-| Hidden | `needs_keyboard` | NFC, Sub-GHz and Espectro disappear without the accessory |
+| Hidden | `needs_keyboard`, or `present` for hardware of several shapes | NFC and Sub-GHz disappear without the accessory; Espectro without both the accessory and an LR2021 |
 | Dimmed, refuses to open | `needs_sd`, `needs_gps`, `needs_internet`, `needs_radio` (any one of a mask) | Files with no card; Network with no IP connection; Remote ID with its radio off |
 | Opens, offers | `wants_gps` | Maps works without a fix and offers to switch GNSS on |
 
@@ -451,7 +452,8 @@ target:
 | Shell, Settings, Updates, productivity apps, Camera, Gallery, Music, Recorder, Files, Maps, GPS Info, Compass, Level | ✅ | ✅ | ✅ |
 | Remote ID, Bluetooth, Wi-Fi, Network | ✅ | ✅ | ✅ |
 | Meshtastic | ✅ | LR2021 backend built; no hardware check | no LoRa backend |
-| NFC, Sub-GHz, Espectro | with the accessory | with the accessory | — |
+| NFC, Sub-GHz | with the accessory | with the accessory | — |
+| Espectro | with the accessory, or on the LR2021 SKU | with the accessory or its LR2021 (no board yet) | — |
 
 ---
 

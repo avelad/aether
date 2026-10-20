@@ -3834,6 +3834,11 @@ static bool s_lora_asleep;
  * abandons it, and the caller's own deadline reports it failed. */
 static bool    s_lora_tx_active;
 static int64_t s_lora_tx_deadline_us;
+/* The radio is lent to Espectro's sweep (board_lora_spectrum_*): every entry
+ * point below reports nothing, refuses, or only remembers what it was asked,
+ * and the sweep's stop applies it. Read without the lock by the fast paths;
+ * written under it. */
+static volatile bool s_lora_lent;
 static SemaphoreHandle_t lora_mutex(void)
 {
     static StaticSemaphore_t buf;
@@ -3869,7 +3874,8 @@ extern "C" bool board_lora_sleep(bool sleep)
 {
 #if BOARD_HAS_MESH_LORA
     lora_lock();
-    const bool ok = lora_mode_locked(sleep);
+    /* Lent: remembered, and applied when the sweep gives the radio back. */
+    const bool ok = s_lora_lent ? true : lora_mode_locked(sleep);
     /* Asleep means nobody polls it: an SPI transaction is what wakes an SX1262,
      * so a receive loop still asking for its IRQs would undo the sleep, and the
      * RX watchdog below would put a radio back to listening in airplane mode. */
@@ -4396,7 +4402,7 @@ extern "C" void board_lora_stop(void)
     lora_lock();
     /* Whichever chip came up: for the SX1262 this is its SetSleep(), for the
      * LR2021 its SetSleep() with RAM retention. */
-    if (s_lora_kind != BOARD_LORA_NONE)
+    if (s_lora_kind != BOARD_LORA_NONE && !s_lora_lent)
         lora_mode_locked(true);
     s_lora_asleep = true;
     s_lora_tx_active = false;
@@ -4415,7 +4421,15 @@ extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
     if (!cfg || s_lora_kind == BOARD_LORA_NONE ||
         !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz)) return false;
     lora_lock();
-    const bool ok = lora_configure_locked(cfg);
+    bool ok = true;
+    if (s_lora_lent) {
+        /* The sweep's stop configures with this. */
+        s_lora_cfg = *cfg;
+        s_lora_cfg_valid = true;
+        s_lora_asleep = false;
+    } else {
+        ok = lora_configure_locked(cfg);
+    }
     lora_unlock();
     return ok;
 #else
@@ -4948,9 +4962,9 @@ static board_lora_tx_t lora_tx_check_locked(void)
 extern "C" bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
 #if BOARD_HAS_MESH_LORA
-    if (!buf || len == 0 || s_lora_kind == BOARD_LORA_NONE) return false;
+    if (!buf || len == 0 || s_lora_kind == BOARD_LORA_NONE || s_lora_lent) return false;
     lora_lock();
-    const bool ok = !s_lora_tx_active && lora_tx_start_locked(buf, len, timeout_ms);
+    const bool ok = !s_lora_lent && !s_lora_tx_active && lora_tx_start_locked(buf, len, timeout_ms);
     lora_unlock();
     return ok;
 #else
@@ -5083,8 +5097,14 @@ extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_inf
         const bool line = lora_irq_line_asserted();   /* also acks V1's INT */
         if (!line && !full && !overdue) return 0;
     }
+    /* Lent to a sweep: the line is acknowledged above, and nothing is ours. */
+    if (s_lora_lent) return 0;
     size_t n = 0;
     lora_lock();
+    if (s_lora_lent) {             /* lent while this waited for the lock */
+        lora_unlock();
+        return 0;
+    }
     if (s_lora_tx_active) {
         board_lora_tx_t r = lora_tx_check_locked();
         if (r == BOARD_LORA_TX_PENDING && overdue) {
@@ -5168,6 +5188,312 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
 #else
     (void)cfg; (void)len;
     return 0;
+#endif
+}
+
+/* --- The LR2021 as a swept receiver ------------------------------------------
+ *
+ * board.h has the contract and docs/apps/ESPECTRO.md §8 the measurements. What
+ * this is: FSK receive (nothing is demodulated, the packet engine only has to
+ * hold the chip in RX), one front-end calibration at the start -- readings
+ * with one per band matched one per 4 MHz within 1 dB -- and per step a tune
+ * and an instantaneous RSSI. The chip answers -255 dBm until its filter has
+ * settled, so a step is re-read until it answers rather than trusting a dwell
+ * measured for one filter on one board.
+ *
+ * The radio is taken under lora_lock, released every 32 steps so the core and
+ * whoever waits on the bus get a turn, and given back to Meshtastic with its
+ * own configuration when the sweep stops. */
+#if BOARD_HAS_LR2021
+#include "esp_attr.h"
+#include "esp_rom_sys.h"
+#include "spec_acc.h"
+static_assert(BOARD_SPECTRUM_STEPS_MAX == SPEC_STEPS_MAX, "board.h and spec_acc.h disagree");
+
+EXT_RAM_BSS_ATTR static uint32_t s_ls_freq[SPEC_STEPS_MAX];
+EXT_RAM_BSS_ATTR static float s_ls_sweep[SPEC_STEPS_MAX];
+EXT_RAM_BSS_ATTR static spec_acc_t s_ls_acc;
+EXT_RAM_BSS_ATTR static int8_t s_ls_rows[SPEC_ROWS * SPEC_STEPS_MAX];
+static uint16_t s_ls_n, s_ls_dwell;
+static uint32_t s_ls_rbw;
+static TaskHandle_t s_ls_task;
+static volatile bool s_ls_stop;
+static bool s_ls_on;
+static volatile bool s_ls_from_mesh;
+static volatile uint16_t s_ls_rate_x10, s_ls_step_us;
+static SemaphoreHandle_t s_ls_mutex;       /* the accumulator: task vs reader */
+
+/* Re-reads of a step whose filter has not settled. 40 x 20 us covers the
+ * narrowest filter the bands use with room to spare. */
+static constexpr int LS_RETRIES = 40;
+static constexpr uint32_t LS_RETRY_US = 20;
+
+static bool ls_setup_locked(usp_cpp_bus_driver::Lr20xx &r)
+{
+    const bool hf = s_ls_freq[0] >= 1500000000u;
+    lr20xx_radio_fsk_mod_params_t m = {};
+    m.bitrate_unit = LR20XX_RADIO_FSK_MOD_PARAMS_BR_IN_BPS;
+    /* Nothing is decoded; the rate only has to suit the filter. */
+    m.bitrate = s_ls_rbw / 4 > 50000u ? 50000u : s_ls_rbw / 4;
+    m.pulse_shape = LR20XX_RADIO_FSK_PULSE_SHAPE_GAUSSIAN_BT_1_0;
+    m.fdev_in_hz = m.bitrate / 2;
+    if (lr20xx_radio_fsk_get_rx_bandwidth(s_ls_rbw, &m.bw) != LR20XX_STATUS_OK)
+        m.bw = LR20XX_RADIO_FSK_COMMON_RX_BW_3_076_000_HZ;
+    const lr20xx_radio_common_front_end_calibration_value_t cal = {
+        hf ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF, s_ls_freq[0]};
+    return r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11,
+                    LR20XX_SYSTEM_IRQ_NONE) == LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) ==
+               LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_FSK) ==
+               LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_radio_fsk_set_modulation_params, &m) == LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_radio_common_set_rx_path,
+                    hf ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF,
+                    LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7) == LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1) ==
+               LR20XX_STATUS_OK;
+}
+
+static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz)
+{
+    if (r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) !=
+            LR20XX_STATUS_OK ||
+        r.Invoke(lr20xx_radio_common_set_rf_freq, hz) != LR20XX_STATUS_OK ||
+        r.Invoke(lr20xx_radio_common_set_rx_with_timeout_in_rtc_step, (uint32_t)0xFFFFFF) !=
+            LR20XX_STATUS_OK) {
+        return SPEC_NONE;
+    }
+    esp_rom_delay_us(s_ls_dwell);
+    for (int k = 0; k <= LS_RETRIES; k++) {
+        int16_t dbm = 0;
+        uint8_t half = 0;
+        if (r.Invoke(lr20xx_radio_common_get_rssi_inst, &dbm, &half) != LR20XX_STATUS_OK)
+            return SPEC_NONE;
+        if (dbm > -200) return (float)dbm - 0.5f * (float)half;   /* -255: not yet */
+        esp_rom_delay_us(LS_RETRY_US);
+    }
+    return SPEC_NONE;
+}
+
+/* Back to Meshtastic, or to sleep if it had not configured the radio. The
+ * front end is recalibrated at its carrier first: the driver remembers where
+ * it last calibrated and would otherwise skip it. */
+static void ls_give_back_locked(void)
+{
+    auto &d = Driver::GetInstance();
+    if (d.chip().lr2021 && s_lora_cfg.freq_hz) {
+        auto &r = *d.chip().lr2021;
+        const lr20xx_radio_common_front_end_calibration_value_t cal = {
+            s_lora_cfg.freq_hz >= 2400000000u ? LR20XX_RADIO_COMMON_RX_PATH_HF
+                                              : LR20XX_RADIO_COMMON_RX_PATH_LF,
+            s_lora_cfg.freq_hz};
+        r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC);
+        r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1);
+    }
+    s_lora_lent = false;
+    if (s_lora_cfg_valid && !s_lora_asleep) {
+        if (!lr_configure_locked(&s_lora_cfg))
+            ESP_LOGW(TAG, "LoRa (LR2021): could not give the radio back to Meshtastic");
+    } else {
+        lora_mode_locked(true);
+    }
+}
+
+static void ls_task(void *arg)
+{
+    (void)arg;
+    auto &d = Driver::GetInstance();
+    bool ready = false;
+    /* A transmit in flight finishes first: cutting it would be a frame on air
+     * nobody hears the end of. */
+    while (!s_ls_stop) {
+        lora_lock();
+        if (!s_lora_tx_active) {
+            s_lora_lent = true;
+            s_ls_from_mesh = s_lora_cfg_valid && !s_lora_asleep;
+            ready = d.chip().lr2021 && lora_mode_locked(false) && ls_setup_locked(*d.chip().lr2021);
+            lora_unlock();
+            break;
+        }
+        lora_unlock();
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (!ready && s_lora_lent) ESP_LOGW(TAG, "LoRa (LR2021): spectrum setup failed");
+
+    int64_t rate_t0 = esp_timer_get_time(), step_sum = 0;
+    uint32_t rate_n = 0, step_cnt = 0;
+    bool logged = false;
+    while (ready && !s_ls_stop) {
+        auto &r = *d.chip().lr2021;
+        lora_lock();
+        for (uint16_t i = 0; i < s_ls_n && !s_ls_stop; i++) {
+            if ((i & 31) == 31) {
+                lora_unlock();
+                vTaskDelay(1);
+                lora_lock();
+            }
+            const int64_t t = esp_timer_get_time();
+            s_ls_sweep[i] = ls_step_locked(r, s_ls_freq[i]);
+            step_sum += esp_timer_get_time() - t;
+            step_cnt++;
+        }
+        lora_unlock();
+        if (s_ls_stop) break;
+        if (xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+            spec_acc_push(&s_ls_acc, s_ls_sweep);
+            xSemaphoreGive(s_ls_mutex);
+        }
+        vTaskDelay(1);
+
+        rate_n++;
+        const int64_t now = esp_timer_get_time();
+        if (now - rate_t0 >= 1000000) {
+            s_ls_rate_x10 = (uint16_t)((int64_t)rate_n * 10000000 / (now - rate_t0));
+            s_ls_step_us = (uint16_t)(step_sum / (step_cnt ? step_cnt : 1));
+            if (!logged) {
+                ESP_LOGI(TAG, "LoRa spectrum: %u steps, RBW %lu Hz: %u.%u sweeps/s, %u us/step",
+                         s_ls_n, (unsigned long)s_ls_rbw, s_ls_rate_x10 / 10,
+                         s_ls_rate_x10 % 10, s_ls_step_us);
+                logged = true;
+            }
+            rate_t0 = now;
+            rate_n = 0;
+            step_sum = 0;
+            step_cnt = 0;
+        }
+    }
+
+    lora_lock();
+    if (s_lora_lent) ls_give_back_locked();
+    lora_unlock();
+    s_ls_task = NULL;
+    vTaskDelete(NULL);
+}
+#endif /* BOARD_HAS_LR2021 */
+
+extern "C" bool board_lora_spectrum_available(void)
+{
+#if BOARD_HAS_LR2021
+    return s_lora_kind == BOARD_LORA_LR2021;
+#else
+    return false;
+#endif
+}
+
+extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
+                                          uint16_t dwell_us, uint8_t row_sweeps)
+{
+#if BOARD_HAS_LR2021
+    if (!freqs || n == 0 || !board_lora_spectrum_available()) return false;
+    if (s_ls_on) board_lora_spectrum_stop();
+    if (s_ls_task) return false;             /* the last one has not let go yet */
+    if (!s_ls_mutex) s_ls_mutex = xSemaphoreCreateMutex();
+    if (!s_ls_mutex) return false;
+
+    s_ls_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
+    memcpy(s_ls_freq, freqs, sizeof(uint32_t) * s_ls_n);
+    s_ls_rbw = rbw_hz;
+    s_ls_dwell = dwell_us;
+    s_ls_rate_x10 = 0;
+    s_ls_step_us = 0;
+    s_ls_from_mesh = false;
+    spec_acc_init(&s_ls_acc, s_ls_n, row_sweeps, s_ls_rows);
+    s_ls_stop = false;
+    /* Core 1 and priority 5, like the CC1101's sweep: the dwell is a busy-wait
+     * and core 0 is LVGL's. */
+    if (xTaskCreatePinnedToCore(ls_task, "lora_spec", 4096, NULL, 5, &s_ls_task, 1) != pdPASS) {
+        s_ls_task = NULL;
+        return false;
+    }
+    s_ls_on = true;
+    return true;
+#else
+    (void)freqs; (void)n; (void)rbw_hz; (void)dwell_us; (void)row_sweeps;
+    return false;
+#endif
+}
+
+extern "C" void board_lora_spectrum_stop(void)
+{
+#if BOARD_HAS_LR2021
+    if (!s_ls_on) return;
+    s_ls_on = false;
+    s_ls_stop = true;
+    /* The task gives the radio back itself; a sweep is at most a few hundred
+     * milliseconds and it looks at the flag every step. */
+    for (int i = 0; i < 100 && s_ls_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+#endif
+}
+
+extern "C" bool board_lora_spectrum_running(void)
+{
+#if BOARD_HAS_LR2021
+    return s_ls_on;
+#else
+    return false;
+#endif
+}
+
+extern "C" bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
+{
+    if (!out) return false;
+#if BOARD_HAS_LR2021
+    out->running = s_ls_on;
+    out->rate_x10 = s_ls_rate_x10;
+    out->step_us = s_ls_step_us;
+    if (!s_ls_on || !s_ls_mutex || xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) {
+        out->n = 0;
+        return false;
+    }
+    out->n = s_ls_acc.n;
+    out->sweeps = s_ls_acc.sweeps;
+    out->peak = spec_acc_peak(&s_ls_acc, win_rows);
+    for (uint16_t i = 0; i < s_ls_acc.n; i++) {
+        out->last[i] = s_ls_acc.last[i];
+        out->max[i] = spec_acc_max(&s_ls_acc, i, win_rows);
+        const float f = s_ls_acc.floor_[i];
+        out->floor[i] = f <= SPEC_NONE ? SPEC_NONE : (int8_t)(f - 0.5f);
+    }
+    xSemaphoreGive(s_ls_mutex);
+    return true;
+#else
+    (void)win_rows;
+    out->running = false;
+    out->n = 0;
+    return false;
+#endif
+}
+
+extern "C" size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows)
+{
+#if BOARD_HAS_LR2021
+    if (!dst || !s_ls_on || !s_ls_mutex ||
+        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return 0;
+    const size_t k = spec_acc_rows(&s_ls_acc, dst, max_rows);
+    xSemaphoreGive(s_ls_mutex);
+    return k;
+#else
+    (void)dst; (void)max_rows;
+    return 0;
+#endif
+}
+
+extern "C" bool board_lora_lent(void)
+{
+#if BOARD_HAS_MESH_LORA
+    return s_lora_lent;
+#else
+    return false;
+#endif
+}
+
+extern "C" bool board_lora_lent_from_mesh(void)
+{
+#if BOARD_HAS_LR2021
+    return s_lora_lent && s_ls_from_mesh;
+#else
+    return false;
 #endif
 }
 

@@ -79,6 +79,13 @@ const os_app_t *os_app_find(const char *id)
     return NULL;
 }
 
+bool os_app_hardware_present(const os_app_t *app)
+{
+    if (!app) return false;
+    if (app->present) return app->present();
+    return !app->needs_keyboard || board_keyboard_present();
+}
+
 static lv_obj_t *make_view_root(bool opaque)
 {
     lv_obj_t *root = lv_obj_create(s_content);
@@ -262,7 +269,7 @@ void os_app_open(const char *id)
         if (!net.connected) return;
     }
     if (next->needs_radio && !os_radio_usable(next->needs_radio)) return;
-    if (next->needs_keyboard && !board_keyboard_present()) return;
+    if (!os_app_hardware_present(next)) return;
 
     os_input_set_view(NULL);
     clear_stack();
@@ -477,10 +484,21 @@ static void gates_tick(void)
          * the remembered level at it, here rather than only in Settings, which
          * is rarely the screen that is open when one is plugged in. */
         if (kbd_now) os_power_kbd_apply();
-        if (!kbd_now && s_current != NULL && s_current->needs_keyboard) os_app_home();
+        if (!kbd_now && s_current != NULL && !os_app_hardware_present(s_current)) os_app_home();
         else if (on_home) os_app_reload();
     }
     kbd_was = kbd_i;
+
+    /* HARDWARE IDENTIFIED AFTER HOME WAS DRAWN. The LoRa chip is probed by
+     * svc_mesh seconds into boot, and an app that rides on it (Espectro on the
+     * LR2021) must appear then, not at the next unrelated reload. */
+    static int lora_was = -1;
+    const int lora_now = (int)board_lora_kind();
+    if (lora_was != -1 && lora_now != lora_was) {
+        if (s_current != NULL && !os_app_hardware_present(s_current)) os_app_home();
+        else if (on_home) os_app_reload();
+    }
+    lora_was = lora_now;
 
     int sd_now = board_sd_poll() ? 1 : 0;
     int gps_now = svc_gnss_enabled() ? 1 : 0;

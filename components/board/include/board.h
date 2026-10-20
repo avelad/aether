@@ -1103,6 +1103,38 @@ int8_t board_lora_max_power_dbm(void);
  * because the 10% duty cycle on this sub-band is a real budget. */
 uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len);
 
+/* --- the LoRa radio as a swept receiver (LR2021) ---------------------------
+ *
+ * The CC1101 spectrum's contract (board_subghz_spectrum_*, same snapshot, same
+ * spec_acc), on the LR2021: FSK receive, its instantaneous RSSI per step. It
+ * covers what the keyboard's radios do not -- 150-960 MHz in one run and
+ * 2.4 GHz in dBm -- and works with no accessory at all. Measured on V1,
+ * 2026-10-20 (docs/apps/ESPECTRO.md §8): ~500 us a step, and a reading taken
+ * before the filter settles comes back INVALID, never as the previous step's,
+ * so the sweep retries a step until it reads rather than guessing a dwell.
+ *
+ * MESHTASTIC'S RADIO IS LENT, NOT SHARED. While a sweep runs the chip is the
+ * spectrum's: board_lora_service() reports nothing, board_lora_tx_start()
+ * refuses, and a configuration or sleep asked for meanwhile is remembered and
+ * applied when the sweep stops, which also puts Meshtastic's own
+ * configuration back and starts it receiving. A transmit in flight is let
+ * finish before the radio changes hands.
+ *
+ * `freqs` must stay on one receive path: all below 1.5 GHz or all above.
+ * `rbw_hz` is the receive filter, rounded up to one the chip has. */
+bool   board_lora_spectrum_available(void);
+bool   board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
+                                 uint16_t dwell_us, uint8_t row_sweeps);
+void   board_lora_spectrum_stop(void);
+bool   board_lora_spectrum_running(void);
+bool   board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows);
+size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows);
+/* True while the radio is lent to a sweep. */
+bool   board_lora_lent(void);
+/* True when Meshtastic had the radio configured as the sweep took it: what the
+ * screen says is paused. */
+bool   board_lora_lent_from_mesh(void);
+
 /* --- 2.4 GHz scan (nRF24L01+ on the keyboard expansion) ------------------
  *
  * The same accessory as NFC and sub-GHz, and the same rules: gated on the
