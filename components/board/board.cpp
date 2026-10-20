@@ -33,6 +33,7 @@ extern "C" {
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_mipi_dsi.h"
+#include "esp_cache.h"
 #include "esp_memory_utils.h"
 #include "esp_vfs_fat.h"
 #include "driver/gpio.h"
@@ -2339,6 +2340,20 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
     op.scale_x = scale;
     op.scale_y = scale;
     op.mode = PPA_TRANS_MODE_BLOCKING;
+    /* WRITE THE LETTERBOX BACK BEFORE THE ENGINE THROWS IT AWAY.
+     *
+     * The SRM driver invalidates the cache over every output row the block
+     * touches (ppa_srm.c, ESP_CACHE_MSYNC_FLAG_DIR_M2C) without writing it
+     * back first. A caller's calloc'd zeros are still dirty lines in the
+     * cache, so the margins either side of the picture came back as whatever
+     * PSRAM held before: a 540x1168 TFT screenshot or photo, fitted into a
+     * square Gallery/Files thumbnail, showed bands of coloured noise down both
+     * sides -- and the same in the viewer -- while the files themselves were
+     * fine. Rows above and below the block are not invalidated, which is why
+     * the margins of a landscape shot stayed clean. Only when there is a
+     * margin: a block that fills the output overwrites everything anyway. */
+    if ((ow < dw || oh < dh) && esp_ptr_external_ram(dst))
+        esp_cache_msync(dst, dst_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
     const esp_err_t rc = ppa_do_scale_rotate_mirror(s_ppa, &op);
     if (rc != ESP_OK) {
         /* Once, not per frame: a transform that fails fails every time, and
