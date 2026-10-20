@@ -77,6 +77,11 @@ static void refresh(void)
 
     memset(&s_st, 0, sizeof s_st);
 
+    /* AETHER_SIM_OFFLINE=1: the board with no network, whatever the host is
+     * on -- the state the field mostly sees, and the one a Mac never shows. */
+    const char *offline = getenv("AETHER_SIM_OFFLINE");
+    if (offline && offline[0] && strcmp(offline, "0")) return;
+
     if (getenv("AETHER_LAN_FIXTURE")) {
         s_st.connected = true; s_st.backend = NET_BACKEND_ETH;
         strcpy(s_st.ip, "192.0.2.10"); strcpy(s_st.netmask, "255.255.255.0");

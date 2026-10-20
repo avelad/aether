@@ -490,13 +490,35 @@ static bool zoom_has_tile(const char *root, int z)
     return found;
 }
 
+/* Is the tile under (s_lat, s_lon) at zoom z on the card? JPEG or a
+ * hand-filled PNG, the same two names tile_get() opens. */
+static bool tile_here_on_card(const char *root, int z)
+{
+    const int n = 1 << z;
+    int x = (int)floor(lon_to_tilex(s_lon, z));
+    int y = (int)floor(lat_to_tiley(s_lat, z));
+    x = ((x % n) + n) % n;
+    if (y < 0) y = 0;
+    if (y >= n) y = n - 1;
+
+    char p[PATHBUF];
+    struct stat st;
+    snprintf(p, sizeof(p), "%s/%d/%d/%d.jpg", root, z, x, y);
+    if (stat(p, &st) == 0 && st.st_size > 0) return true;
+    snprintf(p, sizeof(p), "%s/%d/%d/%d.png", root, z, x, y);
+    return stat(p, &st) == 0 && st.st_size > 0;
+}
+
 /* THE ZOOM THE CARD CAN ACTUALLY DRAW.
  *
  * s_zoom starts at 14, and with no network that is a guess: a card holding
- * z8-z11 opens on an empty grid and the only clue is "no tiles", with the
- * user left to find the right level by pressing minus. Offline, the cached
- * levels are the only ones that exist, so one of them is the right place to
- * start.
+ * z5 opens on an empty grid and the only clue is "no tiles", with the user
+ * left to find the right level by pressing minus. Offline, the cached levels
+ * are the only ones that exist, so one of them is the right place to start.
+ *
+ * Judged at the place being shown, not anywhere on the card: a card with z14
+ * for another city and z5 for the world still has nothing at z14 here. Only
+ * when no level covers this place does any tile at all count, as before.
  *
  * Nearest to the current zoom rather than the highest or the lowest: it keeps
  * whatever the user last chose when that still works, and moves as little as
@@ -506,29 +528,36 @@ static void pick_cached_zoom(void)
 {
     char root[PATHBUF];
     snprintf(root, sizeof(root), "%s/%s", MAPS_ROOT, s_source);
-    if (zoom_has_tile(root, s_zoom)) return;     /* what we have is fine */
+    if (tile_here_on_card(root, s_zoom)) return;   /* what we have is fine */
 
     DIR *d = opendir(root);
     if (!d) return;
 
-    int best = -1, best_dist = 99;
+    int here = -1, here_dist = 99;   /* nearest level covering this place */
+    int any = -1, any_dist = 99;     /* nearest level holding any tile */
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.') continue;
         char *end = NULL;
         const long z = strtol(e->d_name, &end, 10);
-        if (end == e->d_name || *end != '\0' || z < 0 || z > 22) continue;
+        if (end == e->d_name || *end != '\0' || z < ZOOM_MIN || z > ZOOM_MAX) continue;
         int dist = (int)z - s_zoom;
         if (dist < 0) dist = -dist;
         /* Strictly nearer, or equally near and deeper. */
-        if (dist < best_dist || (dist == best_dist && (int)z > best)) {
-            if (!zoom_has_tile(root, (int)z)) continue;
-            best = (int)z;
-            best_dist = dist;
+        if ((dist < here_dist || (dist == here_dist && (int)z > here)) &&
+            tile_here_on_card(root, (int)z)) {
+            here = (int)z;
+            here_dist = dist;
+        }
+        if (here < 0 && (dist < any_dist || (dist == any_dist && (int)z > any)) &&
+            zoom_has_tile(root, (int)z)) {
+            any = (int)z;
+            any_dist = dist;
         }
     }
     closedir(d);
-    if (best >= 0) s_zoom = best;
+    if (here >= 0) s_zoom = here;
+    else if (any >= 0 && !zoom_has_tile(root, s_zoom)) s_zoom = any;
 }
 
 static void check_tiles_present(void)
@@ -550,10 +579,15 @@ static void check_tiles_present(void)
      * name says nothing about the new one. */
     if (strcmp(was, s_source) != 0) miss_forget_all();
 
-    /* Only when the card is all there is. With downloads on, z14 is a
-     * reasonable place to start and the missing tiles will arrive; with them
-     * off, an empty grid is all that is ever going to be there. */
-    if (s_have_tiles && !svc_tiles_enabled()) pick_cached_zoom();
+}
+
+/* Only when the card is all there is. Online, z14 is a reasonable place to
+ * start and the missing tiles will arrive; offline -- downloads switched off,
+ * or switched on with no network, which is the default since downloads are
+ * on out of the box -- an empty grid is all that is ever going to be there. */
+static void pick_offline_zoom(void)
+{
+    if (s_have_tiles && !svc_tiles_online()) pick_cached_zoom();
 }
 
 /* Lay the visible tiles out around the centre and blit whatever the card has. */
@@ -2033,6 +2067,7 @@ static void tick(lv_timer_t *t)
         s_lat = st.lat;
         s_lon = st.lon;
         s_followed = true;
+        pick_offline_zoom();            /* the card may cover here differently */
     }
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
@@ -2322,6 +2357,9 @@ static void on_create(lv_obj_t *root)
          * the first fix" is for when nobody did. */
         s_followed = true;
     }
+    /* Now that the place is known. Coming back from a card keeps the zoom
+     * it was left at. */
+    if (!restoring) pick_offline_zoom();
 
     s_card = lv_obj_create(s_stage);
     lv_obj_set_height(s_card, LV_SIZE_CONTENT);
