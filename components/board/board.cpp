@@ -1350,6 +1350,74 @@ static bool read_touch_point(Touch *touch, int *x, int *y)
     return false;
 }
 
+/* SEVERAL FINGERS, EACH WITH THE SAME GRACE.
+ *
+ * The gaps read_touch_point() bridges for one press happen to every finger of
+ * a pinch, and one of them dropping for a sample would end the gesture and
+ * restart it from a new baseline -- the zoom would jump. So each finger keeps
+ * its own last-seen time, and only a finger unseen for TOUCH_GRACE_MS lifts.
+ * A frame that arrives with other fingers in it is not evidence that a missing
+ * one has gone: the controller drops single contacts too. */
+#define TOUCH_MULTI_SLOTS 5
+
+static board_touch_point_t s_multi[TOUCH_MULTI_SLOTS];
+static int64_t             s_multi_us[TOUCH_MULTI_SLOTS];
+static int                 s_multi_n;
+
+template <typename Touch>
+static int read_touch_points(Touch *touch, board_touch_point_t *pts, int max)
+{
+    if (touch == nullptr) return 0;
+
+    cpp_bus_driver::TouchFrame frame;
+    const bool got = (touch->ReadTouchFrame(&frame) ==
+                      cpp_bus_driver::TouchReadStatus::kSuccess);
+    const int64_t now = esp_timer_get_time();
+
+    if (got) {
+        for (uint8_t i = 0; i < frame.contact_count && i < frame.contacts.size(); i++) {
+            const cpp_bus_driver::TouchContact &c = frame.contacts[i];
+            if (c.id == 0) continue;                   /* edge event, no coords */
+            int slot = -1;
+            for (int k = 0; k < s_multi_n; k++)
+                if (s_multi[k].id == c.id) { slot = k; break; }
+            if (slot < 0) {
+                if (s_multi_n >= TOUCH_MULTI_SLOTS) continue;
+                slot = s_multi_n++;
+            }
+            s_multi[slot] = { c.id, c.x, c.y };
+            s_multi_us[slot] = now;
+        }
+    }
+
+    /* Drop the fingers that have been gone longer than the grace, keeping
+     * the rest in the order they went down. */
+    int kept = 0;
+    for (int k = 0; k < s_multi_n; k++) {
+        if (now - s_multi_us[k] >= TOUCH_GRACE_MS * 1000) continue;
+        s_multi[kept] = s_multi[k];
+        s_multi_us[kept] = s_multi_us[k];
+        kept++;
+    }
+    s_multi_n = kept;
+
+    const int n = s_multi_n < max ? s_multi_n : max;
+    for (int k = 0; k < n; k++) pts[k] = s_multi[k];
+    return n;
+}
+
+extern "C" int board_touch_read_multi(board_touch_point_t *pts, int max)
+{
+    if (pts == nullptr || max <= 0) return 0;
+    auto &d = Driver::GetInstance();
+#if BOARD_HAS_PANEL_CHOICE
+    if (!panel_is_hi8561(d)) {
+        return read_touch_points(d.chip().gt9895.get(), pts, max);
+    }
+#endif
+    return read_touch_points(d.chip().hi8561_touch.get(), pts, max);
+}
+
 extern "C" int board_screen_bpp(void)
 {
     return Driver::GetInstance().screen_info().bits_per_pixel;

@@ -34,6 +34,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_power.h"
+#include "os_ui.h"
 #include "svc_gnss.h"
 #include "aether_font.h"
 #include "rid_table.h"
@@ -391,6 +392,10 @@ static void (*s_wp_create)(double lat, double lon);
  * dragging, so "was that a tap?" cannot be answered by the press alone. Here,
  * not beside its user, because the long-press ring reads it too. */
 static int32_t s_drag_px;
+/* The pinch in progress: the zoom it began at (-1: none) and the place that
+ * stays under the fingers. See pinch_cb(). */
+static int    s_pinch_z0 = -1;
+static double s_pinch_lat, s_pinch_lon;
 /* A LONG PRESS, ARBITRATED BY US. LVGL's own LV_EVENT_LONG_PRESSED fires at its
  * global 400 ms and does not care that the finger has been dragging the map the
  * whole time; the ring needs the elapsed time anyway, so one timer owns both. */
@@ -1539,6 +1544,26 @@ static void screen_to_geo(int32_t sx, int32_t sy, double *lat, double *lon)
     *lat = atan(sinh(M_PI * (1.0 - 2.0 * ty / n))) * 180.0 / M_PI;
 }
 
+/* And the other way: move the camera so (lat, lon) sits under screen point
+ * (sx, sy) at the current zoom. What keeps the place between two pinching
+ * fingers where it was as the zoom steps. */
+static void place_geo_at(double lat, double lon, int32_t sx, int32_t sy)
+{
+    if (s_zoom == 0) return;                    /* the planet does not pan */
+    if (lat > 85.0511) lat = 85.0511;           /* Web Mercator's edge */
+    if (lat < -85.0511) lat = -85.0511;
+    lv_area_t st;
+    lv_obj_get_coords(s_stage, &st);
+    const double ppt = tile_screen_px();
+    const double n = (double)(1 << s_zoom);
+    const double tx = lon_to_tilex(lon, s_zoom) - (sx - st.x1 - lv_area_get_width(&st) / 2.0) / ppt;
+    const double ty = lat_to_tiley(lat, s_zoom) - (sy - st.y1 - lv_area_get_height(&st) / 2.0) / ppt;
+    s_lon = tx / n * 360.0 - 180.0;
+    s_lat = atan(sinh(M_PI * (1.0 - 2.0 * ty / n))) * 180.0 / M_PI;
+    if (s_lon > 180.0) s_lon -= 360.0;
+    if (s_lon < -180.0) s_lon += 360.0;
+}
+
 /* Is the point within a fingertip of anything already tappable? A hold on an
  * existing pin, node or aircraft is a hold on that, not a request for a new pin. */
 static bool hit_near(const lv_point_t *p)
@@ -1584,6 +1609,7 @@ static void press_cb(lv_event_t *e)
 {
     (void)e;
     s_drag_px = 0;
+    s_pinch_z0 = -1;               /* a pinch whose end never arrived */
     s_lp_fired = false;
     lp_stop();
     lv_indev_t *indev = lv_indev_active();
@@ -1756,6 +1782,13 @@ static void drag_cb(lv_event_t *e)
 {
     lv_indev_t *indev = lv_indev_active();
     if (!indev) return;
+    /* Two fingers are a pinch, not a pan. Marked as a long drag so neither
+     * the long-press ring nor the tap on release fires either. */
+    if (os_ui_touch_points(NULL, 0) >= 2) {
+        s_drag_px = 1000;
+        lp_stop();
+        return;
+    }
     lv_point_t v;
     lv_indev_get_vect(indev, &v);
     s_drag_px += (v.x < 0 ? -v.x : v.x) + (v.y < 0 ? -v.y : v.y);
@@ -1790,6 +1823,57 @@ static void zoom_cb(lv_event_t *e)
     s_zoom = z;
     draw();
 }
+
+#if LV_USE_GESTURE_RECOGNITION
+/* PINCH TO ZOOM, IN WHOLE LEVELS.
+ *
+ * Tiles exist only at integer zooms, so the pinch steps rather than scales:
+ * each doubling of the distance between the fingers is one level in, each
+ * halving one out, counted from the zoom the pinch started at. LVGL only
+ * recognises the pinch once the fingers have moved to 150 % or 75 % of where
+ * they started, which is also what keeps two fingers resting on the map from
+ * zooming it.
+ *
+ * The place under the midpoint of the fingers stays under it, as on a phone,
+ * so pinching on a town zooms into that town rather than the screen's centre.
+ *
+ * A step needs the scale to pass the half-way point by a margin: rounding
+ * alone would flip between two levels -- and reload their tiles -- for as
+ * long as the fingers trembled near half a step. */
+#define PINCH_HYSTERESIS 0.6
+
+static void pinch_cb(lv_event_t *e)
+{
+    /* LVGL also sends LV_EVENT_GESTURE for a one-finger swipe, and the type
+     * it reports is the last multi-touch one: the state is what tells. */
+    if (lv_event_get_gesture_type(e) != LV_INDEV_GESTURE_PINCH) return;
+    const lv_indev_gesture_state_t st = lv_event_get_gesture_state(e, LV_INDEV_GESTURE_PINCH);
+    if (st == LV_INDEV_GESTURE_STATE_ENDED) { s_pinch_z0 = -1; return; }
+    if (st != LV_INDEV_GESTURE_STATE_RECOGNIZED) return;
+
+    lv_point_t f[2];
+    if (os_ui_touch_points(f, 2) < 2) return;
+    const int32_t mx = (f[0].x + f[1].x) / 2, my = (f[0].y + f[1].y) / 2;
+    if (s_pinch_z0 < 0) {
+        s_pinch_z0 = s_zoom;
+        screen_to_geo(mx, my, &s_pinch_lat, &s_pinch_lon);
+    }
+
+    const float scale = lv_event_get_pinch_scale(e);
+    if (scale <= 0.0f) return;
+    const double steps = log2((double)scale);
+    if (fabs(steps - (s_zoom - s_pinch_z0)) < PINCH_HYSTERESIS) return;
+    int z = s_pinch_z0 + (int)lround(steps);
+    if (z < ZOOM_MIN) z = ZOOM_MIN;
+    if (z > ZOOM_MAX) z = ZOOM_MAX;
+    if (z == s_zoom) return;
+
+    s_zoom = z;
+    place_geo_at(s_pinch_lat, s_pinch_lon, mx, my);
+    s_followed = true;             /* the user took over; stop re-centring */
+    draw();
+}
+#endif
 
 static void gps_sheet_show(bool on)
 {
@@ -2197,6 +2281,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_stage, press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_stage, tap_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(s_stage, press_lost_cb, LV_EVENT_PRESS_LOST, NULL);
+#if LV_USE_GESTURE_RECOGNITION
+    lv_obj_add_event_cb(s_stage, pinch_cb, LV_EVENT_GESTURE, NULL);
+#endif
+    os_ui_set_multitouch(true);
     lv_obj_add_event_cb(s_stage, map_layout, LV_EVENT_SIZE_CHANGED, NULL);
 
     for (int i = 0; i < POOL_MAX; i++) {
@@ -2403,6 +2491,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_ui_set_multitouch(false);
     wake_sync(false);           /* never leave the screen pinned on behind us */
     lp_stop();
     s_lp_fired = false;

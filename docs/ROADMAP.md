@@ -188,6 +188,7 @@ parser; built, never run (Phase 8).
 | System time from GNSS | ✅ | Alongside SNTP |
 | Offline map | ✅ | `{z}/{x}/{y}` tiles from the card on the hardware JPEG decoder, LRU of decoded tiles, OSM attribution. PNG tiles use the shared background decoder, viewport cancellation and batched redraws; complete PNG viewports checked on both simulator panels/orientations (2026-10-14) |
 | Map layers | ✅ | Own position, Meshtastic nodes (up to 1,024) and waypoints, Remote ID aircraft |
+| Pinch to zoom | ✅ | Whole zoom levels; the place under the fingers stays put. LVGL's pinch recogniser fed by `board_touch_read_multi()` only while Maps is open (`os_ui_set_multitouch()`); rotation and two-finger swipe recognisers off, since they won every real pinch. Simulator (Alt-drag, scripted turning pinches) and V1 HI8561 (2026-10-20); GT9895/AMOLED not yet tried on hardware |
 
 **Open**
 

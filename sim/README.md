@@ -241,6 +241,14 @@ Rotation is in Settings → Display. The simulator resizes the display rather th
 rotating the framebuffer: what the apps react to is the resolution, and rotating
 the framebuffer is a display-port concern only the board can exercise.
 
+## Two fingers
+
+A mouse has one pointer. Hold **Alt (Option)** while dragging and a second
+finger follows the pointer mirrored through the middle of the display: away
+from the centre pinches out, towards it pinches in. It reaches LVGL only while
+a screen has multi-touch on (`os_ui_set_multitouch()`, Maps), exactly as on the
+board. Tests place both fingers with `os_ui_sim_touch2()` (`sim/maps_tests.inc`).
+
 ## Tipping the fake accelerometer
 
 The arrow keys tip an imaginary device, so the Level app can be driven without a

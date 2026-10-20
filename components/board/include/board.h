@@ -885,6 +885,21 @@ void board_backlight_on(void);
 /* Read one touch point. Returns true and sets *x,*y when a finger is down. */
 bool board_touch_read(int *x, int *y);
 
+/* One finger of a multi-touch read. `id` is the controller's contact slot,
+ * never 0, and stays the same for as long as that finger stays down. */
+typedef struct {
+    uint8_t id;
+    int     x, y;
+} board_touch_point_t;
+
+/* Read up to `max` fingers into `pts`; returns how many are down.
+ *
+ * The full report, so it costs more on the bus than board_touch_read() (58
+ * bytes against 8 on the HI8561): for screens that want gestures, not the
+ * default. A finger missing from one read keeps its last position for the same
+ * short grace a single press gets, so a dropped sample is not a lift. */
+int board_touch_read_multi(board_touch_point_t *pts, int max);
+
 /* One motion sample: accelerometer, gyroscope and magnetometer in ONE
  * right-handed frame -- the accelerometer's own -- on every board. What lines
  * the three parts up is board.cpp's business and nobody else's; svc_motion

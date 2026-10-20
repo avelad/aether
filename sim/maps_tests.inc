@@ -1,6 +1,7 @@
 /* Production widgets and database. Run with an isolated AETHER_SIM_SD: the
  * persistence/navigation cases deliberately replace this fixture's nodes. */
 #include "board_sim.h"
+#include <math.h>
 
 static unsigned maps_test_label_count(lv_obj_t *root, const char *text)
 {
@@ -71,6 +72,47 @@ static lv_obj_t *maps_test_node_card(lv_obj_t *root, const char *name)
         if (found) return found;
     }
     return NULL;
+}
+
+static int maps_test_zoom(void)
+{
+    char z[8];
+    for (int i = 0; i <= 19; i++) {
+        snprintf(z, sizeof z, "z%d", i);
+        if (maps_test_visible(z)) return i;
+    }
+    return -1;
+}
+
+/* Two fingers about (mx, my), from `d0` to `d1` pixels either side, turning
+ * from `a0` to `a1` degrees on the way: a real hand never pinches level. */
+static void maps_test_pinch_turn(int mx, int my, int d0, int d1, double a0, double a1)
+{
+    for (int s = 0; s <= 12; s++) {
+        const double d = d0 + (d1 - d0) * s / 12.0;
+        const double a = (a0 + (a1 - a0) * s / 12.0) * M_PI / 180.0;
+        const int dx = (int)lround(d * cos(a)), dy = (int)lround(d * sin(a));
+        os_ui_sim_touch2(mx - dx, my - dy, true, mx + dx, my + dy, true);
+        settle(12);
+    }
+}
+
+static void maps_test_pinch(int mx, int my, int d0, int d1)
+{
+    maps_test_pinch_turn(mx, my, d0, d1, 0, 0);
+}
+
+static bool maps_test_marker_at(int x, int y)
+{
+    lv_obj_t *m = maps_test_marker(lv_screen_active());
+    if (!m) return false;
+    lv_area_t a; lv_obj_get_coords(m, &a);
+    const int cx = (a.x1 + a.x2 + 1) / 2, cy = (a.y1 + a.y2 + 1) / 2;
+    if (abs(cx - x) > 2 || abs(cy - y) > 2) {
+        printf("  marker at %d,%d, expected %d,%d\n", cx, cy, x, y);
+        return false;
+    }
+    return true;
 }
 
 static int run_maps_test(void)
@@ -216,6 +258,54 @@ static int run_maps_test(void)
         step("locate does not duplicate coverage notice",
              maps_test_label_count(lv_screen_active(), "Waiting for a fix") == 1);
         board_sim_gnss_fix(true); settle(650);
+
+        /* PINCH TO ZOOM. Centred on the fix, so the own-position marker marks
+         * the map's centre, and pinched off-centre: one level in must double
+         * the marker's distance from the fingers' midpoint, which is what
+         * keeps the place under the fingers still. */
+        gnss_state_t fix; svc_gnss_state(&fix);
+        os_app_home(); app_maps_focus(fix.lat, fix.lon, NULL);
+        os_app_open("maps"); settle(650);
+        for (int z = 0; z < 20 && maps_test_zoom() > 14; z++) click_text(LV_SYMBOL_MINUS);
+        for (int z = 0; z < 20 && maps_test_zoom() < 14; z++) click_text(LV_SYMBOL_PLUS);
+        settle(60);
+        lv_obj_t *own = maps_test_marker(lv_screen_active());
+        lv_area_t oa = {0};
+        if (own) lv_obj_get_coords(own, &oa);
+        const int ox = (oa.x1 + oa.x2 + 1) / 2, oy = (oa.y1 + oa.y2 + 1) / 2;
+        const int px = ox + 60, py = oy + 40;
+        step("pinch fixture at z14", own && maps_test_zoom() == 14);
+        maps_test_pinch(px, py, 60, 130);
+        step("pinch out zooms one level in", maps_test_zoom() == 15);
+        step("pinch out keeps the place under the fingers",
+             maps_test_marker_at(px + (ox - px) * 2, py + (oy - py) * 2));
+        /* The pointer finger lifts first: the other one must not take over
+         * the pointer and drag the map. */
+        os_ui_sim_touch2(px - 130, py, false, px + 130, py, true); settle(12);
+        os_ui_sim_touch2(px - 130, py, false, px + 30, py + 90, true); settle(24);
+        os_ui_sim_touch2(px - 130, py, false, px + 30, py + 90, false); settle(30);
+        step("remaining finger does not pan",
+             maps_test_marker_at(px + (ox - px) * 2, py + (oy - py) * 2));
+        step("pinch does not open a card", !maps_test_visible("View node"));
+        maps_test_pinch(px, py, 130, 60);
+        step("pinch in zooms one level out", maps_test_zoom() == 14);
+        os_ui_sim_touch2(px - 60, py, false, px + 60, py, false); settle(30);
+        step("pinch in returns the place", maps_test_marker_at(ox, oy));
+        /* A pinch that turns 30 degrees as it opens. LVGL's rotation
+         * recogniser would claim this one first (it did, on hardware). */
+        maps_test_pinch_turn(px, py, 60, 130, 0, 30);
+        os_ui_sim_touch2(px - 130, py, false, px + 130, py, false); settle(30);
+        step("a turning pinch still zooms", maps_test_zoom() == 15);
+        maps_test_pinch_turn(px, py, 130, 60, 30, 0);
+        os_ui_sim_touch2(px - 60, py, false, px + 60, py, false); settle(30);
+        step("...and back", maps_test_zoom() == 14 && maps_test_marker_at(ox, oy));
+        /* Small wobble of two resting fingers is not a pinch. */
+        maps_test_pinch(px, py, 80, 92);
+        os_ui_sim_touch2(px - 92, py, false, px + 92, py, false); settle(30);
+        step("two resting fingers do not zoom or pan",
+             maps_test_zoom() == 14 && maps_test_marker_at(ox, oy));
+        /* Later cases drive the pointer with os_ui_sim_touch() again. */
+        os_ui_sim_touch(ox, oy, false); settle(12);
     }
     /* On-demand text is not covered by opening just each app's main screen. */
     const char *view[] = {"View node", "Ver nodo", "Voir le nœud", "Knoten ansehen", "Vedi nodo", "Ver nó"};

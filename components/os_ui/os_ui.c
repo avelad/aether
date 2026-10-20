@@ -1,4 +1,5 @@
 #include "os_ui.h"
+#include "os_ui_touch.h"
 
 #include <math.h>
 
@@ -275,7 +276,21 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
 
     int x = 0, y = 0;
-    const bool down = board_touch_read(&x, &y);
+    bool down;
+    /* With multi-touch on, `any` is any finger and `down` the pointer's; the
+     * gating below is about the panel being touched at all. */
+    board_touch_point_t fingers[2];
+    int nfingers = 0;
+    static bool s_fed;                   /* the recognisers hold fingers */
+    const bool multi = os_ui_touch_multitouch();
+    if (multi) {
+        nfingers = board_touch_read_multi(fingers, 2);
+        down = nfingers > 0;
+    } else {
+        down = board_touch_read(&x, &y);
+        /* Turned off mid-touch: tell the recognisers those fingers went. */
+        if (s_fed) { os_ui_touch_feed(indev, data, fingers, 0, &x, &y); s_fed = false; }
+    }
 
     if (s_input_gated) {
         /* Screen is off: this touch is the wake, and nothing else. */
@@ -283,6 +298,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
             s_swallow_press = true;      /* keep eating it after the ungate */
             if (s_activity_cb) s_activity_cb();
         }
+        if (s_fed) { os_ui_touch_feed(indev, data, fingers, 0, &x, &y); s_fed = false; }
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
@@ -290,6 +306,10 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         /* Still the same finger that woke the device. */
         if (down) { data->state = LV_INDEV_STATE_RELEASED; return; }
         s_swallow_press = false;
+    }
+    if (multi) {
+        down = os_ui_touch_feed(indev, data, fingers, nfingers, &x, &y);
+        s_fed = true;
     }
 
     /* HOW FAR THE FINGER HAS TRAVELLED SINCE IT WENT DOWN.
@@ -428,6 +448,7 @@ esp_err_t os_ui_init(void)
     lv_indev_t *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, touch_read_cb);
+    os_ui_touch_init(indev);
     /* INPUT FASTER THAN DRAWING.
      *
      * LVGL gives the input device a timer whose period defaults to

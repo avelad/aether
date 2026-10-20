@@ -183,6 +183,7 @@ bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
 }
 void board_backlight_on(void) {}
 bool board_touch_read(int *x, int *y) { (void)x; (void)y; return false; }
+int board_touch_read_multi(board_touch_point_t *pts, int max) { (void)pts; (void)max; return 0; }
 
 /* --- microSD: a directory on the host --------------------------------
  *

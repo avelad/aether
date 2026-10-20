@@ -74,6 +74,9 @@ drawn on top of it.
   microSD for offline use. Settings › Maps manages the source and the cache,
   and optionally downloads two extra rows around every visible edge at the
   same zoom level, after visible requests. This uses more data and card space.
+- Pinch to zoom, in whole levels: each doubling of the distance between the
+  fingers is one level in, each halving one out, and the place between the
+  fingers stays under them. Two fingers never pan, tap or long-press.
 - Layers, each switchable: **aircraft** from Remote ID (with track, operator and
   take-off point), **Meshtastic nodes** (up to 1,024) and **waypoints**.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,
@@ -86,6 +89,8 @@ drawn on top of it.
 - Fetch PNG tiles: there is no hardware PNG decoder, so a PNG download is
   refused.
 - Route, search places, or show vector data.
+- Zoom continuously: tiles exist only at whole levels, so a pinch steps
+  between them rather than scaling the picture under the fingers.
 
 ⚠️ Without GPS the map works but cannot centre on you; an amber chip says so and
 offers to switch GPS on. OpenStreetMap attribution is on screen whenever OSM

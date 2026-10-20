@@ -180,6 +180,27 @@ int  os_ui_rotation_applied(void);
 #define OS_UI_TAP_SLOP_PX 16
 bool os_ui_was_drag(void);
 
+/* MULTI-TOUCH, FOR THE SCREENS THAT ASK FOR IT.
+ *
+ * Off by default: the full touch report costs several times the bus traffic of
+ * the one-finger read every other screen lives on. While it is on, the read
+ * callback feeds every finger to LVGL's gesture recognisers, so the pressed
+ * object receives LV_EVENT_GESTURE for a pinch (lv_event_get_gesture_type(),
+ * lv_event_get_gesture_state() and lv_event_get_pinch_scale()).
+ *
+ * The pointer every widget sees stays the FIRST finger. If that one lifts while
+ * another is still down, the pointer is released and stays released until
+ * every finger is up: handing it to the other finger would teleport it, and
+ * the jump would read as a drag. Call from the LVGL task; a screen that turns
+ * it on turns it off again when it goes. */
+void os_ui_set_multitouch(bool on);
+
+/* The fingers down right now, in display coordinates (after rotation), the
+ * pointer finger first. Writes at most `max` into `out` (which may be NULL to
+ * just count) and returns how many are down. With multi-touch off it returns
+ * 0: it reports only what the multi-touch read saw. */
+int os_ui_touch_points(lv_point_t *out, int max);
+
 void os_ui_gate_input(bool gate);
 
 /* Called (from the LVGL task) when a touch arrives while input is gated. */

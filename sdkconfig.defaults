@@ -238,6 +238,12 @@ CONFIG_LV_DEF_REFR_PERIOD=10
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_SYSMON=y
 
+# LVGL's multi-touch gesture recognisers (pinch, rotate, two-finger swipe).
+# They run only while a screen turns multi-touch on (os_ui_set_multitouch(),
+# Maps for pinch-to-zoom); every other screen keeps the one-finger read. It
+# selects LV_USE_FLOAT, which makes lv_value_precise_t a float.
+CONFIG_LV_USE_GESTURE_RECOGNITION=y
+
 # LVGL's PPA draw unit (CONFIG_LV_USE_PPA) stays OFF. Read in 9.6.0, not assumed:
 #
 # - It takes only fills with radius 0, no gradient and full opacity, and (with

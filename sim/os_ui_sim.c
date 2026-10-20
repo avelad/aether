@@ -30,6 +30,7 @@
 #include "os_power.h"
 #include "nvs.h"
 #include "os_ui.h"
+#include "../components/os_ui/os_ui_touch.h"
 
 /* The larger of the two panels, for anything that has to be sized at compile
  * time. Which one this run actually is comes from sim_panel_size(). */
@@ -196,25 +197,56 @@ void os_ui_sim_run_after_refresh(void)
 static bool    s_down;
 static int32_t s_px, s_py, s_drag;
 
+/* A SECOND FINGER, which a mouse does not have.
+ *
+ * Scripted: os_ui_sim_touch2() places both fingers. By hand: hold Alt (Option)
+ * while dragging, and the second finger is the pointer mirrored through the
+ * middle of the display -- moving away from the centre pinches out, towards
+ * it pinches in. Only reaches LVGL while a screen has multi-touch on, exactly
+ * like the board. */
+static bool    s_f1 = true, s_f2;
+static int32_t s_x2, s_y2;
+
 static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
-    (void)indev;
     /* Gated means the screen is dark: the press that wakes it is consumed here
      * rather than delivered to whatever app was open when it went out. */
     if (s_input_gated) {
         if (s_pressed && s_activity_cb) s_activity_cb();
+        int ux, uy;
+        os_ui_touch_feed(indev, data, NULL, 0, &ux, &uy);
         data->point.x = s_mx;
         data->point.y = s_my;
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
+
+    int32_t x = s_mx, y = s_my;
+    bool pressed = s_pressed;
+    if (os_ui_touch_multitouch()) {
+        board_touch_point_t f[2];
+        int n = 0;
+        const bool alt = !s_injected_pointer && (SDL_GetModState() & KMOD_ALT);
+        if (s_pressed && s_f1) f[n++] = (board_touch_point_t){ 1, s_mx, s_my };
+        if (s_pressed && alt)
+            f[n++] = (board_touch_point_t){ 2, s_res_w - 1 - s_mx, s_res_h - 1 - s_my };
+        else if (s_f2)
+            f[n++] = (board_touch_point_t){ 2, s_x2, s_y2 };
+        int px = s_mx, py = s_my;
+        pressed = os_ui_touch_feed(indev, data, f, n, &px, &py);
+        x = px; y = py;
+    } else {
+        int ux, uy;
+        os_ui_touch_feed(indev, data, NULL, 0, &ux, &uy);   /* release any tracked */
+    }
+
     /* The same measurement the board makes, for the same reason: this is the
      * one place that sees every pointer sample before a widget forms an
      * opinion about it. See os_ui_was_drag(). */
-    if (s_pressed) {
-        if (!s_down) { s_down = true; s_px = s_mx; s_py = s_my; s_drag = 0; }
+    if (pressed) {
+        if (!s_down) { s_down = true; s_px = x; s_py = y; s_drag = 0; }
         else {
-            const int32_t dx = s_mx - s_px, dy = s_my - s_py;
+            const int32_t dx = x - s_px, dy = y - s_py;
             const int32_t d2 = dx * dx + dy * dy;
             if (d2 > s_drag) s_drag = d2;
         }
@@ -222,9 +254,9 @@ static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         s_down = false;
     }
 
-    data->point.x = s_mx;
-    data->point.y = s_my;
-    data->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    data->point.x = x;
+    data->point.y = y;
+    data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 bool os_ui_was_drag(void)
@@ -247,6 +279,19 @@ void os_ui_sim_touch(int32_t x, int32_t y, bool pressed)
     s_mx = x;
     s_my = y;
     s_pressed = pressed;
+    s_f1 = true;
+    s_f2 = false;
+}
+
+/* Two fingers, for the pinch tests. Each one is down or not on its own, so a
+ * test can lift either first. The first is the pointer LVGL's widgets see. */
+void os_ui_sim_touch2(int32_t x1, int32_t y1, bool down1,
+                      int32_t x2, int32_t y2, bool down2)
+{
+    s_injected_pointer = true;
+    s_mx = x1; s_my = y1; s_f1 = down1;
+    s_x2 = x2; s_y2 = y2; s_f2 = down2;
+    s_pressed = down1 || down2;
 }
 
 /* Pump SDL. Called every frame from main_sim.c, because nothing else reads the
@@ -547,6 +592,7 @@ esp_err_t os_ui_init(void)
     lv_indev_t *mouse = lv_indev_create();
     lv_indev_set_type(mouse, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(mouse, mouse_read_cb);
+    os_ui_touch_init(mouse);
     lv_indev_set_display(mouse, s_display);
 
     nvs_handle_t rh;

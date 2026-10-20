@@ -82,6 +82,7 @@ void os_ui_sim_run_after_refresh(void);
 bool board_sim_coproc_powered(void);
 bool board_sim_lora_asleep(void);
 void os_ui_sim_touch(int32_t x, int32_t y, bool pressed);
+void os_ui_sim_touch2(int32_t x1, int32_t y1, bool down1, int32_t x2, int32_t y2, bool down2);
 bool os_ui_sim_screenshot(const char *path);
 #include "os_svc.h"
 #include "svc_alarms.h"
