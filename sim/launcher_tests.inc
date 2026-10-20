@@ -138,8 +138,11 @@ static int run_launcher_test(void)
             if (date_label) lv_obj_get_coords(date_label, &date_bounds);
             lv_point_t date_size;
             lv_text_get_size(&date_size, date, &aether_font_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            /* On the TFT's portrait the bar grows around the camera hole and
+             * stacks the date under the clock (os_ui_cutout_top()). */
+            const int32_t bar_h = os_ui_cutout_top() ? os_ui_cutout_top() : OS_STATUSBAR_H;
             step("date fits entirely in the top status bar",
-                 date_label && date_bounds.y1 >= 0 && date_bounds.y2 < OS_STATUSBAR_H &&
+                 date_label && date_bounds.y1 >= 0 && date_bounds.y2 < bar_h &&
                  date_size.x <= lv_obj_get_content_width(date_label));
             if (getenv("AETHER_HOME_SHOTS")) {
                 char file[512]; snprintf(file,sizeof file,"%s/home-%s-lang%d-rot%d.bmp",
@@ -290,9 +293,11 @@ static int run_launcher_test(void)
     step("gate refresh retains later page anchor",retained && !strcmp(retained,anchor));
     os_app_open("settings"); settle(80);
     step("settings opens from later home page",!strcmp(os_app_current(),"settings"));
-    /* In landscape the Home key is the middle third of the right rail. */
+    /* In landscape the Home key is the middle third of the right rail, or
+     * the lower third under the TFT's camera hole (os_core reflow_chrome()). */
+    const int32_t rail_h = lv_display_get_vertical_resolution(NULL);
     tap(lv_display_get_horizontal_resolution(NULL)-48,
-        lv_display_get_vertical_resolution(NULL)/2,80);
+        os_ui_camera_cutout() ? rail_h*5/6 : rail_h/2,80);
     pager=launcher_test_pager();
     step("settings Home key returns to first page",pager &&
          !strcmp(os_app_current(),"launcher") && lv_obj_get_scroll_x(pager)==0);

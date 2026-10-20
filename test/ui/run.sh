@@ -16,8 +16,9 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 UPDATE=0; [ "${1:-}" = "--update" ] && UPDATE=1
-# Run from sim/: the simulator resolves /sdcard, /store and its NVS relative to
-# its own directory, so anywhere else it comes up with no card and no settings.
+# The simulator resolves /sdcard, /store and its NVS relative to its working
+# directory. The scenarios and the story get their own directory and a fixed
+# NVS (scenarios-nvs.txt), with the card and store passed in explicitly.
 SIM="$ROOT/sim/build/aether_sim"
 GOLD="$ROOT/test/ui/golden"
 OUT=$(mktemp -d)
@@ -61,8 +62,10 @@ run_sim() {                                  # prints output, returns 124 if hun
 
 pass=0 fail=0 new=0 hung=0
 while IFS='|' read -r name feed app flags expect; do
+  # Comments first: xargs trims, and an apostrophe in a comment's prose is an
+  # unterminated quote to it.
+  case "${name#"${name%%[![:space:]]*}"}" in \#*) continue;; esac
   name=$(echo "$name" | xargs); [ -z "$name" ] && continue
-  case "$name" in \#*) continue;; esac
   feed=$(echo "$feed" | xargs); app=$(echo "$app" | xargs)
   flags=$(echo "$flags" | xargs); expect=$(echo "$expect" | xargs)
 
@@ -71,8 +74,16 @@ while IFS='|' read -r name feed app flags expect; do
 
   ref="$GOLD/$name.bmp"; shot="$OUT/$name.bmp"
   cmp_arg=""; [ -f "$ref" ] && [ $UPDATE -eq 0 ] && cmp_arg="--compare $ref"
+  # A FIXED STATE, NOT WHOEVER RAN THE SIMULATOR LAST. These ran in sim/, on
+  # its sim_nvs.txt and store -- a developer's own settings, ignored by git --
+  # so a language or an airplane-mode switch flipped by hand failed the
+  # goldens. Each scenario starts from scenarios-nvs.txt (the state the goldens
+  # were recorded in) and an empty store, as a fresh clone has.
+  SCN="$OUT/run-$name"; mkdir -p "$SCN/store"
+  cp "$ROOT/test/ui/scenarios-nvs.txt" "$SCN/sim_nvs.txt"
   # shellcheck disable=SC2086
-  got=$(cd "$ROOT/sim" && run_sim "$SIM" --shot "$app" "$shot" $flags $cmp_arg)
+  got=$(cd "$SCN" && AETHER_SIM_SD="$ROOT/sim/sdcard" AETHER_SIM_STORE="$SCN/store" \
+        run_sim "$SIM" --shot "$app" "$shot" $flags $cmp_arg)
   if [ $? -eq 124 ]; then
     printf '  \033[31mHUNG\033[0m %s — no frame in %ss (killed)\n' "$name" "$SIM_TIMEOUT"
     fail=$((fail+1)); hung=$((hung+1)); continue
@@ -275,11 +286,18 @@ done
 # between them are wrong.
 echo
 echo "story:"
-if (cd "$ROOT/sim" && AETHER_SCAN_FEED="$ROOT/test/ui/feeds/story.txt" \
-      ./build/aether_sim --story 2>&1) | grep -E "^  |^story:"; then
-  (cd "$ROOT/sim" && AETHER_SCAN_FEED="$ROOT/test/ui/feeds/story.txt" \
-     ./build/aether_sim --story >/dev/null 2>&1) || fail=$((fail+1))
-fi
+# From the same fixed state as the scenarios: in sim/ it inherited the
+# developer's settings, and with airplane mode left on there no aircraft is
+# ever heard and every step after the first fails. One run, its status kept.
+STORY_OUT=$(mktemp -d /tmp/aether-ui-story.XXXXXX)
+mkdir -p "$STORY_OUT/store"
+cp "$ROOT/test/ui/scenarios-nvs.txt" "$STORY_OUT/sim_nvs.txt"
+story_log=$(cd "$STORY_OUT" && AETHER_SIM_SD="$ROOT/sim/sdcard" AETHER_SIM_STORE="$STORY_OUT/store" \
+  AETHER_SCAN_FEED="$ROOT/test/ui/feeds/story.txt" run_sim "$SIM" --story)
+story_rc=$?
+echo "$story_log" | grep -E "^  |^story:"
+[ "$story_rc" -eq 0 ] || fail=$((fail+1))
+case "$STORY_OUT" in /tmp/aether-ui-story.*) rm -rf -- "$STORY_OUT";; esac
 
 echo
 echo "ui: $pass ok, $fail failed, $new recorded"

@@ -1208,10 +1208,26 @@ static void settle(int frames)
     for (int f = 0; f < frames; f++) { os_ui_sim_pump(); sim_tick(); usleep(2000); }
 }
 
+/* A TAP IS SHORT IN LVGL'S TIME, NOT IN FRAMES.
+ *
+ * LVGL's tick here is the wall clock (lv_tick_set_cb(SDL_GetTicks)), and the
+ * hold was 40 frames: about 100 ms on an idle host, half a second or more on
+ * a loaded one -- a press, not a tap, to anything that times it. The clocks
+ * suite failed only while something else was building (2026-10-20); slowing
+ * just the hold's frames reproduced it idle. Bounding the hold fixed one
+ * panel; the other also needed clocks_tests.inc to wait for the alarm list's
+ * timed refresh. So the hold is still 40 frames, but never more than 120 ms
+ * of LVGL time once the press has been read. */
+#define TAP_HOLD_FRAMES 40
+#define TAP_HOLD_MAX_MS 120
 static void tap(int x, int y, int wait)
 {
     os_ui_sim_touch(x, y, true);
-    settle(40);
+    const uint32_t t0 = lv_tick_get();
+    for (int f = 0; f < TAP_HOLD_FRAMES; f++) {
+        settle(1);
+        if (f >= 3 && lv_tick_elaps(t0) >= TAP_HOLD_MAX_MS) break;
+    }
     os_ui_sim_touch(x, y, false);
     settle(wait);
 }

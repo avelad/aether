@@ -209,10 +209,22 @@ static int run_clocks_test(void)
     step("keyboard OK accepts and closes label entry", mesh_ui_key(LV_SYMBOL_OK) &&
          os_view_depth() == 2 && !input_test_up()); settle(70);
     step("save UTF-8 label", input_test_click("Save")); settle(70);
+    /* WAIT FOR THE LIST, THEN FOR THE EDITOR. On a busy host the editor was
+     * still in front after a fixed settle, and it shows "13:37" too: the
+     * reopen tap landed on the editor's own time and every delete step after
+     * it failed (2026-10-20, under a parallel firmware build). */
+    for (int f = 0; f < 600 && os_view_depth() != 1; f++) settle(1);
     step("stored UTF-8 label ends at a complete character", svc_alarms_get(0, &saved) &&
          !strcmp(saved.label, "ééééééééééééééé"));
     svc_alarms_set_enabled(0, false);
-    step("reopen alarm for delete", input_test_click("13:37")); settle(100);
+    /* Let the list apply that (list_tick, every 250 ms of LVGL time) before
+     * tapping it: a refresh just before the press makes os_list treat the tap
+     * as the end of a scroll, and whether one lands there depended on the
+     * timer's phase, which a busy host moves. */
+    for (uint32_t t0 = lv_tick_get(); lv_tick_elaps(t0) < 600; ) settle(1);
+    step("reopen alarm for delete", os_view_depth() == 1 && input_test_click("13:37")); settle(100);
+    for (int f = 0; f < 600 && !(os_view_depth() == 2 &&
+         find_by_text(input_test_foreground(), "Save") != NULL); f++) settle(1);
     step("delete entry reaches the existing alarm editor", os_view_depth() == 2 &&
          find_by_text(input_test_foreground(), "Save") != NULL);
     clocks_shot("alarm-delete-entry", 0, false);

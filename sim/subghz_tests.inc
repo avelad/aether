@@ -32,7 +32,16 @@ static void sg_main_layout(bool portrait) {
 }
 /* These assertions never scroll: a reachable action below the fold still
  * fails. Library and signal lists can scroll independently of their actions. */
-static void sg_action_visible(const char* text) {
+/* WAIT FOR THE SCREEN, NOT FOR A NUMBER OF FRAMES.
+ *
+ * Listen, Record and Stop hand the radio to and from the worker thread, and
+ * the screen that follows is built when the worker has actually let go -- in
+ * real time, not in frames. A fixed settle() after the tap was usually enough
+ * and failed when the host was busy: 2 of 4 runs of this suite at e852dcc on
+ * 2026-10-20. So each lookup polls, a frame at a time, for up to
+ * SG_WAIT_FRAMES before it gives up. */
+#define SG_WAIT_FRAMES 600
+static bool sg_action_ok(const char* text) {
     lv_obj_t* label=sg_find(lv_screen_active(),text);
     lv_obj_t* control=label;
     while(control && !lv_obj_is_clickable(control)) control=lv_obj_get_parent(control);
@@ -42,18 +51,27 @@ static void sg_action_visible(const char* text) {
         lv_area_t clip; lv_obj_get_coords(p,&clip);
         visible=area.x1>=clip.x1 && area.x2<=clip.x2 && area.y1>=clip.y1 && area.y2<=clip.y2;
     }
-    visible=visible && area.y1>=48 && area.x1>=0 &&
+    return visible && area.y1>=48 && area.x1>=0 &&
         area.x2<lv_display_get_horizontal_resolution(NULL) && area.y2<lv_display_get_vertical_resolution(NULL);
+}
+static void sg_action_visible(const char* text) {
+    bool visible=sg_action_ok(text);
+    for(int f=0;f<SG_WAIT_FRAMES && !visible;f++) { settle(1); visible=sg_action_ok(text); }
     step(text,visible);
 }
 static bool sg_click(const char* text) {
-    lv_obj_t* l=sg_find(lv_layer_top(),text); if(!l) l=sg_find(lv_screen_active(),text);
-    for(lv_obj_t* o=l;o;o=lv_obj_get_parent(o)) if(lv_obj_is_clickable(o)) {
-        lv_obj_scroll_to_view_recursive(o,LV_ANIM_OFF); settle(10);
-        lv_area_t a; lv_obj_get_coords(o,&a);
-        int x=(a.x1+a.x2)/2,y=(a.y1+a.y2)/2;
-        if(x<0 || y<0 || x>=lv_display_get_horizontal_resolution(NULL) || y>=lv_display_get_vertical_resolution(NULL)) return false;
-        tap(x,y,12); return true;
+    /* Found AND on screen: a control can exist a few frames before its view
+     * has been laid out where a finger can reach it. See SG_WAIT_FRAMES. */
+    for(int f=0;f<=SG_WAIT_FRAMES;f+=10) {
+        lv_obj_t* l=sg_find(lv_layer_top(),text); if(!l) l=sg_find(lv_screen_active(),text);
+        for(lv_obj_t* o=l;o;o=lv_obj_get_parent(o)) if(lv_obj_is_clickable(o)) {
+            lv_obj_scroll_to_view_recursive(o,LV_ANIM_OFF); settle(10);
+            lv_area_t a; lv_obj_get_coords(o,&a);
+            int x=(a.x1+a.x2)/2,y=(a.y1+a.y2)/2;
+            if(x<0 || y<0 || x>=lv_display_get_horizontal_resolution(NULL) || y>=lv_display_get_vertical_resolution(NULL)) break;
+            tap(x,y,12); return true;
+        }
+        if(!l) settle(10);
     }
     return false;
 }

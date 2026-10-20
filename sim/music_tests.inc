@@ -147,10 +147,13 @@ static bool music_lock_clock_centered(lv_obj_t *surface, bool no_pin)
     lv_obj_get_coords(head, &a);
     int w = lv_display_get_horizontal_resolution(NULL), h = lv_display_get_vertical_resolution(NULL);
     int top = w > h ? 20 : 64, gap = w > h ? 8 : 24;
+    /* The portrait clock starts below the TFT's camera hole (os_lock.c
+     * portrait_top()). */
+    const int portrait_top = os_ui_camera_cutout() ? OS_CUTOUT_SAFE_TOP + 16 : 64;
     return abs(c.x1 + c.x2 - (a.x1 + a.x2)) <= 2 && abs(d.x1 + d.x2 - (a.x1 + a.x2)) <= 2 &&
            d.y1 > c.y2 && c.y1 >= a.y1 && d.y2 < n.y1 &&
            (!no_pin || (w > h ? abs(c.y1 + d.y2 - (top + n.y1 - gap - 1)) <= 2 :
-                               abs(c.y1 - 64) <= 1));
+                               abs(c.y1 - portrait_top) <= 1));
 }
 static void music_system_transport_test(bool wide)
 {
