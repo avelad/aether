@@ -960,6 +960,24 @@ static void mesh_test_traceroute(void)
     settle(600);
     step("reopening detail respects whois cooldown",
          mesh_test_requests(&cfg, MESH_PORT_NODEINFO, recent_node) == repeat_before);
+    /* Asking again by hand relabels the button's text, not its icon: on V1 the
+     * icon child got "Preguntado" and drew it as ten tofu boxes. */
+    step("asked button accepts a real label tap", mesh_test_trace_tap("Asked"));
+    for (int i = 0; i < 400 && mesh_test_requests(&cfg, MESH_PORT_NODEINFO, recent_node) == repeat_before; i++)
+        settle(5);
+    step("asking again sends a NodeInfo request",
+         mesh_test_requests(&cfg, MESH_PORT_NODEINFO, recent_node) == repeat_before + 1);
+    lv_obj_t *asked = mesh_test_trace_label(lv_screen_active(), "Asked");
+    lv_obj_t *asked_btn = asked ? lv_obj_get_parent(asked) : NULL;
+    step("asked text stays on the text label, beside its icon",
+         asked && asked_btn && lv_obj_get_child_count(asked_btn) == 2 &&
+         lv_obj_get_child(asked_btn, 1) == asked &&
+         strcmp(lv_label_get_text(lv_obj_get_child(asked_btn, 0)), "Asked") != 0);
+    {
+        const int bad_before = s_audit_bad;
+        audit_obj(lv_screen_active(), "meshtastic-node", "en");
+        step("asked button has no missing glyphs", s_audit_bad == bad_before);
+    }
     os_view_pop();
     mesh_nodedb_heard(0x89abcdeeu, (uint32_t)time(NULL) - 600,
                       -90, 1.0f, 2);

@@ -3740,7 +3740,9 @@ static void whois_cb(lv_event_t *e)
 {
     if (lv_event_get_user_data(e)) s_node = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     lv_obj_t *btn = lv_event_get_target(e);
-    lv_obj_t *l = lv_obj_get_child(btn, 0);
+    /* The text is the button's last child: child 0 is its icon, in the icon
+     * font, where "Asked" draws as one tofu box per letter. */
+    lv_obj_t *l = lv_obj_get_child(btn, -1);
     if (svc_mesh_request_nodeinfo(s_node) == SVC_MESH_TX_OK && l != NULL) {
         s_node_whois_asked = true;
         /* Answered on the button, where the eye already is. The name arrives
