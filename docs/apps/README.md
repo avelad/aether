@@ -164,10 +164,14 @@ What the GNSS receiver is doing.
 **What it does**
 - Live preview from the MIPI-CSI sensor, rotated by the P4's 2D engine to the
   display's angle.
-- Shutter: hardware JPEG to `/sdcard/DCIM`; the thumbnail of the last shot opens
-  it in Gallery.
+- Controls down the left side (thumbnail, shutter, QR toggle) on every panel,
+  clear of the shell's rail and of the V1 TFT's front-camera hole.
+- Shutter: hardware JPEG to `/sdcard/DCIM`. The preview flashes while the photo
+  is saved; a pill over the preview confirms it (or says why not) and the
+  thumbnail of the last shot, which opens it in Gallery, rings green.
 - Reads **QR codes** from the preview, four times a second on its own task, and
-  offers what it found in a banner. Nothing a code says is ever acted on without
+  offers what it found in a banner. The QR button turns the scanner off and on
+  (off by default; remembered until reboot). Nothing a code says is ever acted on without
   a tap: a Wi-Fi code offers to join, a place opens in Maps, a Meshtastic
   channel offers to join, a contact opens Contacts' editor filled in.
 

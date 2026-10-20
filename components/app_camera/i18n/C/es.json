@@ -4,5 +4,7 @@
   "C_NAME": "Cámara",
   "C_NOCAM": "Cámara no disponible",
   "C_NOSD": "microSD no montada",
-  "C_SAVED": "Foto guardada"
+  "C_SAVED": "Foto guardada",
+  "C_SCAN_OFF": "Lectura de códigos desactivada",
+  "C_SCAN_ON": "Lectura de códigos activada"
 }

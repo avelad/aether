@@ -287,6 +287,11 @@ static void capture_task(void *arg)
 EXT_RAM_BSS_ATTR static char     s_code[CODES_MAX_TEXT];
 static bool     s_have_code;
 static int      s_misses;
+/* The QR button's state. Off, the scanner idles instead of scanning: a scene
+ * full of text keeps it busy on core 1 for nothing when no code is wanted.
+ * Off until asked for -- the camera opens to take photos. Kept across
+ * openings of the app, not across boots. */
+static volatile bool s_scan_on = false;
 
 /* SCAN A SMALL FRAME, NOT THE SENSOR'S.
  *
@@ -321,6 +326,8 @@ static void scan_task(void *arg)
     while (s_epoch == mine) {
         uint32_t w = 0, h = 0;
         size_t   len = 0;
+
+        if (!s_scan_on) { vTaskDelay(pdMS_TO_TICKS(SCAN_GAP_MS)); continue; }
 
         /* Take a copy rather than scanning s_frame in place: the capture task
          * overwrites it thirty times a second, and a scan reading a buffer
@@ -369,9 +376,20 @@ static void scan_task(void *arg)
 
 static lv_obj_t      *s_preview;
 static lv_obj_t      *s_thumb;
-static lv_obj_t      *s_hint;
+static lv_obj_t      *s_thumb_box;
+static lv_obj_t      *s_toast;
+static lv_obj_t      *s_toast_icon;
+static lv_obj_t      *s_toast_text;
+static lv_obj_t      *s_flash;
 static lv_obj_t      *s_code_btn;
+static lv_obj_t      *s_qr_btn;
 static lv_timer_t    *s_ui_timer;
+static lv_timer_t    *s_toast_timer;
+static lv_timer_t    *s_save_timer;
+/* The frame the shutter took, waiting for save_cb() to encode it. */
+static uint8_t       *s_shot;
+static uint32_t       s_shot_w, s_shot_h;
+static size_t         s_shot_len;
 static lv_image_dsc_t s_preview_dsc;
 static lv_image_dsc_t s_thumb_dsc;
 static uint8_t       *s_thumb_buf;
@@ -383,12 +401,42 @@ static void free_thumb(void)
     memset(&s_thumb_dsc, 0, sizeof(s_thumb_dsc));
 }
 
-static void set_hint(const char *msg, uint32_t color)
+#define TOAST_MS  1500
+#define C_OK      0x3fb950
+#define C_ERR     0xe5484d
+
+static void toast_expire(lv_timer_t *t)
 {
-    if (!s_hint) return;
-    lv_label_set_text(s_hint, msg);
-    lv_obj_set_style_text_color(s_hint, lv_color_hex(color), LV_PART_MAIN);
+    (void)t;
+    s_toast_timer = NULL;               /* one-shot: LVGL deletes it */
+    if (s_toast) lv_obj_set_hidden(s_toast, true);
+    if (s_thumb_box) lv_obj_set_style_border_width(s_thumb_box, 0, LV_PART_MAIN);
 }
+
+/* ON THE PICTURE, NOT BESIDE IT. The status line used to be a label in the
+ * root's flex row, between the stage and the controls: every message resized
+ * the stage, and the PPA re-fitted the preview to it. A pill floating over the
+ * stage moves nothing. A confirmation goes by itself after `ms`; an error
+ * (`ms` 0) stays until the next one replaces it. */
+static void toast(const char *sym, uint32_t color, const char *msg, uint32_t ms)
+{
+    if (!s_toast) return;
+    /* ui_tick() repeats "camera unavailable" thirty times a second. */
+    if (!ms && !s_toast_timer && !lv_obj_is_hidden(s_toast) &&
+        !strcmp(lv_label_get_text(s_toast_text), msg))
+        return;
+    if (s_toast_timer) { lv_timer_delete(s_toast_timer); s_toast_timer = NULL; }
+    lv_label_set_text(s_toast_icon, sym);
+    lv_obj_set_style_text_color(s_toast_icon, lv_color_hex(color), LV_PART_MAIN);
+    lv_label_set_text(s_toast_text, msg);
+    lv_obj_set_hidden(s_toast, false);
+    if (ms) {
+        s_toast_timer = lv_timer_create(toast_expire, ms, NULL);
+        lv_timer_set_repeat_count(s_toast_timer, 1);
+    }
+}
+
+static void toast_err(const char *msg) { toast(AETHER_SYM_WARNING, C_ERR, msg, 0); }
 
 /* The banner follows whatever the scan task last published. Reading it needs
  * the lock and drawing it must not hold one, so the text is copied out first. */
@@ -420,11 +468,38 @@ static void code_btn_cb(lv_event_t *e)
     if (have) os_codeinfo_show(text);
 }
 
+static void refresh_qr_btn(void)
+{
+    if (!s_qr_btn) return;
+    lv_obj_set_style_bg_color(s_qr_btn, lv_color_hex(s_scan_on ? 0x1f6feb : 0x161b22),
+                              LV_PART_MAIN);
+    lv_obj_set_style_text_color(lv_obj_get_child(s_qr_btn, 0),
+                                lv_color_hex(s_scan_on ? 0xffffff : 0x7d8590),
+                                LV_PART_MAIN);
+}
+
+static void qr_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    s_scan_on = !s_scan_on;
+    if (!s_scan_on) {
+        lock();
+        s_have_code = false;
+        s_misses = 0;
+        unlock();
+        refresh_code_btn();
+    }
+    refresh_qr_btn();
+    toast(AETHER_SYM_QR, s_scan_on ? 0x58a6ff : 0x7d8590,
+          T(s_scan_on ? C_SCAN_ON : C_SCAN_OFF), TOAST_MS);
+}
+
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
     if (!s_preview) return;
-    if (s_cam_failed) { set_hint(T(C_NOCAM), 0xe5484d); return; }
+    /* Not over a confirmation that is still up: it comes back once that goes. */
+    if (s_cam_failed) { if (!s_toast_timer) toast_err(T(C_NOCAM)); return; }
 
     /* MEASURE THE STAGE EVERY TICK, NOT ONCE AT on_create().
      *
@@ -477,10 +552,13 @@ static void ui_tick(lv_timer_t *t)
     lv_obj_invalidate(s_preview);
 }
 
+static void save_cb(lv_timer_t *t);
+
 static void shutter_cb(lv_event_t *e)
 {
     (void)e;
-    if (!board_sd_mounted()) { set_hint(T(C_NOSD), 0xe5484d); return; }
+    if (s_save_timer) return;           /* the last shot is still being saved */
+    if (!board_sd_mounted()) { toast_err(T(C_NOSD)); return; }
 
     /* Snapshot the frame so the encoder isn't racing the capture task.
      *
@@ -512,7 +590,31 @@ static void shutter_cb(lv_event_t *e)
     unlock();
     /* No frame because there is no camera is not a failed save: saying so
      * sent the last report looking at the card instead of the sensor. */
-    if (!shot) { set_hint(T(s_cam_failed ? C_NOCAM : C_FAILED), 0xe5484d); return; }
+    if (!shot) { toast_err(T(s_cam_failed ? C_NOCAM : C_FAILED)); return; }
+
+    /* FLASH FIRST, ENCODE AFTER. The encode and the write hold this task for
+     * a good part of a second, and done here nothing would be drawn until
+     * they finished -- the press would look ignored. The flash goes up now,
+     * the next refresh draws it, and save_cb() takes it down when the file
+     * is written, so it lasts exactly as long as the save. */
+    s_shot = shot;
+    s_shot_w = w;
+    s_shot_h = h;
+    s_shot_len = len;
+    if (s_flash) lv_obj_set_hidden(s_flash, false);
+    s_save_timer = lv_timer_create(save_cb, 40, NULL);
+    lv_timer_set_repeat_count(s_save_timer, 1);
+}
+
+static void save_cb(lv_timer_t *t)
+{
+    (void)t;
+    s_save_timer = NULL;                /* one-shot: LVGL deletes it */
+    uint8_t *shot = s_shot;
+    uint32_t w = s_shot_w, h = s_shot_h;
+    size_t len = s_shot_len;
+    s_shot = NULL;
+    if (!shot) return;
 
     uint8_t *jpg = NULL;
     size_t jpg_len = 0;
@@ -573,11 +675,15 @@ static void shutter_cb(lv_event_t *e)
         uint32_t z = big ? (256u * THUMB_PX) / big : 256u;
         lv_image_set_scale(s_thumb, z ? z : 1);
         lv_obj_set_hidden(s_thumb, false);
-        set_hint(T(C_SAVED), 0x2f9e44);
+        /* The thumbnail rings green for as long as the toast is up: the
+         * picture that just landed, said without words. */
+        lv_obj_set_style_border_width(s_thumb_box, 3, LV_PART_MAIN);
+        toast(AETHER_SYM_CHECK, C_OK, T(C_SAVED), TOAST_MS);
     } else {
         free(shot);
-        set_hint(T(C_FAILED), 0xe5484d);
+        toast_err(T(C_FAILED));
     }
+    if (s_flash) lv_obj_set_hidden(s_flash, true);
 }
 
 static void thumb_cb(lv_event_t *e)
@@ -639,6 +745,68 @@ static void on_create(lv_obj_t *root)
 
     if (!board_sd_mounted()) { message(root, T(C_NOSD)); return; }
 
+    /* Down the side: a bottom bar costs 108 px of a 568 px height once the app
+     * is sideways, and that comes out of the picture. Width is the surplus.
+     *
+     * THE LEFT SIDE, ON EVERY PANEL. At 90 degrees the shell's rail is on the
+     * right, and on the V1 TFT the front camera's hole sits in the middle of
+     * it -- level with a shutter centred down a right-hand column, a finger's
+     * width away. On the left the controls are clear of the hole and of the
+     * rail's keys, and one layout everywhere is one layout to test. */
+    lv_obj_t *bar = lv_obj_create(root);
+    lv_obj_set_height(bar, LV_PCT(100));
+    lv_obj_set_width(bar, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(bar, false);
+
+    s_thumb_box = lv_obj_create(bar);
+    lv_obj_set_size(s_thumb_box, THUMB_PX, THUMB_PX);
+    /* It shows the last shot and opens the Gallery. The picture stays 56 px —
+     * it is a preview, not a button — and the target reaches the floor. */
+    os_touch_reach(s_thumb_box, THUMB_PX, THUMB_PX);
+    lv_obj_set_style_radius(s_thumb_box, 10, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_thumb_box, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_thumb_box, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_thumb_box, lv_color_hex(C_OK), LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_thumb_box, 0, LV_PART_MAIN);
+    lv_obj_set_style_clip_corner(s_thumb_box, true, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_thumb_box, false);
+    lv_obj_set_clickable(s_thumb_box, true);
+    lv_obj_add_event_cb(s_thumb_box, thumb_cb, LV_EVENT_CLICKED, NULL);
+
+    s_thumb = lv_image_create(s_thumb_box);
+    lv_obj_center(s_thumb);
+    lv_obj_set_hidden(s_thumb, true);
+
+    lv_obj_t *shutter = lv_button_create(bar);
+    lv_obj_set_size(shutter, 80, 80);
+    os_touch_reach(shutter, 80, 80);   /* §2: drawing stays, target reaches */
+    lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(shutter, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_border_color(shutter, lv_color_hex(0x8b98a5), LV_PART_MAIN);
+    lv_obj_set_style_border_width(shutter, 4, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(shutter, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(shutter, shutter_cb, LV_EVENT_CLICKED, NULL);
+
+    /* Same size as the thumbnail, so the shutter stays centred between them. */
+    s_qr_btn = lv_button_create(bar);
+    lv_obj_set_size(s_qr_btn, THUMB_PX, THUMB_PX);
+    os_touch_reach(s_qr_btn, THUMB_PX, THUMB_PX);
+    lv_obj_set_style_radius(s_qr_btn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_qr_btn, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_qr_btn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_qr_btn, qr_btn_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *qr_icon = lv_label_create(s_qr_btn);
+    lv_obj_set_style_text_font(qr_icon, &aether_icons_28, LV_PART_MAIN);
+    lv_label_set_text(qr_icon, AETHER_SYM_QR);
+    lv_obj_center(qr_icon);
+    refresh_qr_btn();
+
     lv_obj_t *stage = lv_obj_create(root);
     lv_obj_set_height(stage, LV_PCT(100));
     lv_obj_set_flex_grow(stage, 1);
@@ -666,56 +834,40 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(code_lbl, "");
     lv_obj_center(code_lbl);
 
-    s_hint = lv_label_create(root);
-    lv_label_set_text(s_hint, "");
-    lv_obj_set_style_text_color(s_hint, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+    /* The shutter's flash, up for as long as the save takes (save_cb()). */
+    s_flash = lv_obj_create(stage);
+    lv_obj_set_size(s_flash, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_flash, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_flash, LV_OPA_70, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_flash, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_flash, 0, LV_PART_MAIN);
+    lv_obj_set_clickable(s_flash, false);
+    lv_obj_set_hidden(s_flash, true);
 
-    /* Down the side: a bottom bar costs 108 px of a 568 px height once the app
-     * is sideways, and that comes out of the picture. Width is the surplus. */
-    lv_obj_t *bar = lv_obj_create(root);
-    lv_obj_set_height(bar, LV_PCT(100));
-    lv_obj_set_width(bar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+    /* Last, so it draws over the code banner and the flash. Not clickable:
+     * a container is, by default, and this one would swallow nothing useful. */
+    s_toast = lv_obj_create(stage);
+    lv_obj_set_size(s_toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_align(s_toast, LV_ALIGN_TOP_MID, 0, 16);
+    lv_obj_set_style_bg_color(s_toast, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_toast, LV_OPA_80, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_toast, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_toast, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_toast, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(s_toast, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_toast, 12, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_toast, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_toast, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(bar, false);
-
-    lv_obj_t *thumb_box = lv_obj_create(bar);
-    lv_obj_set_size(thumb_box, THUMB_PX, THUMB_PX);
-    /* It shows the last shot and opens the Gallery. The picture stays 56 px —
-     * it is a preview, not a button — and the target reaches the floor. */
-    os_touch_reach(thumb_box, THUMB_PX, THUMB_PX);
-    lv_obj_set_style_radius(thumb_box, 10, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(thumb_box, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_width(thumb_box, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(thumb_box, 0, LV_PART_MAIN);
-    lv_obj_set_style_clip_corner(thumb_box, true, LV_PART_MAIN);
-    lv_obj_set_scrollable(thumb_box, false);
-    lv_obj_set_clickable(thumb_box, true);
-    lv_obj_add_event_cb(thumb_box, thumb_cb, LV_EVENT_CLICKED, NULL);
-
-    s_thumb = lv_image_create(thumb_box);
-    lv_obj_center(s_thumb);
-    lv_obj_set_hidden(s_thumb, true);
-
-    lv_obj_t *shutter = lv_button_create(bar);
-    lv_obj_set_size(shutter, 72, 72);
-    os_touch_reach(shutter, 72, 72);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(shutter, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_border_color(shutter, lv_color_hex(0x8b98a5), LV_PART_MAIN);
-    lv_obj_set_style_border_width(shutter, 4, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(shutter, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(shutter, shutter_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *spacer = lv_obj_create(bar);      /* keeps the shutter centred */
-    lv_obj_set_size(spacer, THUMB_PX, THUMB_PX);
-    lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(spacer, 0, LV_PART_MAIN);
-    lv_obj_set_clickable(spacer, false);
+    lv_obj_set_scrollable(s_toast, false);
+    lv_obj_set_clickable(s_toast, false);
+    lv_obj_set_hidden(s_toast, true);
+    s_toast_icon = lv_label_create(s_toast);
+    lv_obj_set_style_text_font(s_toast_icon, &aether_icons_28, LV_PART_MAIN);
+    lv_label_set_text(s_toast_icon, "");
+    s_toast_text = lv_label_create(s_toast);
+    lv_obj_set_style_text_color(s_toast_text, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_label_set_text(s_toast_text, "");
 
     /* The real size comes from ui_tick(), which measures the stage on every
      * turn -- the display has not finished resizing to the rotation by now,
@@ -779,6 +931,10 @@ static void on_destroy(void)
     os_power_wake_unlock();
     os_ui_rotation_override_clear();
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
+    if (s_toast_timer) { lv_timer_delete(s_toast_timer); s_toast_timer = NULL; }
+    if (s_save_timer) { lv_timer_delete(s_save_timer); s_save_timer = NULL; }
+    free(s_shot);
+    s_shot = NULL;
 
     /* Both tasks retire on the next turn of their loops. Nothing waits for them
      * here: they touch only the buffers below, under the lock, and no LVGL
@@ -799,7 +955,8 @@ static void on_destroy(void)
 
     free_thumb();
     memset(&s_preview_dsc, 0, sizeof(s_preview_dsc));
-    s_preview = s_thumb = s_hint = s_code_btn = NULL;
+    s_preview = s_thumb = s_thumb_box = s_code_btn = s_qr_btn = NULL;
+    s_toast = s_toast_icon = s_toast_text = s_flash = NULL;
 }
 
 static const os_app_t CAMERA_APP = {

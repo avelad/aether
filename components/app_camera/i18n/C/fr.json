@@ -4,5 +4,7 @@
   "C_NAME": "Appareil photo",
   "C_NOCAM": "Appareil photo indisponible",
   "C_NOSD": "microSD non montée",
-  "C_SAVED": "Photo enregistrée"
+  "C_SAVED": "Photo enregistrée",
+  "C_SCAN_OFF": "Lecture des codes désactivée",
+  "C_SCAN_ON": "Lecture des codes activée"
 }
