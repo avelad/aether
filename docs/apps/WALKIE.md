@@ -20,7 +20,8 @@ a 2.5 kHz-deviation voice link impractical.
 - 16 analogue channels: `f(n) = 446.00625 + (n − 1) × 12.5 kHz`, n = 1…16
   (446.00625 – 446.09375 MHz). Channel 7 = 446.08125 MHz.
 - Narrow FM, 12.5 kHz spacing, maximum deviation ±2.5 kHz.
-- Licence-free, 500 mW ERP at most, **integral antenna only**.
+- Licence-free, 500 mW ERP at most. The LR2021 shares Meshtastic's antenna path, so the
+  internal or an external antenna can be used.
 - **CTCSS**: 38 sub-audible tones, 01 = 67.0 Hz … 38 = 250.3 Hz. Tone `n` and its
   frequency are listed in the code picker; the table lives in one array shared by the
   decoder, the encoder and the UI.
@@ -120,7 +121,7 @@ targets ≥ 96 px.
 
 PMR446 is licence-free, so the app does not ask before every transmission (Sub-GHz
 does). It shows a **one-time notice**, remembered in NVS: licence-free band, analogue
-FM, ≤ 500 mW ERP, built-in antenna only, Meshtastic pauses, use it only where PMR446 is
+FM, ≤ 500 mW ERP, Meshtastic pauses, use it only where PMR446 is
 legal. Power steps (Low / Medium / High, default Low) are named in mW only after §2's
 missing measurements.
 

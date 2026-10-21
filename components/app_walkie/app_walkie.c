@@ -510,10 +510,6 @@ static void options_open(lv_event_t *ev)
     chip_group(card, T(T_TALK), G_TALK, tkl, tkv, 2);
     chip_group(card, T(T_ROGER), G_ROGER, rgl, tkv, 2);
     chip_group(card, T(T_TIMEOUT), G_TIMEOUT, tml, TIMEOUTS, 4);
-
-    lv_obj_t *foot = label(card, T(T_FOOT_OPT), &aether_font_20, C_DIM);
-    lv_obj_set_width(foot, LV_PCT(100));
-    lv_label_set_long_mode(foot, LV_LABEL_LONG_WRAP);
 }
 
 /* ---------------------------------------------------------- the talk button */
