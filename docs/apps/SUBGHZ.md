@@ -333,3 +333,76 @@ rotation, and remote associations and original RAW files survive the workflows.
 - **No Keeloq keystore.** It is an encrypted manufacturer-key file this project
   cannot ship; without it Keeloq-family remotes are not decoded.
 - **`bin_raw`** is not registered.
+
+## 8. The LR2021, measured (no backend yet)
+
+The V1 TFT SKU and V2 carry an LR2021 — Meshtastic's LoRa chip — and no
+CC1101 unless the keyboard is fitted. Whether this app could run on it was
+measured on V1 (serial 5C84308131, no keyboard) on 2026-10-20/21, with session
+probes since removed. Nothing below is built.
+
+### 8.1 Receiving: there is no GDO0
+
+The LR2021 has **no pin that carries the demodulated bit** (its DIO functions
+are IRQ, RF switch, GPIO, clocks and TX/RX triggers) and its OOK modem only
+delivers packets. RMT has nothing to time. Two other ways in:
+
+- **RSSI polling** in continuous RX: 105 µs a read through our driver, gaps to
+  280 µs. A 300–400 µs OOK pulse would be timed to ±30 %; too coarse.
+- **Raw I/Q from the ROM**: an undocumented command (`0x0290`, ROM 1.24 only —
+  the version fitted) routes baseband samples to the RX FIFO, found by
+  [lr2021-sdr](https://github.com/SAMS0N1TE/lr2021-sdr) (GPL-3.0). Its
+  `lr2021_iq.c`, unmodified, ran over our `LrContext` at 10 MHz:
+  - **125,000 complex samples/s with no FIFO loss for 2 × 30 s**, using the
+    1 KiB FIFO (the 256-byte one overflows in 3 ms). One sample is 8 µs.
+  - **It costs a core**: the SPI bus is 98 % busy (62 % FIFO reads of ~207 µs,
+    36 % level polls of ~122 µs) and the loop never yields. Sleeping 1 ms when
+    the FIFO was low overflowed it. The idle task then trips the task watchdog
+    at 5 s, whose dump looks like a 120 ms chip stall.
+  - **The samples are after the AGC**: a carrier stood 15 dB over the floor
+    with AGC and 37 dB with the gain fixed (`lr20xx_radio_common_set_agc_gain`,
+    G10). An envelope detector needs the gain fixed.
+  - **The passband is about ±40 kHz** around the tuned frequency, not the
+    31.25 kHz LoRa bandwidth the command is configured under: the board's
+    880 MHz spur fell 2–7 dB at ±30 kHz, 8–14 dB at ±50 and to the floor at
+    ±80. The CC1101's OOK preset listens across 650 kHz, so a remote that
+    drifts tens of kHz needs tuning to it first — which the analyser's RSSI
+    sweep on the LR2021 can do (ESPECTRO §8).
+
+**A real remote decoded through Flipper's own decoders.** A 433.92 MHz fan
+remote, sliced from the I/Q envelope (power smoothed over 24 µs, a threshold
+10 dB over the median floor with 3 dB of hysteresis, runs under 24 µs folded
+in) and fed to `flipper_subghz_decode_raw` with the OOK650 preset: 4 of 4
+strong presses decoded as Holtek HT12X / CAME 12-bit, eight distinct button
+keys, Te 336–337 µs. A press only 14 dB over the floor did not decode.
+
+### 8.2 Transmitting
+
+- **The documented OOK modem** sends packets: a pulse list can be quantised to
+  a bit stream (25 kbps is 40 µs a bit) and sent with no preamble, sync, CRC
+  or encoding, refilling the FIFO as it drains. Not tried.
+- **Raw I/Q TX** (`0x0293`, undocumented, ROM 1.24): lr2021-sdr measured I8/Q8
+  playback with amplitude after an OOK setup, 4.8–125 kS/s, bounded to about
+  900 ms. Not tried here.
+
+Neither can be checked on this board alone: it has no second receiver. The fan
+the remote belongs to, or the keyboard's CC1101 on another board, would be one.
+
+### 8.3 What a backend would be
+
+The app already speaks only `board_subghz_*`, so an LR2021 backend is a board
+file, not an app change: receive by streaming I/Q on a pinned task, slicing
+the envelope live into the pulse list the decoders and RAW recorder already
+take; analyse and spectrum with the RSSI sweep that exists; transmit through
+the OOK modem. Before that, in this order:
+
+1. **The stream's cost**: 16 MHz SPI (the chip's maximum, and what lr2021-sdr
+   uses), polling transactions with the bus acquired, and fixed-size FIFO
+   reads instead of a level poll before each. The goal is a core that can
+   yield, and enough headroom for 250 kS/s (±80 kHz).
+2. **Live slicing** on the stream, measured against the offline result above.
+3. **TX through the OOK modem**, checked on a receiver that is not this chip.
+4. **Meshtastic**: the same lending Espectro uses (ESPECTRO §8.3), for as long
+   as the app listens.
+
+FM238/FM476 would need an FM discriminator on the samples; not looked at.
