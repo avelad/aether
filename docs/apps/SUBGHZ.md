@@ -417,9 +417,25 @@ the OOK modem. Before that, in this order:
    `gptimer` alarm (an `esp_timer` in task dispatch was later still) kept
    250 kS/s clean, but a loop takes ~420 µs, so it slept 0.7 % of the time;
    at 125 kS/s one wake took 5.2 ms with core 1 idle and the alarms firing
-   there, and the FIFO overflowed — not isolated. Next to try: wake on the
-   chip's own FIFO threshold IRQ (direct on V2's GPIO 5; through the XL9535
-   on V1), and DMA transactions that block instead of polling.
+   there, and the FIFO overflowed — not isolated.
+
+   **The chip's FIFO-threshold IRQ does not help on V1** (2026-10-21).
+   `LR20XX_SYSTEM_IRQ_FIFO_RX` on DIO11 reaches the P4 only as the XL9535's
+   INT, which stays low until both expander ports are read over I2C — and
+   that read takes 965 µs on average (1.45 ms peak idle, 5.8 ms during the
+   stream). Every wake pays it, which is most of the FIFO's 2 ms at 125 kS/s
+   and all of its 1 ms at 250: both overflowed at once. On V2 the IRQ is a
+   direct GPIO (5) and this cost is absent; not measured, no board.
+
+   **What V1 can do is give the stream the lowest priority instead.** A busy
+   loop at priority 1–2 on core 1, below everything that needs that core,
+   ran 125 kS/s clean for 30 s at both priorities (longest gap between FIFO
+   services 500–590 µs, FIFO peak 240–256 of 1024). At 250 kS/s priority 1 ran
+   30 s clean but priority 2 lost data after 4.4 s to one 6.4 ms gap: with
+   1 ms of FIFO the margin is one preemption. So a V1 backend would stream
+   125 kS/s (±40 kHz) at the bottom of core 1, owning that core's idle time
+   while it listens (its idle task must leave the watchdog meanwhile); V2
+   might stream 250 kS/s woken by the IRQ.
 2. **Live slicing** on the stream, measured against the offline result above.
 3. **TX through the OOK modem**, checked on a receiver that is not this chip.
 4. **Meshtastic**: the same lending Espectro uses (ESPECTRO §8.3), for as long
