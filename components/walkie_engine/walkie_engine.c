@@ -77,7 +77,10 @@ static void emph_coeffs(float fs, float *a, float *g)
 
 /* ---- squelch ---------------------------------------------------------- */
 
-#define SQ_HANG_MS 250
+/* Short: with no carrier the discriminator outputs full-scale noise, so every
+ * millisecond of hang after the transmitter lets go is heard as a hiss. FM keeps
+ * a constant envelope through speech pauses; the hang only has to bridge a fade. */
+#define SQ_HANG_MS 40
 #define SQ_CLOSE_DB 2.0f
 
 void walkie_squelch_init(walkie_squelch_t *sq)

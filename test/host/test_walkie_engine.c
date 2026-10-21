@@ -246,9 +246,9 @@ static void test_squelch(void)
 
     /* The signal stops: it holds through the hang time, then closes. */
     CHECK(walkie_squelch_update(&sq, -40.0f, 4, t), "hang time");
-    t += 100;
+    t += 10;
     CHECK(walkie_squelch_update(&sq, -40.0f, 4, t), "still hanging");
-    t += 300;
+    t += 100;
     CHECK(!walkie_squelch_update(&sq, -40.0f, 4, t), "closes after the hang");
 
     CHECK(walkie_squelch_update(&sq, -40.0f, 0, t), "level 0 is monitor");
