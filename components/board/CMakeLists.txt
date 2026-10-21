@@ -15,7 +15,8 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
     list(APPEND BOARD_REQUIRES infrared esp_driver_rmt)
 endif()
 if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
-    list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp")
+    list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cpp"
+                           "../../libraries/lr2021-iq/src/lr2021_iq.c")
     list(APPEND BOARD_REQUIRES flipper_subghz rfscan_acc spec_acc)
 endif()
 list(APPEND BOARD_REQUIRES stsw-st25rfal002_cpp_bus_driver)
@@ -23,6 +24,7 @@ list(APPEND BOARD_REQUIRES stsw-st25rfal002_cpp_bus_driver)
 idf_component_register(
     SRCS ${BOARD_SRCS}
     INCLUDE_DIRS "include"
+    PRIV_INCLUDE_DIRS "../../libraries/lr2021-iq/include"
     REQUIRES ${BOARD_REQUIRES}
 )
 
