@@ -341,9 +341,8 @@ unless the keyboard is fitted. The app receives on it when there is no CC1101:
 `board_subghz_radio()` picks the CC1101 whenever the accessory is there and the
 LR2021 otherwise, so the whole app — Listen, Record, Saved, the detection
 assistant, the analyser — runs unchanged, and plugging the keyboard back in
-returns it to the CC1101 on the next start. The LR2021 **does not transmit**
-here (`board_subghz_can_transmit()` is false), so Send is disabled and the
-remote library says so; a capture is still saved for a future transmit path.
+returns it to the CC1101 on the next start. It also transmits, on the chip's
+OOK modem (§8.2), so Send and `.sub` replay work whichever radio is fitted.
 The app is gated by `present` (the accessory **or** an LR2021), not
 `needs_keyboard`. §8.1–8.4 are the measurements the backend stands on; they
 were taken on V1 (serial 5C84308131, no keyboard) on 2026-10-20/21 with
@@ -397,15 +396,20 @@ keys, Te 336–337 µs. A press only 14 dB over the floor did not decode.
 
 ### 8.2 Transmitting
 
-- **The documented OOK modem** sends packets: a pulse list can be quantised to
-  a bit stream (25 kbps is 40 µs a bit) and sent with no preamble, sync, CRC
-  or encoding, refilling the FIFO as it drains. Not tried.
-- **Raw I/Q TX** (`0x0293`, undocumented, ROM 1.24): lr2021-sdr measured I8/Q8
-  playback with amplitude after an OOK setup, 4.8–125 kS/s, bounded to about
-  900 ms. Not tried here.
+**Built on the documented OOK modem** (`board_lora_ook_tx`,
+board_lora_iq.cpp). A pulse list is quantised to the modem's bit grid — 10 µs a
+bit (100 kbps), each run `round(|µs|/10)` bits of 1 (carrier on) or 0 — and
+packed MSB first into the OOK packet payload, with no preamble, sync, CRC,
+encoding or header, so what goes on air is the envelope the CC1101 would have
+sent. The FIFO is fed as it drains, as the walkie's packet TX does
+(`board_walkie.cpp`); the LF PA at the band's ceiling; the radio borrowed for
+the burst and given back. `board_subghz_transmit` sends the same bytes whichever
+radio is fitted, so Send, the remote library and `.sub` replay all work.
 
-Neither can be checked on this board alone: it has no second receiver. The fan
-the remote belongs to, or the keyboard's CC1101 on another board, would be one.
+**Raw I/Q TX** (`0x0293`, undocumented) stays unused: the OOK modem is the
+documented path and enough for a remote. The on-air check is a decode of an
+LR2021 transmit by the keyboard's CC1101 on a second board (this one has no
+second receiver); **owed** — see ROADMAP.
 
 ### 8.3 What a backend would be
 

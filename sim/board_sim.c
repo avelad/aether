@@ -1460,7 +1460,7 @@ board_subghz_radio_t board_subghz_radio(void)
     if (board_lora_spectrum_available()) return BOARD_SUBGHZ_RADIO_LR2021;
     return BOARD_SUBGHZ_RADIO_NONE;
 }
-bool board_subghz_can_transmit(void) { return board_subghz_radio() == BOARD_SUBGHZ_RADIO_CC1101; }
+bool board_subghz_can_transmit(void) { return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE; }
 bool board_subghz_available(void) { return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE; }
 
 bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)

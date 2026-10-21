@@ -636,8 +636,8 @@ modulation, and reminds that transmitting is only for equipment you own and in
 the permitted band.
 
 **Needs** the keyboard accessory or an LR2021 (`present`): the CC1101 when the
-accessory is there, the LR2021 otherwise, which receives but does not transmit
-(SUBGHZ.md §8). V1 and V2. Landscape first.
+accessory is there, the LR2021 otherwise (receive by slicing its I/Q, transmit
+on its OOK modem; SUBGHZ.md §8). V1 and V2. Landscape first.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [SUBGHZ.md](SUBGHZ.md).
 

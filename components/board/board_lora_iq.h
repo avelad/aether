@@ -27,3 +27,12 @@ float    board_lora_iq_rssi(void);
 /* Streams that ended early (FIFO overflow or a radio error) and were restarted:
  * each is a gap in what was heard. 0 is the only healthy value. */
 uint32_t board_lora_iq_restarts(void);
+
+/* Replay an OOK pulse list on the LR2021: the chip's OOK modem keys the carrier
+ * from the bits the runs quantise to (board_lora_ook.cpp). `pulses` is signed
+ * microseconds, positive = carrier on, the same list the CC1101 transmits, so
+ * board_subghz_transmit sends the same bytes whichever radio is fitted. Borrows
+ * Meshtastic's radio for the burst and gives it back. Never from the LVGL task.
+ * The caller owns the band's legality; the app asks before every shot. */
+bool board_lora_ook_tx(uint32_t frequency_hz, int8_t power_dbm,
+                       const int32_t *pulses, size_t count);

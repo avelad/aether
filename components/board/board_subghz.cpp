@@ -378,7 +378,9 @@ extern "C" board_subghz_radio_t board_subghz_radio(void)
 
 extern "C" bool board_subghz_can_transmit(void)
 {
-    return board_subghz_radio() == BOARD_SUBGHZ_RADIO_CC1101;
+    /* Both radios transmit: the CC1101 over RMT, the LR2021 over its OOK modem
+     * (board_lora_ook_tx). Only a missing radio cannot. */
+    return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE;
 }
 
 extern "C" bool board_subghz_available(void)
@@ -1112,9 +1114,8 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
                                       const int32_t *pulses, size_t count)
 {
     if (!pulses || count == 0) return false;
-    /* The CC1101 only: the LR2021's transmit path is not built here, and the
-     * app never offers Send on it (board_subghz_can_transmit). */
-    if (pick_radio() != BOARD_SUBGHZ_RADIO_CC1101) return false;
+    const board_subghz_radio_t radio = pick_radio();
+    if (radio == BOARD_SUBGHZ_RADIO_NONE) return false;
 
     /* Transmitting takes the radio away from receiving, on purpose and
      * visibly: the app stops listening, sends, and starts again if it was. */
@@ -1125,6 +1126,18 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
      * rather than dropping out for the gap between them. */
     s_transmitting = true;
     if (was_running) board_subghz_stop();
+
+    if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
+        /* The chip's OOK modem keys the same pulse list (board_lora_iq.cpp);
+         * the preset's modulation does not apply, OOK is what a remote is. The
+         * band is sub-GHz, so the LF PA at its band ceiling. */
+        const bool ok = board_lora_ook_tx(frequency_hz,
+                                          board_lora_max_power_dbm_for_frequency(frequency_hz),
+                                          pulses, count);
+        s_transmitting = false;
+        if (was_running) board_subghz_start(was_freq, was_preset);
+        return ok;
+    }
 
     auto &d = Driver::GetInstance();
     set_antenna(switch_for(frequency_hz));

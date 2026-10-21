@@ -545,9 +545,10 @@ ST25R3916 over I²C and no keyboard gate (Phase 8); its hardware checks are owed
 on the LR2021 — raw I/Q streamed at 125 kS/s on core 1, the OOK envelope sliced
 to the same decoders, the analyser reading its RSSI — and the gate is `present`
 (accessory or LR2021). A real fan remote decoded live, frame-for-frame with the
-offline path, on V1 (SUBGHZ.md §8). It does not transmit: Send is disabled,
-captures still save. Meshtastic is lent and given back. **Owed:** an LR2021
-transmit path; V2 on hardware.
+offline path, on V1 (SUBGHZ.md §8). Transmit is built on the chip's OOK modem
+(board_lora_ook_tx): the pulse list quantised to the bit grid and keyed on air,
+so Send and `.sub` replay work. Meshtastic is lent and given back. **Owed:**
+on-air decode of an LR2021 transmit against a CC1101; V2 on hardware.
 
 | Item | State | Notes |
 |---|---|---|

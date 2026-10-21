@@ -267,7 +267,6 @@ void subghz_workbench_result_info(lv_obj_t* p,const board_subghz_signal_t* sig) 
 static void send_button(lv_event_t* e) {
     const size_t index=(uintptr_t)lv_event_get_user_data(e);
     if(!library || index>=library->button_count) return;
-    if(!board_subghz_can_transmit()) { notice(W(W_NO_TX)); return; }
     int32_t* pulses=heap_caps_malloc(RUNS_MAX*sizeof(int32_t),MALLOC_CAP_SPIRAM);
     board_subghz_signal_t sig; size_t count=0;
     bool loaded=pulses && port.load(library->buttons[index].file,&sig,pulses,RUNS_MAX,&count);
@@ -399,7 +398,6 @@ static void library_signals(lv_event_t* e) {
 static void send_status_restore(void) {
     if(!send_status) return;
     lv_label_set_text(send_status,""); lv_obj_set_style_text_color(send_status,lv_color_hex(MUTED),0);
-    if(!board_subghz_can_transmit()) { lv_label_set_text(send_status,W(W_NO_TX)); return; }
     for(size_t i=0;i<library->button_count;i++) if(library->buttons[i].remote==selected_remote) {
         board_subghz_signal_t sig;
         if(port.load(library->buttons[i].file,&sig,NULL,0,NULL)) {

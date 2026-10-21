@@ -48,6 +48,7 @@ extern "C" {
 #include "lr20xx_hal.h"
 #include "lr20xx_radio_common.h"
 #include "lr20xx_radio_fifo.h"
+#include "lr20xx_radio_ook.h"
 #include "lr20xx_system.h"
 }
 
@@ -423,6 +424,139 @@ bool board_lora_iq_running(void) { return s_on; }
 float board_lora_iq_rssi(void) { return s_on ? s_rssi : -127.0f; }
 uint32_t board_lora_iq_restarts(void) { return s_restarts; }
 
+/* --- OOK transmit: a pulse list on the OOK modem ------------------------------
+ *
+ * The LR2021's OOK packet engine keys the carrier from the payload bits at a
+ * fixed bitrate. A remote's runs (signed microseconds, positive = on) are
+ * quantised to that grid -- kBitUs per bit -- and packed MSB first, with no
+ * preamble, sync, CRC, encoding or header, so what goes on air is the envelope
+ * the CC1101 would have transmitted. The FIFO is fed as it drains, as the
+ * walkie's packet TX does; the radio is borrowed for the burst and given back.
+ * The band's legality and the per-shot confirmation are the app's (board.h). */
+static constexpr uint32_t kBitUs = 10;                 /* 100 kbps grid */
+static constexpr uint32_t kOokMaxBytes = 8192;         /* ~650 ms at 10 us/bit */
+static constexpr uint16_t kTxFifoBytes = 256;
+static uint8_t *s_ook_bits;
+
+static size_t ook_pack(const int32_t *pulses, size_t count)
+{
+    if (!s_ook_bits) s_ook_bits = (uint8_t *)heap_caps_malloc(kOokMaxBytes, MALLOC_CAP_SPIRAM);
+    if (!s_ook_bits) return 0;
+    memset(s_ook_bits, 0, kOokMaxBytes);
+    size_t bit = 0;
+    const size_t max_bits = kOokMaxBytes * 8;
+    for (size_t i = 0; i < count && bit < max_bits; i++) {
+        const int32_t run = pulses[i];
+        if (!run) continue;
+        const uint32_t us = run > 0 ? (uint32_t)run : (uint32_t)(-(int64_t)run);
+        uint32_t nbits = (us + kBitUs / 2) / kBitUs;
+        if (!nbits) nbits = 1;
+        if (run > 0) {
+            for (uint32_t k = 0; k < nbits && bit < max_bits; k++, bit++)
+                s_ook_bits[bit >> 3] |= (uint8_t)(0x80u >> (bit & 7));
+        } else {
+            bit += nbits;                               /* zeros: carrier off */
+            if (bit > max_bits) bit = max_bits;
+        }
+    }
+    return (bit + 7) >> 3;                               /* payload bytes */
+}
+
+static bool ook_configure(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, int8_t dbm, uint16_t payload)
+{
+    lr20xx_radio_ook_mod_params_t m = {};
+    m.br = 1000000u / kBitUs;                            /* MSB 0: bits per second */
+    m.pulse_shape = LR20XX_RADIO_OOK_PULSE_SHAPE_OFF;
+    m.bw = LR20XX_RADIO_FSK_COMMON_RX_BW_476_000_HZ;     /* TX ignores the RX filter */
+    m.mag_depth = LR20XX_RADIO_OOK_MAG_DEPTH_FULL;
+
+    lr20xx_radio_ook_pkt_params_t p = {};
+    p.pbl_length_in_bit = 0;
+    p.address_filtering = LR20XX_RADIO_OOK_ADDRESS_FILTERING_DISABLED;
+    p.header_mode = LR20XX_RADIO_OOK_HEADER_IMPLICIT;
+    p.payload_length = payload;
+    p.crc = LR20XX_RADIO_OOK_CRC_OFF;
+    p.encoding = LR20XX_RADIO_OOK_ENCODING_OFF;
+
+    lr20xx_radio_common_pa_cfg_t pa = {};
+    pa.pa_sel = LR20XX_RADIO_COMMON_PA_SEL_LF;
+    pa.pa_lf_mode = LR20XX_RADIO_COMMON_PA_LF_MODE_FSM;
+    pa.pa_lf_duty_cycle = 4;
+    pa.pa_lf_slices = 2;
+    pa.pa_hf_duty_cycle = 16;
+    const lr20xx_radio_common_front_end_calibration_value_t cal = {
+        LR20XX_RADIO_COMMON_RX_PATH_LF, hz};
+
+    auto ok = [](lr20xx_status_t s) { return s == LR20XX_STATUS_OK; };
+    return ok(r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC)) &&
+           ok(r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE)) &&
+           ok(r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_OOK)) &&
+           ok(r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1)) &&
+           ok(r.Invoke(lr20xx_radio_common_set_rf_freq, hz)) &&
+           ok(r.Invoke(lr20xx_radio_ook_set_modulation_params, &m)) &&
+           ok(r.Invoke(lr20xx_radio_ook_set_packet_params, &p)) &&
+           ok(r.Invoke(lr20xx_radio_common_set_pa_cfg, &pa)) &&
+           ok(r.Invoke(lr20xx_radio_common_select_pa, LR20XX_RADIO_COMMON_PA_SEL_LF)) &&
+           ok(r.Invoke(lr20xx_radio_common_set_tx_params, (int8_t)(dbm * 2),
+                       LR20XX_RADIO_COMMON_RAMP_48_US));
+}
+
+bool board_lora_ook_tx(uint32_t hz, int8_t dbm, const int32_t *pulses, size_t count)
+{
+    if (!pulses || count < 2 || !board_lora_spectrum_available()) return false;
+    const size_t n = ook_pack(pulses, count);
+    if (n < 1) return false;
+
+    board_lora_iq_stop();                                /* in case it was listening */
+    if (!board_lora_lend_take(nullptr)) return false;
+    auto &r = *board_lora_lend_chip();
+    auto inv = [&](auto fn, auto... a) { return r.Invoke(fn, a...) == LR20XX_STATUS_OK; };
+
+    board_lora_lend_lock();
+    bool ok = ook_configure(r, hz, dbm, (uint16_t)(n > 65535 ? 65535 : n)) &&
+              inv(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) &&
+              inv(lr20xx_radio_fifo_clear_tx);
+    size_t sent = 0;
+    if (ok) {
+        const uint16_t first = (uint16_t)(n < kTxFifoBytes ? n : kTxFifoBytes);
+        ok = inv(lr20xx_radio_fifo_write_tx, s_ook_bits, first) &&
+             inv(lr20xx_radio_common_set_tx, (uint32_t)0);
+        sent = first;
+    }
+    board_lora_lend_unlock();
+
+    const int64_t deadline = now_us() + 4000000;         /* a frame is tens of ms */
+    bool done = false;
+    while (ok && !done && now_us() < deadline) {
+        vTaskDelay(1);
+        board_lora_lend_lock();
+        uint16_t level = 0;
+        if (r.Invoke(lr20xx_radio_fifo_get_tx_level, &level) != LR20XX_STATUS_OK) ok = false;
+        if (ok && sent < n && level < kTxFifoBytes) {
+            size_t room = kTxFifoBytes - level, owed = n - sent;
+            size_t m = room < owed ? room : owed;
+            if (m && r.Invoke(lr20xx_radio_fifo_write_tx, s_ook_bits + sent, (uint16_t)m) ==
+                        LR20XX_STATUS_OK)
+                sent += m;
+        }
+        lr20xx_system_stat1_t s1 = {}; lr20xx_system_stat2_t s2 = {};
+        lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
+        if (ok && r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq) == LR20XX_STATUS_OK &&
+            (irq & LR20XX_SYSTEM_IRQ_TX_DONE))
+            done = true;
+        board_lora_lend_unlock();
+    }
+
+    board_lora_lend_lock();
+    r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC);
+    r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
+    board_lora_lend_unlock();
+    board_lora_lend_give();
+    ESP_LOGI(TAG, "OOK TX %u Hz %d dBm: %u bytes, %s", (unsigned)hz, dbm, (unsigned)n,
+             done ? "done" : "no TX_DONE");
+    return ok && done;
+}
+
 #else /* no LR2021 can be fitted */
 
 bool board_lora_iq_start(uint32_t, board_lora_iq_sink, void *) { return false; }
@@ -430,5 +564,6 @@ void board_lora_iq_stop(void) {}
 bool board_lora_iq_running(void) { return false; }
 float board_lora_iq_rssi(void) { return -127.0f; }
 uint32_t board_lora_iq_restarts(void) { return 0; }
+bool board_lora_ook_tx(uint32_t, int8_t, const int32_t *, size_t) { return false; }
 
 #endif

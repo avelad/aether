@@ -530,7 +530,7 @@ static bool transmit_signal(const board_subghz_signal_t *sig, const int32_t *pul
 static void tx_send(lv_event_t *e)
 {
     (void)e;
-    if (s_focus.rolling || !board_subghz_can_transmit()) return;
+    if (s_focus.rolling) return;
     const bool ok = transmit_signal(&s_focus, s_focus_pulses, s_focus_pulse_count);
     if (s_status_lbl) {
         lv_label_set_text(s_status_lbl, T(ok ? T_TX_DONE : T_TX_FAIL));
@@ -635,8 +635,7 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_style_text_font(caption, &aether_font_20, 0);
     lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_t *send = action(row, T(T_SEND), tx_send, SG_INSET);
-    if (s_focus.rolling || s_focus_pulse_count < 2 || !board_subghz_can_transmit())
-        lv_obj_add_state(send, LV_STATE_DISABLED);
+    if (s_focus.rolling || s_focus_pulse_count < 2) lv_obj_add_state(send, LV_STATE_DISABLED);
 }
 
 static void detail_destroy(void)
@@ -849,8 +848,7 @@ static void saved_detail(void)
     s_status_lbl = muted(c, ok ? (s_focus.rolling ? T(T_ROLLING) : "") : T(T_FILE_ERROR));
     lv_obj_t *row = sg_row(s_detail_pane, OS_ROW_MIN);
     lv_obj_t *send = action(row, T(T_SEND), tx_send, SG_ACCENT);
-    if (!ok || s_focus.rolling || !s_focus_pulse_count || !board_subghz_can_transmit())
-        lv_obj_add_state(send, LV_STATE_DISABLED);
+    if (!ok || s_focus.rolling || !s_focus_pulse_count) lv_obj_add_state(send, LV_STATE_DISABLED);
     if (!s_focus.protocol[0] || !strcmp(s_focus.protocol, "RAW"))
         action(row, T(T_RAW_LAB), saved_raw, SG_INSET);
     else action(row, T(T_GROUP), saved_group, SG_INSET);
