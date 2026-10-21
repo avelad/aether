@@ -114,6 +114,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_spec_acc_test -lm
 /tmp/aether_spec_acc_test
 
+# The walkie talkie's FM demodulator, CTCSS detector, squelch and FSK modulator,
+# against signals synthesised from FM theory and the CTCSS tone list.
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -O1 \
+   -I components/walkie_engine/include \
+   test/host/test_walkie_engine.c components/walkie_engine/walkie_engine.c \
+   -o /tmp/aether_walkie_test -lm
+/tmp/aether_walkie_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \
