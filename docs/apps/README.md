@@ -49,9 +49,10 @@ hardware. The keyboard accessory fits V1 and V2, not the AIR.
 | AIR | [Infrared](#infrared) | microSD; AIR only |
 | 23 | [Sub-GHz](#sub-ghz) | keyboard accessory |
 | 24 | [Espectro](#espectro) | keyboard accessory or an LR2021 |
-| 25 | [Updates](#updates) | — |
-| 26 | [Settings](#settings) | — |
-| 27 | [Power](#power) | — |
+| 25 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio; V1; **design only** |
+| 26 | [Updates](#updates) | — |
+| 27 | [Settings](#settings) | — |
+| 28 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -676,6 +677,24 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
 **Needs** the keyboard accessory or an LR2021 (`present`). V1 and V2.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [ESPECTRO.md](ESPECTRO.md).
+
+## Walkie Talkie
+
+Push-to-talk voice on the licence-free PMR446 band, compatible with ordinary
+analogue walkie-talkies. **Not built yet: design only.**
+
+**What it will do**
+- 16 channels (446.00625–446.09375 MHz), CTCSS (38 tones) and DCS codes, a
+  squelch with a monitor, an S-meter, a hold-to-talk button and a time-out.
+- Adopt the code heard on a channel ("Use it").
+
+**What it will not do**
+- Scan, VOX, digital dPMR channels; run on V2/AIR (no Aether audio path).
+- Hear or send Meshtastic while open: the LR2021 is lent.
+
+**Needs** an LR2021 and the audio path (`present`). V1.
+**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
+[WALKIE.md](WALKIE.md).
 
 ## Updates
 
