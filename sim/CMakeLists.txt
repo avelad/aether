@@ -76,6 +76,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/cal_dates/*.c
                    ${ROOT}/components/alarm_sched/*.c
                    ${ROOT}/components/calc_engine/*.c
+                   ${ROOT}/components/walkie_engine/*.c
                    ${ROOT}/components/conv_engine/*.c
                    ${ROOT}/components/chrono/*.c
                    ${ROOT}/components/maptile/*.c
@@ -141,7 +142,7 @@ add_executable(aether_sim
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
     coproc_stub.c vendor_stub.c update_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
-    audio_sim.c infrared_sim.c
+    audio_sim.c infrared_sim.c walkie_sim.c
     ${IR_PROTOCOLS} ${ROOT}/components/infrared/ir_codec.c ${ROOT}/components/infrared/ir_file.c ${ROOT}/components/infrared/ir_assets.c ${IR_ASSETS_HEADER})
 
 # The Mac's camera, through AVFoundation — SDL2 has no video capture. Apple

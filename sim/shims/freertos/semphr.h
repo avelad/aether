@@ -12,6 +12,7 @@ SemaphoreHandle_t xSemaphoreCreateBinary(void);
  * implemented. svc_tiles wants the counting kind: one give per queued tile,
  * several workers taking. */
 SemaphoreHandle_t xSemaphoreCreateCounting(uint32_t max, uint32_t initial);
+void vSemaphoreDelete(SemaphoreHandle_t s);
 int xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait);
 int xSemaphoreGive(SemaphoreHandle_t s);
 int xSemaphoreTakeRecursive(SemaphoreHandle_t s, TickType_t wait);

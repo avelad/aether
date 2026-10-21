@@ -37,6 +37,7 @@
 #include "app_remoteid.h"
 #include "app_ble.h"
 #include "app_nfc.h"
+#include "app_walkie.h"
 #include "app_infrared.h"
 #include "app_subghz.h"
 #include "app_espectro.h"
@@ -811,6 +812,7 @@ static void start_shell(void)
     app_wifi_register();
     app_net_register();
     app_nfc_register();
+    app_walkie_register();
     if(board_info()->target==BOARD_TARGET_T_DISPLAY_P4_AIR) app_infrared_register();
     app_subghz_register();
     app_espectro_register();

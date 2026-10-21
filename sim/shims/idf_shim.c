@@ -173,6 +173,14 @@ SemaphoreHandle_t xSemaphoreCreateCounting(uint32_t max, uint32_t initial)
     return s;
 }
 
+void vSemaphoreDelete(SemaphoreHandle_t s)
+{
+    if (!s) return;
+    pthread_mutex_destroy(&s->m);
+    pthread_cond_destroy(&s->c);
+    free(s);
+}
+
 int xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
 {
     if (!s) return pdFALSE;
