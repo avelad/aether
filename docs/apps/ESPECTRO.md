@@ -451,11 +451,38 @@ board was locked, so no screenshot of it exists. Screens and the hardware
 transitions are in the simulator (`--test-espectro` with
 `AETHER_SIM_LORA=lr2021`), on both panels.
 
-**Band changes cost a frame, not more**: a 20 ms LVGL heartbeat saw 95–183 ms
-gaps across twelve LR2021 band changes on V1 (2026-10-21) — and 91–128 ms with
-the band open and nothing touched, paused or not. That idle cost is the dBm
-view redrawing its whole plot every 100 ms (Home: 25 ms), which the CC1101
-view shares; it is not the sweep.
+### 8.4 What a frame of the dBm view costs
+
+Measured on V1, 2026-10-21, with a probe timing `lv_timer_handler`, the draw
+calls, the PPA rotation and the touch read, and a 20 ms LVGL heartbeat whose
+longest gap is the number below (Home: 25–28 ms).
+
+**It was not the drawing.** With the view open and paused, the worst passes
+(73–92 ms, about one a second) drew nothing: they were **touch reads**, taking
+as long, and only while the LR2021 swept. The sweep task ran at priority 5 on
+core 1 and kept something the touch read needs off that core; at priority 2
+the reads take ≤ 14 ms and the sweep rate is unchanged (26.8 sweeps/s at 433).
+Which task it starved was not isolated. The CC1101's sweep busy-waits the same
+way and got the same priority, unmeasured — no accessory on this board.
+(While lent, `board_lora_service` also no longer reads V1's expander over I2C;
+that alone did not remove it.)
+
+**The waterfall repainted itself whole** with `lv_canvas_set_px` on every new
+row. It now writes RGB565 straight into the canvas buffer, moves the picture
+down by the rows that arrived and draws only those. **The plot is invalidated
+only when a sweep has arrived**, so a paused view or the panorama between its
+sweeps redraws nothing.
+
+| View, longest LVGL gap | Before | After | LVGL busy after |
+|---|---|---|---|
+| Bars: 433 / panorama / 1.5–2.5 | 91–128 ms | 55 / 65 / 75 ms | 39 / 30 / 31 % |
+| Waterfall: 433 / panorama / 1.5–2.5 | 65–187 ms | 64 / 71 / 71 ms | 54 / 36 / 32 % |
+| Paused | 95–100 ms | 28 ms | 8 % |
+
+What is left, ~50 ms a frame, is drawing: 8–23 ms of rectangles (one to three
+per column), ~4 ms of labels and 13–14 ms of PPA rotation for the plot's area.
+A band change costs one full-screen frame, 110–180 ms, the same as opening an
+app.
 
 **Not measured**: absolute sensitivity at the band edges (no RF instrument;
 the floors at the edges sit within the band's own spread); V2's LR2021 (same

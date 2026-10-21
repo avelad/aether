@@ -5092,13 +5092,19 @@ extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_inf
      * line quiet there is nothing the chip could report, so no SPI at all.
      * A full pass skips the gate -- that is the safety net for a lost edge --
      * and so does a transmit past its deadline. */
+    /* LENT TO A SWEEP: NOTHING IS OURS, NOT EVEN THE LINE. On V1 reading the
+     * line is an I2C read of the expander, on the bus the touch panel shares;
+     * this task (priority 3) holding that bus while the sweep (5, same core)
+     * kept it off the CPU made every touch read wait for it -- 87-92 ms LVGL
+     * passes once a second with Espectro open (V1, 2026-10-21). The INT left
+     * unacknowledged meanwhile is read by the first full pass after the radio
+     * comes back. */
+    if (s_lora_lent) return 0;
     const bool overdue = s_lora_tx_active && esp_timer_get_time() > s_lora_tx_deadline_us;
     if (s_lora_irq_on) {
         const bool line = lora_irq_line_asserted();   /* also acks V1's INT */
         if (!line && !full && !overdue) return 0;
     }
-    /* Lent to a sweep: the line is acknowledged above, and nothing is ours. */
-    if (s_lora_lent) return 0;
     size_t n = 0;
     lora_lock();
     if (s_lora_lent) {             /* lent while this waited for the lock */
@@ -5407,9 +5413,12 @@ extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uin
     s_ls_from_mesh = false;
     spec_acc_init(&s_ls_acc, s_ls_n, row_sweeps, s_ls_rows);
     s_ls_stop = false;
-    /* Core 1 and priority 5, like the CC1101's sweep: the dwell is a busy-wait
-     * and core 0 is LVGL's. */
-    if (xTaskCreatePinnedToCore(ls_task, "lora_spec", 4096, NULL, 5, &s_ls_task, 1) != pdPASS) {
+    /* Core 1, because the dwell is a busy-wait and core 0 is LVGL's -- and
+     * priority 2, BELOW WHAT THE SCREEN WAITS ON. At 5 it kept something the
+     * touch read needs off core 1: 73-92 ms touch reads, 91-128 ms LVGL gaps.
+     * At 2 the reads took at most 14 ms and the sweep rate did not move
+     * (V1, 2026-10-21; which task it starved was not isolated). */
+    if (xTaskCreatePinnedToCore(ls_task, "lora_spec", 4096, NULL, 2, &s_ls_task, 1) != pdPASS) {
         s_ls_task = NULL;
         return false;
     }

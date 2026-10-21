@@ -720,7 +720,10 @@ extern "C" bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, u
     spec_acc_init(&s_sp_acc, s_sp_n, row_sweeps, s_sp_rows);
 
     s_sp_stop = false;
-    if (xTaskCreatePinnedToCore(spectrum_task, "subghz_spec", 4096, NULL, 5, &s_sp_task, 1)
+    /* Priority 2, under what the screen waits on: the LR2021's sweep at 5
+     * made touch reads wait 73-92 ms (board.cpp, ls_task), and this one
+     * busy-waits the same way. Not yet measured on the CC1101. */
+    if (xTaskCreatePinnedToCore(spectrum_task, "subghz_spec", 4096, NULL, 2, &s_sp_task, 1)
         != pdPASS) {
         s_sp_task = NULL;
         flipper_subghz_end();

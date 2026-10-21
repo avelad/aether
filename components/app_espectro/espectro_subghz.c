@@ -41,6 +41,7 @@
 
 #include "aether_font.h"
 #include "board.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "os_i18n.h"
 #include "os_ui.h"
@@ -193,6 +194,10 @@ static int8_t  *s_rows;                    /* WF rows * s_n, PSRAM */
 static uint8_t *s_cvbuf;
 static uint32_t s_seen_rows;
 static bool s_wf_dirty;
+/* The sweep count the plot was last invalidated for: a tick with nothing new
+ * -- paused, or between the panorama's five sweeps a second -- redraws
+ * nothing (a redraw of the plot is ~50 ms of the LVGL task on V1). */
+static uint32_t s_drawn_sweeps = UINT32_MAX;
 
 static bool s_wide;
 static int  s_view;
@@ -257,6 +262,7 @@ bool sg_start(int band)
     }
     s_cursor = -1;
     s_seen_rows = 0;
+    s_drawn_sweeps = UINT32_MAX;
     memset(&s_snap, 0, sizeof s_snap);
 
     if (!s_rows) {
@@ -632,7 +638,17 @@ static void stage_draw(lv_event_t *ev)
 static int canvas_cols(const geom_t *g) { return g->ncols + nholes() * g->gap_cols; }
 static void wf_place(void);
 
-static void wf_paint(void)
+/* WRITTEN INTO THE BUFFER, AND ONLY THE NEW ROWS. lv_canvas_set_px per pixel,
+ * with the column's step range worked out again for every one, repainted the
+ * whole picture on every new row: up to 501 x 70 calls, and 65-187 ms LVGL
+ * passes with the waterfall open on V1 (2026-10-21). Now the columns' step
+ * ranges and the palette are computed once per paint, the picture moves down
+ * by the rows that arrived (one memmove), and only those are drawn. `fresh` is
+ * how many arrived; 0 repaints everything. */
+EXT_RAM_BSS_ATTR static uint16_t s_col_first[BOARD_SPECTRUM_STEPS_MAX];
+EXT_RAM_BSS_ATTR static uint16_t s_col_end[BOARD_SPECTRUM_STEPS_MAX];
+
+static void wf_paint(int fresh)
 {
     geom_t g;
     if (!s_canvas || !s_rows || !geom_of(&g)) return;
@@ -646,32 +662,64 @@ static void wf_paint(void)
         wf_place();
         image = lv_canvas_get_image(s_canvas);
         if (!image || !image->header.w || !image->header.h) return;
+        fresh = 0;
     }
-    const size_t got = s_src == ESP_SRC_LR2021
-        ? board_lora_spectrum_rows(s_rows, (size_t)rows)
-        : board_subghz_spectrum_rows(s_rows, (size_t)rows);
+    lv_draw_buf_t *db = lv_canvas_get_draw_buf(s_canvas);
+    if (!db || db->header.cf != LV_COLOR_FORMAT_RGB565) return;
+    const uint32_t stride = db->header.stride;
+    uint8_t *data = db->data;
 
-    for (int r = 0; r < rows; r++) {
+    const int paint = fresh > 0 && fresh < rows ? fresh : rows;
+    const size_t got = s_src == ESP_SRC_LR2021
+        ? board_lora_spectrum_rows(s_rows, (size_t)paint)
+        : board_subghz_spectrum_rows(s_rows, (size_t)paint);
+    if (paint < rows) memmove(data + (size_t)paint * stride, data, (size_t)(rows - paint) * stride);
+
+    uint16_t pal[9];
+    for (int l = 0; l < 9; l++) pal[l] = lv_color_to_u16(lv_color_hex(ESP_THERMAL[l]));
+    const uint16_t card = lv_color_to_u16(lv_color_hex(C_CARD));
+    const uint16_t hatch_line = lv_color_to_u16(lv_color_hex(C_BORDER));
+    const uint16_t hatch_bg = lv_color_to_u16(lv_color_hex(0x11151b));
+    for (int col = 0; col < g.ncols; col++) {
+        s_col_first[col] = (uint16_t)column_first(&g, col);
+        s_col_end[col] = (uint16_t)column_end(&g, col);
+    }
+
+    for (int r = 0; r < paint; r++) {
+        uint16_t *px = (uint16_t *)(data + (size_t)r * stride);
+        const int8_t *row = s_rows + (size_t)r * s_n;
         int c = 0;
         for (int col = 0; col < g.ncols; col++) {
             if (col > 0 && column_segment(&g, col) != column_segment(&g, col - 1)) {
-                for (int k = 0; k < g.gap_cols; k++, c++) {
-                    const bool line = ((c + r) % 4) == 0;
-                    lv_canvas_set_px(s_canvas, c, r, lv_color_hex(line ? C_BORDER : 0x11151b),
-                                     LV_OPA_COVER);
-                }
+                for (int k = 0; k < g.gap_cols; k++, c++)
+                    px[c] = ((c + r) % 4) == 0 ? hatch_line : hatch_bg;
             }
+            if (r >= (int)got) { px[c++] = card; continue; }
             int peak = SPEC_NONE;
-            if (r < (int)got) {
-                for (int i = column_first(&g, col); i < column_end(&g, col); i++) {
-                    const int dbm = s_rows[(size_t)r * s_n + i];
-                    if (dbm > peak) peak = dbm;
-                }
-            }
-            const uint32_t colour = r < (int)got ? db_thermal(peak) : C_CARD;
-            lv_canvas_set_px(s_canvas, c++, r, lv_color_hex(colour), LV_OPA_COVER);
+            for (int i = s_col_first[col]; i < s_col_end[col]; i++)
+                if (row[i] > peak) peak = row[i];
+            const uint32_t hex = db_thermal(peak);
+            int l = 0;
+            while (l < 9 && ESP_THERMAL[l] != hex) l++;
+            px[c++] = l < 9 ? pal[l] : card;
         }
     }
+    /* The hatch's diagonal is drawn against the row it is on: after a move it
+     * would no longer line up, so the gaps are redrawn on every row. */
+    if (paint < rows && nholes()) {
+        for (int r = paint; r < rows; r++) {
+            uint16_t *px = (uint16_t *)(data + (size_t)r * stride);
+            int c = 0;
+            for (int col = 0; col < g.ncols; col++) {
+                if (col > 0 && column_segment(&g, col) != column_segment(&g, col - 1)) {
+                    for (int k = 0; k < g.gap_cols; k++, c++)
+                        px[c] = ((c + r) % 4) == 0 ? hatch_line : hatch_bg;
+                }
+                c++;
+            }
+        }
+    }
+    lv_obj_invalidate(s_canvas);
 }
 
 /* One canvas pixel per display column, one per row, stretched by whole
@@ -797,13 +845,17 @@ void sg_tick(bool paused)
     if (s_view == VIEW_WATERFALL) {
         const uint32_t rows = s_snap.sweeps / BANDS[s_band].row_sweeps;
         if (s_wf_dirty || rows != s_seen_rows) {
+            const int fresh = s_wf_dirty || rows < s_seen_rows ? 0 : (int)(rows - s_seen_rows);
             s_seen_rows = rows;
             s_wf_dirty = false;
-            wf_paint();
+            wf_paint(fresh);
         }
     }
     telemetry_paint();
-    if (s_stage) lv_obj_invalidate(s_stage);
+    if (s_stage && s_snap.sweeps != s_drawn_sweeps) {
+        s_drawn_sweeps = s_snap.sweeps;
+        lv_obj_invalidate(s_stage);
+    }
 }
 
 /* ------------------------------------------------------------------- input */
