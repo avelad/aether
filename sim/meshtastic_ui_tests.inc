@@ -577,6 +577,14 @@ static void run_mesh_thread_test(void)
             mesh_msgs_add_rx(&mont, k % 2 ? ana : luis, 0x9300 + k, t + 100 + k * 30, 1, text);
         }
         os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
+        /* The accessory in physical-only mode focuses the compose field after the
+         * thread opens; that must not snap the feed to the bottom. */
+        const os_kb_mode_t kb_prev = os_input_kb_mode();
+        const char *kb_env = getenv("AETHER_KEYBOARD");
+        char kb_env_saved[8] = "";
+        if (kb_env) snprintf(kb_env_saved, sizeof kb_env_saved, "%s", kb_env);
+        setenv("AETHER_KEYBOARD", "1", 1); os_input_set_kb_mode(OS_KB_PHYSICAL);
+        os_ui_keyboard_landscape_apply(true); settle(50);
         os_notify_activate(0); settle(400);
         feed = mesh_thread_feed("Buenas, ¿alguien en el valle? [sin leer 1]");
         jump = mesh_thread_jump(feed);
@@ -590,6 +598,10 @@ static void run_mesh_thread_test(void)
         step("thread: and the button counts the unread still below",
              jump && !lv_obj_is_hidden(jump) && mesh_thread_badge(jump) != NULL);
         mesh_ui_shot("thread-unread", lang, wide);
+        os_input_set_kb_mode(kb_prev);
+        os_ui_keyboard_landscape_apply(false);
+        if (kb_env) setenv("AETHER_KEYBOARD", kb_env_saved, 1);
+        else unsetenv("AETHER_KEYBOARD");
         step("thread: opening marked them read", mesh_msgs_unread(&mont) == 0);
         {
             /* What is still unread elsewhere stays counted; what was read does not. */

@@ -1660,9 +1660,17 @@ static void send_cb(lv_event_t *e)
 /* The compose bar is the last child of a column, so padding at the bottom of
  * the root lifts it -- and the feed above it shrinks to match, which is what
  * keeps the newest message visible while somebody types a reply to it. */
+static int32_t s_thread_kb_h;
+
 static void thread_kb_cb(int32_t height)
 {
     if (s_thread_root == NULL) return;
+    /* os_input reports "no keyboard" on every hide, and with the physical
+     * keyboard attached it hides when the compose field takes focus right after
+     * the thread opened. Only a real change may move the feed -- otherwise it
+     * snaps to the bottom and the first-unread position is lost. */
+    if (height == s_thread_kb_h) return;
+    s_thread_kb_h = height;
     lv_obj_t *root = lv_obj_get_parent(s_thread_root);
     if (root == NULL) return;
 
@@ -2669,6 +2677,7 @@ static void thread_create(lv_obj_t *root)
      * consequence is worse than not offering it, so the compose bar goes
      * unavailable and says why in one line. */
 
+    s_thread_kb_h = 0;
     os_input_set_kb_cb(thread_kb_cb);
     /* Three seconds: a name that appears is not urgent, and a timer that runs
      * more often than the screen changes is just work. */
