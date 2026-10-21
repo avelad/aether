@@ -1,7 +1,7 @@
 set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
     esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes app_update radio_bus)
-set(BOARD_SRCS "board.cpp" "board_nfc.cpp")
+set(BOARD_SRCS "board.cpp" "board_nfc.cpp" "board_walkie.cpp")
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
     list(APPEND BOARD_SRCS "board_usb_power.cpp")
 endif()
@@ -25,6 +25,10 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES ${BOARD_REQUIRES}
 )
+
+if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_WALKIE_BACKEND=1)
+endif()
 
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     target_link_options(${COMPONENT_LIB} INTERFACE
