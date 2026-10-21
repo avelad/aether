@@ -1,7 +1,12 @@
 # Walkie Talkie — PMR446 on the LR2021
 
-**Status: design only.** The one measured fact is the transmit probe (§2). The app is
-not built; the status marker lives in [ROADMAP](../ROADMAP.md) (section K).
+**Status: built, simulator-checked, not yet validated on air.** The measured facts are
+the transmit probe (§2). The signal engine has host tests (`test/host/test_walkie_engine.c`);
+the UI passes the font audit and the smoke sweep on both panels and orientations. What
+shipped differs from the first design in one way: **CTCSS only, no DCS** — there are no
+independently verified DCS known-answer vectors yet, and the rules say not to ship a
+code we can only round-trip against ourselves. The status marker lives in
+[ROADMAP](../ROADMAP.md) (section K).
 
 A push-to-talk voice app for the licence-free PMR446 band, compatible with ordinary
 analogue walkie-talkies: 16 channels, CTCSS and DCS codes. It runs on the **LR2021** of
@@ -133,7 +138,22 @@ simulator needs a fake radio/audio (`AETHER_SIM_LORA=lr2021`) to validate the UI
 Scanning, VOX, dPMR channels, V2/AIR, the CC1101 and a physical PTT key (the keyboard
 accessory has none planned). Open to decide: hold vs latch as the default.
 
-## 10. Build order
+## 10. As built
+
+- `components/walkie_engine`: FM discriminator, CTCSS detect/generate, squelch, TX
+  modulation; pure C with host tests.
+- `components/board/board_walkie.cpp` (`board_walkie.h`): lends the LR2021 and runs the
+  I/Q receive stream and the GFSK transmit chain; stubs elsewhere.
+- `components/app_walkie`: `walkie_radio.c` (DSP, TX and mic tasks, PTT handshake with the
+  mesh pause) and `app_walkie.c` (face, channel, code and options sheets, first-open
+  notice). Settings persist in NVS namespace `walkie`.
+- Simulator: `sim/walkie_sim.c` synthesises a keyed FM carrier with CTCSS 67.0 Hz;
+  `AETHER_SIM_WALKIE=<s>` shifts its cycle so a shot can catch the receiving state.
+- Transmit power steps are the chip's -5 / 3 / 9 dBm; the power on air is not measured.
+- The CTCSS detector needs about 0.5 s to lock, so with a code set the first part of a
+  word can be clipped. Unmeasured on a live signal.
+
+## 11. Build order
 
 1. Measurements of §2's "not measured" list, starting with ERP and the packet gap.
 2. `board_walkie`: lend, GFSK TX chain, I/Q RX, behind a small C API.
