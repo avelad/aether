@@ -400,8 +400,16 @@ V1 TFT + LR2021 unit (serial 5C84308131), 2026-10-20, with a session probe
 | 2.4 GHz (dBm) | 2400–2500 MHz | 1 MHz | 1111 kHz | 101 | 20.0 |
 | Panorama 150–960 | 150–960 MHz, unbroken | 2 MHz | 2222 kHz | 406 | 5.0 |
 | 1.5–2.5 GHz | 1500–2500 MHz | 2 MHz | 2222 kHz | 501 | 4.2 |
-| 433 MHz | 433.050–434.775 | 25 kHz | 59 kHz | 70 | 26.4 |
-| 315 / 868 / 915 | as §7.2 | as §7.2 | 222 / 111 / 222 kHz | as §7.2 | not measured |
+| 315 MHz | 281–320 MHz | 200 kHz | 222 kHz | 196 | 10.4–10.6 |
+| 433 MHz | 433.050–434.775 | 25 kHz | 59 kHz | 70 | 26.5–26.8 |
+| 868 MHz | 863–870 MHz | 50 kHz | 111 kHz | 141 | 14.5–14.8 |
+| 915 MHz | 902–928 MHz | 200 kHz | 222 kHz | 131 | 15.5–15.9 |
+
+Every band reads 435–497 µs a step on V1 (2026-10-21), and in the last sweep
+of each no step came back without a reading, band edges included. **Under the
+59 kHz filter the floor reaches −126 dBm**, below what the accumulator's
+`int8_t` holds: the first build counted those steps as no reading (12 of 70),
+so a reading under −127 is now −127, the bottom of the range.
 
 The filters are the chip's own, at or above the CC1101's; the wide ones are as
 wide as the step, so nothing between steps goes unheard. A one-segment axis
@@ -443,6 +451,12 @@ board was locked, so no screenshot of it exists. Screens and the hardware
 transitions are in the simulator (`--test-espectro` with
 `AETHER_SIM_LORA=lr2021`), on both panels.
 
-**Not measured**: the 315/868/915 rates and the filter settling of the narrow
-LR2021 bands beyond what the re-read loop absorbs; sensitivity at the band
-edges; V2's LR2021 (same backend, no board).
+**Band changes cost a frame, not more**: a 20 ms LVGL heartbeat saw 95–183 ms
+gaps across twelve LR2021 band changes on V1 (2026-10-21) — and 91–128 ms with
+the band open and nothing touched, paused or not. That idle cost is the dBm
+view redrawing its whole plot every 100 ms (Home: 25 ms), which the CC1101
+view shares; it is not the sweep.
+
+**Not measured**: absolute sensitivity at the band edges (no RF instrument;
+the floors at the edges sit within the band's own spread); V2's LR2021 (same
+backend, no board).

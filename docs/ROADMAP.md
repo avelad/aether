@@ -590,8 +590,10 @@ in Bars/Waterfall, both panels/orientations and AddressSanitizer.
 keyboard's radios keep the bands they can measure. Meshtastic's radio is lent
 and given back: refused broadcasts while open, `sent` after (ESPECTRO §8).
 Read from the screen's labels over the console (board locked); screens and
-plug/pull transitions in the simulator on both panels. **Owed:** the
-315/868/915 rates and V2's LR2021 on hardware; a Wi-Fi layer on the dBm view.
+plug/pull transitions in the simulator on both panels. 315/868/915 measured
+on 2026-10-21 (10.5 / 14.7 / 15.7 sweeps/s), with every step reading at every
+band edge. **Owed:** V2's LR2021 on hardware; a Wi-Fi layer on the dBm view;
+the dBm view's ~100 ms plot redraw every tick (CC1101 view too).
 
 ✅ **Wi-Fi layer on V1** (2026-10-07): the networks `svc_scan` holds drawn
 over the 2.4 GHz plot and named in the telemetry; read from the table only,

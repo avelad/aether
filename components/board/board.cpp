@@ -5270,7 +5270,14 @@ static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz)
         uint8_t half = 0;
         if (r.Invoke(lr20xx_radio_common_get_rssi_inst, &dbm, &half) != LR20XX_STATUS_OK)
             return SPEC_NONE;
-        if (dbm > -200) return (float)dbm - 0.5f * (float)half;   /* -255: not yet */
+        if (dbm > -200) {                                         /* -255: not yet */
+            /* A real reading under the accumulator's range (-126 and lower
+             * under the 59 kHz filter, V1 2026-10-21) is the bottom of the
+             * range, not "no reading": SPEC_NONE would drop it from the plot
+             * and from the floor. */
+            const float v = (float)dbm - 0.5f * (float)half;
+            return v < -127.0f ? -127.0f : v;
+        }
         esp_rom_delay_us(LS_RETRY_US);
     }
     return SPEC_NONE;
