@@ -216,6 +216,90 @@ static void filter_flush(void) {
     s_pend_dur = 0;
 }
 
+/* --- an external source of runs -------------------------------------------
+ *
+ * A radio with no demodulated-bit pin for the RMT to time -- the LR2021,
+ * sliced from its I/Q stream in board.cpp -- hands its runs in here instead.
+ * Everything after the source is the same: the glitch filter, the frame, the
+ * decoders, the callbacks. A single-producer ring: the producer is the stream
+ * on core 1 and must never wait, so a full ring drops and counts. */
+#define EXT_RING 4096
+static int32_t s_ext_ring[EXT_RING];
+static volatile uint32_t s_ext_head, s_ext_tail, s_ext_dropped;
+static bool s_external;
+/* A low run at least this long ends a frame, as the RMT's synthesised
+ * end-of-transmission silence does. */
+#define EXT_GAP_US 10000
+
+void flipper_subghz_rx_push(int32_t run) {
+    const uint32_t h = s_ext_head;
+    if(h - s_ext_tail >= EXT_RING) {
+        s_ext_dropped = s_ext_dropped + 1;
+        return;
+    }
+    s_ext_ring[h % EXT_RING] = run;
+    s_ext_head = h + 1;
+}
+
+void flipper_subghz_rx_set_rssi(float dbm) {
+    s_rssi = dbm;
+}
+
+static void rx_ext_task(void* arg) {
+    (void)arg;
+    while(!s_stop) {
+        if(s_ext_tail == s_ext_head) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            continue;
+        }
+        while(s_ext_tail != s_ext_head && !s_stop) {
+            const int32_t run = s_ext_ring[s_ext_tail % EXT_RING];
+            s_ext_tail = s_ext_tail + 1;
+            if(!run) continue;
+            if(run <= -EXT_GAP_US) {
+                filter_flush();
+                feed_all(false, (uint32_t)(-(int64_t)run));
+                s_frame_len = 0;
+                continue;
+            }
+            filter_feed(run > 0, run > 0 ? (uint32_t)run : (uint32_t)(-(int64_t)run));
+        }
+    }
+    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+bool flipper_subghz_rx_start_external(
+    flipper_subghz_decoded_cb on_decoded,
+    flipper_subghz_pulse_cb on_pulse,
+    void* ctx) {
+    if(s_task) return true;
+    s_on_decoded = on_decoded;
+    s_on_pulse = on_pulse;
+    s_ctx = ctx;
+    s_frame = heap_caps_malloc(FRAME_MAX * sizeof(int32_t), MALLOC_CAP_SPIRAM);
+    if(!s_frame) s_frame = malloc(FRAME_MAX * sizeof(int32_t));
+    s_frame_len = 0;
+    s_external = true;
+    s_ext_head = s_ext_tail = s_ext_dropped = 0;
+    if(!decoders_alloc()) {
+        ESP_LOGE(TAG, "no decoders");
+        flipper_subghz_rx_stop();
+        return false;
+    }
+    s_pend_valid = false;
+    s_rssi = -127.0f;
+    s_stop = false;
+    /* The same priority as the RMT worker: it drains a ring, it meets no
+     * radio deadline itself. */
+    if(xTaskCreate(rx_ext_task, "subghz_rx", 6144, NULL, 6, &s_task) != pdPASS) {
+        s_task = NULL;
+        flipper_subghz_rx_stop();
+        return false;
+    }
+    return true;
+}
+
 static void rx_task(void* arg) {
     (void)arg;
     rmt_symbol_word_t chunk[DRAIN_CHUNK];
@@ -295,8 +379,11 @@ void flipper_subghz_rx_stop(void) {
     /* The task's longest wait is the 100 ms drain timeout. */
     for(int i = 0; i < 20 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
 
-    flipper_subghz_rmt_rx_stop();
-    flipper_subghz_chip_idle();
+    if(!s_external) {
+        flipper_subghz_rmt_rx_stop();
+        flipper_subghz_chip_idle();
+    }
+    s_external = false;
     decoders_free();
 
     free(s_frame);
@@ -310,7 +397,7 @@ void flipper_subghz_rx_stop(void) {
 }
 
 uint32_t flipper_subghz_rx_dropped(void) {
-    return flipper_subghz_rmt_rx_dropped();
+    return s_external ? s_ext_dropped : flipper_subghz_rmt_rx_dropped();
 }
 
 bool flipper_subghz_tx_raw(const int32_t* pulses, size_t count) {

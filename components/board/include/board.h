@@ -452,7 +452,22 @@ typedef struct {
     char     sub[384];
 } board_subghz_signal_t;
 
-/* True when the accessory is attached and its CC1101 came up. */
+/* WHICH RADIO RECEIVES. The keyboard accessory's CC1101 whenever it is there;
+ * without it, the LR2021 on the boards that carry one (V1's TFT SKU, V2),
+ * receiving OOK sliced from its raw I/Q (docs/apps/SUBGHZ.md §8): about
+ * +/-40 kHz around the tuned frequency instead of the CC1101's 650 kHz, FM
+ * presets heard as OOK, and Meshtastic paused while the app listens or
+ * analyses. The LR2021 does not transmit here. */
+typedef enum {
+    BOARD_SUBGHZ_RADIO_NONE = 0,
+    BOARD_SUBGHZ_RADIO_CC1101,
+    BOARD_SUBGHZ_RADIO_LR2021,
+} board_subghz_radio_t;
+board_subghz_radio_t board_subghz_radio(void);
+/* True when board_subghz_transmit() can send: the CC1101 only. */
+bool board_subghz_can_transmit(void);
+
+/* True when a radio for this app is there (board_subghz_radio() != NONE). */
 bool board_subghz_available(void);
 
 /* Power the module, point the antenna switch at the band, and start listening.

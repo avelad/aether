@@ -34,6 +34,7 @@
   "T_LOW_BAND_NOTE": "Abaixo de 300 MHz o chip está fora da banda especificada: sintoniza à mesma, mas ouve pior. Os comandos Clemsa, Pujol e Celinsa vivem em 287,8 e 290.",
   "T_MANUAL_CAPTURE": "Captura manual",
   "T_MANUAL_HINT": "Para ouvir ou gravar uma frequência conhecida.",
+  "T_MESH_PAUSED": "Meshtastic em pausa",
   "T_MODULATION": "Modulação",
   "T_NAME": "Sub-GHz",
   "T_NO_RADIO": "O rádio não respondeu",

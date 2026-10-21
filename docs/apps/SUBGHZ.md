@@ -334,12 +334,31 @@ rotation, and remote associations and original RAW files survive the workflows.
   cannot ship; without it Keeloq-family remotes are not decoded.
 - **`bin_raw`** is not registered.
 
-## 8. The LR2021, measured (no backend yet)
+## 8. The LR2021 backend
 
-The V1 TFT SKU and V2 carry an LR2021 — Meshtastic's LoRa chip — and no
-CC1101 unless the keyboard is fitted. Whether this app could run on it was
-measured on V1 (serial 5C84308131, no keyboard) on 2026-10-20/21, with session
-probes since removed. Nothing below is built.
+The V1 TFT SKU and V2 carry an LR2021 — Meshtastic's LoRa chip — and no CC1101
+unless the keyboard is fitted. The app receives on it when there is no CC1101:
+`board_subghz_radio()` picks the CC1101 whenever the accessory is there and the
+LR2021 otherwise, so the whole app — Listen, Record, Saved, the detection
+assistant, the analyser — runs unchanged, and plugging the keyboard back in
+returns it to the CC1101 on the next start. The LR2021 **does not transmit**
+here (`board_subghz_can_transmit()` is false), so Send is disabled and the
+remote library says so; a capture is still saved for a future transmit path.
+The app is gated by `present` (the accessory **or** an LR2021), not
+`needs_keyboard`. §8.1–8.4 are the measurements the backend stands on; they
+were taken on V1 (serial 5C84308131, no keyboard) on 2026-10-20/21 with
+session probes since removed.
+
+**How it is wired.** `board_lora_iq` streams the raw I/Q; `board_subghz.cpp`
+slices the OOK envelope (power over 24 µs, a floor learned from quiet samples,
+on at +10 dB and off at +7, a sample worth 8 µs) and pushes the runs to the
+same decoder worker through its external source
+(`flipper_subghz_rx_start_external`), so the decoders, the frame, the recorder
+and the signal list are the CC1101's. The analyser reads the LR2021's RSSI over
+the same band plan through the lend API. Borrowing the radio pauses Meshtastic
+(the freq chip shows it), and the CC1101 always wins when both are there. The
+slice decoded a real fan remote live, frame-for-frame with the offline path, on
+V1 (§8.4).
 
 ### 8.1 Receiving: there is no GDO0
 

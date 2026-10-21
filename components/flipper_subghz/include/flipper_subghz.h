@@ -102,6 +102,19 @@ bool flipper_subghz_rx_start(
     void* ctx);
 void flipper_subghz_rx_stop(void);
 
+/* The same worker, fed by a radio that has no pin for the RMT to time: the
+ * LR2021, whose runs board.cpp slices from its I/Q stream. The chip is not
+ * touched; push signed runs (positive = carrier on, a low run of 10 ms or more
+ * ends a frame) and keep the RSSI cache current. Stop with
+ * flipper_subghz_rx_stop(). The push never blocks: a full ring drops, counted
+ * by flipper_subghz_rx_dropped(). */
+bool flipper_subghz_rx_start_external(
+    flipper_subghz_decoded_cb on_decoded,
+    flipper_subghz_pulse_cb on_pulse,
+    void* ctx);
+void flipper_subghz_rx_push(int32_t run);
+void flipper_subghz_rx_set_rssi(float dbm);
+
 /* Tell the worker where the chip is tuned, so a decode can be serialised into a
  * `.sub` that records it. The board calls this; nothing else should. */
 void flipper_subghz_rx_set_radio(uint32_t frequency, uint8_t preset);

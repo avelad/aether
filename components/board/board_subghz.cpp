@@ -23,6 +23,8 @@
  */
 #include "radio_bus.h"
 #include "board.h"
+#include "board_lora_iq.h"
+#include "board_lora_lend.h"
 #include "subghz_acquisition.h"
 #include "sdkconfig.h"
 
@@ -90,6 +92,21 @@ static uint32_t s_frequency;
 static volatile uint32_t s_events;
 static volatile bool s_transmitting;
 static uint8_t s_preset;
+
+/* WHICH RADIO IS RECEIVING, chosen each time the app starts a radio operation.
+ * The CC1101 always wins when the accessory is here; the LR2021 serves only
+ * when there is no CC1101, so plugging the keyboard back in returns the app to
+ * it on the next start. BOARD_SUBGHZ_RADIO_NONE while nothing is running. */
+static board_subghz_radio_t s_radio;
+
+static board_subghz_radio_t pick_radio(void)
+{
+    if (board_keyboard_present() && Driver::GetInstance().IsCc1101Ready())
+        return BOARD_SUBGHZ_RADIO_CC1101;
+    if (board_lora_spectrum_available())
+        return BOARD_SUBGHZ_RADIO_LR2021;
+    return BOARD_SUBGHZ_RADIO_NONE;
+}
 
 /* PSRAM, like every buffer of this size in the OS: sixteen signals at 240-odd
  * bytes each is ~4 KB, and internal .bss is what the boot DMA pool competes
@@ -250,9 +267,123 @@ static void on_pulse(int32_t signed_us, void *ctx)
         s_record_burst = false;
 }
 
+/* --- OOK from the LR2021's I/Q -------------------------------------------- *
+ *
+ * The LR2021 has no demodulated-bit pin for RMT to time, so board_lora_iq
+ * streams its raw samples and this slices the envelope into the same runs the
+ * CC1101's GDO0 would have produced. Fed to the worker through its external
+ * source (flipper_subghz_rx_start_external), so the decoders, the frame and the
+ * recorder below it are exactly the CC1101's.
+ *
+ * THE SLICER RUNS IN THE SINK, on the streaming task (core 1), so it is integer
+ * and short: power over three samples (24 us at 125 kS/s), a floor learned from
+ * quiet samples, on at +10 dB and off at +7 (hysteresis), a sample worth 8 us.
+ * These are the values that decoded a real remote frame-for-frame against the
+ * offline path on V1 (docs/apps/SUBGHZ.md §8). */
+static bool s_sl_init;
+static uint32_t s_sl_ninit;
+static double s_sl_acc;
+static float s_sl_floor, s_sl_p1, s_sl_p2;
+static bool s_sl_lvl;
+static uint32_t s_sl_run;
+static int64_t s_sl_rssi_at;
+
+static void slicer_reset(void)
+{
+    s_sl_init = false;
+    s_sl_ninit = 0;
+    s_sl_acc = 0;
+    s_sl_floor = s_sl_p1 = s_sl_p2 = 0;
+    s_sl_lvl = false;
+    s_sl_run = 0;
+    s_sl_rssi_at = 0;
+}
+
+/* One run out to the worker. Positive = carrier on; a low run of 20 ms is a
+ * frame boundary the worker resets on. */
+static void slicer_emit(bool level, uint32_t samples)
+{
+    const int32_t run = level ? (int32_t)(samples * 8u) : -(int32_t)(samples * 8u);
+    flipper_subghz_rx_push(run);
+}
+
+static void slicer_feed(const uint8_t *d, size_t n, void *)
+{
+    for (size_t i = 0; i + 3 < n; i += 4) {
+        const float I = (int16_t)(d[i] | d[i + 1] << 8);
+        const float Q = (int16_t)(d[i + 2] | d[i + 3] << 8);
+        const float p = I * I + Q * Q;
+        const float s3 = (p + s_sl_p1 + s_sl_p2) * (1.0f / 3.0f);
+        s_sl_p2 = s_sl_p1;
+        s_sl_p1 = p;
+        if (!s_sl_init) {
+            s_sl_acc += s3;
+            if (++s_sl_ninit == 4000) { s_sl_floor = (float)(s_sl_acc / 4000.0); s_sl_init = true; }
+            continue;
+        }
+        const bool nl = s_sl_lvl ? s3 > s_sl_floor * 5.0f : s3 > s_sl_floor * 10.0f;
+        /* The floor only follows quiet samples, slowly, so the signal we are
+         * waiting for cannot raise it. */
+        if (!nl && s3 < s_sl_floor * 3.0f) s_sl_floor += (s3 - s_sl_floor) * (1.0f / 8192.0f);
+        if (nl == s_sl_lvl) {
+            s_sl_run++;
+            /* A long quiet stretch ends the frame (2500 samples = 20 ms). */
+            if (!s_sl_lvl && s_sl_run >= 2500) { slicer_emit(false, s_sl_run); s_sl_run = 0; }
+            continue;
+        }
+        if (s_sl_run) slicer_emit(s_sl_lvl, s_sl_run);
+        s_sl_lvl = nl;
+        s_sl_run = 1;
+    }
+    /* Signal strength for the screen, from the chip itself, a few times a
+     * second: the slicer's floor is relative, not dBm. */
+    const int64_t t = esp_timer_get_time();
+    if (t - s_sl_rssi_at >= 50000) {
+        flipper_subghz_rx_set_rssi(board_lora_iq_rssi());
+        s_sl_rssi_at = t;
+    }
+}
+
+/* Start / stop the LR2021 receiver: the worker on its external source, then
+ * the stream feeding it. The signal list, recorder and `on_decoded`/`on_pulse`
+ * are the same ones the CC1101 uses. */
+static bool lr2021_rx_start(uint32_t frequency_hz, uint8_t preset)
+{
+    slicer_reset();
+    s_frequency = frequency_hz;
+    s_preset = preset;
+    /* The LR2021 hears one envelope; the preset only picks how it is decoded,
+     * and OOK is what a remote is. It is recorded for the file and the UI. */
+    flipper_subghz_rx_set_radio(frequency_hz, preset);
+    s_signal_count = 0;
+    s_last_pulse_count = 0;
+    if (!flipper_subghz_rx_start_external(on_decoded, on_pulse, nullptr)) return false;
+    if (!board_lora_iq_start(frequency_hz, slicer_feed, nullptr)) {
+        flipper_subghz_rx_stop();
+        return false;
+    }
+    return true;
+}
+
+static void lr2021_rx_stop(void)
+{
+    board_lora_iq_stop();
+    flipper_subghz_rx_stop();
+}
+
+extern "C" board_subghz_radio_t board_subghz_radio(void)
+{
+    return s_radio != BOARD_SUBGHZ_RADIO_NONE ? s_radio : pick_radio();
+}
+
+extern "C" bool board_subghz_can_transmit(void)
+{
+    return board_subghz_radio() == BOARD_SUBGHZ_RADIO_CC1101;
+}
+
 extern "C" bool board_subghz_available(void)
 {
-    return board_keyboard_present() && Driver::GetInstance().IsCc1101Ready();
+    return pick_radio() != BOARD_SUBGHZ_RADIO_NONE;
 }
 
 /* LILYGO's Cc1101 drives its chip select by hand as well (Cc1101::Transfer),
@@ -267,7 +398,8 @@ static bool cc1101_mode(Driver &d, Driver::Cc1101OperatingMode m)
 
 extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
-    if (!board_subghz_available()) return false;
+    const board_subghz_radio_t radio = pick_radio();
+    if (radio == BOARD_SUBGHZ_RADIO_NONE) return false;
     board_subghz_spectrum_stop();   /* one owner of the chip at a time */
     if (s_running) board_subghz_stop();
 
@@ -279,6 +411,13 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     if (!s_mutex || !s_last_pulses) {
         ESP_LOGE(TAG, "alloc failed");
         return false;
+    }
+
+    if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
+        if (!lr2021_rx_start(frequency_hz, preset)) return false;
+        s_radio = BOARD_SUBGHZ_RADIO_LR2021;
+        s_running = true;
+        return true;
     }
 
     auto &d = Driver::GetInstance();
@@ -315,6 +454,7 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
         cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
         return false;
     }
+    s_radio = BOARD_SUBGHZ_RADIO_CC1101;
     s_running = true;
     return true;
 }
@@ -324,10 +464,16 @@ extern "C" void board_subghz_stop(void)
     if (!s_running) return;
     s_running = false;
     s_recording = false;
+    if (s_radio == BOARD_SUBGHZ_RADIO_LR2021) {
+        lr2021_rx_stop();
+        s_radio = BOARD_SUBGHZ_RADIO_NONE;
+        return;
+    }
     flipper_subghz_rx_stop();
     flipper_subghz_end();
     /* Sleep, never deinit: the SPI device belongs to the LILYGO driver. */
     cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
+    s_radio = BOARD_SUBGHZ_RADIO_NONE;
 }
 
 extern "C" bool board_subghz_running(void) { return s_running; }
@@ -467,15 +613,93 @@ static void analyser_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* The same sweep on the LR2021: borrow Meshtastic's radio, set FSK once, and
+ * read each channel's RSSI through the lend API (board_lora_lend.h). The
+ * scoring -- floor, hit, peak -- is the CC1101 task's, unchanged; only the
+ * reading differs. No antenna switch: the LR2021's LF path covers the band. */
+static bool s_analyser_lr2021;
+
+static void lr2021_analyser_task(void *arg)
+{
+    (void)arg;
+    bool ready = false;
+    if (board_lora_lend_take(&s_analyser_stop)) {
+        board_lora_lend_lock();
+        /* A filter wide enough to catch a carrier near the channel. */
+        ready = board_lora_lend_fsk_locked(kSweep[0], 250000u);
+        board_lora_lend_unlock();
+    }
+    while (ready && !s_analyser_stop) {
+        board_lora_lend_lock();
+        for (uint16_t i = 0; i < SWEEP_COUNT && !s_analyser_stop; i++) {
+            if ((i & 7) == 7) { board_lora_lend_unlock(); vTaskDelay(1); board_lora_lend_lock(); }
+            const float rssi = board_lora_lend_rssi_locked(kSweep[i], 150);
+            s_sweep_index = i;
+            s_sweep_rssi = rssi;
+            if (rssi <= -127.0f) continue;
+            if (!lock(20)) continue;
+            const bool hit = sg_acquisition_observe(&s_channels[i], rssi, s_assistant_baseline);
+            s_peaks[i].rssi_dbm = rssi;
+            s_peaks[i].samples++;
+            s_sample_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
+            if (hit) {
+                s_peaks[i].floor_dbm = s_channels[i].floor;
+                s_peaks[i].hit_dbm = rssi;
+                if (rssi > s_peaks[i].peak_dbm) s_peaks[i].peak_dbm = rssi;
+                if (s_peaks[i].hits != UINT32_MAX) s_peaks[i].hits++;
+                s_peak_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
+            }
+            unlock();
+        }
+        board_lora_lend_unlock();
+        s_sweep_passes = s_sweep_passes + 1;
+        vTaskDelay(1);
+    }
+    if (s_analyser_lr2021) board_lora_lend_give();
+    s_analyser = NULL;
+    vTaskDelete(NULL);
+}
+
+static void analyse_reset_peaks(void)
+{
+    for (size_t i = 0; i < SWEEP_COUNT; i++) {
+        memset(&s_peaks[i], 0, sizeof(s_peaks[i]));
+        s_peaks[i].frequency = kSweep[i];
+        s_peaks[i].peak_dbm = -127.0f;
+        s_peak_when[i] = 0;
+        s_sample_when[i] = 0;
+        sg_acquisition_init(&s_channels[i]);
+    }
+}
+
 static bool analyse_start(flipper_subghz_preset_t preset)
 {
     if (s_analysing) return true;
-    if (!board_subghz_available()) return false;
+    const board_subghz_radio_t radio = pick_radio();
+    if (radio == BOARD_SUBGHZ_RADIO_NONE) return false;
     board_subghz_spectrum_stop();
     if (s_running) board_subghz_stop();
 
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
     if (!s_mutex) return false;
+
+    if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
+        analyse_reset_peaks();
+        s_assistant_baseline = preset == FLIPPER_SUBGHZ_PRESET_OOK270;
+        s_sweep_index = 0;
+        s_sweep_passes = 0;
+        s_sweep_rssi = -127.0f;
+        s_analyser_lr2021 = true;
+        s_analyser_stop = false;
+        if (xTaskCreatePinnedToCore(lr2021_analyser_task, "subghz_sweep", 4096, NULL, 5,
+                                    &s_analyser, 1) != pdPASS) {
+            s_analyser = NULL;
+            return false;
+        }
+        s_analysing = true;
+        return true;
+    }
+    s_analyser_lr2021 = false;
 
     auto &d = Driver::GetInstance();
     if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) return false;
@@ -542,7 +766,10 @@ extern "C" void board_subghz_analyse_stop(void)
     if (!s_analysing) return;
     s_analysing = false;
     s_analyser_stop = true;
-    for (int i = 0; i < 50 && s_analyser; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    /* The LR2021 sweep can be up to a channel's dwell plus a 60 s stream turn;
+     * the CC1101's wakes within a dwell. The task gives the radio back itself. */
+    for (int i = 0; i < 120 && s_analyser; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    if (s_analyser_lr2021) return;
 
     flipper_subghz_end();
     cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
@@ -885,7 +1112,9 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
                                       const int32_t *pulses, size_t count)
 {
     if (!pulses || count == 0) return false;
-    if (!board_subghz_available()) return false;
+    /* The CC1101 only: the LR2021's transmit path is not built here, and the
+     * app never offers Send on it (board_subghz_can_transmit). */
+    if (pick_radio() != BOARD_SUBGHZ_RADIO_CC1101) return false;
 
     /* Transmitting takes the radio away from receiving, on purpose and
      * visibly: the app stops listening, sends, and starts again if it was. */
@@ -930,6 +1159,8 @@ extern "C" board_radio_state_t board_subghz_activity(uint32_t *events)
 #else /* no keyboard accessory on this board: the radio does not exist */
 
 extern "C" bool board_subghz_available(void) { return false; }
+extern "C" board_subghz_radio_t board_subghz_radio(void) { return BOARD_SUBGHZ_RADIO_NONE; }
+extern "C" bool board_subghz_can_transmit(void) { return false; }
 extern "C" board_radio_state_t board_subghz_activity(uint32_t *e)
 { if (e) *e = 0; return BOARD_RADIO_IDLE; }
 extern "C" bool board_subghz_start(uint32_t f, uint8_t p) { (void)f; (void)p; return false; }

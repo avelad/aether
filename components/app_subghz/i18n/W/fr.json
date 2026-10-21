@@ -42,6 +42,7 @@
   "W_NOT_CONFIRMED": "Aucun résultat confirmé pour le moment.",
   "W_NOT_RECOGNIZED": "Signal non reconnu",
   "W_NO_MATCH": "Aucune télécommande correspondante",
+  "W_NO_TX": "Cette radio ne fait que recevoir. Les captures restent ici.",
   "W_ONE_BUTTON": "1 bouton",
   "W_PRESS_AGAIN": "Appuie à nouveau sur le même bouton",
   "W_PRESS_LATER": "Ensuite, nous vous demanderons d’appuyer sur un bouton.",

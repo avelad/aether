@@ -539,7 +539,15 @@ ST25R3916 over I²C and no keyboard gate (Phase 8); its hardware checks are owed
 | Classic emulation beyond UID | — | Needs custom-parity TX (`digital_signal`), not ported |
 | Key recovery (nested, darkside, hardnested) | — | Backlog |
 
-### Sub-GHz (CC1101)
+### Sub-GHz (CC1101 or LR2021)
+
+✅ **LR2021 receive backend** (2026-10-21): with no keyboard, the app receives
+on the LR2021 — raw I/Q streamed at 125 kS/s on core 1, the OOK envelope sliced
+to the same decoders, the analyser reading its RSSI — and the gate is `present`
+(accessory or LR2021). A real fan remote decoded live, frame-for-frame with the
+offline path, on V1 (SUBGHZ.md §8). It does not transmit: Send is disabled,
+captures still save. Meshtastic is lent and given back. **Owed:** an LR2021
+transmit path; V2 on hardware.
 
 | Item | State | Notes |
 |---|---|---|

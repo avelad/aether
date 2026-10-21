@@ -42,6 +42,7 @@
   "W_NOT_CONFIRMED": "Noch kein bestätigtes Ergebnis.",
   "W_NOT_RECOGNIZED": "Signal nicht erkannt",
   "W_NO_MATCH": "Keine passenden Fernbedienungen",
+  "W_NO_TX": "Dieses Funkmodul empfängt nur. Aufnahmen bleiben hier.",
   "W_ONE_BUTTON": "1 Taste",
   "W_PRESS_AGAIN": "Dieselbe Taste erneut drücken",
   "W_PRESS_LATER": "Danach werden Sie gebeten, eine Taste zu drücken.",

@@ -1451,11 +1451,23 @@ bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
     return true;
 }
 
-bool board_subghz_available(void) { return kbd_here(); }
+/* The CC1101 whenever the keyboard is here, else the LR2021 where one is
+ * fitted (AETHER_SIM_LORA=lr2021 on V1, or the V2 target) -- the same choice
+ * board_subghz.cpp makes. The LR2021 only receives. */
+board_subghz_radio_t board_subghz_radio(void)
+{
+    if (kbd_here()) return BOARD_SUBGHZ_RADIO_CC1101;
+    if (board_lora_spectrum_available()) return BOARD_SUBGHZ_RADIO_LR2021;
+    return BOARD_SUBGHZ_RADIO_NONE;
+}
+bool board_subghz_can_transmit(void) { return board_subghz_radio() == BOARD_SUBGHZ_RADIO_CC1101; }
+bool board_subghz_available(void) { return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE; }
 
 bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
-    if (!kbd_here()) return false;
+    if (!board_subghz_available()) return false;
+    /* On the LR2021 it is Meshtastic's radio: the app shows it paused. */
+    if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021) s_ls_from_mesh = svc_mesh_running();
     s_sg_running = true;
     s_sg_freq = frequency_hz;
     s_sg_preset = preset;

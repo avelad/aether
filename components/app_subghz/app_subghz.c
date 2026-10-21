@@ -530,7 +530,7 @@ static bool transmit_signal(const board_subghz_signal_t *sig, const int32_t *pul
 static void tx_send(lv_event_t *e)
 {
     (void)e;
-    if (s_focus.rolling) return;
+    if (s_focus.rolling || !board_subghz_can_transmit()) return;
     const bool ok = transmit_signal(&s_focus, s_focus_pulses, s_focus_pulse_count);
     if (s_status_lbl) {
         lv_label_set_text(s_status_lbl, T(ok ? T_TX_DONE : T_TX_FAIL));
@@ -635,7 +635,8 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_style_text_font(caption, &aether_font_20, 0);
     lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_t *send = action(row, T(T_SEND), tx_send, SG_INSET);
-    if (s_focus.rolling || s_focus_pulse_count < 2) lv_obj_add_state(send, LV_STATE_DISABLED);
+    if (s_focus.rolling || s_focus_pulse_count < 2 || !board_subghz_can_transmit())
+        lv_obj_add_state(send, LV_STATE_DISABLED);
 }
 
 static void detail_destroy(void)
@@ -848,7 +849,8 @@ static void saved_detail(void)
     s_status_lbl = muted(c, ok ? (s_focus.rolling ? T(T_ROLLING) : "") : T(T_FILE_ERROR));
     lv_obj_t *row = sg_row(s_detail_pane, OS_ROW_MIN);
     lv_obj_t *send = action(row, T(T_SEND), tx_send, SG_ACCENT);
-    if (!ok || s_focus.rolling || !s_focus_pulse_count) lv_obj_add_state(send, LV_STATE_DISABLED);
+    if (!ok || s_focus.rolling || !s_focus_pulse_count || !board_subghz_can_transmit())
+        lv_obj_add_state(send, LV_STATE_DISABLED);
     if (!s_focus.protocol[0] || !strcmp(s_focus.protocol, "RAW"))
         action(row, T(T_RAW_LAB), saved_raw, SG_INSET);
     else action(row, T(T_GROUP), saved_group, SG_INSET);
@@ -910,8 +912,19 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
 static void freq_chip_paint(void)
 {
     if (!s_freq_chip) return;
-    char t[64], mhz[16]; freq_label(s_freq_hz, mhz, sizeof(mhz));
-    snprintf(t, sizeof(t), "%s MHz · %s", mhz, PRESETS[s_preset]);
+    char t[96], mhz[16]; freq_label(s_freq_hz, mhz, sizeof(mhz));
+    /* Name the LR2021 when it is the one receiving, with the cost it carries:
+     * it is Meshtastic's radio, borrowed while the app listens. The CC1101 is
+     * the accessory's own and needs no note. */
+    if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021) {
+        snprintf(t, sizeof(t), "%s MHz · %s · LR2021%s", mhz, PRESETS[s_preset],
+                 board_lora_lent_from_mesh() ? " · " : "");
+        if (board_lora_lent_from_mesh()) {
+            strncat(t, T(T_MESH_PAUSED), sizeof(t) - strlen(t) - 1);
+        }
+    } else {
+        snprintf(t, sizeof(t), "%s MHz · %s", mhz, PRESETS[s_preset]);
+    }
     lv_label_set_text(lv_obj_get_child(s_freq_chip, 0), t);
 }
 
@@ -1558,14 +1571,17 @@ static void on_destroy(void)
 
 static const char *subghz_name(void) { return T(T_NAME); }
 
+/* The accessory's CC1101, or the LR2021 on the boards that carry one: with
+ * neither, no app, hidden from Home (not dimmed), like NFC. The LoRa chip is
+ * identified after boot, so the shell's gate tick brings the tile in then. */
+static bool subghz_present(void) { return board_subghz_available(); }
+
 static const os_app_t SUBGHZ_APP = {
     .id         = "subghz",
     .name       = subghz_name,
     .icon       = AETHER_SYM_SUBGHZ,
     .color      = 0x8957e5,
-    /* The CC1101 rides the keyboard expansion, so no accessory means no app --
-     * hidden from Home, not dimmed, exactly like NFC. */
-    .needs_keyboard = true,
+    .present    = subghz_present,
     .on_create  = on_create,
     .on_resume  = on_resume,
     .on_destroy = on_destroy,
