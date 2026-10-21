@@ -396,10 +396,30 @@ the envelope live into the pulse list the decoders and RAW recorder already
 take; analyse and spectrum with the RSSI sweep that exists; transmit through
 the OOK modem. Before that, in this order:
 
-1. **The stream's cost**: 16 MHz SPI (the chip's maximum, and what lr2021-sdr
-   uses), polling transactions with the bus acquired, and fixed-size FIFO
-   reads instead of a level poll before each. The goal is a core that can
-   yield, and enough headroom for 250 kS/s (±80 kHz).
+1. **The stream's cost** — measured 2026-10-21, half done. A probe drove
+   lr2021-sdr's loop (bandwidth check widened) through the LR2021's own
+   `spi_device` with the bus acquired for the session, DMA-capable internal
+   buffers, `override_freq_hz` and BUSY read from GPIO 6, against our
+   `LrContext` as it is (polling transactions already, but bus acquired per
+   transaction and buffers the DMA has to bounce):
+
+   | Path | 125 kS/s | 250 kS/s (LoRa BW 62.5) | 500 kS/s |
+   |---|---|---|---|
+   | `LrContext`, 10 MHz | 5 s clean, 313 µs a loop | overflows in 7 ms | — |
+   | Fast path, 10 MHz | 5 s clean, 241 µs a loop | — | — |
+   | Fast path, 16 MHz | 5 s clean, FIFO peak 148/1024 | **2 × 10 s clean, peak 532–684** | overflows at once |
+
+   **250 kS/s is in reach**, which would double the passband to about
+   ±80 kHz. (20 MHz also ran 250 kS/s but is above the datasheet's 16 MHz;
+   not an option.) **The core is not freed yet**: the loop still polls
+   without pause. `vTaskDelay(1)` sleeps 1.8–2 ms against a FIFO that fills
+   in 2 ms (1 ms at 250 kS/s) and overflows. Waking on a 400–500 µs
+   `gptimer` alarm (an `esp_timer` in task dispatch was later still) kept
+   250 kS/s clean, but a loop takes ~420 µs, so it slept 0.7 % of the time;
+   at 125 kS/s one wake took 5.2 ms with core 1 idle and the alarms firing
+   there, and the FIFO overflowed — not isolated. Next to try: wake on the
+   chip's own FIFO threshold IRQ (direct on V2's GPIO 5; through the XL9535
+   on V1), and DMA transactions that block instead of polling.
 2. **Live slicing** on the stream, measured against the offline result above.
 3. **TX through the OOK modem**, checked on a receiver that is not this chip.
 4. **Meshtastic**: the same lending Espectro uses (ESPECTRO §8.3), for as long
