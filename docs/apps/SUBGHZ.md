@@ -436,7 +436,24 @@ the OOK modem. Before that, in this order:
    125 kS/s (±40 kHz) at the bottom of core 1, owning that core's idle time
    while it listens (its idle task must leave the watchdog meanwhile); V2
    might stream 250 kS/s woken by the IRQ.
-2. **Live slicing** on the stream, measured against the offline result above.
+2. **Live slicing** — measured 2026-10-21, works. The 125 kS/s stream at
+   priority 1 on core 1 (fast SPI path, gain fixed at G10) sliced every block
+   in the stream's own sink — power over 24 µs, floor learned from quiet
+   samples, on at +10 dB, off at +7, runs under 24 µs folded in — and handed
+   runs through a ring to a task on core 0 feeding live instances of every
+   Flipper decoder. The same runs were kept and decoded afterwards with
+   `flipper_subghz_decode_raw`. Three 15 s windows while the fan remote was
+   pressed:
+
+   | Window | Stream | Runs | Live decodes | Offline, same runs |
+   |---|---|---|---|---|
+   | 1 | no loss, gaps ≤ 562 µs | 1,147 | 3 keys (6F, 7F, 7D), Holtek HT12X + CAME | identical, frame for frame |
+   | 2 | no loss, gaps ≤ 553 µs | 4,993 | 6 keys (7D, 7F, 6F, 75, 77, 7E) | identical |
+   | 3, no presses | no loss | 1 | none | none |
+
+   Slicing cost 2.4 % of the stream's time, the decoders 0.2–1 % of core 0;
+   the ring peaked at 11 runs and dropped none. No false decode in the quiet
+   window.
 3. **TX through the OOK modem**, checked on a receiver that is not this chip.
 4. **Meshtastic**: the same lending Espectro uses (ESPECTRO §8.3), for as long
    as the app listens.
