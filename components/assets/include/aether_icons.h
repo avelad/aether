@@ -39,6 +39,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_CALC          "\xEE\xA9\x9F"  /* calculate U+EA5F */
 #define AETHER_SYM_REMOTEID      "\xEF\x81\x8E"  /* radar U+F04E */
 #define AETHER_SYM_SPECTRUM      "\xEE\xAD\xA6"  /* ssid_chart U+EB66 */
+#define AETHER_SYM_WALKIE        "\xEE\x80\xBE"  /* radio U+E03E */
 #define AETHER_SYM_MESH          "\xEE\x83\x89"  /* chat U+E0C9 */
 #define AETHER_SYM_BELL          "\xEE\x9F\xB5"  /* notifications U+E7F5 */
 #define AETHER_SYM_HOME          "\xEE\xA6\xB2"  /* home U+E9B2 */
@@ -110,6 +111,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_ENCRYPTED     "\xEE\x96\x93"  /* encrypted U+E593 */
 #define AETHER_SYM_DELETE        "\xEE\xA4\xAE"  /* delete U+E92E */
 #define AETHER_SYM_CHEVRON       "\xEE\x97\x8C"  /* chevron_right U+E5CC */
+#define AETHER_SYM_CHEVRON_LEFT  "\xEE\x97\x8B"  /* chevron_left U+E5CB */
 #define AETHER_SYM_PIN           "\xEF\x87\x9B"  /* location_on U+F1DB */
 #define AETHER_SYM_NODES         "\xEE\xAE\xBA"  /* cell_tower U+EBBA */
 #define AETHER_SYM_KEY_OFF       "\xEE\xAE\x84"  /* key_off U+EB84 */
