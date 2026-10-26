@@ -14,6 +14,7 @@
   "T_GROUND": "Am Boden",
   "T_LIST": "Liste",
   "T_MESH_PAUSED": "Meshtastic pausiert, solange ADS-B empfängt: beide teilen sich das LR2021.",
+  "T_MESH_PAUSED_SHORT": "Meshtastic pausiert",
   "T_MSGS": "Nachrichten",
   "T_NAME": "ADS-B",
   "T_NO_CALLSIGN": "kein Rufzeichen",

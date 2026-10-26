@@ -14,6 +14,7 @@
   "T_GROUND": "A terra",
   "T_LIST": "Elenco",
   "T_MESH_PAUSED": "Meshtastic è in pausa mentre ADS-B ascolta: condividono l'LR2021.",
+  "T_MESH_PAUSED_SHORT": "Meshtastic in pausa",
   "T_MSGS": "messaggi",
   "T_NAME": "ADS-B",
   "T_NO_CALLSIGN": "nessun nominativo",

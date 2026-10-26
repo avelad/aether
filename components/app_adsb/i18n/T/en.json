@@ -14,6 +14,7 @@
   "T_GROUND": "On the ground",
   "T_LIST": "List",
   "T_MESH_PAUSED": "Meshtastic is paused while ADS-B listens: they share the LR2021.",
+  "T_MESH_PAUSED_SHORT": "Meshtastic paused",
   "T_MSGS": "messages",
   "T_NAME": "ADS-B",
   "T_NO_CALLSIGN": "no callsign",

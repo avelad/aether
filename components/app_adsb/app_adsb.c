@@ -146,7 +146,7 @@ static bool emergency_squawk(const char *sq)
 
 static lv_obj_t *s_root, *s_header, *s_stats, *s_body, *s_list, *s_radar_box, *s_radar;
 static lv_obj_t *s_n_air, *s_n_pos, *s_n_rate, *s_inline;
-static lv_obj_t *s_state, *s_state_text, *s_state_btn, *s_state_btn_label;
+static lv_obj_t *s_state, *s_state_text, *s_state_btn, *s_state_btn_label, *s_state_short;
 static lv_obj_t *s_tab_list, *s_tab_radar, *s_tabs;
 static lv_obj_t *s_range_box, *s_radar_note, *s_empty;
 static lv_timer_t *s_tick;
@@ -838,9 +838,18 @@ static void refresh(void)
     const bool on = st != SVC_ADSB_OFF;
     set_text(s_state_btn_label, T(on ? T_STOP : T_START));
     lv_obj_set_style_bg_color(s_state_btn, lv_color_hex(on ? 0x30363d : C_ACCENT), LV_PART_MAIN);
-    const char *msg = st == SVC_ADSB_OFF  ? T(T_OFF_HINT)
+    const char *msg  = st == SVC_ADSB_OFF  ? T(T_OFF_HINT)
                     : st == SVC_ADSB_BUSY ? T(T_BUSY)
                     : os_radio_on(OS_RADIO_MESH) ? T(T_MESH_PAUSED) : "";
+    /* ON ITS SIDE, WHILE LISTENING, THE NOTE IS TWO WORDS IN THE HEADER.
+     * Height is what landscape lacks, and a full line of "Meshtastic is
+     * paused..." took it from the radar for as long as the receiver ran. The
+     * sentences that matter before you tap (off, busy) keep their line. */
+    const bool compact = s_wide && st == SVC_ADSB_LISTENING;
+    if (s_state_short) {
+        lv_obj_set_hidden(s_state_short, !(compact && msg[0]));
+        msg = compact ? "" : msg;
+    }
     set_text(s_state_text, msg);
     lv_obj_set_hidden(s_state_text, msg[0] == '\0');
     if (s_wide) lv_obj_set_hidden(s_state, msg[0] == '\0');
@@ -956,6 +965,9 @@ static void build_face(lv_obj_t *root)
     /* The receiver: the button that switches it, and what it is doing. On its
      * side the button joins the header as a chip and the note is one line. */
     if (s_wide) {
+        s_state_short = text(s_header, &aether_font_20, C_AMBER);
+        lv_label_set_text(s_state_short, T(T_MESH_PAUSED_SHORT));
+        lv_obj_set_hidden(s_state_short, true);
         s_state_btn = chip(s_header, "", start_cb, NULL);
         s_state_btn_label = lv_obj_get_child(s_state_btn, 0);
         s_state = plain(root);
@@ -1039,7 +1051,7 @@ static void on_resize(lv_event_t *e)
     if (wide == s_wide || !s_root) return;
     lv_obj_clean(s_root);
     s_tabs = s_tab_list = s_tab_radar = NULL;
-    s_n_air = s_n_pos = s_n_rate = s_inline = s_stats = NULL;
+    s_n_air = s_n_pos = s_n_rate = s_inline = s_stats = s_state_short = NULL;
     build_face(s_root);
 }
 
@@ -1064,7 +1076,7 @@ static void on_destroy(void)
     memset(s_rows, 0, sizeof s_rows);
     s_root = s_header = s_stats = s_body = s_list = s_radar_box = s_radar = NULL;
     s_n_air = s_n_pos = s_n_rate = s_inline = NULL;
-    s_state = s_state_text = s_state_btn = s_state_btn_label = NULL;
+    s_state = s_state_text = s_state_btn = s_state_btn_label = s_state_short = NULL;
     s_tabs = s_tab_list = s_tab_radar = NULL;
     s_range_box = s_radar_note = s_empty = NULL;
 }
