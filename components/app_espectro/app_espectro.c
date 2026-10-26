@@ -1008,8 +1008,8 @@ static void sheet_group(lv_obj_t *card, const char *title, uint8_t group,
 /* The bands this hardware has, with the band's own number as the chip's. */
 static void band_group(lv_obj_t *card)
 {
-    int ids[ESP_BAND_COUNT];
-    const char *labels[ESP_BAND_COUNT];
+    int ids[ESP_BAND_COUNT] = {0};
+    const char *labels[ESP_BAND_COUNT] = {0};
     const int n = sg_bands(ids, ESP_BAND_COUNT);
     for (int i = 0; i < n; i++) labels[i] = sg_band_label(ids[i]);
     const int first = s_nchips;
@@ -1017,7 +1017,7 @@ static void band_group(lv_obj_t *card)
     /* One row per kind of band, so the order reads as frequency. */
     for (int i = 1; i < n && first + i < s_nchips; i++) {
         if (sg_band_row(ids[i]) != sg_band_row(ids[i - 1]))
-            lv_obj_add_flag(s_chips[first + i].obj, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
+            lv_obj_set_flex_in_new_track(s_chips[first + i].obj, true);
     }
 }
 
