@@ -16,6 +16,7 @@
 #include "os_power.h"
 #include "svc_gnss.h"
 #include "svc_scan.h"
+#include "svc_adsb.h"
 #include "svc_net.h"
 #include "os_update.h"
 #include "svc_trackers.h"
@@ -46,6 +47,7 @@ static lv_obj_t *s_date;
 static lv_obj_t *s_batt;
 static lv_obj_t *s_batt_icon;
 static lv_obj_t *s_mesh_icon;
+static lv_obj_t *s_adsb_icon;
 static lv_obj_t *s_mesh_ant_ext;
 static lv_obj_t *s_rid_icon, *s_wifi_icon, *s_bt_icon, *s_gnss_icon;
 static lv_obj_t *s_unread_dot;
@@ -837,6 +839,9 @@ static void status_tick(lv_timer_t *t)
     icon_show(s_mesh_icon, os_radio_on(OS_RADIO_MESH));
     icon_show(s_mesh_ant_ext, os_radio_on(OS_RADIO_MESH) &&
                               board_lora_antenna() == BOARD_ANT_EXTERNAL);
+    /* The 1090 MHz receiver: it holds the LoRa chip, so while this shows the
+     * mesh icon beside it is a radio that is switched on and lent out. */
+    icon_show(s_adsb_icon, svc_adsb_running());
 
     if (os_notify_unread() > 0) lv_obj_set_hidden(s_unread_dot, false);
     else                        lv_obj_set_hidden(s_unread_dot, true);
@@ -1029,7 +1034,7 @@ void os_core_start(void)
      * so "is the GPS on right now" is worth a glance and is not the same
      * question as "is GPS allowed".
      *
-     * Order across the cluster: Remote ID, Wi-Fi, Bluetooth, GNSS, mesh,
+     * Order across the cluster: Remote ID, Wi-Fi, Bluetooth, GNSS, mesh, ADS-B,
      * unread, battery icon, percentage. */
     s_rid_icon = status_icon(right, AETHER_SYM_REMOTEID, 0x3fb950);
     s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, 0x58a6ff);
@@ -1047,6 +1052,8 @@ void os_core_start(void)
     lv_obj_set_style_text_font(s_mesh_ant_ext, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_mesh_ant_ext, lv_color_hex(0x9b7bff), LV_PART_MAIN);
     lv_obj_set_hidden(s_mesh_ant_ext, true);
+
+    s_adsb_icon = status_icon(right, AETHER_SYM_ADSB, 0x3fc1b0);
 
     s_unread_dot = lv_obj_create(right);
     lv_obj_set_size(s_unread_dot, 8, 8);

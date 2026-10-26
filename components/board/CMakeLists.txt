@@ -1,7 +1,7 @@
 set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
     esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes app_update radio_bus)
-set(BOARD_SRCS "board.cpp" "board_nfc.cpp" "board_walkie.cpp")
+set(BOARD_SRCS "board.cpp" "board_nfc.cpp" "board_walkie.cpp" "board_lora_adsb.cpp")
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
     list(APPEND BOARD_SRCS "board_usb_power.cpp")
 endif()

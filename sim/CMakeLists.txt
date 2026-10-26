@@ -94,6 +94,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/svc_net/svc_net_wifi.c
                    ${ROOT}/components/ble_adv/*.c
                    ${ROOT}/components/rid_table/*.c
+                   ${ROOT}/components/adsb/*.c
                    ${ROOT}/components/vendor_db/*.c
                    ${ROOT}/components/vcard/*.c
                    ${ROOT}/components/dirfmt/*.c

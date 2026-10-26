@@ -362,7 +362,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 Building: `BUILD-AND-FLASH.md`, `sim/README.md`. Apps and UI:
 `APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
 `WIFI.md`. **One document per app lives in `docs/apps/`**: `README.md` (every
-app and its on-screen limits), `REMOTEID.md`, `MESHTASTIC.md`, `NFC.md`,
+app and its on-screen limits), `REMOTEID.md`, `ADSB.md`, `MESHTASTIC.md`, `NFC.md`,
 `SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md` — a new app-specific doc goes there.
 Code cites `COPROCESSOR §n` / `SCANNERS §n` by number — keep the numbering
 stable.

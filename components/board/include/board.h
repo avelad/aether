@@ -1150,6 +1150,31 @@ bool   board_lora_lent(void);
  * screen says is paused. */
 bool   board_lora_lent_from_mesh(void);
 
+/* --- ADS-B on the LR2021: 1090 MHz through the OOK packet engine -----------
+ *
+ * 1090 MHz is outside both of the LR2021's datasheet bands, and its raw I/Q
+ * stops at 250 kS/s -- an eighth of what Mode S needs. Its OOK modem is what
+ * reaches it: the LF path tunes there (lr2021-sdr measured 100-1480 MHz), the
+ * modem runs at 2 Mchip/s, and its preamble detector is handed the Mode S
+ * preamble as a 16-chip pattern. Every detection is a 30-byte packet of
+ * chips; the frame starts a few chips in (adsb_from_chips() finds it).
+ * Measured on V1 in Madrid, 2026-10-26: CRC-clean DF17s through the external
+ * antenna at -64..-102 dBm, fixed gain G13 well ahead of the AGC
+ * (docs/apps/ADSB.md §2).
+ *
+ * Meshtastic's radio is LENT for as long as this runs, as for a spectrum
+ * sweep, and given back on stop. The sink runs on the receiver's own task
+ * (core 1), several hundred times a second -- most detections are noise -- so
+ * it must be quick and must not block. `rssi_x2` is the packet's RSSI while
+ * "on", in half-dB. */
+typedef void (*board_adsb_sink)(void *ctx, const uint8_t *chips, size_t n, int16_t rssi_x2);
+bool board_lora_adsb_available(void);
+bool board_lora_adsb_start(board_adsb_sink sink, void *ctx);
+void board_lora_adsb_stop(void);
+bool board_lora_adsb_running(void);
+/* Detector firings since start, frames or not. */
+uint32_t board_lora_adsb_detections(void);
+
 /* --- 2.4 GHz scan (nRF24L01+ on the keyboard expansion) ------------------
  *
  * The same accessory as NFC and sub-GHz, and the same rules: gated on the

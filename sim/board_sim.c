@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <pthread.h>
+#include <unistd.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -1792,3 +1793,75 @@ size_t board_nrf_read_rows(uint8_t *dst, size_t max)
     nrf_pump();
     return rfscan_acc_rows(&s_nrf_acc, dst, max);
 }
+
+/* --- ADS-B: the LR2021's 1090 MHz receiver, replayed -----------------------
+ *
+ * No radio here, and nothing invented either: the receiver replays frames the
+ * real one heard in Madrid (adsb_replay.inc), turned back into chips at the
+ * offset the hardware delivers them, on a thread of its own as the board's
+ * task is. Same LR2021 gate as Espectro: AETHER_SIM_LORA=lr2021 or V2. */
+#include "adsb_replay.inc"
+
+static pthread_t s_adsb_thread;
+static atomic_bool s_adsb_on, s_adsb_stop;
+static board_adsb_sink s_adsb_sink;
+static void *s_adsb_ctx;
+static atomic_uint s_adsb_detections;
+
+static void *adsb_replay_thread(void *arg)
+{
+    (void)arg;
+    const size_t n = sizeof ADSB_REPLAY / sizeof ADSB_REPLAY[0];
+    while (!atomic_load(&s_adsb_stop)) {
+        uint32_t t0 = 0;
+        for (size_t i = 0; i < n && !atomic_load(&s_adsb_stop); i++) {
+            const uint32_t wait = ADSB_REPLAY[i].t_ms - t0;
+            t0 = ADSB_REPLAY[i].t_ms;
+            for (uint32_t w = 0; w < wait && !atomic_load(&s_adsb_stop); w += 20) usleep(20000);
+            uint8_t frame[14] = {0}, chips[30] = {0};
+            const size_t len = strlen(ADSB_REPLAY[i].hex) / 2;
+            for (size_t k = 0; k < len && k < sizeof frame; k++) {
+                unsigned v;
+                sscanf(ADSB_REPLAY[i].hex + 2 * k, "%2x", &v);
+                frame[k] = (uint8_t)v;
+            }
+            for (size_t b = 0; b < len * 8; b++) {
+                const int bit = (frame[b >> 3] >> (7 - (b & 7))) & 1;
+                const size_t c = 13 + 2 * b + (bit ? 0 : 1);
+                chips[c >> 3] |= (uint8_t)(0x80u >> (c & 7));
+            }
+            atomic_fetch_add(&s_adsb_detections, 1);
+            if (s_adsb_sink) s_adsb_sink(s_adsb_ctx, chips, sizeof chips, ADSB_REPLAY[i].rssi_x2);
+        }
+    }
+    return NULL;
+}
+
+bool board_lora_adsb_available(void) { return board_lora_spectrum_available(); }
+
+bool board_lora_adsb_start(board_adsb_sink sink, void *ctx)
+{
+    if (atomic_load(&s_adsb_on)) return true;
+    if (!sink || !board_lora_adsb_available()) return false;
+    s_adsb_sink = sink;
+    s_adsb_ctx = ctx;
+    atomic_store(&s_adsb_detections, 0);
+    atomic_store(&s_adsb_stop, false);
+    if (pthread_create(&s_adsb_thread, NULL, adsb_replay_thread, NULL) != 0) return false;
+    atomic_store(&s_adsb_on, true);
+    printf("I sim: ADS-B receiver on (replaying %zu real frames)\n",
+           sizeof ADSB_REPLAY / sizeof ADSB_REPLAY[0]);
+    return true;
+}
+
+void board_lora_adsb_stop(void)
+{
+    if (!atomic_load(&s_adsb_on)) return;
+    atomic_store(&s_adsb_stop, true);
+    pthread_join(s_adsb_thread, NULL);
+    atomic_store(&s_adsb_on, false);
+    s_adsb_sink = NULL;
+}
+
+bool board_lora_adsb_running(void) { return atomic_load(&s_adsb_on); }
+uint32_t board_lora_adsb_detections(void) { return atomic_load(&s_adsb_detections); }

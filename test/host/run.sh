@@ -35,6 +35,14 @@ cc -std=c11 -Wall -Wextra -Werror -shared -fPIC \
    components/svc_netscan/discovery_wire.c -o /tmp/aether_discovery_wire.so
 AETHER_DISCOVERY_WIRE=/tmp/aether_discovery_wire.so python3 test/host/test_discovery_live.py
 
+# ADS-B: Mode S frames, CPR and the aircraft table, against pyModeS's and
+# the 1090 MHz Riddle's vectors and chips the LR2021 received in Madrid.
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/adsb/include \
+   test/host/test_adsb.c components/adsb/adsb.c components/adsb/adsb_table.c \
+   components/adsb/adsb_country.c components/adsb/adsb_db.c -o /tmp/aether_adsb_test -lm
+/tmp/aether_adsb_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_gnss/include \
    test/host/test_gnss_parser.c components/svc_gnss/gnss_parser.c \

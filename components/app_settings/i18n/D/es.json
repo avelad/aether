@@ -1,4 +1,8 @@
 {
+  "D_ADB": "Aeronaves",
+  "D_ADB_E_CARD": "Sin tarjeta o sin espacio",
+  "D_ADB_FETCH": "Descargando aeronaves",
+  "D_ADB_NOTE": "Matrículas y modelos para ADS-B, de tar1090-db (la base de datos de Mictronics): unos 8 MB de descarga y 27 MB en la tarjeta. Sin ella ADS-B sigue funcionando y muestra la dirección ICAO.",
   "D_ADDRESS": "Dirección",
   "D_AUTOJOIN_SHORT": "Conectarse automáticamente",
   "D_BAND": "Banda",

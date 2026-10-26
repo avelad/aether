@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "settings_internal.h"
+#include "svc_adsb.h"
 
 #include "os_core.h"
 #include "os_svc.h"
@@ -164,6 +165,12 @@ static void open_vendors(lv_event_t *e)
     const os_view_t v = {.on_create = settings_vendor_detail};
     os_view_push(&v);
 }
+static void open_aircraft(lv_event_t *e)
+{
+    (void)e;
+    const os_view_t v = {.on_create = settings_aircraft_detail};
+    os_view_push(&v);
+}
 
 /* The mark that says a row goes somewhere. Same glyph and same grey the
  * settings list itself uses, so a row here reads as navigable for the same
@@ -219,6 +226,14 @@ void settings_net_detail(lv_obj_t *root)
     lv_obj_set_clickable(r2, true);
     lv_obj_add_event_cb(r2, open_vendors, LV_EVENT_CLICKED, NULL);
     chevron(r2);
+    /* The ADS-B aircraft database is the same kind of table, fetched the same
+     * way -- and only where an LR2021 can hear 1090 MHz. */
+    if (svc_adsb_available()) {
+        lv_obj_t *r3 = settings_row(c2, settings_d(D_ADB));
+        lv_obj_set_clickable(r3, true);
+        lv_obj_add_event_cb(r3, open_aircraft, LV_EVENT_CLICKED, NULL);
+        chevron(r3);
+    }
 
     list_tick(NULL);
     s_list_tick = lv_timer_create(list_tick, TICK_MS, NULL);

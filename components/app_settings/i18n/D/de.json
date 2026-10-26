@@ -1,4 +1,8 @@
 {
+  "D_ADB": "Luftfahrzeuge",
+  "D_ADB_E_CARD": "Keine Karte oder voll",
+  "D_ADB_FETCH": "Luftfahrzeuge werden geladen",
+  "D_ADB_NOTE": "Kennzeichen und Typen für ADS-B aus tar1090-db (der Mictronics-Datenbank): etwa 8 MB Download und 27 MB auf der Karte. Ohne sie funktioniert ADS-B weiter und zeigt die ICAO-Adresse.",
   "D_ADDRESS": "Adresse",
   "D_AUTOJOIN_SHORT": "Automatisch verbinden",
   "D_BAND": "Band",

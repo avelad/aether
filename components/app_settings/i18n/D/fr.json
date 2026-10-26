@@ -1,4 +1,8 @@
 {
+  "D_ADB": "Aéronefs",
+  "D_ADB_E_CARD": "Pas de carte ou carte pleine",
+  "D_ADB_FETCH": "Téléchargement des aéronefs",
+  "D_ADB_NOTE": "Immatriculations et types pour l'ADS-B, issus de tar1090-db (la base Mictronics) : environ 8 Mo à télécharger et 27 Mo sur la carte. Sans elle, l'ADS-B fonctionne et affiche l'adresse OACI.",
   "D_ADDRESS": "Adresse",
   "D_AUTOJOIN_SHORT": "Connexion automatique",
   "D_BAND": "Bande",

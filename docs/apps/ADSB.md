@@ -1,0 +1,154 @@
+# ADS-B: 1090 MHz on the LR2021
+
+> **Reasoning, not status.** What is built and verified lives in
+> [ROADMAP.md](../ROADMAP.md) (K, "ADS-B on the LR2021"). The app's entry and its
+> on-screen limits are in [README.md](README.md#ads-b).
+
+The LR2021 SKU of the T-Display-P4 receives aircraft on 1090 MHz with no SDR
+dongle. 1090 MHz is outside both of the chip's datasheet bands, its raw I/Q is
+far too slow for Mode S, and it still works, through a part of the chip nobody
+pointed at aircraft: the OOK packet engine. This document says how, what was
+measured, and why the software is shaped the way it is.
+
+Sources: `components/adsb` (decoder, table, database format, pure C),
+`components/board/board_lora_adsb.cpp` (the receiver), `components/svc_adsb`
+(the service and the database download), `components/app_adsb` (the app), and
+the ADS-B layer in `components/app_maps`.
+
+---
+
+## 1. Why not the I/Q stream
+
+Mode S is pulse-position modulation at 1 Mbit/s: half-microsecond pulses. A
+software decoder (dump1090 and its descendants) samples the magnitude at
+2 MS/s or more. The LR2021's raw I/Q (lr2021-sdr, `board_lora_iq`) is limited
+by its 16 MHz SPI to 250 kS/s -- an eighth of that -- and its filter is ±40 kHz
+at 125 kS/s ([SUBGHZ.md §8](SUBGHZ.md)). No amount of software recovers a
+pulse the samples never saw.
+
+The tuning range is not the problem. lr2021-sdr's retuning test tracked a real
+signal from 100 to 2740 MHz, with the LF input working to at least 1480 MHz and
+10–25 dB stronger than the HF input between 960 and 1440 MHz.
+
+## 2. The OOK engine, measured (V1 5C84308131, Madrid, 2026-10-26)
+
+At 2 Mchip/s a Mode S bit is two OOK chips: "10" is a 1, "01" a 0. The preamble
+(pulses at 0, 1, 3.5 and 4.5 µs) is the 16-chip pattern `1010000101000000` =
+`0xA140`, which the engine's preamble detector accepts as its pattern. So:
+
+| Setting | Value | Why |
+|---|---|---|
+| Path, frequency | LF, 1090 MHz | the LF input reaches past 960 MHz (§1) |
+| Bitrate | 2,000,000 bit/s, no coding | one OOK bit = one Mode S chip |
+| RX filter | 3076 kHz | the widest; a pulse is 0.5 µs |
+| Detector | pattern `0xA140`, 16 bits, no SFD, no sync word | the preamble itself |
+| Packet | implicit, 30 bytes, CRC off | 240 chips; a long frame is 224 |
+| Gain | fixed G13, boost 7 | below |
+
+What was received, through a feasibility probe (removed) in the same session:
+
+- **CRC-clean DF17 frames from real aircraft.** 4D0299 sent identification
+  (`SVW92NC`), airborne position at 41,000 ft, velocity, operational status and
+  target state; AB772D target state and status. Address/parity replies (DF4,
+  DF20) followed for the same addresses. The aircraft database later named them:
+  LX-JNC, a Bombardier Global 6000 of Global Jet Luxembourg (callsign prefix
+  SVW), and N838MH, a Boeing 767-400.
+- **Where the frame starts:** 13 chips after the detection, for 77 of 80 frames
+  in one run, 137 of 141 in another; a handful at 4–15. The decoder tries 13
+  first and every other offset after it.
+- **Gain:** chip AGC 5 frames in 20 s; G13 34 in 30 s; G10 none.
+- **Line coding:** the chip's own Manchester decoder at 1 Mbit/s (both
+  polarities) heard 0–1 frames in 45 s where raw chips heard 80–141.
+- **Antenna:** internal path 0 frames in two 45-s runs; external (MMCX) 80 and
+  141 in the runs interleaved with them. **Indoors, in a building** -- which
+  may be the reason rather than the internal antenna itself. The app does not
+  restrict the internal antenna; outdoors is owed (ROADMAP).
+- **Levels:** frames at -64 to -102 dBm, most -83 to -99. One to four aircraft
+  per run, where a receiver with a sky view in Madrid hears dozens.
+- **Noise:** the detector fires ~600 times a second on noise. Each detection
+  holds the receiver for its 30 bytes (120 µs).
+- **The app on the board** (same day, its own firmware, driven over the
+  console): 90 frames from 3 aircraft in 60 s, then a position from an
+  even/odd pair (TVF22DP, FL390, 40 km south, track 214°); 1,250 detections a
+  second; nothing lost to the ring. Positions are rare indoors: without a GNSS
+  fix only a pair heard within 10 s places an aircraft.
+- **RSSI polling is not a detector:** instantaneous RSSI read every ~125 µs at
+  1090 MHz showed no clear activity against 1060 and 1120 MHz.
+
+## 3. The decoder
+
+`adsb.c` is pure C and host-tested (`test/host/test_adsb.c`) against
+known-answer vectors from pyModeS's test suite and "The 1090 MHz Riddle", and
+against frames and noise the LR2021 received in §2.
+
+- **Accepting a frame.** DF11/17/18 must come out of the CRC as zero (DF11 as an
+  interrogator code). DF0/4/5/16/20/21 carry the address in their parity, so any
+  56 bits of noise "come from" some aircraft: they are accepted only for an
+  address already heard in a self-checking frame, and never create an aircraft.
+- **Ambiguous bits.** A bit whose two chips agree ("11", "00") is tried both
+  ways, up to two per frame.
+- **Positions.** The first fix needs an even and an odd frame within 10 s (the
+  global CPR decode) or the receiver's own GNSS position (local decode, valid to
+  180 NM). After that each frame decodes against the aircraft's last position.
+  A position must be reachable from the previous one at 400 m/s plus 2 km, and a
+  global decode more than 333 km from the receiver is refused: a single wrong
+  latitude bit moves an aircraft a hundred kilometres and the CRC was not asked
+  about it.
+- **Not read:** DF18 TIS-B/ADS-R (CF > 1), Comm-B contents (BDS registers in
+  DF20/21 beyond the address and altitude), metric altitudes (M bit).
+
+## 4. Why a service, and why session-only
+
+The receiver lives in `svc_adsb`, not in the app, for the reason Remote ID's
+does: "View on map" opens Maps, and opening an app closes the previous one. A
+receiver owned by the app would stop the moment you asked to see an aircraft.
+A once-a-second OS tick folds frames into the table while neither app is open.
+
+It borrows the LR2021 from Meshtastic (`board_lora_lend`), so the mesh is deaf
+and silent while it runs; the app says so, and a status-bar icon shows the
+receiver is on. **It is off at every boot**: a setting that survived a reboot
+would silence Meshtastic on a device whose owner had forgotten why. It is
+switched on only from the app's button.
+
+The receiver polls the chip's status over SPI rather than using its IRQ: on V1
+the IRQ reaches the P4 through the XL9535 and costs ~1 ms of I2C to
+acknowledge, and the detector fires hundreds of times a second. The task runs
+at priority 2 on core 1 and lets go of the radio for a tick every 20 ms.
+
+Where there is no LR2021 none of this exists: the app's tile is absent
+(`.present`), Maps offers no ADS-B layer, the service refuses to start and its
+tick returns at once.
+
+## 5. The aircraft database
+
+Mode S says who an aircraft is (its address), not what it is. Registration and
+type come from tar1090-db's export of the Mictronics database
+(`aircraft.csv.gz`, ~8 MB, 623,216 rows on 2026-10-26, sorted by address).
+**Nothing is bundled**: the source states no licence to redistribute it, so the
+device downloads it from the public URL when its owner asks, online, from
+**Settings › Network › Aircraft** -- beside Manufacturers and built the same
+way (state, last update, count, size, progress with rate and time left,
+Update/Cancel, Delete with a second tap). The row exists only where
+`svc_adsb_available()`, i.e. an LR2021.
+
+The download streams: HTTP in 4 KB pieces, a 32 KB inflate window (the chip
+ROM's miniz on the device, zlib in the simulator), and `adsb_db`'s builder
+writing fixed 48-byte records to a temporary file renamed into place when
+complete. 572,397 records (rows with no registration, type or description are
+dropped), 27.5 MB on the card. Checked against an independent Python parser of
+the same CSV: every record present and 20,000 sampled records identical.
+
+Lookups are a binary search on the card (~20 reads) cached per address.
+
+## 6. On screen
+
+List, radar and detail ([README](README.md#ads-b)). Altitude in feet -- what
+the aircraft reports -- with metres beside it; flight levels from 18,000 ft;
+speed in knots and km/h; vertical rate in ft/min and m/s. Three altitude bands
+colour the list, the radar and the map alike: below 10,000 ft, 10–30,000 ft,
+above. An emergency squawk (7500/7600/7700) or TC28 emergency outlines the
+row in red.
+
+The simulator replays the frames of §2 through the same chip path
+(`sim/adsb_replay.inc`), so its screenshots show what the air gave. Use
+`AETHER_SIM_LORA=lr2021`.

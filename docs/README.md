@@ -41,6 +41,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [The apps](apps/README.md) — every app on Home: what it is, and the limitations it states on screen.
 - [Gallery](apps/GALLERY.md) — virtualized thumbnails, swipe viewer, QR visibility and P4 measurements.
 - [Remote ID](apps/REMOTEID.md) — decoding, the aircraft table, and aircraft on the map.
+- [ADS-B](apps/ADSB.md) — 1090 MHz on the LR2021's OOK modem, the decoder, and the aircraft database.
 - [Meshtastic](apps/MESHTASTIC.md) — the LoRa client: radio, presets, crypto, privacy, storage.
 - [NFC](apps/NFC.md) — the ST25R3916 on Flipper Zero's ported stack.
 - [Sub-GHz](apps/SUBGHZ.md) — the CC1101 on Flipper Zero's ported stack, over RMT.

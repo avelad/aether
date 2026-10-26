@@ -39,6 +39,11 @@ void app_maps_set_detail_handler(void (*fn)(const char *key));
  * number and not a name, because a name is a label somebody chose and two nodes
  * can share one — the number is the identity the whole mesh keys on. */
 void app_maps_set_mesh_handler(void (*fn)(uint32_t num));
+/* ADS-B aircraft (svc_adsb): centre and select one, and the card's button back
+ * to its detail in app_adsb -- the same seam as Remote ID's, keyed on the ICAO
+ * address. */
+void app_maps_focus_adsb(uint32_t icao, double lat, double lon);
+void app_maps_set_adsb_handler(void (*fn)(uint32_t icao));
 /* One-shot return from a detail opened by the map. Restores camera and selection. */
 bool app_maps_return(void);
 bool app_maps_has_return(void);

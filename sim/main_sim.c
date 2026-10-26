@@ -35,6 +35,7 @@
 #include "app_meshtastic.h"
 #include "app_recorder.h"
 #include "app_remoteid.h"
+#include "app_adsb.h"
 #include "app_ble.h"
 #include "app_nfc.h"
 #include "app_walkie.h"
@@ -808,6 +809,7 @@ static void start_shell(void)
     app_files_register();
 
     app_remoteid_register();
+    app_adsb_register();
     app_ble_register();
     app_wifi_register();
     app_net_register();
@@ -1667,6 +1669,7 @@ int main(int argc, char **argv)
     bool shot_rotate_after = false, wait_net_scan = false;
     /* --click <label>, repeatable: see the parser below. */
     const char *click_text_arg[4] = {0};
+    long settle_ms = 0, settle_after[4] = {0};
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
@@ -1762,6 +1765,16 @@ int main(int argc, char **argv)
          * a ruler and broke whenever the layout moved; a label is what the
          * screen is FOR, and the smoke run has walked screens by text for
          * months (click_text). */
+        /* --settle-ms N: let the app run N ms after the --click it follows
+         * (or before the shot, given first) -- a receiver replaying real
+         * traffic or a download needs seconds, not the quarter second a click
+         * is given. */
+        if (!strcmp(argv[i], "--settle-ms") && i + 1 < argc) {
+            const long ms = strtol(argv[++i], NULL, 10);
+            if (click_n > 0) settle_after[click_n - 1] = ms;
+            else settle_ms = ms;
+            continue;
+        }
         if (!strcmp(argv[i], "--click") && i + 1 < argc) {
             if (click_n < (int)(sizeof(click_text_arg) / sizeof(click_text_arg[0]))) {
                 click_text_arg[click_n++] = argv[i + 1];
@@ -2068,12 +2081,25 @@ int main(int argc, char **argv)
          * taps act on rather than something to be navigated to. */
         /* Before anything that navigates by coordinate, so a --click that
          * changes which screen is up is what the taps then act on. */
+        /* The section first, so a --click can act inside it. */
+        if (section) {
+            app_settings_open_section(section);
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+        }
         for (int c = 0; c < click_n; c++) {
             if (!click_text(click_text_arg[c])) {
                 printf("E shot: no control labelled \"%s\"\n", click_text_arg[c]);
                 return 1;
             }
             for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            if (settle_after[c] > 0) {
+                const uint32_t t0 = lv_tick_get();
+                while (lv_tick_elaps(t0) < (uint32_t)settle_after[c]) { sim_tick(); usleep(2000); }
+            }
+        }
+        if (settle_ms > 0) {
+            const uint32_t t0 = lv_tick_get();
+            while (lv_tick_elaps(t0) < (uint32_t)settle_ms) { sim_tick(); usleep(2000); }
         }
         if (wait_net_scan) {
             unsigned waited = 0;
@@ -2089,10 +2115,6 @@ int main(int argc, char **argv)
         }
         if (wifi_join_ssid) {
             app_settings_open_wifi_join(wifi_join_ssid, wifi_join_cred);
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
-        }
-        if (section) {
-            app_settings_open_section(section);
             for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
         }
         if (code_payload) {

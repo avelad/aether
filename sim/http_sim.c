@@ -25,7 +25,9 @@
 
 #include "esp_http_client.h"
 
-#define BODY_MAX (2u * 1024 * 1024)
+/* Map tiles are tens of KB; the ADS-B aircraft database is about 8 MB of
+ * gzip. Buffered whole here, which a Mac can afford; the device streams it. */
+#define BODY_MAX (16u * 1024 * 1024)
 
 struct esp_http_client {
     char   *url;

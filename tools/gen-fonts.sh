@@ -57,6 +57,7 @@ GLYPHS=(
     "contacts:e0ba:CONTACTS"   # address book — one codepoint, no alias to pick from
     "calculate:ea5f:CALC"
     "radar:f04e:REMOTEID"
+    "connecting_airports:e7c9:ADSB"   # ADS-B: two aircraft; airplanemode_active is airplane mode
     "ssid_chart:eb66:SPECTRUM"   # 2.4 GHz scan. Verified present in the shipped
                                  # TTF before use, per APP-PATTERN "Adding a glyph".
     "radio:e03e:WALKIE"          # a handheld radio; Material Symbols has no walkie_talkie

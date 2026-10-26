@@ -58,6 +58,9 @@
 #include "app_music.h"
 #include "app_recorder.h"
 #include "app_remoteid.h"
+#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
+#include "app_adsb.h"   /* 1090 MHz needs an LR2021; the AIR has an LR1121 */
+#endif
 #include "app_ble.h"
 #include "app_nfc.h"
 #include "app_walkie.h"
@@ -124,6 +127,9 @@ static void start_shell(void)
     app_files_register();
 
     app_remoteid_register();
+#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
+    app_adsb_register();     /* 1090 MHz on the LR2021: hidden without one */
+#endif
     app_ble_register();
     app_wifi_register();
     app_net_register();

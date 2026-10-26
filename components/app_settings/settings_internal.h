@@ -100,6 +100,8 @@ enum {
     D_VDB_DELETE, D_VDB_DELETE_OK, D_VDB_NEED_NET, D_VDB_NOTE,
     D_VDB_E_OFFLINE, D_VDB_E_HTTP, D_VDB_E_FORMAT, D_VDB_E_SPACE,
     D_VDB_E_MEMORY, D_VDB_E_WRITE,
+    /* --- the ADS-B aircraft database, settings_aircraft.c (LR2021 only) --- */
+    D_ADB, D_ADB_FETCH, D_ADB_NOTE, D_ADB_E_CARD,
     D_COUNT
 };
 
@@ -197,3 +199,5 @@ int settings_rd_trk(void);
 
 /* --- the vendor tables, built in settings_vendor.c --- */
 void settings_vendor_detail(lv_obj_t *root);
+/* --- the ADS-B aircraft database, settings_aircraft.c --- */
+void settings_aircraft_detail(lv_obj_t *root);

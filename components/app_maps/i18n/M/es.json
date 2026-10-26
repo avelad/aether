@@ -11,6 +11,7 @@
   "M_LAYERS": "Capas",
   "M_LAYER_NOTE": "Las capas solo cambian la visualización.",
   "M_LOADING": "Cargando",
+  "M_LYR_ADSB": "Aviones ADS-B",
   "M_LYR_AIR": "Aeronaves",
   "M_LYR_MESH": "Nodos de la malla",
   "M_LYR_WP": "Waypoints",

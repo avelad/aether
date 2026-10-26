@@ -1,4 +1,8 @@
 {
+  "D_ADB": "Aircraft",
+  "D_ADB_E_CARD": "No card, or it is full",
+  "D_ADB_FETCH": "Downloading aircraft",
+  "D_ADB_NOTE": "Registrations and types for ADS-B, from tar1090-db (the Mictronics database): about 8 MB to download and 27 MB on the card. Without it ADS-B still works and shows the ICAO address.",
   "D_ADDRESS": "Address",
   "D_AUTOJOIN_SHORT": "Connect automatically",
   "D_BAND": "Band",

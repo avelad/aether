@@ -42,6 +42,7 @@ hardware. The keyboard accessory fits V1 and V2, not the AIR.
 | 16 | [Recorder](#recorder) | microSD |
 | 17 | [Files](#files) | microSD |
 | 18 | [Remote ID](#remote-id) | Remote ID on |
+| LR2021 | [ADS-B](#ads-b) | an LR2021 (V1 TFT SKU, V2); hidden without one |
 | 19 | [Bluetooth](#bluetooth) | Remote ID or Bluetooth on |
 | 20 | [Wi-Fi](#wi-fi) | Remote ID or Wi-Fi on |
 | 21 | [Network](#network) | an IP connection |
@@ -476,6 +477,32 @@ off (one Wi-Fi MAC).
 and the AIR).
 **Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth)
 · **Design** [REMOTEID.md](REMOTEID.md), [SCANNERS.md](../SCANNERS.md).
+
+## ADS-B
+
+**What it does**
+- Receives Mode S / ADS-B on 1090 MHz with the LR2021's OOK modem (no SDR):
+  identification, position, velocity, squawk, emergency and selected altitude.
+- A list (nearest first), a radar around your GNSS position (25/50/100 km) and a
+  live detail. Altitude in feet with metres beside it.
+- Hands an aircraft to Maps, which draws it on its own layer with its trail.
+- Shows registration and type when the aircraft database is on the card,
+  downloaded from **Settings › Network › Aircraft** (LR2021 boards only; it
+  works like Manufacturers: tar1090-db / Mictronics, ~8 MB, 27 MB on the card).
+- Lets you pick the internal or external antenna (V1).
+
+**What it does not do**
+- Keep running after a reboot (off at every boot, by decision), notify, log,
+  or forward. Decode Comm-B registers or TIS-B.
+
+⚠️ While it listens, **Meshtastic is paused**: they share the LR2021 (said on
+screen, and the status bar shows the receiver). Indoors only the nearest
+aircraft are heard (said on the empty list); the internal antenna heard nothing
+indoors in the first test. The radar needs a GNSS fix; positions need either a
+fix or an even/odd pair of frames.
+
+**Needs** an LR2021 (`.present`): the V1 TFT SKU and V2. Absent on other boards.
+**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design** [ADSB.md](ADSB.md).
 
 ## Bluetooth
 

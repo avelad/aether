@@ -1,4 +1,8 @@
 {
+  "D_ADB": "Aeromobili",
+  "D_ADB_E_CARD": "Nessuna scheda o scheda piena",
+  "D_ADB_FETCH": "Download degli aeromobili",
+  "D_ADB_NOTE": "Immatricolazioni e modelli per l'ADS-B, da tar1090-db (il database Mictronics): circa 8 MB da scaricare e 27 MB sulla scheda. Senza, l'ADS-B funziona e mostra l'indirizzo ICAO.",
   "D_ADDRESS": "Indirizzo",
   "D_AUTOJOIN_SHORT": "Connessione automatica",
   "D_BAND": "Banda",

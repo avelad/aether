@@ -522,7 +522,7 @@ P4 variants must be built after any change to `board*.cpp`
 ## K — Keyboard-accessory radios
 
 **State: 🟡** · V1 and V2 (the accessory fits both); not on the AIR.
-Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/ESPECTRO.md)
+Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/ESPECTRO.md), [ADSB.md](apps/ADSB.md)
 
 This section covers the accessory. AIR uses the same NFC app with its onboard
 ST25R3916 over I²C and no keyboard gate (Phase 8); its hardware checks are owed.
@@ -618,6 +618,27 @@ built (CTCSS, 16 channels, squelch, time-out), simulator-checked and builds on V
 over the 2.4 GHz plot and named in the telemetry; read from the table only,
 never by scanning (a station scan transmits). Checked by reading the screen's
 labels over the console; a screenshot was not taken (the board was locked).
+
+### ADS-B on the LR2021 — `adsb`
+
+🟡 **Built and running on V1 + LR2021** (2026-10-26, Madrid, indoors, external
+antenna): the LR2021's OOK engine at 2 Mchip/s with the Mode S preamble as its
+detector pattern. A feasibility probe first: 80 and 141 CRC-clean frames in
+45 s, 1–4 aircraft, -64 to -102 dBm; the internal antenna heard none indoors.
+Then the app's own firmware, driven over the console: 90 frames from 3
+aircraft in 60 s (HAT3032 at FL310, 431 kt, squawk 5067), and a position from
+an even/odd pair -- TVF22DP at FL390, 40 km south of Madrid, track 214°; no
+frame lost to the ring; receiver stopped and the radio given back cleanly.
+App, service and Maps layer simulator-checked with the probe's real frames
+replayed (both orientations, `--smoke`, `--audit-fonts` 0 bad); the aircraft
+database download -- Settings › Network › Aircraft, beside Manufacturers,
+LR2021 boards only -- run end to end in the simulator (572,397 records,
+matched an independent parser). Decoder host-tested against pyModeS and 1090 MHz Riddle
+vectors ([ADSB.md](apps/ADSB.md)). Builds on V1, V2 and AIR (no app on AIR).
+**Owed:** outdoors with each antenna; the database download on the board
+(it had no network: ROM inflate, card write time); V2's LR2021; sensitivity
+(the detector fires 600–1,250 times a second on noise); positions indoors
+come rarely -- a pair within 10 s is needed without a GNSS fix.
 
 ---
 
