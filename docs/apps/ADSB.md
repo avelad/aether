@@ -137,6 +137,9 @@ writing fixed 48-byte records to a temporary file renamed into place when
 complete. 572,397 records (rows with no registration, type or description are
 dropped), 27.5 MB on the card. Checked against an independent Python parser of
 the same CSV: every record present and 20,000 sampled records identical.
+On V1 over Wi-Fi (2026-10-26) the download took 132 s at 32–86 kB/s of
+compressed data and wrote the same 572,397 records and 26,831 KB; which of the
+network and the card sets that rate was not measured.
 
 Lookups are a binary search on the card (~20 reads) cached per address.
 

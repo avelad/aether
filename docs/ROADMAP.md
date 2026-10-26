@@ -633,10 +633,13 @@ App, service and Maps layer simulator-checked with the probe's real frames
 replayed (both orientations, `--smoke`, `--audit-fonts` 0 bad); the aircraft
 database download -- Settings › Network › Aircraft, beside Manufacturers,
 LR2021 boards only -- run end to end in the simulator (572,397 records,
-matched an independent parser). Decoder host-tested against pyModeS and 1090 MHz Riddle
+matched an independent parser), and then on the board over Wi-Fi: 7,977 KB
+in 132 s through the ROM's inflate, the same 572,397 records and 26,831 KB,
+and the list showing registrations and types of what was overhead (EC-MSS
+C56X, 9H-LOW A320, CP-3214 A332). Decoder host-tested against pyModeS and 1090 MHz Riddle
 vectors ([ADSB.md](apps/ADSB.md)). Builds on V1, V2 and AIR (no app on AIR).
-**Owed:** outdoors with each antenna; the database download on the board
-(it had no network: ROM inflate, card write time); V2's LR2021; sensitivity
+**Owed:** outdoors with each antenna; V2's LR2021; whether the download's
+32–86 kB/s is the network or the card; sensitivity
 (the detector fires 600–1,250 times a second on noise); positions indoors
 come rarely -- a pair within 10 s is needed without a GNSS fix.
 
