@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "adsb_table.h"
+#include "adsb_db.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -79,6 +80,11 @@ bool svc_adsb_reference(double *lat, double *lon);
 #define SVC_ADSB_DB_PATH "/sdcard/adsb/aircraft.bin"
 #define SVC_ADSB_DB_URL  \
     "https://raw.githubusercontent.com/wiedehopf/tar1090-db/refs/heads/csv/aircraft.csv.gz"
+/* The airlines, by ICAO designator: Mictronics' operators.json (readsb-protobuf,
+ * GPL-3), fetched with the aircraft by the same button (adsb_db.h). */
+#define SVC_ADSB_OPS_PATH "/sdcard/adsb/operators.bin"
+#define SVC_ADSB_OPS_URL \
+    "https://raw.githubusercontent.com/Mictronics/readsb-protobuf/dev/webapp/src/db/operators.json"
 
 typedef struct {
     char reg[13];
@@ -93,10 +99,17 @@ static inline bool svc_adsb_db_present(void) { return svc_adsb_db_count() > 0; }
 /* Cached per address; the first miss costs a binary search on the card. */
 bool svc_adsb_lookup(uint32_t icao, svc_adsb_info_t *out);
 
+/* Airlines in the table on the card, 0 when there is none. */
+uint32_t svc_adsb_ops_count(void);
+/* The airline a callsign belongs to: false for a registration flown as a
+ * callsign, an unknown designator, or no table. Cached per designator. */
+bool svc_adsb_operator(const char *callsign, adsb_operator_t *out);
+
 typedef enum {
     SVC_ADSB_DB_IDLE = 0,
     SVC_ADSB_DB_CHECKING,
     SVC_ADSB_DB_DOWNLOADING,
+    SVC_ADSB_DB_OPERATORS,      /* the airlines, after the aircraft */
     SVC_ADSB_DB_DONE,
     SVC_ADSB_DB_FAILED,
     SVC_ADSB_DB_CANCELLED,
@@ -121,6 +134,7 @@ typedef struct {
     uint32_t            rate_bps;        /* over the last second */
     int32_t             eta_s;           /* -1 when it cannot be said */
     uint32_t            entries;         /* records written so far */
+    uint32_t            operators;       /* airlines written */
 } svc_adsb_db_job_t;
 
 /* What is on the card. `when` is the file's time, 0 when the clock was not
@@ -128,6 +142,7 @@ typedef struct {
 typedef struct {
     bool     present;
     uint32_t entries;
+    uint32_t operators;
     uint32_t bytes;
     int64_t  when;
 } svc_adsb_db_installed_t;

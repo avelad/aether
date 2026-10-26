@@ -220,6 +220,7 @@ static lv_obj_t *s_detail_map;
 /* Opened from the map's card: "Back to map" is the way to the map, and a
  * second "View on map" beside it would be the same place twice. */
 static bool s_detail_from_map;
+static lv_obj_t *s_detail_airline_sub;
 static lv_timer_t *s_detail_tick;
 static double s_map_lat, s_map_lon;
 
@@ -239,7 +240,7 @@ static void map_open(lv_event_t *e)
     os_app_open("maps");
 }
 
-enum { F_ALT, F_GNSS, F_SPEED, F_TRACK, F_VRATE, F_SQUAWK, F_SEL, F_DIST, F_POS, F_SIGNAL, F_COUNT };
+enum { F_AIRLINE, F_ALT, F_GNSS, F_SPEED, F_TRACK, F_VRATE, F_SQUAWK, F_SEL, F_DIST, F_POS, F_SIGNAL, F_COUNT };
 
 static lv_obj_t *detail_field(lv_obj_t *grid, int caption, bool wide)
 {
@@ -308,6 +309,17 @@ static void detail_refresh(void)
             snprintf(buf + k, sizeof buf - (size_t)k, " \xC2\xB7 %s", info.desc);
     }
     set_text(s_detail_sub, buf);
+
+    adsb_operator_t op;
+    if (a->callsign[0] && svc_adsb_operator(a->callsign, &op)) {
+        detail_cell(F_AIRLINE, op.radio[0] ? op.radio : op.name, C_TEXT);
+        snprintf(buf, sizeof buf, "%s%s%s", op.radio[0] ? op.name : "",
+                 op.radio[0] && op.country[0] ? " \xC2\xB7 " : "", op.country);
+        set_text(s_detail_airline_sub, buf);
+        lv_obj_set_hidden(s_detail_airline_sub, buf[0] == '\0');
+    } else {
+        detail_cell(F_AIRLINE, NULL, 0);
+    }
 
     fmt_alt(buf, sizeof buf, a);
     detail_cell(F_ALT, buf, alt_colour(a));
@@ -404,10 +416,15 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_style_pad_row(s_detail_grid, 16, LV_PART_MAIN);
     lv_obj_set_flex_align(s_detail_grid, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
-    static const int CAPS[F_COUNT] = {T_ALT, T_GNSS_ALT, T_SPEED, T_TRACK, T_VRATE,
+    static const int CAPS[F_COUNT] = {T_AIRLINE, T_ALT, T_GNSS_ALT, T_SPEED, T_TRACK, T_VRATE,
                                       T_SQUAWK, T_SEL_ALT, T_FROM_YOU, T_POSITION, T_SIGNAL};
     for (int i = 0; i < F_COUNT; i++)
-        s_detail_vals[i] = detail_field(s_detail_grid, CAPS[i], i >= F_DIST);
+        s_detail_vals[i] = detail_field(s_detail_grid, CAPS[i], i >= F_DIST || i == F_AIRLINE);
+    /* Under the airline's radio name, who it is: registered name and state. */
+    s_detail_airline_sub = text(lv_obj_get_parent(s_detail_vals[F_AIRLINE]), &aether_font_20, C_DIM);
+    lv_obj_set_width(s_detail_airline_sub, LV_PCT(100));
+    lv_label_set_long_mode(s_detail_airline_sub, LV_LABEL_LONG_MODE_WRAP);
+    lv_label_set_text(s_detail_airline_sub, "");
 
     s_detail_map = lv_button_create(root);
     lv_obj_set_size(s_detail_map, LV_PCT(100), OS_ROW_MIN);
@@ -426,6 +443,7 @@ static void detail_destroy(void)
     if (s_detail_tick) { lv_timer_delete(s_detail_tick); s_detail_tick = NULL; }
     s_detail_root = s_detail_title = s_detail_sub = s_detail_grid = NULL;
     s_detail_map = NULL;
+    s_detail_airline_sub = NULL;
     memset(s_detail_vals, 0, sizeof s_detail_vals);
 }
 
@@ -502,13 +520,21 @@ static void row_paint(arow_t *r, const adsb_aircraft_t *a, bool ref, double rlat
     lv_obj_set_style_text_color(r->title, lv_color_hex(a->callsign[0] ? 0xffffff : 0xb3becb),
                                 LV_PART_MAIN);
 
+    /* The airline first when the callsign names one, as the mockup of
+     * 2026-10-26 has it: its radiotelephony name ("IBEREXPRES"), or its
+     * registered name when it has none. Otherwise the state of registry. */
     const char *cc = adsb_country(a->icao);
     svc_adsb_info_t info;
     const bool db = svc_adsb_lookup(a->icao, &info);
-    if (a->callsign[0]) snprintf(buf, sizeof buf, "%06lX", (unsigned long)a->icao);
-    else snprintf(buf, sizeof buf, "%s", T(T_NO_CALLSIGN));
-    size_t k = strlen(buf);
-    if (cc) k += (size_t)snprintf(buf + k, sizeof buf - k, " \xC2\xB7 %s", cc);
+    adsb_operator_t op;
+    size_t k = 0;
+    buf[0] = '\0';
+    if (a->callsign[0] && svc_adsb_operator(a->callsign, &op)) {
+        k = (size_t)snprintf(buf, sizeof buf, "%s", op.radio[0] ? op.radio : op.name);
+    } else {
+        if (!a->callsign[0]) k = (size_t)snprintf(buf, sizeof buf, "%s", T(T_NO_CALLSIGN));
+        if (cc) k += (size_t)snprintf(buf + k, sizeof buf - k, "%s%s", k ? " \xC2\xB7 " : "", cc);
+    }
     if (db && info.type[0] && k < sizeof buf)
         k += (size_t)snprintf(buf + k, sizeof buf - k, " \xC2\xB7 %s", info.type);
     if (db && info.reg[0] && k < sizeof buf)

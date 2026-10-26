@@ -148,9 +148,34 @@ network and the card sets that rate was not measured.
 
 Lookups are a binary search on the card (~20 reads) cached per address.
 
+**Airlines.** The first three letters of an airline callsign are its ICAO
+designator (IBE3170 -> IBE). The same Update button then fetches Mictronics'
+`operators.json` (readsb-protobuf, GPL-3; 6,310 keys, last changed June 2025)
+into `/sdcard/adsb/operators.bin`: fixed 128-byte records (designator,
+radiotelephony name, registered name, state) sorted by designator, built by a
+streaming JSON parser in `adsb_db.c`. 6,287 airlines; the 23 keys that are not
+three letters (special callsigns such as "FIRE LEAD") are skipped. Checked
+against Python's JSON parser: every record identical.
+
+Two sources were compared on callsigns actually heard. OpenFlights
+(`airlines.dat`) was last changed in 2017 and named HAT "Air Taxi" (France,
+inactive) -- HAT3032 was a 737 registered in Malta -- and EVE "Air Evex";
+Mictronics has Air Horizont (Malta) and Evelop (Spain). Its registered names
+are long ("Compania Operadora De Corto Y Medio Radio Iberia Express"), so the
+screen leads with the **radiotelephony name** (IBEREXPRES, SILVER ARROWS)
+and shows the registered name and state under it in the detail; 664 airlines
+have no radiotelephony name and show the registered one. The owner chose this
+over mixing in OpenFlights' shorter but stale brand names.
+
+A callsign is looked up only when it is three letters and a digit: a
+registration flown as a callsign ("ECMSS", "N838MH") is not taken for
+operator "ECM". tar1090-db's own owner column does not help outside the US:
+2,794 of 167,049 non-US rows carry one, none Spanish.
+
 ## 6. On screen
 
-List, radar and detail ([README](README.md#ads-b)). Altitude in feet -- what
+List, radar and detail ([README](README.md#ads-b)); the airline, when the
+callsign names one, in the list, the detail and the map card. Altitude in feet -- what
 the aircraft reports -- with metres beside it; flight levels from 18,000 ft;
 speed in knots and km/h; vertical rate in ft/min and m/s. Three altitude bands
 colour the list, the radar and the map alike: below 10,000 ft, 10–30,000 ft,

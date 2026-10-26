@@ -234,14 +234,80 @@ static FILE *db_open(uint32_t *count)
 
 /* A card can come and go, and the worker can replace the file: re-read the
  * header when told to, and forget every cached answer with it. */
+/* --- the airlines, beside it --- */
+
+#define OPS_CACHE 32
+typedef struct { char code[4]; bool found; adsb_operator_t op; } ops_cache_t;
+EXT_RAM_BSS_ATTR static ops_cache_t s_ops_cache[OPS_CACHE];
+static unsigned s_ops_cache_n, s_ops_cache_next;
+static uint32_t s_ops_count;
+
+static FILE *ops_open(uint32_t *count)
+{
+    FILE *f = fopen(SVC_ADSB_OPS_PATH, "rb");
+    if (!f) return NULL;
+    uint8_t h[ADSB_DB_HEADER];
+    const int64_t n = fread(h, 1, sizeof h, f) == sizeof h ? adsb_ops_header_count(h) : -1;
+    if (n <= 0) { fclose(f); return NULL; }
+    *count = (uint32_t)n;
+    return f;
+}
+
 static void db_refresh(void)
 {
     if (!s_db_changed) return;
     s_db_changed = false;
     s_cache_n = s_cache_next = 0;
-    s_db_count = 0;
+    s_ops_cache_n = s_ops_cache_next = 0;
+    s_db_count = s_ops_count = 0;
     FILE *f = db_open(&s_db_count);
     if (f) fclose(f);
+    f = ops_open(&s_ops_count);
+    if (f) fclose(f);
+}
+
+uint32_t svc_adsb_ops_count(void)
+{
+    db_refresh();
+    return s_ops_count;
+}
+
+bool svc_adsb_operator(const char *callsign, adsb_operator_t *out)
+{
+    char code[4];
+    if (!adsb_callsign_designator(callsign, code)) return false;
+    db_refresh();
+    if (!s_ops_count) return false;
+    for (unsigned i = 0; i < s_ops_cache_n; i++) {
+        if (memcmp(s_ops_cache[i].code, code, 4) != 0) continue;
+        if (s_ops_cache[i].found && out) *out = s_ops_cache[i].op;
+        return s_ops_cache[i].found;
+    }
+    ops_cache_t c;
+    memset(&c, 0, sizeof c);
+    memcpy(c.code, code, 4);
+    uint32_t n = 0;
+    FILE *f = ops_open(&n);
+    if (f) {
+        uint32_t lo = 0, hi = n;
+        uint8_t r[ADSB_OPS_RECORD];
+        while (lo < hi) {
+            const uint32_t mid = lo + (hi - lo) / 2;
+            if (fseek(f, (long)(ADSB_DB_HEADER + (uint64_t)mid * ADSB_OPS_RECORD), SEEK_SET) != 0 ||
+                fread(r, 1, sizeof r, f) != sizeof r)
+                break;
+            const int cmp = memcmp(r, code, 3);
+            if (cmp == 0) { c.found = true; adsb_ops_unpack(r, &c.op); break; }
+            if (cmp < 0) lo = mid + 1;
+            else hi = mid;
+        }
+        fclose(f);
+    }
+    s_ops_cache[s_ops_cache_next] = c;
+    s_ops_cache_next = (s_ops_cache_next + 1) % OPS_CACHE;
+    if (s_ops_cache_n < OPS_CACHE) s_ops_cache_n++;
+    if (c.found && out) *out = c.op;
+    return c.found;
 }
 
 uint32_t svc_adsb_db_count(void)

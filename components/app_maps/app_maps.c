@@ -874,7 +874,12 @@ static void card_update_adsb(const adsb_aircraft_t *a)
     else snprintf(buf, sizeof buf, "%s", alt);
     lv_label_set_text(s_card_sub, buf);
     const char *cc = adsb_country(a->icao);
-    snprintf(buf, sizeof buf, "ICAO %06lX%s%s", (unsigned long)a->icao, cc ? " \xC2\xB7 " : "", cc ? cc : "");
+    adsb_operator_t op;
+    if (a->callsign[0] && svc_adsb_operator(a->callsign, &op))
+        snprintf(buf, sizeof buf, "%s \xC2\xB7 ICAO %06lX", op.radio[0] ? op.radio : op.name,
+                 (unsigned long)a->icao);
+    else
+        snprintf(buf, sizeof buf, "ICAO %06lX%s%s", (unsigned long)a->icao, cc ? " \xC2\xB7 " : "", cc ? cc : "");
     lv_label_set_text(s_card_trk, buf);
     lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
     snprintf(buf, sizeof buf, "ADS-B \xC2\xB7 %.1f dBm", a->rssi_x2 / 2.0);

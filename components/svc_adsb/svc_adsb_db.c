@@ -50,6 +50,7 @@ static void *ext_alloc(size_t n) { return calloc(1, n); }
 
 #define DB_DIR   "/sdcard/adsb"
 #define DB_TMP   DB_DIR "/aircraft.tmp"
+#define OPS_TMP  DB_DIR "/operators.tmp"
 #define CHUNK    4096
 #define WINDOW   32768
 
@@ -77,6 +78,7 @@ void svc_adsb_db_job(svc_adsb_db_job_t *out)
     out->rate_bps = s_job.rate_bps;
     out->eta_s = s_job.eta_s;
     out->entries = s_job.entries;
+    out->operators = s_job.operators;
 }
 
 bool svc_adsb_db_busy(void) { return s_running; }
@@ -86,10 +88,14 @@ void svc_adsb_db_installed(svc_adsb_db_installed_t *out)
 {
     memset(out, 0, sizeof *out);
     out->entries = svc_adsb_db_count();
+    out->operators = svc_adsb_ops_count();
     out->present = out->entries > 0;
     struct stat st;
     if (out->present && stat(SVC_ADSB_DB_PATH, &st) == 0) {
         out->bytes = (uint32_t)st.st_size;
+        /* Both files are the database, as far as the card is concerned. */
+        struct stat ops;
+        if (stat(SVC_ADSB_OPS_PATH, &ops) == 0) out->bytes += (uint32_t)ops.st_size;
         /* Before 2024 is a clock that was never set, not a date. */
         out->when = st.st_mtime > 1704067200 ? (int64_t)st.st_mtime : 0;
     }
@@ -99,6 +105,7 @@ bool svc_adsb_db_delete(void)
 {
     if (s_running) return false;
     const bool ok = remove(SVC_ADSB_DB_PATH) == 0;
+    remove(SVC_ADSB_OPS_PATH);
     svc_adsb_db_changed();
     memset((void *)&s_job, 0, sizeof s_job);
     return ok;
@@ -121,7 +128,7 @@ static void fail(svc_adsb_db_err_t e)
 
 typedef struct {
     FILE *f;
-    uint8_t buf[ADSB_DB_RECORD * 64];
+    uint8_t buf[8192];
     size_t used;
 } writer_t;
 
@@ -133,13 +140,22 @@ static bool w_flush(writer_t *w)
     return ok;
 }
 
+static bool w_put(writer_t *w, const uint8_t *rec, size_t n)
+{
+    if (w->used + n > sizeof w->buf && !w_flush(w)) return false;
+    memcpy(w->buf + w->used, rec, n);
+    w->used += n;
+    return true;
+}
+
 static bool emit(void *ctx, const uint8_t rec[ADSB_DB_RECORD])
 {
-    writer_t *w = ctx;
-    if (w->used + ADSB_DB_RECORD > sizeof w->buf && !w_flush(w)) return false;
-    memcpy(w->buf + w->used, rec, ADSB_DB_RECORD);
-    w->used += ADSB_DB_RECORD;
-    return true;
+    return w_put(ctx, rec, ADSB_DB_RECORD);
+}
+
+static bool emit_op(void *ctx, const uint8_t rec[ADSB_OPS_RECORD])
+{
+    return w_put(ctx, rec, ADSB_OPS_RECORD);
 }
 
 /* --- the inflater, one per platform ---------------------------------------- */
@@ -215,12 +231,9 @@ static int inf_feed(inflater_t *s, const uint8_t *in, size_t n, adsb_db_builder_
 
 /* --- the job ------------------------------------------------------------- */
 
-static void run(void)
+/* The aircraft: aircraft.csv.gz -> aircraft.bin. 0-95 % of the bar. */
+static bool run_aircraft(void)
 {
-    s_job.state = SVC_ADSB_DB_CHECKING;
-    if (!svc_adsb_db_online()) { fail(SVC_ADSB_DB_ERR_OFFLINE); return; }
-    if (mkdir(DB_DIR, 0755) != 0 && errno != EEXIST) { fail(SVC_ADSB_DB_ERR_NO_CARD); return; }
-
     writer_t *w = ext_alloc(sizeof *w);
     adsb_db_builder_t *b = ext_alloc(sizeof *b);
     uint8_t *buf = ext_alloc(CHUNK);
@@ -269,7 +282,7 @@ static void run(void)
         if (n < 0) { fail(SVC_ADSB_DB_ERR_HTTP); goto out; }
         if (n == 0) break;
         s_job.bytes += (uint32_t)n;
-        if (s_job.total) s_job.pct = (int)((uint64_t)s_job.bytes * 99u / s_job.total);
+        if (s_job.total) s_job.pct = (int)((uint64_t)s_job.bytes * 95u / s_job.total);
         /* A rate over the last second, as Manufacturers shows it: a stall
          * reads as a stall instead of being averaged away. */
         win_bytes += (uint32_t)n;
@@ -318,8 +331,6 @@ static void run(void)
     remove(SVC_ADSB_DB_PATH);                        /* FAT will not rename over a file */
     if (rename(DB_TMP, SVC_ADSB_DB_PATH) != 0) { fail(SVC_ADSB_DB_ERR_WRITE); goto out; }
     s_job.entries = b->rows;
-    s_job.pct = 100;
-    s_job.state = SVC_ADSB_DB_DONE;
     svc_adsb_db_changed();
     LOGI("%lu aircraft written (%lu rows skipped)", (unsigned long)b->rows, (unsigned long)b->skipped);
     ok = true;
@@ -332,6 +343,93 @@ out:
     free(w);
     free(b);
     free(buf);
+    return ok;
+}
+
+/* The airlines: operators.json -> operators.bin, 330 KB of plain JSON.
+ * 95-100 % of the bar. */
+static bool run_operators(void)
+{
+    writer_t *w = ext_alloc(sizeof *w);
+    adsb_ops_builder_t *b = ext_alloc(sizeof *b);
+    uint8_t *buf = ext_alloc(CHUNK);
+    esp_http_client_handle_t c = NULL;
+    bool ok = false;
+    if (!w || !b || !buf) { fail(SVC_ADSB_DB_ERR_MEMORY); goto out; }
+    w->f = fopen(OPS_TMP, "wb");
+    if (!w->f) { fail(SVC_ADSB_DB_ERR_NO_CARD); goto out; }
+    uint8_t header[ADSB_DB_HEADER];
+    adsb_ops_header(header, 0);
+    if (fwrite(header, 1, sizeof header, w->f) != sizeof header) { fail(SVC_ADSB_DB_ERR_WRITE); goto out; }
+    adsb_ops_builder_init(b, emit_op, w);
+
+    const esp_http_client_config_t cfg = {
+        .url = SVC_ADSB_OPS_URL,
+        .timeout_ms = 30000,
+#ifdef ESP_PLATFORM
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .buffer_size = CHUNK,
+#endif
+        .user_agent = "aether-adsb-db/1.0",
+    };
+    c = esp_http_client_init(&cfg);
+    if (!c) { fail(SVC_ADSB_DB_ERR_MEMORY); goto out; }
+    if (esp_http_client_open(c, 0) != ESP_OK) { fail(SVC_ADSB_DB_ERR_HTTP); goto out; }
+    const int64_t len = esp_http_client_fetch_headers(c);
+    if (esp_http_client_get_status_code(c) != 200) { fail(SVC_ADSB_DB_ERR_HTTP); goto out; }
+    s_job.state = SVC_ADSB_DB_OPERATORS;
+    s_job.bytes = 0;
+    s_job.total = len > 0 ? (uint32_t)len : 0;
+    s_job.eta_s = -1;
+    for (;;) {
+        if (s_cancel) { s_job.state = SVC_ADSB_DB_CANCELLED; goto out; }
+        const int n = esp_http_client_read(c, (char *)buf, CHUNK);
+        if (n < 0) { fail(SVC_ADSB_DB_ERR_HTTP); goto out; }
+        if (n == 0) break;
+        s_job.bytes += (uint32_t)n;
+        if (s_job.total) s_job.pct = 95 + (int)((uint64_t)s_job.bytes * 4u / s_job.total);
+        if (!adsb_ops_builder_feed(b, (const char *)buf, (size_t)n)) {
+            fail(b->failed ? SVC_ADSB_DB_ERR_WRITE : SVC_ADSB_DB_ERR_FORMAT);
+            goto out;
+        }
+        s_job.operators = b->rows;
+    }
+    if (!w_flush(w)) { fail(SVC_ADSB_DB_ERR_WRITE); goto out; }
+    /* Fewer than this is not the table, whatever it was. */
+    if (b->rows < 1000) { fail(SVC_ADSB_DB_ERR_FORMAT); goto out; }
+    adsb_ops_header(header, b->rows);
+    if (fseek(w->f, 0, SEEK_SET) != 0 || fwrite(header, 1, sizeof header, w->f) != sizeof header ||
+        fclose(w->f) != 0) {
+        w->f = NULL;
+        fail(SVC_ADSB_DB_ERR_WRITE);
+        goto out;
+    }
+    w->f = NULL;
+    remove(SVC_ADSB_OPS_PATH);
+    if (rename(OPS_TMP, SVC_ADSB_OPS_PATH) != 0) { fail(SVC_ADSB_DB_ERR_WRITE); goto out; }
+    s_job.operators = b->rows;
+    svc_adsb_db_changed();
+    LOGI("%lu airlines written (%lu keys skipped)", (unsigned long)b->rows, (unsigned long)b->skipped);
+    ok = true;
+
+out:
+    if (c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
+    if (w && w->f) fclose(w->f);
+    if (!ok) remove(OPS_TMP);
+    free(w);
+    free(b);
+    free(buf);
+    return ok;
+}
+
+static void run(void)
+{
+    s_job.state = SVC_ADSB_DB_CHECKING;
+    if (!svc_adsb_db_online()) { fail(SVC_ADSB_DB_ERR_OFFLINE); return; }
+    if (mkdir(DB_DIR, 0755) != 0 && errno != EEXIST) { fail(SVC_ADSB_DB_ERR_NO_CARD); return; }
+    if (!run_aircraft() || !run_operators()) return;
+    s_job.pct = 100;
+    s_job.state = SVC_ADSB_DB_DONE;
 }
 
 #ifdef ESP_PLATFORM

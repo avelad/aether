@@ -636,7 +636,10 @@ LR2021 boards only -- run end to end in the simulator (572,397 records,
 matched an independent parser), and then on the board over Wi-Fi: 7,977 KB
 in 132 s through the ROM's inflate, the same 572,397 records and 26,831 KB,
 and the list showing registrations and types of what was overhead (EC-MSS
-C56X, 9H-LOW A320, CP-3214 A332). Decoder host-tested against pyModeS and 1090 MHz Riddle
+C56X, 9H-LOW A320, CP-3214 A332). Airlines (Mictronics' operators table, 6,287,
+fetched by the same button) shown by radiotelephony name in the list, detail
+and map card; checked in the simulator against Python's JSON parser and by the
+owner on V1. Decoder host-tested against pyModeS and 1090 MHz Riddle
 vectors ([ADSB.md](apps/ADSB.md)). Builds on V1, V2 and AIR (no app on AIR).
 Outdoors (the owner, same day): internal antenna 1 aircraft at 15 frames/min,
 external 12 at 350 frames/min.

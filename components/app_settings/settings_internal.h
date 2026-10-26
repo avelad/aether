@@ -116,7 +116,7 @@ enum {
     D_VDB_E_OFFLINE, D_VDB_E_HTTP, D_VDB_E_FORMAT, D_VDB_E_SPACE,
     D_VDB_E_MEMORY, D_VDB_E_WRITE,
     /* --- the ADS-B aircraft database, settings_aircraft.c (LR2021 only) --- */
-    D_ADB, D_ADB_FETCH, D_ADB_NOTE, D_ADB_E_CARD,
+    D_ADB, D_ADB_FETCH, D_ADB_NOTE, D_ADB_E_CARD, D_ADB_OPS, D_ADB_FETCH_OPS,
     /* --- the LoRa antenna, settings_antenna.c (V1 only) --- */
     D_ANT_RADIO, D_ANT_USERS, D_ANT_WARN_SX, D_ANT_WARN_LR, D_ANT_NOTE_SX, D_ANT_NOTE_LR,
     D_COUNT

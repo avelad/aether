@@ -1,6 +1,7 @@
 /* The aircraft database format and its builder: adsb_db.h has the contract. */
 #include "adsb_db.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static void put32(uint8_t *p, uint32_t v)
@@ -170,4 +171,175 @@ bool adsb_db_builder_finish(adsb_db_builder_t *b)
     if (b->len && !b->overlong && !b->failed) line_done(b);
     b->len = 0;
     return !b->failed;
+}
+
+/* --- airlines ---------------------------------------------------------------- */
+
+void adsb_ops_header(uint8_t out[ADSB_DB_HEADER], uint32_t count)
+{
+    memcpy(out, ADSB_OPS_MAGIC, 8);
+    put32(out + 8, ADSB_OPS_VERSION);
+    put32(out + 12, count);
+}
+
+int64_t adsb_ops_header_count(const uint8_t in[ADSB_DB_HEADER])
+{
+    if (memcmp(in, ADSB_OPS_MAGIC, 8) != 0 || get32(in + 8) != ADSB_OPS_VERSION) return -1;
+    return get32(in + 12);
+}
+
+void adsb_ops_pack(const adsb_operator_t *o, uint8_t out[ADSB_OPS_RECORD])
+{
+    put_text(out, 4, o->code);
+    put_text(out + 4, 26, o->radio);
+    put_text(out + 30, 66, o->name);
+    put_text(out + 96, 32, o->country);
+}
+
+void adsb_ops_unpack(const uint8_t in[ADSB_OPS_RECORD], adsb_operator_t *o)
+{
+    memset(o, 0, sizeof *o);
+    get_text(o->code, sizeof o->code, in, 4);
+    get_text(o->radio, sizeof o->radio, in + 4, 26);
+    get_text(o->name, sizeof o->name, in + 30, 66);
+    get_text(o->country, sizeof o->country, in + 96, 32);
+}
+
+bool adsb_callsign_designator(const char *cs, char out[4])
+{
+    if (!cs) return false;
+    for (int i = 0; i < 3; i++)
+        if (cs[i] < 'A' || cs[i] > 'Z') return false;
+    if (cs[3] < '0' || cs[3] > '9') return false;
+    memcpy(out, cs, 3);
+    out[3] = '\0';
+    return true;
+}
+
+enum { J_START, J_KEY_WAIT, J_KEY, J_COLON, J_ARR, J_VAL_WAIT, J_VAL, J_VAL_SEP, J_AFTER, J_END };
+
+void adsb_ops_builder_init(adsb_ops_builder_t *b, adsb_ops_emit_fn emit, void *ctx)
+{
+    memset(b, 0, sizeof *b);
+    b->emit = emit;
+    b->ctx = ctx;
+}
+
+/* Append one character of a JSON string. \uXXXX becomes UTF-8 for Latin-1,
+ * which is what the UI faces carry, and '?' beyond it. */
+static void str_put(adsb_ops_builder_t *b, uint32_t c)
+{
+    if (c >= 0x100) c = '?';
+    if (c >= 0x80) {
+        if (b->len + 2 < sizeof b->str) {
+            b->str[b->len++] = (char)(0xC0 | (c >> 6));
+            b->str[b->len++] = (char)(0x80 | (c & 0x3F));
+        }
+    } else if (b->len + 1 < sizeof b->str) {
+        b->str[b->len++] = (char)c;
+    }
+}
+
+/* Copy, cut to fit, never through the middle of a UTF-8 sequence. */
+static void copy_fit(char *dst, size_t cap, const char *src)
+{
+    size_t n = strlen(src);
+    if (n >= cap) {
+        n = cap - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+static void string_done(adsb_ops_builder_t *b)
+{
+    b->str[b->len] = '\0';
+    switch (b->field) {
+    case 0: {
+        const bool three = b->len == 3 && b->str[0] >= 'A' && b->str[0] <= 'Z' &&
+                           b->str[1] >= 'A' && b->str[1] <= 'Z' && b->str[2] >= 'A' && b->str[2] <= 'Z';
+        memset(&b->cur, 0, sizeof b->cur);
+        b->key_ok = three;
+        if (three) memcpy(b->cur.code, b->str, 4);
+        break;
+    }
+    case 1: copy_fit(b->cur.name, sizeof b->cur.name, b->str); break;
+    case 2: copy_fit(b->cur.country, sizeof b->cur.country, b->str); break;
+    case 3: copy_fit(b->cur.radio, sizeof b->cur.radio, b->str); break;
+    default: break;
+    }
+}
+
+static void entry_done(adsb_ops_builder_t *b)
+{
+    if (!b->key_ok) { b->skipped++; return; }
+    uint8_t rec[ADSB_OPS_RECORD];
+    adsb_ops_pack(&b->cur, rec);
+    if (!b->emit(b->ctx, rec)) { b->failed = true; return; }
+    b->rows++;
+}
+
+static int is_space(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; }
+
+bool adsb_ops_builder_feed(adsb_ops_builder_t *b, const char *text, size_t n)
+{
+    for (size_t i = 0; i < n && !b->failed && !b->malformed; i++) {
+        const char c = text[i];
+        /* Inside a string: the one place whitespace and punctuation count. */
+        if (b->state == J_KEY || b->state == J_VAL) {
+            if (b->esc > 0) {
+                const int v = hexval(c);
+                if (v < 0) { b->malformed = true; break; }
+                b->uni = b->uni << 4 | (uint32_t)v;
+                if (--b->esc == 0) str_put(b, b->uni);
+                continue;
+            }
+            if (b->esc < 0) {                    /* the character after a backslash */
+                b->esc = 0;
+                switch (c) {
+                case 'u': b->esc = 4; b->uni = 0; break;
+                case 'n': case 'r': case 't': case 'b': case 'f': str_put(b, ' '); break;
+                default: str_put(b, (unsigned char)c); break;
+                }
+                continue;
+            }
+            if (c == '\\') { b->esc = -1; continue; }
+            if (c == '"') {
+                string_done(b);
+                b->state = b->state == J_KEY ? J_COLON : J_VAL_SEP;
+                continue;
+            }
+            str_put(b, (unsigned char)c);
+            continue;
+        }
+        if (is_space(c)) continue;
+        switch (b->state) {
+        case J_START:    if (c == '{') b->state = J_KEY_WAIT; else b->malformed = true; break;
+        case J_KEY_WAIT:
+            if (c == '"') { b->state = J_KEY; b->len = 0; b->field = 0; }
+            else if (c == '}') b->state = J_END;
+            else b->malformed = true;
+            break;
+        case J_COLON:    if (c == ':') b->state = J_ARR; else b->malformed = true; break;
+        case J_ARR:      if (c == '[') { b->state = J_VAL_WAIT; b->field = 0; } else b->malformed = true; break;
+        case J_VAL_WAIT:
+            if (c == '"') { b->state = J_VAL; b->len = 0; b->field++; }
+            else if (c == ']') { entry_done(b); b->state = J_AFTER; }
+            else b->malformed = true;
+            break;
+        case J_VAL_SEP:
+            if (c == ',') b->state = J_VAL_WAIT;
+            else if (c == ']') { entry_done(b); b->state = J_AFTER; }
+            else b->malformed = true;
+            break;
+        case J_AFTER:
+            if (c == ',') b->state = J_KEY_WAIT;
+            else if (c == '}') b->state = J_END;
+            else b->malformed = true;
+            break;
+        default: break;                          /* J_END: trailing bytes ignored */
+        }
+    }
+    return !b->failed && !b->malformed;
 }

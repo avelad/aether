@@ -1,6 +1,7 @@
 {
   "T_AGO_FMT": "vor %lu s",
   "T_AIRCRAFT": "Flugzeuge",
+  "T_AIRLINE": "Fluggesellschaft",
   "T_ALT": "Höhe",
   "T_BUSY": "Eine andere App nutzt das LR2021-Funkmodul. Schließe sie und schalte den Empfänger erneut ein.",
   "T_EMPTY_HINT": "Nur Flugzeuge mit Sichtverbindung erreichen den Empfänger. Drinnen nur die nächsten; am Fenster oder draußen viel mehr.",

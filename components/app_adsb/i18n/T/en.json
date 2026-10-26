@@ -1,6 +1,7 @@
 {
   "T_AGO_FMT": "%lu s ago",
   "T_AIRCRAFT": "Aircraft",
+  "T_AIRLINE": "Airline",
   "T_ALT": "Altitude",
   "T_BUSY": "Another app is using the LR2021 radio. Close it and switch the receiver on again.",
   "T_EMPTY_HINT": "Only aircraft in line of sight reach the receiver. Indoors only the nearest get through; by a window or outside many more do.",

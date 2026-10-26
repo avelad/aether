@@ -22,7 +22,7 @@
 #include "aether_font.h"
 #include "svc_adsb.h"
 
-static lv_obj_t   *s_state_val, *s_when_val, *s_count_val, *s_size_val;
+static lv_obj_t   *s_state_val, *s_when_val, *s_count_val, *s_ops_val, *s_size_val;
 static lv_obj_t   *s_bar, *s_bar_pct, *s_bar_bytes;
 static lv_obj_t   *s_update, *s_update_lbl, *s_del, *s_del_lbl, *s_warn;
 static lv_timer_t *s_tick;
@@ -32,6 +32,7 @@ static const char *state_text(const svc_adsb_db_job_t *j, const svc_adsb_db_inst
     switch (j->state) {
     case SVC_ADSB_DB_CHECKING:    return settings_d(D_VDB_CHECKING);
     case SVC_ADSB_DB_DOWNLOADING: return settings_d(D_ADB_FETCH);
+    case SVC_ADSB_DB_OPERATORS:   return settings_d(D_ADB_FETCH_OPS);
     case SVC_ADSB_DB_DONE:        return settings_d(D_VDB_DONE);
     case SVC_ADSB_DB_CANCELLED:   return settings_d(D_VDB_CANCELLED);
     case SVC_ADSB_DB_FAILED:
@@ -106,9 +107,12 @@ static void tick_cb(lv_timer_t *t)
     lv_label_set_text(s_when_val, buf);
     if (inst.present) {
         lv_label_set_text_fmt(s_count_val, "%lu", (unsigned long)inst.entries);
+        if (inst.operators) lv_label_set_text_fmt(s_ops_val, "%lu", (unsigned long)inst.operators);
+        else lv_label_set_text(s_ops_val, "-");
         lv_label_set_text_fmt(s_size_val, "%lu KB", (unsigned long)(inst.bytes / 1024));
     } else {
         lv_label_set_text(s_count_val, "-");
+        lv_label_set_text(s_ops_val, "-");
         lv_label_set_text(s_size_val, "-");
     }
 
@@ -157,7 +161,7 @@ static void destroy_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
-    s_state_val = s_when_val = s_count_val = s_size_val = NULL;
+    s_state_val = s_when_val = s_count_val = s_ops_val = s_size_val = NULL;
     s_bar = s_bar_pct = s_bar_bytes = NULL;
     s_update = s_update_lbl = s_del = s_del_lbl = s_warn = NULL;
     /* Leaving the screen does not cancel the download (eight megabytes). */
@@ -194,6 +198,7 @@ void settings_aircraft_detail(lv_obj_t *root)
     s_state_val = lv_label_create(r);
     s_when_val = dim_value(c, D_VDB_WHEN);
     s_count_val = dim_value(c, D_ADB);
+    s_ops_val = dim_value(c, D_ADB_OPS);
     s_size_val = dim_value(c, D_VDB_SIZE);
 
     s_bar = lv_bar_create(c);

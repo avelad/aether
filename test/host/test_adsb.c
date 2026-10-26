@@ -385,6 +385,60 @@ static void test_db(void)
     CHECK(adsb_gzip_header_len(zip, 10) < 0, "not gzip");
 }
 
+/* Airlines: entries exactly as Mictronics' operators.json carries them
+ * (fetched 2026-10-26); expected values from Python's json module. */
+static uint8_t s_ops[8][ADSB_OPS_RECORD];
+static int s_nops;
+static bool collect_op(void *ctx, const uint8_t rec[ADSB_OPS_RECORD])
+{
+    (void)ctx;
+    if (s_nops >= 8) return false;
+    memcpy(s_ops[s_nops++], rec, ADSB_OPS_RECORD);
+    return true;
+}
+
+static void test_operators(void)
+{
+    printf("airlines\n");
+    static const char JSON[] =
+        "{\"AZA\":[\"Alitalia Societ\\u00c2\\u00bf Aerea Italiana\",\"Italy\",\"ALITALIA\"],"
+        "\"FIRE LEAD\":[\"US Forest Service\",\"United States\",\"FLDE\"],"
+        "\"HAT\":[\"Air Horizont\",\"Malta\",\"SKY RUNNER\"],\n"
+        "\"IBB\":[\"Binter Canarias\",\"Spain\",\"\"],"
+        "\"IBS\":[\"Compania Operadora De Corto Y Medio Radio Iberia Express\",\"Spain\",\"IBEREXPRES\"]}";
+    adsb_ops_builder_t b;
+    s_nops = 0;
+    adsb_ops_builder_init(&b, collect_op, NULL);
+    bool ok = true;
+    for (size_t i = 0; i < sizeof JSON - 1; i += 5)
+        ok &= adsb_ops_builder_feed(&b, JSON + i, (sizeof JSON - 1 - i) < 5 ? sizeof JSON - 1 - i : 5);
+    CHECK(ok && !b.malformed, "parses in five-byte slices");
+    CHECK(b.rows == 4 && b.skipped == 1, "four designators; FIRE LEAD is not one");
+    adsb_operator_t o;
+    adsb_ops_unpack(s_ops[0], &o);
+    CHECK(!strcmp(o.code, "AZA") && !strcmp(o.name, "Alitalia Societ\xC3\x82\xC2\xBF Aerea Italiana") &&
+          !strcmp(o.radio, "ALITALIA") && !strcmp(o.country, "Italy"), "a \\u escape becomes UTF-8");
+    adsb_ops_unpack(s_ops[1], &o);
+    CHECK(!strcmp(o.code, "HAT") && !strcmp(o.radio, "SKY RUNNER") && !strcmp(o.name, "Air Horizont"),
+          "Air Horizont is SKY RUNNER");
+    adsb_ops_unpack(s_ops[2], &o);
+    CHECK(!strcmp(o.code, "IBB") && o.radio[0] == '\0' && !strcmp(o.name, "Binter Canarias"),
+          "no radio name stays empty");
+    adsb_ops_unpack(s_ops[3], &o);
+    CHECK(!strcmp(o.radio, "IBEREXPRES") &&
+          !strcmp(o.name, "Compania Operadora De Corto Y Medio Radio Iberia Express"),
+          "a long registered name survives whole");
+    adsb_ops_builder_init(&b, collect_op, NULL);
+    CHECK(!adsb_ops_builder_feed(&b, "[1,2]", 5), "not the operators table");
+
+    char d[4];
+    CHECK(adsb_callsign_designator("IBE3170", d) && !strcmp(d, "IBE"), "IBE3170 is Iberia's");
+    CHECK(adsb_callsign_designator("SVW92NC", d) && !strcmp(d, "SVW"), "SVW92NC");
+    CHECK(!adsb_callsign_designator("ECMSS", d), "a registration is not a designator");
+    CHECK(!adsb_callsign_designator("N838MH", d), "nor a US registration");
+    CHECK(!adsb_callsign_designator("AB", d), "too short");
+}
+
 int main(void)
 {
     test_crc();
@@ -396,6 +450,7 @@ int main(void)
     test_country();
     test_geometry();
     test_db();
+    test_operators();
     printf(fails ? "adsb: %d FAILED\n" : "adsb: all passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -486,9 +486,11 @@ and the AIR).
 - A list (nearest first), a radar around your GNSS position (25/50/100 km) and a
   live detail. Altitude in feet with metres beside it.
 - Hands an aircraft to Maps, which draws it on its own layer with its trail.
-- Shows registration and type when the aircraft database is on the card,
-  downloaded from **Settings › Network › Aircraft** (LR2021 boards only; it
-  works like Manufacturers: tar1090-db / Mictronics, ~8 MB, 27 MB on the card).
+- Shows registration and type when the aircraft database is on the card, and
+  the airline by its radiotelephony name (IBERIA, SKY RUNNER) when the callsign
+  names one -- downloaded together from **Settings › Network › Aircraft**
+  (LR2021 boards only; it works like Manufacturers: Mictronics' data via
+  tar1090-db and readsb, ~8 MB, 28 MB on the card).
 
 **What it does not do**
 - Keep running after a reboot (off at every boot, by decision), notify, log,

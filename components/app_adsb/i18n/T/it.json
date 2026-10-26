@@ -1,6 +1,7 @@
 {
   "T_AGO_FMT": "%lu s fa",
   "T_AIRCRAFT": "Aerei",
+  "T_AIRLINE": "Compagnia",
   "T_ALT": "Quota",
   "T_BUSY": "Un'altra app sta usando la radio LR2021. Chiudila e riattiva il ricevitore.",
   "T_EMPTY_HINT": "Arrivano solo gli aerei in linea di vista. Al chiuso solo i più vicini; vicino a una finestra o all'aperto molti di più.",
