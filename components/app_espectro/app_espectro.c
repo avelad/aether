@@ -1012,7 +1012,13 @@ static void band_group(lv_obj_t *card)
     const char *labels[ESP_BAND_COUNT];
     const int n = sg_bands(ids, ESP_BAND_COUNT);
     for (int i = 0; i < n; i++) labels[i] = sg_band_label(ids[i]);
+    const int first = s_nchips;
     sheet_group_values(card, T(T_BAND), G_BAND, labels, ids, n);
+    /* One row per kind of band, so the order reads as frequency. */
+    for (int i = 1; i < n && first + i < s_nchips; i++) {
+        if (sg_band_row(ids[i]) != sg_band_row(ids[i - 1]))
+            lv_obj_add_flag(s_chips[first + i].obj, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
+    }
 }
 
 static void options_open(lv_event_t *ev)

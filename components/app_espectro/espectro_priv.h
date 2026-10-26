@@ -88,6 +88,8 @@ typedef enum {
 esp_src_t sg_band_source(int band);
 /* The bands this hardware offers, in the picker's order; returns how many. */
 int sg_bands(int *out, int cap);
+/* The picker's row for a band: 0 single sub-GHz bands, 1 wide sweeps, 2 2.4 GHz. */
+int sg_band_row(int band);
 /* Where to go when the remembered band is not on offer. */
 int sg_band_default(void);
 

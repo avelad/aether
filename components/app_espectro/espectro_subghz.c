@@ -140,17 +140,31 @@ esp_src_t sg_band_source(int band)
 
 int sg_bands(int *out, int cap)
 {
-    /* 2.4 GHz first, then sub-GHz from fine to wide, as before; the LR2021's
-     * views sit after the keyboard's equivalents. */
+    /* By frequency, in three rows (sg_band_row()): the single bands, the wide
+     * sweeps, 2.4 GHz. Where both radios offer a view the keyboard's comes
+     * first, as sg_band_source() prefers it. */
     static const int ORDER[] = {
-        ESP_BAND_24, ESP_BAND_LR24, ESP_BAND_315, ESP_BAND_433, ESP_BAND_868,
-        ESP_BAND_915, ESP_BAND_PANORAMA, ESP_BAND_LRSUB, ESP_BAND_LRHF,
+        ESP_BAND_315, ESP_BAND_433, ESP_BAND_868, ESP_BAND_915,
+        ESP_BAND_PANORAMA, ESP_BAND_LRSUB, ESP_BAND_LRHF,
+        ESP_BAND_24, ESP_BAND_LR24,
     };
     int n = 0;
     for (unsigned i = 0; i < sizeof ORDER / sizeof ORDER[0] && n < cap; i++) {
         if (sg_band_source(ORDER[i]) != ESP_SRC_NONE) out[n++] = ORDER[i];
     }
     return n;
+}
+
+int sg_band_row(int band)
+{
+    switch (band) {
+        case ESP_BAND_315: case ESP_BAND_433: case ESP_BAND_868: case ESP_BAND_915:
+            return 0;
+        case ESP_BAND_PANORAMA: case ESP_BAND_LRSUB: case ESP_BAND_LRHF:
+            return 1;
+        default:
+            return 2;
+    }
 }
 
 int sg_band_default(void)
