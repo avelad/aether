@@ -149,8 +149,8 @@ static lv_obj_t *plain(lv_obj_t *parent)
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
     return o;
 }
 
@@ -359,7 +359,7 @@ static void code_open(lv_event_t *ev)
     lv_obj_t *list = plain(card);
     lv_obj_set_width(list, LV_PCT(100));
     lv_obj_set_height(list, s_wide ? 200 : 480);
-    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(list, true);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     column(list, 6);
 
@@ -669,7 +669,7 @@ static void ptt_make(lv_obj_t *parent)
     lv_obj_set_flex_flow(s_ptt, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_ptt, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_ptt, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(s_ptt, LV_OBJ_FLAG_SCROLL_CHAIN);
+    lv_obj_set_scroll_chain(s_ptt, false);
     label(s_ptt, AETHER_SYM_RECORDER, &aether_icons_40, 0xffffff);
     s_ptt_title = label(s_ptt, "", &aether_font_32, 0xffffff);
     s_ptt_sub = label(s_ptt, "", &aether_font_20, 0xd8e4fb);
@@ -688,7 +688,7 @@ static void build_face(lv_obj_t *root)
     faces_forget();
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
     lv_obj_set_style_bg_color(root, lv_color_hex(C_BG), LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
 
     lv_obj_t *left = root, *right = root;
     if (s_wide) {

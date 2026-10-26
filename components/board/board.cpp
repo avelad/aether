@@ -4300,10 +4300,10 @@ extern "C" bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwid
 {
 #if BOARD_HAS_MESH_LORA
     if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) return false;
-    const uint64_t low = (uint64_t)freq_hz - bandwidth_hz / 2u;
-    const uint64_t high = (uint64_t)freq_hz + (bandwidth_hz - bandwidth_hz / 2u);
     if (freq_hz >= 2400000000u) {
 #if BOARD_IS_BASE || BOARD_IS_V2
+        const uint64_t low = (uint64_t)freq_hz - bandwidth_hz / 2u;
+        const uint64_t high = (uint64_t)freq_hz + (bandwidth_hz - bandwidth_hz / 2u);
         return s_lora_kind == BOARD_LORA_LR2021 &&
                low >= 2400000000u && high <= 2483500000u;
 #else
