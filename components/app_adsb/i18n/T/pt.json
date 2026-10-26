@@ -2,8 +2,6 @@
   "T_AGO_FMT": "há %lu s",
   "T_AIRCRAFT": "Aviões",
   "T_ALT": "Altitude",
-  "T_ANT_EXT": "Externa",
-  "T_ANT_INT": "Interna",
   "T_BUSY": "Outra app está a usar o rádio LR2021. Feche-a e volte a ligar o recetor.",
   "T_EMPTY_HINT": "Só chegam os aviões em linha de vista. Dentro de casa apenas os mais próximos; junto a uma janela ou na rua ouvem-se muitos mais.",
   "T_EMPTY_TITLE": "A escutar em 1090 MHz",

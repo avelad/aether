@@ -428,7 +428,7 @@ half of it. Meshtastic is not "text over LoRa".
 | **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present, and a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only: the node detail shows "21.5 °C · 65 % · 1013 hPa" with how long ago it arrived). Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
 | Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but currently receive-only, and EU_868 / EU_N_868 share usage — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
-| Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2 LR2021 uses its separate 2.4 GHz MMCX2 path; AIR/LR1121 remains unchanged |
+| Antenna choice | V1 only: Settings › Antennas (its own section since 2026-10-26, as the LR2021's other apps share the antenna) offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2 LR2021 uses its separate 2.4 GHz MMCX2 path; AIR/LR1121 remains unchanged |
 | Conversations | Four sections, Chats / Nodes / Pins / My node (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
 Conversation rows follow their content height, with a 112 px minimum. The

@@ -489,7 +489,6 @@ and the AIR).
 - Shows registration and type when the aircraft database is on the card,
   downloaded from **Settings › Network › Aircraft** (LR2021 boards only; it
   works like Manufacturers: tar1090-db / Mictronics, ~8 MB, 27 MB on the card).
-- Lets you pick the internal or external antenna (V1).
 
 **What it does not do**
 - Keep running after a reboot (off at every boot, by decision), notify, log,
@@ -759,7 +758,10 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
 **What it does**
 - **Connections**: airplane mode; Wi-Fi (join, saved networks, the network's
   details); Bluetooth; Remote ID; Meshtastic (identity, radio, channels, QR,
-  alerts, location, antenna); Ethernet; manufacturer tables.
+  alerts, location); **Antennas** (V1 only: the LoRa radio's internal or MMCX
+  antenna, what uses it, and a warning before External -- the status bar shows
+  EXT whenever External is chosen); Ethernet; manufacturer tables; the ADS-B
+  aircraft database (LR2021 only).
 - **Display & sound**: brightness, screen-off timeout, rotation, sound and
   haptics (ringer mode, keypress vibration), notifications (banner, per-app
   silence).

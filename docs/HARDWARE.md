@@ -1403,7 +1403,8 @@ and are `static_assert`ed against the driver's.
 
 LoRa's shared backend uses `BOARD_HAS_MESH_LORA` (V1/V2), while SX1262-only
 code keeps `BOARD_IS_BASE`. Settings derives `SETTINGS_HAS_ANTENNA_SELECTOR`
-from Kconfig: the SKY13453 controls and their callbacks compile only on V1.
+from Kconfig: Settings › Antennas (`settings_antenna.c`) and the status bar's
+EXT compile only on V1.
 The simulator retains both layouts and selects visibility from its board fixture.
 `BOARD_HAS_AW86224` now covers all three boards, enabling AIR's existing
 driver playback API without changes to the haptics policy. ROADMAP Phases

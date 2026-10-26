@@ -2,7 +2,7 @@ idf_component_register(
     SRCS "app_adsb.c"
     INCLUDE_DIRS "include"
     REQUIRES os_power os_empty os_metrics os_svc app_maps assets lvgl__lvgl os_core
-             os_haptic os_i18n svc_adsb svc_gnss adsb board
+             os_haptic os_i18n svc_adsb svc_gnss adsb
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

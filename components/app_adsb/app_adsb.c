@@ -25,7 +25,6 @@
 #include "aether_icons.h"
 #include "adsb.h"
 #include "app_maps.h"
-#include "board.h"
 #include "esp_attr.h"
 #include "os_core.h"
 #include "os_empty.h"
@@ -36,20 +35,6 @@
 #include "os_svc.h"
 #include "svc_adsb.h"
 #include "svc_gnss.h"
-
-#ifndef AETHER_SIM
-#include "sdkconfig.h"
-#endif
-
-/* The SKY13453 antenna selector exists on V1 only (board.h); Settings uses
- * the same test. The simulator keeps it so the control can be photographed. */
-#if defined(AETHER_SIM) || \
-    (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
-     !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
-#define ADSB_HAS_ANTENNA_SELECTOR 1
-#else
-#define ADSB_HAS_ANTENNA_SELECTOR 0
-#endif
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -163,7 +148,6 @@ static lv_obj_t *s_root, *s_header, *s_stats, *s_body, *s_list, *s_radar_box, *s
 static lv_obj_t *s_n_air, *s_n_pos, *s_n_rate, *s_inline;
 static lv_obj_t *s_state, *s_state_text, *s_state_btn, *s_state_btn_label;
 static lv_obj_t *s_tab_list, *s_tab_radar, *s_tabs;
-static lv_obj_t *s_ant_int, *s_ant_ext;
 static lv_obj_t *s_range_box, *s_radar_note, *s_empty;
 static lv_timer_t *s_tick;
 static bool s_wide, s_show_radar;
@@ -233,6 +217,9 @@ static void chip_paint(lv_obj_t *b, bool on)
 static lv_obj_t *s_detail_root, *s_detail_title, *s_detail_sub, *s_detail_grid;
 static lv_obj_t *s_detail_vals[16];
 static lv_obj_t *s_detail_map;
+/* Opened from the map's card: "Back to map" is the way to the map, and a
+ * second "View on map" beside it would be the same place twice. */
+static bool s_detail_from_map;
 static lv_timer_t *s_detail_tick;
 static double s_map_lat, s_map_lon;
 
@@ -375,7 +362,7 @@ static void detail_refresh(void)
     detail_cell(F_SIGNAL, buf, C_TEXT);
 
     if (s_detail_map) {
-        lv_obj_set_hidden(s_detail_map, !a->has_pos);
+        lv_obj_set_hidden(s_detail_map, !a->has_pos || s_detail_from_map);
         s_map_lat = a->lat;
         s_map_lon = a->lon;
     }
@@ -392,7 +379,8 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
 
-    if (s_map_origin && app_maps_has_return()) {
+    s_detail_from_map = s_map_origin && app_maps_has_return();
+    if (s_detail_from_map) {
         lv_obj_t *back = lv_button_create(root);
         lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
         lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
@@ -776,13 +764,6 @@ static void start_cb(lv_event_t *e)
     else svc_adsb_start();
 }
 
-static void ant_cb(lv_event_t *e)
-{
-    board_lora_set_antenna((board_lora_ant_t)(intptr_t)lv_event_get_user_data(e));
-    chip_paint(s_ant_int, board_lora_antenna() == BOARD_ANT_INTERNAL);
-    chip_paint(s_ant_ext, board_lora_antenna() == BOARD_ANT_EXTERNAL);
-}
-
 static void tab_cb(lv_event_t *e)
 {
     s_show_radar = (bool)(intptr_t)lv_event_get_user_data(e);
@@ -945,12 +926,6 @@ static void build_face(lv_obj_t *root)
     lv_obj_t *grow = plain(s_header);
     lv_obj_set_size(grow, 0, 1);
     lv_obj_set_flex_grow(grow, 1);
-#if ADSB_HAS_ANTENNA_SELECTOR
-    s_ant_int = chip(s_header, T(T_ANT_INT), ant_cb, (void *)(intptr_t)BOARD_ANT_INTERNAL);
-    s_ant_ext = chip(s_header, T(T_ANT_EXT), ant_cb, (void *)(intptr_t)BOARD_ANT_EXTERNAL);
-    chip_paint(s_ant_int, board_lora_antenna() == BOARD_ANT_INTERNAL);
-    chip_paint(s_ant_ext, board_lora_antenna() == BOARD_ANT_EXTERNAL);
-#endif
 
     /* The receiver: the button that switches it, and what it is doing. On its
      * side the button joins the header as a chip and the note is one line. */
@@ -1037,7 +1012,7 @@ static void on_resize(lv_event_t *e)
     const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     if (wide == s_wide || !s_root) return;
     lv_obj_clean(s_root);
-    s_tabs = s_tab_list = s_tab_radar = s_ant_int = s_ant_ext = NULL;
+    s_tabs = s_tab_list = s_tab_radar = NULL;
     s_n_air = s_n_pos = s_n_rate = s_inline = s_stats = NULL;
     build_face(s_root);
 }
@@ -1064,7 +1039,7 @@ static void on_destroy(void)
     s_root = s_header = s_stats = s_body = s_list = s_radar_box = s_radar = NULL;
     s_n_air = s_n_pos = s_n_rate = s_inline = NULL;
     s_state = s_state_text = s_state_btn = s_state_btn_label = NULL;
-    s_tabs = s_tab_list = s_tab_radar = s_ant_int = s_ant_ext = NULL;
+    s_tabs = s_tab_list = s_tab_radar = NULL;
     s_range_box = s_radar_note = s_empty = NULL;
 }
 

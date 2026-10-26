@@ -41,19 +41,6 @@
 #include "mesh_phy.h"
 #include "esp_attr.h"
 
-#ifndef AETHER_SIM
-#include "sdkconfig.h"
-#endif
-
-/* The firmware compiles the SKY13453 selector only for V1. The simulator
- * retains both layouts so AETHER_SIM_BOARD can exercise their visibility. */
-#if defined(AETHER_SIM) || \
-    (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
-     !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
-#define SETTINGS_HAS_ANTENNA_SELECTOR 1
-#else
-#define SETTINGS_HAS_ANTENNA_SELECTOR 0
-#endif
 
 /* --- background services (the control centre's other two toggles) --- */
 
@@ -1435,47 +1422,6 @@ static void mesh_air_tick(lv_timer_t *t)
         lv_color_hex(pct >= 80 ? colour : 0x7d8590), LV_PART_MAIN);
 }
 
-#if SETTINGS_HAS_ANTENNA_SELECTOR
-static lv_obj_t *s_ant_int, *s_ant_ext;
-
-static void ant_paint(void)
-{
-    if (!s_ant_int || !s_ant_ext) return;
-    const bool ext = (board_lora_antenna() == BOARD_ANT_EXTERNAL);
-    lv_obj_set_style_bg_color(s_ant_int, lv_color_hex(ext ? 0x21262d : 0x1f6feb), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_ant_ext, lv_color_hex(ext ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
-}
-
-static void ant_cb(lv_event_t *e)
-{
-    board_lora_set_antenna((board_lora_ant_t)(intptr_t)lv_event_get_user_data(e));
-    ant_paint();
-    mesh_radio_refresh_options();
-}
-
-static lv_obj_t *ant_chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
-{
-    lv_obj_t *b = lv_button_create(bar);
-    lv_obj_set_height(b, OS_CHIP_H);
-    lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
-    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 16, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, ant_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
-}
-
-static void ant_gone(lv_event_t *e)
-{
-    (void)e;
-    s_ant_int = s_ant_ext = NULL;
-}
-#endif
 
 void settings_mesh_detail(lv_obj_t *root)
 {
@@ -1496,32 +1442,6 @@ void settings_mesh_detail(lv_obj_t *root)
      * that everybody else has to scroll past. svc_mesh_stats() is still there
      * for the next investigation. */
 
-#if SETTINGS_HAS_ANTENNA_SELECTOR
-#ifdef AETHER_SIM
-    if (board_info()->target == BOARD_TARGET_T_DISPLAY_P4)
-#endif
-    {
-        lv_obj_t *al = lv_label_create(c);
-        lv_label_set_text(al, settings_d(D_MESH_ANT));
-        lv_obj_set_style_text_color(al, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(al, 8, LV_PART_MAIN);
-
-        lv_obj_t *ab = lv_obj_create(c);
-        lv_obj_set_size(ab, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(ab, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(ab, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(ab, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(ab, 8, LV_PART_MAIN);
-        lv_obj_set_style_pad_column(ab, OS_CHIP_GAP, LV_PART_MAIN);
-        lv_obj_set_flex_flow(ab, LV_FLEX_FLOW_ROW);
-        lv_obj_set_scrollable(ab, false);
-        s_ant_int = ant_chip(ab, settings_d(D_MESH_ANT_INT), BOARD_ANT_INTERNAL);
-        s_ant_ext = ant_chip(ab, settings_d(D_MESH_ANT_EXT), BOARD_ANT_EXTERNAL);
-        lv_obj_add_event_cb(s_ant_int, ant_gone, LV_EVENT_DELETE, NULL);
-        ant_paint();
-        settings_hint(c, settings_d(D_MESH_ANT_NOTE));
-    }
-#endif
 
 
     settings_group_head(root, settings_d(D_MESH_RADIO));

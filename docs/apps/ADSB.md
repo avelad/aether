@@ -63,6 +63,9 @@ What was received, through a feasibility probe (removed) in the same session:
   141 in the runs interleaved with them. **Indoors, in a building** -- which
   may be the reason rather than the internal antenna itself. The app does not
   restrict the internal antenna; outdoors is owed (ROADMAP).
+- **Outdoors** (same day, by the owner, the app on V1): internal antenna 1
+  aircraft at 15 frames/min; external antenna 12 aircraft at 350 frames/min.
+  The antenna, not the demodulator, is the first-order limit.
 - **Levels:** frames at -64 to -102 dBm, most -83 to -99. One to four aircraft
   per run, where a receiver with a sky view in Madrid hears dozens.
 - **Noise:** the detector fires ~600 times a second on noise. Each detection
@@ -104,7 +107,9 @@ does: "View on map" opens Maps, and opening an app closes the previous one. A
 receiver owned by the app would stop the moment you asked to see an aircraft.
 A once-a-second OS tick folds frames into the table while neither app is open.
 
-It borrows the LR2021 from Meshtastic (`board_lora_lend`), so the mesh is deaf
+The antenna is not chosen here: Settings › Antennas (V1) holds the LoRa
+radio's switch for every app that uses it. It borrows the LR2021 from
+Meshtastic (`board_lora_lend`), so the mesh is deaf
 and silent while it runs; the app says so, and a status-bar icon shows the
 receiver is on. **It is off at every boot**: a setting that survived a reboot
 would silence Meshtastic on a device whose owner had forgotten why. It is

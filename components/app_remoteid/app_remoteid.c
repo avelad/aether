@@ -497,7 +497,9 @@ static void detail_build(lv_obj_t *root)
     if (rid_has_position(a)) {
         s_map_lat = o->Location.Latitude;
         s_map_lon = o->Location.Longitude;
-        if (!s_detail_updating) {
+        /* Opened from the map's card, "Back to map" at the top is already
+         * the way there: a second map button would be the same place twice. */
+        if (!s_detail_updating && !(s_map_origin && app_maps_has_return())) {
             lv_obj_t *b = lv_button_create(root);
             lv_obj_set_width(b, LV_PCT(100));
             lv_obj_set_height(b, 50);

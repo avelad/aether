@@ -13,6 +13,21 @@
 #include "os_i18n.h"
 #include "os_svc.h"
 
+#ifndef AETHER_SIM
+#include "sdkconfig.h"
+#endif
+
+/* The LoRa antenna selector (the SKY13453) exists on V1 only, and so does
+ * Settings › Antennas: V2 and the AIR compile none of it. The simulator keeps
+ * it and shows it only when it models a V1 (settings_antenna_present()). */
+#if defined(AETHER_SIM) || \
+    (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+     !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
+#define SETTINGS_HAS_ANTENNA_SELECTOR 1
+#else
+#define SETTINGS_HAS_ANTENNA_SELECTOR 0
+#endif
+
 /* The detail screens' string ids. Shared because both files draw rows from the
  * same table — settings_d() resolves them. */
 enum {
@@ -51,7 +66,7 @@ enum {
     D_MESH_AIRTIME_SPENT,
     D_MESH_ALERTS, D_MESH_ALERT_DIRECT,
     D_MESH_ID, D_MESH_NOID,
-    D_MESH_ANT, D_MESH_ANT_INT, D_MESH_ANT_EXT, D_MESH_ANT_NOTE,
+    D_MESH_ANT_INT, D_MESH_ANT_EXT,
     D_MESH_CHAN_NEW, D_MESH_CHAN_NAME, D_MESH_CHAN_SAVE,
     D_MESH_CHAN_DELETE, D_MESH_CHAN_NEW_NOTE,
     D_MESH_LONG, D_MESH_SHORT, D_MESH_NAME_NOTE, D_MESH_SHORT_BAD,
@@ -102,6 +117,8 @@ enum {
     D_VDB_E_MEMORY, D_VDB_E_WRITE,
     /* --- the ADS-B aircraft database, settings_aircraft.c (LR2021 only) --- */
     D_ADB, D_ADB_FETCH, D_ADB_NOTE, D_ADB_E_CARD,
+    /* --- the LoRa antenna, settings_antenna.c (V1 only) --- */
+    D_ANT_RADIO, D_ANT_USERS, D_ANT_WARN_SX, D_ANT_WARN_LR, D_ANT_NOTE_SX, D_ANT_NOTE_LR,
     D_COUNT
 };
 
@@ -201,3 +218,9 @@ int settings_rd_trk(void);
 void settings_vendor_detail(lv_obj_t *root);
 /* --- the ADS-B aircraft database, settings_aircraft.c --- */
 void settings_aircraft_detail(lv_obj_t *root);
+#if SETTINGS_HAS_ANTENNA_SELECTOR
+/* --- the LoRa antenna, settings_antenna.c --- */
+bool        settings_antenna_present(void);
+const char *settings_antenna_status(void);
+void        settings_antenna_detail(lv_obj_t *root);
+#endif

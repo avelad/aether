@@ -1,0 +1,152 @@
+/*
+ * Settings › Antennas — which antenna the LoRa radio uses, and what that
+ * means. V1 only: its SKY13453 picks between the antenna on the board and the
+ * MMCX socket (board.h, "THE SKY13453 SELECTS AN ANTENNA, NOT A RADIO"). V2
+ * and the AIR have no selector, so they have no such section and none of this
+ * is compiled for them (CMakeLists.txt); the simulator builds it and shows it
+ * only for V1.
+ *
+ * It used to sit inside Meshtastic, which made sense while Meshtastic was the
+ * only thing on that radio. On the LR2021 SKU ADS-B, Espectro, Sub-GHz and the
+ * Walkie use the same antenna, so the choice lives on its own and Meshtastic
+ * links here.
+ *
+ * External stays a session choice: board_lora_set_antenna() is not persisted
+ * and every boot lands on the internal antenna.
+ */
+#include "settings_internal.h"
+
+#if SETTINGS_HAS_ANTENNA_SELECTOR
+
+#include <stdio.h>
+#include <string.h>
+
+#include "aether_font.h"
+#include "board.h"
+#include "os_core.h"
+#include "os_metrics.h"
+
+static lv_obj_t *s_int, *s_ext, *s_users;
+
+bool settings_antenna_present(void)
+{
+#ifdef AETHER_SIM
+    /* The simulator models every board; only V1 has the selector. */
+    return board_info()->target == BOARD_TARGET_T_DISPLAY_P4;
+#else
+    return true;
+#endif
+}
+
+const char *settings_antenna_status(void)
+{
+    return board_lora_antenna() == BOARD_ANT_EXTERNAL ? settings_d(D_MESH_ANT_EXT)
+                                                      : settings_d(D_MESH_ANT_INT);
+}
+
+static void paint(void)
+{
+    if (!s_int || !s_ext) return;
+    const bool ext = board_lora_antenna() == BOARD_ANT_EXTERNAL;
+    lv_obj_set_style_bg_color(s_int, lv_color_hex(ext ? 0x21262d : 0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_ext, lv_color_hex(ext ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+}
+
+static void pick_cb(lv_event_t *e)
+{
+    board_lora_set_antenna((board_lora_ant_t)(intptr_t)lv_event_get_user_data(e));
+    paint();
+}
+
+static lv_obj_t *chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_height(b, OS_CHIP_H);
+    lv_obj_set_width(b, 0);
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
+    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
+/* The apps on this antenna, by their own localized names. Sub-GHz only while
+ * it is the LR2021 that serves it. */
+static void users_text(char *out, size_t cap, bool lr2021)
+{
+    static const char *const LR[] = {"meshtastic", "adsb", "espectro", "subghz", "walkie"};
+    static const char *const SX[] = {"meshtastic"};
+    const char *const *ids = lr2021 ? LR : SX;
+    const size_t n = lr2021 ? sizeof LR / sizeof LR[0] : 1;
+    size_t k = 0;
+    out[0] = '\0';
+    for (size_t i = 0; i < n; i++) {
+        const os_app_t *app = os_app_find(ids[i]);
+        if (!app || !os_app_hardware_present(app)) continue;
+        if (!strcmp(ids[i], "subghz") && board_subghz_radio() != BOARD_SUBGHZ_RADIO_LR2021) continue;
+        k += (size_t)snprintf(out + k, cap > k ? cap - k : 0, "%s%s", k ? " \xC2\xB7 " : "", app->name());
+        if (k >= cap) break;
+    }
+}
+
+static void gone_cb(lv_event_t *e)
+{
+    (void)e;
+    s_int = s_ext = s_users = NULL;
+}
+
+void settings_antenna_detail(lv_obj_t *root)
+{
+    const bool lr2021 = board_lora_kind() == BOARD_LORA_LR2021;
+    lv_obj_add_event_cb(root, gone_cb, LV_EVENT_DELETE, NULL);
+
+    char head[64];
+    snprintf(head, sizeof head, "%s \xC2\xB7 %s", settings_d(D_ANT_RADIO),
+             lr2021 ? "LR2021" : "SX1262");
+    lv_obj_t *c = settings_detail_root(root);
+    settings_group_head(root, head);
+    /* settings_detail_root made the first card; the head belongs above it. */
+    lv_obj_move_to_index(lv_obj_get_child(root, -1), 0);
+
+    lv_obj_t *bar = lv_obj_create(c);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(bar, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(bar, OS_CHIP_GAP, LV_PART_MAIN);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    s_int = chip(bar, settings_d(D_MESH_ANT_INT), BOARD_ANT_INTERNAL);
+    s_ext = chip(bar, settings_d(D_MESH_ANT_EXT), BOARD_ANT_EXTERNAL);
+    paint();
+
+    char users[160];
+    users_text(users, sizeof users, lr2021);
+    /* Stacked, the name over the list: five app names do not fit beside it. */
+    lv_obj_t *ur = settings_stacked(c, settings_d(D_ANT_USERS));
+    s_users = lv_label_create(ur);
+    lv_label_set_text(s_users, users);
+    lv_obj_set_width(s_users, LV_PCT(100));
+    lv_label_set_long_mode(s_users, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_color(s_users, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+    /* Said before the switch is touched: what goes out through the socket. */
+    lv_obj_t *warn = lv_label_create(root);
+    lv_label_set_text(warn, settings_d(lr2021 ? D_ANT_WARN_LR : D_ANT_WARN_SX));
+    lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(warn, LV_PCT(100));
+    lv_obj_set_style_text_font(warn, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(warn, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(warn, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(warn, 16, LV_PART_MAIN);
+
+    settings_hint(root, settings_d(lr2021 ? D_ANT_NOTE_LR : D_ANT_NOTE_SX));
+}
+
+#endif /* SETTINGS_HAS_ANTENNA_SELECTOR */

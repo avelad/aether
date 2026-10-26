@@ -638,7 +638,9 @@ in 132 s through the ROM's inflate, the same 572,397 records and 26,831 KB,
 and the list showing registrations and types of what was overhead (EC-MSS
 C56X, 9H-LOW A320, CP-3214 A332). Decoder host-tested against pyModeS and 1090 MHz Riddle
 vectors ([ADSB.md](apps/ADSB.md)). Builds on V1, V2 and AIR (no app on AIR).
-**Owed:** outdoors with each antenna; V2's LR2021; whether the download's
+Outdoors (the owner, same day): internal antenna 1 aircraft at 15 frames/min,
+external 12 at 350 frames/min.
+**Owed:** V2's LR2021; whether the download's
 32–86 kB/s is the network or the card; sensitivity
 (the detector fires 600–1,250 times a second on noise); positions indoors
 come rarely -- a pair within 10 s is needed without a GNSS fix.

@@ -2281,6 +2281,11 @@ static const section_t SECTIONS[] = {
     {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail, NULL, false},
     {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail, NULL, false},
     {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail, NULL, false},
+#if SETTINGS_HAS_ANTENNA_SELECTOR
+    /* Last in the table so the indices above keep their meaning; it is shown
+     * among the connections (on_create). V1 only. */
+    {T_S_ANT,    AETHER_SYM_SUBGHZ,      0x9b7bff, settings_antenna_detail, settings_antenna_status, false},
+#endif
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
 
@@ -2431,6 +2436,12 @@ static void on_create(lv_obj_t *root)
     static const int preferences[] = {10, 12, 11, 6, 14};
     static const int location[] = {15, 16, 17};
     static const int system[] = {8, 13, 18, 19};
+#if SETTINGS_HAS_ANTENNA_SELECTOR
+    /* After Network: the antenna the LoRa radio uses, on V1 only. */
+    static const int connectivity_ant[] = {0, 1, 20, 2, 3, 4};
+    if (settings_antenna_present()) home_group(root, T_CONNECTIONS, connectivity_ant, 6);
+    else
+#endif
     home_group(root, T_CONNECTIONS, connectivity, 5);
     home_group(root, T_GROUP_APPEARANCE, appearance, 3);
     home_group(root, T_GROUP_PREFS, preferences, 5);

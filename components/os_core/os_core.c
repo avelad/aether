@@ -48,7 +48,17 @@ static lv_obj_t *s_batt;
 static lv_obj_t *s_batt_icon;
 static lv_obj_t *s_mesh_icon;
 static lv_obj_t *s_adsb_icon;
-static lv_obj_t *s_mesh_ant_ext;
+#ifndef AETHER_SIM
+#include "sdkconfig.h"
+#endif
+/* The LoRa antenna on the MMCX socket. V1 alone has the selector (board.h,
+ * the SKY13453), so the label exists only there. */
+#if defined(AETHER_SIM) || \
+    (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+     !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
+#define OS_CORE_ANT_SELECTOR 1
+static lv_obj_t *s_ant_ext;
+#endif
 static lv_obj_t *s_rid_icon, *s_wifi_icon, *s_bt_icon, *s_gnss_icon;
 static lv_obj_t *s_unread_dot;
 
@@ -837,11 +847,16 @@ static void status_tick(lv_timer_t *t)
      * one nobody is talking to, and the two want telling apart without opening
      * Settings to find out. */
     icon_show(s_mesh_icon, os_radio_on(OS_RADIO_MESH));
-    icon_show(s_mesh_ant_ext, os_radio_on(OS_RADIO_MESH) &&
-                              board_lora_antenna() == BOARD_ANT_EXTERNAL);
     /* The 1090 MHz receiver: it holds the LoRa chip, so while this shows the
      * mesh icon beside it is a radio that is switched on and lent out. */
     icon_show(s_adsb_icon, svc_adsb_running());
+#ifdef OS_CORE_ANT_SELECTOR
+    /* EXT FOR AS LONG AS THE SWITCH IS ON THE SOCKET, whatever is running:
+     * the next thing to transmit on that radio -- Meshtastic, Sub-GHz, the
+     * Walkie -- goes out through it. Drawn after the icons of what uses that
+     * antenna, so it reads as theirs. */
+    icon_show(s_ant_ext, board_lora_antenna() == BOARD_ANT_EXTERNAL);
+#endif
 
     if (os_notify_unread() > 0) lv_obj_set_hidden(s_unread_dot, false);
     else                        lv_obj_set_hidden(s_unread_dot, true);
@@ -1035,7 +1050,7 @@ void os_core_start(void)
      * question as "is GPS allowed".
      *
      * Order across the cluster: Remote ID, Wi-Fi, Bluetooth, GNSS, mesh, ADS-B,
-     * unread, battery icon, percentage. */
+     * the antenna (EXT, V1), unread, battery icon, percentage. */
     s_rid_icon = status_icon(right, AETHER_SYM_REMOTEID, 0x3fb950);
     s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, 0x58a6ff);
     s_bt_icon = status_icon(right, AETHER_SYM_BT_ON, 0x58a6ff);
@@ -1047,13 +1062,15 @@ void os_core_start(void)
     lv_obj_set_style_text_color(s_mesh_icon, lv_color_hex(0x7048e8), LV_PART_MAIN);
     lv_obj_set_hidden(s_mesh_icon, true);
 
-    s_mesh_ant_ext = lv_label_create(right);
-    lv_label_set_text(s_mesh_ant_ext, "EXT");
-    lv_obj_set_style_text_font(s_mesh_ant_ext, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_mesh_ant_ext, lv_color_hex(0x9b7bff), LV_PART_MAIN);
-    lv_obj_set_hidden(s_mesh_ant_ext, true);
-
     s_adsb_icon = status_icon(right, AETHER_SYM_ADSB, 0x3fc1b0);
+
+#ifdef OS_CORE_ANT_SELECTOR
+    s_ant_ext = lv_label_create(right);
+    lv_label_set_text(s_ant_ext, "EXT");
+    lv_obj_set_style_text_font(s_ant_ext, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_ant_ext, lv_color_hex(0x9b7bff), LV_PART_MAIN);
+    lv_obj_set_hidden(s_ant_ext, true);
+#endif
 
     s_unread_dot = lv_obj_create(right);
     lv_obj_set_size(s_unread_dot, 8, 8);
