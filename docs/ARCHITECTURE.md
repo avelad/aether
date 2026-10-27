@@ -169,8 +169,8 @@ into AIR. Its NFC app uses the onboard I2C ST25R3916 and does not require a keyb
 - **Internal RAM is the scarce resource.** Large static buffers go to PSRAM
   (`EXT_RAM_BSS_ATTR`, and cold tables through `main/aether_extram.lf`); a few
   tens of KB of internal `.bss` starves the boot-time DMA-pool reservation.
-  `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0`, because LVGL's small allocations had
-  exhausted the DMA-capable heap ([ENGINEERING-NOTES §1](ENGINEERING-NOTES.md)).
+  `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0`, because LVGL's small allocations
+  otherwise exhaust the DMA-capable heap ([ENGINEERING-NOTES §1](ENGINEERING-NOTES.md)).
 - ESP-IDF's `xTaskCreate` takes its stack size in **bytes**.
 
 ---
@@ -502,7 +502,7 @@ target:
    — AXP517, ES8389.
 5. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
 
-Answered, and recorded where they were asked: the SDIO link beside the microSD
-(yes), the SDIO→UART re-mux (never needed), the SKY13453 routing (LoRa antenna
+Answered, and recorded in the documents that ask them: the SDIO link beside the
+microSD (yes), the SDIO→UART re-mux (not needed), the SKY13453 routing (LoRa antenna
 only), mode switching without a reboot (yes), keyboard detection (GPIO,
 hot-plug), and the brightness path per panel (PWM on the TFT, DCS on the AMOLED).

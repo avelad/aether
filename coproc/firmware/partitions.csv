@@ -10,8 +10,7 @@
 # costs a whole slot. It earns that only in the narrow case where BOTH OTA
 # images are structurally invalid -- which rollback already prevents, since an
 # image that never confirms is returned to the previous one by the bootloader.
-# The slot buys more by being headroom: the firmware was 885 KB the day Wi-Fi
-# capture landed, with NAN and 802.15.4 still to come.
+# The slot is worth more as headroom: the images are ~1 MB on both chips.
 #
 # THE COST OF THAT CHOICE, written down rather than discovered: if both slots
 # ever hold unbootable images there is no third to fall back to, and the way

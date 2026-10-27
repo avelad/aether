@@ -1,51 +1,63 @@
 # Wi-Fi: joining a network, and where the password lives
 
-> **Reasoning, not status.** What is built and verified lives in
+> **Design, not status.** What is built and verified lives in
 > [ROADMAP.md](ROADMAP.md) (Phase 5). The station itself runs on the
 > co-processor ([COPROCESSOR.md](COPROCESSOR.md)): it associates and moves
 > layer-2 frames over the link, and DHCP, DNS, TLS and every socket live on the
 > P4 (`coproc/firmware/main/sta.h`, `components/svc_net`).
 
-This records the five decisions taken before the join flow was written, and the
-one that was later overruled.
-
-Mockup of the whole flow — seven screens and the failure table:
-<https://claude.ai/code/artifact/bee28a04-5649-4826-bc8c-1baa8ce7981c>
-
 ---
 
-## 1. The five decisions
+## 1. The decisions
 
 | # | Question | Decided |
 |---|---|---|
 | 1 | Where the password lives | **On the P4, in NVS** (stored unencrypted; §1.1) |
-| 2 | Saved networks | **Store the password; never reconnect unasked** |
-| 3 | On disconnect | **Remote ID comes back automatically** |
+| 2 | Saved networks | **Store the password; rejoin only networks marked for it** (§1.2) |
+| 3 | Remote ID and the station | **Exclusive at the toggle**; switching Wi-Fi off brings Remote ID back |
 | 4 | Per-network random MAC | **No — the real MAC, always** |
 | 5 | Password field | **Masked, with a "show" button** |
 
 ### 1.1 Where the password lives
 
-[COPROCESSOR §3](COPROCESSOR.md) put credentials on the P4. They are in NVS, as
-one blob of the same text the old file held, and they are **not encrypted**, by
-decision ([ARCHITECTURE §7.8](ARCHITECTURE.md)): every real key scheme burns
-eFuses, and people must be able to put other firmware on their board. Anyone who
-can read the flash can read them.
+[COPROCESSOR §3](COPROCESSOR.md) puts credentials on the P4. They are in NVS, as
+one text blob, and they are **not encrypted**, by decision
+([ARCHITECTURE §7.8](ARCHITECTURE.md)): every real key scheme burns eFuses, and
+people must be able to put other firmware on their board. Anyone who can read
+the flash can read them. The stored text says so in its header comment.
 
 Not the card: a network you joined is not data you carry between devices, and a
 password on a microSD travels to whatever reads that card next.
 
-### 1.2 Why it never reconnects on its own
+### 1.2 Rejoining is per network, and opt-in
 
-On a phone, rejoining as you walk in the door is convenience. Here it means the
-device **switches the aircraft receiver off by itself**, silently, and the
-reason — you are near your router — is not evident when you notice. So the
-password is remembered to save retyping it, and joining stays an explicit act.
+A password is remembered on the **attempt**, not on success, so a
+twenty-character WPA key is typed once: a right password and an out-of-range
+network look the same from here. Remembering a password and rejoining without
+being asked are separate choices. Each network's form has a **Join
+automatically** switch, off by default and stored the moment it moves.
 
-The asymmetry with airplane mode is deliberate. Leaving airplane mode restores
-**nothing**, because restoring would mean transmitting unasked. Disconnecting
-from Wi-Fi **does** bring Remote ID back, because it only receives — and because
-that is what makes the trade acceptable: the warning beforehand can promise it.
+When the Wi-Fi switch goes on (including at boot), `svc_net_wifi_autojoin()`
+walks the saved networks marked for it, **newest saved first** — the only order
+the store can honestly give, since it records when a password was saved and not
+when a network was last joined. "Not found" moves to the next network; any
+other failure ends the walk. Specifically:
+
+- **Never beside a cable.** With Ethernet connected the walk does not start, or
+  stops: the traffic goes over the cable either way.
+- **One retry of the same network** on an unasked rejoin, because an access
+  point can refuse an authentication that looks exactly like a wrong key
+  (reason 202, measured intermittently on V1 with a key that works). A join
+  somebody is watching is not retried.
+- **A busy co-processor is not a failed network.** At boot the co-processor
+  update (`os_update_boot()`) can hold the link; the rejoin waits for it, up to
+  eight tries of ~5 s each, several times the 6.5 s a co-processor update takes
+  on V1.
+- **Disconnecting by hand stops the walk**, so the device never moves on to the
+  next network after being told to leave this one.
+
+Airplane mode restores **nothing** when it is switched off, because restoring
+would mean transmitting unasked.
 
 ---
 
@@ -64,38 +76,25 @@ looks broken.
 The trace scales to its own min and max with a 6 dB floor, so a steady signal
 reads as steady rather than as a line pinned to the edge.
 
-`scan_phy_str()` moved from `app_wifi` into `scan_table` while building this. A
-second copy is exactly how the "nax" bug comes back — 11n and 11ax concatenated
-with no separator — and this project has been bitten three times already by one
-derivation living in two places.
+`scan_phy_str()` lives in `scan_table`, the one place every screen gets a PHY
+name from, so 11n and 11ax are always written with a separator.
 
 ---
 
 ## 3. Joining a network
 
-Three screens, every failure distinguished, `svc_net` carrying two backends
-(Ethernet and Wi-Fi) behind one status, and passwords remembered.
+Three shapes of form, every failure distinguished, and `svc_net` carrying two
+backends (Ethernet and Wi-Fi) behind one status.
 
-**Passwords are remembered**, so a twenty-character WPA key is typed once.
-They are stored unencrypted (§1.1), and the stored text says so in its header
-comment.
-
-The thing §1.2 forbids is still forbidden: remembering the password and
-remembering to *connect* are different promises, and only the first is kept. A
-saved network comes back with its password in the field and still waits to be
-told to join, because rejoining unasked would switch the aircraft receiver off
-by itself.
-
-**Decision 5's "WPA3 unsupported" failure is gone, because it was wrong.** The
-[C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi-security.html)
+The [C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi-security.html)
 and
 [C6](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c6/api-guides/wifi-security.html)
-both support WPA2, WPA3-Personal (SAE) with `CONFIG_ESP_WIFI_ENABLE_WPA3_SAE` on
-by default, WPA2/WPA3 transition selected automatically, WPA3-Enterprise, OWE,
-PMF optional and required, SAE-PK and H2E. The only thing this device genuinely
-cannot join is a **captive portal**, because it has no browser.
+both support WPA2, WPA3-Personal (SAE, `CONFIG_ESP_WIFI_ENABLE_WPA3_SAE` on by
+default), WPA2/WPA3 transition selected automatically, WPA3-Enterprise, OWE, PMF
+optional and required, SAE-PK and H2E. The one thing this device cannot join is
+a **captive portal**, because it has no browser.
 
-So the join form has three shapes, chosen by `scan_auth_credentials()`:
+The form has three shapes, chosen by `scan_auth_credentials()`:
 
 | Shape | Networks | What is asked |
 |---|---|---|
@@ -105,65 +104,48 @@ So the join form has three shapes, chosen by `scan_auth_credentials()`:
 
 `net_wifi_ops` is a seam in the shape of `mesh_phy`: the simulator fills it,
 the co-processor fills it on the board (`net_hosted.c`), and nothing above
-changes. In the simulator `AETHER_WIFI_RESULT` picks the outcome, which is what
-makes every failure screen reachable — you cannot ask a café to put up a
-captive portal at the moment you want to check the wording.
+changes. In the simulator `AETHER_WIFI_RESULT` picks the outcome, which makes
+every failure screen reachable.
 
+### 3.1 Remote ID and the station
 
+One Wi-Fi MAC cannot both hop channels for Remote ID and hold an association,
+so the Remote ID and Wi-Fi switches are **exclusive at the toggle**: there is no
+state in which joining silently stops the aircraft receiver, and no warning
+screen between somebody and the network they asked for. A station stops the
+**Wi-Fi survey**, not Bluetooth, which coexists with it
+([COPROCESSOR §14](COPROCESSOR.md)). Wired Ethernet has no such cost: `svc_net`
+never touches the co-processor for it, so it serves time, tiles and updates
+with the receiver still listening.
 
-### 3.1 The warning comes before the password
+### 3.2 Progress publishes the phase
 
-> **Superseded, and the analysis below is kept for its reasoning only.** The
-> screen is gone (a full-screen warning between somebody and the thing they
-> asked for teaches people to tap through warnings), and the cost it named
-> turned out to be smaller than stated: a station stops the **Wi-Fi survey**,
-> not Bluetooth, which coexists with it. Remote ID and Wi-Fi remain exclusive
-> at the toggle, so there is no state in which a warning would have anything to
-> warn about. See [COPROCESSOR §14](COPROCESSOR.md).
-
-The step a phone does not need. Joining **stops Remote ID** — one Wi-Fi MAC
-cannot both hop channels and hold an association — and the user cannot deduce
-that. Asking for the password and warning afterwards is the wrong order:
-by then they have already spent the effort.
-
-The warning must promise that **disconnecting brings Remote ID back**
-(decision 3), and say that **wired Ethernet has no such cost**: `svc_net` never
-touches the co-processor, so it serves time, tiles and OTA with the receiver
-still listening.
-
-### 3.2 Progress must publish the phase, not spin
-
-The connecting state has to say where it got to — mode switched, associated,
-address obtained — because **three of the eight failures are only distinguishable
-by how far it got**. A spinner with no phase forces guessing, and guessing is
-what produces the useless "could not connect".
+The connecting state says where it got to — mode switched, associated, address
+obtained — because **three of the failures are only distinguishable by how far
+it got**. A spinner with no phase forces guessing, and guessing is what produces
+the useless "could not connect".
 
 ### 3.3 Failures
 
 | Cause | What it says | What the user can do |
 |---|---|---|
 | Password rejected | "Incorrect password." | Retype it. **The field keeps what was typed** — clearing it punishes a one-letter slip, which on a 20-character WPA key thumbed into a small screen is the norm, not the exception. |
-| Out of range | "Network not found." | Move closer. **Never ask for the password again**: it is not what failed. |
+| Out of range | "Network not found." | Move closer. **The password is not asked again**: it is not what failed. |
 | Associated, no address | "Connected, but the network gave no address." | Telling this apart matters: the password *was* right. |
-| Captive portal | "This network wants a browser sign-in." | Nothing — **Aether has no browser**. Hotels and airports will not work, and that has to be said. |
-| Airplane mode on | Already covered by the five-second message that exists. | Turn it off, or switch just Wi-Fi back on. |
-| Co-processor not responding | "The radio co-processor is not responding." | The ugly one: it must **return to sniffer mode and confirm Remote ID revives**. A half-finished mode switch leaves the device with no radio at all. |
-| Hidden network | Does not appear in the list, by definition. | Needs "Other network…" with the SSID and security typed by hand. Separate screen. |
+| Captive portal | "This network wants a browser sign-in." | Nothing — **Aether has no browser**. Hotels and airports do not work, and the screen says so. |
+| Airplane mode on | The five-second airplane-mode message. | Turn it off, or switch just Wi-Fi back on. |
+| Co-processor not responding | "The radio co-processor is not responding." | The link returns to sniffer mode so Remote ID can revive; a half-finished mode switch would leave the device with no radio at all. |
+| Hidden network | Listed as "Hidden network", without its name. | Joining one needs its SSID typed by hand (§3.4). |
 
-### 3.4 Still to settle
+### 3.4 Open questions
 
-- **Saved networks in the list.** iOS separates "My networks" from "Other
-  networks". With decision 2 the split is still useful as a record of which
-  passwords are known, but it does not matter until there are passwords.
-- **Retries**: how many, and how long to wait before giving up.
 - **What happens if Remote ID does not revive** on the way back from station mode.
+- **Hidden networks**: a form for typing the SSID and security by hand.
 
 ---
 
-## 4. What this work exposed
+## 4. Who polls the scanner
 
-**`svc_scan` was not fully a service.** Starting it had been centralised weeks
-earlier, but the *poll* was still an app's side effect: four apps called
-`svc_scan_poll()` from their own timers and nothing else did. The Settings Wi-Fi
-screen was the first non-app consumer, and it showed zero networks while the
-scanner was running and had heard twelve. `os_core` drives it now.
+`os_core` drives `svc_scan_poll()`, not the apps: the scanner is a service, and
+the Settings Wi-Fi screen (which is not an app) sees the same network table the
+Wi-Fi app does.

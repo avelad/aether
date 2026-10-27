@@ -1,7 +1,7 @@
 # Music
 
 Music plays WAV and MP3 from the card. Sound requires the V1's ES8311;
-V2/AIR share the UI but do not have this playback path. Status lives in
+V2/AIR share the UI, but their ES8389 playback path is not integrated. Status lives in
 [ROADMAP](../ROADMAP.md#phase-2--core-apps).
 
 ## Screens and navigation
@@ -38,7 +38,7 @@ remaining time, a progress track, 96 px round Previous/Next controls and a
 target at the upper right of the metadata header. Landscape keeps the header,
 progress and centered transport on separate rows in a 287 px card. The control
 center uses compact metadata without shrinking the transport. The control center
-keeps the original full-width brightness and volume sliders, in that order,
+keeps full-width brightness and volume sliders, in that order,
 above the music card. With media in landscape, the shade fills the screen and
 reduces only its grip's spare padding so all controls fit.
 The lock screen always shows the full-width music card in its information
@@ -48,9 +48,9 @@ The upward unlock gesture opens a separate keypad if needed; that page hides
 clock, notifications and music controls while playback continues. Back restores
 the player and clears the PIN attempt. Sleep discards the attempt/error and
 wake always returns to the information screen. Notification privacy still
-follows the configured PIN. Stop restores the no-media information layout;
-the control center retains its original no-media layout.
-Player, mini-player and system-card titles/artists reuse Home's circular-scroll helper:
+follows the configured PIN. Stop restores the no-media information layout
+in both the lock screen and the control center.
+Player, mini-player and system-card titles/artists use Home's circular-scroll helper:
 text that fits remains still; overflowing text scrolls after the same pause.
 The player reserves the font's full 40 px line height for its title, preventing
 LVGL from starting a vertical circular animation on a short song name.
@@ -65,10 +65,10 @@ Catalog tables grow in PSRAM; the player's separate snapshot keeps playback
 independent of the folder being browsed.
 
 The shared `image_decode` worker reads and fits embedded JPEG/PNG artwork.
-Its existing hardware JPEG/PPA paths and software fallbacks remain in use.
+It uses the hardware JPEG decoder and the PPA, with software fallbacks.
 Images are drawn at native size; there is no LVGL image scaling. PNG alpha is
 retained. The canvas tint samples one pixel rather than blurring a full frame
-on LVGL. Unsupported JPEG hardware dimensions still take the software path.
+on LVGL. JPEG dimensions the hardware decoder refuses take the software path.
 The PPA is used only when its 1/16 scale steps produce the exact fitted
 dimensions. Other sizes use the yielding software fit on the image worker;
 they never publish a partially painted bitmap as a complete cover. This applies
@@ -84,12 +84,11 @@ All pixels and the fixed history/cache metadata live in PSRAM.
 System cards own their fitted artwork separately, through the same worker;
 track changes/rotation cancel obsolete requests and release pixels after
 detaching the LVGL image. Closed cards retain no decoded artwork. Progress is
-published by the existing 250 ms LVGL playback timer, with unchanged labels
+published by the 250 ms LVGL playback timer, with unchanged labels
 left alone so their circular animation is not restarted.
 
-Decoder, PCM ring, writer priority and codec ownership are unchanged. UI timers
-publish track transitions to the OS now-playing service; no high-priority timer
-waits for the UI lock.
+UI timers publish track transitions to the OS now-playing service; no
+high-priority timer waits for the UI lock.
 
 ## Verification
 
@@ -110,7 +109,7 @@ coverage expectations for both pixel formats, two-pass reductions and a
 rejected hardware operation. AddressSanitizer and UBSan are enabled.
 System-card checks cover known artwork changes and missing-art fallback,
 known elapsed/remaining times, small Stop taps, circular geometry, transport
-boundaries and the original full-width sliders. Lock tests cover a real swipe
+boundaries and the full-width sliders. Lock tests cover a real swipe
 into the PIN page, direct touch and physical entry, Back, rotation between
 phases, notification privacy/arrivals, partial attempts, incorrect PIN feedback,
 and both touch and programmatic wake after screen-off. Media keeps playing
@@ -119,28 +118,26 @@ through PIN entry/cancellation. Both phases receive six-language font checks.
 Native captures cover 24 panel/orientation/media/PIN/phase combinations. The
 PIN page is pixel-identical with/without media in all four panel/orientation
 pairs, and the eight no-PIN information views match the approved layouts.
-Captures and design mockups remain outside the repository. Music, lock,
+Captures and design mockups stay outside the repository. Music, lock,
 volume and timer/alarm simulator suites pass on TFT and AMOLED. Notification
 LED checks also pass on V1/V2 (both panels) and AIR (TFT), including PIN entry
 and acknowledgment only after a completed unlock.
 
 ### V1 measurements, 2026-10-15
 
-The connected V1 has the 568 × 1232 AMOLED panel and keyboard. The comparison
-uses the same real card and the 12 MP3 files in `2000 - El Viaje de Copperpot`,
-starting with a fresh metadata cache after boot. These are individual measured
-runs, not an FPS benchmark or a claim about every card.
+A V1 with the 568 × 1232 AMOLED panel and keyboard, a real card and a folder of
+12 MP3 files, starting with a fresh metadata cache after boot. These are
+individual measured runs, not an FPS benchmark or a claim about every card.
 
-| Opening the folder in landscape | Previous UI | New UI |
-|---|---:|---:|
-| Synchronous click handler | 468.5 ms | 2.8 ms |
-| Longest UI pass, including deferred refresh | 542.6 ms | 105.3 ms |
-| UI samples in the capture | 1,084 | 1,133 |
-| Passes over 33 ms | 1 | 2 |
+| Opening the folder in landscape | Measured |
+|---|---:|
+| Synchronous click handler | 2.8 ms |
+| Longest UI pass, including deferred refresh | 105.3 ms |
+| UI samples in the capture | 1,133 |
+| Passes over 33 ms | 2 |
 
-The new catalog labels became available after 584 ms (20 ms observation timer).
-Total card/tag loading remains asynchronous; the improvement is the shorter UI
-stall, not a faster card. These tracks contain 500 × 500 JPEGs that the hardware
+The catalog labels are available after 584 ms (20 ms observation timer). Card
+and tag loading are asynchronous: the UI task is never held for the card. These tracks contain 500 × 500 JPEGs that the hardware
 codec rejects, so their thumbnails exercise the software fallback. Physical TFT,
 V2/AIR performance and libraries of 5,000 real files on the device are unmeasured.
 
@@ -151,7 +148,5 @@ and zero short returns from `board_audio_play_write()`; its longest call was
 25.6 ms. These counters cover the app-to-codec handoff, not an acoustic capture
 or a raw I2S DMA underrun counter. The playlist stayed on the original song
 while browsing the other folder. Settled free memory was about 115 KB internal
-and 20.7–20.9 MB PSRAM with the temporary measurement firmware.
-
-The probes stored samples in PSRAM, ran UI actions from an LVGL timer, and
-printed from a priority-2 task. They were removed before the final V1 build.
+and 20.7–20.9 MB PSRAM. The measurement stored samples in PSRAM, ran UI actions
+from an LVGL timer, and printed from a priority-2 task.

@@ -43,6 +43,11 @@ docs hold the *why*.
   simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
   (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
   app — fonts and i18n bite).
+- **Docs describe the present.** What the system is, how it works, why it is
+  designed that way, and what was measured (with the date and board). No history:
+  no "used to", "legacy", "the old …", "now … instead of …", removed features, or
+  the story of a bug and its fix — that is what `git log` is for. When code
+  changes, rewrite the paragraph to describe the new state; do not append to it.
 - **Mockups never go into the repo** — show them in the chat or keep them in a scratch
   dir; no `docs/mockups/`, no links to mock files from the docs.
 - **Choose text capitalization by the field's meaning.** After `os_input_bind()`,
@@ -249,8 +254,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   (`docs/BUILD-AND-FLASH.md` §1.2a).
 - **Never take `os_ui_lock()` from a task above LVGL's priority** (`esp_timer` is 22).
   The mutex inherits priority, so LVGL runs at the waiter's level for as long as its
-  pass lasts and starves the audio tasks on its core: a 1 Hz `esp_timer` poll did
-  this and the music dropped out for 664 ms. Use an `lv_timer` instead.
+  pass lasts and starves the audio tasks on its core: measured, a 1 Hz `esp_timer`
+  poll that takes it drops the music for 664 ms. Use an `lv_timer` instead.
 - **An LVGL layout that never settles fails silently**: it stops after
   `LV_OBJ_LAYOUT_UPDATE_MAX_PASSES` with the assert off and just costs ~0.8 s per
   relayout. Never create or delete widgets from a `SIZE_CHANGED` handler; a new
@@ -267,11 +272,10 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   So opening the port resets the board (even `idf.py monitor --no-reset`), and anything
   that opens it and leaves RTS asserted (pyserial or node-serialport with defaults)
   keeps it in reset: captures come back empty. Use `idf.py monitor --no-reset` in a pty,
-  which releases the lines. Input for a probe arrives on UART0's RX FIFO. The older note
-  here blamed USB-Serial/JTAG blocking writes for a UI freeze during a capture; that is
-  not the port this board exposes, and a pty monitor stayed attached for hours on
-  2026-09-30 with the UI running. Still keep log floods off the LVGL task: UART output
-  costs ~87 µs a character whether or not anyone listens.
+  which releases the lines. Input for a probe arrives on UART0's RX FIFO. A pty
+  monitor stays attached for hours with the UI running (measured 2026-09-30). Keep
+  log floods off the LVGL task: UART output costs ~87 µs a character whether or not
+  anyone listens.
 - **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
   rotation angle.
 
@@ -300,8 +304,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **Flipper Zero's sub-GHz stack, vendored verbatim** (`libraries/flipper-subghz/`,
   sync = `tools/vendor-flipper-subghz.sh`; M\*LIB comes from its own repo at the commit
   Flipper pins, because `lib/mlib` is a submodule and a sparse clone leaves it empty).
-  `components/flipper_subghz/` is the seam. See `docs/apps/SUBGHZ.md`, and
-  `docs/apps/SUBGHZ.md` for why this shape.
+  `components/flipper_subghz/` is the seam. See `docs/apps/SUBGHZ.md`.
 - **Their one STM32 file is ours: RMT replaces TIM2.** `rmt_symbol_word_t` *is* a
   (level, duration) pair, so the decoders need no conversion. Two P4 limits to respect:
   a duration field is **15 bits** (32.767 ms at 1 µs, so the end-of-transmission silence
@@ -318,9 +321,9 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   `cc1101_reset()`'s 1 µs ones.
 - **SPI2 is shared by the SX1262 (LoRa), CC1101, nRF24 and ST25R3916.** The CC1101
   and nRF24 select themselves by hand, so hold `radio_bus_lock()` from CS low to CS
-  high and around every SX1262 access. Without it a Meshtastic acknowledgement
-  clocked while the CC1101 was selected rewrote its registers: every channel of
-  the analyser read -12 dBm from then on (V1, 2026-10-06).
+  high and around every SX1262 access. Without it, a Meshtastic acknowledgement
+  clocked while the CC1101 is selected rewrites its registers, and every channel
+  of the analyser reads -12 dBm from then on (measured on V1, 2026-10-06).
 - **`malloc` returns ZEROED memory on a Flipper** and the vendored code counts on it,
   so `libraries/flipper-subghz` compiles with `-Dmalloc=flipper_subghz_alloc`. An
   `assert()` in their driver aborts the firmware, so `flipper_subghz_chip.c` calls
@@ -335,10 +338,10 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   recorder gates on a learned RSSI floor. Without both, recordings are noise and no
   decoder ever completes. RSSI is sampled by the worker and cached — one task owns
   the chip.
-- **`.sub` is Flipper's format, for real** (phase 4). `lib/flipper_format` +
+- **`.sub` is Flipper's format, for real**. `lib/flipper_format` +
   `lib/toolbox/stream` are vendored and built in **`flipper_core`**, over a Storage
-  shim on stdio (`flipper_storage.c`) — there, not in either port, because NFC carried
-  link-only stubs for the same symbols and two definitions do not link. A decoded
+  shim on stdio (`flipper_storage.c`) — there, not in either port, because both
+  ports use the same symbols and two definitions do not link. A decoded
   signal is serialised **when it decodes**, not when it is saved: the decoder is a
   rolling state machine and by Save time it describes a later parcel. Any `.sub`
   becomes a pulse list — RAW timings, or the frame the protocol's encoder rebuilds
@@ -346,8 +349,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   here. Round-tripped by `test/host/test_subghz_sub.c`.
 - **The analyser** sweeps a 28-channel band plan (4 ms dwell) and ranks peaks against
   a learned floor; receiving stops while it runs. The antenna switch is on the
-  **keyboard's I2C bus, shared with its expander** — bit-banged up to driver 2.3.0,
-  a hardware port since `f13a77d` — and a `SetCc1101RfSwitch` that fails silently
+  **keyboard's I2C bus, shared with its expander** (a hardware I2C port), and a
+  `SetCc1101RfSwitch` that fails silently
   leaves the chip tuned behind the wrong filter, so `set_antenna()` retries.
 - **Build all three P4 variants** after touching `board*.cpp`: the no-accessory
   branch is `#else`d out of the V1 and V2 builds, and the V1/V2 pins differ, so a

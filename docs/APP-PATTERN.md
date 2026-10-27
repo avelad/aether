@@ -1,8 +1,8 @@
 # How an app is built
 
 Every app in Aether follows the same shape. This is not style policing: each
-rule below exists because breaking it produced a bug that shipped and had to be
-found by a human staring at a screenshot.
+rule below names the failure it prevents, and most of those failures show up only
+on a screen, never in a build.
 
 Read this before writing a new app or a new screen.
 
@@ -78,11 +78,11 @@ reads a magnetometer and works with no GPS at all, so it sets none of them.
 | Where the person is told | a five-second toast on Home (`needs_keyboard` has no tile to tap) | inside the app, in its own words |
 | Who explains it | `WHY_*` in `app_launcher.c` (`needs_keyboard` is hidden) | the app itself |
 
-**Maps is why the second one exists.** It carried `.needs_gps = true` and so
-refused to open with the receiver switched off — a map that draws tiles from the
-card, pans under a finger and plots the aircraft Remote ID hears, none of which
-is a position of its own. What it cannot do without a fix is centre on you, and
-that is one button's problem, not the app's.
+**Maps is the example.** It draws tiles from the card, pans under a finger and
+plots the aircraft Remote ID hears, none of which needs a position of its own;
+with `.needs_gps` it would refuse to open whenever the receiver is off. What it
+cannot do without a fix is centre on you, and that is one button's problem, not
+the app's.
 
 So the test is not "does this app use the thing". It is: **with the thing off,
 is there still something on this screen worth looking at?** If yes it is a
@@ -122,8 +122,8 @@ only if you also add the reason text to the `WHY_*` tables in
 A mask rather than a flag because the answer is genuinely plural. The Wi-Fi
 scanner lists networks from the co-processor's promiscuous capture *or* from a
 station scan; the BLE scanner sees advertisements whichever mode has the
-Bluetooth radio powered. `needs_wifi` would have shut the scanner off exactly
-when Remote ID had the radio running.
+Bluetooth radio powered. A single `needs_wifi` would shut the scanner off
+exactly when Remote ID has the radio running.
 
 | Bit | Radio | Chip |
 |---|---|---|
@@ -153,8 +153,8 @@ not listen for aircraft.
 radio it accepts. An app must never start or stop the service itself; a map has
 no business switching a radio on.
 
-If you add another **hard** gate, it belongs in the same three places the
-existing ones are: `os_app_open()`, the launcher's `gated` expression, and
+If you add another **hard** gate, it belongs in the same three places as the
+others: `os_app_open()`, the launcher's `gated` expression, and
 `gates_tick()` in `os_core.c`. A **soft** one belongs in none of them — it is a
 field on `os_app_t` that only the app itself reads.
 
@@ -289,8 +289,7 @@ diff for one new string hides the line that changed.
 
 ### What the generator refuses to build
 
-Each of these was a real failure mode, and each is now a build error naming the
-file and the key:
+Each of these is a build error naming the file and the key:
 
 | | Why it is fatal |
 |---|---|
@@ -318,7 +317,7 @@ are `conv_engine.h`'s, and `app_settings`' detail ids live in
 `os_time`'s months and weekdays are positional on purpose: there the index *is*
 January. They are not generated.
 
-## 3. Fonts: the rule that keeps being broken
+## 3. Fonts
 
 > **Anything a person reads uses `aether_font_16`. Montserrat is for digits.**
 
@@ -341,22 +340,22 @@ and `--audit-fonts` still flags it.
 `aether_display_20`, `_28` and `_48` carry **full ASCII** plus the degree sign,
 the ellipsis and the maths operators, and each falls back to `aether_font_16`.
 
-**Nothing in this OS uses Montserrat any more.** Every size we can turn off is
-off — 152 KB of flash between 20, 28 and 48, much of it FontAwesome glyphs that
-nothing drew. `aether_font_16` now carries the 36 LVGL symbols (`LV_SYMBOL_OK`,
-`LV_SYMBOL_TRASH`…) itself, baked from the FontAwesome file LVGL vendors, so the
-old runtime fallback is gone too.
+**Nothing in this OS draws with Montserrat.** Every size that can be turned off
+is off — 152 KB of flash between 20, 28 and 48, much of it FontAwesome glyphs.
+`aether_font_16` carries the 36 LVGL symbols (`LV_SYMBOL_OK`,
+`LV_SYMBOL_TRASH`…) itself, baked from the FontAwesome file LVGL vendors, so there
+is no runtime fallback.
 
-Montserrat 14 is still *compiled*, and only for that: LVGL hard-wires it as
+Montserrat 14 is *compiled*, and only for this: LVGL hard-wires it as
 `LV_FONT_DEFAULT` and the Kconfig choice offers nothing else. The theme is
 initialised with `aether_font_16`, so every object inherits ours from the first
 frame and nothing is ever drawn with it. 13.4 KB of structural tax.
 
 Adding a new `LV_SYMBOL_*` to the UI means adding its codepoint to
-`SYMBOL_RANGE` in `tools/gen-fonts.sh` — it is no longer inherited from
-anywhere, so a missing one draws as a box.
+`SYMBOL_RANGE` in `tools/gen-fonts.sh` — it is not inherited from anywhere, so a
+missing one draws as a box.
 
-Watch for these, all of which have bitten:
+Watch for these:
 
 | Looks numeric, is not | Why |
 |---|---|
@@ -370,13 +369,10 @@ Watch for these, all of which have bitten:
 **An object parented to `lv_layer_top()` does not inherit the display theme's
 font.** It falls back to LVGL's default Montserrat.
 
-This has caused **five** separate bugs: the converter's unit picker, the
-keyboard's accent popover, a message in the Level app, and — with the rule
-already written on this page — the lock screen and the PIN modal in Settings,
-where "PIN (6 dígitos)" rendered as "PIN (6 d□gitos)". Overlays, menus,
-popovers and pickers all live on the top layer, because a child of a flex root
-is laid out in flow instead of floating — so this trap is on the path you must
-take.
+Overlays, menus, popovers, pickers, the lock screen and modals all live on the
+top layer, because a child of a flex root is laid out in flow instead of
+floating — so this trap is on the path you must take. Without the font pinned,
+"PIN (6 dígitos)" renders as "PIN (6 d□gitos)".
 
 Pin the font explicitly whenever you parent to `lv_layer_top()`:
 
@@ -389,17 +385,16 @@ lv_obj_set_style_text_font(s_picker, &aether_font_16, LV_PART_ITEMS); /* matrice
 Widgets that name a font in their own theme style (`lv_keyboard`) escape this;
 bare `lv_obj` and `lv_buttonmatrix` do not.
 
-**The simulator now enforces this rather than relying on you remembering it.**
-`--smoke` and `--audit-fonts` both fail on any string drawn on `lv_layer_top()`
-in LVGL's default font. That check is language-independent on purpose: the
-missing-glyph check only fires in a language that happens to use the character,
-so the PIN modal was correct in English and broken in four other languages from
-one absent line. Catching the wrong FONT finds the trap the moment it is laid.
+**The simulator enforces this.** `--smoke` and `--audit-fonts` both fail on any
+string drawn on `lv_layer_top()` in LVGL's default font. That check is
+language-independent on purpose: the missing-glyph check only fires in a language
+that happens to use the character, so a modal can be correct in English and
+broken in four other languages from one absent line. Catching the wrong FONT
+finds the trap the moment it is laid.
 
-Two things had to be true for it to be usable. It ignores objects with no text —
-an empty label cannot draw a box, and flagging them reported 496 problems on a
-screen with none. And it reads the part each widget actually draws with:
-`LV_PART_ITEMS` for a button matrix, `LV_PART_MAIN` for everything else.
+It ignores objects with no text — an empty label cannot draw a box — and it
+reads the part each widget actually draws with: `LV_PART_ITEMS` for a button
+matrix, `LV_PART_MAIN` for everything else.
 
 Also remember to tear overlays down in `on_destroy` — the top layer outlives
 the app root, so an overlay left behind survives into the next app.
@@ -418,9 +413,8 @@ that moves it forward when it is not already last is enough; check first so it
 does not invalidate the screen every tick.
 
 The same tenancy explains a second trap: **anything built on demand does not
-exist while it is closed**, so `--audit-fonts` cannot see it. The control
-centre shipped with `Bloq. rotação` in boxes for exactly that reason. The audit
-now opens the shade on purpose; if you add another on-demand surface, open it
+exist while it is closed**, so `--audit-fonts` cannot see it. The audit opens the
+control centre's shade on purpose; if you add another on-demand surface, open it
 there too.
 
 ### Check it, do not hope
@@ -460,15 +454,12 @@ can open the shade:
 lv_obj_set_gesture_bubble(s_stage, false);
 ```
 
-Before global swipe-to-go-back was removed, Maps panned west and closed itself.
-Panning south opened the control centre.
-Spinning the alarm rollers pulled the shade down. The nav-bar back button and
-the status-bar tap still work, so nothing is lost.
+Without it, panning Maps south or spinning the alarm rollers pulls the shade
+down.
 
-**Swipe-to-delete belongs to `os_swipe`, not to your app.** Notes and the
-Recorder each grew their own "swipe left and it is gone" handler, and in both
-the gesture WAS the deletion — one careless flick while scrolling and the item
-was gone. `os_swipe_row_create()` gives a row that slides aside to reveal a
+**Swipe-to-delete belongs to `os_swipe`, not to your app.** A swipe that
+deletes on its own loses an item to one careless flick while scrolling.
+`os_swipe_row_create()` gives a row that slides aside to reveal a
 trash button; deleting takes a second, deliberate tap on it, and swiping back
 puts it away. Build the row's contents into what it returns, and call
 `os_swipe_close_open()` before rebuilding the list so nothing animates a freed
@@ -476,17 +467,16 @@ object.
 
 One trap it already handles, and which any gesture code will hit: **LVGL raises
 `LV_EVENT_CLICKED` on the release that ends a swipe**, because press and release
-landed on the same object. Left alone, every swipe-to-open was followed
-immediately by a tap-to-close and the row snapped shut.
+landed on the same object. Left alone, every swipe-to-open is followed
+immediately by a tap-to-close and the row snaps shut.
 
 ---
 
 ## 5. Landscape is not optional
 
 **Every screen must work on its side.** Rotation is a system setting, not a
-per-app opt-in, so a screen that only adds up in portrait is broken — and it
-will be found by a user, because the simulator's smoke run now sweeps both
-orientations and will not.
+per-app opt-in, so a screen that only adds up in portrait is broken. The
+simulator's smoke run sweeps both orientations.
 
 The numbers are what make this bite. The shell takes **76 px** off the top —
 a 28 px status bar and a 48 px nav bar — whichever way round the screen is, so
@@ -503,29 +493,22 @@ display, never off this page:
 int32_t h = lv_display_get_vertical_resolution(NULL);
 ```
 
-> This section said **392 px** for years, and four apps copied it into their own
-> comments. The real figure, measured off a frame, is 464: the same 76 px of
-> chrome as portrait, not the 148 the wrong number implied. Everything the
-> section argues still holds — it is a habit worth keeping that the number in a
-> doc is one somebody measured, not one somebody remembered.
-
-Three failures, all of which shipped:
+Three rules follow:
 
 **Roots do not scroll unless you say so.** `os_core` hands out view roots with
-`LV_OBJ_FLAG_SCROLLABLE` cleared. The alarm editor is far taller than 464 px, so
-in landscape everything below the day circles was simply unreachable — no error,
-no clipping indicator, just content nobody could get to. If a screen can be
-taller than its root:
+`LV_OBJ_FLAG_SCROLLABLE` cleared. A screen taller than its root — the alarm
+editor, in landscape — leaves everything below the fold unreachable, with no
+error and no clipping indicator. If a screen can be taller than its root:
 
 ```c
 lv_obj_set_scrollable(root, true);
 lv_obj_set_scroll_dir(root, LV_DIR_VER);
 ```
 
-**Absolute offsets only add up at one aspect ratio.** The ringing-alarm screen
-placed its icon, its time and its buttons at fixed distances from the edges.
-In portrait it looked designed; in landscape the icon drew on top of the digits
-and the buttons ran off the bottom. Use a flex column and let the layout do the
+**Absolute offsets only add up at one aspect ratio.** An icon, a time and
+buttons placed at fixed distances from the edges look designed in portrait; in
+landscape the icon draws on top of the digits and the buttons run off the
+bottom. Use a flex column and let the layout do the
 arithmetic, with a compact variant where the axis is tight:
 
 ```c
@@ -549,7 +532,7 @@ container holding content past its bottom edge that cannot scroll to it:
 E scroll: alarms has 4637 px below the fold and is not scrollable
 ```
 
-That check found the alarm editor. It is not a substitute for looking: run
+It is not a substitute for looking: run
 `./sim/run.sh`, rotate under Settings → Display, and open the screen you wrote.
 
 ## 6. Persistence

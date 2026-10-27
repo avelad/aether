@@ -6,8 +6,8 @@
  * comes out is raw ODID bytes — a single 25-byte message or a message pack —
  * which libopendroneid decodes.
  *
- * That split is the one worth keeping (it is how the reference implementation at
- * workspace/esp32-p4 is built): the radio side recognises only the CONTAINER and
+ * That split is the design (it is also how the ESP32-P4 + C6 Remote ID reference
+ * implementation it follows is built): the radio side recognises only the CONTAINER and
  * forwards the bytes; the host decodes ONCE and feeds every consumer. On the
  * board the C6 does the recognising; on the simulator the bridge hands over an
  * advertisement and this runs here. Same function either way.

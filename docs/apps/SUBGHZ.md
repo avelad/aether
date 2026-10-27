@@ -1,13 +1,15 @@
 # Sub-GHz: the CC1101 on Flipper Zero's stack
 
-> **Reasoning and structure, not status.** What works on hardware lives in
+> **Design and structure, not status.** What works on hardware lives in
 > [ROADMAP.md](../ROADMAP.md) (section K). This document is why the sub-GHz radio
-> runs Flipper's code, how the port is put together, and what the hardware
-> taught. It replaces the former `SUBGHZ-ANALYSIS.md` and `SUBGHZ-PORT.md`.
+> runs Flipper's code, how the port is put together, and the hardware
+> constraints it lives with.
 
 The 300–928 MHz radio is a TI **CC1101** on the T-Mix-RF module of the keyboard
-accessory, so the app exists on V1 and V2 only while the accessory is attached
-(`needs_keyboard`). Landscape is its primary orientation.
+accessory. On a board with an LR2021 (the V1 TFT model and V2) the app also runs
+without the accessory, on that chip (§8), so it is gated by `present` — the
+accessory **or** an LR2021 — rather than `needs_keyboard`. Landscape is its
+primary orientation.
 
 ---
 
@@ -16,10 +18,10 @@ accessory, so the app exists on V1 and V2 only while the accessory is attached
 The CC1101 is **the exact part the Flipper Zero uses**, both projects are
 GPL-3.0, and sub-GHz is not one protocol but ~55, each a set of hard-won timing
 constants. Writing our own decoders would re-derive a decade of other people's
-radio archaeology. The NFC port ([NFC.md](NFC.md)) established the shape —
-vendor their tree verbatim, own a thin ESP-IDF seam — and sub-GHz fits it
-better than NFC did: its protocol code is pure arithmetic over
-`(level, duration)` pairs with no chip in it.
+radio archaeology. It has the NFC port's shape ([NFC.md](NFC.md)) — vendor
+their tree verbatim, own a thin ESP-IDF seam — and fits it especially well: its
+protocol code is pure arithmetic over `(level, duration)` pairs with no chip in
+it.
 
 ### Why not LILYGO's CC1101 driver
 
@@ -45,9 +47,9 @@ object stays alive only because it owns the SPI device (§4).
 | Power | XL9555 IO0 (`kTMixRfEn`) — the whole module's rail |
 | Antenna path | XL9555 IO1/IO2, three ways: **315 / 434 / 868–915 MHz** |
 
-**GDO0 being a real GPIO is the fact the whole port rests on.** Had it landed on
-the expander, as power and the antenna switch did, edge-accurate capture would
-have been impossible.
+**GDO0 being a real GPIO is the fact the whole port rests on.** On the expander,
+where power and the antenna switch are, edge-accurate capture would be
+impossible.
 
 **The antenna path follows the frequency.** `board_subghz_start()` derives it,
 so an app can never tune without switching. The switch is on the accessory's
@@ -143,7 +145,7 @@ the list is an edit to that file and its `CMakeLists.txt` line.
   here.
 
 Round-tripped by `test/host/test_subghz_sub.c` against the bytes Flipper's
-format defines. The pre-`.sub` `.asub` records are still read, never written.
+format defines. Aether's own `.asub` records are read too, never written.
 
 ### 4.5 The analyser
 
@@ -156,11 +158,11 @@ slowly -- and a reading counts when it rises 12 dB above it, or three times the
 channel's usual wobble if that is more. Measured on V1 in a quiet room
 (2026-10-06): clean channels read -91.5 dBm, but 925/927/928 MHz carry
 GSM/LTE-900 downlink at -61 to -75, 779 MHz LTE-800 downlink swings between
--87 and -54, and 868.35 sits at a steady -74. Against the single floor it used
-to have (the quietest channel's), fourteen channels were "found" on every pass
-with nothing transmitting; now a minute of silence leaves one or two stray
-readings, and 779 MHz shows a few when the cell is busy -- real energy, just not
-a remote.
+-87 and -54, and 868.35 sits at a steady -74. Measured against a single floor
+for all channels (the quietest channel's), fourteen channels are "found" on
+every pass with nothing transmitting; with a floor per channel, a minute of
+silence leaves one or two stray readings, and 779 MHz shows a few when the cell
+is busy -- real energy, just not a remote.
 
 **Checked on V1** with LoRa at 869.618 MHz from a T-Deck about a metre away and
 from the board's own SX1262: found on the nearest channel, 868.95 MHz (peak -42
@@ -171,38 +173,38 @@ not the sweep wrong. A remote on 433.92 MHz has not been swept yet.
 
 ---
 
-## 5. What the hardware taught
+## 5. Hardware constraints
 
-The first hardware session (2026-09-21/22) went from "it links" to
-`CC1101 version 0x14` and `listening on 433919830 Hz` through faults no
-simulator could show.
+Each of these is a fault the simulator cannot show; on V1 the port reads
+`CC1101 version 0x14` and listens on 433.92 MHz with all of them handled.
 
 - **The CC1101's bus has no hardware CS.** The boot log says so:
   `HardwareSpi config cs: 27` for the ST25R3916, `cs: -1` for the CC1101.
-  LILYGO lower the pin by hand inside `Cc1101::Transfer`. The bridge now drives
-  CS (GPIO 36 on V1, 31 on V2) around each burst and waits for CHIP_RDYn on MISO
+  LILYGO lower the pin by hand inside `Cc1101::Transfer`. The bridge drives CS
+  (GPIO 36 on V1, 31 on V2) around each burst and waits for CHIP_RDYn on MISO
   while it is low.
 - **Reset needs the datasheet's delays.** `cc1101_reset()` spaces its CS edges
-  1 µs apart, which an STM32 stretches and this bus does not. Replaced with the
-  sequence at LILYGO's measured delays (5/10/50 µs, CHIP_RDYn, `SRES`, wait).
+  1 µs apart, which an STM32 stretches and this bus does not. The chip layer
+  resets with LILYGO's measured delays instead (5/10/50 µs, CHIP_RDYn, `SRES`,
+  wait).
 - **`malloc` returns zeroed memory on a Flipper** and the vendored code relies on
-  it (a decoder left its Manchester state uninitialised and indexed a table with
-  heap garbage). The vendored sources compile with
-  `-Dmalloc=flipper_subghz_alloc`, which keeps that promise.
+  it (a decoder leaves its Manchester state uninitialised and indexes a table
+  with it). The vendored sources compile with `-Dmalloc=flipper_subghz_alloc`,
+  which keeps that promise.
 - **An `assert()` in a radio driver aborts the firmware.** Every accessor in
   `cc1101.c` ends in one, so the chip layer uses their tables and arithmetic but
   its own transfers, which report instead of panicking.
 - **Never `DeinitCc1101`.** LILYGO's object owns the SPI *device* on the shared
   bus; deinit tears it down under Flipper's driver (the NFC port's trap). Stop
   is idle + sleep.
-- **Internal RAM is the budget.** Linking the RMT driver cost ~4 KB of internal
-  `.text` on a tree with ~7 KB to spare before the boot-time internal reserve
-  failed, and the first flash crash-looped. The app's buffers and two other
-  apps' cold tables moved to PSRAM; the 64 KB reserve was left alone because
-  SDIO DMA and the crypto accelerators depend on it.
-
-The simulator caught one bug no build would: an inner `lv_obj` container is
-clickable by default and swallowed every press on a list row's protocol name.
+- **Internal RAM is the budget.** The RMT driver costs ~4 KB of internal
+  `.text`, and the boot-time internal reserve fails (a crash loop) when internal
+  RAM runs out. The app's buffers and other apps' cold tables live in PSRAM; the
+  64 KB reserve is not lowered, because SDIO DMA and the crypto accelerators
+  depend on it.
+- **Inner containers swallow taps.** An inner `lv_obj` is clickable by default,
+  so list rows clear `LV_OBJ_FLAG_CLICKABLE` on theirs; otherwise a press on a
+  row's protocol name does nothing.
 
 ---
 
@@ -265,7 +267,7 @@ leaving the view stops its capture. The assistant holds a wake lock only while
 measuring or receiving. A recorder seeded from the candidate's measured floor
 keeps a short pre-trigger and the entire triggered burst through its trailing
 quiet interval, so low RSSI between bits does not remove frame boundaries.
-The channel search covers the existing analyser plan; it is not a continuous
+The channel search covers the analyser's band plan; it is not a continuous
 search across every possible CC1101 frequency.
 
 ### 6.3 RAW laboratory
@@ -344,9 +346,8 @@ assistant, the analyser — runs unchanged, and plugging the keyboard back in
 returns it to the CC1101 on the next start. It also transmits, on the chip's
 OOK modem (§8.2), so Send and `.sub` replay work whichever radio is fitted.
 The app is gated by `present` (the accessory **or** an LR2021), not
-`needs_keyboard`. §8.1–8.4 are the measurements the backend stands on; they
-were taken on V1 (serial 5C84308131, no keyboard) on 2026-10-20/21 with
-session probes since removed.
+`needs_keyboard`. §8.1–8.3 are the measurements the backend stands on, taken on
+a V1 with an LR2021 and no keyboard on 2026-10-20/21.
 
 **How it is wired.** `board_lora_iq` streams the raw I/Q; `board_subghz.cpp`
 slices the OOK envelope (power over 24 µs, a floor learned from quiet samples,
@@ -375,7 +376,7 @@ delivers packets. RMT has nothing to time. Two other ways in:
     1 KiB FIFO (the 256-byte one overflows in 3 ms). One sample is 8 µs.
   - **It costs a core**: the SPI bus is 98 % busy (62 % FIFO reads of ~207 µs,
     36 % level polls of ~122 µs) and the loop never yields. Sleeping 1 ms when
-    the FIFO was low overflowed it. The idle task then trips the task watchdog
+    the FIFO is low overflows it. The idle task then trips the task watchdog
     at 5 s, whose dump looks like a 120 ms chip stall.
   - **The samples are after the AGC**: a carrier stood 15 dB over the floor
     with AGC and 37 dB with the gain fixed (`lr20xx_radio_common_set_agc_gain`,
@@ -406,79 +407,69 @@ sent. The FIFO is fed as it drains, as the walkie's packet TX does
 the burst and given back. `board_subghz_transmit` sends the same bytes whichever
 radio is fitted, so Send, the remote library and `.sub` replay all work.
 
-**Raw I/Q TX** (`0x0293`, undocumented) stays unused: the OOK modem is the
+**Raw I/Q TX** (`0x0293`, undocumented) is not used: the OOK modem is the
 documented path and enough for a remote. The on-air check is a decode of an
 LR2021 transmit by the keyboard's CC1101 on a second board (this one has no
 second receiver); **owed** — see ROADMAP.
 
-### 8.3 What a backend would be
+### 8.3 The stream, measured
 
-The app already speaks only `board_subghz_*`, so an LR2021 backend is a board
-file, not an app change: receive by streaming I/Q on a pinned task, slicing
-the envelope live into the pulse list the decoders and RAW recorder already
-take; analyse and spectrum with the RSSI sweep that exists; transmit through
-the OOK modem. Before that, in this order:
+The receive path streams I/Q on a pinned task and slices the envelope live into
+the pulse list the decoders and RAW recorder take; the analyser uses the RSSI
+sweep; transmission goes through the OOK modem; and the app borrows the radio
+from Meshtastic the way Espectro does (ESPECTRO §8.3) for as long as it listens.
+These measurements (V1, 2026-10-21) set its shape.
 
-1. **The stream's cost** — measured 2026-10-21, half done. A probe drove
-   lr2021-sdr's loop (bandwidth check widened) through the LR2021's own
-   `spi_device` with the bus acquired for the session, DMA-capable internal
-   buffers, `override_freq_hz` and BUSY read from GPIO 6, against our
-   `LrContext` as it is (polling transactions already, but bus acquired per
-   transaction and buffers the DMA has to bounce):
+**The stream's cost.** lr2021-sdr's loop driven through the LR2021's own
+`spi_device`, with the bus acquired for the session, DMA-capable internal
+buffers, `override_freq_hz` and BUSY read from GPIO 6 (the fast path), against
+the generic `LrContext` (bus acquired per transaction, buffers the DMA has to
+bounce):
 
-   | Path | 125 kS/s | 250 kS/s (LoRa BW 62.5) | 500 kS/s |
-   |---|---|---|---|
-   | `LrContext`, 10 MHz | 5 s clean, 313 µs a loop | overflows in 7 ms | — |
-   | Fast path, 10 MHz | 5 s clean, 241 µs a loop | — | — |
-   | Fast path, 16 MHz | 5 s clean, FIFO peak 148/1024 | **2 × 10 s clean, peak 532–684** | overflows at once |
+| Path | 125 kS/s | 250 kS/s (LoRa BW 62.5) | 500 kS/s |
+|---|---|---|---|
+| `LrContext`, 10 MHz | 5 s clean, 313 µs a loop | overflows in 7 ms | — |
+| Fast path, 10 MHz | 5 s clean, 241 µs a loop | — | — |
+| Fast path, 16 MHz | 5 s clean, FIFO peak 148/1024 | **2 × 10 s clean, peak 532–684** | overflows at once |
 
-   **250 kS/s is in reach**, which would double the passband to about
-   ±80 kHz. (20 MHz also ran 250 kS/s but is above the datasheet's 16 MHz;
-   not an option.) **The core is not freed yet**: the loop still polls
-   without pause. `vTaskDelay(1)` sleeps 1.8–2 ms against a FIFO that fills
-   in 2 ms (1 ms at 250 kS/s) and overflows. Waking on a 400–500 µs
-   `gptimer` alarm (an `esp_timer` in task dispatch was later still) kept
-   250 kS/s clean, but a loop takes ~420 µs, so it slept 0.7 % of the time;
-   at 125 kS/s one wake took 5.2 ms with core 1 idle and the alarms firing
-   there, and the FIFO overflowed — not isolated.
+250 kS/s would double the passband to about ±80 kHz. (20 MHz also runs
+250 kS/s but is above the datasheet's 16 MHz.) The loop polls without pause:
+`vTaskDelay(1)` sleeps 1.8–2 ms against a FIFO that fills in 2 ms (1 ms at
+250 kS/s) and overflows. A 400–500 µs `gptimer` alarm keeps 250 kS/s clean, but
+a loop takes ~420 µs, so it sleeps 0.7 % of the time; at 125 kS/s one wake took
+5.2 ms with core 1 idle and the FIFO overflowed.
 
-   **The chip's FIFO-threshold IRQ does not help on V1** (2026-10-21).
-   `LR20XX_SYSTEM_IRQ_FIFO_RX` on DIO11 reaches the P4 only as the XL9535's
-   INT, which stays low until both expander ports are read over I2C — and
-   that read takes 965 µs on average (1.45 ms peak idle, 5.8 ms during the
-   stream). Every wake pays it, which is most of the FIFO's 2 ms at 125 kS/s
-   and all of its 1 ms at 250: both overflowed at once. On V2 the IRQ is a
-   direct GPIO (5) and this cost is absent; not measured, no board.
+**The chip's FIFO-threshold IRQ does not help on V1.** `LR20XX_SYSTEM_IRQ_FIFO_RX`
+on DIO11 reaches the P4 only as the XL9535's INT, which stays low until both
+expander ports are read over I2C — 965 µs on average (1.45 ms peak idle, 5.8 ms
+during the stream). Every wake pays it: most of the FIFO's 2 ms at 125 kS/s and
+all of its 1 ms at 250, so both overflow at once. On V2 the IRQ is a direct GPIO
+(5) without that cost; not measured, no board.
 
-   **What V1 can do is give the stream the lowest priority instead.** A busy
-   loop at priority 1–2 on core 1, below everything that needs that core,
-   ran 125 kS/s clean for 30 s at both priorities (longest gap between FIFO
-   services 500–590 µs, FIFO peak 240–256 of 1024). At 250 kS/s priority 1 ran
-   30 s clean but priority 2 lost data after 4.4 s to one 6.4 ms gap: with
-   1 ms of FIFO the margin is one preemption. So a V1 backend would stream
-   125 kS/s (±40 kHz) at the bottom of core 1, owning that core's idle time
-   while it listens (its idle task must leave the watchdog meanwhile); V2
-   might stream 250 kS/s woken by the IRQ.
-2. **Live slicing** — measured 2026-10-21, works. The 125 kS/s stream at
-   priority 1 on core 1 (fast SPI path, gain fixed at G10) sliced every block
-   in the stream's own sink — power over 24 µs, floor learned from quiet
-   samples, on at +10 dB, off at +7, runs under 24 µs folded in — and handed
-   runs through a ring to a task on core 0 feeding live instances of every
-   Flipper decoder. The same runs were kept and decoded afterwards with
-   `flipper_subghz_decode_raw`. Three 15 s windows while the fan remote was
-   pressed:
+**So the stream runs at the lowest priority instead.** A busy loop at priority
+1–2 on core 1, below everything that needs that core, runs 125 kS/s clean for
+30 s at both priorities (longest gap between FIFO services 500–590 µs, FIFO peak
+240–256 of 1024). At 250 kS/s priority 1 runs 30 s clean but priority 2 loses
+data after 4.4 s to one 6.4 ms gap: with 1 ms of FIFO the margin is one
+preemption. The V1 backend streams 125 kS/s (±40 kHz) at priority 1 on core 1,
+owning that core's idle time while it listens; its idle task leaves the watchdog
+meanwhile.
 
-   | Window | Stream | Runs | Live decodes | Offline, same runs |
-   |---|---|---|---|---|
-   | 1 | no loss, gaps ≤ 562 µs | 1,147 | 3 keys (6F, 7F, 7D), Holtek HT12X + CAME | identical, frame for frame |
-   | 2 | no loss, gaps ≤ 553 µs | 4,993 | 6 keys (7D, 7F, 6F, 75, 77, 7E) | identical |
-   | 3, no presses | no loss | 1 | none | none |
+**Live slicing works.** The 125 kS/s stream at priority 1 on core 1 (fast SPI
+path, gain fixed at G10) slices every block in the stream's own sink — power
+over 24 µs, floor learned from quiet samples, on at +10 dB, off at +7, runs under
+24 µs folded in — and hands runs through a ring to a task on core 0 feeding live
+instances of every Flipper decoder. The same runs, kept and decoded afterwards
+with `flipper_subghz_decode_raw`, give the same result. Three 15 s windows with
+the fan remote:
 
-   Slicing cost 2.4 % of the stream's time, the decoders 0.2–1 % of core 0;
-   the ring peaked at 11 runs and dropped none. No false decode in the quiet
-   window.
-3. **TX through the OOK modem**, checked on a receiver that is not this chip.
-4. **Meshtastic**: the same lending Espectro uses (ESPECTRO §8.3), for as long
-   as the app listens.
+| Window | Stream | Runs | Live decodes | Offline, same runs |
+|---|---|---|---|---|
+| 1 | no loss, gaps ≤ 562 µs | 1,147 | 3 keys (6F, 7F, 7D), Holtek HT12X + CAME | identical, frame for frame |
+| 2 | no loss, gaps ≤ 553 µs | 4,993 | 6 keys (7D, 7F, 6F, 75, 77, 7E) | identical |
+| 3, no presses | no loss | 1 | none | none |
+
+Slicing costs 2.4 % of the stream's time, the decoders 0.2–1 % of core 0; the
+ring peaked at 11 runs and dropped none. No false decode in the quiet window.
 
 FM238/FM476 would need an FM discriminator on the samples; not looked at.

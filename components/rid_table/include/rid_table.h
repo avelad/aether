@@ -6,7 +6,7 @@
  *
  * WHY THE KEY IS THE UAS ID
  *
- * The reference implementation at workspace/esp32-p4 keys aircraft by the
+ * The Remote ID reference implementation this follows keys aircraft by the
  * transmitter's MAC. That cannot work here for two separate reasons, and the
  * second is the interesting one:
  *

@@ -1,7 +1,7 @@
 # Network
 
 Network (`app_net`) provides IPv4 tools for the active Ethernet or Wi-Fi
-connection. Status and validation history live in [ROADMAP](../ROADMAP.md).
+connection. Status lives in [ROADMAP](../ROADMAP.md).
 `svc_netscan` owns sockets and blocking queries on PSRAM-backed worker tasks;
 LVGL only reads locked snapshots. Opening the app sends no discovery traffic.
 
@@ -15,7 +15,7 @@ not prevent name discovery or prove that a device is off.
 
 mDNS discovery starts alongside ARP. Reverse DNS runs as ARP discoveries arrive,
 asking the gateway first and the active resolver second when they differ. The
-existing total DNS wait budget is approximately 125 ms per host. Once service
+total DNS wait budget is approximately 125 ms per host. Once service
 discovery finishes, NetBIOS queries the remaining unnamed hosts, including
 those which do not answer ping. ICMP measurement then completes the scan.
 
@@ -27,8 +27,7 @@ and scroll long names on one line.
 
 SSDP's `friendlyName`, manufacturer and model are separate descriptive fields,
 not DNS hostnames or inferred operating systems. An SSDP device can remain
-listed by IP while its friendly name appears in the detail view. Gateway and
-self markings, MAC vendor and ICMP RTT retain their existing meanings.
+listed by IP while its friendly name appears in the detail view.
 
 ## 2. mDNS and DNS-SD
 
@@ -55,13 +54,13 @@ answers. Queries already in flight are drained and freed on cancellation.
 The catalogue lock serializes firmware discovery for overlapping LAN and
 Services jobs. A completed catalogue can be reused for five seconds on the same
 backend, address, mask and gateway. A cancelled catalogue is never reused. Each job
-merges into its own snapshot: Services does not mutate an existing LAN scan.
+merges into its own snapshot: Services does not mutate a LAN scan.
 Names and services are published as query batches finish.
 
 The service list holds 64 entries shared by mDNS and SSDP. mDNS entries are
 identified by instance and full service type (including transport), not by
 hostname. Instance names, hostnames, IP addresses and ports remain distinct.
-TXT metadata and IPv6-only addresses are not presented in this version.
+TXT metadata and IPv6-only addresses are not presented.
 
 ## 3. NetBIOS
 
@@ -79,8 +78,8 @@ file-server name (`20`). Group names, conflicting/deregistering names and
 unsupported non-ASCII name encodings do not become hostnames. The unit-ID field
 is not used to overwrite an ARP MAC address.
 
-A host without NetBIOS, or with UDP 137 filtered, simply retains its previous
-name or IP. NetBIOS is attempted regardless of ICMP results.
+A host without NetBIOS, or with UDP 137 filtered, keeps the name or IP it
+already has. NetBIOS is attempted regardless of ICMP results.
 
 ## 4. SSDP / UPnP
 
@@ -151,29 +150,27 @@ firmware build do not establish those timings or hardware memory behaviour.
 
 ### Validation on 2026-10-07
 
-- Full host suite passed, including four localhost transport/XML tests and
+- The host suite passes, including four localhost transport/XML tests and
   independent known-answer/malformed-input vectors. The wire/merge tests also
-  passed AddressSanitizer and UndefinedBehaviorSanitizer.
-- `--test-net` passed on AMOLED and TFT, each checking portrait and landscape.
-  The six-language font audit reported `0 bad`. The global smoke sweep exited
-  successfully and reported Network as OK in both orientations; it also emitted
-  scroll diagnostics in Meshtastic, outside this change.
-- Real host-network DNS-SD enumeration returned 17 types, including a temporary
-  `_aether-test._udp` announcement created with Apple's `dns-sd` and removed
-  after the test. The final Services helper run on the active Ethernet interface
-  emitted 20 mDNS and 16 SSDP advertisements, with metadata on all 16 retained
-  SSDP entries and a limit notice for additional announcements. These counts
-  describe retained advertisements, not unique devices or exhaustive coverage.
-- The V1 P4 firmware built on ESP-IDF 5.5.5. The new discovery behaviour has not
-  been measured on-device; neither this build nor the host counts replace that
-  check. The co-processor image is unchanged.
+  pass under AddressSanitizer and UndefinedBehaviorSanitizer.
+- `--test-net` passes on AMOLED and TFT, each in portrait and landscape. The
+  six-language font audit reports `0 bad`, and the smoke sweep reports Network
+  as OK in both orientations.
+- Real host-network DNS-SD enumeration returned 17 types, including an
+  `_aether-test._udp` announcement registered with Apple's `dns-sd` for the
+  test. The Services helper on the active Ethernet interface emitted 20 mDNS and
+  16 SSDP advertisements, with metadata on all 16 retained SSDP entries and a
+  limit notice for additional announcements. These counts describe retained
+  advertisements, not unique devices or exhaustive coverage.
+- Discovery has not been measured on the device; the V1 build and the host
+  counts do not replace that check.
 
 ## 6. Other tools and boundaries
 
 Ping, Route and Ports accept IPv4, DNS names and `.local` targets. Route matches
 Time Exceeded replies to the original ICMP probe. Ports checks the documented
 20 common TCP ports; its conventional labels are not service fingerprints.
-Those three diagnostic jobs retain their existing simulator UI fixtures.
+Those three diagnostic jobs have their own simulator UI fixtures.
 
 Discovery is IPv4 and local-link only. It does not implement IPv6/NDP, LLMNR,
 OS fingerprinting, persistent first/last-seen tracking or routed discovery.

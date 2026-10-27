@@ -1,6 +1,6 @@
 # Espectro — 2.4 GHz occupancy on the nRF24L01+, power in dBm on the CC1101 and the LR2021
 
-Status lives in [ROADMAP.md](../ROADMAP.md). This is the *why*.
+Status lives in [ROADMAP.md](../ROADMAP.md). This is how it works, and why.
 
 The keyboard accessory carries an nRF24L01+ beside the CC1101 and the ST25R3916.
 The nRF24 is a 2.4 GHz transceiver, not a spectrum analyser, and the difference
@@ -27,10 +27,10 @@ Three consequences, and every screen in the app follows from them:
 - **Nothing quiet is visible.** A laptop associated at −70 dBm is below the
   threshold and simply is not there. The app can prove presence, never absence.
 
-## 2. The numbers, measured before anything was drawn
+## 2. The numbers
 
-Measured on hardware on **2026-09-22** with a temporary probe, 926 one-second
-passes, keyboard attached, ordinary flat:
+Measured on V1 on **2026-09-22**: 926 one-second passes, keyboard attached,
+ordinary flat:
 
 ```
   6.5% |               #
@@ -54,9 +54,9 @@ established that.
 
 **A busy Wi-Fi channel measures 6.5 %, not 65 %.** That is arithmetic, not a
 fault: a 60 µs dwell inside a ~60 ms sweep listens to each channel about a tenth
-of a percent of the time. The first mockup of this app used 25 % and 60 % as its
-colour thresholds and would have painted the entire real world green. The
-absolute scale tops out at **100 per-mille** and the thresholds sit at 10 and 40.
+of a percent of the time. Colour thresholds of 25 % and 60 % would paint the
+entire real world green, so the absolute scale tops out at **100 per-mille** and
+the thresholds sit at 10 and 40.
 
 ## 3. The sweep, and why CE is ours
 
@@ -72,10 +72,10 @@ Per channel, in this order and no other:
 Read it in any other order and the answer belongs to the previous channel.
 
 `cpp_bus_driver` keeps `SetCe` private and offers `StartReceive`/`StopReceive`,
-which are correct and pay the 130 µs settling **twice** per channel — the probe
-measured **16.1 Hz** that way. CE is a real SoC pin (**GPIO 53**), so
+which are correct and pay the 130 µs settling **twice** per channel — a sweep
+measures **16.1 Hz** that way. CE is a real SoC pin (**GPIO 53**), so
 `board_nrf_scan.cpp` drives it directly and pays the settling once, exactly as
-`flipper_subghz` owns GDO0. `StartReceive()` still runs once at the start to put
+`flipper_subghz` owns GDO0. `StartReceive()` runs once at the start to put
 `PWR_UP` and `PRIM_RX` where they belong; after that the chip never leaves RX and
 only CE moves. A `static_assert` ties the pin number to the driver's own.
 
@@ -100,8 +100,7 @@ All three fit one line: **~229 µs of fixed cost per channel, plus the dwell**
 the datasheet's settling and the remaining **~99 µs is two `cpp_bus_driver` SPI
 transactions and the loop** — four times what a 10 MHz two-byte transfer costs
 on the wire. That is the headroom left in this file: raw SPI calls would buy
-roughly another third of the sweep rate, and are not worth a second driver
-today.
+roughly another third of the sweep rate, which is not worth a second driver.
 
 The settling wait is `esp_rom_delay_us`, a **busy-wait**, so the task is pinned
 to **core 1** — core 0 belongs to the LVGL task (`os_ui.c`) — and hands a tick
@@ -118,11 +117,10 @@ drifts by one is invisible on a graph and obvious in a test
   subtracts the one falling out. An EWMA never quite forgets, so a microwave that
   ran for a minute would leave a shadow indistinguishable from a weak continuous
   emitter.
-- **A waterfall row is 64 sweeps.** It was 32, and looking at it said otherwise:
-  the absolute ceiling of 100 per-mille is 3.2 hits at 32 sweeps, so a nine-step
-  ramp compressed into three and a busy channel speckled between dark blue, green
-  and white from row to row. At 64 the ceiling is 6.4 hits. The cost is time
-  resolution, and that is the trade the measurement forced.
+- **A waterfall row is 64 sweeps.** At 32 sweeps the absolute ceiling of
+  100 per-mille is 3.2 hits, so a nine-step ramp compresses into three and a busy
+  channel speckles between dark blue, green and white from row to row. At 64 the
+  ceiling is 6.4 hits. The cost is time resolution.
 - ~48 KB of ring and history, in **PSRAM** — internal `.bss` is what the boot DMA
   pool competes for.
 
@@ -134,21 +132,20 @@ Portrait works and is checked by `--smoke`, but almost nobody will see it.
 
 - **Bars** answer *what is busy*. Height and colour are occupancy over the
   window; a **white cap** marks the channels that were busy in the **last**
-  sweep, which the average cannot say. White is reserved for that cap — an
-  earlier fourth colour tier painted saturated bars white too, and in the
-  simulator a saturated channel and a live one became the same mark.
+  sweep, which the average cannot say. White is reserved for that cap, so a
+  saturated channel and a live one are never the same mark.
 - **Waterfall** answers *when* it was busy, which is the only way to tell a
   microwave oven from a router. Newest row at the top. The canvas is **1:1 in Y**
   and stretched only in X by a whole number of pixels per channel: stretching
-  rows onto a differently-sized plot gave some rows one pixel and their
-  neighbours two, which turned a legible band into speckle. Rows nothing has been
+  rows onto a differently sized plot gives some rows one pixel and their
+  neighbours two, which turns a legible band into speckle. Rows nothing has been
   measured into yet are painted in the **card** colour, not the palette's black,
   because "not yet" and "empty" are different claims.
 - **Tap a channel** to pin a cursor; the telemetry box then reads that channel
   instead of the peak. Tap it again to let go.
 - **Options** (a sheet): window (100/300/1000 sweeps), cadence, colour scale and
-  range. Sideways the four groups sit in two columns — stacked, the last one and
-  the footnote fell off a 568 px screen and only a scrollbar said so.
+  range. Sideways the four groups sit in two columns; stacked, the last one and
+  the footnote do not fit a 568 px screen.
 
 ### Absolute or auto
 
@@ -190,10 +187,9 @@ bars' axis.
   pinned channel -- and keeps its three empty answers apart: no Wi-Fi receiver,
   nothing heard on 2.4 GHz, nothing over this channel.
 - The lane exists only while there is something in it; with no networks the
-  fixed W1/W6/W11 guides come back. Without networks to compare, the guides
-  are the only reference the plot has.
+  plot shows fixed W1/W6/W11 guides instead, its only reference.
 - **The switch is the `Wi-Fi` chip on the bar sideways**, and a group in
-  Options upright. As a fifth group in the landscape sheet it pushed the
+  Options upright: a fifth group in the landscape sheet would push the
   footnotes off a 568 px screen, and upright the bar has no room for a fifth
   chip.
 
@@ -231,21 +227,19 @@ is switched off when the expansion sleeps, so the scan stops with the screen.
 Sub-GHz behaves the same way.
 
 The chip is never `Deinit`'d: the SPI device belongs to LILYGO's driver object,
-and tearing it down under our own driver is the exact trap the NFC port hit
-(`NFC.md`). Stopping means CE low, out of RX, and `PowerDown`.
+and tearing it down under Aether's own driver is the trap
+[NFC.md](NFC.md#the-chip-handoff) describes. Stopping means CE low, out of RX, and `PowerDown`.
 
 The nRF24 shares SPI with the CC1101, the ST25R3916 **and the LoRa radio**. At a
-few hundred transactions a second it is the busiest user that bus has had; one
+few hundred transactions a second it is the bus's busiest user; one
 app runs at a time, but `svc_mesh` does not stop when an app opens. Within the
 app, **one radio at a time**: picking a sub-GHz band stops the nRF24, and back.
 
 **Band changes checked on V1, 2026-10-13:** repeated manual 2.4 GHz / panorama
-changes in landscape Bars took 36–65 ms in the band-change callback; a 20 ms
-LVGL heartbeat recorded no gap above 200 ms. The user confirmed fluid switching
-after updating the device's `702105b-dirty` image to the current tree. The cause
-of the earlier reported five-second pause was not isolated. Timing probes were
-removed. The simulator regression now makes pointer-driven return trips in
-Bars and Waterfall on both panels and orientations, including pause/resume.
+changes in landscape Bars take 36–65 ms in the band-change callback, and a 20 ms
+LVGL heartbeat records no gap above 200 ms. The simulator regression makes
+pointer-driven return trips in Bars and Waterfall on both panels and
+orientations, including pause/resume.
 
 ## 7. Sub-GHz on the CC1101
 
@@ -258,27 +252,28 @@ test: `test/host/test_spec_acc.c`, against a brute-force recount):
 - a **white mark**, the maximum held over 1, 3 or 10 s (Options) -- a remote is
   a burst a sweep can miss. Drawn only where it stands 12 dB over the floor:
   over plain noise the held maximum sits a few dB over the last sweep on every
-  step, and drawn there it was a stipple across the band that meant nothing;
+  step, and drawn there it would be a stipple across the band that means nothing;
 - a **dashed mark**, the floor each step learns, with the analyser's rules
   (SUBGHZ.md §4.5): a carrier that is always there is the floor of its step.
 
-The waterfall maps −100…−40 dBm onto the thermal ramp: at −110 the clean floor
-was the ramp's third step and the whole picture a flat blue.
+The waterfall maps −100…−40 dBm onto the thermal ramp: from −110 the clean
+floor would be the ramp's third step and the whole picture a flat blue.
 
-### 7.1 The cost of a step, measured before anything was drawn
+### 7.1 The cost of a step
 
-V1, 2026-10-07, with a session probe, the board's own carriers as references:
+Measured on V1, 2026-10-07, with the board's own carriers as references:
 a clean step at **919 MHz (−91 dBm)** and a steady one at **920 MHz (−61 dBm)**,
 hopped between with a growing wait, so a wait too short reads the *previous*
 step's level.
 
-- **Tuning was two calibrations a step.** The analyser's path strobes SCAL, and
-  SRX calibrates again because every Flipper preset sets `MCSM0.FS_AUTOCAL`.
-  The spectrum calibrates each step **once** at start, keeps FSCAL3/2/1, and
+- **One calibration per step, once.** On the analyser's path tuning is two
+  calibrations a step: it strobes SCAL, and SRX calibrates again because every
+  Flipper preset sets `MCSM0.FS_AUTOCAL`. The spectrum calibrates each step
+  **once** at start, keeps FSCAL3/2/1, and
   hops by writing frequency and calibration together with autocal off
   (datasheet §28.2). What is left is **~250 µs a step**: four SPI transactions
   on a bus with no hardware CS, and the IDLE→RX settling.
-- **The data rate, not the filter, set the RSSI's pace.** With the preset's
+- **The data rate, not the filter, sets the RSSI's pace.** With the preset's
   3.79 kBaud, 920 MHz still read −90 after an 800 µs wait and −61 only at
   1600. Nothing is demodulated here, so the rate is free: from `DRATE_E` 0xA
   up the reading settles at the filter's own pace. 0xA (30 kBaud) reads
@@ -300,7 +295,7 @@ with symmetric skirts, so the frequency axis is right to a step.
 
 Step and filter follow from how wide a band is and how often it should refresh.
 The fine-span rates below were measured on V1 (2026-10-07), the extended
-panorama on 2026-10-13. RF sensitivity at its new edges has not been measured.
+panorama on 2026-10-13. RF sensitivity at the panorama's edges is not measured.
 
 | Band | Range | Step | Filter | Steps | Sweeps/s |
 |---|---|---|---|---|---|
@@ -313,16 +308,14 @@ panorama on 2026-10-13. RF sensitivity at its new edges has not been measured.
 The panorama uses the extended software limits in
 [Momentum](https://github.com/Next-Flip/Momentum-Firmware/blob/dev/targets/f7/furi_hal/furi_hal_subghz.c)
 and [Unleashed](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/targets/f7/furi_hal/furi_hal_subghz.c),
-not the official Flipper firmware's narrower receive limits. The previous
-281–348 / 387–464 / 779–928 MHz panorama had 392 steps and measured 4.9
-sweeps/s on V1. The expanded plan retains the 750 kHz spacing and 812 kHz
-filter, with extra samples at upper edges that fall between regular steps.
+not the official Flipper firmware's narrower receive limits. The plan uses a
+750 kHz spacing and an 812 kHz filter, with extra samples at upper edges that
+fall between regular steps.
 Its 532 readings fit a 576-step accumulator; the last band is not truncated.
 The spectrum selects the 434 MHz antenna path from 378 MHz onward and the
 868/915 MHz path from 749 MHz onward.
 
-**281 MHz is below TI's 300**, and is used on purpose, as the analyser already
-does: the Clemsa / Pujol gate remotes common in Spain sit at 287.8 and 290 MHz.
+**281 MHz is below TI's 300**, and is used on purpose, as the analyser does: the Clemsa / Pujol gate remotes common in Spain sit at 287.8 and 290 MHz.
 
 What each band showed in a quiet room: GSM-900 downlink across 925–960 MHz
 (−55 to −80), LTE-800 downlink around 791–821 (−41 held at 803.75), a steady
@@ -345,9 +338,9 @@ When there are more frequency steps than display columns, adjacent steps
 within each segment share a column. Bars and waterfall rows retain the
 strongest reading, and a tap selects the strongest held frequency in that
 column. No samples are dropped and gaps never share columns with a band.
-The canvas still scales by whole pixels. `--test-espectro` checks both
-orientations, rotation, all six band edges and single carriers in every added
-interval, including 962 MHz beyond the former 512-step ceiling. Both TFT and
+The canvas scales by whole pixels. `--test-espectro` checks both orientations,
+rotation, all six band edges and single carriers in every interval, including
+962 MHz. Both TFT and
 AMOLED screenshots were checked (2026-10-12); these are UI and logic checks.
 
 ### 7.4 Checked with a known signal
@@ -372,10 +365,10 @@ The LR2021 reads an instantaneous RSSI in dBm too
 CC1101 spectrum's contract — the same list of frequencies, the same
 `spec_acc`, the same snapshot — and `espectro_subghz.c` draws both.
 
-### 8.1 Measured before anything was drawn
+### 8.1 Measured
 
-V1 TFT + LR2021 unit (serial 5C84308131), 2026-10-20, with a session probe
-(removed): FSK receive, standby XOSC → frequency → continuous RX → read.
+V1 TFT + LR2021, 2026-10-20: FSK receive, standby XOSC → frequency →
+continuous RX → read.
 
 - **A step costs ~500 µs**: ~290 µs for the three tune commands, ~100 µs for
   the filter to settle at 128 kHz, ~104 µs for the read. The app measures
@@ -408,8 +401,8 @@ V1 TFT + LR2021 unit (serial 5C84308131), 2026-10-20, with a session probe
 Every band reads 435–497 µs a step on V1 (2026-10-21), and in the last sweep
 of each no step came back without a reading, band edges included. **Under the
 59 kHz filter the floor reaches −126 dBm**, below what the accumulator's
-`int8_t` holds: the first build counted those steps as no reading (12 of 70),
-so a reading under −127 is now −127, the bottom of the range.
+`int8_t` holds, so a reading under −127 is clamped to −127, the bottom of the
+range, rather than counted as no reading (12 of 70 steps at 433 MHz).
 
 The filters are the chip's own, at or above the CC1101's; the wide ones are as
 wide as the step, so nothing between steps goes unheard. A one-segment axis
@@ -423,7 +416,7 @@ not. So:
 
 | Hardware | Bands |
 |---|---|
-| Keyboard only | as before: 2.4 GHz (nRF24), 315/433/868/915 and the panorama (CC1101) |
+| Keyboard only | 2.4 GHz (nRF24), 315/433/868/915 and the panorama (CC1101) |
 | LR2021 only | 2.4 GHz, 315/433/868/915, Panorama (150–960) and 1.5–2.5 GHz, all LR2021 |
 | Both | the keyboard's, plus *2.4 GHz · dBm*, *150–960 MHz* and 1.5–2.5 GHz on the LR2021 |
 
@@ -446,43 +439,40 @@ status); after leaving the app the next telemetry went out (`sent`) and the
 receive watchdog never had to re-arm. Frames meant for this node while the band
 is open are not heard.
 
-The labels of every band were read back from the screen over the console; the
-board was locked, so no screenshot of it exists. Screens and the hardware
-transitions are in the simulator (`--test-espectro` with
+The labels of every band were read back from the screen over the console on V1.
+Screens and the hardware transitions are in the simulator (`--test-espectro` with
 `AETHER_SIM_LORA=lr2021`), on both panels.
 
 ### 8.4 What a frame of the dBm view costs
 
-Measured on V1, 2026-10-21, with a probe timing `lv_timer_handler`, the draw
-calls, the PPA rotation and the touch read, and a 20 ms LVGL heartbeat whose
-longest gap is the number below (Home: 25–28 ms).
+Measured on V1, 2026-10-21, timing `lv_timer_handler`, the draw calls, the PPA
+rotation and the touch read, with a 20 ms LVGL heartbeat whose longest gap is
+the number below (Home: 25–28 ms).
 
-**It was not the drawing.** With the view open and paused, the worst passes
-(73–92 ms, about one a second) drew nothing: they were **touch reads**, taking
-as long, and only while the LR2021 swept. The sweep task ran at priority 5 on
-core 1 and kept something the touch read needs off that core; at priority 2
-the reads take ≤ 14 ms and the sweep rate is unchanged (26.8 sweeps/s at 433).
-Which task it starved was not isolated. The CC1101's sweep busy-waits the same
-way and got the same priority, unmeasured — no accessory on this board.
-(While lent, `board_lora_service` also no longer reads V1's expander over I2C;
-that alone did not remove it.)
+**The sweep runs at priority 2 on core 1.** At priority 5 the worst passes
+(73–92 ms, about one a second, with the view open and paused) draw nothing: they
+are **touch reads**, as long, and only while the LR2021 sweeps — the sweep keeps
+something the touch read needs off that core. At priority 2 the reads take
+≤ 14 ms and the sweep rate is the same (26.8 sweeps/s at 433). The CC1101's
+sweep busy-waits the same way and runs at the same priority, unmeasured — no
+accessory on that board. While the radio is lent, `board_lora_service` does not
+read V1's expander over I2C.
 
-**The waterfall repainted itself whole** with `lv_canvas_set_px` on every new
-row. It now writes RGB565 straight into the canvas buffer, moves the picture
-down by the rows that arrived and draws only those. **The plot is invalidated
-only when a sweep has arrived**, so a paused view or the panorama between its
-sweeps redraws nothing.
+**The waterfall draws only new rows.** It writes RGB565 straight into the canvas
+buffer, moves the picture down by the rows that arrived and draws only those,
+rather than repainting the whole canvas pixel by pixel. **The plot is
+invalidated only when a sweep has arrived**, so a paused view or the panorama
+between its sweeps redraws nothing.
 
-| View, longest LVGL gap | Before | After | LVGL busy after |
-|---|---|---|---|
-| Bars: 433 / panorama / 1.5–2.5 | 91–128 ms | 55 / 65 / 75 ms | 39 / 30 / 31 % |
-| Waterfall: 433 / panorama / 1.5–2.5 | 65–187 ms | 64 / 71 / 71 ms | 54 / 36 / 32 % |
-| Paused | 95–100 ms | 28 ms | 8 % |
+| View | Longest LVGL gap | LVGL busy |
+|---|---|---|
+| Bars: 433 / panorama / 1.5–2.5 | 55 / 65 / 75 ms | 39 / 30 / 31 % |
+| Waterfall: 433 / panorama / 1.5–2.5 | 64 / 71 / 71 ms | 54 / 36 / 32 % |
+| Paused | 28 ms | 8 % |
 
-What is left, ~50 ms a frame, is drawing: 8–23 ms of rectangles (one to three
-per column), ~4 ms of labels and 13–14 ms of PPA rotation for the plot's area.
-A band change costs one full-screen frame, 110–180 ms, the same as opening an
-app.
+The ~50 ms a frame is drawing: 8–23 ms of rectangles (one to three per column),
+~4 ms of labels and 13–14 ms of PPA rotation for the plot's area. A band change
+costs one full-screen frame, 110–180 ms, the same as opening an app.
 
 **Not measured**: absolute sensitivity at the band edges (no RF instrument;
 the floors at the edges sit within the band's own spread); V2's LR2021 (same

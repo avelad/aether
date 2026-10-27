@@ -21,8 +21,7 @@ sequence.
 
 It also checks that scrolling **works**, not just that dragging does not crash:
 any container with content past its bottom edge must actually be able to reach
-it. That is how the alarm editor was found unreachable below the day circles in
-landscape.
+it.
 
 ```bash
 ./sim/build/aether_sim --smoke
@@ -121,7 +120,7 @@ one-bit row padding, 16-bit transparency and corrupt data. Viewer and More
 fonts are checked in all six languages. Each run uses a temporary card, store
 and NVS; captures remain outside the repository. `test/ui/run.sh` runs it too.
 P4 ROM DEFLATE, JPEG/PPA performance and real memory pressure need the device;
-the host substitutes zlib and the existing board stubs.
+the host substitutes zlib and the board stubs.
 
 The runner also executes `--test-images` against the real Files, Music and Maps
 clients of `image_decode`: native fitted previews and rotation, folder and
@@ -181,8 +180,7 @@ changing saved settings.
 
 `--audit-fonts` opens every app in all six languages and asks each label's font for every
 character it draws, following the fallback chain exactly as the renderer does. A missing
-glyph here is an empty box on the screen there — the bug that shipped three times before
-this existed. It must print `0 bad`:
+glyph here is an empty box on the screen there. It must print `0 bad`:
 
 ```bash
 ./sim/build/aether_sim --audit-fonts
@@ -229,8 +227,8 @@ at roughly the physical size of the real screen, which is a better way to judge
 a touch target than a magnified window.
 
 LVGL's own SDL driver is not used for this: it hardcodes its window flags and
-cannot be asked for HiDPI, which is why the window used to be zoomed — and a
-zoomed window is a rescaled, soft one. `os_ui_sim.c` creates the window,
+cannot be asked for HiDPI, so its window is zoomed — and a zoomed window is a
+rescaled, soft one. `os_ui_sim.c` creates the window,
 renderer, texture and input itself.
 
 On a display with no backing scale the 1:1 window would not fit, and the
@@ -324,8 +322,8 @@ Two sample notes are checked in so Notes has something to open.
 
 **Updates needs firmware images to list.** It reads `/sdcard/update` and the
 card root, and none is checked in -- five megabytes per image is not a fixture
-worth versioning. A random blob will not do any more: files are identified by
-their ESP image header, and one without it is not listed at all. Use real
+worth versioning. A random blob will not do: files are identified by their ESP
+image header, and one without it is not listed at all. Use real
 builds:
 
     mkdir -p sim/sdcard/update && cp dist/sd/*.bin sim/sdcard/update/
@@ -389,7 +387,7 @@ Lock assertions: `--test-lock` exercises real pointer PIN entry, wrong-PIN
 feedback, optional physical entry, Home/Record interception, live arrival and
 body updates, stable/stale notification identity, shade/banner privacy, three
 cards and rotation with a partial PIN. It checks both orientations, with and
-without `AETHER_KEYBOARD`, and the existing NFC accessory gate. Run once for
+without `AETHER_KEYBOARD`, and the NFC accessory gate. Run once for
 each panel (`--panel tft` / `--panel amoled`) in an isolated working directory
 with completed-setup NVS and an empty radio feed. Preference values are restored;
 test notifications and the selected foreground app are temporary fixtures.
@@ -492,7 +490,7 @@ index, sends multi-button `.ir` records and exercises universal pause/save.
 Physical RMT is the only fake: frames require explicit harness injection, and
 TX still uses the real Flipper encoder. No AIR hardware behavior is established.
 The app registers only with `AETHER_SIM_BOARD=air`; `--test-infrared` selects
-that profile automatically. V1/V2 simulator profiles keep their existing apps.
+that profile automatically; V1/V2 simulator profiles do not show it.
 
 ## What it cannot prove, in detail
 
@@ -505,8 +503,8 @@ instantaneous on a Mac and prove nothing. Worse, they will *look verified*. The 
 cannot tell us the frame budget is blown; it can only tell us the layout is right.
 
 **Memory.** The host has gigabytes. LVGL allocations that would fail on the device simply
-will not fail here, so the very thing that drove the switch from the 64 KB pool to
-PSRAM-backed malloc is invisible.
+will not fail here, so the very pressure that puts LVGL on PSRAM-backed malloc rather than
+a 64 KB pool is invisible.
 
 **Touch.** A mouse is not a finger. Long-press, drag-to-select and the accent popovers are
 precisely the interactions where a 1-pixel cursor succeeds and a fingertip does not. The
@@ -515,27 +513,23 @@ simulator will validate that selection *works*; it cannot validate that it is *u
 **Everything physical**: panel colour and contrast, the synthesised tone through the ES8311,
 haptics, real GNSS, the camera, and SD insertion and removal.
 
-**Not** the accelerometer any more, and **not** JPEG. Both used to sit in this list, and both
-turned out to be here because the fake was lazy rather than because the host lacked something:
+**Not** the accelerometer, and **not** JPEG — the simulator provides both rather than faking
+them:
 
-- the accelerometer stub reported a constant "flat on a table", so the Level app read a
-  permanent 0° — correct-looking and proof of nothing. Two angles on the arrow keys made every
-  attitude reproducible from a keypress;
-- `board_jpeg_decode_rgb565()` returned `false`, so Maps could draw nothing but its built-in
-  tile and the whole tile cache, LRU and pan path went unexercised. TJPGD — already vendored by
-  LVGL, already compiled here — decodes it in software.
+- the accelerometer is driven by two angles on the arrow keys, so every attitude is
+  reproducible from a keypress (a constant "flat on a table" would make the Level app read a
+  permanent 0° — correct-looking and proof of nothing);
+- `board_jpeg_decode_rgb565()` decodes in software with TJPGD — vendored by LVGL, compiled
+  here — so Maps exercises its whole tile cache, LRU and pan path.
 
-The honest difference that remains is **speed**: the P4 decodes JPEG in hardware and can take a
-screenful of tiles at a pan, and this cannot. That is a performance gap, which was never
-something this simulator claimed to close.
+The difference that remains is **speed**: the P4 decodes JPEG in hardware and can take a
+screenful of tiles at a pan, and this cannot. That is a performance gap, which this simulator
+does not claim to close.
 
-**The UI lock is real here.** `os_ui_lock()` used to be a no-op, with a comment
-saying the simulator runs LVGL on the main thread. That stopped being true the
-moment services got their own tasks: the FreeRTOS shim creates actual pthreads,
-so `svc_timer` and `svc_alarms` call into LVGL alongside the render loop. It is
-now a recursive mutex and every `lv_timer_handler()` in `main_sim.c` holds it —
-which is what the device has always done, and what makes a threading bug here
-mean the same thing there.
+**The UI lock is real here.** The FreeRTOS shim creates actual pthreads, so `svc_timer` and
+`svc_alarms` call into LVGL alongside the render loop. `os_ui_lock()` is a recursive mutex
+and every `lv_timer_handler()` in `main_sim.c` holds it — as the device does — so a
+threading bug here means the same thing there.
 
 So the rule has to be stated plainly and kept: **"works in the simulator" means the layout
 and the logic are right. It says nothing about whether it is fast enough, small enough, or
@@ -546,11 +540,9 @@ usable with a thumb.** Those three remain hardware questions.
 ## Command reference
 
 Every flag belongs to the binary, `sim/build/aether_sim`. `sim/run.sh` builds, makes sure
-the radio bridge is up, and then execs it — **forwarding its arguments**. It did not always:
-it ended `exec ./build/aether_sim` with no `"$@"`, so every flag was silently dropped and
-the interactive window opened instead. `run.sh --shot ...` therefore looked like a check
-that ran and reported nothing, when in fact no check had run at all. If a harness ever
-prints headers and no results, suspect this shape of bug first.
+the radio bridge is up, and then execs it — **forwarding its arguments** (`"$@"`). A wrapper
+that drops them opens the interactive window instead, which looks like a check that ran and
+reported nothing. If a harness ever prints headers and no results, suspect that first.
 
 Run from `sim/`. Anything that is not one of these modes falls through to the interactive
 window, which never exits on its own — so a script must always pass a mode.
@@ -573,9 +565,8 @@ window, which never exits on its own — so a script must always pass a mode.
 | `--keys <text>` | With `--shot`: type on the accessory keyboard after the taps (needs `AETHER_KEYBOARD=1`). `\t` Tab, `\b` Backspace, `\B` held Backspace, `\n` Enter, `\e` Esc, `\<` `\>` `\^` `\v` the arrows. | — |
 | `--drag x1,y1,x2,y2[,waitframes]` | With `--shot`: a real finger — press, move in steps, release. A scroll cannot be tested with a tap. | — |
 
-`--tap` and `--drag` are applied **in command-line order**, interleaved. They used to be two
-phases with every drag before every tap, which sent a drag meant for a pushed view to the
-list still on screen.
+`--tap` and `--drag` are applied **in command-line order**, interleaved, so a drag meant for
+a pushed view reaches that view and not the list under it.
 
 ### What `--shot` prints
 
@@ -631,10 +622,9 @@ which is the very thing that could be wrong.
 
 ## The UI test harness
 
-Everything visual in this project was verified by a human looking at a PNG. That
-finds what green tests cannot — ragged columns, an icon drawn as a blank square,
-a control centre that does not fit landscape — and it catches none of them a
-second time. This is that, automated.
+A human looking at a PNG finds what green tests cannot — ragged columns, an icon
+drawn as a blank square, a control centre that does not fit landscape — but does
+not catch any of them a second time. This harness does.
 
 ```bash
 test/ui/run.sh              # check every scenario against test/ui/golden/
@@ -662,48 +652,43 @@ the test would agree with the bug.
 | `rotate` | one aircraft that changes address mid-flight — the table must show **one** |
 | `malformed` | truncated, over-long and wrong-UUID containers — the table must show **none** |
 
-This exists because a real transmitter rotates through four technologies every
-two minutes and is out of BLE reach for six minutes in eight. Nothing repeatable
-can be built on that.
+A real transmitter rotates through four technologies every two minutes and is out
+of BLE reach for six minutes in eight; nothing repeatable can be built on that.
 
-### What `--smoke` asserts now
+### What `--smoke` asserts
 
-It used to assert that nothing crashed. It also checks:
+Beyond nothing crashing, it checks:
 
 - **every app has a name in every language** — an app whose `name()` returns ""
   opens perfectly, with a blank nav bar and an uncaptioned tile, and nobody
   notices in the language they read;
-- **no readable label is wider than the box it sits in** — the first run found
-  "Temporizador" spilling 100 px into a 96 px Home tile, invisible in English.
+- **no readable label is wider than the box it sits in** — "Temporizador" can
+  spill out of a 96 px Home tile, invisible in English.
 
 Icons are excluded from the second check: an icon is one glyph from the
-private-use block sitting in a box measured to it, and flagging those buried the
-one real finding under four false ones.
+private-use block sitting in a box measured to it.
 
 It runs on a **copy of the card**, never the card. Clicking every control means
 clicking the Recorder's record button, the Camera's shutter and destructive
 actions in Gallery, Files, Notes and Recorder. The sweep therefore both creates
-files and **destroys** them. It cost a photograph off this card before anyone noticed, because a run
-that quietly removes one file out of four looks exactly like a run that removed
-nothing at all.
+files and **destroys** them, and a run that quietly removes one file out of four
+looks exactly like a run that removed nothing at all.
 
-The first attempt snapshotted the file names and deleted the extras afterwards,
-which only ever covered what the sweep created; nothing brought back what it
-deleted. Pointing `/sdcard` at a throwaway copy (`AETHER_SIM_SD`) covers both,
-and needs no list of which buttons are dangerous — a list that would go stale
-the first time somebody added a delete to a fifth app. Verified by hashing the
-whole card before and after: identical with the copy, changed without it.
+Pointing `/sdcard` at a throwaway copy (`AETHER_SIM_SD`) covers both, and needs
+no list of which buttons are dangerous — a list that would go stale the first
+time somebody adds a delete to another app. Verified by hashing the whole card
+before and after: identical with the copy, changed without it.
 
 ### The host's own speaker, microphone and camera
 
-Three things that used to do nothing now use the machine underneath, and each
-falls back to doing nothing when it cannot:
+Three things use the machine underneath, and each falls back to doing nothing
+when it cannot:
 
 | | Through | When it is absent |
 |---|---|---|
-| Speaker | SDL2 audio | `board_audio_play_start()` returns false, as before |
-| Microphone | SDL2 capture | same, and `board_info()->has_mic` follows — it was hardwired false, so the Recorder said "no microphone" on a Mac that plainly has one |
-| Camera | AVFoundation, macOS only | the viewfinder stays blank, as before |
+| Speaker | SDL2 audio | `board_audio_play_start()` returns false |
+| Microphone | SDL2 capture | same, and `board_info()->has_mic` follows it, so the Recorder says "no microphone" only when there is none |
+| Camera | AVFoundation, macOS only | the viewfinder stays blank |
 
 The board's contract is unchanged: 16-bit stereo interleaved for audio, RGB565
 frames borrowed from a pool for the camera. Nothing above the HAL can tell which
@@ -711,19 +696,17 @@ it is talking to.
 
 **A scenario that hangs is a failure, not a stuck terminal.** `test/ui/run.sh`
 gives every scenario 60 s (`SIM_TIMEOUT`) and reports `HUNG` if no frame comes,
-then carries on with the rest. Twice a single LVGL refresh has failed to return
--- Music's cover art, then the Gallery viewer, both the same scaled encoded JPEG
--- and both times the only symptom was a simulator that had to be killed by
-hand. `--smoke` cannot see this class at all: it clicks by sending
-`LV_EVENT_CLICKED` to the object, so the viewer never renders a scaled frame.
-It takes a real tap at real coordinates, which is what `gallery-view` is.
+then carries on with the rest: a single LVGL refresh that never returns shows up
+only as a simulator that has to be killed by hand. `--smoke` cannot see this
+class at all: it clicks by sending `LV_EVENT_CLICKED` to the object, so a viewer
+never renders a scaled frame. It takes a real tap at real coordinates, which is
+what `gallery-view` is.
 
 **Audio is shut down before the process ends.** A playback task is a detached
-thread that streams until the file runs out, so exit used to find one mid-write
-with CoreAudio still running, and the process simply never ended -- the
-simulator "hung" and had to be killed, with nothing on stdout because `main` had
-already returned. `audio_sim.c` now raises a flag that lets the streaming
-threads out of the back-pressure wait, and waits a bounded 200 ms for them. It
+thread that streams until the file runs out; an exit that finds one mid-write
+with CoreAudio running never ends, with nothing on stdout because `main` has
+already returned. `audio_sim.c` raises a flag that lets the streaming threads out
+of the back-pressure wait, and waits a bounded 200 ms for them. It
 deliberately does **not** close the devices: this links `sdl2-compat` on top of
 SDL3, where a queued device owns an `SDL_AudioStream`, and SDL's own teardown
 then destroys what we already destroyed -- which segfaults. Getting the writers
@@ -731,9 +714,9 @@ out is the whole job; SDL closes its own devices perfectly well.
 
 ### The host's network, reported as Ethernet
 
-`svc_net` used to answer "no network" flatly. That exercised the offline paths
-and nothing else — so the online tile fetcher **could not be run at all**, and
-the network settings screen only ever showed one of its four states.
+The simulator presents whatever network the Mac has as the Ethernet link, so
+the online tile fetcher runs here and the network settings screen reaches all
+four of its states, not only the offline one.
 
 The board has exactly one wired backend, so "is there internet" and "is the PHY
 up" are the same question up there. Down here the Mac may be on Wi-Fi, a cable
@@ -767,11 +750,7 @@ the renderer.
 
 ### MP3, with the decoder the board uses
 
-Music's WAV path always worked here. MP3 hit a stub that reported "no frame"
-forever, so half a library was silent and nothing about ID3, cover art or the
-transport could be exercised end to end.
-
-The simulator now compiles **the same vendored Helix sources the P4 runs**
+The simulator compiles **the same vendored Helix sources the P4 runs**
 (`managed_components/chmorgan__esp-libhelix-mp3`) rather than reaching for a
 second decoder chosen for the host, so a file that decodes here decodes there,
 with the same fixed-point rounding. The one part that cannot be shared is
@@ -798,8 +777,8 @@ It needs `lame` (`brew install lame`).
 **The camera needs an app bundle.** macOS grants camera access only to a
 LaunchServices-launched bundle with a usage description; a terminal-launched
 binary is refused *before the user is asked*, and the session then runs happily
-delivering nothing — a black viewfinder with no error, which is the worst
-failure of all. `sim/bundle.sh` builds one:
+delivering nothing — a black viewfinder with no error. `sim/bundle.sh` builds
+one:
 
 ```bash
 sim/bundle.sh
@@ -807,8 +786,7 @@ open -a "$PWD/sim/build/Aether.app"      # answer the camera prompt once
 ```
 
 Everything automated keeps running the plain binary, because a bundle gives back
-no stdout. This is the same wall `sim/bridge` hit for Bluetooth, and the same
-fix.
+no stdout. `sim/bridge` is a bundle for Bluetooth for the same reason.
 
 Speaker and microphone need none of that — they work from a terminal, verified
 by capturing real samples rather than by assuming.
@@ -827,37 +805,31 @@ leads to a card about the aircraft you came from, and the tracker watch is
 running underneath.
 
 Every other check here is a slice — a table in isolation, a screen in isolation.
-**This is the only one that fails when the seams between them are wrong**, and
-the seams are where this codebase has been bitten: a service nobody polled, a
-notification with no path, a map card keyed differently from the list beside it.
+**This is the only one that fails when the seams between them are wrong**: a
+service nobody polls, a notification with no path, a map card keyed differently
+from the list beside it.
 
 Two things make it worth trusting:
 
 - **Assertions are on text, not pixels.** "The detail says SYNTH-ALPHA-0001"
   survives a font change and a colour change, and still fails if the wrong
   aircraft is shown.
-- **Controls are clicked by name**, not by coordinate. It used to scroll a fixed
-  distance and tap a fixed point, so every assertion after it depended on how
-  tall the screen above happened to be — and the aircraft with no UAS ID has a
-  shorter detail, so the same tap hit the button for one and missed for the
-  other.
+- **Controls are clicked by name**, not by coordinate. A fixed scroll and a
+  fixed tap would make every assertion depend on how tall the screen above
+  happens to be — and the aircraft with no UAS ID has a shorter detail, so the
+  same tap would hit the button for one and miss for the other.
 
 The feed carries **an aircraft with no UAS ID**, heard only through a Location
-message, on purpose. That is the case that caught out three separate screens,
-and without it the story passes while the map card is keyed wrongly.
+message, on purpose: without it the story passes while the map card is keyed
+wrongly.
 
-### Two harness bugs worth knowing about
+### A check must not change your settings
 
-Both were found by the harness on its **second** run, which is the argument for
-having it:
-
-- **`--landscape` left the device rotated.** Rotation is persisted, so the
-  scenario after a landscape one started sideways and compared a 1168×540 frame
-  against a 540×1168 golden. `--shot` restores it now.
-- **`--audit-fonts` left the device in Portuguese.** It cycles all six languages
-  and `os_i18n_set_lang()` persists. It restores it now.
-
-A check must not change your settings.
+- **`--landscape` restores the rotation.** Rotation is persisted, so otherwise
+  the scenario after a landscape one would start sideways and compare a 1168×540
+  frame against a 540×1168 golden.
+- **`--audit-fonts` restores the language.** It cycles all six languages and
+  `os_i18n_set_lang()` persists.
 
 ### A landmine: airplane mode outlives the run
 
@@ -870,7 +842,7 @@ failure, look for `svc airplane i 1` in that file.
 
 ### Live LAN discovery
 
-The Network app's LAN and Services tabs now read the Mac's real network when
+The Network app's LAN and Services tabs read the Mac's real network when
 Explore LAN or Search services is pressed. `lan_live.c` runs `lan_bridge.py` in
 a background subprocess and publishes locked snapshots; it does no network
 probing on the LVGL thread. Cancel and app close terminate that job's subprocess
@@ -894,8 +866,8 @@ Its DNS-SD enumeration, NetBIOS, SSDP and XML parsers are the same C sources
 compiled into P4, loaded from `libaether_discovery_wire` built with the simulator.
 Service results are capped at 64, deduplicated by mDNS instance/type or SSDP
 USN. Services owns its snapshot and does not mutate a concurrent LAN run.
-It is independent of the Wi-Fi/BLE bridge; that bridge still serves the radios.
-Ping, Route and Ports tabs retain their existing diagnostic UI fixtures.
+It is independent of the Wi-Fi/BLE bridge, which serves the radios.
+The Ping, Route and Ports tabs have their own diagnostic UI fixtures.
 
 For a screenshot that waits for real discovery before capturing:
 
@@ -916,7 +888,7 @@ overlapping LAN/Services jobs, cancellation and restart. Repeat with
 
 For deterministic screenshots, set
 `AETHER_LAN_FIXTURE=../test/host/fixtures/net-discovery.json` from `sim/` and use
-the existing scan buttons with `--wait-net-scan`. This also supplies a known
+the scan buttons with `--wait-net-scan`. This also supplies a known
 IPv4 connection on an offline host. The fixture includes DNS/NetBIOS names,
 SSDP friendly names and a custom mDNS service on both TCP and UDP.
 
@@ -930,7 +902,7 @@ See [Network](../docs/apps/NETWORK.md) for the protocol budgets and limits.
 ### V2 USB Ethernet and Type-A power
 
 `python3 test/host/run_usb_ui.py --shots /tmp/aether-usb-shots` verifies the
-existing Ethernet detail screen on both V2 panels/orientations, English USB
+Ethernet detail screen on both V2 panels/orientations, English USB
 phase labels, pointer-controlled Type-A power, independent Ethernet/Type-A
 toggles and six-language glyphs. V1/AIR checks ensure the controls are absent.
 `AETHER_USB_STATE=starting|missing|no-link|dhcp|connected|error` selects a V2-only

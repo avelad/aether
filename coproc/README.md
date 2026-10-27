@@ -1,16 +1,81 @@
 # The co-processor
 
-The ESP32-C6 on the V1.0 base board (an ESP32-C5 on both V2.0 and the AIR).
-Aether replaces the
-firmware it ships with.
+The ESP32-C6 on the V1.0 board (an ESP32-C5 on V2.0 and the AIR, which have not
+been officially released yet). Aether replaces the firmware it ships with.
 
-## Flashing it: once, by hand, and never again
+## `firmware/` — Aether's co-processor firmware
 
-The P4 **cannot** put the co-processor into download mode. Only EN and WakeUp
-reach it and neither is the GPIO9 boot strap, so the first load needs a USB-TTL
-adapter and the board's buttons. After that the P4 updates it over the link,
-which is why `coproc/firmware` carries an OTA receiver in every mode: it is the
-only route in.
+One tree, the chip a build target: `esp32c6` on V1.0, `esp32c5` on V2.0 and the
+AIR. Not a fork ([ARCHITECTURE §11](../docs/ARCHITECTURE.md)).
+
+**Two images, three boards.** Nothing in this firmware is board-specific — only
+chip-specific — so the C5 build serves V2 and the AIR unchanged, and
+`tools/buildsys/builds.mjs` marks it `alsoBoards: ["air"]` so it is built once
+and offered on both. V2's SDIO2 pins are identical to V1's (18/19/14–17); what
+differs is which GPIO enables the far chip, and `board_coproc_power()` hides
+that.
+
+`npm run build:c6` and `npm run build:c5` build it. By hand, the C6 is the
+default; the C5 gets its own build directory and its own `sdkconfig`, because
+`idf.py set-target` rewrites the one it is given and two targets sharing a file
+means whichever built last decides what the other one is:
+
+    cd coproc/firmware
+    idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 set-target esp32c5
+    idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 build
+
+`set-target` is a one-off; after it, only the second line. Everything in
+`sdkconfig.defaults` applies to both — the NimBLE roles, the coexistence
+arbiter, the two 1.875 MB slots — and the differences the chips have are
+`#if CONFIG_IDF_TARGET_ESP32C5` in the source: the channel table (the C5 sweeps
+5 GHz as well) and the band it reports.
+
+The pieces:
+
+- `link.c` — the transport, and only that: SDIO
+  ([COPROCESSOR §2](../docs/COPROCESSOR.md)). Framing, message types, sequence
+  numbers and the CRC are `components/rid_link`, shared with the P4 by symlink so
+  both ends check a frame identically.
+- `ota.c` — takes a new image into the inactive slot, verifies the SHA-256 the
+  P4 sent, and hands over. The bootloader enforces rollback
+  (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and the running image is confirmed
+  only once the link is up and the main loop is turning — confirming it at the
+  top of `app_main` would cancel a rollback for an image that has proved
+  nothing.
+- `scan.c`, `wifi.c`, `gatt.c`, `sta.c` — the BLE observer, the Wi-Fi sniffer
+  and survey, the one-device GATT read and the station
+  ([SCANNERS.md](../docs/SCANNERS.md), [WIFI.md](../docs/WIFI.md)).
+- `main.c` — the loop: mode negotiation, PING, the OTA.
+
+`VERSION` answers `<version>@<partition>`. The version is
+`firmware/version.txt` (`MAJOR.MINOR.PATCH`), bumped in the commit that changes
+the co-processor; the slot says whether an update took — and, after one,
+whether the co-processor kept the new image or its bootloader rolled it back.
+
+## Updates
+
+**The P4 updates the co-processor at every boot** when the version it carries
+differs from the running one ([COPROCESSOR §4.2](../docs/COPROCESSOR.md)).
+Nobody normally does anything: a system image carries its matching
+co-processor.
+
+To install a co-processor image by hand, use the **Updates** app: copy the image
+into `/update` on the card, under any name — it is recognised by its own header,
+not its name — and install it. `npm run build` leaves it in `dist/sd/` as
+`aether-coproc-<chip>-<git>.bin`, and the web flasher offers the same file. A
+co-processor installed by hand is **pinned**: the boot sync would otherwise undo
+it on the next boot. The pin holds until a system image is installed without
+"keep the current co-processor".
+
+## The first flash: once per board, by hand
+
+V1 boards ship with LILYGO's ESP-AT SDIO slave on the C6, and the P4 **cannot**
+put the co-processor into download mode: only EN and WakeUp reach it, and
+neither is the GPIO9 boot strap. So the first load needs a USB-TTL adapter and
+the board's buttons. After that the P4 updates it over the link, which is why
+the firmware carries an OTA receiver in every mode: it is the only route in. The
+partition table is the one thing an over-the-link update cannot rewrite, so it
+is set here, once.
 
 ### 1. Prepare the main device
 
@@ -22,11 +87,10 @@ Flash Aether back when the co-processor is done; nothing here is meant to stay.
 
 Wait for `Coprocessor preparation completed`.
 
-**This step is not optional and not cosmetic.** The C6 boots *held in reset* --
-`InitXl9535()` drives its EN low -- so until something releases it the chip is
-not running at all, and a perfectly wired adapter sees nothing. The helper
-releases EN and then lets go of the line, so the board's own BOOT and RESET
-buttons own it.
+**This step is required.** The C6 boots *held in reset* — `InitXl9535()` drives
+its EN low — so until something releases it the chip is not running at all, and
+a perfectly wired adapter sees nothing. The helper releases EN and then lets go
+of the line, so the board's own BOOT and RESET buttons own it.
 
 ### 2. Wire the adapter
 
@@ -45,22 +109,19 @@ logic reference.
 
 Hold **BOOT**, tap **RESET**, release **BOOT**.
 
-**Check the P4 is plugged in first.** Its preparation firmware is what releases
-the co-processor's EN, and without it the C6 stays held in reset — no button
-can do anything, and esptool's "No serial data received" reads exactly like a
-mistimed press. Four attempts were spent on that here, re-pressing buttons
-against a board that had been unplugged for a cold-boot attempt. `ls /dev/cu.*`
-before blaming the sequence.
+**The P4 must be plugged in and running the preparation firmware.** It is what
+releases the co-processor's EN; without it the C6 stays held in reset, no button
+does anything, and esptool's "No serial data received" reads exactly like a
+mistimed press. `ls /dev/cu.*` before blaming the sequence.
 
-A cold boot holding BOOT does NOT substitute for it: the C6 leaves reset when
-the P4's preparation says so, seconds after power-up, and by then the button is
-usually released. Resetting the P4 over its serial port pulses EN too, and that
+A cold boot holding BOOT does not substitute for it: the C6 leaves reset when
+the P4's preparation says so, seconds after power-up, by which time the button
+is usually released. Resetting the P4 over its serial port pulses EN too, and
 does not substitute either — the RESET button is what the sequence needs.
 
-If the chip is out of download mode but otherwise alive, the adapter can still
-read its console at 115200. Seeing the boot log there proves the wiring and
-narrows the problem to the button, which is worth two minutes before pressing
-anything again.
+If the chip is out of download mode but otherwise alive, the adapter can read
+its console at 115200. Seeing the boot log there proves the wiring and narrows
+the problem to the button sequence.
 
 ### 4. Check before writing
 
@@ -68,7 +129,7 @@ anything again.
             --baud 115200 --before no_reset --after no_reset chip_id
 
 `Staying in bootloader` means it is ready. If this cannot read the chip, do not
-erase or write anything -- check download mode and the wiring first.
+erase or write anything — check download mode and the wiring first.
 
 ### 5. Keep what is there
 
@@ -78,12 +139,10 @@ Four megabytes, about six minutes. The co-processor has no route in but this
 adapter and these buttons, so this is the only way back from an unbootable
 image.
 
-### 6. Write ours
+### 6. Write Aether's
 
-**Four pieces, not one.** This said `write_flash 0x0 build/aether_coproc.bin`,
-which writes the application over the bootloader — the offsets below are what
-`idf.py flash` actually uses, and they come out of `build/flash_args` rather
-than from memory:
+**Four pieces, at the offsets `idf.py flash` uses** (they come from
+`build/flash_args`):
 
     cd coproc/firmware && idf.py build
     esptool --chip esp32c6 --port /dev/cu.usbserial-<...> \
@@ -94,51 +153,40 @@ than from memory:
               0xf000   build/ota_data_initial.bin \
               0x20000  build/aether_coproc.bin
 
-`build/aether_coproc_merged.bin` is NOT this. It is only regenerated by
-`idf.py merge-bin`, so a stale one sits in the build directory looking
-plausible and carrying an older firmware.
+`build/aether_coproc_merged.bin` is not this: it is regenerated only by
+`idf.py merge-bin`, so a stale one can sit in the build directory carrying an
+older firmware.
 
-### Write both slots while the adapter is attached
+### 7. Write both slots while the adapter is attached
 
     esptool ... write_flash 0x200000 build/aether_coproc.bin
 
 Optional, and worth the extra minute. There is no `factory` partition to fall
-back on, so the first rollback goes to `ota_1` — and on a freshly flashed chip
-that slot is blank. Putting the same image in both means a rollback lands
-somewhere that works instead of somewhere empty.
+back on, so the first rollback goes to `ota_1` — on a freshly flashed chip that
+slot is blank. The same image in both means a rollback lands somewhere that
+works.
 
-### The partition table changed once, and that cost a flash
+### The partition table
 
-The original layout was ESP-IDF's two-OTA default: 1 MB slots. The firmware hit
-1 008 KB the moment Wi-Fi capture was linked — 2% free — and the table is the
-one thing an over-the-link update cannot rewrite, so it had to be done by hand.
+`firmware/partitions.csv` spends the chip's 4 MB as two OTA slots of 1.875 MB,
+ending at 0x3E0000. **Two is the minimum**: an update is written into the slot
+that is not running, so a single OTA partition makes the first update also the
+last. ESP-IDF's two-OTA default of 1 MB slots does not fit an image with Wi-Fi
+capture linked.
 
-`coproc/firmware/partitions.csv` now spends the chip's 4 MB as two OTA slots of
-1.875 MB, ending at 0x3E0000. **Two is the minimum, not a preference**: an
-update is written into the slot that is not running, so a single OTA partition
-makes the first update also the last.
-
-**No `factory`.** ESP-IDF's default keeps one as a rescue image and it costs a
-whole slot, which it earns only where BOTH OTA images are structurally invalid
-— and rollback already prevents that, returning an image that never confirms to
-the one before it. The slot buys more as headroom: 927 KB used of 1 920 KB on
-the C6 and 988 KB on the C5, with NAN, Wi-Fi capture and the GATT central all
-in — and 802.15.4 capture, which the headroom was partly held for, is
-[decided against](../docs/ROADMAP.md).
-
-The bootloader handles its absence explicitly, which is why this is safe rather
-than merely untried:
+**No `factory`.** It is a rescue image that costs a whole slot, and earns it only
+where both OTA images are structurally invalid — which rollback prevents,
+returning an image that never confirms to the one before it. The slot is worth
+more as headroom: ~985 KB used of 1,920 KB on the C6 and ~1.03 MB on the C5. The
+bootloader handles its absence explicitly:
 
     if (bs->factory.offset != 0) { boot_index = FACTORY_INDEX; }
     else { ESP_LOGI(TAG, "No factory image, trying OTA 0"); boot_index = 0; }
 
-A device flashed before this change must be flashed again with the offsets
-above. One flashed after it never needs the adapter for a size reason again.
+### Rules for esptool on this board
 
-## Things that cost a day, so they cost it once
-
-- **115200 or nothing** over flying leads. 460800 and 921600 both corrupted the
-  transfer and left the bootloader wedged, needing the button sequence again.
+- **115200 over flying leads.** 460800 and 921600 corrupt the transfer and leave
+  the bootloader wedged, needing the button sequence again.
 - **`--after no_reset` on every command.** The default hard-resets the chip out
   of download mode when the command finishes, and the next command then fails
   for a reason that looks nothing like the cause.
@@ -146,133 +194,40 @@ above. One flashed after it never needs the adapter for a size reason again.
   own firmware looks exactly like a dead one. Silence is not evidence.
 - **Reading the P4's serial log resets the P4**, which re-runs the preparation,
   which pulses EN, which drops the co-processor out of download mode. Do not
-  check the P4 between the button sequence and esptool.
-- **The board ships with ESP-AT, not esp-hosted.** Read out of a factory C6:
-  `release-v4.0.0.0`, `v4.1.0.0-dev`, and not one esp-hosted string in four
-  megabytes -- matching the binaries LILYGO keep in
-  `firmware/deprecated/[T-Display-P4][esp32c6_at_slave]`. An AT slave enumerates
-  as a perfectly good SDIO device and speaks a different language, which is why
-  an esp-hosted host reaches `TRANSPORT_RX_ACTIVE` and then returns `ESP_FAIL`
-  for ever.
+  open the P4's console between the button sequence and esptool.
 
-  That is also why the "update the slave over esp-hosted's own OTA" route was
-  abandoned: it needs the slave to already be running esp-hosted, and no
-  shipped board is.
+### The factory firmware is ESP-AT, not esp-hosted
 
-## Two ways the link failed silently
+Read out of a factory C6: `release-v4.0.0.0`, `v4.1.0.0-dev`, and not one
+esp-hosted string in four megabytes — matching the binaries LILYGO keep in
+`firmware/deprecated/[T-Display-P4][esp32c6_at_slave]`. An AT slave enumerates as
+a valid SDIO device and speaks a different protocol, so an esp-hosted host
+reaches `TRANSPORT_RX_ACTIVE` and then returns `ESP_FAIL`, and esp-hosted's own
+OTA cannot reach it. Aether detects it and says so
+([UPDATES §1.1](../docs/apps/UPDATES.md)).
 
-Both cost most of a session, and both reported something that was not what was
-wrong. Worth reading before debugging this link again.
+## Link traps
 
-- **`SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF` is not optional.** `sdmmc` hands the
-  buffer *and its length* to the host's alignment callback, and when the length
-  does not satisfy it the driver needs a bounce buffer it only allocates if
-  this flag asked for one. Without it:
+Both fail silently, and both report something that is not what is wrong.
+
+- **`SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF` is required.** `sdmmc` hands the buffer
+  *and its length* to the host's alignment callback, and when the length does not
+  satisfy it the driver needs a bounce buffer it only allocates if this flag
+  asked for one. Without it:
 
       if (datalen > SDMMC_IO_BLOCK_SIZE || host.dma_aligned_buffer == NULL)
           return ESP_ERR_INVALID_ARG;
 
-  A nine-byte request frame can never satisfy a cache-line check no matter how
-  the address is aligned, so **every short packet failed** — and it surfaced as
+  A nine-byte request frame can never satisfy a cache-line check however the
+  address is aligned, so **every short packet fails** as
   `essl_send_packet() → ESP_ERR_INVALID_ARG`, which reads as a rejected packet.
-  The cause was writing `host.flags = SDMMC_HOST_FLAG_4BIT` instead of OR-ing
-  into the defaults. Chasing the symptom went through DMA-capable buffers,
-  128-byte alignment and the card's IO functions first, none of which were it.
+  OR the flag into the host defaults; assigning `host.flags =
+  SDMMC_HOST_FLAG_4BIT` clears it.
 
 - **`RID_LINK_PAYLOAD_MAX` is not a body limit.** It is the whole encoded unit,
-  header and CRC included, so the real ceiling is `RID_LINK_BODY_MAX`
-  (`PAYLOAD_MAX - HDR_LEN - 2` = 244). Chunking the OTA against `PAYLOAD_MAX`
-  overran by six bytes, `rid_link_frame()` refused by returning zero, and the
-  caller reported *"the link stopped at 0 of 210016 bytes"* — a transport
-  failure for what was an arithmetic one. `request()` now logs the refusal
-  instead of returning a bare false.
-
-  While chasing it: the two halves also disagreed about the protocol. The
-  co-processor answers `OTA_DATA` **only on failure**, deliberately, and the P4
-  was waiting for an acknowledgement of every chunk.
-
-## `firmware/` — ours
-
-One tree, the chip a build target: `esp32c6` on V1.0, `esp32c5` on V2.0 and on
-the AIR. Not a fork (ARCHITECTURE §11).
-
-**Two images, three boards.** Nothing in this firmware is board-specific — only
-chip-specific — so the C5 build serves V2 and the AIR unchanged, and
-`tools/buildsys/builds.mjs` marks it `alsoBoards: ["air"]` so it is built once
-and offered on both. V2's SDIO2 pins are identical to V1's (18/19/14–17), so
-the host side in `components/coproc` needed nothing either; what differs is
-which GPIO enables the far chip, and `board_coproc_power()` already hides that.
-
-The C6 is the default and needs nothing said. The C5 gets its own build
-directory and its own `sdkconfig`, because `idf.py set-target` rewrites the one
-it is given and two targets sharing a file means whichever built last decides
-what the other one is:
-
-    cd coproc/firmware
-    idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 set-target esp32c5
-    idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 build
-
-`set-target` is a one-off; after it, only the second line. Everything in
-`sdkconfig.defaults` applies to both — the NimBLE roles, the coexistence
-arbiter, the two 1.875 MB slots — and the differences the chips actually have
-are `#if CONFIG_IDF_TARGET_ESP32C5` in the source, which today is the channel
-table (the C5 sweeps 5 GHz as well) and the band it reports.
-
-**The update path was built before the radio, on purpose.** After the single
-manual flash, an over-the-link update is the only way this firmware ever
-changes again. Building the sniffer first would have meant every iteration of
-it cost an adapter and two button presses on a device that may not be on a
-desk.
-
-What is there now:
-
-- `link.c` — the transport, and only that. Framing, message types, sequence
-  numbers and the CRC are `components/rid_link`, shared with the P4 by symlink
-  so both ends check a frame identically.
-
-  **SDIO**, as ARCHITECTURE §8.1 and COPROCESSOR §2 decided, and the
-  practical reason is that the pins are known rather than guessed: LILYGO's
-  driver routes the co-processor on SDIO2 and esp-hosted was seen enumerating
-  over them on this board. The UART alternative meant re-muxing two of those
-  same lines and confirming the result with a scope — ARCHITECTURE §13's first
-  open question, now not needed.
-- `ota.c` — takes a new image into the inactive slot, verifies a SHA-256 the
-  P4 sent, and hands over. The bootloader enforces rollback
-  (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and the running image is confirmed
-  only once the link is up and the main loop is turning — confirming it at the
-  top of `app_main` would cancel a rollback for an image that had proved
-  nothing.
-- `main.c` — the loop that answers PING and drives the OTA. The sniffer is not
-  here yet.
-
-  `VERSION` answers `<version>@<partition>`. The slot matters as much as the
-  string: two builds of one commit report the same version, so the partition is
-  what says whether an update took — and, after one, whether the co-processor
-  kept the new image or its bootloader rolled it back.
-
-**The path is proven, not just written.** A 210,016-byte image was pushed from
-the P4 over SDIO, hashed, accepted and booted: the co-processor answered
-`5990546-dirty` before and `5990546-dirty@ota_0` after, from the other slot.
-The manual flash above is now genuinely a one-time cost.
-
-The layout leaves `factory` alongside `ota_0` and `ota_1`, which is worth
-keeping deliberately: it is a rescue image that survives both slots going bad,
-on a chip that is otherwise only recoverable with a screwdriver.
-
-Image today: 205 KB against 1 MB slots. Measure again when the radio lands.
-
-Updating it by hand is the **Updates** app: copy the image into `/update` on the
-card, under any name -- it is recognised by its own header, not its name -- and
-install it. `npm run build` leaves it in `dist/sd/` as
-`aether-coproc-<chip>-<git>.bin`, and the web flasher offers the same file.
-
-    cd coproc/firmware && idf.py build
-    cp build/aether_coproc.bin /Volumes/<card>/update/
-
-A co-processor installed by hand is **pinned**: the P4 normally pushes the image
-it carries whenever the two disagree (os_update's boot sync), and that would undo
-it on the next boot. The pin holds until a system image is installed without
-"keep the current co-processor". Nobody normally needs this route at all: a
-system image carries its matching co-processor.
-
-What the co-processor still does not do is sniff. That is the next piece.
+  header and CRC included, so the body ceiling is `RID_LINK_BODY_MAX`
+  (`PAYLOAD_MAX - HDR_LEN - 2`). A chunk sized against `PAYLOAD_MAX` overruns,
+  `rid_link_frame()` refuses by returning zero, and the caller sees a transport
+  failure for an arithmetic one; `request()` logs the refusal. The co-processor
+  answers `OTA_DATA` **only on failure**, so the P4 does not wait for an
+  acknowledgement of every chunk.

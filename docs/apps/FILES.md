@@ -28,11 +28,11 @@ only mounted rows pin descriptors or request images. The shared `image_decode`
 worker fits images at native drawing size and cancels obsolete requests.
 
 JPEG/PNG files open Gallery in their actual directory. WAV/MP3 filenames open
-Music directly in its existing now-playing view and start the selected song.
-Music's catalog worker loads the containing folder and metadata; its existing
+Music directly in its now-playing view and start the selected song.
+Music's catalog worker loads the containing folder and metadata; its
 playlist, player, artwork and OS controls own playback. Back or Stop from that
 externally opened player restores Files' folder/search/scroll context. Queue's
-Back still returns to the player. Home discards the external return. Files has
+Back returns to the player. Home discards the external return. Files has
 no audio player of its own.
 
 ## File operations and ownership

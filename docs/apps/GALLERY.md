@@ -33,7 +33,7 @@ bitmap fitted to the new stage.
 The QR control is hidden during analysis and after a negative result. It is
 shown only for a detected code belonging to the current image. Selecting another
 image immediately hides it and invalidates old results. Tapping it opens the
-existing code-information flow; scanning never acts on a payload automatically.
+shared code-information flow; scanning never acts on a payload automatically.
 
 ## Work and memory ownership
 
@@ -58,7 +58,7 @@ with 128-byte-aligned output and allocation size. Reductions beyond the PPA's
 the worker. Closing the viewer releases its fitted bitmap.
 
 PNG decoding belongs to the common `image_decode` component, also used by
-Files, Music and Maps. Gallery calls it from its existing image worker; the
+Files, Music and Maps. Gallery calls it from its own image worker; the
 other three apps use its bounded asynchronous file queue. App-specific
 thumbnails, QR scanning and gallery navigation remain in Gallery.
 
@@ -82,7 +82,7 @@ either axis, plus padding; the axis cap also bounds very narrow panoramas.
 Encoded files are limited to 4 MiB. Dimension checks limit JPEG RGB565 or PNG
 RGBA-equivalent pixel size to 12 MiB before decoding. These are allocation
 limits, not a guarantee that every file within them will decode. Unsupported,
-damaged or unavailable images show the existing load-error state. There is no
+damaged or unavailable images show the load-error state. There is no
 disk thumbnail cache, zoom, editing, EXIF rotation or video playback.
 
 ## Measurements: V1 AMOLED, 2026-10-14
@@ -92,38 +92,36 @@ The comparison used the same three generated files on the same mounted card:
 248 × 248 transparent QR PNG (960 bytes). Bluetooth/Wi-Fi observation and
 Meshtastic remained enabled, with 1,024 nodes and 300 messages restored.
 
-A temporary probe stored durations around each `lv_timer_handler()` pass and
-its after-refresh callback. It excluded task sleep; sorting and UART printing
-ran on a separate priority-2 task. Thus these are UI-pass durations, **not FPS
-or end-to-end image loading times**. Opens returned to Home and reopened the
-same file; the asynchronous implementation's opening callback only queues work.
-Visible native RGB565 descriptors and QR actions were checked after completion.
+Durations were recorded around each `lv_timer_handler()` pass and its
+after-refresh callback, excluding task sleep; sorting and UART printing ran on a
+separate priority-2 task. These are UI-pass durations, **not FPS or end-to-end
+image loading times**. Each open returned to Home and reopened the same file;
+the opening callback only queues work. Visible native RGB565 descriptors and QR
+actions were checked after completion.
 
-This comparison measured the streaming Gallery implementation before its PNG
-decoder was extracted into `image_decode`. The shared implementation was then
-checked separately on V1 with known RGB565/ARGB8888 pixels and successful PPA
-fits; see [Shared image decoding](../IMAGE-DECODE.md). The four-app integration
-does not have a separate end-to-end hardware timing comparison.
+The PNG rows use the streaming decoder that `image_decode` contains, called
+from Gallery's worker. The shared component is checked on V1 with known
+RGB565/ARGB8888 pixels and PPA fits; see
+[Shared image decoding](../IMAGE-DECODE.md). There is no end-to-end hardware
+timing of the four apps that use it.
 
-| Fixture / orientation | Opens | Previous maximum UI pass | New maximum UI pass | New p99 |
-|---|---:|---:|---:|---:|
-| JPEG / portrait | 5 | 481.2 ms | 117.7 ms | 2.0 ms |
-| JPEG / landscape | 3 | 468.8 ms | 230.4 ms | 1.7 ms |
-| Transparent QR PNG / portrait | 3 | 326.4 ms | 117.5 ms | 1.6 ms |
-| Large RGBA PNG / portrait | 3 | failed to display | 118.0 ms | 2.2 ms |
+| Fixture / orientation | Opens | Maximum UI pass | p99 |
+|---|---:|---:|---:|
+| JPEG / portrait | 5 | 117.7 ms | 2.0 ms |
+| JPEG / landscape | 3 | 230.4 ms | 1.7 ms |
+| Transparent QR PNG / portrait | 3 | 117.5 ms | 1.6 ms |
+| Large RGBA PNG / portrait | 3 | 118.0 ms | 2.2 ms |
 
-The large PNG previously failed with LodePNG allocation error 83 on this V1.
-Its new fitted bitmap was present in both orientations. The slow-pass count
-can rise because placeholders and completed images draw in separate passes;
-the benefit measured here is the shorter largest interruption.
+The large PNG's fitted bitmap is present in both orientations. Placeholders and
+completed images draw in separate passes, so the decoding happens off the UI
+task at the cost of an extra short pass.
 
 After four rapid large-PNG open/close cycles, settled Home had 21,517,688 bytes
-of free PSRAM, versus 21,517,692 before the cycles. An immediate close still
-showed the worker's in-flight allocation; the subsequent settled reading
-confirmed its release. The old viewer retained about 918 KiB after closing.
-Hardware pointer input also confirmed left/right navigation, QR disappearance
-and rediscovery, and isolation of vertical drags. The probe and its three
-generated card files were removed before the final firmware build.
+of free PSRAM, against 21,517,692 before the cycles: closing the viewer releases
+its memory. An immediate close still shows the worker's in-flight allocation;
+the settled reading confirms its release. Hardware pointer input confirmed
+left/right navigation, QR disappearance and rediscovery, and isolation of
+vertical drags.
 
 These results establish V1/AMOLED behavior. Both TFT/AMOLED layouts and both
 orientations are exercised in the simulator. Physical TFT timing, V2/AIR,

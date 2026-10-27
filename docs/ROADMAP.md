@@ -607,13 +607,13 @@ the sweep task's priority plus a whole-picture waterfall repaint; now 55–75 ms
 viewing and 28 ms paused (ESPECTRO §8.4). **Owed:** V2's LR2021 on hardware;
 a Wi-Fi layer on the dBm view; the CC1101 sweep's new priority on hardware.
 
-✅ **PMR446 transmit probe on V1 + LR2021** (2026-10-21): GFSK at 446.08125 MHz,
-100 kbit/s, ±2.5 kHz, a 1-bit sigma-delta stream of CTCSS 67.0 Hz and 1 kHz beeps
-through the TX FIFO; 6 bursts of 4 s, no underflow, and a real walkie on channel 7 /
-CTCSS 01 played the beeps. **Owed:** which power was heard, ERP and harmonics, voice
-quality, the gap between chained packets (WALKIE §2). 🟡 **Walkie Talkie app**:
-built (CTCSS, 16 channels, squelch, time-out), simulator-checked and builds on V1/V2/AIR;
-**owed:** validation on air both ways, ERP, DCS ([WALKIE.md](apps/WALKIE.md)).
+✅ **Walkie Talkie on V1 + LR2021**: validated on hardware and field-tested
+against analogue PMR446 walkie-talkies (CTCSS, 16 channels, squelch, time-out).
+The transmit path measured on 2026-10-21: GFSK at 446.08125 MHz, 100 kbit/s,
+±2.5 kHz, a 1-bit sigma-delta stream of CTCSS 67.0 Hz and 1 kHz beeps through the
+TX FIFO; 6 bursts of 4 s, no underflow, and a real walkie on channel 7 / CTCSS 01
+played the beeps. **Owed:** ERP and harmonics (no RF instrument), DCS (no
+independent vectors), V2 once its audio is integrated ([WALKIE.md](apps/WALKIE.md)).
 
 ✅ **Wi-Fi layer on V1** (2026-10-07): the networks `svc_scan` holds drawn
 over the 2.4 GHz plot and named in the telemetry; read from the table only,

@@ -10,20 +10,20 @@ Everything LILYGO publishes about this device:
   Vendored at `libraries/cpp_bus_driver`.
 - **Driver examples** — <https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example>
   One small program per peripheral, each split by board with the same
-  `CONFIG_LILYGO_DEVICE_DRIVER_*` macros we use. The shortest way to find out
-  what a part is called on a board you do not have: it is where the V2 layout
-  in `docs/HARDWARE.md` §5d was checked.
+  `CONFIG_LILYGO_DEVICE_DRIVER_*` macros Aether uses. The shortest way to find
+  out what a part is called on a board you do not have; the V2 layout in
+  `docs/HARDWARE.md` §5d is checked against it.
 - **The vendor's own application** — <https://github.com/Xinyuan-LilyGO/lilygobox-espidf>
-  Runs on the same driver. Not a dependency; read as evidence. Two bugs in this
-  repo were found by reading it — see `docs/HARDWARE.md` §5.
+  Runs on the same driver. Not a dependency; read as the reference for how the
+  hardware is driven (`docs/HARDWARE.md` §5).
 
-## Three boards now, and only one of them is on a desk
+## Three boards, one on the desk
 
-`lilygo_device_driver` 2.3.0 split T-Display-P4 into **V1.0** and **V2.0**, and
-Aether builds for both plus the **AIR**. The PDFs below are V1.0's. There is no
-V2 schematic here and no V2 board; what this repository knows about that
-revision comes from the driver's `device/t_display_p4/v2/config.h` and is
-tabulated in `docs/HARDWARE.md` §5d.
+The driver describes T-Display-P4 **V1.0** and **V2.0** as two boards, and Aether
+builds for both plus the **AIR**. V2 and the AIR have not been officially
+released by LILYGO yet. The PDFs below are V1.0's; there is no V2 or AIR
+schematic here, and what this repository knows about those boards comes from the
+driver's `config.h` files, tabulated in `docs/HARDWARE.md` §5d and §5e.
 
 ## The schematics are copied here on purpose
 
@@ -34,39 +34,23 @@ tabulated in `docs/HARDWARE.md` §5d.
 
 Both from `project/` in the device repo, at `main` on 2026-08-15.
 
-**Why copies and not links**, since 5.2 MB of binary in a 52 MB repo is not
-free: these files have their revision and their date in the filename, so they
-will not churn — the cost is paid exactly once and never again. And they are the
-only authoritative answer to questions that block design decisions in
-`docs/HARDWARE.md`. A link that has moved during bring-up is worse than
-five megabytes.
-
-The checksums above are what makes the copy honest: it can be diffed against
-upstream at any time.
+**Copies, not links.** The files carry their revision and date in the filename,
+so they do not churn: 5.2 MB paid once. They are the authoritative answer to the
+questions `docs/HARDWARE.md` asks, and a copy cannot move. The checksums let the
+copy be diffed against upstream at any time.
 
 ## Patches carried on these submodules
 
 `libraries/*` are submodules, and changes made inside one are not tracked by
 this repository. `tools/patches/` holds every such change as a patch file, with
-a table saying what each is for. Read it before bumping a submodule — one of
-them is the reason the camera is detected at all, and at 2.3.0 another is the
-reason the AIR target compiles.
+a table saying what each is for. Read it before bumping a submodule: one patch
+is why the AIR target compiles, another keeps the camera from crashing when its
+sensor stops answering.
 
-## What is still unanswered, and where to look
+## What the schematics have not answered yet
 
-`docs/HARDWARE.md` §1 asks whether the SKY13453 antenna switch forces LoRa
-and the co-processor to share a path. **These PDFs should answer it and this
-repo does not yet claim they do.** A text search finds the switch's control
-signal (`VCTL`) but the net labels in these drawings are placed graphically, so
-the answer needs a person reading the RF page at zoom rather than a grep — and
-guessing from a low-resolution render is exactly how a wrong answer gets written
-down as a fact.
-
-The same goes for the power button's GPIO, which `os_power`'s long-press menu
-needs (`docs/HARDWARE.md`, and `os_power_button.c`). The code is written so
-that only one constant changes when somebody reads it off the sheet.
-
-The 2.3.0 driver states that pin for **V2** — GPIO 11 — and still says nothing
-about V1, which is the board these PDFs describe. V2 moved the I²C pins, the
-3V3 enable and the touch interrupt, so its answer cannot be borrowed. The
-question above is still V1's question.
+**V1's power-button GPIO**, which `os_power`'s long-press menu needs
+(`docs/HARDWARE.md` §5c, and `os_power_button.c`). The code is written so that
+only one constant changes when somebody reads it off the sheet. The driver
+states GPIO 11 for V2 and the AIR; V2 moves V1's I²C pins, 3V3 enable and touch
+interrupt, so that answer cannot be borrowed for V1.

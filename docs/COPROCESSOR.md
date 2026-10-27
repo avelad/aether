@@ -1,9 +1,9 @@
 # The co-processor: one firmware, one link, one antenna
 
-> **Reasoning, not status.** What is built and verified lives in
-> [ROADMAP.md](ROADMAP.md) (Phase 5). This document records why the
-> co-processor is shaped the way it is: the decisions, the alternatives that
-> were rejected, and the measurements that settled them.
+> **Design, not status.** What is built and verified lives in
+> [ROADMAP.md](ROADMAP.md) (Phase 5). This document is why the co-processor is
+> shaped the way it is: the decisions, the alternatives they rule out, and the
+> measurements behind them.
 >
 > **Section numbers are stable.** Code comments cite them (`COPROCESSOR §1.1`,
 > `§2`, …). §8–§11 — the scanners, the apps they feed and GATT — are in
@@ -41,10 +41,9 @@ V2 uses the same SDIO2 pins.
 
 **Decision: one image, built for C6 or C5 from one tree.**
 
-The alternative was two images in two OTA slots, one per mode, on the belief
-that linking both stacks would not fit. That double-counted: every mode needs
-the same Wi-Fi driver, the same BLE controller and host, the same IDF core and
-the same link. What differs between modes is a few hundred KB of application
+Two images in two OTA slots, one per mode, would not save space: every mode
+needs the same Wi-Fi driver, the same BLE controller and host, the same IDF core
+and the same link. What differs between modes is a few hundred KB of application
 logic, and RAM only ever runs one mode. The measured image is ~1 MB against a
 1.875 MB slot (§6.1).
 
@@ -57,7 +56,7 @@ to the sweep and reports the band rather than assuming 2.4 GHz
 | Where the mode could live | Verdict |
 |---|---|
 | A strapping pin the P4 drives | **Not available** — no strap line exists (§0) |
-| The co-processor's own NVS | Rejected: makes the chip stateful, and it is the chip that is reflashed independently |
+| The co-processor's own NVS | No: it makes the chip stateful, and it is the chip that is reflashed independently |
 | **Nowhere: negotiated over the link** | **Chosen.** The co-processor boots with no radio running; the P4 sends `MODE_SET`; it starts that mode |
 
 This is only possible because there is one firmware and the link exists before
@@ -74,28 +73,26 @@ nobody reads does not cost the other one its share of the antenna (§8.1c).
 
 ## 2. The link: SDIO, one transport
 
-**Decision: SDIO for everything.** The first design re-muxed two SDIO2 lines as
-a 921,600-baud UART for Remote ID and kept SDIO only for Wi-Fi. With one
-firmware that was wrong:
+**Decision: SDIO for everything**, rather than re-muxing two SDIO2 lines as a
+UART for Remote ID beside SDIO for Wi-Fi:
 
 - **Bandwidth.** Wi-Fi needs SDIO anyway, so a UART could only ever be a second
   transport.
 - **One driver** on each side instead of two plus pin-function switching.
 - **The link must exist before the mode is chosen** (§1.1). A transport that
   appears only after mode selection cannot select the mode.
-- It removed an open hardware question (the re-mux) rather than answering it.
+- No pin re-mux, so no open hardware question about one.
 
 The framing is `rid_link`: COBS + CRC16, one codec shared by both chips
 (`components/rid_link`, symlinked into the co-processor tree). On SDIO the
-framing is redundant, and was kept for compatibility with the reference
-implementation it was ported from. The P4 drives SDIO2 as host while SDIO1 runs
+framing is redundant; it keeps the protocol compatible with the UART reference
+implementation it follows. The P4 drives SDIO2 as host while SDIO1 runs
 the microSD — verified on the board.
 
 **The frame is an Ethernet payload** (1,536 bytes: an 802.3 frame plus the
-protocol header), because the station moves layer-2 frames across this link.
-At the original 250-byte payload the downward direction was limited by packet
-rate, not byte rate. Measured after the change: **700 KB/s down (5.6 Mbit/s),
-898 KB/s up**. A co-processor OTA runs at ~186 KB/s, which is the C6's flash
+protocol header), because the station moves layer-2 frames across this link;
+with small frames the downward direction is limited by packet rate, not byte
+rate. Measured: **700 KB/s down (5.6 Mbit/s), 898 KB/s up**. A co-processor OTA runs at ~186 KB/s, which is the C6's flash
 write, not the bus.
 
 ---
@@ -123,9 +120,7 @@ Credentials therefore live in the P4's NVS, unencrypted by decision
 
 ### 4.1 The P4
 
-The P4 originally had one 10 MB `factory` slot and no `otadata`, so a
-downloaded image could not be applied at all. It now has **two 6 MiB OTA slots**
-with rollback enabled; a new image is confirmed by `os_update_boot()` once the
+The P4 has **two 6 MiB OTA slots** and `otadata`, with rollback enabled; a new image is confirmed by `os_update_boot()` once the
 shell is up. See `partitions.csv` and [UPDATES.md](apps/UPDATES.md).
 
 ### 4.2 The co-processor updates itself
@@ -145,13 +140,12 @@ The version is a number, `MAJOR.MINOR.PATCH` in `coproc/firmware/version.txt`,
 bumped by hand in the commit that changes the co-processor (`fix` → patch,
 `feat` → minor, a breaking change → major). Two builds with the same number
 are the same co-processor, so flashing a P4 whose co-processor tree did not
-change pushes nothing — comparing `app_elf_sha256` did, on every rebuild.
+change pushes nothing (an image hash would differ on every rebuild).
 Direction does not matter: an older P4 pushes back the co-processor it
-carries, since that is the one it speaks to. A chip from before numbering
-reports a `git describe`, which is not a version; for it the sync falls back
-to the image hash (`RID_LINK_REQ_APP_SHA`), updates it once, and compares
-numbers from then on. Measured: 965 KB in 1.9 s, then a power cycle into
-the other slot. A co-processor image from the card pins a version and suppresses
+carries, since that is the one it speaks to. A chip that reports a
+`git describe` rather than a version is compared by image hash
+(`RID_LINK_REQ_APP_SHA`), updated once, and compared by number from then on.
+Measured: 965 KB in 1.9 s, then a power cycle into the other slot. A co-processor image from the card pins a version and suppresses
 the boot sync ([UPDATES.md](apps/UPDATES.md)). A USB-TTL flash
 ([coproc/README.md](../coproc/README.md)) is needed only once per board, for the
 partition table.
@@ -179,28 +173,27 @@ partition table.
 
 Bootloader, table, NVS, `otadata` and `phy_init` push the first 64 KB-aligned
 app offset to 0x20000, leaving 3.88 MB for two slots. The layout is **1.875 MB
-(0x1E0000) per slot**. The default 1 MB layout stopped fitting once Wi-Fi was
+(0x1E0000) per slot**; the default 1 MB layout does not fit an image with Wi-Fi
 linked. Measured images: C6 ~985 KB, C5 ~1.03 MB.
 
 ### 6.2 No reserved partition for the co-processor image
 
-A proposed 2 MB P4 partition to stage the co-processor image was rejected: a
-fixed reservation is the wrong shape for a file that is replaced and is idle
-between updates. The image is embedded in the P4 application instead, which
-also guarantees the pair can never drift apart.
+There is no P4 partition to stage the co-processor image: a fixed reservation is
+the wrong shape for a file that is replaced and is idle between updates. The
+image is embedded in the P4 application, which also guarantees the pair can
+never drift apart.
 
 ### 6.3 P4 slot size
 
-The first sizing chose 4 MB slots on a 2 MB image. The image grew past that
-with Meshtastic, the Flipper NFC and sub-GHz stacks and the accessory apps; the
-slots are now 6 MiB and the images 4.8–5.3 MB (sizes per target in the
-ROADMAP). Storage gave up the difference.
+Two 6 MiB slots, for images of 4.8–5.6 MB with Meshtastic, the Flipper NFC and
+sub-GHz stacks and the accessory apps (sizes per target in the ROADMAP). The rest
+of the 32 MB flash is storage.
 
 ### 6.4 Measure sizes in the ELF, not the map
 
-An early estimate credited `libspiffs` with 43 KB of the image, read from the
-linker map. `nm` on the ELF found zero SPIFFS symbols: the map lists what the
-linker *considered*, and `--gc-sections` discards the rest. **Map-derived sizes
+The linker map can credit a library with tens of KB (`libspiffs`: 43 KB) while
+`nm` on the ELF finds none of its symbols: the map lists what the linker
+*considered*, and `--gc-sections` discards the rest. **Map-derived sizes
 are an upper bound; confirm against the ELF before acting on one.**
 
 ---
@@ -220,15 +213,15 @@ SPP are impossible at the silicon. Every Bluetooth feature here is BLE.
 | Bluetooth | BLE 5.3: 1M, 2M, Coded PHY, extended advertising | No classic BT |
 | 802.15.4 | Thread / Zigbee | Shares the 2.4 GHz front end; not used (§7.3) |
 
-### 7.2 What was adopted, and what was rejected
+### 7.2 What is used, and what is not
 
 | | Use | Why |
 |---|---|---|
-| **Adopted** | Remote ID over BLE and Wi-Fi (Beacon, NAN) | The reason the device has the chip |
+| **Used** | Remote ID over BLE and Wi-Fi (Beacon, NAN) | The reason the device has the chip |
 | | Wi-Fi station: map tiles, SNTP, updates | Internet without the cable |
 | | BLE scanner, tracker watch, Wi-Fi survey | Free: same reception as Remote ID, filtered differently ([SCANNERS §8](SCANNERS.md)) |
 | | GATT read of one device on request | A developer's tool, never a sweep ([SCANNERS §11](SCANNERS.md)) |
-| **Rejected** | 802.15.4 capture | Exclusive with listening for aircraft ([SCANNERS §8.3](SCANNERS.md)) |
+| **Not used** | 802.15.4 capture | Exclusive with listening for aircraft ([SCANNERS §8.3](SCANNERS.md)) |
 | | Thread border router | Stationary mains infrastructure; wrong device shape |
 | | Matter controller | A product, not a feature |
 | | BLE peripheral / phone companion app | The device is standalone and never advertises ([SCANNERS §8.4](SCANNERS.md)) |
@@ -236,7 +229,7 @@ SPP are impossible at the silicon. Every Bluetooth feature here is BLE.
 
 ### 7.3 The rule behind the list
 
-Everything adopted except the station and the explicit GATT read is a
+Everything used except the station and the explicit GATT read is a
 **receiver**: it observes and displays, and avoids the pairing, certification
 and state that transmitting brings.
 
@@ -244,9 +237,9 @@ and state that transmitting brings.
 
 ## 12. The Remote ID switch
 
-The Remote ID toggles in Settings and the control centre originally wrote a
-preference nothing read — decoration, which is worse than no switch because it
-tells the user the receiver is off.
+The Remote ID toggles in Settings and the control centre drive the receiver: a
+switch that only wrote a preference would be worse than no switch, because it
+would tell the user the receiver is off.
 
 - `os_svc` owns the radio preferences. It is its own component because
   `os_core` depends on `os_ctrl`, which must read them; putting them in
@@ -261,17 +254,17 @@ tells the user the receiver is off.
 
 ---
 
-## 13. Two defects the tooling was hiding
+## 13. Checks that must cover the firmware
 
-- **The firmware had stopped compiling** when libopendroneid was vendored: `%u`
-  for `uint32_t` is wrong on riscv32 and IDF builds with `-Werror=format`. Only
-  simulator checks had run. The warning is downgraded for that one vendored
-  file rather than forking it.
-- **`sim/run.sh` dropped its arguments**, so `run.sh --shot …` opened the
-  interactive window and hung — indistinguishable from a check that ran and
-  found nothing. Anything that prints headers and no results should be
-  suspected of this first. (Also: `--audit-fonts` left the device in the last
-  language it tested; a check must restore what it changes.)
+- **Simulator checks do not compile the firmware.** IDF builds with
+  `-Werror=format`, where `%u` for `uint32_t` is wrong on riscv32; vendored
+  libopendroneid uses it, so the warning is downgraded for that one vendored
+  file rather than forking it. Build the firmware, not only the simulator.
+- **A check that prints headers and no results did not run.** `sim/run.sh`
+  passes its arguments through to the simulator; a wrapper that drops them opens
+  the interactive window and hangs, which looks like a check that found
+  nothing. A check also restores what it changes (`--audit-fonts` restores the
+  language).
 
 ---
 
@@ -300,8 +293,8 @@ and updates run over the cable *while Remote ID listens*. No screen may tell the
 user to turn Wi-Fi on "to get online".
 
 **Listening to Wi-Fi is not the station.** With Remote ID on, the Wi-Fi survey
-and the BLE device list are both alive, fed by the same sniffer. Gating the
-survey on the station toggle once left the Wi-Fi app permanently empty.
+and the BLE device list are both alive, fed by the same sniffer; the survey is
+not gated on the station toggle, or the Wi-Fi app would stay empty.
 
 **Meshtastic excludes nothing.** The SKY13453 switch selects between the
 on-board LoRa antenna and the MMCX socket and has nothing to do with the

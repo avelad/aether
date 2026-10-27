@@ -9,26 +9,27 @@ Aether runs on the **T-Display-P4 V1**. The **V2** and the **AIR** have not been
 officially released by LILYGO yet: Aether builds for both, and neither has run
 on hardware here.
 
-**Two rules keep these documents honest.** Status — what is built, what is
+**Three rules keep these documents honest.** Status — what is built, what is
 verified and on which board — lives in the [ROADMAP](ROADMAP.md) and nowhere
-else. Every other document carries design and reasoning: why a decision went
-the way it did, and what was measured to settle it.
+else. Every other document describes the design as it is: how it works, why it
+is built that way, and what was measured, on which board and when. And none of
+them tells history: what changed and when is in the git log.
 
 ## Project
 
 - [Roadmap and status](ROADMAP.md) — what is done and what is not, per phase; the single source of status.
 - [Architecture](ARCHITECTURE.md) — boards, layers, component tree, app framework, services, storage, build.
-- [Engineering notes](ENGINEERING-NOTES.md) — cross-cutting lessons: memory, input, audio, sensors, fonts, codes.
+- [Engineering notes](ENGINEERING-NOTES.md) — cross-cutting design: memory, input, audio, sensors, fonts, codes.
 
 ## Hardware and build
 
-- [Hardware](HARDWARE.md) — the boards as measured, the LILYGO driver's history, open measurements.
+- [Hardware](HARDWARE.md) — the boards as measured, the LILYGO driver as used, open measurements.
 - [Build and flash](BUILD-AND-FLASH.md) — `npm run build`, the web flasher, and this documentation site.
 - [Simulator](../sim/README.md) — the UI on SDL: what it proves, what it cannot, every command.
 
 ## Building apps and screens
 
-- [App pattern](APP-PATTERN.md) — how to build an app, and the bug behind each rule.
+- [App pattern](APP-PATTERN.md) — how to build an app, and the reason behind each rule.
 - [UI design](UI-DESIGN.md) — how a screen is laid out: millimetres, touch, spacing, type, shared components.
 - [Shared image decoding](IMAGE-DECODE.md) — PNG pixels, bounded file jobs, alpha and PPA fitting across apps.
 
@@ -44,12 +45,16 @@ Documents about one app each live in [`apps/`](apps/README.md).
 
 - [The apps](apps/README.md) — every app on Home: what it is, and the limitations it states on screen.
 - [Gallery](apps/GALLERY.md) — virtualized thumbnails, swipe viewer, QR visibility and P4 measurements.
+- [Music](apps/MUSIC.md) — the player, the catalog, artwork and their limits.
+- [Files](apps/FILES.md) — the card browser and its background operations.
 - [Remote ID](apps/REMOTEID.md) — decoding, the aircraft table, and aircraft on the map.
 - [ADS-B](apps/ADSB.md) — 1090 MHz on the LR2021's OOK modem, the decoder, and the aircraft database.
 - [Meshtastic](apps/MESHTASTIC.md) — the LoRa client: radio, presets, crypto, privacy, storage.
 - [NFC](apps/NFC.md) — the ST25R3916 on Flipper Zero's ported stack.
 - [Sub-GHz](apps/SUBGHZ.md) — the CC1101 on Flipper Zero's ported stack, over RMT.
-- [Espectro](apps/ESPECTRO.md) — 2.4 GHz occupancy on the nRF24L01.
+- [Espectro](apps/ESPECTRO.md) — 2.4 GHz and sub-GHz occupancy on the accessory's radios or the LR2021.
+- [Walkie Talkie](apps/WALKIE.md) — PMR446 voice on the LR2021.
+- [Infrared](apps/INFRARED.md) — the AIR's IR transmitter and receiver, with Flipper's codecs.
 - [Network](apps/NETWORK.md) — IPv4 tools, DNS/mDNS/NetBIOS names, SSDP devices, and simulator tests.
 - [Updates](apps/UPDATES.md) — firmware for both chips from the microSD, and rollback.
 

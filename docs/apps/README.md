@@ -53,7 +53,7 @@ of board, radio and accessory carries is the table in the
 | AIR | [Infrared](#infrared) | microSD; AIR only |
 | 23 | [Sub-GHz](#sub-ghz) | keyboard accessory or an LR2021 |
 | 24 | [Espectro](#espectro) | keyboard accessory or an LR2021 |
-| 25 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio; V1; **built, not yet validated on air** |
+| 25 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio; V1 |
 | 26 | [Updates](#updates) | — |
 | 27 | [Settings](#settings) | — |
 | 28 | [Power](#power) | — |
@@ -284,9 +284,9 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 - Regions other than EU868; transmit power control (always the PA ceiling).
 
 **Needs** microSD (`needs_sd`; messages and nodes live on it). Radio on **V1**
-(SX1262 or LR2021) and **V2** (LR2021, sharing V1's LR2021 backend); neither
-LR2021 has been tried on air yet. AIR drives its LR1121 through its own backend,
-also not yet tried on air.
+(SX1262 or LR2021, both verified on air against a stock node) and **V2**
+(LR2021, the same backend, untested). The AIR drives its LR1121 through its own
+backend, untested.
 **Status** [Phase 6](../ROADMAP.md#phase-6--meshtastic) · **Design**
 [MESHTASTIC.md](MESHTASTIC.md).
 
@@ -714,16 +714,16 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
 ## Walkie Talkie
 
 Push-to-talk voice on the licence-free PMR446 band, compatible with ordinary
-analogue walkie-talkies. **Built; on-air validation pending.**
+analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
 
-**What it will do**
+**What it does**
 - 16 channels (446.00625–446.09375 MHz), CTCSS (38 tones), a squelch with a
   monitor, a level meter, a hold-to-talk or tap-to-talk button and a time-out.
-- Adopt the code heard on a channel ("Use it").
+- Adopts the code heard on a channel ("Use it").
 
-**What it will not do**
-- Scan, VOX, DCS codes (no verified vectors yet), digital dPMR channels; run on
-  V2/AIR (no Aether audio path).
+**What it does not do**
+- Scan, VOX, DCS codes (no independently verified vectors), digital dPMR
+  channels; run on V2/AIR (their ES8389 audio path is not integrated).
 - Hear or send Meshtastic while open: the LR2021 is lent.
 
 **Needs** an LR2021 and the audio path (`present`). V1.

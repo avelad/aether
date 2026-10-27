@@ -45,7 +45,7 @@ At 2 Mchip/s a Mode S bit is two OOK chips: "10" is a 1, "01" a 0. The preamble
 | Packet | implicit, 30 bytes, CRC off | 240 chips; a long frame is 224 |
 | Gain | fixed G13, boost 7 | below |
 
-What was received, through a feasibility probe (removed) in the same session:
+What the LR2021 receives (V1, measured with a feasibility build):
 
 - **CRC-clean DF17 frames from real aircraft.** 4D0299 sent identification
   (`SVW92NC`), airborne position at 41,000 ft, velocity, operational status and
@@ -164,8 +164,8 @@ Mictronics has Air Horizont (Malta) and Evelop (Spain). Its registered names
 are long ("Compania Operadora De Corto Y Medio Radio Iberia Express"), so the
 screen leads with the **radiotelephony name** (IBEREXPRES, SILVER ARROWS)
 and shows the registered name and state under it in the detail; 664 airlines
-have no radiotelephony name and show the registered one. The owner chose this
-over mixing in OpenFlights' shorter but stale brand names.
+have no radiotelephony name and show the registered one. OpenFlights' shorter
+brand names are not mixed in: they are stale.
 
 A callsign is looked up only when it is three letters and a digit: a
 registration flown as a callsign ("ECMSS", "N838MH") is not taken for

@@ -1,6 +1,6 @@
 # Infrared (AIR only)
 
-The app follows the Sub-GHz workbench: **Remotes / Capture / Files**, with
+The app has the Sub-GHz workbench's shape: **Remotes / Capture / Files**, with
 **Universals inside Remotes**. It registers only in the AIR image and requires
 a mounted microSD (`needs_sd = true`). V1 and V2 neither register the app nor
 compile its service, HAL, codecs or universal resources.
@@ -56,12 +56,12 @@ Files live under `/sdcard/infrared/`:
 - Capture saves standard Flipper `IR signals file`, version 1 `.ir` records.
 - Files accepts multiple named parsed/RAW buttons in one `.ir`. Tap sends a
   button directly; **To a remote** saves the selected signal as its own file.
-- The existing `subghz_library` metadata engine is reused unchanged for names,
-  favorites and button associations, in `infrared/library.tsv`. Its internal
-  header remains `Aether SubGHz Library`; the index is separate from Sub-GHz's.
+- Names, favorites and button associations are stored by the shared
+  `subghz_library` metadata engine, in `infrared/library.tsv`. Its file header
+  is `Aether SubGHz Library`; the index is separate from Sub-GHz's.
 - Rename/remove operate on associations. Removing a button or remote preserves
-  the `.ir` files. Atomic index replacement and FAT backup recovery are the
-  existing metadata engine's behavior.
+  the `.ir` files. The metadata engine replaces the index atomically and
+  recovers it from its FAT backup.
 
 The parser validates each named block independently. A missing address/command
 cannot be borrowed from the next button. Unknown protocols, non-finite duty
@@ -118,10 +118,6 @@ checks closing with a queued burst of transmissions,
 audits touch/scroll/text geometry and checks every translation in all three UI
 font sizes. Only physical RMT is simulated, and no frame appears without a
 test injection.
-
-The general simulator smoke sweep reports 42 touch-size findings in Calculator
-and Settings plus one smoke failure. A clean snapshot of the preceding commit
-reproduces the same findings; the infrared workflow audit passes.
 
 AIR range, polarity on the fitted receiver, long AC frames, DMA reception,
 carrier accuracy and actual appliance response still require an AIR board.

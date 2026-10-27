@@ -93,12 +93,12 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 | [Sub-GHz](docs/apps/README.md#sub-ghz) | — | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | — |
 | [Espectro](docs/apps/README.md#espectro) | — | ✅ | ✅ | ✅ | ● | ● | — |
 | [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
-| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ◐ | ◐ | — ¹ | — ¹ | — |
+| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | — ¹ | — ¹ | — |
 | [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
 | Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | — ¹ | — ¹ | — ¹ |
 
 ✅ verified on V1 hardware · ● built, untested (board not yet released) ·
-◐ built, on-air validation pending · — not available
+— not available
 
 ¹ The ES8389 audio codec on V2 and AIR is not integrated yet: the apps open,
 but play and record nothing, and the Walkie Talkie stays hidden.

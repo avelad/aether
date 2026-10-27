@@ -10,10 +10,9 @@
  * FRAMING: COBS, then CRC16, delimited by a zero byte.
  *
  * SDIO is a packet channel and makes the framing redundant — COPROCESSOR §2
- * says so and keeps it anyway, because it stays diff-compatible with the
- * `esp32-p4` project this is ported from, and because a UART fallback exists in
- * ARCHITECTURE §2 if SDIO2 turns out not to be drivable beside the microSD.
- * A few bytes per frame is the whole cost of not having to choose yet.
+ * says so and keeps it anyway, because it stays compatible with the UART
+ * reference implementation this protocol follows, and because the same framing
+ * then works over a UART. A few bytes per frame is the whole cost.
  *
  * COBS (Consistent Overhead Byte Stuffing) removes every zero from the payload,
  * so a zero byte means "frame boundary" and nothing else. That is what lets a

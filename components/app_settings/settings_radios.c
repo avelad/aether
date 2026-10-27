@@ -200,10 +200,9 @@ static void duration_str(char *out, size_t cap, uint32_t secs)
 /* ==========================================================================
  * Joining a Wi-Fi network.
  *
- * Three screens and not one, in this order for a reason WIFI §3.1
- * spells out: joining STOPS REMOTE ID, the person cannot deduce that, and
- * asking for the password first means warning them after they have already
- * spent the effort of thumbing in twenty characters.
+ * One form whose shape follows the network's security (WIFI §3), then the
+ * join's progress by phase and its result (WIFI §3.2, §3.3). Remote ID and
+ * the station are exclusive at the toggle (WIFI §3.1), so nothing here warns.
  * ========================================================================== */
 
 static lv_obj_t *s_wj_body;     /* swapped between form, progress and result */

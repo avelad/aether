@@ -1,6 +1,6 @@
 # Build, flash and read the docs
 
-The npm entry points over the existing ESP-IDF tree:
+The npm entry points over the ESP-IDF tree:
 
 | | |
 |---|---|
@@ -23,10 +23,9 @@ are the names of the `sdkconfig` files, the build directories and the `board/`
 sources, and renaming them would be a repository-wide change with nothing to
 gain. The manifest carries a `label` so the two vocabularies meet in one place.
 
-Note the asymmetry that has to be lived with: the V1 identifier has no `_v1` in
-it. It predates there being a V2, it is baked into the build directory name, the
-sdkconfig filename and the ROADMAP, and renaming it now would rewrite more files
-than it would clarify. `t_display_p4` means V1.0 and nothing else.
+The V1 identifier has no `_v1` in it: `t_display_p4` means V1.0 and nothing
+else. It names the build directory, the sdkconfig file and the ROADMAP's rows,
+and renaming it would rewrite more files than it would clarify.
 
 ---
 
@@ -148,26 +147,22 @@ offers no way to move it: the component manager is invoked with
 
 The three P4 targets do not want the same components. `espressif/esp_codec_dev`
 is pulled in for V2 and the AIR and not for V1, so a run that builds V1 first
-prints, truthfully, that it is deleting it. (`lewisxhe/sensorlib` used to be in
-the same position; since driver `96bf067` V1 needs it too, for the QMI8658 /
-QMC6309 IMU variant.)
-
-and the V2 build that follows fetches them back. Normally that is fine — the
+prints, truthfully, that it is deleting it, and the V2 build that follows
+fetches it back. Normally that is fine — the
 re-fetch is served from the component manager's local cache, and both the V2 and
 AIR builds compile those sources afterwards.
 
-**Once, it was not fine.** A full `npm run build` failed in `t_display_p4_v2`
-at `ldgen`, well after configure, with
+**One known flake, observed once and not explained.** A full `npm run build`
+failed in `t_display_p4_v2` at `ldgen`, well after configure, with
 
 ```
 kconfigs.in:91: '.../managed_components/espressif__esp_codec_dev/Kconfig' not found
 ```
 
 even though the component had been fetched, listed in `-- Components:` and had
-its objects compiled earlier in the same build. The very next full run, on the
-same tree, completed all five images. So this is recorded as **observed and not
-explained**, not as fixed: the mechanism (a shared directory pruned and refilled
-between targets) is certain, the trigger is not.
+its objects compiled earlier in the same build. The next full run, on the same
+tree, completed all five images. The mechanism (a shared directory pruned and
+refilled between targets) is certain; the trigger is not.
 
 If it happens, `npm run build -- --purge-deps` is the deterministic route — every
 target then resolves from nothing instead of inheriting the previous one's
@@ -346,7 +341,7 @@ images are wrong for any given board and showing all four invites exactly the
 mistake the page exists to prevent.
 
 ```
-1. Your board      V1.0  |  AIR                        (kept in localStorage)
+1. Your board      V1.0  |  V2.0  |  AIR               (kept in localStorage)
 2. What to write   built here | from a URL | your own files       (§2.8)
                    Aether (ESP32-P4)  |  Co-processor (ESP32-C6 or -C5)
 3. Device          §2.6 — pick among everything plugged in
@@ -371,8 +366,8 @@ the combined update) and *co-processor only* on the co-processor card. Either is
 the application image alone, saved as the manifest's `ota.filename`
 (`aether-v1-<git>.bin`, `aether-coproc-c6-<git>.bin`). Copy it into `/update` on
 the card and open the **Updates** app, which identifies a file by its header,
-not its name ([UPDATES.md](apps/UPDATES.md)). A manifest collected before `ota`
-existed offers no download. The co-processor option also offers serial flashing,
+not its name ([UPDATES.md](apps/UPDATES.md)). A manifest without an `ota`
+field offers no download. The co-processor option also offers serial flashing,
 which needs a USB-TTL adapter. The procedure behind it (the P4 running
 `coproc/prepare_download`, BOOT held, RESET tapped) belongs in
 `coproc/README.md`, and the card links there instead of restating it.
@@ -409,8 +404,8 @@ download mode and reads the chip-magic register, returning `ESP32-P4`,
 - esptool-js picks the reset strategy itself: `esploader.js:514` selects
   `UsbJtagSerialReset` whenever the PID is `0x1001`. That is precisely the P4's
   own USB, and precisely the sequence that a hand-rolled DTR/RTS attempt gets
-  wrong — it is why the chip used to land in `boot:0x307 (DOWNLOAD)` while
-  reporting `rst:0x1 (POWERON)`.
+  wrong, landing the chip in `boot:0x307 (DOWNLOAD)` while reporting
+  `rst:0x1 (POWERON)`.
 - A probe ends with a hard reset, so a board that was running the app goes back
   to running the app.
 
@@ -431,15 +426,11 @@ The rows are labelled this way because WebSerial gives the page no port name to
 label them with. That is a fact about the API, not something the reader needs
 explained on screen, so it lives here and not in the interface.
 
-**Detection can correct the board choice — and since V2 it can only narrow it.**
-All three boards are ESP32-P4, so the app image cannot be told apart by probing
-and the step-1 selector is genuinely needed. The co-processor used to settle it:
-a probe that said `ESP32-C5` while V1.0 was selected meant the board was an AIR,
-and the page offered to switch.
-
-**That inference died with V2, silently, and the code now refuses to make it.**
-V2 and AIR both carry an ESP32-C5. Seeing a C5 narrows the board to one of two
-and names neither. So `boardMismatch()` returns what it actually knows:
+**Detection narrows the board choice; it cannot always make it.** All three
+boards are ESP32-P4, so the app image cannot be told apart by probing and the
+step-1 selector is needed. The co-processor narrows it: V1 carries a C6, V2 and
+the AIR a C5, so seeing a C5 narrows the board to one of two and names neither.
+`boardMismatch()` returns what it actually knows:
 
 | what is on the bus | what the page does |
 |---|---|
@@ -463,23 +454,22 @@ One `writeFlash` over the manifest's parts, per-part and overall progress, then 
 hard reset. esptool-js's own output goes to a monospace log panel, cleared at the
 start of each run. When something fails, that is the thing to paste.
 
-**115200 was a web policy, not the V1's flashing limit.** The web flasher now
-starts at **921600** for an ESP32-P4 image using a stub and USB bridge
-`1a86:55d3`. Failed connections fall back to 460800, then 115200, before any
+**On V1's USB bridge the web flasher runs at 921600.** It starts at **921600**
+for an ESP32-P4 image using a stub and USB bridge `1a86:55d3`. Failed connections fall back to 460800, then 115200, before any
 erase/write. Other chips, unidentified images, USB interfaces and ROM-only
 sessions retain 115200. A write failure is reported, never silently retried.
 
 `serial-session.js` starts the ROM handshake at the selected speed. In
 esptool-js 0.6.1, `main()` otherwise changes speed by closing and reopening
-WebSerial, which failed on the tested connection. Starting at the final speed
-avoided that failure. This is an observed workaround, not proof of a driver root
+WebSerial, which fails on the tested connection; starting at the final speed
+avoids that failure. This is an observed workaround, not proof of a driver root
 cause. The dependency is pinned because `romBaudrate` is an internal field.
 Python esptool changes the open port's speed in place. ESP-IDF 5.5.5's `idf.py`
 defaults to **460800** and accepts `-b`, `--baud` or `ESPBAUD`; its initial
 115200 handshake is separate from the transfer speed
 ([esptool basic options](https://docs.espressif.com/projects/esptool/en/release-v4/esp32/esptool/basic-options.html)).
 
-Writes now provide `calculateMD5Hash`, enabling the library's comparison with
+Writes provide `calculateMD5Hash`, enabling the library's comparison with
 the digest computed from device flash. The reset implementation asserts and
 releases RTS: upstream 0.6.1's `HardReset` only releases it. Connections close
 on success and failure, including each unsuccessful connection attempt.
@@ -510,17 +500,17 @@ V1, ESP32-P4 revision v1.0, 16 MiB flash, **USB-UART bridge `1a86:55d3`**, macOS
 These are measurements of this unit/host/cable, not guarantees for V2, AIR,
 C6/C5 or the P4's native USB-Serial/JTAG interface.
 
-| Mode / operation | Rates that passed (baud) | Failure / limit | Current choice |
+| Mode / operation | Rates that passed (baud) | Failure / limit | Choice |
 |---|---|---|---|
-| CLI + stub, write | 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000; 3/3 each | No failure through 3M; not a measured maximum | Explicit `-b 3000000` on this setup; IDF default remains 460800 |
+| CLI + stub, write | 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000; 3/3 each | No failure through 3M; not a measured maximum | `-b 3000000` on this setup; the IDF default is 460800 |
 | CLI + stub, read | 115200; 230400 (3/3 at both 64 and 256 KiB; 2/2 again 2026-10-01) | 460800, 921600, 2M, 3M: 0/3 at 64 KiB, invalid packet 0x00 (0/10 again 2026-10-01 at 460800, 921600 and 3M); 1.5M not tested | 230400 for tested block sizes; full-flash CLI backup at this rate untested |
 | Web + stub, direct ROM start, write | 115200, 230400, 460800, 921600 | 1.5M/3M stub upload failed; 2M connection failed | 921600 → 460800 → 115200 on connection failure |
 | Web + stub, direct ROM start, read | 115200, 230400, 460800, 921600; 921600 repeated 3/3 | Full 16 MiB production backup also passed digest verification | Same profile; restart failed reads at a lower rate |
-| Web, conventional 115200 start then speed change | 115200 | Higher-rate session failures on this setup | Replaced by direct start for the measured bridge |
-| Web ROM-only (including C5), other chips/interfaces | No new hardware measurements | No verified backup without stub | Conservative 115200; not a newly validated speed ceiling |
-| CLI ROM-only, other boards/interfaces | Not measured in this experiment | Cannot infer their limit from V1 UART results | Existing tool options; no new recommendation |
+| Web, conventional 115200 start then speed change | 115200 | Higher-rate session failures on this setup | Not used on the measured bridge |
+| Web ROM-only (including C5), other chips/interfaces | No new hardware measurements | No verified backup without stub | 115200; not a measured ceiling |
+| CLI ROM-only, other boards/interfaces | Not measured in this experiment | Cannot infer their limit from V1 UART results | Tool defaults |
 
-The tests backed up and independently digest-verified the existing 256 KiB at
+The tests backed up and independently digest-verified the 256 KiB already at
 `0x30000`, then rewrote exactly those bytes with flash parameters unchanged.
 No test patterns, partition changes or new firmware were installed. Every CLI
 write exited successfully and reported `Hash of data verified.` A final read's
@@ -569,8 +559,8 @@ Compressed, the flash's own erase and write dominate: 3000000 is ~13 % faster
 than 921600 here, not 3×. Through the web flasher's own session code at
 921600 the same set wrote and verified in **58 s**.
 
-The final integrated `connectSession` / `readVerified` code also passed three
-consecutive cycles at 921600: each rewrote the same 256 KiB uncompressed, then
+The `connectSession` / `readVerified` code passes three consecutive cycles at
+921600: each rewrote the same 256 KiB uncompressed, then
 compressed, and read/compared every byte with the original. All six writes passed
 device MD5 verification and all three reads passed both MD5 and byte comparison.
 This also checks that the trailing read digest is consumed and the port is reusable.
@@ -579,27 +569,26 @@ The production web backup downloaded exactly 16,777,216 bytes, MD5
 `30998c21c58517f62c6e3dfae7fc87c3`, SHA-256
 `73b9db0da61a1f0506f0557811d70a6bb40119daa6192d1325d4108a86303efb`.
 Its `0x30000..0x70000` bytes matched the independent pre-test reference.
-Its elapsed time was not retained then; re-measured 2026-10-01 through the
-same `connectSession` / `readVerified` code: **16 MiB in 209.6 s** at 921600
-(~80 KB/s), MD5 verified, and its `0x30000` region identical to a separate CLI
-read at 115200.
-The page was visually checked in Chrome against the scratch mockup; the firmware
-simulator does not render this web page.
+Through the same `connectSession` / `readVerified` code a full backup takes
+**16 MiB in 209.6 s** at 921600 (~80 KB/s, 2026-10-01), MD5 verified, and its
+`0x30000` region is identical to a separate CLI read at 115200.
+The page is checked visually in Chrome; the firmware simulator does not render
+it.
 
-**The reset fix, checked on the board (2026-10-01).** With one port held open
+**The reset, checked on the board (2026-10-01).** With one port held open
 across the reset and switched to 115200 to listen: upstream 0.6.1's `HardReset`
-(RTS released only) left the chip in the stub, silent for 15 s; the patched one
-gave `rst:0x1 (POWERON), boot:0x30f (SPI_FAST_FLASH_BOOT)` and the new app's
-banner. On this bridge **RTS asserted holds EN low**: anything that opens the
+(RTS released only) leaves the chip in the stub, silent for 15 s; the flasher's
+reset gives `rst:0x1 (POWERON), boot:0x30f (SPI_FAST_FLASH_BOOT)` and the new
+app's banner. On this bridge **RTS asserted holds EN low**: anything that opens the
 port and leaves RTS asserted keeps the board in reset, and releasing it boots.
-The fallback was forced as well: a first attempt at 3000000 or 1500000 (stub
-upload refused) or 2000000 (no connection) recovered at the next rate and read
-256 KiB with the same MD5 at 921600 and at 460800.
+The fallback is checked by forcing it: a first attempt at 3000000 or 1500000
+(stub upload refused) or 2000000 (no connection) recovers at the next rate and reads
+256 KiB with the same MD5 at 921600 and at 460800 (2026-10-01).
 
-#### When esptool stops reaching the bootloader (2026-10-01)
+#### When esptool stops reaching the bootloader
 
-Later the same day, with nothing changed in firmware, host or cable, the V1
-stopped entering download mode from esptool's default reset: "No serial data
+Observed on V1 (2026-10-01), with nothing changed in firmware, host or cable: the
+board stops entering download mode from esptool's default reset: "No serial data
 received" on every attempt, while the ROM banner showed the boot strap read
 differently from one reset to the next (`boot:0x30f`, `0x307`, `0x1b`, `0xb`).
 A full power cycle did not clear it. Holding IO0 low for **500 ms** after EN is
@@ -633,7 +622,7 @@ The benchmark's `seconds` is whole-process time, unlike esptool's logged transfe
 interval. `--write` restores at 115200 after a failed write and on interruption;
 retain the baseline file and inspect restoration logs if it fails. Close browser
 serial sessions and monitors before starting it. Hardware dumps stay outside Git.
-Final hardware outcomes are retained in `test/flasher/v1-measurements.json`.
+Hardware outcomes are kept in `test/flasher/v1-measurements.json`.
 Unit tests cover known-answer MD5 vectors, profile boundaries, connection fallback,
 reset sequencing, packet acknowledgements, truncated/corrupt reads and range guards.
 
