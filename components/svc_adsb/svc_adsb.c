@@ -120,6 +120,9 @@ bool svc_adsb_start(void)
     adsb_table_reset(s_table);
     memset(s_rate, 0, sizeof s_rate);
     s_frames = 0;
+    /* And what was still in the ring when the radio stopped: the receiver
+     * task has gone, so nothing writes it any more. */
+    __atomic_store_n(&s_tail, __atomic_load_n(&s_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
     s_known_n = s_known_next = 0;
     s_db_changed = true;                   /* a card may have come in since */
     __atomic_store_n(&s_tail, __atomic_load_n(&s_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
@@ -136,8 +139,11 @@ void svc_adsb_stop(void)
     s_wanted = false;
     board_lora_adsb_stop();
     /* Off means off: what was heard is not kept to be shown as current
-     * the next time somebody switches it on. */
+     * the next time somebody switches it on -- nor its rate, which read
+     * "11 a minute" over an empty list after a stop. */
     adsb_table_reset(s_table);
+    memset(s_rate, 0, sizeof s_rate);
+    s_frames = 0;
     LOGI("stopped");
 }
 
@@ -186,8 +192,8 @@ void svc_adsb_poll(uint32_t now)
     while (tail != head) {
         const ring_entry_t *e = &s_ring[tail % RING];
         adsb_msg_t m;
-        if (adsb_decode(&e->f, e->icao, &m)) {
-            if (s_wanted) adsb_table_ingest(s_table, &m, e->rssi_x2, t, ref, rlat, rlon);
+        if (s_wanted && adsb_decode(&e->f, e->icao, &m)) {
+            adsb_table_ingest(s_table, &m, e->rssi_x2, t, ref, rlat, rlon);
             s_frames++;
             if (s_rate[sec % 60] < UINT16_MAX) s_rate[sec % 60]++;
         }

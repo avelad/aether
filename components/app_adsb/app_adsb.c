@@ -144,9 +144,12 @@ static bool emergency_squawk(const char *sq)
 
 /* ------------------------------------------------------------------ state */
 
-static lv_obj_t *s_root, *s_header, *s_stats, *s_body, *s_list, *s_radar_box, *s_radar;
-static lv_obj_t *s_n_air, *s_n_pos, *s_n_rate, *s_inline;
-static lv_obj_t *s_state, *s_state_text, *s_state_btn, *s_state_btn_label, *s_state_short;
+static lv_obj_t *s_root, *s_header, *s_body, *s_list, *s_radar_box, *s_radar;
+/* ONE SHAPE, OFF AND ON, upright and on its side (the owner's rule,
+ * 2026-10-27): a header with the title and one chip that is Listen or Stop,
+ * the counters on one line, and a short note in the same place. Only the
+ * words change. */
+static lv_obj_t *s_inline, *s_note, *s_chip, *s_chip_label;
 static lv_obj_t *s_tab_list, *s_tab_radar, *s_tabs;
 static lv_obj_t *s_range_box, *s_radar_note, *s_empty;
 static lv_timer_t *s_tick;
@@ -579,23 +582,27 @@ static double sort_key(const adsb_aircraft_t *a, bool ref, double rlat, double r
     return 2e7 + (double)(now - a->last_ms);
 }
 
-static void empty_show(bool show)
+/* The list's empty state: what to do while off, what to expect while
+ * listening and nothing has come. 0 none, 1 off, 2 listening. */
+static int s_empty_kind;
+static void empty_show(int kind)
 {
-    if (show && !s_empty) {
-        s_empty = os_empty(s_list, T(T_EMPTY_TITLE), T(T_EMPTY_HINT));
-        lv_obj_set_style_pad_top(s_empty, 32, LV_PART_MAIN);
-        lv_obj_set_style_text_align(s_empty, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    } else if (!show && s_empty) {
-        lv_obj_delete(s_empty);
-        s_empty = NULL;
-    }
+    if (kind == s_empty_kind) return;
+    if (s_empty) { lv_obj_delete(s_empty); s_empty = NULL; }
+    s_empty_kind = kind;
+    if (!kind) return;
+    s_empty = kind == 1 ? os_empty(s_list, T(T_EMPTY_OFF), NULL)
+                        : os_empty(s_list, T(T_EMPTY_TITLE), T(T_EMPTY_HINT));
+    lv_obj_set_style_pad_top(s_empty, 32, LV_PART_MAIN);
+    lv_obj_set_style_text_align(s_empty, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 }
 
 static void sync_list(bool ref, double rlat, double rlon, uint32_t now)
 {
     const adsb_table_t *t = svc_adsb_table();
     const size_t n = t ? t->n : 0;
-    empty_show(svc_adsb_state() == SVC_ADSB_LISTENING && n == 0);
+    empty_show(svc_adsb_state() == SVC_ADSB_OFF ? 1 :
+               svc_adsb_state() == SVC_ADSB_LISTENING && n == 0 ? 2 : 0);
     for (size_t i = 0; i < ADSB_MAX; i++) s_rows[i].live = false;
 
     /* Order first, so the rows can be moved into it. */
@@ -817,44 +824,26 @@ static void refresh(void)
     svc_adsb_stats_t stats;
     svc_adsb_stats(&stats);
     char buf[160];
-    if (s_inline) {
-        /* On its side the counters are one line in the header: the height is
-         * the radar's. */
-        snprintf(buf, sizeof buf, "%s %u \xC2\xB7 %s %u \xC2\xB7 %s %lu", T(T_AIRCRAFT),
-                 (unsigned)total, T(T_WITH_POS), (unsigned)located, T(T_FRAMES_MIN),
-                 (unsigned long)stats.frames_min);
-        set_text(s_inline, buf);
-    } else {
-        snprintf(buf, sizeof buf, "%u", (unsigned)total);
-        set_text(s_n_air, buf);
-        snprintf(buf, sizeof buf, "%u", (unsigned)located);
-        set_text(s_n_pos, buf);
-        snprintf(buf, sizeof buf, "%lu", (unsigned long)stats.frames_min);
-        set_text(s_n_rate, buf);
-    }
+    snprintf(buf, sizeof buf, "%s %u \xC2\xB7 %s %u \xC2\xB7 %s %lu", T(T_AIRCRAFT),
+             (unsigned)total, T(T_WITH_POS), (unsigned)located, T(T_FRAMES_MIN),
+             (unsigned long)stats.frames_min);
+    set_text(s_inline, buf);
 
-    /* The banner says what the receiver is doing and offers the one thing
-     * that can change it. */
+    /* The chip says what tapping it does; the note, what that costs. The
+     * note is about Meshtastic, so it is there only while Meshtastic is on --
+     * or when the receiver could not have the radio at all. */
     const bool on = st != SVC_ADSB_OFF;
-    set_text(s_state_btn_label, T(on ? T_STOP : T_START));
-    lv_obj_set_style_bg_color(s_state_btn, lv_color_hex(on ? 0x30363d : C_ACCENT), LV_PART_MAIN);
-    const char *msg  = st == SVC_ADSB_OFF  ? T(T_OFF_HINT)
-                    : st == SVC_ADSB_BUSY ? T(T_BUSY)
-                    : os_radio_on(OS_RADIO_MESH) ? T(T_MESH_PAUSED) : "";
-    /* ON ITS SIDE, WHILE LISTENING, THE NOTE IS TWO WORDS IN THE HEADER.
-     * Height is what landscape lacks, and a full line of "Meshtastic is
-     * paused..." took it from the radar for as long as the receiver ran. The
-     * sentences that matter before you tap (off, busy) keep their line. */
-    const bool compact = s_wide && st == SVC_ADSB_LISTENING;
-    if (s_state_short) {
-        lv_obj_set_hidden(s_state_short, !(compact && msg[0]));
-        msg = compact ? "" : msg;
-    }
-    set_text(s_state_text, msg);
-    lv_obj_set_hidden(s_state_text, msg[0] == '\0');
-    if (s_wide) lv_obj_set_hidden(s_state, msg[0] == '\0');
-    lv_obj_set_style_text_color(s_state_text, lv_color_hex(st == SVC_ADSB_LISTENING ? C_AMBER :
-                                                           st == SVC_ADSB_BUSY ? C_RED : C_DIM),
+    set_text(s_chip_label, T(on ? T_STOP : T_START));
+    lv_obj_set_style_bg_color(s_chip, lv_color_hex(on ? 0x30363d : C_ACCENT), LV_PART_MAIN);
+    const bool mesh = os_radio_on(OS_RADIO_MESH);
+    const char *note = st == SVC_ADSB_BUSY ? T(T_NOTE_BUSY)
+                     : !mesh               ? ""
+                     : on                  ? T(T_MESH_PAUSED_SHORT)
+                     : s_wide              ? T(T_NOTE_OFF_SHORT)
+                                           : T(T_NOTE_OFF);
+    set_text(s_note, note);
+    lv_obj_set_hidden(s_note, note[0] == '\0');
+    lv_obj_set_style_text_color(s_note, lv_color_hex(st == SVC_ADSB_BUSY ? C_RED : on ? C_AMBER : C_DIM),
                                 LV_PART_MAIN);
 
     sync_list(ref, rlat, rlon, now);
@@ -869,28 +858,6 @@ static void refresh(void)
 static void tick_cb(lv_timer_t *t) { (void)t; refresh(); }
 
 /* ----------------------------------------------------------------- build */
-
-static lv_obj_t *stat_box(lv_obj_t *parent, int caption)
-{
-    lv_obj_t *s = lv_obj_create(parent);
-    lv_obj_set_size(s, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(s, 1);
-    lv_obj_set_style_bg_color(s, lv_color_hex(0x161e28), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s, 4, LV_PART_MAIN);
-    lv_obj_set_flex_flow(s, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(s, false);
-    lv_obj_set_clickable(s, false);
-    lv_obj_t *c = text(s, &aether_font_20, 0x94a5b8);
-    lv_label_set_text(c, T(caption));
-    lv_obj_set_width(c, LV_PCT(100));
-    lv_label_set_long_mode(c, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_t *v = text(s, &aether_font_32, C_TEXT);
-    lv_label_set_text(v, "0");
-    return v;
-}
 
 static void build_radar(lv_obj_t *parent)
 {
@@ -954,50 +921,43 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_row(s_header, 12, LV_PART_MAIN);
     lv_obj_t *title = text(s_header, &aether_font_32, C_TEXT);
     lv_label_set_text(title, T(T_NAME));
-    if (s_wide) {
-        s_inline = text(s_header, &aether_font_20, C_DIM);
-        lv_label_set_text(s_inline, "");
-    }
+    /* On its side the counters and the note share the header row; upright
+     * they are the two lines under it. Same widgets, same words. */
+    lv_obj_t *line_parent = s_wide ? s_header : root;
+    s_inline = text(s_wide ? s_header : root, &aether_font_20, C_DIM);
+    lv_label_set_text(s_inline, "");
     lv_obj_t *grow = plain(s_header);
     lv_obj_set_size(grow, 0, 1);
     lv_obj_set_flex_grow(grow, 1);
-
-    /* The receiver: the button that switches it, and what it is doing. On its
-     * side the button joins the header as a chip and the note is one line. */
     if (s_wide) {
-        s_state_short = text(s_header, &aether_font_20, C_AMBER);
-        lv_label_set_text(s_state_short, T(T_MESH_PAUSED_SHORT));
-        lv_obj_set_hidden(s_state_short, true);
-        s_state_btn = chip(s_header, "", start_cb, NULL);
-        s_state_btn_label = lv_obj_get_child(s_state_btn, 0);
-        s_state = plain(root);
-        lv_obj_set_size(s_state, LV_PCT(100), LV_SIZE_CONTENT);
-    } else {
-        s_state = plain(root);
-        lv_obj_set_size(s_state, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(s_state, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(s_state, 12, LV_PART_MAIN);
-        s_state_btn = lv_button_create(s_state);
-        lv_obj_set_size(s_state_btn, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_add_event_cb(s_state_btn, start_cb, LV_EVENT_CLICKED, NULL);
-        s_state_btn_label = lv_label_create(s_state_btn);
-        lv_label_set_text(s_state_btn_label, "");
-        lv_obj_center(s_state_btn_label);
+        s_note = text(line_parent, &aether_font_20, C_DIM);
+        lv_label_set_text(s_note, "");
     }
-    s_state_text = text(s_state, &aether_font_20, C_DIM);
-    lv_obj_set_width(s_state_text, LV_PCT(100));
-    lv_label_set_long_mode(s_state_text, LV_LABEL_LONG_MODE_WRAP);
-    lv_label_set_text(s_state_text, "");
-
-    /* Counters, upright. */
+    s_chip = chip(s_header, "", start_cb, NULL);
+    s_chip_label = lv_obj_get_child(s_chip, 0);
+    if (s_wide) {
+        /* ONE ROW, NEVER TWO: German pushed the chip onto a second line,
+         * which is the very change of shape this layout exists to avoid. The
+         * counters give way instead, cut with an ellipsis; the chip and the
+         * note keep their size. */
+        lv_obj_set_flex_flow(s_header, LV_FLEX_FLOW_ROW);
+        lv_obj_delete(grow);
+        lv_obj_set_width(s_inline, 0);
+        lv_obj_set_flex_grow(s_inline, 1);
+        lv_label_set_long_mode(s_inline, LV_LABEL_LONG_MODE_DOTS);
+        /* One line high, or "dots" wraps instead of cutting. */
+        lv_obj_set_height(s_inline, lv_font_get_line_height(&aether_font_20));
+    }
     if (!s_wide) {
-        s_stats = plain(root);
-        lv_obj_set_size(s_stats, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(s_stats, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(s_stats, 16, LV_PART_MAIN);
-        s_n_air = stat_box(s_stats, T_AIRCRAFT);
-        s_n_pos = stat_box(s_stats, T_WITH_POS);
-        s_n_rate = stat_box(s_stats, T_FRAMES_MIN);
+        lv_obj_set_width(s_inline, LV_PCT(100));
+        lv_label_set_long_mode(s_inline, LV_LABEL_LONG_MODE_WRAP);
+        s_note = text(root, &aether_font_20, C_DIM);
+        lv_obj_set_width(s_note, LV_PCT(100));
+        lv_label_set_long_mode(s_note, LV_LABEL_LONG_MODE_WRAP);
+        lv_label_set_text(s_note, "");
+        /* The header row's own children come first; the two lines follow it. */
+        lv_obj_move_to_index(s_inline, lv_obj_get_index(s_header) + 1);
+        lv_obj_move_to_index(s_note, lv_obj_get_index(s_header) + 2);
     }
 
     /* List and radar: tabs upright, side by side on its side. */
@@ -1041,6 +1001,7 @@ static void build_face(lv_obj_t *root)
 
     memset(s_rows, 0, sizeof s_rows);
     s_empty = NULL;
+    s_empty_kind = 0;
     refresh();
 }
 
@@ -1051,7 +1012,7 @@ static void on_resize(lv_event_t *e)
     if (wide == s_wide || !s_root) return;
     lv_obj_clean(s_root);
     s_tabs = s_tab_list = s_tab_radar = NULL;
-    s_n_air = s_n_pos = s_n_rate = s_inline = s_stats = s_state_short = NULL;
+    s_inline = s_note = s_chip = s_chip_label = NULL;
     build_face(s_root);
 }
 
@@ -1074,11 +1035,11 @@ static void on_destroy(void)
     if (s_gnss_held) { svc_gnss_release(); s_gnss_held = false; }
     detail_destroy();
     memset(s_rows, 0, sizeof s_rows);
-    s_root = s_header = s_stats = s_body = s_list = s_radar_box = s_radar = NULL;
-    s_n_air = s_n_pos = s_n_rate = s_inline = NULL;
-    s_state = s_state_text = s_state_btn = s_state_btn_label = s_state_short = NULL;
+    s_root = s_header = s_body = s_list = s_radar_box = s_radar = NULL;
+    s_inline = s_note = s_chip = s_chip_label = NULL;
     s_tabs = s_tab_list = s_tab_radar = NULL;
     s_range_box = s_radar_note = s_empty = NULL;
+    s_empty_kind = 0;
 }
 
 static void on_resume(void) { refresh(); }
