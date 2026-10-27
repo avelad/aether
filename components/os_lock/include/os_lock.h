@@ -1,9 +1,9 @@
 /*
  * os_lock — the lock screen. ALWAYS there; what is optional is the PIN.
  *
- * It used to be switchable off entirely, which made "is the screen locked" a
- * question with three answers instead of two and left every caller to handle a
- * device that simply never locks. A screen that wakes straight into whatever
+ * Making it switchable off would turn "is the screen locked" into a question
+ * with three answers instead of two and leave every caller to handle a device
+ * that simply never locks. A screen that wakes straight into whatever
  * app was open is also the wrong default for something carried in a pocket.
  *
  * Waking always shows the information screen. Swipe up to get in: a configured

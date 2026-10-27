@@ -205,7 +205,7 @@ static void task(void *arg)
                 s_have = true;
                 xSemaphoreGive(s_lock);
                 st.cal_save_failed = !save(&p);
-                /* The yaw it had was set by the old correction. */
+                /* The yaw it had was set by the previous correction. */
                 mag_fusion_reset(&fusion);
                 collecting = false;
                 st.cal = MOTION_CAL_DONE;

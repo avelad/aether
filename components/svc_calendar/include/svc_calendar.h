@@ -78,10 +78,10 @@ bool svc_calendar_unreadable(void);
  * back to the front is "is what I drew still true", and comparing two integers
  * answers it.
  *
- * The calendar rebuilt itself on every resume for want of this, and its year
+ * Without it the calendar would rebuild itself on every resume, and its year
  * view is over four hundred objects and twelve grid layouts -- a third of a
- * second of frozen interface each time a detail screen closed over it, whether
- * or not anything had been touched. */
+ * second of frozen interface each time a detail screen closes over it, whether
+ * or not anything has been touched. */
 uint32_t svc_calendar_revision(void);
 
 /* --- what is on a day ---

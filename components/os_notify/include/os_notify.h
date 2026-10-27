@@ -128,8 +128,8 @@ void os_notify_close_shade(void);
 /* Rebuild the shade at the current display size, if it is open.
  *
  * The shade is built when it is opened and never re-laid-out, so rotating the
- * device with the control centre showing left it in the old orientation's
- * geometry. os_core calls this from its rotation reflow. */
+ * device with the control centre showing would leave it in the previous
+ * orientation's geometry. os_core calls this from its rotation reflow. */
 void os_notify_reflow_shade(void);
 
 /* --- banner ----------------------------------------------------------------
@@ -146,8 +146,8 @@ void os_notify_set_banner_seconds(int s);   /* persisted */
 
 /* ---- reading what is stored, for a screen that is not the shade ----
  *
- * The lock screen needs the notifications themselves, and until now the only
- * thing anybody outside this component could ask was how many were unread.
+ * The lock screen needs the notifications themselves, not only how many are
+ * unread.
  *
  * WHAT A LOCKED DEVICE MAY SHOW IS NOT DECIDED HERE. This hands over title and
  * body; whether a stranger gets to read the body is the lock screen's

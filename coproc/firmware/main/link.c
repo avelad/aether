@@ -24,7 +24,7 @@ static const char *TAG = "link";
  * sightings and replies; carrying the P4's network it was a wall. A TCP window
  * arrives off the air in bursts, and on_rx() in sta.c runs on the Wi-Fi task
  * and blocks while this queue is full -- so a shallow queue stalls the radio's
- * own receive path behind the host's next read. MEASURED on V1, 2026-10-02,
+ * own receive path behind the host's next read. MEASURED on V1,
  * 16 MB over HTTP from the LAN, everything else as shipped with this change:
  *
  *     8 / 8      1416, 683 KB/s -- on_rx waited on the queue 6726 times
@@ -202,14 +202,13 @@ bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait
          * of thousands beats a stall.
          *
          * A caller that passes a timeout waits ON THE DRIVER instead, and that
-         * distinction turned out to matter more than it looks. The first
-         * version of link_flood() polled this and slept a tick when refused,
-         * and MEASURED that capped the whole link at 1134 frames in 2000 ms:
-         * one FreeRTOS tick is 1 ms, the host drains a batch in far less, and
-         * the sender spent nearly all of the window asleep. It also meant the
-         * host never found more than about a frame and a half waiting, so the
-         * batching this transport was rebuilt around never happened -- 2301
-         * bytes per read against a design figure of 8192.
+         * distinction matters more than it looks. Polling this and sleeping a
+         * tick when refused MEASURED a cap of 1134 frames in 2000 ms on the
+         * whole link: one FreeRTOS tick is 1 ms, the host drains a batch in far
+         * less, and the sender spends nearly all of the window asleep. The host
+         * then never finds more than about a frame and a half waiting, so the
+         * batching this transport is built around never happens -- 2301 bytes
+         * per read against a design figure of 8192.
          *
          * Blocking here hands the slot back the instant the transfer completes,
          * with no polling interval anywhere in the path. */

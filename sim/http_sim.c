@@ -1,10 +1,8 @@
 /*
  * esp_http_client for the simulator, over libcurl.
  *
- * The tile fetcher used to compile against a header of empty inlines and never
- * run, because svc_net said there was no network. Now that there is one, the
- * online path is reachable — and a path that has never executed is a path
- * nobody has checked. This is the smallest thing that makes it execute for
+ * A path that has never executed is a path nobody has checked, so the online
+ * tile fetcher runs here for real. This is the smallest thing that makes it execute for
  * real: same calls, same order, same meanings.
  *
  * The whole body is fetched on open() and read() serves it from memory. The
@@ -16,7 +14,7 @@
  *
  * WHAT THIS DOES NOT REPRODUCE: the device's TLS, its certificate bundle, its
  * timeouts under a flaky RMII link, or its memory pressure. Anything that
- * turns on those is still a hardware claim. See sim/README.md.
+ * turns on those is a hardware claim. See sim/README.md.
  */
 #include <stdlib.h>
 #include <string.h>

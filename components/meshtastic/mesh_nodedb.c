@@ -132,8 +132,8 @@ mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
      * Above: hop counts are three bits on the wire, so anything past 7 is a
      * caller's arithmetic gone wrong rather than a distant node. Clamping it is
      * not tidiness -- a bare (int8_t) cast turns 200 into -56, which would then
-     * read as "unknown" and hide the bug. A negative control found that the
-     * lower guard alone was a no-op, since (int8_t)(-1) is already -1. */
+     * read as "unknown" and hide the bug. The lower guard alone is a no-op,
+     * since (int8_t)(-1) is already -1. */
     n->hops = (hops < 0) ? -1 : (int8_t)((hops > MESH_HOP_MAX) ? MESH_HOP_MAX : hops);
 
     move_to_place((int)(n - s_nodes));

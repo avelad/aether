@@ -18,8 +18,8 @@
 ##
 ## FIVE submodules, not three. The driver's three `path:` siblings are the
 ## obvious ones, but `cpp_bus_driver` needs vendoring too: the driver moves in
-## lockstep with unreleased `cpp_bus_driver` commits (acf1ba2 beside driver
-## b1e4cea, the pair LILYGO's own lilygobox-espidf pins), so `override_path`
+## lockstep with unreleased `cpp_bus_driver` revisions (the pair LILYGO's own
+## lilygobox-espidf pins; see docs/HARDWARE.md §7), so `override_path`
 ## redirects that registry name at the submodule.
 ##
 ## The siblings carry `matches:` so a build does not drag in a stack its board
@@ -50,7 +50,7 @@ dependencies:
       - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4} == True"
       - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR} == True"
 
-  ## V2 carries the AIR's BHI260AP since driver 8ce6b4d (2026-09-16).
+  ## V2 carries the AIR's BHI260AP too.
   bhi2xy_sensorapi_cpp_bus_driver:
     path: "../libraries/bhi2xy_sensorapi_cpp_bus_driver"
     matches:

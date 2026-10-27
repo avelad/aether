@@ -3,13 +3,12 @@
  * magnetometer: a quaternion that the gyro turns, that gravity holds level,
  * and that the field holds to north.
  *
- * LILYGO's filter, from their official firmware (lilygobox-espidf 5db8622,
- * compass_fusion.cpp), ported to C with the same gains. It replaces
- * mag_heading.c, which computed the bearing afresh from each accelerometer and
- * magnetometer sample. That was correct at rest and nowhere else: a step, a
- * turn of the wrist, anything that is not gravity, lands in the accelerometer
- * and tips the computed horizontal plane with it, and the old answer was to
- * smooth the result until it lagged. Here the gyro carries the attitude
+ * LILYGO's filter, from their official firmware (lilygobox-espidf,
+ * compass_fusion.cpp), ported to C with the same gains. A bearing computed
+ * afresh from each accelerometer and magnetometer sample is correct at rest and
+ * nowhere else: a step, a turn of the wrist, anything that is not gravity,
+ * lands in the accelerometer and tips the computed horizontal plane with it,
+ * and smoothing that only makes it lag. Here the gyro carries the attitude
  * through the shake and the slow references correct it afterwards:
  *
  *   - GRAVITY pulls the tilt back at 2.5 rad/s per unit of error, scaled down

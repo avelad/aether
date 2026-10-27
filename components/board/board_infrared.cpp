@@ -1,5 +1,5 @@
 /* RMT pin, polarity, clock and carrier configuration follow LILYGO's complete
- * t_display_p4_air/infrared.cpp at c16d7df9a0303a2e90e39d24fdf6255c5109f680.
+ * lilygobox-espidf t_display_p4_air/infrared.cpp.
  * The demodulator supplies an active-low envelope; TX is active-high.
  * Only the service worker owns these channels. ISR publishes completion only. */
 #include "board_infrared.h"

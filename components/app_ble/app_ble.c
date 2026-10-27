@@ -224,10 +224,8 @@ static void sheet_cancel(lv_event_t *ev)
     sheet_close();
 }
 
-/* Both sheets are os_modal SHEETs now. What used to be forty lines of backdrop,
- * card, radius and font here is one call — and the differences that were never
- * decisions (this one 92 % wide with a 60 % scrim, the sort sheet the same by
- * copy-paste, the Settings PIN box neither) are gone with them. */
+/* Both sheets are os_modal SHEETs: backdrop, card, radius and font are one
+ * call, and identical to every other sheet in the OS. */
 static lv_obj_t *sheet_shell(const char *heading)
 {
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);

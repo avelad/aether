@@ -56,8 +56,8 @@ static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
 static uint8_t s_mode = RID_LINK_MODE_RID_SCAN;
 static bool    s_mode_set;
 
-/* Which ears the P4 asked for. Both until it says otherwise, because a P4 too
- * old to send the byte wants what this firmware used to do. */
+/* Which ears the P4 asked for. Both until it says otherwise, because a P4 that
+ * does not send the byte expects both. */
 static uint8_t s_want = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
 
 /* ---------------------------------------------------- one radio, two ears
@@ -144,11 +144,10 @@ static void set_mode(uint8_t mode, uint8_t want)
          * Only the ears the P4 asked for. An unwanted one is stopped rather
          * than left in the rotation costing the other four seconds in ten.
          *
-         * NEITHER EAR CANCELS THE OTHER. This used to `return` when BLE failed
-         * to start, two lines under a comment promising the opposite -- so one
-         * bad start left the Wi-Fi half off AND the mode unrecorded, which
-         * made the next MODE_SET for the same mode a no-op. Half an ear is
-         * better than none, and STATUS says which half. */
+         * NEITHER EAR CANCELS THE OTHER. A `return` when BLE fails to start
+         * would leave the Wi-Fi half off AND the mode unrecorded, making the
+         * next MODE_SET for the same mode a no-op. Half an ear is better than
+         * none, and STATUS says which half. */
         if (want & RID_LINK_RADIO_BLE) {
             if (!sniff_start()) ESP_LOGE(TAG, "the BLE radio would not start");
         } else {
@@ -186,8 +185,7 @@ static void set_mode(uint8_t mode, uint8_t want)
          * survey hops channels and the association needs to stay on one, so
          * the Wi-Fi sniffer stops here and there is no way around that.
          *
-         * BLE is a different story and this used to stop it too, on the theory
-         * that one radio does one job. It is one radio, but not one job:
+         * BLE is a different story. It is one radio, but not one job:
          * CONFIG_ESP_COEX_SW_COEXIST_ENABLE puts a scheduler between the two
          * stacks and they take the antenna in turns, which is exactly what
          * radios_tick() already does by hand for the two sniffers -- only in

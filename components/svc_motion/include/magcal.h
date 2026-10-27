@@ -6,20 +6,20 @@
  * the arithmetic runs on a host and the tests in test/host/test_magcal.c decide
  * it rather than a desk.
  *
- * THE METHOD IS LILYGO'S, from their official firmware (lilygobox-espidf
- * 5db8622, compass_session.cpp), ported to C with the same constants. It
- * replaces a sphere fit that had two faults the official one does not:
+ * THE METHOD IS LILYGO'S, from their official firmware (lilygobox-espidf,
+ * compass_session.cpp), ported to C with the same constants. Two properties a
+ * plain sphere fit lacks:
  *
- *   - It asked for a turn, not a tumble. A device turned flat traces a CIRCLE,
- *     on which the vertical centre and the radius trade off freely, so the
- *     vertical offset came out wherever the arithmetic liked -- harmless while
- *     the device is flat, and wrong by exactly that much the moment it tilts.
- *     This one refuses until the directions it has seen span three dimensions
- *     (the covariance determinant below).
+ *   - A tumble, not a turn. A device turned flat traces a CIRCLE, on which the
+ *     vertical centre and the radius trade off freely, so the vertical offset
+ *     would come out wherever the arithmetic liked -- harmless while the device
+ *     is flat, and wrong by exactly that much the moment it tilts. This refuses
+ *     until the directions it has seen span three dimensions (the covariance
+ *     determinant below).
  *
- *   - One scale for all three axes. With the samples guaranteed to cover the
- *     sphere, a per-axis scale is safe to fit, and it takes out the squash a
- *     nearby steel part puts on one axis.
+ *   - A scale per axis. With the samples guaranteed to cover the sphere, a
+ *     per-axis scale is safe to fit, and it takes out the squash a nearby steel
+ *     part puts on one axis.
  *
  * What it still does not model is a ROTATED ellipsoid (the off-diagonal soft
  * iron). The official code stops there too.
@@ -38,7 +38,7 @@
 /* A sample is kept only this long after the last one... */
 #define MAGCAL_SAMPLE_MS     50
 /* ...and only if the field moved this far since (uT). A device lying still
- * therefore fills nothing, which is the check the old bar lacked. */
+ * therefore fills nothing. */
 #define MAGCAL_MIN_CHANGE_UT 2.0f
 /* How often the caller should run magcal_check(). */
 #define MAGCAL_CHECK_MS      250

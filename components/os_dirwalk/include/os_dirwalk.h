@@ -67,9 +67,9 @@ typedef struct {
  * case-insensitively, so "abba" and "ABBA" land together rather than in two
  * blocks either side of the lowercase letters.
  *
- * It used to be "whatever order the filesystem gives", which on FAT is creation
- * order: an album copied to the card listed as 04, 05, 02, 12, 07 in all three
- * browsers. Sorting has to happen here rather than in each app, because it is
+ * "Whatever order the filesystem gives" is, on FAT, creation order: an album
+ * copied to the card would list as 04, 05, 02, 12, 07 in all three browsers.
+ * Sorting has to happen here rather than in each app, because it is
  * the only place that sees every entry. */
 typedef void (*os_dir_cb)(const os_dir_entry_t *e, void *user);
 

@@ -161,9 +161,8 @@ void mesh_pkc_nonce(uint32_t from_node, uint64_t packet_id, uint32_t extra,
     memset(buf, 0, sizeof buf);
 
     for (int i = 0; i < 8; i++) buf[i] = (uint8_t)(packet_id >> (8 * i));
-    /* Offset 8, and INSIDE the thirteen bytes the cipher is handed. This was
-     * documented as unreachable when the nonce was believed to be eight long;
-     * it is not, and leaving it out of the cipher was why nothing decoded. */
+    /* Offset 8, and INSIDE the thirteen bytes the cipher is handed: the nonce
+     * is not eight long, and leaving this out of the cipher decodes nothing. */
     for (int i = 0; i < 4; i++) buf[8 + i] = (uint8_t)(from_node >> (8 * i));
     /* Offset 4, ON TOP of the packet id's high half, and only when non-zero.
      * That is the part nobody would guess. */

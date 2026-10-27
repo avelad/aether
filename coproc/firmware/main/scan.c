@@ -233,9 +233,8 @@ bool sniff_start(void)
      *
      * nimble_port_init() calls esp_bt_controller_init(), which answers
      * ESP_ERR_INVALID_STATE on a controller that is already up -- so every
-     * start after the first failed, and took the rest of the mode with it:
-     * set_mode() gave up before it reached Wi-Fi and never recorded the mode
-     * it had been asked for. Stopping cancels the scan and leaves the host
+     * start after the first would fail and take the rest of the mode with it.
+     * Stopping cancels the scan and leaves the host
      * task and the controller exactly where they were, so starting again is
      * one call to the discovery it cancelled. */
     if (s_port_up) {

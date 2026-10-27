@@ -6,10 +6,9 @@
  * is compiled for them (CMakeLists.txt); the simulator builds it and shows it
  * only for V1.
  *
- * It used to sit inside Meshtastic, which made sense while Meshtastic was the
- * only thing on that radio. On the LR2021 SKU ADS-B, Espectro, Sub-GHz and the
- * Walkie use the same antenna, so the choice lives on its own and Meshtastic
- * links here.
+ * On the LR2021 SKU ADS-B, Espectro, Sub-GHz and the Walkie use the same
+ * antenna as Meshtastic, so the choice lives on its own and Meshtastic links
+ * here.
  *
  * External stays a session choice: board_lora_set_antenna() is not persisted
  * and every boot lands on the internal antenna.

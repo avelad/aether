@@ -8,15 +8,13 @@
 # selected on the next boot using `otadata`. Both slots must remain the same
 # size or an update could fit in one but not the other.
 #
-# The largest current image is close to 5 MiB, so each slot now has 6 MiB.
-# The extra 2 MiB compared with the previous layout comes from `storage`.
+# The largest image is close to 5 MiB, so each slot has 6 MiB.
 #
-# `storage` MOVES from 0xA30000 (0x5D0000 bytes) to 0xC30000 (0x3D0000 bytes).
-# Existing LittleFS data must be backed up and restored when flashing this new
-# partition table. Reflashing only the app image does not apply this layout.
+# `storage` is at 0xC30000 (0x3D0000 bytes). Flashing a different partition
+# table needs its LittleFS data backed up and restored; reflashing only the app
+# image does not change the layout.
 #
-# `storage` is LittleFS, not the SPIFFS this line named for its first two years.
-# SPIFFS corrupts if power is lost mid-write, has no real directories, and mounts
+# `storage` is LittleFS, not SPIFFS. SPIFFS corrupts if power is lost mid-write, has no real directories, and mounts
 # more slowly as files accumulate. This is a battery device with no graceful
 # shutdown, so a store that cannot survive a power cut is the wrong foundation.
 # LittleFS is power-fail-safe by design.
@@ -25,7 +23,7 @@
 # Meshtastic channel/region config and NodeDB (§9).
 #
 # App partitions must start on a 64 KB boundary. otadata sits in the gap after
-# phy_init that alignment was wasting anyway, so the split cost no usable space:
+# phy_init that alignment would waste anyway, so it costs no usable space:
 # 0x2C000..0x30000 (16 KB) is the only padding, and the table still ends exactly
 # at 0x1000000.
 #

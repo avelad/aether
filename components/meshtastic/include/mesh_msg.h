@@ -48,7 +48,7 @@ extern "C" {
  * so the default channel hashes "LongFast", not "". Set `preset_name` to the
  * preset in use and mesh_channel_prepare() applies the same rule.
  *
- * This was got wrong once and is worth spelling out: hashing the empty string
+ * This is worth spelling out: hashing the empty string
  * produces a channel byte no real node ever sends, so every default-channel
  * message from every other node is skipped as a hash miss, and the radio looks
  * broken rather than misconfigured.

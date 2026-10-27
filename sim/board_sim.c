@@ -13,13 +13,13 @@
  *     on macOS — SDL2 has no video capture;
  *   - Wi-Fi and Bluetooth are the host's radios, through sim/bridge.
  *
- * What is still invented, and says so:
+ * What is invented, and says so:
  *   - GNSS replays a canned NMEA capture, so GPS Info and Maps have a fix;
  *   - the battery reports a plausible, slowly-draining charge;
  *   - haptics do nothing at all.
  *
- * Every one of the real ones degrades to the old behaviour when the host has
- * no such device — or, for the camera, when macOS will not grant access.
+ * Every one of the real ones degrades to a fake when the host has no such
+ * device — or, for the camera, when macOS will not grant access.
  */
 #include <sys/stat.h>
 #include <stdlib.h>
@@ -78,9 +78,8 @@ typedef struct {
 
 /* --- which panel this run is ------------------------------------------
  *
- * This was hardwired to 540x1168, which is only one of the two panels the
- * board ships with. The other is 5 % larger in both axes, and 5 % is exactly
- * the margin a fixed pixel offset eats: pinned to the small one, the simulator
+ * The board ships with two panels: 540x1168, and one 5 % larger in both axes
+ * -- and 5 % is exactly the margin a fixed pixel offset eats: pinned to the small one, the simulator
  * cannot show a layout leaving a band of dead screen on the big one; pinned to
  * the big one, it cannot show one overflowing the small one. Both failures are
  * silent, so neither panel can be the only one anybody ever looks at.
@@ -478,16 +477,16 @@ bool board_jpeg_encode_rgb565(const void *px, uint32_t w, uint32_t h,
 
 /* No hardware decoder here, so map tiles and JPEG photos will not draw. Said
  * plainly rather than faked: a grey tile is a truthful simulator. */
-/* The one fake that used to make a whole app untestable: with this returning
- * false, Maps could draw nothing but the built-in tile, so panning, the LRU and
- * every tile on the card went unexercised on the host.
+/* A real decoder, because with this returning false Maps could draw nothing
+ * but the built-in tile, and panning, the LRU and every tile on the card would
+ * go unexercised on the host.
  *
  * TJPGD does the work — the decoder LVGL already vendors and the simulator
  * already compiles, so this costs no new dependency. It is a *software*
  * decoder, which is the honest difference from the board: the P4 has a hardware
  * JPEG unit and can hold a screenful of tiles at a pan, while this cannot. That
- * gap is a performance one, not a correctness one, and performance was never
- * something the simulator claimed to prove.
+ * gap is a performance one, not a correctness one, and performance is not
+ * something the simulator claims to prove.
  *
  * TJPGD is configured (by LVGL, not by us) for RGB888 output, so the pixels are
  * narrowed to RGB565 on the way out. */
@@ -1136,7 +1135,7 @@ void board_subghz_analyse_stop(void) { s_sg_sweeping = false; }
 /* --- the spectrum, synthesised ---------------------------------------------
  * The real one is board_subghz.cpp's. This one folds sweeps into the same
  * spec_acc the device uses, from an air modelled on what V1 measured on
- * 2026-10-06/07: a floor near -91 dBm (lower with a narrow filter), the
+ *: a floor near -91 dBm (lower with a narrow filter), the
  * GSM-900 downlink at 925-960 MHz, LTE-800 at 779, a steady -74 at 868.35 and
  * a remote at 433.92 that is pressed for a second every four. Paced by the
  * wall clock at the rates the device reached, so the waterfall moves at the
@@ -1200,8 +1199,8 @@ static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
     SP_PEAK(920.0f, -61.0f, 0.02f);
     if ((t_ms / 1000u) % 4u == 0) SP_PEAK(433.92f, -44.0f, 0.15f);
     if ((t_ms / 700u) % 9u == 0) SP_PEAK(869.6f, -58.0f, 0.06f);
-    /* What only the LR2021 reaches: the LTE-800 downlink as V1 saw it on
-     * 2026-10-20 (-61 at its strongest), a few DVB-T multiplexes, the
+    /* What only the LR2021 reaches: the LTE-800 downlink as V1 sees it
+     * (-61 at its strongest), a few DVB-T multiplexes, the
      * board's 880 MHz spur, and 2.4 GHz -- Wi-Fi on 1, 6 and 11 in bursts,
      * BLE advertising on 37/38/39. */
     for (float c = 793.0f; c < 821.0f; c += 5.0f) SP_PEAK(c, -61.0f - (float)(((int)c) % 3) * 4.0f, 2.2f);
@@ -1614,7 +1613,7 @@ bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
 
 /* --- 2.4 GHz scan (nRF24L01+) -------------------------------------------
  *
- * The band this synthesises is the one MEASURED off the device on 2026-09-22,
+ * The band this synthesises is the one MEASURED off the device,
  * not an invention: a Wi-Fi channel 1 hump over ch 8-20 peaking near 65
  * per-mille, the three BLE advertising spikes at ch 2 / 26 / 80, and nothing at
  * all above ch 86 where the ISM band ends. Those are the numbers the colour

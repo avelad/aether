@@ -58,7 +58,7 @@ static void test_columns(void)
     /* Monday-first (ES/FR/DE/IT/PT and international EN). */
     eqi(cal_month_offset(2026, 7, 0), 2, "July 2026 starts in the third column, Monday-first");
     eqi(cal_column(2026, 7, 21, 0), 1, "the 21st sits in the Tuesday column");
-    /* Sunday-first (US), which the old lv_calendar could not switch at runtime. */
+    /* Sunday-first (US), switchable at runtime. */
     eqi(cal_month_offset(2026, 7, 6), 3, "July 2026 starts one column later, Sunday-first");
     eqi(cal_column(2026, 7, 21, 6), 2, "the 21st shifts with the week start");
     eqi(cal_month_offset(2026, 6, 0), 0, "June 2026 starts exactly on Monday");

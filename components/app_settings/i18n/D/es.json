@@ -276,7 +276,7 @@
   "D_VDB_WRITING": "Guardando",
   "D_VENDOR_DB": "Nombres de fabricante",
   "D_VENDOR_NO": "No instalados",
-  "D_VENDOR_NOTE": "Nombrar al fabricante de un aparato requiere dos tablas que no forman parte del firmware: ocupan cerca de un megabyte y cambian cada mes. Genéralas en la tarjeta con tools/fetch-vendor-db.py. Sin ellas los escáneres muestran la dirección, que es lo que muestran igualmente para un fabricante desconocido.",
+  "D_VENDOR_NOTE": "Nombrar al fabricante de un aparato requiere dos tablas que no forman parte del firmware: ocupan cerca de un megabyte y cambian cada mes. Descárgalas en Ajustes › Fabricantes. Sin ellas los escáneres muestran la dirección, que es lo que muestran igualmente para un fabricante desconocido.",
   "D_VENDOR_YES": "Disponibles",
   "D_VOLUME": "Volumen",
   "D_WARM": "Templado",

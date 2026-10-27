@@ -1,6 +1,6 @@
 /* Extended bands come from Momentum/Unleashed's frequency validator, not
  * from the application's table. Single-carrier fixtures exercise every new
- * interval and the final sample beyond the old 512-step ceiling. */
+ * interval and the final sample beyond 512 steps. */
 #include "esp_timer.h"
 uint16_t board_sim_spectrum_frequencies(uint32_t *out, uint16_t cap);
 void board_sim_spectrum_carrier(uint32_t hz);

@@ -1124,7 +1124,7 @@ static void cv_pick_cat_cb(lv_event_t *e)
     cv_save();
 
     /* Only the chip colours and the unit list change — the tabs stay put, so
-     * the horizontal scroll no longer jumps back to the start. */
+     * the horizontal scroll does not jump back to the start. */
     for (uint32_t i = 0; i < lv_obj_get_child_count(s_cv_tabs); i++) {
         lv_obj_t *chip = lv_obj_get_child(s_cv_tabs, i);
         bool on = ((int)i == s_cvcat);

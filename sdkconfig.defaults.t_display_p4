@@ -30,10 +30,10 @@ CONFIG_ESP32P4_REV_MIN_100=y
 # ONLY THE OV2710, AT 1280x720 -- the sensor this board carries, at the size
 # LILYGO's firmware runs it.
 #
-# Every driver used to be built in, on the reading that esp_video skips a
-# sensor that does not answer and tries the next. It does -- but the NACKs that
-# skipping costs are not harmless on this I2C master. Measured on V1
-# (2026-10-01, transactions recorded with --wrap around i2c_master_*): after a
+# Not every driver: esp_video skips a sensor that does not answer and tries
+# the next, but the NACKs that skipping costs are not harmless on this I2C
+# master. Measured on V1
+# (transactions recorded with --wrap around i2c_master_*): after a
 # transmit_receive to an address with nothing on it, the driver alternates
 # between ESP_OK-with-no-data and an error, and the misreport carries into the
 # next device -- the OV2710's first PID read came back ESP_OK with the buffer
@@ -43,8 +43,7 @@ CONFIG_ESP32P4_REV_MIN_100=y
 #
 # And the other drivers could never match anyway: board_camera_start() waits
 # for an ACK at CAM_SENSOR_ADDR, which the profile below fixes at 0x36, before
-# esp_video looks at all. (tools/patches no longer adds an OV2710 entry at
-# 0x30 for the same reason -- nothing answers there.)
+# esp_video looks at all.
 #
 # 1280x720, not the 1920x1080 the component defaults to: a 1080p RGB565 frame
 # is 4 MB, and with it streaming the shutter could not find room to encode.
@@ -90,7 +89,7 @@ CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
 #
 # 20 x 512 holds about seven full frames, and at 100 Mbit/s that is under a
 # millisecond of slack before the EMAC drops frames for want of a descriptor --
-# which TCP then has to retransmit. MEASURED on V1, 2026-10-02, 16 MB over HTTP
+# which TCP then has to retransmit. MEASURED on V1, 16 MB over HTTP
 # from a wired host on the LAN, with the DMA's own missed-frame counter
 # (EMAC_MISSEDFRAMEANDBUFFEROVERFLOWCOUNTER_REG):
 #

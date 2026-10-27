@@ -1,9 +1,7 @@
 /* The ESP HTTP client's surface, implemented in sim/http_sim.c over libcurl.
  *
- * Declarations only now. They used to be empty inlines, which meant the tile
- * fetcher compiled and could never run -- and svc_net answering "no network"
- * made sure of it. Both halves are real, so the online path is reachable and
- * can be looked at. */
+ * Declarations only: the implementation is real, so the online path is
+ * reachable and can be looked at. */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

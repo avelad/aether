@@ -4,9 +4,8 @@
  * The bearing comes from svc_motion, which fuses gyroscope, gravity and field
  * on its own task (LILYGO's filter, see mag_fusion.h) and owns the stored
  * calibration. This app draws it and says when it cannot: uncalibrated, or no
- * sensor. It does no arithmetic on the sensors itself any more -- the old one
- * computed a bearing from each raw sample on the UI task, and everything that
- * went wrong with it was in that arithmetic.
+ * sensor. It does no arithmetic on the sensors itself -- a bearing computed
+ * from each raw sample on the UI task is where everything goes wrong.
  *
  *   CALIBRATION is os_magcal's, run from first-boot setup and from Settings.
  *   A compass with no calibration is not a compass, so this says so rather
@@ -70,8 +69,8 @@ static void say(const char *text, uint32_t colour)
 {
     /* A SENTENCE IS NOT A READOUT. aether_display_48 carries ASCII plus five
      * symbols and no accented Latin -- it is sized for "127° NW", not for
-     * prose -- so a message in it drew its accents through the 16 px fallback.
-     * Body size is both the fix and the right typography. */
+     * prose -- so a message in it would draw its accents through the 16 px
+     * fallback. Body size is the right typography. */
     lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(colour), LV_PART_MAIN);
     lv_label_set_text(s_heading, text);
@@ -122,9 +121,8 @@ static void update_cb(lv_timer_t *t)
     float delta = heading - shown;
     if (delta > 180.0f)  delta -= 360.0f;
     if (delta < -180.0f) delta += 360.0f;
-    /* A degree and a half was two and a half, for the same reason the filter
-     * floor was too low: it was hiding jitter that is no longer there. All it
-     * has to beat is the rounding, which flickers only when the true value sits
+    /* A degree and a half: svc_motion's fusion leaves no jitter to hide, so
+     * all it has to beat is the rounding, which flickers only when the true value sits
      * on a half degree. */
     if (shown < 0.0f || fabsf(delta) > 1.5f) shown = heading;
 
@@ -302,7 +300,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_align(s_hint, LV_ALIGN_BOTTOM_MID, 0, -64);
     lv_label_set_text(s_hint, "");
 
-    /* build_face() runs again on rotation, so retire the old ticker first --
+    /* build_face() runs again on rotation, so retire the previous ticker first --
      * otherwise every rotation leaves another one running. */
     if (s_timer) lv_timer_delete(s_timer);
     s_timer = lv_timer_create(update_cb, 150, NULL);

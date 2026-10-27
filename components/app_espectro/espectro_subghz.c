@@ -9,7 +9,7 @@
  * and the floor each step has learned (a dashed mark: a cellular downlink is
  * the floor of its step, not a signal). components/spec_acc keeps them.
  *
- * STEP AND FILTER FOLLOW MEASURED SETTLING (V1, 2026-10-07;
+ * STEP AND FILTER FOLLOW MEASURED SETTLING (V1;
  * docs/apps/ESPECTRO.md):
  * a step costs ~250 us of SPI and settling plus a dwell the receive filter
  * dictates -- 812 kHz ~200 us, 203 kHz ~400, 101 kHz ~600, 58 kHz ~800 --
@@ -80,10 +80,9 @@ typedef struct {
 enum { MARKS_NONE = 0, MARKS_ANTENNA, MARKS_WIFI, MARKS_HF };
 
 /* Index = ESP_BAND_*; ESP_BAND_24 is the nRF24's and has no row here. Rates on
- * V1: 433 12.9 Hz, 868 7.8, 915 10.7, the old 392-step panorama 4.9.
- * The 532-step panorama measured 3.7 Hz on V1 (2026-10-13; 300-320 swept 13.9;
- * the 315 band now starts at 281 with the panorama, for the Spanish gate
- * remotes below the datasheet's floor). Rows are kept at about four a
+ * V1: 433 12.9 Hz, 868 7.8, 915 10.7; the 532-step panorama 3.7 Hz
+ * (300-320 swept 13.9; the 315 band starts at 281 with the panorama, for the
+ * Spanish gate remotes below the datasheet's floor). Rows are kept at about four a
  * second. */
 /* The LR2021's filters are the nearest of its own at or above the CC1101's.
  * Its dwell is a floor: a step that has not settled reads again (board.cpp),
@@ -100,7 +99,7 @@ static const band_t BANDS[ESP_BAND_COUNT] = {
     [ESP_BAND_LR24] = { 1, {{2400000, 2500000}}, 1000, 0, 0, 0, 4, 1111, 100, MARKS_WIFI },
     [ESP_BAND_LRSUB] = { 1, {{150000, 960000}}, 2000, 0, 0, 0, 1, 2222, 100, MARKS_ANTENNA },
     /* The HF path end to end, 501 steps of 2 MHz. Swept to 2.75 GHz on V1
-     * (2026-10-20); the datasheet's 2.5 is where this stops. */
+     *; the datasheet's 2.5 is where this stops. */
     [ESP_BAND_LRHF] = { 1, {{1500000, 2500000}}, 2000, 0, 0, 0, 1, 2222, 100, MARKS_HF },
 };
 
@@ -655,7 +654,7 @@ static void wf_place(void);
 /* WRITTEN INTO THE BUFFER, AND ONLY THE NEW ROWS. lv_canvas_set_px per pixel,
  * with the column's step range worked out again for every one, repainted the
  * whole picture on every new row: up to 501 x 70 calls, and 65-187 ms LVGL
- * passes with the waterfall open on V1 (2026-10-21). Now the columns' step
+ * passes with the waterfall open on V1. Now the columns' step
  * ranges and the palette are computed once per paint, the picture moves down
  * by the rows that arrived (one memmove), and only those are drawn. `fresh` is
  * how many arrived; 0 repaints everything. */

@@ -43,8 +43,8 @@ static void test_newest_first(void)
     svc_tiles_request(14, 101, 200);
     svc_tiles_request(14, 102, 200);
     assert(s_len == 3);
-    /* The last request is the view on screen now, so it leaves first. Under
-     * the old FIFO this was 100 — the view the finger had already left. */
+    /* The last request is the view on screen now, so it leaves first. A FIFO
+     * would answer 100 — the view the finger has already left. */
     assert(is(0, 14, 102, 200));
     assert(is(1, 14, 101, 200));
     assert(is(2, 14, 100, 200));
@@ -79,8 +79,8 @@ static void test_full_evicts_oldest(void)
     assert(is(0, 14, QUEUE_MAX - 1, 0));
     assert(is(QUEUE_MAX - 1, 14, 0, 0));
 
-    /* One more. The old code refused it — which is to say it refused the tile
-     * the map was drawing, and kept a full queue the map had left behind. */
+    /* One more. Refusing it would refuse the tile the map is drawing, and keep
+     * a full queue the map has left behind. */
     svc_tiles_request(14, 999, 0);
     assert(s_len == QUEUE_MAX);
     assert(is(0, 14, 999, 0));                 /* the arrival is next out */
@@ -106,8 +106,8 @@ static void test_retain_view(void)
 
     assert(is(0, 14, 100, 100));
 
-    /* PANNING IS THE CASE THAT USED TO SURVIVE PRUNING: same zoom throughout,
-     * so a zoom-only filter kept every one of these. */
+    /* PANNING IS THE CASE A ZOOM-ONLY FILTER MISSES: same zoom throughout,
+     * so it would keep every one of these. */
     reset();
     for (int x = 0; x < 20; x++) svc_tiles_request(14, x, 50);
     assert(svc_tiles_retain_view(14, 17, 49, 19, 51) == 17);

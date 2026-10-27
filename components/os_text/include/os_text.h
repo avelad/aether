@@ -66,10 +66,10 @@ bool os_text_upper_letter(const char *s, char out[5]);
  * the Latin blocks, which is every accent the six languages this OS speaks can
  * produce; anything else passes through unchanged.
  *
- * And it drops control characters, which no font draws. One card in testing
- * held "Po\x7Fcimas" -- whatever copied the folders had replaced every accent
- * with DEL, so the letter was already lost before the device saw it and the
- * only choice left was between "Pocimas" and a row of boxes. NUL-terminates, truncates on
+ * And it drops control characters, which no font draws. A card can hold
+ * "Po\x7Fcimas" -- whatever copied the folders replaced every accent with DEL,
+ * so the letter is lost before the device sees it and the only choice left is
+ * between "Pocimas" and a row of boxes. NUL-terminates, truncates on
  * a short buffer but never mid-character, and returns the bytes written. */
 size_t os_text_label(const char *in, char *out, size_t cap);
 

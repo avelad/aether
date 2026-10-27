@@ -29,11 +29,11 @@ static SDL_AudioDeviceID s_out, s_in;
 
 /* Shutting down, and how many streaming threads are inside SDL right now.
  *
- * Nothing used to take the speaker down when the process ended. An app's
+ * Something has to take the speaker down when the process ends. An app's
  * playback task is a detached thread that streams until the file runs out, so
- * exit found it mid-write with CoreAudio still running, and the process sat
- * there instead of ending -- the simulator "hung" and had to be killed, with no
- * clue on stdout because main had already printed its last line and returned.
+ * exit finds it mid-write with CoreAudio running, and the process sits there
+ * instead of ending -- a "hung" simulator, with no clue on stdout because main
+ * has already printed its last line and returned.
  *
  * Order matters: raise the flag first so the writers walk out of the
  * back-pressure loop by themselves, wait a bounded moment for them to leave,
@@ -44,8 +44,8 @@ static volatile int  s_in_sdl;
 static void audio_shutdown(void)
 {
     s_closing = true;
-    /* Bounded on purpose: a shutdown path that can wait forever is the bug
-     * being fixed, not a fix for it. 200 ms is far longer than a write takes. */
+    /* Bounded on purpose: a shutdown path that can wait forever is the
+     * problem, not a fix for it. 200 ms is far longer than a write takes. */
     for (int i = 0; i < 100 && s_in_sdl > 0; i++) SDL_Delay(2);
 
     /* And that is all. Closing the devices here, or quitting the subsystem,

@@ -141,7 +141,7 @@ static void absorb(rid_aircraft_t *a, ODID_messagetype_t type, const ODID_UAS_Da
  * is keyed by address, and a transmitter with one address per carrier comes
  * back on Bluetooth with a Location first -- so each return made a second row,
  * announced by MAC, that its Basic ID then folded into the aircraft already
- * known. Measured on V1, 2026-10-03: one transmitter, a "new aircraft"
+ * known. Measured on V1: one transmitter, a "new aircraft"
  * notification per carrier cycle. An unnamed row now waits for its name
  * (announced by UAS ID, or not at all if it turns out to be someone known) and
  * is announced by address only after RID_ANNOUNCE_GRACE_MS without one. */

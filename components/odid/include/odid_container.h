@@ -63,9 +63,8 @@ const uint8_t *odid_from_ble_ad(const uint8_t *ad, size_t ad_len, size_t *out_le
 
 /* Find the ODID payload in the information elements of a Wi-Fi Beacon.
  *
- * Vendor-specific IE (0xDD) with OUI FA-0B-BC and vendor type 0x0D. Written
- * before anything could capture one; the co-processor now does, and the shape
- * was right. */
+ * Vendor-specific IE (0xDD) with OUI FA-0B-BC and vendor type 0x0D, checked
+ * against frames the co-processor captures. */
 const uint8_t *odid_from_wifi_ies(const uint8_t *ies, size_t ies_len, size_t *out_len);
 
 /* The fixed part of a NAN Service Discovery Frame, ahead of its attributes:

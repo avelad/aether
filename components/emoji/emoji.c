@@ -158,7 +158,7 @@ void emoji_attach(lv_font_t *ui)
     if (ui == NULL) return;
     ui->fallback = emoji_font_text();
     /* Only the generated faces, which all use the fmt_txt lookup. A face that
-     * does not is left alone: its digits stay text, which is the old behaviour. */
+     * does not is left alone: its digits stay text. */
     if (ui->get_glyph_dsc == lv_font_get_glyph_dsc_fmt_txt)
         ui->get_glyph_dsc = ui_glyph_dsc;
 }

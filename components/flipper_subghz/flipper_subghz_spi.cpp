@@ -15,7 +15,7 @@
 #include "sdkconfig.h"
 
 /* The CC1101 rides the keyboard accessory, which both T-Display-P4 revisions
- * take (V2 since driver f13a77d, on its own pins); the AIR is a different
+ * take (V2 on its own pins); the AIR is a different
  * board. Same gating as the NFC bridge, for the same reason: without it this
  * file would fail to compile against a driver that has no cc1101 member. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)

@@ -304,12 +304,9 @@ function selectBuild(id) {
 
 /**
  * Every board here is an ESP32-P4, so the application image cannot be told
- * apart by probing and step 1 is genuinely needed. The co-processor used to
- * settle it: a C5 where V1.0 was chosen meant the board was an AIR.
- *
- * THAT SHORTCUT DIED WITH V2, and quietly, which is why it is spelled out.
- * V2 and AIR both carry an ESP32-C5. Seeing a C5 now narrows the board to one
- * of two and names neither, so this returns what it actually knows:
+ * apart by probing and step 1 is genuinely needed. The co-processor does not
+ * settle it either: V2 and AIR both carry an ESP32-C5, so seeing a C5 narrows
+ * the board to one of two and names neither, so this returns what it actually knows:
  *
  *   { kind: "one",  board }          exactly one board has that co-processor
  *   { kind: "many", boards, chip }   several do — say so, do not guess

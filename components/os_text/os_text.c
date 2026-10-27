@@ -70,9 +70,9 @@ size_t os_text_remove(char *s, uint32_t from, uint32_t to)
  * macOS writes decomposed filenames. "Pócimas" reaches the card as
  * P, o, U+0301, c, i, m, a, s -- the letter and its accent as two code points --
  * and a font that has "ó" has no glyph for a lone combining acute, so the
- * folder read "Po□cimas" in every browser on the device.
+ * folder would read "Po□cimas" in every browser on the device.
  *
- * The fix must not be "add the mark to the font": a combining accent is
+ * The answer is not "add the mark to the font": a combining accent is
  * supposed to be drawn ON the previous letter, and LVGL lays glyphs out side by
  * side, so the best that could achieve is a tilde standing next to its vowel.
  * Composing is what makes it a letter, and then any font that covers the

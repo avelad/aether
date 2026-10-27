@@ -402,8 +402,7 @@ static void ui_tick(lv_timer_t *t)
     /* Unconditionally, not on a change of state. A short take starts and ends
      * between two ticks, so s_playing and s_play_idx come back to exactly the
      * values they had -- an edge detector sees nothing and the button is left
-     * saying `pause` for a take that finished a second ago. That is the bug the
-     * screenshot caught after this was first written the clever way. */
+     * saying `pause` for a take that finished a second ago. */
     refresh_play_icons();
 }
 
@@ -448,8 +447,8 @@ static void rebuild_list(void)
     os_swipe_close_open();
     if (!s_list) return;
     lv_obj_clean(s_list);
-    /* The labels belonged to rows that no longer exist, and a queued index
-     * pointed into the old order -- after a delete it would play the wrong take. */
+    /* The labels belong to rows that are gone, and a queued index points into
+     * the previous order -- after a delete it would play the wrong take. */
     memset(s_play_lbl, 0, sizeof s_play_lbl);
     s_play_next = -1;
     scan_recordings();

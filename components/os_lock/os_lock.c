@@ -207,7 +207,7 @@ static void pin_reflow_cb(lv_event_t *e)
 }
 
 /* Where the portrait clock starts. At 64 px its digits touched the lower edge
- * of the V1 TFT's camera hole (photo, 2026-10-19), so there it starts 16 px
+ * of the V1 TFT's camera hole (photo), so there it starts 16 px
  * below the hole's safe top instead. */
 static int32_t portrait_top(void)
 {
@@ -337,8 +337,7 @@ static void note_tap_cb(lv_event_t *e)
 {
     const uint32_t id = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     /* Unlock FIRST: os_notify_activate() asks the shell to bring the app
-     * forward, and opening an app underneath a lock overlay would put it
-     * exactly where the control centre used to put Music. */
+     * forward, and opening an app underneath a lock overlay would hide it. */
     os_lock_unlock();
     os_notify_activate_id(id);
 }
@@ -834,9 +833,8 @@ void os_lock_init(void)
         nvs_get_str(h, "pin", s_pin, &len);
         nvs_close(h);
     }
-    /* The "en" key is not read any more. A device that had the lock switched
-     * off keeps the key in NVS and simply gets a lock screen from now on,
-     * which is the point of the change rather than a migration to write. */
+    /* The "en" key is not read. A device that has it in NVS simply gets a lock
+     * screen, which is the point rather than a migration to write. */
 
     os_power_set_wake_cb(os_lock_lock);
     os_power_set_sleep_cb(on_sleep);

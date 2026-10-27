@@ -37,15 +37,13 @@ int os_dirwalk(const char *dir, os_dir_cb cb, void *user)
 
     /* COLLECT, SORT, THEN REPORT.
      *
-     * This used to make two passes with rewinddir, emitting directories and
-     * then files in whatever order the filesystem answered in. On FAT that is
-     * creation order, so an album copied to the card came out 04, 05, 02, 12 --
-     * in Files, Gallery and Music alike, because all three walk through here.
+     * The filesystem's own order is, on FAT, creation order, so an album
+     * copied to the card would come out 04, 05, 02, 12 -- in Files, Gallery and
+     * Music alike, because all three walk through here.
      *
-     * The old comment argued a sort "would need the whole directory in memory
-     * before anything could be shown". Every caller already builds exactly that
-     * array before it draws a single row, so the memory was always being spent;
-     * it was just being spent unsorted. */
+     * A sort needs the whole directory in memory before anything can be shown,
+     * but every caller builds exactly that array before it draws a single row
+     * anyway, so the memory is spent either way. */
     walk_ent_t *ents = NULL;
     int n = 0, cap = 0;
 

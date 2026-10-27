@@ -149,7 +149,7 @@ static void start_shell(void)
     app_settings_register();
     /* LAST, so it lands at the end of the home grid. The board has no power
      * button -- OS_POWER_BUTTON_GPIO is -1 because there is nothing to poll --
-     * so the shutdown panel had no way in at all until now. */
+     * so this is the shutdown panel's way in. */
     os_powermenu_register_app();
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
@@ -168,12 +168,11 @@ static void start_shell(void)
      * aircraft table too, and a map has no business switching a radio on.
      * It is the user's to switch off, so ask before starting it; os_core
      * watches the same flag and starts or stops it when it changes. */
-    /* ANY OF THE THREE, not Remote ID alone. os_core's gates_tick() was fixed
-     * to start the receiver for whichever of the three toggles is on -- they
-     * are three views of one stream -- and this, the boot path, kept asking
-     * only about Remote ID. A device left with Wi-Fi or Bluetooth on and
-     * Remote ID off came back from a reboot with nothing listening until a
-     * toggle was touched. */
+    /* ANY OF THE THREE, not Remote ID alone, exactly as os_core's
+     * gates_tick() does -- they are three views of one stream. Asking only
+     * about Remote ID would bring a device left with Wi-Fi or Bluetooth on and
+     * Remote ID off back from a reboot with nothing listening until a toggle
+     * is touched. */
     if (os_radio_any(OS_RADIO_RID | OS_RADIO_WIFI | OS_RADIO_BT)) svc_scan_start();
     /* AFTER the receiver, deliberately. The sync borrows the link rather than
      * taking it, and borrowing from a running service is the path worth being
@@ -198,7 +197,7 @@ static void start_shell(void)
 
     }
 
-/* os_svc's hook: no radio wants the co-processor any more. Ask the two things
+/* os_svc's hook: no radio wants the co-processor. Ask the two things
  * that hold its link to let go; the last of them cuts the rail (coproc_stop()).
  * Only asks -- this runs on the UI task. With nothing holding the link the rail
  * is cut here, which is also what a boot in airplane mode needs. */

@@ -127,7 +127,7 @@ static const os_ring_desc_t RING = {
 };
 
 /* Called on the alarms task: os_ring_raise() is safe from there and takes no
- * UI lock, which is the whole reason the old lv_async_call() dance is gone. */
+ * UI lock, so no lv_async_call() is needed. */
 static void on_ring(int index, bool vibrate)
 {
     (void)index;

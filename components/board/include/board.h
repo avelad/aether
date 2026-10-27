@@ -64,9 +64,9 @@ const board_info_t *board_info(void);
 
 /* What did not come up, as a comma-separated list, or NULL when everything did.
  *
- * board_init() no longer refuses to boot on a peripheral failure — the driver
- * has per-peripheral status and rollback since 5ed269f, so one sulking chip
- * takes itself out rather than the device. The screen is the exception: with no
+ * board_init() does not refuse to boot on a peripheral failure — the driver
+ * reports per-peripheral status, so one sulking chip takes itself out rather
+ * than the device. The screen is the exception: with no
  * panel there is nowhere to report anything.
  *
  * The string is owned here and lives for the whole run. */
@@ -138,7 +138,7 @@ bool board_sd_poll(void);
  *
  * Wanted by the restart path: a restart must NOT run the power-off sequence
  * (dropping the rails and coming straight back is a slower, more fragile reboot
- * than asking for one — lilygobox-espidf 6e39211), but a torn FAT survives a
+ * than asking for one, as LILYGO's own firmware notes), but a torn FAT survives a
  * reboot perfectly well, so the card still has to come down first. */
 void board_sd_unmount(void);
 
@@ -208,11 +208,8 @@ typedef enum {
     BOARD_GPS_HOT = 0,
     BOARD_GPS_WARM,
     BOARD_GPS_COLD,
-    /* PCAS10,3 — a cold start that also wipes the module's OWN configuration
-     * back to its factory state. The L76K keeps what it was told in its backup
-     * domain, so a constellation or rate command from an earlier firmware
-     * survives reflashing the ESP32 and outlives the code that sent it. This is
-     * the only way to take one back. */
+    /* PCAS10,3 — a cold start that also resets the module's own
+     * configuration to its factory state. */
     BOARD_GPS_FACTORY,
 } board_gps_restart_t;
 
@@ -220,24 +217,16 @@ bool   board_gps_available(void);
 /* Wake the module and turn on RMC/GGA/GSA/GSV + GPS|GLONASS|BeiDou. */
 /* THE SKY13453 SELECTS AN ANTENNA, NOT A RADIO.
  *
- * ARCHITECTURE §2 and HARDWARE §1 have carried the question of what this
- * switch routes since before the board existed, and the guess recorded there --
- * that it might force LoRa and the co-processor to share a path -- was wrong.
+ * It does not make LoRa and the co-processor share a path (HARDWARE §1).
  * VCTL picks between two LoRa antennas: RF1, the one soldered to the board, and
  * RF2, the external MMCX socket.
  *
  *   VCTL high -> internal, on-board
  *   VCTL low  -> external socket
  *
- * That mapping was read off the schematic and written down here while nothing
- * else stated it. lilygo_device_driver 882470e now does, as
- * SetSky13453RfSwitch(), and agrees -- so board.cpp calls it instead of poking
- * the expander pin, and the two lines above are a description rather than the
- * only copy.
- *
- * The driver writes it HIGH once at init and never touches it again, so every
- * build so far has listened on the on-board antenna whatever was screwed to the
- * socket.
+ * The driver states that mapping as SetSky13453RfSwitch(), which board.cpp
+ * calls instead of poking the expander pin; the two lines above are a
+ * description, not the only copy. The driver writes it HIGH once at init.
  *
  * INTERNAL IS THE DEFAULT AND IS NOT NEGOTIABLE AT BOOT. Transmitting into an
  * unfitted socket is what damages a PA, and a device that remembered "external"
@@ -245,10 +234,10 @@ bool   board_gps_available(void);
  * antenna. So external is a session choice: chosen deliberately, never
  * persisted, gone on the next power-up.
  *
- * AND THE TWO MUST MATCH. An earlier implementation elsewhere toggled this per
- * transmit -- sending on one antenna and listening on the other -- which is not
- * a PA hazard but does guarantee a weak outbound signal whenever an external
- * antenna is fitted. One antenna, both directions. */
+ * AND THE TWO MUST MATCH. Toggling this per transmit -- sending on one
+ * antenna and listening on the other -- is not a PA hazard but guarantees a
+ * weak outbound signal whenever an external antenna is fitted. One antenna,
+ * both directions. */
 typedef enum {
     BOARD_ANT_INTERNAL = 0,   /* RF1, on the board. Always attached, always safe. */
     BOARD_ANT_EXTERNAL,       /* RF2, the MMCX socket. Needs something screwed in. */
@@ -983,11 +972,10 @@ bool board_eth_reset(void);
 
 /* ---- Radio power ----
  *
- * AIRPLANE MODE HAS TO REACH THE HARDWARE. Until now it wrote a preference and
- * nothing else: every transmitter stayed powered, and the only thing that
- * changed was whether our own code chose to talk to them. That is a mode that
- * looks like airplane mode to a reader of the settings screen and not to a
- * radio.
+ * AIRPLANE MODE HAS TO REACH THE HARDWARE. A preference alone would leave
+ * every transmitter powered, and only change whether our own code chooses to
+ * talk to them: a mode that looks like airplane mode to a reader of the
+ * settings screen and not to a radio.
  *
  * TWO CHIPS, ONE NAME. The base board's co-processor is an ESP32-C6 and the
  * AIR's is an ESP32-C5 — `SetEsp32c6PowerEnabled` and `SetEsp32c5PowerEnabled`
@@ -1123,8 +1111,8 @@ uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len);
  * The CC1101 spectrum's contract (board_subghz_spectrum_*, same snapshot, same
  * spec_acc), on the LR2021: FSK receive, its instantaneous RSSI per step. It
  * covers what the keyboard's radios do not -- 150-960 MHz in one run and
- * 2.4 GHz in dBm -- and works with no accessory at all. Measured on V1,
- * 2026-10-20 (docs/apps/ESPECTRO.md §8): ~500 us a step, and a reading taken
+ * 2.4 GHz in dBm -- and works with no accessory at all. Measured on V1
+ * (docs/apps/ESPECTRO.md §8): ~500 us a step, and a reading taken
  * before the filter settles comes back INVALID, never as the previous step's,
  * so the sweep retries a step until it reads rather than guessing a dwell.
  *
@@ -1158,7 +1146,7 @@ bool   board_lora_lent_from_mesh(void);
  * modem runs at 2 Mchip/s, and its preamble detector is handed the Mode S
  * preamble as a 16-chip pattern. Every detection is a 30-byte packet of
  * chips; the frame starts a few chips in (adsb_from_chips() finds it).
- * Measured on V1 in Madrid, 2026-10-26: CRC-clean DF17s through the external
+ * Measured on V1 in Madrid: CRC-clean DF17s through the external
  * antenna at -64..-102 dBm, fixed gain G13 well ahead of the AGC
  * (docs/apps/ADSB.md §2).
  *
@@ -1187,7 +1175,7 @@ uint32_t board_lora_adsb_detections(void);
  * threshold. So this layer does not report power. It hops all 126 channels,
  * reads that bit on each, and what comes out is OCCUPANCY OVER TIME.
  *
- * MEASURED ON HARDWARE 2026-09-22, and the numbers are why the app looks as it
+ * MEASURED ON HARDWARE, and the numbers are why the app looks as it
  * does: the sweep runs at tens of hertz, and a genuinely busy Wi-Fi channel
  * comes out around 65 per-mille -- a dwell of tens of microseconds inside a
  * sweep of tens of milliseconds listens to each channel about a tenth of a
@@ -1260,7 +1248,7 @@ bool board_prepare_power_off(void);
  * POWER CYCLE: the
  * peripherals are shut down, the GPIOs isolated, the 3V3 rail cut, and the P4
  * sleeps 5 s on a timer so the chips really discharge before it boots again --
- * LILYGO's answer (lilygobox-espidf cdc2c29) to parts that come back locked
+ * LILYGO's answer, in their own firmware, to parts that come back locked
  * after a reset that never took their power away. A firmware update waiting
  * to be verified, or a changed boot partition, still gets esp_restart(), so
  * the bootloader's rollback sees it; so does any failure on the way down.

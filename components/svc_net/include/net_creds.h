@@ -31,8 +31,8 @@ extern "C" {
  * that the whole file is one read. */
 #define NET_CREDS_MAX   16
 #define NET_IDENT_MAX   64
-/* Where they USED to live. Kept so net_creds_load() can find a device that
- * predates the move, take them into NVS and delete the file. */
+/* A plaintext credentials file. net_creds_load() takes one it finds into NVS
+ * and deletes the file. */
 #define NET_CREDS_PATH  "/store/wifi.txt"
 
 typedef struct {

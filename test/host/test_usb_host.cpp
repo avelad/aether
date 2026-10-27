@@ -1,5 +1,5 @@
 /* Exercise the production event task. Configuration answers come from the
- * RTL8152B configuration selection in LILYGO 384a4e6; lifecycle expectations
+ * RTL8152B configuration selection in LILYGO's firmware; lifecycle expectations
  * come from IDF 5.5.5's USB Host Library client/device ownership contract. */
 #include "usb_host_service.h"
 #include "usb/usb_host.h"

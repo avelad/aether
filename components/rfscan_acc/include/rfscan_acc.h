@@ -83,7 +83,7 @@ typedef struct {
 void rfscan_acc_init(rfscan_acc_t *a, uint16_t window);
 
 /* Changing the window CLEARS the history. The ring's layout is indexed modulo
- * the window, so keeping the old contents would mean reading sweeps back in an
+ * the window, so keeping the previous contents would mean reading sweeps back in an
  * order they were not written in -- a graph that lies quietly. */
 void rfscan_acc_set_window(rfscan_acc_t *a, uint16_t window);
 void rfscan_acc_clear(rfscan_acc_t *a);

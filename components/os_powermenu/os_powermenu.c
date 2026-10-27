@@ -38,8 +38,8 @@ static lv_timer_t *s_disarm;
 /* ------------------------------------------------------------ the doing --- */
 
 /* Cover everything and say what is happening. Full screen rather than a card:
- * there is nothing to go back to, and a scrim implies a way out that no longer
- * exists. */
+ * there is nothing to go back to, and a scrim implies a way out that does not
+ * exist. */
 static void curtain(const char *what, const char *why, uint32_t colour)
 {
     os_modal_close();
@@ -99,9 +99,9 @@ static void do_restart(lv_timer_t *t)
 {
     lv_timer_delete(t);
     ESP_LOGW(TAG, "restarting");
-    /* A RESTART IS NOT A POWER-OFF, which LILYGO fixed the hard way
-     * (lilygobox-espidf 6e39211): running the shutdown sequence and coming
-     * straight back is a slower and more fragile reboot than asking for one.
+    /* A RESTART IS NOT A POWER-OFF (as LILYGO's own firmware has it): running
+     * the shutdown sequence and coming straight back is a slower and more
+     * fragile reboot than asking for one.
      * The card still gets unmounted, because a torn FAT survives a reboot. */
     /* THE SCREEN GOES DARK BEFORE THE CHIP GOES.
      *

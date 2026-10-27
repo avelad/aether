@@ -144,9 +144,8 @@ static void test_bucket_metres(void)
 #define LON0 (-37038000)
 
 /* Units of 1e-7 degrees per metre of latitude: 1 / 111 320 degrees is
- * 8.98e-6, which is 89.8 units. Getting this wrong by a factor of ten is
- * exactly what the first version of this test did, and it made "100 m" mean a
- * kilometre — the code was right and the test was not. */
+ * 8.98e-6, which is 89.8 units. A factor of ten wrong here makes "100 m" mean
+ * a kilometre. */
 #define UNITS_PER_M_LAT 90
 
 static void test_distance(void)

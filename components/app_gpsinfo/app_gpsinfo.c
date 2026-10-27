@@ -453,8 +453,7 @@ static void refresh_status(void)
     lv_label_set_text(s_status_rows[6], b);
 
     /* Off until there is something true to share. The dimming and the dead
-     * press say so; the button used to relabel itself as well, and testing
-     * showed the affordance was enough on its own. */
+     * press say so; the affordance is enough on its own, with no relabel. */
     if (s_share) {
         lv_obj_set_style_opa(s_share, s_state.valid ? LV_OPA_COVER : LV_OPA_40,
                              LV_PART_MAIN);

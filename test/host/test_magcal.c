@@ -104,8 +104,7 @@ static const float DESK_SWEEP[][3] = {
     {    67.2f,    -47.6f,     65.1f},
 };
 
-/* The same board left lying still. Under the old check this filled the
-   progress bar to the end. */
+/* The same board left lying still. It must not fill the progress bar. */
 static const float ON_THE_TABLE[][3] = {
     {    14.6f,   -117.0f,     63.3f},
     {    14.6f,   -117.0f,     64.1f},
@@ -237,7 +236,7 @@ static void test_tumble(void)
 static void test_flat_turn(void)
 {
     printf("Turning flat on the table is refused\n");
-    /* The old calibrator stored this. On a circle the vertical offset is not
+    /* Not stored: on a circle the vertical offset is not
      * determined, and a tilted compass pays for whatever value it guessed. */
     magcal_params_t p;
     CHECK(run(FLAT_TURN, 0.4f, &p, NULL) != MAGCAL_STEP_DONE, "never finishes");

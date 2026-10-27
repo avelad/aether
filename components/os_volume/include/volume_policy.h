@@ -1,7 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-/* LILYGO c16d7df: 20 ms poll, 40 ms debounce, 320/40 ms repeat, 2 percent. */
+/* LILYGO's firmware: 20 ms poll, 40 ms debounce, 320/40 ms repeat, 2 percent. */
 #define VOLUME_POLL_MS 20u
 #define VOLUME_DEBOUNCE_MS 40u
 #define VOLUME_REPEAT_DELAY_MS 320u

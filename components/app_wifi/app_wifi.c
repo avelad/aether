@@ -2,13 +2,12 @@
  * app_wifi — four views of one dataset (SCANNERS §10.2).
  *
  * AP list · channel overlap · signal over time · channel rating. They are four
- * because they are four genuinely different questions, and folding them into
- * tabs beside Bluetooth was the conclusion §10 threw out.
+ * because they are four genuinely different questions, not tabs beside
+ * Bluetooth (§10).
  *
- * The band is READ, never asserted. This used to state "2.4 GHz only" and
- * explain that 80/160/320 MHz cannot exist here — true of a C6 and false of a
- * C5, and a claim about the hardware that the app has no business making. It
- * shows the channels it was given and names the bands those fall in; a
+ * The band is READ, never asserted: "2.4 GHz only" is true of a C6 and false
+ * of a C5, and a claim about the hardware that the app has no business
+ * making. It shows the channels it was given and names the bands those fall in; a
  * co-processor that hears 5 GHz will simply produce 5 GHz channels.
  *
  * The channel graph and the time graph are the first screens in this OS that
@@ -236,8 +235,7 @@ static void view_list(lv_obj_t *parent)
      *
      * An empty list of networks has two completely different causes and they
      * look identical: the receiver is listening and the air is quiet, or there
-     * is no receiver at all. svc_scan_source() knows which, and until now
-     * nothing asked it. On a board with no C6 link the honest answer is not
+     * is no receiver at all. svc_scan_source() knows which. On a board with no C6 link the honest answer is not
      * "give it a moment" — waiting will never help. */
     if (t->n == 0) {
         bool no_src = svc_scan_source() == SCAN_SOURCE_NONE;
@@ -408,9 +406,9 @@ static void draw_channels(lv_event_t *ev)
     grid.p2.x = (float)x1; grid.p2.y = (float)y1;
     lv_draw_line(layer, &grid);
 
-    /* Real channels only. The old ticks stepped by 16 and printed 68 and 84,
-     * which are not channels anybody can be on: 5 GHz has a hole between 64 and
-     * 100 and the axis should show the hole, not label it. */
+    /* Real channels only. Ticks stepping by 16 would print 68 and 84, which
+     * are not channels anybody can be on: 5 GHz has a hole between 64 and 100
+     * and the axis should show the hole, not label it. */
     static const uint8_t TICK_5G[] = {36, 44, 52, 60, 100, 108, 116, 124,
                                       132, 140, 149, 157, 165};
     static const uint8_t TICK_24[] = {1, 3, 5, 7, 9, 11, 13};
@@ -443,10 +441,10 @@ static void draw_channels(lv_event_t *ev)
          *
          * A wide 5 GHz block is not centred on its primary — 802.11 fixes the
          * blocks, and a 160 MHz network whose primary is 100 occupies 100-128
-         * and is centred on channel 114. Drawing it on 100 put half the
+         * and is centred on channel 114. Drawing it on 100 would put half the
          * emission on the wrong side of the axis.
          *
-         * 2.4 GHz keeps the old behaviour: 22 MHz of skirt, and `sec` shifts
+         * 2.4 GHz is different: 22 MHz of skirt, and `sec` shifts
          * the centre to whichever side the secondary half is on, because up
          * there the pair is not a fixed block. */
         int cf = scan_block_center_mhz(n->channel, (scan_band_t)n->band,

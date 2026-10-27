@@ -81,12 +81,10 @@ const uint8_t *odid_from_ble_ad(const uint8_t *ad, size_t ad_len, size_t *out_le
  *
  * A Beacon hides Remote ID in one vendor-specific IE, and finding it is one
  * step. NAN hides it three deep: a Public Action frame, then Wi-Fi Aware's own
- * attribute list, then the Service Descriptor's service info. This was left out
- * of the first Wi-Fi build on the grounds that guessing at those offsets would
- * hand the aircraft table arbitrary bytes -- which was the right instinct and
- * the wrong conclusion, because the offsets do not have to be guessed. They are
- * in the reference implementation's own transmitter, and this reads them in the
- * order it writes them:
+ * attribute list, then the Service Descriptor's service info. Guessing at those
+ * offsets would hand the aircraft table arbitrary bytes, but they do not have
+ * to be guessed: they are in the reference implementation's own transmitter,
+ * and this reads them in the order it writes them:
  *
  *   category 0x04            IEEE 802.11 Public Action
  *   action code 0x09         vendor specific

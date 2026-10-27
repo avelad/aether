@@ -7,9 +7,8 @@
  * models. Presenting whatever the host has as the Ethernet link is the only
  * mapping that keeps the screens meaning what they say.
  *
- * This used to answer "no network" flatly, which exercised the offline paths
- * and nothing else -- so the online tile fetcher could not be run at all, and
- * the network settings screen only ever showed one of its four states.
+ * Answering "no network" flatly would exercise the offline paths and nothing
+ * else -- no online tile fetcher, and one of the network screen's four states.
  *
  * What it does NOT do is pretend. If the host is offline, so is this: turn the
  * Mac's Wi-Fi off and Maps goes back to the card, which is the behaviour worth

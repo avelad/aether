@@ -169,8 +169,7 @@ static void maps_cb(lv_event_t *e)
  * silently ignore. */
 /* Joining is one call, and deliberately not spelled out here.
  *
- * This used to carry its own slot-filling loop. mesh_url_join() now holds the
- * same rules in the component that owns them, where they are host-tested: add
+ * mesh_url_join() holds the slot-filling rules in the component that owns them, where they are host-tested: add
  * mode never touches slot 0 or the radio settings, a channel whose name we
  * already have is updated rather than duplicated, and a full list refuses
  * instead of evicting somebody. Two copies of that would drift, and the copy

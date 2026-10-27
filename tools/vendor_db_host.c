@@ -1,10 +1,8 @@
 /* The device's own table builder, driven from a host.
  *
- * NOT A SECOND IMPLEMENTATION -- that is the entire point. There used to be a
- * Python tool that parsed the same two registries and wrote the same format,
- * and keeping two parsers honest about IEEE's quoting rules is a job nobody
- * signed up for. It compiles components/vendor_db/vendor_build.c, which is the
- * file the firmware runs, so a table built here and a table the device
+ * NOT A SECOND IMPLEMENTATION -- that is the entire point: keeping two parsers
+ * honest about IEEE's quoting rules is a job nobody signed up for. It compiles
+ * components/vendor_db/vendor_build.c, which is the file the firmware runs, so a table built here and a table the device
  * downloads for itself are the same bytes by construction rather than by
  * agreement.
  *

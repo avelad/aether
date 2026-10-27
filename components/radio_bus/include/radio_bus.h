@@ -10,7 +10,7 @@
  * transaction from another task can run with the CC1101 selected, and the
  * CC1101 reads it as commands of its own.
  *
- * MEASURED on V1, 2026-10-06: with the Sub-GHz analyser sweeping and
+ * MEASURED on V1: with the Sub-GHz analyser sweeping and
  * Meshtastic acknowledging a direct message, every channel of the sweep read
  * -12 dBm from then on -- the CC1101's registers rewritten by SX1262 traffic.
  *

@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-/* Timed inputs and expected events are fixed from LILYGO's c16d7df thresholds,
+/* Timed inputs and expected events are fixed from LILYGO's thresholds,
  * not inferred from this implementation or a record/replay round trip. */
 int main(void)
 {

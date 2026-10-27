@@ -90,7 +90,7 @@ static void resize_settled_cb(lv_timer_t *t)
  * h_layout once more. LVGL gives up after LV_OBJ_LAYOUT_UPDATE_MAX_PASSES and
  * says nothing (its assert is off), so it looked like nothing at all: just
  * every relayout of a screen holding a list longer than the overscan window
- * costing ~0.8 s on the P4, measured on V1, 2026-10-07, with the clock
+ * costing ~0.8 s on the P4, measured on V1, with the clock
  * ticking over enough to trigger one. All 0.8 s under the UI lock.
  *
  * By the time a zero-period timer runs, the size has settled; mounting then

@@ -123,8 +123,7 @@ static void test_iphone(void)
     if (batt) seq(g->svc[batt->svc].uuid, "180F", "2A19 belongs to Battery");
 
     /* The tree shows each characteristic's own value, and a single byte must
-     * NOT be rendered as text: 50 % is 0x32, which is the ASCII '2'. The tree
-     * showed "2" for a device on 50 % until this was pinned. */
+     * NOT be rendered as text: 50 % is 0x32, which is the ASCII '2'. */
     if (batt) seq(batt->value, "32", "a one-byte value stays hex in the tree");
     for (uint8_t i = 0; i < g->chr_count; i++)
         if (!strcmp(g->chr[i].uuid, "2A29"))

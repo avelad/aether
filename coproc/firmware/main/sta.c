@@ -264,9 +264,8 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 
         /* THE RECEIVE CALLBACK IS REGISTERED HERE, NOT AT START. Before the
          * interface is associated the driver has no station netif to attach it
-         * to and answers ESP_ERR_WIFI_IF -- which the first version of this
-         * ignored, so the association came up, the P4 got an address, and not
-         * one packet ever arrived. */
+         * to and answers ESP_ERR_WIFI_IF -- and ignored, that leaves an
+         * association with an address and not one packet arriving. */
         const esp_err_t rc = esp_wifi_internal_reg_rxcb(WIFI_IF_STA, on_rx);
         if (rc != ESP_OK) ESP_LOGE(TAG, "no receive path: %d", rc);
 
@@ -340,7 +339,7 @@ bool sta_start(void)
      * shows; over the internet, where each round trip is long enough to fall
      * asleep in, it is the difference between a download and a stall.
      *
-     * MEASURED on V1, 2026-10-02, the vendor table (standards-oui.ieee.org,
+     * MEASURED on V1, the vendor table (standards-oui.ieee.org,
      * 3.8 MB) with the station buffers in sdkconfig.defaults:
      *     MIN_MODEM  66, 285, 1, 9 KB/s -- two of four runs stalled for good
      *     NONE       179, 158, 196, 120 KB/s

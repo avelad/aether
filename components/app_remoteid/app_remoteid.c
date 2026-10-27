@@ -340,7 +340,7 @@ static void detail_build(lv_obj_t *root)
 
     if (!a) {
         /* It aged out while the detail was open. Say so rather than freezing a
-         * copy of what it used to be. */
+         * copy of what it was. */
         s_detail_shape = 0;
         note(root, T(T_EMPTY), 0x1c2128, 0x8a949e);
         return;

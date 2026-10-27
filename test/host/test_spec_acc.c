@@ -159,7 +159,7 @@ static void test_rounding(void)
 
 static void test_extended_capacity(void)
 {
-    /* Known answer beyond the old 512-step ceiling: the last step alone
+    /* Known answer beyond 512 steps: the last step alone
      * receives a carrier, and its amplitude must survive the row window. */
     enum { EXTENDED_STEPS = 532 };
     static int8_t rows[SPEC_ROWS * EXTENDED_STEPS];

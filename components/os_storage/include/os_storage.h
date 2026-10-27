@@ -7,16 +7,11 @@
  * configuration. This is the CARD: big, absent half the time, and where the
  * data goes.
  *
- * WHY IT EXISTS. The layout was twelve string literals spread across as many
- * components, and six of them then reimplemented `mkdir` with subtly different
- * rules — one stat-ed first, one did not, one had a recursive version nobody
- * else could reach. Every one of those is a place for the card's layout to
- * drift, and it had already drifted from the documentation: ARCHITECTURE §7.4
- * described `captures/` and `mesh/` while the code had been writing `DCIM/` and
- * `Meshtastic/` for months.
+ * WHY IT EXISTS. String literals spread across components, each with its own
+ * `mkdir` rules, are so many places for the card's layout to drift -- from
+ * each other and from the documentation.
  *
- * The names below are what is ACTUALLY on the card, not what a document once
- * hoped. DCIM and Music are capitalised because that is what cameras and music
+ * The names below are what is ACTUALLY on the card. DCIM and Music are capitalised because that is what cameras and music
  * players expect to find when the card is put in something else — the card is a
  * shared object, and it is not ours to rename.
  */

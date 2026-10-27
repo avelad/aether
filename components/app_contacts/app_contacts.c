@@ -62,9 +62,8 @@ static const char *T(int id)
 
 /* --- the book ------------------------------------------------------------- */
 
-/* Why a save did not happen. Every one of these used to be the same silent
- * `false` that nobody checked, so a contact stayed on screen looking saved and
- * was gone at the next boot. They are separate because they call for different
+/* Why a save did not happen. A silent `false` that nobody checks would leave
+ * a contact on screen looking saved and gone at the next boot. They are separate because they call for different
  * things from the person holding the device. */
 typedef enum {
     BOOK_OK = 0,
@@ -129,7 +128,7 @@ static void book_load(void)
         /* os_store_read returns -1 for "missing" AND for "larger than the
          * buffer", and those want opposite behaviour: one is an empty book,
          * the other is a book that must not be written over. Read as empty,
-         * this was one save away from being destroyed. The file either opens
+         * it would be one save away from being destroyed. The file either opens
          * or it does not. */
         FILE *f = fopen(BOOK_PATH, "rb");
         if (f) { s_unreadable = true; fclose(f); }

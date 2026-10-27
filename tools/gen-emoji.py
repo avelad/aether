@@ -11,9 +11,8 @@
 # WHY IMAGES AND NOT A FONT
 #
 # Every other face in this OS comes from tools/gen-fonts.sh via lv_font_conv,
-# and an emoji font would have been one more range entry there. It was tried
-# first, with the monochrome Noto Emoji, and the result was measured rather than
-# guessed: at 16 px the boxed-letter glyphs (OK, SOS) read fine, but 😀 😂 🙂 😉 😅
+# and an emoji font would be one more range entry there. With the monochrome
+# Noto Emoji, measured rather than guessed: at 16 px the boxed-letter glyphs (OK, SOS) read fine, but 😀 😂 🙂 😉 😅
 # collapse into five near-identical circles, ❤ comes out as a hatched outline,
 # and the skin-tone modifiers render as cross-hatched squares. LVGL fonts store
 # 4-bit ALPHA per pixel with the colour supplied at draw time by the label, so
@@ -31,7 +30,7 @@
 #
 # Noto Color Emoji, SIL OFL 1.1 (see components/assets/LICENSE-noto-emoji), in
 # its CBDT bitmap form. NOT the COLRv1 build from google/fonts: Pillow's
-# FreeType renders it to an empty bitmap, which was verified before choosing.
+# FreeType renders it to an empty bitmap.
 # CBDT carries one strike, 109 px, and FreeType refuses every other size —
 # "invalid pixel size" — so each glyph is taken at 109 and resampled down.
 #
@@ -41,9 +40,8 @@
 # a digit and a stray keycap side by side. The ligature glyph is found by
 # walking the font's own GSUB tables.
 #
-# The font is pinned to the v2.047 TAG. Upstream deleted fonts/ from main, so
-# the old URL is a 404; the last tag that still carries the CBDT file is this
-# one (Unicode 16, the newest that ships it).
+# The font is pinned to the v2.047 TAG: upstream's main has no fonts/, and this
+# is the last tag that carries the CBDT file (Unicode 16).
 #
 # OUTPUT FORMAT
 #

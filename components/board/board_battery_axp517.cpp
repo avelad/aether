@@ -1,5 +1,5 @@
-/* V2/AIR battery reporting, adapted from LILYGO's lilygobox-espidf
- * c16d7df9a0303a2e90e39d24fdf6255c5109f680, both boards' battery.cpp.
+/* V2/AIR battery reporting, adapted from LILYGO's lilygobox-espidf,
+ * both boards' battery.cpp.
  * ChargeDone means external power and a full pack; Aether's charging flag
  * means charge is still going in. Capacity/time are estimates, as upstream. */
 #include "board_battery_axp517.h"
@@ -44,7 +44,7 @@ static void battery_defaults(board_battery_t *out)
 }
 
 enum class ChargeState { kIdle, kCharging, kFull };
-/* LILYGO's 384a4e6 axp517_charge_filter.h: one owner here, so no extra mutex.
+/* After LILYGO's axp517_charge_filter.h: one owner here, so no extra mutex.
  * A displayed 100% is not ChargeDone. Net discharge overrides charging,
  * and the +/-30 mA ADC dead zone retains the previous stable state. */
 static ChargeState battery_charge_state(const Pmu::Status &status, float current)

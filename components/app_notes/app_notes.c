@@ -11,23 +11,17 @@
  * and dragging is also how a long note is scrolled — they cannot both be the
  * default, so the mode makes which one is active visible.
  *
- * THE LAYOUT WAS REDESIGNED AGAINST UI-DESIGN AND VALIDATED IN THE SIMULATOR
- * before a line of it was written here. What the photographs showed of the old
- * one, and what each of those turned into:
+ * THE LAYOUT FOLLOWS UI-DESIGN AND IS VALIDATED IN THE SIMULATOR:
  *
- *   - the editor drew prose at 16 px (1.28 mm of em) while its own list had
- *     already moved to §7's `body`-26. It is `body` now.
- *   - sideways it set a line of about 135 characters, because nothing capped
- *     the width. Content is CONTENT_PCT of the root, in both orientations.
- *   - the delete box was hand-built on the app root: no scrim, so the editor
- *     behind it stayed live and touchable, and §15's grep gate could not see it
- *     because it was not on lv_layer_top(). It goes through os_modal.
- *   - the app drew its own 38 px back button while the shell's 96 px one sat
- *     below it. The editor is a pushed view, so back and the edge swipe are the
- *     shell's.
- *   - a row spent two lines on a title and a date and said nothing about the
- *     note. It shows the first line of the body and a relative time.
- *   - there was no way to find a note. There is a search field.
+ *   - the editor draws prose in §7's `body`-26, like its own list.
+ *   - content is CONTENT_PCT of the root in both orientations, so a sideways
+ *     line does not run to ~135 characters.
+ *   - delete confirms through os_modal: a scrim, so the editor behind it is
+ *     not live, and on lv_layer_top() where §15's grep gate can see it.
+ *   - the editor is a pushed view, so back and the edge swipe are the
+ *     shell's; the app draws no back button of its own.
+ *   - a row shows the first line of the body and a relative time.
+ *   - a search field finds a note.
  */
 #include "os_storage.h"
 #include "app_notes.h"
@@ -358,8 +352,7 @@ static void refresh_tools(void)
     if (s_paste_btn)
         lv_obj_set_style_opa(s_paste_btn, os_clipboard_has() ? LV_OPA_COVER : LV_OPA_40,
                              LV_PART_MAIN);
-    /* Undo was the one control in this app that never said whether it would do
-     * anything — paste had been dimmed since the day it was written. */
+    /* Undo says whether it would do anything, the way paste does. */
     if (s_undo_btn)
         lv_obj_set_style_opa(s_undo_btn, s_undo ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
 }
@@ -669,7 +662,7 @@ static void build_editor(lv_obj_t *parent, const char *name)
 
     /* NO BACK BUTTON. The shell has one, 96 px, and a left-edge swipe does the
      * same thing; this screen is a pushed view so both of them land on the
-     * list. The app used to draw a second, smaller one 12 px from the glass. */
+     * list. */
     lv_obj_t *lead = bare(bar);
     lv_obj_set_size(lead, 1, 1);
     lv_obj_set_flex_grow(lead, 1);
@@ -811,7 +804,7 @@ static void rebuild_editor_async(void *unused)
 /* --- list ------------------------------------------------------------- */
 
 /* The delete the swipe reveals. It is a tap on a trash button, not the swipe
- * itself: os_swipe only offers, so a careless flick while scrolling no longer
+ * itself: os_swipe only offers, so a careless flick while scrolling never
  * loses a note. */
 static void swipe_delete_cb(lv_event_t *ev)
 {

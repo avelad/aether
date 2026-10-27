@@ -107,7 +107,7 @@ static lv_obj_t *make_view_root(bool opaque)
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     /* THE ROUNDED CORNERS, IN THE ONE PLACE EVERY APP ROOT IS MADE.
      *
-     * Sideways the bars no longer cover them -- Home hides the navigation bar
+     * Sideways the bars do not cover them -- Home hides the navigation bar
      * entirely -- so app content reaches the curve and loses its corner to it.
      * Every app would otherwise have to know that, which is the definition of
      * a thing that belongs in the shell. Only on the long axis, and only when
@@ -200,9 +200,8 @@ static void reflow_chrome(void)
         lv_obj_set_size(s_navbar, 96, LV_PCT(100));
         lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
         lv_obj_set_size(s_content, LV_SIZE_CONTENT, LV_PCT(100));
-        /* Home used to be centred by hand here, with IGNORE_LAYOUT to stop the
-         * flex flow undoing it. The thirds do that on their own now, in both
-         * orientations and with one rule: back first, home second, the last
+        /* The thirds centre home on their own, in both orientations and with
+         * one rule: back first, home second, the last
          * third empty -- except under the camera hole, above. */
         lv_obj_set_ignore_layout(s_home, false);
     } else {
@@ -546,7 +545,7 @@ static void gates_tick(void)
 
     if (sd_was != -1 && sd_now != sd_was && on_home) os_app_reload();
     /* Switching GPS off while a GPS app is open sends you home, so the app
-     * can't sit there with a receiver it is no longer allowed to use. */
+     * can't sit there with a receiver it is not allowed to use. */
     if (gps_was != -1 && gps_now != gps_was) {
         if (!gps_now && s_current != NULL && s_current->needs_gps) os_app_home();
         else if (on_home) os_app_reload();
@@ -597,9 +596,9 @@ static void gates_tick(void)
         const int32_t was = (radio_was == -1) ? 0 : radio_was;
         if ((radio_now & OS_RADIO_WIFI) && !(was & OS_RADIO_WIFI))
             s_autojoin_due = true;
-        /* AND OFF MEANS OFF THE NETWORK. Nothing used to follow the switch the
-         * other way: with Bluetooth still on the co-processor kept its power,
-         * and the station stayed associated behind a Wi-Fi toggle reading off.
+        /* AND OFF MEANS OFF THE NETWORK: with Bluetooth still on, the
+         * co-processor keeps its power, and without this the station would stay
+         * associated behind a Wi-Fi toggle reading off.
          * (Airplane mode reaches the same call through os_svc's release.) */
         if (!(radio_now & OS_RADIO_WIFI) && (was & OS_RADIO_WIFI))
             svc_net_wifi_disconnect();
@@ -640,8 +639,8 @@ static void gates_tick(void)
 }
 
 /* The scanner is a service, so it is driven from here rather than by whichever
- * app happens to be open — four apps used to poll it from their own timers and
- * nothing else did, so any other consumer read empty tables. */
+ * app happens to be open; otherwise any consumer that is not an app would read
+ * empty tables. */
 static void scan_tick(void)
 {
     if (!svc_scan_running()) return;
@@ -735,10 +734,8 @@ static void key_action(int key)
 
 /* ONE GLYPH PER POWER STATE, AND THE COLOUR ON TOP.
  *
- * It used to be one battery outline, always full, with the state carried by
- * colour alone -- and charging and "full on a cable" were the same blue. Now
- * the shape says where the power comes from and the colour says whether to
- * worry:
+ * The shape says where the power comes from and the colour says whether to
+ * worry (colour alone cannot tell charging from "full on a cable"):
  *   on battery      bars for the level; green, amber below 35 %, red below 15
  *   charging        the bolt, blue
  *   full on cable   the plug, green: nothing left to put in
@@ -995,10 +992,10 @@ void os_core_start(void)
 
     /* Status bar: time (left) + title (centre) + unread dot and battery (right).
      *
-     * 40 px, and the title moved up here from the old nav bar — UI-DESIGN §4.
-     * It is the same bar in both orientations and the clock never appears
-     * anywhere else. It is READ, not operated, so 40 px is a type decision
-     * rather than a touch one. */
+     * OS_STATUSBAR_H (48 px), with the title — UI-DESIGN §4. It is the same
+     * bar in both orientations and the clock never appears anywhere else. It
+     * is READ, not operated, so its height is a type decision rather than a
+     * touch one. */
     lv_obj_t *sb = bare_row(scr, OS_STATUSBAR_H, os_ui_color_bar());
     /* Clear the panel's rounded corners — see os_metrics.h. bare_row() gives
      * every row 12 px, which is right for a row inside the content area and
@@ -1040,7 +1037,7 @@ void os_core_start(void)
     s_sb_power = sb_cluster(s_sb_right);
     lv_obj_t *right = s_sb_icons;
 
-    /* WHAT IS LISTENING, WHERE THE NAME USED TO BE.
+    /* WHAT IS LISTENING.
      *
      * Every one of these answers a question you would otherwise have to open
      * Settings to ask, and each is shown only while it is TRUE -- an icon that
@@ -1094,10 +1091,9 @@ void os_core_start(void)
      *
      * The rail is not a nicety. Putting the 96 px bar at the bottom in
      * landscape spends height, and height is the scarce axis when the screen is
-     * on its side — it left Camera, Gallery and the Stopwatch each with 153 px
-     * of content below an unscrollable fold, which the smoke sweep reported
-     * before any of this was looked at. A rail spends width, which is the axis
-     * with room. */
+     * on its side — Camera, Gallery and the Stopwatch would each have 153 px of
+     * content below an unscrollable fold. A rail spends width, which is the
+     * axis with room. */
     s_band = lv_obj_create(scr);
     lv_obj_set_width(s_band, LV_PCT(100));
     lv_obj_set_flex_grow(s_band, 1);
@@ -1125,14 +1121,12 @@ void os_core_start(void)
      * §4. Nothing else goes here.
      *
      * There is no recents because there is no multitasking to switch between:
-     * os_app_open() replaces. And home is a dedicated control for the first
-     * time — until now the only way back to the launcher was a rightward flick
-     * with no affordance anywhere on screen, which is a gap rather than a
-     * simplification.
+     * os_app_open() replaces. Home is a dedicated control, so the way back to
+     * the launcher is always visible.
      *
-     * 96 px is 48 dp on this 2x panel. The old back button was 52 x 45, a
-     * quarter of the area, twelve pixels from the bezel where the digitiser is
-     * least reliable and the thumb is already off the glass. */
+     * 96 px is 48 dp on this 2x panel, and the keys run to the bezel: a target
+     * that stops short of it leaves the corner where the digitiser is least
+     * reliable and the thumb is already off the glass. */
     s_navbar = bare_row(s_band, 96, os_ui_color_nav());
     lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_navbar, lv_color_hex(0x1f2630), LV_PART_MAIN);
@@ -1141,10 +1135,9 @@ void os_core_start(void)
     lv_obj_set_flex_align(s_navbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     /* No padding and no gap: the keys are 96 px squares that must reach the
-     * edge of the screen. The theme's own padding was insetting them by 11 px
-     * and putting 11 more between them, which is the same defect §3 names in
-     * the old back button — a target that stops before the glass does, at the
-     * corner where the thumb is already off the panel. */
+     * edge of the screen. The theme's own padding would inset them by 11 px and
+     * put 11 more between them — a target that stops before the glass does, at
+     * the corner where the thumb is already off the panel. */
     lv_obj_set_style_pad_all(s_navbar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_gap(s_navbar, 0, LV_PART_MAIN);
 
@@ -1161,10 +1154,9 @@ void os_core_start(void)
 
     os_core_add_tick(gates_tick, "gates");
     os_core_add_tick(scan_tick, "scan");
-    /* THE JOIN STATE MACHINE NEEDS A CLOCK THAT IS NOT A SCREEN'S. Settings'
-     * Wi-Fi screen used to be the only caller of svc_net_poll(), so a join that
-     * outlived the screen -- which every rejoin does, and every join somebody
-     * navigates away from -- simply stopped advancing. */
+    /* THE JOIN STATE MACHINE NEEDS A CLOCK THAT IS NOT A SCREEN'S: a join
+     * outlives the screen that started it -- every rejoin does, and every join
+     * somebody navigates away from -- so svc_net_poll() runs here. */
     os_core_add_tick(svc_net_poll, "net");
     lv_timer_create(status_tick, 1000, NULL);
     os_input_set_key_action_cb(key_action);

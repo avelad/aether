@@ -2,18 +2,16 @@
  * Settings › Manufacturers — the vendor tables, and the only way to refresh
  * them without a cable.
  *
- * WHAT THIS REPLACES. The tables were built on a laptop and pushed in by
- * reading the whole flash partition back with esptool, adding two files to the
- * image with littlefs-python and writing it again — the procedure in
- * tools/fetch-vendor-db.py's docstring, which works and which nobody was ever
- * going to run twice. IEEE publishes new assignments every week.
+ * The alternative is building the tables on a laptop and rewriting the flash
+ * partition with them — which nobody is going to do every week, and IEEE
+ * publishes new assignments every week.
  *
  * THE DATE IS THE POINT OF THE SCREEN. A vendor table has no failure mode that
  * looks like failure: it just quietly stops knowing about hardware made after
  * it was built, and the only symptom is an address where a name should be. So
  * the first thing here is when it last arrived, and "present, date unknown" is
- * a state it can be in — that is what a device filled by the old procedure
- * looks like.
+ * a state it can be in — that is what a device filled from a laptop looks
+ * like.
  *
  * Nothing on this screen blocks: svc_vendor owns a worker, this reads what it
  * publishes on a timer, exactly like the co-processor screen next door.

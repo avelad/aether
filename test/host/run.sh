@@ -282,12 +282,8 @@ cc -std=c11 -Wall -Wextra -O1 \
 # and the only symptom is a scanner that confidently says the wrong thing.
 #
 # ONE IMPLEMENTATION, TWO CALLERS. tools/build-vendor-db.sh compiles this same
-# file for the host to fill the simulator; there used to be a Python version and
-# it is gone, because two parsers that have to agree about RFC 4180 is a bug
-# waiting to be written. When both existed they were compared on the real
-# registries and produced byte-identical files -- 40,081 manufacturers and
-# 4,024 companies -- which is what says these fixtures are testing the right
-# thing.
+# file for the host to fill the simulator, because two parsers that have to
+# agree about RFC 4180 is a bug waiting to be written.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -I components/vendor_db/include \
    test/host/test_vendor_build.c components/vendor_db/vendor_build.c \
@@ -315,8 +311,7 @@ fi
 # The string tables are generated from i18n/<PREFIX>/*.json and the generator is
 # the check: keys out of order, a format specifier that disagrees with English,
 # or a key English does not have all stop the build with the file and the key
-# named. i18n_check.py used to do a weaker version of this by parsing C, and is
-# gone. Run it over everything here so a bad translation is caught by the test
+# named. Run it over everything here so a bad translation is caught by the test
 # suite too, not only by whoever happens to build next.
 echo
 fail=0
@@ -429,15 +424,15 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 #
 # Adding a file here needs a line saying why. Anything else is a bug.
 echo "Checking nobody opens the top layer behind os_modal's back…"
-# os_volume is the seventh exemption, added 2026-10-13: the volume capsule the
+# os_volume is the seventh exemption, added: the volume capsule the
 # V2/AIR keys raise for 1.8 s. Not a full screen, and that is the point -- the
 # music, the camera or the half-typed message underneath stays live.
 #
-# os_busy is the sixth exemption, added 2026-09-04: the curtain over a
+# os_busy is the sixth exemption, added: the curtain over a
 # co-processor firmware write. Full screen for the strongest version of the
 # same reason as the others -- see the list above.
 #
-# os_powermenu is the fifth exemption, added 2026-08-15: its "Apagando…" curtain
+# os_powermenu is the fifth exemption, added: its "Apagando…" curtain
 # is a FULL SCREEN and not a card over a scrim. A scrim implies a way out, and by
 # the time that screen is up the card is being unmounted and the rails are going
 # — there is nothing to go back to. Same class as the ringing alarm and the lock
@@ -457,10 +452,9 @@ fi
 echo "layer-top: only os_modal, os_notify, os_input and the seven exemptions"
 
 # The os_store stub, shared by the two tests below that do not want a real
-# store. WRITTEN HERE, ABOVE ITS FIRST USE — it used to be created thirteen
-# lines AFTER the Wi-Fi credentials test that compiles against it, and only ever
-# worked because a previous run had left the file in /tmp. On a clean machine
-# the suite failed at its first attempt and passed at the second.
+# store. WRITTEN HERE, ABOVE ITS FIRST USE: created after a test that compiles
+# against it, it would only work when a previous run had left the file in /tmp,
+# and a clean machine would fail the first attempt and pass the second.
 cat > /tmp/aether_store_stub.c <<'STUB'
 #include <stdbool.h>
 #include <stddef.h>

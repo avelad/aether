@@ -256,8 +256,7 @@ static void id3_read(FILE *f, track_t *t)
          * v2.2 is six bytes of header with a three-character id and a
          * three-byte size; v2.3 and v2.4 are ten with four of each, and only
          * v2.4's size is syncsafe. Reading a v2.2 tag with the v2.3 layout
-         * walks straight off the end of the first frame, so this used to skip
-         * v2.2 entirely -- those files simply had no tags on this device. */
+         * walks straight off the end of the first frame. */
         const bool v22 = (ver == 2);
         const uint32_t fhlen = v22 ? 6 : 10;
 
@@ -326,7 +325,7 @@ static void id3_read(FILE *f, track_t *t)
  * Every listing opened every MP3 in the folder and walked its ID3 frames --
  * on entering the folder, on Back into it, and on every return to the app.
  * That is the LVGL task holding the UI lock on a card read: 0.9 s for the
- * eighteen tracks of one album, measured on V1, 2026-10-07, with the screen
+ * eighteen tracks of one album, measured on V1, with the screen
  * frozen for all of it.
  *
  * The files do not change while we look at them, so the answer is kept in
@@ -384,7 +383,7 @@ static void memo_put(const os_dir_entry_t *de, const track_t *t)
         if (nm) { s_memo = nm; s_memo_cap = cap; slot = s_memo_n++; }
     }
     /* Full: overwrite in turn. A library past four thousand tracks re-reads
-     * some tags now and then, which is what all of them used to do. */
+     * some tags now and then. */
     if (slot < 0 && s_memo_n > 0) { slot = s_memo_next; s_memo_next = (s_memo_next + 1) % s_memo_n; }
     if (slot < 0) return;
     s_memo_key[slot] = k;
@@ -678,7 +677,7 @@ static void writer_task(void *arg)
     while (!s_ring_stop) {
         /* ONLY WHILE PLAYING. A pause closes the codec (pause_gate) and a stop
          * hands it to whoever asked -- an alarm, usually. This kept draining the
-         * ring into the closed channel regardless: measured on V1, 2026-10-03,
+         * ring into the closed channel regardless: measured on V1,
          * every write then failed after ~1 s, for as long as the pause lasted,
          * and the first write after an alarm had retuned the codec put stale
          * 44.1 kHz music into its tone. What is in the ring stays there for the
@@ -708,11 +707,10 @@ static void writer_task(void *arg)
 
 /* The ring belongs to playback, not to one decoder.
  *
- * It used to be allocated and torn down inside play_mp3_file(), so a WAV
- * pushed samples into a ring nobody had made: memcpy through a null pointer,
- * and the first .wav played after boot took the device with it. The writer was
- * not running either, so even with the buffer there the track would have
- * filled it and gone silent. */
+ * Allocated and torn down inside play_mp3_file(), it would leave a WAV pushing
+ * samples into a ring nobody had made: memcpy through a null pointer, and the
+ * first .wav played after boot takes the device with it. The writer has to be
+ * running too, or the track fills the buffer and goes silent. */
 static void ring_start(void)
 {
     /* PSRAM, because a quarter of a megabyte of internal memory would be
@@ -783,11 +781,11 @@ static void set_fmt(const char *codec, uint32_t rate, uint32_t kbps, uint32_t bi
 
 /* Pause hands the codec back.
  *
- * It used to only stop writing, leaving the I2S channel open on a track nobody
- * was listening to -- and that channel is shared, so a paused song meant the
- * Recorder could not record. Closing the device and reopening it on resume is
- * what makes "paused" mean the hardware is free -- which matters beyond the
- * Recorder now: os_audio asks board_audio_play_open() before it plays a
+ * Only stopping the writes would leave the I2S channel open on a track nobody
+ * is listening to -- and that channel is shared, so a paused song would keep
+ * the Recorder from recording. Closing the device and reopening it on resume
+ * is what makes "paused" mean the hardware is free -- which matters beyond the
+ * Recorder: os_audio asks board_audio_play_open() before it plays a
  * notification tone, so a paused player is a player that lets the device beep
  * and a playing one is not. */
 static bool pause_gate(uint32_t rate, bool *open)
@@ -845,9 +843,9 @@ static void play_wav_file(const char *path)
     }
     fclose(f);
     ring_finish();
-    /* Only if this track still holds the codec. Stopped while paused, it was
-     * already closed -- and by now an alarm may own it, which this used to
-     * close under the ringing tone. */
+    /* Only if this track still holds the codec. Stopped while paused, it is
+     * already closed -- and by now an alarm may own it, and closing it would
+     * cut the ringing tone. */
     if (open) board_audio_play_stop();
 }
 

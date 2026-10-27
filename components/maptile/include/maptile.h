@@ -6,10 +6,8 @@
  * level where a single tile covers everything.
  *
  * Held as JPEG, the same format as every tile on the card, and decoded through
- * the same call. It used to be baked as raw RGB565 — 128 KB of flash — so that
- * it needed no decoder and therefore still drew in the simulator, which had no
- * JPEG unit. The simulator decodes JPEG in software now, so that reason is
- * gone: this is roughly a tenth of the flash, and one code path instead of two.
+ * the same call: roughly a tenth of the flash of raw RGB565 (128 KB), and one
+ * code path instead of two. The simulator decodes JPEG in software.
  */
 #pragma once
 

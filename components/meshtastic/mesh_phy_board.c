@@ -158,29 +158,29 @@ static float util_percent(void)
  *
  * ONE TASK OWNS THE RADIO'S EVENTS. It sleeps until the radio's interrupt (or
  * a send request) wakes it, drains everything the chip has pending, and goes
- * back to sleep. It was a 50 ms receive poll plus a sender that polled every
- * 5 ms for TX_DONE while holding the radio and its shared SPI bus; now a quiet
- * channel costs one full check a second, and a packet is read when it lands.
+ * back to sleep. A quiet channel costs one full check a second, and a packet
+ * is read when it lands -- no receive poll, and no sender polling for TX_DONE
+ * while holding the radio and its shared SPI bus.
  *
  * Sends come here too, as a request the caller waits on. Two tasks each
- * waiting on the radio was the alternative, and the interrupt can only wake
+ * waiting on the radio would not work: the interrupt can only wake
  * one of them: the sender would hold the radio waiting for a completion that
  * only the other could see. svc_mesh never sends from inside the receive
  * callback (it queues, and its own task transmits), so the caller waiting
  * here cannot be this task.
  *
- * Where the IRQ cannot be attached the same loop polls at the old cadence. */
+ * Where the IRQ cannot be attached the same loop polls every 50 ms. */
 #define FULL_CHECK_MS  1000   /* safety net for a lost edge; also the RX watchdog */
 #define TX_POLL_MS     5      /* polling fallback only */
 #define DRAIN_MAX      8      /* events per wake before yielding to the wait again */
 /* A WAKE THAT FOUND NOTHING IS FOLLOWED BY A PAUSE, and that is for V1. Its
  * radio line comes through the XL9535, whose INT also falls for the touch
- * controller: measured on V1, 2026-10-12, a finger dragged across the screen
+ * controller: measured on V1, a finger dragged across the screen
  * produced ~70 edges a second, each costing two expander reads on the same I2C
  * bus the touch controller is read on. The expander's INT stays low until it
  * is read, so NOT reading it for a while silences the storm: at most one pair
- * of reads per pause, and a radio event waits at most the pause -- the old
- * poll cadence -- only while somebody is touching. A send cuts the pause. */
+ * of reads per pause, and a radio event waits at most the pause -- the
+ * polling cadence -- only while somebody is touching. A send cuts the pause. */
 #define QUIET_HOLDOFF_MS 50
 
 static bool              s_irq;                 /* the line works; else poll */

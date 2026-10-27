@@ -2,25 +2,23 @@
 #
 # Regenerate the LVGL fonts under components/assets/.
 #
-# Until now the only record of how these were built was the "Opts:" line that
-# lv_font_conv writes into the generated .c — enough to read, not enough to run,
-# and it does not capture the post-generation patch. This script is the record.
+# The "Opts:" line that lv_font_conv writes into the generated .c is enough to
+# read, not enough to run, and it does not capture the post-generation patch.
+# This script is the record of how these are built.
 #
 # Usage:  tools/gen-fonts.sh            # icons only (the default)
 #         tools/gen-fonts.sh --help
 #
 # Requires node + npm. lv_font_conv is fetched on demand via npx, pinned.
 #
-# The UI text font is generated here too, from the Roboto checked in beside it.
-# It used to come from "/Library/Fonts/Arial Unicode.ttf", a proprietary Monotype
-# face bundled with macOS: the bitmaps in this GPL-3.0 repo derived from a font
-# nobody had licence to redistribute, and the build only reproduced on a Mac that
-# happened to have that file. Both fixed.
+# The UI text font is generated here too, from the Roboto checked in beside it:
+# a freely redistributable face, so the bitmaps in this GPL-3.0 repo carry a
+# licence and the build reproduces on any machine.
 #
-# Roboto was chosen by measurement rather than taste: at 16 px it is 0.9%
-# NARROWER than the Arial it replaces, so nothing that fitted before can
-# overflow now. DejaVu -- the other candidate, already in the tree -- measured
-# 11% wider, and 14% on the German compounds, which are our tightest strings.
+# Roboto is chosen by measurement rather than taste: at 16 px it is 0.9%
+# NARROWER than Arial. DejaVu -- the other candidate, already in the tree --
+# measures 11% wider, and 14% on the German compounds, which are our tightest
+# strings.
 
 set -euo pipefail
 
@@ -40,8 +38,7 @@ SIZES=(40 28 20)
 # Codepoints come from the upstream .codepoints file; do not guess them, several
 # are not what you would assume (photo is e693, not e410).
 #
-# Chosen deliberately so no two apps share a glyph — the old set had Files and
-# Maps on the same symbol AND the same colour. See docs/ROADMAP.md B1.
+# Chosen deliberately so no two apps share a glyph (and colour).
 GLYPHS=(
     "explore:e87a:COMPASS"
     "folder:e2c7:FILES"
@@ -64,13 +61,12 @@ GLYPHS=(
     "chat:e0c9:MESH"
     "notifications:e7f5:BELL"   # fallback badge for a notification with no app icon
     "home:e9b2:HOME"            # the navigation bar's home key
-    # The navigation bar's back key. It used to be LVGL's FontAwesome
-    # LV_SYMBOL_LEFT, and mixing that set with this one is what put the two
-    # nav keys 11 px out of line with each other: measured on a real frame,
-    # the arrow sat on its key's centre and the house sat below it, because
-    # FontAwesome draws arrows on the em and its house on the baseline. Both
-    # keys now come from Material Symbols, which is the set the launcher
-    # already proves centres correctly.
+    # The navigation bar's back key. Not LVGL's FontAwesome LV_SYMBOL_LEFT:
+    # mixing that set with this one puts the two nav keys 11 px out of line
+    # with each other (measured on a real frame, the arrow sits on its key's
+    # centre and the house below it, because FontAwesome draws arrows on the
+    # em and its house on the baseline). Both keys come from Material Symbols,
+    # which is the set the launcher proves centres correctly.
     "arrow_back_ios_new:e2ea:BACK"
     # The power menu. Codepoints read from the upstream .codepoints file, as the
     # comment above insists: power_settings_new is f8c7, not the e-something you
@@ -102,8 +98,8 @@ GLYPHS=(
     "brightness_6:e3ab:DISPLAY"
     "schedule:efd6:CLOCK"
     "battery_full:e1a5:BATTERY"
-    # The status bar's power state. One glyph with a colour used to carry all
-    # of it, and "charging" and "full on a cable" came out identical. Bars for
+    # The status bar's power state. One glyph with a colour cannot carry all
+    # of it: "charging" and "full on a cable" would come out identical. Bars for
     # the level on battery, the bolt while current goes in, the plug when the
     # cable is in and nothing is charging. Read from the .codepoints file --
     # battery_1_bar is f09c, not the ebd-something its neighbour 0 suggests.
@@ -238,18 +234,16 @@ DISPLAY_RANGE="0x20-0x7F,0xB0,0xD7,0xF7,0x2026,0x2212"
 
 # The 37 LVGL built-in symbols this OS actually draws, baked into the UI face.
 #
-# They used to arrive through a runtime fallback to Montserrat 14, which meant
-# carrying a whole second font -- 13.4 KB -- for a handful of FontAwesome
-# glyphs. Taking them from the FontAwesome file LVGL already vendors removes
-# both the fallback and the last reason to compile any Montserrat at all.
+# A runtime fallback to Montserrat 14 would mean carrying a whole second font
+# -- 13.4 KB -- for a handful of FontAwesome glyphs. Taking them from the
+# FontAwesome file LVGL already vendors removes both the fallback and any
+# reason to compile Montserrat at all.
 #
 # Exactly the 37 in use, resolved from lv_symbol_def.h rather than transcribed.
 # Add one here when a new LV_SYMBOL_* appears, or it draws as a box.
-# 0xF074 SHUFFLE and 0xF079 LOOP arrived with Music's shuffle and repeat: the
-# code referenced the LVGL macros happily and the buttons drew two empty
-# rectangles, because a macro existing says nothing about the glyph being in
-# the subset. Regenerating is safe -- the build was checked to be byte-for-byte
-# reproducible before these were added.
+# A macro existing says nothing about the glyph being in the subset: code can
+# reference an LVGL macro happily while its button draws an empty rectangle.
+# Regenerating is safe -- the build is byte-for-byte reproducible.
 # LV_SYMBOL_DUMMY (U+F8FF) is deliberately absent: it is a marker LVGL uses to
 # force a label into symbol mode, and FontAwesome has no glyph there.
 SYMBOL_RANGE="0xF001,0xF00B,0xF00C,0xF00D,0xF013,0xF015,0xF019,0xF021,0xF026,0xF028,0xF03E,0xF048,0xF04B,0xF04C,0xF04D,0xF051,0xF053,0xF054,0xF067,0xF068,0xF06E,0xF070,0xF071,0xF074,0xF077,0xF078,0xF079,0xF07B,0xF0F3,0xF11C,0xF124,0xF15B,0xF1EB,0xF240,0xF2ED,0xF55A,0xF7C2,0xF8A2"
@@ -334,9 +328,8 @@ gen_ui_font() {
 #   26  body      anything read as prose            <- the new default
 #   32  title     screen and section headings
 #
-# All three in Latin-1, which is the whole point: until now there was exactly
-# ONE face in this OS that could render Spanish and it was 16 px, so no screen
-# could adopt a larger size without "avión" turning into "avi□n". The display
+# All three in Latin-1, which is the whole point: every size can render Spanish,
+# so no screen turns "avión" into "avi□n" by adopting a larger size. The display
 # faces below stay ASCII — they draw numbers and cardinals, and that set was
 # measured rather than assumed.
 gen_ui_font 16 aether_font_16
@@ -344,14 +337,12 @@ gen_ui_font 20 aether_font_20
 gen_ui_font 26 aether_font_26
 gen_ui_font 32 aether_font_32
 
-# 20 and 28 px: the mid-sized readouts that were still on Montserrat -- the
-# Compass dial numbers, a GPS value, the Recorder clock, the setup wordmark.
+# 20 and 28 px: the mid-sized readouts -- the Compass dial numbers, a GPS
+# value, the Recorder clock, the setup wordmark.
 # Un-const like the others: os_ui sets .fallback on each at boot, and writing
 # through a const descriptor faults on real read-only memory.
-#
-# That claim was true of the code only for the 48 px face until now; the other
-# two had no fallback and drew boxes for anything outside DISPLAY_RANGE. Fixed
-# in os_ui, not here -- the point of these faces is that they stay small.
+# Without that fallback they draw boxes for anything outside DISPLAY_RANGE; it
+# lives in os_ui, not here -- the point of these faces is that they stay small.
 gen_font "$ROBOTO" 20 "$DISPLAY_RANGE" aether_display_20
 python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_display_20.c"
 gen_font "$ROBOTO" 28 "$DISPLAY_RANGE" aether_display_28
@@ -422,9 +413,8 @@ open(out, "w", encoding="utf-8").write(f"""\
  * Aether app icons — a subset of Material Symbols Outlined (Apache-2.0, see
  * components/assets/LICENSE-material-symbols) baked into an LVGL font.
  *
- * LVGL's built-in symbols are far too few for our app count: the old set had
- * two apps on LV_SYMBOL_DIRECTORY with an identical colour, and three further
- * pairs sharing a glyph. Each app now gets its own.
+ * LVGL's built-in symbols are far too few for our app count: apps would end
+ * up sharing a glyph. Each app gets its own.
  *
  * Two sizes: 28 px for the 66 px launcher tile, 20 px for the 38 px
  * notification badge. LVGL fonts are fixed-size bitmaps, so a size that is not

@@ -36,11 +36,10 @@ static int               s_head, s_len;
 static job_t             s_active[TILES_WORKERS];   /* in flight right now */
 static bool              s_busy[TILES_WORKERS];
 static SemaphoreHandle_t s_lock;
-/* One give per queued tile, TILES_WORKERS takers. This replaces a 500 ms poll:
- * the worker used to sleep in half-second blocks with an empty queue, so the
- * first tile of a new view waited up to half a second before anybody so much as
- * looked at it — dead time on the one request the user is actually watching
- * for. Pruning the queue can leave the count ahead of the queue; a worker that
+/* One give per queued tile, TILES_WORKERS takers. Not a poll: a worker
+ * sleeping in half-second blocks would leave the first tile of a new view
+ * waiting up to half a second before anybody so much as looks at it — dead
+ * time on the one request the user is actually watching for. Pruning the queue can leave the count ahead of the queue; a worker that
  * wakes to find nothing simply waits again, which is why the take has a
  * timeout and the pop is re-checked under the lock. */
 static SemaphoreHandle_t s_work;
@@ -64,8 +63,8 @@ static struct {
 static char s_url[TILES_URL_MAX] = TILES_DEFAULT_URL;
 static char s_key[TILES_KEY_MAX];
 static char s_source[TILES_SRC_MAX] = TILES_DEFAULT_SOURCE;
-/* One per worker: this was a single shared static, which two of them would
- * have read into at the same time and interleaved into both files. */
+/* One per worker: two workers reading into a single shared static at the
+ * same time would interleave it into both files. */
 EXT_RAM_BSS_ATTR static uint8_t s_buf[TILES_WORKERS][CHUNK];
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
@@ -198,9 +197,9 @@ static bool queued(int z, int x, int y)
 
 /* Newest first: the caller is the viewport, so the most recent request is the
  * one on screen. When the queue is full the OLDEST goes, for the same reason —
- * this used to drop the arriving request instead, which meant a long pan filled
- * 64 slots with abandoned tiles and then refused everything the map could
- * actually see. Caller holds the lock. */
+ * dropping the arriving request instead would let a long pan fill 64 slots
+ * with abandoned tiles and then refuse everything the map can actually see.
+ * Caller holds the lock. */
 static bool push_front(const job_t *j)
 {
     bool evicted = false;

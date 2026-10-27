@@ -80,9 +80,8 @@ typedef struct {
      * anything — see docs/apps/MESHTASTIC.md §6. */
     bool     position_enabled;
     uint8_t  position_precision;
-    /* The plain timer. 7200 s to match what a real T-Deck ships with — the 900
-     * this used to be was invented, and eight times the airtime for a device
-     * that spends most of its life stationary. */
+    /* The plain timer. 7200 s to match what a real T-Deck ships with — a
+     * device that spends most of its life stationary. */
     uint16_t position_interval_s;
     /* Smart position: send on movement instead of only on the clock. The floor
      * is what stops a brisk walk transmitting continuously. Observed defaults,
@@ -164,7 +163,7 @@ size_t mesh_config_psk_format(const uint8_t *key, size_t size, char *out, size_t
  * MUST be called after changing `preset` or any channel's name or PSK. It is
  * not housekeeping: a channel whose stored name is empty hashes the PRESET's
  * name, so switching from LongFast to SFNarrow changes the default channel's
- * hash — and a channel left with the old hash silently matches nothing. The
+ * hash — and a channel left with a stale hash silently matches nothing. The
  * radio then looks dead rather than misconfigured.
  *
  * mesh_config_parse() calls this, so a freshly loaded config is always

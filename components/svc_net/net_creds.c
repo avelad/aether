@@ -229,12 +229,11 @@ bool net_creds_load(void)
         }
     }
 
-    /* NOTHING IN NVS: look where they used to live, once.
+    /* NOTHING IN NVS: look for a plaintext /store/wifi.txt, once.
      *
-     * A device that has been joining networks has a /store/wifi.txt full of
-     * them, and losing somebody's saved passwords because the storage moved is
-     * exactly the kind of upgrade nobody forgives. Read it, write it where it
-     * belongs now, and delete it -- so the plaintext file does not linger after
+     * Losing somebody's saved passwords because of where they are stored is
+     * exactly the kind of upgrade nobody forgives. Read it, write it to NVS,
+     * and delete it -- so the plaintext file does not linger after
      * the thing that reads it has stopped looking. */
     if (!os_store_ready()) return false;
     const int n = os_store_read(NET_CREDS_PATH, text, sizeof text - 1);

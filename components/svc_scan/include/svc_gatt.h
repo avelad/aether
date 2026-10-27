@@ -2,9 +2,9 @@
  * svc_gatt — ask a device what it is, one device at a time.
  *
  * This is the request/response half of the radio link, and it exists as its own
- * thing because SCANNERS §11.7 said to reserve exactly this: until now
- * everything flowed C6 -> P4 as telemetry, and retrofitting a request channel
- * after the protocol is fixed is the expensive path.
+ * thing because SCANNERS §11.7 reserves exactly this: everything else flows
+ * C6 -> P4 as telemetry, and retrofitting a request channel after the protocol
+ * is fixed is the expensive path.
  *
  * WHAT A REQUEST COSTS. A connection TRANSMITS. On the board the C6 leaves the
  * Remote ID sniffer's channel-hopping schedule for as long as the link is up,
@@ -14,13 +14,12 @@
  * WHERE IT RUNS. On the simulator, the bridge in sim/bridge — the same process
  * that scans, because two CBCentralManagers in separate processes do not
  * coexist, and the C6 has that same one-radio shape (§11.11). On the board, the
- * link, once it exists.
+ * co-processor link.
  *
  * WHAT COMES BACK. The Device Information Service and Battery, which is what
  * the brief asked for, plus the whole discovered tree for the developer view.
  * Values are immutable for the life of the device — model, serial, hardware
- * revision never change — which is why §11.9 replaced the proposed polling with
- * a cache.
+ * revision never change — which is why §11.9 uses a cache, not polling.
  */
 #pragma once
 

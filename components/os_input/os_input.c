@@ -201,10 +201,10 @@ static const lv_buttonmatrix_ctrl_t ctrl_de[] = {
 
 /* --- Symbols / numbers (shared, two pages like iOS) ---
  *
- * One page cannot hold the set. The old single page had no brace, bracket,
- * backslash, pipe, tilde, angle bracket or equals — which made a URL template
- * like https://…/{z}/{x}/{y}.jpg literally impossible to type, and that is
- * exactly what the Maps tile field asks for. Splitting into "123" and "#+="
+ * One page cannot hold the set: without brace, bracket, backslash, pipe,
+ * tilde, angle bracket and equals, a URL template like
+ * https://…/{z}/{x}/{y}.jpg is impossible to type, and that is exactly what
+ * the Maps tile field asks for. Splitting into "123" and "#+="
  * follows iOS, and the second page is where the programmer's punctuation
  * lives.
  *
@@ -725,14 +725,13 @@ static void keyboard_event(lv_event_t *e)
 
             /* AND SO DOES THE LETTER, for the same reason.
              *
-             * Insertion used to wait for LV_EVENT_RELEASED, which costs a
-             * whole finger-lift before anything appears -- and worse, a button
-             * matrix tracks ONE press at a time. Typing quickly means pressing
-             * the next key before releasing the last, and every one of those
-             * overlaps was a key that never arrived. That is the dropped
-             * letters; the delay was only the half you could see.
+             * Waiting for LV_EVENT_RELEASED costs a whole finger-lift before
+             * anything appears -- and worse, a button matrix tracks ONE press
+             * at a time. Typing quickly means pressing the next key before
+             * releasing the last, and every one of those overlaps would be a
+             * key that never arrives.
              *
-             * The long-press accent picker still works: it takes the base
+             * The long-press accent picker works too: it takes the base
              * character back below before opening. */
             const uint32_t id = lv_buttonmatrix_get_selected_button(kb);
             s_active_btn = id;
@@ -788,7 +787,7 @@ static void keyboard_event(lv_event_t *e)
         }
 
         case LV_EVENT_RELEASED:
-            /* Nothing to insert here any more -- the press did it. The release
+            /* Nothing to insert here -- the press did it. The release
              * only clears the state the long-press handler reads. */
             s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
             s_inserted = false;
@@ -1347,9 +1346,8 @@ static void key_tick(lv_timer_t *t)
             continue;
         }
 
-        /* A KEY IS A TOUCH, as far as the screen is concerned. Typing used to
-         * let the display time out mid-sentence, because the idle clock only
-         * ever saw the touchscreen. And a key on a dark screen WAKES it and
+        /* A KEY IS A TOUCH, as far as the screen is concerned, or the display
+         * would time out mid-sentence while somebody types. And a key on a dark screen WAKES it and
          * types nothing: the first press of a sentence would otherwise be
          * swallowed by the same wake that revealed the field. */
         if (!os_power_screen_is_on()) { os_power_wake(); s_held = BOARD_KEY_NONE; continue; }

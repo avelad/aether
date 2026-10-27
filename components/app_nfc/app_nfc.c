@@ -88,10 +88,10 @@ static uint8_t     s_mfc_secs;
 /* THE SCREEN STAYS ON THROUGHOUT THE READ TAB, like the Recorder while
  * recording: a reader that goes dark ten seconds after you open it, before you
  * have found the card to wave, is a reader you fight. Tied to the tab, NOT to
- * whether the RF field actually started -- the first version held the lock only
- * on a successful board_nfc_read_start(), so a chip that refused to start left
- * BOTH no read and a screen that kept sleeping, which is exactly the pair of
- * symptoms that were reported. Saved and a closed app release it. */
+ * whether the RF field actually started -- holding the lock only on a
+ * successful board_nfc_read_start() would leave a chip that refuses to start
+ * with BOTH no read and a screen that keeps sleeping. Saved and a closed app
+ * release it. */
 static void set_wake(bool on)
 {
     if (on == s_wake) return;
@@ -588,10 +588,10 @@ static void build_read(void)
     }
 
     /* A COMPACT SAVE, AND A LINE THAT SAYS JUST WAVE THE NEXT ONE. There is no
-     * "read another" button any more: the field stays on and the screen
-     * replaces itself when a different card is presented, so a full-width
-     * 96 px button pair -- which filled the short landscape screen -- was both
-     * too big and no longer needed. The button sits inline with the hint. */
+     * "read another" button: the field stays on and the screen replaces itself
+     * when a different card is presented, so a full-width 96 px button pair --
+     * which would fill the short landscape screen -- has no job. The button
+     * sits inline with the hint. */
     lv_obj_t *bar = lv_obj_create(s_body);
     lv_obj_remove_style_all(bar);
     lv_obj_set_width(bar, LV_PCT(100));

@@ -1474,10 +1474,10 @@ static void draw_aircraft(lv_event_t *ev)
 
         /* The name beside the dot — for the SELECTED aircraft only.
          *
-         * Every aircraft used to be labelled, which reads fine with one and
-         * falls apart with two: at 880 m apart the names overlapped each
-         * other, one ran off the right edge, and the label of the near one was
-         * drawn across the marker of the far one. Naming just the selected one
+         * Labelling every aircraft reads fine with one and falls apart with
+         * two: at 880 m apart the names overlap each other, one runs off the
+         * right edge, and the label of the near one is drawn across the
+         * marker of the far one. Naming just the selected one
          * costs nothing, because the card names it too and tapping any dot
          * moves the selection — that is what makes the others reachable. */
         if (ac->uas_id[0] && s_zoom >= 6 && selected) {
@@ -1609,12 +1609,11 @@ static void draw(void)
 
     /* The tiles that actually touch the viewport, derived from its edges.
      *
-     * This used to be a symmetric guess -- cols = vw/px + 2, then dx swept
-     * -cols/2..+cols/2 -- which yields cols+1 values, not cols. In portrait
-     * that asked for 25 tiles from a pool of 24, and since dy is the outer
-     * loop the sweep ran out of slots partway through the LAST row: the map
-     * drew fine except for a band of missing tiles along the bottom edge.
-     * Computing the covering range instead means the count is what the screen
+     * A symmetric guess -- cols = vw/px + 2, then dx sweeping -cols/2..+cols/2
+     * -- yields cols+1 values, not cols. In portrait that asks for 25 tiles
+     * from a pool of 24, and since dy is the outer loop the sweep runs out of
+     * slots partway through the LAST row: a band of missing tiles along the
+     * bottom edge. Computing the covering range instead means the count is what the screen
      * needs and nothing is left over to truncate. */
     double half_w = (double)vw / 2.0 / px_per_tile;
     double half_h = (double)vh / 2.0 / px_per_tile;
@@ -1623,13 +1622,13 @@ static void draw(void)
 
     /* Anything still queued that this view no longer covers is no longer
      * wanted. Zooming from 14 out to 5 walks through nine levels and each one
-     * queues a screenful; nothing dropped them, so the worker went on fetching
-     * views nobody was looking at, a quarter of a second apiece.
+     * queues a screenful; without this the worker would go on fetching views
+     * nobody is looking at, a quarter of a second apiece.
      *
-     * The rectangle matters as much as the zoom, and it is why this moved down
-     * here: panning never changes the level, so pruning by zoom alone left a
-     * long drag queueing screenful after screenful of ground already gone past
-     * -- all of it still fetched, ahead of what the map was showing. */
+     * The rectangle matters as much as the zoom, and it is why this sits down
+     * here: panning never changes the level, so pruning by zoom alone would
+     * leave a long drag queueing screenful after screenful of ground already
+     * gone past -- all of it fetched, ahead of what the map is showing. */
     svc_tiles_retain_view(s_zoom, tx0, ty0, tx1, ty1);
     int world=1<<s_zoom,first=((tx0%world)+world)%world;
     for(int i=0;i<CACHE_MAX;i++) if(s_cache[i].pending) {

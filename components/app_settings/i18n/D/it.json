@@ -276,7 +276,7 @@
   "D_VDB_WRITING": "Salvataggio",
   "D_VENDOR_DB": "Nomi dei produttori",
   "D_VENDOR_NO": "Non installate",
-  "D_VENDOR_NOTE": "Nominare il produttore di un dispositivo richiede due tabelle che non fanno parte del firmware: circa un megabyte, e cambiano ogni mese. Generale sulla scheda con tools/fetch-vendor-db.py. Senza di esse gli scanner mostrano l'indirizzo, che è ciò che mostrano comunque per un produttore sconosciuto.",
+  "D_VENDOR_NOTE": "Nominare il produttore di un dispositivo richiede due tabelle che non fanno parte del firmware: circa un megabyte, e cambiano ogni mese. Scaricale in Impostazioni › Produttori. Senza di esse gli scanner mostrano l'indirizzo, che è ciò che mostrano comunque per un produttore sconosciuto.",
   "D_VENDOR_YES": "Disponibili",
   "D_VOLUME": "Volume",
   "D_WARM": "Tiepido",

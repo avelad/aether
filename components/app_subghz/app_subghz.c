@@ -382,9 +382,8 @@ static bool store_save(const char *name, const board_subghz_signal_t *sig,
     return board_subghz_save(path, sig, pulses, count);
 }
 
-/* The record this app wrote before phase 4. Still read, because tidying up a
- * file format is not a reason to lose somebody's saved signals. Nothing writes
- * it any more. */
+/* The app's own pre-`.sub` record. Read, because tidying up a file format is
+ * not a reason to lose somebody's saved signals; nothing writes it. */
 static bool store_load_legacy(const char *name, board_subghz_signal_t *sig,
                               int32_t *pulses, size_t cap, size_t *count)
 {
@@ -437,7 +436,7 @@ static bool store_load_legacy(const char *name, board_subghz_signal_t *sig,
     return true;
 }
 
-/* `.sub` first, the old record as a fallback. */
+/* `.sub` first, the pre-`.sub` record as a fallback. */
 static bool store_load(const char *name, board_subghz_signal_t *sig,
                        int32_t *pulses, size_t cap, size_t *count)
 {
@@ -930,7 +929,7 @@ static void restart_radio(void)
 {
     board_subghz_stop();
     if (board_subghz_available()) {
-        /* A new band is a new noise floor: what was heard on the old one says
+        /* A new band is a new noise floor: what was heard on the last one says
          * nothing about this one. */
         s_rssi_floor = 0.0f;
         s_rssi_peak = -127.0f;
@@ -1067,10 +1066,9 @@ static lv_obj_t *s_an_list, *s_an_freq, *s_an_bar, *s_an_rssi, *s_an_pos, *s_an_
 
 /* THE LIST IS UPDATED IN PLACE, and that is not an optimisation.
  *
- * A sweep finishes several times a second, and the first version rebuilt the
- * whole list on each one. Rebuilding destroys the objects the finger is
- * holding, so the list could not be scrolled at all -- reported as "el scroll
- * de analizar no funciona", and it was exactly that. Only a change in WHICH
+ * A sweep finishes several times a second. Rebuilding the whole list on each
+ * one destroys the objects the finger is holding, so the list could not be
+ * scrolled at all. Only a change in WHICH
  * frequencies are listed, or their order, justifies new objects; a stronger
  * reading on a row already shown is three label writes.
  *
@@ -1121,8 +1119,7 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(top, false);
-    /* Not clickable: an inner container swallows the tap otherwise, which is
-     * the bug the listen list already paid for once. */
+    /* Not clickable: an inner container swallows the tap otherwise. */
     lv_obj_set_clickable(top, false);
 
     char hz[24];
@@ -1343,7 +1340,7 @@ static void seg_clicked(lv_event_t *e)
 /* The tick's copy of the signal list. Sixteen records of ~620 bytes -- the
  * decoded text and the serialised .sub travel with each -- were a 10,104-byte
  * frame on the 16 KB LVGL task, five times a second (-Wframe-larger-than=4096,
- * 2026-09-30). Only the LVGL task runs tick(), so one static copy is enough. */
+ *). Only the LVGL task runs tick(), so one static copy is enough. */
 EXT_RAM_BSS_ATTR static board_subghz_signal_t s_fresh[16];
 
 static void tick(lv_timer_t *t)

@@ -2,9 +2,8 @@
  * Aether app icons — a subset of Material Symbols Outlined (Apache-2.0, see
  * components/assets/LICENSE-material-symbols) baked into an LVGL font.
  *
- * LVGL's built-in symbols are far too few for our app count: the old set had
- * two apps on LV_SYMBOL_DIRECTORY with an identical colour, and three further
- * pairs sharing a glyph. Each app now gets its own.
+ * LVGL's built-in symbols are far too few for our app count: apps would end
+ * up sharing a glyph. Each app gets its own.
  *
  * Two sizes: 28 px for the 66 px launcher tile, 20 px for the 38 px
  * notification badge. LVGL fonts are fixed-size bitmaps, so a size that is not

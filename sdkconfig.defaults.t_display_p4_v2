@@ -18,14 +18,11 @@ CONFIG_ECM_DISABLE_CDC_NOTIFICATION=n
 # NO PRE-PRODUCTION SILICON PIN HERE, AND THAT IS A DELIBERATE ASSUMPTION.
 #
 # sdkconfig.defaults.t_display_p4 pins the build to ESP32-P4 revision v1.0,
-# because the V1 unit on this desk reads back v1.0 and ESP-IDF 5.5 defaults to
-# a minimum of v3.1. That comment ends by predicting this file:
+# because a V1 unit reads back v1.0 and ESP-IDF 5.5 defaults to a minimum of
+# v3.1; one binary cannot serve both.
 #
-#   "If a later board reads back v3.x, this pair comes out again -- one binary
-#    cannot serve both."
-#
-# A V2 board is that later board, so the IDF default (v3.1+) stands. NOBODY HAS
-# READ A REVISION OFF A V2 UNIT. If one comes up and the bootloader refuses
+# Here the IDF default (v3.1+) stands. NO REVISION HAS BEEN READ OFF A V2 UNIT.
+# If one comes up and the bootloader refuses
 # with "requires chip revision in range [v3.1 - v3.99]", the fix is to copy the
 # two CONFIG_ESP32P4_* lines out of the V1 defaults -- not --force, for the
 # reasons that file spells out at length.

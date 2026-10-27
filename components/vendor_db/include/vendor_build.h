@@ -2,13 +2,10 @@
  * vendor_build — turn IEEE's CSV and the Bluetooth SIG's YAML into the two
  * files vendor_db reads, on the device, from bytes arriving over a socket.
  *
- * WHY THIS EXISTS AT ALL. The tables were built by tools/fetch-vendor-db.py on
- * a laptop and then pushed into the flash partition by reading the whole thing
- * back with esptool, adding two files with littlefs-python, and writing it
- * again. That works, it is documented, and nobody is ever going to do it: it
- * needs a cable, a Python environment and the nerve to rewrite the partition
- * that also holds the alarms and the contacts. A table that can only be updated
- * that way is a table that is updated once.
+ * WHY THIS EXISTS AT ALL. Tables built on a laptop would have to be pushed
+ * into the flash partition with a cable, a Python environment and the nerve to
+ * rewrite the partition that also holds the alarms and the contacts. A table
+ * that can only be updated that way is a table that is updated once.
  *
  * PURE, AND SEPARATE FROM THE DOWNLOAD, because this is the half that can be
  * got wrong quietly. A misparsed CSV field does not fail -- it files somebody

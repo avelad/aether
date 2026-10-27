@@ -326,11 +326,10 @@ static void hops_text(char *out, size_t cap, int hops)
 
 /* ------------------------------------------------------------------ look -- *
  *
- * ONE PALETTE, NAMED. The screens used to carry GitHub's dark palette as bare
- * hex, two dozen values deep, and no two screens agreed on what a card was.
- * Violet is the accent because it is the app's own colour on Home; red is kept
- * for what went wrong and nothing else, so an unread count no longer looks like
- * a failure. The surfaces step down on the AMOLED, where the ground is true
+ * ONE PALETTE, NAMED, so every screen agrees on what a card is. Violet is
+ * the accent because it is the app's own colour on Home; red is kept for what
+ * went wrong and nothing else, so an unread count does not look like a
+ * failure. The surfaces step down on the AMOLED, where the ground is true
  * black (os_ui_color_bg) and the TFT's near-black cards would float. */
 #define C_T1       0xe8ecf1   /* text */
 #define C_T2       0x9aa4b0   /* secondary text */
@@ -686,8 +685,7 @@ static lv_obj_t *kv_row(lv_obj_t *card, const char *k, const char *v, uint32_t c
 /* --- the frame every view sits in --------------------------------------------
  *
  * THREE SECTIONS, AND THEY STAY IN SIGHT. Chats, Nodes and Pins are the app's
- * places; the old five chips mixed them with three conversation filters, and
- * the fifth fell off the edge of a portrait screen. Portrait shows them as a
+ * places, and they always fit a portrait screen. Portrait shows them as a
  * segmented control on the section's own screen; landscape gives them a rail
  * down the left of EVERY view -- a node's detail still says "Nodes" beside it.
  * Back pops one view and keeps the list as it was left; the rail goes to the
@@ -767,9 +765,9 @@ static void rail_badge_set(lv_obj_t *pill, int n)
     lv_obj_set_overflow_visible(lv_obj_get_parent(pill), true);
 }
 
-/* A pushed view builds its own rail once, so its count went stale while the
- * view stayed up: opening a conversation marks it read and the badge beside it
- * kept the old number until the thread was left. `root` is that view's root. */
+/* A pushed view builds its own rail once, so its count must be refreshed while
+ * the view stays up: opening a conversation marks it read, and the badge beside
+ * it would otherwise keep the old number until the thread was left. `root` is that view's root. */
 static void rail_badge_sync(lv_obj_t *root)
 {
     if (root == NULL || lv_obj_get_child_count(root) < 1) return;
@@ -1132,26 +1130,23 @@ static void bubble_long_cb(lv_event_t *e);
  * is usually still "!56852932" -- their NODEINFO comes minutes or hours later,
  * or when somebody presses "ask who this is". Rebuilding the thread to pick the
  * name up would throw away the scroll position and the keyboard, so each drawn
- * item keeps its sender label and senders_tick() repaints it in place.
- *
- * This used to be a separate array of 24, filled oldest first: in a window of
- * forty, the newest messages -- the ones on screen -- were the ones never
- * repainted. bubble() hands the label back here instead. */
+ * item keeps its sender label and senders_tick() repaints it in place;
+ * bubble() hands the label back here, so every drawn bubble is covered, the
+ * ones on screen included. */
 static lv_obj_t *s_made_sender;
 
 /* HOW MANY BUBBLES A THREAD BUILDS AT ONCE.
  *
- * It used to build every message in the conversation, and the store holds 300.
- * Each bubble is a container, a wrapped label and a state glyph, so opening a
- * busy channel meant several hundred objects laid out before the screen
- * appeared -- which is the slowness that was reported, and also why the view
- * did not reliably land on the newest message: the scroll was set before that
- * much wrapped text had settled on a height.
+ * The store holds 300 messages. Each bubble is a container, a wrapped label
+ * and a state glyph, so building them all would lay out several hundred objects
+ * before the screen appears -- slow, and the view would not reliably land on
+ * the newest message, because the scroll is set before that much wrapped text
+ * settles on a height.
  *
  * The newest THREAD_PAGE are drawn on open; scrolling near the top inserts
  * THREAD_BATCH more above, without moving what is being read.
  *
- * Both sizes are measured, on V1 in landscape (2026-10-12): the pass that
+ * Both sizes are measured, on V1 in landscape: the pass that
  * opens a thread took 253 ms with 40 bubbles and 151 ms with 20; inserting 30
  * above held one LVGL pass for 172 ms, 10 for 82 ms -- against ~46 ms for a
  * plain scrolling frame on that panel. Most of it is laying out wrapped text,
@@ -1226,9 +1221,8 @@ static lv_obj_t *bubble(lv_obj_t *root, const mesh_hist_t *m)
 
     lv_obj_t *b = lv_obj_create(row);
     lv_obj_set_clickable(b, true);
-    /* A TAP OPENS THE OPTIONS, on every message. Only our own used to answer a
-     * plain tap; somebody else's needed a long press nothing on screen hinted
-     * at. A long press still works, for the hands that learned it. */
+    /* A TAP OPENS THE OPTIONS, on every message, ours or somebody else's. A
+     * long press works too. */
     lv_obj_add_event_cb(b, bubble_long_cb, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)m->id);
     lv_obj_add_event_cb(b, bubble_long_cb, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)m->id);
     lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -1589,14 +1583,10 @@ static void reply_cancel_cb(lv_event_t *e)
 
 /* THE ROOT IS REMEMBERED, NOT DEDUCED.
  *
- * Three callbacks used to find the view root by walking up exactly two parents
- * from the widget that was tapped, and that only works while nobody changes the
- * nesting. Adding rows to these screens changed it, and the unpin button then
- * cleaned and redrew into whatever object happened to be two levels up -- which
- * put a node detail on top of the home screen, reported with a photograph.
- *
- * A root that is handed to on_create() does not need to be inferred from the
- * tree afterwards. */
+ * Walking up a fixed number of parents from the tapped widget only works while
+ * nobody changes the nesting; when it changes, a callback cleans and redraws
+ * into whatever object happens to be that many levels up. A root that is handed
+ * to on_create() does not need to be inferred from the tree afterwards. */
 static void thread_sync(void);
 static void thread_to_bottom(lv_anim_enable_t anim);
 
@@ -1676,10 +1666,10 @@ static void thread_kb_cb(int32_t height)
 
     /* PAD BY THE OVERLAP, NOT BY THE KEYBOARD.
      *
-     * The first version padded by the keyboard's full height, which left a
-     * visible band of nothing between the input and the keys -- the root
-     * already ends above the bottom of the screen, so most of that padding was
-     * clearing space that was never covered.
+     * Padding by the keyboard's full height would leave a visible band of
+     * nothing between the input and the keys -- the root already ends above the
+     * bottom of the screen, so most of that padding would clear space that is
+     * never covered.
      *
      * What is wanted is the part of the root the keyboard actually sits on top
      * of: its bottom edge in screen coordinates, minus where the keyboard
@@ -1729,14 +1719,12 @@ static void conv_ref(const mesh_conv_t *c, char *out, size_t cap)
  *
  * THE THREAD IS A TIMELINE, AND IT CHANGES AT ITS ENDS.
  *
- * It used to be redrawn whole whenever the message store moved -- and the
- * store's revision is global, so a message on ANOTHER channel, or an
- * acknowledgement for another chat, cleaned out every bubble and dropped
- * whoever was reading back at the newest one, every 700 ms on a busy mesh.
- * "Show earlier" did the same: it widened the window, redrew it, and landed at
- * the bottom again.
+ * The store's revision is global, so a message on ANOTHER channel, or an
+ * acknowledgement for another chat, moves it; redrawing the whole thread on
+ * every move would clean out every bubble and drop whoever is reading back at
+ * the newest one, every 700 ms on a busy mesh.
  *
- * Now the conversation is laid out as one list, oldest first -- its messages,
+ * So the conversation is laid out as one list, oldest first -- its messages,
  * with the channel's pins woven in by time -- and what is drawn is a run of it
  * that ends at the newest. A change is compared against what is drawn: new
  * entries are appended; an entry whose drawing depends on something that moved
@@ -2132,9 +2120,9 @@ static void thread_visibility_sync(void)
  * has to reach the card. Without this the badge came back at the next launch
  * with its old number.
  *
- * AND THE NOTIFICATION GOES, because it has now been seen. It used to survive
- * being read whenever the thread was reached by hand rather than by tapping the
- * banner -- os_notify_take_ref() only clears the one that OPENED the app. A
+ * AND THE NOTIFICATION GOES, because it has now been seen -- also when the
+ * thread was reached by hand rather than by tapping the banner, since
+ * os_notify_take_ref() only clears the one that OPENED the app. A
  * notification that outlives reading is one nobody trusts afterwards. */
 static void thread_mark_read(void)
 {
@@ -2593,7 +2581,7 @@ static void thread_header(lv_obj_t *body)
 }
 
 /* A ROTATION RE-FLOWS THE BUBBLES. Their widest is a share of the feed's width,
- * worked out when they were drawn; turned on its side the old figure would
+ * worked out when they were drawn; turned on its side that figure would
  * leave long lines too narrow, or too wide the other way. Redrawn from a timer
  * -- never from inside SIZE_CHANGED -- at the same depth, kept at the bottom
  * when it was there. */
@@ -2640,9 +2628,7 @@ static void thread_create(lv_obj_t *root)
 
     /* THE MESSAGES SCROLL, THE COMPOSE BAR DOES NOT.
      *
-     * The bubbles used to go straight into the view root, which does not
-     * scroll: a conversation longer than the screen simply had its older half
-     * off the top with no way to reach it. They go in their own container now,
+     * The view root does not scroll, so the bubbles go in their own container,
      * which takes the leftover height and scrolls vertically, and the compose
      * bar sits outside it so it stays put and stays reachable however long the
      * thread gets. */
@@ -2667,15 +2653,13 @@ static void thread_create(lv_obj_t *root)
         lv_obj_set_style_pad_ver(s_history_wait_label, 20, LV_PART_MAIN);
     }
 
-    /* FOUR SENTENCES REPLACED BY A DISABLED BUTTON.
+    /* A DISABLED BUTTON, NOT AN EXPLANATION.
      *
-     * They explained, at the top of every direct thread, which of two kinds of
-     * encryption this one would get and who could read it. All four described a
-     * situation that can no longer arise: a direct message without the other
-     * node's key is not weaker now, it is REFUSED -- upstream drops it as a
-     * "legacy DM" and it reaches nobody. Sending one anyway and narrating the
-     * consequence is worse than not offering it, so the compose bar goes
-     * unavailable and says why in one line. */
+     * A direct message without the other node's key is not weaker, it is
+     * REFUSED -- upstream drops it as a "legacy DM" and it reaches nobody.
+     * Sending one anyway and narrating the consequence is worse than not
+     * offering it, so the compose bar goes unavailable and says why in one
+     * line. */
 
     s_thread_kb_h = 0;
     os_input_set_kb_cb(thread_kb_cb);
@@ -2790,12 +2774,10 @@ static void thread_create(lv_obj_t *root)
 
     /* A DIRECT MESSAGE WITHOUT THEIR KEY CANNOT BE SENT, so it is not offered.
      *
-     * It used to be sent with the channel key and explained away in three
-     * lines of small print. That explanation described a message which, on any
-     * current firmware, is DISCARDED at the far end -- upstream calls it a
-     * legacy DM and drops it before anyone sees it. Offering a button that
-     * produces a message nobody receives, and describing the privacy of a
-     * thing that never arrives, is worse than not offering it.
+     * Sent with the channel key, it would be DISCARDED at the far end --
+     * upstream calls it a legacy DM and drops it before anyone sees it.
+     * Offering a button that produces a message nobody receives is worse than
+     * not offering it.
      *
      * We learn the key from their NodeInfo, so this clears itself: the request
      * below asks for one, and re-entering the thread finds it. */
@@ -5949,9 +5931,9 @@ static void sort_pick_cb(lv_event_t *e)
     if (s_main_root) rebuild(s_main_root);
 }
 
-/* The four orders, in a sheet with the current one ticked. They used to be a
- * second row of chips under the search, costing a row of the list for a
- * choice made once in a while. */
+/* The four orders, in a sheet with the current one ticked: a row of chips
+ * under the search would cost a row of the list for a choice made once in a
+ * while. */
 static void sort_cb(lv_event_t *e)
 {
     (void)e;
@@ -6459,15 +6441,12 @@ static void on_create(lv_obj_t *root)
 
 /* THE LIST REDRAWS ITSELF WHEN THE MESH MOVES.
  *
- * It did not: standing on the conversation list while a message arrived showed
- * the old list, with the old unread counts and the old delivery marks, until
- * the app was left and re-entered. Everything needed was already in the store;
- * nothing was looking.
+ * Standing on the conversation list while a message arrives shows the new
+ * unread counts and delivery marks without leaving the app.
  *
  * Gated on the store's revision rather than done every tick. Rebuilding this
  * list unconditionally at 1 Hz would throw away the scroll position and redo
- * the whole index for nothing, which is the shape of the bug that made the
- * node search unusable. */
+ * the whole index for nothing, which would make the node search unusable. */
 static void live_tick(lv_timer_t *t)
 {
     (void)t;

@@ -26,9 +26,9 @@
 # IDF ships `[scheme:extram_bss]` inside esp_wifi/linker.lf, and we do not build
 # esp_wifi — the Wi-Fi lives on the C6 behind esp-hosted — so that scheme is not
 # in our fragment set. Referencing it does not fail the build: ldgen accepts the
-# name and quietly places nothing, which is how the first attempt at this file
-# linked exactly as badly as no file at all. Define our own, under our own name
-# so it cannot collide if esp_wifi is ever pulled in.
+# name and quietly places nothing, linking exactly as badly as no file at all.
+# Define our own, under our own name so it cannot collide if esp_wifi is ever
+# pulled in.
 [scheme:aether_cold_bss]
 entries:
     bss -> extern_ram
@@ -49,8 +49,8 @@ archive: libident_cache.a
 entries:
     * (aether_cold_bss)
 
-# The reminder scan's 27.5 KB event buffer, which used to be a stack frame on
-# the 16 KB LVGL task until a microSD card with events in it faulted the board.
+# The reminder scan's 27.5 KB event buffer: as a stack frame on the 16 KB LVGL
+# task, a microSD card with events in it faults the board.
 [mapping:aether_calendar_extram]
 archive: libsvc_calendar.a
 entries:

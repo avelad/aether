@@ -265,11 +265,11 @@ static void check_clipping(lv_obj_t *o, const char *app)
 
 /* TEXT THAT RUNS OFF THE SCREEN.
  *
- * check_clipping() compares a label with its PARENT, and that turned out to be
- * a much weaker test than it reads as: most parents are LV_SIZE_CONTENT, so a
+ * check_clipping() compares a label with its PARENT, and that is a much weaker
+ * test than it reads as: most parents are LV_SIZE_CONTENT, so a
  * label that grows simply makes its parent grow with it — off the edge of the
  * panel, where the check is still perfectly happy. Setting the theme font to
- * 32 px, which visibly breaks screens, produced zero findings from it.
+ * 32 px, which visibly breaks screens, produces zero findings from it.
  *
  * This one asks the only question that cannot be argued with: is the text
  * inside the display? A label whose ink starts left of zero or ends past the
@@ -279,11 +279,10 @@ static void check_clipping(lv_obj_t *o, const char *app)
  * is supposed to hold more than fits — Home's pager is one — so walk up and let
  * that through.
  *
- * THE FIRST VERSION ALSO EXCUSED ANYTHING WITH GESTURE_BUBBLE CLEARED, meaning
- * to spare Maps' pan surface, and that clause was so broad it excused the whole
- * OS: a label parked at x = -400 produced no finding at all. The negative
- * control caught it. Maps' tiles are not labels, so they were never at risk in
- * the first place. */
+ * NOTHING IS EXCUSED FOR HAVING GESTURE_BUBBLE CLEARED: such a clause would
+ * excuse the whole OS (a label parked at x = -400 would produce no finding),
+ * and Maps' pan surface needs no exemption because its tiles are not labels.
+ * The negative control checks exactly this. */
 static int s_offscreen;
 
 static bool scrolls_horizontally(lv_obj_t *o)
@@ -623,10 +622,9 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
         if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0 &&
             !pans && !scaled_child) {
             if (!lv_obj_is_scrollable(o)) {
-                /* THE bug: content below the fold and no way to reach it. Not
-                 * flagged scrollable, so the old check skipped it entirely —
-                 * which is why it stayed silent on the very case it was written
-                 * for. */
+                /* THE bug: content below the fold and no way to reach it. It
+                 * is not flagged scrollable, so a check that only looks at
+                 * scrollable objects would stay silent on exactly this case. */
                 /* NAMING THE OBJECT, because "somewhere in this app" is the
                  * first thing anybody has to work out by hand otherwise. The
                  * class and the geometry are enough to find it in the source. */
@@ -921,8 +919,8 @@ static void audit_text(const char *txt, const lv_font_t *font,
 /* WHICH PART draws the text, which is not LV_PART_MAIN for everything. A
  * button matrix — and therefore the keyboard — puts its keys through
  * LV_PART_ITEMS, so asking MAIN about it returns the container's font and says
- * "LVGL default" for a widget that is perfectly fine. That mistake made the
- * first version of this check fire 496 times with nothing wrong. */
+ * "LVGL default" for a widget that is perfectly fine -- hundreds of false
+ * findings with nothing wrong. */
 static lv_part_t text_part(lv_obj_t *o)
 {
     return lv_obj_check_type(o, &lv_buttonmatrix_class) ? LV_PART_ITEMS
@@ -987,12 +985,11 @@ static void audit_all_layers(const char *app, const char *lang)
  *
  * The sweep clicks every control it can reach, and some controls delete things:
  * the trash the Gallery, Files, Notes and Recorder reveal behind a swipe row is
- * a button like any other, and the sweep presses it. It cost a photograph off
- * this card before anyone noticed, because a run that quietly removes one file
- * out of four looks exactly like a run that removed nothing.
+ * a button like any other, and the sweep presses it, and a run that quietly
+ * removes one file out of four looks exactly like a run that removed nothing.
  *
- * Snapshotting names and deleting the extras -- what this used to do -- only
- * ever covered files the sweep CREATED. Nothing brought back what it destroyed.
+ * Snapshotting names and deleting the extras would only cover files the sweep
+ * CREATED. Nothing would bring back what it destroyed.
  * Pointing /sdcard at a throwaway copy covers both, and needs no list of which
  * buttons are dangerous, which is a list that would go stale the first time
  * somebody added a delete to a fifth app.
@@ -1018,10 +1015,9 @@ static void sweep_apps(const char *tag)
     /* Open every app, scroll it to pieces, then walk into every subsection
      * it can reach and scroll those too.
      *
-     * The sweep used to stop at each app's FIRST screen, which meant the
-     * Settings detail pages, the file viewer, the alarm editor — most of the
-     * screens in the OS, in other words — were never opened by anything
-     * automated. Clicking a control and watching os_view_depth() is how a
+     * Stopping at each app's FIRST screen would leave the Settings detail
+     * pages, the file viewer, the alarm editor — most of the screens in the
+     * OS, in other words — unopened by anything automated. Clicking a control and watching os_view_depth() is how a
      * subsection announces itself; the controls are re-collected after every
      * click because entering one rebuilds the tree. */
     int subs_total = 0;
@@ -1045,8 +1041,8 @@ static void sweep_apps(const char *tag)
         lv_obj_t *raw[64];
         int rn = collect(lv_screen_active(), raw, 0, 64, 0);
         /* Drop the chrome. The status bar and the nav bar's back button
-         * live above y=76, and clicking back is how the first attempt at
-         * this sweep went straight home and found nothing. */
+         * live above y=76, and clicking back would take the sweep straight
+         * home to find nothing. */
         lv_obj_t *ctl[64];
         int n = 0;
         for (int c = 0; c < rn; c++) {
@@ -1061,7 +1057,7 @@ static void sweep_apps(const char *tag)
 
         /* After EVERY click, not only when a subsection opened. A click that
          * raises a modal changes no view depth, and the modal is exactly the
-         * thing the old audit never saw. */
+         * thing a depth-only audit would never see. */
         audit_all_layers(a->id, "tap");
 
         if (os_view_depth() <= 1) continue;   /* not a subsection */
@@ -1175,10 +1171,10 @@ static bool says(const char *needle)
 
 /* Click whatever carries this text.
  *
- * The story used to scroll a fixed distance and tap a fixed point, which meant
- * every assertion after it depended on how tall the screen above happened to
- * be — and the aircraft with no UAS ID has a shorter detail than the ones with,
- * so the same tap hit the button for one and missed for the other. Finding the
+ * Scrolling a fixed distance and tapping a fixed point would make every
+ * assertion after it depend on how tall the screen above happens to be — and
+ * the aircraft with no UAS ID has a shorter detail than the ones with, so the
+ * same tap would hit the button for one and miss for the other. Finding the
  * control is what the user does; matching a y coordinate is not. */
 static lv_obj_t *find_by_text(lv_obj_t *o, const char *text)
 {
@@ -1217,7 +1213,7 @@ static void settle(int frames)
  * LVGL's tick here is the wall clock (lv_tick_set_cb(SDL_GetTicks)), and the
  * hold was 40 frames: about 100 ms on an idle host, half a second or more on
  * a loaded one -- a press, not a tap, to anything that times it. The clocks
- * suite failed only while something else was building (2026-10-20); slowing
+ * suite failed only while something else was building; slowing
  * just the hold's frames reproduced it idle. Bounding the hold fixed one
  * panel; the other also needed clocks_tests.inc to wait for the alarm list's
  * timed refresh. So the hold is still 40 frames, but never more than 120 ms
@@ -1397,12 +1393,10 @@ static int run_story(void)
      * point: "two aircraft were heard" means nothing if they were already there
      * before anything was running. */
     /* The default is relative to sim/, because that is where the binary is run
-     * from -- the microSD and the screenshot paths resolve from there too. It
-     * used to be "test/ui/feeds/story.txt", which resolves from the repo root
-     * and therefore never opened: every run without AETHER_SCAN_FEED set flew
-     * through an empty sky and failed seventeen steps, none of which said
-     * anything about a missing file. Twenty minutes were spent hunting a
-     * RemoteID regression that did not exist. */
+     * from -- the microSD and the screenshot paths resolve from there too. A
+     * path relative to the repo root would never open, and every run without
+     * AETHER_SCAN_FEED set would fly through an empty sky and fail steps that
+     * say nothing about a missing file. */
     const char *feed = getenv("AETHER_SCAN_FEED");
     if (!feed) feed = "../test/ui/feeds/story.txt";
 
@@ -1527,9 +1521,9 @@ static int run_story(void)
 
     /* AIRPLANE MODE, AGAINST THE RAILS AND NOT AGAINST THE PREFERENCE.
      *
-     * It used to write four NVS keys and stop, so the C6 stayed powered and
-     * carried on doing whatever it had last been asked for — the mode was a
-     * note to ourselves. The stub records what board_coproc_power() was told,
+     * Writing the NVS keys alone would leave the C6 powered and doing
+     * whatever it had last been asked for — the mode would be a note to
+     * ourselves. The stub records what board_coproc_power() was told,
      * which is the only way a host build can tell "we cut it" from "we meant
      * to". Both directions, because the interesting failure is not that it
      * never switches off but that it never switches back on. */
@@ -1705,9 +1699,9 @@ int main(int argc, char **argv)
     const char *section = NULL;
     const char *keys = NULL;
     /* One ordered list of gestures: --tap and --drag are applied in the order
-     * they appear on the command line. They used to be two separate phases with
-     * every drag before every tap, which meant a drag meant for a pushed view
-     * was applied to the list that was still on screen. */
+     * they appear on the command line. Two separate phases, with every drag
+     * before every tap, would apply a drag meant for a pushed view to the list
+     * still on screen. */
     /* ZEROED. --tap does not set hold_ms and --drag does not set it either, so
      * an uninitialised array left taps inheriting whatever was on the stack --
      * one of them came out as "hold for 0 frames", which is not a press at all
@@ -1832,7 +1826,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--compare") && i + 1 < argc) cmp_ref = argv[i + 1];
         /* --drag x1,y1,x2,y2 is a real finger: press, move in steps, release.
          * A scroll cannot be tested with a tap, and the bug being guarded here
-         * is precisely that a refresh threw the scroll away. */
+         * is precisely a refresh that throws the scroll away. */
         if (!strcmp(argv[i], "--drag") && i + 1 < argc && act_n < 12) {
             act[act_n].drag = true; act[act_n].wait = 300;
             sscanf(argv[i + 1], "%d,%d,%d,%d,%d", &act[act_n].x1, &act[act_n].y1,
@@ -2231,9 +2225,9 @@ int main(int argc, char **argv)
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
         if (os_app_count() == 0) { printf("E audit: shell never started\n"); return 1; }
         static const char *const LANGS[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
-        /* Put it back afterwards. os_i18n_set_lang() persists, so the sweep
-         * used to leave the device in Portuguese — a check that silently
-         * changes your settings. */
+        /* Put it back afterwards. os_i18n_set_lang() persists, so otherwise
+         * the sweep would leave the device in Portuguese — a check that
+         * silently changes your settings. */
         os_lang_t lang_was = os_i18n_lang();
         for (int l = 0; l < OS_LANG_COUNT; l++) {
             os_i18n_set_lang((os_lang_t)l);
@@ -2396,10 +2390,10 @@ int main(int argc, char **argv)
             check_touch(lv_screen_active(), os_app_at(i)->id, "portrait", 0);
         }
 
-        /* Upright, explicitly. This sweep used to start from whatever the steps
-         * above left behind: auto (-1) followed a simulated sensor still on its
-         * side from the lock-screen rotation test, so "portrait" ran at
-         * 1232x568 and the scroll check never saw portrait at all. */
+        /* Upright, explicitly, not whatever the steps above left behind: auto
+         * (-1) follows a simulated sensor still on its side from the
+         * lock-screen rotation test, so "portrait" would run at 1232x568 and
+         * the scroll check would never see portrait at all. */
         os_ui_set_rotation_mode(0);
         for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
         sweep_apps("portrait");
@@ -2495,9 +2489,8 @@ int main(int argc, char **argv)
         /* The gallery opens on the card root, so the flat poke above never got
          * as far as an actual image. Walk in and open each one -- re-entering
          * from scratch every time, because clicking a row rebuilds the list and
-         * any pointer collected beforehand is then dangling. (Learned the hard
-         * way: the first version of this crashed on its own stale pointers,
-         * which looked exactly like a product bug.) */
+         * any pointer collected beforehand is then dangling -- and a crash on
+         * the sweep's own stale pointers looks exactly like a product bug. */
         printf("I poke: gallery, one level deeper\n");
         for (int k = 0; k < 16; k++) {
             os_app_open("gallery");

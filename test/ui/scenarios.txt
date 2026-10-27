@@ -56,14 +56,14 @@ lock-pin-notes-landscape | -     | lock | --lock-pin --lock-notes --landscape | 
 recorder-swipe      | -         | recorder | --drag 400,288,200,288,400 | showing=recorder depth=1 compare=0.2
 
 # --- the gallery viewer, which is where the Camera's thumbnail lands --------
-# Not the list -- the VIEWER, because the bug was in drawing a scaled encoded
-# JPEG and the list never draws one. Opening any photo froze the device with the
-# draw lock held; from outside, a simulator that had to be killed. --smoke could
-# not see it: it clicks by event, so the viewer never rendered a scaled frame.
-# It takes a real tap at real coordinates, which is exactly what this is.
+# Not the list -- the VIEWER, because drawing a scaled encoded JPEG is the risk
+# and the list never draws one; a hang there freezes the device with the draw
+# lock held. --smoke cannot see it: it clicks by event, so the viewer never
+# renders a scaled frame. It takes a real tap at real coordinates, which is
+# exactly what this is.
 # The first mosaic tile is sample_landscape.jpg, the JPEG. It must be a JPEG: PNG goes through
-# LODEPNG, which decodes whole frames and never had this problem, so a scenario
-# that opened the .png would pass with the bug fully present.
+# LODEPNG, which decodes whole frames, so a scenario that opened the .png would
+# pass whatever the JPEG path does.
 gallery-view        | -         | gallery  | --tap 140,280,1000 | showing=gallery depth=2 compare=0.2
 
 # --- contacts: the import chooser, which reads the card and not the store ---

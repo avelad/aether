@@ -42,7 +42,7 @@ void os_nowplaying_set_progress(uint32_t elapsed, uint32_t duration);
  * callback queues work with the player; it must not decode/seek on LVGL. */
 void os_nowplaying_set_seek(void (*seek)(uint32_t elapsed));
 
-/* Nothing is loaded any more -- Stop, or the app going away. Every bar hides. */
+/* Nothing is loaded -- Stop, or the app going away. Every bar hides. */
 void os_nowplaying_clear(void);
 
 /* What the bar does when it is touched. `open` is the row itself: bring the

@@ -10,7 +10,7 @@
  *   is a burst of a few hundred milliseconds, and a sweep that missed it must
  *   not mean it never happened;
  * - the FLOOR each step learns: what is always there. A cellular downlink at
- *   925 MHz is the floor of its step, not a signal (measured on V1, 2026-10-06:
+ *   925 MHz is the floor of its step, not a signal (measured on V1:
  *   one shared floor reported fourteen "signals" in a quiet room).
  *
  * THE WINDOW IS EXACT, AS IN rfscan_acc. The maximum is taken over the rows

@@ -6,12 +6,11 @@
  * loudly if ever called, so the day Phase 3b wires the async attacks, the
  * missing implementation is obvious. See docs/apps/NFC.md.
  *
- * THE STREAM AND FILE-FORMAT STUBS THAT USED TO BE HERE ARE GONE. Sub-GHz
- * needed `.sub` for real, so flipper_core now builds Flipper's own
- * flipper_format and stream layer over a Storage shim -- and two definitions of
- * one symbol do not link. The NFC paths that reference them still never run;
- * they now resolve to the real implementation rather than to a crash, which is
- * strictly better. */
+ * NO STREAM OR FILE-FORMAT STUBS HERE. flipper_core builds Flipper's own
+ * flipper_format and stream layer over a Storage shim (Sub-GHz needs `.sub`
+ * for real), and two definitions of one symbol do not link. The NFC paths that
+ * reference them never run; they resolve to the real implementation rather
+ * than to a crash. */
 #include "furi.h"
 
 #include <stdlib.h>
@@ -23,7 +22,7 @@
 
 /* --- record --------------------------------------------------------------- */
 
-/* "storage" is the only record either port opens, and it now has an answer:
+/* "storage" is the only record either port opens, and it has an answer:
  * flipper_core's Storage shim over stdio. */
 void* furi_record_open(const char* name) {
     if(name && strcmp(name, "storage") == 0) return flipper_storage_record();

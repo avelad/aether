@@ -138,15 +138,14 @@ static void test_epoch(void)
 
 /* THREE CONSTELLATIONS, THREE GSA SENTENCES, ONE CYCLE.
  *
- * This is the shape a multi-constellation receiver actually emits, and the
- * shape that used to break: the parser cleared its used-list before every GSA,
- * so only the last talker's satellites were ever marked, and which one that was
- * depended on arrival order. On the device, BeiDou satellites appeared in the
- * sky view and then vanished a second later.
+ * This is the shape a multi-constellation receiver actually emits. A parser
+ * that clears its used-list before every GSA marks only the last talker's
+ * satellites, and which one that is depends on arrival order: BeiDou
+ * satellites appear in the sky view and vanish a second later.
  *
  * The BeiDou numbers are deliberately global here (201..237, as $GNGSA reports
  * them) while $BDGSV numbers the same satellites 1..37, because that mismatch
- * is the other half of the bug: unnormalised, a BeiDou satellite is in view
+ * is the other half of the trap: unnormalised, a BeiDou satellite is in view
  * forever and never in use. Note PRN 5 exists in both GPS and BeiDou -- if the
  * two are compared by number alone, the wrong one lights up. */
 static const char *MULTI =
@@ -253,10 +252,10 @@ static void test_stale_constellation(void)
 /* GROUPS THAT INTERLEAVE MUST NOT WIPE EACH OTHER.
  *
  * GSV arrives as "message k of N" and a multi-constellation receiver can put
- * another constellation's group in the middle of one. The parser used to stage
- * into a single shared buffer that any "message 1" reset, so the interrupted
- * group lost everything it had collected. GLONASS sends one short group and
- * always survived; GPS and BeiDou send several and kept losing theirs. */
+ * another constellation's group in the middle of one. Staging into a single
+ * shared buffer that any "message 1" resets would make the interrupted group
+ * lose everything it had collected -- GLONASS sends one short group and would
+ * survive; GPS and BeiDou send several and would keep losing theirs. */
 static void test_interleaved_gsv(void)
 {
     printf("interleaved GSV groups keep all their satellites\n");

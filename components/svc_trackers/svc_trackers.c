@@ -8,9 +8,9 @@
  * enough that walking out of a shop ends the association.
  *
  * Measured from when the TAG was last heard (scan_dev_t.last_seen_ms), not from
- * when this was last called. Using the poll time made the service silently
- * depend on its own cadence: called every ten minutes, every suspect aged out
- * between calls and nothing could ever accumulate. The tag going quiet is about
+ * when this was last called. Using the poll time would make the service
+ * silently depend on its own cadence: called every ten minutes, every suspect
+ * would age out between calls and nothing could ever accumulate. The tag going quiet is about
  * the tag. */
 #define TRK_GAP_MS (3u * 60u * 1000u)
 
@@ -103,7 +103,7 @@ void svc_trackers_update(const scan_dev_table_t *t, bool have_fix,
              * tag that sat beside the board for half an hour without a fix
              * had its ten minutes already, so the first fix and the next one
              * 300 m away -- a first fix settling, the board never moving --
-             * alerted within seconds (2026-10-06, three of the user's own
+             * alerted within seconds (three of the user's own
              * AirTags, the board left still outdoors). */
             s->first_ms = now_ms;
             s->first_lat = lat;

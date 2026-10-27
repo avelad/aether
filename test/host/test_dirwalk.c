@@ -149,10 +149,9 @@ int main(void)
 
     /* THE CASE THIS COMPONENT EXISTS FOR, with a negative control that bites.
      *
-     * A join that would overflow must be SKIPPED. The first version of this
-     * test only checked that the long entry did not appear — and it PASSED with
-     * the guard deleted, because a truncated path usually does not exist and
-     * stat() fails anyway. It was proving the wrong thing.
+     * A join that would overflow must be SKIPPED. Checking only that the long
+     * entry does not appear PASSES with the guard deleted, because a truncated
+     * path usually does not exist and stat() fails anyway.
      *
      * The dangerous case is a truncated path that DOES exist, and it is
      * arranged here: nest until the directory is 506 bytes, so the join keeps

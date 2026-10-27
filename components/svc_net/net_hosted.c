@@ -58,9 +58,9 @@ _Static_assert((int)NET_PHY_VHT20 == (int)RID_LINK_STA_PHY_VHT20, "phy enums dri
  * Wi-Fi on with every other radio off powers the co-processor from cold, and
  * svc_scan's task does not look at the borrow until coproc_start() (a 1.55 s
  * power cycle and the enumeration) and the mode request are over. MEASURED on
- * V1: the link came up 1.8 s after the toggle and the old 2000 ms borrow gave up
- * first, so the join failed with NET_ERR_COPROC whenever Wi-Fi was the first
- * radio on. Still short enough that a join that cannot start says so. */
+ * V1: the link comes up 1.8 s after the toggle, so a 2000 ms borrow would give
+ * up first and the join would fail with NET_ERR_COPROC whenever Wi-Fi is the
+ * first radio on. Still short enough that a join that cannot start says so. */
 #define BORROW_MS 5000
 
 typedef enum {
@@ -172,7 +172,7 @@ static void on_sta(const rid_link_sta_t *st)
             /* THE DEVICE'S NAME, NOT lwIP's. This interface never had one, so
              * DHCP sent CONFIG_LWIP_LOCAL_HOSTNAME and the router listed the
              * device as "espressif" over Wi-Fi and "aether-p4" over the cable
-             * (seen in the Network app on V1, 2026-10-03). Set before every
+             * (seen in the Network app on V1). Set before every
              * DHCP start, so a rename counts from the next join. */
             char host[32];
             svc_net_hostname(host, sizeof host);
@@ -239,12 +239,11 @@ static bool netif_up(void)
     base.if_key  = "WIFI_CP";
     base.if_desc = "coproc";
 
-    /* ITS OWN IP EVENTS, AND THIS WAS A REAL BUG. The Ethernet defaults carry
-     * get_ip_event = IP_EVENT_ETH_GOT_IP, so this interface announced its DHCP
+    /* ITS OWN IP EVENTS. The Ethernet defaults carry get_ip_event =
+     * IP_EVENT_ETH_GOT_IP, so with them this interface would announce its DHCP
      * lease as the CABLE'S -- and svc_net, which listens for exactly that
-     * event, wrote the Wi-Fi address into the wired half's status. Reported as:
-     * connected to Wi-Fi with no cable in, and the Ethernet screen showing an
-     * address and a link speed.
+     * event, would write the Wi-Fi address into the wired half's status: the
+     * Ethernet screen showing an address and a link speed with no cable in.
      *
      * STA rather than none: this genuinely is a Wi-Fi station, nothing else on
      * this device posts these (esp_wifi does not run on the P4), and an
@@ -506,10 +505,9 @@ static bool hosted_begin(const char *ssid, const char *password)
      *
      * The worker owns the link and the station mode for as long as it lives, so
      * there is no way to start a second one; and it only notices a stop when
-     * its poll returns, up to a poll interval later. This used to wait a
-     * quarter of a second for a worker that was already leaving and refuse
-     * anything else -- so switching networks, the ordinary case, was the one it
-     * could not do.
+     * its poll returns, up to a poll interval later. Waiting a quarter of a
+     * second and refusing anything else would make switching networks, the
+     * ordinary case, the one thing it cannot do.
      *
      * Waited for on the UI task because the alternative -- keeping a worker
      * alive between connections -- means holding the radio in station mode
@@ -588,12 +586,11 @@ static net_err_t translate(uint8_t reason)
 
 static void hosted_poll(net_join_t *join, net_status_t *status)
 {
-    /* DERIVED WHOLE, EVERY TIME. This used to write into whatever the caller
-     * already held and leave the rest alone, so a phase and an error from two
-     * different moments could sit side by side: the screen showed "switching
-     * mode" carrying the error code of a join that had ended a minute earlier,
-     * and it showed it for ever, because nothing was going to correct a field
-     * nobody was writing.
+    /* DERIVED WHOLE, EVERY TIME. Writing into whatever the caller already
+     * holds and leaving the rest alone would let a phase and an error from two
+     * different moments sit side by side -- "switching mode" carrying the error
+     * code of a join that ended a minute earlier, for ever, because nothing
+     * corrects a field nobody is writing.
      *
      * Read only. Everything that can block happens on the worker; this is the
      * UI's window onto it, called from a timer several times a second. */

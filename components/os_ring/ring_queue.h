@@ -32,7 +32,7 @@ typedef struct {
     int      waiting;   /* the highest active source behind it, or -1 */
     bool     rebuild;   /* the screen shows a different source than before */
     bool     ring;      /* start the tone (and the buzz) for `top` */
-    bool     silence;   /* nothing rings any more: stop, let the screen sleep */
+    bool     silence;   /* nothing rings: stop, let the screen sleep */
     uint32_t fresh;     /* bit per source raised since the last step */
 } ring_step_t;
 

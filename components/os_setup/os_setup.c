@@ -128,18 +128,16 @@ static lv_obj_t *primary_button(lv_obj_t *p, const char *text, lv_event_cb_t cb)
 
 /* --- step 3: what the lock screen is ---
  *
- * It used to ask whether to have one. It does not any more: a device carried
- * in a pocket that wakes straight into whatever app was open is the wrong
- * default, and making it optional turned "is this locked" into a question with
- * three answers. So the step tells rather than asks -- and says where the PIN
+ * It does not ask whether to have one: a device carried in a pocket that wakes
+ * straight into whatever app was open is the wrong default, and making it
+ * optional would turn "is this locked" into a question with three answers. So the step tells rather than asks -- and says where the PIN
  * lives, which is the part that IS a choice. */
 
 /* --- last step: calibrate the compass ---
  *
- * IT BELONGS HERE, not behind a button in the Compass. Before this, the app
- * opened on a heading that pointed at the wrong wall and stayed that way until
- * somebody found the calibrate button and knew what it was for -- so the first
- * impression of the compass was that it was broken. Doing it once at setup
+ * IT BELONGS HERE, not behind a button in the Compass, where the app would
+ * open on a heading pointing at the wrong wall until somebody found the
+ * button and knew what it was for. Doing it once at setup
  * means the app is simply right the first time it is opened.
  *
  * Skippable, and skipped silently if the hardware has no magnetometer: this is

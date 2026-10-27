@@ -100,10 +100,9 @@ static void read_feed(uint32_t now_ms)
     while (fgets(line, sizeof line, f)) {
         if (line[0] == '#' || line[0] == '\n') continue;
 
-        /* 'X' lines used to carry a count of networks in the other band, for a
-         * "N on 5 GHz, not shown" note. The note is gone — the app names the
-         * bands it actually sees rather than asserting what the hardware can
-         * hear — so the line is ignored. */
+        /* 'X' lines carry a count of networks in the other band. The app
+         * names the bands it actually sees rather than asserting what the
+         * hardware can hear, so the line is ignored. */
 
         if (line[0] == 'W') {
             uint8_t bssid[6];
@@ -314,14 +313,13 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
 
 /* WHOEVER HAS THE BUS SENDS IT, and that is why this is not private.
  *
- * It used to run only inside link_task, which is the task that stops existing
- * the moment somebody borrows the link. MEASURED as "GATT does nothing while
- * you are on a Wi-Fi network": net_hosted's worker owns the bus then, the tap
- * left a command in the slot below, and there was no longer anybody looping
- * over it -- so the request sat there until the network was dropped. Nothing
- * was wrong with the radios; the command never left the P4.
+ * Run only inside link_task -- the task that stops existing the moment
+ * somebody borrows the link -- it would leave GATT doing nothing while you are
+ * on a Wi-Fi network: net_hosted's worker owns the bus then, the tap leaves a
+ * command in the slot below, and nobody is looping over it, so the request
+ * sits there until the network is dropped and the command never leaves the P4.
  *
- * The answers were never the problem: GATT records ride the observation sink,
+ * The answers are not affected: GATT records ride the observation sink,
  * which a borrow deliberately leaves in place. */
 void svc_scan_link_send_pending(void)
 {
@@ -418,18 +416,18 @@ static const svc_scan_link_holder_t *s_holder;
 
 /* ONE BORROWER AT A TIME, AND THE RECEIVER BACK ONLY AFTER THE LAST.
  *
- * The borrow knew how to take the link from the receiver and from a registered
- * holder, and nothing kept two borrowers from each other. MEASURED on V1: a
+ * Taking the link from the receiver and from a registered holder is not
+ * enough; two borrowers must be kept from each other too. MEASURED on V1: a
  * boot with Wi-Fi on runs the update sync and the rejoin at the same moment,
- * both borrowed, both pumped -- the sync logged "will not say what it runs" and
- * the join ended in NET_ERR_COPROC.
+ * and with both borrowed and both pumping, the sync logs "will not say what it
+ * runs" and the join ends in NET_ERR_COPROC.
  *
  * `s_lends` counts the borrows not yet returned, the holder's standing one
  * included. `s_busy` says a borrower other than the holder is on the bus: the
  * holder's own use is governed by yield/resume, so registering clears it. The
- * receiver is let back in only when `s_lends` falls to zero -- returning the
- * link used to clear s_link_yield outright, so a borrow made while Wi-Fi was up
- * restarted the receiver underneath the station the moment it was returned. */
+ * receiver is let back in only when `s_lends` falls to zero -- clearing
+ * s_link_yield outright on return would restart the receiver underneath the
+ * station the moment a borrow made while Wi-Fi is up is returned. */
 static int  s_lends;
 static bool s_busy;
 static portMUX_TYPE s_lend_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -475,12 +473,12 @@ bool svc_scan_link_borrow(uint32_t timeout_ms)
         return false;
     }
     s_lends++;
-    /* THE SINK STAYS. This used to clear it, on the grounds that the ring's
-     * writer had stopped -- true of the receiver, and wrong about the ring. A
+    /* THE SINK STAYS. The ring's writer -- the receiver -- has stopped, but
+     * that says nothing about the ring. A
      * borrower pumps the same link and can turn up the same records: net_hosted
      * asks for a station survey while it is associated, which is the only way
      * the network list exists at all once somebody has joined a network, and
-     * with the sink cleared every one of those results went nowhere.
+     * with the sink cleared every one of those results would go nowhere.
      *
      * Nothing is lost by leaving it: the ring is drained by svc_scan_poll()
      * whoever filled it, and a borrower that produces no observations simply

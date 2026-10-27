@@ -338,9 +338,8 @@ static void drag_commit(void)
     if (!s_drag_grid) { drag_end(); return; }
     /* Read the arrangement back out of the tree: the children ARE the order.
      *
-     * EVERY PAGE, not just the one the finger was on. This used to walk the
-     * single grid, and with paging that would have saved 24 apps and silently
-     * dropped the rest — the drop happens in NVS, so it survives a reboot and
+     * EVERY PAGE, not just the one the finger was on. Walking a single grid
+     * would save 24 apps and silently drop the rest — the drop happens in NVS, so it survives a reboot and
      * looks like the apps were uninstalled. */
     int n = 0;
     for (uint32_t p = 0; s_pager && p < lv_obj_get_child_count(s_pager); p++) {
@@ -466,11 +465,10 @@ static void tile_released_cb(lv_event_t *e)
 
 /* --- why a dimmed app will not open -------------------------------------
  *
- * A dimmed tile that does nothing when tapped leaves the user to guess. Two
- * standing banners across the top of Home used to carry this instead, which
- * was the wrong shape: they were there whether or not you had tried anything,
- * they listed apps you might not care about, they cost a strip of the grid
- * permanently, and there was never one for Remote ID at all.
+ * A dimmed tile that does nothing when tapped leaves the user to guess.
+ * Standing banners across the top of Home are the wrong shape: there whether
+ * or not you have tried anything, listing apps you might not care about, and
+ * costing a strip of the grid permanently.
  *
  * So: say it when it is asked, about the app that was asked about. Five
  * seconds, or a tap anywhere — including on the message, because the first
@@ -588,8 +586,8 @@ static void why_show(const os_app_t *a)
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, lv_color_hex(0xadbac7), LV_PART_MAIN);
 
-    /* Three lv_obj_set_style_text_font() calls went with the old version. Not a
-     * saving — the point is that forgetting one is no longer possible. */
+    /* No lv_obj_set_style_text_font() calls here — the point is that
+     * forgetting one is not possible. */
 
     s_why_timer = lv_timer_create(why_timeout, 5000, NULL);
     lv_timer_set_repeat_count(s_why_timer, 1);

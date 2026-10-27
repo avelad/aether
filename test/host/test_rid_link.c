@@ -389,7 +389,7 @@ static void test_status(void)
      * has no idea what Wi-Fi is. */
     uint8_t old16[RID_LINK_STATUS_LEN];
     memcpy(old16, buf, RID_LINK_STATUS_LEN);
-    old16[3] = 0;                       /* what the reserved byte used to be */
+    old16[3] = 0;                       /* the reserved byte, version 1's spot */
     CHECK(rid_link_status_decode(old16, sizeof old16, &got), "the old 16-byte status still decodes");
     ieq(got.chip, RID_LINK_CHIP_C6, "and its fields are read");
     CHECK(!got.per_radio, "but it does not claim per-radio counters");
@@ -637,20 +637,20 @@ static void test_gatt_record(void)
     CHECK(memcmp(got.text, "ok", 2) == 0, "which stays what it was");
 }
 
-/* --- the old version, still readable ------------------------------------
+/* --- version 1, readable ------------------------------------------------
  *
  * The co-processor cannot be reflashed except THROUGH this link, so a receiver
  * that refuses the other side's version turns a mismatched pair into a USB-TTL
  * adapter and two buttons on a device that may not be near a desk. Version 1's
- * four-byte header with an eight-bit length is therefore still parsed, and this
- * is the test that says so — because "we kept compatibility" is exactly the
- * kind of claim that quietly stops being true.
+ * four-byte header with an eight-bit length is therefore parsed, and this is
+ * the test that says so — because "it is compatible" is exactly the kind of
+ * claim that quietly stops being true.
  */
 static void test_legacy_version(void)
 {
     printf("version 1, which is a repair path and not politeness\n");
 
-    /* Hand-built: nothing emits version 1 any more, so it has to be forged.
+    /* Hand-built: nothing here emits version 1, so it has to be forged.
      * version(1) type(1) seq(1) len(1) then the body, then the CRC. */
     uint8_t raw[16];
     raw[0] = RID_LINK_VERSION_V1;

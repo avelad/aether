@@ -414,7 +414,7 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
 
     /* Check the whole radio change before touching the channel list. A QR for
      * another region or an unsupported custom modem must not replace keys and
-     * leave us listening on the old frequency. */
+     * leave us listening on the previous frequency. */
     const mesh_preset_t *target = NULL;
     uint32_t override_hz = 0;
     const uint8_t target_region = u->region ? (uint8_t)u->region : MESH_REGION_EU_868;

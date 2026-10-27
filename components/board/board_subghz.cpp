@@ -29,7 +29,7 @@
 #include "sdkconfig.h"
 
 /* The accessory, and therefore the radio, rides the keyboard expansion, which
- * both T-Display-P4 revisions take since driver f13a77d (V2 on its own pins).
+ * both T-Display-P4 revisions take (V2 on its own pins).
  * The AIR has no such connector. Derived from the same CONFIG as
  * board_nfc.cpp: BOARD_HAS_EXPANSION is file-local, like board.cpp's macros. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
@@ -168,11 +168,9 @@ static Driver::Cc1101RfSwitch switch_for(uint32_t hz)
 }
 
 /* THE ANTENNA SWITCH IS ON THE KEYBOARD'S I2C BUS, shared with its expander
- * and key matrix. Up to driver 2.3.0 that bus was bit-banged, and a transaction
- * interrupted by a higher-priority task came back as a read failure -- seen in
- * the wild during a sweep, logged by the driver as "SetCc1101RfSwitch failed".
- * Driver f13a77d moved it to a hardware I2C port, which should end that; the
- * retry stays because the cost of losing one is silent and real: the chip
+ * and key matrix. A transaction on that shared bus can fail under contention
+ * (the driver logs "SetCc1101RfSwitch failed"), and the cost of losing one is
+ * silent and real: the chip
  * tunes to a frequency the antenna is filtering out, so a channel reads as
  * empty when it is not. */
 static bool set_antenna(Driver::Cc1101RfSwitch path)
@@ -261,7 +259,7 @@ static void on_pulse(int32_t signed_us, void *ctx)
         s_record_burst = true;
     }
     /* Once triggered, keep ALL runs through the trailing quiet interval.
-     * Gating each pulse on cached RSSI used to remove frame boundaries. */
+     * Gating each pulse on cached RSSI would remove frame boundaries. */
     if (s_record_len < RECORD_MAX) s_record[s_record_len++] = signed_us;
     if (signed_us <= -10000 && rssi < s_noise_floor + SQUELCH_MARGIN_DB)
         s_record_burst = false;
@@ -543,7 +541,7 @@ static const uint32_t kSweep[] = {
  * somebody transmitting rather than the band breathing -- the same 12 dB the
  * listen screen uses -- or three times its usual wobble, if that is more.
  *
- * PER CHANNEL, BECAUSE ONE FLOOR LIED. Measured on V1, 2026-10-06, in a quiet
+ * PER CHANNEL, BECAUSE ONE FLOOR LIED. Measured on V1, in a quiet
  * room: the clean channels sit at -91.5 dBm (the reading's own floor), but
  * 925/927/928 MHz carry GSM/LTE-900 downlink at -61 to -75, 779 MHz LTE-800
  * downlink swinging -87 to -54, and 868.35 a steady -74. Against one floor --

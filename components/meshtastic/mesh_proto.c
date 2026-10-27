@@ -166,7 +166,7 @@ bool mesh_pb_tag(mesh_pb_reader_t *r, uint32_t *field, uint8_t *wire)
     const uint32_t f = (uint32_t)(key >> 3);
     const uint8_t  w = (uint8_t)(key & 0x07);
     /* Field 0 is illegal, and wire types 3/4 are the deprecated group markers
-     * that nothing emits any more. Both mean the buffer is not what we think. */
+     * that nothing emits. Both mean the buffer is not what we think. */
     if (f == 0 || w == 3 || w == 4 || w == 6 || w == 7) return fail(r);
 
     *field = f;

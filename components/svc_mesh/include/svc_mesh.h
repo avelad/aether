@@ -111,7 +111,7 @@ typedef enum {
     SVC_MESH_TX_NO_RADIO,     /* switched off, or no LoRa radio */
     SVC_MESH_TX_BUSY,         /* queue full */
     SVC_MESH_TX_DUTY_SPENT,   /* the 10% hour is gone */
-    SVC_MESH_TX_NO_CHANNEL,   /* channel slot disabled or no longer configured */
+    SVC_MESH_TX_NO_CHANNEL,   /* channel slot disabled or not configured */
     SVC_MESH_TX_NO_KEY,       /* direct message cannot be sealed for this peer */
     SVC_MESH_TX_TOO_LONG,
     SVC_MESH_TX_NOT_ALLOWED,  /* a waypoint locked to another node */
@@ -181,7 +181,7 @@ bool svc_mesh_beacon_get(uint32_t id, svc_mesh_beacon_t *out);
 /* Our status (NODE_STATUS_APP), already saved in the config by the caller.
  * A change is broadcast on the primary channel straight away, then every 12
  * hours as the firmware does; clearing it sends one empty status so the mesh
- * forgets the old sentence. Nothing is sent while the radio is off. */
+ * forgets the last sentence. Nothing is sent while the radio is off. */
 void svc_mesh_set_status(const char *status);
 
 typedef struct {

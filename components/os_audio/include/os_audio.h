@@ -88,7 +88,7 @@ void os_audio_alarm_start(void);
 
 /* True while a tone (alert, alarm or chirp) still holds its task. A start
  * while one is running is ignored, so a caller that wants its own tone from
- * the top stops the old one and starts once this reads false. */
+ * the top stops the running one and starts once this reads false. */
 bool os_audio_alert_busy(void);
 
 #ifdef __cplusplus

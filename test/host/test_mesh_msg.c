@@ -121,7 +121,7 @@ static void test_wrong_key_rejected(void)
 
 /* A frame captured off the air, byte for byte: a stock T-Deck (firmware
  * 2.7.26) sending "Aether fixture 1" on SFNarrow, received by the V1 on
- * 2026-09-30. The channel is named "SFNarrow" with the public default key, so
+ *. The channel is named "SFNarrow" with the public default key, so
  * nothing here is secret. Round trips through our own writer cannot catch a
  * codec change that stays self-consistent; this can. */
 static void test_captured_frame(void)

@@ -212,7 +212,7 @@ static int run_clocks_test(void)
     /* WAIT FOR THE LIST, THEN FOR THE EDITOR. On a busy host the editor was
      * still in front after a fixed settle, and it shows "13:37" too: the
      * reopen tap landed on the editor's own time and every delete step after
-     * it failed (2026-10-20, under a parallel firmware build). */
+     * it failed (under a parallel firmware build). */
     for (int f = 0; f < 600 && os_view_depth() != 1; f++) settle(1);
     step("stored UTF-8 label ends at a complete character", svc_alarms_get(0, &saved) &&
          !strcmp(saved.label, "ééééééééééééééé"));

@@ -48,7 +48,7 @@ static int         s_on_screen = -1;      /* the source the overlay shows */
 static int         s_chip_src = -1;       /* the source the chip describes */
 static bool        s_built_wide;
 static bool        s_wake_held;
-static bool        s_tone_pending;        /* waiting for the old tone to end */
+static bool        s_tone_pending;        /* waiting for the previous tone to end */
 static char        s_big_txt[96], s_sub_txt[256], s_detail_txt[96], s_chip_txt[64];
 static char        s_title_txt[80], s_button_txt[2][96];
 
@@ -349,7 +349,7 @@ static void tick(lv_timer_t *t)
         keep_in_front();
     }
 
-    /* Rings through Silent, which used to be the alarm clock's alone. Anything
+    /* Rings through Silent, like the alarm clock. Anything
      * that takes over the screen until answered has earned it: a timer set
      * for the oven and then a meeting on Silent is the same story as an alarm
      * set for 06:45. Notifications still obey the switch. */

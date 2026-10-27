@@ -26,7 +26,7 @@ bool os_magcal_is_calibrated(void) { return svc_motion_calibrated(); }
 
 /* --- the screen ----------------------------------------------------------
  *
- * THE RING IS LILYGO'S IDEA (lilygobox-espidf 5db8622, compass_view.cpp): a
+ * THE RING IS LILYGO'S IDEA (lilygobox-espidf, compass_view.cpp): a
  * ball that the device's tilt pushes around a track, lighting the part of the
  * track it touches. It is there to teach the gesture, not to measure it --
  * whether the calibration is good is decided by the fit in svc_motion, and the

@@ -230,9 +230,9 @@ static void swatch_cb(lv_event_t *e)
  *
  * Every tile and slider in the control centre has a twin on some Settings
  * screen, and the shade opens OVER that screen. So changing brightness, the
- * ringer, rotation lock, GPS or a background service from the shade left the
- * widget underneath showing the old value: two controls disagreeing about one
- * setting, with the stale one looking authoritative.
+ * ringer, rotation lock, GPS or a background service from the shade would
+ * leave the widget underneath showing the previous value: two controls
+ * disagreeing about one setting, with the stale one looking authoritative.
  *
  * A screen registers what it mirrors and one timer puts them right. Writing is
  * untouched — this only ever reads the truth and moves the widget to match.
@@ -760,7 +760,7 @@ static void about_detail(lv_obj_t *root)
 
     /* WHAT DID NOT COME UP, where a person can see it.
      *
-     * board_init() no longer halts the device when a peripheral fails, so
+     * board_init() does not halt the device when a peripheral fails, so
      * without this row the only trace of a dead chip is a line on a serial
      * console nobody has attached. "Booting degraded" is only useful if the
      * device says which part is degraded. Absent, not blank, when all is well:
@@ -819,7 +819,7 @@ static void unlock_ok_cb(lv_event_t *e)
 
 /* Clearing the PIN asks for it first. Otherwise anyone holding the unlocked
  * device can simply remove it, which makes it decorative. The lock screen
- * itself is no longer switchable — only the PIN is. */
+ * itself is not switchable — only the PIN is. */
 static void ask_pin_to_clear(lv_obj_t *parent)
 {
     (void)parent;
@@ -1035,11 +1035,10 @@ static int64_t battery_last_full(void)
     return ts;
 }
 
-/* THE SCREEN IS ALIVE, and that is most of what changed.
+/* THE SCREEN IS ALIVE.
  *
- * It used to be drawn once on entry and then sit there: a battery screen
- * showing a figure from thirty seconds ago while the thing it describes is
- * moving. Every value here is a label written once and rewritten on a timer,
+ * A battery screen drawn once on entry would show a figure from thirty
+ * seconds ago while the thing it describes is moving. Every value here is a label written once and rewritten on a timer,
  * which is the same arrangement the network screens use and for the same
  * reason -- rebuilding the card would throw away the scroll position.
  *
@@ -1095,7 +1094,7 @@ static void bat_refresh(void)
      * discharging nor charging, and calling that "discharging" is how a device
      * on a charger tells you it is running down; a cable with nothing going in
      * short of full is the fourth -- the seconds before board.cpp decides the
-     * battery is switched off -- and it used to read "Charging". */
+     * battery is switched off -- and it must not read "Charging". */
     const char *status = b.full     ? settings_d(D_FULL)
                        : b.charging ? settings_d(D_CHARGING)
                        : b.external ? settings_d(D_BAT_ON_CABLE)
@@ -1828,8 +1827,8 @@ static void sound_detail(lv_obj_t *root)
     settings_mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
 
     /* No early return here: the haptic rows are what is absent, not the rest of
-     * the screen. It used to `return`, which quietly skipped everything added
-     * below it — settings_mirror_start() among them, so the volume and ringer stopped
+     * the screen. A `return` would quietly skip everything added below it —
+     * settings_mirror_start() among them, so the volume and ringer would stop
      * following the control centre on any device without an actuator. */
     if (!os_haptic_available()) {
         settings_info_row(c, settings_d(D_HAPTIC), settings_d(D_NO_HAPTIC));
@@ -1865,10 +1864,10 @@ static void sound_detail(lv_obj_t *root)
  * compass calibration is the first of a family: the IMU has an accelerometer
  * and a gyroscope behind it and neither has a home yet.
  *
- * It used to be a button inside the Compass, which meant the app opened
- * pointing at the wrong wall until somebody found it and knew what it was for.
- * Setup now does it once (os_setup) and this is where it is done again when it
- * drifts -- near a speaker magnet, say. */
+ * It is not a button inside the Compass, where the app would open pointing at
+ * the wrong wall until somebody found it and knew what it was for. Setup does
+ * it once (os_setup) and this is where it is done again when it drifts -- near
+ * a speaker magnet, say. */
 /* The row has to be told, or it keeps saying "not calibrated" at somebody who
  * has just calibrated it and only corrects itself when the page is left and
  * reopened -- which reads as the calibration not having been saved. */
@@ -2002,11 +2001,11 @@ static void gnss_detail(lv_obj_t *root)
 #define MAPS_ROOT "/sdcard/maps"
 
 /* WHICH ZOOM LEVELS THE CARD HOLDS, which is both cheaper and more useful
- * than the megabytes it used to print.
+ * than a size in megabytes.
  *
- * The old version stat()ed every tile to add up bytes and count files. On a
- * card holding close to a million tiles that is why this screen stopped
- * opening -- and the number it produced was not one anybody could act on.
+ * Adding up bytes means a stat() of every tile, and on a card holding close
+ * to a million tiles this screen would never open -- for a number nobody can
+ * act on.
  * What matters when you are about to leave signal is which zooms you have.
  *
  * A tile lives at maps/<source>/<z>/<x>/<y>, so the levels are the immediate
@@ -2251,13 +2250,12 @@ static const char *st_net(void)
 static const section_t SECTIONS[] = {
     /* connections */
     {T_S_AIR,    AETHER_SYM_AIRPLANE,    0xe3902b, NULL,           NULL,     true},
-    /* ONE ROW FOR BOTH TRANSPORTS. Wi-Fi and Ethernet used to be two entries
-     * three rows apart, one of them called "Red" and showing only the cable --
-     * so "am I online, and over what" was a question you answered by visiting
-     * two screens and comparing. Red now holds both, and the co-processor with
+    /* ONE ROW FOR BOTH TRANSPORTS. With Wi-Fi and Ethernet as separate
+     * entries, "am I online, and over what" would be a question answered by
+     * visiting two screens and comparing. Red holds both, and the co-processor with
      * them: it is the chip one of the two runs on, and nowhere else in Settings
      * is it anything but an orphan. */
-    /* Vendors moved in here too: the tables come off the network and the
+    /* Vendors live here too: the tables come off the network and the
      * screen's whole failure mode is "no connection". A row that says
      * "not installed" three sections away from the thing that installs it is a
      * row nobody connects to the cause. */

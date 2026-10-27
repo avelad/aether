@@ -100,7 +100,7 @@ void vendor_db_set_paths(const char *oui, const char *company)
     s_oui_path     = oui     ? oui     : VENDOR_DB_OUI_PATH;
     s_company_path = company ? company : VENDOR_DB_COMPANY_PATH;
     s_have_oui = s_have_company = false;
-    /* The answers belonged to the old files. */
+    /* The answers belonged to the previous files. */
     cache_clear();
 }
 

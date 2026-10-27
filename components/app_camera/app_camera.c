@@ -176,26 +176,26 @@ static void capture_task(void *arg)
 
         /* ROTATED AND SCALED HERE, IN HARDWARE, ON THIS TASK.
          *
-         * What used to happen was a straight copy, and then lv_image_set_scale()
-         * resampled 1280x720 down to the stage on the LVGL task for every single
-         * frame. Turning the app sideways made the display rotation software
-         * too, and between them the interface stopped answering -- back and
-         * home took seconds, the shutter did nothing, and the preview tore.
+         * A straight copy plus lv_image_set_scale() would resample 1280x720
+         * down to the stage on the LVGL task for every single frame. Turning
+         * the app sideways makes the display rotation software too, and
+         * between them the interface stops answering -- back and home take
+         * seconds, the shutter does nothing, and the preview tears.
          *
          * The PPA does rotate, scale and centre in one pass, which is what
          * LILYGO put their preview through. The result already matches the
          * stage, so LVGL draws it 1:1. */
         /* A QUARTER TURN, AND WHICH QUARTER DEPENDS ON THE CANVAS'S SHAPE.
          *
-         * This was a constant, on the theory that the display rotation cannot
-         * matter -- LVGL renders into a canvas of the rotated shape, so what a
-         * buffer holds is what the eye sees. That is true of the CONTENT and
+         * It is not a constant, although the display rotation looks as if it
+         * cannot matter -- LVGL renders into a canvas of the rotated shape, so
+         * what a buffer holds is what the eye sees. That is true of the CONTENT and
          * false of the turn: 90 and 270 both make a portrait frame landscape,
          * and which of them lands upright flips when the canvas itself flips
          * between portrait and landscape.
          *
-         * It went unnoticed until the keyboard accessory started holding the
-         * screen sideways, and the preview came out UPSIDE DOWN.
+         * With a constant, the preview comes out UPSIDE DOWN when the
+         * keyboard accessory holds the screen sideways.
          *
          * MEASURED AT TWO ANGLES, which is what fixes the parity: 270 is right
          * at 0 (established by showing all four on the device), and 90 is right
@@ -210,13 +210,13 @@ static void capture_task(void *arg)
         const size_t need = (size_t)out_w * out_h * 2;
         /* THE FULL FRAME IS COPIED FIVE TIMES A SECOND, AND NOT BY THE CPU.
          *
-         * This was a memcpy of every frame, and it is what starved the core.
-         * Measured on V1 at 720p: 1.8 MB from the driver's buffer to ours took
-         * ~110 ms a frame -- PSRAM to PSRAM, with the panel and the CSI DMA on
-         * the same bus -- so the loop managed 5-6 frames a second, this task
-         * (priority 3) was busy for 90% of every second, the scanner had the
-         * rest, and IDLE1 had nothing: "task_wdt: IDLE1 (CPU 1)" every five
-         * seconds with "CPU 1: camera" or "cam_scan" holding it.
+         * A memcpy of every frame starves the core. Measured on V1 at 720p:
+         * 1.8 MB from the driver's buffer to ours takes ~110 ms a frame --
+         * PSRAM to PSRAM, with the panel and the CSI DMA on the same bus -- so
+         * the loop manages 5-6 frames a second, this task (priority 3) is busy
+         * for 90% of every second, the scanner has the rest, and IDLE1 has
+         * nothing: "task_wdt: IDLE1 (CPU 1)" every five seconds with
+         * "CPU 1: camera" or "cam_scan" holding it.
          *
          * Nothing needs a full frame thirty times a second. The scanner reads
          * one every SCAN_GAP_MS and the shutter one per press, so the copy is
@@ -413,9 +413,9 @@ static void toast_expire(lv_timer_t *t)
     if (s_thumb_box) lv_obj_set_style_border_width(s_thumb_box, 0, LV_PART_MAIN);
 }
 
-/* ON THE PICTURE, NOT BESIDE IT. The status line used to be a label in the
- * root's flex row, between the stage and the controls: every message resized
- * the stage, and the PPA re-fitted the preview to it. A pill floating over the
+/* ON THE PICTURE, NOT BESIDE IT. A label in the root's flex row, between the
+ * stage and the controls, would resize the stage with every message, and the
+ * PPA would re-fit the preview to it. A pill floating over the
  * stage moves nothing. A confirmation goes by itself after `ms`; an error
  * (`ms` 0) stays until the next one replaces it. */
 static void toast(const char *sym, uint32_t color, const char *msg, uint32_t ms)
@@ -503,12 +503,12 @@ static void ui_tick(lv_timer_t *t)
 
     /* MEASURE THE STAGE EVERY TICK, NOT ONCE AT on_create().
      *
-     * Measuring it once was wrong twice over. The rotation is applied at the
+     * Measuring it once is wrong twice over. The rotation is applied at the
      * top of on_create() but the display has not resized by the time the
-     * layout is forced, so the stage still measured portrait -- and the PPA
-     * then wrote a portrait picture that got drawn 1:1 in the middle of a
-     * landscape stage, upright and a quarter of the size it should be. And it
-     * would have stayed wrong if the rotation setting changed underneath.
+     * layout is forced, so the stage still measures portrait -- and the PPA
+     * would write a portrait picture drawn 1:1 in the middle of a landscape
+     * stage, upright and a quarter of the size it should be. And it would
+     * stay wrong if the rotation setting changed underneath.
      *
      * Reading it here costs two integers on a timer that already runs, and
      * the capture task reallocates when it sees the number move. */
@@ -564,10 +564,10 @@ static void shutter_cb(lv_event_t *e)
      *
      * SAVED THE WAY THE PREVIEW SHOWS IT. The sensor's frame is a quarter
      * turn from the screen, and the preview is turned by the PPA on its way
-     * to the stage -- the photo used to be encoded straight from the sensor,
-     * so it opened lying on its side. Same turn, same engine, scale 1, and
-     * straight out of s_frame: copying it first was another 1.8 MB memcpy,
-     * ~110 ms on this task. The simulator has no PPA and saves the frame as
+     * to the stage -- a photo encoded straight from the sensor would open
+     * lying on its side. Same turn, same engine, scale 1, and straight out of
+     * s_frame: copying it first would be another 1.8 MB memcpy, ~110 ms on
+     * this task. The simulator has no PPA and saves the frame as
      * it comes. */
     lock();
     uint32_t w = s_fw, h = s_fh;
@@ -907,9 +907,9 @@ static void on_create(lv_obj_t *root)
      *
      * The scanner is optional: no scan task means no codes, not no camera. */
     uint32_t epoch = ++s_epoch;
-    /* BELOW THE MUSIC. Both used to sit at 4 on core 1, so they took turns --
-     * and the burst of work that opening the camera is left the decoder short
-     * often enough to be heard. A dropped preview frame is invisible; an empty
+    /* BELOW THE MUSIC. At the same priority on core 1 they would take turns --
+     * and the burst of work that opening the camera is would leave the decoder
+     * short often enough to be heard. A dropped preview frame is invisible; an empty
      * audio ring is not. The scanner drops another step for the same reason:
      * it is the least urgent thing on the core by a wide margin. */
     if (xTaskCreatePinnedToCore(capture_task, "camera", 8192,

@@ -76,7 +76,7 @@ CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 # These were sized for the sniffer alone -- 4 static + 8 dynamic RX, 8 TX, no
 # A-MPDU -- on the reasoning that nothing here is received on a socket. Then
 # the station (sta.c) started carrying every packet of the P4's network, and
-# the sniffer's budget became a station's ceiling. MEASURED on V1, 2026-10-02,
+# the sniffer's budget became a station's ceiling. MEASURED on V1,
 # 4 MB over HTTP from the LAN: 171 KB/s, with 1.67 MB of frames crossing the
 # link per MB delivered (TCP retransmitting), and esp_wifi_internal_tx()
 # refusing the P4's ACKs for want of a TX buffer. With the figures below:

@@ -296,7 +296,7 @@ void   mesh_text_sanitize(char *s);
  *
  * AN EMPTY STATUS IS A STATUS. Proto3 omits an empty string, so "I have cleared
  * mine" is a payload of zero bytes -- and decoding it as anything but "" would
- * leave a stale sentence on every screen that heard the old one. The text is a
+ * leave a stale sentence on every screen that heard the last one. The text is a
  * stranger's: control characters become spaces and a cut is never made inside
  * a UTF-8 sequence, as for a waypoint's name. */
 #define MESH_STATUS_MAX 81

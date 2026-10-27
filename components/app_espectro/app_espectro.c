@@ -10,8 +10,7 @@
  * where the user can read it, because a spectrum analyser that is not showing
  * dBm has to admit so on the screen.
  *
- * AND THE NUMBER THAT SET THE COLOURS, measured on hardware 2026-09-22 before
- * any of this was drawn: a genuinely busy Wi-Fi channel comes out near 65
+ * AND THE NUMBER THAT SET THE COLOURS, measured on V1: a genuinely busy Wi-Fi channel comes out near 65
  * per-mille. Not 65 percent — 6.5 percent. A 60 us dwell inside a ~60 ms sweep
  * listens to each channel about a tenth of a percent of the time, so the honest
  * absolute ceiling is around 100 per-mille and the thresholds sit under it. The

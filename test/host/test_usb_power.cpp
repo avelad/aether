@@ -1,5 +1,5 @@
 /* Independent truth table from the V2 schematic pp. 2/6 and LILYGO's
- * SetEthernetPowerEnabled/DisableOtgPowerLocked at 384a4e6. */
+ * SetEthernetPowerEnabled/DisableOtgPowerLocked. */
 #include "board_usb_power_policy.h"
 #include <cassert>
 #include <cstdio>

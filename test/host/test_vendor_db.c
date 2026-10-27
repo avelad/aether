@@ -142,7 +142,7 @@ static void test_cache(void)
     seq(vendor_db_oui(apple, buf, sizeof buf), "Apple, Inc.",
         "and the next caller still gets the whole name");
 
-    /* New files mean the old answers are wrong, so pointing somewhere else has
+    /* New files mean the cached answers are wrong, so pointing somewhere else has
      * to forget them -- the one moment a cache like this can go stale. */
     write_vdb(OUI_F, 0x44564541u, 1, 0, OUI_KEYS, OUI_NAMES, 6);
     vendor_db_set_paths(OUI_F, CO_F);

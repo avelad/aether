@@ -216,9 +216,8 @@ void settings_net_detail(lv_obj_t *root)
     settings_hint(root, settings_d(D_NET_PRIORITY));
 
     lv_obj_t *c2 = settings_card(root);
-    /* The co-processor's firmware used to be a row here. It is the Updates
-     * app's now, beside the system's own -- one place for "change the
-     * firmware", whichever chip it is. */
+    /* The co-processor's firmware is the Updates app's, beside the system's
+     * own -- one place for "change the firmware", whichever chip it is. */
     /* The manufacturer tables come off the network and their only failure is
      * not having one, so they live with the transports rather than three
      * sections away from the thing that fetches them. */

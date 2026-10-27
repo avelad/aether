@@ -1,16 +1,14 @@
 /*
  * os_metrics — the numbers from UI-DESIGN §2, in one place, with no dependencies.
  *
- * WHY THIS EXISTS. The touch floor lived in three forms and none of them could
- * see the others: prose in UI-DESIGN §2, a `TOUCH_FLOOR` in the simulator's
- * checker, and nothing at all in the apps — where every list row was
- * `LV_SIZE_CONTENT`, so its height was whatever the text happened to need. A
- * rule the code cannot reference is a rule the code cannot follow.
+ * WHY THIS EXISTS. The touch floor is prose in UI-DESIGN §2 and a check in the
+ * simulator, and the apps need it as a number: a list row that is
+ * `LV_SIZE_CONTENT` is whatever height the text happens to need. A rule the
+ * code cannot reference is a rule the code cannot follow.
  *
  * It is header-only and requires only LVGL, which every file that draws
- * anything already has. The first attempt put
- * these in os_core.h, which would have made a swipe row — a leaf widget —
- * depend on the shell, the GNSS service and the board. A number about fingers
+ * anything already has. In os_core.h it would make a swipe row — a leaf
+ * widget — depend on the shell, the GNSS service and the board. A number about fingers
  * should not drag the operating system in behind it.
  *
  * A FINGERTIP IS 8 TO 10 MM AND DOES NOT SHRINK BECAUSE THE SCREEN DID. Both
@@ -29,18 +27,17 @@
  *
  * USE IT AS A HEIGHT, NOT AS `min_height`, ON A ROW-FLOW CONTAINER.
  *
- * This was learned the hard way and it is the whole reason this comment is
- * long. `lv_obj_set_style_min_height()` on an `LV_SIZE_CONTENT` object grows
+ * This is the whole reason this comment is long.
+ * `lv_obj_set_style_min_height()` on an `LV_SIZE_CONTENT` object grows
  * the BOX and does not move the children: LVGL places a flex row's items in
  * the track it computed from their content, and applies the clamp afterwards.
  * The result is a 96 px row with its icon and text pinned to the top and 50 px
- * of nothing underneath — which is exactly what Files looked like, and it was
- * reported by a person, not by a check.
+ * of nothing underneath.
  *
  * A COLUMN-flow row does not show it, because there the vertical is the MAIN
- * axis and main placement uses the final size. That is why Notes and Meshtastic
- * came out right and every row-flow list came out wrong; the inconsistency was
- * invisible in code review and obvious in a screenshot.
+ * axis and main placement uses the final size. So a column-flow list comes out
+ * right and a row-flow list wrong; the inconsistency is invisible in code
+ * review and obvious in a screenshot.
  *
  * `lv_obj_update_layout()` after adding the children does NOT fix it. An
  * invisible spacer child of this height does, but it adds its own padding to
@@ -61,11 +58,9 @@
 /* A CHIP: a tab, a band filter, a preset. 64 px drawn, 5.1 mm.
  *
  * This is not an exemption from the floor, it is the OTHER half of §2 — "the
- * visual size and the touch size are different numbers" — and the first attempt
- * got it wrong in a way worth writing down. Every chip and tab in the OS was
- * grown to 96 px DRAWN, and the result was reported back as "horrible y
- * enormes": three band filters the size of buttons on a landing page, month
- * arrows bigger than the dates they scroll.
+ * visual size and the touch size are different numbers". Drawing every chip
+ * and tab at 96 px gives three band filters the size of buttons on a landing
+ * page and month arrows bigger than the dates they scroll.
  *
  * A chip is a secondary control. Android draws them at 32 dp and iOS at 32 pt —
  * 64 px here — and both reach the floor with an invisible margin instead. So:
@@ -99,19 +94,18 @@
 /* THE PANEL HAS ROUNDED CORNERS, AND THEY EAT THE STATUS BAR.
  *
  * The screen is a rounded rectangle, so the top-left and top-right of a
- * full-width bar are not on the glass. The clock lost its hour digits and the
- * battery lost its percent sign -- on the device only, because nothing in the
- * simulator has a corner radius to clip against.
+ * full-width bar are not on the glass: without the inset the clock loses its
+ * hour digits and the battery its percent sign -- on the device only, because
+ * nothing in the simulator has a corner radius to clip against.
  *
  * 40 px is LILYGO's number for this panel, not ours: their own status bar runs
- * at 50 px tall with pad_hor 40 and their clock is not clipped. Ours is now the
- * same shape for the same reason. Any chrome that puts content in a top or
+ * at 50 px tall with pad_hor 40 and their clock is not clipped. Any chrome that puts content in a top or
  * bottom corner needs this inset; anything centred does not.
  *
  * NOT A STYLE CHOICE. If the panel ever changes, this is measured again against
  * a device rather than adjusted until a screenshot looks right. */
 #define OS_CORNER_INSET  40
-#define OS_STATUSBAR_H   48   /* was 40: the text now clears the curve */
+#define OS_STATUSBAR_H   48   /* tall enough for the text to clear the curve */
 
 /* A scrolling list needs room after its final row so that the row can be
  * lifted above the rounded lower-left corner. Keep the rows at their original

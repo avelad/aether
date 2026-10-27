@@ -5,8 +5,8 @@
  * filtered "up" of the same fusion the Compass reads, in the same frame
  * board_read_motion() reports (the accelerometer's own, so every sign below is
  * what it was). The gyro carries the attitude through a jolt and gravity pulls
- * it back, which is steadier than the low-pass this app used to run on raw
- * samples -- that one had to choose between shivering and lagging.
+ * it back, which is steadier than a low-pass on raw samples -- that has to
+ * choose between shivering and lagging.
  *
  * Two views, picked by which way the case is facing, the way iOS does it:
  *
@@ -22,13 +22,12 @@
  * test flashes green as you sweep past level — exactly the moment you must not
  * trust it.
  *
- * AXES, MEASURED ON V1 AGAINST REAL GRAVITY (2026-10-01). svc_motion's `up` is
+ * AXES, MEASURED ON V1 AGAINST REAL GRAVITY. svc_motion's `up` is
  * the true up vector in the board frame, and that frame is +X = the top edge in
  * portrait, +Y = the right edge, +Z = INTO the glass -- the same frame Compass
- * reads its bearing in. This file used to assume x right, y up, z out, with two
- * SIGN CHECK sites never run on a board: the bubble went DOWN with the right
- * edge raised and LEFT with the top raised, and the horizon moved the wrong way
- * for a lean. Everything is now projected onto the SCREEN, by the rotation the
+ * reads its bearing in -- not x right, y up, z out, which sends the bubble
+ * DOWN with the right edge raised and LEFT with the top raised, and the
+ * horizon the wrong way for a lean. Everything is projected onto the SCREEN, by the rotation the
  * display actually applies, before any of it is used: see screen_axes().
  */
 #include "app_level.h"

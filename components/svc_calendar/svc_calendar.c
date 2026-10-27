@@ -395,9 +395,8 @@ static void tick(void)
     if (today != last_day) {
         last_day = today;
         svc_calendar_refresh_birthdays();
-        /* No second way in is needed any more: the lock screen is always
-         * there, so an unlock always happens before anybody looks at the
-         * screen. This used to cover a device with it switched off. */
+        /* No second way in is needed: the lock screen is always there, so an
+         * unlock always happens before anybody looks at the screen. */
     }
     reminder_tick();
 }

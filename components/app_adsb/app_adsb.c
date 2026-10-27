@@ -9,8 +9,8 @@
  * only its address and altitude reads "no position", and the registration and
  * type appear only when the owner has put a database on the card.
  *
- * Mockup: shown in the chat on 2026-10-26 (list, radar, detail, antenna note,
- * landscape) -- mockups do not live in the repo.
+ * Designed from a mockup (list, radar, detail, antenna note, landscape);
+ * mockups do not live in the repo.
  */
 #include "app_adsb.h"
 
@@ -146,7 +146,7 @@ static bool emergency_squawk(const char *sq)
 
 static lv_obj_t *s_root, *s_header, *s_body, *s_list, *s_radar_box, *s_radar;
 /* ONE SHAPE, OFF AND ON, upright and on its side (the owner's rule,
- * 2026-10-27): a header with the title and one chip that is Listen or Stop,
+ *): a header with the title and one chip that is Listen or Stop,
  * the counters on one line, and a short note in the same place. Only the
  * words change. */
 static lv_obj_t *s_inline, *s_note, *s_chip, *s_chip_label;
@@ -523,8 +523,8 @@ static void row_paint(arow_t *r, const adsb_aircraft_t *a, bool ref, double rlat
     lv_obj_set_style_text_color(r->title, lv_color_hex(a->callsign[0] ? 0xffffff : 0xb3becb),
                                 LV_PART_MAIN);
 
-    /* The airline first when the callsign names one, as the mockup of
-     * 2026-10-26 has it: its radiotelephony name ("IBEREXPRES"), or its
+    /* The airline first when the callsign names one, as the design has
+     * it: its radiotelephony name ("IBEREXPRES"), or its
      * registered name when it has none. Otherwise the state of registry. */
     const char *cc = adsb_country(a->icao);
     svc_adsb_info_t info;

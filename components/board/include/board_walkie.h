@@ -4,8 +4,8 @@
  *
  * Receive is the raw I/Q stream (board_lora_iq.h) handed through unchanged.
  * Transmit is a continuous GFSK packet whose bytes ARE the modulation: 100 kbps,
- * +-2.5 kHz, one bit per sigma-delta sample (the recipe the 2026-10-21 probe
- * proved on a real walkie), refilled from the caller every millisecond.
+ * +-2.5 kHz, one bit per sigma-delta sample (the recipe proved against a real
+ * walkie), refilled from the caller every millisecond.
  *
  * Both borrow Meshtastic's radio (board_lora_lend.h). Neither calls the other:
  * the caller sequences them, and board_walkie_transmit() stops a running

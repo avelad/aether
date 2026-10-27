@@ -84,9 +84,9 @@ static const uint8_t CHANNELS[] = { 1, 6, 11, 2, 7, 12, 3, 8, 13, 4, 9, 5, 10 };
 #endif
 
 /* WHICH BAND A CHANNEL IS IN, and the numbering is what says so: 1-14 are
- * 2.4 GHz and everything above is 5 GHz. Derived rather than assumed, because
- * this used to report every network as 2.4 GHz -- correct on a chip that only
- * has that band, and a lie the moment one of them does not. */
+ * 2.4 GHz and everything above is 5 GHz. Derived rather than assumed: "every
+ * network is 2.4 GHz" is correct on a chip that only has that band, and a lie
+ * on one that does not. */
 static uint8_t band_of(uint8_t channel)
 {
     return channel > 14 ? RID_LINK_BAND_5G : RID_LINK_BAND_2G4;
@@ -403,7 +403,7 @@ static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
     w.hidden = (got.ssid_len == 0) || (got.ssid[0] == '\0');
 
     /* Security, in the order the beacon can actually be read: RSN says the most,
-     * the old WPA element says less, and the privacy bit on its own is all that
+     * the WPA element says less, and the privacy bit on its own is all that
      * is left to call WEP. */
     if (got.have_rsn)      w.auth = got.auth;
     else if (got.have_wpa) w.auth = RID_LINK_AUTH_WPA_PSK;

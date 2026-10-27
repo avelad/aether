@@ -272,8 +272,8 @@ int os_time_week_start(void)
      * starts Monday and en-US Sunday, pt-PT Monday and pt-BR Sunday, es-ES
      * Monday and es-MX Sunday. No language we ship can decide this on its own.
      *
-     * Automatic keeps the old behaviour — every language we ship is written in
-     * its Monday-first form — and anyone the default is wrong for can say so. */
+     * Automatic means Monday — every language we ship is written in its
+     * Monday-first form — and anyone the default is wrong for can say so. */
     if (s_week_start == 0 || s_week_start == 6) return s_week_start;
     return 0;
 }

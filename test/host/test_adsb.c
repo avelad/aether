@@ -3,7 +3,7 @@
  * Expected values come from outside this code: pyModeS's test suite
  * (junzis/pyModeS, tests/) and "The 1090 MHz Riddle" (Junzi Sun), cited per
  * vector. The chip-level cases use frames and noise the LR2021 actually
- * received in Madrid on 2026-10-26 (docs/apps/ADSB.md §2). */
+ * received in Madrid (docs/apps/ADSB.md §2). */
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -188,7 +188,7 @@ static bool known_one(void *ctx, uint32_t icao) { return icao == *(uint32_t *)ct
 static void test_chips(void)
 {
     printf("chips from the receiver\n");
-    /* DF17s the LR2021 received in Madrid, 2026-10-26, from 4D0299. */
+    /* DF17s the LR2021 received in Madrid, from 4D0299. */
     static const char *MADRID[] = {
         "8D4D029958D302E28B1BAFE8A578", "8D4D02999914EDB510045052D8B3",
         "8D4D0299E11A2B000000009F5785", "8D4D0299F8230002004ABC0FC677",
@@ -329,7 +329,7 @@ static void test_geometry(void)
 }
 
 /* The database builder, on rows as tar1090-db's aircraft.csv.gz carries them
- * (fetched 2026-10-26), cut across feeds at awkward places. */
+ * (fetched), cut across feeds at awkward places. */
 static uint8_t s_recs[8][ADSB_DB_RECORD];
 static int s_nrec;
 static bool collect(void *ctx, const uint8_t rec[ADSB_DB_RECORD])
@@ -386,7 +386,7 @@ static void test_db(void)
 }
 
 /* Airlines: entries exactly as Mictronics' operators.json carries them
- * (fetched 2026-10-26); expected values from Python's json module. */
+ * (fetched); expected values from Python's json module. */
 static uint8_t s_ops[8][ADSB_OPS_RECORD];
 static int s_nops;
 static bool collect_op(void *ctx, const uint8_t rec[ADSB_OPS_RECORD])

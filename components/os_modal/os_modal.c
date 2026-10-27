@@ -25,13 +25,13 @@ void os_modal_set_bottom_inset(int32_t px)
     place_sheet();          /* an open sheet moves with it */
 }
 
-/* THE CARD'S CEILING, which UI-DESIGN §17 left open.
+/* THE CARD'S CEILING, which UI-DESIGN §17 leaves open.
  *
- * The old modals were all percentages — 84, 86, 88, 92 % — and a percentage is
- * fine in portrait and absurd sideways: 84 % of a landscape panel is 900 px
- * across, a line length nobody reads. This is 640 px, about 51 mm, roughly the
- * width of a phone and around 70 characters at today's 16 px face. The
- * percentage still applies in portrait, where it is the smaller of the two. */
+ * A percentage is fine in portrait and absurd sideways: 84 % of a landscape
+ * panel is 900 px across, a line length nobody reads. This is 640 px, about
+ * 51 mm, roughly the width of a phone and around 70 characters at the 16 px
+ * face. The percentage applies in portrait, where it is the smaller of the
+ * two. */
 #define MODAL_MAX_W   640
 #define MODAL_PCT_W    92
 
@@ -102,12 +102,11 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
     if (pos == OS_MODAL_SHEET) {
         /* Clear whatever is actually below it, which is NOT a constant.
          *
-         * This used to be a flat -128, chosen to clear a 96 px navigation bar.
-         * The bar is not always there: it HIDES ON HOME (UI-DESIGN §5, so the
-         * grid gets its 96 px back) and sideways it is a rail down the right,
-         * with nothing under the sheet at all. In both of those the sheet
-         * floated a bar's height above an empty edge — reported as "there is a
-         * margin, and on Home there is no rail for it to be about".
+         * A flat offset that clears a 96 px navigation bar is wrong whenever
+         * the bar is not there: it HIDES ON HOME (UI-DESIGN §5, so the grid
+         * gets its 96 px back) and sideways it is a rail down the right, with
+         * nothing under the sheet at all. In both the sheet would float a
+         * bar's height above an empty edge.
          *
          * The shell tells us the number; here we only honour it. Flush against
          * the chrome, with no extra gap: the sheet sits ON the bar the way it

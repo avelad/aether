@@ -276,7 +276,7 @@
   "D_VDB_WRITING": "Wird gespeichert",
   "D_VENDOR_DB": "Herstellernamen",
   "D_VENDOR_NO": "Nicht installiert",
-  "D_VENDOR_NOTE": "Den Hersteller eines Geräts zu benennen erfordert zwei Tabellen, die nicht zur Firmware gehören — etwa ein Megabyte, und sie ändern sich monatlich. Erzeugen Sie sie mit tools/fetch-vendor-db.py auf der Karte. Ohne sie zeigen die Scanner die Adresse, was sie für einen unbekannten Hersteller ohnehin zeigen.",
+  "D_VENDOR_NOTE": "Den Hersteller eines Geräts zu benennen erfordert zwei Tabellen, die nicht zur Firmware gehören — etwa ein Megabyte, und sie ändern sich monatlich. Laden Sie sie unter Einstellungen › Hersteller herunter. Ohne sie zeigen die Scanner die Adresse, was sie für einen unbekannten Hersteller ohnehin zeigen.",
   "D_VENDOR_YES": "Verfügbar",
   "D_VOLUME": "Lautstärke",
   "D_WARM": "Lau",

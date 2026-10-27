@@ -122,7 +122,7 @@ static size_t utf8_trunc(const char *s, size_t n, size_t cap)
     if (n <= cap) return n;
     n = cap;
     /* Walk back off any continuation bytes, then off the lead byte they belong
-     * to if its sequence no longer fits. */
+     * to if its sequence does not fit. */
     while (n > 0 && ((uint8_t)s[n] & 0xC0) == 0x80) n--;
     return n;
 }

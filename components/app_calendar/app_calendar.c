@@ -169,14 +169,13 @@ static lv_obj_t *day_cell(lv_obj_t *grid, int col, int row, const char *txt)
  * the NUMBER, not the cell — today's circle is drawn around the digits, and
  * stretching it would turn it into a 77 px disc.
  *
- * It used to be the label itself: centred in the cell, sized to its own text,
- * with the click handler on it. So the 1st of the month was a 9 x 21 px target
- * — 0.7 mm across, against a fingertip of 8 to 10 — and the ~68 px of cell
- * around every date did nothing at all.
+ * With the click handler on the label itself, sized to its own text, the 1st
+ * of the month would be a 9 x 21 px target — 0.7 mm across, against a
+ * fingertip of 8 to 10 — and the ~68 px of cell around every date would do
+ * nothing at all.
  *
- * --audit-touch found this on its first run, and no screenshot could have:
- * APP-PATTERN §8, on a desk the panel is three times its real size and every
- * one of these looked perfectly comfortable. */
+ * --audit-touch checks this, and no screenshot can: APP-PATTERN §8, on a desk
+ * the panel is three times its real size and every target looks comfortable. */
 static void day_tap_guard(lv_event_t *e)
 {
     if (os_ui_was_drag()) lv_event_stop_processing(e);
@@ -630,13 +629,12 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d)
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(dot, false);
     lv_obj_set_clickable(dot, false);
-    /* Out of the layout, then aligned to the cell. It used to be a child of the
-     * grid, and a child of a grid container is a GRID ITEM: the layout assigns
-     * it a square and quietly overrides any align, which put every dot in the
-     * top-left corner of the month instead of under its date. It now lands
-     * inside the day's hit pad alongside the number, where there is no layout
-     * to fight — the flag stays because the year view's cells are still grid
-     * children. */
+    /* Out of the layout, then aligned to the cell. A child of a grid container
+     * is a GRID ITEM: the layout assigns it a square and quietly overrides any
+     * align, which would put every dot in the top-left corner of the month. It
+     * lands inside the day's hit pad alongside the number, where there is no
+     * layout to fight — the flag stays because the year view's cells are
+     * grid children. */
     lv_obj_set_ignore_layout(dot, true);
     lv_obj_align_to(dot, cell, LV_ALIGN_OUT_BOTTOM_MID, 0, -1);
 }
@@ -1435,15 +1433,15 @@ static void import_cb(lv_event_t *e)
 static void on_resume(void)
 {
     /* os_view_pop() reveals the root exactly as it was left, so an event just
-     * added would have no dot and the panel would still show the old list.
+     * added would have no dot and the panel would show a stale list.
      * Rebuilding costs a scroll position and buys a screen that is true.
      *
-     * ONLY WHEN SOMETHING CHANGED, THOUGH. This rebuilt unconditionally, and
-     * the year view is twelve grid layouts and four hundred objects: a third of
-     * a second of frozen interface every time a detail screen closed over it,
-     * almost always to redraw exactly what was already there. The service
-     * counts its own changes now, which is the one thing this could not tell
-     * for itself. */
+     * ONLY WHEN SOMETHING CHANGED, THOUGH. The year view is twelve grid
+     * layouts and four hundred objects: an unconditional rebuild is a third of
+     * a second of frozen interface every time a detail screen closes over it,
+     * almost always to redraw exactly what is already there. The service
+     * counts its own changes, which is the one thing this cannot tell for
+     * itself. */
     if (s_root && svc_calendar_revision() != s_seen_rev) build();
 }
 

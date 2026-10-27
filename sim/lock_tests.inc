@@ -274,7 +274,7 @@ static int run_lock_test(void)
                 settle(30);
                 step("no-PIN lock also claims physical typing and Home", os_lock_is_locked());
             }
-            /* Delete the old entry BEFORE cards refresh. A ring-index callback
+            /* Delete the first entry BEFORE cards refresh. A ring-index callback
              * would now activate B/C instead. The stale id must activate none. */
             os_notify_drop_ref("lock-test-a", "a");
             int count = os_notify_count();

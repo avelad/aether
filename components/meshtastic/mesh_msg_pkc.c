@@ -27,15 +27,15 @@
  *
  * A text message that decrypts with a CHANNEL key and is addressed to that
  * node is dropped, unconditionally, on any firmware new enough to have this.
- * Broadcasts are untouched, which is exactly the shape of the bug that was
- * observed: channel messages arrived and every direct one vanished.
+ * Broadcasts are untouched, so channel messages arrive and every direct one
+ * sent that way vanishes.
  *
  * The consequence is worth stating because it is not obvious: since the packet
  * never decodes, the line that rewrites p->channel from the hash to a channel
  * INDEX never runs either, so the byte stays 0x20 and the acknowledgement path
  * calls setActiveByIndex(32). There is no channel 32, so what comes back is
  * Routing error 6, NO_CHANNEL -- a message about their reply, not our packet,
- * which is what made it read as a channel problem for two rounds.
+ * which reads like a channel problem and is not.
  *
  * The wire marker is the channel byte being ZERO, and upstream keys its whole
  * PKI branch on it. */

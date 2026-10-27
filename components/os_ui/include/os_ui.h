@@ -41,7 +41,7 @@ static inline bool os_ui_panel_amoled(void)
  * TFT run (`--panel tft`) shows the same layout.
  *
  * Geometry in the panel's native portrait pixels, MEASURED FROM A PHOTO of the
- * lock screen (V1, 2026-10-19) against the panel's 540 px width: ring of
+ * lock screen (V1) against the panel's 540 px width: ring of
  * about 62 px, centre (270, 47), so its lower edge sits near y = 78. Not a
  * gauge measurement; adjust here, once, if one is ever made.
  *

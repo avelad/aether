@@ -36,7 +36,7 @@ static void feq(double got, double want, double tol, const char *msg)
     if (d > tol) { printf("  FAIL: %s -> %.6f, want %.6f\n", msg, got, want); fails++; }
 }
 
-/* Captured 2026-07-28 from the live feed. Service data 0xFFFA, app code 0x0D,
+/* Captured from the live feed. Service data 0xFFFA, app code 0x0D,
  * counter, then one 25-byte ODID message. */
 static const uint8_t AIR_LOCATION[] = {
     0x1e, 0x16, 0xfa, 0xff, 0x0d, 0x84,

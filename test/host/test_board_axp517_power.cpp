@@ -1,6 +1,6 @@
 /* USB PD fixed PDO/RDO and PPS APDO/RDO known-answer words. The production
  * LILYGO Sink consumes these bytes; no production encoder builds fixtures.
- * Board limits are LILYGO's V2 config at 5d2f1b8: 12 V / 2 A, 512 mA charge. */
+ * Board limits are LILYGO's V2 config: 12 V / 2 A, 512 mA charge. */
 /* Independent unit definitions: TI SLVA842 Table 2 (fixed PDO 50 mV/10 mA)
  * https://www.ti.com/lit/an/slva842/slva842.pdf
  * USB-IF Power Delivery presentation pp. 31/41 (PPS RDO 20 mV/50 mA)

@@ -11,7 +11,7 @@
  * 0, and the receiver's preamble detector is given the Mode S preamble as a
  * chip pattern. What arrives is a packet of chips that starts a few chips
  * after the preamble; adsb_from_chips() finds the frame in it. Measured on the
- * V1 LR2021 in Madrid, 2026-10-26: docs/apps/ADSB.md §2.
+ * V1 LR2021 in Madrid: docs/apps/ADSB.md §2.
  *
  * NOTHING HERE TRUSTS AN UNCHECKED FRAME. DF11/17/18 carry their own parity
  * and must come out of the CRC as zero (DF11 as an interrogator code). DF0,

@@ -44,12 +44,11 @@
 extern "C" {
 #endif
 
-/* AN ETHERNET FRAME, BECAUSE THAT IS WHAT THIS WILL CARRY.
+/* AN ETHERNET FRAME, BECAUSE THAT IS WHAT THIS CARRIES.
  *
- * It was 250 -- an OpenDroneID pack plus an observation header -- which is all
- * this link ever carried and was exactly right for it. It is not right for a
- * network interface: an 802.3 frame is 1514 bytes and one that has to be cut in
- * half is a fragmentation layer nobody wants to write or debug.
+ * An OpenDroneID pack plus an observation header fits in 250 bytes, but a
+ * network interface does not: an 802.3 frame is 1514 bytes and one that has
+ * to be cut in half is a fragmentation layer nobody wants to write or debug.
  *
  * AND BECAUSE IT IS FREE, WHICH WAS MEASURED. The link's downward direction is
  * limited by the PACKET rate, not the byte rate -- 1,173 frames a second at
@@ -60,11 +59,8 @@ extern "C" {
  * 1536 = 1514 for the frame, 6 for this protocol's own header and CRC, and the
  * rest as round-number headroom.
  *
- * WHAT IT COSTS, and it is not nothing: a payload no longer fits on a stack.
- * Raising this without moving the buffers below crashed the device on every
- * boot with a stack protection fault. They are static now, one per direction
- * per task, which is what they should always have been -- a 250-byte buffer on
- * a stack was affordable rather than correct. */
+ * WHAT IT COSTS, and it is not nothing: a payload does not fit on a stack, so
+ * the buffers below are static, one per direction per task. */
 #define RID_LINK_PAYLOAD_MAX  1536
 
 /* COBS adds one byte per 254, plus the leading code byte; then 2 for the CRC
@@ -81,8 +77,8 @@ extern "C" {
  * co-processor cannot be reflashed except THROUGH this link -- only EN and
  * WakeUp reach it and neither is the GPIO9 boot strap -- so a parser that
  * refuses the other version turns a mismatched pair into a USB-TTL adapter and
- * two buttons. Nothing emits version 1 any more; refusing to read it would only
- * ever punish the case where somebody needs to repair a device. */
+ * two buttons. Only version 2 is sent; reading version 1 as well costs nothing
+ * and keeps a device repairable. */
 #define RID_LINK_VERSION      2
 #define RID_LINK_VERSION_V1   1
 #define RID_LINK_HDR_LEN_V1   4
@@ -124,8 +120,8 @@ typedef enum {
 
     /* --- C6 -> P4: filler, and nothing else ----------------------------
      *
-     * The answer to "how fast is this link, really?", which until now could
-     * only be guessed at from traffic the radios happened to produce. Sent as
+     * The answer to "how fast is this link, really?", which traffic the radios
+     * happen to produce cannot give. Sent as
      * fast as the send queue will take it for a bounded number of
      * milliseconds, in reply to RID_LINK_REQ_LINK_TEST. The body is
      * meaningless; only its size and arrival rate matter.
@@ -374,15 +370,11 @@ typedef enum {
  * more than one way for this chip to spend its single radio and only one of
  * them can be true at a time.
  *
- * MODE 2 WAS RESERVED FOR 802.15.4 CAPTURE, and that is not being built --
- * SCANNERS §8.3 costed it as a genuine third mode (a separate protocol
- * on the same front end, mutually exclusive with everything else here) and the
- * decision is that it never earns that. The value stays 2 rather than being
- * deleted, because it turned out to already mean something real: it is what
- * coproc_update() sends to stand every radio down before pushing an image, and
- * naming it QUIET is only saying out loud what that call has always done. An
- * older co-processor treats 2 as "a mode I do not have, so the radios are
- * off", which is the same behaviour by a different route. */
+ * There is no 802.15.4 capture mode (SCANNERS §8.3: a separate protocol on the
+ * same front end, mutually exclusive with listening for aircraft). Mode 2 is
+ * QUIET: what coproc_update() sends to stand every radio down before pushing an
+ * image. A co-processor that does not know mode 2 treats it as "a mode I do not
+ * have, so the radios are off", which is the same behaviour. */
 typedef enum {
     RID_LINK_MODE_RID_SCAN = 0,  /* Remote ID + BLE + Wi-Fi observations */
     RID_LINK_MODE_WIFI_STA = 1,  /* normal Wi-Fi/BT via esp-hosted */
@@ -526,11 +518,9 @@ bool   rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *
  * ODID over Wi-Fi still arrives as RID_LINK_MSG_ODID: a Beacon is not an
  * advertisement and there is no second consumer for the rest of it. */
 #define RID_LINK_BLE_OBS_HDR  10
-/* AS BIG AS AN ADVERTISEMENT, NOT AS BIG AS A FRAME. This was BODY_MAX minus
- * the header, which tracked the frame size because the frame size used to be
- * the binding constraint. It is not any more: a legacy advertisement is 31
- * bytes and the extended ones this scanner forwards do not reach 229, so
- * deriving it from a 1.5 KB frame would inflate every record in the
+/* AS BIG AS AN ADVERTISEMENT, NOT AS BIG AS A FRAME. A legacy advertisement
+ * is 31 bytes and the extended ones this scanner forwards do not reach 229, so
+ * deriving this from a 1.5 KB frame would inflate every record in the
  * observation ring by a kilobyte and a half to hold air. */
 #define RID_LINK_BLE_ADV_MAX  229
 
@@ -609,8 +599,7 @@ bool   rid_link_wifi_obs_decode(const uint8_t *in, size_t len, rid_link_wifi_obs
  * table meant by "verbatim". */
 #define RID_LINK_ODID_HDR 10
 /* Nine messages of 25 bytes and the pack's own header byte -- what ASTM F3411
- * allows in one container, and the number the old 250-byte payload was chosen
- * around. Fixed here rather than derived from the frame for the same reason as
+ * allows in one container. Fixed here rather than derived from the frame for the same reason as
  * the advertisement above. */
 #define RID_LINK_ODID_MAX 235
 
@@ -758,11 +747,10 @@ size_t rid_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t 
  * bytes, and is where the header, body and CRC are assembled before COBS
  * encodes them into `out`.
  *
- * IT USED TO BE A LOCAL, and at 250 bytes that was free. At a 1.5 KB payload it
- * is not: the buffer landed on whichever task called -- NimBLE's host task, the
- * Wi-Fi driver's, the main loop -- and the device panicked on every boot with a
- * stack protection fault. Making it static instead would have made this
- * function non-reentrant, which is the one property a shared, host-tested,
+ * NOT A LOCAL: at a 1.5 KB payload the buffer would land on whichever task
+ * called -- NimBLE's host task, the Wi-Fi driver's, the main loop -- and
+ * overflow its stack. Making it static instead would make this function
+ * non-reentrant, which is the one property a shared, host-tested,
  * dependency-free framer should not give up. So the caller owns it: each has
  * exactly one, sized once, in a place it already controls. */
 size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len,

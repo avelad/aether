@@ -276,7 +276,7 @@
   "D_VDB_WRITING": "Enregistrement",
   "D_VENDOR_DB": "Noms de fabricant",
   "D_VENDOR_NO": "Non installées",
-  "D_VENDOR_NOTE": "Nommer le fabricant d'un appareil exige deux tables qui ne font pas partie du micrologiciel : environ un mégaoctet, et elles changent chaque mois. Générez-les sur la carte avec tools/fetch-vendor-db.py. Sans elles, les scanners affichent l'adresse, ce qu'ils affichent de toute façon pour un fabricant inconnu.",
+  "D_VENDOR_NOTE": "Nommer le fabricant d'un appareil exige deux tables qui ne font pas partie du micrologiciel : environ un mégaoctet, et elles changent chaque mois. Téléchargez-les dans Réglages › Fabricants. Sans elles, les scanners affichent l'adresse, ce qu'ils affichent de toute façon pour un fabricant inconnu.",
   "D_VENDOR_YES": "Disponibles",
   "D_VOLUME": "Volume",
   "D_WARM": "Tiède",

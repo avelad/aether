@@ -17,8 +17,9 @@
  * THE REPOSITORY DOES NOT SHIP THE DATA. IEEE's registry and the Bluetooth
  * SIG's assigned numbers are published, but published is not the same as
  * redistributable under GPL-3.0, and a megabyte of somebody else's table is not
- * something to vendor on an assumption. `tools/fetch-vendor-db.py` builds the
- * files from upstream; the user decides to run it.
+ * something to vendor on an assumption. The device downloads and builds the
+ * files from upstream (svc_vendor, Settings › Manufacturers) when the user
+ * asks; `tools/build-vendor-db.sh` does the same for the simulator.
  *
  * A missing file is not an error. Every lookup returns NULL and the scanners
  * show the raw address — which is what they show for an unknown vendor anyway,

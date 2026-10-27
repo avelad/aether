@@ -354,7 +354,7 @@ static void banner_show(const note_t *n)
     int secs = os_notify_banner_seconds();
     if (secs <= 0) return;
 
-    banner_close();          /* one at a time: the new one replaces the old */
+    banner_close();          /* one at a time: the new one replaces the last */
 
     const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
     uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
@@ -908,7 +908,7 @@ static void post_ref(const char *app_id, os_note_level_t level,
         os_audio_notify();
         os_haptic_alert();
         /* AND THE SCREEN COMES ON, as it does on any phone. Measured on V1,
-         * 2026-10-03: a Remote ID "new aircraft" with the screen off beeped and
+         *: a Remote ID "new aircraft" with the screen off beeped and
          * buzzed into a dark device, the banner gone before anyone could look.
          * os_power_wake() re-locks through its wake hook when a lock is set, so
          * the notification lands on the lock screen, not on an open device.

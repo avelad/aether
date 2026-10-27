@@ -80,11 +80,11 @@ static size_t         s_channel_n;
 
 /* WRITTEN BY THE RADIO TASK, READ BY THE SCREEN, AND DELIBERATELY UNLOCKED.
  *
- * These used to be guarded by the same mutex the receive path holds, which made
- * the Settings screen visibly slow on a busy mesh -- the LVGL task blocked on a
- * radio -- and set up a deadlock waiting to happen: the UI takes the LVGL lock
- * and then the mesh lock, while a notification from the receive path takes the
- * mesh lock and then the LVGL lock. Opposite order, two tasks, one hang.
+ * Guarding these with the mutex the receive path holds would make the Settings
+ * screen slow on a busy mesh -- the LVGL task blocked on a radio -- and set up
+ * a deadlock: the UI takes the LVGL lock and then the mesh lock, while a
+ * notification from the receive path takes the mesh lock and then the LVGL
+ * lock. Opposite order, two tasks, one hang.
  *
  * There is exactly one writer for each of these and the reader is a display.
  * The worst a torn read can do is show a counter one behind for one frame. */
@@ -188,7 +188,7 @@ static bool s_beacon_cfg_ok;
 /* Written by Settings through svc_mesh_set_status() and read by the radio
  * task, so under the service lock. `s_status_clear` is one empty status still
  * owed to the mesh: proto3's "" is how a node takes its sentence back, and
- * without it everybody who heard the old one keeps showing it. */
+ * without it everybody who heard the last one keeps showing it. */
 static char s_status[MESH_STATUS_MAX];
 static bool s_status_clear, s_status_queued;
 /* An edit not yet in a packet. Set by svc_mesh_set_status(), cleared when the
@@ -209,15 +209,15 @@ static void trace_expire_locked(void)
     }
 }
 
-/* WHAT A TRANSMIT NEEDS, CACHED. tx_one() used to call mesh_config_load() on
- * every packet, which puts CONFIG_TEXT_MAX -- 4096 bytes -- on the stack of a
- * task that has already been shown to be sensitive to exactly that. Nothing in
+/* WHAT A TRANSMIT NEEDS, CACHED. Calling mesh_config_load() on every packet
+ * would put CONFIG_TEXT_MAX -- 4096 bytes -- on the stack of a task that is
+ * sensitive to exactly that. Nothing in
  * here changes between packets, so it is read once when the radio is tuned. */
 static uint8_t s_hop_limit;
 /* OUR IDENTITY FOR DIRECT MESSAGES. The private half is read once here and
  * never leaves; the public half is derived rather than stored so the two can
- * never disagree. s_has_key false means every DM falls back to the channel
- * key -- which upstream now refuses, so it means DMs do not work at all. */
+ * never disagree. Without a key there are no direct messages: a DM sealed with
+ * the channel key is refused upstream. */
 static bool    s_has_key;
 static uint8_t s_pkc_priv[32];
 static uint8_t s_pkc_pub[32];
@@ -934,19 +934,11 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
         if (changed) s_dirty = true;
     }
 
-    /* TEMPORARY PROBE -- REMOVE BEFORE THIS TRANCHE IS CALLED DONE.
-     *
-     * One line per packet, off the wire, so the decode can be checked against
-     * what is actually flying rather than against a counter. Runs on the PHY's
-     * receive task, never on the LVGL one. */
-    /* THE PROBE IS GONE, THE INSTRUMENT STAYS.
-     *
-     * These four lines are how the receive path was proved against a real mesh
-     * -- text "uhm" from !f6973ca4, a position that resolved to Caceres, and
-     * three nodes naming themselves. At ESP_LOGD they compile out of a normal
-     * build entirely, so a busy mesh costs nothing, and the next investigation
-     * does not have to write them again. The user-facing readout is the six
-     * live rows in Settings > Meshtastic, which need no console at all. */
+    /* ONE DEBUG LINE PER PACKET, off the wire, so the decode can be checked
+     * against what is actually flying rather than against a counter. At
+     * ESP_LOGD it compiles out of a normal build entirely, so a busy mesh
+     * costs nothing. It runs on the PHY's receive task, never on the LVGL one.
+     * The user-facing readout is the live rows in Settings > Meshtastic. */
     static const char *const VERDICT[] = { "dup", "ours", "accept" };
     (void)VERDICT; /* ESP_LOGD compiles out in release and simulator builds. */
 
@@ -1697,12 +1689,9 @@ static bool radio_up(void)
     s_telemetry_next_us = esp_timer_get_time() + 60000000LL;
     s_status_next_us = esp_timer_get_time() + STATUS_FIRST_US;
 
-    /* NOT MEASURED HERE ANY MORE. This reported the high-water mark right after
-     * radio_up() under a comment claiming it was "after the deepest call this
-     * task makes" -- and it was not: the deepest call is a direct message being
-     * sealed, which runs an X25519 exchange. The number it printed was 648
-     * bytes of 8 KB, and the path it had not yet been down is the expensive
-     * one. See tx_one(), which reports it where it is true. */
+    /* The stack high-water mark is not reported here: the deepest call this
+     * task makes is a direct message being sealed (an X25519 exchange), so
+     * tx_one() reports it where it is true. */
     ESP_LOGI(TAG, "listening: %s, %lu Hz, BW %lu, SF%u, CR4/%u",
              s_preset, (unsigned long)s_radio.freq_hz,
              (unsigned long)s_radio.bandwidth_hz,
@@ -1883,13 +1872,10 @@ static void tx_one(const txq_item_t *it)
         h.to = it->to;
         h.want_ack = false;         /* acknowledging an acknowledgement never ends */
     } else if (it->nodeinfo) {
-        /* EVERY NodeInfo carries our User, the identity query included. It
-         * used to go out EMPTY, on the belief that official clients do that;
-         * they do not -- Android's requestUserInfo() puts its own User in the
-         * payload -- and a stock node files whatever User a NodeInfo carries
-         * under the sender. Asking a stranger who they were told them we had
-         * no name and no key, and the phone on a stock T-Deck showed us blank
-         * the moment we asked. */
+        /* EVERY NodeInfo carries our User, the identity query included, as
+         * Android's requestUserInfo() does: a stock node files whatever User a
+         * NodeInfo carries under the sender, so an empty query would tell a
+         * stranger we have no name and no key. */
         d.portnum = MESH_PORT_NODEINFO;
         {
             mesh_pb_writer_t w;
@@ -1984,18 +1970,15 @@ static void tx_one(const txq_item_t *it)
         /* IT DOES NOT GO BACK IN THE QUEUE, AND IT DOES NOT DISAPPEAR EITHER.
          *
          * The caller popped this entry before calling; a packet that could not
-         * even be built cannot enter the timed radio retry loop. A message that
-         * would not build used to sit in MESH_MSG_SENDING for ever -- on
-         * screen, indistinguishable from one still in flight, waiting for an
-         * acknowledgement of something that never left the device.
+         * even be built cannot enter the timed radio retry loop. Left in
+         * MESH_MSG_SENDING it would look, for ever, like a message still in
+         * flight, waiting for an acknowledgement of something that never left
+         * the device.
          *
-         * The one time this was seen it was not this code's fault at all: the
-         * hardware AES accelerator could not allocate its DMA descriptors,
-         * because the internal heap this device runs on was 97 % full (see
-         * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL in sdkconfig.defaults, now
-         * fixed). That is exactly why saying so matters -- the failure was
-         * transient, external and invisible, and the only trace of a lost
-         * message was one warning in a log nobody reads.
+         * The cause is usually external and transient -- the hardware AES
+         * accelerator failing to allocate its DMA descriptors when internal
+         * RAM is short (see CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL in
+         * sdkconfig.defaults) -- which is exactly why saying so matters.
          *
          * UNACKED is what the message list already draws for "we tried and it
          * did not land", and a person can send it again. An ack or a NodeInfo
@@ -2074,8 +2057,8 @@ static void tx_one(const txq_item_t *it)
             if (it->text[0] == '\0' && s_status[0] == '\0') s_status_clear = false;
         }
         /* An edit while this was in the queue stays due; otherwise the next
-         * repeat. Testing next_us for 0 here instead resent the same status
-         * on every pass, for ever: nothing moved it off 0 when it was queued. */
+         * repeat. (Testing next_us for 0 would resend the same status on every
+         * pass: nothing moves it off 0 when it is queued.) */
         if (!s_status_dirty || !ok)
             s_status_next_us = now + (ok ? STATUS_INTERVAL_US : STATUS_RETRY_US);
         unlock();
@@ -2959,9 +2942,9 @@ static void mesh_task(void *arg)
     channel_names_prime();
     /* WHICH CHIP, BEFORE ANYBODY SWITCHES IT ON. Settings offers the regions
      * and profiles the fitted radio supports, and board_lora_kind() only knows
-     * after board_lora_start() -- which used to run when Meshtastic came on.
-     * After a factory reset (Meshtastic off) the region list was empty until
-     * the switch was flipped. Identified once here, off the UI task (the
+     * after board_lora_start(), so starting the radio only when Meshtastic
+     * comes on would leave the region list empty after a factory reset
+     * (Meshtastic off). Identified once here, off the UI task (the
      * probe walks SX1262 then LR2021 over SPI); the chip is left asleep, which
      * is where radio_down() leaves it anyway. Settings refreshes when the
      * answer arrives (mesh_air_tick watches board_lora_kind()). */
@@ -3024,26 +3007,19 @@ void svc_mesh_start(void)
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     /* TWELVE KILOBYTES, FOR THE CALL DEPTH.
      *
-     * A 4096-byte stack crashed on the first boot that reached build_radio_cfg:
-     * the old 8-slot mesh_config_t (1080 bytes), the 4096-byte config text in
-     * mesh_config_load(), and another 256 bytes in mesh_config_parse() made
-     * 5432 bytes before FreeRTOS or logging. The enlarged config structs now
-     * live in PSRAM; the loader text and parse line remain on the stack.
-     *
-     * -Wframe-larger-than would not catch the old failure: no single frame was
-     * large, the depth was. Keep the measured 12 KB task stack for that depth
-     * and the deeper X25519 path used by direct messages. */
+     * The 4096-byte config text in mesh_config_load() and another 256 bytes in
+     * mesh_config_parse() are on the stack (the config structs live in PSRAM),
+     * and -Wframe-larger-than cannot catch that: no single frame is large, the
+     * depth is. 12 KB covers that depth and the deeper X25519 path used by
+     * direct messages. */
     /* Also below the UI: this one writes the node list to the SD card once a
      * minute and blocks for a packet's whole airtime when it transmits. */
-    /* 12 KB, RAISED FROM 8. The old size left 648 bytes free measured after the
-     * radio came up -- and that measurement was taken before this task had ever
-     * sealed a direct message, which is an X25519 exchange deeper still. A task
-     * that close to its limit does not report a problem; it corrupts whatever
-     * is under it and the crash lands somewhere else entirely.
-     *
-     * Stacks are forced into internal RAM, so this used to be four kilobytes
-     * that were hard to find. They are not any more: moving the ordinary heap
-     * to PSRAM left 56 KB free where there had been 6.6 KB. */
+    /* 12 KB. 8 KB leaves 648 bytes free after the radio comes up, before the
+     * task has sealed a direct message, which is an X25519 exchange deeper
+     * still. A task that close to its limit does not report a problem; it
+     * corrupts whatever is under it and the crash lands somewhere else
+     * entirely. Stacks are in internal RAM, which has room for it with the
+     * ordinary heap in PSRAM. */
     xTaskCreatePinnedToCore(mesh_task, "mesh", 12288, NULL, 3, &s_task, 1);
 }
 

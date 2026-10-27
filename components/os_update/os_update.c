@@ -1,8 +1,7 @@
 /*
  * os_update — see os_update.h for what this owns and why.
  *
- * THE SHAPE, borrowed from the old Settings › Co-processor screen because it
- * had already paid for its lessons: a worker task does anything that can take
+ * THE SHAPE: a worker task does anything that can take
  * longer than a frame (hashing a 5 MB file, writing flash, talking over the
  * link), it only ever writes the small volatile state below, and an LVGL timer
  * renders that state -- here, into the os_busy curtain. The timer belongs to
@@ -594,9 +593,9 @@ static void sync_body(void)
      * numbers differ does not matter: the P4 talks to the co-processor it
      * carries, so an older P4 takes its own one back.
      *
-     * THE HASH, OR THE GIT DESCRIBE, FOR A CHIP FROM BEFORE NUMBERING. Those
-     * reported a git describe, which never parses as a version; such a chip
-     * is updated once by the old rule and answers in numbers from then on. */
+     * THE HASH, FOR A CHIP THAT REPORTS NO NUMBER. A git describe never
+     * parses as a version; such a chip is compared by hash, updated once, and
+     * answers in numbers from then on. */
     const char *how;
     bool same;
     fw_semver_t vt, vo;

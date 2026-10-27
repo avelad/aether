@@ -87,13 +87,10 @@ static void capture(lv_timer_t *t)
 
     /* The app first, then anything drawn over it.
      *
-     * This used to snapshot lv_layer_top() alone, on the belief that it held
-     * the whole screen. It does not: the top layer is a sibling of the active
-     * screen holding only overlays, so with no banner up it renders as a fully
-     * transparent frame — and RGB565 has no alpha, so every screenshot came out
-     * pure black. Nobody saw it because the simulator had no JPEG encoder and
-     * the file was never written; the moment one existed, the bug was the
-     * feature. Composing the two layers is what the comment always claimed. */
+     * lv_layer_top() alone does not hold the whole screen: the top layer is a
+     * sibling of the active screen holding only overlays, so with no banner up
+     * it renders as a fully transparent frame — and RGB565 has no alpha, so a
+     * screenshot of it alone comes out pure black. Hence both layers. */
     lv_draw_buf_t *buf = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
     if (buf) overlay_top_layer(buf);
 

@@ -15,8 +15,8 @@
  * What a file is comes from its own header (fw_image.h), never from its name.
  *
  * ONE WORKER AT A TIME, and it owns the co-processor link while it runs. The
- * link is borrowed from svc_scan, not taken (the lesson in the old Settings ›
- * Co-processor screen: two tasks pumping one bus both lose).
+ * link is borrowed from svc_scan, not taken: two tasks pumping one bus both
+ * lose.
  *
  * THE CURTAIN IS THIS COMPONENT'S. os_busy is raised for every write, by a
  * timer that belongs to the LVGL timer list rather than to a screen, so it
@@ -36,8 +36,8 @@
 extern "C" {
 #endif
 
-/* Where the card is searched: this folder, then the card's root -- the root so
- * the aether-coproc.bin the old Settings screen asked for is still found. */
+/* Where the card is searched: this folder, then the card's root, where a
+ * file dropped at the top of the card is found too. */
 #define OS_UPDATE_DIR "/sdcard/update"
 
 /* Below this, on battery alone, nothing is written. On a cable (with or

@@ -289,7 +289,7 @@ static const lr2021_iq_hal HAL = {
 /* lr2021-sdr's radio_configure(), byte for byte: LoRa SF7 at 31.25 kHz, which
  * is what makes the routed source 125 kS/s. Then the gain fixed: the samples
  * are after the AGC, and with it a carrier stood 15 dB over the floor instead
- * of 37 (V1, 2026-10-21). */
+ * of 37 (V1). */
 static int configure(uint32_t hz)
 {
     int e = h_standby(nullptr);

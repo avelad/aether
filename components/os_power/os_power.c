@@ -78,10 +78,8 @@ static bool s_imu_awake = true;    /* the driver leaves it asleep; boot syncs it
 
 static void imu_apply(void)
 {
-    /* THE IMU IS ASLEEP UNLESS SOMETHING ASKED FOR IT. It used to be kept
-     * awake whenever rotation was on Auto, which was most of the time and for
-     * nobody's benefit -- the screen's angle is a fixed setting now, so the
-     * only reason to spin the accelerometer up is an app that actually reads
+    /* THE IMU IS ASLEEP UNLESS SOMETHING ASKED FOR IT. The screen's angle is a
+     * fixed setting, so the only reason to spin the accelerometer up is an app that actually reads
      * it, and the Level is the one that does. */
     const bool want = s_screen_on && s_imu_holds > 0;
     if (want == s_imu_awake) return;
@@ -135,12 +133,12 @@ static void set_screen(bool on)
         }
         /* LOCK FIRST, DRAW, THEN LIGHT THE PANEL -- BUT NOT WITH lv_refr_now().
          *
-         * Turning the display on before the lock screen exists showed whatever
-         * was on it when it went dark, for the instant it took to build and
-         * draw. The first attempt closed that gap with lv_refr_now(), and that
-         * FROZE THE UI: this function is reached from the touch read callback,
-         * which LVGL calls from inside lv_timer_handler(), so lv_refr_now()
-         * re-entered LVGL's refresh from within its own handler.
+         * Turning the display on before the lock screen exists shows whatever
+         * was on it when it went dark, for the instant it takes to build and
+         * draw. Closing that gap with lv_refr_now() FREEZES THE UI: this
+         * function is reached from the touch read callback, which LVGL calls
+         * from inside lv_timer_handler(), so lv_refr_now() would re-enter
+         * LVGL's refresh from within its own handler.
          *
          * os_ui_after_refresh() runs the last step where a refresh has actually
          * finished -- in the task loop, after the handler returns. Same result,
@@ -157,18 +155,17 @@ static void set_screen(bool on)
 
 /* AN LVGL TIMER, NOT AN esp_timer -- because of the lock it needs.
  *
- * This poll used to run in the esp_timer task (priority 22) and take
- * os_ui_lock() to read the inactivity time. The UI mutex inherits priority, so
- * whenever LVGL was holding it for long -- a music folder opened, which reads
- * the ID3 tags of every track on the LVGL task -- LVGL ran at 22 until it let
- * go. Audio sits on LVGL's core at priority 5 and could not run at all:
- * measured on V1, 2026-10-07, esp_timer waited 696 ms for the lock, the I2S
- * writer went 218 ms without the CPU, and the speaker fell silent for 664 ms
- * with 1.4 s of decoded music sitting in the ring. Every esp_timer callback in
- * the system stalled with it.
+ * Run in the esp_timer task (priority 22), this poll would take os_ui_lock()
+ * to read the inactivity time. The UI mutex inherits priority, so whenever
+ * LVGL holds it for long -- a music folder opened, which reads the ID3 tags of
+ * every track on the LVGL task -- LVGL runs at 22 until it lets go. Audio sits
+ * on LVGL's core at priority 5 and cannot run at all: measured on V1,
+ * esp_timer waited 696 ms for the lock, the I2S writer went 218 ms without the
+ * CPU, and the speaker fell silent for 664 ms with 1.4 s of decoded music
+ * sitting in the ring. Every esp_timer callback in the system stalls with it.
  *
  * On the LVGL task the lock is already held and nothing waits for it. A busy
- * frame now only delays the poll, which is harmless for a once-a-second
+ * frame only delays the poll, which is harmless for a once-a-second
  * screen timeout. */
 static void poll_cb(lv_timer_t *t)
 {
@@ -180,7 +177,7 @@ static void poll_cb(lv_timer_t *t)
             set_screen(false);
         }
     }
-    /* Waking is no longer this poll's job: gated input never reaches LVGL, so
+    /* Waking is not this poll's job: gated input never reaches LVGL, so
      * its inactivity timer does not move and there is nothing here to see. The
      * touch driver calls on_touch_while_off() the moment a finger lands. */
 
@@ -356,8 +353,8 @@ bool os_power_screen_is_on(void) { return s_screen_on; }
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
     defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 /* V2 and AIR both declare button::kPower = 11. LILYGO's own HAL configures
- * a pulled-up input and reads low as pressed on both (lilygobox-espidf
- * 1bf385b, each board's power.cpp). Neither board has been measured here. */
+ * a pulled-up input and reads low as pressed on both (lilygobox-espidf,
+ * each board's power.cpp). Unmeasured on either board. */
 #define OS_POWER_BUTTON_GPIO 11
 #else
 #define OS_POWER_BUTTON_GPIO (-1)

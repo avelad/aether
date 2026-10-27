@@ -1,10 +1,9 @@
 ## Camera pipeline. The LILYGO driver ships no camera code (only IPA JSON), so
 ## the CSI/sensor stack comes from Espressif.
 ##
-## VENDORED, NOT FROM THE REGISTRY, and pinned to the same commit LILYGO build
-## against (esp-video-components 58d4c6e, esp_video 2.3.0). The registry's
-## `^0.1.0` is what this used to pull, and on this board it could not open the
-## camera at all: it initialises the MIPI-CSI LDO unconditionally, the display
+## VENDORED, NOT FROM THE REGISTRY, and pinned to the same revision LILYGO
+## build against (esp_video 2.3.0). The registry's `^0.1.0` cannot open the
+## camera on this board: it initialises the MIPI-CSI LDO unconditionally, the display
 ## already owns that rail, and the sensor came up only to fail with
 ## "csi_video: failed to init LDO". 2.3.0 has `dont_init_ldo` for exactly this,
 ## plus `esp_video_init_with_flags()` so only the CSI and ISP devices are

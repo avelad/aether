@@ -3,18 +3,9 @@
 #include <string.h>
 
 /* ==========================================================================
- * CRC-16/CCITT-FALSE.
- *
- * THIS USED TO SAY BITWISE WAS THE RIGHT TRADE, AND IT WROTE DOWN THE CONDITION
- * UNDER WHICH IT WOULD NOT BE: "a 512-byte table to save microseconds on a
- * 250-byte frame that arrives a few times a second is the wrong trade on a chip
- * where RAM is the scarce thing. If profiling ever disagrees, the table version
- * must reproduce these test vectors exactly."
- *
- * Profiling disagreed. The frame is 1.5 KB now, not 250 bytes, and it arrives
- * hundreds of times a second rather than a few -- so the premise expired
- * without the note noticing. It does reproduce the vectors; see the table
- * itself, further down, for what was measured.
+ * CRC-16/CCITT-FALSE, by table: frames are 1.5 KB and arrive hundreds of times
+ * a second, so the 512-byte table pays for itself (see the table, further
+ * down, for what was measured). It reproduces the test vectors exactly.
  * ========================================================================== */
 size_t rid_link_ble_obs_encode(const rid_link_ble_obs_t *o, uint8_t *out, size_t cap)
 {
@@ -214,22 +205,18 @@ bool rid_link_gatt_decode(const uint8_t *in, size_t len, rid_link_gatt_t *g)
     return true;
 }
 
-/* A TABLE, BECAUSE THIS TURNED OUT TO BE THE SLOWEST THING ON THE LINK.
+/* A TABLE, BECAUSE THE BITWISE FORM IS THE SLOWEST THING ON THE LINK.
  *
- * This was the textbook bit-by-bit form -- eight shift-and-xor rounds per byte
- * -- which is fine for the 20-byte frames it was written for and is not fine
- * for the 1.5 KB ones this link carries now. Twelve thousand inner iterations
- * per frame, on BOTH chips, once to send and once to receive.
+ * The textbook bit-by-bit form -- eight shift-and-xor rounds per byte -- is
+ * twelve thousand inner iterations per 1.5 KB frame, on BOTH chips, once to
+ * send and once to receive. Measured with the link test, the bitwise form
+ * costs the P4 781 ms of a 2012 ms window in COBS-plus-CRC -- 39 per cent of
+ * the whole measurement -- and limits the C6 to 1082 frames in that window.
+ * The bus is not the limit; this is.
  *
- * MEASURED with the link test, before this change: the P4 spent 781 ms of a
- * 2012 ms window in COBS-plus-CRC -- 39 per cent of the whole measurement --
- * and the C6 managed only 1082 frames in the same window. The bus was never
- * the limit; this was.
- *
- * Same polynomial (CCITT, 0x1021, MSB first) and the same 0xFFFF seed, so every
- * frame either firmware has ever produced still checks. The table is derived
- * from the routine it replaces and was verified against it on 1200 random
- * vectors before this was written, and test/host covers it besides.
+ * Same polynomial (CCITT, 0x1021, MSB first) and the same 0xFFFF seed as the
+ * bitwise form, against which the table was verified on 1200 random vectors;
+ * test/host covers it besides.
  *
  * 512 bytes of rodata for roughly a tenfold reduction: one lookup and one xor
  * per byte instead of eight conditional shifts. */
@@ -648,7 +635,7 @@ static bool rx_delimit(rid_link_rx_t *rx, rid_link_hdr_t *hdr, uint8_t *body)
     if (rid_link_crc16(raw, payload) != want) { rx->bad_crc++; return false; }
 
     /* Version before fields, because the versions differ in where the fields
-     * ARE. Both are read -- see RID_LINK_VERSION for why refusing the old one
+     * ARE. Both are read -- see RID_LINK_VERSION for why refusing version 1
      * would be a way to strand a co-processor rather than a safety check. */
     size_t hdr_len;
     uint16_t len;

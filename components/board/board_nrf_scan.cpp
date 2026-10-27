@@ -33,7 +33,7 @@
 #include "sdkconfig.h"
 
 /* The accessory, and therefore the radio, rides the keyboard expansion, which
- * both T-Display-P4 revisions take (V2 since driver f13a77d). Same CONFIG as
+ * both T-Display-P4 revisions take. Same CONFIG as
  * board_nfc.cpp and board_subghz.cpp. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 #define BOARD_HAS_EXPANSION 1
@@ -76,7 +76,7 @@ static constexpr int NRF_CE_GPIO = kbd_gpio::t_mix_rf::nrf24l01::kCe;
 
 /* The dwell each cadence listens for, on top of the settling.
  *
- * MEASURED ON HARDWARE 2026-09-22, with the app open and the keyboard attached:
+ * MEASURED ON HARDWARE, with the app open and the keyboard attached:
  * 29.5 Hz, 22.1 Hz and 8.9 Hz. All three fit one line -- about 229 us of fixed
  * cost per channel plus the dwell -- of which 130 us is the datasheet's settling
  * and the remaining ~99 us is two cpp_bus_driver SPI transactions and the loop.

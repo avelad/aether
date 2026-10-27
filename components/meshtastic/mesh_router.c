@@ -32,9 +32,9 @@ mesh_rx_t mesh_router_rx(mesh_router_t *r, const mesh_header_t *h)
     /* OUR OWN PACKET COMING BACK, checked before the duplicate test.
      *
      * mesh_router_sent() records everything we transmit so that an echo is not
-     * mistaken for somebody else's traffic -- and that made the echo a
-     * DUPLICATE, so the one verdict that says "a neighbour repeated it" was
-     * unreachable for anything we had actually sent. Every copy is OURS, however
+     * mistaken for somebody else's traffic -- which would make the echo a
+     * DUPLICATE, and the one verdict that says "a neighbour repeated it"
+     * unreachable for anything we have actually sent. Every copy is OURS, however
      * many neighbours repeat it; the caller decides what that is worth, and must
      * not treat the content as new. */
     if (h->from == r->node_num) {

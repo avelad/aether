@@ -279,10 +279,9 @@ static void do_gsa(gnss_parser_t *p, char *f[], int n, gnss_cons_t talker)
      *   $GNGSA,A,1,,,,,,,,,,,,,25.5,25.5,25.5,2*02
      *
      * Two constellations, both under $GN, told apart only by that last field.
-     * Keying the per-cycle reset on the talker meant every GSA after the first
-     * looked like a repeat and wiped the one before it -- the exact bug this
-     * code was written to fix, still present because it was fixed against an
-     * assumption rather than against a capture. */
+     * Keying the per-cycle reset on the talker would make every GSA after the
+     * first look like a repeat and wipe the one before it. The key comes from
+     * a capture, not from an assumption. */
     if (n > 18) {
         gnss_cons_t sys = cons_of_system_id(to_int(f[18]));
         if (sys != GNSS_CONS_UNKNOWN) talker = sys;
@@ -292,10 +291,10 @@ static void do_gsa(gnss_parser_t *p, char *f[], int n, gnss_cons_t talker)
     /* ONE GSA PER CONSTELLATION, ONE CLEAR PER CYCLE.
      *
      * Several GSA sentences arrive per cycle -- one for each constellation in
-     * the solution -- and the caller used to clear the list before every one of
-     * them, so only the last talker's satellites were ever marked used and
-     * which one that was depended on arrival order. Satellites appeared and
-     * disappeared from the sky view a second at a time.
+     * the solution. Clearing the list before every one of them would mark
+     * only the last talker's satellites used, depending on arrival order, and
+     * satellites would appear and disappear from the sky view a second at a
+     * time.
      *
      * A constellation repeating is what tells us a new cycle has begun, which
      * needs no assumption about how many there are or what order they come in.

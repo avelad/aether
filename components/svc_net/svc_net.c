@@ -38,7 +38,7 @@ static const char *TAG = "svc_net";
 
 static bool          s_available;
 static bool          s_sntp_started;
-/* Kept, where it used to be a local in svc_net_start(). Everything the Ethernet
+/* Kept beyond svc_net_start(). Everything the Ethernet
  * screen shows -- the negotiated speed, the duplex mode, and the toggle that
  * stops the driver -- goes through this handle. */
 static esp_eth_handle_t s_eth;
@@ -252,8 +252,8 @@ bool svc_net_start(void)
     if (s_netif == NULL) return false;
 
     /* The name the user gave this device at first boot is the name it should
-     * answer to on the network -- that was the stated reason for asking, and
-     * until now it was collected and never used. DHCP and mDNS both pick it up. */
+     * answer to on the network -- that is the stated reason for asking. DHCP
+     * and mDNS both pick it up. */
     char host[32];
     svc_net_hostname(host, sizeof host);
     if (host[0]) esp_netif_set_hostname(s_netif, host);

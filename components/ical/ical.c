@@ -86,10 +86,9 @@ int ical_minute_of_day(const ical_dt_t *d)
 
 /* UTC to local, in the zone the system runs in (os_time sets TZ to a POSIX
  * rule) and decided per date, so summer time is right on either side of the
- * change. This used to add a fixed offset "set once by the app from os_time" --
- * nothing ever set it, so every UTC time was read as local: an event from a
- * code or a .ics two hours early in Spanish summer (V1, 2026-10-03). A fixed
- * offset would still have been an hour wrong for half the year. */
+ * change. A fixed offset would be an hour wrong for half the year, and reading
+ * UTC as local puts an event from a code or a .ics two hours early in Spanish
+ * summer. */
 static void utc_to_local(ical_dt_t *d)
 {
     const time_t t = (time_t)ical_day_number(d) * 86400 + d->hour * 3600 + d->minute * 60;

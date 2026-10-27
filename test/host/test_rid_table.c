@@ -70,9 +70,8 @@ static void test_accumulates(void)
 
     /* And the position survived the Basic ID, which carries none. Assigning the
      * whole decoded struct instead of merging is what loses it — so this checks
-     * the DATA, not a flag: an earlier version of this test asked
-     * rid_has_position(), which read a bool that the bug left standing while the
-     * coordinates underneath were gone. */
+     * the DATA, not a flag: rid_has_position() reads a bool that such a bug
+     * leaves standing while the coordinates underneath are gone. */
     CHECK(rid_has_position(a), "the earlier position was not wiped");
     ieq(a->odid.Location.Status, ODID_STATUS_AIRBORNE, "...and its status is still there");
     CHECK(a->odid.Location.Latitude < -48.87 && a->odid.Location.Latitude > -48.88,
@@ -350,11 +349,11 @@ static void test_arrivals(void)
     ieq(drained, RID_NEW_QUEUE, "overflow drops the excess, it does not overrun");
 }
 
-/* Measured on V1, 2026-10-03, against a transmitter cycling BT4, BT5, Wi-Fi
+/* Measured on V1, against a transmitter cycling BT4, BT5, Wi-Fi
  * Beacon and NAN with one address per carrier: every return to Bluetooth
- * began with a Location from an address the table no longer held, which made
- * a second row -- announced at once, by MAC -- before its Basic ID folded it
- * back in. One aircraft, a "new aircraft" notification per cycle. */
+ * begins with a Location from an address the table does not hold, which must
+ * not make a second row -- announced at once, by MAC -- before its Basic ID
+ * folds it back in: one aircraft, a "new aircraft" notification per cycle. */
 static void test_unidentified_rows_wait_for_a_name(void)
 {
     printf("A row known only by address is not announced until it has a name\n");

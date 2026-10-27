@@ -17,10 +17,9 @@
  *   disconnecting brings it back. Bluetooth is a separate stack and keeps
  *   running throughout.
  *
- * THE SEAM IS STILL A SEAM, AND NOW BOTH SIDES OF IT ARE REAL. `net_wifi_ops`
- * has the same shape as mesh_phy: the simulator fills it to drive the screens,
- * net_hosted.c fills it on the device. Nothing above here knows which. This
- * note used to say the radio did not exist yet; it does — see net_hosted.c.
+ * THE SEAM. `net_wifi_ops` has the same shape as mesh_phy: the simulator fills
+ * it to drive the screens, net_hosted.c fills it on the device. Nothing above
+ * here knows which.
  */
 #pragma once
 
@@ -144,9 +143,9 @@ typedef enum {
     /* The ONLY thing this device genuinely cannot join. Everything else the
      * C5 and C6 advertise — WPA2, WPA3-Personal (SAE), WPA2/WPA3 transition,
      * OWE, WPA3-Enterprise, PMF, SAE-PK, H2E — is supported, so there is no
-     * "unsupported security" failure any more. There used to be a WPA3 one,
-     * which was wrong: CONFIG_ESP_WIFI_ENABLE_WPA3_SAE is on by default on
-     * both chips and transition-mode networks pick WPA3 automatically. */
+     * "unsupported security" failure: CONFIG_ESP_WIFI_ENABLE_WPA3_SAE is on by
+     * default on both chips and transition-mode networks pick WPA3
+     * automatically. */
     NET_ERR_CAPTIVE,        /* wants a browser sign-in, and we have no browser */
     NET_ERR_AIRPLANE,
     NET_ERR_COPROC,         /* the ugly one: must return to sniffer mode */

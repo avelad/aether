@@ -251,8 +251,7 @@ static void wj_tick_cb(lv_timer_t *t)
      * happened to be open, under whatever was being typed into it. */
     if (j.ssid[0] && strcmp(j.ssid, s_wj_ssid) != 0) return;
     /* Only when the phase actually moves. Rebuilding every tick would delete
-     * the password field under the finger, which is the bug the BLE list
-     * already learned the hard way. */
+     * the password field under the finger. */
     if (j.state != last) { last = j.state; wj_rebuild(); }
 }
 
@@ -576,19 +575,16 @@ void app_settings_open_wifi_join(const char *ssid, int cred)
     os_view_push(&v);
 }
 
-/* THE WARNING SCREEN IS GONE, AND ON PURPOSE.
+/* NO WARNING SCREEN BETWEEN A NETWORK AND ITS PASSWORD, ON PURPOSE.
  *
- * There used to be a whole screen between a network and its password, naming
- * at length what joining costs, with a Continue button. It was the fourth
- * screen in a flow to type one password, and a full-screen warning standing
- * between somebody and the thing they just asked for is how people learn to
- * tap through warnings without reading them.
+ * A full-screen warning standing between somebody and the thing they just
+ * asked for is how people learn to tap through warnings without reading them.
  *
- * The cost is smaller than that screen claimed, too: a station stops the Wi-Fi
- * survey and nothing else -- Bluetooth carries on beside it. What is left of
- * it is on the Wi-Fi screen's own note, where it can be read at leisure.
+ * The cost is small anyway: a station stops the Wi-Fi survey and nothing else
+ * -- Bluetooth carries on beside it. That is said on the Wi-Fi screen's own
+ * note, where it can be read at leisure.
  *
- * wifi_join_open() is what the network rows call now -- it sets up what the
+ * wifi_join_open() is what the network rows call -- it sets up what the
  * form needs and pushes it directly. */
 static void wifi_join_open(const scan_net_t *n)
 {
@@ -699,15 +695,14 @@ static void net_info_create(lv_obj_t *root)
     lv_label_set_text(sbl, settings_d(D_SHARE_QR));
     lv_obj_center(sbl);
 
-    /* NO JOIN BUTTON HERE ANY MORE. Tapping the network's own row is what
-     * joins it; this screen is reached through the (i) beside that row, and it
-     * is for the things you go looking for -- the BSSID, how long it has been
-     * heard, whether to forget it. Two buttons called "join" on two screens was
-     * one of the reasons the flow needed four of them.
+    /* NO JOIN BUTTON HERE. Tapping the network's own row is what joins it;
+     * this screen is reached through the (i) beside that row, and it is for the
+     * things you go looking for -- the BSSID, how long it has been heard,
+     * whether to forget it.
      *
-     * Forgetting lives here rather than in the password form, which is where it
-     * used to be: forgetting a network by pretending to join it again is not a
-     * path anybody would guess. */
+     * Forgetting lives here rather than in the password form: forgetting a
+     * network by pretending to join it again is not a path anybody would
+     * guess. */
     if (net_creds_find(n->ssid) != NULL) {
         lv_obj_t *fb = lv_button_create(root);
         lv_obj_set_width(fb, LV_PCT(100));
@@ -747,10 +742,8 @@ static void share_net_cb(lv_event_t *e)
                      n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
 }
 
-/* TAPPING A NETWORK JOINS IT. That is the whole change: the row used to lead to
- * seven rows of detail with a join button under them, so the two most common
- * things -- "connect to this" and "what is this" -- cost the same four taps and
- * the rarer one came first. */
+/* TAPPING A NETWORK JOINS IT. "Connect to this" is the common case and costs
+ * one tap; "what is this" is the (i) beside the row. */
 static void net_clicked(lv_event_t *e)
 {
     const scan_net_t *n = lv_event_get_user_data(e);
@@ -897,11 +890,8 @@ static int net_list(const scan_net_t **out, int cap, int *known_out)
 
 /* --- Wi-Fi: the radio, the network it is on, and the ones it is not --------
  *
- * REWRITTEN AROUND THE CONNECTION. This used to be the radio switch followed
- * straight by a list of everything in earshot, from when joining was not
- * possible: the network you were actually on had nowhere to be, its address had
- * nowhere to be, and forgetting one could only be reached through the password
- * form -- which is to say, by pretending to join it again.
+ * BUILT AROUND THE CONNECTION: the network you are on, its address and how to
+ * forget it come first, then the radio switch and everything in earshot.
  *
  * THE CARD IS ALWAYS THERE, connected or not, and its values are rewritten on a
  * timer rather than the card being rebuilt. That is what lets the screen follow
@@ -1432,14 +1422,10 @@ void settings_mesh_detail(lv_obj_t *root)
     radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
     settings_hint(c, settings_d(D_MESH_NOTE));
 
-    /* THE LIVE RADIO READOUT IS GONE.
-     *
-     * Six rows repainting once a second were the instrument that proved M2
-     * could hear a real mesh, and they earned their place while that was the
-     * open question. It is not open any more: the node list fills, messages
-     * arrive, and the numbers had become a debug panel on a settings screen
-     * that everybody else has to scroll past. svc_mesh_stats() is still there
-     * for the next investigation. */
+    /* NO LIVE RADIO READOUT. The node list and the messages show the mesh is
+     * heard; a panel of counters repainting once a second is a debug view on
+     * a settings screen everybody else has to scroll past. svc_mesh_stats()
+     * is there for an investigation. */
 
 
 

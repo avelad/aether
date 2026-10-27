@@ -1,21 +1,15 @@
 /*
  * svc_vendor — fetch the vendor tables onto the device itself.
  *
- * WHAT WAS WRONG WITH THE OLD WAY. The tables were built by
- * tools/fetch-vendor-db.py on a laptop and then pushed into the flash partition
- * by reading the whole 5.9 MB back with esptool, adding two files to the image
- * with littlefs-python, and writing it again. It is documented, it works, it
- * was done once -- and it is the only procedure in this project that asks
- * somebody to rewrite the partition their alarms and contacts live in. IEEE
- * publishes new assignments every week; a table that costs that much to refresh
- * is a table that is never refreshed.
+ * WHY ON THE DEVICE. Tables built on a laptop would have to be installed by
+ * rewriting the flash partition the alarms and contacts live in. IEEE publishes new assignments every
+ * week; a table that costs that much to refresh is a table that is never
+ * refreshed.
  *
  * SO THE DEVICE DOES IT. Four megabytes of CSV and two hundred kilobytes of
  * YAML come in over the network, and what lands in /store is the same two files
- * the tool produces -- the same format, and byte for byte the same content on
- * the same input, which the builder's tests and one comparison against the real
- * registries establish. Two implementations of a format that agree on 900 KB of
- * real data is a stronger statement than either one alone.
+ * tools/build-vendor-db.sh produces for the simulator -- the same format, and byte for byte the same content on
+ * the same input, which the builder's tests establish.
  *
  * IT NEEDS A NETWORK AND SAYS SO. There is no point starting a four-megabyte
  * download to discover at the first read that this device has never had an

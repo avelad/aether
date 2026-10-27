@@ -21,7 +21,7 @@ static const char *TAG = "svc_vendor";
 
 /* THE SAME TWO URLS THE HOST TOOL USES, and they belong in one place -- two
  * copies of a URL is two things to update when a registry moves house. They are
- * repeated here rather than shared because tools/fetch-vendor-db.py is Python
+ * repeated here rather than shared because tools/build-vendor-db.sh is shell
  * and this is C; the comment in each points at the other. */
 #define OUI_URL "https://standards-oui.ieee.org/oui/oui.csv"
 #define SIG_URL "https://bitbucket.org/bluetooth-SIG/public/raw/HEAD/" \
@@ -45,8 +45,8 @@ typedef struct {
 
 /* HOW BIG THE JOB IS ALLOWED TO GET, decided here rather than discovered.
  *
- * IEEE published 40,081 assignments the day this was written and adds a few
- * hundred a month; the SIG has 4,024. The headroom is years, and the point of
+ * IEEE has about 40,000 assignments and adds a few hundred a month; the SIG
+ * has about 4,000. The headroom is years, and the point of
  * a fixed bound is that a registry which doubles overnight makes this refuse
  * loudly instead of exhausting the heap two thirds of the way through. */
 #define OUI_MAX_ENTRIES     70000u
@@ -86,9 +86,8 @@ static void meta_read(vendor_installed_t *out)
     if (stat(VENDOR_DB_COMPANY_PATH, &sb) == 0) out->bytes += (uint32_t)sb.st_size;
 
     meta_t m;
-    /* MISSING IS NOT BROKEN. A device whose tables were installed the old way
-     * -- by rewriting the partition from a laptop -- has the files and no
-     * record of when. "Present, date unknown" is the truth and the screen says
+    /* MISSING IS NOT BROKEN. A device whose tables were written straight into
+     * the partition from a laptop has the files and no record of when. "Present, date unknown" is the truth and the screen says
      * exactly that. */
     if (os_store_read(META_PATH, &m, sizeof m) != (int)sizeof m) return;
     if (m.magic != META_MAGIC) return;

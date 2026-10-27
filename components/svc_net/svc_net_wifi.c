@@ -63,11 +63,9 @@ bool svc_net_wifi_join(const char *ssid, const char *password)
     /* AND THE RADIO GOES ON HERE, THROUGH os_radio_set, so the exclusion with
      * Remote ID is enforced in the one place that owns it.
      *
-     * Joining used to reach the co-processor without the Wi-Fi toggle ever
-     * moving. Settings got away with it because you had to walk past a warning
-     * screen to get there -- but a QR code is one tap from anywhere, and it
-     * would have put the radio on a network with the Wi-Fi switch still
-     * reading "off". A switch that lies about what the radio is doing is worse
+     * A join that reaches the co-processor without the Wi-Fi toggle moving
+     * would -- from a QR code, one tap from anywhere -- put the radio on a
+     * network with the Wi-Fi switch still reading "off". A switch that lies about what the radio is doing is worse
      * than no switch. */
     if (!os_radio_on(OS_RADIO_WIFI)) os_radio_set(OS_RADIO_WIFI, true);
     /* One at a time. Two joins would fight over one radio, and the second would
@@ -191,14 +189,13 @@ void svc_net_wifi_autojoin(void)
         s_join.state == NET_JOIN_GETTING_IP)
         return;
 
-    /* READ THEM FIRST, AND THIS IS WHY IT NEVER WORKED.
+    /* READ THEM FIRST.
      *
-     * net_creds keeps the table in RAM and fills it from NVS on demand -- and
-     * every caller of net_creds_load() was a SCREEN. So on a device that had
-     * just booted, or had just come out of airplane mode, the table was empty,
-     * next_auto() found nothing marked, and rejoining did nothing at all. It
-     * appeared to work only after somebody had visited Settings' Wi-Fi screen,
-     * which is the one moment nobody needs it to.
+     * net_creds keeps the table in RAM and fills it from NVS on demand, and
+     * the other callers of net_creds_load() are SCREENS. On a device that has
+     * just booted, or just come out of airplane mode, the table would be
+     * empty, next_auto() would find nothing marked, and rejoining would do
+     * nothing until somebody visited Settings' Wi-Fi screen.
      *
      * Loading here rather than at startup keeps the ownership where it belongs:
      * this is the only thing in the OS that needs the table without a screen

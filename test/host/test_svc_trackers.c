@@ -188,8 +188,8 @@ static void test_jitter_is_not_movement(void)
      * samples: summed step by step it is kilometres and would alert within
      * minutes; measured from where the tag first appeared it is four metres.
      *
-     * Polling this once a minute instead let a step-summing implementation
-     * pass, because 20 steps never reached the threshold. The test has to run
+     * Polling this once a minute instead would let a step-summing
+     * implementation pass, because 20 steps never reach the threshold. The test has to run
      * at the rate the code runs at or it is testing something else. */
     tick(&t, 0); svc_trackers_update(&t, true, LAT0, LON0, 0);
     for (uint32_t ms = 1000; ms <= 20u * 60u * 1000u; ms += 1000) {

@@ -72,9 +72,7 @@ esp_err_t nvs_erase_all(nvs_handle_t h)
 }
 
 /* One key, not the whole namespace. app_launcher's "reset the home order"
- * needs it, and without it here the simulator simply would not link -- which is
- * how it had been left: broken on a function the board build got from the real
- * NVS. Returns NOT_FOUND when the key was never written, like the real one, so
+ * needs it, and without it here the simulator would not link. Returns NOT_FOUND when the key was never written, like the real one, so
  * a caller can tell "erased" from "was not there". */
 esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
 {

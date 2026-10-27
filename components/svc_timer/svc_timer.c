@@ -33,8 +33,7 @@ static int64_t remaining_locked(void)
 
 /* Runs on this task, at priority 5 -- above LVGL's 4 -- so it must not take
  * os_ui_lock() (AGENTS.md: the mutex would lend LVGL our priority and starve
- * the audio tasks on its core). It used to, to wake the screen. Now it only
- * tells os_ring, through the app's callback, which does the waking, the tone
+ * the audio tasks on its core). It only tells os_ring, through the app's callback, which does the waking, the tone
  * through Silent and the buzz on the LVGL task itself. */
 static void fire(void)
 {

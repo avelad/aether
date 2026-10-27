@@ -276,7 +276,7 @@ bool flipper_subghz_chip_spectrum_begin(uint8_t chanbw) {
      *
      * THE DATA RATE IS WHAT SETS THE RSSI'S PACE, not the filter alone. With
      * the preset's 3.79 kBaud a fresh reading took over 800 us after SRX:
-     * measured on V1 (2026-10-07) by hopping between 919 MHz (clean, -91 dBm)
+     * measured on V1 by hopping between 919 MHz (clean, -91 dBm)
      * and a steady carrier at 920 MHz (-61 dBm), where every shorter wait read
      * the PREVIOUS step's level. Nothing is demodulated here, so the rate is
      * free: from DRATE_E 0xA up, settling is down to the filter's own

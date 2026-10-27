@@ -1,4 +1,4 @@
-/* Frames the LR2021 received on 1090 MHz in Madrid, 2026-10-26, through the
+/* Frames the LR2021 received on 1090 MHz in Madrid, through the
  * feasibility probe (docs/apps/ADSB.md §2): ms since the first, RSSI in
  * half-dB, the frame. Gaps between the probe's runs are shortened to 0.5 s.
  * The simulator replays them through the same chip path as the board, so

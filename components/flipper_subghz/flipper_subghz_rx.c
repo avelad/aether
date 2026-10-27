@@ -41,8 +41,7 @@
 static const char* TAG = "subghz_rx";
 
 /* The GDO0 pin, which on this board is a real SoC GPIO (the fact the whole port
- * rests on -- see docs/apps/SUBGHZ.md): 25 on V1, 30 on V2 (driver
- * f13a77d). Kept here rather than read from the LILYGO header so this file
+ * rests on -- see docs/apps/SUBGHZ.md): 25 on V1, 30 on V2. Kept here rather than read from the LILYGO header so this file
  * stays free of C++ driver includes; board_subghz asserts the two agree. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 #define SUBGHZ_GDO0_GPIO 30

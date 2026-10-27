@@ -1,4 +1,4 @@
-/* Independent examples from LILYGO's c16d7df battery providers: SOH scales
+/* Independent examples from LILYGO's battery providers: SOH scales
  * nominal capacity; VBUS remains true at
  * ChargeDone. Aether keeps ChargeDone separate from active charging and uses
  * -1 for unknown values. Exercise the production worker and cached C API. */
@@ -216,7 +216,7 @@ int main(int argc, char **argv)
         pmu.current = -5;
         run_polls();
         assert(read_cache().minutes_left == -1);
-        pmu.current = -31; /* LILYGO 384a4e6 excludes the +/-30 mA dead zone. */
+        pmu.current = -31; /* LILYGO's charge filter excludes the +/-30 mA dead zone. */
         run_polls();
         b = read_cache();
         assert(b.minutes_left == 0 && b.percent == 0);

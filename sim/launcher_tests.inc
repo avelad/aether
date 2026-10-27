@@ -206,8 +206,8 @@ static int run_launcher_test(void)
     os_ui_set_keyboard_landscape(true); settle(600);
     step("keyboard applies landscape without changing preference",os_ui_rotation_applied()==90 &&
          os_ui_rotation_mode()==0 && launcher_test_geometry(90));
-    /* The camera holds its own angle; leaving it used to release the
-     * keyboard's hold with it, and Home came back portrait. */
+    /* The camera holds its own angle; leaving it must not release the
+     * keyboard's hold with it, or Home comes back portrait. */
     os_app_open("camera"); settle(200);
     os_app_home(); settle(200);
     step("leaving an app with its own hold keeps the keyboard's landscape",
@@ -242,7 +242,7 @@ static int run_launcher_test(void)
     }
     /* IN LANDSCAPE. The registry holds 32 apps (OS_MAX_APPS), and with 96 px
      * tiles portrait fits 28 on one page, so no number of extras can overflow
-     * it any more. Landscape holds 24 -- and is where the second page really
+     * it. Landscape holds 24 -- and is where the second page really
      * appears, with the keyboard attached. */
     os_ui_set_rotation_mode(90); settle(80);
     os_app_reload(); settle(80);
@@ -267,8 +267,8 @@ static int run_launcher_test(void)
     step("real horizontal swipe reaches second page",lv_obj_get_scroll_x(pager)>=lv_obj_get_width(pager)/2 &&
          !strcmp(os_app_current(),"launcher"));
     /* And back again from EMPTY space. The last page is mostly gap, and a
-     * press there used to land on Home's root, outside the pager: nothing
-     * scrolled and the drag became the shell's back gesture instead. */
+     * press there must land in the pager, not on Home's root -- or nothing
+     * scrolls and the drag becomes the shell's back gesture instead. */
     {
         lv_obj_t *lp=lv_obj_get_child(pager,-1);
         lv_area_t tail; lv_obj_get_coords(lv_obj_get_child(lp,-1),&tail);

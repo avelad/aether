@@ -69,12 +69,11 @@ static void apply_rotation(int deg)
 static int  s_rot_override = -2;        /* -2: none */
 static bool s_kbd_held;                 /* the keyboard's landscape hold is on */
 
-/* TWO HOLDS, NOT ONE SLOT. The keyboard's landscape and an app's own angle
- * (the camera's) used to share s_rot_override, so the camera's clear on exit
- * released the keyboard's hold too -- and since s_kbd_held still said "held",
- * os_ui_keyboard_landscape_apply() saw nothing to change and never put it
- * back: Back or Home from the camera with the keyboard on left the shell
- * portrait. An app's hold wins while it lasts; under it sits the keyboard's,
+/* TWO HOLDS, NOT ONE SLOT. If the keyboard's landscape and an app's own angle
+ * (the camera's) shared one slot, the camera's clear on exit would release the
+ * keyboard's hold too -- and since s_kbd_held still says "held",
+ * os_ui_keyboard_landscape_apply() would see nothing to change: Back or Home
+ * from the camera with the keyboard on would leave the shell portrait. An app's hold wins while it lasts; under it sits the keyboard's,
  * and under that the stored preference. */
 static int resting_angle(void)
 {
@@ -165,7 +164,7 @@ int os_ui_rotation_applied(void) { return s_applied_deg; }
  * THE PPA TURNS IT, the CPU only when the PPA refuses. LILYGO's application
  * does the same: their flush asks the P4's 2D engine first and falls back to
  * this lv_draw_rotate. In software a full landscape frame cost the LVGL task
- * 18-26 ms of CPU on its core (V1, 2026-10-07); on the PPA the task sleeps
+ * 18-26 ms of CPU on its core (V1); on the PPA the task sleeps
  * while the engine works. The engine writes its output through DMA, so the
  * buffer is cache-line aligned and sized in whole lines -- the driver refuses
  * anything else. */
@@ -346,8 +345,8 @@ bool os_ui_was_drag(void)
     return s_drag_px > (OS_UI_TAP_SLOP_PX * OS_UI_TAP_SLOP_PX);
 }
 
-/* LVGL asks for the time instead of being told it. It used to be told, by a
- * 1 ms periodic esp_timer: a thousand dispatches a second through the
+/* LVGL asks for the time instead of being told it. Telling it by a 1 ms
+ * periodic esp_timer would mean a thousand dispatches a second through the
  * esp_timer task on core 0 -- LVGL's own core -- to count milliseconds the
  * system timer already counts, and every one of them a wake-up for an idle
  * device. */
@@ -402,7 +401,7 @@ esp_err_t os_ui_init(void)
     lv_display_set_flush_cb(s_display, flush_cb);
 
     /* The UI face carries the 37 LVGL symbols this OS draws, baked in from the
-     * FontAwesome file LVGL vendors, so it no longer needs a Montserrat behind
+     * FontAwesome file LVGL vendors, so it needs no Montserrat behind
      * it for those. What it does need is emoji: this one line puts colour emoji
      * into EVERY label in the OS — a note, a contact, a mesh message — because
      * lv_font_get_glyph_dsc() walks the fallback chain for any codepoint the
@@ -478,7 +477,7 @@ esp_err_t os_ui_init(void)
     lv_indev_set_display(indev, s_display);
 
 
-    /* This return used to be dropped. It is the only thing that calls
+    /* This return must not be dropped. It is the only thing that calls
      * lv_display_flush_ready on the normal path, so a failure here is a
      * screen that freezes after one frame with nothing said about why. The
      * board owns the registration because it re-creates the DPI panel when
@@ -489,11 +488,11 @@ esp_err_t os_ui_init(void)
 
     lv_tick_set_cb(tick_get_ms);
 
-    /* RESTORE THE ANGLE BEFORE THE FIRST FRAME, keyboard hold included. This
-     * used to run after the LVGL task had started and applied only the stored
-     * angle; the keyboard's landscape hold waited for os_core's first gate
-     * tick, after the splash -- so with an upright preference and the keyboard
-     * on, the splash came up portrait and the shell turned under it. The board
+    /* RESTORE THE ANGLE BEFORE THE FIRST FRAME, keyboard hold included.
+     * Applying only the stored angle, and leaving the keyboard's landscape
+     * hold to os_core's first gate tick after the splash, would bring the
+     * splash up portrait with an upright preference and the keyboard on, and
+     * turn the shell under it. The board
      * has already probed the accessory, so the hold can be resolved here. */
     nvs_handle_t rh;
     if (nvs_open("display", NVS_READONLY, &rh) == ESP_OK) {

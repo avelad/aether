@@ -51,12 +51,12 @@ static int           s_applied_deg;
 
 /* A REAL lock, recursive like the device's.
  *
- * This was a no-op, with a comment saying "the simulator runs LVGL on the main
- * thread". That stopped being true the moment services got their own tasks: the
- * FreeRTOS shim creates actual pthreads, so svc_timer and svc_alarms call into
- * LVGL concurrently with the render loop. The result was heap corruption —
- * "pointer being freed was not allocated" — that looked like an alarm bug and
- * was really the simulator quietly not honouring a contract the device does.
+ * The simulator does not run LVGL on one thread alone: the FreeRTOS shim
+ * creates actual pthreads, so svc_timer and svc_alarms call into LVGL
+ * concurrently with the render loop. Without a real lock the result is heap
+ * corruption — "pointer being freed was not allocated" — that looks like an
+ * alarm bug and is really the simulator not honouring a contract the device
+ * does.
  *
  * Recursive because callers nest: os_notify_post takes it and calls into code
  * that takes it again. */
@@ -95,10 +95,8 @@ static uint16_t s_shadow[PANEL_MAX_W * PANEL_MAX_H];
 
 /* The panel's backlight, as far as this simulator can have one.
  *
- * board_screen_off() used to be a no-op, so the auto-off timeout "worked"
- * without anything visibly happening -- the one behaviour on this device that
- * cannot be checked by reading code, and the screenshot looked identical
- * either way. With the window really going black, the whole path is visible:
+ * The auto-off timeout is the one behaviour on this device that cannot be
+ * checked by reading code, so the window really goes black: with the whole path is visible:
  * idle, blank, touch, lock screen. */
 static bool s_blank;
 
@@ -165,14 +163,12 @@ static int32_t s_mx, s_my;
 static bool    s_pressed;
 static bool    s_injected_pointer;
 
-/* THREE FUNCTIONS os_ui GREW AND THIS FILE DID NOT.
+/* THE TOUCH-TO-WAKE API.
  *
  * The simulator supplies its own os_ui with "the same API", which is only true
- * for as long as somebody keeps it that way. os_ui_gate_input(),
- * os_ui_set_activity_cb() and os_ui_after_refresh() arrived with the
- * touch-to-wake work on the board and were never added here, so the simulator
- * had stopped LINKING -- it was not a stale build, it was broken on main and
- * nothing said so. Implemented rather than stubbed, because the behaviour they
+ * for as long as somebody keeps it that way: os_ui_gate_input(),
+ * os_ui_set_activity_cb() and os_ui_after_refresh() must be here or the
+ * simulator does not link. Implemented rather than stubbed, because the behaviour they
  * carry (a tap on a dark panel wakes and is swallowed) is exactly the sort of
  * thing the simulator exists to exercise. */
 static bool  s_input_gated;

@@ -158,8 +158,7 @@ lv_obj_t *settings_value_row(lv_obj_t *card, const char *k, const char *v);
  *     when there is no room below -- and does nothing at all horizontally, so
  *     a wide list on a right-hand control runs off the side of the screen.
  *
- * Both are fixed here, once, for the ten dropdowns that used to be created by
- * hand. `width` is the closed width; the open list sizes itself and is kept
+ * Both are handled here, once, for every dropdown in Settings. `width` is the closed width; the open list sizes itself and is kept
  * on screen. */
 lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width);
 
@@ -179,7 +178,7 @@ const char *settings_d(int id);
  *
  * Every tile and slider in the control centre has a twin on some Settings
  * screen, and the shade opens OVER that screen. A widget that read its value
- * once sits there showing the old position while the tile above says the
+ * once sits there showing a stale position while the tile above says the
  * opposite. A screen registers what it mirrors; one timer puts them right.
  */
 typedef enum { MIRROR_SWITCH, MIRROR_SLIDER, MIRROR_DROPDOWN, MIRROR_TEXT } mirror_kind_t;

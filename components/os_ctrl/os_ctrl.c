@@ -307,7 +307,7 @@ void os_ctrl_build(lv_obj_t *parent)
 
     /* Screenshot only appears when there is a card to write it to — an
      * always-visible button that cannot work is worse than no button. No
-     * spacer beside it any more: the grid wraps, so a gap is just a gap. */
+     * spacer beside it: the grid wraps, so a gap is just a gap. */
     if (os_screenshot_available()) {
         lv_obj_t *shot = make_tile(g, shot_cb);
         style_tile(shot, AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0xd29922);

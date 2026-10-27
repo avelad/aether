@@ -193,7 +193,7 @@ static void alert_task(void *arg)
      * svc_alarms asks the player to stop, but that request only sets a flag;
      * the player's task gets round to board_audio_play_stop() a moment later.
      * Opening the codec in between was opening it for the player to close:
-     * measured on V1, 2026-10-03, with a track playing, the tone ran for two
+     * measured on V1, with a track playing, the tone ran for two
      * seconds, the music task's stop disabled the channel and slept the codec
      * under it, and every write after that failed -- an alarm showing on the
      * screen and making no sound. Bounded: a player that never lets go must

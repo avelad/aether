@@ -12,7 +12,7 @@
  * arrived, which is how the interesting cases go untried.
  *
  * The thresholds are LILYGO's, measured on this hardware rather than guessed
- * (lilygobox-espidf 17a7dd2): 20 ms of poll, 40 ms of debounce, 2 s for long.
+ * (lilygobox-espidf): 20 ms of poll, 40 ms of debounce, 2 s for long.
  */
 #pragma once
 

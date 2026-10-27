@@ -161,7 +161,7 @@ static void mesh_test_traceroute(void)
 
     /* OUR STATUS: a change goes on the air at once, as a broadcast on the
      * primary channel that asks nobody for anything; clearing it sends one
-     * empty StatusMessage so the mesh forgets the old sentence. */
+     * empty StatusMessage so the mesh forgets the last sentence. */
     for (int round = 0; round < 2; round++) {
         const char *want = round == 0 ? "Cumbre alcanzada" : "";
         const int before = mesh_phy_fake_sent_count();
@@ -1166,7 +1166,7 @@ static void mesh_test_waypoints(void)
     settle(100);
     step("neither put anything on the air", mesh_phy_fake_sent_count() == before_locked);
 
-    /* RETRACTION from the owner, then a straggler copy of the old version. */
+    /* RETRACTION from the owner, then a straggler copy of the earlier version. */
     mesh_waypoint_t gone = refugio;
     gone.expire = 1;
     mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000004, &gone);

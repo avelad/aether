@@ -7,10 +7,9 @@
  *
  * DRIVEN ON A DEDICATED TASK, AT 1 ms, and that is not a detail. rfalNfcWorker()
  * advances a state machine whose RF exchanges have windows of a few
- * milliseconds; the first version ticked it from the LVGL timer in 30 ms bursts
- * with 20 ms gaps, and in those gaps the anticollision of NFC-B/F/V cards died
- * -- only NFC-A, which is the simplest and fastest, survived. So only MIFARE
- * Classic read and a transport card the phone read did not. LILYGO's own
+ * milliseconds; ticked from the LVGL timer in 30 ms bursts with 20 ms gaps,
+ * the anticollision of NFC-B/F/V cards dies in those gaps -- only NFC-A, the
+ * simplest and fastest, survives. LILYGO's own
  * firmware runs the worker in a task calling it every 1 ms, and that is exactly
  * what this does: the task owns RFAL, and the app reads a mutex-protected result.
  *
@@ -22,14 +21,12 @@
 #include "sdkconfig.h"
 
 /* Derived here from the CONFIG, because board.cpp's macros are file-local --
- * undefined it would compile the AIR stub on a base board, which is the bug
- * that made every NFC call return false and no card ever read.
+ * undefined it would compile the AIR stub on a base board, and every NFC call
+ * would return false.
  *
  * THE READER RIDES THE KEYBOARD EXPANSION, and both T-Display-P4 revisions
- * take it. Driver 2.3.0 compiled the expansion for V1 only, and this file
- * tested the version to match; driver f13a77d (2026-09-17) shares it between
- * V1 and V2 with only the pins differing (V2: CS 28, IRQ 27), so the version
- * test went with it.
+ * take it: the driver shares it between V1 and V2 with only the pins
+ * differing (V2: CS 28, IRQ 27), so there is no version test.
  *
  * AIR has the same chip onboard over I2C, with no keyboard dependency. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) || \

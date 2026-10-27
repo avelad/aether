@@ -64,8 +64,8 @@ bool svc_tiles_online(void);
  * This goes to the FRONT of the queue, and when the queue is full it evicts
  * from the back. Both are deliberate. Panning queues a screenful per frame, so
  * a plain FIFO serves the view the finger has already left while the
- * visible one waits behind it — and the old code, worse, dropped the NEW
- * request when the queue filled, which is precisely the one on screen. Newest
+ * visible one waits behind it — and dropping the NEW request when the queue
+ * fills would drop precisely the one on screen. Newest
  * first is the right policy for a queue fed by a viewport: the last thing asked
  * for is the thing being looked at. */
 void svc_tiles_request(int z, int x, int y);
@@ -81,14 +81,14 @@ void svc_tiles_request_margin(int z, int x0, int y0, int x1, int y1);
  * many went.
  *
  * The queue is fed by whatever is missing on screen, and zooming out from 14 to
- * 5 walks through nine levels, each of which queues a screenful. Nothing used
- * to remove them, so the worker went on fetching a view nobody was looking at —
- * at a quarter of a second per tile, that is minutes of somebody else's
- * bandwidth and a cardful of tiles for a zoom level already left behind.
+ * 5 walks through nine levels, each of which queues a screenful. Left alone,
+ * the worker would go on fetching a view nobody is looking at — at a quarter
+ * of a second per tile, minutes of somebody else's bandwidth and a cardful of
+ * tiles for a zoom level already left behind.
  *
- * Pruning by zoom alone left the other half of the same bug standing: PANNING
- * never changes the zoom, so a long drag filled the queue with tiles from
- * somewhere the map no longer shows and they were all still fetched.
+ * Pruning by zoom alone is not enough: PANNING never changes the zoom, so a
+ * long drag would fill the queue with tiles from somewhere the map does not
+ * show, and they would all be fetched.
  *
  * x is compared with the globe's wrap, so the caller passes the unwrapped
  * range its own arithmetic produced and does not have to think about the

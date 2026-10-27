@@ -326,7 +326,7 @@ bool vcard_same_person(const vcard_t *a, const vcard_t *b)
     /* NOTHING TO TELL THEM APART IS ONE CARD. With no number and no address on
      * either side, two cards of one name cannot be told apart by anyone, and
      * this said "not the same" -- so re-importing the device's own export
-     * added every name-only contact again (one of 131 on V1, 2026-10-05). The
+     * added every name-only contact again (one of 131 on V1). The
      * relatives the rule below protects are told apart by what they can be
      * reached on; these have nothing to be told apart by. */
     if (a->ntel == 0 && a->nemail == 0 && b->ntel == 0 && b->nemail == 0) return true;

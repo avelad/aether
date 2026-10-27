@@ -63,18 +63,16 @@ static board_info_t s_info;
 /* Which peripherals did not come up, for board_degraded(). Empty when all did. */
 static char s_missing[160];
 
-/* THREE BOARDS, AND THE THIRD IS WHY THIS BLOCK GREW.
+/* THREE BOARDS.
  *
- * lilygo_device_driver 2.3.0 split T-Display-P4 into two hardware revisions
- * behind ONE device choice: CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4 is set
- * for both, and a second choice, DEVICE_VERSION_V1 / DEVICE_VERSION_V2, says
- * which. So the old test -- "is T_DISPLAY_P4 defined" -- now answers yes on a
- * board that has no PT4103, no BQ27220, no ES8311, no PCF8563 and no ICM-20948.
- * Every one of the ~60 `#if BOARD_IS_BASE` sites below would have compiled V1
- * code against chips that are not on a V2, and the driver does not even
- * declare them.
+ * lilygo_device_driver puts T-Display-P4's two hardware revisions behind ONE
+ * device choice: CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4 is set for both, and
+ * a second choice, DEVICE_VERSION_V1 / DEVICE_VERSION_V2, says which. So "is
+ * T_DISPLAY_P4 defined" answers yes on a board that has no PT4103, no BQ27220,
+ * no ES8311, no PCF8563 and no ICM-20948, and every `#if BOARD_IS_BASE` site
+ * below would compile V1 code against chips that are not on a V2.
  *
- * BOARD_IS_BASE therefore keeps its old meaning exactly -- V1 and only V1 --
+ * BOARD_IS_BASE therefore means exactly V1 and only V1 --
  * and V2 gets its own macro. Where the two revisions DO share a part (the
  * keyboard expansion, the panel choice) the site says so with a
  * BOARD_HAS_* macro below rather than with BOARD_IS_BASE.
@@ -125,8 +123,7 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
  * three-way split does not line up as base-versus-rest. */
 #define BOARD_HAS_L76K_GNSS   (BOARD_IS_BASE || BOARD_IS_V2)
 
-/* WHAT V1 AND V2 HAVE IN COMMON, which turned out to be more than the 2.3.0
- * driver let on. Driver f13a77d (2026-09-17) shares the whole keyboard
+/* WHAT V1 AND V2 HAVE IN COMMON. The driver shares the whole keyboard
  * expansion between the two revisions -- keyboard, backlight, LEDs, CC1101,
  * nRF24L01 and ST25R3916 -- with only the pins differing, and both detect the
  * same two panels (HI8561 TFT or RM69A10 AMOLED) from the touch controller's
@@ -167,7 +164,7 @@ static SemaphoreHandle_t s_imu_lock;   /* see board_read_motion */
 #if BOARD_IS_BASE
 /* THE GNSS IS IDENTIFIED WHEN SOMETHING FIRST WANTS IT, NOT AT BOOT.
  *
- * Measured on V1, 2026-10-03: InitL76k() was 2.6 s of a 5.2 s driver init. It
+ * Measured on V1: InitL76k() was 2.6 s of a 5.2 s driver init. It
  * opens the UART at 9600, waits for an NMEA sentence that never comes (the
  * module kept the 115200 it was given last boot, because the 3V3 rail is never
  * cut), retries at 115200, then sets the rate, 5 Hz and sleep -- and nothing
@@ -190,11 +187,10 @@ static bool gnss_sleep_unidentified(Driver &d)
 }
 
 /* V1's Driver::InitDrivers(kSync), written out so the GNSS can be left out of
- * it (above). Same parts, same order, same arguments as driver b1e4cea's
+ * it (above). Same parts, same order, same arguments as the pinned driver's
  * v1/driver.cpp -- re-read that function when the driver is bumped -- with two
  * differences: no InitL76k(), and no 52 MHz InitSdmmc(), because board_init()
- * mounts the card itself and every mount here was being undone by that one
- * (the boot log showed the card come up at 50 MHz and then again at 20). */
+ * mounts the card itself and a mount here would only be undone by that one. */
 static bool driver_init_v1(Driver &d)
 {
     if (!d.InitMinimal()) return false;   /* expander and the LDO rails */
@@ -251,14 +247,13 @@ extern "C" esp_err_t board_init(void)
 
     /* A FAILED Init() IS NOT A REASON TO STOP.
      *
-     * This used to return ESP_FAIL, and app_main halts on that — so one sulking
-     * peripheral took the whole device down to a log line over serial. On a
-     * board that arrives in three days that is the worst possible behaviour:
-     * the first thing you want from new hardware is a screen telling you which
-     * part of it did not come up.
+     * Returning ESP_FAIL would halt app_main, so one sulking peripheral would
+     * take the whole device down to a log line over serial -- when the first
+     * thing you want from hardware is a screen telling you which part of it did
+     * not come up.
      *
-     * The driver gained per-peripheral status and rollback in 5ed269f, so we
-     * can ask instead of guessing. THE SCREEN IS THE ONLY THING WE CANNOT DO
+     * The driver reports per-peripheral status, so we can ask instead of
+     * guessing. THE SCREEN IS THE ONLY THING WE CANNOT DO
      * WITHOUT — with no panel there is nowhere to report anything, and that is
      * the one case still worth refusing. */
     if (!full) {
@@ -281,8 +276,7 @@ extern "C" esp_err_t board_init(void)
      * LILYGO's own application does exactly this and no more: InitDevice()
      * finishes with SetScreenSleep(false) after waiting for the screen to be
      * ready. That is SLPOUT followed by DISPON, re-issued with the stream
-     * running. Their firmware lights this board; ours did not, and this was the
-     * whole difference. */
+     * running; without it this panel stays dark. */
     if (!d.SetScreenSleep(false)) {
         ESP_LOGE(TAG, "panel would not wake (SetScreenSleep(false) failed)");
     }
@@ -315,12 +309,9 @@ extern "C" esp_err_t board_init(void)
      * it does not drive. The dimensions come from the driver either way. */
     s_info.panel = BOARD_PANEL_TFT;
 #endif
-    /* THE MICROPHONE IS THE CODEC'S ADC, and this was hard-coded false with a
-     * "Phase 1" note on it — so the Recorder answered "no microphone" on a
-     * board whose ES8311 had just reported success, and board_record_start()
-     * below has been driving that same codec into kCapture all along. There is
-     * no separate part to probe: if the codec came up, the capture path is
-     * there. */
+    /* THE MICROPHONE IS THE CODEC'S ADC: board_record_start() below drives that
+     * same codec into kCapture. There is no separate part to probe -- if the
+     * codec came up, the capture path is there. */
 #if BOARD_IS_BASE
     s_info.has_mic = d.IsEs8311Ready();
 #else
@@ -370,8 +361,8 @@ extern "C" esp_err_t board_init(void)
         {"codec",     &Driver::IsEs8311Ready,           false},
         /* No GNSS here: it is identified on first use (driver_init_v1), and a
          * failure then reaches board_degraded() through s_gnss_init_failed. */
-        /* ICM-20948, or QMI8658 + QMC6309 -- the driver detects which since
-         * 96bf067 and answers for whichever it found. */
+        /* ICM-20948, or QMI8658 + QMC6309 -- the driver detects which and
+         * answers for whichever it found. */
         {"IMU",       &Driver::IsImuReady,              false},
         {"radio",     &Driver::IsRadioReady,            false},
 #elif BOARD_IS_V2
@@ -381,7 +372,7 @@ extern "C" esp_err_t board_init(void)
          * V1's GNSS, panel choice and keyboard expansion, and has a radio
          * neither of them has (an LR2021 where V1 carries an SX1262 and the AIR
          * an LR1121). Its motion sensing is the AIR's BHI260AP with a QMC6309
-         * magnetometer beside it (driver 8ce6b4d).
+         * magnetometer beside it.
          *
          * NOT LISTED, because the board does not have them: no fuel gauge (the
          * AXP517 is charger and gauge in one and answers under "PMU") and no
@@ -566,18 +557,17 @@ extern "C" bool board_sd_poll(void)
             ESP_LOGW(TAG, "microSD went away — unmounting");
             /* THROUGH THE DRIVER, NOT esp_vfs_fat_sdmmc_unmount().
              *
-             * This used to call the legacy global unmount, which frees the
-             * sdmmc_card_t the driver is still holding in sd_card_ — and the
-             * driver never hears that it happened. Two things then followed:
+             * The global unmount frees the sdmmc_card_t the driver is still
+             * holding in sd_card_, and the driver never hears of it:
              *
-             *   The card's power enable stayed on. DeinitSdmmc() is what raises
-             *   kSdPowerEn, and we were not calling it.
+             *   The card's power enable would stay on. DeinitSdmmc() is what
+             *   raises kSdPowerEn.
              *
-             *   RE-INSERTING THE CARD NEVER WORKED AGAIN. InitSdmmc() begins
+             *   Re-inserting the card would fail for good. InitSdmmc() begins
              *   with `if (sd_card_ != nullptr && !DeinitSdmmc()) return false;`
-             *   so every retry went straight into unmounting a pointer we had
-             *   already freed — a use-after-free on the happy path of taking a
-             *   card out and putting it back. */
+             *   so every retry would unmount a pointer already freed — a
+             *   use-after-free on the happy path of taking a card out and
+             *   putting it back. */
             drv.DeinitSdmmc();
             s_info.sd_mounted = false;
             next_try_us = esp_timer_get_time() + 1000000;
@@ -663,16 +653,16 @@ static bool gauge_read(board_battery_t *out)
 
     /* DSG clear means the pack is not supplying the system, which is true both
      * while charging AND while sitting full on a cable. `external` is the one
-     * the UI wants for "is a cable in". LILYGO hit this on the AIR's AXP517 and
-     * fixed it twice (56d657d, 0c78da4): the charging indicator vanished the
-     * moment the battery reported full, with the cable still in.
+     * the UI wants for "is a cable in": a charging flag alone vanishes the moment
+     * the battery reports full, with the cable still in (LILYGO's AIR firmware
+     * handles the same case on the AXP517).
      *
      * BUT DSG CLEAR IS TWO MODES, NOT ONE. TI's TRM (SLUUBD4A 1.1.11): the
      * BatteryStatus() [DSG] flag is set only in DISCHARGE, and is clear in
      * CHARGE *and* in RELAXATION -- the mode the gauge sits in when the current
-     * is below Quit Current (40 mA by default) either way. `charging` used to be
-     * "not DSG and not full", which called a charge that had stopped short of
-     * full -- a hot pack, a charger that terminated early -- charging. What
+     * is below Quit Current (40 mA by default) either way. "Not DSG and not
+     * full" would call a charge that stopped short of full -- a hot pack, a
+     * charger that terminated early -- charging. What
      * tells CHARGE from RELAX is the size of the current, and a magnitude needs
      * no opinion about the register's sign (see below): with DSG clear the
      * current cannot be a discharge above the DSG threshold, so anything well
@@ -683,7 +673,7 @@ static bool gauge_read(board_battery_t *out)
     out->charging = out->external && !out->full && cur_mag >= kChargeCurrentMa;
     out->percent = static_cast<int>(g.GetStatusOfCharge());
 
-    /* THE BATTERY SWITCH IS INVISIBLE TO BATTPRES. Measured 2026-09-23 on two
+    /* THE BATTERY SWITCH IS INVISIBLE TO BATTPRES. Measured on two
      * V1 boards: with the switch off and USB in, BATTPRES stays set, SOC stays
      * where it was, and the only thing that changes is that nothing flows --
      * 0-9 mA, the gauge drops to SLEEP, and the voltage it reads is the
@@ -739,7 +729,7 @@ static bool gauge_read(board_battery_t *out)
     out->current_ma = cur_mag;
     out->voltage_mv = static_cast<int>(g.GetVoltage());
     /* POWER IS VOLTAGE TIMES CURRENT, NOT AveragePower(). MEASURED on V1
-     * (2026-10-01, on battery, eleven 40 s windows): AveragePower() read about
+     * (on battery, eleven 40 s windows): AveragePower() read about
      * a tenth of V x I -- 130 mW against 1,435 mW with the screen on -- while
      * Current() agreed with the pack: SoC fell 8 % of 1000 mAh in 13.5 min at
      * a mean ~400 mA. Settings showed that tenth as the device's draw. Both
@@ -761,14 +751,13 @@ static bool gauge_read(board_battery_t *out)
 
 /* THE GAUGE HAS A TASK OF ITS OWN, AND THE UI READS A COPY.
  *
- * Measured 2026-09-23 on two V1 boards: with the battery switch off the gauge
- * can stop answering altogether -- "Battery not available" and no icon, the
- * state this used to have no way out of. The driver initialises the gauge
- * once, at boot; boot with the switch off, or lose the gauge later, and
- * nothing ever initialised it again. And the gauge keeps its profile in RAM,
+ * Measured on two V1 boards: with the battery switch off the gauge
+ * can stop answering altogether -- "Battery not available" and no icon. The
+ * driver initialises the gauge once, at boot; boot with the switch off, or
+ * lose the gauge later, and nothing would initialise it again. And the gauge keeps its profile in RAM,
  * so one that loses power comes back on TI's defaults, not LILYGO's 1000 mAh.
  *
- * Re-initialising is the fix, and it cannot run where the reads used to: it
+ * Re-initialising is the answer, and it cannot run on the UI task: it
  * applies the battery profile through CFG_UPDATE, which waits on the part for
  * up to seconds, and the status bar reads the battery from an LVGL timer. So
  * one task owns the gauge -- polls it, re-initialises it whenever it has not
@@ -891,7 +880,7 @@ static bool s_shift, s_fn, s_caps;
 static bool s_alt;
 
 /* HOT PLUG IS LILYGO'S RECIPE (lilygobox-espidf, t_display_p4/
- * keyboard_expansion.cpp), measured on V1 on 2026-10-06 with a probe:
+ * keyboard_expansion.cpp), measured on V1:
  *
  * - Pulled out, the attach line drops (the mainboard's pull-down wins) and the
  *   TCA8418 stops answering on I2C -- but every IsXxxReady() flag in the driver
@@ -1080,9 +1069,9 @@ extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
 {
 #if BOARD_HAS_KBD_EXPANSION
     auto &d = Driver::GetInstance();
-    /* The accessory's own SY7200A, `keyboard_sy7200a` since driver f13a77d.
-     * On V2 `sy7200a` is the SCREEN's backlight -- the old name would compile
-     * there and dim the wrong light. */
+    /* The accessory's own SY7200A is `keyboard_sy7200a`. On V2 `sy7200a` is
+     * the SCREEN's backlight -- that name would compile there and dim the
+     * wrong light. */
     if (percent > 100) percent = 100;
     kbd_lock();
     if (!d.IsKeyboardBacklightReady() || d.chip().keyboard_sy7200a == nullptr) {
@@ -1266,10 +1255,9 @@ static inline bool panel_is_hi8561(Driver &d)
 }
 #endif
 
-/* The touch read, against cpp_bus_driver's rewritten touch API (b080f64).
+/* The touch read, against cpp_bus_driver's touch API.
  *
- * `TouchPoint` and `GetSingleTouchPoint()` are gone; both controllers now share
- * one `TouchFrame` and return a `TouchReadStatus`. ReadPrimaryTouch() is the
+ * Both controllers share one `TouchFrame` and return a `TouchReadStatus`. ReadPrimaryTouch() is the
  * cheap path -- it transfers only the bytes a single-pointer UI needs and skips
  * the full report checksum -- which is exactly what this is.
  *
@@ -1297,17 +1285,15 @@ static inline bool panel_is_hi8561(Driver &d)
  * stray edge event on an untouched screen still reports nothing. */
 /* 30 ms: two missed samples at the 12 ms read period, and no more.
  *
- * It was 70, applied to every empty frame, and that delayed a real release
- * enough that the next key pressed inside the window read as a drag from the
- * last one -- fast typing lost letters. Narrowing it to only "read failed or
- * edge event" fixed the typing and broke the accent picker on HARDWARE: a
- * finger held still there does intermittently produce a clean zero-contact
- * frame, that was reported as a lift, and LVGL's long-press timer restarted
- * every time. The simulator cannot show this -- its touch stream is
- * synthetic and never drops a sample -- which is why it took three rounds on
- * the device.
+ * Both limits are real. A longer grace delays a real release enough that the
+ * next key pressed inside the window reads as a drag from the last one -- fast
+ * typing loses letters. A grace for only "read failed or edge event" breaks
+ * the accent picker on hardware: a finger held still there intermittently
+ * produces a clean zero-contact frame, which would read as a lift and restart
+ * LVGL's long-press timer. The simulator cannot show this -- its touch stream
+ * is synthetic and never drops a sample.
  *
- * So the grace covers every gap again, and the fix is the LENGTH. 30 ms
+ * So the grace covers every gap, and the LENGTH is what is tuned. 30 ms
  * bridges a dropped sample or two; two deliberate taps are never that close,
  * and a release arriving 30 ms late is not something a finger can feel. */
 #define TOUCH_GRACE_MS 30
@@ -1485,9 +1471,8 @@ extern "C" void board_backlight_on(void)
     }
 #endif
     if (BOARD_BACKLIGHT(d)) {
-        /* The LEDC wrapper was redesigned (cpp_bus_driver e1255cc): duty is now
-         * a value/scale ratio rather than a 0..100 integer, and the fade says
-         * whether it blocks. kNoWait, because this runs on the UI task during
+        /* cpp_bus_driver's LEDC wrapper takes duty as a value/scale ratio, and
+         * the fade says whether it blocks. kNoWait, because this runs on the UI task during
          * boot and half a second of blocking there is half a second of nothing
          * on screen. */
         cpp_bus_driver::Pwm::DutyCycle full;
@@ -1650,7 +1635,7 @@ extern "C" void board_screen_off(bool off)
      * contacts nobody made (x near 430, y anywhere) on up to 22 of every 25
      * reads. A touch is what wakes a dark screen, so every screen-off timeout
      * came straight back into the lock screen, lit. Measured on V1, untouched,
-     * 2026-10-19: the burst came with SLPIN whether the backlight was on or
+     *: the burst came with SLPIN whether the backlight was on or
      * off, and DISPOFF alone gave none in a minute of reads.
      *
      * So the TFT gets backlight off and DISPOFF, the panel stays out of sleep
@@ -1692,8 +1677,8 @@ extern "C" void board_screen_off(bool off)
  * svc_motion knows nothing about boards; everything it needs to be right is
  * decided here, one line per part.
  *
- * THE TABLE IS LILYGO'S, from their official firmware (lilygobox-espidf
- * 5db8622, hal/device/.../imu.cpp), which aligns the magnetometer to the
+ * THE TABLE IS LILYGO'S, from their official firmware (lilygobox-espidf,
+ * hal/device/.../imu.cpp), which aligns the magnetometer to the
  * accelerometer on every board:
  *
  *   V1  ICM-20948 (its AK09916)   mag ( x, -y, -z)
@@ -1710,10 +1695,10 @@ extern "C" void board_screen_off(bool off)
  *
  * WHAT CORROBORATES IT. The V1 row is the ICM-20948 datasheet's own statement
  * (the AK09916's Y and Z are inverted against the gyro's), and, flat, it gives
- * exactly the bearings measured against a phone on 2026-09 with the old
- * compass -- whose own axis swap, (y, x, -z), was the MPU-9250's and was
- * hidden behind a 90 degree "case offset" that only held while the device lay
- * flat. The other three rows are LILYGO's and not yet measured here.
+ * exactly the bearings measured against a phone. The MPU-9250's swap,
+ * (y, x, -z), is wrong for this part, and a 90 degree "case offset" would only
+ * hide it while the device lies flat. The other three rows are LILYGO's and
+ * unmeasured here.
  *
  * ONE LOCK. The reader is svc_motion's task; board_imu_sleep() comes from the
  * UI task when the screen goes off. The BHI260AP's FIFO in particular cannot
@@ -2123,7 +2108,7 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
 
     /* THE FRONT END SETTLES BEFORE ANYTHING IS KEPT.
      *
-     * Every take began with a thump. Read sample by sample on V1, 2026-10-03:
+     * Every take began with a thump. Read sample by sample on V1:
      * 0.8 ms in, the signal steps to -21000 (two thirds of full scale), decays
      * through the ADC's DC filter to -13000 by 20 ms, overshoots to +7000 at
      * 50-100 ms and is down to room noise (+-150) by ~300 ms. That is the PGA,
@@ -2180,23 +2165,22 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
     if (percent > 100) percent = 100;
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311) return ESP_ERR_INVALID_STATE;
-    /* THAT REGISTER IS DECIBELS, NOT AMPLITUDE, and mapping 0..100% straight
-     * onto 0..191 made the device almost silent at any ordinary setting.
+    /* THAT REGISTER IS DECIBELS, NOT AMPLITUDE: mapping 0..100% straight onto
+     * 0..191 makes the device almost silent at any ordinary setting.
      *
-     * The ES8311's DAC volume is 0.5 dB per step with 191 = 0 dB, so the old
-     * map put the 60% default at 114 -- that is (114-191)/2 = -38.5 dB, which
-     * on a speaker this size is nothing. Playback "worked" and could not be
-     * heard. The bottom two thirds of the slider were below audibility, so the
-     * whole control did nothing until the last few percent.
+     * The ES8311's DAC volume is 0.5 dB per step with 191 = 0 dB, so a linear
+     * map puts a 60% setting at 114 -- (114-191)/2 = -38.5 dB, which on a
+     * speaker this size is nothing, and the bottom two thirds of the slider
+     * would be below audibility.
      *
      * Decibels are already perceptual, so a slider should be linear in them.
      * This spreads 1..100% over a 48 dB window ending at 0 dB, and reserves 0%
-     * for a real mute. The 60% default now lands at about -19 dB. */
+     * for a real mute. The 60% default lands at about -19 dB. */
     uint8_t reg;
     if (percent == 0) {
         reg = 0;                                  /* mute */
     } else {
-        /* NOT 0 dB ANY MORE, BECAUSE 0 dB DISTORTS. Measured rather than
+        /* NOT 0 dB, BECAUSE 0 dB DISTORTS. Measured rather than
          * assumed: the digital path was checked clean end to end -- right
          * rate, right width, right slots, no dropped writes in 140 s, and a
          * room recording with no clipping, no discontinuities and no comb --
@@ -2210,8 +2194,8 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
          * same reason. Lower it if loud passages still break up. */
         constexpr int kHeadroomSteps = 12;        /* 6 dB at 0.5 dB/step */
         constexpr int kFullScale = 191 - kHeadroomSteps;
-        /* 24 dB, not 48. The wider window was right in principle and wrong for
-         * this hardware: at -19 dB the device could barely be heard, because a
+        /* 24 dB, not 48. A wider window is right in principle and wrong for
+         * this hardware: at -19 dB the device can barely be heard, because a
          * fixed-gain amp and a speaker this size have no headroom to give back.
          * The whole useful range lives near the top of the register, which is
          * why the driver initialises to 0 dB and why LILYGO map straight onto
@@ -2330,10 +2314,9 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
     op.out.block_offset_y = dh > oh ? (dh - oh) / 2 : 0;
     op.out.srm_cm  = PPA_SRM_COLOR_MODE_RGB565;
     /* The caller names the turn it wants applied; the engine counts the other
-     * way, so the mapping is the inverse. This used to be handed the screen's
-     * angle on the theory that the display rotation turns what is drawn -- it
-     * does not, and the only turn that matters is the fixed one between the
-     * camera module and the panel. */
+     * way, so the mapping is the inverse. The display rotation does not turn
+     * what is drawn, so the screen's angle is not it: the only turn that
+     * matters is the fixed one between the camera module and the panel. */
     op.rotation_angle = turn_deg == 90  ? PPA_SRM_ROTATION_ANGLE_270 :
                         turn_deg == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
                         turn_deg == 270 ? PPA_SRM_ROTATION_ANGLE_90  :
@@ -2610,9 +2593,9 @@ static cam_result_t cam_attempt(int64_t deadline_us)
 
     /* A BOUNDED WAIT FOR A FRAME. esp_video resets it to forever on every
      * open, so a sensor that stops sending -- its rail dropped, its SCCB
-     * wedged -- left the capture task inside VIDIOC_DQBUF for good: it never
-     * saw it had been retired, never stopped the device, and kept the next
-     * opening of the camera waiting on it until a reboot. Measured on V1 by
+     * wedged -- would leave the capture task inside VIDIOC_DQBUF for good:
+     * never seeing it had been retired, never stopping the device, and keeping
+     * the next opening of the camera waiting on it until a reboot. Checked on V1 by
      * cutting the camera rail mid-stream. Half a second is a dozen frames. */
     struct timeval dq = {};
     dq.tv_usec = 500 * 1000;
@@ -2759,8 +2742,8 @@ extern "C" void board_camera_put(board_frame_t *frame)
  *   ("video0 and video20 are registered only once, to avoid being unable to
  *     re-register the VFS after the component is deinitialised.")
  *
- * -- and this used to call esp_video_deinit_with_flags() on every stop, which
- * is why the camera worked on the first open after a boot and never again.
+ * -- so this does not call esp_video_deinit_with_flags() on stop: the camera
+ * would open once after a boot and never again.
  * Bringing a powered-down sensor back is cam_attempt()'s job, through the
  * sensor-format round trip. */
 extern "C" void board_camera_stop(void)
@@ -2914,14 +2897,11 @@ extern "C" bool board_gps_available(void)
 #endif
 }
 
-/* THE DRIVER OWNS THE POLARITY NOW.
+/* THE DRIVER OWNS THE POLARITY.
  *
- * This wrote the SKY13453's VCTL pin through the expander directly, with a
- * comment recording which level meant which antenna -- a fact read off the
- * schematic and kept in our own file, where nothing would correct it if the
- * board changed. lilygo_device_driver 882470e added SetSky13453RfSwitch(), so
- * the mapping is now the driver's statement rather than our note. It agrees
- * with what we had, which is the pleasant way to find that out. */
+ * SetSky13453RfSwitch() states which VCTL level means which antenna, so the
+ * mapping is the driver's statement rather than a note kept here, where
+ * nothing would correct it if the board changed. */
 #if BOARD_IS_BASE
 static board_lora_ant_t s_ant = BOARD_ANT_INTERNAL;
 #endif
@@ -3050,7 +3030,7 @@ static bool nrf_gps_start(void)
          * AT#XGNSSNMEA=1; their one published Serial Modem fork (the K230's)
          * calls it AT#XNMEA=1, and upstream Nordic has neither. #XNMEA goes
          * first because nothing else can claim it: Serial Modem matches a
-         * command by prefix, and a build without the guard upstream now has
+         * command by prefix, and a build without upstream's guard
          * (sm_at_cb_wrapper) would hand "AT#XGNSSNMEA=1" to #XGNSS. */
         const NrfResult a = nrf_at(d, "AT#XNMEA=1");
         const NrfResult b = a == NrfResult::kOk ? a : nrf_at(d, "AT#XGNSSNMEA=1");
@@ -3265,19 +3245,12 @@ extern "C" bool board_rtc_read(board_rtc_time_t *out)
     auto &d = Driver::GetInstance();
     if (!d.chip().pcf8563) return false;
 
-    /* THE VL FLAG COMES OUT OF THE SAME READ AS THE TIME NOW, AND IT IS NOT
-     * INVERTED ANY MORE.
+    /* THE VL FLAG COMES OUT OF THE SAME READ AS THE TIME.
      *
-     * cpp_bus_driver 2.3.0 rewrote this driver around the datasheet. The old
-     * CheckClockIntegrityFlag() is gone, and it is not missed: its name read
-     * like "is the VL flag raised" while it actually returned TRUE when
-     * integrity was GOOD, so this function used to refuse the clock precisely
-     * when the clock was valid. The trap is now impossible to fall into --
-     * GetTime() hands back `voltage_low` with the plain meaning of the bit.
-     *
-     * The read is also atomic with respect to the flag, which the two-call
-     * version never was: VL lives in bit 7 of the seconds register, so one
-     * burst read gives the time and the verdict on that same time. */
+     * GetTime() hands back `voltage_low` with the plain meaning of the bit,
+     * and the read is atomic with respect to the flag: VL lives in bit 7 of
+     * the seconds register, so one burst read gives the time and the verdict
+     * on that same time. */
     cpp_bus_driver::Pcf8563x::Time t;
     bool voltage_low = false;
     if (!d.chip().pcf8563->GetTime(t, voltage_low)) return false;
@@ -3326,9 +3299,7 @@ extern "C" bool board_rtc_write(const board_rtc_time_t *t)
 
     /* SETTING THE TIME IS WHAT CLEARS VL, and the write does it by itself:
      * SetTime() writes the seconds register with bit 7 zero, and bit 7 IS the
-     * VL flag. The separate ClearClockIntegrityFlag() call this used to make
-     * no longer exists in cpp_bus_driver 2.3.0, and nothing replaces it
-     * because nothing has to. */
+     * VL flag, so no separate clear is needed. */
     return d.chip().pcf8563->SetTime(v);
 #else
     (void)t;
@@ -3367,12 +3338,11 @@ extern "C" bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wda
 
     if (!d.chip().pcf8563->ClearAlarmFlag()) return false;   /* never inherit a stale match */
 
-    /* ARMING IS TWO CALLS NOW, AND THE ORDER IS FORCED.
+    /* ARMING IS TWO CALLS, AND THE ORDER IS FORCED.
      *
-     * The old RunScheduledAlarm() both wrote the registers and enabled AIE.
-     * SetAlarm() deliberately does not: it disables the interrupt, writes the
-     * four registers, and RESTORES the interrupt enable to whatever it found.
-     * So arming an alarm that was previously cleared needs the explicit
+     * SetAlarm() disables the interrupt, writes the four registers, and
+     * RESTORES the interrupt enable to whatever it found. So arming an alarm
+     * that was cleared before needs the explicit
      * SetAlarmInterrupt(true) -- without it the registers are correct and the
      * chip never pulls INT. */
     return d.chip().pcf8563->SetAlarm(a) &&
@@ -4373,8 +4343,7 @@ extern "C" board_lora_kind_t board_lora_start(void)
 #if BOARD_IS_BASE
     /* ASK, DO NOT ASSUME. InitRadio() probes the SX1262 first and the LR2021
      * second on the same pins, and radio_type() is its answer to "what is
-     * actually fitted" -- a question the schematic leaves open. (The per-chip
-     * InitSx1262() this used to call went private in driver f13a77d.) */
+     * actually fitted" -- a question the schematic leaves open. */
     using RadioType = lilygo_device_driver::t_display_p4::device::RadioType;
     d.InitRadio();
     if (d.IsRadioReady() && d.radio_type() == RadioType::kSx1262) {
@@ -4608,7 +4577,7 @@ static int64_t  s_lora_mode_checked_us;
 #if BOARD_IS_BASE
 /* THE RECEIVER MUST STILL BE LISTENING, AND NOTHING ELSE WOULD NOTICE.
  *
- * Measured on V1, 2026-10-05: in a 95-minute soak the radio heard ~9 packets a
+ * Measured on V1: in a 95-minute soak the radio heard ~9 packets a
  * minute, then nothing for 27 minutes, and started hearing again right after
  * our own next transmit -- the one thing that re-arms RX. Continuous RX never
  * leaves receive on its own, so a radio found anywhere else was put there by a
@@ -4795,9 +4764,8 @@ static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t
                 out = n;
                 if (info) {
                     info->activity_len = n;
-                    /* QUARTERS, as of usp_cpp_bus_driver c3f1261 -- the driver
-                     * stopped rounding these to whole units, which is what the
-                     * part actually reports. The two integers round here
+                    /* QUARTERS: the driver reports these unrounded, which is
+                     * what the part actually reports. The two integers round here
                      * because that is what the field is; the SNR is a float and
                      * keeps the quarter dB, which is the one that matters at
                      * the edge of a link. */
@@ -4832,11 +4800,10 @@ extern "C" uint32_t board_lora_rx_rearms(void)
 
 /* --- Transmit, split in two ------------------------------------------------
  *
- * Starting a transmit and finishing it are separate calls now. The old
- * board_lora_send() polled the chip every 5 ms for the whole airtime, holding
- * the LoRa mutex AND the shared SPI bus -- a second at SF7 with a long frame,
- * seconds at SF12 -- so the CC1101, nRF24 and NFC waited behind it. Now the
- * caller starts it, lets go of everything, and board_lora_service() reports the
+ * Starting a transmit and finishing it are separate calls. Polling the chip
+ * for the whole airtime would hold the LoRa mutex AND the shared SPI bus -- a
+ * second at SF7 with a long frame, seconds at SF12 -- with the CC1101, nRF24
+ * and NFC waiting behind it. So the caller starts it, lets go of everything, and board_lora_service() reports the
  * end when the radio raises TX_DONE or TIMEOUT, or when the deadline passes
  * without either (a lost interrupt or a hung chip, recovered the same way).
  *
@@ -5109,7 +5076,7 @@ extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_inf
      * line is an I2C read of the expander, on the bus the touch panel shares;
      * this task (priority 3) holding that bus while the sweep (5, same core)
      * kept it off the CPU made every touch read wait for it -- 87-92 ms LVGL
-     * passes once a second with Espectro open (V1, 2026-10-21). The INT left
+     * passes once a second with Espectro open (V1). The INT left
      * unacknowledged meanwhile is read by the first full pass after the radio
      * comes back. */
     if (s_lora_lent) return 0;
@@ -5293,7 +5260,7 @@ static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, uint16_t
             return SPEC_NONE;
         if (dbm > -200) {                                         /* -255: not yet */
             /* A real reading under the accumulator's range (-126 and lower
-             * under the 59 kHz filter, V1 2026-10-21) is the bottom of the
+             * under the 59 kHz filter, V1) is the bottom of the
              * range, not "no reading": SPEC_NONE would drop it from the plot
              * and from the floor. */
             const float v = (float)dbm - 0.5f * (float)half;
@@ -5478,7 +5445,7 @@ extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uin
      * priority 2, BELOW WHAT THE SCREEN WAITS ON. At 5 it kept something the
      * touch read needs off core 1: 73-92 ms touch reads, 91-128 ms LVGL gaps.
      * At 2 the reads took at most 14 ms and the sweep rate did not move
-     * (V1, 2026-10-21; which task it starved was not isolated). */
+     * (V1; which task it starved was not isolated). */
     if (xTaskCreatePinnedToCore(ls_task, "lora_spec", 4096, NULL, 2, &s_ls_task, 1) != pdPASS) {
         s_ls_task = NULL;
         return false;
@@ -5608,8 +5575,7 @@ extern "C" bool board_imu_sleep(bool sleep)
 
 extern "C" bool board_prepare_power_off(void)
 {
-    /* Renamed in 7d01866, which also gave it teeth: it now deinitialises the
-     * backlight, touch, screen, haptics, codec, IMU, GNSS and radio, cuts the
+    /* PrepareDriversForPowerOff() deinitialises the backlight, touch, screen, haptics, codec, IMU, GNSS and radio, cuts the
      * camera, co-processor and Ethernet rails, unmounts the card, and drives
      * every reset and enable line to a safe level before dropping LDO 3 and 4.
      * That last part is why this belongs on the power button rather than being
@@ -5626,17 +5592,15 @@ extern "C" bool board_prepare_power_off(void)
 #endif
     bool ok = d.PrepareDriversForPowerOff();
 #if BOARD_IS_V2 || BOARD_IS_AIR
-    /* THE 3V3 RAIL IS OURS TO CUT NOW, and it has to be cut last. Up to
-     * driver 96bf067 DeinitPower() dropped the peripherals' 3.3 V enable on
-     * the way out; b1e4cea took that away and added SetPower3v3Enabled(),
-     * because cutting the rail alone is not enough: every signal line still
-     * driven from the P4 back-powers the chips through their protection
-     * diodes, they never fully reset, and an I2C part can come back locked.
-     * So, as LILYGO's own firmware does (lilygobox-espidf cdc2c29): put the
-     * GPIOs into their isolated sleep state -- high impedance, no pulls -- and
-     * then drop the rail. The enable pin has an external pull-down, so it
-     * stays off through deep sleep without a hold. Not measured here: there is
-     * no V2, and the AIR has never been powered off on this firmware. */
+    /* THE 3V3 RAIL IS OURS TO CUT, and it has to be cut last. DeinitPower()
+     * leaves the peripherals' 3.3 V enable alone and SetPower3v3Enabled() is
+     * the application's, because cutting the rail alone is not enough: every
+     * signal line still driven from the P4 back-powers the chips through their
+     * protection diodes, they never fully reset, and an I2C part can come back
+     * locked. So, as LILYGO's own firmware does: put the GPIOs into their
+     * isolated sleep state -- high impedance, no pulls -- and then drop the
+     * rail. The enable pin has an external pull-down, so it stays off through
+     * deep sleep without a hold. Unmeasured on V2 and the AIR. */
     esp_sleep_config_gpio_isolate();
     esp_sleep_enable_gpio_switch(true);
     ok &= d.SetPower3v3Enabled(false);
@@ -5648,7 +5612,7 @@ extern "C" bool board_prepare_power_off(void)
  *
  * 5 s is LILYGO's number and it is a discharge time, not a guess at boot
  * time: with the rail cut and every line high-impedance, it is how long their
- * boards needed for the parts that used to lock up after a warm reset. */
+ * boards need for the parts that otherwise lock up after a warm reset. */
 extern "C" void board_restart(void)
 {
 #if BOARD_IS_V2 || BOARD_IS_AIR
@@ -5706,7 +5670,7 @@ extern "C" void board_restart(void)
  * THROTTLED, SO THE SCANNER CAN CALL IT AS OFTEN AS IT LIKES. Between decode
  * attempts was not often enough: qr_refine() scores a few hundred candidate
  * grids, each up to tens of milliseconds, and the watchdog caught cam_scan in
- * grid_sharpness() on a cluttered scene (V1, 2026-10-02). The scanner now
+ * grid_sharpness() on a cluttered scene (V1). The scanner now
  * calls this per grid; it only sleeps once 50 ms have gone by. One scanner
  * runs at a time, so one timestamp serves. */
 extern "C" void codes_yield(void)

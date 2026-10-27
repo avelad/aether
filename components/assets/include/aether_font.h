@@ -58,7 +58,7 @@ extern lv_font_t aether_digits_88;
 /* The same subset at the two mid sizes, for readouts that are bigger than body
  * text but not a headline: the Compass dial numbers, a GPS value, the Recorder's
  * clock, the setup wordmark. They exist so nothing has to reach for Montserrat,
- * which is no longer compiled in at all. */
+ * which is not compiled in at all. */
 extern lv_font_t aether_display_20;
 extern lv_font_t aether_display_28;
 

@@ -158,9 +158,9 @@ void os_airplane_set(bool on)
     os_svc_set_enabled(radio_key(OS_RADIO_BT), false);
     os_svc_set_enabled(OS_SVC_MESH, false);
 
-    /* AND CUT THE RAILS. Without this line the mode was a note to ourselves:
-     * the C6 stayed powered and transmitting whatever it had been asked for
-     * before, and only our own code politely stopped talking to it. */
+    /* AND CUT THE RAILS. Without this line the mode is a note to ourselves:
+     * the C6 stays powered and transmitting whatever it was last asked for,
+     * and only our own code politely stops talking to it. */
     rails_follow();
 }
 

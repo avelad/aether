@@ -18,7 +18,7 @@
  * built from the Mictronics database: one row per address, ';'-separated,
  *   icao;registration;type;flags;description;year;owner;
  * with `flags` a string of '0'/'1' whose first character is "military". It
- * arrives sorted by address (checked 2026-10-26: 623,216 rows, none out of
+ * arrives sorted by address (checked: 623,216 rows, none out of
  * order), so the records can be written as they are parsed; a row that is not
  * strictly after the last one is skipped rather than allowed to break the
  * binary search.
@@ -82,7 +82,7 @@ bool adsb_db_builder_finish(adsb_db_builder_t *b);
  * The first three letters of an airline callsign are the operator's ICAO
  * designator (IBE3170 -> IBE). The table is Mictronics' operators.json
  * (readsb-protobuf, GPL-3): {"IBE":["Iberia Lineas Aereas De Espana",
- * "Spain","IBERIA"], ...}, keys sorted, 6,310 of them on 2026-10-26. Keys
+ * "Spain","IBERIA"], ...}, keys sorted, 6,310 of them. Keys
  * that are not three letters (special callsigns such as "FIRE LEAD") are not
  * designators and are skipped.
  *

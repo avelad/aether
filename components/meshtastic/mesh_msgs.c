@@ -383,13 +383,12 @@ size_t mesh_msgs_format(char *out, size_t cap)
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
 
-    /* WHERE THE READING GOT TO, WHICH NOTHING USED TO WRITE DOWN.
+    /* WHERE THE READING GOT TO.
      *
-     * The unread count is "received later than this mark", and the marks lived
-     * only in RAM. So opening the app after a restart re-counted every message
-     * ever received as new: the badge came back with the same number, on a
-     * conversation that had been read, with nothing having arrived. Reported as
-     * exactly that.
+     * The unread count is "received later than this mark". With the marks only
+     * in RAM, opening the app after a restart would re-count every message
+     * ever received as new: the badge back with the same number, on a
+     * conversation that had been read, with nothing having arrived.
      *
      * Written first so a truncated file still carries them -- a lost message is
      * a lost message, but a lost mark makes every remaining one shout. */

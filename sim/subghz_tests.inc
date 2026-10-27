@@ -36,9 +36,8 @@ static void sg_main_layout(bool portrait) {
  *
  * Listen, Record and Stop hand the radio to and from the worker thread, and
  * the screen that follows is built when the worker has actually let go -- in
- * real time, not in frames. A fixed settle() after the tap was usually enough
- * and failed when the host was busy: 2 of 4 runs of this suite at e852dcc on
- * 2026-10-20. So each lookup polls, a frame at a time, for up to
+ * real time, not in frames. A fixed settle() after the tap fails when the host
+ * is busy, so each lookup polls, a frame at a time, for up to
  * SG_WAIT_FRAMES before it gives up. */
 #define SG_WAIT_FRAMES 600
 static bool sg_action_ok(const char* text) {

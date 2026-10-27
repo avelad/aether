@@ -2,13 +2,12 @@
  * svc_motion — attitude, magnetic heading and compass calibration, computed
  * off the UI task.
  *
- * WHY A TASK. The compass used to read the IMU from an LVGL timer every
- * 150 ms. A gyro has to be integrated at a steady rate or the attitude drifts,
+ * WHY A TASK. A gyro has to be integrated at a steady rate or the attitude drifts,
  * and the V2/AIR's BHI260AP is a FIFO drained over I2C -- neither belongs on
  * the task that draws the screen (and an I2C wait there is a stutter). So one
  * task samples at 50 Hz, runs the fusion and the calibration, and publishes a
  * snapshot; the Compass, the Level and the calibration screen only read it.
- * This is the shape of LILYGO's own CompassSession (lilygobox-espidf 5db8622).
+ * This is the shape of LILYGO's own CompassSession (lilygobox-espidf).
  *
  * Users acquire it while they are on screen. Acquiring holds the IMU awake
  * (os_power_imu_hold); releasing the last hold lets it sleep again and parks
@@ -26,7 +25,7 @@ typedef enum {
     MOTION_CAL_IDLE,        /* not running */
     MOTION_CAL_COLLECTING,  /* a run is in progress */
     MOTION_CAL_DONE,        /* the last run stored a result */
-    MOTION_CAL_FAILED,      /* the last run timed out; the old result stands */
+    MOTION_CAL_FAILED,      /* the last run timed out; the previous result stands */
 } motion_cal_run_t;
 
 typedef struct {

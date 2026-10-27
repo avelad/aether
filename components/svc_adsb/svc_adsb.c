@@ -121,7 +121,7 @@ bool svc_adsb_start(void)
     memset(s_rate, 0, sizeof s_rate);
     s_frames = 0;
     /* And what was still in the ring when the radio stopped: the receiver
-     * task has gone, so nothing writes it any more. */
+     * task has gone, so nothing writes it. */
     __atomic_store_n(&s_tail, __atomic_load_n(&s_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
     s_known_n = s_known_next = 0;
     s_db_changed = true;                   /* a card may have come in since */
