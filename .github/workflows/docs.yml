@@ -48,6 +48,7 @@ jobs:
           --repo "${{ github.server_url }}/${{ github.repository }}"
           --branch "${{ github.ref_name }}"
           --out site
+          --strict
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

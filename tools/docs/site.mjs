@@ -146,7 +146,7 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
       hash = `L${line[2]}`;
     }
     const target = repoPath(path.posix.join(dir, decodeURI(p)));
-    if (!target) return { href: "#", external: false };
+    if (!target || !existsSync(path.join(ROOT, target))) return { href: "#", external: false, missing: true };
     const h = hash ? `#${hash}` : "";
     const abs = path.join(ROOT, target);
     if (target.endsWith(".md")) return { href: url(encodeURI(htmlPath(target))) + h, external: false, page: target };
@@ -172,18 +172,23 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
     const slug = slugger();
     const toc = [];
     const links = new Set();
+    const ids = new Set();
+    const refs = []; // { page, hash } and { missing } for the link check
     const md = new Marked({ gfm: true });
     md.use({
       renderer: {
         heading({ tokens, depth }) {
           const inner = this.parser.parseInline(tokens);
           const id = slug(stripTags(inner));
+          ids.add(id);
           if (depth === 2 || depth === 3) toc.push({ depth, id, text: stripTags(inner) });
           return `<h${depth} id="${esc(id)}"><a class="anchor" href="#${esc(id)}" aria-hidden="true">#</a>${inner}</h${depth}>\n`;
         },
         link({ href, title, tokens }) {
           const r = route(rel, href);
           if (r.page) links.add(r.page);
+          if (r.page || r.missing || (href && href.startsWith("#") && href.length > 1))
+            refs.push({ href, page: r.page ?? (r.missing ? null : rel), hash: decodeURIComponent((href.split("#")[1] ?? "")), missing: r.missing });
           const t = title ? ` title="${esc(title)}"` : "";
           const ext = r.external ? ' target="_blank" rel="noopener"' : "";
           return `<a href="${esc(r.href)}"${t}${ext}>${this.parser.parseInline(tokens)}</a>`;
@@ -206,7 +211,7 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
     });
     const body = md.parse(src);
     const h1 = /^#\s+(.+)$/m.exec(src);
-    return { body, toc, links, title: h1 ? stripTags(md.parseInline(h1[1])) : titleOf(rel) };
+    return { body, toc, links, ids, refs, title: h1 ? stripTags(md.parseInline(h1[1])) : titleOf(rel) };
   }
 
   function header(withSearch) {
@@ -267,7 +272,7 @@ ${footer()}
 
   function page(rel) {
     const nav = loadNav();
-    const { body, toc, title, links } = render(rel);
+    const { body, toc, title, links, ids, refs } = render(rel);
     const date = lastCommit(rel);
     const navHtml = nav.groups
       .map(
@@ -304,14 +309,14 @@ ${footer()}
   <aside class="toc">${tocHtml}</aside>
 </div>`,
     });
-    return { html, links };
+    return { html, links, ids, refs };
   }
 
   /** The home page: a hero, then the repository README from its first "## " section on. */
   function home() {
     const src = readFileSync(path.join(ROOT, HOME_SRC), "utf8");
     const cut = src.search(/^## /m);
-    const { body, links } = render(HOME_SRC, cut >= 0 ? src.slice(cut) : src);
+    const { body, links, refs } = render(HOME_SRC, cut >= 0 ? src.slice(cut) : src);
     const shot = (f, alt, cls = "") =>
       `<img class="${cls}" src="${url(`docs/images/${f}`)}" alt="${esc(alt)}" loading="lazy">`;
     for (const f of ["screen-launcher.png", "screen-meshtastic.png", "screen-maps.jpg", "screen-espectro.png"])
@@ -362,7 +367,7 @@ ${footer()}
 </section>
 </main>`,
     });
-    return { html, links };
+    return { html, links, refs };
   }
 
   function card(title, text, href) {
