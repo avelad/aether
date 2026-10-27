@@ -2,8 +2,12 @@
 
 Aether is a multi-app OS for the LILYGO T-Display-P4 family: an ESP32-P4 runs the
 apps on an LVGL shell, and an ESP32-C6/C5 co-processor runs the 2.4 GHz radios.
-This is the map of its documentation. Run `npm run docs` to read it as a
-website.
+This is the map of its documentation, published as a website; `npm run docs`
+serves the same site locally.
+
+Aether runs on the **T-Display-P4 V1**. The **V2** and the **AIR** have not been
+officially released by LILYGO yet: Aether builds for both, and neither has run
+on hardware here.
 
 **Two rules keep these documents honest.** Status — what is built, what is
 verified and on which board — lives in the [ROADMAP](ROADMAP.md) and nowhere

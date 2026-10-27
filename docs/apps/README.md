@@ -17,10 +17,13 @@ is not acceptable, so the app says it before it matters.
 How to build an app is [APP-PATTERN.md](../APP-PATTERN.md); how a screen is laid
 out is [UI-DESIGN.md](../UI-DESIGN.md).
 
-**Boards.** V1 is the T-Display-P4 with its ES8311 codec, BQ27220 gauge and
-SX1262 LoRa radio. V2 and the AIR build every app but do not drive their audio
-codec (ES8389), their LoRa radio or their PMIC yet, and neither has run on
-hardware. The keyboard accessory fits V1 and V2, not the AIR.
+**Boards.** V1 is the T-Display-P4 with its ES8311 codec, BQ27220 gauge and an
+SX1262 or LR2021 LoRa radio. **V2 and the AIR have not been officially released
+by LILYGO yet**: Aether builds for both and drives their LoRa radios and PMIC,
+but their ES8389 audio codec is not integrated and neither has run on hardware.
+The keyboard accessory fits V1 and V2, not the AIR. Which apps each combination
+of board, radio and accessory carries is the table in the
+[repository README](../../README.md#apps-by-hardware).
 
 | | App | Needs |
 |---|---|---|

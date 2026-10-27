@@ -1,153 +1,202 @@
+<div align="center">
+
+<img src="assets/logo/aether-logo.svg" alt="Aether logo" width="112" height="112">
+
 # Aether
 
-**Aether** is an application OS (firmware) for the LILYGO **T-Display-P4** family, built on
-**ESP-IDF**. It runs multiple apps on top of a small LVGL-based shell with a launcher, a per-app
-notification system and a Settings app, and hosts two heavy background radio services
-(**Meshtastic** and **Remote ID**) that keep running behind the UI.
+**An open multi-app firmware for the LILYGO T-Display-P4 family.**
 
-> Status: **Phase 0 in progress** (board bring-up & multi-target scaffold). See the architecture
-> and roadmap below.
+A touch-first OS with nearly thirty apps — Meshtastic, offline maps, Remote ID,
+ADS-B, NFC, Sub-GHz, a spectrum analyser and the everyday tools — running on
+an ESP32-P4, with an ESP32-C6/C5 co-processor driving the radios.
 
-## Supported hardware (multi-target)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![ESP-IDF 5.5.5](https://img.shields.io/badge/ESP--IDF-5.5.5-e7352c.svg)](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/)
+[![LVGL 9.6](https://img.shields.io/badge/LVGL-9.6-343839.svg)](https://lvgl.io)
+[![Target: ESP32-P4](https://img.shields.io/badge/target-ESP32--P4-4c8dff.svg)](https://www.espressif.com/en/products/socs/esp32-p4)
 
-All three targets are ESP32-P4 hosts and are selected at build time. LILYGO
-call the first two by the same name — **T-Display-P4** — and they are different
-boards; V2 is not a respin of V1.
+[Documentation](docs/README.md) · [Apps](docs/apps/README.md) · [Roadmap](docs/ROADMAP.md) · [Build and flash](docs/BUILD-AND-FLASH.md)
 
-| | T-Display-P4 **V1.0** | T-Display-P4 **V2.0** | T-Display-P4 **AIR** |
+</div>
+
+<p align="center">
+  <img src="docs/images/screen-launcher.png" alt="Home screen" width="190">
+  <img src="docs/images/screen-meshtastic.png" alt="Meshtastic conversations" width="190">
+  <img src="docs/images/screen-maps.jpg" alt="Offline map with Meshtastic nodes" width="190">
+</p>
+<p align="center">
+  <img src="docs/images/screen-espectro.png" alt="Espectro: 2.4 GHz occupancy on the keyboard accessory's nRF24L01" width="586">
+</p>
+<p align="center"><sub>Screenshots from the host simulator, which runs the same UI code as the device.</sub></p>
+
+## What it is
+
+Aether turns a T-Display-P4 into a self-contained field device. The ESP32-P4
+runs the apps on an LVGL shell with a launcher, a lock screen, a control
+centre, per-app notifications and Settings; the ESP32-C6/C5 co-processor
+handles Bluetooth LE, Wi-Fi and Remote ID and updates itself from the P4.
+
+- **Off-grid messaging** — a Meshtastic client over LoRa: channels, encrypted
+  direct messages, nodes, waypoints, traceroute and QR channel sharing.
+- **Maps that work offline** — tiles from the microSD (downloaded on demand
+  when there is a network), with your GNSS position, Meshtastic nodes and
+  aircraft drawn on top.
+- **Eyes on the radio spectrum** — Remote ID drones, ADS-B aircraft on
+  1090 MHz, Bluetooth and Wi-Fi scanners, and a 2.4 GHz / sub-GHz spectrum
+  analyser.
+- **Flipper-compatible NFC and Sub-GHz** — read, save, write and emulate NFC
+  cards; listen, decode, record and replay sub-GHz remotes, using Flipper
+  Zero's own file formats.
+- **The everyday tools** — camera with QR scanning, gallery, notes, contacts,
+  calendar, alarms, timer, music, recorder, files, calculator and more.
+- **Six languages**, portrait and landscape, a touch keyboard and the physical
+  keyboard accessory, all from one input layer.
+- **Safe updates** — both chips update from the microSD card, with automatic
+  rollback if a new image does not boot.
+
+## Supported hardware
+
+All three boards are ESP32-P4 hosts, selected at build time. Within a board,
+the fitted radio, panel and keyboard accessory are detected at run time.
+
+| | **T-Display-P4 V1** | **T-Display-P4 V2** † | **T-Display-P4 AIR** † |
 |---|---|---|---|
-| Radio co-processor (Remote ID) | ESP32-C6 | ESP32-C5 (dual-band) | ESP32-C5 (dual-band) |
-| LoRa (Meshtastic) | SX1262 | LR2021 *(not driven yet)* | LR1121 *(not driven yet)* |
-| GPS | L76K (UART) | L76K (UART) | onboard GNSS |
-| Compass / IMU | ICM20948 | — | QMC6310N + BHI260AP |
-| Charger / gauge | LGS4056 + BQ27220 | AXP517 | AXP517 |
-| Audio codec | ES8311 | ES8389 | ES8389 |
-| RTC | PCF8563 | internal (P4) | internal (P4) |
-| Camera | OV2710 / SC2336 / OV5645 | same | same |
-| NFC (Flipper-style) | ST25R3916 (keyboard accessory) | ST25R3916 (keyboard accessory) | ST25R3916 |
-| Keyboard accessory | TCA8418 | TCA8418 | — |
-| Infrared (remote) | — | — | IR TX/RX |
-| Display | HI8561 MIPI-DSI 540×1168 | same | same |
+| Status | Supported; runs Aether daily | Builds; not yet run on hardware | Builds; not yet run on hardware |
+| Co-processor | ESP32-C6 | ESP32-C5 (2.4 + 5 GHz) | ESP32-C5 (2.4 + 5 GHz) |
+| LoRa radio | SX1262 **or** LR2021, by model | LR2021 | LR1121 |
+| Display | AMOLED 568×1232 or TFT 540×1168 | AMOLED or TFT | TFT 540×1168 |
+| GNSS | L76K | L76K | nRF9151 |
+| Keyboard accessory | Supported | Supported | — |
+| NFC | On the keyboard accessory | On the keyboard accessory | Onboard |
+| Audio | ES8311 | ES8389 (integration pending) | ES8389 (integration pending) |
 
-**Only V1.0 has ever been run on hardware.** V2 and AIR build and link; neither
-has booted. [docs/ROADMAP.md](docs/ROADMAP.md) is the only place that states
-what is actually finished.
+† **V2 and AIR have not been officially released by LILYGO yet.** Aether
+builds for both from LILYGO's published driver, but neither has run on real
+hardware here, so every V2 and AIR entry below is untested.
 
-## Apps
+The [T-Display-P4 keyboard accessory](https://lilygo.cc/en-us/products/t-display-p4-keyboard)
+adds a physical QWERTY keyboard and three radios: a CC1101 (sub-GHz), an
+nRF24L01 (2.4 GHz) and an ST25R3916 (NFC). Board details are in
+[HARDWARE.md](docs/HARDWARE.md).
 
-Launcher · Settings · Compass · Camera · Maps · Remote ID · Meshtastic — on every target
-(Meshtastic transmits and receives only on V1 for now: the V2 and AIR LoRa chips have no driver yet).
-**Recorder** — on any board with a microphone. **NFC, Sub-GHz and Espectro** —
-compiled only for V1 and V2, whose keyboard accessory carries those radios;
-they are absent from the AIR firmware. **Infrared** — AIR only.
-The launcher shows only the apps available for the active hardware (compile-time by target,
-runtime by peripheral).
+## Apps by hardware
 
-A central input method serves one on-screen + physical keyboard to every app, and the display
-supports fixed/auto rotation (portrait default, landscape while typing).
+Twenty-four apps are on every board: **Maps, Compass, Level, GPS Info, Camera,
+Gallery, Notes, Contacts, Meshtastic, Calendar, Calculator, Stopwatch, Timer,
+Alarms, Music, Recorder, Files, Remote ID, Bluetooth, Wi-Fi, Network, Updates,
+Settings** and **Power**. The rest depend on which radios are fitted:
 
-### Accessory
+| App | V1 SX1262 | V1 SX1262 + keyboard | V1 LR2021 | V1 LR2021 + keyboard | V2 † | V2 † + keyboard | AIR † |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| [Meshtastic](docs/apps/README.md#meshtastic) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
+| [ADS-B](docs/apps/README.md#ads-b) | — | — | ✅ | ✅ | ● | ● | — |
+| [Sub-GHz](docs/apps/README.md#sub-ghz) | — | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | — |
+| [Espectro](docs/apps/README.md#espectro) | — | ✅ | ✅ | ✅ | ● | ● | — |
+| [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
+| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ◐ | ◐ | — ¹ | — ¹ | — |
+| [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
+| Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | — ¹ | — ¹ | — ¹ |
 
-The [T-Display-P4-Keyboard](https://lilygo.cc/en-us/products/t-display-p4-keyboard) is a plug-on
-accessory of the **base** board (detected at runtime): a physical QWERTY plus a multi-RF module
-(CC1101 sub-GHz, nRF24L01, ST25R3916 NFC, LR1121 LoRa). Full support is backlog; the design
-reserves the input and accessory-detection hooks for it. See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §2.1.
+✅ verified on V1 hardware · ● built, untested (board not yet released) ·
+◐ built, on-air validation pending · — not available
 
-## Building
+¹ The ES8389 audio codec on V2 and AIR is not integrated yet: the apps open,
+but play and record nothing, and the Walkie Talkie stays hidden.
 
-**Clone recursively.** The LILYGO driver lives in `libraries/` as a git
-submodule, not as a registry dependency, and it has nested submodules of its
-own:
+The launcher shows only what the hardware in front of it can run: an app that
+needs the keyboard accessory appears when the accessory is plugged in, and the
+LR2021 apps appear on boards that carry one. What every app does, and the
+limits it states on screen, is in [the apps guide](docs/apps/README.md).
 
-```bash
-git clone --recursive https://github.com/<you>/aether.git
-```
+## Getting started
 
-Already cloned flat? `git submodule update --init --recursive`.
-
-This is not a preference. `lilygo_device_driver` declares three of its
-dependencies as local sibling paths, so it cannot resolve as a standalone
-Component Manager dependency, and LILYGO have confirmed they will not publish
-those to the Espressif registry — see
-[issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1).
-`libraries/` is the sibling layout those `../` paths expect.
-
-The short way builds everything, finds ESP-IDF 5.5.x by itself, and needs no
-activated environment:
+### Flash a board
 
 ```bash
 npm install
-npm run build        # all five images, clean and without ccache → dist/
-npm run build:fast   # all five images, incremental after the first build → dist/
-npm run flasher      # write them to a board from a browser, over WebSerial
+npm run build      # all five images (three boards, two co-processors) → dist/
+npm run flasher    # write them from a Chromium browser, over WebSerial
 ```
 
-`npm run build:v1` / `:v2` / `:air` / `:c6` / `:c5` build one variant (a board
-pulls in the co-processor image it embeds; V2 and AIR share one C5 image). See
-[docs/BUILD-AND-FLASH.md](docs/BUILD-AND-FLASH.md).
-For a quick incremental build of one board, use
-`npm run build:v1 -- --incremental` (or `:v2` / `:air`).
+Pick your board in the flasher and it offers only the images that fit it; the
+co-processor is updated by the P4 itself on the next boot. Later updates can be copied to
+the microSD card and installed from the **Updates** app.
 
-By hand, with an activated environment:
+### Build from source
+
+**Clone recursively** — the LILYGO driver and its dependencies are git
+submodules under `libraries/`:
 
 ```bash
-. ~/.espressif/tools/activate_idf_v5.5.5.sh   # ESP-IDF 5.5.5 (EIM), or `. $IDF_PATH/export.sh`
-./build.sh t_display_p4                       # V1.0 board → build_t_display_p4/
-./build.sh t_display_p4 flash monitor
+git clone --recursive <repository-url> aether
+cd aether
 ```
+
+You need **ESP-IDF 5.5.x** (installed with Espressif's EIM or `install.sh`)
+and **Node.js 18.17+**. The build driver finds ESP-IDF by itself:
 
 ```bash
-./build.sh t_display_p4_v2                    # V2.0 board → build_t_display_p4_v2/
-./build.sh t_display_p4_air                   # AIR board → build_t_display_p4_air/
+npm run build:v1   # or build:v2, build:air, build:c6, build:c5
+npm run build:v1 -- --incremental
 ```
 
-The per-target `SDKCONFIG_DEFAULTS` that `build.sh` passes is **mandatory**.
-V1 and V2 are the same driver device with a version sub-choice that defaults to
-V1, so a V2 build without it does not fail — it quietly produces a V1 binary.
+Each board needs its own `sdkconfig` defaults; the driver passes them. To run
+`idf.py` directly, see [BUILD-AND-FLASH.md](docs/BUILD-AND-FLASH.md).
 
-`t_display_p4_air` and `t_display_p4_v2` **build and link**, and neither has run
-on hardware. `board/` still has gaps on both (power, audio; and on the AIR the
-QMC6310N magnetometer and BHI260AP IMU return nothing). A binary that links is
-not a board that works.
+### Try it without a board
 
-**Without a board**, everything runs on a Mac:
+The whole UI runs on macOS against SDL, driven by this computer's own Wi-Fi
+and Bluetooth, so a real AirTag or Remote ID transmitter nearby reaches the
+firmware's parsers:
 
 ```bash
-cd sim && ./run.sh              # the UI, in a window
-./test/host/run.sh              # the pure-logic test suite
+./sim/run.sh             # the UI in a window
+./test/host/run.sh       # the logic test suite
 ```
 
-To have the scanners name a device's maker, build the vendor tables onto the
-card — they are about a megabyte of published-but-not-redistributable data, so
-the repository ships none of it:
-
-```bash
-tools/build-vendor-db.sh sim/store
-```
-
-The simulator drives the scanner apps from **this Mac's own Wi-Fi and
-Bluetooth**, so a Remote ID transmitter or a real AirTag in the room reaches the
-firmware's own parsers. Its commands are in
-[sim/README.md](sim/README.md#command-reference).
+See [sim/README.md](sim/README.md) for every simulator command.
 
 ## Documentation
 
-Everything is in [`docs/`](docs/README.md), indexed in
-[docs/README.md](docs/README.md). Run `npm run docs` to read it as a website.
-Start with:
+The documentation lives in [`docs/`](docs/README.md) and is published as a
+website; `npm run docs` serves the same site locally.
 
 | | |
 |---|---|
-| [ROADMAP.md](docs/ROADMAP.md) | **What is done and what is not.** The single source; if another file disagrees, it is stale. |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design: boards, layers, component tree, services, storage, build. |
-| [APP-PATTERN.md](docs/APP-PATTERN.md) | How to build an app, and the traps behind each rule. |
-| [UI-DESIGN.md](docs/UI-DESIGN.md) | How a screen is laid out: millimetres, touch minimums, spacing, type. |
-| [BUILD-AND-FLASH.md](docs/BUILD-AND-FLASH.md) | `npm run build`, `npm run flasher` and `npm run docs`. |
-| [sim/README.md](sim/README.md) | The simulator: what it proves, what it cannot, every command. |
+| [Roadmap](docs/ROADMAP.md) | What is finished and verified, per board. The single source of status. |
+| [Apps](docs/apps/README.md) | Every app: what it does, what it does not, and what it needs. |
+| [Architecture](docs/ARCHITECTURE.md) | Boards, layers, components, services, storage and build. |
+| [Hardware](docs/HARDWARE.md) | The boards as measured, pin by pin. |
+| [Build and flash](docs/BUILD-AND-FLASH.md) | The build driver, the web flasher and the docs site. |
+| [App pattern](docs/APP-PATTERN.md) · [UI design](docs/UI-DESIGN.md) | How to write an app and lay out a screen. |
+
+## Contributing
+
+Issues and pull requests are welcome. Before you start, read
+[AGENTS.md](AGENTS.md): it is the short list of rules this codebase follows —
+Conventional Commits, English in code and docs, every UI change checked in the
+simulator, and test expectations taken from an independent reference.
+Contributions written with AI coding agents are welcome and must say so with a
+`Co-Authored-By` trailer.
 
 ## License
 
-**GPL-3.0** (see [LICENSE](LICENSE)). This is not optional: the project builds on the
-GPL-3.0 `lilygo_device_driver` and reuses Meshtastic protocol code/definitions (also
-GPL-3.0), so the whole firmware is a GPL-3.0 combined work.
+Aether is released under the **GNU General Public License v3.0** — see
+[LICENSE](LICENSE). It builds on GPL-3.0 code, including LILYGO's
+`lilygo_device_driver`, Meshtastic protocol definitions and Flipper Zero's NFC,
+Sub-GHz and infrared stacks, so the firmware as a whole is a GPL-3.0 work.
+
+## Trademarks
+
+Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software
+components are released under various licenses, see GitHub for details. No
+warranty is provided, use at your own risk.
+
+Aether is an independent project. It is not affiliated with or endorsed by
+Meshtastic LLC, LILYGO, Espressif Systems or Flipper Devices Inc. LILYGO,
+T-Display, ESP32, Flipper Zero and other product names are trademarks of their
+respective owners.
+
+Radio transmission is regulated. Transmit only on bands and at powers your
+local regulations allow, and only to equipment you own or are authorised to
+operate.

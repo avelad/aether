@@ -39,7 +39,8 @@ simulator run, is never recorded as hardware verification.
   answered** (Phase 7.2): the SDIO link coexists with the microSD, the co-processor
   switches modes without a reboot, and the SKY13453 antenna switch concerns only
   LoRa.
-- **V2 and AIR build but have never run.** No board of either is available.
+- **V2 and AIR build but have never run.** Neither board has been officially
+  released by LILYGO yet, and no board of either is available.
   V2 now shares V1's LR2021 backend and AIR has an LR1121 backend (both
   built, on-air checks owed). The driver initializes both boards'
   AXP517 and ES8389. Aether's AXP517 battery reporting is built and host-tested;
@@ -61,8 +62,8 @@ simulator run, is never recorded as hardware verification.
 | Target | Build | Hardware | Image (app slot 6 MiB) | Notes |
 |---|---|---|---|---|
 | **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.11 MB · 19 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. Driver also detects HI8561, LR2021 and QMI8658 + QMC6309 variants; a second V1 (HI8561 TFT + LR2021) boots Aether and its LR2021 talked to a stock T-Deck on 868 MHz both ways (HARDWARE §V2 radio note, 2026-10-19); the QMI8658 + QMC6309 check is owed |
-| **T-Display-P4 V2** (`t_display_p4_v2`) | ✅ | ⛔ no board | 5.28 MB · 16 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
-| **T-Display-P4 AIR** (`t_display_p4_air`) | ✅ | ⛔ no board | 5.60 MiB · 7 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. NFC is included without a keyboard gate; Sub-GHz and Espectro are excluded. See Phase 8 |
+| **T-Display-P4 V2** (`t_display_p4_v2`), not yet officially released | ✅ | ⛔ no board | 5.28 MB · 16 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
+| **T-Display-P4 AIR** (`t_display_p4_air`), not yet officially released | ✅ | ⛔ no board | 5.60 MiB · 7 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. NFC is included without a keyboard gate; Sub-GHz and Espectro are excluded. See Phase 8 |
 | **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version `1.0.0` (`coproc/firmware/version.txt`); pushed by the P4 at boot when its version differs |
 | **Co-processor ESP32-C5** (`coproc_c5`) | ✅ | ⛔ no board | 1.03 MB · slot 1.875 MB | Same tree, dual-band channel plan |
 
@@ -100,7 +101,7 @@ builds.
 | Item | State | Notes |
 |---|---|---|
 | Board bring-up (V1) | ✅ | Display, touch, microSD (4-bit), fuel gauge, Ethernet, camera, codec, IMU, GNSS, SX1262, keyboard accessory. Two first-boot faults fixed: panel woken after the DPI stream, and three stack frames larger than their tasks |
-| Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files. `build.sh` is retired |
+| Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files |
 | Web flasher | ✅ | `npm run flasher`; several devices at once; card update files; verified P4 flash backup; measured V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
 | Documentation site | ✅ | `npm run docs` renders `docs/` and the repository READMEs as a local website, read-only over the Markdown sources |
 | Partition table | ✅ | Two 6 MiB OTA slots, 128 KB NVS, 3.8 MB LittleFS `storage`. Rollback enabled |
@@ -400,7 +401,7 @@ arrived and runs continuously; what remains is the measured, long-duration part.
 
 ## Phase 8 — T-Display-P4 AIR
 
-**State: ⛔ builds, never run.** Detail: [HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)
+**State: ⛔ builds, never run; the AIR is not yet officially released.** Detail: [HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)
 
 Driver inventory and Aether integration audited against local driver
 `b1e4cea` on 2026-10-09. The component markers describe **Aether's functional
@@ -463,7 +464,7 @@ do not establish physical AIR behavior. Details: [INFRARED](apps/INFRARED.md) an
 
 ## Phase 9 — T-Display-P4 V2
 
-**State: ⛔ builds, never run.** Detail: [HARDWARE §5d](HARDWARE.md#5d-the-v2-board-and-what-is-different-about-it)
+**State: ⛔ builds, never run; the V2 is not yet officially released.** Detail: [HARDWARE §5d](HARDWARE.md#5d-the-v2-board-and-what-is-different-about-it)
 
 As in Phase 8, 🟢 means an Aether path is built and 🔴 means integration is
 pending. **Every 🟢 still owes a V2 hardware check.** Driver readiness flags

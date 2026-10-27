@@ -565,6 +565,9 @@ a bounce, a press held at boot, and the 49.7-day tick wrap.
 
 ## 5d. The V2 board, and what is different about it
 
+> The V2 has not been officially released by LILYGO yet. Everything below is
+> read from LILYGO's published driver and repositories, not measured.
+
 `lilygo_device_driver` 2.3.0 added a second hardware revision of this board
 under the same device choice. It is not a respin — but it is also **much closer
 to V1 than 2.3.0 made it look**. That release compiled the keyboard expansion,
@@ -895,6 +898,9 @@ a failed `Init()` logs and carries on, and only a missing panel is fatal — so
 there is nothing to adopt, just a second opinion that it was the right call.
 
 ## 5e. The AIR board, and its onboard peripherals
+
+> The AIR has not been officially released by LILYGO yet. Everything below is
+> read from LILYGO's published driver and repositories, not measured.
 
 AIR uses `TDisplayP4AirDriver`, a separate class from V1/V2. Source evidence:
 its [header](../libraries/lilygo_device_driver/src/device/t_display_p4_air/driver.h),
