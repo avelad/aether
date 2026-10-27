@@ -8,7 +8,6 @@
 // See docs/BUILD-AND-FLASH.md §3.
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
@@ -75,11 +74,6 @@ const stripTags = (html) =>
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'");
-
-function lastCommit(rel) {
-  const r = spawnSync("git", ["log", "-1", "--format=%cs", "--", rel], { cwd: ROOT, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
-}
 
 /** Where a Markdown file is published. */
 export const htmlPath = (rel) => rel.replace(/\.md$/, ".html");
@@ -273,7 +267,6 @@ ${footer()}
   function page(rel) {
     const nav = loadNav();
     const { body, toc, title, links, ids, refs } = render(rel);
-    const date = lastCommit(rel);
     const navHtml = nav.groups
       .map(
         (g) =>
@@ -303,7 +296,7 @@ ${footer()}
       body: `<div class="layout">
   <nav id="nav" class="nav">${navHtml}</nav>
   <main class="content">
-    <div class="meta"><code>${esc(rel)}</code>${date ? `<span>last changed ${esc(date)}</span>` : ""}${source}</div>
+    <div class="meta"><code>${esc(rel)}</code>${source}</div>
     <article class="md">${body}</article>
   </main>
   <aside class="toc">${tocHtml}</aside>

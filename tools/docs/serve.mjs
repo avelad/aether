@@ -31,7 +31,7 @@ function parseArgs(argv) {
   return { port, open };
 }
 
-const site = createSite({ base: "/", repoUrl: process.env.AETHER_REPO_URL ?? "", live: true });
+const site = createSite({ base: "/", repoUrl: process.env.AETHER_REPO_URL ?? "https://github.com/avelad/aether", live: true });
 
 // ------------------------------------------------------------------ live reload
 

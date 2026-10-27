@@ -2,11 +2,11 @@
 // Builds the documentation site as static files, for GitHub Pages.
 //
 //   npm run docs:build
-//   npm run docs:build -- --base /aether/ --repo https://github.com/owner/aether --out site
+//   npm run docs:build -- --base /aether/ --repo https://github.com/avelad/aether --out site
 //
 // --base defaults to "/" (a user or custom-domain site); a project site needs
-// "/<repository>/". --repo is where links into the code point; without it they
-// are left out. --strict fails the build on a broken link (a missing file or
+// "/<repository>/". --repo is where links into the code point (default
+// https://github.com/avelad/aether, or AETHER_REPO_URL). --strict fails the build on a broken link (a missing file or
 // heading anchor); without it they are listed. The GitHub workflow
 // (.github/workflows/docs.yml) passes all three.
 // Every page reachable from the home page and docs/README.md is written, with
@@ -17,7 +17,7 @@ import path from "node:path";
 import { createSite, htmlPath, ROOT, PUBLIC, LOGO } from "./site.mjs";
 
 function parseArgs(argv) {
-  const o = { base: "/", repo: process.env.AETHER_REPO_URL ?? "", branch: "main", out: "site", strict: false };
+  const o = { base: "/", repo: process.env.AETHER_REPO_URL ?? "https://github.com/avelad/aether", branch: "main", out: "site", strict: false };
   for (let i = 0; i < argv.length; i++) {
     const [k, v] = argv[i].includes("=") ? argv[i].split(/=(.*)/s) : [argv[i], argv[i + 1]];
     const take = () => (argv[i].includes("=") ? v : (i++, v));
