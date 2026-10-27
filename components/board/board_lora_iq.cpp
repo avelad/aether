@@ -23,7 +23,6 @@
 
 #include "sdkconfig.h"
 
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 
 #include <string.h>
 
@@ -68,8 +67,13 @@ struct SpiDeviceOf {
 template struct PrivateMember<SpiDeviceOf, &cpp_bus_driver::HardwareSpi::spi_device_>;
 
 static constexpr uint32_t kSpiHz = 16000000;          /* the LR2021's maximum */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+static constexpr gpio_num_t kBusy =
+    (gpio_num_t)lilygo_device_driver::t_display_p4_air::gpio::lr2021::kBusy;
+#else
 static constexpr gpio_num_t kBusy =
     (gpio_num_t)lilygo_device_driver::t_display_p4::gpio::lr2021::kBusy;
+#endif
 static constexpr uint32_t kStreamMs = 60000;          /* the library's maximum */
 static constexpr int64_t kRssiPeriodUs = 10000;
 
@@ -235,7 +239,8 @@ static int h_fast(void *, bool on)
 }
 
 /* A hard reset clears the raw routing and everything else: put back what
- * LILYGO's InitLr2021() configures (the same on V1 and V2), minus its sleep. */
+ * LILYGO's InitLr2021() configures (the same on V1, V2 and the AIR), minus its
+ * sleep. */
 static int reinit(void)
 {
     const void *c = ctx();
@@ -556,14 +561,3 @@ bool board_lora_ook_tx(uint32_t hz, int8_t dbm, const int32_t *pulses, size_t co
              done ? "done" : "no TX_DONE");
     return ok && done;
 }
-
-#else /* no LR2021 can be fitted */
-
-bool board_lora_iq_start(uint32_t, board_lora_iq_sink, void *) { return false; }
-void board_lora_iq_stop(void) {}
-bool board_lora_iq_running(void) { return false; }
-float board_lora_iq_rssi(void) { return -127.0f; }
-uint32_t board_lora_iq_restarts(void) { return 0; }
-bool board_lora_ook_tx(uint32_t, int8_t, const int32_t *, size_t) { return false; }
-
-#endif

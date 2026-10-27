@@ -52,14 +52,14 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | Function | T-Display-P4 **V1** | T-Display-P4 **V2** | T-Display-P4 **AIR** |
 |---|---|---|---|
 | Host | ESP32-P4 (dual RISC-V, no radio), 32 MB PSRAM, HW JPEG, PPA | same | same |
-| Display (MIPI-DSI) | auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** | same two | HI8561 TFT |
+| Display (MIPI-DSI) | auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** | same two | same two |
 | Backlight | PT4103 PWM (TFT); none on the AMOLED | SY7200A PWM | SY7200A PWM |
 | Co-processor | **ESP32-C6** on SDIO2 (GPIO 14–19); EN/WakeUp via XL9535 | **ESP32-C5**, same SDIO2 pins | **ESP32-C5** (2.4 + 5 GHz) |
-| LoRa | **SX1262** or LR2021, shared SPI2 | LR2021 — shared backend built, hardware checks owed | LR1121 — own backend built, hardware checks owed |
+| LoRa | **SX1262** or LR2021, shared SPI2 | LR2021 — shared backend built, hardware checks owed | LR2021 on its own SPI — shared backend built, hardware checks owed |
 | GNSS | L76K (UART) | L76K (moved pins, PPS) | nRF9151 modem over AT (GPS + QZSS) — built, never run |
-| IMU / compass | ICM-20948, or QMI8658 + QMC6309 (autodetected) | BHI260AP + QMC6309 | BHI260AP + QMC6310N |
+| IMU / compass | ICM-20948, or QMI8658 + QMC6309 (autodetected) | BHI260AP + QMC6309 | BHI260AP + QMC6309 |
 | Power | LGS4056H charger + **BQ27220** gauge | **AXP517** — not driven | AXP517 — not driven |
-| Audio codec | **ES8311** | ES8389 + NS4150 — not driven | ES8389 — not driven |
+| Audio codec | **ES8311** | ES8389 + NS4150 — not driven | ES8390 + NS4150 — not driven |
 | RTC | PCF8563 | P4 internal | P4 internal |
 | Haptics | AW86224 | AW86224 | AW86224 |
 | Camera | OV2710 (MIPI-CSI) via `esp_video` | same | same |
@@ -107,8 +107,8 @@ into AIR. Its NFC app uses the onboard I2C ST25R3916 and does not require a keyb
 ### 2.2 The driver dependency
 
 - **Vendored as git submodules under `libraries/`**, pinned to a `main` commit
-  (currently `b1e4cea`, with `cpp_bus_driver` `acf1ba2` — the pair LILYGO's own
-  application pins). The driver declares its supporting libraries as local
+  (currently `d25dba8`, with `cpp_bus_driver` `50c072b` — the pair LILYGO
+  released together for the AIR's LR2021, ES8390, QMC6309 and panel detection). The driver declares its supporting libraries as local
   sibling paths, and LILYGO have said they will not publish them to the
   registry, so submodules are the supported route. Clone with `--recursive`. All
   GPL-3.0. Local patches live in `tools/patches/`. History and the breaking
@@ -331,8 +331,10 @@ Two stores, deliberately separate:
   `os_storage_export_file()`: dated names, never over an earlier file, written
   via a temporary file and a rename.
 - **`/store`** — the internal LittleFS partition (`os_store`), for what must
-  survive a missing card: contacts, the calendar, Meshtastic configuration,
-  vendor tables. Writes go to a temporary file and are renamed atomically.
+  survive a missing card: contacts, the calendar, alarms, Meshtastic
+  configuration. Writes go to a temporary file and are renamed atomically.
+- **Vendor tables** are large, optional and refreshable, so they live on the
+  card, in `/sdcard/vendors`; without a card the scanners show addresses.
 
 FAT rejects `:` in filenames, which only shows up on hardware.
 
@@ -355,8 +357,8 @@ layout differs.
 
 ### 7.7 Firmware update
 
-- **Partitions** (`partitions.csv`, 16 MB): 128 KB NVS, `otadata`, **two 6 MiB
-  OTA slots**, and a 3.8 MB LittleFS `storage`. Reflashing an app leaves NVS and
+- **Partitions** (`partitions.csv`, 16 MB): 128 KB NVS, `otadata`, **two 7 MiB
+  OTA slots**, and a 1.8 MB LittleFS `storage`. Reflashing an app leaves NVS and
   the microSD untouched; only the factory reset clears settings.
 - **Over the cable**: `npm run build` and the web flasher
   ([BUILD-AND-FLASH.md](BUILD-AND-FLASH.md)).
@@ -421,7 +423,7 @@ protobuf codec pinned field by field to Meshtastic v2.7.26. The device is always
 
 1. **PHY** — the `mesh_phy` seam. `mesh_phy_board.c` sits on `board_lora_*()`,
    which drives V1's SX1262 or the LR2021 fitted to V1/V2 through Semtech's
-   drivers. V2 shares the LR2021 backend; AIR has its own LR1121 backend.
+   drivers. V2 and the AIR share the LR2021 backend.
    `mesh_phy_fake.c` serves host tests and the simulator.
    TX at the PA ceiling (22 dBm); the airtime budget is enforced.
 2. **Config** — `/store/mesh.cfg`. EU868 with our own preset table (seven stock
@@ -498,8 +500,8 @@ target:
 2. **Airplane mode against the rail** — the co-processor actually unpowered, and
    the link recovering ([HARDWARE §2](HARDWARE.md)).
 3. **The V1 power button's GPIO** ([HARDWARE §5c](HARDWARE.md)).
-4. **V2 LR2021 and AIR LR1121 hardware checks; PMIC and audio on both**
-   — AXP517, ES8389.
+4. **V2 and AIR LR2021 hardware checks; PMIC and audio on both**
+   — AXP517, ES8389 (V2), ES8390 (AIR).
 5. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
 
 Answered, and recorded in the documents that ask them: the SDIO link beside the

@@ -13,7 +13,8 @@
  * service — it is vendor_build.c, which is pure, which the host tests hammer,
  * and which tools/build-vendor-db.sh compiles and runs on this very machine.
  *
- * The presence and the counts are read from the real files in sim/store, so a
+ * The presence and the counts are read from the real files on the simulated
+ * card (sim/sdcard/vendors), so a
  * simulator that has run that script shows what it actually has.
  */
 #include <stdio.h>
@@ -22,11 +23,10 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "os_store.h"
 #include "svc_vendor.h"
 #include "vendor_db.h"
 
-#define META_PATH  "/store/vendor.meta"
+#define META_PATH  VENDOR_DB_DIR "/vendor.meta"
 #define META_MAGIC 0x444D4541u
 
 typedef struct {
@@ -35,12 +35,29 @@ typedef struct {
     uint32_t oui_entries, company_entries, bytes;
 } meta_t;
 
+static int meta_load(void *buf, size_t len)
+{
+    FILE *f = fopen(META_PATH, "rb");
+    if (!f) return -1;
+    const size_t n = fread(buf, 1, len, f);
+    fclose(f);
+    return (int)n;
+}
+
+static void meta_save(const void *buf, size_t len)
+{
+    FILE *f = fopen(META_PATH, "wb");
+    if (!f) return;
+    fwrite(buf, 1, len, f);
+    fclose(f);
+}
+
 static vendor_job_t  s_job;
 static volatile bool s_busy, s_cancel;
 
 /* The header vendor_db.c reads: magic, version, kind, count, names offset. The
  * count is four bytes in at offset 8, and reading it is how this reports what
- * is on disk without a meta file — which is what a store filled by
+ * is on disk without a meta file — which is what a card filled by
  * tools/build-vendor-db.sh looks like. */
 static uint32_t entries_in(const char *path)
 {
@@ -79,9 +96,9 @@ void svc_vendor_installed(vendor_installed_t *out)
     out->bytes = (uint32_t)(size_of(VENDOR_DB_OUI_PATH) + size_of(VENDOR_DB_COMPANY_PATH));
 
     meta_t m;
-    if (os_store_read(META_PATH, &m, sizeof m) == (int)sizeof m && m.magic == META_MAGIC)
+    if (meta_load(&m, sizeof m) == (int)sizeof m && m.magic == META_MAGIC)
         out->when = (time_t)m.when;
-    /* No meta means present and undated, which is exactly what a store filled
+    /* No meta means present and undated, which is exactly what a card filled
      * by the build script looks like and a state the screen must handle. */
 }
 
@@ -113,7 +130,7 @@ static void worker(void *arg)
     s_job.oui_entries = entries_in(VENDOR_DB_OUI_PATH);
     s_job.company_entries = entries_in(VENDOR_DB_COMPANY_PATH);
     /* THE TABLES ARE NOT INVENTED. Nothing here can produce a real one, so the
-     * stub dates whatever is already in sim/store rather than writing a file
+     * stub dates whatever is already on the card rather than writing a file
      * full of nothing — a simulator showing 40,081 manufacturers it does not
      * have would be the one lie this is not allowed to tell. */
     if (s_job.oui_entries) {
@@ -122,10 +139,10 @@ static void worker(void *arg)
             .oui_entries = s_job.oui_entries, .company_entries = s_job.company_entries,
             .bytes = (uint32_t)(size_of(VENDOR_DB_OUI_PATH) + size_of(VENDOR_DB_COMPANY_PATH)),
         };
-        os_store_write(META_PATH, &m, sizeof m);
+        meta_save(&m, sizeof m);
         s_job.state = VENDOR_DONE;
     } else {
-        /* Nothing in the store: run tools/build-vendor-db.sh. Reported as the
+        /* Nothing on the card: run tools/build-vendor-db.sh. Reported as the
          * format error, which is the closest true thing. */
         s_job.err = VENDOR_ERR_FORMAT;
         s_job.state = VENDOR_FAILED;
@@ -155,9 +172,9 @@ bool svc_vendor_busy(void) { return s_busy; }
 bool svc_vendor_delete(void)
 {
     if (s_busy) return false;
-    const bool a = os_store_remove(VENDOR_DB_OUI_PATH);
-    const bool b = os_store_remove(VENDOR_DB_COMPANY_PATH);
-    os_store_remove(META_PATH);
+    const bool a = remove(VENDOR_DB_OUI_PATH) == 0;
+    const bool b = remove(VENDOR_DB_COMPANY_PATH) == 0;
+    remove(META_PATH);
     vendor_db_init();
     memset(&s_job, 0, sizeof s_job);
     return a || b;

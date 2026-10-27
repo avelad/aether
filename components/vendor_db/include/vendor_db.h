@@ -10,8 +10,9 @@
  *                   every month.
  *   Bluetooth SIG   0x004C -> "Apple, Inc.". ~3,600 entries, ~80 KB.
  *
- * So they are FILES in the `storage` partition, and this is a binary search
- * over them: the index is seeked, never loaded. 35,000 entries is too many to
+ * So they are FILES on the microSD -- large, optional and refreshable, which
+ * is what the card is for; the internal `storage` partition keeps only what
+ * must survive without one -- and this is a binary search over them: the index is seeked, never loaded. 35,000 entries is too many to
  * hold in RAM on a device that is also holding decoded map tiles.
  *
  * THE REPOSITORY DOES NOT SHIP THE DATA. IEEE's registry and the Bluetooth
@@ -35,9 +36,10 @@
 extern "C" {
 #endif
 
-/* Where the files live. Overridable so the host tests can point at a fixture. */
-#define VENDOR_DB_OUI_PATH     "/store/oui.vdb"
-#define VENDOR_DB_COMPANY_PATH "/store/company.vdb"
+/* Where the files live: a directory of their own on the microSD. */
+#define VENDOR_DB_DIR          "/sdcard/vendors"
+#define VENDOR_DB_OUI_PATH     VENDOR_DB_DIR "/oui.vdb"
+#define VENDOR_DB_COMPANY_PATH VENDOR_DB_DIR "/company.vdb"
 
 /* Note which files exist. Safe to call again; safe with no filesystem. */
 void vendor_db_init(void);

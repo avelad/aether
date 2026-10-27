@@ -28,17 +28,17 @@
 #include "subghz_acquisition.h"
 #include "sdkconfig.h"
 
-/* The accessory, and therefore the radio, rides the keyboard expansion, which
- * both T-Display-P4 revisions take (V2 on its own pins).
- * The AIR has no such connector. Derived from the same CONFIG as
- * board_nfc.cpp: BOARD_HAS_EXPANSION is file-local, like board.cpp's macros. */
+/* TWO RADIOS, ONE APP. The CC1101 rides the keyboard expansion, which both
+ * T-Display-P4 revisions take (V2 on its own pins); the AIR has no such
+ * connector. The LR2021 is on the board itself on V2 and the AIR and on V1's
+ * LR2021 SKU. So the LR2021 path is built everywhere and the CC1101 path only
+ * where the accessory can be fitted. Derived from the same CONFIG as
+ * board_nfc.cpp: BOARD_HAS_CC1101 is file-local, like board.cpp's macros. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
-#define BOARD_HAS_EXPANSION 1
+#define BOARD_HAS_CC1101 1
 #else
-#define BOARD_HAS_EXPANSION 0
+#define BOARD_HAS_CC1101 0
 #endif
-
-#if BOARD_HAS_EXPANSION
 
 #include <stdio.h>
 #include <string.h>
@@ -58,13 +58,13 @@ extern "C" {
 #include "spec_acc.h"
 }
 
-using Driver = lilygo_device_driver::TDisplayP4Driver;
-
 static const char *TAG = "board_subghz";
 
 /* The GDO0 the RMT capture attaches to. flipper_subghz carries the same number
  * (it has no business including a C++ driver header); this assert is what keeps
  * the two from drifting apart silently. */
+#if BOARD_HAS_CC1101
+using Driver = lilygo_device_driver::TDisplayP4Driver;
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 static_assert(
     lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 30,
@@ -73,6 +73,7 @@ static_assert(
 static_assert(
     lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 25,
     "GDO0 moved: update SUBGHZ_GDO0_GPIO in components/flipper_subghz/flipper_subghz_rx.c");
+#endif
 #endif
 
 /* How many decoded signals are kept for the app to collect. The app drains this
@@ -101,8 +102,10 @@ static board_subghz_radio_t s_radio;
 
 static board_subghz_radio_t pick_radio(void)
 {
+#if BOARD_HAS_CC1101
     if (board_keyboard_present() && Driver::GetInstance().IsCc1101Ready())
         return BOARD_SUBGHZ_RADIO_CC1101;
+#endif
     if (board_lora_spectrum_available())
         return BOARD_SUBGHZ_RADIO_LR2021;
     return BOARD_SUBGHZ_RADIO_NONE;
@@ -160,11 +163,13 @@ static void unlock(void) { if (s_mutex) xSemaphoreGive(s_mutex); }
  * are the module's, not a convention: 315, 434 and 868/915. Anything between
  * them goes to the nearest, because a filter's edge is a loss and a wrong
  * branch is a wall. */
-static Driver::Cc1101RfSwitch switch_for(uint32_t hz)
+enum ant_path_t { ANT_315, ANT_434, ANT_868_915 };
+
+static ant_path_t switch_for(uint32_t hz)
 {
-    if (hz < 390000000u) return Driver::Cc1101RfSwitch::k315Mhz;
-    if (hz < 700000000u) return Driver::Cc1101RfSwitch::k434Mhz;
-    return Driver::Cc1101RfSwitch::k868_915Mhz;
+    if (hz < 390000000u) return ANT_315;
+    if (hz < 700000000u) return ANT_434;
+    return ANT_868_915;
 }
 
 /* THE ANTENNA SWITCH IS ON THE KEYBOARD'S I2C BUS, shared with its expander
@@ -173,14 +178,21 @@ static Driver::Cc1101RfSwitch switch_for(uint32_t hz)
  * silent and real: the chip
  * tunes to a frequency the antenna is filtering out, so a channel reads as
  * empty when it is not. */
-static bool set_antenna(Driver::Cc1101RfSwitch path)
+static bool set_antenna(ant_path_t path)
 {
+#if BOARD_HAS_CC1101
+    const Driver::Cc1101RfSwitch sw = path == ANT_315 ? Driver::Cc1101RfSwitch::k315Mhz
+                                    : path == ANT_434 ? Driver::Cc1101RfSwitch::k434Mhz
+                                                      : Driver::Cc1101RfSwitch::k868_915Mhz;
     auto &d = Driver::GetInstance();
     for (int attempt = 0; attempt < 3; attempt++) {
-        if (d.SetCc1101RfSwitch(path)) return true;
+        if (d.SetCc1101RfSwitch(sw)) return true;
         vTaskDelay(pdMS_TO_TICKS(2));
     }
     ESP_LOGW(TAG, "antenna switch refused three times");
+#else
+    (void)path;
+#endif
     return false;
 }
 
@@ -388,12 +400,18 @@ extern "C" bool board_subghz_available(void)
 
 /* LILYGO's Cc1101 drives its chip select by hand as well (Cc1101::Transfer),
  * so its calls hold the radio bus like the bridge's do (radio_bus.h). */
-static bool cc1101_mode(Driver &d, Driver::Cc1101OperatingMode m)
+static bool cc1101_awake(bool awake)
 {
+#if BOARD_HAS_CC1101
     radio_bus_lock();
-    const bool ok = d.SetCc1101OperatingMode(m);
+    const bool ok = Driver::GetInstance().SetCc1101OperatingMode(
+        awake ? Driver::Cc1101OperatingMode::kStandby : Driver::Cc1101OperatingMode::kSleep);
     radio_bus_unlock();
     return ok;
+#else
+    (void)awake;
+    return false;   /* no accessory: pick_radio() never chooses the CC1101 */
+#endif
 }
 
 extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
@@ -420,11 +438,10 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
         return true;
     }
 
-    auto &d = Driver::GetInstance();
     /* The rail first, then the path, then the chip: a wake into an unpowered
      * module answers nothing, and a frequency on the wrong path hears nothing. */
     set_antenna(switch_for(frequency_hz));
-    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) {
+    if (!cc1101_awake(true)) {
         ESP_LOGE(TAG, "CC1101 wake failed");
         return false;
     }
@@ -434,7 +451,7 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     vTaskDelay(pdMS_TO_TICKS(2));
 
     if (!flipper_subghz_begin()) {
-        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        cc1101_awake(false);
         return false;
     }
 
@@ -451,7 +468,7 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     s_last_pulse_count = 0;
     if (!flipper_subghz_rx_start(on_decoded, on_pulse, nullptr)) {
         flipper_subghz_end();
-        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        cc1101_awake(false);
         return false;
     }
     s_radio = BOARD_SUBGHZ_RADIO_CC1101;
@@ -472,7 +489,7 @@ extern "C" void board_subghz_stop(void)
     flipper_subghz_rx_stop();
     flipper_subghz_end();
     /* Sleep, never deinit: the SPI device belongs to the LILYGO driver. */
-    cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
+    cc1101_awake(false);
     s_radio = BOARD_SUBGHZ_RADIO_NONE;
 }
 
@@ -567,7 +584,7 @@ static bool s_assistant_baseline;
 static void analyser_task(void *arg)
 {
     (void)arg;
-    Driver::Cc1101RfSwitch path = switch_for(kSweep[0]);
+    ant_path_t path = switch_for(kSweep[0]);
     bool antenna_ok = false;
 
     while (!s_analyser_stop) {
@@ -575,7 +592,7 @@ static void analyser_task(void *arg)
             /* The antenna switch only moves when the band does: three paths
              * cover thirty-five channels, and moving it needlessly puts I2C
              * traffic between us and the next reading. */
-            const Driver::Cc1101RfSwitch want = switch_for(kSweep[i]);
+            const ant_path_t want = switch_for(kSweep[i]);
             if (!antenna_ok || want != path) {
                 if (!set_antenna(want)) continue;
                 path = want;
@@ -701,11 +718,10 @@ static bool analyse_start(flipper_subghz_preset_t preset)
     }
     s_analyser_lr2021 = false;
 
-    auto &d = Driver::GetInstance();
-    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) return false;
+    if (!cc1101_awake(true)) return false;
     vTaskDelay(pdMS_TO_TICKS(2));
     if (!flipper_subghz_begin()) {
-        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        cc1101_awake(false);
         return false;
     }
     /* The ordinary analyser keeps AM650 coverage; the assistant uses AM270
@@ -731,7 +747,7 @@ static bool analyse_start(flipper_subghz_preset_t preset)
     if (xTaskCreate(analyser_task, "subghz_sweep", 4096, NULL, 5, &s_analyser) != pdPASS) {
         s_analyser = NULL;
         flipper_subghz_end();
-        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        cc1101_awake(false);
         return false;
     }
     s_analysing = true;
@@ -772,7 +788,7 @@ extern "C" void board_subghz_analyse_stop(void)
     if (s_analyser_lr2021) return;
 
     flipper_subghz_end();
-    cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
+    cc1101_awake(false);
 }
 
 extern "C" bool board_subghz_analysing(void) { return s_analysing; }
@@ -846,17 +862,17 @@ static volatile uint16_t s_sp_rate_x10, s_sp_step_us;
 
 /* Espectro's extended middle band starts at 378 MHz, below the remote
  * analyser's historical antenna boundary. Keep its entire band on 434. */
-static Driver::Cc1101RfSwitch spectrum_switch_for(uint32_t hz)
+static ant_path_t spectrum_switch_for(uint32_t hz)
 {
-    if (hz < 378000000u) return Driver::Cc1101RfSwitch::k315Mhz;
-    if (hz < 749000000u) return Driver::Cc1101RfSwitch::k434Mhz;
-    return Driver::Cc1101RfSwitch::k868_915Mhz;
+    if (hz < 378000000u) return ANT_315;
+    if (hz < 749000000u) return ANT_434;
+    return ANT_868_915;
 }
 
 static void spectrum_task(void *arg)
 {
     (void)arg;
-    Driver::Cc1101RfSwitch path = spectrum_switch_for(s_sp_freq[0]);
+    ant_path_t path = spectrum_switch_for(s_sp_freq[0]);
     set_antenna(path);
 
     for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
@@ -872,7 +888,7 @@ static void spectrum_task(void *arg)
 
     while (!s_sp_stop) {
         for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
-            const Driver::Cc1101RfSwitch want = spectrum_switch_for(s_sp_freq[i]);
+            const ant_path_t want = spectrum_switch_for(s_sp_freq[i]);
             if (want != path && set_antenna(want)) path = want;
 
             const int64_t t = esp_timer_get_time();
@@ -930,12 +946,11 @@ extern "C" bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, u
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
     if (!s_mutex) return false;
 
-    auto &d = Driver::GetInstance();
-    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) return false;
+    if (!cc1101_awake(true)) return false;
     vTaskDelay(pdMS_TO_TICKS(2));
     if (!flipper_subghz_begin() || !flipper_subghz_spectrum_begin(chanbw)) {
         flipper_subghz_end();
-        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        cc1101_awake(false);
         return false;
     }
 
@@ -954,7 +969,7 @@ extern "C" bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, u
         != pdPASS) {
         s_sp_task = NULL;
         flipper_subghz_end();
-        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        cc1101_awake(false);
         return false;
     }
     s_spectrum = true;
@@ -970,7 +985,7 @@ extern "C" void board_subghz_spectrum_stop(void)
     /* Back to the presets' own state machine for whoever tunes next. */
     flipper_subghz_load_preset(FLIPPER_SUBGHZ_PRESET_OOK650);
     flipper_subghz_end();
-    cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
+    cc1101_awake(false);
 }
 
 extern "C" bool board_subghz_spectrum_running(void) { return s_spectrum; }
@@ -1137,9 +1152,8 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
         return ok;
     }
 
-    auto &d = Driver::GetInstance();
     set_antenna(switch_for(frequency_hz));
-    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) {
+    if (!cc1101_awake(true)) {
         s_transmitting = false;
         return false;
     }
@@ -1152,7 +1166,7 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
         ok = flipper_subghz_tx_raw(pulses, count);
         flipper_subghz_end();
     }
-    cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+    cc1101_awake(false);
     s_transmitting = false;
 
     if (was_running) board_subghz_start(was_freq, was_preset);
@@ -1166,78 +1180,3 @@ extern "C" board_radio_state_t board_subghz_activity(uint32_t *events)
     /* The analyser is the receiver too, just hopping. */
     return (s_running || s_analysing || s_spectrum) ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
 }
-
-#else /* no keyboard accessory on this board: the radio does not exist */
-
-extern "C" bool board_subghz_available(void) { return false; }
-extern "C" board_subghz_radio_t board_subghz_radio(void) { return BOARD_SUBGHZ_RADIO_NONE; }
-extern "C" bool board_subghz_can_transmit(void) { return false; }
-extern "C" board_radio_state_t board_subghz_activity(uint32_t *e)
-{ if (e) *e = 0; return BOARD_RADIO_IDLE; }
-extern "C" bool board_subghz_start(uint32_t f, uint8_t p) { (void)f; (void)p; return false; }
-extern "C" void board_subghz_stop(void) {}
-extern "C" bool board_subghz_running(void) { return false; }
-extern "C" uint32_t board_subghz_frequency(void) { return 0; }
-extern "C" float board_subghz_rssi(void) { return -127.0f; }
-extern "C" uint8_t board_subghz_signals(board_subghz_signal_t *o, uint8_t m)
-{
-    (void)o; (void)m; return 0;
-}
-extern "C" void board_subghz_clear(void) {}
-extern "C" bool board_subghz_protocol_is_rolling(const char *p) { (void)p; return false; }
-extern "C" size_t board_subghz_encode(const board_subghz_signal_t *s, int32_t *b, size_t c)
-{
-    (void)s; (void)b; (void)c; return 0;
-}
-extern "C" bool board_subghz_analyse_start(void) { return false; }
-extern "C" bool board_subghz_analyse_start_narrow(void) { return false; }
-extern "C" bool board_subghz_analyse_begin_search(void) { return false; }
-extern "C" bool board_subghz_spectrum_start(const uint32_t *f, uint16_t n, uint8_t b,
-                                            uint16_t d, uint8_t r)
-{
-    (void)f; (void)n; (void)b; (void)d; (void)r; return false;
-}
-extern "C" void board_subghz_spectrum_stop(void) {}
-extern "C" bool board_subghz_spectrum_running(void) { return false; }
-extern "C" bool board_subghz_spectrum_read(board_spectrum_snapshot_t *o, uint16_t w)
-{
-    (void)w; if (o) { o->running = false; o->n = 0; } return false;
-}
-extern "C" size_t board_subghz_spectrum_rows(int8_t *d, size_t m) { (void)d; (void)m; return 0; }
-extern "C" void board_subghz_analyse_stop(void) {}
-extern "C" bool board_subghz_analysing(void) { return false; }
-extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *o, uint8_t m)
-{
-    (void)o; (void)m; return 0;
-}
-extern "C" void board_subghz_analyse_state(uint32_t *f, float *r, uint16_t *i,
-                                           uint16_t *t, uint32_t *s)
-{
-    if (f) *f = 0;
-    if (r) *r = -127.0f;
-    if (i) *i = 0;
-    if (t) *t = 0;
-    if (s) *s = 0;
-}
-extern "C" bool board_subghz_save(const char *p, const board_subghz_signal_t *s,
-                                  const int32_t *pu, size_t c)
-{
-    (void)p; (void)s; (void)pu; (void)c; return false;
-}
-extern "C" bool board_subghz_load(const char *p, board_subghz_signal_t *s,
-                                  int32_t *pu, size_t cap, size_t *c)
-{
-    (void)p; (void)s; (void)pu; (void)cap; (void)c; return false;
-}
-extern "C" size_t board_subghz_last_pulses(int32_t *b, size_t c) { (void)b; (void)c; return 0; }
-extern "C" bool board_subghz_record_start(void) { return false; }
-extern "C" bool board_subghz_record_start_with_floor(float f) { (void)f; return false; }
-extern "C" void board_subghz_record_stop(void) {}
-extern "C" size_t board_subghz_record_len(void) { return 0; }
-extern "C" size_t board_subghz_record_take(int32_t *b, size_t c) { (void)b; (void)c; return 0; }
-extern "C" bool board_subghz_transmit(uint32_t f, uint8_t p, const int32_t *pu, size_t c)
-{
-    (void)f; (void)p; (void)pu; (void)c; return false;
-}
-
-#endif

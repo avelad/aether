@@ -64,7 +64,7 @@ typedef struct {
     float (*air_util_tx_pct)(void);
 
     /* The ceiling the fitted PA can actually reach. Both the SX1262 and the
-     * LR1121 stop at +22 dBm, so a community config asking for 27 has to be
+     * LR2021 stop at +22 dBm, so a community config asking for 27 has to be
      * clamped AND the clamping said out loud, rather than showing 27 while
      * transmitting 22. */
     int8_t (*max_power_dbm)(void);

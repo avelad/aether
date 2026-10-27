@@ -24,7 +24,6 @@
 
 #include "sdkconfig.h"
 
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 
 #include "board_lora_lend.h"
 #include "esp_log.h"
@@ -210,13 +209,3 @@ extern "C" void board_lora_adsb_stop(void)
 
 extern "C" bool board_lora_adsb_running(void) { return s_on; }
 extern "C" uint32_t board_lora_adsb_detections(void) { return s_detections; }
-
-#else /* no LR2021 can be fitted */
-
-extern "C" bool board_lora_adsb_available(void) { return false; }
-extern "C" bool board_lora_adsb_start(board_adsb_sink, void *) { return false; }
-extern "C" void board_lora_adsb_stop(void) {}
-extern "C" bool board_lora_adsb_running(void) { return false; }
-extern "C" uint32_t board_lora_adsb_detections(void) { return 0; }
-
-#endif

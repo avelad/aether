@@ -14,11 +14,11 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
     list(APPEND BOARD_SRCS "board_nrf9151_nmea.c" "board_infrared.cpp")
     list(APPEND BOARD_REQUIRES infrared esp_driver_rmt)
 endif()
-if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
-    list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cpp"
-                           "../../libraries/lr2021-iq/src/lr2021_iq.c")
-    list(APPEND BOARD_REQUIRES flipper_subghz rfscan_acc spec_acc)
-endif()
+# Every board has an LR2021 path (V1's LR2021 SKU, V2, AIR); the CC1101 and the
+# nRF24 inside these files are built only where the keyboard accessory fits.
+list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cpp"
+                       "../../libraries/lr2021-iq/src/lr2021_iq.c")
+list(APPEND BOARD_REQUIRES flipper_subghz rfscan_acc spec_acc)
 list(APPEND BOARD_REQUIRES stsw-st25rfal002_cpp_bus_driver)
 
 idf_component_register(
@@ -27,10 +27,6 @@ idf_component_register(
     PRIV_INCLUDE_DIRS "../../libraries/lr2021-iq/include"
     REQUIRES ${BOARD_REQUIRES}
 )
-
-if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_WALKIE_BACKEND=1)
-endif()
 
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     target_link_options(${COMPONENT_LIB} INTERFACE

@@ -13,12 +13,11 @@ out of range of everything.
 
 ## 1. The radio, and the seam that makes it replaceable
 
-V1 detects an **SX1262 or LR2021**; V2 has an **LR2021**; AIR has an
-**LR1121**. The pinned driver uses native Semtech C drivers through
-`usp_cpp_bus_driver`'s `Sx126x`, `Lr20xx` and `Lr11xx` C++ adapters. Their
-`Invoke()` interface forwards official functions, including radio IRQ routing
-and status commands. V1's public initialization API is `InitRadio()`;
-V2 uses `InitLr2021()` and AIR uses `InitLr1121()`.
+V1 detects an **SX1262 or LR2021**; V2 and the AIR have an **LR2021**. The
+pinned driver uses native Semtech C drivers through `usp_cpp_bus_driver`'s
+`Sx126x` and `Lr20xx` C++ adapters. Their `Invoke()` interface forwards official
+functions, including radio IRQ routing and status commands. V1's public
+initialization API is `InitRadio()`; V2 and the AIR use `InitLr2021()`.
 
 The driver brings no RadioLib or Arduino dependency
 ([HARDWARE §7](../HARDWARE.md)). The seam earns its place anyway: different
@@ -47,18 +46,13 @@ Two implementations, never both linked:
 | `mesh_phy_board.c` | device | policy only — duty-cycle budget, utilisation buckets, and the radio task (priority 3, below LVGL) that owns RX and TX, woken by the radio's interrupt (§1.1). Chip calls live in `board_lora_*()` in `board.cpp` |
 | `mesh_phy_fake.c` | host tests, simulator | packets go to and come from a callback; the whole stack is host-testable with it |
 
-**Board backends.** `BOARD_HAS_MESH_LORA` enables `board_lora_*()` on V1,
-V2 and AIR. On V1, `InitRadio()` probes for an SX1262 and then an LR2021. V2 uses
-`InitLr2021()` and shares the LR2021 configuration, RX/TX, airtime, SPI locking
-and receive watchdog; initialization and sleep calls follow the selected board
-at compile time. AIR has its own LR1121 backend (`BOARD_HAS_LR1121`), after
-LILYGO's `lilygobox-espidf` `hal/device/t_display_p4_air/radio.cpp`: the
-high-power PA on VBAT (duty cycle 4, HP select 7, the +22 dBm setting
-`InitLr1121()` also uses), image calibration for the carrier's band
-(863-870 MHz for EU868), single-packet receive re-armed after every event, and
-the internal antenna only. LR11xx buffers, packet metrics and commands differ
-from LR20xx, so nothing but the policy is shared. The LR2021 code is compiled
-out of AIR and the LR1121 code out of V1/V2. Built, not tried on air.
+**Board backends.** `board_lora_*()` is built on all three boards. On V1,
+`InitRadio()` probes for an SX1262 and then an LR2021. V2 and the AIR use
+`InitLr2021()`, which their drivers configure identically (3.0 V TCXO, the same
+RF-switch DIOs, IRQ on DIO11), and share V1's LR2021 configuration, RX/TX,
+airtime, SPI locking and receive watchdog; only initialization and sleep calls
+follow the selected board at compile time. V2 and the AIR are built, not tried
+on air.
 
 SX1262 silicon can tune both 433 and 868 MHz, but its RF module and antenna
 determine which band a particular unit supports. Settings offers EU_433 and
@@ -77,10 +71,10 @@ antenna is the one fitted for the purchased sub-GHz variant, so it may be poorly
 matched at 2.4 GHz — a range limit, not a safety one. Settings shows no 2.4 GHz
 antenna note. V2 LR2021 variants use MMCX1 for sub-GHz and a dedicated MMCX2
 path for 2.4 GHz.
-Settings offers LORA_24 only for LR2021; the AIR's LR1121 is offered sub-GHz
-only. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
+V2's and the AIR's LR2021 take 2.4 GHz through the HF RF-switch DIOs their
+drivers configure. Settings offers LORA_24 only for LR2021. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
 limited by the fitted band and driver table. V1's LR2021 is verified on air on
-868 MHz against a stock node; 2.4 GHz and V2's LR2021 are not. Hardware evidence
+868 MHz against a stock node; 2.4 GHz and V2's and the AIR's LR2021 are not. Hardware evidence
 and remaining gates belong in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
 
 ### 1.1 Radio interrupts
@@ -153,19 +147,19 @@ no battery saving is claimed.
 
 #### Wiring and the upstream implementation
 
-The definitions below come from driver `b1e4cea`; they establish the software
+The definitions below come from the pinned driver; they establish the software
 wiring reference, not a measured interrupt path on the boards.
 
 | Board | Radio event signal | P4 interrupt input |
 |---|---|---|
 | V1, SX1262 or LR2021 | `gpio::xl9535::kRadioDio1 = Xl95x5::Pin::kIo17`, with `kSx1262Dio1` / `kLr2021Dio1` aliases | Shared XL9535 `INT`, `gpio::xl9535::kInt = 5` |
 | V2, LR2021 | DIO11, configured as `LR20XX_SYSTEM_DIO_FUNC_IRQ` | Direct `gpio::lr2021::kInt = 5` |
-| AIR, LR1121 | Dedicated radio IRQ output | Direct `gpio::lr1121::kInt = 5` |
+| AIR, LR2021 | DIO11, configured as `LR20XX_SYSTEM_DIO_FUNC_IRQ` | Direct `gpio::lr2021::kInt = 2` |
 
 V1 therefore **does define a radio event signal**. It reaches the P4 through
 the expander, rather than as a dedicated GPIO. GPIO 5 names different signal
-paths on V1 and V2/AIR; do not use one unconditional GPIO handler for all
-boards. Use the Kconfig target/version at compile time. Source:
+paths on V1 and V2, and the AIR uses GPIO 2; do not use one unconditional GPIO
+handler for all boards. Use the Kconfig target/version at compile time. Source:
 [V1 config](../../libraries/lilygo_device_driver/src/device/t_display_p4/v1/config.h),
 [V2 config](../../libraries/lilygo_device_driver/src/device/t_display_p4/v2/config.h),
 [AIR config](../../libraries/lilygo_device_driver/src/device/t_display_p4_air/config.h).
@@ -180,16 +174,13 @@ already services LoRa with a GPIO ISR. Reviewed against `lilygobox-espidf`
   radio IRQs over SPI when high. Its SX1262 path reads IRQ status over SPI.
 - [V2 `PollRadioState()`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/hal/device/t_display_p4/v2/radio.cpp#L604)
   reads GPIO 5 and reads/clears LR2021 IRQ status only when high.
-- [AIR `PollRadioEvent()`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/hal/device/t_display_p4_air/radio.cpp#L658)
-  reads LR1121 IRQ status over SPI and clears handled flags.
 - The [Radio view timer](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/ui/views/radio_view.cpp#L8488)
-  calls `PollRadioEvent()` every **120 ms**. All three LoRa paths remain
-  polled, including those that first check the electrical IRQ level.
+  calls `PollRadioEvent()` every **120 ms**. Their LoRa paths remain polled,
+  including those that first check the electrical IRQ level.
 
-The board driver initializes LR2021 and LR1121 with IRQ routing masks set to
-`NONE`. The application must enable the events it consumes. V1 LR2021 and V2
-use `lr20xx_system_set_dio_irq_cfg(DIO11, mask)`; AIR uses
-`lr11xx_system_set_dio_irq_params(mask, NONE)`, following its reference HAL.
+The board driver initializes the LR2021 with its IRQ routing mask set to
+`NONE`. The application must enable the events it consumes, with
+`lr20xx_system_set_dio_irq_cfg(DIO11, mask)` on every board.
 The driver's `Invoke()` API exposes these commands, and `PlatformHal` offers
 `InitGpioInterrupt()` / `DeinitGpioInterrupt()`, so no new vendor API is needed
 to attach the P4 handler.
@@ -231,10 +222,8 @@ to attach the P4 handler.
    Clear stale flags and notifications on reconfiguration, sleep/resume and
    restart. Disable/mask the handler before tearing down drivers or task
    state, and wake blocked waits when configuration or stop requests arrive.
-7. **The AIR uses the same interface.** Its LR1121 board backend routes radio
-   events through the same worker contract.
-   Matching IRQ wiring does not make LR11xx configuration, buffers or packet
-   metrics interchangeable with LR20xx.
+7. **The AIR uses the same backend.** Its LR2021 routes radio events through
+   the same worker contract, on GPIO 2.
 
 #### Validation
 
@@ -409,7 +398,7 @@ Meshtastic is not "text over LoRa".
 | **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present, and a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only: the node detail shows "21.5 °C · 65 % · 1013 hPa" with how long ago it arrived). Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
 | Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but receive-only, and EU_868 / EU_N_868 share usage — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
-| Antenna choice | V1 only: Settings › Antennas (its own section, because the LR2021's other apps share the antenna) offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2's LR2021 uses its separate 2.4 GHz MMCX2 path; the AIR's LR1121 uses its internal antenna |
+| Antenna choice | V1 only: Settings › Antennas (its own section, because the LR2021's other apps share the antenna) offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2's LR2021 uses its separate 2.4 GHz MMCX2 path; the AIR's LR2021 has no antenna selector |
 | Conversations | Four sections, Chats / Nodes / Pins / My node (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
 Conversation rows follow their content height, with a 112 px minimum. The

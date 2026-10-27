@@ -100,9 +100,11 @@ and "older" come from the build date: git hashes have no order.
 1. **Verify first.** The file is hashed and compared with its last 32 bytes
    before anything is erased; a copy cut short or damaged fails here and costs
    nothing. `esp_ota_end()` validates the image again after the write.
-2. **Write the other slot** (`ota_0`/`ota_1`, 6 MiB each) with
+2. **Write the other slot** (`ota_0`/`ota_1`, 7 MiB each) with
    `OTA_WITH_SEQUENTIAL_WRITES`, so the bar moves from the start instead of
-   waiting on a six-megabyte erase.
+   waiting on a seven-megabyte erase. The slot size is the partition table's,
+   and only a cable flash writes the partition table: an image larger than the
+   running layout's slot fails to write, and the running system stays.
 3. **Record the co-processor choice**, then restart through `board_restart()`,
    which does a plain reset when a boot partition was switched.
 4. **Rollback is on** (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). The new image

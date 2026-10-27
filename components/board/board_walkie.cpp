@@ -3,8 +3,6 @@
 
 #include "board.h"
 
-#if defined(BOARD_WALKIE_BACKEND)
-
 #include <string.h>
 
 #include "board_lora_iq.h"
@@ -231,20 +229,3 @@ bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, voi
     if (stats) *stats = st;
     return ok;
 }
-
-#else /* no LR2021 can be fitted */
-
-bool board_walkie_available(void) { return false; }
-bool board_walkie_mesh_paused(void) { return false; }
-bool board_walkie_rx_start(uint32_t, board_walkie_rx_sink, void *) { return false; }
-void board_walkie_rx_stop(void) {}
-bool board_walkie_rx_running(void) { return false; }
-float board_walkie_rssi(void) { return -127.0f; }
-uint32_t board_walkie_rx_restarts(void) { return 0; }
-bool board_walkie_transmit(uint32_t, int, board_walkie_tx_source, void *, volatile bool *,
-                           board_walkie_tx_stats_t *)
-{
-    return false;
-}
-
-#endif

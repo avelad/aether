@@ -1662,7 +1662,6 @@ static bool radio_up(void)
      * with either an SX1262 or an LR2021 on the same footprint. */
     switch (board_lora_kind()) {
     case BOARD_LORA_LR2021: s_radio_name = "LR2021"; break;
-    case BOARD_LORA_LR1121: s_radio_name = "LR1121"; break;
     default:                s_radio_name = "SX1262"; break;
     }
 

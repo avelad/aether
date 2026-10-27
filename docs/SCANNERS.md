@@ -340,8 +340,8 @@ Two lookup tables, of very different weights:
 | IEEE OUI → vendor (for BSSIDs and public BLE addresses) | ~40,000 | **~1 MB** | **too big for the app image** |
 
 The OUI list alone would eat a large part of an app slot
-([COPROCESSOR §6](COPROCESSOR.md)), so both tables are **files** in `/store`, the
-internal LittleFS partition, written atomically:
+([COPROCESSOR §6](COPROCESSOR.md)), so both tables are **files** on the microSD,
+in `/sdcard/vendors`, written to a temporary file and renamed:
 
 - they are **data that changes** — new vendors appear monthly — and a file is
   refreshed **without a firmware rebuild**; the device downloads and builds them
@@ -392,7 +392,7 @@ permanently empty.
 | `svc_scan` | service — one link consumer, three tables (aircraft, devices, networks) |
 | `svc_trackers` | service — background watch, notification, flag in `app_ble` |
 | `scan_metrics` | pure C, host-tested: EMA, distance, channel rating |
-| OUI + SIG company tables | files in `/store`, downloaded and built by the device |
+| OUI + SIG company tables | files in `/sdcard/vendors`, downloaded and built by the device |
 
 Three apps and Settings read from `svc_scan`, which is why it is a link consumer
 that fans out rather than a Remote ID service with readers added later.
@@ -848,7 +848,9 @@ its 64-byte field), and keeps quotes that are part of a company's name.
 IEEE's OUI registry and the Bluetooth SIG's assigned numbers are published, but
 published is not redistributable under GPL-3.0, and a megabyte of somebody else's
 table is not something to vendor on an assumption. The device fetches and builds
-them itself, into `/store` — internal flash, not the microSD; without them the
-scanners show the address, which is what they show for an unknown vendor anyway.
-On V1: 40,059 IEEE blocks and 4,024 Bluetooth SIG companies, 902 KB of the
-5,952 KB partition.
+them itself, onto the microSD (`/sdcard/vendors`): they are large, optional and
+refreshable, which is what the card is for, while the internal `storage`
+partition keeps only what must survive without a card. Without them — or
+without a card — the scanners show the address, which is what they show for an
+unknown vendor anyway. On V1: 40,059 IEEE blocks and 4,024 Bluetooth SIG
+companies, 902 KB. The tables are re-read when a card is inserted or removed.

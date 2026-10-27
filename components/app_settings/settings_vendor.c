@@ -46,6 +46,7 @@ static const char *state_text(const vendor_job_t *j, const vendor_installed_t *i
         case VENDOR_ERR_FORMAT:  return settings_d(D_VDB_E_FORMAT);
         case VENDOR_ERR_SPACE:   return settings_d(D_VDB_E_SPACE);
         case VENDOR_ERR_MEMORY:  return settings_d(D_VDB_E_MEMORY);
+        case VENDOR_ERR_NO_CARD: return settings_d(D_ADB_E_CARD);
         default:                 return settings_d(D_VDB_E_WRITE);
         }
     default:

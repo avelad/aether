@@ -337,9 +337,8 @@ board_lora_kind_t board_lora_kind(void)
     const char *sim_radio = getenv("AETHER_SIM_LORA");
     if (sim_radio && !strcmp(sim_radio, "lr2021") &&
         INFO.target == BOARD_TARGET_T_DISPLAY_P4) return BOARD_LORA_LR2021;
-    if (INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR) return BOARD_LORA_LR1121;
-    return INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2
-         ? BOARD_LORA_LR2021 : BOARD_LORA_SX1262;
+    return INFO.target == BOARD_TARGET_T_DISPLAY_P4
+         ? BOARD_LORA_SX1262 : BOARD_LORA_LR2021;
 }
 
 bool board_lora_supports_region(uint8_t region_code)

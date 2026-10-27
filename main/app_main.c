@@ -58,19 +58,15 @@
 #include "app_music.h"
 #include "app_recorder.h"
 #include "app_remoteid.h"
-#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
-#include "app_adsb.h"   /* 1090 MHz needs an LR2021; the AIR has an LR1121 */
-#endif
+#include "app_adsb.h"
 #include "app_ble.h"
 #include "app_nfc.h"
 #include "app_walkie.h"
 #ifdef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
 #include "app_infrared.h"
 #endif
-#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
 #include "app_subghz.h"
 #include "app_espectro.h"
-#endif
 #include "app_wifi.h"
 #include "app_net.h"
 #include "app_updates.h"
@@ -127,21 +123,20 @@ static void start_shell(void)
     app_files_register();
 
     app_remoteid_register();
-#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
     app_adsb_register();     /* 1090 MHz on the LR2021: hidden without one */
-#endif
     app_ble_register();
     app_wifi_register();
     app_net_register();
     app_nfc_register();   /* onboard on AIR; accessory-gated on V1/V2 */
-    app_walkie_register(); /* the LR2021 as a PMR446 hand-held: V1 TFT only */
+    app_walkie_register(); /* the LR2021 as a PMR446 hand-held, where audio is integrated */
 #ifdef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
     app_infrared_register();
 #endif
-#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
-    app_subghz_register();   /* likewise: the CC1101 rides the same accessory */
-    app_espectro_register(); /* and so does the nRF24 behind the 2.4 GHz scan  */
-#endif
+    /* The CC1101 and the nRF24 ride the keyboard accessory; without it Sub-GHz
+     * falls back to a V1 LR2021 and Espectro to any LR2021's bands. Each app's
+     * `present` hides it where neither radio exists. */
+    app_subghz_register();
+    app_espectro_register();
     /* The firmware of both chips, from the card. Beside Settings rather than
      * inside it: an update is something done deliberately, and it is the one
      * screen whose install outlives the screen. */
@@ -237,7 +232,7 @@ void app_main(void)
     os_update_init(coproc_image_start, (size_t)(coproc_image_end - coproc_image_start));
 
     os_store_init();
-    vendor_db_init();   /* names a vendor when the tables are in /store */
+    vendor_db_init();   /* names a vendor when the tables are on the card */
     svc_vendor_init();  /* ...and Settings can fetch them when they are not */
     os_i18n_init();  /* load saved language + core catalog */
     os_time_init();  /* load clock prefs + apply the saved timezone */

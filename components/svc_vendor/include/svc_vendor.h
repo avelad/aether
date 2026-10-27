@@ -52,6 +52,7 @@ typedef enum {
     VENDOR_ERR_MEMORY,
     VENDOR_ERR_SPACE,
     VENDOR_ERR_WRITE,
+    VENDOR_ERR_NO_CARD,   /* the tables live on the microSD */
 } vendor_err_t;
 
 typedef struct {

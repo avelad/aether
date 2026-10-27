@@ -192,7 +192,7 @@ compass app with calibration):
   accelerometer, gyroscope and magnetometer in the accelerometer's own
   right-handed frame, with LILYGO's magnetometer alignment — V1 ICM-20948
   `(x,−y,−z)`, V1 QMI8658+QMC6309 as-is, V2 BHI260AP+QMC6309 `(−y,−x,z)`, AIR
-  BHI260AP+QMC6310N `(x,y,−z)` (the BHI rows carried back from LILYGO's mirrored
+  BHI260AP+QMC6309 `(x,y,−z)` (the BHI rows carried back from LILYGO's mirrored
   frame). The MPU-9250's mapping `(y,x,−z)` is wrong for the ICM-20948: a 90°
   offset hides it while the device lies flat, and it costs up to 21° at a 10°
   tilt. Flat, the V1 row reproduces the bearings measured against a phone. The

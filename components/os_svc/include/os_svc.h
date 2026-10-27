@@ -37,7 +37,7 @@
  *   a station cannot both exist. BLE is a separate stack and coexists with
  *   either.
  *
- *   Meshtastic — LoRa on its own chip (SX1262 base / LR1121 AIR, SPI1), so it
+ *   Meshtastic — LoRa on its own chip (an SX1262 or an LR2021), so it
  *                is free to run beside any of the above.
  *   Ethernet   — the P4's own MAC and an IP101 PHY. Not a radio at all, and
  *                svc_net touches no co-processor: this is why "I need the

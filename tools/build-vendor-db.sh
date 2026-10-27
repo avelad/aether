@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the vendor lookup files for the SIMULATOR.
 #
-#     tools/build-vendor-db.sh sim/store
+#     tools/build-vendor-db.sh sim/sdcard/vendors
 #
 # A DEVICE DOES NOT NEED THIS. Settings › Manufacturers downloads and builds
 # them on the device itself, which is the whole reason the Python version of

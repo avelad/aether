@@ -22,6 +22,7 @@
 #include "svc_trackers.h"
 #include "os_time.h"
 #include "os_ui.h"
+#include "vendor_db.h"
 
 #define OS_MAX_APPS  32
 #define OS_MAX_VIEWS 6
@@ -543,7 +544,12 @@ static void gates_tick(void)
                       | (os_radio_on(OS_RADIO_BT)   ? OS_RADIO_BT   : 0)
                       | (os_radio_on(OS_RADIO_MESH) ? OS_RADIO_MESH : 0);
 
-    if (sd_was != -1 && sd_now != sd_was && on_home) os_app_reload();
+    if (sd_was != -1 && sd_now != sd_was) {
+        /* The vendor tables are on the card: a card in or out changes whether
+         * a scanner can name a maker. */
+        vendor_db_init();
+        if (on_home) os_app_reload();
+    }
     /* Switching GPS off while a GPS app is open sends you home, so the app
      * can't sit there with a receiver it is not allowed to use. */
     if (gps_was != -1 && gps_now != gps_was) {

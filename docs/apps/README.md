@@ -20,7 +20,8 @@ out is [UI-DESIGN.md](../UI-DESIGN.md).
 **Boards.** V1 is the T-Display-P4 with its ES8311 codec, BQ27220 gauge and an
 SX1262 or LR2021 LoRa radio. **V2 and the AIR have not been officially released
 by LILYGO yet**: Aether builds for both and drives their LoRa radios and PMIC,
-but their ES8389 audio codec is not integrated and neither has run on hardware.
+but their audio codecs (ES8389 on V2, ES8390 on the AIR) are not integrated and
+neither has run on hardware.
 The keyboard accessory fits V1 and V2, not the AIR. Which apps each combination
 of board, radio and accessory carries is the table in the
 [repository README](../../README.md#apps-by-hardware).
@@ -45,7 +46,7 @@ of board, radio and accessory carries is the table in the
 | 16 | [Recorder](#recorder) | microSD |
 | 17 | [Files](#files) | microSD |
 | 18 | [Remote ID](#remote-id) | Remote ID on |
-| LR2021 | [ADS-B](#ads-b) | an LR2021 (V1 TFT SKU, V2); hidden without one |
+| LR2021 | [ADS-B](#ads-b) | an LR2021 (V1 TFT SKU, V2, AIR); hidden without one |
 | 19 | [Bluetooth](#bluetooth) | Remote ID or Bluetooth on |
 | 20 | [Wi-Fi](#wi-fi) | Remote ID or Wi-Fi on |
 | 21 | [Network](#network) | an IP connection |
@@ -284,9 +285,8 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 - Regions other than EU868; transmit power control (always the PA ceiling).
 
 **Needs** microSD (`needs_sd`; messages and nodes live on it). Radio on **V1**
-(SX1262 or LR2021, both verified on air against a stock node) and **V2**
-(LR2021, the same backend, untested). The AIR drives its LR1121 through its own
-backend, untested.
+(SX1262 or LR2021, both verified on air against a stock node), **V2** and the
+**AIR** (LR2021, the same backend, untested).
 **Status** [Phase 6](../ROADMAP.md#phase-6--meshtastic) · **Design**
 [MESHTASTIC.md](MESHTASTIC.md).
 
@@ -505,7 +505,7 @@ aircraft are heard (said on the empty list); the internal antenna heard nothing
 indoors in the first test. The radar needs a GNSS fix; positions need either a
 fix or an even/odd pair of frames.
 
-**Needs** an LR2021 (`.present`): the V1 TFT SKU and V2. Absent on other boards.
+**Needs** an LR2021 (`.present`): the V1 TFT SKU, V2 and the AIR. Absent on V1 with an SX1262.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design** [ADSB.md](ADSB.md).
 
 ## Bluetooth
@@ -537,7 +537,8 @@ is not caught. Connecting is an active step the other device will notice.
 Remote ID transmitters are not listed here.
 
 **Needs** Remote ID or Bluetooth on (`needs_radio`). All boards. Vendor names
-need the tables downloaded in Settings › Manufacturers.
+need the tables downloaded in Settings › Manufacturers, which stores them on the
+microSD.
 **Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth)
 · **Design** [SCANNERS.md](../SCANNERS.md).
 
@@ -668,7 +669,8 @@ the permitted band.
 
 **Needs** the keyboard accessory or an LR2021 (`present`): the CC1101 when the
 accessory is there, the LR2021 otherwise (receive by slicing its I/Q, transmit
-on its OOK modem; SUBGHZ.md §8). V1 and V2. Landscape first.
+on its OOK modem; SUBGHZ.md §8). V1, V2 and the AIR (LR2021 only). Landscape
+first.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [SUBGHZ.md](SUBGHZ.md).
 
@@ -689,7 +691,7 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
   with excluded stretches hatched; power in dBm with the last sweep, a held
   maximum and the learned
   floor, in bars or a waterfall.
-- **On the LR2021** (V1 TFT SKU, V2): 2.4 GHz in dBm, an unbroken 150–960 MHz
+- **On the LR2021** (V1 TFT SKU, V2, AIR): 2.4 GHz in dBm, an unbroken 150–960 MHz
   panorama, 1.5–2.5 GHz, and — without the keyboard — the 315/433/868/915
   spans. Where the keyboard's radios can measure a band they do; borrowing the
   LR2021 pauses Meshtastic, and the telemetry says so.
@@ -707,7 +709,8 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
 - Scan for networks: the layer shows only what the table already holds (Remote
   ID's passive survey, or Settings' list), because a station scan transmits.
 
-**Needs** the keyboard accessory or an LR2021 (`present`). V1 and V2.
+**Needs** the keyboard accessory or an LR2021 (`present`). V1, V2 and the AIR
+(LR2021 only).
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [ESPECTRO.md](ESPECTRO.md).
 
@@ -723,7 +726,7 @@ analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
 
 **What it does not do**
 - Scan, VOX, DCS codes (no independently verified vectors), digital dPMR
-  channels; run on V2/AIR (their ES8389 audio path is not integrated).
+  channels; run on V2/AIR (their ES8389/ES8390 audio path is not integrated).
 - Hear or send Meshtastic while open: the LR2021 is lent.
 
 **Needs** an LR2021 and the audio path (`present`). V1.

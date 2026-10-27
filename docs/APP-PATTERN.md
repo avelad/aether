@@ -130,7 +130,7 @@ exactly when Remote ID has the radio running.
 | `OS_RADIO_RID`  | Remote ID sniffer | C6/C5, **sniffer mode** |
 | `OS_RADIO_WIFI` | Wi-Fi station — internet | C6/C5, **hosted mode** |
 | `OS_RADIO_BT`   | Bluetooth host — connections, GATT | C6/C5, **hosted mode** |
-| `OS_RADIO_MESH` | Meshtastic | LoRa, its own chip (SX1262 or LR2021 on V1, LR2021 on V2, LR1121 on the AIR) |
+| `OS_RADIO_MESH` | Meshtastic | LoRa, its own chip (SX1262 or LR2021 on V1, LR2021 on V2 and the AIR) |
 
 **The first three share one chip that runs one mode at a time** (ARCHITECTURE
 §8.1), so Wi-Fi or Bluetooth coming on puts Remote ID out, and vice versa.

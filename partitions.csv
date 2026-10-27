@@ -4,23 +4,25 @@
 # (firmware update over cable, ARCHITECTURE.md §7.7). Reflashing an app slot
 # never touches NVS or the microSD (where user data lives).
 #
-# TWO APP SLOTS, 6 MiB EACH. An update is written into the inactive slot and
+# TWO APP SLOTS, 7 MiB EACH. An update is written into the inactive slot and
 # selected on the next boot using `otadata`. Both slots must remain the same
 # size or an update could fit in one but not the other.
 #
-# The largest image is close to 5 MiB, so each slot has 6 MiB.
+# The largest image (the AIR's) is a little over 6 MiB, so each slot has 7 MiB.
 #
-# `storage` is at 0xC30000 (0x3D0000 bytes). Flashing a different partition
-# table needs its LittleFS data backed up and restored; reflashing only the app
-# image does not change the layout.
+# `storage` is at 0xE30000 (0x1D0000 bytes, 1.8 MB). It holds what must survive
+# a missing card -- the Meshtastic configuration, alarms, contacts, calendar --
+# which is tens of kilobytes. Large optional data, such as the vendor tables,
+# goes on the microSD. Flashing a different partition table needs its LittleFS
+# data backed up and restored; reflashing only the app image does not change
+# the layout.
 #
 # `storage` is LittleFS, not SPIFFS. SPIFFS corrupts if power is lost mid-write, has no real directories, and mounts
 # more slowly as files accumulate. This is a battery device with no graceful
 # shutdown, so a store that cannot survive a power cut is the wrong foundation.
 # LittleFS is power-fail-safe by design.
 #
-# NVS is 128 KB because it holds every OS setting and will also hold the
-# Meshtastic channel/region config and NodeDB (§9).
+# NVS is 128 KB because it holds every OS setting and the Wi-Fi credentials.
 #
 # App partitions must start on a 64 KB boundary. otadata sits in the gap after
 # phy_init that alignment would waste anyway, so it costs no usable space:
@@ -31,6 +33,6 @@
 nvs,        data, nvs,      0x9000,    0x20000,
 phy_init,   data, phy,      0x29000,   0x1000,
 otadata,    data, ota,      0x2A000,   0x2000,
-ota_0,      app,  ota_0,    0x30000,   0x600000,
-ota_1,      app,  ota_1,    0x630000,  0x600000,
-storage,    data, littlefs, 0xC30000,  0x3D0000,
+ota_0,      app,  ota_0,    0x30000,   0x700000,
+ota_1,      app,  ota_1,    0x730000,  0x700000,
+storage,    data, littlefs, 0xE30000,  0x1D0000,

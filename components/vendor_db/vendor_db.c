@@ -33,14 +33,13 @@ static bool s_have_oui, s_have_company;
 
 /* --------------------------------------------------------------- the cache
  *
- * EVERY LOOKUP WAS A FILE OPEN AND SIXTEEN SEEKS, ON THE UI TASK.
+ * WITHOUT IT EVERY LOOKUP IS A FILE OPEN AND SIXTEEN SEEKS, ON THE UI TASK.
  *
- * The binary search was designed to keep a megabyte table off the heap, and it
- * does that well. What it did not anticipate is being asked the same question
- * over and over: app_wifi rebuilds its list every two seconds, so twenty rows
- * meant twenty fopen/fclose pairs and some three hundred seeks against the SD
- * card every two seconds -- all of it between the finger and the screen. That
- * is what "the scroll feels slow sometimes" was; the sometimes is the card.
+ * The binary search keeps a megabyte table off the heap, but the same question
+ * is asked over and over: app_wifi rebuilds its list every two seconds, so
+ * twenty rows would be twenty fopen/fclose pairs and some three hundred seeks
+ * against the card every two seconds -- all of it between the finger and the
+ * screen.
  *
  * A handful of vendors are in range at any moment, and the answer for an OUI
  * does not change, so the cache is tiny and never invalidated except when the

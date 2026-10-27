@@ -12,7 +12,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "os_store.h"
+#include "esp_vfs_fat.h"
+#include "os_storage.h"
 #include "svc_net.h"
 #include "vendor_build.h"
 #include "vendor_db.h"
@@ -27,12 +28,11 @@ static const char *TAG = "svc_vendor";
 #define SIG_URL "https://bitbucket.org/bluetooth-SIG/public/raw/HEAD/" \
                 "assigned_numbers/company_identifiers/company_identifiers.yaml"
 
-/* WHERE THE RECORD OF THE UPDATE LIVES. Not the files' timestamps: LittleFS
- * through the VFS does not carry an mtime unless it is configured to, and a
- * screen that says "last updated" needs an answer it can trust rather than one
- * that depends on a Kconfig symbol. This also carries the counts, so the screen
+/* WHERE THE RECORD OF THE UPDATE LIVES. Not the files' timestamps: FAT keeps
+ * them only as well as the clock was set when the file was written, and a
+ * screen that says "last updated" needs an answer it can trust. This also carries the counts, so the screen
  * can say "40,081 manufacturers" without opening a 768 KB file. */
-#define META_PATH "/store/vendor.meta"
+#define META_PATH VENDOR_DB_DIR "/vendor.meta"
 #define META_MAGIC 0x444D4541u          /* "AEMD" */
 
 typedef struct {
@@ -73,6 +73,45 @@ static volatile bool    s_busy;
 static void *ext_alloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 static void  ext_free(void *p)   { heap_caps_free(p); }
 
+/* ------------------------------------------------------------------ files
+ *
+ * THE TABLES LIVE ON THE microSD (vendor_db.h), so these are plain stdio on
+ * FAT. A write goes to `<path>.tmp` and is renamed over the old file once it
+ * is complete: FAT will not rename onto an existing name, so the old one is
+ * removed first, and a power cut in that instant leaves no table rather than
+ * half of one -- which reads as "not installed", never as wrong names. */
+
+static int file_read(const char *path, void *buf, size_t len)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) return -1;
+    const size_t n = fread(buf, 1, len, f);
+    fclose(f);
+    return (int)n;
+}
+
+static bool file_write(const char *path, const void *data, size_t len)
+{
+    if (!os_storage_ensure_parent(path)) return false;
+    char tmp[64];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (f == NULL) return false;
+    const size_t w = fwrite(data, 1, len, f);
+    const bool ok = (fclose(f) == 0) && (w == len);
+    if (!ok) { remove(tmp); return false; }
+    remove(path);
+    return rename(tmp, path) == 0;
+}
+
+/* Free bytes on the card, or 0 with no card. */
+static uint64_t card_free(void)
+{
+    uint64_t total = 0, freeb = 0;
+    if (esp_vfs_fat_info(OS_SD_ROOT, &total, &freeb) != ESP_OK) return 0;
+    return freeb;
+}
+
 /* ------------------------------------------------------------------- meta */
 
 static void meta_read(vendor_installed_t *out)
@@ -86,10 +125,10 @@ static void meta_read(vendor_installed_t *out)
     if (stat(VENDOR_DB_COMPANY_PATH, &sb) == 0) out->bytes += (uint32_t)sb.st_size;
 
     meta_t m;
-    /* MISSING IS NOT BROKEN. A device whose tables were written straight into
-     * the partition from a laptop has the files and no record of when. "Present, date unknown" is the truth and the screen says
-     * exactly that. */
-    if (os_store_read(META_PATH, &m, sizeof m) != (int)sizeof m) return;
+    /* MISSING IS NOT BROKEN. Tables copied onto the card from a computer (or
+     * built by tools/build-vendor-db.sh) come with no record of when. "Present,
+     * date unknown" is the truth and the screen says exactly that. */
+    if (file_read(META_PATH, &m, sizeof m) != (int)sizeof m) return;
     if (m.magic != META_MAGIC) return;
     out->when            = (time_t)m.when;
     out->oui_entries     = m.oui_entries;
@@ -103,7 +142,7 @@ static void meta_write(uint32_t oui, uint32_t company, uint32_t bytes)
         .when = (int64_t)time(NULL),
         .oui_entries = oui, .company_entries = company, .bytes = bytes,
     };
-    os_store_write(META_PATH, &m, sizeof m);
+    file_write(META_PATH, &m, sizeof m);
 }
 
 /* ------------------------------------------------------------- downloading */
@@ -203,9 +242,9 @@ out:
 }
 
 /* Builds one table and writes it. The image is laid out in PSRAM and handed to
- * os_store_write(), which writes a temporary file and renames it -- so a power
- * cut leaves the OLD table, never half a new one. A vendor file cut in the
- * middle would not fail to open; its index would point into nothing. */
+ * file_write(), which writes a temporary file and renames it -- so a vendor
+ * file is never cut in the middle. One cut short would not fail to open; its
+ * index would point into nothing. */
 static bool build_one(const char *url, const char *path, vendor_build_kind_t kind,
                       uint32_t max_entries, size_t blob_bytes,
                       int pct_from, int pct_to, uint32_t *entries_out)
@@ -227,11 +266,12 @@ static bool build_one(const char *url, const char *path, vendor_build_kind_t kin
     if (n == 0) { fail(VENDOR_ERR_FORMAT); goto out; }
 
     const size_t size = vendor_build_size(b);
-    if (size + 4096 > os_store_free() + (size_t)0) {
-        /* +4096: LittleFS needs a block for the temporary copy the atomic
-         * write goes through, and the old file is only released after. */
-        ESP_LOGE(TAG, "%s needs %u bytes, %u free", path,
-                 (unsigned)size, (unsigned)os_store_free());
+    const uint64_t room = card_free();
+    if ((uint64_t)size + 65536u > room) {
+        /* +64 KB: a cluster or two of slack for the temporary copy, which
+         * exists beside the old file until the rename. */
+        ESP_LOGE(TAG, "%s needs %u bytes, %llu free", path,
+                 (unsigned)size, (unsigned long long)room);
         fail(VENDOR_ERR_SPACE);
         goto out;
     }
@@ -239,7 +279,7 @@ static bool build_one(const char *url, const char *path, vendor_build_kind_t kin
     uint8_t *img = ext_alloc(size);
     if (img == NULL) { fail(VENDOR_ERR_MEMORY); goto out; }
     const size_t wrote = vendor_build_finish(b, img, size);
-    ok = (wrote > 0) && os_store_write(path, img, wrote);
+    ok = (wrote > 0) && file_write(path, img, wrote);
     ext_free(img);
     if (!ok) fail(VENDOR_ERR_WRITE);
     else if (entries_out) *entries_out = n;
@@ -308,7 +348,7 @@ bool svc_vendor_update(void)
         fail(VENDOR_ERR_OFFLINE);
         return false;
     }
-    if (!os_store_ready()) { fail(VENDOR_ERR_WRITE); return false; }
+    if (!os_storage_ensure(VENDOR_DB_DIR)) { fail(VENDOR_ERR_NO_CARD); return false; }
 
     s_busy = true;
     s_cancel = false;
@@ -330,9 +370,9 @@ bool svc_vendor_busy(void) { return s_busy; }
 bool svc_vendor_delete(void)
 {
     if (s_busy) return false;
-    const bool a = os_store_remove(VENDOR_DB_OUI_PATH);
-    const bool b = os_store_remove(VENDOR_DB_COMPANY_PATH);
-    os_store_remove(META_PATH);
+    const bool a = remove(VENDOR_DB_OUI_PATH) == 0;
+    const bool b = remove(VENDOR_DB_COMPANY_PATH) == 0;
+    remove(META_PATH);
     vendor_db_init();                   /* forget what it cached */
     memset(&s_job, 0, sizeof s_job);
     return a || b;

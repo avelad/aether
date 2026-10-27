@@ -29,7 +29,7 @@ extern "C" {
  * the settings store. */
 typedef enum {
     BOARD_TARGET_T_DISPLAY_P4 = 0,      /* V1.0 — C6, BQ27220, ES8311, NFC, keyboard */
-    BOARD_TARGET_T_DISPLAY_P4_AIR = 1,
+    BOARD_TARGET_T_DISPLAY_P4_AIR = 1,  /* AIR — C5, AXP517, ES8390, LR2021, NFC onboard */
     BOARD_TARGET_T_DISPLAY_P4_V2 = 2,   /* V2.0 — C5, AXP517, ES8389, LR2021, keyboard */
 } board_target_t;
 
@@ -994,9 +994,8 @@ bool board_lora_sleep(bool sleep);
 /* --- LoRa, for Meshtastic (M2) ---------------------------------------------
  *
  * V1 probes its radio on demand; InitSx1262() sits outside the driver's Init()
- * chain. V2 initializes its fitted LR2021 during driver Init(). Both leave
- * the radio asleep until Meshtastic asks to configure and receive. AIR's
- * LR1121 does not yet have a Meshtastic backend.
+ * chain. V2 and the AIR initialize their soldered LR2021 during driver Init().
+ * All leave the radio asleep until Meshtastic asks to configure and receive.
  *
  * WHICH CHIP IS FITTED IS A QUESTION, NOT AN ASSUMPTION. The base board ships
  * with an SX1262 and is also sold with an LR2021 (TFT SKU H753-01-B); the driver refuses
@@ -1012,7 +1011,6 @@ typedef enum {
     BOARD_LORA_NONE = 0,
     BOARD_LORA_SX1262,
     BOARD_LORA_LR2021,
-    BOARD_LORA_LR1121,   /* AIR, soldered */
 } board_lora_kind_t;
 
 /* What the radio is asked to be. Frequency in Hz because the values that matter
@@ -1045,8 +1043,8 @@ board_lora_kind_t board_lora_kind(void);
  * responsible for choosing a supported band. V1 LR2021 shares its sub-GHz / 2.4
  * GHz RF path and its internal/MMCX1 switch: 2.4 GHz is offered on either
  * antenna, capped at 5 dBm, and the internal one may be tuned for sub-GHz only.
- * V2 LR2021 uses dedicated MMCX2 for 2.4 GHz. AIR/LR1121 retains its existing sub-GHz range and is not
- * extended to 2.4 GHz by analogy. */
+ * V2 LR2021 uses dedicated MMCX2 for 2.4 GHz; the AIR's LR2021 takes 2.4 GHz
+ * through the HF RF-switch DIOs its driver configures, like V2's. */
 void              board_lora_stop(void);
 
 /* Apply a configuration and go back to listening. Idempotent, and it must not
@@ -1094,8 +1092,8 @@ size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_info_t *info,
 uint32_t board_lora_rx_rearms(void);
 
 /* THE CEILING THE FITTED PA ACTUALLY REACHES, which is not what a community
- * configuration may ask for. The SX1262, the LR2021 (above 700 MHz; LILYGO's PA
- * table stops at 20 below it) and the LR1121 all stop at +22 dBm, so
+ * configuration may ask for. The SX1262 and the LR2021 (above 700 MHz; LILYGO's
+ * PA table stops at 20 below it) both stop at +22 dBm, so
  * a config asking for the 27 that the 869.4-869.65 sub-band legally permits
  * transmits 22 -- and has to say so instead of displaying a number it does not
  * emit. */

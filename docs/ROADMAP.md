@@ -37,11 +37,12 @@ simulator run, is never recorded as hardware verification.
   (Phase 7.2): the SDIO link coexists with the microSD, the co-processor switches
   modes without a reboot, and the SKY13453 antenna switch concerns only LoRa.
 - **V2 and AIR build but have never run.** Neither board has been officially
-  released by LILYGO yet, and no board of either is available. V2 uses V1's
-  LR2021 backend and the AIR has an LR1121 backend; AXP517 battery reporting and
-  charging are built on both, with PD/PPS negotiation on V2; the AIR's onboard
-  NFC, nRF9151 GNSS, infrared, haptics and power key are built. ES8389 audio is
-  not integrated, and the AIR's cellular side is not either.
+  released by LILYGO yet, and no board of either is available. Both use V1's
+  LR2021 backend (Meshtastic, ADS-B, Sub-GHz, the Espectro LR2021 bands); AXP517
+  battery reporting and charging are built on both, with PD/PPS negotiation on
+  V2; the AIR's onboard NFC, nRF9151 GNSS, infrared, haptics and power key are
+  built. ES8389 (V2) and ES8390 (AIR) audio is not integrated, and the AIR's
+  cellular side is not either.
 - **The largest open debts:** the rest of the power budget and a longer soak
   run on V1; Meshtastic's position broadcast on a stock receiver.
 
@@ -49,17 +50,17 @@ simulator run, is never recorded as hardware verification.
 
 ## Targets
 
-| Target | Build | Hardware | Image (app slot 6 MiB) | Notes |
+| Target | Build | Hardware | Image (app slot 7 MiB) | Notes |
 |---|---|---|---|---|
-| **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.11 MB · 19 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. A second V1 (HI8561 TFT + LR2021) runs Aether, and its LR2021 talks to a stock T-Deck on 868 MHz both ways ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)). The QMI8658 + QMC6309 IMU variant is unchecked |
-| **T-Display-P4 V2** (`t_display_p4_v2`), not yet officially released | ✅ | ⛔ no board | 5.28 MB · 16 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
-| **T-Display-P4 AIR** (`t_display_p4_air`), not yet officially released | ✅ | ⛔ no board | 5.60 MiB · 7 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. NFC without a keyboard gate; Sub-GHz and Espectro are excluded. See Phase 8 |
+| **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.71 MB · 22 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. A second V1 (HI8561 TFT + LR2021) runs Aether, and its LR2021 talks to a stock T-Deck on 868 MHz both ways ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)). The QMI8658 + QMC6309 IMU variant is unchecked |
+| **T-Display-P4 V2** (`t_display_p4_v2`), not yet officially released | ✅ | ⛔ no board | 5.96 MB · 19 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
+| **T-Display-P4 AIR** (`t_display_p4_air`), not yet officially released | ✅ | ⛔ no board | 6.39 MB · 13 % free | C5, HI8561 TFT or RM69A10 AMOLED, LR2021, AXP517, ES8390, BHI260AP + QMC6309, onboard NFC and nRF9151. NFC without a keyboard gate; Sub-GHz, Espectro and ADS-B on the LR2021. See Phase 8 |
 | **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version in `coproc/firmware/version.txt`; pushed by the P4 at boot when its version differs |
 | **Co-processor ESP32-C5** (`coproc_c5`) | ✅ | ⛔ no board | 1.03 MB · slot 1.875 MB | Same tree, dual-band channel plan |
 
 Toolchain: **ESP-IDF 5.5.5**, **LVGL 9.6** (no deprecated API in use), LILYGO
-`lilygo_device_driver` **`b1e4cea`** with `cpp_bus_driver` `acf1ba2` (the pair
-LILYGO's own `lilygobox-espidf` pins).
+`lilygo_device_driver` **`d25dba8`** with `cpp_bus_driver` `50c072b` (the pair
+LILYGO released together for the AIR's LR2021).
 
 ---
 
@@ -73,7 +74,7 @@ LILYGO's own `lilygobox-espidf` pins).
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 at 2.4 GHz; V2's LR2021 and the AIR's LR1121 on air; IRQ servicing on V2/AIR and a soak |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 at 2.4 GHz; V2's and the AIR's LR2021 on air; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS and infrared hardware checks owed; audio and cellular integration pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD and the LR2021 path to verify; audio and Type-C OTG to integrate |
@@ -93,8 +94,8 @@ LILYGO's own `lilygobox-espidf` pins).
 | Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files |
 | Web flasher | ✅ | `npm run flasher`; several devices at once; card update files; verified P4 flash backup; V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
 | Documentation site | ✅ | `npm run docs` locally, `npm run docs:build` for GitHub Pages, with a link check |
-| Partition table | ✅ | Two 6 MiB OTA slots, 128 KB NVS, 3.8 MB LittleFS `storage`. Rollback enabled |
-| LILYGO driver | ✅ | Vendored as submodules at `b1e4cea`; local patches in `tools/patches/` ([HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-as-vendored)) |
+| Partition table | ✅ | Two 7 MiB OTA slots, 128 KB NVS, 1.8 MB LittleFS `storage` (vendor tables on the card). Rollback enabled |
+| LILYGO driver | ✅ | Vendored as submodules at `d25dba8`; local patches in `tools/patches/` ([HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-as-vendored)) |
 | Boot time (V1) | ✅ | Driver init 1.43 s, `app_main()` returns at 4.5 s (HARDWARE §0) |
 | Host unit tests | ✅ | 49 suites in `test/host/` (`test/host/run.sh`) |
 | Simulator | ✅ | Full UI on SDL; `--smoke`, `--audit-fonts`, `--audit-touch` and per-app scripted suites ([sim/README.md](../sim/README.md)) |
@@ -219,7 +220,7 @@ decoder).
 | Wi-Fi survey (`app_wifi`) | ✅ | Beacon/Probe parsing on the co-processor; four views; works with Remote ID on |
 | Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; per-network automatic rejoin; `svc_net` merges Ethernet and Wi-Fi |
 | Bluetooth beside a joined station | ✅ | On V1: 16/16 pings to the router (3–15 ms) while the BLE ear heard 23 devices |
-| Vendor tables | ✅ | Downloaded and built on the device (40,081 IEEE, 4,024 SIG entries); the repository ships none |
+| Vendor tables | ✅ | Downloaded and built on the device into `/sdcard/vendors` (40,081 IEEE, 4,024 SIG entries); the repository ships none |
 | Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, SSDP, NetBIOS names), services, ports, ping, route. On V1 every host gets a name over Ethernet and Wi-Fi within one 250 ms poll of its discovery; the device's name is the DHCP hostname on both. **Owed:** coverage and latency of the DNS-SD/NetBIOS/SSDP discovery on V1 ([NETWORK](apps/NETWORK.md)) |
 
 ---
@@ -268,8 +269,8 @@ requirements are resolved.
 | Acknowledged pages (Aether private, port 256) | ✅ simulator | Human confirmation separate from radio ACKs; independent wire/storage vectors. On-air checks owed ([MESHTASTIC §4.7](apps/MESHTASTIC.md#47-acknowledged-pages-aether-private-v1)) |
 | LoRa on V1's LR2021 (TFT model) | ✅ | 868 MHz both ways with a stock T-Deck, DMs acknowledged, the real mesh decoded on LongFast ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)). 2.4 GHz owed (no peer) |
 | LoRa on V2 (LR2021) | 🟢 built / ⛔ hardware | V1's LR2021 backend with V2's init/sleep APIs; no antenna selector |
-| LoRa on AIR (LR1121) | 🟢 built / ⛔ hardware | Own backend after LILYGO's AIR `radio.cpp`: HP PA at +22 dBm, image calibration per band, single-packet RX, internal antenna |
-| LoRa RX/TX via interrupts | ✅ V1 / 🟢 V2, AIR | One radio task woken by GPIO 5; polling fallback. On V1 (SX1262): 25/25 DMs from a stock T-Deck acknowledged, edge → packet read 1.26 ms median, ~60 SPI status reads per idle minute. V2/AIR direct line, loss counts and soak owed ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
+| LoRa on AIR (LR2021) | 🟢 built / ⛔ hardware | V1's LR2021 backend; the driver configures the chip as V2's (3.0 V TCXO, same RF-switch DIOs), IRQ on GPIO 2; no antenna selector |
+| LoRa RX/TX via interrupts | ✅ V1 / 🟢 V2, AIR | One radio task woken by the radio's line (GPIO 5 on V1/V2, GPIO 2 on the AIR); polling fallback. On V1 (SX1262): 25/25 DMs from a stock T-Deck acknowledged, edge → packet read 1.26 ms median, ~60 SPI status reads per idle minute. V2/AIR direct line, loss counts and soak owed ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
 
 **Open**
 
@@ -352,21 +353,21 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 
 | Component | State | Driver | Aether integration |
 |---|---|---|---|
-| Display | 🟢 | HI8561 TFT 540×1168 | TFT display path built |
-| Touch | 🟢 | HI8561 touch controller | Shared input path |
+| Display | 🟢 | HI8561 TFT 540×1168 or RM69A10 AMOLED 568×1232, detected | Shared panel path (both panels) built |
+| Touch | 🟢 | HI8561 touch controller or GT9895 | Shared input path |
 | Backlight | 🟢 | SY7200A PWM | TFT brightness path built |
 | Camera | 🟢 | CSI profiles for SC2336 / OV2710 / OV5645 | Shared camera path; fitted sensor, supply profile and capture unverified |
 | Camera regulator | 🟢 | SGM38121 | Driver init and camera rail controls used |
 | GPIO expander | 🟢 | XL9535 | Driver init and board control paths used |
 | microSD | 🟢 | Four-bit SDMMC; power on XL9535 IO0 | Mount/unmount built; removal/reinsertion unverified |
 | IMU | 🟢 | BHI260AP | Motion path wired; axes unverified |
-| Compass | 🟢 | QMC6310N | Magnetometer path wired; axes/calibration unverified |
+| Compass | 🟢 | QMC6309 | Magnetometer path wired; LILYGO's AIR axis row assumed for it; axes/calibration unverified |
 | Co-processor | 🟢 | ESP32-C5, SDIO and power/download controls | Dual-band C5 image; link, update and Remote ID unverified |
-| LoRa | 🟢 | LR1121 initialized and left asleep | Meshtastic backend: sub-GHz configuration, RX/TX, airtime, RX watchdog and sleep; no antenna selector |
-| LoRa IRQ servicing | 🟢 | Radio IRQ directly on P4 GPIO 5, rising | Shared with V1, verified there; the AIR's line and latency unverified ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
+| LoRa | 🟢 | LR2021 initialized and left asleep | Shared LR2021 backend: Meshtastic (sub-GHz and 2.4 GHz), ADS-B, Sub-GHz, Espectro bands; no antenna selector |
+| LoRa IRQ servicing | 🟢 | LR2021 DIO11 directly on P4 GPIO 2, rising | Shared with V1, verified there; the AIR's line and latency unverified ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
 | Battery reporting | 🟢 | AXP517 with ADC/NTC protection; 1000 mAh nominal pack | Cached SOC/SOH, current, voltage, power, cycles and pack temperature; capacity/time estimates follow LILYGO; host-tested (HARDWARE §5d) |
 | Charging policy | 🟢 | AXP517 Type-C sink, ADC/NTC protection | 4.2 V / 512 mA, 128 mA precharge, 64 mA termination; NTC protection and the 5 V input path kept. No high-voltage PD/PPS profile is declared for the AIR |
-| Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | No ES8389 playback, recording, tone or alarm path |
+| Audio codec | 🔴 | ES8390 input/output handles; initialized and left asleep | No ES8390 playback, recording, tone or alarm path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Follows the audio path |
 | Haptics | 🟢 | AW86224 with the `12k_041230_235` RAM library | Shared vibration path |
 | Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and the Flipper I²C bridge. Host command vectors and simulator gating pass |
@@ -382,10 +383,10 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 | RTC / system time | 🟢 | P4 internal RTC; no external RTC declared | Shared system clock |
 
 No keyboard expansion or onboard Ethernet is declared by this board's driver.
-Sub-GHz and Espectro are excluded; NFC uses the onboard reader independently of
-keyboard presence.
+Sub-GHz, Espectro and ADS-B run on the LR2021, as on V1's LR2021 model without
+the keyboard; NFC uses the onboard reader independently of keyboard presence.
 
-**Gate:** an AIR boots and lights the TFT; touch, card, motion and C5 link work
+**Gate:** an AIR boots and lights its panel; touch, card, motion and C5 link work
 on the board; the C5 detects Remote ID; power-key short/long presses and haptics
 work. NFC, LoRa, infrared and the nRF9151 GNSS need their on-board checks — for
 the GNSS, a capture of the modem's UART first. Battery reporting needs
@@ -495,7 +496,7 @@ keyboard gate (Phase 8).
 | LR2021 (no keyboard) | ✅ on V1 | 2.4 GHz in dBm (20 sweeps/s), 150–960 MHz panorama (5.0/s), 1.5–2.5 GHz (4.2/s), fine spans 10.5–26.4/s; Meshtastic lent and given back; 55–75 ms LVGL frames viewing, 28 ms paused (ESPECTRO §8) |
 | Wi-Fi layer | ✅ on V1 | The networks `svc_scan` holds, over the 2.4 GHz plot and in the telemetry; never by scanning |
 
-**Owed:** V2's LR2021; a Wi-Fi layer on the LR2021's dBm view; the CC1101
+**Owed:** V2's and the AIR's LR2021; a Wi-Fi layer on the LR2021's dBm view; the CC1101
 sweep's priority on hardware.
 
 ### Walkie Talkie (LR2021)
@@ -582,10 +583,10 @@ bootloader with a full USB flash. Update from the internet is not built.
 
 ## Backlog
 
-- LR2021 on V2 and the 2.4 GHz path on V1; LR1121 on the AIR.
-- LoRa IRQ servicing on V2/AIR's direct GPIO 5; packet loss in bursts and a soak (MESHTASTIC §1.1).
+- LR2021 on V2 and the AIR, and the 2.4 GHz path on V1.
+- LoRa IRQ servicing on V2's (GPIO 5) and the AIR's (GPIO 2) direct line; packet loss in bursts and a soak (MESHTASTIC §1.1).
 - AXP517 battery/charging on V2/AIR: pack/cable/full states, current, NTC protection, charge termination and V2's EX_VBAT selector; V2 fixed/PPS contracts with real chargers.
-- ES8389 audio on V2/AIR, then the volume keys and lateral panel on hardware.
+- ES8389 (V2) and ES8390 (AIR) audio, then the volume keys and lateral panel on hardware.
 - AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware.
 - V2/AIR front LED polarity, visibility, current and screen-off reminders.
 - V2 USB Ethernet topology, DHCP/DNS/traffic, Wi-Fi route fallback, Type-A power, PD charging and USB shutdown; Type-A MSC/HID and Type-C OTG.

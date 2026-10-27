@@ -8,9 +8,8 @@
  * it was asked (board.h, "the LoRa radio as a swept receiver"), and giving it
  * back recalibrates at Meshtastic's carrier and applies its configuration.
  *
- * Built only where an LR2021 can be fitted (V1's TFT SKU, V2): callers guard on
- * CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4, as board.cpp's BOARD_HAS_LR2021
- * is file-local.
+ * Every board can carry an LR2021 (V1's TFT SKU, V2, AIR); where none came up
+ * the take fails.
  */
 #pragma once
 

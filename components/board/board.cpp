@@ -74,8 +74,12 @@ static char s_missing[160];
  *
  * BOARD_IS_BASE therefore means exactly V1 and only V1 --
  * and V2 gets its own macro. Where the two revisions DO share a part (the
- * keyboard expansion, the panel choice) the site says so with a
- * BOARD_HAS_* macro below rather than with BOARD_IS_BASE.
+ * keyboard expansion) the site says so with a BOARD_HAS_* macro below rather
+ * than with BOARD_IS_BASE.
+ *
+ * ALL THREE DETECT THE SAME TWO PANELS -- an HI8561 TFT or an RM69A10 AMOLED
+ * with a GT9895 -- each in its own driver namespace, so `ScreenType` is the
+ * target's and the panel code below is shared.
  *
  * THE BACKLIGHT IS A PWM ON ALL THREE AND NOT THE SAME PART: a PT4103 on V1,
  * an SY7200A on V2 and on the AIR. Everything downstream of it is identical --
@@ -84,6 +88,7 @@ static char s_missing[160];
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
     !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 using Driver = lilygo_device_driver::TDisplayP4Driver;
+using ScreenType = lilygo_device_driver::t_display_p4::device::ScreenType;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
 #define BOARD_IS_BASE 1
 #define BOARD_IS_V2   0
@@ -94,6 +99,7 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
  * it compiled in. That is the whole trap: the type name is unchanged, so a
  * V1-shaped call site fails at the member, late and one file at a time. */
 using Driver = lilygo_device_driver::TDisplayP4Driver;
+using ScreenType = lilygo_device_driver::t_display_p4::device::ScreenType;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_V2;
 #define BOARD_IS_BASE 0
 #define BOARD_IS_V2   1
@@ -101,6 +107,7 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_V2;
 #define BOARD_BACKLIGHT(d) ((d).chip().sy7200a)
 #elif defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 using Driver = lilygo_device_driver::TDisplayP4AirDriver;
+using ScreenType = lilygo_device_driver::t_display_p4_air::device::ScreenType;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
 #define BOARD_IS_BASE 0
 #define BOARD_IS_V2   0
@@ -112,29 +119,24 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
 
 /* WHAT V2 AND THE AIR HAVE IN COMMON, AND WHY IT IS WORTH A NAME.
  *
- * The `#else` half of every BOARD_IS_BASE test below was written for the AIR,
- * and V2 now lands in it. That is right for power and audio -- V2 carries the
- * AIR's AXP517, its ES8389 codec, its SY7200A backlight, its ESP32-C5
- * co-processor -- and wrong wherever the `#else` reaches for a part only the
- * AIR has (QMC6310N, LR1121). Those are guarded with BOARD_IS_AIR. */
+ * The `#else` half of every BOARD_IS_BASE test below covers V2 and the AIR,
+ * which share power and much else -- the AXP517, the SY7200A backlight, the
+ * ESP32-C5 co-processor, the BHI260AP with a QMC6309, the LR2021. They differ
+ * in the codec (an ES8389 on V2, an ES8390 on the AIR) and in what only one of
+ * them carries; those sites test BOARD_IS_V2 or BOARD_IS_AIR. */
 #define BOARD_HAS_AXP517_PMU  (BOARD_IS_V2 || BOARD_IS_AIR)
-#define BOARD_HAS_ES8389      (BOARD_IS_V2 || BOARD_IS_AIR)
 /* The L76K GNSS is on V1 and V2 and NOT on the AIR, which is the one place the
  * three-way split does not line up as base-versus-rest. */
 #define BOARD_HAS_L76K_GNSS   (BOARD_IS_BASE || BOARD_IS_V2)
 
 /* WHAT V1 AND V2 HAVE IN COMMON. The driver shares the whole keyboard
  * expansion between the two revisions -- keyboard, backlight, LEDs, CC1101,
- * nRF24L01 and ST25R3916 -- with only the pins differing, and both detect the
- * same two panels (HI8561 TFT or RM69A10 AMOLED) from the touch controller's
- * ID. So those paths are T-Display-P4 paths, not V1 paths. */
+ * nRF24L01 and ST25R3916 -- with only the pins differing. So those paths are
+ * T-Display-P4 paths, not V1 paths. */
 #define BOARD_HAS_KBD_EXPANSION (BOARD_IS_BASE || BOARD_IS_V2)
-#define BOARD_HAS_PANEL_CHOICE  (BOARD_IS_BASE || BOARD_IS_V2)
-/* V1 supports SX1262 or LR2021; V2 shares the LR2021 Meshtastic backend; AIR
- * has its own LR1121 backend. */
-#define BOARD_HAS_LR2021        (BOARD_IS_BASE || BOARD_IS_V2)
-#define BOARD_HAS_LR1121        (BOARD_IS_AIR)
-#define BOARD_HAS_MESH_LORA     (BOARD_HAS_LR2021 || BOARD_HAS_LR1121)
+/* V1 carries an SX1262 or an LR2021; V2 and the AIR an LR2021, configured by
+ * their drivers the same way (3.0 V TCXO, the same RF-switch DIOs, IRQ on
+ * DIO11). One LR2021 backend serves all three. */
 /* All three drivers initialize the AW86224 and expose the same RAM playback
  * API; AIR's actuator does not depend on the keyboard expansion. */
 #define BOARD_HAS_AW86224       (BOARD_IS_BASE || BOARD_IS_V2 || BOARD_IS_AIR)
@@ -151,8 +153,8 @@ static bool kbd_bring_up(void);
 /* Last DAC volume written, in ES8311 register units, so playback can re-assert
  * it after a codec re-init. See board_set_volume().
  *
- * Base board only, and the guard is not tidiness: the AIR's audio path is an
- * ES8389 and none of it is written yet, so on that target this is a variable
+ * Base board only, and the guard is not tidiness: the V2 (ES8389) and AIR
+ * (ES8390) audio paths are not written yet, so on that target this is a variable
  * nothing reads -- which the compiler says out loud, and a warning nobody can
  * fix is a warning everybody learns to scroll past. */
 #if BOARD_IS_BASE
@@ -291,33 +293,23 @@ extern "C" esp_err_t board_init(void)
         ESP_LOGW(TAG, "microSD not mounted (card absent or InitSdmmc failed)");
     }
 
-    /* The board answered this the moment it booted, so stop logging `panel=0`:
-     * the driver detects the screen and board_set_brightness already dispatches
-     * on it. A real mic-presence probe still lands in Phase 1 (it gates the
-     * Recorder). */
-#if BOARD_HAS_PANEL_CHOICE
-    s_info.panel = (d.screen_type() ==
-                    lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561)
-                       ? BOARD_PANEL_TFT
-                       : BOARD_PANEL_AMOLED;
-#else
-    /* THE AIR IS A TFT, and this said AMOLED. Its panel is an HI8561 at
-     * 540x1168 with an SY7200A driving an LED string behind it -- the same
-     * class as the base board's TFT option, which is exactly what the line
-     * above tests for. Calling it an AMOLED would have sent every brightness
-     * change down the DCS path, which on this panel asks it to dim a backlight
-     * it does not drive. The dimensions come from the driver either way. */
-    s_info.panel = BOARD_PANEL_TFT;
-#endif
+    /* The driver detects the panel at boot; board_set_brightness dispatches
+     * on the same answer. */
+    s_info.panel = d.screen_type() == ScreenType::kHi8561 ? BOARD_PANEL_TFT
+                                                          : BOARD_PANEL_AMOLED;
     /* THE MICROPHONE IS THE CODEC'S ADC: board_record_start() below drives that
      * same codec into kCapture. There is no separate part to probe -- if the
      * codec came up, the capture path is there. */
 #if BOARD_IS_BASE
     s_info.has_mic = d.IsEs8311Ready();
 #else
-    /* A DIFFERENT CODEC, and the same argument: the AIR's is an ES8389. If it
-     * came up, its ADC is the microphone. */
+    /* A DIFFERENT CODEC, and the same argument: an ES8389 on V2, an ES8390 on
+     * the AIR. If it came up, its ADC is the microphone. */
+#if BOARD_IS_AIR
+    s_info.has_mic = d.IsEs8390Ready();
+#else
     s_info.has_mic = d.IsEs8389Ready();
+#endif
 #endif
 #if BOARD_HAS_KBD_EXPANSION
     /* AND SOMEBODY HAS TO ASK FOR IT. This read IsTca8418Ready() without ever
@@ -368,10 +360,9 @@ extern "C" esp_err_t board_init(void)
 #elif BOARD_IS_V2
         /* V2, WHICH IS NEITHER OF THE OTHER TWO.
          *
-         * It shares the AIR's power and audio -- AXP517, ES8389, SY7200A -- and
-         * V1's GNSS, panel choice and keyboard expansion, and has a radio
-         * neither of them has (an LR2021 where V1 carries an SX1262 and the AIR
-         * an LR1121). Its motion sensing is the AIR's BHI260AP with a QMC6309
+         * It shares the AIR's power -- AXP517, SY7200A -- and V1's GNSS and
+         * keyboard expansion, carries an ES8389 codec, and the LR2021 it
+         * shares with the AIR (V1 carries an SX1262 or an LR2021). Its motion sensing is the AIR's BHI260AP with a QMC6309
          * magnetometer beside it.
          *
          * NOT LISTED, because the board does not have them: no fuel gauge (the
@@ -393,33 +384,28 @@ extern "C" esp_err_t board_init(void)
         {"compass",   &Driver::IsQmc6309Ready,          false},
         {"radio",     &Driver::IsLr2021Ready,           false},
 #else
-        /* A DIFFERENT BOARD, NOT A SUBSET OF THIS ONE. Almost nothing here is
-         * the same part: the AIR's power is an AXP517 rather than a BQ27220
-         * gauge, its screen and touch are one HI8561 pair rather than an AMOLED
-         * and a GT9895, its motion is a BHI260AP with a separate QMC6310N
-         * magnetometer rather than one ICM-20948, its codec is an ES8389 and
-         * its radio an LR1121. Writing this list out is the honest expression
-         * of that -- the alternative, a shared list with per-part guards, would
-         * have been a longer way of saying the same thing less clearly.
+        /* THE AIR. Close to V2 -- AXP517, SY7200A, BHI260AP + QMC6309, LR2021,
+         * the same two panels -- with an ES8390 codec, no L76K and no keyboard
+         * expansion. Writing the list out keeps each board's parts readable in
+         * one place.
          *
-         * NOT LISTED, deliberately: the NRF9151 modem and the ST25R3916 NFC
-         * front end. Nothing in this OS drives either yet, and a red fault row
-         * for a part the firmware never asked for is noise rather than news.
-         * They go in when something uses them.
+         * NOT LISTED: the NRF9151, identified on first use and reported by
+         * board_degraded() (see board_gps_start), and the ST25R3916, whose
+         * failure board_init() logs when it brings the reader up.
          *
          * NOT VERIFIED ON HARDWARE. There is no AIR board here; this is what
          * the driver's own API says the parts are. The first boot on a real one
          * is what turns this from plausible into known. */
         {"touch",     &Driver::IsTouchReady,            false},
-        {"backlight", &Driver::IsScreenBacklightReady,  false},
+        {"backlight", &Driver::IsScreenBacklightReady,  true},
         {"PMU",       &Driver::IsAxp517Ready,           false},
         {"expander",  &Driver::IsXl9535Ready,           false},
         {"regulator", &Driver::IsSgm38121Ready,         false},
         {"haptics",   &Driver::IsAw86224Ready,          false},
-        {"codec",     &Driver::IsEs8389Ready,           false},
+        {"codec",     &Driver::IsEs8390Ready,           false},
         {"IMU",       &Driver::IsBhi260apReady,         false},
-        {"compass",   &Driver::IsQmc6310nReady,         false},
-        {"radio",     &Driver::IsLr1121Ready,           false},
+        {"compass",   &Driver::IsQmc6309Ready,          false},
+        {"radio",     &Driver::IsLr2021Ready,           false},
 #endif
     };
     s_missing[0] = '\0';
@@ -483,16 +469,13 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
      * behind a blank panel. */
     if (s_stream_down || s_screen_dark) return ESP_ERR_INVALID_STATE;
 
-#if BOARD_HAS_PANEL_CHOICE
-    if (d.screen_type() !=
-        lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561) {
+    if (d.screen_type() != ScreenType::kHi8561) {
         /* AMOLED: the panel IS the light source, so the DCS brightness command
          * is the right and only control. */
         const uint8_t level = static_cast<uint8_t>((int)percent * 255 / 100);
         if (d.chip().rm69a10) { d.chip().rm69a10->SetBrightness(level); return ESP_OK; }
         return ESP_ERR_INVALID_STATE;
     }
-#endif
 
     /* TFT: THE PANEL COMMAND IS THE WRONG KNOB.
      *
@@ -1245,15 +1228,12 @@ extern "C" int board_battery_percent(void)
     return -1;
 }
 
-/* ---- Display / input primitives (base board: HI8561 or RM69A10 panel) ---- */
+/* ---- Display / input primitives (HI8561 or RM69A10 panel) ---- */
 
-#if BOARD_HAS_PANEL_CHOICE
 static inline bool panel_is_hi8561(Driver &d)
 {
-    return d.screen_type() ==
-           lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561;
+    return d.screen_type() == ScreenType::kHi8561;
 }
-#endif
 
 /* The touch read, against cpp_bus_driver's touch API.
  *
@@ -1398,11 +1378,9 @@ extern "C" int board_touch_read_multi(board_touch_point_t *pts, int max)
 {
     if (pts == nullptr || max <= 0) return 0;
     auto &d = Driver::GetInstance();
-#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
         return read_touch_points(d.chip().gt9895.get(), pts, max);
     }
-#endif
     return read_touch_points(d.chip().hi8561_touch.get(), pts, max);
 }
 
@@ -1446,12 +1424,10 @@ static bool screen_flush(Driver &d, int x1, int y1, int x2, int y2, const void *
                  x1, y1, x2, y2, s_info.screen_w, s_info.screen_h);
         return false;
     }
-#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
         return d.chip().rm69a10 &&
                d.chip().rm69a10->SendColorStreamCoordinate(x1, y1, x2, y2, px);
     }
-#endif
     return d.chip().hi8561 &&
            d.chip().hi8561->SendColorStreamCoordinate(x1, y1, x2, y2, px);
 }
@@ -1459,7 +1435,6 @@ static bool screen_flush(Driver &d, int x1, int y1, int x2, int y2, const void *
 extern "C" void board_backlight_on(void)
 {
     auto &d = Driver::GetInstance();
-#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
         if (d.chip().rm69a10) {
             for (int b = 0; b < 255; b += 5) {
@@ -1469,7 +1444,6 @@ extern "C" void board_backlight_on(void)
         }
         return;
     }
-#endif
     if (BOARD_BACKLIGHT(d)) {
         /* cpp_bus_driver's LEDC wrapper takes duty as a value/scale ratio, and
          * the fade says whether it blocks. kNoWait, because this runs on the UI task during
@@ -1486,11 +1460,9 @@ extern "C" void board_backlight_on(void)
 extern "C" bool board_touch_read(int *x, int *y)
 {
     auto &d = Driver::GetInstance();
-#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
         return read_touch_point(d.chip().gt9895.get(), x, y);
     }
-#endif
     return read_touch_point(d.chip().hi8561_touch.get(), x, y);
 }
 
@@ -1553,12 +1525,7 @@ extern "C" bool board_display_set_flush_done_cb(void (*cb)(void *ctx), void *ctx
 
 static bool stream_teardown_supported(Driver &d)
 {
-#if BOARD_HAS_PANEL_CHOICE
     return !panel_is_hi8561(d);
-#else
-    (void)d;
-    return false;
-#endif
 }
 
 static void stream_stop(Driver &d)
@@ -1612,12 +1579,7 @@ extern "C" bool board_display_resume(void)
 
 static bool panel_is_tft(Driver &d)
 {
-#if BOARD_HAS_PANEL_CHOICE
     return panel_is_hi8561(d);
-#else
-    (void)d;
-    return true;   /* the AIR's only panel is an HI8561 */
-#endif
 }
 
 extern "C" void board_screen_off(bool off)
@@ -1684,7 +1646,7 @@ extern "C" void board_screen_off(bool off)
  *   V1  ICM-20948 (its AK09916)   mag ( x, -y, -z)
  *   V1  QMI8658 + QMC6309         mag ( x,  y,  z)
  *   V2  BHI260AP + QMC6309        mag (-y, -x,  z)   see below
- *   AIR BHI260AP + QMC6310N       mag ( x,  y, -z)   see below
+ *   AIR BHI260AP + QMC6309        mag ( x,  y, -z)   see below
  *
  * On the two BHI260AP boards LILYGO also mirror the accelerometer's Z and
  * compensate with the gyro's sign and the yaw's. A mirrored frame is
@@ -1698,7 +1660,9 @@ extern "C" void board_screen_off(bool off)
  * exactly the bearings measured against a phone. The MPU-9250's swap,
  * (y, x, -z), is wrong for this part, and a 90 degree "case offset" would only
  * hide it while the device lies flat. The other three rows are LILYGO's and
- * unmeasured here.
+ * unmeasured here. LILYGO's AIR row is for the QMC6310N its reference firmware
+ * still drives; the board's driver now carries a QMC6309 in the same place,
+ * and that the row holds for it is an assumption until an AIR is measured.
  *
  * ONE LOCK. The reader is svc_motion's task; board_imu_sleep() comes from the
  * UI task when the screen goes off. The BHI260AP's FIFO in particular cannot
@@ -1846,19 +1810,16 @@ static bool motion_read_locked(board_motion_t *m)
     mag_store(m, s.magnetometer_data_ready && !s.magnetometer_overflow,
               s.magnetic_field_ut.x, -s.magnetic_field_ut.y, -s.magnetic_field_ut.z);
     return true;
-#elif BOARD_IS_V2
+#else   /* V2 and AIR: BHI260AP + QMC6309 */
     auto &d = Driver::GetInstance();
     if (!d.IsQmc6309Ready() || !bhi_read(d, m)) return false;
     float f[3];
     const bool fresh = qmc_read(d.chip().qmc6309.get(), f);
+#if BOARD_IS_V2
     mag_store(m, fresh, -f[1], -f[0], f[2]);
-    return true;
-#else   /* AIR */
-    auto &d = Driver::GetInstance();
-    if (!d.IsQmc6310nReady() || !bhi_read(d, m)) return false;
-    float f[3];
-    const bool fresh = qmc_read(d.chip().qmc6310n.get(), f);
+#else
     mag_store(m, fresh, f[0], f[1], -f[2]);
+#endif
     return true;
 #endif
 }
@@ -1879,7 +1840,7 @@ extern "C" bool board_audio_ready(void)
 #if BOARD_IS_BASE
     return Driver::GetInstance().chip().es8311 != nullptr;
 #else
-    return false;  /* V2 and AIR: ES8389, not integrated yet (ROADMAP phases 8, 9) */
+    return false;  /* V2 (ES8389) and AIR (ES8390): not integrated yet (ROADMAP) */
 #endif
 }
 
@@ -2921,7 +2882,7 @@ extern "C" bool board_lora_set_antenna(board_lora_ant_t which)
 #else
     /* LILYGO's V2 and AIR radio providers advertise no external-antenna
      * selector (the AIR's says supports_external_antenna = false). The radio's
-     * own RF-switch DIOs are set by InitLr2021() / InitLr1121(). */
+     * own RF-switch DIOs are set by InitLr2021(). */
     return which == BOARD_ANT_INTERNAL;
 #endif
 }
@@ -3789,7 +3750,6 @@ extern "C" bool board_coproc_power(bool on)
 #endif
 }
 
-#if BOARD_HAS_MESH_LORA
 /* ONE TASK AT A TIME ON THE RADIO.
  *
  * mesh_rx polls the chip every 50 ms while the mesh task transmits, and
@@ -3836,26 +3796,21 @@ static void lora_state_unlock(void) { xSemaphoreGive(lora_mutex()); }
 
 /* Caller holds both locks. The driver owns each board's reset/power wiring;
  * only the operating-mode API differs: V1 names the role, V2 and AIR name the
- * chip, because their radio is soldered (lilygo_device_driver#3). */
+ * chip, because their radio is soldered. */
 static bool lora_mode_locked(bool sleep)
 {
     auto &d = Driver::GetInstance();
 #if BOARD_IS_BASE
     using Mode = Driver::RadioOperatingMode;
     return d.SetRadioOperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
-#elif BOARD_IS_V2
+#else
     using Mode = Driver::Lr2021OperatingMode;
     return d.SetLr2021OperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
-#else
-    using Mode = Driver::Lr1121OperatingMode;
-    return d.SetLr1121OperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
 #endif
 }
-#endif
 
 extern "C" bool board_lora_sleep(bool sleep)
 {
-#if BOARD_HAS_MESH_LORA
     /* Lent: remembered, and applied when the radio comes back. */
     const bool bus = lora_lock_unless_lent();
     const bool ok = bus ? lora_mode_locked(sleep) : true;
@@ -3866,15 +3821,10 @@ extern "C" bool board_lora_sleep(bool sleep)
     if (sleep) s_lora_tx_active = false;
     if (bus) lora_unlock(); else lora_state_unlock();
     return ok;
-#else
-    (void)sleep;
-    return false;
-#endif
 }
 
 /* --- LoRa, for Meshtastic (M2) -------------------------------------------- */
 
-#if BOARD_HAS_MESH_LORA
 static board_lora_kind_t s_lora_kind = BOARD_LORA_NONE;
 static board_lora_cfg_t  s_lora_cfg;
 static bool              s_lora_cfg_valid;
@@ -3926,7 +3876,6 @@ static uint8_t ldro_of(uint8_t sf, uint32_t bw_hz)
     return symbol_us > 16000u ? 1u : 0u;
 }
 
-#if BOARD_HAS_LR2021
 /* --- The LR2021 backend ---------------------------------------------------
  *
  * THE SAME BOARD, A DIFFERENT MODULE. The TFT + LR2021 SKU (H753-01-B) is the
@@ -4100,150 +4049,26 @@ static bool lr_status(usp_cpp_bus_driver::Lr20xx &r, lr20xx_system_irq_mask_t &i
     mode = s2.chip_mode;
     return true;
 }
-#endif /* BOARD_HAS_LR2021 */
 
-#if BOARD_HAS_LR1121
-/* --- The LR1121 backend (AIR) ---------------------------------------------
- *
- * A different chip from the LR2021, one digit apart in the name: LR11xx
- * commands, a 256-byte RX buffer instead of a FIFO, image calibration by band.
- * Mirrors LILYGO's lilygobox-espidf hal/device/t_display_p4_air/radio.cpp, and
- * the driver's InitLr1121() owns the board: 1.6 V TCXO, the RF-switch DIO table,
- * power through the XL9535, and the chip left in warm sleep.
- *
- * From that reference: the high-power PA on VBAT with duty cycle 4 and HP
- * select 7 below 1 GHz (Semtech's +22 dBm setting, and what InitLr1121() itself
- * configures), image calibration for the band the carrier is in, single-packet
- * receive re-armed after every event, TX by buffer + SetTx. Internal antenna
- * only -- the reference declares no external one. Sub-GHz only, like the
- * LR2021 path: Meshtastic does not use the LR1121's 2.4 GHz side. */
-static lr11xx_radio_lora_bw_t l11_bw_of(uint32_t hz)
-{
-    switch (hz) {
-    case 500000: return LR11XX_RADIO_LORA_BW_500;
-    case 250000: return LR11XX_RADIO_LORA_BW_250;
-    case 125000: return LR11XX_RADIO_LORA_BW_125;
-    case  62500: return LR11XX_RADIO_LORA_BW_62;
-    case  41700: return LR11XX_RADIO_LORA_BW_41;
-    case  31250: return LR11XX_RADIO_LORA_BW_31;
-    default:     return LR11XX_RADIO_LORA_BW_125;
-    }
-}
-
-static lr11xx_radio_lora_cr_t l11_cr_of(uint8_t cr)
-{
-    switch (cr) {
-    case 5:  return LR11XX_RADIO_LORA_CR_4_5;
-    case 6:  return LR11XX_RADIO_LORA_CR_4_6;
-    case 7:  return LR11XX_RADIO_LORA_CR_4_7;
-    case 8:  return LR11XX_RADIO_LORA_CR_4_8;
-    default: return LR11XX_RADIO_LORA_CR_4_5;
-    }
-}
-
-static lr11xx_radio_mod_params_lora_t l11_mod_of(const board_lora_cfg_t *cfg)
-{
-    lr11xx_radio_mod_params_lora_t mod = {};
-    mod.sf   = (lr11xx_radio_lora_sf_t)sf_of(cfg->spread_factor);  /* same numbering */
-    mod.bw   = l11_bw_of(cfg->bandwidth_hz);
-    mod.cr   = l11_cr_of(cfg->coding_rate);
-    mod.ldro = ldro_of(cfg->spread_factor, cfg->bandwidth_hz);
-    return mod;
-}
-
-static lr11xx_radio_pkt_params_lora_t l11_pkt_of(const board_lora_cfg_t *cfg, uint8_t len)
-{
-    lr11xx_radio_pkt_params_lora_t pkt = {};
-    pkt.preamble_len_in_symb = cfg->preamble_len;
-    pkt.header_type = LR11XX_RADIO_LORA_PKT_EXPLICIT;
-    pkt.pld_len_in_bytes = len;
-    pkt.crc = LR11XX_RADIO_LORA_CRC_ON;
-    pkt.iq = LR11XX_RADIO_LORA_IQ_STANDARD;
-    return pkt;
-}
-
-static constexpr lr11xx_system_irq_mask_t L11_IRQS =
-    LR11XX_SYSTEM_IRQ_TX_DONE | LR11XX_SYSTEM_IRQ_RX_DONE |
-    LR11XX_SYSTEM_IRQ_HEADER_ERROR | LR11XX_SYSTEM_IRQ_CRC_ERROR |
-    LR11XX_SYSTEM_IRQ_TIMEOUT;
-
-/* IMAGE CALIBRATION IS A BAND, and InitLr1121() leaves the chip calibrated for
- * whatever its default is -- the same trap as the SX1262's 902-928 default on
- * 869 MHz. The reference's standard bands, else a +-10 MHz window; redone only
- * when the carrier leaves the band last calibrated. Warm sleep keeps it. */
-static uint16_t s_l11_img_min_mhz, s_l11_img_max_mhz;
-
-static bool l11_calibrate_image(usp_cpp_bus_driver::Lr11xx &r, uint32_t freq_hz)
-{
-    static const uint16_t BANDS[][2] = {
-        {430, 440}, {470, 510}, {779, 787}, {863, 870}, {902, 928},
-    };
-    if (freq_hz < 150000000u || freq_hz > 960000000u) return false;
-    if (s_l11_img_max_mhz && freq_hz >= s_l11_img_min_mhz * 1000000u &&
-        freq_hz <= s_l11_img_max_mhz * 1000000u) return true;
-    const uint16_t mhz = (uint16_t)(freq_hz / 1000000u);
-    uint16_t lo = mhz > 160 ? (uint16_t)(mhz - 10) : 150;
-    uint16_t hi = mhz + 10 > 960 ? 960 : (uint16_t)(mhz + 10);
-    for (const auto &b : BANDS) {
-        if (freq_hz >= b[0] * 1000000u && freq_hz <= b[1] * 1000000u) {
-            lo = b[0]; hi = b[1];
-            break;
-        }
-    }
-    if (r.Invoke(lr11xx_system_calibrate_image_in_mhz, lo, hi) != LR11XX_STATUS_OK) return false;
-    s_l11_img_min_mhz = lo;
-    s_l11_img_max_mhz = hi;
-    return true;
-}
-
-/* Single-packet receive: after a packet the chip falls back to standby (the
- * driver sets STDBY_RC as fallback), so every handled event ends here. */
-static bool l11_start_receive(usp_cpp_bus_driver::Lr11xx &r)
-{
-    const lr11xx_radio_pkt_params_lora_t pkt = l11_pkt_of(&s_lora_cfg, 255);
-    return r.Invoke(lr11xx_radio_set_lora_pkt_params, &pkt) == LR11XX_STATUS_OK &&
-           r.StartReceive(0);
-}
-
-/* Pending IRQs and chip mode in one status read, as on the LR2021. */
-static bool l11_status(usp_cpp_bus_driver::Lr11xx &r, lr11xx_system_irq_mask_t &irq,
-                       lr11xx_system_chip_modes_t &mode)
-{
-    lr11xx_system_stat1_t s1 = {};
-    lr11xx_system_stat2_t s2 = {};
-    irq = LR11XX_SYSTEM_IRQ_NONE;
-    if (r.Invoke(lr11xx_system_get_status, &s1, &s2, &irq) != LR11XX_STATUS_OK) return false;
-    mode = s2.chip_mode;
-    return true;
-}
-#endif /* BOARD_HAS_LR1121 */
-#endif
 
 extern "C" board_lora_kind_t board_lora_kind(void)
 {
-#if BOARD_HAS_MESH_LORA
     return s_lora_kind;
-#else
-    return BOARD_LORA_NONE;
-#endif
 }
 
 extern "C" bool board_lora_supports_region(uint8_t region_code)
 {
-#if BOARD_HAS_MESH_LORA
     if (s_lora_kind == BOARD_LORA_NONE) return false;
     if (region_code == 13) { /* LORA_24 */
-#if BOARD_IS_BASE || BOARD_IS_V2
         /* EITHER ANTENNA ON V1. LILYGO (T-Display-P4 issue #33): the LR2021's
          * one RF port feeds the same internal/MMCX switch for sub-GHz and
          * 2.4 GHz, and the limit that protects the chip is 5 dBm at 2.4 GHz,
          * which lr_power_of() applies by frequency whatever the antenna. The
          * internal antenna is the one fitted for the SKU's sub-GHz band, so it
-         * may be badly matched there -- a range question, not a safety one. */
+         * may be badly matched there -- a range question, not a safety one.
+         * V2 and the AIR route the 2.4 GHz side through the driver's HF
+         * RF-switch DIOs. */
         return s_lora_kind == BOARD_LORA_LR2021;
-#else
-        return false;
-#endif
     }
     if (region_code == 2) { /* EU_433 */
         return s_lora_kind == BOARD_LORA_SX1262 || s_lora_kind == BOARD_LORA_LR2021;
@@ -4252,12 +4077,8 @@ extern "C" bool board_lora_supports_region(uint8_t region_code)
         return s_lora_kind == BOARD_LORA_SX1262 || s_lora_kind == BOARD_LORA_LR2021;
     }
     if (region_code == 3 || region_code == 32) { /* EU_868 / EU_N_868 */
-        return s_lora_kind == BOARD_LORA_SX1262 || s_lora_kind == BOARD_LORA_LR1121 ||
-               s_lora_kind == BOARD_LORA_LR2021;
+        return s_lora_kind == BOARD_LORA_SX1262 || s_lora_kind == BOARD_LORA_LR2021;
     }
-#else
-    (void)region_code;
-#endif
     return false;
 }
 
@@ -4268,46 +4089,34 @@ extern "C" bool board_lora_prepare_region(uint8_t region_code)
 
 extern "C" bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwidth_hz)
 {
-#if BOARD_HAS_MESH_LORA
     if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) return false;
     if (freq_hz >= 2400000000u) {
-#if BOARD_IS_BASE || BOARD_IS_V2
         const uint64_t low = (uint64_t)freq_hz - bandwidth_hz / 2u;
         const uint64_t high = (uint64_t)freq_hz + (bandwidth_hz - bandwidth_hz / 2u);
         return s_lora_kind == BOARD_LORA_LR2021 &&
                low >= 2400000000u && high <= 2483500000u;
-#else
-        return false;
-#endif
     }
     if (freq_hz >= 430000000u && freq_hz <= 440000000u) {
         return s_lora_kind == BOARD_LORA_LR2021 || s_lora_kind == BOARD_LORA_SX1262;
     }
     if (freq_hz >= 863000000u && freq_hz <= 870000000u) {
-        return s_lora_kind == BOARD_LORA_LR2021 || s_lora_kind == BOARD_LORA_LR1121 ||
-               s_lora_kind == BOARD_LORA_SX1262;
+        return s_lora_kind == BOARD_LORA_LR2021 || s_lora_kind == BOARD_LORA_SX1262;
     }
-#else
-    (void)freq_hz; (void)bandwidth_hz;
-#endif
     return false;
 }
 
 extern "C" bool board_lora_supports_bandwidth(uint32_t freq_hz, uint32_t bandwidth_hz)
 {
-#if BOARD_HAS_MESH_LORA
     if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) return false;
     if (freq_hz >= 2400000000u) {
         return s_lora_kind == BOARD_LORA_LR2021 &&
                (bandwidth_hz == 406250u || bandwidth_hz == 812500u);
     }
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) {
         return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
                bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
                bandwidth_hz == 250000u || bandwidth_hz == 500000u;
     }
-#endif
 #if BOARD_IS_BASE
     if (s_lora_kind == BOARD_LORA_SX1262) {
         return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
@@ -4315,23 +4124,11 @@ extern "C" bool board_lora_supports_bandwidth(uint32_t freq_hz, uint32_t bandwid
                bandwidth_hz == 250000u || bandwidth_hz == 500000u;
     }
 #endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) {
-        return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
-               bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
-               bandwidth_hz == 250000u || bandwidth_hz == 500000u ||
-               bandwidth_hz == 406250u || bandwidth_hz == 812500u;
-    }
-#endif
-#else
-    (void)freq_hz; (void)bandwidth_hz;
-#endif
     return false;
 }
 
 extern "C" board_lora_kind_t board_lora_start(void)
 {
-#if BOARD_HAS_MESH_LORA
     lora_lock();
     if (s_lora_kind != BOARD_LORA_NONE) {
         const board_lora_kind_t kind = s_lora_kind;
@@ -4355,32 +4152,22 @@ extern "C" board_lora_kind_t board_lora_start(void)
     } else {
         s_lora_kind = BOARD_LORA_NONE;
     }
-#elif BOARD_IS_V2
-    s_lora_kind = d.InitLr2021() && d.IsLr2021Ready()
-                ? BOARD_LORA_LR2021 : BOARD_LORA_NONE;
 #else
-    s_lora_kind = d.InitLr1121() && d.IsLr1121Ready() && d.chip().lr1121
-                ? BOARD_LORA_LR1121 : BOARD_LORA_NONE;
+    s_lora_kind = d.InitLr2021() && d.IsLr2021Ready() && d.chip().lr2021
+                ? BOARD_LORA_LR2021 : BOARD_LORA_NONE;
 #endif
     /* Every board driver leaves a newly initialized radio asleep. */
     s_lora_asleep = true;
     ESP_LOGI(TAG, "LoRa: %s", s_lora_kind == BOARD_LORA_SX1262 ? "SX1262"
                             : s_lora_kind == BOARD_LORA_LR2021 ? "LR2021"
-#if BOARD_HAS_LR1121
-                            : s_lora_kind == BOARD_LORA_LR1121 ? "LR1121"
-#endif
                                                                : "none");
     const board_lora_kind_t kind = s_lora_kind;
     lora_unlock();
     return kind;
-#else
-    return BOARD_LORA_NONE;
-#endif
 }
 
 extern "C" void board_lora_stop(void)
 {
-#if BOARD_HAS_MESH_LORA
     const bool bus = lora_lock_unless_lent();
     /* Whichever chip came up: for the SX1262 this is its SetSleep(), for the
      * LR2021 its SetSleep() with RAM retention. */
@@ -4390,16 +4177,12 @@ extern "C" void board_lora_stop(void)
     s_lora_tx_active = false;
     s_lora_cfg_valid = false;
     if (bus) lora_unlock(); else lora_state_unlock();
-#endif
 }
 
-#if BOARD_HAS_MESH_LORA
 static bool lora_configure_locked(const board_lora_cfg_t *cfg);
-#endif
 
 extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
 {
-#if BOARD_HAS_MESH_LORA
     if (!cfg || s_lora_kind == BOARD_LORA_NONE ||
         !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz)) return false;
     if (!lora_lock_unless_lent()) {
@@ -4414,14 +4197,8 @@ extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
     const bool ok = lora_configure_locked(cfg);
     lora_unlock();
     return ok;
-#else
-    (void)cfg;
-    return false;
-#endif
 }
 
-#if BOARD_HAS_MESH_LORA
-#if BOARD_HAS_LR2021
 static bool lr_configure_locked(const board_lora_cfg_t *cfg)
 {
     auto &d = Driver::GetInstance();
@@ -4461,57 +4238,13 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
     return lr_start_receive(r);
 }
 
-#endif /* BOARD_HAS_LR2021 */
 
-#if BOARD_HAS_LR1121
-static bool l11_configure_locked(const board_lora_cfg_t *cfg)
-{
-    auto &d = Driver::GetInstance();
-    /* Standby first: InitLr1121() ends in warm sleep, and this is the wake. */
-    if (!d.chip().lr1121 || !lora_mode_locked(false)) return false;
-    auto &r = *d.chip().lr1121;
-
-    usp_cpp_bus_driver::Lr11xx::LoraConfig lc;
-    lc.frequency_hz = cfg->freq_hz;
-    lc.modulation = l11_mod_of(cfg);
-    lc.packet = l11_pkt_of(cfg, 255);
-    lc.sync_word = cfg->sync_word;          /* one byte, 0x2B for Meshtastic */
-    lc.rx_boosted = cfg->boosted_rx;
-    lc.pa.pa_sel = LR11XX_RADIO_PA_SEL_HP;
-    lc.pa.pa_reg_supply = LR11XX_RADIO_PA_REG_SUPPLY_VBAT;
-    lc.pa.pa_duty_cycle = 0x04;
-    lc.pa.pa_hp_sel = 0x07;
-    /* The PA is the ceiling, not the request; -9 is the reference's floor. */
-    int8_t dbm = cfg->tx_power_dbm > board_lora_max_power_dbm()
-               ? board_lora_max_power_dbm() : cfg->tx_power_dbm;
-    lc.output_power_dbm = dbm < -9 ? -9 : dbm;
-    lc.ramp_time = LR11XX_RADIO_RAMP_48_US;
-
-    if (!l11_calibrate_image(r, cfg->freq_hz) || !r.Configure(lc) ||
-        r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK) != LR11XX_STATUS_OK ||
-        r.Invoke(lr11xx_system_set_dio_irq_params, L11_IRQS, LR11XX_SYSTEM_IRQ_NONE) != LR11XX_STATUS_OK) {
-        ESP_LOGE(TAG, "LoRa (LR1121): configure failed (%lu Hz, BW %lu, SF%u, CR4/%u)",
-                 (unsigned long)cfg->freq_hz, (unsigned long)cfg->bandwidth_hz,
-                 cfg->spread_factor, cfg->coding_rate);
-        return false;
-    }
-    s_lora_cfg = *cfg;
-    s_lora_cfg_valid = true;
-    s_lora_asleep = false;
-    return l11_start_receive(r);
-}
-#endif /* BOARD_HAS_LR1121 */
 
 static bool lora_configure_locked(const board_lora_cfg_t *cfg)
 {
     /* Reconfiguring restarts receive, which ends any transmit in flight. */
     s_lora_tx_active = false;
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) return lr_configure_locked(cfg);
-#endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) return l11_configure_locked(cfg);
-#endif
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().sx1262) return false;
@@ -4564,13 +4297,9 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
     return false;
 #endif
 }
-#endif
 
-#if BOARD_HAS_MESH_LORA
 static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info);
-#endif
 
-#if BOARD_HAS_MESH_LORA
 static uint32_t s_lora_rearms;
 static int64_t  s_lora_mode_checked_us;
 
@@ -4598,7 +4327,6 @@ static void lora_rx_watchdog_locked(usp_cpp_bus_driver::Sx126x &r)
 }
 #endif
 
-#if BOARD_HAS_LR2021
 /* The same watchdog, the LR2021's way. Single-packet receive means the chip
  * legitimately leaves RX after every packet -- but only with RX_DONE pending,
  * and the caller has just seen no IRQ in the same status read that gave this
@@ -4662,76 +4390,11 @@ static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *
     return out;
 }
 
-#endif /* BOARD_HAS_LR2021 */
 
-#if BOARD_HAS_LR1121
-/* The watchdog once more: out of RX with nothing pending is a lost command. */
-static void l11_rx_watchdog_locked(usp_cpp_bus_driver::Lr11xx &r, lr11xx_system_chip_modes_t mode)
-{
-    const int64_t now = esp_timer_get_time();
-    if (now - s_lora_mode_checked_us < 1000000) return;
-    s_lora_mode_checked_us = now;
-    if (mode == LR11XX_SYSTEM_CHIP_MODE_RX) return;
-    s_lora_rearms++;
-    const bool ok = l11_start_receive(r);
-    ESP_LOGW(TAG, "LoRa (LR1121): radio found in mode %d, not receiving; re-armed (%s, %lu so far)",
-             (int)mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
-}
-
-static size_t l11_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
-{
-    auto &d = Driver::GetInstance();
-    if (!d.chip().lr1121 || s_lora_asleep || !s_lora_cfg_valid) return 0;
-    auto &r = *d.chip().lr1121;
-
-    lr11xx_system_irq_mask_t irq = LR11XX_SYSTEM_IRQ_NONE;
-    lr11xx_system_chip_modes_t mode = LR11XX_SYSTEM_CHIP_MODE_RX;
-    if (!l11_status(r, irq, mode)) return 0;
-    irq &= L11_IRQS;
-    if (irq == LR11XX_SYSTEM_IRQ_NONE) {
-        l11_rx_watchdog_locked(r, mode);
-        return 0;
-    }
-
-    const bool failed = irq & (LR11XX_SYSTEM_IRQ_HEADER_ERROR | LR11XX_SYSTEM_IRQ_CRC_ERROR);
-    size_t out = 0;
-    lr11xx_radio_rx_buffer_status_t bs = {};
-    const bool have_len = (irq & LR11XX_SYSTEM_IRQ_RX_DONE) &&
-        r.Invoke(lr11xx_radio_get_rx_buffer_status, &bs) == LR11XX_STATUS_OK;
-    if (have_len && !failed) {
-        const size_t n = bs.pld_len_in_bytes;
-        usp_cpp_bus_driver::Lr11xx::PacketMetrics m;
-        if (n > 0 && n <= cap && r.ReadBuffer(bs.buffer_start_pointer, buf, n)) {
-            out = n;
-            if (info) {
-                info->activity_len = (uint8_t)n;
-                /* Quarters, like the SX1262 path: the wrapper keeps the raw
-                 * half-dB RSSI and quarter-dB SNR the chip reports. */
-                if (r.ReadLoraPacketMetrics(&m)) {
-                    info->rssi_dbm = m.rssi_quarter_dbm / 4;
-                    info->snr_db = (float)m.snr_quarter_db / 4.0f;
-                    info->signal_rssi_dbm = m.signal_rssi_quarter_dbm / 4;
-                }
-            }
-        }
-    } else if (info && (failed || (irq & LR11XX_SYSTEM_IRQ_RX_DONE))) {
-        /* Heard but rejected: occupancy only, never to the protocol. */
-        info->activity_len = (have_len && bs.pld_len_in_bytes) ? bs.pld_len_in_bytes : 1;
-    }
-    r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK);
-    if (!l11_start_receive(r)) ESP_LOGW(TAG, "LoRa (LR1121): receive re-arm failed");
-    return out;
-}
-#endif /* BOARD_HAS_LR1121 */
 
 static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
 {
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) return lr_receive_locked(buf, cap, info);
-#endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) return l11_receive_locked(buf, cap, info);
-#endif
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().sx1262 || s_lora_asleep) return 0;
@@ -4787,15 +4450,10 @@ static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t
     return 0;
 #endif
 }
-#endif
 
 extern "C" uint32_t board_lora_rx_rearms(void)
 {
-#if BOARD_HAS_MESH_LORA
     return s_lora_rearms;
-#else
-    return 0;
-#endif
 }
 
 /* --- Transmit, split in two ------------------------------------------------
@@ -4811,7 +4469,6 @@ extern "C" uint32_t board_lora_rx_rearms(void)
  * returns at once, and anything that re-arms receive before TX_DONE knocks the
  * chip out of transmit. So while s_lora_tx_active is set, nothing here re-arms
  * receive, and the receive watchdog stands down. */
-#if BOARD_HAS_MESH_LORA
 
 /* Back to receiving after a transmit, whatever its outcome. A radio left in
  * standby after a failed transmit is a node that silently stops hearing. */
@@ -4820,7 +4477,6 @@ static void lora_tx_finish_locked(bool sent)
     auto &d = Driver::GetInstance();
     (void)d;
     s_lora_tx_active = false;
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) {
         auto &r = *d.chip().lr2021;
         r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
@@ -4830,16 +4486,6 @@ static void lora_tx_finish_locked(bool sent)
         lr_start_receive(r);
         return;
     }
-#endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) {
-        auto &r = *d.chip().lr1121;
-        r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK);
-        if (!sent) r.Invoke(lr11xx_system_set_standby, LR11XX_SYSTEM_STANDBY_CFG_RC);
-        l11_start_receive(r);
-        return;
-    }
-#endif
 #if BOARD_IS_BASE
     auto &r = *d.chip().sx1262;
     r.ClearIrqStatus(SX126X_IRQ_ALL);
@@ -4854,7 +4500,6 @@ static bool lora_tx_start_locked(const uint8_t *buf, size_t len, uint32_t timeou
     (void)d;
     if (!s_lora_cfg_valid || s_lora_asleep || len > 255) return false;
     bool started = false;
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) {
         if (!d.chip().lr2021) return false;
         auto &r = *d.chip().lr2021;
@@ -4867,18 +4512,6 @@ static bool lora_tx_start_locked(const uint8_t *buf, size_t len, uint32_t timeou
             r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
             r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
     }
-#endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) {
-        if (!d.chip().lr1121) return false;
-        auto &r = *d.chip().lr1121;
-        const lr11xx_radio_pkt_params_lora_t pkt = l11_pkt_of(&s_lora_cfg, (uint8_t)len);
-        started =
-            r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK) == LR11XX_STATUS_OK &&
-            r.Invoke(lr11xx_radio_set_lora_pkt_params, &pkt) == LR11XX_STATUS_OK &&
-            r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
-    }
-#endif
 #if BOARD_IS_BASE
     if (s_lora_kind == BOARD_LORA_SX1262) {
         if (!d.chip().sx1262) return false;
@@ -4902,7 +4535,6 @@ static board_lora_tx_t lora_tx_check_locked(void)
     auto &d = Driver::GetInstance();
     (void)d;
     bool done = false, timeout = false;
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) {
         lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
         lr20xx_system_chip_modes_t mode;
@@ -4911,17 +4543,6 @@ static board_lora_tx_t lora_tx_check_locked(void)
             timeout = irq & LR20XX_SYSTEM_IRQ_TIMEOUT;
         }
     }
-#endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) {
-        lr11xx_system_irq_mask_t irq = LR11XX_SYSTEM_IRQ_NONE;
-        lr11xx_system_chip_modes_t mode;
-        if (l11_status(*d.chip().lr1121, irq, mode)) {
-            done = irq & LR11XX_SYSTEM_IRQ_TX_DONE;
-            timeout = irq & LR11XX_SYSTEM_IRQ_TIMEOUT;
-        }
-    }
-#endif
 #if BOARD_IS_BASE
     if (s_lora_kind == BOARD_LORA_SX1262) {
         sx126x_irq_mask_t irq = 0;
@@ -4937,26 +4558,20 @@ static board_lora_tx_t lora_tx_check_locked(void)
     }
     return BOARD_LORA_TX_PENDING;
 }
-#endif /* BOARD_HAS_MESH_LORA */
 
 extern "C" bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
-#if BOARD_HAS_MESH_LORA
     if (!buf || len == 0 || s_lora_kind == BOARD_LORA_NONE || s_lora_lent) return false;
     lora_lock();
     const bool ok = !s_lora_lent && !s_lora_tx_active && lora_tx_start_locked(buf, len, timeout_ms);
     lora_unlock();
     return ok;
-#else
-    (void)buf; (void)len; (void)timeout_ms;
-    return false;
-#endif
 }
 
 /* --- The radio interrupt ---------------------------------------------------
  *
- * WHERE THE LINE IS. V2's LR2021 and the AIR's LR1121 drive P4 GPIO 5 directly,
- * active high. V1 has no direct line: the radio's DIO1 (SX1262) or DIO11
+ * WHERE THE LINE IS. V2's and the AIR's LR2021 drive a P4 GPIO directly from
+ * DIO11, active high -- GPIO 5 on V2, GPIO 2 on the AIR. V1 has no direct line: the radio's DIO1 (SX1262) or DIO11
  * (LR2021, on the module's DIO1 pin) is XL9535 input IO17, and the expander's
  * open-drain INT -- also GPIO 5 -- falls on ANY input change: touch, IMU, RTC,
  * the C6's wake, and the radio's line rising AND falling.
@@ -4970,17 +4585,18 @@ extern "C" bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t tim
  * here takes nothing from anybody; a future reader must share this.
  *
  * The callback runs in interrupt context and must only notify. */
-#if BOARD_HAS_MESH_LORA
-static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_5;
 #if BOARD_IS_BASE
+static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_5;
 static_assert(lilygo_device_driver::t_display_p4::gpio::xl9535::kInt == LORA_IRQ_GPIO,
               "V1: the expander's INT is the radio's only way in");
 #elif BOARD_IS_V2
+static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_5;
 static_assert(lilygo_device_driver::t_display_p4::gpio::lr2021::kInt == LORA_IRQ_GPIO,
               "V2: LR2021 DIO11 straight to the P4");
 #else
-static_assert(lilygo_device_driver::t_display_p4_air::gpio::lr1121::kInt == LORA_IRQ_GPIO,
-              "AIR: LR1121 IRQ straight to the P4");
+static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_2;
+static_assert(lilygo_device_driver::t_display_p4_air::gpio::lr2021::kInt == LORA_IRQ_GPIO,
+              "AIR: LR2021 DIO11 straight to the P4");
 #endif
 static board_lora_irq_fn s_lora_irq_fn;
 static void             *s_lora_irq_arg;
@@ -5014,11 +4630,9 @@ static bool lora_irq_line_asserted(void)
     return gpio_get_level(LORA_IRQ_GPIO) != 0;
 #endif
 }
-#endif
 
 extern "C" bool board_lora_irq_attach(board_lora_irq_fn fn, void *arg)
 {
-#if BOARD_HAS_MESH_LORA
     if (s_lora_irq_on) {
         gpio_intr_disable(LORA_IRQ_GPIO);
         gpio_isr_handler_remove(LORA_IRQ_GPIO);
@@ -5056,17 +4670,12 @@ extern "C" bool board_lora_irq_attach(board_lora_irq_fn fn, void *arg)
     ESP_LOGI(TAG, "LoRa IRQ on GPIO %d (%s)", (int)LORA_IRQ_GPIO,
              BOARD_IS_BASE ? "XL9535 INT, falling" : "radio, rising");
     return true;
-#else
-    (void)fn; (void)arg;
-    return false;
-#endif
 }
 
 extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_info_t *info,
                                      board_lora_tx_t *tx, bool full)
 {
     if (tx) *tx = BOARD_LORA_TX_NONE;
-#if BOARD_HAS_MESH_LORA
     if (!buf || cap == 0 || s_lora_kind == BOARD_LORA_NONE) return 0;
     /* Gate on the line first, outside the lock: with the IRQ attached and the
      * line quiet there is nothing the chip could report, so no SPI at all.
@@ -5105,16 +4714,12 @@ extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_inf
     }
     lora_unlock();
     return n;
-#else
-    (void)buf; (void)cap; (void)info; (void)full;
-    return 0;
-#endif
 }
 
 extern "C" int8_t board_lora_max_power_dbm(void)
 {
-    /* +22 for the SX1262, the LR2021 in the 915 MHz band (its low-band PA
-     * table caps at +20) and the LR1121's high-power PA below 1 GHz. Not a legal limit -- the
+    /* +22 for the SX1262 and the LR2021 in the 915 MHz band (its low-band PA
+     * table caps at +20). Not a legal limit -- the
      * 869.4-869.65 sub-band permits 27 at a 10% duty cycle, which is why
      * SFNarrow sits there -- but a part limit, and the one that decides what
      * actually leaves the antenna. */
@@ -5124,32 +4729,19 @@ extern "C" int8_t board_lora_max_power_dbm(void)
 extern "C" int8_t board_lora_max_power_dbm_for_frequency(uint32_t freq_hz)
 {
     if (freq_hz >= 2400000000u) return 5;
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021 && freq_hz < 700000000u) return 20;
-#endif
     return 22;
 }
 
 extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len)
 {
-#if BOARD_HAS_MESH_LORA
     if (!cfg) return 0;
-#if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) {
         const lr20xx_radio_lora_mod_params_t lmod = lr_mod_of(cfg);
         const lr20xx_radio_lora_pkt_params_t lpkt =
             lr_pkt_of(cfg, (uint8_t)(len > 255 ? 255 : len));
         return lr20xx_radio_lora_get_time_on_air_in_ms(&lpkt, &lmod);
     }
-#endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) {
-        const lr11xx_radio_mod_params_lora_t mod = l11_mod_of(cfg);
-        const lr11xx_radio_pkt_params_lora_t pkt =
-            l11_pkt_of(cfg, (uint8_t)(len > 255 ? 255 : len));
-        return lr11xx_radio_get_lora_time_on_air_in_ms(&pkt, &mod);
-    }
-#endif
 #if BOARD_IS_BASE
     sx126x_mod_params_lora_t mod = {};
     mod.sf = (sx126x_lora_sf_t)sf_of(cfg->spread_factor);
@@ -5171,10 +4763,6 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
 #else
     return 0;
 #endif
-#else
-    (void)cfg; (void)len;
-    return 0;
-#endif
 }
 
 /* --- The LR2021 as a swept receiver ------------------------------------------
@@ -5190,7 +4778,6 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
  * The radio is taken under lora_lock, released every 32 steps so the core and
  * whoever waits on the bus get a turn, and given back to Meshtastic with its
  * own configuration when the sweep stops. */
-#if BOARD_HAS_LR2021
 #include "esp_attr.h"
 #include "esp_rom_sys.h"
 #include "spec_acc.h"
@@ -5412,21 +4999,15 @@ static void ls_task(void *arg)
     s_ls_task = NULL;
     vTaskDelete(NULL);
 }
-#endif /* BOARD_HAS_LR2021 */
 
 extern "C" bool board_lora_spectrum_available(void)
 {
-#if BOARD_HAS_LR2021
     return s_lora_kind == BOARD_LORA_LR2021;
-#else
-    return false;
-#endif
 }
 
 extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
                                           uint16_t dwell_us, uint8_t row_sweeps)
 {
-#if BOARD_HAS_LR2021
     if (!freqs || n == 0 || !board_lora_spectrum_available()) return false;
     if (s_ls_on) board_lora_spectrum_stop();
     if (s_ls_task) return false;             /* the last one has not let go yet */
@@ -5452,37 +5033,26 @@ extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uin
     }
     s_ls_on = true;
     return true;
-#else
-    (void)freqs; (void)n; (void)rbw_hz; (void)dwell_us; (void)row_sweeps;
-    return false;
-#endif
 }
 
 extern "C" void board_lora_spectrum_stop(void)
 {
-#if BOARD_HAS_LR2021
     if (!s_ls_on) return;
     s_ls_on = false;
     s_ls_stop = true;
     /* The task gives the radio back itself; a sweep is at most a few hundred
      * milliseconds and it looks at the flag every step. */
     for (int i = 0; i < 100 && s_ls_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
-#endif
 }
 
 extern "C" bool board_lora_spectrum_running(void)
 {
-#if BOARD_HAS_LR2021
     return s_ls_on;
-#else
-    return false;
-#endif
 }
 
 extern "C" bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
 {
     if (!out) return false;
-#if BOARD_HAS_LR2021
     out->running = s_ls_on;
     out->rate_x10 = s_ls_rate_x10;
     out->step_us = s_ls_step_us;
@@ -5501,44 +5071,25 @@ extern "C" bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_
     }
     xSemaphoreGive(s_ls_mutex);
     return true;
-#else
-    (void)win_rows;
-    out->running = false;
-    out->n = 0;
-    return false;
-#endif
 }
 
 extern "C" size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows)
 {
-#if BOARD_HAS_LR2021
     if (!dst || !s_ls_on || !s_ls_mutex ||
         xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return 0;
     const size_t k = spec_acc_rows(&s_ls_acc, dst, max_rows);
     xSemaphoreGive(s_ls_mutex);
     return k;
-#else
-    (void)dst; (void)max_rows;
-    return 0;
-#endif
 }
 
 extern "C" bool board_lora_lent(void)
 {
-#if BOARD_HAS_MESH_LORA
     return s_lora_lent;
-#else
-    return false;
-#endif
 }
 
 extern "C" bool board_lora_lent_from_mesh(void)
 {
-#if BOARD_HAS_LR2021
     return s_lora_lent && s_lent_from_mesh;
-#else
-    return false;
-#endif
 }
 
 extern "C" bool board_imu_sleep(bool sleep)
@@ -5561,11 +5112,7 @@ extern "C" bool board_imu_sleep(bool sleep)
         s_bhi_configured = false;
     }
     ok &= d.SetBhi260apSleep(sleep);
-#if BOARD_IS_V2
     ok &= d.SetQmc6309Sleep(sleep);
-#else
-    ok &= d.SetQmc6310nSleep(sleep);
-#endif
 #endif
     /* A field from before the sleep is not a reading of where it points now. */
     s_mag_have = false;
@@ -5593,7 +5140,7 @@ extern "C" bool board_prepare_power_off(void)
     bool ok = d.PrepareDriversForPowerOff();
 #if BOARD_IS_V2 || BOARD_IS_AIR
     /* THE 3V3 RAIL IS OURS TO CUT, and it has to be cut last. DeinitPower()
-     * leaves the peripherals' 3.3 V enable alone and SetPower3v3Enabled() is
+     * leaves the peripherals' 3.3 V enable alone and Set3v3PowerEnabled() is
      * the application's, because cutting the rail alone is not enough: every
      * signal line still driven from the P4 back-powers the chips through their
      * protection diodes, they never fully reset, and an I2C part can come back
@@ -5603,7 +5150,7 @@ extern "C" bool board_prepare_power_off(void)
      * deep sleep without a hold. Unmeasured on V2 and the AIR. */
     esp_sleep_config_gpio_isolate();
     esp_sleep_enable_gpio_switch(true);
-    ok &= d.SetPower3v3Enabled(false);
+    ok &= d.Set3v3PowerEnabled(false);
 #endif
     return ok;
 }

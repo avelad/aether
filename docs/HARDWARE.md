@@ -316,9 +316,9 @@ unit carries all of them.
 |---|---|---|---|
 | Co-processor | ESP32-**C6** | ESP32-**C5** | ESP32-C5 |
 | Charger / battery monitoring | LGS4056HDA + BQ27220 | **AXP517**, Type-C sink, NTC; PD/PPS policy exposed to the app | AXP517, Type-C sink, NTC |
-| Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8389 + NS4150 amp |
-| Radio | SX1262 (or LR2021), autodetected | **LR2021**, fitted | LR1121 |
-| Panel / touch | HI8561 TFT 540×1168 with its touch controller, or RM69A10 AMOLED 568×1232 + GT9895; detected | **same two, detected** | HI8561 TFT 540×1168 with its touch controller |
+| Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8390 + NS4150 amp |
+| Radio | SX1262 (or LR2021), autodetected | **LR2021**, fitted | LR2021, fitted |
+| Panel / touch | HI8561 TFT 540×1168 with its touch controller, or RM69A10 AMOLED 568×1232 + GT9895; detected | **same two, detected** | same two, detected |
 | Camera profiles | SC2336 / OV2710 / OV5645, selected at build; test unit is OV2710 | Same profiles; Aether selects OV2710, fitted sensor unverified | Same profiles; fitted sensor unverified |
 | Camera regulator | SGM38121 | SGM38121 | SGM38121 |
 | Keyboard expansion | TCA8418 / XL9555 / CC1101 / nRF24L01 / ST25R3916; SDA 46, SCL 45, INT 48, backlight 47 | **same accessory**, SDA 45, SCL 46, INT 47, backlight 48 | none |
@@ -326,11 +326,11 @@ unit carries all of them.
 | CC1101 | CS 36, GDO0 25, GDO2 33 | **CS 31, GDO0 30, GDO2 29** | — |
 | nRF24L01 | CS 54, CE 53, IRQ 32 | **CS 34, CE 33, IRQ 32** | — |
 | RTC | PCF8563 | **none** — the P4's internal one | internal |
-| IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6310N |
+| IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6309 |
 | Haptics | AW86224 | AW86224 | AW86224; shared Aether vibration API |
 | Ethernet | IP101 PHY | **onboard RTL8152B**, GL852G USB hub port 2 | no onboard Ethernet declared |
 | USB host power API | — | **XL9535 IO10** + AXP517 boost | no API in the AIR driver |
-| GNSS / cellular | L76K (22/23), no cellular | **L76K** (37/38, PPS on 36), no cellular | nRF9151 cellular/GNSS; UART TX 23 / RX 22, RTS 21 / CTS 20 |
+| GNSS / cellular | L76K (22/23), no cellular | **L76K** (37/38, PPS on 36), no cellular | nRF9151 cellular/GNSS; UART TX 22 / RX 23, RTS 20 / CTS 21 |
 | TFT backlight | PT4103 on GPIO 51, ≤ 1 kHz PWM | **SY7200A on GPIO 50**, 20 kHz PWM | SY7200A on GPIO 50, 20 kHz PWM |
 | Battery | 1000 mAh nominal | 1000 mAh nominal; onboard/external selector on GPIO 8 | 1000 mAh nominal |
 | Keys | BOOT 35; power-key GPIO unknown | **power 11**, BOOT 35 / KEY 26 (volume up/down) | power 11, BOOT 35, KEY 49 |
@@ -342,11 +342,13 @@ unit carries all of them.
 | External UART selector | none declared | none declared | XL9535 IO11, P4/C5 selection |
 | ADL161 signals | none declared | none declared | TRIG IO3 / RESET IO4; peripheral function not established by the driver |
 
-All three use SPI2 SCLK 2 / MOSI 3 / MISO 4. The radio's CS is **24 on V1** and
-**7 on V2/AIR**, BUSY is 6 on all three. V1's radio reset/interrupt signals are
-on XL9535 IO16/IO17; V2's reset is on IO15 (inverted), power on IO16 and
-interrupt on GPIO 5. AIR's LR1121 reset is GPIO 8, power IO5 and interrupt
-GPIO 5. These differences belong to the board driver.
+V1 and V2 put the radio on SPI2 SCLK 2 / MOSI 3 / MISO 4, with CS **24 on V1**
+and **7 on V2** and BUSY 6. V1's radio reset/interrupt signals are on XL9535
+IO16/IO17; V2's reset is on IO15 (inverted), power on IO16 and interrupt (DIO11)
+on GPIO 5. The AIR's LR2021 has its own pins: SCLK 6 / MOSI 5 / MISO 4, CS 7,
+BUSY 8, reset GPIO 3, power XL9535 IO5 and interrupt (DIO11) on **GPIO 2**.
+These differences belong to the board driver; the RF-switch DIOs (6, 7, 8, 10)
+and the 3.0 V TCXO are the same on V2 and the AIR.
 
 The microSD's four-bit SDMMC bus is CLK 43 / CMD 44 / D0 39 / D1 40 / D2 41 /
 D3 42 on all three. The co-processor's SDIO bus is CLK 18 / CMD 19 / D0 14 /
@@ -360,12 +362,12 @@ SD power is active-low on V1 (IO15), active-high on V2 (IO17) and AIR (IO0). See
 | SGM38121 | `0x28` | port 2 | port 2 | port 2 |
 | BQ27220 / PCF8563 | `0x55` / `0x51` | port 1 | — | — |
 | AXP517 | `0x34` | — | port 1 | port 1 |
-| ES8311 / ES8389 | `0x18` / `0x10` | ES8311, port 2 | ES8389, port 1 | ES8389, port 1 |
+| ES8311 / ES8389 / ES8390 | `0x18` / `0x10` / `0x11` | ES8311, port 2 | ES8389, port 1 | ES8390, port 1 |
 | AW86224 | `0x58` | port 2 | port 1 | port 1 |
-| HI8561 touch / GT9895 | `0x68` / `0x5D` | port 1 | port 2 | HI8561 touch, port 2 |
+| HI8561 touch / GT9895 | `0x68` / `0x5D` | port 1 | port 2 | port 2 |
 | ICM-20948 or QMI8658 + QMC6309 | `0x68` or `0x6A` + `0x7C` | port 2 | — | — |
 | BHI260AP | `0x29` | — | port 2, INT 51 | port 2, INT 51 |
-| QMC6309 / QMC6310N | `0x7C` / `0x3C` | QMC6309 above | QMC6309, port 2 | QMC6310N, port 1 |
+| QMC6309 | `0x7C` | above | port 2 | port 1 |
 | Onboard ST25R3916 | `0x50` | — | — | port 1, IRQ 13 |
 
 The accessory has its own XL9555 (`0x20`) and TCA8418 (`0x34`) on port 3, not
@@ -373,19 +375,21 @@ the onboard devices at the same addresses. Its backlight is an independent
 SY7200A at 20 kHz on both V1 and V2, and its I²C is a hardware port on both
 boards.
 
-| I²S signal | V1 ES8311 | V2 ES8389 | AIR ES8389 |
+| I²S signal | V1 ES8311 | V2 ES8389 | AIR ES8390 |
 |---|---|---|---|
 | ADC data / DAC data | 11 / 10 | 21 / 22 | 33 / 32 |
 | BCLK / MCLK / WS | 12 / 13 / 9 | 23 / 13 / 20 | 31 / 30 / 34 |
 
-Both ES8389 drivers expose separate input/output `esp_codec_dev` handles, with a
-default 44.1 kHz, 16-bit stereo format. AIR additionally inverts DAC1's output
-polarity for its speaker wiring (`ConfigureEs8389OutputPolarity()`).
+Both codec drivers (V2's ES8389, the AIR's ES8390) expose separate input/output
+`esp_codec_dev` handles, with a default 44.1 kHz, 16-bit stereo format. The AIR
+additionally inverts DAC1's output polarity for its speaker wiring
+(`ConfigureEs8390OutputPolarity()`).
 
 **Two traps from the table.**
 
 - **The reset polarity is inverted.** V2's `xl9535` block says
-  `kResetAsserted = 1` where V1 says `0`: screen, touch, BHI260AP and LR2021
+  `kScreenRstActiveLevel = 1` / `kTouchRstActiveLevel = 1` where V1 says `0`:
+  screen, touch, BHI260AP and LR2021
   resets go through an NMOS inverter. Same for the SD power enable, active-high
   on V2 and active-low on V1. Anything that writes those pins directly rather
   than through the driver is wrong on one of the two boards.
@@ -395,11 +399,11 @@ polarity for its speaker wiring (`ConfigureEs8389OutputPolarity()`).
   switch on the version, with a `static_assert` in `board_subghz.cpp` /
   `board_nfc.cpp` that fails the build if the driver moves them.
 
-### Audio: the ES8389 is not integrated
+### Audio: the ES8389 and ES8390 are not integrated
 
 `board_audio_*()` carries PCM16 stereo at the requested sample rate and
-`board_set_volume()` takes a percentage; the missing piece is an ES8389 backend
-behind that interface. `board_audio_ready()` and the audio operations take their
+`board_set_volume()` takes a percentage; the missing piece is an ES8389 (V2) /
+ES8390 (AIR) backend behind that interface. `board_audio_ready()` and the audio operations take their
 unsupported branch on V2/AIR, so Music and the Recorder play and record nothing,
 and the volume keys and panel (BOOT 35 up; KEY 26 on V2, KEY 49 on AIR down) stay
 hidden and inactive.
@@ -412,22 +416,22 @@ hidden and inactive.
 | [`os_audio`](../components/os_audio/os_audio.c) | Saved volume/ringer policy, 16 kHz tones, notification/alarm arbitration | Board API |
 
 The backend is an adapter, not a rewrite of those apps, but more than a
-capability guard: ES8389 uses `esp_codec_dev` input/output handles and volume
+capability guard: both codecs use `esp_codec_dev` input/output handles and volume
 percentages, whereas V1 uses direct ES8311/I²S calls and its measured DAC
 register/headroom curve. LILYGO's V2 `Configure()` closes and reopens **both**
 handles at the same rate because they share the clock. The adapter must preserve
 PCM framing, exclusive capture/playback ownership, cached volume, failure
 cleanup, sleep/resume rate restoration, AIR's DAC1 polarity correction and the
 driver's amplifier sequencing. V1's 180 ms playback settling and 300 ms capture
-discard are not measurements for ES8389. Music and the Recorder should then act
+discard are not measurements for these codecs. Music and the Recorder should then act
 on start failures, and the Recorder's `has_mic` gate should follow backend
 availability rather than codec initialization.
 
 **NS4150 is the speaker power amplifier**
 ([datasheet](https://dl.espressif.com/dl/schematics/NS4150B.pdf)): a class-D
 stage after the codec. V2 enables it through XL9535 IO7, AIR through IO17;
-`SetEs8389OperatingMode(kActive/kSleep)` opens/closes the codec handles and
-controls that enable.
+`SetEs8389OperatingMode()` (V2) / `SetEs8390OperatingMode()` (AIR), with
+`kActive/kSleep`, open/close the codec handles and control that enable.
 
 ### USB host and Ethernet (V2 only)
 
@@ -573,11 +577,19 @@ has no `esp_eth_mac_new_esp32`, `esp_eth_phy_new_ip101` or `emac_esp32_*`
 symbols (`bash test/host/run_air_net.sh`) — saving 70,288 bytes of image. The
 common 802.3/lwIP interface used by hosted Wi-Fi stays.
 
-**The screen is a fixed HI8561 TFT.** 540×1168 with its own touch controller
-(`0x68`) and a separate SY7200A backlight on GPIO 50 at 20 kHz. BHI260AP shares
-port 2 with touch and the SGM38121 camera regulator; QMC6310N is on port 1,
-unlike V2's QMC6309. Panel operation, the fitted camera sensor/profile and the
-motion axes are unverified.
+**Two panels, detected.** Like V1 and V2, the driver detects an HI8561 TFT
+(540×1168, touch `0x68`, SY7200A backlight on GPIO 50 at 20 kHz) or an RM69A10
+AMOLED (568×1232) with a GT9895 (`0x5D`), and Aether's panel code is shared
+across the three boards. BHI260AP shares port 2 with touch and the SGM38121
+camera regulator; the QMC6309 is on port 1, unlike V2's on port 2. Panel
+operation, the fitted camera sensor/profile and the motion axes are unverified.
+
+**The radio is an LR2021**, configured by `InitLr2021()` exactly as V2's: 3.0 V
+TCXO, RF-switch DIOs 6/7 (HF RX/TX), 8 (LF) and 10 (HF), interrupt on DIO11
+routed to GPIO 2. It runs Aether's one LR2021 backend: Meshtastic (sub-GHz and
+2.4 GHz), ADS-B, Sub-GHz (receive, decode, replay over its OOK modem), the
+Espectro LR2021 bands, and the Walkie once an audio backend exists. There is no
+antenna selector.
 
 **NFC is onboard, without the keyboard.** `CreateDrivers()` constructs an
 ST25R3916 on port 1 I²C at `0x50`, IRQ GPIO 13. `InitDrivers()` does not call its
@@ -585,7 +597,7 @@ init; Aether calls `InitSt25r3916()` before the UI starts and drives it over I²
 through the same Flipper bridge as V1/V2 ([NFC](apps/NFC.md)).
 
 **The nRF9151 is the cellular/GNSS module.** Its power enable is XL9535 IO1; the
-driver constructs UART1 at 115200 baud with TX 23 / RX 22 and RTS 21 / CTS 20.
+driver constructs UART1 at 115200 baud with TX 22 / RX 23 and RTS 20 / CTS 21.
 `InitNrf9151()` powers it and calls the
 [AT driver](../libraries/cpp_bus_driver/src/chip/uart/nrf9151.h), which checks the
 model with `AT+CGMM` and exposes version queries and `SendCommand()`.
@@ -655,10 +667,10 @@ board's expander bit on the other.
 | IO2 | — | BHI260AP reset |
 | IO3 | — | ADL161 trigger |
 | IO4 | C5 BOOT | ADL161 reset |
-| IO5 | C5 enable | LR1121 power |
-| IO6 | Screen reset | — |
+| IO5 | C5 enable | LR2021 power |
+| IO6 | Screen reset | AW86224 reset |
 | IO7 | NS4150 amp enable | — |
-| IO10 | Type-A USB host power | — |
+| IO10 | Type-A USB host power | USB PHY power |
 | IO11 | Touch reset | External UART P4/C5 selector |
 | IO12 | Front LED | C5 enable |
 | IO13 | — | Touch reset |
@@ -667,9 +679,9 @@ board's expander bit on the other.
 | IO16 | LR2021 power | Front LED |
 | IO17 | SD power | NS4150 amp enable |
 
-**Power.** The AIR's driver initializes the AXP517 and ES8389 and leaves the
-LR1121 asleep; Aether's battery reader and charging profile are built (§5d), its
-LR1121 has a Meshtastic backend, and audio is not integrated. Shutdown isolates
+**Power.** The AIR's driver initializes the AXP517 and ES8390 and leaves the
+LR2021 asleep; Aether's battery reader and charging profile are built (§5d), and
+audio is not integrated. Shutdown isolates
 GPIOs before cutting peripheral 3V3 on GPIO 12, and restart uses the same 5 s
 timed deep sleep as V2 (§7). The AIR declares no external RTC, no onboard
 Ethernet and no keyboard expansion.
@@ -760,8 +772,9 @@ RMII TXD1, and the Ethernet PHY stays powered across an EN reset.
 
 ## 7. The LILYGO driver, as vendored
 
-**Pinned at `b1e4cea`**, with `cpp_bus_driver` at `acf1ba2` — the exact pair
-LILYGO's own `lilygobox-espidf` pins. All three P4 targets build.
+**Pinned at `d25dba8`**, with `cpp_bus_driver` at `50c072b` — the pair LILYGO
+released together for the AIR's LR2021, ES8390, QMC6309 and panel detection
+(and the 3.0 V LR2021 TCXO on every board). All three P4 targets build.
 
 **Submodules in a sibling layout.** The driver's `idf_component.yml` declares
 dependencies as local sibling paths (`path: "../usp_cpp_bus_driver"`), so it
@@ -785,17 +798,16 @@ the `Llgok` account, all GPL-3.0:
 | [`Llgok/bhi2xy_sensorapi_cpp_bus_driver`](https://github.com/Llgok/bhi2xy_sensorapi_cpp_bus_driver) | public | GPL-3.0 |
 
 Local changes to a submodule are kept as patches in
-[`tools/patches/`](../tools/patches/README.md) — including the one line the AIR
-target needs to compile.
+[`tools/patches/`](../tools/patches/README.md).
 
 **Power-off and restart, per board.**
 
-- **V2 and the AIR: `SetPower3v3Enabled(false)` is the application's.**
+- **V2 and the AIR: `Set3v3PowerEnabled(false)` is the application's.**
   `DeinitPower()` does not drop the peripherals' 3.3 V enable; the caller isolates
   the GPIOs first and then cuts it — a rail cut with signal lines still driven
   back-powers the chips, and an I2C part can come back locked.
-  `board_prepare_power_off()` does both, the way LILYGO's `cdc2c29` does.
-- **Restart is a power cycle on V2 and the AIR**, as in LILYGO's `cdc2c29`:
+  `board_prepare_power_off()` does both, the way LILYGO's reference firmware (`lilygobox-espidf`) does.
+- **Restart is a power cycle on V2 and the AIR**, as in LILYGO's reference firmware:
   `board_restart()` shuts the drivers down, isolates the GPIOs, cuts 3V3 and
   deep-sleeps 5 s on a timer so the parts discharge. An image pending OTA
   verification or a switched boot partition gets `esp_restart()`, so the
@@ -827,7 +839,12 @@ target needs to compile.
   screen's.
 - **`SetUsbHostPowerEnabled()` is V2-only** (XL9535 IO10, with
   `InitUsbHostPower()`); V1 has no implementation and the AIR no API.
-- **`kUsbPhyPowerEn` stays on.** LILYGO's commit `a8220bc` measures an extra
+- **The AIR names parts by chip, like V2**: `InitLr2021()` /
+  `SetLr2021OperatingMode()`, `IsEs8390Ready()` / `SetEs8390OperatingMode()`,
+  `IsQmc6309Ready()` / `SetQmc6309Sleep()`, and `screen_type()` in its own
+  `t_display_p4_air::device` namespace. Board code aliases `ScreenType` per
+  target so the panel paths are shared.
+- **`kUsbPhyPowerEn` stays on.** LILYGO measures an extra
   **20 mA** on the ESP32-P4 when it is switched off — a vendor measurement nobody
   derives from a schematic.
 - The `compatibility_2_x.h` shim absorbs the `*Guide` → `*Base` and

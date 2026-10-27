@@ -63,12 +63,12 @@ the fitted radio, panel and keyboard accessory are detected at run time.
 |---|---|---|---|
 | Status | Supported; runs Aether daily | Builds; not yet run on hardware | Builds; not yet run on hardware |
 | Co-processor | ESP32-C6 | ESP32-C5 (2.4 + 5 GHz) | ESP32-C5 (2.4 + 5 GHz) |
-| LoRa radio | SX1262 **or** LR2021, by model | LR2021 | LR1121 |
-| Display | AMOLED 568×1232 or TFT 540×1168 | AMOLED or TFT | TFT 540×1168 |
+| LoRa radio | SX1262 **or** LR2021, by model | LR2021 | LR2021 |
+| Display | AMOLED 568×1232 or TFT 540×1168 | AMOLED or TFT | AMOLED or TFT |
 | GNSS | L76K | L76K | nRF9151 |
 | Keyboard accessory | Supported | Supported | — |
 | NFC | On the keyboard accessory | On the keyboard accessory | Onboard |
-| Audio | ES8311 | ES8389 (integration pending) | ES8389 (integration pending) |
+| Audio | ES8311 | ES8389 (integration pending) | ES8390 (integration pending) |
 
 † **V2 and AIR have not been officially released by LILYGO yet.** Aether
 builds for both from LILYGO's published driver, but neither has run on real
@@ -89,19 +89,19 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 | App | V1 SX1262 | V1 SX1262 + keyboard | V1 LR2021 | V1 LR2021 + keyboard | V2 † | V2 † + keyboard | AIR † |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | [Meshtastic](docs/apps/README.md#meshtastic) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
-| [ADS-B](docs/apps/README.md#ads-b) | — | — | ✅ | ✅ | ● | ● | — |
-| [Sub-GHz](docs/apps/README.md#sub-ghz) | — | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | — |
-| [Espectro](docs/apps/README.md#espectro) | — | ✅ | ✅ | ✅ | ● | ● | — |
+| [ADS-B](docs/apps/README.md#ads-b) | — | — | ✅ | ✅ | ● | ● | ● |
+| [Sub-GHz](docs/apps/README.md#sub-ghz) | — | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
+| [Espectro](docs/apps/README.md#espectro) | — | ✅ | ✅ | ✅ | ● | ● | ● |
 | [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
-| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | — ¹ | — ¹ | — |
+| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | — ¹ | — ¹ | — ¹ |
 | [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
 | Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | — ¹ | — ¹ | — ¹ |
 
 ✅ verified on V1 hardware · ● built, untested (board not yet released) ·
 — not available
 
-¹ The ES8389 audio codec on V2 and AIR is not integrated yet: the apps open,
-but play and record nothing, and the Walkie Talkie stays hidden.
+¹ The audio codecs of V2 (ES8389) and AIR (ES8390) are not integrated yet: the
+apps open, but play and record nothing, and the Walkie Talkie stays hidden.
 
 The launcher shows only what the hardware in front of it can run: an app that
 needs the keyboard accessory appears when the accessory is plugged in, and the

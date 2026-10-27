@@ -286,7 +286,7 @@ easier than they are. Those three stay hardware questions — see
 `AETHER_SIM_BOARD=v2` or `air` enables the board-specific volume-key path.
 The host audio backend exercises the real controls; `AETHER_SIM_AUDIO=0`
 checks that unavailable audio hides the Settings volume slider and the panel.
-This validates the UI, not the ES8389 electronics.
+This validates the UI, not the ES8389/ES8390 electronics.
 
 `--test-volume` feeds raw key levels through the production recognizer and
 checks repeat, touch ownership, Settings synchronization, the brightness-only

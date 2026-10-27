@@ -15,8 +15,8 @@
 #include "sdkconfig.h"
 
 /* The CC1101 rides the keyboard accessory, which both T-Display-P4 revisions
- * take (V2 on its own pins); the AIR is a different
- * board. Same gating as the NFC bridge, for the same reason: without it this
+ * take (V2 on its own pins); the AIR has no such connector and links the
+ * stubs below, which the LR2021 path never reaches. Same gating as the NFC bridge, for the same reason: without it this
  * file would fail to compile against a driver that has no cc1101 member. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 #define FSG_BASE 1
@@ -192,5 +192,7 @@ extern "C" bool furi_hal_spi_bus_trx(
     (void)timeout_ms;
     return false;
 }
+
+extern "C" bool flipper_subghz_bus_reset(void) { return false; }
 
 #endif

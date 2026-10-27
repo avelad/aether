@@ -338,8 +338,8 @@ rotation, and remote associations and original RAW files survive the workflows.
 
 ## 8. The LR2021 backend
 
-The V1 TFT SKU and V2 carry an LR2021 — Meshtastic's LoRa chip — and no CC1101
-unless the keyboard is fitted. The app receives on it when there is no CC1101:
+The V1 TFT SKU, V2 and the AIR carry an LR2021 — Meshtastic's LoRa chip — and no
+CC1101 unless the keyboard is fitted (the AIR takes no keyboard). The app receives on it when there is no CC1101:
 `board_subghz_radio()` picks the CC1101 whenever the accessory is there and the
 LR2021 otherwise, so the whole app — Listen, Record, Saved, the detection
 assistant, the analyser — runs unchanged, and plugging the keyboard back in
