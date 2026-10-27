@@ -123,7 +123,7 @@ volume and timer/alarm simulator suites pass on TFT and AMOLED. Notification
 LED checks also pass on V1/V2 (both panels) and AIR (TFT), including PIN entry
 and acknowledgment only after a completed unlock.
 
-### V1 measurements, 2026-10-15
+### V1 measurements
 
 A V1 with the 568 × 1232 AMOLED panel and keyboard, a real card and a folder of
 12 MP3 files, starting with a fresh metadata cache after boot. These are

@@ -29,7 +29,7 @@ Three consequences, and every screen in the app follows from them:
 
 ## 2. The numbers
 
-Measured on V1 on **2026-09-22**: 926 one-second passes, keyboard attached,
+Measured on V1: 926 one-second passes, keyboard attached,
 ordinary flat:
 
 ```
@@ -87,7 +87,7 @@ transmission. Nothing in this app emits.
 
 The dwell is the only real knob, and it trades sensitivity against sweep rate.
 
-Measured on hardware on 2026-09-22, app open, keyboard attached:
+Measured on V1, app open, keyboard attached:
 
 | | dwell | sweep rate | one channel |
 |---|---|---|---|
@@ -204,7 +204,7 @@ candidate, not a proof -- beacons are small and occupancy is traffic -- and a
 hump with nothing over it is the interesting case: an oven, a video sender,
 Zigbee.
 
-**Checked on V1, 2026-10-07**, with the co-processor feeding the table: the peak sat on channel 77
+**Checked on V1**, with the co-processor feeding the table: the peak sat on channel 77
 (2477 MHz), and the telemetry named a network on Wi-Fi channel 13
 (2462–2482 MHz) at −84 dBm, read back from the screen's labels over the console.
 
@@ -235,7 +235,7 @@ few hundred transactions a second it is the bus's busiest user; one
 app runs at a time, but `svc_mesh` does not stop when an app opens. Within the
 app, **one radio at a time**: picking a sub-GHz band stops the nRF24, and back.
 
-**Band changes checked on V1, 2026-10-13:** repeated manual 2.4 GHz / panorama
+**Band changes checked on V1:** repeated manual 2.4 GHz / panorama
 changes in landscape Bars take 36–65 ms in the band-change callback, and a 20 ms
 LVGL heartbeat records no gap above 200 ms. The simulator regression makes
 pointer-driven return trips in Bars and Waterfall on both panels and
@@ -261,7 +261,7 @@ floor would be the ramp's third step and the whole picture a flat blue.
 
 ### 7.1 The cost of a step
 
-Measured on V1, 2026-10-07, with the board's own carriers as references:
+Measured on V1, with the board's own carriers as references:
 a clean step at **919 MHz (−91 dBm)** and a steady one at **920 MHz (−61 dBm)**,
 hopped between with a growing wait, so a wait too short reads the *previous*
 step's level.
@@ -294,8 +294,8 @@ with symmetric skirts, so the frequency axis is right to a step.
 ### 7.2 The bands
 
 Step and filter follow from how wide a band is and how often it should refresh.
-The fine-span rates below were measured on V1 (2026-10-07), the extended
-panorama on 2026-10-13. RF sensitivity at the panorama's edges is not measured.
+The fine-span rates below were measured on V1, the extended
+panorama too. RF sensitivity at the panorama's edges is not measured.
 
 | Band | Range | Step | Filter | Steps | Sweeps/s |
 |---|---|---|---|---|---|
@@ -341,7 +341,7 @@ column. No samples are dropped and gaps never share columns with a band.
 The canvas scales by whole pixels. `--test-espectro` checks both orientations,
 rotation, all six band edges and single carriers in every interval, including
 962 MHz. Both TFT and
-AMOLED screenshots were checked (2026-10-12); these are UI and logic checks.
+AMOLED screenshots were checked; these are UI and logic checks.
 
 ### 7.4 Checked with a known signal
 
@@ -349,8 +349,8 @@ A direct message from the T-Deck to the board (SFNarrow, 869.618 MHz) with the
 868 band open and a 10 s hold: the peak moved to **869.550 MHz** and the held
 maximum to **−23 dBm**, while the last sweep was back on the floor. Two
 transmissions were on the air -- the T-Deck's message and the board's own
-acknowledgement, centimetres from the CC1101 (−18 dBm measured from it on
-2026-10-06) -- and this did not separate them. The peak sits 68 kHz from
+acknowledgement, centimetres from the CC1101 (−18 dBm measured from it)
+-- and this did not separate them. The peak sits 68 kHz from
 LoRa's centre, under a step and a half. A remote on 433.92 MHz has not been
 swept yet.
 
@@ -367,7 +367,7 @@ CC1101 spectrum's contract — the same list of frequencies, the same
 
 ### 8.1 Measured
 
-V1 TFT + LR2021, 2026-10-20: FSK receive, standby XOSC → frequency →
+V1 TFT + LR2021: FSK receive, standby XOSC → frequency →
 continuous RX → read.
 
 - **A step costs ~500 µs**: ~290 µs for the three tune commands, ~100 µs for
@@ -398,7 +398,7 @@ continuous RX → read.
 | 868 MHz | 863–870 MHz | 50 kHz | 111 kHz | 141 | 14.5–14.8 |
 | 915 MHz | 902–928 MHz | 200 kHz | 222 kHz | 131 | 15.5–15.9 |
 
-Every band reads 435–497 µs a step on V1 (2026-10-21), and in the last sweep
+Every band reads 435–497 µs a step on V1, and in the last sweep
 of each no step came back without a reading, band edges included. **Under the
 59 kHz filter the floor reaches −126 dBm**, below what the accumulator's
 `int8_t` holds, so a reading under −127 is clamped to −127, the bottom of the
@@ -433,7 +433,7 @@ already made) and applies Meshtastic's configuration, or puts the chip back to
 sleep if Meshtastic was off.
 
 The telemetry says **Meshtastic paused** under the chip's name only when
-Meshtastic actually had the radio. **Checked on V1, 2026-10-20**: with
+Meshtastic actually had the radio. **Checked on V1**: with
 SFNarrow configured, broadcasts queued meanwhile were refused (telemetry,
 status); after leaving the app the next telemetry went out (`sent`) and the
 receive watchdog never had to re-arm. Frames meant for this node while the band
@@ -445,7 +445,7 @@ Screens and the hardware transitions are in the simulator (`--test-espectro` wit
 
 ### 8.4 What a frame of the dBm view costs
 
-Measured on V1, 2026-10-21, timing `lv_timer_handler`, the draw calls, the PPA
+Measured on V1, timing `lv_timer_handler`, the draw calls, the PPA
 rotation and the touch read, with a 20 ms LVGL heartbeat whose longest gap is
 the number below (Home: 25–28 ms).
 

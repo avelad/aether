@@ -30,7 +30,7 @@ The tuning range is not the problem. lr2021-sdr's retuning test tracked a real
 signal from 100 to 2740 MHz, with the LF input working to at least 1480 MHz and
 10–25 dB stronger than the HF input between 960 and 1440 MHz.
 
-## 2. The OOK engine, measured (V1 5C84308131, Madrid, 2026-10-26)
+## 2. The OOK engine, measured (V1 5C84308131, Madrid)
 
 At 2 Mchip/s a Mode S bit is two OOK chips: "10" is a 1, "01" a 0. The preamble
 (pulses at 0, 1, 3.5 and 4.5 µs) is the 16-chip pattern `1010000101000000` =
@@ -128,7 +128,7 @@ tick returns at once.
 
 Mode S says who an aircraft is (its address), not what it is. Registration and
 type come from tar1090-db's export of the Mictronics database
-(`aircraft.csv.gz`, ~8 MB, 623,216 rows on 2026-10-26, sorted by address).
+(`aircraft.csv.gz`, ~8 MB, 623,216 rows when measured, sorted by address).
 **Nothing is bundled**: the source states no licence to redistribute it, so the
 device downloads it from the public URL when its owner asks, online, from
 **Settings › Network › Aircraft** -- beside Manufacturers and built the same
@@ -142,7 +142,7 @@ writing fixed 48-byte records to a temporary file renamed into place when
 complete. 572,397 records (rows with no registration, type or description are
 dropped), 27.5 MB on the card. Checked against an independent Python parser of
 the same CSV: every record present and 20,000 sampled records identical.
-On V1 over Wi-Fi (2026-10-26) the download took 132 s at 32–86 kB/s of
+On V1 over Wi-Fi the download took 132 s at 32–86 kB/s of
 compressed data and wrote the same 572,397 records and 26,831 KB; which of the
 network and the card sets that rate was not measured.
 

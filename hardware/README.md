@@ -32,7 +32,7 @@ driver's `config.h` files, tabulated in `docs/HARDWARE.md` §5d and §5e.
 | `T-Display-P4_V1.0(H0410S001AMT001-V0)_202601061148.pdf` | `870052f17d316c69756dbf36aeb9e59666b25bdb08cdffd17bf14aea2d3c2dca` |
 | `T-Display-P4_V1.0(H0405S002T002-V0)_202601061148.pdf` | `e3bfc63ab524e3fa13b5dc026390c243fdf4126571cd8fd74a81e4d11eb3fce9` |
 
-Both from `project/` in the device repo, at `main` on 2026-08-15.
+Both from `project/` in the device repo.
 
 **Copies, not links.** The files carry their revision and date in the filename,
 so they do not churn: 5.2 MB paid once. They are the authoritative answer to the

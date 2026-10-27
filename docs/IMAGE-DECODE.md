@@ -92,14 +92,14 @@ hardware rejection; a fitter that hands 500-to-80 to the PPA directly fails
 at column 62. This is geometry/coverage evidence, not a hardware performance
 measurement.
 
-Measured on V1 AMOLED, 2026-10-15, on known solid-red frames: for 500 x 500 to
+Measured on V1 AMOLED, on known solid-red frames: for 500 x 500 to
 80 x 80, a direct PPA SRM call returns success with only 3,844 of 6,400 pixels
 matching the reference, in both RGB565 and ARGB8888. The fitter produces all
 6,400 expected pixels; 112 x 112 produces all 12,544, and the representable
 128 x 128 to 80 x 80 case is correct on the PPA. These are bitmap coverage
 checks, not loading-time or acoustic measurements.
 
-On V1 AMOLED, 2026-10-14, an independent four-quadrant 128 × 128 RGBA PNG
+On V1 AMOLED, an independent four-quadrant 128 × 128 RGBA PNG
 decoded and fitted to 320 × 320 in 26.3 ms as RGB565 and 21.9 ms as ARGB8888.
 Known red pixels and the transparent quadrant/matte were correct; both fits
 completed on the PPA with zero rejected transforms. These two memory tests

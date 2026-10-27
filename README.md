@@ -15,7 +15,7 @@ an ESP32-P4, with an ESP32-C6/C5 co-processor driving the radios.
 [![LVGL 9.6](https://img.shields.io/badge/LVGL-9.6-343839.svg)](https://lvgl.io)
 [![Target: ESP32-P4](https://img.shields.io/badge/target-ESP32--P4-4c8dff.svg)](https://www.espressif.com/en/products/socs/esp32-p4)
 
-[Documentation](docs/README.md) · [Apps](docs/apps/README.md) · [Roadmap](docs/ROADMAP.md) · [Build and flash](docs/BUILD-AND-FLASH.md)
+[Website](https://avelad.github.io/aether/) · [Documentation](docs/README.md) · [Apps](docs/apps/README.md) · [Roadmap](docs/ROADMAP.md) · [Build and flash](docs/BUILD-AND-FLASH.md)
 
 </div>
 
@@ -128,7 +128,7 @@ the microSD card and installed from the **Updates** app.
 submodules under `libraries/`:
 
 ```bash
-git clone --recursive <repository-url> aether
+git clone --recursive https://github.com/avelad/aether.git
 cd aether
 ```
 
@@ -158,8 +158,9 @@ See [sim/README.md](sim/README.md) for every simulator command.
 
 ## Documentation
 
-The documentation lives in [`docs/`](docs/README.md) and is published as a
-website; `npm run docs` serves the same site locally.
+The documentation lives in [`docs/`](docs/README.md) and is published at
+**[avelad.github.io/aether](https://avelad.github.io/aether/)**; `npm run docs`
+serves the same site locally.
 
 | | |
 |---|---|

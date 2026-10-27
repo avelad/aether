@@ -493,7 +493,7 @@ implemented. This raw full-flash backup is not a microSD Updates image.
 copy of all preceding bytes, and consumes/verifies the trailer that upstream
 leaves unread. MD5 detects transfer corruption; it is not an authenticity check.
 
-#### Measured support matrix (2026-09-30 / 2026-10-01)
+#### Measured support matrix
 
 V1, ESP32-P4 revision v1.0, 16 MiB flash, **USB-UART bridge `1a86:55d3`**, macOS
 26.6.2, Chrome 153, esptool-js 0.6.1 and ESP-IDF 5.5.5 / esptool 4.12.0.
@@ -503,7 +503,7 @@ C6/C5 or the P4's native USB-Serial/JTAG interface.
 | Mode / operation | Rates that passed (baud) | Failure / limit | Choice |
 |---|---|---|---|
 | CLI + stub, write | 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000; 3/3 each | No failure through 3M; not a measured maximum | `-b 3000000` on this setup; the IDF default is 460800 |
-| CLI + stub, read | 115200; 230400 (3/3 at both 64 and 256 KiB; 2/2 again 2026-10-01) | 460800, 921600, 2M, 3M: 0/3 at 64 KiB, invalid packet 0x00 (0/10 again 2026-10-01 at 460800, 921600 and 3M); 1.5M not tested | 230400 for tested block sizes; full-flash CLI backup at this rate untested |
+| CLI + stub, read | 115200; 230400 (3/3 at both 64 and 256 KiB; 2/2 again) | 460800, 921600, 2M, 3M: 0/3 at 64 KiB, invalid packet 0x00 (0/10 again at 460800, 921600 and 3M); 1.5M not tested | 230400 for tested block sizes; full-flash CLI backup at this rate untested |
 | Web + stub, direct ROM start, write | 115200, 230400, 460800, 921600 | 1.5M/3M stub upload failed; 2M connection failed | 921600 → 460800 → 115200 on connection failure |
 | Web + stub, direct ROM start, read | 115200, 230400, 460800, 921600; 921600 repeated 3/3 | Full 16 MiB production backup also passed digest verification | Same profile; restart failed reads at a lower rate |
 | Web, conventional 115200 start then speed change | 115200 | Higher-rate session failures on this setup | Not used on the measured bridge |
@@ -535,7 +535,7 @@ Do not extrapolate them to a complete compressed firmware installation.
 The final CLI 230400 read sweep took 13.10, 12.83 and 13.06 s including process
 startup/connection and passed SHA-256 comparison three times.
 
-**What the CLI read failure is, and is not (2026-10-01).** It is not the speed
+**What the CLI read failure is, and is not.** It is not the speed
 change: `flash_id` after the same change passed 2/2 at 230400, 460800, 921600 and
 3000000, and every write at those rates verified. It fails on the **first data
 packet** of the READ_FLASH stream (no progress line is ever printed), when the
@@ -544,7 +544,7 @@ stub starts sending 4 KiB packets with up to 64 in flight. The same stream at
 So the limit is the sustained device→host stream through Python esptool on this
 host and bridge; which layer drops the byte was not isolated.
 
-**A complete install, measured (2026-10-01).** The whole V1 image set
+**A complete install, measured.** The whole V1 image set
 (bootloader, partition table, OTA data, a 4.9 MB app; compressed, every part
 `Hash of data verified.`) with `idf.py -b <rate> flash`, wall time including
 connection and reset:
@@ -570,12 +570,12 @@ The production web backup downloaded exactly 16,777,216 bytes, MD5
 `73b9db0da61a1f0506f0557811d70a6bb40119daa6192d1325d4108a86303efb`.
 Its `0x30000..0x70000` bytes matched the independent pre-test reference.
 Through the same `connectSession` / `readVerified` code a full backup takes
-**16 MiB in 209.6 s** at 921600 (~80 KB/s, 2026-10-01), MD5 verified, and its
+**16 MiB in 209.6 s** at 921600 (~80 KB/s), MD5 verified, and its
 `0x30000` region is identical to a separate CLI read at 115200.
 The page is checked visually in Chrome; the firmware simulator does not render
 it.
 
-**The reset, checked on the board (2026-10-01).** With one port held open
+**The reset, checked on the board.** With one port held open
 across the reset and switched to 115200 to listen: upstream 0.6.1's `HardReset`
 (RTS released only) leaves the chip in the stub, silent for 15 s; the flasher's
 reset gives `rst:0x1 (POWERON), boot:0x30f (SPI_FAST_FLASH_BOOT)` and the new
@@ -583,11 +583,11 @@ app's banner. On this bridge **RTS asserted holds EN low**: anything that opens 
 port and leaves RTS asserted keeps the board in reset, and releasing it boots.
 The fallback is checked by forcing it: a first attempt at 3000000 or 1500000
 (stub upload refused) or 2000000 (no connection) recovers at the next rate and reads
-256 KiB with the same MD5 at 921600 and at 460800 (2026-10-01).
+256 KiB with the same MD5 at 921600 and at 460800.
 
 #### When esptool stops reaching the bootloader
 
-Observed on V1 (2026-10-01), with nothing changed in firmware, host or cable: the
+Observed on V1, with nothing changed in firmware, host or cable: the
 board stops entering download mode from esptool's default reset: "No serial data
 received" on every attempt, while the ROM banner showed the boot strap read
 differently from one reset to the next (`boot:0x30f`, `0x307`, `0x1b`, `0xb`).
@@ -691,7 +691,7 @@ there is nothing to filter on — and the confirmation above is what covers it.
 npm run docs                     # serve it locally, on http://localhost:7340
 npm run docs -- --port 8080 --no-open
 npm run docs:build               # write it as static files to site/
-npm run docs:build -- --base /aether/ --repo https://github.com/<owner>/aether
+npm run docs:build -- --base /aether/ --repo https://github.com/avelad/aether
 ```
 
 One renderer (`tools/docs/site.mjs`) produces the site two ways: `npm run docs`

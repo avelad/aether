@@ -69,7 +69,7 @@ position, identity, channels and duplicate alerts. Fixtures and captures stay
 outside Git. The host does not establish radio behavior on a physical board.
 
 `python3 test/host/run_mesh_retention.py --retention-only --shots /tmp/aether-mesh-shots`
-checks 2048 node slots, migration from independently written legacy card files,
+checks 2048 node slots, loading independently written card files without chat markers,
 hourly pruning with the radio off, and direct chats that survive message-ring
 rollover and card reload until explicitly deleted. Both panels and orientations
 use the real chat rows and swipe deletion. Omit `--retention-only` to also run

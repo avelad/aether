@@ -37,16 +37,17 @@ docs hold the *why*.
   bulk copies to DMA/DMA2D — never a CPU loop on the LVGL task. Check the engine's
   limits (PPA output: 128-byte aligned buffer and size) and keep the CPU path for when
   it refuses. Measure what you gain: the display rotation on the PPA is ~4 ms *slower*
-  per full frame but halves LVGL's load on core 0 (V1, 2026-10-07) — the win is the
+  per full frame but halves LVGL's load on core 0 (V1) — the win is the
   freed CPU, so say which one you measured.
 - **Mock up any new screen before building it**, and **validate every UI change in the
   simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
   (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
   app — fonts and i18n bite).
 - **Docs describe the present.** What the system is, how it works, why it is
-  designed that way, and what was measured (with the date and board). No history:
-  no "used to", "legacy", "the old …", "now … instead of …", removed features, or
-  the story of a bug and its fix — that is what `git log` is for. When code
+  designed that way, and what was measured (and on which board). No history and
+  no test dates: no "used to", "legacy", "the old …", "now … instead of …",
+  "measured on <date>", removed features, or the story of a bug and its fix —
+  that is what `git log` is for. When code
   changes, rewrite the paragraph to describe the new state; do not append to it.
 - **Mockups never go into the repo** — show them in the chat or keep them in a scratch
   dir; no `docs/mockups/`, no links to mock files from the docs.
@@ -259,7 +260,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **An LVGL layout that never settles fails silently**: it stops after
   `LV_OBJ_LAYOUT_UPDATE_MAX_PASSES` with the assert off and just costs ~0.8 s per
   relayout. Never create or delete widgets from a `SIZE_CHANGED` handler; a new
-  `LV_SIZE_CONTENT` child clears the parent's flex-assigned size (`os_list`, 2026-10-07).
+  `LV_SIZE_CONTENT` child clears the parent's flex-assigned size (`os_list`).
 - **"Discarded input sections" in the `.map` is not proof of dead code** — a function
   inlined into its own file is discarded too while still used. Grep the whole tree,
   `sim/*.inc` included, before deleting.
@@ -267,13 +268,13 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   vendored/ported file that uses an undeclared symbol fails the build; give it the
   declaration (shim header, or `-include`).
 - **Serial console (V1): the USB port is a WCH CH343 bridge (`1a86:55d3`) on UART0 at
-  115200, not the P4's USB-Serial/JTAG.** Measured 2026-10-01: **RTS asserted holds EN
+  115200, not the P4's USB-Serial/JTAG.** Measured: **RTS asserted holds EN
   low** — the board sits in reset with no output — and releasing it boots.
   So opening the port resets the board (even `idf.py monitor --no-reset`), and anything
   that opens it and leaves RTS asserted (pyserial or node-serialport with defaults)
   keeps it in reset: captures come back empty. Use `idf.py monitor --no-reset` in a pty,
   which releases the lines. Input for a probe arrives on UART0's RX FIFO. A pty
-  monitor stays attached for hours with the UI running (measured 2026-09-30). Keep
+  monitor stays attached for hours with the UI running. Keep
   log floods off the LVGL task: UART output costs ~87 µs a character whether or not
   anyone listens.
 - **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
@@ -323,7 +324,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   and nRF24 select themselves by hand, so hold `radio_bus_lock()` from CS low to CS
   high and around every SX1262 access. Without it, a Meshtastic acknowledgement
   clocked while the CC1101 is selected rewrites its registers, and every channel
-  of the analyser reads -12 dBm from then on (measured on V1, 2026-10-06).
+  of the analyser reads -12 dBm from then on (measured on V1).
 - **`malloc` returns ZEROED memory on a Flipper** and the vendored code counts on it,
   so `libraries/flipper-subghz` compiles with `-Dmalloc=flipper_subghz_alloc`. An
   `assert()` in their driver aborts the firmware, so `flipper_subghz_chip.c` calls

@@ -12,8 +12,8 @@ on hardware here.
 **Three rules keep these documents honest.** Status — what is built, what is
 verified and on which board — lives in the [ROADMAP](ROADMAP.md) and nowhere
 else. Every other document describes the design as it is: how it works, why it
-is built that way, and what was measured, on which board and when. And none of
-them tells history: what changed and when is in the git log.
+is built that way, and what was measured, on which board. None of them tells
+history or dates its tests: what changed and when is in the git log.
 
 ## Project
 

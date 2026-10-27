@@ -148,7 +148,7 @@ Hardware validation must separately measure naming coverage and latency on V1
 Ethernet and hosted Wi-Fi. Simulator screenshots, host packets and a successful
 firmware build do not establish those timings or hardware memory behaviour.
 
-### Validation on 2026-10-07
+### Validation
 
 - The host suite passes, including four localhost transport/XML tests and
   independent known-answer/malformed-input vectors. The wire/merge tests also

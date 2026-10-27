@@ -155,8 +155,8 @@ the question that comes before every other one: *where* is the signal.
 
 **Each channel learns its own floor** -- down at once to a quieter reading, up
 slowly -- and a reading counts when it rises 12 dB above it, or three times the
-channel's usual wobble if that is more. Measured on V1 in a quiet room
-(2026-10-06): clean channels read -91.5 dBm, but 925/927/928 MHz carry
+channel's usual wobble if that is more. Measured on V1 in a quiet room:
+clean channels read -91.5 dBm, but 925/927/928 MHz carry
 GSM/LTE-900 downlink at -61 to -75, 779 MHz LTE-800 downlink swings between
 -87 and -54, and 868.35 sits at a steady -74. Measured against a single floor
 for all channels (the quietest channel's), fourteen channels are "found" on
@@ -296,7 +296,7 @@ vectors: stronger fluctuating 927 MHz background versus a 433.92 MHz remote,
 repeated polling without new measurements, release/repress, and rejection of
 a continuous interferer. The UI fixture exercises that same classifier; it
 does not decode a signal on a wrong frequency. Hardware validation status and
-user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101).
+user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101-or-lr2021).
 Set `AETHER_SUBGHZ_NOISY=1` for the unsupported-signal path and
 `AETHER_SUBGHZ_SHOTS` to a scratch directory for rendered screenshots.
 
@@ -347,7 +347,7 @@ returns it to the CC1101 on the next start. It also transmits, on the chip's
 OOK modem (§8.2), so Send and `.sub` replay work whichever radio is fitted.
 The app is gated by `present` (the accessory **or** an LR2021), not
 `needs_keyboard`. §8.1–8.3 are the measurements the backend stands on, taken on
-a V1 with an LR2021 and no keyboard on 2026-10-20/21.
+a V1 with an LR2021 and no keyboard.
 
 **How it is wired.** `board_lora_iq` streams the raw I/Q; `board_subghz.cpp`
 slices the OOK envelope (power over 24 µs, a floor learned from quiet samples,
@@ -418,7 +418,7 @@ The receive path streams I/Q on a pinned task and slices the envelope live into
 the pulse list the decoders and RAW recorder take; the analyser uses the RSSI
 sweep; transmission goes through the OOK modem; and the app borrows the radio
 from Meshtastic the way Espectro does (ESPECTRO §8.3) for as long as it listens.
-These measurements (V1, 2026-10-21) set its shape.
+These measurements (V1) set its shape.
 
 **The stream's cost.** lr2021-sdr's loop driven through the LR2021's own
 `spi_device`, with the bus acquired for the session, DMA-capable internal

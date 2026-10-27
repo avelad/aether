@@ -1,10 +1,8 @@
 # Meshtastic over LoRa
 
-> **Reasoning, not status.** What is built and what has been checked on the air
-> lives in [ROADMAP.md](../ROADMAP.md) (Phase 6) and nowhere else. This file carries
-> the *why*, the decisions already taken, and the things that would be forgotten
-> if they were not written down. The tranche table in §9 records scope and
-> gates, not progress.
+> **Design, not status.** What is built and what has been checked on the air
+> lives in [ROADMAP.md](../ROADMAP.md) (Phase 6) and nowhere else. This file is
+> how the client works, why, and the evidence its decisions rest on.
 
 **Scope, decided:** LoRa only. **No MQTT** — no internet bridge, no
 uplink/downlink toggles, and none of the configuration tree that hangs off
@@ -22,12 +20,10 @@ V1 detects an **SX1262 or LR2021**; V2 has an **LR2021**; AIR has an
 and status commands. V1's public initialization API is `InitRadio()`;
 V2 uses `InitLr2021()` and AIR uses `InitLr1121()`.
 
-The earlier v2.1.0 pin brought in RadioLib and Arduino as transitive
-dependencies. Moving to `2a039bd` and vendoring `usp_cpp_bus_driver` removed
-them (see [HARDWARE §7](../HARDWARE.md#7-the-lilygo-driver-pin-history)).
-The planned `mesh_phy_radiolib.cpp` adapter was consequently dropped. The seam
-remains useful: different radio chips need their own board backends, while the
-fake PHY makes the protocol stack testable without hardware.
+The driver brings no RadioLib or Arduino dependency
+([HARDWARE §7](../HARDWARE.md)). The seam earns its place anyway: different
+radio chips need their own board backends, and the fake PHY makes the protocol
+stack testable without hardware.
 
 **Decision: one seam, native implementations.** Everything above the radio talks
 to one interface (`components/meshtastic/include/mesh_phy.h`, abridged):
@@ -48,7 +44,6 @@ Two implementations, never both linked:
 
 | | When | Notes |
 |---|---|---|
-| ~~`mesh_phy_radiolib.cpp`~~ | never | **Dropped.** RadioLib is no longer in the project — see the note above |
 | `mesh_phy_board.c` | device | policy only — duty-cycle budget, utilisation buckets, and the radio task (priority 3, below LVGL) that owns RX and TX, woken by the radio's interrupt (§1.1). Chip calls live in `board_lora_*()` in `board.cpp` |
 | `mesh_phy_fake.c` | host tests, simulator | packets go to and come from a callback; the whole stack is host-testable with it |
 
@@ -76,37 +71,35 @@ On V1, LILYGO confirms that the LR2021 shares its RF interface between
 sub-GHz and 2.4 GHz, and that the SKY13453 internal/external switch applies
 to both (VCTL high internal, low MMCX1) — it does not restrict 2.4 GHz to
 either ([T-Display-P4#33](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/33)).
-Since 2026-10-19 Aether offers `LORA_24` on V1 with either antenna; the
-protection that matters is the 5 dBm HF cap, applied by frequency. The internal
+Aether offers `LORA_24` on V1 with either antenna; the protection that matters
+is the 5 dBm HF cap, applied by frequency. The internal
 antenna is the one fitted for the purchased sub-GHz variant, so it may be poorly
 matched at 2.4 GHz — a range limit, not a safety one. Settings shows no 2.4 GHz
 antenna note. V2 LR2021 variants use MMCX1 for sub-GHz and a dedicated MMCX2
 path for 2.4 GHz.
-Settings offers LORA_24 only for LR2021;
-AIR's LR1121 remains on its existing sub-GHz profile and was not widened by
-analogy. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
-limited by the fitted band and driver table. LR2021 support is built, not
-verified over the air. Hardware evidence and remaining gates belong in
-[ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+Settings offers LORA_24 only for LR2021; the AIR's LR1121 is offered sub-GHz
+only. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
+limited by the fitted band and driver table. V1's LR2021 is verified on air on
+868 MHz against a stock node; 2.4 GHz and V2's LR2021 are not. Hardware evidence
+and remaining gates belong in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
 
 ### 1.1 Radio interrupts
 
-**Decision, 2026-10-09:** replace frequent RX/TX polling with GPIO ISR
-notifications to a radio task, while retaining bounded recovery checks.
-**Implemented 2026-10-12**; measured on V1 below. Track V2/AIR hardware
-validation in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+Radio events are GPIO interrupts that notify one radio task, with bounded
+recovery checks behind them. Measured on V1 below; V2/AIR hardware validation is
+tracked in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
 
-#### What was built
+#### How it works
 
 - `board_lora_irq_attach()` puts a GPIO ISR on GPIO 5 (V1: the XL9535's INT,
   falling, pull-up; V2/AIR: the radio's line, rising). The ISR only calls
-  `vTaskNotifyGiveFromISR()`. Where attaching fails, the same task polls at
-  the old 50 ms / 5 ms cadence.
+  `vTaskNotifyGiveFromISR()`. Where attaching fails, the same task polls
+  instead: RX every 50 ms, TX completion every 5 ms.
 - One task, `mesh_rx` in `mesh_phy_board.c`, owns RX and TX. `phy_send()`
   copies the frame, hands it to the task and waits for the outcome;
   `board_lora_tx_start()` enters TX and returns, and `board_lora_service()`
   reports TX_DONE/TIMEOUT. The LoRa mutex and `radio_bus_lock()` are held only
-  for each command, no longer for the whole airtime.
+  for each command, not for the whole airtime.
 - `board_lora_service()` handles one event per call and the task drains until
   nothing is left. With the IRQ attached it first checks the line (V1: reads
   both XL9535 input ports, which also acknowledges INT; V2/AIR: the GPIO
@@ -116,19 +109,18 @@ validation in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
   and RX) and the task's (timeout + 1 s, for one abandoned by reconfigure or
   sleep). Reconfigure, sleep and stop abandon a transmit in flight.
 - **V1 touch storm.** The touch controller's INT is an XL9535 input too, and
-  it shares the expander's I²C bus. Dragging a finger produced ~2 150 edges in
-  half a minute, each costing two expander reads. After a wake that found
-  nothing, the task now waits 50 ms before reading the expander again; a send
+  it shares the expander's I²C bus. Dragging a finger produces ~2 150 edges in
+  half a minute, each costing two expander reads. After a wake that finds
+  nothing, the task waits 50 ms before reading the expander again; a send
   cuts the wait. The XL9535's INT also clears itself when an input returns to
   its last-read value, so edges keep arriving, but they cost only a
   notification.
 
-#### Measured on V1 (SX1262), 2026-10-12
+#### Measured on V1 (SX1262)
 
-Probe counters (temporary, removed) over one-minute windows, the stock T-Deck
-`!0f18702b` as the peer:
+Counters over one-minute windows, the stock T-Deck `!0f18702b` as the peer:
 
-| | Polling (by construction) | IRQ, idle | IRQ, finger dragging (no pause) | IRQ, finger dragging (50 ms pause) |
+| | Polling fallback (by construction) | IRQ, idle | IRQ, finger dragging (no pause) | IRQ, finger dragging (50 ms pause) |
 |---|---|---|---|---|
 | Task wake-ups / min | 1 200 | 60–90 | 2 227 | 371 |
 | Radio status reads (SPI) / min | 1 200, plus 5 ms TX polls | 55–70 | 111 | 112 |
@@ -138,31 +130,26 @@ Probe counters (temporary, removed) over one-minute windows, the stock T-Deck
 - 25/25 direct messages from the T-Deck were acknowledged by V1 itself
   (`from = !a0e1c2ca`, not an implicit relay ACK) across three firmware
   builds. V1 sent each ACK 0.3–0.6 s after reading the DM. The 1.4–21 s
-  round trips the T-Deck reported are its own channel access and the mesh,
-  not this change.
+  round trips the T-Deck reported are its own channel access and the mesh.
 - TX_DONE is handled 6.4 ms after its edge, most of it re-arming receive
-  (`StartReceive()`); the bus is no longer held during the airtime.
-- The user saw no difference in touch response with the pause in place.
+  (`StartReceive()`); the bus is not held during the airtime.
+- Touch response with the 50 ms pause is indistinguishable by hand.
 - Not measured: CPU load, packet loss in bursts or a multi-hour soak, V1's
   LR2021, V2 and AIR (no boards). The RF receiver stays powered, so no battery
   saving is claimed.
 
-#### Baseline and expected benefit
+#### Why interrupts
 
-Until 2026-10-12, `mesh_phy_board.c` polled RX every **50 ms** at priority
-**3**, below LVGL, and `board.cpp` waited for TX completion by reading IRQ
-status every **5 ms**.
-When RX was active, this produced roughly 20 receive-status checks per second
-even without packets. The receive watchdog checks the mode at most once a
-second. These are separate from `svc_mesh`'s 500 ms service loop.
+Polling RX every **50 ms** at priority 3 and TX completion every **5 ms** costs
+about 20 receive-status checks a second with no packets at all. (The receive
+watchdog checks the mode at most once a second; `svc_mesh`'s 500 ms service loop
+is separate.)
 
-An IRQ notification removes the wait for the next RX/TX poll and avoids
-unnecessary status transfers. This particularly helps the LR2021's
-single-packet RX: after a packet it returns to standby, so earlier processing
-and re-arming shorten the interval during which another packet cannot be
-received. CPU load, bus traffic, latency and loss rate must be measured before
-claiming a gain. The RF receiver remains powered; battery savings are not
-established by this design.
+An IRQ notification removes the wait for the next poll and avoids empty status
+transfers. It particularly helps the LR2021's single-packet RX: after a packet
+it returns to standby, so earlier processing and re-arming shorten the interval
+during which another packet cannot be received. The RF receiver stays powered;
+no battery saving is claimed.
 
 #### Wiring and the upstream implementation
 
@@ -186,7 +173,7 @@ boards. Use the Kconfig target/version at compile time. Source:
 The change described in [LILYGO issue #20](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/20)
 is the direct P4 connection on V2. It is not evidence that their firmware
 already services LoRa with a GPIO ISR. Reviewed against `lilygobox-espidf`
-`main` at `5f278355e3b7f1b4c5abc8fcf9cc012d53f91529` (2026-10-09):
+`main` at `5f278355e3b7f1b4c5abc8fcf9cc012d53f91529`:
 
 - [V1 `PollRadioState()`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/hal/device/t_display_p4/v1/radio.cpp#L1246)
   reads the LR2021 event level through the XL9535 over I²C, then reads/clears
@@ -203,11 +190,11 @@ The board driver initializes LR2021 and LR1121 with IRQ routing masks set to
 `NONE`. The application must enable the events it consumes. V1 LR2021 and V2
 use `lr20xx_system_set_dio_irq_cfg(DIO11, mask)`; AIR uses
 `lr11xx_system_set_dio_irq_params(mask, NONE)`, following its reference HAL.
-The existing `Invoke()` API exposes these commands. `PlatformHal` already
-offers `InitGpioInterrupt()` / `DeinitGpioInterrupt()`; a new vendor API is not
-required to attach the P4 handler.
+The driver's `Invoke()` API exposes these commands, and `PlatformHal` offers
+`InitGpioInterrupt()` / `DeinitGpioInterrupt()`, so no new vendor API is needed
+to attach the P4 handler.
 
-#### Implementation requirements
+#### Rules the implementation keeps
 
 1. **Keep the ISR small.** Notify the task with a FreeRTOS `FromISR` API;
    perform no SPI/I²C, mutex acquisition, allocation, logging or LVGL work in
@@ -215,8 +202,8 @@ required to attach the P4 handler.
 2. **Give one worker ownership of radio state.** Route RX, TX, configuration,
    sleep and stop through it, including TX completion notifications to the
    synchronous sender. Retain `mesh_phy_t`, duty-cycle accounting and packet
-   callbacks. Waking only `mesh_rx` would leave the current 5 ms TX poll in
-   place and can deadlock if the sender holds the radio mutex while waiting
+   callbacks. Waking only `mesh_rx` would leave a 5 ms TX poll in place and
+   could deadlock if the sender holds the radio mutex while waiting
    for a completion that the receive task must process.
 3. **Preserve bus arbitration.** Keep the radio mutex and `radio_bus_lock()`
    around transfers, in their established order. Release the shared SPI bus
@@ -237,36 +224,31 @@ required to attach the P4 handler.
    consumer that can acknowledge a port; a radio-only handler must not
    discard another peripheral's event, nor may another reader consume the
    only edge that would wake the radio task. Account for both assertion and
-   deassertion of the radio output. Keep polling available until this route
-   has been verified.
+   deassertion of the radio output. Polling stays available as the fallback.
 6. **Keep recovery and lifecycle bounded.** Retain the mode watchdog at a
-   low frequency (the current one-second cadence is the starting point), TX
+   low frequency (once a second), TX
    deadlines and recovery from missed notifications or failed transfers.
    Clear stale flags and notifications on reconfiguration, sleep/resume and
    restart. Disable/mask the handler before tearing down drivers or task
    state, and wake blocked waits when configuration or stop requests arrive.
-7. **Bring AIR through the same interface.** Its LR1121 board backend exists;
-   route its radio events through the same worker contract.
+7. **The AIR uses the same interface.** Its LR1121 board backend routes radio
+   events through the same worker contract.
    Matching IRQ wiring does not make LR11xx configuration, buffers or packet
    metrics interchangeable with LR20xx.
 
-#### Validation gate
+#### Validation
 
-- Build all three P4 targets. Use deterministic host event sequences for
+- All three P4 targets build. Deterministic host event sequences cover
   notification-before-wait, coalesced events, concurrent RX/TX, TX timeout,
-  reconfiguration, sleep/resume and stop. The fake PHY must retain its
-  existing protocol and duty-budget behavior.
-- On V1, check SX1262 first and LR2021 when available; provoke radio events
-  alongside touch, IMU and RTC activity and verify each expander consumer.
-  Verify that notifications and recovery still work with the screen dark.
-- On V2 and AIR when available, check GPIO 5 assertion, RX_DONE/TX_DONE and
-  error/timeout handling, packet exchange with a stock peer, and sleep/resume.
-- Compare IRQ assertion → task wake → packet read / RX re-arm timing against
-  the polling baseline, along with empty SPI/I²C reads, task wake-ups and CPU
-  load. Use sequence-numbered packets from an independent sender to measure
-  loss and duplicate delivery during bursts and a multi-hour soak with the
-  accessory radios and co-processor active. Keep probes off the LVGL task
-  and remove them in the implementation session.
+  reconfiguration, sleep/resume and stop; the fake PHY keeps its protocol and
+  duty-budget behavior.
+- On V1: radio events alongside touch, IMU and RTC activity, each expander
+  consumer, and notifications and recovery with the screen dark.
+- Owed on V2 and AIR: GPIO 5 assertion, RX_DONE/TX_DONE and error/timeout
+  handling, packet exchange with a stock peer, and sleep/resume.
+- Owed everywhere: CPU load, and loss and duplicate delivery measured with
+  sequence-numbered packets from an independent sender during bursts and a
+  multi-hour soak, with the accessory radios and co-processor active.
 
 Code entry points: [mesh PHY worker](../../components/meshtastic/mesh_phy_board.c),
 [board radio HAL](../../components/board/board.cpp),
@@ -279,9 +261,9 @@ and [expander reads/acknowledgment](../../libraries/cpp_bus_driver/src/chip/i2c/
 
 The radio is configured in **conducted dBm** and uses the fitted PA's per-band
 board limit: up to 22 dBm on sub-GHz bands (the LR2021 LF PA table is limited
-to 20 dBm below 700 MHz), and 5 dBm on LR2021 at 2.4 GHz. The service does not
-apply the earlier fixed 10 dBi antenna margin or silently lower the selected
-board output to an ERP/EIRP-derived value. Settings labels the value as
+to 20 dBm below 700 MHz), and 5 dBm on LR2021 at 2.4 GHz. The service applies no
+antenna margin and does not silently lower the selected board output to an
+ERP/EIRP-derived value. Settings labels the value as
 conducted power; actual ERP/EIRP also includes antenna gain, so the antenna and
 regional power rules must be checked for the selected installation. Aether does
 not claim regulatory approval from the modem profile alone.
@@ -356,8 +338,8 @@ because its reviewed controller has no 1.625 MHz LoRa bandwidth enum.
 | `NarrowSlow` | 62.5 kHz / — | 8 | 4/6 | `EU_N_868` |
 | `MediumTurbo` | 500 / 1,625 kHz | 9 | 4/5 | `EU_433`; 2.4 GHz controller support required |
 
-The seven stock presets that already worked in EU_868 remain there, including
-`LongSlow` for interoperability. The three 500 kHz sub-GHz Turbo presets are
+Seven stock presets are offered in EU_868, including `LongSlow` for
+interoperability. The three 500 kHz sub-GHz Turbo presets are
 not a blanket European exclusion: the 1 MHz `EU_433` plan can fit them, while
 the 250 kHz `EU_868` plan cannot. LR2021's unavailability of the separate 1.625
 MHz wide-LoRa mode also keeps 2.4 GHz Turbo out of its UI.
@@ -388,28 +370,27 @@ canonical spelling. The standard enum `LONG_MODERATE` is displayed and hashed
 as `LongMod`, not `LongModerate`. When `use_preset=false`, QR exports carry the
 explicit modem parameters; the community profile's visible name is not used as
 a modem enum. Slot arithmetic and the full occupied channel width are checked
-before applying a config. This intentionally rejects the historical first
-`EU_433` channel that extends below 433.05 MHz and any rounded `LORA_24` slot
+before applying a config. This rejects the first `EU_433` channel that extends below 433.05 MHz and any rounded `LORA_24` slot
 whose occupied width crosses 2483.5 MHz, without silently shifting a channel or
 changing the hash's slot count.
 
-Old `/store/mesh.cfg` files without a region load as `EU_868`. The migration
-keeps channel names and keys, node identity, position settings and explicit
-frequency overrides. Legacy `preset=SFNarrow` is migrated to the explicit modem
-parameters while retaining its exact channel, key, identity and frequency.
+A `/store/mesh.cfg` without a region loads as `EU_868`, keeping channel names
+and keys, node identity, position settings and explicit frequency overrides; a
+`preset=SFNarrow` line loads as the explicit modem parameters with its exact
+channel, key, identity and frequency.
 
-The presets, region geometry and migration have host known-answer tests. The QR
+The presets, region geometry and configuration loading have host known-answer
+tests. The QR
 vectors are hand-computed protobuf bytes checked independently of the encoder;
 physical LR2021 exchange for `Medium24` remains unverified.
 
 ---
 
-## 4. What the mesh actually does, and what we implement
+## 4. What the mesh actually does, and what Aether implements
 
-The list below exists because the first two passes at this analysis missed
-half of it. Meshtastic is not "text over LoRa".
+Meshtastic is not "text over LoRa".
 
-### In v1
+### Features
 
 | Feature | Why it earns its place |
 |---|---|
@@ -418,17 +399,17 @@ half of it. Meshtastic is not "text over LoRa".
 | **Manual channel editor** | Built. Meshtastic › Chats › Add › Create opens it: name, and Default (AQ==), Generate key, Enter key or No encryption. Generated 32-byte keys are shown before saving and can be regenerated. Manual keys accept Base64/hex (1-byte shorthand or 16/32 bytes); invalid/weak lengths are refused. Slot 0 cannot be deleted |
 | Text on a channel | The point |
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
-| Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message now has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
+| Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
 | Node list with **hop count** | `hop_start − hop_limit` from the header. The relay byte is stored (`relay_low_byte`) but not shown. The list searches name, short name and `!id`, sorts by recent/name/hops/signal and filters to favourites |
 | **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR, position, battery, voltage, Channel Util, Air Util TX, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
 | **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. The detail adds distance and compass bearing from our own GNSS fix when there is one |
-| **Nodes on the map, with a layers button** | The map already draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
+| **Nodes on the map, with a layers button** | The map draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
 | **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present, and a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only: the node detail shows "21.5 °C · 65 % · 1013 hPa" with how long ago it arrived). Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
-| Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but currently receive-only, and EU_868 / EU_N_868 share usage — see §2 |
+| Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but receive-only, and EU_868 / EU_N_868 share usage — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
-| Antenna choice | V1 only: Settings › Antennas (its own section since 2026-10-26, as the LR2021's other apps share the antenna) offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2 LR2021 uses its separate 2.4 GHz MMCX2 path; AIR/LR1121 remains unchanged |
+| Antenna choice | V1 only: Settings › Antennas (its own section, because the LR2021's other apps share the antenna) offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2's LR2021 uses its separate 2.4 GHz MMCX2 path; the AIR's LR1121 uses its internal antenna |
 | Conversations | Four sections, Chats / Nodes / Pins / My node (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
 Conversation rows follow their content height, with a 112 px minimum. The
@@ -439,17 +420,16 @@ shows the unchanged complete message. The ordinary flex list fits all
 `CONV_MAX` (56) rows in its first page, so variable heights do not need a fixed
 virtual-row pitch.
 
-### 4.3 How it looks (redesign, 2026-10-13)
+### 4.3 How it looks
 
-**Four places, always in sight.** The old five chips mixed three conversation
-filters with two sections, and "Pins" fell off a portrait screen. Chats, Nodes,
+**Four places, always in sight.** Chats, Nodes,
 Pins and My node are a segmented control on each section's own screen when
 upright, and a rail down the left of **every** view when sideways — a node's
 detail still says "Nodes" beside it. My node holds our identity, status and one
 Edit name and status action; its editor saves explicitly, so Cancel or leaving
 it discards the draft. Chats offers Add channel beside the channel heading: scan
 a QR, use an invitation link or create a channel. Sharing the full configuration
-remains available there. Settings retains the radio controls in its standard
+is there too. Settings keeps the radio controls in its standard
 cards, without identity, channels, position controls or duplicate message
 switches. Position sharing and its precision and movement rules live under
 My node → Location.
@@ -550,11 +530,11 @@ unread, and the difference shows the moment it is opened.
 The open thread tells `svc_mesh_set_viewing()` which conversation is in front
 of somebody -- the thread on top, in the app in front, with the screen on and
 unlocked -- and `refresh_notes()` skips it the way it skips a muted one. The
-same test gates marking messages read: the thread kept running behind a dark
-or locked screen and used to mark every arrival read there, so the lock screen
-lit up with the notice and it vanished before anybody had unlocked (V1,
-2026-10-14). Now it stays until the thread is seen again, and is read then. The
-app re-checks every 700 ms; a message in the moment between the screen going
+same test gates marking messages read: the thread keeps running behind a dark
+or locked screen, and marking arrivals read there would make the lock screen
+light up with a notice that vanishes before anybody unlocks. The notice stays
+until the thread is seen again, and is read then. The app re-checks every
+700 ms; a message in the moment between the screen going
 off and that check is announced quietly when the check runs.
 
 **Tapping a notification opens the conversation it came from — the seam is
@@ -570,16 +550,14 @@ thing for an event, which is why it lives there and not here.
 **Several unread conversations collapse into one summary.** A busy mesh cannot give a banner per
 packet. The rule is: one unread conversation posts its own line and opens that
 thread; two or more become a single "7 unread messages in 3 conversations" that
-opens the list. The mechanism already exists — `os_notify_update()` replaces a
-notification in place, matched on app id and *title*, without re-sliding the
+opens the list. `os_notify_update()` replaces a notification in place, matched on app id and *title*, without re-sliding the
 banner or adding another unread — so the title stays "Meshtastic" and only the
 body changes.
 
-**Favourites — built** (`mesh_nodedb.c`). The node list is 107 entries on a real Spanish mesh, and sorting
-by last-heard buries exactly the node somebody cares about. A favourite pins to
-the top **even when it has not been heard for days**, which is precisely when it
-is worth seeing. Two rules fell out of building it, and both have negative
-controls: a **full table never evicts a favourite** — one that vanished the
+**Favourites** (`mesh_nodedb.c`). The node list is 107 entries on a real Spanish
+mesh, and sorting by last-heard buries exactly the node somebody cares about. A
+favourite pins to the top **even when it has not been heard for days**, which is
+precisely when it is worth seeing. Two rules, both with negative controls: a **full table never evicts a favourite** — one that vanished the
 moment the mesh got busy would be the opposite of pinned, and on 107 nodes busy
 is normal — and when *every* slot is pinned, a new node is **refused rather than
 swapped in**, which is honest and rarer than losing the nodes somebody chose.
@@ -588,7 +566,7 @@ The order is computed on insert, not on read: a list that re-sorts while
 somebody is scrolling moves the row out from under their thumb, and on a mesh
 where a packet lands every few seconds that would be constant.
 
-**Capacity and retention (2026-10-15).** The table holds **2048 nodes** in
+**Capacity and retention.** The table holds **2048 nodes** in
 PSRAM. When full, it replaces the least recently heard node that is **neither
 a favourite nor a saved direct correspondent**. If every entry is protected,
 new entries are refused; existing peers continue updating normally.
@@ -606,14 +584,14 @@ service runs it on restore and every hour, including while the radio is off,
 using monotonic time for scheduling and requiring a plausible wall clock for
 expiry. Removal increments the node revision so an open list refreshes, and
 the service defers the card write to its normal save cycle. Startup restores
-nodes and messages together **before pruning**, migrating direct chats from
-legacy message files even when those messages have already expired. Maps and
+nodes and messages together **before pruning**, so a direct correspondent is
+marked from the message files even when those messages have already expired. Maps and
 Meshtastic use the same restore path and never reload over live traffic.
 
 Verification: `test_mesh_nodedb.c` checks independently written chat-marker
 records, mixed protected full tables and full-capacity names/keys/statuses under
-ASan/UBSan. `test/host/run_mesh_retention.py --retention-only` exercises legacy
-file migration, hourly maintenance with the radio off, ring rollover, card
+ASan/UBSan. `test/host/run_mesh_retention.py --retention-only` exercises message files
+without chat markers, hourly maintenance with the radio off, ring rollover, card
 reload and actual swipe deletion on TFT/AMOLED in both orientations. The table
 occupies 528 KiB of PSRAM in the V1 link map; the shared temporary text buffer
 is bounded at 448 KiB. Device latency and a long-running radio soak are unmeasured.
@@ -624,33 +602,30 @@ to see that, not to have the evidence deleted. And **a clock that jumped
 backwards prunes nobody**: `last_heard_s` is wall clock, so an SNTP step or a
 GNSS fix correcting the RTC puts every timestamp in the future, and unsigned
 arithmetic would then make every node look ancient and empty the list in one
-call. Same class of bug as the position timer, opposite safe direction — there
-the answer was "send anyway", here it is "touch nothing".
+call. The position timer faces the same clock step and answers "send anyway";
+here the safe answer is "touch nothing".
 
 **No microSD is not our screen to draw.** `.needs_sd` is the established
 pattern: the launcher tile dims to 40 %, the app refuses to open, and a tap
-shows a five-second explanation. An earlier M4 mockup invented an in-app "insert
-a card" screen, which would have been a second answer to a question the OS
-already answers. The only hand-written part is the `WHY_*` entry in
+shows a five-second explanation. An in-app "insert a card" screen would be a
+second answer to a question the OS already answers. The only hand-written part is the `WHY_*` entry in
 `app_launcher.c` — see [APP-PATTERN.md](../APP-PATTERN.md).
 
 ### 4.2 The conversation thread
 
-**A timeline that changes at its ends.** The thread used to be rebuilt whole
-whenever the message store's revision moved, and that revision is global: a
-message on another channel, or an acknowledgement for another chat, deleted
-every bubble and dropped the reader back at the newest one, every 700 ms on a
-busy mesh. "Show earlier" did the same, landing at the bottom again. That, not
-the paging, is why the thread felt rough.
+**A timeline that changes at its ends.** The message store's revision is
+global: a message on another channel, or an acknowledgement for another chat,
+moves it. Rebuilding the whole thread on every move would delete every bubble
+and drop the reader back at the newest one, every 700 ms on a busy mesh.
 
-Now `tl_build()` lays the conversation out as one list, oldest first, with the
+`tl_build()` lays the conversation out as one list, oldest first, with the
 channel's pins woven in by time, each entry carrying a signature of everything
 its drawing depends on (delivery state, reactions, a shared pin's fields).
 `thread_sync()` compares that list against what is drawn: new entries are
 appended, an entry whose signature changed is redrawn where it stands, and a
 change elsewhere in the store touches nothing. Only an entry leaving the middle
 (a pin lapsing, the store dropping its oldest) redraws the run, and then around
-the bubble that was on screen. `os_list` was not used: its virtual mode needs
+the bubble that was on screen. `os_list` is not used: its virtual mode needs
 fixed-height rows, and its pages grow downwards — a chat needs variable
 heights, the newest at the bottom, and older ones arriving above.
 
@@ -671,17 +646,16 @@ heights, the newest at the bottom, and older ones arriving above.
   If the card history is still being restored, opening waits for it before
   placing the divider or marking the conversation read. Opening then drops its
   notification.
-- **Sender names** are repainted on every drawn bubble. The old list of 24
-  labels filled oldest first, so in a window of forty the newest senders, the
-  ones on screen, never picked up their NodeInfo name.
+- **Sender names** are repainted on every drawn bubble, so the senders on
+  screen pick up their NodeInfo name as soon as it arrives.
 
 Checked in the simulator (`--test-mesh-ui`, both panels, portrait and
-landscape, 2026-10-12): another channel's message leaves every bubble at the
+landscape): another channel's message leaves every bubble at the
 same pixel, three arrivals while reading are counted and move nothing, an
 acknowledgement redraws in place, each load from the top keeps the anchor
 bubble's position, and an open with fourteen unread lands at the divider.
-Measured on V1 in landscape (2026-10-12, a session probe timing every
-`lv_timer_handler` pass, 120 seeded messages kept in RAM only): opening the
+Measured on V1 in landscape (timing every `lv_timer_handler`
+pass, 120 seeded messages kept in RAM only): opening the
 thread is one 151 ms pass with 20 bubbles (253 ms with 40); a message on
 another channel costs at most 4.9 ms and moves nothing; three arrivals while
 reading are counted and leave the top bubble at the same pixel; each load from
@@ -729,8 +703,8 @@ A node publishes one short sentence about itself — "En refugio Góriz",
 string of at most **80 bytes** (`mesh.options`). Firmware 2.7.20 and later
 carry it (`StatusMessageModule`); the Meshtastic design decision is
 [meshtastic/design#115](https://github.com/meshtastic/design/issues/115), and
-Android, iOS and the stock screens (BaseUI) all draw it. The T-Deck's colour UI
-(`device-ui`) did not at the time of writing.
+Android, iOS and the stock screens (BaseUI) all draw it; the T-Deck's colour UI
+(`device-ui`) does not.
 
 **Theirs.** Shown under the name in the node list (Notes glyph, ordinary text
 colour, never tinted) on one line that scrolls when it does not fit
@@ -808,8 +782,8 @@ the same peer within 30 seconds is refused by the service, including resends.
 therefore uses **PRIVATE_APP (256)** with an Aether-specific envelope. It neither
 sends nor interprets this private format on port 38, and does not fall back to
 text or `ALERT_APP`. A stock device's radio ACK must never be presented as a
-human confirmation. Migration to port 38 requires a verified upstream schema
-and interoperability vectors.
+human confirmation. Moving to port 38 requires a verified upstream schema and
+interoperability vectors.
 
 The sender's chat card separately shows transport delivery and **Waiting for
 human confirmation**. Only a matching, sealed human receipt from that peer
@@ -824,9 +798,9 @@ Receiving a page never grants permission to interrupt subsequent pages. The
 ring shows the sender, full message, **Silence** and **Confirm receipt**, with
 wrapped prose and two panes sideways. The active page lasts at most 60 seconds;
 further pages wait without replacing it. Priority is alarm, critical mesh alert,
-page, timer. Sound follows the existing `os_ring` alarm policy (including Silent),
-and vibration still follows the master haptic policy. V2/AIR's ES8389 audio path
-remains pending; the paging feature does not add that backend.
+page, timer. Sound follows the `os_ring` alarm policy (including Silent), and
+vibration follows the master haptic policy. V2/AIR's ES8389 audio path is not
+integrated, so they ring silently.
 
 **Silence is not confirmation.** Opening the shade or chat, marking messages
 read, unlocking, timeout and duplicate reception never generate a human receipt.
@@ -847,10 +821,10 @@ restoring a page never starts its old sound. Unresolved pages are protected from
 history eviction and age pruning. If all 300 history slots are protected, a new
 message is refused rather than erasing an unresolved page.
 
-The existing message file carries an optional `pg:` metadata token after `sn:`.
-The `# paging-v1` header enables parsing that token: legacy message text cannot
-be reinterpreted as a confirmed page on upgrade. New literal text starting with
-`pg:` is guarded with an explicit empty token, like `al:` and `sn:`.
+The message file carries an optional `pg:` metadata token after `sn:`, parsed
+only in a file with the `# paging-v1` header, so text written without it can
+never be read as a confirmed page. Literal text starting with `pg:` is guarded
+with an explicit empty token, like `al:` and `sn:`.
 
 **Private wire contract.** Both kinds are direct, PKC-sealed `Data` on port 256,
 with `want_ack` in the radio header and no automatic `want_response` request:
@@ -874,7 +848,7 @@ and channel-encrypted lookalikes are never accepted as pages or human receipts.
 Validation: `test/host/test_mesh_paging.c` uses independently specified wire and
 card bytes, malformed cases, direction/peer checks and protected-history limits.
 `python3 test/host/run_mesh_paging.py --shots /tmp/aether-paging-shots` exercises
-real pointer hold/taps, the existing send menu, privacy under lock, silence and
+real pointer hold/taps, the send menu, privacy under lock, silence and
 read negative controls, sealed packets in both directions, lost-receipt retries,
 late confirmations and card reload. It captures both panels/orientations and the
 receiver in all six languages. Hardware checks are tracked in ROADMAP, not here.
@@ -929,7 +903,7 @@ joined offers silent, one notification per beacon, the sheet from the
 notification, add and the confirmed switch; V1 compile. Not yet from a stock
 node in beacon mode.
 
-### v2 features
+### More features
 
 - **PKC direct messages.** X25519 + AES-CCM;
   sending waits for the recipient's public key.
@@ -982,11 +956,11 @@ node in beacon mode.
     in our Pins) but has no transmit state of its own, because the message in
     that chat carries the delivery. Only for a **new** pin: one already out on a
     channel stays on channels, or its copy there would be left saying something
-    the local one no longer does. The service refuses with `NO_CHAT`, `NO_KEY`,
+    the local one does not. The service refuses with `NO_CHAT`, `NO_KEY`,
     `NO_SUCH`, and stores nothing on a refusal, so a private send can never open
-    a conversation. The lock does not apply and its switch is hidden. Detail
-    view has no "send to a direct chat" button — it was built first and removed:
-    the choice belongs to creation.
+    a conversation. The lock does not apply and its switch is hidden. The
+    detail view has no "send to a direct chat" button: the choice belongs to
+    creation.
     **Editing resends to where it went the first time.** A pin remembers a
     private destination (`mesh_wp_t.dm_node`, persisted as an optional ` d<node>`
     token so a file without it reads as always): the recipient of one we sent,
@@ -1010,9 +984,9 @@ node in beacon mode.
   - **Text that follows the clock.** "Expires in 43 min", "2 h ago" and
     distances are re-derived in place every few seconds in the Pins list, the
     detail and the thread bubbles (`dyn_*` in `app_meshtastic.c`), without
-    rebuilding the view; a pin that lapses leaves the view it is in. They were
-    computed once when the view was built and went stale. A test moves the
-    expiry instead of waiting an hour, and fails if the tick is disabled.
+    rebuilding the view; a pin that lapses leaves the view it is in. A test
+    moves the expiry instead of waiting an hour, and fails if the tick is
+    disabled.
   - **Privacy.** A waypoint is an *exact* position on a channel that may have
     the public key. The editor says so, and says it again when our own position
     broadcast is coarse (§6).
@@ -1020,7 +994,7 @@ node in beacon mode.
     as a scrolling grid in a sheet) and drawn; a foreign codepoint falls back to
     📍 and is kept as received. Page 3 (§9.2) is not offered here, but a pin
     that arrives with one of its single-codepoint glyphs — 🗼 is the obvious
-    one — now draws it instead of falling back.
+    one — draws it instead of falling back.
   - **UI.** A Waypoints row in the Maps layers sheet; purple pins (tip on the
     coordinate) with a name plate from zoom 12; a dashed line and distance to
     the selected one; a third subject on the one map card (`s_focus_wp`,
@@ -1045,31 +1019,25 @@ node in beacon mode.
     notification entry follows the same policy. The shared service retains
     its two-minute warm-start linger and other clients' independent holds.
     Disabling GPS is always respected, including while either view is open.
-  - **Bugs this work found and fixed.** Maps reloaded the node file from the card on every open, discarding what the
-    radio had learned since the last save — a node's public key included, so opening
-    the map switched off direct messages to anybody heard in that minute; it now
-    reads the card only when memory is empty, as the app does. `mesh_router_sent()` made every echo of
-    our own packet a DUPLICATE, so `MESH_RX_OURS` — the "a neighbour repeated
-    it" verdict — was unreachable for anything we had sent; every echo is now
-    OURS and its content is never processed (else our own text would be filed
-    as received). `mesh_position_bearing_deg()` overflowed `int32_t` across the
-    antimeridian (UBSan), and `mesh_position_distance_m()` reported 20 000 km
-    between two points either side of ±180°. The Maps layers sheet drew no layer
-    *names*: `flex_grow` on a label in a content-sized column collapsed it to
-    zero height. The fake PHY kept only the first 32 transmitted frames; it now
-    keeps 128, which the waypoint tests alone exceed.
+  - **Invariants, each with a test.** Maps reads the node file from the card only
+    when memory is empty, as the app does — rereading it would discard what the
+    radio learned since the last save, public keys included. Every echo of our
+    own packet is `MESH_RX_OURS` (the "a neighbour repeated it" verdict) and its
+    content is never processed, or our own text would be filed as received.
+    Bearing and distance are computed without `int32_t` overflow across the
+    antimeridian (UBSan), so two points either side of ±180° are close, not
+    20 000 km apart. The fake PHY keeps 128 transmitted frames, which the
+    waypoint tests alone exceed.
 
-  Tranches: **W1** codec, store, receive · **W2** layer, card, tab,
-  detail · **W3** create, edit, delete, lock · **W4** notifications, and
-  distance/bearing (which also closes that gap for nodes). Verified by
+  Verified by
   `test_mesh_waypoints.c` (host, with mutations of the lock, tombstone and clock
   rules shown to fail), `test_mesh_position.c` and `test_mesh_router.c`, and in
   the simulator by `--test-meshtastic` (receive, lock, send, SENT → REPEATED,
   edit, timed expiry, refusals, retraction, delete for me and for everyone,
   reload, the Pins tab, detail, map pin and card, and a long press), plus
   `--test-maps`, `--audit-fonts`, `--audit-touch` and `--smoke`. On the air
-  (2026-09-30, below) a stock T-Deck decodes ours on a channel and sealed to it,
-  and we store its own, icon included. Still unchecked: that a phone app *draws*
+  (below) a stock T-Deck decodes ours on a channel and sealed to it,
+  and we store its own, icon included. Unchecked: that a phone app *draws*
   ours, honours `INT32_MAX`, and accepts our `expire = 1` retraction.
 - **Replies and emoji reactions.** Text replies
   carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
@@ -1083,17 +1051,17 @@ node in beacon mode.
   answers traces addressed to it without relaying other packets. Incoming
   replies on any configured channel are matched by target and request ID, and
   the service logs unmatched replies.
-- **Favourites.**
+- **Favourites** (§4.1).
 - **Distance and bearing to a node** (node detail, and for waypoints), from our own fix; nothing is shown without one.
 
-### Port and CLIENT_MUTE interoperability audit (2026-09-24)
+### Ports, and what CLIENT_MUTE does with them
 
 The port numbers are checked against the upstream
 [`portnums.proto`](https://github.com/meshtastic/protobufs/blob/master/meshtastic/portnums.proto).
 `CLIENT_MUTE` means this handheld never relays another node's packet. It still
 receives channel traffic and answers requests addressed to itself.
 
-| Port | Current behaviour |
+| Port | Behaviour |
 |---|---|
 | `TEXT_MESSAGE_APP` (1) | Receive and send channel text, PKC direct messages, quoted replies and emoji reactions; route acknowledgements update status |
 | `POSITION_APP` (3) | Receive and store node positions; send our own position only when enabled, GNSS has a recent fix, and the configured movement/interval policy permits it |
@@ -1101,7 +1069,7 @@ receives channel traffic and answers requests addressed to itself.
 | `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
 | `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Decode received EnvironmentMetrics (variant 3: temperature, relative humidity, barometric pressure — fields 1–3, `optional`, so a BMP280's missing humidity stays missing and 0 °C is a reading); we have no sensor and never send it. Readings outside −90…70 °C, 0…100 %, 300…1100 hPa are dropped one by one; they live in memory only, like voltage. Other variants (air quality, power, health, …) are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
-| `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 features) |
+| `WAYPOINT_APP` (8) | Received, stored, shown and sent (see *More features*) |
 | `NODE_STATUS_APP` (36) | Received into the node list (§4.5); ours sent on the primary channel on a change, two minutes after the radio comes up and every 12 h, and an empty one when cleared |
 | `MESH_BEACON_APP` (37) | Received (§4.8): an invitation from a nearby mesh, kept and announced once; joined only on a press, by adding the channel or switching the radio, whichever its radio makes possible. Never sent |
 | `DETECTION_SENSOR_APP` (10) | Received (§4.6): filed in its conversation as a sensor's message; an event notifies, and rings as an alert with a BEL; a heartbeat is stored, never unread. Never sent |
@@ -1115,16 +1083,16 @@ This is not evidence that every such sender has a broken NodeInfo codec. The
 automatic request is limited to decoded text senders and nameless nodes heard
 in the last five minutes to avoid a request storm.
 Telemetry, the identity exchange and traceroute were checked against a stock
-peer on 2026-09-30 (next section), QR links on 2026-10-06 (*QR links on V1*,
+peer (next section), QR links too (*QR links on V1*,
 below). Traceroute to a peer without cached NodeInfo was not.
 
-### Field check against a stock T-Deck (2026-09-30)
+### Field check against a stock T-Deck
 
 A V1 running Aether and a T-Deck Plus on stock 2.7.26.54e0d8d, both on the
 Mac's USB, on SFNarrow, a metre apart. The T-Deck was driven through the
-Meshtastic Python library; Aether through a temporary serial harness calling
-the same `svc_mesh` API the app calls (removed the same day). Every line was
-seen decoded on the far side, not inferred from our own log.
+Meshtastic Python library; Aether through a serial harness calling the same
+`svc_mesh` API the app calls. Every line was seen decoded on the far side, not
+inferred from our own log.
 
 | Checked | Result |
 |---|---|
@@ -1135,25 +1103,24 @@ seen decoded on the far side, not inferred from our own log.
 | Telemetry, both ways | ✓ battery (101 on USB), voltage, Channel Util, Air Util TX |
 | Their position | ✓ stored as sent, already truncated by *their* channel's `position_precision` |
 | Quoted reply and reaction, both ways | ✓ `reply_id`, `emoji = 1` |
-| Alert (port 11) from them | ✓ filed as text (2026-09-30; since 2026-10-14 it rings, §4.4 -- not yet re-checked on the air) |
+| Alert (port 11) from them | ✓ received; the full-screen ring (§4.4) is not checked on the air |
 | Traceroute, both ways | ✓ the reply comes back, SNR towards and back reported |
 | Waypoints, both ways, on a channel and sealed to one node | ✓ icon, expiry, description; the sealed one acked |
-| DM retries with the T-Deck unable to transmit | ✓ after a fix — SENDING through three attempts, then UNACKED; acked on a retry once it transmits again |
+| DM retries with the T-Deck unable to transmit | ✓ SENDING through three attempts, then UNACKED; acked on a retry once it transmits again |
 | Asking a node we do not know for its NodeInfo | ✓ on our side — asked once, with our full User, acked by the T-Deck; it did not answer, for the stock reasons below |
 | Our position broadcast | ✗ not checked: no GNSS fix indoors |
 
-**Three bugs, found and fixed that day**, each with a test that fails without
-its fix:
+**Three rules the check pins down**, each with a test:
 
-1. **A relay repeating our DM counted as its delivery.** The echo rule is for
+1. **A relay repeating our DM is not its delivery.** The echo rule is for
    broadcasts; a DM waits for its recipient's ack.
-2. **Our NodeInfo request carried an empty payload.** Stock firmware files the
-   User a NodeInfo carries under the sender, so the app on the T-Deck showed us
-   with no name, role or key the moment we asked. Android puts its own User in
-   a request; so do we.
-3. **The node list stored one name per node.** Every short name was lost on
-   reboot, and a nameless node came back named `!<num>`, which read as
-   introduced, so it was never asked again. Old files heal on load.
+2. **Our NodeInfo request carries our own User.** Stock firmware files the User
+   a NodeInfo carries under the sender, so an empty request would show us on the
+   peer with no name, role or key. Android puts its own User in a request; so do
+   we.
+3. **The node list stores both names.** A short name survives a reboot, and a
+   nameless node stays nameless rather than coming back as `!<num>` — which
+   would read as introduced, so it would never be asked again.
 
 **Stock NodeInfo replies are rationed** — read from the T-Deck's own log
 (`security.debug_log_api_enabled`), not inferred:
@@ -1172,13 +1139,13 @@ its fix:
 - `lora.tx_enabled = false` silences a stock node without a reboot, which is
   how the retry test was run.
 
-### QR links on V1 (2026-10-06)
+### QR links on V1
 
 - **Join.** A full link with four channels (SFNarrow, Iberia, Test, Madrid),
   photographed and opened from the Gallery, showed all four in the preview and
-  replaced the configuration; text on Iberia then went both ways. The preview
-  first showed three in landscape: the channel list could not be dragged
-  (fixed the same day; `--test-mesh-ui` now drags an eight-channel preview).
+  replaced the configuration; text on Iberia then went both ways. The preview's
+  channel list drags in landscape (`--test-mesh-ui` drags an eight-channel
+  preview).
 - **Share.** The iOS app read our "Channel and radio" QR as those four channels
   plus region EU868, preset off, 62.5 kHz, CR 4/5, SF7 and an override of
   869.618 MHz, which is SFNarrow. It was read, not saved: the phone had no radio
@@ -1187,24 +1154,21 @@ its fix:
   `psk.count < 3 ? "Unencrypted" : "Encrypted"`); the link does carry the
   one-byte default key. Android was not tried.
 
-### Position broadcast, Aether to Aether (2026-10-06)
+### Position broadcast, Aether to Aether
 
 A second Aether (`!a0e1c2ce`, same firmware) outdoors with a fix; the V1
-indoors on SFNarrow with a temporary logging probe (`--wrap` on the position
-decoder, removed the same day). Three broadcasts arrived directly, 0 hops,
+indoors on SFNarrow, logging the position decoder. Three broadcasts arrived directly, 0 hops,
 −51 to −61 dBm: two at 11 bits and one at 16 (the precision was changed
 between them on purpose), each truncated to the middle of its square, no
 altitude, as §6 says. The node list offers *View on map* for it.
 
-The same log showed stock nodes' positions with "precisions" of 75–203, which
-no precision can be: **we read and wrote `precision_bits` as field 11, which is
-`PDOP`; it is field 23** (`meshtastic/protobufs`, `mesh.proto`, `Position`).
-Every position we sent before the fix told stock receivers PDOP = 11 and no
-precision. The truncation itself was right. The host test had encoded its
-vector with the same field 11, so it agreed with the decoder; it now carries
-PDOP 11 *and* precision 32 and fails on the old decoder. Still owed: a stock
-receiver (the T-Deck or a phone app) showing one of our positions with its
-precision.
+**`precision_bits` is field 23 of `Position`; field 11 is `PDOP`**
+(`meshtastic/protobufs`, `mesh.proto`). Stock nodes send PDOP values such as
+75–203, which a decoder confusing the two would read as impossible precisions.
+The host vector carries PDOP 11 *and* precision 32, so a codec that confuses
+them fails — a vector encoded by the codec under test would agree with it. Owed:
+a stock receiver (the T-Deck or a phone app) showing one of our positions with
+its precision.
 
 **Caution for the next field check.** A NodeInfo injected through a client
 *as the local node*, without `macaddr`, overwrote that node's own entry; on the
@@ -1217,13 +1181,13 @@ the local node.
 - **MQTT**, entirely — decided.
 - **Remote administration** (configuring another node over the air). It is a
   whole permission model and a second config surface. The community document's
-  section 2 describes it; it is not v1 or v2.
+  section 2 describes it; not built.
 - **Store & forward** — belongs to a mains-powered router, not a handheld.
 - **Range test** — floods the channel by design.
-- **Neighbour info**, **audio/codec2**. (The detection sensor was here; since
-  2026-10-15 its messages are received, §4.6. We have no sensor pin to send.)
-- **Canned messages** and **ignored nodes** — decided (2026-09-30): not wanted.
-- **Compressed text** (port 7, Unishox2) — decided (2026-09-30): not wanted.
+- **Neighbour info**, **audio/codec2**. (Detection-sensor messages are
+  received, §4.6; there is no sensor pin to send from.)
+- **Canned messages** and **ignored nodes** — decided: not wanted.
+- **Compressed text** (port 7, Unishox2) — decided: not wanted.
   Stock firmware neither sends nor decompresses it (both paths are commented
   out in upstream `Router.cpp`), so a mesh of stock nodes never carries it.
 - **Time from the mesh**: we have GNSS and SNTP. Worth reading as a fallback
@@ -1240,24 +1204,17 @@ several copies of the same packet.
 
 ## 5.2 Emoji, because the mesh already speaks in them
 
-Spanish Meshtastic traffic is full of emoji and this OS currently renders every
-one of them as a box. Worse, that is *silent*: `--audit-fonts` checks the
-strings we ship, not the text somebody else sends us.
+Spanish Meshtastic traffic is full of emoji, and a missing one is *silent*:
+`--audit-fonts` checks the strings we ship, not the text somebody else sends us.
 
-**Colour, and the first answer here was wrong.** This section originally said
-monochrome, on the grounds that LVGL fonts are alpha bitmaps and colour emoji
-would need "an image pipeline nobody needs". Both halves of that were worth
-checking, and only the first survived.
-
-The font part is true: `lv_font_conv --bpp 4` stores four bits of *alpha* per
+**Colour.** LVGL fonts are alpha bitmaps: `lv_font_conv --bpp 4` stores four bits of *alpha* per
 pixel and the colour comes from the label at draw time, so a font has nowhere to
 put a second colour. But LVGL ships `lv_imgfont`, which maps a codepoint to an
 image and hands back an `lv_font_t*` that drops into the same `.fallback` chain.
 It is a Kconfig option, not a port.
 
-What settled it was building the monochrome version and looking at it. At 16 px
-the boxed-letter glyphs read fine — 🆗 and 🆘 were legible, against expectation —
-but 😀 😂 🙂 😉 😅 collapse into five near-identical circles, ❤ comes out as a
+Monochrome is not enough. At 16 px the boxed-letter glyphs read fine — 🆗 and 🆘
+are legible — but 😀 😂 🙂 😉 😅 collapse into five near-identical circles, ❤ comes out as a
 hatched outline, and the skin-tone modifiers render as cross-hatched squares.
 A picker of five indistinguishable faces is not a picker.
 
@@ -1276,24 +1233,22 @@ not the COLRv1 build from `google/fonts`, which Pillow's FreeType rasterises to
 an empty bitmap. CBDT carries a single 109 px strike and FreeType refuses every
 other size, so `tools/gen-emoji.py` renders at 109 and resamples down.
 
-**It slots into machinery that already exists**, which is what makes this small:
+**It slots into the font chain**, which is what makes it small:
 
-- `aether_font_16` had **no fallback** — it carries the LVGL symbols itself. So
+- `aether_font_16` carries the LVGL symbols itself and has no other fallback, so
   `aether_font_16.fallback = emoji_font_text()` is one line in `os_ui.c` and one
-  in `os_ui_sim.c`, and every label in the OS gained emoji at once without a
-  single call site changing.
-- The keyboard already replaces the maps for `SPECIAL` and `USER_1`, which
-  leaves **`USER_2` free** for the picker. No new widget.
+  in `os_ui_sim.c`, and every label in the OS draws emoji without a single call
+  site knowing.
+- The keyboard replaces the maps for `SPECIAL` and `USER_1`, which leaves
+  **`USER_2` free** for the picker. No new widget.
 
-**Cost (first set):** 44 glyphs at two sizes was **143 KB** — 1.4 % of the 10 MB
-app partition, against a 1.4 MB binary. The set is now 135 glyphs on three picker
-pages; see §9.2 for the current cost. Two sizes because LVGL images are fixed
+**Cost:** 135 glyphs on three picker pages (§9.2 has the measured size). Two
+sizes because LVGL images are fixed
 bitmaps: 18 px sits on a line of the 21 px UI font, 28 px is the picker, where an
 18 px glyph on an 84 px key looks like a mistake.
 
 **The first page (45, `GROUPS` in `tools/gen-emoji.py`)**, chosen for what a
-mesh conversation actually needs rather than for what is popular on a phone;
-the table below was the proposal it grew from:
+mesh conversation needs rather than for what is popular on a phone:
 
 | Group | |
 |---|---|
@@ -1304,7 +1259,7 @@ the table below was the proposal it grew from:
 | Weather and time | ☀️ 🌧️ ⛈️ ❄️ 🌙 ⏰ |
 | Kit | 🔋 📡 🔦 🎒 ☕ 🍺 |
 
-**Two details that would have bitten, and how they were dealt with.**
+**Two details.**
 
 *Variation selectors.* Several of these are a base character plus U+FE0F —
 ❤️ is U+2764 U+FE0F, ⚠️ is U+26A0 U+FE0F. LVGL's `lv_text_is_marker()` skips
@@ -1323,9 +1278,8 @@ one box per codepoint, because LVGL drops the joiners itself. If that turns out
 to read as corruption in real traffic, collapsing a run of boxes into a single
 placeholder is a message-path job, not a font one.
 
-Meshtastic carries an **emoji flag** and `reply_id` on Data. The app now uses
-both for reactions and quoted replies; interoperability still needs a radio
-check with a stock client.
+Meshtastic carries an **emoji flag** and `reply_id` on Data. The app uses both
+for reactions and quoted replies, checked both ways with a stock T-Deck.
 
 ## 6. Position privacy is a decision, not a checkbox
 
@@ -1347,7 +1301,7 @@ fix. It applies the chosen precision before encoding latitude and longitude;
 altitude is omitted so a coarse horizontal position does not reveal precise
 elevation. A failed radio send backs off for 30 seconds.
 
-**Built, and the rule is the firmware's** (`truncateCoordinate()` in
+**The rule is the firmware's** (`truncateCoordinate()` in
 `src/mesh/PositionPrecision.cpp`, v2.7.26.54e0d8d):
 
 ```
@@ -1362,24 +1316,23 @@ north-east of the reported point and never south-west of it. Adding half a
 bucket reports the middle, and the error says nothing extra. There is a negative
 control for exactly that.
 
-Two things came out of building it:
+Two consequences:
 
-- **Upstream had this bug and fixed it.** `getPositionPrecisionForChannel()`
-  now carries the comment *"No module settings: fail closed. A PRIMARY channel
-  used to default to 32 here, leaking an exact position on a sharing-disabled
-  channel."* Anything of ours that cannot determine a precision returns 0 — no
-  position — never 32. Turning the switch on lands on the **coarsest** offered
-  option, never on exact.
+- **Fail closed.** Upstream's `getPositionPrecisionForChannel()` fails closed
+  when there are no module settings, because defaulting a primary channel to 32
+  leaks an exact position on a sharing-disabled channel. Anything of ours that
+  cannot determine a precision returns 0 — no position — never 32. Turning the
+  switch on lands on the **coarsest** offered option, never on exact.
 - **The screen says metres, not bits.** "13 bits" tells nobody anything; "~6 km"
   tells them what they are agreeing to. The labels are computed from the same
-  bucket arithmetic the truncation uses, so they cannot drift from it. A first
-  attempt returned metres and floored sub-metre squares to 0 — which already
-  meant both "nothing sent" and "exact", one value carrying three meanings; the
-  test caught it and the unit is centimetres.
+  bucket arithmetic the truncation uses, so they cannot drift from it. The unit
+  is centimetres: metres would floor sub-metre squares to 0, which already
+  means both "nothing sent" and "exact".
 
 **Where we diverge, deliberately:** Meshtastic stores precision *per channel*.
 Ours is one device-wide choice, because it is a statement about the person
-carrying the device rather than about a channel, and v1 has one primary channel.
+carrying the device rather than about a channel, and position goes only on the
+primary channel.
 `mesh_position.h` is the seam it would move behind. Position always goes to
 channel 0 (the primary), with latitude, longitude and `precision_bits` only — no
 altitude and no timestamp.
@@ -1413,7 +1366,7 @@ position to be shared and will find it is not.
 
 ## 7. Storage
 
-**Done for configuration.** `/store/mesh.cfg`, text, one `key = value` per line,
+**Configuration** is `/store/mesh.cfg`, text, one `key = value` per line,
 PSKs in base64 exactly as every Meshtastic app shows them — not a protobuf blob,
 because this file is the one thing a person may need to read or repair by hand
 when a radio will not talk to the mesh, and `AQ==` beside a channel name is a
@@ -1433,10 +1386,10 @@ Three behaviours worth stating because they are decisions, not details:
   switches for one thing is how a device ends up broadcasting a location its
   owner turned off.
 
-And the coupling that fell out of building it: **changing the preset changes the
-default channel's hash**, because an empty channel name resolves to the preset's
-name. `mesh_config_reprepare()` exists to make forgetting that hard; the
-round-trip test found it before the hardware would have.
+One coupling: **changing the preset changes the default channel's hash**,
+because an empty channel name resolves to the preset's name.
+`mesh_config_reprepare()` exists to make forgetting that hard, and a round-trip
+test covers it.
 
 The node number follows `NodeDB::pickNewNodeNum()` — bytes 2..5 of the MAC,
 big-endian — and is persisted rather than recomputed, because everyone else's
@@ -1457,19 +1410,18 @@ mesh as a second, ghost node.
 and channel changes all save and then call `svc_mesh_reconfigure()`, which
 retunes on the service's next tick (it caches the preset, channels and hop limit
 when the radio comes up). Position sharing is under My node → Location; radio
-region and profile remain in Settings. Until 2026-09-28 the preset and hop-limit
-controls only saved.
+region and profile are in Settings.
 
 The NodeDB is rewritten often. It must be written **to a temporary file and
 renamed**, not updated in place, or one power cut takes the whole node list —
-the same rule `os_store_write` already follows for the internal partition.
-**Done**, and the list is text for the same reason the config is: a node list
+the same rule `os_store_write` follows for the internal partition. The list is
+text for the same reason the config is: a node list
 that will not load is exactly the thing somebody wants to look at, and a
 half-written line costs one node where a truncated struct array costs the file.
 The name goes **last on the line** because real Spanish node names contain
 spaces and emoji.
 
-The service restores both files, marks legacy direct correspondents, then
+The service restores both files, marks direct correspondents, then
 **prunes** unprotected old nodes and expired messages. Pruning is skipped when
 the wall clock is not plausible yet. Lines
 from the file go through the same `mesh_nodedb_heard()` as packets do: **a file
@@ -1494,46 +1446,30 @@ Two details that are not obvious:
   in-flight would show a spinner that can never finish, which is the opposite of
   what the gate asks for.
 
-**M4's message model has three outgoing states:** SENDING, DELIVERED after an
+**The message model has three outgoing states:** SENDING, DELIVERED after an
 acknowledgement, and UNACKED after an explicit routing error, local packet-build
 failure, or three unanswered transmissions. The service retries with the same
 packet ID after each 30-second ACK window and waits another 30 seconds after
 the third attempt before ending in UNACKED. A late or duplicate ACK does not
 resurrect a message already given up on.
 
-### exFAT: not supported, and not going to be
+### exFAT: not supported
 
-**ESP-IDF 5.5.4 cannot mount exFAT at all.** Verified rather than assumed:
-`FF_FS_EXFAT` is hard-set to `0` in the FatFs the IDF vendors
-(`components/fatfs/src/ffconf.h`), and there is **no Kconfig option** to turn it
-on — `grep EXFAT components/fatfs/Kconfig` returns nothing. Long filenames, its
-prerequisite, we do have.
+**ESP-IDF 5.5 cannot mount exFAT.** `FF_FS_EXFAT` is hard-set to `0` in the
+FatFs the IDF vendors (`components/fatfs/src/ffconf.h`), and there is **no
+Kconfig option** to turn it on — `grep EXFAT components/fatfs/Kconfig` returns
+nothing. Long filenames, its prerequisite, are on.
 
-The consequence is concrete and will bite: **cards over 32 GB ship formatted
-exFAT**, because that is what the SD Association specifies for SDXC and what
-Windows and macOS produce by default. So a new 64 GB card does not mount, and
-today that is indistinguishable from no card at all — which sends somebody
-looking for a second card or a broken slot.
+The consequence is concrete: **cards over 32 GB ship formatted exFAT**, because
+that is what the SD Association specifies for SDXC and what Windows and macOS
+produce by default. A new 64 GB card does not mount, and that is
+indistinguishable from no card at all.
 
-Three ways out, in order of cost:
-
-1. **Say so.** When mounting fails, read sector 0 and look for the `EXFAT `
-   signature at offset 3; if it is there, the message is "this card is exFAT,
-   format it as FAT32" instead of "no card". Cheap, and it turns a dead end into
-   an instruction. This is the one to do.
-2. **Vendor FatFs** with `FF_FS_EXFAT 1` instead of using the IDF component.
-   That is taking ownership of a filesystem driver, and it would need
-   `FF_LBA64` too.
-3. **Wait for upstream.** Espressif have not enabled it, and exFAT stopped being
-   patent-encumbered in 2019, so the reason is probably code size rather than
-   licensing.
-
-**Decided: FAT32 only.** Vendoring a filesystem driver to support a format
-Espressif have chosen not to ship is not a trade worth making for this project.
-What is worth doing is option 1 — detect it and say so — so that a 64 GB card
-out of the box produces "this card is exFAT, format it as FAT32" instead of
-"no card", which is the message that sends somebody looking for a broken slot.
-Not built yet.
+**FAT32 only.** Vendoring FatFs with `FF_FS_EXFAT 1` (and `FF_LBA64`) would mean
+owning a filesystem driver to support a format Espressif have chosen not to
+ship. **Not built, and worth doing:** when mounting fails, read sector 0 and
+look for the `EXFAT ` signature at offset 3, so the message is "this card is
+exFAT, format it as FAT32" instead of "no card".
 
 ---
 
@@ -1542,31 +1478,251 @@ Not built yet.
 **Called "Meshtastic"** — it is the name of the network it joins, and calling it
 anything else would leave people wondering whether it interoperates.
 
-The original plan put it in the radio row beside Remote ID, BLE and Wi-Fi.
-**That is not what shipped.** `main/app_main.c` registers it straight after
-Contacts, so on a Home that has never been rearranged it is the **first icon of
-the third row** (`meshtastic · calendar · calculator · stopwatch`), ahead of the
-radio row. Anyone who has arranged their own Home keeps that arrangement — the
-stored order is a list of app ids.
+`main/app_main.c` registers it straight after Contacts, so on a Home that has
+never been rearranged it is the **first icon of the third row**
+(`meshtastic · calendar · calculator · stopwatch`). Anyone who has arranged
+their own Home keeps that arrangement — the stored order is a list of app ids.
 
 ---
 
-## 9. Tranches
+## 9. Verification
 
-Scope and gate of each tranche. Progress against the gates is in the ROADMAP.
+Each part of the client is checked against something that is not itself: the
+firmware's source at a pinned tag, foreign vectors, outside tools and a stock
+node on the air. The host part needs no hardware, which is why the seam in §1
+exists.
 
-| | Scope | Gate |
-|---|---|---|
-| **M0** | Colour emoji set, `lv_imgfont` binding, the keyboard picker pages | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
-| **M1** | The `mesh_phy` seam, header, PSK expansion, channel hash, nonce, cipher, `Data` codec, whole-frame build/parse and receive deduplication — all host-tested, with a fake PHY | **Host**: decrypt and decode known-good captured packets (payloads from the Extremadura mesh; a whole encrypted frame from a stock T-Deck); round-trip a text message |
-| **M2** | `mesh_phy_board` drives the radio with duty-cycle accounting (SX1262 or LR2021 on V1, shared LR2021 backend on V2, separate LR1121 backend for AIR — §1) | **Hardware**: exchange channel text and PKC direct messages with a stock node on SFNarrow |
-| **M3** | Settings and My node: presets, channels, QR join/share, manual channel editor, position precision and movement rules, position broadcast | Config and QR checks; position packet and precision confirmed on a stock receiver |
-| **M4** | The app: conversations, node list, acknowledgements and routing errors, favourites, prune, direct-message retries (two retries at 30 s, then UNACKED) | Retries, ACK cancellation and final UNACKED against a silent stock peer |
-| **M5** | The mesh layer in Maps, from the same NodeDB, behind the layers button; node card with a way into the app | A layer switched off stops being drawn and changes nothing about the radio |
-| **M6** | GPIO ISR notifications and radio task ownership for RX/TX; direct V2/AIR IRQ and shared V1 expander route (§1.1) — built 2026-10-12, verified on V1 | Deterministic event/lifecycle tests, hardware IRQ routing and packet exchange; measured latency, bus traffic and loss against polling, then a soak |
+## 9.1 The protocol core, against the firmware
 
-M1 is the majority of the work and **none of it needs hardware**, which is the
-whole reason the seam in §1 comes first.
+Host-tested (`test/host/test_meshtastic.c`), every expected value read out of
+the firmware at tag **v2.7.26.54e0d8d** rather than from documentation:
+
+- the **16-byte header** — `src/mesh/RadioInterface.h`, whose struct carries the
+  comment "has to exactly match the wire layout". Packed and parsed byte by
+  byte rather than memcpy'd, so the format is stated in code and cannot drift
+  with a compiler flag;
+- **PSK expansion** — `Channels::getKey`. The stored PSK is *not* the key: a
+  single byte is an index into the published default key, so the ubiquitous
+  `AQ==` means "the default key unchanged" and index 2 bumps only its **last**
+  byte;
+- the **channel hash** — `Channels::generateHash`, an XOR of the name and the
+  *expanded* key. The primary channel's name is stored as `""`, so a channel
+  actually named "Default" does not hash like the default channel;
+- the **AES-CTR nonce** — `CryptoEngine::initNonce`: the packet id as a
+  little-endian **uint64** (the wire field is 32 bits; the top four bytes are
+  zero), then the node number, then four zero bytes that are the counter.
+
+Each has a negative control — the header written big-endian, the PSK index
+bumping the first byte, the nonce writing the id as a uint32, the cipher calling
+`setkey_dec` instead of `setkey_enc`, the nonce replaced by zeros — and the
+suite fails on every one. Every one of those mistakes round-trips against
+itself, which is exactly why a round-trip test would pass and mean nothing.
+
+### Protobuf, hand-written rather than generated
+
+Meshtastic uses **nanopb**, which is not in the Espressif registry, so taking it
+would mean another vendored dependency plus a Python code generator in the
+build. ESP-IDF ships `protobuf-c`, but that needs `protoc-c` installed and
+allocates freely on the heap.
+
+The surface required is small and flat: `Data`, the payload of every channel
+message, is **nine scalar fields with no nesting**, and most of the rest is the
+same shape. Protobuf's wire format is self-describing enough to skip what it
+does not recognise — a field from a newer firmware is stepped over by wire type
+— which makes a targeted reader safe rather than brittle.
+
+So `mesh_proto.c` is a few hundred lines, allocates nothing, and keeps the host
+suite dependency-free. **The risk accepted is interoperability**: a generated
+codec cannot get a field number wrong and this can. It is pinned field by field
+against `meshtastic/protobufs` **v2.7.26**, tested against hand-computed wire
+bytes, and fuzzed with 200 000 random buffers under ASan and UBSan.
+
+**Bounds live in the primitives.** A failed decode scrubs its output on every
+failure path, so no caller is left holding a payload pointer and a length taken
+from the wire. The bounds checks that matter are in the public
+`mesh_pb_bytes`/`mesh_pb_skip` primitives — inside `mesh_data_decode` the
+reader's end-of-buffer test would catch an overrun anyway — and that is where the
+negative controls are aimed.
+
+### Whole frames, and receive deduplication
+
+`mesh_msg.c` is where the pieces meet: build a frame from a `Data`, or take one
+apart. Receiving is not "decrypt with the channel key" — the header carries a
+one-byte channel **hash**, collisions are expected, so a receiver walks every
+configured channel whose hash matches, decrypts a **copy** with that key, and
+asks the protobuf parser whether the result makes sense. The first channel that
+yields a parseable `Data` wins. Decrypting in place would corrupt the frame for
+the second attempt, which the tests check with a deliberately colliding decoy
+channel.
+
+So **a successful decode proves very little**. A wrong key produces plausible
+rubbish, and the only thing between rubbish and acceptance is whether it happens
+to parse. Nothing above that layer treats "it decoded" as "the sender is who the
+header says" — that is what PKC (§9.2c) is for.
+
+`mesh_router.c` keeps a bounded record of received packet identities so a
+packet repeated by neighbours reaches the app once. It never relays. The tests
+check both a new sender and a repeated packet:
+
+- a packet's identity is **(from, id)**, not either alone — two nodes may pick
+  the same packet id and that is not a duplicate;
+- a packet repeated by a neighbour remains a duplicate even when its relay
+  header changes.
+
+**Foreign fixtures.** `test_mesh_payloads.c` holds a User and a Position logged
+off the Extremadura mesh. A whole encrypted frame a stock T-Deck (2.7.26) sent on
+SFNarrow, as the V1 received it, is checked byte for byte — a round trip through
+our own writer could not catch a codec change that stays self-consistent.
+
+## 9.2 Evidence from a real device
+
+Screenshots of `client.meshtastic.org` driving a **LILYGO T-Deck Plus** on
+firmware `2.7.26.54e0d8d`, with 107 nodes in its list.
+
+### What it confirms
+
+- **Eight channel slots** in the stock T-Deck client, the first three named
+  (`SFNarrow`, `Iberia`, `Madrid`) and the rest `Cnl 3`…`Cnl 7`. Aether's local
+  table has 32 slots; the slot number is not carried in radio packets.
+- **Supported PSK lengths: 256-bit, 128-bit, 8-bit, empty** — exactly the four
+  forms `mesh_key_expand()` implements, including the 8-bit index.
+- **A channel name under 12 bytes, blank for the default** — the 12-byte limit
+  and, more importantly, *blank means default*, the empty-name rule the channel
+  hash turns on.
+- **Long name 1–40 characters, short name 2–4.** Ours are 40 and 5 (4 + NUL),
+  and the **minimum of 2** is enforced: a one-character entry is refused and
+  said, rather than stored. Both names are editable in Meshtastic › My node.
+- Channel role is `PRIMARY` / `SECONDARY` / `DISABLED`, "only one PRIMARY
+  allowed", and device telemetry goes out on the primary.
+
+### What it pins down
+
+- **The bandwidth field is a CODE, not kilohertz.** The LoRa screen of a device
+  running SFNarrow shows **62**, and `bwCodeToKHz()` maps 62 → 62.5 kHz (also
+  31→31.25, 200→203.125, 400→406.25, 800→812.5, 1600→1625); reading 62 as
+  62 000 Hz is 800 ppt off and decodes nothing. The struct field is named
+  `bandwidth_code` so the mistake cannot be made by reading it, and a test
+  covers it.
+- **Position broadcast defaults.** The device ships with a **7 200 s** (two hour)
+  interval, which is ours too, and **smart position** — send after moving 100 m,
+  no more often than a floor — which beats a fixed timer on something that
+  spends hours stationary. `mesh_position_should_send()` has three details that
+  are the whole point: the **floor** is checked before the distance, or a brisk
+  walk transmits continuously; the distance uses the **cosine of the latitude**,
+  without which east-west movement is overstated by 23 % at Spanish latitudes;
+  and a clock that jumps **backwards** — an SNTP step, a GNSS fix correcting the
+  RTC — sends rather than wrapping into "never again" and taking the node off the
+  map until reboot. The floor is 1800 s (§9.2b).
+
+### What it adds to the node list
+
+The stock list carries **hardware model** (`T_DECK`, `HELTEC_V3`,
+`TRACKER_T1000_E`, `SEEED_SOLAR_NODE`…), **MAC address**, an **encrypted**
+padlock per node, and **SNR shown as dB *and* a percentage**; its map has a
+**filter** button and a **count badge** on the layers button.
+
+**Of these, Aether shows the hardware model.** MAC address, the per-node
+padlock, SNR as a percentage, the map filter button and a count badge are not
+built (the layers sheet shows a count per layer instead).
+
+The node detail resolves the numeric hardware ID using Meshtastic's official
+`HardwareModel` enum. The 150 current names are bundled in
+`components/meshtastic/mesh_hw_model.c`; refresh that file before a firmware
+build with `python3 tools/update-meshtastic-hardware.py`, which reads
+`meshtastic/protobufs/meshtastic/mesh.proto` and needs network access only when
+refreshing. An ID absent from the bundled list is shown as a number. The node
+file stores the numeric ID so it resolves against a newer list later.
+
+### Message actions and channel invitations
+
+Message actions use 32 px headings, 26 px action labels and 20 px sender
+metadata. Portrait stacks the actions; landscape uses two columns. Reactions
+open a full view with 96 px targets, a message reference and a paged emoji grid.
+Rotation preserves the current range and message. A failed send keeps the
+picker open and displays the service error; a successful send returns to the
+conversation with the original channel and message reference.
+
+The generator emits `aether_emoji_catalog`, containing all 136 selectable glyphs,
+including the keyboard's opener face. Reactions calculate capacity from the
+canvas; the keyboard takes 45 entries per page. Both consume that catalogue, so
+changing a source group and regenerating the font adds pages without editing
+either UI. Invisible sequence continuations and receive-only aliases are
+rendering details. In the keyboard, the opener types its face when already on an
+emoji page.
+
+Meshtastic lists configured channels in Chats and offers Add channel. Joining
+accepts a camera QR or a pasted invitation link, then shows the affected
+channels and key type before applying it. Add-only links distinguish an update
+of a channel already present from a new secondary channel; full invitations
+explicitly offer **Replace configuration** and explain whether radio settings
+change. Imports prepare a copy and reject partial placement when slots are full;
+failed saves keep the preview open. Removing a secondary channel requires a
+named local confirmation, deletes its chat and history, and keeps the primary
+channel. Cancelling a confirmation changes nothing. `os_codeinfo` stores all six
+languages in `i18n/T/*.json`, generated by the same CMake helper as Settings.
+
+`--test-mesh-ui` exercises these flows and captures both orientations on TFT
+and AMOLED, in all six languages, with isolated NVS and SD fixtures. It proves
+host UI behavior; it does not exercise a physical camera or transmit on hardware.
+
+### The emoji set, from real traffic
+
+Real node names include **AGILA 🚐**, **Owl 🦉 Trafic 🚐**, **MU_JJP1🏔️🌍☀️**,
+**Gardoqui Solar ☀️✏️**: **emoji appear in node names, not only in messages**, so
+they are needed in the node list and on the map — which the global font fallback
+gives. 🚐 in particular looks like a convention for a mobile node.
+
+**Three picker pages of 45.** Ninety glyphs on one screen is a search, not a
+choice, and a picker you have to read is slower than the keyboard it was meant to
+save you from, so pages are stepped to with an arrow in the same place on each.
+Page 1 (`GROUPS`) is what a mesh conversation needs; page 2 (`GROUPS2`) is hands,
+more faces, animals, vehicles and objects, and the glyphs seen in node names open
+their groups: 🚐 leads transport, 🦉 nature, 🌍 and ✏️ objects.
+
+**Page 3 (`GROUPS3`) is what a mesh says about itself.** Counted on a real dump —
+742 node names, 39 reactions and the message history of a T-Display on the Madrid
+mesh — 194 of the 237 nodes with an emoji in their name used one outside the
+first two pages, and 28 of the 39 reactions were keycaps. Page 3 is chosen by
+count: every glyph with four or more uses, then the rest in order of use (where
+two tied at one, the one somebody *typed* in a message goes first). The top of
+the list, by nodes: 🗼 69 (a node on a tower — by far the commonest), 🌞 36
+(solar; nobody uses ☀ for it), 📟 18 (handheld), ⛰️ 15, 🔌 15 (mains), 🌐 12,
+then the hop-count keypad.
+
+**Keycaps and flags are not one codepoint.** `2️⃣` is `2 U+FE0F U+20E3` and 🇪🇸 is
+two regional indicators. Two facts about LVGL make it tractable, both read in its
+source:
+
+- `lv_font_get_glyph_dsc()` hands every font in the fallback chain the codepoint
+  *after* the one asked about, whenever the head font's `.kerning` is `NORMAL` —
+  the default, because `--no-kerning` only leaves out the tables. So the image
+  callback sees the pair and draws the keycap or flag **at the first
+  codepoint**; U+FE0F, U+20E3 and the flag's second indicator resolve to an
+  invisible 1 px image.
+- The digit is in the primary face, which wins before a fallback is consulted.
+  `emoji_attach()` wraps the UI faces' lookup to answer "not found" for a digit
+  followed by U+FE0F or U+20E3, which sends it down to the emoji face. It is
+  stateless, so the measuring and drawing passes agree.
+
+The text on the wire and on the card is ordinary Unicode; there are no private
+codepoints. Backspace in the picker removes what you *see* as one character (a
+keycap is three codepoints, a flag two, a joined sequence up to four), because
+LVGL's own delete takes one codepoint at a time and would strip the invisible
+parts first. 🇪🇦 (Ceuta and Melilla) is drawn with the Spanish flag by Noto and so
+is a receive-only alias, not a slot; ♂ and ♀ are invisible so 🚶‍♂️ degrades to 🚶
+rather than leaving a box. The four symbols whose default presentation is text
+(⛰ 🛰 ⛱ 🗳) are typed with U+FE0F so a phone shows them as the emoji; pages 1 and
+2 send the bare codepoint.
+
+Verified in the simulator against the real dump: the keycaps draw as reaction
+chips and in the picker, adjacent flags draw as two, and each backspace removes
+exactly one glyph. **Cost:** 136 glyphs at two sizes is **441.5 KB** of pixels.
+Regenerating needs Noto Color Emoji **pinned to the `v2.047` tag** (upstream's
+`main` has no `fonts/` directory) plus Pillow and fontTools; the bitmap is read
+from the CBDT table by glyph name, because a keycap is a GSUB ligature and Pillow
+has no raqm here to apply one. Adding or removing a glyph is an edit to
+`GROUPS`/`GROUPS2`/`GROUPS3` in `tools/gen-emoji.py` and a regenerate, because
+those lists emit both the images and the keyboard palette.
 
 ### 9.2b Checked against two outside sources
 
@@ -1580,70 +1736,60 @@ unchanged:
 https://meshtastic.org/e/#ChESAQEaCFNGTmFycm93KAEwARIYCAAYPiAHKAU4A0ADSAFoAXWNZ1lEyAYB
 ```
 
-Everything came out as the page describes it: one channel named `SFNarrow`, PSK
+Everything comes out as the page describes it: one channel named `SFNarrow`, PSK
 one byte `0x01`, `use_preset=false`, spreading factor 7, coding rate 5, region 3
-(EU_868), hop limit 3. The bandwidth decoded as code **62 → 62 500 Hz**, which is
-the rule §3 pinned from `bwCodeToKHz()` — reading that field as 62 kHz would have
-put us 800 ppt off and decoded nothing. This is the second foreign vector the
-URL codec has, and the first produced by a generator rather than a test suite.
+(EU_868), hop limit 3, bandwidth code **62 → 62 500 Hz** (§9.2), and an explicit
+`override_frequency` of 869.617 98 MHz rather than slot arithmetic. It is the
+URL codec's foreign vector produced by a generator rather than a test suite.
 
-**The explicit `override_frequency` is now kept.** The generator sets
-869.617 98 MHz rather than relying on slot arithmetic. Full QR links carry this
-frequency through `mesh_url_join()`, `/store/mesh.cfg`, shared QR generation and
-the common resolver used by Settings and the radio. Add-only links leave the
-receiver's radio unchanged. A replacement link with an unsupported preset,
-region, hardware combination or occupied channel width is refused before
-changing channels or keys.
+Full QR links carry that frequency through `mesh_url_join()`, `/store/mesh.cfg`,
+shared QR generation and the common resolver used by Settings and the radio.
+Add-only links leave the receiver's radio unchanged. A replacement link with an
+unsupported preset, region, hardware combination or occupied channel width is
+refused before changing channels or keys.
 
 #### The best-practice guide
 
 [meshtastic.es/docs/buenas-practicas](https://meshtastic.es/docs/buenas-practicas),
 against what this firmware ships:
 
-| Guidance | Was | Now |
-|---|---|---|
-| Hop limit 3, never 7 | 3 | unchanged ✅ |
-| CLIENT_MUTE for personal and indoor nodes | CLIENT — Meshtastic's own default | **CLIENT_MUTE** |
-| Mobile position: 1800 s minimum, smart position off | smart on, 300 s floor | smart on, **1800 s floor** |
-| Device metrics from this handheld | Off | **On, every 30 min** (first one a minute after the radio comes up): battery, voltage, Channel Util, Air Util TX. Metrics received from other nodes are shown |
-| Environmental metrics off | off | unchanged ✅ — we have no sensor and send none; stations' readings are received and shown |
+| Guidance | Aether |
+|---|---|
+| Hop limit 3, never 7 | 3 ✅ |
+| CLIENT_MUTE for personal and indoor nodes | **CLIENT_MUTE**, fixed |
+| Mobile position: 1800 s minimum, smart position off | smart on, **1800 s floor** |
+| Device metrics from this handheld | **On, every 30 min** (first one a minute after the radio comes up): battery, voltage, Channel Util, Air Util TX. Metrics received from other nodes are shown |
+| Environmental metrics off | ✅ — no sensor, none sent; stations' readings are received and shown |
 
-Two deliberate departures, both recorded rather than glossed:
+Two deliberate departures:
 
-- **The fixed role differs from Meshtastic's default.** This is a handheld with a
-  whip antenna that lives in a pocket, which is the exact shape the guide asks
-  to mute; a node repeating from inside a bag spends its battery and everyone's
-  airtime relaying packets it barely heard. This device has no role setting.
+- **The fixed role differs from Meshtastic's default (CLIENT).** This is a
+  handheld with a whip antenna that lives in a pocket, which is the exact shape
+  the guide asks to mute; a node repeating from inside a bag spends its battery
+  and everyone's airtime relaying packets it barely heard. There is no role
+  setting.
 - **Smart position stays on.** The guide says disable it for mobile nodes; the
   1800 s floor reaches the same ceiling — at most one position per half hour —
   while keeping the part that beats a timer, which is that a node sitting still
   says nothing at all.
 
-### 9.2c Direct-message privacy: historical gap and implemented fix
+### 9.2c Direct-message privacy
 
-The first implementation encrypted direct messages with the channel key. That
-was **pre-2.5 Meshtastic behaviour**; the PKC send and receive paths are now
-built and have been exercised with a stock T-Deck Plus.
-
-[Meshtastic 2.5.0](https://meshtastic.org/blog/introducing-new-public-key-cryptography-in-v2_5/)
-changed it. Each node generates an X25519 key pair on first boot and publishes
-the public half in its NodeInfo; a direct message is then encrypted and
-authenticated with **AES-CCM** under a key derived from the sender's private key
-and the recipient's public one, with four extra bytes of nonce. Only the
-recipient can read it. Before 2.5, in the project's own words, *anyone in the
-channel could read all your direct messages*.
-
-The original gap mattered because:
-
-- A channel-encrypted direct message is readable by **everyone on that channel**.
-- On the default channel, whose key is published, that is **everyone**.
-- The app now requires the peer's public key before sending a direct message.
+Since [Meshtastic 2.5.0](https://meshtastic.org/blog/introducing-new-public-key-cryptography-in-v2_5/)
+each node generates an X25519 key pair and publishes the public half in its
+NodeInfo; a direct message is encrypted and authenticated with **AES-CCM** under
+a key derived from the sender's private key and the recipient's public one, with
+four extra bytes of nonce. Only the recipient can read it. A direct message
+encrypted with the channel key would be readable by **everyone on that
+channel** — on the default channel, whose key is published, by **everyone** —
+and upstream drops one as a "legacy DM". So Aether sends direct messages only
+with PKC, and requires the peer's public key before sending.
 
 ### The wire format, read out of the firmware
 
 `mesh_pkc` implements it. Every number below is from meshtastic/firmware's
-`CryptoEngine.cpp`, not from memory, because the two ends produce different
-ciphertext if any of them is wrong and neither notices until nothing decodes:
+`CryptoEngine.cpp`, because the two ends produce different ciphertext if any of
+them is wrong and neither notices until nothing decodes:
 
 | | |
 |---|---|
@@ -1661,364 +1807,74 @@ device's life.
 Three foreign vectors hold it down: RFC 7748 §6.1's key exchange (Alice's and
 Bob's keys and the secret they must agree on), the same document's clamping
 rules, and SHA-256 of the RFC's shared secret. Byte order is X25519's classic
-bug — mbedTLS is big-endian, X25519 is little-endian — and a reversed
+trap — mbedTLS is big-endian, X25519 is little-endian — and a reversed
 implementation returns 32 perfectly plausible bytes that agree with nobody. Only
 somebody else's vectors catch that.
 
-Two things were found while writing it. `mbedtls_ecp_mul` **refuses to run on a
-Montgomery curve without an RNG** and fails rather than skipping the blinding,
-which surfaced as the RFC vectors coming back as uninitialised stack. And the
-first "a third party cannot read this" test failed because it flipped bit 0 of a
-private key — which clamping erases, so the third party derived the identical
-key. That is the clamp working, and it now has an assertion of its own.
+Two details of the implementation: `mbedtls_ecp_mul` **refuses to run on a
+Montgomery curve without an RNG** and fails rather than skipping the blinding, so
+it is always given one. And a "third party cannot read this" test must change a
+bit that clamping keeps — flipping bit 0 of a private key changes nothing after
+the clamp, so the third party would derive the identical key. The clamp has an
+assertion of its own.
 
-### The plumbing, and what the screen now says
+### The plumbing, and what the screen says
 
 - **The key pair lives in `mesh_config`**, private half only — the public one is
   derived, because a stored pair can disagree with itself. Written as hex and
   refused whole if it is short or malformed: half a key is not a key, and
   adopting one means every peer encrypts to an identity nobody can decrypt to.
-  **In plain text, same debt as the Wi-Fi passwords, and worse** — this key
-  opens every direct message ever sent to this node.
+  **In plain text, like the Wi-Fi passwords, and worse** — this key opens every
+  direct message ever sent to this node.
 - **Peers' public keys live in the NodeDB, and persist to the card.** Without
-  persistence every reboot would forget every key and every direct message
-  would be blocked again until the peer's NodeInfo arrived. There is no
-  channel-key fallback any more: upstream drops a channel-encrypted DM as a
-  "legacy DM", so ours refuses to send one.
+  persistence every reboot would forget every key and block every direct message
+  until the peer's NodeInfo arrived. There is no channel-key fallback.
 - **A second, different key for a number we already know is REFUSED.** A node
   does not change its key in normal operation, so a new one is either that node
   factory-reset or somebody standing in the middle — and the two are identical
   bytes. Taking the new one silently would make the second case free.
-- **The thread screen offers only what will arrive.** An earlier version showed
-  a green "own key" line or three orange lines about channel encryption. Both
-  are gone: when the peer's key is known the thread sends normally; when it is
-  not, the compose bar is disabled, the thread says "Waiting for their public
-  key…", and a directed NodeInfo request is sent. The node detail and the
-  bubble menu offer "Message" only when `svc_mesh_can_dm()` is true. The first
-  DM to a peer each boot is preceded by our NodeInfo, addressed to them.
+- **The thread screen offers only what will arrive.** When the peer's key is
+  known the thread sends normally; when it is not, the compose bar is disabled,
+  the thread says "Waiting for their public key…", and a directed NodeInfo
+  request is sent. The node detail and the bubble menu offer "Message" only when
+  `svc_mesh_can_dm()` is true. The first DM to a peer each boot is preceded by our
+  NodeInfo, addressed to them.
 
-**Built and verified:** the send path calls `mesh_pkc`, NodeInfo carries our
-public key, and PKC direct messages crossed the air in both directions with a
-stock node. The private key still lives in plain text in local configuration,
-as noted above.
+**Verified:** the send path calls `mesh_pkc`, NodeInfo carries our public key,
+and PKC direct messages crossed the air in both directions with a stock node.
 
-**This is phase 6v2 in the ROADMAP, committed rather than wished for**, with PKC as its first item; multi-channel and telemetry ride along because they touch the same code.
+### 9.3 The Maps layer, checked by position
 
+The node dots are not accepted because dots appear. Their screen positions are
+predicted from the seeded coordinates and the projection — the favourite at
+(186, 510) in portrait — and the rendered frame puts it at (186, 511). That is the
+check that catches a projection that is plausible but wrong; counting dots is
+not. The layer switch is checked the same way: five node clusters on screen with
+it on, exactly one left with it off, and that one is the legend dot inside the
+sheet itself.
 
-### 9.3 What M5 was actually checked against
-
-The node dots were not accepted because dots appeared. Their screen positions
-were predicted from the seeded coordinates and the projection — the favourite
-was expected at (186, 510) in portrait — and the rendered frame put it at
-(186, 511). That is the check that catches a projection that is plausible but
-wrong; counting dots is not. The layer switch was checked the same way: five
-node clusters on screen with it on, exactly one left with it off, and that one
-is the legend dot inside the sheet itself.
-
-Two things were found by looking rather than by building:
-
-- **The card had no way out.** It could be opened by a tap and, from Remote ID,
-  by another app handing an aircraft over — and then it stayed. Tapping the map
-  off it now dismisses it, which is what maps do and costs no chrome, and an X
-  makes that visible for the case where nobody tapped anything to summon it.
-  Taps that land ON the card are excluded, or touching it would dismiss it; a
-  pan cannot dismiss it either, which was the risk worth checking and was.
-- **Maps never loaded the node list.** It drew from `mesh_nodedb`, which nothing
-  populated unless the Meshtastic app had already been opened. On a fresh boot
-  the layer was empty, and an empty layer looks exactly like a quiet mesh.
-- **A use-after-free in Settings, older than M5.** The smoke sweep died with
-  SIGSEGV in landscape Settings — on a clean tree too, which is how it was ruled
-  out as M5's. Before position controls moved to My node, `settings_mesh_detail()`
-  kept pointers into its own screen, `os_view_pop()` freed that screen without
-  telling anyone, and the second visit called `mesh_pos_sync()` on the first
-  visit's dropdown.
-  AddressSanitizer named it in one run, after guesswork had already produced two
-  fixes that changed nothing. `sim/` now takes a `build-asan` configuration:
+- **The card has a way out.** It opens from a tap or from another app handing an
+  aircraft over; tapping the map off it dismisses it, which is what maps do and
+  costs no chrome, and an X makes that visible for the case where nobody tapped
+  anything to summon it. Taps that land ON the card are excluded, and a pan does
+  not dismiss it.
+- **Maps loads the node list itself**, so on a fresh boot the layer is not empty
+  just because the Meshtastic app has not been opened — an empty layer looks
+  exactly like a quiet mesh.
+- **ASan builds of the simulator** find use-after-free in screens that keep
+  pointers into a view `os_view_pop()` has freed:
 
   ```
   cmake -S . -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address -g -O1" \
         -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
   ```
 
----
-
-## 9.1 What M1 checks, and against what
-
-Built and host-tested (`test/host/test_meshtastic.c`), every expected value read
-out of the firmware at tag **v2.7.26.54e0d8d** rather than from documentation:
-
-- the **16-byte header** — `src/mesh/RadioInterface.h`, whose struct carries the
-  comment "has to exactly match the wire layout". Packed and parsed byte by
-  byte rather than memcpy'd, so the format is stated in code and cannot drift
-  with a compiler flag;
-- **PSK expansion** — `Channels::getKey`. The stored PSK is *not* the key: a
-  single byte is an index into the published default key, so the ubiquitous
-  `AQ==` means "the default key unchanged" and index 2 bumps only its **last**
-  byte;
-- the **channel hash** — `Channels::generateHash`, an XOR of the name and the
-  *expanded* key. The primary channel's name is stored as `""`, so a channel
-  actually named "Default" does not hash like the default channel;
-- the **AES-CTR nonce** — `CryptoEngine::initNonce`: the packet id as a
-  little-endian **uint64** (the wire field is 32 bits; the top four bytes are
-  zero), then the node number, then four zero bytes that are the counter.
-
-Each of those was checked with a negative control — the header written
-big-endian, the PSK index bumping the first byte, the nonce writing the id as a
-uint32, the cipher calling `setkey_dec` instead of `setkey_enc`, the nonce
-replaced by zeros — and the suite fails on every one. Every one of those mistakes still
-round-trips against itself, which is exactly why a round-trip test would have
-passed and meant nothing.
-
-### Protobuf, hand-written rather than generated
-
-Meshtastic uses **nanopb**, which is not in the Espressif registry — checked —
-so taking it would mean a sixth vendored dependency plus a Python code generator
-in the build. ESP-IDF does ship `protobuf-c`, but that needs `protoc-c`
-installed and allocates freely on the heap.
-
-Against that, the surface required is small and flat: `Data`, the payload of
-every channel message, is **nine scalar fields with no nesting**, and the rest
-of v1 is the same shape. Protobuf's wire format is deliberately simple and,
-crucially, self-describing enough to skip what it does not recognise — a field
-from a newer firmware is stepped over by wire type, which is the property that
-makes a targeted reader safe rather than brittle.
-
-So `mesh_proto.c` is ~200 lines, allocates nothing, and keeps the host suite
-dependency-free. **The risk being accepted is interoperability**: a generated
-codec cannot get a field number wrong and this can. It is pinned field by field
-against `meshtastic/protobufs` **v2.7.26**, tested against hand-computed wire
-bytes, and fuzzed with 200 000 random buffers under ASan and UBSan.
-
-*One finding worth keeping.* A negative control — deleting the bounds check in
-`mesh_pb_bytes` — did **not** fail the suite, twice over. First because a failed
-decode left `out` holding a payload pointer and a length taken from the wire,
-which run past the caller's buffer, and nothing in the tests dereferenced it, so
-not even the sanitizers saw it; the decoder now scrubs its output on every
-failure path. Then because the check turned out to be *redundant* inside
-`mesh_data_decode` — the reader's end-of-buffer test catches it afterwards — so
-the exposure lives one layer down, in the public `mesh_pb_bytes`/`mesh_pb_skip`
-primitives, and that is where the test now sits. Both times the control found a
-real hole in the tests rather than in the code; the second time it showed the
-test had been aimed at the wrong layer entirely.
-
-### Whole frames, and receive deduplication
-
-`mesh_msg.c` is where the pieces meet: build a frame from a `Data`, or take one
-apart. Receiving is not obvious and is worth stating, because it is not
-"decrypt with the channel key" — the header carries a one-byte channel **hash**,
-collisions are expected, so a receiver walks every configured channel whose hash
-matches, decrypts a **copy** with that key, and asks the protobuf parser whether
-the result makes sense. The first channel that yields a parseable `Data` wins.
-Decrypting in place would corrupt the frame for the second attempt, which the
-tests check with a deliberately colliding decoy channel.
-
-Which means **a successful decode proves very little**. A wrong key produces
-plausible rubbish and the only thing between rubbish and acceptance is whether
-it happens to parse. Nothing above that layer may treat "it decoded" as "the
-sender is who the header says" — that is the PKC work listed as v2.
-
-`mesh_router.c` keeps a bounded record of received packet identities so a
-packet repeated by neighbours reaches the app once. It never relays. The tests
-check both a new sender and a repeated packet:
-
-- a packet's identity is **(from, id)**, not either alone — two nodes may pick
-  the same packet id and that is not a duplicate;
-- a packet repeated by a neighbour remains a duplicate even when its relay
-  header changes.
-
-**The gate's two halves have their own fixtures.** The decode half:
-`test_mesh_payloads.c` holds a User and a Position logged off the Extremadura
-mesh. The decrypt half: a whole encrypted frame a stock T-Deck (2.7.26) sent on
-SFNarrow, as the V1 received it, checked byte for byte — a round-trip through
-our own writer could not catch a codec change that stays self-consistent.
-
-## 9.2 Evidence from a real device
-
-Screenshots of `client.meshtastic.org` driving a **LILYGO T-Deck Plus** on
-firmware `2.7.26.54e0d8d`, with 107 nodes in its list. This is the first look at
-the thing we are interoperating with rather than at its source code, and it
-settles several open items — and contradicts two.
-
-### What it confirms
-
-- **Eight channel slots** in the stock T-Deck client, and the first three named
-  (`SFNarrow`, `Iberia`, `Madrid`) with the rest `Cnl 3`…`Cnl 7`. Aether extends
-  its local table to 32 slots; the slot number is not carried in radio packets.
-- **"Longitudes PSK soportadas: 256-bit, 128-bit, 8-bit, Vacío (0-bit)"** —
-  exactly the four forms `mesh_key_expand()` implements, including the 8-bit
-  index.
-- **"Un nombre único para el canal <12 bytes, dejar en blanco por defecto"** —
-  the 12-byte limit and, more importantly, *blank means default*, which is the
-  empty-name rule that the channel hash turns on.
-- **Long name 1–40 characters, short name 2–4.** Ours are 40 and 5 (4 + NUL).
-  The **minimum of 2** is enforced now: a one-character entry is refused and
-  said, rather than stored. Both names are editable in Meshtastic › My node — an earlier
-  version showed the long one read-only and the short one not at all, which
-  meant a device could only ever be on the mesh as "Meshtastic 1d02".
-- Channel role is `PRIMARY` / `SECONDARY` / `DISABLED`, "only one PRIMARY
-  allowed", and device telemetry goes out on the primary.
-
-### What it contradicts
-
-- **The bandwidth field is a CODE, not kilohertz.** The LoRa screen of a device
-  running SFNarrow shows **62**, and `bwCodeToKHz()` maps 62 → 62.5 kHz (also
-  31→31.25, 200→203.125, 400→406.25, 800→812.5, 1600→1625). `mesh_url.c` was
-  reading it as kHz; reading 62 as 62 000 Hz is 800 ppt off and decodes nothing.
-  Fixed, with a test, and the field renamed `bandwidth_code` so the mistake
-  cannot be made again by reading the struct.
-- **Position broadcast defaults were far coarser than ours.** The device ships
-  with a **7 200 s** (two hour) interval; ours was 900, which was invented here
-  and eight times the airtime. **Aligned.** And it has **smart position** — send
-  after moving 100 m, no more often than every 300 s — which is a better idea
-  than a fixed timer on something that spends hours stationary. **Built**
-  (`mesh_position_should_send()`), with three details that are the whole point:
-  the **floor** is checked before the distance, or a brisk walk transmits
-  continuously; the distance uses the **cosine of the latitude**, without which
-  east-west movement is overstated by 23 % at Spanish latitudes and the trigger
-  fires early; and a clock that jumps **backwards** — an SNTP step, a GNSS fix
-  correcting the RTC — must send rather than wrap into "never again" and take
-  the node silently off the map until reboot.
-
-### What it adds to the node list
-
-The real list carries columns we had not planned: **hardware model**
-(`T_DECK`, `HELTEC_V3`, `TRACKER_T1000_E`, `SEEED_SOLAR_NODE`…), **MAC
-address**, an **encrypted** padlock per node, and **SNR shown as dB *and* a
-percentage**. Hops read as "2 Saltos away"; the map's node card shows "1 Salto"
-with a distance in metres, a favourite star, and "Heard hace 12 días". The map
-has a **filter** button beside the layers button, and the layers button carries
-a **count badge**.
-
-**Of these, only the hardware model is built.** MAC address, the per-node
-padlock, SNR as a percentage, the map filter button and a count badge on the
-layers button are not (the layers sheet shows a count per layer instead).
-
-The node detail resolves the numeric hardware ID using Meshtastic's official
-`HardwareModel` enum. The 150 current names are bundled in
-`components/meshtastic/mesh_hw_model.c`; refresh that file before a firmware
-build with `python3 tools/update-meshtastic-hardware.py`. The script reads
-`meshtastic/protobufs/meshtastic/mesh.proto` and requires network access only
-when refreshing. An ID absent from the bundled list remains visible as a number.
-The node file stores the numeric ID so it can be resolved after a reboot or
-against a newer list later.
-
-### Message actions and channel invitations
-
-Message actions use 32 px headings, 26 px action labels and 20 px sender
-metadata. Portrait stacks the actions; landscape uses two columns. Reactions
-open a full view with 96 px targets, a message reference and a paged emoji grid.
-Rotation preserves the current range and message. A failed send keeps the
-picker open and displays the service error; a successful send returns to the
-conversation with the original channel and message reference.
-
-The generator emits `aether_emoji_catalog`, containing all 136 selectable glyphs,
-including the keyboard's opener face. Reactions calculate capacity from the
-canvas; the keyboard takes 45 entries per page. Both consume that catalogue,
-so changing a source group and regenerating the font automatically adds pages
-without editing either UI. Invisible sequence continuations and receive-only
-aliases remain rendering details. In the keyboard, the opener types its face
-when already on an emoji page.
-
-Meshtastic lists configured channels in Chats and offers Add channel.
-Joining accepts a camera QR or a pasted invitation link, then shows the affected
-channels and key type before applying it. Add-only links distinguish an existing
-channel update from a new secondary channel; full invitations explicitly offer
-**Replace configuration** and explain whether radio settings change. Imports
-prepare a copy and reject partial placement when slots are full; failed saves
-keep the preview open. Removing a secondary channel requires a named local
-confirmation, deletes its chat and history, and keeps the primary channel. Cancelling a
-confirmation changes nothing. `os_codeinfo` stores all six languages in
-`i18n/T/*.json`, generated by the same CMake helper as Settings.
-
-`--test-mesh-ui` exercises these flows and captures both orientations on TFT
-and AMOLED, in all six languages, with isolated NVS and SD fixtures. It proves
-host UI behavior; it does not exercise a physical camera or transmit on hardware.
-
-### And the emoji question, answered
-
-§5.2 has been carrying "confirm the set against real Spanish traffic" as an open
-item since M0. The node list answers it: real names include **AGILA 🚐**,
-**Owl 🦉 Trafic 🚐**, **MU_JJP1🏔️🌍☀️**, **Gardoqui Solar ☀️✏️**.
-
-Two things follow. **Emoji appear in node names, not only in messages**, so they
-are needed in the node list and on the map — which the global font fallback
-already gives us. And **four of the observed glyphs are not in our 45**: 🚐 van,
-🦉 owl, 🌍 globe, ✏️ pencil. 🏔️ and ☀️ are. That is the first real evidence
-about the set, and 🚐 in particular looks like a convention for a mobile node.
-**Done, as a second picker page.** `GROUPS2` in `tools/gen-emoji.py` adds 45
-more, originally on `USER_3`, stepped to with an arrow in the same place on both pages —
-ninety glyphs on one screen is a search, not a choice, and a picker you have to
-read is slower than the keyboard it was meant to save you from. Page 1 is what a
-mesh conversation needs; page 2 is hands, more faces, animals, vehicles and
-objects, and the four observed glyphs open their groups: 🚐 leads transport, 🦉
-leads nature, 🌍 and ✏️ lead objects.
-
-**Cost:** 91 glyphs at two sizes is **295 KB** of pixels, and the firmware went
-from 2.44 MB to 2.62 MB — 75 % of the app partition still free. That is the
-largest single thing in this OS that is not code, and it buys a picker nobody
-has to scroll.
-
-### Page three: what a mesh says about itself
-
-Counted on a real dump — 742 node names, 39 reactions and the message history of
-a T-Display on the Madrid mesh — **194 of the 237 nodes that put an emoji in
-their name used at least one we did not carry**, and 28 of the 39 reactions were
-keycaps. `GROUPS3` adds 45 more on `USER_4`, chosen by count: every glyph with
-four or more uses, then the rest in order of use (where two tied at one, the one
-somebody *typed* in a message went first). The top of the list, by nodes: 🗼 69
-(a node on a tower — by far the commonest), 🌞 36 (solar; nobody uses ☀ for it),
-📟 18 (handheld), ⛰️ 15, 🔌 15 (mains), 🌐 12, then the hop-count keypad. The
-original picker had three pages with one arrow on the ends and two in the middle.
-
-**Keycaps and flags are not one codepoint**, and that is why this was not just
-45 more images. `2️⃣` is `2 U+FE0F U+20E3` and 🇪🇸 is two regional indicators.
-Two facts about LVGL made it tractable, both read in its source:
-
-- `lv_font_get_glyph_dsc()` hands every font in the fallback chain the codepoint
-  *after* the one asked about, whenever the head font's `.kerning` is `NORMAL` —
-  which is the default, because `--no-kerning` only leaves out the tables. So
-  the image callback sees the pair and draws the keycap or flag **at the first
-  codepoint**; U+FE0F, U+20E3 and the flag's second indicator resolve to an
-  invisible 1 px image.
-- The digit is in the primary face, which wins before a fallback is consulted.
-  `emoji_attach()` wraps the UI faces' lookup to answer "not found" for a digit
-  followed by U+FE0F or U+20E3, which sends it down to the emoji face. It is
-  stateless, so the measuring and drawing passes agree.
-
-The text on the wire and on the card stays ordinary Unicode; there are no private
-codepoints. Backspace in the picker removes what you *see* as one character (a
-keycap is three codepoints, a flag two, a joined sequence up to four), because
-LVGL's own delete takes one codepoint at a time and would strip the invisible
-parts first. 🇪🇦 (Ceuta and Melilla) is drawn with the Spanish flag by Noto and
-so is a receive-only alias, not a slot; ♂ and ♀ are invisible so 🚶‍♂️ degrades to
-🚶 rather than leaving a box. The four symbols whose default presentation is text
-(⛰ 🛰 ⛱ 🗳) are typed with U+FE0F so a phone shows them as the emoji; pages 1
-and 2 send the bare codepoint and want the same pass.
-
-Verified in the simulator against the real dump: the keycaps draw as reaction
-chips and in the picker, adjacent flags draw as two, and each backspace removes
-exactly one glyph. **Cost:** 136 glyphs at two sizes is **441.5 KB** of pixels
-(+146 KB); the P4 image builds at 0x4dafc0 with 19 % of its app partition free.
-Regenerating needs Noto Color Emoji **pinned to the `v2.047` tag** — upstream
-deleted `fonts/` from `main`, so the old URL is a 404 — plus Pillow and fontTools
-(the bitmap is read from the CBDT table by glyph name, because a keycap is a
-GSUB ligature and Pillow has no raqm here to apply one).
-
 ## 10. Still to settle
 
 1. Whether `usp_cpp_bus_driver`'s SX126x configuration selects the SX1262
    high-power PA for +22 dBm, and the real conducted power.
-2. **Radio variants and IRQ servicing.** V2 uses the shared V1 LR2021 backend
-   with its own initialization/sleep APIs; AIR has its own LR1121 backend.
-   IRQ servicing (§1.1) is built and verified on V1's SX1262; V2 and AIR's
-   direct GPIO 5 path, and a soak with loss counts, are still owed.
-3. The emoji set. **Answered** by §9.2 — real Spanish node names use
-   🚐 🦉 🌍 ✏️, and all four are now on the second picker page; a larger dump
-   then filled a third. Adding or removing one is an edit to
-   `GROUPS`/`GROUPS2`/`GROUPS3` in `tools/gen-emoji.py` and a regenerate, because those lists emit both the images and the keyboard palette.
-4. **Captured-packet regression fixture — done (2026-09-30).** A whole
-   encrypted frame a stock T-Deck (2.7.26) sent on SFNarrow, as the V1 received
-   it, is checked byte for byte in the host suite.
-5. The gaps the 2026-09-28 audit found — an unapplied power slider,
-   preset/hop changes that did not retune, the stock-preset slot, the 5-minute
-   note and an airtime budget shown nowhere — are all fixed.
+2. **Radio variants and IRQ servicing.** IRQ servicing (§1.1) is verified on
+   V1's SX1262; V2 and the AIR's direct GPIO 5 path, and a soak with loss
+   counts, are owed.
+3. A stock receiver showing one of our positions with its precision (§6).
+4. exFAT detection on a card that does not mount (§7).

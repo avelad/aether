@@ -268,7 +268,7 @@ quiesces the output before releasing the expander. V1 compiles out the worker,
 notification flags, hooks, board adapter and wrappers. Physical LED polarity,
 visibility and current remain hardware checks.
 
-V1 exclusion measured on 2026-10-14 with ESP-IDF 5.5.5: before and after the
+V1 exclusion measured with ESP-IDF 5.5.5: before and after the
 LED change, `aether.bin` is **5,399,200 bytes (0-byte delta)**. The comparison
 uses a frozen source/dependency copy, the same V1 configuration and the same
 embedded C6 image. Every allocated ELF section retains its size, including

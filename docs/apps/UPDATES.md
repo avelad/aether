@@ -57,7 +57,7 @@ Bluetooth and Wi-Fi are dimmed and say why when tapped. The receiver does not
 keep retrying either: its first failure asks `coproc_identify()`,
 `coproc_foreign()` keeps it from starting again, and the sync cuts the rail when
 it hands the link back. Without that, `svc_scan` power-cycles the C6 every 6 s
-for as long as it is left (measured on a factory V1, 2026-10-19).
+for as long as it is left (measured on a factory V1).
 
 Measured on that board: the stage register read 0 and the chip pushed nothing
 unasked; the alert is posted ~9.5 s into every boot and the C6 is powered off
@@ -147,7 +147,7 @@ cares where a file came from: a download into the card (or a stream into the
 slot) followed by the same verification and write is the whole of it. The link
 measures ~700 KB/s down, so a system image is seconds of transfer.
 
-## 8. Measured on V1 (2026-10-01)
+## 8. Measured on V1
 
 Driven through `os_update`'s own calls (the ones the screen makes) from the
 serial console, with the files copied to `/update` over the serial port and

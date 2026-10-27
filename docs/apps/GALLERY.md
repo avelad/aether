@@ -85,7 +85,7 @@ limits, not a guarantee that every file within them will decode. Unsupported,
 damaged or unavailable images show the load-error state. There is no
 disk thumbnail cache, zoom, editing, EXIF rotation or video playback.
 
-## Measurements: V1 AMOLED, 2026-10-14
+## Measurements: V1 AMOLED
 
 The comparison used the same three generated files on the same mounted card:
 1280 × 720 JPEG (61,243 bytes), 1480 × 1480 RGBA PNG (64,067 bytes) and a

@@ -40,8 +40,8 @@ and the AIR's TFT. These are host checks; the AIR's RFAL/Flipper read, write
 and emulation paths need real tags and a reader on an AIR board.
 
 The AIR's I2C and power helpers are compiled only into the AIR image, so NFC on
-the AIR costs V1 and V2 nothing (identical image and section sizes, measured
-2026-10-13); on the AIR it adds 196,864 bytes. The AIR shows 25 apps without a
+the AIR costs V1 and V2 nothing (identical image and section sizes, measured);
+on the AIR it adds 196,864 bytes. The AIR shows 25 apps without a
 keyboard, so its 24-tile landscape launcher has two pages; portrait fits one.
 
 ## Two stacks, one chip
@@ -122,7 +122,7 @@ state machine and key reuse), in one RF field session for the whole card:
 `flipper_nfc_mfc.c` allocates an `nfc_poller`, answers its `RequestKey` events
 from the dictionary, and extracts the found keys and read blocks from
 `nfc_poller_get_data`. A 1K reads **16/16 sectors in ~5.5 s** against the full
-dictionary (V1, first measured 2026-09-16). Standard mode is pure dictionary — it
+dictionary (V1). Standard mode is pure dictionary — it
 never enters the nested/enhanced states that need `keys_dict`.
 
 **The dictionary is Flipper's own** `mf_classic_dict.nfc` (~2000 keys), vendored

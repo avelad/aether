@@ -35,7 +35,7 @@ A walkie hears us when carrier, deviation and sub-audible code match. Code 0 /
 
 ## 2. What was measured
 
-**Transmit path, V1 + LR2021, 2026-10-21.** The LR2021's sub-GHz LF PA in GFSK at
+**Transmit path, V1 + LR2021.** The LR2021's sub-GHz LF PA in GFSK at
 446.08125 MHz: 100 kbit/s, ±2.5 kHz, Gaussian BT 1.0, implicit-length packet of
 50 000 bytes (4 s). The payload was a second-order sigma-delta 1-bit stream of a
 67.0 Hz CTCSS tone plus 1 kHz beeps, pushed through the 256-byte TX FIFO and refilled
