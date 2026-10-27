@@ -56,3 +56,6 @@ dist/
 
 # UI mockups are review material, never committed
 docs/mockups/
+
+# The documentation site, built by `npm run docs:build` (published by CI).
+/site/

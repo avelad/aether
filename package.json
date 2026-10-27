@@ -18,7 +18,8 @@
     "build:c5": "node tools/buildsys/build-all.mjs --only coproc_c5",
     "dist": "node tools/buildsys/collect-dist.mjs",
     "flasher": "node tools/flasher/serve.mjs",
-    "docs": "node tools/docs/serve.mjs"
+    "docs": "node tools/docs/serve.mjs",
+    "docs:build": "node tools/docs/build.mjs"
   },
   "dependencies": {
     "esptool-js": "0.6.1",

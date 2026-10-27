@@ -8,6 +8,7 @@ The npm entry points over the existing ESP-IDF tree:
 | `npm run build:fast` | Reuses configured build directories and collects the five images into `dist/`. |
 | `npm run flasher` | Serves a local page that writes those images to a board over WebSerial. |
 | `npm run docs` | Serves this documentation as a local website, rendered from the Markdown (§3). |
+| `npm run docs:build` | Writes the same website as static files to `site/`, for GitHub Pages (§3). |
 
 Nothing here replaces `idf.py`. Both are drivers: they find the toolchain, run
 the same command lines the docs already state, and read the offsets out of the
@@ -197,7 +198,7 @@ Every invocation is `bash -c 'source <script> >/dev/null 2>&1; idf.py …'`:
 - `bash`, because the activation script does not target zsh.
 - sourced in the **same** shell as `idf.py` — `idf.py` is a shell *function* the
   script defines, so piping the source through anything, or `exec idf.py`, loses it.
-  This is why `./build.sh` fails today and why the driver does not call it.
+  `exec idf.py` cannot reach it.
 
 **Platform scope.** macOS and Linux are supported. On Windows the IDF exposes
 `export.ps1` / the ESP-IDF command prompt and there is no `bash` to source into;
@@ -267,20 +268,24 @@ in §2.5.
 ### 1.5 npm scripts
 
 ```json
-"build"        : full clean build of all four, then dist/
+"build"        : full clean build of all five, then dist/
+"build:fast"   : the same, incremental after the first build
 "build:v1"     : --only t_display_p4      (pairs with the C6 build it needs)
+"build:v2"     : --only t_display_p4_v2   (pairs with the C5 build it needs)
 "build:air"    : --only t_display_p4_air  (pairs with the C5 build it needs)
 "build:c6"     : --only coproc_c6
 "build:c5"     : --only coproc_c5
 "dist"         : re-collect dist/ from existing build dirs, compiling nothing
 "flasher"      : serve the page and open a browser
+"docs"         : serve the documentation site (§3)
+"docs:build"   : write the documentation site to site/ (§3)
 ```
 
 Builds run sequentially. They are already `ninja -j$(nproc)` internally, so
 running two at once trades a contended machine for nothing — and the blob swap
 in §1.1 makes the two pairs genuinely ordered.
 
-Expect roughly 20–30 minutes for the full four from cold.
+Expect roughly 20–30 minutes for the full five from cold.
 
 ---
 
@@ -691,36 +696,51 @@ when the user knows better.
 The device list stops filtering by chip whenever the source declares none —
 there is nothing to filter on — and the confirmation above is what covers it.
 
-## 3. `npm run docs`
+## 3. The documentation site
 
 ```bash
-npm run docs
+npm run docs                     # serve it locally, on http://localhost:7340
 npm run docs -- --port 8080 --no-open
+npm run docs:build               # write it as static files to site/
+npm run docs:build -- --base /aether/ --repo https://github.com/<owner>/aether
 ```
 
-A local website over `docs/` and the repository's READMEs, on
-`http://localhost:7340` (the next free port if that one is taken), bound to
-127.0.0.1 only. Like the flasher it is `node:http` and the files on disk; its
-one dependency is [`marked`](https://marked.js.org), the Markdown parser.
+One renderer (`tools/docs/site.mjs`) produces the site two ways: `npm run docs`
+serves it from the Markdown on each request, and `npm run docs:build` writes it
+to `site/` for **GitHub Pages**. Its one dependency is
+[`marked`](https://marked.js.org), the Markdown parser.
 
-- **The Markdown is the source, and nothing is ever written back.** Every page
-  is rendered from its `.md` on each request. There is no build step and no
-  generated HTML to keep in step.
+- **The Markdown is the source.** Each `.md` is published at the same path as
+  `.html` (`docs/ROADMAP.md` → `docs/ROADMAP.html`); nothing is written back to
+  the repository, and `site/` is ignored by git.
+- **The home page** is a hero with the screenshots in `docs/images/`, followed
+  by the repository [README](../README.md) from its first `##` section, so the
+  board and app tables have one source.
 - **The sidebar is [docs/README.md](README.md)'s own index**: each `## Group`
   heading and its `- [Title](file) — description` items. A document under
   `docs/` that the index does not list still appears, under *Other*, so a new
-  file is never invisible.
-- **Links work as written for GitHub.** Relative `.md` links become pages,
-  heading anchors use GitHub's slugs, and links into the code (`file.c`, or an
-  IDE-style `file.c:215`) open a read-only source view at that line. Anything
-  else under the repository is served raw; `.git`, build output and
-  `node_modules` are not served at all.
-- **Search** (`/` to focus) is full text over every indexed document, accent-
-  and case-insensitive, and lands on the nearest heading.
-- **Pages reload themselves** when their file changes on disk, keeping the
-  scroll position, so a document can be edited beside the browser.
+  file is never invisible. The static build writes every indexed page and every
+  page they link to.
+- **Links work as written for GitHub.** Relative `.md` links become pages and
+  heading anchors use GitHub's slugs. Links into the code (`file.c`, or an
+  IDE-style `file.c:215`) open a read-only source view at that line locally,
+  and the file on GitHub in the published site (`--repo`). Images and other
+  files the pages reference are copied next to them.
+- **Search** (`/` to focus) runs in the browser over `search-index.json`, one
+  record per heading section: full text, accent- and case-insensitive, landing
+  on the section.
+- **Locally, pages reload themselves** when their file changes, keeping the
+  scroll position, so a document can be edited beside the browser. The local
+  server binds to 127.0.0.1 only.
 - Light and dark follow the system, with a toggle; the layout works down to a
-  phone's width, and printing drops the chrome.
+  phone's width, and printing drops the chrome. Every page carries the license
+  and trademark notice in its footer.
+
+**Publishing.** `.github/workflows/docs.yml` builds the site on every push to
+`main` that touches the documentation and deploys it with GitHub's Pages
+actions. It passes `--base` from the Pages configuration (`/<repository>/` for a
+project site) and `--repo` from the repository itself. Enable it once under
+*Settings › Pages › Source: GitHub Actions*.
 
 ## 4. Files
 
@@ -736,9 +756,12 @@ tools/flasher/public/style.css
 tools/flasher/public/i18n.js        §2.3, the six language tables
 tools/flasher/public/app.js         flow (§2.5), devices (§2.6), writing (§2.7),
                                     URL and file sources (§2.8)
-tools/docs/serve.mjs                §3: rendering, index, search, live reload
-tools/docs/public/app.js            search box, theme, table of contents, copy buttons
+tools/docs/site.mjs                 §3: rendering, index, home page, search index
+tools/docs/serve.mjs                §3: the local server, source viewer, live reload
+tools/docs/build.mjs                §3: the static build for GitHub Pages
+tools/docs/public/app.js            search, theme, table of contents, copy buttons
 tools/docs/public/style.css
+.github/workflows/docs.yml          §3: publishing to GitHub Pages
 .gitignore                          += dist/
 ```
 
