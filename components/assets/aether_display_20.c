@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 20 px
  * Bpp: 4
- * Opts: --font /Users/alvaroveladgalvanghmpnb/workspace/aether/components/assets/fonts/Roboto.ttf --size 20 --bpp 4 --format lvgl --range 0x20-0x7F,0xB0,0xD7,0xF7,0x2026,0x2212 --no-compress --no-kerning --lv-font-name aether_display_20 -o /Users/alvaroveladgalvanghmpnb/workspace/aether/components/assets/aether_display_20.c
+ * Opts: --font components/assets/fonts/Roboto.ttf --size 20 --bpp 4 --format lvgl --range 0x20-0x7F,0xB0,0xD7,0xF7,0x2026,0x2212 --no-compress --no-kerning --lv-font-name aether_display_20 -o components/assets/aether_display_20.c
  ******************************************************************************/
 
 /* Patched after generation: the managed component installs lvgl.h on the include

@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 28 px
  * Bpp: 4
- * Opts: --font /Users/alvaroveladgalvanghmpnb/workspace/aether/managed_components/lvgl__lvgl/scripts/built_in_font/DejaVuSans.ttf --size 28 --bpp 4 --format lvgl --range 0x25,0x28,0x29,0x2B-0x2F,0x30-0x39,0x3D,0x41,0x43,0xD7,0xF7,0x2212,0x232B --no-compress --no-kerning --lv-font-name aether_keys_28 -o /Users/alvaroveladgalvanghmpnb/workspace/aether/components/assets/aether_keys_28.c
+ * Opts: --font managed_components/lvgl__lvgl/scripts/built_in_font/DejaVuSans.ttf --size 28 --bpp 4 --format lvgl --range 0x25,0x28,0x29,0x2B-0x2F,0x30-0x39,0x3D,0x41,0x43,0xD7,0xF7,0x2212,0x232B --no-compress --no-kerning --lv-font-name aether_keys_28 -o components/assets/aether_keys_28.c
  ******************************************************************************/
 
 /* Patched after generation: the managed component installs lvgl.h on the include

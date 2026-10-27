@@ -8,7 +8,7 @@
 //   * The `source` and the `idf.py` go in the SAME shell invocation, because
 //     `idf.py` is a shell FUNCTION the script defines. Sourcing in a subshell
 //     (a pipe, a separate -c) silently loses every export, and `exec idf.py`
-//     cannot find it at all. This is also why ./build.sh fails.
+//     cannot find it at all.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";

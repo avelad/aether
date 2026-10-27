@@ -1894,7 +1894,7 @@ extern "C" bool board_audio_ready(void)
 #if BOARD_IS_BASE
     return Driver::GetInstance().chip().es8311 != nullptr;
 #else
-    return false;  /* AIR: ES8389 — TODO(phase8) */
+    return false;  /* V2 and AIR: ES8389, not integrated yet (ROADMAP phases 8, 9) */
 #endif
 }
 
@@ -3681,8 +3681,8 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
      * 185 ms apart. That is the cover of the song the user had just opened:
      * starting playback and decoding the artwork raced for internal RAM, and
      * the artwork lost -- every time on the FIRST open, never on the second,
-     * because by then the audio buffers were already placed. The symptom was
-     * "a veces se muestra y a veces no para el mismo archivo".
+     * because by then the audio buffers were already placed. The symptom, as
+     * reported: "sometimes it shows and sometimes not, for the same file".
      *
      * Held for the life of the process, so it is claimed once when memory is
      * plentiful. A failure is NOT cached: if it ever loses the race, the next

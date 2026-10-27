@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Point a generated font at the right lvgl.h.
+"""Point a generated font at the right lvgl.h, and keep the build machine out of it.
 
 lv_font_conv emits an LV_LVGL_H_INCLUDE_SIMPLE conditional that resolves to
 "lvgl/lvgl.h"; the managed component installs lvgl.h on the include path
 directly, so that dance lands on the wrong path.
 
-gen-fonts.sh applies this inline for the faces it builds through its gen_font
-helper. The UI face is built from two source fonts and so is spelled out
-separately — this file is the same patch, factored out so the two cannot drift.
+lv_font_conv also records its command line in the "Opts:" header, with the
+absolute paths it was given. Those name the machine that generated the font
+(a home directory, a temporary folder), so they are rewritten relative to the
+repository, and a temporary folder becomes $TMPDIR.
+
+gen-fonts.sh runs this on every face it builds, so the two patches cannot drift.
 """
 import pathlib
+import re
 import sys
 
 path = pathlib.Path(sys.argv[1])
@@ -20,6 +24,12 @@ NEW = ('/* Patched after generation: the managed component installs lvgl.h on th
        ' * path directly, so the LV_LVGL_H_INCLUDE_SIMPLE dance resolves to the wrong\n'
        ' * path. Re-apply this if you regenerate — see tools/gen-fonts.sh. */\n'
        '#include "lvgl.h"')
-if OLD not in src:
+if OLD in src:
+    src = src.replace(OLD, NEW)
+elif NEW not in src:
     sys.exit("include block not found — lv_font_conv output changed, update this patch")
-path.write_text(src.replace(OLD, NEW), encoding="utf-8")
+
+ROOT = str(pathlib.Path(__file__).resolve().parent.parent) + "/"
+src = src.replace(ROOT, "")
+src = re.sub(r"(/private)?/var/folders/[^ ]*?/T/+", "$TMPDIR/", src)
+path.write_text(src, encoding="utf-8")

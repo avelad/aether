@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 88 px
  * Bpp: 4
- * Opts: --font /Users/alvaroveladgalvanghmpnb/workspace/aether/components/assets/fonts/Roboto.ttf --size 88 --bpp 4 --format lvgl --range 0x20,0x2C,0x2E,0x30-0x3A --no-compress --no-kerning --lv-font-name aether_digits_88 -o /Users/alvaroveladgalvanghmpnb/workspace/aether/components/assets/aether_digits_88.c
+ * Opts: --font components/assets/fonts/Roboto.ttf --size 88 --bpp 4 --format lvgl --range 0x20,0x2C,0x2E,0x30-0x3A --no-compress --no-kerning --lv-font-name aether_digits_88 -o components/assets/aether_digits_88.c
  ******************************************************************************/
 
 /* Patched after generation: the managed component installs lvgl.h on the include

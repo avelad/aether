@@ -1,11 +1,11 @@
 # Aether — application OS for the LILYGO T-Display-P4 family (target: esp32p4).
 #
-# Build per target with the wrapper (recommended):
-#   ./build.sh t_display_p4        # V1.0 base board (AMOLED/TFT)
-#   ./build.sh t_display_p4_v2     # V2.0 base board
-#   ./build.sh t_display_p4_air    # AIR board
+# Build per target with the Node driver (docs/BUILD-AND-FLASH.md):
+#   npm run build:v1               # t_display_p4      V1.0 (AMOLED/TFT)
+#   npm run build:v2               # t_display_p4_v2   V2.0 (not yet officially released)
+#   npm run build:air              # t_display_p4_air  AIR  (not yet officially released)
 #
-# or manually:
+# or with idf.py; the per-target SDKCONFIG and SDKCONFIG_DEFAULTS are mandatory:
 #   idf.py -B build_t_display_p4 \
 #     -D SDKCONFIG=sdkconfig.t_display_p4 \
 #     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \

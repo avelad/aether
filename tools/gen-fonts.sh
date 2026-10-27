@@ -279,21 +279,7 @@ gen_font() {
         --range "$range" --no-compress --no-kerning \
         --lv-font-name "$name" -o "$out"
 
-    # lv_font_conv emits an LV_LVGL_H_INCLUDE_SIMPLE conditional resolving to
-    # "lvgl/lvgl.h"; the managed component puts lvgl.h on the include path.
-    python3 - "$out" <<'PY'
-import sys
-p = sys.argv[1]
-s = open(p, encoding="utf-8").read()
-old = '#ifdef LV_LVGL_H_INCLUDE_SIMPLE\n#include "lvgl.h"\n#else\n#include "lvgl/lvgl.h"\n#endif'
-new = ('/* Patched after generation: the managed component installs lvgl.h on the include\n'
-       ' * path directly, so the LV_LVGL_H_INCLUDE_SIMPLE dance resolves to the wrong\n'
-       ' * path. Re-apply this if you regenerate — see tools/gen-fonts.sh. */\n'
-       '#include "lvgl.h"')
-if old not in s:
-    sys.exit("include block not found — lv_font_conv output changed, update this patch")
-open(p, "w", encoding="utf-8").write(s.replace(old, new))
-PY
+    python3 "$ROOT/tools/fix_font_include.py" "$out"
 }
 
 for size in "${SIZES[@]}"; do

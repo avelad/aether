@@ -123,7 +123,7 @@ should be used by these common models:
 
 ## Build & flash
 
-`build.sh` is **broken** — do not use it. Use the Node build driver, which clean-builds
+Build with the Node build driver, which clean-builds
 (removes `build_*/` and the `sdkconfig`, regenerating from `sdkconfig.defaults*`), so
 config changes in `sdkconfig.defaults` take effect:
 
