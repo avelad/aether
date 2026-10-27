@@ -469,7 +469,7 @@ keyboard gate (Phase 8).
 | T2T / NFC-V / ST25TB write | 🟢 | Awaits a writable tag |
 | Emulation (NFC-A UID, Ultralight/NTAG) | 🟢 | Flipper's listener; awaits a reader or phone |
 | Classic emulation beyond UID | — | Needs custom-parity TX (`digital_signal`), not ported |
-| Key recovery (nested, darkside, hardnested) | — | Backlog |
+| Key recovery (nested, darkside, hardnested) | 🔴 | Not ported (`keys_dict` is a stub); Backlog |
 
 ### Sub-GHz (CC1101 or LR2021)
 
@@ -577,6 +577,8 @@ bootloader with a full USB flash. Update from the internet is not built.
   firmware on their board. Secrets are stored unencrypted, and any signed or
   unsigned image boots.
 - Contacts sync, photos, groups; CalDAV and multiple calendars; telephony.
+- **CJK and Cyrillic scripts**: they would need per-language fonts on the card
+  (ARCHITECTURE §7.2).
 
 ## Backlog
 
@@ -593,5 +595,5 @@ bootloader with a full USB flash. Update from the internet is not built.
 - Cellular service through the AIR's nRF9151; its GNSS path on hardware.
 - Network discovery coverage and latency on V1 Ethernet and hosted Wi-Fi.
 - exFAT detection on a card that does not mount (MESHTASTIC §7).
-- CJK and Cyrillic scripts (per-language fonts on the card).
+- Joining a hidden Wi-Fi network by typing its SSID (WIFI §3.4).
 - Firmware update from the internet.
