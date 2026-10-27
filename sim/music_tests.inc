@@ -380,10 +380,11 @@ static int run_music_test(void)
         gallery_check("JPEG artwork fixtures open",gallery_pointer_label("JPEG covers") && gallery_until("01-software.mp3",3000));
         gallery_wait(500);
         int count=0;
-        gallery_check("both JPEG catalog covers have painted edges",music_jpeg_edges(lv_screen_active(),80,&count) && count==2);
+        gallery_check("all three JPEG catalog covers have painted edges",music_jpeg_edges(lv_screen_active(),80,&count) && count==3);
         gallery_shot(wide?"music-jpeg-catalog-wide":"music-jpeg-catalog");
-        for(int song=0;song<2;song++) {
-            gallery_pointer_label(song?"02-hardware.mp3":"01-software.mp3");
+        static const char *const jpeg_songs[]={"01-software.mp3","02-hardware.mp3","03-progressive.mp3"};
+        for(int song=0;song<3;song++) {
+            gallery_pointer_label(jpeg_songs[song]);
             images_until(LV_COLOR_FORMAT_RGB565,100,3000);count=0;
             gallery_check("JPEG player cover retains its right and bottom edges",music_jpeg_edges(lv_screen_active(),100,&count) && count==1);
             gallery_shot(wide?"music-jpeg-player-wide":"music-jpeg-player");
@@ -391,7 +392,7 @@ static int run_music_test(void)
             lv_obj_t *heading=gallery_find_label(lv_screen_active(),"Up next");
             lv_obj_t *queue=heading?lv_obj_get_parent(lv_obj_get_parent(heading)):NULL;
             gallery_check("JPEG queue covers retain their right and bottom edges",queue &&
-                          music_jpeg_edges(queue,80,&count) && count==2-song);
+                          music_jpeg_edges(queue,80,&count) && count==3-song);
             os_view_pop();gallery_pointer_label(LV_SYMBOL_STOP);gallery_wait(600);
         }
     }

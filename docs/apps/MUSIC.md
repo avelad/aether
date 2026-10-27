@@ -50,8 +50,10 @@ the player and clears the PIN attempt. Sleep discards the attempt/error and
 wake always returns to the information screen. Notification privacy still
 follows the configured PIN. Stop restores the no-media information layout
 in both the lock screen and the control center.
-Player, mini-player and system-card titles/artists use Home's circular-scroll helper:
-text that fits remains still; overflowing text scrolls after the same pause.
+Catalog, queue, player, mini-player and system-card titles/artists use Home's
+circular-scroll helper: each is one line, text that fits remains still, and
+overflowing text scrolls after the same pause, so a long title never wraps
+into the artist line under it.
 The player reserves the font's full 40 px line height for its title, preventing
 LVGL from starting a vertical circular animation on a short song name.
 
@@ -64,8 +66,16 @@ by path, size and modification time, and capped at 4,096 tracks in PSRAM.
 Catalog tables grow in PSRAM; the player's separate snapshot keeps playback
 independent of the folder being browsed.
 
-The shared `image_decode` worker reads and fits embedded JPEG/PNG artwork.
-It uses the hardware JPEG decoder and the PPA, with software fallbacks.
+The shared `image_decode` worker reads and fits embedded JPEG/PNG artwork of
+up to 2 MiB encoded. Baseline JPEG goes to the hardware decoder; progressive
+JPEG, which neither the hardware nor TJPGD decodes and which most store-bought
+covers are, goes to stb_image in software (`libraries/stb`). Fitting uses the
+PPA, with a software fallback. Measured on V1 from the image worker, decode
+plus fit to an 80 px thumbnail: 0.29 s for a 500 x 500 baseline JPEG, 0.48-0.70 s
+for an 800 x 800 progressive one, 1.84 s for 1400 x 1400 progressive and 2.14 s
+for a 1.26 MB 1000 x 1000 PNG. A progressive decode's buffers (coefficients
+plus RGB888) come to about w x h x 6 bytes of PSRAM, 3.8 MB at 800 x 800,
+freed before it returns.
 Images are drawn at native size; there is no LVGL image scaling. PNG alpha is
 retained. The canvas tint samples one pixel rather than blurring a full frame
 on LVGL. JPEG dimensions the hardware decoder refuses take the software path.
@@ -103,7 +113,7 @@ shared decoder suite also checks embedded PNG alpha. Captures stay outside Git.
 Regression checks exercise fitting titles after the marquee delay, horizontal
 motion for long titles, icon-only Queue/Stop taps and JPEG artwork edges in
 catalog, player and queue. The JPEG fixtures include 500 x 435 and 512 x 512
-sources. `bash test/host/run_image_fit.sh` runs the production fitter against
+baseline sources and an 800 x 800 progressive one. `bash test/host/run_image_fit.sh` runs the production fitter against
 the ESP-IDF 5.5.5 scale quantization contract, with independent solid-color
 coverage expectations for both pixel formats, two-pass reductions and a
 rejected hardware operation. AddressSanitizer and UBSan are enabled.

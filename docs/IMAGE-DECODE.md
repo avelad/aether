@@ -1,6 +1,7 @@
 # Shared image decoding
 
-`components/image_decode` owns PNG decoding for Gallery, Files, Music and Maps.
+`components/image_decode` owns PNG and progressive-JPEG decoding for Gallery,
+Files, Music and Maps.
 It does not replace LVGL's global image decoder: the apps submit background
 work and present decoded pixels, so decoding cannot be triggered by drawing an
 encoded PNG on the UI task.
@@ -31,8 +32,14 @@ unfiltering and pixel conversion remain the production code.
 `image_decode_file()` reads a file or an embedded-image offset/length on a
 worker. Clients can lower the encoded-size bound and require maximum source
 dimensions. Music supplies each track's APIC offset/length, so embedded-image
-reads and decoding both happen on the worker. JPEG goes through the board's
-hardware codec and its software fallback and returns RGB565.
+reads and decoding both happen on the worker. The frame marker picks the JPEG
+path. Baseline JPEG goes through the board's hardware codec and its TJPGD
+fallback. Progressive JPEG (SOF2), which neither of them decodes, goes to
+`image_decode_jpeg_progressive()`: stb_image's JPEG decoder
+(`libraries/stb`, MIT/public domain), allocating in PSRAM, with its asserts
+compiled out so a damaged file fails the decode instead of aborting. It builds
+the whole coefficient image before converting colour, so its buffers come to
+about w x h x 6 bytes, freed before it returns. Every JPEG path returns RGB565.
 
 Fitting produces native-size pixels for the requested aspect-ratio box, up to
 1232 px per axis. A private PPA SRM client supports RGB565 and straight

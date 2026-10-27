@@ -3,7 +3,7 @@
 #define MUSIC_ACCENT 0xe48860
 #define MUSIC_BG 0x111014
 #define MUSIC_SURFACE 0x211e23
-#define ART_MAX (512 * 1024)
+#define ART_MAX (2 * 1024 * 1024)
 #define THUMB_SIDE 80
 #define THUMB_SLOTS 48
 
@@ -306,14 +306,14 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
     lv_obj_set_style_text_font(row, &aether_font_26, 0);
     lv_obj_t *nm = lv_label_create(col);
     lv_label_set_text(nm, disp_title(tr));
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    os_ui_label_scroll_circular(nm);
     lv_obj_set_width(nm, LV_PCT(100));
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     lv_obj_t *ar = lv_label_create(col);
     lv_label_set_text(ar, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
     lv_obj_set_style_text_font(ar, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_label_set_long_mode(ar, LV_LABEL_LONG_MODE_DOTS);
+    os_ui_label_scroll_circular(ar);
     lv_obj_set_width(ar, LV_PCT(100));
     lv_obj_set_style_text_color(ar, lv_color_hex(0x8b949e), LV_PART_MAIN);
 }
@@ -594,12 +594,13 @@ static void catalog_entry(lv_obj_t *parent,int index,int width)
     track_thumb(row,s_dir,t,entry->isdir);
     lv_obj_t *col=flat_box(row); lv_obj_set_height(col,72); lv_obj_set_flex_grow(col,1);
     char name[NAME_LEN]; os_text_label(entry->name,name,sizeof name);
+    /* One line each: a wrapped title runs into the artist placed under it. */
     lv_obj_t *title=text_label(col,t?disp_title(t):name,&aether_font_26,0xf6eee9);
-    lv_obj_set_width(title,LV_PCT(100));
+    lv_obj_set_width(title,LV_PCT(100)); os_ui_label_scroll_circular(title);
     if(!t) lv_obj_align(title,LV_ALIGN_LEFT_MID,0,0);
     if(t) {
         lv_obj_t *artist=text_label(col,t->artist[0]?t->artist:T(M_UNKNOWN),&aether_font_20,0xab9ea7);
-        lv_obj_set_width(artist,LV_PCT(100)); lv_obj_set_y(artist,39);
+        lv_obj_set_width(artist,LV_PCT(100)); lv_obj_set_y(artist,39); os_ui_label_scroll_circular(artist);
     }
     if(entry->isdir) text_label(row,LV_SYMBOL_RIGHT,&aether_font_26,0xab9ea7);
 }

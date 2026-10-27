@@ -27,6 +27,9 @@ typedef struct {
  * The caller owns the result. Failure leaves it empty. Calls are independent. */
 bool image_decode_png(const void *encoded,size_t length,image_decode_format_t format,
                       uint32_t background_rgb,image_bitmap_t *out);
+/* Progressive JPEG (SOF2) in software, to RGB565; worker-only. Baseline JPEG
+ * goes to board_jpeg_decode_rgb565() instead. */
+bool image_decode_jpeg_progressive(const void *encoded,size_t length,image_bitmap_t *out);
 void image_bitmap_free(image_bitmap_t *bitmap);
 
 typedef struct {
@@ -42,7 +45,8 @@ typedef struct {
 } image_file_options_t;
 
 /* These two functions are worker-only and use no LVGL object/cache APIs.
- * JPEG uses the board codec and returns RGB565. PNG uses the shared decoder.
+ * Baseline JPEG uses the board codec, progressive JPEG the software decoder;
+ * both return RGB565. PNG uses the shared decoder.
  * Fit uses the PPA for both formats, with a yielding CPU fallback. */
 bool image_decode_file(const char *path,const image_file_options_t *options,image_bitmap_t *out);
 bool image_bitmap_fit(image_bitmap_t *bitmap,uint32_t width,uint32_t height,bool upscale);

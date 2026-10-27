@@ -19,14 +19,14 @@ args = parser.parse_args()
 def frame(name, payload):
     return name + struct.pack('>I', len(payload)) + bytes(2) + payload
 
-def mp3(path, title, artist, color, audio, image_format='PNG', artwork_size=(128, 128)):
+def mp3(path, title, artist, color, audio, image_format='PNG', artwork_size=(128, 128), progressive=False):
     image = Image.new('RGBA', artwork_size, color)
     draw = ImageDraw.Draw(image)
     draw.ellipse((16, 16, 112, 112), outline=(255, 255, 255, 140), width=3)
     draw.line((30, 105, 98, 23), fill=(255, 255, 255, 190), width=6)
     output = io.BytesIO()
     if image_format == 'JPEG':
-        image.convert('RGB').save(output, format='JPEG', quality=95, subsampling=0)
+        image.convert('RGB').save(output, format='JPEG', quality=95, subsampling=0, progressive=progressive)
     else:
         image.save(output, format='PNG')
     frames = frame(b'TIT2', b'\x03' + title.encode()) + frame(b'TPE1', b'\x03' + artist.encode())
@@ -69,8 +69,11 @@ for panel in ('tft', 'amoled'):
         mp3(mix / '02-blue.mp3', 'Blue river', 'Marina Sur', (20, 50, 170, 255), source)
         jpeg_covers = music / 'JPEG covers'
         jpeg_covers.mkdir()
-        for name, size in (('01-software.mp3', (500, 435)), ('02-hardware.mp3', (512, 512))):
-            mp3(jpeg_covers / name, name, 'Known JPEG', (240, 30, 10, 255), source, 'JPEG', size)
+        # Store-bought covers are progressive, which only the stb_image path decodes.
+        for name, size, progressive in (('01-software.mp3', (500, 435), False),
+                                        ('02-hardware.mp3', (512, 512), False),
+                                        ('03-progressive.mp3', (800, 800), True)):
+            mp3(jpeg_covers / name, name, 'Known JPEG', (240, 30, 10, 255), source, 'JPEG', size, progressive)
         (mix / '03-untagged.mp3').write_bytes(source * 12)
         # A directory-level cover must never become a track's artwork.
         Image.new('RGB', (128, 128), (0, 255, 0)).save(mix / 'cover.png')

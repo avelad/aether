@@ -17,7 +17,7 @@
 #define TITLE_MAX  64
 #define ARTIST_MAX 64
 #define ART_PATH_MAX 768
-#define ART_LIMIT (512 * 1024)
+#define ART_LIMIT (2 * 1024 * 1024)
 #define NP_SURFACE 0x30252a
 #define NP_ACTION  0x493a41
 #define NP_ACCENT  0xe48860

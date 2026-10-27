@@ -14,11 +14,12 @@ static uint32_t be32(const uint8_t *p)
 {
     return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
 }
-static bool probe(const uint8_t *data,size_t length,uint32_t *w,uint32_t *h,bool *png)
+/* `sof` is the JPEG frame marker: 0xC2 is a progressive frame. */
+static bool probe(const uint8_t *data,size_t length,uint32_t *w,uint32_t *h,bool *png,uint8_t *sof)
 {
     static const uint8_t signature[]={137,80,78,71,13,10,26,10};
     if(length>=33&&!memcmp(data,signature,8)&&be32(data+8)==13&&!memcmp(data+12,"IHDR",4)) {
-        *png=true;*w=be32(data+16);*h=be32(data+20);
+        *png=true;*sof=0;*w=be32(data+16);*h=be32(data+20);
         return *w&&*h&&*w<=65535&&*h<=65535;
     }
     *png=false;
@@ -35,6 +36,7 @@ static bool probe(const uint8_t *data,size_t length,uint32_t *w,uint32_t *h,bool
         if(segment<2||segment>length-position) return false;
         if(marker>=192&&marker<=207&&marker!=196&&marker!=200&&marker!=204) {
             if(segment<8) return false;
+            *sof=marker;
             *h=(uint32_t)data[position+3]*256+data[position+4];
             *w=(uint32_t)data[position+5]*256+data[position+6];return *w&&*h;
         }
@@ -143,11 +145,12 @@ static bool decode_file_one(const char *path,const image_file_options_t *options
     uint8_t *encoded=heap_caps_malloc(length,MALLOC_CAP_SPIRAM);
     if(!encoded) {fclose(file);return false;}
     size_t got=fread(encoded,1,length,file);fclose(file);
-    uint32_t w=0,h=0;bool png=false;
-    bool ok=got==length&&probe(encoded,got,&w,&h,&png)&&
+    uint32_t w=0,h=0;bool png=false;uint8_t sof=0;
+    bool ok=got==length&&probe(encoded,got,&w,&h,&png,&sof)&&
         (uint64_t)w*h*(png?4u:2u)<=12u*1024u*1024u&&
         (!options->source_width||w<=options->source_width)&&(!options->source_height||h<=options->source_height);
     if(ok&&png) ok=image_decode_png(encoded,got,options->png_format,options->background_rgb,out);
+    else if(ok&&sof==0xC2) ok=image_decode_jpeg_progressive(encoded,got,out);
     else if(ok) {
         ok=board_jpeg_decode_rgb565(encoded,got,&out->pixels,&out->bytes,&w,&h);
         if(ok) {out->width=w;out->height=h;out->stride=w*2;out->format=IMAGE_DECODE_RGB565;}
