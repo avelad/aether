@@ -16,8 +16,6 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/components")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # IDF's main component links every discovered component in a normal build.
-# A minimal AIR build follows main's explicit REQUIRES instead.
-if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
-    idf_build_set_property(MINIMAL_BUILD ON)
-endif()
+# Follow main's explicit dependencies on every board.
+idf_build_set_property(MINIMAL_BUILD ON)
 project(aether)

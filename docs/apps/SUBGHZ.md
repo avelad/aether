@@ -60,6 +60,11 @@ the chip tuned behind the wrong filter, so `set_antenna()` retries.
 
 ## 3. Layout
 
+AIR builds the shared protocol decoders, file support and external pulse receiver
+for the LR2021. Its component excludes the CC1101 driver, register presets, SPI
+bridge and RMT capture/transmit engine; CC1101 API calls report unavailable.
+V1 and V2 include both radio paths for their keyboard accessory and LR2021 SKU.
+
 | Path | Owner | Contents |
 |---|---|---|
 | `libraries/flipper-subghz/` | Flipper, **verbatim** | `lib/subghz` (protocols, blocks, registry, presets), `lib/drivers/cc1101*`, Manchester helpers. Refreshed by `tools/vendor-flipper-subghz.sh`, which records the commit in `UPSTREAM.md`. M\*LIB comes from its own repository at the commit Flipper pins, because `lib/mlib` is a submodule and a sparse clone leaves it empty |

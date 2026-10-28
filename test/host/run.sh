@@ -11,6 +11,7 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
    test/host/test_front_led_policy.c components/os_notify/os_front_led_policy.c \
    -o /tmp/aether_front_led_policy_test
 /tmp/aether_front_led_policy_test
+python3 test/host/test_coproc_image.py
 python3 test/host/run_board_battery.py
 python3 test/host/run_nfc_transport.py
 # Every app carries its own six-language string table and there are 22 of them.

@@ -14,20 +14,25 @@ set(FLIPPER_SUBGHZ "${CMAKE_CURRENT_LIST_DIR}/../../libraries/flipper-subghz/lib
 # protocol list mirrors flipper_subghz_protocol_defs.c -- add a protocol there
 # and here, and nowhere else.
 include("${CMAKE_CURRENT_LIST_DIR}/protocol_sources.cmake")
-set(FLIPPER_SUBGHZ_VENDORED_SRCS ${FLIPPER_SUBGHZ_PROTOCOL_SRCS}
-    "${FLIPPER_SUBGHZ}/drivers/cc1101.c"
-    "${FLIPPER_SUBGHZ}/subghz/devices/cc1101_configs.c")
+set(FLIPPER_SUBGHZ_VENDORED_SRCS ${FLIPPER_SUBGHZ_PROTOCOL_SRCS})
+set(FLIPPER_SUBGHZ_RADIO_SRCS "flipper_subghz_no_cc1101.c")
+set(FLIPPER_SUBGHZ_HAS_CC1101 0)
+if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
+    set(FLIPPER_SUBGHZ_HAS_CC1101 1)
+    set(FLIPPER_SUBGHZ_RADIO_SRCS "flipper_subghz.c" "flipper_subghz_spi.cpp"
+        "hal/flipper_subghz_chip.c" "hal/flipper_subghz_rmt.c")
+    list(APPEND FLIPPER_SUBGHZ_VENDORED_SRCS
+        "${FLIPPER_SUBGHZ}/drivers/cc1101.c"
+        "${FLIPPER_SUBGHZ}/subghz/devices/cc1101_configs.c")
+endif()
 
 idf_component_register(
-    SRCS "flipper_subghz.c"
+    SRCS ${FLIPPER_SUBGHZ_RADIO_SRCS}
          "flipper_subghz_rx.c"
-         "flipper_subghz_spi.cpp"
          "flipper_subghz_file.c"
          "flipper_subghz_decode.c"
          "flipper_subghz_stubs.c"
          "flipper_subghz_protocol_defs.c"
-         "hal/flipper_subghz_chip.c"
-         "hal/flipper_subghz_rmt.c"
          ${FLIPPER_SUBGHZ_VENDORED_SRCS}
     # Only "include" (flipper_subghz.h, the board-facing API) is public.
     #   "shim"                : <furi_hal.h>, <furi_hal_cortex.h> and the
@@ -46,6 +51,9 @@ idf_component_register(
     REQUIRES flipper_core lilygo_device_driver cpp_bus_driver radio_bus
              esp_driver_rmt esp_driver_gpio esp_timer esp_rom
 )
+
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    FLIPPER_SUBGHZ_HAS_CC1101=${FLIPPER_SUBGHZ_HAS_CC1101})
 
 # Upstream's C is not ours to hold to our warnings; our own files stay under
 # the project's normal ones so real bugs surface.

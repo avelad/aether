@@ -106,11 +106,13 @@ The driver checks the co-processor image before each P4 build and copies it
 only if its contents differ. In incremental mode a changed image updates the
 embedded file's timestamp, so Ninja relinks the P4 image when needed.
 
-> **Decision needed.** Step 5–6 is a behaviour change. Today `main/coproc_image.bin`
-> holds the C6 image and the AIR build embeds it too, which is wrong by intent —
-> the AIR carries a C5. Pairing it correctly is what this design assumes. The
-> alternative is to leave both variants shipping the C6 blob until an AIR board
-> is on a desk. The AIR has never run on hardware, so the risk either way is paper.
+CMake validates the embedded image header and application descriptor, and rejects
+an image for the wrong chip: V1 requires C6; V2 and AIR require C5. Direct
+`idf.py` builds require the matching `main/coproc_image.bin` before configuring.
+The Node driver selects that file for each board automatically.
+
+All three P4 builds use `MINIMAL_BUILD`: component discovery follows the explicit
+`REQUIRES` graph rooted at `main`, including each board's conditional services.
 
 `main/coproc_image.bin` is **not tracked** (`.gitignore` has `*.bin`), so on a
 fresh clone the P4 build cannot link at all until a co-processor build has run.

@@ -35,8 +35,10 @@
 #include <lib/subghz/protocols/base.h>
 #include <lib/subghz/registry.h>
 
+#if FLIPPER_SUBGHZ_HAS_CC1101
 #include "hal/flipper_subghz_chip.h"
 #include "hal/flipper_subghz_rmt.h"
+#endif
 
 static const char* TAG = "subghz_rx";
 
@@ -299,6 +301,7 @@ bool flipper_subghz_rx_start_external(
     return true;
 }
 
+#if FLIPPER_SUBGHZ_HAS_CC1101
 static void rx_task(void* arg) {
     (void)arg;
     rmt_symbol_word_t chunk[DRAIN_CHUNK];
@@ -373,15 +376,25 @@ bool flipper_subghz_rx_start(
     return true;
 }
 
+#else
+bool flipper_subghz_rx_start(flipper_subghz_decoded_cb on_decoded,
+                            flipper_subghz_pulse_cb on_pulse, void* ctx) {
+    (void)on_decoded; (void)on_pulse; (void)ctx;
+    return false;
+}
+#endif
+
 void flipper_subghz_rx_stop(void) {
     s_stop = true;
     /* The task's longest wait is the 100 ms drain timeout. */
     for(int i = 0; i < 20 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
 
+#if FLIPPER_SUBGHZ_HAS_CC1101
     if(!s_external) {
         flipper_subghz_rmt_rx_stop();
         flipper_subghz_chip_idle();
     }
+#endif
     s_external = false;
     decoders_free();
 
@@ -396,10 +409,15 @@ void flipper_subghz_rx_stop(void) {
 }
 
 uint32_t flipper_subghz_rx_dropped(void) {
+#if FLIPPER_SUBGHZ_HAS_CC1101
     return s_external ? s_ext_dropped : flipper_subghz_rmt_rx_dropped();
+#else
+    return s_ext_dropped;
+#endif
 }
 
 bool flipper_subghz_tx_raw(const int32_t* pulses, size_t count) {
+#if FLIPPER_SUBGHZ_HAS_CC1101
     if(s_task) return false; /* one radio, one direction */
     if(!flipper_subghz_chip_is_connected()) return false;
 
@@ -407,4 +425,8 @@ bool flipper_subghz_tx_raw(const int32_t* pulses, size_t count) {
     const bool ok = flipper_subghz_rmt_tx(SUBGHZ_GDO0_GPIO, pulses, count);
     flipper_subghz_chip_idle();
     return ok;
+#else
+    (void)pulses; (void)count;
+    return false;
+#endif
 }

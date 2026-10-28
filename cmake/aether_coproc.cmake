@@ -1,0 +1,17 @@
+# ESP image chip IDs are little-endian: C6 = 13, C5 = 23.
+function(aether_check_coproc image expected_chip chip_name)
+    file(SIZE "${image}" image_size)
+    if(image_size LESS 208)
+        message(FATAL_ERROR "Co-processor image is truncated: ${image}")
+    endif()
+    file(READ "${image}" image_magic LIMIT 1 HEX)
+    file(READ "${image}" image_chip LIMIT 2 OFFSET 12 HEX)
+    file(READ "${image}" descriptor_magic LIMIT 4 OFFSET 32 HEX)
+    if(NOT image_magic STREQUAL "e9" OR NOT descriptor_magic STREQUAL "3254cdab")
+        message(FATAL_ERROR "Invalid co-processor image: ${image}")
+    endif()
+    if(NOT image_chip STREQUAL expected_chip)
+        message(FATAL_ERROR
+            "This board requires an ESP32-${chip_name} co-processor image, but ${image} has chip ID ${image_chip}. Run the board build with npm run build:v1, build:v2 or build:air.")
+    endif()
+endfunction()
