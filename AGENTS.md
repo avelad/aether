@@ -23,6 +23,17 @@ docs hold the *why*.
 - **Verify, don't assume.** "It compiles" is not evidence. Check what the user would
   actually see (simulator screenshot, on-device behavior). Never write "the framework
   can't do X" into a doc without measuring it.
+- **Build warnings are work to finish.** Inspect the complete build output and fix
+  every warning and error encountered, including pre-existing diagnostics; a zero
+  exit status alone is not a clean build. Recompile the affected sources with the
+  project's compiler and flags for each affected target and confirm the diagnostics
+  are gone; an incremental build that skips those sources proves nothing. Prefer
+  fixing the cause. For unavoidable vendored-code diagnostics, document why a narrow
+  suppression is valid and keep it local to the affected source or include; never
+  disable warnings project-wide. GCC can emit undefined-static-function warnings at
+  end of translation unit, after an include's diagnostic pop: verify the suppression
+  with a real compilation. If a fix would touch another session's in-flight files,
+  leave those files untouched and report the unresolved diagnostic explicitly.
 - **Read the source, not a summary.** A load-bearing claim about someone else's code
   needs the whole function, verbatim; a summarizer's "no such code" means *not
   established*, not *absent*. For how this hardware is driven, the reference is
