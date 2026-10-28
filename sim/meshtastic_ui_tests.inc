@@ -327,7 +327,7 @@ static lv_obj_t *mesh_thread_feed(const char *text)
 {
     lv_obj_t *l = mesh_thread_find(lv_screen_active(), text);
     for (lv_obj_t *p = l; p; p = lv_obj_get_parent(p))
-        if (lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(p) == LV_DIR_VER &&
+        if (lv_obj_is_scrollable(p) && lv_obj_get_scroll_dir(p) == LV_DIR_VER &&
             lv_obj_get_style_flex_flow(p, LV_PART_MAIN) == LV_FLEX_FLOW_COLUMN && lv_obj_get_parent(p) &&
             lv_obj_get_child_count(p) > 3) return p;
     return NULL;
@@ -336,7 +336,7 @@ static lv_obj_t *mesh_thread_jump(lv_obj_t *feed)
 {
     for (uint32_t i = 0; feed && i < lv_obj_get_child_count(feed); i++) {
         lv_obj_t *c = lv_obj_get_child(feed, (int32_t)i);
-        if (lv_obj_has_flag(c, LV_OBJ_FLAG_FLOATING)) return c;
+        if (lv_obj_is_floating(c)) return c;
     }
     return NULL;
 }
@@ -371,7 +371,7 @@ static lv_obj_t *mesh_thread_visible_row(lv_obj_t *feed, int32_t *y)
     lv_area_t f; lv_obj_get_coords(feed, &f);
     for (uint32_t i = 1; i < lv_obj_get_child_count(feed); i++) {
         lv_obj_t *c = lv_obj_get_child(feed, (int32_t)i);
-        if (lv_obj_has_flag(c, LV_OBJ_FLAG_FLOATING) || lv_obj_check_type(c, &lv_label_class)) continue;
+        if (lv_obj_is_floating(c) || lv_obj_check_type(c, &lv_label_class)) continue;
         lv_area_t a; lv_obj_get_coords(c, &a);
         if (a.y1 >= f.y1 && a.y1 < f.y2 - 40) { *y = a.y1; return c; }
     }
