@@ -1,8 +1,10 @@
 // The flasher page: board → image → device → options → write.
 // See docs/BUILD-AND-FLASH.md § 2.5 (flow), § 2.6 (devices), § 2.7 (writing).
 
-import { ESPLoader, Transport } from "/vendor/esptool-js.js";
-import "/vendor/spark-md5.js";
+// Relative, so the same page works from `npm run flasher` (at "/") and from the
+// documentation site on GitHub Pages (at "<base>flasher/").
+import { ESPLoader, Transport } from "./vendor/esptool-js.js";
+import "./vendor/spark-md5.js";
 import { ROM_BAUD, makeLoader, connectSession, closeSession, readVerified, transferRates } from "./serial-session.js";
 import { LANG, t, applyStatic } from "./i18n.js";
 
@@ -42,12 +44,26 @@ const FLASH_PRESETS = [
 const hex4 = (n) => (n === undefined ? "????" : n.toString(16).padStart(4, "0"));
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(2)} MB` : `${Math.round(n / 1024)} KB`);
 
+// WHERE THE MAIN IMAGES COME FROM, in the order they are looked for. On the
+// documentation site the newest GitHub release is published beside the page
+// (firmware/, by .github/workflows/docs.yml); `npm run flasher` serves the
+// local build (dist/) and the /fetch proxy. Whichever answers first is the
+// primary source; a URL and your own files are the secondary ones.
+const ORIGINS = [
+  { mode: "release", base: "firmware/" },
+  { mode: "local", base: "dist/" },
+];
+
 const state = {
   manifest: null,
+  mode: null, // "release" | "local"
+  base: null, // where the manifest's paths resolve
+  release: null, // update.json of the published release, when mode is "release"
   tab: "local",
   boardId: null,
   buildId: null, // an id inside whichever manifest the active tab is showing
   remote: null, // { manifest, base }
+  urlError: null, // why the last URL could not be loaded; kept in state so a render shows it
   custom: null, // { label, chipIdx, presetIdx, parts: [{ name, data, offsetText }] }
   ports: [],
   selected: [],
@@ -118,7 +134,7 @@ function sourceFromCustom(c) {
 
 function activeManifest() {
   if (state.tab === "local") {
-    return { manifest: state.manifest, resolve: (path) => `/dist/${path}` };
+    return { manifest: state.manifest, resolve: (path) => `${state.base}${path}` };
   }
   if (state.tab === "url" && state.remote) return state.remote;
   return null;
@@ -280,6 +296,7 @@ function selectTab(tab) {
   state.buildId = null;
   state.custom = null;
   state.remote = null;
+  state.urlError = null;
   state.selected = [];
   render();
 }
@@ -335,11 +352,32 @@ function boardMismatch() {
 
 // ── Step 2 ───────────────────────────────────────────────────────────────────
 
+/** The primary source's name: the release and its version, or the local build. */
+function primaryLabel() {
+  if (state.mode !== "release") return t("tab.local");
+  return state.release?.version ? t("tab.releaseVersion", state.release.version) : t("tab.release");
+}
+
+// The coproc README: the docs site's page next to the flasher, or the local
+// server's copy.
+const coprocDoc = () => (state.mode === "release" ? "../coproc/README.html" : "/doc/coproc");
+
+// A URL needs the local server's proxy to get past CORS; from a static page it
+// is fetched directly and works only where the host allows it.
+const viaProxy = (url) => (state.mode === "local" ? `/fetch?url=${encodeURIComponent(url)}` : url);
+
 function renderTabs() {
   const host = $("tabs");
   host.textContent = "";
-  for (const id of ["local", "url", "files"]) {
-    const b = el("button", `tab${state.tab === id ? " on" : ""}`, t(`tab.${id}`));
+  // The primary source is the tab; the other two are links beside it, there
+  // for the person who came with a file of their own.
+  const main = el("button", `tab${state.tab === "local" ? " on" : ""}`, primaryLabel());
+  main.onclick = () => selectTab("local");
+  host.appendChild(main);
+  host.appendChild(el("span", "spacer"));
+  host.appendChild(el("span", "others", t("tab.others")));
+  for (const id of ["url", "files"]) {
+    const b = el("button", `tab minor${state.tab === id ? " on" : ""}`, t(`tab.${id}`));
     b.onclick = () => selectTab(id);
     host.appendChild(b);
   }
@@ -362,7 +400,7 @@ function imageCard(im, label) {
     `flash ${im.flash.size} ${im.flash.mode} ${im.flash.freq}</div>` +
     (im.connection === "uart"
       ? `<div class="warn">${t("image.uartWarn")} ` +
-        `<a href="/doc/coproc" target="_blank" rel="noreferrer">${t("image.how")}</a></div>`
+        `<a href="${coprocDoc()}" target="_blank" rel="noreferrer">${t("image.how")}</a></div>`
       : "");
   card.onclick = () => selectBuild(im.id);
   return card;
@@ -388,7 +426,7 @@ function renderLocalPane() {
       const ota = el("div", "ota");
       const download = el("a", "btn ghost");
       download.textContent = t(im.role === "app" ? "image.otaDownload.app" : "image.otaDownload.coproc");
-      download.href = `/dist/${otaPath}`;
+      download.href = `${state.base}${otaPath}`;
       download.download = im.ota.filename ?? otaPath.split("/").pop();
       ota.appendChild(download);
       const instructions = el("p", "sub");
@@ -503,6 +541,9 @@ function renderErrors() {
 function renderUrlPane() {
   const host = $("urlOut");
   host.textContent = "";
+  if (state.urlError) {
+    host.appendChild(el("div", "errs", `<div><span>✕</span><span>${t("url.failed", state.urlError)}</span></div>`));
+  }
   if (state.remote) renderRemote(host);
   else if (state.custom) renderCustom(host);
 }
@@ -538,13 +579,20 @@ async function loadUrl() {
   state.busy = true;
   $("urlLoad").textContent = t("url.loading");
   $("urlOut").textContent = "";
+  state.urlError = null;
   state.remote = null;
   state.custom = null;
   state.buildId = null;
   render();
 
   try {
-    const r = await fetch(`/fetch?url=${encodeURIComponent(raw)}`, { cache: "no-store" });
+    let r;
+    try {
+      r = await fetch(viaProxy(raw), { cache: "no-store" });
+    } catch (e) {
+      // From a static page a refused cross-origin fetch is a TypeError.
+      throw new Error(state.mode === "local" ? String(e.message ?? e) : t("url.cors"));
+    }
     const buf = await r.arrayBuffer();
     if (!r.ok) throw new Error(new TextDecoder().decode(buf) || String(r.status));
     if (buf.byteLength === 0) throw new Error(t("url.empty"));
@@ -566,9 +614,9 @@ async function loadUrl() {
         manifest,
         name: new URL(raw).pathname.split("/").filter(Boolean).slice(-2).join("/"),
         // Its parts hit the same CORS wall the manifest did, so they are
-        // resolved against the manifest URL and go through the proxy too. The
+        // resolved against the manifest URL and go the same way it went. The
         // stored `path` is left alone, because it is what the cards display.
-        resolve: (path) => `/fetch?url=${encodeURIComponent(new URL(path, base).href)}`,
+        resolve: (path) => viaProxy(new URL(path, base).href),
       };
     } else {
       const name = decodeURIComponent(new URL(raw).pathname.split("/").pop() || "firmware.bin");
@@ -577,7 +625,7 @@ async function loadUrl() {
       return;
     }
   } catch (e) {
-    $("urlOut").appendChild(el("div", "errs", `<div><span>✕</span><span>${t("url.failed", String(e.message ?? e))}</span></div>`));
+    state.urlError = String(e.message ?? e);
   } finally {
     state.busy = false;
     $("urlLoad").textContent = t("url.load");
@@ -1229,20 +1277,37 @@ async function main() {
     return;
   }
 
-  let manifest;
-  try {
-    const r = await fetch("/dist/manifest.json", { cache: "no-store" });
-    if (!r.ok) throw new Error(String(r.status));
-    manifest = await r.json();
-  } catch {
-    $("noDist").hidden = false;
-    $("distBadge").textContent = t("badge.noDist");
+  let manifest = null;
+  for (const o of ORIGINS) {
+    try {
+      const r = await fetch(`${o.base}manifest.json`, { cache: "no-store" });
+      if (!r.ok) continue;
+      manifest = await r.json();
+      state.mode = o.mode;
+      state.base = o.base;
+      break;
+    } catch { /* not this one */ }
+  }
+  const served = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  if (!manifest) {
+    // On the docs site nothing has been released yet; locally, nothing built.
+    $(served ? "noDist" : "noRelease").hidden = false;
+    $("distBadge").textContent = t(served ? "badge.noDist" : "badge.noRelease");
     return;
+  }
+  if (state.mode === "release") {
+    try {
+      const r = await fetch(`${state.base}update.json`, { cache: "no-store" });
+      if (r.ok) state.release = await r.json();
+    } catch { /* the version label is a nicety */ }
   }
 
   state.manifest = manifest;
   const when = new Date(manifest.generatedAt).toLocaleString(LANG);
-  $("distBadge").textContent = `dist · ${when}${manifest.git ? ` · ${manifest.git}` : ""}`;
+  $("distBadge").textContent =
+    state.mode === "release"
+      ? `${t("badge.release", state.release?.version ?? "?")} · ${new Date(manifest.generatedAt).toLocaleDateString(LANG)}`
+      : `dist · ${when}${manifest.git ? ` · ${manifest.git}` : ""}`;
   $("flow").hidden = false;
 
   try {

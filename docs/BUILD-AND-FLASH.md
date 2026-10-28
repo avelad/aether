@@ -289,7 +289,16 @@ Expect roughly 20–30 minutes for the full five from cold.
 
 ---
 
-## 2. `npm run flasher`
+## 2. The web flasher
+
+One page, two places. On the documentation site, at **`<site>/flasher/`**, it
+writes **the newest GitHub release** — published beside it by the docs
+workflow (§3) — and needs nothing installed. `npm run flasher` serves the same
+page locally, where it writes **what `npm run build` left in `dist/`** and has
+the `/fetch` proxy (§2.8). The page asks for `firmware/manifest.json` (the
+release) and then `dist/manifest.json` (the local build), and the first that
+answers is its primary source; its paths are relative, so it works at `/` and
+under the site's base alike.
 
 ### 2.1 The server
 
@@ -308,7 +317,8 @@ Then it opens the browser (`open` / `xdg-open` / `start`). Port 7331, `--port`
 and `PORT` override, next free port if taken. `--no-open` for a headless run.
 
 If `dist/manifest.json` is missing the page still loads and shows an empty state
-naming `npm run build`. If esptool-js or spark-md5 is missing the server stops
+naming `npm run build`; on the site, before the first release, it says no
+release has been published yet. If esptool-js or spark-md5 is missing the server stops
 before opening anything and says `npm install`.
 
 ### 2.2 esptool-js
@@ -347,18 +357,19 @@ mistake the page exists to prevent.
 
 ```
 1. Your board      V1.0  |  V2.0  |  AIR               (kept in localStorage)
-2. What to write   built here | from a URL | your own files       (§2.8)
+2. What to write   latest release (site) or built here (local)
+                   · other sources: from a URL | your own files   (§2.8)
                    Aether (ESP32-P4)  |  Co-processor (ESP32-C6 or -C5)
 3. Device          §2.6 — pick among everything plugged in
 4. Options         erase-all (§2.7)
 5. Write           progress, then log
 ```
 
-Step 1 applies to the local images only, so it disappears on the other two tabs
+Step 1 applies to the primary source only, so it disappears on the other two tabs
 — and the step numbers are assigned to the steps that are actually on screen,
 so none of them ever looks missing.
 
-On the *built here* tab, step 2 shows exactly two options and both are named for
+On the primary tab, step 2 shows exactly two options and both are named for
 the chosen board: on V1.0 the co-processor is a C6, on V2.0 and on AIR it is a
 C5. The user never sees another board's application image. (The C5
 co-processor image is one binary listed under both V2 and AIR — see §1 — so
@@ -633,8 +644,10 @@ reset sequencing, packet acknowledgements, truncated/corrupt reads and range gua
 
 ### 2.8 Two more sources: a URL, and your own files
 
-Step 2 is three tabs — **built here**, **from a URL**, **your own files** — over
-one shape. A local build, a build from a remote manifest and a pile of dropped
+Step 2 is the primary source — **latest release** on the site, **built here**
+locally — with **from a URL** and **your own files** as secondary links beside
+it, for whoever brought a file of their own. All three share one shape. A
+release, a local build, a build from a remote manifest and a pile of dropped
 files all reduce to
 
 ```
@@ -661,8 +674,11 @@ question before any `JSON.parse` is attempted:
   its MAC, and the write does not start until the user says so. Never silently.
 
 **The proxy.** A browser `fetch` to a release asset dies on CORS almost every
-time, so `GET /fetch?url=…` has Node download it and hand it back — for the
-manifest and for every part it names. It takes `http` and `https` only, follows
+time, so locally `GET /fetch?url=…` has Node download it and hand it back — for
+the manifest and for every part it names. The site has no server: there a URL is
+fetched directly, works only from a host that allows it, and a refused fetch
+says it was CORS and points at *your own files*. The site's own release needs
+neither, because its files are on the same origin as the page. It takes `http` and `https` only, follows
 redirects, and refuses anything over 64 MB. It is a server-side fetch of an
 arbitrary URL, which is worth saying out loud; the server binds `127.0.0.1` and
 the URL is one the user pasted into their own machine.
@@ -730,11 +746,22 @@ to `site/` for **GitHub Pages**. Its one dependency is
   phone's width, and printing drops the chrome. Every page carries the license
   and trademark notice in its footer.
 
+**The flasher** (§2) is part of the site, at `flasher/`, with esptool-js and
+spark-md5 copied beside it. `--firmware <dir>` publishes a `dist/`-shaped
+directory (its `manifest.json`, the parts it lists and `update.json`) as
+`flasher/firmware/`, which is what the page writes; without it the page says
+no release has been published. The header and the home page link to it.
+
 **Publishing.** `.github/workflows/docs.yml` builds the site on every push to
-`main` — every merged pull request, whatever it touched — and deploys it with GitHub's Pages
-actions. It passes `--base` from the Pages configuration (`/<repository>/` for a
-project site) and `--repo` from the repository itself. Enable it once under
-*Settings › Pages › Source: GitHub Actions*.
+`main` — every merged pull request, whatever it touched — and deploys it with
+GitHub's Pages actions. It passes `--base` from the Pages configuration
+(`/<repository>/` for a project site) and `--repo` from the repository itself.
+For the flasher it takes the newest release that has its files attached
+(`aether-flash-X.Y.Z.zip` and `update.json`; a release still being built is
+skipped) and passes it as `--firmware`; GitHub serves release assets without
+CORS, so they have to be on the page's own origin. The release workflow runs it
+again once a release's assets are attached ([RELEASES §2](RELEASES.md)). Enable
+it once under *Settings › Pages › Source: GitHub Actions*.
 
 ## 4. Files
 

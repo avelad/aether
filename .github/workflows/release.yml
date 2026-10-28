@@ -25,6 +25,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  actions: write
 
 concurrency:
   group: release
@@ -113,3 +114,10 @@ jobs:
           for tag in $TAGS; do
             gh release upload "$tag" release/* --clobber --repo "$GITHUB_REPOSITORY"
           done
+      # The web flasher on Pages writes the newest release's files; publish
+      # them now that they are attached. workflow_dispatch is the one event a
+      # workflow's own token may start.
+      - name: Republish the site with this release in the flasher
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main

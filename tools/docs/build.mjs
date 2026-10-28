@@ -3,6 +3,7 @@
 //
 //   npm run docs:build
 //   npm run docs:build -- --base /aether/ --repo https://github.com/avelad/aether --out site
+//   npm run docs:build -- --firmware <dir>
 //
 // --base defaults to "/" (a user or custom-domain site); a project site needs
 // "/<repository>/". --repo is where links into the code point (default
@@ -11,13 +12,18 @@
 // (.github/workflows/docs.yml) passes all three.
 // Every page reachable from the home page and docs/README.md is written, with
 // the images and files those pages reference. See docs/BUILD-AND-FLASH.md §3.
+//
+// The web flasher goes to flasher/, with esptool-js and spark-md5 beside it.
+// --firmware names a dist/-shaped directory (manifest.json and the parts it
+// lists, plus update.json) to publish as flasher/firmware/: the workflow
+// passes the newest GitHub release's, which is what the page then writes.
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createSite, htmlPath, ROOT, PUBLIC, LOGO } from "./site.mjs";
 
 function parseArgs(argv) {
-  const o = { base: "/", repo: process.env.AETHER_REPO_URL ?? "https://github.com/avelad/aether", branch: "main", out: "site", strict: false };
+  const o = { base: "/", repo: process.env.AETHER_REPO_URL ?? "https://github.com/avelad/aether", branch: "main", out: "site", strict: false, firmware: null };
   for (let i = 0; i < argv.length; i++) {
     const [k, v] = argv[i].includes("=") ? argv[i].split(/=(.*)/s) : [argv[i], argv[i + 1]];
     const take = () => (argv[i].includes("=") ? v : (i++, v));
@@ -26,6 +32,7 @@ function parseArgs(argv) {
     else if (k === "--branch") o.branch = take();
     else if (k === "--out") o.out = take();
     else if (k === "--strict") o.strict = true;
+    else if (k === "--firmware") o.firmware = take();
     else {
       console.error(`Unknown argument: ${argv[i]}`);
       process.exit(1);
@@ -81,6 +88,31 @@ for (const a of site.assets) {
   copyFileSync(path.join(ROOT, a), path.join(OUT, a));
 }
 
+// The flasher: the same files `npm run flasher` serves, minus its proxy and
+// its local dist/.
+const FLASHER = path.join(OUT, "flasher");
+cpSync(path.join(ROOT, "tools", "flasher", "public"), FLASHER, { recursive: true });
+mkdirSync(path.join(FLASHER, "vendor"), { recursive: true });
+for (const [from, to] of [
+  ["node_modules/esptool-js/bundle.js", "vendor/esptool-js.js"],
+  ["node_modules/spark-md5/spark-md5.js", "vendor/spark-md5.js"],
+]) {
+  if (!existsSync(path.join(ROOT, from))) {
+    console.error(`${from} is missing: run npm ci first.`);
+    process.exit(1);
+  }
+  copyFileSync(path.join(ROOT, from), path.join(FLASHER, to));
+}
+copyFileSync(LOGO, path.join(FLASHER, "logo.svg"));
+if (opts.firmware) {
+  const src = path.resolve(opts.firmware);
+  if (!existsSync(path.join(src, "manifest.json"))) {
+    console.error(`--firmware ${opts.firmware}: no manifest.json there`);
+    process.exit(1);
+  }
+  cpSync(src, path.join(FLASHER, "firmware"), { recursive: true });
+}
+
 // Links: a missing file, or a heading anchor the target page does not have.
 const broken = [];
 for (const [from, r] of refs) {
@@ -95,3 +127,4 @@ if (broken.length) {
 }
 
 console.log(`Docs site: ${done.size} pages and ${site.assets.size} files -> ${path.relative(ROOT, OUT)}/ (base ${opts.base})`);
+console.log(`Flasher: flasher/${opts.firmware ? `, writing ${opts.firmware}` : ", no firmware (no release yet)"}`);

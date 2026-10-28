@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aether Flasher</title>
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 </head>
 <body>
 <div class="wrap">
 
   <header>
-    <h1><img class="logo" src="/logo.svg" alt="" width="30" height="30">Aether Flasher</h1>
+    <h1><img class="logo" src="logo.svg" alt="" width="30" height="30">Aether Flasher</h1>
     <span class="sub" data-i18n="app.sub"></span>
     <span class="spacer"></span>
     <span class="badge" id="distBadge" data-i18n="badge.loadingDist"></span>
@@ -22,6 +22,11 @@
   <div class="nope" id="unsupported" hidden>
     <h3 data-i18n="unsupported.title"></h3>
     <p data-i18n-html="unsupported.body"></p>
+  </div>
+
+  <div class="nope" id="noRelease" hidden>
+    <h3 data-i18n="noRelease.title"></h3>
+    <p data-i18n-html="noRelease.body"></p>
   </div>
 
   <div class="nope" id="noDist" hidden>

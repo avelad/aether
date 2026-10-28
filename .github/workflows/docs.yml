@@ -1,4 +1,7 @@
-# Publishes the documentation site (tools/docs/build.mjs) to GitHub Pages.
+# Publishes the documentation site and the web flasher (tools/docs/build.mjs)
+# to GitHub Pages. The flasher writes the newest GitHub release, whose files are
+# published beside it: the release workflow runs this one again once a
+# release's assets are attached.
 # Enable it once under Settings › Pages › Source: "GitHub Actions".
 name: Docs
 
@@ -29,6 +32,28 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci --ignore-scripts
+      # Same origin as the page, because a browser cannot fetch release assets
+      # from github.com (no CORS). The newest release that HAS its files: one
+      # just created is still being built, and its predecessor stays until the
+      # release workflow runs this again. No release yet: the flasher says so.
+      - name: The newest release's files, for the flasher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts \
+                         --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName'); do
+            rm -rf release && mkdir -p release
+            if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir release \
+                 --pattern 'aether-flash-*.zip' --pattern update.json 2>/dev/null &&
+               ls release/aether-flash-*.zip >/dev/null 2>&1 && [ -f release/update.json ]; then
+              python3 -m zipfile -e release/aether-flash-*.zip release/unzipped
+              cp release/update.json release/unzipped/dist/
+              echo "FIRMWARE=--firmware release/unzipped/dist" >> "$GITHUB_ENV"
+              echo "Flasher writes $tag"
+              exit 0
+            fi
+          done
+          echo "No release with flasher files yet."
       - id: pages
         uses: actions/configure-pages@v5
       - name: Build the site
@@ -39,6 +64,7 @@ jobs:
           --branch "${{ github.ref_name }}"
           --out site
           --strict
+          $FIRMWARE
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

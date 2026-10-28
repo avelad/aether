@@ -90,7 +90,9 @@ until then a device asking for the newest manifest gets a 404 and says the
 server could not be reached.
 
 Every push to `main` also publishes the documentation site
-(`.github/workflows/docs.yml`, [BUILD-AND-FLASH §3](BUILD-AND-FLASH.md)).
+(`.github/workflows/docs.yml`, [BUILD-AND-FLASH §3](BUILD-AND-FLASH.md)), and the
+release workflow publishes it once more after attaching a release's files: the
+web flasher on the site writes the newest release that has them.
 
 `workflow_dispatch` with a `tag` rebuilds and re-attaches the assets of an
 existing release.

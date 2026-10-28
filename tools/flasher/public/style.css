@@ -101,6 +101,11 @@ pre.log { background: #07090c; border: 1px solid var(--line); border-radius: 10p
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--dim); font: inherit; font-size: 13.5px; padding: 9px 14px; cursor: pointer; margin-bottom: -1px; }
 .tab.on { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs { align-items: center; }
+.tabs .spacer { flex: 1; }
+.tabs .others { color: var(--dim); font-size: 12.5px; }
+.tab.minor { font-size: 12.5px; padding: 9px 8px; color: var(--accent); }
+.tab.minor.on { color: var(--fg); }
 
 .src { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 15px 16px; }
 .field { display: flex; gap: 10px; align-items: center; }
