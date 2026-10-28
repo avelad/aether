@@ -23,8 +23,11 @@
 #define STBI_FREE(pointer) free(pointer)
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
-#pragma GCC diagnostic push
+/* stb declares APIs for disabled formats without defining them. GCC diagnoses
+ * those static declarations at end of translation unit, so this suppression
+ * must remain active beyond the include's diagnostic pop. */
 #pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #include "../../libraries/stb/stb_image.h"
