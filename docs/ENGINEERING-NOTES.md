@@ -211,10 +211,10 @@ compass app with calibration):
 - **Verified:** host tests (`test_mag_fusion.c`: handedness, tilt to 60°, face
   down, gyro sign, jolts; `test_magcal.c`: recovery within 3°, flat turn, still
   device, the desk sweep and a passing magnet refused), all three P4 builds, and
-  the simulator (a tilted device keeps its bearing). **Not verified on
-  hardware:** the V2/AIR axes, the gyro signs on each part, the rotation
-  correction's sign, and the Level's two `SIGN CHECK` sites (its frame is the
-  accelerometer's).
+  the simulator (a tilted device keeps its bearing). On V1's ICM-20948, Compass
+  heading and display-rotation correction are checked against a phone; Level's
+  screen-axis projection is checked against real gravity in both orientations.
+  **Hardware checks owed:** the QMI8658 variant and V2/AIR axes and calibration.
 
 ---
 

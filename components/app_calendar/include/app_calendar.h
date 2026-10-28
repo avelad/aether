@@ -1,4 +1,4 @@
-/* Calendar — years, year and month views. No events. */
+/* Calendar — years, year and month views, event editing and import. */
 #pragma once
 
 #ifdef __cplusplus

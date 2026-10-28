@@ -58,7 +58,7 @@ of board, radio and accessory carries is the table in the
 | AIR | [Infrared](#infrared) | microSD; AIR only |
 | 23 | [Sub-GHz](#sub-ghz) | keyboard accessory or an LR2021 |
 | 24 | [Espectro](#espectro) | keyboard accessory or an LR2021 |
-| 25 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio; V1 |
+| 25 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
 | 26 | [Updates](#updates) | — |
 | 27 | [Settings](#settings) | — |
 | 28 | [Power](#power) | — |
@@ -91,7 +91,7 @@ drawn on top of it.
   fingers is one level in, each halving one out, and the place between the
   fingers stays under them. Two fingers never pan, tap or long-press.
 - Layers, each switchable: **aircraft** from Remote ID (with track, operator and
-  take-off point), **Meshtastic nodes** (up to 1,024) and **waypoints**.
+  take-off point), **Meshtastic nodes** (up to 2,048) and **waypoints**.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,
   which offers a way back to the same map view. Overlapping entities offer a
   picker.
@@ -152,8 +152,9 @@ A spirit level.
 **What it does not do**
 - Measure angles between two surfaces, or log.
 
-⚠️ The sign of each axis is marked `SIGN CHECK` in `app_level.c` and still has
-to be confirmed against real gravity.
+The fused gravity is projected onto the screen using the applied display
+rotation. Axis checks against real gravity on V1 and checks owed on other
+hardware are recorded in the roadmap.
 
 **Needs** nothing ("no accelerometer" where there is none). All boards.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
@@ -304,15 +305,19 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 - **Waypoints**: a Pins tab, an editor, sending to a channel or sealed to one
   direct chat, locking, expiry, delete for me or for everyone.
 - Position and device telemetry broadcasts, within the airtime budget.
-- Settings › Meshtastic: identity, EU868 presets (including SFNarrow), channels,
-  a manual channel editor, **QR join and share**, alerts, location precision,
-  antenna (internal or MMCX).
+- Settings › Meshtastic: identity, regions (`EU_433`, `EU_868`, `EU_866`,
+  `EU_N_868` and LR2021-only `LORA_24`), standard modem presets and community
+  profiles (including SFNarrow), channels, a manual channel editor,
+  **QR join and share**, alerts, location precision, antenna (internal or MMCX
+  where available). Presets are filtered by region and radio; `EU_866` is
+  receive-only.
 - Notifications per channel and per direct chat; the mesh layer in Maps.
 
 **What it does not do**
 - MQTT, relaying, remote administration, store-and-forward, range test, canned
   messages, ignored nodes, compressed text — all decided out.
-- Regions other than EU868; transmit power control (always the PA ceiling).
+- Regions outside the list above; manual transmit power control (output follows
+  the radio and frequency limits).
 
 **Needs** microSD (`needs_sd`; messages and nodes live on it). Radio on **V1**
 (SX1262 or LR2021, both verified on air against a stock node), **V2** and the
@@ -340,10 +345,11 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
   many are already here, how many repeat rules will be kept as they came and
   how many events had no date; afterwards the calendar opens on the first
   imported event.
+- **Save a scanned event**: a VEVENT read by Camera or Gallery opens the
+  editor pre-filled; nothing is saved until Save.
 
 **What it does not do**
-- Add an event from a scanned code, several calendars, invitations, time zones
-  per event, or sync.
+- Several calendars, invitations, time zones per event, or sync.
 
 **Needs** nothing. All boards.
 **Status** [C4](../ROADMAP.md#c--codes-contacts-and-calendar).
@@ -409,8 +415,8 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 **What it does not do**
 - Several timers at once.
 
-**Needs** nothing. All boards; sound on V1 only (the V2/AIR codec is not
-driven).
+**Needs** nothing. All boards; V2/AIR audio paths are built, with hardware
+checks owed.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Alarms
@@ -438,7 +444,8 @@ driven).
 ⚠️ On screen, in six languages: an alarm rings while the device is powered on;
 the screen may be off or locked, the device may not be.
 
-**Needs** nothing. All boards; sound on V1 only.
+**Needs** nothing. All boards; V2/AIR audio paths are built, with hardware
+checks owed.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Music
@@ -462,7 +469,8 @@ the screen may be off or locked, the device may not be.
 - FLAC, AAC or OGG; playlists files; streaming; Bluetooth audio (the radios are
   BLE only).
 
-**Needs** microSD (`needs_sd`). V1 only for sound (ES8311).
+**Needs** microSD (`needs_sd`). All boards; V2/AIR audio paths are built, with
+hardware checks owed.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Recorder
@@ -479,8 +487,8 @@ the screen may be off or locked, the device may not be.
 **What it does not do**
 - Compressed formats, editing, or recording while music plays (one codec).
 
-**Needs** microSD (`needs_sd`); says "No microphone" where there is none. V1
-only (ES8311).
+**Needs** microSD (`needs_sd`); says "No microphone" where there is none. All
+boards; V2/AIR audio paths are built, with hardware checks owed.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Files
@@ -813,7 +821,8 @@ analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
   channels.
 - Hear or send Meshtastic while open: the LR2021 is lent.
 
-**Needs** an LR2021 and the audio path (`present`). V1.
+**Needs** an LR2021 and the audio path (`present`). V1 with an LR2021, V2 and
+AIR; V2/AIR radio and audio paths are built, with hardware checks owed.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [WALKIE.md](WALKIE.md).
 

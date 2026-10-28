@@ -76,8 +76,8 @@ LILYGO released together for the AIR's LR2021).
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 at 2.4 GHz; V2's and the AIR's LR2021 on air; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS and infrared hardware checks owed; audio and cellular integration pending |
-| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD and the LR2021 path to verify; audio and Type-C OTG to integrate |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS, infrared and audio hardware checks owed; cellular integration pending |
+| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD, LR2021 and audio hardware checks owed; Type-C OTG to integrate |
 | [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the Internet on hardware |
@@ -390,8 +390,8 @@ the keyboard; NFC uses the onboard reader independently of keyboard presence.
 on the board; the C5 detects Remote ID; power-key short/long presses and haptics
 work. NFC, LoRa, infrared and the nRF9151 GNSS need their on-board checks — for
 the GNSS, a capture of the modem's UART first. Battery reporting needs
-pack/cable/NTC and charge/termination checks; audio and cellular need their
-Aether paths.
+pack/cable/NTC and charge/termination checks; audio needs playback, recording
+and volume checks. Cellular needs an Aether service path.
 
 ---
 
@@ -441,8 +441,8 @@ pending. **Every 🟢 owes a V2 hardware check.**
 on the board; the keyboard and its radios pass functional checks. The LR2021
 backend needs receive/transmit and sleep/resume checks. Battery reporting and
 charging/PD need pack/cable/NTC, selector, termination and contract checks; USB
-Ethernet and Type-A need physical checks. Audio and Type-C OTG need Aether
-integration.
+Ethernet and Type-A need physical checks. Audio needs playback, recording and
+volume checks; Type-C OTG needs Aether integration.
 
 **Build note.** V1 and V2 are one Kconfig device separated by a version choice;
 `board.cpp` splits three ways (`BOARD_IS_BASE` / `BOARD_IS_V2` /
@@ -505,7 +505,7 @@ sweep's priority on hardware.
 PMR446 walkie-talkies: 16 channels, CTCSS, squelch, time-out. The transmit path:
 GFSK at 446.08125 MHz, 100 kbit/s, ±2.5 kHz, a 1-bit sigma-delta stream through
 the TX FIFO with no underflow. **Owed:** ERP and harmonics (no RF instrument),
-DCS (no independent vectors), V2 once its audio is integrated
+DCS (no independent vectors), V2/AIR radio and audio hardware checks
 ([WALKIE.md](apps/WALKIE.md)).
 
 ### ADS-B on the LR2021 — `adsb`

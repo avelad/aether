@@ -68,7 +68,7 @@ the fitted radio, panel and keyboard accessory are detected at run time.
 | GNSS | L76K | L76K | nRF9151 |
 | Keyboard accessory | Supported | Supported | — |
 | NFC | On the keyboard accessory | On the keyboard accessory | Onboard |
-| Audio | ES8311 | ES8389 (integration pending) | ES8390 (integration pending) |
+| Audio | ES8311 | ES8389 (backend built; hardware checks owed) | ES8390 (backend built; hardware checks owed) |
 
 † **V2 and AIR have not been officially released by LILYGO yet.** Aether
 builds for both from LILYGO's published driver, but neither has run on real

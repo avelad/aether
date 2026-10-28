@@ -425,16 +425,19 @@ protobuf codec pinned field by field to Meshtastic v2.7.26. The device is always
    which drives V1's SX1262 or the LR2021 fitted to V1/V2 through Semtech's
    drivers. V2 and the AIR share the LR2021 backend.
    `mesh_phy_fake.c` serves host tests and the simulator.
-   TX at the PA ceiling (22 dBm); the airtime budget is enforced.
-2. **Config** — `/store/mesh.cfg`. EU868 with our own preset table (seven stock
-   presets plus SFNarrow); the frequency slot is derived as upstream does.
+   TX follows the radio and frequency limits; the regional airtime budget is
+   enforced, and EU_866 is receive-only.
+2. **Config** — `/store/mesh.cfg`. EU_433, EU_868, EU_866, EU_N_868 and
+   LR2021-only LORA_24, with standard modem presets and named community
+   profiles. Presets are filtered by region and radio; the frequency slot is
+   derived as upstream does.
 3. **Packet and crypto** — 16-byte header, channel hash, AES-CTR with the
    expanded PSK for channels; PKC (X25519 + AES-CCM) for direct messages.
 4. **Decode** — `Data`, `User`, `Position`, `Routing`, `DeviceMetrics`,
    `RouteDiscovery`, `Waypoint`.
 5. **Router** — `(from, id)` deduplication; acknowledges `want_ack` addressed to
    us and answers NodeInfo and traceroute requests.
-6. **NodeDB and messages** — up to 1,024 nodes in PSRAM, persisted under
+6. **NodeDB and messages** — up to 2,048 nodes in PSRAM, persisted under
    `/sdcard/Meshtastic/` by write-and-rename.
 
 `svc_mesh` is one task below LVGL's priority that owns the radio lifecycle, the
