@@ -49,7 +49,7 @@ handles Bluetooth LE, Wi-Fi and Remote ID and updates itself from the P4.
   Zero's own file formats.
 - **The everyday tools** — camera with QR scanning, gallery, notes, contacts,
   calendar, alarms, timer, music, recorder, files, calculator and more.
-- **Six languages**, portrait and landscape, a touch keyboard and the physical
+- <strong title="English, Spanish, French, German, Italian and Portuguese">Six languages</strong>, portrait and landscape, a touch keyboard and the physical
   keyboard accessory, all from one input layer.
 - **Safe updates** — both chips update from the microSD card, with automatic
   rollback if a new image does not boot.

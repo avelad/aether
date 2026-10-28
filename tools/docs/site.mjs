@@ -336,7 +336,7 @@ ${footer()}
         <a class="btn" href="${url("docs/BUILD-AND-FLASH.html")}">Build and flash</a>
         ${repoUrl ? `<a class="btn" href="${esc(repoUrl)}" target="_blank" rel="noopener">${GITHUB_ICON}GitHub</a>` : ""}
       </div>
-      <ul class="facts"><li>GPL-3.0</li><li>ESP-IDF 5.5</li><li>LVGL 9.6</li><li>Six languages</li></ul>
+      <ul class="facts"><li>GPL-3.0</li><li>ESP-IDF 5.5</li><li>LVGL 9.6</li><li title="English, Spanish, French, German, Italian and Portuguese">Six languages</li></ul>
     </div>
     <div class="hero-shots">
       ${shot("screen-launcher.png", "Home screen", "phone")}
