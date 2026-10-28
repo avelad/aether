@@ -101,10 +101,16 @@ existing release.
   pull request title as the commit message.
 - **Settings › Actions › General:** *Read and write permissions*, and *Allow
   GitHub Actions to create and approve pull requests* (release-please opens one).
-- **Branch protection on `main`:** require the CI checks.
-- **Optional secret `RELEASE_PLEASE_TOKEN`:** a fine-grained token with contents
-  and pull-requests write. With the default token the release pull request does
-  not trigger CI (GitHub does not let a workflow's token start another workflow).
+- **A ruleset on `main`:** changes only through a pull request; the checks
+  `firmware (v1)`, `firmware (v2)`, `firmware (air)`, `host`, `title` and
+  `coproc-paths` must pass; no force pushes, no deletion.
+- **Secret `RELEASE_PLEASE_TOKEN`:** a fine-grained token for this repository
+  with *Contents*, *Pull requests* and *Issues* read and write (release-please
+  labels its pull request). GitHub does not let a workflow's own token start
+  another workflow, so without it the release pull request runs no CI, its
+  required checks never report and it cannot be merged. Set it with
+  `gh secret set RELEASE_PLEASE_TOKEN --repo avelad/aether`, which asks for the
+  value.
 
 ### 2.2 The first release
 

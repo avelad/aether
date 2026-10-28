@@ -39,9 +39,9 @@ jobs:
       sha: ${{ steps.rp.outputs.sha || steps.rp.outputs['coproc/firmware--sha'] }}
       tags: ${{ steps.tags.outputs.tags }}
     steps:
-      # RELEASE_PLEASE_TOKEN (a fine-grained token with contents and pull
-      # requests write) is optional: with the default token the release pull
-      # request does not trigger the CI workflow.
+      # RELEASE_PLEASE_TOKEN (docs/RELEASES.md §2.1): with the default token
+      # the release pull request triggers no CI, so the checks main requires
+      # never report on it.
       - id: rp
         uses: googleapis/release-please-action@v5
         with:
