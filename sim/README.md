@@ -345,7 +345,8 @@ looking at.
 | RTC alarm | compared against the host clock and latched, as the PCF8563 does |
 | Internal store | `/store` → `sim/store/`, a directory standing in for the LittleFS partition |
 | Co-processor | `sim/coproc_stub.c` — connects, reports a version and a slot, and walks a transfer to 100 %. The states are real; the transport is not, and the two faults this link actually had were sizes and alignment, which only a board can show |
-| Camera | **absent** — the viewfinder stays blank rather than showing a fake photo |
+| Camera | the Mac's own (below), or the still picture `AETHER_SIM_CAMERA` names; otherwise **absent** and the viewfinder stays blank |
+| 2D engine (PPA) | `board_ppa_fit()` in **software**, with the device's arithmetic: contain, centre, turn clockwise. `board_ppa_rotate()` declines, so the display rotates with LVGL |
 | JPEG decode | **software (TJPGD)** — real tiles and photos draw, just slower than the P4's hardware unit |
 | Audio, haptics | **silent** — including the timer's and alarms' alert tone |
 | Ethernet | **no network**, which usefully exercises the offline paths |
@@ -585,6 +586,7 @@ microSD, GPS switched off, or Remote ID switched off simply do not open.
 |---|---|
 | `AETHER_SCAN_FEED` | Path to the scan feed. Default `/tmp/aether_scan_feed.txt`, which the bridge writes from this Mac's real radios. Point it elsewhere to drive the scanner apps from a fixed file — the only way to test multi-aircraft behaviour, since a real transmitter rotating through four technologies is out of BLE reach for minutes at a time. |
 | `AETHER_SIM_SD` | Path mounted as `/sdcard`. Default `sim/sdcard`. |
+| `AETHER_SIM_CAMERA` | An image file the camera shows instead of the Mac's, without needing the app bundle. |
 | `AETHER_PANEL` | `amoled` (default) or `tft`. Same choice as `--panel`; the flag simply sets this, because `board_sim` and `os_ui_sim` both need the answer and the environment is the one place neither has to initialise first. |
 | `AETHER_MESH_AIRTIME` | `<tx ms>,<channel ms>` — presets the fake radio's airtime this hour and its channel activity in the last minute, so the Airtime rows in Settings › Meshtastic can be looked at nearly spent or spent without transmitting for an hour. E.g. `331000,24600`. |
 
@@ -786,7 +788,11 @@ open -a "$PWD/sim/build/Aether.app"      # answer the camera prompt once
 ```
 
 Everything automated keeps running the plain binary, because a bundle gives back
-no stdout. `sim/bridge` is a bundle for Bluetooth for the same reason.
+no stdout. `sim/bridge` is a bundle for Bluetooth for the same reason. For the
+plain binary, `AETHER_SIM_CAMERA=<image>` stands in a still picture, delivered as
+the board's sensor delivers a scene (a quarter turn that the app's mount turn
+undoes); `tools/docs/shoot-apps.sh` photographs the Camera app with
+`test/ui/fixtures/camera-still.jpg`.
 
 Speaker and microphone need none of that — they work from a terminal, verified
 by capturing real samples rather than by assuming.

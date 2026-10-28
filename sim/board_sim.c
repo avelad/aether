@@ -428,22 +428,55 @@ size_t board_gps_read(char *buf, size_t cap)
 
 /* --- camera ----------------------------------------------------------
  *
- * On a Mac it is the real one, through AVFoundation in camera_sim.m. Anywhere
- * else these stand and the viewfinder stays blank, which is what it always did:
- * better an empty viewfinder than a fake photo. */
-/* The PPA is an ESP32-P4 2D engine; the simulator has no equivalent and the
- * preview path checks the return, so this simply declines and the frame is
- * left untransformed. */
-bool   board_ppa_init(void) { return false; }
+ * On a Mac it is the real one, through AVFoundation in camera_sim.m, or the
+ * still picture AETHER_SIM_CAMERA names. Anywhere else these stand and the
+ * viewfinder stays blank: better an empty viewfinder than a fake photo nobody
+ * asked for. */
+/* The PPA is an ESP32-P4 2D engine. Its fit -- scale to contain, turn, centre
+ * -- is done here in software with board.cpp's arithmetic (nearest neighbour,
+ * `turn_deg` clockwise), so the camera preview and the thumbnails that go
+ * through it draw on a Mac too. Slow next to the engine, which is the one
+ * difference and not one the simulator measures. */
+bool   board_ppa_init(void) { return true; }
 void   board_ppa_deinit(void) {}
 size_t board_ppa_align(void) { return 128; }
 bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
                      void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
                      int turn_deg)
 {
-    (void)src; (void)sw; (void)sh; (void)dst; (void)dst_size;
-    (void)dw; (void)dh; (void)turn_deg;
-    return false;
+    if (!src || !dst || !sw || !sh || !dw || !dh) return false;
+    if (dst_size < (size_t)dw * dh * 2) return false;
+    if (turn_deg != 0 && turn_deg != 90 && turn_deg != 180 && turn_deg != 270) return false;
+    const bool swap = (turn_deg == 90 || turn_deg == 270);
+    const uint32_t rw = swap ? sh : sw;
+    const uint32_t rh = swap ? sw : sh;
+    const float sx = (float)dw / (float)rw, sy = (float)dh / (float)rh;
+    const float scale = sx < sy ? sx : sy;          /* contain, never crop */
+    uint32_t ow = (uint32_t)(rw * scale + 0.5f), oh = (uint32_t)(rh * scale + 0.5f);
+    if (!ow) ow = 1;
+    if (!oh) oh = 1;
+    if (ow > dw) ow = dw;
+    if (oh > dh) oh = dh;
+    const uint32_t ox = (dw - ow) / 2, oy = (dh - oh) / 2;
+    const uint16_t *in = src;
+    uint16_t *out = dst;
+    for (uint32_t y = 0; y < oh; y++) {
+        uint32_t ry = (uint32_t)((float)y / scale);
+        if (ry >= rh) ry = rh - 1;
+        for (uint32_t x = 0; x < ow; x++) {
+            uint32_t rx = (uint32_t)((float)x / scale);
+            if (rx >= rw) rx = rw - 1;
+            uint32_t px, py;                  /* the source pixel, turned back */
+            switch (turn_deg) {
+            case 90:  px = ry;          py = sh - 1 - rx; break;
+            case 180: px = sw - 1 - rx; py = sh - 1 - ry; break;
+            case 270: px = sw - 1 - ry; py = rx;          break;
+            default:  px = rx;          py = ry;          break;
+            }
+            out[(size_t)(oy + y) * dw + ox + x] = in[(size_t)py * sw + px];
+        }
+    }
+    return true;
 }
 /* Declined too, so the simulator's display keeps rotating with lv_draw_rotate. */
 bool   board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride,

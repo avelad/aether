@@ -110,6 +110,16 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
 .md strong { font-weight: 650; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 2.4em 0; }
 .md img { max-width: 100%; border-radius: 8px; }
+/* An app's screenshots (docs/apps/README.md): upright and sideways on one
+   row, sized in proportion to each other; stacked on a phone. */
+.md p:has(> img[src*="images/apps/"]) { display: grid; grid-template-columns: 166fr 616fr; gap: 12px; align-items: end; }
+.md p:has(> img[src*="images/apps/"]:only-child) { display: block; }
+.md img[src*="images/apps/"] { width: 100%; }
+.md img[src*="images/apps/"]:only-child { width: min(100%, 616px); }
+@media (max-width: 560px) {
+  .md p:has(> img[src*="images/apps/"]) { grid-template-columns: 1fr; }
+  .md img[src*="images/apps/"][src$="-portrait.png"] { width: 60%; }
+}
 .md blockquote {
   padding: .7em 1em; color: var(--fg); background: var(--bg-2);
   border-left: 3px solid var(--quote); border-radius: 0 8px 8px 0;

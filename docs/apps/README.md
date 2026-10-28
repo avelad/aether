@@ -17,6 +17,11 @@ is not acceptable, so the app says it before it matters.
 How to build an app is [APP-PATTERN.md](../APP-PATTERN.md); how a screen is laid
 out is [UI-DESIGN.md](../UI-DESIGN.md).
 
+**Screenshots** are the simulator's, upright and sideways, in English and on
+synthetic data: sample files on the card, the test radio feeds and a
+documentation-range network. Camera has one, because it is always held
+sideways. `tools/docs/shoot-apps.sh` takes them all again after a UI change.
+
 **Boards.** V1 is the T-Display-P4 with its ES8311 codec, BQ27220 gauge and an
 SX1262 or LR2021 LoRa radio. **V2 and the AIR have not been officially released
 by LILYGO yet**: Aether builds for both and drives their LoRa radios and PMIC,
@@ -68,6 +73,9 @@ while the accessory is absent. The Home screen itself is described in
 
 ## Maps
 
+![Maps in portrait](../images/apps/maps-portrait.png)
+![Maps in landscape](../images/apps/maps-landscape.png)
+
 A slippy map from tiles on the microSD, with everything else the device knows
 drawn on top of it.
 
@@ -107,6 +115,9 @@ tiles are.
 
 ## Compass
 
+![Compass in portrait](../images/apps/compass-portrait.png)
+![Compass in landscape](../images/apps/compass-landscape.png)
+
 A tilt-compensated compass.
 
 **What it does**
@@ -129,6 +140,9 @@ LILYGO's table, unmeasured here.
 
 ## Level
 
+![Level in portrait](../images/apps/level-portrait.png)
+![Level in landscape](../images/apps/level-landscape.png)
+
 A spirit level.
 
 **What it does**
@@ -146,6 +160,9 @@ to be confirmed against real gravity.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## GPS Info
+
+![GPS Info in portrait](../images/apps/gpsinfo-portrait.png)
+![GPS Info in landscape](../images/apps/gpsinfo-landscape.png)
 
 What the GNSS receiver is doing.
 
@@ -166,6 +183,8 @@ What the GNSS receiver is doing.
 **Status** [Phase 3](../ROADMAP.md#phase-3--gnss-and-offline-maps).
 
 ## Camera
+
+![Camera, held sideways as it always is](../images/apps/camera-landscape.png)
 
 **What it does**
 - Live preview from the MIPI-CSI sensor, rotated by the P4's 2D engine to the
@@ -190,6 +209,9 @@ What the GNSS receiver is doing.
 
 ## Gallery
 
+![Gallery in portrait](../images/apps/gallery-portrait.png)
+![Gallery in landscape](../images/apps/gallery-landscape.png)
+
 **What it does**
 - Browses JPEG/PNG files and folders in a thumbnail mosaic, starting at
   `/sdcard/DCIM` (the card root if it has none), sorted by name or recency.
@@ -211,6 +233,9 @@ What the GNSS receiver is doing.
 
 ## Notes
 
+![Notes in portrait](../images/apps/notes-portrait.png)
+![Notes in landscape](../images/apps/notes-landscape.png)
+
 Plain-text notes, one `.txt` per note in `/sdcard/notes`, readable on a computer.
 
 **What it does**
@@ -230,6 +255,9 @@ unreadable code.
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Contacts
+
+![Contacts in portrait](../images/apps/contacts-portrait.png)
+![Contacts in landscape](../images/apps/contacts-landscape.png)
 
 An address book that is a real `.vcf` on the internal partition
 (`/store/contacts.vcf`), so it survives a missing card and a reflash.
@@ -262,6 +290,9 @@ An address book that is a real `.vcf` on the internal partition
 
 ## Meshtastic
 
+![Meshtastic in portrait](../images/apps/meshtastic-portrait.png)
+![Meshtastic in landscape](../images/apps/meshtastic-landscape.png)
+
 A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 
 **What it does**
@@ -292,6 +323,9 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 
 ## Calendar
 
+![Calendar in portrait](../images/apps/calendar-portrait.png)
+![Calendar in landscape](../images/apps/calendar-landscape.png)
+
 **What it does**
 - Three levels: years (1900–2100), a year of twelve months, and a month that
   scrolls continuously; the first day of the week follows the locale.
@@ -317,6 +351,9 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 
 ## Calculator
 
+![Calculator in portrait](../images/apps/calculator-portrait.png)
+![Calculator in landscape](../images/apps/calculator-landscape.png)
+
 **What it does**
 - **Basic**, **Scientific** (with the `2nd` layer and degrees/radians/grads) and
   a **Converter** (angle, area, data, energy, force, fuel, length, mass, power,
@@ -330,6 +367,9 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Stopwatch
+
+![Stopwatch in portrait](../images/apps/stopwatch-portrait.png)
+![Stopwatch in landscape](../images/apps/stopwatch-landscape.png)
 
 **What it does**
 - Elapsed time and laps, from a monotonic clock that SNTP or GNSS cannot move.
@@ -345,6 +385,9 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Timer
+
+![Timer in portrait](../images/apps/timer-portrait.png)
+![Timer in landscape](../images/apps/timer-landscape.png)
 
 **What it does**
 - A countdown with pause and resume, showing when it ends.
@@ -373,6 +416,9 @@ driven).
 
 ## Alarms
 
+![Alarms in portrait](../images/apps/alarms-portrait.png)
+![Alarms in landscape](../images/apps/alarms-landscape.png)
+
 **What it does**
 - Up to 24 alarms, each with a label, days of the week (or once) and vibration.
 - Landscape keeps the time and Save in one column and options in the other;
@@ -398,6 +444,9 @@ the screen may be off or locked, the device may not be.
 
 ## Music
 
+![Music in portrait](../images/apps/music-portrait.png)
+![Music in landscape](../images/apps/music-landscape.png)
+
 **What it does**
 - Plays **WAV and MP3** from the card (Helix decoder), with ID3v1/v2 titles
   and artists.
@@ -419,6 +468,9 @@ the screen may be off or locked, the device may not be.
 
 ## Recorder
 
+![Recorder in portrait](../images/apps/recorder-portrait.png)
+![Recorder in landscape](../images/apps/recorder-landscape.png)
+
 **What it does**
 - Records the microphone to 16-bit mono WAV at 16 kHz in `/sdcard/recordings`,
   with a live level meter.
@@ -433,6 +485,9 @@ only (ES8311).
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Files
+
+![Files in portrait](../images/apps/files-portrait.png)
+![Files in landscape](../images/apps/files-landscape.png)
 
 **What it does**
 - Browses the card's actual folders, with search, one sort selector and Back
@@ -454,6 +509,9 @@ only (ES8311).
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Remote ID
+
+![Remote ID in portrait](../images/apps/remoteid-portrait.png)
+![Remote ID in landscape](../images/apps/remoteid-landscape.png)
 
 Aircraft broadcasting ASTM F3411 / EU Remote ID around you.
 
@@ -483,6 +541,9 @@ and the AIR).
 
 ## ADS-B
 
+![ADS-B in portrait](../images/apps/adsb-portrait.png)
+![ADS-B in landscape](../images/apps/adsb-landscape.png)
+
 **What it does**
 - Receives Mode S / ADS-B on 1090 MHz with the LR2021's OOK modem (no SDR):
   identification, position, velocity, squawk, emergency and selected altitude.
@@ -509,6 +570,9 @@ fix or an even/odd pair of frames.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design** [ADSB.md](ADSB.md).
 
 ## Bluetooth
+
+![Bluetooth in portrait](../images/apps/ble-portrait.png)
+![Bluetooth in landscape](../images/apps/ble-landscape.png)
 
 A passive Bluetooth LE scanner.
 
@@ -544,6 +608,9 @@ microSD.
 
 ## Wi-Fi
 
+![Wi-Fi in portrait](../images/apps/wifi-portrait.png)
+![Wi-Fi in landscape](../images/apps/wifi-landscape.png)
+
 A Wi-Fi analyser.
 
 **What it does**
@@ -562,6 +629,9 @@ A Wi-Fi analyser.
 · **Design** [SCANNERS.md](../SCANNERS.md).
 
 ## Network
+
+![Network in portrait](../images/apps/net-portrait.png)
+![Network in landscape](../images/apps/net-landscape.png)
 
 Tools for the active Ethernet or Wi-Fi connection.
 
@@ -601,6 +671,9 @@ boards.
 
 ## NFC
 
+![NFC in portrait](../images/apps/nfc-portrait.png)
+![NFC in landscape](../images/apps/nfc-landscape.png)
+
 The ST25R3916 on the V1/V2 keyboard accessory or onboard AIR, on Flipper Zero's
 ported stack.
 
@@ -628,6 +701,9 @@ still owed.
 
 ## Infrared
 
+![Infrared in portrait](../images/apps/infrared-portrait.png)
+![Infrared in landscape](../images/apps/infrared-landscape.png)
+
 **AIR only.** Remotes with named buttons and favorites; capture and save decoded
 or RAW signals; browse and send multi-button Flipper `.ir` files. Universals is
 inside Remotes, with TV/audio/projector/AC libraries from Flipper. Pause the
@@ -641,6 +717,9 @@ to hardware verification. [Design and limits](INFRARED.md);
 [status](../ROADMAP.md#phase-8--t-display-p4-air).
 
 ## Sub-GHz
+
+![Sub-GHz in portrait](../images/apps/subghz-portrait.png)
+![Sub-GHz in landscape](../images/apps/subghz-landscape.png)
 
 The CC1101 on the keyboard accessory, on Flipper Zero's ported stack.
 
@@ -675,6 +754,9 @@ first.
 [SUBGHZ.md](SUBGHZ.md).
 
 ## Espectro
+
+![Espectro in portrait](../images/apps/espectro-portrait.png)
+![Espectro in landscape](../images/apps/espectro-landscape.png)
 
 What is using the 2.4 GHz band, from the accessory's nRF24L01, and the sub-GHz
 bands, from its CC1101 — or, on boards with an LR2021, from that chip.
@@ -716,6 +798,9 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
 
 ## Walkie Talkie
 
+![Walkie Talkie in portrait](../images/apps/walkie-portrait.png)
+![Walkie Talkie in landscape](../images/apps/walkie-landscape.png)
+
 Push-to-talk voice on the licence-free PMR446 band, compatible with ordinary
 analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
 
@@ -734,6 +819,9 @@ analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
 [WALKIE.md](WALKIE.md).
 
 ## Updates
+
+![Updates in portrait](../images/apps/updates-portrait.png)
+![Updates in landscape](../images/apps/updates-landscape.png)
 
 The firmware of both chips, from the microSD card.
 
@@ -759,6 +847,9 @@ minimum.
 [UPDATES.md](UPDATES.md).
 
 ## Settings
+
+![Settings in portrait](../images/apps/settings-portrait.png)
+![Settings in landscape](../images/apps/settings-landscape.png)
 
 Five sections, in both orientations: **Connections**, **Display & sound**,
 **Security & preferences**, **Location & maps**, **System**.
@@ -790,6 +881,9 @@ AIR yet.
 **Status** [Phase 1](../ROADMAP.md#phase-1--os-shell).
 
 ## Power
+
+![Power in portrait](../images/apps/power-portrait.png)
+![Power in landscape](../images/apps/power-landscape.png)
 
 The power menu as a tile, because V1's power button has no confirmed GPIO yet.
 

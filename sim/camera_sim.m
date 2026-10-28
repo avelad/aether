@@ -12,6 +12,14 @@
  * therefore Apple-only. Everywhere else the stub in board_sim.c stands and the
  * viewfinder stays blank, which is what it did before.
  *
+ * AETHER_SIM_CAMERA=<image file> replaces the Mac's camera with that still
+ * picture, handed out through the same ring: the viewfinder and the shutter
+ * can be exercised, and photographed, from the plain binary that macOS will
+ * not give a camera to. It arrives the way the board's sensor delivers a
+ * scene -- a 640x480 frame holding the picture a quarter turn anticlockwise,
+ * which app_camera's CAM_MOUNT_TURN stands back up -- so a portrait picture
+ * shows upright.
+ *
  * IT DEGRADES HONESTLY. No camera, or camera access refused, means start()
  * returns false and app_camera says it has no hardware — the same answer it
  * gave when this file did not exist. macOS asks the user the first time, and a
@@ -25,6 +33,7 @@
 #include "board.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Three is enough for borrow-convert-return without the capture thread ever
@@ -102,9 +111,63 @@ didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
 }
 @end
 
+/* The still picture: every slot holds the same frame, refilled when put back. */
+static bool s_still;
+
+static bool still_start(const char *path)
+{
+    /* Drawn upright at 480x640, then turned into the sensor's 640x480. */
+    const uint32_t uw = 480, uh = 640, w = uh, h = uw;
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path,
+                                                           (CFIndex)strlen(path), false);
+    CGImageSourceRef src = url ? CGImageSourceCreateWithURL(url, NULL) : NULL;
+    if (url) CFRelease(url);
+    CGImageRef img = src ? CGImageSourceCreateImageAtIndex(src, 0, NULL) : NULL;
+    if (src) CFRelease(src);
+    if (!img) { printf("I sim: AETHER_SIM_CAMERA: cannot read %s\n", path); return false; }
+
+    uint32_t *upright = calloc((size_t)uw * uh, 4);
+    uint32_t *bgra = calloc((size_t)w * h, 4);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = upright ? CGBitmapContextCreate(upright, uw, uh, 8, (size_t)uw * 4, cs,
+                                                       kCGImageAlphaPremultipliedFirst |
+                                                       kCGBitmapByteOrder32Little) : NULL;
+    CGColorSpaceRelease(cs);
+    if (ctx) {
+        CGContextDrawImage(ctx, CGRectMake(0, 0, uw, uh), img);
+        CGContextRelease(ctx);
+    }
+    CGImageRelease(img);
+    if (!ctx || !bgra) { free(upright); free(bgra); return false; }
+    for (uint32_t y = 0; y < h; y++)          /* a quarter turn anticlockwise */
+        for (uint32_t x = 0; x < w; x++)
+            bgra[(size_t)y * w + x] = upright[(size_t)x * uw + (uw - 1 - y)];
+    free(upright);
+
+    s_lock = [[NSLock alloc] init];
+    bool ok = true;
+    for (int i = 0; i < RING; i++) {
+        s_ring[i].pixels = malloc((size_t)w * h * 2);
+        if (!s_ring[i].pixels) { ok = false; break; }
+        bgra_to_rgb565((const uint8_t *)bgra, (size_t)w * 4, s_ring[i].pixels, w, h);
+        s_ring[i].len = (size_t)w * h * 2;
+        s_ring[i].w = w;
+        s_ring[i].h = h;
+        s_ring[i].filled = true;
+    }
+    free(bgra);
+    if (!ok) return false;
+    s_still = true;
+    s_running = true;
+    printf("I sim: camera is the still picture %s\n", path);
+    return true;
+}
+
 bool board_camera_start(void)
 {
     if (s_running) return true;
+    const char *still = getenv("AETHER_SIM_CAMERA");
+    if (still && *still) return still_start(still);
     @autoreleasepool {
         AVCaptureDevice *dev = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
         if (!dev) { printf("I sim: no camera on this machine\n"); return false; }
@@ -198,6 +261,7 @@ void board_camera_put(board_frame_t *frame)
     if (!frame || frame->slot < 0 || frame->slot >= RING) return;
     [s_lock lock];
     s_ring[frame->slot].lent = false;
+    if (s_still) s_ring[frame->slot].filled = true;
     [s_lock unlock];
     frame->data = NULL;
 }
@@ -205,7 +269,8 @@ void board_camera_put(board_frame_t *frame)
 void board_camera_stop(void)
 {
     if (!s_running) return;
-    [s_session stopRunning];
+    if (s_session) [s_session stopRunning];
+    s_still = false;
     s_session = nil;
     s_delegate = nil;
     s_running = false;
