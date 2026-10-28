@@ -34,6 +34,14 @@
 #include "nvs.h"
 #include "esp_attr.h"
 
+#include "svc_mesh_i18n_T.inc"
+
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
+
 static const char *TAG = "svc_mesh";
 
 #define POLL_MS 500
@@ -565,25 +573,12 @@ static void refresh_notes(bool interrupt)
     if (count == 0) { free(convs); return; }
     char ref[16], title[48], body[OS_NOTE_BODY_LEN] = {0};
     if (count >= 2) {
-        static const char *const formats[OS_LANG_COUNT] = {
-            "%d unread messages in %d conversations",
-            "%d mensajes sin leer en %d conversaciones",
-            "%d messages non lus dans %d conversations",
-            "%d ungelesene Nachrichten in %d Unterhaltungen",
-            "%d messaggi non letti in %d conversazioni",
-            "%d mensagens por ler em %d conversas",
-        };
-        snprintf(body, sizeof body, formats[os_i18n_lang()], total, count);
+        snprintf(body, sizeof body, T(T_UNREAD_CONVERSATIONS), total, count);
         snprintf(title, sizeof title, "Meshtastic");
         snprintf(ref, sizeof ref, "all");
     } else {
-        static const char *const formats[OS_LANG_COUNT] = {
-            "%d unread messages", "%d mensajes sin leer", "%d messages non lus",
-            "%d ungelesene Nachrichten", "%d messaggi non letti",
-            "%d mensagens por ler",
-        };
         note_ref(&convs[0].conv, ref);
-        if (total > 1) snprintf(body, sizeof body, formats[os_i18n_lang()], total);
+        if (total > 1) snprintf(body, sizeof body, T(T_UNREAD_MESSAGES), total);
     }
     int shown = 0;
     for (int i = mesh_msgs_count() - 1; i >= 0 && shown < 3; i--) {
@@ -647,17 +642,12 @@ void svc_mesh_fmt_distance(char *out, size_t cap, uint32_t m)
  * and NE/NW/SW/SE become NO/SO in the ones that spell east O or Ost. */
 static const char *compass_name(uint16_t deg)
 {
-    static const char *const names[OS_LANG_COUNT][8] = {
-        {"N", "NE", "E", "SE", "S", "SW", "W", "NW"},   /* en */
-        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* es */
-        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* fr */
-        {"N", "NO", "O", "SO", "S", "SW", "W", "NW"},   /* de: Nordost, Ost, Südost */
-        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* it */
-        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* pt */
+    static const int directions[] = {
+        T_COMPASS_N, T_COMPASS_NE, T_COMPASS_E, T_COMPASS_SE, T_COMPASS_S, T_COMPASS_SW, T_COMPASS_W, T_COMPASS_NW
     };
     const char *en = mesh_position_compass8(deg);
     for (int i = 0; i < 8; i++)
-        if (strcmp(en, names[0][i]) == 0) return names[os_i18n_lang()][i];
+        if (strcmp(en, T_STR[OS_LANG_EN][directions[i]]) == 0) return T(directions[i]);
     return en;
 }
 
@@ -687,30 +677,19 @@ void svc_mesh_fmt_span(char *out, size_t cap, uint32_t s) { span_text(out, cap, 
 
 void svc_mesh_fmt_age(char *out, size_t cap, uint32_t age_s)
 {
-    static const char *const f[OS_LANG_COUNT] = {
-        "%s ago", "hace %s", "il y a %s", "vor %s", "%s fa", "há %s"};
     char span[16];
     span_text(span, sizeof span, age_s);
-    snprintf(out, cap, f[os_i18n_lang()], span);
+    snprintf(out, cap, T(T_AGE), span);
 }
 
 void svc_mesh_fmt_expiry(char *out, size_t cap, uint32_t expire_s, uint32_t now_s)
 {
-    static const char *const in[OS_LANG_COUNT] = {
-        "Expires in %s", "Caduca en %s", "Expire dans %s", "Läuft in %s ab",
-        "Scade tra %s", "Expira em %s"};
-    static const char *const never[OS_LANG_COUNT] = {
-        "No expiry", "Sin caducidad", "Sans expiration", "Läuft nie ab",
-        "Nessuna scadenza", "Sem expiração"};
-    static const char *const gone[OS_LANG_COUNT] = {
-        "Expired", "Caducado", "Expiré", "Abgelaufen", "Scaduto", "Expirado"};
-    const int l = os_i18n_lang();
-    if (expire_s == 0) { snprintf(out, cap, "%s", never[l]); return; }
-    if (!mesh_wp_clock_ok(now_s)) { snprintf(out, cap, "%s", never[l]); return; }
-    if (expire_s <= now_s) { snprintf(out, cap, "%s", gone[l]); return; }
+    if (expire_s == 0) { snprintf(out, cap, "%s", T(T_NO_EXPIRY)); return; }
+    if (!mesh_wp_clock_ok(now_s)) { snprintf(out, cap, "%s", T(T_NO_EXPIRY)); return; }
+    if (expire_s <= now_s) { snprintf(out, cap, "%s", T(T_EXPIRED)); return; }
     char span[16];
     span_text(span, sizeof span, expire_s - now_s);
-    snprintf(out, cap, in[l], span);
+    snprintf(out, cap, T(T_EXPIRES_IN), span);
 }
 
 const char *svc_mesh_channel_name(uint8_t slot, char *buf, size_t cap)
@@ -749,12 +728,8 @@ static void refresh_wp_notes(bool interrupt)
     }
     char title[OS_NOTE_TITLE_LEN], body[OS_NOTE_BODY_LEN], ref[16];
     if (n >= 2) {
-        static const char *const formats[OS_LANG_COUNT] = {
-            "%d new waypoints", "%d waypoints nuevos", "%d nouveaux waypoints",
-            "%d neue Wegpunkte", "%d nuovi waypoint", "%d novos waypoints",
-        };
         snprintf(title, sizeof title, "\xF0\x9F\x93\x8D Waypoints");
-        snprintf(body, sizeof body, formats[os_i18n_lang()], n);
+        snprintf(body, sizeof body, T(T_NEW_WAYPOINTS), n);
         snprintf(ref, sizeof ref, "wall");
         if (s_wp_note_ref[0]) { os_notify_drop_ref("meshtastic", s_wp_note_ref); s_wp_note_ref[0] = '\0'; }
         if (interrupt) os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
@@ -2753,22 +2728,15 @@ static void status_tick(void)
 /* The banner for a beacon: who invites, to what, in their words. */
 static void beacon_note(const svc_mesh_beacon_t *e)
 {
-    static const char *const titles[OS_LANG_COUNT] = {
-        "Mesh nearby", "Malla cercana", "Réseau maillé proche", "Mesh in der Nähe",
-        "Rete mesh vicina", "Malha próxima"};
-    static const char *const invites[OS_LANG_COUNT] = {
-        "Invitation to channel %s", "Invitación al canal %s", "Invitation au canal %s",
-        "Einladung zum Kanal %s", "Invito al canale %s", "Convite para o canal %s"};
-    const int l = os_i18n_lang();
     char title[48], body[OS_NOTE_BODY_LEN], ref[16];
     if (e->beacon.has_channel && e->beacon.channel.name[0])
-        snprintf(title, sizeof title, "%s · %s", titles[l], e->beacon.channel.name);
+        snprintf(title, sizeof title, "%s · %s", T(T_BEACON_TITLE), e->beacon.channel.name);
     else
-        snprintf(title, sizeof title, "%s", titles[l]);
+        snprintf(title, sizeof title, "%s", T(T_BEACON_TITLE));
     if (e->beacon.message[0])
         snprintf(body, sizeof body, "%s", e->beacon.message);
     else
-        snprintf(body, sizeof body, invites[l],
+        snprintf(body, sizeof body, T(T_BEACON_INVITE),
                  e->beacon.channel.name[0] ? e->beacon.channel.name : "—");
     snprintf(ref, sizeof ref, "b%08x", (unsigned)e->id);
     os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);

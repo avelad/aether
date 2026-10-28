@@ -12,14 +12,13 @@
 #define OVERSCAN_ROWS 8
 #define SCROLL_TAP_SETTLE_MS 120
 
-static const char *const MORE[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Show more",
-    [OS_LANG_ES] = "Mostrar más",
-    [OS_LANG_FR] = "Afficher plus",
-    [OS_LANG_DE] = "Mehr anzeigen",
-    [OS_LANG_IT] = "Mostra altro",
-    [OS_LANG_PT] = "Mostrar mais",
-};
+#include "os_list_i18n_T.inc"
+
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
 
 typedef struct {
     lv_obj_t *obj;
@@ -266,7 +265,7 @@ static void render(lv_obj_t *list)
         lv_obj_set_style_shadow_width(more, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(more, more_cb, LV_EVENT_CLICKED, list);
         lv_obj_t *l = lv_label_create(more);
-        const char *txt = MORE[os_i18n_lang()] ? MORE[os_i18n_lang()] : MORE[OS_LANG_EN];
+        const char *txt = T(T_MORE);
         lv_label_set_text_fmt(l, "%s  (%d/%d)", txt, upto, st->total);
         lv_obj_center(l);
     }

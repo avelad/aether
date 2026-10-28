@@ -1,0 +1,10 @@
+{
+  "T_WHY_AIR": "O modo avião está ligado, por isso todos os transmissores estão desligados. Desligue-o no centro de controlo, ou volte a ligar apenas a rádio de que precisa — o modo mantém-se.",
+  "T_WHY_BT_OR_RID": "Precisa da rádio Bluetooth ligada — liga-a o próprio Bluetooth ou o recetor Remote ID, qualquer um serve. Ligue um no centro de controlo.",
+  "T_WHY_COPROC": "O ESP32-C6 ainda usa o firmware de fábrica da LILYGO, por isso as suas rádios não podem funcionar. Grave uma vez o firmware do coprocessador do Aether com um adaptador USB-TTL.",
+  "T_WHY_GPS": "O recetor GNSS está desligado. Ligue-o no centro de controlo ou em Definições > GNSS.",
+  "T_WHY_INTERNET": "Precisa de uma ligação de rede. Ligue Ethernet ou entre numa rede Wi-Fi em Definições > Rede.",
+  "T_WHY_RID": "O recetor Remote ID está desligado, por isso nada está à escuta de aeronaves. Ligue-o no centro de controlo ou em Definições > Serviços em segundo plano.",
+  "T_WHY_SD": "Precisa de um cartão microSD. Insira um e tente de novo — esta app guarda lá os seus ficheiros.",
+  "T_WHY_WIFI_OR_RID": "Precisa do recetor Remote ID ou do Wi-Fi — ambos listam redes, qualquer um serve. Ligue um no centro de controlo."
+}

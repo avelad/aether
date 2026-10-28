@@ -1,0 +1,7 @@
+{
+  "E_CALC_ERR_DEPTH": "Demasiados paréntesis",
+  "E_CALC_ERR_DIV0": "No se puede dividir por cero",
+  "E_CALC_ERR_DOMAIN": "No definido",
+  "E_CALC_ERR_RANGE": "Fuera de rango",
+  "E_CALC_ERR_SYNTAX": "Error"
+}

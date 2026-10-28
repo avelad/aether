@@ -1,0 +1,10 @@
+{
+  "T_WHY_AIR": "Der Flugmodus ist an, alle Sender sind aus. Schalten Sie ihn im Kontrollzentrum aus, oder nur das benötigte Funkmodul wieder ein — der Modus bleibt gesetzt.",
+  "T_WHY_BT_OR_RID": "Benötigt eingeschaltetes Bluetooth-Funkmodul — das tun Bluetooth selbst oder der Remote-ID-Empfänger, eines genügt. Schalten Sie eines im Kontrollzentrum ein.",
+  "T_WHY_COPROC": "Der ESP32-C6 läuft noch mit der Werks-Firmware von LILYGO, seine Funkmodule können nicht arbeiten. Flashen Sie einmal die Koprozessor-Firmware von Aether per USB-TTL-Adapter.",
+  "T_WHY_GPS": "Der GNSS-Empfänger ist ausgeschaltet. Schalten Sie ihn im Kontrollzentrum ein oder unter Einstellungen > GNSS.",
+  "T_WHY_INTERNET": "Benötigt eine Netzwerkverbindung. Schließen Sie Ethernet an oder verbinden Sie WLAN unter Einstellungen > Netzwerk.",
+  "T_WHY_RID": "Der Remote-ID-Empfänger ist ausgeschaltet, es hört also nichts auf Luftfahrzeuge. Schalten Sie ihn im Kontrollzentrum ein oder unter Einstellungen > Hintergrunddienste.",
+  "T_WHY_SD": "Benötigt eine microSD-Karte. Legen Sie eine ein und versuchen Sie es erneut — diese App speichert dort ihre Dateien.",
+  "T_WHY_WIFI_OR_RID": "Benötigt den Remote-ID-Empfänger oder WLAN — beide listen Netze auf, eines genügt. Schalten Sie eines im Kontrollzentrum ein."
+}

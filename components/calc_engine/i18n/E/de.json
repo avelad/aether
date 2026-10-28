@@ -1,0 +1,7 @@
+{
+  "E_CALC_ERR_DEPTH": "Zu viele Klammern",
+  "E_CALC_ERR_DIV0": "Division durch null nicht möglich",
+  "E_CALC_ERR_DOMAIN": "Nicht definiert",
+  "E_CALC_ERR_RANGE": "Außerhalb des Bereichs",
+  "E_CALC_ERR_SYNTAX": "Fehler"
+}

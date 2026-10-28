@@ -21,6 +21,14 @@
 #include "svc_gnss.h"
 #include "svc_net.h"
 
+#include "app_launcher_i18n_T.inc"
+
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
+
 #define HOME_BG_DEFAULT 0x0e1116
 
 static bool net_connected(void)
@@ -474,73 +482,6 @@ static void tile_released_cb(lv_event_t *e)
  * seconds, or a tap anywhere — including on the message, because the first
  * instinct on a phone-shaped thing is to tap what just appeared. */
 
-static const char *const WHY_SD[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Needs a microSD card. Insert one and try again — this app keeps its files there.",
-    [OS_LANG_ES] = "Necesita una tarjeta microSD. Inserta una y vuelve a intentarlo: esta app guarda ahí sus archivos.",
-    [OS_LANG_FR] = "Nécessite une carte microSD. Insérez-en une et réessayez : cette app y garde ses fichiers.",
-    [OS_LANG_DE] = "Benötigt eine microSD-Karte. Legen Sie eine ein und versuchen Sie es erneut — diese App speichert dort ihre Dateien.",
-    [OS_LANG_IT] = "Richiede una scheda microSD. Inseriscine una e riprova: questa app vi conserva i suoi file.",
-    [OS_LANG_PT] = "Precisa de um cartão microSD. Insira um e tente de novo — esta app guarda lá os seus ficheiros.",
-};
-static const char *const WHY_GPS[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "The GNSS receiver is switched off. Turn it on in the control centre, or in Settings > GNSS.",
-    [OS_LANG_ES] = "El receptor GNSS está desactivado. Actívalo en el centro de control o en Ajustes > GNSS.",
-    [OS_LANG_FR] = "Le récepteur GNSS est désactivé. Activez-le dans le centre de contrôle ou dans Réglages > GNSS.",
-    [OS_LANG_DE] = "Der GNSS-Empfänger ist ausgeschaltet. Schalten Sie ihn im Kontrollzentrum ein oder unter Einstellungen > GNSS.",
-    [OS_LANG_IT] = "Il ricevitore GNSS è disattivato. Attivalo nel centro di controllo o in Impostazioni > GNSS.",
-    [OS_LANG_PT] = "O recetor GNSS está desligado. Ligue-o no centro de controlo ou em Definições > GNSS.",
-};
-static const char *const WHY_INTERNET[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Needs a network connection. Connect Ethernet or join Wi-Fi in Settings > Network.",
-    [OS_LANG_ES] = "Necesita conexión de red. Conecta Ethernet o únete a una red Wi-Fi en Ajustes > Red.",
-    [OS_LANG_FR] = "Nécessite une connexion réseau. Branchez Ethernet ou rejoignez un réseau Wi-Fi dans Réglages > Réseau.",
-    [OS_LANG_DE] = "Benötigt eine Netzwerkverbindung. Schließen Sie Ethernet an oder verbinden Sie WLAN unter Einstellungen > Netzwerk.",
-    [OS_LANG_IT] = "Richiede una connessione di rete. Collega Ethernet o connettiti al Wi-Fi in Impostazioni > Rete.",
-    [OS_LANG_PT] = "Precisa de uma ligação de rede. Ligue Ethernet ou entre numa rede Wi-Fi em Definições > Rede.",
-};
-static const char *const WHY_AIR[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Airplane mode is on, so every transmitter is off. Turn it off in the control centre, or switch just the radio you need back on — the mode stays set.",
-    [OS_LANG_ES] = "El modo avión está activado, así que todos los transmisores están apagados. Desactívalo en el centro de control, o vuelve a encender solo la radio que necesites: el modo sigue puesto.",
-    [OS_LANG_FR] = "Le mode avion est activé : tous les émetteurs sont coupés. Désactivez-le dans le centre de contrôle, ou réactivez seulement la radio dont vous avez besoin — le mode reste actif.",
-    [OS_LANG_DE] = "Der Flugmodus ist an, alle Sender sind aus. Schalten Sie ihn im Kontrollzentrum aus, oder nur das benötigte Funkmodul wieder ein — der Modus bleibt gesetzt.",
-    [OS_LANG_IT] = "La modalità aereo è attiva, quindi tutti i trasmettitori sono spenti. Disattivala nel centro di controllo, o riaccendi solo la radio che ti serve: la modalità resta impostata.",
-    [OS_LANG_PT] = "O modo avião está ligado, por isso todos os transmissores estão desligados. Desligue-o no centro de controlo, ou volte a ligar apenas a rádio de que precisa — o modo mantém-se.",
-};
-/* The radio is on and the co-processor behind it is not running our firmware
- * (V1's factory ESP-AT): no switch fixes that, so none is pointed at. */
-static const char *const WHY_COPROC[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "The ESP32-C6 still runs LILYGO's factory firmware, so its radios cannot work. Flash Aether's co-processor firmware once with a USB-TTL adapter.",
-    [OS_LANG_ES] = "El ESP32-C6 sigue con el firmware de fábrica de LILYGO, así que sus radios no pueden funcionar. Graba una vez el firmware del coprocesador de Aether con un adaptador USB-TTL.",
-    [OS_LANG_FR] = "L'ESP32-C6 utilise encore le firmware d'usine de LILYGO : ses radios ne peuvent pas fonctionner. Flashez une fois le firmware coprocesseur d'Aether avec un adaptateur USB-TTL.",
-    [OS_LANG_DE] = "Der ESP32-C6 läuft noch mit der Werks-Firmware von LILYGO, seine Funkmodule können nicht arbeiten. Flashen Sie einmal die Koprozessor-Firmware von Aether per USB-TTL-Adapter.",
-    [OS_LANG_IT] = "L'ESP32-C6 usa ancora il firmware di fabbrica di LILYGO, quindi le sue radio non possono funzionare. Flasha una volta il firmware del coprocessore di Aether con un adattatore USB-TTL.",
-    [OS_LANG_PT] = "O ESP32-C6 ainda usa o firmware de fábrica da LILYGO, por isso as suas rádios não podem funcionar. Grave uma vez o firmware do coprocessador do Aether com um adaptador USB-TTL.",
-};
-static const char *const WHY_WIFI_OR_RID[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Needs either the Remote ID receiver or Wi-Fi — both list networks, and either will do. Switch one on in the control centre.",
-    [OS_LANG_ES] = "Necesita el receptor Remote ID o el Wi-Fi: ambos listan redes y cualquiera vale. Enciende uno en el centro de control.",
-    [OS_LANG_FR] = "Nécessite le récepteur Remote ID ou le Wi-Fi : les deux listent les réseaux, l'un ou l'autre suffit. Activez-en un dans le centre de contrôle.",
-    [OS_LANG_DE] = "Benötigt den Remote-ID-Empfänger oder WLAN — beide listen Netze auf, eines genügt. Schalten Sie eines im Kontrollzentrum ein.",
-    [OS_LANG_IT] = "Richiede il ricevitore Remote ID o il Wi-Fi: entrambi elencano le reti, ne basta uno. Attivane uno nel centro di controllo.",
-    [OS_LANG_PT] = "Precisa do recetor Remote ID ou do Wi-Fi — ambos listam redes, qualquer um serve. Ligue um no centro de controlo.",
-};
-static const char *const WHY_BT_OR_RID[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Needs the Bluetooth radio powered — either Bluetooth itself or the Remote ID receiver does that, and either will do. Switch one on in the control centre.",
-    [OS_LANG_ES] = "Necesita la radio Bluetooth encendida: la enciende el propio Bluetooth o el receptor Remote ID, y cualquiera vale. Enciende uno en el centro de control.",
-    [OS_LANG_FR] = "Nécessite la radio Bluetooth allumée — le Bluetooth lui-même ou le récepteur Remote ID l'allume, l'un ou l'autre suffit. Activez-en un dans le centre de contrôle.",
-    [OS_LANG_DE] = "Benötigt eingeschaltetes Bluetooth-Funkmodul — das tun Bluetooth selbst oder der Remote-ID-Empfänger, eines genügt. Schalten Sie eines im Kontrollzentrum ein.",
-    [OS_LANG_IT] = "Richiede la radio Bluetooth accesa: la accende il Bluetooth stesso o il ricevitore Remote ID, ne basta uno. Attivane uno nel centro di controllo.",
-    [OS_LANG_PT] = "Precisa da rádio Bluetooth ligada — liga-a o próprio Bluetooth ou o recetor Remote ID, qualquer um serve. Ligue um no centro de controlo.",
-};
-static const char *const WHY_RID[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "The Remote ID receiver is switched off, so nothing is listening for aircraft. Turn it on in the control centre, or in Settings > Background services.",
-    [OS_LANG_ES] = "El receptor Remote ID está desactivado, así que nada está escuchando aeronaves. Actívalo en el centro de control o en Ajustes > Servicios en segundo plano.",
-    [OS_LANG_FR] = "Le récepteur Remote ID est désactivé : rien n'écoute les aéronefs. Activez-le dans le centre de contrôle ou dans Réglages > Services en arrière-plan.",
-    [OS_LANG_DE] = "Der Remote-ID-Empfänger ist ausgeschaltet, es hört also nichts auf Luftfahrzeuge. Schalten Sie ihn im Kontrollzentrum ein oder unter Einstellungen > Hintergrunddienste.",
-    [OS_LANG_IT] = "Il ricevitore Remote ID è disattivato, quindi nulla è in ascolto degli aeromobili. Attivalo nel centro di controllo o in Impostazioni > Servizi in background.",
-    [OS_LANG_PT] = "O recetor Remote ID está desligado, por isso nada está à escuta de aeronaves. Ligue-o no centro de controlo ou em Definições > Serviços em segundo plano.",
-};
-
 static lv_obj_t   *s_why;
 static lv_timer_t *s_why_timer;
 
@@ -557,17 +498,17 @@ static void why_show(const os_app_t *a)
     why_close();
     /* Airplane mode first: it is why every radio is off, and pointing at one
      * radio's switch would send the user to a tile that is itself blocked. */
-    const char *const *tbl =
-          a->needs_sd  && !board_sd_mounted()          ? WHY_SD
-        : a->needs_gps && !svc_gnss_enabled()          ? WHY_GPS
-        : a->needs_internet && !net_connected()         ? WHY_INTERNET
+    const int reason =
+          a->needs_sd  && !board_sd_mounted()          ? T_WHY_SD
+        : a->needs_gps && !svc_gnss_enabled()          ? T_WHY_GPS
+        : a->needs_internet && !net_connected()         ? T_WHY_INTERNET
         : a->needs_radio && os_radio_any(a->needs_radio) &&
-          !os_radio_usable(a->needs_radio)             ? WHY_COPROC
-        : os_airplane()                                ? WHY_AIR
-        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_WIFI) ? WHY_WIFI_OR_RID
-        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_BT)   ? WHY_BT_OR_RID
-        : WHY_RID;
-    const char *msg = tbl[os_i18n_lang()] ? tbl[os_i18n_lang()] : tbl[OS_LANG_EN];
+          !os_radio_usable(a->needs_radio)             ? T_WHY_COPROC
+        : os_airplane()                                ? T_WHY_AIR
+        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_WIFI) ? T_WHY_WIFI_OR_RID
+        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_BT)   ? T_WHY_BT_OR_RID
+        : T_WHY_RID;
+    const char *msg = T(reason);
 
     /* os_modal owns the scrim, the card, the font and the teardown. It is on
      * the top layer for the same two reasons it always was: it covers the shade,

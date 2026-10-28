@@ -1,0 +1,7 @@
+{
+  "E_CALC_ERR_DEPTH": "Too many brackets",
+  "E_CALC_ERR_DIV0": "Cannot divide by zero",
+  "E_CALC_ERR_DOMAIN": "Undefined",
+  "E_CALC_ERR_RANGE": "Out of range",
+  "E_CALC_ERR_SYNTAX": "Error"
+}

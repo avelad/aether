@@ -1,0 +1,19 @@
+{
+  "T_AGE": "il y a %s",
+  "T_BEACON_INVITE": "Invitation au canal %s",
+  "T_BEACON_TITLE": "Réseau maillé proche",
+  "T_COMPASS_E": "E",
+  "T_COMPASS_N": "N",
+  "T_COMPASS_NE": "NE",
+  "T_COMPASS_NW": "NO",
+  "T_COMPASS_S": "S",
+  "T_COMPASS_SE": "SE",
+  "T_COMPASS_SW": "SO",
+  "T_COMPASS_W": "O",
+  "T_EXPIRED": "Expiré",
+  "T_EXPIRES_IN": "Expire dans %s",
+  "T_NEW_WAYPOINTS": "%d nouveaux waypoints",
+  "T_NO_EXPIRY": "Sans expiration",
+  "T_UNREAD_CONVERSATIONS": "%d messages non lus dans %d conversations",
+  "T_UNREAD_MESSAGES": "%d messages non lus"
+}

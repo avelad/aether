@@ -1,0 +1,19 @@
+{
+  "T_AGE": "%s fa",
+  "T_BEACON_INVITE": "Invito al canale %s",
+  "T_BEACON_TITLE": "Rete mesh vicina",
+  "T_COMPASS_E": "E",
+  "T_COMPASS_N": "N",
+  "T_COMPASS_NE": "NE",
+  "T_COMPASS_NW": "NO",
+  "T_COMPASS_S": "S",
+  "T_COMPASS_SE": "SE",
+  "T_COMPASS_SW": "SO",
+  "T_COMPASS_W": "O",
+  "T_EXPIRED": "Scaduto",
+  "T_EXPIRES_IN": "Scade tra %s",
+  "T_NEW_WAYPOINTS": "%d nuovi waypoint",
+  "T_NO_EXPIRY": "Nessuna scadenza",
+  "T_UNREAD_CONVERSATIONS": "%d messaggi non letti in %d conversazioni",
+  "T_UNREAD_MESSAGES": "%d messaggi non letti"
+}

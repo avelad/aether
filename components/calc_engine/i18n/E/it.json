@@ -1,0 +1,7 @@
+{
+  "E_CALC_ERR_DEPTH": "Troppe parentesi",
+  "E_CALC_ERR_DIV0": "Impossibile dividere per zero",
+  "E_CALC_ERR_DOMAIN": "Non definito",
+  "E_CALC_ERR_RANGE": "Fuori intervallo",
+  "E_CALC_ERR_SYNTAX": "Errore"
+}

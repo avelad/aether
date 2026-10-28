@@ -22,27 +22,12 @@
  * the edge of the symbol against whatever is behind it. */
 #define QUIET      4
 
-static const char *const TOO_LONG[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Too long to fit in a code",
-    [OS_LANG_ES] = "Demasiado largo para un código",
-    [OS_LANG_FR] = "Trop long pour un code",
-    [OS_LANG_DE] = "Zu lang für einen Code",
-    [OS_LANG_IT] = "Troppo lungo per un codice",
-    [OS_LANG_PT] = "Demasiado longo para um código",
-};
-static const char *const HINT[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Point a phone at it",
-    [OS_LANG_ES] = "Apunta con el móvil",
-    [OS_LANG_FR] = "Visez avec un téléphone",
-    [OS_LANG_DE] = "Mit dem Handy darauf zielen",
-    [OS_LANG_IT] = "Inquadra con il telefono",
-    [OS_LANG_PT] = "Aponta o telemóvel",
-};
+#include "os_codeview_i18n_T.inc"
 
-static const char *pick(const char *const t[])
+static const char *T(int id)
 {
-    const char *s = t[os_i18n_lang()];
-    return s ? s : t[OS_LANG_EN];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 
 /* The view owns these until it is popped. */
@@ -133,7 +118,7 @@ static void on_create(lv_obj_t *root)
 
     if (!s_payload || !codes_qr_encode(s_payload, CODE_ECC, &q) ||
         !render(&q, budget)) {
-        centred_label(root, pick(TOO_LONG), 0xf0b429);
+        centred_label(root, T(T_TOO_LONG), 0xf0b429);
         if (s_caption) centred_label(root, s_caption, 0x8b949e);
         return;
     }
@@ -154,7 +139,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_center(img);
 
     if (s_caption && s_caption[0]) centred_label(root, s_caption, 0xe6edf3);
-    centred_label(root, pick(HINT), 0x6e7681);
+    centred_label(root, T(T_HINT), 0x6e7681);
 
     /* Bright, and awake.
      *

@@ -152,10 +152,7 @@ static lv_obj_t *s_cv_tabs, *s_cv_list;    /* kept, so category change refills
                                             * survives */
 static int       s_cv_which;               /* 0 = from unit, 1 = to unit */
 
-/* Localized category names. The 98 unit *symbols* are language-neutral and come
- * from the engine; unit long-names are ES/EN for now, with the symbol always
- * shown so nothing is ever ambiguous (the other four languages' names are a
- * flagged follow-up — CONVERTER.md). */
+/* Localized category names; unit symbols come from the conversion engine. */
 #include "app_calculator_i18n_CONV_CATEGORY.inc"
 
 
@@ -169,111 +166,36 @@ static const char *cvcat_name(int c)
 /* Unit long-names, in engine order per category, in all six languages. The
  * universal symbol is always shown beside the name, so it is authoritative even
  * where a translation is imperfect. */
-static const char *const UNAME[OS_LANG_COUNT][CONV_CATEGORY_COUNT][10] = {
-  [OS_LANG_EN] = {
-    {"Millimeter","Centimeter","Meter","Kilometer","Inch","Foot","Yard","Mile","Nautical mile","Light-year"},
-    {"Milligram","Gram","Kilogram","Tonne","Ounce","Pound","Stone","Carat"},
-    {"Celsius","Fahrenheit","Kelvin"},
-    {"Meters/second","Km/hour","Miles/hour","Knot","Feet/second","Mach"},
-    {"Sq centimeter","Sq meter","Hectare","Sq kilometer","Sq inch","Sq foot","Sq yard","Acre","Sq mile"},
-    {"Milliliter","Centiliter","Liter","Cubic meter","Fluid ounce","Cup","Pint","Quart","Gallon (US)","Gallon (UK)"},
-    {"Millisecond","Second","Minute","Hour","Day","Week","Year"},
-    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
-    {"Joule","Kilojoule","Calorie","Kilocalorie","Watt-hour","Kilowatt-hour","BTU","Electronvolt"},
-    {"Watt","Kilowatt","Metric hp","Horsepower","BTU/hour"},
-    {"Pascal","Hectopascal","Kilopascal","Bar","Millibar","Atmosphere","PSI","mmHg"},
-    {"Newton","Kilonewton","Dyne","Kilogram-force","Pound-force"},
-    {"Degree","Radian","Gradian","Arcminute","Arcsecond","Turn"},
-    {"L/100km","km/L","MPG (US)","MPG (UK)"},
-  },
-  [OS_LANG_ES] = {
-    {"Milímetro","Centímetro","Metro","Kilómetro","Pulgada","Pie","Yarda","Milla","Milla náutica","Año luz"},
-    {"Miligramo","Gramo","Kilogramo","Tonelada","Onza","Libra","Piedra","Quilate"},
-    {"Celsius","Fahrenheit","Kelvin"},
-    {"Metros/segundo","Km/hora","Millas/hora","Nudo","Pies/segundo","Mach"},
-    {"Centímetro²","Metro²","Hectárea","Kilómetro²","Pulgada²","Pie²","Yarda²","Acre","Milla²"},
-    {"Mililitro","Centilitro","Litro","Metro cúbico","Onza líquida","Taza","Pinta","Cuarto","Galón (US)","Galón (imp.)"},
-    {"Milisegundo","Segundo","Minuto","Hora","Día","Semana","Año"},
-    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
-    {"Julio","Kilojulio","Caloría","Kilocaloría","Vatio-hora","Kilovatio-hora","BTU","Electronvoltio"},
-    {"Vatio","Kilovatio","Caballo de vapor","Horsepower","BTU/hora"},
-    {"Pascal","Hectopascal","Kilopascal","Bar","Milibar","Atmósfera","PSI","mmHg"},
-    {"Newton","Kilonewton","Dina","Kilogramo-fuerza","Libra-fuerza"},
-    {"Grado","Radián","Gradián","Minuto de arco","Segundo de arco","Vuelta"},
-    {"L/100km","km/L","MPG (US)","MPG (UK)"},
-  },
-  [OS_LANG_FR] = {
-    {"Millimètre","Centimètre","Mètre","Kilomètre","Pouce","Pied","Yard","Mille","Mille marin","Année-lumière"},
-    {"Milligramme","Gramme","Kilogramme","Tonne","Once","Livre","Stone","Carat"},
-    {"Celsius","Fahrenheit","Kelvin"},
-    {"Mètres/seconde","Km/heure","Miles/heure","Nœud","Pieds/seconde","Mach"},
-    {"Centimètre²","Mètre²","Hectare","Kilomètre²","Pouce²","Pied²","Yard²","Acre","Mille²"},
-    {"Millilitre","Centilitre","Litre","Mètre cube","Once liquide","Tasse","Pinte","Quart","Gallon (US)","Gallon (imp.)"},
-    {"Milliseconde","Seconde","Minute","Heure","Jour","Semaine","Année"},
-    {"Bit","Octet","Kilooctet","Mégaoctet","Gigaoctet","Téraoctet","Kibioctet","Mébioctet","Gibioctet"},
-    {"Joule","Kilojoule","Calorie","Kilocalorie","Wattheure","Kilowattheure","BTU","Électronvolt"},
-    {"Watt","Kilowatt","Cheval-vapeur","Horsepower","BTU/heure"},
-    {"Pascal","Hectopascal","Kilopascal","Bar","Millibar","Atmosphère","PSI","mmHg"},
-    {"Newton","Kilonewton","Dyne","Kilogramme-force","Livre-force"},
-    {"Degré","Radian","Grade","Minute d'arc","Seconde d'arc","Tour"},
-    {"L/100km","km/L","MPG (US)","MPG (UK)"},
-  },
-  [OS_LANG_DE] = {
-    {"Millimeter","Zentimeter","Meter","Kilometer","Zoll","Fuß","Yard","Meile","Seemeile","Lichtjahr"},
-    {"Milligramm","Gramm","Kilogramm","Tonne","Unze","Pfund","Stone","Karat"},
-    {"Celsius","Fahrenheit","Kelvin"},
-    {"Meter/Sekunde","Km/Stunde","Meilen/Stunde","Knoten","Fuß/Sekunde","Mach"},
-    {"Quadratzentimeter","Quadratmeter","Hektar","Quadratkilometer","Quadratzoll","Quadratfuß","Quadratyard","Acre","Quadratmeile"},
-    {"Milliliter","Zentiliter","Liter","Kubikmeter","Flüssigunze","Tasse","Pint","Quart","Gallone (US)","Gallone (imp.)"},
-    {"Millisekunde","Sekunde","Minute","Stunde","Tag","Woche","Jahr"},
-    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
-    {"Joule","Kilojoule","Kalorie","Kilokalorie","Wattstunde","Kilowattstunde","BTU","Elektronenvolt"},
-    {"Watt","Kilowatt","Pferdestärke","Horsepower","BTU/Stunde"},
-    {"Pascal","Hektopascal","Kilopascal","Bar","Millibar","Atmosphäre","PSI","mmHg"},
-    {"Newton","Kilonewton","Dyn","Kilogrammkraft","Pfundkraft"},
-    {"Grad","Radiant","Gon","Bogenminute","Bogensekunde","Umdrehung"},
-    {"L/100km","km/L","MPG (US)","MPG (UK)"},
-  },
-  [OS_LANG_IT] = {
-    {"Millimetro","Centimetro","Metro","Chilometro","Pollice","Piede","Iarda","Miglio","Miglio nautico","Anno luce"},
-    {"Milligrammo","Grammo","Chilogrammo","Tonnellata","Oncia","Libbra","Stone","Carato"},
-    {"Celsius","Fahrenheit","Kelvin"},
-    {"Metri/secondo","Km/ora","Miglia/ora","Nodo","Piedi/secondo","Mach"},
-    {"Centimetro²","Metro²","Ettaro","Chilometro²","Pollice²","Piede²","Iarda²","Acro","Miglio²"},
-    {"Millilitro","Centilitro","Litro","Metro cubo","Oncia liquida","Tazza","Pinta","Quarto","Gallone (US)","Gallone (imp.)"},
-    {"Millisecondo","Secondo","Minuto","Ora","Giorno","Settimana","Anno"},
-    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
-    {"Joule","Kilojoule","Caloria","Chilocaloria","Wattora","Chilowattora","BTU","Elettronvolt"},
-    {"Watt","Kilowatt","Cavallo vapore","Horsepower","BTU/ora"},
-    {"Pascal","Ettopascal","Kilopascal","Bar","Millibar","Atmosfera","PSI","mmHg"},
-    {"Newton","Kilonewton","Dina","Chilogrammo-forza","Libbra-forza"},
-    {"Grado","Radiante","Gradiante","Minuto d'arco","Secondo d'arco","Giro"},
-    {"L/100km","km/L","MPG (US)","MPG (UK)"},
-  },
-  [OS_LANG_PT] = {
-    {"Milímetro","Centímetro","Metro","Quilómetro","Polegada","Pé","Jarda","Milha","Milha náutica","Ano-luz"},
-    {"Miligrama","Grama","Quilograma","Tonelada","Onça","Libra","Stone","Quilate"},
-    {"Celsius","Fahrenheit","Kelvin"},
-    {"Metros/segundo","Km/hora","Milhas/hora","Nó","Pés/segundo","Mach"},
-    {"Centímetro²","Metro²","Hectare","Quilómetro²","Polegada²","Pé²","Jarda²","Acre","Milha²"},
-    {"Mililitro","Centilitro","Litro","Metro cúbico","Onça líquida","Chávena","Pinta","Quarto","Galão (US)","Galão (imp.)"},
-    {"Milissegundo","Segundo","Minuto","Hora","Dia","Semana","Ano"},
-    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
-    {"Joule","Quilojoule","Caloria","Quilocaloria","Watt-hora","Quilowatt-hora","BTU","Eletrão-volt"},
-    {"Watt","Quilowatt","Cavalo-vapor","Horsepower","BTU/hora"},
-    {"Pascal","Hectopascal","Quilopascal","Bar","Milibar","Atmosfera","PSI","mmHg"},
-    {"Newton","Quilonewton","Dina","Quilograma-força","Libra-força"},
-    {"Grau","Radiano","Grado","Minuto de arco","Segundo de arco","Volta"},
-    {"L/100km","km/L","MPG (US)","MPG (UK)"},
-  },
+#include "app_calculator_i18n_U.inc"
+
+static const char *U(int id)
+{
+    const char *s = U_STR[os_i18n_lang()][id];
+    return s ? s : U_STR[OS_LANG_EN][id];
+}
+
+/* Unit IDs follow the conversion engine's category and unit order. */
+static const int UNIT_IDS[CONV_CATEGORY_COUNT][10] = {
+    [CONV_LENGTH] = {U_LENGTH_MILLIMETER, U_LENGTH_CENTIMETER, U_LENGTH_METER, U_LENGTH_KILOMETER, U_LENGTH_INCH, U_LENGTH_FOOT, U_LENGTH_YARD, U_LENGTH_MILE, U_LENGTH_NAUTICAL_MILE, U_LENGTH_LIGHT_YEAR},
+    [CONV_MASS] = {U_MASS_MILLIGRAM, U_MASS_GRAM, U_MASS_KILOGRAM, U_MASS_TONNE, U_MASS_OUNCE, U_MASS_POUND, U_MASS_STONE, U_MASS_CARAT},
+    [CONV_TEMP] = {U_TEMP_CELSIUS, U_TEMP_FAHRENHEIT, U_TEMP_KELVIN},
+    [CONV_SPEED] = {U_SPEED_METERS_SECOND, U_SPEED_KM_HOUR, U_SPEED_MILES_HOUR, U_SPEED_KNOT, U_SPEED_FEET_SECOND, U_SPEED_MACH},
+    [CONV_AREA] = {U_AREA_SQ_CENTIMETER, U_AREA_SQ_METER, U_AREA_HECTARE, U_AREA_SQ_KILOMETER, U_AREA_SQ_INCH, U_AREA_SQ_FOOT, U_AREA_SQ_YARD, U_AREA_ACRE, U_AREA_SQ_MILE},
+    [CONV_VOLUME] = {U_VOLUME_MILLILITER, U_VOLUME_CENTILITER, U_VOLUME_LITER, U_VOLUME_CUBIC_METER, U_VOLUME_FLUID_OUNCE, U_VOLUME_CUP, U_VOLUME_PINT, U_VOLUME_QUART, U_VOLUME_GALLON_US, U_VOLUME_GALLON_UK},
+    [CONV_TIME] = {U_TIME_MILLISECOND, U_TIME_SECOND, U_TIME_MINUTE, U_TIME_HOUR, U_TIME_DAY, U_TIME_WEEK, U_TIME_YEAR},
+    [CONV_DATA] = {U_DATA_BIT, U_DATA_BYTE, U_DATA_KILOBYTE, U_DATA_MEGABYTE, U_DATA_GIGABYTE, U_DATA_TERABYTE, U_DATA_KIBIBYTE, U_DATA_MEBIBYTE, U_DATA_GIBIBYTE},
+    [CONV_ENERGY] = {U_ENERGY_JOULE, U_ENERGY_KILOJOULE, U_ENERGY_CALORIE, U_ENERGY_KILOCALORIE, U_ENERGY_WATT_HOUR, U_ENERGY_KILOWATT_HOUR, U_ENERGY_BTU, U_ENERGY_ELECTRONVOLT},
+    [CONV_POWER] = {U_POWER_WATT, U_POWER_KILOWATT, U_POWER_METRIC_HP, U_POWER_HORSEPOWER, U_POWER_BTU_HOUR},
+    [CONV_PRESSURE] = {U_PRESSURE_PASCAL, U_PRESSURE_HECTOPASCAL, U_PRESSURE_KILOPASCAL, U_PRESSURE_BAR, U_PRESSURE_MILLIBAR, U_PRESSURE_ATMOSPHERE, U_PRESSURE_PSI, U_PRESSURE_MMHG},
+    [CONV_FORCE] = {U_FORCE_NEWTON, U_FORCE_KILONEWTON, U_FORCE_DYNE, U_FORCE_KILOGRAM_FORCE, U_FORCE_POUND_FORCE},
+    [CONV_ANGLE] = {U_ANGLE_DEGREE, U_ANGLE_RADIAN, U_ANGLE_GRADIAN, U_ANGLE_ARCMINUTE, U_ANGLE_ARCSECOND, U_ANGLE_TURN},
+    [CONV_FUEL] = {U_FUEL_L_100KM, U_FUEL_KM_L, U_FUEL_MPG_US, U_FUEL_MPG_UK},
 };
 
 static const char *cvunit_name(int c, int u)
 {
-    if (c < 0 || c >= CONV_CATEGORY_COUNT || u < 0 || u >= 10) return "";
-    const char *s = UNAME[os_i18n_lang()][c][u];
-    if (!s) s = UNAME[OS_LANG_EN][c][u];   /* any missing name falls back to EN */
-    return s ? s : "";
+    if (c < 0 || c >= CONV_CATEGORY_COUNT || u < 0 || u >= conv_unit_count((conv_cat_t)c)) return "";
+    return U(UNIT_IDS[c][u]);
 }
 
 /* --- persistence (mode + angle only; never the history) --------------- */

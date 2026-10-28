@@ -1,0 +1,7 @@
+{
+  "E_CALC_ERR_DEPTH": "Trop de parenthèses",
+  "E_CALC_ERR_DIV0": "Division par zéro impossible",
+  "E_CALC_ERR_DOMAIN": "Non défini",
+  "E_CALC_ERR_RANGE": "Hors limites",
+  "E_CALC_ERR_SYNTAX": "Erreur"
+}

@@ -264,26 +264,23 @@ void calc_format(double v, char *buf, size_t n, char dec)
 
 /* --- errors ----------------------------------------------------------- */
 
-static const char *const ERRS[][6] = {
-    /* EN, ES, FR, DE, IT, PT — index order matches os_lang_t. */
-    [CALC_ERR_SYNTAX] = {"Error", "Error", "Erreur", "Fehler", "Errore", "Erro"},
-    [CALC_ERR_DIV0]   = {"Cannot divide by zero", "No se puede dividir por cero",
-                         "Division par zéro impossible", "Division durch null nicht möglich",
-                         "Impossibile dividere per zero", "Não é possível dividir por zero"},
-    [CALC_ERR_DOMAIN] = {"Undefined", "No definido", "Non défini",
-                         "Nicht definiert", "Non definito", "Indefinido"},
-    [CALC_ERR_RANGE]  = {"Out of range", "Fuera de rango", "Hors limites",
-                         "Außerhalb des Bereichs", "Fuori intervallo", "Fora do intervalo"},
-    [CALC_ERR_DEPTH]  = {"Too many brackets", "Demasiados paréntesis",
-                         "Trop de parenthèses", "Zu viele Klammern",
-                         "Troppe parentesi", "Demasiados parênteses"},
+#include "os_i18n.h"
+#include "calc_engine_i18n_E.inc"
+
+static const int ERROR_IDS[] = {
+    [CALC_ERR_SYNTAX] = E_CALC_ERR_SYNTAX,
+    [CALC_ERR_DIV0] = E_CALC_ERR_DIV0,
+    [CALC_ERR_DOMAIN] = E_CALC_ERR_DOMAIN,
+    [CALC_ERR_RANGE] = E_CALC_ERR_RANGE,
+    [CALC_ERR_DEPTH] = E_CALC_ERR_DEPTH,
 };
 
 const char *calc_error_text(calc_err_t e, int lang)
 {
     if (e == CALC_OK) return "";
     if (e < 0 || e > CALC_ERR_DEPTH) e = CALC_ERR_SYNTAX;
-    if (lang < 0 || lang > 5) lang = 0;
-    const char *s = ERRS[e][lang];
-    return s ? s : ERRS[e][0];
+    if (lang < 0 || lang >= OS_LANG_COUNT) lang = OS_LANG_EN;
+    const int id = ERROR_IDS[e];
+    const char *s = E_STR[lang][id];
+    return s ? s : E_STR[OS_LANG_EN][id];
 }

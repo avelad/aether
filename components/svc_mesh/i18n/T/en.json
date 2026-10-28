@@ -1,0 +1,19 @@
+{
+  "T_AGE": "%s ago",
+  "T_BEACON_INVITE": "Invitation to channel %s",
+  "T_BEACON_TITLE": "Mesh nearby",
+  "T_COMPASS_E": "E",
+  "T_COMPASS_N": "N",
+  "T_COMPASS_NE": "NE",
+  "T_COMPASS_NW": "NW",
+  "T_COMPASS_S": "S",
+  "T_COMPASS_SE": "SE",
+  "T_COMPASS_SW": "SW",
+  "T_COMPASS_W": "W",
+  "T_EXPIRED": "Expired",
+  "T_EXPIRES_IN": "Expires in %s",
+  "T_NEW_WAYPOINTS": "%d new waypoints",
+  "T_NO_EXPIRY": "No expiry",
+  "T_UNREAD_CONVERSATIONS": "%d unread messages in %d conversations",
+  "T_UNREAD_MESSAGES": "%d unread messages"
+}

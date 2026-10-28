@@ -82,7 +82,10 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
    -o /tmp/aether_fw_release_test
 /tmp/aether_fw_release_test
 
+mkdir -p /tmp/aether-calc-i18n
+python3 tools/gen-i18n.py components/calc_engine/i18n/E E /tmp/aether-calc-i18n/calc_engine_i18n_E.inc
 cc -std=c11 -Wall -Wextra -O1 \
+   -I /tmp/aether-calc-i18n -I components/os_i18n/include \
    -I components/calc_engine/include \
    test/host/test_calc_engine.c components/calc_engine/calc_engine.c \
    -o /tmp/aether_calc_test -lm

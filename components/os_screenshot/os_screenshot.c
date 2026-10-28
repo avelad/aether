@@ -18,21 +18,12 @@
 
 static lv_timer_t *s_timer;
 
-static const char *const OK_TITLE[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Screenshot saved",  [OS_LANG_ES] = "Captura guardada",
-    [OS_LANG_FR] = "Capture enregistrée", [OS_LANG_DE] = "Screenshot gespeichert",
-    [OS_LANG_IT] = "Schermata salvata", [OS_LANG_PT] = "Captura guardada",
-};
-static const char *const ERR_TITLE[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Screenshot failed", [OS_LANG_ES] = "No se pudo capturar",
-    [OS_LANG_FR] = "Échec de la capture", [OS_LANG_DE] = "Screenshot fehlgeschlagen",
-    [OS_LANG_IT] = "Cattura non riuscita", [OS_LANG_PT] = "Falha na captura",
-};
+#include "os_screenshot_i18n_T.inc"
 
-static const char *pick(const char *const t[])
+static const char *T(int id)
 {
-    const char *s = t[os_i18n_lang()];
-    return s ? s : t[OS_LANG_EN];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 
 bool os_screenshot_available(void) { return board_sd_mounted(); }
@@ -124,7 +115,7 @@ static void capture(lv_timer_t *t)
     /* Say so either way. A screenshot that silently did not happen is worse
      * than one that failed loudly — you only find out when you go looking. */
     os_notify_post("gallery", ok ? OS_NOTE_INFO : OS_NOTE_WARN,
-                   ok ? pick(OK_TITLE) : pick(ERR_TITLE), ok ? name : "");
+                   ok ? T(T_OK_TITLE) : T(T_ERR_TITLE), ok ? name : "");
 }
 
 void os_screenshot_request(int delay_seconds)

@@ -1,0 +1,10 @@
+{
+  "T_WHY_AIR": "Airplane mode is on, so every transmitter is off. Turn it off in the control centre, or switch just the radio you need back on — the mode stays set.",
+  "T_WHY_BT_OR_RID": "Needs the Bluetooth radio powered — either Bluetooth itself or the Remote ID receiver does that, and either will do. Switch one on in the control centre.",
+  "T_WHY_COPROC": "The ESP32-C6 still runs LILYGO's factory firmware, so its radios cannot work. Flash Aether's co-processor firmware once with a USB-TTL adapter.",
+  "T_WHY_GPS": "The GNSS receiver is switched off. Turn it on in the control centre, or in Settings > GNSS.",
+  "T_WHY_INTERNET": "Needs a network connection. Connect Ethernet or join Wi-Fi in Settings > Network.",
+  "T_WHY_RID": "The Remote ID receiver is switched off, so nothing is listening for aircraft. Turn it on in the control centre, or in Settings > Background services.",
+  "T_WHY_SD": "Needs a microSD card. Insert one and try again — this app keeps its files there.",
+  "T_WHY_WIFI_OR_RID": "Needs either the Remote ID receiver or Wi-Fi — both list networks, and either will do. Switch one on in the control centre."
+}
