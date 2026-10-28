@@ -41,8 +41,8 @@ simulator run, is never recorded as hardware verification.
   LR2021 backend (Meshtastic, ADS-B, Sub-GHz, the Espectro LR2021 bands); AXP517
   battery reporting and charging are built on both, with PD/PPS negotiation on
   V2; the AIR's onboard NFC, nRF9151 GNSS, infrared, haptics and power key are
-  built. ES8389 (V2) and ES8390 (AIR) audio is not integrated, and the AIR's
-  cellular side is not either.
+  built, as is ES8389 (V2) / ES8390 (AIR) audio. The AIR's cellular side is
+  not integrated.
 - **The largest open debts:** the rest of the power budget and a longer soak
   run on V1; Meshtastic's position broadcast on a stock receiver.
 
@@ -367,15 +367,15 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 | LoRa IRQ servicing | 🟢 | LR2021 DIO11 directly on P4 GPIO 2, rising | Shared with V1, verified there; the AIR's line and latency unverified ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
 | Battery reporting | 🟢 | AXP517 with ADC/NTC protection; 1000 mAh nominal pack | Cached SOC/SOH, current, voltage, power, cycles and pack temperature; capacity/time estimates follow LILYGO; host-tested (HARDWARE §5d) |
 | Charging policy | 🟢 | AXP517 Type-C sink, ADC/NTC protection | 4.2 V / 512 mA, 128 mA precharge, 64 mA termination; NTC protection and the 5 V input path kept. No high-voltage PD/PPS profile is declared for the AIR |
-| Audio codec | 🔴 | ES8390 input/output handles; initialized and left asleep | No ES8390 playback, recording, tone or alarm path |
-| Speaker amplifier | 🔴 | NS4150 controlled by the driver | Follows the audio path |
+| Audio codec | 🟢 | ES8390 input/output handles; asleep until used | Playback, recording, tones and volume through `esp_codec_dev` (HARDWARE §Audio); unverified on hardware |
+| Speaker amplifier | 🟢 | NS4150 controlled by the driver | On while the codec is awake; unverified on hardware |
 | Haptics | 🟢 | AW86224 with the `12k_041230_235` RAM library | Shared vibration path |
 | Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and the Flipper I²C bridge. Host command vectors and simulator gating pass |
 | GNSS | 🟢 | nRF9151 UART with RTS/CTS, power control and AT API | Powered on first use; LILYGO's AT sequence; NMEA taken out of the AT stream (host-tested); hot/warm/cold restart. GPS + QZSS only. The NMEA switch's name and format are read off LILYGO's sources ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
 | Cellular | 🔴 | Same modem and AT API | No cellular service path; LILYGO makes it exclusive with GNSS |
 | Infrared | 🟢 | GPIO TX 28 / RX 29; P4 RMT, 38 kHz / 33 % carrier | AIR-only app: Remotes/Capture/Files, decoded and RAW learn/replay, Flipper codecs and universal libraries; independent NEC/.ir vectors and simulator workflows ([INFRARED](apps/INFRARED.md)) |
 | Power key | 🟢 | GPIO 11, active-low | Shared reader |
-| Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Polling, repeat, lateral panel and synchronized sliders; hidden until an audio backend exists |
+| Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Polling, repeat, lateral panel and synchronized sliders; shown once the codec is up |
 | Front LED | 🟢 | XL9535 IO16, `SetLedEnabled()` | Notification reminder until unlock |
 | External UART selector | 🔴 | P4/C5 selection through XL9535 IO11 | No user-facing selector |
 | ADL161 control signals | 🔴 | TRIG/RESET on XL9535 IO3/IO4, parked low | Peripheral purpose unconfirmed; no Aether feature |
@@ -428,9 +428,9 @@ pending. **Every 🟢 owes a V2 hardware check.**
 | PMIC / battery | 🟢 | AXP517; 1000 mAh internal pack, NTC, external-battery selector | Same cached reporting as the AIR; EX_VBAT selection leaves capacity/time unknown |
 | Charging policy | 🟢 | AXP517 with ADC/NTC protection | Same 4.2 V / 512 mA profile as the AIR; setup failures pause charging and retry |
 | PD/PPS | 🟢 | Sink policy: up to 12 V / 2 A, 512 mA charge | One worker services LILYGO's Sink every 2 ms: fixed/PPS selection, voltage settling, PPS renewal, failure fallback, contract withdrawal at shutdown. Host wire vectors and deadline tests |
-| Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | No Aether playback, recording, tone or alarm path |
-| Speaker amplifier | 🔴 | NS4150 controlled by the driver | Follows the audio path |
-| Volume keys | 🟢 | BOOT 35 (up) / KEY 26 (down) | Polling, repeat, lateral panel and synchronized sliders; hidden until an audio backend exists |
+| Audio codec | 🟢 | ES8389 input/output handles; asleep until used | Playback, recording, tones and volume through `esp_codec_dev` (HARDWARE §Audio); unverified on hardware |
+| Speaker amplifier | 🟢 | NS4150 controlled by the driver | On while the codec is awake; unverified on hardware |
+| Volume keys | 🟢 | BOOT 35 (up) / KEY 26 (down) | Polling, repeat, lateral panel and synchronized sliders; shown once the codec is up |
 | Front LED | 🟢 | XL9535 IO12 | Notification reminder until unlock |
 | USB Ethernet | 🟢 | Onboard RTL8152B, GL852G port 2, AXP517 boost | V2-only ECM backend, DHCP/DNS/SNTP, persistent ETH_DEF, Wi-Fi route priority (HARDWARE §5d) |
 | USB Type-A host / power | 🟢 | GL852G port 4; XL9535 IO10 load gate | High-Speed host lifecycle and independent remembered 5 V control; no MSC/HID driver |
@@ -590,7 +590,7 @@ a release; **owed** on hardware against GitHub, which has no release yet.
 - LR2021 on V2 and the AIR, and the 2.4 GHz path on V1.
 - LoRa IRQ servicing on V2's (GPIO 5) and the AIR's (GPIO 2) direct line; packet loss in bursts and a soak (MESHTASTIC §1.1).
 - AXP517 battery/charging on V2/AIR: pack/cable/full states, current, NTC protection, charge termination and V2's EX_VBAT selector; V2 fixed/PPS contracts with real chargers.
-- ES8389 (V2) and ES8390 (AIR) audio, then the volume keys and lateral panel on hardware.
+- ES8389 (V2) and ES8390 (AIR) audio on hardware: playback at 44.1/48/16 kHz, capture, volume range, start-up pops, AIR speaker polarity; then the volume keys and lateral panel.
 - AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware.
 - V2/AIR front LED polarity, visibility, current and screen-off reminders.
 - V2 USB Ethernet topology, DHCP/DNS/traffic, Wi-Fi route fallback, Type-A power, PD charging and USB shutdown; Type-A MSC/HID and Type-C OTG.

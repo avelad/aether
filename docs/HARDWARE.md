@@ -399,33 +399,48 @@ additionally inverts DAC1's output polarity for its speaker wiring
   switch on the version, with a `static_assert` in `board_subghz.cpp` /
   `board_nfc.cpp` that fails the build if the driver moves them.
 
-### Audio: the ES8389 and ES8390 are not integrated
+### Audio: the ES8389 and ES8390 backend
 
 `board_audio_*()` carries PCM16 stereo at the requested sample rate and
-`board_set_volume()` takes a percentage; the missing piece is an ES8389 (V2) /
-ES8390 (AIR) backend behind that interface. `board_audio_ready()` and the audio operations take their
-unsupported branch on V2/AIR, so Music and the Recorder play and record nothing,
-and the volume keys and panel (BOOT 35 up; KEY 26 on V2, KEY 49 on AIR down) stay
-hidden and inactive.
+`board_set_volume()` takes a percentage. On V2/AIR one backend in `board.cpp`
+serves both codecs through the driver's `esp_codec_dev` handles (the ES8390 is
+driven through the ES8389 codec interface); `board_audio_ready()` is true once
+the driver has created them, which also enables the volume keys and panel
+(BOOT 35 up; KEY 26 on V2, KEY 49 on AIR down). Not yet run on hardware.
 
 | Layer | Responsibility | Codec dependency |
 |---|---|---|
-| [`board.cpp`](../components/board/board.cpp) and LILYGO's driver | Codec modes, I²S clock, PCM transfers, volume, wake/sleep | All concrete ES8311 calls are here; V2/AIR operations return false/zero |
+| [`board.cpp`](../components/board/board.cpp) and LILYGO's driver | Codec modes, I²S clock, PCM transfers, volume, wake/sleep | All concrete ES8311 and `esp_codec_dev` calls are here |
 | [`app_music`](../components/app_music/app_music.c) | WAV/MP3 decoding, mono-to-stereo expansion, PSRAM ring, pause/resume | Board API; track sample rate varies |
 | [`app_recorder`](../components/app_recorder/app_recorder.c) | Capture/playback tasks, WAV files and level envelope | Board API; 16 kHz, PCM16 stereo |
 | [`os_audio`](../components/os_audio/os_audio.c) | Saved volume/ringer policy, 16 kHz tones, notification/alarm arbitration | Board API |
 
-The backend is an adapter, not a rewrite of those apps, but more than a
-capability guard: both codecs use `esp_codec_dev` input/output handles and volume
-percentages, whereas V1 uses direct ES8311/I²S calls and its measured DAC
-register/headroom curve. LILYGO's V2 `Configure()` closes and reopens **both**
-handles at the same rate because they share the clock. The adapter must preserve
-PCM framing, exclusive capture/playback ownership, cached volume, failure
-cleanup, sleep/resume rate restoration, AIR's DAC1 polarity correction and the
-driver's amplifier sequencing. V1's 180 ms playback settling and 300 ms capture
-discard are not measurements for these codecs. Music and the Recorder should then act
-on start failures, and the Recorder's `has_mic` gate should follow backend
-availability rather than codec initialization.
+The backend follows LILYGO's V2 `audio.cpp`:
+
+- **Wake and sleep are the driver's.** `SetEs8389OperatingMode()` /
+  `SetEs8390OperatingMode()` `kActive` opens both handles at the driver's
+  44.1 kHz and turns the NS4150 on; `kSleep` closes both and turns it off.
+  Playback and capture each hold the codec awake, and the last of the two to
+  stop puts it to sleep.
+- **A rate change closes and reopens both handles** at the new rate, as
+  LILYGO's `Configure()` does: they share the codec and the I²S clock, and
+  closing either one disables the codec. With MCLK in use the codec follows the
+  new clock by itself. `esp_codec_dev_open()` writes nothing to register 0x45,
+  so the AIR's DAC1 polarity correction (made once by the driver at init)
+  survives the reopen.
+- **Volume** is `esp_codec_dev_set_out_vol()` with the percentage on its default
+  curve (-50 dB to 0 dB, 0 = mute), as in LILYGO's firmware. A closed handle
+  refuses it, so the value is kept and applied on the next wake. V1's headroom
+  and 24 dB window were measured on V1's speaker and are not used here.
+- **Transfers are whole or nothing.** `esp_codec_dev_write()` / `_read()` return
+  a status, not a count (1 s I²S timeout), so the board returns the full length
+  or 0.
+- **No settle or discard.** V1's 180 ms playback settle and 300 ms capture
+  discard are the ES8311's analogue start-up; nothing is measured for these
+  codecs, and LILYGO's path writes immediately.
+
+Music and the Recorder ignore a failed start; `has_mic` follows codec
+initialization, which on these boards is when the handles exist.
 
 **NS4150 is the speaker power amplifier**
 ([datasheet](https://dl.espressif.com/dl/schematics/NS4150B.pdf)): a class-D
@@ -553,7 +568,7 @@ and charging, and the power key on GPIO 11. The camera uses shared code, but V2'
 camera profile at build time rather than identifying the sensor, so the fitted
 sensor and its rails need verification. The L76K PPS pin is not used.
 
-**Not integrated:** ES8389 playback/recording.
+**Not verified on hardware:** ES8389 playback/recording (backend built, §Audio).
 
 `board_init()` logs a failed `Init()` and carries on — only a missing panel is
 fatal — which is also the policy LILYGO's driver examples follow.
@@ -681,7 +696,7 @@ board's expander bit on the other.
 
 **Power.** The AIR's driver initializes the AXP517 and ES8390 and leaves the
 LR2021 asleep; Aether's battery reader and charging profile are built (§5d), and
-audio is not integrated. Shutdown isolates
+the audio backend wakes the ES8390 only while playing or recording. Shutdown isolates
 GPIOs before cutting peripheral 3V3 on GPIO 12, and restart uses the same 5 s
 timed deep sleep as V2 (§7). The AIR declares no external RTC, no onboard
 Ethernet and no keyboard expansion.

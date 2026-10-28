@@ -24,9 +24,8 @@ sideways. `tools/docs/shoot-apps.sh` takes them all again after a UI change.
 
 **Boards.** V1 is the T-Display-P4 with its ES8311 codec, BQ27220 gauge and an
 SX1262 or LR2021 LoRa radio. **V2 and the AIR have not been officially released
-by LILYGO yet**: Aether builds for both and drives their LoRa radios and PMIC,
-but their audio codecs (ES8389 on V2, ES8390 on the AIR) are not integrated and
-neither has run on hardware.
+by LILYGO yet**: Aether builds for both and drives their LoRa radios, PMIC and
+audio codecs (ES8389 on V2, ES8390 on the AIR), but neither has run on hardware.
 The keyboard accessory fits V1 and V2, not the AIR. Which apps each combination
 of board, radio and accessory carries is the table in the
 [repository README](../../README.md#apps-by-hardware).
@@ -811,7 +810,7 @@ analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
 
 **What it does not do**
 - Scan, VOX, DCS codes (no independently verified vectors), digital dPMR
-  channels; run on V2/AIR (their ES8389/ES8390 audio path is not integrated).
+  channels.
 - Hear or send Meshtastic while open: the LR2021 is lent.
 
 **Needs** an LR2021 and the audio path (`present`). V1.

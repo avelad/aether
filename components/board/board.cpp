@@ -151,14 +151,35 @@ static bool kbd_bring_up(void);
 #endif
 
 /* Last DAC volume written, in ES8311 register units, so playback can re-assert
- * it after a codec re-init. See board_set_volume().
- *
- * Base board only, and the guard is not tidiness: the V2 (ES8389) and AIR
- * (ES8390) audio paths are not written yet, so on that target this is a variable
- * nothing reads -- which the compiler says out loud, and a warning nobody can
- * fix is a warning everybody learns to scroll past. */
+ * it after a codec re-init. See board_set_volume(). */
 #if BOARD_IS_BASE
 static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
+#else
+/* V2's ES8389 and the AIR's ES8390 sit behind esp_codec_dev: one output and one
+ * input handle on a shared codec and I2S bus, opened and closed by the driver's
+ * kActive/kSleep. The ES8390 is driven through the ES8389 codec interface
+ * (LILYGO's driver does exactly that), so the two boards differ only in which
+ * accessor names the handles. Everything below is written once against these. */
+#if BOARD_IS_V2
+namespace codec_cfg = lilygo_device_driver::t_display_p4::device::es8389;
+using CodecMode = Driver::Es8389OperatingMode;
+static bool codec_ready(Driver &d) { return d.IsEs8389Ready(); }
+static bool codec_set_mode(Driver &d, CodecMode m) { return d.SetEs8389OperatingMode(m); }
+static esp_codec_dev_handle_t codec_out(Driver &d) { return d.es8389_output_codec_dev(); }
+static esp_codec_dev_handle_t codec_in(Driver &d) { return d.es8389_input_codec_dev(); }
+#else
+namespace codec_cfg = lilygo_device_driver::t_display_p4_air::device::es8390;
+using CodecMode = Driver::Es8390OperatingMode;
+static bool codec_ready(Driver &d) { return d.IsEs8390Ready(); }
+static bool codec_set_mode(Driver &d, CodecMode m) { return d.SetEs8390OperatingMode(m); }
+static esp_codec_dev_handle_t codec_out(Driver &d) { return d.es8390_output_codec_dev(); }
+static esp_codec_dev_handle_t codec_in(Driver &d) { return d.es8390_input_codec_dev(); }
+#endif
+/* The volume as esp_codec_dev takes it, 0..100 on its default curve (-50 dB to
+ * 0 dB, 0 = mute) -- the mapping LILYGO's own firmware uses on both boards.
+ * V1's 6 dB of headroom and 24 dB window were measured on V1's speaker and are
+ * not carried over. Kept here because the handles only take it while open. */
+static int s_volume_pct = 100;
 #endif
 
 static SemaphoreHandle_t s_imu_lock;   /* see board_read_motion */
@@ -1840,16 +1861,69 @@ extern "C" bool board_audio_ready(void)
 #if BOARD_IS_BASE
     return Driver::GetInstance().chip().es8311 != nullptr;
 #else
-    return false;  /* V2 (ES8389) and AIR (ES8390): not integrated yet (ROADMAP) */
+    auto &d = Driver::GetInstance();
+    return codec_ready(d) && codec_out(d) != nullptr && codec_in(d) != nullptr;
 #endif
 }
 
 /* ---- speaker playback ---- */
 
 /* Whether the DAC path is already powered and settled. See below. */
-#if BOARD_IS_BASE
 static bool s_play_open;
 static uint32_t s_codec_rate;      /* what the codec is actually clocked at */
+
+#if !BOARD_IS_BASE
+/* WAKE THE CODEC AND CLOCK IT AT `rate`, the way LILYGO's V2 Configure() does.
+ *
+ * kActive opens both handles at the driver's default rate and turns the NS4150
+ * on. A different rate means closing and reopening BOTH handles: they share
+ * the codec and the I2S clock, and esp_codec_dev_close() on either one disables
+ * the whole codec. With MCLK in use the ES8389 follows the new clock by
+ * itself, and its open writes nothing to register 0x45, so the AIR's DAC1
+ * polarity fix made by the driver survives the reopen. */
+static bool codec_activate(Driver &d, uint32_t rate)
+{
+    if (!codec_ready(d) || codec_out(d) == nullptr || codec_in(d) == nullptr) return false;
+    if (s_codec_rate == 0) {
+        if (!codec_set_mode(d, CodecMode::kActive)) return false;
+        s_codec_rate = codec_cfg::kSampleRate;
+    }
+    if (s_codec_rate != rate) {
+        esp_codec_dev_sample_info_t fs = {
+            .bits_per_sample = codec_cfg::kBitsPerSample,
+            .channel = codec_cfg::kChannel,
+            .channel_mask = (uint16_t)(ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) |
+                                       ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1)),
+            .sample_rate = rate,
+            .mclk_multiple = codec_cfg::kMclkMultiple,
+        };
+        bool ok = esp_codec_dev_close(codec_out(d)) == ESP_CODEC_DEV_OK;
+        ok &= esp_codec_dev_close(codec_in(d)) == ESP_CODEC_DEV_OK;
+        ok = ok && esp_codec_dev_open(codec_out(d), &fs) == ESP_CODEC_DEV_OK;
+        ok = ok && esp_codec_dev_open(codec_in(d), &fs) == ESP_CODEC_DEV_OK;
+        if (!ok) {
+            ESP_LOGW(TAG, "codec would not retune to %u Hz", (unsigned)rate);
+            codec_set_mode(d, CodecMode::kSleep);
+            s_codec_rate = 0;
+            return false;
+        }
+        s_codec_rate = rate;
+        ESP_LOGI(TAG, "codec at %u Hz", (unsigned)rate);
+    }
+    /* An open restores the handle's own last volume; ours may be newer. */
+    esp_codec_dev_set_out_vol(codec_out(d), s_volume_pct);
+    return true;
+}
+
+/* Both handles closed and the amplifier off. kSleep is the one call that does
+ * all three, and the next activate starts from the driver's default rate. */
+static void codec_sleep(Driver &d)
+{
+    codec_set_mode(d, CodecMode::kSleep);
+    s_codec_rate = 0;
+}
+
+static bool s_rec_open;   /* capture running; play_stop must not sleep under it */
 #endif
 
 extern "C" bool board_audio_play_start(uint32_t sample_rate)
@@ -1963,8 +2037,12 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     s_play_open = true;
     return true;
 #else
-    (void)sample_rate;
-    return false;
+    /* No settle and no mute window here: V1's 180 ms is the ES8311's VMID,
+     * and LILYGO's ES8389 path writes straight after Configure(). Nothing has
+     * been measured on these codecs to say otherwise. */
+    if (!codec_activate(Driver::GetInstance(), sample_rate)) return false;
+    s_play_open = true;
+    return true;
 #endif
 }
 
@@ -1983,11 +2061,7 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
  * have to be broken for it. */
 extern "C" bool board_audio_play_open(void)
 {
-#if BOARD_IS_BASE
     return s_play_open;
-#else
-    return false;
-#endif
 }
 
 extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
@@ -2022,16 +2096,20 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
 
     return done;
 #else
-    (void)pcm; (void)bytes;
-    return 0;
+    /* esp_codec_dev_write() is all or nothing: the I2S write runs with a
+     * 1 s timeout and a short write comes back as an error, not a count.
+     * The buffer is only written to by a software volume stage, which a codec
+     * with its own set_vol (the ES8389's) never gets -- hence the cast. */
+    auto &d = Driver::GetInstance();
+    if (codec_out(d) == nullptr || pcm == nullptr) return 0;
+    return esp_codec_dev_write(codec_out(d), const_cast<void *>(pcm), (int)bytes) ==
+           ESP_CODEC_DEV_OK ? bytes : 0;
 #endif
 }
 
 extern "C" void board_audio_play_stop(void)
 {
-#if BOARD_IS_BASE
     s_play_open = false;
-#endif
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (d.chip().es8311) d.chip().es8311->SetI2sChannelEnable(false);
@@ -2044,6 +2122,8 @@ extern "C" void board_audio_play_stop(void)
      * closes the ADC, the DAC and the bias — and nothing here had ever asked
      * for it. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
+#else
+    if (!s_rec_open) codec_sleep(Driver::GetInstance());
 #endif
 }
 
@@ -2086,8 +2166,12 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
     }
     return true;
 #else
-    (void)sample_rate;
-    return false;
+    /* Same codec, same rate rule as playback: both handles run at one rate.
+     * V1's 300 ms discard is the ES8311's front end settling; the ES8389's
+     * has not been measured, so nothing is dropped here. */
+    if (!codec_activate(Driver::GetInstance(), sample_rate)) return false;
+    s_rec_open = true;
+    return true;
 #endif
 }
 
@@ -2098,8 +2182,9 @@ extern "C" size_t board_audio_rec_read(void *pcm, size_t bytes)
     if (!d.chip().es8311 || pcm == nullptr) return 0;
     return d.chip().es8311->ReadI2s(pcm, bytes);
 #else
-    (void)pcm; (void)bytes;
-    return 0;
+    auto &d = Driver::GetInstance();
+    if (!s_rec_open || codec_in(d) == nullptr || pcm == nullptr) return 0;
+    return esp_codec_dev_read(codec_in(d), pcm, (int)bytes) == ESP_CODEC_DEV_OK ? bytes : 0;
 #endif
 }
 
@@ -2117,6 +2202,9 @@ extern "C" void board_audio_rec_stop(void)
      * closes the ADC, the DAC and the bias — and nothing here had ever asked
      * for it. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
+#else
+    s_rec_open = false;
+    if (!s_play_open) codec_sleep(Driver::GetInstance());
 #endif
 }
 
@@ -2168,8 +2256,17 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
     d.chip().es8311->SetDacVolume(reg);
     return ESP_OK;
 #else
-    (void)percent;
-    return ESP_ERR_NOT_SUPPORTED;
+    if (percent > 100) percent = 100;
+    auto &d = Driver::GetInstance();
+    if (!codec_ready(d) || codec_out(d) == nullptr) return ESP_ERR_INVALID_STATE;
+    s_volume_pct = percent;
+    /* Asleep, the handle is closed and refuses it; codec_activate() applies
+     * s_volume_pct on the next open, as LILYGO's firmware does. */
+    if (s_codec_rate != 0 &&
+        esp_codec_dev_set_out_vol(codec_out(d), s_volume_pct) != ESP_CODEC_DEV_OK) {
+        return ESP_FAIL;
+    }
+    return ESP_OK;
 #endif
 }
 

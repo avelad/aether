@@ -788,8 +788,7 @@ ring shows the sender, full message, **Silence** and **Confirm receipt**, with
 wrapped prose and two panes sideways. The active page lasts at most 60 seconds;
 further pages wait without replacing it. Priority is alarm, critical mesh alert,
 page, timer. Sound follows the `os_ring` alarm policy (including Silent), and
-vibration follows the master haptic policy. V2/AIR's ES8389 audio path is not
-integrated, so they ring silently.
+vibration follows the master haptic policy.
 
 **Silence is not confirmation.** Opening the shade or chat, marking messages
 read, unlocking, timeout and duplicate reception never generate a human receipt.

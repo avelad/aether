@@ -125,8 +125,8 @@ measured.
 ## 8. The gate
 
 Hidden unless the LR2021 and the audio path are present (`.present`, like Espectro):
-V1 with an LR2021. V2 (ES8389) and the AIR (ES8390) carry codecs whose audio path
-Aether does not drive yet.
+V1 with an LR2021, V2 (ES8389) and the AIR (ES8390); V2/AIR are unverified on
+hardware.
 
 ## 9. Code
 

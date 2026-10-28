@@ -93,15 +93,12 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 | [Sub-GHz](docs/apps/README.md#sub-ghz) | — | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
 | [Espectro](docs/apps/README.md#espectro) | — | ✅ | ✅ | ✅ | ● | ● | ● |
 | [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
-| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | — ¹ | — ¹ | — ¹ |
+| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | ● | ● | ● |
 | [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
-| Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | — ¹ | — ¹ | — ¹ |
+| Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
 
 ✅ verified on V1 hardware · ● built, untested (board not yet released) ·
 — not available
-
-¹ The audio codecs of V2 (ES8389) and AIR (ES8390) are not integrated yet: the
-apps open, but play and record nothing, and the Walkie Talkie stays hidden.
 
 The launcher shows only what the hardware in front of it can run: an app that
 needs the keyboard accessory appears when the accessory is plugged in, and the

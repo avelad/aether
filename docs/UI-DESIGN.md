@@ -866,7 +866,7 @@ translations.
 
 Checked with `--test-volume` on V2/AMOLED and AIR/TFT in portrait and landscape,
 plus unavailable-audio and V1 cases, raw key timing vectors and real simulator
-captures. Hardware key response and ES8389/ES8390 playback remain unverified.
+captures. Hardware key response and ES8389/ES8390 playback are unverified on hardware.
 
 ## 26. Timer
 
