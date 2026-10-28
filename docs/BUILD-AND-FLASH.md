@@ -220,7 +220,10 @@ dist/
 application image under a name that says which board or chip and which commit.
 The manifest's per-build `ota` field (`path`, `filename`, `sd`) points at them.
 
-`dist/` is generated and gitignored.
+`dist/` is generated and gitignored. A GitHub release carries the same images
+under their version numbers, `dist/` as a zip and the Updates app's manifest
+([RELEASES.md](RELEASES.md)); `node tools/buildsys/release-assets.mjs` builds
+that set from `dist/`.
 
 `manifest.json` is built **from each build's own `flasher_args.json`** — offsets,
 flash mode/size/freq, chip, and whether the stub is usable all come from there,

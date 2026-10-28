@@ -150,6 +150,9 @@ static void semver(void)
     CHECK(!fw_semver_parse("v1.0.0", NULL));
     CHECK(!fw_semver_parse("1.0", NULL));
     CHECK(!fw_semver_parse("1.0.0-dirty", NULL));
+    /* A development build (cmake/aether_version.cmake) is not a release. */
+    CHECK(!fw_semver_parse("1.0.0+g1a2b3c4d", NULL));
+    CHECK(!fw_semver_parse("1.0.0+g1a2b3c4d.0f9e8d@ota_0", NULL));
     CHECK(!fw_semver_parse("1..0", NULL));
     CHECK(!fw_semver_parse("", NULL));
     CHECK(!fw_semver_parse(NULL, NULL));

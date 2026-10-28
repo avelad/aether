@@ -1,0 +1,115 @@
+# Releases, by release-please (docs/RELEASES.md).
+#
+# Every push to main updates one release pull request that bumps
+# version.txt (the system, "aether") and coproc/firmware/version.txt (the
+# co-processor, "coproc") from the Conventional Commit titles since the last
+# release, and writes their changelogs. Merging that pull request tags and
+# creates the GitHub release(s); the jobs below then build every image as a
+# release (bare version numbers) and attach them.
+#
+# A system release and a co-processor release made by the same merge carry the
+# same files: every system image carries the co-processor, so both are built
+# from the one commit whatever moved.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Rebuild and re-attach the assets of this existing release tag
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.rp.outputs.releases_created }}
+      sha: ${{ steps.rp.outputs.sha || steps.rp.outputs['coproc/firmware--sha'] }}
+      tags: ${{ steps.tags.outputs.tags }}
+    steps:
+      # RELEASE_PLEASE_TOKEN (a fine-grained token with contents and pull
+      # requests write) is optional: with the default token the release pull
+      # request does not trigger the CI workflow.
+      - id: rp
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - id: tags
+        if: steps.rp.outputs.releases_created == 'true'
+        env:
+          AETHER: ${{ steps.rp.outputs.tag_name }}
+          COPROC: ${{ steps.rp.outputs['coproc/firmware--tag_name'] }}
+        run: echo "tags=$(echo $AETHER $COPROC | xargs)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: release-please
+    if: always() && (needs.release-please.outputs.created == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || needs.release-please.outputs.sha }}
+          submodules: recursive
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build every image as a release
+        shell: bash
+        env:
+          AETHER_RELEASE: "1"
+        run: |
+          set -o pipefail
+          node tools/buildsys/build-all.mjs 2>&1 | tee build.log
+      - name: No compiler warnings
+        run: node tools/ci/check-warnings.mjs build.log
+      # update.txt names one release to download from; the system's when this
+      # merge made one, since it is the first of the tags.
+      - name: Release files
+        shell: bash
+        env:
+          TAGS: ${{ github.event.inputs.tag || needs.release-please.outputs.tags }}
+        run: node tools/buildsys/release-assets.mjs --out release --tag "${TAGS%% *}"
+      - name: The manifest describes the files beside it
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -O1 -I components/fw_image/include \
+             test/host/test_fw_release.c components/fw_image/fw_release.c -o fw_release_test
+          AETHER_RELEASE_DIR=release ./fw_release_test
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release
+          path: release/
+          retention-days: 7
+
+  publish:
+    needs: [release-please, build]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: release
+          path: release
+      - name: Attach to the release(s)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAGS: ${{ github.event.inputs.tag || needs.release-please.outputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            gh release upload "$tag" release/* --clobber --repo "$GITHUB_REPOSITORY"
+          done

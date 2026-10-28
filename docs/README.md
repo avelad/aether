@@ -25,6 +25,7 @@ history or dates its tests: what changed and when is in the git log.
 
 - [Hardware](HARDWARE.md) — the boards as measured, the LILYGO driver as used, open measurements.
 - [Build and flash](BUILD-AND-FLASH.md) — `npm run build`, the web flasher, and this documentation site.
+- [Releases, versions and CI](RELEASES.md) — release-please, the two version numbers, the pull-request checks and the assets every release carries.
 - [Simulator](../sim/README.md) — the UI on SDL: what it proves, what it cannot, every command.
 
 ## Building apps and screens
@@ -56,7 +57,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [Walkie Talkie](apps/WALKIE.md) — PMR446 voice on the LR2021.
 - [Infrared](apps/INFRARED.md) — the AIR's IR transmitter and receiver, with Flipper's codecs.
 - [Network](apps/NETWORK.md) — IPv4 tools, DNS/mDNS/NetBIOS names, SSDP devices, and simulator tests.
-- [Updates](apps/UPDATES.md) — firmware for both chips from the microSD, and rollback.
+- [Updates](apps/UPDATES.md) — firmware for both chips from the microSD or the Internet, and rollback.
 
 ## Elsewhere in the repository
 

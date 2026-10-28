@@ -74,6 +74,13 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_fw_image.c components/fw_image/fw_image.c \
    -o /tmp/aether_fw_image_test
 /tmp/aether_fw_image_test
+# The release manifest the Updates app downloads (update.txt). With
+# AETHER_RELEASE_DIR set it also checks a publisher's real output.
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/fw_image/include \
+   test/host/test_fw_release.c components/fw_image/fw_release.c \
+   -o /tmp/aether_fw_release_test
+/tmp/aether_fw_release_test
 
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/calc_engine/include \

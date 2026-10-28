@@ -48,8 +48,9 @@ The pieces:
 - `main.c` — the loop: mode negotiation, PING, the OTA.
 
 `VERSION` answers `<version>@<partition>`. The version is
-`firmware/version.txt` (`MAJOR.MINOR.PATCH`), bumped in the commit that changes
-the co-processor; the slot says whether an update took — and, after one,
+`firmware/version.txt` (`MAJOR.MINOR.PATCH`), set by release-please when a
+release changes the co-processor, with `+g<commit>` on a development build
+([RELEASES.md](../docs/RELEASES.md)); the slot says whether an update took — and, after one,
 whether the co-processor kept the new image or its bootloader rolled it back.
 
 ## Updates
@@ -61,8 +62,9 @@ co-processor.
 
 To install a co-processor image by hand, use the **Updates** app: copy the image
 into `/update` on the card, under any name — it is recognised by its own header,
-not its name — and install it. `npm run build` leaves it in `dist/sd/` as
-`aether-coproc-<chip>-<git>.bin`, and the web flasher offers the same file. A
+not its name — and install it. Every GitHub release carries it as `aether-coproc-<chip>-X.Y.Z.bin`;
+`npm run build` leaves it in `dist/sd/` as `aether-coproc-<chip>-<git>.bin`, and
+the web flasher offers the same file. A
 co-processor installed by hand is **pinned**: the boot sync would otherwise undo
 it on the next boot. The pin holds until a system image is installed without
 "keep the current co-processor".

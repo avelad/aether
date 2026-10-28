@@ -1,0 +1,126 @@
+# Releases, versions and CI
+
+How a change becomes a version, how a version becomes a GitHub release with
+its images attached, and how a device finds it. The workflows are
+`.github/workflows/ci.yml` and `.github/workflows/release.yml`; the versioning
+is [release-please](https://github.com/googleapis/release-please).
+
+## 1. Two versions
+
+| Component | Tag | Version file | What moves it |
+|---|---|---|---|
+| **aether** — the system (P4) | `aether-vX.Y.Z` | `version.txt` | any commit outside `coproc/firmware/` |
+| **coproc** — the co-processor (C6/C5) | `coproc-vX.Y.Z` | `coproc/firmware/version.txt` | any commit under `coproc/firmware/` |
+
+Both are `MAJOR.MINOR.PATCH` and both are written **only by release-please**,
+from the Conventional Commit subjects since the last release: `fix` → patch,
+`feat` → minor, `!` or a `BREAKING CHANGE:` footer → major. `docs`, `test`,
+`refactor`, `build`, `ci` and `chore` release nothing on their own and stay out
+of the changelogs (`release-please-config.json`). A commit that touches both
+trees moves both versions.
+
+`rid_link` and `odid` are compiled into the co-processor but live in
+`components/`, where release-please counts them as the system's. A pull request
+that changes their sources must also change something under `coproc/firmware/`
+— the co-processor side of the change — or the co-processor would ship new code
+under its old number and the P4 would never push it (COPROCESSOR §4.2). CI
+enforces it (`tools/ci/check-coproc-paths.mjs`).
+
+### 1.1 What an image says it is
+
+`cmake/aether_version.cmake` sets `PROJECT_VER`, which ESP-IDF writes into
+`esp_app_desc_t.version`:
+
+| Build | Version | Who builds it |
+|---|---|---|
+| Release | `1.2.0` | the release workflow, with `AETHER_RELEASE=1` |
+| Development | `1.2.0+g1a2b3c4d`, or `1.2.0+g1a2b3c4d.5e6f70` with uncommitted changes | everyone else: `npm run build`, `idf.py`, CI on pull requests |
+
+The `+g…` part is the last commit that touched the image's inputs — the whole
+tree for the system; `coproc/firmware`, `rid_link` and `odid` for the
+co-processor — and the `.…` part a hash of the uncommitted changes to them.
+That is what tells two development co-processors apart between releases: the
+boot sync compares release numbers as numbers and development builds as whole
+strings ([UPDATES §1](apps/UPDATES.md)), so a P4-only change does not push an
+unchanged co-processor again, and a co-processor change does. `idf.py` reads it
+at configure time: after a commit, an incremental build keeps the old string
+until it reconfigures; `npm run build` always does.
+
+## 2. The flow
+
+1. **Pull request.** Squash-merged, so **its title is the commit** release-please
+   reads; CI checks it is a Conventional Commit (`type(scope): summary`, lower
+   case, no final period — AGENTS.md).
+2. **CI** (`ci.yml`) on every pull request and every push to `main`:
+
+   | Job | Runs on | What |
+   |---|---|---|
+   | `title` | ubuntu | the pull request title |
+   | `coproc-paths` | ubuntu | §1, the shared co-processor components |
+   | `firmware` (v1, v2, air) | `espressif/idf:v5.5.5` | a clean `build-all.mjs --only <board>`, which builds the co-processor it carries; **any compiler warning fails** (`tools/ci/check-warnings.mjs`); `dist/` as an artifact |
+   | `host` | macOS | `test/host/run.sh`, the flasher's transfer tests, the simulator's `--smoke` and `--audit-fonts`, the documentation site with `--strict` |
+
+3. **Release pull request.** Every push to `main` makes release-please open or
+   update one pull request, *chore: release main*, that bumps the version files
+   and writes `CHANGELOG.md` and `coproc/firmware/CHANGELOG.md`. Nothing is
+   released until it is merged.
+4. **Release.** Merging it tags `aether-v…` and/or `coproc-v…` and creates the
+   GitHub release(s). The same workflow run then builds **all five images** with
+   `AETHER_RELEASE=1` from that commit, refuses any image whose version is not the
+   bare number of its `version.txt` (`tools/buildsys/release-assets.mjs`), checks
+   the manifest against the files (`test/host/test_fw_release.c`) and attaches:
+
+   | Asset | What it is |
+   |---|---|
+   | `aether-<v1\|v2\|air>-X.Y.Z.bin` | a system image: the combined update, for the card or the Updates app |
+   | `aether-coproc-<c6\|c5>-X.Y.Z.bin` | a co-processor image, for the card |
+   | `aether-flash-X.Y.Z.zip` | `dist/` whole, with `manifest.json`: every part at its offset, for a full flash |
+   | `update.txt` | the manifest the Updates app reads (§3) |
+   | `update.json` | the same, for people and tools |
+   | `SHA256SUMS` | of all the above |
+
+   A merge that releases both components attaches the same files to both
+   releases: every system image carries the co-processor, so both are built
+   from the one commit whatever moved. A release whose co-processor changed and
+   whose system did not still ships new system images — the same system number
+   around the new co-processor.
+
+The images are attached some minutes after the release appears (the build);
+until then a device asking for the newest manifest gets a 404 and says the
+server could not be reached.
+
+`workflow_dispatch` with a `tag` rebuilds and re-attaches the assets of an
+existing release.
+
+### 2.1 Setting up the repository
+
+- **Settings › General › Pull Requests:** allow squash merging only, with the
+  pull request title as the commit message.
+- **Settings › Actions › General:** *Read and write permissions*, and *Allow
+  GitHub Actions to create and approve pull requests* (release-please opens one).
+- **Branch protection on `main`:** require the CI checks.
+- **Optional secret `RELEASE_PLEASE_TOKEN`:** a fine-grained token with contents
+  and pull-requests write. With the default token the release pull request does
+  not trigger CI (GitHub does not let a workflow's token start another workflow).
+
+### 2.2 The first release
+
+`release-please-config.json` starts at `bootstrap-sha`, the commit before the
+one that introduced it, and `.release-please-manifest.json` holds `1.0.0` for
+both. The commit that introduced them carries `Release-As: 1.0.0`, so the first
+release pull request proposes **1.0.0** for both components rather than a bump
+from it.
+
+## 3. The Updates app reads update.txt
+
+`OS_UPDATE_RELEASES "/latest/download/update.txt"` — GitHub redirects it to the
+`update.txt` of the most recent release. The format is in
+`components/fw_image/include/fw_release.h`: `key=value` lines, per board (`v1`,
+`v2`, `air`) and per co-processor chip (`c6`, `c5`) a file, version, size and
+SHA-256, and the `tag` to download from, so the download comes from the release
+the manifest described even if a newer one appears meanwhile. Plain lines
+rather than JSON, so the device needs no JSON parser; unknown keys are skipped,
+and a change an older device cannot read raises `format`, which it reports
+instead of guessing. How the app uses it is [UPDATES §7](apps/UPDATES.md).
+
+The repository is `avelad/aether` (`OS_UPDATE_RELEASES` in `os_update.h`).

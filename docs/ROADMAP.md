@@ -55,7 +55,7 @@ simulator run, is never recorded as hardware verification.
 | **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.71 MB · 22 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. A second V1 (HI8561 TFT + LR2021) runs Aether, and its LR2021 talks to a stock T-Deck on 868 MHz both ways ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)). The QMI8658 + QMC6309 IMU variant is unchecked |
 | **T-Display-P4 V2** (`t_display_p4_v2`), not yet officially released | ✅ | ⛔ no board | 5.96 MB · 19 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
 | **T-Display-P4 AIR** (`t_display_p4_air`), not yet officially released | ✅ | ⛔ no board | 6.39 MB · 13 % free | C5, HI8561 TFT or RM69A10 AMOLED, LR2021, AXP517, ES8390, BHI260AP + QMC6309, onboard NFC and nRF9151. NFC without a keyboard gate; Sub-GHz, Espectro and ADS-B on the LR2021. See Phase 8 |
-| **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version in `coproc/firmware/version.txt`; pushed by the P4 at boot when its version differs |
+| **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version in `coproc/firmware/version.txt`, set by release-please ([RELEASES.md](RELEASES.md)); pushed by the P4 at boot when its version differs |
 | **Co-processor ESP32-C5** (`coproc_c5`) | ✅ | ⛔ no board | 1.03 MB · slot 1.875 MB | Same tree, dual-band channel plan |
 
 Toolchain: **ESP-IDF 5.5.5**, **LVGL 9.6** (no deprecated API in use), LILYGO
@@ -80,7 +80,7 @@ LILYGO released together for the AIR's LR2021).
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD and the LR2021 path to verify; audio and Type-C OTG to integrate |
 | [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
-| [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the internet |
+| [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the Internet on hardware |
 
 ---
 
@@ -542,15 +542,19 @@ sensitivity (the detector fires 600–1,250 times a second on noise).
 
 The Updates app installs the system, the co-processor, or both from `/update` on
 the microSD, identifying each file by its header (`fw_image`) rather than its
-name. The system image goes to the inactive OTA slot with rollback enabled; the
-next boot confirms it and pushes the carried co-processor image.
+name, or downloads the newest GitHub release's system image to the card and
+installs it the same way. The system image goes to the inactive OTA slot with
+rollback enabled; the next boot confirms it and pushes the carried
+co-processor image. Versions, releases and their assets: [RELEASES.md](RELEASES.md).
 
 **On V1** (UPDATES §8): every path from the card — system plus co-processor,
 co-processor only (pinned, surviving a reboot), system without the switch
 (unpins; the boot sync pushes the carried co-processor), an older image, a
 corrupt copy refused before any erase, another board's image not offered, and a
 forced rollback. **Owed:** V2 and the AIR. A board gets the rollback-capable
-bootloader with a full USB flash. Update from the internet is not built.
+bootloader with a full USB flash. **From the Internet** (UPDATES §7): check,
+download, SHA-256 and confirmation run in the simulator against a local copy of
+a release; **owed** on hardware against GitHub, which has no release yet.
 
 ---
 

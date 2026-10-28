@@ -119,16 +119,16 @@ int64_t fw_image_build_stamp(const char *date, const char *time);
 
 /* THE CO-PROCESSOR'S VERSION IS A NUMBER, and the P4 decides by it. Its
  * esp_app_desc_t.version comes from coproc/firmware/version.txt, "MAJOR.MINOR.
- * PATCH", bumped by hand in the commit that changes the co-processor (fix ->
- * patch, feat -> minor, breaking -> major). Two builds of the same number are
- * the same co-processor as far as an update is concerned: a new P4 image that
- * carries the version the chip already runs does not push it again.
+ * PATCH", moved by release-please when a release changes the co-processor (fix
+ * -> patch, feat -> minor, breaking -> major). Two releases of the same number
+ * are the same co-processor as far as an update is concerned: a new P4 image
+ * that carries the version the chip already runs does not push it again.
  *
  * Strict: exactly three decimal fields, nothing before or after -- except an
- * "@slot" suffix, which is how the chip reports where it runs from. A git
- * describe ("5990546-dirty", "v0.3-12-gabc") is not a version and does not
- * parse: that is the co-processor from before numbering, and the caller falls
- * back to the image hash for it. */
+ * "@slot" suffix, which is how the chip reports where it runs from. A
+ * development build ("1.0.0+g1a2b3c4d", cmake/aether_version.cmake) does not
+ * parse, and neither does a git describe ("5990546-dirty", the co-processor
+ * from before numbering): the caller compares those some other way. */
 typedef struct {
     uint32_t major, minor, patch;
 } fw_semver_t;

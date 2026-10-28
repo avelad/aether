@@ -137,10 +137,14 @@ The P4 carries the co-processor image inside its own and compares its
 **version** with the running one at every boot; when they differ it quiesces
 the radios (`MODE_QUIET`) and pushes the image under the `os_busy` curtain.
 The version is a number, `MAJOR.MINOR.PATCH` in `coproc/firmware/version.txt`,
-bumped by hand in the commit that changes the co-processor (`fix` → patch,
-`feat` → minor, a breaking change → major). Two builds with the same number
-are the same co-processor, so flashing a P4 whose co-processor tree did not
-change pushes nothing (an image hash would differ on every rebuild).
+moved by release-please when a release includes a change to the co-processor
+(`fix` → patch, `feat` → minor, a breaking change → major;
+[RELEASES.md](RELEASES.md)). Two releases with the same number are the same
+co-processor, so a release whose co-processor did not change pushes nothing
+(an image hash would differ on every rebuild). Development builds carry
+`X.Y.Z+g<commit>`, the last commit that touched the co-processor's inputs, and
+two of those are compared as whole strings; a release against a development
+build is compared by image hash.
 Direction does not matter: an older P4 pushes back the co-processor it
 carries, since that is the one it speaks to. A chip that reports a
 `git describe` rather than a version is compared by image hash

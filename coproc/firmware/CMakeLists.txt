@@ -12,4 +12,9 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/components")
 
 cmake_minimum_required(VERSION 3.16)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# Its own version.txt; a development build names the last commit that touched
+# what is compiled into it, the shared components included.
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/aether_version.cmake")
+aether_version("${CMAKE_CURRENT_LIST_DIR}/version.txt"
+               coproc/firmware components/rid_link components/odid)
 project(aether_coproc)

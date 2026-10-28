@@ -1,12 +1,14 @@
 # Updates — firmware for both chips, from the card
 
 The Updates app installs the system (the P4's image) and the co-processor's
-(C6/C5) from files on the microSD. Status lives in [ROADMAP.md](../ROADMAP.md);
+(C6/C5) from files on the microSD, or downloads the newest release's system
+image from GitHub and installs it the same way. Status lives in [ROADMAP.md](../ROADMAP.md);
 this is how it is built, and why.
 
-The code: `components/fw_image` (what a file is, pure C, host-tested),
-`components/os_update` (the service: scan, verify, write, the boot sync, the
-curtain) and `components/app_updates` (the screen).
+The code: `components/fw_image` (what a file is, and what a release offers —
+pure C, host-tested), `components/os_update` (the service: scan, verify, write,
+the boot sync, the curtain; `os_update_net.c` the Internet half) and
+`components/app_updates` (the screen).
 
 ## 1. Two kinds of file, three ways to install
 
@@ -21,11 +23,17 @@ no container format:
 | **System only** | the same file, *Keep the current co-processor* on | The co-processor is **pinned**: the boot sync leaves it alone |
 | **Co-processor only** | a C6/C5 image | Pushed over the link, then pinned, or the next boot's sync would undo it |
 
-The boot sync compares the co-processor's **version** (`coproc/firmware/version.txt`,
-`MAJOR.MINOR.PATCH`) with the carried one, not its image hash: a system rebuilt
-from an unchanged co-processor tree carries the same number and pushes nothing
-([COPROCESSOR.md §4.2](../COPROCESSOR.md)). The same numbers let the list call a
-co-processor file on the card newer, older or the same as the one running.
+The boot sync compares the co-processor's **version** with the carried one, not
+its image hash. A release carries the bare number of `coproc/firmware/version.txt`
+(`MAJOR.MINOR.PATCH`, moved by release-please only when the co-processor
+changed), so a release around an unchanged co-processor pushes nothing. A
+development build carries `X.Y.Z+g<commit>` — the last commit that touched the
+co-processor's inputs ([RELEASES §1.1](../RELEASES.md)) — and two of those are
+compared as whole strings: the same source pushes nothing, a changed one is
+pushed. A release against a development build is compared by image hash, which
+differs ([COPROCESSOR.md §4.2](../COPROCESSOR.md)). The same numbers let the
+list call a co-processor file on the card newer, older or the same as the one
+running.
 
 The pin (`update/cp_pin` in NVS) holds until a system is installed without the
 switch. There is no separate "system without its co-processor" build: it would
@@ -92,8 +100,10 @@ says only "not compatible with this device"**; which board it was for is not
 the person's problem. A P4 image without the descriptor is not installable:
 nothing can say which board it is for.
 
-Older versions are allowed, always, with a warning in the confirmation. "Newer"
-and "older" come from the build date: git hashes have no order.
+Older versions are allowed, always, with a warning in the confirmation. Between
+two releases "newer" and "older" come from their numbers; anything else — a
+development build, or one system release rebuilt around a newer co-processor —
+is ordered by build date.
 
 ## 3. Writing the system
 
@@ -136,18 +146,49 @@ sync actually writes; it says "2 of 2" when a combined install led there.
 
 ## 6. Getting the files
 
-`npm run build` leaves the card copies in `dist/sd/`:
-`aether-<board>-<git>.bin` (system + co-processor) and
-`aether-coproc-<chip>-<git>.bin` (co-processor only), and the manifest's `ota`
-field names them. The web flasher offers both as downloads on each board's card.
-Copy them to `/update` on the card; the root is searched too.
+Every GitHub release carries the images under their version
+([RELEASES §2](../RELEASES.md)): `aether-<board>-X.Y.Z.bin` (system +
+co-processor) and `aether-coproc-<chip>-X.Y.Z.bin` (co-processor only).
+`npm run build` leaves local builds in `dist/sd/` as `aether-<board>-<git>.bin`
+and `aether-coproc-<chip>-<git>.bin`, and the manifest's `ota` field names them;
+the web flasher offers both as downloads on each board's card. Copy them to
+`/update` on the card; the root is searched too.
 
-## 7. Not built: the Internet
+## 7. From the Internet
 
-The source row shows *Internet — coming soon*. Nothing below the scan
-cares where a file came from: a download into the card (or a stream into the
-slot) followed by the same verification and write is the whole of it. The link
-measures ~700 KB/s down, so a system image is seconds of transfer.
+The source switch at the top chooses **microSD** or **Internet**. The first
+time Internet is chosen the app asks GitHub for the newest release's manifest,
+`update.txt` (`fw_release.h`, [RELEASES §3](../RELEASES.md)), and shows that
+release's system image for this board: its version, its size and the
+co-processor it carries, with *newer* when it is. *Check again* asks once more.
+
+- **Only the system image is offered.** It carries its co-processor, and a
+  release that changed only the co-processor still rebuilt every system image
+  around it, so the system is the combined update in every case. "Newer" means
+  a higher number, or the same number around a newer co-processor; a running
+  development build has no number to compare and is offered the release
+  without the label.
+- **Up to date** when the release is the same or older than what runs.
+- **Download and install** writes the file to `/update/<file>` through a
+  `.part` name, hashing it as it arrives; it is renamed into place only when its
+  size and SHA-256 equal the manifest's. Then it is a file on the card like any
+  other: the same header checks, the confirmation opens by itself, and the
+  install is §3's. The copy stays, so a failed install can be retried offline.
+- The download needs the card. Without one, or without room, it says so.
+- No network: *Connect to the Internet to check for updates.* A server that
+  cannot be reached, a manifest that cannot be read (a newer `format`), or a
+  release with nothing for this board each say so in one sentence.
+
+Both run on their own task, not os_update's worker: neither touches the flash
+or the co-processor link, so neither holds an install back. TLS uses the
+certificate bundle, as every other download here; GitHub answers both URLs
+with redirects, which the streaming client follows by hand.
+
+**Measured in the simulator** against a local server holding the files
+`release-assets.mjs` wrote: the manifest found, a 5.7 MB V1 image downloaded,
+its SHA-256 matched, the confirmation opened with the file's own checks. A
+missing manifest (HTTP 404) reads as the server not reached. **Not measured:**
+the device against GitHub (TLS, redirects, card write speed).
 
 ## 8. Measured on V1
 

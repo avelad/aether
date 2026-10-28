@@ -585,13 +585,20 @@ static void sync_body(void)
     }
     foreign_clear();
 
-    /* THE NUMBER WHEN BOTH HAVE ONE. The co-processor is versioned by hand
-     * (coproc/firmware/version.txt, bumped in the commit that changes it), so
-     * a P4 rebuilt from an untouched co-processor tree carries the version the
-     * chip already runs and pushes nothing -- the image hash would differ on
-     * every rebuild and push the same code again each time. Which way the
-     * numbers differ does not matter: the P4 talks to the co-processor it
-     * carries, so an older P4 takes its own one back.
+    /* THE NUMBER WHEN BOTH HAVE ONE. A release carries the bare number of
+     * coproc/firmware/version.txt, which release-please moves only when the
+     * co-processor changed, so a release whose co-processor did not change
+     * pushes nothing -- the image hash would differ on every rebuild and push
+     * the same code again each time. Which way the numbers differ does not
+     * matter: the P4 talks to the co-processor it carries, so an older P4
+     * takes its own one back.
+     *
+     * THE BUILD ID, BETWEEN TWO DEVELOPMENT BUILDS. "1.0.0+g1a2b3c4d" names
+     * the last commit that touched the co-processor's inputs
+     * (cmake/aether_version.cmake): the same string is the same source, a
+     * different one is a change the number has not caught up with yet. A
+     * release against a development build parses on one side only and falls
+     * to the hash below, which differs.
      *
      * THE HASH, FOR A CHIP THAT REPORTS NO NUMBER. A git describe never
      * parses as a version; such a chip is compared by hash, updated once, and
@@ -599,9 +606,14 @@ static void sync_body(void)
     const char *how;
     bool same;
     fw_semver_t vt, vo;
+    const char *at = strchr(theirs, '@');
+    const size_t theirs_len = at ? (size_t)(at - theirs) : strlen(theirs);
     if (fw_semver_parse(theirs, &vt) && fw_semver_parse(ours, &vo)) {
         same = fw_semver_cmp(&vt, &vo) == 0;
         how = "version";
+    } else if (memchr(theirs, '+', theirs_len) && strchr(ours, '+')) {
+        same = strlen(ours) == theirs_len && strncmp(theirs, ours, theirs_len) == 0;
+        how = "build id";
     } else {
         uint8_t ours_sha[32], theirs_sha[32];
         const bool exact = coproc_image_elf_sha(s_carried, s_carried_len, ours_sha) &&
@@ -797,53 +809,78 @@ static bool is_bin(const char *name)
     return n > 4 && name[0] != '.' && strcasecmp(name + n - 4, ".bin") == 0;
 }
 
-static int scan_dir(const char *dir, const fw_host_t *host, const os_update_running_t *run,
+/* One file, as the list shows it: what its header says, whether it may be
+ * installed here, and how it compares with what it would replace. */
+static bool describe(const char *path, const char *name, const os_update_running_t *run,
+                     os_update_file_t *f)
+{
+    uint8_t head[FW_IMAGE_HEAD_BYTES];
+    memset(f, 0, sizeof *f);
+    snprintf(f->path, sizeof f->path, "%s", path);
+    snprintf(f->name, sizeof f->name, "%s", name);
+
+    struct stat st;
+    if (stat(f->path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    f->size = (long)st.st_size;
+    FILE *fp = fopen(f->path, "rb");
+    if (!fp) return false;
+    const size_t got = fread(head, 1, sizeof head, fp);
+    fclose(fp);
+    if (!fw_image_parse(head, got, &f->info)) return false;   /* not firmware */
+
+    f->compatible = fw_image_compatible(&f->info, &run->host) &&
+                    fw_image_hashed_len(&f->info, (size_t)f->size) > 0;
+    if (f->info.kind == FW_KIND_SYSTEM) {
+        /* Two releases are ordered by their numbers; anything else -- a
+         * development build, or one release rebuilt around a newer
+         * co-processor -- by when it was built. */
+        const int64_t mine = fw_image_build_stamp(run->info.date, run->info.time);
+        const int64_t theirs = fw_image_build_stamp(f->info.date, f->info.time);
+        fw_semver_t vf, vr;
+        const int c = fw_semver_parse(f->info.version, &vf) &&
+                              fw_semver_parse(run->info.version, &vr)
+                          ? fw_semver_cmp(&vf, &vr) : 0;
+        if (memcmp(f->info.elf_sha, run->info.elf_sha, 32) == 0 && theirs == mine)
+            f->age = OS_UPD_AGE_SAME;
+        else if (c)
+            f->age = c > 0 ? OS_UPD_AGE_NEWER : OS_UPD_AGE_OLDER;
+        else if (theirs && mine)
+            f->age = theirs > mine ? OS_UPD_AGE_NEWER
+                   : theirs < mine ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
+    } else if (f->info.kind == FW_KIND_COPROC && s_cp.state == OS_UPD_CP_READY) {
+        /* The far chip reports a version and a hash, never a build date.
+         * Numbered on both sides, the numbers order them; otherwise only
+         * "this is the one it runs" is knowable. */
+        fw_semver_t vf, vr;
+        if (fw_semver_parse(f->info.version, &vf) && fw_semver_parse(s_cp.version, &vr)) {
+            const int c = fw_semver_cmp(&vf, &vr);
+            f->age = c > 0 ? OS_UPD_AGE_NEWER : c < 0 ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
+        } else if (s_cp.sha_known && memcmp(f->info.elf_sha, s_cp_sha, 32) == 0) {
+            f->age = OS_UPD_AGE_SAME;
+        }
+    }
+    return true;
+}
+
+bool os_update_file_at(const char *path, os_update_file_t *out)
+{
+    os_update_running_t run;
+    os_update_running(&run);
+    const char *slash = strrchr(path, '/');
+    return describe(path, slash ? slash + 1 : path, &run, out);
+}
+
+static int scan_dir(const char *dir, const os_update_running_t *run,
                     os_update_file_t *out, int n, int max)
 {
     DIR *d = opendir(dir);
     if (!d) return n;
     struct dirent *e;
-    uint8_t head[FW_IMAGE_HEAD_BYTES];
-    const int64_t mine = fw_image_build_stamp(run->info.date, run->info.time);
-
     while (n < max && (e = readdir(d)) != NULL) {
         if (!is_bin(e->d_name)) continue;
-        os_update_file_t *f = &out[n];
-        memset(f, 0, sizeof *f);
-        snprintf(f->path, sizeof f->path, "%s/%s", dir, e->d_name);
-        snprintf(f->name, sizeof f->name, "%s", e->d_name);
-
-        struct stat st;
-        if (stat(f->path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
-        f->size = (long)st.st_size;
-        FILE *fp = fopen(f->path, "rb");
-        if (!fp) continue;
-        const size_t got = fread(head, 1, sizeof head, fp);
-        fclose(fp);
-        if (!fw_image_parse(head, got, &f->info)) continue;   /* not firmware */
-
-        f->compatible = fw_image_compatible(&f->info, host) &&
-                        fw_image_hashed_len(&f->info, (size_t)f->size) > 0;
-        if (f->info.kind == FW_KIND_SYSTEM) {
-            const int64_t theirs = fw_image_build_stamp(f->info.date, f->info.time);
-            if (memcmp(f->info.elf_sha, run->info.elf_sha, 32) == 0 && theirs == mine)
-                f->age = OS_UPD_AGE_SAME;
-            else if (theirs && mine)
-                f->age = theirs > mine ? OS_UPD_AGE_NEWER
-                       : theirs < mine ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
-        } else if (f->info.kind == FW_KIND_COPROC && s_cp.state == OS_UPD_CP_READY) {
-            /* The far chip reports a version and a hash, never a build date.
-             * Numbered on both sides, the numbers order them; otherwise only
-             * "this is the one it runs" is knowable. */
-            fw_semver_t vf, vr;
-            if (fw_semver_parse(f->info.version, &vf) && fw_semver_parse(s_cp.version, &vr)) {
-                const int c = fw_semver_cmp(&vf, &vr);
-                f->age = c > 0 ? OS_UPD_AGE_NEWER : c < 0 ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
-            } else if (s_cp.sha_known && memcmp(f->info.elf_sha, s_cp_sha, 32) == 0) {
-                f->age = OS_UPD_AGE_SAME;
-            }
-        }
-        n++;
+        char path[sizeof out->path];
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (describe(path, e->d_name, run, &out[n])) n++;
     }
     closedir(d);
     return n;
@@ -864,8 +901,8 @@ int os_update_scan(os_update_file_t *out, int max)
 {
     os_update_running_t run;
     os_update_running(&run);
-    int n = scan_dir(OS_UPDATE_DIR, &run.host, &run, out, 0, max);
-    n = scan_dir("/sdcard", &run.host, &run, out, n, max);
+    int n = scan_dir(OS_UPDATE_DIR, &run, out, 0, max);
+    n = scan_dir("/sdcard", &run, out, n, max);
     qsort(out, (size_t)n, sizeof *out, by_rank);
     return n;
 }

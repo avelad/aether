@@ -31,6 +31,7 @@
 #include <stdint.h>
 
 #include "fw_image.h"
+#include "fw_release.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -117,6 +118,67 @@ typedef struct {
  * Files that are not ESP images are skipped; the rest are returned, compatible
  * first, newest first. Returns the count. */
 int os_update_scan(os_update_file_t *out, int max);
+
+/* One file anywhere, described as the scan would. False when it is not an ESP
+ * image. */
+bool os_update_file_at(const char *path, os_update_file_t *out);
+
+/* --- from the Internet (os_update_net.c) -----------------------------------
+ *
+ * Every release carries update.txt (fw_release.h); the newest one is at
+ * OS_UPDATE_RELEASES "/latest/download/update.txt", which GitHub redirects to
+ * the asset of the most recent release. The system image for this board is
+ * DOWNLOADED TO THE CARD, into OS_UPDATE_DIR, checked against the manifest's
+ * SHA-256 and then installed exactly as a file copied there by hand would be:
+ * the same header checks, the same verification, the same confirmation. The
+ * copy stays on the card, so a failed install can be retried offline.
+ *
+ * Only the system image is offered. It carries its co-processor, and a
+ * release that changed only the co-processor still rebuilt every system
+ * image around it, so the system is always the combined update. */
+#ifndef OS_UPDATE_RELEASES
+#define OS_UPDATE_RELEASES "https://github.com/avelad/aether/releases"
+#endif
+
+typedef enum {
+    OS_UPD_NET_IDLE = 0,     /* not asked yet                                  */
+    OS_UPD_NET_CHECKING,
+    OS_UPD_NET_FOUND,        /* `rel` is the newest release's entry for us     */
+    OS_UPD_NET_DOWNLOADING,
+    OS_UPD_NET_READY,        /* on the card and checked: `file` installs it    */
+    OS_UPD_NET_FAILED,
+} os_update_net_state_t;
+
+typedef enum {
+    OS_UPD_NET_OK = 0,
+    OS_UPD_NET_E_OFFLINE,    /* no network                                     */
+    OS_UPD_NET_E_HTTP,       /* the server, or the way to it                   */
+    OS_UPD_NET_E_FORMAT,     /* a manifest this firmware cannot read           */
+    OS_UPD_NET_E_NONE,       /* the release has nothing for this board         */
+    OS_UPD_NET_E_CARD,       /* no card, or it would not take the file         */
+    OS_UPD_NET_E_CORRUPT,    /* the download is not what the manifest says     */
+    OS_UPD_NET_E_CANCELLED,
+} os_update_net_err_t;
+
+typedef struct {
+    os_update_net_state_t state;
+    os_update_net_err_t   err;
+    fw_release_t          rel;     /* FOUND onwards                            */
+    os_update_age_t       age;     /* rel against the running system           */
+    long                  bytes;   /* DOWNLOADING: so far                      */
+    os_update_file_t      file;    /* READY                                    */
+} os_update_net_t;
+
+/* Whether a network is up to ask. */
+bool os_update_net_online(void);
+/* (LVGL) Fetch the newest manifest. False while a check or download runs. */
+bool os_update_net_check(void);
+/* (LVGL) Download what the last check found, again after a failed attempt.
+ * False when no check found anything. */
+bool os_update_net_download(void);
+/* (LVGL) Stop a download; the partial file is removed. */
+void os_update_net_cancel(void);
+void os_update_net(os_update_net_t *out);
 
 /* --- installing ------------------------------------------------------------ */
 

@@ -15,7 +15,10 @@ docs hold the *why*.
 
 ## Golden rules (these override defaults)
 
-- **Commit straight to `main`. Never create a branch** in this repo.
+- **Commit straight to `main` while the repo has no GitHub remote. Never create a
+  branch** then. Once it is on GitHub, every change goes through a pull request,
+  squash-merged: its title is the commit release-please reads, so it follows
+  *Commit messages* below (`docs/RELEASES.md`).
 - **Repo docs, code comments and commit messages are in English**, even when the chat
   is in Spanish.
 - **Every commit subject follows Conventional Commits** — see *Commit messages* below.
@@ -101,14 +104,16 @@ but preferred. No free-form subjects ("Fix LAN diagnostics…", "Improve V1…")
 
 Example: `fix(gatt): first_chr is set by the service's first characteristic`.
 
-**A commit that changes the co-processor bumps its version** in
-`coproc/firmware/version.txt` (`MAJOR.MINOR.PATCH`), in the same commit:
-`fix` → patch (1.0.0 → 1.0.1), `feat` → minor (→ 1.1.0), a breaking change
-(`feat!`/`fix!`) → major (→ 2.0.0). "Changes the co-processor" means anything
-compiled into its image — `coproc/firmware/` and the components it links
-(`rid_link`, `odid`). The P4 pushes the co-processor only when the version
-differs, so a change without a bump never reaches a chip that already runs that
-number. Docs, tests and comment-only edits do not bump it.
+**Versions are release-please's — never edit `version.txt` or
+`coproc/firmware/version.txt` by hand.** The commit types above decide the bump
+at release time: `fix` → patch, `feat` → minor, `!` → major; commits under
+`coproc/firmware/` move the co-processor's version, all others the system's
+(`docs/RELEASES.md`). Because the P4 pushes a released co-processor only when
+its number differs, **a change to `rid_link` or `odid` sources must also change
+something under `coproc/firmware/`** (the co-processor side of it) or the new
+code ships under the old number; CI refuses it otherwise. Development builds
+carry `X.Y.Z+g<commit>` and the boot sync compares those as strings, so they
+reach the chip without any bump.
 
 ## AI agent attribution
 
@@ -374,7 +379,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 `docs/README.md` is the map (and `npm run docs` serves it as a site). Status:
 `ROADMAP.md` (**authoritative**). System: `ARCHITECTURE.md`, `HARDWARE.md`
 (board facts, driver history), `ENGINEERING-NOTES.md` (cross-cutting lessons).
-Building: `BUILD-AND-FLASH.md`, `sim/README.md`. Apps and UI:
+Building: `BUILD-AND-FLASH.md`, `RELEASES.md` (versions, CI, release assets),
+`sim/README.md`. Apps and UI:
 `APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
 `WIFI.md`. **One document per app lives in `docs/apps/`**: `README.md` (every
 app and its on-screen limits), `REMOTEID.md`, `ADSB.md`, `MESHTASTIC.md`, `NFC.md`,

@@ -15,6 +15,9 @@ cmake_minimum_required(VERSION 3.16)
 set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/components")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# The system's version: version.txt, plus the commit on a development build.
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/aether_version.cmake")
+aether_version("${CMAKE_CURRENT_LIST_DIR}/version.txt" .)
 # IDF's main component links every discovered component in a normal build.
 # Follow main's explicit dependencies on every board.
 idf_build_set_property(MINIMAL_BUILD ON)

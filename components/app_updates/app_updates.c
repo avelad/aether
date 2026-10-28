@@ -8,11 +8,13 @@
  *
  * WHAT THE SCREEN SAYS, in order: what is installed (the system and the
  * co-processor, and whether the two are the pair the system was built with),
- * where updates come from (the card now, the Internet later -- shown, not
- * offered), and what the card holds. Every file on it is named by what its own
- * header says it is, never by its name, and a file that cannot be installed
- * says so in one generic sentence: which board it WAS for is not the person's
- * problem.
+ * where updates come from (the card or the Internet), and what that source
+ * offers. Every file on the card is named by what its own header says it is,
+ * never by its name, and a file that cannot be installed says so in one
+ * generic sentence: which board it WAS for is not the person's problem. From
+ * the Internet it is the newest release's system image for this board,
+ * downloaded to the card and then confirmed and installed like any file
+ * there (os_update_net.c).
  *
  * Portrait is one column. Sideways it is two -- what is installed on the left,
  * what is on the card on the right -- and it is rebuilt on rotation, because no
@@ -70,9 +72,16 @@ static bool        s_wide;
 /* The installed card's co-processor line, rewritten by the tick. */
 static lv_obj_t *s_cp_val, *s_cp_cap, *s_cp_dot;
 
-/* The confirmation's state. */
-static int       s_pick = -1;
-static lv_obj_t *s_keep_sw;
+/* The confirmation's state: a copy of the file it asks about, from the card
+ * list or from a download. */
+static bool             s_pick;
+static os_update_file_t s_pick_file;
+static lv_obj_t        *s_keep_sw;
+
+/* The source shown: the card's files, or the newest release. */
+static bool                  s_net_src;
+static os_update_net_state_t s_net_state;
+static lv_obj_t             *s_net_bytes, *s_net_bar;
 
 /* What the last install left behind, said once at the top of the card list. */
 static bool     s_installing;
@@ -286,49 +295,69 @@ static void build_installed(lv_obj_t *col)
     cp_render();
 }
 
-/* Where updates come from. The Internet half is drawn and not offered: saying
- * it exists and is not here yet is more honest than leaving a gap. */
+static void source_cb(lv_event_t *e)
+{
+    const bool net = (bool)(intptr_t)lv_event_get_user_data(e);
+    if (net == s_net_src) return;
+    s_net_src = net;
+    /* The first look at the Internet asks; after that the answer stands
+     * until the person asks again. */
+    os_update_net_t st;
+    os_update_net(&st);
+    if (net && (st.state == OS_UPD_NET_IDLE ||
+                (st.state == OS_UPD_NET_FAILED && st.err == OS_UPD_NET_E_OFFLINE)))
+        os_update_net_check();
+    build();
+}
+
+static lv_obj_t *segment(lv_obj_t *seg, const char *label, bool on, bool net)
+{
+    lv_obj_t *o = plain(seg);
+    lv_obj_set_height(o, LV_PCT(100));
+    lv_obj_set_flex_grow(o, 1);
+    lv_obj_set_style_radius(o, 12, LV_PART_MAIN);
+    if (on) {
+        lv_obj_set_style_bg_color(o, lv_color_hex(C_ACCENT), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    } else {
+        lv_obj_set_clickable(o, true);
+        lv_obj_set_style_bg_color(o, lv_color_hex(0x1c2330), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_add_event_cb(o, source_cb, LV_EVENT_CLICKED, (void *)(intptr_t)net);
+    }
+    lv_obj_center(text(o, label, &aether_font_26, on ? 0xffffff : C_MUTED));
+    return o;
+}
+
+/* Where updates come from. */
 static void build_source(lv_obj_t *col)
 {
     section(col, T(A_SOURCE));
     lv_obj_t *seg = plain(col);
-    lv_obj_set_size(seg, LV_PCT(100), OS_ROW_MIN);
+    /* Each half is a touch target: a full row inside the 8 px frame. */
+    lv_obj_set_size(seg, LV_PCT(100), OS_ROW_MIN + 16);
     lv_obj_set_style_bg_color(seg, lv_color_hex(C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(seg, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_all(seg, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_column(seg, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
-
-    lv_obj_t *sd = plain(seg);
-    lv_obj_set_height(sd, LV_PCT(100));
-    lv_obj_set_flex_grow(sd, 1);
-    lv_obj_set_style_bg_color(sd, lv_color_hex(C_ACCENT), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(sd, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(sd, 12, LV_PART_MAIN);
-    lv_obj_center(text(sd, T(A_SD), &aether_font_26, 0xffffff));
-
-    lv_obj_t *net = plain(seg);
-    lv_obj_set_height(net, LV_PCT(100));
-    lv_obj_set_flex_grow(net, 1);
-    lv_obj_set_flex_flow(net, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(net, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    text(net, T(A_INTERNET), &aether_font_26, C_DIM);
-    text(net, T(A_SOON), &aether_font_20, C_DIM);
+    segment(seg, T(A_SD), !s_net_src, false);
+    segment(seg, T(A_INTERNET), s_net_src, true);
 }
 
 /* --- the confirmation ----------------------------------------------------- */
 
-static void cancel_cb(lv_event_t *e) { (void)e; os_modal_close(); s_pick = -1; }
+static void cancel_cb(lv_event_t *e) { (void)e; os_modal_close(); s_pick = false; }
 
 static void install_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_pick < 0 || s_pick >= s_nfiles) return;
+    if (!s_pick) return;
     const bool keep = s_keep_sw && lv_obj_has_state(s_keep_sw, LV_STATE_CHECKED);
-    const os_update_err_t err = os_update_install(&s_files[s_pick], keep);
+    const os_update_err_t err = os_update_install(&s_pick_file, keep);
     os_modal_close();
+    s_pick = false;
     s_keep_sw = NULL;
     if (err == OS_UPD_OK) {
         s_installing = true;
@@ -360,11 +389,14 @@ static void check_line(lv_obj_t *parent, const char *sym, uint32_t colour, const
     lv_obj_set_flex_grow(l, 1);
 }
 
-static void confirm(int idx)
+static void keep_note_cb(lv_event_t *e);
+
+static void confirm(const os_update_file_t *file)
 {
-    const os_update_file_t *f = &s_files[idx];
+    s_pick_file = *file;
+    s_pick = true;
+    const os_update_file_t *f = &s_pick_file;
     const bool sys = f->info.kind == FW_KIND_SYSTEM;
-    s_pick = idx;
 
     lv_obj_t *c = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_set_style_pad_row(c, 16, LV_PART_MAIN);
@@ -454,9 +486,8 @@ static void confirm(int idx)
     lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
     lv_obj_center(text(no, T(A_CANCEL), &aether_font_26, C_LINK));
     lv_obj_add_event_cb(no, cancel_cb, LV_EVENT_CLICKED, NULL);
+    if (s_keep_sw) lv_obj_add_event_cb(s_keep_sw, keep_note_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
-
-static void keep_note_cb(lv_event_t *e);
 
 static void row_cb(lv_event_t *e)
 {
@@ -468,8 +499,7 @@ static void row_cb(lv_event_t *e)
         build();
         return;
     }
-    confirm(idx);
-    if (s_keep_sw) lv_obj_add_event_cb(s_keep_sw, keep_note_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    confirm(&s_files[idx]);
 }
 
 /* The note under the switch changes with it: two steps, or one. */
@@ -559,6 +589,135 @@ static void build_card_list(lv_obj_t *col)
     }
 }
 
+/* --- the newest release ---------------------------------------------------- */
+
+static lv_obj_t *button(lv_obj_t *parent, const char *label, bool primary, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, LV_PCT(100), primary ? OS_TOUCH_COMFY : OS_ROW_MIN);
+    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    if (primary) lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_PART_MAIN);
+    else         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_center(text(b, label, &aether_font_26, primary ? 0xffffff : C_LINK));
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    return b;
+}
+
+static void check_cb(lv_event_t *e) { (void)e; s_result[0] = '\0'; os_update_net_check(); build(); }
+
+static void download_cb(lv_event_t *e)
+{
+    (void)e;
+    s_result[0] = '\0';
+    os_update_net_download();
+    build();
+}
+
+static void stop_cb(lv_event_t *e) { (void)e; os_update_net_cancel(); }
+
+static void install_net_cb(lv_event_t *e)
+{
+    (void)e;
+    os_update_net_t st;
+    os_update_net(&st);
+    if (st.state != OS_UPD_NET_READY) return;
+    if (os_update_busy()) {
+        snprintf(s_result, sizeof s_result, "%s", T(A_E_BUSY));
+        s_result_colour = C_AMBER;
+        build();
+        return;
+    }
+    confirm(&st.file);
+}
+
+static void net_bytes_render(const os_update_net_t *st)
+{
+    if (!s_net_bytes) return;
+    char got[24], all[24], line[96];
+    os_update_fmt_size(st->bytes, got, sizeof got);
+    os_update_fmt_size((long)st->rel.size, all, sizeof all);
+    snprintf(line, sizeof line, T(A_DOWNLOADING), got, all);
+    lv_label_set_text(s_net_bytes, line);
+    if (s_net_bar && st->rel.size)
+        lv_bar_set_value(s_net_bar, (int32_t)((uint64_t)st->bytes * 100 / st->rel.size), LV_ANIM_OFF);
+}
+
+static int net_error(os_update_net_err_t err)
+{
+    switch (err) {
+    case OS_UPD_NET_E_OFFLINE:   return A_N_OFFLINE;
+    case OS_UPD_NET_E_FORMAT:    return A_N_FORMAT;
+    case OS_UPD_NET_E_NONE:      return A_N_NONE;
+    case OS_UPD_NET_E_CARD:      return A_N_CARD;
+    case OS_UPD_NET_E_CORRUPT:   return A_N_CORRUPT;
+    case OS_UPD_NET_E_CANCELLED: return A_N_CANCELLED;
+    default:                     return A_N_HTTP;
+    }
+}
+
+static void build_net(lv_obj_t *col)
+{
+    section(col, T(A_LATEST));
+    if (s_result[0]) wrap(col, s_result, &aether_font_20, s_result_colour);
+
+    os_update_net_t st;
+    os_update_net(&st);
+    s_net_state = st.state;
+    lv_obj_t *c = card(col);
+    lv_obj_t *box = column(c, 8);
+    lv_obj_set_style_pad_ver(box, 24, LV_PART_MAIN);
+
+    const bool known = st.rel.file[0] != '\0';
+    const bool current = st.age == OS_UPD_AGE_SAME || st.age == OS_UPD_AGE_OLDER;
+    char buf[160];
+    if (st.state == OS_UPD_NET_IDLE || st.state == OS_UPD_NET_CHECKING) {
+        wrap(box, T(A_CHECKING), &aether_font_26, C_TEXT);
+    } else if (!known) {
+        /* Failed before anything was found: offline, the server, the manifest. */
+        wrap(box, T(net_error(st.err)), &aether_font_26, C_TEXT);
+    } else if (st.state == OS_UPD_NET_FOUND && current) {
+        wrap(box, T(A_UP_TO_DATE), &aether_font_26, C_TEXT);
+        snprintf(buf, sizeof buf, T(A_UP_TO_DATE_NOTE), st.rel.version);
+        wrap(box, buf, &aether_font_20, C_MUTED);
+    } else {
+        lv_obj_t *top = plain(box);
+        lv_obj_set_size(top, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        snprintf(buf, sizeof buf, "Aether %s", st.rel.version);
+        text(top, buf, &aether_font_26, C_TEXT);
+        if (st.age == OS_UPD_AGE_NEWER) pill(top, T(A_NEWER), 0x0d2a4d, C_LINK);
+
+        char size[24];
+        os_update_fmt_size((long)st.rel.size, size, sizeof size);
+        snprintf(buf, sizeof buf, T(A_NET_CAP), size, st.rel.coproc[0] ? st.rel.coproc : "-");
+        wrap(box, buf, &aether_font_20, C_MUTED);
+
+        if (st.state == OS_UPD_NET_DOWNLOADING) {
+            s_net_bytes = wrap(box, "", &aether_font_20, C_MUTED);
+            s_net_bar = lv_bar_create(box);
+            lv_obj_set_size(s_net_bar, LV_PCT(100), 16);
+            lv_obj_set_style_bg_color(s_net_bar, lv_color_hex(C_LINE), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(s_net_bar, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
+            lv_bar_set_range(s_net_bar, 0, 100);
+            net_bytes_render(&st);
+            button(box, T(A_CANCEL), false, stop_cb);
+        } else if (st.state == OS_UPD_NET_READY) {
+            button(box, T(A_GO_SYS), true, install_net_cb);
+        } else {
+            if (st.state == OS_UPD_NET_FAILED)
+                wrap(box, T(net_error(st.err)), &aether_font_20, C_RED);
+            button(box, T(A_DOWNLOAD), true, download_cb);
+        }
+    }
+
+    if (st.state != OS_UPD_NET_CHECKING && st.state != OS_UPD_NET_DOWNLOADING)
+        button(col, T(A_CHECK_AGAIN), false, check_cb);
+    wrap(col, T(A_NET_NOTE), &aether_font_20, C_MUTED);
+}
+
 /* --- the screen -------------------------------------------------------------- */
 
 static void rescan(void)
@@ -572,6 +731,7 @@ static void build(void)
     if (!s_root) return;
     lv_obj_clean(s_root);
     s_cp_val = s_cp_cap = s_cp_dot = NULL;
+    s_net_bytes = s_net_bar = NULL;
 
     s_wide = lv_display_get_horizontal_resolution(NULL) >
              lv_display_get_vertical_resolution(NULL);
@@ -591,15 +751,20 @@ static void build(void)
         lv_obj_set_flex_grow(right, 1);
         build_installed(left);
         build_source(left);
-        wrap(left, T(A_FOOT), &aether_font_20, C_MUTED);
-        build_card_list(right);
+        if (!s_net_src) wrap(left, T(A_FOOT), &aether_font_20, C_MUTED);
+        if (s_net_src) build_net(right);
+        else           build_card_list(right);
     } else {
         lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(s_root, 16, LV_PART_MAIN);
         build_installed(s_root);
         build_source(s_root);
-        build_card_list(s_root);
-        wrap(s_root, T(A_FOOT), &aether_font_20, C_MUTED);
+        if (s_net_src) {
+            build_net(s_root);
+        } else {
+            build_card_list(s_root);
+            wrap(s_root, T(A_FOOT), &aether_font_20, C_MUTED);
+        }
     }
 }
 
@@ -634,6 +799,19 @@ static void tick_cb(lv_timer_t *t)
         build();
         return;
     }
+    if (s_net_src) {
+        os_update_net_t st;
+        os_update_net(&st);
+        if (st.state != s_net_state && !os_modal_is_open()) {
+            const bool arrived = st.state == OS_UPD_NET_READY;
+            rescan();   /* the download is on the card now, and listed there */
+            build();
+            /* The download was asked for in order to install it. */
+            if (arrived && !os_update_busy()) confirm(&st.file);
+            return;
+        }
+        if (st.state == OS_UPD_NET_DOWNLOADING) net_bytes_render(&st);
+    }
     if (board_sd_mounted() != s_sd && !os_modal_is_open()) { rescan(); build(); }
 }
 
@@ -661,8 +839,9 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
-    if (os_modal_is_open() && s_pick >= 0) os_modal_close();
-    s_pick = -1;
+    if (os_modal_is_open() && s_pick) os_modal_close();
+    s_pick = false;
+    s_net_bytes = s_net_bar = NULL;
     s_keep_sw = NULL;
     s_root = NULL;
     s_cp_val = s_cp_cap = s_cp_dot = NULL;

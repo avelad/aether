@@ -59,3 +59,6 @@ docs/mockups/
 
 # The documentation site, built by `npm run docs:build` (published by CI).
 /site/
+
+# Release assets, written by tools/buildsys/release-assets.mjs.
+release/

@@ -1,0 +1,124 @@
+# Every pull request: the title release-please will read, every firmware image
+# built with zero compiler warnings, the host tests, the simulator's sweeps and
+# the documentation site. See docs/RELEASES.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Pull requests are squash-merged, so the title becomes the commit on main
+  # that release-please reads: it decides the next version and the changelog.
+  title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          subjectPattern: ^[a-z].*[^.]$
+          subjectPatternError: >
+            The summary "{subject}" must start lower-case and must not end with
+            a period (AGENTS.md, Commit messages).
+
+  # The co-processor's version follows commits under coproc/firmware, and two
+  # of its components live outside it. A change to them that touches nothing
+  # under coproc/firmware would reach the chip with an unchanged number.
+  coproc-paths:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Shared co-processor components move its version
+        run: node tools/ci/check-coproc-paths.mjs "origin/${{ github.base_ref }}" HEAD
+
+  firmware:
+    name: firmware (${{ matrix.board }})
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: v1
+            build: t_display_p4
+          - board: v2
+            build: t_display_p4_v2
+          - board: air
+            build: t_display_p4_air
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build (the board and the co-processor it carries)
+        shell: bash
+        run: |
+          set -o pipefail
+          node tools/buildsys/build-all.mjs --only ${{ matrix.build }} 2>&1 | tee build.log
+      - name: No compiler warnings
+        run: node tools/ci/check-warnings.mjs build.log
+      - uses: actions/upload-artifact@v5
+        with:
+          name: firmware-${{ matrix.board }}
+          path: dist/
+          retention-days: 14
+
+  host:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: brew install sdl2
+      - name: Host unit tests
+        run: test/host/run.sh
+      - name: Flasher transfer tests
+        run: node --test test/flasher/serial-session.test.mjs
+      - name: Build the simulator
+        run: |
+          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
+          cmake --build sim/build -j"$(sysctl -n hw.ncpu)"
+      # From sim/: the simulator maps /sdcard to sim/sdcard relative to it.
+      - name: Simulator sweep, portrait and landscape
+        working-directory: sim
+        run: ./build/aether_sim --smoke
+      - name: Every app in six languages
+        working-directory: sim
+        run: ./build/aether_sim --audit-fonts
+      - name: Documentation site
+        run: node tools/docs/build.mjs --out site --strict
