@@ -1,12 +1,17 @@
 #!/usr/bin/env node
-// Fails when a build log holds a compiler or linker warning (AGENTS.md: build
-// warnings are work to finish). Run on a CLEAN build's log: an incremental
-// build skips the sources that warned last time and proves nothing.
+// Fails when a build log holds a compiler or linker warning in our code
+// (AGENTS.md: build warnings are work to finish). Warnings in libraries/ --
+// third-party submodules and trees vendored verbatim -- are not ours to fix
+// and do not count. Run on a CLEAN build's log: an incremental build skips the
+// sources that warned last time and proves nothing.
 //
 //   node tools/ci/check-warnings.mjs build.log
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const file = process.argv[2];
 if (!file) {
@@ -37,9 +42,16 @@ function appliedLater(line) {
     .some((l) => l.startsWith(`${sym}=`) || l === `# ${sym} is not set`);
 }
 
+// "path:line:col: warning: …" in a file under libraries/.
+function vendored(line) {
+  const m = line.match(/^(.+?):\d+:(?:\d+:)?\s*warning:/i);
+  if (!m) return false;
+  return path.relative(ROOT, path.resolve(ROOT, m[1])).split(path.sep)[0] === "libraries";
+}
+
 const hits = readFileSync(file, "utf8")
   .split("\n")
-  .filter((line) => WARNING.test(line) && !/^\s*CMake Warning/.test(line) && !appliedLater(line));
+  .filter((line) => WARNING.test(line) && !/^\s*CMake Warning/.test(line) && !appliedLater(line) && !vendored(line));
 
 if (hits.length) {
   console.error(`${hits.length} warning(s) in ${file}:\n`);

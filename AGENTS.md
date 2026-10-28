@@ -27,13 +27,17 @@ docs hold the *why*.
   actually see (simulator screenshot, on-device behavior). Never write "the framework
   can't do X" into a doc without measuring it.
 - **Build warnings are work to finish.** Inspect the complete build output and fix
-  every warning and error encountered, including pre-existing diagnostics; a zero
-  exit status alone is not a clean build. Recompile the affected sources with the
-  project's compiler and flags for each affected target and confirm the diagnostics
-  are gone; an incremental build that skips those sources proves nothing. Prefer
-  fixing the cause. For unavoidable vendored-code diagnostics, document why a narrow
-  suppression is valid and keep it local to the affected source or include; never
-  disable warnings project-wide. GCC can emit undefined-static-function warnings at
+  every warning and error encountered in our code, including pre-existing
+  diagnostics; a zero exit status alone is not a clean build. Recompile the affected
+  sources with the project's compiler and flags for each affected target and confirm
+  the diagnostics are gone; an incremental build that skips those sources proves
+  nothing. Prefer fixing the cause; never disable warnings project-wide. **Warnings
+  in `libraries/` are not ours to fix**: those are third-party submodules and trees
+  vendored verbatim, so neither edit them nor add suppressions for them, and CI
+  does not count them (`tools/ci/check-warnings.mjs`). A warning in our own code,
+  even one a `libraries/` header provokes, is still ours. For other vendored code
+  outside `libraries/`, document why a narrow suppression is valid and keep it
+  local to the affected source or include. GCC can emit undefined-static-function warnings at
   end of translation unit, after an include's diagnostic pop: verify the suppression
   with a real compilation. If a fix would touch another session's in-flight files,
   leave those files untouched and report the unresolved diagnostic explicitly.

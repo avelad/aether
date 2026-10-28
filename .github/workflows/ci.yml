@@ -1,6 +1,7 @@
 # Every pull request: the title release-please will read, every firmware image
-# built with zero compiler warnings, the host tests, the simulator's sweeps and
-# the documentation site. See docs/RELEASES.md.
+# built with zero compiler warnings in our code (libraries/ is third-party),
+# the host tests, the simulator's sweeps and the documentation site. See
+# docs/RELEASES.md.
 name: CI
 
 on:
