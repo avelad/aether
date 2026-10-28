@@ -32,7 +32,7 @@ simulator run, is never recorded as hardware verification.
   spectrum analyser, the Walkie Talkie and the keyboard accessory are exercised
   on it. Meshtastic interoperates with a stock T-Deck (firmware 2.7.26) on
   SFNarrow, on both of V1's LoRa radios; our position broadcast reaches another
-  Aether, and a stock receiver showing it is what remains.
+  Aether and is shown correctly by a stock receiver.
 - **Every assumption that could have invalidated the architecture is answered**
   (Phase 7.2): the SDIO link coexists with the microSD, the co-processor switches
   modes without a reboot, and the SKY13453 antenna switch concerns only LoRa.
@@ -44,7 +44,7 @@ simulator run, is never recorded as hardware verification.
   built, as is ES8389 (V2) / ES8390 (AIR) audio. The AIR's cellular side is
   not integrated.
 - **The largest open debts:** the rest of the power budget and a longer soak
-  run on V1; Meshtastic's position broadcast on a stock receiver.
+  run on V1.
 
 ---
 
@@ -74,7 +74,7 @@ LILYGO released together for the AIR's LR2021).
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 at 2.4 GHz; V2's and the AIR's LR2021 on air; IRQ servicing on V2/AIR and a soak |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | LR2021 at 2.4 GHz; V2's and the AIR's LR2021 on air; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS, infrared and audio hardware checks owed; cellular integration pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD, LR2021 and audio hardware checks owed; Type-C OTG to integrate |
@@ -148,11 +148,11 @@ LILYGO released together for the AIR's LR2021).
 
 | App | State | Notes |
 |---|---|---|
-| Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture at 1280×720, QR scanning of the preview. ~10 fps with no full-frame CPU copy; 80 open/close cycles and two 5-minute soaks on V1, no panic or watchdog. **Open:** an SCCB write to the sensor sometimes fails ~1.6 s into a session, and once in ~80 the sensor then sends a data type the ISP rejects, which IDF logs from its interrupt until the interrupt watchdog fires. 180°/270° with the keyboard fitted unchecked |
+| Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture at 1280×720, QR scanning of the preview. ~10 fps with no full-frame CPU copy; 80 open/close cycles and two 5-minute soaks on V1, no panic or watchdog. **Open:** 180°/270° with the keyboard fitted unchecked |
 | Gallery | ✅ | Folder mosaic, swipe viewer, file info and confirmed delete; QR action only for a detected code. Off-UI decode/fit/scan workers; maximum UI pass ~118 ms on V1 ([GALLERY](apps/GALLERY.md)) |
 | Music | ✅ | WAV/MP3, ID3, per-song artwork, full-screen player, shared control-centre/lock card; maximum UI pass ~105 ms opening a cold folder on V1 ([MUSIC](apps/MUSIC.md)) |
 | Recorder | ✅ on V1 | 16 kHz WAV with live levels; capture and playback checked by ear; the codec's settling is dropped so takes start at room level |
-| [Files](apps/FILES.md) | ✅ simulator | Card folders, search, sort, async rename/copy/move/new-folder and confirmed batch delete, previews and handoffs; known-byte operations and 5,000 entries checked. Hardware check owed |
+| [Files](apps/FILES.md) | ✅ on V1 | Card folders, search, sort, async rename/copy/move/new-folder and confirmed batch delete, previews and handoffs; operation on a real microSD checked by the user. Host/simulator checks cover known-byte operations and 5,000 entries |
 | Notes | ✅ | Search; import from codes |
 | Calculator | ✅ | Basic and scientific, four layouts; `calc_engine` host-tested |
 | Stopwatch · Timer · Alarms | ✅ Alarms on V1 | On V1, with the app closed: alarms fire on the minute over a playing track and over a paused one; the ringing screen (`os_ring`) wakes the screen, rings through Silent, and orders alarm before timer; Snooze, Dismiss and Repeat. The adaptive layouts are checked in the simulator in both orientations and six languages. **Owed on hardware:** the current layouts by touch |
@@ -255,7 +255,7 @@ requirements are resolved.
 | Conversation thread | ✅ | Incremental updates, upward loading, jump button. On V1: open 151 ms, another channel's message 4.9 ms with no movement, each load from the top 82 ms with the read bubble in place ([MESHTASTIC §4.2](apps/MESHTASTIC.md#42-the-conversation-thread)) |
 | Maps layer (nodes, distance, bearing) | ✅ | |
 | GPS requests by view | ✅ simulator | Pins and direct conversations request a fix; Chats, channels and node views do not. Hardware check owed |
-| Position broadcast | 🟢 | Aether → Aether on the air (11 and 16 bits, truncated as sent). A stock receiver is owed |
+| Position broadcast | ✅ | Aether → Aether on the air (11 and 16 bits, truncated as sent); position shown correctly by a stock receiver, checked by the user |
 | Device telemetry | ✅ | Both ways with a stock T-Deck; ours every 30 min |
 | Environment telemetry (receive only) | ✅ simulator | Decoder against vectors from the official meshtastic Python package. A real station on the air is owed |
 | Node status (port 36), both ways | ✅ simulator | Codec against protobuf-serialized vectors. On-air check owed ([MESHTASTIC §4.5](apps/MESHTASTIC.md#45-node-status)) |
@@ -274,8 +274,7 @@ requirements are resolved.
 
 **Open**
 
-- Our position shown by a stock receiver; whether the Android/iOS apps draw our
-  waypoints.
+- Whether the Android/iOS apps draw our waypoints.
 - Confirm the SX1262 high-power PA path and measure conducted power
   (MESHTASTIC §10).
 - IRQ servicing on V2/AIR's direct GPIO 5 and on V1's LR2021; sequence-numbered
@@ -331,7 +330,7 @@ measured, long-duration part.
       heard, 0 malformed; longest silence 159 s against the witness's 166 s; a
       T-Deck DM received and acked in 4.5 s. **Owed:** a run of several hours
       more.
-- [ ] Meshtastic position on a stock receiver (Phase 6).
+- [x] Meshtastic position shown correctly by a stock receiver, checked by the user (Phase 6).
 - [x] Compass on V1's ICM-20948 including the rotation correction; Level against
       real gravity. Owed on other hardware: the QMI8658 variant, V2/AIR axes.
 - [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).

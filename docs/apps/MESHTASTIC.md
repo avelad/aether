@@ -1096,7 +1096,6 @@ inferred from our own log.
 | Waypoints, both ways, on a channel and sealed to one node | ✓ icon, expiry, description; the sealed one acked |
 | DM retries with the T-Deck unable to transmit | ✓ SENDING through three attempts, then UNACKED; acked on a retry once it transmits again |
 | Asking a node we do not know for its NodeInfo | ✓ on our side — asked once, with our full User, acked by the T-Deck; it did not answer, for the stock reasons below |
-| Our position broadcast | ✗ not checked: no GNSS fix indoors |
 
 **Three rules the check pins down**, each with a test:
 
@@ -1154,9 +1153,9 @@ altitude, as §6 says. The node list offers *View on map* for it.
 (`meshtastic/protobufs`, `mesh.proto`). Stock nodes send PDOP values such as
 75–203, which a decoder confusing the two would read as impossible precisions.
 The host vector carries PDOP 11 *and* precision 32, so a codec that confuses
-them fails — a vector encoded by the codec under test would agree with it. Owed:
-a stock receiver (the T-Deck or a phone app) showing one of our positions with
-its precision.
+them fails — a vector encoded by the codec under test would agree with it.
+The user has also checked that a stock receiver shows our position correctly.
+The 11- and 16-bit truncation checks above use Aether receivers.
 
 **Caution for the next field check.** A NodeInfo injected through a client
 *as the local node*, without `macaddr`, overwrote that node's own entry; on the
@@ -1864,5 +1863,4 @@ sheet itself.
 2. **Radio variants and IRQ servicing.** IRQ servicing (§1.1) is verified on
    V1's SX1262; V2 and the AIR's direct GPIO 5 path, and a soak with loss
    counts, are owed.
-3. A stock receiver showing one of our positions with its precision (§6).
-4. exFAT detection on a card that does not mount (§7).
+3. exFAT detection on a card that does not mount (§7).
