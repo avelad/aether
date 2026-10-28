@@ -33,6 +33,19 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 [hidden] { display: none !important; }
 
+/* ---------------------------------------------------------------- text hints */
+.text-help { position: relative; display: inline-block; cursor: help; }
+.text-help:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.text-hint {
+  position: absolute; top: 100%; left: 0; z-index: 30;
+  width: max-content; max-width: min(260px, calc(100vw - 48px));
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg-2); color: var(--fg); box-shadow: 0 4px 16px #0003;
+  font: 400 13px/1.5 var(--sans); white-space: normal;
+  visibility: hidden;
+}
+.text-help:not(.hint-dismissed):is(:hover, :focus) > .text-hint { visibility: visible; }
+
 /* ---------------------------------------------------------------- top bar */
 .top {
   position: sticky; top: 0; z-index: 20; height: var(--top);

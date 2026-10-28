@@ -6,6 +6,25 @@ const $ = (s, el = document) => el.querySelector(s);
 const BASE = document.body.dataset.base || "/";
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+// ---------------------------------------------------------------- text hints
+document.querySelectorAll(".facts li[title], .md strong[title]").forEach((el, i) => {
+  const hint = document.createElement("span");
+  hint.id = `text-hint-${i}`;
+  hint.className = "text-hint";
+  hint.setAttribute("role", "tooltip");
+  hint.textContent = el.getAttribute("title");
+  el.removeAttribute("title");
+  el.classList.add("text-help");
+  el.tabIndex = 0;
+  el.setAttribute("aria-describedby", hint.id);
+  el.append(hint);
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") el.classList.add("hint-dismissed");
+  });
+  el.addEventListener("mouseleave", () => el.classList.remove("hint-dismissed"));
+  el.addEventListener("blur", () => el.classList.remove("hint-dismissed"));
+});
+
 // ---------------------------------------------------------------- theme
 const store = {
   get(k) {
