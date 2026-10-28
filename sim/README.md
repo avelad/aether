@@ -77,6 +77,12 @@ the complete Meshtastic radio/UI regression suite. Each run isolates its card,
 store and NVS. The focused checks run in `test/ui/run.sh`; `--test-maps` also
 checks search, selection and cross-app return for node 2048.
 
+`AETHER_TEST_MESH_WAYPOINTS_ONLY=1 ./sim/build/aether_sim --test-meshtastic`
+runs the waypoint transport and UI checks, including the map's 500 ms hold.
+Use isolated NVS/store/card fixtures as for the complete Meshtastic suite.
+The hold checks use elapsed LVGL milliseconds, independent of frame rendering
+speed. `AETHER_TEST_SHOTS` also captures the editor reached by the hold.
+
 For the radio and inline node-traceroute checks alone, run
 `AETHER_TEST_MESH_TRACE_ONLY=1 python3 test/host/run_mesh_retention.py --shots /tmp/aether-trace-shots`.
 This uses isolated card/store/NVS fixtures on both panels. Real label taps,

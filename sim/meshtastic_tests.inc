@@ -1348,13 +1348,22 @@ static void mesh_test_waypoints_ui(void)
     step("a short tap on empty map does not open an editor",
          !strcmp(os_app_current(), "maps") && !has_text("New waypoint"));
     os_ui_sim_touch(100, 900, true);
-    settle(120);                                  /* under the 500 ms */
-    step("a hold that has not finished opens nothing", !strcmp(os_app_current(), "maps"));
-    settle(300);
+    /* The map's documented hold is 500 ms of LVGL time. Frames include
+     * rendering and host scheduling, so count elapsed milliseconds here. */
+    const uint32_t hold_t0 = lv_tick_get();
+    while (lv_tick_elaps(hold_t0) < 120) settle(1);
+    step("a hold that has not finished opens nothing",
+         lv_tick_elaps(hold_t0) < 500 && !strcmp(os_app_current(), "maps"));
+    while (!strcmp(os_app_current(), "maps") && lv_tick_elaps(hold_t0) < 1000)
+        settle(1);
+    step("a 500 ms hold opens the editor before release",
+         lv_tick_elaps(hold_t0) >= 500 && !strcmp(os_app_current(), "meshtastic") &&
+         has_text("New waypoint"));
     os_ui_sim_touch(100, 900, false);
     settle(200);
-    step("a long press on empty map opens the editor", !strcmp(os_app_current(), "meshtastic") &&
-         has_text("New waypoint"));
+    step("releasing the completed hold keeps the editor open",
+         !strcmp(os_app_current(), "meshtastic") && has_text("New waypoint"));
+    test_shot("wp_map_hold_editor");
     step("it offers to send on the primary channel", has_text("Send on #LongFast"));
     step("sending with no name is refused", click_text("Send on #LongFast"));
     settle(60);
@@ -2371,6 +2380,12 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_WAYPOINTS_ONLY")) {
+        mesh_test_waypoints();
+        mesh_test_waypoints_ui();
+        printf("meshtastic waypoints: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_GNSS_ONLY")) {
         mesh_test_gnss();
         printf("meshtastic GNSS: %d failures\n", s_story_fail);
