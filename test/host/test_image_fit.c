@@ -16,6 +16,8 @@ void vTaskDelay(TickType_t ticks) {(void)ticks;}
 void image_bitmap_free(image_bitmap_t *b) {free(b->pixels);memset(b,0,sizeof *b);}
 bool image_decode_png(const void *p,size_t n,image_decode_format_t f,uint32_t bg,image_bitmap_t *b)
 {(void)p;(void)n;(void)f;(void)bg;(void)b;return false;}
+bool image_decode_jpeg_progressive(const void *p,size_t n,image_bitmap_t *b)
+{(void)p;(void)n;(void)b;return false;}
 bool board_jpeg_decode_rgb565(const void *p,size_t n,uint8_t **out,size_t *bytes,uint32_t *w,uint32_t *h)
 {(void)p;(void)n;(void)out;(void)bytes;(void)w;(void)h;return false;}
 esp_err_t ppa_register_client(const ppa_client_config_t *cfg,ppa_client_handle_t *client)
