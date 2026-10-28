@@ -74,7 +74,7 @@ LILYGO released together for the AIR's LR2021).
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | LR2021 at 2.4 GHz; V2's and the AIR's LR2021 on air; IRQ servicing on V2/AIR and a soak |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 measurements and soak | V2's and the AIR's LR2021 on air; RF power measurements; IRQ servicing and packet-loss soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS, infrared and audio hardware checks owed; cellular integration pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD, LR2021 and audio hardware checks owed; Type-C OTG to integrate |
@@ -227,7 +227,7 @@ decoder).
 
 ## Phase 6 — Meshtastic
 
-**State: 🟡 — V1 ↔ T-Deck traffic and SFNarrow QR links are radio-tested; the other regional profiles and the LR2021's 2.4 GHz path are host/simulator/build-validated only.**
+**State: 🟡 — V1 functionality, mobile waypoint display, regional profiles and LR2021 at 2.4 GHz are hardware-validated, including the features covered by host/simulator tests. User confirmation covers these functional checks; RF power measurements, packet-loss soak and V2/AIR hardware checks remain.**
 Detail: [MESHTASTIC.md](apps/MESHTASTIC.md)
 
 Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays).
@@ -241,40 +241,39 @@ requirements are resolved.
 | Feature | State | Evidence |
 |---|---|---|
 | Stack (crypto, protobuf, router, node DB) | ✅ | Host suites; a whole encrypted frame captured from a T-Deck is a regression fixture |
-| Node capacity and retention | ✅ simulator | 2048 nodes; favourites and saved direct chats survive eviction and 30-day pruning; hourly maintenance with the radio off; ASan/UBSan storage checks. Device soak owed |
+| Node capacity and retention | ✅ | 2048 nodes; favourites and saved direct chats survive eviction and 30-day pruning; hourly maintenance with the radio off; ASan/UBSan storage checks. Functionality hardware-validated by the user; extended device soak owed |
 | Channel text, both ways | ✅ | V1 ↔ T-Deck Plus on SFNarrow, SX1262 and LR2021 |
 | PKC direct messages, acks | ✅ | Both ways with acknowledgements |
 | Direct-message retries | ✅ | On the air: three attempts then *unacked*; a relay's echo is not taken as delivery |
 | NodeInfo exchange | ✅ | Requests carry our User, verified on the T-Deck's app; short names persist; nameless nodes are asked |
-| Channels, QR join/share, manual editor | ✅ | On V1: a four-channel link read from the Gallery replaces the configuration, and text on the new channel goes both ways. Our "Channel and radio" QR reads correctly in the iOS app. Android untried |
+| Channels, QR join/share, manual editor | ✅ | On V1: a four-channel link read from the Gallery replaces the configuration, and text on the new channel goes both ways. Our "Channel and radio" QR reads correctly in the iOS app; functionality hardware-validated by the user |
 | Notifications (per channel / DM, muting, aggregation) | ✅ | |
-| Conversations, sections rail, security labels, message sheet, channel information | ✅ simulator | Both panels, both orientations, six languages; V1, V2 and AIR builds ([MESHTASTIC §4.3](apps/MESHTASTIC.md#43-how-it-looks)). Hardware check owed |
-| My node: identity, status, channels and position | ✅ simulator | One identity editor with Save/Cancel and an 80-byte status; Add channel in Chats; position sharing under My node → Location. Hardware check owed |
-| Channel key entry | ✅ simulator | Default (AQ==), Generate key, Enter key and No encryption; malformed/weak lengths refused before save; known-answer host vectors. V1 boot checked |
-| European profiles, RF selection and policy | ✅ host / simulator / build | Region geometry, modem parameters, channel width, canonical names, SFNarrow and Medium24 exports with known answers. No new profile tested over the air |
+| Conversations, sections rail, security labels, message sheet, channel information | ✅ | Both panels, both orientations, six languages in the simulator; V1, V2 and AIR builds ([MESHTASTIC §4.3](apps/MESHTASTIC.md#43-how-it-looks)). Hardware functionality checked by the user |
+| My node: identity, status, channels and position | ✅ | One identity editor with Save/Cancel and an 80-byte status; Add channel in Chats; position sharing under My node → Location. Hardware functionality checked by the user |
+| Channel key entry | ✅ | Default (AQ==), Generate key, Enter key and No encryption; malformed/weak lengths refused before save; known-answer host vectors. Hardware functionality checked by the user |
+| European profiles, RF selection and policy | ✅ | Region geometry, modem parameters, channel width, canonical names, SFNarrow and Medium24 exports with known answers. Regional profiles hardware-validated by the user; EU_866 remains receive-only |
 | Conversation thread | ✅ | Incremental updates, upward loading, jump button. On V1: open 151 ms, another channel's message 4.9 ms with no movement, each load from the top 82 ms with the read bubble in place ([MESHTASTIC §4.2](apps/MESHTASTIC.md#42-the-conversation-thread)) |
 | Maps layer (nodes, distance, bearing) | ✅ | |
-| GPS requests by view | ✅ simulator | Pins and direct conversations request a fix; Chats, channels and node views do not. Hardware check owed |
+| GPS requests by view | ✅ | Pins and direct conversations request a fix; Chats, channels and node views do not. Hardware functionality checked by the user |
 | Position broadcast | ✅ | Aether → Aether on the air (11 and 16 bits, truncated as sent); position shown correctly by a stock receiver, checked by the user |
 | Device telemetry | ✅ | Both ways with a stock T-Deck; ours every 30 min |
-| Environment telemetry (receive only) | ✅ simulator | Decoder against vectors from the official meshtastic Python package. A real station on the air is owed |
-| Node status (port 36), both ways | ✅ simulator | Codec against protobuf-serialized vectors. On-air check owed ([MESHTASTIC §4.5](apps/MESHTASTIC.md#45-node-status)) |
-| Mesh beacons (port 37, receive only) | ✅ simulator | Protobuf-serialized vectors; add or confirmed switch. A stock node in beacon mode is owed ([MESHTASTIC §4.8](apps/MESHTASTIC.md#48-mesh-beacons)) |
-| Detection sensors (port 10, receive only) | ✅ simulator | The firmware's own texts in host tests. A real sensor on the air is owed ([MESHTASTIC §4.6](apps/MESHTASTIC.md#46-detection-sensors)) |
+| Environment telemetry (receive only) | ✅ | Decoder against vectors from the official meshtastic Python package; hardware functionality checked by the user |
+| Node status (port 36), both ways | ✅ | Codec against protobuf-serialized vectors; hardware functionality checked by the user ([MESHTASTIC §4.5](apps/MESHTASTIC.md#45-node-status)) |
+| Mesh beacons (port 37, receive only) | ✅ | Protobuf-serialized vectors; add or confirmed switch; hardware functionality checked by the user ([MESHTASTIC §4.8](apps/MESHTASTIC.md#48-mesh-beacons)) |
+| Detection sensors (port 10, receive only) | ✅ | The firmware's own texts in host tests; hardware functionality checked by the user ([MESHTASTIC §4.6](apps/MESHTASTIC.md#46-detection-sensors)) |
 | Favourites, search, sort | ✅ | |
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck |
 | Traceroute | ✅ | Both ways with a stock T-Deck |
-| Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; whether a phone app draws ours is untested |
-| Critical alerts (`ALERT_APP`, port 11) | 🟢 | Received from a stock T-Deck; the full-screen ring and sending are simulator-checked. On-air check owed ([MESHTASTIC §4.4](apps/MESHTASTIC.md#44-critical-alerts)) |
-| Acknowledged pages (Aether private, port 256) | ✅ simulator | Human confirmation separate from radio ACKs; independent wire/storage vectors. On-air checks owed ([MESHTASTIC §4.7](apps/MESHTASTIC.md#47-acknowledged-pages-aether-private-v1)) |
-| LoRa on V1's LR2021 (TFT model) | ✅ | 868 MHz both ways with a stock T-Deck, DMs acknowledged, the real mesh decoded on LongFast ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)). 2.4 GHz owed (no peer) |
+| Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; mobile waypoint display validated by the user |
+| Critical alerts (`ALERT_APP`, port 11) | ✅ | Received from a stock T-Deck; full-screen ring and sending covered by simulator tests and hardware functionality checked by the user ([MESHTASTIC §4.4](apps/MESHTASTIC.md#44-critical-alerts)) |
+| Acknowledged pages (Aether private, port 256) | ✅ | Human confirmation separate from radio ACKs; independent wire/storage vectors; hardware functionality checked by the user ([MESHTASTIC §4.7](apps/MESHTASTIC.md#47-acknowledged-pages-aether-private-v1)) |
+| LoRa on V1's LR2021 (TFT model) | ✅ | 868 MHz both ways with a stock T-Deck, DMs acknowledged, the real mesh decoded on LongFast ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)); 2.4 GHz hardware-validated by the user |
 | LoRa on V2 (LR2021) | 🟢 built / ⛔ hardware | V1's LR2021 backend with V2's init/sleep APIs; no antenna selector |
 | LoRa on AIR (LR2021) | 🟢 built / ⛔ hardware | V1's LR2021 backend; the driver configures the chip as V2's (3.0 V TCXO, same RF-switch DIOs), IRQ on GPIO 2; no antenna selector |
 | LoRa RX/TX via interrupts | ✅ V1 / 🟢 V2, AIR | One radio task woken by the radio's line (GPIO 5 on V1/V2, GPIO 2 on the AIR); polling fallback. On V1 (SX1262): 25/25 DMs from a stock T-Deck acknowledged, edge → packet read 1.26 ms median, ~60 SPI status reads per idle minute. V2/AIR direct line, loss counts and soak owed ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
 
 **Open**
 
-- Whether the Android/iOS apps draw our waypoints.
 - Confirm the SX1262 high-power PA path and measure conducted power
   (MESHTASTIC §10).
 - IRQ servicing on V2/AIR's direct GPIO 5 and on V1's LR2021; sequence-numbered
@@ -586,7 +585,7 @@ a release; **owed** on hardware against GitHub, which has no release yet.
 
 ## Backlog
 
-- LR2021 on V2 and the AIR, and the 2.4 GHz path on V1.
+- LR2021 on V2 and the AIR.
 - LoRa IRQ servicing on V2's (GPIO 5) and the AIR's (GPIO 2) direct line; packet loss in bursts and a soak (MESHTASTIC §1.1).
 - AXP517 battery/charging on V2/AIR: pack/cable/full states, current, NTC protection, charge termination and V2's EX_VBAT selector; V2 fixed/PPS contracts with real chargers.
 - ES8389 (V2) and ES8390 (AIR) audio on hardware: playback at 44.1/48/16 kHz, capture, volume range, start-up pops, AIR speaker polarity; then the volume keys and lateral panel.

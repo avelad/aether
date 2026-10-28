@@ -74,7 +74,8 @@ path for 2.4 GHz.
 V2's and the AIR's LR2021 take 2.4 GHz through the HF RF-switch DIOs their
 drivers configure. Settings offers LORA_24 only for LR2021. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
 limited by the fitted band and driver table. V1's LR2021 is verified on air on
-868 MHz against a stock node; 2.4 GHz and V2's and the AIR's LR2021 are not. Hardware evidence
+868 MHz against a stock node and at 2.4 GHz by the user. V2's and the AIR's
+LR2021 need hardware checks. Hardware evidence
 and remaining gates belong in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
 
 ### 1.1 Radio interrupts
@@ -682,8 +683,8 @@ is marked and kept without the BEL. One per conversation every 30 s.
 
 Checked in the simulator on both panels (`--test-meshtastic`): both received
 forms, muted conversation, once-a-minute, 60 s stop, Silence, Open, and the
-frame we send decoded off the air. Not yet checked on the air against a stock
-T-Deck or a phone.
+frame we send decoded off the air. The user has validated hardware functionality;
+status is recorded in ROADMAP Phase 6.
 
 ### 4.5 Node status
 
@@ -722,7 +723,8 @@ Checked: the codec against `StatusMessage` bytes serialized by Google's
 protobuf from the upstream `mesh.proto` (host); in the simulator, a received
 status through the radio path into the list (one line, scrolling) and the
 detail, ours sent on a change and cleared with an empty one, both panels and
-both orientations; V1 compile. Not yet on the air against a stock node.
+both orientations; V1 compile. The user has validated hardware functionality;
+status is recorded in ROADMAP Phase 6.
 
 ### 4.6 Detection sensors
 
@@ -754,7 +756,8 @@ carry (U+F04E, Remote ID's), not a regenerated font.
 Checked: the classifier and the store tokens against the firmware's own texts
 (host); in the simulator, a heartbeat, an event and a BEL event through the
 radio path — unread, notification, ring, the row and the detail card — and the
-thread on both panels; V1 compile. Not yet from a real sensor on the air.
+thread on both panels; V1 compile. The user has validated hardware functionality;
+status is recorded in ROADMAP Phase 6.
 
 ### 4.7 Acknowledged pages (Aether private v1)
 
@@ -908,8 +911,8 @@ node in beacon mode.
     `expire > now` is active; `expire` 0 or `INT32_MAX` never expires — and *we*
     send `INT32_MAX` for "never", as Android does, because stock firmware
     screens draw only `expire > now` and would hide a 0; deleting for everyone
-    resends the same `id` with `expire = 1` (read in iOS, not checked in
-    Android). `locked_to` is enforced twice — against the incoming packet
+    resends the same `id` with `expire = 1`. `locked_to` is enforced twice —
+    against the incoming packet
     **and** against the stored waypoint, or a non-owner could take a locked one
     over by replaying its `id` with `locked_to = 0`. Each half has a negative
     control in `test_mesh_waypoints.c`, and one runs the whole receive path in
@@ -967,8 +970,8 @@ node in beacon mode.
     is stored already *seen* rather than announced twice. It keeps the pin's
     `id`, so it is the same pin on their side. It cannot be retracted by
     broadcast: "Delete for everyone" does not reach it. A directly-addressed
-    retraction (`expire = 1`) removes the pin and adds no message. Untested
-    against a stock node, which may or may not surface a PKI-addressed waypoint.
+    retraction (`expire = 1`) removes the pin and adds no message. Stock-node
+    interoperability and mobile waypoint display are recorded in ROADMAP Phase 6.
   - **Text that follows the clock.** "Expires in 43 min", "2 h ago" and
     distances are re-derived in place every few seconds in the Pins list, the
     detail and the thread bubbles (`dyn_*` in `app_meshtastic.c`), without
@@ -1091,7 +1094,7 @@ inferred from our own log.
 | Telemetry, both ways | ✓ battery (101 on USB), voltage, Channel Util, Air Util TX |
 | Their position | ✓ stored as sent, already truncated by *their* channel's `position_precision` |
 | Quoted reply and reaction, both ways | ✓ `reply_id`, `emoji = 1` |
-| Alert (port 11) from them | ✓ received; the full-screen ring (§4.4) is not checked on the air |
+| Alert (port 11) from them | ✓ received; full-screen ring and sending validation are recorded in ROADMAP Phase 6 (§4.4) |
 | Traceroute, both ways | ✓ the reply comes back, SNR towards and back reported |
 | Waypoints, both ways, on a channel and sealed to one node | ✓ icon, expiry, description; the sealed one acked |
 | DM retries with the T-Deck unable to transmit | ✓ SENDING through three attempts, then UNACKED; acked on a retry once it transmits again |
@@ -1139,7 +1142,7 @@ inferred from our own log.
   paired. The app labels every channel *Unencrypted* because it calls any key
   shorter than 3 bytes that (`SaveChannelQRCode.swift`,
   `psk.count < 3 ? "Unencrypted" : "Encrypted"`); the link does carry the
-  one-byte default key. Android was not tried.
+  one-byte default key. Functional hardware validation is recorded in ROADMAP Phase 6.
 
 ### Position broadcast, Aether to Aether
 
