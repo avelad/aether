@@ -43,7 +43,7 @@
  * while it is open. A screen explaining an absent module would be a screen
  * nobody can reach. Which bands are on offer follows the same answer
  * (sg_bands): the keyboard gives the nRF24's 2.4 GHz and the CC1101's bands,
- * the LR2021 2.4 GHz in dBm and 150-960 MHz unbroken -- and every sub-GHz band
+ * the LR2021 2.4 GHz in dBm and 100-1500 MHz unbroken -- and every sub-GHz band
  * when there is no keyboard.
  */
 #include "app_espectro.h"

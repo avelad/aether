@@ -100,15 +100,15 @@ static void espectro_lr2021_story(void)
          board_lora_spectrum_running() && !board_nrf_running() && says("LR2021") &&
          espectro_sweep_is(2400000000u, 2500000000u, 101));
     step("open the band sheet", click_text("2,4 GHz")); settle(20);
-    step("no keyboard: its panorama is not offered", !says("150–960 MHz") && says("1,5–2,5 GHz"));
+    step("no keyboard: its panorama is not offered", !says("100–1500 MHz") && says("1,5–2,74 GHz"));
     step("select the LR2021 panorama", click_text("Panorama")); settle(80);
-    step("150-960 MHz in one run of 2 MHz", espectro_sweep_is(150000000u, 960000000u, 406));
+    step("100-1500 MHz in one run of 2.5 MHz", espectro_sweep_is(100000000u, 1500000000u, 561));
     espectro_shot(1, "lr2021-panorama");
     step("open the band sheet", click_text("Panorama")); settle(20);
-    step("select 1.5-2.5 GHz", click_text("1,5–2,5 GHz")); settle(80);
-    step("1.5-2.5 GHz in 501 steps", espectro_sweep_is(1500000000u, 2500000000u, 501));
+    step("select 1.5-2.74 GHz", click_text("1,5–2,74 GHz")); settle(80);
+    step("1.5-2.74 GHz in 497 steps", espectro_sweep_is(1500000000u, 2740000000u, 497));
     espectro_shot(1, "lr2021-hf");
-    step("open the band sheet", click_text("1,5–2,5 GHz")); settle(20);
+    step("open the band sheet", click_text("1,5–2,74 GHz")); settle(20);
     step("select 433 MHz", click_text("433 MHz")); settle(80);
     step("no keyboard: the LR2021 takes 433 MHz",
          board_lora_spectrum_running() && says("LR2021") &&
@@ -122,7 +122,7 @@ static void espectro_lr2021_story(void)
          board_subghz_spectrum_running() && !board_lora_spectrum_running() && says("CC1101"));
     step("open the band sheet", click_text("433 MHz")); settle(20);
     step("both: the LR2021's views stand beside the keyboard's",
-         says("2,4 GHz · dBm") && says("150–960 MHz") && says("Panorama"));
+         says("2,4 GHz · dBm") && says("100–1500 MHz") && says("Panorama"));
     espectro_shot(1, "both-bands");
     step("select the nRF24's 2.4 GHz", click_text("2,4 GHz")); settle(80);
     step("the nRF24 owns 2.4 GHz with the keyboard", board_nrf_running());

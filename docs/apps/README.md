@@ -691,8 +691,8 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
   with excluded stretches hatched; power in dBm with the last sweep, a held
   maximum and the learned
   floor, in bars or a waterfall.
-- **On the LR2021** (V1 TFT SKU, V2, AIR): 2.4 GHz in dBm, an unbroken 150–960 MHz
-  panorama, 1.5–2.5 GHz, and — without the keyboard — the 315/433/868/915
+- **On the LR2021** (V1 TFT SKU, V2, AIR): 2.4 GHz in dBm, an unbroken 100–1500 MHz
+  panorama, 1.5–2.74 GHz, and — without the keyboard — the 315/433/868/915
   spans. Where the keyboard's radios can measure a band they do; borrowing the
   LR2021 pauses Meshtastic, and the telemetry says so.
 - **Wi-Fi layer**: the 2.4 GHz networks the co-processor has heard, as brackets

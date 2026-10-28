@@ -381,9 +381,13 @@ continuous RX → read.
 - **One front-end calibration per band is enough**: a 300–884 MHz sweep
   calibrated once at 300 MHz matched the same sweep recalibrated every 4 MHz
   within ~1 dB (880 MHz spur −75 against −74). A calibration costs 9.5 ms.
-- **Range**: the LF path read real signals from 140 MHz to 1.1 GHz (LTE
-  700–960 up to −61 dBm), the HF path from 1.5 to 2.75 GHz (Wi-Fi bursts to
-  −44 dBm). The bands stop at the datasheet's 960 MHz and 2.5 GHz.
+- **Range**: past the datasheet's 150–960 MHz and 1.5–2.5 GHz, as
+  lr2021-sdr found (100–2740 MHz, LF input to at least 1480 MHz). On V1 the
+  100–1500 MHz band read the airband (117.5 MHz, −65 dBm) and LTE 800 (−44)
+  on the LF path; the 1.5–2.74 GHz band read Wi-Fi bursts (−31) and the LTE
+  2600 downlink (2632.5 MHz, −63) on the HF path. One calibration at 100 MHz
+  left the 1.2–1.5 GHz floor where a calibration at 1.2 GHz put it (−115 to
+  −116 dBm median).
 - Floor at 128 kHz: −105 to −125 dBm sub-GHz, −100 to −112 on the HF path.
 
 ### 8.2 Bands and who measures them
@@ -391,8 +395,8 @@ continuous RX → read.
 | Band | Range | Step | Filter | Steps | Sweeps/s (V1) |
 |---|---|---|---|---|---|
 | 2.4 GHz (dBm) | 2400–2500 MHz | 1 MHz | 1111 kHz | 101 | 20.0 |
-| Panorama 150–960 | 150–960 MHz, unbroken | 2 MHz | 2222 kHz | 406 | 5.0 |
-| 1.5–2.5 GHz | 1500–2500 MHz | 2 MHz | 2222 kHz | 501 | 4.2 |
+| Panorama 100–1500 | 100–1500 MHz, unbroken (LF path) | 2.5 MHz | 2666 kHz | 561 | 3.8 |
+| 1.5–2.74 GHz | 1500–2740 MHz (HF path) | 2.5 MHz | 2666 kHz | 497 | 4.3 |
 | 315 MHz | 281–320 MHz | 200 kHz | 222 kHz | 196 | 10.4–10.6 |
 | 433 MHz | 433.050–434.775 | 25 kHz | 59 kHz | 70 | 26.5–26.8 |
 | 868 MHz | 863–870 MHz | 50 kHz | 111 kHz | 141 | 14.5–14.8 |
@@ -406,9 +410,10 @@ range, rather than counted as no reading (12 of 70 steps at 433 MHz).
 
 The filters are the chip's own, at or above the CC1101's; the wide ones are as
 wide as the step, so nothing between steps goes unheard. A one-segment axis
-carries landmarks instead of the step footnote: the antenna bands under the
-panorama, W1/W6/W11 under 2.4 GHz, GNSS L1 and the LTE 1800/2100 downlinks
-(bands 3 and 1) and the ISM band under 1.5–2.5 GHz.
+carries landmarks instead of the step footnote: the antenna bands and ADS-B's
+1090 MHz under the LR2021's panorama, W1/W6/W11 under 2.4 GHz, GNSS L1, the
+LTE 1800/2100/2600 downlinks (bands 3, 1 and 7) and the ISM band under
+1.5–2.74 GHz.
 
 **The keyboard's radios come first** wherever both could measure a band,
 because lending the LR2021 stops Meshtastic (§8.3) and the CC1101 and nRF24 do
@@ -417,8 +422,8 @@ not. So:
 | Hardware | Bands |
 |---|---|
 | Keyboard only | 2.4 GHz (nRF24), 315/433/868/915 and the panorama (CC1101) |
-| LR2021 only | 2.4 GHz, 315/433/868/915, Panorama (150–960) and 1.5–2.5 GHz, all LR2021 |
-| Both | the keyboard's, plus *2.4 GHz · dBm*, *150–960 MHz* and 1.5–2.5 GHz on the LR2021 |
+| LR2021 only | 2.4 GHz, 315/433/868/915, Panorama (100–1500) and 1.5–2.74 GHz, all LR2021 |
+| Both | the keyboard's, plus *2.4 GHz · dBm*, *100–1500 MHz* and 1.5–2.74 GHz on the LR2021 |
 
 ### 8.3 Meshtastic's radio is lent
 
@@ -466,8 +471,8 @@ between its sweeps redraws nothing.
 
 | View | Longest LVGL gap | LVGL busy |
 |---|---|---|
-| Bars: 433 / panorama / 1.5–2.5 | 55 / 65 / 75 ms | 39 / 30 / 31 % |
-| Waterfall: 433 / panorama / 1.5–2.5 | 64 / 71 / 71 ms | 54 / 36 / 32 % |
+| Bars: 433 / 406-step panorama / 501-step HF | 55 / 65 / 75 ms | 39 / 30 / 31 % |
+| Waterfall: 433 / 406-step panorama / 501-step HF | 64 / 71 / 71 ms | 54 / 36 / 32 % |
 | Paused | 28 ms | 8 % |
 
 The ~50 ms a frame is drawing: 8–23 ms of rectangles (one to three per column),

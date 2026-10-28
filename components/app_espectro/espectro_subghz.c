@@ -28,8 +28,10 @@
  * THE LR2021 DRAWS ON THE SAME AXIS. It is Meshtastic's LoRa chip, not the
  * keyboard's, and it reads an RSSI in dBm per step too (board_lora_spectrum_*,
  * the same snapshot): so the same half draws it. It adds what the keyboard
- * cannot -- 150-960 MHz in ONE segment (no holes: its LF path covers it all)
- * and 2.4 GHz in dBm rather than the nRF24's one bit -- and, with no keyboard,
+ * cannot -- 100-1500 MHz in ONE segment on its LF path, 1.5-2.74 GHz on its HF
+ * path (lr2021-sdr measured both well past the datasheet's 150-960 MHz and
+ * 1.5-2.5 GHz, and so did V1, ESPECTRO §8.1) and 2.4 GHz in dBm rather than
+ * the nRF24's one bit -- and, with no keyboard,
  * it takes the fine bands as well. Where both radios could measure a band the
  * keyboard's wins (sg_band_source), because borrowing the LR2021 stops
  * Meshtastic for as long as the band is open, and the telemetry says so.
@@ -77,7 +79,7 @@ typedef struct {
     uint8_t  marks;        /* MARKS_*: what is labelled under a one-segment axis */
 } band_t;
 
-enum { MARKS_NONE = 0, MARKS_ANTENNA, MARKS_WIFI, MARKS_HF };
+enum { MARKS_NONE = 0, MARKS_LF, MARKS_WIFI, MARKS_HF };
 
 /* Index = ESP_BAND_*; ESP_BAND_24 is the nRF24's and has no row here. Rates on
  * V1: 433 12.9 Hz, 868 7.8, 915 10.7; the 532-step panorama 3.7 Hz
@@ -87,8 +89,9 @@ enum { MARKS_NONE = 0, MARKS_ANTENNA, MARKS_WIFI, MARKS_HF };
 /* The LR2021's filters are the nearest of its own at or above the CC1101's.
  * Its dwell is a floor: a step that has not settled reads again (board.cpp),
  * so too short a dwell costs time, never a wrong reading. 2.4 GHz is 101 steps
- * of 1 MHz under a 1.1 MHz filter; 150-960 is 406 of 2 MHz under 2.2 MHz, so
- * the steps touch and nothing between them goes unheard. */
+ * of 1 MHz under a 1.1 MHz filter; 100-1500 is 561 of 2.5 MHz and 1.5-2.74 GHz
+ * 497 under 2.67 MHz, so the steps touch, nothing between them goes unheard,
+ * and both fit BOARD_SPECTRUM_STEPS_MAX. */
 static const band_t BANDS[ESP_BAND_COUNT] = {
     [ESP_BAND_315] = { 1, {{281000, 320000}}, 200, 0x80, 203, 400, 2, 222, 100, 0 },
     [ESP_BAND_433] = { 1, {{433050, 434775}}, 25, 0xF0, 58, 800, 3, 59, 150, 0 },
@@ -97,10 +100,12 @@ static const band_t BANDS[ESP_BAND_COUNT] = {
     [ESP_BAND_PANORAMA] = { 3, {{281000, 361000}, {378000, 481000}, {749000, 962000}},
                             750, 0x00, 812, 200, 1, 0, 0, 0 },
     [ESP_BAND_LR24] = { 1, {{2400000, 2500000}}, 1000, 0, 0, 0, 4, 1111, 100, MARKS_WIFI },
-    [ESP_BAND_LRSUB] = { 1, {{150000, 960000}}, 2000, 0, 0, 0, 1, 2222, 100, MARKS_ANTENNA },
-    /* The HF path end to end, 501 steps of 2 MHz. Swept to 2.75 GHz on V1
-     *; the datasheet's 2.5 is where this stops. */
-    [ESP_BAND_LRHF] = { 1, {{1500000, 2500000}}, 2000, 0, 0, 0, 1, 2222, 100, MARKS_HF },
+    /* The LF path from 100 MHz, where the image calibration still holds
+     * (below it nothing reaches the samples), to 1.5 GHz, where the HF path
+     * takes over; the HF path to 2.74 GHz, the last frequency its synthesiser
+     * locks on (lr2021-sdr, research/rx-range-and-gain). */
+    [ESP_BAND_LRSUB] = { 1, {{100000, 1500000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_LF },
+    [ESP_BAND_LRHF] = { 1, {{1500000, 2740000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_HF },
 };
 
 /* Where an antenna path is matched, marked under the panorama's axis. */
@@ -108,15 +113,21 @@ static const struct { uint32_t khz; const char *tag; } ANT[4] = {
     { 315000, "315" }, { 433920, "433" }, { 868300, "868" }, { 915000, "915" },
 };
 
+/* The LR2021's 100-1500 MHz: the matched antenna paths and Mode S's 1090 MHz,
+ * where the ADS-B app listens on the same chip. */
+static const struct { uint32_t khz; const char *tag; } LF_MARKS[5] = {
+    { 315000, "315" }, { 433920, "433" }, { 868300, "868" }, { 915000, "915" }, { 1090000, "ADS-B" },
+};
+
 /* The Wi-Fi channels the nRF24's view marks, under the 2.4 GHz dBm axis. */
 static const struct { uint32_t khz; const char *tag; } WIFI_MARKS[3] = {
     { 2412000, "W1" }, { 2437000, "W6" }, { 2462000, "W11" },
 };
 
-/* Landmarks of 1.5-2.5 GHz: GNSS L1, the LTE 1800 and 2100 downlinks (bands 3
- * and 1, centres), and the 2.4 GHz ISM band's middle. */
-static const struct { uint32_t khz; const char *tag; } HF_MARKS[4] = {
-    { 1575420, "L1" }, { 1842500, "B3" }, { 2140000, "B1" }, { 2441750, "ISM" },
+/* Landmarks of 1.5-2.74 GHz: GNSS L1, the LTE 1800, 2100 and 2600 downlinks
+ * (bands 3, 1 and 7, centres), and the 2.4 GHz ISM band's middle. */
+static const struct { uint32_t khz; const char *tag; } HF_MARKS[5] = {
+    { 1575420, "L1" }, { 1842500, "B3" }, { 2140000, "B1" }, { 2441750, "ISM" }, { 2655000, "B7" },
 };
 
 esp_src_t sg_band_source(int band)
@@ -184,7 +195,7 @@ const char *sg_band_label(int band)
         case ESP_BAND_915:      return "915 MHz";
         case ESP_BAND_PANORAMA: return T(T_PANORAMA);
         case ESP_BAND_LR24:     return kbd ? T(T_BAND_24_DB) : T(T_BAND_24);
-        case ESP_BAND_LRSUB:    return kbd ? "150–960 MHz" : T(T_PANORAMA);
+        case ESP_BAND_LRSUB:    return kbd ? "100–1500 MHz" : T(T_PANORAMA);
         case ESP_BAND_LRHF:     return T(T_BAND_HF);
         default:                return "";
     }
@@ -591,7 +602,7 @@ static void stage_draw(lv_event_t *ev)
     } else {
         /* A fine span: round-number ticks, as many as fit. */
         static const uint32_t TICK_KHZ[] = { 100, 250, 500, 1000, 2000, 5000, 10000,
-                                             20000, 50000, 100000, 200000 };
+                                             20000, 50000, 100000, 200000, 500000 };
         const uint32_t span = b->seg[0].hi_khz - b->seg[0].lo_khz;
         uint32_t tick = TICK_KHZ[0];
         for (unsigned t = 0; t < sizeof TICK_KHZ / sizeof TICK_KHZ[0]; t++) {
@@ -609,14 +620,17 @@ static void stage_draw(lv_event_t *ev)
                           LV_TEXT_ALIGN_CENTER);
         }
         if (b->marks != MARKS_NONE) {
-            /* Where the antennas are matched (150-960), or the Wi-Fi channels
-             * (2.4 GHz): the row the step's footnote would take. */
-            const int nm = b->marks == MARKS_WIFI ? 3 : 4;
+            /* Where the antennas are matched (sub-GHz, and ADS-B on the
+             * LR2021's span), the Wi-Fi channels (2.4 GHz) or the HF
+             * landmarks: the row the step's footnote would take. */
+            const int nm = b->marks == MARKS_WIFI ? (int)(sizeof WIFI_MARKS / sizeof WIFI_MARKS[0])
+                         : b->marks == MARKS_HF   ? (int)(sizeof HF_MARKS / sizeof HF_MARKS[0])
+                                                  : (int)(sizeof LF_MARKS / sizeof LF_MARKS[0]);
             for (int k = 0; k < nm; k++) {
                 const uint32_t mk = b->marks == MARKS_WIFI ? WIFI_MARKS[k].khz
-                                  : b->marks == MARKS_HF ? HF_MARKS[k].khz : ANT[k].khz;
+                                  : b->marks == MARKS_HF ? HF_MARKS[k].khz : LF_MARKS[k].khz;
                 const char *tag = b->marks == MARKS_WIFI ? WIFI_MARKS[k].tag
-                                : b->marks == MARKS_HF ? HF_MARKS[k].tag : ANT[k].tag;
+                                : b->marks == MARKS_HF ? HF_MARKS[k].tag : LF_MARKS[k].tag;
                 for (int i = 0; i + 1 < s_n; i++) {
                     if (s_freq[i] / 1000u <= mk && s_freq[i + 1] / 1000u > mk) {
                         const int32_t x = step_x(&g, i);

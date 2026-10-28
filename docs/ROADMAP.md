@@ -477,8 +477,8 @@ keyboard gate (Phase 8).
 | Item | State | Notes |
 |---|---|---|
 | Radio bring-up, RMT capture, listening (CC1101) | ✅ | Chip version 0x14; edges reach the decoders |
-| LR2021 receive backend | ✅ | Without the keyboard, raw I/Q at 125 kS/s sliced to the same decoders; a real remote decoded live, frame-for-frame with the offline path, on V1 (SUBGHZ §8) |
-| LR2021 transmit | 🟢 | On the chip's OOK modem; on-air decode by a CC1101 owed |
+| LR2021 receive backend | ✅ | Without the keyboard, raw I/Q at 125 kS/s in one open-ended session, sliced to the same decoders; a real remote decoded live, frame-for-frame with the offline path, on V1 (SUBGHZ §8) |
+| LR2021 transmit | 🟢 | AM presets on the chip's OOK modem, FM presets as I/Q (ROM `0x0293`, TX_DONE with no FIFO error on V1); on-air decode of both by a CC1101 owed |
 | `.sub` files (Flipper format) | ✅ | Read and written; round-trip host test |
 | Frequency analyser | ✅ on V1 | 35-channel plan with a floor per channel; LoRa at 869.6 MHz found within a sweep |
 | Decoding a static-code remote from the air | ✅ | A fixed-code remote decoded and named on V1 |
@@ -493,7 +493,7 @@ keyboard gate (Phase 8).
 |---|---|---|
 | 2.4 GHz occupancy (nRF24L01) | ✅ | Wi-Fi channels and BLE advertising channels visible, hard edge at the ISM band top; 29.5 / 22.1 / 8.9 Hz sweep rates |
 | Sub-GHz power (CC1101) | ✅ on V1 | 315 / 433 / 868 / 915 spans and a 281–962 MHz panorama with a broken axis (3.7 sweeps/s); a T-Deck message shows at 869.55 MHz. **Owed:** a remote on 433.92, sensitivity at the panorama's edges |
-| LR2021 (no keyboard) | ✅ on V1 | 2.4 GHz in dBm (20 sweeps/s), 150–960 MHz panorama (5.0/s), 1.5–2.5 GHz (4.2/s), fine spans 10.5–26.4/s; Meshtastic lent and given back; 55–75 ms LVGL frames viewing, 28 ms paused (ESPECTRO §8) |
+| LR2021 (no keyboard) | ✅ on V1 | 2.4 GHz in dBm (20 sweeps/s), 100–1500 MHz panorama (3.8/s), 1.5–2.74 GHz (4.3/s), fine spans 10.5–26.4/s; Meshtastic lent and given back; 55–75 ms LVGL frames viewing, 28 ms paused (ESPECTRO §8) |
 | Wi-Fi layer | ✅ on V1 | The networks `svc_scan` holds, over the 2.4 GHz plot and in the telemetry; never by scanning |
 
 **Owed:** V2's and the AIR's LR2021; a Wi-Fi layer on the LR2021's dBm view; the CC1101
