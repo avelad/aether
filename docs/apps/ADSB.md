@@ -23,7 +23,9 @@ Mode S is pulse-position modulation at 1 Mbit/s: half-microsecond pulses. A
 software decoder (dump1090 and its descendants) samples the magnitude at
 2 MS/s or more. The LR2021's raw I/Q (lr2021-sdr, `board_lora_iq`) is limited
 by its 16 MHz SPI to 250 kS/s -- an eighth of that -- and its filter is ±40 kHz
-at 125 kS/s ([SUBGHZ.md §8](SUBGHZ.md)). No amount of software recovers a
+at 125 kS/s ([SUBGHZ.md §8](SUBGHZ.md)). lr2021-sdr reaches 800 kS/s (8-bit)
+on a register-level SPI at 26.67 MHz, above the datasheet's 16 MHz -- still
+short of 2 MS/s. No amount of software recovers a
 pulse the samples never saw.
 
 The tuning range is not the problem. lr2021-sdr's retuning test tracked a real

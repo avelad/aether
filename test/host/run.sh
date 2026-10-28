@@ -664,3 +664,14 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
 
 # AIR infrared codecs and .ir validation, against independent wire vectors.
 python3 test/host/run_infrared.py
+
+# LR2021 I/Q: the FSK pairs lora_fsk_iq.c writes, against arithmetic, and the
+# numbers board_lora_iq.cpp hands lr2021-sdr's library, run through the library
+# against its chip simulator.
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/board -I libraries/lr2021-iq/include \
+   test/host/test_lora_iq.c components/board/lora_fsk_iq.c \
+   libraries/lr2021-iq/src/lr2021_iq.c libraries/lr2021-iq/src/lr2021_iq_dev.c \
+   libraries/lr2021-iq/src/lr2021_iq_tx.c libraries/lr2021-iq/src/lr2021_sim.c \
+   -o /tmp/aether_lora_iq_test -lm
+/tmp/aether_lora_iq_test

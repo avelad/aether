@@ -2,8 +2,8 @@
  * The LR2021 as a sampled receiver -- private to the board component.
  *
  * Raw baseband from the chip's RX FIFO (lr2021-sdr's ROM 1.24 path, vendored in
- * libraries/lr2021-iq), 125,000 complex samples a second, handed to `sink` in
- * blocks as interleaved little-endian int16 I, Q. What the Sub-GHz backend
+ * libraries/lr2021-iq), 125,000 complex samples a second from 104 MHz to
+ * 2.74 GHz (measured on V1), handed to `sink` in blocks as interleaved little-endian int16 I, Q. What the Sub-GHz backend
  * slices OOK from when there is no CC1101. docs/apps/SUBGHZ.md §8 has the
  * measurements behind every choice in board_lora_iq.cpp.
  *
@@ -35,4 +35,13 @@ uint32_t board_lora_iq_restarts(void);
  * Meshtastic's radio for the burst and gives it back. Never from the LVGL task.
  * The caller owns the band's legality; the app asks before every shot. */
 bool board_lora_ook_tx(uint32_t frequency_hz, int8_t power_dbm,
+                       const int32_t *pulses, size_t count);
+
+/* Replay an FSK preset's pulse list on the LR2021: positive runs at the
+ * carrier plus `dev_hz`, negative at the carrier minus it, played as I/Q
+ * through the chip's ROM transmit path (board_lora_iq.cpp). LF PA, 150-960 MHz,
+ * power capped at +10 dBm. Borrows Meshtastic's radio for the burst, blocks the
+ * caller until it is sent and gives the radio back. The caller owns the band's
+ * legality; the app asks before every shot. */
+bool board_lora_fsk_tx(uint32_t frequency_hz, int8_t power_dbm, uint32_t dev_hz,
                        const int32_t *pulses, size_t count);

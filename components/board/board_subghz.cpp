@@ -1141,12 +1141,15 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
     if (was_running) board_subghz_stop();
 
     if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
-        /* The chip's OOK modem keys the same pulse list (board_lora_iq.cpp);
-         * the preset's modulation does not apply, OOK is what a remote is. The
-         * band is sub-GHz, so the LF PA at its band ceiling. */
-        const bool ok = board_lora_ook_tx(frequency_hz,
-                                          board_lora_max_power_dbm_for_frequency(frequency_hz),
-                                          pulses, count);
+        /* The same pulse list, keyed the way the preset modulates
+         * (board_lora_iq.cpp): an AM preset on the chip's OOK modem, an FM one
+         * as I/Q at the preset's deviation (2FSKDev238 / 2FSKDev476). The band
+         * is sub-GHz, so the LF PA at its band ceiling (the FSK path caps it). */
+        const int8_t dbm = board_lora_max_power_dbm_for_frequency(frequency_hz);
+        const uint32_t dev = preset == FLIPPER_SUBGHZ_PRESET_FM238 ? 2380u
+                           : preset == FLIPPER_SUBGHZ_PRESET_FM476 ? 47607u : 0u;
+        const bool ok = dev ? board_lora_fsk_tx(frequency_hz, dbm, dev, pulses, count)
+                            : board_lora_ook_tx(frequency_hz, dbm, pulses, count);
         s_transmitting = false;
         if (was_running) board_subghz_start(was_freq, was_preset);
         return ok;

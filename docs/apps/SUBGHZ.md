@@ -348,8 +348,9 @@ CC1101 unless the keyboard is fitted (the AIR takes no keyboard). The app receiv
 `board_subghz_radio()` picks the CC1101 whenever the accessory is there and the
 LR2021 otherwise, so the whole app — Listen, Record, Saved, the detection
 assistant, the analyser — runs unchanged, and plugging the keyboard back in
-returns it to the CC1101 on the next start. It also transmits, on the chip's
-OOK modem (§8.2), so Send and `.sub` replay work whichever radio is fitted.
+returns it to the CC1101 on the next start. It also transmits — AM presets on
+the chip's OOK modem, FM presets as I/Q (§8.2) — so Send and `.sub` replay work
+whichever radio is fitted.
 The app is gated by `present` (the accessory **or** an LR2021), not
 `needs_keyboard`. §8.1–8.3 are the measurements the backend stands on, taken on
 a V1 with an LR2021 and no keyboard.
@@ -375,8 +376,9 @@ delivers packets. RMT has nothing to time. Two other ways in:
   280 µs. A 300–400 µs OOK pulse would be timed to ±30 %; too coarse.
 - **Raw I/Q from the ROM**: an undocumented command (`0x0290`, ROM 1.24 only —
   the version fitted) routes baseband samples to the RX FIFO, found by
-  [lr2021-sdr](https://github.com/SAMS0N1TE/lr2021-sdr) (GPL-3.0). Its
-  `lr2021_iq.c`, unmodified, ran over our `LrContext` at 10 MHz:
+  [lr2021-sdr](https://github.com/SAMS0N1TE/lr2021-sdr) (MIT), whose library is
+  vendored unmodified in `libraries/lr2021-iq` (`tools/vendor-lr2021-iq.sh`).
+  Its `lr2021_iq.c` ran over our `LrContext` at 10 MHz:
   - **125,000 complex samples/s with no FIFO loss for 2 × 30 s**, using the
     1 KiB FIFO (the 256-byte one overflows in 3 ms). One sample is 8 µs.
   - **It costs a core**: the SPI bus is 98 % busy (62 % FIFO reads of ~207 µs,
@@ -402,7 +404,10 @@ keys, Te 336–337 µs. A press only 14 dB over the floor did not decode.
 
 ### 8.2 Transmitting
 
-**Built on the documented OOK modem** (`board_lora_ook_tx`,
+`board_subghz_transmit` keys the pulse list the way the preset modulates: AM650
+and AM270 on the OOK modem, FM238 and FM476 as I/Q.
+
+**AM presets on the documented OOK modem** (`board_lora_ook_tx`,
 board_lora_iq.cpp). A pulse list is quantised to the modem's bit grid — 10 µs a
 bit (100 kbps), each run `round(|µs|/10)` bits of 1 (carrier on) or 0 — and
 packed MSB first into the OOK packet payload, with no preamble, sync, CRC,
@@ -412,10 +417,28 @@ sent. The FIFO is fed as it drains, as the walkie's packet TX does
 the burst and given back. `board_subghz_transmit` sends the same bytes whichever
 radio is fitted, so Send, the remote library and `.sub` replay all work.
 
-**Raw I/Q TX** (`0x0293`, undocumented) is not used: the OOK modem is the
-documented path and enough for a remote. The on-air check is a decode of an
-LR2021 transmit by the keyboard's CC1101 on a second board (this one has no
-second receiver); **owed** — see ROADMAP.
+**FM presets as I/Q** (`board_lora_fsk_tx`). No documented modem takes an
+FSK timing list, so the list becomes baseband (`lora_fsk_iq.c`): a phasor of
+radius 48 turning at +dev for a positive run and −dev for a negative one —
+2,380 Hz for FM238 and 47,607 Hz for FM476, the CC1101 presets' `DEVIATN` —
+continuous in phase, each run's end rounded on the absolute time. lr2021-sdr's
+`lr2021_iq_transmit` plays it through the ROM's undocumented I/Q transmit
+(`0x0293`) at 125,000 pairs a second, the rate lr2021-sdr found to keep a 2-FSK
+deviation (76,800 halves it, 38,400 inverts it), inside its tested contract
+(`LR2021_IQ_TX_CHECKED`: LF PA, 150–960 MHz, at most +10 dBm, |IQ| ≤ 56,
+900 ms a burst). A burst holds 32,767 pairs (262 ms); a longer list goes as
+several, each ended on a run boundary, with the chip's reset between them. The
+library feeds the 1 KiB TX FIFO by polling, so the burst runs like the stream:
+priority 1 on core 1.
+
+Measured on V1 at 433.92 MHz and 0 dBm: 200 runs of ±400 µs at FM476 (one
+burst, 164 ms with setup and recovery) and 1,500 runs at FM238 (three bursts,
+838 ms) both ended in TX_DONE with no FIFO error, the TX FIFO never under
+725 bytes, through 1,020-byte FIFO writes.
+
+The on-air check of both paths is a decode of an LR2021 transmit by the
+keyboard's CC1101 on a second board (this one has no second receiver);
+**owed** — see ROADMAP.
 
 ### 8.3 The stream, measured
 
@@ -457,8 +480,33 @@ all of its 1 ms at 250, so both overflow at once. On V2 the IRQ is a direct GPIO
 240–256 of 1024). At 250 kS/s priority 1 runs 30 s clean but priority 2 loses
 data after 4.4 s to one 6.4 ms gap: with 1 ms of FIFO the margin is one
 preemption. The V1 backend streams 125 kS/s (±40 kHz) at priority 1 on core 1,
-owning that core's idle time while it listens; its idle task leaves the watchdog
-meanwhile.
+owning that core's idle time while it listens. Its idle task leaves the
+watchdog meanwhile through `esp_task_wdt_reconfigure`, which also unhooks the
+idle callback: removing the idle task with `esp_task_wdt_delete` alone left the
+hook feeding a task the watchdog no longer knew, and every pass of the idle
+task printed an error line — ~6 ms of UART on core 1 that overflowed the FIFO
+at the start of each stream.
+
+**One open-ended session per listen** (`lr2021_iq_stream_session`), not 60 s
+streams re-armed back to back. Its FIFO reads and level checks (V1, 433.92 MHz,
+6 s each, 125 kS/s):
+
+| FIFO read | Level read | Level reads | Longest gap | Restarts |
+|---|---|---|---|---|
+| 256 B | 1 pass in 4 | 7,667 | 0.88 ms | 0 |
+| **256 B** | **1 pass in 8** | **3,926** | **0.87 ms** | **0** |
+| 512 B | 1 pass in 4 | 7,709 | 1.31 ms | 0 |
+| 1,020 B | every pass / 1 in 4 | — | ~1.9 ms | 11 / 5 |
+
+Between level reads the library reads 90 % of what the nominal rate delivered
+since; a wrong guess is a FIFO underflow the checked stream rejects before the
+block is published. 1,020-byte reads are lr2021-sdr's figure on its own
+register-level SPI at 26.67 MHz; through this driver at 16 MHz they leave
+~1.9 ms between passes against a FIFO that fills in 2 ms, and overflow. The
+backend reads 256 bytes with a level read in eight passes. The session ran
+clean at 104, 110, 120, 1,300, 2,600 and 2,740 MHz (HF path from 1.5 GHz);
+at 100 MHz the chip refuses the configuration on V1, so the I/Q path starts at
+104 MHz there.
 
 **Live slicing works.** The 125 kS/s stream at priority 1 on core 1 (fast SPI
 path, gain fixed at G10) slices every block in the stream's own sink — power
