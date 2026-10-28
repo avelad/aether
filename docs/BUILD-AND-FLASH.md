@@ -731,7 +731,7 @@ to `site/` for **GitHub Pages**. Its one dependency is
   and trademark notice in its footer.
 
 **Publishing.** `.github/workflows/docs.yml` builds the site on every push to
-`main` that touches the documentation and deploys it with GitHub's Pages
+`main` — every merged pull request, whatever it touched — and deploys it with GitHub's Pages
 actions. It passes `--base` from the Pages configuration (`/<repository>/` for a
 project site) and `--repo` from the repository itself. Enable it once under
 *Settings › Pages › Source: GitHub Actions*.

@@ -89,6 +89,9 @@ The images are attached some minutes after the release appears (the build);
 until then a device asking for the newest manifest gets a 404 and says the
 server could not be reached.
 
+Every push to `main` also publishes the documentation site
+(`.github/workflows/docs.yml`, [BUILD-AND-FLASH §3](BUILD-AND-FLASH.md)).
+
 `workflow_dispatch` with a `tag` rebuilds and re-attaches the assets of an
 existing release.
 

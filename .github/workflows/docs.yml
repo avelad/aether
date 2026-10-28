@@ -2,20 +2,12 @@
 # Enable it once under Settings › Pages › Source: "GitHub Actions".
 name: Docs
 
+# Every merge into main publishes the site, whatever the pull request touched:
+# the pages link into the code, and a path filter would leave them pointing at
+# a tree that has moved on.
 on:
   push:
     branches: [main]
-    paths:
-      - "docs/**"
-      - "README.md"
-      - "AGENTS.md"
-      - "sim/README.md"
-      - "coproc/README.md"
-      - "hardware/README.md"
-      - "tools/patches/README.md"
-      - "tools/docs/**"
-      - "assets/logo/**"
-      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
