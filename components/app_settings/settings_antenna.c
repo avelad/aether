@@ -25,7 +25,7 @@
 #include "os_core.h"
 #include "os_metrics.h"
 
-static lv_obj_t *s_int, *s_ext, *s_users;
+static lv_obj_t *s_int, *s_ext;
 
 bool settings_antenna_present(void)
 {
@@ -77,12 +77,11 @@ static lv_obj_t *chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
 
 /* The apps on this antenna, by their own localized names. Sub-GHz only while
  * it is the LR2021 that serves it. */
-static void users_text(char *out, size_t cap, bool lr2021)
+static void users_text(char *out, size_t cap)
 {
     static const char *const LR[] = {"meshtastic", "adsb", "espectro", "subghz", "walkie"};
-    static const char *const SX[] = {"meshtastic"};
-    const char *const *ids = lr2021 ? LR : SX;
-    const size_t n = lr2021 ? sizeof LR / sizeof LR[0] : 1;
+    const char *const *ids = LR;
+    const size_t n = sizeof LR / sizeof LR[0];
     size_t k = 0;
     out[0] = '\0';
     for (size_t i = 0; i < n; i++) {
@@ -97,7 +96,7 @@ static void users_text(char *out, size_t cap, bool lr2021)
 static void gone_cb(lv_event_t *e)
 {
     (void)e;
-    s_int = s_ext = s_users = NULL;
+    s_int = s_ext = NULL;
 }
 
 void settings_antenna_detail(lv_obj_t *root)
@@ -123,15 +122,17 @@ void settings_antenna_detail(lv_obj_t *root)
     s_ext = chip(bar, settings_d(D_MESH_ANT_EXT), BOARD_ANT_EXTERNAL);
     paint();
 
-    char users[160];
-    users_text(users, sizeof users, lr2021);
-    /* Stacked, the name over the list: five app names do not fit beside it. */
-    lv_obj_t *ur = settings_stacked(c, settings_d(D_ANT_USERS));
-    s_users = lv_label_create(ur);
-    lv_label_set_text(s_users, users);
-    lv_obj_set_width(s_users, LV_PCT(100));
-    lv_label_set_long_mode(s_users, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_color(s_users, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    if (lr2021) {
+        char users[160];
+        users_text(users, sizeof users);
+        /* Stacked, the name over the list: five app names do not fit beside it. */
+        lv_obj_t *ur = settings_stacked(c, settings_d(D_ANT_USERS));
+        lv_obj_t *users_label = lv_label_create(ur);
+        lv_label_set_text(users_label, users);
+        lv_obj_set_width(users_label, LV_PCT(100));
+        lv_label_set_long_mode(users_label, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_color(users_label, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    }
 
     /* Said before the switch is touched: what goes out through the socket. */
     lv_obj_t *warn = lv_label_create(root);
