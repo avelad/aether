@@ -54,6 +54,29 @@ static bool setup_incomplete(void)
     }
     return value == 0;
 }
+
+static void setup_check_compass_centre(void)
+{
+    lv_obj_t *glyph = find_by_text(lv_screen_active(), AETHER_SYM_COMPASS);
+    step("compass preview is present", glyph != NULL);
+    if (!glyph) return;
+    lv_obj_t *ring = lv_obj_get_parent(glyph);
+    lv_obj_t *pane = lv_obj_get_parent(ring);
+    lv_area_t circle, content, icon;
+    lv_obj_get_coords(ring, &circle);
+    lv_obj_get_content_coords(pane, &content);
+    lv_obj_get_coords(glyph, &icon);
+    step("compass preview is horizontally centred in its pane",
+         abs(circle.x1 + circle.x2 - content.x1 - content.x2) <= 2);
+    step("compass preview is vertically centred in its pane",
+         abs(circle.y1 + circle.y2 - content.y1 - content.y2) <= 2);
+    step("compass glyph is centred inside the ring",
+         abs(icon.x1 + icon.x2 - circle.x1 - circle.x2) <= 2 &&
+         abs(icon.y1 + icon.y2 - circle.y1 - circle.y2) <= 2);
+    step("compass preview fits without clipping",
+         circle.x1 >= content.x1 && circle.x2 <= content.x2 &&
+         circle.y1 >= content.y1 && circle.y2 <= content.y2);
+}
 static bool setup_checkpoint(const char *state)
 {
     settle(40);
@@ -189,6 +212,15 @@ static int run_setup_test(bool wide)
         } else setup_press(setup_w(W_SD_SKIP));
     } else step("inserted card skips the card step", find_by_text(lv_screen_active(), setup_w(W_SD_MISSING)) == NULL);
     step("compass step is visible", find_by_text(lv_screen_active(), setup_w(W_COMPASS)) != NULL);
+    settle(40);
+    setup_check_compass_centre();
+    setup_press(AETHER_SYM_ROTATE);
+    settle(40);
+    setup_check_compass_centre();
+    if (setup_checkpoint("compass-rotated")) return s_story_fail != before;
+    setup_press(AETHER_SYM_ROTATE);
+    settle(40);
+    setup_check_compass_centre();
     if (setup_checkpoint("compass")) return s_story_fail != before;
     step("calibration opens before the shell", setup_press(setup_w(W_CALIBRATE)) && os_modal_is_open() && os_app_count() == 0);
     if (setup_checkpoint("calibration")) return s_story_fail != before;

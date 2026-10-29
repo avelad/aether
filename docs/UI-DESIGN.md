@@ -962,9 +962,10 @@ The microSD card has no physical card-detect line, so the wizard uses the
 board's cached mount state. Mount retries run on a background task; a timer
 advances when a card becomes available. A mounted card omits the step in both
 directions and reduces the step count. The wizard never formats a card.
-The compass card places its text and ring side by side in landscape, with
-Start and Skip visible together; its successful or skipped return leads to
-final review rather than completing setup itself.
+The compass preview is centred on both axes within its illustration pane,
+including after rotation. The compass card places its text and ring side by
+side in landscape, with Start and Skip visible together; its successful or
+skipped return leads to final review rather than completing setup itself.
 
 `test/host/run_setup.py --full` exercises both panels, both orientations and six
 languages with isolated NVS/store/card fixtures. It checks six-digit PIN

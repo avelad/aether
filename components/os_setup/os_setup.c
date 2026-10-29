@@ -486,6 +486,11 @@ static void show_step(step_t step)
     lv_obj_set_style_pad_column(s_body, 32, 0);
     s_intro = box(s_body, LV_FLEX_FLOW_COLUMN);
     s_fields = box(s_body, LV_FLEX_FLOW_ROW_WRAP);
+    if (step == COMPASS) {
+        lv_obj_set_flex_flow(s_fields, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(s_fields, LV_FLEX_ALIGN_CENTER,
+                             LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    }
     lv_obj_set_scrollable(s_fields, true);
     lv_obj_set_scroll_dir(s_fields, LV_DIR_VER);
     const int titles[] = {W_LANG, W_NAME, W_TIME, W_LOCK, W_SD, W_COMPASS, W_READY};
