@@ -3653,7 +3653,10 @@ static lv_obj_t *info_row(lv_obj_t *card, const char *sym, const char *label, co
 {
     if (lv_obj_get_child_count(card) > 0) hairline(card, 76);
     lv_obj_t *r = lv_obj_create(card);
-    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    /* Flex packs content-height tracks at the top, even with a minimum
+     * height. Give this single-line/two-line row its actual touch height so
+     * icons, text and trailing controls share the row's vertical centre. */
+    lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
     row_style(r);

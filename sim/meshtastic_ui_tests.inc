@@ -625,12 +625,26 @@ static void run_mesh_thread_test(void)
 /* Removing a channel from its information screen: the primary never offers
  * it, a secondary does, and confirming clears the slot and its history the
  * way Settings does -- the same svc_mesh_channel_remove() underneath. */
+static bool mesh_info_row_centered(const char *label)
+{
+    lv_obj_t *text = find_by_text(lv_screen_active(), label);
+    if (!text) return false;
+    lv_obj_t *row = lv_obj_get_parent(lv_obj_get_parent(text));
+    lv_area_t bounds; lv_obj_get_coords(row, &bounds);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+        lv_area_t child; lv_obj_get_coords(lv_obj_get_child(row, i), &child);
+        /* Centres may differ by half a pixel when heights have different parity. */
+        if (abs((child.y1 + child.y2) - (bounds.y1 + bounds.y2)) > 1) return false;
+    }
+    return true;
+}
+
 static void run_mesh_channel_remove_test(void)
 {
-    const int lang = OS_LANG_EN;
-    os_i18n_set_lang(lang);
     const uint32_t peer = 0x55667788;
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++)
     for (int wide = 0; wide < 2; wide++) {
+        os_i18n_set_lang(lang);
         os_app_home(); mesh_ui_seed();
         os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
         const mesh_conv_t mont = {.channel = 1}, primary = {.channel = 0};
@@ -645,7 +659,8 @@ static void run_mesh_channel_remove_test(void)
         /* The header heads the open view; the list below it carries the same
          * name, so the tap goes where the header is drawn -- low in it, under
          * the notification banner that opening from a notice leaves on top. */
-        const int hx = lv_display_get_horizontal_resolution(NULL) / 2, hy = 48 + 92;
+        const int hx = lv_display_get_horizontal_resolution(NULL) / 2;
+        const int hy = (os_ui_cutout_top() ? os_ui_cutout_top() : 48) + 92;
         tap(hx, hy, 150);
         step("primary channel information opens", os_view_depth() == 3);
         step("the primary channel cannot be removed",
@@ -658,6 +673,10 @@ static void run_mesh_channel_remove_test(void)
         step("secondary channel information opens", os_view_depth() == 3);
         lv_obj_t *rm = mesh_ui_button(lv_screen_active(), M_STR[lang][M_CH_REMOVE]);
         step("a secondary channel offers removal", rm != NULL);
+        const int rows[] = {M_CH_ALERTS, M_CH_SHARE, M_CH_SETTINGS, M_CH_CLEAR, M_CH_REMOVE};
+        for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++)
+            step("channel info: icons, text and controls are vertically centred",
+                 mesh_info_row_centered(M_STR[lang][rows[i]]));
         mesh_ui_shot("channel-info", lang, wide);
         step("removal asks first", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
         char named[64];
@@ -679,6 +698,7 @@ static void run_mesh_channel_remove_test(void)
              os_view_depth() == 1 && !find_by_text(lv_screen_active(), "Montaña"));
         os_app_home();
     }
+    os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0); settle(30);
 }
 
