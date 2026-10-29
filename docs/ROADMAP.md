@@ -131,7 +131,7 @@ LILYGO released together for the AIR's LR2021).
 | Rotation | ✅ | Auto and fixed angles; touch transformed; keyboard override restores the user's choice on unplug |
 | i18n | ✅ | Six languages (ES, EN, FR, DE, IT, PT); per-app catalogues; `--audit-fonts` checks every label |
 | Settings | ✅ | Sectioned home; display, date/time (SNTP, GNSS, DST-aware zones), battery, network, sensors, storage, notifications, keyboard, lock, language, about, factory reset |
-| First-boot setup | ✅ | Language, device name, lock screen |
+| First-boot setup | ✅ | Responsive language/name/time/zone/PIN wizard, conditional microSD guidance, compass calibration, explicit final commit and restart recovery |
 
 **Open**
 

@@ -1,7 +1,8 @@
 /*
  * os_setup — the boot splash and the one-time first-boot wizard: pick language
- * (applied immediately, no restart), name the device (kept for networking), and
- * choose whether to enable the lock screen. Runs before the shell; calls done()
+ * (previewed without persistence), name the device, choose time and zone, an
+ * optional six-digit PIN, card guidance and compass calibration. Drafts live
+ * in RAM; an interrupted first boot starts at language again. Runs before the shell; calls done()
  * when finished (first boot) or right after the splash (later boots).
  */
 #pragma once

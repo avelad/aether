@@ -52,6 +52,7 @@ static lv_obj_t   *s_bar;
 static lv_obj_t   *s_go;
 static lv_obj_t   *s_go_label;
 static lv_obj_t   *s_quit;
+static lv_obj_t   *s_layout, *s_text, *s_actions;
 static lv_timer_t *s_timer;
 static bool        s_touched[SEGMENTS];
 static bool        s_running;      /* holding the motion service and the screen */
@@ -84,6 +85,7 @@ static void card_deleted(lv_event_t *e)
     release();
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
     s_card = s_body = s_status = s_track = s_ball = s_bar = s_go = s_go_label = s_quit = NULL;
+    s_layout = s_text = s_actions = NULL;
     void (*cb)(bool) = s_done;
     s_done = NULL;
     if (cb) cb(s_ok);
@@ -272,6 +274,33 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg,
     return b;
 }
 
+/* Resize existing widgets only: layout callbacks must not create children. */
+static void reflow(lv_event_t *e)
+{
+    (void)e;
+    if (!s_layout) return;
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    lv_obj_set_style_max_width(s_card, wide ? 1104 : 640, 0);
+    lv_obj_set_flex_flow(s_layout, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(s_text, wide ? LV_PCT(60) : LV_PCT(100));
+    lv_obj_set_flex_flow(s_actions, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(s_go, wide ? LV_PCT(48) : LV_PCT(100));
+    lv_obj_set_width(s_quit, wide ? LV_PCT(48) : LV_PCT(100));
+}
+
+static lv_obj_t *container(lv_obj_t *p, lv_flex_flow_t flow)
+{
+    lv_obj_t *o = lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_row(o, 16, 0);
+    lv_obj_set_style_pad_column(o, 24, 0);
+    lv_obj_set_flex_flow(o, flow);
+    lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_clickable(o, false);
+    return o;
+}
+
 void os_magcal_open(void (*done)(bool ok), bool allow_skip)
 {
     if (os_modal_is_open()) return;
@@ -287,14 +316,16 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_card, 24, LV_PART_MAIN);
     lv_obj_add_event_cb(s_card, card_deleted, LV_EVENT_DELETE, NULL);
+    s_layout = container(s_card, LV_FLEX_FLOW_COLUMN);
+    s_text = container(s_layout, LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_t *t = lv_label_create(s_card);
+    lv_obj_t *t = lv_label_create(s_text);
     lv_obj_set_width(t, LV_PCT(100));
     lv_label_set_text(t, T(M_TITLE));
     lv_obj_set_style_text_font(t, &aether_font_32, LV_PART_MAIN);
     lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
-    s_body = lv_label_create(s_card);
+    s_body = lv_label_create(s_text);
     lv_obj_set_width(s_body, LV_PCT(100));
     lv_label_set_long_mode(s_body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_body, &aether_font_26, LV_PART_MAIN);
@@ -303,7 +334,7 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
 
     /* The track: a grey circle, with the touched runs drawn over it in red,
      * both by draw_ring(). */
-    s_track = lv_obj_create(s_card);
+    s_track = lv_obj_create(s_layout);
     lv_obj_set_size(s_track, RING_PX, RING_PX);
     lv_obj_set_style_radius(s_track, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_track, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -322,20 +353,23 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
     lv_obj_set_clickable(s_ball, false);
     lv_obj_center(s_ball);
 
-    s_status = lv_label_create(s_card);
+    s_status = lv_label_create(s_text);
     lv_obj_set_width(s_status, LV_PCT(100));
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(s_status, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_status, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_hidden(s_status, true);
 
-    s_bar = lv_bar_create(s_card);
+    s_bar = lv_bar_create(s_text);
     lv_obj_set_size(s_bar, LV_PCT(100), 12);
     lv_bar_set_range(s_bar, 0, 100);
     lv_bar_set_value(s_bar, 0, LV_ANIM_OFF);
     lv_obj_set_hidden(s_bar, true);
 
-    s_go = button(s_card, T(M_START), 0x2f6feb, start_cb);
+    s_actions = container(s_card, LV_FLEX_FLOW_COLUMN);
+    s_go = button(s_actions, T(M_START), 0x2f6feb, start_cb);
     s_go_label = lv_obj_get_child(s_go, 0);
-    s_quit = button(s_card, allow_skip ? T(M_SKIP) : T(M_CANCEL), 0x21262d, quit_cb);
+    s_quit = button(s_actions, allow_skip ? T(M_SKIP) : T(M_CANCEL), 0x21262d, quit_cb);
+    lv_obj_add_event_cb(s_card, reflow, LV_EVENT_SIZE_CHANGED, NULL);
+    reflow(NULL);
 }

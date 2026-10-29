@@ -13,6 +13,11 @@ static os_lang_t s_lang = OS_LANG_EN;
 
 os_lang_t os_i18n_lang(void) { return s_lang; }
 
+void os_i18n_preview_lang(os_lang_t lang)
+{
+    if (lang >= 0 && lang < OS_LANG_COUNT) s_lang = lang;
+}
+
 bool os_i18n_set_lang(os_lang_t lang)
 {
     if (lang < 0 || lang >= OS_LANG_COUNT || lang == s_lang) return false;

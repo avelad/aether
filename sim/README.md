@@ -373,8 +373,18 @@ here. Two things do need hand-editing when they change:
 ## First run
 
 The first-boot wizard appears, because NVS starts empty — same as a fresh
-device. Click through it. `sim_nvs.txt` then persists your settings between
-runs; delete it to see the wizard again.
+device. Click through language, name, time/zone, an optional six-digit PIN,
+card guidance (only without a mounted card), compass calibration and final review.
+Only the final confirmation marks setup complete. A reset or power-off before
+that starts the wizard at language again. `sim_nvs.txt` persists the completed
+settings between runs; delete it to see the wizard again.
+
+`python3 test/host/run_setup.py --full --shots /tmp/aether-setup-shots` runs the
+real first-boot screens on both panels and orientations in six languages,
+checks conditional microSD routing, PIN confirmation, calendar validation and
+final persistence, and starts fresh processes after interruptions at each
+checkpoint. The command creates isolated NVS, store and card fixtures.
+`--test-setup` is the underlying simulator mode; it requires incomplete setup.
 
 Remote ID assertions: `--test-remoteid` checks compact counters, empty-state
 copy, the radio gate, stable aircraft rows and detail navigation in both orientations.

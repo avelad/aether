@@ -281,6 +281,10 @@ for sg_panel in amoled tft; do
   case "$SG_OUT" in /tmp/aether-ui-subghz.*) rm -rf -- "$SG_OUT";; esac
 done
 
+echo
+echo "First-boot setup, navigation, rotation and interruption recovery:"
+python3 "$ROOT/test/host/run_setup.py" --shots "$OUT/setup" || fail=$((fail+1))
+
 # The story is one run, one device, the sequence a person performs. Every
 # scenario above is a slice; this is the only check that fails when the SEAMS
 # between them are wrong.

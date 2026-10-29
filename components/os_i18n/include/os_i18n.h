@@ -31,6 +31,10 @@ void os_i18n_init(void);
 /* The active language. Apps index their own string tables with this. */
 os_lang_t os_i18n_lang(void);
 
+/* First-boot preview only: changes the active language without writing NVS.
+ * The setup transaction persists it when the user completes the wizard. */
+void os_i18n_preview_lang(os_lang_t lang);
+
 /* Persist a new language. Returns true if it changed (caller then restarts the
  * device to apply it). */
 bool os_i18n_set_lang(os_lang_t lang);

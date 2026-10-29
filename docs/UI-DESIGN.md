@@ -919,3 +919,55 @@ Save validates Base64/hex input before writing anything. Joining, creation and f
 configuration sharing belong there; each channel's information owns its alerts
 and removal. Settings keeps its standard scrolling radio cards, with no duplicate
 identity, channel, position or alert controls. Power reads simply 22 dBm.
+
+
+## 28. First-boot setup
+
+The wizard runs before the shell. It shows language, device name, time and time
+zone, an optional six-digit PIN with confirmation, microSD guidance when no
+card is mounted, compass calibration and a final review. The last action saves
+preferences and commits `setup/done` before handing the display to the shell.
+An interruption before that marker starts at language on the next boot. Draft
+name, language, zone, manual clock and PIN remain in RAM while navigating;
+failed final writes leave the completion marker unset and offer Retry.
+Calibration results belong to the motion service and are stored when a fit
+succeeds; the wizard still starts at language after an interrupted attempt.
+
+Portrait stacks the introduction and fields. Landscape places the introduction
+at 42% of the content width and fields in the remaining space. The fixed footer
+keeps the primary action visible; only the fields scroll. Back uses the shell
+navigation geometry: a 96 px bottom bar in portrait and a 96 px right-hand rail
+in landscape, with the arrow occupying the first third and no Home control.
+The camera hole falls in the empty middle of the landscape rail. Buttons and single-line
+fields are 96 px high, headings use the 32 px prose face and body text uses the
+26 px face. The language grid uses two columns in portrait and three in landscape.
+V1 TFT reserves the camera cutout above portrait content and in the right
+landscape margin. AMOLED uses the shared true-black background.
+
+A 48 px rotation control with a 96 px hit area sits beside the step count. It previews portrait or
+landscape without rebuilding fields; the chosen fixed angle is persisted with
+the final preferences. Portrait also disables the accessory landscape hold so
+attaching the keyboard does not override that explicit choice. An incomplete attempt does not save rotation.
+The shared input layer owns the keyboard. While typing, the wizard reserves its
+height, hides its introduction/header and keeps the primary action and Back
+above the keyboard.
+Names capitalize sentences and are limited to 31 UTF-8 bytes without splitting
+a character. PIN input accepts exactly six decimal digits; mismatched
+confirmation cannot advance. Manual time accepts a real local calendar date and
+time in the chosen zone, rejecting invalid dates and daylight-saving gaps.
+Automatic time does not enable a radio: it uses the normal clock services after
+the shell starts and distinguishes a valid clock from a pending sync.
+
+The microSD card has no physical card-detect line, so the wizard uses the
+board's cached mount state. Mount retries run on a background task; a timer
+advances when a card becomes available. A mounted card omits the step in both
+directions and reduces the step count. The wizard never formats a card.
+The compass card places its text and ring side by side in landscape, with
+Start and Skip visible together; its successful or skipped return leads to
+final review rather than completing setup itself.
+
+`test/host/run_setup.py --full` exercises both panels, both orientations and six
+languages with isolated NVS/store/card fixtures. It checks six-digit PIN
+confirmation, calendar validation, conditional card routing, insertion during
+the wizard, calibration entry/skip, final persistence and process restarts at
+intermediate checkpoints and after completion. Screenshots remain outside the repository.

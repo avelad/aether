@@ -1626,6 +1626,7 @@ static void type_keys(const char *keys)
 #include "subghz_tests.inc"
 #include "infrared_tests.inc"
 #include "net_tests.inc"
+#include "setup_tests.inc"
 #include "espectro_tests.inc"
 
 
@@ -1687,7 +1688,7 @@ int main(int argc, char **argv)
     bool nfc_test = false;
     bool volume_test = false;
     bool os_list_test = false;
-    bool input_test = false, input_extra_test = false;
+    bool input_test = false, input_extra_test = false, setup_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *magcal_seed = NULL, *tilt_arg = NULL;
     const char *wifi_join_ssid = NULL;
@@ -1713,6 +1714,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--smoke")) smoke = true;
         if (!strcmp(argv[i], "--check-slider-ends")) slider_ends = true;
         if (!strcmp(argv[i], "--story")) story = true;
+        if (!strcmp(argv[i], "--test-setup")) setup_test = true;
         if (!strcmp(argv[i], "--test-net")) {
             net_test = true;
             if (!getenv("AETHER_LAN_FIXTURE")) setenv("AETHER_LAN_FIXTURE", AETHER_NET_FIXTURE_PATH, 1);
@@ -1908,6 +1910,7 @@ int main(int argc, char **argv)
 
     os_setup_start(start_shell);
 
+    if (setup_test) return run_setup_test(shot_wide);
     if (net_test) return run_net_test();
     if (story) return run_story();
     if (subghz_test) return run_subghz_test();

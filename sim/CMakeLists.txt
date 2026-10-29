@@ -60,6 +60,13 @@ add_custom_target(aether_i18n DEPENDS ${I18N_INC})
 
 file(GLOB LVGL_SRC ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
 file(GLOB_RECURSE LVGL_SRC_ALL ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
+# LVGL's snapshot pointer-returning API uses LV_RESULT_INVALID (zero) in its
+# object-check macro. C accepts this null pointer constant; Clang warns about
+# its non-literal spelling. Keep this exception on that upstream source only.
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    set_property(SOURCE ${ROOT}/managed_components/lvgl__lvgl/src/draw/snapshot/lv_snapshot.c
+        APPEND PROPERTY COMPILE_OPTIONS -Wno-non-literal-null-conversion)
+endif()
 file(GLOB_RECURSE IR_PROTOCOLS ${ROOT}/libraries/flipper-infrared/encoder_decoder/*.c)
 set(IR_ASSETS_HEADER ${CMAKE_BINARY_DIR}/infrared_assets.inc)
 add_custom_command(OUTPUT ${IR_ASSETS_HEADER}
