@@ -440,6 +440,11 @@ Settings assertions: `--test-settings` checks stacked sections, one/two columns,
 96px rows, retained controls on live rotation, GNSS summary updates and real
 pointer navigation into all 19 detail screens in both orientations.
 `test/ui/run.sh` runs it for TFT and AMOLED with isolated NVS and storage.
+Reset checks cover six languages, the 112 px primary action, separate 96 px
+confirmation actions, cancellation, outside dismissal, reopening and rotation.
+`python3 test/host/run_settings_reset.py --shots /tmp/aether-reset-shots` also
+confirms actual NVS erasure and restart while preserving independently seeded
+internal and microSD files. Every destructive run uses isolated storage.
 
 ### Compact home regression
 

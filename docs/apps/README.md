@@ -880,6 +880,10 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
   power source), sensors (compass calibration), storage (card and internal,
   pruning), background services, about, factory reset.
 - Every control the control centre also owns follows it live.
+- Factory reset explains that saved settings are erased and initial setup opens
+  after restart. Internal files and microSD files are preserved. The action has
+  a 112 px target; a shared modal asks for confirmation with separate 96 px
+  Cancel and Reset actions, stacked in portrait and side by side in landscape.
 
 **What it does not do**
 - Accounts, backup or restore; a factory reset clears settings, never the card.

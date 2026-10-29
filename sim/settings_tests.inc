@@ -46,6 +46,8 @@ static lv_obj_t *settings_test_mesh_switch(lv_obj_t *root)
     return NULL;
 }
 
+#include "settings_reset_tests.inc"
+
 static int run_settings_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -154,6 +156,7 @@ static int run_settings_test(void)
             settle(80);
         }
     }
+    run_settings_reset_test();
     svc_gnss_set_enabled(gnss_was);
     os_i18n_set_lang(lang_was);
     os_ui_set_rotation_mode(rot_was);
