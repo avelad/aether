@@ -147,6 +147,17 @@ Portrait works and is checked by `--smoke`, but almost nobody will see it.
   range. Sideways the four groups sit in two columns; stacked, the last one and
   the footnote do not fit a 568 px screen.
 
+### Frequency references
+
+The dBm plots keep frequency ticks and named references in separate rows.
+References use the 16 px face's measured text widths and an 8 px minimum
+horizontal gap. They fill the first available row in frequency order, adding
+space below the plot only when a second row is needed. The frequency marks
+stay at their measured columns; text is kept inside the plot's horizontal
+bounds. The MHz unit has a dedicated header above plots with named references.
+Numeric ticks at the edges also stay inside the plot. Bars and Waterfall share
+this layout on both panels and in both orientations.
+
 ### Absolute or auto
 
 **Absolute** is the default, with thresholds calibrated on §2's measurement: under

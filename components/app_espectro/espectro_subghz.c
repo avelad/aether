@@ -108,25 +108,27 @@ static const band_t BANDS[ESP_BAND_COUNT] = {
     [ESP_BAND_LRHF] = { 1, {{1500000, 2740000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_HF },
 };
 
+typedef struct { uint32_t khz; const char *tag; } landmark_t;
+
 /* Where an antenna path is matched, marked under the panorama's axis. */
-static const struct { uint32_t khz; const char *tag; } ANT[4] = {
+static const landmark_t ANT[4] = {
     { 315000, "315" }, { 433920, "433" }, { 868300, "868" }, { 915000, "915" },
 };
 
 /* The LR2021's 100-1500 MHz: the matched antenna paths and Mode S's 1090 MHz,
  * where the ADS-B app listens on the same chip. */
-static const struct { uint32_t khz; const char *tag; } LF_MARKS[5] = {
+static const landmark_t LF_MARKS[5] = {
     { 315000, "315" }, { 433920, "433" }, { 868300, "868" }, { 915000, "915" }, { 1090000, "ADS-B" },
 };
 
 /* The Wi-Fi channels the nRF24's view marks, under the 2.4 GHz dBm axis. */
-static const struct { uint32_t khz; const char *tag; } WIFI_MARKS[3] = {
+static const landmark_t WIFI_MARKS[3] = {
     { 2412000, "W1" }, { 2437000, "W6" }, { 2462000, "W11" },
 };
 
 /* Landmarks of 1.5-2.74 GHz: GNSS L1, the LTE 1800, 2100 and 2600 downlinks
  * (bands 3, 1 and 7, centres), and the 2.4 GHz ISM band's middle. */
-static const struct { uint32_t khz; const char *tag; } HF_MARKS[5] = {
+static const landmark_t HF_MARKS[5] = {
     { 1575420, "L1" }, { 1842500, "B3" }, { 2140000, "B1" }, { 2441750, "ISM" }, { 2655000, "B7" },
 };
 
@@ -323,6 +325,10 @@ void sg_free(void)
 
 #define GUT_LEFT   58
 #define GUT_BOTTOM 46
+#define LANDMARK_GAP 8
+#define LANDMARK_ROW_H 22
+#define LANDMARK_MAX 5
+#define UNIT_HEADER_H 22
 #define DB_TOP    (-30)
 #define DB_BOTTOM (-115)
 
@@ -333,7 +339,15 @@ typedef struct {
     int gap_cols;     /* the same, in canvas columns */
     int ncols;
     int seg_col_first[3], seg_cols[3];
+    int landmark_count, landmark_rows;
+    struct {
+        const char *tag;
+        int32_t x, left;
+        int row;
+    } landmark[LANDMARK_MAX];
 } geom_t;
+
+static void layout_landmarks(geom_t *g);
 
 static int nholes(void) { return s_band > ESP_BAND_24 ? BANDS[s_band].nseg - 1 : 0; }
 
@@ -378,7 +392,13 @@ static bool geom_of(geom_t *g)
     g->gap = g->gap_cols * pitch;
     g->bw = pitch > 2 ? pitch - 1 : pitch;
     g->px2 = g->px1 + (int32_t)pitch * g->ncols + holes * g->gap;
-    return true;
+    layout_landmarks(g);
+    if (g->landmark_count) {
+        /* Keep the unit in its own header, away from the references. */
+        g->py1 += UNIT_HEADER_H;
+        g->py2 -= (g->landmark_rows - 1) * LANDMARK_ROW_H;
+    }
+    return g->py2 - g->py1 >= 40;
 }
 
 static int segment_steps(int sgi)
@@ -418,6 +438,59 @@ static int32_t step_x(const geom_t *g, int i)
     const int col = g->seg_col_first[sgi] +
         ((int32_t)(i - s_seg_first[sgi] + 1) * g->seg_cols[sgi] - 1) / segment_steps(sgi);
     return column_x(g, col);
+}
+
+/* Public text metrics use the same face and spacing as esp_draw_text(). */
+static int32_t axis_text_width(const char *text)
+{
+    lv_point_t size;
+    lv_text_get_size(&size, text, &aether_font_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
+}
+
+static int32_t axis_text_left(const geom_t *g, int32_t x, int32_t width)
+{
+    int32_t left = x - width / 2;
+    if (left + width > g->px2) left = g->px2 - width;
+    if (left < g->px1) left = g->px1;
+    return left;
+}
+
+static void layout_landmarks(geom_t *g)
+{
+    const band_t *b = &BANDS[s_band];
+    const landmark_t *marks = NULL;
+    int count = 0;
+    if (nholes()) { marks = ANT; count = sizeof ANT / sizeof ANT[0]; }
+    else if (b->marks == MARKS_LF) { marks = LF_MARKS; count = sizeof LF_MARKS / sizeof LF_MARKS[0]; }
+    else if (b->marks == MARKS_WIFI) { marks = WIFI_MARKS; count = sizeof WIFI_MARKS / sizeof WIFI_MARKS[0]; }
+    else if (b->marks == MARKS_HF) { marks = HF_MARKS; count = sizeof HF_MARKS / sizeof HF_MARKS[0]; }
+    int32_t row_end[LANDMARK_MAX];
+    for (int row = 0; row < LANDMARK_MAX; row++) row_end[row] = g->px1 - LANDMARK_GAP;
+    g->landmark_count = 0;
+    g->landmark_rows = 1;
+    /* Tables are ordered by frequency. First available row keeps placement
+     * stable across sweeps; neither RSSI nor the selected cursor affects it. */
+    for (int k = 0; k < count; k++) {
+        for (int i = 0; i + 1 < s_n; i++) {
+            if (s_freq[i] / 1000u > marks[k].khz ||
+                s_freq[i + 1] / 1000u <= marks[k].khz ||
+                s_seg_of[i] != s_seg_of[i + 1]) continue;
+            const int32_t x = step_x(g, i);
+            const int32_t width = axis_text_width(marks[k].tag);
+            const int32_t left = axis_text_left(g, x, width);
+            int row = 0;
+            while (row + 1 < LANDMARK_MAX && left < row_end[row] + LANDMARK_GAP) row++;
+            row_end[row] = left + width;
+            const int at = g->landmark_count++;
+            g->landmark[at].tag = marks[k].tag;
+            g->landmark[at].x = x;
+            g->landmark[at].left = left;
+            g->landmark[at].row = row;
+            if (row + 1 > g->landmark_rows) g->landmark_rows = row + 1;
+            break;
+        }
+    }
 }
 
 /* Left edge of hole h (between segment h and h + 1). */
@@ -512,7 +585,7 @@ static void stage_draw(lv_event_t *ev)
             esp_draw_text(layer, buf, g.px1 - 8, db_y(&g, d) - 10, C_DIM, &aether_font_16,
                           LV_TEXT_ALIGN_RIGHT);
         }
-        esp_draw_text(layer, "dBm", g.px1 - 8, g.py1 - 4, C_DIM, &aether_font_16,
+        esp_draw_text(layer, "dBm", g.px1 - 8, g.py1 - (g.landmark_count ? UNIT_HEADER_H : 4), C_DIM, &aether_font_16,
                       LV_TEXT_ALIGN_RIGHT);
 
         for (int col = 0; col < g.ncols; col++) {
@@ -587,18 +660,6 @@ static void stage_draw(lv_event_t *ev)
             esp_draw_text(layer, buf, step_x(&g, last) + g.pitch, g.py2 + 6, C_DIM,
                           &aether_font_16, LV_TEXT_ALIGN_RIGHT);
         }
-        for (int k = 0; k < 4; k++) {
-            for (int i = 0; i + 1 < s_n; i++) {
-                if (s_freq[i] / 1000u <= ANT[k].khz && s_freq[i + 1] / 1000u > ANT[k].khz &&
-                    s_seg_of[i] == s_seg_of[i + 1]) {
-                    const int32_t x = step_x(&g, i);
-                    esp_fill(layer, x, g.py2 + 1, x + 1, g.py2 + 5, C_ACCENT, LV_OPA_COVER);
-                    esp_draw_text(layer, ANT[k].tag, x, g.py2 + 24, 0x8fb4ff, &aether_font_16,
-                                  LV_TEXT_ALIGN_CENTER);
-                    break;
-                }
-            }
-        }
     } else {
         /* A fine span: round-number ticks, as many as fit. */
         static const uint32_t TICK_KHZ[] = { 100, 250, 500, 1000, 2000, 5000, 10000,
@@ -616,40 +677,33 @@ static void stage_draw(lv_event_t *ev)
             const int32_t x = step_x(&g, i);
             esp_fill(layer, x, g.py2 + 1, x, g.py2 + 5, C_AXIS, LV_OPA_COVER);
             fmt_mhz(buf, sizeof buf, k);
-            esp_draw_text(layer, buf, x, g.py2 + 6, C_DIM, &aether_font_16,
-                          LV_TEXT_ALIGN_CENTER);
+            esp_draw_text(layer, buf, axis_text_left(&g, x, axis_text_width(buf)),
+                          g.py2 + 6, C_DIM, &aether_font_16, LV_TEXT_ALIGN_LEFT);
         }
-        if (b->marks != MARKS_NONE) {
-            /* Where the antennas are matched (sub-GHz, and ADS-B on the
-             * LR2021's span), the Wi-Fi channels (2.4 GHz) or the HF
-             * landmarks: the row the step's footnote would take. */
-            const int nm = b->marks == MARKS_WIFI ? (int)(sizeof WIFI_MARKS / sizeof WIFI_MARKS[0])
-                         : b->marks == MARKS_HF   ? (int)(sizeof HF_MARKS / sizeof HF_MARKS[0])
-                                                  : (int)(sizeof LF_MARKS / sizeof LF_MARKS[0]);
-            for (int k = 0; k < nm; k++) {
-                const uint32_t mk = b->marks == MARKS_WIFI ? WIFI_MARKS[k].khz
-                                  : b->marks == MARKS_HF ? HF_MARKS[k].khz : LF_MARKS[k].khz;
-                const char *tag = b->marks == MARKS_WIFI ? WIFI_MARKS[k].tag
-                                : b->marks == MARKS_HF ? HF_MARKS[k].tag : LF_MARKS[k].tag;
-                for (int i = 0; i + 1 < s_n; i++) {
-                    if (s_freq[i] / 1000u <= mk && s_freq[i + 1] / 1000u > mk) {
-                        const int32_t x = step_x(&g, i);
-                        esp_fill(layer, x, g.py2 + 1, x + 1, g.py2 + 5, C_ACCENT, LV_OPA_COVER);
-                        esp_draw_text(layer, tag, x, g.py2 + 24, 0x8fb4ff, &aether_font_16,
-                                      LV_TEXT_ALIGN_CENTER);
-                        break;
-                    }
-                }
-            }
-        } else {
+        if (!g.landmark_count) {
             /* Step and filter, because they change what one bar means. */
             snprintf(buf, sizeof buf, T(T_STEP_RBW), (unsigned)b->step_khz,
                      (unsigned)rbw_khz_of(b));
             esp_draw_text(layer, buf, g.px1, g.py2 + 26, 0x4a525e, &aether_font_16,
                           LV_TEXT_ALIGN_LEFT);
+            esp_draw_text(layer, "MHz", g.px2, g.py2 + 26, 0x4a525e, &aether_font_16,
+                          LV_TEXT_ALIGN_RIGHT);
         }
-        esp_draw_text(layer, "MHz", g.px2, g.py2 + 26, 0x4a525e, &aether_font_16,
-                      LV_TEXT_ALIGN_RIGHT);
+    }
+
+    if (g.landmark_count) {
+        esp_draw_text(layer, "MHz", g.px2, g.py1 - UNIT_HEADER_H, C_DIM,
+                      &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        for (int k = 0; k < g.landmark_count; k++) {
+            const int32_t x = g.landmark[k].x;
+            const int32_t y = g.py2 + 24 + g.landmark[k].row * LANDMARK_ROW_H;
+            esp_fill(layer, x, g.py2 + 1, x + 1, g.py2 + 5, C_ACCENT, LV_OPA_COVER);
+            if (g.landmark[k].row) {
+                esp_fill(layer, x, y - 6, x, y - 2, C_ACCENT, LV_OPA_COVER);
+            }
+            esp_draw_text(layer, g.landmark[k].tag, g.landmark[k].left, y,
+                          0x8fb4ff, &aether_font_16, LV_TEXT_ALIGN_LEFT);
+        }
     }
 
     if (s_cursor >= 0 && s_cursor < s_n) {
