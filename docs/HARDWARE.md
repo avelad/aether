@@ -314,6 +314,7 @@ unit carries all of them.
 
 | | V1.0 | **V2.0** | AIR v1.0 |
 |---|---|---|---|
+| ESP32-P4 silicon | v1.0 on the test unit; Aether targets v1.0–v1.99 | Unverified; Aether targets v3.1–v3.99 | v3.1–v3.99 per LILYGO's OTA target; explicitly selected in Aether |
 | Co-processor | ESP32-**C6** | ESP32-**C5** | ESP32-C5 |
 | Charger / battery monitoring | LGS4056HDA + BQ27220 | **AXP517**, Type-C sink, NTC; PD/PPS policy exposed to the app | AXP517, Type-C sink, NTC |
 | Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8390 + NS4150 amp |
@@ -349,6 +350,12 @@ on GPIO 5. The AIR's LR2021 has its own pins: SCLK 6 / MOSI 5 / MISO 4, CS 7,
 BUSY 8, reset GPIO 3, power XL9535 IO5 and interrupt (DIO11) on **GPIO 2**.
 These differences belong to the board driver; the RF-switch DIOs (6, 7, 8, 10)
 and the 3.0 V TCXO are the same on V2 and the AIR.
+
+The AIR silicon range is specified by LILYGO's
+[OTA device configuration](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/f032f6af68815d218288c2a0c4f7d02aa3971eee/ota_release/devices/t-display-p4-air.json),
+not a local chip readout. `sdkconfig.defaults.t_display_p4_air` selects the
+v3.x silicon family and minimum v3.1; ESP-IDF 5.5.5 sets the maximum to v3.99.
+The <3.0 and >=3.0 families require separate binaries in ESP-IDF.
 
 The microSD's four-bit SDMMC bus is CLK 43 / CMD 44 / D0 39 / D1 40 / D2 41 /
 D3 42 on all three. The co-processor's SDIO bus is CLK 18 / CMD 19 / D0 14 /

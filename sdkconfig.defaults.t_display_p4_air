@@ -1,2 +1,9 @@
 # Aether — T-Display-P4-AIR. Selects the driver's device.
 CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR=y
+
+# LILYGO's AIR OTA target supports ESP32-P4 revisions v3.1 through v3.99:
+# https://github.com/Xinyuan-LilyGO/lilygobox-espidf/commit/f032f6af68815d218288c2a0c4f7d02aa3971eee
+# Select the silicon family explicitly: IDF support for <3.0 and >=3.0 is
+# mutually exclusive. IDF derives the v3.99 upper bound from this choice.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP32P4_REV_MIN_301=y
