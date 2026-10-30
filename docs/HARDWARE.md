@@ -314,7 +314,7 @@ unit carries all of them.
 
 | | V1.0 | **V2.0** | AIR v1.0 |
 |---|---|---|---|
-| ESP32-P4 silicon | v1.0 on the test unit; Aether targets v1.0–v1.99 | Unverified; Aether targets v3.1–v3.99 | v3.1–v3.99 per LILYGO's OTA target; explicitly selected in Aether |
+| ESP32-P4 silicon | v1.0 on the test unit; Aether targets v1.0–v1.99 | v0.0–v1.99 per LILYGO's OTA target; Aether targets v1.0–v1.99 (includes v1.3) | v3.1–v3.99 per LILYGO's OTA target; explicitly selected in Aether |
 | Co-processor | ESP32-**C6** | ESP32-**C5** | ESP32-C5 |
 | Charger / battery monitoring | LGS4056HDA + BQ27220 | **AXP517**, Type-C sink, NTC; PD/PPS policy exposed to the app | AXP517, Type-C sink, NTC |
 | Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8390 + NS4150 amp |
@@ -355,6 +355,9 @@ The AIR silicon range is specified by LILYGO's
 [OTA device configuration](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/f032f6af68815d218288c2a0c4f7d02aa3971eee/ota_release/devices/t-display-p4-air.json),
 not a local chip readout. `sdkconfig.defaults.t_display_p4_air` selects the
 v3.x silicon family and minimum v3.1; ESP-IDF 5.5.5 sets the maximum to v3.99.
+LILYGO's [V2 OTA target](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/f032f6af68815d218288c2a0c4f7d02aa3971eee/ota_release/devices/t-display-p4.json)
+specifies v0.0–v1.99. Aether selects the <3.0 family with minimum v1.0 for
+V2, covering v1.3; the exact revision of a V2 unit has not been read locally.
 The <3.0 and >=3.0 families require separate binaries in ESP-IDF.
 
 The microSD's four-bit SDMMC bus is CLK 43 / CMD 44 / D0 39 / D1 40 / D2 41 /

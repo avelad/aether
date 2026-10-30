@@ -1,10 +1,8 @@
 # Aether — T-Display-P4 V2.0. Selects the driver's device AND its version.
 #
-# V2 is not a respin of V1. lilygo_device_driver 2.3.0 splits the board into
-# two hardware revisions behind one device choice, and the second one changes
-# the co-processor, the PMIC, the codec, the radio and the backlight driver,
-# and deletes the NFC reader, the RTC, the IMU, the Ethernet PHY and the
-# keyboard expansion. See docs/HARDWARE.md §5d for the full table.
+# The driver selects V1 and V2 behind one device choice. V2 has its own
+# co-processor, PMIC, codec, radio and backlight profile, and supports the
+# keyboard expansion on its own pins. See docs/HARDWARE.md §5d.
 CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
 CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2=y
 
@@ -15,17 +13,13 @@ CONFIG_USB_HOST_ENABLE_ENUM_FILTER_CALLBACK=y
 CONFIG_ECM_AUTO_LINK_UP_AFTER_NO_NOTIFICATION=n
 CONFIG_ECM_DISABLE_CDC_NOTIFICATION=n
 
-# NO PRE-PRODUCTION SILICON PIN HERE, AND THAT IS A DELIBERATE ASSUMPTION.
-#
-# sdkconfig.defaults.t_display_p4 pins the build to ESP32-P4 revision v1.0,
-# because a V1 unit reads back v1.0 and ESP-IDF 5.5 defaults to a minimum of
-# v3.1; one binary cannot serve both.
-#
-# Here the IDF default (v3.1+) stands. NO REVISION HAS BEEN READ OFF A V2 UNIT.
-# If one comes up and the bootloader refuses
-# with "requires chip revision in range [v3.1 - v3.99]", the fix is to copy the
-# two CONFIG_ESP32P4_* lines out of the V1 defaults -- not --force, for the
-# reasons that file spells out at length.
+# LILYGO's V2 OTA target supports ESP32-P4 revisions v0.0 through v1.99:
+# https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/f032f6af68815d218288c2a0c4f7d02aa3971eee/ota_release/devices/t-display-p4.json
+# Aether targets v1.0 through v1.99, including v1.3, as on V1. IDF support
+# for <3.0 and >=3.0 is mutually exclusive; V2 must select the <3.0 family.
+# This range comes from LILYGO's OTA configuration, not a local chip readout.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
 
 # Only the OV2710, at 1280x720 -- see the V1 file: probing absent sensors
 # leaves this I2C master misreporting the next read, and the readiness wait
