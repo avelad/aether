@@ -634,8 +634,12 @@ heights, the newest at the bottom, and older ones arriving above.
   With more unread than fit on screen, the thread opens at the divider rather
   than at the last bubble, and the button counts the unread still below.
   If the card history is still being restored, opening waits for it before
-  placing the divider or marking the conversation read. Opening then drops its
-  notification.
+  placing the divider or advancing the reading position. Received messages are
+  marked read as their bottom edge reaches the visible feed, while the app is
+  in front, unlocked and the screen is on. The button and Chats badge count
+  the remaining unread as the reader scrolls. The position is saved with the
+  history for channels and direct conversations; leaving and reopening resumes
+  at the first remaining unread. Scrolling back never increases the count.
 - **Sender names** are repainted on every drawn bubble, so the senders on
   screen pick up their NodeInfo name as soon as it arrives.
 

@@ -12,7 +12,7 @@
 EXT_RAM_BSS_ATTR static mesh_hist_t s_msgs[MESH_MSGS_MAX];
 static int        s_count;
 
-/* When each conversation was last opened, so "unread" is a count and not a
+/* How far each conversation was read, so "unread" is a count and not a
  * flag somebody has to remember to clear. Leave room for every local channel
  * and a useful set of direct conversations. */
 #define READ_MARKS 56
@@ -300,6 +300,30 @@ void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
     /* Out of marks: the conversation simply keeps counting from zero, which
      * over-reports rather than under-reports. Missing a message is worse than
      * seeing a badge that is too big. */
+}
+
+bool mesh_msgs_mark_read_through(const mesh_conv_t *conv, uint32_t id, uint32_t from)
+{
+    if (conv == NULL) return false;
+    int target = -1, remaining = 0;
+    for (int j = 0; j < s_count; j++) {
+        const mesh_hist_t *m = &s_msgs[j];
+        if (!mesh_conv_same(&m->conv, conv) || m->state != MESH_MSG_RECEIVED ||
+            m->reaction || m->sensor == MESH_SENSOR_STATE) continue;
+        if (m->id == id && m->from == from) { target = j; remaining = 0; }
+        else if (target >= 0) remaining++;
+    }
+    if (target < 0 || remaining >= mesh_msgs_unread(conv)) return false;
+    int i = read_mark_index(conv);
+    if (i < 0 && s_read_n < READ_MARKS) {
+        i = s_read_n++;
+        s_read[i].conv = *conv;
+    }
+    if (i < 0) return false;
+    s_read[i].at_s = s_msgs[target].time_s;
+    s_read[i].at_id = id;
+    bump();
+    return true;
 }
 
 mesh_sensor_t mesh_sensor_classify(const char *text, int *state)

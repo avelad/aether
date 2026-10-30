@@ -1538,7 +1538,7 @@ static lv_obj_t   *s_div_obj;
 static lv_obj_t   *s_head;           /* "loading earlier" / "start of the conversation" */
 static lv_obj_t   *s_history_wait_label;
 static lv_obj_t   *s_jump, *s_jump_badge;
-static int         s_jump_new;       /* received while the reader was elsewhere */
+static int         s_jump_new;       /* unread after the persisted reading position */
 static tl_entry_t  s_jump_to;        /* the first of them */
 static lv_timer_t *s_load_timer;
 static lv_timer_t *s_history_timer;
@@ -1959,14 +1959,24 @@ static th_item_t *item_find(const tl_entry_t *e)
 }
 
 /* THE WAY BACK DOWN, the way a phone messenger has it: a round button in the
- * corner as soon as the end is more than a screen away, with a count when
- * messages arrived while the reader was up there. The count clears once the end
- * is reached, or on the tap that goes to the first of them. */
+ * corner as soon as the end is more than a screen away. Its count follows the
+ * persisted reading position, including messages received while reading above. */
+static void thread_mark_read(void);
+
 static void jump_update(void)
 {
     if (s_jump == NULL || s_thread_root == NULL) return;
     const int32_t below = lv_obj_get_scroll_bottom(s_thread_root);
-    if (below <= AT_BOTTOM_PX) s_jump_new = 0;
+    if (!s_th_busy && !s_thread_waiting_history) thread_mark_read();
+    s_jump_new = mesh_msgs_unread(&s_open);
+    int received = 0;
+    for (int i = 0; i < s_tl_n; i++) received += s_tl[i].received;
+    for (int i = 0, r = 0; i < s_tl_n; i++) {
+        if (s_tl[i].received && r++ == received - s_jump_new) {
+            s_jump_to = s_tl[i];
+            break;
+        }
+    }
     const bool show = s_jump_new > 0 || below > lv_obj_get_height(s_thread_root);
     lv_obj_set_hidden(s_jump, !show);
     lv_obj_set_hidden(s_jump_badge, s_jump_new == 0);
@@ -1984,7 +1994,6 @@ static void jump_cb(lv_event_t *e)
     (void)e;
     if (s_thread_root == NULL) return;
     const th_item_t *to = s_jump_new > 0 ? item_find(&s_jump_to) : NULL;
-    s_jump_new = 0;
     if (to != NULL) {
         lv_obj_scroll_to_y(s_thread_root, lv_obj_get_y(to->obj), LV_ANIM_ON);
     } else if (s_items_n > 2 * THREAD_PAGE) {
@@ -2116,17 +2125,25 @@ static void thread_visibility_sync(void)
     if (!seen) svc_mesh_refresh_notifications();
 }
 
-/* Reading it is what marks it read -- and the service is told, because the mark
- * has to reach the card. Without this the badge came back at the next launch
- * with its old number.
- *
- * AND THE NOTIFICATION GOES, because it has now been seen -- also when the
- * thread was reached by hand rather than by tapping the banner, since
- * os_notify_take_ref() only clears the one that OPENED the app. A
- * notification that outlives reading is one nobody trusts afterwards. */
+/* Advance only through received rows that have reached the viewport. A tall
+ * bubble is read when its bottom reaches the viewport; scrolling back cannot
+ * move the persisted reading position backwards. */
 static void thread_mark_read(void)
 {
-    mesh_msgs_mark_read(&s_open, now_s());
+    if (!thread_visible() || s_th_busy || s_thread_waiting_history) return;
+    lv_area_t viewport;
+    lv_obj_get_content_coords(s_thread_root, &viewport);
+    bool changed = false;
+    for (int k = s_items_n - 1; k >= 0; k--) {
+        const th_item_t *it = &s_items[k];
+        if (!it->e.received || it->e.wp) continue;
+        lv_area_t row;
+        lv_obj_get_coords(it->obj, &row);
+        if (row.y2 > viewport.y2 || row.y2 < viewport.y1) continue;
+        changed = mesh_msgs_mark_read_through(&s_open, it->e.id, it->e.from);
+        break;
+    }
+    if (!changed) return;
     svc_mesh_touch();
     char ref[24], aref[28];
     conv_ref(&s_open, ref, sizeof ref);
@@ -2134,6 +2151,7 @@ static void thread_mark_read(void)
     snprintf(aref, sizeof aref, "a%s", ref);         /* and an alert's notice */
     os_notify_drop_ref("meshtastic", aref);
     svc_mesh_refresh_notifications();
+    rail_badge_sync(s_thread_view);
 }
 
 static void load_check(void);
@@ -2184,13 +2202,8 @@ static void thread_sync(void)
         lv_obj_delete(old);
         moved = true;
     }
-    int fresh = 0;
     const int was = s_items_n;
     for (int i = f + s_items_n; i < s_tl_n; i++) {
-        if (s_tl[i].received) {
-            if (fresh == 0 && s_jump_new == 0) s_jump_to = s_tl[i];
-            fresh++;
-        }
         item_place(i, &s_items[s_items_n++], -1);
     }
     const bool added = s_items_n > was;
@@ -2201,11 +2214,9 @@ static void thread_sync(void)
         thread_to_bottom(LV_ANIM_ON);
     } else if (moved || added) {
         anchor_restore(&anchor, y);
-        s_jump_new += fresh;
     }
     s_th_busy = false;
     jump_update();
-    if (fresh > 0 && thread_visible()) thread_mark_read();
 }
 
 /* THE OLDER ONES COME IN ABOVE, AND WHAT IS BEING READ DOES NOT MOVE.
@@ -2297,11 +2308,6 @@ static void thread_open(void)
         s_th_busy = true;
         lv_obj_scroll_to_y(feed, lv_obj_get_y(s_div_obj), LV_ANIM_OFF);
         s_th_busy = false;
-        const int32_t fold = lv_obj_get_y(s_div_obj) + lv_obj_get_height(feed);
-        for (int k = 0; k < s_items_n; k++) {
-            if (!s_items[k].e.received || lv_obj_get_y(s_items[k].obj) < fold) continue;
-            if (s_jump_new++ == 0) s_jump_to = s_items[k].e;
-        }
     } else {
         thread_to_bottom(LV_ANIM_OFF);
     }
@@ -2344,9 +2350,8 @@ static void thread_live_tick(lv_timer_t *t)
         thread_history_finish_wait();
         return;
     }
-    /* Back in view -- unlocked, or the panel back on -- with messages that came
-     * in while nobody could see them: they are read now, not before. */
-    if (s_thread_seen && mesh_msgs_unread(&s_open) > 0) thread_mark_read();
+    /* Returning from the lock screen advances only through visible rows. */
+    jump_update();
     if (mesh_msgs_revision() == s_thread_rev && mesh_wps_revision() == s_thread_wrev) return;
     thread_sync();
     /* AFTER the sync, not before. Marking the conversation read is itself a
@@ -2807,7 +2812,7 @@ static void thread_create(lv_obj_t *root)
         thread_open();
     }
     thread_visibility_sync();
-    rail_badge_sync(root);      /* opening marked it read, once history is ready */
+    rail_badge_sync(root);      /* reflects the visible reading position */
     /* Taken after the open for the reason given in thread_live_tick(). */
     s_thread_rev = mesh_msgs_revision();
     s_thread_wrev = mesh_wps_revision();

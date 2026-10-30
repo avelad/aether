@@ -359,6 +359,28 @@ static void test_sensor(void)
           "text that looks like the token stays text");
 }
 
+static void test_partial_read(void)
+{
+    const mesh_conv_t convs[] = {CH0, DM};
+    for (unsigned c = 0; c < 2; c++) {
+        const mesh_conv_t *conv = &convs[c];
+        mesh_msgs_clear();
+        for (uint32_t id = 1; id <= 50; id++)
+            mesh_msgs_add_rx(conv, 0xAA, id, 1000, 0, "message");
+        CHECK(mesh_msgs_unread(conv) == 50, "50 arrivals are unread");
+        CHECK(mesh_msgs_mark_read_through(conv, 30, 0xAA), "advance through 30");
+        CHECK(mesh_msgs_unread(conv) == 20, "30 of 50 leaves 20");
+        CHECK(!mesh_msgs_mark_read_through(conv, 10, 0xAA), "scrolling back never rewinds");
+        CHECK(!mesh_msgs_mark_read_through(conv, 40, 0xBB), "wrong sender cannot advance");
+        static char saved[16384];
+        CHECK(mesh_msgs_format(saved, sizeof saved) > 0, "save partial position");
+        mesh_msgs_parse(saved, NULL);
+        CHECK(mesh_msgs_unread(conv) == 20, "reload keeps 20 unread in same second");
+        mesh_msgs_mark_read_through(conv, 50, 0xAA);
+        CHECK(mesh_msgs_unread(conv) == 0, "reaching last message clears count");
+    }
+}
+
 int main(void)
 {
     printf("mesh_msgs: the history and its acknowledgements\n");
@@ -374,6 +396,7 @@ int main(void)
     test_sending_does_not_survive();
     test_parse_hostile();
     test_same_second_read();
+    test_partial_read();
     test_replies_and_reactions();
 
     if (fails) { printf("mesh_msgs: %d FAILED\n", fails); return 1; }

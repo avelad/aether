@@ -170,10 +170,11 @@ int mesh_msgs_prune(uint32_t now_s, uint32_t older_than_s);
 /* Forget one conversation and its read mark. Returns how many messages went. */
 int mesh_msgs_forget(const mesh_conv_t *conv);
 
-/* How many unread — messages received since the conversation was last opened.
- * `mesh_msgs_mark_read()` is what an open does. */
+/* Received messages after the persisted reading position. */
 int  mesh_msgs_unread(const mesh_conv_t *conv);
 void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s);
+/* Advance through this received message, never backwards. Returns true on change. */
+bool mesh_msgs_mark_read_through(const mesh_conv_t *conv, uint32_t id, uint32_t from);
 
 bool mesh_conv_same(const mesh_conv_t *a, const mesh_conv_t *b);
 

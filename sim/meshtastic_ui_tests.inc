@@ -521,7 +521,11 @@ static void run_mesh_thread_test(void)
         /* The button goes to the first new one, then to the end. */
         lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
         step("thread: the counted button goes to the first new message",
-             mesh_thread_in_view(feed, "Nuevo 1 mientras lees") && mesh_thread_badge(jump) == NULL);
+             mesh_thread_in_view(feed, "Nuevo 1 mientras lees"));
+        const int after_jump = mesh_msgs_unread(&mont);
+        step("thread: jumping only clears the messages that fit",
+             after_jump == 0 ? mesh_thread_badge(jump) == NULL :
+             mesh_thread_badge(jump) && atoi(mesh_thread_badge(jump)) == after_jump);
         if (!lv_obj_is_hidden(jump)) {
             lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
         }
@@ -577,14 +581,14 @@ static void run_mesh_thread_test(void)
             mesh_msgs_add_rx(&mont, k % 2 ? ana : luis, 0x9300 + k, t + 100 + k * 30, 1, text);
         }
         os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
-        /* The accessory in physical-only mode focuses the compose field after the
-         * thread opens; that must not snap the feed to the bottom. */
+        /* Landscape exercises accessory focus in physical-only mode; portrait
+         * exercises the same reading position without the accessory. */
         const os_kb_mode_t kb_prev = os_input_kb_mode();
         const char *kb_env = getenv("AETHER_KEYBOARD");
         char kb_env_saved[8] = "";
         if (kb_env) snprintf(kb_env_saved, sizeof kb_env_saved, "%s", kb_env);
-        setenv("AETHER_KEYBOARD", "1", 1); os_input_set_kb_mode(OS_KB_PHYSICAL);
-        os_ui_keyboard_landscape_apply(true); settle(50);
+        setenv("AETHER_KEYBOARD", wide ? "1" : "0", 1); os_input_set_kb_mode(OS_KB_PHYSICAL);
+        os_ui_keyboard_landscape_apply(wide != 0); settle(50);
         os_notify_activate(0); settle(400);
         feed = mesh_thread_feed("Buenas, ¿alguien en el valle? [sin leer 1]");
         jump = mesh_thread_jump(feed);
@@ -598,11 +602,44 @@ static void run_mesh_thread_test(void)
         step("thread: and the button counts the unread still below",
              jump && !lv_obj_is_hidden(jump) && mesh_thread_badge(jump) != NULL);
         mesh_ui_shot("thread-unread", lang, wide);
+        const int initial_unread = mesh_msgs_unread(&mont);
+        step("thread: opening only reads visible messages", initial_unread > 0 && initial_unread < 14);
+        step("thread: badge matches persisted unread", mesh_thread_badge(jump) &&
+             atoi(mesh_thread_badge(jump)) == initial_unread);
+        char eighth[128];
+        snprintf(eighth, sizeof eighth, "%s [sin leer 8]", OTHERS[0]);
+        lv_obj_t *eighth_row = mesh_thread_find(feed, eighth);
+        while (eighth_row && lv_obj_get_parent(eighth_row) != feed)
+            eighth_row = lv_obj_get_parent(eighth_row);
+        lv_area_t eighth_area = {0}, viewport = {0};
+        if (eighth_row) lv_obj_get_coords(eighth_row, &eighth_area);
+        lv_obj_get_content_coords(feed, &viewport);
+        lv_obj_scroll_to_y(feed, lv_obj_get_scroll_y(feed) + eighth_area.y2 - viewport.y2, LV_ANIM_ON);
+        settle(400);
+        const int remaining = mesh_msgs_unread(&mont);
+        step("thread: eight of fourteen leaves six unread", remaining == 6);
+        step("thread: smooth scrolling reduces unread", remaining > 0 && remaining < initial_unread);
+        step("thread: smooth scroll badge matches unread", mesh_thread_badge(jump) &&
+             atoi(mesh_thread_badge(jump)) == remaining);
+        mesh_ui_shot("thread-partial", lang, wide);
+        os_app_home();
+        step("thread: leaving preserves unread", mesh_msgs_unread(&mont) == remaining);
+        os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
+        os_notify_activate(0); settle(400);
+        char first_remaining[128];
+        snprintf(first_remaining, sizeof first_remaining, "%s [sin leer %d]",
+                 OTHERS[(14 - remaining) % 7], 15 - remaining);
+        feed = mesh_thread_feed(first_remaining);
+        jump = mesh_thread_jump(feed);
+        step("thread: reopening resumes at first remaining message",
+             feed && mesh_thread_in_view(feed, first_remaining));
+        lv_obj_scroll_to_y(feed, lv_obj_get_scroll_y(feed) + lv_obj_get_scroll_bottom(feed), LV_ANIM_ON);
+        settle(400);
+        step("thread: reaching bottom reads the rest", mesh_msgs_unread(&mont) == 0);
         os_input_set_kb_mode(kb_prev);
         os_ui_keyboard_landscape_apply(false);
         if (kb_env) setenv("AETHER_KEYBOARD", kb_env_saved, 1);
         else unsetenv("AETHER_KEYBOARD");
-        step("thread: opening marked them read", mesh_msgs_unread(&mont) == 0);
         {
             /* What is still unread elsewhere stays counted; what was read does not. */
             const mesh_conv_t primary = {.channel = 0};
