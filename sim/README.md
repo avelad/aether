@@ -12,6 +12,11 @@ NFC tile, real taps on its label, and keyboard removal: V1/V2 require the
 accessory, while AIR's onboard NFC remains available without it. The host uses
 reader fixtures; I2C and RF behavior still require an AIR board. Command-level
 transport checks run separately with `python3 test/host/run_nfc_transport.py`.
+`python3 test/host/run_nfc_data.py` checks independent ANFC wire fixtures and
+restoration policy. The NFC simulator suite also checks partial-write copy,
+failed saves and the UID-only explanation. `--cancel-only` restricts this runner
+to Back/Home during Classic data reads and reopening the app; radio tiles follow the fitted
+LR2021/accessory hardware independently of the NFC gate.
 
 `--smoke` is the regression net. It runs the whole sweep **twice, portrait and
 landscape**: opens every app, scrolls each one hard, walks into every subsection

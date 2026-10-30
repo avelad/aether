@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--sim', type=Path, default=ROOT / 'sim/build/aether_sim')
 parser.add_argument('--shots', type=Path)
+parser.add_argument('--cancel-only', action='store_true')
 args = parser.parse_args()
 sim = args.sim.resolve()
 for board in ('v1', 'v2', 'air'):
@@ -32,9 +33,14 @@ for board in ('v1', 'v2', 'air'):
                 shots = args.shots.resolve()
                 shots.mkdir(parents=True, exist_ok=True)
                 env['AETHER_NFC_SHOTS'] = str(shots)
-            result = subprocess.run([str(sim), '--test-nfc'], cwd=work, env=env,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, timeout=45)
-            print(f'{board}/{panel}:\n{result.stdout}', flush=True)
-            if result.returncode:
-                raise SystemExit(result.returncode)
+            env.pop('AETHER_NFC_CANCEL_ONLY', None)
+            runs = [('cancel', dict(env, AETHER_NFC_CANCEL_ONLY='1'))]
+            if not args.cancel_only:
+                runs.insert(0, ('normal', env))
+            for case, run_env in runs:
+                result = subprocess.run([str(sim), '--test-nfc'], cwd=work, env=run_env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, timeout=45)
+                print(f'{board}/{panel}/{case}:\n{result.stdout}', flush=True)
+                if result.returncode:
+                    raise SystemExit(result.returncode)

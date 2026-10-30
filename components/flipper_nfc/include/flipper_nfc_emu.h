@@ -14,8 +14,8 @@
  *                     so a phone reads the stored memory back.
  *
  * Like the read/write, a call is self-contained: it brings up furi_hal_nfc
- * (taking GPIO26's ISR), runs the listener on Flipper's worker thread until
- * `stop`, then tears the HAL down. RFAL keeps its live SPI device throughout;
+ * (taking the board's IRQ ISR), runs the listener on Flipper's worker thread until
+ * `stop`, then tears the HAL down. RFAL keeps its live bus device throughout;
  * board_nfc restores RFAL's chip config + ISR afterwards (see the emu task).
  *
  * MIFARE Classic emulation is out of scope: the listener's Crypto1 responses
@@ -33,7 +33,7 @@ extern "C" {
 
 typedef enum {
     FLIPPER_EMU_MODE_UID = 0, /* answer anticollision only (UID/ATQA/SAK) */
-    FLIPPER_EMU_MODE_ULTRALIGHT, /* full MIFARE Ultralight / NTAG from `dump` */
+    FLIPPER_EMU_MODE_ULTRALIGHT, /* complete identified NTAG21x memory from `dump` */
 } flipper_emu_mode_t;
 
 typedef struct {
@@ -47,6 +47,7 @@ typedef struct {
     /* Ultralight only: the saved user memory, 4 bytes per page. */
     const uint8_t* dump;
     size_t dump_len;
+    uint8_t version[8]; /* exact supported GET_VERSION response */
 
     /* Live state, polled by the caller; each may be NULL. */
     volatile uint8_t* active; /* 1 while a reader is engaging, 0 when idle */

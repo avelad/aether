@@ -1,16 +1,7 @@
-/* Link-only stubs for the one Flipper subsystem the Classic poller still
- * references on a code path our port never takes: the SD-backed key dictionary,
- * reached only by the async dict-attack and nested-attack handlers. Our app
- * drives keys itself through the mf_classic_poller_sync API, which uses only
- * the low-level auth/read/halt primitives. These satisfy the linker and assert
- * loudly if ever called, so the day Phase 3b wires the async attacks, the
- * missing implementation is obvious. See docs/apps/NFC.md.
- *
- * NO STREAM OR FILE-FORMAT STUBS HERE. flipper_core builds Flipper's own
- * flipper_format and stream layer over a Storage shim (Sub-GHz needs `.sub`
- * for real), and two definitions of one symbol do not link. The NFC paths that
- * reference them never run; they resolve to the real implementation rather
- * than to a crash. */
+/* Storage-backed keys_dict is required by enhanced/nested attacks, which are
+ * not enabled. The async Standard poller requests keys from Aether's callback.
+ * These unused hooks return no dictionary; flipper_core supplies the actual
+ * Storage, stream and flipper_format implementations. See docs/apps/NFC.md. */
 #include "furi.h"
 
 #include <stdlib.h>

@@ -703,8 +703,9 @@ board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
     return p;
 }
 uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb,
-                             uint64_t *fa, uint64_t *fb)
+                             uint64_t *fa, uint64_t *fb, uint64_t *valid_blocks)
 {
+    if (valid_blocks) *valid_blocks = UINT64_MAX & ~(UINT64_C(15) << 28) & ~(UINT64_C(15) << 52);
     if (dump) for (size_t i = 0; i < cap && i < 1024; i++) dump[i] = (uint8_t)(i & 0xFF);
     /* Sectors 7 and 13 stay closed, the rest opened -- the honest "some keys
      * unknown" case the mockup shows. */
@@ -803,7 +804,7 @@ static bool s_nfc_given;
 
 bool board_nfc_read_start(void)
 {
-    if (!kbd_here()) return false;
+    if (!kbd_here() && INFO.target != BOARD_TARGET_T_DISPLAY_P4_AIR) return false;
     s_nfc_field = true;
     s_nfc_given = false;
     return true;
@@ -843,6 +844,9 @@ bool board_nfc_poll(board_nfc_tag_t *out)
         out->atqa = 0x0044;
         out->sak = 0x00;
         out->writable = true;
+        const uint8_t version[8] = {0,4,4,2,1,0,0x0f,3};
+        memcpy(out->version, version, 8);
+        out->blocks = 45; out->block_size = 4;
     }
     s_nfc_given = true;
     return true;
@@ -851,28 +855,32 @@ bool board_nfc_poll(board_nfc_tag_t *out)
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 {
     if (!buf || cap == 0) return 0;
-    const size_t n = cap < 32 ? cap : 32;
+    const size_t n = cap < 180 ? cap : 180;
     for (size_t i = 0; i < n; i++) buf[i] = (uint8_t)(0x40 + i);
     return n;
 }
 
-void board_nfc_stop(void) { s_nfc_field = false; }
+void board_nfc_stop(void) { s_nfc_field = false; s_mfc_run = false; }
 
 /* Write: on the Mac there is no tag to write to. It reports "waiting" so the
  * write screen can be looked at, and never completes -- the same honesty as the
  * reader stub. AETHER_NFC_WRITE_OK=1 makes it report DONE after a moment, to
  * screenshot the success state. */
 static int s_wr_ticks;
-bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data, size_t len)
+bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len)
 {
-    (void)type; (void)data; (void)len;
-    if (!kbd_here()) return false;
+    (void)tag; (void)data; (void)len;
+    if (!kbd_here() && INFO.target != BOARD_TARGET_T_DISPLAY_P4_AIR) return false;
     s_wr_ticks = 0;
     return true;
 }
 board_nfc_wr_state_t board_nfc_write_status(int *pct)
 {
     s_wr_ticks++;
+    if (getenv("AETHER_NFC_WRITE_PARTIAL") && s_wr_ticks > 2) {
+        if (pct) *pct = 42;
+        return BOARD_NFC_WR_PARTIAL;
+    }
     const char *ok = getenv("AETHER_NFC_WRITE_OK");
     if (ok && *ok && *ok != '0' && s_wr_ticks > 20) { if (pct) *pct = 100; return BOARD_NFC_WR_DONE; }
     if (pct) *pct = 0;
@@ -884,7 +892,7 @@ board_nfc_wr_state_t board_nfc_write_status(int *pct)
 bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len)
 {
     (void)tag; (void)data; (void)len;
-    return kbd_here();
+    return kbd_here() || INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR;
 }
 board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_WAIT; }
 

@@ -39,15 +39,15 @@ label taps and accessory removal in both orientations, on both V1/V2 panels
 and the AIR's TFT. These are host checks; the AIR's RFAL/Flipper read, write
 and emulation paths need real tags and a reader on an AIR board.
 
-The AIR's I2C and power helpers are compiled only into the AIR image, so NFC on
-the AIR costs V1 and V2 nothing (identical image and section sizes, measured);
-on the AIR it adds 196,864 bytes. The AIR shows 25 apps without a
+The AIR's I2C and power helpers are compiled only into the AIR image; V1 and
+V2 retain the SPI transport. The AIR shows 25 apps without a
 keyboard, so its 24-tile landscape launcher has two pages; portrait fits one.
 
 ## Two stacks, one chip
 
 - **ST's RFAL** does discovery and the simple memory reads and writes: NFC-A/B/F/V
-  and ST25TB, type identification from SAK/ATQA, T2T / NFC-V / ST25TB dumps. It
+  and ST25TB, identification from SAK/ATQA and memory dumps for T2T / NFC-V /
+  ST25TB. NFC-B/F and T4T discovery provides identity, not application memory. It
   is driven from a **dedicated task calling the RFAL worker every 1 ms**, which
   is LILYGO's own cadence; ticked from the LVGL timer in 30 ms bursts, NFC-A
   works but the B/F/V anticollision fails in the gaps.
@@ -133,9 +133,14 @@ caller's sector count and checks per sector and block what was actually found;
 it does not trust `data->type`, which the seed forces and a marginally coupled
 card can mis-detect as Mini.
 
-**Writing.** `flipper_mfc_write` writes a saved dump's data blocks back with the
-keys the read left in its trailers. Trailers and block 0 are never written, so it
-cannot brick a sector (47/47 blocks on a 1K).
+**Capacity.** The board and app accept Classic 1K only. Mini and 4K are rejected
+before reading or writing; the buffers and validity map cover 64 blocks.
+
+**Writing.** `flipper_mfc_write` restores only data blocks marked as read in the
+saved file, using explicitly known keys stored in its trailers. Each write is
+read back and compared. Complete means all 47 data blocks verified; any subset
+is partial, with progress based on verified blocks. Trailers and block 0 are
+never written. Unread blocks are never restored as zeroes.
 
 ## The chip handoff
 
@@ -181,10 +186,12 @@ does — holding the emulated data itself:
   anticollision (ATQA/SAK/UID) in **hardware target mode**; nothing else is
   served. Enough for access control that only checks the UID — any NFC-A card,
   including a MIFARE Classic.
-- **Ultralight mode** — `Nfc → iso14443_3a → mf_ultralight`. The child listener
-  serves READ / FAST_READ / GET_VERSION / … from the saved pages, so a phone
-  reads the stored memory back. The dump → `MfUltralightData` mapping (type and
-  GET_VERSION guessed from the page count) is in `emu_build_ultralight()`.
+- **NTAG memory mode** — `Nfc → iso14443_3a → mf_ultralight`. A complete
+  NTAG213/215/216 dump with its captured GET_VERSION selects the exact listener
+  type. All 45/135/231 pages are read, including an anchored final four-page
+  READ that does not wrap across the end of memory. Partial or unidentified
+  dumps use UID mode, with an explicit on-screen explanation. Original
+  Ultralight, Ultralight-C and other Type-2 variants use UID mode.
 
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
 the chain head, exactly like `nfc_listener_start_callback()`.
@@ -206,3 +213,43 @@ UID-only. NFC-A UID and Ultralight/NTAG do not touch it.
 `mf_ultralight` pulls `mbedtls_des3_*`. Enabled with `CONFIG_MBEDTLS_DES_C` in
 `sdkconfig.defaults`; `shim/mbedtls/include/mbedtls/des.h` redirects Flipper's
 in-tree include to ESP-IDF's mbedtls. Nothing else in the port needs DES.
+
+## Memory restoration and saved files
+
+NTAG213/215/216 geometry comes from the exact GET_VERSION response, checked
+against [NXP's data sheet](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf).
+Restoration matches the target's version and writes user pages only: 4–39,
+4–129 or 4–225 respectively. UID, capability container, dynamic locks,
+configuration and password pages are excluded. NFC-V uses Get System
+Information and requires matching geometry with four-byte blocks. Reads also
+support other block sizes within the 1,024-byte dump limit, with bounded raw
+reads when system information is unavailable; restore requires known geometry. ST25TB reads remain available; restoration requires a verified
+chip-specific memory map and is not enabled. Each supported write is read
+back and compared; a failure after verified blocks is reported as partial.
+
+`.anfc` stores raw memory at its physical offsets. The 54-byte version-2 header
+contains identity, geometry, the eight GET_VERSION bytes, Classic block-validity
+and known-key maps, and a CRC32 covering metadata and payload. Integer fields
+are little endian. Invalid identities, unsupported versions, inconsistent
+geometry, truncated/oversized files, trailing bytes and CRC mismatches are
+rejected before actions are offered. Version-1 files retain identity and raw
+memory access; without verified geometry/validity metadata they offer UID
+emulation, not restoration or NTAG memory emulation.
+
+Saving checks writes, flush, sync and close before publication. FAT cannot
+rename over an existing file, so replacement keeps the prior file as `.bak`
+between the two renames. Loading, including the Saved list, recovers a backup
+when publication is interrupted. Only a successful save changes the button to
+Saved; failures are displayed in place.
+
+`python3 test/host/run_nfc_data.py` exercises independently encoded ANFC
+fixtures, CRC failures, geometry checks and the Classic restore policy under
+address/undefined-behavior sanitizers. The simulator NFC suite checks partial
+restore, failed save and UID-only copy in both orientations. These checks do
+not establish RF behavior or write timing on a physical tag.
+
+Leaving NFC cancels its read, restore and emulation UI timers before the shell
+releases their widgets. The Classic data-read progress timer has the same
+lifetime as its screen. `python3 test/host/run_nfc_ui.py --cancel-only` exercises
+Back and Home during data reads, waits past a progress tick, and reopens NFC
+in both orientations on all supported simulator panels.

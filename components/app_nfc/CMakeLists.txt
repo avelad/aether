@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "app_nfc.c"
+    SRCS "app_nfc.c" "nfc_file.c"
     INCLUDE_DIRS "include"
     REQUIRES assets lvgl__lvgl os_core os_i18n os_haptic os_swipe os_empty board nvs_flash
 )

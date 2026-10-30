@@ -685,18 +685,23 @@ The ST25R3916 on the V1/V2 keyboard accessory or onboard AIR, on Flipper Zero's
 ported stack.
 
 **What it does**
-- **Read** NFC-A, B, F, V and ST25TB: type, UID, ATQA/SAK and memory, one card
-  after another.
-- **MIFARE Classic**: "Read data" opens sectors with Flipper's dictionary (and a
+- **Detect** NFC-A, B, F, V and ST25TB: identity, with ATQA/SAK for NFC-A.
+  Memory dumps cover Type-2, NFC-V and ST25TB; NFC-B/F and T4T provide identity.
+- **MIFARE Classic 1K**: "Read data" opens sectors with Flipper's dictionary (and a
   `keys.txt` on the card first).
 - **Save** to the card (`.anfc`), and act from a read or a saved card:
-- **Write** a saved dump back — MIFARE Classic data blocks (never trailers or
-  block 0), and T2T / NFC-V / ST25TB memory.
-- **Emulate** an NFC-A UID, or a full MIFARE Ultralight / NTAG.
+- **Write** verified data back: Classic 1K blocks marked as read (never trailers
+  or block 0), identified NTAG213/215/216 user pages, and matching NFC-V tags
+  with four-byte blocks. Each write is read back; partial results are explicit.
+- **Emulate** an NFC-A UID, or memory from a complete identified NTAG213/215/216
+  dump. Other NFC-A dumps explicitly show UID-only emulation.
+- **Save** validates metadata and CRC; failed saves are reported. Version-1
+  files remain readable with restoration and memory emulation unavailable.
 
 **What it does not do**
 - Emulate a MIFARE Classic beyond its UID (needs custom-parity TX, not ported).
-- Recover unknown Classic keys (nested, darkside, hardnested), read DESFire
+- Restore ST25TB, read/write Classic Mini/4K, recover unknown Classic keys
+  (nested, darkside, hardnested), read DESFire
   contents, or clone "magic" cards.
 
 **Needs** the keyboard accessory on V1/V2 (`needs_keyboard`, hidden without it).

@@ -14,6 +14,7 @@
   "T_EMU_EMIT": "In emissione",
   "T_EMU_ERR": "Impossibile emulare",
   "T_EMU_HINT": "Avvicina il dispositivo a un lettore",
+  "T_EMU_UID_ONLY": "Solo UID — memoria non emulata",
   "T_FOUND": "Tessera trovata",
   "T_HINT_TAP": "Avvicina una tessera al retro del dispositivo",
   "T_LOOKING": "Cerco NFC-A · B · F · V · ST25TB",
@@ -22,6 +23,7 @@
   "T_MFC_NONE": "Nessuna chiave del dizionario ha aperto la carta",
   "T_MFC_OPENED": "%d / %d settori aperti",
   "T_MFC_SECTORS": "Settore %d / %d",
+  "T_MFC_UNSUPPORTED": "È supportata solo MIFARE Classic 1K",
   "T_NAME": "NFC",
   "T_NONAME": "Tessera",
   "T_NOSD": "Nessuna microSD — le tessere salvate hanno bisogno di una scheda su cui stare",
@@ -31,6 +33,7 @@
   "T_SAVE": "Salva",
   "T_SAVED": "Salvate",
   "T_SAVED_OK": "Salvata",
+  "T_SAVE_ERR": "Salvataggio non riuscito",
   "T_STOP": "Ferma",
   "T_TECH": "Tecnologia",
   "T_TYPE": "Tipo",
@@ -48,5 +51,6 @@
   "T_WRITE_HOLD": "Avvicina una tessera vuota dello stesso tipo",
   "T_WRITE_LOCKED": "La tessera è bloccata (protetta da scrittura)",
   "T_WRITE_MISMATCH": "Tessera di tipo errato — serve lo stesso tipo",
+  "T_WRITE_PARTIAL": "Scrittura parziale — verifica la scheda",
   "T_WRITING": "Scrittura… %d%%"
 }

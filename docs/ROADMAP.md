@@ -78,7 +78,7 @@ LILYGO released together for the AIR's LR2021).
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS, infrared and audio hardware checks owed; cellular integration pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD, LR2021 and audio hardware checks owed; Type-C OTG to integrate |
-| [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
+| [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation and verified restores on hardware; ST25TB memory map |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the Internet on hardware |
 
@@ -463,10 +463,13 @@ keyboard gate (Phase 8).
 | Item | State | Notes |
 |---|---|---|
 | Read NFC-A/B/F/V, ST25TB; store `.anfc` | ✅ | Real cards, including transport cards; 1 ms RFAL worker task |
-| MIFARE Classic read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
-| MIFARE Classic write (data-block restore) | ✅ | 47/47 blocks restored; trailers and block 0 never written |
-| T2T / NFC-V / ST25TB write | 🟢 | Awaits a writable tag |
-| Emulation (NFC-A UID, Ultralight/NTAG) | 🟢 | Flipper's listener; awaits a reader or phone |
+| NTAG213/215/216 full-memory read | 🟢 | Exact GET_VERSION and 45/135/231-page dumps; hardware tag regression owed |
+| MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
+| MIFARE Classic write (data-block restore) | 🟢 | 1K only; known keys and read-validity map; read-back verification and partial results have host coverage; hardware regression owed |
+| NTAG213/215/216 / NFC-V write | 🟢 | Geometry checked, user-memory limits and read-back verification; awaits writable tags |
+| ST25TB write | 🔴 | Requires a verified chip-specific memory map |
+| Classic Mini / 4K | 🔴 | Rejected; board/app buffers support 1K only |
+| Emulation (NFC-A UID, NTAG213/215/216 memory) | 🟢 | Exact GET_VERSION and complete dump required for memory; other NFC-A dumps are UID-only; awaits a reader |
 | Classic emulation beyond UID | — | Needs custom-parity TX (`digital_signal`), not ported |
 | Key recovery (nested, darkside, hardnested) | 🔴 | Not ported (`keys_dict` is a stub); Backlog |
 

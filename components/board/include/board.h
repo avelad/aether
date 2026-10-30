@@ -15,6 +15,7 @@
 #include "esp_err.h"
 #include "esp_lcd_types.h"  /* esp_lcd_panel_handle_t */
 #include "board_lora_caps.h"
+#include "nfc_memory.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -338,13 +339,8 @@ bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
  * itself when the accessory is gone. board_keyboard_probe() brings the chip up
  * with the rest of the board; these leave it asleep until somebody reads.
  *
- * This is Phase 1: find a tag and read it. Writing and card emulation are
- * later phases and are deliberately not here yet -- the API will grow, not
- * change.
- *
- * The RFAL C stack underneath has global state and one state machine, so ONE
- * task drives all of this. It is the LVGL task today (the app polls on a
- * timer); nothing else may call in while a read is open. */
+ * A dedicated board task owns RFAL and the Flipper handoff. The UI only polls
+ * mutex-protected results; it never drives the RFAL state machine. */
 typedef enum {
     BOARD_NFC_NONE = 0,
     BOARD_NFC_A,        /* ISO14443-A: MIFARE, NTAG, most access cards */
@@ -373,22 +369,26 @@ typedef struct {
     uint8_t  uid_len;
     uint16_t atqa;       /* NFC-A only, else 0 */
     uint8_t  sak;        /* NFC-A only, else 0 */
-    bool     writable;   /* the read path believes it can be written (later phase) */
+    bool     writable;
+    uint8_t  version[8]; /* GET_VERSION, zero when unavailable */
+    uint16_t blocks;     /* physical geometry, zero when unknown */
+    uint8_t  block_size;
+    uint64_t valid_blocks; /* Classic 1K: blocks actually read */
+    uint16_t key_a_mask, key_b_mask; /* Classic: known authentication keys */
 } board_nfc_tag_t;
 
 /* Wake the field and start looking for a tag. False if there is no chip -- no
  * keyboard, or it would not init. Pair with board_nfc_stop(). */
 bool board_nfc_read_start(void);
 
-/* Run the RFAL worker once and report. Returns true and fills `out` on the tick
- * a tag becomes activated; false while the field is empty. Call on a timer
- * faster than a person can wave a card past -- 50 ms is plenty. */
+/* Report a newly activated tag captured by the board task. Poll from a UI
+ * timer; this does not run the RFAL worker. */
 bool board_nfc_poll(board_nfc_tag_t *out);
 
 /* Read the tag's user memory into `buf`, for the tag most recently returned by
  * board_nfc_poll(). Returns the number of bytes read, 0 if the type cannot be
- * dumped (a bare-UID card) or the tag has gone. T2T, NFC-V and ST25TB only in
- * Phase 1. */
+ * dumped (a bare-UID card). T2T, NFC-V and ST25TB memory is captured by the
+ * board task while the card is activated. */
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 
 /* Drop the tag, stop the field, and put the chip back to sleep. */
@@ -600,16 +600,11 @@ size_t board_subghz_record_take(int32_t *buf, size_t cap);
 bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
                            const int32_t *pulses, size_t count);
 
-/* --- writing (Phase 2) ---------------------------------------------------
- *
- * WRITE IS READ IN REVERSE, and only for the types a Phase-1 dump could read:
- * T2T (Ultralight/NTAG), NFC-V (ISO15693) and ST25TB. `data` is the user memory
- * to write, the same bytes board_nfc_read_dump() hands back, and `type` says how
- * to lay it out. The UID is NOT written -- it is fixed in silicon on ordinary
- * cards -- so this writes the user-data blocks only.
- *
- * Like a read, it runs on the board's task: start it, then poll the status. It
- * waits for a tag, checks the tag is the same type, writes, and reports. */
+/* --- verified restoration -------------------------------------------------
+ * NTAG213/215/216 restore only user pages, matching GET_VERSION first.
+ * NFC-V requires matching reported geometry and four-byte blocks. Classic 1K
+ * restores only valid data blocks with known keys, never block 0 or trailers.
+ * Every written block is read back; partial results are explicit. */
 typedef enum {
     BOARD_NFC_WR_IDLE = 0,
     BOARD_NFC_WR_WAIT,      /* field on, waiting for a tag                */
@@ -618,24 +613,19 @@ typedef enum {
     BOARD_NFC_WR_MISMATCH,  /* a tag arrived but of the wrong type       */
     BOARD_NFC_WR_LOCKED,    /* the tag NAK'd the write: write-protected  */
     BOARD_NFC_WR_ERROR,
+    BOARD_NFC_WR_PARTIAL, /* only some requested data was verified */
 } board_nfc_wr_state_t;
 
-/* Begin a write. Copies `data` (up to the dump maximum). False if there is no
- * chip or `type` is not writable. */
-bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data, size_t len);
+/* Copy a validated dump and its geometry/validity metadata. Reject unknown
+ * layouts and oversized or incomplete Type-2/NFC-V dumps before starting. */
+bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len);
 
 /* Where the write has got to; `pct` (0..100) is filled when non-NULL. */
 board_nfc_wr_state_t board_nfc_write_status(int *pct);
 
-/* --- emulation (Phase 2) -------------------------------------------------
- *
- * The device pretends to BE a card, in NFC-A listen mode: it answers a reader
- * with the saved UID / ATQA / SAK, and a Type-2 READ with the saved memory.
- * NFC-A only for now (the chip also does B and F listen, but the cards worth
- * emulating here are A), and a full MIFARE Classic — which needs Crypto1 in the
- * emulation too — is Phase 3.
- *
- * Runs on the board's task like read and write. */
+/* --- emulation -----------------------------------------------------------
+ * NFC-A UID/ATQA/SAK, with memory only for a complete identified NTAG21x dump.
+ * Other NFC-A cards answer anticollision only. Runs on the board task. */
 typedef enum {
     BOARD_NFC_EMU_IDLE = 0,
     BOARD_NFC_EMU_WAIT,     /* emitting, no reader yet          */
@@ -659,10 +649,8 @@ board_nfc_emu_state_t board_nfc_emulate_status(void);
  * hands over the key list and polls progress, then pulls the result. The task
  * hands the chip from RFAL to Flipper for the read and back again.
  *
- * WHAT IS PROVEN AND WHAT IS NOT: our own RFAL Crypto1 transport reached {nR}{aR}
- * but the tag NAK'd, so we pivoted to Flipper's stack (docs/apps/NFC.md).
- * That port compiles but until a default-key card actually reads it is
- * unverified on hardware. */
+ * Only Classic 1K is accepted; Mini/4K are rejected before the dictionary run.
+ * Hardware validation status is documented in docs/ROADMAP.md. */
 typedef enum {
     BOARD_NFC_MFC_IDLE = 0,
     BOARD_NFC_MFC_WAIT,     /* field on, waiting for a card to be presented */
@@ -670,6 +658,7 @@ typedef enum {
     BOARD_NFC_MFC_DONE,
     BOARD_NFC_MFC_NOCARD,   /* not a Classic, or it left mid-attack         */
     BOARD_NFC_MFC_ERROR,
+    BOARD_NFC_MFC_UNSUPPORTED, /* only Classic 1K is supported */
 } board_nfc_mfc_state_t;
 
 typedef struct {
@@ -691,11 +680,12 @@ board_nfc_mfc_progress_t board_nfc_mfc_progress(void);
 /* The result, valid once progress().state == DONE. `dump` receives
  * sectors*64 bytes, blocks that were never read left as zero; `key_a`/`key_b`
  * receive sectors*6 bytes, the key that opened each sector or zero; `found_a`/
- * `found_b` are per-sector bitmaps of which opened. Any pointer may be NULL.
+ * `found_b` are per-sector key bitmaps; `valid_blocks` records blocks actually
+ * read. Any output pointer may be NULL.
  * Returns the sector count. */
 uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
                              uint8_t *key_a, uint8_t *key_b,
-                             uint64_t *found_a, uint64_t *found_b);
+                             uint64_t *found_a, uint64_t *found_b, uint64_t *valid_blocks);
 
 /* --- the keyboard accessory (base board only) ----------------------------
  *

@@ -1,5 +1,5 @@
 /*
- * app_nfc — read NFC tags and keep them. Phase 1.
+ * app_nfc — read, save, restore and emulate NFC tags.
  *
  * The chip is on the keyboard expansion (see board_nfc.c), so the app is
  * `needs_keyboard` on V1/V2; AIR uses its onboard reader. Two modes, a segmented
@@ -11,10 +11,10 @@
  *  - SAVED lists the store, one file per card on the microSD, and swipes a row
  *    aside to delete it (os_swipe: the swipe only offers, a second tap deletes).
  *
- * Writing and card emulation are later phases. The screen is built so they slot
- * in as a third and fourth segment without moving what is here.
+ * Write and Emulate act on the read result or a validated saved card.
  */
 #include "app_nfc.h"
+#include "nfc_file.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -50,7 +50,7 @@ static void *nfc_big_alloc(size_t n) { return malloc(n); }
 #include "esp_attr.h"
 
 #define NFC_DIR   "/sdcard/nfc"
-#define DUMP_MAX  1024        /* plenty for Phase 1's T2T / NFC-V / ST25TB */
+#define DUMP_MAX NFC_DUMP_MAX
 
 /* --- string table: the enum and T_STR are both generated from the JSON. -- */
 #include "app_nfc_i18n_T.inc"
@@ -74,7 +74,7 @@ static lv_obj_t   *s_wr_lbl;
 static lv_obj_t   *s_wr_bar;
 static bool        s_ctx_saved;   /* acting on a saved card, not a read one */
 
-/* --- MIFARE Classic dictionary read (Phase 3) ---------------------------- */
+/* --- MIFARE Classic 1K dictionary read ---------------------------------- */
 static lv_timer_t *s_mfc_timer;    /* polls the board's dictionary progress */
 static lv_obj_t   *s_mfc_lbl;
 static lv_obj_t   *s_mfc_bar;
@@ -121,26 +121,6 @@ static size_t          s_dump_len;
 /* A saved card is a tiny binary: a header the app owns, then the raw dump. The
  * name is the UID, so re-saving the same card overwrites rather than piling up
  * duplicates. */
-/* PACKED, because this is an on-disk format. Unpacked, the compiler aligns
- * dump_len to a 4-byte boundary and slips two pad bytes in ahead of it, so the
- * struct is 28 bytes with dump_len at offset 24 -- a layout no tool that did
- * not include this header could reproduce, and one an arch or ABI change could
- * shift under our feet. Packed, the bytes are exactly what is written here:
- * 26 bytes, dump_len at 22. Member reads of atqa/dump_len become byte-wise,
- * which every target we run on does correctly. */
-typedef struct __attribute__((packed)) {
-    char     magic[4];   /* "ANFC" */
-    uint8_t  version;
-    uint8_t  kind;
-    uint8_t  type;
-    uint8_t  uid_len;
-    uint8_t  uid[10];
-    uint16_t atqa;
-    uint8_t  sak;
-    uint8_t  _pad;
-    uint32_t dump_len;
-} card_hdr_t;
-
 static void uid_hex(const uint8_t *uid, uint8_t len, char *out, size_t cap)
 {
     size_t n = 0;
@@ -173,32 +153,16 @@ static const char *kind_name(board_nfc_kind_t k)
     }
 }
 
-static void store_save(void)
+static bool store_save(void)
 {
-    if (!s_have_tag) return;
+    if (!s_have_tag) return false;
     mkdir(NFC_DIR, 0777);
-    /* The filename is the bare UID hex with NO separators: FAT rejects ':' (and
-     * it only surfaced on hardware -- the host filesystem the simulator uses
-     * allows it). The displayed UID still gets its colons from the header. */
-    char name[24], path[128];
+    char name[24] = {0}, path[128];
     size_t nn = 0;
-    for (uint8_t i = 0; i < s_tag.uid_len && nn + 2 < sizeof name; i++)
+    for (uint8_t i = 0; i < s_tag.uid_len && i < sizeof s_tag.uid; i++)
         nn += (size_t)snprintf(name + nn, sizeof name - nn, "%02X", s_tag.uid[i]);
-    name[nn] = '\0';
-    snprintf(path, sizeof path, "%s/%s.anfc", NFC_DIR, nn ? name : "unknown");
-
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    card_hdr_t h = {
-        .magic = {'A','N','F','C'}, .version = 1,
-        .kind = (uint8_t)s_tag.kind, .type = (uint8_t)s_tag.type,
-        .uid_len = s_tag.uid_len, .atqa = s_tag.atqa, .sak = s_tag.sak,
-        .dump_len = (uint32_t)s_dump_len,
-    };
-    memcpy(h.uid, s_tag.uid, sizeof h.uid);
-    fwrite(&h, sizeof h, 1, f);
-    if (s_dump_len) fwrite(s_dump, 1, s_dump_len, f);
-    fclose(f);
+    snprintf(path, sizeof path, "%s/%s.anfc", NFC_DIR, name);
+    return nfc_file_save(path, &s_tag, s_dump, s_dump_len);
 }
 
 /* ---- little building blocks --------------------------------------------- */
@@ -264,7 +228,10 @@ static void mfc_start_cb(lv_event_t *e) { (void)e; build_mfc(); }
 static void save_cb(lv_event_t *e)
 {
     (void)e;
-    store_save();
+    if (!store_save()) {
+        if (s_save_btn) lv_label_set_text(lv_obj_get_child(s_save_btn, 0), T(T_SAVE_ERR));
+        return;
+    }
     os_haptic_click();
     /* STAY ON READ. Bouncing to the Saved tab after every save would break the
      * "wave one after another" flow the field-stays-on design is for. The
@@ -327,6 +294,12 @@ static void wr_tick(lv_timer_t *t)
         lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0xf0b429), LV_PART_MAIN);
         if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
         break;
+    case BOARD_NFC_WR_PARTIAL:
+        lv_label_set_text(s_wr_lbl, T(T_WRITE_PARTIAL));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0xf0b429), LV_PART_MAIN);
+        if (s_wr_bar) lv_obj_set_width(s_wr_bar, LV_PCT(pct));
+        if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
+        break;
     case BOARD_NFC_WR_ERROR:
         lv_label_set_text(s_wr_lbl, T(T_WRITE_ERR));
         lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
@@ -344,7 +317,7 @@ static void build_write(void)
     field_off();             /* the read field must let go before the writer */
     clear_body();
 
-    if (!board_nfc_write_start(s_tag.type, s_dump, s_dump_len)) {
+    if (!board_nfc_write_start(&s_tag, s_dump, s_dump_len)) {
         wr_back_cb(NULL);
         return;
     }
@@ -418,7 +391,7 @@ static void emu_tick(lv_timer_t *t)
     if (s_wr_lbl == NULL) return;
     switch (board_nfc_emulate_status()) {
     case BOARD_NFC_EMU_WAIT:
-        lv_label_set_text(s_wr_lbl, T(T_EMU_HINT));
+        lv_label_set_text(s_wr_lbl, T(nfc_card_memory_emulatable(&s_tag, s_dump_len) ? T_EMU_HINT : T_EMU_UID_ONLY));
         lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0x8b949e), LV_PART_MAIN);
         break;
     case BOARD_NFC_EMU_ACTIVE:
@@ -473,7 +446,7 @@ static void build_emulate(void)
     lv_obj_set_style_text_color(uidl, lv_color_hex(0x8b949e), LV_PART_MAIN);
 
     s_wr_lbl = lv_label_create(wrap);
-    lv_label_set_text(s_wr_lbl, T(T_EMU_HINT));
+    lv_label_set_text(s_wr_lbl, T(nfc_card_memory_emulatable(&s_tag, s_dump_len) ? T_EMU_HINT : T_EMU_UID_ONLY));
     lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_wr_lbl, LV_PCT(80));
     lv_obj_set_style_text_align(s_wr_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -671,7 +644,7 @@ static void read_tick(lv_timer_t *t)
 
     s_tag = tag;
     s_have_tag = true;
-    s_dump_len = tag.writable ? board_nfc_read_dump(s_dump, sizeof s_dump) : 0;
+    s_dump_len = board_nfc_read_dump(s_dump, sizeof s_dump);
     os_haptic_click();
     build_read();
 }
@@ -729,9 +702,16 @@ static void mfc_save_cb(lv_event_t *e)
     if (n > sizeof s_dump) n = sizeof s_dump;
     memcpy(s_dump, s_mfc_data, n);
     s_dump_len = n;
-    store_save();
+    s_tag.blocks = 64; s_tag.block_size = 16;
+    s_tag.key_a_mask = (uint16_t)s_mfc_fa; s_tag.key_b_mask = (uint16_t)s_mfc_fb;
+    for (unsigned sec = 0; sec < 16; sec++) {
+        uint8_t *trailer = s_dump + (sec * 4 + 3) * 16;
+        if (s_tag.key_a_mask & (1u << sec)) memcpy(trailer, s_mfc_ka + sec * 6, 6);
+        if (s_tag.key_b_mask & (1u << sec)) memcpy(trailer + 10, s_mfc_kb + sec * 6, 6);
+    }
+    bool ok = store_save();
     lv_obj_t *l = lv_obj_get_child(lv_event_get_target(e), 0);
-    if (l) lv_label_set_text(l, T(T_SAVED_OK));
+    if (l) lv_label_set_text(l, T(ok ? T_SAVED_OK : T_SAVE_ERR));
 }
 
 static void build_mfc_result(void)
@@ -740,7 +720,7 @@ static void build_mfc_result(void)
     if (s_mfc_data == NULL) s_mfc_data = nfc_big_alloc(MFC_DATA_SIZE);
     if (s_mfc_data == NULL) { build_read(); return; }
     s_mfc_secs = board_nfc_mfc_result(s_mfc_data, MFC_DATA_SIZE,
-                                      s_mfc_ka, s_mfc_kb, &s_mfc_fa, &s_mfc_fb);
+                                      s_mfc_ka, s_mfc_kb, &s_mfc_fa, &s_mfc_fb, &s_tag.valid_blocks);
     const int opened = __builtin_popcountll(s_mfc_fa | s_mfc_fb);
 
     lv_obj_t *scroll = lv_obj_create(s_body);
@@ -839,10 +819,11 @@ static void mfc_tick(lv_timer_t *t)
         build_mfc_result();
         return;
     }
-    if (p.state == BOARD_NFC_MFC_NOCARD || p.state == BOARD_NFC_MFC_ERROR) {
+    if (p.state == BOARD_NFC_MFC_NOCARD || p.state == BOARD_NFC_MFC_ERROR ||
+        p.state == BOARD_NFC_MFC_UNSUPPORTED) {
         if (s_mfc_timer) { lv_timer_delete(s_mfc_timer); s_mfc_timer = NULL; }
         if (s_mfc_lbl) {
-            lv_label_set_text(s_mfc_lbl, T(T_MFC_HINT));
+            lv_label_set_text(s_mfc_lbl, T(p.state == BOARD_NFC_MFC_UNSUPPORTED ? T_MFC_UNSUPPORTED : T_MFC_HINT));
             lv_obj_set_style_text_color(s_mfc_lbl, lv_color_hex(0xf0b429), LV_PART_MAIN);
         }
         return;
@@ -943,27 +924,7 @@ static bool load_saved(const char *name)
 {
     char path[128];
     snprintf(path, sizeof path, "%s/%.100s", NFC_DIR, name);
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    card_hdr_t h = {0};
-    if (fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, "ANFC", 4) != 0) {
-        fclose(f);
-        return false;
-    }
-    memset(&s_tag, 0, sizeof s_tag);
-    s_tag.kind = (board_nfc_kind_t)h.kind;
-    s_tag.type = (board_nfc_type_t)h.type;
-    s_tag.uid_len = h.uid_len;
-    memcpy(s_tag.uid, h.uid, sizeof s_tag.uid);
-    s_tag.atqa = h.atqa;
-    s_tag.sak = h.sak;
-    s_tag.writable = (s_tag.type == BOARD_NFC_T_ULTRALIGHT ||
-                      s_tag.type == BOARD_NFC_T_ISO15693 ||
-                      s_tag.type == BOARD_NFC_T_ST25TB ||
-                      s_tag.type == BOARD_NFC_T_CLASSIC);
-    s_dump_len = h.dump_len < sizeof s_dump ? h.dump_len : sizeof s_dump;
-    if (s_dump_len) { if (fread(s_dump, 1, s_dump_len, f) != s_dump_len) s_dump_len = 0; }
-    fclose(f);
+    if (!nfc_file_load(path, &s_tag, s_dump, sizeof s_dump, &s_dump_len)) return false;
     s_have_tag = true;
     return true;
 }
@@ -1039,11 +1000,26 @@ static void build_saved(void)
     DIR *d = opendir(NFC_DIR);
     struct dirent *de;
     while (d && (de = readdir(d)) != NULL && n < 64) {
-        const size_t l = strlen(de->d_name);
-        if (l < 6 || strcmp(de->d_name + l - 5, ".anfc") != 0) continue;
-        strncpy(names[n], de->d_name, sizeof names[n] - 1);
-        names[n][sizeof names[n] - 1] = '\0';
-        n++;
+        size_t l = strlen(de->d_name);
+        char candidate[64];
+        if (l >= sizeof candidate) continue;
+        strcpy(candidate, de->d_name);
+        if (l > 9 && !strcmp(candidate + l - 9, ".anfc.bak")) {
+            candidate[l - 4] = '\0';
+            char original[128];
+            snprintf(original, sizeof original, "%s/%s", NFC_DIR, candidate);
+            FILE *existing = fopen(original, "rb");
+            if (existing) { fclose(existing); continue; }
+            l -= 4;
+        }
+        if (l < 6 || strcmp(candidate + l - 5, ".anfc") != 0) continue;
+        char path[128]; board_nfc_tag_t tag; size_t len;
+        snprintf(path, sizeof path, "%s/%s", NFC_DIR, candidate);
+        if (!nfc_file_load(path, &tag, NULL, DUMP_MAX, &len)) continue;
+        bool duplicate = false;
+        for (int i = 0; i < n; i++) if (!strcmp(names[i], candidate)) duplicate = true;
+        if (duplicate) continue;
+        memcpy(names[n++], candidate, l + 1);
     }
     if (d) closedir(d);
 
@@ -1063,9 +1039,9 @@ static void build_saved(void)
     for (int i = 0; i < n; i++) {
         char path[128];
         snprintf(path, sizeof path, "%s/%.100s", NFC_DIR, names[i]);
-        card_hdr_t h = {0};
-        FILE *f = fopen(path, "rb");
-        if (f) { fread(&h, sizeof h, 1, f); fclose(f); }
+        board_nfc_tag_t h;
+        size_t dump_len;
+        if (!nfc_file_load(path, &h, NULL, DUMP_MAX, &dump_len)) continue;
 
         lv_obj_t *front = os_swipe_row_create(list, arm_delete, NULL, names[i]);
         lv_obj_set_style_bg_color(front, lv_color_hex(0x161b22), LV_PART_MAIN);
@@ -1093,9 +1069,7 @@ static void build_saved(void)
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_scrollable(col, false);
 
-        /* The name is the UID minus the extension -- what the store filed it
-         * under, which is what a person will recognise it by until Phase 2
-         * lets them rename it. */
+        /* The displayed name is the UID without its file extension. */
         char title[48];
         strncpy(title, names[i], sizeof title - 1);
         title[sizeof title - 1] = '\0';
@@ -1109,14 +1083,9 @@ static void build_saved(void)
         lv_obj_set_style_text_color(sub, lv_color_hex(0x8b949e), LV_PART_MAIN);
         lv_obj_set_style_text_font(sub, &aether_font_16, LV_PART_MAIN);
 
-        /* Escribir and/or Emular, right on the row, per what the type supports:
-         * user memory can be written (T2T / NFC-V / ST25TB restore the raw
-         * blocks; a Classic restores its data blocks with the saved keys), and
-         * an NFC-A card can be emulated. A row may show both or one. */
-        bool writable = (h.type == BOARD_NFC_T_ULTRALIGHT ||
-                         h.type == BOARD_NFC_T_ISO15693 ||
-                         h.type == BOARD_NFC_T_ST25TB ||
-                         h.type == BOARD_NFC_T_CLASSIC) && h.dump_len > 0;
+        /* Offer restoration only with validated geometry and read-validity
+         * metadata. NFC-A identity is sufficient for UID-only emulation. */
+        bool writable = h.writable;
         if (writable)
             row_action(front, T(T_WRITE), 0x2f6fd8, row_write_cb, names[i]);
         if (h.kind == BOARD_NFC_A)
@@ -1216,6 +1185,9 @@ static void on_destroy(void)
 {
     if (s_poll) { lv_timer_delete(s_poll); s_poll = NULL; }
     if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
+    /* All UI timers must stop before the shell destroys their widgets. */
+    if (s_mfc_timer) { lv_timer_delete(s_mfc_timer); s_mfc_timer = NULL; }
+    s_mfc_lbl = s_mfc_bar = s_save_btn = NULL;
     field_off();
     board_nfc_stop();        /* in case a write was in flight */
     set_wake(false);

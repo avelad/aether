@@ -31,6 +31,7 @@ typedef struct {
     uint8_t (*key_a)[6]; /* [sectors][6]: the working key A per sector */
     uint8_t (*key_b)[6]; /* [sectors][6]: the working key B per sector */
     uint64_t* found_a; /* bitmask: sectors whose key A was found */
+    uint64_t* valid_blocks; /* 1 bit per block read (Classic 1K) */
     uint64_t* found_b; /* bitmask: sectors whose key B was found */
 
     /* Live progress; each may be NULL. `stop` is polled to abort. */
@@ -43,6 +44,7 @@ typedef struct {
 typedef enum {
     FLIPPER_MFC_DONE = 0, /* the sweep finished (some sectors may be closed) */
     FLIPPER_MFC_NOCARD, /* no card, or not a MIFARE Classic */
+    FLIPPER_MFC_UNSUPPORTED, /* a Classic other than 1K */
     FLIPPER_MFC_ERROR, /* HAL bring-up failed, or the caller aborted */
 } flipper_mfc_result_t;
 
@@ -54,7 +56,9 @@ typedef struct {
     const uint8_t* dump; /* sectors * 64 bytes; the keys live in each sector's
                           * trailer (bytes 0..5 key A, 10..15 key B) as the read
                           * left them, and are used to authenticate. */
-    uint8_t sectors; /* e.g. 16 for a 1K */
+    uint8_t sectors; /* exactly 16 for a 1K */
+    uint64_t valid_blocks;
+    uint16_t key_a_mask, key_b_mask;
 
     volatile int* pct; /* 0..100 progress (may be NULL) */
     volatile bool* stop; /* polled to abort */
@@ -62,6 +66,7 @@ typedef struct {
 
 typedef enum {
     FLIPPER_MFC_W_DONE = 0, /* the writable data blocks were written */
+    FLIPPER_MFC_W_PARTIAL, /* some requested data failed verification */
     FLIPPER_MFC_W_NOCARD, /* no card, or not a MIFARE Classic */
     FLIPPER_MFC_W_ERROR, /* HAL bring-up failed, aborted, or nothing wrote */
 } flipper_mfc_write_result_t;

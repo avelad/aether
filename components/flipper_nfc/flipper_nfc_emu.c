@@ -17,6 +17,7 @@
  * like nfc_listener_start_callback(). */
 #include "flipper_nfc_emu.h"
 #include "flipper_nfc_port.h"
+#include "nfc_memory.h"
 
 #include <furi_hal_nfc.h> /* furi_hal_nfc_init, FuriHalNfcError */
 
@@ -83,42 +84,12 @@ static NfcCommand emu_tail_callback(NfcGenericEvent event, void* context) {
     return NfcCommandContinue;
 }
 
-/* Pick the closest NTAG/Ultralight type for a page count, so the listener honours
- * the right command set and reports a matching GET_VERSION. The saved dump only
- * carries the raw pages; the exact silicon variant is not recoverable, so map by
- * capacity and let unknown/small dumps fall back to the original Ultralight. */
-static MfUltralightType emu_ultralight_type(size_t pages) {
-    if(pages >= 231) return MfUltralightTypeNTAG216;
-    if(pages >= 135) return MfUltralightTypeNTAG215;
-    if(pages >= 45) return MfUltralightTypeNTAG213;
-    return MfUltralightTypeOrigin;
-}
-
-/* Best-effort GET_VERSION payload for the NTAG family (NXP, protocol 0x03). The
- * original Ultralight (MF0ICU1) has no GET_VERSION, so its feature set never
- * serves the command and a zeroed version is fine. */
-static void emu_fill_version(MfUltralightData* data) {
-    MfUltralightVersion* v = &data->version;
-    v->header = 0x00;
-    v->vendor_id = 0x04; /* NXP */
-    v->prod_type = 0x04; /* NTAG */
-    v->prod_subtype = 0x02;
-    v->prod_ver_major = 0x01;
-    v->prod_ver_minor = 0x00;
-    v->protocol_type = 0x03;
-    switch(data->type) {
-    case MfUltralightTypeNTAG213:
-        v->storage_size = 0x0F;
-        break;
-    case MfUltralightTypeNTAG215:
-        v->storage_size = 0x11;
-        break;
-    case MfUltralightTypeNTAG216:
-        v->storage_size = 0x13;
-        break;
-    default:
-        v->storage_size = 0x00;
-        break;
+/* The version is captured from GET_VERSION, never inferred from a partial dump. */
+static MfUltralightType emu_ultralight_type(const uint8_t version[8]) {
+    switch(version[6]) {
+    case 0x0f: return MfUltralightTypeNTAG213;
+    case 0x11: return MfUltralightTypeNTAG215;
+    default: return MfUltralightTypeNTAG216;
     }
 }
 
@@ -146,18 +117,23 @@ static MfUltralightData* emu_build_ultralight(const flipper_emu_request_t* req) 
     }
     data->pages_read = (uint16_t)pages;
     data->pages_total = (uint16_t)pages;
-    data->type = emu_ultralight_type(pages);
-    emu_fill_version(data);
+    data->type = emu_ultralight_type(req->version);
+    memcpy(&data->version, req->version, 8);
 
     return data;
 }
 
 flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
-    if(req == NULL || req->stop == NULL) return FLIPPER_EMU_ERROR;
+    if(req == NULL || req->stop == NULL || !nfc_a_uid_valid(req->uid_len))
+        return FLIPPER_EMU_ERROR;
+    nfc_t2t_geometry_t geometry;
+    if(req->mode == FLIPPER_EMU_MODE_ULTRALIGHT &&
+       (!req->dump || !nfc_t2t_geometry(req->version, &geometry) ||
+        req->dump_len != (size_t)geometry.pages * 4)) return FLIPPER_EMU_ERROR;
     if(req->active != NULL) *req->active = 0;
 
-    /* Full HAL bring-up: reset/configure the chip, verify its ID over SPI, arm
-     * the GPIO26 ISR + timers. Torn down by flipper_nfc_hal_deinit() below. */
+    /* Full HAL bring-up: reset/configure the chip, verify its ID over the board bus, arm
+     * the per-board IRQ ISR + timers. Torn down by flipper_nfc_hal_deinit() below. */
     FuriHalNfcError he = furi_hal_nfc_init();
     if(he != FuriHalNfcErrorNone) {
         ESP_LOGE(TAG, "furi_hal_nfc_init failed: %d", (int)he);

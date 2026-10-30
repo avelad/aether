@@ -14,6 +14,7 @@
   "T_EMU_EMIT": "Emitiendo",
   "T_EMU_ERR": "No se pudo emular",
   "T_EMU_HINT": "Acerca el aparato a un lector",
+  "T_EMU_UID_ONLY": "Solo UID — no se emula la memoria",
   "T_FOUND": "Tarjeta encontrada",
   "T_HINT_TAP": "Acerca una tarjeta al dorso del aparato",
   "T_LOOKING": "Buscando NFC-A · B · F · V · ST25TB",
@@ -22,6 +23,7 @@
   "T_MFC_NONE": "Ninguna clave del diccionario abrió la tarjeta",
   "T_MFC_OPENED": "%d / %d sectores abiertos",
   "T_MFC_SECTORS": "Sector %d / %d",
+  "T_MFC_UNSUPPORTED": "Solo se admite MIFARE Classic 1K",
   "T_NAME": "NFC",
   "T_NONAME": "Tarjeta",
   "T_NOSD": "Sin microSD — las tarjetas guardadas necesitan una tarjeta donde vivir",
@@ -31,6 +33,7 @@
   "T_SAVE": "Guardar",
   "T_SAVED": "Guardadas",
   "T_SAVED_OK": "Guardada",
+  "T_SAVE_ERR": "No se pudo guardar",
   "T_STOP": "Parar",
   "T_TECH": "Tecnología",
   "T_TYPE": "Tipo",
@@ -48,5 +51,6 @@
   "T_WRITE_HOLD": "Acerca una tarjeta en blanco del mismo tipo",
   "T_WRITE_LOCKED": "La tarjeta está bloqueada (protegida contra escritura)",
   "T_WRITE_MISMATCH": "Esa tarjeta no es del tipo correcto — hace falta el mismo tipo",
+  "T_WRITE_PARTIAL": "Escritura parcial — verifica la tarjeta",
   "T_WRITING": "Escribiendo… %d%%"
 }

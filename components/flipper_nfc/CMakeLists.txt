@@ -50,6 +50,7 @@ idf_component_register(
          "flipper_furi_stubs.c"
          "flipper_nfc_poller_defs.c"
          "flipper_nfc_mfc.c"
+         "flipper_mfc_restore.c"
          "flipper_nfc_emu.c"
          "hal/flipper_hal_nfc.c"
          "hal/flipper_hal_nfc_event.c"
@@ -71,7 +72,7 @@ idf_component_register(
     #   "${FLIPPER_NFC}/nfc"     : <helpers/..>, <protocols/..> (lib-relative)
     #   "${FLIPPER_NFC}/.."      : <lib/nfc/..>, <lib/bit_lib/..> forms
     INCLUDE_DIRS "include"
-    PRIV_INCLUDE_DIRS "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}"
+    PRIV_INCLUDE_DIRS "../board/include" "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}"
                       "${FLIPPER_NFC}/nfc" "${FLIPPER_NFC}/.."
     # Flipper's ~2000-key MIFARE Classic dictionary, embedded in flash and
     # streamed to the poller (flipper_nfc_mfc.c). Vendored by the vendor script.
