@@ -18,9 +18,10 @@
  * `stop`, then tears the HAL down. RFAL keeps its live bus device throughout;
  * board_nfc restores RFAL's chip config + ISR afterwards (see the emu task).
  *
- * MIFARE Classic emulation is out of scope: the listener's Crypto1 responses
- * need custom-parity TX (digital_signal / DMA bit-banging), which is not ported
- * to the P4 -- a Classic falls back to UID mode. */
+ * Classic Mini/1K/4K adds the Classic listener when the physical dump and both
+ * keys of every sector are known. Encrypted parity TX uses RMT on the configured
+ * SPI MOSI route; the AIR transport has no configured transparent TX route.
+ */
 #pragma once
 
 #include <stddef.h>
@@ -33,6 +34,7 @@ extern "C" {
 
 typedef enum {
     FLIPPER_EMU_MODE_UID = 0, /* answer anticollision only (UID/ATQA/SAK) */
+    FLIPPER_EMU_MODE_CLASSIC, /* Mini/1K/4K from complete data and known keys */
     FLIPPER_EMU_MODE_ULTRALIGHT, /* complete identified NTAG21x memory from `dump` */
 } flipper_emu_mode_t;
 
@@ -47,6 +49,9 @@ typedef struct {
     /* Ultralight only: the saved user memory, 4 bytes per page. */
     const uint8_t* dump;
     size_t dump_len;
+    uint16_t blocks;
+    uint64_t valid_blocks[4];
+    uint64_t key_a_mask, key_b_mask;
     uint8_t version[8]; /* exact supported GET_VERSION response */
 
     /* Live state, polled by the caller; each may be NULL. */

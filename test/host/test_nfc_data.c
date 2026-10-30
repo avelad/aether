@@ -13,10 +13,9 @@ static bool restore(void *ctx, uint8_t block, const uint8_t key[6], bool key_b, 
     (void)ctx; (void)data;
     /* Independently enumerated Classic 1K data addresses, excluding manufacturer
      * and trailer blocks: NXP MF1S50YYX/V1 memory organization. */
-    const uint64_t writable = UINT64_C(0x7777777777777776);
-    assert(block < 64 && (writable & (UINT64_C(1) << block)));
+    assert(block && (block < 128 ? block % 4 != 3 : block % 16 != 15));
     assert(key[0] == (key_b ? 0xbb : 0xaa));
-    seen |= UINT64_C(1) << block;
+    if (block < 64) seen |= UINT64_C(1) << block;
     return block != fail_block && (!only_b || key_b);
 }
 static void test_restore(void)
@@ -27,25 +26,48 @@ static void test_restore(void)
         memset(dump + (s * 4 + 3) * 16 + 10, 0xbb, 6);
     }
     int pct;
-    flipper_mfc_write_request_t req = {.dump=dump, .sectors=16, .valid_blocks=UINT64_MAX,
+    flipper_mfc_write_request_t req = {.dump=dump, .sectors=16, .valid_blocks={UINT64_MAX,0,0,0},
         .key_a_mask=0xffff, .key_b_mask=0xffff, .pct=&pct};
     fail_block = 255;
     assert(flipper_mfc_restore_data(&req, restore, NULL) == FLIPPER_MFC_W_DONE && pct == 100);
     assert(seen == UINT64_C(0x7777777777777776));
     seen = 0; fail_block = 5;
     assert(flipper_mfc_restore_data(&req, restore, NULL) == FLIPPER_MFC_W_PARTIAL && pct == 97);
-    req.valid_blocks = UINT64_C(1) << 1; seen = 0;
+    req.valid_blocks[0] = UINT64_C(1) << 1; seen = 0;
     assert(flipper_mfc_restore_data(&req, restore, NULL) == FLIPPER_MFC_W_PARTIAL && pct == 2);
     assert(seen == 2);
     req.key_a_mask = req.key_b_mask = 0;
     assert(flipper_mfc_restore_data(&req, restore, NULL) == FLIPPER_MFC_W_ERROR && pct == 0);
-    req.valid_blocks = UINT64_MAX; req.key_b_mask = 0xffff; only_b = true; fail_block = 255;
+    req.valid_blocks[0] = UINT64_MAX; req.key_b_mask = 0xffff; only_b = true; fail_block = 255;
     assert(flipper_mfc_restore_data(&req, restore, NULL) == FLIPPER_MFC_W_DONE);
-    req.sectors = 40;
+    req.sectors = 6;
     assert(flipper_mfc_restore_data(&req, restore, NULL) == FLIPPER_MFC_W_ERROR);
     req.sectors = 16;
     volatile bool stop = true; req.stop = &stop;
     assert(flipper_mfc_restore_data(&req, restore, NULL) == FLIPPER_MFC_W_ERROR);
+}
+static void test_capacities(void)
+{
+    uint8_t dump[4096] = {0};
+    const unsigned sectors[] = {5,16,40}, blocks[] = {20,64,256};
+    const unsigned trailers[] = {3,7,11,15,19,23,27,31,35,39,43,47,51,55,59,63,
+        67,71,75,79,83,87,91,95,99,103,107,111,115,119,123,127,143,159,175,191,207,223,239,255};
+    for (unsigned i=0;i<40;i++) {
+        memset(dump + trailers[i]*16,0xaa,6); memset(dump + trailers[i]*16+10,0xbb,6);
+    }
+    for (unsigned i=0;i<3;i++) {
+        int pct=0;
+        flipper_mfc_write_request_t req={.dump=dump,.sectors=sectors[i],
+            .valid_blocks={UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX},
+            .key_a_mask=(UINT64_C(1)<<sectors[i])-1,.pct=&pct};
+        fail_block=255; only_b=false;
+        assert(nfc_classic_blocks(sectors[i])==blocks[i]);
+        assert(flipper_mfc_restore_data(&req,restore,NULL)==FLIPPER_MFC_W_DONE && pct==100);
+        if (i==2) {
+            req.key_a_mask=0; req.key_b_mask=UINT64_C(1)<<39;
+            assert(flipper_mfc_restore_data(&req,restore,NULL)==FLIPPER_MFC_W_PARTIAL && pct==6);
+        }
+    }
 }
 static void test_geometry(void)
 {
@@ -64,7 +86,7 @@ static void test_geometry(void)
 int main(int argc, char **argv)
 {
     assert(argc == 4);
-    test_restore(); test_geometry();
+    test_restore(); test_capacities(); test_geometry();
     board_nfc_tag_t tag = {0}; uint8_t data[NFC_DUMP_MAX]; size_t len=0;
     bool loaded = nfc_file_load(argv[1],&tag,data,sizeof data,&len);
     assert(loaded == (argv[2][0] == '1'));
@@ -73,6 +95,7 @@ int main(int argc, char **argv)
         if (tag.type == BOARD_NFC_T_ULTRALIGHT && tag.blocks == 231) {
             assert(len == 924 && tag.writable && nfc_card_memory_emulatable(&tag,len));
         }
+        if (strstr(argv[1],"classic-")) assert(tag.writable && nfc_card_memory_emulatable(&tag,len));
         if (strstr(argv[1],"v1")) assert(!tag.writable && !nfc_card_memory_emulatable(&tag,len));
         assert(nfc_file_save(argv[3],&tag,data,len));
         assert(!nfc_file_save("/nonexistent-aether-nfc-dir/test",&tag,data,len));

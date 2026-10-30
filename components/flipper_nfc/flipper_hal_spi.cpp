@@ -27,6 +27,7 @@ extern "C" {
 }
 
 #include "esp_log.h"
+#include "radio_bus.h"
 
 #if FNFC_HAS_CHIP
 
@@ -76,6 +77,9 @@ static cpp_bus_driver::HardwareSpi* fnfc_spi(void) {
 static void fnfc_cs_marker(const GpioPin* gpio, bool level) {
     if(gpio != &s_nfc_cs) return;
     if(!level) { /* CS low: open a fresh window */
+#if !defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+        radio_bus_lock();
+#endif
         s_window = true;
         s_acclen = 0;
     } else { /* CS high: flush a write-only window */
@@ -88,6 +92,9 @@ static void fnfc_cs_marker(const GpioPin* gpio, bool level) {
             if(spi) spi->Write(s_acc, s_acclen);
 #endif
         }
+#if !defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+        if(s_window) radio_bus_unlock();
+#endif
         s_window = false;
         s_acclen = 0;
     }

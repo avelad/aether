@@ -1,26 +1,28 @@
 #include "flipper_mfc_restore.h"
+#include "nfc_memory.h"
 
 flipper_mfc_write_result_t flipper_mfc_restore_data(const flipper_mfc_write_request_t *req,
     flipper_mfc_restore_block_fn restore, void *context)
 {
-    if (!req || !req->dump || req->sectors != 16 || !restore) return FLIPPER_MFC_W_ERROR;
+    if (!req || !req->dump || !nfc_classic_blocks(req->sectors) || !restore) return FLIPPER_MFC_W_ERROR;
     unsigned verified = 0;
     if (req->pct) *req->pct = 0;
-    /* Classic 1K: 16 sectors of four blocks, excluding 16 trailers and block 0.
-     * 47 is the complete data area, including unread/unwritable blocks. */
-    for (uint8_t block = 1; block < 64; block++) {
+    unsigned blocks = nfc_classic_blocks(req->sectors);
+    unsigned total = blocks - req->sectors - 1;
+    for (unsigned block = 1; block < blocks; block++) {
         if (req->stop && *req->stop) return FLIPPER_MFC_W_ERROR;
-        if (block % 4 == 3 || !(req->valid_blocks & (UINT64_C(1) << block))) continue;
-        unsigned sector = block / 4;
-        const uint8_t *trailer = req->dump + (sector * 4 + 3) * 16;
+        unsigned sector = nfc_classic_sector(block);
+        unsigned trailer_block = nfc_classic_first(sector) + nfc_classic_sector_blocks(sector) - 1;
+        if (block == trailer_block || !nfc_classic_valid(req->valid_blocks, block)) continue;
+        const uint8_t *trailer = req->dump + trailer_block * 16;
         bool ok = false;
-        if (req->key_a_mask & (1u << sector))
+        if (req->key_a_mask & (UINT64_C(1) << sector))
             ok = restore(context, block, trailer, false, req->dump + block * 16);
-        if (!ok && (req->key_b_mask & (1u << sector)))
+        if (!ok && (req->key_b_mask & (UINT64_C(1) << sector)))
             ok = restore(context, block, trailer + 10, true, req->dump + block * 16);
         if (ok) verified++;
-        if (req->pct) *req->pct = (int)(verified * 100 / 47);
+        if (req->pct) *req->pct = (int)(verified * 100 / total);
     }
-    if (verified == 47) return FLIPPER_MFC_W_DONE;
+    if (verified == total) return FLIPPER_MFC_W_DONE;
     return verified ? FLIPPER_MFC_W_PARTIAL : FLIPPER_MFC_W_ERROR;
 }

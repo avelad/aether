@@ -314,8 +314,10 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   `tools/vendor-flipper-nfc.sh`, which also re-applies `tools/flipper-nfc-patches/`).
   `components/flipper_nfc/` is the ESP-IDF seam (Furi shim, HAL rewrite, board runners).
   RFAL still does discovery; `board_nfc` hands the chip between them. See
-  `docs/apps/NFC.md`. MIFARE Classic *emulation* is the one gap (needs
-  `digital_signal` custom-parity TX, not ported) — a Classic emulates UID-only.
+  `docs/apps/NFC.md`. Classic Mini/1K/4K memory emulation uses the Flipper listener and RMT
+  custom-parity TX on V1/V2; AIR remains UID-only until a transparent TX route is
+  verified. Full Classic memory emulation requires every block and both keys
+  per sector. Host vectors pass; on-air reader validation remains owed.
 
 ## Sub-GHz (CC1101 on the same keyboard expansion)
 

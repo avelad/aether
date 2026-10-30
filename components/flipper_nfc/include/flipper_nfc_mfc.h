@@ -22,16 +22,22 @@ extern "C" {
 #endif
 
 typedef struct {
+    uint8_t uid[10], uid_len, atqa[2], sak;
+} flipper_mfc_identity_t;
+
+typedef struct {
+    flipper_mfc_identity_t *identity; /* identity of the card actually read */
     const uint8_t* keys; /* dictionary: nkeys * 6 bytes, MSB-first per key */
     uint16_t nkeys;
-    uint8_t sectors; /* cap on sectors to attack (e.g. 16 for a 1K) */
+    uint8_t sectors; /* output capacity, up to 40 sectors */
+    volatile uint8_t* sectors_read; /* detected geometry */
 
     /* Outputs, sized by the caller for `sectors`. */
-    uint8_t* dump; /* sectors * 64 bytes; only opened blocks are written */
+    uint8_t* dump; /* capacity for 4096 physical bytes; only read blocks are written */
     uint8_t (*key_a)[6]; /* [sectors][6]: the working key A per sector */
     uint8_t (*key_b)[6]; /* [sectors][6]: the working key B per sector */
     uint64_t* found_a; /* bitmask: sectors whose key A was found */
-    uint64_t* valid_blocks; /* 1 bit per block read (Classic 1K) */
+    uint64_t* valid_blocks; /* 4 words, 1 bit per block actually read */
     uint64_t* found_b; /* bitmask: sectors whose key B was found */
 
     /* Live progress; each may be NULL. `stop` is polled to abort. */
@@ -44,7 +50,7 @@ typedef struct {
 typedef enum {
     FLIPPER_MFC_DONE = 0, /* the sweep finished (some sectors may be closed) */
     FLIPPER_MFC_NOCARD, /* no card, or not a MIFARE Classic */
-    FLIPPER_MFC_UNSUPPORTED, /* a Classic other than 1K */
+    FLIPPER_MFC_UNSUPPORTED, /* geometry larger than the caller capacity */
     FLIPPER_MFC_ERROR, /* HAL bring-up failed, or the caller aborted */
 } flipper_mfc_result_t;
 
@@ -53,12 +59,12 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req);
 /* --- MIFARE Classic write (restore data blocks) --------------------------- */
 
 typedef struct {
-    const uint8_t* dump; /* sectors * 64 bytes; the keys live in each sector's
+    const uint8_t* dump; /* physical memory bytes; the keys live in each sector's
                           * trailer (bytes 0..5 key A, 10..15 key B) as the read
                           * left them, and are used to authenticate. */
-    uint8_t sectors; /* exactly 16 for a 1K */
-    uint64_t valid_blocks;
-    uint16_t key_a_mask, key_b_mask;
+    uint8_t sectors; /* 5 (Mini), 16 (1K), or 40 (4K) */
+    uint64_t valid_blocks[4];
+    uint64_t key_a_mask, key_b_mask;
 
     volatile int* pct; /* 0..100 progress (may be NULL) */
     volatile bool* stop; /* polled to abort */

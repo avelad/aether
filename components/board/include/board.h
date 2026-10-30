@@ -373,8 +373,8 @@ typedef struct {
     uint8_t  version[8]; /* GET_VERSION, zero when unavailable */
     uint16_t blocks;     /* physical geometry, zero when unknown */
     uint8_t  block_size;
-    uint64_t valid_blocks; /* Classic 1K: blocks actually read */
-    uint16_t key_a_mask, key_b_mask; /* Classic: known authentication keys */
+    uint64_t valid_blocks[4]; /* Classic: 256 block-validity bits */
+    uint64_t key_a_mask, key_b_mask; /* Classic: up to 40 sectors */
 } board_nfc_tag_t;
 
 /* Wake the field and start looking for a tag. False if there is no chip -- no
@@ -602,8 +602,8 @@ bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
 
 /* --- verified restoration -------------------------------------------------
  * NTAG213/215/216 restore only user pages, matching GET_VERSION first.
- * NFC-V requires matching reported geometry and four-byte blocks. Classic 1K
- * restores only valid data blocks with known keys, never block 0 or trailers.
+ * NFC-V requires matching reported geometry and four-byte blocks. Classic Mini/1K/4K
+ * restore only valid data blocks with known keys, never block 0 or trailers.
  * Every written block is read back; partial results are explicit. */
 typedef enum {
     BOARD_NFC_WR_IDLE = 0,
@@ -635,6 +635,7 @@ typedef enum {
 
 /* Begin emulating `tag` (its UID/ATQA/SAK) with `data` as the Type-2 memory.
  * False if there is no chip or the tag is not NFC-A. */
+bool board_nfc_classic_emulation_available(void);
 bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
                              const uint8_t *data, size_t len);
 
@@ -649,7 +650,7 @@ board_nfc_emu_state_t board_nfc_emulate_status(void);
  * hands over the key list and polls progress, then pulls the result. The task
  * hands the chip from RFAL to Flipper for the read and back again.
  *
- * Only Classic 1K is accepted; Mini/4K are rejected before the dictionary run.
+ * Mini, 1K and 4K use their detected memory layout; buffers cover 256 blocks.
  * Hardware validation status is documented in docs/ROADMAP.md. */
 typedef enum {
     BOARD_NFC_MFC_IDLE = 0,
@@ -658,7 +659,7 @@ typedef enum {
     BOARD_NFC_MFC_DONE,
     BOARD_NFC_MFC_NOCARD,   /* not a Classic, or it left mid-attack         */
     BOARD_NFC_MFC_ERROR,
-    BOARD_NFC_MFC_UNSUPPORTED, /* only Classic 1K is supported */
+    BOARD_NFC_MFC_UNSUPPORTED, /* the detected layout exceeds the output capacity */
 } board_nfc_mfc_state_t;
 
 typedef struct {
@@ -678,14 +679,15 @@ bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys);
 board_nfc_mfc_progress_t board_nfc_mfc_progress(void);
 
 /* The result, valid once progress().state == DONE. `dump` receives
- * sectors*64 bytes, blocks that were never read left as zero; `key_a`/`key_b`
+ * the physical dump (320/1024/4096 bytes), unread blocks left as zero; `key_a`/`key_b`
  * receive sectors*6 bytes, the key that opened each sector or zero; `found_a`/
  * `found_b` are per-sector key bitmaps; `valid_blocks` records blocks actually
  * read. Any output pointer may be NULL.
- * Returns the sector count. */
+ * `tag` receives the identity and geometry of the card actually read.
+ * Returns the sector count (5/16/40). */
 uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
                              uint8_t *key_a, uint8_t *key_b,
-                             uint64_t *found_a, uint64_t *found_b, uint64_t *valid_blocks);
+                             uint64_t *found_a, uint64_t *found_b, uint64_t *valid_blocks, board_nfc_tag_t *tag);
 
 /* --- the keyboard accessory (base board only) ----------------------------
  *

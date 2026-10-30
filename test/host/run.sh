@@ -15,6 +15,8 @@ python3 test/host/test_coproc_image.py
 python3 test/host/run_board_battery.py
 python3 test/host/run_nfc_transport.py
 python3 test/host/run_nfc_data.py
+python3 test/host/run_nfc_signal.py
+python3 test/host/run_nfc_listener.py
 # Every app carries its own six-language string table and there are 22 of them.
 # A string dropped from the MIDDLE of a row shifts every later one in that
 # language, and no compiler warns; nor does one warn when "%d devices" becomes

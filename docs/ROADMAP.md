@@ -465,12 +465,12 @@ keyboard gate (Phase 8).
 | Read NFC-A/B/F/V, ST25TB; store `.anfc` | ✅ | Real cards, including transport cards; 1 ms RFAL worker task |
 | NTAG213/215/216 full-memory read | 🟢 | Exact GET_VERSION and 45/135/231-page dumps; hardware tag regression owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
-| MIFARE Classic write (data-block restore) | 🟢 | 1K only; known keys and read-validity map; read-back verification and partial results have host coverage; hardware regression owed |
+| MIFARE Classic write (data-block restore) | 🟢 | Mini/1K/4K; known keys and 256-block read-validity map; read-back verification and partial results have host coverage; hardware regression owed |
 | NTAG213/215/216 / NFC-V write | 🟢 | Geometry checked, user-memory limits and read-back verification; awaits writable tags |
 | ST25TB write | 🔴 | Requires a verified chip-specific memory map |
-| Classic Mini / 4K | 🔴 | Rejected; board/app buffers support 1K only |
+| Classic Mini / 4K read/write | 🟢 | 5/40 sectors and 320/4096-byte dumps; independent host geometry/restore vectors; hardware tags owed |
 | Emulation (NFC-A UID, NTAG213/215/216 memory) | 🟢 | Exact GET_VERSION and complete dump required for memory; other NFC-A dumps are UID-only; awaits a reader |
-| Classic emulation beyond UID | — | Needs custom-parity TX (`digital_signal`), not ported |
+| Classic memory emulation (Mini/1K/4K) | 🟢 | Flipper listener, independent Crypto1 vectors and RMT waveforms; V1/V2 transparent TX awaits reader checks; AIR has no configured TX pin route |
 | Key recovery (nested, darkside, hardnested) | 🔴 | Not ported (`keys_dict` is a stub); Backlog |
 
 ### Sub-GHz (CC1101 or LR2021)
@@ -596,7 +596,7 @@ a release; **owed** on hardware against GitHub, which has no release yet.
 - V2/AIR front LED polarity, visibility, current and screen-off reminders.
 - V2 USB Ethernet topology, DHCP/DNS/traffic, Wi-Fi route fallback, Type-A power, PD charging and USB shutdown; Type-A MSC/HID and Type-C OTG.
 - Power-off charging screen; double-tap to wake.
-- MIFARE Classic key recovery; Classic emulation beyond UID.
+- MIFARE Classic key recovery; Classic transparent TX route on AIR.
 - AIR infrared RX/TX, carrier, range and long AC frames on hardware.
 - Cellular service through the AIR's nRF9151; its GNSS path on hardware.
 - Network discovery coverage and latency on V1 Ethernet and hosted Wi-Fi.

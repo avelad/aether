@@ -34,3 +34,32 @@ static inline bool nfc_v_geometry(const uint8_t *rx, size_t len,
     return true;
 }
 static inline bool nfc_a_uid_valid(uint8_t len) { return len == 4 || len == 7 || len == 10; }
+
+/* NXP Classic memory maps: Mini=5x4 blocks, 1K=16x4, 4K=32x4+8x16. */
+#define NFC_CLASSIC_MAX_BLOCKS 256
+#define NFC_CLASSIC_MAX_SECTORS 40
+#define NFC_CLASSIC_MAP_WORDS 4
+static inline unsigned nfc_classic_sectors(unsigned blocks)
+{ return blocks == 20 ? 5 : blocks == 64 ? 16 : blocks == 256 ? 40 : 0; }
+static inline unsigned nfc_classic_blocks(unsigned sectors)
+{ return sectors == 5 ? 20 : sectors == 16 ? 64 : sectors == 40 ? 256 : 0; }
+static inline unsigned nfc_classic_first(unsigned sector)
+{ return sector < 32 ? sector * 4 : 128 + (sector - 32) * 16; }
+static inline unsigned nfc_classic_sector(unsigned block)
+{ return block < 128 ? block / 4 : 32 + (block - 128) / 16; }
+static inline unsigned nfc_classic_sector_blocks(unsigned sector)
+{ return sector < 32 ? 4 : 16; }
+static inline bool nfc_classic_valid(const uint64_t map[4], unsigned block)
+{ return block < 256 && (map[block / 64] & (UINT64_C(1) << (block % 64))); }
+static inline void nfc_classic_mark(uint64_t map[4], unsigned block)
+{ if (block < 256) map[block / 64] |= UINT64_C(1) << (block % 64); }
+static inline bool nfc_classic_complete(const uint64_t map[4], unsigned blocks,
+                                        uint64_t key_a, uint64_t key_b)
+{
+    unsigned sectors = nfc_classic_sectors(blocks);
+    if (!sectors) return false;
+    uint64_t keys = (UINT64_C(1) << sectors) - 1;
+    if ((key_a & keys) != keys || (key_b & keys) != keys) return false;
+    for (unsigned b = 0; b < blocks; b++) if (!nfc_classic_valid(map, b)) return false;
+    return true;
+}

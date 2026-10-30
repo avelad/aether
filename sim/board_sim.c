@@ -680,42 +680,55 @@ bool board_keyboard_present(void)  { return kbd_here(); }
  * and its transport live on the board; see components/crypto1 and board_nfc.cpp. */
 static int  s_mfc_step;
 static bool s_mfc_run;
+static bool s_nfc_operation;
+static uint32_t s_nfc_stopping_until;
+static uint8_t s_mfc_sectors = 16;
 bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
 {
     (void)keys; (void)nkeys;
     s_mfc_step = 0;
+    const char *type = getenv("AETHER_NFC_CLASSIC");
+    s_mfc_sectors = type && !strcmp(type,"mini") ? 5 : type && !strcmp(type,"4k") ? 40 : 16;
     s_mfc_run = true;
     return true;
 }
 board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
 {
     board_nfc_mfc_progress_t p = {0};
-    p.sectors = 16;
+    p.sectors = s_mfc_sectors;
     p.key_count = 20;
     if (!s_mfc_run) { p.state = BOARD_NFC_MFC_IDLE; return p; }
     const int st = s_mfc_step++;
     if (st < 2)       { p.state = BOARD_NFC_MFC_WAIT; }
-    else if (st < 18) { p.state = BOARD_NFC_MFC_RUNNING;
+    else if (st < s_mfc_sectors + 2) { p.state = BOARD_NFC_MFC_RUNNING;
                         p.cur_sector = (uint8_t)(st - 2);
                         p.opened = (uint8_t)(st - 2);
                         p.key_index = (uint16_t)((st * 3) % 20); }
-    else              { p.state = BOARD_NFC_MFC_DONE; p.cur_sector = 15; p.opened = 14; }
+    else              { p.state = BOARD_NFC_MFC_DONE; p.cur_sector = s_mfc_sectors - 1; p.opened = getenv("AETHER_NFC_COMPLETE") ? s_mfc_sectors : s_mfc_sectors - 2; }
     return p;
 }
 uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb,
-                             uint64_t *fa, uint64_t *fb, uint64_t *valid_blocks)
+                             uint64_t *fa, uint64_t *fb, uint64_t *valid_blocks, board_nfc_tag_t *tag)
 {
-    if (valid_blocks) *valid_blocks = UINT64_MAX & ~(UINT64_C(15) << 28) & ~(UINT64_C(15) << 52);
-    if (dump) for (size_t i = 0; i < cap && i < 1024; i++) dump[i] = (uint8_t)(i & 0xFF);
-    /* Sectors 7 and 13 stay closed, the rest opened -- the honest "some keys
-     * unknown" case the mockup shows. */
-    const uint64_t open = (~((1ull << 7) | (1ull << 13))) & 0xFFFFull;
-    if (fa) *fa = open;
-    if (fb) *fb = 0;
-    if (ka) for (int s = 0; s < 16; s++) { uint8_t k[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF}; memcpy(ka + s*6, k, 6); }
-    if (kb) memset(kb, 0, 16 * 6);
-    s_mfc_run = false;
-    return 16;
+    const unsigned blocks = nfc_classic_blocks(s_mfc_sectors);
+    uint64_t open = (UINT64_C(1) << s_mfc_sectors) - 1;
+    if (!getenv("AETHER_NFC_COMPLETE")) open &= ~(UINT64_C(1)<<1) & ~(UINT64_C(1)<<3);
+    if (valid_blocks) {
+        memset(valid_blocks,0,32);
+        for (unsigned b=0;b<blocks;b++) if ((open >> nfc_classic_sector(b)) & 1) nfc_classic_mark(valid_blocks,b);
+    }
+    if (dump) for (size_t i=0;i<cap && i<blocks*16;i++) dump[i]=(uint8_t)i;
+    if (fa) *fa=open;
+    if (fb) *fb=getenv("AETHER_NFC_COMPLETE") ? open : 0;
+    if (ka) memset(ka,255,s_mfc_sectors*6);
+    if (kb) memset(kb,getenv("AETHER_NFC_COMPLETE") ? 255 : 0,s_mfc_sectors*6);
+    if (tag) {
+        /* Preserve the UID already reported by the host discovery fixture. */
+        tag->blocks=blocks; tag->block_size=16;
+        tag->key_a_mask=open; tag->key_b_mask=getenv("AETHER_NFC_COMPLETE") ? open : 0;
+    }
+    s_mfc_run=false;
+    return s_mfc_sectors;
 }
 
 esp_err_t board_set_keyboard_backlight(uint8_t percent)
@@ -805,6 +818,7 @@ static bool s_nfc_given;
 bool board_nfc_read_start(void)
 {
     if (!kbd_here() && INFO.target != BOARD_TARGET_T_DISPLAY_P4_AIR) return false;
+    if (s_nfc_operation || s_mfc_run || (int32_t)(s_nfc_stopping_until - lv_tick_get()) > 0) return false;
     s_nfc_field = true;
     s_nfc_given = false;
     return true;
@@ -837,7 +851,8 @@ bool board_nfc_poll(board_nfc_tag_t *out)
     if (getenv("AETHER_NFC_CLASSIC")) {
         out->type = BOARD_NFC_T_CLASSIC;
         out->atqa = 0x0004;
-        out->sak = 0x08;
+        const char *type = getenv("AETHER_NFC_CLASSIC");
+        out->sak = !strcmp(type,"mini") ? 0x09 : !strcmp(type,"4k") ? 0x18 : 0x08;
         out->writable = false;
     } else {
         out->type = BOARD_NFC_T_ULTRALIGHT;
@@ -854,13 +869,16 @@ bool board_nfc_poll(board_nfc_tag_t *out)
 
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 {
-    if (!buf || cap == 0) return 0;
+    if (!buf || cap == 0 || getenv("AETHER_NFC_CLASSIC")) return 0;
     const size_t n = cap < 180 ? cap : 180;
     for (size_t i = 0; i < n; i++) buf[i] = (uint8_t)(0x40 + i);
     return n;
 }
 
-void board_nfc_stop(void) { s_nfc_field = false; s_mfc_run = false; }
+void board_nfc_stop(void) {
+    if (s_mfc_run && getenv("AETHER_NFC_STOP_DELAY")) s_nfc_stopping_until = lv_tick_get() + 1500;
+    s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;
+}
 
 /* Write: on the Mac there is no tag to write to. It reports "waiting" so the
  * write screen can be looked at, and never completes -- the same honesty as the
@@ -872,6 +890,7 @@ bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size
     (void)tag; (void)data; (void)len;
     if (!kbd_here() && INFO.target != BOARD_TARGET_T_DISPLAY_P4_AIR) return false;
     s_wr_ticks = 0;
+    s_nfc_operation = true;
     return true;
 }
 board_nfc_wr_state_t board_nfc_write_status(int *pct)
@@ -879,20 +898,23 @@ board_nfc_wr_state_t board_nfc_write_status(int *pct)
     s_wr_ticks++;
     if (getenv("AETHER_NFC_WRITE_PARTIAL") && s_wr_ticks > 2) {
         if (pct) *pct = 42;
+        s_nfc_operation = false;
         return BOARD_NFC_WR_PARTIAL;
     }
     const char *ok = getenv("AETHER_NFC_WRITE_OK");
-    if (ok && *ok && *ok != '0' && s_wr_ticks > 20) { if (pct) *pct = 100; return BOARD_NFC_WR_DONE; }
+    if (ok && *ok && *ok != '0' && s_wr_ticks > 20) { if (pct) *pct = 100; s_nfc_operation = false; return BOARD_NFC_WR_DONE; }
     if (pct) *pct = 0;
     return BOARD_NFC_WR_WAIT;
 }
 
 /* Emulate: no reader on the Mac, so it reports "waiting" (emitting, nobody
  * reading) so the emulate screen is reachable. */
+bool board_nfc_classic_emulation_available(void) { return INFO.target != BOARD_TARGET_T_DISPLAY_P4_AIR; }
 bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len)
 {
     (void)tag; (void)data; (void)len;
-    return kbd_here() || INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    s_nfc_operation = kbd_here() || INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    return s_nfc_operation;
 }
 board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_WAIT; }
 

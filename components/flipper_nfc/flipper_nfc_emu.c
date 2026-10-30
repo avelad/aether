@@ -18,6 +18,9 @@
 #include "flipper_nfc_emu.h"
 #include "flipper_nfc_port.h"
 #include "nfc_memory.h"
+#include "flipper_nfc_signal.h"
+#include <nfc/protocols/mf_classic/mf_classic.h>
+#include <nfc/protocols/mf_classic/mf_classic_listener_defs.h>
 
 #include <furi_hal_nfc.h> /* furi_hal_nfc_init, FuriHalNfcError */
 
@@ -123,6 +126,25 @@ static MfUltralightData* emu_build_ultralight(const flipper_emu_request_t* req) 
     return data;
 }
 
+static MfClassicData *emu_build_classic(const flipper_emu_request_t *req) {
+    MfClassicData *data = mf_classic_alloc();
+    Iso14443_3aData *saved_iso = data->iso14443_3a_data;
+    memset(data, 0, sizeof *data);
+    data->iso14443_3a_data = saved_iso;
+    data->type = req->blocks == 20 ? MfClassicTypeMini : req->blocks == 64 ? MfClassicType1k : MfClassicType4k;
+    Iso14443_3aData *iso = data->iso14443_3a_data;
+    memset(iso, 0, sizeof *iso);
+    memcpy(iso->uid, req->uid, req->uid_len); iso->uid_len = req->uid_len;
+    memcpy(iso->atqa, req->atqa, 2); iso->sak = req->sak;
+    for (unsigned b = 0; b < req->blocks; b++) {
+        MfClassicBlock block;
+        memcpy(block.data, req->dump + b * 16, 16);
+        mf_classic_set_block_read(data, (uint8_t)b, &block);
+    }
+    data->key_a_mask = req->key_a_mask; data->key_b_mask = req->key_b_mask;
+    return data;
+}
+
 flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(req == NULL || req->stop == NULL || !nfc_a_uid_valid(req->uid_len))
         return FLIPPER_EMU_ERROR;
@@ -130,6 +152,12 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(req->mode == FLIPPER_EMU_MODE_ULTRALIGHT &&
        (!req->dump || !nfc_t2t_geometry(req->version, &geometry) ||
         req->dump_len != (size_t)geometry.pages * 4)) return FLIPPER_EMU_ERROR;
+    const bool classic = req->mode == FLIPPER_EMU_MODE_CLASSIC;
+    if (classic && (!flipper_nfc_signal_supported() || !req->dump ||
+        req->dump_len != (size_t)req->blocks * 16 ||
+        !nfc_classic_complete(req->valid_blocks, req->blocks, req->key_a_mask, req->key_b_mask)))
+        return FLIPPER_EMU_ERROR;
+    if (classic && !flipper_nfc_signal_init()) return FLIPPER_EMU_ERROR;
     if(req->active != NULL) *req->active = 0;
 
     /* Full HAL bring-up: reset/configure the chip, verify its ID over the board bus, arm
@@ -138,6 +166,7 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(he != FuriHalNfcErrorNone) {
         ESP_LOGE(TAG, "furi_hal_nfc_init failed: %d", (int)he);
         flipper_nfc_hal_deinit();
+        if (classic) flipper_nfc_signal_deinit();
         return FLIPPER_EMU_ERROR;
     }
 
@@ -151,9 +180,13 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
      * mf_ultralight_alloc() owns, freed with the MfUltralightData at the end. */
     Iso14443_3aData uid_data;
     MfUltralightData* ul_data = NULL;
+    MfClassicData* mfc_data = NULL;
     Iso14443_3aData* iso_data;
 
-    if(ultralight) {
+    if(classic) {
+        mfc_data = emu_build_classic(req);
+        iso_data = mfc_data->iso14443_3a_data;
+    } else if(ultralight) {
         ul_data = emu_build_ultralight(req);
         iso_data = ul_data->iso14443_3a_data;
     } else {
@@ -170,6 +203,7 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
      * alloc configures listener mode + hardware anticollision from iso_data. */
     void* iso_listener = nfc_listener_iso14443_3a.alloc(nfc, iso_data);
     void* ul_listener = NULL;
+    void* mfc_listener = NULL;
     void* tail = iso_listener;
 
     if(ultralight) {
@@ -180,8 +214,16 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         tail = ul_listener;
     }
 
+    if (classic) {
+        mfc_listener = mf_classic_listener.alloc(iso_listener, mfc_data);
+        nfc_listener_iso14443_3a.set_callback(iso_listener, mf_classic_listener.run, mfc_listener);
+        tail = mfc_listener;
+    }
+
     /* The tail escalates protocol events to the user callback. */
-    if(ultralight) {
+    if(classic) {
+        mf_classic_listener.set_callback(tail, emu_tail_callback, NULL);
+    } else if(ultralight) {
         mf_ultralight_listener.set_callback(tail, emu_tail_callback, NULL);
     } else {
         nfc_listener_iso14443_3a.set_callback(tail, emu_tail_callback, NULL);
@@ -197,10 +239,10 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     ESP_LOGI(
         TAG,
         "emulating %s, UID %u bytes, SAK %02X%s",
-        ultralight ? "MIFARE Ultralight/NTAG" : "NFC-A (UID only)",
+        classic ? "MIFARE Classic" : ultralight ? "MIFARE Ultralight/NTAG" : "NFC-A (UID only)",
         req->uid_len,
         req->sak,
-        ultralight ? "" : " (anticollision only)");
+        classic || ultralight ? "" : " (anticollision only)");
 
     nfc_start(nfc, emu_start_callback, &dispatch);
 
@@ -212,12 +254,15 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
 
     /* Free the chain child-first, then the base, mirroring the alloc order in
      * reverse; then release the data the listeners only borrowed. */
+    if(mfc_listener != NULL) mf_classic_listener.free(mfc_listener);
     if(ul_listener != NULL) mf_ultralight_listener.free(ul_listener);
     nfc_listener_iso14443_3a.free(iso_listener);
     if(ul_data != NULL) mf_ultralight_free(ul_data);
+    if(mfc_data != NULL) mf_classic_free(mfc_data);
 
     nfc_free(nfc);
     flipper_nfc_hal_deinit();
+    if(classic) flipper_nfc_signal_deinit();
 
     if(req->active != NULL) *req->active = 0;
     return FLIPPER_EMU_DONE;

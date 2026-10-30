@@ -24,6 +24,7 @@ set(FLIPPER_NFC_VENDORED_SRCS
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_poller_i.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_listener.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_i.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_sync.c"
@@ -51,7 +52,10 @@ idf_component_register(
          "flipper_nfc_poller_defs.c"
          "flipper_nfc_mfc.c"
          "flipper_mfc_restore.c"
+         "flipper_mfc_seed.c"
          "flipper_nfc_emu.c"
+         "flipper_nfc_signal.c"
+         "flipper_nfc_signal.cpp"
          "hal/flipper_hal_nfc.c"
          "hal/flipper_hal_nfc_event.c"
          "hal/flipper_hal_nfc_iso14443a.c"
@@ -81,7 +85,7 @@ idf_component_register(
     # (mbedtls_des3_*), gated by CONFIG_MBEDTLS_DES_C (set in sdkconfig.defaults).
     # shim/mbedtls/include/mbedtls/des.h redirects Flipper's in-tree include.
     REQUIRES flipper_core lilygo_device_driver cpp_bus_driver esp_driver_gpio
-             esp_hw_support esp_rom esp_timer mbedtls
+             esp_hw_support esp_rom esp_timer mbedtls esp_driver_rmt radio_bus
 )
 
 # The vendored upstream C, and the hal/*.c engine files (Flipper's furi_hal_nfc
@@ -114,4 +118,13 @@ set_source_files_properties(
 set_source_files_properties(
     "flipper_hal_spi.cpp"
     PROPERTIES COMPILE_OPTIONS "-Wp,-w"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+
+# Flipper allocations are zeroed. Classic's data maps, poller mode/context and
+# listener protocol state rely on that contract, including recycled heap memory.
+set_source_files_properties(
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_listener.c"
+    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")

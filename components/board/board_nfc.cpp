@@ -41,6 +41,7 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -58,6 +59,7 @@ extern "C" {
 }
 
 #include "flipper_nfc_mfc.h"
+#include "flipper_nfc_signal.h"
 #include "flipper_nfc_emu.h"
 
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
@@ -84,6 +86,11 @@ static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mi
               "NFC IRQ moved: update NFC_IRQ_GPIO in components/flipper_nfc/hal/flipper_hal_nfc_irq.c");
 #endif
 
+#if !defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::st25r3916::kMosi == 3,
+              "NFC transparent TX uses the board SPI MOSI pin");
+#endif
+
 static const char *TAG = "board_nfc";
 
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
@@ -102,15 +109,16 @@ static bool nfc_air_mode(Driver &d, bool active)
 #define DISCOVERY_DURATION_MS   500
 #define ACTIVE_HOLD_MS          100    /* keep a found card before re-arming */
 #define RESTART_DELAY_MS         50
-#define DUMP_MAX               1024
+#define DUMP_MAX               4096
 
 /* --- the shared result, written by the task and read by the app ---------- */
 static SemaphoreHandle_t s_mutex;
 static TaskHandle_t       s_task;
 static volatile bool      s_stop;
+static volatile bool      s_reading;
 
 static board_nfc_tag_t s_tag;          /* the last card seen                  */
-static uint8_t         s_dump[DUMP_MAX];
+EXT_RAM_BSS_ATTR static uint8_t s_dump[DUMP_MAX];
 static size_t          s_dump_len;
 static bool            s_new;          /* a card not yet handed to the app    */
 
@@ -257,7 +265,7 @@ static void capture(const rfalNfcDevice *dev)
     }
     if (same_as_last(&t)) return;
 
-    uint8_t dump[DUMP_MAX];
+    uint8_t dump[1024];
     size_t dlen = 0;
     if (t.type == BOARD_NFC_T_ULTRALIGHT) {
         nfc_t2t_geometry_t g;
@@ -313,6 +321,8 @@ static void nfc_task(void *arg)
 
     if (rfalNfcDiscover(&p) != RFAL_ERR_NONE) {
         ESP_LOGE(TAG, "discovery would not start");
+        NFC_SLEEP(d);
+        s_reading = false;
         s_task = NULL;
         vTaskDelete(NULL);
         return;
@@ -348,13 +358,14 @@ static void nfc_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(1));
     }
     NFC_SLEEP(d);
+    s_reading = false;
     s_task = NULL;
     vTaskDelete(NULL);
 }
 
 /* --- writing ------------------------------------------------------------- */
 
-static uint8_t  s_wr_data[DUMP_MAX];
+EXT_RAM_BSS_ATTR static uint8_t s_wr_data[DUMP_MAX];
 static board_nfc_type_t s_wr_type;
 static volatile board_nfc_wr_state_t s_wr_state;
 static volatile int      s_wr_pct;
@@ -481,8 +492,8 @@ extern "C" bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t 
     } else if (type == BOARD_NFC_T_ISO15693) {
         if (!tag->blocks || tag->blocks > 256 || tag->block_size != 4 || len != (size_t)tag->blocks * 4) return false;
     } else if (type == BOARD_NFC_T_CLASSIC) {
-        if (len != 1024 || tag->blocks != 64 || tag->block_size != 16 ||
-            !tag->valid_blocks || !(tag->key_a_mask || tag->key_b_mask)) return false;
+        if (!nfc_classic_sectors(tag->blocks) || len != (size_t)tag->blocks * 16 ||
+            tag->block_size != 16 || !(tag->key_a_mask || tag->key_b_mask)) return false;
     } else return false;
     s_wr_tag = *tag;
     memcpy(s_wr_data, data, len);
@@ -526,12 +537,13 @@ extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
  * UID-only. The chip handoff is the same as the read (mfc_task). */
 
 static uint8_t  s_emu_version[8];
+static board_nfc_tag_t s_emu_tag;
 static uint8_t  s_emu_uid[10];
 static uint8_t  s_emu_uid_len;
 static uint16_t s_emu_atqa;
 static uint8_t  s_emu_sak;
 static uint8_t  s_emu_mode;              /* flipper_emu_mode_t */
-static uint8_t  s_emu_data[DUMP_MAX];
+EXT_RAM_BSS_ATTR static uint8_t s_emu_data[DUMP_MAX];
 static size_t   s_emu_len;
 static volatile uint8_t s_emu_active;    /* set by the Flipper worker thread */
 static volatile board_nfc_emu_state_t s_emu_state;
@@ -552,6 +564,9 @@ static void emu_task(void *arg)
     req.sak     = s_emu_sak;
     req.dump    = s_emu_len ? s_emu_data : nullptr;
     req.dump_len = s_emu_len;
+    req.blocks = s_emu_tag.blocks;
+    req.key_a_mask = s_emu_tag.key_a_mask; req.key_b_mask = s_emu_tag.key_b_mask;
+    memcpy(req.valid_blocks, s_emu_tag.valid_blocks, sizeof req.valid_blocks);
     memcpy(req.version, s_emu_version, 8);
     req.active  = &s_emu_active;
     req.stop    = &s_stop;
@@ -569,6 +584,9 @@ static void emu_task(void *arg)
     s_task = NULL;
     vTaskDelete(NULL);
 }
+
+extern "C" bool board_nfc_classic_emulation_available(void)
+{ return flipper_nfc_signal_supported(); }
 
 extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
                                         const uint8_t *data, size_t len)
@@ -588,8 +606,13 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
         nfc_t2t_geometry(tag->version, &g) && tag->blocks == g.pages &&
         tag->block_size == 4 && len == (size_t)g.pages * 4;
     memcpy(s_emu_version, tag->version, 8);
-    s_emu_mode = ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
-    s_emu_len = ul ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
+    const bool classic = tag->type == BOARD_NFC_T_CLASSIC && data &&
+        tag->block_size == 16 && len == (size_t)tag->blocks * 16 &&
+        nfc_classic_complete(tag->valid_blocks, tag->blocks, tag->key_a_mask, tag->key_b_mask) &&
+        board_nfc_classic_emulation_available();
+    s_emu_tag = *tag;
+    s_emu_mode = classic ? FLIPPER_EMU_MODE_CLASSIC : ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
+    s_emu_len = ul || classic ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
     if (s_emu_len) memcpy(s_emu_data, data, s_emu_len);
 
     s_emu_active = 0;
@@ -632,7 +655,7 @@ extern "C" board_radio_state_t board_nfc_activity(uint32_t *events)
 extern "C" bool board_nfc_read_start(void)
 {
     if (!nfc_chip_ready()) return false;
-    if (s_task != NULL) return true;               /* already running */
+    if (s_task != NULL) return s_reading && !s_stop; /* only a live read can be reused */
 
     if (s_mutex == NULL) s_mutex = xSemaphoreCreateMutex();
     if (s_mutex == NULL) return false;
@@ -646,8 +669,10 @@ extern "C" bool board_nfc_read_start(void)
     s_stop = false;
     s_new = false;
     s_dump_len = 0;
-    /* 4 KB: the RFAL worker plus a 1 KB dump buffer on the stack. */
+    /* 4 KB task stack: RFAL plus a bounded 1 KB discovery dump scratch. */
+    s_reading = true;
     if (xTaskCreate(nfc_task, "board_nfc", 4096, NULL, 5, &s_task) != pdPASS) {
+        s_reading = false;
         s_task = NULL;
         NFC_SLEEP(d);
         return false;
@@ -684,9 +709,9 @@ extern "C" void board_nfc_stop(void)
     for (int i = 0; i < 100 && s_task != NULL; i++) vTaskDelay(pdMS_TO_TICKS(5));
 }
 
-/* MIFARE Classic 1K uses Flipper's async Standard dictionary poller.
+/* MIFARE Classic Mini/1K/4K use Flipper's async Standard dictionary poller.
  * RFAL remains idle while Flipper owns the IRQ; the live bus stays intact. */
-#define MFC_SECTORS_1K  16
+#define MFC_SECTORS_MAX 40
 #define MFC_MAXKEYS     512
 
 static volatile board_nfc_mfc_state_t s_mfc_state = BOARD_NFC_MFC_IDLE;
@@ -694,16 +719,17 @@ static volatile uint8_t  s_mfc_cur;
 static volatile uint8_t  s_mfc_opened;
 static volatile uint16_t s_mfc_kidx;
 static uint16_t s_mfc_kcnt;
-static uint8_t  s_mfc_sectors = MFC_SECTORS_1K;
-#define MFC_DUMP_SIZE (MFC_SECTORS_1K * 4 * 16)
+static volatile uint8_t s_mfc_sectors = MFC_SECTORS_MAX;
+#define MFC_DUMP_SIZE 4096
 /* The dump and the key copy live in PSRAM, not the .bss: ~4 KB of internal RAM
  * here was enough to starve the startup DMA-pool reservation and hang the boot.
  * Allocated once, on the first attack, and kept. keyA/keyB stay static -- 192
  * bytes is not worth a pointer. */
 static uint8_t *s_mfc_dump;
-static uint8_t  s_mfc_keyA[MFC_SECTORS_1K][6];
-static uint8_t  s_mfc_keyB[MFC_SECTORS_1K][6];
-static uint64_t s_mfc_foundA, s_mfc_foundB, s_mfc_valid;
+static uint8_t  s_mfc_keyA[MFC_SECTORS_MAX][6];
+static uint8_t  s_mfc_keyB[MFC_SECTORS_MAX][6];
+static flipper_mfc_identity_t s_mfc_identity;
+static uint64_t s_mfc_foundA, s_mfc_foundB, s_mfc_valid[4];
 static uint8_t *s_mfc_keys;             /* PSRAM key copy, MFC_MAXKEYS*6 */
 static uint16_t s_mfc_nkeys;
 
@@ -724,13 +750,15 @@ static void mfc_task(void *arg)
     s_mfc_state = BOARD_NFC_MFC_RUNNING;
 
     flipper_mfc_request_t req = {};
+    req.identity   = &s_mfc_identity;
     req.keys       = s_mfc_keys;
     req.nkeys      = s_mfc_nkeys;
-    req.sectors    = s_mfc_sectors;
+    req.sectors    = MFC_SECTORS_MAX;
+    req.sectors_read = &s_mfc_sectors;
     req.dump       = s_mfc_dump;
     req.key_a      = s_mfc_keyA;
     req.key_b      = s_mfc_keyB;
-    req.valid_blocks = &s_mfc_valid;
+    req.valid_blocks = s_mfc_valid;
     req.found_a    = &s_mfc_foundA;
     req.found_b    = &s_mfc_foundB;
     req.cur_sector = &s_mfc_cur;
@@ -767,8 +795,8 @@ static void mfc_write_task(void *arg)
 
     flipper_mfc_write_request_t req = {};
     req.dump    = s_wr_data;
-    req.sectors = MFC_SECTORS_1K;
-    req.valid_blocks = s_wr_tag.valid_blocks;
+    req.sectors = nfc_classic_sectors(s_wr_tag.blocks);
+    memcpy(req.valid_blocks, s_wr_tag.valid_blocks, sizeof req.valid_blocks);
     req.key_a_mask = s_wr_tag.key_a_mask;
     req.key_b_mask = s_wr_tag.key_b_mask;
     req.pct     = &s_wr_pct;
@@ -810,11 +838,11 @@ extern "C" bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
     if (nkeys > 0) memcpy(s_mfc_keys, keys, (size_t)nkeys * 6);
     s_mfc_nkeys = nkeys;
     s_mfc_kcnt = nkeys;
-    s_mfc_sectors = MFC_SECTORS_1K;
+    s_mfc_sectors = MFC_SECTORS_MAX;
     s_mfc_cur = 0;
     s_mfc_opened = 0;
     s_mfc_kidx = 0;
-    s_mfc_valid = 0;
+    memset(s_mfc_valid, 0, sizeof s_mfc_valid);
     s_mfc_foundA = 0;
     s_mfc_foundB = 0;
     memset(s_mfc_dump, 0, MFC_DUMP_SIZE);
@@ -850,13 +878,24 @@ extern "C" board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
 
 extern "C" uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
                                         uint8_t *key_a, uint8_t *key_b,
-                                        uint64_t *found_a, uint64_t *found_b, uint64_t *valid_blocks)
+                                        uint64_t *found_a, uint64_t *found_b, uint64_t *valid_blocks, board_nfc_tag_t *tag)
 {
-    const size_t dn = (size_t)s_mfc_sectors * 64;
+    const size_t dn = (size_t)nfc_classic_blocks(s_mfc_sectors) * 16;
     if (dump && s_mfc_dump) memcpy(dump, s_mfc_dump, dn < dump_cap ? dn : dump_cap);
     if (key_a) memcpy(key_a, s_mfc_keyA, (size_t)s_mfc_sectors * 6);
     if (key_b) memcpy(key_b, s_mfc_keyB, (size_t)s_mfc_sectors * 6);
-    if (valid_blocks) *valid_blocks = s_mfc_valid;
+    if (valid_blocks) memcpy(valid_blocks, s_mfc_valid, sizeof s_mfc_valid);
+    if (tag) {
+        *tag = {};
+        tag->kind = BOARD_NFC_A; tag->type = BOARD_NFC_T_CLASSIC;
+        tag->uid_len = s_mfc_identity.uid_len;
+        memcpy(tag->uid, s_mfc_identity.uid, sizeof tag->uid);
+        tag->atqa = s_mfc_identity.atqa[0] | ((uint16_t)s_mfc_identity.atqa[1] << 8);
+        tag->sak = s_mfc_identity.sak;
+        tag->blocks = nfc_classic_blocks(s_mfc_sectors); tag->block_size = 16;
+        tag->key_a_mask = s_mfc_foundA; tag->key_b_mask = s_mfc_foundB;
+        memcpy(tag->valid_blocks, s_mfc_valid, sizeof tag->valid_blocks);
+    }
     if (found_a) *found_a = s_mfc_foundA;
     if (found_b) *found_b = s_mfc_foundB;
     return s_mfc_sectors;
@@ -876,13 +915,14 @@ extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
 { if (pct) *pct = 0; return BOARD_NFC_WR_IDLE; }
 extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *t, const uint8_t *d, size_t l)
 { (void)t; (void)d; (void)l; return false; }
+extern "C" bool board_nfc_classic_emulation_available(void) { return false; }
 extern "C" board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_IDLE; }
 extern "C" bool board_nfc_mfc_start(const uint8_t *k, uint16_t n)
 { (void)k; (void)n; return false; }
 extern "C" board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
 { board_nfc_mfc_progress_t p = {}; p.state = BOARD_NFC_MFC_IDLE; return p; }
 extern "C" uint8_t board_nfc_mfc_result(uint8_t *d, size_t dc, uint8_t *a, uint8_t *b,
-                                        uint64_t *fa, uint64_t *fb, uint64_t *vb)
-{ (void)vb; (void)d; (void)dc; (void)a; (void)b; (void)fa; (void)fb; return 0; }
+                                        uint64_t *fa, uint64_t *fb, uint64_t *vb, board_nfc_tag_t *t)
+{ (void)t; (void)vb; (void)d; (void)dc; (void)a; (void)b; (void)fa; (void)fb; return 0; }
 
 #endif

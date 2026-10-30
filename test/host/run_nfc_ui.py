@@ -12,6 +12,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--sim', type=Path, default=ROOT / 'sim/build/aether_sim')
 parser.add_argument('--shots', type=Path)
 parser.add_argument('--cancel-only', action='store_true')
+parser.add_argument('--classic-only', action='store_true')
 args = parser.parse_args()
 sim = args.sim.resolve()
 for board in ('v1', 'v2', 'air'):
@@ -35,12 +36,14 @@ for board in ('v1', 'v2', 'air'):
                 env['AETHER_NFC_SHOTS'] = str(shots)
             env.pop('AETHER_NFC_CANCEL_ONLY', None)
             runs = [('cancel', dict(env, AETHER_NFC_CANCEL_ONLY='1'))]
-            if not args.cancel_only:
+            if args.classic_only:
+                runs = [('classic',dict(env,AETHER_NFC_CLASSIC_CAPACITIES='1'))]
+            elif not args.cancel_only:
                 runs.insert(0, ('normal', env))
             for case, run_env in runs:
                 result = subprocess.run([str(sim), '--test-nfc'], cwd=work, env=run_env,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True, timeout=45)
+                                        text=True, timeout=120 if args.classic_only else 45)
                 print(f'{board}/{panel}/{case}:\n{result.stdout}', flush=True)
                 if result.returncode:
                     raise SystemExit(result.returncode)

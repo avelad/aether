@@ -129,16 +129,24 @@ never enters the nested/enhanced states that need `keys_dict`.
 next to the lib (the vendor script fetches it), embedded in flash via
 `EMBED_TXTFILES`, and streamed to the poller line by line, so Aether maintains no
 key list. A user `keys.txt` on the card is tried first. Extraction iterates the
-caller's sector count and checks per sector and block what was actually found;
-it does not trust `data->type`, which the seed forces and a marginally coupled
-card can mis-detect as Mini.
+layout observed by the poller at `RequestMode`, bounded by the caller's buffer
+capacity, and checks per sector and block what was actually found.
 
-**Capacity.** The board and app accept Classic 1K only. Mini and 4K are rejected
-before reading or writing; the buffers and validity map cover 64 blocks.
+**Dictionary seed.** Each Standard sweep starts with the poller's observed
+UID/ATQA/SAK and detected type, while its key and read-block maps start empty.
+Classic data, poller and listener allocations follow Flipper's zeroed-memory
+contract. Recycled heap bytes cannot become assumed keys or readable blocks.
+The seed preserves the identity used for Crypto1's CUID.
+
+**Capacity.** Mini, 1K and 4K use 5/16/40 sectors and 20/64/256 blocks. The first
+32 sectors of a 4K have four blocks each; its final eight have sixteen. The
+physical dump occupies 320/1,024/4,096 bytes in PSRAM; validity covers 256 blocks
+and each known-key map covers 40 sectors. Identity comes from the card read by
+the poller, including when it differs from the discovery result.
 
 **Writing.** `flipper_mfc_write` restores only data blocks marked as read in the
 saved file, using explicitly known keys stored in its trailers. Each write is
-read back and compared. Complete means all 47 data blocks verified; any subset
+read back and compared. Complete means all 14/47/215 data blocks verified for Mini/1K/4K; any subset
 is partial, with progress based on verified blocks. Trailers and block 0 are
 never written. Unread blocks are never restored as zeroes.
 
@@ -186,6 +194,14 @@ does — holding the emulated data itself:
   anticollision (ATQA/SAK/UID) in **hardware target mode**; nothing else is
   served. Enough for access control that only checks the UID — any NFC-A card,
   including a MIFARE Classic.
+- **Classic memory mode** — `Nfc → iso14443_3a → mf_classic`. The vendored
+  listener handles authentication, nested authentication, encrypted reads,
+  writes and value operations. The complete physical dump and both known keys
+  per sector are required; incomplete dumps use UID mode with an explanation.
+  The memory is private to the emulation session; reader writes affect that RAM
+  session and are not published to the saved file. V1/V2 have the SPI MOSI route
+  for custom-parity TX; AIR remains UID-only until a transparent TX route is
+  verified and configured.
 - **NTAG memory mode** — `Nfc → iso14443_3a → mf_ultralight`. A complete
   NTAG213/215/216 dump with its captured GET_VERSION selects the exact listener
   type. All 45/135/231 pages are read, including an anchored final four-page
@@ -201,13 +217,24 @@ live SPI device in place, lets `furi_hal_nfc_init` take the ISR, runs the
 listener, then `Deinit`+`Init` restores RFAL. `flipper_emu_run` blocks the board
 task until `stop`; the listener itself runs on Flipper's worker thread.
 
-**Why no `digital_signal`.** The listener's TX uses the ST25R3916 FIFO with the
-chip computing CRC and parity — the HAL's `furi_hal_nfc_iso4443a_listener_tx`,
-standard parity. `lib/digital_signal` (STM32 DMA bit-banging) is only needed for
-**custom-parity** TX, and the sole caller is MIFARE **Classic** emulation, whose
-Crypto1 responses carry deliberately wrong parity. That one is stubbed
-(`furi_hal_nfc_iso14443a_listener_tx_custom_parity`), so a Classic is emulated
-UID-only. NFC-A UID and Ultralight/NTAG do not touch it.
+**Custom-parity TX.** The NFC-A listener sends ordinary frames through the
+ST25R3916 FIFO. For Classic's encrypted parity, it enters transparent mode and
+RMT drives the shared MOSI pin (GPIO 3 on V1/V2). The adapter generates SOF,
+LSB-first data, explicit parity and four-bit ACK/NAK frames as fc/16 subcarrier
+bursts, using cumulative rounding at 80 MHz. DMA sends the waveform without a
+CPU bit-banging loop. The radio-bus lock covers the transparent command,
+MOSI routing, complete waveform, routing restoration and receive-unmask command;
+other radios cannot clock the bus during that window. The SPI device stays live.
+The saved pin mux, output routing and output enable are restored on completion,
+errors and teardown. RMT allocation failure reports an emulation error.
+
+The [ST25R3916 data sheet](https://www.st.com/resource/en/datasheet/st25r3916.pdf),
+§4.5.6 table 27, limits FIFO custom parity to reader mode, so the listener uses
+transparent TX as [Flipper's HAL](https://github.com/flipperdevices/flipperzero-firmware/blob/7f0b6e1c14431708cfde75ae1ba13df59e868041/targets/f7/furi_hal/furi_hal_nfc_iso14443a.c)
+does. AIR's public driver exposes I2C and IRQ without a configured MOSI/BSS route;
+its memory emulation capability remains explicit rather than inferred from the
+presence of the NFC chip. RF timing and authentication against a physical reader
+remain hardware checks.
 
 **mbedtls DES.** MIFARE Ultralight-C AUTHENTICATE answers a 3DES challenge, so
 `mf_ultralight` pulls `mbedtls_des3_*`. Enabled with `CONFIG_MBEDTLS_DES_C` in
@@ -227,12 +254,13 @@ reads when system information is unavailable; restore requires known geometry. S
 chip-specific memory map and is not enabled. Each supported write is read
 back and compared; a failure after verified blocks is reported as partial.
 
-`.anfc` stores raw memory at its physical offsets. The 54-byte version-2 header
-contains identity, geometry, the eight GET_VERSION bytes, Classic block-validity
-and known-key maps, and a CRC32 covering metadata and payload. Integer fields
+`.anfc` stores raw memory at its physical offsets. The 90-byte version-3 header
+contains identity, geometry, the eight GET_VERSION bytes, 256-bit Classic block-validity
+and 40-sector known-key maps, and a CRC32 covering metadata and payload. Integer fields
 are little endian. Invalid identities, unsupported versions, inconsistent
 geometry, truncated/oversized files, trailing bytes and CRC mismatches are
-rejected before actions are offered. Version-1 files retain identity and raw
+rejected before actions are offered. Version-2 files retain their 64-block/16-sector metadata and can restore or
+emulate supported complete dumps. Version-1 files retain identity and raw
 memory access; without verified geometry/validity metadata they offer UID
 emulation, not restoration or NTAG memory emulation.
 
@@ -250,6 +278,26 @@ not establish RF behavior or write timing on a physical tag.
 
 Leaving NFC cancels its read, restore and emulation UI timers before the shell
 releases their widgets. The Classic data-read progress timer has the same
-lifetime as its screen. `python3 test/host/run_nfc_ui.py --cancel-only` exercises
+lifetime as its screen. A pending stop is not reported as an active read; the
+read screen retries discovery after the worker releases the chip, without
+blocking LVGL. Returning from Stop also resumes discovery while the last card
+remains displayed; operation screens never restart RFAL behind the active worker. Switching from
+a saved-card operation to Read cancels that operation before discovery resumes. `python3 test/host/run_nfc_ui.py --cancel-only` exercises
 Back and Home during data reads, waits past a progress tick, and reopens NFC
 in both orientations on all supported simulator panels.
+
+## Classic protocol and waveform checks
+
+`python3 test/host/run_nfc_listener.py` runs the actual vendored listener for
+Mini/1K/4K against independently generated Crypto1 authentication, encrypted
+READ/WRITE, ACK and parity vectors. Their source and inputs are recorded in
+`test/host/fixtures/nfc-classic-vectors.md`; expectations do not come from the
+listener under test. `python3 test/host/run_nfc_signal.py` compares RMT edges
+with the PICC Manchester diagram and checks accumulated timing and bounds.
+
+`python3 test/host/run_nfc_ui.py --classic-only --shots /tmp/aether-classic-shots`
+reads and saves all three capacities, checks physical payload sizes, restores
+actions and memory/UID emulation copy in both orientations on V1/V2/AIR panels.
+Host checks establish protocol logic, saved-data mapping and waveform encoding;
+RMT pin routing, on-air timing, receiving-reader compatibility and real
+Mini/4K reads/writes require hardware validation.

@@ -9,6 +9,9 @@
  * SD-backed storage/keys_dict, which is not implemented). */
 #include "flipper_nfc_mfc.h"
 #include "flipper_mfc_restore.h"
+#include "flipper_mfc_seed.h"
+#include <nfc/protocols/mf_classic/mf_classic_poller_defs.h>
+#include "nfc_memory.h"
 
 #include "furi_hal_nfc_i.h" /* FuriHalNfc, event globals, deinit_gpio_isr */
 
@@ -124,11 +127,22 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
     NfcCommand command = NfcCommandContinue;
 
     switch(mfc->type) {
-    case MfClassicPollerEventTypeRequestMode:
+    case MfClassicPollerEventTypeRequestMode: {
+        const MfClassicData *observed = mf_classic_poller.get_data(event.instance);
+        if (observed->type >= MfClassicTypeNum ||
+            mf_classic_get_total_sectors_num(observed->type) > req->sectors) {
+            ctx->error = MfClassicErrorProtocol;
+            furi_thread_flags_set(ctx->caller, MFC_DICT_COMPLETE);
+            command = NfcCommandStop;
+            break;
+        }
+        flipper_mfc_seed(ctx->data, observed);
+        *req->sectors_read = mf_classic_get_total_sectors_num(observed->type);
         /* Standard = pure dictionary, no nested/backdoor (which need storage). */
         mfc->data->poller_mode.mode = MfClassicPollerModeDictAttackStandard;
         mfc->data->poller_mode.data = ctx->data;
         break;
+    }
 
     case MfClassicPollerEventTypeRequestKey:
         /* The caller's user keys (keys.txt) first -- fewer and likelier -- then
@@ -196,14 +210,13 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
 }
 
 /* Copy the poller's result (found keys + read blocks) into the caller's buffers.
- * Iterates the caller's sector count and checks per sector/block what the poller
- * actually found -- never data->type, which the seed forces and the detect pass
- * can get wrong (a marginally-coupled card mis-reads as Mini). */
+ * Iterates the layout observed at RequestMode, bounded by the caller's capacity,
+ * and checks per sector/block what the poller actually found. */
 static uint8_t mfc_extract(const MfClassicData* data, const flipper_mfc_request_t* req) {
     uint8_t opened = 0;
-    *req->valid_blocks = 0;
+    memset(req->valid_blocks, 0, 4 * sizeof(uint64_t));
 
-    for(uint8_t sec = 0; sec < req->sectors; sec++) {
+    for(uint8_t sec = 0; sec < *req->sectors_read; sec++) {
         bool any = false;
         if(mf_classic_is_key_found(data, sec, MfClassicKeyTypeA)) {
             MfClassicKey key = mf_classic_get_key(data, sec, MfClassicKeyTypeA);
@@ -224,7 +237,7 @@ static uint8_t mfc_extract(const MfClassicData* data, const flipper_mfc_request_
         for(uint8_t b = 0; b < nblk; b++) {
             const uint8_t blk = (uint8_t)(blk0 + b);
             if(mf_classic_is_block_read(data, blk)) {
-                *req->valid_blocks |= (UINT64_C(1) << blk);
+                nfc_classic_mark(req->valid_blocks, blk);
                 memcpy(
                     &req->dump[(size_t)blk * MF_CLASSIC_BLOCK_SIZE],
                     data->block[blk].data,
@@ -263,7 +276,7 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
         flipper_nfc_hal_deinit();
         return mfc_stopped(req) ? FLIPPER_MFC_ERROR : FLIPPER_MFC_NOCARD;
     }
-    if(type != MfClassicType1k || req->sectors != 16) {
+    if(mf_classic_get_total_sectors_num(type) > req->sectors) {
         nfc_free(nfc);
         flipper_nfc_hal_deinit();
         return FLIPPER_MFC_UNSUPPORTED;
@@ -274,6 +287,8 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
         (int)type,
         mf_classic_get_total_sectors_num(type),
         req->nkeys);
+
+    *req->sectors_read = mf_classic_get_total_sectors_num(type);
 
     /* One poller session runs the whole dictionary attack with the field up. */
     MfcDictAttackCtx ctx = {
@@ -300,6 +315,13 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     nfc_poller_stop(poller);
 
     const MfClassicData* result = (const MfClassicData*)nfc_poller_get_data(poller);
+    if (req->identity) {
+        const Iso14443_3aData *iso = result->iso14443_3a_data;
+        memset(req->identity, 0, sizeof *req->identity);
+        req->identity->uid_len = iso->uid_len <= sizeof req->identity->uid ? iso->uid_len : 0;
+        memcpy(req->identity->uid, iso->uid, req->identity->uid_len);
+        memcpy(req->identity->atqa, iso->atqa, 2); req->identity->sak = iso->sak;
+    }
     uint8_t opened = mfc_extract(result, req);
     if(req->opened) *req->opened = opened;
 
@@ -310,7 +332,7 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     nfc_free(nfc);
     flipper_nfc_hal_deinit();
 
-    if(mfc_stopped(req)) return FLIPPER_MFC_ERROR;
+    if(mfc_stopped(req) || (ctx.error != MfClassicErrorNone && !opened)) return FLIPPER_MFC_ERROR;
     return FLIPPER_MFC_DONE;
 }
 
@@ -355,7 +377,7 @@ flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* 
         return mfc_write_stopped(req) ? FLIPPER_MFC_W_ERROR : FLIPPER_MFC_W_NOCARD;
     }
 
-    if(type != MfClassicType1k || req->sectors != 16) {
+    if(mf_classic_get_total_sectors_num(type) != req->sectors) {
         nfc_free(nfc);
         flipper_nfc_hal_deinit();
         return FLIPPER_MFC_W_ERROR;

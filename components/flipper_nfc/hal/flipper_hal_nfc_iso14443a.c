@@ -2,12 +2,7 @@
 #include "furi_hal_nfc_tech_i.h"
 
 #include <furi.h>
-/* PORT: furi_hal_resources.h dropped -- it supplied only the listener signal's
- * GPIO pins, and that path is stubbed out below. */
-
-/* PORT: digital_signal (STM32 DMA bit-banging for card emulation) is not ported
- * to the P4 -- the listener's custom-parity TX is stubbed below. The poller
- * (reader) path does not use it. */
+#include "flipper_nfc_signal.h"
 
 #define TAG "FuriHalIso14443a"
 
@@ -271,13 +266,8 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
     const uint8_t* tx_data,
     const uint8_t* tx_parity,
     size_t tx_bits) {
-    /* PORT: card emulation TX needs digital_signal (STM32 DMA), not ported to
-     * the P4. The reader path never calls this. */
-    UNUSED(tx_data);
-    UNUSED(tx_parity);
-    UNUSED(tx_bits);
-    /* No dedicated "unsupported" code upstream; report a generic comms failure. */
-    return FuriHalNfcErrorCommunication;
+    return flipper_nfc_signal_tx(tx_data, tx_parity, tx_bits) ?
+        FuriHalNfcErrorNone : FuriHalNfcErrorCommunication;
 }
 
 FuriHalNfcError furi_hal_nfc_iso14443_3a_listener_sleep(const FuriHalSpiBusHandle* handle) {

@@ -23,7 +23,7 @@
   "T_MFC_NONE": "Nenhuma chave do dicionário abriu o cartão",
   "T_MFC_OPENED": "%d / %d setores abertos",
   "T_MFC_SECTORS": "Setor %d / %d",
-  "T_MFC_UNSUPPORTED": "Apenas MIFARE Classic 1K é suportado",
+  "T_MFC_UNSUPPORTED": "Organização de memória Classic não suportada",
   "T_NAME": "NFC",
   "T_NONAME": "Cartão",
   "T_NOSD": "Sem microSD — os cartões guardados precisam de um cartão onde ficar",

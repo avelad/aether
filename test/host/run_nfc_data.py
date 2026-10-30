@@ -36,19 +36,31 @@ with tempfile.TemporaryDirectory(prefix='aether-nfc-data-') as folder:
         bad=bytearray(wire);bad[offset]=value
         bad[50:54]=struct.pack('<I',zlib.crc32(bad[:50]+bad[54:]))
         fixtures.append((f'resigned-{offset}',bad,False))
+    for sectors,blocks in [(5,20),(16,64),(40,256)]:
+        body=bytes(range(256))*(blocks//16)+bytes(range((blocks%16)*16))
+        h=bytearray(header);h[4]=3;h[6]=2;h[20]=9 if sectors==5 else 8 if sectors==16 else 0x18
+        h[22:26]=struct.pack('<I',len(body))
+        meta=bytes(8)+struct.pack('<HBB',blocks,16,0)+((1<<blocks)-1).to_bytes(32,'little')
+        meta+=struct.pack('<QQ',(1<<sectors)-1,(1<<sectors)-1)
+        prefix3=h+meta
+        full=prefix3+struct.pack('<I',zlib.crc32(prefix3+body))+body
+        fixtures.append((f'classic-{sectors}',full,True))
+        bad=bytearray(full);bad[70:78]=struct.pack('<Q',1<<sectors)
+        bad[86:90]=struct.pack('<I',zlib.crc32(bad[:86]+bad[90:]))
+        fixtures.append((f'classic-invalid-keys-{sectors}',bad,False))
     for name,content,valid in fixtures:
         path=work/name;path.write_bytes(content)
         out=work/'saved'
         subprocess.run([str(binary),str(path),str(int(valid)),str(out)],check=True,stdout=subprocess.DEVNULL)
         if valid:
             saved=out.read_bytes()
-            assert saved[:4]==b'ANFC' and saved[4]==2
-            assert struct.unpack_from('<I',saved,50)[0]==zlib.crc32(saved[:50]+saved[54:])
-            assert saved[54:]==payload
-            if name=='ntag216': assert saved==wire
+            assert saved[:4]==b'ANFC' and saved[4]==3
+            assert struct.unpack_from('<I',saved,86)[0]==zlib.crc32(saved[:86]+saved[90:])
+            assert saved[90:]==content[{1:26,2:54,3:90}[content[4]]:]
+            if name=='ntag216': assert saved[26:38]==wire[26:38]
             # Repeated replacement and recovery after interrupted FAT publication.
             assert not (work/'saved.bak').exists()
             out.rename(work/'saved.bak')
             subprocess.run([str(binary),str(out),'1',str(work/'recovered')],check=True,stdout=subprocess.DEVNULL)
             assert out.read_bytes()==saved and not (work/'saved.bak').exists()
-    print(f'NFC data: {len(fixtures)} independent file vectors; NTAG geometry and 47-block restore/error cases passed')
+    print(f'NFC data: {len(fixtures)} independent file vectors; NTAG and Mini/1K/4K restore/error cases passed')

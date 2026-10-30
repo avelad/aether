@@ -687,20 +687,22 @@ ported stack.
 **What it does**
 - **Detect** NFC-A, B, F, V and ST25TB: identity, with ATQA/SAK for NFC-A.
   Memory dumps cover Type-2, NFC-V and ST25TB; NFC-B/F and T4T provide identity.
-- **MIFARE Classic 1K**: "Read data" opens sectors with Flipper's dictionary (and a
+- **MIFARE Classic Mini / 1K / 4K**: "Read data" opens sectors with Flipper's dictionary (and a
   `keys.txt` on the card first).
 - **Save** to the card (`.anfc`), and act from a read or a saved card:
-- **Write** verified data back: Classic 1K blocks marked as read (never trailers
+- **Write** verified data back: Classic Mini/1K/4K blocks marked as read (never trailers
   or block 0), identified NTAG213/215/216 user pages, and matching NFC-V tags
   with four-byte blocks. Each write is read back; partial results are explicit.
 - **Emulate** an NFC-A UID, or memory from a complete identified NTAG213/215/216
-  dump. Other NFC-A dumps explicitly show UID-only emulation.
+  dump. Classic Mini/1K/4K memory emulation on V1/V2 requires all blocks and
+  both keys of each sector; incomplete dumps and AIR explicitly show UID-only
+  emulation. Reader writes affect the emulation session in RAM.
 - **Save** validates metadata and CRC; failed saves are reported. Version-1
   files remain readable with restoration and memory emulation unavailable.
 
 **What it does not do**
-- Emulate a MIFARE Classic beyond its UID (needs custom-parity TX, not ported).
-- Restore ST25TB, read/write Classic Mini/4K, recover unknown Classic keys
+- Emulate Classic memory on AIR without a verified transparent TX route.
+- Restore ST25TB or recover unknown Classic keys
   (nested, darkside, hardnested), read DESFire
   contents, or clone "magic" cards.
 

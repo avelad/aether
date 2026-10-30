@@ -16,7 +16,10 @@ transport checks run separately with `python3 test/host/run_nfc_transport.py`.
 restoration policy. The NFC simulator suite also checks partial-write copy,
 failed saves and the UID-only explanation. `--cancel-only` restricts this runner
 to Back/Home during Classic data reads and reopening the app; radio tiles follow the fitted
-LR2021/accessory hardware independently of the NFC gate.
+LR2021/accessory hardware independently of the NFC gate. `--classic-only`
+checks Mini/1K/4K reads, full-size saved payloads and emulation capability on
+both orientations. `run_nfc_listener.py` and `run_nfc_signal.py` cover actual
+Classic listener frames and RMT waveform encoding with independent references.
 
 `--smoke` is the regression net. It runs the whole sweep **twice, portrait and
 landscape**: opens every app, scrolls each one hard, walks into every subsection

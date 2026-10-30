@@ -23,7 +23,7 @@
   "T_MFC_NONE": "No dictionary key opened this card",
   "T_MFC_OPENED": "%d / %d sectors opened",
   "T_MFC_SECTORS": "Sector %d / %d",
-  "T_MFC_UNSUPPORTED": "Only MIFARE Classic 1K is supported",
+  "T_MFC_UNSUPPORTED": "Unsupported Classic memory layout",
   "T_NAME": "NFC",
   "T_NONAME": "Card",
   "T_NOSD": "No microSD — saved cards need a card to live on",

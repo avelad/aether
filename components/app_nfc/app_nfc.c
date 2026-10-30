@@ -66,6 +66,7 @@ static nfc_mode_t  s_mode;
 static lv_obj_t   *s_root;
 static lv_obj_t   *s_body;          /* everything below the segmented control */
 static lv_timer_t *s_poll;
+static bool        s_read_screen; /* discovery/result view, excluding operation screens */
 static bool        s_field;         /* the reader field is on */
 static bool        s_wake;          /* the screen is held while it is */
 static lv_obj_t   *s_save_btn;      /* confirms in place on save          */
@@ -74,13 +75,13 @@ static lv_obj_t   *s_wr_lbl;
 static lv_obj_t   *s_wr_bar;
 static bool        s_ctx_saved;   /* acting on a saved card, not a read one */
 
-/* --- MIFARE Classic 1K dictionary read ---------------------------------- */
+/* --- MIFARE Classic dictionary read ---------------------------------- */
 static lv_timer_t *s_mfc_timer;    /* polls the board's dictionary progress */
 static lv_obj_t   *s_mfc_lbl;
 static lv_obj_t   *s_mfc_bar;
-#define MFC_DATA_SIZE 1024
+#define MFC_DATA_SIZE 4096
 static uint8_t    *s_mfc_data;                     /* the decrypted dump (PSRAM) */
-static uint8_t     s_mfc_ka[16 * 6], s_mfc_kb[16 * 6];
+static uint8_t     s_mfc_ka[40 * 6], s_mfc_kb[40 * 6];
 static uint64_t    s_mfc_fa, s_mfc_fb;             /* per-sector found bitmaps */
 static uint8_t     s_mfc_secs;
 
@@ -115,6 +116,12 @@ static board_nfc_tag_t s_tag;
 static bool            s_have_tag;
 EXT_RAM_BSS_ATTR static uint8_t         s_dump[DUMP_MAX];
 static size_t          s_dump_len;
+static bool memory_emulation_available(void)
+{
+    return nfc_card_memory_emulatable(&s_tag, s_dump_len) &&
+        (s_tag.type != BOARD_NFC_T_CLASSIC || board_nfc_classic_emulation_available());
+}
+
 
 /* ---- the store: one file per card --------------------------------------- */
 
@@ -169,6 +176,7 @@ static bool store_save(void)
 
 static void clear_body(void)
 {
+    s_read_screen = false;
     os_swipe_close_open();
     /* A write screen's timer references labels in the body; stop it before the
      * body is wiped, so it never ticks against freed objects. */
@@ -391,7 +399,7 @@ static void emu_tick(lv_timer_t *t)
     if (s_wr_lbl == NULL) return;
     switch (board_nfc_emulate_status()) {
     case BOARD_NFC_EMU_WAIT:
-        lv_label_set_text(s_wr_lbl, T(nfc_card_memory_emulatable(&s_tag, s_dump_len) ? T_EMU_HINT : T_EMU_UID_ONLY));
+        lv_label_set_text(s_wr_lbl, T(memory_emulation_available() ? T_EMU_HINT : T_EMU_UID_ONLY));
         lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0x8b949e), LV_PART_MAIN);
         break;
     case BOARD_NFC_EMU_ACTIVE:
@@ -446,7 +454,7 @@ static void build_emulate(void)
     lv_obj_set_style_text_color(uidl, lv_color_hex(0x8b949e), LV_PART_MAIN);
 
     s_wr_lbl = lv_label_create(wrap);
-    lv_label_set_text(s_wr_lbl, T(nfc_card_memory_emulatable(&s_tag, s_dump_len) ? T_EMU_HINT : T_EMU_UID_ONLY));
+    lv_label_set_text(s_wr_lbl, T(memory_emulation_available() ? T_EMU_HINT : T_EMU_UID_ONLY));
     lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_wr_lbl, LV_PCT(80));
     lv_obj_set_style_text_align(s_wr_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -470,6 +478,8 @@ static void build_read(void)
 {
     set_wake(true);          /* the Read tab keeps the screen on */
     clear_body();
+    s_read_screen = true;
+    field_on();
 
     /* Nothing found yet: the field is on and searching. */
     if (!s_have_tag) {
@@ -638,7 +648,11 @@ static void read_tick(lv_timer_t *t)
      * is just waving them past. board_nfc_poll() only returns true for a card
      * that is actually new (the board dedupes a held card), so this does not
      * churn while one sits on the reader. */
-    if (s_mode != MODE_READ || !s_field) return;
+    if (s_mode != MODE_READ || !s_read_screen) return;
+    /* A cancelled worker can still be restoring RFAL. Retry without blocking
+     * LVGL, and never treat a different in-flight operation as a live read. */
+    if (!s_field) field_on();
+    if (!s_field) return;
     board_nfc_tag_t tag;
     if (!board_nfc_poll(&tag)) return;
 
@@ -698,16 +712,16 @@ static void mfc_back_cb(lv_event_t *e)
 static void mfc_save_cb(lv_event_t *e)
 {
     /* The decrypted sectors become the card's stored memory. */
-    size_t n = (size_t)s_mfc_secs * 64;
+    size_t n = (size_t)nfc_classic_blocks(s_mfc_secs) * 16;
     if (n > sizeof s_dump) n = sizeof s_dump;
     memcpy(s_dump, s_mfc_data, n);
     s_dump_len = n;
-    s_tag.blocks = 64; s_tag.block_size = 16;
-    s_tag.key_a_mask = (uint16_t)s_mfc_fa; s_tag.key_b_mask = (uint16_t)s_mfc_fb;
-    for (unsigned sec = 0; sec < 16; sec++) {
-        uint8_t *trailer = s_dump + (sec * 4 + 3) * 16;
-        if (s_tag.key_a_mask & (1u << sec)) memcpy(trailer, s_mfc_ka + sec * 6, 6);
-        if (s_tag.key_b_mask & (1u << sec)) memcpy(trailer + 10, s_mfc_kb + sec * 6, 6);
+    s_tag.blocks = nfc_classic_blocks(s_mfc_secs); s_tag.block_size = 16;
+    s_tag.key_a_mask = s_mfc_fa; s_tag.key_b_mask = s_mfc_fb;
+    for (unsigned sec = 0; sec < s_mfc_secs; sec++) {
+        uint8_t *trailer = s_dump + (nfc_classic_first(sec) + nfc_classic_sector_blocks(sec) - 1) * 16;
+        if (s_tag.key_a_mask & (UINT64_C(1) << sec)) memcpy(trailer, s_mfc_ka + sec * 6, 6);
+        if (s_tag.key_b_mask & (UINT64_C(1) << sec)) memcpy(trailer + 10, s_mfc_kb + sec * 6, 6);
     }
     bool ok = store_save();
     lv_obj_t *l = lv_obj_get_child(lv_event_get_target(e), 0);
@@ -720,7 +734,7 @@ static void build_mfc_result(void)
     if (s_mfc_data == NULL) s_mfc_data = nfc_big_alloc(MFC_DATA_SIZE);
     if (s_mfc_data == NULL) { build_read(); return; }
     s_mfc_secs = board_nfc_mfc_result(s_mfc_data, MFC_DATA_SIZE,
-                                      s_mfc_ka, s_mfc_kb, &s_mfc_fa, &s_mfc_fb, &s_tag.valid_blocks);
+                                      s_mfc_ka, s_mfc_kb, &s_mfc_fa, &s_mfc_fb, s_tag.valid_blocks, &s_tag);
     const int opened = __builtin_popcountll(s_mfc_fa | s_mfc_fb);
 
     lv_obj_t *scroll = lv_obj_create(s_body);
@@ -754,7 +768,7 @@ static void build_mfc_result(void)
         lv_obj_set_style_pad_all(hx, 8, LV_PART_MAIN);
         lv_obj_set_width(hx, LV_PCT(100));
         /* Transient: the label copies the text, so the scratch is freed here. */
-        const size_t HEXCAP = 4096;
+        const size_t HEXCAP = 16384;
         char *hexbuf = nfc_big_alloc(HEXCAP);
         if (hexbuf) {
             size_t o = 0;
@@ -764,9 +778,9 @@ static void build_mfc_result(void)
                     o += (size_t)snprintf(hexbuf + o, HEXCAP - o, "S%-2u  --\n", s);
                     continue;
                 }
-                for (uint8_t b = 0; b < 4 && o + 60 < HEXCAP; b++) {
+                for (uint8_t b = 0; b < nfc_classic_sector_blocks(s) && o + 60 < HEXCAP; b++) {
                     o += (size_t)snprintf(hexbuf + o, HEXCAP - o, "S%-2u B%u ", s, b);
-                    const uint8_t *blk = &s_mfc_data[((size_t)s * 4 + b) * 16];
+                    const uint8_t *blk = &s_mfc_data[(nfc_classic_first(s) + b) * 16];
                     for (int i = 0; i < 16 && o + 4 < HEXCAP; i++)
                         o += (size_t)snprintf(hexbuf + o, HEXCAP - o, "%02X", blk[i]);
                     if (o + 2 < HEXCAP) hexbuf[o++] = '\n';
@@ -1113,6 +1127,8 @@ static void to_read(lv_event_t *e)
     if (s_mode == MODE_READ) return;
     s_mode = MODE_READ;
     seg_paint();
+    field_off();
+    board_nfc_stop(); /* leaving a saved-card operation cancels it */
     build_read();
 }
 
@@ -1183,6 +1199,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    s_read_screen = false;
     if (s_poll) { lv_timer_delete(s_poll); s_poll = NULL; }
     if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
     /* All UI timers must stop before the shell destroys their widgets. */
