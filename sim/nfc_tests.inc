@@ -1,3 +1,85 @@
+#include "os_ctrl.h"
+#include "../components/app_nfc/nfc_file.h"
+/* Adaptive NFC UI: exercise real label taps and independent file checks. */
+static bool nfc_visible_bounds(lv_obj_t *o,lv_area_t *area) {
+    lv_obj_get_coords(o,area);
+    for(lv_obj_t *p=lv_obj_get_parent(o);p;p=lv_obj_get_parent(p)) {
+        lv_area_t bounds;lv_obj_get_coords(p,&bounds);
+        if(area->x1<bounds.x1)area->x1=bounds.x1;
+        if(area->x2>bounds.x2)area->x2=bounds.x2;
+        if(area->y1<bounds.y1)area->y1=bounds.y1;
+        if(area->y2>bounds.y2)area->y2=bounds.y2;
+    }
+    return area->x2>area->x1 && area->y2>area->y1;
+}
+static bool nfc_fully_visible(lv_obj_t *o) {
+    if(!o)return false;
+    lv_area_t full,visible;lv_obj_get_coords(o,&full);
+    return nfc_visible_bounds(o,&visible) && full.x1==visible.x1 && full.x2==visible.x2 &&
+        full.y1==visible.y1 && full.y2==visible.y2;
+}
+static bool nfc_tap_visible(const char *text) {
+    lv_obj_t *label=find_by_text(lv_screen_active(),text);
+    lv_obj_t *button=label?lv_obj_get_parent(label):NULL;
+    if(!nfc_fully_visible(button))return false;
+    lv_area_t area;lv_obj_get_coords(label,&area);
+    tap((area.x1+area.x2)/2,(area.y1+area.y2)/2,40);return true;
+}
+static bool nfc_control_visible(const char *text) {
+    lv_obj_t *label=find_by_text(lv_screen_active(),text);
+    return label && nfc_fully_visible(lv_obj_get_parent(label));
+}
+static bool nfc_drag_scroll(lv_obj_t *o,bool horizontal) {
+    lv_area_t area;if(!nfc_visible_bounds(o,&area))return false;
+    int size=horizontal?area.x2-area.x1:area.y2-area.y1;
+    int distance=size-32;if(distance>120)distance=120;if(distance<20)return false;
+    int x=horizontal?area.x2-16:(area.x1+area.x2)/2;
+    int y=horizontal?(area.y1+area.y2)/2:area.y2-16;
+    int before=horizontal?lv_obj_get_scroll_x(o):lv_obj_get_scroll_y(o);
+    os_ui_sim_touch(x,y,true);settle(12);
+    for(int i=1;i<=12;i++){
+        os_ui_sim_touch(x-(horizontal?distance*i/12:0),y-(horizontal?0:distance*i/12),true);settle(5);
+    }
+    os_ui_sim_touch(x-(horizontal?distance:0),y-(horizontal?0:distance),false);settle(40);
+    return (horizontal?lv_obj_get_scroll_x(o):lv_obj_get_scroll_y(o))>before;
+}
+/* Only overflow needs a gesture; an empty viewport need not move. */
+static void nfc_check_scrolls(lv_obj_t *o) {
+    if(lv_obj_is_hidden(o))return;
+    /* Labels can report virtual text beyond a DOTS box; they are not viewports. */
+    if(lv_obj_is_scrollable(o) && lv_obj_get_scroll_bottom(o)>2 &&
+       !lv_obj_check_type(o,&lv_textarea_class) && !lv_obj_check_type(o,&lv_label_class)) {
+        lv_area_t visible;
+        if(nfc_visible_bounds(o,&visible)) {
+            step("overflowing NFC viewport responds to a finger drag",nfc_drag_scroll(o,false));
+            lv_indev_reset(NULL,NULL);settle(10);
+            lv_obj_scroll_to_y(o,0,LV_ANIM_OFF);settle(20);
+        }
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(o);i++)nfc_check_scrolls(lv_obj_get_child(o,i));
+}
+static lv_obj_t *nfc_field(lv_obj_t *o) {
+    if(lv_obj_check_type(o,&lv_textarea_class))return o;
+    for(unsigned i=0;i<lv_obj_get_child_count(o);i++) {lv_obj_t *f=nfc_field(lv_obj_get_child(o,i));if(f)return f;}
+    return NULL;
+}
+static bool nfc_save_as(const char *name) {
+    if(!click_text("Save"))return false;settle(30);
+    lv_obj_t *field=nfc_field(lv_screen_active());if(!field)return false;
+    lv_textarea_set_text(field,name);return click_text("Save");
+}
+static void nfc_capture(const char *name,int wide) {
+    settle(50);
+    if(getenv("AETHER_NFC_SHOTS")) {
+        char file[512];snprintf(file,sizeof file,"%s/%s-%s-%s-%s.bmp",getenv("AETHER_NFC_SHOTS"),
+            getenv("AETHER_SIM_BOARD"),getenv("AETHER_PANEL"),wide?"landscape":"portrait",name);
+        lv_obj_invalidate(lv_screen_active());lv_refr_now(NULL);step("NFC screenshot written",os_ui_sim_screenshot(file));
+    }
+    int clips=s_clip_bad,touch=s_small_target;
+    check_clipping(lv_screen_active(),"nfc");check_touch(lv_screen_active(),"nfc","screen",0);
+    audit_all_layers("nfc",name);
+    step("NFC labels and touch targets fit",clips==s_clip_bad&&touch==s_small_target);
+}
 /* Board-specific NFC visibility, real label taps and accessory removal. */
 static int run_nfc_test(void)
 {
@@ -6,6 +88,86 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_SCROLL")) {
+        setenv("AETHER_KEYBOARD","1",1);setenv("AETHER_NFC","04F53EC2F10F90",1);
+        setenv("AETHER_NFC_CLASSIC","1k",1);os_ui_set_keyboard_landscape(false);
+        board_nfc_tag_t tag={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_CLASSIC,.uid_len=7,
+            .uid={0x04,0xf5,0x3e,0xc2,0xf1,0x0f,0x90},.atqa=0x44,.sak=8,
+            .blocks=64,.block_size=16,.key_a_mask=0xffff,.key_b_mask=0xffff,.valid_blocks={UINT64_MAX}};
+        uint8_t memory[1024]={0};mkdir("/sdcard/nfc",0777);
+        for(int i=0;i<12;i++) {
+            char file[128];snprintf(file,sizeof file,"/sdcard/nfc/04F53EC2F10F%02X.anfc",0x90+i);
+            tag.uid[6]=(uint8_t)(0x90+i);
+            step("seed a card for the scrollable library",nfc_file_save(file,&tag,memory,sizeof memory));
+            strncat(file,".name",sizeof file-strlen(file)-1);FILE *name=fopen(file,"wb");
+            if(name){fputs(i?"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW":"Murcia",name);fclose(name);}
+        }
+        for(int wide=0;wide<2;wide++) {
+            os_ui_set_rotation_mode(wide?90:0);os_app_open("nfc");settle(80);
+            step("open the populated card library",click_text("Saved"));settle(40);
+            nfc_check_scrolls(lv_screen_active());nfc_capture("scroll-library",wide);
+            step("select the photo's named Classic card",nfc_tap_visible("Murcia"));
+            if(wide)step("open its full card detail",nfc_tap_visible("Open card"));
+            nfc_check_scrolls(lv_screen_active());
+            step("open memory for the photo's card",nfc_tap_visible("View memory"));settle(40);
+            step("Previous stays fully visible",nfc_control_visible("Previous"));
+            step("Next stays fully visible",nfc_control_visible("Next"));
+            step("Done stays fully visible",nfc_control_visible("Done"));
+            nfc_capture("scroll-memory",wide);nfc_check_scrolls(lv_screen_active());
+            step("Next responds to a real tap",nfc_tap_visible("Next"));
+            step("the next physical memory page is shown",says("0040"));
+            step("Previous responds to a real tap",nfc_tap_visible("Previous"));
+            step("the first memory page is restored",says("0000"));
+            step("Done responds to a real tap",nfc_tap_visible("Done"));
+            step("rename can stress a long human name",click_text("Rename"));settle(30);
+            lv_obj_t *field=nfc_field(lv_screen_active());
+            if(field){lv_textarea_set_text(field,"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW");os_input_focus(field);}
+            settle(40);step("the long name uses a horizontal input viewport",field && lv_obj_is_scrollable(field));
+            if(field){lv_textarea_set_cursor_pos(field,0);settle(20);step("the name field scrolls with a finger",nfc_drag_scroll(field,true));}
+            step("save the long name",nfc_tap_visible("Save"));settle(40);
+            nfc_check_scrolls(lv_screen_active());
+            step("long-name memory opens",click_text("View memory"));settle(40);
+            nfc_check_scrolls(lv_screen_active());nfc_capture("scroll-long-name",wide);
+            step("long-name memory still exposes Done",nfc_tap_visible("Done"));
+            step("write has a reachable action",click_text("Write"));settle(60);
+            nfc_check_scrolls(lv_screen_active());nfc_capture("scroll-write",wide);
+            step("leave the write screen",click_text("Done"));settle(40);
+            step("emulation has a reachable action",click_text("Emulate"));settle(60);
+            nfc_check_scrolls(lv_screen_active());nfc_capture("scroll-emulate",wide);
+            step("leave emulation",click_text("Stop"));settle(40);
+            step("return to discovery with the saved long name",click_text("Read"));settle(80);
+            nfc_check_scrolls(lv_screen_active());
+            step("open technical details",click_text("Details"));settle(40);
+            nfc_check_scrolls(lv_screen_active());nfc_capture("scroll-details",wide);
+            step("technical details leave Done reachable",nfc_tap_visible("Done"));
+            os_app_home();
+            /* Restore the short name so both orientations start with the photo. */
+            FILE *name=fopen("/sdcard/nfc/04F53EC2F10F90.anfc.name","wb");
+            if(name){fputs("Murcia",name);fclose(name);}
+        }
+        printf("nfc scroll: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
+    if(getenv("AETHER_NFC_LANGUAGES")) {
+        const char *save[]={"Save","Guardar","Enregistrer","Speichern","Salva","Guardar"};
+        const char *cancel[]={"Cancel","Cancelar","Annuler","Abbrechen","Annulla","Cancelar"};
+        const char *saved[]={"Saved","Guardadas","Enregistrées","Gespeichert","Salvate","Guardadas"};
+        setenv("AETHER_KEYBOARD","1",1);setenv("AETHER_NFC","04A22B5C318000",1);
+        os_ui_set_keyboard_landscape(false);
+        for(int lang=0;lang<OS_LANG_COUNT;lang++)for(int orientation=0;orientation<2;orientation++) {
+            os_i18n_set_lang((os_lang_t)lang);os_ui_set_rotation_mode(orientation?90:0);
+            os_app_home();os_app_open("nfc");settle(80);
+            nfc_capture("translated-card",orientation);
+            step("translated Save opens",click_text(save[lang]));settle(30);
+            lv_obj_t *field=nfc_field(lv_screen_active());
+            step("translated name field exists",field!=NULL);
+            if(field){lv_textarea_set_text(field,"Café");os_input_focus(field);}
+            settle(50);nfc_capture("translated-name",orientation);
+            step("translated Cancel remains available",click_text(cancel[lang]));settle(30);
+            step("translated Saved opens",click_text(saved[lang]));settle(30);
+            nfc_capture("translated-saved",orientation);
+        }
+        printf("nfc languages: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if (getenv("AETHER_NFC_CLASSIC_CAPACITIES")) {
         setenv("AETHER_KEYBOARD", "1", 1);
         setenv("AETHER_NFC_COMPLETE", "1", 1);
@@ -21,23 +183,40 @@ static int run_nfc_test(void)
             uint32_t until=lv_tick_get()+15000;
             while(!says(result) && (int32_t)(until-lv_tick_get())>0)settle(30);
             step("all sectors of the selected Classic layout are shown",says(result));
-            step("Classic result can be saved",click_text("Save"));settle(30);
+            if(type==0) {
+                int timeout=os_power_screen_timeout();os_power_set_screen_timeout(1);os_power_wake_unlock();
+                settle(650);step("read result remains awake",os_power_screen_is_on());
+                os_power_wake_lock();os_power_set_screen_timeout(timeout);
+            }
+            if(type==2) {
+                lv_obj_t *first=find_by_text(lv_screen_active(),"00  Opened");
+                lv_obj_t *scroll=first?lv_obj_get_parent(first):NULL;
+                step("4K sector list exists",scroll!=NULL);
+                if(scroll) {
+                    lv_area_t area;lv_obj_get_coords(scroll,&area);int x=(area.x1+area.x2)/2,y=area.y2-24;
+                    os_ui_sim_touch(x,y,true);settle(10);
+                    for(int step_y=1;step_y<=10;step_y++){os_ui_sim_touch(x,y-step_y*12,true);settle(5);}
+                    os_ui_sim_touch(x,y-120,false);settle(50);
+                    step("a real finger drag scrolls the sector list",lv_obj_get_scroll_y(scroll)>0);
+                }
+            }
+            step("Classic result can be saved",nfc_save_as("Classic test"));settle(30);
             char path[128];snprintf(path,sizeof path,"/sdcard/nfc/%s.anfc",uids[type]);
             uint8_t header[90]={0};FILE *file=fopen(path,"rb");
             bool stored=file && fread(header,1,sizeof header,file)==sizeof header;
             long size=0;if(file){fseek(file,0,SEEK_END);size=ftell(file);fclose(file);}
             step("saved Classic geometry has the full physical payload",stored && header[4]==3 &&
                  (header[34]|((unsigned)header[35]<<8))==blocks[type] && size==90+(long)blocks[type]*16);
-            step("open saved Classic cards",click_text("Saved"));settle(50);
+            step("open saved Classic card",click_text("Classic test"));settle(50);
             step("known Classic blocks expose restoration",says("Write"));
             step("saved Classic restore opens",click_text("Write"));settle(50);
             setenv("AETHER_NFC","A1B2C3D4",1);
             step("Read leaves the pending restore",click_text("Read"));settle(100);
             step("the pending writer is cancelled before discovery",says("A1:B2:C3:D4"));
-            step("return to the saved Classic card",click_text("Saved"));settle(50);
+            step("return to the saved Classic cards",click_text("Saved"));settle(50);
+            step("select the saved Classic card",click_text("Classic test"));settle(50);
             step("Classic emulation opens",click_text("Emulate"));settle(100);
-            step("memory emulation follows the transparent TX capability",
-                 says("UID only")==!board_nfc_classic_emulation_available());
+            step("emulation status is active",os_ctrl_activity()!=NULL && says("Hold the device to a reader"));
             if(getenv("AETHER_NFC_SHOTS")){
                 char shot[512];snprintf(shot,sizeof shot,"%s/classic-%s-%s-%s-%s.bmp",getenv("AETHER_NFC_SHOTS"),types[type],
                     air?"air":board_info()->target==BOARD_TARGET_T_DISPLAY_P4_V2?"v2":"v1",getenv("AETHER_PANEL"),wide?"landscape":"portrait");
@@ -46,6 +225,14 @@ static int run_nfc_test(void)
             }
             os_app_home();settle(50);remove(path);
         }
+        setenv("AETHER_NFC_UNREAD_BLOCK","1",1);setenv("AETHER_NFC_CLASSIC","mini",1);
+        setenv("AETHER_NFC","AABBCCDD",1);os_app_open("nfc");settle(100);
+        step("read the all-keys/unread-block fixture",click_text("Read data"));
+        uint32_t until=lv_tick_get()+6000;
+        while(!says("5 / 5 sectors opened") && (int32_t)(until-lv_tick_get())>0)settle(30);
+        step("found keys do not turn an unread block into a complete read",says("Partial read")&&!says("Complete read"));
+        step("unread block is visible in memory",click_text("View memory")&&says("--"));
+        os_app_home();unsetenv("AETHER_NFC_UNREAD_BLOCK");
         printf("nfc classic: %d failures\n",s_story_fail);
         return s_story_fail?1:0;
     }
@@ -58,10 +245,10 @@ static int run_nfc_test(void)
             os_ui_set_rotation_mode(wide ? 90 : 0);
             os_app_open("nfc"); settle(100);
             step("start a Classic data read", click_text("Read data"));
-            step("dictionary progress is visible", says("Trying keys"));
+            step("dictionary progress is visible", says("Reading data"));
             os_view_pop();
             settle(250);
-            step("Back closes safely while Classic data is being read", !strcmp(os_app_current(), "launcher"));
+            step("Back stops the read and returns to the card", !strcmp(os_app_current(), "nfc") && says("Read data"));
             os_app_open("nfc"); settle(100);
             step("NFC can reopen after cancelled data read", !strcmp(os_app_current(), "nfc"));
             uint32_t ready = lv_tick_get() + 3000;
@@ -88,6 +275,12 @@ static int run_nfc_test(void)
     }
     const os_app_t *nfc = os_app_find("nfc");
     step("NFC requires the accessory only on V1/V2", nfc && nfc->needs_keyboard == !air);
+    step("the OS owns the microSD gate",nfc && nfc->needs_sd);
+    const char *sd_env=getenv("AETHER_SIM_SD");char sd_path[512];
+    snprintf(sd_path,sizeof sd_path,"%s",sd_env?sd_env:"");
+    setenv("AETHER_KEYBOARD","1",1);setenv("AETHER_SIM_SD","/nonexistent-nfc-card",1);
+    os_app_home();os_app_open("nfc");step("NFC refuses to open without microSD",!strcmp(os_app_current(),"launcher"));
+    if(sd_path[0])setenv("AETHER_SIM_SD",sd_path,1);else unsetenv("AETHER_SIM_SD");
     os_ui_set_keyboard_landscape(false);
     unsetenv("AETHER_KEYBOARD");
     os_app_home(); settle(700);
@@ -110,6 +303,7 @@ static int run_nfc_test(void)
         if (!label) continue;
         lv_area_t bounds; lv_obj_get_coords(label, &bounds);
         tap((bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2, 100);
+        settle(100);
         step("tapping the NFC label opens the app", !strcmp(os_app_current(), "nfc"));
         if (getenv("AETHER_NFC_SHOTS")) {
             char file[512];
@@ -123,6 +317,48 @@ static int run_nfc_test(void)
         setenv("AETHER_NFC", "04A22B5C318000", 1);
         os_app_home(); os_app_open("nfc"); settle(100);
         step("NTAG fixture exposes a restore action", says("Write"));
+        nfc_capture("card",wide);
+        step("save opens the optional name form",click_text("Save"));settle(30);
+        lv_obj_t *field=nfc_field(lv_screen_active());step("name input exists",field!=NULL);
+        if(field){lv_textarea_set_text(field,"Llave café");os_input_focus(field);}
+        settle(50);
+        nfc_capture("name",wide);
+        os_ui_set_rotation_mode(wide?0:90);settle(100);
+        field=nfc_field(lv_screen_active());
+        step("rotation preserves the name draft",field&&!strcmp(lv_textarea_get_text(field),"Llave café"));
+        os_ui_set_rotation_mode(wide?90:0);settle(100);
+        step("named card saves",click_text("Save"));settle(100);
+        step("library displays the custom name",says("Llave café"));
+        nfc_capture("saved",wide);
+        step("card opens by its visible name",click_text("Llave café"));settle(50);
+        if(wide){step("open selected card details",click_text("Open card"));settle(50);}
+        step("rename is reachable",click_text("Rename"));settle(30);
+        field=nfc_field(lv_screen_active());if(field)lv_textarea_set_text(field,"Taller");
+        step("rename saves",click_text("Save"));settle(50);
+        step("renamed card title is visible",says("Taller"));
+        step("rename can be cancelled",click_text("Rename"));settle(30);
+        field=nfc_field(lv_screen_active());if(field)lv_textarea_set_text(field,"Discarded");
+        step("cancel keeps the saved name",click_text("Cancel")&&says("Taller")&&!says("Discarded"));
+        nfc_capture("file",wide);
+        step("memory opens",click_text("View memory"));settle(50);nfc_capture("memory",wide);
+        step("memory returns to its card",click_text("Done"));settle(50);
+        os_app_home();os_app_open("nfc");settle(100);
+        step("library reopens",click_text("Saved"));settle(50);
+        step("name persists across app reload",click_text("Taller"));settle(50);
+        step("plain Emulate action opens",click_text("Emulate"));settle(100);
+        nfc_capture("emulate",wide);
+        os_ui_set_rotation_mode(wide?0:90);settle(100);
+        step("rotation preserves the emulated card",says("Taller")&&os_ctrl_activity()!=NULL);
+        os_ui_set_rotation_mode(wide?90:0);settle(100);
+        step("active NFC is published",os_ctrl_activity()!=NULL);
+        os_notify_open_shade();settle(50);nfc_capture("control",wide);
+        step("centre shows active NFC",says("Emitting"));
+        lv_obj_t *stop_label=find_by_text(lv_layer_top(),"Stop");
+        step("centre exposes its own Stop action",stop_label!=NULL);
+        if(stop_label){lv_area_t stop_bounds;lv_obj_get_coords(stop_label,&stop_bounds);tap((stop_bounds.x1+stop_bounds.x2)/2,(stop_bounds.y1+stop_bounds.y2)/2,50);}
+        settle(50);
+        step("stopping clears activity",os_ctrl_activity()==NULL);
+        step("return to reading",click_text("Read"));settle(100);
         setenv("AETHER_NFC_WRITE_PARTIAL", "1", 1);
         step("restore opens", click_text("Write")); settle(200);
         step("partial restore is explicit and never says Written",
@@ -137,15 +373,25 @@ static int run_nfc_test(void)
         }
         unsetenv("AETHER_NFC_WRITE_PARTIAL");
         step("return from restore", click_text("Done")); settle(50);
+        step("return to the library for deletion",click_text("Saved"));settle(50);
+        step("select the named card for deletion",click_text("Taller"));settle(50);
+        if(wide){step("open deletion details",click_text("Open card"));settle(50);}
+        step("delete requires confirmation",click_text("Delete"));settle(30);
+        step("delete dialog does not show stale operation status",!says("Partially written"));
+        nfc_capture("delete",wide);
+        step("delete can be cancelled",click_text("Cancel")&&says("Taller"));
+        step("delete card after confirmation",click_text("Delete")&&click_text("Delete"));settle(50);
+        step("deletion removes the payload and its name",access("/sdcard/nfc/04A22B5C318000.anfc",F_OK)!=0&&access("/sdcard/nfc/04A22B5C318000.anfc.name",F_OK)!=0);
+        step("read again after deletion",click_text("Read"));settle(100);
         mkdir("/sdcard/nfc", 0777);
         mkdir("/sdcard/nfc/04A22B5C318000.anfc", 0777);
-        step("save failure is reported", click_text("Save") && says("Could not save"));
+        step("save failure is reported", nfc_save_as("Test") && says("Could not save"));
         rmdir("/sdcard/nfc/04A22B5C318000.anfc");
         os_app_home();
         setenv("AETHER_NFC_CLASSIC", "1", 1);
         os_app_open("nfc"); settle(100);
         step("UID emulation opens", click_text("Emulate")); settle(100);
-        step("UID-only limitation stays visible", says("UID only"));
+        step("emulation keeps a plain label and active status", !says("UID only") && os_ctrl_activity()!=NULL);
         unsetenv("AETHER_NFC_CLASSIC"); unsetenv("AETHER_NFC");
         unsetenv("AETHER_KEYBOARD"); settle(700);
         step("removing keyboard closes only accessory NFC",

@@ -8,18 +8,23 @@ Runs the real UI on this machine, over SDL2 instead of the panel.
 
 `python3 test/host/run_nfc_ui.py --shots /tmp/aether-nfc-shots` runs `--test-nfc`
 on V1/V2 (both panels) and AIR (TFT), in portrait and landscape. It checks the
-NFC tile, real taps on its label, and keyboard removal: V1/V2 require the
-accessory, while AIR's onboard NFC remains available without it. The host uses
-reader fixtures; I2C and RF behavior still require an AIR board. Command-level
-transport checks run separately with `python3 test/host/run_nfc_transport.py`.
+OS microSD gate, real launcher-label taps, optional names, rename/cancel and
+persistence, memory, partial writes, failed saves, emulation and control-centre
+Stop. Removing the keyboard closes NFC on V1/V2; AIR uses its onboard reader.
+`--languages-only` checks the layouts and name keyboard in all six languages.
+`--cancel-only` checks Back/Home during Classic reads and reopening the app.
+`--classic-only` covers Mini/1K/4K geometry, full-size saved payloads, emulation
+and the awake result screen. `--scroll-only` checks real touch drags on a
+populated library, memory, long names and operation panels; memory pagination
+and Done must be fully visible and respond to real pointer taps. Each run uses
+isolated settings and storage.
+
 `python3 test/host/run_nfc_data.py` checks independent ANFC wire fixtures and
-restoration policy. The NFC simulator suite also checks partial-write copy,
-failed saves and the UID-only explanation. `--cancel-only` restricts this runner
-to Back/Home during Classic data reads and reopening the app; radio tiles follow the fitted
-LR2021/accessory hardware independently of the NFC gate. `--classic-only`
-checks Mini/1K/4K reads, full-size saved payloads and emulation capability on
-both orientations. `run_nfc_listener.py` and `run_nfc_signal.py` cover actual
-Classic listener frames and RMT waveform encoding with independent references.
+restoration policy. Name-sidecar vectors also run through `test/host/run.sh`.
+`run_nfc_listener.py` and `run_nfc_signal.py` cover Classic listener frames and
+RMT waveforms with independent references. Command-level transport checks run
+with `python3 test/host/run_nfc_transport.py`. Reader fixtures prove neither RF
+behaviour nor the AIR's I2C hardware path; those need real tags and readers.
 
 `--smoke` is the regression net. It runs the whole sweep **twice, portrait and
 landscape**: opens every app, scrolls each one hard, walks into every subsection

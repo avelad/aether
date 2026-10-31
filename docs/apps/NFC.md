@@ -197,7 +197,7 @@ does — holding the emulated data itself:
 - **Classic memory mode** — `Nfc → iso14443_3a → mf_classic`. The vendored
   listener handles authentication, nested authentication, encrypted reads,
   writes and value operations. The complete physical dump and both known keys
-  per sector are required; incomplete dumps use UID mode with an explanation.
+  per sector are required; incomplete dumps use UID mode.
   The memory is private to the emulation session; reader writes affect that RAM
   session and are not published to the saved file. V1/V2 have the SPI MOSI route
   for custom-parity TX; AIR remains UID-only until a transparent TX route is
@@ -206,7 +206,7 @@ does — holding the emulated data itself:
   NTAG213/215/216 dump with its captured GET_VERSION selects the exact listener
   type. All 45/135/231 pages are read, including an anchored final four-page
   READ that does not wrap across the end of memory. Partial or unidentified
-  dumps use UID mode, with an explicit on-screen explanation. Original
+  dumps use UID mode. Original
   Ultralight, Ultralight-C and other Type-2 variants use UID mode.
 
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
@@ -267,18 +267,18 @@ emulation, not restoration or NTAG memory emulation.
 Saving checks writes, flush, sync and close before publication. FAT cannot
 rename over an existing file, so replacement keeps the prior file as `.bak`
 between the two renames. Loading, including the Saved list, recovers a backup
-when publication is interrupted. Only a successful save changes the button to
-Saved; failures are displayed in place.
+when publication is interrupted. A successful save opens the card library;
+failures keep the name form open with an error.
 
 `python3 test/host/run_nfc_data.py` exercises independently encoded ANFC
 fixtures, CRC failures, geometry checks and the Classic restore policy under
 address/undefined-behavior sanitizers. The simulator NFC suite checks partial
-restore, failed save and UID-only copy in both orientations. These checks do
+restore, failed save and plain Emulate labels in both orientations. These checks do
 not establish RF behavior or write timing on a physical tag.
 
-Leaving NFC cancels its read, restore and emulation UI timers before the shell
-releases their widgets. The Classic data-read progress timer has the same
-lifetime as its screen. A pending stop is not reported as an active read; the
+One app timer polls discovery every 50 ms and operation progress at most every
+150 ms. Leaving NFC cancels its hardware operation and deletes the timer before
+the shell releases the widgets. A pending stop is not reported as an active read; the
 read screen retries discovery after the worker releases the chip, without
 blocking LVGL. Returning from Stop also resumes discovery while the last card
 remains displayed; operation screens never restart RFAL behind the active worker. Switching from
@@ -297,7 +297,43 @@ with the PICC Manchester diagram and checks accumulated timing and bounds.
 
 `python3 test/host/run_nfc_ui.py --classic-only --shots /tmp/aether-classic-shots`
 reads and saves all three capacities, checks physical payload sizes, restores
-actions and memory/UID emulation copy in both orientations on V1/V2/AIR panels.
+actions, the plain Emulate label, partial-read validity and sector-list touch
+scrolling in both orientations on V1/V2/AIR panels.
 Host checks establish protocol logic, saved-data mapping and waveform encoding;
 RMT pin routing, on-air timing, receiving-reader compatibility and real
 Mini/4K reads/writes require hardware validation.
+
+## Card library and interaction
+
+NFC requires a mounted microSD through the shell's `needs_sd` gate, in addition
+to the V1/V2 keyboard accessory gate. The app has Read and Saved tabs. Portrait
+stacks the card and its actions; landscape gives each its own column. Saved
+shows the library beside the selected card in landscape and opens a card's
+full detail in portrait. Buttons use 96 px touch targets, with 88 px navigation
+controls in landscape, 26 px body text and 20 px metadata.
+Lists and overflowing card or action columns accept vertical touch drags.
+The memory view keeps Previous, Next and Done outside the card-summary scroll
+viewport so they remain fully visible in landscape. Long names scroll inside
+the text field and use ellipses in the fixed-height library rows.
+
+A card can have an optional, editable display name of up to 32 characters.
+The name is UTF-8 in `<uid>.anfc.name`, next to the validated ANFC file. The
+file identity remains the separator-free hexadecimal UID; human names never
+become FAT paths. Missing or empty names display the card type and UID.
+Name changes use a temporary file and a recoverable backup, and leave the
+card payload unchanged. Deleting a card removes its name and backup too.
+
+Read data retains Classic block-validity and key masks for Mini, 1K and 4K.
+The result identifies partial reads; the paginated memory view marks unread
+Classic bytes with `--`. Write and Emulate operate on the selected read or saved
+card, using the board's validated restoration and emulation capabilities.
+Every emulation action is labelled Emulate. Cancel, Back, tab changes and
+leaving the app release the current hardware operation. Read, write and
+emulation hold the screen awake while active.
+
+The app publishes its current hardware activity to `os_ctrl`. The shell shows
+its NFC icon only while the reader or an operation is active. The control
+centre displays the activity text and can stop reading or emulation; writes
+are cancelled from their own screen. No foreground NFC operation survives
+leaving the app. Rotation rebuilds the composition from the current state,
+preserving the card, memory page and operation rather than restarting it.

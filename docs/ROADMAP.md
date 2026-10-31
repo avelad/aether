@@ -463,6 +463,7 @@ keyboard gate (Phase 8).
 | Item | State | Notes |
 |---|---|---|
 | Read NFC-A/B/F/V, ST25TB; store `.anfc` | ✅ | Real cards, including transport cards; 1 ms RFAL worker task |
+| Adaptive UI and named card library | 🟢 | 32-character display names, rename/delete, partial-read memory view, OS microSD gate and foreground NFC activity; simulator checks on V1/V2/AIR, both panels, orientations and six languages |
 | NTAG213/215/216 full-memory read | 🟢 | Exact GET_VERSION and 45/135/231-page dumps; hardware tag regression owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
 | MIFARE Classic write (data-block restore) | 🟢 | Mini/1K/4K; known keys and 256-block read-validity map; read-back verification and partial results have host coverage; hardware regression owed |

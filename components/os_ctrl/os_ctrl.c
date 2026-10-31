@@ -287,6 +287,7 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(box, false);
 
+    os_ctrl_build_activity(box);
     lv_obj_t *g = make_grid(box);
 
     refresh_ringer(make_tile(g, ringer_cb));

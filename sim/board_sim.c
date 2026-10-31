@@ -716,6 +716,8 @@ uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb
     if (valid_blocks) {
         memset(valid_blocks,0,32);
         for (unsigned b=0;b<blocks;b++) if ((open >> nfc_classic_sector(b)) & 1) nfc_classic_mark(valid_blocks,b);
+        /* Independent UI fixture: known keys can accompany an unread block. */
+        if(getenv("AETHER_NFC_UNREAD_BLOCK"))valid_blocks[0]&=~UINT64_C(2);
     }
     if (dump) for (size_t i=0;i<cap && i<blocks*16;i++) dump[i]=(uint8_t)i;
     if (fa) *fa=open;

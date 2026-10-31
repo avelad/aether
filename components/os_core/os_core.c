@@ -49,6 +49,7 @@ static lv_obj_t *s_batt;
 static lv_obj_t *s_batt_icon;
 static lv_obj_t *s_mesh_icon;
 static lv_obj_t *s_adsb_icon;
+static lv_obj_t *s_activity_icon;
 #ifndef AETHER_SIM
 #include "sdkconfig.h"
 #endif
@@ -853,6 +854,9 @@ static void status_tick(lv_timer_t *t)
     /* The 1090 MHz receiver: it holds the LoRa chip, so while this shows the
      * mesh icon beside it is a radio that is switched on and lent out. */
     icon_show(s_adsb_icon, svc_adsb_running());
+    const os_ctrl_activity_t *activity = os_ctrl_activity();
+    if (activity && s_activity_icon) set_text_if_changed(s_activity_icon, activity->icon);
+    icon_show(s_activity_icon, activity != NULL);
 #ifdef OS_CORE_ANT_SELECTOR
     /* EXT FOR AS LONG AS THE SWITCH IS ON THE SOCKET, whatever is running:
      * the next thing to transmit on that radio -- Meshtastic, Sub-GHz, the
@@ -1066,6 +1070,7 @@ void os_core_start(void)
     lv_obj_set_hidden(s_mesh_icon, true);
 
     s_adsb_icon = status_icon(right, AETHER_SYM_ADSB, 0x3fc1b0);
+    s_activity_icon = status_icon(right, AETHER_SYM_NFC, 0x62d7ac);
 
 #ifdef OS_CORE_ANT_SELECTOR
     s_ant_ext = lv_label_create(right);

@@ -689,14 +689,16 @@ ported stack.
   Memory dumps cover Type-2, NFC-V and ST25TB; NFC-B/F and T4T provide identity.
 - **MIFARE Classic Mini / 1K / 4K**: "Read data" opens sectors with Flipper's dictionary (and a
   `keys.txt` on the card first).
-- **Save** to the card (`.anfc`), and act from a read or a saved card:
+- **Save** to the card (`.anfc`) with an optional custom name; rename and delete
+  cards from the library, and act from a read or a saved card:
 - **Write** verified data back: Classic Mini/1K/4K blocks marked as read (never trailers
   or block 0), identified NTAG213/215/216 user pages, and matching NFC-V tags
   with four-byte blocks. Each write is read back; partial results are explicit.
 - **Emulate** an NFC-A UID, or memory from a complete identified NTAG213/215/216
   dump. Classic Mini/1K/4K memory emulation on V1/V2 requires all blocks and
-  both keys of each sector; incomplete dumps and AIR explicitly show UID-only
-  emulation. Reader writes affect the emulation session in RAM.
+  both keys of each sector; incomplete dumps and AIR use UID emulation.
+  Every emulation action uses the plain Emulate label. Reader writes affect
+  the emulation session in RAM.
 - **Save** validates metadata and CRC; failed saves are reported. Version-1
   files remain readable with restoration and memory emulation unavailable.
 
@@ -706,7 +708,8 @@ ported stack.
   (nested, darkside, hardnested), read DESFire
   contents, or clone "magic" cards.
 
-**Needs** the keyboard accessory on V1/V2 (`needs_keyboard`, hidden without it).
+**Needs** a mounted microSD (`needs_sd`) and the keyboard accessory on V1/V2
+(`needs_keyboard`, hidden without it).
 AIR uses its onboard I2C reader without the keyboard gate; hardware checks are
 still owed.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios),
