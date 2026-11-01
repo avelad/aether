@@ -122,6 +122,12 @@ static MfUltralightData* emu_build_ultralight(const flipper_emu_request_t* req) 
     data->pages_total = (uint16_t)pages;
     data->type = emu_ultralight_type(req->version);
     memcpy(&data->version, req->version, 8);
+    memcpy(data->signature.data, req->signature, sizeof req->signature);
+    for(unsigned i = 0; i < 3; i++) {
+        data->counter[i].counter = req->counters[i];
+        data->tearing_flag[i].data = req->tearing[i];
+    }
+    data->auth_attempts = req->auth_attempts;
 
     return data;
 }

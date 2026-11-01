@@ -11,7 +11,9 @@
 set(FLIPPER_NFC "${CMAKE_CURRENT_LIST_DIR}/../../libraries/flipper-nfc/lib")
 
 # Vendored upstream sources compiled as-is (see the -w block below).
+include(${CMAKE_CURRENT_LIST_DIR}/file_sources.cmake)
 set(FLIPPER_NFC_VENDORED_SRCS
+    ${FLIPPER_NFC_MODEL_SRCS}
     # driver
     "${FLIPPER_NFC}/drivers/st25r3916.c"
     "${FLIPPER_NFC}/drivers/st25r3916_reg.c"
@@ -20,10 +22,8 @@ set(FLIPPER_NFC_VENDORED_SRCS
     "${FLIPPER_NFC}/nfc/nfc_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/nfc_protocol.c"
     # protocols: ISO14443-3A + MIFARE Classic
-    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a.c"
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_poller_i.c"
-    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_listener.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_i.c"
@@ -34,25 +34,32 @@ set(FLIPPER_NFC_VENDORED_SRCS
     # flipper_nfc_emu.c builds the listener chain by hand. See that file.
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_listener.c"
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_listener_i.c"
-    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_listener.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_listener_i.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller_i.c"
+    "${FLIPPER_NFC}/nfc/helpers/iso14443_4_layer.c"
     # helpers + toolbox
     "${FLIPPER_NFC}/nfc/helpers/crypto1.c"
     "${FLIPPER_NFC}/nfc/helpers/iso14443_crc.c"
     "${FLIPPER_NFC}/nfc/helpers/nfc_util.c"
-    "${FLIPPER_NFC}/toolbox/bit_buffer.c"
-    "${FLIPPER_NFC}/toolbox/simple_array.c"
-    "${FLIPPER_NFC}/bit_lib/bit_lib.c"
 )
 
 idf_component_register(
-    SRCS "flipper_hal_spi.cpp"
+    SRCS "flipper_nfc_file.c"
+         "flipper_nfc_type4.c"
+         "flipper_nfc_type4_data.c"
+         "flipper_nfc_isodep.c"
+         "flipper_hal_spi.cpp"
          "flipper_furi_stubs.c"
          "flipper_nfc_poller_defs.c"
          "flipper_nfc_mfc.c"
          "flipper_mfc_restore.c"
          "flipper_mfc_seed.c"
+         "flipper_keys_dict.c"
+         "flipper_mfc_recovery.c"
+         "flipper_mfc_prng.c"
+         "flipper_nested_solver.c"
          "flipper_nfc_emu.c"
          "flipper_nfc_signal.c"
          "flipper_nfc_signal.cpp"
@@ -123,8 +130,18 @@ set_source_files_properties(
 # Flipper allocations are zeroed. Classic's data maps, poller mode/context and
 # listener protocol state rely on that contract, including recycled heap memory.
 set_source_files_properties(
-    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic.c"
+    ${FLIPPER_NFC_MODEL_SRCS}
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller_i.c"
+    "${FLIPPER_NFC}/nfc/helpers/iso14443_4_layer.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_listener.c"
-    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h"
+    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h;-include;${CMAKE_CURRENT_LIST_DIR}/../flipper_core/shim/furi.h;-include;stdio.h"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+
+# Calibration scans increasing PRNG distances. Preserve the polynomial with a
+# bounded jump-ahead/sequential cache, avoiding quadratic recomputation.
+set_source_files_properties("${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
+    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h;-Dcrypto1_prng_successor=flipper_mfc_prng_successor"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+set_source_files_properties("flipper_nested_solver.c" PROPERTIES COMPILE_OPTIONS "-O3")

@@ -224,3 +224,21 @@ void furi_string_replace_at(FuriString* s, size_t pos, size_t length, const char
     memcpy(s->buf + pos, replace, add);
     s->len = s->len - length + add;
 }
+
+size_t furi_string_search_str(const FuriString *s, const char *needle) {
+    const char *p=strstr(s->buf,needle);
+    return p?(size_t)(p-s->buf):FURI_STRING_FAILURE;
+}
+void furi_string_mid(FuriString *s,size_t start,size_t length) {
+    if(start>s->len)start=s->len;
+    if(length>s->len-start)length=s->len-start;
+    memmove(s->buf,s->buf+start,length);s->buf[length]=0;s->len=length;
+}
+void furi_string_replace_all(FuriString *s,const char *needle,const char *replacement) {
+    size_t from=0,n=strlen(needle),r=strlen(replacement);
+    if(!n)return;
+    while(from<=s->len) {
+        const char *p=strstr(s->buf+from,needle);if(!p)break;
+        size_t at=(size_t)(p-s->buf);furi_string_replace_at(s,at,n,replacement);from=at+r;
+    }
+}

@@ -1,66 +1,76 @@
 #!/usr/bin/env python3
-"""Independent ANFC wire fixtures and NTAG/Classic policy vectors, under ASan/UBSan."""
+"""Independent native Flipper NFC fixtures and restore-policy vectors."""
 from pathlib import Path
-import os
-import struct
-import subprocess
-import tempfile
-import zlib
-ROOT = Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory(prefix='aether-nfc-data-') as folder:
-    work = Path(folder)
-    binary = work / 'test'
-    subprocess.run([os.environ.get('CC','cc'), '-std=gnu11','-Wall','-Wextra','-Werror',
-                    '-fsanitize=address,undefined','-I'+str(ROOT/'sim/shims'),
-                    '-I'+str(ROOT/'components/board/include'),
-                    '-I'+str(ROOT/'components/app_nfc'),
-                    '-I'+str(ROOT/'components/flipper_nfc/include'),
-                    str(ROOT/'test/host/test_nfc_data.c'),
-                    str(ROOT/'components/app_nfc/nfc_file.c'),
-                    str(ROOT/'components/flipper_nfc/flipper_mfc_restore.c'),
-                    '-o',str(binary)],check=True)
-    payload = bytes(range(256))*3 + bytes(range(156))
-    header = struct.pack('<4sBBBB10sHBBI',b'ANFC',2,1,1,7,bytes.fromhex('04a22b5c318000000000'),0x44,0,0,len(payload))
-    metadata = bytes.fromhex('0004040201001303') + struct.pack('<HBBQHH',231,4,0,0,0,0)
-    prefix = header+metadata
-    wire = prefix+struct.pack('<I',zlib.crc32(prefix+payload))+payload
-    v1=bytearray(header+payload);v1[4]=1
-    fixtures = [('ntag216',wire,True),('v1',v1,True)]
-    for offset,value in [(4,9),(5,255),(6,255),(7,255),(7,3),(22,255),(37,1),(60,255)]:
-        bad=bytearray(wire);bad[offset]=value
-        fixtures.append((f'bad-{offset}-{value}',bad,False))
-    for size in [0,25,26,53,len(wire)-1]: fixtures.append((f'truncated-{size}',wire[:size],False))
-    fixtures.append(('extra',wire+b'x',False))
-    # Valid CRC does not make an invalid identity or impossible geometry valid.
-    for offset,value in [(7,255),(36,0),(35,255)]:
-        bad=bytearray(wire);bad[offset]=value
-        bad[50:54]=struct.pack('<I',zlib.crc32(bad[:50]+bad[54:]))
-        fixtures.append((f'resigned-{offset}',bad,False))
-    for sectors,blocks in [(5,20),(16,64),(40,256)]:
-        body=bytes(range(256))*(blocks//16)+bytes(range((blocks%16)*16))
-        h=bytearray(header);h[4]=3;h[6]=2;h[20]=9 if sectors==5 else 8 if sectors==16 else 0x18
-        h[22:26]=struct.pack('<I',len(body))
-        meta=bytes(8)+struct.pack('<HBB',blocks,16,0)+((1<<blocks)-1).to_bytes(32,'little')
-        meta+=struct.pack('<QQ',(1<<sectors)-1,(1<<sectors)-1)
-        prefix3=h+meta
-        full=prefix3+struct.pack('<I',zlib.crc32(prefix3+body))+body
-        fixtures.append((f'classic-{sectors}',full,True))
-        bad=bytearray(full);bad[70:78]=struct.pack('<Q',1<<sectors)
-        bad[86:90]=struct.pack('<I',zlib.crc32(bad[:86]+bad[90:]))
-        fixtures.append((f'classic-invalid-keys-{sectors}',bad,False))
+import subprocess,tempfile
+import sys
+sys.dont_write_bytecode=True
+from nfc_build import build
+ROOT=Path(__file__).resolve().parents[2]
+HEADER="Filetype: Flipper NFC device\nVersion: 4\n"
+ISO="UID: 04 A2 2B 5C 31 80 00\nATQA: 00 44\nSAK: 00\n"
+with tempfile.TemporaryDirectory(prefix='aether-nfc-files-') as d:
+    work=Path(d)
+    binary=build(work,['test/host/test_nfc_data.c'],['components/app_nfc/nfc_file.c','components/flipper_nfc/flipper_mfc_restore.c'])
+    payload=bytes(range(256))*3+bytes(range(156))
+    ntag=HEADER+'Device type: NTAG216\n'+ISO+'Data format version: 2\nNTAG/Ultralight type: NTAG216\n'
+    ntag+='Signature: '+bytes(range(32)).hex(' ').upper()+'\nMifare version: 00 04 04 02 01 00 13 03\n'
+    for i in range(3):ntag+=f'Counter {i}: {12+22*i}\nTearing {i}: BD\n'
+    ntag+='Pages total: 231\nPages read: 231\n'
+    for p in range(231):ntag+=f'Page {p}: '+payload[p*4:p*4+4].hex(' ').upper()+'\n'
+    ntag+='Failed authentication attempts: 0\n'
+    # Unified Flipper device type is the protocol, the model is a separate field.
+    ntag=ntag.replace('Device type: NTAG216','Device type: NTAG/Ultralight')
+    fixtures=[('ntag216',ntag,True),('uid',HEADER+'Device type: ISO14443-3A\n'+ISO,True)]
+    for sectors,blocks,kind in [(5,20,'MINI'),(16,64,'1K'),(40,256,'4K')]:
+        text=HEADER+'Device type: Mifare Classic\n'+ISO.replace('SAK: 00','SAK: 08')
+        text+=f'Mifare Classic type: {kind}\nData format version: 2\n'
+        for b in range(blocks):text+=f'Block {b}: '+bytes(range(16)).hex(' ').upper()+'\n'
+        fixtures.append((f'classic-{sectors}',text,True))
+        fixtures.append((f'classic-truncated-{sectors}',text.rsplit('Block ',1)[0],False))
+    fixtures += [('classic-short-block',text.replace('Block 0: 00 01','Block 0: 00'),False),
+        ('classic-invalid-token',text.replace('Block 0: 00','Block 0: GG'),False),
+        ('classic-duplicate-block',text+'Block 0: '+bytes(range(16)).hex(' ').upper()+'\n',False),
+        ('classic-wrong-spacing',text.replace('Block 0: 00 01','Block 0: 00\t01'),False)]
+    partial=HEADER+'Device type: Mifare Classic\n'+ISO.replace('SAK: 00','SAK: 08')+'Mifare Classic type: 1K\nData format version: 2\n'
+    for b in range(64):
+        value=bytes(range(16)).hex(' ').upper() if b in (0,1) else 'FF FF FF FF FF FF FF 07 80 69 ?? ?? ?? ?? ?? ??' if b==3 else ' '.join(['??']*16)
+        partial+=f'Block {b}: {value}\n'
+    fixtures.append(('partial-classic',partial,True))
+    vicinity=HEADER+'Device type: ISO15693-3\nUID: E0 04 01 02 03 04 05 06\nLock DSFID: false\nLock AFI: false\n'
+    fixtures += [('complete-v',vicinity+'Block Count: 2\nBlock Size: 04\nData Content: 01 02 03 04 05 06 07 08\n',True),('partial-v',vicinity+'Aether block count: 4\nAether block size: 4\nAether raw memory: 01 02 03 04 05 06 07 08\n',True),
+        ('unknown-v',vicinity+'Aether block count: 0\nAether block size: 0\nAether raw memory: 01 02 03 04 05 06 07 08\n',True),
+        ('oversized-v-raw',vicinity+'Aether block count: 0\nAether block size: 0\nAether raw memory: '+'01 '*8193+'\n',False),
+        ('invalid-v',vicinity+'Aether block count: 4\nAether block size: 4\nAether raw memory: 01 02 03\n',False)]
+    b=HEADER+'Device type: ISO14443-3B\nUID: 01 02 03 04\nApplication data: 01 02 03 04\nProtocol info: 50 81 00\n'
+    f=HEADER+'Device type: FeliCa\nUID: 01 02 03 04 05 06 07 08\nData format version: 2\nManufacture id: 01 02 03 04 05 06 07 08\nManufacture parameter: 00 01 02 03 04 05 06 07\nSystem found: 0\n'
+    st=HEADER+'Device type: ST25TB\nUID: D0 02 30 04 05 06 07 08\nST25TB Type: 512AT\n'
+    for block in range(16):st+=f'Block {block}: 01 02 03 04\n'
+    st+='System OTP Block: 00 00 00 00\n'
+    fixtures += [('iso3b',b,True),('felica-identity',f,True),('st25tb',st,True),
+        ('bad-felica-count',f+'Public blocks read: 4294967295\n',False),
+        ('bad-felica-block',f+'Block 0000: | Service code 000B | Block index 00 | Data: '+'01'*24+' |\n',False)]
+    fixtures += [('anfc' ,b'ANFC'+bytes(120),False),('bad-version',ntag.replace('Version: 4','Version: 99'),False),
+        ('bad-uid',ntag.replace('UID: 04 A2 2B 5C 31 80 00','UID: 01 02 03'),False),
+        ('bad-pages',ntag.replace('Pages total: 231','Pages total: 99999999'),False),
+        ('truncated',ntag[:50],False),('bad-byte',ntag.replace('Page 0: 00','Page 0: XX'),False)]
+    desfire=(ROOT/'test/host/fixtures/desfire-public.nfc').read_text()
+    ndef=(ROOT/'test/host/fixtures/type4-ndef.nfc').read_text()
+    fixtures += [('desfire-public',desfire,True),('type4-ndef',ndef,True),
+        ('bad-ndef-length',ndef.replace('NDEF length: 9','NDEF length: 999999'),False),
+        ('bad-ndef-size',ndef.replace('NDEF length: 9','NDEF length: 8'),False),
+        ('bad-desfire-rights',desfire.replace('Access Rights: EE EE','Access Rights: '+'00 '*29),False),
+        ('bad-desfire-empty-files',desfire.replace('File IDs: 01 02','File IDs:'),False)]
     for name,content,valid in fixtures:
-        path=work/name;path.write_bytes(content)
-        out=work/'saved'
+        path=work/(name+'.nfc');path.write_bytes(content.encode() if isinstance(content,str) else content)
+        out=work/'saved.nfc'
         subprocess.run([str(binary),str(path),str(int(valid)),str(out)],check=True,stdout=subprocess.DEVNULL)
         if valid:
-            saved=out.read_bytes()
-            assert saved[:4]==b'ANFC' and saved[4]==3
-            assert struct.unpack_from('<I',saved,86)[0]==zlib.crc32(saved[:86]+saved[90:])
-            assert saved[90:]==content[{1:26,2:54,3:90}[content[4]]:]
-            if name=='ntag216': assert saved[26:38]==wire[26:38]
-            # Repeated replacement and recovery after interrupted FAT publication.
-            assert not (work/'saved.bak').exists()
-            out.rename(work/'saved.bak')
-            subprocess.run([str(binary),str(out),'1',str(work/'recovered')],check=True,stdout=subprocess.DEVNULL)
-            assert out.read_bytes()==saved and not (work/'saved.bak').exists()
-    print(f'NFC data: {len(fixtures)} independent file vectors; NTAG and Mini/1K/4K restore/error cases passed')
+            saved=out.read_text();assert saved.startswith(HEADER)
+            if name=='ntag216':
+                assert 'Page 230: 98 99 9A 9B' in saved and 'Counter 1: 34' in saved
+                assert 'Signature: '+bytes(range(32)).hex(' ').upper() in saved and 'Tearing 2: BD' in saved
+            assert not (work/'saved.nfc.bak').exists()
+            out.rename(work/'saved.nfc.bak')
+            subprocess.run([str(binary),str(out),'1',str(work/'recovered.nfc')],check=True,stdout=subprocess.DEVNULL)
+            assert out.read_text()==saved
+    print(f'NFC files: {len(fixtures)} independent Flipper NFC fixtures and restore-policy vectors passed')

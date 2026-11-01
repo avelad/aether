@@ -15,6 +15,8 @@ parser.add_argument('--cancel-only', action='store_true')
 parser.add_argument('--classic-only', action='store_true')
 parser.add_argument('--languages-only', action='store_true')
 parser.add_argument('--scroll-only', action='store_true')
+parser.add_argument('--advanced-only', action='store_true')
+parser.add_argument('--advanced-languages', action='store_true')
 args = parser.parse_args()
 sim = args.sim.resolve()
 for board in ('v1', 'v2', 'air'):
@@ -30,6 +32,9 @@ for board in ('v1', 'v2', 'air'):
                        AETHER_SIM_SD=str(work / 'sdcard'),
                        AETHER_SIM_STORE=str(work / 'store'),
                        AETHER_SCAN_FEED='/nonexistent-nfc-test')
+            for key in ['AETHER_NFC_CLASSIC','AETHER_NFC_COMPLETE','AETHER_NFC_TYPE4_FILE','AETHER_NFC_RECOVERY_EXTERNAL','AETHER_NFC_ADVANCED','AETHER_NFC_ADVANCED_LANGUAGES']:
+                env.pop(key,None)
+            env['AETHER_NFC_FIXTURES']=str(ROOT/'test/host/fixtures')
             env.pop('AETHER_KEYBOARD', None)
             env.pop('AETHER_NFC_SHOTS', None)
             if args.shots:
@@ -38,7 +43,9 @@ for board in ('v1', 'v2', 'air'):
                 env['AETHER_NFC_SHOTS'] = str(shots)
             env.pop('AETHER_NFC_CANCEL_ONLY', None)
             runs = [('cancel', dict(env, AETHER_NFC_CANCEL_ONLY='1'))]
-            if args.scroll_only:
+            if args.advanced_only or args.advanced_languages:
+                runs=[('advanced',dict(env,AETHER_NFC_ADVANCED='1',AETHER_NFC_ADVANCED_LANGUAGES='1' if args.advanced_languages else ''))]
+            elif args.scroll_only:
                 runs = [('scroll',dict(env,AETHER_NFC_SCROLL='1'))]
             elif args.languages_only:
                 runs = [('languages',dict(env,AETHER_NFC_LANGUAGES='1'))]
@@ -49,7 +56,7 @@ for board in ('v1', 'v2', 'air'):
             for case, run_env in runs:
                 result = subprocess.run([str(sim), '--test-nfc'], cwd=work, env=run_env,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True, timeout=120 if args.classic_only else 90)
+                                        text=True, timeout=900 if args.advanced_languages else 150 if args.advanced_only else 120 if args.classic_only else 90)
                 print(f'{board}/{panel}/{case}:\n{result.stdout}', flush=True)
                 if result.returncode:
                     raise SystemExit(result.returncode)

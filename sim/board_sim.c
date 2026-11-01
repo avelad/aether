@@ -34,6 +34,7 @@
 
 #include "board.h"
 #include "board_sim.h"
+#include "nfc_file.h"
 #include "esp_system.h"   /* esp_restart, for board_restart */
 
 static atomic_bool s_front_led_on;
@@ -679,18 +680,27 @@ bool board_keyboard_present(void)  { return kbd_here(); }
  * two closed sectors -- so the Crypto1 UI can be photographed. The real cipher
  * and its transport live on the board; see components/crypto1 and board_nfc.cpp. */
 static int  s_mfc_step;
-static bool s_mfc_run;
+static bool s_mfc_run,s_mfc_recovery;
+static unsigned s_type4_ticks;
+static bool s_type4_running;
 static bool s_nfc_operation;
 static uint32_t s_nfc_stopping_until;
 static uint8_t s_mfc_sectors = 16;
 bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
 {
     (void)keys; (void)nkeys;
-    s_mfc_step = 0;
+    if(s_nfc_operation || s_mfc_run || s_nfc_stopping_until>lv_tick_get())return false;
+    s_mfc_step = 0;s_mfc_recovery=false;
     const char *type = getenv("AETHER_NFC_CLASSIC");
     s_mfc_sectors = type && !strcmp(type,"mini") ? 5 : type && !strcmp(type,"4k") ? 40 : 16;
     s_mfc_run = true;
     return true;
+}
+bool board_nfc_mfc_recover_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t len,
+                                 const uint8_t *keys,uint16_t nkeys) {
+    (void)dump;(void)len;if(!tag)return false;
+    bool ok=board_nfc_mfc_start(keys,nkeys);s_mfc_recovery=ok;
+    unsigned sectors=nfc_classic_sectors(tag->blocks);if(sectors)s_mfc_sectors=sectors;return ok;
 }
 board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
 {
@@ -699,12 +709,18 @@ board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
     p.key_count = 20;
     if (!s_mfc_run) { p.state = BOARD_NFC_MFC_IDLE; return p; }
     const int st = s_mfc_step++;
+    if(s_mfc_recovery) {
+        p.phase=st<4?1:st<8?2:st<s_mfc_sectors+2?3:4;
+        p.nonces=8;p.recovered=p.phase==4?2:0;
+        p.external_required=getenv("AETHER_NFC_RECOVERY_EXTERNAL")!=NULL;
+    }
     if (st < 2)       { p.state = BOARD_NFC_MFC_WAIT; }
     else if (st < s_mfc_sectors + 2) { p.state = BOARD_NFC_MFC_RUNNING;
                         p.cur_sector = (uint8_t)(st - 2);
                         p.opened = (uint8_t)(st - 2);
                         p.key_index = (uint16_t)((st * 3) % 20); }
-    else              { p.state = BOARD_NFC_MFC_DONE; p.cur_sector = s_mfc_sectors - 1; p.opened = getenv("AETHER_NFC_COMPLETE") ? s_mfc_sectors : s_mfc_sectors - 2; }
+    else              { p.state = BOARD_NFC_MFC_DONE; p.cur_sector = s_mfc_sectors - 1; p.opened = (getenv("AETHER_NFC_COMPLETE") || (s_mfc_recovery && !getenv("AETHER_NFC_RECOVERY_EXTERNAL"))) ? s_mfc_sectors : s_mfc_sectors - 2; }
+    if(s_mfc_recovery && p.phase==2)p.key_index=(st-4)*25;
     return p;
 }
 uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb,
@@ -712,7 +728,8 @@ uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb
 {
     const unsigned blocks = nfc_classic_blocks(s_mfc_sectors);
     uint64_t open = (UINT64_C(1) << s_mfc_sectors) - 1;
-    if (!getenv("AETHER_NFC_COMPLETE")) open &= ~(UINT64_C(1)<<1) & ~(UINT64_C(1)<<3);
+    bool complete=getenv("AETHER_NFC_COMPLETE") || (s_mfc_recovery && !getenv("AETHER_NFC_RECOVERY_EXTERNAL"));
+    if (!complete) open &= ~(UINT64_C(1)<<1) & ~(UINT64_C(1)<<3);
     if (valid_blocks) {
         memset(valid_blocks,0,32);
         for (unsigned b=0;b<blocks;b++) if ((open >> nfc_classic_sector(b)) & 1) nfc_classic_mark(valid_blocks,b);
@@ -720,14 +737,15 @@ uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb
         if(getenv("AETHER_NFC_UNREAD_BLOCK"))valid_blocks[0]&=~UINT64_C(2);
     }
     if (dump) for (size_t i=0;i<cap && i<blocks*16;i++) dump[i]=(uint8_t)i;
+    uint64_t found_b=complete ? open : s_mfc_recovery ? (UINT64_C(1)|UINT64_C(4)) : 0;
     if (fa) *fa=open;
-    if (fb) *fb=getenv("AETHER_NFC_COMPLETE") ? open : 0;
+    if (fb) *fb=found_b;
     if (ka) memset(ka,255,s_mfc_sectors*6);
-    if (kb) memset(kb,getenv("AETHER_NFC_COMPLETE") ? 255 : 0,s_mfc_sectors*6);
+    if (kb) memset(kb,complete ? 255 : 0,s_mfc_sectors*6);
     if (tag) {
         /* Preserve the UID already reported by the host discovery fixture. */
         tag->blocks=blocks; tag->block_size=16;
-        tag->key_a_mask=open; tag->key_b_mask=getenv("AETHER_NFC_COMPLETE") ? open : 0;
+        tag->key_a_mask=open; tag->key_b_mask=found_b;
     }
     s_mfc_run=false;
     return s_mfc_sectors;
@@ -850,7 +868,9 @@ bool board_nfc_poll(board_nfc_tag_t *out)
     out->kind = BOARD_NFC_A;
     /* AETHER_NFC_CLASSIC presents a MIFARE Classic (SAK 0x08) instead of an
      * NTAG, so the "Leer datos" dictionary flow can be photographed. */
-    if (getenv("AETHER_NFC_CLASSIC")) {
+    if(getenv("AETHER_NFC_TYPE4_FILE")) {
+        out->type=BOARD_NFC_T_TYPE4;out->atqa=0x44;out->sak=0x20;
+    } else if (getenv("AETHER_NFC_CLASSIC")) {
         out->type = BOARD_NFC_T_CLASSIC;
         out->atqa = 0x0004;
         const char *type = getenv("AETHER_NFC_CLASSIC");
@@ -871,15 +891,30 @@ bool board_nfc_poll(board_nfc_tag_t *out)
 
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 {
-    if (!buf || cap == 0 || getenv("AETHER_NFC_CLASSIC")) return 0;
+    if (!buf || cap == 0 || getenv("AETHER_NFC_CLASSIC") || getenv("AETHER_NFC_TYPE4_FILE")) return 0;
     const size_t n = cap < 180 ? cap : 180;
     for (size_t i = 0; i < n; i++) buf[i] = (uint8_t)(0x40 + i);
     return n;
 }
 
+bool board_nfc_type4_start(void) {
+    if(s_nfc_operation || s_mfc_run || (int32_t)(s_nfc_stopping_until-lv_tick_get())>0)return false;
+    s_type4_ticks=0;s_type4_running=s_nfc_operation=true;return true;
+}
+board_nfc_data_state_t board_nfc_type4_status(unsigned *percent) {
+    if(!s_type4_running){if(percent)*percent=0;return BOARD_NFC_DATA_IDLE;}
+    if(percent)*percent=s_type4_ticks<4?s_type4_ticks*25:100;
+    return s_type4_ticks++<4?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_DONE;
+}
+bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size) {
+    const char *path=getenv("AETHER_NFC_TYPE4_FILE");
+    bool ok=path && nfc_file_load(path,tag,document,cap,size);
+    s_type4_running=s_nfc_operation=false;return ok;
+}
+
 void board_nfc_stop(void) {
     if (s_mfc_run && getenv("AETHER_NFC_STOP_DELAY")) s_nfc_stopping_until = lv_tick_get() + 1500;
-    s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;
+    s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;
 }
 
 /* Write: on the Mac there is no tag to write to. It reports "waiting" so the

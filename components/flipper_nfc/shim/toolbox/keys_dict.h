@@ -1,7 +1,4 @@
-/* <toolbox/keys_dict.h>: minimal shim. The Classic poller's built-in dict-attack
- * and nested paths iterate keys from an SD-backed dictionary; our app drives keys
- * itself through the sync API, so these exist to compile and link, not to run. A
- * real implementation lands when the async dict-attack is wired (Phase 3b). */
+/* Streaming six-byte key dictionaries, with the embedded system fallback. */
 #pragma once
 
 #include <stddef.h>

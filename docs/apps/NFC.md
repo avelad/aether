@@ -47,12 +47,13 @@ keyboard, so its 24-tile landscape launcher has two pages; portrait fits one.
 
 - **ST's RFAL** does discovery and the simple memory reads and writes: NFC-A/B/F/V
   and ST25TB, identification from SAK/ATQA and memory dumps for T2T / NFC-V /
-  ST25TB. NFC-B/F and T4T discovery provides identity, not application memory. It
+  ST25TB. NFC-B/F discovery provides identity, not application memory. Type-4A
+  public application reads use the Flipper path below. RFAL
   is driven from a **dedicated task calling the RFAL worker every 1 ms**, which
   is LILYGO's own cadence; ticked from the LVGL timer in 30 ms bursts, NFC-A
   works but the B/F/V anticollision fails in the gaps.
-- **Flipper Zero's stack** does MIFARE Classic read and write and all card
-  emulation. `board_nfc` hands the chip between the two (see *The chip
+- **Flipper Zero's stack** does MIFARE Classic read, recovery and write,
+  Type-4A activation and all card emulation. `board_nfc` hands the chip between the two (see *The chip
   handoff*).
 
 ## Why Flipper's stack
@@ -73,7 +74,8 @@ vendored verbatim, so an upstream sync is a copy.
   shim (threads, flags, mutexes, `FuriString`, GPIO sentinels) and the vendored
   `flipper_format` + stream layer over a Storage shim ([SUBGHZ.md §4.4](SUBGHZ.md#44-sub-is-flippers-format-for-real)).
 - `components/flipper_nfc/` — **ours**: the ESP-IDF adaptation — the SPI bridge,
-  the `furi_hal_nfc` rewrite, the MIFARE Classic and emulation runners. This is
+  the `furi_hal_nfc` rewrite, Classic recovery and emulation runners, native file
+  adapters and public DESFire/Type-4A readers. This is
   the only NFC-specific code Aether maintains.
 - `tools/flipper-nfc-patches/` — the few patches re-applied on top of the
   verbatim tree by the vendor script.
@@ -94,7 +96,8 @@ shim has three parts, in dependency order:
    - `furi_delay_ms` → `vTaskDelay`. `furi_hal_random_*` → `esp_fill_random`.
    - `furi_record_open/close` — a couple of call sites, minimal.
    - `flipper_format` and the stream layer are real, in `flipper_core`;
-     `keys_dict` is a stub, because only the nested attacks reach it.
+     `keys_dict` streams six-byte keys from microSD, with the embedded system
+     dictionary as fallback. Malformed entries are skipped.
 
 2. **`furi_hal_spi` / `furi_hal_gpio` → ESP-IDF.** SPI master on the ST25R3916's
    bus and pins, shared with the RFAL path, and GPIO + an ISR on the chip's IRQ
@@ -110,7 +113,7 @@ shim has three parts, in dependency order:
    FWT/BlockTx timers are `esp_timer` one-shots (`hal/flipper_hal_nfc_timer.c`).
 
 On top of the HAL, a trimmed `nfc_poller_defs` registers only the protocols the
-port drives: `iso14443_3a` and `mf_classic` for reading and writing, and the
+port drives: `iso14443_3a`, `iso14443_4a` and `mf_classic` for reading and writing, and the
 listeners of *Emulation* below.
 
 ## MIFARE Classic
@@ -122,8 +125,7 @@ state machine and key reuse), in one RF field session for the whole card:
 `flipper_nfc_mfc.c` allocates an `nfc_poller`, answers its `RequestKey` events
 from the dictionary, and extracts the found keys and read blocks from
 `nfc_poller_get_data`. A 1K reads **16/16 sectors in ~5.5 s** against the full
-dictionary (V1). Standard mode is pure dictionary — it
-never enters the nested/enhanced states that need `keys_dict`.
+dictionary (V1). Read data uses Standard mode; Recover keys uses Enhanced mode.
 
 **The dictionary is Flipper's own** `mf_classic_dict.nfc` (~2000 keys), vendored
 next to the lib (the vendor script fetches it), embedded in flash via
@@ -149,6 +151,70 @@ saved file, using explicitly known keys stored in its trailers. Each write is
 read back and compared. Complete means all 14/47/215 data blocks verified for Mini/1K/4K; any subset
 is partial, with progress based on verified blocks. Trailers and block 0 are
 never written. Unread blocks are never restored as zeroes.
+
+## Classic key recovery
+
+Recover keys starts from the selected card's known blocks and keys, checks its UID
+against the presented card, and runs Flipper's enhanced nested state machine.
+At least one working key is required for authenticated nested collection. The
+embedded dictionary and `/sdcard/nfc/keys.txt` can supply that starting key.
+Backdoor probes are excluded from this path.
+
+Weak-PRNG nonce pairs are solved on the P4 with a bounded low-memory Crypto1
+search adapted from the GPL-3.0 FlipperMfkey core. A jump-ahead PRNG preserves
+Flipper's nonce calibration while avoiding repeated linear scans. Calculation
+runs below the UI priority, yields regularly, and checks cancellation. Each
+candidate must authenticate against the same UID in a separate RF read before
+it is added to the result or appended to `keys.txt`. Capturing a response alone
+does not increment the verified-key count.
+
+Each session reserves a fresh `<uid>-NNNN.nested.log` on microSD. Native weak
+and hard-nonce records include sector, key type, CUID, nonce, keystream and
+parity. Storage failures stop the operation with an error; they never enter
+upstream's assert-on-log-failure handler. Hard/static-encrypted captures that
+the on-device solver cannot process are reported as requiring an external
+calculation. There is no on-device hardnested solver or Darkside path. Supplying
+externally recovered keys in `keys.txt` lets Read data authenticate and read them.
+
+`run_nfc_recovery.py` checks independently generated mfoc key/keystream vectors
+and cancellation under ASan/UBSan. `run_nfc_recovery_port.py` checks exact native
+weak/hard log records, distinct sessions, storage failure, dictionary parsing and
+PRNG/calibration known answers. These tests do not measure RF nonce collection, calibration
+accuracy or computation time on a physical P4. The port-owned calibration
+keeps only successful samples, bounds PRNG distances and retries failed
+calibration three times before returning an error.
+
+## Public DESFire and Type-4A content
+
+Read public content activates ISO14443-4A, captures ATS, then identifies DESFire
+with its native version response or selects the NFC Forum NDEF application.
+The ISO-DEP seam handles response chaining, retransmission and bounded WTX;
+ISO 7816 NDEF commands handle GET RESPONSE and corrected-Le retries.
+
+DESFire exposes version/free-memory information, application IDs, key settings,
+key versions, file IDs and file settings. Plaintext files with free read access
+can supply standard/backup bytes, values and linear/cyclic records. Reads are
+bounded to 32 applications, 32 files per application, 4 KiB per file and 12 KiB
+of captured public bytes. Protected files and content beyond these limits are
+marked incomplete; no DES/AES authentication or key change is attempted.
+
+Type-4A NDEF reads select the application, parse its capability container, select
+a publicly readable NDEF file and read NLEN/ENLEN plus up to 8 KiB of content.
+The native ISO14443-4A document retains ATS and optional `NDEF file ID`,
+`NDEF length` and `NDEF data` fields. Flipper can load the base document; these
+additional fields preserve the NDEF payload for Aether. Type-4B application
+reads and non-NDEF ISO 7816 application discovery are not implemented.
+
+The result reports application/file counts and files actually read. Its memory
+view pages by application and file, shows captured versus declared bytes, and
+identifies unread protected content. DESFire retains Flipper's native structured
+application/file representation rather than flattening unrelated files into
+physical memory offsets. Structured content is read-only.
+
+`run_nfc_type4.py` checks independently authored DESFire and NXP AN11004 NDEF
+command/response transcripts, empty/protected/record files, ISO-DEP chaining,
+WTX, bounds and cancellation. Physical card interoperability remains a hardware
+check; transcript fixtures do not establish RF timing.
 
 ## The chip handoff
 
@@ -254,15 +320,26 @@ reads when system information is unavailable; restore requires known geometry. S
 chip-specific memory map and is not enabled. Each supported write is read
 back and compared; a failure after verified blocks is reported as partial.
 
-`.anfc` stores raw memory at its physical offsets. The 90-byte version-3 header
-contains identity, geometry, the eight GET_VERSION bytes, 256-bit Classic block-validity
-and 40-sector known-key maps, and a CRC32 covering metadata and payload. Integer fields
-are little endian. Invalid identities, unsupported versions, inconsistent
-geometry, truncated/oversized files, trailing bytes and CRC mismatches are
-rejected before actions are offered. Version-2 files retain their 64-block/16-sector metadata and can restore or
-emulate supported complete dumps. Version-1 files retain identity and raw
-memory access; without verified geometry/validity metadata they offer UID
-emulation, not restoration or NTAG memory emulation.
+## Native `.nfc` files
+
+Card dumps use Flipper NFC text format version 4 exclusively. The chip-free
+upstream models and serializers load and save ISO14443-3A/B, ISO14443-4A,
+ISO15693-3, FeliCa identity, ST25TB, Classic, Ultralight/NTAG and DESFire data.
+This is a protocol subset, not support for every Flipper extension or card family.
+Classic uses native `??` tokens for unknown bytes and keys; NTAG retains version,
+signature, counters, tearing flags and authentication-attempt metadata.
+NFC-V/ST25TB UIDs use Flipper's human-facing byte order. ST25TB storage includes
+the chip type, full memory and system OTP where the chip provides it.
+
+Native files are limited to 128 KiB, with up to 64 KiB of structured content in
+memory. Counts, identities, Classic token spelling/uniqueness, native data versions
+and payload geometry are checked before actions are offered. Unknown Classic
+blocks cannot become zero-filled writable blocks. Partial NFC-V reads use an
+identity-only native model plus `Aether block count`, `Aether block size` and
+`Aether raw memory`; Flipper ignores these optional fields, and Aether retains
+the captured bytes without inventing missing data. Restore still requires a
+complete dump and known geometry. `Aether incomplete` marks bounded or protected
+structured captures.
 
 Saving checks writes, flush, sync and close before publication. FAT cannot
 rename over an existing file, so replacement keeps the prior file as `.bak`
@@ -270,11 +347,12 @@ between the two renames. Loading, including the Saved list, recovers a backup
 when publication is interrupted. A successful save opens the card library;
 failures keep the name form open with an error.
 
-`python3 test/host/run_nfc_data.py` exercises independently encoded ANFC
-fixtures, CRC failures, geometry checks and the Classic restore policy under
-address/undefined-behavior sanitizers. The simulator NFC suite checks partial
-restore, failed save and plain Emulate labels in both orientations. These checks do
-not establish RF behavior or write timing on a physical tag.
+`python3 test/host/run_nfc_data.py` exercises independent native `.nfc`
+fixtures, malformed/truncated data, unknown Classic blocks, partial NFC-V,
+geometry checks and the Classic restore policy under ASan/UBSan. The simulator
+NFC suite checks partial restore, failed save and plain Emulate labels in both
+orientations. These checks do not establish RF behavior or write timing on a
+physical tag.
 
 One app timer polls discovery every 50 ms and operation progress at most every
 150 ms. Leaving NFC cancels its hardware operation and deletes the timer before
@@ -317,9 +395,10 @@ viewport so they remain fully visible in landscape. Long names scroll inside
 the text field and use ellipses in the fixed-height library rows.
 
 A card can have an optional, editable display name of up to 32 characters.
-The name is UTF-8 in `<uid>.anfc.name`, next to the validated ANFC file. The
+The name is UTF-8 in `<uid>.nfc.name`, next to the validated native NFC file. The
 file identity remains the separator-free hexadecimal UID; human names never
-become FAT paths. Missing or empty names display the card type and UID.
+become FAT paths. Imported filenames provide a display name when no sidecar exists; a UID-only
+filename or an explicitly empty name displays the card type and UID.
 Name changes use a temporary file and a recoverable backup, and leave the
 card payload unchanged. Deleting a card removes its name and backup too.
 
@@ -337,3 +416,8 @@ centre displays the activity text and can stop reading or emulation; writes
 are cancelled from their own screen. No foreground NFC operation survives
 leaving the app. Rotation rebuilds the composition from the current state,
 preserving the card, memory page and operation rather than restarting it.
+
+`python3 test/host/run_nfc_ui.py --advanced-languages` checks public-content
+results, protected-file visibility, native saving, recovery phases, cancellation
+and the external-calculation result across six languages, both orientations and
+all five shipping board/panel profiles.

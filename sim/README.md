@@ -17,10 +17,15 @@ Stop. Removing the keyboard closes NFC on V1/V2; AIR uses its onboard reader.
 and the awake result screen. `--scroll-only` checks real touch drags on a
 populated library, memory, long names and operation panels; memory pagination
 and Done must be fully visible and respond to real pointer taps. Each run uses
-isolated settings and storage.
+isolated settings and storage. `--advanced-only` checks DESFire/Type-4A public
+content, protected files, native saving, recovery phases and cancellation;
+`--advanced-languages` repeats those checks in all six languages.
 
-`python3 test/host/run_nfc_data.py` checks independent ANFC wire fixtures and
-restoration policy. Name-sidecar vectors also run through `test/host/run.sh`.
+`python3 test/host/run_nfc_data.py` checks independent native Flipper NFC fixtures and
+restoration policy. `run_nfc_type4.py` checks public application/file/NDEF
+transcripts and ISO-DEP chaining/WTX. `run_nfc_recovery.py` checks independent
+Crypto1 recovery vectors, and `run_nfc_recovery_port.py` checks nonce logs,
+storage failures, dictionaries and PRNG vectors. Name-sidecar vectors also run through `test/host/run.sh`.
 `run_nfc_listener.py` and `run_nfc_signal.py` cover Classic listener frames and
 RMT waveforms with independent references. Command-level transport checks run
 with `python3 test/host/run_nfc_transport.py`. Reader fixtures prove neither RF

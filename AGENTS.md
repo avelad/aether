@@ -317,7 +317,11 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   `docs/apps/NFC.md`. Classic Mini/1K/4K memory emulation uses the Flipper listener and RMT
   custom-parity TX on V1/V2; AIR remains UID-only until a transparent TX route is
   verified. Full Classic memory emulation requires every block and both keys
-  per sector. Host vectors pass; on-air reader validation remains owed.
+  per sector. Card dumps use native Flipper `.nfc` version 4. Weak nested recovery solves on
+  the P4 and RF-verifies candidates; hard/static-encrypted captures can require
+  external calculation. DESFire free-access applications/files and Type-4A NDEF
+  are readable; protected content and Type-4B applications are not. Host vectors
+  pass; physical recovery/content and on-air reader validation remain owed.
 
 ## Sub-GHz (CC1101 on the same keyboard expansion)
 

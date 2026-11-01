@@ -1,19 +1,16 @@
-/* Trimmed replacement for lib/nfc/protocols/nfc_poller_defs.c.
- *
- * Upstream's table registers all twelve protocol pollers; this port compiles
- * only the ISO14443-3A + MIFARE Classic chain so far, so only those two vtables
- * exist to reference. nfc_poller_alloc(NfcProtocolMfClassic) walks MfClassic ->
- * Iso14443_3a via the (verbatim) protocol tree, and both entries below are
- * populated; every other index stays NULL and is never dereferenced. Add a line
- * here as each protocol's poller is brought into the build. The vendored
- * nfc_poller_defs.c is excluded from SRCS in favour of this file. */
+/* Pollers driven by the port: ISO14443-3A parents Classic and ISO14443-4A.
+ * The Classic seam adds bounded nested logging around the native state machine.
+ * Other protocol models are available for native files, without RF pollers. */
 #include <nfc/protocols/nfc_poller_defs.h>
 
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller_defs.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_defs.h>
+#include "flipper_mfc_recovery.h"
+#include <nfc/protocols/iso14443_4a/iso14443_4a_poller_defs.h>
 
 const NfcPollerBase* const nfc_pollers_api[NfcProtocolNum] = {
     [NfcProtocolIso14443_3a] = &nfc_poller_iso14443_3a,
-    [NfcProtocolMfClassic] = &mf_classic_poller,
+    [NfcProtocolIso14443_4a] = &nfc_poller_iso14443_4a,
+    [NfcProtocolMfClassic] = &flipper_mfc_recovery_poller,
     /* Other protocols not yet ported. */
 };

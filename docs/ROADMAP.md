@@ -462,7 +462,8 @@ keyboard gate (Phase 8).
 
 | Item | State | Notes |
 |---|---|---|
-| Read NFC-A/B/F/V, ST25TB; store `.anfc` | ✅ | Real cards, including transport cards; 1 ms RFAL worker task |
+| Read NFC-A/B/F/V, ST25TB | ✅ | Real cards, including transport cards; 1 ms RFAL worker task |
+| Native Flipper `.nfc` files | 🟢 | Version 4 only; native serializers, Classic unknown-byte/key maps and structured DESFire/Type-4A content; independent host fixtures; physical Flipper exchange owed |
 | Adaptive UI and named card library | 🟢 | 32-character display names, rename/delete, partial-read memory view, OS microSD gate and foreground NFC activity; simulator checks on V1/V2/AIR, both panels, orientations and six languages |
 | NTAG213/215/216 full-memory read | 🟢 | Exact GET_VERSION and 45/135/231-page dumps; hardware tag regression owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
@@ -472,7 +473,11 @@ keyboard gate (Phase 8).
 | Classic Mini / 4K read/write | 🟢 | 5/40 sectors and 320/4096-byte dumps; independent host geometry/restore vectors; hardware tags owed |
 | Emulation (NFC-A UID, NTAG213/215/216 memory) | 🟢 | Exact GET_VERSION and complete dump required for memory; other NFC-A dumps are UID-only; awaits a reader |
 | Classic memory emulation (Mini/1K/4K) | 🟢 | Flipper listener, independent Crypto1 vectors and RMT waveforms; V1/V2 transparent TX awaits reader checks; AIR has no configured TX pin route |
-| Key recovery (nested, darkside, hardnested) | 🔴 | Not ported (`keys_dict` is a stub); Backlog |
+| Classic weak nested key recovery | 🟢 | Enhanced collection, on-P4 solver and separate RF verification; independent solver/PRNG/storage vectors and six-language simulator coverage; physical calibration/recovery timing owed |
+| Hard/static encrypted nonce capture | 🟡 | Native per-session `.nested.log` records and explicit external-calculation result; on-device hardnested solver and Darkside are not implemented |
+| DESFire public applications and files | 🟢 | Native version/settings/app/file enumeration and bounded free-access data/value/record reads; protected data remains unread; transcript and simulator coverage; physical cards owed |
+| Type-4A NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP chaining/WTX and APDU retries; host vectors and simulator coverage; physical cards owed |
+| DESFire authenticated content / Type-4B applications | 🔴 | DES/AES authentication, protected file reads and Type-4B application transport are not implemented |
 
 ### Sub-GHz (CC1101 or LR2021)
 
@@ -597,7 +602,9 @@ a release; **owed** on hardware against GitHub, which has no release yet.
 - V2/AIR front LED polarity, visibility, current and screen-off reminders.
 - V2 USB Ethernet topology, DHCP/DNS/traffic, Wi-Fi route fallback, Type-A power, PD charging and USB shutdown; Type-A MSC/HID and Type-C OTG.
 - Power-off charging screen; double-tap to wake.
-- MIFARE Classic key recovery; Classic transparent TX route on AIR.
+- Classic Darkside/on-device hardnested solving and physical recovery validation;
+  Classic transparent TX route on AIR.
+- DESFire authenticated content and Type-4B application reads.
 - AIR infrared RX/TX, carrier, range and long AC frames on hardware.
 - Cellular service through the AIR's nRF9151; its GNSS path on hardware.
 - Network discovery coverage and latency on V1 Ethernet and hosted Wi-Fi.

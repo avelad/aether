@@ -1,0 +1,30 @@
+/* Native Flipper NFC format, version 4. No hardware or LVGL dependency. */
+#pragma once
+#include "board.h"
+#define FLIPPER_NFC_FILE_MAX (128u * 1024u)
+#define FLIPPER_NFC_PAYLOAD_MAX (64u * 1024u)
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool flipper_nfc_file_decode(const uint8_t *text, size_t size, board_nfc_tag_t *tag,
+                             uint8_t *data, size_t capacity, size_t *length);
+bool flipper_nfc_file_encode(const board_nfc_tag_t *tag, const uint8_t *data,
+                             size_t length, uint8_t **text, size_t *size);
+/* A native DESFire/Type-4 document stays structured in the payload. */
+bool flipper_nfc_file_structured(const board_nfc_tag_t *tag);
+typedef struct {
+    bool ndef,readable;
+    uint8_t application[3];
+    uint16_t file;
+    uint32_t declared,captured,offset;
+    uint8_t data[64];
+    size_t length;
+} flipper_nfc_content_t;
+bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
+                              flipper_nfc_content_t *content,unsigned *pages);
+bool flipper_nfc_st25tb_info(const uint8_t uid[8],uint8_t *type,uint16_t *blocks);
+
+#ifdef __cplusplus
+}
+#endif

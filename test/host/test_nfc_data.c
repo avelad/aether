@@ -92,11 +92,20 @@ int main(int argc, char **argv)
     assert(loaded == (argv[2][0] == '1'));
     if (loaded) {
         assert(tag.uid_len <= 10);
+        if(strstr(argv[1],"partial-classic")) {
+            assert(tag.blocks==64 && len==1024 && tag.valid_blocks[0]==11 &&
+                   !tag.valid_blocks[1] && tag.key_a_mask==1 && !tag.key_b_mask);
+            assert(tag.writable && !nfc_card_memory_emulatable(&tag,len));
+        }
+        if(strstr(argv[1],"partial-v") || strstr(argv[1],"unknown-v")) {
+            const uint8_t expected[]={1,2,3,4,5,6,7,8};
+            assert(len==8 && !memcmp(data,expected,8) && !tag.writable);
+            assert(tag.blocks==(strstr(argv[1],"unknown-v")?0:4));
+        }
         if (tag.type == BOARD_NFC_T_ULTRALIGHT && tag.blocks == 231) {
             assert(len == 924 && tag.writable && nfc_card_memory_emulatable(&tag,len));
         }
-        if (strstr(argv[1],"classic-")) assert(tag.writable && nfc_card_memory_emulatable(&tag,len));
-        if (strstr(argv[1],"v1")) assert(!tag.writable && !nfc_card_memory_emulatable(&tag,len));
+        if (strstr(argv[1],"classic-") && !strstr(argv[1],"truncated")) assert(tag.writable && nfc_card_memory_emulatable(&tag,len));
         assert(nfc_file_save(argv[3],&tag,data,len));
         assert(!nfc_file_save("/nonexistent-aether-nfc-dir/test",&tag,data,len));
     }

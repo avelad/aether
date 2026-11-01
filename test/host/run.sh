@@ -17,6 +17,9 @@ python3 test/host/run_nfc_transport.py
 cc -std=c11 -Wall -Wextra -Werror -I components/app_nfc test/host/test_nfc_name.c components/app_nfc/nfc_name.c -o /tmp/aether-nfc-name-test
 /tmp/aether-nfc-name-test
 python3 test/host/run_nfc_data.py
+python3 test/host/run_nfc_type4.py
+python3 test/host/run_nfc_recovery.py
+python3 test/host/run_nfc_recovery_port.py
 python3 test/host/run_nfc_signal.py
 python3 test/host/run_nfc_listener.py
 # Every app carries its own six-language string table and there are 22 of them.

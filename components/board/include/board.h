@@ -360,6 +360,7 @@ typedef enum {
     BOARD_NFC_T_DESFIRE,      /* T4T                           */
     BOARD_NFC_T_ISO15693,     /* NFC-V                         */
     BOARD_NFC_T_ST25TB,
+    BOARD_NFC_T_TYPE4,       /* ISO14443-4A, including NFC Forum Type 4 */
 } board_nfc_type_t;
 
 typedef struct {
@@ -375,6 +376,17 @@ typedef struct {
     uint8_t  block_size;
     uint64_t valid_blocks[4]; /* Classic: 256 block-validity bits */
     uint64_t key_a_mask, key_b_mask; /* Classic: up to 40 sectors */
+    uint8_t protocol_data[16]; /* NFC-B app/protocol bytes; NFC-F PMm */
+    uint8_t ats[32], ats_len;
+    uint8_t signature[32], tearing[3], ultralight_type;
+    uint32_t counters[3], auth_attempts;
+    uint8_t v_flags, dsfid, afi, ic_ref;
+    uint8_t st25tb_type;
+    uint32_t system_otp;
+    bool system_otp_read;
+    uint16_t applications, files, files_read;
+    uint32_t content_bytes;
+    bool protected_content;
 } board_nfc_tag_t;
 
 /* Wake the field and start looking for a tag. False if there is no chip -- no
@@ -393,6 +405,11 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 
 /* Drop the tag, stop the field, and put the chip back to sleep. */
 void board_nfc_stop(void);
+
+typedef enum {BOARD_NFC_DATA_IDLE,BOARD_NFC_DATA_READING,BOARD_NFC_DATA_DONE,BOARD_NFC_DATA_ERROR} board_nfc_data_state_t;
+bool board_nfc_type4_start(void);
+board_nfc_data_state_t board_nfc_type4_status(unsigned *percent);
+bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
 
 /* --- sub-GHz (CC1101) -----------------------------------------------------
  *
@@ -664,12 +681,17 @@ typedef enum {
 
 typedef struct {
     board_nfc_mfc_state_t state;
+    uint8_t phase;          /* dictionary, collection, calculation, verification, done */
+    uint16_t nonces, recovered;
+    bool external_required;
     uint8_t  sectors;       /* how many the card has (16 for 1K)           */
     uint8_t  cur_sector;    /* the one being worked                        */
     uint8_t  opened;        /* sectors opened so far                       */
     uint16_t key_index;     /* dictionary position, for a progress bar     */
     uint16_t key_count;     /* dictionary size                             */
 } board_nfc_mfc_progress_t;
+bool board_nfc_mfc_recover_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t len,
+                                const uint8_t *keys,uint16_t nkeys);
 
 /* Start a dictionary read. `keys` is `nkeys` packed 6-byte keys; it is copied,
  * so the caller may free it after. False if a task is already running or there

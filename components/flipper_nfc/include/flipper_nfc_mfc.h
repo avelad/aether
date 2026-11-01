@@ -2,7 +2,7 @@
  * docs/apps/NFC.md (layer 4).
  *
  * This is the seam between board_nfc (which owns the chip lifecycle, the app's
- * .anfc store and the key dictionary) and Flipper's proven transport + Crypto1.
+ * .nfc store and the key dictionary) and Flipper's proven transport + Crypto1.
  * The caller supplies the dictionary and output buffers; this runs Flipper's
  * async Standard dictionary attack (one field session, its own key-reuse) and
  * answers the poller's key requests from that dictionary.
@@ -24,8 +24,14 @@ extern "C" {
 typedef struct {
     uint8_t uid[10], uid_len, atqa[2], sak;
 } flipper_mfc_identity_t;
+enum {FLIPPER_MFC_PHASE_DICTIONARY,FLIPPER_MFC_PHASE_COLLECT,FLIPPER_MFC_PHASE_COMPUTE,
+    FLIPPER_MFC_PHASE_VERIFY,FLIPPER_MFC_PHASE_DONE};
 
 typedef struct {
+    bool recover;
+    volatile uint8_t *phase;
+    volatile uint16_t *nonces, *recovered;
+    volatile bool *external_required;
     flipper_mfc_identity_t *identity; /* identity of the card actually read */
     const uint8_t* keys; /* dictionary: nkeys * 6 bytes, MSB-first per key */
     uint16_t nkeys;

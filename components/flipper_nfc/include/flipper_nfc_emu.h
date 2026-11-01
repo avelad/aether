@@ -53,6 +53,8 @@ typedef struct {
     uint64_t valid_blocks[4];
     uint64_t key_a_mask, key_b_mask;
     uint8_t version[8]; /* exact supported GET_VERSION response */
+    uint8_t signature[32], tearing[3];
+    uint32_t counters[3], auth_attempts;
 
     /* Live state, polled by the caller; each may be NULL. */
     volatile uint8_t* active; /* 1 while a reader is engaging, 0 when idle */

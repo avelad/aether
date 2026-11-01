@@ -15,6 +15,10 @@ extern "C" {
 #endif
 
 typedef struct FuriString FuriString;
+#define FURI_STRING_FAILURE ((size_t)-1)
+size_t furi_string_search_str(const FuriString *s, const char *needle);
+void furi_string_mid(FuriString *s, size_t start, size_t length);
+void furi_string_replace_all(FuriString *s, const char *needle, const char *replacement);
 
 FuriString* furi_string_alloc(void);
 void furi_string_free(FuriString* s);

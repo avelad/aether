@@ -198,6 +198,15 @@ set_source_files_properties(${ROOT}/components/flipper_subghz/flipper_subghz_fil
     PROPERTIES COMPILE_OPTIONS
         "-w;-std=gnu2x;-D_ATTRIBUTE(x)=__attribute__(x);-Dmalloc=flipper_core_alloc;-include;${ROOT}/components/flipper_core/shim/furi.h;-include;string.h;-include;stdio.h")
 
+# Native NFC file models run unchanged in the simulator.
+include(${ROOT}/components/flipper_nfc/file_sources.cmake)
+target_sources(aether_sim PRIVATE ${ROOT}/components/flipper_nfc/flipper_nfc_file.c ${FLIPPER_NFC_MODEL_SRCS})
+target_include_directories(aether_sim PRIVATE
+    ${ROOT}/components/flipper_nfc/include ${ROOT}/components/flipper_nfc/shim ${ROOT}/components/app_nfc
+    ${FLIPPER_NFC_LIB} ${FLIPPER_NFC_LIB}/..)
+set_source_files_properties(${FLIPPER_NFC_MODEL_SRCS} PROPERTIES COMPILE_OPTIONS
+    "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h;-include;${ROOT}/components/flipper_core/shim/furi.h")
+
 # The real Helix MP3 decoder -- the same vendored sources the P4 runs, not a
 # second decoder chosen for the host. Music's WAV path always worked here; MP3
 # hit a stub that returned "no frame" forever, so half the library was silent

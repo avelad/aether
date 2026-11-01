@@ -1,7 +1,4 @@
-/* Storage-backed keys_dict is required by enhanced/nested attacks, which are
- * not enabled. The async Standard poller requests keys from Aether's callback.
- * These unused hooks return no dictionary; flipper_core supplies the actual
- * Storage, stream and flipper_format implementations. See docs/apps/NFC.md. */
+/* Shared Storage record used by the native NFC file and recovery paths. */
 #include "furi.h"
 
 #include <stdlib.h>
@@ -23,38 +20,4 @@ void* furi_record_open(const char* name) {
 
 void furi_record_close(const char* name) {
     UNUSED(name);
-}
-
-/* --- keys_dict ------------------------------------------------------------ */
-
-bool keys_dict_check_presence(const char* path) {
-    UNUSED(path);
-    return false;
-}
-
-KeysDict* keys_dict_alloc(const char* path, KeysDictMode mode, size_t key_size) {
-    UNUSED(path);
-    UNUSED(mode);
-    UNUSED(key_size);
-    return NULL;
-}
-
-void keys_dict_free(KeysDict* instance) {
-    UNUSED(instance);
-}
-
-void keys_dict_rewind(KeysDict* instance) {
-    UNUSED(instance);
-}
-
-bool keys_dict_get_next_key(KeysDict* instance, uint8_t* key, size_t key_size) {
-    UNUSED(instance);
-    UNUSED(key);
-    UNUSED(key_size);
-    return false;
-}
-
-size_t keys_dict_get_total_keys(KeysDict* instance) {
-    UNUSED(instance);
-    return 0;
 }

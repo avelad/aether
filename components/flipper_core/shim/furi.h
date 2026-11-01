@@ -15,6 +15,12 @@
 #include "furi_hal_gpio.h"
 #include "furi_hal_spi.h"
 #include "furi_string.h"
+#ifndef FURI_PACKED
+#define FURI_PACKED __attribute__((packed))
+#endif
+#ifndef _ATTRIBUTE
+#define _ATTRIBUTE(x) __attribute__(x)
+#endif
 
 #ifdef __cplusplus
 extern "C" {
