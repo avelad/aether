@@ -111,11 +111,20 @@ A once-a-second OS tick folds frames into the table while neither app is open.
 
 The antenna is not chosen here: Settings › Antennas (V1) holds the LoRa
 radio's switch for every app that uses it. It borrows the LR2021 from
-Meshtastic (`board_lora_lend`), so the mesh is deaf
-and silent while it runs; the app says so, and a status-bar icon shows the
-receiver is on. **It is off at every boot**: a setting that survived a reboot
-would silence Meshtastic on a device whose owner had forgotten why. It is
-switched on only from the app's button.
+Meshtastic (`board_lora_lend`), so the mesh is deaf and silent while it runs;
+the app says so, and so does the status bar (UI-DESIGN §4). **It is off at
+every boot**: a setting that survived a reboot would silence Meshtastic on a
+device whose owner had forgotten why. It is switched on from the app's button,
+the control centre's ADS-B tile or Settings › ADS-B, all three the same
+session-only switch.
+
+**It gives way to the app on screen.** The receiver borrows the radio as a
+background job (`board_lora_lend_take_background`): when the Walkie, Sub-GHz
+or an Espectro LR2021 band takes it, the receiver gives it back within a 20 ms
+slice and waits (`SVC_ADSB_BUSY`, shown as paused), and it takes it again
+1.5 s after the app lets go, so an app switching between receive and transmit
+is not overtaken in the gap. The registry claim (`os_chip_claim`) reserves the
+radio for as long as the app holds it.
 
 The receiver polls the chip's status over SPI rather than using its IRQ: on V1
 the IRQ reaches the P4 through the XL9535 and costs ~1 ms of I2C to

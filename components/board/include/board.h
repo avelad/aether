@@ -1149,6 +1149,12 @@ bool   board_lora_lent(void);
 /* True when Meshtastic had the radio configured as the sweep took it: what the
  * screen says is paused. */
 bool   board_lora_lent_from_mesh(void);
+/* True while the radio is lent to a background borrower (ADS-B). */
+bool   board_lora_lent_to_background(void);
+/* THE APP ON SCREEN COMES FIRST. While reserved, a background borrower gives
+ * the LR2021 back and does not take it again; it resumes a moment after the
+ * reservation ends. The shell sets this from the owner registry (os_svc.h). */
+void   board_lora_reserve(bool on);
 
 /* --- ADS-B on the LR2021: 1090 MHz through the OOK packet engine -----------
  *
@@ -1162,8 +1168,11 @@ bool   board_lora_lent_from_mesh(void);
  * antenna at -64..-102 dBm, fixed gain G13 well ahead of the AGC
  * (docs/apps/ADSB.md §2).
  *
- * Meshtastic's radio is LENT for as long as this runs, as for a spectrum
- * sweep, and given back on stop. The sink runs on the receiver's own task
+ * Meshtastic's radio is LENT for as long as this listens, as for a spectrum
+ * sweep, and given back on stop. It borrows as a BACKGROUND job: an app that
+ * takes the LR2021 makes it give the radio back and wait, and it listens again
+ * once the radio is free -- running() stays true throughout, listening() says
+ * whether it holds the radio now. The sink runs on the receiver's own task
  * (core 1), several hundred times a second -- most detections are noise -- so
  * it must be quick and must not block. `rssi_x2` is the packet's RSSI while
  * "on", in half-dB. */
@@ -1172,6 +1181,7 @@ bool board_lora_adsb_available(void);
 bool board_lora_adsb_start(board_adsb_sink sink, void *ctx);
 void board_lora_adsb_stop(void);
 bool board_lora_adsb_running(void);
+bool board_lora_adsb_listening(void);
 /* Detector firings since start, frames or not. */
 uint32_t board_lora_adsb_detections(void);
 

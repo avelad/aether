@@ -93,8 +93,11 @@ Transmit power steps are the chip's −5 / 3 / 9 dBm.
 ## 5. The radio is lent
 
 While the app is open it owns the LR2021 and **Meshtastic is paused**; it resumes when
-the app is left. This is the same lending Espectro uses, and the screen says it
-(status bar "Mesh paused") — frames addressed to the node are not heard meanwhile.
+the app is left. This is the same lending Espectro uses. The app claims the chip
+(`os_chip_claim`), so a running ADS-B receiver waits too, and the status bar shows
+the Walkie in teal while it listens and red on air, with Meshtastic dimmed beside it;
+a notification says what is paused. Frames addressed to the node are not heard
+meanwhile.
 
 ## 6. The screens
 

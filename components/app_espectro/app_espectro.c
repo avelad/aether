@@ -765,9 +765,25 @@ static void hardware_check(void)
     }
 }
 
+/* Who has which radio, for the status bar and the LR2021's priority (os_svc.h,
+ * "who has which chip"): a claim for each one sweeping right now. */
+static void chip_claim_if(os_chip_t chip, bool busy)
+{
+    if (busy) os_chip_claim(chip, "espectro", false);
+    else os_chip_release(chip, "espectro");
+}
+
+static void chip_sync(void)
+{
+    chip_claim_if(OS_CHIP_LORA, board_lora_spectrum_running());
+    chip_claim_if(OS_CHIP_CC1101, board_subghz_spectrum_running());
+    chip_claim_if(OS_CHIP_NRF24, board_nrf_running());
+}
+
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    chip_sync();
     hardware_check();
     if (!s_root) return;
     if (s_band != ESP_BAND_24) {
@@ -1508,6 +1524,7 @@ static void on_destroy(void)
     s_nchips = 0;
     board_nrf_stop();
     sg_stop();
+    chip_sync();
     os_power_wake_unlock();
     settings_save();
 

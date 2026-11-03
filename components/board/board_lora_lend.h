@@ -20,9 +20,17 @@ class Lr20xx;
 }
 
 /* Waits for a transmit in flight to finish, then takes the radio and wakes it.
- * False when there is no LR2021, somebody else holds it, or *cancel turned
- * true while waiting. Never from the LVGL task: it can wait a frame's airtime. */
+ * A background borrower holding it is asked to yield and waited for (up to two
+ * seconds). False when there is no LR2021, another foreground job holds it, or
+ * *cancel turned true while waiting. Never from the LVGL task: it can wait a
+ * frame's airtime. */
 bool board_lora_lend_take(volatile bool *cancel);
+/* The background borrower's take (ADS-B): never waits, and refuses while the
+ * radio is lent, reserved for the app on screen, wanted by a foreground take,
+ * or was given back by a foreground job less than a moment ago. */
+bool board_lora_lend_take_background(void);
+/* True when a background holder must give the radio back now. */
+bool board_lora_lend_yield_wanted(void);
 /* Back to Meshtastic, or to sleep if Meshtastic had not configured it. */
 void board_lora_lend_give(void);
 

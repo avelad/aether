@@ -42,6 +42,7 @@
 #include "os_setup.h"
 #include "os_time.h"
 #include "os_ui.h"
+#include "svc_adsb.h"
 #include "svc_gnss.h"
 #include "svc_vendor.h"
 #include "svc_net.h"
@@ -2275,8 +2276,9 @@ typedef struct {
     void       (*build)(lv_obj_t *root);
     /* Live summary below the row title, e.g. "Sí", "Sin conexión". */
     const char *(*status)(void);
-    /* A switch in the row itself instead of a drill-in, for the one setting
-     * that is a plain on/off with nothing behind it. build must be NULL. */
+    /* A switch in the row itself instead of a drill-in, for a setting that
+     * is a plain on/off with nothing behind it (inline_switch()). build must
+     * be NULL. */
     bool         inline_toggle;
 } section_t;
 
@@ -2285,6 +2287,15 @@ static const char *st_bt(void)    { return st_onoff(os_radio_on(OS_RADIO_BT)); }
 static const char *st_rid(void)   { return st_onoff(os_radio_on(OS_RADIO_RID)); }
 static const char *st_mesh(void)  { return st_onoff(os_radio_on(OS_RADIO_MESH)); }
 static const char *st_gnss(void) { return st_onoff(svc_gnss_enabled()); }
+
+/* ADS-B: on or off, for this session (svc_adsb.h). Not among the radios: it is
+ * no radio of its own, it borrows Meshtastic's LR2021 and gives way to apps. */
+static int  rd_adsb(void) { return svc_adsb_running(); }
+static void adsb_toggle_cb(lv_event_t *e)
+{
+    if (lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)) svc_adsb_start();
+    else svc_adsb_stop();
+}
 
 /* PRESENT OR NOT, on the list row, because that is the question somebody has
  * when a scanner is showing addresses instead of names. */
@@ -2340,8 +2351,21 @@ static const section_t SECTIONS[] = {
      * among the connections (on_create). V1 only. */
     {T_S_ANT,    AETHER_SYM_SUBGHZ,      0x9b7bff, settings_antenna_detail, settings_antenna_status, false},
 #endif
+    /* Last, so the indices above keep their meaning; shown with Location and
+     * maps, and only where an LR2021 can hear 1090 MHz (on_create). */
+    {T_S_ADSB,   AETHER_SYM_ADSB,        0x1a8a7d, NULL,           NULL,     true},
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
+#define SECTION_ADSB  (SECTION_COUNT - 1)
+
+/* The handler and the reader behind an inline switch, so it follows the
+ * control centre while the list is open. */
+static void inline_switch(const section_t *s, lv_event_cb_t *cb, int (**read)(void))
+{
+    if (s->title == T_S_ADSB) { *cb = adsb_toggle_cb; *read = rd_adsb; return; }
+    *cb = settings_airplane_cb;
+    *read = settings_rd_air;
+}
 
 static void section_cb(lv_event_t *e)
 {
@@ -2420,8 +2444,12 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
     }
     if (s->inline_toggle) {
         lv_obj_t *sw = lv_switch_create(r);
-        lv_obj_add_event_cb(sw, settings_airplane_cb, LV_EVENT_VALUE_CHANGED, NULL);
-        settings_mirror_add(sw, MIRROR_SWITCH, settings_rd_air);
+        lv_event_cb_t cb;
+        int (*read)(void);
+        inline_switch(s, &cb, &read);
+        if (read() != 0) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
+        settings_mirror_add(sw, MIRROR_SWITCH, read);
     } else {
         lv_obj_t *chev = lv_label_create(r);
         lv_label_set_text(chev, LV_SYMBOL_RIGHT);
@@ -2488,7 +2516,7 @@ static void on_create(lv_obj_t *root)
     static const int connectivity[] = {0, 1, 2, 3, 4};
     static const int appearance[] = {5, 7, 9};
     static const int preferences[] = {10, 12, 11, 6, 14};
-    static const int location[] = {15, 16, 17};
+    static const int location[] = {15, 16, 17, SECTION_ADSB};
     static const int system[] = {8, 13, 18, 19};
 #if SETTINGS_HAS_ANTENNA_SELECTOR
     /* After Network: the antenna the LoRa radio uses, on V1 only. */
@@ -2499,7 +2527,7 @@ static void on_create(lv_obj_t *root)
     home_group(root, T_CONNECTIONS, connectivity, 5);
     home_group(root, T_GROUP_APPEARANCE, appearance, 3);
     home_group(root, T_GROUP_PREFS, preferences, 5);
-    home_group(root, T_GROUP_LOCATION, location, 3);
+    home_group(root, T_GROUP_LOCATION, location, svc_adsb_available() ? 4 : 3);
     home_group(root, T_GROUP_SYSTEM, system, 4);
     lv_obj_update_layout(root);
     settings_mirror_start(root);

@@ -205,6 +205,9 @@ static void row(lv_obj_t *o, int gap, lv_flex_align_t cross)
 static void radio_start(void)
 {
     if (s_radio_on) return;
+    /* Claimed first, so a background holder (ADS-B) is already giving the
+     * LR2021 back when the receiver asks for it (os_svc.h). */
+    os_chip_claim(OS_CHIP_LORA, "walkie", false);
     s_radio_on = walkie_radio_open(&s_cfg);
 }
 
@@ -747,6 +750,7 @@ static void paint(const walkie_status_t *st)
     int bar = 0;
     code_text(code, sizeof code, s_cfg.ctcss);
     const bool tx = st->tx != WALKIE_TX_NONE;
+    os_chip_set_tx("walkie", st->tx == WALKIE_TX_ON_AIR);
 
     if (st->tx == WALKIE_TX_ON_AIR) {
         col = C_RED;
@@ -944,6 +948,7 @@ static void on_destroy(void)
         walkie_radio_close();
         s_radio_on = false;
     }
+    os_chip_release(OS_CHIP_LORA, "walkie");
     s_latched = s_down = false;
     os_power_wake_unlock();
     settings_save();

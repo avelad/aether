@@ -22,6 +22,11 @@ static bool g_coproc_on = true, g_lora_asleep;
 bool board_coproc_power(bool on)  { g_coproc_on = on;  g_coproc_calls++; return true; }
 bool board_lora_sleep(bool sleep) { g_lora_asleep = sleep; g_lora_calls++; return true; }
 
+/* What the owner registry asks of the LR2021: kept for the app on screen. */
+static bool g_lora_reserved;
+static int g_reserve_calls;
+void board_lora_reserve(bool on) { g_lora_reserved = on; g_reserve_calls++; }
+
 
 #include "os_svc.h"
 #include "nvs.h"
@@ -163,6 +168,53 @@ static void test_airplane_cuts_the_rails(void)
     CHECK(g_lora_asleep, "...and does not wake LoRa, which was not asked for");
 }
 
+/* The app on screen comes first: a foreground claim on the LR2021 reserves
+ * it, a background one (ADS-B) does not, and the reservation lasts until the
+ * LAST foreground claim goes -- including the shell's sweep when an app
+ * closes without saying so. */
+static void test_chip_owners(void)
+{
+    os_chip_use_t u[OS_CHIP_USES_MAX];
+    CHECK(os_chip_uses(u, OS_CHIP_USES_MAX) == 0, "nobody holds anything at boot");
+
+    os_chip_claim(OS_CHIP_LORA, "adsb", true);
+    CHECK(!g_lora_reserved, "a background claim does not reserve the LR2021");
+    CHECK(os_chip_foreground(OS_CHIP_LORA) == NULL, "...and is not the foreground holder");
+
+    os_chip_claim(OS_CHIP_LORA, "walkie", false);
+    CHECK(g_lora_reserved, "an app's claim reserves the LR2021");
+    CHECK(os_chip_foreground(OS_CHIP_LORA) && !strcmp(os_chip_foreground(OS_CHIP_LORA), "walkie"),
+          "the app is the foreground holder");
+
+    const int calls = g_reserve_calls;
+    os_chip_claim(OS_CHIP_LORA, "walkie", false);
+    CHECK(g_reserve_calls == calls, "claiming again does not reserve again");
+    CHECK(os_chip_uses(u, OS_CHIP_USES_MAX) == 2, "one entry a claim, not one a call");
+
+    os_chip_claim(OS_CHIP_CC1101, "subghz", false);
+    os_chip_set_tx("walkie", true);
+    const int n = os_chip_uses(u, OS_CHIP_USES_MAX);
+    CHECK(n == 3 && !strcmp(u[0].owner, "adsb") && !strcmp(u[1].owner, "walkie") &&
+          !strcmp(u[2].owner, "subghz"), "claims are listed oldest first");
+    CHECK(n == 3 && u[1].tx && !u[0].tx && !u[2].tx, "only the transmitter is marked");
+
+    os_chip_release(OS_CHIP_LORA, "walkie");
+    CHECK(!g_lora_reserved, "releasing the app's claim frees the LR2021 for ADS-B");
+
+    os_chip_claim(OS_CHIP_LORA, "espectro", false);
+    CHECK(g_lora_reserved, "another app reserves it again");
+    os_chip_release_foreground();
+    CHECK(!g_lora_reserved, "the shell's sweep on app close frees it");
+    CHECK(os_chip_uses(u, OS_CHIP_USES_MAX) == 1 && !strcmp(u[0].owner, "adsb"),
+          "...and keeps the background claim");
+
+    const uint32_t rev = os_chip_revision();
+    os_chip_release(OS_CHIP_NFC, "nfc");
+    CHECK(os_chip_revision() == rev, "releasing what was never claimed changes nothing");
+    os_chip_release(OS_CHIP_LORA, "adsb");
+    CHECK(os_chip_uses(u, OS_CHIP_USES_MAX) == 0, "everything released");
+}
+
 int main(void)
 {
     printf("os_svc host tests\n");
@@ -174,6 +226,7 @@ int main(void)
     test_airplane();
     test_airplane_cuts_the_rails();
     test_any_mask();
+    test_chip_owners();
     reset();
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("os_svc: all pass\n");

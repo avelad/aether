@@ -5,9 +5,9 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     list(APPEND CTRL_VOLUME_REQUIRES os_volume)
 endif()
 idf_component_register(
-    SRCS ${CTRL_SOURCE} "os_ctrl_activity.c"
+    SRCS ${CTRL_SOURCE}
     INCLUDE_DIRS "include"
-    REQUIRES ${CTRL_VOLUME_REQUIRES} assets os_notify os_screenshot lvgl__lvgl os_power os_ui os_audio os_i18n os_nowplaying os_svc svc_gnss nvs_flash
+    REQUIRES ${CTRL_VOLUME_REQUIRES} assets os_notify os_screenshot lvgl__lvgl os_power os_ui os_audio os_i18n os_nowplaying os_svc svc_gnss svc_adsb board nvs_flash
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

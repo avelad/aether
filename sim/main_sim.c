@@ -1606,6 +1606,7 @@ static void type_keys(const char *keys)
 
 #include "lock_tests.inc"
 #include "front_led_tests.inc"
+#include "radio_owner_tests.inc"
 #include "maps_tests.inc"
 #include "settings_tests.inc"
 #include "usb_tests.inc"
@@ -1682,6 +1683,7 @@ int main(int argc, char **argv)
     bool settings_test = false;
     bool usb_test = false;
     bool front_led_test = false;
+    bool radio_owner_test = false;
     bool meshtastic_test = false;
     bool mesh_ui_test = false;
     bool launcher_test = false;
@@ -1726,6 +1728,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
         if (!strcmp(argv[i], "--test-front-led")) front_led_test = true;
+        if (!strcmp(argv[i], "--test-radio-owners")) radio_owner_test = true;
         if (!strcmp(argv[i], "--test-ring")) ring_test = true;
         if (!strcmp(argv[i], "--test-clocks")) clocks_test = true;
         if (!strcmp(argv[i], "--test-gallery")) gallery_test = true;
@@ -1920,6 +1923,7 @@ int main(int argc, char **argv)
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();
     if (front_led_test) return run_front_led_test();
+    if (radio_owner_test) return run_radio_owner_test();
     if (ring_test) return run_ring_test();
     if (clocks_test) return run_clocks_test();
     if (gallery_test) return run_gallery_test();

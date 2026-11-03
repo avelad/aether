@@ -410,11 +410,10 @@ Every emulation action is labelled Emulate. Cancel, Back, tab changes and
 leaving the app release the current hardware operation. Read, write and
 emulation hold the screen awake while active.
 
-The app publishes its current hardware activity to `os_ctrl`. The shell shows
-its NFC icon only while the reader or an operation is active. The control
-centre displays the activity text and can stop reading or emulation; writes
-are cancelled from their own screen. No foreground NFC operation survives
-leaving the app. Rotation rebuilds the composition from the current state,
+The app claims the reader (`os_chip_claim(OS_CHIP_NFC, …)`) while a field is
+up or an operation runs, and the status bar shows the NFC icon for exactly that
+long. Reading, writing and emulation are stopped in the app. No foreground NFC
+operation survives leaving the app. Rotation rebuilds the composition from the current state,
 preserving the card, memory page and operation rather than restarting it.
 
 `python3 test/host/run_nfc_ui.py --advanced-languages` checks public-content

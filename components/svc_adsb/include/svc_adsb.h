@@ -10,8 +10,12 @@
  * SWITCHED ON FOR THIS SESSION ONLY. The receiver borrows the LR2021 from
  * Meshtastic (board.h, "ADS-B on the LR2021"), so while it runs the mesh is
  * deaf and silent. A setting that survived a reboot would silence Meshtastic
- * on a device whose owner had long forgotten why. Off at every boot, on only
- * from the app's own button.
+ * on a device whose owner had long forgotten why. Off at every boot; on from
+ * the app's button, the control-centre tile or Settings.
+ *
+ * IT GIVES WAY TO THE APP ON SCREEN. It claims the LR2021 in the background
+ * (os_svc.h, "who has which chip"): an app that takes the radio sends it
+ * waiting (SVC_ADSB_BUSY), and it listens again once the app lets go.
  *
  * Threads: the receiver's sink runs on the radio task and only appends frames
  * to a ring; svc_adsb_poll() folds them into the table on the UI task, which
@@ -36,7 +40,7 @@ extern "C" {
 typedef enum {
     SVC_ADSB_OFF = 0,
     SVC_ADSB_LISTENING,
-    SVC_ADSB_BUSY,          /* asked for, but another job holds the LR2021 */
+    SVC_ADSB_BUSY,          /* on, waiting: an app holds the LR2021 */
 } svc_adsb_state_t;
 
 /* The hardware can do it: an LR2021 is fitted and identified. */

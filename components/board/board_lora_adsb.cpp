@@ -49,6 +49,7 @@ static constexpr int64_t kSliceUs = 20000;
 static TaskHandle_t s_task;
 static volatile bool s_stop;
 static bool s_on;
+static volatile bool s_listening;   /* holds the radio, not waiting for it */
 static board_adsb_sink s_sink;
 static void *s_ctx;
 static volatile uint32_t s_detections;
@@ -106,14 +107,15 @@ static bool configure(usp_cpp_bus_driver::Lr20xx &r)
     return good;
 }
 
-/* Poll until stopped or the chip stops answering. False on a fault. */
+/* Poll until stopped, an app wants the radio, or the chip stops answering.
+ * False on a fault. */
 static bool listen(usp_cpp_bus_driver::Lr20xx &r)
 {
     uint8_t buf[kPacket];
     int64_t slice = esp_timer_get_time();
     board_lora_lend_lock();
     bool good = configure(r);
-    while (good && !s_stop) {
+    while (good && !s_stop && !board_lora_lend_yield_wanted()) {
         if (esp_timer_get_time() - slice > kSliceUs) {
             board_lora_lend_unlock();
             vTaskDelay(1);
@@ -149,26 +151,34 @@ static bool listen(usp_cpp_bus_driver::Lr20xx &r)
     return good;
 }
 
+/* A background borrower (board_lora_lend.h): it waits while an app has the
+ * radio, gives it back the moment one asks, and takes it again once free. */
 static void adsb_task(void *)
 {
-    if (!board_lora_lend_take(&s_stop)) {
-        ESP_LOGW(TAG, "the LR2021 could not be borrowed");
-        s_on = false;
-        s_task = NULL;
-        vTaskDelete(NULL);
-        return;
-    }
-    auto &r = *board_lora_lend_chip();
-    ESP_LOGI(TAG, "listening on 1090 MHz, %s antenna",
-             board_lora_antenna() == BOARD_ANT_EXTERNAL ? "external" : "internal");
     uint32_t faults = 0;
+    bool waiting_said = false;
     while (!s_stop) {
-        if (listen(r)) break;
-        faults++;
-        ESP_LOGW(TAG, "receiver fault, reconfiguring (%lu)", (unsigned long)faults);
-        vTaskDelay(pdMS_TO_TICKS(50));
+        if (!board_lora_lend_take_background()) {
+            if (!waiting_said) ESP_LOGI(TAG, "waiting for the LR2021");
+            waiting_said = true;
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        waiting_said = false;
+        auto &r = *board_lora_lend_chip();
+        ESP_LOGI(TAG, "listening on 1090 MHz, %s antenna",
+                 board_lora_antenna() == BOARD_ANT_EXTERNAL ? "external" : "internal");
+        s_listening = true;
+        while (!s_stop && !board_lora_lend_yield_wanted()) {
+            if (listen(r)) break;
+            faults++;
+            ESP_LOGW(TAG, "receiver fault, reconfiguring (%lu)", (unsigned long)faults);
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+        s_listening = false;
+        board_lora_lend_give();
+        if (!s_stop) ESP_LOGI(TAG, "yielded the LR2021 to an app");
     }
-    board_lora_lend_give();
     ESP_LOGI(TAG, "stopped: %lu detections", (unsigned long)s_detections);
     s_task = NULL;
     vTaskDelete(NULL);
@@ -201,11 +211,12 @@ extern "C" void board_lora_adsb_stop(void)
     if (!s_on) return;
     s_on = false;
     s_stop = true;
-    /* A slice is 20 ms; the lend may be waiting out a Meshtastic transmit. */
+    /* A slice is 20 ms, and a wait for the radio 100 ms. */
     for (int i = 0; i < 200 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
     if (s_task) ESP_LOGW(TAG, "receiver task did not stop");
     s_sink = nullptr;
 }
 
 extern "C" bool board_lora_adsb_running(void) { return s_on; }
+extern "C" bool board_lora_adsb_listening(void) { return s_listening; }
 extern "C" uint32_t board_lora_adsb_detections(void) { return s_detections; }

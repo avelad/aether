@@ -280,7 +280,7 @@ static int run_nfc_test(void)
             step("return to the saved Classic cards",click_text("Saved"));settle(50);
             step("select the saved Classic card",click_text("Classic test"));settle(50);
             step("Classic emulation opens",click_text("Emulate"));settle(100);
-            step("emulation status is active",os_ctrl_activity()!=NULL && says("Hold the device to a reader"));
+            step("emulation status is active",os_chip_foreground(OS_CHIP_NFC)!=NULL && says("Hold the device to a reader"));
             if(getenv("AETHER_NFC_SHOTS")){
                 char shot[512];snprintf(shot,sizeof shot,"%s/classic-%s-%s-%s-%s.bmp",getenv("AETHER_NFC_SHOTS"),types[type],
                     air?"air":board_info()->target==BOARD_TARGET_T_DISPLAY_P4_V2?"v2":"v1",getenv("AETHER_PANEL"),wide?"landscape":"portrait");
@@ -412,16 +412,14 @@ static int run_nfc_test(void)
         step("plain Emulate action opens",click_text("Emulate"));settle(100);
         nfc_capture("emulate",wide);
         os_ui_set_rotation_mode(wide?0:90);settle(100);
-        step("rotation preserves the emulated card",says("Taller")&&os_ctrl_activity()!=NULL);
+        step("rotation preserves the emulated card",says("Taller")&&os_chip_foreground(OS_CHIP_NFC)!=NULL);
         os_ui_set_rotation_mode(wide?90:0);settle(100);
-        step("active NFC is published",os_ctrl_activity()!=NULL);
+        step("active NFC is published",os_chip_foreground(OS_CHIP_NFC)!=NULL);
         os_notify_open_shade();settle(50);nfc_capture("control",wide);
-        step("centre shows active NFC",says("Emitting"));
-        lv_obj_t *stop_label=find_by_text(lv_layer_top(),"Stop");
-        step("centre exposes its own Stop action",stop_label!=NULL);
-        if(stop_label){lv_area_t stop_bounds;lv_obj_get_coords(stop_label,&stop_bounds);tap((stop_bounds.x1+stop_bounds.x2)/2,(stop_bounds.y1+stop_bounds.y2)/2,50);}
-        settle(50);
-        step("stopping clears activity",os_ctrl_activity()==NULL);
+        step("centre carries no activity card",find_by_text(lv_layer_top(),"Stop")==NULL);
+        os_notify_toggle_shade();settle(50);
+        step("the app stops its own emulation",click_text("Stop"));settle(50);
+        step("stopping releases the reader",os_chip_foreground(OS_CHIP_NFC)==NULL);
         step("return to reading",click_text("Read"));settle(100);
         setenv("AETHER_NFC_WRITE_PARTIAL", "1", 1);
         step("restore opens", click_text("Write")); settle(200);
@@ -455,7 +453,7 @@ static int run_nfc_test(void)
         setenv("AETHER_NFC_CLASSIC", "1", 1);
         os_app_open("nfc"); settle(100);
         step("UID emulation opens", click_text("Emulate")); settle(100);
-        step("emulation keeps a plain label and active status", !says("UID only") && os_ctrl_activity()!=NULL);
+        step("emulation keeps a plain label and active status", !says("UID only") && os_chip_foreground(OS_CHIP_NFC)!=NULL);
         unsetenv("AETHER_NFC_CLASSIC"); unsetenv("AETHER_NFC");
         unsetenv("AETHER_KEYBOARD"); settle(700);
         step("removing keyboard closes only accessory NFC",

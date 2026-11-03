@@ -448,6 +448,10 @@ end at Meshtastic's carrier (the driver skips a calibration it thinks it
 already made) and applies Meshtastic's configuration, or puts the chip back to
 sleep if Meshtastic was off.
 
+Espectro claims the chip it sweeps (`os_chip_claim`), so the status bar shows
+it and a running ADS-B receiver gives the LR2021 back for as long as the band is
+open (ADSB §4).
+
 The telemetry says **Meshtastic paused** under the chip's name only when
 Meshtastic actually had the radio. **Checked on V1**: with
 SFNarrow configured, broadcasts queued meanwhile were refused (telemetry,

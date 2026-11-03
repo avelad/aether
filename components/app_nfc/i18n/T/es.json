@@ -51,7 +51,6 @@
   "T_PREVIOUS": "Anterior",
   "T_PROTECTED": "Parte del contenido requiere una clave o no se ha podido leer.",
   "T_READ": "Leer",
-  "T_READER_ACTIVE": "Lector activo",
   "T_READING": "Leyendo datos",
   "T_READ_DATA": "Leer datos",
   "T_READ_ERR": "No se pudo leer. Mantén la tarjeta sobre el lector y reintenta.",

@@ -219,6 +219,15 @@ It only sees text actually on screen during the sweep, so a string behind a cond
 simulator cannot reach still needs the rule applied by hand — see
 [../docs/APP-PATTERN.md](../docs/APP-PATTERN.md).
 
+`--test-radio-owners` runs V1 with a simulated LR2021 (`AETHER_SIM_LORA=lr2021`,
+set by the test): Meshtastic on, the ADS-B tile switching the receiver on, the
+Meshtastic tile and notification turning to paused, an app's sweep sending ADS-B
+waiting and the notice naming both, ADS-B listening again when the app lets go,
+and the Settings › ADS-B switch stopping it. `AETHER_TEST_SHOTS=<dir>` writes the
+shade, the status bar and Settings; run it with `--panel amoled` and `--panel tft`.
+The simulator's ADS-B replay stands in for the receiver, so this checks the
+policy and the UI, not the board's 20 ms yield on hardware.
+
 `--test-front-led` exercises the real notification store, lock and LED worker
 against a simulated output. Run on V1, V2 and AIR using `AETHER_SIM_BOARD`:
 V1 has no output; V2/AIR pulse until unlock, including with PIN, retain unread

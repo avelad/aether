@@ -7,6 +7,7 @@
 #include "adsb.h"
 #include "adsb_db.h"
 #include "board.h"
+#include "os_svc.h"
 #include "svc_gnss.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -128,6 +129,9 @@ bool svc_adsb_start(void)
     __atomic_store_n(&s_tail, __atomic_load_n(&s_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
     s_lost = 0;
     s_wanted = true;
+    /* A background claim: the app on screen takes the radio first, and the
+     * status bar shows the receiver waiting meanwhile. */
+    os_chip_claim(OS_CHIP_LORA, "adsb", true);
     const bool ok = board_lora_adsb_start(sink, NULL);
     LOGI("start: %s", ok ? "listening" : "receiver refused");
     return ok;
@@ -138,6 +142,7 @@ void svc_adsb_stop(void)
     if (!s_wanted) return;
     s_wanted = false;
     board_lora_adsb_stop();
+    os_chip_release(OS_CHIP_LORA, "adsb");
     /* Off means off: what was heard is not kept to be shown as current
      * the next time somebody switches it on -- nor its rate, which read
      * "11 a minute" over an empty list after a stop. */
@@ -152,8 +157,8 @@ bool svc_adsb_running(void) { return s_wanted; }
 svc_adsb_state_t svc_adsb_state(void)
 {
     if (!s_wanted) return SVC_ADSB_OFF;
-    /* The receiver gives up at once when another job holds the LR2021. */
-    return board_lora_adsb_running() ? SVC_ADSB_LISTENING : SVC_ADSB_BUSY;
+    /* An app on screen has the LR2021: the receiver waits and comes back. */
+    return board_lora_adsb_listening() ? SVC_ADSB_LISTENING : SVC_ADSB_BUSY;
 }
 
 bool svc_adsb_reference(double *lat, double *lon)

@@ -6,7 +6,7 @@
 #include "nfc_ui.h"
 #include "aether_icons.h"
 #include "board.h"
-#include "os_ctrl.h"
+#include "os_svc.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_input.h"
@@ -94,19 +94,13 @@ static void identify_file(void) {
     s_alias[0]=0; nfc_name_load(path,s_alias,sizeof s_alias);
 }
 static const char *card_title(void) { return s_alias[0]?s_alias:type_name(s_tag.type); }
-static void stop_activity(void) { stop_all(); s_stopped=true; go(SAVED); }
+/* Who has the reader, for the status bar (os_svc.h, "who has which chip"):
+ * claimed while a field is up or an operation is running. */
 static void activity(void) {
-    const char *status=NULL;
-    if(s_operation==OP_CLASSIC || s_operation==OP_TYPE4) status=T(T_READING);
-    if(s_operation==OP_WRITE && !s_op_done) status=T(T_WRITE);
-    if(s_operation==OP_EMULATE && !s_op_done) status=T(T_EMU_EMIT);
-    if(s_field) status=T(T_READER_ACTIVE);
-    if(!status) {os_ctrl_set_activity(NULL);return;}
-    os_ctrl_activity_t a={.icon=AETHER_SYM_NFC,.name=T(T_NAME),.status=status,
-        .stop_label=T(T_STOP),.stop=stop_activity};
-    /* Interrupting a write can leave a partial card; its own screen owns Cancel. */
-    if(s_operation==OP_WRITE) a.stop=NULL;
-    os_ctrl_set_activity(&a);
+    const bool busy=s_field || s_operation==OP_CLASSIC || s_operation==OP_TYPE4 ||
+        ((s_operation==OP_WRITE || s_operation==OP_EMULATE) && !s_op_done);
+    if(busy) os_chip_claim(OS_CHIP_NFC,"nfc",false);
+    else os_chip_release(OS_CHIP_NFC,"nfc");
 }
 static void stop_all(void) {
     if(s_field || s_operation!=OP_NONE) board_nfc_stop();

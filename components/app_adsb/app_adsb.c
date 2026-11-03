@@ -843,7 +843,7 @@ static void refresh(void)
                                            : T(T_NOTE_OFF);
     set_text(s_note, note);
     lv_obj_set_hidden(s_note, note[0] == '\0');
-    lv_obj_set_style_text_color(s_note, lv_color_hex(st == SVC_ADSB_BUSY ? C_RED : on ? C_AMBER : C_DIM),
+    lv_obj_set_style_text_color(s_note, lv_color_hex(on ? C_AMBER : C_DIM),
                                 LV_PART_MAIN);
 
     sync_list(ref, rlat, rlon, now);

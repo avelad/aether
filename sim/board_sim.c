@@ -1453,8 +1453,15 @@ size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows)
     sp_pump();
     return spec_acc_rows(&s_sp_acc, dst, max_rows);
 }
-bool board_lora_lent(void) { return s_sp_on && s_sp_lora; }
-bool board_lora_lent_from_mesh(void) { return board_lora_lent() && s_ls_from_mesh; }
+/* The ADS-B replay stands in for the background borrower: it holds the radio
+ * while nothing reserves it and no sweep has it, as the real one does
+ * (board_lora_adsb.cpp). */
+static atomic_bool s_lora_reserved;
+void board_lora_reserve(bool on) { atomic_store(&s_lora_reserved, on); }
+bool board_lora_adsb_listening(void);
+bool board_lora_lent_to_background(void) { return board_lora_adsb_listening(); }
+bool board_lora_lent(void) { return (s_sp_on && s_sp_lora) || board_lora_adsb_listening(); }
+bool board_lora_lent_from_mesh(void) { return s_sp_on && s_sp_lora && s_ls_from_mesh; }
 bool board_subghz_analysing(void) { return s_sg_sweeping; }
 
 uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
@@ -1928,6 +1935,7 @@ static void *adsb_replay_thread(void *arg)
                 const size_t c = 13 + 2 * b + (bit ? 0 : 1);
                 chips[c >> 3] |= (uint8_t)(0x80u >> (c & 7));
             }
+            if (!board_lora_adsb_listening()) continue;    /* an app has the radio */
             atomic_fetch_add(&s_adsb_detections, 1);
             if (s_adsb_sink) s_adsb_sink(s_adsb_ctx, chips, sizeof chips, ADSB_REPLAY[i].rssi_x2);
         }
@@ -1962,4 +1970,8 @@ void board_lora_adsb_stop(void)
 }
 
 bool board_lora_adsb_running(void) { return atomic_load(&s_adsb_on); }
+bool board_lora_adsb_listening(void)
+{
+    return atomic_load(&s_adsb_on) && !atomic_load(&s_lora_reserved) && !(s_sp_on && s_sp_lora);
+}
 uint32_t board_lora_adsb_detections(void) { return atomic_load(&s_adsb_detections); }

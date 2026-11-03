@@ -1,6 +1,8 @@
 #include "os_ctrl.h"
 
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "nvs.h"
 #include "os_audio.h"
@@ -13,6 +15,8 @@
 #include "aether_icons.h"
 #include "aether_font.h"
 #include "os_svc.h"
+#include "board.h"
+#include "svc_adsb.h"
 #include "svc_gnss.h"
 
 #include "os_ctrl_i18n_L.inc"
@@ -62,8 +66,11 @@ static void ringer_cb(lv_event_t *e)
  * A callback that restyles only the tile it was on was fine while the toggles
  * were independent. They are not: the C6 runs one mode, so switching Wi-Fi on
  * puts Remote ID out, and airplane mode puts all four out. The tile you did not
- * touch has to change too, or the grid shows a state the device is not in. */
-static lv_obj_t *s_t_rid, *s_t_wifi, *s_t_bt, *s_t_mesh, *s_t_air;
+ * touch has to change too, or the grid shows a state the device is not in.
+ * Meshtastic and ADS-B also change under an open shade -- an app takes the
+ * LR2021 -- so a timer re-reads them while it is open. */
+static lv_obj_t *s_t_rid, *s_t_wifi, *s_t_bt, *s_t_mesh, *s_t_adsb, *s_t_air;
+static lv_timer_t *s_radio_timer;
 
 static void refresh_radios(void)
 {
@@ -73,10 +80,43 @@ static void refresh_radios(void)
                              os_radio_on(OS_RADIO_WIFI), 0x1f6feb);
     if (s_t_bt)   style_tile(s_t_bt,   AETHER_SYM_BT_ON, T(L_BT),
                              os_radio_on(OS_RADIO_BT), 0x4c8dff);
-    if (s_t_mesh) style_tile(s_t_mesh, AETHER_SYM_MESH, T(L_MESH),
-                             os_radio_on(OS_RADIO_MESH), 0x7048e8);
+    /* ON IS NOT IN USE. Switched on with its LR2021 lent out, Meshtastic is
+     * deaf and silent, and the tile says so in amber rather than in the same
+     * violet as a node that is listening. A tap still switches it off. */
+    if (s_t_mesh) {
+        const bool on = os_radio_on(OS_RADIO_MESH);
+        const bool paused = on && board_lora_lent();
+        style_tile(s_t_mesh, AETHER_SYM_MESH, T(paused ? L_PAUSED : L_MESH), on,
+                   paused ? 0x9a6a00 : 0x7048e8);
+    }
+    /* Waiting for an app to give the LR2021 back is still on, and in amber. */
+    if (s_t_adsb) {
+        const svc_adsb_state_t st = svc_adsb_state();
+        style_tile(s_t_adsb, AETHER_SYM_ADSB,
+                   T(st == SVC_ADSB_BUSY ? L_PAUSED : L_ADSB), st != SVC_ADSB_OFF,
+                   st == SVC_ADSB_BUSY ? 0x9a6a00 : 0x1a8a7d);
+    }
     if (s_t_air)  style_tile(s_t_air,  AETHER_SYM_AIRPLANE, T(L_AIRPLANE),
                              os_airplane(), 0xe3902b);
+}
+
+static void radio_timer_cb(lv_timer_t *t) { (void)t; refresh_radios(); }
+
+/* The tiles go with the shade; so do the pointers and the timer. */
+static void grid_deleted(lv_event_t *e)
+{
+    (void)e;
+    if (s_radio_timer) lv_timer_delete(s_radio_timer);
+    s_radio_timer = NULL;
+    s_t_rid = s_t_wifi = s_t_bt = s_t_mesh = s_t_adsb = s_t_air = NULL;
+}
+
+static void adsb_cb(lv_event_t *e)
+{
+    (void)e;
+    if (svc_adsb_running()) svc_adsb_stop();
+    else svc_adsb_start();
+    refresh_radios();
 }
 
 static void gps_cb(lv_event_t *e)
@@ -287,8 +327,8 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(box, false);
 
-    os_ctrl_build_activity(box);
     lv_obj_t *g = make_grid(box);
+    lv_obj_add_event_cb(g, grid_deleted, LV_EVENT_DELETE, NULL);
 
     refresh_ringer(make_tile(g, ringer_cb));
     /* No rotation-lock tile. It toggled between Auto and a fixed angle, and
@@ -301,7 +341,11 @@ void os_ctrl_build(lv_obj_t *parent)
     s_t_wifi = make_radio_tile(g, radio_cb, OS_RADIO_WIFI);
     s_t_bt   = make_radio_tile(g, radio_cb, OS_RADIO_BT);
     s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH);
+    /* ADS-B only where an LR2021 can hear 1090 MHz. Not a radio of its own and
+     * not a preference: it lends Meshtastic's chip for this session only. */
+    if (svc_adsb_available()) s_t_adsb = make_tile(g, adsb_cb);
     refresh_radios();
+    if (!s_radio_timer) s_radio_timer = lv_timer_create(radio_timer_cb, 1000, NULL);
 
     lv_obj_t *gps = make_tile(g, gps_cb);
     style_tile(gps, AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
@@ -321,4 +365,46 @@ void os_ctrl_build(lv_obj_t *parent)
     make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);
     lv_obj_t *media = os_nowplaying_bar(box, false);
     if (media) lv_obj_add_event_cb(media, media_visibility_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+/* --- the pause notice ----------------------------------------------------
+ *
+ * Pausing is the rule (the app on screen comes first, os_svc.h), and the user
+ * is told: one notification while Meshtastic or the ADS-B receiver is paused,
+ * naming whoever has the LR2021, taken back when they resume. The Walkie lets
+ * go of the radio for an instant at every switch between receive and
+ * transmit, so a resume must last two ticks before the notice goes. */
+void os_ctrl_chip_tick(void)
+{
+    static char shown_app[16], shown_title[48], shown_holder[16];
+    static int calm;
+
+    const char *holder = os_chip_foreground(OS_CHIP_LORA);
+    if (!holder && board_lora_lent_to_background()) holder = "adsb";
+
+    const bool mesh = os_radio_on(OS_RADIO_MESH) && board_lora_lent();
+    const bool adsb = svc_adsb_state() == SVC_ADSB_BUSY;
+    const char *title = mesh && adsb ? T(L_PAUSED_BOTH)
+                      : mesh         ? T(L_PAUSED_MESH)
+                      : adsb         ? T(L_PAUSED_ADSB)
+                                     : NULL;
+    const char *app = mesh ? "meshtastic" : "adsb";
+
+    if (!title || !holder) {
+        if (!shown_title[0] || ++calm < 2) return;
+        os_notify_drop(shown_app, shown_title);
+        shown_app[0] = shown_title[0] = shown_holder[0] = '\0';
+        return;
+    }
+    calm = 0;
+    if (!strcmp(shown_title, title) && !strcmp(shown_app, app) && !strcmp(shown_holder, holder))
+        return;
+    if (shown_title[0]) os_notify_drop(shown_app, shown_title);
+    const char *name = os_notify_app_name(holder);
+    char body[128];
+    snprintf(body, sizeof body, T(L_PAUSE_BODY), name && name[0] ? name : holder);
+    os_notify_post(app, OS_NOTE_INFO, title, body);
+    snprintf(shown_app, sizeof shown_app, "%s", app);
+    snprintf(shown_title, sizeof shown_title, "%s", title);
+    snprintf(shown_holder, sizeof shown_holder, "%s", holder);
 }

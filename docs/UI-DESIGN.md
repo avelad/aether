@@ -198,10 +198,48 @@ of what you are looking at, so turning 90° versus 270° puts it on opposite
 physical edges. That is what every other system does and it is the predictable
 answer; anchoring it to a physical edge means knowing which way you turned.
 
+### What the status bar's icons say
+
+Each icon is shown only while it is true. A radio icon means the radio is
+switched on (Remote ID, Wi-Fi, Bluetooth), GNSS means the receiver is powered
+now. **A chip in use is shown by who uses it**, read from the owner registry
+(`os_chip_*` in `os_svc.h`): one icon per claim, the owning app's own glyph,
+oldest first, at most four and then `+N`.
+
+| Icon | Means |
+|---|---|
+| Meshtastic, violet | switched on and listening |
+| Meshtastic, dim violet with an amber dot | switched on, its LR2021 lent to another job: deaf and silent |
+| An app's glyph, teal | that app holds a chip and receives |
+| An app's glyph, red | that app is transmitting (the Walkie on air) |
+| ADS-B, dim amber | the receiver is on but waiting for an app to give the LR2021 back |
+
+The CC1101, the nRF24 and the NFC reader appear the same way, as Sub-GHz,
+Espectro or NFC, while their app has the chip. V1's `EXT` stays after them.
+
 ### The shade
 
 Swiping down opens it, and the status bar is the tap target in both
 orientations, because that is where the clock is.
+
+The control centre at its top is **controls only**: round tiles, the
+brightness slider (and volume on V1), and the Now Playing bar when something is
+loaded. There are no activity cards; an app's work is stopped in the app.
+
+- **Meshtastic's tile has three states**: off, on (violet, "Meshtastic"), and
+  on with the LR2021 lent (amber, "Paused"). A tap switches it off in either
+  of the last two.
+- **ADS-B has a tile only where an LR2021 can hear 1090 MHz.** On is teal;
+  waiting for an app to give the radio back is amber, "Paused". It is session
+  only, like the app's own button and its row in Settings.
+- The tiles re-read the radios once a second while the shade is open, because
+  an app can take the LR2021 under it.
+
+**The app on screen comes first** on the LR2021, then the ADS-B receiver, then
+Meshtastic. Whatever is displaced pauses and resumes on its own, and the user
+is told: one notification ("Meshtastic paused", "ADS-B paused", or both)
+naming the app that has the radio, posted when the pause starts and taken back
+when it ends (`os_ctrl_chip_tick()`).
 
 ### The camera hole (V1 TFT)
 

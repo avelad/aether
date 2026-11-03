@@ -4981,23 +4981,52 @@ static void ls_give_back_locked(void)
 
 /* --- lending the radio (board_lora_lend.h) ---------------------------------
  *
- * One borrower at a time -- Espectro's sweep, or the Sub-GHz receiver when
- * there is no CC1101 -- and every one the same way: a transmit in flight
- * finishes first (cutting it would be a frame nobody hears the end of), the
- * chip is woken, and giving it back recalibrates at Meshtastic's carrier and
- * configures it, or puts it to sleep if Meshtastic was off. */
+ * One borrower at a time -- Espectro's sweep, the Walkie, the Sub-GHz receiver
+ * when there is no CC1101, or the ADS-B receiver -- and every one the same way:
+ * a transmit in flight finishes first (cutting it would be a frame nobody
+ * hears the end of), the chip is woken, and giving it back recalibrates at
+ * Meshtastic's carrier and configures it, or puts it to sleep if Meshtastic
+ * was off.
+ *
+ * THE APP ON SCREEN COMES FIRST. ADS-B is the one borrower that runs in the
+ * background, and it takes the radio as such: a foreground take asks it to
+ * yield and waits for it, a reservation (board_lora_reserve) keeps it waiting,
+ * and so does a short grace after a foreground give, so an app switching
+ * between receive and transmit is not overtaken in the gap. */
+static volatile bool s_lend_bg;       /* the holder is a background borrower */
+static volatile bool s_lend_yield;    /* a foreground take is waiting for it */
+static volatile bool s_lora_reserved;
+static volatile int64_t s_lend_fg_gave_us;
+static constexpr int64_t LEND_GRACE_US = 1500000;
+static constexpr int LEND_YIELD_WAIT_MS = 2000;
+
 bool board_lora_lend_take(volatile bool *cancel)
 {
     auto &d = Driver::GetInstance();
     if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) return false;
+    int yield_waited_ms = 0;
     while (!cancel || !*cancel) {
         lora_lock();
+        if (s_lora_lent && s_lend_bg) {   /* the background borrower gives way */
+            s_lend_yield = true;
+            lora_unlock();
+            if (yield_waited_ms >= LEND_YIELD_WAIT_MS) {
+                s_lend_yield = false;
+                ESP_LOGW(TAG, "LoRa (LR2021): background borrower did not yield");
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
+            yield_waited_ms += 10;
+            continue;
+        }
         if (s_lora_lent) {                 /* somebody else has it */
             lora_unlock();
             return false;
         }
         if (!s_lora_tx_active) {
             s_lora_lent = true;
+            s_lend_bg = false;
+            s_lend_yield = false;
             s_lent_from_mesh = s_lora_cfg_valid && !s_lora_asleep;
             const bool ok = lora_mode_locked(false);
             lora_unlock();
@@ -5007,14 +5036,54 @@ bool board_lora_lend_take(volatile bool *cancel)
         lora_unlock();
         vTaskDelay(pdMS_TO_TICKS(20));
     }
+    s_lend_yield = false;
     return false;
+}
+
+bool board_lora_lend_take_background(void)
+{
+    auto &d = Driver::GetInstance();
+    if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) return false;
+    if (s_lora_reserved || s_lend_yield ||
+        esp_timer_get_time() - s_lend_fg_gave_us < LEND_GRACE_US)
+        return false;
+    lora_lock();
+    const bool free = !s_lora_lent && !s_lora_tx_active && !s_lora_reserved && !s_lend_yield;
+    if (free) {
+        s_lora_lent = true;
+        s_lend_bg = true;
+        s_lent_from_mesh = s_lora_cfg_valid && !s_lora_asleep;
+        if (!lora_mode_locked(false)) ESP_LOGW(TAG, "LoRa (LR2021): lent radio did not wake");
+    }
+    lora_unlock();
+    return free;
+}
+
+bool board_lora_lend_yield_wanted(void)
+{
+    return s_lend_yield || s_lora_reserved;
 }
 
 void board_lora_lend_give(void)
 {
     lora_lock();
-    if (s_lora_lent) ls_give_back_locked();
+    if (s_lora_lent) {
+        if (!s_lend_bg) s_lend_fg_gave_us = esp_timer_get_time();
+        s_lend_bg = false;
+        ls_give_back_locked();
+    }
     lora_unlock();
+}
+
+extern "C" void board_lora_reserve(bool on)
+{
+    s_lora_reserved = on;
+    if (!on) s_lend_fg_gave_us = esp_timer_get_time();
+}
+
+extern "C" bool board_lora_lent_to_background(void)
+{
+    return s_lora_lent && s_lend_bg;
 }
 
 void board_lora_lend_lock(void) { lora_lock(); }

@@ -153,6 +153,19 @@ not listen for aircraft.
 radio it accepts. An app must never start or stop the service itself; a map has
 no business switching a radio on.
 
+### Claiming a radio chip
+
+An app that drives a radio chip says so with `os_chip_claim(chip, app_id,
+false)` while it uses it and `os_chip_release()` when it stops; the shell drops
+every foreground claim when the app closes, whether the app released or not.
+The claim is what the status bar shows (UI-DESIGN §4) and, for
+`OS_CHIP_LORA`, what makes the LR2021 the app's: a background holder (the
+ADS-B receiver) gives it back and waits until the last foreground claim goes.
+Claim before starting the radio, so the background holder is already yielding,
+or from the app's tick by asking the board whether the radio runs (Sub-GHz and
+Espectro do this). `os_chip_set_tx()` marks a transmitter red. A claim is an
+app id; the shell takes the icon and the name from the app.
+
 If you add another **hard** gate, it belongs in the same three places as the
 others: `os_app_open()`, the launcher's `gated` expression, and
 `gates_tick()` in `os_core.c`. A **soft** one belongs in none of them — it is a

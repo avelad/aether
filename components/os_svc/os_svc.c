@@ -3,6 +3,8 @@
 #include "board.h"
 #include "nvs.h"
 
+#include <string.h>
+
 bool os_svc_enabled(const char *key, bool dflt)
 {
     nvs_handle_t h;
@@ -178,3 +180,91 @@ void os_radio_apply(void)
     s_lora_applied = -1;
     rails_follow();
 }
+
+/* --- who has which chip ---------------------------------------------- */
+
+static os_chip_use_t s_uses[OS_CHIP_USES_MAX];
+static int s_uses_n;
+static uint32_t s_chip_rev;
+
+/* The LR2021 is reserved for as long as any foreground claim holds it. */
+static void lora_reserve_follow(void)
+{
+    static int applied = -1;
+    const bool want = os_chip_foreground(OS_CHIP_LORA) != NULL;
+    if ((int)want == applied) return;
+    board_lora_reserve(want);
+    applied = want;
+}
+
+static int chip_find(os_chip_t chip, const char *owner)
+{
+    for (int i = 0; i < s_uses_n; i++)
+        if (s_uses[i].chip == chip && strcmp(s_uses[i].owner, owner) == 0) return i;
+    return -1;
+}
+
+static void chip_remove(int i)
+{
+    memmove(&s_uses[i], &s_uses[i + 1], (size_t)(s_uses_n - i - 1) * sizeof s_uses[0]);
+    s_uses_n--;
+    s_chip_rev++;
+}
+
+void os_chip_claim(os_chip_t chip, const char *owner, bool background)
+{
+    if (!owner || chip >= OS_CHIP_COUNT) return;
+    int i = chip_find(chip, owner);
+    if (i < 0) {
+        if (s_uses_n == OS_CHIP_USES_MAX) return;
+        i = s_uses_n++;
+        s_uses[i] = (os_chip_use_t){.chip = chip, .owner = owner};
+    } else if (s_uses[i].background == background) {
+        return;
+    }
+    s_uses[i].background = background;
+    s_chip_rev++;
+    lora_reserve_follow();
+}
+
+void os_chip_release(os_chip_t chip, const char *owner)
+{
+    if (!owner) return;
+    const int i = chip_find(chip, owner);
+    if (i < 0) return;
+    chip_remove(i);
+    lora_reserve_follow();
+}
+
+void os_chip_release_foreground(void)
+{
+    for (int i = s_uses_n - 1; i >= 0; i--)
+        if (!s_uses[i].background) chip_remove(i);
+    lora_reserve_follow();
+}
+
+void os_chip_set_tx(const char *owner, bool tx)
+{
+    if (!owner) return;
+    for (int i = 0; i < s_uses_n; i++) {
+        if (strcmp(s_uses[i].owner, owner) != 0 || s_uses[i].tx == tx) continue;
+        s_uses[i].tx = tx;
+        s_chip_rev++;
+    }
+}
+
+int os_chip_uses(os_chip_use_t *out, int max)
+{
+    const int n = s_uses_n < max ? s_uses_n : max;
+    if (n > 0) memcpy(out, s_uses, (size_t)n * sizeof s_uses[0]);
+    return n;
+}
+
+const char *os_chip_foreground(os_chip_t chip)
+{
+    for (int i = 0; i < s_uses_n; i++)
+        if (s_uses[i].chip == chip && !s_uses[i].background) return s_uses[i].owner;
+    return NULL;
+}
+
+uint32_t os_chip_revision(void) { return s_chip_rev; }

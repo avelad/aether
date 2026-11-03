@@ -1343,10 +1343,23 @@ static void seg_clicked(lv_event_t *e)
  *). Only the LVGL task runs tick(), so one static copy is enough. */
 EXT_RAM_BSS_ATTR static board_subghz_signal_t s_fresh[16];
 
+/* Who has the radio, for the status bar and for the LR2021's priority
+ * (os_svc.h, "who has which chip"): claimed while it receives or analyses.
+ * Without the keyboard the radio is the LR2021, and the claim is what sends
+ * the ADS-B receiver waiting. */
+static void chip_sync(void)
+{
+    const os_chip_t chip = board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021 ? OS_CHIP_LORA
+                                                                              : OS_CHIP_CC1101;
+    if (board_subghz_running() || board_subghz_analysing()) os_chip_claim(chip, "subghz", false);
+    else os_chip_release(chip, "subghz");
+}
+
 static void tick(lv_timer_t *t)
 {
     (void)t;
     wake_sync();
+    chip_sync();
     if (s_next_mode >= 0) {
         const subghz_mode_t next = (subghz_mode_t)s_next_mode;
         while (os_view_depth() > 1) os_view_pop();
@@ -1548,6 +1561,7 @@ static void on_destroy(void)
     board_subghz_record_stop();
     board_subghz_analyse_stop();
     board_subghz_stop();
+    chip_sync();
     s_recording = false;
     wake_release();
     os_modal_close();

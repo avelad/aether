@@ -47,9 +47,15 @@ static lv_obj_t *s_time;
 static lv_obj_t *s_date;
 static lv_obj_t *s_batt;
 static lv_obj_t *s_batt_icon;
-static lv_obj_t *s_mesh_icon;
-static lv_obj_t *s_adsb_icon;
-static lv_obj_t *s_activity_icon;
+static lv_obj_t *s_mesh_icon;    /* the glyph and, over its corner, s_mesh_pause */
+static lv_obj_t *s_mesh_glyph;
+static lv_obj_t *s_mesh_pause;
+/* Who holds a radio chip (os_svc.h, "who has which chip"): one icon a claim,
+ * at most CHIP_ICONS of them, then "+N". */
+#define CHIP_ICONS 4
+static lv_obj_t *s_chip_icon[CHIP_ICONS];
+static uint32_t s_chip_col[CHIP_ICONS];
+static lv_obj_t *s_chip_more;
 #ifndef AETHER_SIM
 #include "sdkconfig.h"
 #endif
@@ -286,6 +292,9 @@ void os_app_open(const char *id)
 
     os_input_set_view(NULL);
     clear_stack();
+    /* Whatever the app that just closed was holding is not held any more,
+     * whether or not it said so (os_svc.h, "who has which chip"). */
+    os_chip_release_foreground();
     s_current = next;
 
     lv_obj_t *root = make_view_root(false);
@@ -716,6 +725,37 @@ static void icon_show(lv_obj_t *l, bool on)
     else    lv_obj_set_hidden(l, true);
 }
 
+/* WHO HAS EACH CHIP, from the owner registry: the owning app's own icon, teal
+ * while it receives, red while it transmits, and a dim amber for a background
+ * claim (ADS-B) that is waiting for an app to give the LR2021 back. */
+static void chip_icons_refresh(void)
+{
+    os_chip_use_t u[OS_CHIP_USES_MAX];
+    const int n = os_chip_uses(u, OS_CHIP_USES_MAX);
+    for (int i = 0; i < CHIP_ICONS; i++) {
+        if (!s_chip_icon[i]) continue;
+        if (i >= n) { icon_show(s_chip_icon[i], false); continue; }
+        const os_app_t *app = os_app_find(u[i].owner);
+        const bool waiting = u[i].background && u[i].chip == OS_CHIP_LORA &&
+                             !board_lora_lent_to_background();
+        const uint32_t col = u[i].tx ? 0xe5484d : waiting ? 0x8a6d1f : 0x3fc1b0;
+        set_text_if_changed(s_chip_icon[i], app && app->icon ? app->icon : AETHER_SYM_SUBGHZ);
+        if (col != s_chip_col[i]) {
+            lv_obj_set_style_text_color(s_chip_icon[i], lv_color_hex(col), LV_PART_MAIN);
+            s_chip_col[i] = col;
+        }
+        icon_show(s_chip_icon[i], true);
+    }
+    if (s_chip_more) {
+        if (n > CHIP_ICONS) {
+            char b[16];
+            snprintf(b, sizeof b, "+%d", n - CHIP_ICONS);
+            set_text_if_changed(s_chip_more, b);
+        }
+        icon_show(s_chip_more, n > CHIP_ICONS);
+    }
+}
+
 /* THE TWO KEYS THAT ARE NOT TEXT, and the seam that lets os_input hand them
  * over: it cannot call this file, because this file already requires it.
  *
@@ -847,16 +887,22 @@ static void status_tick(lv_timer_t *t)
      * drawing current. Enabled-but-idle shows nothing. */
     icon_show(s_gnss_icon, svc_gnss_running());
 
-    /* Meshtastic, on or off. A mesh node whose radio is off looks exactly like
-     * one nobody is talking to, and the two want telling apart without opening
-     * Settings to find out. */
-    icon_show(s_mesh_icon, os_radio_on(OS_RADIO_MESH));
-    /* The 1090 MHz receiver: it holds the LoRa chip, so while this shows the
-     * mesh icon beside it is a radio that is switched on and lent out. */
-    icon_show(s_adsb_icon, svc_adsb_running());
-    const os_ctrl_activity_t *activity = os_ctrl_activity();
-    if (activity && s_activity_icon) set_text_if_changed(s_activity_icon, activity->icon);
-    icon_show(s_activity_icon, activity != NULL);
+    /* Meshtastic, on or off -- and when on, listening or lent. A mesh node
+     * whose radio is off looks exactly like one nobody is talking to, and so
+     * does one whose LR2021 the Walkie has: switched on is not in use. Lent,
+     * the glyph dims and a pause mark sits on its corner. */
+    const bool mesh_on = os_radio_on(OS_RADIO_MESH);
+    const bool mesh_lent = mesh_on && board_lora_lent();
+    icon_show(s_mesh_icon, mesh_on);
+    icon_show(s_mesh_pause, mesh_lent);
+    static int mesh_lent_shown = -1;
+    if (s_mesh_glyph && (int)mesh_lent != mesh_lent_shown) {
+        lv_obj_set_style_text_color(s_mesh_glyph, lv_color_hex(mesh_lent ? 0x4a3a8a : 0x7048e8),
+                                    LV_PART_MAIN);
+        mesh_lent_shown = mesh_lent;
+    }
+    chip_icons_refresh();
+    os_ctrl_chip_tick();
 #ifdef OS_CORE_ANT_SELECTOR
     /* EXT FOR AS LONG AS THE SWITCH IS ON THE SOCKET, whatever is running:
      * the next thing to transmit on that radio -- Meshtastic, Sub-GHz, the
@@ -1056,21 +1102,44 @@ void os_core_start(void)
      * so "is the GPS on right now" is worth a glance and is not the same
      * question as "is GPS allowed".
      *
-     * Order across the cluster: Remote ID, Wi-Fi, Bluetooth, GNSS, mesh, ADS-B,
-     * the antenna (EXT, V1), unread, battery icon, percentage. */
+     * Order across the cluster: Remote ID, Wi-Fi, Bluetooth, GNSS, mesh, the
+     * chips in use (oldest claim first), the antenna (EXT, V1), unread,
+     * battery icon, percentage. */
     s_rid_icon = status_icon(right, AETHER_SYM_REMOTEID, 0x3fb950);
     s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, 0x58a6ff);
     s_bt_icon = status_icon(right, AETHER_SYM_BT_ON, 0x58a6ff);
     s_gnss_icon = status_icon(right, AETHER_SYM_GPSINFO, 0xd29922);
 
-    s_mesh_icon = lv_label_create(right);
-    lv_label_set_text(s_mesh_icon, AETHER_SYM_MESH);
-    lv_obj_set_style_text_font(s_mesh_icon, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_mesh_icon, lv_color_hex(0x7048e8), LV_PART_MAIN);
+    s_mesh_icon = lv_obj_create(right);
+    lv_obj_remove_style_all(s_mesh_icon);
+    lv_obj_set_size(s_mesh_icon, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_clickable(s_mesh_icon, false);
+    lv_obj_set_overflow_visible(s_mesh_icon, true);
     lv_obj_set_hidden(s_mesh_icon, true);
+    s_mesh_glyph = lv_label_create(s_mesh_icon);
+    lv_label_set_text(s_mesh_glyph, AETHER_SYM_MESH);
+    lv_obj_set_style_text_font(s_mesh_glyph, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_mesh_glyph, lv_color_hex(0x7048e8), LV_PART_MAIN);
+    /* Floating, so the mark overhangs the corner without widening the icon. */
+    s_mesh_pause = lv_obj_create(s_mesh_icon);
+    lv_obj_remove_style_all(s_mesh_pause);
+    lv_obj_set_floating(s_mesh_pause, true);
+    lv_obj_set_clickable(s_mesh_pause, false);
+    lv_obj_set_size(s_mesh_pause, 12, 12);
+    lv_obj_set_style_radius(s_mesh_pause, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_mesh_pause, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_mesh_pause, lv_color_hex(0xf0b429), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_mesh_pause, 2, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_mesh_pause, lv_color_hex(os_ui_color_bar()), LV_PART_MAIN);
+    lv_obj_align(s_mesh_pause, LV_ALIGN_BOTTOM_RIGHT, 4, 3);
+    lv_obj_set_hidden(s_mesh_pause, true);
 
-    s_adsb_icon = status_icon(right, AETHER_SYM_ADSB, 0x3fc1b0);
-    s_activity_icon = status_icon(right, AETHER_SYM_NFC, 0x62d7ac);
+    for (int i = 0; i < CHIP_ICONS; i++) s_chip_icon[i] = status_icon(right, AETHER_SYM_SUBGHZ, 0x3fc1b0);
+    for (int i = 0; i < CHIP_ICONS; i++) s_chip_col[i] = 0x3fc1b0;
+    s_chip_more = lv_label_create(right);
+    lv_obj_set_style_text_font(s_chip_more, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_chip_more, lv_color_hex(0x3fc1b0), LV_PART_MAIN);
+    lv_obj_set_hidden(s_chip_more, true);
 
 #ifdef OS_CORE_ANT_SELECTOR
     s_ant_ext = lv_label_create(right);

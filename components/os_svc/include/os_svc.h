@@ -133,6 +133,55 @@ void os_radio_apply(void);
  * once, which is right at boot, before anything has touched the link. */
 void os_svc_set_coproc_release(void (*release)(void));
 
+/* ------------------------------------------------------- who has which chip
+ *
+ * A radio switched on is not a radio in use. Meshtastic's LR2021 is lent to
+ * the Walkie, Sub-GHz, Espectro and the ADS-B receiver; the keyboard's CC1101,
+ * nRF24 and NFC reader each serve one app at a time. This registry says who
+ * holds each chip right now, so the status bar can show the user and not the
+ * setting.
+ *
+ * A claim is an app id (os_app_t.id): the shell takes the icon and the name
+ * from the app, so nothing here is localized. FOREGROUND claims belong to the
+ * app on screen and the shell drops them when it closes, whether the app did
+ * or not. A BACKGROUND claim (the ADS-B receiver) outlives its app.
+ *
+ * THE APP ON SCREEN COMES FIRST. A foreground claim on the LR2021 reserves it
+ * (board_lora_reserve): a background holder gives it back and waits until the
+ * last foreground claim on it is released.
+ *
+ * LVGL task only. */
+typedef enum {
+    OS_CHIP_LORA = 0,   /* the LR2021 (or SX1262) Meshtastic runs on   */
+    OS_CHIP_CC1101,     /* keyboard accessory, sub-GHz                  */
+    OS_CHIP_NRF24,      /* keyboard accessory, 2.4 GHz                  */
+    OS_CHIP_NFC,        /* ST25R3916, keyboard accessory or AIR onboard */
+    OS_CHIP_COUNT,
+} os_chip_t;
+
+typedef struct {
+    os_chip_t   chip;
+    const char *owner;      /* app id; a string literal that outlives the claim */
+    bool        background;
+    bool        tx;         /* transmitting right now */
+} os_chip_use_t;
+
+#define OS_CHIP_USES_MAX 8
+
+/* Claim `chip` for `owner`. Claiming again only updates `background`. */
+void os_chip_claim(os_chip_t chip, const char *owner, bool background);
+void os_chip_release(os_chip_t chip, const char *owner);
+/* Every foreground claim -- the shell calls it when the app on screen closes. */
+void os_chip_release_foreground(void);
+/* Mark `owner`'s claims as transmitting or not. */
+void os_chip_set_tx(const char *owner, bool tx);
+/* The claims, oldest first. Returns how many were copied. */
+int  os_chip_uses(os_chip_use_t *out, int max);
+/* The foreground claim on `chip`, or NULL. */
+const char *os_chip_foreground(os_chip_t chip);
+/* Bumped on every change, for a reader that redraws only when needed. */
+uint32_t os_chip_revision(void);
+
 /* The unwanted-tracker watch. On by default: it is receive-only and its whole
  * value is being on when you did not think to switch it on. */
 #define OS_SVC_TRACKERS      "trk"
