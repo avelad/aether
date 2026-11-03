@@ -1156,6 +1156,45 @@ bool   board_lora_lent_to_background(void);
  * reservation ends. The shell sets this from the owner registry (os_svc.h). */
 void   board_lora_reserve(bool on);
 
+/* --- the LR2021's own FFT ---------------------------------------------------
+ *
+ * A narrow window around one frequency, transformed by the LR2021 itself: a
+ * program for its internal CPU (lr2021-re's, in its Patch RAM) captures the
+ * raw baseband and returns 256 bins of power, so the P4 only reads them back
+ * and sleeps while the chip computes (board_lora_fft.cpp; ESPECTRO §9).
+ * `rate_hz` is the sample rate and so the span: 250,000 (±125 kHz, bins of
+ * 977 Hz) or 125,000 (±62.5 kHz). Only `passband_hz` around the centre is
+ * inside the chip's filter; the rest of the span is its roll-off.
+ *
+ * Bins are relative power in half-dB steps (0..255), not dBm: the FFT has no
+ * calibration. Display order -- lowest frequency first, the centre at bin 128.
+ * A row is the strongest of a few FFTs, so a short burst survives; `avg` is
+ * their mean, for a trace. Retuning clears the rows and moves `gen` on.
+ *
+ * Meshtastic's radio is lent while this runs, as for a sweep. The ring holds
+ * 640 rows (160 KB of PSRAM): an upright waterfall at one pixel a row. */
+#define BOARD_LORA_FFT_BINS 256
+#define BOARD_LORA_FFT_ROWS 640
+typedef struct {
+    bool     running;        /* tuned and producing rows */
+    uint32_t centre_hz;
+    uint32_t rate_hz;
+    uint32_t passband_hz;    /* ± this much around the centre is inside the filter */
+    uint16_t fps_x10;        /* FFTs a second, x10 */
+    uint32_t rows;           /* rows since the last tune */
+    uint32_t gen;            /* tunes since start */
+    uint8_t  avg[BOARD_LORA_FFT_BINS];
+} board_lora_fft_info_t;
+bool   board_lora_fft_available(void);
+bool   board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz);
+/* Move the window; false when not running or the rate is not one of the two. */
+bool   board_lora_fft_tune(uint32_t centre_hz, uint32_t rate_hz);
+void   board_lora_fft_stop(void);
+bool   board_lora_fft_running(void);
+bool   board_lora_fft_read(board_lora_fft_info_t *out);
+/* The newest rows first, BOARD_LORA_FFT_BINS bytes each; how many were copied. */
+size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows);
+
 /* --- ADS-B on the LR2021: 1090 MHz through the OOK packet engine -----------
  *
  * 1090 MHz is outside both of the LR2021's datasheet bands, and its raw I/Q

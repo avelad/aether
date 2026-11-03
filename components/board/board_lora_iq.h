@@ -28,6 +28,14 @@ float    board_lora_iq_rssi(void);
  * each is a gap in what was heard. 0 is the only healthy value. */
 uint32_t board_lora_iq_restarts(void);
 
+/* For the other borrowers of this file's receive setup (board_lora_fft.cpp),
+ * with the radio borrowed and its lock held: lr2021-sdr's receive
+ * configuration at `bw_hz` (31,250 to 250,000; the routed source runs at four
+ * times it) and gain step (0 = the AGC), and the hard reset that clears it and
+ * puts back LILYGO's initial setup. 0, or an LR2021_IQ_* error. */
+int board_lora_iq_configure_locked(uint32_t hz, uint32_t bw_hz, uint8_t gain_step);
+int board_lora_iq_reset_locked(void);
+
 /* Replay an OOK pulse list on the LR2021: the chip's OOK modem keys the carrier
  * from the bits the runs quantise to (board_lora_ook.cpp). `pulses` is signed
  * microseconds, positive = carrier on, the same list the CC1101 transmits, so

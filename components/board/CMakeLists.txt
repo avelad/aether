@@ -16,7 +16,8 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
 endif()
 # Every board has an LR2021 path (V1's LR2021 SKU, V2, AIR); the CC1101 and the
 # nRF24 inside these files are built only where the keyboard accessory fits.
-list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cpp" "lora_fsk_iq.c"
+list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cpp" "board_lora_fft.cpp"
+                       "lora_fsk_iq.c"
                        "../../libraries/lr2021-iq/src/lr2021_iq.c"
                        "../../libraries/lr2021-iq/src/lr2021_iq_dev.c"
                        "../../libraries/lr2021-iq/src/lr2021_iq_tx.c")
@@ -28,6 +29,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../../libraries/lr2021-iq/include"
     REQUIRES ${BOARD_REQUIRES}
+    EMBED_FILES "../../libraries/lr2021-iq/pram/pram.bin"
 )
 
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")

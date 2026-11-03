@@ -92,7 +92,7 @@ static void espectro_lr2021_story(void)
     step("LR2021 alone keeps Espectro on Home", os_app_hardware_present(os_app_find("espectro")));
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0);
+        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0); nvs_set_i32(h, "zspan", 0);
         nvs_commit(h); nvs_close(h);
     }
     os_app_open("espectro"); settle(80);
@@ -116,6 +116,39 @@ static void espectro_lr2021_story(void)
     step("its footnote names the cost", click_text("Opciones") &&
          says("Es también la radio de Meshtastic, así que Meshtastic se pausa mientras barre."));
     os_modal_close(); settle(20);
+    step("the LR2021 offers the zoom", says("Zoom"));
+    step("open the zoom", click_text("Zoom")); settle(80);
+    board_lora_fft_info_t zi;
+    step("the zoom hands the LR2021 from the sweep to its FFT",
+         board_lora_fft_running() && !board_lora_spectrum_running() &&
+         board_lora_fft_read(&zi) && zi.rate_hz == 250000 &&
+         zi.centre_hz >= 433050000u && zi.centre_hz <= 434775000u && says("LR2021"));
+    espectro_shot(1, "lr2021-zoom");
+    {
+        const int f0 = s_audit_bad, c0 = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_screen_active(), "espectro");
+        step("zoom text fits and glyphs resolve", f0 == s_audit_bad && c0 == s_clip_bad);
+    }
+    const uint32_t zc = zi.centre_hz;
+    step("step up by the filter's half-width", click_text(LV_SYMBOL_RIGHT)); settle(30);
+    step("the window moved 50 kHz", board_lora_fft_read(&zi) && zi.centre_hz == zc + 50000u);
+    step("narrow the span", click_text("±125")); settle(30);
+    step("±62.5 kHz runs at 125 kS/s", board_lora_fft_read(&zi) && zi.rate_hz == 125000);
+    espectro_shot(1, "lr2021-zoom-narrow");
+    os_ui_set_rotation_mode(0); settle(80);
+    step("upright the zoom keeps the FFT", board_lora_fft_running() && says("CENTRO"));
+    espectro_shot(0, "lr2021-zoom");
+    {
+        const int f0 = s_audit_bad, c0 = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_screen_active(), "espectro");
+        step("upright zoom text fits", f0 == s_audit_bad && c0 == s_clip_bad);
+    }
+    os_ui_set_rotation_mode(90); settle(80);
+    step("back to the waterfall", click_text("Cascada")); settle(80);
+    step("leaving the zoom gives the LR2021 back to the sweep",
+         !board_lora_fft_running() && board_lora_spectrum_running());
     setenv("AETHER_KEYBOARD", "1", 1);
     ESPECTRO_WAIT(board_subghz_spectrum_running()); settle(20);
     step("plugging the keyboard moves 433 MHz to the CC1101",

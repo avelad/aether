@@ -1453,6 +1453,122 @@ size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows)
     sp_pump();
     return spec_acc_rows(&s_sp_acc, dst, max_rows);
 }
+/* --- the LR2021's on-chip FFT -------------------------------------------------
+ * Rows of 256 half-dB bins, in display order, at the rate the device makes
+ * them (four FFTs a row, ~23 rows a second at 250 kS/s). The picture is the
+ * one measured at 869.525 MHz on V1: a flat floor inside the ±50 kHz filter,
+ * the roll-off past it, four narrow lines 30 kHz apart, and a signal that
+ * keys on and off. */
+static bool s_fft_on, s_fft_mesh;
+static uint32_t s_fft_centre, s_fft_rate, s_fft_rows, s_fft_gen, s_fft_t0;
+static uint8_t s_fft_ring[BOARD_LORA_FFT_ROWS][BOARD_LORA_FFT_BINS];
+static uint8_t s_fft_avg[BOARD_LORA_FFT_BINS];
+static uint32_t s_fft_rng = 1;
+
+static int fft_noise(void)
+{
+    s_fft_rng = s_fft_rng * 1103515245u + 12345u;
+    return (int)((s_fft_rng >> 16) % 9) - 4;
+}
+
+static int fft_bin_of(int32_t off_hz)
+{
+    return BOARD_LORA_FFT_BINS / 2 + (int)((int64_t)off_hz * BOARD_LORA_FFT_BINS / (int32_t)s_fft_rate);
+}
+
+static void fft_row(uint32_t t_ms, uint8_t *row)
+{
+    const int32_t pb = (int32_t)(50000u / 250u * (s_fft_rate / 1000u));
+    static const int32_t LINES[4] = { -40500, -10000, 20000, 50500 };
+    const bool keyed = (t_ms / 700u) % 3u == 0;
+    for (int k = 0; k < BOARD_LORA_FFT_BINS; k++) {
+        const int32_t off = (int32_t)((int64_t)(k - BOARD_LORA_FFT_BINS / 2) * (int32_t)s_fft_rate / BOARD_LORA_FFT_BINS);
+        int v = 120 + fft_noise();
+        const int32_t over = (off < 0 ? -off : off) - pb;
+        if (over > 0) v -= (int)(over / 1000);
+        if (keyed) {
+            const int d = k - fft_bin_of(12000);
+            if (d >= -3 && d <= 3) v += 50 - d * d * 4;
+        }
+        row[k] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+    for (int i = 0; i < 4; i++) {
+        const int k = fft_bin_of(LINES[i]);
+        if (k >= 0 && k < BOARD_LORA_FFT_BINS) row[k] = (uint8_t)(row[k] + 34);
+    }
+}
+
+static void fft_pump(void)
+{
+    if (!s_fft_on) return;
+    const uint32_t per_row_ms = s_fft_rate == 250000u ? 4000u / 91u : 4000u / 60u;
+    const uint32_t now = sp_now_ms() - s_fft_t0;
+    while ((s_fft_rows + 1) * per_row_ms <= now + BOARD_LORA_FFT_ROWS * per_row_ms) {
+        fft_row(s_fft_rows * per_row_ms, s_fft_ring[s_fft_rows % BOARD_LORA_FFT_ROWS]);
+        s_fft_rows++;
+    }
+}
+
+static void fft_tune(uint32_t centre, uint32_t rate)
+{
+    s_fft_centre = centre;
+    s_fft_rate = rate;
+    s_fft_rows = 0;
+    s_fft_gen++;
+    /* A screenful of history already there, as after a few seconds on the device. */
+    s_fft_t0 = sp_now_ms();
+}
+
+bool board_lora_fft_available(void) { return board_lora_spectrum_available(); }
+bool board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz)
+{
+    if (!board_lora_fft_available() || (rate_hz != 125000 && rate_hz != 250000)) return false;
+    fft_tune(centre_hz, rate_hz);
+    s_fft_mesh = svc_mesh_running();
+    s_fft_on = true;
+    return true;
+}
+bool board_lora_fft_tune(uint32_t centre_hz, uint32_t rate_hz)
+{
+    if (!s_fft_on || (rate_hz != 125000 && rate_hz != 250000)) return false;
+    fft_tune(centre_hz, rate_hz);
+    return true;
+}
+void board_lora_fft_stop(void) { s_fft_on = false; }
+bool board_lora_fft_running(void) { return s_fft_on; }
+bool board_lora_fft_read(board_lora_fft_info_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    if (!s_fft_on) return false;
+    fft_pump();
+    out->running = true;
+    out->centre_hz = s_fft_centre;
+    out->rate_hz = s_fft_rate;
+    out->passband_hz = 50000u / 250u * (s_fft_rate / 1000u);
+    /* A longer capture per FFT at the narrow rate: fewer a second. */
+    out->fps_x10 = s_fft_rate == 250000u ? 915 : 600;
+    out->rows = s_fft_rows;
+    out->gen = s_fft_gen;
+    const uint32_t n = s_fft_rows < 8 ? s_fft_rows : 8;
+    for (int k = 0; k < BOARD_LORA_FFT_BINS; k++) {
+        uint32_t sum = 0;
+        for (uint32_t r = 0; r < n; r++) sum += s_fft_ring[(s_fft_rows - 1 - r) % BOARD_LORA_FFT_ROWS][k];
+        s_fft_avg[k] = (uint8_t)(n ? sum / n : 0);
+    }
+    memcpy(out->avg, s_fft_avg, sizeof out->avg);
+    return true;
+}
+size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows)
+{
+    if (!dst || !s_fft_on) return 0;
+    fft_pump();
+    const size_t n = max_rows < s_fft_rows ? max_rows : (s_fft_rows < BOARD_LORA_FFT_ROWS ? s_fft_rows : BOARD_LORA_FFT_ROWS);
+    for (size_t r = 0; r < n; r++)
+        memcpy(dst + r * BOARD_LORA_FFT_BINS, s_fft_ring[(s_fft_rows - 1 - r) % BOARD_LORA_FFT_ROWS], BOARD_LORA_FFT_BINS);
+    return n;
+}
+
 /* The ADS-B replay stands in for the background borrower: it holds the radio
  * while nothing reserves it and no sweep has it, as the real one does
  * (board_lora_adsb.cpp). */
@@ -1460,8 +1576,8 @@ static atomic_bool s_lora_reserved;
 void board_lora_reserve(bool on) { atomic_store(&s_lora_reserved, on); }
 bool board_lora_adsb_listening(void);
 bool board_lora_lent_to_background(void) { return board_lora_adsb_listening(); }
-bool board_lora_lent(void) { return (s_sp_on && s_sp_lora) || board_lora_adsb_listening(); }
-bool board_lora_lent_from_mesh(void) { return s_sp_on && s_sp_lora && s_ls_from_mesh; }
+bool board_lora_lent(void) { return (s_sp_on && s_sp_lora) || s_fft_on || board_lora_adsb_listening(); }
+bool board_lora_lent_from_mesh(void) { return (s_sp_on && s_sp_lora && s_ls_from_mesh) || (s_fft_on && s_fft_mesh); }
 bool board_subghz_analysing(void) { return s_sg_sweeping; }
 
 uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)

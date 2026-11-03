@@ -313,6 +313,16 @@ void sg_stop(void)
 }
 
 int sg_band(void) { return s_band; }
+
+/* Where the zoom should look: the pinned step, else the sweep's peak, else
+ * the middle of the band. */
+uint32_t sg_focus_hz(void)
+{
+    if (s_band <= ESP_BAND_24 || !s_n) return 0;
+    if (s_cursor >= 0 && s_cursor < s_n) return s_freq[s_cursor];
+    if (s_snap.n && s_snap.peak < s_n && s_snap.max[s_snap.peak] > -128) return s_freq[s_snap.peak];
+    return s_freq[s_n / 2];
+}
 esp_src_t sg_source(void) { return s_src; }
 
 void sg_free(void)

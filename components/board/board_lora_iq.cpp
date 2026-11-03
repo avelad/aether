@@ -335,17 +335,18 @@ static const lr2021_iq_hal HAL = {
 };
 
 /* lr2021-sdr's receive configuration (lr2021_iq_configure): LoRa SF7 at
- * 31.25 kHz, which is what makes the routed source 125 kS/s, the path the
- * frequency selects, and the gain fixed: the samples are after the AGC, and
+ * `bw_hz`, which makes the routed source four times that -- the stream uses
+ * 31.25 kHz, 125 kS/s -- the path the frequency selects, and the gain step
+ * (0 = the AGC). The stream fixes it: the samples are after the AGC, and
  * with it a carrier stood 15 dB over the floor instead of 37 (V1). The library
  * lets an IMG_CAL error through (lr2021-sdr received with it near 100 MHz);
  * any other error, or a refused command, fails the configuration. */
-static int configure(uint32_t hz)
+static int configure(uint32_t hz, uint32_t bw_hz, uint8_t gain_step)
 {
     lr2021_iq_rx rx = {};
     rx.frequency_hz = hz;
-    rx.bandwidth_hz = 31250;
-    rx.gain_step = LR20XX_RADIO_COMMON_GAIN_STEP_G10;
+    rx.bandwidth_hz = bw_hz;
+    rx.gain_step = gain_step;
     rx.path = LR2021_IQ_PATH_AUTO;
     rx.route = LR2021_IQ_ROUTE_SOURCE2;
     uint16_t errors = 0;
@@ -415,7 +416,7 @@ static void iq_task(void *)
 
     while (!s_stop) {
         radio_bus_lock();
-        int e = configure(s_hz);
+        int e = configure(s_hz, 31250, LR20XX_RADIO_COMMON_GAIN_STEP_G10);
         lr2021_iq_result r = {};
         lr2021_iq_session ses = {};
         ses.duration_ms = 0;                             /* until the sink stops it */
@@ -455,6 +456,13 @@ static void iq_task(void *)
     s_task = NULL;
     vTaskDelete(NULL);
 }
+
+int board_lora_iq_configure_locked(uint32_t hz, uint32_t bw_hz, uint8_t gain_step)
+{
+    return configure(hz, bw_hz, gain_step);
+}
+
+int board_lora_iq_reset_locked(void) { return h_reset(nullptr); }
 
 /* The SPI device behind LILYGO's driver, and the buffers the fast path uses. */
 static bool buffers(void)
@@ -677,7 +685,7 @@ static void fsk_task(void *arg)
         core1_owned(true);
 
         radio_bus_lock();
-        int e = configure(job->hz);
+        int e = configure(job->hz, 31250, LR20XX_RADIO_COMMON_GAIN_STEP_G10);
         lora_fsk_iq_cursor cur = {};
         unsigned bursts = 0;
         lr2021_iq_tx_result r = {};

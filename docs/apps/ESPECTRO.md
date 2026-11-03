@@ -6,7 +6,8 @@ The keyboard accessory carries an nRF24L01+ beside the CC1101 and the ST25R3916.
 The nRF24 is a 2.4 GHz transceiver, not a spectrum analyser, and the difference
 is the whole design of §1–5. The CC1101 can say how strong a signal is, and §7
 is what changes when it can. §8 is the LR2021 — Meshtastic's LoRa chip on the
-V1 TFT SKU and on V2 — which can say it too, with no accessory at all.
+V1 TFT SKU and on V2 — which can say it too, with no accessory at all. §9 is
+the zoom: a ±125 kHz window the LR2021 transforms itself.
 
 ---
 
@@ -497,3 +498,80 @@ costs one full-screen frame, 110–180 ms, the same as opening an app.
 **Not measured**: absolute sensitivity at the band edges (no RF instrument;
 the floors at the edges sit within the band's own spread); V2's LR2021 (same
 backend, no board).
+
+---
+
+## 9. The zoom: an FFT on the LR2021
+
+A sweep reads one power per step, and its finest step is 25 kHz. To see what
+is *inside* a channel — a carrier and its sidebands, two transmitters a few
+kHz apart, a burst's shape in time — Espectro has a third view, **Zoom**: a
+256-bin FFT of a window around one frequency, computed by the LR2021 itself
+(`board_lora_fft.cpp`). It is offered on every sub-GHz band when the LR2021 is
+here, whichever radio sweeps the band: the wide view finds a signal and the
+zoom opens centred on it (the pinned step, else the peak).
+
+### 9.1 A program in the chip's patch RAM
+
+The LR2021's ROM 1.24 has an ARCv2 core and a 4 KB patch RAM. lr2021-re's
+`pram.bin` (MIT, Alex Beal; vendored in `libraries/lr2021-iq/pram/` by
+`tools/vendor-lr2021-iq.sh`, embedded with `EMBED_FILES`) runs there:
+
+- **Load**: 781 words written with `WriteRegMem32` (0x0105) to 0x801000 —
+  a write-only window; reading it stalls the chip — then `ActivatePram`
+  (0x012D) and a read-back at 0x101000. Its *hello* command answers `LRC1`.
+  About 100 ms. A reset clears it, and every tune resets (§9.3).
+- **FFT**: sub-command 9 `{9, nseg, overlap}` captures in raw packet mode
+  (0x0B) at four times the LoRa bandwidth — 250 kS/s at 62.5 kHz, 125 kS/s at
+  31.25 kHz — and leaves 256 half-dB values at 0x807B00, bin 0 at DC. The board
+  reorders them so the centre is bin 128.
+- **The task sleeps through the FFT.** It writes the command, sleeps, then
+  reads the status directly instead of busy-waiting on BUSY: the same frame
+  rate with the P4's task asleep 58 % of the time.
+
+**Measured on V1** (LR2021 SKU): 289 FFTs/s with one segment (2.84 ms a
+command, 0.56 ms reading 256 bytes); 91.5/s with four. A waterfall row is the
+per-bin maximum of four four-segment FFTs, so a short burst survives, and the
+trace is their mean — about 23 rows a second at 250 kS/s.
+
+### 9.2 What the axes can claim
+
+- **dB, not dBm.** The FFT is relative power with no calibration. The trace
+  reads in dB, and the peak in **dB over the floor** — the median of the bins
+  inside the filter.
+- **The span is wider than the filter.** At 250 kS/s the bins reach ±125 kHz
+  but only **±50 kHz is inside the chip's filter** (measured on V1); the rest is
+  roll-off, where a signal is attenuated and the floor falls away. It is
+  hatched and labelled *outside the filter*, and the peak is looked for inside
+  only. At 125 kS/s the board scales the same fraction (±25 kHz).
+- **‹ and ›** move the window by the filter's half-width, so the next window's
+  clean part starts where this one's ended.
+
+### 9.3 Measured on V1
+
+- **The program reloads on every tune.** With it active, the next receive
+  configuration fails on the bus and leaves the chip wedged until a reset, so
+  a tune is reset, configure, load (~100 ms) and raw mode. The bus is held for
+  the whole of each ~11 ms frame.
+- **93 FFTs a second at 250 kS/s, 67 at 125 kS/s** (four segments each), so
+  ~23 and ~17 rows a second.
+- **The axis runs the right way.** The board's 880.0088 MHz line sits at
+  +9 bins with the window at 880.000 MHz, and at −11.5 with it at 880.020.
+- **Passband**: 5 dB down at ±48 kHz at 250 kS/s; about ±25 kHz at 125 kS/s.
+- **Narrow lines near 869.5 MHz**, 30 kHz apart (869.4845, 869.515,
+  869.545, 869.5755 MHz), 15–20 dB over the floor, absent at 880 MHz. They
+  keep their RF frequency when the window moves and when the rate changes, so
+  they are not artefacts of a bin: the view shows them as signal, and nothing
+  here says where they come from.
+
+### 9.4 Upright
+
+The bar takes two rows when the zoom is on offer: the three views, then ‹ ›,
+Pause and Options. The span is in Options there; sideways it is a chip on the
+bar. The waterfall is one pixel a row, whole pixels a bin (three sideways,
+two upright, showing the middle bins when the screen is narrower than 256 of
+them), and the board keeps 640 rows of history in PSRAM.
+
+**Meshtastic is lent** for as long as the zoom is open, exactly as for a
+sweep (§8.3), and given back when it closes.
+

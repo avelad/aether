@@ -107,7 +107,7 @@ static const struct { uint8_t lo, hi; const char *tag; } WIFI[3] = {
 
 /* ------------------------------------------------------------------- state */
 
-enum { VIEW_BARS = 0, VIEW_WATERFALL = 1 };
+enum { VIEW_BARS = 0, VIEW_WATERFALL = 1, VIEW_ZOOM = 2 };
 
 static lv_obj_t *s_root;
 static lv_obj_t *s_stage;        /* the drawing surface; owns all geometry */
@@ -120,7 +120,8 @@ static lv_obj_t *s_dot;
 static lv_obj_t *s_peak_col;   /* landscape: gives way to the networks column */
 static lv_obj_t *s_net_col;    /* landscape only */
 static lv_obj_t *s_net_lbl;    /* the networks over the channel being read */
-static lv_obj_t *s_view_chip[2];
+static lv_obj_t *s_view_chip[3];
+static lv_obj_t *s_span_chip;     /* the zoom's span, landscape only */
 static lv_obj_t *s_pause_chip;
 static lv_obj_t *s_nets_chip;
 static lv_timer_t *s_tick;
@@ -147,7 +148,7 @@ static bool s_wf_dirty;
 static struct { lv_obj_t *obj; uint8_t group; uint8_t value; } s_chips[CHIPS_MAX];
 static int s_nchips;
 
-enum { G_WINDOW = 0, G_CADENCE, G_SCALE, G_RANGE, G_NETS, G_BAND, G_HOLD };
+enum { G_WINDOW = 0, G_CADENCE, G_SCALE, G_RANGE, G_NETS, G_BAND, G_HOLD, G_SPAN };
 
 /* --------------------------------------------------------------- settings */
 
@@ -163,7 +164,7 @@ static void settings_load(void)
      * whose persistence nobody ever tests. */
     if (nvs_open("espectro", NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 0;
-        if (nvs_get_i32(h, "view", &v) == ESP_OK) s_view = v ? VIEW_WATERFALL : VIEW_BARS;
+        if (nvs_get_i32(h, "view", &v) == ESP_OK && v >= VIEW_BARS && v <= VIEW_ZOOM) s_view = (int)v;
         if (nvs_get_i32(h, "auto", &v) == ESP_OK) s_auto = v != 0;
         if (nvs_get_i32(h, "ism", &v) == ESP_OK)  s_ism = v != 0;
         if (nvs_get_i32(h, "nets", &v) == ESP_OK) s_nets = v != 0;
@@ -176,11 +177,15 @@ static void settings_load(void)
         if (nvs_get_i32(h, "window", &v) == ESP_OK && (v == 100 || v == 300 || v == 1000)) {
             window = (uint16_t)v;
         }
+        /* kHz: 2.74 GHz in hertz does not fit an i32. */
+        if (nvs_get_i32(h, "zcentre", &v) == ESP_OK && v > 0) zm_set_centre((uint32_t)v * 1000u);
+        if (nvs_get_i32(h, "zspan", &v) == ESP_OK && v >= 0 && v <= 1) zm_set_span((uint8_t)v);
         nvs_close(h);
     }
     /* A band remembered from other hardware -- the keyboard's, last time --
      * is not one this board can measure now. */
     if (sg_band_source(s_band) == ESP_SRC_NONE) s_band = sg_band_default();
+    if (s_view == VIEW_ZOOM && !zm_available(s_band)) s_view = VIEW_WATERFALL;
     board_nrf_set_window(window);
     board_nrf_set_cadence((board_nrf_cadence_t)cadence);
 }
@@ -189,7 +194,9 @@ static void settings_save(void)
 {
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_i32(h, "view", s_view == VIEW_WATERFALL);
+    nvs_set_i32(h, "view", s_view);
+    nvs_set_i32(h, "zcentre", (int32_t)(zm_centre() / 1000u));
+    nvs_set_i32(h, "zspan", zm_span());
     nvs_set_i32(h, "auto", s_auto);
     nvs_set_i32(h, "ism", s_ism);
     nvs_set_i32(h, "nets", s_nets);
@@ -745,6 +752,7 @@ static void telemetry_paint(void)
 
 static void band_set(int band);
 static void band_restart(void);
+static void view_set(int view);
 
 /* THE HARDWARE CAN CHANGE UNDER AN OPEN APP. Pulling the keyboard with the
  * LR2021 still here keeps the app open (its `present` holds), but the band on
@@ -760,6 +768,10 @@ static void hardware_check(void)
         /* The sheet's chips name bands that may no longer be on offer. */
         if (os_modal_is_open()) os_modal_close();
         band_set(sg_band_default());
+    } else if (s_view == VIEW_ZOOM) {
+        /* The zoom is the LR2021's whoever sweeps the band, and it leaves
+         * with the LR2021 alone. */
+        if (!zm_available(s_band)) view_set(VIEW_WATERFALL);
     } else if (s_band != ESP_BAND_24 && want != sg_source()) {
         band_restart();
     }
@@ -775,7 +787,7 @@ static void chip_claim_if(os_chip_t chip, bool busy)
 
 static void chip_sync(void)
 {
-    chip_claim_if(OS_CHIP_LORA, board_lora_spectrum_running());
+    chip_claim_if(OS_CHIP_LORA, board_lora_spectrum_running() || board_lora_fft_running());
     chip_claim_if(OS_CHIP_CC1101, board_subghz_spectrum_running());
     chip_claim_if(OS_CHIP_NRF24, board_nrf_running());
 }
@@ -786,6 +798,10 @@ static void tick(lv_timer_t *t)
     chip_sync();
     hardware_check();
     if (!s_root) return;
+    if (s_view == VIEW_ZOOM && s_band != ESP_BAND_24) {
+        zm_tick(s_paused);
+        return;
+    }
     if (s_band != ESP_BAND_24) {
         sg_tick(s_paused);
         return;
@@ -886,6 +902,12 @@ static lv_obj_t *chip_make(lv_obj_t *parent, const char *txt, bool on, bool grow
     return c;
 }
 
+static void span_chip_paint(void)
+{
+    lv_obj_t *l = s_span_chip ? lv_obj_get_child(s_span_chip, 0) : NULL;
+    if (l) lv_label_set_text(l, zm_span_label());
+}
+
 static bool chip_is_on(uint8_t group, uint8_t value)
 {
     switch (group) {
@@ -896,6 +918,7 @@ static bool chip_is_on(uint8_t group, uint8_t value)
         case G_NETS:    return s_nets == (value == 0);
         case G_BAND:    return s_band == (int)value;
         case G_HOLD:    return sg_hold() == value;
+        case G_SPAN:    return zm_span() == value;
         default:        return false;
     }
 }
@@ -948,6 +971,10 @@ static void sheet_chip_cb(lv_event_t *ev)
             return;
         case G_HOLD:
             sg_set_hold(value);
+            break;
+        case G_SPAN:
+            zm_set_span(value);
+            span_chip_paint();
             break;
         default: break;
     }
@@ -1075,6 +1102,18 @@ static void options_open(lv_event_t *ev)
      * leads the sheet. */
     if (!s_wide) band_group(card);
 
+    if (s_view == VIEW_ZOOM) {
+        const char *span[2] = { "±125 kHz", "±62.5 kHz" };
+        sheet_group(colA, T(T_SPAN), G_SPAN, span, 2);
+        lv_obj_t *foot = lv_label_create(card);
+        lv_label_set_text(foot, T(T_FOOT_ZOOM));
+        lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(foot, LV_PCT(100));
+        lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
+        lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+        return;
+    }
+
     if (s_band != ESP_BAND_24) {
         const char *hold[3] = { "1 s", "3 s", "10 s" };
         sheet_group(colA, T(T_HOLD), G_HOLD, hold, 3);
@@ -1121,10 +1160,45 @@ static void band_open(lv_event_t *ev)
     band_group(card);
 }
 
+/* Into or out of the zoom the radio changes hands and the body is another
+ * one, so the face is rebuilt -- deferred, because the chip that asked is
+ * part of it (as band_async). */
+static void view_async(void *arg)
+{
+    view_set((int)(intptr_t)arg);
+}
+
+static void face_rebuild(void);
+
+static void view_set(int view)
+{
+    if (!s_root || view == s_view) return;
+    const bool zoom_is = view == VIEW_ZOOM;
+    if (zoom_is && !zm_available(s_band)) return;
+    s_view = view;
+    if (zoom_is) {
+        /* Centred on what the sweep was showing: the pinned step or the
+         * peak. A sweep that has not run yet leaves the last centre. */
+        const uint32_t hz = sg_focus_hz();
+        if (hz) zm_set_centre(hz);
+        sg_stop();
+        zm_start(zm_centre());
+    } else {
+        zm_stop();
+        sg_start(s_band);
+    }
+    settings_save();
+    face_rebuild();
+}
+
 static void view_cb(lv_event_t *ev)
 {
     const int v = (int)(intptr_t)lv_event_get_user_data(ev);
     if (v == s_view) return;
+    if (v == VIEW_ZOOM || s_view == VIEW_ZOOM) {
+        lv_async_call(view_async, (void *)(intptr_t)v);
+        return;
+    }
     s_view = v;
     settings_save();
     chip_style(s_view_chip[0], s_view == VIEW_BARS);
@@ -1145,6 +1219,19 @@ static void view_cb(lv_event_t *ev)
     if (s_stage) lv_obj_invalidate(s_stage);
 }
 
+static void zoom_step_cb(lv_event_t *ev)
+{
+    zm_step((int)(intptr_t)lv_event_get_user_data(ev));
+}
+
+static void zoom_span_cb(lv_event_t *ev)
+{
+    (void)ev;
+    zm_set_span(zm_span() ? 0 : 1);
+    span_chip_paint();
+    settings_save();
+}
+
 /* SIDEWAYS THE LAYER'S SWITCH IS ON THE BAR, NOT IN THE SHEET. As a fifth
  * group in Options it pushed the footnotes off a 568 px landscape sheet --
  * Cadence and Range already wrap to two rows of chips each -- and a layer you
@@ -1163,12 +1250,17 @@ static void nets_cb(lv_event_t *ev)
     if (s_stage) lv_obj_invalidate(s_stage);
 }
 
+static const char *pause_text(void)
+{
+    return s_paused ? T(T_RESUME) : T(T_PAUSE);
+}
+
 static void pause_cb(lv_event_t *ev)
 {
     (void)ev;
     s_paused = !s_paused;
     lv_obj_t *l = lv_obj_get_child(s_pause_chip, 0);
-    if (l) lv_label_set_text(l, s_paused ? T(T_RESUME) : T(T_PAUSE));
+    if (l) lv_label_set_text(l, pause_text());
     chip_style(s_pause_chip, s_paused);
 }
 
@@ -1273,13 +1365,25 @@ static void build_face(lv_obj_t *root)
 
     /* The bar of controls. Sideways it merges into the telemetry strip: 492 px
      * of height does not have a separate row to give away (UI-DESIGN §4). */
+    /* UPRIGHT WITH THE ZOOM ON OFFER THE BAR IS TWO ROWS. Three view chips,
+     * Pause and Options are ~650 px of chips and gaps in Spanish, on a 508 px
+     * bar, and icons alone still did not fit; the views take the first row and
+     * the second holds what acts on them -- the zoom's ‹ › and span too. */
+    const bool zoom_offered = zm_available(s_band);
+    const bool two_rows = zoom_offered && !s_wide;
     lv_obj_t *head = card_make(root);
-    lv_obj_set_height(head, s_wide ? 96 : 104);
+    if (two_rows) {
+        lv_obj_set_height(head, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_ver(head, 20, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(head, OS_CHIP_GAP, LV_PART_MAIN);
+    } else {
+        lv_obj_set_height(head, s_wide ? 96 : 104);
+    }
     lv_obj_set_style_radius(head, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(head, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(head, lv_color_hex(0x12161c), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(head, 16, LV_PART_MAIN);
-    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(head, two_rows ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(head, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -1293,19 +1397,45 @@ static void build_face(lv_obj_t *root)
     s_view_chip[1] = chip_make(head, T(T_WATERFALL), s_view == VIEW_WATERFALL, false);
     lv_obj_add_event_cb(s_view_chip[1], view_cb, LV_EVENT_CLICKED,
                         (void *)(intptr_t)VIEW_WATERFALL);
+    s_view_chip[2] = NULL;
+    if (zoom_offered) {
+        s_view_chip[2] = chip_make(head, T(T_ZOOM), s_view == VIEW_ZOOM, false);
+        lv_obj_add_event_cb(s_view_chip[2], view_cb, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)VIEW_ZOOM);
+    }
+
+    s_span_chip = NULL;
+    lv_obj_t *first_of_row2 = NULL;
+    if (s_view == VIEW_ZOOM) {
+        lv_obj_t *dn = chip_make(head, LV_SYMBOL_LEFT, false, false);
+        lv_obj_add_event_cb(dn, zoom_step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+        first_of_row2 = dn;
+        lv_obj_t *up = chip_make(head, LV_SYMBOL_RIGHT, false, false);
+        lv_obj_add_event_cb(up, zoom_step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+        /* Upright the span is in Options: with it the second row overflowed
+         * into a third. */
+        if (s_wide) {
+            s_span_chip = chip_make(head, zm_span_label(), false, false);
+            lv_obj_add_event_cb(s_span_chip, zoom_span_cb, LV_EVENT_CLICKED, NULL);
+        }
+    }
 
     lv_obj_t *spring = lv_obj_create(head);
     lv_obj_set_style_bg_opa(spring, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(spring, 0, LV_PART_MAIN);
     lv_obj_set_height(spring, 1);
     lv_obj_set_flex_grow(spring, 1);
+    if (!first_of_row2) first_of_row2 = spring;
+    if (two_rows) lv_obj_set_flex_in_new_track(first_of_row2, true);
+    /* Sideways the zoom's controls stand after the spring, by Pause. */
+    if (s_wide && s_view == VIEW_ZOOM) lv_obj_move_to_index(spring, lv_obj_get_index(first_of_row2));
 
     s_nets_chip = NULL;
     if (s_wide && s_band == ESP_BAND_24) {
         s_nets_chip = chip_make(head, "Wi-Fi", s_nets, false);
         lv_obj_add_event_cb(s_nets_chip, nets_cb, LV_EVENT_CLICKED, NULL);
     }
-    s_pause_chip = chip_make(head, s_paused ? T(T_RESUME) : T(T_PAUSE), s_paused, false);
+    s_pause_chip = chip_make(head, pause_text(), s_paused, false);
     lv_obj_add_event_cb(s_pause_chip, pause_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *opts = chip_make(head, T(T_OPTIONS), false, false);
     lv_obj_add_event_cb(opts, options_open, LV_EVENT_CLICKED, NULL);
@@ -1325,7 +1455,8 @@ static void build_face(lv_obj_t *root)
         s_peak_col = s_net_col = s_net_lbl = NULL;
         s_stage = NULL;
         s_canvas = NULL;
-        sg_build(body, s_wide, s_view, s_paused);
+        if (s_view == VIEW_ZOOM) zm_build(body, s_wide);
+        else                     sg_build(body, s_wide, s_view, s_paused);
         return;
     }
 
@@ -1431,11 +1562,32 @@ static void on_resize(lv_event_t *ev)
                       lv_display_get_vertical_resolution(NULL);
     if (wide == s_wide || !s_root) return;
     s_wide = wide;
+    face_rebuild();
+}
+
+static void face_rebuild(void)
+{
     s_canvas = NULL;
     s_stage = NULL;
     sg_forget();
+    zm_forget();
     lv_obj_clean(s_root);
     build_face(s_root);
+}
+
+/* Whatever this band and view measure with. */
+static void radio_start(void)
+{
+    if (s_band == ESP_BAND_24)  board_nrf_start(board_nrf_cadence());
+    else if (s_view == VIEW_ZOOM) zm_start(zm_centre());
+    else                        sg_start(s_band);
+}
+
+static void radio_stop(void)
+{
+    board_nrf_stop();
+    sg_stop();
+    zm_stop();
 }
 
 /* One radio at a time: the nRF24 and the CC1101 share the accessory's SPI bus
@@ -1445,19 +1597,14 @@ static void band_set(int band)
 {
     if (band < 0 || band >= ESP_BAND_COUNT || !s_root) return;
     if (band == s_band || sg_band_source(band) == ESP_SRC_NONE) return;
-    if (s_band == ESP_BAND_24) board_nrf_stop();
-    else                       sg_stop();
+    radio_stop();
     s_band = band;
     s_cursor = -1;
+    /* A new band is a new place to look: the wide view first. */
+    if (s_view == VIEW_ZOOM) s_view = VIEW_WATERFALL;
     settings_save();
-    if (s_band == ESP_BAND_24) board_nrf_start(board_nrf_cadence());
-    else                       sg_start(s_band);
-
-    s_canvas = NULL;
-    s_stage = NULL;
-    sg_forget();
-    lv_obj_clean(s_root);
-    build_face(s_root);
+    radio_start();
+    face_rebuild();
 }
 
 /* The same band on its other radio: the keyboard came, or went. */
@@ -1468,11 +1615,7 @@ static void band_restart(void)
     sg_stop();
     s_cursor = -1;
     sg_start(s_band);
-    s_canvas = NULL;
-    s_stage = NULL;
-    sg_forget();
-    lv_obj_clean(s_root);
-    build_face(s_root);
+    face_rebuild();
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -1507,8 +1650,7 @@ static void on_create(lv_obj_t *root)
     os_power_wake_lock();
 
     settings_load();
-    if (s_band == ESP_BAND_24) board_nrf_start(board_nrf_cadence());
-    else                       sg_start(s_band);
+    radio_start();
     nets_collect();
 
     build_face(root);
@@ -1522,8 +1664,7 @@ static void on_destroy(void)
     /* The sheet lives on the top layer, which outlives this root. */
     if (os_modal_is_open()) os_modal_close();
     s_nchips = 0;
-    board_nrf_stop();
-    sg_stop();
+    radio_stop();
     chip_sync();
     os_power_wake_unlock();
     settings_save();
@@ -1532,6 +1673,8 @@ static void on_destroy(void)
     free(s_cvbuf); s_cvbuf = NULL;
     sg_forget();
     sg_free();
+    zm_forget();
+    zm_free();
 
     s_root = NULL;
     s_stage = NULL;
@@ -1539,7 +1682,8 @@ static void on_destroy(void)
     s_peak_big = s_peak_sub = s_occ = s_rate = s_dot = NULL;
     s_peak_col = s_net_col = s_net_lbl = NULL;
     s_nnb = 0;
-    s_view_chip[0] = s_view_chip[1] = NULL;
+    s_view_chip[0] = s_view_chip[1] = s_view_chip[2] = NULL;
+    s_span_chip = NULL;
     s_pause_chip = NULL;
     s_nets_chip = NULL;
 }

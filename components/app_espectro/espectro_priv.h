@@ -109,9 +109,34 @@ void sg_set_view(int view);
 void sg_forget(void);
 void sg_free(void);
 
+/* Where a zoom into the running band should be centred, 0 when none runs. */
+uint32_t sg_focus_hz(void);
+
 /* How long the maximum is held, the one sub-GHz setting. */
 uint8_t sg_hold(void);
 void sg_set_hold(uint8_t idx);
+
+/* --- the zoom (espectro_zoom.c) ------------------------------------------- */
+
+/* A narrow window transformed by the LR2021 itself (board_lora_fft_*). It is
+ * offered on every sub-GHz band when the LR2021 is here, whichever radio
+ * sweeps the band: the wide view finds a signal, the zoom looks at it. */
+bool zm_available(int band);
+bool zm_start(uint32_t centre_hz);
+void zm_stop(void);
+bool zm_running(void);
+uint32_t zm_centre(void);
+void zm_set_centre(uint32_t hz);
+/* 0: ±125 kHz (250 kS/s), 1: ±62.5 kHz (125 kS/s). */
+uint8_t zm_span(void);
+void zm_set_span(uint8_t idx);
+const char *zm_span_label(void);
+/* Move by the filter's half-width, -1 down, +1 up. */
+void zm_step(int dir);
+void zm_build(lv_obj_t *body, bool wide);
+void zm_tick(bool paused);
+void zm_forget(void);
+void zm_free(void);
 
 #ifdef __cplusplus
 }

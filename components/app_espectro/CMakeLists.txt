@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "app_espectro.c" "espectro_subghz.c"
+    SRCS "app_espectro.c" "espectro_subghz.c" "espectro_zoom.c"
     INCLUDE_DIRS "include"
     REQUIRES assets lvgl__lvgl os_core os_i18n os_metrics os_modal os_power board rfscan_acc spec_acc esp_timer scan_table svc_scan os_ui
 )
