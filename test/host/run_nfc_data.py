@@ -55,6 +55,9 @@ with tempfile.TemporaryDirectory(prefix='aether-nfc-files-') as d:
         ('truncated',ntag[:50],False),('bad-byte',ntag.replace('Page 0: 00','Page 0: XX'),False)]
     desfire=(ROOT/'test/host/fixtures/desfire-public.nfc').read_text()
     ndef=(ROOT/'test/host/fixtures/type4-ndef.nfc').read_text()
+    long_ndef=ndef.replace('NDEF length: 9','NDEF length: 130')
+    long_ndef='\n'.join('NDEF data: '+bytes(range(130)).hex(' ').upper() if line.startswith('NDEF data:') else line for line in long_ndef.splitlines())+'\n'
+    fixtures.append(('long-ndef',long_ndef,True))
     fixtures += [('desfire-public',desfire,True),('type4-ndef',ndef,True),
         ('bad-ndef-length',ndef.replace('NDEF length: 9','NDEF length: 999999'),False),
         ('bad-ndef-size',ndef.replace('NDEF length: 9','NDEF length: 8'),False),

@@ -723,6 +723,12 @@ ported stack.
 
 **What it does not do**
 - Emulate Classic memory on AIR without a verified transparent TX route.
+- FeliCa Lite-S block reading/emulation, NFC-V/SLIX emulation or card-specific
+  balance/trip parsers; SLIX-specific native files and authentication.
+- Select a hybrid card's protocol, manage dictionary entries on screen, capture
+  a reader's PWD or generate model-specific PWDs.
+- Persist reader changes from Classic emulation or provide original/modified
+  card synchronization workflows.
 - Restore ST25TB, run Darkside or solve hardnested captures on-device.
 - DESFire EV2 secure messaging, DESFire writes/application emulation or PIN-based
   ISO 7816 profiles; automatic discovery of arbitrary application AIDs.

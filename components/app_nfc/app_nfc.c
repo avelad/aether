@@ -11,6 +11,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_list.h"
 #include "os_power.h"
 #include "esp_attr.h"
 #include <dirent.h>
@@ -36,6 +37,15 @@ static board_nfc_tag_t s_tag;
 EXT_RAM_BSS_ATTR static uint8_t s_dump[NFC_DUMP_MAX];
 EXT_RAM_BSS_ATTR static uint8_t s_keys[512*6];
 static size_t s_dump_len, s_mem_offset;
+typedef struct {flipper_nfc_content_t content;unsigned first_row;} memory_part_t;
+static memory_part_t *s_memory_parts;
+static unsigned s_memory_count,s_memory_capacity,s_memory_rows;
+static lv_obj_t *s_memory_list;
+static int32_t s_memory_scroll;
+static size_t s_memory_scroll_page=SIZE_MAX;
+/* os_list adds an eight-pixel gap between its fixed-height rows. */
+#define MEMORY_ROW_HEIGHT 36
+#define MEMORY_ROW_PITCH (MEMORY_ROW_HEIGHT+8)
 static char s_filename[64], s_alias[NFC_NAME_CAP], s_draft[NFC_NAME_CAP];
 static uint8_t s_sectors;
 static uint64_t s_key_a, s_key_b;
@@ -187,7 +197,7 @@ static void saved_tab(lv_event_t *e) {(void)e;stop_all();go(SAVED);}
 static void another_cb(lv_event_t *e) {
     (void)e;stop_all();s_have_tag=false;s_saved=false;s_stopped=false;go(READ);
 }
-static void memory_cb(lv_event_t *e) {(void)e;s_return=s_page;s_mem_offset=0;go(MEMORY);}
+static void memory_cb(lv_event_t *e) {(void)e;s_return=s_page;s_mem_offset=0;s_memory_scroll=0;s_memory_scroll_page=SIZE_MAX;go(MEMORY);}
 static void details_cb(lv_event_t *e) {(void)e;s_return=s_page;go(TECH);}
 static void detail_back(lv_event_t *e) {(void)e;go(s_return);}
 static void operation_start(operation_t op) {
@@ -458,7 +468,88 @@ static void render_saved(void) {
 }
 static void prev_memory(lv_event_t *e) {(void)e;size_t step=flipper_nfc_file_structured(&s_tag)?1:64;if(s_mem_offset>=step)s_mem_offset-=step;render();}
 static void next_memory(lv_event_t *e) {(void)e;if(flipper_nfc_file_structured(&s_tag)){if(s_mem_offset+1<s_content_pages)s_mem_offset++;}else if(s_mem_offset+64<s_dump_len)s_mem_offset+=64;render();}
+static unsigned memory_headers(const flipper_nfc_content_t *c){return c->offset?0:2u+!c->readable;}
+static void memory_clear(void){
+    free(s_memory_parts);s_memory_parts=NULL;s_memory_count=s_memory_capacity=s_memory_rows=0;s_memory_list=NULL;
+}
+static bool memory_cache(const flipper_nfc_content_t *content,void *context){
+    (void)context;
+    if(s_memory_count==s_memory_capacity){
+        unsigned cap=s_memory_capacity?s_memory_capacity*2:16;
+        memory_part_t *parts=realloc(s_memory_parts,cap*sizeof *parts);if(!parts)return false;
+        s_memory_parts=parts;s_memory_capacity=cap;
+    }
+    s_memory_parts[s_memory_count++]=(memory_part_t){.content=*content,.first_row=s_memory_rows};
+    s_memory_rows+=memory_headers(content)+(content->length+7)/8;return true;
+}
+static unsigned memory_part_at(unsigned row){
+    unsigned lo=0,hi=s_memory_count;
+    while(lo+1<hi){unsigned mid=lo+(hi-lo)/2;if(s_memory_parts[mid].first_row<=row)lo=mid;else hi=mid;}
+    return lo;
+}
+static void memory_remember(void){
+    s_memory_scroll=lv_obj_get_scroll_y(s_memory_list);if(s_memory_scroll<0)s_memory_scroll=0;
+    unsigned first=(unsigned)s_memory_scroll/MEMORY_ROW_PITCH;
+    s_mem_offset=flipper_nfc_file_structured(&s_tag)?memory_part_at(first):(first/8)*64u;
+    s_memory_scroll_page=s_mem_offset;
+}
+static void memory_scrolled(lv_event_t *e){
+    /* Rotation can resize and clamp the old viewport before render runs.
+     * Retain the last scroll in the original orientation during that gap. */
+    if(lv_event_get_target(e)==s_memory_list && s_wide && wide())memory_remember();
+}
+static void memory_row(lv_obj_t *parent,int index,void *context){
+    (void)context;char line[160]={0};bool metadata=false;
+    const flipper_nfc_content_t *entry=NULL;size_t offset=(size_t)index*8,first=offset,end=s_dump_len;
+    if(flipper_nfc_file_structured(&s_tag) && s_memory_count){
+        unsigned part=memory_part_at((unsigned)index),local=(unsigned)index-s_memory_parts[part].first_row;
+        entry=&s_memory_parts[part].content;unsigned headers=memory_headers(entry);
+        if(local<headers){
+            metadata=true;
+            if(local==0){
+                if(entry->ndef)snprintf(line,sizeof line,"%s",T(T_NDEF));
+                else if(entry->iso7816){
+                    char aid[33]={0};for(unsigned i=0;i<entry->iso_aid_length;i++)snprintf(aid+i*2,3,"%02X",entry->iso_aid[i]);
+                    snprintf(line,sizeof line,T(T_ISO_ENTRY),aid,(unsigned)entry->file);
+                }else{
+                    char aid[7];snprintf(aid,sizeof aid,"%02X%02X%02X",entry->application[0],entry->application[1],entry->application[2]);
+                    snprintf(line,sizeof line,T(T_ENTRY),aid,(unsigned)entry->file);
+                }
+            }else if(local==1)snprintf(line,sizeof line,T(T_DATA_COUNT),(unsigned)entry->captured,(unsigned)entry->declared);
+            else snprintf(line,sizeof line,"%s",T(T_PROTECTED));
+        }else{first=(local-headers)*8;offset=entry->offset+first;end=entry->length;}
+    }
+    if(!metadata){
+        size_t at=(size_t)snprintf(line,sizeof line,"%04X  ",(unsigned)offset);
+        for(size_t j=first;j<first+8 && j<end;j++){
+            if(!entry && s_tag.type==BOARD_NFC_T_CLASSIC && !nfc_classic_valid(s_tag.valid_blocks,(unsigned)(j/16)))
+                at+=(size_t)snprintf(line+at,sizeof line-at,"-- ");
+            else at+=(size_t)snprintf(line+at,sizeof line-at,"%02X ",entry?entry->data[j]:s_dump[j]);
+        }
+    }
+    lv_obj_t *label=metadata?small(parent,line):text(parent,line);lv_obj_set_height(label,MEMORY_ROW_HEIGHT);
+    lv_label_set_long_mode(label,metadata?LV_LABEL_LONG_MODE_SCROLL_CIRCULAR:LV_LABEL_LONG_MODE_CLIP);
+}
+static void render_memory_wide(void){
+    bool structured=flipper_nfc_file_structured(&s_tag);
+    heading(s_left,T(structured?T_CONTENT:T_MEMORY));
+    if(structured && !flipper_nfc_file_content_each(s_dump,s_dump_len,memory_cache,NULL))memory_clear();
+    unsigned count=structured?s_memory_rows:(unsigned)((s_dump_len+7)/8);
+    s_content_pages=s_memory_count;
+    s_memory_list=os_list_create(s_left);os_list_set_virtual(s_memory_list,MEMORY_ROW_HEIGHT);
+    os_list_set(s_memory_list,(int)count,memory_row,NULL);
+    if(!count)small(s_left,T(structured?T_NO_PUBLIC_FILES:T_NO_DUMP));
+    unsigned first=structured?(s_mem_offset<s_memory_count?s_memory_parts[s_mem_offset].first_row:0):(unsigned)(s_mem_offset/8);
+    lv_obj_update_layout(s_memory_list);
+    lv_obj_scroll_to_y(s_memory_list,s_memory_scroll_page==s_mem_offset?s_memory_scroll:(int32_t)(first*MEMORY_ROW_PITCH),LV_ANIM_OFF);
+    lv_obj_add_event_cb(s_memory_list,memory_scrolled,LV_EVENT_SCROLL,NULL);
+    lv_obj_set_scrollable(s_right,false);
+    lv_obj_t *summary=nf_scroll(s_right);info(summary);
+    lv_obj_set_style_pad_row(lv_obj_get_child(summary,0),8,0);
+    button(s_right,T_DONE,detail_back,NF_INSET);
+}
 static void render_memory(void) {
+    if(s_wide){render_memory_wide();return;}
     bool structured=flipper_nfc_file_structured(&s_tag);
     heading(s_left,T(structured?T_CONTENT:T_MEMORY));
     lv_obj_t *scroll=nf_scroll(s_left);char hex[640];size_t o=0;
@@ -492,7 +583,7 @@ static void render_memory(void) {
         }
     }
     if(o)text(scroll,hex);
-    /* Keep pagination and Done visible while the card summary scrolls. */
+    /* Portrait keeps its paged memory controls. */
     info(s_wide?nf_scroll(s_right):s_right);
     lv_obj_t *actions=nf_box(s_right,false,false);
     lv_obj_set_flex_align(actions,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
@@ -780,7 +871,9 @@ static void render(void) {
     bool editing=s_name_field && lv_obj_has_state(s_name_field,LV_STATE_FOCUSED);
     if(s_name_field) {snprintf(s_draft,sizeof s_draft,"%s",lv_textarea_get_text(s_name_field));os_input_hide();}
     s_status=s_progress=s_name_field=s_error=NULL;
-    lv_obj_clean(s_root);s_wide=wide();s_relayout=false;
+    if(s_memory_list && s_wide==wide())memory_remember();
+    s_memory_list=NULL;
+    lv_obj_clean(s_root);memory_clear();s_wide=wide();s_relayout=false;
     lv_obj_set_style_bg_color(s_root,lv_color_hex(NF_BG),0);lv_obj_set_style_bg_opa(s_root,LV_OPA_COVER,0);
     lv_obj_set_style_pad_all(s_root,32,0);lv_obj_set_style_pad_row(s_root,16,0);
     lv_obj_set_style_text_font(s_root,&aether_font_26,0);lv_obj_set_style_text_color(s_root,lv_color_hex(NF_TEXT),0);
@@ -990,6 +1083,7 @@ static void on_create(lv_obj_t *root) {
 }
 static void on_destroy(void) {
     if(s_timer){lv_timer_delete(s_timer);s_timer=NULL;}
+    memory_clear();
     content_forget();s_content_aid_field=s_content_key_field=s_content_number_field=s_content_file_field=NULL;memset(&s_content_request,0,sizeof s_content_request);
     os_input_hide();stop_all();wake(false);s_ul_key_field=NULL;memset(s_ul_key,0,sizeof s_ul_key);memset(s_ul_key_text,0,sizeof s_ul_key_text);s_magic_password_field=NULL;memset(s_magic_password,0,4);memset(s_magic_password_text,0,sizeof s_magic_password_text);s_root=s_name_field=s_status=s_progress=NULL;
 }

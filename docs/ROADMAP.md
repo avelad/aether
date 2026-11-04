@@ -465,7 +465,7 @@ keyboard gate (Phase 8).
 |---|---|---|
 | Read NFC-A/B/F/V, ST25TB | ✅ | Real cards, including transport cards; 1 ms RFAL worker task |
 | Native Flipper `.nfc` files | 🟢 | Version 4 only; native serializers, Classic unknown-byte/key maps and structured DESFire/Type-4A/B content; independent host fixtures; physical Flipper exchange owed |
-| Adaptive UI and named card library | 🟢 | 32-character display names, rename/delete, partial-read memory view, OS microSD gate and foreground NFC activity; simulator checks on V1/V2/AIR, both panels, orientations and six languages |
+| Adaptive UI and named card library | 🟢 | 32-character names, rename/delete, continuous virtual landscape memory and portrait pagination, OS microSD gate and foreground NFC activity; simulator checks on V1/V2/AIR, both panels, orientations and six languages |
 | Ultralight / NTAG read | 🟢 | Twelve native models, 16–492 pages, I2C sector mapping, optional PWD/3DES; public and secret pages distinguished; native host vectors and simulator coverage; per-card RF checks owed |
 | Ultralight C key dictionary | 🟢 | Explicit read-only search using Flipper's verbatim 48-key asset, user keys first, same-UID reactivation, mutual 3DES verification, progress and cancellation; host/simulator coverage; physical cards owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
@@ -484,6 +484,37 @@ keyboard gate (Phase 8).
 | Type-4A/B NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP TX/RX chaining/WTX and APDU retries; B uses the owning RFAL worker; physical cards owed |
 | Selected ISO 7816 files | 🟢 | Explicit 5–16-byte AID and file ID on A/B, bounded FCI/FCP parsing, transparent/record reads and EOF handling; host transcripts and simulator coverage; no automatic application discovery or PIN/secure ISO profiles |
 | DESFire authenticated content | 🟢 | Provided DES/2K3DES/3K3DES/AES keys, D40/EV1 mutual authentication and plain/MAC/encrypted reads; NIST/OpenSSL vectors, native-file and simulator coverage; physical cards owed; no EV2 secure messaging, writes or application emulation |
+
+The NFC reading baseline is Flipper's official
+[Reading NFC cards](https://docs.flipper.net/zero/nfc/read) page and its linked
+[password-unlocking workflows](https://docs.flipper.net/zero/nfc/unlock-with-password).
+The implemented protocol subset above does not establish full parity with that
+baseline. These gaps are distinct from the physical checks recorded above:
+
+| Reading-baseline gap | State | Present behavior and required coverage |
+|---|---|---|
+| FeliCa Lite-S data and emulation | 🔴 | NFC-F discovery retains IDm/PMm only; block/service reading, complete native-file preservation and Lite-S emulation are not integrated |
+| ICODE SLIX / SLIX2 / SLIX-L / SLIX-S models | 🟡 | Generic ISO15693 public blocks are readable; family identification, SLIX native files and family-specific metadata/authentication are absent; discovery captures at most 1 KiB |
+| NFC-V / SLIX emulation | 🔴 | The Aether listener chain serves NFC-A UID, Classic and Ultralight only; ISO15693/SLIX listener and HAL integration are absent |
+| Supported-card parsers | 🔴 | The viewer presents bytes and protocol metadata; Flipper's supported-card plugins for recognized balances, validity and trips are not ported |
+| Read a specific type / hybrid cards | 🔴 | RFAL uses a fixed discovery mask; no user selection of a card's protocol/personality |
+| On-screen Classic and Ultralight C dictionary management | 🟡 | System dictionaries, user files and supplied-key reads work; browsing, adding and deleting dictionary entries in the app are absent |
+| Classic emulation changes and original-card synchronization | 🔴 | Reader writes affect session RAM; persistent modified copies, original/modified selection and explicit same-card update/write-back/revert workflows are absent; ordinary verified data-block restore is implemented |
+| Ultralight / NTAG Unlock with Reader | 🔴 | No workflow captures a reader's four-byte PWD and then authenticates the physical tag; Ultralight C uses mutual 3DES and remains a separate key/dictionary path |
+| UID-derived Ultralight / NTAG passwords | 🔴 | Public and supplied-PWD reads work; no profile-specific password generation for the toy and Xiaomi families described by Flipper |
+
+Classic Mini/1K/4K dictionaries, Ultralight/NTAG public and supplied-key reads,
+Ultralight C dictionary search, DESFire public files, NFC-A identity and generic
+NFC-V/ST25TB capture have implemented paths. ST25TB's six native models require
+per-model physical checks. Generic discovery and native file support alone do
+not imply a protocol's memory emulation or application-level decoding.
+Flipper's upstream
+[listener registry](https://github.com/flipperdevices/flipperzero-firmware/blob/dev/lib/nfc/protocols/nfc_listener_defs.c)
+also exposes ISO15693/SLIX listeners; Aether's registered chain does not use them.
+Type-4A/B content and supplied-key DESFire D40/EV1 reads extend the cited reading
+baseline. ST25TB writing and DESFire EV2/writing/application emulation remain
+separate extensions. Darkside and an on-device hardnested solver are outside
+the requested scope.
 
 ### Sub-GHz (CC1101 or LR2021)
 

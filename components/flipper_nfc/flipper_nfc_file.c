@@ -463,10 +463,9 @@ static uint32_t file_size(const MfDesfireFileSettings *s) {
     }
     return 0;
 }
-bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
-                              flipper_nfc_content_t *content,unsigned *pages) {
-    if(!content || !pages)return false;
-    Native n;if(!native_open(text,size,&n))return false;
+static bool native_content(const Native *source,unsigned page,
+                           flipper_nfc_content_t *content,unsigned *pages) {
+    const Native n=*source;
     unsigned total=0;bool found=false;memset(content,0,sizeof *content);
     if((n.model==&nfc_device_iso14443_4a || n.model==&nfc_device_iso14443_4b) && n.has_ndef) {
         total=n.ndef_length?(n.ndef_length+63)/64:1;
@@ -500,5 +499,24 @@ bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
             }
         }
     }
-    *pages=total;native_close(&n);return found;
+    *pages=total;return found;
+}
+bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
+                              flipper_nfc_content_t *content,unsigned *pages) {
+    if(!content || !pages)return false;
+    Native n;if(!native_open(text,size,&n))return false;
+    bool ok=native_content(&n,page,content,pages);native_close(&n);return ok;
+}
+bool flipper_nfc_file_content_each(const uint8_t *text,size_t size,
+                                  flipper_nfc_content_cb callback,void *context){
+    if(!callback)return false;
+    Native n;if(!native_open(text,size,&n))return false;
+    flipper_nfc_content_t content;unsigned pages=0;
+    bool ok=true;
+    (void)native_content(&n,0,&content,&pages);
+    for(unsigned page=0;page<pages;page++){
+        unsigned total;
+        if(!native_content(&n,page,&content,&total) || !callback(&content,context)){ok=false;break;}
+    }
+    native_close(&n);return ok;
 }

@@ -24,6 +24,11 @@ typedef struct {
 } flipper_nfc_content_t;
 bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
                               flipper_nfc_content_t *content,unsigned *pages);
+/* Visit all 64-byte content parts after one native parse. The callback may
+ * return false to stop, for example when its bounded cache cannot grow. */
+typedef bool (*flipper_nfc_content_cb)(const flipper_nfc_content_t *content,void *context);
+bool flipper_nfc_file_content_each(const uint8_t *text,size_t size,
+                                  flipper_nfc_content_cb callback,void *context);
 bool flipper_nfc_st25tb_info(const uint8_t uid[8],uint8_t *type,uint16_t *blocks);
 
 #ifdef __cplusplus

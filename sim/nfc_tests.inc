@@ -54,6 +54,13 @@ static bool nfc_control_visible(const char *text) {
     lv_obj_t *label=nfc_button_label(lv_screen_active(),nfc_word(text));
     return label && nfc_fully_visible(lv_obj_get_parent(label));
 }
+static lv_obj_t *nfc_memory_scroll(lv_obj_t *o,const char *prefix){
+    if(lv_obj_check_type(o,&lv_label_class) && !strncmp(lv_label_get_text(o),prefix,strlen(prefix))){
+        for(lv_obj_t *p=lv_obj_get_parent(o);p;p=lv_obj_get_parent(p))if(lv_obj_is_scrollable(p))return p;
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(o);i++){lv_obj_t *list=nfc_memory_scroll(lv_obj_get_child(o,i),prefix);if(list)return list;}
+    return NULL;
+}
 static bool nfc_drag_scroll(lv_obj_t *o,bool horizontal) {
     lv_area_t area;if(!nfc_visible_bounds(o,&area))return false;
     int size=horizontal?area.x2-area.x1:area.y2-area.y1;
@@ -373,9 +380,15 @@ static int run_nfc_test(void)
                 step("open structured content",nfc_tap_visible("View memory"));settle(50);
                 step("the first file's physical bytes are visible",says(kind?"D1 01 05 54":"DE AD BE EF"));
                 if(!kind) {
-                    step("advance to a protected DESFire file",nfc_tap_visible("Next"));settle(30);
-                    step("protected content is explicit",nfc_says("Some content requires a key or could not be read."));
-                    step("return to the first DESFire file",nfc_tap_visible("Previous"));settle(30);
+                    if(wide){
+                        step("landscape content has no page buttons",!nfc_control_visible("Next") && !nfc_control_visible("Previous"));
+                        nfc_check_scrolls(lv_screen_active());
+                        step("all DESFire files share the continuous view",nfc_says("Some content requires a key or could not be read."));
+                    }else{
+                        step("advance to a protected DESFire file",nfc_tap_visible("Next"));settle(30);
+                        step("protected content is explicit",nfc_says("Some content requires a key or could not be read."));
+                        step("return to the first DESFire file",nfc_tap_visible("Previous"));settle(30);
+                    }
                 }
                 nfc_capture(kind?"ndef-content":"desfire-content",wide);
                 step("leave structured content",nfc_tap_visible("Done"));settle(30);
@@ -428,14 +441,31 @@ static int run_nfc_test(void)
             if(wide)step("open its full card detail",nfc_tap_visible("Open card"));
             nfc_check_scrolls(lv_screen_active());
             step("open memory for the photo's card",nfc_tap_visible("View memory"));settle(40);
-            step("Previous stays fully visible",nfc_control_visible("Previous"));
-            step("Next stays fully visible",nfc_control_visible("Next"));
+            step("page controls follow orientation",wide?(!nfc_control_visible("Previous") && !nfc_control_visible("Next")):(nfc_control_visible("Previous") && nfc_control_visible("Next")));
             step("Done stays fully visible",nfc_control_visible("Done"));
             nfc_capture("scroll-memory",wide);nfc_check_scrolls(lv_screen_active());
-            step("Next responds to a real tap",nfc_tap_visible("Next"));
-            step("the next physical memory page is shown",says("0040"));
-            step("Previous responds to a real tap",nfc_tap_visible("Previous"));
-            step("the first memory page is restored",says("0000"));
+            if(wide){
+                lv_obj_t *list=nfc_memory_scroll(lv_screen_active(),"0000  ");
+                step("continuous memory responds to a real drag",list && nfc_drag_scroll(list,false));
+                if(list){
+                    step("memory mounts a bounded visible window",lv_obj_get_child_count(list)<40);
+                    lv_obj_scroll_to_y(list,lv_obj_get_scroll_y(list)+lv_obj_get_scroll_bottom(list),LV_ANIM_OFF);settle(30);
+                    step("last physical bytes are reachable without page buttons",says("03F8"));
+                    step("scrolling to the end keeps the window bounded",lv_obj_get_child_count(list)<40);
+                    os_ui_set_rotation_mode(0);settle(30);
+                    step("portrait rotation preserves the selected memory page",nfc_control_visible("Previous") && nfc_control_visible("Next") && says("03C0"));
+                    os_ui_set_rotation_mode(90);settle(30);
+                    step("landscape rotation restores the final bytes",says("03F8") && !nfc_control_visible("Next"));
+                    list=nfc_memory_scroll(lv_screen_active(),"03F8");
+                    step("the memory scroll survives rotation",list!=NULL);
+                    if(list)lv_obj_scroll_to_y(list,0,LV_ANIM_OFF);settle(20);
+                }
+            }else{
+                step("Next responds to a real tap",nfc_tap_visible("Next"));
+                step("the next physical memory page is shown",says("0040"));
+                step("Previous responds to a real tap",nfc_tap_visible("Previous"));
+                step("the first memory page is restored",says("0000"));
+            }
             step("Done responds to a real tap",nfc_tap_visible("Done"));
             step("rename can stress a long human name",click_text("Rename"));settle(30);
             lv_obj_t *field=nfc_field(lv_screen_active());
@@ -457,7 +487,9 @@ static int run_nfc_test(void)
             nfc_check_scrolls(lv_screen_active());
             step("open technical details",click_text("Details"));settle(40);
             nfc_check_scrolls(lv_screen_active());nfc_capture("scroll-details",wide);
-            step("technical details leave Done reachable",nfc_tap_visible("Done"));
+            lv_obj_t *done=nfc_button_label(lv_screen_active(),nfc_word("Done"));
+            if(done)lv_obj_scroll_to_view(lv_obj_get_parent(done),LV_ANIM_OFF);settle(20);
+            step("technical details scroll exposes Done",nfc_tap_visible("Done"));
             os_app_home();
             /* Restore the short name so both orientations start with the photo. */
             FILE *name=fopen("/sdcard/nfc/04F53EC2F10F90.nfc.name","wb");

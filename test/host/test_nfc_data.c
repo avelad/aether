@@ -1,5 +1,6 @@
 #include "nfc_file.h"
 #include "flipper_mfc_restore.h"
+#include "flipper_nfc_file.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,21 @@
 static uint64_t seen;
 static unsigned fail_block;
 static bool only_b;
+typedef struct {unsigned count;bool long_ndef,stop;} content_walk_t;
+static bool content_part(const flipper_nfc_content_t *part,void *context){
+    content_walk_t *walk=context;unsigned index=walk->count++;
+    if(walk->long_ndef){
+        assert(index<3 && part->ndef && part->readable && part->captured==130 && part->declared==130);
+        assert(part->offset==index*64 && part->length==(index==2?2u:64u));
+        for(unsigned i=0;i<part->length;i++)assert(part->data[i]==index*64+i);
+    }else{
+        const uint8_t aid[]={1,2,3},bytes[]={0xde,0xad,0xbe,0xef};
+        assert(index<2 && !memcmp(part->application,aid,3) && part->file==index+1 && part->declared==4);
+        assert(part->readable==!index && part->length==(index?0u:4u));
+        if(!index)assert(!memcmp(part->data,bytes,4));
+    }
+    return !walk->stop;
+}
 static bool restore(void *ctx, uint8_t block, const uint8_t key[6], bool key_b, const uint8_t data[16])
 {
     (void)ctx; (void)data;
@@ -93,6 +109,12 @@ int main(int argc, char **argv)
     if (loaded) {
         assert(tag.uid_len <= 10);
         assert(!tag.magic_checked && tag.magic_kind==BOARD_NFC_MAGIC_NONE);
+        if(strstr(argv[1],"desfire-public") || strstr(argv[1],"long-ndef")){
+            content_walk_t walk={.long_ndef=strstr(argv[1],"long-ndef")!=NULL};
+            assert(flipper_nfc_file_content_each(data,len,content_part,&walk) && walk.count==(walk.long_ndef?3u:2u));
+            walk.count=0;walk.stop=true;
+            assert(!flipper_nfc_file_content_each(data,len,content_part,&walk) && walk.count==1);
+        }
         if(strstr(argv[1],"type4b-iso"))assert(tag.kind==BOARD_NFC_B && tag.type==BOARD_NFC_T_TYPE4 && tag.protocol_data[5]==0x81 && tag.content_bytes==4 && tag.files_read==1 && !tag.writable);
         if(strstr(argv[1],"desfire-authenticated"))assert(tag.type==BOARD_NFC_T_DESFIRE && tag.files_read==1 && !tag.protected_content && !tag.writable);
         if(strstr(argv[1],"partial-classic")) {

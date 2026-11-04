@@ -118,6 +118,15 @@ On top of the HAL, a trimmed `nfc_poller_defs` registers only the protocols the
 port drives: `iso14443_3a`, `iso14443_4a` and `mf_classic` for reading and writing, and the
 listeners of *Emulation* below.
 
+The NFC app presents protocol metadata and memory, without Flipper's
+`supported_cards` application plugins. NFC-F discovery supplies identity rather
+than FeliCa Lite-S block/service reads. NFC-V uses generic ISO15693 commands;
+SLIX-specific native models, metadata/authentication and listeners are not wired
+into this port. Discovery uses one fixed technology mask, without a hybrid-card
+protocol picker. The official
+[reading guide](https://docs.flipper.net/zero/nfc/read) is the functional baseline;
+its coverage and the remaining integration work are tracked in ROADMAP §K.
+
 ## MIFARE Classic
 
 **Reading.** `board_nfc`'s MIFARE Classic path runs on Flipper's poller
@@ -547,8 +556,11 @@ shows the library beside the selected card in landscape and opens a card's
 full detail in portrait. Buttons use 96 px touch targets, with 88 px navigation
 controls in landscape, 26 px body text and 20 px metadata.
 Lists and overflowing card or action columns accept vertical touch drags.
-The memory view keeps Previous, Next and Done outside the card-summary scroll
-viewport so they remain fully visible in landscape. Long names scroll inside
+Landscape memory uses a continuous virtual list with a bounded visible window.
+The card summary fills the other column above a fixed Done action. Structured
+files are parsed once per view rebuild and cached in 64-byte parts; scrolling
+does not repeatedly parse the native document. Portrait retains Previous/Next
+pagination and Done. Long names scroll inside
 the text field and use ellipses in the fixed-height library rows.
 
 A card can have an optional, editable display name of up to 32 characters.
@@ -560,7 +572,7 @@ Name changes use a temporary file and a recoverable backup, and leave the
 card payload unchanged. Deleting a card removes its name and backup too.
 
 Read data retains Classic block-validity and key masks for Mini, 1K and 4K.
-The result identifies partial reads; the paginated memory view marks unread
+The result identifies partial reads; the memory view marks unread
 Classic bytes with `--`. Write and Emulate operate on the selected read or saved
 card, using the board's validated restoration and emulation capabilities.
 Every emulation action is labelled Emulate. Cancel, Back, tab changes and
