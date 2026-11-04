@@ -23,7 +23,7 @@ struct Hardware {
     lilygo_device_driver::TDisplayP4Driver &driver;
     bool type_a(bool on) {
         return driver.IsXl9535Ready() && driver.chip().xl9535->GpioWrite(
-            lilygo_device_driver::t_display_p4::gpio::xl9535::kUsbHostPowerEn,
+            lilygo_device_driver::t_display_p4::gpio::xl9535::kTypeAUsbPowerEn,
             on ? 1 : 0);
     }
     bool boost(bool on) {

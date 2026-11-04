@@ -862,8 +862,9 @@ Local changes to a submodule are kept as patches in
   per-chip inits are private.
 - **`keyboard_sy7200a`** is the accessory's backlight; on V2 `sy7200a` is the
   screen's.
-- **`SetUsbHostPowerEnabled()` is V2-only** (XL9535 IO10, with
-  `InitUsbHostPower()`); V1 has no implementation and the AIR no API.
+- **`SetTypeAUsbPowerEnabled()` is V2-only** (XL9535 IO10, the Type-A load
+  switch only; the AXP517 boost is a separate call). V1 has no implementation
+  and the AIR no API. `board_usb_power.cpp` drives both halves itself.
 - **The AIR names parts by chip, like V2**: `InitLr2021()` /
   `SetLr2021OperatingMode()`, `IsEs8390Ready()` / `SetEs8390OperatingMode()`,
   `IsQmc6309Ready()` / `SetQmc6309Sleep()`, and `screen_type()` in its own
