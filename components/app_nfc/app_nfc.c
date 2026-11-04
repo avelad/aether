@@ -56,6 +56,8 @@ static bool s_magic_ready,s_magic_result;
 static lv_obj_t *s_ul_key_field;
 static char s_ul_key_text[33];static uint8_t s_ul_key[16];static size_t s_ul_key_size;
 static bool s_ul_writing;static page_t s_ul_return;
+static bool s_ul_dictionary;
+static board_nfc_ultralight_progress_t s_ul_report;
 static nfc_content_request_t s_content_request;
 static page_t s_content_return;
 static unsigned s_content_mode,s_content_cipher;
@@ -526,6 +528,8 @@ static void render_result(void) {
         lv_obj_set_clickable(s_left,true);lv_obj_set_scrollable(s_left,true);lv_obj_set_scroll_dir(s_left,LV_DIR_VER);
         small(s_left,T(s_dump_len==s_tag.blocks*4u?T_COMPLETE:T_PARTIAL_READ));
         char line[64];snprintf(line,sizeof line,T(T_UL_PAGES),(unsigned)(s_dump_len/4),s_tag.blocks);small(s_left,line);
+        if(s_ul_report.key_found)small(s_left,T(T_UL_DICT_FOUND));
+        else if(s_ul_report.exhausted)small(s_left,T(T_UL_DICT_EMPTY));
         heading(s_right,T(T_MEMORY));lv_obj_t *r=row(s_right);
         nf_grow(nf_button(r,T(T_VIEW_MEMORY),memory_cb,NF_INSET,NULL));nf_grow(nf_button(r,T(T_SAVE),save_cb,NF_ACCENT,NULL));
         if(magic_source())nf_grow(nf_button(r,T(T_MAGIC_CLONE),magic_cb,NF_TINT,NULL));
@@ -587,32 +591,41 @@ static void render_result(void) {
     button(s_right,T_AGAIN,another_cb,NF_INSET);
 }
 static void ultralight_key_cancel(lv_event_t *e){(void)e;os_input_hide();go(s_ul_return);}
+static void ultralight_dictionary(lv_event_t *e){
+    (void)e;os_input_hide();memset(s_ul_key,0,sizeof s_ul_key);s_ul_key_size=0;s_ul_key_text[0]=0;
+    if(s_ul_key_field)lv_textarea_set_text(s_ul_key_field,"");
+    page_t back=s_ul_return;s_recovery=false;s_ul_dictionary=true;
+    operation_start(OP_ULTRALIGHT);s_op_return=back;
+}
 static void ultralight_key_commit(lv_event_t *e) {
     (void)e;const char *value=lv_textarea_get_text(s_ul_key_field);size_t n=strlen(value);
     bool ok=n==0 || n==8 || n==32;
     for(size_t i=0;i<n;i++)if(nib(value[i])<0)ok=false;
-    if(!ok){lv_label_set_text(s_error,T(T_UL_KEY_ERROR));lv_obj_set_hidden(s_error,false);return;}
+    if(!ok){lv_label_set_text(s_error,T(T_UL_KEY_ERROR));lv_obj_set_hidden(s_error,false);lv_obj_scroll_to_view(s_error,LV_ANIM_OFF);return;}
     memset(s_ul_key,0,sizeof s_ul_key);s_ul_key_size=n/2;
     for(size_t i=0;i<n/2;i++)s_ul_key[i]=(uint8_t)((nib(value[i*2])<<4)|nib(value[i*2+1]));
     snprintf(s_ul_key_text,sizeof s_ul_key_text,"%s",value);os_input_hide();
-    page_t back=s_ul_return;operation_start(s_ul_writing?OP_WRITE:OP_ULTRALIGHT);s_op_return=back;
+    page_t back=s_ul_return;s_ul_dictionary=false;operation_start(s_ul_writing?OP_WRITE:OP_ULTRALIGHT);s_op_return=back;
 }
 static void ultralight_key_open(bool writing) {
     s_ul_return=s_page;s_ul_writing=writing;s_ul_key_text[0]=0;s_ul_key_size=0;memset(s_ul_key,0,sizeof s_ul_key);
+    s_ul_dictionary=false;s_ul_report=(board_nfc_ultralight_progress_t){0};
     stop_all();go(UL_KEY);
 }
 static void render_ultralight_key(void) {
-    info(s_left);heading(s_right,T(T_UL_KEY));small(s_right,T(T_UL_KEY_HINT));
-    s_ul_key_field=lv_textarea_create(s_right);lv_textarea_set_one_line(s_ul_key_field,true);
+    info(s_left);heading(s_right,T(T_UL_KEY));lv_obj_set_scrollable(s_right,false);
+    lv_obj_t *fields=nf_scroll(s_right);small(fields,T(T_UL_KEY_HINT));
+    s_ul_key_field=lv_textarea_create(fields);lv_textarea_set_one_line(s_ul_key_field,true);
     lv_textarea_set_max_length(s_ul_key_field,32);lv_textarea_set_text(s_ul_key_field,s_ul_key_text);
     lv_textarea_set_placeholder_text(s_ul_key_field,T(T_UL_PUBLIC));
     lv_obj_set_size(s_ul_key_field,LV_PCT(100),OS_TOUCH_FLOOR);
     lv_obj_set_style_text_font(s_ul_key_field,&aether_font_26,0);
     lv_obj_set_style_bg_color(s_ul_key_field,lv_color_hex(NF_CARD),0);lv_obj_set_style_text_color(s_ul_key_field,lv_color_hex(NF_TEXT),0);
     os_input_bind(s_ul_key_field);os_input_set_autocap(s_ul_key_field,false);
-    small(s_right,T(T_UL_PRESENT));s_error=nf_text(s_right,"",&aether_font_20,NF_WARN);lv_obj_set_hidden(s_error,true);
-    lv_obj_t *actions=nf_box(s_right,false,false);lv_obj_set_flex_grow(actions,1);
-    lv_obj_set_flex_align(actions,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
+    small(fields,T(T_UL_PRESENT));s_error=nf_text(fields,"",&aether_font_20,NF_WARN);lv_obj_set_hidden(s_error,true);
+    lv_obj_t *actions=nf_box(s_right,false,false);
+    if(!s_ul_writing && s_tag.ultralight_identified && s_tag.ultralight_type==2)
+        button(actions,T_UL_DICT,ultralight_dictionary,NF_ACCENT);
     pair(actions,T_CANCEL,ultralight_key_cancel,s_ul_writing?T_WRITE:T_READ_DATA,ultralight_key_commit);
 }
 static void content_fields_save(void){
@@ -863,7 +876,7 @@ static void tick(lv_timer_t *t) {
     if(s_start_pending) {
         bool ok=false;
         if(s_operation==OP_CLASSIC)ok=s_recovery?board_nfc_mfc_recover_start(&s_tag,s_dump,s_dump_len,s_keys,s_dictionary_count):board_nfc_mfc_start(s_keys,s_dictionary_count);
-        if(s_operation==OP_ULTRALIGHT)ok=board_nfc_ultralight_start(&s_tag,s_ul_key,s_ul_key_size);
+        if(s_operation==OP_ULTRALIGHT)ok=s_ul_dictionary?board_nfc_ultralight_dictionary_start(&s_tag):board_nfc_ultralight_start(&s_tag,s_ul_key,s_ul_key_size);
         if(s_operation==OP_TYPE4){ok=board_nfc_content_start(&s_tag,&s_content_request);if(ok)memset(&s_content_request,0,sizeof s_content_request);}
         if(s_operation==OP_MAGIC_DETECT)ok=board_nfc_magic_detect_start(s_magic_password,s_keys,s_dictionary_count);
         if(s_operation==OP_MAGIC_CLONE)ok=board_nfc_magic_clone_start(&s_tag,s_dump,s_dump_len);
@@ -908,6 +921,7 @@ static void tick(lv_timer_t *t) {
             p.state==BOARD_NFC_MAGIC_WRITING?T_MAGIC_CLONING:T_MAGIC_DETECTING);
     } else if(s_operation==OP_ULTRALIGHT) {
         unsigned percent=0;board_nfc_data_state_t state=board_nfc_ultralight_status(&percent);s_op_percent=percent;
+        s_ul_report=board_nfc_ultralight_progress();
         if(state==BOARD_NFC_DATA_DONE) {
             if(board_nfc_ultralight_result(&s_tag,s_dump,sizeof s_dump,&s_dump_len)) {
                 s_saved=false;s_have_tag=true;identify_file();stop_all();go(RESULT);return;
@@ -915,7 +929,9 @@ static void tick(lv_timer_t *t) {
             state=BOARD_NFC_DATA_ERROR;
         }
         if(state==BOARD_NFC_DATA_ERROR){s_op_done=true;s_op_text=T(T_READ_ERR);s_op_color=NF_WARN;stop_all();}
-        else s_op_text=T(T_READING);
+        else if(s_ul_report.searching){
+            static char searching[128];snprintf(searching,sizeof searching,T(T_UL_DICT_PROGRESS),s_ul_report.keys_tried,s_ul_report.keys_total);s_op_text=searching;
+        }else s_op_text=T(T_READING);
     } else if(s_operation==OP_TYPE4) {
         unsigned percent=0;board_nfc_data_state_t state=board_nfc_type4_status(&percent);s_op_percent=percent;
         if(state==BOARD_NFC_DATA_DONE) {

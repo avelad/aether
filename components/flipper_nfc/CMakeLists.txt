@@ -97,6 +97,7 @@ idf_component_register(
     # Flipper's ~2000-key MIFARE Classic dictionary, embedded in flash and
     # streamed to the poller (flipper_nfc_mfc.c). Vendored by the vendor script.
     EMBED_TXTFILES "../../libraries/flipper-nfc/assets/mf_classic_dict.nfc"
+                  "../../libraries/flipper-nfc/assets/mf_ultralight_c_dict.nfc"
     # mbedtls: the MIFARE Ultralight-C AUTHENTICATE path uses 3DES
     # (mbedtls_des3_*), gated by CONFIG_MBEDTLS_DES_C (set in sdkconfig.defaults).
     # shim/mbedtls/include/mbedtls/des.h redirects Flipper's in-tree include.

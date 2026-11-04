@@ -440,7 +440,13 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 void board_nfc_stop(void);
 
 typedef enum {BOARD_NFC_DATA_IDLE,BOARD_NFC_DATA_READING,BOARD_NFC_DATA_DONE,BOARD_NFC_DATA_ERROR} board_nfc_data_state_t;
+typedef struct {
+    unsigned keys_tried,keys_total;
+    bool searching,key_found,exhausted;
+} board_nfc_ultralight_progress_t;
 bool board_nfc_ultralight_start(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size);
+bool board_nfc_ultralight_dictionary_start(const board_nfc_tag_t *expected);
+board_nfc_ultralight_progress_t board_nfc_ultralight_progress(void);
 board_nfc_data_state_t board_nfc_ultralight_status(unsigned *percent);
 bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);
 bool board_nfc_ultralight_write_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t size,

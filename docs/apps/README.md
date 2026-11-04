@@ -702,6 +702,9 @@ ported stack.
   the emulation session in RAM.
 - **Ultralight Read data** covers twelve native models, with optional PWD or 3DES
   credentials and explicit partial results. Write asks for the target key separately.
+- **Ultralight C Try dictionary** tests user keys from
+  `/sdcard/nfc/mf_ultralight_c_dict_user.nfc`, then Flipper's embedded dictionary.
+  The result distinguishes a verified key, an exhausted dictionary and incomplete memory.
 - **Read magic cards** shows Magic and the recognized generation on the card;
   inconclusive checks leave the card unlabelled.
 - **Clone to magic card** detects Gen1A/1B, Gen2/CUID and Gen4 GTU, then requires a

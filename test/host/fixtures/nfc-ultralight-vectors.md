@@ -50,3 +50,22 @@ Aether/mbedtls must authenticate and preserve all sixteen key bytes. Restoration
 checks the independent user ranges, sector selection, read-back, partial failure,
 source geometry, selection NAK rejection before any write and cancellation. ASan/UBSan cover page and buffer boundaries.
 These checks do not establish on-air timing or card-specific lock behavior.
+
+## Official Ultralight C dictionary
+
+The verbatim asset comes from Flipper firmware
+[`7f0b6e1c14431708cfde75ae1ba13df59e868041`](https://github.com/flipperdevices/flipperzero-firmware/blob/7f0b6e1c14431708cfde75ae1ba13df59e868041/applications/main/nfc/resources/nfc/assets/mf_ultralight_c_dict.nfc).
+It contains 48 keys. Its SHA-256 is
+`ab1a9ef938753aba653a884b09ba299e623baa91179768d97957615848694909`.
+The host test embeds the original bytes with contiguous linker start/end labels
+and checks their hash independently in the Python runner.
+
+The fixed OpenSSL key above is candidate seven in that asset. The scripted
+card rejects every other authentication token; it does not derive expected
+messages from Aether's crypto. A two-key user file places the same valid key
+second and must stop before consulting the system dictionary. Exhaustion must
+try exactly 48 keys and retain only pages 0–3 on the read-protected card.
+A read failure at page ten after successful authentication must retain ten
+pages, not a complete 48-page dump. Additional cases cover changed UID,
+cancellation between authentication messages, non-C rejection and user-file
+limits. The existing six-byte Classic dictionary suite runs as a regression.

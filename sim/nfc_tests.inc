@@ -234,7 +234,7 @@ static int run_nfc_test(void)
                 if(field)lv_textarea_set_text(field,"zz");
                 step("submit invalid key",nfc_tap_visible("Read data"));settle(20);
                 step("invalid key never starts the reader",nfc_says("Enter 8 or 32 hex characters, or leave empty."));
-                if(field)lv_textarea_set_text(field,"");nfc_capture("ultralight-key",wide);
+                if(field)lv_textarea_set_text(field,"");nfc_check_scrolls(lv_screen_active());nfc_capture("ultralight-key",wide);
                 step("public read needs no key",nfc_tap_visible("Read data"));
                 step("native read claims the NFC reader",os_chip_foreground(OS_CHIP_NFC)!=NULL);
                 for(unsigned f=0;f<150 && !nfc_says("Read another");f++)settle(10);
@@ -254,6 +254,33 @@ static int run_nfc_test(void)
                 step("start a cancellable native read",nfc_tap_visible("Read data"));settle(30);
                 step("start read before Back",nfc_tap_visible("Read data"));os_view_pop();settle(150);
                 step("Back releases the native Ultralight worker",board_nfc_ultralight_status(NULL)==BOARD_NFC_DATA_IDLE);
+                if(type==2){
+                    for(unsigned outcome=0;outcome<3;outcome++){
+                        if(outcome==1)setenv("AETHER_NFC_UL_DICT_MISS","1",1);
+                        if(outcome==2){unsetenv("AETHER_NFC_UL_DICT_MISS");setenv("AETHER_NFC_UL_DICT_PARTIAL","1",1);}
+                        step("open C dictionary option",nfc_tap_visible("Read data"));settle(30);
+                        step("C dictionary button is visible",nfc_control_visible("Try dictionary"));
+                        nfc_capture("ultralight-dictionary",wide);
+                        step("explicit dictionary search starts",nfc_tap_visible("Try dictionary"));settle(30);
+                        board_nfc_ultralight_progress_t before=board_nfc_ultralight_progress();
+                        step("search reports its key count",before.searching && before.keys_total==48 && before.keys_tried);
+                        nfc_capture("ultralight-dictionary-progress",wide);
+                        os_ui_set_rotation_mode(wide?0:90);settle(10);os_ui_set_rotation_mode(wide?90:0);settle(10);
+                        step("rotation preserves the dictionary worker",board_nfc_ultralight_progress().keys_tried>=before.keys_tried && os_chip_foreground(OS_CHIP_NFC)!=NULL);
+                        for(unsigned f=0;f<200 && !nfc_says("Read another");f++)settle(10);
+                        step("dictionary result describes verified authentication",nfc_says(outcome==1?"No dictionary key matched":"3DES key verified"));
+                        step("only a fully read authenticated card is complete",nfc_says(outcome?"Partial read":"Complete read"));
+                        step("dictionary completion releases NFC",os_chip_foreground(OS_CHIP_NFC)==NULL);
+                        nfc_capture(outcome==1?"ultralight-dictionary-miss":outcome==2?"ultralight-dictionary-partial":"ultralight-dictionary-found",wide);
+                    }
+                    unsetenv("AETHER_NFC_UL_DICT_PARTIAL");
+                    step("open dictionary before Back",nfc_tap_visible("Read data"));settle(20);
+                    step("start dictionary before Back",nfc_tap_visible("Try dictionary"));settle(20);os_view_pop();settle(100);
+                    step("Back stops key attempts",board_nfc_ultralight_status(NULL)==BOARD_NFC_DATA_IDLE && os_chip_foreground(OS_CHIP_NFC)==NULL);
+                    step("open dictionary before Home",nfc_tap_visible("Read data"));settle(20);
+                    step("start dictionary before Home",nfc_tap_visible("Try dictionary"));settle(20);os_app_home();settle(100);
+                    step("Home stops key attempts",board_nfc_ultralight_status(NULL)==BOARD_NFC_DATA_IDLE && os_chip_foreground(OS_CHIP_NFC)==NULL);
+                }
                 os_app_home();settle(40);
             }
         }

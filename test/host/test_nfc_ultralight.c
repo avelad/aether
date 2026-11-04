@@ -7,18 +7,35 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdarg.h>
+/* Embed the verbatim asset just as the firmware linker does. Assembly keeps
+ * start/end contiguous, without compiler/ASan padding between C globals. */
+#ifdef __APPLE__
+#define DICT_SECTION ".section __TEXT,__const\n"
+#else
+#define DICT_SECTION ".section .rodata\n"
+#endif
+__asm__(DICT_SECTION
+    ".globl _binary_mf_ultralight_c_dict_nfc_start\n"
+    "_binary_mf_ultralight_c_dict_nfc_start:\n"
+    ".incbin \"libraries/flipper-nfc/assets/mf_ultralight_c_dict.nfc\"\n"
+    ".globl _binary_mf_ultralight_c_dict_nfc_end\n"
+    "_binary_mf_ultralight_c_dict_nfc_end:\n");
+const uint8_t test_mfc_start[] asm("_binary_mf_classic_dict_nfc_start")={0};
+const uint8_t test_mfc_end[] asm("_binary_mf_classic_dict_nfc_end")={0};
 static const uint16_t page_count[]={16,42,48,20,41,45,135,231,231,485,236,492};
 static const uint16_t user_end[]={16,40,40,16,36,40,130,226,226,480,226,226};
 static const uint8_t versions[12][8]={{0},{0},{0},{0,4,3,1,1,0,0x0b,3},{0,4,3,2,1,0,0x0e,3},
     {0,4,4,2,1,0,15,3},{0,4,4,2,1,0,17,3},{0,4,4,2,1,0,19,3},
     {0,4,4,5,2,1,19,3},{0,4,4,5,2,1,21,3},{0,4,4,5,2,2,19,3},{0,4,4,5,2,2,21,3}};
 static unsigned model,sector,writes,auth_calls,fail_page;static bool select_pending,done,sector_nack;
+static bool protected_c,card_authenticated,reject_auth,swap_card;
+static volatile bool *cancel_auth;
 static uint8_t memory[510][4],captured[128];static size_t captured_bits;
 static Iso14443_3aData identity={.uid_len=7,.uid={4,0x11,0x22,0x33,0x44,0x55,0x66},.atqa={0x44,0}};
 void furi_log_print_format(int level,const char *tag,const char *format,...){(void)level;(void)tag;(void)format;}
 uint32_t furi_thread_flags_set(FuriThreadId id,uint32_t flags){(void)id;done=true;return flags;}
 void furi_hal_random_fill_buf(uint8_t *buf,uint32_t size){for(unsigned i=0;i<size;i++)buf[i]=(uint8_t)i;}
-Iso14443_3aError iso14443_3a_poller_halt(Iso14443_3aPoller *p){(void)p;sector=0;return Iso14443_3aErrorNone;}
+Iso14443_3aError iso14443_3a_poller_halt(Iso14443_3aPoller *p){(void)p;sector=0;card_authenticated=false;return Iso14443_3aErrorNone;}
 const Iso14443_3aData *iso14443_3a_poller_get_data(Iso14443_3aPoller *p){(void)p;return &identity;}
 static unsigned address(unsigned s,unsigned p) {
     if(model==8){if(s==0 && p>=0xe8 && p<=0xe9)return 227+p-0xe8;if(s==3 && p>=0xf8 && p<=0xf9)return 229+p-0xf8;}
@@ -33,8 +50,15 @@ Iso14443_3aError iso14443_3a_poller_send_standard_frame(Iso14443_3aPoller *p,con
     if(select_pending){assert(n==4);sector=b[0];select_pending=false;return Iso14443_3aErrorTimeout;}
     if(b[0]==0xc2){assert(n==2 && b[1]==255);select_pending=!sector_nack;out[0]=sector_nack?0:10;reply(rx,out,1);bit_buffer_set_size(rx,4);return Iso14443_3aErrorWrongCrc;}
     if(b[0]==0x60){if(model<3)return Iso14443_3aErrorTimeout;reply(rx,versions[model],8);return Iso14443_3aErrorNone;}
-    if(b[0]==0x1a){if(model!=2)return Iso14443_3aErrorTimeout;const uint8_t v[]={0xaf,0x97,0x0b,0xb3,0xc1,0xa7,0xb1,0x0a,0xe6};reply(rx,v,9);auth_calls++;return Iso14443_3aErrorNone;}
-    if(b[0]==0xaf){const uint8_t expected[]={0xaf,0x82,0xea,0x82,0xcb,0xac,0x23,0xd6,0xab,0xf2,0x49,0x40,0xfa,0xd5,0xba,0xec,0xbc};assert(n==17 && !memcmp(b,expected,17));const uint8_t v[]={0,0x41,0x9c,0x0b,0xea,0x9d,0xee,0x32,0xf4};reply(rx,v,9);return Iso14443_3aErrorNone;}
+    if(b[0]==0x1a){if(model!=2)return Iso14443_3aErrorTimeout;const uint8_t v[]={0xaf,0x97,0x0b,0xb3,0xc1,0xa7,0xb1,0x0a,0xe6};reply(rx,v,9);auth_calls++;if(cancel_auth && auth_calls>1)*cancel_auth=true;return Iso14443_3aErrorNone;}
+    if(b[0]==0xaf){
+        const uint8_t expected[]={0xaf,0x82,0xea,0x82,0xcb,0xac,0x23,0xd6,0xab,0xf2,0x49,0x40,0xfa,0xd5,0xba,0xec,0xbc};
+        assert(n==17);if(reject_auth || memcmp(b,expected,17)){
+            if(swap_card)identity.uid[6]^=1;
+            out[0]=0;reply(rx,out,1);bit_buffer_set_size(rx,4);return Iso14443_3aErrorWrongCrc;
+        }
+        const uint8_t v[]={0,0x41,0x9c,0x0b,0xea,0x9d,0xee,0x32,0xf4};reply(rx,v,9);card_authenticated=true;return Iso14443_3aErrorNone;
+    }
     if(b[0]==0x1b){assert(n==5);const uint8_t key[]={1,2,3,4};auth_calls++;if(memcmp(b+1,key,4))return Iso14443_3aErrorTimeout;out[0]=0xca;out[1]=0xfe;reply(rx,out,2);return Iso14443_3aErrorNone;}
     if(b[0]==0x3c){reply(rx,out,32);return Iso14443_3aErrorNone;}
     if(b[0]==0x39){reply(rx,out,3);return Iso14443_3aErrorNone;}
@@ -42,6 +66,7 @@ Iso14443_3aError iso14443_3a_poller_send_standard_frame(Iso14443_3aPoller *p,con
     if(b[0]==0x30) {
         unsigned a=address(sector,b[1]);
         if(a>=page_count[model] || (model==2 && a>=44))return Iso14443_3aErrorTimeout;
+        if(model==2 && protected_c && a>=4 && !card_authenticated){reply(rx,out,1);bit_buffer_set_size(rx,4);return Iso14443_3aErrorWrongCrc;}
         if(a==fail_page)return Iso14443_3aErrorTimeout;
         for(unsigned i=0;i<4;i++)memcpy(out+i*4,memory[(a+i)%page_count[model]],4);
         reply(rx,out,16);return Iso14443_3aErrorNone;
@@ -74,7 +99,56 @@ static void listener_mapping(MfUltralightData *data) {
     }
     bit_buffer_free(b);mf_ultralight_listener.free(p);
 }
-int main(void) {
+static void dictionary_vectors(const char *folder){
+    char path[256];snprintf(path,sizeof path,"%s/ultralight-keys.nfc",folder);
+    const char *contents="# user keys, comments and CRLF\r\ninvalid\nFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFjunk\nFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\r\n000102030405060708090a0b0c0d0e0f # known OpenSSL key\n";
+    FILE *f=fopen(path,"w");assert(f);fputs(contents,f);fclose(f);
+    KeysDict *d=keys_dict_alloc(path,KeysDictModeOpenExisting,16);assert(d && keys_dict_get_total_keys(d)==2);
+    uint8_t key[16];assert(keys_dict_get_next_key(d,key,16) && key[15]==255);
+    assert(keys_dict_get_next_key(d,key,16) && key[0]==0 && key[15]==15);assert(!keys_dict_get_next_key(d,key,16));keys_dict_free(d);
+    for(unsigned scenario=0;scenario<7;scenario++){
+        model=scenario==6?5:2;protected_c=true;card_authenticated=false;reject_auth=scenario==2;swap_card=scenario==4;
+        sector=auth_calls=0;fail_page=scenario==3?10:999;done=false;
+        volatile bool stop=false;cancel_auth=scenario==5?&stop:NULL;
+        board_nfc_tag_t expected={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_ULTRALIGHT,.uid_len=7};memcpy(expected.uid,identity.uid,7);
+        MfUltralightPoller *p=mf_ultralight_poller_alloc((Iso14443_3aPoller *)1);
+        uint8_t dump[1968];memset(dump,0x55,sizeof dump);size_t size=0;volatile unsigned percent=0;
+        volatile board_nfc_ultralight_progress_t progress={0};
+        Session s={.expected=&expected,.stop=&stop,.percent=&percent,.tag=&expected,.dump=dump,.capacity=sizeof dump,.size=&size,.ul=p,.progress=&progress};
+        assert(dictionary_open(&s,scenario==0?path:NULL));
+        assert(progress.keys_total==(scenario==0?50u:48u));
+        mf_ultralight_poller.set_callback(p,callback,&s);
+        Iso14443_3aPollerEvent e={.type=Iso14443_3aPollerEventTypeReady};NfcGenericEvent event={.protocol=NfcProtocolIso14443_3a,.instance=(void *)1,.event_data=&e};
+        unsigned resets=0;
+        for(unsigned step=0;step<2000 && !done;step++){
+            unsigned before=percent;
+            if(parent_callback(event,&s)==NfcCommandReset)resets++;
+            assert(percent>=before && percent<=100);
+        }
+        assert(done && !writes);
+        if(scenario<=3){
+            assert(s.ok);
+            if(scenario==2){
+                /* Forty-eight failed keys, plus the native post-read metadata reset. */
+                assert(progress.exhausted && !progress.key_found && progress.keys_tried==48 && size==16 && resets==49);
+            }
+            else{
+                assert(progress.key_found && !progress.exhausted && progress.keys_tried==(scenario==0?2u:7u));
+                assert(size==(scenario==3?40u:192u));
+                if(scenario!=3){const uint8_t known[]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};assert(!memcmp(dump+44*4,known,16));}
+            }
+        }else assert(!s.ok && !size && !progress.key_found && progress.keys_tried==(scenario==6?0u:1u));
+        dictionary_close(&s);assert(!progress.searching);for(unsigned i=0;i<16;i++)assert(!s.candidate[i]);
+        mf_ultralight_poller_free(p);identity.uid[6]=0x66;
+    }
+    protected_c=reject_auth=swap_card=false;cancel_auth=NULL;fail_page=999;
+    f=fopen(path,"w");assert(f);for(unsigned i=0;i<513;i++)fputs("000102030405060708090A0B0C0D0E0F\n",f);fclose(f);
+    Session too_many={0};assert(!dictionary_open(&too_many,path));dictionary_close(&too_many);
+    f=fopen(path,"w");assert(f);for(unsigned i=0;i<65537;i++)fputc('#',f);fclose(f);
+    Session too_large={0};assert(!dictionary_open(&too_large,path));dictionary_close(&too_large);
+}
+int main(int argc,char **argv) {
+    assert(argc==2);
     volatile bool stop=false;uint8_t key[16];for(unsigned i=0;i<16;i++)key[i]=i;
     uint8_t unverified[]={0,4,3,1,1,0,0,3},unknown;
     assert(!nfc_ul_version_type(unverified,&unknown));
@@ -152,5 +226,6 @@ int main(void) {
         fail_page=999;stop=true;writes=0;assert(restore(&s)==BOARD_NFC_WR_ERROR && !writes);stop=false;
         mf_ultralight_poller_free(p);
     }
-    puts("Ultralight: twelve native models, public completeness, NXP user limits/I2C addressing, listener frames, OpenSSL 3DES, read-back and cancellation passed");
+    writes=0;dictionary_vectors(argv[1]);
+    puts("Ultralight: twelve native models, NXP memory maps, OpenSSL 3DES, official/user dictionaries, exhaustion, partial reads, UID pinning and cancellation passed");
 }

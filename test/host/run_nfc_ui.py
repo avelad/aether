@@ -49,6 +49,8 @@ for board in ('v1', 'v2', 'air'):
             env.pop('AETHER_KEYBOARD', None)
             for key in ['AETHER_NFC_CONTENT_UI','AETHER_NFC_CONTENT_LANGUAGES','AETHER_NFC_CONTENT_EXPECT','AETHER_NFC_TYPE4_B']:
                 env.pop(key,None)
+            for key in ['AETHER_NFC_UL_DICT_MISS','AETHER_NFC_UL_DICT_PARTIAL']:
+                env.pop(key,None)
             env.pop('AETHER_NFC_SHOTS', None)
             if args.shots:
                 shots = args.shots.resolve()

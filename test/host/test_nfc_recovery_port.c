@@ -10,6 +10,8 @@
 /* The firmware linker embeds these; this test uses file-backed dictionaries. */
 const uint8_t test_dict_start[] asm("_binary_mf_classic_dict_nfc_start") = {0};
 const uint8_t test_dict_end[] asm("_binary_mf_classic_dict_nfc_end") = {0};
+const uint8_t test_ulc_start[] asm("_binary_mf_ultralight_c_dict_nfc_start") = {0};
+const uint8_t test_ulc_end[] asm("_binary_mf_ultralight_c_dict_nfc_end") = {0};
 
 void vTaskDelay(unsigned ticks){(void)ticks;}
 unsigned uxTaskPriorityGet(void *task){(void)task;return 5;}

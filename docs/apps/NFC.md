@@ -369,6 +369,26 @@ Hidden key/PWD/PACK pages remain unread unless authentication establishes them.
 A public capture is a contiguous known prefix; I2C Plus 2K needs its PWD to
 retain a complete multi-sector capture beyond the intervening secret pages.
 
+For an identified Ultralight C, Read data also offers Try dictionary. This
+explicit read-only action streams `/sdcard/nfc/mf_ultralight_c_dict_user.nfc`
+first, followed by Flipper's verbatim 48-key `mf_ultralight_c_dict.nfc` asset,
+embedded at the same upstream revision as the NFC stack. The vendor script
+fetches both Classic and Ultralight C assets. User files contain one sixteen-byte
+hex key per line; whitespace, comments and lower-case hex are accepted, malformed
+lines are skipped. User files are bounded to 64 KiB and 512 valid keys.
+The six-byte Classic `keys.txt` dictionary remains separate.
+
+Each candidate uses mutual 3DES authentication in a fresh activation pinned to
+the selected UID. The card's rotated reader challenge must match before a key
+is reported as verified. Searching stops at the first match; exhaustion continues
+with the accessible public pages. A verified key does not establish complete
+memory: pages 0–43 must also be read before the supplied key fills the four
+write-only key pages in the native dump. Search progress counts actual candidates;
+Stop, Back, Home and accessory removal cancel the operation. Public/manual reads
+and ordinary writes never start a dictionary search. The result reports a
+verified key or no dictionary match separately from complete/partial memory.
+Physical dictionary timing and card interoperability require a hardware check.
+
 Ordinary Write asks for the destination's key separately. It matches the model
 and captured GET_VERSION, pins the selected destination UID across reactivation,
 and restores only user pages. A partial capture can be restored when it contains

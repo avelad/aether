@@ -467,6 +467,7 @@ keyboard gate (Phase 8).
 | Native Flipper `.nfc` files | 🟢 | Version 4 only; native serializers, Classic unknown-byte/key maps and structured DESFire/Type-4A/B content; independent host fixtures; physical Flipper exchange owed |
 | Adaptive UI and named card library | 🟢 | 32-character display names, rename/delete, partial-read memory view, OS microSD gate and foreground NFC activity; simulator checks on V1/V2/AIR, both panels, orientations and six languages |
 | Ultralight / NTAG read | 🟢 | Twelve native models, 16–492 pages, I2C sector mapping, optional PWD/3DES; public and secret pages distinguished; native host vectors and simulator coverage; per-card RF checks owed |
+| Ultralight C key dictionary | 🟢 | Explicit read-only search using Flipper's verbatim 48-key asset, user keys first, same-UID reactivation, mutual 3DES verification, progress and cancellation; host/simulator coverage; physical cards owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
 | MIFARE Classic write (data-block restore) | 🟢 | Mini/1K/4K; known keys and 256-block read-validity map; read-back verification and partial results have host coverage; hardware regression owed |
 | Ultralight / NTAG / NFC-V write | 🟢 | Model/version checks, destination credentials, user pages only, I2C sector selection and read-back; public captures usable when all user pages are present; hardware tags owed |

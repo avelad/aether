@@ -12,8 +12,15 @@
 #include <nfc/nfc_poller.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight_poller_i.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight_poller_defs.h>
+#include <toolbox/keys_dict.h>
+#include <mbedtls/platform_util.h>
+#include <sys/stat.h>
+#include <errno.h>
 #include <string.h>
 
+#ifndef FLIPPER_UL_C_SYSTEM_DICT_PATH
+#define FLIPPER_UL_C_SYSTEM_DICT_PATH "/ext/nfc/assets/mf_ultralight_c_dict.nfc"
+#endif
 typedef struct {
     const board_nfc_tag_t *expected,*source;
     const uint8_t *key,*source_dump;size_t key_size,source_size;
@@ -22,6 +29,10 @@ typedef struct {
     Iso14443_3aData identity;bool pinned,ok;
     MfUltralightPoller *ul;FuriThreadId caller;
     board_nfc_wr_state_t result;
+    KeysDict *dictionaries[2];unsigned dictionary_index;
+    bool dictionary,dictionary_reading;
+    uint8_t candidate[16];
+    volatile board_nfc_ultralight_progress_t *progress;
 } Session;
 static bool stopped(Session *s){return *s->stop;}
 static bool same(const Iso14443_3aData *a,const Iso14443_3aData *b) {
@@ -39,9 +50,44 @@ static bool authenticate(Session *s) {
     if(s->key_size!=16)return false;
     memcpy(p->auth_context.tdes_key.data,s->key,16);
     uint8_t rnd[8],out[16],reply[8];furi_hal_random_fill_buf(rnd,sizeof rnd);
-    if(mf_ultralight_poller_authenticate_start(p,rnd,out)!=MfUltralightErrorNone ||
-       mf_ultralight_poller_authenticate_end(p,out+8,out,reply)!=MfUltralightErrorNone)return false;
-    mf_ultralight_3des_shift_data(rnd);return !memcmp(rnd,reply,8);
+    bool ok=!stopped(s) && mf_ultralight_poller_authenticate_start(p,rnd,out)==MfUltralightErrorNone &&
+       !stopped(s) && mf_ultralight_poller_authenticate_end(p,out+8,out,reply)==MfUltralightErrorNone;
+    mf_ultralight_3des_shift_data(rnd);ok=ok && !stopped(s) && !memcmp(rnd,reply,8);
+    mbedtls_platform_zeroize(rnd,sizeof rnd);mbedtls_platform_zeroize(out,sizeof out);mbedtls_platform_zeroize(reply,sizeof reply);
+    return ok;
+}
+static bool dictionary_open(Session *s,const char *user) {
+    struct stat info;
+    if(user){
+        if(!stat(user,&info)){
+            /* Bound scan time and the number of RF attempts on user files. */
+            if(!S_ISREG(info.st_mode) || info.st_size>65536)return false;
+            s->dictionaries[0]=keys_dict_alloc(user,KeysDictModeOpenExisting,16);
+            if(!s->dictionaries[0] || keys_dict_get_total_keys(s->dictionaries[0])>512)return false;
+        }else if(errno!=ENOENT)return false;
+    }
+    s->dictionaries[1]=keys_dict_alloc(FLIPPER_UL_C_SYSTEM_DICT_PATH,KeysDictModeOpenExisting,16);
+    if(!s->dictionaries[1] || !keys_dict_get_total_keys(s->dictionaries[1]))return false;
+    s->dictionary=true;
+    if(s->progress){
+        *s->progress=(board_nfc_ultralight_progress_t){0};s->progress->searching=true;
+        s->progress->keys_total=keys_dict_get_total_keys(s->dictionaries[0])+keys_dict_get_total_keys(s->dictionaries[1]);
+    }
+    return true;
+}
+static void dictionary_close(Session *s){
+    for(unsigned i=0;i<2;i++){keys_dict_free(s->dictionaries[i]);s->dictionaries[i]=NULL;}
+    mbedtls_platform_zeroize(s->candidate,sizeof s->candidate);
+    if(s->progress)s->progress->searching=false;
+}
+static bool next_key(Session *s){
+    while(s->dictionary_index<2){
+        KeysDict *d=s->dictionaries[s->dictionary_index];
+        if(keys_dict_get_next_key(d,s->candidate,16)){s->key=s->candidate;s->key_size=16;return true;}
+        if(keys_dict_error(d))return false;
+        s->dictionary_index++;
+    }
+    return false;
 }
 static board_nfc_wr_state_t restore(Session *s) {
     MfUltralightPoller *p=s->ul;uint8_t type;
@@ -118,14 +164,37 @@ static NfcCommand parent_callback(NfcGenericEvent event,void *context) {
            (!nfc_ul_version_type((const uint8_t *)&p->data->version,&type) || type!=p->data->type)) {
             finish(s);return NfcCommandStop;
         }
+        if(s->dictionary && p->data->type!=MfUltralightTypeMfulC){finish(s);return NfcCommandStop;}
     }
     /* The upstream C AuthRequest union overlaps key_provided and tdes_key.
      * Authenticate explicitly to keep all sixteen supplied bytes intact. */
     if(p->state==MfUltralightPollerStateAuthMfulC) {
-        if(s->key_size) {
+        if(s->dictionary){
+            if(!next_key(s)){
+                if(s->dictionary_index<2){finish(s);return NfcCommandStop;}
+                s->key=NULL;s->key_size=0;
+                if(s->progress){s->progress->searching=false;s->progress->exhausted=true;}
+            }else{
+                if(s->progress){
+                    s->progress->keys_tried++;
+                    if(s->percent && s->progress->keys_total)*s->percent=80*s->progress->keys_tried/s->progress->keys_total;
+                }
+                p->auth_context.auth_success=authenticate(s);
+                if(!p->auth_context.auth_success){
+                    mbedtls_platform_zeroize(&p->auth_context,sizeof p->auth_context);
+                    mbedtls_platform_zeroize(s->candidate,sizeof s->candidate);
+                    if(stopped(s)){finish(s);return NfcCommandStop;}
+                    iso14443_3a_poller_halt(p->iso14443_3a_poller);
+                    return NfcCommandReset;
+                }
+                if(s->progress){s->progress->key_found=true;s->progress->searching=false;}
+            }
+        }
+        else if(s->key_size) {
             p->auth_context.auth_success=authenticate(s);
             if(!p->auth_context.auth_success){finish(s);return NfcCommandStop;}
         }
+        s->dictionary_reading=s->dictionary;
         p->state=MfUltralightPollerStateReadPages;
     }
     if(p->state==MfUltralightPollerStateReadPages && s->key_size && !p->auth_context.auth_success) {
@@ -145,7 +214,11 @@ static NfcCommand parent_callback(NfcGenericEvent event,void *context) {
         }
         p->state=MfUltralightPollerStateReadSuccess;
     }
-    if(s->percent && !s->source && p->pages_total)*s->percent=p->pages_read*100/p->pages_total;
+    if(s->percent && !s->source && p->pages_total){
+        unsigned read=p->pages_read*100/p->pages_total;
+        if(!s->dictionary)*s->percent=read;
+        else if(s->dictionary_reading)*s->percent=80+read/5;
+    }
     return mf_ultralight_poller.run(event,p);
 }
 static bool run(Session *s) {
@@ -157,7 +230,9 @@ static bool run(Session *s) {
     nfc_poller_start(parent,parent_callback,s);
     for(unsigned waited=0;!*s->stop && waited<120000;waited+=100)
         if(furi_thread_flags_wait(1,FuriFlagWaitAny,100)==1)break;
-    nfc_poller_stop(parent);if(s->ul)mf_ultralight_poller_free(s->ul);nfc_poller_free(parent);nfc_free(nfc);
+    nfc_poller_stop(parent);
+    if(s->ul){mbedtls_platform_zeroize(&s->ul->auth_context,sizeof s->ul->auth_context);mf_ultralight_poller_free(s->ul);}
+    nfc_poller_free(parent);nfc_free(nfc);
     flipper_nfc_hal_deinit();return s->ok && !*s->stop;
 }
 bool flipper_ultralight_run(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size,
@@ -166,6 +241,16 @@ bool flipper_ultralight_run(const board_nfc_tag_t *expected,const uint8_t *key,s
     if(!tag || !dump || !size)return false;
     *size=0;Session s={.expected=expected,.key=key,.key_size=key_size,.stop=stop,.percent=percent,
         .tag=tag,.dump=dump,.capacity=capacity,.size=size};return run(&s);
+}
+bool flipper_ultralight_dictionary_run(const board_nfc_tag_t *expected,
+    const char *user_dictionary,const volatile bool *stop,volatile unsigned *percent,
+    volatile board_nfc_ultralight_progress_t *progress,board_nfc_tag_t *tag,
+    uint8_t *dump,size_t capacity,size_t *size){
+    if(!expected || expected->kind!=BOARD_NFC_A || expected->type!=BOARD_NFC_T_ULTRALIGHT ||
+       !tag || !dump || !size || !stop || *stop)return false;
+    *size=0;Session s={.expected=expected,.stop=stop,.percent=percent,.progress=progress,
+        .tag=tag,.dump=dump,.capacity=capacity,.size=size};
+    bool ok=dictionary_open(&s,user_dictionary) && run(&s);dictionary_close(&s);return ok;
 }
 board_nfc_wr_state_t flipper_ultralight_restore(const board_nfc_tag_t *source,const uint8_t *dump,
     size_t size,const uint8_t *key,size_t key_size,const volatile bool *stop,volatile unsigned *percent) {

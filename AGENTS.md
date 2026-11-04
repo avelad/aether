@@ -319,7 +319,9 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   verified. Full Classic memory emulation requires every block and both keys
   per sector. Card dumps use native Flipper `.nfc` version 4. Weak nested recovery solves on
   the P4 and RF-verifies candidates; hard/static-encrypted captures can require
-  external calculation. DESFire reads support supplied DES/2K3DES/3K3DES/AES keys
+  external calculation. Ultralight C offers an explicit read-only dictionary
+  search: user keys first, then Flipper's verbatim embedded asset, with mutual
+  3DES verification and same-UID activation. DESFire reads support supplied DES/2K3DES/3K3DES/AES keys
   with D40/EV1 sessions and verified MAC/encrypted payloads. Type-4A/B NDEF and
   explicitly selected ISO 7816 files are readable; B keeps the owning RFAL worker.
   EV2 secure messaging, protected ISO profiles and DESFire writes/application

@@ -959,15 +959,30 @@ board_nfc_magic_progress_t board_nfc_magic_progress(void) {
 }
 
 static unsigned s_ul_ticks;static bool s_ul_running;
+static bool s_ul_dictionary;
 static board_nfc_tag_t s_ul_source;static size_t s_ul_key_size;
 bool board_nfc_ultralight_start(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size) {
     (void)key;if(!expected || s_nfc_operation || s_nfc_stopping_until>lv_tick_get())return false;
-    s_ul_source=*expected;s_ul_key_size=key_size;s_ul_ticks=0;s_ul_running=s_nfc_operation=true;return true;
+    s_ul_source=*expected;s_ul_key_size=key_size;s_ul_ticks=0;s_ul_dictionary=false;s_ul_running=s_nfc_operation=true;return true;
+}
+bool board_nfc_ultralight_dictionary_start(const board_nfc_tag_t *expected){
+    if(!board_nfc_ultralight_start(expected,NULL,0))return false;
+    s_ul_dictionary=true;return true;
+}
+board_nfc_ultralight_progress_t board_nfc_ultralight_progress(void){
+    board_nfc_ultralight_progress_t p={0};
+    if(s_ul_dictionary){
+        p.keys_total=48;p.keys_tried=s_ul_ticks<8?s_ul_ticks*2:getenv("AETHER_NFC_UL_DICT_MISS")?48:16;
+        p.searching=s_ul_running && s_ul_ticks<8;p.key_found=s_ul_ticks>=8 && !getenv("AETHER_NFC_UL_DICT_MISS");
+        p.exhausted=s_ul_ticks>=8 && !p.key_found;
+    }
+    return p;
 }
 board_nfc_data_state_t board_nfc_ultralight_status(unsigned *percent) {
     if(!s_ul_running)return BOARD_NFC_DATA_IDLE;
-    if(percent)*percent=s_ul_ticks<4?s_ul_ticks*25:100;
-    return s_ul_ticks++<4?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_DONE;
+    unsigned total=s_ul_dictionary?12:4;
+    if(percent)*percent=s_ul_ticks<total?s_ul_ticks*100/total:100;
+    return s_ul_ticks++<total?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_DONE;
 }
 bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,size_t *size) {
     if(!s_ul_running || !tag || !dump || !size)return false;
@@ -978,6 +993,7 @@ bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,s
     unsigned pages=tag->blocks;if(!s_ul_key_size && type==2)pages=44;
     else if(!s_ul_key_size && (type==3 || type==4 || (type>=5 && type<=7)))pages-=2;
     else if(!s_ul_key_size && type>=10)pages=229;
+    if(s_ul_dictionary)pages=getenv("AETHER_NFC_UL_DICT_MISS")?4:getenv("AETHER_NFC_UL_DICT_PARTIAL")?10:48;
     *size=pages*4u;if(cap<*size)return false;
     for(size_t i=0;i<*size;i++)dump[i]=(uint8_t)i;
     if(*size>=12){memcpy(dump,tag->uid,3);memcpy(dump+4,tag->uid+3,4);dump[3]=0x88^dump[0]^dump[1]^dump[2];dump[8]=dump[4]^dump[5]^dump[6]^dump[7];}
