@@ -626,11 +626,14 @@ heights, the newest at the bottom, and older ones arriving above.
   more, and "Start of the conversation" at the oldest message the store holds.
 - **The way back down**, as in WhatsApp: a round button in the corner once the
   end is more than a screen away. Messages arriving while the reader is up
-  there are counted on it; with a count it goes to the first of them, without
-  one to the newest. Far up a long thread (more than 40 entries drawn) it starts
-  again from the newest page instead of keeping a few hundred bubbles. At the
+  there are counted on it; one tap goes to the newest message and marks the
+  conversation read through it. Far up a long thread (more than 40 entries
+  drawn) it starts again from the newest page instead of keeping a few hundred
+  bubbles. At the
   bottom a new message scrolls into view and is not counted.
-- **Unread.** The "New messages" divider stays where it was placed on open.
+- **Unread.** Counts show the full number, including totals above 99. The
+  portrait Chats caption stays centered with its badge at the top right.
+  The "New messages" divider stays where it was placed on open.
   With more unread than fit on screen, the thread opens at the divider rather
   than at the last bubble, and the button counts the unread still below.
   If the card history is still being restored, opening waits for it before

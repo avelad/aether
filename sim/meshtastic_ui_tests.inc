@@ -399,19 +399,6 @@ static void mesh_thread_drag(lv_obj_t *feed, int screens_eighths)
         os_ui_sim_touch(x, y0 + dy, false); settle(60);
     }
 }
-/* A finger drag up the feed, the other way: toward the newest, until the end. */
-static void mesh_thread_drag_up(lv_obj_t *feed)
-{
-    lv_area_t f; lv_obj_get_coords(feed, &f);
-    const int x = (f.x1 + f.x2) / 3, h = f.y2 - f.y1;
-    for (int pass = 0; pass < 4 && lv_obj_get_scroll_bottom(feed) > 0; pass++) {
-        const int y0 = f.y2 - h / 6, dy = h * 2 / 3;
-        os_ui_sim_touch(x, y0, true); settle(10);
-        for (int i = 1; i <= 20; i++) { os_ui_sim_touch(x, y0 - dy * i / 20, true); settle(3); }
-        settle(20);
-        os_ui_sim_touch(x, y0 - dy, false); settle(60);
-    }
-}
 /* Until the scroll has stopped: a measurement taken while a throw is still
  * running compares two different moments, not the app before and after. */
 static void mesh_thread_still(lv_obj_t *feed)
@@ -518,25 +505,13 @@ static void run_mesh_thread_test(void)
         step("thread: an acknowledgement does not move what is being read", y1 == y0);
         step("thread: and the count survives it", (badge = mesh_thread_badge(jump)) && !strcmp(badge, "3"));
 
-        /* The button goes to the first new one, then to the end. */
+        /* One press reaches the newest message, even with unread below. */
         lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
-        step("thread: the counted button goes to the first new message",
-             mesh_thread_in_view(feed, "Nuevo 1 mientras lees"));
-        const int after_jump = mesh_msgs_unread(&mont);
-        step("thread: jumping only clears the messages that fit",
-             after_jump == 0 ? mesh_thread_badge(jump) == NULL :
-             mesh_thread_badge(jump) && atoi(mesh_thread_badge(jump)) == after_jump);
-        if (!lv_obj_is_hidden(jump)) {
-            lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
-        }
-        /* The button stays only while more than a screen is left below. On its
-         * side the three new bubbles can be taller than the feed, so the rest
-         * is a short scroll -- which the reader does, as here. */
-        step("thread: and from there the end is under a screen away, without the button",
-             lv_obj_get_scroll_bottom(feed) <= lv_obj_get_height(feed) && lv_obj_is_hidden(jump));
-        mesh_thread_drag_up(feed);
-        step("thread: and scrolling the rest reaches the end",
+        jump = mesh_thread_jump(feed);
+        step("thread: one counted-button tap reaches the end",
+             mesh_thread_in_view(feed, "Nuevo 3 mientras lees") &&
              lv_obj_get_scroll_bottom(feed) <= 24 && lv_obj_is_hidden(jump));
+        step("thread: jumping to the end clears all unread", mesh_msgs_unread(&mont) == 0);
 
         /* At the bottom, a new message scrolls in instead of being counted. */
         mesh_msgs_add_rx(&mont, luis, 0x9200, t + 40, 1, "Llega con la vista abajo");
@@ -657,6 +632,57 @@ static void run_mesh_thread_test(void)
         }
         os_app_home();
     }
+    /* Literal fixture counts cross the two- and three-digit boundary. */
+    for (int wide = 0; wide < 2; wide++) {
+        os_app_home(); mesh_ui_seed(); mesh_msgs_clear();
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+        const uint32_t start = (uint32_t)time(NULL) - 1000;
+        for (int i = 0; i < 120; i++) {
+            char message[64];
+            snprintf(message, sizeof message, "Pendiente %d", i + 1);
+            mesh_msgs_add_rx(&mont, ana, 0xa000 + i, start + i, 1, message);
+        }
+        mesh_msgs_add_rx(&other, luis, 0xb000, start, 1, "Otro pendiente");
+        os_app_open("meshtastic"); settle(100);
+        lv_obj_t *chats = find_by_text(lv_screen_active(), M_STR[lang][M_SEC_CHATS]);
+        if (!wide && chats) {
+            lv_area_t label, button;
+            lv_obj_get_coords(chats, &label);
+            lv_obj_get_coords(lv_obj_get_parent(chats), &button);
+            step("unread: Chats stays centered with a three-digit badge",
+                 abs(label.x1 + label.x2 - button.x1 - button.x2) <= 2);
+            lv_obj_t *count = find_by_text(lv_obj_get_parent(chats), "121");
+            lv_area_t badge = {0}, segment;
+            if (count) lv_obj_get_coords(count, &badge);
+            lv_obj_get_coords(lv_obj_get_parent(lv_obj_get_parent(chats)), &segment);
+            step("unread: the badge fits above the caption without clipping",
+                 count && badge.y2 < label.y1 && badge.y1 >= segment.y1 &&
+                 badge.x1 >= segment.x1 && badge.x2 <= segment.x2);
+        }
+        step("unread: Chats shows the full total of 121",
+             find_visible(lv_screen_active(), "121") != NULL);
+        step("unread: conversation shows all 120 pending messages",
+             find_visible(lv_screen_active(), "120") != NULL);
+        mesh_ui_shot("unread-counts", lang, wide);
+        step("unread: open the 120-message conversation", mesh_ui_click("Montaña"));
+        lv_obj_t *feed = mesh_thread_feed("Pendiente 120");
+        lv_obj_t *jump = mesh_thread_jump(feed);
+        const char *badge = mesh_thread_badge(jump);
+        step("unread: the down button shows more than 99", badge && atoi(badge) > 99);
+        mesh_ui_shot("unread-counts-thread", lang, wide);
+        if (jump) {
+            lv_area_t a; lv_obj_get_coords(jump, &a);
+            tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
+            /* A long window can be replaced during the jump. */
+            jump = mesh_thread_jump(feed);
+        }
+        step("unread: one tap skips all 120 to the newest message",
+             feed && mesh_thread_in_view(feed, "Pendiente 120") &&
+             lv_obj_get_scroll_bottom(feed) <= 24 && jump && lv_obj_is_hidden(jump));
+        step("unread: the skipped conversation is read", mesh_msgs_unread(&mont) == 0);
+        os_app_home();
+    }
+
 }
 
 /* Removing a channel from its information screen: the primary never offers

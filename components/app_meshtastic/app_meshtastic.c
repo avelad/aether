@@ -726,7 +726,7 @@ static const char *sec_icon(mesh_sec_t s)
 static lv_obj_t *count_badge(lv_obj_t *parent, int n, bool inverted)
 {
     char t[16];
-    snprintf(t, sizeof t, "%d", n > 99 ? 99 : n);
+    snprintf(t, sizeof t, "%d", n);
     lv_obj_t *b = text(parent, t, &aether_font_20, inverted ? C_ACC : 0xffffff);
     lv_obj_set_style_bg_color(b, lv_color_hex(inverted ? 0xffffff : C_ACC), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
@@ -749,7 +749,7 @@ static void rail_badge_set(lv_obj_t *pill, int n)
     }
     if (b) {
         char t[16];
-        snprintf(t, sizeof t, "%d", n > 99 ? 99 : n);
+        snprintf(t, sizeof t, "%d", n);
         if (strcmp(lv_label_get_text(b), t) != 0) lv_label_set_text(b, t);
         return;
     }
@@ -814,6 +814,12 @@ static void rail_build(lv_obj_t *root, mesh_sec_t sel)
 
 static void seg_cb(lv_event_t *e);
 
+static void segment_badge_reach(lv_event_t *e)
+{
+    /* Overflowing children are clipped to the parent's extended draw bounds. */
+    lv_event_set_ext_draw_size(e, 4);
+}
+
 /* Portrait's version of the rail: one control, four segments, on the
  * section's own screen. Drawn 80 px, each segment reached at 88. */
 static void segmented_build(lv_obj_t *body, mesh_sec_t sel)
@@ -852,7 +858,20 @@ static void segmented_build(lv_obj_t *body, mesh_sec_t sel)
         lv_obj_set_flex_grow(l, 1);
         os_ui_label_scroll_circular(l);
 
-        if (s == SEC_CHATS && unread > 0) count_badge(b, unread, on);
+        if (s == SEC_CHATS && unread > 0) {
+            /* Keep the caption centered in the whole segment. The count sits
+             * above its right edge, outside the flex row's width calculation. */
+            lv_obj_set_overflow_visible(b, true);
+            lv_obj_add_event_cb(b, segment_badge_reach, LV_EVENT_REFR_EXT_DRAW_SIZE, NULL);
+            lv_obj_refresh_ext_draw_size(b);
+            lv_obj_t *badge = count_badge(b, unread, on);
+            lv_obj_set_floating(badge, true);
+            lv_obj_set_style_text_font(badge, &aether_font_16, LV_PART_MAIN);
+            lv_obj_set_style_min_width(badge, 28, LV_PART_MAIN);
+            lv_obj_set_style_pad_hor(badge, 6, LV_PART_MAIN);
+            lv_obj_set_style_pad_ver(badge, 0, LV_PART_MAIN);
+            lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, 0, -4);
+        }
     }
 }
 
@@ -1539,7 +1558,6 @@ static lv_obj_t   *s_head;           /* "loading earlier" / "start of the conver
 static lv_obj_t   *s_history_wait_label;
 static lv_obj_t   *s_jump, *s_jump_badge;
 static int         s_jump_new;       /* unread after the persisted reading position */
-static tl_entry_t  s_jump_to;        /* the first of them */
 static lv_timer_t *s_load_timer;
 static lv_timer_t *s_history_timer;
 static bool        s_thread_waiting_history;
@@ -1969,20 +1987,12 @@ static void jump_update(void)
     const int32_t below = lv_obj_get_scroll_bottom(s_thread_root);
     if (!s_th_busy && !s_thread_waiting_history) thread_mark_read();
     s_jump_new = mesh_msgs_unread(&s_open);
-    int received = 0;
-    for (int i = 0; i < s_tl_n; i++) received += s_tl[i].received;
-    for (int i = 0, r = 0; i < s_tl_n; i++) {
-        if (s_tl[i].received && r++ == received - s_jump_new) {
-            s_jump_to = s_tl[i];
-            break;
-        }
-    }
     const bool show = s_jump_new > 0 || below > lv_obj_get_height(s_thread_root);
     lv_obj_set_hidden(s_jump, !show);
     lv_obj_set_hidden(s_jump_badge, s_jump_new == 0);
     if (s_jump_new > 0) {
-        char n[8];
-        snprintf(n, sizeof n, "%d", s_jump_new > 99 ? 99 : s_jump_new);
+        char n[16];
+        snprintf(n, sizeof n, "%d", s_jump_new);
         if (strcmp(lv_label_get_text(s_jump_badge), n) != 0) lv_label_set_text(s_jump_badge, n);
     }
 }
@@ -1993,10 +2003,7 @@ static void jump_cb(lv_event_t *e)
 {
     (void)e;
     if (s_thread_root == NULL) return;
-    const th_item_t *to = s_jump_new > 0 ? item_find(&s_jump_to) : NULL;
-    if (to != NULL) {
-        lv_obj_scroll_to_y(s_thread_root, lv_obj_get_y(to->obj), LV_ANIM_ON);
-    } else if (s_items_n > 2 * THREAD_PAGE) {
+    if (s_items_n > 2 * THREAD_PAGE) {
         /* Far up a long thread: start again from the newest page rather than
          * animate past, and keep, a few hundred bubbles. */
         thread_render(s_tl_n - THREAD_PAGE);

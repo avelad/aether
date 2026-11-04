@@ -521,8 +521,11 @@ Set `AETHER_MESH_UI_THREAD_ONLY=1` to run only the conversation-thread checks
 120-message channel opens at the newest, another channel's message moves no
 bubble, arrivals while reading are counted on the corner button, an
 acknowledgement redraws in place, loading from the top keeps the read bubble
-at the same pixel, and fourteen unread open at the divider. Screens are
-`thread-far`, `thread-new`, `thread-loading`, `thread-start` and `thread-unread`.
+at the same pixel, and fourteen unread open at the divider. A 120-unread
+fixture checks full three-digit counts on Chats, conversation cards and the
+down button, centered portrait captions, and a single tap reaching the end.
+Screens include `thread-far`, `thread-new`, `thread-loading`, `thread-start`,
+`thread-unread`, `unread-counts` and `unread-counts-thread`.
 
 ---
 
