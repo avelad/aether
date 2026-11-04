@@ -34,7 +34,6 @@
   "T_LOW_BAND_NOTE": "Sous 300 MHz la puce sort de sa bande spécifiée : elle s'y accorde quand même, mais entend moins bien. Les télécommandes Clemsa, Pujol et Celinsa vivent à 287,8 et 290.",
   "T_MANUAL_CAPTURE": "Capture manuelle",
   "T_MANUAL_HINT": "Écoutez ou enregistrez une fréquence connue.",
-  "T_MESH_PAUSED": "Meshtastic en pause",
   "T_MODULATION": "Modulation",
   "T_NAME": "Sub-GHz",
   "T_NO_RADIO": "La radio ne répond pas",

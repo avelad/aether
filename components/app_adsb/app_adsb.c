@@ -829,18 +829,10 @@ static void refresh(void)
              (unsigned long)stats.frames_min);
     set_text(s_inline, buf);
 
-    /* The chip says what tapping it does; the note, what that costs. The
-     * note is about Meshtastic, so it is there only while Meshtastic is on --
-     * or when the receiver could not have the radio at all. */
     const bool on = st != SVC_ADSB_OFF;
     set_text(s_chip_label, T(on ? T_STOP : T_START));
     lv_obj_set_style_bg_color(s_chip, lv_color_hex(on ? 0x30363d : C_ACCENT), LV_PART_MAIN);
-    const bool mesh = os_radio_on(OS_RADIO_MESH);
-    const char *note = st == SVC_ADSB_BUSY ? T(T_NOTE_BUSY)
-                     : !mesh               ? ""
-                     : on                  ? T(T_MESH_PAUSED_SHORT)
-                     : s_wide              ? T(T_NOTE_OFF_SHORT)
-                                           : T(T_NOTE_OFF);
+    const char *note = st == SVC_ADSB_BUSY ? T(T_NOTE_BUSY) : "";
     set_text(s_note, note);
     lv_obj_set_hidden(s_note, note[0] == '\0');
     lv_obj_set_style_text_color(s_note, lv_color_hex(on ? C_AMBER : C_DIM),

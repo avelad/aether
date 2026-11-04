@@ -15,7 +15,6 @@
   "T_LISTENING": "In ascolto",
   "T_LOW": "Bassa",
   "T_MEDIUM": "Media",
-  "T_MESH_PAUSED": "Meshtastic in pausa",
   "T_MONITOR": "Monitor",
   "T_NAME": "Walkie Talkie",
   "T_NOTICE_BODY": "PMR446 è una banda libera da licenza in Europa: 446,0–446,1 MHz, FM analogica, fino a 500 mW di ERP.\n\nMeshtastic va in pausa mentre questa app è aperta e riprende quando esci.\n\nUsala solo dove il PMR446 è consentito.",

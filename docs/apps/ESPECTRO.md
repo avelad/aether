@@ -453,8 +453,8 @@ Espectro claims the chip it sweeps (`os_chip_claim`), so the status bar shows
 it and a running ADS-B receiver gives the LR2021 back for as long as the band is
 open (ADSB §4).
 
-The telemetry says **Meshtastic paused** under the chip's name only when
-Meshtastic actually had the radio. **Checked on V1**: with
+The control centre shows Meshtastic's paused state while its radio is lent.
+**Checked on V1**: with
 SFNarrow configured, broadcasts queued meanwhile were refused (telemetry,
 status); after leaving the app the next telemetry went out (`sent`) and the
 receive watchdog never had to re-arm. Frames meant for this node while the band

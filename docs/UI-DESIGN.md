@@ -239,7 +239,8 @@ loaded. There are no activity cards; an app's work is stopped in the app.
 Meshtastic. Whatever is displaced pauses and resumes on its own, and the user
 is told: one notification ("Meshtastic paused", "ADS-B paused", or both)
 naming the app that has the radio, posted when the pause starts and taken back
-when it ends (`os_ctrl_chip_tick()`).
+when it ends (`os_ctrl_chip_tick()`). Apps do not repeat Meshtastic's paused
+state in their content.
 
 ### The camera hole (V1 TFT)
 

@@ -1304,7 +1304,7 @@ static void stat_tag(lv_obj_t *parent, const char *txt)
 
 /* The dot (green while the radio sweeps) and the chip's name, at the end of
  * the telemetry strip. Returns the dot. */
-lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name, lv_obj_t **note)
+lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name)
 {
     lv_obj_t *statusrow = lv_obj_create(tel);
     lv_obj_set_size(statusrow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -1323,33 +1323,10 @@ lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name, lv_obj_t **note)
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(dot, lv_color_hex(C_DIM), LV_PART_MAIN);
 
-    /* With a note the name and the note stack, so the strip gives up no
-     * width for a line that is usually hidden. */
-    lv_obj_t *names = statusrow;
-    if (note) {
-        names = lv_obj_create(statusrow);
-        lv_obj_set_size(names, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(names, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(names, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(names, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_row(names, 2, LV_PART_MAIN);
-        lv_obj_set_scrollable(names, false);
-        lv_obj_set_clickable(names, false);
-        lv_obj_set_flex_flow(names, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(names, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END,
-                              LV_FLEX_ALIGN_END);
-    }
-    lv_obj_t *chip = lv_label_create(names);
+    lv_obj_t *chip = lv_label_create(statusrow);
     lv_label_set_text(chip, chip_name);
     lv_obj_set_style_text_font(chip, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(chip, lv_color_hex(C_MUTED), LV_PART_MAIN);
-    if (note) {
-        *note = lv_label_create(names);
-        lv_label_set_text(*note, T(T_MESH_PAUSED));
-        lv_obj_set_style_text_font(*note, &aether_font_16, LV_PART_MAIN);
-        lv_obj_set_style_text_color(*note, lv_color_hex(C_YELLOW), LV_PART_MAIN);
-        lv_obj_set_hidden(*note, true);
-    }
     return dot;
 }
 
@@ -1526,7 +1503,7 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_rate, "—");
     lv_obj_set_style_text_font(s_rate, &aether_font_26, LV_PART_MAIN);
 
-    s_dot = esp_status(tel, "nRF24L01+", NULL);
+    s_dot = esp_status(tel, "nRF24L01+");
 
     /* The plot. */
     lv_obj_t *plot = card_make(body);

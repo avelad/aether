@@ -910,15 +910,8 @@ static void freq_chip_paint(void)
 {
     if (!s_freq_chip) return;
     char t[96], mhz[16]; freq_label(s_freq_hz, mhz, sizeof(mhz));
-    /* Name the LR2021 when it is the one receiving, with the cost it carries:
-     * it is Meshtastic's radio, borrowed while the app listens. The CC1101 is
-     * the accessory's own and needs no note. */
     if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021) {
-        snprintf(t, sizeof(t), "%s MHz · %s · LR2021%s", mhz, PRESETS[s_preset],
-                 board_lora_lent_from_mesh() ? " · " : "");
-        if (board_lora_lent_from_mesh()) {
-            strncat(t, T(T_MESH_PAUSED), sizeof(t) - strlen(t) - 1);
-        }
+        snprintf(t, sizeof(t), "%s MHz · %s · LR2021", mhz, PRESETS[s_preset]);
     } else {
         snprintf(t, sizeof(t), "%s MHz · %s", mhz, PRESETS[s_preset]);
     }

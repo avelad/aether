@@ -237,7 +237,6 @@ static lv_obj_t *s_now, *s_max, *s_floor;  /* landscape only */
 static lv_obj_t *s_now_col, *s_max_col, *s_floor_col;
 static lv_obj_t *s_note_col, *s_note;      /* the hole's explanation */
 static lv_obj_t *s_rate, *s_dot;
-static lv_obj_t *s_mesh_note;              /* "Meshtastic paused", LR2021 only */
 
 uint8_t sg_hold(void) { return s_hold; }
 void sg_set_hold(uint8_t idx) { s_hold = idx > 2 ? 2 : idx; }
@@ -917,12 +916,6 @@ static void telemetry_paint(void)
         lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_snap.running ? C_GREEN : C_DIM),
                                   LV_PART_MAIN);
     }
-    /* Only while the radio is actually Meshtastic's and actually lent: with
-     * Meshtastic off there is nothing paused to own up to. */
-    if (s_mesh_note) {
-        lv_obj_set_hidden(s_mesh_note,
-                          !(s_src == ESP_SRC_LR2021 && board_lora_lent_from_mesh()));
-    }
 }
 
 void sg_tick(bool paused)
@@ -1001,7 +994,6 @@ void sg_forget(void)
     s_big = s_sub = s_now = s_max = s_floor = NULL;
     s_now_col = s_max_col = s_floor_col = s_note_col = s_note = NULL;
     s_rate = s_dot = NULL;
-    s_mesh_note = NULL;
 }
 
 void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
@@ -1062,8 +1054,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     lv_obj_t *right = esp_stat_col(tel, false);
     esp_stat_tag(right, T(T_SWEEPS));
     s_rate = value_label(right, &aether_font_26);
-    s_dot = esp_status(tel, s_src == ESP_SRC_LR2021 ? "LR2021" : "CC1101",
-                       s_src == ESP_SRC_LR2021 ? &s_mesh_note : NULL);
+    s_dot = esp_status(tel, s_src == ESP_SRC_LR2021 ? "LR2021" : "CC1101");
 
     lv_obj_t *plot = esp_card(body);
     lv_obj_set_flex_grow(plot, 1);

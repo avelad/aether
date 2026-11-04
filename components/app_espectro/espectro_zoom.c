@@ -65,7 +65,7 @@ static uint8_t  s_floor_hd;                /* half-dB, the window's floor */
 
 static bool s_wide;
 static lv_obj_t *s_stage, *s_canvas;
-static lv_obj_t *s_centre_lbl, *s_peak, *s_peak_sub, *s_bin, *s_rate, *s_dot, *s_mesh_note;
+static lv_obj_t *s_centre_lbl, *s_peak, *s_peak_sub, *s_bin, *s_rate, *s_dot;
 
 /* ---------------------------------------------------------------- radio */
 
@@ -429,7 +429,6 @@ static void telemetry_paint(void)
         set_text(s_rate, buf);
     }
     if (s_dot) lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_info.running ? C_GREEN : C_DIM), LV_PART_MAIN);
-    if (s_mesh_note) lv_obj_set_hidden(s_mesh_note, !board_lora_lent_from_mesh());
 }
 
 void zm_tick(bool paused)
@@ -506,7 +505,7 @@ static lv_obj_t *sub_label(lv_obj_t *col)
 void zm_forget(void)
 {
     s_stage = s_canvas = NULL;
-    s_centre_lbl = s_peak = s_peak_sub = s_bin = s_rate = s_dot = s_mesh_note = NULL;
+    s_centre_lbl = s_peak = s_peak_sub = s_bin = s_rate = s_dot = NULL;
 }
 
 static void plot_build(lv_obj_t *parent)
@@ -571,7 +570,7 @@ void zm_build(lv_obj_t *body, bool wide)
         c4 = esp_stat_col(tel, false);
         esp_stat_tag(c4, T(T_FFTS));
         s_rate = value_label(c4, &aether_font_26);
-        s_dot = esp_status(tel, "LR2021", &s_mesh_note);
+        s_dot = esp_status(tel, "LR2021");
     }
 
     lv_obj_t *c2 = esp_stat_col(tel, !wide);
@@ -593,7 +592,7 @@ void zm_build(lv_obj_t *body, bool wide)
         lv_obj_set_style_border_width(spring, 0, LV_PART_MAIN);
         lv_obj_set_size(spring, 1, 1);
         lv_obj_set_flex_grow(spring, 1);
-        s_dot = esp_status(tel, "LR2021", &s_mesh_note);
+        s_dot = esp_status(tel, "LR2021");
     }
 
     if (!wide) plot_build(body);

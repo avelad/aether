@@ -796,10 +796,6 @@ static void paint(const walkie_status_t *st)
 
     if (!tx && st->tx_failed) snprintf(foot, sizeof foot, "%s", T(T_TX_FAILED));
     else if (!tx && st->timed_out) snprintf(foot, sizeof foot, "%s", T(T_TIMED_OUT));
-    if (st->mesh_paused) {
-        const size_t n = strlen(foot);
-        snprintf(foot + n, sizeof foot - n, "%s%s", n ? " · " : "", T(T_MESH_PAUSED));
-    }
     /* Sideways there is no footer line: fold it into the caption. */
     if (!s_foot && foot[0]) {
         const size_t n = strlen(sub);
@@ -813,6 +809,7 @@ static void paint(const walkie_status_t *st)
     text_set(s_unit, unit);
     text_set(s_sub, sub);
     text_set(s_foot, foot);
+    if (s_foot) lv_obj_set_hidden(s_foot, !foot[0]);
     if (s_bar) lv_bar_set_value(s_bar, bar, LV_ANIM_OFF);
 
     if (s_ptt) {
