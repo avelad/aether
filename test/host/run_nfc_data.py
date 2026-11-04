@@ -60,6 +60,15 @@ with tempfile.TemporaryDirectory(prefix='aether-nfc-files-') as d:
         ('bad-ndef-size',ndef.replace('NDEF length: 9','NDEF length: 8'),False),
         ('bad-desfire-rights',desfire.replace('Access Rights: EE EE','Access Rights: '+'00 '*29),False),
         ('bad-desfire-empty-files',desfire.replace('File IDs: 01 02','File IDs:'),False)]
+    iso=(ROOT/'test/host/fixtures/type4b-iso.nfc').read_text()
+    authenticated=(ROOT/'test/host/fixtures/desfire-authenticated.nfc').read_text()
+    fixtures += [('type4b-iso',iso,True),('desfire-authenticated',authenticated,True),
+        ('bad-iso-aid',iso.replace('A0 00 00 00 01','A0 00 00 00'),False),
+        ('bad-iso-length',iso.replace('ISO length: 4','ISO length: 3'),False),
+        ('bad-type4b-uid',iso.replace('UID: 11 22 33 44','UID: 11 22 33'),False),
+        ('bad-checked',authenticated.replace('Aether content checked: true','Aether content checked: invalid'),False),
+        ('bad-empty-map',authenticated+'Aether empty files: 01 02 03\n',False),
+        ('ambiguous-iso',iso+'NDEF length: 0\nNDEF file ID: E1 04\n',False)]
     for name,content,valid in fixtures:
         path=work/(name+'.nfc');path.write_bytes(content.encode() if isinstance(content,str) else content)
         out=work/'saved.nfc'

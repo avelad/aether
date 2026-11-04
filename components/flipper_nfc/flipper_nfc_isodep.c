@@ -3,14 +3,17 @@
 bool flipper_isodep_exchange(void *context,const uint8_t *payload,size_t size,
                              uint8_t *out,size_t capacity,size_t *got){
     flipper_isodep_t *s=context;
-    if(!s || !s->frame || !payload || !out || !got || size>13)return false;
+    if(!s || !s->frame || !payload || !out || !got || size>4096)return false;
     uint8_t original[14],tx[14],rx[254];
-    original[0]=2|s->tx_sequence;memcpy(original+1,payload,size);memcpy(tx,original,size+1);
-    size_t tx_size=size+1,total=0;unsigned retries=0;uint32_t wait=s->fwt_fc;
+    size_t offset=0,take=size>13?13:size;
+    bool chained=take<size;
+    original[0]=2|s->tx_sequence|(chained?0x10:0);
+    memcpy(original+1,payload,take);memcpy(tx,original,take+1);
+    size_t tx_size=take+1,total=0;unsigned retries=0;uint32_t wait=s->fwt_fc;
     if(!wait || wait>6780000)wait=6780000;
     const uint32_t base_wait=wait;
     bool tx_accepted=false;
-    for(unsigned round=0;round<64;round++){
+    for(unsigned round=0;round<1024;round++){
         if(s->stop && *s->stop)return false;
         size_t n=0;
         if(!s->frame(s->context,tx,tx_size,rx,sizeof rx,&n,wait) || !n || n>sizeof rx)return false;
@@ -22,10 +25,18 @@ bool flipper_isodep_exchange(void *context,const uint8_t *payload,size_t size,
             continue;
         }
         wait=base_wait;
+        if(chained && (pcb&0xfe)==0xa2){
+            if(n!=1 || (pcb&1)!=(s->tx_sequence^1))return false;
+            s->tx_sequence^=1;offset+=take;take=size-offset;if(take>13)take=13;
+            chained=offset+take<size;original[0]=2|s->tx_sequence|(chained?0x10:0);
+            memcpy(original+1,payload+offset,take);memcpy(tx,original,take+1);
+            tx_size=take+1;retries=0;continue;
+        }
         if((pcb&0xfe)==0xb2 && !tx_accepted && retries++<2){
             if(n!=1 || (pcb&1)!=s->tx_sequence)return false;
-            memcpy(tx,original,size+1);tx_size=size+1;continue;
+            memcpy(tx,original,take+1);tx_size=take+1;continue;
         }
+        if(chained)return false;
         /* I-block, fixed bit 1 set, no CID/NAD and no reserved high bits. */
         if((pcb&0xee)!=2)return false;
         if((pcb&1)!=s->rx_sequence){

@@ -686,7 +686,8 @@ ported stack.
 
 **What it does**
 - **Detect** NFC-A, B, F, V and ST25TB: identity, with ATQA/SAK for NFC-A.
-  Memory dumps cover Type-2, NFC-V and ST25TB; NFC-B/F provide identity.
+  Memory dumps cover Type-2, NFC-V and ST25TB; Type-4B supports application reads,
+  while other NFC-B and FeliCa discovery provide identity.
 - **MIFARE Classic Mini / 1K / 4K**: "Read data" opens sectors with Flipper's dictionary (and a
   `keys.txt` on the card first).
 - **Save** to the card (`.nfc`, native Flipper version 4) with an optional custom name; rename and delete
@@ -710,14 +711,18 @@ ported stack.
   solving, then verifies candidate keys against the same card. It needs a working
   key; hard/static-encrypted captures can require an external calculation.
 - **Read public content** lists DESFire applications/files and reads free-access
-  content, or reads a public Type-4A NDEF file. The viewer identifies protected
+  content, or reads a public Type-4A/B NDEF file. The viewer identifies protected
   files and shows captured versus declared bytes.
+- **Read with options** uses a supplied DESFire key (DES, 2K3DES, 3K3DES or AES)
+  to read protected files through D40/EV1 sessions, or selects an ISO 7816
+  application AID and file ID on NFC-A/B. Keys apply to one read and are not saved.
 - **Save** validates native metadata and payload geometry; failed saves are reported.
 
 **What it does not do**
 - Emulate Classic memory on AIR without a verified transparent TX route.
 - Restore ST25TB, run Darkside or solve hardnested captures on-device.
-- Authenticate protected DESFire content or read Type-4B applications.
+- DESFire EV2 secure messaging, DESFire writes/application emulation or PIN-based
+  ISO 7816 profiles; automatic discovery of arbitrary application AIDs.
 
 **Needs** a mounted microSD (`needs_sd`) and the keyboard accessory on V1/V2
 (`needs_keyboard`, hidden without it).

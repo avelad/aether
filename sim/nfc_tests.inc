@@ -34,17 +34,24 @@ static bool nfc_fully_visible(lv_obj_t *o) {
     return nfc_visible_bounds(o,&visible) && full.x1==visible.x1 && full.x2==visible.x2 &&
         full.y1==visible.y1 && full.y2==visible.y2;
 }
+static lv_obj_t *nfc_button_label(lv_obj_t *o,const char *text){
+    if(lv_obj_check_type(o,&lv_label_class) && !strcmp(lv_label_get_text(o),text)){
+        for(lv_obj_t *p=lv_obj_get_parent(o);p;p=lv_obj_get_parent(p))if(lv_obj_check_type(p,&lv_button_class))return o;
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(o);i++){lv_obj_t *label=nfc_button_label(lv_obj_get_child(o,i),text);if(label)return label;}
+    return NULL;
+}
 static bool nfc_tap_visible(const char *text) {
     /* A state timer can create the control before the next display refresh. */
     lv_obj_update_layout(lv_screen_active());
-    lv_obj_t *label=find_by_text(lv_screen_active(),nfc_word(text));
+    lv_obj_t *label=nfc_button_label(lv_screen_active(),nfc_word(text));
     lv_obj_t *button=label?lv_obj_get_parent(label):NULL;
     if(!nfc_fully_visible(button))return false;
     lv_area_t area;lv_obj_get_coords(label,&area);
     tap((area.x1+area.x2)/2,(area.y1+area.y2)/2,40);return true;
 }
 static bool nfc_control_visible(const char *text) {
-    lv_obj_t *label=find_by_text(lv_screen_active(),nfc_word(text));
+    lv_obj_t *label=nfc_button_label(lv_screen_active(),nfc_word(text));
     return label && nfc_fully_visible(lv_obj_get_parent(label));
 }
 static bool nfc_drag_scroll(lv_obj_t *o,bool horizontal) {
@@ -81,6 +88,20 @@ static lv_obj_t *nfc_field(lv_obj_t *o) {
     for(unsigned i=0;i<lv_obj_get_child_count(o);i++) {lv_obj_t *f=nfc_field(lv_obj_get_child(o,i));if(f)return f;}
     return NULL;
 }
+static lv_obj_t *nfc_widget_at(lv_obj_t *o,const lv_obj_class_t *type,unsigned *index){
+    if(lv_obj_check_type(o,type)){if(!*index)return o;(*index)--;}
+    for(unsigned i=0;i<lv_obj_get_child_count(o);i++){lv_obj_t *found=nfc_widget_at(lv_obj_get_child(o,i),type,index);if(found)return found;}
+    return NULL;
+}
+static lv_obj_t *nfc_field_at(unsigned index){return nfc_widget_at(lv_screen_active(),&lv_textarea_class,&index);}
+static lv_obj_t *nfc_dropdown_at(unsigned index){return nfc_widget_at(lv_screen_active(),&lv_dropdown_class,&index);}
+static void nfc_content_fill(bool b){
+    lv_obj_t *aid=nfc_field_at(0),*second=nfc_field_at(1),*key=nfc_field_at(2);
+    step("content fields match the chosen method",aid && second && (b || key));
+    if(aid)lv_textarea_set_text(aid,b?"a000000001":"010203");
+    if(second)lv_textarea_set_text(second,b?"1234":"0");
+    if(!b && key){lv_textarea_set_text(key,"000102030405060708090a0b0c0d0e0f");step("DESFire key is masked",lv_textarea_get_password_mode(key));}
+}
 static bool nfc_save_as(const char *name) {
     if(!click_text(nfc_word("Save")))return false;settle(30);
     lv_obj_t *field=nfc_field(lv_screen_active());if(!field)return false;
@@ -106,6 +127,46 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_CONTENT_UI")){
+        setenv("AETHER_KEYBOARD","1",1);unsetenv("AETHER_NFC_CLASSIC");os_ui_set_keyboard_landscape(false);
+        unsigned languages=getenv("AETHER_NFC_CONTENT_LANGUAGES")?OS_LANG_COUNT:1;
+        for(unsigned lang=0;lang<languages;lang++)for(int wide=0;wide<2;wide++)for(unsigned b=0;b<2;b++){
+            os_i18n_set_lang((os_lang_t)lang);os_ui_set_rotation_mode(wide?90:0);
+            char fixture[512];snprintf(fixture,sizeof fixture,"%s/%s.nfc",getenv("AETHER_NFC_FIXTURES"),b?"type4b-iso":"desfire-authenticated");
+            setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC",b?"11223344":"04112233445566",1);
+            if(b)setenv("AETHER_NFC_TYPE4_B","1",1);else unsetenv("AETHER_NFC_TYPE4_B");
+            setenv("AETHER_NFC_CONTENT_EXPECT",b?"iso":"aes",1);os_app_home();os_app_open("nfc");settle(130);
+            step("advanced content reading is visible",nfc_tap_visible("Read with options"));settle(30);
+            step("content form identifies its method",nfc_says("Reading method"));
+            nfc_capture(b?"content-iso-form":"content-key-form",wide);
+            lv_obj_t *dd=nfc_dropdown_at(0);step("reading method uses a dropdown",dd!=NULL);
+            if(dd){lv_dropdown_open(dd);settle(20);nfc_capture("content-methods",wide);lv_dropdown_close(dd);}
+            step("invalid content credentials are rejected",nfc_tap_visible("Read content"));settle(30);
+            const char *error=b?"Enter a 5–16-byte AID and a 2-byte file ID.":"Check the AID, key number and key length.";
+            step("validation error is visible",nfc_fully_visible(find_by_text(lv_screen_active(),nfc_word(error))));
+            nfc_content_fill(b);
+            os_ui_set_rotation_mode(wide?0:90);settle(50);os_ui_set_rotation_mode(wide?90:0);settle(50);
+            lv_obj_t *aid=nfc_field_at(0);step("rotation preserves the literal AID",aid && !strcmp(lv_textarea_get_text(aid),b?"a000000001":"010203"));
+            if(!b){lv_obj_t *key=nfc_field_at(2);step("rotation preserves the operation key",key && !strcmp(lv_textarea_get_text(key),"000102030405060708090a0b0c0d0e0f"));}
+            nfc_check_scrolls(lv_screen_active());nfc_capture(b?"content-iso-filled":"content-key-filled",wide);
+            step("read content submits exact parameters",nfc_tap_visible("Read content"));
+            for(unsigned wait=0;wait<250 && !nfc_says("Applications and content");wait++)settle(10);
+            step("protected and Type-4B content reaches its result",nfc_says("Applications and content"));
+            step("fully captured content has no unread warning",!nfc_says("Some content requires a key or could not be read."));
+            nfc_capture(b?"content-iso-result":"content-key-result",wide);
+            step("open selected application content",nfc_tap_visible("View memory"));settle(40);
+            step("independent file bytes are shown",says("DE AD BE EF"));nfc_capture(b?"content-iso-memory":"content-key-memory",wide);
+            step("leave content view",nfc_tap_visible("Done"));settle(30);
+            step("content credentials can be opened again",nfc_tap_visible("Read with options"));settle(30);
+            if(!b){lv_obj_t *key=nfc_field_at(2);step("keys are cleared between reads",key && !lv_textarea_get_text(key)[0]);}
+            nfc_content_fill(b);step("start content before Back",nfc_tap_visible("Read content"));os_view_pop();settle(150);
+            step("Back cancels content and releases NFC",os_chip_foreground(OS_CHIP_NFC)==NULL && !strcmp(os_app_current(),"nfc"));
+            step("content can reopen after cancellation",nfc_tap_visible("Read with options"));settle(30);
+            nfc_content_fill(b);step("start content before Home",nfc_tap_visible("Read content"));os_app_home();settle(150);
+            step("Home releases content and its widgets",os_chip_foreground(OS_CHIP_NFC)==NULL && !strcmp(os_app_current(),"launcher"));
+        }
+        printf("nfc secure content: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_READ_MAGIC_UI")) {
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         const char *modes[]={"gen1a","gen1b","gen2","gen4","possible","none","unavailable"};

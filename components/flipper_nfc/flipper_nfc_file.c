@@ -6,6 +6,8 @@
 #include <nfc/protocols/iso14443_3b/iso14443_3b_i.h>
 #include <nfc/protocols/iso14443_3b/iso14443_3b_device_defs.h>
 #include <nfc/protocols/iso14443_4a/iso14443_4a_device_defs.h>
+#include <nfc/protocols/iso14443_4b/iso14443_4b_i.h>
+#include <nfc/protocols/iso14443_4b/iso14443_4b_device_defs.h>
 #include <nfc/protocols/iso15693_3/iso15693_3.h>
 #include <nfc/protocols/iso15693_3/iso15693_3_device_defs.h>
 #include <nfc/protocols/mf_classic/mf_classic.h>
@@ -20,7 +22,7 @@
 #include <ctype.h>
 
 static const NfcDeviceBase *const models[] = {
-    &nfc_device_iso14443_3a, &nfc_device_iso14443_3b, &nfc_device_iso14443_4a,
+    &nfc_device_iso14443_3a, &nfc_device_iso14443_3b, &nfc_device_iso14443_4a, &nfc_device_iso14443_4b,
     &nfc_device_iso15693_3, &nfc_device_felica, &nfc_device_st25tb,
     &nfc_device_mf_classic, &nfc_device_mf_ultralight, &nfc_device_mf_desfire,
 };
@@ -178,9 +180,18 @@ bool flipper_nfc_file_structured(const board_nfc_tag_t *t) {
 typedef struct {
     FlipperFormat *ff;const NfcDeviceBase *model;void *data;
     uint8_t uid[10],uid_len,*ndef;uint32_t ndef_length;uint16_t ndef_id;bool has_ndef;
+    uint8_t iso_aid[16],iso_aid_length;bool iso_file;
+    uint8_t *empty_files;size_t empty_count;bool content_checked;
 } Native;
 static void native_close(Native *n) {
-    free(n->ndef);if(n->data)n->model->free(n->data);if(n->ff)flipper_format_free(n->ff);
+    free(n->empty_files);free(n->ndef);if(n->data)n->model->free(n->data);if(n->ff)flipper_format_free(n->ff);
+}
+static bool known_empty(const Native *n,const uint8_t aid[3],uint8_t id,const MfDesfireFileSettings *s){
+    bool empty=(s->type<=MfDesfireFileTypeBackup && !s->data.size) ||
+        ((s->type==MfDesfireFileTypeLinearRecord || s->type==MfDesfireFileTypeCyclicRecord) && !s->record.cur);
+    if(!empty)return false;
+    for(size_t i=0;i<n->empty_count;i++)if(!memcmp(n->empty_files+i*4,aid,3) && n->empty_files[i*4+3]==id)return true;
+    return false;
 }
 static bool public_empty_file(const MfDesfireFileSettings *s) {
     if(s->comm!=MfDesfireFileCommunicationSettingsPlaintext)return false;
@@ -205,18 +216,43 @@ static bool native_open(const uint8_t *text,size_t size,Native *n) {
         flipper_format_rewind(ff);
         n->data=n->model->alloc();
         if(!n->model->set_uid(n->data,n->uid,count) || !n->model->load(n->data,ff,version))break;
+        bool type4=n->model==&nfc_device_iso14443_4a || n->model==&nfc_device_iso14443_4b;
+        bool has_ndef=false,has_iso=false;
+        if(type4){
+            flipper_format_rewind(ff);has_ndef=flipper_format_key_exist(ff,"NDEF length");
+            flipper_format_rewind(ff);has_iso=flipper_format_key_exist(ff,"ISO length");
+            if(has_ndef && has_iso)break;
+        }
         flipper_format_rewind(ff);
-        if(n->model==&nfc_device_iso14443_4a && flipper_format_key_exist(ff,"NDEF length")) {
-            flipper_format_rewind(ff);if(!flipper_format_read_uint32(ff,"NDEF length",&n->ndef_length,1) || n->ndef_length>8192)break;
+        if(type4 && (has_ndef || has_iso)) {
+            n->iso_file=has_iso;
+            flipper_format_rewind(ff);if(!flipper_format_read_uint32(ff,n->iso_file?"ISO length":"NDEF length",&n->ndef_length,1) || n->ndef_length>8192)break;
             uint8_t id[2];flipper_format_rewind(ff);
-            if(!flipper_format_read_hex(ff,"NDEF file ID",id,2))break;
+            if(!flipper_format_read_hex(ff,n->iso_file?"ISO file ID":"NDEF file ID",id,2))break;
             n->ndef_id=((uint16_t)id[0]<<8)|id[1];
+            if(n->iso_file){
+                flipper_format_rewind(ff);if(!flipper_format_get_value_count(ff,"ISO application AID",&count) || count<5 || count>16)break;
+                n->iso_aid_length=count;flipper_format_rewind(ff);
+                if(!flipper_format_read_hex(ff,"ISO application AID",n->iso_aid,count))break;
+            }
             if(n->ndef_length) {
-                flipper_format_rewind(ff);if(!flipper_format_get_value_count(ff,"NDEF data",&count) || count!=n->ndef_length)break;
+                flipper_format_rewind(ff);if(!flipper_format_get_value_count(ff,n->iso_file?"ISO data":"NDEF data",&count) || count!=n->ndef_length)break;
                 n->ndef=malloc(count);if(!n->ndef)break;
-                flipper_format_rewind(ff);if(!flipper_format_read_hex(ff,"NDEF data",n->ndef,count))break;
+                flipper_format_rewind(ff);if(!flipper_format_read_hex(ff,n->iso_file?"ISO data":"NDEF data",n->ndef,count))break;
             }
             n->has_ndef=true;
+        }
+        flipper_format_rewind(ff);
+        if(n->model==&nfc_device_mf_desfire && flipper_format_key_exist(ff,"Aether empty files")){
+            flipper_format_rewind(ff);if(!flipper_format_get_value_count(ff,"Aether empty files",&count) || count>4096 || count%4)break;
+            n->empty_files=malloc(count?count:1);if(!n->empty_files)break;n->empty_count=count/4;
+            flipper_format_rewind(ff);if(!flipper_format_read_hex(ff,"Aether empty files",n->empty_files,count))break;
+        }
+        flipper_format_rewind(ff);
+        if(n->model==&nfc_device_mf_desfire && flipper_format_key_exist(ff,"Aether content checked")){
+            flipper_format_rewind(ff);if(!flipper_format_read_string(ff,"Aether content checked",s) ||
+                (!furi_string_equal_str(s,"true") && !furi_string_equal_str(s,"false")))break;
+            n->content_checked=furi_string_equal_str(s,"true");
         }
         ok=true;
     }while(false);
@@ -277,21 +313,27 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
             if(model==&nfc_device_mf_desfire) {
                 MfDesfireData *m=data;from_ats(&t,m->iso14443_4a_data);t.type=BOARD_NFC_T_DESFIRE;
                 t.applications=simple_array_get_count(m->application_ids);
-                t.protected_content=!m->master_key_settings.is_free_directory_list;
+                t.protected_content=!source.content_checked && !m->master_key_settings.is_free_directory_list;
                 for(unsigned i=0;i<t.applications;i++) {
                     const MfDesfireApplication *app=simple_array_cget(m->applications,i);
                     t.files+=simple_array_get_count(app->file_ids);
-                    if(!app->key_settings.is_free_directory_list)t.protected_content=true;
+                    if(!source.content_checked && !app->key_settings.is_free_directory_list)t.protected_content=true;
                     for(unsigned j=0;j<simple_array_get_count(app->file_data);j++) {
                         const MfDesfireFileData *file=simple_array_cget(app->file_data,j);
                         const MfDesfireFileSettings *settings=simple_array_cget(app->file_settings,j);
                         t.content_bytes+=simple_array_get_count(file->data);
-                        if(simple_array_get_count(file->data) || public_empty_file(settings))t.files_read++;
+                        const uint8_t *aid=simple_array_cget(m->application_ids,i);
+                        uint8_t id=*(const uint8_t *)simple_array_cget(app->file_ids,j);
+                        if(simple_array_get_count(file->data) || public_empty_file(settings) || known_empty(&source,aid,id,settings))t.files_read++;
                         else t.protected_content=true;
                     }
                 }
             } else {
-                from_ats(&t,data);t.type=BOARD_NFC_T_TYPE4;
+                if(model==&nfc_device_iso14443_4b){
+                    const Iso14443_3bData *b=((const Iso14443_4bData *)data)->iso14443_3b_data;
+                    t.kind=BOARD_NFC_B;memcpy(t.protocol_data,b->app_data,4);memcpy(t.protocol_data+4,&b->protocol_info,3);
+                }else from_ats(&t,data);
+                t.type=BOARD_NFC_T_TYPE4;
                 if(source.has_ndef){t.applications=t.files=t.files_read=1;t.content_bytes=source.ndef_length;}
             }
             payload=text;n=size;
@@ -325,7 +367,7 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
     uint8_t ul_type;
     if(t->type==BOARD_NFC_T_ULTRALIGHT && t->uid_len==7 &&
        nfc_ul_model(t->ultralight_identified,t->ultralight_type,t->version,&ul_type))model=&nfc_device_mf_ultralight;
-    if(t->type==BOARD_NFC_T_TYPE4)model=&nfc_device_iso14443_4a;
+    if(t->type==BOARD_NFC_T_TYPE4)model=t->kind==BOARD_NFC_B?&nfc_device_iso14443_4b:&nfc_device_iso14443_4a;
     void *data=model->alloc();bool ok=false;
     do {
         if(!model->set_uid(data,t->uid,t->uid_len))break;
@@ -372,6 +414,9 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
             FelicaData *m=data;memcpy(m->pmm.data,t->protocol_data,8);m->workflow_type=FelicaStandard;
         } else if(model==&nfc_device_iso14443_4a) {
             Iso14443_4aData *m=data;iso14443_4a_reset(m);to_iso(m->iso14443_3a_data,t);
+        } else if(model==&nfc_device_iso14443_4b) {
+            Iso14443_3bData *b=((Iso14443_4bData *)data)->iso14443_3b_data;
+            memcpy(b->app_data,t->protocol_data,4);memcpy(&b->protocol_info,t->protocol_data+4,3);
         } else {to_iso(data,t);}
         ok=flipper_nfc_file_pack(model,data,text,size);
         if(ok && model==&nfc_device_iso15693_3 && length &&
@@ -423,10 +468,11 @@ bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
     if(!content || !pages)return false;
     Native n;if(!native_open(text,size,&n))return false;
     unsigned total=0;bool found=false;memset(content,0,sizeof *content);
-    if(n.model==&nfc_device_iso14443_4a && n.has_ndef) {
+    if((n.model==&nfc_device_iso14443_4a || n.model==&nfc_device_iso14443_4b) && n.has_ndef) {
         total=n.ndef_length?(n.ndef_length+63)/64:1;
         if(page<total) {
-            content->ndef=content->readable=true;content->file=n.ndef_id;
+            content->ndef=!n.iso_file;content->iso7816=n.iso_file;content->readable=true;content->file=n.ndef_id;
+            content->iso_aid_length=n.iso_aid_length;memcpy(content->iso_aid,n.iso_aid,n.iso_aid_length);
             content->declared=content->captured=n.ndef_length;content->offset=page*64;
             content->length=n.ndef_length-content->offset;if(content->length>64)content->length=64;
             if(content->length)memcpy(content->data,n.ndef+content->offset,content->length);
@@ -445,7 +491,7 @@ bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
                     content->file=*(const uint8_t *)simple_array_cget(app->file_ids,f);
                     content->declared=file_size(settings);content->captured=count;
                     content->offset=(page-total)*64;
-                    content->readable=count || public_empty_file(settings);
+                    content->readable=count || public_empty_file(settings) || known_empty(&n,content->application,content->file,settings);
                     content->length=count-content->offset;if(content->length>64)content->length=64;
                     if(content->length)memcpy(content->data,(const uint8_t *)simple_array_cget_data(file->data)+content->offset,content->length);
                     found=true;

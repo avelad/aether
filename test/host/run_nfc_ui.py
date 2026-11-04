@@ -24,6 +24,8 @@ parser.add_argument('--magic-read-languages', action='store_true')
 parser.add_argument('--profile')
 parser.add_argument('--advanced-only', action='store_true')
 parser.add_argument('--advanced-languages', action='store_true')
+parser.add_argument('--content-only', action='store_true')
+parser.add_argument('--content-languages', action='store_true')
 args = parser.parse_args()
 sim = args.sim.resolve()
 for board in ('v1', 'v2', 'air'):
@@ -45,6 +47,8 @@ for board in ('v1', 'v2', 'air'):
                 env.pop(key,None)
             env['AETHER_NFC_FIXTURES']=str(ROOT/'test/host/fixtures')
             env.pop('AETHER_KEYBOARD', None)
+            for key in ['AETHER_NFC_CONTENT_UI','AETHER_NFC_CONTENT_LANGUAGES','AETHER_NFC_CONTENT_EXPECT','AETHER_NFC_TYPE4_B']:
+                env.pop(key,None)
             env.pop('AETHER_NFC_SHOTS', None)
             if args.shots:
                 shots = args.shots.resolve()
@@ -52,7 +56,11 @@ for board in ('v1', 'v2', 'air'):
                 env['AETHER_NFC_SHOTS'] = str(shots)
             env.pop('AETHER_NFC_CANCEL_ONLY', None)
             runs = [('cancel', dict(env, AETHER_NFC_CANCEL_ONLY='1'))]
-            if args.magic_read_only or args.magic_read_languages:
+            if args.content_only or args.content_languages:
+                read_env=dict(env,AETHER_NFC_CONTENT_UI='1')
+                if args.content_languages:read_env['AETHER_NFC_CONTENT_LANGUAGES']='1'
+                runs=[('content',read_env)]
+            elif args.magic_read_only or args.magic_read_languages:
                 read_env=dict(env,AETHER_NFC_READ_MAGIC_UI='1')
                 if args.magic_read_languages:read_env['AETHER_NFC_READ_MAGIC_LANGUAGES']='1'
                 runs=[('magic-reading',read_env)]
@@ -77,7 +85,7 @@ for board in ('v1', 'v2', 'air'):
             for case, run_env in runs:
                 result = subprocess.run([str(sim), '--test-nfc'], cwd=work, env=run_env,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True, timeout=900 if args.magic_read_only or args.magic_read_languages else 900 if args.ultralight_only or args.ultralight_languages else 900 if args.magic_languages else 240 if args.magic_only else 900 if args.advanced_languages else 150 if args.advanced_only else 120 if args.classic_only else 90)
+                                        text=True, timeout=900 if args.content_only or args.content_languages else 900 if args.magic_read_only or args.magic_read_languages else 900 if args.ultralight_only or args.ultralight_languages else 900 if args.magic_languages else 240 if args.magic_only else 900 if args.advanced_languages else 150 if args.advanced_only else 120 if args.classic_only else 90)
                 print(f'{board}/{panel}/{case}:\n{result.stdout}', flush=True)
                 if result.returncode:
                     raise SystemExit(result.returncode)

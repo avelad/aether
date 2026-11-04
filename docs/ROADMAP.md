@@ -464,7 +464,7 @@ keyboard gate (Phase 8).
 | Item | State | Notes |
 |---|---|---|
 | Read NFC-A/B/F/V, ST25TB | ✅ | Real cards, including transport cards; 1 ms RFAL worker task |
-| Native Flipper `.nfc` files | 🟢 | Version 4 only; native serializers, Classic unknown-byte/key maps and structured DESFire/Type-4A content; independent host fixtures; physical Flipper exchange owed |
+| Native Flipper `.nfc` files | 🟢 | Version 4 only; native serializers, Classic unknown-byte/key maps and structured DESFire/Type-4A/B content; independent host fixtures; physical Flipper exchange owed |
 | Adaptive UI and named card library | 🟢 | 32-character display names, rename/delete, partial-read memory view, OS microSD gate and foreground NFC activity; simulator checks on V1/V2/AIR, both panels, orientations and six languages |
 | Ultralight / NTAG read | 🟢 | Twelve native models, 16–492 pages, I2C sector mapping, optional PWD/3DES; public and secret pages distinguished; native host vectors and simulator coverage; per-card RF checks owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
@@ -475,13 +475,14 @@ keyboard gate (Phase 8).
 | Emulation (NFC-A UID, Ultralight/NTAG memory) | 🟢 | Twelve native models; complete identified memory required, including secret pages; I2C configuration/session mapping and listener frames have host coverage; physical reader checks owed |
 | Automatic magic identification | 🟢 | Normal discovery and native memory reads show a badge only for recognized Gen1A/1B, Gen2 ATS or Gen4; inconclusive cases stay unlabelled; default-password, read-only, UID-pinned checks; physical card timing owed |
 | Magic cloning (Gen1A/1B, Gen2/CUID, Gen4 GTU) | 🟢 | Official Flipper generation scope; read-only preparation then explicit clone, full source, destination identity/key checks and verified copies; Gen4 excludes multi-sector I2C images; physical cards owed |
-| Antenna profile handoff | 🟢 | RFAL antenna-tuning voltages/AAT enable preserved across Flipper reset; register-order host vectors; V1 position/range measurements owed |
+| Antenna profile handoff | ✅ on V1 | RFAL antenna-tuning voltages/AAT enable preserved across Flipper reset; register-order host vectors; user confirms reliable reading across card positions on V1 with the NFC keyboard; V2/AIR RF checks owed |
 | Classic memory emulation (Mini/1K/4K) | 🟢 | Flipper listener, independent Crypto1 vectors and RMT waveforms; V1/V2 transparent TX awaits reader checks; AIR has no configured TX pin route |
 | Classic weak nested key recovery | 🟢 | Enhanced collection, on-P4 solver and separate RF verification; independent solver/PRNG/storage vectors and six-language simulator coverage; physical calibration/recovery timing owed |
 | Hard/static encrypted nonce capture | 🟡 | Native per-session `.nested.log` records and explicit external-calculation result; on-device hardnested solver and Darkside are not implemented |
-| DESFire public applications and files | 🟢 | Native version/settings/app/file enumeration and bounded free-access data/value/record reads; protected data remains unread; transcript and simulator coverage; physical cards owed |
-| Type-4A NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP chaining/WTX and APDU retries; host vectors and simulator coverage; physical cards owed |
-| DESFire authenticated content / Type-4B applications | 🔴 | DES/AES authentication, protected file reads and Type-4B application transport are not implemented |
+| DESFire public applications and files | 🟢 | Native version/settings/app/file enumeration and bounded free-access data/value/record reads; protected data requires supplied credentials; transcript and simulator coverage; physical cards owed |
+| Type-4A/B NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP TX/RX chaining/WTX and APDU retries; B uses the owning RFAL worker; physical cards owed |
+| Selected ISO 7816 files | 🟢 | Explicit 5–16-byte AID and file ID on A/B, bounded FCI/FCP parsing, transparent/record reads and EOF handling; host transcripts and simulator coverage; no automatic application discovery or PIN/secure ISO profiles |
+| DESFire authenticated content | 🟢 | Provided DES/2K3DES/3K3DES/AES keys, D40/EV1 mutual authentication and plain/MAC/encrypted reads; NIST/OpenSSL vectors, native-file and simulator coverage; physical cards owed; no EV2 secure messaging, writes or application emulation |
 
 ### Sub-GHz (CC1101 or LR2021)
 

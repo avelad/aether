@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 typedef struct {const char *tx,*rx;} Step;
+#include "fixtures/nfc-desfire-protected.h"
 typedef struct {const Step *steps;unsigned count,index;volatile bool stop;unsigned cancel_at;} Script;
 static size_t hex(const char *s,uint8_t *out){
     size_t n=0;while(*s){unsigned b;assert(sscanf(s,"%2x",&b)==1);out[n++]=b;s+=2;while(*s==' ')s++;}return n;
@@ -24,6 +25,7 @@ static bool exchange(void *ctx,const uint8_t *tx,size_t size,uint8_t *rx,size_t 
 static bool frame(void *ctx,const uint8_t *tx,size_t size,uint8_t *rx,size_t cap,size_t *got,uint32_t wait){
     assert(wait>0 && wait<=6780000);return exchange(ctx,tx,size,rx,cap,got);
 }
+static void random_bytes(void *context,uint8_t *out,size_t size){(void)context;for(size_t i=0;i<size;i++)out[i]=i;}
 static const Step ndef[]={
     {"60","6d00"},
     {"00a4040007d276000085010100","6102"},{"00c0000002","aabb9000"},
@@ -77,6 +79,55 @@ static void content(void){
     assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size));assert(s.index==3);
     s=(Script){.steps=ndef,.count=sizeof ndef/sizeof ndef[0]};
     assert(!flipper_type4_read(&io,iso,&tag,document,20,&size));
+    board_nfc_tag_t b={.kind=BOARD_NFC_B,.type=BOARD_NFC_T_TYPE4,.uid_len=4,.uid={1,2,3,4},
+        .protocol_data={0x11,0x22,0x33,0x44,0,0x81,0x80}};
+    s=(Script){.steps=ndef+1,.count=sizeof ndef/sizeof ndef[0]-1};
+    assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size));
+    assert(s.index==s.count && tag.kind==BOARD_NFC_B && tag.type==BOARD_NFC_T_TYPE4 && tag.files_read==1);
+    assert(!memcmp(tag.protocol_data,b.protocol_data,7));
+    assert(flipper_nfc_file_content(document,size,0,&entry,&pages) && entry.ndef && entry.length==9);
+    const Step iso_file[]={
+        {"00a4040005a00000000100","6f078405a0000000019000"},
+        {"00a4000002123400","6207820101800200049000"},
+        {"00b0000004","deadbeef9000"},
+    };
+    nfc_content_request_t request={.iso_aid={0xa0,0,0,0,1},.iso_aid_length=5,.iso_file=0x1234};io.request=&request;
+    s=(Script){.steps=iso_file,.count=3};
+    assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==3);
+    assert(flipper_nfc_file_content(document,size,0,&entry,&pages) && !entry.ndef && entry.iso7816 && entry.file==0x1234 && entry.length==4 && entry.iso_aid_length==5);
+    assert(entry.data[0]==0xde && !memcmp(entry.iso_aid,request.iso_aid,5));
+    s=(Script){.steps=iso_file,.count=3};
+    assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && tag.kind==BOARD_NFC_A && s.index==3);
+    const Step records[]={
+        {"00a4040005a00000000100","9000"},
+        {"00a4000002123400","6207820102800200069000"},
+        {"00b2010400","0102039000"},{"00b2020400","0405069000"},
+    };
+    s=(Script){.steps=records,.count=4};assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==4 && tag.content_bytes==6);
+    const Step eof[]={
+        {"00a4040005a00000000100","9000"},{"00a4000002123400","9000"},{"00b00000ff","11226282"},
+    };
+    s=(Script){.steps=eof,.count=3};assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && tag.content_bytes==2 && !tag.protected_content);
+    Step malformed[3];memcpy(malformed,iso_file,sizeof malformed);malformed[1].rx="6205800300019000";
+    s=(Script){.steps=malformed,.count=3};assert(!flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==2);
+    s=(Script){.steps=iso_file,.count=3,.cancel_at=2};assert(!flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size));
+    request=(nfc_content_request_t){.key_count=1,.keys={{.application={1,2,3},.cipher=NFC_DESFIRE_AES}}};
+    for(unsigned i=0;i<16;i++)request.keys[0].bytes[i]=i;
+    io.random=random_bytes;
+    s=(Script){.steps=protected_desfire,.count=sizeof protected_desfire/sizeof protected_desfire[0]};
+    assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count);
+    assert(tag.files==2 && tag.files_read==2 && tag.content_bytes==4 && !tag.protected_content);
+    assert(flipper_nfc_file_content(document,size,1,&entry,&pages) && entry.file==2 && entry.readable && !entry.length);
+    document[size]=0;assert(!strstr((char *)document,"00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F"));
+    Step bad_mac[sizeof protected_desfire/sizeof protected_desfire[0]];memcpy(bad_mac,protected_desfire,sizeof bad_mac);
+    bad_mac[10].rx="000f010000000000000000";
+    s=(Script){.steps=bad_mac,.count=sizeof bad_mac/sizeof bad_mac[0]};
+    assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==11);
+    Step closed[sizeof protected_desfire/sizeof protected_desfire[0]-1];
+    memcpy(closed,protected_desfire,4*sizeof(Step));closed[4]=(Step){"45","9d"};closed[5]=(Step){"6a","9d"};
+    memcpy(closed+6,protected_desfire+7,sizeof protected_desfire-7*sizeof(Step));
+    s=(Script){.steps=closed,.count=sizeof closed/sizeof closed[0]};
+    assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count && tag.applications==1 && tag.files_read==2 && tag.protected_content);
     iso14443_4a_free(iso);
 }
 static void isodep(void){
@@ -93,5 +144,18 @@ static void isodep(void){
     assert(script.index==script.count && n==3 && rx[0]==0x34);
     const Step bad[]={ {"0260","f200"} };script=(Script){.steps=bad,.count=1};
     s.tx_sequence=s.rx_sequence=0;tx=0x60;assert(!flipper_isodep_exchange(&s,&tx,1,rx,sizeof rx,&n));
+    const Step chained[]={
+        {"12000102030405060708090a0b0c","a3"},
+        {"130d0e0f10111213141516171819","b3"},
+        {"130d0e0f10111213141516171819","f202"},
+        {"f202","a2"},
+        {"021a1b1c1d1e1f20","029000"},
+    };
+    script=(Script){.steps=chained,.count=sizeof chained/sizeof chained[0]};
+    uint8_t request[33];for(unsigned i=0;i<sizeof request;i++)request[i]=i;
+    s.tx_sequence=s.rx_sequence=0;
+    assert(flipper_isodep_exchange(&s,request,sizeof request,rx,sizeof rx,&n));
+    assert(script.index==script.count && n==2 && rx[0]==0x90 && rx[1]==0);
+    assert(s.tx_sequence==1 && s.rx_sequence==1);
 }
 int main(void){content();isodep();puts("DESFire/Type-4: independent application/file/NDEF and ISO-DEP chaining/WTX/cancellation vectors passed");}

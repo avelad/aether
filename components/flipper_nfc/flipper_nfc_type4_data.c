@@ -1,13 +1,17 @@
 #include "flipper_nfc_type4.h"
 #include "flipper_nfc_file_i.h"
+#include "flipper_desfire.h"
 #include <furi.h>
 #include <nfc/protocols/mf_desfire/mf_desfire_i.h>
 #include <nfc/protocols/iso14443_4a/iso14443_4a_device_defs.h>
+#include <nfc/protocols/iso14443_4b/iso14443_4b_i.h>
+#include <nfc/protocols/iso14443_4b/iso14443_4b_device_defs.h>
+#include <nfc/protocols/iso14443_3b/iso14443_3b_i.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-#define PUBLIC_FILE_MAX 4096u
-#define PUBLIC_TOTAL_MAX 12288u
+#define CONTENT_FILE_MAX 4096u
+#define CONTENT_TOTAL_MAX 12288u
 #define NDEF_MAX 8192u
 static bool stopped(const flipper_type4_io_t *io){return io->stop && *io->stop;}
 static uint32_t le(const uint8_t *p,unsigned n){uint32_t v=0;for(unsigned i=0;i<n;i++)v|=(uint32_t)p[i]<<(8*i);return v;}
@@ -40,11 +44,34 @@ static bool key_settings(const uint8_t *b,size_t n,MfDesfireKeySettings *s){
     s->is_free_create_delete=b[0]&4;s->is_config_changeable=b[0]&8;
     s->change_key_id=b[0]>>4;s->max_keys=b[1]&15;s->flags=b[1]>>4;return true;
 }
-static bool key_versions(const flipper_type4_io_t *io,const MfDesfireKeySettings *s,SimpleArray *array){
+typedef struct {
+    const flipper_type4_io_t *io;
+    flipper_desfire_t crypto;
+    uint8_t application[3];
+    bool failed[NFC_DESFIRE_KEYS_MAX];
+    uint8_t *empty;
+    size_t empty_count;
+} Desfire;
+static int df_native(Desfire *s,const uint8_t *tx,size_t size,uint8_t *out,size_t cap,size_t *got){
+    return flipper_desfire_read_command(&s->crypto,tx,size,0,out,cap,got);
+}
+static int df_command(Desfire *s,uint8_t cmd,uint8_t *out,size_t cap,size_t *got){return df_native(s,&cmd,1,out,cap,got);}
+static bool df_auth(Desfire *s,unsigned number){
+    if(s->crypto.authenticated && s->crypto.key_number==number)return true;
+    const nfc_content_request_t *r=s->io->request;if(!r)return false;
+    for(unsigned i=0;i<r->key_count && i<NFC_DESFIRE_KEYS_MAX;i++){
+        const nfc_desfire_key_t *key=&r->keys[i];
+        if(key->number!=number || memcmp(key->application,s->application,3) || s->failed[i])continue;
+        if(flipper_desfire_authenticate(&s->crypto,key))return true;
+        s->failed[i]=true;return false; /* No automatic key guessing. */
+    }
+    return false;
+}
+static bool key_versions(Desfire *io,const MfDesfireKeySettings *s,SimpleArray *array){
     if(s->max_keys)simple_array_init(array,s->max_keys);
     for(unsigned i=0;i<s->max_keys;i++){
         uint8_t tx[]={0x64,i},rx[1];size_t n=0;
-        if(native(io,tx,sizeof tx,rx,sizeof rx,&n) || n!=1)return false;
+        if(df_native(io,tx,sizeof tx,rx,sizeof rx,&n) || n!=1)return false;
         *(MfDesfireKeyVersion *)simple_array_get(array,i)=rx[0];
     }
     return true;
@@ -81,12 +108,23 @@ static bool public_read(const MfDesfireFileSettings *s){
         if((s->access_rights[i]>>12)==14 || ((s->access_rights[i]>>4)&15)==14)return true;
     return false;
 }
-static bool read_file(const flipper_type4_io_t *io,uint8_t id,const MfDesfireFileSettings *s,MfDesfireFileData *file,size_t *total){
-    if(!public_read(s) || s->type==MfDesfireFileTypeTransactionMac)return false;
+static bool read_file(Desfire *io,uint8_t id,const MfDesfireFileSettings *s,MfDesfireFileData *file,size_t *total){
+    if(s->type==MfDesfireFileTypeTransactionMac)return false;
+    bool access=public_read(s);uint8_t mode=0;
+    for(unsigned i=0;i<s->access_rights_len;i++){
+        unsigned rw=s->access_rights[i]>>12,read=(s->access_rights[i]>>4)&15;
+        if((read<14 && df_auth(io,read)) || (rw<14 && df_auth(io,rw))){access=true;mode=s->comm;break;}
+    }
+    if(!access || (mode!=0 && mode!=1 && mode!=3))return false;
     uint32_t size=s->type<=1?s->data.size:s->type==2?4:s->record.size;
-    if(s->type==3 || s->type==4){if(s->record.cur && size>PUBLIC_FILE_MAX/s->record.cur)return false;size*=s->record.cur;}
-    if(size>PUBLIC_FILE_MAX || size>PUBLIC_TOTAL_MAX-*total)return false;
-    if(!size)return true;
+    if(s->type==3 || s->type==4){if(s->record.cur && size>CONTENT_FILE_MAX/s->record.cur)return false;size*=s->record.cur;}
+    if(size>CONTENT_FILE_MAX || size>CONTENT_TOTAL_MAX-*total)return false;
+    if(!size){
+        if(!public_read(s) && io->empty && io->empty_count<1024){
+            uint8_t *entry=io->empty+4*io->empty_count++;memcpy(entry,io->application,3);entry[3]=id;
+        }
+        return true;
+    }
     simple_array_init(file->data,size);uint8_t *bytes=simple_array_get_data(file->data);size_t offset=0;
     while(offset<size){
         uint8_t tx[8]={s->type<=1?0xbd:s->type==2?0x6c:0xbb,id};
@@ -94,33 +132,46 @@ static bool read_file(const flipper_type4_io_t *io,uint8_t id,const MfDesfireFil
         uint32_t wire_offset=s->type<=1?(uint32_t)offset:0;
         uint32_t wire_size=s->type<=1?(uint32_t)take:s->type==2?0:s->record.cur;
         for(unsigned i=0;i<3;i++){tx[2+i]=wire_offset>>(8*i);tx[5+i]=wire_size>>(8*i);}
-        size_t n=0;int result=native(io,tx,s->type==2?2:8,bytes+offset,size-offset,&n);
+        size_t n=0;int result=flipper_desfire_read_command(&io->crypto,tx,s->type==2?2:8,mode,bytes+offset,size-offset,&n);
         if(result || n!=take){simple_array_reset(file->data);return false;}
         offset+=n;
     }
     *total+=size;return true;
 }
-static bool read_desfire(const flipper_type4_io_t *io,MfDesfireData *data,bool *partial){
+static bool read_desfire_session(Desfire *io,MfDesfireData *data,bool *partial){
     uint8_t rx[512];size_t n=0,total=0;
-    int status=command(io,0x6e,rx,sizeof rx,&n);
+    /* A supplied PICC key may unlock directory enumeration. */
+    (void)df_auth(io,0);
+    int status=df_command(io,0x6e,rx,sizeof rx,&n);
     if(!status && n==3){data->free_memory.is_present=true;data->free_memory.bytes_free=le(rx,3);}
-    status=command(io,0x45,rx,sizeof rx,&n);
-    if(protected_status(status)){data->master_key_settings.is_free_directory_list=false;*partial=true;return true;}
-    if(status || !key_settings(rx,n,&data->master_key_settings) || !key_versions(io,&data->master_key_settings,data->master_key_versions))return false;
-    status=command(io,0x6a,rx,sizeof rx,&n);
-    if(protected_status(status)){data->master_key_settings.is_free_directory_list=false;*partial=true;return true;}
-    if(status || n%3 || n/3>32)return false;
+    status=df_command(io,0x45,rx,sizeof rx,&n);
+    if(protected_status(status)){data->master_key_settings.is_free_directory_list=false;*partial=true;}
+    else if(status || !key_settings(rx,n,&data->master_key_settings) || !key_versions(io,&data->master_key_settings,data->master_key_versions))return false;
+    status=df_command(io,0x6a,rx,sizeof rx,&n);
+    if(protected_status(status)){
+        data->master_key_settings.is_free_directory_list=false;*partial=true;n=0;
+        /* Explicit application credentials remain useful with a closed PICC
+         * directory: select those AIDs directly, without guessing any others. */
+        const nfc_content_request_t *r=io->io->request;
+        for(unsigned i=0;r && i<r->key_count && i<NFC_DESFIRE_KEYS_MAX;i++){
+            const uint8_t *aid=r->keys[i].application;if(!(aid[0]|aid[1]|aid[2]))continue;
+            bool duplicate=false;for(size_t at=0;at<n;at+=3)if(!memcmp(rx+at,aid,3))duplicate=true;
+            if(!duplicate){memcpy(rx+n,aid,3);n+=3;}
+        }
+    }else if(status || n%3 || n/3>32)return false;
     size_t apps=n/3;
     if(apps){simple_array_init(data->application_ids,apps);memcpy(simple_array_get_data(data->application_ids),rx,n);simple_array_init(data->applications,apps);}
     for(unsigned a=0;a<apps;a++){
-        if(io->progress)*io->progress=10+80*a/apps;
+        if(io->io->progress)*io->io->progress=10+80*a/apps;
         uint8_t select[4]={0x5a};memcpy(select+1,simple_array_cget(data->application_ids,a),3);
-        if(native(io,select,sizeof select,rx,sizeof rx,&n))return false;
+        if(df_native(io,select,sizeof select,rx,sizeof rx,&n))return false;
+        flipper_desfire_clear(&io->crypto);memcpy(io->application,select+1,3);
+        (void)df_auth(io,0);
         MfDesfireApplication *app=simple_array_get(data->applications,a);
-        status=command(io,0x45,rx,sizeof rx,&n);
+        status=df_command(io,0x45,rx,sizeof rx,&n);
         if(protected_status(status)){*partial=true;continue;}
         if(status || !key_settings(rx,n,&app->key_settings) || !key_versions(io,&app->key_settings,app->key_versions))return false;
-        status=command(io,0x6f,rx,sizeof rx,&n);
+        status=df_command(io,0x6f,rx,sizeof rx,&n);
         if(protected_status(status)){app->key_settings.is_free_directory_list=false;*partial=true;continue;}
         if(status || n>32)return false;
         unsigned files=n;
@@ -130,31 +181,39 @@ static bool read_desfire(const flipper_type4_io_t *io,MfDesfireData *data,bool *
         for(unsigned f=0;f<files;f++){
             uint8_t id=*(const MfDesfireFileId *)simple_array_cget(app->file_ids,f),tx[]={0xf5,id};
             MfDesfireFileSettings *s=simple_array_get(app->file_settings,f);
-            status=native(io,tx,sizeof tx,rx,sizeof rx,&n);
+            status=df_native(io,tx,sizeof tx,rx,sizeof rx,&n);
             if(status || !settings(rx,n,s))return false;
             if(!read_file(io,id,s,simple_array_get(app->file_data,f),&total))*partial=true;
-            if(stopped(io))return false;
+            if(stopped(io->io))return false;
         }
     }
     return true;
 }
+static bool read_desfire(const flipper_type4_io_t *io,MfDesfireData *data,bool *partial,uint8_t **empty,size_t *empty_count){
+    Desfire session={.io=io,.crypto={.exchange=io->exchange,.context=io->context,.stop=io->stop,
+        .random=io->random,.random_context=io->random_context}};
+    if(io->request && io->request->key_count){session.empty=malloc(4096);if(!session.empty)return false;}
+    bool ok=read_desfire_session(&session,data,partial);flipper_desfire_clear(&session.crypto);
+    *empty=session.empty;*empty_count=session.empty_count;return ok;
+}
 /* ISO 7816 response chaining and one corrected-Le retry. */
-static bool apdu(const flipper_type4_io_t *io,const uint8_t *cmd,size_t size,uint8_t *out,size_t cap,size_t *got){
-    if(size>32)return false;
-    uint8_t tx[32],rx[514];memcpy(tx,cmd,size);size_t tx_size=size,total=0;bool corrected=false;
+static uint16_t apdu_status(const flipper_type4_io_t *io,const uint8_t *cmd,size_t size,uint8_t *out,size_t cap,size_t *got){
+    if(size<4 || size>261)return 0;
+    *got=0;uint8_t tx[261],rx[514];memcpy(tx,cmd,size);size_t tx_size=size,total=0;bool corrected=false;
     for(unsigned round=0;round<32;round++){
-        size_t n=0;if(!exchange(io,tx,tx_size,rx,sizeof rx,&n) || n<2)return false;
+        size_t n=0;if(!exchange(io,tx,tx_size,rx,sizeof rx,&n) || n<2)return 0;
         uint8_t sw1=rx[n-2],sw2=rx[n-1];
-        if(sw1==0x6c && !corrected && tx_size>=5){tx[tx_size-1]=sw2;corrected=true;continue;}
-        if(n-2>cap-total)return false;
+        bool has_le=tx_size==5 || (tx_size>=6 && tx[4]+6u==tx_size);
+        if(sw1==0x6c && !corrected && has_le){tx[tx_size-1]=sw2;corrected=true;continue;}
+        if(n-2>cap-total)return 0;
         if(n>2)memcpy(out+total,rx,n-2);
         total+=n-2;
-        if(sw1==0x90 && !sw2){*got=total;return true;}
-        if(sw1!=0x61)return false;
+        if(sw1!=0x61){*got=total;return (uint16_t)sw1<<8|sw2;}
         const uint8_t get[]={0,0xc0,0,0,sw2};memcpy(tx,get,sizeof get);tx_size=sizeof get;corrected=false;
     }
-    return false;
+    return 0;
 }
+static bool apdu(const flipper_type4_io_t *io,const uint8_t *cmd,size_t size,uint8_t *out,size_t cap,size_t *got){return apdu_status(io,cmd,size,out,cap,got)==0x9000;}
 static bool binary(const flipper_type4_io_t *io,unsigned offset,uint8_t *out,size_t size,unsigned chunk){
     while(size){
         unsigned take=size<chunk?size:chunk;if(!take || take>255 || offset>0x7fff)return false;
@@ -192,30 +251,113 @@ static bool read_ndef(const flipper_type4_io_t *io,uint8_t **bytes,size_t *size,
     if(!binary(io,nlen,data,length,chunk)){free(data);return false;}
     *bytes=data;*size=length;return true;
 }
+typedef struct {uint32_t size;bool known;uint8_t structure;} IsoFile;
+/* ISO 7816 FCI/FCP/FMD, also exercised against OpenSC's tag mapping. */
+static bool file_info(const uint8_t *p,size_t n,IsoFile *file,unsigned depth){
+    if(depth>8)return false;
+    while(n){
+        if(n<2)return false;
+        unsigned tag=*p++;n--;
+        if((tag&31)==31){unsigned count=0;uint8_t part;do{if(!n || count++==3)return false;part=*p++;n--;tag=(tag<<8)|part;}while(part&0x80);}
+        if(!n)return false;
+        size_t length=*p++;n--;
+        if(length&0x80){unsigned count=length&0x7f;if(!count || count>2 || count>n)return false;length=0;while(count--){length=length*256+*p++;n--;}}
+        if(length>n)return false;
+        if(tag==0x80 || (tag==0x81 && !file->known)){
+            if(!length || length>4)return false;
+            file->size=be(p,length);file->known=true;
+        }else if(tag==0x82){if(!length)return false;file->structure=(p[0]&0x38)==0x38?0xff:p[0]&7;}
+        else if(tag==0x62 || tag==0x64 || tag==0x6f){if(!file_info(p,length,file,depth+1))return false;}
+        p+=length;n-=length;
+    }
+    return true;
+}
+static bool read_iso_file(const flipper_type4_io_t *io,uint8_t **bytes,size_t *size,uint8_t id[2],bool *partial){
+    const nfc_content_request_t *r=io->request;
+    if(!r || r->iso_aid_length<5 || r->iso_aid_length>16)return false;
+    uint8_t select[22]={0,0xa4,4,0,r->iso_aid_length},rx[512];size_t n=0;
+    memcpy(select+5,r->iso_aid,r->iso_aid_length);
+    if(!apdu(io,select,6+r->iso_aid_length,rx,sizeof rx,&n))return false;
+    id[0]=r->iso_file>>8;id[1]=r->iso_file;
+    const uint8_t ef[]={0,0xa4,0,0,2,id[0],id[1],0};
+    if(!apdu(io,ef,sizeof ef,rx,sizeof rx,&n))return false;
+    IsoFile file={.structure=1};if(!file_info(rx,n,&file,0) || file.structure==0xff || file.structure==7)return false;
+    size_t limit=file.known && file.size<NDEF_MAX?file.size:NDEF_MAX;
+    uint8_t *data=malloc(limit?limit:1);if(!data)return false;
+    size_t at=0;bool ended=file.known && !file.size,records=file.structure>=2;
+    for(unsigned record=1;!ended && at<limit && record<=255;record++){
+        size_t take=limit-at;if(take>255)take=255;
+        uint8_t cmd[]={0,records?0xb2:0xb0,records?record:at>>8,records?4:at,take};
+        if(records)cmd[4]=0;
+        uint16_t status=apdu_status(io,cmd,sizeof cmd,rx,sizeof rx,&n);
+        if(status==0x6282 || (records && status==0x6a83 && at) || (!records && status==0x6b00 && at))ended=true;
+        else if(status!=0x9000 || !n){free(data);return false;}
+        if(n>limit-at){free(data);return false;}
+        memcpy(data+at,rx,n);at+=n;
+        if(file.known && at==file.size)ended=true;
+        if(file.known && at>file.size){free(data);return false;}
+    }
+    if(!ended || (file.known && at<file.size))*partial=true;
+    *bytes=data;*size=at;return true;
+}
+static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
+    board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size){
+    uint8_t *bytes=NULL,*text=NULL,id[2];size_t length=0,text_size=0;bool partial=false;
+    bool iso=io->request && io->request->iso_aid_length;
+    bool ok=(iso?read_iso_file(io,&bytes,&length,id,&partial):read_ndef(io,&bytes,&length,id)) &&
+        flipper_nfc_file_pack(model,identity,&text,&text_size);
+    if(ok){
+        size_t extra=length*3+256;uint8_t *grown=realloc(text,text_size+extra);
+        if(!grown)ok=false;
+        else{
+            text=grown;size_t at=text_size;
+            at+=(size_t)snprintf((char *)text+at,extra,"%s file ID: %02X %02X\n%s length: %u\n",iso?"ISO":"NDEF",id[0],id[1],iso?"ISO":"NDEF",(unsigned)length);
+            if(iso){
+                at+=(size_t)snprintf((char *)text+at,extra-(at-text_size),"ISO application AID:");
+                for(unsigned i=0;i<io->request->iso_aid_length;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",io->request->iso_aid[i]);
+                text[at++]='\n';
+            }
+            if(length){
+                at+=(size_t)snprintf((char *)text+at,extra-(at-text_size),"%s data:",iso?"ISO":"NDEF");
+                for(size_t i=0;i<length;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",bytes[i]);
+                text[at++]='\n';
+            }
+            if(partial){const char marker[]="Aether incomplete: true\n";memcpy(text+at,marker,sizeof marker-1);at+=sizeof marker-1;}
+            text_size=at;
+        }
+    }
+    free(bytes);
+    if(ok)ok=!stopped(io) && text_size<=cap && flipper_nfc_file_decode(text,text_size,tag,document,cap,size);
+    free(text);return ok;
+}
 bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_nfc_tag_t *tag,
                         uint8_t *document,size_t cap,size_t *size){
     if(!io || !io->exchange || !iso_data || !tag || !document || !size)return false;
+    if(io->request && io->request->iso_aid_length)return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size);
     uint8_t version[28];size_t n=0;uint8_t *text=NULL;size_t text_size=0;bool ok=false,partial=false;
     int status=command(io,0x60,version,sizeof version,&n);
     if(!status && n==28 && version[0]==4 && version[1]==1){
         MfDesfireData *data=mf_desfire_alloc();iso14443_4a_copy(data->iso14443_4a_data,iso_data);
         memcpy(&data->version,version,sizeof version);
-        ok=read_desfire(io,data,&partial) && flipper_nfc_file_pack(&nfc_device_mf_desfire,data,&text,&text_size);
-        mf_desfire_free(data);
-    }else if(!stopped(io)){
-        uint8_t *ndef=NULL,id[2];size_t length=0;
-        ok=read_ndef(io,&ndef,&length,id) && flipper_nfc_file_pack(&nfc_device_iso14443_4a,iso_data,&text,&text_size);
+        uint8_t *empty=NULL;size_t empty_count=0;
+        ok=read_desfire(io,data,&partial,&empty,&empty_count) && flipper_nfc_file_pack(&nfc_device_mf_desfire,data,&text,&text_size);
         if(ok){
-            size_t extra=length*3+128;uint8_t *grown=realloc(text,text_size+extra);
-            if(!grown)ok=false;
+            uint8_t *grown=realloc(text,text_size+empty_count*12+64);if(!grown)ok=false;
             else{
-                text=grown;size_t at=text_size;
-                at+=(size_t)snprintf((char *)text+at,extra,"NDEF file ID: %02X %02X\nNDEF length: %u\n",id[0],id[1],(unsigned)length);
-                if(length){memcpy(text+at,"NDEF data:",10);at+=10;for(size_t i=0;i<length;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",ndef[i]);text[at++]='\n';}
+                text=grown;size_t at=text_size;const char checked[]="Aether content checked: true\n";
+                memcpy(text+at,checked,sizeof checked-1);at+=sizeof checked-1;
+                if(empty_count){
+                    const char label[]="Aether empty files:";memcpy(text+at,label,sizeof label-1);at+=sizeof label-1;
+                    for(size_t i=0;i<empty_count*4;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",empty[i]);
+                    text[at++]='\n';
+                }
                 text_size=at;
             }
         }
-        free(ndef);
+        free(empty);
+        mf_desfire_free(data);
+    }else if(!stopped(io)){
+        return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size);
     }
     if(ok && partial){
         const char marker[]="Aether incomplete: true\n";uint8_t *grown=realloc(text,text_size+sizeof marker);
@@ -223,4 +365,12 @@ bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_
     }
     if(ok)ok=!stopped(io) && text_size<=cap && flipper_nfc_file_decode(text,text_size,tag,document,cap,size);
     free(text);if(ok && io->progress)*io->progress=100;return ok;
+}
+bool flipper_type4_read_b(const flipper_type4_io_t *io,const board_nfc_tag_t *identity,
+    board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size){
+    if(!io || !io->exchange || !identity || identity->kind!=BOARD_NFC_B || identity->uid_len!=4)return false;
+    Iso14443_4bData *model=iso14443_4b_alloc();Iso14443_3bData *base=model->iso14443_3b_data;
+    memcpy(base->uid,identity->uid,4);memcpy(base->app_data,identity->protocol_data,4);memcpy(&base->protocol_info,identity->protocol_data+4,3);
+    bool ok=pack_iso_content(io,&nfc_device_iso14443_4b,model,tag,document,cap,size);
+    iso14443_4b_free(model);if(ok && io->progress)*io->progress=100;return ok;
 }

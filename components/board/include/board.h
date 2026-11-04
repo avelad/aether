@@ -16,6 +16,7 @@
 #include "esp_lcd_types.h"  /* esp_lcd_panel_handle_t */
 #include "board_lora_caps.h"
 #include "nfc_memory.h"
+#include "nfc_content.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -360,7 +361,7 @@ typedef enum {
     BOARD_NFC_T_DESFIRE,      /* T4T                           */
     BOARD_NFC_T_ISO15693,     /* NFC-V                         */
     BOARD_NFC_T_ST25TB,
-    BOARD_NFC_T_TYPE4,       /* ISO14443-4A, including NFC Forum Type 4 */
+    BOARD_NFC_T_TYPE4,       /* ISO14443-4A/B, including NFC Forum Type 4 */
 } board_nfc_type_t;
 
 typedef enum {
@@ -445,6 +446,7 @@ bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capac
 bool board_nfc_ultralight_write_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t size,
                                      const uint8_t *key,size_t key_size);
 bool board_nfc_type4_start(void);
+bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_request_t *request);
 board_nfc_data_state_t board_nfc_type4_status(unsigned *percent);
 bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
 

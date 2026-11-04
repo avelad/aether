@@ -8,17 +8,25 @@ typedef struct {
     void *context;
     const volatile bool *stop;
     volatile unsigned *progress;
+    const nfc_content_request_t *request;
+    void (*random)(void *context,uint8_t *bytes,size_t size);
+    void *random_context;
 } flipper_type4_io_t;
-/* Read public DESFire applications/files or NFC Forum Type-4 NDEF. The result
- * is a native Flipper .nfc document; protected data is marked incomplete. */
+/* Read DESFire applications/files, NFC Forum Type-4A/B NDEF or an explicitly
+ * selected ISO file. Provided credentials authenticate DESFire read sessions;
+ * unread content is marked incomplete in the native Flipper document. */
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso14443_4a_data,
                         board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
+bool flipper_type4_read_b(const flipper_type4_io_t *io,const board_nfc_tag_t *identity,
+                        board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
 bool flipper_nfc_type4_run(const volatile bool *stop,volatile unsigned *progress,
                           board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
+bool flipper_nfc_content_run(const board_nfc_tag_t *expected,const nfc_content_request_t *request,
+    const volatile bool *stop,volatile unsigned *progress,board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
 
 #ifdef __cplusplus
 }

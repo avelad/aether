@@ -15,9 +15,9 @@ static bool tag_valid(const board_nfc_tag_t *t, size_t len)
     if (t->kind == BOARD_NFC_A && !nfc_a_uid_valid(t->uid_len)) return false;
     if ((t->kind == BOARD_NFC_B && t->uid_len != 4) ||
         (t->kind >= BOARD_NFC_F && t->uid_len != 8)) return false;
-    if (((t->type >= BOARD_NFC_T_ULTRALIGHT && t->type <= BOARD_NFC_T_DESFIRE) ||
-         t->type == BOARD_NFC_T_TYPE4) &&
+    if ((t->type >= BOARD_NFC_T_ULTRALIGHT && t->type <= BOARD_NFC_T_DESFIRE) &&
         t->kind != BOARD_NFC_A) return false;
+    if(t->type==BOARD_NFC_T_TYPE4 && t->kind!=BOARD_NFC_A && t->kind!=BOARD_NFC_B)return false;
     if ((t->type == BOARD_NFC_T_ISO15693 && t->kind != BOARD_NFC_V) ||
         (t->type == BOARD_NFC_T_ST25TB && t->kind != BOARD_NFC_ST25TB)) return false;
     if (flipper_nfc_file_structured(t)) return len <= NFC_DUMP_MAX;

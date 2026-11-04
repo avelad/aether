@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Regenerate fixed DESFire transcripts using an independent OpenSSL oracle.
+
+Run from the repository root. Does not import or execute Aether cryptography.
+Protocol semantics: pinned libfreefare references in fixtures/nfc-desfire-vectors.md.
+"""
+from pathlib import Path
+import subprocess,os
+
+OPENSSL=os.environ.get('OPENSSL','openssl')
+PROVIDERS=['-provider','default','-provider','legacy'] if subprocess.check_output([OPENSSL,'version']).startswith(b'OpenSSL 3.') else []
+
+def block(kind,key,data,encrypt=True):
+    algo=['des-ecb','des-ede','des-ede3','aes-128-ecb'][kind]
+    return subprocess.check_output([OPENSSL,'enc',*PROVIDERS,'-'+algo,'-nopad','-K',key.hex(),'-e' if encrypt else '-d'],input=data,stderr=subprocess.DEVNULL)
+def cbc(kind,key,data,iv,send=True,encrypt=True):
+    b=len(iv);out=b''
+    for p in range(0,len(data),b):
+        part=data[p:p+b]
+        if send:
+            part=block(kind,key,bytes(a^b for a,b in zip(part,iv)),encrypt);iv=part
+        else:
+            saved=part;part=bytes(a^b for a,b in zip(block(kind,key,part,encrypt),iv));iv=saved
+        out+=part
+    return out,iv
+def cmac(kind,key,data,iv):
+    b=len(iv)
+    def shift(s):
+        high=s[0]&128
+        x=(int.from_bytes(s,'big')<<1)&((1<<(b*8))-1)
+        if high:x^=0x87 if b==16 else 0x1b
+        return x.to_bytes(b,'big')
+    k1=shift(block(kind,key,bytes(b)))
+    if data and len(data)%b==0:
+        data=data[:-b]+bytes(a^b for a,b in zip(data[-b:],k1))
+    else:
+        k2=shift(k1);data+=b'\x80';data+=bytes((-len(data))%b)
+        data=data[:-b]+bytes(a^b for a,b in zip(data[-b:],k2))
+    return cbc(kind,key,data,iv)[1]
+def crc16(data):
+    crc=0x6363
+    for byte in data:
+        byte^=crc&255;byte^=(byte<<4)&255
+        crc=((crc>>8)^(byte<<8)^(byte<<3)^(byte>>4))&65535
+    return crc.to_bytes(2,'little')
+def crc32(data):
+    crc=0xffffffff
+    for byte in data:
+        crc^=byte
+        for _ in range(8):crc=(crc>>1)^(0xedb88320 if crc&1 else 0)
+    return crc.to_bytes(4,'little')
+
+lines=['/* Fixed OpenSSL ECB/CBC oracle transcripts; see nfc-desfire-vectors.md. */',
+       'typedef struct {unsigned cipher,mode;const char *key,*start,*b,*token,*a,*session,*reply;} DfVector;',
+       'static const DfVector df_vectors[]={']
+for kind,size in enumerate([8,16,24,16]):
+    key=bytes(range(size));bsize=16 if kind==3 else 8;n=8 if kind<2 else 16
+    a=bytes(range(n));b=bytes(range(16,16+n));zero=bytes(bsize)
+    eb,iv=cbc(kind,key,b,zero)
+    token,iv=cbc(kind,key,a+b[1:]+b[:1],zero if kind<2 else iv,encrypt=kind>=2)
+    # Card's last token is a standard CBC encryption in all schemes.
+    ea,_=cbc(kind,key,a[1:]+a[:1],zero if kind<2 else iv)
+    session=a[:4]+b[:4]
+    if kind==1:session+=a[4:8]+b[4:8]
+    if kind==2:session+=a[6:10]+b[6:10]+a[12:16]+b[12:16]
+    if kind==3:session+=a[12:16]+b[12:16]
+    command=bytes.fromhex('bd01000000040000');plain=bytes.fromhex('deadbeef')
+    for mode in [0,1,3]:
+        iv=cmac(kind,session,command,zero) if kind>=2 else zero
+        if mode==3:
+            body=plain+(crc32(plain+b'\0') if kind>=2 else crc16(plain))
+            body+=bytes((-len(body))%bsize);reply=cbc(kind,session,body,iv)[0]
+        elif kind>=2:reply=plain+cmac(kind,session,plain+b'\0',iv)[:8]
+        elif mode==1:
+            body=plain+bytes((-len(plain))%bsize);reply=plain+cbc(kind,session,body,zero)[0][-8:-4]
+        else:reply=plain
+        values=[key.hex(),bytes([0xaa if kind==3 else 0x1a if kind==2 else 0x0a,0]).hex(),
+                'af'+eb.hex(),'af'+token.hex(),'00'+ea.hex(),session.hex(),'00'+reply.hex()]
+        lines.append('    {'+str(kind)+','+str(mode)+','+','.join('"'+v+'"' for v in values)+'},')
+lines.append('};')
+Path('test/host/fixtures/nfc-desfire-auth.h').write_text('\n'.join(lines)+'\n')
+
+key=bytes(range(16));a=bytes(range(16));b=bytes(range(16,32));zero=bytes(16)
+eb,iv=cbc(3,key,b,zero);token,iv=cbc(3,key,a+b[1:]+b[:1],iv);ea,_=cbc(3,key,a[1:]+a[:1],iv)
+session=a[:4]+b[:4]+a[12:]+b[12:]
+steps=[('60','af04010101001805'),('af','af04010101001805'),('af','000411223344556601020304050124'),
+       ('6e','00341200'),('45','000f01'),('6400','0001'),('6a','00010203'),('5a010203','00'),
+       ('aa00','af'+eb.hex()),('af'+token.hex(),'00'+ea.hex())]
+iv=zero
+for command,plain,encrypted in [
+    ('45','0f01',False),('6400','01',False),('6f','0102',False),
+    ('f501','00030000040000',False),('bd01000000040000','deadbeef',True),
+    ('f502','00000000000000',False)]:
+    iv=cmac(3,session,bytes.fromhex(command),iv);data=bytes.fromhex(plain)
+    if encrypted:
+        data+=crc32(data+b'\0');data+=bytes((-len(data))%16);response,iv=cbc(3,session,data,iv)
+    else:
+        iv=cmac(3,session,data+b'\0',iv);response=data+iv[:8]
+    steps.append((command,'00'+response.hex()))
+Path('test/host/fixtures/nfc-desfire-protected.h').write_text('/* Independent OpenSSL transcript, including chained CMAC state after encrypted data. */\nstatic const Step protected_desfire[]={\n'+''.join('    {"'+tx+'","'+rx+'"},\n' for tx,rx in steps)+'};\n')

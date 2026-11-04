@@ -47,8 +47,9 @@ keyboard, so its 24-tile landscape launcher has two pages; portrait fits one.
 
 - **ST's RFAL** does discovery and the simple memory reads and writes: NFC-A/B/F/V
   and ST25TB, identification from SAK/ATQA and memory dumps for T2T / NFC-V /
-  ST25TB. NFC-B/F discovery provides identity, not application memory. Type-4A
-  public application reads use the Flipper path below. RFAL
+  ST25TB. FeliCa and non-ISO-DEP NFC-B discovery provide identity. Type-4B
+  application reads keep RFAL ownership throughout; Type-4A content uses the
+  Flipper path below. RFAL
   is driven from a **dedicated task calling the RFAL worker every 1 ms**, which
   is LILYGO's own cadence; ticked from the LVGL timer in 30 ms bursts, NFC-A
   works but the B/F/V anticollision fails in the gaps.
@@ -185,26 +186,56 @@ accuracy or computation time on a physical P4. The port-owned calibration
 keeps only successful samples, bounds PRNG distances and retries failed
 calibration three times before returning an error.
 
-## Public DESFire and Type-4A content
+## DESFire and Type-4A/B content
 
 Read public content activates ISO14443-4A, captures ATS, then identifies DESFire
 with its native version response or selects the NFC Forum NDEF application.
-The ISO-DEP seam handles response chaining, retransmission and bounded WTX;
+The ISO-DEP seam handles request/response chaining, retransmission and bounded WTX;
 ISO 7816 NDEF commands handle GET RESPONSE and corrected-Le retries.
+Request fragments fit the minimum sixteen-byte frame size. NFC-B discovery
+offers the same content actions when ISO-DEP is activated. Its read task uses
+RFAL APDU exchange, calls the owning worker every millisecond and deactivates
+before releasing the chip. The result captures the active session's PUPI,
+which may change on another field activation.
 
 DESFire exposes version/free-memory information, application IDs, key settings,
 key versions, file IDs and file settings. Plaintext files with free read access
 can supply standard/backup bytes, values and linear/cyclic records. Reads are
 bounded to 32 applications, 32 files per application, 4 KiB per file and 12 KiB
-of captured public bytes. Protected files and content beyond these limits are
-marked incomplete; no DES/AES authentication or key change is attempted.
+of captured bytes. Protected files without a usable key and content beyond
+these limits are marked incomplete.
 
-Type-4A NDEF reads select the application, parse its capability container, select
+Read with options accepts an application AID, key number and known key for
+DES, 2K3DES, 3K3DES or AES-128. D40/EV1 mutual authentication checks the card's
+rotated reader challenge before deriving a session key. Plain, MACed and
+encrypted file reads use the current session; MAC/CMAC, CRC and padding are
+verified before publishing protected payloads. The AES path uses ESP-IDF's
+mbedtls implementation. There is no key guessing, key change, card write or
+EV2 secure-messaging path.
+
+Only explicitly supplied credentials are attempted. A failed credential is
+not retried in that operation. A closed PICC directory can still be read by
+selecting the supplied application AID directly; the result remains incomplete
+because other applications are unknown. File access rights select the supplied
+key number, and changing applications clears the session. Keys are masked in
+the form, are cleared between reads and on cancellation, and are not written
+to `.nfc` files. Authenticated empty files retain an explicit read marker so
+zero-length protected content is not confused with unread content.
+
+Type-4A/B NDEF reads select the application, parse its capability container, select
 a publicly readable NDEF file and read NLEN/ENLEN plus up to 8 KiB of content.
-The native ISO14443-4A document retains ATS and optional `NDEF file ID`,
+The native ISO14443-4A/B document retains ATS or ATQB data and optional `NDEF file ID`,
 `NDEF length` and `NDEF data` fields. Flipper can load the base document; these
-additional fields preserve the NDEF payload for Aether. Type-4B application
-reads and non-NDEF ISO 7816 application discovery are not implemented.
+additional fields preserve the NDEF payload for Aether.
+
+ISO file mode selects a supplied five-to-sixteen-byte AID and two-byte file ID.
+Bounded BER-TLV parsing recognizes FCI/FCP/FMD file size and structure. The
+reader handles transparent files, record files, GET RESPONSE, corrected Le and
+end-of-file status, with an eight-KiB capture limit and incomplete results at
+bounds. `ISO application AID`, `ISO file ID`, `ISO length` and `ISO data` retain
+that selection and its bytes in the native base document. Automatic discovery
+of arbitrary AIDs, application-specific PINs and protected ISO 7816 profiles
+are not implemented.
 
 The result reports application/file counts and files actually read. Its memory
 view pages by application and file, shows captured versus declared bytes, and
@@ -212,9 +243,16 @@ identifies unread protected content. DESFire retains Flipper's native structured
 application/file representation rather than flattening unrelated files into
 physical memory offsets. Structured content is read-only.
 
-`run_nfc_type4.py` checks independently authored DESFire and NXP AN11004 NDEF
-command/response transcripts, empty/protected/record files, ISO-DEP chaining,
-WTX, bounds and cancellation. Physical card interoperability remains a hardware
+`run_nfc_type4.py` checks independently authored DESFire, Type-4A/B NDEF and
+selected ISO file transcripts, including a complete AES-authenticated application,
+empty/protected/record files, ISO-DEP TX/RX chaining, WTX, bounds and cancellation.
+`run_nfc_desfire.py` checks NIST CMAC known answers and independent OpenSSL
+authentication/session-key/plain/MAC/encrypted transcripts for all four key types,
+plus altered-response rejection and secret cleanup. The references and exact
+inputs are recorded in `test/host/fixtures/nfc-desfire-vectors.md`.
+The UI runner's `--content-only` and `--content-languages` check credentials,
+ISO file selection, rotation, masked input, literal AIDs and Back/Home cleanup.
+Physical card interoperability remains a hardware
 check; transcript fixtures do not establish RF timing.
 
 ## The chip handoff
@@ -411,13 +449,14 @@ voltages (`ANT_TUNE_A/B`) and `IO_CONF2.aat_en`. It restores both voltages befor
 enabling their outputs, then applies the HAL's normal driver/supply settings.
 The handoff preserves the board's matching profile; it does not run a new tuning
 algorithm or raise transmitter power. Host register-order checks cover enabled
-and disabled AAT profiles. Card/antenna coupling and position sensitivity need
-measurements on the actual board and card; host tests cannot establish RF range.
+and disabled AAT profiles. The user confirms reliable reading across card
+positions on V1 with the NFC keyboard. Numeric RF range and V2/AIR coupling
+remain hardware measurements; host tests cannot establish them.
 
 ## Native `.nfc` files
 
 Card dumps use Flipper NFC text format version 4 exclusively. The chip-free
-upstream models and serializers load and save ISO14443-3A/B, ISO14443-4A,
+upstream models and serializers load and save ISO14443-3A/B, ISO14443-4A/B,
 ISO15693-3, FeliCa identity, ST25TB, Classic, Ultralight/NTAG and DESFire data.
 This is a protocol subset, not support for every Flipper extension or card family.
 Classic uses native `??` tokens for unknown bytes and keys; NTAG retains version,
@@ -434,6 +473,10 @@ identity-only native model plus `Aether block count`, `Aether block size` and
 the captured bytes without inventing missing data. NFC-V restore requires a
 complete dump and known geometry. `Aether incomplete` marks bounded or protected
 structured captures.
+`Aether content checked` distinguishes an inspected DESFire directory from an
+imported directory whose access flags alone cannot establish completeness.
+`Aether empty files` records application/file identities for authenticated,
+zero-length reads. These optional fields carry no credentials.
 
 Saving checks writes, flush, sync and close before publication. FAT cannot
 rename over an existing file, so replacement keeps the prior file as `.bak`

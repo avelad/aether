@@ -880,6 +880,10 @@ bool board_nfc_poll(board_nfc_tag_t *out)
      * NTAG, so the "Leer datos" dictionary flow can be photographed. */
     if(getenv("AETHER_NFC_TYPE4_FILE")) {
         out->type=BOARD_NFC_T_TYPE4;out->atqa=0x44;out->sak=0x20;
+        if(getenv("AETHER_NFC_TYPE4_B")){
+            out->kind=BOARD_NFC_B;out->uid_len=4;out->atqa=0;out->sak=0;
+            const uint8_t p[]={0x11,0x22,0x33,0x44,0,0x81,0x80};memcpy(out->protocol_data,p,sizeof p);
+        }
     } else if (getenv("AETHER_NFC_CLASSIC")) {
         out->type = BOARD_NFC_T_CLASSIC;
         out->atqa = 0x0004;
@@ -983,6 +987,20 @@ bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,s
 bool board_nfc_type4_start(void) {
     if(s_nfc_operation || s_mfc_run || (int32_t)(s_nfc_stopping_until-lv_tick_get())>0)return false;
     s_type4_ticks=0;s_type4_running=s_nfc_operation=true;return true;
+}
+bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_request_t *request){
+    const char *mode=getenv("AETHER_NFC_CONTENT_EXPECT");
+    if(mode && !strcmp(mode,"aes")){
+        if(!expected || expected->kind!=BOARD_NFC_A || !request || request->key_count!=1)return false;
+        const nfc_desfire_key_t *key=&request->keys[0];const uint8_t aid[]={1,2,3};
+        if(key->cipher!=NFC_DESFIRE_AES || key->number || memcmp(key->application,aid,3))return false;
+        for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
+    }else if(mode && !strcmp(mode,"iso")){
+        const uint8_t aid[]={0xa0,0,0,0,1};
+        if(!expected || !request || request->key_count || request->iso_aid_length!=5 ||
+           memcmp(request->iso_aid,aid,5) || request->iso_file!=0x1234)return false;
+    }
+    return board_nfc_type4_start();
 }
 board_nfc_data_state_t board_nfc_type4_status(unsigned *percent) {
     if(!s_type4_running){if(percent)*percent=0;return BOARD_NFC_DATA_IDLE;}

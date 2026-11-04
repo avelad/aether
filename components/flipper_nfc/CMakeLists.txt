@@ -57,6 +57,7 @@ idf_component_register(
          "flipper_nfc_magic_gen2.c"
          "flipper_nfc_type4.c"
          "flipper_nfc_type4_data.c"
+         "flipper_desfire.c"
          "flipper_nfc_isodep.c"
          "flipper_hal_spi.cpp"
          "flipper_furi_stubs.c"

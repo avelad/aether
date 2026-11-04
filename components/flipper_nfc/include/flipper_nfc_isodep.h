@@ -11,7 +11,8 @@ typedef struct {
     uint32_t fwt_fc;
     uint8_t tx_sequence,rx_sequence;
 } flipper_isodep_t;
-/* One short PCD I-block; chained PICC I-blocks, WTX and bounded retransmission.
+/* Chained PCD/PICC I-blocks, WTX and bounded retransmission. PCD fragments use
+ * the minimum FSC=16, so they fit every compliant card without guessing ATS.
  * The reader advertises FSD=256, no CID/NAD. CRC is handled by frame(). */
 #ifdef __cplusplus
 extern "C" {

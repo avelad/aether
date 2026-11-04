@@ -93,6 +93,8 @@ int main(int argc, char **argv)
     if (loaded) {
         assert(tag.uid_len <= 10);
         assert(!tag.magic_checked && tag.magic_kind==BOARD_NFC_MAGIC_NONE);
+        if(strstr(argv[1],"type4b-iso"))assert(tag.kind==BOARD_NFC_B && tag.type==BOARD_NFC_T_TYPE4 && tag.protocol_data[5]==0x81 && tag.content_bytes==4 && tag.files_read==1 && !tag.writable);
+        if(strstr(argv[1],"desfire-authenticated"))assert(tag.type==BOARD_NFC_T_DESFIRE && tag.files_read==1 && !tag.protected_content && !tag.writable);
         if(strstr(argv[1],"partial-classic")) {
             assert(tag.blocks==64 && len==1024 && tag.valid_blocks[0]==11 &&
                    !tag.valid_blocks[1] && tag.key_a_mask==1 && !tag.key_b_mask);
