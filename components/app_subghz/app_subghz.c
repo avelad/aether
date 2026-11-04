@@ -995,14 +995,6 @@ static void freq_sheet(lv_event_t *e)
         lv_obj_center(l);
     }
 
-    /* Why three of those chips are amber. */
-    lv_obj_t *note = lv_label_create(m);
-    lv_label_set_text(note, T(T_LOW_BAND_NOTE));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_obj_set_style_text_font(note, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(note, lv_color_hex(0x8b949e), LV_PART_MAIN);
-
     lv_obj_t *psub = lv_label_create(m);
     lv_label_set_text(psub, T(T_MODULATION));
     lv_obj_set_style_text_font(psub, &aether_font_16, LV_PART_MAIN);
