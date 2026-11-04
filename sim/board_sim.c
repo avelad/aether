@@ -686,6 +686,15 @@ static bool s_type4_running;
 static bool s_nfc_operation;
 static uint32_t s_nfc_stopping_until;
 static uint8_t s_mfc_sectors = 16;
+static void nfc_magic_observe(board_nfc_tag_t *tag) {
+    if(tag->kind!=BOARD_NFC_A || (tag->type!=BOARD_NFC_T_CLASSIC && tag->type!=BOARD_NFC_T_ULTRALIGHT))return;
+    const char *kind=getenv("AETHER_NFC_READ_MAGIC");tag->magic_checked=!kind || strcmp(kind,"unavailable");
+    tag->magic_kind=kind && !strcmp(kind,"gen1a")?BOARD_NFC_MAGIC_GEN1A:
+        kind && !strcmp(kind,"gen1b")?BOARD_NFC_MAGIC_GEN1B:
+        kind && !strcmp(kind,"gen2")?BOARD_NFC_MAGIC_GEN2:
+        kind && !strcmp(kind,"gen4")?BOARD_NFC_MAGIC_GEN4:
+        kind && !strcmp(kind,"possible")?BOARD_NFC_MAGIC_POSSIBLE_GEN2:BOARD_NFC_MAGIC_NONE;
+}
 bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
 {
     (void)keys; (void)nkeys;
@@ -746,6 +755,7 @@ uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb
         /* Preserve the UID already reported by the host discovery fixture. */
         tag->blocks=blocks; tag->block_size=16;
         tag->key_a_mask=open; tag->key_b_mask=found_b;
+        nfc_magic_observe(tag);
     }
     s_mfc_run=false;
     return s_mfc_sectors;
@@ -885,6 +895,7 @@ bool board_nfc_poll(board_nfc_tag_t *out)
         memcpy(out->version, version, 8);
         out->blocks = 45; out->block_size = 4;
     }
+    nfc_magic_observe(out);
     s_nfc_given = true;
     return true;
 }
@@ -892,11 +903,83 @@ bool board_nfc_poll(board_nfc_tag_t *out)
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 {
     if (!buf || cap == 0 || getenv("AETHER_NFC_CLASSIC") || getenv("AETHER_NFC_TYPE4_FILE")) return 0;
-    const size_t n = cap < 180 ? cap : 180;
+    /* NTAG213 discovery does not know its hidden PWD/PACK pages. */
+    const size_t n = cap < 172 ? cap : 172;
     for (size_t i = 0; i < n; i++) buf[i] = (uint8_t)(0x40 + i);
     return n;
 }
 
+static board_nfc_magic_progress_t s_magic_progress;
+static bool s_magic_active;
+static unsigned s_magic_ticks;
+bool board_nfc_magic_detect_start(const uint8_t password[4],const uint8_t *keys,uint16_t nkeys) {
+    (void)password;(void)keys;(void)nkeys;
+    if(s_nfc_operation || s_mfc_run || (int32_t)(s_nfc_stopping_until-lv_tick_get())>0)return false;
+    memset(&s_magic_progress,0,sizeof s_magic_progress);s_magic_ticks=0;s_magic_active=s_nfc_operation=true;
+    s_magic_progress.state=BOARD_NFC_MAGIC_DETECTING;
+    const char *kind=getenv("AETHER_NFC_MAGIC");
+    s_magic_progress.target.kind=kind && !strcmp(kind,"gen1a")?BOARD_NFC_MAGIC_GEN1A:
+        kind && !strcmp(kind,"gen1b")?BOARD_NFC_MAGIC_GEN1B:
+        kind && !strcmp(kind,"gen2")?BOARD_NFC_MAGIC_GEN2:
+        kind && !strcmp(kind,"possible")?BOARD_NFC_MAGIC_POSSIBLE_GEN2:BOARD_NFC_MAGIC_GEN4;
+    board_nfc_tag_t *t=&s_magic_progress.target.tag;t->kind=BOARD_NFC_A;t->type=BOARD_NFC_T_CLASSIC;
+    t->uid_len=4;t->uid[0]=1;t->uid[1]=2;t->uid[2]=3;t->uid[3]=4;t->atqa=4;t->sak=8;
+    t->blocks=64;t->block_size=16;t->key_a_mask=t->key_b_mask=0xffff;t->valid_blocks[0]=UINT64_MAX;
+    s_magic_progress.target.config_size=32;return true;
+}
+bool board_nfc_magic_clone_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t length) {
+    if(s_nfc_operation || s_mfc_run || s_magic_progress.state!=BOARD_NFC_MAGIC_READY || !source || !dump || !length)return false;
+    s_magic_progress.state=BOARD_NFC_MAGIC_WRITING;s_magic_progress.total=source->blocks;
+    s_magic_progress.verified=0;s_magic_progress.percent=0;s_magic_ticks=0;s_magic_active=s_nfc_operation=true;return true;
+}
+board_nfc_magic_progress_t board_nfc_magic_progress(void) {
+    if(s_magic_active) {
+        unsigned tick=s_magic_ticks++;
+        if(s_magic_progress.state==BOARD_NFC_MAGIC_DETECTING || s_magic_progress.state==BOARD_NFC_MAGIC_READING_KEYS) {
+            if(tick==1 && s_magic_progress.target.kind==BOARD_NFC_MAGIC_GEN2)s_magic_progress.state=BOARD_NFC_MAGIC_READING_KEYS;
+            if(tick>=3){s_magic_progress.state=getenv("AETHER_NFC_MAGIC_NO_KEYS")?BOARD_NFC_MAGIC_UNSUPPORTED:BOARD_NFC_MAGIC_READY;s_magic_active=s_nfc_operation=false;}
+        } else if(s_magic_progress.state==BOARD_NFC_MAGIC_WRITING) {
+            if(getenv("AETHER_NFC_MAGIC_SWAP")){s_magic_progress.state=BOARD_NFC_MAGIC_ERROR;s_magic_active=s_nfc_operation=false;}
+            else {
+                s_magic_progress.verified=s_magic_progress.total*(tick>4?4:tick)/4;
+                s_magic_progress.percent=tick>4?100:tick*25;
+                if(tick>=4){
+                    s_magic_progress.state=getenv("AETHER_NFC_MAGIC_PARTIAL")?BOARD_NFC_MAGIC_PARTIAL:BOARD_NFC_MAGIC_DONE;
+                    if(s_magic_progress.state==BOARD_NFC_MAGIC_PARTIAL){s_magic_progress.verified/=2;s_magic_progress.percent=50;}
+                    s_magic_active=s_nfc_operation=false;
+                }
+            }
+        }
+    }
+    return s_magic_progress;
+}
+
+static unsigned s_ul_ticks;static bool s_ul_running;
+static board_nfc_tag_t s_ul_source;static size_t s_ul_key_size;
+bool board_nfc_ultralight_start(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size) {
+    (void)key;if(!expected || s_nfc_operation || s_nfc_stopping_until>lv_tick_get())return false;
+    s_ul_source=*expected;s_ul_key_size=key_size;s_ul_ticks=0;s_ul_running=s_nfc_operation=true;return true;
+}
+board_nfc_data_state_t board_nfc_ultralight_status(unsigned *percent) {
+    if(!s_ul_running)return BOARD_NFC_DATA_IDLE;
+    if(percent)*percent=s_ul_ticks<4?s_ul_ticks*25:100;
+    return s_ul_ticks++<4?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_DONE;
+}
+bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,size_t *size) {
+    if(!s_ul_running || !tag || !dump || !size)return false;
+    uint8_t type=s_ul_source.ultralight_type;
+    if(!s_ul_source.ultralight_identified && !nfc_ul_version_type(s_ul_source.version,&type))type=5;
+    *tag=s_ul_source;tag->ultralight_identified=true;tag->ultralight_type=type;
+    tag->blocks=nfc_ul_pages(type);tag->block_size=4;
+    unsigned pages=tag->blocks;if(!s_ul_key_size && type==2)pages=44;
+    else if(!s_ul_key_size && (type==3 || type==4 || (type>=5 && type<=7)))pages-=2;
+    else if(!s_ul_key_size && type>=10)pages=229;
+    *size=pages*4u;if(cap<*size)return false;
+    for(size_t i=0;i<*size;i++)dump[i]=(uint8_t)i;
+    if(*size>=12){memcpy(dump,tag->uid,3);memcpy(dump+4,tag->uid+3,4);dump[3]=0x88^dump[0]^dump[1]^dump[2];dump[8]=dump[4]^dump[5]^dump[6]^dump[7];}
+    nfc_magic_observe(tag);
+    s_ul_running=s_nfc_operation=false;return true;
+}
 bool board_nfc_type4_start(void) {
     if(s_nfc_operation || s_mfc_run || (int32_t)(s_nfc_stopping_until-lv_tick_get())>0)return false;
     s_type4_ticks=0;s_type4_running=s_nfc_operation=true;return true;
@@ -913,8 +996,9 @@ bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,si
 }
 
 void board_nfc_stop(void) {
+    if(s_magic_active){s_magic_progress.state=s_magic_progress.state==BOARD_NFC_MAGIC_WRITING?BOARD_NFC_MAGIC_PARTIAL:BOARD_NFC_MAGIC_IDLE;s_magic_active=false;}
     if (s_mfc_run && getenv("AETHER_NFC_STOP_DELAY")) s_nfc_stopping_until = lv_tick_get() + 1500;
-    s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;
+    s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;s_ul_running=false;
 }
 
 /* Write: on the Mac there is no tag to write to. It reports "waiting" so the
@@ -929,6 +1013,9 @@ bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size
     s_wr_ticks = 0;
     s_nfc_operation = true;
     return true;
+}
+bool board_nfc_ultralight_write_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t size,const uint8_t *key,size_t key_size) {
+    (void)key;(void)key_size;return board_nfc_write_start(tag,dump,size);
 }
 board_nfc_wr_state_t board_nfc_write_status(int *pct)
 {

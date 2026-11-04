@@ -4,7 +4,7 @@ import os, re, subprocess, sys
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT/'libraries/flipper-nfc/lib'
 
-def build(work, tests, extra=(), additional_includes=()):
+def build(work, tests, extra=(), additional_includes=(), source_options=None):
     cmake=(ROOT/'components/flipper_nfc/file_sources.cmake').read_text()
     models=re.search(r'foreach\(model ([^)]+)\)',cmake)[1].split()
     sources=[LIB/f'nfc/protocols/{m}/{m}.c' for m in models]
@@ -28,6 +28,7 @@ def build(work, tests, extra=(), additional_includes=()):
         if 'libraries' in src.parts:
             options=['-w','-Dmalloc=flipper_core_alloc','-include','stdlib.h',
                 '-include',str(ROOT/'components/flipper_core/shim/furi.h'),'-include','stdio.h']
+        options += (source_options or {}).get(src.name,[])
         subprocess.run([os.environ.get('CC','cc'),*flags,*options,'-c',str(src),'-o',str(obj)],check=True)
         objects.append(str(obj))
     binary=work/'nfc-test'

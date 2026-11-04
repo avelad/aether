@@ -237,7 +237,7 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
             payload=m->block;n=t.blocks*16u;
         } else if(model==&nfc_device_mf_ultralight) {
             MfUltralightData *m=data;from_iso(&t,m->iso14443_3a_data);t.type=BOARD_NFC_T_ULTRALIGHT;
-            t.ultralight_type=m->type;memcpy(t.version,&m->version,8);memcpy(t.signature,m->signature.data,32);
+            t.ultralight_type=m->type;t.ultralight_identified=true;memcpy(t.version,&m->version,8);memcpy(t.signature,m->signature.data,32);
             for(unsigned i=0;i<3;i++){t.counters[i]=m->counter[i].counter;t.tearing[i]=m->tearing_flag[i].data;}
             t.auth_attempts=m->auth_attempts;t.blocks=m->pages_total;t.block_size=t.blocks?4:0;
             if(m->pages_read>m->pages_total)break;
@@ -322,7 +322,9 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
     if(t->kind==BOARD_NFC_V)model=&nfc_device_iso15693_3;
     if(t->kind==BOARD_NFC_ST25TB)model=&nfc_device_st25tb;
     if(t->type==BOARD_NFC_T_CLASSIC && (t->blocks || t->sak==8 || t->sak==9 || t->sak==0x18))model=&nfc_device_mf_classic;
-    if(t->type==BOARD_NFC_T_ULTRALIGHT && t->uid_len==7)model=&nfc_device_mf_ultralight;
+    uint8_t ul_type;
+    if(t->type==BOARD_NFC_T_ULTRALIGHT && t->uid_len==7 &&
+       nfc_ul_model(t->ultralight_identified,t->ultralight_type,t->version,&ul_type))model=&nfc_device_mf_ultralight;
     if(t->type==BOARD_NFC_T_TYPE4)model=&nfc_device_iso14443_4a;
     void *data=model->alloc();bool ok=false;
     do {

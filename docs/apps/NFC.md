@@ -53,7 +53,8 @@ keyboard, so its 24-tile landscape launcher has two pages; portrait fits one.
   is LILYGO's own cadence; ticked from the LVGL timer in 30 ms bursts, NFC-A
   works but the B/F/V anticollision fails in the gaps.
 - **Flipper Zero's stack** does MIFARE Classic read, recovery and write,
-  Type-4A activation and all card emulation. `board_nfc` hands the chip between the two (see *The chip
+  Ultralight/NTAG reads and restoration, magic cloning, Type-4A activation and
+  all card emulation. `board_nfc` hands the chip between the two (see *The chip
   handoff*).
 
 ## Why Flipper's stack
@@ -74,7 +75,7 @@ vendored verbatim, so an upstream sync is a copy.
   shim (threads, flags, mutexes, `FuriString`, GPIO sentinels) and the vendored
   `flipper_format` + stream layer over a Storage shim ([SUBGHZ.md §4.4](SUBGHZ.md#44-sub-is-flippers-format-for-real)).
 - `components/flipper_nfc/` — **ours**: the ESP-IDF adaptation — the SPI bridge,
-  the `furi_hal_nfc` rewrite, Classic recovery and emulation runners, native file
+  the `furi_hal_nfc` rewrite, Classic recovery, Ultralight and magic runners, native file
   adapters and public DESFire/Type-4A readers. This is
   the only NFC-specific code Aether maintains.
 - `tools/flipper-nfc-patches/` — the few patches re-applied on top of the
@@ -268,12 +269,13 @@ does — holding the emulated data itself:
   session and are not published to the saved file. V1/V2 have the SPI MOSI route
   for custom-parity TX; AIR remains UID-only until a transparent TX route is
   verified and configured.
-- **NTAG memory mode** — `Nfc → iso14443_3a → mf_ultralight`. A complete
-  NTAG213/215/216 dump with its captured GET_VERSION selects the exact listener
-  type. All 45/135/231 pages are read, including an anchored final four-page
-  READ that does not wrap across the end of memory. Partial or unidentified
-  dumps use UID mode. Original
-  Ultralight, Ultralight-C and other Type-2 variants use UID mode.
+- **Ultralight/NTAG memory mode** — `Nfc → iso14443_3a → mf_ultralight`.
+  The native models cover original Ultralight, NTAG203, Ultralight C,
+  EV1 48/128, NTAG213/215/216, I2C 1K/2K and I2C Plus 1K/2K. Memory mode
+  requires an identified model and every canonical page, including known secret
+  pages. Partial or unidentified captures use UID mode. The I2C seam maps
+  configuration/session registers to the poller's compact `.nfc` layout and
+  distinguishes sector 1 user pages from sector 0 password/PACK addresses.
 
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
 the chain head, exactly like `nfc_listener_start_callback()`.
@@ -309,16 +311,108 @@ in-tree include to ESP-IDF's mbedtls. Nothing else in the port needs DES.
 
 ## Memory restoration and saved files
 
-NTAG213/215/216 geometry comes from the exact GET_VERSION response, checked
-against [NXP's data sheet](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf).
-Restoration matches the target's version and writes user pages only: 4–39,
-4–129 or 4–225 respectively. UID, capability container, dynamic locks,
-configuration and password pages are excluded. NFC-V uses Get System
-Information and requires matching geometry with four-byte blocks. Reads also
-support other block sizes within the 1,024-byte dump limit, with bounded raw
-reads when system information is unavailable; restore requires known geometry. ST25TB reads remain available; restoration requires a verified
-chip-specific memory map and is not enabled. Each supported write is read
-back and compared; a failure after verified blocks is reported as partial.
+Ultralight Read data uses the native poller to classify all twelve models,
+read their pages and capture version, signature, counters and tearing metadata.
+The 16–492-page arrays use Flipper's compact I2C layout; sector selection is
+explicit and requires the real four-bit ACK before the sector packet, so a NAK
+cannot leave a restore writing into sector 0. Addresses above page 255 cannot
+wrap into sector 0. An unidentified
+Type-2 discovery keeps identity until this classification succeeds.
+
+Fast NTAG213/215/216 discovery captures the public prefix through configuration;
+PWD/PACK pages remain unknown until native authentication establishes them.
+A saved complete single-sector source exposes Clone in both orientations.
+
+The key form accepts an optional 8-hex-digit PWD or 32-hex-digit Ultralight C
+3DES key, with capitalization disabled. Public reads never guess passwords.
+A supplied key is authenticated once for reading; a failed authentication ends
+that operation. C classification uses a challenge without guessing a key.
+Hidden key/PWD/PACK pages remain unread unless authentication establishes them.
+A public capture is a contiguous known prefix; I2C Plus 2K needs its PWD to
+retain a complete multi-sector capture beyond the intervening secret pages.
+
+Ordinary Write asks for the destination's key separately. It matches the model
+and captured GET_VERSION, pins the selected destination UID across reactivation,
+and restores only user pages. A partial capture can be restored when it contains
+all user pages; emulation and magic cloning require complete memory. UID, OTP,
+capability container, static/dynamic locks, counters, configuration, passwords,
+3DES keys and I2C session registers are excluded. Every written page is read back.
+A failed or interrupted write attempt is reported as incomplete; success requires
+all planned pages to compare equal. The destination retains its own UID and keys.
+
+NFC-V uses Get System Information and requires matching geometry with four-byte
+blocks. Reads also support other block sizes within the 1,024-byte discovery
+buffer, with bounded raw reads when system information is unavailable; restore
+requires known geometry. ST25TB restoration requires a verified chip-specific
+memory map and is not enabled.
+
+`python3 test/host/run_nfc_ultralight.py` steps the real native poller through
+public and authenticated reads of all twelve models, checks NXP memory limits
+and I2C addresses, exercises listener READ frames and verifies a fixed OpenSSL
+3DES transcript. `--ultralight-only` and `--ultralight-languages` on the NFC UI
+runner check credentials, complete/partial results, destination-key separation,
+Back cancellation and both orientations across the five panel/board profiles.
+
+## Magic identification and cloning
+
+Normal discovery and explicit Classic/Ultralight reads check supported magic
+backdoors and ATS signatures. The card shows Magic and its recognized generation
+only after a positive result. Unrecognized cards, unavailable checks and
+inconclusive Gen2/CUID cases add no badge. This is an observation of the physical
+card, not a property inferred from its memory image; `.nfc` files do not retain it.
+
+Identification is one bounded, UID-pinned pass without dictionary authentication
+or writes. Gen4 uses the default-password revision query, without reading or
+setting its configuration. A protected Gen4 can therefore remain unlabelled.
+The discovery owner idles RFAL, runs the native check, restores the driver and
+resumes discovery with its held-card cache intact. A cancelled check cannot
+publish a result after the app leaves. Explicit memory reads also classify the
+physical card rather than reusing an imported file's metadata.
+
+Clone to magic card is separate from ordinary Write. Its generation coverage
+follows the official Flipper NFC Magic plugin: Gen1A/Gen1B, Gen2/CUID and Gen4
+GTU. Preparation reads the destination and shows its generation and UID;
+a separate Clone action authorizes UID, memory and key replacement. Gen4 accepts
+its own optional four-byte password, default `00000000`. Preparation performs no
+clone writes. A Classic destination without a recognized Gen2 ATS is labelled
+possible Gen2: identity alone does not establish that block 0 is writable.
+
+The source must have consistent manufacturer UID/check bytes and full memory;
+Classic additionally needs both keys and valid access conditions in every
+sector. Gen1 requires a four-byte UID and matching Mini/1K/4K geometry. Gen2
+requires matching geometry/UID length and known destination keys/access bits.
+The Gen2 planner preflights every sector, uses Key B only when it is an
+authentication key, and resets writable access bits only when permitted. It
+copies data, other sector trailers, block 0, then sector 0's trailer. Reads and
+authentication verify the new keys and contents; skipped or failed blocks cannot
+produce success.
+
+Gen4 supports Classic Mini/1K/4K and complete single-sector Ultralight/NTAG
+models through NTAG216. Its one-byte backdoor slot addressing cannot represent
+multi-sector I2C images; those sources are not offered for magic cloning.
+The adapter zero-pads four-byte pages into the sixteen-byte write frame,
+verifies each slot, copies supported version/signature/PWD/PACK metadata and
+applies the thirty-byte configuration last. It sends no permanent-fuse command.
+Gen1 writes and verifies block 0 last. Every completed clone requires a fresh
+activation matching source UID, ATQA and SAK. Stop, Back or Home release the
+worker; interruption can leave a changed destination. The source file is preserved.
+
+`python3 test/host/run_nfc_magic.py` checks independent Proxmark command layouts
+and NXP ACL cases; `run_nfc_magic_session.py` checks the actual session
+adapter's identity and cancellation gates. The UI runner's `--magic-only` and `--magic-languages` exercise
+all supported generation results, tentative identification, explicit confirmation,
+partial copies and cancellation. These host checks do not establish physical
+magic-card revision compatibility or reader acceptance.
+
+## Antenna settings across the chip handoff
+
+Before the Flipper HAL resets the ST25R3916, it saves RFAL's antenna-tuning
+voltages (`ANT_TUNE_A/B`) and `IO_CONF2.aat_en`. It restores both voltages before
+enabling their outputs, then applies the HAL's normal driver/supply settings.
+The handoff preserves the board's matching profile; it does not run a new tuning
+algorithm or raise transmitter power. Host register-order checks cover enabled
+and disabled AAT profiles. Card/antenna coupling and position sensitivity need
+measurements on the actual board and card; host tests cannot establish RF range.
 
 ## Native `.nfc` files
 
@@ -337,7 +431,7 @@ and payload geometry are checked before actions are offered. Unknown Classic
 blocks cannot become zero-filled writable blocks. Partial NFC-V reads use an
 identity-only native model plus `Aether block count`, `Aether block size` and
 `Aether raw memory`; Flipper ignores these optional fields, and Aether retains
-the captured bytes without inventing missing data. Restore still requires a
+the captured bytes without inventing missing data. NFC-V restore requires a
 complete dump and known geometry. `Aether incomplete` marks bounded or protected
 structured captures.
 

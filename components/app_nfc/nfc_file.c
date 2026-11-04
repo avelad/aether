@@ -34,6 +34,7 @@ static bool tag_valid(const board_nfc_tag_t *t, size_t len)
         nfc_t2t_geometry_t g;
         if (t->block_size != 4) return false;
         if (nfc_t2t_geometry(t->version, &g) && t->blocks != g.pages) return false;
+        if(t->ultralight_identified && t->blocks!=nfc_ul_pages(t->ultralight_type))return false;
     }
     if (t->type == BOARD_NFC_T_ISO15693 && t->blocks > 256) return false;
     if (t->type == BOARD_NFC_T_CLASSIC) {
@@ -49,20 +50,24 @@ static bool tag_valid(const board_nfc_tag_t *t, size_t len)
 }
 bool nfc_card_memory_emulatable(const board_nfc_tag_t *t, size_t len)
 {
-    nfc_t2t_geometry_t g;
+    uint8_t type;
     if (!tag_valid(t, len)) return false;
     if (t->type == BOARD_NFC_T_CLASSIC)
         return t->kind == BOARD_NFC_A && (t->uid_len == 4 || t->uid_len == 7) &&
             t->block_size == 16 && len == (size_t)t->blocks * 16 &&
             nfc_classic_complete(t->valid_blocks, t->blocks, t->key_a_mask, t->key_b_mask);
     return t->kind == BOARD_NFC_A && t->type == BOARD_NFC_T_ULTRALIGHT &&
-        nfc_t2t_geometry(t->version, &g) && t->blocks == g.pages &&
-        t->block_size == 4 && len == (size_t)g.pages * 4;
+        nfc_ul_model(t->ultralight_identified,t->ultralight_type,t->version,&type) &&
+        t->blocks == nfc_ul_pages(type) && t->block_size == 4 && len == nfc_ul_pages(type)*4u;
 }
 bool nfc_card_writable(const board_nfc_tag_t *t, size_t len)
 {
     if (!tag_valid(t, len) || !len) return false;
-    if (t->type == BOARD_NFC_T_ULTRALIGHT) return nfc_card_memory_emulatable(t, len);
+    if (t->type == BOARD_NFC_T_ULTRALIGHT) {
+        uint8_t type;
+        return nfc_ul_model(t->ultralight_identified,t->ultralight_type,t->version,&type) &&
+            t->blocks==nfc_ul_pages(type) && t->block_size==4 && nfc_ul_user_complete(type,len);
+    }
     if (t->type == BOARD_NFC_T_ISO15693)
         return t->blocks && t->blocks <= 256 && t->block_size == 4 &&
             len == (size_t)t->blocks * 4;

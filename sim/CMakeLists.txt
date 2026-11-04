@@ -200,7 +200,9 @@ set_source_files_properties(${ROOT}/components/flipper_subghz/flipper_subghz_fil
 
 # Native NFC file models run unchanged in the simulator.
 include(${ROOT}/components/flipper_nfc/file_sources.cmake)
-target_sources(aether_sim PRIVATE ${ROOT}/components/flipper_nfc/flipper_nfc_file.c ${FLIPPER_NFC_MODEL_SRCS})
+target_sources(aether_sim PRIVATE ${ROOT}/components/flipper_nfc/flipper_nfc_file.c
+    ${ROOT}/components/flipper_nfc/flipper_nfc_magic_data.c
+    ${ROOT}/components/flipper_nfc/flipper_nfc_magic_gen2.c ${FLIPPER_NFC_MODEL_SRCS})
 target_include_directories(aether_sim PRIVATE
     ${ROOT}/components/flipper_nfc/include ${ROOT}/components/flipper_nfc/shim ${ROOT}/components/app_nfc
     ${FLIPPER_NFC_LIB} ${FLIPPER_NFC_LIB}/..)

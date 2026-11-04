@@ -87,15 +87,6 @@ static NfcCommand emu_tail_callback(NfcGenericEvent event, void* context) {
     return NfcCommandContinue;
 }
 
-/* The version is captured from GET_VERSION, never inferred from a partial dump. */
-static MfUltralightType emu_ultralight_type(const uint8_t version[8]) {
-    switch(version[6]) {
-    case 0x0f: return MfUltralightTypeNTAG213;
-    case 0x11: return MfUltralightTypeNTAG215;
-    default: return MfUltralightTypeNTAG216;
-    }
-}
-
 /* Build a fully-initialised MfUltralightData from the saved dump. mf_ultralight_alloc
  * uses malloc (not calloc), so zero everything but keep the freshly-allocated
  * iso14443_3a_data pointer it set up. */
@@ -120,7 +111,9 @@ static MfUltralightData* emu_build_ultralight(const flipper_emu_request_t* req) 
     }
     data->pages_read = (uint16_t)pages;
     data->pages_total = (uint16_t)pages;
-    data->type = emu_ultralight_type(req->version);
+    uint8_t type=0;
+    nfc_ul_model(req->ultralight_identified,req->ultralight_type,req->version,&type);
+    data->type = (MfUltralightType)type;
     memcpy(&data->version, req->version, 8);
     memcpy(data->signature.data, req->signature, sizeof req->signature);
     for(unsigned i = 0; i < 3; i++) {
@@ -154,10 +147,10 @@ static MfClassicData *emu_build_classic(const flipper_emu_request_t *req) {
 flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(req == NULL || req->stop == NULL || !nfc_a_uid_valid(req->uid_len))
         return FLIPPER_EMU_ERROR;
-    nfc_t2t_geometry_t geometry;
+    uint8_t type;
     if(req->mode == FLIPPER_EMU_MODE_ULTRALIGHT &&
-       (!req->dump || !nfc_t2t_geometry(req->version, &geometry) ||
-        req->dump_len != (size_t)geometry.pages * 4)) return FLIPPER_EMU_ERROR;
+       (!req->dump || !nfc_ul_model(req->ultralight_identified,req->ultralight_type,req->version,&type) ||
+        req->dump_len != nfc_ul_pages(type)*4u)) return FLIPPER_EMU_ERROR;
     const bool classic = req->mode == FLIPPER_EMU_MODE_CLASSIC;
     if (classic && (!flipper_nfc_signal_supported() || !req->dump ||
         req->dump_len != (size_t)req->blocks * 16 ||

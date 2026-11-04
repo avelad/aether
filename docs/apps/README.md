@@ -692,13 +692,20 @@ ported stack.
 - **Save** to the card (`.nfc`, native Flipper version 4) with an optional custom name; rename and delete
   cards from the library, and act from a read or a saved card:
 - **Write** verified data back: Classic Mini/1K/4K blocks marked as read (never trailers
-  or block 0), identified NTAG213/215/216 user pages, and matching NFC-V tags
+  or block 0), identified Ultralight/NTAG user pages (including I2C variants), and matching NFC-V tags
   with four-byte blocks. Each write is read back; partial results are explicit.
-- **Emulate** an NFC-A UID, or memory from a complete identified NTAG213/215/216
-  dump. Classic Mini/1K/4K memory emulation on V1/V2 requires all blocks and
+- **Emulate** an NFC-A UID, or memory from a complete identified Ultralight/NTAG
+  dump, including known secret pages. Classic Mini/1K/4K memory emulation on V1/V2 requires all blocks and
   both keys of each sector; incomplete dumps and AIR use UID emulation.
   Every emulation action uses the plain Emulate label. Reader writes affect
   the emulation session in RAM.
+- **Ultralight Read data** covers twelve native models, with optional PWD or 3DES
+  credentials and explicit partial results. Write asks for the target key separately.
+- **Read magic cards** shows Magic and the recognized generation on the card;
+  inconclusive checks leave the card unlabelled.
+- **Clone to magic card** detects Gen1A/1B, Gen2/CUID and Gen4 GTU, then requires a
+  separate Clone action. It copies UID, keys and complete memory with verification;
+  Gen4 excludes multi-sector I2C images.
 - **Recover keys** uses authenticated nested collection and on-device weak-nonce
   solving, then verifies candidate keys against the same card. It needs a working
   key; hard/static-encrypted captures can require an external calculation.
@@ -710,8 +717,7 @@ ported stack.
 **What it does not do**
 - Emulate Classic memory on AIR without a verified transparent TX route.
 - Restore ST25TB, run Darkside or solve hardnested captures on-device.
-- Authenticate protected DESFire content, read Type-4B applications or clone
-  "magic" cards.
+- Authenticate protected DESFire content or read Type-4B applications.
 
 **Needs** a mounted microSD (`needs_sd`) and the keyboard accessory on V1/V2
 (`needs_keyboard`, hidden without it).

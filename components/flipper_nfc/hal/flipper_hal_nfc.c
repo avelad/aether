@@ -1,5 +1,6 @@
 #include "furi_hal_nfc_i.h"
 #include "furi_hal_nfc_tech_i.h"
+#include "../flipper_nfc_antenna.h"
 
 #include <lib/drivers/st25r3916.h>
 
@@ -70,6 +71,14 @@ FuriHalNfcError furi_hal_nfc_is_hal_ready(void) {
     return error;
 }
 
+static uint8_t antenna_read(const void *ctx,uint8_t reg) {
+    uint8_t value=0;st25r3916_read_reg(ctx,reg,&value);return value;
+}
+static void antenna_write(const void *ctx,uint8_t reg,uint8_t value) {st25r3916_write_reg(ctx,reg,value);}
+static void antenna_reset(const void *ctx) {st25r3916_direct_cmd(ctx,ST25R3916_CMD_SET_DEFAULT);}
+_Static_assert(ST25R3916_REG_IO_CONF2==0x01 && ST25R3916_REG_ANT_TUNE_A==0x26 &&
+    ST25R3916_REG_ANT_TUNE_B==0x27 && ST25R3916_REG_IO_CONF2_aat_en==0x20,"antenna register map");
+
 FuriHalNfcError furi_hal_nfc_init(void) {
     furi_check(furi_hal_nfc.mutex == NULL);
 
@@ -87,9 +96,8 @@ FuriHalNfcError furi_hal_nfc_init(void) {
 
         const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
         // Set default state
-        st25r3916_direct_cmd(handle, ST25R3916_CMD_SET_DEFAULT);
-        // Increase IO driver strength of MISO and IRQ
-        st25r3916_write_reg(handle, ST25R3916_REG_IO_CONF2, ST25R3916_REG_IO_CONF2_io_drv_lvl);
+        flipper_nfc_antenna_reset(handle,antenna_read,antenna_write,antenna_reset,
+            ST25R3916_REG_IO_CONF2_io_drv_lvl);
         // Check chip ID
         uint8_t chip_id = 0;
         st25r3916_read_reg(handle, ST25R3916_REG_IC_IDENTITY, &chip_id);
@@ -222,9 +230,7 @@ FuriHalNfcError furi_hal_nfc_init(void) {
             ST25R3916_REG_EMD_SUP_CONF,
             ST25R3916_REG_EMD_SUP_CONF_rx_start_emv,
             ST25R3916_REG_EMD_SUP_CONF_rx_start_emv_on);
-        // Set antena tunning
-        st25r3916_change_reg_bits(handle, ST25R3916_REG_ANT_TUNE_A, 0xff, 0x82);
-        st25r3916_change_reg_bits(handle, ST25R3916_REG_ANT_TUNE_B, 0xff, 0x82);
+        // Keep the board antenna profile captured before reset.
         st25r3916_change_reg_bits(
             handle,
             ST25R3916_REG_OP_CONTROL,
@@ -330,8 +336,7 @@ static FuriHalNfcError furi_hal_nfc_poller_init_common(const FuriHalSpiBusHandle
         ST25R3916_REG_AUX_dis_corr,
         ST25R3916_REG_AUX_dis_corr_correlator);
 
-    st25r3916_change_reg_bits(handle, ST25R3916_REG_ANT_TUNE_A, 0xff, 0x82);
-    st25r3916_change_reg_bits(handle, ST25R3916_REG_ANT_TUNE_B, 0xFF, 0x82);
+    // Poller activation retains the board antenna voltages and AAT enable.
 
     st25r3916_write_reg(handle, ST25R3916_REG_OVERSHOOT_CONF1, 0x00);
     st25r3916_write_reg(handle, ST25R3916_REG_OVERSHOOT_CONF2, 0x00);

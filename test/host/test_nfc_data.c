@@ -92,6 +92,7 @@ int main(int argc, char **argv)
     assert(loaded == (argv[2][0] == '1'));
     if (loaded) {
         assert(tag.uid_len <= 10);
+        assert(!tag.magic_checked && tag.magic_kind==BOARD_NFC_MAGIC_NONE);
         if(strstr(argv[1],"partial-classic")) {
             assert(tag.blocks==64 && len==1024 && tag.valid_blocks[0]==11 &&
                    !tag.valid_blocks[1] && tag.key_a_mask==1 && !tag.key_b_mask);

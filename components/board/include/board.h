@@ -363,6 +363,11 @@ typedef enum {
     BOARD_NFC_T_TYPE4,       /* ISO14443-4A, including NFC Forum Type 4 */
 } board_nfc_type_t;
 
+typedef enum {
+    BOARD_NFC_MAGIC_NONE, BOARD_NFC_MAGIC_GEN1A, BOARD_NFC_MAGIC_GEN1B,
+    BOARD_NFC_MAGIC_GEN2, BOARD_NFC_MAGIC_POSSIBLE_GEN2, BOARD_NFC_MAGIC_GEN4,
+} board_nfc_magic_kind_t;
+
 typedef struct {
     board_nfc_kind_t kind;
     board_nfc_type_t type;
@@ -379,6 +384,7 @@ typedef struct {
     uint8_t protocol_data[16]; /* NFC-B app/protocol bytes; NFC-F PMm */
     uint8_t ats[32], ats_len;
     uint8_t signature[32], tearing[3], ultralight_type;
+    bool ultralight_identified;
     uint32_t counters[3], auth_attempts;
     uint8_t v_flags, dsfid, afi, ic_ref;
     uint8_t st25tb_type;
@@ -387,7 +393,33 @@ typedef struct {
     uint16_t applications, files, files_read;
     uint32_t content_bytes;
     bool protected_content;
+    /* Physical read observation, not part of a saved memory image. */
+    bool magic_checked;
+    board_nfc_magic_kind_t magic_kind;
 } board_nfc_tag_t;
+
+typedef struct {
+    board_nfc_magic_kind_t kind;
+    board_nfc_tag_t tag;
+    uint8_t config[32], revision[5];
+    uint8_t config_size;
+} board_nfc_magic_target_t;
+typedef enum {
+    BOARD_NFC_MAGIC_IDLE, BOARD_NFC_MAGIC_DETECTING, BOARD_NFC_MAGIC_READING_KEYS,
+    BOARD_NFC_MAGIC_READY, BOARD_NFC_MAGIC_WRITING, BOARD_NFC_MAGIC_DONE,
+    BOARD_NFC_MAGIC_PARTIAL, BOARD_NFC_MAGIC_ERROR, BOARD_NFC_MAGIC_UNSUPPORTED,
+} board_nfc_magic_state_t;
+typedef struct {
+    board_nfc_magic_state_t state;
+    uint16_t verified, total;
+    unsigned percent;
+    board_nfc_magic_target_t target;
+} board_nfc_magic_progress_t;
+/* Detection and preparation never write memory. Clone applies to the prepared
+ * target only; stop/back/home cancels both phases through board_nfc_stop(). */
+bool board_nfc_magic_detect_start(const uint8_t password[4],const uint8_t *keys,uint16_t nkeys);
+bool board_nfc_magic_clone_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t length);
+board_nfc_magic_progress_t board_nfc_magic_progress(void);
 
 /* Wake the field and start looking for a tag. False if there is no chip -- no
  * keyboard, or it would not init. Pair with board_nfc_stop(). */
@@ -407,6 +439,11 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 void board_nfc_stop(void);
 
 typedef enum {BOARD_NFC_DATA_IDLE,BOARD_NFC_DATA_READING,BOARD_NFC_DATA_DONE,BOARD_NFC_DATA_ERROR} board_nfc_data_state_t;
+bool board_nfc_ultralight_start(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size);
+board_nfc_data_state_t board_nfc_ultralight_status(unsigned *percent);
+bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);
+bool board_nfc_ultralight_write_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t size,
+                                     const uint8_t *key,size_t key_size);
 bool board_nfc_type4_start(void);
 board_nfc_data_state_t board_nfc_type4_status(unsigned *percent);
 bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);

@@ -28,6 +28,8 @@ set(FLIPPER_NFC_VENDORED_SRCS
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_i.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_sync.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_poller_i.c"
     # listeners (emulate): ISO14443-3A + MIFARE Ultralight/NTAG. The generic
     # NfcListener front-end (nfc_listener.c) is bypassed -- it needs nfc_device.c
     # (all-protocols model + flipper_format load/save) which we do not carry;
@@ -47,6 +49,12 @@ set(FLIPPER_NFC_VENDORED_SRCS
 
 idf_component_register(
     SRCS "flipper_nfc_file.c"
+         "flipper_nfc_antenna.c"
+         "flipper_nfc_ultralight.c"
+         "flipper_nfc_ultralight_i2c.c"
+         "flipper_nfc_magic.c"
+         "flipper_nfc_magic_data.c"
+         "flipper_nfc_magic_gen2.c"
          "flipper_nfc_type4.c"
          "flipper_nfc_type4_data.c"
          "flipper_nfc_isodep.c"
@@ -131,6 +139,8 @@ set_source_files_properties(
 # listener protocol state rely on that contract, including recycled heap memory.
 set_source_files_properties(
     ${FLIPPER_NFC_MODEL_SRCS}
+    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_poller_i.c"
     "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller_i.c"
     "${FLIPPER_NFC}/nfc/helpers/iso14443_4_layer.c"
@@ -145,3 +155,16 @@ set_source_files_properties("${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_
     PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h;-Dcrypto1_prng_successor=flipper_mfc_prng_successor"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
 set_source_files_properties("flipper_nested_solver.c" PROPERTIES COMPILE_OPTIONS "-O3")
+
+# Keep I2C reads and listener pages consistent with the canonical .nfc layout.
+# Narrow seams leave the vendored source untouched and preserve native auth.
+set_source_files_properties("${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_listener_i.c"
+    PROPERTIES COMPILE_DEFINITIONS "mf_ultralight_i2c_provide_page_by_requested=flipper_ultralight_upstream_i2c_page"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+set_source_files_properties("${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_listener.c"
+    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h;-include;${CMAKE_CURRENT_LIST_DIR}/flipper_nfc_ultralight_listener.h"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+
+set_source_files_properties("${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_poller_i.c"
+    PROPERTIES COMPILE_DEFINITIONS "mf_ultralight_poller_read_page_from_sector=flipper_ultralight_upstream_sector_read"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")

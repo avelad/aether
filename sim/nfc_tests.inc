@@ -7,6 +7,11 @@ static const char *nfc_word(const char *english) {
     return english;
 }
 static bool nfc_says(const char *english) {return says(nfc_word(english));}
+static bool nfc_has_magic_label(lv_obj_t *o) {
+    if(lv_obj_check_type(o,&lv_label_class) && !strncmp(lv_label_get_text(o),"Magic:",6))return true;
+    for(unsigned i=0;i<lv_obj_get_child_count(o);i++)if(nfc_has_magic_label(lv_obj_get_child(o,i)))return true;
+    return false;
+}
 static bool nfc_calculating(void) {
     char prefix[128];snprintf(prefix,sizeof prefix,"%s",nfc_word("Calculating a key… %d%%"));
     char *percent=strchr(prefix,'%');if(percent)*percent=0;return says(prefix);
@@ -30,6 +35,8 @@ static bool nfc_fully_visible(lv_obj_t *o) {
         full.y1==visible.y1 && full.y2==visible.y2;
 }
 static bool nfc_tap_visible(const char *text) {
+    /* A state timer can create the control before the next display refresh. */
+    lv_obj_update_layout(lv_screen_active());
     lv_obj_t *label=find_by_text(lv_screen_active(),nfc_word(text));
     lv_obj_t *button=label?lv_obj_get_parent(label):NULL;
     if(!nfc_fully_visible(button))return false;
@@ -99,6 +106,164 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_READ_MAGIC_UI")) {
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        const char *modes[]={"gen1a","gen1b","gen2","gen4","possible","none","unavailable"};
+        const char *names[]={"Gen1A","Gen1B","Gen2 / CUID","Gen4 GTU",NULL,NULL,NULL};
+        int languages=getenv("AETHER_NFC_READ_MAGIC_LANGUAGES")?OS_LANG_COUNT:1;
+        for(int lang=0;lang<languages;lang++)for(int wide=0;wide<2;wide++) {
+            os_i18n_set_lang((os_lang_t)lang);os_ui_set_rotation_mode(wide?90:0);
+            for(unsigned kind=languages>1?3:0;kind<(languages>1?5:7);kind++) {
+                setenv("AETHER_NFC_READ_MAGIC",modes[kind],1);
+                setenv("AETHER_NFC",kind==3 || kind==5?"04112233445566":"11223344",1);
+                if(kind==3 || kind==5)unsetenv("AETHER_NFC_CLASSIC");else setenv("AETHER_NFC_CLASSIC","1",1);
+                os_app_home();os_app_open("nfc");settle(100);
+                char label[64];snprintf(label,sizeof label,nfc_word("Magic: %s"),names[kind]?names[kind]:"");
+                if(names[kind])step("normal reading identifies the recognized magic generation",says(label));
+                else {
+                    step("unconfirmed and failed probes add no magic label",!nfc_has_magic_label(lv_screen_active()));
+                }
+                nfc_capture("read-magic",wide);
+                if(kind==0 || kind==3) {
+                    step("native read is available on a recognized card",nfc_tap_visible("Read data"));settle(30);
+                    if(kind==3)step("start a public read",nfc_tap_visible("Read data"));
+                    for(unsigned wait=0;wait<250 && !nfc_says("Read another");wait++)settle(10);
+                    step("native memory results keep the physical classification",says(label));
+                    nfc_capture("read-magic-result",wide);
+                }
+                os_app_home();settle(50);
+                step("leaving recognized-card reading releases NFC",os_chip_foreground(OS_CHIP_NFC)==NULL);
+            }
+        }
+        unsetenv("AETHER_NFC_READ_MAGIC");
+        printf("nfc read magic: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
+    if(getenv("AETHER_NFC_UL_UI")) {
+        setenv("AETHER_KEYBOARD","1",1);unsetenv("AETHER_NFC");unsetenv("AETHER_NFC_CLASSIC");
+        os_ui_set_keyboard_landscape(false);mkdir("/sdcard/nfc",0777);
+        const uint8_t versions[12][8]={{0},{0},{0},{0,4,3,1,1,0,0x0b,3},{0,4,3,2,1,0,0x0e,3},
+            {0,4,4,2,1,0,0x0f,3},{0,4,4,2,1,0,0x11,3},{0,4,4,2,1,0,0x13,3},
+            {0,4,4,5,2,1,0x13,3},{0,4,4,5,2,1,0x15,3},{0,4,4,5,2,2,0x13,3},{0,4,4,5,2,2,0x15,3}};
+        int languages=getenv("AETHER_NFC_UL_LANGUAGES")?OS_LANG_COUNT:1;
+        for(int lang=0;lang<languages;lang++)for(int wide=0;wide<2;wide++) {
+            os_i18n_set_lang((os_lang_t)lang);os_ui_set_rotation_mode(wide?90:0);
+            for(unsigned type=languages>1?2:0;type<(languages>1?3:12);type++) {
+                if(getenv("AETHER_NFC_UL_TYPE") && (unsigned)atoi(getenv("AETHER_NFC_UL_TYPE"))!=type)continue;
+                printf("Ultralight UI model %u, language %d, landscape %d\n",type,lang,wide);
+                board_nfc_tag_t source={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_ULTRALIGHT,.uid_len=7,
+                    .uid={4,0x11,0x22,0x33,0x44,0x55,0x66},.atqa=0x44,.block_size=4,
+                    .ultralight_identified=true,.ultralight_type=type,.blocks=nfc_ul_pages(type)};
+                memcpy(source.version,versions[type],8);uint8_t memory[1968]={0};
+                memcpy(memory,source.uid,3);memcpy(memory+4,source.uid+3,4);memory[3]=0xbf;memory[8]=0x44;
+                step("seed native Ultralight model",nfc_file_save("/sdcard/nfc/04112233445566.nfc",&source,memory,source.blocks*4u));
+                FILE *name=fopen("/sdcard/nfc/04112233445566.nfc.name","wb");if(name){fputs("Ultralight source",name);fclose(name);}
+                os_app_home();os_app_open("nfc");settle(50);
+                step("open Ultralight library",nfc_tap_visible("Saved"));settle(30);
+                step("select native Ultralight model",nfc_tap_visible("Ultralight source"));settle(30);
+                if(wide){step("open full Ultralight details",nfc_tap_visible("Open card"));settle(30);}
+                if(type==2)nfc_capture("ultralight-source",wide);
+                if(type<8) {
+                    step("saved single-sector source exposes magic cloning",nfc_tap_visible("Clone"));settle(30);
+                    step("saved Ultralight clone opens preparation",nfc_says("Prepare the target"));
+                    os_view_pop();settle(30);
+                } else step("multi-sector I2C has no magic clone action",!nfc_control_visible("Clone"));
+                step("read data opens optional credentials",nfc_tap_visible("Read data"));settle(30);
+                step("credential screen explains PWD and 3DES",nfc_says("Optional key"));
+                lv_obj_t *field=nfc_field(lv_screen_active());step("literal key accepts sixteen bytes",field && lv_textarea_get_max_length(field)==32);
+                if(field)lv_textarea_set_text(field,"zz");
+                step("submit invalid key",nfc_tap_visible("Read data"));settle(20);
+                step("invalid key never starts the reader",nfc_says("Enter 8 or 32 hex characters, or leave empty."));
+                if(field)lv_textarea_set_text(field,"");nfc_capture("ultralight-key",wide);
+                step("public read needs no key",nfc_tap_visible("Read data"));
+                step("native read claims the NFC reader",os_chip_foreground(OS_CHIP_NFC)!=NULL);
+                for(unsigned f=0;f<150 && !nfc_says("Read another");f++)settle(10);
+                step("read result retains the selected model",says(nfc_ul_name(type)));
+                step("native read releases its chip claim",os_chip_foreground(OS_CHIP_NFC)==NULL);
+                bool partial=type==2 || type==3 || type==4 || (type>=5 && type<=7) || type>=10;
+                step("secret pages are distinguished from public content",nfc_says(partial?"Partial read":"Complete read"));
+                nfc_capture("ultralight-result",wide);
+                step("read again offers credentials",nfc_tap_visible("Read data"));settle(30);field=nfc_field(lv_screen_active());
+                if(field)lv_textarea_set_text(field,type==2?"000102030405060708090a0b0c0d0e0f":(type==0 || type==1 || type==8 || type==9)?"":"01020304");
+                step("start authenticated or public model read",nfc_tap_visible("Read data"));
+                for(unsigned f=0;f<150 && !nfc_says("Read another");f++)settle(10);
+                step("full model offers complete memory",nfc_says("Complete read"));nfc_capture("ultralight-full",wide);
+                step("ordinary restore has separate target credentials",nfc_tap_visible("Write"));settle(30);
+                step("target key is not copied from the source",nfc_field(lv_screen_active()) && !strlen(lv_textarea_get_text(nfc_field(lv_screen_active()))));
+                step("cancel restores the source result",nfc_tap_visible("Cancel"));settle(30);
+                step("start a cancellable native read",nfc_tap_visible("Read data"));settle(30);
+                step("start read before Back",nfc_tap_visible("Read data"));os_view_pop();settle(150);
+                step("Back releases the native Ultralight worker",board_nfc_ultralight_status(NULL)==BOARD_NFC_DATA_IDLE);
+                os_app_home();settle(40);
+            }
+        }
+        printf("nfc Ultralight: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
+    if(getenv("AETHER_NFC_MAGIC_UI")) {
+        setenv("AETHER_KEYBOARD","1",1);unsetenv("AETHER_NFC");unsetenv("AETHER_NFC_CLASSIC");
+        os_ui_set_keyboard_landscape(false);mkdir("/sdcard/nfc",0777);
+        board_nfc_tag_t source={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_CLASSIC,.uid_len=4,
+            .uid={0x11,0x22,0x33,0x44},.atqa=4,.sak=8,.blocks=64,.block_size=16,
+            .key_a_mask=0xffff,.key_b_mask=0xffff,.valid_blocks={UINT64_MAX}};
+        uint8_t source_data[1024]={0};memcpy(source_data,source.uid,4);source_data[4]=0x44;source_data[5]=8;source_data[6]=4;
+        for(unsigned sector=0;sector<16;sector++) {
+            unsigned block=sector*4+3;memset(source_data+block*16,255,16);
+            source_data[block*16+7]=7;source_data[block*16+8]=0x80;source_data[block*16+9]=0x69;
+        }
+        step("seed a complete independently laid-out Classic source",nfc_file_save("/sdcard/nfc/11223344.nfc",&source,source_data,sizeof source_data));
+        FILE *name=fopen("/sdcard/nfc/11223344.nfc.name","wb");if(name){fputs("Magic source",name);fclose(name);}
+        const char *generations[]={"gen1a","gen1b","gen2","possible","gen4"};
+        int languages=getenv("AETHER_NFC_MAGIC_LANGUAGES")?OS_LANG_COUNT:1;
+        for(int lang=0;lang<languages;lang++)for(int wide=0;wide<2;wide++) {
+            os_i18n_set_lang((os_lang_t)lang);os_ui_set_rotation_mode(wide?90:0);
+            for(unsigned kind=languages>1?3:0;kind<(languages>1?4:5);kind++) {
+                os_app_home();os_app_open("nfc");settle(50);
+                step("open saved source library",nfc_tap_visible("Saved"));settle(30);
+                step("select a complete source",nfc_tap_visible("Magic source"));settle(30);
+                if(wide){step("open full source details",nfc_tap_visible("Open card"));settle(30);}
+                step("the separate magic clone action is visible",nfc_tap_visible("Clone to magic card"));settle(30);
+                step("magic preparation is visible",nfc_says("Prepare the target"));
+                lv_obj_t *field=nfc_field(lv_screen_active());step("Gen4 uses an exact hex-key field",field && lv_textarea_get_max_length(field)==8);
+                if(field)lv_textarea_set_text(field,"zz");
+                step("invalid hex is rejected before detection",nfc_tap_visible("Detect target"));settle(20);
+                step("bad password is explained",nfc_says("Enter exactly 8 hexadecimal characters."));
+                if(field)lv_textarea_set_text(field,"00000000");
+                nfc_capture("magic-prepare",wide);setenv("AETHER_NFC_MAGIC",generations[kind],1);
+                step("detect target responds to its label",nfc_tap_visible("Detect target"));
+                for(unsigned f=0;f<150 && !nfc_says("Target detected");f++)settle(10);
+                step("target identity requires a separate clone action",nfc_says("Target detected") && says("01:02:03:04"));
+                step("prepared target releases its chip claim",os_chip_foreground(OS_CHIP_NFC)==NULL);
+                if(kind==3)step("tentative Gen2 identity is explicit",nfc_says("Possible Gen2. This card does not prove that its UID is writable."));
+                nfc_capture("magic-ready",wide);
+                step("explicitly clone the prepared target",nfc_tap_visible("Clone"));
+                step("cloning claims the NFC reader",os_chip_foreground(OS_CHIP_NFC)!=NULL);
+                for(unsigned f=0;f<180 && !nfc_says("Verified copy");f++)settle(10);
+                step("completed clone releases its chip claim",os_chip_foreground(OS_CHIP_NFC)==NULL);
+                step("a fully verified copy has its own result",nfc_says("Verified copy"));nfc_capture("magic-done",wide);
+                board_nfc_tag_t check;uint8_t memory[1024];size_t length=0;
+                step("cloning preserves the selected source file",nfc_file_load("/sdcard/nfc/11223344.nfc",&check,memory,sizeof memory,&length) && length==1024 && !memcmp(memory,source_data,1024));
+                if(kind==4 || languages>1) {
+                    step("prepare another destination",nfc_tap_visible("Another target"));settle(30);
+                    step("restart target detection",nfc_tap_visible("Detect target"));
+                    for(unsigned f=0;f<150 && !nfc_says("Target detected");f++)settle(10);
+                    setenv("AETHER_NFC_MAGIC_PARTIAL","1",1);step("start partial-copy case",nfc_tap_visible("Clone"));
+                    for(unsigned f=0;f<180 && !nfc_says("Incomplete copy. The target may contain changes.");f++)settle(10);
+                    step("partial copying never reports success",nfc_says("Incomplete copy. The target may contain changes.") && !nfc_says("Verified copy"));
+                    unsetenv("AETHER_NFC_MAGIC_PARTIAL");nfc_capture("magic-partial",wide);
+                    step("leave a partial result",nfc_tap_visible("Another target"));settle(30);
+                    step("start a cancellable detection",nfc_tap_visible("Detect target"));
+                    step("Stop cancels queued or active detection",nfc_tap_visible("Stop"));settle(120);
+                    step("cancellation returns to preparation",nfc_says("Prepare the target"));
+                    step("restart after Stop",nfc_tap_visible("Detect target"));
+                    os_view_pop();settle(150);
+                    step("Back keeps the selected source and cancels hardware",!strcmp(os_app_current(),"nfc") && !nfc_says("Detecting the target"));
+                    step("open cloning after Back",nfc_tap_visible("Clone to magic card"));settle(30);
+                    step("restart before Home",nfc_tap_visible("Detect target"));os_app_home();settle(150);
+                    step("Home cancels magic and releases the reader",!strcmp(os_app_current(),"launcher") && board_nfc_magic_progress().state!=BOARD_NFC_MAGIC_WRITING);
+                }
+            }
+        }
+        printf("nfc magic: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_ADVANCED")) {
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         for(int lang=0;lang<((getenv("AETHER_NFC_ADVANCED_LANGUAGES") && *getenv("AETHER_NFC_ADVANCED_LANGUAGES"))?OS_LANG_COUNT:1);lang++) {
@@ -381,6 +546,13 @@ static int run_nfc_test(void)
         setenv("AETHER_NFC", "04A22B5C318000", 1);
         os_app_home(); os_app_open("nfc"); settle(100);
         step("NTAG fixture exposes a restore action", says("Write"));
+        board_nfc_tag_t public_tag;uint8_t public_bytes[180];size_t public_size=0;
+        public_size=board_nfc_read_dump(public_bytes,sizeof public_bytes);
+        memset(&public_tag,0,sizeof public_tag);public_tag.kind=BOARD_NFC_A;public_tag.type=BOARD_NFC_T_ULTRALIGHT;
+        public_tag.uid_len=7;public_tag.blocks=45;public_tag.block_size=4;
+        const uint8_t public_version[]={0,4,4,2,1,0,15,3};memcpy(public_tag.version,public_version,8);
+        step("discovery exposes user memory without claiming secret pages",public_size==172 &&
+            nfc_card_writable(&public_tag,public_size) && !nfc_card_memory_emulatable(&public_tag,public_size));
         nfc_capture("card",wide);
         step("save opens the optional name form",click_text(nfc_word("Save")));settle(30);
         lv_obj_t *field=nfc_field(lv_screen_active());step("name input exists",field!=NULL);
@@ -422,7 +594,8 @@ static int run_nfc_test(void)
         step("stopping releases the reader",os_chip_foreground(OS_CHIP_NFC)==NULL);
         step("return to reading",click_text("Read"));settle(100);
         setenv("AETHER_NFC_WRITE_PARTIAL", "1", 1);
-        step("restore opens", click_text("Write")); settle(200);
+        step("restore opens", click_text("Write")); settle(30);
+        step("restore starts with public target access",click_text("Write"));settle(200);
         step("partial restore is explicit and never says Written",
              says("Partially written") && !find_by_text(lv_screen_active(), "Written"));
         if (getenv("AETHER_NFC_SHOTS")) {
