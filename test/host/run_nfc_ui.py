@@ -18,6 +18,7 @@ parser.add_argument('--scroll-only', action='store_true')
 parser.add_argument('--magic-only', action='store_true')
 parser.add_argument('--magic-languages', action='store_true')
 parser.add_argument('--ultralight-only', action='store_true')
+parser.add_argument('--unlock-only', action='store_true')
 parser.add_argument('--ultralight-languages', action='store_true')
 parser.add_argument('--magic-read-only', action='store_true')
 parser.add_argument('--magic-read-languages', action='store_true')
@@ -52,7 +53,8 @@ for board in ('v1', 'v2', 'air'):
             env.pop('AETHER_KEYBOARD', None)
             for key in ['AETHER_NFC_CONTENT_UI','AETHER_NFC_CONTENT_LANGUAGES','AETHER_NFC_CONTENT_EXPECT','AETHER_NFC_TYPE4_B']:
                 env.pop(key,None)
-            for key in ['AETHER_NFC_UL_DICT_MISS','AETHER_NFC_UL_DICT_PARTIAL']:
+            for key in ['AETHER_NFC_UL_DICT_MISS','AETHER_NFC_UL_DICT_PARTIAL',
+                        'AETHER_NFC_UL_READER','AETHER_NFC_UL_EXPECT','AETHER_NFC_UL_UNLOCK_UI']:
                 env.pop(key,None)
             env.pop('AETHER_NFC_SHOTS', None)
             if args.shots:
@@ -65,6 +67,8 @@ for board in ('v1', 'v2', 'air'):
                 runs=[('vicinity',dict(env,AETHER_NFC_V_UI='1'))]
             elif args.felica_only:
                 runs=[('felica',dict(env,AETHER_NFC_F_UI='1'))]
+            elif args.unlock_only:
+                runs=[('unlock',dict(env,AETHER_NFC_UL_UNLOCK_UI='1'))]
             elif args.transit_only:
                 runs=[('transit',dict(env,AETHER_NFC_TRANSIT_UI='1'))]
             elif args.content_only or args.content_languages:

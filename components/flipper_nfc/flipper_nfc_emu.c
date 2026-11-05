@@ -17,6 +17,7 @@
  * like nfc_listener_start_callback(). */
 #include "flipper_nfc_emu.h"
 #include "flipper_nfc_felica.h"
+#include "flipper_nfc_ul_unlock.h"
 #include <nfc/helpers/felica_crc.h>
 #include <mbedtls/platform_util.h>
 #include "flipper_nfc_port.h"
@@ -39,6 +40,7 @@
 #include <nfc/protocols/nfc_listener_base.h> /* NfcListenerBase, NfcListenerRun */
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_listener_defs.h> /* nfc_listener_iso14443_3a */
+#include <nfc/protocols/iso14443_3a/iso14443_3a_listener_i.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight_listener_defs.h> /* mf_ultralight_listener */
 
@@ -94,6 +96,43 @@ static NfcCommand emu_start_callback(NfcEvent event, void* context) {
 static NfcCommand emu_tail_callback(NfcGenericEvent event, void* context) {
     (void)event;
     (void)context;
+    return NfcCommandContinue;
+}
+
+typedef struct {
+    const flipper_emu_request_t *request;
+    Iso14443_3aListener *listener;
+    BitBuffer *tx;
+    bool found;
+} PasswordCapture;
+
+static NfcCommand capture_password(NfcGenericEvent event,void *context)
+{
+    PasswordCapture *capture=context;
+    const flipper_emu_request_t *req=capture->request;
+    const Iso14443_3aListenerEvent *rx=event.event_data;
+    if(*req->stop || __atomic_load_n(&capture->found,__ATOMIC_ACQUIRE))return NfcCommandReset;
+    if(rx->type!=Iso14443_3aListenerEventTypeReceivedStandardFrame)return NfcCommandReset;
+    const BitBuffer *frame=rx->data->buffer;
+    if(bit_buffer_get_size(frame)%8)return NfcCommandReset;
+    /* The ISO14443-3A listener's 256-byte buffer also holds CRC-A. */
+    uint8_t reply[254];size_t size;
+    nfc_ul_capture_action_t action=flipper_ul_capture_command(req->tag,req->dump,req->dump_len,
+        bit_buffer_get_data(frame),bit_buffer_get_size_bytes(frame),reply,sizeof reply,&size);
+    if(action==NFC_UL_CAPTURE_REPLY) {
+        bit_buffer_copy_bytes(capture->tx,reply,size);
+        iso14443_3a_listener_send_standard_frame(capture->listener,capture->tx);
+    } else {
+        if(action==NFC_UL_CAPTURE_PASSWORD) {
+            memcpy(req->captured_pwd,reply,4);
+            mbedtls_platform_zeroize(reply,4);
+            __atomic_store_n(&capture->found,true,__ATOMIC_RELEASE);
+        }
+        /* The target has no verified PACK. Reply with a four-bit NAK. */
+        bit_buffer_set_size(capture->tx,4);
+        bit_buffer_set_byte(capture->tx,0,0);
+        iso14443_3a_listener_tx(capture->listener,capture->tx);
+    }
     return NfcCommandContinue;
 }
 
@@ -295,6 +334,9 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(req && req->mode==FLIPPER_EMU_MODE_ISO15693)return emu_v(req);
     if(req == NULL || req->stop == NULL || !nfc_a_uid_valid(req->uid_len))
         return FLIPPER_EMU_ERROR;
+    const bool capturing=req->captured_pwd!=NULL;
+    if(capturing && (req->mode!=FLIPPER_EMU_MODE_UID ||
+       !flipper_ul_capture_ready(req->tag,req->dump,req->dump_len)))return FLIPPER_EMU_ERROR;
     uint8_t type;
     if(req->mode == FLIPPER_EMU_MODE_ULTRALIGHT &&
        (!req->dump || !nfc_ul_model(req->ultralight_identified,req->ultralight_type,req->version,&type) ||
@@ -352,6 +394,8 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     void* ul_listener = NULL;
     void* mfc_listener = NULL;
     void* tail = iso_listener;
+    PasswordCapture capture={.request=req,.listener=iso_listener};
+    if(capturing)capture.tx=bit_buffer_alloc(254);
 
     if(ultralight) {
         /* Child listener runs off the base's per-frame callback. */
@@ -372,6 +416,8 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         mf_classic_listener.set_callback(tail, emu_tail_callback, NULL);
     } else if(ultralight) {
         mf_ultralight_listener.set_callback(tail, emu_tail_callback, NULL);
+    } else if(capturing) {
+        nfc_listener_iso14443_3a.set_callback(tail,capture_password,&capture);
     } else {
         nfc_listener_iso14443_3a.set_callback(tail, emu_tail_callback, NULL);
     }
@@ -386,18 +432,24 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     ESP_LOGI(
         TAG,
         "emulating %s, UID %u bytes, SAK %02X%s",
+        capturing ? "Ultralight/NTAG reader unlock" :
         classic ? "MIFARE Classic" : ultralight ? "MIFARE Ultralight/NTAG" : "NFC-A (UID only)",
         req->uid_len,
         req->sak,
-        classic || ultralight ? "" : " (anticollision only)");
+        classic || ultralight || capturing ? "" : " (anticollision only)");
 
     nfc_start(nfc, emu_start_callback, &dispatch);
 
-    while(!*req->stop) {
+    const TickType_t started=xTaskGetTickCount();
+    while(!*req->stop && (!capturing ||
+          (!__atomic_load_n(&capture.found,__ATOMIC_ACQUIRE) &&
+           xTaskGetTickCount()-started<pdMS_TO_TICKS(45000)))) {
         vTaskDelay(pdMS_TO_TICKS(EMU_POLL_MS));
     }
 
     nfc_stop(nfc);
+    const bool captured=__atomic_load_n(&capture.found,__ATOMIC_ACQUIRE);
+    if(capture.tx)bit_buffer_free(capture.tx);
 
     /* Free the chain child-first, then the base, mirroring the alloc order in
      * reverse; then release the data the listeners only borrowed. */
@@ -412,5 +464,5 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(classic) flipper_nfc_signal_deinit();
 
     if(req->active != NULL) *req->active = 0;
-    return FLIPPER_EMU_DONE;
+    return capturing && (!captured || *req->stop)?FLIPPER_EMU_ERROR:FLIPPER_EMU_DONE;
 }

@@ -76,6 +76,7 @@ idf_component_register(
          "flipper_nested_solver.c"
          "flipper_nfc_emu.c"
          "flipper_nfc_felica.c"
+         "flipper_nfc_ul_unlock.c"
          "hal/flipper_hal_nfc_felica.c"
          "${FLIPPER_NFC}/nfc/helpers/felica_crc.c"
          "flipper_nfc_v_signal.c"

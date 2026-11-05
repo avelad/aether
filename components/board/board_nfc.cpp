@@ -67,6 +67,7 @@ extern "C" {
 #include "flipper_nfc_signal.h"
 #include "flipper_nfc_type4.h"
 #include "flipper_nfc_ultralight.h"
+#include "flipper_nfc_ul_unlock.h"
 #include "flipper_nfc_emu.h"
 #include "flipper_nfc_magic.h"
 
@@ -877,6 +878,9 @@ EXT_RAM_BSS_ATTR static uint8_t s_emu_data[DUMP_MAX];
 static size_t   s_emu_len;
 static volatile uint8_t s_emu_active;    /* set by the Flipper worker thread */
 static volatile board_nfc_emu_state_t s_emu_state;
+static bool s_emu_capture;
+static uint8_t s_emu_password[4];
+static board_nfc_data_state_t s_emu_capture_state;
 
 static void emu_task(void *arg)
 {
@@ -906,9 +910,12 @@ static void emu_task(void *arg)
     req.auth_attempts = s_emu_tag.auth_attempts;
     req.active  = &s_emu_active;
     req.stop    = &s_stop;
+    uint8_t password[4]={};
+    const bool capture=s_emu_capture;
+    if(capture)req.captured_pwd=password;
 
-    if (flipper_emu_run(&req) != FLIPPER_EMU_DONE)
-        s_emu_state = BOARD_NFC_EMU_ERROR;
+    const bool ok=flipper_emu_run(&req)==FLIPPER_EMU_DONE;
+    if(!ok && !capture)s_emu_state=BOARD_NFC_EMU_ERROR;
 
     /* Restore RFAL: Deinit rebuilds its bus device, Init re-applies the chip
      * config and re-installs the IRQ-pin ISR (Flipper removed its own on the way
@@ -917,6 +924,12 @@ static void emu_task(void *arg)
     d.InitSt25r3916();
     NFC_SLEEP(d);
     s_emulating = false;
+    if(capture) {
+        const bool publish=ok && !s_stop;
+        if(publish)memcpy(s_emu_password,password,sizeof password);
+        __atomic_store_n(&s_emu_capture_state,publish?BOARD_NFC_DATA_DONE:BOARD_NFC_DATA_ERROR,__ATOMIC_RELEASE);
+    }
+    mbedtls_platform_zeroize(password,sizeof password);
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -925,8 +938,7 @@ extern "C" bool board_nfc_classic_emulation_available(void)
 { return flipper_nfc_signal_supported(); }
 extern "C" bool board_nfc_v_emulation_available(void){return flipper_nfc_signal_supported();}
 
-extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
-                                        const uint8_t *data, size_t len)
+static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,bool capture)
 {
     if (!nfc_chip_ready() || tag == NULL) return false;
     const bool nfcv=tag->kind==BOARD_NFC_V && data && flipper_nfc_v_emulatable(tag,len) && board_nfc_v_emulation_available();
@@ -950,12 +962,15 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
         nfc_classic_complete(tag->valid_blocks, tag->blocks, tag->key_a_mask, tag->key_b_mask) &&
         board_nfc_classic_emulation_available();
     s_emu_tag = *tag;
-    s_emu_mode = felica ? FLIPPER_EMU_MODE_FELICA : nfcv ? FLIPPER_EMU_MODE_ISO15693 : classic ? FLIPPER_EMU_MODE_CLASSIC : ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
-    s_emu_len = ul || classic || nfcv || felica ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
+    s_emu_mode = capture ? FLIPPER_EMU_MODE_UID : felica ? FLIPPER_EMU_MODE_FELICA : nfcv ? FLIPPER_EMU_MODE_ISO15693 : classic ? FLIPPER_EMU_MODE_CLASSIC : ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
+    s_emu_len = ul || classic || nfcv || felica || capture ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
     if (s_emu_len) memcpy(s_emu_data, data, s_emu_len);
 
     s_emu_active = 0;
     s_emu_state = BOARD_NFC_EMU_WAIT;
+    s_emu_capture=capture;
+    mbedtls_platform_zeroize(s_emu_password,sizeof s_emu_password);
+    __atomic_store_n(&s_emu_capture_state,capture?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_IDLE,__ATOMIC_RELEASE);
     s_stop = false;
     s_emulating = true;
 
@@ -969,9 +984,31 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
         s_task = NULL;
         s_emulating = false;
         s_emu_state = BOARD_NFC_EMU_ERROR;
+        if(capture)__atomic_store_n(&s_emu_capture_state,BOARD_NFC_DATA_ERROR,__ATOMIC_RELEASE);
         NFC_SLEEP(d);
         return false;
     }
+    return true;
+}
+
+extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len)
+{return emulate_start(tag,data,len,false);}
+
+extern "C" bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len)
+{return flipper_ul_capture_ready(tag,data,len) && emulate_start(tag,data,len,true);}
+
+extern "C" board_nfc_data_state_t board_nfc_ultralight_reader_status(void)
+{
+    const auto state=__atomic_load_n(&s_emu_capture_state,__ATOMIC_ACQUIRE);
+    return state==BOARD_NFC_DATA_DONE && s_task?BOARD_NFC_DATA_READING:state;
+}
+
+extern "C" bool board_nfc_ultralight_reader_result(uint8_t password[4])
+{
+    if(!password || board_nfc_ultralight_reader_status()!=BOARD_NFC_DATA_DONE)return false;
+    memcpy(password,s_emu_password,sizeof s_emu_password);
+    mbedtls_platform_zeroize(s_emu_password,sizeof s_emu_password);
+    __atomic_store_n(&s_emu_capture_state,BOARD_NFC_DATA_IDLE,__ATOMIC_RELEASE);
     return true;
 }
 
@@ -1041,11 +1078,16 @@ extern "C" size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 
 extern "C" void board_nfc_stop(void)
 {
-    if (s_task == NULL) return;
-    s_stop = true;
-    /* The task deactivates and sleeps the chip on its way out. Wait for it so a
-     * second start does not race a dying task. */
-    for (int i = 0; i < 100 && s_task != NULL; i++) vTaskDelay(pdMS_TO_TICKS(5));
+    if(s_task) {
+        s_stop=true;
+        /* The task deactivates and sleeps the chip on its way out. Wait for it so a
+         * second start does not race a dying task. */
+        for(int i=0;i<100 && s_task;i++)vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    if(!s_task) {
+        mbedtls_platform_zeroize(s_emu_password,sizeof s_emu_password);
+        __atomic_store_n(&s_emu_capture_state,BOARD_NFC_DATA_IDLE,__ATOMIC_RELEASE);
+    }
 }
 
 /* MIFARE Classic Mini/1K/4K use Flipper's async Standard dictionary poller.
@@ -1535,6 +1577,9 @@ extern "C" bool board_nfc_v_emulation_available(void){return false;}
 extern "C" bool board_nfc_ultralight_start(const board_nfc_tag_t *,const uint8_t *,size_t){return false;}
 extern "C" board_nfc_data_state_t board_nfc_ultralight_status(unsigned *p){if(p)*p=0;return BOARD_NFC_DATA_IDLE;}
 extern "C" bool board_nfc_ultralight_dictionary_start(const board_nfc_tag_t *t){(void)t;return false;}
+extern "C" bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *,const uint8_t *,size_t){return false;}
+extern "C" board_nfc_data_state_t board_nfc_ultralight_reader_status(void){return BOARD_NFC_DATA_IDLE;}
+extern "C" bool board_nfc_ultralight_reader_result(uint8_t[4]){return false;}
 extern "C" board_nfc_ultralight_progress_t board_nfc_ultralight_progress(void){return {};}
 extern "C" bool board_nfc_ultralight_result(board_nfc_tag_t *,uint8_t *,size_t,size_t *){return false;}
 extern "C" bool board_nfc_ultralight_write_start(const board_nfc_tag_t *,const uint8_t *,size_t,const uint8_t *,size_t){return false;}

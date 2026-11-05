@@ -468,6 +468,7 @@ keyboard gate (Phase 8).
 | Adaptive UI and named card library | 🟢 | 32-character names, rename/delete, continuous virtual landscape memory and portrait pagination, OS microSD gate and foreground NFC activity; simulator checks on V1/V2/AIR, both panels, orientations and six languages |
 | Ultralight / NTAG read | 🟢 | Twelve native models, 16–492 pages, I2C sector mapping, optional PWD/3DES; public and secret pages distinguished; native host vectors and simulator coverage; per-card RF checks owed |
 | Ultralight C key dictionary | 🟢 | Explicit read-only search using Flipper's verbatim 48-key asset, user keys first, same-UID reactivation, mutual 3DES verification, progress and cancellation; host/simulator coverage; physical cards owed |
+| Ultralight / NTAG password unlock | 🟢 | Explicit Amiibo (NTAG215) and Xiaomi filter (NTAG213) UID profiles. Read-only Type 2 target captures one CRC-valid PWD_AUTH from a reader and rereads the same UID and model. Physical tags and readers owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
 | MIFARE Classic write (data-block restore) | 🟢 | Mini/1K/4K; known keys and 256-block read-validity map; read-back verification and partial results have host coverage; hardware regression owed |
 | Ultralight / NTAG write | 🟢 | Model/version checks, destination credentials, user pages only, I2C sector selection and read-back; public captures usable when all user pages are present; hardware tags owed |
@@ -501,8 +502,6 @@ baseline. These gaps are distinct from the physical checks recorded above:
 | Read a specific type / hybrid cards | 🔴 | RFAL uses a fixed discovery mask; no user selection of a card's protocol/personality |
 | On-screen Classic and Ultralight C dictionary management | 🟡 | System dictionaries, user files and supplied-key reads work; browsing, adding and deleting dictionary entries in the app are absent |
 | Classic emulation changes and original-card synchronization | 🔴 | Reader writes affect session RAM; persistent modified copies, original/modified selection and explicit same-card update/write-back/revert workflows are absent; ordinary verified data-block restore is implemented |
-| Ultralight / NTAG Unlock with Reader | 🔴 | No workflow captures a reader's four-byte PWD and then authenticates the physical tag; Ultralight C uses mutual 3DES and remains a separate key/dictionary path |
-| UID-derived Ultralight / NTAG passwords | 🔴 | Public and supplied-PWD reads work; no profile-specific password generation for the toy and Xiaomi families described by Flipper |
 
 Classic Mini/1K/4K dictionaries, Ultralight/NTAG public and supplied-key reads,
 Ultralight C dictionary search, DESFire public files, NFC-A identity,

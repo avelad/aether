@@ -35,6 +35,7 @@
 
 #include "board.h"
 #include "flipper_nfc_felica.h"
+#include "flipper_nfc_ul_unlock.h"
 #include "board_sim.h"
 #include "nfc_file.h"
 #include "esp_system.h"   /* esp_restart, for board_restart */
@@ -1041,14 +1042,44 @@ bool board_nfc_felica_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,size_
 
 static unsigned s_ul_ticks;static bool s_ul_running;
 static bool s_ul_dictionary;
+static bool s_ul_auth_error,s_ul_reader;
+static unsigned s_ul_reader_ticks;
 static board_nfc_tag_t s_ul_source;static size_t s_ul_key_size;
 bool board_nfc_ultralight_start(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size) {
-    (void)key;if(!expected || s_nfc_operation || s_nfc_stopping_until>lv_tick_get())return false;
+    if(!expected || s_nfc_operation || s_nfc_stopping_until>lv_tick_get())return false;
+    const char *pwd=getenv("AETHER_NFC_UL_EXPECT");
+    s_ul_auth_error=false;
+    if(pwd && strlen(pwd)==8) {
+        s_ul_auth_error=key_size!=4 || !key;
+        for(unsigned i=0;!s_ul_auth_error && i<4;i++)
+            s_ul_auth_error=key[i]!=16*nfc_hexnib(pwd[i*2])+nfc_hexnib(pwd[i*2+1]);
+    }
     s_ul_source=*expected;s_ul_key_size=key_size;s_ul_ticks=0;s_ul_dictionary=false;s_ul_running=s_nfc_operation=true;return true;
 }
 bool board_nfc_ultralight_dictionary_start(const board_nfc_tag_t *expected){
     if(!board_nfc_ultralight_start(expected,NULL,0))return false;
     s_ul_dictionary=true;return true;
+}
+bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t size)
+{
+    if(s_nfc_operation || !flipper_ul_capture_ready(tag,dump,size))return false;
+    s_ul_reader_ticks=0;s_ul_reader=s_nfc_operation=true;
+    return true;
+}
+board_nfc_data_state_t board_nfc_ultralight_reader_status(void)
+{
+    if(!s_ul_reader)return BOARD_NFC_DATA_IDLE;
+    const char *reader=getenv("AETHER_NFC_UL_READER");
+    if(s_ul_reader_ticks++<3 || !reader)return BOARD_NFC_DATA_READING;
+    return !strcmp(reader,"error")?BOARD_NFC_DATA_ERROR:BOARD_NFC_DATA_DONE;
+}
+bool board_nfc_ultralight_reader_result(uint8_t password[4])
+{
+    if(board_nfc_ultralight_reader_status()!=BOARD_NFC_DATA_DONE)return false;
+    const uint8_t received[]={0x12,0x34,0x56,0x78};
+    memcpy(password,received,sizeof received);
+    s_ul_reader=s_nfc_operation=false;
+    return true;
 }
 board_nfc_ultralight_progress_t board_nfc_ultralight_progress(void){
     board_nfc_ultralight_progress_t p={0};
@@ -1063,7 +1094,7 @@ board_nfc_data_state_t board_nfc_ultralight_status(unsigned *percent) {
     if(!s_ul_running)return BOARD_NFC_DATA_IDLE;
     unsigned total=s_ul_dictionary?12:4;
     if(percent)*percent=s_ul_ticks<total?s_ul_ticks*100/total:100;
-    return s_ul_ticks++<total?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_DONE;
+    return s_ul_ticks++<total?BOARD_NFC_DATA_READING:s_ul_auth_error?BOARD_NFC_DATA_ERROR:BOARD_NFC_DATA_DONE;
 }
 bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,size_t *size) {
     if(!s_ul_running || !tag || !dump || !size)return false;
@@ -1116,6 +1147,7 @@ void board_nfc_stop(void) {
     s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;s_ul_running=false;s_v_running=false;
     memset(&s_v_keys,0,sizeof s_v_keys);
     s_felica_running=false;memset(s_felica_key,0,sizeof s_felica_key);
+    s_ul_reader=false;
 }
 
 /* Write: on the Mac there is no tag to write to. It reports "waiting" so the

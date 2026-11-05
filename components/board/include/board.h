@@ -471,6 +471,11 @@ typedef struct {
 } board_nfc_ultralight_progress_t;
 bool board_nfc_ultralight_start(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size);
 bool board_nfc_ultralight_dictionary_start(const board_nfc_tag_t *expected);
+/* Listen as the captured Type 2 identity. The first valid PWD_AUTH ends the
+ * listener. The password is consumed once, before starting a separate read. */
+bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t size);
+board_nfc_data_state_t board_nfc_ultralight_reader_status(void);
+bool board_nfc_ultralight_reader_result(uint8_t password[4]);
 board_nfc_ultralight_progress_t board_nfc_ultralight_progress(void);
 board_nfc_data_state_t board_nfc_ultralight_status(unsigned *percent);
 bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);

@@ -31,6 +31,7 @@ typedef struct {
     board_nfc_wr_state_t result;
     KeysDict *dictionaries[2];unsigned dictionary_index;
     bool dictionary,dictionary_reading;
+    bool password_attempted;
     uint8_t candidate[16];
     volatile board_nfc_ultralight_progress_t *progress;
 } Session;
@@ -165,6 +166,12 @@ static NfcCommand parent_callback(NfcGenericEvent event,void *context) {
             finish(s);return NfcCommandStop;
         }
         if(s->dictionary && p->data->type!=MfUltralightTypeMfulC){finish(s);return NfcCommandStop;}
+        uint8_t expected_model;
+        if(s->key_size==4 && s->expected &&
+           nfc_ul_model(s->expected->ultralight_identified,s->expected->ultralight_type,
+                        s->expected->version,&expected_model) && p->data->type!=expected_model) {
+            finish(s);return NfcCommandStop;
+        }
     }
     /* The upstream C AuthRequest union overlaps key_provided and tdes_key.
      * Authenticate explicitly to keep all sixteen supplied bytes intact. */
@@ -191,6 +198,8 @@ static NfcCommand parent_callback(NfcGenericEvent event,void *context) {
             }
         }
         else if(s->key_size) {
+            if(s->key_size==4 && s->password_attempted){finish(s);return NfcCommandStop;}
+            s->password_attempted=true;
             p->auth_context.auth_success=authenticate(s);
             if(!p->auth_context.auth_success){finish(s);return NfcCommandStop;}
         }

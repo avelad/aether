@@ -23,6 +23,7 @@ python3 test/host/run_nfc_transit.py
 python3 test/host/run_nfc_magic.py
 python3 test/host/run_nfc_magic_session.py
 python3 test/host/run_nfc_ultralight.py
+python3 test/host/run_nfc_ul_unlock.py
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I components/flipper_nfc test/host/test_nfc_antenna.c components/flipper_nfc/flipper_nfc_antenna.c -o /tmp/aether-nfc-antenna-test
 /tmp/aether-nfc-antenna-test
 python3 test/host/run_nfc_type4.py

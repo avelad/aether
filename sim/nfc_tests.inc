@@ -134,6 +134,63 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_UL_UNLOCK_UI")){
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        mkdir("/sdcard/nfc",0777);
+        const board_nfc_tag_t amiibo={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_ULTRALIGHT,
+            .uid_len=7,.uid={4,0x11,0x22,0x33,0x44,0x55,0x66},.atqa=0x44,
+            .blocks=135,.block_size=4,.ultralight_identified=true,.ultralight_type=6,
+            .version={0,4,4,2,1,0,0x11,3}};
+        const uint8_t prefix[16]={4,0x11,0x22,0xbf,0x33,0x44,0x55,0x66,0x44};
+        step("seed a partial NTAG215",nfc_file_save("/sdcard/nfc/Amiibo sample.nfc",&amiibo,prefix,sizeof prefix));
+        for(int wide=0;wide<2;wide++){
+            os_ui_set_rotation_mode(wide?90:0);
+            setenv("AETHER_NFC","04112233445566",1);unsetenv("AETHER_NFC_UL_EXPECT");
+            os_app_open("nfc");settle(140);
+            step("open NTAG213 read form",nfc_tap_visible("Read data"));settle(40);
+            step("NTAG213 offers unlock options",click_text(nfc_word("Unlock options")));settle(40);
+            step("Xiaomi is offered for NTAG213",nfc_control_visible("Xiaomi filter") && !nfc_control_visible("Amiibo"));
+            nfc_capture("ul-unlock-methods",wide);
+            step("start reader capture",nfc_tap_visible("Unlock with reader"));settle(250);
+            step("capture waits for the reader",nfc_says("Hold the device to the reader that uses this card."));
+            nfc_capture("ul-unlock-wait",wide);
+            os_view_pop();settle(100);
+            step("Back cancels capture and releases NFC",nfc_control_visible("Unlock with reader") &&
+                os_chip_foreground(OS_CHIP_NFC)==NULL);
+            setenv("AETHER_NFC_UL_READER","error",1);
+            step("try reader capture again",nfc_tap_visible("Unlock with reader"));settle(1000);
+            step("failed capture offers no read",nfc_says("No password received") && !nfc_control_visible("Read data"));
+            step("leave failed capture",nfc_tap_visible("Cancel"));settle(60);
+            setenv("AETHER_NFC_UL_READER","1",1);setenv("AETHER_NFC_UL_EXPECT","12345678",1);
+            step("start successful reader capture",nfc_tap_visible("Unlock with reader"));settle(1000);
+            step("capture asks for the original card",nfc_says("Password captured") &&
+                nfc_says("Hold the original card to the back.") && !says("12345678"));
+            nfc_capture("ul-unlock-captured",wide);
+            step("read the original with the captured password",nfc_tap_visible("Read data"));settle(1200);
+            step("captured password unlocks the full NTAG213",says("45 / 45") && nfc_says("Complete read"));
+            unsetenv("AETHER_NFC_UL_READER");
+            step("reopen unlock options",nfc_tap_visible("Read data"));settle(40);
+            step("open Xiaomi profile menu",click_text(nfc_word("Unlock options")));settle(40);
+            setenv("AETHER_NFC_UL_EXPECT","EC9805C8",1);
+            step("select Xiaomi profile",nfc_tap_visible("Xiaomi filter"));settle(1200);
+            step("UID-derived password unlocks the NTAG213",says("45 / 45") && nfc_says("Complete read"));
+            os_app_home();settle(50);
+
+            unsetenv("AETHER_NFC");os_app_open("nfc");settle(90);
+            step("open saved NTAG215",nfc_tap_visible("Saved"));settle(40);
+            step("select saved partial NTAG215",nfc_tap_visible("Amiibo sample"));settle(40);
+            if(wide){step("open full saved card",nfc_tap_visible("Open card"));settle(40);}
+            step("open saved card credentials",nfc_tap_visible("Read data"));settle(40);
+            step("open Amiibo profile menu",click_text(nfc_word("Unlock options")));settle(40);
+            step("Amiibo is offered for NTAG215",nfc_control_visible("Amiibo") && !nfc_control_visible("Xiaomi filter"));
+            setenv("AETHER_NFC_UL_EXPECT","8833CC77",1);
+            step("select Amiibo profile",nfc_tap_visible("Amiibo"));settle(1200);
+            step("UID-derived password unlocks the NTAG215",says("135 / 135") && nfc_says("Complete read"));
+            os_app_home();settle(50);
+        }
+        printf("nfc unlock: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_TRANSIT_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);

@@ -423,6 +423,19 @@ Hidden key/PWD/PACK pages remain unread unless authentication establishes them.
 A public capture is a contiguous known prefix; I2C Plus 2K needs its PWD to
 retain a complete multi-sector capture beyond the intervening secret pages.
 
+**Unlock options** is available on recognized four-byte PWD models. NTAG215
+offers Amiibo and NTAG213 offers Xiaomi filter, using Flipper's two UID-derived
+profiles. Selecting a profile makes one attempt against the same UID and model.
+
+**Unlock with reader** presents the captured NFC-A identity and serves known
+Type 2 pages, version and signature where available. It accepts the first
+CRC-valid five-byte PWD_AUTH and ends the listener. Unknown pages and writes
+receive a NAK. The captured password stays in RAM until the user starts Read
+data or leaves the flow. The separate read checks the same UID and model, tries
+the password once and keeps PWD/PACK only as part of a verified memory capture.
+The listener expires after 45 seconds and returns the chip to discovery on
+cancellation. On-air interoperability with physical readers remains to be checked.
+
 For an identified Ultralight C, Read data also offers Try dictionary. This
 explicit read-only action streams `/sdcard/nfc/mf_ultralight_c_dict_user.nfc`
 first, followed by Flipper's verbatim 48-key `mf_ultralight_c_dict.nfc` asset,

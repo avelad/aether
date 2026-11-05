@@ -202,6 +202,7 @@ set_source_files_properties(${ROOT}/components/flipper_subghz/flipper_subghz_fil
 include(${ROOT}/components/flipper_nfc/file_sources.cmake)
 target_sources(aether_sim PRIVATE ${ROOT}/components/flipper_nfc/flipper_nfc_file.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_felica.c
+    ${ROOT}/components/flipper_nfc/flipper_nfc_ul_unlock.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_magic_data.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_magic_gen2.c ${FLIPPER_NFC_MODEL_SRCS})
 target_include_directories(aether_sim PRIVATE
@@ -268,6 +269,7 @@ set(MBEDTLS_SRC
     ${MBEDTLS_DIR}/library/cipher_wrap.c
     ${MBEDTLS_DIR}/library/constant_time.c
     ${MBEDTLS_DIR}/library/sha256.c
+    ${MBEDTLS_DIR}/library/sha1.c
     ${MBEDTLS_DIR}/library/ecp.c
     ${MBEDTLS_DIR}/library/ecp_curves.c
     ${MBEDTLS_DIR}/library/bignum.c
