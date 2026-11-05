@@ -3835,12 +3835,18 @@ static lv_obj_t *action_tile(lv_obj_t *grid, const char *sym, const char *label,
 
 static void grid_fill(lv_obj_t *grid)
 {
-    /* With tracing in its own card, the remaining one to three actions fit
-     * on one row in both orientations. */
+    /* Portrait: the one to three actions share one row. Landscape: the column
+     * is too narrow for three labels, so at most two per row, each row
+     * centred: a lone action sits half-width in the middle of its row. */
     const uint32_t n = lv_obj_get_child_count(grid);
+    const bool wide = screen_wide();
+    if (wide) {
+        lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_column(grid, 12, LV_PART_MAIN);
+    }
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *c = lv_obj_get_child(grid, i);
-        lv_obj_set_width(c, LV_PCT(n == 3 ? 31 : n == 2 ? 48 : 100));
+        lv_obj_set_width(c, LV_PCT(wide ? 47 : n == 3 ? 31 : n == 2 ? 48 : 100));
     }
 }
 
