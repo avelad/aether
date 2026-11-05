@@ -14,8 +14,8 @@ PICC Free Directory List: true
 PICC Key Changeable: true
 PICC Flags: 00
 PICC Max Keys: 00
-Application Count: 1
-Application IDs: FF FF FF
+Application Count: 2
+Application IDs: FF FF FF 00 40 78
 Application ffffff Change Key ID: 00
 Application ffffff Config Changeable: true
 Application ffffff Free Create Delete: true
@@ -29,3 +29,10 @@ Application ffffff File 8 Communication Settings: 00
 Application ffffff File 8 Access Rights: EE EE
 Application ffffff File 8 Size: 64
 Application ffffff File 8: 00 00 00 00 00 00 00 02 4C B0 16 90 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Application 004078 Change Key ID: 00
+Application 004078 Config Changeable: true
+Application 004078 Free Create Delete: true
+Application 004078 Free Directory List: true
+Application 004078 Key Changeable: true
+Application 004078 Flags: 00
+Application 004078 Max Keys: 00

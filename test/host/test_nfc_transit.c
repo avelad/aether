@@ -109,7 +109,7 @@ static void more_classic(void)
 
 int main(int argc,char **argv)
 {
-    assert(argc==31);
+    assert(argc==32);
     board_nfc_tag_t tag;
     size_t size;
     nfc_transit_t result;
@@ -358,6 +358,9 @@ int main(int argc,char **argv)
         assert(result.profile==calypso[i-28] && result.count==(i==30?2:1));
         check_date(result.rows[result.count-1].date,2027,2,13);
     }
+    assert(nfc_file_load(argv[31],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_NONE);
     more_classic();
     puts("Transit: 29 profiles with independent vectors passed");
     return 0;

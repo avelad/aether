@@ -17,6 +17,7 @@ bool flipper_nfc_file_structured(const board_nfc_tag_t *tag);
 uint32_t flipper_nfc_tmobilitat_serial(const uint8_t *history,size_t size);
 bool flipper_nfc_tmoney_ats(const uint8_t *history,size_t size);
 bool flipper_nfc_file_tmoney_balance(const uint8_t *text,size_t size,uint32_t *balance);
+bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint8_t aid[3]);
 typedef struct {
     bool ndef,readable,iso7816,standard,backup;
     uint8_t iso_aid[16],iso_aid_length;

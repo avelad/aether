@@ -40,11 +40,16 @@ with tempfile.TemporaryDirectory(prefix='aether-transit-') as folder:
     wrong_madrid.write_text(madrid.replace('File 6 Size: 16', 'File 6 Size: 18'))
     incomplete_madrid = Path(folder) / 'missing-file.nfc'
     incomplete_madrid.write_text(madrid.replace(' 09 0A 0B\n', ' 09 0A\n').split('Application 000001 File 11 Type:')[0])
+    nol = (fixtures / 'transit-nol.nfc').read_text()
+    wrong_nol = Path(folder) / 'nol-without-network.nfc'
+    wrong_nol.write_text(nol.replace('Application Count: 2', 'Application Count: 1')
+                         .replace('FF FF FF 00 40 78', 'FF FF FF').split('Application 004078')[0])
     subprocess.run([str(binary), *(str(fixtures / f'transit-{name}.nfc')
                                    for name in names[:6]),
                     str(wrong_type), str(unread), str(partial), str(full),
                     *(str(fixtures / f'transit-{name}.nfc') for name in names[6:]),
                     str(wrong_madrid), str(incomplete_madrid),
                     *(str(fixtures / f'transit-{name}.nfc') for name in
-                      ('renfe','intertic','nol','tmoney','suica','octopus','navigo','opus','rav-kav'))],
+                      ('renfe','intertic','nol','tmoney','suica','octopus','navigo','opus','rav-kav')),
+                    str(wrong_nol)],
                    check=True)

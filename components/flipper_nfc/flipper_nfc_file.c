@@ -688,10 +688,21 @@ bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
 bool flipper_nfc_file_tmoney_balance(const uint8_t *text,size_t size,uint32_t *balance) {
     Native n;
     if(!balance || !native_open(text,size,&n))return false;
+    uint32_t count=0;
     bool ok=n.model==&nfc_device_iso14443_4a && flipper_format_rewind(n.ff) &&
-        flipper_format_read_uint32(n.ff,"Aether T-money balance",balance,1);
+        flipper_format_get_value_count(n.ff,"Aether T-money balance",&count) && count==1 &&
+        flipper_format_rewind(n.ff) && flipper_format_read_uint32(n.ff,"Aether T-money balance",balance,1);
     native_close(&n);
     return ok;
+}
+bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint8_t aid[3]) {
+    Native n;
+    if(!aid || !native_open(text,size,&n))return false;
+    MfDesfireApplicationId id;
+    memcpy(id.data,aid,3);
+    bool found=n.model==&nfc_device_mf_desfire && mf_desfire_get_application(n.data,&id)!=NULL;
+    native_close(&n);
+    return found;
 }
 bool flipper_nfc_file_content_each(const uint8_t *text,size_t size,
                                   flipper_nfc_content_cb callback,void *context){

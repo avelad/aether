@@ -739,6 +739,7 @@ typedef struct {
 typedef struct {
     nfc_transit_t *out;
     clipper_t clipper[2];
+    uint32_t nol_serial;
     uint16_t crtm_seen;
     bool crtm_mismatch;
 } desfire_transit_t;
@@ -837,10 +838,8 @@ static bool parse_desfire(const flipper_nfc_content_t *file,void *context)
     if(file->file==8 && file->length==64 && file->declared>=64 &&
        !memcmp(file->application,"\xff\xff\xff",3)) {
         uint32_t serial=bits(p,61,32,false);
-        if(!serial || serial==UINT32_MAX)return true;
-        snprintf(out->card_number,sizeof out->card_number,"%010" PRIu32,serial);
-        out->profile=TRANSIT_NOL;
-        return false;
+        if(serial!=UINT32_MAX)state->nol_serial=serial;
+        return true;
     }
     const uint8_t myki_aid[]={0x00,0x11,0xf2};
     if(file->file==15 && file->declared>=8 && file->length>=8 && !memcmp(file->application,myki_aid,3)) {
@@ -920,7 +919,10 @@ void nfc_transit_parse(const board_nfc_tag_t *tag,const uint8_t *dump,size_t siz
         if(flipper_nfc_file_content_each(dump,size,parse_desfire,&state)) {
             if(!state.crtm_mismatch && state.crtm_seen==(1u<<CRTM_FILES)-1)
                 out->profile=TRANSIT_CRTM;
-            else if(!parse_clipper(out,&state.clipper[0]))parse_clipper(out,&state.clipper[1]);
+            else if(state.nol_serial && flipper_nfc_file_has_application(dump,size,(uint8_t[]){0x00,0x40,0x78})) {
+                out->profile=TRANSIT_NOL;
+                snprintf(out->card_number,sizeof out->card_number,"%010" PRIu32,state.nol_serial);
+            } else if(!parse_clipper(out,&state.clipper[0]))parse_clipper(out,&state.clipper[1]);
         }
     } else if(tag->type==BOARD_NFC_T_CLASSIC && (tag->blocks==64 || tag->blocks==256) &&
               size==(size_t)tag->blocks*16) {
