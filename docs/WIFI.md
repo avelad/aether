@@ -123,6 +123,21 @@ network, one in H2E-only mode and a transition-mode network (which joins with
 WPA3) all take the same single password. The one thing this device cannot join
 is a **captive portal**, because it has no browser.
 
+**Roaming** between the access points of one network is the co-processor's
+alone. The image builds in 802.11k (radio measurements), 802.11v (BSS
+Transition Management), MBO and 802.11r (Fast BSS Transition), and
+`sta_connect()` enables all four for every join; on an AP that offers none of
+them nothing changes, and a network that advertises only FT key management
+joins at all only because of 11r. The station moves when the **access point
+steers it** (a BTM request): IDF's supplicant disconnects with reason 12 and
+joins the AP it was pointed at, using FT where the network offers it — no
+full handshake, and for Enterprise no EAP exchange per AP. `sta.c` keeps
+reporting `CONNECTED` through that gap, so the P4 neither tears the station
+down nor restarts DHCP for an address that stays valid; frames sent meanwhile
+are lost and TCP resends them. A roam that has not landed within 10 s is
+reported as the failure it then is. The station does **not** roam on its own
+when the signal weakens: that is IDF's experimental roaming app, not built in.
+
 The form has three shapes, chosen by `scan_auth_credentials()`:
 
 | Shape | Networks | What is asked |

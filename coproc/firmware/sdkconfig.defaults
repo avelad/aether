@@ -119,9 +119,18 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 # None of this is reachable from the station or the receivers. SoftAP is an
 # access point this will never be.
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
-CONFIG_ESP_WIFI_11KV_SUPPORT=n
-CONFIG_ESP_WIFI_MBO_SUPPORT=n
 CONFIG_ESP_WIFI_ENABLE_WIFI_TX_STATS=n
+
+# Roaming between the access points of one network (sta.c, sta_connect()):
+# 802.11k answers the AP's radio measurements, 802.11v lets it steer the
+# station to a better AP (BSS Transition Management), MBO advertises both the
+# way multi-AP and mesh systems look for, and 802.11r (Fast BSS Transition)
+# moves without a full handshake -- for an Enterprise network, without a full
+# EAP exchange per AP. A network that advertises only FT key management joins
+# only with 11r. MBO selects 11k/v, WNM and the scan cache itself.
+CONFIG_ESP_WIFI_11KV_SUPPORT=y
+CONFIG_ESP_WIFI_MBO_SUPPORT=y
+CONFIG_ESP_WIFI_11R_SUPPORT=y
 
 # WPA2/WPA3-Enterprise for the station (sta.c, eap_arm()): the EAP stack is
 # what joins a campus or office network. PEAP and TTLS only -- EAP-TLS needs a

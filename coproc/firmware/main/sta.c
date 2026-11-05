@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_wifi_types.h"
 #include "esp_event.h"
@@ -23,6 +24,16 @@ static uint8_t s_channel;
 static uint8_t s_ssid[32];
 static uint8_t s_ssid_len;
 static bool    s_scanning;
+
+/* A roam in progress: the supplicant has left one AP for another of the same
+ * network (802.11v) and the next association has not arrived yet. */
+static volatile bool       s_roaming;
+static esp_timer_handle_t  s_roam_timer;
+
+/* HOW LONG A ROAM MAY TAKE before it counts as a lost connection. A Fast BSS
+ * Transition takes tens of milliseconds; an Enterprise network without 11r
+ * repeats its whole EAP exchange at the new AP, which is seconds. */
+#define ROAM_TIMEOUT_US (10 * 1000 * 1000)
 
 
 /* ==========================================================================
@@ -131,6 +142,28 @@ static uint8_t translate(uint8_t reason)
     default:
         return RID_LINK_STA_ERR_OTHER;
     }
+}
+
+/* ==========================================================================
+ * Roaming.
+ * ========================================================================== */
+
+static void roam_end(void)
+{
+    s_roaming = false;
+    if (s_roam_timer) esp_timer_stop(s_roam_timer);
+}
+
+/* The roam did not land. Stop the supplicant trying and say what the P4 would
+ * have heard without the roam: the connection is gone. */
+static void on_roam_timeout(void *arg)
+{
+    (void)arg;
+    if (!s_roaming) return;
+    s_roaming = false;
+    ESP_LOGW(TAG, "roam within %.*s never landed", (int)s_ssid_len, (const char *)s_ssid);
+    esp_wifi_disconnect();
+    set_state(RID_LINK_STA_FAILED, RID_LINK_STA_ERR_OTHER);
 }
 
 /* ==========================================================================
@@ -261,6 +294,8 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 
     case WIFI_EVENT_STA_CONNECTED: {
         const wifi_event_sta_connected_t *e = data;
+        if (s_roaming) ESP_LOGI(TAG, "roamed to channel %u", (unsigned)e->channel);
+        roam_end();
         s_ssid_len = e->ssid_len > sizeof s_ssid ? (uint8_t)sizeof s_ssid : e->ssid_len;
         memcpy(s_ssid, e->ssid, s_ssid_len);
         esp_wifi_get_mac(WIFI_IF_STA, s_mac);
@@ -289,6 +324,23 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     case WIFI_EVENT_STA_DISCONNECTED: {
         const wifi_event_sta_disconnected_t *e = data;
         esp_wifi_internal_reg_rxcb(WIFI_IF_STA, NULL);
+        /* A ROAM IS NOT A FAILURE. When the access point asks the station to
+         * move (802.11v), the supplicant disconnects with reason 12 and joins
+         * the AP it was pointed at by itself. Reported as FAILED, the P4 would
+         * tear the station down mid-roam; reported as anything but CONNECTED,
+         * it would drop the interface and ask DHCP again for an address that
+         * is still valid -- same network, same L2. So the state stands, the
+         * frames in between are lost (TCP's problem), and the timer turns a
+         * roam that never lands into the failure it then is. */
+        if (e->reason == WIFI_REASON_BSS_TRANSITION_DISASSOC &&
+            s_state == RID_LINK_STA_CONNECTED && s_roam_timer != NULL) {
+            s_roaming = true;
+            esp_timer_stop(s_roam_timer);
+            esp_timer_start_once(s_roam_timer, ROAM_TIMEOUT_US);
+            ESP_LOGI(TAG, "roaming within %.*s", (int)s_ssid_len, (const char *)s_ssid);
+            break;
+        }
+        roam_end();
         /* NO AUTOMATIC RETRY ON THIS CHIP. The P4 decides whether to try again
          * -- it is the side that knows whether a person is watching a join
          * screen, whether the network was chosen or remembered, and whether
@@ -355,6 +407,15 @@ bool sta_start(void)
     rc = esp_wifi_set_ps(WIFI_PS_NONE);
     if (rc != ESP_OK) ESP_LOGW(TAG, "set_ps(NONE): %d", rc);
 
+    if (s_roam_timer == NULL) {
+        const esp_timer_create_args_t targs = {
+            .callback = on_roam_timeout,
+            .name     = "sta_roam",
+        };
+        rc = esp_timer_create(&targs, &s_roam_timer);
+        if (rc != ESP_OK) ESP_LOGW(TAG, "roam timer: %d", rc);
+    }
+
     esp_wifi_get_mac(WIFI_IF_STA, s_mac);
     s_running = true;
     s_state = RID_LINK_STA_DOWN;
@@ -369,6 +430,7 @@ void sta_stop(void)
 {
     if (!s_running) return;
     s_running = false;
+    roam_end();
     esp_wifi_internal_reg_rxcb(WIFI_IF_STA, NULL);
     esp_wifi_disconnect();
     esp_wifi_stop();
@@ -450,7 +512,20 @@ bool sta_connect(const uint8_t *ssid, size_t ssid_len,
      * what an AP in "H2E only" mode -- and every 6 GHz one -- accepts. The
      * zeroed config means UNSPECIFIED, so it is said here. */
     cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    /* ROAMING WITHIN THE NETWORK (sdkconfig.defaults): answer the AP's radio
+     * measurements (11k), follow its steering to a better AP (11v), say so in
+     * the way MBO access points look for, and move with a Fast BSS Transition
+     * where the network offers one (11r). Each is a no-op on an AP that does
+     * not offer it. NO BSSID IS PINNED, and none may be: BTM clears a pinned
+     * one, and a station that must roam cannot hold to one AP. The roam
+     * itself is the supplicant's; on_wifi() keeps it from reading as a lost
+     * connection. */
+    cfg.sta.rm_enabled  = 1;
+    cfg.sta.btm_enabled = 1;
+    cfg.sta.mbo_enabled = 1;
+    cfg.sta.ft_enabled  = 1;
 
+    roam_end();
     if (!eap_arm(ident, ident_len, user, user_len, pass, pass_len)) return false;
 
     esp_err_t rc = esp_wifi_set_config(WIFI_IF_STA, &cfg);
@@ -473,6 +548,7 @@ bool sta_connect(const uint8_t *ssid, size_t ssid_len,
 void sta_disconnect(void)
 {
     if (!s_running) return;
+    roam_end();
     esp_wifi_internal_reg_rxcb(WIFI_IF_STA, NULL);
     esp_wifi_disconnect();
     s_ssid_len = 0;
