@@ -255,22 +255,37 @@ static int transit_label(nfc_transit_field_t field)
         [TRANSIT_TRANSFER_END]=T_TRANSIT_TRANSFER,[TRANSIT_LAST_TRANSACTION]=T_TRANSIT_LAST,
         [TRANSIT_TOP_UP]=T_TRANSIT_TOP_UP,[TRANSIT_FARE]=T_TRANSIT_FARE,
         [TRANSIT_LAST_RIDE]=T_TRANSIT_LAST_RIDE,
+        [TRANSIT_SALE_DATE]=T_TRANSIT_SALE_DATE,
+        [TRANSIT_RIDE]=T_TRANSIT_RIDE,
     };
     return labels[field];
 }
 
 static void transit_money(const nfc_transit_row_t *entry,char *buf,size_t cap)
 {
-    const char *sign=entry->number<0 || (s_transit.profile==TRANSIT_BIP && entry->field==TRANSIT_FARE)?"-":
+    bool euros=s_transit.profile==TRANSIT_ZARAGOZA_BUS || s_transit.profile==TRANSIT_LAZO;
+    const char *sign=entry->number<0 ||
+                     ((s_transit.profile==TRANSIT_BIP || euros) && entry->field==TRANSIT_FARE)?"-":
                      entry->field==TRANSIT_TOP_UP?"+":"";
     uint32_t amount=entry->number<0?0u-(uint32_t)entry->number:(uint32_t)entry->number;
     if(s_transit.profile==TRANSIT_BIP) {
         snprintf(buf,cap,"%s%lu CLP",sign,(unsigned long)amount);
         return;
     }
-    const char *currency=s_transit.profile==TRANSIT_OPAL?"AUD":s_transit.profile==TRANSIT_CLIPPER?"USD":"RUB";
-    snprintf(buf,cap,"%s%lu%c%02lu %s",sign,(unsigned long)(amount/100),
-             os_i18n_lang()==OS_LANG_EN?'.':',',(unsigned long)(amount%100),currency);
+    const char *currency="RUB";
+    switch(s_transit.profile) {
+    case TRANSIT_OPAL:currency="AUD";break;
+    case TRANSIT_CLIPPER:currency="USD";break;
+    case TRANSIT_TIANJIN:currency="CNY";break;
+    case TRANSIT_ZARAGOZA_BUS:
+    case TRANSIT_LAZO:currency="EUR";break;
+    default:break;
+    }
+    /* Zaragoza stores thousandths of a euro. Keep the third digit when needed. */
+    unsigned scale=euros && amount%10?1000:100;
+    if(euros && scale==100)amount/=10;
+    snprintf(buf,cap,"%s%lu%c%0*lu %s",sign,(unsigned long)(amount/scale),
+             os_i18n_lang()==OS_LANG_EN?'.':',',scale==1000?3:2,(unsigned long)(amount%scale),currency);
 }
 
 static void transit_value(const nfc_transit_row_t *entry,char *buf,size_t cap)
@@ -285,8 +300,10 @@ static void transit_value(const nfc_transit_row_t *entry,char *buf,size_t cap)
     if(d.timed) {
         snprintf(buf+used,cap-used,"%s%04u-%02u-%02u %02u:%02u",used?"\n":"",
                  d.year,d.month,d.day,d.hour,d.minute);
-    } else if(d.year) {
+    } else if(d.year && d.day) {
         snprintf(buf,cap,"%04u-%02u-%02u",d.year,d.month,d.day);
+    } else if(d.year) {
+        snprintf(buf,cap,"%04u-%02u",d.year,d.month);
     } else if(!money) {
         snprintf(buf,cap,"%ld",(long)entry->number);
     }
@@ -320,7 +337,11 @@ static void render_transit(void)
         small(scroll,T(T_TRANSIT_NUMBER));
         text(scroll,s_transit.card_number);
     }
-    static const int titles[]={[TRANSIT_METRO]=T_TRANSIT_METRO,[TRANSIT_EDINY]=T_TRANSIT_EDINY,[TRANSIT_TAT]=T_TRANSIT_TAT};
+    static const int titles[]={
+        [TRANSIT_METRO]=T_TRANSIT_METRO,[TRANSIT_EDINY]=T_TRANSIT_EDINY,
+        [TRANSIT_TAT]=T_TRANSIT_TAT,[TRANSIT_GROUND]=T_TRANSIT_GROUND,
+        [TRANSIT_PASS_1]=T_TRANSIT_PASS_1,[TRANSIT_PASS_2]=T_TRANSIT_PASS_2,
+    };
     nfc_transit_section_t section=TRANSIT_MAIN;
     for(unsigned i=0;i<s_transit.count;i++) {
         const nfc_transit_row_t *entry=&s_transit.rows[i];

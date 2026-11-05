@@ -55,9 +55,16 @@ static const char* TAG = "flipper_mfc";
 
 /* Flipper's ~2000-key MIFARE Classic dictionary, embedded in flash by the
  * component's EMBED_TXTFILES. Plain text: one 12-hex key per line, '#' comments.
- * We reuse it verbatim rather than maintain our own key list. */
+ * The embedded asset is unchanged. */
 extern const uint8_t mfc_dict_start[] asm("_binary_mf_classic_dict_nfc_start");
 extern const uint8_t mfc_dict_end[] asm("_binary_mf_classic_dict_nfc_end");
+
+/* Published keys for the sectors holding the Zaragoza transit records.
+ * https://git.hloth.dev/hloth/zgz-transport */
+static const uint8_t zaragoza_keys[][2][MF_CLASSIC_KEY_SIZE] = {
+    [MfClassicType1k]={{0x04,0x00,0x0c,0x0f,0x09,0x03},{0x0b,0x02,0x07,0x0a,0x04,0x09}},
+    [MfClassicType4k]={{0x4e,0x30,0x3d,0x40,0x2f,0x20},{0x24,0x33,0x72,0x40,0x7c,0x2e}},
+};
 
 /* Parse the next 6-byte key from the embedded dictionary at `p`. Returns the
  * position after that key's line (for the next call), or NULL when exhausted;
@@ -122,6 +129,7 @@ typedef struct {
     const flipper_mfc_request_t* req;
     MfClassicData* data;
     uint16_t key_pos; /* next index into the caller's user keys, this sector */
+    unsigned profile_key_pos;
     const char* dict_cursor; /* position in the embedded Flipper dict, this sector */
     uint16_t dict_count; /* keys handed out from the embedded dict, this sector */
     FuriThreadId caller;
@@ -208,8 +216,7 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
     }
 
     case MfClassicPollerEventTypeRequestKey:
-        /* The caller's user keys (keys.txt) first -- fewer and likelier -- then
-         * stream Flipper's embedded dictionary. */
+        /* User keys first, then profile keys and the embedded dictionary. */
         if(ctx->key_pos < req->nkeys) {
             memcpy(
                 mfc->data->key_request_data.key.data,
@@ -217,6 +224,11 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
                 MF_CLASSIC_KEY_SIZE);
             mfc->data->key_request_data.key_provided = true;
             ctx->key_pos++;
+        } else if((ctx->data->type==MfClassicType1k || ctx->data->type==MfClassicType4k) &&
+                  ctx->profile_key_pos<2) {
+            memcpy(mfc->data->key_request_data.key.data,
+                   zaragoza_keys[ctx->data->type][ctx->profile_key_pos++],MF_CLASSIC_KEY_SIZE);
+            mfc->data->key_request_data.key_provided=true;
         } else {
             const char* next = mfc_dict_next(
                 ctx->dict_cursor,
@@ -227,16 +239,17 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
                 ctx->dict_count++;
                 mfc->data->key_request_data.key_provided = true;
             } else {
-                /* Both sources exhausted for this sector; poller moves on. */
+                /* All candidates for this sector have been tried. */
                 mfc->data->key_request_data.key_provided = false;
             }
         }
-        if(req->key_index) *req->key_index = (uint16_t)(ctx->key_pos + ctx->dict_count);
+        if(req->key_index) *req->key_index = (uint16_t)(ctx->key_pos + ctx->profile_key_pos + ctx->dict_count);
         break;
 
     case MfClassicPollerEventTypeNextSector:
-        /* New sector: restart both key sources from the top. */
+        /* Start the candidate lists again for the new sector. */
         ctx->key_pos = 0;
+        ctx->profile_key_pos = 0;
         ctx->dict_cursor = (const char*)mfc_dict_start;
         ctx->dict_count = 0;
         if(req->cur_sector) *req->cur_sector = mfc->data->next_sector_data.current_sector;

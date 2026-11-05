@@ -194,24 +194,29 @@ static int run_nfc_test(void)
     if(getenv("AETHER_NFC_TRANSIT_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);
-        const char *profiles[]={"bip","troika","opal","itso","clipper","podorozhnik"};
-        const char *names[]={"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik"};
-        const char *expected[]={"12345 CLP","43,21 RUB","-0,52 AUD","2032-02-29","-0,52 USD","643,21 RUB"};
+        const char *profiles[]={"bip","troika","opal","itso","clipper","podorozhnik","myki","tianjin",
+                                "moscow-social","zaragoza","lazo","zaragoza-personal"};
+        const char *names[]={"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik","myki","TRT Tianjin Metro",
+                             "Moscow Social Card","Tarjeta Bus Zaragoza","Tarjeta Lazo","Zaragoza personal"};
+        const char *expected[]={"12345 CLP","43,21 RUB","-0,52 AUD","2032-02-29","-0,52 USD","643,21 RUB",
+                                "308425246801359","6,20 CNY","2028-12","9,235 EUR","5,00 EUR","2026-04-30"};
         mkdir("/sdcard/nfc",0777);
         for(int wide=0;wide<2;wide++){
             os_ui_set_rotation_mode(wide?90:0);
             char fixture[512];
-            for(unsigned i=2;i<=4;i+=2){
+            const char *live_uid[]={"04112233445566","04112233445577","04112233445588"};
+            for(unsigned i=2;i<=6;i+=2){
                 snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
                 setenv("AETHER_NFC_TYPE4_FILE",fixture,1);
-                setenv("AETHER_NFC",i==2?"04112233445566":"04112233445577",1);
+                setenv("AETHER_NFC",live_uid[i/2-1],1);
                 os_app_open("nfc");settle(140);
                 step("start public DESFire read",nfc_tap_visible("Read public content"));settle(1100);
-                step("live capture shows its profile and balance",says(names[i]) && says(expected[i]));
+                step("live capture shows its profile",says(names[i]));
                 step("live capture opens transport data",nfc_tap_visible("Transport data"));settle(40);
                 if(i==2)step("Opal shows weekly journeys and the last transaction",
                     says("Viajes esta semana") && says("2024-02-29 08:12"));
-                nfc_capture(i==2?"transit-live":"clipper-live",wide);
+                step("live transport details match the card",says(expected[i]));
+                nfc_capture(i==2?"transit-live":i==4?"clipper-live":"myki-live",wide);
                 step("close transport details",nfc_tap_visible("Done"));settle(40);
                 step("save the live capture",nfc_save_as(names[i]));settle(60);
                 os_app_home();settle(50);
@@ -219,7 +224,7 @@ static int run_nfc_test(void)
             }
 
             for(unsigned i=0;i<sizeof profiles/sizeof profiles[0];i++){
-                if(i!=2 && i!=4){
+                if(i!=2 && i!=4 && i!=6){
                     char path[128];
                     snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
                     snprintf(path,sizeof path,"/sdcard/nfc/%s.nfc",names[i]);
@@ -236,8 +241,18 @@ static int run_nfc_test(void)
                     says("BART") && says("Muni") && says("2024-02-29 13:08") && says("-0,25 USD") && says("(UTC)"));
                 if(i==5)step("Podorozhnik shows the last ride, fare and top-up",
                     says("Último viaje") && says("2024-02-29 08:12") && says("67,00 RUB") && says("+1250,50 RUB"));
+                if(i==7)step("Tianjin shows the validated sale date",
+                    says("Fecha de compra") && says("2024-02-29 17:43"));
+                if(i==8)step("Moscow Social distinguishes metro and surface tickets",
+                    says("9643907712345678900") && says("Metro") && says("Transporte de superficie"));
+                if(i==9)step("Zaragoza keeps thousandths of a euro and shows recent charges",
+                    says("BE031234") && says("+5,00 EUR") && says("-0,55 EUR"));
+                if(i==10)step("Lazo shows the ride from the native card log",
+                    says("CT420137") && says("2026-08-24 22:44"));
+                if(i==11)step("Zaragoza personal shows both subscription periods",
+                    says("BP876543") && says("Abono 1") && says("Abono 2") && says("2026-02-15"));
                 nfc_capture(profiles[i],wide);
-                if(i==0)nfc_check_scrolls(lv_screen_active());
+                if(i==0 || i==11)nfc_check_scrolls(lv_screen_active());
                 os_view_pop();settle(40);
                 step("Back returns to the saved card",nfc_control_visible("Transport data"));
                 os_app_home();settle(40);

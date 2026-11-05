@@ -7,12 +7,14 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Record layouts follow Flipper's Bip!, Troika, Opal, ITSO, Clipper and Plantain
- * supported-card parsers. Decode wire bytes explicitly and use the capture's
- * validity maps before interpreting them. */
+/* Record layouts follow Flipper's supported-card parsers and the zgz-transport
+ * specification. Check the capture's validity maps before interpreting bytes. */
 const char *nfc_transit_name(nfc_transit_profile_t profile)
 {
-    static const char *const names[]={NULL,"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik"};
+    static const char *const names[]={
+        NULL,"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik","myki","TRT Tianjin Metro","Moscow Social Card",
+        "Tarjeta Bus Zaragoza","Tarjeta Lazo",
+    };
     return (unsigned)profile<sizeof names/sizeof names[0]?names[profile]:NULL;
 }
 
@@ -25,6 +27,19 @@ static uint32_t bits(const uint8_t *p, unsigned start, unsigned count, bool litt
         value |= ((p[bit/8]>>(little?in_byte:7-in_byte))&1u)<<(little?i:count-1-i);
     }
     return value;
+}
+
+static unsigned luhn_digit(const char *digits,size_t count)
+{
+    unsigned sum=0;
+    bool double_digit=true;
+    while(count) {
+        unsigned digit=digits[--count]-'0';
+        if(double_digit)digit*=2;
+        sum+=digit>9?digit-9:digit;
+        double_digit=!double_digit;
+    }
+    return (10-sum%10)%10;
 }
 
 static bool date_valid(nfc_transit_date_t d)
@@ -90,6 +105,19 @@ static uint32_t date_order(nfc_transit_date_t d)
            d.hour*3600u+d.minute*60u+d.second;
 }
 
+static void sort_history(nfc_transit_t *out,unsigned begin)
+{
+    for(unsigned i=begin+1;i<out->count;i++) {
+        nfc_transit_row_t entry=out->rows[i];
+        unsigned j=i;
+        while(j>begin && date_order(entry.date)>date_order(out->rows[j-1].date)) {
+            out->rows[j]=out->rows[j-1];
+            --j;
+        }
+        out->rows[j]=entry;
+    }
+}
+
 static void bip_history(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump,
                         unsigned first,nfc_transit_field_t field,unsigned amount_offset)
 {
@@ -100,15 +128,7 @@ static void bip_history(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint
         nfc_transit_date_t date=bip_date(block);
         if(date_valid(date))add(out,TRANSIT_MAIN,field,bits(block+amount_offset,2,14,true),date);
     }
-    for(unsigned i=begin+1;i<out->count;i++) {
-        nfc_transit_row_t entry=out->rows[i];
-        unsigned j=i;
-        while(j>begin && date_order(entry.date)>date_order(out->rows[j-1].date)) {
-            out->rows[j]=out->rows[j-1];
-            --j;
-        }
-        out->rows[j]=entry;
-    }
+    sort_history(out,begin);
 }
 
 static bool bip_balance(const uint8_t *block,int32_t *balance)
@@ -260,6 +280,148 @@ static bool parse_podorozhnik(nfc_transit_t *out,const board_nfc_tag_t *tag,cons
     return out->count>0;
 }
 
+static bool parse_moscow_social(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t key_a[]={0xa0,0xa1,0xa2,0xa3,0xa4,0xa5};
+    const uint8_t key_b[]={0x7d,0xe0,0x2a,0x7f,0x60,0x25};
+    const uint8_t *id=classic_block(tag,dump,60);
+    if(!id || !has_key(tag,dump,15,false,key_a) || !has_key(tag,dump,15,true,key_b))return false;
+
+    char number[20];
+    for(unsigned i=0;i<19;i++) {
+        unsigned digit=bits(id,8+4*i,4,false);
+        if(digit>9)return false;
+        number[i]='0'+digit;
+    }
+    number[19]=0;
+    if(memcmp(number,"964390",6) || luhn_digit(number,18)!=(unsigned)(number[18]-'0'))return false;
+    memcpy(out->card_number,number,sizeof number);
+    out->profile=TRANSIT_MOSCOW_SOCIAL;
+    unsigned year_hi=id[11]>>4,year_lo=id[11]&15;
+    unsigned month_hi=id[12]>>4,month_lo=id[12]&15;
+    unsigned month=10*month_hi+month_lo;
+    if(year_hi<=9 && year_lo<=9 && month_lo<=9 && month>=1 && month<=12)
+        add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,
+            (nfc_transit_date_t){.year=2000+10*year_hi+year_lo,.month=month});
+
+    const uint8_t *metro=classic_block(tag,dump,4);
+    if(metro && classic_block(tag,dump,5))troika_ticket(out,TRANSIT_METRO,metro);
+    const uint8_t *ground=classic_block(tag,dump,16);
+    if(ground && classic_block(tag,dump,17))troika_ticket(out,TRANSIT_GROUND,ground);
+    return true;
+}
+
+static void parse_tianjin(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump,size_t size)
+{
+    /* The active sale record repeats the low 20 bits of the packed timestamp
+     * on page 9. An unconfirmed or unread record cannot identify a ticket. */
+    if(tag->block_size!=4 || size%4 || size/4>tag->blocks || size/4<13)return;
+    uint32_t sale=bits(dump+9*4,0,27,false);
+    nfc_transit_date_t date={
+        .year=2000+(sale>>20),.month=(sale>>16)&15,.day=(sale>>11)&31,
+        .hour=(sale>>6)&31,.minute=sale&63,.timed=true,
+    };
+    if(!date_valid(date) || !(sale&0xfffff))return;
+    for(unsigned marker=12;marker<=14 && marker<size/4;marker+=2) {
+        if(dump[marker*4]!=2 || bits(dump+(marker-1)*4,3,20,false)!=(sale&0xfffff))continue;
+        out->profile=TRANSIT_TIANJIN;
+        add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,bits(dump+8*4+2,0,16,false));
+        add(out,TRANSIT_MAIN,TRANSIT_SALE_DATE,0,date);
+        return;
+    }
+}
+
+/* https://git.hloth.dev/hloth/zgz-transport — card type, balance,
+ * transaction log and subscription records shared by Avanza and Lazo. */
+static bool zaragoza_checksum(const uint8_t *block)
+{
+    if(!block)return false;
+    uint8_t parity=0;
+    for(unsigned i=0;i<16;i++)parity^=block[i];
+    return parity==0;
+}
+
+static bool zaragoza_balance(const uint8_t *p,int32_t *balance)
+{
+    if(!p || memcmp(p+12,"\x02\xfd\x02\xfd",4))return false;
+    uint32_t units=bits(p,0,32,true);
+    if((units^bits(p+4,0,32,true))!=UINT32_MAX || units!=bits(p+8,0,32,true))return false;
+    *balance=units<=INT32_MAX?(int32_t)units:(int32_t)((int64_t)units-INT64_C(4294967296));
+    return true;
+}
+
+static nfc_transit_date_t zaragoza_date(const uint8_t *p)
+{
+    return (nfc_transit_date_t){.year=2000+bits(p,0,7,false),.month=bits(p,7,4,false),.day=p[1]&31};
+}
+
+static void zaragoza_pass(nfc_transit_t *out,nfc_transit_section_t section,const uint8_t *meta,const uint8_t *pass)
+{
+    if(!zaragoza_checksum(meta) || !meta[0] || !bits(meta+8,0,16,false) || !zaragoza_checksum(pass))return;
+    nfc_transit_date_t from=zaragoza_date(pass),to=zaragoza_date(pass+2);
+    if(!date_valid(from) || !date_valid(to) || memcmp(pass,pass+2,2)>0)return;
+    add(out,section,TRANSIT_VALID_FROM,0,from);
+    add(out,section,TRANSIT_VALID_TO,0,to);
+}
+
+static void zaragoza_history(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump,
+                             bool personal,uint8_t product)
+{
+    static const unsigned archive[]={28,29,30,32,33};
+    const uint8_t *latest=classic_block(tag,dump,5);
+    unsigned begin=out->count;
+    for(unsigned i=0;i<=sizeof archive/sizeof archive[0];i++) {
+        const uint8_t *p=i?classic_block(tag,dump,archive[i-1]):latest;
+        if(!p || (i && (p[15]!=i-1 || (latest && !memcmp(p,latest,16)))))continue;
+        if((personal && (p[1]!=1 && p[1]!=2)) || (!personal && (p[0]!=product || p[1])))continue;
+        unsigned kind=p[8],amount=bits(p+2,0,16,false);
+        if(kind!=1 && kind!=2 && (kind!=8 || personal))continue;
+        if(personal && amount)continue;
+        if(!i && p[15]>=5 && !(kind==8 && p[15]==0x21))continue;
+        nfc_transit_date_t date=zaragoza_date(p+10);
+        date.hour=p[12];date.minute=p[13];date.second=p[14];date.timed=true;
+        if(date_valid(date))
+            add(out,TRANSIT_MAIN,kind==8?TRANSIT_TOP_UP:amount?TRANSIT_FARE:TRANSIT_RIDE,amount,date);
+    }
+    sort_history(out,begin);
+}
+
+static bool parse_zaragoza(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t *type=classic_block(tag,dump,1);
+    if(!zaragoza_checksum(type) || memcmp(type+3,(uint8_t[12]){0},12))return false;
+    unsigned code=bits(type,0,24,false);
+    bool lazo=tag->blocks==256 && (code==0x0d371f || code==0x0d375f);
+    bool personal=tag->blocks==64 && (code==0x0a9775 || code==0x0a98da);
+    if(!lazo && !personal && (tag->blocks!=64 || code!=0x02699f))return false;
+
+    const uint8_t *id=classic_block(tag,dump,2);
+    const char *prefix=lazo?"CT":personal?"BP":"BE";
+    if(zaragoza_checksum(id) && !memcmp(id,prefix,2) && !memcmp(id+5,(uint8_t[10]){0},10)) {
+        char serial[7];
+        for(unsigned i=0;i<6;i++) {
+            unsigned digit=bits(id+2,4*i,4,false);
+            serial[i]=digit<=9?'0'+digit:0;
+        }
+        serial[6]=0;
+        if(strlen(serial)==6)snprintf(out->card_number,sizeof out->card_number,"%s%s",prefix,serial);
+    }
+    if(!personal) {
+        int32_t primary=0,backup=0;
+        bool first=zaragoza_balance(classic_block(tag,dump,8),&primary);
+        bool second=zaragoza_balance(classic_block(tag,dump,9),&backup);
+        if((first || second) && (!first || !second || primary==backup))
+            add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,first?primary:backup);
+    }
+    zaragoza_history(out,tag,dump,personal,type[0]);
+    if(personal) {
+        zaragoza_pass(out,TRANSIT_PASS_1,classic_block(tag,dump,12),classic_block(tag,dump,13));
+        zaragoza_pass(out,TRANSIT_PASS_2,classic_block(tag,dump,16),classic_block(tag,dump,17));
+    }
+    out->profile=lazo?TRANSIT_LAZO:TRANSIT_ZARAGOZA_BUS;
+    return true;
+}
+
 enum { CLIPPER_RIDES=16, CLIPPER_RECORD_SIZE=32 };
 typedef struct {
     uint32_t timestamp;
@@ -361,6 +523,16 @@ static bool parse_desfire(const flipper_nfc_content_t *file,void *context)
     }
     const uint8_t *p=file->data;
     if(!file->standard || !file->readable || file->offset)return true;
+    const uint8_t myki_aid[]={0x00,0x11,0xf2};
+    if(file->file==15 && file->declared>=8 && file->length>=8 && !memcmp(file->application,myki_aid,3)) {
+        uint32_t prefix=bits(p,0,32,true),serial=bits(p+4,0,32,true);
+        if(prefix!=308425 || serial<10000000 || serial>=100000000)return true;
+        snprintf(out->card_number,sizeof out->card_number,"308425%08" PRIu32,serial);
+        out->card_number[14]='0'+luhn_digit(out->card_number,14);
+        out->card_number[15]=0;
+        out->profile=TRANSIT_MYKI;
+        return false;
+    }
     if(file->file==7 && file->declared==16 && file->length==16 && !memcmp(file->application,opal_aid,3)) {
         unsigned minutes=bits(p,89,11,true);
         if(bits(p,32,4,true)>9 || minutes>=1440 || !bits(p,0,32,true))return true;
@@ -405,7 +577,11 @@ void nfc_transit_parse(const board_nfc_tag_t *tag,const uint8_t *dump,size_t siz
     } else if(tag->type==BOARD_NFC_T_CLASSIC && (tag->blocks==64 || tag->blocks==256) &&
               size==(size_t)tag->blocks*16) {
         if(parse_bip(out,tag,dump))out->profile=TRANSIT_BIP;
+        else if(parse_moscow_social(out,tag,dump))return;
+        else if(parse_zaragoza(out,tag,dump))return;
         else if(parse_podorozhnik(out,tag,dump))out->profile=TRANSIT_PODOROZHNIK;
         else parse_troika(out,tag,dump);
+    } else if(tag->type==BOARD_NFC_T_ULTRALIGHT) {
+        parse_tianjin(out,tag,dump,size);
     }
 }

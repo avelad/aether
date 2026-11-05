@@ -14,7 +14,7 @@ static void check_date(nfc_transit_date_t d,unsigned year,unsigned month,unsigne
 
 int main(int argc,char **argv)
 {
-    assert(argc==11);
+    assert(argc==17);
     board_nfc_tag_t tag;
     size_t size;
     nfc_transit_t result;
@@ -118,6 +118,74 @@ int main(int argc,char **argv)
     nfc_transit_parse(&tag,dump,4096,&result);
     assert(result.profile==TRANSIT_NONE && !result.count);
 
-    puts("Transit: Bip!, Troika, Opal, ITSO, Clipper and Podorozhnik native vectors passed");
+    assert(nfc_file_load(argv[11],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_MYKI && !result.count && !strcmp(result.card_number,"308425246801359"));
+
+    assert(nfc_file_load(argv[12],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_TIANJIN && result.count==2 && result.rows[0].number==620);
+    assert(result.rows[1].field==TRANSIT_SALE_DATE && result.rows[1].date.hour==17 && result.rows[1].date.minute==43);
+    check_date(result.rows[1].date,2024,2,29);
+    nfc_transit_parse(&tag,dump,14*4,&result);
+    assert(result.profile==TRANSIT_NONE);
+    memcpy(dump+11*4,dump+13*4,8);
+    nfc_transit_parse(&tag,dump,13*4,&result);
+    assert(result.profile==TRANSIT_TIANJIN);
+    dump[11*4+1]^=1;
+    nfc_transit_parse(&tag,dump,13*4,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    assert(nfc_file_load(argv[13],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_MOSCOW_SOCIAL && !strcmp(result.card_number,"9643907712345678900"));
+    assert(result.count==7 && result.rows[0].field==TRANSIT_EXPIRY);
+    check_date(result.rows[0].date,2028,12,0);
+    assert(result.rows[1].section==TRANSIT_METRO && result.rows[1].number==4321);
+    assert(result.rows[3].section==TRANSIT_GROUND && result.rows[3].number==7);
+    tag.valid_blocks[0]&=~(UINT64_C(1)<<17);
+    tag.blocks=256;
+    nfc_transit_parse(&tag,dump,4096,&result);
+    assert(result.profile==TRANSIT_MOSCOW_SOCIAL && result.count==3);
+    dump[60*16+10]^=0x10;
+    nfc_transit_parse(&tag,dump,4096,&result);
+    assert(result.profile==TRANSIT_NONE && !result.card_number[0]);
+
+    assert(nfc_file_load(argv[14],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_ZARAGOZA_BUS && result.count==4 && !strcmp(result.card_number,"BE031234"));
+    assert(result.rows[0].field==TRANSIT_BALANCE && result.rows[0].number==9235);
+    assert(result.rows[1].field==TRANSIT_TOP_UP && result.rows[1].number==5000);
+    assert(result.rows[2].field==TRANSIT_FARE && result.rows[2].number==550 && result.rows[2].date.hour==16);
+    assert(result.rows[3].date.hour==15);
+    check_date(result.rows[1].date,2026,2,14);
+    dump[8*16]^=1;
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.rows[0].field==TRANSIT_BALANCE && result.rows[0].number==9235);
+    tag.valid_blocks[0]&=~(UINT64_C(1)<<9);
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.count==3 && result.rows[0].field==TRANSIT_TOP_UP);
+    dump[1*16+15]^=1;
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    assert(nfc_file_load(argv[15],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_LAZO && result.count==2 && !strcmp(result.card_number,"CT420137"));
+    assert(result.rows[0].field==TRANSIT_BALANCE && result.rows[0].number==5000);
+    assert(result.rows[1].field==TRANSIT_RIDE && result.rows[1].date.hour==22 && result.rows[1].date.minute==44);
+    check_date(result.rows[1].date,2026,8,24);
+
+    assert(nfc_file_load(argv[16],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_ZARAGOZA_BUS && result.count==5 && !strcmp(result.card_number,"BP876543"));
+    assert(result.rows[0].field==TRANSIT_RIDE);
+    assert(result.rows[1].section==TRANSIT_PASS_1 && result.rows[1].field==TRANSIT_VALID_FROM);
+    check_date(result.rows[1].date,2026,2,15);
+    check_date(result.rows[2].date,2026,3,16);
+    assert(result.rows[3].section==TRANSIT_PASS_2);
+    check_date(result.rows[4].date,2026,4,30);
+
+    puts("Transit: eleven profiles with native vectors passed");
     return 0;
 }

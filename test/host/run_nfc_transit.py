@@ -32,6 +32,9 @@ with tempfile.TemporaryDirectory(prefix='aether-transit-') as folder:
                        'Application 9011f2 File 6: ' + bytes(range(16)).hex(' ').upper()
                        for line in prefix.split('\n'))
     full.write_text(prefix + 'File 14: ' + ' '.join([record] * 16) + '\n')
+    names = ('bip', 'troika', 'opal', 'itso', 'clipper', 'podorozhnik', 'myki', 'tianjin',
+             'moscow-social', 'zaragoza', 'lazo', 'zaragoza-personal')
     subprocess.run([str(binary), *(str(fixtures / f'transit-{name}.nfc')
-                                   for name in ('bip', 'troika', 'opal', 'itso', 'clipper', 'podorozhnik')),
-                    str(wrong_type), str(unread), str(partial), str(full)], check=True)
+                                   for name in names[:6]),
+                    str(wrong_type), str(unread), str(partial), str(full),
+                    *(str(fixtures / f'transit-{name}.nfc') for name in names[6:])], check=True)

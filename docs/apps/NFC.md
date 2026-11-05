@@ -149,8 +149,20 @@ and up to 16 indexed fares with operators and boarding times in UTC.
 Podorozhnik (Classic 1K/4K) shows the RUB balance, total trips taken, most
 recent ride and fare, and most recent top-up.
 
+myki (DESFire) shows the card number reconstructed from the public metadata
+file. TRT Tianjin Metro (Ultralight) shows the stored amount in CNY and purchase
+time after verifying the redundant sale record. Moscow Social Card (Classic
+1K/4K) shows the checked card number, expiry month and decoded Metro and surface
+tickets. Zaragoza's Tarjeta Bus and Tarjeta Lazo (Classic 1K and 4K) show the
+printed card number and up to six recent transactions. Stored-value cards show
+the EUR balance and paid fares; personal Tarjeta Bus cards show the captured
+subscription periods. The Classic reader includes the published Zaragoza keys
+for the sectors holding these records. The layouts follow the
+[Zaragoza and Aragon transport card specification](https://git.hloth.dev/hloth/zgz-transport).
+
 Classic recognition checks the known sector keys and only interprets blocks
-marked as read. DESFire recognition checks the application ID, expected file
+marked as read. Zaragoza profiles verify the product code and block checksum.
+DESFire recognition checks the application ID, expected file
 types and available record bytes. The summary is computed from the captured
 bytes and reflects the data stored on the card at capture time.
 The layouts follow Flipper's
