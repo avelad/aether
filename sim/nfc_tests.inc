@@ -134,6 +134,52 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_TRANSIT_UI")){
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        const char *profiles[]={"bip","troika","opal","itso"};
+        const char *names[]={"Bip!","Troika","Opal","ITSO"};
+        const char *expected[]={"12345 CLP","43,21 RUB","-0,52 AUD","2032-02-29"};
+        mkdir("/sdcard/nfc",0777);
+        for(int wide=0;wide<2;wide++){
+            os_ui_set_rotation_mode(wide?90:0);
+            char fixture[512];
+            snprintf(fixture,sizeof fixture,"%s/transit-opal.nfc",getenv("AETHER_NFC_FIXTURES"));
+            setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC","04112233445566",1);
+            os_app_open("nfc");settle(140);
+            step("start public DESFire read",nfc_tap_visible("Read public content"));settle(1100);
+            step("live Opal capture shows its balance",says("Opal") && says("-0,52 AUD"));
+            step("live capture opens transport data",nfc_tap_visible("Transport data"));settle(40);
+            step("Opal shows weekly journeys and the last transaction",says("Viajes esta semana") && says("2024-02-29 08:12"));
+            nfc_capture("transit-live",wide);
+            step("close transport details",nfc_tap_visible("Done"));settle(40);
+            step("save the live capture",nfc_save_as("Opal"));settle(60);
+            os_app_home();settle(50);
+            unsetenv("AETHER_NFC_TYPE4_FILE");unsetenv("AETHER_NFC");
+
+            for(unsigned i=0;i<4;i++){
+                if(i!=2){
+                    char path[128];
+                    snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
+                    snprintf(path,sizeof path,"/sdcard/nfc/%s.nfc",names[i]);
+                    board_nfc_tag_t tag;uint8_t data[4096];size_t size;
+                    step("seed a native transport capture",nfc_file_load(fixture,&tag,data,sizeof data,&size) &&
+                        nfc_file_save(path,&tag,data,size));
+                }
+                os_app_open("nfc");settle(60);
+                step("open saved card library",nfc_tap_visible("Saved"));settle(40);
+                step("select transport card",click_text(names[i]));settle(40);
+                step("saved capture opens transport data",nfc_tap_visible("Transport data"));settle(60);
+                step("transport fields match the native capture",says(expected[i]));
+                nfc_capture(profiles[i],wide);
+                if(i==0)nfc_check_scrolls(lv_screen_active());
+                os_view_pop();settle(40);
+                step("Back returns to the saved card",nfc_control_visible("Transport data"));
+                os_app_home();settle(40);
+            }
+        }
+        printf("nfc transit: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_F_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);

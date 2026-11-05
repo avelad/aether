@@ -119,8 +119,8 @@ On top of the HAL, a trimmed `nfc_poller_defs` registers only the protocols the
 port drives: `iso14443_3a`, `iso14443_4a` and `mf_classic` for reading and writing, and the
 listeners of *Emulation* below.
 
-The NFC app presents protocol metadata and memory, without Flipper's
-`supported_cards` application plugins. NFC-F identifies FeliCa Lite-S from PMm
+The NFC app presents protocol metadata, memory and summaries for recognized
+transport cards. NFC-F identifies FeliCa Lite-S from PMm
 and reads its public blocks over RFAL. Read data accepts the card's 16-byte
 2K3DES key as 32 hexadecimal characters. The reader checks IDm and PMm, writes
 a fresh authentication challenge, verifies the card's MAC and authenticates to
@@ -134,6 +134,23 @@ Discovery uses one fixed technology mask. The NFC-V privacy workflow polls a
 single card before it can answer ordinary discovery. The official
 [reading guide](https://docs.flipper.net/zero/nfc/read) is the functional baseline;
 its coverage and the remaining integration work are tracked in ROADMAP §K.
+
+## Transport cards
+
+**Transport data** opens a summary for a recognized live capture or saved
+`.nfc`. Bip! (Classic 1K) shows balance in CLP, transfer-window end, and up to
+three top-ups and three fare charges. Troika (Classic 1K/4K) groups decoded
+Metro, Ediny and TAT tickets and shows their recorded balance, trip counts and
+validity fields when the ticket layout supplies them. Opal (DESFire) shows
+balance in AUD, weekly journeys and the last transaction time. ITSO (DESFire)
+shows the card number and expiry date.
+
+Classic recognition checks the known sector keys and only interprets blocks
+marked as read. DESFire recognition checks the application ID, standard file
+type and available record bytes. The summary is computed from the captured
+bytes and reflects the data stored on the card at capture time.
+The layouts follow Flipper's
+[supported-card parsers](https://github.com/flipperdevices/flipperzero-firmware/tree/dev/applications/main/nfc/plugins/supported_cards).
 
 ## MIFARE Classic
 

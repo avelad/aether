@@ -1,0 +1,31 @@
+Filetype: Flipper NFC device
+Version: 4
+Device type: Mifare DESFire
+UID: 04 11 22 33 44 55 66
+ATQA: 00 44
+SAK: 20
+T0: 08
+PICC Version: 04 01 01 01 00 18 05 04 01 01 01 00 18 05 04 11 22 33 44 55 66 01 02 03 04 05 01 24
+PICC Free Memory: 4660
+PICC Change Key ID: 00
+PICC Config Changeable: true
+PICC Free Create Delete: true
+PICC Free Directory List: true
+PICC Key Changeable: true
+PICC Flags: 00
+PICC Max Keys: 00
+Application Count: 1
+Application IDs: 31 45 53
+Application 314553 Change Key ID: 00
+Application 314553 Config Changeable: true
+Application 314553 Free Create Delete: true
+Application 314553 Free Directory List: true
+Application 314553 Key Changeable: true
+Application 314553 Flags: 00
+Application 314553 Max Keys: 00
+Application 314553 File IDs: 07
+Application 314553 File 7 Type: 00
+Application 314553 File 7 Communication Settings: 00
+Application 314553 File 7 Access Rights: EE EE
+Application 314553 File 7 Size: 16
+Application 314553 File 7: 4E 61 BC 00 67 02 80 F9 FF 0B FC D8 03 40 00 00

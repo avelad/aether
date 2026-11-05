@@ -19,6 +19,7 @@ cc -std=c11 -Wall -Wextra -Werror -I components/app_nfc test/host/test_nfc_name.
 python3 test/host/run_nfc_data.py
 python3 test/host/run_nfc_v.py
 python3 test/host/run_nfc_felica.py
+python3 test/host/run_nfc_transit.py
 python3 test/host/run_nfc_magic.py
 python3 test/host/run_nfc_magic_session.py
 python3 test/host/run_nfc_ultralight.py

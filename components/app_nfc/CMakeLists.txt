@@ -1,7 +1,7 @@
 idf_component_register(
-    SRCS "app_nfc.c" "nfc_file.c" "nfc_name.c"
+    SRCS "app_nfc.c" "nfc_file.c" "nfc_name.c" "nfc_transit.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets lvgl__lvgl os_core os_i18n os_haptic os_swipe os_empty os_input os_svc os_list board nvs_flash flipper_nfc
+    REQUIRES assets lvgl__lvgl os_core os_i18n os_haptic os_swipe os_empty os_input os_svc os_list board nvs_flash flipper_nfc cal_dates
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

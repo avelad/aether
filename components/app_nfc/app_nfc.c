@@ -6,6 +6,7 @@
 #include "flipper_nfc_felica.h"
 #include "flipper_nfc_magic.h"
 #include "nfc_name.h"
+#include "nfc_transit.h"
 #include "nfc_ui.h"
 #include "aether_icons.h"
 #include "board.h"
@@ -28,7 +29,7 @@
 static const char *T(int id) {
     const char *s=T_STR[os_i18n_lang()][id]; return s?s:T_STR[OS_LANG_EN][id];
 }
-typedef enum { READ, SAVED, FILE_VIEW, MEMORY, TECH, CLASSIC, RESULT, WRITE, EMULATE, NAME, DELETE_CARD, MAGIC, UL_KEY, CONTENT_KEY, V_KEY } page_t;
+typedef enum { READ, SAVED, FILE_VIEW, MEMORY, TECH, TRANSIT, CLASSIC, RESULT, WRITE, EMULATE, NAME, DELETE_CARD, MAGIC, UL_KEY, CONTENT_KEY, V_KEY } page_t;
 typedef enum { OP_NONE, OP_CLASSIC, OP_WRITE, OP_EMULATE, OP_TYPE4, OP_MAGIC_DETECT, OP_MAGIC_CLONE, OP_ULTRALIGHT, OP_V, OP_FELICA } operation_t;
 static lv_obj_t *s_root, *s_left, *s_right, *s_status, *s_progress, *s_name_field, *s_error;
 static lv_timer_t *s_timer;
@@ -36,6 +37,7 @@ static page_t s_page, s_return, s_op_return;
 static operation_t s_operation;
 static bool s_wide, s_relayout, s_field, s_wake, s_have_tag, s_saved, s_renaming, s_stopped;
 static board_nfc_tag_t s_tag;
+static nfc_transit_t s_transit;
 EXT_RAM_BSS_ATTR static uint8_t s_dump[NFC_DUMP_MAX];
 EXT_RAM_BSS_ATTR static uint8_t s_keys[512*6];
 static size_t s_dump_len, s_mem_offset;
@@ -132,6 +134,7 @@ static void identify_file(void) {
     snprintf(s_filename,sizeof s_filename,"%s.nfc",uid);
     char path[128];card_path(path,sizeof path);
     s_alias[0]=0; nfc_name_load(path,s_alias,sizeof s_alias);
+    nfc_transit_parse(&s_tag,s_dump,s_dump_len,&s_transit);
 }
 static const char *tag_name(const board_nfc_tag_t *tag) {
     uint8_t type;
@@ -140,7 +143,10 @@ static const char *tag_name(const board_nfc_tag_t *tag) {
     if(tag->kind==BOARD_NFC_F)return flipper_felica_lite_s(tag)?"FeliCa Lite-S":"FeliCa";
     return type_name(tag->type);
 }
-static const char *card_title(void) { return s_alias[0]?s_alias:tag_name(&s_tag); }
+static const char *card_title(void) {
+    const char *profile=nfc_transit_name(s_transit.profile);
+    return s_alias[0]?s_alias:profile?profile:tag_name(&s_tag);
+}
 /* Claims cover queued and running operations, including native Ultralight and
  * magic sessions; prepared destinations and completed results release them. */
 static void activity(void) {
@@ -187,7 +193,7 @@ static void info(lv_obj_t *p) {
     small(c,T(s_saved?T_SAVED_CARD:T_FOUND));
     heading(c,card_title());
     char line[128],uid[40];uid_text(&s_tag,uid,sizeof uid,true);
-    if(s_alias[0])snprintf(line,sizeof line,"%s · %s",tag_name(&s_tag),kind_name(s_tag.kind));
+    if(s_alias[0] || s_transit.profile)snprintf(line,sizeof line,"%s · %s",tag_name(&s_tag),kind_name(s_tag.kind));
     else snprintf(line,sizeof line,"%s",kind_name(s_tag.kind));
     small(c,line);
     magic_label(c);
@@ -231,6 +237,82 @@ static void another_cb(lv_event_t *e) {
 static void memory_cb(lv_event_t *e) {(void)e;s_return=s_page;s_mem_offset=0;s_memory_scroll=0;s_memory_scroll_page=SIZE_MAX;go(MEMORY);}
 static void details_cb(lv_event_t *e) {(void)e;s_return=s_page;go(TECH);}
 static void detail_back(lv_event_t *e) {(void)e;go(s_return);}
+static void transit_cb(lv_event_t *e) {(void)e;s_return=s_page;go(TRANSIT);}
+
+static int transit_label(nfc_transit_field_t field)
+{
+    static const int labels[]={
+        [TRANSIT_BALANCE]=T_TRANSIT_BALANCE,[TRANSIT_TRIPS_LEFT]=T_TRANSIT_LEFT,
+        [TRANSIT_TRIPS_USED]=T_TRANSIT_USED,[TRANSIT_WEEKLY]=T_TRANSIT_WEEK,
+        [TRANSIT_VALID_FROM]=T_TRANSIT_FROM,[TRANSIT_VALID_TO]=T_TRANSIT_TO,
+        [TRANSIT_USE_BEFORE]=T_TRANSIT_BEFORE,[TRANSIT_EXPIRY]=T_TRANSIT_EXPIRY,
+        [TRANSIT_TRANSFER_END]=T_TRANSIT_TRANSFER,[TRANSIT_LAST_TRANSACTION]=T_TRANSIT_LAST,
+        [TRANSIT_TOP_UP]=T_TRANSIT_TOP_UP,[TRANSIT_FARE]=T_TRANSIT_FARE,
+    };
+    return labels[field];
+}
+
+static void transit_value(const nfc_transit_row_t *entry,char *buf,size_t cap)
+{
+    const nfc_transit_date_t d=entry->date;
+    if(d.year && (entry->field==TRANSIT_TOP_UP || entry->field==TRANSIT_FARE)) {
+        snprintf(buf,cap,"%s%ld CLP\n%04u-%02u-%02u %02u:%02u",
+                 entry->field==TRANSIT_TOP_UP?"+":"-",(long)entry->number,d.year,d.month,d.day,d.hour,d.minute);
+    } else if(d.timed) {
+        snprintf(buf,cap,"%04u-%02u-%02u %02u:%02u",d.year,d.month,d.day,d.hour,d.minute);
+    } else if(d.year) {
+        snprintf(buf,cap,"%04u-%02u-%02u",d.year,d.month,d.day);
+    } else if(entry->field==TRANSIT_BALANCE && s_transit.profile==TRANSIT_BIP) {
+        snprintf(buf,cap,"%ld CLP",(long)entry->number);
+    } else if(entry->field==TRANSIT_BALANCE) {
+        long amount=labs((long)entry->number);
+        snprintf(buf,cap,"%s%ld%c%02ld %s",entry->number<0?"-":"",amount/100,
+                 os_i18n_lang()==OS_LANG_EN?'.':',',amount%100,s_transit.profile==TRANSIT_OPAL?"AUD":"RUB");
+    } else {
+        snprintf(buf,cap,"%ld",(long)entry->number);
+    }
+}
+
+static void transit_preview(lv_obj_t *parent)
+{
+    if(!s_transit.count)return;
+    const nfc_transit_row_t *entry=&s_transit.rows[0];
+    char value[72],line[144];
+    transit_value(entry,value,sizeof value);
+    snprintf(line,sizeof line,"%s · %s",T(transit_label(entry->field)),value);
+    small(parent,line);
+}
+
+static void render_transit(void)
+{
+    info(s_left);
+    heading(s_right,T(T_TRANSIT));
+    lv_obj_set_scrollable(s_right,false);
+    lv_obj_t *scroll=nf_scroll(s_right);
+    const char *profile=nfc_transit_name(s_transit.profile);
+    if(s_alias[0] && strcmp(s_alias,profile))small(scroll,profile);
+    if(s_transit.card_number[0]) {
+        small(scroll,T(T_TRANSIT_NUMBER));
+        text(scroll,s_transit.card_number);
+    }
+    static const int titles[]={[TRANSIT_METRO]=T_TRANSIT_METRO,[TRANSIT_EDINY]=T_TRANSIT_EDINY,[TRANSIT_TAT]=T_TRANSIT_TAT};
+    nfc_transit_section_t section=TRANSIT_MAIN;
+    for(unsigned i=0;i<s_transit.count;i++) {
+        const nfc_transit_row_t *entry=&s_transit.rows[i];
+        if(entry->section!=section) {
+            section=entry->section;
+            heading(scroll,T(titles[section]));
+        }
+        char value[72];
+        transit_value(entry,value,sizeof value);
+        lv_obj_t *line=row(scroll);
+        nf_grow(small(line,T(transit_label(entry->field))));
+        lv_obj_t *reading=text(line,value);
+        nf_grow(reading);
+        lv_obj_set_style_text_align(reading,LV_TEXT_ALIGN_RIGHT,0);
+    }
+    button(s_right,T_DONE,detail_back,NF_INSET);
+}
 static void operation_start(operation_t op) {
     s_op_return=s_page;stop_all();s_op_done=false;s_op_percent=0;s_op_color=NF_MUTED;
     s_op_text=T(op==OP_WRITE?T_WRITE_HOLD:op==OP_EMULATE?T_EMU_HINT:op==OP_FELICA?T_FELICA_HOLD:T_MFC_HINT);
@@ -433,6 +515,7 @@ static void action_area(lv_obj_t *p,bool saved) {
         if(magic_source())nf_grow(nf_button(r,T(s_tag.type==BOARD_NFC_T_ULTRALIGHT?T_MAGIC_CLONE:T_CLONE_MAGIC),magic_cb,NF_TINT,NULL));
     }
     if(content_card())button(p,T_CONTENT_OPTIONS,content_options,NF_TINT);
+    if(saved && s_transit.profile)button(p,T_TRANSIT,transit_cb,NF_TINT);
     if(v_can_read_with_key())button(p,T_READ_DATA,v_read_cb,NF_INSET);
     if(!s_dump_len && flipper_felica_lite_s(&s_tag))button(p,T_READ_DATA,ultralight_cb,NF_INSET);
     lv_obj_t *actions=nf_box(p,false,false);
@@ -477,6 +560,7 @@ static bool load(const char *name) {
     if(!nfc_file_load(path,&s_tag,s_dump,sizeof s_dump,&s_dump_len))return false;
     snprintf(s_filename,sizeof s_filename,"%s",name);
     s_alias[0]=0;if(!nfc_name_load(path,s_alias,sizeof s_alias))imported_name(name,&s_tag,s_alias,sizeof s_alias);
+    nfc_transit_parse(&s_tag,s_dump,s_dump_len,&s_transit);
     s_saved=s_have_tag=true;return true;
 }
 static void select_card(lv_event_t *e) {
@@ -527,11 +611,20 @@ static void render_saved(void) {
         lv_label_set_long_mode(nm,LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_height(nm,lv_font_get_line_height(&aether_font_32));
         char uid[40];uid_text(&s_tag,uid,sizeof uid,true);small(s_right,uid);
+        transit_preview(s_right);
         lv_obj_t *r=row(s_right);
         nf_grow(nf_button(r,T(T_OPEN_CARD),go_cb,NF_ACCENT,(void *)(uintptr_t)FILE_VIEW));
-        nf_grow(nf_button(r,T(T_RENAME),rename_cb,NF_INSET,NULL));
-        if(magic_source())nf_grow(nf_button(r,T(T_MAGIC_CLONE),magic_cb,NF_TINT,NULL));
+        if(s_transit.profile)nf_grow(nf_button(r,T(T_TRANSIT),transit_cb,NF_TINT,NULL));
+        else {
+            nf_grow(nf_button(r,T(T_RENAME),rename_cb,NF_INSET,NULL));
+            if(magic_source())nf_grow(nf_button(r,T(T_MAGIC_CLONE),magic_cb,NF_TINT,NULL));
+        }
         r=row(s_right);
+        if(s_transit.profile) {
+            nf_grow(nf_button(r,T(T_RENAME),rename_cb,NF_INSET,NULL));
+            if(magic_source())nf_grow(nf_button(r,T(T_MAGIC_CLONE),magic_cb,NF_TINT,NULL));
+            r=row(s_right);
+        }
         if(nfc_card_writable(&s_tag,s_dump_len))nf_grow(nf_button(r,T(T_WRITE),write_cb,NF_INSET,NULL));
         if(can_emulate_card())nf_grow(nf_button(r,T(T_EMULATE),emulate_cb,NF_INSET,NULL));
         if(!lv_obj_get_child_count(r))lv_obj_delete(r);
@@ -743,14 +836,17 @@ static void render_result(void) {
         snprintf(summary,sizeof summary,T(T_APPLICATIONS),s_tag.applications,s_tag.files);text(c,summary);
         snprintf(summary,sizeof summary,T(T_FILES_READ),s_tag.files_read,s_tag.files);small(c,summary);
         if(s_tag.protected_content)small(c,T(T_PROTECTED));
+        transit_preview(c);
         heading(s_right,T(T_CONTENT));pair(s_right,T_VIEW_MEMORY,memory_cb,T_SAVE,save_cb);
-        button(s_right,T_CONTENT_OPTIONS,content_options,NF_TINT);
+        if(s_transit.profile)pair(s_right,T_TRANSIT,transit_cb,T_CONTENT_OPTIONS,content_options);
+        else button(s_right,T_CONTENT_OPTIONS,content_options,NF_TINT);
         button(s_right,T_AGAIN,another_cb,NF_INSET);return;
     }
 
     char line[96];int opened=__builtin_popcountll(s_key_a|s_key_b);
     lv_obj_t *c=nf_box(s_left,false,true);
     snprintf(line,sizeof line,T(T_MFC_OPENED),opened,s_sectors);heading(c,line);magic_label(c);
+    if(s_transit.profile){text(c,nfc_transit_name(s_transit.profile));transit_preview(c);}
     /* Found keys do not prove that every block was read. */
     bool complete=s_tag.blocks>0 && s_dump_len==(size_t)s_tag.blocks*16;
     for(unsigned block=0;block<s_tag.blocks;block++)
@@ -773,6 +869,7 @@ static void render_result(void) {
         if(nfc_card_writable(&s_tag,s_dump_len))nf_grow(nf_button(r,T(T_WRITE),write_cb,NF_INSET,NULL));
         if(recoverable())nf_grow(nf_button(r,T(T_RECOVER_KEYS),recover_cb,NF_INSET,NULL));
         nf_grow(nf_button(r,T(T_AGAIN),another_cb,NF_INSET,NULL));
+        if(s_transit.profile)button(s_right,T_TRANSIT,transit_cb,NF_TINT);
         return;
     }
     if(!opened)small(s_right,T(T_MFC_NONE));
@@ -785,7 +882,8 @@ static void render_result(void) {
     if(nfc_card_writable(&s_tag,s_dump_len))nf_grow(nf_button(r,T(T_WRITE),write_cb,NF_INSET,NULL));
     if(recoverable())nf_grow(nf_button(r,T(T_RECOVER_KEYS),recover_cb,NF_INSET,NULL));
     if(!lv_obj_get_child_count(r))lv_obj_delete(r);
-    button(s_right,T_AGAIN,another_cb,NF_INSET);
+    if(s_transit.profile)pair(s_right,T_TRANSIT,transit_cb,T_AGAIN,another_cb);
+    else button(s_right,T_AGAIN,another_cb,NF_INSET);
 }
 static void ultralight_key_cancel(lv_event_t *e){
     (void)e;
@@ -1038,7 +1136,7 @@ static void render(void) {
     lv_obj_set_style_pad_all(s_root,32,0);lv_obj_set_style_pad_row(s_root,16,0);
     lv_obj_set_style_text_font(s_root,&aether_font_26,0);lv_obj_set_style_text_color(s_root,lv_color_hex(NF_TEXT),0);
     lv_obj_set_flex_flow(s_root,LV_FLEX_FLOW_COLUMN);lv_obj_set_scrollable(s_root,false);
-    if(s_page!=NAME && s_page!=DELETE_CARD && s_page!=MAGIC && s_page!=UL_KEY && s_page!=CONTENT_KEY && s_page!=V_KEY) {
+    if(s_page!=NAME && s_page!=DELETE_CARD && s_page!=MAGIC && s_page!=UL_KEY && s_page!=CONTENT_KEY && s_page!=V_KEY && s_page!=TRANSIT) {
         lv_obj_t *nav=row(s_root);lv_obj_set_height(nav,s_wide?OS_TOUCH_FLOOR:OS_ROW_MIN);
         lv_obj_set_style_pad_column(nav,32,0);
         nf_grow(nf_button(nav,T(T_READ),read_tab,s_page==READ?NF_TINT:NF_INSET,NULL));
@@ -1072,9 +1170,10 @@ static void render(void) {
     switch(s_page) {
     case READ:render_read();break;
     case SAVED:render_saved();break;
-    case FILE_VIEW:info(s_left);action_area(s_right,true);break;
+    case FILE_VIEW:info(s_left);transit_preview(s_left);action_area(s_right,true);break;
     case MEMORY:render_memory();break;
     case TECH:render_tech();break;
+    case TRANSIT:render_transit();break;
     case CLASSIC:op_screen(s_operation==OP_TYPE4?T_CONTENT_READ:T_READING);break;
     case WRITE:op_screen(T_WRITE);break;
     case EMULATE:op_screen(T_EMU_EMIT);break;
@@ -1103,7 +1202,6 @@ static void finish_classic(void) {
     s_report_recovered=progress.recovered;s_report_external=progress.external_required;s_saved=false;
     uint8_t ka[40*6],kb[40*6];
     s_sectors=board_nfc_mfc_result(s_dump,sizeof s_dump,ka,kb,&s_key_a,&s_key_b,s_tag.valid_blocks,&s_tag);
-    identify_file();
     s_dump_len=(size_t)nfc_classic_blocks(s_sectors)*16;
     if(s_dump_len>sizeof s_dump)s_dump_len=sizeof s_dump;
     s_tag.blocks=nfc_classic_blocks(s_sectors);s_tag.block_size=16;
@@ -1115,6 +1213,7 @@ static void finish_classic(void) {
         if((s_key_b>>sec)&1)memcpy(s_dump+offset+10,kb+sec*6,6);
     }
     s_tag.writable=nfc_card_writable(&s_tag,s_dump_len);
+    identify_file();
     stop_all();os_haptic_click();go(RESULT);
 }
 static void tick(lv_timer_t *t) {
@@ -1251,7 +1350,7 @@ static bool on_back(void) {
     if(s_page==V_KEY){v_cancel(NULL);return true;}
     if(s_page==NAME){name_cancel(NULL);return true;}
     if(s_page==WRITE||s_page==EMULATE||s_page==CLASSIC){return_cb(NULL);return true;}
-    if(s_page==MEMORY||s_page==TECH){detail_back(NULL);return true;}
+    if(s_page==MEMORY||s_page==TECH||s_page==TRANSIT){detail_back(NULL);return true;}
     if(s_page==FILE_VIEW||s_page==DELETE_CARD){go(SAVED);return true;}
     if(s_page==RESULT){another_cb(NULL);return true;}
     return false;
@@ -1260,6 +1359,7 @@ static void on_create(lv_obj_t *root) {
     s_root=root;s_have_tag=s_saved=s_stopped=false;s_operation=OP_NONE;s_field=false;
     s_magic_password_field=NULL;s_magic_ready=s_magic_result=false;
     s_name_field=NULL;s_alias[0]=s_filename[0]=0;s_dump_len=0;
+    s_transit=(nfc_transit_t){0};
     lv_obj_add_event_cb(root,on_resize,LV_EVENT_SIZE_CHANGED,NULL);
     go(READ);s_timer=lv_timer_create(tick,50,NULL);
 }

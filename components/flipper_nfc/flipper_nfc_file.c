@@ -602,6 +602,7 @@ static bool native_content(const Native *source,unsigned page,
                 if(page>=total && page-total<parts) {
                     memcpy(content->application,simple_array_cget(data->application_ids,a),3);
                     content->file=*(const uint8_t *)simple_array_cget(app->file_ids,f);
+                    content->standard=settings->type==MfDesfireFileTypeStandard;
                     content->declared=file_size(settings);content->captured=count;
                     content->offset=(page-total)*64;
                     content->readable=count || public_empty_file(settings) || known_empty(&n,content->application,content->file,settings);
