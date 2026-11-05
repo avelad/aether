@@ -8,11 +8,11 @@
  * dictionary. Recovery adds authenticated nested collection, bounded offline
  * weak-nonce solving and an independent RF authentication of each candidate. */
 #include "flipper_nfc_mfc.h"
+#include "flipper_nfc_dictionary.h"
 #include "flipper_mfc_restore.h"
 #include "flipper_mfc_seed.h"
 #include "flipper_mfc_recovery.h"
 #include "flipper_nested_solver.h"
-#include "toolbox/keys_dict.h"
 #include <bit_lib/bit_lib.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_defs.h>
 #include "nfc_memory.h"
@@ -58,13 +58,6 @@ static const char* TAG = "flipper_mfc";
  * The embedded asset is unchanged. */
 extern const uint8_t mfc_dict_start[] asm("_binary_mf_classic_dict_nfc_start");
 extern const uint8_t mfc_dict_end[] asm("_binary_mf_classic_dict_nfc_end");
-
-/* Published keys for the sectors holding the Zaragoza transit records.
- * https://git.hloth.dev/hloth/zgz-transport */
-static const uint8_t zaragoza_keys[][2][MF_CLASSIC_KEY_SIZE] = {
-    [MfClassicType1k]={{0x04,0x00,0x0c,0x0f,0x09,0x03},{0x0b,0x02,0x07,0x0a,0x04,0x09}},
-    [MfClassicType4k]={{0x4e,0x30,0x3d,0x40,0x2f,0x20},{0x24,0x33,0x72,0x40,0x7c,0x2e}},
-};
 
 /* Parse the next 6-byte key from the embedded dictionary at `p`. Returns the
  * position after that key's line (for the next call), or NULL when exhausted;
@@ -227,7 +220,8 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
         } else if((ctx->data->type==MfClassicType1k || ctx->data->type==MfClassicType4k) &&
                   ctx->profile_key_pos<2) {
             memcpy(mfc->data->key_request_data.key.data,
-                   zaragoza_keys[ctx->data->type][ctx->profile_key_pos++],MF_CLASSIC_KEY_SIZE);
+                   flipper_nfc_dictionary_profile_key(ctx->data->type==MfClassicType4k,ctx->profile_key_pos++),
+                   MF_CLASSIC_KEY_SIZE);
             mfc->data->key_request_data.key_provided=true;
         } else {
             const char* next = mfc_dict_next(
@@ -347,13 +341,6 @@ static bool wait_for_poller(MfcDictAttackCtx *ctx,unsigned maximum) {
     }
     return false;
 }
-static bool key_in_file(const uint8_t bytes[6]) {
-    KeysDict *dict=keys_dict_alloc("/sdcard/nfc/keys.txt",KeysDictModeOpenExisting,6);
-    if(!dict)return false;
-    uint8_t key[6];bool found=false;
-    while(keys_dict_get_next_key(dict,key,6))if(!memcmp(key,bytes,6)){found=true;break;}
-    keys_dict_free(dict);return found;
-}
 static void recover_and_verify(Nfc *nfc,MfcDictAttackCtx *ctx) {
     const flipper_mfc_request_t *req=ctx->req;
     FILE *log=fopen(ctx->log_path,"r");if(!log)return;
@@ -408,14 +395,8 @@ static void recover_and_verify(Nfc *nfc,MfcDictAttackCtx *ctx) {
             mf_classic_set_key_found(ctx->data,sector,type,bit_lib_bytes_to_num_be(key.data,6));
             if(req->recovered)(*req->recovered)++;
             bool duplicate=false;for(unsigned j=0;j<nwritten;j++)if(!memcmp(written[j],key.data,6))duplicate=true;
-            if(duplicate || key_in_file(key.data))continue;
-            FILE *f=fopen("/sdcard/nfc/keys.txt","a");bool ok=f!=NULL;
-            if(f) {
-                if(fprintf(f,"%02X%02X%02X%02X%02X%02X\n",key.data[0],key.data[1],key.data[2],key.data[3],key.data[4],key.data[5])!=13)ok=false;
-                if(fflush(f) || fsync(fileno(f)))ok=false;
-                if(fclose(f))ok=false;
-            }
-            if(!ok)ctx->error=MfClassicErrorProtocol;
+            if(duplicate)continue;
+            if(!flipper_nfc_dictionary_store_recovered(key.data))ctx->error=MfClassicErrorProtocol;
             else memcpy(written[nwritten++],key.data,6);
         }
         for(unsigned b=0;b<mf_classic_get_total_block_num(verified->type);b++)

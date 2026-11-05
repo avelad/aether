@@ -201,6 +201,7 @@ set_source_files_properties(${ROOT}/components/flipper_subghz/flipper_subghz_fil
 # Native NFC file models run unchanged in the simulator.
 include(${ROOT}/components/flipper_nfc/file_sources.cmake)
 target_sources(aether_sim PRIVATE ${ROOT}/components/flipper_nfc/flipper_nfc_file.c
+    ${ROOT}/components/flipper_nfc/flipper_keys_dict.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_felica.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_ul_unlock.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_magic_data.c
@@ -331,7 +332,8 @@ target_link_directories(aether_sim PRIVATE ${SDL2_LIBRARY_DIRS})
 add_dependencies(aether_sim aether_i18n)
 
 # Lets code tell a host build from the firmware -- used by temporary probes.
-target_compile_definitions(aether_sim PRIVATE AETHER_SIM)
+target_compile_definitions(aether_sim PRIVATE AETHER_SIM
+    AETHER_NFC_ASSET_DIR="${ROOT}/libraries/flipper-nfc/assets")
 
 set_source_files_properties(lan_live.c PROPERTIES COMPILE_DEFINITIONS
     "AETHER_LAN_BRIDGE_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/lan_bridge.py\"")

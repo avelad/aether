@@ -170,6 +170,21 @@ The layouts follow Flipper's
 
 ## MIFARE Classic
 
+### Key dictionaries
+
+**Dictionaries** sits beside **Read** and **Saved**. It separates Classic
+six-byte keys from Ultralight C sixteen-byte keys. Personal keys can be added
+or deleted and are masked until explicitly revealed. The system view lists
+the embedded Flipper dictionaries and the Classic profile keys as read-only.
+
+The editor and the readers share `/sdcard/nfc/keys.txt` and
+`/sdcard/nfc/mf_ultralight_c_dict_user.nfc`. It validates hexadecimal input,
+rejects duplicates, and publishes changes through a flushed temporary file
+with a recoverable backup. The standard Classic reader tries the first 512
+personal keys. The Ultralight C dictionary action tries personal keys before
+the embedded dictionary. Weak nested recovery publishes verified Classic keys
+through the same storage path.
+
 **Reading.** `board_nfc`'s MIFARE Classic path runs on Flipper's poller
 (`components/flipper_nfc/flipper_nfc_mfc.c`); the app keeps its UI, store and
 dictionary. The read runs Flipper's **async Standard dictionary attack** (its

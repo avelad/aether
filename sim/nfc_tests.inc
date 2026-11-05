@@ -134,6 +134,72 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_DICTIONARY_UI")){
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        mkdir("/sdcard/nfc",0777);
+        for(int wide=0;wide<2;wide++){
+            remove("/sdcard/nfc/keys.txt");
+            remove("/sdcard/nfc/mf_ultralight_c_dict_user.nfc");
+            os_ui_set_rotation_mode(wide?90:0);
+            os_app_open("nfc");settle(100);
+            step("dictionaries are a third tab",nfc_control_visible("Read") && nfc_control_visible("Saved") &&
+                nfc_tap_visible("Dictionaries"));settle(40);
+            step("personal dictionaries start empty",nfc_says("No personal keys yet."));
+            nfc_capture("dictionary-empty",wide);
+            step("open key entry",nfc_tap_visible("Add key"));settle(30);
+            lv_obj_t *field=nfc_field(lv_layer_top());
+            step("key entry masks typed data",field && lv_textarea_get_password_mode(field));
+            if(field)lv_textarea_set_text(field,"1234");
+            step("submit an incomplete key",click_text(nfc_word("Save")));settle(30);
+            step("Classic requires a six-byte key",nfc_says("Enter 12 hex characters."));
+            nfc_capture("dictionary-add",wide);
+            if(field)os_input_focus(field);settle(40);
+            nfc_capture("dictionary-keyboard",wide);
+            if(field){
+                lv_textarea_set_text(field,"123456789ABC");
+                lv_obj_send_event(field,LV_EVENT_READY,NULL);
+            }
+            settle(40);
+            step("save the personal Classic key from the keyboard",!nfc_field(lv_layer_top()));
+            step("personal key is masked in the list",says("•••• •••• 9ABC") && !says("123456789ABC"));
+            nfc_capture("dictionary-list",wide);
+            step("open duplicate entry",nfc_tap_visible("Add key"));settle(30);
+            field=nfc_field(lv_layer_top());if(field)lv_textarea_set_text(field,"12 34 56 78 9a bc");
+            step("try saving the same key twice",click_text(nfc_word("Save")));settle(30);
+            step("duplicate key is rejected",nfc_says("This key already exists."));
+            step("close key form",click_text(nfc_word("Cancel")));settle(30);
+            char label[100];snprintf(label,sizeof label,"%s 1\n•••• •••• 9ABC",nfc_word("Key"));
+            step("open masked personal key",nfc_tap_visible(label));settle(30);
+            step("explicitly reveal the key",click_text(nfc_word("Show key")));settle(30);
+            step("revealed key matches the saved bytes",says("1234 5678 9ABC"));
+            step("request deletion of the personal key",click_text(nfc_word("Delete")));settle(30);
+            step("deleting a key requires confirmation",nfc_says("Delete this key?"));
+            nfc_capture("dictionary-delete",wide);
+            step("confirm removal",click_text(nfc_word("Delete")));settle(30);
+            step("removed key no longer appears",nfc_says("No personal keys yet.") && !says("9ABC"));
+            step("browse Classic system keys",nfc_tap_visible("System"));settle(40);
+            step("system keys are read-only",nfc_says("Read-only") && !nfc_control_visible("Add key"));
+            nfc_check_scrolls(lv_screen_active());
+            nfc_capture("dictionary-system",wide);
+            snprintf(label,sizeof label,"%s 1\n•••• •••• 0903",nfc_word("Key"));
+            step("open an embedded Classic key",nfc_tap_visible(label));settle(30);
+            step("embedded key has no delete action",!nfc_button_label(lv_layer_top(),nfc_word("Delete")));
+            step("close embedded key",click_text(nfc_word("Done")));settle(30);
+            step("switch to Ultralight C",click_text("MIFARE Ultralight C\n16 bytes · 0 personales"));settle(30);
+            step("Ultralight C includes the full embedded dictionary",says("Solo lectura · 48"));
+            step("open personal Ultralight C keys",nfc_tap_visible("Personal"));settle(30);
+            step("open the Ultralight C key form",nfc_tap_visible("Add key"));settle(30);
+            field=nfc_field(lv_layer_top());if(field)lv_textarea_set_text(field,"1234567890ABCDEF1234567890ABCDEF");
+            step("save a sixteen-byte key",click_text(nfc_word("Save")));settle(30);
+            step("switch to the saved card library",nfc_tap_visible("Saved"));settle(30);
+            step("return to dictionaries",nfc_tap_visible("Dictionaries"));settle(30);
+            step("personal keys persist across tabs",click_text("MIFARE Ultralight C\n16 bytes · 1 personal"));settle(30);
+            step("Ultralight C key appears in its own family",says("•••• •••• CDEF"));
+            os_app_home();settle(40);
+        }
+        printf("nfc dictionaries: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_UL_UNLOCK_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);

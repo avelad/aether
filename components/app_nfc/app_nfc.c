@@ -1,6 +1,8 @@
 /* NFC: adaptive card library and foreground read/write/emulation workflows. */
 #include "app_nfc.h"
 #include "nfc_file.h"
+#include "nfc_dict_ui.h"
+#include "flipper_nfc_dictionary.h"
 #include "flipper_nfc_file.h"
 #include "flipper_nfc_v.h"
 #include "flipper_nfc_felica.h"
@@ -30,7 +32,7 @@
 static const char *T(int id) {
     const char *s=T_STR[os_i18n_lang()][id]; return s?s:T_STR[OS_LANG_EN][id];
 }
-typedef enum { READ, SAVED, FILE_VIEW, MEMORY, TECH, TRANSIT, CLASSIC, RESULT, WRITE, EMULATE, NAME, DELETE_CARD, MAGIC, UL_KEY, UL_UNLOCK, UL_READER, CONTENT_KEY, V_KEY } page_t;
+typedef enum { READ, SAVED, DICTIONARY, FILE_VIEW, MEMORY, TECH, TRANSIT, CLASSIC, RESULT, WRITE, EMULATE, NAME, DELETE_CARD, MAGIC, UL_KEY, UL_UNLOCK, UL_READER, CONTENT_KEY, V_KEY } page_t;
 typedef enum { OP_NONE, OP_CLASSIC, OP_WRITE, OP_EMULATE, OP_TYPE4, OP_MAGIC_DETECT, OP_MAGIC_CLONE, OP_ULTRALIGHT, OP_UL_CAPTURE, OP_V, OP_FELICA } operation_t;
 static lv_obj_t *s_root, *s_left, *s_right, *s_status, *s_progress, *s_name_field, *s_error;
 static lv_timer_t *s_timer;
@@ -40,7 +42,7 @@ static bool s_wide, s_relayout, s_field, s_wake, s_have_tag, s_saved, s_renaming
 static board_nfc_tag_t s_tag;
 static nfc_transit_t s_transit;
 EXT_RAM_BSS_ATTR static uint8_t s_dump[NFC_DUMP_MAX];
-EXT_RAM_BSS_ATTR static uint8_t s_keys[512*6];
+EXT_RAM_BSS_ATTR static uint8_t s_keys[NFC_DICTIONARY_CLASSIC_LIMIT*NFC_DICTIONARY_CLASSIC];
 static size_t s_dump_len, s_mem_offset;
 typedef struct {flipper_nfc_content_t content;unsigned first_row;} memory_part_t;
 static memory_part_t *s_memory_parts;
@@ -237,6 +239,11 @@ static void read_tab(lv_event_t *e) {
     (void)e;stop_all();s_saved=false;s_stopped=false;go(READ);
 }
 static void saved_tab(lv_event_t *e) {(void)e;stop_all();go(SAVED);}
+static void dictionary_tab(lv_event_t *e) {
+    (void)e;
+    if(s_page==DICTIONARY)return;
+    stop_all();nfc_dict_ui_open();go(DICTIONARY);
+}
 static void another_cb(lv_event_t *e) {
     (void)e;stop_all();s_have_tag=false;s_saved=false;s_stopped=false;go(READ);
 }
@@ -389,15 +396,7 @@ static int nib(char c) {
     return -1;
 }
 static uint16_t dictionary(void) {
-    FILE *f=fopen(NFC_DIR"/keys.txt","r");if(!f)return 0;
-    char line[128];uint16_t n=0;
-    while(n<512 && fgets(line,sizeof line,f)) {
-        if(strlen(line)<12)continue;
-        bool ok=true;uint8_t key[6];
-        for(unsigned i=0;i<6;i++) {int hi=nib(line[i*2]),lo=nib(line[i*2+1]);if(hi<0||lo<0){ok=false;break;}key[i]=(uint8_t)((hi<<4)|lo);}
-        if(ok)memcpy(s_keys+(size_t)n++*6,key,6);
-    }
-    fclose(f);return n;
+    return (uint16_t)flipper_nfc_dictionary_classic_keys(s_keys,NFC_DICTIONARY_CLASSIC_LIMIT);
 }
 static bool magic_source(void) {return flipper_magic_source_valid(&s_tag,s_dump,s_dump_len);}
 static void magic_exit(lv_event_t *e) {
@@ -635,7 +634,7 @@ static void render_saved(void) {
             candidate[n-4]=0;n-=4;char original[128];snprintf(original,sizeof original,NFC_DIR"/%s",candidate);
             struct stat st;if(!stat(original,&st))continue;
         }
-        if(n<5 || strcmp(candidate+n-4,".nfc"))continue;
+        if(n<5 || strcmp(candidate+n-4,".nfc") || !strcasecmp(candidate,NFC_DICTIONARY_ULTRALIGHT_USER_FILE))continue;
         bool duplicate=false;for(int i=0;i<count;i++)if(!strcmp(candidate,names[i]))duplicate=true;
         if(duplicate)continue;
         char path[128];snprintf(path,sizeof path,NFC_DIR"/%s",candidate);
@@ -1278,12 +1277,19 @@ static void render(void) {
     lv_obj_set_flex_flow(s_root,LV_FLEX_FLOW_COLUMN);lv_obj_set_scrollable(s_root,false);
     if(s_page!=NAME && s_page!=DELETE_CARD && s_page!=MAGIC && s_page!=UL_KEY && s_page!=UL_UNLOCK && s_page!=UL_READER && s_page!=CONTENT_KEY && s_page!=V_KEY && s_page!=TRANSIT) {
         lv_obj_t *nav=row(s_root);lv_obj_set_height(nav,s_wide?OS_TOUCH_FLOOR:OS_ROW_MIN);
-        lv_obj_set_style_pad_column(nav,32,0);
+        lv_obj_set_style_pad_column(nav,16,0);
         nf_grow(nf_button(nav,T(T_READ),read_tab,s_page==READ?NF_TINT:NF_INSET,NULL));
-        nf_grow(nf_button(nav,T(T_SAVED),saved_tab,s_page==SAVED||s_saved?NF_TINT:NF_INSET,NULL));
+        nf_grow(nf_button(nav,T(T_SAVED),saved_tab,s_page!=DICTIONARY && (s_page==SAVED||s_saved)?NF_TINT:NF_INSET,NULL));
+        lv_obj_t *dict_tab=nf_button(nav,T(T_DICT),dictionary_tab,s_page==DICTIONARY?NF_TINT:NF_INSET,NULL);
+        nf_grow(dict_tab);
+        if(!s_wide)lv_obj_set_style_text_font(lv_obj_get_child(dict_tab,0),&aether_font_20,0);
         if(s_wide) {
-            lv_obj_set_width(nav,LV_PCT(50));
-            for(unsigned i=0;i<lv_obj_get_child_count(nav);i++)lv_obj_set_height(lv_obj_get_child(nav,i),OS_TOUCH_FLOOR);
+            lv_obj_set_width(nav,LV_PCT(67));
+        }
+        for(unsigned i=0;i<lv_obj_get_child_count(nav);i++){
+            lv_obj_t *tab=lv_obj_get_child(nav,i);
+            lv_obj_set_style_pad_hor(tab,8,0);
+            if(s_wide)lv_obj_set_height(tab,OS_TOUCH_FLOOR);
         }
     }
     if(s_page==NAME){render_name();if(editing)os_input_focus(s_name_field);return;}
@@ -1310,6 +1316,7 @@ static void render(void) {
     switch(s_page) {
     case READ:render_read();break;
     case SAVED:render_saved();break;
+    case DICTIONARY:nfc_dict_ui_render(s_left,s_right,s_wide);break;
     case FILE_VIEW:info(s_left);transit_preview(s_left);action_area(s_right,true);break;
     case MEMORY:render_memory();break;
     case TECH:render_tech();break;
@@ -1333,6 +1340,7 @@ static void render(void) {
     }
 }
 static void go(page_t page) {
+    if(s_page==DICTIONARY && page!=DICTIONARY)nfc_dict_ui_close();
     s_page=page;
     bool reading=page==READ||page==RESULT||((page==MEMORY||page==TECH)&&!s_saved);
     wake(reading||page==MAGIC||page==UL_KEY||page==UL_UNLOCK||page==UL_READER||page==CONTENT_KEY||page==V_KEY||page==NAME||page==CLASSIC||page==WRITE||page==EMULATE||s_field||s_operation!=OP_NONE);
@@ -1507,6 +1515,7 @@ static bool on_back(void) {
     if(s_page==WRITE||s_page==EMULATE||s_page==CLASSIC){return_cb(NULL);return true;}
     if(s_page==MEMORY||s_page==TECH||s_page==TRANSIT){detail_back(NULL);return true;}
     if(s_page==FILE_VIEW||s_page==DELETE_CARD){go(SAVED);return true;}
+    if(s_page==DICTIONARY){read_tab(NULL);return true;}
     if(s_page==RESULT){another_cb(NULL);return true;}
     return false;
 }
@@ -1521,6 +1530,7 @@ static void on_create(lv_obj_t *root) {
 }
 static void on_destroy(void) {
     if(s_timer){lv_timer_delete(s_timer);s_timer=NULL;}
+    nfc_dict_ui_close();
     memory_clear();v_forget();memset(s_v_fields,0,sizeof s_v_fields);memset(&s_v_keys,0,sizeof s_v_keys);
     content_forget();s_content_aid_field=s_content_key_field=s_content_number_field=s_content_file_field=NULL;memset(&s_content_request,0,sizeof s_content_request);
     os_input_hide();stop_all();wake(false);s_ul_key_field=NULL;memset(s_ul_key,0,sizeof s_ul_key);memset(s_ul_key_text,0,sizeof s_ul_key_text);s_magic_password_field=NULL;memset(s_magic_password,0,4);memset(s_magic_password_text,0,sizeof s_magic_password_text);s_root=s_name_field=s_status=s_progress=NULL;
