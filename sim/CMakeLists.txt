@@ -209,6 +209,8 @@ target_include_directories(aether_sim PRIVATE
 set_source_files_properties(${FLIPPER_NFC_MODEL_SRCS} PROPERTIES COMPILE_OPTIONS
     "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h;-include;${ROOT}/components/flipper_core/shim/furi.h")
 
+set_source_files_properties(${ROOT}/components/flipper_nfc/flipper_nfc_v.c PROPERTIES COMPILE_OPTIONS "")
+
 # The real Helix MP3 decoder -- the same vendored sources the P4 runs, not a
 # second decoder chosen for the host. Music's WAV path always worked here; MP3
 # hit a stub that returned "no frame" forever, so half the library was silent

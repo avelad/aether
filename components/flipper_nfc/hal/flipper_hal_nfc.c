@@ -357,7 +357,8 @@ FuriHalNfcError furi_hal_nfc_set_mode(FuriHalNfcMode mode, FuriHalNfcTech tech) 
     furi_check(tech < FuriHalNfcTechNum);
 
     const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
-
+    if(!furi_hal_nfc_tech[tech] || (mode==FuriHalNfcModePoller && !furi_hal_nfc_tech[tech]->poller.init) ||
+       (mode==FuriHalNfcModeListener && !furi_hal_nfc_tech[tech]->listener.init))return FuriHalNfcErrorDataFormat;
     FuriHalNfcError error = FuriHalNfcErrorNone;
 
     if(mode == FuriHalNfcModePoller) {

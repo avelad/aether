@@ -1,3 +1,4 @@
+#include "../components/app_nfc/nfc_file.h"
 /* A fake board, so the UI can be looked at without one.
  *
  * The fakes are deliberately obvious rather than clever: the point is to
@@ -878,7 +879,11 @@ bool board_nfc_poll(board_nfc_tag_t *out)
     out->kind = BOARD_NFC_A;
     /* AETHER_NFC_CLASSIC presents a MIFARE Classic (SAK 0x08) instead of an
      * NTAG, so the "Leer datos" dictionary flow can be photographed. */
-    if(getenv("AETHER_NFC_TYPE4_FILE")) {
+    if(getenv("AETHER_NFC_V_FILE")){
+        uint8_t data[8192];size_t count;
+        if(!nfc_file_load(getenv("AETHER_NFC_V_FILE"),out,data,sizeof data,&count))return false;
+        if(getenv("AETHER_NFC_V_PARTIAL"))out->writable=false;
+    } else if(getenv("AETHER_NFC_TYPE4_FILE")) {
         out->type=BOARD_NFC_T_TYPE4;out->atqa=0x44;out->sak=0x20;
         if(getenv("AETHER_NFC_TYPE4_B")){
             out->kind=BOARD_NFC_B;out->uid_len=4;out->atqa=0;out->sak=0;
@@ -906,6 +911,11 @@ bool board_nfc_poll(board_nfc_tag_t *out)
 
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 {
+    if(getenv("AETHER_NFC_V_FILE")){
+        board_nfc_tag_t tag;size_t count;
+        if(!nfc_file_load(getenv("AETHER_NFC_V_FILE"),&tag,buf,cap,&count))return 0;
+        return getenv("AETHER_NFC_V_PARTIAL") && count>16?16:count;
+    }
     if (!buf || cap == 0 || getenv("AETHER_NFC_CLASSIC") || getenv("AETHER_NFC_TYPE4_FILE")) return 0;
     /* NTAG213 discovery does not know its hidden PWD/PACK pages. */
     const size_t n = cap < 172 ? cap : 172;
@@ -957,6 +967,31 @@ board_nfc_magic_progress_t board_nfc_magic_progress(void) {
     }
     return s_magic_progress;
 }
+
+static unsigned s_v_ticks;static bool s_v_running;static board_nfc_v_keys_t s_v_keys;
+static board_nfc_tag_t s_v_source;
+bool board_nfc_v_start(const board_nfc_tag_t *expected,const board_nfc_v_keys_t *keys){
+    if(s_nfc_operation || s_mfc_run || s_nfc_stopping_until>lv_tick_get())return false;
+    s_v_source=expected?*expected:(board_nfc_tag_t){0};s_v_keys=keys?*keys:(board_nfc_v_keys_t){0};
+    s_v_ticks=0;s_v_running=s_nfc_operation=true;return true;
+}
+board_nfc_data_state_t board_nfc_v_status(unsigned *percent){
+    if(!s_v_running)return BOARD_NFC_DATA_IDLE;
+    if(percent)*percent=s_v_ticks<4?s_v_ticks*25:100;
+    return s_v_ticks++<4?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_DONE;
+}
+bool board_nfc_v_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,size_t *size){
+    if(!s_v_running || !tag || !dump || !size)return false;
+    char path[512];snprintf(path,sizeof path,"%s/slix2.nfc",getenv("AETHER_NFC_FIXTURES")?getenv("AETHER_NFC_FIXTURES"):"../test/host/fixtures");
+    bool ok=nfc_file_load(path,tag,dump,cap,size) &&
+        (!s_v_source.uid_len || !memcmp(s_v_source.uid,tag->uid,8));
+    if(ok){tag->slix_privacy=!s_v_source.uid_len && (s_v_keys.mask&4);tag->slix_password_mask=s_v_keys.mask;memcpy(tag->slix_passwords,s_v_keys.passwords,sizeof tag->slix_passwords);}
+    memset(&s_v_keys,0,sizeof s_v_keys);s_v_running=s_nfc_operation=false;return ok;
+}
+bool board_nfc_v_write_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t size,const board_nfc_v_keys_t *keys){
+    (void)keys;return board_nfc_write_start(source,dump,size);
+}
+bool board_nfc_v_emulation_available(void){return INFO.target!=BOARD_TARGET_T_DISPLAY_P4_AIR;}
 
 static unsigned s_ul_ticks;static bool s_ul_running;
 static bool s_ul_dictionary;
@@ -1032,7 +1067,8 @@ bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,si
 void board_nfc_stop(void) {
     if(s_magic_active){s_magic_progress.state=s_magic_progress.state==BOARD_NFC_MAGIC_WRITING?BOARD_NFC_MAGIC_PARTIAL:BOARD_NFC_MAGIC_IDLE;s_magic_active=false;}
     if (s_mfc_run && getenv("AETHER_NFC_STOP_DELAY")) s_nfc_stopping_until = lv_tick_get() + 1500;
-    s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;s_ul_running=false;
+    s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;s_ul_running=false;s_v_running=false;
+    memset(&s_v_keys,0,sizeof s_v_keys);
 }
 
 /* Write: on the Mac there is no tag to write to. It reports "waiting" so the

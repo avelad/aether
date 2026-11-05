@@ -41,6 +41,11 @@ set(FLIPPER_NFC_VENDORED_SRCS
     "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/iso14443_4a/iso14443_4a_poller_i.c"
     "${FLIPPER_NFC}/nfc/helpers/iso14443_4_layer.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso15693_3/iso15693_3_listener.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso15693_3/iso15693_3_listener_i.c"
+    "${FLIPPER_NFC}/nfc/protocols/slix/slix_listener.c"
+    "${FLIPPER_NFC}/nfc/protocols/slix/slix_listener_i.c"
+    "${FLIPPER_NFC}/nfc/helpers/iso13239_crc.c"
     # helpers + toolbox
     "${FLIPPER_NFC}/nfc/helpers/crypto1.c"
     "${FLIPPER_NFC}/nfc/helpers/iso14443_crc.c"
@@ -70,6 +75,9 @@ idf_component_register(
          "flipper_mfc_prng.c"
          "flipper_nested_solver.c"
          "flipper_nfc_emu.c"
+         "flipper_nfc_v_signal.c"
+         "flipper_nfc_v_signal.cpp"
+         "hal/flipper_hal_nfc_iso15693.c"
          "flipper_nfc_signal.c"
          "flipper_nfc_signal.cpp"
          "hal/flipper_hal_nfc.c"
@@ -102,7 +110,7 @@ idf_component_register(
     # (mbedtls_des3_*), gated by CONFIG_MBEDTLS_DES_C (set in sdkconfig.defaults).
     # shim/mbedtls/include/mbedtls/des.h redirects Flipper's in-tree include.
     REQUIRES flipper_core lilygo_device_driver cpp_bus_driver esp_driver_gpio
-             esp_hw_support esp_rom esp_timer mbedtls esp_driver_rmt radio_bus
+             esp_hw_support esp_rom esp_timer mbedtls esp_driver_rmt esp_driver_gptimer radio_bus
 )
 
 # The vendored upstream C, and the hal/*.c engine files (Flipper's furi_hal_nfc
@@ -170,3 +178,17 @@ set_source_files_properties("${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultra
 set_source_files_properties("${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_poller_i.c"
     PROPERTIES COMPILE_DEFINITIONS "mf_ultralight_poller_read_page_from_sector=flipper_ultralight_upstream_sector_read"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+
+# Listener state follows the zero-filled allocation contract of Furi.
+set_source_files_properties(
+    "${FLIPPER_NFC}/nfc/protocols/iso15693_3/iso15693_3_listener.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso15693_3/iso15693_3_listener_i.c"
+    "${FLIPPER_NFC}/nfc/protocols/slix/slix_listener.c"
+    "${FLIPPER_NFC}/nfc/protocols/slix/slix_listener_i.c"
+    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;stdlib.h;-include;${CMAKE_CURRENT_LIST_DIR}/../flipper_core/shim/furi.h"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+# Our model seam keeps the project's diagnostics enabled.
+set_source_files_properties("flipper_nfc_v.c" PROPERTIES COMPILE_OPTIONS "")
+
+set_property(SOURCE "${FLIPPER_NFC}/nfc/protocols/slix/slix_listener_i.c"
+    APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/flipper_nfc_slix_listener.h")

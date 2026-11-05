@@ -388,6 +388,15 @@ typedef struct {
     bool ultralight_identified;
     uint32_t counters[3], auth_attempts;
     uint8_t v_flags, dsfid, afi, ic_ref;
+    /* ISO15693/SLIX native metadata. Password bits mean supplied/verified,
+     * never a key guessed from the zero-filled model defaults. */
+    uint8_t v_security[256];
+    uint16_t v_security_count;
+    bool v_lock_dsfid, v_lock_afi;
+    bool slix_identified, slix_privacy, slix_accept_all;
+    uint8_t slix_type, slix_password_mask, slix_pointer, slix_condition;
+    bool slix_lock_eas, slix_lock_ppl, slix_system_info, slix_signature;
+    uint32_t slix_passwords[5];
     uint8_t st25tb_type;
     uint32_t system_otp;
     bool system_otp_read;
@@ -440,6 +449,17 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 void board_nfc_stop(void);
 
 typedef enum {BOARD_NFC_DATA_IDLE,BOARD_NFC_DATA_READING,BOARD_NFC_DATA_DONE,BOARD_NFC_DATA_ERROR} board_nfc_data_state_t;
+typedef struct {
+    uint8_t mask; /* read=1, write=2, privacy=4, EAS/AFI=16 */
+    uint32_t passwords[5];
+} board_nfc_v_keys_t;
+/* A NULL identity enables the privacy unlock workflow before inventory. */
+bool board_nfc_v_start(const board_nfc_tag_t *expected,const board_nfc_v_keys_t *keys);
+board_nfc_data_state_t board_nfc_v_status(unsigned *percent);
+bool board_nfc_v_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);
+bool board_nfc_v_write_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t size,
+                             const board_nfc_v_keys_t *destination_keys);
+bool board_nfc_v_emulation_available(void);
 typedef struct {
     unsigned keys_tried,keys_total;
     bool searching,key_found,exhausted;

@@ -1,6 +1,8 @@
 #include "flipper_nfc_file_i.h"
 #include <furi.h>
 #include "nfc_memory.h"
+#include "flipper_nfc_v_i.h"
+#include <nfc/protocols/slix/slix_device_defs.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_device_defs.h>
 #include <nfc/protocols/iso14443_3b/iso14443_3b_i.h>
@@ -23,7 +25,7 @@
 
 static const NfcDeviceBase *const models[] = {
     &nfc_device_iso14443_3a, &nfc_device_iso14443_3b, &nfc_device_iso14443_4a, &nfc_device_iso14443_4b,
-    &nfc_device_iso15693_3, &nfc_device_felica, &nfc_device_st25tb,
+    &nfc_device_iso15693_3, &nfc_device_slix, &nfc_device_felica, &nfc_device_st25tb,
     &nfc_device_mf_classic, &nfc_device_mf_ultralight, &nfc_device_mf_desfire,
 };
 bool flipper_nfc_st25tb_info(const uint8_t uid[8],uint8_t *type,uint16_t *blocks) {
@@ -211,8 +213,14 @@ static bool native_open(const uint8_t *text,size_t size,Native *n) {
         for(size_t i=0;i<sizeof models/sizeof models[0];i++)if(furi_string_equal_str(s,models[i]->protocol_name))n->model=models[i];
         if(!n->model || !flipper_format_get_value_count(ff,"UID",&count) || count>10 || !count)break;
         n->uid_len=count;if(!flipper_format_read_hex(ff,"UID",n->uid,count))break;
-        if(n->model==&nfc_device_iso15693_3 && (count!=8 || n->uid[0]!=0xe0))break;
+        if((n->model==&nfc_device_iso15693_3 || n->model==&nfc_device_slix) && (count!=8 || n->uid[0]!=0xe0))break;
         if(n->model==&nfc_device_mf_classic && !classic_preflight(ff,text,size))break;
+        if(n->model==&nfc_device_iso15693_3 || n->model==&nfc_device_slix){
+            uint8_t block_size=0;flipper_format_rewind(ff);
+            if(flipper_format_key_exist(ff,"Block Size")){
+                flipper_format_rewind(ff);if(!flipper_format_read_hex(ff,"Block Size",&block_size,1) || !block_size || block_size>32)break;
+            }
+        }
         flipper_format_rewind(ff);
         n->data=n->model->alloc();
         if(!n->model->set_uid(n->data,n->uid,count) || !n->model->load(n->data,ff,version))break;
@@ -278,24 +286,42 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
             t.auth_attempts=m->auth_attempts;t.blocks=m->pages_total;t.block_size=t.blocks?4:0;
             if(m->pages_read>m->pages_total)break;
             payload=m->page;n=m->pages_read*4u;
-        } else if(model==&nfc_device_iso15693_3) {
-            Iso15693_3Data *m=data;t.kind=BOARD_NFC_V;t.type=BOARD_NFC_T_ISO15693;
+        } else if(model==&nfc_device_iso15693_3 || model==&nfc_device_slix) {
+            Iso15693_3Data *m=model==&nfc_device_slix?((SlixData *)data)->iso15693_3_data:data;t.kind=BOARD_NFC_V;t.type=BOARD_NFC_T_ISO15693;
             t.v_flags=m->system_info.flags;t.dsfid=m->system_info.dsfid;t.afi=m->system_info.afi;t.ic_ref=m->system_info.ic_ref;
             t.blocks=m->system_info.block_count;t.block_size=m->system_info.block_size;
             if(t.blocks>256 || t.block_size>32)break;
             n=simple_array_get_count(m->block_data);payload=n?simple_array_cget_data(m->block_data):NULL;
+            t.v_lock_dsfid=m->settings.lock_bits.dsfid;t.v_lock_afi=m->settings.lock_bits.afi;
             flipper_format_rewind(ff);
-            if(flipper_format_key_exist(ff,"Aether raw memory")) {
+            t.v_security_count=flipper_format_key_exist(ff,"Security Status")?simple_array_get_count(m->block_security):0;
+            if(t.v_security_count>256)break;
+            if(t.v_security_count)memcpy(t.v_security,simple_array_cget_data(m->block_security),t.v_security_count);
+            if(model==&nfc_device_slix){
+                flipper_nfc_v_from_slix(&t,data);
+                const char *const names[]={"Password Read","Password Write","Password Privacy","Password Destroy","Password EAS"};
+                for(unsigned i=0;i<5;i++){flipper_format_rewind(ff);if(flipper_format_key_exist(ff,names[i]))t.slix_password_mask|=1u<<i;}
+                flipper_format_rewind(ff);t.slix_system_info=flipper_format_key_exist(ff,"Protection Pointer");
+                flipper_format_rewind(ff);t.slix_signature=flipper_format_key_exist(ff,"Signature");
+            }
+            flipper_format_rewind(ff);
+            if(flipper_format_key_exist(ff,"Aether block count")) {
                 uint32_t count=0,blocks=0,block_size=0;
+                if(n)break;
                 flipper_format_rewind(ff);
-                if(n || !flipper_format_get_value_count(ff,"Aether raw memory",&count) || !count || count>8192)break;
+                bool raw=flipper_format_key_exist(ff,"Aether raw memory");
+                flipper_format_rewind(ff);
+                if(raw && (!flipper_format_get_value_count(ff,"Aether raw memory",&count) || !count || count>8192))break;
                 flipper_format_rewind(ff);
                 if(!flipper_format_read_uint32(ff,"Aether block count",&blocks,1) || blocks>256)break;
                 if(!flipper_format_read_uint32(ff,"Aether block size",&block_size,1) || block_size>32)break;
                 if((!blocks!=!block_size) || (blocks && (count>blocks*block_size || count%block_size)))break;
-                simple_array_init(m->block_data,count);payload=simple_array_cget_data(m->block_data);n=count;
-                flipper_format_rewind(ff);
-                if(!flipper_format_read_hex(ff,"Aether raw memory",simple_array_get_data(m->block_data),count))break;
+                if(count){
+                    simple_array_init(m->block_data,count);payload=simple_array_cget_data(m->block_data);
+                    flipper_format_rewind(ff);
+                    if(!flipper_format_read_hex(ff,"Aether raw memory",simple_array_get_data(m->block_data),count))break;
+                }
+                n=count;
                 t.blocks=blocks;t.block_size=block_size;
             }
         } else if(model==&nfc_device_st25tb) {
@@ -338,6 +364,30 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
             }
             payload=text;n=size;
         }
+        if(t.kind==BOARD_NFC_V){
+            uint32_t value;
+            flipper_format_rewind(ff);
+            if(flipper_format_key_exist(ff,"Aether security count")){
+                flipper_format_rewind(ff);if(!flipper_format_read_uint32(ff,"Aether security count",&value,1) || value>t.blocks || value>256)break;
+                t.v_security_count=value;
+                flipper_format_rewind(ff);
+                if(flipper_format_key_exist(ff,"Aether block security")){
+                    flipper_format_rewind(ff);uint32_t count=0;
+                    if(!value || !flipper_format_get_value_count(ff,"Aether block security",&count) || count!=value ||
+                       !flipper_format_read_hex(ff,"Aether block security",t.v_security,value))break;
+                }
+            }
+            flipper_format_rewind(ff);
+            if(flipper_format_key_exist(ff,"Aether password mask")){
+                flipper_format_rewind(ff);if(!flipper_format_read_uint32(ff,"Aether password mask",&value,1) || value>31)break;
+                t.slix_password_mask=value;
+            }
+            flipper_format_rewind(ff);
+            if(flipper_format_key_exist(ff,"Aether SLIX metadata")){
+                flipper_format_rewind(ff);if(!flipper_format_read_uint32(ff,"Aether SLIX metadata",&value,1) || value>3)break;
+                t.slix_system_info=value&1;t.slix_signature=value&2;
+            }
+        }
         if(!copy_payload(out,cap,&n,payload,n))break;
         if(flipper_nfc_file_structured(&t)) {
             bool incomplete=false;
@@ -361,7 +411,7 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
     const NfcDeviceBase *model=&nfc_device_iso14443_3a;
     if(t->kind==BOARD_NFC_B)model=&nfc_device_iso14443_3b;
     if(t->kind==BOARD_NFC_F)model=&nfc_device_felica;
-    if(t->kind==BOARD_NFC_V)model=&nfc_device_iso15693_3;
+    if(t->kind==BOARD_NFC_V)model=t->slix_identified?&nfc_device_slix:&nfc_device_iso15693_3;
     if(t->kind==BOARD_NFC_ST25TB)model=&nfc_device_st25tb;
     if(t->type==BOARD_NFC_T_CLASSIC && (t->blocks || t->sak==8 || t->sak==9 || t->sak==0x18))model=&nfc_device_mf_classic;
     uint8_t ul_type;
@@ -390,17 +440,13 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
             for(unsigned i=0;i<3;i++){m->counter[i].counter=t->counters[i];m->tearing_flag[i].data=t->tearing[i];}
             m->auth_attempts=t->auth_attempts;m->pages_total=t->blocks?t->blocks:length/4;
             m->pages_read=length/4;if(length)memcpy(m->page,payload,length);
-        } else if(model==&nfc_device_iso15693_3) {
-            Iso15693_3Data *m=data;m->system_info.flags=t->v_flags;
-            if(length>8192)break;
-            m->system_info.dsfid=t->dsfid;m->system_info.afi=t->afi;m->system_info.ic_ref=t->ic_ref;
-            m->system_info.flags&=~ISO15693_3_SYSINFO_FLAG_MEMORY;
-            if(length && t->blocks && length==t->blocks*t->block_size) {
-                if(t->blocks>256 || !t->block_size || t->block_size>32)break;
-                m->system_info.flags|=ISO15693_3_SYSINFO_FLAG_MEMORY;
-                m->system_info.block_count=t->blocks;m->system_info.block_size=t->block_size;
-                simple_array_init(m->block_data,length);memcpy(simple_array_get_data(m->block_data),payload,length);
-                simple_array_init(m->block_security,t->blocks);
+        } else if(model==&nfc_device_iso15693_3 || model==&nfc_device_slix) {
+            if(length>8192 || t->blocks>256 || t->block_size>32 || t->v_security_count>t->blocks)break;
+            Iso15693_3Data *m=model==&nfc_device_slix?((SlixData *)data)->iso15693_3_data:data;
+            flipper_nfc_v_to_iso(m,t,payload,length);
+            if(model==&nfc_device_slix){
+                if(slix_get_type(data)!=t->slix_type)break;
+                flipper_nfc_v_to_slix(data,t);
             }
         } else if(model==&nfc_device_st25tb) {
             St25tbData *m=data;
@@ -419,14 +465,21 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
             memcpy(b->app_data,t->protocol_data,4);memcpy(&b->protocol_info,t->protocol_data+4,3);
         } else {to_iso(data,t);}
         ok=flipper_nfc_file_pack(model,data,text,size);
-        if(ok && model==&nfc_device_iso15693_3 && length &&
-           (!t->blocks || length!=t->blocks*t->block_size)) {
+        if(ok && t->kind==BOARD_NFC_V) {
             FlipperFormat *ff=format_from(*text,*size);free(*text);*text=NULL;ok=false;
-            uint32_t blocks=t->blocks,block_size=t->block_size;
-            if(ff && stream_seek(flipper_format_get_raw_stream(ff),0,StreamOffsetFromEnd) &&
-               flipper_format_write_uint32(ff,"Aether block count",&blocks,1) &&
-               flipper_format_write_uint32(ff,"Aether block size",&block_size,1) &&
-               flipper_format_write_hex(ff,"Aether raw memory",payload,length)) {
+            uint32_t blocks=t->blocks,block_size=t->block_size,security=t->v_security_count,mask=t->slix_password_mask;
+            uint32_t metadata=(t->slix_system_info?1u:0u)|(t->slix_signature?2u:0u);
+            bool extra=ff && stream_seek(flipper_format_get_raw_stream(ff),0,StreamOffsetFromEnd) &&
+                flipper_format_write_uint32(ff,"Aether security count",&security,1) &&
+                flipper_format_write_uint32(ff,"Aether password mask",&mask,1) &&
+                flipper_format_write_uint32(ff,"Aether SLIX metadata",&metadata,1);
+            if(extra && (!t->blocks || length!=t->blocks*t->block_size)){
+                extra=flipper_format_write_uint32(ff,"Aether block count",&blocks,1) &&
+                    flipper_format_write_uint32(ff,"Aether block size",&block_size,1);
+                if(extra && length)extra=flipper_format_write_hex(ff,"Aether raw memory",payload,length);
+                if(extra && security)extra=flipper_format_write_hex(ff,"Aether block security",t->v_security,security);
+            }
+            if(extra) {
                 Stream *stream=flipper_format_get_raw_stream(ff);size_t n=stream_size(stream);
                 *text=malloc(n);
                 if(*text && stream_rewind(stream) && stream_read(stream,*text,n)==n){*size=n;ok=true;}

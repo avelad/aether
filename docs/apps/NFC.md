@@ -120,10 +120,10 @@ listeners of *Emulation* below.
 
 The NFC app presents protocol metadata and memory, without Flipper's
 `supported_cards` application plugins. NFC-F discovery supplies identity rather
-than FeliCa Lite-S block/service reads. NFC-V uses generic ISO15693 commands;
-SLIX-specific native models, metadata/authentication and listeners are not wired
-into this port. Discovery uses one fixed technology mask, without a hybrid-card
-protocol picker. The official
+than FeliCa Lite-S block/service reads. NFC-V uses RFAL for generic ISO15693
+and ICODE SLIX polling, with native Flipper models for storage and emulation.
+Discovery uses one fixed technology mask. The NFC-V privacy workflow polls a
+single card before it can answer ordinary discovery. The official
 [reading guide](https://docs.flipper.net/zero/nfc/read) is the functional baseline;
 its coverage and the remaining integration work are tracked in ROADMAP §K.
 
@@ -324,6 +324,17 @@ does — holding the emulated data itself:
   configuration/session registers to the poller's compact `.nfc` layout and
   distinguishes sector 1 user pages from sector 0 password/PACK addresses.
 
+- **ISO15693 / ICODE SLIX memory mode** — `Nfc → iso15693_3`, with the
+  `slix` child for an identified ICODE family. It requires complete memory and
+  block security, plus SLIX2 system information and signature. Protected SLIX
+  regions require the corresponding known credentials. Reader writes affect
+  session RAM. On V1/V2 the ST25R3916 exposes demodulated edges on IRQ in
+  transparent mode. GPIO timestamps decode reader frames and RMT generates the
+  single-subcarrier response on MOSI. The listener owns the shared SPI bus
+  during the transparent session. AIR has no configured transparent TX route.
+  The host tests cover waveform coding and listener commands. Physical
+  reader interoperability and RF timing remain to be verified.
+
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
 the chain head, exactly like `nfc_listener_start_callback()`.
 
@@ -407,11 +418,35 @@ capability container, static/dynamic locks, counters, configuration, passwords,
 A failed or interrupted write attempt is reported as incomplete; success requires
 all planned pages to compare equal. The destination retains its own UID and keys.
 
-NFC-V uses Get System Information and requires matching geometry with four-byte
-blocks. Reads also support other block sizes within the 1,024-byte discovery
-buffer, with bounded raw reads when system information is unavailable; restore
-requires known geometry. ST25TB restoration requires a verified chip-specific
-memory map and is not enabled.
+NFC-V restore requires matching geometry and family and a complete source
+capture. The destination has its own optional SLIX read and write passwords.
+The reader checks for locked blocks that would need changing before writing and
+verifies changed blocks by reading them back. SLIX2 block 79 is a service-cycle
+counter and is excluded. Restore copies user blocks. The destination retains its
+UID, credentials, locks and configuration. ST25TB restoration requires a
+verified chip-specific memory map.
+
+## NFC-V and ICODE SLIX
+
+Discovery captures up to 256 blocks of 1–32 bytes, with a bounded raw read if
+Get System Information does not provide geometry. It distinguishes ICODE SLIX,
+SLIX-S, SLIX-L and SLIX2 from their UID patterns. Get Multiple Block Security
+Status or the Read Single Block option flag supplies block locks. SLIX2 also
+reports its protection boundary, access flags, configuration locks and
+originality signature. The memory view includes the SLIX2 counter block.
+
+**Read data** on a password-capable ICODE card accepts the supported
+eight-digit hexadecimal credentials. **Unlock NFC-V** is a secondary action
+on the idle Read screen. It accepts a privacy password for a card that cannot
+answer inventory. Hold one card near the reader. The read task keeps the RF
+field up from the challenge through inventory and memory access. Physical
+interoperability with protected tags remains to be verified.
+
+`python3 test/host/run_nfc_v.py` checks native files, partial capture policy,
+a fixed password transcript, reader frame decoding, response timing envelopes
+and the upstream listeners. `--vicinity-only` on the NFC UI runner exercises
+the idle shortcut, password forms, partial reads and board-specific emulation
+availability in both orientations.
 
 `python3 test/host/run_nfc_ultralight.py` steps the real native poller through
 public and authenticated reads of all twelve models, checks NXP memory limits
@@ -486,7 +521,7 @@ remain hardware measurements; host tests cannot establish them.
 
 Card dumps use Flipper NFC text format version 4 exclusively. The chip-free
 upstream models and serializers load and save ISO14443-3A/B, ISO14443-4A/B,
-ISO15693-3, FeliCa identity, ST25TB, Classic, Ultralight/NTAG and DESFire data.
+ISO15693-3, SLIX, FeliCa identity, ST25TB, Classic, Ultralight/NTAG and DESFire data.
 This is a protocol subset, not support for every Flipper extension or card family.
 Classic uses native `??` tokens for unknown bytes and keys; NTAG retains version,
 signature, counters, tearing flags and authentication-attempt metadata.
@@ -499,8 +534,9 @@ and payload geometry are checked before actions are offered. Unknown Classic
 blocks cannot become zero-filled writable blocks. Partial NFC-V reads use an
 identity-only native model plus `Aether block count`, `Aether block size` and
 `Aether raw memory`; Flipper ignores these optional fields, and Aether retains
-the captured bytes without inventing missing data. NFC-V restore requires a
-complete dump and known geometry. `Aether incomplete` marks bounded or protected
+the captured bytes without inventing missing data. Aether fields distinguish
+known block security, verified passwords and SLIX metadata from absent values.
+NFC-V restore requires a complete dump and known geometry. `Aether incomplete` marks bounded or protected
 structured captures.
 `Aether content checked` distinguishes an inspected DESFire directory from an
 imported directory whose access flags alone cannot establish completeness.

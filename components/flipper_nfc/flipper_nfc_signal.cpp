@@ -4,10 +4,13 @@
  * next SPI command's CS edge, matching Flipper's STM32 implementation. */
 #include "sdkconfig.h"
 #include "flipper_nfc_signal.h"
+#include "flipper_nfc_v_signal.h"
 #if !defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_rom_sys.h"
 #include "soc/soc.h"
 #include "soc/gpio_reg.h"
 #include "soc/io_mux_reg.h"
@@ -67,11 +70,8 @@ extern "C" void flipper_nfc_signal_deinit(void)
     s_pin_saved = false;
     radio_bus_unlock();
 }
-extern "C" bool flipper_nfc_signal_tx(const uint8_t *data, const uint8_t *parity, size_t bits)
+static bool transmit_symbols(size_t count,uint64_t deadline=0,int timeout_ms=20)
 {
-    if (!s_channel || !s_encoder || !s_symbols) return false;
-    size_t count = flipper_nfc_signal_encode(data, parity, bits, s_symbols, FLIPPER_NFC_SIGNAL_MAX_SYMBOLS);
-    if (!count) return false;
     radio_bus_lock();
     const FuriHalSpiBusHandle *handle = &furi_hal_spi_bus_handle_nfc;
     st25r3916_direct_cmd(handle, ST25R3916_CMD_TRANSPARENT_MODE);
@@ -80,8 +80,10 @@ extern "C" bool flipper_nfc_signal_tx(const uint8_t *data, const uint8_t *parity
     REG_WRITE(route_reg, s_rmt_route);
     rmt_transmit_config_t config = {};
     config.flags.eot_level = 0;
+    int64_t remaining=(int64_t)deadline-esp_timer_get_time();
+    if(remaining>0 && remaining<1000)esp_rom_delay_us((uint32_t)remaining);
     bool ok = rmt_transmit(s_channel, s_encoder, s_symbols, count * sizeof(uint32_t), &config) == ESP_OK;
-    if (ok) ok = rmt_tx_wait_all_done(s_channel, 20) == ESP_OK;
+    if (ok) ok = rmt_tx_wait_all_done(s_channel, timeout_ms) == ESP_OK;
     if (!ok) { rmt_disable(s_channel); rmt_enable(s_channel); }
     gpio_set_level(kMosi, 0);
     REG_WRITE(route_reg, s_spi_route);
@@ -91,6 +93,24 @@ extern "C" bool flipper_nfc_signal_tx(const uint8_t *data, const uint8_t *parity
     radio_bus_unlock();
     return ok;
 }
+extern "C" bool flipper_nfc_signal_tx(const uint8_t *data, const uint8_t *parity, size_t bits)
+{
+    if (!s_channel || !s_encoder || !s_symbols) return false;
+    size_t count = flipper_nfc_signal_encode(data, parity, bits, s_symbols, FLIPPER_NFC_SIGNAL_MAX_SYMBOLS);
+    if (!count) return false;
+    return transmit_symbols(count);
+}
+extern "C" bool flipper_nfc_signal_tx_v(const uint8_t *data,size_t length,bool slow,bool sof_only){
+    if(!s_channel || !s_symbols)return false;
+    size_t count=flipper_nfc_v_encode(data,length,slow,sof_only,s_symbols,FLIPPER_NFC_SIGNAL_MAX_SYMBOLS);
+    if(!count)return false;
+    rmt_carrier_config_t carrier={};carrier.frequency_hz=423750;carrier.duty_cycle=0.5f;
+    if(rmt_apply_carrier(s_channel,&carrier)!=ESP_OK)return false;
+    bool ok=transmit_symbols(count,flipper_nfc_v_signal_deadline(),slow?400:110);
+    rmt_apply_carrier(s_channel,nullptr);
+    return ok;
+}
+
 #else
 /* AIR's public driver exposes only I2C/IRQ, not a transparent TX pin route.
  * Keep this capability explicit until an AIR route is verified. */
@@ -98,4 +118,5 @@ extern "C" bool flipper_nfc_signal_supported(void) { return false; }
 extern "C" bool flipper_nfc_signal_init(void) { return true; }
 extern "C" void flipper_nfc_signal_deinit(void) {}
 extern "C" bool flipper_nfc_signal_tx(const uint8_t *, const uint8_t *, size_t) { return false; }
+extern "C" bool flipper_nfc_signal_tx_v(const uint8_t *,size_t,bool,bool){return false;}
 #endif

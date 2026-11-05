@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "board.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +37,7 @@ typedef enum {
     FLIPPER_EMU_MODE_UID = 0, /* answer anticollision only (UID/ATQA/SAK) */
     FLIPPER_EMU_MODE_CLASSIC, /* Mini/1K/4K from complete data and known keys */
     FLIPPER_EMU_MODE_ULTRALIGHT, /* complete identified Ultralight/NTAG memory from `dump` */
+    FLIPPER_EMU_MODE_ISO15693,
 } flipper_emu_mode_t;
 
 typedef struct {
@@ -54,6 +56,7 @@ typedef struct {
     uint64_t key_a_mask, key_b_mask;
     uint8_t ultralight_type;
     bool ultralight_identified;
+    const board_nfc_tag_t *v_tag;
     uint8_t version[8]; /* exact supported GET_VERSION response */
     uint8_t signature[32], tearing[3];
     uint32_t counters[3], auth_attempts;

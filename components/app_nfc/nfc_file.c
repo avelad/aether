@@ -1,5 +1,6 @@
 #include "nfc_file.h"
 #include "flipper_nfc_file.h"
+#include "flipper_nfc_v.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +53,7 @@ bool nfc_card_memory_emulatable(const board_nfc_tag_t *t, size_t len)
 {
     uint8_t type;
     if (!tag_valid(t, len)) return false;
+    if(t->kind==BOARD_NFC_V)return flipper_nfc_v_emulatable(t,len);
     if (t->type == BOARD_NFC_T_CLASSIC)
         return t->kind == BOARD_NFC_A && (t->uid_len == 4 || t->uid_len == 7) &&
             t->block_size == 16 && len == (size_t)t->blocks * 16 &&
@@ -69,8 +71,8 @@ bool nfc_card_writable(const board_nfc_tag_t *t, size_t len)
             t->blocks==nfc_ul_pages(type) && t->block_size==4 && nfc_ul_user_complete(type,len);
     }
     if (t->type == BOARD_NFC_T_ISO15693)
-        return t->blocks && t->blocks <= 256 && t->block_size == 4 &&
-            len == (size_t)t->blocks * 4;
+        return t->blocks && t->blocks <= 256 && t->block_size > 0 && t->block_size <= 32 &&
+            len == (size_t)t->blocks * t->block_size;
     if (t->type == BOARD_NFC_T_CLASSIC && nfc_classic_sectors(t->blocks) && t->block_size == 16) {
         for (unsigned b = 1; b < t->blocks; b++) {
             unsigned sec = nfc_classic_sector(b);

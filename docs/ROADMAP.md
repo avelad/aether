@@ -470,7 +470,9 @@ keyboard gate (Phase 8).
 | Ultralight C key dictionary | 🟢 | Explicit read-only search using Flipper's verbatim 48-key asset, user keys first, same-UID reactivation, mutual 3DES verification, progress and cancellation; host/simulator coverage; physical cards owed |
 | MIFARE Classic 1K read | ✅ | Flipper Zero's stack, vendored verbatim; 1K reads 16/16 sectors in ~5.5 s with Flipper's dictionary |
 | MIFARE Classic write (data-block restore) | 🟢 | Mini/1K/4K; known keys and 256-block read-validity map; read-back verification and partial results have host coverage; hardware regression owed |
-| Ultralight / NTAG / NFC-V write | 🟢 | Model/version checks, destination credentials, user pages only, I2C sector selection and read-back; public captures usable when all user pages are present; hardware tags owed |
+| Ultralight / NTAG write | 🟢 | Model/version checks, destination credentials, user pages only, I2C sector selection and read-back; public captures usable when all user pages are present; hardware tags owed |
+| NFC-V / ICODE SLIX read, files and restore | 🟢 | SLIX, SLIX-S, SLIX-L and SLIX2 identification, native files, up to 256 blocks, block security, SLIX2 metadata, supplied read/write/privacy passwords and verified user-block restore. Host vectors and simulator coverage. Physical tags owed |
+| NFC-V / SLIX emulation | 🟢 on V1/V2 | Native ISO15693/SLIX listeners, complete capture and required credentials, transparent IRQ RX and RMT MOSI TX. Host command and coding vectors. Physical reader timing owed. AIR has no configured transparent TX route |
 | ST25TB write | 🔴 | Requires a verified chip-specific memory map |
 | Classic Mini / 4K read/write | 🟢 | 5/40 sectors and 320/4096-byte dumps; independent host geometry/restore vectors; hardware tags owed |
 | Emulation (NFC-A UID, Ultralight/NTAG memory) | 🟢 | Twelve native models; complete identified memory required, including secret pages; I2C configuration/session mapping and listener frames have host coverage; physical reader checks owed |
@@ -494,8 +496,6 @@ baseline. These gaps are distinct from the physical checks recorded above:
 | Reading-baseline gap | State | Present behavior and required coverage |
 |---|---|---|
 | FeliCa Lite-S data and emulation | 🔴 | NFC-F discovery retains IDm/PMm only; block/service reading, complete native-file preservation and Lite-S emulation are not integrated |
-| ICODE SLIX / SLIX2 / SLIX-L / SLIX-S models | 🟡 | Generic ISO15693 public blocks are readable; family identification, SLIX native files and family-specific metadata/authentication are absent; discovery captures at most 1 KiB |
-| NFC-V / SLIX emulation | 🔴 | The Aether listener chain serves NFC-A UID, Classic and Ultralight only; ISO15693/SLIX listener and HAL integration are absent |
 | Supported-card parsers | 🔴 | The viewer presents bytes and protocol metadata; Flipper's supported-card plugins for recognized balances, validity and trips are not ported |
 | Read a specific type / hybrid cards | 🔴 | RFAL uses a fixed discovery mask; no user selection of a card's protocol/personality |
 | On-screen Classic and Ultralight C dictionary management | 🟡 | System dictionaries, user files and supplied-key reads work; browsing, adding and deleting dictionary entries in the app are absent |
@@ -504,13 +504,10 @@ baseline. These gaps are distinct from the physical checks recorded above:
 | UID-derived Ultralight / NTAG passwords | 🔴 | Public and supplied-PWD reads work; no profile-specific password generation for the toy and Xiaomi families described by Flipper |
 
 Classic Mini/1K/4K dictionaries, Ultralight/NTAG public and supplied-key reads,
-Ultralight C dictionary search, DESFire public files, NFC-A identity and generic
-NFC-V/ST25TB capture have implemented paths. ST25TB's six native models require
-per-model physical checks. Generic discovery and native file support alone do
-not imply a protocol's memory emulation or application-level decoding.
-Flipper's upstream
-[listener registry](https://github.com/flipperdevices/flipperzero-firmware/blob/dev/lib/nfc/protocols/nfc_listener_defs.c)
-also exposes ISO15693/SLIX listeners; Aether's registered chain does not use them.
+Ultralight C dictionary search, DESFire public files, NFC-A identity,
+ISO15693/SLIX and ST25TB capture have implemented paths. ST25TB's six native
+models require per-model physical checks. Native files and listener command
+vectors do not establish on-air interoperability.
 Type-4A/B content and supplied-key DESFire D40/EV1 reads extend the cited reading
 baseline. ST25TB writing and DESFire EV2/writing/application emulation remain
 separate extensions. Darkside and an on-device hardnested solver are outside

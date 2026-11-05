@@ -134,6 +134,48 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_V_UI")){
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        char fixture[512];
+        snprintf(fixture,sizeof fixture,"%s/slix2.nfc",getenv("AETHER_NFC_FIXTURES"));
+        os_i18n_set_lang(OS_LANG_ES);
+        for(int wide=0;wide<2;wide++){
+            os_app_home();os_ui_set_rotation_mode(wide?90:0);
+            unsetenv("AETHER_NFC");unsetenv("AETHER_NFC_V_FILE");
+            os_app_open("nfc");settle(130);
+            lv_obj_t *unlock=nfc_button_label(lv_screen_active(),nfc_word("Unlock NFC-V"));
+            step("privacy shortcut is visible and quiet",unlock &&
+                lv_obj_get_style_bg_opa(lv_obj_get_parent(unlock),0)==LV_OPA_TRANSP);
+            nfc_capture("vicinity-idle",wide);
+            step("privacy unlock is reachable without inventory",nfc_tap_visible("Unlock NFC-V"));settle(40);
+            lv_obj_t *key=nfc_field_at(0);
+            step("privacy key is masked",key && lv_textarea_get_password_mode(key));
+            if(key)lv_textarea_set_text(key,"0F0F0F0F");
+            nfc_capture("vicinity-privacy",wide);
+            step("submit privacy key",nfc_tap_visible("Read data"));settle(1100);
+            step("privacy unlock reaches SLIX2 result",says("ICODE SLIX2") && says("80 / 80 bloques"));
+            step("emulation follows board capability",nfc_control_visible("Emulate")==!air);
+            os_app_home();settle(30);
+
+            setenv("AETHER_NFC","E004010812345678",1);
+            setenv("AETHER_NFC_V_FILE",fixture,1);setenv("AETHER_NFC_V_PARTIAL","1",1);
+            os_app_open("nfc");settle(130);
+            step("partial SLIX2 is identified without a key",says("ICODE SLIX2") && says("4 / 80 bloques"));
+            step("partial capture offers no restore",!nfc_control_visible("Write") && !nfc_control_visible("Emulate"));
+            step("read password is accessible from the result",nfc_tap_visible("Read data"));settle(40);
+            key=nfc_field_at(0);
+            if(key)lv_textarea_set_text(key,"11223344");
+            nfc_capture("vicinity-read-key",wide);
+            step("submit read key",nfc_tap_visible("Read data"));settle(1100);
+            step("read with key reaches complete memory",says("80 / 80 bloques"));
+            step("complete SLIX2 offers restore",nfc_tap_visible("Write"));settle(30);
+            step("destination credentials start blank",nfc_field_at(0) && nfc_field_at(1) &&
+                !lv_textarea_get_text(nfc_field_at(0))[0] && !lv_textarea_get_text(nfc_field_at(1))[0]);
+            nfc_capture("vicinity-write-keys",wide);
+            os_app_home();settle(30);
+        }
+        printf("nfc vicinity: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_CONTENT_UI")){
         setenv("AETHER_KEYBOARD","1",1);unsetenv("AETHER_NFC_CLASSIC");os_ui_set_keyboard_landscape(false);
         unsigned languages=getenv("AETHER_NFC_CONTENT_LANGUAGES")?OS_LANG_COUNT:1;

@@ -19,6 +19,13 @@
 #include "flipper_nfc_port.h"
 #include "nfc_memory.h"
 #include "flipper_nfc_signal.h"
+#include "flipper_nfc_v_i.h"
+#include "flipper_nfc_v_signal.h"
+#include <nfc/protocols/iso15693_3/iso15693_3_listener_defs.h>
+#include <nfc/protocols/iso15693_3/iso15693_3_listener.h>
+#include <nfc/protocols/iso15693_3/iso15693_3_listener_i.h>
+#include <nfc/protocols/slix/slix_listener_defs.h>
+#include <nfc/helpers/iso13239_crc.h>
 #include <nfc/protocols/mf_classic/mf_classic.h>
 #include <nfc/protocols/mf_classic/mf_classic_listener_defs.h>
 
@@ -144,7 +151,80 @@ static MfClassicData *emu_build_classic(const flipper_emu_request_t *req) {
     return data;
 }
 
+/* Guard ranges before upstream helpers index the block arrays. Reader frames
+ * are untrusted, including CRC-valid requests. Unknown passwords stay unknown. */
+typedef struct {void *listener;const board_nfc_tag_t *tag;} VChild;
+static NfcCommand v_child(NfcGenericEvent event,void *context){
+    VChild *child=context;
+    Iso15693_3ListenerEvent *e=event.event_data;
+    if(e->type==Iso15693_3ListenerEventTypeCustomCommand){
+        const uint8_t *p=bit_buffer_get_data(e->data->buffer);size_t n=bit_buffer_get_size_bytes(e->data->buffer);
+        size_t at=3+((p[0]&0x20)?8:0);
+        if(n<at || p[2]!=4)return NfcCommandContinue;
+        if(p[1]==0xb3 && n>at) {
+            const uint8_t id=p[at];
+            if(!id || (id&(id-1)))return NfcCommandContinue;
+            if(!child->tag->slix_accept_all && !(id&child->tag->slix_password_mask))return NfcCommandContinue;
+        }
+    }
+    return nfc_listener_slix.run(event,child->listener);
+}
+static NfcCommand v_head(NfcGenericEvent event,void *context){
+    EmuDispatch *dispatch=context;NfcEvent *e=event.event_data;
+    if(e->type==NfcEventTypeRxEnd){
+        BitBuffer *buffer=e->data.buffer;size_t n=bit_buffer_get_size_bytes(buffer);
+        Iso15693_3Listener *listener=dispatch->head_instance;
+        if(!n && listener->session_state.wait_for_eof) {
+            // Keep the pending response intact when the reader sends EOF alone.
+            iso15693_3_listener_process_single_eof(listener);
+            return NfcCommandContinue;
+        }
+        if(n && iso13239_crc_check(Iso13239CrcTypeDefault,buffer)){
+            const uint8_t *p=bit_buffer_get_data(buffer);size_t at=2+((p[0]&0x20)?8:0);
+            const Iso15693_3Data *data=nfc_listener_iso15693_3.get_data(dispatch->head_instance);
+            if(n<4 || (p[0]&1))return NfcCommandContinue; /* single subcarrier */
+            if(!p[1])return NfcCommandContinue;
+            if(p[1]>=0x20 && p[1]<=0x24 && (n<=at+2 || p[at]>=data->system_info.block_count))return NfcCommandContinue;
+            if((p[1]==0x23 || p[1]==0x24 || p[1]==0x2c) &&
+               (n<=at+3 || (unsigned)p[at]+p[at+1]>=data->system_info.block_count))return NfcCommandContinue;
+            /* Upstream indexes multi-write data by absolute block number.
+             * Only a zero-based range fits the received data buffer. */
+            if(p[1]==0x24 && p[at]!=0)return NfcCommandContinue;
+            if(p[1]==0x2c && p[at+1]+1u>ISO15693_3_LISTENER_BUFFER_SIZE-3u)return NfcCommandContinue;
+        }
+    }
+    return emu_start_callback(*e,dispatch);
+}
+static NfcCommand v_callback(NfcEvent event,void *context){
+    NfcGenericEvent generic={.protocol=NfcProtocolInvalid,.event_data=&event};return v_head(generic,context);
+}
+static flipper_emu_result_t emu_v(const flipper_emu_request_t *req){
+    if(!req->stop || !req->dump || !flipper_nfc_v_emulatable(req->v_tag,req->dump_len) ||
+       !flipper_nfc_signal_supported() || !flipper_nfc_v_signal_init())return FLIPPER_EMU_ERROR;
+    if(furi_hal_nfc_init()!=FuriHalNfcErrorNone){flipper_nfc_hal_deinit();flipper_nfc_v_signal_deinit();return FLIPPER_EMU_ERROR;}
+    const board_nfc_tag_t *tag=req->v_tag;SlixData *slix=tag->slix_identified?slix_alloc():NULL;
+    Iso15693_3Data *iso=slix?slix->iso15693_3_data:iso15693_3_alloc();
+    flipper_nfc_v_to_iso(iso,tag,req->dump,req->dump_len);if(slix)flipper_nfc_v_to_slix(slix,tag);
+    Nfc *nfc=nfc_alloc();void *base=nfc_listener_iso15693_3.alloc(nfc,iso);
+    /* The transparent seam schedules RMT against the captured EOF timestamp;
+     * the STM32-specific software delay compensation does not apply. */
+    nfc_set_fdt_listen_fc(nfc,14);
+    VChild child={.tag=tag};
+    if(slix){child.listener=nfc_listener_slix.alloc(base,slix);nfc_listener_iso15693_3.set_callback(base,v_child,&child);}
+    EmuDispatch dispatch={.nfc=nfc,.head_run=nfc_listener_iso15693_3.run,.head_instance=base,.active=req->active};
+    if(req->active)*req->active=0;
+    nfc_start(nfc,v_callback,&dispatch);
+    while(!*req->stop)vTaskDelay(pdMS_TO_TICKS(EMU_POLL_MS));
+    nfc_stop(nfc);
+    if(child.listener)nfc_listener_slix.free(child.listener);
+    nfc_listener_iso15693_3.free(base);nfc_free(nfc);
+    if(slix)slix_free(slix);else iso15693_3_free(iso);
+    flipper_nfc_hal_deinit();flipper_nfc_v_signal_deinit();if(req->active)*req->active=0;
+    return FLIPPER_EMU_DONE;
+}
+
 flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
+    if(req && req->mode==FLIPPER_EMU_MODE_ISO15693)return emu_v(req);
     if(req == NULL || req->stop == NULL || !nfc_a_uid_valid(req->uid_len))
         return FLIPPER_EMU_ERROR;
     uint8_t type;
