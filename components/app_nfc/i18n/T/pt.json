@@ -122,6 +122,7 @@
   "T_TRANSIT_FARE": "Débito da viagem",
   "T_TRANSIT_FROM": "Válido desde",
   "T_TRANSIT_LAST": "Última operação",
+  "T_TRANSIT_LAST_RIDE": "Última viagem",
   "T_TRANSIT_LEFT": "Viagens restantes",
   "T_TRANSIT_METRO": "Metro",
   "T_TRANSIT_NUMBER": "Número do cartão",

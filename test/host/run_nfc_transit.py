@@ -20,6 +20,18 @@ with tempfile.TemporaryDirectory(prefix='aether-transit-') as folder:
     wrong_type.write_text(opal.replace('File 7 Type: 00', 'File 7 Type: 01'))
     unread = Path(folder) / 'unread.nfc'
     unread.write_text('\n'.join(line for line in opal.splitlines() if 'File 7:' not in line) + '\n')
+    clipper = (fixtures / 'transit-clipper.nfc').read_text()
+    partial = Path(folder) / 'clipper-mobile-partial.nfc'
+    mobile = clipper.replace('90 11 F2', '91 11 F2').replace('9011f2', '9111f2')
+    partial.write_text('\n'.join(line for line in mobile.replace('File 2 Type: 01', 'File 2 Type: 00')
+                                 .splitlines() if 'File 14:' not in line) + '\n')
+    full = Path(folder) / 'clipper-full-history.nfc'
+    prefix, history = clipper.rsplit('File 14: ', 1)
+    record = bytes.fromhex(history)[:32].hex(' ').upper()
+    prefix = '\n'.join(line if 'File 6: ' not in line else
+                       'Application 9011f2 File 6: ' + bytes(range(16)).hex(' ').upper()
+                       for line in prefix.split('\n'))
+    full.write_text(prefix + 'File 14: ' + ' '.join([record] * 16) + '\n')
     subprocess.run([str(binary), *(str(fixtures / f'transit-{name}.nfc')
-                                   for name in ('bip', 'troika', 'opal', 'itso')),
-                    str(wrong_type), str(unread)], check=True)
+                                   for name in ('bip', 'troika', 'opal', 'itso', 'clipper', 'podorozhnik')),
+                    str(wrong_type), str(unread), str(partial), str(full)], check=True)

@@ -194,28 +194,32 @@ static int run_nfc_test(void)
     if(getenv("AETHER_NFC_TRANSIT_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);
-        const char *profiles[]={"bip","troika","opal","itso"};
-        const char *names[]={"Bip!","Troika","Opal","ITSO"};
-        const char *expected[]={"12345 CLP","43,21 RUB","-0,52 AUD","2032-02-29"};
+        const char *profiles[]={"bip","troika","opal","itso","clipper","podorozhnik"};
+        const char *names[]={"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik"};
+        const char *expected[]={"12345 CLP","43,21 RUB","-0,52 AUD","2032-02-29","-0,52 USD","643,21 RUB"};
         mkdir("/sdcard/nfc",0777);
         for(int wide=0;wide<2;wide++){
             os_ui_set_rotation_mode(wide?90:0);
             char fixture[512];
-            snprintf(fixture,sizeof fixture,"%s/transit-opal.nfc",getenv("AETHER_NFC_FIXTURES"));
-            setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC","04112233445566",1);
-            os_app_open("nfc");settle(140);
-            step("start public DESFire read",nfc_tap_visible("Read public content"));settle(1100);
-            step("live Opal capture shows its balance",says("Opal") && says("-0,52 AUD"));
-            step("live capture opens transport data",nfc_tap_visible("Transport data"));settle(40);
-            step("Opal shows weekly journeys and the last transaction",says("Viajes esta semana") && says("2024-02-29 08:12"));
-            nfc_capture("transit-live",wide);
-            step("close transport details",nfc_tap_visible("Done"));settle(40);
-            step("save the live capture",nfc_save_as("Opal"));settle(60);
-            os_app_home();settle(50);
-            unsetenv("AETHER_NFC_TYPE4_FILE");unsetenv("AETHER_NFC");
+            for(unsigned i=2;i<=4;i+=2){
+                snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
+                setenv("AETHER_NFC_TYPE4_FILE",fixture,1);
+                setenv("AETHER_NFC",i==2?"04112233445566":"04112233445577",1);
+                os_app_open("nfc");settle(140);
+                step("start public DESFire read",nfc_tap_visible("Read public content"));settle(1100);
+                step("live capture shows its profile and balance",says(names[i]) && says(expected[i]));
+                step("live capture opens transport data",nfc_tap_visible("Transport data"));settle(40);
+                if(i==2)step("Opal shows weekly journeys and the last transaction",
+                    says("Viajes esta semana") && says("2024-02-29 08:12"));
+                nfc_capture(i==2?"transit-live":"clipper-live",wide);
+                step("close transport details",nfc_tap_visible("Done"));settle(40);
+                step("save the live capture",nfc_save_as(names[i]));settle(60);
+                os_app_home();settle(50);
+                unsetenv("AETHER_NFC_TYPE4_FILE");unsetenv("AETHER_NFC");
+            }
 
-            for(unsigned i=0;i<4;i++){
-                if(i!=2){
+            for(unsigned i=0;i<sizeof profiles/sizeof profiles[0];i++){
+                if(i!=2 && i!=4){
                     char path[128];
                     snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
                     snprintf(path,sizeof path,"/sdcard/nfc/%s.nfc",names[i]);
@@ -228,6 +232,10 @@ static int run_nfc_test(void)
                 step("select transport card",click_text(names[i]));settle(40);
                 step("saved capture opens transport data",nfc_tap_visible("Transport data"));settle(60);
                 step("transport fields match the native capture",says(expected[i]));
+                if(i==4)step("Clipper shows boarding times, operators and signed fares",
+                    says("BART") && says("Muni") && says("2024-02-29 13:08") && says("-0,25 USD") && says("(UTC)"));
+                if(i==5)step("Podorozhnik shows the last ride, fare and top-up",
+                    says("Último viaje") && says("2024-02-29 08:12") && says("67,00 RUB") && says("+1250,50 RUB"));
                 nfc_capture(profiles[i],wide);
                 if(i==0)nfc_check_scrolls(lv_screen_active());
                 os_view_pop();settle(40);

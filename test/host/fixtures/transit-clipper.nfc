@@ -1,0 +1,46 @@
+Filetype: Flipper NFC device
+Version: 4
+Device type: Mifare DESFire
+UID: 04 11 22 33 44 55 77
+ATQA: 00 44
+SAK: 20
+T0: 08
+PICC Version: 04 01 01 01 00 18 05 04 01 01 01 00 18 05 04 11 22 33 44 55 77 01 02 03 04 05 01 24
+PICC Free Memory: 4660
+PICC Change Key ID: 00
+PICC Config Changeable: true
+PICC Free Create Delete: true
+PICC Free Directory List: true
+PICC Key Changeable: true
+PICC Flags: 00
+PICC Max Keys: 00
+Application Count: 1
+Application IDs: 90 11 F2
+Application 9011f2 Change Key ID: 00
+Application 9011f2 Config Changeable: true
+Application 9011f2 Free Create Delete: true
+Application 9011f2 Free Directory List: true
+Application 9011f2 Key Changeable: true
+Application 9011f2 Flags: 00
+Application 9011f2 Max Keys: 00
+Application 9011f2 File IDs: 08 02 06 0E
+Application 9011f2 File 8 Type: 00
+Application 9011f2 File 8 Communication Settings: 00
+Application 9011f2 File 8 Access Rights: EE EE
+Application 9011f2 File 8 Size: 5
+Application 9011f2 File 8: 01 F5 C6 F5 15
+Application 9011f2 File 2 Type: 01
+Application 9011f2 File 2 Communication Settings: 00
+Application 9011f2 File 2 Access Rights: EE EE
+Application 9011f2 File 2 Size: 32
+Application 9011f2 File 2: 00 00 00 00 E9 8B 2D A8 00 00 00 00 00 00 00 00 00 00 FF CC 00 00 00 00 00 00 00 00 00 00 00 00
+Application 9011f2 File 6 Type: 01
+Application 9011f2 File 6 Communication Settings: 00
+Application 9011f2 File 6 Access Rights: EE EE
+Application 9011f2 File 6 Size: 16
+Application 9011f2 File 6: 0F 10 0F 00 01 FF 02 FF FF FF FF FF FF FF FF FF
+Application 9011f2 File 14 Type: 00
+Application 9011f2 File 14 Communication Settings: 00
+Application 9011f2 File 14 Access Rights: EE EE
+Application 9011f2 File 14 Size: 512
+Application 9011f2 File 14: 10 00 00 12 00 00 FF E7 00 00 00 00 E9 8B 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 00 00 06 00 00 00 64 00 00 00 00 E9 8A CD 18 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 00 00 04 00 00 02 12 00 00 00 00 E9 8B 2D A8 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

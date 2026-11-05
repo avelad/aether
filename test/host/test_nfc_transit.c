@@ -14,7 +14,7 @@ static void check_date(nfc_transit_date_t d,unsigned year,unsigned month,unsigne
 
 int main(int argc,char **argv)
 {
-    assert(argc==7);
+    assert(argc==11);
     board_nfc_tag_t tag;
     size_t size;
     nfc_transit_t result;
@@ -75,12 +75,49 @@ int main(int argc,char **argv)
     /* The public file is absent in the truncated native capture. */
     nfc_transit_parse(&tag,dump,10,&result);
     assert(result.profile==TRANSIT_NONE && !result.count && !result.card_number[0]);
-    for(int i=5;i<argc;i++) {
+    for(int i=7;i<=8;i++) {
         assert(nfc_file_load(argv[i],&tag,dump,sizeof dump,&size));
         nfc_transit_parse(&tag,dump,size,&result);
         assert(result.profile==TRANSIT_NONE && !result.count);
     }
 
-    puts("Transit: Bip!, Troika 1K/4K, Opal and ITSO native vectors passed");
+    assert(nfc_file_load(argv[5],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_CLIPPER && result.count==4 && !strcmp(result.card_number,"4123456789"));
+    assert(result.rows[0].field==TRANSIT_BALANCE && result.rows[0].number==-52);
+    assert(result.rows[1].field==TRANSIT_LAST_TRANSACTION && result.rows[1].date.hour==16 &&
+           result.rows[1].date.minute==22);
+    check_date(result.rows[1].date,2024,2,29);
+    assert(result.rows[2].field==TRANSIT_FARE && result.rows[2].number==530 && result.rows[2].agency==4);
+    assert(result.rows[3].field==TRANSIT_FARE && result.rows[3].number==-25 && result.rows[3].agency==18 &&
+           result.rows[3].date.hour==13 && result.rows[3].date.minute==8);
+    assert(nfc_file_load(argv[9],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_CLIPPER && !result.count && !strcmp(result.card_number,"4123456789"));
+    assert(nfc_file_load(argv[10],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_CLIPPER && result.count==18 && result.rows[17].number==-25);
+
+    assert(nfc_file_load(argv[6],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_PODOROZHNIK && result.count==5);
+    assert(result.rows[0].field==TRANSIT_BALANCE && result.rows[0].number==64321);
+    assert(result.rows[1].field==TRANSIT_TRIPS_USED && result.rows[1].number==11);
+    assert(result.rows[2].field==TRANSIT_LAST_RIDE && result.rows[2].date.hour==8 &&
+           result.rows[2].date.minute==12);
+    check_date(result.rows[2].date,2024,2,29);
+    assert(result.rows[3].field==TRANSIT_FARE && result.rows[3].number==6700);
+    assert(result.rows[4].field==TRANSIT_TOP_UP && result.rows[4].number==125050 &&
+           result.rows[4].date.hour==18 && result.rows[4].date.minute==15);
+    check_date(result.rows[4].date,2024,2,28);
+    tag.valid_blocks[0]&=~(UINT64_C(1)<<21);
+    tag.blocks=256;
+    nfc_transit_parse(&tag,dump,4096,&result);
+    assert(result.profile==TRANSIT_PODOROZHNIK && result.count==2);
+    tag.key_a_mask=0;
+    nfc_transit_parse(&tag,dump,4096,&result);
+    assert(result.profile==TRANSIT_NONE && !result.count);
+
+    puts("Transit: Bip!, Troika, Opal, ITSO, Clipper and Podorozhnik native vectors passed");
     return 0;
 }

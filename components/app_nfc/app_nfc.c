@@ -254,27 +254,40 @@ static int transit_label(nfc_transit_field_t field)
         [TRANSIT_USE_BEFORE]=T_TRANSIT_BEFORE,[TRANSIT_EXPIRY]=T_TRANSIT_EXPIRY,
         [TRANSIT_TRANSFER_END]=T_TRANSIT_TRANSFER,[TRANSIT_LAST_TRANSACTION]=T_TRANSIT_LAST,
         [TRANSIT_TOP_UP]=T_TRANSIT_TOP_UP,[TRANSIT_FARE]=T_TRANSIT_FARE,
+        [TRANSIT_LAST_RIDE]=T_TRANSIT_LAST_RIDE,
     };
     return labels[field];
+}
+
+static void transit_money(const nfc_transit_row_t *entry,char *buf,size_t cap)
+{
+    const char *sign=entry->number<0 || (s_transit.profile==TRANSIT_BIP && entry->field==TRANSIT_FARE)?"-":
+                     entry->field==TRANSIT_TOP_UP?"+":"";
+    uint32_t amount=entry->number<0?0u-(uint32_t)entry->number:(uint32_t)entry->number;
+    if(s_transit.profile==TRANSIT_BIP) {
+        snprintf(buf,cap,"%s%lu CLP",sign,(unsigned long)amount);
+        return;
+    }
+    const char *currency=s_transit.profile==TRANSIT_OPAL?"AUD":s_transit.profile==TRANSIT_CLIPPER?"USD":"RUB";
+    snprintf(buf,cap,"%s%lu%c%02lu %s",sign,(unsigned long)(amount/100),
+             os_i18n_lang()==OS_LANG_EN?'.':',',(unsigned long)(amount%100),currency);
 }
 
 static void transit_value(const nfc_transit_row_t *entry,char *buf,size_t cap)
 {
     const nfc_transit_date_t d=entry->date;
-    if(d.year && (entry->field==TRANSIT_TOP_UP || entry->field==TRANSIT_FARE)) {
-        snprintf(buf,cap,"%s%ld CLP\n%04u-%02u-%02u %02u:%02u",
-                 entry->field==TRANSIT_TOP_UP?"+":"-",(long)entry->number,d.year,d.month,d.day,d.hour,d.minute);
-    } else if(d.timed) {
-        snprintf(buf,cap,"%04u-%02u-%02u %02u:%02u",d.year,d.month,d.day,d.hour,d.minute);
+    bool money=entry->field==TRANSIT_BALANCE || entry->field==TRANSIT_TOP_UP || entry->field==TRANSIT_FARE;
+    size_t used=0;
+    if(money) {
+        transit_money(entry,buf,cap);
+        used=strlen(buf);
+    }
+    if(d.timed) {
+        snprintf(buf+used,cap-used,"%s%04u-%02u-%02u %02u:%02u",used?"\n":"",
+                 d.year,d.month,d.day,d.hour,d.minute);
     } else if(d.year) {
         snprintf(buf,cap,"%04u-%02u-%02u",d.year,d.month,d.day);
-    } else if(entry->field==TRANSIT_BALANCE && s_transit.profile==TRANSIT_BIP) {
-        snprintf(buf,cap,"%ld CLP",(long)entry->number);
-    } else if(entry->field==TRANSIT_BALANCE) {
-        long amount=labs((long)entry->number);
-        snprintf(buf,cap,"%s%ld%c%02ld %s",entry->number<0?"-":"",amount/100,
-                 os_i18n_lang()==OS_LANG_EN?'.':',',amount%100,s_transit.profile==TRANSIT_OPAL?"AUD":"RUB");
-    } else {
+    } else if(!money) {
         snprintf(buf,cap,"%ld",(long)entry->number);
     }
 }
@@ -292,7 +305,13 @@ static void transit_preview(lv_obj_t *parent)
 static void render_transit(void)
 {
     info(s_left);
-    heading(s_right,T(T_TRANSIT));
+    if(s_transit.profile==TRANSIT_CLIPPER) {
+        char title[96];
+        snprintf(title,sizeof title,"%s (UTC)",T(T_TRANSIT));
+        heading(s_right,title);
+    } else {
+        heading(s_right,T(T_TRANSIT));
+    }
     lv_obj_set_scrollable(s_right,false);
     lv_obj_t *scroll=nf_scroll(s_right);
     const char *profile=nfc_transit_name(s_transit.profile);
@@ -312,7 +331,15 @@ static void render_transit(void)
         char value[72];
         transit_value(entry,value,sizeof value);
         lv_obj_t *line=row(scroll);
-        nf_grow(small(line,T(transit_label(entry->field))));
+        const char *label=T(transit_label(entry->field));
+        char ride_label[96];
+        if(entry->agency) {
+            const char *agency=nfc_transit_clipper_agency(entry->agency);
+            if(agency)snprintf(ride_label,sizeof ride_label,"%s\n%s",label,agency);
+            else snprintf(ride_label,sizeof ride_label,"%s\n#%04X",label,(unsigned)entry->agency);
+            label=ride_label;
+        }
+        nf_grow(small(line,label));
         lv_obj_t *reading=text(line,value);
         nf_grow(reading);
         lv_obj_set_style_text_align(reading,LV_TEXT_ALIGN_RIGHT,0);

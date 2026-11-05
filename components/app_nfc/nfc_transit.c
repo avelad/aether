@@ -7,12 +7,12 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Record layouts follow Flipper's Bip!, Troika (mosgortrans), Opal and ITSO
+/* Record layouts follow Flipper's Bip!, Troika, Opal, ITSO, Clipper and Plantain
  * supported-card parsers. Decode wire bytes explicitly and use the capture's
  * validity maps before interpreting them. */
 const char *nfc_transit_name(nfc_transit_profile_t profile)
 {
-    static const char *const names[]={NULL,"Bip!","Troika","Opal","ITSO"};
+    static const char *const names[]={NULL,"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik"};
     return (unsigned)profile<sizeof names/sizeof names[0]?names[profile]:NULL;
 }
 
@@ -41,11 +41,21 @@ static nfc_transit_date_t epoch_date(unsigned year,unsigned days)
     return (nfc_transit_date_t){.year=year,.month=month,.day=days+1};
 }
 
+static nfc_transit_date_t epoch_time(unsigned year,uint32_t days,uint32_t seconds)
+{
+    nfc_transit_date_t date=epoch_date(year,days);
+    date.hour=seconds/3600;
+    date.minute=seconds/60%60;
+    date.second=seconds%60;
+    date.timed=true;
+    return date;
+}
+
 static void add(nfc_transit_t *out,nfc_transit_section_t section,nfc_transit_field_t field,
                 int32_t number,nfc_transit_date_t date)
 {
     if(out->count<sizeof out->rows/sizeof out->rows[0])
-        out->rows[out->count++]=(nfc_transit_row_t){field,section,number,date};
+        out->rows[out->count++]=(nfc_transit_row_t){.field=field,.section=section,.number=number,.date=date};
 }
 
 static void add_number(nfc_transit_t *out,nfc_transit_section_t section,nfc_transit_field_t field,int32_t number)
@@ -220,10 +230,135 @@ static void parse_troika(nfc_transit_t *out,const board_nfc_tag_t *tag,const uin
     if(out->count)out->profile=TRANSIT_TROIKA;
 }
 
+static bool parse_podorozhnik(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    /* The sector 8 identification key is shared by the 1K and 4K layouts. */
+    const uint8_t key[]={0x26,0x97,0x3e,0xa7,0x43,0x21};
+    if(!has_key(tag,dump,8,false,key))return false;
+    const uint8_t *wallet=classic_block(tag,dump,16);
+    const uint8_t *ride=classic_block(tag,dump,21);
+    const uint8_t *fare=classic_block(tag,dump,20);
+    const uint8_t *top_up=classic_block(tag,dump,18);
+    if(wallet) {
+        uint32_t cents=bits(wallet,0,32,true);
+        if(cents<=INT32_MAX)add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,cents);
+    }
+    if(ride) {
+        add_number(out,TRANSIT_MAIN,TRANSIT_TRIPS_USED,ride[0]+ride[1]);
+        uint32_t minutes=bits(ride+2,0,24,true);
+        if(minutes) {
+            add(out,TRANSIT_MAIN,TRANSIT_LAST_RIDE,0,epoch_time(2010,minutes/1440,minutes%1440*60));
+            if(fare)add_number(out,TRANSIT_MAIN,TRANSIT_FARE,bits(fare+6,0,16,true));
+        }
+    }
+    if(top_up) {
+        uint32_t minutes=bits(top_up+2,0,24,true);
+        if(minutes)
+            add(out,TRANSIT_MAIN,TRANSIT_TOP_UP,bits(top_up+8,0,24,true),
+                epoch_time(2010,minutes/1440,minutes%1440*60));
+    }
+    return out->count>0;
+}
+
+enum { CLIPPER_RIDES=16, CLIPPER_RECORD_SIZE=32 };
+typedef struct {
+    uint32_t timestamp;
+    uint16_t agency;
+    int16_t fare;
+} clipper_ride_t;
+
+typedef struct {
+    uint32_t serial,updated;
+    int16_t balance;
+    bool has_wallet,has_index;
+    uint8_t index[CLIPPER_RIDES];
+    clipper_ride_t rides[CLIPPER_RIDES];
+} clipper_t;
+
+typedef struct {
+    nfc_transit_t *out;
+    clipper_t clipper[2];
+} desfire_transit_t;
+
+static int16_t clipper_amount(const uint8_t *data)
+{
+    int32_t cents=bits(data,0,16,false);
+    return cents>INT16_MAX?cents-65536:cents;
+}
+
+static void clipper_content(clipper_t *card,const flipper_nfc_content_t *file)
+{
+    const uint8_t *p=file->data;
+    if(!file->readable)return;
+    if(file->file==14 && file->standard && file->declared>=CLIPPER_RIDES*CLIPPER_RECORD_SIZE) {
+        unsigned first=file->offset/CLIPPER_RECORD_SIZE;
+        for(unsigned i=0;i<file->length/CLIPPER_RECORD_SIZE && first+i<CLIPPER_RIDES;i++,p+=CLIPPER_RECORD_SIZE) {
+            if(p[0]==0x10)
+                card->rides[first+i]=(clipper_ride_t){
+                    .timestamp=bits(p+12,0,32,false),.agency=bits(p+2,0,16,false),
+                    .fare=clipper_amount(p+6),
+                };
+        }
+    } else if(!file->offset) {
+        if(file->file==8 && file->standard && file->length>=5 && file->declared>=5) {
+            card->serial=bits(p+1,0,32,false);
+        } else if(file->file==2 && file->backup && file->length>=32 && file->declared>=32) {
+            card->has_wallet=true;
+            card->balance=clipper_amount(p+0x12);
+            card->updated=bits(p+4,0,32,false);
+        } else if(file->file==6 && file->backup && file->length>=CLIPPER_RIDES && file->declared>=CLIPPER_RIDES) {
+            memcpy(card->index,p,sizeof card->index);
+            card->has_index=true;
+        }
+    }
+}
+
+static nfc_transit_date_t clipper_date(uint32_t seconds)
+{
+    return epoch_time(1900,seconds/86400,seconds%86400);
+}
+
+static bool parse_clipper(nfc_transit_t *out,const clipper_t *card)
+{
+    if(!card->serial && !card->has_wallet)return false;
+    out->profile=TRANSIT_CLIPPER;
+    if(card->serial)
+        snprintf(out->card_number,sizeof out->card_number,"%" PRIu32,card->serial);
+    if(card->has_wallet)add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,card->balance);
+    if(card->updated)add(out,TRANSIT_MAIN,TRANSIT_LAST_TRANSACTION,0,clipper_date(card->updated));
+    uint16_t seen=0;
+    for(unsigned i=0;card->has_index && i<CLIPPER_RIDES;i++) {
+        unsigned slot=card->index[i];
+        if(slot==0xff)break;
+        if(slot>=CLIPPER_RIDES || (seen&(1u<<slot)))continue;
+        seen|=1u<<slot;
+        const clipper_ride_t *ride=&card->rides[slot];
+        if(!ride->agency || !ride->timestamp)continue;
+        add(out,TRANSIT_MAIN,TRANSIT_FARE,ride->fare,clipper_date(ride->timestamp));
+        out->rows[out->count-1].agency=ride->agency;
+    }
+    return true;
+}
+
+const char *nfc_transit_clipper_agency(uint16_t agency)
+{
+    static const char *const names[]={
+        [0x01]="AC Transit",[0x04]="BART",[0x06]="Caltrain",[0x08]="CCTA",[0x0b]="GGT",
+        [0x0f]="SamTrans",[0x11]="VTA",[0x12]="Muni",[0x19]="GG Ferry",[0x1b]="SF Bay Ferry",
+    };
+    return agency<sizeof names/sizeof names[0]?names[agency]:NULL;
+}
+
 static bool parse_desfire(const flipper_nfc_content_t *file,void *context)
 {
-    nfc_transit_t *out=context;
+    desfire_transit_t *state=context;
+    nfc_transit_t *out=state->out;
     const uint8_t opal_aid[]={0x31,0x45,0x53},itso_aid[]={0x16,0x02,0xa0};
+    if((file->application[0]==0x90 || file->application[0]==0x91) &&
+       file->application[1]==0x11 && file->application[2]==0xf2) {
+        clipper_content(&state->clipper[file->application[0]-0x90],file);
+        return true;
+    }
     const uint8_t *p=file->data;
     if(!file->standard || !file->readable || file->offset)return true;
     if(file->file==7 && file->declared==16 && file->length==16 && !memcmp(file->application,opal_aid,3)) {
@@ -264,10 +399,13 @@ void nfc_transit_parse(const board_nfc_tag_t *tag,const uint8_t *dump,size_t siz
     memset(out,0,sizeof *out);
     if(!tag || !dump || !size || tag->kind!=BOARD_NFC_A)return;
     if(tag->type==BOARD_NFC_T_DESFIRE) {
-        flipper_nfc_file_content_each(dump,size,parse_desfire,out);
+        desfire_transit_t state={.out=out};
+        if(flipper_nfc_file_content_each(dump,size,parse_desfire,&state) &&
+           !parse_clipper(out,&state.clipper[0]))parse_clipper(out,&state.clipper[1]);
     } else if(tag->type==BOARD_NFC_T_CLASSIC && (tag->blocks==64 || tag->blocks==256) &&
               size==(size_t)tag->blocks*16) {
         if(parse_bip(out,tag,dump))out->profile=TRANSIT_BIP;
+        else if(parse_podorozhnik(out,tag,dump))out->profile=TRANSIT_PODOROZHNIK;
         else parse_troika(out,tag,dump);
     }
 }

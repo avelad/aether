@@ -122,6 +122,7 @@
   "T_TRANSIT_FARE": "Débit du trajet",
   "T_TRANSIT_FROM": "Valable à partir du",
   "T_TRANSIT_LAST": "Dernière opération",
+  "T_TRANSIT_LAST_RIDE": "Dernier trajet",
   "T_TRANSIT_LEFT": "Trajets restants",
   "T_TRANSIT_METRO": "Métro",
   "T_TRANSIT_NUMBER": "Numéro de carte",

@@ -143,11 +143,15 @@ three top-ups and three fare charges. Troika (Classic 1K/4K) groups decoded
 Metro, Ediny and TAT tickets and shows their recorded balance, trip counts and
 validity fields when the ticket layout supplies them. Opal (DESFire) shows
 balance in AUD, weekly journeys and the last transaction time. ITSO (DESFire)
-shows the card number and expiry date.
+shows the card number and expiry date. Clipper (DESFire plastic and mobile
+application layouts) shows the serial number, USD balance, wallet update time
+and up to 16 indexed fares with operators and boarding times in UTC.
+Podorozhnik (Classic 1K/4K) shows the RUB balance, total trips taken, most
+recent ride and fare, and most recent top-up.
 
 Classic recognition checks the known sector keys and only interprets blocks
-marked as read. DESFire recognition checks the application ID, standard file
-type and available record bytes. The summary is computed from the captured
+marked as read. DESFire recognition checks the application ID, expected file
+types and available record bytes. The summary is computed from the captured
 bytes and reflects the data stored on the card at capture time.
 The layouts follow Flipper's
 [supported-card parsers](https://github.com/flipperdevices/flipperzero-firmware/tree/dev/applications/main/nfc/plugins/supported_cards).

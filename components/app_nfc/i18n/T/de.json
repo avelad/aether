@@ -122,6 +122,7 @@
   "T_TRANSIT_FARE": "Fahrpreis",
   "T_TRANSIT_FROM": "Gültig ab",
   "T_TRANSIT_LAST": "Letzte Transaktion",
+  "T_TRANSIT_LAST_RIDE": "Letzte Fahrt",
   "T_TRANSIT_LEFT": "Verbleibende Fahrten",
   "T_TRANSIT_METRO": "Metro",
   "T_TRANSIT_NUMBER": "Kartennummer",

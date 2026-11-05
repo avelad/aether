@@ -14,7 +14,7 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *tag, const uint8_t *data,
 /* A native DESFire/Type-4 document stays structured in the payload. */
 bool flipper_nfc_file_structured(const board_nfc_tag_t *tag);
 typedef struct {
-    bool ndef,readable,iso7816,standard;
+    bool ndef,readable,iso7816,standard,backup;
     uint8_t iso_aid[16],iso_aid_length;
     uint8_t application[3];
     uint16_t file;
