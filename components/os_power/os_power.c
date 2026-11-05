@@ -334,21 +334,9 @@ bool os_power_screen_is_on(void) { return s_screen_on; }
 /* --- the power button ---------------------------------------------------- */
 #ifdef ESP_PLATFORM
 
-/* V1'S NUMBER STILL NEEDS THE SCHEMATIC.
- *
- * The T-Display-P4's power key is not on the XL9535 expander — its pins are all
- * accounted for in device/t_display_p4/v1/config.h (t_display_p4_config.h
- * before driver 2.3.0) and none of them is a key — so it is a
- * plain GPIO, and the schematics in hardware/ are what say which. A text search
- * of those PDFs does not find it, because their net labels are placed
- * graphically; somebody has to read the sheet.
- *
- * Everything else here is written so that only this constant changes when they
- * do, and the state machine it feeds is host-tested without any of it.
- *
- * -1 disables the task rather than polling a pin nobody has confirmed. A wrong
- * guess here does not fail loudly: it reads whatever that pin happens to be and
- * opens the power menu when somebody touches a header. */
+/* V1 has no power button (its config.h declares only BOOT 35), so -1 there
+ * disables the task and the Power tile opens the menu. The state machine it
+ * feeds is host-tested without any hardware. */
 #ifndef OS_POWER_BUTTON_GPIO
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
     defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
@@ -418,8 +406,7 @@ static void pwrbtn_task(void *arg)
 void os_power_button_start(void)
 {
 #if OS_POWER_BUTTON_GPIO < 0
-    ESP_LOGW(TAG, "power button GPIO unknown — see hardware/README.md; "
-                  "long-press menu disabled");
+    ESP_LOGI(TAG, "no power button on this board; the Power tile opens the menu");
 #else
     xTaskCreatePinnedToCore(pwrbtn_task, "pwrbtn", 3072, NULL, 5, NULL, 1);
 #endif

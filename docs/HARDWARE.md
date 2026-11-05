@@ -199,7 +199,7 @@ audio and battery paths (§§5d–5e).
 | IMU | **done** | It follows the screen. Auto-rotate reads the accelerometer continuously whatever is on screen, but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display |
 | GNSS | **done** | `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` runs a hold-based power policy |
 | Screen | open | `SetScreenSleep(bool)`; the panel is the light on the AMOLED, so what is left to measure is whether sleep beats blanking |
-| Power off | **built; V1 button unknown** | The power menu calls `board_prepare_power_off()`. V1's button GPIO is unknown — `OS_POWER_BUTTON_GPIO` is -1 and the task does not start. V2/AIR use GPIO 11, active-low (§5c) |
+| Power off | **built** | The power menu calls `board_prepare_power_off()`. V1 has no power button — `OS_POWER_BUTTON_GPIO` is -1 and the task does not start; the Power tile opens the menu. V2/AIR use GPIO 11, active-low (§5c) |
 | Boot | **done: 1434 ms driver init** | L76K identified on first use, driver logging at WARNING (§0) |
 
 *Each needs a current measurement either side to be worth anything. **A power
@@ -217,7 +217,7 @@ visible in the simulator.
 
 **Touch gestures.** The touch API exposes `gesture`, `edge_touch` and
 `SetGestureWakeEnabled(bool)`. A double-tap to wake is a real feature on a device
-whose only other way in is the power button; edge events arrive as events, not as
+whose only other way in is a touch or, on V2/AIR, the power button; edge events arrive as events, not as
 phantom touches at (0,0), which the simulator cannot reproduce.
 
 ---
@@ -265,28 +265,20 @@ memory.
    card yanked mid-write, then change it.*
 2. **USB mass storage** (LILYGO `1d4f883`) — Files is the app that would want it.
 
-## 5c. The power button's GPIO
+## 5c. The power button
 
-It is not on the XL9535 — every pin of that expander is accounted for in
-`device/t_display_p4/v1/config.h` and none is a key — so it is a plain GPIO.
+**V1 has none.** Its `config.h` declares only BOOT 35, so `OS_POWER_BUTTON_GPIO`
+is -1 there and `os_power_button_start()` returns without starting a task; the
+Power tile opens the power menu.
 
-**V2 and the AIR state it; V1 does not.** V2's `config.h` declares BOOT 35,
+**V2 and the AIR have one on GPIO 11.** V2's `config.h` declares BOOT 35,
 KEY 26 and POWER 11; the AIR's declares BOOT 35, KEY 49 and POWER 11.
-[`os_power.c`](../components/os_power/os_power.c) uses GPIO 11 on both, as a
-pulled-up input read low as pressed, following LILYGO's AIR HAL
+[`os_power.c`](../components/os_power/os_power.c) reads GPIO 11 on both as a
+pulled-up input, low when pressed, following LILYGO's AIR HAL
 ([`power.cpp`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/1bf385bf148764dcbbb540d16a95967ca406ea0c/main/hal/device/t_display_p4_air/power.cpp)).
-V1's config has only BOOT 35, and V2 moves V1's I²C pins, 3V3 enable and touch
-interrupt, so 11 on a V2 says nothing about a V1.
-
-**Guessing is worse than waiting.** `OS_POWER_BUTTON_GPIO` is -1 on V1 and
-`os_power_button_start()` logs and returns rather than polling an unconfirmed
-pin: a wrong pin would open the power menu when a header is touched, which looks
-like a haunted device, not a bug. The schematics' net labels are placed
-graphically, so the answer needs a person reading the sheet at zoom. Everything
-downstream changes with that one constant: the state machine in `os_pwrbtn.c`
-has no hardware in it and is host-tested through a bounce, a press held at boot,
-and the 49.7-day tick wrap. Short presses toggle the screen, long presses open
-the power menu.
+The state machine in `os_pwrbtn.c` has no hardware in it and is host-tested
+through a bounce, a press held at boot, and the 49.7-day tick wrap. Short presses
+toggle the screen, long presses open the power menu.
 
 ## 5d. The V2 board
 
@@ -718,14 +710,12 @@ Ethernet and no keyboard expansion.
 
 ## 6. Open measurements
 
-1. **The V1 power button's GPIO** (§5c), then `board_prepare_power_off()` behind
-   it — the item whose absence risks a corrupt card.
-2. **Power budget, the rest**: Wi-Fi associated, Ethernet with a link, brightness
+1. **Power budget, the rest**: Wi-Fi associated, Ethernet with a link, brightness
    levels, GNSS, and the draw on the USB side (charger included).
-3. **AMOLED sleep versus blank** (§3).
-4. **microSD removal detection** with a card pulled mid-write (§5b).
-5. **Power-off charging** (§5).
-6. **V2 and the AIR**: display/touch, card insertion/removal, camera/profile,
+2. **AMOLED sleep versus blank** (§3).
+3. **microSD removal detection** with a card pulled mid-write (§5b).
+4. **Power-off charging** (§5).
+5. **V2 and the AIR**: display/touch, card insertion/removal, camera/profile,
    motion axes, C5 link/update, haptics, power-key short/long presses and
    restart/power-off; on V2 the accessory; on the AIR, a capture of the nRF9151's
    UART first (§5e).

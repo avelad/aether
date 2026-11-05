@@ -502,10 +502,9 @@ target:
    than blanking ([HARDWARE §3](HARDWARE.md)).
 2. **Airplane mode against the rail** — the co-processor actually unpowered, and
    the link recovering ([HARDWARE §2](HARDWARE.md)).
-3. **The V1 power button's GPIO** ([HARDWARE §5c](HARDWARE.md)).
-4. **V2 and AIR LR2021 hardware checks; PMIC and audio on both**
+3. **V2 and AIR LR2021 hardware checks; PMIC and audio on both**
    — AXP517, ES8389 (V2), ES8390 (AIR).
-5. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
+4. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
 
 Answered, and recorded in the documents that ask them: the SDIO link beside the
 microSD (yes), the SDIO→UART re-mux (not needed), the SKY13453 routing (LoRa antenna

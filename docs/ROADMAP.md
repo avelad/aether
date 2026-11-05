@@ -68,7 +68,7 @@ LILYGO released together for the AIR's LR2021).
 
 | Phase | State | Outstanding |
 |---|---|---|
-| [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | V1 power-button GPIO; V2/AIR power-key hardware checks and boot time |
+| [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | V2/AIR power-key hardware checks and boot time |
 | [1 · OS shell](#phase-1--os-shell) | ✅ | AMOLED sleep vs. blank measurement |
 | [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
@@ -103,8 +103,8 @@ LILYGO released together for the AIR's LR2021).
 **Open**
 
 - **Boot time on V2 and the AIR.** Both run `Init(kSync)`; unmeasured.
-- **V1 power button.** The GPIO is unconfirmed (`OS_POWER_BUTTON_GPIO` is −1, so
-  the long-press power menu is unreachable by button; the Power tile reaches it).
+- **V1 has no power button.** `OS_POWER_BUTTON_GPIO` is −1 there; the Power tile
+  opens the power menu.
 - **V2/AIR power button hardware checks.** Both use GPIO 11, active-low; short
   press toggles the screen and long press opens the power menu. The state machine
   is host-tested.
@@ -637,12 +637,10 @@ a release; **owed** on hardware against GitHub, which has no release yet.
 - V2/AIR front LED polarity, visibility, current and screen-off reminders.
 - V2 USB Ethernet topology, DHCP/DNS/traffic, Wi-Fi route fallback, Type-A power, PD charging and USB shutdown; Type-A MSC/HID and Type-C OTG.
 - Power-off charging screen; double-tap to wake.
-- Classic Darkside/on-device hardnested solving and physical recovery validation;
-  Classic transparent TX route on AIR.
-- DESFire authenticated content and Type-4B application reads.
+- Classic weak nested recovery on physical cards; Classic transparent TX route on AIR.
 - AIR infrared RX/TX, carrier, range and long AC frames on hardware.
 - Cellular service through the AIR's nRF9151; its GNSS path on hardware.
 - Network discovery coverage and latency on V1 Ethernet and hosted Wi-Fi.
 - exFAT detection on a card that does not mount (MESHTASTIC §7).
 - Joining a hidden Wi-Fi network by typing its SSID (WIFI §3.4).
-- Firmware update from the internet.
+- Firmware update from the Internet on hardware, against a published GitHub release.

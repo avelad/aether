@@ -932,7 +932,7 @@ AIR yet.
 ![Power in portrait](../images/apps/power-portrait.png)
 ![Power in landscape](../images/apps/power-landscape.png)
 
-The power menu as a tile, because V1's power button has no confirmed GPIO yet.
+The power menu as a tile, because V1 has no power button.
 
 **What it does**
 - **Power off** (a second tap confirms; the card is unmounted first) or
