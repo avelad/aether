@@ -344,6 +344,13 @@ static void render_transit(void)
         small(scroll,T(T_TRANSIT_NUMBER));
         text(scroll,s_transit.card_number);
     }
+    if(s_transit.profile==TRANSIT_CRTM) {
+        char summary[96];
+        snprintf(summary,sizeof summary,T(T_FILES_READ),s_tag.files_read,s_tag.files);
+        text(scroll,summary);
+        if(s_tag.protected_content)small(scroll,T(T_PROTECTED));
+    } else if(s_transit.profile==TRANSIT_RENFE_VALENCIA && !s_transit.count)
+        small(scroll,T(T_TRANSIT_NO_RECORDS));
     static const int titles[]={
         [TRANSIT_METRO]=T_TRANSIT_METRO,[TRANSIT_EDINY]=T_TRANSIT_EDINY,
         [TRANSIT_TAT]=T_TRANSIT_TAT,[TRANSIT_GROUND]=T_TRANSIT_GROUND,

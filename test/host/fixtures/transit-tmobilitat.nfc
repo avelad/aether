@@ -1,0 +1,11 @@
+Filetype: Flipper NFC device
+Version: 4
+Device type: ISO14443-4A
+UID: 05 11 22 33 44 55 A2
+ATQA: 00 44
+SAK: 20
+T0: 78
+TA(1): 77
+TB(1): 81
+TC(1): 02
+T1...Tk: 2A 26 00 BC 61 4E

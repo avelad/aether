@@ -261,28 +261,35 @@ static int run_nfc_test(void)
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);
         const char *profiles[]={"bip","troika","opal","itso","clipper","podorozhnik","myki","tianjin",
-                                "moscow-social","zaragoza","lazo","zaragoza-personal"};
+                                "moscow-social","zaragoza","lazo","zaragoza-personal",
+                                "renfe-valencia","tmobilitat","crtm"};
         const char *names[]={"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik","myki","TRT Tianjin Metro",
-                             "Moscow Social Card","Tarjeta Bus Zaragoza","Tarjeta Lazo","Zaragoza personal"};
+                             "Moscow Social Card","Tarjeta Bus Zaragoza","Tarjeta Lazo","Zaragoza personal",
+                             "Renfe Valencia","T-mobilitat","CRTM Madrid"};
         const char *expected[]={"12345 CLP","43,21 RUB","-0,52 AUD","2032-02-29","-0,52 USD","643,21 RUB",
-                                "308425246801359","6,20 CNY","2028-12","9,235 EUR","5,00 EUR","2026-04-30"};
+                                "308425246801359","6,20 CNY","2028-12","9,235 EUR","5,00 EUR","2026-04-30",
+                                "Viajes restantes","012345678DZ","0 / 12 archivos leídos"};
+        const unsigned live_profiles[]={2,4,6,13,14};
+        const char *live_uid[]={"04112233445566","04112233445577","04112233445588",
+                                "051122334455A2","041122334455A1"};
         mkdir("/sdcard/nfc",0777);
         for(int wide=0;wide<2;wide++){
             os_ui_set_rotation_mode(wide?90:0);
             char fixture[512];
-            const char *live_uid[]={"04112233445566","04112233445577","04112233445588"};
-            for(unsigned i=2;i<=6;i+=2){
+            for(unsigned live=0;live<sizeof live_profiles/sizeof live_profiles[0];live++){
+                unsigned i=live_profiles[live];
                 snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
                 setenv("AETHER_NFC_TYPE4_FILE",fixture,1);
-                setenv("AETHER_NFC",live_uid[i/2-1],1);
+                setenv("AETHER_NFC",live_uid[live],1);
                 os_app_open("nfc");settle(140);
-                step("start public DESFire read",nfc_tap_visible("Read public content"));settle(1100);
+                step("start public contactless content read",nfc_tap_visible("Read public content"));settle(1100);
                 step("live capture shows its profile",says(names[i]));
                 step("live capture opens transport data",nfc_tap_visible("Transport data"));settle(40);
                 if(i==2)step("Opal shows weekly journeys and the last transaction",
                     says("Viajes esta semana") && says("2024-02-29 08:12"));
                 step("live transport details match the card",says(expected[i]));
-                nfc_capture(i==2?"transit-live":i==4?"clipper-live":"myki-live",wide);
+                char capture[64];snprintf(capture,sizeof capture,"%s-live",profiles[i]);
+                nfc_capture(capture,wide);
                 step("close transport details",nfc_tap_visible("Done"));settle(40);
                 step("save the live capture",nfc_save_as(names[i]));settle(60);
                 os_app_home();settle(50);
@@ -290,7 +297,7 @@ static int run_nfc_test(void)
             }
 
             for(unsigned i=0;i<sizeof profiles/sizeof profiles[0];i++){
-                if(i!=2 && i!=4 && i!=6){
+                if(i!=2 && i!=4 && i!=6 && i!=13 && i!=14){
                     char path[128];
                     snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
                     snprintf(path,sizeof path,"/sdcard/nfc/%s.nfc",names[i]);
@@ -317,6 +324,8 @@ static int run_nfc_test(void)
                     says("CT420137") && says("2026-08-24 22:44"));
                 if(i==11)step("Zaragoza personal shows both subscription periods",
                     says("BP876543") && says("Abono 1") && says("Abono 2") && says("2026-02-15"));
+                if(i==14)step("Madrid reports protected content",
+                    says("Parte del contenido requiere una clave"));
                 nfc_capture(profiles[i],wide);
                 if(i==0 || i==11)nfc_check_scrolls(lv_screen_active());
                 os_view_pop();settle(40);

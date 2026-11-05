@@ -13,7 +13,7 @@ const char *nfc_transit_name(nfc_transit_profile_t profile)
 {
     static const char *const names[]={
         NULL,"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik","myki","TRT Tianjin Metro","Moscow Social Card",
-        "Tarjeta Bus Zaragoza","Tarjeta Lazo",
+        "Tarjeta Bus Zaragoza","Tarjeta Lazo","SUMA / Móbilis (Renfe)","T-mobilitat","CRTM Madrid",
     };
     return (unsigned)profile<sizeof names/sizeof names[0]?names[profile]:NULL;
 }
@@ -422,6 +422,40 @@ static bool parse_zaragoza(nfc_transit_t *out,const board_nfc_tag_t *tag,const u
     return true;
 }
 
+/* Metroflip's renfe_sum10 layout covers Valencia SUMA and Móbilis cards
+ * issued by Renfe. Require two matching sector keys before interpreting it. */
+static bool parse_renfe_valencia(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t sector0[]={0xa8,0x84,0x4b,0x0b,0xca,0x06};
+    const uint8_t sector2[]={0x74,0x99,0x34,0xcc,0x8e,0xd3};
+    if(!has_key(tag,dump,0,false,sector0) || !has_key(tag,dump,2,false,sector2))return false;
+    out->profile=TRANSIT_RENFE_VALENCIA;
+    const uint8_t *p=classic_block(tag,dump,5);
+    if(p && !memcmp(p,"\x01\x00\x00\x00",4))
+        add_number(out,TRANSIT_MAIN,TRANSIT_TRIPS_LEFT,p[4]);
+    return true;
+}
+
+static bool parse_tmobilitat(nfc_transit_t *out,const board_nfc_tag_t *tag)
+{
+    if(tag->ats_len<2 || tag->ats_len>sizeof tag->ats || tag->ats[0]!=tag->ats_len)return false;
+    const uint8_t t0=tag->ats[1];
+    const unsigned start=2+!!(t0&0x10)+!!(t0&0x20)+!!(t0&0x40);
+    if(start>tag->ats_len)return false;
+    uint32_t serial=flipper_nfc_tmobilitat_serial(tag->ats+start,tag->ats_len-start);
+    if(!serial)return false;
+    const char letters[]="TRWAGMYFPDXBNJZSQVHLCKE";
+    unsigned remainder=serial%23;
+    snprintf(out->card_number,sizeof out->card_number,"%09" PRIu32 "%c%c",
+             serial,letters[(serial/23+remainder+1)%23],letters[remainder]);
+    out->profile=TRANSIT_TMOBILITAT;
+    return true;
+}
+
+/* CRTM's BIT application as captured on Multi. The AID alone is shared with
+ * other networks. The 12 file IDs, types and sizes form the signature. */
+static const uint8_t crtm_sizes[]={141,141,141,132,132,132,16,62,38,17,43,167};
+enum { CRTM_FILES=sizeof crtm_sizes/sizeof crtm_sizes[0] };
 enum { CLIPPER_RIDES=16, CLIPPER_RECORD_SIZE=32 };
 typedef struct {
     uint32_t timestamp;
@@ -440,6 +474,8 @@ typedef struct {
 typedef struct {
     nfc_transit_t *out;
     clipper_t clipper[2];
+    uint16_t crtm_seen;
+    bool crtm_mismatch;
 } desfire_transit_t;
 
 static int16_t clipper_amount(const uint8_t *data)
@@ -515,6 +551,16 @@ static bool parse_desfire(const flipper_nfc_content_t *file,void *context)
 {
     desfire_transit_t *state=context;
     nfc_transit_t *out=state->out;
+    if(!memcmp(file->application,"\x00\x00\x01",3)) {
+        unsigned id=file->file;
+        if(!file->offset) {
+            if(id>=CRTM_FILES || file->declared!=crtm_sizes[id] ||
+               (id<8?!file->backup:!file->standard) || (state->crtm_seen&(1u<<id)))
+                state->crtm_mismatch=true;
+            else state->crtm_seen|=1u<<id;
+        }
+        return true;
+    }
     const uint8_t opal_aid[]={0x31,0x45,0x53},itso_aid[]={0x16,0x02,0xa0};
     if((file->application[0]==0x90 || file->application[0]==0x91) &&
        file->application[1]==0x11 && file->application[2]==0xf2) {
@@ -569,16 +615,22 @@ static bool parse_desfire(const flipper_nfc_content_t *file,void *context)
 void nfc_transit_parse(const board_nfc_tag_t *tag,const uint8_t *dump,size_t size,nfc_transit_t *out)
 {
     memset(out,0,sizeof *out);
-    if(!tag || !dump || !size || tag->kind!=BOARD_NFC_A)return;
+    if(!tag || tag->kind!=BOARD_NFC_A)return;
+    if(tag->type==BOARD_NFC_T_TYPE4 && parse_tmobilitat(out,tag))return;
+    if(!dump || !size)return;
     if(tag->type==BOARD_NFC_T_DESFIRE) {
         desfire_transit_t state={.out=out};
-        if(flipper_nfc_file_content_each(dump,size,parse_desfire,&state) &&
-           !parse_clipper(out,&state.clipper[0]))parse_clipper(out,&state.clipper[1]);
+        if(flipper_nfc_file_content_each(dump,size,parse_desfire,&state)) {
+            if(!state.crtm_mismatch && state.crtm_seen==(1u<<CRTM_FILES)-1)
+                out->profile=TRANSIT_CRTM;
+            else if(!parse_clipper(out,&state.clipper[0]))parse_clipper(out,&state.clipper[1]);
+        }
     } else if(tag->type==BOARD_NFC_T_CLASSIC && (tag->blocks==64 || tag->blocks==256) &&
               size==(size_t)tag->blocks*16) {
         if(parse_bip(out,tag,dump))out->profile=TRANSIT_BIP;
         else if(parse_moscow_social(out,tag,dump))return;
         else if(parse_zaragoza(out,tag,dump))return;
+        else if(parse_renfe_valencia(out,tag,dump))return;
         else if(parse_podorozhnik(out,tag,dump))out->profile=TRANSIT_PODOROZHNIK;
         else parse_troika(out,tag,dump);
     } else if(tag->type==BOARD_NFC_T_ULTRALIGHT) {

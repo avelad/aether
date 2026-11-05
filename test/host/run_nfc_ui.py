@@ -101,9 +101,10 @@ for board in ('v1', 'v2', 'air'):
             elif not args.cancel_only:
                 runs.insert(0, ('normal', env))
             for case, run_env in runs:
+                transit_timeout = 180 if args.transit_only else 90
                 result = subprocess.run([str(sim), '--test-nfc'], cwd=work, env=run_env,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True, timeout=900 if args.content_only or args.content_languages else 900 if args.magic_read_only or args.magic_read_languages else 900 if args.ultralight_only or args.ultralight_languages else 900 if args.magic_languages else 240 if args.magic_only else 900 if args.advanced_languages else 150 if args.advanced_only else 120 if args.classic_only else 90)
+                                        text=True, timeout=900 if args.content_only or args.content_languages else 900 if args.magic_read_only or args.magic_read_languages else 900 if args.ultralight_only or args.ultralight_languages else 900 if args.magic_languages else 240 if args.magic_only else 900 if args.advanced_languages else 150 if args.advanced_only else 120 if args.classic_only else transit_timeout)
                 print(f'{board}/{panel}/{case}:\n{result.stdout}', flush=True)
                 if result.returncode:
                     raise SystemExit(result.returncode)

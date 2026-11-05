@@ -33,8 +33,15 @@ with tempfile.TemporaryDirectory(prefix='aether-transit-') as folder:
                        for line in prefix.split('\n'))
     full.write_text(prefix + 'File 14: ' + ' '.join([record] * 16) + '\n')
     names = ('bip', 'troika', 'opal', 'itso', 'clipper', 'podorozhnik', 'myki', 'tianjin',
-             'moscow-social', 'zaragoza', 'lazo', 'zaragoza-personal')
+             'moscow-social', 'zaragoza', 'lazo', 'zaragoza-personal',
+             'renfe-valencia', 'tmobilitat', 'crtm')
+    madrid = (fixtures / 'transit-crtm.nfc').read_text()
+    wrong_madrid = Path(folder) / 'same-aid.nfc'
+    wrong_madrid.write_text(madrid.replace('File 6 Size: 16', 'File 6 Size: 18'))
+    incomplete_madrid = Path(folder) / 'missing-file.nfc'
+    incomplete_madrid.write_text(madrid.replace(' 09 0A 0B\n', ' 09 0A\n').split('Application 000001 File 11 Type:')[0])
     subprocess.run([str(binary), *(str(fixtures / f'transit-{name}.nfc')
                                    for name in names[:6]),
                     str(wrong_type), str(unread), str(partial), str(full),
-                    *(str(fixtures / f'transit-{name}.nfc') for name in names[6:])], check=True)
+                    *(str(fixtures / f'transit-{name}.nfc') for name in names[6:]),
+                    str(wrong_madrid), str(incomplete_madrid)], check=True)

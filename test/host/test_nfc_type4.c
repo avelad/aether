@@ -128,6 +128,20 @@ static void content(void){
     memcpy(closed+6,protected_desfire+7,sizeof protected_desfire-7*sizeof(Step));
     s=(Script){.steps=closed,.count=sizeof closed/sizeof closed[0]};
     assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count && tag.applications==1 && tag.files_read==2 && tag.protected_content);
+    const Step no_ndef[]={{"60","6d00"},{"00a4040007d276000085010100","6a82"}};
+    io.request=NULL;
+    s=(Script){.steps=no_ndef,.count=2};
+    assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count);
+    const uint8_t history[]={0x2a,0x26,0x00,0xbc,0x61,0x4e};
+    simple_array_init(iso->ats_data.t1_tk,sizeof history);
+    memcpy(simple_array_get_data(iso->ats_data.t1_tk),history,sizeof history);
+    iso->ats_data.tl=2+sizeof history;
+    s=(Script){.steps=no_ndef,.count=2};
+    assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count);
+    assert(tag.kind==BOARD_NFC_A && tag.type==BOARD_NFC_T_TYPE4 && !tag.files);
+    assert(tag.ats_len==2+sizeof history && !memcmp(tag.ats+2,history,sizeof history));
+    s=(Script){.steps=no_ndef,.count=2,.cancel_at=2};
+    assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size));
     iso14443_4a_free(iso);
 }
 static void isodep(void){

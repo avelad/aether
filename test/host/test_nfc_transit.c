@@ -14,7 +14,7 @@ static void check_date(nfc_transit_date_t d,unsigned year,unsigned month,unsigne
 
 int main(int argc,char **argv)
 {
-    assert(argc==17);
+    assert(argc==22);
     board_nfc_tag_t tag;
     size_t size;
     nfc_transit_t result;
@@ -186,6 +186,40 @@ int main(int argc,char **argv)
     assert(result.rows[3].section==TRANSIT_PASS_2);
     check_date(result.rows[4].date,2026,4,30);
 
-    puts("Transit: eleven profiles with native vectors passed");
+    assert(nfc_file_load(argv[17],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_RENFE_VALENCIA && result.count==1);
+    assert(result.rows[0].field==TRANSIT_TRIPS_LEFT && result.rows[0].number==7);
+    dump[5*16+4]=0;
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.count==1 && result.rows[0].number==0);
+    tag.valid_blocks[0]&=~(UINT64_C(1)<<5);
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_RENFE_VALENCIA && !result.count);
+    tag.key_a_mask&=~(UINT64_C(1)<<2);
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    assert(nfc_file_load(argv[18],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_TMOBILITAT && !strcmp(result.card_number,"012345678DZ"));
+    tag.ats[5]=0x04;tag.ats[6]=0x09; /* T-money has the same protocol. */
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_NONE);
+    tag.ats[5]=0x2a;tag.ats[6]=0x26;
+    tag.ats_len=tag.ats[0]=6;
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    assert(nfc_file_load(argv[19],&tag,dump,sizeof dump,&size));
+    assert(tag.files==12 && !tag.files_read && tag.protected_content);
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_CRTM && !result.count);
+    for(int i=20;i<argc;i++) {
+        assert(nfc_file_load(argv[i],&tag,dump,sizeof dump,&size));
+        nfc_transit_parse(&tag,dump,size,&result);
+        assert(result.profile==TRANSIT_NONE);
+    }
+    puts("Transit: fourteen profiles with native vectors passed");
     return 0;
 }

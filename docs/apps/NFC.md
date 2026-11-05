@@ -160,6 +160,17 @@ subscription periods. The Classic reader includes the published Zaragoza keys
 for the sectors holding these records. The layouts follow the
 [Zaragoza and Aragon transport card specification](https://git.hloth.dev/hloth/zgz-transport).
 
+Valencia SUMA and Móbilis issued by Renfe (Classic-compatible 1K/4K) are
+identified by two sector keys. The summary shows remaining journeys when the
+counter record is present. The ISO14443-4A T-mobilitat profile displays the
+serial and check letters from the activation response, even without NDEF.
+Both layouts follow [Metroflip](https://github.com/luu176/Metroflip).
+The CRTM Madrid profile recognizes the DESFire BIT application by all 12
+file IDs, types and sizes in a
+[Multi card capture](https://blog.jupiterstation.net/2026/02/01/Flipper-101-Uses/#021-nfc-mifare-desfire).
+It shows the file-read count and reports protected content. The Barcelona and
+Madrid profiles do not decode tickets.
+
 Classic recognition checks the known sector keys and only interprets blocks
 marked as read. Zaragoza profiles verify the product code and block checksum.
 DESFire recognition checks the application ID, expected file
@@ -195,7 +206,7 @@ from the dictionary, and extracts the found keys and read blocks from
 dictionary (V1). Read data uses Standard mode; Recover keys uses Enhanced mode.
 
 **Dictionary order.** The reader tries personal keys, the built-in Zaragoza
-profile keys for the detected Classic geometry, then Flipper's
+and Renfe profile keys for the detected Classic geometry, then Flipper's
 `mf_classic_dict.nfc` (~2000 keys). The upstream asset is embedded in flash and
 streamed to the poller line by line. Extraction iterates the
 layout observed by the poller at `RequestMode`, bounded by the caller's buffer

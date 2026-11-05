@@ -73,6 +73,11 @@ int main(void)
     assert(snapshot && count==48);free(snapshot);
     assert(flipper_nfc_dictionary_snapshot(NFC_DICTIONARY_CLASSIC,true,0,&snapshot,&count));
     assert(snapshot && count>1000 && !memcmp(snapshot,flipper_nfc_dictionary_profile_key(false,0),6));
+    const uint8_t renfe_key[]={0xcb,0x5e,0xd0,0xe5,0x7b,0x08};
+    assert(!memcmp(snapshot+4*6,renfe_key,6));
+    assert(!memcmp(flipper_nfc_dictionary_profile_key(false,2),renfe_key,6));
+    assert(!memcmp(flipper_nfc_dictionary_profile_key(true,2),renfe_key,6));
+    assert(!flipper_nfc_dictionary_profile_key(false,9));
     free(snapshot);
 
     uint8_t recovered[][6]={{1,2,3,4,5,6},{6,5,4,3,2,1}};

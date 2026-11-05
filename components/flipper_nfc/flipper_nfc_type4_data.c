@@ -357,7 +357,13 @@ bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_
         free(empty);
         mf_desfire_free(data);
     }else if(!stopped(io)){
-        return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size);
+        if(pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size))return true;
+        const Iso14443_4aData *iso=iso_data;
+        const SimpleArray *history=iso->ats_data.t1_tk;
+        /* Keep a confirmed T-mobilitat identity even without a public NDEF file. */
+        if(!stopped(io) && simple_array_get_count(history) &&
+           flipper_nfc_tmobilitat_serial(simple_array_cget_data(history),simple_array_get_count(history)))
+            ok=flipper_nfc_file_pack(&nfc_device_iso14443_4a,iso_data,&text,&text_size);
     }
     if(ok && partial){
         const char marker[]="Aether incomplete: true\n";uint8_t *grown=realloc(text,text_size+sizeof marker);

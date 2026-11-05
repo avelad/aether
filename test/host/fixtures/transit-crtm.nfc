@@ -1,0 +1,80 @@
+Filetype: Flipper NFC device
+Version: 4
+Device type: Mifare DESFire
+UID: 04 11 22 33 44 55 A1
+ATQA: 00 44
+SAK: 20
+T0: 08
+PICC Version: 04 01 01 01 00 18 05 04 01 01 01 00 18 05 04 11 22 33 44 55 A1 01 02 03 04 05 01 24
+PICC Free Memory: 2016
+PICC Change Key ID: 00
+PICC Config Changeable: true
+PICC Free Create Delete: true
+PICC Free Directory List: true
+PICC Key Changeable: true
+PICC Flags: 00
+PICC Max Keys: 00
+Application Count: 1
+Application IDs: 00 00 01
+Application 000001 Change Key ID: 00
+Application 000001 Config Changeable: true
+Application 000001 Free Create Delete: true
+Application 000001 Free Directory List: true
+Application 000001 Key Changeable: true
+Application 000001 Flags: 00
+Application 000001 Max Keys: 06
+Application 000001 Key 0 Version: FC
+Application 000001 Key 1 Version: 7B
+Application 000001 Key 2 Version: 05
+Application 000001 Key 3 Version: 55
+Application 000001 Key 4 Version: 56
+Application 000001 Key 5 Version: 34
+Application 000001 File IDs: 00 01 02 03 04 05 06 07 08 09 0A 0B
+Application 000001 File 0 Type: 01
+Application 000001 File 0 Communication Settings: 03
+Application 000001 File 0 Access Rights: 40 24
+Application 000001 File 0 Size: 141
+Application 000001 File 1 Type: 01
+Application 000001 File 1 Communication Settings: 03
+Application 000001 File 1 Access Rights: 40 24
+Application 000001 File 1 Size: 141
+Application 000001 File 2 Type: 01
+Application 000001 File 2 Communication Settings: 03
+Application 000001 File 2 Access Rights: 40 24
+Application 000001 File 2 Size: 141
+Application 000001 File 3 Type: 01
+Application 000001 File 3 Communication Settings: 03
+Application 000001 File 3 Access Rights: 30 23
+Application 000001 File 3 Size: 132
+Application 000001 File 4 Type: 01
+Application 000001 File 4 Communication Settings: 03
+Application 000001 File 4 Access Rights: 30 23
+Application 000001 File 4 Size: 132
+Application 000001 File 5 Type: 01
+Application 000001 File 5 Communication Settings: 03
+Application 000001 File 5 Access Rights: 30 23
+Application 000001 File 5 Size: 132
+Application 000001 File 6 Type: 01
+Application 000001 File 6 Communication Settings: 03
+Application 000001 File 6 Access Rights: 20 22
+Application 000001 File 6 Size: 16
+Application 000001 File 7 Type: 01
+Application 000001 File 7 Communication Settings: 03
+Application 000001 File 7 Access Rights: 30 23
+Application 000001 File 7 Size: 62
+Application 000001 File 8 Type: 00
+Application 000001 File 8 Communication Settings: 03
+Application 000001 File 8 Access Rights: 10 21
+Application 000001 File 8 Size: 38
+Application 000001 File 9 Type: 00
+Application 000001 File 9 Communication Settings: 03
+Application 000001 File 9 Access Rights: 50 25
+Application 000001 File 9 Size: 17
+Application 000001 File 10 Type: 00
+Application 000001 File 10 Communication Settings: 03
+Application 000001 File 10 Access Rights: 10 21
+Application 000001 File 10 Size: 43
+Application 000001 File 11 Type: 00
+Application 000001 File 11 Communication Settings: 03
+Application 000001 File 11 Access Rights: 10 11
+Application 000001 File 11 Size: 167

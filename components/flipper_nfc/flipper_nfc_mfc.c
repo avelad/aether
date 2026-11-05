@@ -208,8 +208,11 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
         mfc->data->read_sector_request_data.key_provided=provided;break;
     }
 
-    case MfClassicPollerEventTypeRequestKey:
+    case MfClassicPollerEventTypeRequestKey: {
         /* User keys first, then profile keys and the embedded dictionary. */
+        const uint8_t *profile_key=NULL;
+        if(ctx->data->type==MfClassicType1k || ctx->data->type==MfClassicType4k)
+            profile_key=flipper_nfc_dictionary_profile_key(ctx->data->type==MfClassicType4k,ctx->profile_key_pos);
         if(ctx->key_pos < req->nkeys) {
             memcpy(
                 mfc->data->key_request_data.key.data,
@@ -217,12 +220,10 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
                 MF_CLASSIC_KEY_SIZE);
             mfc->data->key_request_data.key_provided = true;
             ctx->key_pos++;
-        } else if((ctx->data->type==MfClassicType1k || ctx->data->type==MfClassicType4k) &&
-                  ctx->profile_key_pos<2) {
-            memcpy(mfc->data->key_request_data.key.data,
-                   flipper_nfc_dictionary_profile_key(ctx->data->type==MfClassicType4k,ctx->profile_key_pos++),
-                   MF_CLASSIC_KEY_SIZE);
+        } else if(profile_key) {
+            memcpy(mfc->data->key_request_data.key.data,profile_key,MF_CLASSIC_KEY_SIZE);
             mfc->data->key_request_data.key_provided=true;
+            ctx->profile_key_pos++;
         } else {
             const char* next = mfc_dict_next(
                 ctx->dict_cursor,
@@ -239,6 +240,7 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
         }
         if(req->key_index) *req->key_index = (uint16_t)(ctx->key_pos + ctx->profile_key_pos + ctx->dict_count);
         break;
+    }
 
     case MfClassicPollerEventTypeNextSector:
         /* Start the candidate lists again for the new sector. */

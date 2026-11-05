@@ -143,6 +143,7 @@
   "T_TRANSIT_LAST_RIDE": "Dernier trajet",
   "T_TRANSIT_LEFT": "Trajets restants",
   "T_TRANSIT_METRO": "Métro",
+  "T_TRANSIT_NO_RECORDS": "Aucune donnée de transport décodée.",
   "T_TRANSIT_NUMBER": "Numéro de carte",
   "T_TRANSIT_PASS_1": "Abonnement 1",
   "T_TRANSIT_PASS_2": "Abonnement 2",

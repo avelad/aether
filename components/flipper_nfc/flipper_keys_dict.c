@@ -30,14 +30,20 @@ extern const uint8_t ulc_dict_end[] asm("_binary_mf_ultralight_c_dict_nfc_end");
 struct KeysDict {FILE *file;const uint8_t *start,*cursor,*end;size_t key_size,total;bool error,classic_user;};
 static pthread_mutex_t s_edit_lock=PTHREAD_MUTEX_INITIALIZER;
 
-/* Published keys for the sectors holding the Zaragoza transit records.
- * https://git.hloth.dev/hloth/zgz-transport */
-static const uint8_t profile_keys[2][2][NFC_DICTIONARY_CLASSIC]={
-    {{0x04,0x00,0x0c,0x0f,0x09,0x03},{0x0b,0x02,0x07,0x0a,0x04,0x09}},
-    {{0x4e,0x30,0x3d,0x40,0x2f,0x20},{0x24,0x33,0x72,0x40,0x7c,0x2e}},
+/* Zaragoza geometry-specific keys, followed by Metroflip's Renfe SUMA keys
+ * that are absent from the embedded Flipper dictionary. */
+static const uint8_t profile_keys[][NFC_DICTIONARY_CLASSIC]={
+    {0x04,0x00,0x0c,0x0f,0x09,0x03},{0x0b,0x02,0x07,0x0a,0x04,0x09},
+    {0x4e,0x30,0x3d,0x40,0x2f,0x20},{0x24,0x33,0x72,0x40,0x7c,0x2e},
+    {0xcb,0x5e,0xd0,0xe5,0x7b,0x08},{0xae,0x38,0x1e,0xa0,0x81,0x1b},
+    {0x40,0x45,0x4e,0xe6,0x42,0x29},{0x66,0xa4,0x93,0x28,0x16,0xd3},
+    {0xb5,0x4d,0x99,0x61,0x8a,0xdc},{0x08,0xd6,0xa7,0x76,0x56,0x40},
+    {0x3e,0x05,0x57,0x27,0x39,0x82},
 };
+enum { PROFILE_KEY_COUNT=sizeof profile_keys/sizeof profile_keys[0] };
 const uint8_t *flipper_nfc_dictionary_profile_key(bool classic_4k,unsigned index){
-    return index<2?profile_keys[classic_4k][index]:NULL;
+    if(index>=PROFILE_KEY_COUNT-2)return NULL;
+    return profile_keys[index+((index>=2 || classic_4k)?2:0)];
 }
 static unsigned system_path(const char *path){
     if(strstr(path,"/mf_classic_dict_nested.nfc"))return 6;
@@ -202,7 +208,7 @@ bool flipper_nfc_dictionary_snapshot(nfc_dictionary_t kind,bool system,size_t li
     bool ok=system?embedded(&d,kind):(d.file=personal_open(path))!=NULL || errno==ENOENT;
     if(ok && (d.file || d.start)){
         uint8_t key[16];
-        size_t prefix=system && kind==NFC_DICTIONARY_CLASSIC?4:0;
+        size_t prefix=system && kind==NFC_DICTIONARY_CLASSIC?PROFILE_KEY_COUNT:0;
         size_t n=prefix;
         while((!limit || n<limit) && keys_dict_get_next_key(&d,key,kind))n++;
         if(limit && n>limit)n=limit;
@@ -213,7 +219,7 @@ bool flipper_nfc_dictionary_snapshot(nfc_dictionary_t kind,bool system,size_t li
             if(ok){
                 keys_dict_rewind(&d);
                 for(size_t i=0;i<n && ok;i++){
-                    if(i<prefix)memcpy(*keys+i*kind,profile_keys[i/2][i%2],kind);
+                    if(i<prefix)memcpy(*keys+i*kind,profile_keys[i],kind);
                     else ok=keys_dict_get_next_key(&d,*keys+i*kind,kind);
                 }
             }

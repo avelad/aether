@@ -162,6 +162,14 @@ static void to_iso(Iso14443_3aData *iso, const board_nfc_tag_t *t) {
     memset(iso,0,sizeof *iso); memcpy(iso->uid,t->uid,t->uid_len); iso->uid_len=t->uid_len;
     iso->atqa[0]=t->atqa; iso->atqa[1]=t->atqa>>8; iso->sak=t->sak;
 }
+/* Metroflip's ATR detector and T-mobilitat parser describe this layout. */
+uint32_t flipper_nfc_tmobilitat_serial(const uint8_t *history,size_t size) {
+    if(size<6 || history[0]!=0x2a || history[1]!=0x26)return 0;
+    const uint8_t *p=history+size-4;
+    uint32_t serial=(uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3];
+    return serial==UINT32_MAX?0:serial;
+}
+
 static void from_ats(board_nfc_tag_t *t, const Iso14443_4aData *iso) {
     from_iso(t,iso->iso14443_3a_data);
     const Iso14443_4aAtsData *a=&iso->ats_data;

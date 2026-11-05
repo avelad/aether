@@ -13,6 +13,8 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *tag, const uint8_t *data,
                              size_t length, uint8_t **text, size_t *size);
 /* A native DESFire/Type-4 document stays structured in the payload. */
 bool flipper_nfc_file_structured(const board_nfc_tag_t *tag);
+/* Public T-mobilitat serial in the ISO14443-4A historical bytes, or zero. */
+uint32_t flipper_nfc_tmobilitat_serial(const uint8_t *history,size_t size);
 typedef struct {
     bool ndef,readable,iso7816,standard,backup;
     uint8_t iso_aid[16],iso_aid_length;
