@@ -26,6 +26,14 @@ static int s_read_n;
  * only has to differ, never to mean anything, so wrapping is harmless. */
 static uint32_t s_rev;
 
+/* The profile a conversation with profile 0 means; see mesh_conv_t. */
+static uint32_t s_profile;
+
+static uint32_t conv_profile(const mesh_conv_t *c)
+{
+    return c->profile ? c->profile : s_profile;
+}
+
 static void bump(void) { s_rev++; }
 void mesh_msgs_changed(void) { bump(); }
 
@@ -35,7 +43,86 @@ bool mesh_conv_same(const mesh_conv_t *a, const mesh_conv_t *b)
 {
     if (a == NULL || b == NULL) return false;
     if (a->dm != b->dm) return false;
-    return a->dm ? (a->node == b->node) : (a->channel == b->channel);
+    if (a->dm) return a->node == b->node;
+    return a->channel == b->channel && conv_profile(a) == conv_profile(b);
+}
+
+bool mesh_conv_active(const mesh_conv_t *conv)
+{
+    return conv != NULL && (conv->dm || conv_profile(conv) == s_profile);
+}
+
+uint32_t mesh_msgs_profile(void) { return s_profile; }
+
+/* Messages from a file written before the profile was recorded arrived on the
+ * profile that was active then, which is the first one set after loading. */
+static void adopt_profile(void)
+{
+    if (!s_profile) return;
+    bool changed = false;
+    for (int i = 0; i < s_count; i++)
+        if (!s_msgs[i].conv.profile) { s_msgs[i].conv.profile = s_profile; changed = true; }
+    for (int i = 0; i < s_read_n; i++)
+        if (!s_read[i].conv.profile) { s_read[i].conv.profile = s_profile; changed = true; }
+    if (changed) bump();
+}
+
+void mesh_msgs_set_profile(uint32_t profile)
+{
+    if (profile == s_profile) { adopt_profile(); return; }
+    s_profile = profile;
+    adopt_profile();
+    bump();          /* which channel conversations are live has changed */
+}
+
+int mesh_msgs_channel_count(uint32_t profile, uint8_t channel)
+{
+    int n = 0;
+    for (int i = 0; i < s_count; i++) {
+        const mesh_hist_t *m = &s_msgs[i];
+        if (!m->conv.dm && !m->reaction && m->conv.channel == channel &&
+            conv_profile(&m->conv) == profile) n++;
+    }
+    return n;
+}
+
+void mesh_msgs_remap_channels(uint32_t profile, const uint8_t *map, int n)
+{
+    if (map == NULL || n <= 0) return;
+    int w = 0;
+    for (int r = 0; r < s_count; r++) {
+        mesh_hist_t *m = &s_msgs[r];
+        if (!m->conv.dm && conv_profile(&m->conv) == profile && m->conv.channel < n) {
+            if (map[m->conv.channel] == 0xFF) continue;
+            m->conv.channel = map[m->conv.channel];
+        }
+        if (w != r) s_msgs[w] = s_msgs[r];
+        w++;
+    }
+    for (int i = w; i < s_count; i++) memset(&s_msgs[i], 0, sizeof s_msgs[i]);
+    s_count = w;
+    w = 0;
+    for (int r = 0; r < s_read_n; r++) {
+        mesh_conv_t *c = &s_read[r].conv;
+        if (!c->dm && conv_profile(c) == profile && c->channel < n) {
+            if (map[c->channel] == 0xFF) continue;
+            c->channel = map[c->channel];
+        }
+        if (w != r) s_read[w] = s_read[r];
+        w++;
+    }
+    for (int i = w; i < s_read_n; i++) memset(&s_read[i], 0, sizeof s_read[i]);
+    s_read_n = w;
+    bump();
+}
+
+int mesh_msgs_forget_profile(uint32_t profile)
+{
+    uint8_t map[256];
+    memset(map, 0xFF, sizeof map);
+    const int before = s_count;
+    mesh_msgs_remap_channels(profile, map, (int)sizeof map);
+    return before - s_count;
 }
 
 void mesh_msgs_clear(void)
@@ -94,6 +181,7 @@ static mesh_hist_t *add(const mesh_conv_t *conv, uint32_t from, uint32_t id,
     mesh_hist_t *m = append();
     if (!m) return NULL;
     m->conv = *conv;
+    m->conv.profile = conv_profile(conv);
     m->from = from;
     m->id = id;
     m->time_s = now_s;
@@ -286,6 +374,7 @@ void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
     if (i < 0 && s_read_n < READ_MARKS) {
         i = s_read_n++;
         s_read[i].conv = *conv;
+        s_read[i].conv.profile = conv_profile(conv);
     }
     if (i < 0) return;
     /* When the thread is empty, a message arriving later in this same second
@@ -318,6 +407,7 @@ bool mesh_msgs_mark_read_through(const mesh_conv_t *conv, uint32_t id, uint32_t 
     if (i < 0 && s_read_n < READ_MARKS) {
         i = s_read_n++;
         s_read[i].conv = *conv;
+        s_read[i].conv.profile = conv_profile(conv);
     }
     if (i < 0) return false;
     s_read[i].at_s = s_msgs[target].time_s;
@@ -396,6 +486,28 @@ static void unescape(const char *in, char *out, size_t cap)
     out[o] = '\0';
 }
 
+/* The conversation is one token: "c3" for a channel, "d5a111d02" for a
+ * direct, each followed by "@" and the radio profile in hex when there is one.
+ * One field rather than two keeps the line shape fixed. */
+static void conv_token(const mesh_conv_t *c, char *out, size_t cap)
+{
+    int n = c->dm ? snprintf(out, cap, "d%08x", (unsigned)c->node)
+                  : snprintf(out, cap, "c%u", c->channel);
+    if (n > 0 && (size_t)n < cap && c->profile)
+        snprintf(out + n, cap - (size_t)n, "@%08x", (unsigned)c->profile);
+}
+
+static bool conv_parse(const char *t, mesh_conv_t *c)
+{
+    memset(c, 0, sizeof *c);
+    char *end = NULL;
+    if (t[0] == 'd')      { c->dm = true;  c->node = (uint32_t)strtoul(t + 1, &end, 16); }
+    else if (t[0] == 'c') { c->dm = false; c->channel = (uint8_t)strtoul(t + 1, &end, 10); }
+    else return false;
+    if (end && *end == '@') c->profile = (uint32_t)strtoul(end + 1, NULL, 16);
+    return true;
+}
+
 size_t mesh_msgs_format(char *out, size_t cap)
 {
     if (out == NULL || cap == 0) return 0;
@@ -417,11 +529,8 @@ size_t mesh_msgs_format(char *out, size_t cap)
      * Written first so a truncated file still carries them -- a lost message is
      * a lost message, but a lost mark makes every remaining one shout. */
     for (int i = 0; i < s_read_n; i++) {
-        char conv[16];
-        if (s_read[i].conv.dm)
-            snprintf(conv, sizeof conv, "d%08x", (unsigned)s_read[i].conv.node);
-        else
-            snprintf(conv, sizeof conv, "c%u", s_read[i].conv.channel);
+        char conv[32];
+        conv_token(&s_read[i].conv, conv, sizeof conv);
         n = snprintf(out + used, cap - used, "r %s %u %08x\n", conv,
                      (unsigned)s_read[i].at_s, (unsigned)s_read[i].at_id);
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -433,11 +542,8 @@ size_t mesh_msgs_format(char *out, size_t cap)
         char esc[MESH_TEXT_MAX * 2 + 4];
         escape(m->text, esc, sizeof esc);
 
-        /* The conversation is one token: "c3" for a channel, "d5a111d02" for a
-         * direct. One field rather than two keeps the line shape fixed. */
-        char conv[16];
-        if (m->conv.dm) snprintf(conv, sizeof conv, "d%08x", (unsigned)m->conv.node);
-        else            snprintf(conv, sizeof conv, "c%u", m->conv.channel);
+        char conv[32];
+        conv_token(&m->conv, conv, sizeof conv);
 
         /* Optional tokens between the fixed fields and the text, each recognised
          * by its own prefix, so a line written before a token existed still
@@ -498,13 +604,11 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
         /* A read mark rather than a message. Distinguished by the leading
          * "r ", which no message line can produce: an id is eight hex digits. */
         if (line[0] == 'r' && line[1] == ' ') {
-            char rconv[16] = {0};
+            char rconv[32] = {0};
             unsigned at = 0, id = 0;
-            if (sscanf(line + 2, "%15s %u %x", rconv, &at, &id) != 3) { bad++; continue; }
-            mesh_conv_t rc = {0};
-            if (rconv[0] == 'd')      { rc.dm = true;  rc.node = (uint32_t)strtoul(rconv + 1, NULL, 16); }
-            else if (rconv[0] == 'c') { rc.dm = false; rc.channel = (uint8_t)strtoul(rconv + 1, NULL, 10); }
-            else { bad++; continue; }
+            if (sscanf(line + 2, "%31s %u %x", rconv, &at, &id) != 3) { bad++; continue; }
+            mesh_conv_t rc;
+            if (!conv_parse(rconv, &rc)) { bad++; continue; }
             if (s_read_n < READ_MARKS) {
                 s_read[s_read_n].conv = rc;
                 s_read[s_read_n].at_s = at;
@@ -515,19 +619,17 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
         }
 
         unsigned id = 0, from = 0, when = 0, tries = 0;
-        char conv[16] = {0};
+        char conv[32] = {0};
         int state = 0, hops = -1, consumed = 0;
-        if (sscanf(line, "%8x %15s %8x %u %d %u %d %n",
+        if (sscanf(line, "%8x %31s %8x %u %d %u %d %n",
                    &id, conv, &from, &when, &state, &tries, &hops,
                    &consumed) != 7) {
             bad++;
             continue;
         }
 
-        mesh_conv_t c = {0};
-        if (conv[0] == 'd')      { c.dm = true;  c.node = (uint32_t)strtoul(conv + 1, NULL, 16); }
-        else if (conv[0] == 'c') { c.dm = false; c.channel = (uint8_t)strtoul(conv + 1, NULL, 10); }
-        else { bad++; continue; }
+        mesh_conv_t c;
+        if (!conv_parse(conv, &c)) { bad++; continue; }
 
         if (state < MESH_MSG_RECEIVED || state > MESH_MSG_UNACKED) { bad++; continue; }
 
@@ -600,6 +702,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
         if (m->paging && !m->from && m->page_confirmed) m->state = MESH_MSG_DELIVERED;
     }
 
+    adopt_profile();
     if (bad_lines) *bad_lines = bad;
     return s_count;
 }

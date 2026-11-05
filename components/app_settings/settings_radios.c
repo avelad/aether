@@ -2117,6 +2117,9 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_set_width(s_mesh_params, LV_PCT(100));
     lv_label_set_long_mode(s_mesh_params, LV_LABEL_LONG_MODE_WRAP);
     mesh_params_refresh();
+    /* Saving another profile swaps the channel set (mesh_config_save()), so
+     * the choice is safe to make and the note says so before it is made. */
+    radio_note(c, settings_d(D_MESH_PROFILE_KEEPS));
 
     lv_obj_t *hr = settings_row(c, settings_d(D_MESH_HOPS));
     lv_obj_t *hd = settings_dropdown(hr, 90);

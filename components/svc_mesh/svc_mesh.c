@@ -76,6 +76,9 @@ static bool              s_configured;
 EXT_RAM_BSS_ATTR static mesh_router_t     s_router;
 static mesh_radio_cfg_t  s_radio;
 static char              s_preset[24];
+/* mesh_config_profile_id() of what the radio is tuned to: where a peer was
+ * heard, for the warning on a direct chat with somebody who has moved on. */
+static uint32_t          s_radio_profile;
 static const char       *s_radio_name = "none";
 static bool              s_want_reconfigure;
 
@@ -963,8 +966,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * transmitter cannot hear on our channel. */
     const uint32_t now_s = (uint32_t)time(NULL);
     const int hops = mesh_header_hops_away(&h);
-    if (decoded && h.from != s_node_num)
-        mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
+    if (decoded && h.from != s_node_num) {
+        mesh_node_t *heard = mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
+        if (heard) heard->heard_profile = s_radio_profile;
+    }
 
     /* THE ACKNOWLEDGEMENT WE OWE THEM.
      *
@@ -1488,6 +1493,7 @@ static bool build_radio_cfg(void)
     s_radio.tx_power_dbm   = board_lora_max_power_dbm_for_frequency(s_radio.freq_hz);
     snprintf(s_preset, sizeof s_preset, "%s",
              cfg.community_profile[0] ? cfg.community_profile : p->name);
+    s_radio_profile = mesh_config_profile_id(&cfg);
 
     /* Keys and hashes derived before the copy: the preset name is what an empty
      * channel name hashes as, so it has to reach every channel first. The
@@ -2163,6 +2169,10 @@ static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
     if (reaction && reply_id == 0) return SVC_MESH_TX_TOO_LONG;
     if (strlen(text) >= MESH_TEXT_MAX) return SVC_MESH_TX_TOO_LONG;
     if (conv->dm && !svc_mesh_can_dm(conv->node)) return SVC_MESH_TX_NO_KEY;
+    /* A channel of a kept profile is not on the air: its slot number belongs
+     * to a channel of the live profile, and sending there would put the words
+     * in front of the wrong people. */
+    if (!mesh_conv_active(conv)) return SVC_MESH_TX_NO_CHANNEL;
     if (!conv_channel(conv)) return SVC_MESH_TX_NO_CHANNEL;
 
     /* THEY CANNOT READ US UNTIL THEY HAVE OUR KEY, and one broadcast at boot

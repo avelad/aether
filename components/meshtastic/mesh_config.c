@@ -235,6 +235,63 @@ const char *mesh_config_display_name(const mesh_config_t *cfg)
     return cfg->preset[0] ? cfg->preset : "";
 }
 
+static const mesh_community_profile_t *active_community(const mesh_config_t *cfg)
+{
+    if (!cfg->community_profile[0]) return NULL;
+    const mesh_community_profile_t *p = mesh_community_profile_by_name(cfg->community_profile);
+    return p && (uint8_t)p->region == cfg->region ? p : NULL;
+}
+
+uint32_t mesh_config_profile_id(const mesh_config_t *cfg)
+{
+    if (cfg == NULL) return 1;
+    char name[48];
+    const mesh_community_profile_t *community = active_community(cfg);
+    if (community) snprintf(name, sizeof name, "%s", community->name);
+    else if (cfg->use_preset) snprintf(name, sizeof name, "%s", cfg->preset);
+    else snprintf(name, sizeof name, "Custom-%u-%u-%u", (unsigned)cfg->bandwidth_hz,
+                  (unsigned)cfg->spread_factor, (unsigned)cfg->coding_rate);
+    char key[96];
+    snprintf(key, sizeof key, "%u|%s|%u|%u", (unsigned)(cfg->region ? cfg->region : MESH_REGION_EU_868),
+             name, (unsigned)cfg->slot, (unsigned)cfg->override_freq_hz);
+    const uint32_t h = mesh_preset_name_hash(key);
+    return h ? h : 1u;
+}
+
+void mesh_config_profile_label(const mesh_config_t *cfg, char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return;
+    out[0] = '\0';
+    if (cfg == NULL) return;
+    const mesh_region_t *r = mesh_region_by_code(cfg->region ? cfg->region : MESH_REGION_EU_868);
+    const char *name = mesh_config_display_name(cfg);
+    if (!cfg->community_profile[0] && !cfg->use_preset) name = "Custom";
+    snprintf(out, cap, "%s \302\267 %s", name, r ? r->name : "");
+}
+
+void mesh_config_default_primary(const mesh_config_t *cfg, mesh_channel_t *out)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof *out);
+    out->enabled = true;
+    out->psk[0] = 0x01;
+    out->psk_len = 1;
+    const mesh_community_profile_t *community = cfg ? active_community(cfg) : NULL;
+    if (community && community->primary_channel) {
+        snprintf(out->name, sizeof out->name, "%s", community->primary_channel);
+        out->psk[0] = community->primary_psk;
+    }
+}
+
+bool mesh_channel_same(const mesh_channel_t *a, const mesh_channel_t *b)
+{
+    if (a == NULL || b == NULL) return false;
+    if (a->enabled != b->enabled) return false;
+    if (!a->enabled) return true;
+    return strcmp(a->name, b->name) == 0 && a->psk_len == b->psk_len &&
+           memcmp(a->psk, b->psk, a->psk_len) == 0;
+}
+
 uint32_t mesh_config_bandwidth_hz(const mesh_config_t *cfg)
 {
     if (!cfg) return 0;
@@ -604,6 +661,8 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
 
 #ifndef MESH_CONFIG_NO_STORE
 #include "os_store.h"
+#include "mesh_msgs.h"
+#include "mesh_profiles.h"
 
 bool mesh_config_load(mesh_config_t *cfg)
 {
@@ -619,17 +678,30 @@ bool mesh_config_load(mesh_config_t *cfg)
     if (n <= 0) return false;
     text[n] = '\0';
 
-    return mesh_config_parse(text, cfg, NULL);
+    const bool ok = mesh_config_parse(text, cfg, NULL);
+    if (ok) mesh_msgs_set_profile(mesh_config_profile_id(cfg));
+    return ok;
 }
 
-bool mesh_config_save(const mesh_config_t *cfg)
+bool mesh_config_save(mesh_config_t *cfg)
 {
     if (cfg == NULL || !os_store_ready()) return false;
+
+    /* In PSRAM rather than on the caller's stack: a whole configuration is a
+     * few kilobytes and this runs on the UI task. */
+    mesh_config_t *before = calloc(1, sizeof *before);
+    if (before == NULL) return false;
+    if (mesh_config_load(before) &&
+        mesh_config_profile_id(before) != mesh_config_profile_id(cfg))
+        mesh_profiles_switch(before, cfg);
+    free(before);
 
     char text[CONFIG_TEXT_MAX];
     const size_t n = mesh_config_format(cfg, text, sizeof text);
     if (n == 0) return false;
 
-    return os_store_write(MESH_CONFIG_PATH, text, n);
+    const bool ok = os_store_write(MESH_CONFIG_PATH, text, n);
+    if (ok) mesh_msgs_set_profile(mesh_config_profile_id(cfg));
+    return ok;
 }
 #endif

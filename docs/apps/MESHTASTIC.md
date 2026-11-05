@@ -351,9 +351,11 @@ Community profiles remain separate from the standard modem catalogue:
 | `SFNarrow` | `EU_868`, `use_preset=false`, BW 62.5 kHz, SF7, CR 4/5, slot 4 | Channel `SFNarrow`, key `AQ==`; calculated center 869,618,750 Hz. An imported explicit override such as 869,618,000 Hz is kept exactly. It stays `SFNarrow`, is never renamed to `NarrowFast`, and is never migrated to `EU_N_868`. |
 | `Medium24` | `LORA_24`, standard `MediumSlow` (BW 812.5 kHz, SF10, CR 4/5) | Override 2,482,000,000 Hz; primary channel `Medium24`, key `AQ==`, hop limit 3. The QR carries `use_preset=true`, `MEDIUM_SLOW=3`, `LORA_24=13` and the frequency override; it does not invent a `Medium24` modem enum or use the 250 kHz sub-GHz value. |
 
-Applying `Medium24` changes only the radio and primary channel profile. Existing
-position and privacy preferences remain unchanged; MQTT, location sharing and
-other publishing settings are not enabled as a side effect.
+Applying `Medium24` changes the radio and starts from its own primary channel;
+the channels of the profile it replaces are kept, not overwritten (see
+*Switching profiles* below). Existing position and privacy preferences remain
+unchanged; MQTT, location sharing and other publishing settings are not
+enabled as a side effect.
 
 Meshtastic display names participate in channel hashing, so Aether keeps their
 canonical spelling. The standard enum `LONG_MODERATE` is displayed and hashed
@@ -368,6 +370,52 @@ A `/store/mesh.cfg` without a region loads as `EU_868`, keeping channel names
 and keys, node identity, position settings and explicit frequency overrides; a
 `preset=SFNarrow` line loads as the explicit modem parameters with its exact
 channel, key, identity and frequency.
+
+### Switching profiles
+
+A channel belongs to the mesh it was set up on, and that mesh is a **radio
+profile**: the region, the modem (standard preset, community profile or custom
+parameters) and an explicitly pinned slot or frequency
+(`mesh_config_profile_id()`). The people on a private channel created on
+`LongFast` are on `LongFast`; moving the radio to `MediumFast` does not bring
+them along. A stock node's default channel is named after the preset
+(`Channels::getName()`), so the default channel of `LongFast` and the default
+channel of `MediumFast` are two different channels.
+
+So each profile owns its channel set. Saving a configuration on another
+profile (`mesh_config_save()`, the one path Settings, the app, scanned codes
+and beacon offers all take) puts the outgoing set away in
+`/store/mesh_profiles.cfg` (`mesh_profiles.h`) and brings back the incoming
+profile's set, or its defaults the first time: the default primary, or a
+community profile's own channel. Nothing is deleted by a switch:
+
+- **Every channel a person configured is kept**, with or without messages: a
+  private channel's key cannot be recovered from the air.
+- **The untouched default primary is kept only when it has messages.** Without
+  them there is nothing to lose and it comes back on its own; a profile tried
+  for a minute leaves nothing behind.
+- **A code that replaces the configuration** keeps its own channels in their
+  slots and merges the kept set of its profile behind them: the same channel
+  once, the others in free slots, their history moved with them.
+- **At most eight profiles are kept**; a ninth evicts the one put away longest
+  ago, with its channel history.
+
+In the app, the chat list shows only the live profile's channels. Kept profiles
+are listed under **Other radio profiles**, with their channel and message
+counts and unread badge. Opening one lists its channels under their own names
+(the default channel kept from `LongFast` still reads `LongFast`); their threads
+are readable and not writable, because their slot numbers belong to the live
+profile's channels on the air. Each kept profile offers **Switch radio to …**,
+which is the same save Settings makes, and **Forget this profile**, behind a
+question, which deletes its channels, keys and channel history; direct chats
+stay. `svc_mesh` refuses a send to a channel conversation of a kept profile.
+
+Direct conversations belong to the person, not to the radio, so they stay in
+the list across profiles. A peer last heard on another profile reads **Heard on
+…** in the list and a warning in the thread; sending is still allowed, because
+they may have moved too and the delivery mark says whether it arrived. Inside a
+direct thread, a centred line marks where the profile its messages went over
+changed.
 
 The presets, region geometry and configuration loading have host known-answer
 tests. The QR
@@ -1386,7 +1434,11 @@ Three behaviours worth stating because they are decisions, not details:
 One coupling: **changing the preset changes the default channel's hash**,
 because an empty channel name resolves to the preset's name.
 `mesh_config_reprepare()` exists to make forgetting that hard, and a round-trip
-test covers it.
+test covers it. It is also why each radio profile keeps its own channel set
+(§3, *Switching profiles*): `/store/mesh_profiles.cfg` holds the sets of the
+profiles not in use, one `[profile]` section each, in the same `key = value`
+form with only the radio and channel keys -- never the identity or its private
+key.
 
 The node number follows `NodeDB::pickNewNodeNum()` — bytes 2..5 of the MAC,
 big-endian — and is persisted rather than recomputed, because everyone else's
@@ -1432,8 +1484,14 @@ file with a conversation key per line stays small, loads in one read, and makes
 write-and-rename, same month-long prune, same "a file is a packet somebody could
 have edited".
 
-Two details that are not obvious:
+Three details that are not obvious:
 
+- **A conversation carries its radio profile.** The conversation token is
+  `c<slot>` or `d<node>`, followed by `@<profile>` in hex: channel slot 0 on
+  `LongFast` and slot 0 on `MediumFast` are different conversations, and a
+  direct message records the profile it went over. A line without the suffix
+  belongs to the profile that loads it. `nodes.txt` records the profile each
+  node was last heard on as `@P<profile>` after the chat marker.
 - **Text is escaped.** A message can contain a newline: the keyboard has a
   newline key. A raw one would split a message into two lines, the second of
   which would fail to parse and vanish. Backslash too, or unescaping would eat

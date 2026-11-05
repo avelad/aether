@@ -130,6 +130,27 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num);
  * hashes, modem configuration or Meshtastic QR encoding. */
 const char *mesh_config_display_name(const mesh_config_t *cfg);
 
+/* WHICH RADIO PROFILE THIS IS, as one number.
+ *
+ * A radio profile is what decides who can hear you: the region, the modem
+ * (a standard preset, a community profile or custom parameters) and an
+ * explicitly pinned slot or frequency. Two configurations with the same id are
+ * on the same mesh; switching between ids is what keeps a channel set
+ * (mesh_profiles.h) and tags the message history (mesh_conv_t.profile).
+ * Never 0. The derived frequency slot is deliberately left out: it follows
+ * the primary channel's name, and the channels are what a profile owns. */
+uint32_t mesh_config_profile_id(const mesh_config_t *cfg);
+
+/* "LongFast · EU_868": what a person calls the profile. */
+void mesh_config_profile_label(const mesh_config_t *cfg, char *out, size_t cap);
+
+/* The primary channel a profile starts with: a community profile's own
+ * channel, or Meshtastic's default (empty name, key AQ==). */
+void mesh_config_default_primary(const mesh_config_t *cfg, mesh_channel_t *out);
+
+/* Same name and key: the parts a person configured, not the derived cache. */
+bool mesh_channel_same(const mesh_channel_t *a, const mesh_channel_t *b);
+
 /* Give a config an identity from the device's MAC, if it does not have one.
  *
  * Does NOTHING if node_num is already set. That is the whole point: the number
@@ -193,7 +214,15 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap);
  * unavailable or the write failed; a caller that ignores that will believe a
  * setting was kept when it was not. */
 bool mesh_config_load(mesh_config_t *cfg);
-bool mesh_config_save(const mesh_config_t *cfg);
+/* SAVING A DIFFERENT RADIO PROFILE SWAPS THE CHANNEL SET.
+ *
+ * When `cfg` is on another profile than the stored file, the outgoing
+ * profile's channels are kept (mesh_profiles_switch()) and `cfg`'s channels
+ * are replaced by the incoming profile's kept set or its defaults -- or, when
+ * the caller brought channels of its own (a QR code), merged with it. So
+ * `cfg` may come back changed, and is what was written. Every path that
+ * changes the radio goes through here, so none of them can skip it. */
+bool mesh_config_save(mesh_config_t *cfg);
 
 #ifdef __cplusplus
 }

@@ -29,7 +29,7 @@ extern "C" {
 
 /* Bounded in-memory database, persisted on the microSD. */
 #define MESH_NODES_MAX      2048
-#define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 224 + 1)
+#define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 240 + 1)
 #define MESH_NODEDB_PATH    "/sdcard/Meshtastic/nodes.txt"
 /* Statuses in a file of their own: 80 bytes of somebody's sentence would more
  * than double the longest line of nodes.txt, and most nodes publish none. */
@@ -98,6 +98,10 @@ typedef struct {
     bool     favourite;                    /* pinned to the top; see below */
     bool     encrypted;                    /* the packet we heard was encrypted */
     bool     has_chat;                     /* kept until the direct chat is deleted */
+    /* The radio profile (mesh_config_profile_id()) we last heard them on, 0
+     * when not known. A direct message only reaches somebody on the same
+     * profile, so a peer last heard on another one is worth a warning. */
+    uint32_t heard_profile;
 } mesh_node_t;
 
 /* How long a node can go unheard before it is forgotten.

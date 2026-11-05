@@ -27,6 +27,7 @@
 #include "mesh_hw_model.h"
 #include "mesh_presets.h"
 #include "mesh_msgs.h"
+#include "mesh_profiles.h"
 #include "app_maps.h"
 #include "mesh_nodedb.h"
 #include "mesh_position.h"
@@ -86,6 +87,35 @@ static uint32_t now_s(void) { return (uint32_t)time(NULL); }
 
 EXT_RAM_BSS_ATTR static mesh_config_t s_cfg;
 static lv_obj_t     *s_list;
+
+/* A CHANNEL CONVERSATION FROM ANOTHER RADIO PROFILE.
+ *
+ * Switching profile puts the outgoing channels away (mesh_profiles.h); their
+ * conversations are kept, read-only, under the profile they belong to. The
+ * channel a conversation names is on the live configuration or in that kept
+ * set -- never the live slot of the same number, which is somebody else. */
+static bool conv_elsewhere(const mesh_conv_t *c)
+{
+    return c != NULL && !mesh_conv_active(c);
+}
+
+static const mesh_channel_t *conv_chan(const mesh_conv_t *c)
+{
+    if (c == NULL || c->dm || c->channel >= MESH_CHANNEL_SLOTS) return NULL;
+    if (!conv_elsewhere(c)) return &s_cfg.channels[c->channel];
+    const mesh_config_t *p = mesh_profiles_find(c->profile);
+    return p ? &p->channels[c->channel] : NULL;
+}
+
+/* Only the profile's name, for a sentence: "LongFast", "SFNarrow". */
+static bool profile_name(uint32_t id, char *out, size_t cap)
+{
+    const mesh_config_t *p = id == mesh_config_profile_id(&s_cfg) ? &s_cfg : mesh_profiles_find(id);
+    if (p == NULL) { if (cap) out[0] = '\0'; return false; }
+    snprintf(out, cap, "%s", (!p->community_profile[0] && !p->use_preset) ? "Custom"
+                                                                           : mesh_config_display_name(p));
+    return true;
+}
 
 /* -------------------------------------------------------- waypoints: shared -- */
 
@@ -560,7 +590,7 @@ static sec_look_t direct_security(uint32_t node)
 
 static sec_look_t conv_security(const mesh_conv_t *c)
 {
-    return c->dm ? direct_security(c->node) : channel_security(c->channel);
+    return c->dm ? direct_security(c->node) : psk_security(conv_chan(c));
 }
 
 /* The state as a pill: glyph and label on a tint of their own colour. */
@@ -1019,6 +1049,39 @@ static int         s_conv_n;
  * them always hiding the other two. There are up to 32 local channels and a
  * useful set of directs, so both fit in one scrolling list under their
  * headings, each group newest first. */
+/* THE PROFILES KEPT ASIDE, newest first, each with something to bring back.
+ * A kept set whose only channel is the untouched default and whose messages
+ * have since aged out has nothing left; it is let go here, where it would
+ * otherwise be listed as an empty row. */
+static uint32_t s_kept_ids[MESH_PROFILES_MAX];
+static int      s_kept_n;
+static uint32_t s_kept_open;     /* which profile the kept view shows */
+
+static int kept_messages(uint32_t id, const mesh_config_t *p)
+{
+    int n = 0;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
+        if (p->channels[i].enabled) n += mesh_msgs_channel_count(id, (uint8_t)i);
+    return n;
+}
+
+static void collect_kept(void)
+{
+    uint32_t empty_ids[MESH_PROFILES_MAX];
+    int empty_n = 0;
+    s_kept_n = 0;
+    for (int i = mesh_profiles_count() - 1; i >= 0; i--) {
+        const mesh_config_t *p = mesh_profiles_at(i);
+        if (p == NULL) continue;
+        const uint32_t id = mesh_config_profile_id(p);
+        bool any = false;
+        for (int k = 0; k < MESH_CHANNEL_SLOTS && !any; k++) any = mesh_profiles_channel_kept(p, k, id);
+        if (any) s_kept_ids[s_kept_n++] = id;
+        else empty_ids[empty_n++] = id;
+    }
+    for (int i = 0; i < empty_n; i++) mesh_profiles_forget(empty_ids[i]);
+}
+
 static void collect_convs(void)
 {
     s_conv_n = 0;
@@ -1027,7 +1090,9 @@ static void collect_convs(void)
     const int history_limit = CONV_MAX - MESH_CHANNEL_SLOTS;
     for (int i = mesh_msgs_count() - 1; i >= 0 && s_conv_n < history_limit; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (m->reaction) continue;
+        /* A channel of another radio profile is listed under that profile,
+         * not among the live ones. */
+        if (m->reaction || !mesh_conv_active(&m->conv)) continue;
         bool seen = false;
         for (int k = 0; k < s_conv_n; k++) {
             if (mesh_conv_same(&s_conv[k], &m->conv)) { seen = true; break; }
@@ -1063,6 +1128,8 @@ static void collect_convs(void)
         }
         if (!seen) s_conv[s_conv_n++] = ch;
     }
+
+    collect_kept();
 
     /* Stable partition: channels, then directs, each keeping its recency. */
     mesh_conv_t sorted[CONV_MAX];
@@ -1103,9 +1170,10 @@ static const mesh_hist_t *last_in(const mesh_conv_t *c)
 static void conv_title(const mesh_conv_t *c, char *out, size_t cap)
 {
     if (!c->dm) {
-        const char *nm = (c->channel < MESH_CHANNEL_SLOTS)
-                             ? mesh_channel_effective_name(&s_cfg.channels[c->channel])
-                             : "";
+        /* A kept channel names itself after ITS profile's preset, not ours:
+         * the default channel kept from LongFast is still "LongFast". */
+        const mesh_channel_t *ch = conv_chan(c);
+        const char *nm = ch ? mesh_channel_effective_name(ch) : "";
         /* No "#": the channel's avatar is the hash now. */
         snprintf(out, cap, "%s", nm[0] ? nm : "?");
         return;
@@ -1538,6 +1606,7 @@ typedef struct {
     int16_t  at;        /* index in the message store, valid until it next moves */
     bool     wp;        /* a channel pin rather than a message */
     bool     received;  /* somebody else's message, the kind that is unread */
+    uint32_t prof;      /* radio profile it went over; 0 for a pin */
 } tl_entry_t;
 
 typedef struct {
@@ -1850,7 +1919,7 @@ static void tl_build(void)
         if (n >= TL_MAX) break;
         s_tl[n++] = (tl_entry_t){
             .id = m->id, .from = m->from, .when = m->time_s, .sig = msg_sig(m, now),
-            .at = (int16_t)i, .wp = false,
+            .at = (int16_t)i, .wp = false, .prof = m->conv.profile,
             .received = (m->state == MESH_MSG_RECEIVED && !m->reaction &&
                          m->sensor != MESH_SENSOR_STATE)};
     }
@@ -1927,6 +1996,23 @@ static int item_place(int ti, th_item_t *it, int32_t pos)
             lv_obj_set_style_bg_opa(rule, LV_OPA_50, LV_PART_MAIN);
         }
         if (pos >= 0) lv_obj_move_to_index(s_div_obj, pos++);
+        added++;
+    }
+    /* WHICH RADIO A DIRECT CONVERSATION WENT OVER. It follows the person
+     * across profiles, so where that changes is said between the bubbles:
+     * an unanswered message reads differently once it is clear it went out on
+     * a profile they were not on. */
+    if (s_open.dm && ti > 0 && s_tl[ti].prof && s_tl[ti - 1].prof &&
+        s_tl[ti].prof != s_tl[ti - 1].prof) {
+        char name[32], t[64];
+        if (!profile_name(s_tl[ti].prof, name, sizeof name))
+            snprintf(name, sizeof name, "%s", M(M_PROFILE_ANOTHER));
+        snprintf(t, sizeof t, M(M_ON_PROFILE), name);
+        lv_obj_t *l = text(s_thread_root, t, &aether_font_20, C_T3);
+        lv_obj_set_width(l, LV_PCT(100));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(l, 8, LV_PART_MAIN);
+        if (pos >= 0) lv_obj_move_to_index(l, pos++);
         added++;
     }
     tl_draw(ti, it);
@@ -2550,6 +2636,9 @@ static void thread_head_cb(lv_event_t *e)
 {
     (void)e;
     if (s_open.dm) node_open(s_open.node);
+    /* A kept channel is only ever opened from its profile's view: back there,
+     * where that profile's actions are. */
+    else if (conv_elsewhere(&s_open)) os_view_pop();
     else chan_info_open();
 }
 
@@ -2583,8 +2672,19 @@ static void thread_header(lv_obj_t *body)
     lv_obj_set_flex_align(sub, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(sub, 8, LV_PART_MAIN);
     sec_look_t sec = conv_security(&s_open);
+    char away[64];
+    const char *sub_text = M(sec.label);
+    if (conv_elsewhere(&s_open)) {
+        /* Who can read it matters less here than that nobody can write. */
+        char name[32];
+        if (!profile_name(s_open.profile, name, sizeof name))
+            snprintf(name, sizeof name, "%s", M(M_PROFILE_ANOTHER));
+        snprintf(away, sizeof away, M(M_ON_PROFILE_OFF), name);
+        sec = (sec_look_t){AETHER_SYM_MESH, 0, C_WARN, C_WARN_DIM};
+        sub_text = away;
+    }
     glyph(sub, sec.sym, &aether_icons_20, sec.fg);
-    lv_obj_t *sl = text(sub, M(sec.label), &aether_font_20, sec.fg);
+    lv_obj_t *sl = text(sub, sub_text, &aether_font_20, sec.fg);
     lv_label_set_long_mode(sl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(sl, 0);
     lv_obj_set_flex_grow(sl, 1);
@@ -2628,6 +2728,11 @@ static void feed_size_cb(lv_event_t *e)
     s_reflow_timer = lv_timer_create(reflow_timer_cb, 0, NULL);
     if (s_reflow_timer) lv_timer_set_repeat_count(s_reflow_timer, 1);
 }
+
+static bool dm_heard_elsewhere(uint32_t node, char *where, size_t cap);
+static void kept_switch_cb(lv_event_t *e);
+static lv_obj_t *away_note(lv_obj_t *parent, const char *t);
+static void switch_label(char *out, size_t cap, uint32_t id);
 
 static void thread_create(lv_obj_t *root)
 {
@@ -2793,6 +2898,40 @@ static void thread_create(lv_obj_t *root)
      *
      * We learn the key from their NodeInfo, so this clears itself: the request
      * below asks for one, and re-entering the thread finds it. */
+    /* A KEPT CHANNEL IS READ-ONLY. Its slot on the air belongs to a channel
+     * of the live profile, so the compose bar goes and the way back to the
+     * profile that can carry it takes its place. */
+    if (conv_elsewhere(&s_open)) {
+        lv_obj_set_hidden(bar, true);
+        char name[32], note[192], sw[64];
+        if (!profile_name(s_open.profile, name, sizeof name))
+            snprintf(name, sizeof name, "%s", M(M_PROFILE_ANOTHER));
+        char live[32];
+        profile_name(mesh_config_profile_id(&s_cfg), live, sizeof live);
+        snprintf(note, sizeof note, M(M_CH_ELSEWHERE), name, live);
+        lv_obj_t *n = away_note(body, note);
+        lv_obj_set_style_margin_bottom(n, 8, LV_PART_MAIN);
+        if (mesh_profiles_find(s_open.profile)) {
+            s_kept_open = s_open.profile;
+            switch_label(sw, sizeof sw, s_open.profile);
+            lv_obj_t *b = big_button(body, sw, 0x1f6feb, 0xffffff, kept_switch_cb, NULL);
+            lv_obj_set_style_margin_bottom(b, 16, LV_PART_MAIN);
+        }
+    }
+
+    /* A PEER LAST HEARD ON ANOTHER PROFILE may not hear this one. Said, not
+     * refused: they may have moved too, and the delivery mark will tell. */
+    char where[32];
+    if (s_open.dm && svc_mesh_can_dm(s_open.node) &&
+        dm_heard_elsewhere(s_open.node, where, sizeof where)) {
+        char who[48], note[192];
+        conv_title(&s_open, who, sizeof who);
+        snprintf(note, sizeof note, M(M_DM_ELSEWHERE), who, where);
+        lv_obj_t *n = away_note(body, note);
+        lv_obj_set_style_margin_bottom(n, 8, LV_PART_MAIN);
+        lv_obj_move_to_index(n, lv_obj_get_index(s_tx_err));
+    }
+
     if (s_open.dm && !svc_mesh_can_dm(s_open.node)) {
         lv_obj_add_state(sb, LV_STATE_DISABLED);
         lv_obj_add_state(s_compose, LV_STATE_DISABLED);
@@ -2914,6 +3053,8 @@ static void list_when(char *out, size_t cap, uint32_t when_s)
 }
 
 /* One conversation, as a row of its group's card. */
+static void conv_row_fill(lv_obj_t *row, const mesh_conv_t *c);
+
 static void conv_row(lv_obj_t *card, int index)
 {
     if (index < 0 || index >= s_conv_n) return;
@@ -2936,7 +3077,23 @@ static void conv_row(lv_obj_t *card, int index)
     lv_obj_set_style_min_height(row, ROW_H, LV_PART_MAIN);
     row_style(row);
     lv_obj_add_event_cb(row, conv_long_cb, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)index);
+    conv_row_fill(row, c);
+}
 
+/* Where a direct conversation's peer was last heard, when that is not here:
+ * a message to them goes out on our profile and only reaches them on it. */
+static bool dm_heard_elsewhere(uint32_t node, char *where, size_t cap)
+{
+    const mesh_node_t *n = mesh_nodedb_find(node);
+    if (n == NULL || n->heard_profile == 0 ||
+        n->heard_profile == mesh_config_profile_id(&s_cfg)) return false;
+    if (!profile_name(n->heard_profile, where, cap)) snprintf(where, cap, "%s", M(M_PROFILE_ANOTHER));
+    return true;
+}
+
+/* Everything inside a conversation's row: avatar, title, time, last words. */
+static void conv_row_fill(lv_obj_t *row, const mesh_conv_t *c)
+{
     if (c->dm) node_avatar(row, c->node, AVATAR);
     else channel_avatar(row, AVATAR);
     lv_obj_t *mid = row_middle(row);
@@ -2962,9 +3119,15 @@ static void conv_row(lv_obj_t *card, int index)
         if (when[0]) text(head, when, &aether_font_20, unread ? C_ACC_TXT : C_T3);
     }
 
-    if (svc_mesh_alert_muted(c)) {
+    if (!conv_elsewhere(c) && svc_mesh_alert_muted(c)) {
         lv_obj_t *muted = line(mid, M(M_ALERT_MUTED), C_T3);
         lv_obj_set_style_text_font(muted, &aether_font_20, LV_PART_MAIN);
+    }
+    char where[32], heard[64];
+    if (c->dm && dm_heard_elsewhere(c->node, where, sizeof where)) {
+        snprintf(heard, sizeof heard, M(M_HEARD_ON), where);
+        lv_obj_t *hl = line(mid, heard, C_WARN);
+        lv_obj_set_style_text_font(hl, &aether_font_20, LV_PART_MAIN);
     }
 
     /* The second line: what was said, and how many of them are new. */
@@ -3013,18 +3176,46 @@ static void conv_row(lv_obj_t *card, int index)
     if (unread > 0) count_badge(r, unread, false);
 }
 
-/* The list's items: a heading and a card per group that has anything in it. */
+/* The list's items: a heading and a card per group that has anything in it.
+ * The channel heading and Add action stay above the scrolling list; the
+ * directs and the kept radio profiles each have a heading of their own. */
+enum { IT_CHANNELS, IT_DM_HEAD, IT_DMS, IT_KEPT_HEAD, IT_KEPT };
+
+static int conv_items(int kinds[5])
+{
+    int first_dm = 0;
+    while (first_dm < s_conv_n && !s_conv[first_dm].dm) first_dm++;
+    int n = 0;
+    if (first_dm > 0) kinds[n++] = IT_CHANNELS;
+    if (first_dm < s_conv_n) { kinds[n++] = IT_DM_HEAD; kinds[n++] = IT_DMS; }
+    if (s_kept_n > 0) { kinds[n++] = IT_KEPT_HEAD; kinds[n++] = IT_KEPT; }
+    return n;
+}
+
+static void kept_row(lv_obj_t *card, int index);
+
 static void conv_item(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
+    int kinds[5];
+    const int n = conv_items(kinds);
+    if (index < 0 || index >= n) return;
     int first_dm = 0;
     while (first_dm < s_conv_n && !s_conv[first_dm].dm) first_dm++;
-    const bool has_ch = first_dm > 0, has_dm = first_dm < s_conv_n;
-    /* The channel heading and Add action stay above the scrolling list. */
-    const bool dm = !has_ch || index > 0;
-    const int item = index - (has_ch ? 1 : 0);
-    if (dm && !has_dm) return;
-    if (dm && item == 0) { section_label(parent, M(M_DIRECTS)); return; }
+    switch (kinds[index]) {
+    case IT_DM_HEAD:   section_label(parent, M(M_DIRECTS)); return;
+    case IT_KEPT_HEAD: section_label(parent, M(M_KEPT_PROFILES)); return;
+    case IT_KEPT: {
+        lv_obj_t *card = group_card(parent);
+        for (int i = 0; i < s_kept_n; i++) {
+            if (i > 0) hairline(card, 20 + AVATAR + 20);
+            kept_row(card, i);
+        }
+        return;
+    }
+    default: break;
+    }
+    const bool dm = kinds[index] == IT_DMS;
     lv_obj_t *card = group_card(parent);
     const int from = dm ? first_dm : 0, to = dm ? s_conv_n : first_dm;
     for (int i = from; i < to; i++) {
@@ -3035,9 +3226,220 @@ static void conv_item(lv_obj_t *parent, int index, void *user)
 
 static int conv_item_count(void)
 {
-    int first_dm = 0;
-    while (first_dm < s_conv_n && !s_conv[first_dm].dm) first_dm++;
-    return (first_dm > 0 ? 1 : 0) + (first_dm < s_conv_n ? 2 : 0);
+    int kinds[5];
+    return conv_items(kinds);
+}
+
+/* ------------------------------------------------- the kept radio profiles --
+ *
+ * A row per profile put aside, and behind it that profile's channels as they
+ * were left: readable, not writable (nothing of theirs is on the air), with
+ * the one action that makes them live again -- moving the radio back -- and
+ * the one that deletes them, behind a question. */
+static mesh_conv_t s_kept_convs[MESH_CHANNEL_SLOTS];
+static int         s_kept_conv_n;
+
+static void kept_avatar(lv_obj_t *parent, int32_t size)
+{
+    lv_obj_t *a = box(parent);
+    lv_obj_set_size(a, size, size);
+    lv_obj_set_style_radius(a, size * 28 / 100, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(a, lv_color_hex(c_s2()), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(a, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_center(glyph(a, AETHER_SYM_MESH, size >= 96 ? &aether_icons_40 : &aether_icons_28, C_T3));
+}
+
+static int kept_unread(uint32_t id, const mesh_config_t *p)
+{
+    int n = 0;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        if (!p->channels[i].enabled) continue;
+        const mesh_conv_t c = {.dm = false, .channel = (uint8_t)i, .profile = id};
+        n += mesh_msgs_unread(&c);
+    }
+    return n;
+}
+
+static void kept_summary(char *out, size_t cap, const mesh_config_t *p, uint32_t id)
+{
+    int ch = 0;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) ch += mesh_profiles_channel_kept(p, i, id);
+    const int msgs = kept_messages(id, p);
+    char a[32], b[32];
+    snprintf(a, sizeof a, ch == 1 ? M(M_KEPT_CH1) : M(M_KEPT_CHN), ch);
+    snprintf(b, sizeof b, msgs == 1 ? M(M_KEPT_MSG1) : M(M_KEPT_MSGN), msgs);
+    snprintf(out, cap, "%s \302\267 %s", a, b);
+}
+
+static void kept_create(lv_obj_t *root);
+
+static void kept_open_cb(lv_event_t *e)
+{
+    if (os_list_click_blocked(s_list, e)) return;
+    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= s_kept_n) return;
+    s_kept_open = s_kept_ids[i];
+    const os_view_t v = {.on_create = kept_create};
+    os_view_push(&v);
+}
+
+static void kept_row(lv_obj_t *card, int index)
+{
+    const uint32_t id = s_kept_ids[index];
+    const mesh_config_t *p = mesh_profiles_find(id);
+    if (p == NULL) return;
+    lv_obj_t *row = lv_obj_create(card);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, ROW_H, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    row_style(row);
+    lv_obj_add_event_cb(row, kept_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    kept_avatar(row, AVATAR);
+    lv_obj_t *mid = row_middle(row);
+    char label[48], sub[72];            /* two 31-byte counts and the separator */
+    mesh_config_profile_label(p, label, sizeof label);
+    lv_obj_t *t = text(mid, label, &aether_font_26, C_T2);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(t, LV_PCT(100));
+    kept_summary(sub, sizeof sub, p, id);
+    lv_obj_t *sl = line(mid, sub, C_T3);
+    lv_obj_set_style_text_font(sl, &aether_font_20, LV_PART_MAIN);
+    const int unread = kept_unread(id, p);
+    if (unread > 0) count_badge(row, unread, false);
+    glyph(row, AETHER_SYM_CHEVRON, &aether_icons_28, C_T3);
+}
+
+static void thread_create(lv_obj_t *root);
+
+static void kept_chan_open_cb(lv_event_t *e)
+{
+    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= s_kept_conv_n) return;
+    s_open = s_kept_convs[i];
+    const os_view_t v = {.on_create = thread_create};
+    os_view_push(&v);
+}
+
+/* Moving the radio back is a save like Settings makes, so the swap is the
+ * same one: this profile's channels come back, the live ones are put away. */
+static bool profile_switch_to(uint32_t id)
+{
+    EXT_RAM_BSS_ATTR static mesh_config_t next;
+    mesh_config_load(&s_cfg);
+    if (!mesh_profiles_activate(id, &s_cfg, &next) || !mesh_config_save(&next)) return false;
+    s_cfg = next;
+    svc_mesh_reconfigure();
+    svc_mesh_touch();
+    return true;
+}
+
+static void kept_switch_cb(lv_event_t *e)
+{
+    (void)e;
+    if (profile_switch_to(s_kept_open))
+        lv_async_call(rail_go_async, (void *)(intptr_t)SEC_CHATS);
+}
+
+static void modal_cancel_cb(lv_event_t *e);
+
+static void kept_forget_do_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    mesh_profiles_forget(s_kept_open);
+    svc_mesh_touch();
+    lv_async_call(rail_go_async, (void *)(intptr_t)SEC_CHATS);
+}
+
+static void kept_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    char name[48], q[160];
+    profile_name(s_kept_open, name, sizeof name);
+    snprintf(q, sizeof q, M(M_KEPT_FORGET_Q), name);
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+    lv_obj_t *t = text(card, q, &aether_font_26, C_T1);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(t, LV_PCT(100));
+    big_button(card, M(M_KEPT_FORGET), 0x8b2c31, 0xffffff, kept_forget_do_cb, NULL);
+    big_button(card, M(M_WP_CANCEL), 0x30363d, 0xe6edf3, modal_cancel_cb, NULL);
+}
+
+/* The warning that heads both the kept view and a kept channel's thread. */
+static lv_obj_t *away_note(lv_obj_t *parent, const char *t)
+{
+    lv_obj_t *l = text(parent, t, &aether_font_20, 0xf5d08a);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_bg_color(l, lv_color_hex(C_WARN_DIM), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(l, 20, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(l, 20, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(l, 12, LV_PART_MAIN);
+    return l;
+}
+
+static void switch_label(char *out, size_t cap, uint32_t id)
+{
+    char name[32];
+    profile_name(id, name, sizeof name);
+    snprintf(out, cap, M(M_KEPT_SWITCH), name);
+}
+
+static void kept_create(lv_obj_t *root)
+{
+    lv_obj_t *body = frame(root, SEC_CHATS, false);
+    body_scrolls(body);
+    lv_obj_set_style_pad_top(body, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(body, 32, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(body, 16, LV_PART_MAIN);
+    const mesh_config_t *p = mesh_profiles_find(s_kept_open);
+    if (p == NULL) return;
+    const uint32_t id = s_kept_open;
+
+    char label[48], name[32], note[192];
+    mesh_config_profile_label(p, label, sizeof label);
+    profile_name(id, name, sizeof name);
+    lv_obj_t *head = box(body);
+    lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(head, 20, LV_PART_MAIN);
+    kept_avatar(head, 96);
+    lv_obj_t *mid = row_middle(head);
+    lv_obj_t *t = text(mid, label, &aether_font_32, C_T1);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(t, LV_PCT(100));
+    lv_obj_t *st = line(mid, M(M_KEPT_INACTIVE), C_T2);
+    lv_obj_set_style_text_font(st, &aether_font_20, LV_PART_MAIN);
+
+    snprintf(note, sizeof note, M(M_KEPT_NOTE), name);
+    away_note(body, note);
+
+    section_label(body, M(M_CHANNELS));
+    lv_obj_t *card = group_card(body);
+    s_kept_conv_n = 0;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        if (!mesh_profiles_channel_kept(p, i, id)) continue;
+        const int k = s_kept_conv_n++;
+        s_kept_convs[k] = (mesh_conv_t){.dm = false, .channel = (uint8_t)i, .profile = id};
+        if (k > 0) hairline(card, 20 + AVATAR + 20);
+        lv_obj_t *row = lv_obj_create(card);
+        lv_obj_set_width(row, LV_PCT(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_style_min_height(row, ROW_H, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+        row_style(row);
+        lv_obj_add_event_cb(row, kept_chan_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+        conv_row_fill(row, &s_kept_convs[k]);
+    }
+
+    char sw[64];
+    switch_label(sw, sizeof sw, id);
+    lv_obj_t *b = big_button(body, sw, 0x1f6feb, 0xffffff, kept_switch_cb, NULL);
+    lv_obj_set_style_margin_top(b, 16, LV_PART_MAIN);
+    big_button(body, M(M_KEPT_FORGET), 0x0d1117, 0xff7b72, kept_forget_cb, NULL);
 }
 
 /* ------------------------------------------------------------- the nodes -- */

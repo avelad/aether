@@ -159,6 +159,7 @@
   "D_MESH_POWER_MAX": "máximo del chip",
   "D_MESH_POWER_NOTE": "Esta es la potencia conducida. ERP/EIRP también depende de la ganancia de la antena; comprueba el límite regional para tu antena.",
   "D_MESH_PRESET": "Perfil de radio",
+  "D_MESH_PROFILE_KEEPS": "Cada perfil guarda sus propios canales y chats. Al volver a él, vuelven.",
   "D_MESH_RADIO": "Radio",
   "D_MESH_REGION": "Región",
   "D_MESH_RF_NOTE": "Elige lo que soporta tu dispositivo.",

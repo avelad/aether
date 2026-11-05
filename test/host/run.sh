@@ -627,6 +627,21 @@ if [ -f "$MBEDTLS/library/aes.c" ]; then
      -o /tmp/aether_meshconfig_test -lm
   /tmp/aether_meshconfig_test
 
+  # A profile switch keeps the channels it leaves and the history follows the
+  # profile: mesh_config, mesh_msgs and mesh_profiles together, no store.
+  cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+     -DMESH_CONFIG_NO_STORE -DMESH_MSGS_NO_STORE -DMESH_PROFILES_NO_STORE \
+     -I components/meshtastic/include -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
+     test/host/test_mesh_profiles.c components/meshtastic/mesh_profiles.c \
+     components/meshtastic/mesh_config.c components/meshtastic/mesh_msgs.c \
+     components/meshtastic/mesh_msg.c components/meshtastic/mesh_presets.c \
+     components/meshtastic/mesh_proto.c components/meshtastic/mesh_crypto.c \
+     components/meshtastic/mesh_crypt.c components/meshtastic/mesh_packet.c \
+     components/meshtastic/mesh_router.c \
+     "$MBEDTLS/library/aes.c" $AESCE "$MBEDTLS/library/platform_util.c" \
+     -o /tmp/aether_meshprofiles_test -lm
+  /tmp/aether_meshprofiles_test
+
   cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
      -DMESH_CONFIG_NO_STORE \
      -I components/meshtastic/include -I components/board/include \

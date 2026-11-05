@@ -70,6 +70,15 @@ typedef struct {
     bool     dm;
     uint8_t  channel;   /* when !dm */
     uint32_t node;      /* when dm */
+    /* The radio profile (mesh_config_profile_id()) the conversation's messages
+     * went over. A channel slot means nothing without it: slot 0 on LongFast
+     * and slot 0 on MediumFast are different channels with different peers, so
+     * a channel conversation is the pair. Zero means "the active profile" in
+     * every call that takes a conversation, so a caller that only ever deals
+     * with what the radio is tuned to never has to say which one that is.
+     * A direct conversation is the node alone; for its messages this records
+     * where each one travelled and takes no part in matching. */
+    uint32_t profile;
 } mesh_conv_t;
 
 typedef struct {
@@ -177,6 +186,27 @@ void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s);
 bool mesh_msgs_mark_read_through(const mesh_conv_t *conv, uint32_t id, uint32_t from);
 
 bool mesh_conv_same(const mesh_conv_t *a, const mesh_conv_t *b);
+
+/* THE ACTIVE RADIO PROFILE, as the history sees it.
+ *
+ * Set from the configuration whenever it is loaded or saved
+ * (mesh_config_load(), mesh_config_save()). A message stored with profile 0
+ * -- from a file written before profiles were recorded -- is adopted by the
+ * first profile set, which is the one that file's messages were received on. */
+void     mesh_msgs_set_profile(uint32_t profile);
+uint32_t mesh_msgs_profile(void);
+/* A direct conversation, or a channel on the active profile. */
+bool     mesh_conv_active(const mesh_conv_t *conv);
+
+/* Messages kept for one channel slot of one profile, reactions excluded. */
+int  mesh_msgs_channel_count(uint32_t profile, uint8_t channel);
+/* Move a profile's channel messages and read marks to new slots: `map[old]` is
+ * the new slot, or 0xFF to forget that slot's history. Slots at or past `n`
+ * stay where they are. One pass, so a permutation never collides with itself. */
+void mesh_msgs_remap_channels(uint32_t profile, const uint8_t *map, int n);
+/* Forget every channel message and read mark of one profile. Direct messages
+ * stay: the conversation is the person, not the radio it went over. */
+int  mesh_msgs_forget_profile(uint32_t profile);
 
 /* Text form, for the card. Pure, so it is testable with no card and no board.
  *

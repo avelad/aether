@@ -159,6 +159,7 @@
   "D_MESH_POWER_MAX": "Chip-Maximum",
   "D_MESH_POWER_NOTE": "Dies ist die leitungsgebundene Leistung. ERP/EIRP hängt auch vom Antennengewinn ab; prüfe den Regionalgrenzwert für deine Antenne.",
   "D_MESH_PRESET": "Funkprofil",
+  "D_MESH_PROFILE_KEEPS": "Jedes Profil behält seine eigenen Kanäle und Chats. Beim Zurückwechseln sind sie wieder da.",
   "D_MESH_RADIO": "Funk",
   "D_MESH_REGION": "Region",
   "D_MESH_RF_NOTE": "Wähle, was dein Gerät unterstützt.",

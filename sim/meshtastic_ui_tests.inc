@@ -10,6 +10,7 @@
 #include "app_meshtastic_i18n_N.inc"
 #include "os_codeinfo_i18n_T.inc"
 #include "mesh_presets.h"
+#include "mesh_profiles.h"
 
 static lv_obj_t *mesh_ui_button(lv_obj_t *o, const char *text)
 {
@@ -765,6 +766,153 @@ static void run_mesh_channel_remove_test(void)
     os_ui_set_rotation_mode(0); settle(30);
 }
 
+/* A RADIO PROFILE SWITCH KEEPS WHAT IT LEAVES. Channels and their history
+ * from LongFast stay under LongFast after moving to MediumFast -- listed apart,
+ * readable, not writable, still named "LongFast" -- and moving back brings
+ * them back. The switch is made the way Settings makes it: a config save. */
+/* The preview leads with the sender's name, which other suites may have set. */
+static bool mesh_ui_label_with(lv_obj_t *o, const char *needle)
+{
+    if (lv_obj_is_hidden(o)) return false;
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), needle)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        if (mesh_ui_label_with(lv_obj_get_child(o, i), needle)) return true;
+    return false;
+}
+
+/* A list swallows a tap that lands within SCROLL_TAP_SETTLE_MS of a scroll:
+ * bring the row into view, let the list settle, then tap it. */
+static bool mesh_ui_click_settled(const char *text)
+{
+    lv_obj_t *b = mesh_ui_button(lv_screen_active(), text);
+    if (b) { lv_obj_scroll_to_view_recursive(b, LV_ANIM_OFF); settle(80); }
+    return mesh_ui_click(text);
+}
+
+static void mesh_profile_set(const char *preset)
+{
+    mesh_config_t cfg;
+    mesh_config_load(&cfg);
+    snprintf(cfg.preset, sizeof cfg.preset, "%s", preset);
+    cfg.community_profile[0] = '\0';
+    cfg.use_preset = true;
+    cfg.bandwidth_hz = cfg.spread_factor = cfg.coding_rate = 0;
+    cfg.slot = 0;
+    cfg.override_freq_hz = 0;
+    mesh_config_reprepare(&cfg);
+    mesh_config_save(&cfg);
+}
+
+static void run_mesh_profile_test(void)
+{
+    const uint32_t peer = 0x55667788;
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++)
+    for (int wide = 0; wide < 2; wide++) {
+        os_i18n_set_lang(lang);
+        os_app_home();
+        mesh_profiles_clear(); mesh_profiles_save();
+        mesh_ui_seed();
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+        mesh_config_t cfg; mesh_config_load(&cfg);
+        const uint32_t longfast = mesh_config_profile_id(&cfg);
+        const uint32_t now = (uint32_t)time(NULL);
+        const mesh_conv_t primary = {.channel = 0}, dm = {.dm = true, .node = peer};
+        mesh_msgs_clear();
+        mesh_msgs_add_rx(&primary, peer, 0x5501, now - 60, 1, "Kept on LongFast");
+        mesh_msgs_add_rx(&dm, peer, 0x5502, now - 50, 1, "Direct on LongFast");
+        mesh_node_t *n = mesh_nodedb_heard(peer, now - 50, -70, 5, 1);
+        if (n) n->heard_profile = longfast;
+
+        mesh_profile_set("MediumFast");
+        mesh_config_load(&cfg);
+        step("profiles: MediumFast starts with the default channel alone",
+             cfg.channels[0].enabled && !cfg.channels[1].enabled &&
+             !strcmp(mesh_channel_effective_name(&cfg.channels[0]), "MediumFast"));
+        step("profiles: LongFast's channels are kept", mesh_profiles_find(longfast) != NULL);
+        mesh_msgs_add_rx(&dm, peer, 0x5503, now - 10, 1, "Direct on MediumFast");
+        mesh_msgs_save();
+
+        os_app_open("meshtastic"); settle(80);
+        step("profiles: the live default channel is MediumFast",
+             find_by_text(lv_screen_active(), "MediumFast") != NULL);
+        step("profiles: LongFast's message is not under MediumFast",
+             find_by_text(lv_screen_active(), "Kept on LongFast") == NULL);
+        step("profiles: no kept channel among the live ones",
+             find_by_text(lv_screen_active(), "Montaña") == NULL);
+        step("profiles: the kept profiles have their heading",
+             find_by_text(lv_screen_active(), M_STR[lang][M_KEPT_PROFILES]) != NULL);
+        char heard[64];
+        snprintf(heard, sizeof heard, M_STR[lang][M_HEARD_ON], "LongFast");
+        step("profiles: the direct chat says where its peer was heard",
+             find_by_text(lv_screen_active(), heard) != NULL);
+        mesh_ui_shot("profiles-chats", lang, wide);
+        audit_all_layers("mesh-profiles", OS_LANG_LABELS[lang]);
+
+        step("profiles: the kept profile opens", mesh_ui_click_settled("LongFast \302\267 EU_868"));
+        settle(40);
+        step("profiles: its view is one level down", os_view_depth() == 2);
+        step("profiles: the kept default channel is still called LongFast",
+             find_by_text(lv_screen_active(), "LongFast") != NULL);
+        step("profiles: and Montaña is there with it",
+             find_by_text(lv_screen_active(), "Montaña") != NULL);
+        char sw[64];
+        snprintf(sw, sizeof sw, M_STR[lang][M_KEPT_SWITCH], "LongFast");
+        step("profiles: the way back is offered", mesh_ui_button(lv_screen_active(), sw) != NULL);
+        mesh_ui_shot("profiles-kept", lang, wide);
+        audit_all_layers("mesh-profiles-kept", OS_LANG_LABELS[lang]);
+
+        step("profiles: a kept channel opens", mesh_ui_click_settled("LongFast"));
+        settle(80);
+        step("profiles: its thread shows what was said",
+             find_by_text(lv_screen_active(), "Kept on LongFast") != NULL);
+        step("profiles: nothing to write in", mesh_ui_textarea(lv_screen_active()) == NULL);
+        lv_obj_t *back = mesh_ui_button(lv_screen_active(), sw);
+        step("profiles: the switch sits in reach", back && mesh_ui_inside(back));
+        mesh_ui_shot("profiles-thread", lang, wide);
+        audit_all_layers("mesh-profiles-thread", OS_LANG_LABELS[lang]);
+        os_view_pop(); settle(20); os_view_pop(); settle(40);
+
+        /* The row is three lines tall, past mesh_ui_click()'s button height:
+         * tap the clickable row that holds the preview. */
+        lv_obj_t *preview = find_by_text(lv_screen_active(), "Direct on MediumFast");
+        lv_obj_t *dm_row = preview;
+        while (dm_row && !(lv_obj_is_clickable(dm_row) && lv_obj_get_event_count(dm_row) > 0))
+            dm_row = lv_obj_get_parent(dm_row);
+        if (dm_row) {
+            lv_obj_scroll_to_view_recursive(dm_row, LV_ANIM_OFF); settle(80);
+            lv_area_t a; lv_obj_get_coords(dm_row, &a);
+            tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80);
+        }
+        step("profiles: the direct chat opens", dm_row != NULL && os_view_depth() == 2);
+        settle(80);
+        char on[64];
+        snprintf(on, sizeof on, M_STR[lang][M_ON_PROFILE], "MediumFast");
+        step("profiles: the direct thread marks where the radio changed",
+             find_by_text(lv_screen_active(), on) != NULL);
+        mesh_ui_shot("profiles-direct", lang, wide);
+        audit_all_layers("mesh-profiles-direct", OS_LANG_LABELS[lang]);
+        os_view_pop(); settle(40);
+
+        step("profiles: back to the kept profile", mesh_ui_click_settled("LongFast \302\267 EU_868"));
+        settle(40);
+        step("profiles: switching back", mesh_ui_click_settled(sw));
+        settle(120);
+        mesh_config_load(&cfg);
+        step("profiles: LongFast is live again with Montaña",
+             mesh_config_profile_id(&cfg) == longfast && cfg.channels[1].enabled &&
+             !strcmp(cfg.channels[1].name, "Montaña"));
+        step("profiles: back at the chats", os_view_depth() == 1);
+        mesh_ui_shot("profiles-back", lang, wide);
+        step("profiles: LongFast's message is live again",
+             mesh_ui_label_with(lv_screen_active(), "Kept on LongFast"));
+        step("profiles: a silent MediumFast left nothing to keep",
+             find_by_text(lv_screen_active(), M_STR[lang][M_KEPT_PROFILES]) == NULL);
+        os_app_home();
+    }
+    os_i18n_set_lang(OS_LANG_EN);
+    os_ui_set_rotation_mode(0); settle(30);
+}
+
 /* NOTIFICATIONS AGAINST WHAT IS ON SCREEN. A conversation being read is not
  * notified; one left open behind a dark or locked screen is, and the notice
  * stays until somebody unlocks and actually sees the thread. Reported on V1:
@@ -1163,6 +1311,15 @@ static int run_mesh_ui_test(void)
         printf("mesh notifications: %s\n", s_story_fail ? "FAILED" : "all checks passed");
         return s_story_fail ? 1 : 0;
     }
+    if (getenv("AETHER_MESH_UI_PROFILES_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock();
+        run_mesh_profile_test();
+        step("profile views have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
+        printf("mesh radio profiles: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_MESH_UI_REMOVE_ONLY")) {
         for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
         if (!os_app_count()) return 1;
@@ -1394,6 +1551,7 @@ channel_flows:
         return s_story_fail ? 1 : 0;
     }
     run_mesh_channel_remove_test();
+    run_mesh_profile_test();
     run_mesh_notify_test();
     run_mesh_thread_test();
     step("new views have no missing glyphs",s_audit_bad == 0 && s_theme_bad == 0);

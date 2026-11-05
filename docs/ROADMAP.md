@@ -253,6 +253,7 @@ requirements are resolved.
 | My node: identity, status, channels and position | ✅ | One identity editor with Save/Cancel and an 80-byte status; Add channel in Chats; position sharing under My node → Location. Hardware functionality checked by the user |
 | Channel key entry | ✅ | Default (AQ==), Generate key, Enter key and No encryption; malformed/weak lengths refused before save; known-answer host vectors. Hardware functionality checked by the user |
 | European profiles, RF selection and policy | ✅ | Region geometry, modem parameters, channel width, canonical names, SFNarrow and Medium24 exports with known answers. Regional profiles hardware-validated by the user; EU_866 remains receive-only |
+| Channel sets per radio profile | 🟡 | A profile switch keeps the outgoing channels and history and restores them on return; kept profiles are listed read-only with Switch and Forget; direct chats warn when the peer was heard on another profile. Host tests and simulator (both orientations, six languages); hardware owed ([MESHTASTIC §3](apps/MESHTASTIC.md#switching-profiles)) |
 | Conversation thread | ✅ | Incremental updates, upward loading, jump button. On V1: open 151 ms, another channel's message 4.9 ms with no movement, each load from the top 82 ms with the read bubble in place ([MESHTASTIC §4.2](apps/MESHTASTIC.md#42-the-conversation-thread)) |
 | Maps layer (nodes, distance, bearing) | ✅ | |
 | GPS requests by view | ✅ | Pins and direct conversations request a fix; Chats, channels and node views do not. Hardware functionality checked by the user |

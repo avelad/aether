@@ -445,15 +445,18 @@ size_t mesh_nodedb_format(char *out, size_t cap)
             key[0] = '-'; key[1] = '\0';
         }
 
+        /* "@P<profile> " after the chat flag, only when known. */
+        char prof[16] = "";
+        if (e->heard_profile) snprintf(prof, sizeof prof, "@P%08x ", (unsigned)e->heard_profile);
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s @C%d %s\n",
+                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s @C%d %s%s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
                      e->has_battery ? e->battery_pct : 0, key,
                      e->has_role ? (int)e->role : -1,
                      e->hw_model[0] ? " @H" : "", e->hw_model, shorthex,
-                     e->has_chat ? 1 : 0, e->long_name);
+                     e->has_chat ? 1 : 0, prof, e->long_name);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -471,7 +474,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
     int bad = 0;
     const char *p = text;
     while (*p) {
-        char line[224];
+        char line[240];
         const char *nl = strchr(p, '\n');
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
         if (len >= sizeof line) len = sizeof line - 1;
@@ -586,6 +589,15 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
             line[consumed + 3] == ' ') {
             e->has_chat = line[consumed + 2] == '1';
             consumed += 4;
+        }
+        /* Where they were last heard, when the file is new enough to say. */
+        if (consumed > 0 && line[consumed] == '@' && line[consumed + 1] == 'P') {
+            char *end = NULL;
+            const unsigned long prof = strtoul(line + consumed + 2, &end, 16);
+            if (end && *end == ' ' && end - (line + consumed + 2) == 8) {
+                e->heard_profile = (uint32_t)prof;
+                consumed = (int)(end + 1 - line);
+            }
         }
         /* An older file wrote "!<num>" for a node with no name. That is not a
          * name, and taking it as one hid the node from every NodeInfo request. */
