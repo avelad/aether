@@ -20,6 +20,10 @@
  * cannot tell "nothing saved" from "the store refused it", and neither could
  * anybody looking at the screen. */
 #define VALLEN  9216
+#define VAL_STR2(x) #x
+#define VAL_STR(x)  VAL_STR2(x)
+#define VAL_SCAN    VAL_STR(9215)   /* VALLEN - 1 */
+_Static_assert(VALLEN - 1 == 9215, "VAL_SCAN must be VALLEN - 1");
 
 typedef struct {
     char ns[KEYLEN], key[KEYLEN], type;
@@ -39,7 +43,11 @@ static void store_load(void)
     while (s_n < MAX_REC && fgets(line, sizeof line, f)) {
         rec_t *r = &s_rec[s_n];
         char t[4];
-        if (sscanf(line, "%31[^\t]\t%31[^\t]\t%3[^\t]\t%511[^\n]",
+        /* The value's width follows VALLEN. A literal here kept reading 511
+         * characters after the buffer grew, so a blob was written whole and
+         * read back cut short -- the credentials lost every network after the
+         * second. */
+        if (sscanf(line, "%31[^\t]\t%31[^\t]\t%3[^\t]\t%" VAL_SCAN "[^\n]",
                    r->ns, r->key, t, r->val) == 4) {
             r->type = t[0];
             s_n++;
