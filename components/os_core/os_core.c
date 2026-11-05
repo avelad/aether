@@ -677,8 +677,17 @@ static void scan_tick(void)
     if (os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT)) {
         gnss_state_t g;
         svc_gnss_state(&g);
-        svc_trackers_update(svc_scan_devices(), g.valid, g.lat, g.lon,
-                            lv_tick_get());
+        /* The parser keeps its last state after the receiver stops, so the
+         * fix must also be recent to be a position at all. */
+        const trk_fix_t fix = {
+            .valid = g.valid && svc_gnss_recent_fix(3000),
+            .three_d = g.fix == GNSS_FIX_3D,
+            .hdop = g.hdop,
+            .sats_used = g.sats_used,
+            .lat = g.lat,
+            .lon = g.lon,
+        };
+        svc_trackers_update(svc_scan_devices(), &fix, lv_tick_get());
         uint8_t addr[6];
         while (s_tracker_notifier && svc_trackers_take_alert(addr))
             s_tracker_notifier(addr);

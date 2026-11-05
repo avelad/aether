@@ -19,6 +19,11 @@ static size_t        s_n;
 static uint8_t       s_pending[TRK_MAX][6];
 static size_t        s_pending_n;
 
+/* When the current unbroken run of good fixes began, if one is running. */
+static bool          s_good_run;
+static uint32_t      s_good_since_ms;
+static bool          s_settled;
+
 /* Which kinds are findable tags at all.
  *
  * Continuity is NOT one: AirPods and a Watch are Apple kit that follows you
@@ -33,6 +38,32 @@ void svc_trackers_reset(void)
 {
     s_n = 0;
     s_pending_n = 0;
+    s_good_run = false;
+    s_settled = false;
+}
+
+bool svc_trackers_fix_settled(void) { return s_settled; }
+
+static bool fix_is_good(const trk_fix_t *f)
+{
+    return f && f->valid && f->three_d &&
+           f->hdop > 0.0f && f->hdop <= TRK_FIX_HDOP_MAX &&
+           f->sats_used >= TRK_FIX_SATS_MIN;
+}
+
+/* Settled = good for TRK_FIX_SETTLE_MS without a break. The difference is
+ * unsigned, so the tick rollover does not end a run. */
+static bool fix_settle(const trk_fix_t *f, uint32_t now_ms)
+{
+    if (!fix_is_good(f)) {
+        s_good_run = false;
+        return false;
+    }
+    if (!s_good_run) {
+        s_good_run = true;
+        s_good_since_ms = now_ms;
+    }
+    return now_ms - s_good_since_ms >= TRK_FIX_SETTLE_MS;
 }
 
 size_t svc_trackers_count(void) { return s_n; }
@@ -77,10 +108,17 @@ static void drop(size_t i)
     s_n--;
 }
 
-void svc_trackers_update(const scan_dev_table_t *t, bool have_fix,
-                         double lat, double lon, uint32_t now_ms)
+void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix,
+                         uint32_t now_ms)
 {
     if (!t) return;
+
+    /* Before the table, so the settling clock runs whether or not a tag is in
+     * range: a tag that appears after the fix settled gets its origin at once. */
+    s_settled = fix_settle(fix, now_ms);
+    const bool   have_fix = s_settled;
+    const double lat = have_fix ? fix->lat : 0.0;
+    const double lon = have_fix ? fix->lon : 0.0;
 
     for (size_t i = 0; i < t->n; i++) {
         const scan_dev_t *d = &t->e[i];
@@ -99,12 +137,11 @@ void svc_trackers_update(const scan_dev_table_t *t, bool have_fix,
         if (!have_fix) continue;
         if (!s->have_origin) {
             /* The clock starts HERE, with the distance, not when the tag was
-             * first heard. Both halves of the test must cover one stretch: a
-             * tag that sat beside the board for half an hour without a fix
-             * had its ten minutes already, so the first fix and the next one
-             * 300 m away -- a first fix settling, the board never moving --
-             * alerted within seconds (three of the user's own
-             * AirTags, the board left still outdoors). */
+             * first heard: both halves of the test must cover one stretch, so
+             * presence without a position earns no time. And the origin is a
+             * settled fix, never a first one still converging — otherwise a
+             * board left still outdoors can watch its own position wander
+             * 300 m and accuse the owner's tags. */
             s->first_ms = now_ms;
             s->first_lat = lat;
             s->first_lon = lon;

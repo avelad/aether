@@ -51,23 +51,46 @@ static void put2(scan_dev_table_t *t, ble_kind_t k1, ble_kind_t k2)
 #define LON0 (-3.7038)
 #define LAT_400M (LAT0 + 0.0036)
 
+/* A fix that passes every quality gate, and a position-less sample. */
+static const trk_fix_t *at(double lat, double lon)
+{
+    static trk_fix_t f;
+    f = (trk_fix_t){ .valid = true, .three_d = true, .hdop = 0.9f,
+                     .sats_used = 9, .lat = lat, .lon = lon };
+    return &f;
+}
+#define NOFIX ((const trk_fix_t *)0)
+
+/* Every test starts with a fix that has already settled where it begins, so
+ * the times below are those of the behaviour under test. Fed one second at a
+ * time with no tags in range, as the service is driven. Returns the time at
+ * which the fix counts as settled. */
+static uint32_t settled_at(double lat, double lon)
+{
+    scan_dev_table_t empty = {0};
+    for (uint32_t ms = 0; ms <= TRK_FIX_SETTLE_MS; ms += 1000)
+        svc_trackers_update(&empty, at(lat, lon), ms);
+    return TRK_FIX_SETTLE_MS;
+}
+
 static void test_follows_you(void)
 {
     printf("A tag that travels with you alerts\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     put(&t, TAG, BLE_KIND_APPLE_FINDMY);
 
     uint8_t got[6];
-    tick(&t, 0); svc_trackers_update(&t, true, LAT0, LON0, 0);
+    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     CHECK(!svc_trackers_take_alert(got), "not on the first sighting");
 
     /* Long enough, but standing still. */
-    tick(&t, TRK_MIN_MS + 1000); svc_trackers_update(&t, true, LAT0, LON0, TRK_MIN_MS + 1000);
+    tick(&t, T0 + TRK_MIN_MS + 1000); svc_trackers_update(&t, at(LAT0, LON0), T0 + TRK_MIN_MS + 1000);
     CHECK(!svc_trackers_take_alert(got), "time alone is not evidence — a waiting room");
 
     /* Now the same tag, and we have moved 400 m. */
-    tick(&t, TRK_MIN_MS + 2000); svc_trackers_update(&t, true, LAT_400M, LON0, TRK_MIN_MS + 2000);
+    tick(&t, T0 + TRK_MIN_MS + 2000); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + TRK_MIN_MS + 2000);
     CHECK(svc_trackers_take_alert(got), "time AND distance alerts");
     CHECK(memcmp(got, TAG, 6) == 0, "and names the right tag");
     CHECK(!svc_trackers_take_alert(got), "only once per tag");
@@ -78,13 +101,14 @@ static void test_moving_but_brief(void)
 {
     printf("Distance without time does not alert\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     put(&t, TAG, BLE_KIND_APPLE_FINDMY);
     uint8_t got[6];
 
-    tick(&t, 0); svc_trackers_update(&t, true, LAT0, LON0, 0);
+    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     /* Drove past a stationary tag: 400 m covered, but only a minute. */
-    tick(&t, 60u * 1000u); svc_trackers_update(&t, true, LAT_400M, LON0, 60u * 1000u);
+    tick(&t, T0 + 60u * 1000u); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + 60u * 1000u);
     CHECK(!svc_trackers_take_alert(got), "a minute is passing it, not being followed");
 }
 
@@ -92,13 +116,14 @@ static void test_no_fix_never_alerts(void)
 {
     printf("Without GNSS it does not guess\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     put(&t, TAG, BLE_KIND_APPLE_FINDMY);
     uint8_t got[6];
 
     for (uint32_t ms = 0; ms <= TRK_MIN_MS * 3; ms += 60u * 1000u) {
-        tick(&t, ms);
-        svc_trackers_update(&t, false, 0, 0, ms);
+        tick(&t, T0 + ms);
+        svc_trackers_update(&t, NOFIX, T0 + ms);
     }
 
     CHECK(!svc_trackers_take_alert(got),
@@ -110,6 +135,7 @@ static void test_time_without_fix_does_not_count(void)
 {
     printf("Presence before the first fix does not count towards the time\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     put(&t, TAG, BLE_KIND_APPLE_FINDMY);
     uint8_t got[6];
@@ -117,36 +143,162 @@ static void test_time_without_fix_does_not_count(void)
     /* Half an hour indoors with the tag beside the board and no fix. */
     uint32_t ms = 0;
     for (; ms <= 30u * 60u * 1000u; ms += 60u * 1000u) {
-        tick(&t, ms);
-        svc_trackers_update(&t, false, 0, 0, ms);
+        tick(&t, T0 + ms);
+        svc_trackers_update(&t, NOFIX, T0 + ms);
     }
-    /* A first fix, then one 400 m away five seconds later. Seen on hardware:
-     * a stationary board alerted on three of its owner's AirTags this way. */
-    tick(&t, ms); svc_trackers_update(&t, true, LAT0, LON0, ms);
+    /* The fix comes back and settles where the board is, then one 400 m away
+     * five seconds later. The origin is fresh, so the ten minutes have not
+     * begun: the half hour without a position earned nothing. */
+    const uint32_t back = ms;
+    for (; ms <= back + TRK_FIX_SETTLE_MS; ms += 1000u) {
+        tick(&t, T0 + ms);
+        svc_trackers_update(&t, at(LAT0, LON0), T0 + ms);
+    }
     ms += 5000u;
-    tick(&t, ms); svc_trackers_update(&t, true, LAT_400M, LON0, ms);
+    tick(&t, T0 + ms); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + ms);
     CHECK(!svc_trackers_take_alert(got),
           "the ten minutes start with the fix, not with the first sighting");
 
     /* Ten minutes with a fix and still 400 m from where the fix began: that
      * is the same evidence test_follows_you accepts, and it still alerts. */
     ms += TRK_MIN_MS;
-    tick(&t, ms); svc_trackers_update(&t, true, LAT_400M, LON0, ms);
+    tick(&t, T0 + ms); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + ms);
     CHECK(svc_trackers_take_alert(got), "time and distance with a fix still alert");
+}
+
+/* Feed `fix` once a second over [from, to], tag in range throughout. */
+static void hold(scan_dev_table_t *t, const trk_fix_t *fix, uint32_t from, uint32_t to)
+{
+    trk_fix_t f = fix ? *fix : (trk_fix_t){0};
+    for (uint32_t ms = from; ms <= to; ms += 1000u) {
+        tick(t, ms);
+        svc_trackers_update(t, fix ? &f : NOFIX, ms);
+    }
+}
+
+static void test_converging_first_fix_is_not_an_origin(void)
+{
+    printf("A first fix still converging is not where the board is\n");
+    svc_trackers_reset();
+    scan_dev_table_t t = {0};
+    put(&t, TAG, BLE_KIND_APPLE_FINDMY);
+    uint8_t got[6];
+
+    /* Cold start beside the owner's tag: the first twenty seconds of fixes,
+     * already 3D with a good HDOP, sit 400 m away; then the solution settles
+     * on the real place and the board never moves for eleven minutes. Taken
+     * from the first fix, that is a 400 m walk over ten minutes. */
+    hold(&t, at(LAT_400M, LON0), 0, 20u * 1000u);
+    hold(&t, at(LAT0, LON0), 21u * 1000u, 21u * 1000u + TRK_MIN_MS + 60u * 1000u);
+    CHECK(!svc_trackers_take_alert(got), "a still board does not accuse its tag");
+    CHECK(svc_trackers_fix_settled(), "and the fix did settle in the end");
+}
+
+static void test_poor_fixes_never_settle(void)
+{
+    printf("A fix that is valid but poor is not a position\n");
+    struct { const char *why; trk_fix_t f; } poor[] = {
+        { "HDOP above the limit", { true, true, 3.5f, 9, 0, 0 } },
+        { "HDOP not reported",    { true, true, 0.0f, 9, 0, 0 } },
+        { "a 2D fix",             { true, false, 0.9f, 9, 0, 0 } },
+        { "too few satellites",   { true, true, 0.9f, 5, 0, 0 } },
+        { "not valid",            { false, true, 0.9f, 9, 0, 0 } },
+    };
+    for (size_t i = 0; i < sizeof poor / sizeof poor[0]; i++) {
+        svc_trackers_reset();
+        scan_dev_table_t t = {0};
+        put(&t, TAG, BLE_KIND_APPLE_FINDMY);
+        uint8_t got[6];
+
+        /* A real journey: 400 m over twenty minutes, every sample poor. */
+        trk_fix_t a = poor[i].f, b = poor[i].f;
+        a.lat = LAT0;     a.lon = LON0;
+        b.lat = LAT_400M; b.lon = LON0;
+        hold(&t, &a, 0, 10u * 60u * 1000u);
+        hold(&t, &b, 10u * 60u * 1000u + 1000u, 20u * 60u * 1000u);
+        CHECK(!svc_trackers_fix_settled(), poor[i].why);
+        CHECK(!svc_trackers_take_alert(got), poor[i].why);
+    }
+
+    /* The limits themselves pass: HDOP exactly at the maximum, exactly the
+     * minimum number of satellites. */
+    svc_trackers_reset();
+    scan_dev_table_t t = {0};
+    trk_fix_t edge = { true, true, TRK_FIX_HDOP_MAX, TRK_FIX_SATS_MIN, LAT0, LON0 };
+    hold(&t, &edge, 0, TRK_FIX_SETTLE_MS);
+    CHECK(svc_trackers_fix_settled(), "the limits are inclusive");
+}
+
+static void test_settling_needs_an_unbroken_run(void)
+{
+    printf("One poor sample restarts the wait\n");
+    svc_trackers_reset();
+    scan_dev_table_t t = {0};
+
+    hold(&t, at(LAT0, LON0), 0, TRK_FIX_SETTLE_MS - 1000u);
+    CHECK(!svc_trackers_fix_settled(), "one second short is not settled");
+
+    trk_fix_t bad = *at(LAT0, LON0);
+    bad.hdop = 9.0f;
+    hold(&t, &bad, TRK_FIX_SETTLE_MS, TRK_FIX_SETTLE_MS);
+    /* Good again from here: the full wait counts from this sample. */
+    const uint32_t again = TRK_FIX_SETTLE_MS + 1000u;
+    hold(&t, at(LAT0, LON0), again, again + TRK_FIX_SETTLE_MS - 1000u);
+    CHECK(!svc_trackers_fix_settled(), "the earlier good run does not carry over");
+    hold(&t, at(LAT0, LON0), again + TRK_FIX_SETTLE_MS, again + TRK_FIX_SETTLE_MS);
+    CHECK(svc_trackers_fix_settled(), "a full unbroken run settles");
+}
+
+static void test_reacquired_fix_waits_again(void)
+{
+    printf("A fix regained after losing it settles again before it counts\n");
+    svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
+    scan_dev_table_t t = {0};
+    put(&t, TAG, BLE_KIND_APPLE_FINDMY);
+    uint8_t got[6];
+
+    /* Eleven minutes still with the tag, then the fix drops for a minute (a
+     * tunnel, a building) and comes back 400 m off while the solution
+     * reconverges. The board has not moved. */
+    hold(&t, at(LAT0, LON0), T0, T0 + TRK_MIN_MS + 60u * 1000u);
+    const uint32_t lost = T0 + TRK_MIN_MS + 61u * 1000u;
+    hold(&t, NOFIX, lost, lost + 60u * 1000u);
+    const uint32_t back = lost + 61u * 1000u;
+    hold(&t, at(LAT_400M, LON0), back, back + TRK_FIX_SETTLE_MS - 1000u);
+    CHECK(!svc_trackers_take_alert(got), "the re-acquisition jump is not a walk");
+}
+
+static void test_settle_across_rollover(void)
+{
+    printf("The settling wait survives the tick rollover\n");
+    svc_trackers_reset();
+    scan_dev_table_t t = {0};
+    const uint32_t start = 0xFFFFFFFFu - 10u * 1000u;
+    hold(&t, at(LAT0, LON0), start, 0xFFFFFFFFu - 1000u);
+    /* Continue across the wrap until TRK_FIX_SETTLE_MS have passed. */
+    for (uint32_t ms = start + 10u * 1000u; ms != start + TRK_FIX_SETTLE_MS + 1000u; ms += 1000u) {
+        tick(&t, ms);
+        svc_trackers_update(&t, at(LAT0, LON0), ms);
+        if (ms == start + TRK_FIX_SETTLE_MS - 1000u)
+            CHECK(!svc_trackers_fix_settled(), "not before the wait is over");
+    }
+    CHECK(svc_trackers_fix_settled(), "settled after the wait, across the wrap");
 }
 
 static void test_ignores_non_tags(void)
 {
     printf("AirPods and pairing beacons are not trackers\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     uint8_t got[6];
 
     /* Continuity is your own kit; Fast Pair is a pairing beacon. Flagging them
      * would bury the one alert that matters. */
     put2(&t, BLE_KIND_APPLE_CONTINUITY, BLE_KIND_GOOGLE_FAST_PAIR);
-    tick(&t, 0); svc_trackers_update(&t, true, LAT0, LON0, 0);
-    tick(&t, TRK_MIN_MS + 2000); svc_trackers_update(&t, true, LAT_400M, LON0, TRK_MIN_MS + 2000);
+    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
+    tick(&t, T0 + TRK_MIN_MS + 2000); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + TRK_MIN_MS + 2000);
     CHECK(!svc_trackers_take_alert(got), "neither alerts");
     CHECK(svc_trackers_count() == 0, "neither is even tracked");
 }
@@ -155,23 +307,24 @@ static void test_gap_forgets(void)
 {
     printf("A tag that stops appearing is forgotten\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     put(&t, TAG, BLE_KIND_TILE);
     uint8_t got[6];
 
-    tick(&t, 0); svc_trackers_update(&t, true, LAT0, LON0, 0);
+    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     CHECK(svc_trackers_count() == 1, "tracked");
 
     /* Four minutes later it is gone from the table. */
     t.n = 0;
-    svc_trackers_update(&t, true, LAT0, LON0, 4u * 60u * 1000u);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + 4u * 60u * 1000u);
     CHECK(svc_trackers_count() == 0, "dropped once it stopped appearing");
 
     /* And a fresh appearance starts its clock again, so it cannot inherit
      * ten minutes of credit from a previous encounter. */
     put(&t, TAG, BLE_KIND_TILE);
-    tick(&t, 5u * 60u * 1000u); svc_trackers_update(&t, true, LAT0, LON0, 5u * 60u * 1000u);
-    tick(&t, 5u * 60u * 1000u + 1000); svc_trackers_update(&t, true, LAT_400M, LON0, 5u * 60u * 1000u + 1000);
+    tick(&t, T0 + 5u * 60u * 1000u); svc_trackers_update(&t, at(LAT0, LON0), T0 + 5u * 60u * 1000u);
+    tick(&t, T0 + 5u * 60u * 1000u + 1000); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + 5u * 60u * 1000u + 1000);
     CHECK(!svc_trackers_take_alert(got), "the clock restarted, so no instant alert");
 }
 
@@ -179,6 +332,7 @@ static void test_jitter_is_not_movement(void)
 {
     printf("GNSS jitter while standing still is not a journey\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     put(&t, TAG, BLE_KIND_APPLE_FINDMY);
     uint8_t got[6];
@@ -191,11 +345,11 @@ static void test_jitter_is_not_movement(void)
      * Polling this once a minute instead would let a step-summing
      * implementation pass, because 20 steps never reach the threshold. The test has to run
      * at the rate the code runs at or it is testing something else. */
-    tick(&t, 0); svc_trackers_update(&t, true, LAT0, LON0, 0);
+    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     for (uint32_t ms = 1000; ms <= 20u * 60u * 1000u; ms += 1000) {
         double wobble = ((ms / 1000) % 2) ? 0.00004 : -0.00004;  /* ~4 m */
-        tick(&t, ms);
-        svc_trackers_update(&t, true, LAT0 + wobble, LON0 + wobble, ms);
+        tick(&t, T0 + ms);
+        svc_trackers_update(&t, at(LAT0 + wobble, LON0 + wobble), T0 + ms);
     }
     CHECK(!svc_trackers_take_alert(got), "jitter does not accumulate into a walk");
 }
@@ -204,14 +358,15 @@ static void test_rollover(void)
 {
     printf("The 49.7-day tick rollover does not clear the list\n");
     svc_trackers_reset();
+    const uint32_t T0 = settled_at(LAT0, LON0);
     scan_dev_table_t t = {0};
     put(&t, TAG, BLE_KIND_TILE);
 
     uint32_t late = 0xFFFFFF00u;
-    tick(&t, late); svc_trackers_update(&t, true, LAT0, LON0, late);
+    tick(&t, T0 + late); svc_trackers_update(&t, at(LAT0, LON0), T0 + late);
     CHECK(svc_trackers_count() == 1, "tracked before the wrap");
     /* Just after the wrap: 512 ms later in real time. */
-    tick(&t, late + 512u); svc_trackers_update(&t, true, LAT0, LON0, late + 512u);
+    tick(&t, T0 + late + 512u); svc_trackers_update(&t, at(LAT0, LON0), T0 + late + 512u);
     CHECK(svc_trackers_count() == 1, "still tracked across the wrap");
 }
 
@@ -222,6 +377,11 @@ int main(void)
     test_moving_but_brief();
     test_no_fix_never_alerts();
     test_time_without_fix_does_not_count();
+    test_converging_first_fix_is_not_an_origin();
+    test_poor_fixes_never_settle();
+    test_settling_needs_an_unbroken_run();
+    test_reacquired_fix_waits_again();
+    test_settle_across_rollover();
     test_ignores_non_tags();
     test_gap_forgets();
     test_jitter_is_not_movement();

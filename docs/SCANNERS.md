@@ -215,6 +215,17 @@ has been near me for forty minutes" is weak; "…and I have moved three kilometr
 in that time" is the actual signal. That correlation belongs in a service that
 runs regardless of what is on screen.
 
+**Only a settled fix is a position.** A receiver's first fixes wander while the
+solution converges, and a fix regained after a tunnel can land hundreds of metres
+off; to a board that never moved, either is the 300 m walk the alert looks for.
+So a fix counts — as the origin, and as evidence of movement — only once it has
+been 3D, with HDOP ≤ 2 and at least six satellites in the solution, for 30 s
+without a break, and only while the receiver is reporting fresh fixes. Anything
+short of that is treated like no fix: presence accumulates, distance does not.
+The ten minutes start with the settled origin. HDOP 2 is the top of the usual
+"excellent" DOP band; the satellite count and the 30 s are margins, not values
+measured on the L76K.
+
 So: `svc_trackers`, with
 
 - a **toggle in Settings** (it is a background radio watch — the user must be

@@ -216,7 +216,7 @@ decoder).
 | Shared 2.4 GHz front end | ✅ | BLE and Wi-Fi capture take turns (6 s / 4 s), only for the ears the P4 wants; 19–20 networks and 43 BLE devices alive with an aircraft tracked |
 | Remote ID (`app_remoteid`, `rid_table`, `odid`) | ✅ | **Verified on V1 against a transmitter cycling BT4, BT5 Long Range, Wi-Fi Beacon and Wi-Fi NAN.** List, live detail, map overlay; one new-aircraft notification per listening session, by serial, with the app closed and the screen off |
 | Bluetooth scanner (`app_ble`) | ✅ | Passive, legacy and Coded PHY; eight per-type detail screens, filters, identity cache, vendor names |
-| Unwanted-tracker watch (`svc_trackers`) | 🟢 | Background alert, notification and *Possible tracker* detail fire on V1 (Apple Find My advertisers followed the board outdoors with a fix). The distance clock starts at the first fix. **Owed:** an origin taken only from a settled fix, and a tag separated from its owner |
+| Unwanted-tracker watch (`svc_trackers`) | 🟢 | Background alert, notification and *Possible tracker* detail fire on V1 (Apple Find My advertisers followed the board outdoors with a fix). Time and distance count only from a settled fix (3D, HDOP ≤ 2, ≥ 6 satellites, 30 s unbroken; host-tested). **Owed:** those thresholds against the L76K on V1, and a tag separated from its owner |
 | GATT read over the link | ✅ | Device Information walk on explicit request; results streamed. Seven devices walked on V1, also while joined to Wi-Fi |
 | Wi-Fi survey (`app_wifi`) | ✅ | Beacon/Probe parsing on the co-processor; four views; works with Remote ID on |
 | Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; per-network automatic rejoin; `svc_net` merges Ethernet and Wi-Fi |
