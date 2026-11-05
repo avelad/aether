@@ -7,7 +7,13 @@ using Sink = cpp_bus_driver::Axp517Sink;
 BoardAxp517Power::BoardAxp517Power(Pmu &pmu, const Sink::Config *pd_config)
     : pmu_(pmu)
 {
-    if (pd_config) sink_.emplace(pmu, *pd_config);
+    if (!pd_config) return;
+    /* As LILYGO's own firmware does: the board config lets the sink write the
+     * charge current on contract and fallback, but the ChargeProfile below
+     * already owns it (including its paused, zero-current state). */
+    Sink::Config config = *pd_config;
+    config.manage_charge_current = false;
+    sink_.emplace(pmu, config);
 }
 
 bool BoardAxp517Power::start()
@@ -30,6 +36,7 @@ bool BoardAxp517Power::poll(uint64_t now_ms)
     if (!ready_) return false;
     if (!sink_) return true;  /* AIR: retain the initialized 5 V input path. */
     const bool ok = sink_->Poll(now_ms, true);
+    last_poll_ok_ = ok;
     const auto &status = sink_->status();
     if (status.state != previous_state_) {
         if (status.state == Sink::State::kReady)
@@ -50,6 +57,20 @@ bool BoardAxp517Power::can_sample() const
      * inside PD's 30 ms sender-response window or while voltage is settling. */
     return state == Sink::State::kDisabled || state == Sink::State::kReady ||
            state == Sink::State::kError;
+}
+
+uint32_t BoardAxp517Power::poll_interval_ms() const
+{
+    /* LILYGO's cadence: 2 ms while a PD exchange may be in flight (the
+     * sender's 30 ms response window), 10 ms on a contract (PPS renewal every
+     * 5 s), 20 ms with no attached source, 100 ms after a failed poll. */
+    if (!sink_) return 0;
+    if (!last_poll_ok_) return 100;
+    switch (sink_->status().state) {
+    case Sink::State::kReady: return 10;
+    case Sink::State::kDisabled: return 20;
+    default: return 2;
+    }
 }
 
 bool BoardAxp517Power::stop(uint64_t now_ms)

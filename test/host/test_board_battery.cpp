@@ -130,7 +130,11 @@ int main(int argc, char **argv)
         config.manage_charge_current = config.require_battery_present = config.enable_pps = true;
         d.info.default_pd_config = &config;
         assert(board_axp517_battery_read(&b));
-        run_polls(501); /* 2 ms service, two 1 Hz samples plus the boot sample */
+        /* No source attached: LILYGO's 20 ms idle cadence. 51 polls span
+         * 1.02 s: two 1 Hz samples plus the boot sample. */
+        const int64_t start = now_us;
+        run_polls(51);
+        assert(now_us - start == 51 * 20 * 1000LL);
         assert(read_cache().percent == 50);
         assert(pmu.setups == 1 && pmu.level_reads == 3);
         assert(board_axp517_battery_stop());

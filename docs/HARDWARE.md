@@ -533,13 +533,18 @@ without disabling the system buck and retries after five seconds.
 
 **PD on V2.** `battery_info().default_pd_config` is a policy for an
 application-owned `Axp517Sink`, **not a negotiated contract**: up to 12 V / 2 A,
-a 12 V preference, PPS enabled but not preferred, 512 mA charging. Aether polls
-the sink every 2 ms from the battery worker; battery/NTC sampling stays at 1 Hz
-and is deferred during negotiation or voltage settling, so it cannot consume the
-PD sender's 30 ms response window. Fixed power is preferred over equivalent PPS,
-with 100 ms enable debounce and battery presence required. Only actual PMIC VBUS
-matching the contract permits the negotiated input limits; PPS renews every five
-seconds. Failure restores the fallback input/charge limits, requests withdrawal by
+a 12 V preference, PPS enabled but not preferred. As in LILYGO's firmware, PD
+negotiates input power only: Aether clears the config's `manage_charge_current`,
+so the 512 mA `ChargeProfile` remains the only writer of the charge current.
+The battery worker polls the sink at LILYGO's cadence — 2 ms while an exchange
+may be in flight, 10 ms on a contract, 20 ms with no source, 100 ms after a
+failed poll; battery/NTC sampling stays at 1 Hz and is deferred during
+negotiation or voltage settling, so it cannot consume the PD sender's 30 ms
+response window. Fixed power is preferred over equivalent PPS, with 100 ms
+enable debounce and battery presence required. Only actual PMIC VBUS matching
+the contract (±10 %) permits the negotiated input limits; that reading needs the
+VBUS voltage ADC channel, which the board driver's `InitAxp517()` enables. PPS
+renews every five seconds. Failure restores the fallback input/charge limits, requests withdrawal by
 hard reset and waits for detach/replug. Shutdown disables the sink before joining
 the worker; autonomous charging/NTC settings persist. Host tests feed fixed
 PDO/PPS APDO and control-message wire words into the vendored Sink and check

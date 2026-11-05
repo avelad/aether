@@ -201,9 +201,11 @@ static void battery_task(void *)
                 battery_publish(&b, false);
             }
         }
-        /* LILYGO's Sink requests a 2 ms cadence. Battery samples stay at 1 Hz.
-         * At least one RTOS tick even on a build with a slower tick rate. */
-        const TickType_t delay = pdMS_TO_TICKS(power && power->has_pd() ? 2 : kPollMs);
+        /* The PD sink sets its own cadence (2-100 ms); without one the
+         * worker only samples, at 1 Hz. At least one RTOS tick even on a
+         * build with a slower tick rate. */
+        const uint32_t pd_ms = power ? power->poll_interval_ms() : 0;
+        const TickType_t delay = pdMS_TO_TICKS(pd_ms ? pd_ms : kPollMs);
         vTaskDelay(delay > 0 ? delay : 1);
     }
     bool shutdown_ok = !power || power->stop(esp_timer_get_time() / 1000);

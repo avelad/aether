@@ -1,6 +1,8 @@
 /* USB PD fixed PDO/RDO and PPS APDO/RDO known-answer words. The production
  * LILYGO Sink consumes these bytes; no production encoder builds fixtures.
- * Board limits are LILYGO's V2 config: 12 V / 2 A, 512 mA charge. */
+ * Board limits are LILYGO's V2 config: 12 V / 2 A, 512 mA charge. That config
+ * asks the sink to manage the charge current; LILYGO's firmware clears it
+ * (lilygobox-espidf fast_charge.cpp), so a charge-current write here fails. */
 /* Independent unit definitions: TI SLVA842 Table 2 (fixed PDO 50 mV/10 mA)
  * https://www.ti.com/lit/an/slva842/slva842.pdf
  * USB-IF Power Delivery presentation pp. 31/41 (PPS RDO 20 mV/50 mA)
@@ -23,9 +25,11 @@ static Sink::Config v2_config()
     c.enable_debounce_ms = 100;
     return c;
 }
+static constexpr uint16_t kUntouched = 0xBEEF;
 static void attached()
 {
     test_pmu = BatteryTestPmu{};
+    test_pmu.charge_limit = kUntouched;
     test_pmu.cc.sink_attached = test_pmu.status.vbus_good = true;
     test_pmu.cc.cc1 = Pmu::CcState::kRp3000Ma;
 }
@@ -43,7 +47,7 @@ static void request(BoardAxp517Power &power, bool pps)
 {
     assert(power.start());
     assert(power.poll(0) && power.poll(100));
-    assert(!power.can_sample());
+    assert(!power.can_sample() && power.poll_interval_ms() == 2);
     /* 5 V/3 A, 9 V/2 A, and either 12 V/3 A + 15 V/3 A or PPS 5–12 V/3 A.
      * The 15 V option must be excluded; every selected current caps at 2 A. */
     if (pps) rx(power, 102, 0x31a1, {0x0001912c, 0x0002d0c8, 0xc0f0323c});
@@ -61,8 +65,9 @@ static void ready(BoardAxp517Power &power)
     test_pmu.input_voltage = test_pmu.tcpc_voltage = 12000;
     assert(power.poll(110));
     assert(power.can_sample() && power.pd_status()->state == Sink::State::kReady);
+    assert(power.poll_interval_ms() == 10);
     assert(power.pd_status()->voltage_mv == 12000 && power.pd_status()->current_ma == 2000);
-    assert(test_pmu.negotiated_voltage == 12000 && test_pmu.charge_limit == 512);
+    assert(test_pmu.negotiated_voltage == 12000 && test_pmu.charge_limit == kUntouched);
 }
 int main()
 {
@@ -94,6 +99,7 @@ int main()
         assert(!power.can_sample());
         assert(!power.poll(5210)); /* No TX completion: fall back, hard reset. */
         assert(power.pd_status()->state == Sink::State::kError);
+        assert(power.poll_interval_ms() == 100 && test_pmu.charge_limit == kUntouched);
         assert(test_pmu.negotiated_voltage == 5000 && test_pmu.hard_resets == 1);
         assert(power.stop(5212));
     }
@@ -105,6 +111,7 @@ int main()
         test_pmu.cc.sink_attached = test_pmu.status.vbus_good = false;
         assert(power.poll(112));
         assert(power.pd_status()->state == Sink::State::kDisabled);
+        assert(power.poll_interval_ms() == 20);
         assert(test_pmu.negotiated_voltage == 5000 && test_pmu.receive_mask == 0);
         test_pmu.cc.sink_attached = test_pmu.status.vbus_good = true;
         assert(power.poll(114) && power.poll(214));
@@ -146,7 +153,8 @@ int main()
         assert(test_pmu.tx.empty());
         test_pmu.configure_ok = true;
         assert(power.start() && power.poll(100) && power.can_sample());
-        assert(!power.has_pd() && !power.pd_status() && power.stop(102));
+        assert(!power.has_pd() && !power.pd_status() && power.poll_interval_ms() == 0);
+        assert(power.stop(102));
     }
     puts("AXP517 power: charging profile, fixed/PPS wire vectors, deadlines, fallback and stop pass");
 }
