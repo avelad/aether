@@ -25,6 +25,7 @@ parser.add_argument('--profile')
 parser.add_argument('--advanced-only', action='store_true')
 parser.add_argument('--advanced-languages', action='store_true')
 parser.add_argument('--vicinity-only', action='store_true')
+parser.add_argument('--felica-only', action='store_true')
 parser.add_argument('--content-only', action='store_true')
 parser.add_argument('--content-languages', action='store_true')
 args = parser.parse_args()
@@ -61,6 +62,8 @@ for board in ('v1', 'v2', 'air'):
             runs = [('cancel', dict(env, AETHER_NFC_CANCEL_ONLY='1'))]
             if args.vicinity_only:
                 runs=[('vicinity',dict(env,AETHER_NFC_V_UI='1'))]
+            elif args.felica_only:
+                runs=[('felica',dict(env,AETHER_NFC_F_UI='1'))]
             elif args.content_only or args.content_languages:
                 read_env=dict(env,AETHER_NFC_CONTENT_UI='1')
                 if args.content_languages:read_env['AETHER_NFC_CONTENT_LANGUAGES']='1'

@@ -34,6 +34,7 @@
 #include <time.h>
 
 #include "board.h"
+#include "flipper_nfc_felica.h"
 #include "board_sim.h"
 #include "nfc_file.h"
 #include "esp_system.h"   /* esp_restart, for board_restart */
@@ -845,6 +846,9 @@ bool board_read_key(board_key_event_t *out)
  * unset means an empty field, the ordinary resting state. */
 static bool s_nfc_field;
 static bool s_nfc_given;
+static bool s_felica_running;
+static unsigned s_felica_ticks;
+static uint8_t s_felica_key[16];
 
 bool board_nfc_read_start(void)
 {
@@ -883,6 +887,9 @@ bool board_nfc_poll(board_nfc_tag_t *out)
         uint8_t data[8192];size_t count;
         if(!nfc_file_load(getenv("AETHER_NFC_V_FILE"),out,data,sizeof data,&count))return false;
         if(getenv("AETHER_NFC_V_PARTIAL"))out->writable=false;
+    } else if(getenv("AETHER_NFC_F_FILE")) {
+        uint8_t data[NFC_F_DUMP_BYTES];size_t count;
+        if(!nfc_file_load(getenv("AETHER_NFC_F_FILE"),out,data,sizeof data,&count))return false;
     } else if(getenv("AETHER_NFC_TYPE4_FILE")) {
         out->type=BOARD_NFC_T_TYPE4;out->atqa=0x44;out->sak=0x20;
         if(getenv("AETHER_NFC_TYPE4_B")){
@@ -911,6 +918,10 @@ bool board_nfc_poll(board_nfc_tag_t *out)
 
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 {
+    if(getenv("AETHER_NFC_F_FILE")){
+        board_nfc_tag_t tag;size_t count;
+        return nfc_file_load(getenv("AETHER_NFC_F_FILE"),&tag,buf,cap,&count)?count:0;
+    }
     if(getenv("AETHER_NFC_V_FILE")){
         board_nfc_tag_t tag;size_t count;
         if(!nfc_file_load(getenv("AETHER_NFC_V_FILE"),&tag,buf,cap,&count))return 0;
@@ -993,6 +1004,41 @@ bool board_nfc_v_write_start(const board_nfc_tag_t *source,const uint8_t *dump,s
 }
 bool board_nfc_v_emulation_available(void){return INFO.target!=BOARD_TARGET_T_DISPLAY_P4_AIR;}
 
+bool board_nfc_felica_start(const board_nfc_tag_t *expected,const uint8_t key[16])
+{
+    if(!expected || !key || !getenv("AETHER_NFC_F_FILE") || s_nfc_operation)return false;
+    memcpy(s_felica_key,key,sizeof s_felica_key);
+    s_felica_ticks=0;s_felica_running=s_nfc_operation=true;
+    return true;
+}
+
+board_nfc_data_state_t board_nfc_felica_status(unsigned *percent)
+{
+    if(!s_felica_running)return BOARD_NFC_DATA_IDLE;
+    if(s_felica_ticks<4){
+        if(percent)*percent=s_felica_ticks*25;
+        s_felica_ticks++;
+        return BOARD_NFC_DATA_READING;
+    }
+    for(unsigned i=0;i<sizeof s_felica_key;i++)
+        if(s_felica_key[i]!=0x10+i)return BOARD_NFC_DATA_ERROR;
+    if(percent)*percent=100;
+    return BOARD_NFC_DATA_DONE;
+}
+
+bool board_nfc_felica_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,size_t *size)
+{
+    const char *path=getenv("AETHER_NFC_F_FILE");
+    if(!s_felica_running || !path || !nfc_file_load(path,tag,dump,cap,size))return false;
+    s_felica_running=s_nfc_operation=false;
+    tag->felica_key_known=true;
+    uint8_t *ck=dump+NFC_F_KEY_SLOT*NFC_F_RECORD_BYTES;
+    ck[0]=ck[1]=0;
+    memcpy(ck+2,s_felica_key,sizeof s_felica_key);
+    memset(s_felica_key,0,sizeof s_felica_key);
+    return true;
+}
+
 static unsigned s_ul_ticks;static bool s_ul_running;
 static bool s_ul_dictionary;
 static board_nfc_tag_t s_ul_source;static size_t s_ul_key_size;
@@ -1069,6 +1115,7 @@ void board_nfc_stop(void) {
     if (s_mfc_run && getenv("AETHER_NFC_STOP_DELAY")) s_nfc_stopping_until = lv_tick_get() + 1500;
     s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;s_ul_running=false;s_v_running=false;
     memset(&s_v_keys,0,sizeof s_v_keys);
+    s_felica_running=false;memset(s_felica_key,0,sizeof s_felica_key);
 }
 
 /* Write: on the Mac there is no tag to write to. It reports "waiting" so the

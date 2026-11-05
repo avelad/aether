@@ -473,6 +473,7 @@ keyboard gate (Phase 8).
 | Ultralight / NTAG write | 🟢 | Model/version checks, destination credentials, user pages only, I2C sector selection and read-back; public captures usable when all user pages are present; hardware tags owed |
 | NFC-V / ICODE SLIX read, files and restore | 🟢 | SLIX, SLIX-S, SLIX-L and SLIX2 identification, native files, up to 256 blocks, block security, SLIX2 metadata, supplied read/write/privacy passwords and verified user-block restore. Host vectors and simulator coverage. Physical tags owed |
 | NFC-V / SLIX emulation | 🟢 on V1/V2 | Native ISO15693/SLIX listeners, complete capture and required credentials, transparent IRQ RX and RMT MOSI TX. Host command and coding vectors. Physical reader timing owed. AIR has no configured transparent TX route |
+| FeliCa Lite-S read, save and emulate | 🟢 | Public block capture, supplied 16-byte 3DES key for protected blocks, native FeliCa Lite records, and an NFC-F target that serves captured blocks and supports reader authentication with the known key. Host crypto/frame and simulator coverage. Physical cards and readers owed |
 | ST25TB write | 🔴 | Requires a verified chip-specific memory map |
 | Classic Mini / 4K read/write | 🟢 | 5/40 sectors and 320/4096-byte dumps; independent host geometry/restore vectors; hardware tags owed |
 | Emulation (NFC-A UID, Ultralight/NTAG memory) | 🟢 | Twelve native models; complete identified memory required, including secret pages; I2C configuration/session mapping and listener frames have host coverage; physical reader checks owed |
@@ -495,7 +496,6 @@ baseline. These gaps are distinct from the physical checks recorded above:
 
 | Reading-baseline gap | State | Present behavior and required coverage |
 |---|---|---|
-| FeliCa Lite-S data and emulation | 🔴 | NFC-F discovery retains IDm/PMm only; block/service reading, complete native-file preservation and Lite-S emulation are not integrated |
 | Supported-card parsers | 🔴 | The viewer presents bytes and protocol metadata; Flipper's supported-card plugins for recognized balances, validity and trips are not ported |
 | Read a specific type / hybrid cards | 🔴 | RFAL uses a fixed discovery mask; no user selection of a card's protocol/personality |
 | On-screen Classic and Ultralight C dictionary management | 🟡 | System dictionaries, user files and supplied-key reads work; browsing, adding and deleting dictionary entries in the app are absent |

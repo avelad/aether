@@ -134,6 +134,42 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_F_UI")){
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        char fixture[512];
+        snprintf(fixture,sizeof fixture,"%s/felica-lite-s.nfc",getenv("AETHER_NFC_FIXTURES"));
+        setenv("AETHER_NFC_F_FILE",fixture,1);
+        setenv("AETHER_NFC","0123456789ABCDEF",1);
+        for(int wide=0;wide<2;wide++){
+            os_ui_set_rotation_mode(wide?90:0);
+            os_app_open("nfc");settle(150);
+            step("FeliCa Lite-S shows identity and partial memory",says("FeliCa Lite-S") &&
+                says("01:23:45:67:89:AB:CD:EF") && says("PMm"));
+            nfc_capture("felica-read",wide);
+            step("open Lite-S memory",nfc_tap_visible("View memory"));settle(30);
+            step("memory uses Lite-S block addresses",says("00.00"));
+            nfc_capture("felica-memory",wide);
+            step("close memory",nfc_tap_visible("Done"));settle(30);
+            step("open Lite-S key form",nfc_tap_visible("Read data"));settle(40);
+            lv_obj_t *key=nfc_field_at(0);
+            step("Lite-S card key is masked",key && lv_textarea_get_password_mode(key));
+            nfc_capture("felica-key",wide);
+            step("submit an empty key",nfc_tap_visible("Read data"));settle(40);
+            step("empty key leaves the form open",key && key==nfc_field_at(0));
+            if(key && key==nfc_field_at(0))lv_textarea_set_text(key,"101112131415161718191A1B1C1D1E1F");
+            step("submit a 16-byte Lite-S key",nfc_tap_visible("Read data"));settle(1100);
+            step("authenticated capture can be saved",nfc_save_as(wide?"Lite-S landscape":"Lite-S portrait"));settle(90);
+            step("open saved cards",nfc_tap_visible("Saved"));settle(100);
+            step("open the saved Lite-S",click_text(wide?"Lite-S landscape":"Lite-S portrait"));settle(100);
+            step("saved Lite-S offers emulation",nfc_tap_visible("Emulate"));settle(250);
+            step("Lite-S uses memory emulation",nfc_says("Emitting") && !nfc_says("UID only — card memory is not emulated"));
+            nfc_capture("felica-emulate",wide);
+            os_app_home();settle(60);
+            step("leaving releases NFC",board_nfc_read_start());board_nfc_stop();
+        }
+        printf("nfc felica: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_V_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         char fixture[512];

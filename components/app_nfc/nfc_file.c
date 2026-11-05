@@ -1,6 +1,7 @@
 #include "nfc_file.h"
 #include "flipper_nfc_file.h"
 #include "flipper_nfc_v.h"
+#include "flipper_nfc_felica.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,12 @@ static bool tag_valid(const board_nfc_tag_t *t, size_t len)
     if(t->type==BOARD_NFC_T_TYPE4 && t->kind!=BOARD_NFC_A && t->kind!=BOARD_NFC_B)return false;
     if ((t->type == BOARD_NFC_T_ISO15693 && t->kind != BOARD_NFC_V) ||
         (t->type == BOARD_NFC_T_ST25TB && t->kind != BOARD_NFC_ST25TB)) return false;
+    if(t->kind==BOARD_NFC_F) {
+        if(t->type!=BOARD_NFC_T_UNKNOWN)return false;
+        if(!len)return !t->felica_key_known;
+        return flipper_felica_lite_s(t) && len==NFC_F_DUMP_BYTES &&
+               t->blocks==NFC_F_BLOCKS && t->block_size==NFC_F_BLOCK_BYTES;
+    }
     if (flipper_nfc_file_structured(t)) return len <= NFC_DUMP_MAX;
     if (len && t->type == BOARD_NFC_T_UNKNOWN) return false;
     if (t->type == BOARD_NFC_T_CLASSIC && len && len != 320 && len != 1024 && len != 4096) return false;

@@ -75,6 +75,9 @@ idf_component_register(
          "flipper_mfc_prng.c"
          "flipper_nested_solver.c"
          "flipper_nfc_emu.c"
+         "flipper_nfc_felica.c"
+         "hal/flipper_hal_nfc_felica.c"
+         "${FLIPPER_NFC}/nfc/helpers/felica_crc.c"
          "flipper_nfc_v_signal.c"
          "flipper_nfc_v_signal.cpp"
          "hal/flipper_hal_nfc_iso15693.c"
@@ -101,7 +104,7 @@ idf_component_register(
     #   "${FLIPPER_NFC}/.."      : <lib/nfc/..>, <lib/bit_lib/..> forms
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../board/include" "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}"
-                      "${FLIPPER_NFC}/nfc" "${FLIPPER_NFC}/.."
+                      "${FLIPPER_NFC}/nfc" "${FLIPPER_NFC}/toolbox" "${FLIPPER_NFC}/.."
     # Flipper's ~2000-key MIFARE Classic dictionary, embedded in flash and
     # streamed to the poller (flipper_nfc_mfc.c). Vendored by the vendor script.
     EMBED_TXTFILES "../../libraries/flipper-nfc/assets/mf_classic_dict.nfc"

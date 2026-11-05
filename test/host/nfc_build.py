@@ -13,7 +13,7 @@ def build(work, tests, extra=(), additional_includes=(), source_options=None):
     sources += [ROOT/'libraries/flipper-subghz/lib'/p for p in re.findall(r'"\$\{FLIPPER_LIB\}/([^"\n]+\.c)"',fmt)]
     sources += [ROOT/p for p in ['components/flipper_core/flipper_furi_string.c',
         'components/flipper_core/flipper_storage.c','sim/flipper_host.c',
-        'components/flipper_nfc/flipper_nfc_file.c','components/flipper_nfc/flipper_nfc_v.c',*tests,*extra]]
+        'components/flipper_nfc/flipper_nfc_file.c','components/flipper_nfc/flipper_nfc_v.c','components/flipper_nfc/flipper_nfc_felica.c',*tests,*extra]]
     includes=['test/host/flipper_host','sim/shims','components/board/include',
         'components/app_nfc','components/flipper_nfc/include','components/flipper_nfc/shim',
         'components/flipper_core/shim','libraries/flipper-nfc/lib','libraries/flipper-nfc/lib/nfc','libraries/flipper-nfc',

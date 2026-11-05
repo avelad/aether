@@ -54,6 +54,7 @@ extern "C" {
 #include "rfal_nfca.h"
 #include "rfal_t2t.h"
 #include "rfal_nfcv.h"
+#include "rfal_nfcf.h"
 #include "rfal_st25tb.h"
 #include "rfal_rf.h"
 #include "rfal_utils.h"
@@ -61,6 +62,8 @@ extern "C" {
 
 #include "flipper_nfc_mfc.h"
 #include "flipper_nfc_v.h"
+#include "flipper_nfc_felica.h"
+#include "esp_random.h"
 #include "flipper_nfc_signal.h"
 #include "flipper_nfc_type4.h"
 #include "flipper_nfc_ultralight.h"
@@ -300,6 +303,17 @@ static size_t dump_st25tb(uint8_t *buf, size_t cap, unsigned blocks)
     return n;
 }
 
+/* RFAL inserts LEN during NFC-F TX and strips the received CRC. */
+static bool felica_exchange(void *, const uint8_t *tx, size_t length,
+                            uint8_t *rx, size_t capacity, size_t *received)
+{
+    uint16_t got=0;
+    const ReturnCode status=rfalTransceiveBlockingTxRx(const_cast<uint8_t *>(tx+1),length-1,
+        rx,capacity,&got,RFAL_TXRX_FLAGS_DEFAULT,rfalConvMsTo1fc(20U));
+    *received=got;
+    return status==RFAL_ERR_NONE;
+}
+
 /* THE SAME CARD, HELD, IS NOT NEWS. The task re-activates a card every ~100 ms
  * for as long as it sits on the reader; without this the app would rebuild its
  * result screen ten times a second. Only a DIFFERENT card (or the same one
@@ -355,6 +369,9 @@ static bool capture(const rfalNfcDevice *dev)
             memset(t.version, 0, sizeof t.version);
             /* Other variants require native classification and sector-aware reads. */
         }
+    } else if(flipper_felica_lite_s(&t)) {
+        if(flipper_felica_capture(&t,dump,nullptr,nullptr,felica_exchange,nullptr,&s_stop,nullptr))
+            dlen=NFC_F_DUMP_BYTES;
     } else if (t.type == BOARD_NFC_T_ISO15693) {
         if (v_geometry(dev->nfcid, &t.blocks, &t.block_size, &t)) {
             v_metadata(dev->nfcid,&t);
@@ -567,6 +584,79 @@ extern "C" board_nfc_data_state_t board_nfc_v_status(unsigned *percent){if(perce
 extern "C" bool board_nfc_v_result(board_nfc_tag_t *tag,uint8_t *dump,size_t cap,size_t *size){
     if(s_v_state!=BOARD_NFC_DATA_DONE || !tag || !dump || !size || cap<s_v_size)return false;
     *tag=s_v_tag;*size=s_v_size;memcpy(dump,s_v_dump,s_v_size);return true;
+}
+
+/* Explicit unlock pins IDm and PMm before sending an authentication frame. */
+static board_nfc_tag_t s_felica_tag;
+static uint8_t s_felica_key[16],s_felica_dump[NFC_F_DUMP_BYTES];
+static volatile board_nfc_data_state_t s_felica_state;
+static volatile unsigned s_felica_percent;
+
+static bool felica_unlock()
+{
+    if(rfalNfcfPollerInitialize(RFAL_BR_212)!=RFAL_ERR_NONE ||
+       rfalFieldOnAndStartGT()!=RFAL_ERR_NONE)return false;
+    const TickType_t started=xTaskGetTickCount();
+    while(!s_stop && xTaskGetTickCount()-started<pdMS_TO_TICKS(15000)) {
+        rfalFeliCaPollRes poll={};
+        uint8_t cards=0,collisions=0;
+        if(rfalFeliCaPoll(RFAL_FELICA_1_SLOT,0xffff,RFAL_FELICA_POLL_RC_NO_REQUEST,
+                          &poll,1,&cards,&collisions)==RFAL_ERR_NONE &&
+           cards==1 && !collisions && poll[0]==18 && poll[1]==1 &&
+           !memcmp(poll+2,s_felica_tag.uid,8) && !memcmp(poll+10,s_felica_tag.protocol_data,8)) {
+            uint8_t challenge[16];
+            esp_fill_random(challenge,sizeof challenge);
+            return flipper_felica_capture(&s_felica_tag,s_felica_dump,s_felica_key,challenge,
+                                            felica_exchange,nullptr,&s_stop,&s_felica_percent);
+        }
+        vTaskDelay(pdMS_TO_TICKS(80));
+    }
+    return false;
+}
+
+static void felica_task(void *)
+{
+    auto &driver=Driver::GetInstance();
+    const bool ok=felica_unlock();
+    rfalFieldOff();
+    mbedtls_platform_zeroize(s_felica_key,sizeof s_felica_key);
+    NFC_SLEEP(driver);
+    if(ok)s_events=s_events+1;
+    s_felica_state=ok?BOARD_NFC_DATA_DONE:BOARD_NFC_DATA_ERROR;
+    s_task=nullptr;
+    vTaskDelete(nullptr);
+}
+
+extern "C" bool board_nfc_felica_start(const board_nfc_tag_t *expected,const uint8_t key[16])
+{
+    if(!nfc_chip_ready() || s_task || !key || !flipper_felica_lite_s(expected))return false;
+    s_felica_tag=*expected;
+    memcpy(s_felica_key,key,16);
+    s_felica_percent=0;
+    s_felica_state=BOARD_NFC_DATA_READING;
+    s_stop=false;
+    auto &driver=Driver::GetInstance();
+    NFC_ACTIVE(driver);
+    if(xTaskCreate(felica_task,"nfc_felica",6144,nullptr,5,&s_task)==pdPASS)return true;
+    mbedtls_platform_zeroize(s_felica_key,sizeof s_felica_key);
+    s_task=nullptr;
+    NFC_SLEEP(driver);
+    return false;
+}
+
+extern "C" board_nfc_data_state_t board_nfc_felica_status(unsigned *percent)
+{
+    if(percent)*percent=s_felica_percent;
+    return s_felica_state;
+}
+
+extern "C" bool board_nfc_felica_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size)
+{
+    if(s_felica_state!=BOARD_NFC_DATA_DONE || !tag || !dump || !size || capacity<NFC_F_DUMP_BYTES)return false;
+    *tag=s_felica_tag;
+    memcpy(dump,s_felica_dump,NFC_F_DUMP_BYTES);
+    *size=NFC_F_DUMP_BYTES;
+    return true;
 }
 
 /* --- writing ------------------------------------------------------------- */
@@ -802,7 +892,7 @@ static void emu_task(void *arg)
     req.atqa[0] = (uint8_t)(s_emu_atqa & 0xFF);
     req.atqa[1] = (uint8_t)(s_emu_atqa >> 8);
     req.sak     = s_emu_sak;
-    req.v_tag=&s_emu_tag;
+    req.tag=&s_emu_tag;
     req.dump    = s_emu_len ? s_emu_data : nullptr;
     req.dump_len = s_emu_len;
     req.blocks = s_emu_tag.blocks;
@@ -840,7 +930,8 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
 {
     if (!nfc_chip_ready() || tag == NULL) return false;
     const bool nfcv=tag->kind==BOARD_NFC_V && data && flipper_nfc_v_emulatable(tag,len) && board_nfc_v_emulation_available();
-    if (!nfcv && (tag->kind != BOARD_NFC_A || !nfc_a_uid_valid(tag->uid_len))) return false;
+    const bool felica=flipper_felica_emulatable(tag,data,len);
+    if (!nfcv && !felica && (tag->kind != BOARD_NFC_A || !nfc_a_uid_valid(tag->uid_len))) return false;
     if (s_task != NULL) return false;
 
     s_emu_uid_len = tag->uid_len > sizeof s_emu_uid ? (uint8_t)sizeof s_emu_uid
@@ -859,8 +950,8 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
         nfc_classic_complete(tag->valid_blocks, tag->blocks, tag->key_a_mask, tag->key_b_mask) &&
         board_nfc_classic_emulation_available();
     s_emu_tag = *tag;
-    s_emu_mode = nfcv ? FLIPPER_EMU_MODE_ISO15693 : classic ? FLIPPER_EMU_MODE_CLASSIC : ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
-    s_emu_len = ul || classic || nfcv ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
+    s_emu_mode = felica ? FLIPPER_EMU_MODE_FELICA : nfcv ? FLIPPER_EMU_MODE_ISO15693 : classic ? FLIPPER_EMU_MODE_CLASSIC : ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
+    s_emu_len = ul || classic || nfcv || felica ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
     if (s_emu_len) memcpy(s_emu_data, data, s_emu_len);
 
     s_emu_active = 0;
@@ -1433,6 +1524,9 @@ extern "C" board_nfc_magic_progress_t board_nfc_magic_progress(void) {
 
 extern "C" board_radio_state_t board_nfc_activity(uint32_t *e)
 { if (e) *e = 0; return BOARD_RADIO_IDLE; }
+extern "C" bool board_nfc_felica_start(const board_nfc_tag_t *,const uint8_t *){return false;}
+extern "C" board_nfc_data_state_t board_nfc_felica_status(unsigned *p){if(p)*p=0;return BOARD_NFC_DATA_ERROR;}
+extern "C" bool board_nfc_felica_result(board_nfc_tag_t *,uint8_t *,size_t,size_t *){return false;}
 extern "C" bool board_nfc_v_start(const board_nfc_tag_t *,const board_nfc_v_keys_t *){return false;}
 extern "C" board_nfc_data_state_t board_nfc_v_status(unsigned *p){if(p)*p=0;return BOARD_NFC_DATA_ERROR;}
 extern "C" bool board_nfc_v_result(board_nfc_tag_t *,uint8_t *,size_t,size_t *){return false;}

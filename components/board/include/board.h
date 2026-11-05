@@ -384,6 +384,8 @@ typedef struct {
     uint64_t key_a_mask, key_b_mask; /* Classic: up to 40 sectors */
     uint8_t protocol_data[16]; /* NFC-B app/protocol bytes; NFC-F PMm */
     uint8_t ats[32], ats_len;
+    uint8_t felica_blocks_read;
+    bool felica_key_known;
     uint8_t signature[32], tearing[3], ultralight_type;
     bool ultralight_identified;
     uint32_t counters[3], auth_attempts;
@@ -454,6 +456,9 @@ typedef struct {
     uint32_t passwords[5];
 } board_nfc_v_keys_t;
 /* A NULL identity enables the privacy unlock workflow before inventory. */
+bool board_nfc_felica_start(const board_nfc_tag_t *expected,const uint8_t key[16]);
+board_nfc_data_state_t board_nfc_felica_status(unsigned *percent);
+bool board_nfc_felica_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);
 bool board_nfc_v_start(const board_nfc_tag_t *expected,const board_nfc_v_keys_t *keys);
 board_nfc_data_state_t board_nfc_v_status(unsigned *percent);
 bool board_nfc_v_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);

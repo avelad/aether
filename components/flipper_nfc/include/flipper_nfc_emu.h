@@ -38,6 +38,7 @@ typedef enum {
     FLIPPER_EMU_MODE_CLASSIC, /* Mini/1K/4K from complete data and known keys */
     FLIPPER_EMU_MODE_ULTRALIGHT, /* complete identified Ultralight/NTAG memory from `dump` */
     FLIPPER_EMU_MODE_ISO15693,
+    FLIPPER_EMU_MODE_FELICA,
 } flipper_emu_mode_t;
 
 typedef struct {
@@ -56,7 +57,7 @@ typedef struct {
     uint64_t key_a_mask, key_b_mask;
     uint8_t ultralight_type;
     bool ultralight_identified;
-    const board_nfc_tag_t *v_tag;
+    const board_nfc_tag_t *tag;
     uint8_t version[8]; /* exact supported GET_VERSION response */
     uint8_t signature[32], tearing[3];
     uint32_t counters[3], auth_attempts;

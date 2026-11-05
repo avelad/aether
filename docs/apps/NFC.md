@@ -47,7 +47,8 @@ keyboard, so its 24-tile landscape launcher has two pages; portrait fits one.
 
 - **ST's RFAL** does discovery and the simple memory reads and writes: NFC-A/B/F/V
   and ST25TB, identification from SAK/ATQA and memory dumps for T2T / NFC-V /
-  ST25TB. FeliCa and non-ISO-DEP NFC-B discovery provide identity. Type-4B
+  ST25TB. FeliCa Lite-S discovery also reads public blocks. Other FeliCa models
+  and non-ISO-DEP NFC-B discovery provide identity. Type-4B
   application reads keep RFAL ownership throughout; Type-4A content uses the
   Flipper path below. RFAL
   is driven from a **dedicated task calling the RFAL worker every 1 ms**, which
@@ -119,8 +120,15 @@ port drives: `iso14443_3a`, `iso14443_4a` and `mf_classic` for reading and writi
 listeners of *Emulation* below.
 
 The NFC app presents protocol metadata and memory, without Flipper's
-`supported_cards` application plugins. NFC-F discovery supplies identity rather
-than FeliCa Lite-S block/service reads. NFC-V uses RFAL for generic ISO15693
+`supported_cards` application plugins. NFC-F identifies FeliCa Lite-S from PMm
+and reads its public blocks over RFAL. Read data accepts the card's 16-byte
+2K3DES key as 32 hexadecimal characters. The reader checks IDm and PMm, writes
+a fresh authentication challenge, verifies the card's MAC and authenticates to
+the card before reading protected blocks. Only the authentication commands
+write to the physical card. The memory viewer identifies each block by address
+and shows unavailable bytes as `--`.
+
+NFC-V uses RFAL for generic ISO15693
 and ICODE SLIX polling, with native Flipper models for storage and emulation.
 Discovery uses one fixed technology mask. The NFC-V privacy workflow polls a
 single card before it can answer ordinary discovery. The official
@@ -335,6 +343,15 @@ does — holding the emulated data itself:
   The host tests cover waveform coding and listener commands. Physical
   reader interoperability and RF timing remain to be verified.
 
+- **FeliCa Lite-S memory mode** — `Nfc → FeliCa Lite-S`. The ST25R3916 uses
+  NFC-F passive target mode at 212 kbit/s and answers wildcard polling from
+  its target memory. The listener serves captured blocks and checks read
+  permissions. With the known card key it answers reader challenges, verifies
+  authentication writes and computes session MACs. Reader writes are limited
+  to virtual authentication state. The path uses the chip's FIFO on V1, V2
+  and AIR. Host tests cover NFC-F command frames and 3DES vectors, and
+  interoperability with a physical reader remains to be verified.
+
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
 the chain head, exactly like `nfc_listener_start_callback()`.
 
@@ -521,12 +538,16 @@ remain hardware measurements; host tests cannot establish them.
 
 Card dumps use Flipper NFC text format version 4 exclusively. The chip-free
 upstream models and serializers load and save ISO14443-3A/B, ISO14443-4A/B,
-ISO15693-3, SLIX, FeliCa identity, ST25TB, Classic, Ultralight/NTAG and DESFire data.
+ISO15693-3, SLIX, FeliCa Lite-S, ST25TB, Classic, Ultralight/NTAG and DESFire data.
 This is a protocol subset, not support for every Flipper extension or card family.
 Classic uses native `??` tokens for unknown bytes and keys; NTAG retains version,
 signature, counters, tearing flags and authentication-attempt metadata.
 NFC-V/ST25TB UIDs use Flipper's human-facing byte order. ST25TB storage includes
 the chip type, full memory and system OTP where the chip provides it.
+FeliCa Lite-S stores IDm, PMm and 28 native block records with two status bytes
+and 16 data bytes each. A verified key is stored in the CK record with an
+`Aether FeliCa key known` marker. A file with that marker contains the card key
+in clear text.
 
 Native files are limited to 128 KiB, with up to 64 KiB of structured content in
 memory. Counts, identities, Classic token spelling/uniqueness, native data versions

@@ -17,6 +17,7 @@
 #include <nfc/protocols/mf_desfire/mf_desfire.h>
 #include <nfc/protocols/st25tb/st25tb.h>
 #include <nfc/protocols/felica/felica.h>
+#include "flipper_nfc_felica.h"
 #include <flipper_format/flipper_format_i.h>
 #include <toolbox/stream/stream.h>
 #include <stdlib.h>
@@ -203,6 +204,31 @@ static bool public_empty_file(const MfDesfireFileSettings *s) {
     return free_read && ((s->type<=MfDesfireFileTypeBackup && !s->data.size) ||
         ((s->type==MfDesfireFileTypeLinearRecord || s->type==MfDesfireFileTypeCyclicRecord) && !s->record.cur));
 }
+/* The upstream Lite loader can return success after a short block list.
+ * Re-read each declared native record with an exact token count. */
+static bool felica_records(FlipperFormat *ff, FelicaData *model)
+{
+    if(!flipper_format_rewind(ff))return false;
+    if(!flipper_format_key_exist(ff,"Blocks total"))return model->blocks_total==0;
+    uint32_t total=0,read=0;
+    if(!flipper_format_rewind(ff) ||
+       !flipper_format_read_uint32(ff,"Blocks total",&total,1) || total>NFC_F_BLOCKS ||
+       !flipper_format_read_uint32(ff,"Blocks read",&read,1) || read>total)return false;
+    memset(&model->data,0,sizeof model->data);
+    for(unsigned i=0;i<NFC_F_BLOCKS;i++) {
+        uint8_t *record=model->data.dump+i*NFC_F_RECORD_BYTES;
+        record[0]=0xff;
+        if(i>=total)continue;
+        char key[16];
+        snprintf(key,sizeof key,"Block %u",i);
+        uint32_t count=0;
+        if(!flipper_format_rewind(ff) || !flipper_format_get_value_count(ff,key,&count) ||
+           count!=NFC_F_RECORD_BYTES || !flipper_format_read_hex(ff,key,record,count))return false;
+    }
+    model->blocks_total=total;
+    return true;
+}
+
 static bool native_open(const uint8_t *text,size_t size,Native *n) {
     memset(n,0,sizeof *n);if(!preflight(text,size))return false;
     n->ff=format_from(text,size);if(!n->ff)return false;
@@ -224,6 +250,11 @@ static bool native_open(const uint8_t *text,size_t size,Native *n) {
         flipper_format_rewind(ff);
         n->data=n->model->alloc();
         if(!n->model->set_uid(n->data,n->uid,count) || !n->model->load(n->data,ff,version))break;
+        if(n->model==&nfc_device_felica) {
+            FelicaData *f=n->data;
+            if(count!=8 || memcmp(f->idm.data,n->uid,8))break;
+            if(f->workflow_type==FelicaLite && !felica_records(ff,f))break;
+        }
         bool type4=n->model==&nfc_device_iso14443_4a || n->model==&nfc_device_iso14443_4b;
         bool has_ndef=false,has_iso=false;
         if(type4){
@@ -334,7 +365,20 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
             Iso14443_3bData *m=data;t.kind=BOARD_NFC_B;memcpy(t.protocol_data,m->app_data,4);
             memcpy(t.protocol_data+4,&m->protocol_info,3);
         } else if(model==&nfc_device_felica) {
-            FelicaData *m=data;t.kind=BOARD_NFC_F;memcpy(t.protocol_data,m->pmm.data,8);
+            FelicaData *m=data;
+            t.kind=BOARD_NFC_F;
+            memcpy(t.protocol_data,m->pmm.data,8);
+            if(flipper_felica_lite_s(&t) && m->blocks_total) {
+                t.blocks=NFC_F_BLOCKS;
+                t.block_size=NFC_F_BLOCK_BYTES;
+                t.felica_blocks_read=flipper_felica_count(m->data.dump);
+                if(!flipper_format_rewind(ff))break;
+                if(flipper_format_key_exist(ff,"Aether FeliCa key known") &&
+                   (!flipper_format_rewind(ff) ||
+                    !flipper_format_read_bool(ff,"Aether FeliCa key known",&t.felica_key_known,1)))break;
+                payload=m->data.dump;
+                n=NFC_F_DUMP_BYTES;
+            }
         } else {
             if(model==&nfc_device_mf_desfire) {
                 MfDesfireData *m=data;from_ats(&t,m->iso14443_4a_data);t.type=BOARD_NFC_T_DESFIRE;
@@ -399,6 +443,9 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
     native_close(&source);return ok;
 }
 
+static bool pack_model(const NfcDeviceBase *model,const void *data,bool felica_key,
+                       uint8_t **text,size_t *size);
+
 bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,size_t length,
                              uint8_t **text,size_t *size) {
     if(!t || !text || !size || !t->uid_len || t->uid_len>10 || (length && !payload))return false;
@@ -457,14 +504,22 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
         } else if(model==&nfc_device_iso14443_3b) {
             Iso14443_3bData *m=data;memcpy(m->app_data,t->protocol_data,4);memcpy(&m->protocol_info,t->protocol_data+4,3);
         } else if(model==&nfc_device_felica) {
-            FelicaData *m=data;memcpy(m->pmm.data,t->protocol_data,8);m->workflow_type=FelicaStandard;
+            FelicaData *m=data;
+            memcpy(m->pmm.data,t->protocol_data,8);
+            felica_get_workflow_type(m);
+            if(length) {
+                if(!flipper_felica_lite_s(t) || length!=NFC_F_DUMP_BYTES)break;
+                memcpy(m->data.dump,payload,length);
+                m->blocks_total=NFC_F_BLOCKS;
+                m->blocks_read=flipper_felica_count(payload);
+            }
         } else if(model==&nfc_device_iso14443_4a) {
             Iso14443_4aData *m=data;iso14443_4a_reset(m);to_iso(m->iso14443_3a_data,t);
         } else if(model==&nfc_device_iso14443_4b) {
             Iso14443_3bData *b=((Iso14443_4bData *)data)->iso14443_3b_data;
             memcpy(b->app_data,t->protocol_data,4);memcpy(&b->protocol_info,t->protocol_data+4,3);
         } else {to_iso(data,t);}
-        ok=flipper_nfc_file_pack(model,data,text,size);
+        ok=pack_model(model,data,model==&nfc_device_felica && length && t->felica_key_known,text,size);
         if(ok && t->kind==BOARD_NFC_V) {
             FlipperFormat *ff=format_from(*text,*size);free(*text);*text=NULL;ok=false;
             uint32_t blocks=t->blocks,block_size=t->block_size,security=t->v_security_count,mask=t->slix_password_mask;
@@ -491,13 +546,14 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
     model->free(data);return ok;
 }
 
-bool flipper_nfc_file_pack(const NfcDeviceBase *model,const void *data,uint8_t **text,size_t *size) {
+static bool pack_model(const NfcDeviceBase *model,const void *data,bool felica_key,uint8_t **text,size_t *size) {
     FlipperFormat *ff=flipper_format_string_alloc();bool ok=false;
     size_t uid_len=0;const uint8_t *uid=model->get_uid(data,&uid_len);
     do {
         if(!flipper_format_write_header_cstr(ff,"Flipper NFC device",4) ||
             !flipper_format_write_string_cstr(ff,"Device type",model->protocol_name) ||
             !flipper_format_write_hex(ff,"UID",uid,uid_len) || !model->save(data,ff))break;
+        if(felica_key && !flipper_format_write_bool(ff,"Aether FeliCa key known",&felica_key,1))break;
         Stream *stream=flipper_format_get_raw_stream(ff);size_t n=stream_size(stream);
         if(!n || n>FLIPPER_NFC_FILE_MAX)break;
         uint8_t *buffer=malloc(n);if(!buffer)break;
@@ -506,6 +562,11 @@ bool flipper_nfc_file_pack(const NfcDeviceBase *model,const void *data,uint8_t *
         *text=buffer;*size=n;ok=true;
     }while(false);
     flipper_format_free(ff);return ok;
+}
+
+bool flipper_nfc_file_pack(const NfcDeviceBase *model,const void *data,uint8_t **text,size_t *size)
+{
+    return pack_model(model,data,false,text,size);
 }
 
 static uint32_t file_size(const MfDesfireFileSettings *s) {
