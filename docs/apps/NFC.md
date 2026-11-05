@@ -168,9 +168,7 @@ bytes and reflects the data stored on the card at capture time.
 The layouts follow Flipper's
 [supported-card parsers](https://github.com/flipperdevices/flipperzero-firmware/tree/dev/applications/main/nfc/plugins/supported_cards).
 
-## MIFARE Classic
-
-### Key dictionaries
+## Key dictionaries
 
 **Dictionaries** sits beside **Read** and **Saved**. It separates Classic
 six-byte keys from Ultralight C sixteen-byte keys. Personal keys can be added
@@ -185,6 +183,8 @@ personal keys. The Ultralight C dictionary action tries personal keys before
 the embedded dictionary. Weak nested recovery publishes verified Classic keys
 through the same storage path.
 
+## MIFARE Classic
+
 **Reading.** `board_nfc`'s MIFARE Classic path runs on Flipper's poller
 (`components/flipper_nfc/flipper_nfc_mfc.c`); the app keeps its UI, store and
 dictionary. The read runs Flipper's **async Standard dictionary attack** (its
@@ -194,10 +194,10 @@ from the dictionary, and extracts the found keys and read blocks from
 `nfc_poller_get_data`. A 1K reads **16/16 sectors in ~5.5 s** against the full
 dictionary (V1). Read data uses Standard mode; Recover keys uses Enhanced mode.
 
-**The dictionary is Flipper's own** `mf_classic_dict.nfc` (~2000 keys), vendored
-next to the lib (the vendor script fetches it), embedded in flash via
-`EMBED_TXTFILES`, and streamed to the poller line by line, so Aether maintains no
-key list. A user `keys.txt` on the card is tried first. Extraction iterates the
+**Dictionary order.** The reader tries personal keys, the built-in Zaragoza
+profile keys for the detected Classic geometry, then Flipper's
+`mf_classic_dict.nfc` (~2000 keys). The upstream asset is embedded in flash and
+streamed to the poller line by line. Extraction iterates the
 layout observed by the poller at `RequestMode`, bounded by the caller's buffer
 capacity, and checks per sector and block what was actually found.
 
