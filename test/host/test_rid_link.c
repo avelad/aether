@@ -915,6 +915,109 @@ static void test_fast_paths_match_reference(void)
     ieq((long)rid_link_cobs_encode(in, 600, a, need), (long)need, "exactly enough is accepted");
 }
 
+/* STA_CONNECT's argument. The expected bytes are written out by hand from the
+ * layout in rid_link.h (length-prefixed SSID, key, then -- Enterprise only --
+ * identity and username), not produced by the encoder, so a field written in
+ * the wrong order or with the wrong length fails here. */
+static void test_sta_join(void)
+{
+    uint8_t buf[RID_LINK_STA_JOIN_MAX];
+    rid_link_sta_join_t got;
+
+    /* Personal: "home" / "pw12". Exactly what an older P4 sends. */
+    static const uint8_t personal[] = {
+        4, 'h', 'o', 'm', 'e',
+        4, 'p', 'w', '1', '2',
+    };
+    rid_link_sta_join_t j = {
+        .ssid = (const uint8_t *)"home", .ssid_len = 4,
+        .pass = (const uint8_t *)"pw12", .pass_len = 4,
+    };
+    size_t n = rid_link_sta_join_encode(&j, buf, sizeof buf);
+    ieq((long)n, (long)sizeof personal, "personal join length");
+    if (n == sizeof personal) beq(buf, personal, n, "personal join bytes");
+    CHECK(rid_link_sta_join_decode(personal, sizeof personal, &got), "personal decodes");
+    ieq(got.user_len, 0, "no username: not Enterprise");
+    ieq(got.ident_len, 0, "no identity");
+    CHECK(got.ssid_len == 4 && memcmp(got.ssid, "home", 4) == 0, "ssid read back");
+    CHECK(got.pass_len == 4 && memcmp(got.pass, "pw12", 4) == 0, "key read back");
+
+    /* Open: an empty key, still a length byte. */
+    static const uint8_t open_net[] = { 3, 'c', 'a', 'f', 0 };
+    j = (rid_link_sta_join_t){ .ssid = (const uint8_t *)"caf", .ssid_len = 3 };
+    n = rid_link_sta_join_encode(&j, buf, sizeof buf);
+    ieq((long)n, (long)sizeof open_net, "open join length");
+    if (n == sizeof open_net) beq(buf, open_net, n, "open join bytes");
+
+    /* Enterprise: "eduroam", password "s3", outer "anon@x.es", user "ana@x.es". */
+    static const uint8_t ent[] = {
+        7, 'e', 'd', 'u', 'r', 'o', 'a', 'm',
+        2, 's', '3',
+        9, 'a', 'n', 'o', 'n', '@', 'x', '.', 'e', 's',
+        8, 'a', 'n', 'a', '@', 'x', '.', 'e', 's',
+    };
+    j = (rid_link_sta_join_t){
+        .ssid  = (const uint8_t *)"eduroam",   .ssid_len  = 7,
+        .pass  = (const uint8_t *)"s3",        .pass_len  = 2,
+        .ident = (const uint8_t *)"anon@x.es", .ident_len = 9,
+        .user  = (const uint8_t *)"ana@x.es",  .user_len  = 8,
+    };
+    n = rid_link_sta_join_encode(&j, buf, sizeof buf);
+    ieq((long)n, (long)sizeof ent, "enterprise join length");
+    if (n == sizeof ent) beq(buf, ent, n, "enterprise join bytes");
+    CHECK(rid_link_sta_join_decode(ent, sizeof ent, &got), "enterprise decodes");
+    CHECK(got.ident_len == 9 && memcmp(got.ident, "anon@x.es", 9) == 0, "identity read back");
+    CHECK(got.user_len == 8 && memcmp(got.user, "ana@x.es", 8) == 0, "username read back");
+    CHECK(got.pass_len == 2 && memcmp(got.pass, "s3", 2) == 0, "EAP password read back");
+
+    /* Enterprise without an outer identity: a zero length, then the user. */
+    static const uint8_t ent_noid[] = { 1, 'X', 0, 0, 1, 'u' };
+    j = (rid_link_sta_join_t){
+        .ssid = (const uint8_t *)"X", .ssid_len = 1,
+        .user = (const uint8_t *)"u", .user_len = 1,
+    };
+    n = rid_link_sta_join_encode(&j, buf, sizeof buf);
+    ieq((long)n, (long)sizeof ent_noid, "enterprise without identity length");
+    if (n == sizeof ent_noid) beq(buf, ent_noid, n, "enterprise without identity bytes");
+
+    /* AN OLD CO-PROCESSOR reads `ssid_len ssid pass_len pass` and stops; the
+     * tail must not change where those two fields are. */
+    CHECK(rid_link_sta_join_decode(ent, 1 + 7 + 1 + 2, &got) && got.user_len == 0,
+          "the head of an Enterprise join is a valid personal join");
+
+    /* Refusals: a tail that does not add up is never a personal join. */
+    CHECK(!rid_link_sta_join_decode(ent, sizeof ent - 1, &got), "truncated username refused");
+    CHECK(!rid_link_sta_join_decode(ent, 1 + 7 + 1 + 2 + 1, &got), "identity length alone refused");
+    static const uint8_t empty_user[] = { 1, 'X', 0, 0, 0 };
+    CHECK(!rid_link_sta_join_decode(empty_user, sizeof empty_user, &got), "empty username refused");
+    static const uint8_t trailing[] = { 1, 'X', 0, 0, 1, 'u', 'z' };
+    CHECK(!rid_link_sta_join_decode(trailing, sizeof trailing, &got), "trailing byte refused");
+    static const uint8_t no_ssid[] = { 0, 0 };
+    CHECK(!rid_link_sta_join_decode(no_ssid, sizeof no_ssid, &got), "empty SSID refused");
+    static const uint8_t long_key[] = { 1, 'X', 65 };
+    CHECK(!rid_link_sta_join_decode(long_key, sizeof long_key, &got), "65-byte key refused");
+
+    j = (rid_link_sta_join_t){
+        .ssid = (const uint8_t *)"X", .ssid_len = 1,
+        .ident = (const uint8_t *)"i", .ident_len = 1,
+    };
+    ieq((long)rid_link_sta_join_encode(&j, buf, sizeof buf), 0, "identity without username refused");
+    j = (rid_link_sta_join_t){ .ssid = (const uint8_t *)"X", .ssid_len = 1,
+                               .user = (const uint8_t *)"u", .user_len = 1 };
+    ieq((long)rid_link_sta_join_encode(&j, buf, 5), 0, "too small a buffer refused");
+
+    /* The longest of everything fits the declared maximum. */
+    uint8_t big[128];
+    memset(big, 'a', sizeof big);
+    j = (rid_link_sta_join_t){
+        .ssid = big, .ssid_len = 32, .pass = big, .pass_len = RID_LINK_STA_PASS_MAX,
+        .ident = big, .ident_len = RID_LINK_STA_IDENT_MAX,
+        .user = big, .user_len = RID_LINK_STA_IDENT_MAX,
+    };
+    ieq((long)rid_link_sta_join_encode(&j, buf, sizeof buf), RID_LINK_STA_JOIN_MAX,
+        "the largest join fills RID_LINK_STA_JOIN_MAX exactly");
+}
+
 int main(void)
 {
     test_crc();
@@ -930,6 +1033,7 @@ int main(void)
     test_legacy_version();
     test_rx_block_matches_byte();
     test_fast_paths_match_reference();
+    test_sta_join();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");

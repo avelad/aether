@@ -31,9 +31,14 @@ bool sta_running(void);
 
 /* Begin associating. Returns false only if the attempt could not be started;
  * everything after that is reported as RID_LINK_MSG_STA. The SSID is 32 octets
- * and not a string, so it comes with a length. */
+ * and not a string, so it comes with a length.
+ *
+ * A non-empty `user` makes it an Enterprise join (PEAP/TTLS): `pass` is then
+ * the EAP password and `ident` the outer identity, the username when empty. */
 bool sta_connect(const uint8_t *ssid, size_t ssid_len,
-                 const uint8_t *pass, size_t pass_len);
+                 const uint8_t *pass, size_t pass_len,
+                 const uint8_t *ident, size_t ident_len,
+                 const uint8_t *user, size_t user_len);
 void sta_disconnect(void);
 
 /* Survey the air without giving up the association. Returns false if a scan is

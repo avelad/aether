@@ -788,20 +788,28 @@ bool coproc_version(char *out, size_t cap)
 void coproc_on_eth(coproc_eth_cb cb) { s_on_eth = cb; }
 void coproc_on_sta(coproc_sta_cb cb) { s_on_sta = cb; }
 
-bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len, const char *password)
+bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len, const char *password,
+                        const char *identity, const char *username)
 {
     if (!s_up || ssid == NULL || ssid_len == 0 || ssid_len > 32) return false;
     const size_t plen = password ? strlen(password) : 0;
-    if (plen > 64) return false;
+    const size_t ulen = username ? strlen(username) : 0;
+    /* No username, no Enterprise: an identity on its own is not a join the
+     * far side can make, so it is not sent. */
+    const size_t ilen = (ulen && identity) ? strlen(identity) : 0;
+    if (plen > RID_LINK_STA_PASS_MAX ||
+        ilen > RID_LINK_STA_IDENT_MAX || ulen > RID_LINK_STA_IDENT_MAX)
+        return false;
 
-    /* ssid_len(1) + ssid + pass_len(1) + pass. Lengths rather than terminators
-     * for the same reason the far side reads them that way. */
-    uint8_t arg[1 + 32 + 1 + 64];
-    size_t n = 0;
-    arg[n++] = (uint8_t)ssid_len;
-    memcpy(arg + n, ssid, ssid_len); n += ssid_len;
-    arg[n++] = (uint8_t)plen;
-    if (plen) { memcpy(arg + n, password, plen); n += plen; }
+    const rid_link_sta_join_t j = {
+        .ssid  = ssid, .ssid_len = (uint8_t)ssid_len,
+        .pass  = (const uint8_t *)password, .pass_len  = (uint8_t)plen,
+        .ident = (const uint8_t *)identity, .ident_len = (uint8_t)ilen,
+        .user  = (const uint8_t *)username, .user_len  = (uint8_t)ulen,
+    };
+    uint8_t arg[RID_LINK_STA_JOIN_MAX];
+    const size_t n = rid_link_sta_join_encode(&j, arg, sizeof arg);
+    if (n == 0) return false;
 
     uint8_t st = 0;
     if (!request(RID_LINK_REQ_STA_CONNECT, arg, n, &st, NULL, NULL, 3000)) return false;

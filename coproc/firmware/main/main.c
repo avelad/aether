@@ -348,20 +348,18 @@ static void handle_request(const uint8_t *body, size_t len)
             reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
             break;
         }
-        /* ssid_len(1) + ssid + pass_len(1) + pass, with lengths rather than
-         * terminators: an SSID is 32 octets and need not be text at all. */
-        if (arglen < 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
-        const size_t slen = arg[0];
-        if (slen == 0 || slen > 32 || arglen < 1 + slen + 1) {
+        /* ssid_len(1) + ssid + pass_len(1) + pass, and for Enterprise an
+         * identity and a username after them -- RID_LINK_REQ_STA_CONNECT.
+         * The decoder refuses a tail that does not add up rather than reading
+         * it as a personal join, which would offer the EAP password to a PSK
+         * network as its key. */
+        rid_link_sta_join_t j;
+        if (!rid_link_sta_join_decode(arg, arglen, &j)) {
             reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
             break;
         }
-        const size_t plen = arg[1 + slen];
-        if (plen > 64 || arglen < 1 + slen + 1 + plen) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        reply(op, sta_connect(arg + 1, slen, arg + 2 + slen, plen)
+        reply(op, sta_connect(j.ssid, j.ssid_len, j.pass, j.pass_len,
+                              j.ident, j.ident_len, j.user, j.user_len)
                       ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
         break;
     }

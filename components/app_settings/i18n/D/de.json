@@ -297,6 +297,7 @@
   "D_WEEKSTART": "Erster Wochentag",
   "D_WH_E_LONG": "Der Name ist zu lang: höchstens 32 Byte.",
   "D_WH_E_NAME": "Gib den Namen des Netzes ein.",
+  "D_WH_E_USER": "Gib den Benutzernamen ein.",
   "D_WH_NAME": "Name",
   "D_WH_NAME_HINT": "Wie im Router",
   "D_WH_NOTE": "Gib den Namen exakt ein, mit Groß- und Kleinschreibung. Ein verstecktes Netz kündigt sich nicht an, also fragt das Gerät mit seinem Namen danach.",

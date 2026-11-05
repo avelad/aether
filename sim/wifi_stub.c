@@ -63,11 +63,24 @@ static net_err_t scripted(void)
     return NET_ERR_OTHER;
 }
 
-static bool sim_begin(const char *ssid, const char *password)
+/* What the last join handed the backend, for settings_wifi_tests.inc. */
+static char s_last_ident[NET_IDENT_MAX], s_last_user[NET_IDENT_MAX];
+const char *sim_wifi_last_identity(void) { return s_last_ident; }
+const char *sim_wifi_last_username(void) { return s_last_user; }
+
+static bool sim_begin(const char *ssid, const char *password,
+                      const char *identity, const char *username)
 {
     /* The password is looked at only to prove it arrived, and then forgotten,
-     * as the real backend does: net_creds is the one place that keeps it. */
+     * as the real backend does: net_creds is the one place that keeps it. An
+     * Enterprise join says which names reached the backend -- never the
+     * password -- so a script can tell the form passed them on. */
     (void)password;
+    snprintf(s_last_ident, sizeof s_last_ident, "%s", identity);
+    snprintf(s_last_user, sizeof s_last_user, "%s", username);
+    if (username[0])
+        printf("I sim: wifi -> join %s as Enterprise, identity \"%s\", username \"%s\"\n",
+               ssid ? ssid : "", identity, username);
     snprintf(s_ssid, sizeof s_ssid, "%s", ssid ? ssid : "");
     s_scripted = scripted();
     s_t0_ms    = now_ms();

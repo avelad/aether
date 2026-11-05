@@ -46,6 +46,12 @@ bool svc_net_wifi_available(void)
 
 bool svc_net_wifi_join(const char *ssid, const char *password)
 {
+    return svc_net_wifi_join_eap(ssid, password, NULL, NULL);
+}
+
+bool svc_net_wifi_join_eap(const char *ssid, const char *password,
+                           const char *identity, const char *username)
+{
     if (!svc_net_wifi_available() || ssid == NULL || ssid[0] == '\0') return false;
 
     /* AIRPLANE MODE IS NOT ADVICE. NET_ERR_AIRPLANE has been in the failure
@@ -78,13 +84,21 @@ bool svc_net_wifi_join(const char *ssid, const char *password)
     snprintf(s_join.ssid, sizeof s_join.ssid, "%s", ssid);
     s_join.state = NET_JOIN_SWITCHING;
 
-    if (s_wifi->begin == NULL || !s_wifi->begin(ssid, password)) {
+    /* A LONE IDENTITY IS ALSO THE USERNAME. Most networks use one name for
+     * both, and an Enterprise entry saved with only one of them must not
+     * rejoin as a personal network -- that would offer the EAP password to
+     * the access point as its key. */
+    if (identity == NULL) identity = "";
+    if (username == NULL || username[0] == '\0') username = identity;
+    if (s_wifi->begin == NULL ||
+        !s_wifi->begin(ssid, password ? password : "", identity, username)) {
         s_join.state = NET_JOIN_FAILED;
         s_join.err   = NET_ERR_OTHER;
         return false;
     }
-    /* The password is not kept here: net_creds is the one place that stores
-     * it, so there is one place that says how (ARCHITECTURE §7.8). */
+    /* The password -- and an Enterprise identity -- is not kept here:
+     * net_creds is the one place that stores it, so there is one place that
+     * says how (ARCHITECTURE §7.8). */
     return true;
 }
 
@@ -138,6 +152,13 @@ static int next_auto(int from)
  * a co-processor that is genuinely gone stops being asked. */
 #define AUTO_BUSY_TRIES 8
 
+/* A saved network, with whatever it was saved with: an Enterprise entry
+ * rejoins as Enterprise. */
+static bool join_saved(const net_cred_t *c)
+{
+    return svc_net_wifi_join_eap(c->ssid, c->password, c->identity, c->username);
+}
+
 static bool try_auto(int index)
 {
     const net_cred_t *c = net_creds_at(index);
@@ -146,7 +167,7 @@ static bool try_auto(int index)
     s_auto_current = index;
     s_auto_retried = false;
     s_auto_busy = AUTO_BUSY_TRIES;
-    return svc_net_wifi_join(c->ssid, c->password);
+    return join_saved(c);
 }
 
 /* ONCE MORE BEFORE BELIEVING IT. An association can be refused for reasons that
@@ -168,7 +189,7 @@ static bool retry_auto(void)
     s_auto_retried = true;
     const net_cred_t *c = net_creds_at(s_auto_current);
     if (c == NULL) return false;
-    return svc_net_wifi_join(c->ssid, c->password);
+    return join_saved(c);
 }
 
 void svc_net_wifi_autojoin(void)
@@ -234,7 +255,7 @@ static void autojoin_poll(void)
         if (svc_net_eth_status(&eth) && eth.connected) { s_auto_walking = false; return; }
         s_auto_busy--;
         const net_cred_t *c = net_creds_at(s_auto_current);
-        if (c != NULL && svc_net_wifi_join(c->ssid, c->password)) return;
+        if (c != NULL && join_saved(c)) return;
         s_auto_walking = false;
         return;
     }

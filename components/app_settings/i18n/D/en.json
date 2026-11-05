@@ -297,6 +297,7 @@
   "D_WEEKSTART": "First day of week",
   "D_WH_E_LONG": "That name is too long: 32 bytes at most.",
   "D_WH_E_NAME": "Type the network's name.",
+  "D_WH_E_USER": "Type the username.",
   "D_WH_NAME": "Name",
   "D_WH_NAME_HINT": "As set on the router",
   "D_WH_NOTE": "Type the name exactly, capitals included. A hidden network does not announce itself, so the device asks for it by name.",

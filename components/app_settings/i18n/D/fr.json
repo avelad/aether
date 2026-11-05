@@ -297,6 +297,7 @@
   "D_WEEKSTART": "Premier jour de la semaine",
   "D_WH_E_LONG": "Ce nom est trop long : 32 octets au maximum.",
   "D_WH_E_NAME": "Saisissez le nom du réseau.",
+  "D_WH_E_USER": "Saisissez le nom d'utilisateur.",
   "D_WH_NAME": "Nom",
   "D_WH_NAME_HINT": "Tel que sur le routeur",
   "D_WH_NOTE": "Saisissez le nom exact, majuscules comprises. Un réseau masqué ne s'annonce pas : l'appareil le demande par son nom.",

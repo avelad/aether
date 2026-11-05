@@ -297,6 +297,7 @@
   "D_WEEKSTART": "Primer día de la semana",
   "D_WH_E_LONG": "Ese nombre es demasiado largo: 32 bytes como máximo.",
   "D_WH_E_NAME": "Escribe el nombre de la red.",
+  "D_WH_E_USER": "Escribe el usuario.",
   "D_WH_NAME": "Nombre",
   "D_WH_NAME_HINT": "Tal cual está en el router",
   "D_WH_NOTE": "Escribe el nombre exacto, con mayúsculas. Una red oculta no se anuncia, así que el dispositivo pregunta por ella por su nombre.",

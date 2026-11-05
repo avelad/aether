@@ -9,6 +9,7 @@
 #include "esp_wifi_types.h"
 #include "esp_event.h"
 #include "esp_private/wifi.h"
+#include "esp_eap_client.h"
 
 static const char *TAG = "sta";
 
@@ -115,6 +116,8 @@ static uint8_t translate(uint8_t reason)
     case WIFI_REASON_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_MIC_FAILURE:
     case WIFI_REASON_AUTH_FAIL:
+    /* The RADIUS server refused the identity, username or password. */
+    case WIFI_REASON_802_1X_AUTH_FAILED:
         return RID_LINK_STA_ERR_PASSWORD;
 
     case WIFI_REASON_NO_AP_FOUND:
@@ -378,23 +381,71 @@ void sta_stop(void)
 
 bool sta_running(void) { return s_running; }
 
+/* Arm the EAP client for one join, or disarm it.
+ *
+ * DISARMED FOR EVERY PERSONAL JOIN, not only armed for Enterprise ones: the
+ * supplicant keeps its EAP state across connects, and a network joined after
+ * an Enterprise one would otherwise try 802.1X on a PSK access point.
+ *
+ * NO CA CERTIFICATE. The P4 has nowhere to ask for one yet, so the server's
+ * certificate is not checked -- the same as an Android phone told "do not
+ * validate". It is what the join form's note says out loud. */
+static bool eap_arm(const uint8_t *ident, size_t ident_len,
+                    const uint8_t *user, size_t user_len,
+                    const uint8_t *pass, size_t pass_len)
+{
+    if (user_len == 0) {
+        esp_wifi_sta_enterprise_disable();
+        return true;
+    }
+    /* An outer identity is optional; a server that wants one and was given
+     * none is answered with the username, which is what every supplicant
+     * does. */
+    if (ident_len == 0) { ident = user; ident_len = user_len; }
+
+    esp_err_t rc = esp_eap_client_set_identity(ident, (int)ident_len);
+    if (rc == ESP_OK) rc = esp_eap_client_set_username(user, (int)user_len);
+    if (rc == ESP_OK) {
+        if (pass_len) rc = esp_eap_client_set_password(pass, (int)pass_len);
+        else esp_eap_client_clear_password();
+    }
+    if (rc == ESP_OK) rc = esp_wifi_sta_enterprise_enable();
+    if (rc != ESP_OK) {
+        ESP_LOGE(TAG, "enterprise: %d", rc);
+        esp_wifi_sta_enterprise_disable();
+        return false;
+    }
+    return true;
+}
+
 bool sta_connect(const uint8_t *ssid, size_t ssid_len,
-                 const uint8_t *pass, size_t pass_len)
+                 const uint8_t *pass, size_t pass_len,
+                 const uint8_t *ident, size_t ident_len,
+                 const uint8_t *user, size_t user_len)
 {
     if (!s_running || ssid == NULL || ssid_len == 0 || ssid_len > 32) return false;
-    if (pass_len > 64) return false;
+    if (pass_len > RID_LINK_STA_PASS_MAX) return false;
+    if (ident_len > RID_LINK_STA_IDENT_MAX || user_len > RID_LINK_STA_IDENT_MAX) return false;
+    const bool eap = user_len > 0;
 
     wifi_config_t cfg = { 0 };
     memcpy(cfg.sta.ssid, ssid, ssid_len);
-    if (pass_len) memcpy(cfg.sta.password, pass, pass_len);
+    /* The EAP password belongs to the supplicant, not to the 4-way handshake,
+     * so an Enterprise join leaves the station's own key empty. */
+    if (pass_len && !eap) memcpy(cfg.sta.password, pass, pass_len);
 
     /* WPA2 AND ANYTHING BETTER. The default threshold is OPEN, which will
      * happily associate with an unencrypted network of the same name -- an
      * evil-twin handed the device for free. WPA3 and transition-mode networks
-     * still match, because the threshold is a floor. */
+     * still match, because the threshold is a floor. An Enterprise join
+     * floors at WPA2-Enterprise, so a PSK network of the same name is never
+     * offered these credentials. */
     cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
     if (pass_len == 0) cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    if (eap) cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_ENTERPRISE;
     cfg.sta.pmf_cfg.capable = true;
+
+    if (!eap_arm(ident, ident_len, user, user_len, pass, pass_len)) return false;
 
     esp_err_t rc = esp_wifi_set_config(WIFI_IF_STA, &cfg);
     if (rc != ESP_OK) { ESP_LOGE(TAG, "set_config: %d", rc); return false; }
@@ -402,6 +453,7 @@ bool sta_connect(const uint8_t *ssid, size_t ssid_len,
     s_ssid_len = (uint8_t)ssid_len;
     memcpy(s_ssid, ssid, ssid_len);
     set_state(RID_LINK_STA_ASSOCIATING, RID_LINK_STA_ERR_NONE);
+    if (eap) ESP_LOGI(TAG, "joining %.*s as Enterprise", (int)ssid_len, (const char *)ssid);
 
     rc = esp_wifi_connect();
     if (rc != ESP_OK) {

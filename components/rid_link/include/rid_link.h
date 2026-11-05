@@ -242,6 +242,14 @@ typedef enum {
      * because the SSID is 32 OCTETS and not a string -- it need not be UTF-8,
      * need not be printable, and need not be terminated.
      *
+     * AN ENTERPRISE JOIN APPENDS ident_len(1) + identity + user_len(1) +
+     * username, with user_len > 0; `pass` is then the EAP password, and an
+     * empty identity means "use the username". Appended rather than a new
+     * request so that either end may be the older one: a co-processor that
+     * predates it reads the first two fields and ignores the rest (it tries a
+     * personal join and fails, rather than refusing the request), and a P4
+     * that predates it never sends the tail, which reads as a personal join.
+     *
      * The RSP says only whether the attempt STARTED. Association takes seconds
      * and can fail in ways only the radio knows, so what happens next arrives
      * as RID_LINK_MSG_STA -- the same shape as the GATT walk, and for the same
@@ -331,6 +339,11 @@ typedef enum {
     RID_LINK_STA_PHY_VHT20= 8,   /* 802.11ac, 20 MHz */
 } rid_link_sta_phy_t;
 
+/* The longest key and Enterprise identity/username CONNECT carries. 64 is a
+ * WPA2 key in hex; 127 is what esp_eap_client accepts. */
+#define RID_LINK_STA_PASS_MAX   64
+#define RID_LINK_STA_IDENT_MAX  127
+
 #define RID_LINK_STA_HDR 11     /* state, reason, mac[6], rssi, phy, channel */
 
 typedef struct {
@@ -346,6 +359,29 @@ typedef struct {
 
 size_t rid_link_sta_encode(const rid_link_sta_t *s, uint8_t *out, size_t cap);
 bool   rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *s);
+
+/* RID_LINK_REQ_STA_CONNECT's argument: which network, and how to prove it.
+ *
+ * The decoded fields POINT INTO THE BUFFER that was decoded; nothing is copied
+ * and nothing is terminated. `user_len` > 0 is an Enterprise join -- see
+ * RID_LINK_REQ_STA_CONNECT for the layout and why the tail is optional. */
+typedef struct {
+    const uint8_t *ssid;  uint8_t ssid_len;   /* 1..32 octets */
+    const uint8_t *pass;  uint8_t pass_len;   /* key, or the EAP password */
+    const uint8_t *ident; uint8_t ident_len;  /* Enterprise only */
+    const uint8_t *user;  uint8_t user_len;   /* Enterprise only; > 0 = Enterprise */
+} rid_link_sta_join_t;
+
+#define RID_LINK_STA_JOIN_MAX \
+    (1 + 32 + 1 + RID_LINK_STA_PASS_MAX + 2 * (1 + RID_LINK_STA_IDENT_MAX))
+
+/* 0 when a field is out of range, the buffer too small, or an identity comes
+ * without a username (which no supplicant can use). */
+size_t rid_link_sta_join_encode(const rid_link_sta_join_t *j, uint8_t *out, size_t cap);
+/* False for anything that does not add up -- including a tail that is there
+ * but malformed, which is refused rather than read as a personal join: that
+ * would offer the EAP password to a PSK network as its key. */
+bool   rid_link_sta_join_decode(const uint8_t *in, size_t len, rid_link_sta_join_t *j);
 
 /* An 802.3 frame with its FCS stripped, which is what both radios hand over.
  * Asserted against the payload so widening one without the other cannot pass

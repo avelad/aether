@@ -114,10 +114,12 @@ backends (Ethernet and Wi-Fi) behind one status.
 The [C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi-security.html)
 and
 [C6](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c6/api-guides/wifi-security.html)
-both support WPA2, WPA3-Personal (SAE, `CONFIG_ESP_WIFI_ENABLE_WPA3_SAE` on by
-default), WPA2/WPA3 transition selected automatically, WPA3-Enterprise, OWE, PMF
-optional and required, SAE-PK and H2E. The one thing this device cannot join is
-a **captive portal**, because it has no browser.
+support WPA2, WPA3-Personal (SAE), WPA2/WPA3-Enterprise, OWE and PMF. The
+co-processor image builds in what the station uses and leaves the rest out to
+fit its slot (`coproc/firmware/sdkconfig.defaults`): Enterprise is in, SAE,
+SAE-PK and the 192-bit suite are not, so a WPA3-Personal network joins only in
+transition mode, over WPA2. The one thing no build of this device can join is a
+**captive portal**, because it has no browser.
 
 The form has three shapes, chosen by `scan_auth_credentials()`:
 
@@ -125,7 +127,29 @@ The form has three shapes, chosen by `scan_auth_credentials()`:
 |---|---|---|
 | `SCAN_CRED_NONE` | open, OWE | nothing — but opposite warnings: open traffic is readable by anyone, OWE gives every client its own key |
 | `SCAN_CRED_PSK` | WPA, WPA2, **WPA3**, transition, WAPI, WEP | one password. WPA3 is a WPA2 network with a better handshake and needs no extra field |
-| `SCAN_CRED_ENTERPRISE` | WPA3-Enterprise, the 192-bit suite | identity, username, password — and the warning that without a CA certificate nothing checks who is at the other end |
+| `SCAN_CRED_ENTERPRISE` | WPA2/WPA3-Enterprise, the 192-bit suite | identity, username, password — and the warning that without a CA certificate nothing checks who is at the other end |
+
+An **Enterprise join** is PEAP or TTLS with MSCHAPv2 inside, the method the
+access point offers. The username is what makes a join Enterprise: the form
+refuses to join without one, a lone identity stands in for it, and an empty
+identity sends the username as the outer identity. The three fields go from
+`svc_net_wifi_join_eap()` through `net_wifi_ops.begin` to `coproc_sta_connect()`,
+which appends them to `RID_LINK_REQ_STA_CONNECT` (rid_link.h has the layout).
+On the co-processor `sta_connect()` arms `esp_eap_client` with them, enables
+802.1X and floors the threshold at WPA2-Enterprise, so the credentials are
+never offered to a PSK network of the same name; every personal join disarms
+it again. There is **no CA certificate**, so the server is not authenticated —
+which is the form's warning — and EAP-TLS (a client certificate) is not
+offered. A refusal by the RADIUS server reads as "Incorrect password."
+(`WIFI_REASON_802_1X_AUTH_FAILED`). The 192-bit suite is listed because
+it is what the scanner hears; the image does not build it in, so such a
+network refuses the join.
+
+The Enterprise fields are an **appended tail** rather than a new request, so
+either side may be the older one: a co-processor that predates the tail reads
+the SSID and key and ignores the rest, and a P4 that predates it never sends
+one. The P4 pushes its own co-processor image at boot (`os_update_boot()`), so
+a mismatch lasts until that update.
 
 `net_wifi_ops` is a seam in the shape of `mesh_phy`: the simulator fills it,
 the co-processor fills it on the board (`net_hosted.c`), and nothing above

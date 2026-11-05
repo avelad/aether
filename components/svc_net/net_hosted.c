@@ -91,6 +91,8 @@ static net_err_t        s_err;
 /* What to join, written by the UI task before the worker starts and read only
  * by the worker. */
 static char             s_pass[NET_PASS_MAX];
+static char             s_ident[NET_IDENT_MAX];   /* Enterprise only, else "" */
+static char             s_user[NET_IDENT_MAX];
 static uint8_t          s_ssid[32];
 static size_t           s_ssid_len;
 
@@ -386,7 +388,7 @@ static void hosted_task(void *arg)
      * stored key that had just worked, failing on the next power-up. */
     for (int i = 0; !s_have_sta && i < 40; i++) coproc_poll(50);
 
-    if (!coproc_sta_connect(s_ssid, s_ssid_len, s_pass)) {
+    if (!coproc_sta_connect(s_ssid, s_ssid_len, s_pass, s_ident, s_user)) {
         s_err = NET_ERR_COPROC;
         s_state = HOSTED_FAILED;
         goto give_back;
@@ -486,7 +488,8 @@ done:
 
 static bool hosted_available(void) { return true; }
 
-static bool hosted_begin(const char *ssid, const char *password)
+static bool hosted_begin(const char *ssid, const char *password,
+                         const char *identity, const char *username)
 {
     if (ssid == NULL || ssid[0] == '\0') return false;
 
@@ -522,6 +525,8 @@ static bool hosted_begin(const char *ssid, const char *password)
     s_ssid_len = strnlen(ssid, sizeof s_ssid);
     memcpy(s_ssid, ssid, s_ssid_len);
     snprintf(s_pass, sizeof s_pass, "%s", password ? password : "");
+    snprintf(s_ident, sizeof s_ident, "%s", identity ? identity : "");
+    snprintf(s_user, sizeof s_user, "%s", username ? username : "");
 
     s_stop     = false;
     s_have_sta = false;

@@ -39,6 +39,9 @@ typedef enum {
 
 #define NET_SSID_MAX  33          /* 32 octets and a terminator */
 #define NET_PASS_MAX  64          /* WPA2 allows 63 characters   */
+/* An Enterprise identity or username. The link carries up to 127 bytes, as
+ * esp_eap_client accepts; this is what the form and the store keep. */
+#define NET_IDENT_MAX 64
 
 /* THE NEGOTIATED PHY MODE, AND DELIBERATELY NOT A BIT RATE.
  *
@@ -163,9 +166,16 @@ typedef struct {
  *
  * `begin` starts a join and returns false only if it could not be started at
  * all; everything else is reported through `poll`, because a join takes seconds
- * and the UI must not block. */
+ * and the UI must not block.
+ *
+ * `identity` and `username` are never NULL. A non-empty `username` makes the
+ * join WPA2/WPA3-Enterprise (PEAP or TTLS, the inner method MSCHAPv2), with
+ * `password` as the EAP password and `identity` as the outer identity -- the
+ * username stands in when no identity was given. Empty, it is a personal or
+ * open network and `password` is the pre-shared key. */
 typedef struct {
-    bool (*begin)(const char *ssid, const char *password);
+    bool (*begin)(const char *ssid, const char *password,
+                  const char *identity, const char *username);
     void (*poll)(net_join_t *out, net_status_t *status);
     void (*disconnect)(void);
     bool (*available)(void);
@@ -189,6 +199,12 @@ bool svc_net_wifi_available(void);
  * TEXT, with the debt written down. This function only hands it to the backend
  * for one attempt. */
 bool svc_net_wifi_join(const char *ssid, const char *password);
+
+/* The same, for a network that may be Enterprise: see net_wifi_ops_t for what
+ * `identity` and `username` mean. NULL or empty for both is
+ * svc_net_wifi_join(). */
+bool svc_net_wifi_join_eap(const char *ssid, const char *password,
+                           const char *identity, const char *username);
 
 /* Where the join has got to. Safe to call every tick; it is what drives the
  * progress screen. */

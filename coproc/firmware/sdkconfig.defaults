@@ -116,13 +116,16 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # needs more.
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 
-# None of this is reachable from a receiver that never associates. Enterprise
-# support drags in the whole EAP stack; SAE brings its own crypto; SoftAP is an
-# access point this will never be.
+# None of this is reachable from a receiver that never associates. SAE brings
+# its own crypto; SoftAP is an access point this will never be.
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
-CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
 CONFIG_ESP_WIFI_ENABLE_SAE_PK=n
 CONFIG_ESP_WIFI_11KV_SUPPORT=n
 CONFIG_ESP_WIFI_MBO_SUPPORT=n
 CONFIG_ESP_WIFI_ENABLE_WIFI_TX_STATS=n
+
+# WPA2/WPA3-Enterprise for the station (sta.c, eap_arm()): the EAP stack is
+# what joins a campus or office network. PEAP and TTLS only -- EAP-TLS needs a
+# client certificate the P4 has no way to supply, and EAP-FAST a PAC store.
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=y

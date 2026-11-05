@@ -208,9 +208,16 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios);   /* rid_link_mode_t */
  * these. BLE is a separate stack and is unaffected either way.
  *
  * The SSID is 32 OCTETS, not a string: it need not be text, need not be
- * printable and need not be terminated, so it comes with a length. */
+ * printable and need not be terminated, so it comes with a length.
+ *
+ * A non-empty `username` makes it an Enterprise join (PEAP/TTLS): `password`
+ * is then the EAP password and `identity` the outer identity, which the far
+ * side replaces with the username when it is empty. NULL or empty for both is a
+ * personal or open network. See RID_LINK_REQ_STA_CONNECT for how a
+ * co-processor too old to know Enterprise reads it. */
 bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len,
-                        const char *password);
+                        const char *password,
+                        const char *identity, const char *username);
 bool coproc_sta_disconnect(void);
 
 /* Ask the co-processor to say again what the station is doing. The answer comes

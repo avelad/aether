@@ -166,6 +166,62 @@ bool rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *st)
     return true;
 }
 
+size_t rid_link_sta_join_encode(const rid_link_sta_join_t *j, uint8_t *out, size_t cap)
+{
+    if (j == NULL || out == NULL) return 0;
+    if (j->ssid == NULL || j->ssid_len == 0 || j->ssid_len > 32) return 0;
+    if (j->pass_len > RID_LINK_STA_PASS_MAX) return 0;
+    if (j->ident_len > RID_LINK_STA_IDENT_MAX || j->user_len > RID_LINK_STA_IDENT_MAX) return 0;
+    if (j->ident_len && !j->user_len) return 0;
+    if ((j->pass_len && !j->pass) || (j->ident_len && !j->ident) ||
+        (j->user_len && !j->user))
+        return 0;
+
+    const size_t need = 1u + j->ssid_len + 1u + j->pass_len +
+                        (j->user_len ? 2u + j->ident_len + j->user_len : 0u);
+    if (cap < need) return 0;
+
+    size_t n = 0;
+    out[n++] = j->ssid_len;
+    memcpy(out + n, j->ssid, j->ssid_len); n += j->ssid_len;
+    out[n++] = j->pass_len;
+    if (j->pass_len) { memcpy(out + n, j->pass, j->pass_len); n += j->pass_len; }
+    if (j->user_len) {
+        out[n++] = j->ident_len;
+        if (j->ident_len) { memcpy(out + n, j->ident, j->ident_len); n += j->ident_len; }
+        out[n++] = j->user_len;
+        memcpy(out + n, j->user, j->user_len); n += j->user_len;
+    }
+    return n;
+}
+
+bool rid_link_sta_join_decode(const uint8_t *in, size_t len, rid_link_sta_join_t *j)
+{
+    if (in == NULL || j == NULL) return false;
+    memset(j, 0, sizeof *j);
+
+    size_t at = 0;
+    if (len < 2) return false;
+    const size_t slen = in[at++];
+    if (slen == 0 || slen > 32 || len < at + slen + 1) return false;
+    j->ssid = in + at; j->ssid_len = (uint8_t)slen; at += slen;
+
+    const size_t plen = in[at++];
+    if (plen > RID_LINK_STA_PASS_MAX || len < at + plen) return false;
+    j->pass = in + at; j->pass_len = (uint8_t)plen; at += plen;
+
+    if (len == at) return true;          /* no tail: a personal or open join */
+
+    const size_t ilen = in[at++];
+    if (ilen > RID_LINK_STA_IDENT_MAX || len < at + ilen + 1) return false;
+    j->ident = in + at; j->ident_len = (uint8_t)ilen; at += ilen;
+
+    const size_t ulen = in[at++];
+    if (ulen == 0 || ulen > RID_LINK_STA_IDENT_MAX || len != at + ulen) return false;
+    j->user = in + at; j->user_len = (uint8_t)ulen;
+    return true;
+}
+
 size_t rid_link_gatt_encode(const rid_link_gatt_t *g, uint8_t *out, size_t cap)
 {
     if (g == NULL || out == NULL) return 0;

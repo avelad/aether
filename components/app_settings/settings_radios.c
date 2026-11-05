@@ -221,6 +221,7 @@ static char       s_wj_ssid[NET_SSID_MAX];
 static char       s_wj_typed[NET_PASS_MAX];
 static lv_obj_t  *s_wj_ident;
 static lv_obj_t  *s_wj_user;
+static lv_obj_t  *s_wj_err;          /* Enterprise form only: a missing username */
 static scan_cred_t s_wj_cred;
 static bool       s_wj_open;                     /* open, as opposed to OWE */
 static char       s_wj_ident_txt[NET_IDENT_MAX];
@@ -241,7 +242,7 @@ static void wj_rebuild(void)
     if (s_wj_user != NULL)
         snprintf(s_wj_user_txt, sizeof s_wj_user_txt, "%s", lv_textarea_get_text(s_wj_user));
     lv_obj_clean(s_wj_body);
-    s_wj_pass = s_wj_ident = s_wj_user = NULL;
+    s_wj_pass = s_wj_ident = s_wj_user = s_wj_err = NULL;
     wj_build(s_wj_body);
 }
 
@@ -290,12 +291,32 @@ static void wj_show_cb(lv_event_t *e)
     lv_textarea_set_password_mode(s_wj_pass, !hidden);
 }
 
+/* WHAT AN ENTERPRISE JOIN SENDS AS ITS USERNAME, or NULL when there is none.
+ *
+ * The username is what makes the join Enterprise at all (svc_net_wifi_join_eap),
+ * so an empty one would go out as a personal join -- the EAP password offered
+ * to the access point as its key. Most networks use one name for both fields,
+ * so a lone identity stands in for it. */
+static const char *ent_user(const char *ident, const char *user)
+{
+    if (user[0]) return user;
+    if (ident[0]) return ident;
+    return NULL;
+}
+
 static void wj_join_cb(lv_event_t *e)
 {
     (void)e;
     const char *pass  = s_wj_pass  ? lv_textarea_get_text(s_wj_pass)  : "";
     const char *ident = s_wj_ident ? lv_textarea_get_text(s_wj_ident) : "";
     const char *user  = s_wj_user  ? lv_textarea_get_text(s_wj_user)  : "";
+    if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
+        user = ent_user(ident, user);
+        if (user == NULL) {
+            if (s_wj_err) lv_obj_set_hidden(s_wj_err, false);
+            return;
+        }
+    }
     os_input_hide();
 
     /* Remembered on the ATTEMPT, not on success. A password that was right and
@@ -306,7 +327,7 @@ static void wj_join_cb(lv_event_t *e)
     net_creds_put(s_wj_ssid, pass, ident, user, (uint32_t)time(NULL));
     net_creds_save();
 
-    svc_net_wifi_join(s_wj_ssid, pass);
+    svc_net_wifi_join_eap(s_wj_ssid, pass, ident, user);
     wj_rebuild();
 }
 
@@ -521,6 +542,17 @@ static void wj_build(lv_obj_t *parent)
 
     wj_auto_row(c);
 
+    if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
+        s_wj_err = lv_label_create(parent);
+        lv_label_set_text(s_wj_err, settings_d(D_WH_E_USER));
+        lv_label_set_long_mode(s_wj_err, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(s_wj_err, LV_PCT(100));
+        lv_obj_set_style_text_font(s_wj_err, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_wj_err, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(s_wj_err, 4, LV_PART_MAIN);
+        lv_obj_set_hidden(s_wj_err, true);
+    }
+
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_style_bg_color(b, lv_color_hex(0x238636), LV_PART_MAIN);
@@ -560,7 +592,7 @@ static void wj_destroy(void)
 {
     if (s_wj_tick) { lv_timer_delete(s_wj_tick); s_wj_tick = NULL; }
     s_wj_body = NULL;
-    s_wj_pass = NULL;
+    s_wj_pass = s_wj_ident = s_wj_user = s_wj_err = NULL;
     /* Wiped on the way out. It is only here to survive a retype, and a password
      * sitting in RAM after the screen is gone is the same mistake as storing
      * one in plain flash, just smaller. */
@@ -1353,6 +1385,10 @@ static void wh_join_cb(lv_event_t *e)
     const char *pass  = s_wh_cred == SCAN_CRED_NONE ? "" : lv_textarea_get_text(s_wh_pass);
     const char *ident = ent ? lv_textarea_get_text(s_wh_ident) : "";
     const char *user  = ent ? lv_textarea_get_text(s_wh_user)  : "";
+    if (ent) {
+        user = ent_user(ident, user);
+        if (user == NULL) { wh_err(settings_d(D_WH_E_USER)); return; }
+    }
 
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid);
     snprintf(s_wj_typed, sizeof s_wj_typed, "%s", pass);
@@ -1368,7 +1404,7 @@ static void wh_join_cb(lv_event_t *e)
     net_creds_put(ssid, pass, ident, user, (uint32_t)time(NULL));
     net_creds_set_auto(ssid, lv_obj_has_state(s_wh_auto, LV_STATE_CHECKED));
     net_creds_save();
-    svc_net_wifi_join(ssid, pass);
+    svc_net_wifi_join_eap(ssid, pass, ident, user);
 
     const os_view_t v = {.on_create = wj_create, .on_destroy = wj_destroy};
     os_view_push(&v);

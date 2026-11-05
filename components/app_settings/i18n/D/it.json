@@ -297,6 +297,7 @@
   "D_WEEKSTART": "Primo giorno della settimana",
   "D_WH_E_LONG": "Il nome è troppo lungo: al massimo 32 byte.",
   "D_WH_E_NAME": "Scrivi il nome della rete.",
+  "D_WH_E_USER": "Scrivi il nome utente.",
   "D_WH_NAME": "Nome",
   "D_WH_NAME_HINT": "Come nel router",
   "D_WH_NOTE": "Scrivi il nome esatto, maiuscole comprese. Una rete nascosta non si annuncia, quindi il dispositivo la chiede per nome.",

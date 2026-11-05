@@ -30,7 +30,6 @@ extern "C" {
 /* A flat's worth of networks. More than anyone types by hand, and small enough
  * that the whole file is one read. */
 #define NET_CREDS_MAX   16
-#define NET_IDENT_MAX   64
 /* A plaintext credentials file. net_creds_load() takes one it finds into NVS
  * and deletes the file. */
 #define NET_CREDS_PATH  "/store/wifi.txt"
