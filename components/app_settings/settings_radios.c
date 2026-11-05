@@ -123,16 +123,18 @@ static uint8_t s_net_bssid[6];
 static lv_obj_t *s_pass;
 static void share_net_cb(lv_event_t *e);
 
-static const scan_net_t *net_selected(void)
+static const scan_net_t *net_by_bssid(const uint8_t *bssid)
 {
     /* Looked up by BSSID every time rather than held as a pointer: the table
      * is re-sorted and aged under us, so a pointer taken at build time is a
      * different network a second later, or freed. */
     const scan_net_table_t *t = svc_scan_networks();
     for (size_t i = 0; i < t->n; i++)
-        if (memcmp(t->e[i].bssid, s_net_bssid, 6) == 0) return &t->e[i];
+        if (memcmp(t->e[i].bssid, bssid, 6) == 0) return &t->e[i];
     return NULL;
 }
+
+static const scan_net_t *net_selected(void) { return net_by_bssid(s_net_bssid); }
 
 /* The last minute of signal, drawn rather than tabulated: the shape is the
  * point — whether it is steady, drifting or bouncing — and no three numbers
@@ -142,7 +144,8 @@ static void spark_draw(lv_event_t *ev)
 {
     lv_obj_t *o = lv_event_get_target(ev);
     lv_layer_t *layer = lv_event_get_layer(ev);
-    const scan_net_t *n = net_selected();
+    /* Whose trace: the BSSID the screen that drew this box is about. */
+    const scan_net_t *n = net_by_bssid(lv_event_get_user_data(ev));
     if (!n) return;
 
     int8_t h[SCAN_HIST_LEN];
@@ -222,6 +225,9 @@ static scan_cred_t s_wj_cred;
 static bool       s_wj_open;                     /* open, as opposed to OWE */
 static char       s_wj_ident_txt[NET_IDENT_MAX];
 static char       s_wj_user_txt[NET_IDENT_MAX];
+/* Joined from the hidden-network form. "Not found" then most often means the
+ * name was mistyped, which the visible-network wording rules out. */
+static bool       s_wj_hidden;
 
 static void wj_build(lv_obj_t *parent);
 
@@ -337,7 +343,12 @@ static const char *wj_err_text(net_err_t e)
 {
     switch (e) {
     case NET_ERR_BAD_PASSWORD: return settings_d(D_WJ_E_PASS);
-    case NET_ERR_NOT_FOUND:    return settings_d(D_WJ_E_NOTFOUND);
+    case NET_ERR_NOT_FOUND: {
+        if (!s_wj_hidden) return settings_d(D_WJ_E_NOTFOUND);
+        static char msg[160];
+        snprintf(msg, sizeof msg, settings_d(D_WJ_E_NOTFOUND_H), s_wj_ssid);
+        return msg;
+    }
     case NET_ERR_NO_ADDRESS:   return settings_d(D_WJ_E_NOADDR);
     case NET_ERR_CAPTIVE:      return settings_d(D_WJ_E_CAPTIVE);
     case NET_ERR_COPROC:       return settings_d(D_WJ_E_COPROC);
@@ -565,11 +576,13 @@ void app_settings_open_wifi_join(const char *ssid, int cred)
               : (cred == 1) ? SCAN_CRED_PSK
                             : SCAN_CRED_NONE;
     s_wj_open = (cred == 0);
+    s_wj_hidden = false;
 
     net_creds_load();
     const net_cred_t *saved = net_creds_find(s_wj_ssid);
     snprintf(s_wj_typed, sizeof s_wj_typed, "%s", saved ? saved->password : "");
-    s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
+    snprintf(s_wj_ident_txt, sizeof s_wj_ident_txt, "%s", saved ? saved->identity : "");
+    snprintf(s_wj_user_txt, sizeof s_wj_user_txt, "%s", saved ? saved->username : "");
 
     const os_view_t v = {.on_create = wj_create, .on_destroy = wj_destroy};
     os_view_push(&v);
@@ -592,6 +605,7 @@ static void wifi_join_open(const scan_net_t *n)
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
     s_wj_cred = scan_auth_credentials((scan_auth_t)n->auth);
     s_wj_open = scan_auth_is_open((scan_auth_t)n->auth);
+    s_wj_hidden = false;
 
     /* A network joined before comes back with its password already in the
      * field. Remembering the password and remembering to CONNECT are different
@@ -644,7 +658,7 @@ static void net_info_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(sp, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(sp, false);
     lv_obj_set_clickable(sp, false);
-    lv_obj_add_event_cb(sp, spark_draw, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(sp, spark_draw, LV_EVENT_DRAW_MAIN, s_net_bssid);
 
     /* --- the network --- */
     settings_group_head(root, settings_d(D_NET));
@@ -764,47 +778,106 @@ static void net_info_clicked(lv_event_t *e)
     os_view_push(&vw);
 }
 
+/* ONE NETWORK, TWO LINES. Signal on the left where the eye starts, the name
+ * with what it is under it -- security and dBm -- and the (i) on the right.
+ *
+ * Two lines because the one-line row was a table of four columns (name,
+ * padlock, dBm, bars) whose name column was whatever was left over, and a
+ * 20-character SSID left nothing. The security is a word rather than a padlock
+ * so "WPA2" and "WPA3" stop looking the same, and an open network says so in
+ * the same place instead of by the absence of an icon. */
+static lv_obj_t *net_row_base(lv_obj_t *card, const char *bars, uint32_t bars_col,
+                              const char *name, uint32_t name_col, const char *sub)
+{
+    lv_obj_t *r = lv_obj_create(card);
+    lv_obj_set_width(r, LV_PCT(100));
+    /* A HEIGHT, not a min-height: a flex row clamped from below keeps its
+     * children at the top of the box (os_metrics.h). Two lines are 70 px. */
+    lv_obj_set_height(r, OS_ROW_MIN);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(r, 14, LV_PART_MAIN);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(r, false);
+
+    lv_obj_t *ic = lv_label_create(r);
+    lv_obj_set_width(ic, 32);
+    lv_label_set_text(ic, bars);
+    lv_obj_set_style_text_font(ic, &aether_icons_28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(ic, lv_color_hex(bars_col), LV_PART_MAIN);
+
+    /* NOT CLICKABLE, or it swallows the tap on the name: LVGL containers are
+     * clickable by default and the click does not bubble to the row. */
+    lv_obj_t *col = lv_obj_create(r);
+    lv_obj_set_clickable(col, false);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_height(col, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollable(col, false);
+
+    lv_obj_t *nm = lv_label_create(col);
+    lv_obj_set_width(nm, LV_PCT(100));
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(nm, name);
+    lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);   /* §7: body */
+    lv_obj_set_style_text_color(nm, lv_color_hex(name_col), LV_PART_MAIN);
+
+    lv_obj_t *sl = lv_label_create(col);
+    lv_obj_set_width(sl, LV_PCT(100));
+    lv_label_set_long_mode(sl, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(sl, sub);
+    lv_obj_set_style_text_font(sl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
+    lv_obj_set_style_text_color(sl, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    return r;
+}
+
+/* What a network is, in the words the second line uses. "Open" rather than
+ * scan_auth_name()'s English, and never for OWE -- see scan_auth_is_open(). */
+static const char *net_auth_word(const scan_net_t *n)
+{
+    return scan_auth_is_open((scan_auth_t)n->auth) ? settings_d(D_OPEN_SHORT)
+                                                   : scan_auth_name((scan_auth_t)n->auth);
+}
+
+/* A hidden network is named by what it is not: its row opens the form that
+ * asks for the name, with the security it was heard using already chosen. */
+static void wh_open(scan_cred_t cred);
+
+static void hidden_clicked(lv_event_t *e)
+{
+    const scan_net_t *n = lv_event_get_user_data(e);
+    os_haptic_tick();
+    wh_open(scan_auth_credentials((scan_auth_t)n->auth));
+}
+
 static void net_row(lv_obj_t *card, const scan_net_t *n)
 {
-    lv_obj_t *r = settings_row(card, n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
-    lv_obj_add_event_cb(r, net_clicked, LV_EVENT_CLICKED, (void *)n);
+    const bool hidden = n->ssid[0] == '\0';
+    char sub[64];
+    /* A hidden network has nothing else to be told apart by, so its channel
+     * goes on the line too. */
+    if (hidden)
+        snprintf(sub, sizeof sub, "%s · %d dBm · %s %u", net_auth_word(n),
+                 (int)lroundf(n->rssi.value), settings_d(D_CHANNEL),
+                 (unsigned)n->channel);
+    else
+        snprintf(sub, sizeof sub, "%s · %d dBm", net_auth_word(n),
+                 (int)lroundf(n->rssi.value));
 
-    /* The name takes the slack; everything after it sits in fixed columns.
-     * settings_row spaces its children apart, which is right for a label and one
-     * control and wrong for a table — the readings came out ragged, each row's
-     * dBm at its own x depending on how long the name was. */
-    lv_obj_t *name = lv_obj_get_child(r, 0);
-    lv_obj_set_flex_grow(name, 1);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-
-    /* The padlock's column exists whether or not there is a padlock in it, so
-     * an open network does not pull the whole row left. Open gets no icon
-     * rather than an open padlock, so the eye can find the exceptions.
-     * scan_auth_is_open() keeps OWE out of "open" on purpose: it takes no
-     * password but is encrypted, and calling it open would be a lie about the
-     * traffic. */
-    lv_obj_t *lk = lv_label_create(r);
-    lv_obj_set_width(lk, 22);
-    lv_label_set_text(lk, scan_auth_is_open((scan_auth_t)n->auth)
-                          ? "" : AETHER_SYM_LOCK);
-    lv_obj_set_style_text_font(lk, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(lk, lv_color_hex(0x8b949e), LV_PART_MAIN);
-
-    char sig[16];
-    snprintf(sig, sizeof sig, "%d dBm", (int)lroundf(n->rssi.value));
-    lv_obj_t *db = lv_label_create(r);
-    lv_obj_set_width(db, 76);
-    lv_obj_set_style_text_align(db, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_label_set_text(db, sig);
-    lv_obj_set_style_text_font(db, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(db, lv_color_hex(0x8b949e), LV_PART_MAIN);
-
-    lv_obj_t *bars = lv_label_create(r);
-    lv_obj_set_width(bars, 26);
-    lv_obj_set_style_text_align(bars, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_label_set_text(bars, wifi_bars(n->rssi.value));
-    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_t *r = net_row_base(card, wifi_bars(n->rssi.value),
+                               hidden ? 0x7d8590 : 0xe6edf3,
+                               hidden ? settings_d(D_HIDDEN) : n->ssid,
+                               hidden ? 0x8b949e : 0xe6edf3, sub);
+    lv_obj_add_event_cb(r, hidden ? hidden_clicked : net_clicked, LV_EVENT_CLICKED,
+                        (void *)n);
 
     /* THE DETAIL, BEHIND ITS OWN TARGET. A real button and not a label: §2's
      * floor is 48 dp of finger and an (i) glyph is nine, so the hit area is the
@@ -890,37 +963,19 @@ static int net_list(const scan_net_t **out, int cap, int *known_out)
 
 /* --- Wi-Fi: the radio, the network it is on, and the ones it is not --------
  *
- * BUILT AROUND THE CONNECTION: the network you are on, its address and how to
- * forget it come first, then the radio switch and everything in earshot.
+ * THREE THINGS, IN THE ORDER THEY ARE ASKED: is the radio on, which network is
+ * it on, and what else is there. The network it is on is ONE CARD -- its name,
+ * whether it is carrying the traffic, its address and signal -- and everything
+ * else about it is one tap behind that card (cur_create()). Listing all seven
+ * of its rows here pushed every other network off the first screen, which is
+ * the screen people open to pick one.
  *
- * THE CARD IS ALWAYS THERE, connected or not, and its values are rewritten on a
- * timer rather than the card being rebuilt. That is what lets the screen follow
- * somebody walking out of range without the rows jumping under their thumb. */
-static lv_obj_t *s_w_ssid, *s_w_link, *s_w_state, *s_w_ip, *s_w_mask, *s_w_gw, *s_w_dns;
-static lv_obj_t *s_w_auto_row, *s_w_forget, *s_w_disc;
+ * NOTHING IS REBUILT WHILE IT IS ON SCREEN. The card is always there and its
+ * labels are rewritten on a timer, so it follows somebody walking out of range
+ * without the rows jumping under their thumb. The network list is built once,
+ * when the screen opens. */
+static lv_obj_t *s_h_card, *s_h_disc, *s_h_icon, *s_h_title, *s_h_state, *s_h_sub, *s_h_chev;
 static lv_timer_t *s_w_tick;
-static char s_w_ssid_txt[NET_SSID_MAX];
-
-static void w_auto_cb(lv_event_t *e)
-{
-    if (s_w_ssid_txt[0] == '\0') return;
-    net_creds_set_auto(s_w_ssid_txt,
-                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-    net_creds_save();
-}
-
-static void w_forget_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_w_ssid_txt[0] == '\0') return;
-    /* Disconnect first: forgetting the network you are on and staying on it is
-     * a state nobody asked for, and it would rejoin from a password that is no
-     * longer stored the moment the toggle moved. */
-    svc_net_wifi_disconnect();
-    if (net_creds_forget(s_w_ssid_txt)) net_creds_save();
-}
-
-static void w_disc_cb(lv_event_t *e) { (void)e; svc_net_wifi_disconnect(); }
 
 static void w_show(lv_obj_t *o, bool on)
 {
@@ -935,6 +990,630 @@ static void w_set(lv_obj_t *l, const char *t)
     const char *cur = lv_label_get_text(l);
     if (cur && strcmp(cur, t) == 0) return;
     lv_label_set_text(l, t);
+}
+
+static void w_colour(lv_obj_t *o, uint32_t hex, lv_style_selector_t part, bool bg)
+{
+    if (o == NULL) return;
+    if (bg) lv_obj_set_style_bg_color(o, lv_color_hex(hex), part);
+    else    lv_obj_set_style_text_color(o, lv_color_hex(hex), part);
+}
+
+/* A plain container that lays its children out and takes no taps. LVGL
+ * containers are clickable by default and a click does not bubble, so a
+ * clickable wrapper inside a clickable card swallows the tap on its text. */
+static lv_obj_t *w_box(lv_obj_t *parent, lv_flex_flow_t flow)
+{
+    lv_obj_t *b = lv_obj_create(parent);
+    lv_obj_set_clickable(b, false);
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(b, flow);
+    lv_obj_set_scrollable(b, false);
+    return b;
+}
+
+static lv_obj_t *w_label(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(l, "");
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    return l;
+}
+
+static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour,
+                          uint32_t bg, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_height(b, OS_ROW_MIN);
+    if (bg) lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
+    else    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 14, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
+/* The strongest entry the scanner has under this name, or NULL. A hidden
+ * network is never found this way: its beacons carry no name to match. */
+static const scan_net_t *net_by_ssid(const char *ssid)
+{
+    if (ssid == NULL || ssid[0] == '\0') return NULL;
+    const scan_net_table_t *t = svc_scan_networks();
+    const scan_net_t *best = NULL;
+    for (size_t i = 0; i < t->n; i++)
+        if (strcmp(t->e[i].ssid, ssid) == 0 &&
+            (best == NULL || t->e[i].rssi.value > best->rssi.value))
+            best = &t->e[i];
+    return best;
+}
+
+static bool join_busy(const net_join_t *j)
+{
+    return j->state == NET_JOIN_SWITCHING || j->state == NET_JOIN_ASSOCIATING ||
+           j->state == NET_JOIN_GETTING_IP;
+}
+
+/* ==========================================================================
+ * The network it is on, in full.
+ *
+ * Everything the list's card leaves out: the state, the signal and its last
+ * minute, the link, what the scanner knows of the access point, the address,
+ * and the three things that can be done to a joined network. The scanner's
+ * rows (security, BSSID, the trace) only exist while the network is heard by
+ * name, so a hidden one shows the rest without them.
+ * ========================================================================== */
+
+static char      s_c_ssid[NET_SSID_MAX];
+static uint8_t   s_c_bssid[6];
+static lv_obj_t *s_c_state, *s_c_sig, *s_c_bars, *s_c_spark, *s_c_link, *s_c_sec, *s_c_ap;
+static lv_obj_t *s_c_addr_head, *s_c_addr, *s_c_ip, *s_c_mask, *s_c_gw, *s_c_dns;
+static lv_obj_t *s_c_saved, *s_c_share, *s_c_disc, *s_c_forget;
+static lv_timer_t *s_c_tick;
+
+static void c_tick(lv_timer_t *t)
+{
+    (void)t;
+    net_status_t w, eth;
+    memset(&w, 0, sizeof w);
+    const bool up = svc_net_wifi_status(&w) && w.connected &&
+                    strcmp(w.ssid, s_c_ssid) == 0;
+    const bool eth_up = svc_net_eth_status(&eth) && eth.connected;
+
+    char buf[64];
+    if (!up) {
+        w_set(s_c_state, settings_d(D_NO_CONN));
+        w_colour(s_c_state, 0x7d8590, LV_PART_MAIN, false);
+    } else {
+        w_set(s_c_state, settings_d(eth_up ? D_STANDBY : D_IN_USE));
+        w_colour(s_c_state, eth_up ? 0xd29922 : 0x3fb950, LV_PART_MAIN, false);
+    }
+
+    if (up) snprintf(buf, sizeof buf, "%d dBm", (int)w.rssi);
+    else    snprintf(buf, sizeof buf, "—");
+    w_set(s_c_sig, buf);
+    w_set(s_c_bars, up ? wifi_bars((float)w.rssi) : AETHER_SYM_WIFI_0);
+
+    const char *phy = up ? settings_phy_name(w.phy) : "";
+    if (phy[0] && w.channel)
+        snprintf(buf, sizeof buf, "%s · %s %u", phy, settings_d(D_CHANNEL), (unsigned)w.channel);
+    else if (up && w.channel)
+        snprintf(buf, sizeof buf, "%s %u", settings_d(D_CHANNEL), (unsigned)w.channel);
+    else
+        snprintf(buf, sizeof buf, "%s", phy[0] ? phy : "—");
+    w_set(s_c_link, buf);
+
+    /* What the scanner heard, matched by name -- the station reports no BSSID,
+     * and a hidden network is not in the table under any name. */
+    const scan_net_t *n = net_by_ssid(s_c_ssid);
+    w_show(lv_obj_get_parent(s_c_spark), n != NULL);
+    w_show(lv_obj_get_parent(s_c_sec), n != NULL);
+    w_show(lv_obj_get_parent(s_c_ap), n != NULL);
+    if (n != NULL) {
+        memcpy(s_c_bssid, n->bssid, 6);
+        w_set(s_c_sec, net_auth_word(n));
+        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
+                 n->bssid[0], n->bssid[1], n->bssid[2],
+                 n->bssid[3], n->bssid[4], n->bssid[5]);
+        w_set(s_c_ap, buf);
+        lv_obj_invalidate(s_c_spark);
+    }
+
+    /* The address group goes as one when there is no address -- four rows of
+     * "—" look broken rather than informative. */
+    w_show(s_c_addr_head, up);
+    w_show(s_c_addr, up);
+    if (up) {
+        w_set(s_c_ip,   w.ip[0]      ? w.ip      : "—");
+        w_set(s_c_mask, w.netmask[0] ? w.netmask : "—");
+        w_set(s_c_gw,   w.gw[0]      ? w.gw      : "—");
+        w_set(s_c_dns,  w.dns[0]     ? w.dns     : "—");
+    }
+
+    const net_cred_t *cred = net_creds_find(s_c_ssid);
+    w_show(s_c_saved, cred != NULL);
+    /* A code needs the password, and an enterprise login does not fit in one:
+     * the format every phone reads has no field for an identity. */
+    w_show(s_c_share, cred != NULL && cred->identity[0] == '\0');
+    w_show(s_c_disc, up);
+    w_show(s_c_forget, cred != NULL);
+}
+
+static int rd_c_auto(void) { return net_creds_auto(s_c_ssid); }
+
+static void c_auto_cb(lv_event_t *e)
+{
+    net_creds_set_auto(s_c_ssid, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    net_creds_save();
+}
+
+static void c_share_cb(lv_event_t *e)
+{
+    (void)e;
+    const net_cred_t *cred = net_creds_find(s_c_ssid);
+    if (cred == NULL) return;
+    const scan_net_t *n = net_by_ssid(s_c_ssid);
+    /* The same rule as the network screen's code -- see share_net_cb(). Not
+     * heard by name means hidden, and the code says so, or a phone scanning it
+     * would wait for a beacon that never names the network. */
+    const bool open = n != NULL ? scan_auth_is_open((scan_auth_t)n->auth)
+                                : cred->password[0] == '\0';
+    char payload[256];
+    codes_payload_wifi(payload, sizeof payload, s_c_ssid, open ? "" : cred->password,
+                       open ? "nopass" : "WPA", n == NULL);
+    os_codeview_show(payload, settings_d(D_SHARE_NET), s_c_ssid);
+}
+
+/* Both leave the screen: with the connection gone it has nothing left to show,
+ * and the list underneath is where the next network is chosen. */
+static void c_disc_cb(lv_event_t *e)
+{
+    (void)e;
+    svc_net_wifi_disconnect();
+    os_view_pop();
+}
+
+static void c_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    /* Disconnect first: forgetting the network you are on and staying on it is
+     * a state nobody asked for, and it would rejoin from a password that is no
+     * longer stored the moment the toggle moved. */
+    net_status_t w;
+    if (svc_net_wifi_status(&w) && strcmp(w.ssid, s_c_ssid) == 0) svc_net_wifi_disconnect();
+    if (net_creds_forget(s_c_ssid)) net_creds_save();
+    os_view_pop();
+}
+
+static void c_gone(lv_event_t *e)
+{
+    (void)e;
+    if (s_c_tick) { lv_timer_delete(s_c_tick); s_c_tick = NULL; }
+    s_c_state = s_c_sig = s_c_bars = s_c_spark = s_c_link = s_c_sec = s_c_ap = NULL;
+    s_c_addr_head = s_c_addr = s_c_ip = s_c_mask = s_c_gw = s_c_dns = NULL;
+    s_c_saved = s_c_share = s_c_disc = s_c_forget = NULL;
+}
+
+static void cur_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    /* settings_detail_root() hands back a card already made, so the first
+     * heading has to be moved above it rather than added before it. */
+    settings_group_head(root, settings_d(D_CONNECTION));
+    lv_obj_move_to_index(lv_obj_get_child(root, lv_obj_get_child_count(root) - 1), 0);
+
+    s_c_state = settings_value_row(c, settings_d(D_VDB_STATE), "…");
+
+    lv_obj_t *sr = settings_row(c, settings_d(D_SIGNAL));
+    lv_obj_t *sv = w_box(sr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(sv, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(sv, 10, LV_PART_MAIN);
+    lv_obj_set_flex_align(sv, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_c_sig = lv_label_create(sv);
+    lv_label_set_text(s_c_sig, "…");
+    lv_obj_set_style_text_color(s_c_sig, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    s_c_bars = lv_label_create(sv);
+    lv_label_set_text(s_c_bars, AETHER_SYM_WIFI_0);
+    lv_obj_set_style_text_font(s_c_bars, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_c_bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *spr = settings_row(c, settings_d(D_LAST60));
+    s_c_spark = lv_obj_create(spr);
+    lv_obj_set_size(s_c_spark, 170, 34);
+    lv_obj_set_style_bg_opa(s_c_spark, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_c_spark, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_c_spark, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_c_spark, false);
+    lv_obj_set_clickable(s_c_spark, false);
+    lv_obj_add_event_cb(s_c_spark, spark_draw, LV_EVENT_DRAW_MAIN, s_c_bssid);
+
+    s_c_link = settings_value_row(c, settings_d(D_LINK), "…");
+    s_c_sec  = settings_value_row(c, settings_d(D_SECURITY), "…");
+    s_c_ap   = settings_value_row(c, settings_d(D_BSSID), "…");
+
+    settings_group_head(root, settings_d(D_ADDRESS));
+    s_c_addr_head = lv_obj_get_child(root, lv_obj_get_child_count(root) - 1);
+    s_c_addr = settings_card(root);
+    s_c_ip   = settings_value_row(s_c_addr, settings_d(D_IPADDR),   "…");
+    s_c_mask = settings_value_row(s_c_addr, settings_d(D_NETMASK2), "…");
+    s_c_gw   = settings_value_row(s_c_addr, settings_d(D_ROUTER),   "…");
+    s_c_dns  = settings_value_row(s_c_addr, settings_d(D_DNS),      "…");
+
+    /* What is kept about it: rejoining, and handing it to a phone. */
+    s_c_saved = settings_card(root);
+    lv_obj_t *ar = settings_row(s_c_saved, settings_d(D_AUTOJOIN_SHORT));
+    lv_obj_t *sw = lv_switch_create(ar);
+    lv_obj_add_event_cb(sw, c_auto_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_mirror_add(sw, MIRROR_SWITCH, rd_c_auto);
+
+    s_c_share = settings_row(s_c_saved, settings_d(D_SHARE_QR_NET));
+    lv_obj_set_style_text_color(lv_obj_get_child(s_c_share, 0), lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_clickable(s_c_share, true);
+    lv_obj_add_event_cb(s_c_share, c_share_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *qr = lv_label_create(s_c_share);
+    lv_label_set_text(qr, AETHER_SYM_QR);
+    lv_obj_set_style_text_font(qr, &aether_icons_28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(qr, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+
+    s_c_disc   = w_button(root, settings_d(D_WJ_DISCONNECT), 0xe6edf3, 0x21262d, c_disc_cb);
+    s_c_forget = w_button(root, settings_d(D_WJ_FORGET),     0xff9d9d, 0, c_forget_cb);
+
+    c_tick(NULL);
+    s_c_tick = lv_timer_create(c_tick, 1000, NULL);
+    lv_obj_add_event_cb(root, c_gone, LV_EVENT_DELETE, NULL);
+    settings_mirror_start(c);
+}
+
+static void cur_open(const char *ssid)
+{
+    snprintf(s_c_ssid, sizeof s_c_ssid, "%s", ssid);
+    memset(s_c_bssid, 0, sizeof s_c_bssid);
+    net_creds_load();
+    const os_view_t v = {.on_create = cur_create};
+    os_view_push(&v);
+}
+
+/* ==========================================================================
+ * Joining a hidden network.
+ *
+ * A hidden network does not put its name in its beacons, so nothing the
+ * scanner hears can be tapped to join it: the name has to be typed. The
+ * co-processor asks for it by that name -- esp_wifi_connect() probes for the
+ * configured SSID -- so a hidden network joins exactly as a visible one does
+ * once the name is right, and is rejoined automatically the same way.
+ *
+ * The security is chosen rather than detected, because there is nothing to
+ * detect it from until the network answers. A row the scanner heard as
+ * "hidden" opens this form with what it heard already chosen.
+ *
+ * What happens after Join is the ordinary join screen, pushed on top: the same
+ * phases, the same failures, and Back returns here with the name still typed.
+ * ========================================================================== */
+
+static lv_obj_t *s_wh_ssid, *s_wh_seg, *s_wh_pass, *s_wh_ident, *s_wh_user, *s_wh_auto;
+static lv_obj_t *s_wh_pass_row, *s_wh_ident_row, *s_wh_user_row, *s_wh_err, *s_wh_ent_note;
+static scan_cred_t s_wh_cred = SCAN_CRED_PSK;
+static const char *s_wh_map[4];
+
+static void wh_show_fields(void)
+{
+    w_show(s_wh_pass_row, s_wh_cred != SCAN_CRED_NONE);
+    w_show(s_wh_ident_row, s_wh_cred == SCAN_CRED_ENTERPRISE);
+    w_show(s_wh_user_row, s_wh_cred == SCAN_CRED_ENTERPRISE);
+    w_show(s_wh_ent_note, s_wh_cred == SCAN_CRED_ENTERPRISE);
+}
+
+static void wh_seg_cb(lv_event_t *e)
+{
+    const uint32_t sel = lv_buttonmatrix_get_selected_button(lv_event_get_target(e));
+    s_wh_cred = sel == 0 ? SCAN_CRED_NONE : sel == 2 ? SCAN_CRED_ENTERPRISE : SCAN_CRED_PSK;
+    wh_show_fields();
+}
+
+static void wh_err(const char *text)
+{
+    if (s_wh_err == NULL) return;
+    if (text == NULL) { w_show(s_wh_err, false); return; }
+    lv_label_set_text(s_wh_err, text);
+    w_show(s_wh_err, true);
+}
+
+static void wh_edit_cb(lv_event_t *e) { (void)e; wh_err(NULL); }
+
+static void wh_reveal_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_wh_pass == NULL) return;
+    lv_textarea_set_password_mode(s_wh_pass, !lv_textarea_get_password_mode(s_wh_pass));
+}
+
+static void wh_join_cb(lv_event_t *e)
+{
+    (void)e;
+    const char *ssid = lv_textarea_get_text(s_wh_ssid);
+    /* Checked before anything is stored or sent: an empty name would be saved
+     * as a network, and a name over 32 bytes is cut short by the radio into a
+     * different name that will never answer. The limit is BYTES, so an "ñ"
+     * costs two and the textarea's own character limit cannot enforce it. */
+    if (ssid[0] == '\0') { wh_err(settings_d(D_WH_E_NAME)); return; }
+    if (strlen(ssid) > NET_SSID_MAX - 1) { wh_err(settings_d(D_WH_E_LONG)); return; }
+    wh_err(NULL);
+
+    const bool ent = s_wh_cred == SCAN_CRED_ENTERPRISE;
+    const char *pass  = s_wh_cred == SCAN_CRED_NONE ? "" : lv_textarea_get_text(s_wh_pass);
+    const char *ident = ent ? lv_textarea_get_text(s_wh_ident) : "";
+    const char *user  = ent ? lv_textarea_get_text(s_wh_user)  : "";
+
+    snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid);
+    snprintf(s_wj_typed, sizeof s_wj_typed, "%s", pass);
+    snprintf(s_wj_ident_txt, sizeof s_wj_ident_txt, "%s", ident);
+    snprintf(s_wj_user_txt, sizeof s_wj_user_txt, "%s", user);
+    s_wj_cred   = s_wh_cred;
+    s_wj_open   = s_wh_cred == SCAN_CRED_NONE;
+    s_wj_hidden = true;
+
+    os_input_hide();
+    /* Remembered on the attempt, as wj_join_cb() does and for the same reason:
+     * a right password and an out-of-range network look the same from here. */
+    net_creds_put(ssid, pass, ident, user, (uint32_t)time(NULL));
+    net_creds_set_auto(ssid, lv_obj_has_state(s_wh_auto, LV_STATE_CHECKED));
+    net_creds_save();
+    svc_net_wifi_join(ssid, pass);
+
+    const os_view_t v = {.on_create = wj_create, .on_destroy = wj_destroy};
+    os_view_push(&v);
+}
+
+static lv_obj_t *wh_field(lv_obj_t *card, int label, int max_len, lv_obj_t **row_out)
+{
+    lv_obj_t *r = settings_row(card, settings_d(label));
+    /* One label column for every field, so the boxes start at the same x
+     * instead of wherever each language's word ends. */
+    lv_obj_set_width(lv_obj_get_child(r, 0), 170);
+    lv_label_set_long_mode(lv_obj_get_child(r, 0), LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_t *ta = lv_textarea_create(r);
+    lv_obj_set_flex_grow(ta, 1);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_max_length(ta, (uint32_t)max_len);
+    /* Literal text: an SSID, a password, an identity. os_input_bind() leaves
+     * capitalisation off, which is what all three need. */
+    os_input_bind(ta);
+    if (row_out) *row_out = r;
+    return ta;
+}
+
+static void wh_gone(lv_event_t *e)
+{
+    (void)e;
+    s_wh_ssid = s_wh_seg = s_wh_pass = s_wh_ident = s_wh_user = s_wh_auto = NULL;
+    s_wh_pass_row = s_wh_ident_row = s_wh_user_row = s_wh_err = s_wh_ent_note = NULL;
+}
+
+static void wh_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+
+    s_wh_ssid = wh_field(c, D_WH_NAME, NET_SSID_MAX - 1, NULL);
+    lv_textarea_set_placeholder_text(s_wh_ssid, settings_d(D_WH_NAME_HINT));
+    lv_obj_add_event_cb(s_wh_ssid, wh_edit_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    /* Three choices, all visible, because the difference between them is what
+     * the rest of the form looks like -- a dropdown would hide that until it
+     * was opened. Stacked under its label so "Unternehmen" fits. */
+    lv_obj_t *sr = settings_stacked(c, settings_d(D_SECURITY));
+    s_wh_map[0] = settings_d(D_SEC_NONE);
+    s_wh_map[1] = settings_d(D_SEC_PSK);
+    s_wh_map[2] = settings_d(D_SEC_ENT);
+    s_wh_map[3] = "";
+    s_wh_seg = lv_buttonmatrix_create(sr);
+    lv_buttonmatrix_set_map(s_wh_seg, s_wh_map);
+    lv_buttonmatrix_set_button_ctrl_all(s_wh_seg, LV_BUTTONMATRIX_CTRL_CHECKABLE);
+    lv_buttonmatrix_set_one_checked(s_wh_seg, true);
+    const uint32_t sel = s_wh_cred == SCAN_CRED_NONE ? 0
+                       : s_wh_cred == SCAN_CRED_ENTERPRISE ? 2 : 1;
+    lv_buttonmatrix_set_button_ctrl(s_wh_seg, sel, LV_BUTTONMATRIX_CTRL_CHECKED);
+    lv_obj_set_size(s_wh_seg, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_wh_seg, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_wh_seg, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_wh_seg, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_gap(s_wh_seg, 6, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_wh_seg, &aether_font_20, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(0x161b22), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(0x8b949e), LV_PART_ITEMS);
+    lv_obj_set_style_shadow_width(s_wh_seg, 0, LV_PART_ITEMS);
+    lv_obj_set_style_border_width(s_wh_seg, 0, LV_PART_ITEMS);
+    lv_obj_set_style_radius(s_wh_seg, 8, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(0x1f6feb), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s_wh_seg, wh_seg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    s_wh_ident = wh_field(c, D_WJ_IDENT, NET_IDENT_MAX - 1, &s_wh_ident_row);
+    s_wh_user  = wh_field(c, D_WJ_USER,  NET_IDENT_MAX - 1, &s_wh_user_row);
+    s_wh_pass  = wh_field(c, D_WJ_PASS,  NET_PASS_MAX - 1,  &s_wh_pass_row);
+    lv_textarea_set_password_mode(s_wh_pass, true);
+    lv_obj_t *sh = lv_button_create(s_wh_pass_row);
+    lv_obj_set_height(sh, OS_ROW_MIN - 20);
+    lv_obj_set_style_bg_opa(sh, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(sh, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(sh, wh_reveal_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *shl = lv_label_create(sh);
+    lv_label_set_text(shl, settings_d(D_WJ_SHOW));
+    lv_obj_set_style_text_color(shl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_center(shl);
+
+    lv_obj_t *ar = settings_row(c, settings_d(D_WJ_AUTO));
+    s_wh_auto = lv_switch_create(ar);
+
+    /* Said where the mistake would be made: under the button, before it is. */
+    s_wh_err = lv_label_create(root);
+    lv_label_set_long_mode(s_wh_err, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(s_wh_err, LV_PCT(100));
+    lv_obj_set_style_text_font(s_wh_err, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_wh_err, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_wh_err, 4, LV_PART_MAIN);
+    w_show(s_wh_err, false);
+
+    w_button(root, settings_d(D_WJ_JOIN), 0xffffff, 0x238636, wh_join_cb);
+    settings_hint(root, settings_d(D_WH_NOTE));
+    settings_hint(root, settings_d(D_WJ_AUTO_NOTE));
+    settings_hint(root, settings_d(D_WJ_ENT_NOTE));
+    s_wh_ent_note = lv_obj_get_child(root, lv_obj_get_child_count(root) - 1);
+
+    wh_show_fields();
+    lv_obj_add_event_cb(root, wh_gone, LV_EVENT_DELETE, NULL);
+}
+
+static void wh_open(scan_cred_t cred)
+{
+    s_wh_cred = cred;
+    const os_view_t v = {.on_create = wh_create};
+    os_view_push(&v);
+}
+
+static void wh_row_cb(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_tick();
+    wh_open(SCAN_CRED_PSK);
+}
+
+/* ==========================================================================
+ * The list.
+ * ========================================================================== */
+
+/* Saved networks that are not in the air right now. Copied by value: the
+ * credentials table is re-read from NVS by other screens, and a pointer into it
+ * could name a different network by the time the row is tapped. */
+static char s_away[NET_CREDS_MAX][NET_SSID_MAX];
+
+static void away_clicked(lv_event_t *e)
+{
+    const char *ssid = lv_event_get_user_data(e);
+    const net_cred_t *c = net_creds_find(ssid);
+    if (c == NULL) return;
+    os_haptic_tick();
+    /* What was saved says what the form needs: an identity means enterprise,
+     * a password means a key, neither means an open network. */
+    app_settings_open_wifi_join(ssid, c->identity[0] ? 2 : c->password[0] ? 1 : 0);
+}
+
+static void hero_clicked(lv_event_t *e)
+{
+    (void)e;
+    net_status_t st;
+    if (!svc_net_wifi_status(&st) || !st.connected) return;
+    os_haptic_tick();
+    cur_open(st.ssid);
+}
+
+/* The card at the top: where the radio is, in one look. */
+static void hero_build(lv_obj_t *root)
+{
+    s_h_card = settings_card(root);
+    lv_obj_set_clickable(s_h_card, true);
+    lv_obj_add_event_cb(s_h_card, hero_clicked, LV_EVENT_CLICKED, NULL);
+
+    /* §2's comfortable target: it is the one control on this screen people
+     * reach for while walking towards the router. A height, not a minimum --
+     * see os_metrics.h. */
+    lv_obj_t *r = w_box(s_h_card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(r, LV_PCT(100), OS_TOUCH_COMFY + 8);
+    lv_obj_set_style_pad_column(r, 18, LV_PART_MAIN);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    s_h_disc = w_box(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(s_h_disc, 56, 56);
+    lv_obj_set_style_radius(s_h_disc, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_h_disc, LV_OPA_COVER, LV_PART_MAIN);
+    /* A flex parent places its children itself, so the glyph is centred by
+     * the flex alignment -- lv_obj_center() would do nothing here. */
+    lv_obj_set_flex_align(s_h_disc, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    s_h_icon = lv_label_create(s_h_disc);
+    lv_obj_set_style_text_font(s_h_icon, &aether_icons_28, LV_PART_MAIN);
+    lv_label_set_text(s_h_icon, AETHER_SYM_WIFI_0);
+
+    lv_obj_t *col = w_box(r, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_height(col, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
+    s_h_title = w_label(col, &aether_font_32, 0xe6edf3);   /* §7: title */
+    s_h_state = w_label(col, &aether_font_20, 0x3fb950);
+    s_h_sub   = w_label(col, &aether_font_20, 0x7d8590);
+
+    s_h_chev = lv_label_create(r);
+    lv_label_set_text(s_h_chev, LV_SYMBOL_RIGHT);
+    lv_obj_set_style_text_color(s_h_chev, lv_color_hex(0x484f58), LV_PART_MAIN);
+}
+
+static void hero_tick(void)
+{
+    net_status_t wifi, eth;
+    memset(&wifi, 0, sizeof wifi);
+    const bool up = svc_net_wifi_status(&wifi) && wifi.connected;
+    const bool eth_up = svc_net_eth_status(&eth) && eth.connected;
+    net_join_t j;
+    svc_net_wifi_join_state(&j);
+
+    char buf[96];
+    uint32_t card = 0x161b22, disc = 0x21262d, icon = 0x7d8590;
+    const char *glyph = AETHER_SYM_WIFI_0;
+
+    if (up) {
+        /* CONNECTED, AND WHETHER IT IS CARRYING ANYTHING. Associated and idle
+         * because a cable is in is the state that confuses people, so it says
+         * so in amber and names the reason. */
+        card = 0x10241a; disc = 0x1a3d29; icon = 0x3fb950;
+        glyph = wifi_bars((float)wifi.rssi);
+        w_set(s_h_title, wifi.ssid);
+        snprintf(buf, sizeof buf, "%s · %s", settings_d(D_WJ_DONE),
+                 settings_d(eth_up ? D_STANDBY : D_IN_USE));
+        w_set(s_h_state, buf);
+        w_colour(s_h_state, eth_up ? 0xd29922 : 0x3fb950, LV_PART_MAIN, false);
+        if (eth_up)
+            snprintf(buf, sizeof buf, "%s", settings_d(D_ETH_FIRST));
+        else if (wifi.channel)
+            snprintf(buf, sizeof buf, "%s · %d dBm · %s %u", wifi.ip[0] ? wifi.ip : "—",
+                     (int)wifi.rssi, settings_d(D_CHANNEL), (unsigned)wifi.channel);
+        else
+            snprintf(buf, sizeof buf, "%s · %d dBm", wifi.ip[0] ? wifi.ip : "—", (int)wifi.rssi);
+        w_set(s_h_sub, buf);
+    } else if (join_busy(&j)) {
+        /* Somebody is joining, or the toggle is rejoining on its own -- the
+         * phase, not just a spinner, as on the join screen. */
+        icon = 0x58a6ff;
+        w_set(s_h_title, j.ssid);
+        w_set(s_h_state, wj_phase_text(j.state));
+        w_colour(s_h_state, 0x58a6ff, LV_PART_MAIN, false);
+        w_set(s_h_sub, "");
+    } else if (!os_radio_on(OS_RADIO_WIFI)) {
+        w_set(s_h_title, settings_d(D_WIFI_OFF));
+        w_set(s_h_state, "");
+        w_set(s_h_sub, settings_d(D_WIFI_OFF_SUB));
+    } else {
+        w_set(s_h_title, settings_d(D_NO_CONN));
+        w_set(s_h_state, "");
+        w_set(s_h_sub, settings_d(D_PICK_NET));
+    }
+    w_show(s_h_state, lv_label_get_text(s_h_state)[0] != '\0');
+    w_show(s_h_sub, lv_label_get_text(s_h_sub)[0] != '\0');
+    w_show(s_h_chev, up);
+
+    w_colour(s_h_card, card, LV_PART_MAIN, true);
+    w_colour(s_h_disc, disc, LV_PART_MAIN, true);
+    w_colour(s_h_icon, icon, LV_PART_MAIN, false);
+    w_set(s_h_icon, glyph);
 }
 
 static void w_tick(lv_timer_t *t)
@@ -953,86 +1632,14 @@ static void w_tick(lv_timer_t *t)
         last_scan = now;
         svc_net_wifi_scan();
     }
-
-    net_status_t wifi, eth;
-    memset(&wifi, 0, sizeof wifi);
-    const bool have = svc_net_wifi_status(&wifi);
-    const bool eth_up = svc_net_eth_status(&eth) && eth.connected;
-
-    /* HIDDEN, NOT DESTROYED. Six rows of "—" is a card that looks broken, and
-     * building them only when there is a connection would mean rebuilding the
-     * card every time somebody walks out of range -- which is the thing this
-     * screen exists not to do. lv_obj_set_hidden() keeps every pointer
-     * valid and every timer pointing at something real. */
-    w_show(lv_obj_get_parent(s_w_link),  have && wifi.connected);
-    w_show(lv_obj_get_parent(s_w_state), have && wifi.connected);
-    w_show(lv_obj_get_parent(s_w_ip),    have && wifi.connected);
-    w_show(lv_obj_get_parent(s_w_mask),  have && wifi.connected);
-    w_show(lv_obj_get_parent(s_w_gw),    have && wifi.connected);
-    w_show(lv_obj_get_parent(s_w_dns),   have && wifi.connected);
-
-    if (!have || !wifi.connected) {
-        s_w_ssid_txt[0] = '\0';
-        w_set(s_w_ssid, settings_d(D_NO_CONN));
-        w_show(s_w_auto_row, false);
-        w_show(s_w_forget, false);
-        w_show(s_w_disc, false);
-        return;
-    }
-
-    snprintf(s_w_ssid_txt, sizeof s_w_ssid_txt, "%s", wifi.ssid);
-    w_set(s_w_ssid, wifi.ssid);
-
-    /* The PHY mode and the signal, which is the pair that says whether this
-     * connection is any good. No bit rate: there is none to read -- see
-     * settings_phy_name(). */
-    char buf[64];
-    const char *phy = settings_phy_name(wifi.phy);
-    if (phy[0] && wifi.channel)
-        snprintf(buf, sizeof buf, "%s · %s %u · %d dBm", phy,
-                 settings_d(D_CHANNEL), (unsigned)wifi.channel, (int)wifi.rssi);
-    else if (phy[0])
-        snprintf(buf, sizeof buf, "%s · %d dBm", phy, (int)wifi.rssi);
-    else
-        snprintf(buf, sizeof buf, "%d dBm", (int)wifi.rssi);
-    w_set(s_w_link, buf);
-
-    w_set(s_w_state, settings_d(eth_up ? D_STANDBY : D_IN_USE));
-    w_set(s_w_ip,   wifi.ip[0]      ? wifi.ip      : "—");
-    w_set(s_w_mask, wifi.netmask[0] ? wifi.netmask : "—");
-    w_set(s_w_gw,   wifi.gw[0]      ? wifi.gw      : "—");
-    w_set(s_w_dns,  wifi.dns[0]     ? wifi.dns     : "—");
-
-    const bool known = net_creds_find(s_w_ssid_txt) != NULL;
-    w_show(s_w_auto_row, known);
-    w_show(s_w_forget, known);
-    w_show(s_w_disc, true);
+    hero_tick();
 }
-
-static int rd_w_auto(void) { return net_creds_auto(s_w_ssid_txt); }
 
 static void w_gone(lv_event_t *e)
 {
     (void)e;
     if (s_w_tick) { lv_timer_delete(s_w_tick); s_w_tick = NULL; }
-    s_w_ssid = s_w_link = s_w_state = NULL;
-    s_w_ip = s_w_mask = s_w_gw = s_w_dns = NULL;
-    s_w_auto_row = s_w_forget = s_w_disc = NULL;
-}
-
-static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour,
-                          lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
+    s_h_card = s_h_disc = s_h_icon = s_h_title = s_h_state = s_h_sub = s_h_chev = NULL;
 }
 
 void settings_wifi_detail(lv_obj_t *root)
@@ -1041,24 +1648,12 @@ void settings_wifi_detail(lv_obj_t *root)
     radio_switch(c, D_WIFI, OS_RADIO_WIFI, settings_rd_wifi);
 
     net_creds_load();
+    hero_build(root);
 
-    settings_group_head(root, settings_d(D_CUR_NET));
-    lv_obj_t *cc = settings_card(root);
-    s_w_ssid  = settings_value_row(cc, settings_d(D_NET), "…");
-    s_w_link  = settings_value_row(cc, settings_d(D_LINK), "…");
-    s_w_state = settings_value_row(cc, settings_d(D_VDB_STATE), "…");
-    s_w_ip    = settings_value_row(cc, settings_d(D_IPADDR),   "…");
-    s_w_mask  = settings_value_row(cc, settings_d(D_NETMASK2), "…");
-    s_w_gw    = settings_value_row(cc, settings_d(D_ROUTER),   "…");
-    s_w_dns   = settings_value_row(cc, settings_d(D_DNS),      "…");
-
-    s_w_auto_row = settings_row(cc, settings_d(D_AUTOJOIN_SHORT));
-    lv_obj_t *sw = lv_switch_create(s_w_auto_row);
-    lv_obj_add_event_cb(sw, w_auto_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    settings_mirror_add(sw, MIRROR_SWITCH, rd_w_auto);
-
-    s_w_disc   = w_button(root, settings_d(D_WJ_DISCONNECT), 0xe6edf3, w_disc_cb);
-    s_w_forget = w_button(root, settings_d(D_WJ_FORGET),     0xff9d9d, w_forget_cb);
+    /* The network the card already shows is not listed again below it. */
+    net_status_t cur;
+    memset(&cur, 0, sizeof cur);
+    const bool joined = svc_net_wifi_status(&cur) && cur.connected;
 
     /* The networks around you, from the scanner, which has them whichever mode
      * the co-processor is in -- but not in the order it heard them. See
@@ -1067,16 +1662,56 @@ void settings_wifi_detail(lv_obj_t *root)
     int known = 0;
     const int shown = net_list(view, (int)(sizeof view / sizeof view[0]), &known);
 
-    if (known > 0) {
+    /* Saved and not heard: a hidden network is always one of these, because
+     * its beacons never carry the name it was saved under. */
+    int away = 0;
+    for (int i = net_creds_count() - 1; i >= 0 && away < NET_CREDS_MAX; i--) {
+        const net_cred_t *cr = net_creds_at(i);
+        if (cr == NULL || cr->ssid[0] == '\0') continue;
+        if (joined && strcmp(cr->ssid, cur.ssid) == 0) continue;
+        bool heard = false;
+        for (int k = 0; k < known && !heard; k++) heard = strcmp(view[k]->ssid, cr->ssid) == 0;
+        if (heard) continue;
+        snprintf(s_away[away++], NET_SSID_MAX, "%s", cr->ssid);
+    }
+
+    int known_rows = away;
+    for (int i = 0; i < known; i++)
+        if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) known_rows++;
+
+    if (known_rows > 0) {
         settings_group_head(root, settings_d(D_KNOWN_NETS));
         lv_obj_t *kc = settings_card(root);
-        for (int i = 0; i < known; i++) net_row(kc, view[i]);
+        for (int i = 0; i < known; i++)
+            if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) net_row(kc, view[i]);
+        char sub[64];
+        snprintf(sub, sizeof sub, "%s · %s", settings_d(D_SAVED_NET), settings_d(D_AWAY));
+        for (int i = 0; i < away; i++) {
+            lv_obj_t *r = net_row_base(kc, AETHER_SYM_WIFI_0, 0x484f58, s_away[i], 0xe6edf3, sub);
+            lv_obj_add_event_cb(r, away_clicked, LV_EVENT_CLICKED, s_away[i]);
+        }
     }
-    if (shown > known) {
-        settings_group_head(root, settings_d(D_OTHER_NETS));
-        lv_obj_t *lc = settings_card(root);
-        for (int i = known; i < shown; i++) net_row(lc, view[i]);
-    }
+
+    /* Always there, if only for its last row: a hidden network is joined from
+     * here whether or not anything else is in range. */
+    settings_group_head(root, settings_d(D_OTHER_NETS));
+    lv_obj_t *lc = settings_card(root);
+    for (int i = known; i < shown; i++)
+        if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) net_row(lc, view[i]);
+    lv_obj_t *hr = settings_row(lc, settings_d(D_JOIN_HIDDEN));
+    lv_obj_t *hl = lv_obj_get_child(hr, 0);
+    lv_obj_set_style_text_color(hl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_flex_grow(hl, 1);
+    lv_obj_t *plus = lv_label_create(hr);
+    lv_label_set_text(plus, AETHER_SYM_ADD);
+    lv_obj_set_style_text_font(plus, &aether_icons_28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(plus, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_move_to_index(plus, 0);
+    lv_obj_set_width(plus, 32);
+    lv_obj_set_style_pad_column(hr, 14, LV_PART_MAIN);
+    lv_obj_set_flex_align(hr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_clickable(hr, true);
+    lv_obj_add_event_cb(hr, wh_row_cb, LV_EVENT_CLICKED, NULL);
 
     radio_note(root, settings_d(D_WIFI_NOTE));
 

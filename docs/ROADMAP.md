@@ -219,7 +219,7 @@ decoder).
 | Unwanted-tracker watch (`svc_trackers`) | 🟢 | Background alert, notification and *Possible tracker* detail fire on V1 (Apple Find My advertisers followed the board outdoors with a fix). Time and distance count only from a settled fix (3D, HDOP ≤ 2, ≥ 6 satellites, 30 s unbroken; host-tested). **Owed:** those thresholds against the L76K on V1, and a tag separated from its owner |
 | GATT read over the link | ✅ | Device Information walk on explicit request; results streamed. Seven devices walked on V1, also while joined to Wi-Fi |
 | Wi-Fi survey (`app_wifi`) | ✅ | Beacon/Probe parsing on the co-processor; four views; works with Remote ID on |
-| Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; per-network automatic rejoin; `svc_net` merges Ethernet and Wi-Fi |
+| Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; hidden networks by typed SSID (simulator; **owed:** on hardware); per-network automatic rejoin; `svc_net` merges Ethernet and Wi-Fi |
 | Bluetooth beside a joined station | ✅ | On V1: 16/16 pings to the router (3–15 ms) while the BLE ear heard 23 devices |
 | Vendor tables | ✅ | Downloaded and built on the device into `/sdcard/vendors` (40,081 IEEE, 4,024 SIG entries); the repository ships none |
 | Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, SSDP, NetBIOS names), services, ports, ping, route. On V1 every host gets a name over Ethernet and Wi-Fi within one 250 ms poll of its discovery; the device's name is the DHCP hostname on both. **Owed:** coverage and latency of the DNS-SD/NetBIOS/SSDP discovery on V1 ([NETWORK](apps/NETWORK.md)) |
@@ -642,5 +642,5 @@ a release; **owed** on hardware against GitHub, which has no release yet.
 - Cellular service through the AIR's nRF9151; its GNSS path on hardware.
 - Network discovery coverage and latency on V1 Ethernet and hosted Wi-Fi.
 - exFAT detection on a card that does not mount (MESHTASTIC §7).
-- Joining a hidden Wi-Fi network by typing its SSID (WIFI §3.4).
+- Joining a hidden Wi-Fi network on hardware, against an access point with its SSID hidden (WIFI §3.4).
 - Firmware update from the Internet on hardware, against a published GitHub release.

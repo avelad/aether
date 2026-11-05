@@ -61,7 +61,32 @@ would mean transmitting unasked.
 
 ---
 
-## 2. The information screen
+## 2. The Wi-Fi screen
+
+Settings › Network › Wi-Fi answers three questions in the order they are asked:
+
+| Part | What it shows |
+|---|---|
+| Wi-Fi switch | The station toggle (§3.1). |
+| The card | The joined network: name, *in use* or *standing by* (amber, with "Ethernet has priority" when a cable carries the traffic), and IP · dBm · channel. While a join runs, its phase; otherwise *Not connected* or *Wi-Fi off*. Tapping it opens the joined network's screen. |
+| Known networks | Saved networks in range, strongest first, then saved networks not heard now ("Saved · not in range"). A hidden network is always in the second group: its beacons never carry the name it was saved under. |
+| Other networks | Everything else, then **Join a hidden network…** (§3.4). |
+
+Each row is two lines: signal bars, the name, and the security and dBm under
+it — a hidden network adds its channel, which is the only other thing that tells
+two of them apart. Tapping a row joins; the (i) opens §2.1. The joined network is
+not listed again under the card. The list is built when the screen opens; the
+card is rewritten every second.
+
+The joined network's screen holds what the card leaves out: state, signal and
+its last 60 s, PHY and channel, security, BSSID, then IP, mask, router and DNS,
+then *Connect automatically*, *Share with a QR code*, *Disconnect* and *Forget
+this network*. Security, BSSID and the trace come from the scanner matched by
+name, so a hidden network shows the rest without them. The QR code needs the
+saved password and is not offered for an enterprise network, whose identity the
+format cannot carry.
+
+### 2.1 The information screen
 
 Everything it shows about a network comes from **having listened**. Fields that
 only exist once you are on the network — address, gateway, DNS — are **absent**
@@ -135,12 +160,30 @@ the useless "could not connect".
 | Captive portal | "This network wants a browser sign-in." | Nothing — **Aether has no browser**. Hotels and airports do not work, and the screen says so. |
 | Airplane mode on | The five-second airplane-mode message. | Turn it off, or switch just Wi-Fi back on. |
 | Co-processor not responding | "The radio co-processor is not responding." | The link returns to sniffer mode so Remote ID can revive; a half-finished mode switch would leave the device with no radio at all. |
-| Hidden network | Listed as "Hidden network", without its name. | Joining one needs its SSID typed by hand (§3.4). |
+| Hidden network not found | "Can't find "<name>". Check the name, capitals included, or move closer." | A mistyped name and a network out of range fail the same way, so both are named. Back returns to the form with the name still typed. |
 
-### 3.4 Open questions
+### 3.4 Hidden networks
+
+A hidden network leaves its name out of its beacons, so nothing the scanner hears
+can be tapped to join it. **Join a hidden network…** opens a form: the name, the
+security (None, WPA2/3, Enterprise — the same three shapes as the table in §3),
+the fields that shape needs, and *Connect automatically*. A "Hidden network" row
+from the scanner opens the same form with the security it was heard using
+already chosen.
+
+The co-processor needs nothing extra: `sta_connect()` configures the SSID and
+`esp_wifi_connect()` probes for it by name, so a hidden network associates as a
+visible one does, and `svc_net_wifi_autojoin()` rejoins it the same way, since
+the walk uses the saved name and never the scan table.
+
+The name is checked before anything is stored or sent: empty is refused, and so
+is anything over 32 **bytes** (an "ñ" costs two, which the text field's
+character limit cannot see). It is typed with capitalisation off — an SSID is
+literal text. After *Join* the ordinary join screen takes over (§3.2, §3.3).
+
+### 3.5 Open questions
 
 - **What happens if Remote ID does not revive** on the way back from station mode.
-- **Hidden networks**: a form for typing the SSID and security by hand.
 
 ---
 

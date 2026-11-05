@@ -47,6 +47,7 @@ static lv_obj_t *settings_test_mesh_switch(lv_obj_t *root)
 }
 
 #include "settings_reset_tests.inc"
+#include "settings_wifi_tests.inc"
 
 static int run_settings_test(void)
 {
@@ -156,6 +157,7 @@ static int run_settings_test(void)
             settle(80);
         }
     }
+    run_settings_wifi_test();
     run_settings_reset_test();
     svc_gnss_set_enabled(gnss_was);
     os_i18n_set_lang(lang_was);
