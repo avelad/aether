@@ -152,6 +152,7 @@
   "T_TRANSIT_TAT": "TAT",
   "T_TRANSIT_TO": "Valid until",
   "T_TRANSIT_TOP_UP": "Top-up",
+  "T_TRANSIT_TRANSACTION": "Transaction",
   "T_TRANSIT_TRANSFER": "Transfer window ends",
   "T_TRANSIT_USED": "Trips taken",
   "T_TRANSIT_WEEK": "Trips this week",

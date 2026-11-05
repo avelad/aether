@@ -373,6 +373,8 @@ static bool capture(const rfalNfcDevice *dev)
     } else if(flipper_felica_lite_s(&t)) {
         if(flipper_felica_capture(&t,dump,nullptr,nullptr,felica_exchange,nullptr,&s_stop,nullptr))
             dlen=NFC_F_DUMP_BYTES;
+    } else if(t.kind==BOARD_NFC_F) {
+        dlen=flipper_felica_transit_capture(&t,dump,sizeof dump,felica_exchange,nullptr,&s_stop);
     } else if (t.type == BOARD_NFC_T_ISO15693) {
         if (v_geometry(dev->nfcid, &t.blocks, &t.block_size, &t)) {
             v_metadata(dev->nfcid,&t);

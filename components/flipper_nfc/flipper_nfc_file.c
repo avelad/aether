@@ -170,6 +170,10 @@ uint32_t flipper_nfc_tmobilitat_serial(const uint8_t *history,size_t size) {
     return serial==UINT32_MAX?0:serial;
 }
 
+bool flipper_nfc_tmoney_ats(const uint8_t *history,size_t size) {
+    return size>=2 && history[0]==0x04 && history[1]==0x09;
+}
+
 static void from_ats(board_nfc_tag_t *t, const Iso14443_4aData *iso) {
     from_iso(t,iso->iso14443_3a_data);
     const Iso14443_4aAtsData *a=&iso->ats_data;
@@ -235,6 +239,36 @@ static bool felica_records(FlipperFormat *ff, FelicaData *model)
     }
     model->blocks_total=total;
     return true;
+}
+
+/* Flipper saves numbered public blocks by system and service. The app uses
+ * the contiguous prefix from block zero and preserves it in the native format. */
+static size_t felica_transit_blocks(const FelicaData *data,board_nfc_tag_t *tag,uint8_t *dump)
+{
+    for(size_t i=0;i<simple_array_get_count(data->systems);i++) {
+        const FelicaSystem *system=simple_array_cget(data->systems,i);
+        uint16_t service=flipper_felica_transit_service(system->system_code);
+        if(!service)continue;
+        unsigned limit=system->system_code==NFC_F_JAPAN_SYSTEM?NFC_F_TRANSIT_BLOCKS:1;
+        const uint8_t *blocks[NFC_F_TRANSIT_BLOCKS]={0};
+        bool duplicate=false;
+        for(size_t j=0;j<simple_array_get_count(system->public_blocks);j++) {
+            const FelicaPublicBlock *block=simple_array_cget(system->public_blocks,j);
+            if(block->service_code!=service || block->block_idx>=limit)continue;
+            if(blocks[block->block_idx]){duplicate=true;break;}
+            blocks[block->block_idx]=block->block.data;
+        }
+        if(duplicate || !blocks[0])continue;
+        unsigned count=0;
+        while(count<limit && blocks[count]) {
+            memcpy(dump+count*NFC_F_BLOCK_BYTES,blocks[count],NFC_F_BLOCK_BYTES);
+            count++;
+        }
+        tag->felica_system=system->system_code;
+        tag->blocks=count;tag->block_size=NFC_F_BLOCK_BYTES;
+        return count*NFC_F_BLOCK_BYTES;
+    }
+    return 0;
 }
 
 static bool native_open(const uint8_t *text,size_t size,Native *n) {
@@ -310,6 +344,7 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
     Native source;if(!tag || !length || !native_open(text,size,&source))return false;
     FlipperFormat *ff=source.ff;const NfcDeviceBase *model=source.model;void *data=source.data;bool ok=false;
     board_nfc_tag_t t={0};size_t n=0;t.uid_len=source.uid_len;memcpy(t.uid,source.uid,t.uid_len);
+    uint8_t felica_dump[NFC_F_TRANSIT_BLOCKS*NFC_F_BLOCK_BYTES];
     do {
         const void *payload=NULL;
         if(model==&nfc_device_mf_classic) {
@@ -386,6 +421,9 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
                     !flipper_format_read_bool(ff,"Aether FeliCa key known",&t.felica_key_known,1)))break;
                 payload=m->data.dump;
                 n=NFC_F_DUMP_BYTES;
+            } else if(m->workflow_type==FelicaStandard) {
+                n=felica_transit_blocks(m,&t,felica_dump);
+                payload=felica_dump;
             }
         } else {
             if(model==&nfc_device_mf_desfire) {
@@ -515,7 +553,23 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
             FelicaData *m=data;
             memcpy(m->pmm.data,t->protocol_data,8);
             felica_get_workflow_type(m);
-            if(length) {
+            if(t->felica_system) {
+                uint16_t service=flipper_felica_transit_service(t->felica_system);
+                unsigned limit=t->felica_system==NFC_F_JAPAN_SYSTEM?NFC_F_TRANSIT_BLOCKS:1;
+                if(m->workflow_type!=FelicaStandard || !service || !t->blocks || t->blocks>limit ||
+                   length!=t->blocks*NFC_F_BLOCK_BYTES)break;
+                simple_array_init(m->systems,1);
+                FelicaSystem *system=simple_array_get(m->systems,0);
+                system->system_code=t->felica_system;
+                simple_array_init(system->services,1);
+                *(FelicaService *)simple_array_get(system->services,0)=(FelicaService){.code=service,.attr=service&0x3f};
+                simple_array_init(system->public_blocks,t->blocks);
+                for(unsigned i=0;i<t->blocks;i++) {
+                    FelicaPublicBlock *block=simple_array_get(system->public_blocks,i);
+                    block->service_code=service;block->block_idx=i;
+                    memcpy(block->block.data,payload+i*NFC_F_BLOCK_BYTES,NFC_F_BLOCK_BYTES);
+                }
+            } else if(length) {
                 if(!flipper_felica_lite_s(t) || length!=NFC_F_DUMP_BYTES)break;
                 memcpy(m->data.dump,payload,length);
                 m->blocks_total=NFC_F_BLOCKS;
@@ -630,6 +684,14 @@ bool flipper_nfc_file_content(const uint8_t *text,size_t size,unsigned page,
     if(!content || !pages)return false;
     Native n;if(!native_open(text,size,&n))return false;
     bool ok=native_content(&n,page,content,pages);native_close(&n);return ok;
+}
+bool flipper_nfc_file_tmoney_balance(const uint8_t *text,size_t size,uint32_t *balance) {
+    Native n;
+    if(!balance || !native_open(text,size,&n))return false;
+    bool ok=n.model==&nfc_device_iso14443_4a && flipper_format_rewind(n.ff) &&
+        flipper_format_read_uint32(n.ff,"Aether T-money balance",balance,1);
+    native_close(&n);
+    return ok;
 }
 bool flipper_nfc_file_content_each(const uint8_t *text,size_t size,
                                   flipper_nfc_content_cb callback,void *context){

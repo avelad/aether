@@ -44,4 +44,7 @@ with tempfile.TemporaryDirectory(prefix='aether-transit-') as folder:
                                    for name in names[:6]),
                     str(wrong_type), str(unread), str(partial), str(full),
                     *(str(fixtures / f'transit-{name}.nfc') for name in names[6:]),
-                    str(wrong_madrid), str(incomplete_madrid)], check=True)
+                    str(wrong_madrid), str(incomplete_madrid),
+                    *(str(fixtures / f'transit-{name}.nfc') for name in
+                      ('renfe','intertic','nol','tmoney','suica','octopus','navigo','opus','rav-kav'))],
+                   check=True)

@@ -385,6 +385,7 @@ typedef struct {
     uint8_t protocol_data[16]; /* NFC-B app/protocol bytes; NFC-F PMm */
     uint8_t ats[32], ats_len;
     uint8_t felica_blocks_read;
+    uint16_t felica_system;     /* System code of captured FeliCa Standard public blocks. */
     bool felica_key_known;
     uint8_t signature[32], tearing[3], ultralight_type;
     bool ultralight_identified;

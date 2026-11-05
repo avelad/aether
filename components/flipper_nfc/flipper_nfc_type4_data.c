@@ -300,12 +300,12 @@ static bool read_iso_file(const flipper_type4_io_t *io,uint8_t **bytes,size_t *s
     if(!ended || (file.known && at<file.size))*partial=true;
     *bytes=data;*size=at;return true;
 }
-static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
-    board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size){
-    uint8_t *bytes=NULL,*text=NULL,id[2];size_t length=0,text_size=0;bool partial=false;
-    bool iso=io->request && io->request->iso_aid_length;
-    bool ok=(iso?read_iso_file(io,&bytes,&length,id,&partial):read_ndef(io,&bytes,&length,id)) &&
-        flipper_nfc_file_pack(model,identity,&text,&text_size);
+static bool pack_iso_capture(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
+    board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size,const uint8_t *bytes,size_t length,
+    const uint8_t id[2],const uint8_t *aid,unsigned aid_length,bool partial){
+    uint8_t *text=NULL;size_t text_size=0;
+    bool iso=aid_length>0;
+    bool ok=flipper_nfc_file_pack(model,identity,&text,&text_size);
     if(ok){
         size_t extra=length*3+256;uint8_t *grown=realloc(text,text_size+extra);
         if(!grown)ok=false;
@@ -314,7 +314,7 @@ static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *m
             at+=(size_t)snprintf((char *)text+at,extra,"%s file ID: %02X %02X\n%s length: %u\n",iso?"ISO":"NDEF",id[0],id[1],iso?"ISO":"NDEF",(unsigned)length);
             if(iso){
                 at+=(size_t)snprintf((char *)text+at,extra-(at-text_size),"ISO application AID:");
-                for(unsigned i=0;i<io->request->iso_aid_length;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",io->request->iso_aid[i]);
+                for(unsigned i=0;i<aid_length;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",aid[i]);
                 text[at++]='\n';
             }
             if(length){
@@ -326,14 +326,66 @@ static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *m
             text_size=at;
         }
     }
-    free(bytes);
     if(ok)ok=!stopped(io) && text_size<=cap && flipper_nfc_file_decode(text,text_size,tag,document,cap,size);
     free(text);return ok;
 }
+
+static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
+    board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size,bool *found){
+    uint8_t *bytes=NULL,id[2];size_t length=0;bool partial=false;
+    bool iso=io->request && io->request->iso_aid_length;
+    bool read=iso?read_iso_file(io,&bytes,&length,id,&partial):read_ndef(io,&bytes,&length,id);
+    if(found)*found=read;
+    bool ok=read &&
+        pack_iso_capture(io,model,identity,tag,document,cap,size,bytes,length,id,
+            iso?io->request->iso_aid:NULL,iso?io->request->iso_aid_length:0,partial);
+    free(bytes);
+    return ok;
+}
+
+/* Public Calypso Environment record, after explicit selection by the RID
+ * (or the complete Navigo AID). Never open a secure session or modify a card. */
+static bool capture_calypso(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
+    board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size){
+    uint8_t select[]={0,0xa4,4,0,5,0xa0,0,0,4,4,1,0x25,9,1,1};
+    uint8_t data[256];size_t length=0;
+    uint16_t status=apdu_status(io,select,10,data,sizeof data,&length);
+    if(status!=0x9000){
+        if(status!=0x6a82 && status!=0x6a86)return false;
+        select[4]=10;
+        if(!apdu(io,select,sizeof select,data,sizeof data,&length))return false;
+    }
+    const uint8_t directory[]={0,0xa4,9,0,2,0x20,0,0},env[]={0,0xa4,9,0,2,0x20,1,0};
+    status=apdu_status(io,directory,sizeof directory,data,sizeof data,&length);
+    if(status!=0x9000 && status!=0x6a82)return false;
+    if(!apdu(io,env,sizeof env,data,sizeof data,&length))return false;
+    const uint8_t record[]={0,0xb2,1,4,29},id[]={0x20,1};
+    return apdu(io,record,sizeof record,data,sizeof data,&length) && length==29 &&
+        pack_iso_capture(io,model,identity,tag,document,cap,size,data,length,id,select+5,select[4],false);
+}
+
+/* Metroflip's T-money reader uses SELECT by name followed by GET BALANCE.
+ * The response is a value from an APDU, separate from the ISO file view. */
+static bool capture_tmoney(const flipper_type4_io_t *io,const Iso14443_4aData *iso,uint8_t **text,size_t *size) {
+    const uint8_t select[]={0,0xa4,4,0,7,0xd4,0x10,0,0,3,0,1};
+    const uint8_t get_balance[]={0x90,0x4c,0,0,4};
+    uint8_t reply[256];
+    size_t length;
+    if(!apdu(io,select,sizeof select,reply,sizeof reply,&length) ||
+       !apdu(io,get_balance,sizeof get_balance,reply,sizeof reply,&length) || length!=4)return false;
+    if(!flipper_nfc_file_pack(&nfc_device_iso14443_4a,iso,text,size))return false;
+    const unsigned extra=48;
+    uint8_t *grown=realloc(*text,*size+extra);
+    if(!grown){free(*text);*text=NULL;return false;}
+    *text=grown;
+    *size+=(size_t)snprintf((char *)grown+*size,extra,"Aether T-money balance: %lu\n",(unsigned long)be(reply,4));
+    return true;
+}
+
 bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_nfc_tag_t *tag,
                         uint8_t *document,size_t cap,size_t *size){
     if(!io || !io->exchange || !iso_data || !tag || !document || !size)return false;
-    if(io->request && io->request->iso_aid_length)return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size);
+    if(io->request && io->request->iso_aid_length)return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size,NULL);
     uint8_t version[28];size_t n=0;uint8_t *text=NULL;size_t text_size=0;bool ok=false,partial=false;
     int status=command(io,0x60,version,sizeof version,&n);
     if(!status && n==28 && version[0]==4 && version[1]==1){
@@ -357,13 +409,20 @@ bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_
         free(empty);
         mf_desfire_free(data);
     }else if(!stopped(io)){
-        if(pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size))return true;
         const Iso14443_4aData *iso=iso_data;
         const SimpleArray *history=iso->ats_data.t1_tk;
+        unsigned count=simple_array_get_count(history);
+        const uint8_t *bytes=count?simple_array_cget_data(history):NULL;
+        if(flipper_nfc_tmoney_ats(bytes,count))ok=capture_tmoney(io,iso,&text,&text_size);
+        bool found=false;
+        if(!ok) {
+            bool packed=pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size,&found);
+            if(found)return packed;
+        }
         /* Keep a confirmed T-mobilitat identity even without a public NDEF file. */
-        if(!stopped(io) && simple_array_get_count(history) &&
-           flipper_nfc_tmobilitat_serial(simple_array_cget_data(history),simple_array_get_count(history)))
+        if(!ok && !stopped(io) && flipper_nfc_tmobilitat_serial(bytes,count))
             ok=flipper_nfc_file_pack(&nfc_device_iso14443_4a,iso_data,&text,&text_size);
+        if(!ok && !stopped(io))return capture_calypso(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size);
     }
     if(ok && partial){
         const char marker[]="Aether incomplete: true\n";uint8_t *grown=realloc(text,text_size+sizeof marker);
@@ -377,6 +436,9 @@ bool flipper_type4_read_b(const flipper_type4_io_t *io,const board_nfc_tag_t *id
     if(!io || !io->exchange || !identity || identity->kind!=BOARD_NFC_B || identity->uid_len!=4)return false;
     Iso14443_4bData *model=iso14443_4b_alloc();Iso14443_3bData *base=model->iso14443_3b_data;
     memcpy(base->uid,identity->uid,4);memcpy(base->app_data,identity->protocol_data,4);memcpy(&base->protocol_info,identity->protocol_data+4,3);
-    bool ok=pack_iso_content(io,&nfc_device_iso14443_4b,model,tag,document,cap,size);
+    bool found=false;
+    bool ok=pack_iso_content(io,&nfc_device_iso14443_4b,model,tag,document,cap,size,&found);
+    if(!found && !stopped(io) && !(io->request && io->request->iso_aid_length))
+        ok=capture_calypso(io,&nfc_device_iso14443_4b,model,tag,document,cap,size);
     iso14443_4b_free(model);if(ok && io->progress)*io->progress=100;return ok;
 }

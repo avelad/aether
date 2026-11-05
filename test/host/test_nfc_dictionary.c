@@ -77,7 +77,7 @@ int main(void)
     assert(!memcmp(snapshot+4*6,renfe_key,6));
     assert(!memcmp(flipper_nfc_dictionary_profile_key(false,2),renfe_key,6));
     assert(!memcmp(flipper_nfc_dictionary_profile_key(true,2),renfe_key,6));
-    assert(!flipper_nfc_dictionary_profile_key(false,9));
+    assert(flipper_nfc_dictionary_profile_key(false,11) && !flipper_nfc_dictionary_profile_key(false,12));
     free(snapshot);
 
     uint8_t recovered[][6]={{1,2,3,4,5,6},{6,5,4,3,2,1}};

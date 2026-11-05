@@ -9,12 +9,107 @@ static uint8_t dump[NFC_DUMP_MAX];
 
 static void check_date(nfc_transit_date_t d,unsigned year,unsigned month,unsigned day)
 {
+    if(d.year!=year || d.month!=month || d.day!=day)
+        fprintf(stderr,"Expected %04u-%02u-%02u, got %04u-%02u-%02u\n",year,month,day,d.year,d.month,d.day);
     assert(d.year==year && d.month==month && d.day==day);
+}
+
+static board_nfc_tag_t classic_sample(unsigned blocks)
+{
+    memset(dump,0,blocks*16u);
+    return (board_nfc_tag_t){.kind=BOARD_NFC_A,.type=BOARD_NFC_T_CLASSIC,.blocks=blocks,.block_size=16,
+                             .uid_len=4,.uid={1,2,3,4}};
+}
+
+static void sample_block(board_nfc_tag_t *tag,unsigned block,const char *data,unsigned size)
+{
+    assert(block<64 && size<=16);
+    tag->valid_blocks[0]|=UINT64_C(1)<<block;
+    memcpy(dump+16*block,data,size);
+}
+
+static void sample_key(board_nfc_tag_t *tag,unsigned sector,const char *key)
+{
+    tag->key_a_mask|=UINT64_C(1)<<sector;
+    memcpy(dump+16*(sector*4+3),key,6);
+}
+
+static void more_classic(void)
+{
+    nfc_transit_t result;
+    board_nfc_tag_t tag=classic_sample(64);
+    sample_key(&tag,1,"\x5e\xc3\x9b\x02\x2f\x2b");
+    sample_block(&tag,5,"\x00\x16",2);
+    sample_block(&tag,6,"\x00\x15",2);
+    sample_block(&tag,9,"\x00\x00\x00\x00\x00\x00\x20",7); /* Stale purse. */
+    sample_block(&tag,12,"\x11\x00\x00\x00\x00\x00\x08\x05\x20",9);
+    sample_block(&tag,13,"\x00\x02\x01\x48\x00\x09\xa4",7);
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_CHARLIE && result.count==4 && !strcmp(result.card_number,"5-16909060"));
+    assert(result.rows[0].number==1234 && result.rows[1].number==20);
+    check_date(result.rows[2].date,2004,1,1);
+    check_date(result.rows[3].date,2004,12,31);
+    tag.valid_blocks[0]&=~(UINT64_C(1)<<6);
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_CHARLIE && !result.count);
+
+    tag=classic_sample(64);
+    sample_block(&tag,1,"\x00\x16\x18\x1a\x1b\x1c\x1d\x1e\x1f\x5a\x5b\x20\x21\x22\x23",15);
+    sample_block(&tag,4,"\x00\x00\x90\x01",4);
+    sample_block(&tag,5,"\x00\x00\x34\x80",4);
+    dump[5*16+13]=1;
+    sample_block(&tag,6,"\x00\x00\x00\x00\x7a\xb7\x24\x01",8);
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_GO_CARD && result.count==2 && result.rows[0].number==-52);
+    check_date(result.rows[1].date,2027,11,26);
+    assert(result.rows[1].date.hour==9 && result.rows[1].date.minute==45);
+    dump[16+2]^=1;
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    tag=classic_sample(64);
+    sample_key(&tag,1,"\x9c\x61\x65\x85\xe2\x6d");
+    sample_block(&tag,5,"\xf4\x01",2);
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_METROMONEY && result.count==1 && result.rows[0].number==400);
+    assert(!strcmp(result.card_number,"67305985"));
+
+    tag=classic_sample(64);
+    sample_key(&tag,0,"\x20\x31\xd1\xe5\x7a\x3b");
+    sample_block(&tag,1,"\x00\x00\x00\x00\x00\x00\x00\x12\x34\x56\x78",11);
+    sample_block(&tag,14,"\x00\x00\x00\x00\x00\x00\x00\xd2\x04",9);
+    sample_block(&tag,40,"\x01\x00\x00\x80\x51\x01\x00\x00\x00\x00\x00\x00\x00\x7d\x00",15);
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_SMARTRIDER && result.count==2 && result.rows[0].number==1234);
+    assert(!strcmp(result.card_number,"SR012345678") && result.rows[1].number==-125);
+    check_date(result.rows[1].date,2000,1,2);
+
+    tag=classic_sample(256);
+    sample_key(&tag,4,"\xe5\x6a\xc1\x27\xdd\x45");
+    sample_key(&tag,8,"\xa7\x3f\x5d\xc1\xd3\x33");
+    sample_block(&tag,16,"\x38\x18\x00\x00",4);
+    nfc_transit_parse(&tag,dump,4096,&result);
+    assert(result.profile==TRANSIT_TWO_CITIES && result.count==1 && result.rows[0].number==6200);
+    assert(result.rows[0].section==TRANSIT_PODOROZHNIK_WALLET);
+
+    tag=classic_sample(64);
+    sample_block(&tag,32,"\x12\x34\x56\x78\xed\xcb\xa9\x87",8);
+    sample_block(&tag,33,"\x00\x36\x64\x00\x00\x00\x00\x00\x00\x12\x34\x56",12);
+    sample_block(&tag,34,"\x35\x7e\x00\x00\x00\x00\x35\x41\x00\x14\x25",11);
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_UMARSH && result.count==4 && result.rows[0].number==2037);
+    assert(!strcmp(result.card_number,"1193046"));
+    check_date(result.rows[1].date,2027,3,4);
+    check_date(result.rows[2].date,2026,11,30);
+    check_date(result.rows[3].date,2026,10,1);
+    tag.valid_blocks[0]&=~(UINT64_C(1)<<34);
+    nfc_transit_parse(&tag,dump,1024,&result);
+    assert(result.profile==TRANSIT_NONE);
 }
 
 int main(int argc,char **argv)
 {
-    assert(argc==22);
+    assert(argc==31);
     board_nfc_tag_t tag;
     size_t size;
     nfc_transit_t result;
@@ -215,11 +310,55 @@ int main(int argc,char **argv)
     assert(tag.files==12 && !tag.files_read && tag.protected_content);
     nfc_transit_parse(&tag,dump,size,&result);
     assert(result.profile==TRANSIT_CRTM && !result.count);
-    for(int i=20;i<argc;i++) {
+    for(int i=20;i<=21;i++) {
         assert(nfc_file_load(argv[i],&tag,dump,sizeof dump,&size));
         nfc_transit_parse(&tag,dump,size,&result);
         assert(result.profile==TRANSIT_NONE);
     }
-    puts("Transit: fourteen profiles with native vectors passed");
+    assert(nfc_file_load(argv[22],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_RENFE && result.count==3 && result.rows[0].number==8);
+    check_date(result.rows[1].date,2026,2,1);
+    check_date(result.rows[2].date,2026,4,30);
+    tag.key_a_mask=0;
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    assert(nfc_file_load(argv[23],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_INTERTIC && result.count==3 && result.rows[0].number==0);
+    check_date(result.rows[1].date,2028,6,8);
+    check_date(result.rows[2].date,2025,9,2);
+    assert(result.rows[2].date.hour==17 && result.rows[2].date.minute==11);
+    nfc_transit_parse(&tag,dump,size-4,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    assert(nfc_file_load(argv[24],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_NOL && !strcmp(result.card_number,"1234567890"));
+    assert(nfc_file_load(argv[25],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_TMONEY && result.count==1 && result.rows[0].number==4400);
+    nfc_transit_parse(&tag,NULL,0,&result);
+    assert(result.profile==TRANSIT_NONE);
+
+    assert(nfc_file_load(argv[26],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_JAPAN_IC && result.count==3 && result.rows[0].number==27);
+    check_date(result.rows[1].date,2024,10,19);
+    check_date(result.rows[2].date,2024,10,7);
+    assert(nfc_file_load(argv[27],&tag,dump,sizeof dump,&size));
+    nfc_transit_parse(&tag,dump,size,&result);
+    assert(result.profile==TRANSIT_OCTOPUS && result.count==1 && result.rows[0].number==5060);
+
+    const nfc_transit_profile_t calypso[]={TRANSIT_NAVIGO,TRANSIT_OPUS,TRANSIT_RAV_KAV};
+    for(int i=28;i<31;i++) {
+        assert(nfc_file_load(argv[i],&tag,dump,sizeof dump,&size));
+        nfc_transit_parse(&tag,dump,size,&result);
+        assert(result.profile==calypso[i-28] && result.count==(i==30?2:1));
+        check_date(result.rows[result.count-1].date,2027,2,13);
+    }
+    more_classic();
+    puts("Transit: 29 profiles with independent vectors passed");
     return 0;
 }

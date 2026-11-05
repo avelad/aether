@@ -1,6 +1,7 @@
 #include "nfc_transit.h"
 #include "cal_dates.h"
 #include "flipper_nfc_file.h"
+#include "flipper_nfc_felica.h"
 #include "nfc_memory.h"
 
 #include <inttypes.h>
@@ -14,6 +15,9 @@ const char *nfc_transit_name(nfc_transit_profile_t profile)
     static const char *const names[]={
         NULL,"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik","myki","TRT Tianjin Metro","Moscow Social Card",
         "Tarjeta Bus Zaragoza","Tarjeta Lazo","SUMA / Móbilis (Renfe)","T-mobilitat","CRTM Madrid",
+        "Renfe","CharlieCard","go card","Metromoney","SmartRider",
+        "Troika + Podorozhnik","Umarsh","nol","Intertic","T-money",
+        "Suica / Japan IC","Octopus","Navigo","OPUS","Rav-Kav",
     };
     return (unsigned)profile<sizeof names/sizeof names[0]?names[profile]:NULL;
 }
@@ -99,9 +103,9 @@ static nfc_transit_date_t bip_date(const uint8_t *block)
     };
 }
 
-static uint32_t date_order(nfc_transit_date_t d)
+static uint64_t date_order(nfc_transit_date_t d)
 {
-    return (((d.year-2000)*12u+d.month)*31u+d.day)*86400u+
+    return (((uint64_t)d.year*12u+d.month)*31u+d.day)*86400u+
            d.hour*3600u+d.minute*60u+d.second;
 }
 
@@ -436,13 +440,248 @@ static bool parse_renfe_valencia(nfc_transit_t *out,const board_nfc_tag_t *tag,c
     return true;
 }
 
-static bool parse_tmobilitat(nfc_transit_t *out,const board_nfc_tag_t *tag)
+/* Metroflip's Renfe Regular layout. Product guesses based on price alone
+ * are insufficient. Match an observed sector key and the packed date header. */
+static nfc_transit_date_t renfe_date(const uint8_t *data,unsigned start)
 {
-    if(tag->ats_len<2 || tag->ats_len>sizeof tag->ats || tag->ats[0]!=tag->ats_len)return false;
+    unsigned value=bits(data,start,15,true);
+    return (nfc_transit_date_t){.year=2000+(value&63),.month=(value>>6)&15,.day=value>>10};
+}
+
+static bool parse_renfe(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t sector0[]={0x37,0xe0,0xdb,0x71,0x7d,0x08},sector1[]={0x42,0x1b,0xfa,0x44,0x56,0x57};
+    const uint8_t *dates=classic_block(tag,dump,8);
+    if(!dates || (dates[1]&0x3f)!=0x22 ||
+       (!has_key(tag,dump,0,false,sector0) && !has_key(tag,dump,1,false,sector1)))return false;
+    const uint8_t *ticket=classic_block(tag,dump,12);
+    if(ticket && ticket[0]==0xe8 && ticket[1]==0x03 && ticket[2]<=10)
+        add_number(out,TRANSIT_MAIN,TRANSIT_TRIPS_LEFT,ticket[2]);
+    nfc_transit_date_t from=renfe_date(dates,14),expiry=renfe_date(dates,29);
+    bool from_valid=date_valid(from);
+    if(from_valid)add(out,TRANSIT_MAIN,TRANSIT_VALID_FROM,0,from);
+    if(date_valid(expiry) && (!from_valid || date_order(expiry)>=date_order(from)))
+        add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,expiry);
+    if(!out->count)return false;
+    out->profile=TRANSIT_RENFE;
+    return true;
+}
+
+/* Metroflip's Boston card layout uses two alternating purse sectors.
+ * The lower counter identifies the active sector. */
+static bool parse_charlie(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t key[]={0x5e,0xc3,0x9b,0x02,0x2f,0x2b};
+    if(tag->blocks!=64 || (!has_key(tag,dump,1,false,key) && !has_key(tag,dump,3,false,key)))return false;
+    if(tag->uid_len==4)
+        snprintf(out->card_number,sizeof out->card_number,"5-%" PRIu32,bits(tag->uid,0,32,false));
+    const uint8_t *a=classic_block(tag,dump,5),*b=classic_block(tag,dump,6);
+    if(a && b) {
+        unsigned first=bits(a,0,16,false),second=bits(b,0,16,false);
+        unsigned active=first<=second?8:12,counter=first<=second?first:second;
+        const uint8_t *purse=classic_block(tag,dump,active+1);
+        const uint8_t *info=classic_block(tag,dump,active);
+        if(purse && counter) {
+            add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,(bits(purse+5,0,16,false)&0x7fff)/2);
+            add_number(out,TRANSIT_MAIN,TRANSIT_TRIPS_USED,counter-1);
+            unsigned expiry=bits(purse+1,3,21,false)*8;
+            unsigned issued=info?bits(info+6,0,24,false):0;
+            if(issued)add(out,TRANSIT_MAIN,TRANSIT_VALID_FROM,0,epoch_time(2003,issued/1440,issued%1440*60));
+            if(expiry && expiry>=issued)
+                add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,epoch_time(2003,expiry/1440,expiry%1440*60));
+        }
+    }
+    out->profile=TRANSIT_CHARLIE;
+    return true;
+}
+
+static nfc_transit_date_t go_card_date(const uint8_t *p)
+{
+    unsigned minutes=bits(p,15,11,true);
+    return (nfc_transit_date_t){
+        .year=2000+bits(p,9,6,true),.month=bits(p,5,4,true),.day=bits(p,0,5,true),
+        .hour=minutes/60,.minute=minutes%60,.timed=true,
+    };
+}
+
+static bool parse_go_card(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    static const uint8_t layouts[][14]={
+        {0x16,0x18,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f,0x5a,0x5b,0x20,0x21,0x22,0x23},
+        {0x16,0x18,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f,0x20,0x21,0x22,0x23,0x01,0x01},
+    };
+    const uint8_t *layout=classic_block(tag,dump,1);
+    if(tag->blocks!=64 || !layout ||
+       (memcmp(layout+1,layouts[0],14) && memcmp(layout+1,layouts[1],14)))return false;
+    const uint8_t *a=classic_block(tag,dump,4),*b=classic_block(tag,dump,5);
+    if(a && b) {
+        const uint8_t *p=a[13]>b[13]?a:b;
+        unsigned raw=bits(p+2,0,16,true);
+        int32_t cents=raw&0x7fff;
+        add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,(raw&0x8000 || p[1]&0x80)?-cents:cents);
+    }
+    const uint8_t *config=classic_block(tag,dump,6);
+    if(config) {
+        nfc_transit_date_t expiry=go_card_date(config+4);
+        if(date_valid(expiry))add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,expiry);
+    }
+    unsigned begin=out->count;
+    for(unsigned block=8;block<=10;block++) {
+        const uint8_t *p=classic_block(tag,dump,block);
+        if(!p)continue;
+        nfc_transit_date_t date=go_card_date(p+2);
+        unsigned amount=bits(p+6,0,15,true);
+        if(amount && date_valid(date))add(out,TRANSIT_MAIN,TRANSIT_TOP_UP,amount,date);
+    }
+    sort_history(out,begin);
+    if(!out->count)return false;
+    out->profile=TRANSIT_GO_CARD;
+    return true;
+}
+
+static bool parse_metromoney(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t key[]={0x9c,0x61,0x65,0x85,0xe2,0x6d};
+    if(tag->blocks!=64 || tag->uid_len!=4 || !has_key(tag,dump,1,false,key))return false;
+    snprintf(out->card_number,sizeof out->card_number,"%" PRIu32,bits(tag->uid,0,32,true));
+    const uint8_t *wallet=classic_block(tag,dump,5);
+    if(wallet) {
+        uint32_t value=bits(wallet,0,32,true);
+        if(value<=INT32_MAX)add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,(int32_t)value-100);
+    }
+    out->profile=TRANSIT_METROMONEY;
+    return true;
+}
+
+static bool parse_smartrider(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t key[]={0x20,0x31,0xd1,0xe5,0x7a,0x3b};
+    if(tag->blocks!=64 || !has_key(tag,dump,0,false,key))return false;
+    const uint8_t *id=classic_block(tag,dump,1),*wallet=classic_block(tag,dump,14);
+    if(id && memcmp(id+6,(uint8_t[5]){0},5)) {
+        if(!id[6])snprintf(out->card_number,sizeof out->card_number,"SR0%02X%02X%02X%02X",id[7],id[8],id[9],id[10]);
+        else snprintf(out->card_number,sizeof out->card_number,"%02X%02X%02X%02X%02X",id[6],id[7],id[8],id[9],id[10]);
+    }
+    if(wallet)add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,bits(wallet+7,0,16,true));
+    unsigned begin=out->count;
+    for(unsigned block=40;block<=52;block++) {
+        if(block%4==3)continue;
+        const uint8_t *p=classic_block(tag,dump,block);
+        if(!p)continue;
+        uint32_t time=bits(p+3,0,32,true);
+        if(!time || time==UINT32_MAX || !bits(p,0,16,true))continue;
+        unsigned cents=bits(p+13,0,16,true);
+        if(cents==0xffff)continue;
+        add(out,TRANSIT_MAIN,cents?TRANSIT_FARE:TRANSIT_RIDE,-(int32_t)cents,epoch_time(2000,time/86400,time%86400));
+    }
+    sort_history(out,begin);
+    if(!out->count && !out->card_number[0])return false;
+    out->profile=TRANSIT_SMARTRIDER;
+    return true;
+}
+
+static bool parse_two_cities(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    const uint8_t plantain[]={0xe5,0x6a,0xc1,0x27,0xdd,0x45};
+    const uint8_t troika[]={0xa7,0x3f,0x5d,0xc1,0xd3,0x33};
+    if(tag->blocks!=256 || !has_key(tag,dump,4,false,plantain) || !has_key(tag,dump,8,false,troika))return false;
+    const uint8_t *wallet=classic_block(tag,dump,16),*ticket=classic_block(tag,dump,32);
+    if(wallet && bits(wallet,0,32,true)<=INT32_MAX)
+        add_number(out,TRANSIT_PODOROZHNIK_WALLET,TRANSIT_BALANCE,bits(wallet,0,32,true));
+    if(ticket && classic_block(tag,dump,33))troika_ticket(out,TRANSIT_TROIKA_WALLET,ticket);
+    if(!out->count)return false;
+    out->profile=TRANSIT_TWO_CITIES;
+    return true;
+}
+
+/* Flipper's Umarsh parser documents the complementary header and date fields. */
+static nfc_transit_date_t umarsh_date(const uint8_t *p)
+{
+    unsigned v=bits(p,0,16,false);
+    return (nfc_transit_date_t){.year=2000+(v>>9),.month=(v>>5)&15,.day=v&31};
+}
+
+static bool parse_umarsh(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump)
+{
+    if(tag->blocks!=64)return false;
+    const uint8_t *header=classic_block(tag,dump,32),*id=classic_block(tag,dump,33),*p=classic_block(tag,dump,34);
+    if(!header || !id || !p || (bits(header,0,32,false)^bits(header,32,32,false))!=UINT32_MAX)return false;
+    uint32_t serial=bits(id+8,0,32,false)&0x3fffffff;
+    nfc_transit_date_t expiry=umarsh_date(id+1),until=umarsh_date(p),refill=umarsh_date(p+6);
+    unsigned kopeks=p[10]&0x7f;
+    if(!serial || !date_valid(expiry) || kopeks>99)return false;
+    snprintf(out->card_number,sizeof out->card_number,"%" PRIu32,serial);
+    out->profile=TRANSIT_UMARSH;
+    add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,(bits(p+8,0,16,false)&0x7fff)*100+kopeks);
+    add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,expiry);
+    if(date_valid(until))add(out,TRANSIT_MAIN,TRANSIT_VALID_TO,0,until);
+    if(date_valid(refill))add(out,TRANSIT_MAIN,TRANSIT_LAST_TRANSACTION,0,refill);
+    return true;
+}
+
+/* Metroflip's French Intertic 512AT layout, validated against its STAR examples.
+ * Read only the selected event slot. Zero-filled usage slots hold no event. */
+static void parse_intertic(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump,size_t size)
+{
+    if(tag->block_size!=4 || tag->blocks!=16 || size!=64)return;
+    uint8_t p[64];
+    for(unsigned i=0;i<sizeof p;i++)p[i]=dump[i^3u];
+    if(bits(p,27,5,false)!=0x10 || bits(p+4,0,12,false)!=0x250)return;
+    uint8_t contract[9];
+    memcpy(contract,p+4,8);
+    contract[8]=p[0];
+    if(!bits(contract,30,8,false))return;
+    unsigned expiry=bits(contract,54,14,false);
+    if(!expiry)return;
+    out->profile=TRANSIT_INTERTIC;
+    add_number(out,TRANSIT_MAIN,TRANSIT_TRIPS_LEFT,bits(p+21,0,24,false));
+    add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,epoch_date(1997,expiry));
+    const uint8_t *event=p+(p[27]&1?40:12);
+    unsigned days=bits(event,0,10,false),minutes=bits(event,10,11,false);
+    if((days || minutes) && days<=expiry && minutes<1440)
+        add(out,TRANSIT_MAIN,TRANSIT_LAST_RIDE,0,epoch_time(1997,expiry-days,minutes*60));
+}
+
+/* Metrodroid's public FeliCa service layouts. Japan IC purse amounts are
+ * whole yen. Octopus encodes tenths of HKD with the current deposit offset. */
+static void parse_felica(nfc_transit_t *out,const board_nfc_tag_t *tag,const uint8_t *dump,size_t size)
+{
+    if(tag->block_size!=NFC_F_BLOCK_BYTES || tag->blocks>NFC_F_TRANSIT_BLOCKS ||
+       size!=tag->blocks*NFC_F_BLOCK_BYTES)return;
+    if(tag->felica_system==NFC_F_OCTOPUS_SYSTEM && tag->blocks==1) {
+        uint32_t amount=bits(dump,0,32,false);
+        if(amount>INT32_MAX/10)return;
+        out->profile=TRANSIT_OCTOPUS;
+        add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,((int32_t)amount-500)*10);
+    } else if(tag->felica_system==NFC_F_JAPAN_SYSTEM) {
+        for(unsigned i=0;i<tag->blocks;i++) {
+            const uint8_t *p=dump+i*NFC_F_BLOCK_BYTES;
+            unsigned packed=bits(p+4,0,16,false);
+            nfc_transit_date_t date={.year=2000+(packed>>9),.month=(packed>>5)&15,.day=packed&31};
+            if(!date_valid(date) || (!p[0] && !p[1]))continue;
+            if(!out->profile) {
+                out->profile=TRANSIT_JAPAN_IC;
+                add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,bits(p+10,0,16,true));
+            }
+            add(out,TRANSIT_MAIN,out->count==1?TRANSIT_LAST_TRANSACTION:TRANSIT_TRANSACTION,0,date);
+        }
+    }
+}
+
+static const uint8_t *ats_history(const board_nfc_tag_t *tag,size_t *size)
+{
+    *size=0;
+    if(tag->ats_len<2 || tag->ats_len>sizeof tag->ats || tag->ats[0]!=tag->ats_len)return NULL;
     const uint8_t t0=tag->ats[1];
     const unsigned start=2+!!(t0&0x10)+!!(t0&0x20)+!!(t0&0x40);
-    if(start>tag->ats_len)return false;
-    uint32_t serial=flipper_nfc_tmobilitat_serial(tag->ats+start,tag->ats_len-start);
+    if(start>=tag->ats_len)return NULL;
+    *size=tag->ats_len-start;
+    return tag->ats+start;
+}
+
+static bool parse_tmobilitat(nfc_transit_t *out,const uint8_t *history,size_t size)
+{
+    uint32_t serial=flipper_nfc_tmobilitat_serial(history,size);
     if(!serial)return false;
     const char letters[]="TRWAGMYFPDXBNJZSQVHLCKE";
     unsigned remainder=serial%23;
@@ -450,6 +689,32 @@ static bool parse_tmobilitat(nfc_transit_t *out,const board_nfc_tag_t *tag)
              serial,letters[(serial/23+remainder+1)%23],letters[remainder]);
     out->profile=TRANSIT_TMOBILITAT;
     return true;
+}
+
+/* Metroflip's EN 1545 Environment schemas. Only public card metadata is
+ * interpreted here. Contract and event records have their own layouts. */
+static bool parse_calypso_environment(const flipper_nfc_content_t *file,void *context)
+{
+    nfc_transit_t *out=context;
+    const uint8_t rid[]={0xa0,0,0,4,4};
+    if(!file->iso7816 || file->file!=0x2001 || file->length!=29 ||
+       file->iso_aid_length<sizeof rid || memcmp(file->iso_aid,rid,sizeof rid))return true;
+    const uint8_t *p=file->data;
+    unsigned flags=bits(p,6,7,false),network=bits(p,13,24,false);
+    if((flags&1) && (network==0x250901 || network==0x124001)) {
+        out->profile=network==0x250901?TRANSIT_NAVIGO:TRANSIT_OPUS;
+        if(flags&4) {
+            unsigned days=bits(p,37+(flags&2?8:0),14,false);
+            if(days && days!=0x3fff)add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,epoch_date(1997,days));
+        }
+    } else if(bits(p,3,12,false)==0x376) {
+        unsigned issue=bits(p,49,14,false),end=bits(p,63,14,false);
+        if(!issue || end<issue || end==0x3fff)return true;
+        out->profile=TRANSIT_RAV_KAV;
+        add(out,TRANSIT_MAIN,TRANSIT_VALID_FROM,0,epoch_date(1997,issue));
+        add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,epoch_date(1997,end));
+    }
+    return !out->profile;
 }
 
 /* CRTM's BIT application as captured on Multi. The AID alone is shared with
@@ -569,6 +834,14 @@ static bool parse_desfire(const flipper_nfc_content_t *file,void *context)
     }
     const uint8_t *p=file->data;
     if(!file->standard || !file->readable || file->offset)return true;
+    if(file->file==8 && file->length==64 && file->declared>=64 &&
+       !memcmp(file->application,"\xff\xff\xff",3)) {
+        uint32_t serial=bits(p,61,32,false);
+        if(!serial || serial==UINT32_MAX)return true;
+        snprintf(out->card_number,sizeof out->card_number,"%010" PRIu32,serial);
+        out->profile=TRANSIT_NOL;
+        return false;
+    }
     const uint8_t myki_aid[]={0x00,0x11,0xf2};
     if(file->file==15 && file->declared>=8 && file->length>=8 && !memcmp(file->application,myki_aid,3)) {
         uint32_t prefix=bits(p,0,32,true),serial=bits(p+4,0,32,true);
@@ -615,9 +888,33 @@ static bool parse_desfire(const flipper_nfc_content_t *file,void *context)
 void nfc_transit_parse(const board_nfc_tag_t *tag,const uint8_t *dump,size_t size,nfc_transit_t *out)
 {
     memset(out,0,sizeof *out);
-    if(!tag || tag->kind!=BOARD_NFC_A)return;
-    if(tag->type==BOARD_NFC_T_TYPE4 && parse_tmobilitat(out,tag))return;
+    if(!tag)return;
+    if(tag->kind==BOARD_NFC_A && tag->type==BOARD_NFC_T_TYPE4) {
+        size_t history_size;
+        const uint8_t *history=ats_history(tag,&history_size);
+        if(parse_tmobilitat(out,history,history_size))return;
+        uint32_t won;
+        if(dump && size && flipper_nfc_tmoney_ats(history,history_size) &&
+           flipper_nfc_file_tmoney_balance(dump,size,&won) && won<=INT32_MAX) {
+            out->profile=TRANSIT_TMONEY;
+            add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,won);
+            return;
+        }
+    }
     if(!dump || !size)return;
+    if(tag->type==BOARD_NFC_T_TYPE4 && (tag->kind==BOARD_NFC_A || tag->kind==BOARD_NFC_B)) {
+        if(tag->files_read)flipper_nfc_file_content_each(dump,size,parse_calypso_environment,out);
+        return;
+    }
+    if(tag->kind==BOARD_NFC_ST25TB) {
+        parse_intertic(out,tag,dump,size);
+        return;
+    }
+    if(tag->kind==BOARD_NFC_F) {
+        parse_felica(out,tag,dump,size);
+        return;
+    }
+    if(tag->kind!=BOARD_NFC_A)return;
     if(tag->type==BOARD_NFC_T_DESFIRE) {
         desfire_transit_t state={.out=out};
         if(flipper_nfc_file_content_each(dump,size,parse_desfire,&state)) {
@@ -631,6 +928,9 @@ void nfc_transit_parse(const board_nfc_tag_t *tag,const uint8_t *dump,size_t siz
         else if(parse_moscow_social(out,tag,dump))return;
         else if(parse_zaragoza(out,tag,dump))return;
         else if(parse_renfe_valencia(out,tag,dump))return;
+        else if(parse_renfe(out,tag,dump) || parse_charlie(out,tag,dump) || parse_go_card(out,tag,dump) ||
+                parse_metromoney(out,tag,dump) || parse_smartrider(out,tag,dump) ||
+                parse_two_cities(out,tag,dump) || parse_umarsh(out,tag,dump))return;
         else if(parse_podorozhnik(out,tag,dump))out->profile=TRANSIT_PODOROZHNIK;
         else parse_troika(out,tag,dump);
     } else if(tag->type==BOARD_NFC_T_ULTRALIGHT) {

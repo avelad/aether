@@ -264,6 +264,7 @@ static int transit_label(nfc_transit_field_t field)
         [TRANSIT_LAST_RIDE]=T_TRANSIT_LAST_RIDE,
         [TRANSIT_SALE_DATE]=T_TRANSIT_SALE_DATE,
         [TRANSIT_RIDE]=T_TRANSIT_RIDE,
+        [TRANSIT_TRANSACTION]=T_TRANSIT_TRANSACTION,
     };
     return labels[field];
 }
@@ -275,14 +276,17 @@ static void transit_money(const nfc_transit_row_t *entry,char *buf,size_t cap)
                      ((s_transit.profile==TRANSIT_BIP || euros) && entry->field==TRANSIT_FARE)?"-":
                      entry->field==TRANSIT_TOP_UP?"+":"";
     uint32_t amount=entry->number<0?0u-(uint32_t)entry->number:(uint32_t)entry->number;
-    if(s_transit.profile==TRANSIT_BIP) {
-        snprintf(buf,cap,"%s%lu CLP",sign,(unsigned long)amount);
+    if(s_transit.profile==TRANSIT_BIP || s_transit.profile==TRANSIT_TMONEY || s_transit.profile==TRANSIT_JAPAN_IC) {
+        const char *currency=s_transit.profile==TRANSIT_BIP?"CLP":s_transit.profile==TRANSIT_TMONEY?"KRW":"JPY";
+        snprintf(buf,cap,"%s%lu %s",sign,(unsigned long)amount,currency);
         return;
     }
     const char *currency="RUB";
     switch(s_transit.profile) {
-    case TRANSIT_OPAL:currency="AUD";break;
-    case TRANSIT_CLIPPER:currency="USD";break;
+    case TRANSIT_OPAL:case TRANSIT_GO_CARD:case TRANSIT_SMARTRIDER:currency="AUD";break;
+    case TRANSIT_CLIPPER:case TRANSIT_CHARLIE:currency="USD";break;
+    case TRANSIT_METROMONEY:currency="GEL";break;
+    case TRANSIT_OCTOPUS:currency="HKD";break;
     case TRANSIT_TIANJIN:currency="CNY";break;
     case TRANSIT_ZARAGOZA_BUS:
     case TRANSIT_LAZO:currency="EUR";break;
@@ -349,7 +353,7 @@ static void render_transit(void)
         snprintf(summary,sizeof summary,T(T_FILES_READ),s_tag.files_read,s_tag.files);
         text(scroll,summary);
         if(s_tag.protected_content)small(scroll,T(T_PROTECTED));
-    } else if(s_transit.profile==TRANSIT_RENFE_VALENCIA && !s_transit.count)
+    } else if(!s_transit.count && !s_transit.card_number[0])
         small(scroll,T(T_TRANSIT_NO_RECORDS));
     static const int titles[]={
         [TRANSIT_METRO]=T_TRANSIT_METRO,[TRANSIT_EDINY]=T_TRANSIT_EDINY,
@@ -361,7 +365,9 @@ static void render_transit(void)
         const nfc_transit_row_t *entry=&s_transit.rows[i];
         if(entry->section!=section) {
             section=entry->section;
-            heading(scroll,T(titles[section]));
+            if(section==TRANSIT_PODOROZHNIK_WALLET)heading(scroll,nfc_transit_name(TRANSIT_PODOROZHNIK));
+            else if(section==TRANSIT_TROIKA_WALLET)heading(scroll,nfc_transit_name(TRANSIT_TROIKA));
+            else heading(scroll,T(titles[section]));
         }
         char value[72];
         transit_value(entry,value,sizeof value);
@@ -556,6 +562,7 @@ static void action_area(lv_obj_t *p,bool saved) {
         nf_grow(nf_button(first,T(T_DETAILS),details_cb,NF_INSET,NULL));
         if(magic_source())nf_grow(nf_button(first,T(T_MAGIC_CLONE),magic_cb,NF_TINT,NULL));
         if(content_card())button(p,T_CONTENT_OPTIONS,content_options,NF_TINT);
+        if(s_transit.profile)button(p,T_TRANSIT,transit_cb,NF_TINT);
         lv_obj_t *actions=nf_box(p,false,false);lv_obj_set_flex_grow(actions,1);
         lv_obj_set_flex_align(actions,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
         lv_obj_t *last=row(actions);
@@ -576,7 +583,7 @@ static void action_area(lv_obj_t *p,bool saved) {
         if(magic_source())nf_grow(nf_button(r,T(s_tag.type==BOARD_NFC_T_ULTRALIGHT?T_MAGIC_CLONE:T_CLONE_MAGIC),magic_cb,NF_TINT,NULL));
     }
     if(content_card())button(p,T_CONTENT_OPTIONS,content_options,NF_TINT);
-    if(saved && s_transit.profile)button(p,T_TRANSIT,transit_cb,NF_TINT);
+    if(s_transit.profile)button(p,T_TRANSIT,transit_cb,NF_TINT);
     if(v_can_read_with_key())button(p,T_READ_DATA,v_read_cb,NF_INSET);
     if(!s_dump_len && flipper_felica_lite_s(&s_tag))button(p,T_READ_DATA,ultralight_cb,NF_INSET);
     lv_obj_t *actions=nf_box(p,false,false);

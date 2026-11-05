@@ -1,0 +1,11 @@
+Filetype: Flipper NFC device
+Version: 4
+Device type: ISO14443-4A
+UID: 04 11 22 33 44 55 A7
+ATQA: 00 44
+SAK: 20
+T0: 08
+ISO file ID: 20 01
+ISO length: 29
+ISO application AID: A0 00 00 04 04
+ISO data: 08 39 28 48 08 0D 5F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

@@ -128,9 +128,9 @@ static void content(void){
     memcpy(closed+6,protected_desfire+7,sizeof protected_desfire-7*sizeof(Step));
     s=(Script){.steps=closed,.count=sizeof closed/sizeof closed[0]};
     assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count && tag.applications==1 && tag.files_read==2 && tag.protected_content);
-    const Step no_ndef[]={{"60","6d00"},{"00a4040007d276000085010100","6a82"}};
+    const Step no_ndef[]={{"60","6d00"},{"00a4040007d276000085010100","6a82"},{"00a4040005a000000404","6d00"}};
     io.request=NULL;
-    s=(Script){.steps=no_ndef,.count=2};
+    s=(Script){.steps=no_ndef,.count=3};
     assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count);
     const uint8_t history[]={0x2a,0x26,0x00,0xbc,0x61,0x4e};
     simple_array_init(iso->ats_data.t1_tk,sizeof history);
@@ -142,6 +142,28 @@ static void content(void){
     assert(tag.ats_len==2+sizeof history && !memcmp(tag.ats+2,history,sizeof history));
     s=(Script){.steps=no_ndef,.count=2,.cancel_at=2};
     assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size));
+    const Step tmoney[]={
+        {"60","6d00"},{"00a4040007d4100000030001","9000"},{"904c000004","000011309000"},
+    };
+    uint8_t *ats=simple_array_get_data(iso->ats_data.t1_tk);
+    ats[0]=4;ats[1]=9;
+    s=(Script){.steps=tmoney,.count=3};
+    assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count);
+    uint32_t won;
+    assert(!tag.files && flipper_nfc_file_tmoney_balance(document,size,&won) && won==4400);
+    s=(Script){.steps=tmoney,.count=3,.cancel_at=3};
+    assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size));
+    const Step calypso[]={
+        {"00a4040007d276000085010100","6a82"},{"00a4040005a000000404","6a82"},
+        {"00a404000aa0000004040125090101","9000"},{"00a4090002200000","6a82"},
+        {"00a4090002200100","9000"},
+        {"00b201041d","08392848080d5f000000000000000000000000000000000000000000009000"},
+    };
+    s=(Script){.steps=calypso,.count=sizeof calypso/sizeof calypso[0]};
+    assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==s.count);
+    assert(tag.kind==BOARD_NFC_B && tag.content_bytes==29);
+    assert(flipper_nfc_file_content(document,size,0,&entry,&pages) && entry.iso7816 &&
+           entry.file==0x2001 && entry.iso_aid_length==10 && entry.data[3]==0x48);
     iso14443_4a_free(iso);
 }
 static void isodep(void){

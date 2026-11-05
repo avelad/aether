@@ -262,16 +262,21 @@ static int run_nfc_test(void)
         os_i18n_set_lang(OS_LANG_ES);
         const char *profiles[]={"bip","troika","opal","itso","clipper","podorozhnik","myki","tianjin",
                                 "moscow-social","zaragoza","lazo","zaragoza-personal",
-                                "renfe-valencia","tmobilitat","crtm"};
+                                "renfe-valencia","tmobilitat","crtm","renfe","intertic","nol","tmoney",
+                                "suica","octopus","navigo","opus","rav-kav"};
         const char *names[]={"Bip!","Troika","Opal","ITSO","Clipper","Podorozhnik","myki","TRT Tianjin Metro",
                              "Moscow Social Card","Tarjeta Bus Zaragoza","Tarjeta Lazo","Zaragoza personal",
-                             "Renfe Valencia","T-mobilitat","CRTM Madrid"};
+                             "Renfe Valencia","T-mobilitat","CRTM Madrid","Renfe","Intertic","nol","T-money",
+                             "Suica","Octopus","Navigo","OPUS","Rav-Kav"};
         const char *expected[]={"12345 CLP","43,21 RUB","-0,52 AUD","2032-02-29","-0,52 USD","643,21 RUB",
                                 "308425246801359","6,20 CNY","2028-12","9,235 EUR","5,00 EUR","2026-04-30",
-                                "Viajes restantes","012345678DZ","0 / 12 archivos leídos"};
-        const unsigned live_profiles[]={2,4,6,13,14};
+                                "Viajes restantes","012345678DZ","0 / 12 archivos leídos",
+                                "2026-04-30","2025-09-02 17:11","1234567890","4400 KRW",
+                                "27 JPY","50,60 HKD","2027-02-13","2027-02-13","2024-05-19"};
+        const unsigned live_profiles[]={2,4,6,13,14,17,18,21};
         const char *live_uid[]={"04112233445566","04112233445577","04112233445588",
-                                "051122334455A2","041122334455A1"};
+                                "051122334455A2","041122334455A1","041122334455A5","051122334455A4",
+                                "041122334455A7"};
         mkdir("/sdcard/nfc",0777);
         for(int wide=0;wide<2;wide++){
             os_ui_set_rotation_mode(wide?90:0);
@@ -295,9 +300,34 @@ static int run_nfc_test(void)
                 os_app_home();settle(50);
                 unsetenv("AETHER_NFC_TYPE4_FILE");unsetenv("AETHER_NFC");
             }
+            snprintf(fixture,sizeof fixture,"%s/transit-intertic.nfc",getenv("AETHER_NFC_FIXTURES"));
+            setenv("AETHER_NFC_ST25TB_FILE",fixture,1);setenv("AETHER_NFC","D002330000000101",1);
+            os_app_open("nfc");settle(140);
+            step("live ST25TB capture shows Intertic",says("Intertic"));
+            step("live Intertic opens transport data",nfc_tap_visible("Transport data"));settle(40);
+            step("live Intertic shows its last ride",says(expected[16]));
+            nfc_capture("intertic-live",wide);
+            os_app_home();settle(50);
+            unsetenv("AETHER_NFC_ST25TB_FILE");unsetenv("AETHER_NFC");
+            for(unsigned i=19;i<=20;i++){
+                snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
+                setenv("AETHER_NFC_F_FILE",fixture,1);setenv("AETHER_NFC","0102030405060708",1);
+                os_app_open("nfc");settle(140);
+                step("live NFC-F transport card has its profile",says(names[i]));
+                step("live NFC-F transport card opens transport data",nfc_tap_visible("Transport data"));settle(40);
+                step("live NFC-F transport purse matches its service",says(expected[i]));
+                char capture[64];snprintf(capture,sizeof capture,"%s-live",profiles[i]);nfc_capture(capture,wide);
+                step("close NFC-F transport details",nfc_tap_visible("Done"));settle(40);
+                step("save NFC-F transport capture",nfc_save_as(names[i]));settle(60);
+                os_app_home();settle(50);
+                unsetenv("AETHER_NFC_F_FILE");unsetenv("AETHER_NFC");
+            }
 
             for(unsigned i=0;i<sizeof profiles/sizeof profiles[0];i++){
-                if(i!=2 && i!=4 && i!=6 && i!=13 && i!=14){
+                bool saved_live=i==19 || i==20;
+                for(unsigned j=0;j<sizeof live_profiles/sizeof live_profiles[0];j++)
+                    if(i==live_profiles[j])saved_live=true;
+                if(!saved_live){
                     char path[128];
                     snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
                     snprintf(path,sizeof path,"/sdcard/nfc/%s.nfc",names[i]);

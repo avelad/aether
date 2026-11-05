@@ -1,0 +1,14 @@
+Filetype: Flipper NFC device
+Version: 4
+Device type: FeliCa
+UID: 01 02 03 04 05 06 07 09
+Data format version: 2
+Manufacture id: 01 02 03 04 05 06 07 09
+Manufacture parameter: 00 A2 01 00 00 00 00 00
+System found: 1
+System 00: 8008
+Area found: 0
+Service found: 1
+Service 000: | Code 0117 | Attrib. 17 |
+Public blocks read: 1
+Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 03 EE 00 00 00 00 00 00 00 00 00 00 00 00 |

@@ -85,6 +85,50 @@ static bool exchange_blocks(const board_nfc_tag_t *tag, flipper_felica_exchange_
     return received==13+count*16 && rx[12]==count;
 }
 
+uint16_t flipper_felica_transit_service(uint16_t system)
+{
+    switch(system) {
+    case NFC_F_JAPAN_SYSTEM:return 0x090f;
+    case NFC_F_OCTOPUS_SYSTEM:return 0x0117;
+    default:return 0;
+    }
+}
+
+size_t flipper_felica_transit_capture(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,
+    flipper_felica_exchange_t exchange,void *context,const volatile bool *stop)
+{
+    if(!tag || tag->kind!=BOARD_NFC_F || tag->uid_len!=8 || flipper_felica_lite_s(tag) ||
+       !dump || capacity<NFC_F_BLOCK_BYTES || !exchange)return 0;
+    static const uint16_t systems[]={NFC_F_JAPAN_SYSTEM,NFC_F_OCTOPUS_SYSTEM};
+    uint8_t rx[32],tx[16];
+    size_t got=0;
+    for(unsigned i=0;i<sizeof systems/sizeof systems[0];i++) {
+        uint16_t system=systems[i],service=flipper_felica_transit_service(system);
+        const uint8_t poll[]={6,0,system>>8,system,1,0};
+        if(stop && *stop)return 0;
+        if(!exchange(context,poll,sizeof poll,rx,sizeof rx,&got) || got!=20 || rx[0]!=20 || rx[1]!=1 ||
+           memcmp(rx+2,tag->uid,8) || memcmp(rx+10,tag->protocol_data,8) ||
+           rx[18]!=poll[2] || rx[19]!=poll[3])continue;
+        unsigned count=0,limit=system==NFC_F_JAPAN_SYSTEM?NFC_F_TRANSIT_BLOCKS:1;
+        for(;count<limit && (count+1)*NFC_F_BLOCK_BYTES<=capacity;count++) {
+            if(stop && *stop)return 0;
+            uint8_t index=count;
+            size_t length=request(tx,tag->uid,false,&index,1,NULL);
+            tx[11]=service;tx[12]=service>>8;
+            if(!exchange(context,tx,length,rx,sizeof rx,&got) || got!=29 || rx[0]!=29 || rx[1]!=7 ||
+               memcmp(rx+2,tag->uid,8) || rx[10] || rx[11] || rx[12]!=1)break;
+            memcpy(dump+count*NFC_F_BLOCK_BYTES,rx+13,NFC_F_BLOCK_BYTES);
+        }
+        if(stop && *stop)return 0;
+        if(count) {
+            tag->felica_system=system;
+            tag->blocks=count;tag->block_size=NFC_F_BLOCK_BYTES;
+            return count*NFC_F_BLOCK_BYTES;
+        }
+    }
+    return 0;
+}
+
 /* Use the pinned Flipper Lite-S crypto with bounded staging for its CBC
  * look-ahead. A write MAC consumes a block plus the counter/address prefix. */
 static void state_mac(mbedtls_des3_context *des, const uint8_t sk[16],

@@ -24,6 +24,12 @@ static bool tag_valid(const board_nfc_tag_t *t, size_t len)
         (t->type == BOARD_NFC_T_ST25TB && t->kind != BOARD_NFC_ST25TB)) return false;
     if(t->kind==BOARD_NFC_F) {
         if(t->type!=BOARD_NFC_T_UNKNOWN)return false;
+        if(t->felica_system) {
+            unsigned limit=t->felica_system==NFC_F_JAPAN_SYSTEM?NFC_F_TRANSIT_BLOCKS:1;
+            return flipper_felica_transit_service(t->felica_system) && !flipper_felica_lite_s(t) &&
+                   !t->felica_key_known && t->blocks && t->blocks<=limit &&
+                   t->block_size==NFC_F_BLOCK_BYTES && len==t->blocks*NFC_F_BLOCK_BYTES;
+        }
         if(!len)return !t->felica_key_known;
         return flipper_felica_lite_s(t) && len==NFC_F_DUMP_BYTES &&
                t->blocks==NFC_F_BLOCKS && t->block_size==NFC_F_BLOCK_BYTES;

@@ -61,9 +61,67 @@ static bool exchange(void *opaque,const uint8_t *tx,size_t length,uint8_t *rx,si
     return true;
 }
 
+typedef struct {unsigned frame;bool wrong_id;const board_nfc_tag_t *tag;} TransitTranscript;
+static bool transit_exchange(void *opaque,const uint8_t *tx,size_t length,uint8_t *rx,size_t cap,size_t *received)
+{
+    TransitTranscript *t=opaque;
+    assert(cap>=29);
+    memset(rx,0,cap);
+    switch(t->frame++) {
+    case 0: {
+        const uint8_t poll[]={6,0,0,3,1,0};
+        assert(length==sizeof poll && !memcmp(tx,poll,length));
+        rx[0]=20;rx[1]=1;memcpy(rx+2,idm,8);memcpy(rx+10,t->tag->protocol_data,8);
+        if(t->wrong_id)rx[2]^=0x80;
+        rx[19]=3;
+        break;
+    }
+    case 1:
+        if(t->wrong_id) {
+            const uint8_t octopus[]={6,0,0x80,8,1,0};
+            assert(length==sizeof octopus && !memcmp(tx,octopus,length));
+            return false;
+        }
+        assert(length==16 && tx[11]==0x0f && tx[12]==9 && tx[14]==0x80 && !tx[15]);
+        rx[0]=29;rx[1]=7;memcpy(rx+2,idm,8);rx[12]=1;
+        memcpy(rx+13,"\x16\x01\x00\x00\x31\x53\x01\x07\x01\x37\x1b\x00\x00\x00\x0f\x00",16);
+        break;
+    default:
+        assert(length==16 && tx[11]==0x0f && tx[12]==9 && tx[15]==1);
+        return false;
+    }
+    *received=rx[0];
+    return true;
+}
+
+static void transit_standard(void)
+{
+    board_nfc_tag_t tag={.kind=BOARD_NFC_F,.uid_len=8,.protocol_data={0,0xa2}};
+    memcpy(tag.uid,idm,8);
+    uint8_t dump[NFC_F_TRANSIT_BLOCKS*NFC_F_BLOCK_BYTES],decoded[sizeof dump],*text=NULL;
+    TransitTranscript transcript={.wrong_id=true,.tag=&tag};
+    volatile bool stop=false;
+    assert(!flipper_felica_transit_capture(&tag,dump,sizeof dump,transit_exchange,&transcript,&stop));
+    assert(transcript.frame==2 && !tag.felica_system);
+    transcript=(TransitTranscript){.tag=&tag};
+    size_t length=flipper_felica_transit_capture(&tag,dump,sizeof dump,transit_exchange,&transcript,&stop);
+    assert(length==16 && tag.felica_system==NFC_F_JAPAN_SYSTEM && tag.blocks==1 && transcript.frame==3);
+    assert(!flipper_felica_emulatable(&tag,dump,length));
+    size_t text_size=0;
+    assert(flipper_nfc_file_encode(&tag,dump,length,&text,&text_size));
+    memset(decoded,0,sizeof decoded);
+    assert(flipper_nfc_file_decode(text,text_size,&tag,decoded,sizeof decoded,&length));
+    assert(length==16 && tag.felica_system==NFC_F_JAPAN_SYSTEM && !memcmp(dump,decoded,length));
+    free(text);
+    stop=true;
+    assert(!flipper_felica_transit_capture(&tag,dump,sizeof dump,transit_exchange,&transcript,&stop));
+    assert(transcript.frame==3);
+}
+
 int main(int argc,char **argv)
 {
     assert(argc==4);
+    transit_standard();
     board_nfc_tag_t tag;
     uint8_t dump[NFC_F_DUMP_BYTES];
     size_t size=0;

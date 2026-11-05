@@ -490,7 +490,7 @@ keyboard gate (Phase 8).
 | Type-4A/B NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP TX/RX chaining/WTX and APDU retries; B uses the owning RFAL worker; physical cards owed |
 | Selected ISO 7816 files | 🟢 | Explicit 5–16-byte AID and file ID on A/B, bounded FCI/FCP parsing, transparent/record reads and EOF handling; host transcripts and simulator coverage; no automatic application discovery or PIN/secure ISO profiles |
 | DESFire authenticated content | 🟢 | Provided DES/2K3DES/3K3DES/AES keys, D40/EV1 mutual authentication and plain/MAC/encrypted reads; NIST/OpenSSL vectors, native-file and simulator coverage; physical cards owed; no EV2 secure messaging, writes or application emulation |
-| Transport card summaries | 🟢 | Bip!, Troika, Podorozhnik, Moscow Social, Tarjeta Bus Zaragoza and Tarjeta Lazo on Classic; Opal, ITSO, Clipper and myki on DESFire; TRT Tianjin Metro on Ultralight. Captured fields shown by profile from live reads and native saves. Host vectors and simulator coverage; physical cards owed |
+| Transport card summaries | 🟢 | Twenty-nine profiles across Classic, Ultralight, DESFire, ST25TB, FeliCa and ISO 7816. Captured purses, counts, dates and identifiers appear in the transport view on reads and native saves. Host vectors and simulator coverage; physical cards owed ([NFC](apps/NFC.md)) |
 
 The NFC reading baseline is Flipper's official
 [Reading NFC cards](https://docs.flipper.net/zero/nfc/read) page and its linked
@@ -500,7 +500,7 @@ baseline. These gaps are distinct from the physical checks recorded above:
 
 | Reading-baseline gap | State | Present behavior and required coverage |
 |---|---|---|
-| Other supported-card parsers | 🟡 | Eleven transport profiles have summaries. Remaining supported cards have the generic protocol and memory views |
+| Other supported-card parsers | 🟡 | Barik requires a verified card fingerprint or layout. Protected operator records and card families without a parser use the generic protocol and memory views |
 | Read a specific type / hybrid cards | 🔴 | RFAL uses a fixed discovery mask; no user selection of a card's protocol/personality |
 | Classic emulation changes and original-card synchronization | 🔴 | Reader writes affect session RAM; persistent modified copies, original/modified selection and explicit same-card update/write-back/revert workflows are absent; ordinary verified data-block restore is implemented |
 

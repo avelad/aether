@@ -152,6 +152,7 @@
   "T_TRANSIT_TAT": "TAT",
   "T_TRANSIT_TO": "Valable jusqu’au",
   "T_TRANSIT_TOP_UP": "Recharge",
+  "T_TRANSIT_TRANSACTION": "Opération",
   "T_TRANSIT_TRANSFER": "Fin de correspondance",
   "T_TRANSIT_USED": "Trajets effectués",
   "T_TRANSIT_WEEK": "Trajets cette semaine",

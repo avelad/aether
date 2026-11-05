@@ -888,6 +888,9 @@ bool board_nfc_poll(board_nfc_tag_t *out)
         uint8_t data[8192];size_t count;
         if(!nfc_file_load(getenv("AETHER_NFC_V_FILE"),out,data,sizeof data,&count))return false;
         if(getenv("AETHER_NFC_V_PARTIAL"))out->writable=false;
+    } else if(getenv("AETHER_NFC_ST25TB_FILE")) {
+        uint8_t data[512];size_t count;
+        if(!nfc_file_load(getenv("AETHER_NFC_ST25TB_FILE"),out,data,sizeof data,&count))return false;
     } else if(getenv("AETHER_NFC_F_FILE")) {
         uint8_t data[NFC_F_DUMP_BYTES];size_t count;
         if(!nfc_file_load(getenv("AETHER_NFC_F_FILE"),out,data,sizeof data,&count))return false;
@@ -919,6 +922,10 @@ bool board_nfc_poll(board_nfc_tag_t *out)
 
 size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 {
+    if(getenv("AETHER_NFC_ST25TB_FILE")){
+        board_nfc_tag_t tag;size_t count;
+        return nfc_file_load(getenv("AETHER_NFC_ST25TB_FILE"),&tag,buf,cap,&count)?count:0;
+    }
     if(getenv("AETHER_NFC_F_FILE")){
         board_nfc_tag_t tag;size_t count;
         return nfc_file_load(getenv("AETHER_NFC_F_FILE"),&tag,buf,cap,&count)?count:0;

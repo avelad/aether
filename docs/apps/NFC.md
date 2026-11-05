@@ -47,8 +47,8 @@ keyboard, so its 24-tile landscape launcher has two pages; portrait fits one.
 
 - **ST's RFAL** does discovery and the simple memory reads and writes: NFC-A/B/F/V
   and ST25TB, identification from SAK/ATQA and memory dumps for T2T / NFC-V /
-  ST25TB. FeliCa Lite-S discovery also reads public blocks. Other FeliCa models
-  and non-ISO-DEP NFC-B discovery provide identity. Type-4B
+  ST25TB. FeliCa Lite-S, Japan IC and Octopus discovery also read public
+  blocks. Other FeliCa models and non-ISO-DEP NFC-B discovery provide identity. Type-4B
   application reads keep RFAL ownership throughout; Type-4A content uses the
   Flipper path below. RFAL
   is driven from a **dedicated task calling the RFAL worker every 1 ms**, which
@@ -170,6 +170,28 @@ file IDs, types and sizes in a
 [Multi card capture](https://blog.jupiterstation.net/2026/02/01/Flipper-101-Uses/#021-nfc-mifare-desfire).
 It shows the file-read count and reports protected content. The Barcelona and
 Madrid profiles do not decode tickets.
+
+Renfe's regular Classic format shows the card dates and the remaining Bono 10
+journeys when the corresponding records are present. CharlieCard selects the
+active purse before displaying the USD balance, usage count and dates. Go card
+shows the signed AUD purse, expiry and top-ups. SmartRider shows its AUD purse,
+serial and fare history. Metromoney shows the GEL purse and card number.
+Troika + Podorozhnik shows the two wallets separately. Umarsh shows the RUB
+purse, card number and recorded dates. The layouts follow
+[Metroflip](https://github.com/luu176/Metroflip) and Flipper's supported-card parsers.
+
+Intertic 512AT tickets with the French `0x10` layout show remaining journeys,
+expiry and the last recorded validation. Dubai's nol profile shows the card
+number from its public DESFire file. T-money reads the KRW balance with a
+read-only ISO 7816 command. On supported Calypso Navigo, OPUS and Rav-Kav cards,
+the public content reader captures the Environment record and shows dates.
+Contract and event records are outside that summary.
+
+Japan IC cards in the Suica family show the JPY balance and recent transaction
+dates from service `090F`. Octopus displays the HKD balance from service
+`0117` using the current deposit offset. Their public blocks are stored in
+the native FeliCa Standard format. The layouts follow
+[Metrodroid](https://github.com/metrodroid/metrodroid).
 
 Classic recognition checks the known sector keys and only interprets blocks
 marked as read. Zaragoza profiles verify the product code and block checksum.
@@ -610,7 +632,8 @@ remain hardware measurements; host tests cannot establish them.
 
 Card dumps use Flipper NFC text format version 4 exclusively. The chip-free
 upstream models and serializers load and save ISO14443-3A/B, ISO14443-4A/B,
-ISO15693-3, SLIX, FeliCa Lite-S, ST25TB, Classic, Ultralight/NTAG and DESFire data.
+ISO15693-3, SLIX, FeliCa Lite-S and supported Standard public blocks, ST25TB,
+Classic, Ultralight/NTAG and DESFire data.
 This is a protocol subset, not support for every Flipper extension or card family.
 Classic uses native `??` tokens for unknown bytes and keys; NTAG retains version,
 signature, counters, tearing flags and authentication-attempt metadata.
@@ -620,6 +643,9 @@ FeliCa Lite-S stores IDm, PMm and 28 native block records with two status bytes
 and 16 data bytes each. A verified key is stored in the CK record with an
 `Aether FeliCa key known` marker. A file with that marker contains the card key
 in clear text.
+FeliCa Standard transport captures store the system, service and up to twenty
+public blocks. Type-4 Calypso records use the ISO file representation, and
+T-money balance snapshots use the `Aether T-money balance` metadata field.
 
 Native files are limited to 128 KiB, with up to 64 KiB of structured content in
 memory. Counts, identities, Classic token spelling/uniqueness, native data versions
