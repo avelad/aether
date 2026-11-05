@@ -444,6 +444,12 @@ bool sta_connect(const uint8_t *ssid, size_t ssid_len,
     if (pass_len == 0) cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
     if (eap) cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_ENTERPRISE;
     cfg.sta.pmf_cfg.capable = true;
+    /* WPA3-PERSONAL: SAE needs PMF (capable is enough; a WPA3-only network
+     * requires it and gets it), and both ways of deriving the SAE password
+     * element. Hunt-and-peck is what most WPA3 routers use; hash-to-element is
+     * what an AP in "H2E only" mode -- and every 6 GHz one -- accepts. The
+     * zeroed config means UNSPECIFIED, so it is said here. */
+    cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
 
     if (!eap_arm(ident, ident_len, user, user_len, pass, pass_len)) return false;
 

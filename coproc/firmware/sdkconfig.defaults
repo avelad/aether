@@ -116,11 +116,9 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # needs more.
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 
-# None of this is reachable from a receiver that never associates. SAE brings
-# its own crypto; SoftAP is an access point this will never be.
+# None of this is reachable from the station or the receivers. SoftAP is an
+# access point this will never be.
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
-CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
-CONFIG_ESP_WIFI_ENABLE_SAE_PK=n
 CONFIG_ESP_WIFI_11KV_SUPPORT=n
 CONFIG_ESP_WIFI_MBO_SUPPORT=n
 CONFIG_ESP_WIFI_ENABLE_WIFI_TX_STATS=n
@@ -129,3 +127,7 @@ CONFIG_ESP_WIFI_ENABLE_WIFI_TX_STATS=n
 # what joins a campus or office network. PEAP and TTLS only -- EAP-TLS needs a
 # client certificate the P4 has no way to supply, and EAP-FAST a PAC store.
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=y
+
+# WPA3-Personal for the station: SAE, with H2E and SAE-PK, are left at IDF's
+# default (on). A WPA3-only network -- and every 6 GHz one -- refuses a WPA2
+# handshake, so without SAE the station joins only transition-mode networks.

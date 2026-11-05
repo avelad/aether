@@ -115,11 +115,13 @@ The [C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guide
 and
 [C6](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c6/api-guides/wifi-security.html)
 support WPA2, WPA3-Personal (SAE), WPA2/WPA3-Enterprise, OWE and PMF. The
-co-processor image builds in what the station uses and leaves the rest out to
-fit its slot (`coproc/firmware/sdkconfig.defaults`): Enterprise is in, SAE,
-SAE-PK and the 192-bit suite are not, so a WPA3-Personal network joins only in
-transition mode, over WPA2. The one thing no build of this device can join is a
-**captive portal**, because it has no browser.
+co-processor image (`coproc/firmware/sdkconfig.defaults`) builds in SAE with
+H2E and SAE-PK, Enterprise, OWE and PMF, and leaves out the Enterprise 192-bit
+suite and the access-point side. `sta_connect()` offers PMF and both SAE
+password derivations (hunt-and-peck and hash-to-element), so a WPA3-only
+network, one in H2E-only mode and a transition-mode network (which joins with
+WPA3) all take the same single password. The one thing this device cannot join
+is a **captive portal**, because it has no browser.
 
 The form has three shapes, chosen by `scan_auth_credentials()`:
 

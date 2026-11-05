@@ -143,12 +143,12 @@ typedef enum {
     NET_ERR_BAD_PASSWORD,   /* retype it — and the field KEEPS what was typed */
     NET_ERR_NOT_FOUND,      /* out of range. Do NOT ask for the password again */
     NET_ERR_NO_ADDRESS,     /* associated, no DHCP: the password was right */
-    /* The ONLY thing this device genuinely cannot join. Everything else the
-     * C5 and C6 advertise — WPA2, WPA3-Personal (SAE), WPA2/WPA3 transition,
-     * OWE, WPA3-Enterprise, PMF, SAE-PK, H2E — is supported, so there is no
-     * "unsupported security" failure: CONFIG_ESP_WIFI_ENABLE_WPA3_SAE is on by
-     * default on both chips and transition-mode networks pick WPA3
-     * automatically. */
+    /* The ONLY thing this device genuinely cannot join, besides the
+     * Enterprise 192-bit suite the co-processor image leaves out. WPA2,
+     * WPA3-Personal (SAE, with H2E and SAE-PK), WPA2/WPA3 transition, OWE,
+     * WPA2/WPA3-Enterprise and PMF are built in (coproc/firmware/
+     * sdkconfig.defaults), so there is no "unsupported security" failure, and
+     * a transition-mode network joins with WPA3. */
     NET_ERR_CAPTIVE,        /* wants a browser sign-in, and we have no browser */
     NET_ERR_AIRPLANE,
     NET_ERR_COPROC,         /* the ugly one: must return to sniffer mode */
