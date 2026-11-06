@@ -529,11 +529,14 @@ static void nfc_task(void *arg)
             board_nfc_type_t type=BOARD_NFC_T_UNKNOWN;
             bool matched=rfalNfcGetActiveDevice(&dev)==RFAL_ERR_NONE && dev && discovery_candidate(dev,&type);
             if(matched && (s_read_mode==BOARD_NFC_READ_DESFIRE || s_read_mode==BOARD_NFC_READ_TYPE4A)) {
-                unsigned timeout_ms=300;
-                flipper_type4_io_t io={};
-                io.exchange=rfal_isodep_exchange;io.context=&timeout_ms;io.stop=&s_stop;
-                type=flipper_type4_is_desfire(&io)?BOARD_NFC_T_DESFIRE:BOARD_NFC_T_TYPE4;
-                matched=nfc_read_mode_matches(s_read_mode,BOARD_NFC_A,type);
+                matched=dev->rfInterface==RFAL_NFC_INTERFACE_ISODEP;
+                if(matched) {
+                    unsigned timeout_ms=300;
+                    flipper_type4_io_t io={};
+                    io.exchange=rfal_isodep_exchange;io.context=&timeout_ms;io.stop=&s_stop;
+                    type=flipper_type4_is_desfire(&io)?BOARD_NFC_T_DESFIRE:BOARD_NFC_T_TYPE4;
+                    matched=nfc_read_mode_matches(s_read_mode,BOARD_NFC_A,type);
+                }
             }
             if(!matched) {
                 rfalNfcDevice *devices=nullptr;uint8_t count=0;

@@ -847,6 +847,16 @@ static void read_mode_button(lv_obj_t *parent)
     lv_obj_set_style_text_font(lv_obj_get_child(b,0),&aether_font_20,0);
 }
 
+static void read_v_shortcut(lv_obj_t *parent)
+{
+    lv_obj_t *unlock=nf_button(parent,T(T_V_UNLOCK),v_unlock_cb,NF_BG,NULL);
+    lv_obj_set_style_bg_opa(unlock,LV_OPA_TRANSP,0);
+    lv_obj_set_style_bg_color(unlock,lv_color_hex(NF_INSET),LV_STATE_PRESSED);
+    lv_obj_t *label=lv_obj_get_child(unlock,0);
+    lv_obj_set_style_text_color(label,lv_color_hex(NF_MUTED),0);
+    lv_obj_set_style_text_font(label,&aether_font_20,0);
+}
+
 static void render_read(void) {
     if(!s_have_tag) {
         lv_obj_t *c=nf_box(s_left,false,false);lv_obj_set_height(c,LV_PCT(100));
@@ -864,17 +874,13 @@ static void render_read(void) {
         lv_obj_t *footer=nf_box(s_right,false,false);
         if(s_wide)lv_obj_set_flex_grow(footer,1);
         lv_obj_set_flex_align(footer,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
-        lv_obj_t *unlock=nf_button(footer,T(T_V_UNLOCK),v_unlock_cb,NF_BG,NULL);
-        lv_obj_set_style_bg_opa(unlock,LV_OPA_TRANSP,0);
-        lv_obj_set_style_bg_color(unlock,lv_color_hex(NF_INSET),LV_STATE_PRESSED);
-        lv_obj_t *label=lv_obj_get_child(unlock,0);
-        lv_obj_set_style_text_color(label,lv_color_hex(NF_MUTED),0);
-        lv_obj_set_style_text_font(label,&aether_font_20,0);
+        read_v_shortcut(footer);
         return;
     }
     info(s_left);
     read_mode_button(s_wide?s_left:s_right);
     action_area(s_right,false);
+    if(s_read_mode==BOARD_NFC_READ_V)read_v_shortcut(s_wide?s_left:s_right);
 }
 static bool load(const char *name) {
     char path[128];snprintf(path,sizeof path,NFC_DIR"/%s",name);

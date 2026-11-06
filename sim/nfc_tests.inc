@@ -596,6 +596,11 @@ static int run_nfc_test(void)
             setenv("AETHER_NFC_V_FILE",fixture,1);setenv("AETHER_NFC_V_PARTIAL","1",1);
             os_app_open("nfc");settle(130);
             step("partial SLIX2 is identified without a key",says("ICODE SLIX2") && says("4 / 80 bloques"));
+            step("a detected NFC-V tag in automatic mode has no privacy shortcut",!nfc_control_visible("Unlock NFC-V"));
+            step("select NFC-V while a tag is held",nfc_pick_read_type("Automatic","NFC-V","Apply"));settle(90);
+            step("the privacy shortcut stays available after NFC-V inventory",
+                 says("ICODE SLIX2") && nfc_sync_tap(lv_screen_active(),"Unlock NFC-V"));
+            step("cancel the privacy form and return to the tag",nfc_tap_visible("Cancel"));settle(90);
             step("partial capture offers no restore",!nfc_control_visible("Write") && !nfc_control_visible("Emulate"));
             step("read password is accessible from the result",nfc_tap_visible("Read data"));settle(40);
             key=nfc_field_at(0);

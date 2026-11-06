@@ -38,7 +38,7 @@ static bool desfire_version(const flipper_type4_io_t *io,uint8_t version[28]){
 
 bool flipper_type4_is_desfire(const flipper_type4_io_t *io){
     uint8_t version[28];
-    return desfire_version(io,version);
+    return io && io->exchange && desfire_version(io,version);
 }
 static bool protected_status(int status){return status==0x9d || status==0xae;}
 static bool key_settings(const uint8_t *b,size_t n,MfDesfireKeySettings *s){
