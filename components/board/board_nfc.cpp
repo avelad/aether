@@ -63,6 +63,7 @@ extern "C" {
 #include "flipper_nfc_mfc.h"
 #include "flipper_nfc_v.h"
 #include "flipper_nfc_felica.h"
+#include "flipper_nfc_file.h"
 #include "esp_random.h"
 #include "flipper_nfc_signal.h"
 #include "flipper_nfc_type4.h"
@@ -756,9 +757,47 @@ static volatile int      s_wr_pct;
  * written: an ordinary card's UID is fixed, and T2T pages 0-3 are the UID, the
  * lock bytes and the capability container. */
 static board_nfc_tag_t s_wr_tag;
+static board_nfc_wr_state_t write_st25tb(const rfalNfcDevice *dev)
+{
+    uint8_t uid[8],type;uint16_t blocks;
+    if(!dev->nfcid || dev->nfcidLen!=sizeof uid)return BOARD_NFC_WR_MISMATCH;
+    for(unsigned i=0;i<sizeof uid;i++)uid[i]=dev->nfcid[sizeof uid-1-i];
+    if(memcmp(uid,s_wr_tag.uid,2))return BOARD_NFC_WR_MISMATCH;
+    if(!flipper_nfc_st25tb_info(uid,&type,&blocks) || type!=s_wr_tag.st25tb_type ||
+       (uid[2]>>2)!=(s_wr_tag.uid[2]>>2) || blocks!=s_wr_tag.blocks)return BOARD_NFC_WR_MISMATCH;
+
+    rfalSt25tbUID selected;
+    rfalSt25tbBlock otp;
+    if(rfalSt25tbPollerGetUID(&selected)!=RFAL_ERR_NONE || memcmp(selected,dev->nfcid,sizeof selected) ||
+       rfalSt25tbPollerReadBlock(0xff,&otp)!=RFAL_ERR_NONE)return BOARD_NFC_WR_ERROR;
+    bool changed[128]={};
+    for(unsigned block=7;block<blocks;block++){
+        if(s_stop)return BOARD_NFC_WR_PARTIAL;
+        rfalSt25tbBlock current;
+        if(rfalSt25tbPollerReadBlock(block,&current)!=RFAL_ERR_NONE)return BOARD_NFC_WR_ERROR;
+        changed[block]=memcmp(current,s_wr_data+block*4,4)!=0;
+        if(changed[block] && !flipper_nfc_st25tb_unlocked(type,block,otp))return BOARD_NFC_WR_LOCKED;
+    }
+    for(unsigned block=7;block<blocks;block++){
+        if(s_stop)return BOARD_NFC_WR_PARTIAL;
+        if(changed[block]){
+            rfalSt25tbBlock wanted,actual;
+            memcpy(wanted,s_wr_data+block*4,4);
+            ReturnCode rc=rfalSt25tbPollerWriteBlock(block,&wanted);
+            // RFAL can return the expected no-response timeout without doing its own readback.
+            if((rc!=RFAL_ERR_NONE && rc!=RFAL_ERR_TIMEOUT) ||
+               rfalSt25tbPollerReadBlock(block,&actual)!=RFAL_ERR_NONE ||
+               memcmp(actual,wanted,4))return BOARD_NFC_WR_PARTIAL;
+        }
+        s_wr_pct=(int)((block-6)*100/(blocks-7));
+    }
+    return BOARD_NFC_WR_DONE;
+}
+
 static board_nfc_wr_state_t do_write(const rfalNfcDevice *dev)
 {
     if (type_of(dev) != s_wr_type) return BOARD_NFC_WR_MISMATCH;
+    if(s_wr_type==BOARD_NFC_T_ST25TB)return write_st25tb(dev);
     size_t first = 0, end = 0;
     if (s_wr_type == BOARD_NFC_T_ULTRALIGHT) {
         uint8_t version[8]; nfc_t2t_geometry_t g;
@@ -838,7 +877,8 @@ static void write_task(void *arg)
 
     rfalNfcDiscoverParam p;
     rfalNfcDefaultDiscParams(&p);
-    p.techs2Find = RFAL_NFC_POLL_TECH_A | RFAL_NFC_POLL_TECH_V | RFAL_NFC_POLL_TECH_ST25TB;
+    p.techs2Find = s_wr_type==BOARD_NFC_T_ST25TB ? RFAL_NFC_POLL_TECH_ST25TB :
+        RFAL_NFC_POLL_TECH_A | RFAL_NFC_POLL_TECH_V;
     p.totalDuration = DISCOVERY_DURATION_MS;
 
     if (rfalNfcDiscover(&p) != RFAL_ERR_NONE) {
@@ -907,6 +947,8 @@ static bool write_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t le
             tag->block_size != 4 || len != (size_t)g.pages * 4) return false;
     } else if (type == BOARD_NFC_T_ISO15693) {
         if (!tag->blocks || tag->blocks > 256 || !tag->block_size || tag->block_size>32 || len != (size_t)tag->blocks * tag->block_size) return false;
+    } else if(type==BOARD_NFC_T_ST25TB) {
+        if(!flipper_nfc_st25tb_restore(tag,len))return false;
     } else if (type == BOARD_NFC_T_CLASSIC) {
         if (!nfc_classic_sectors(tag->blocks) || len != (size_t)tag->blocks * 16 ||
             tag->block_size != 16 || !(tag->key_a_mask || tag->key_b_mask)) return false;
@@ -1624,6 +1666,8 @@ static bool type4_b_read(void){
             board_nfc_tag_t identity={};identity.kind=BOARD_NFC_B;identity.type=BOARD_NFC_T_TYPE4;identity.uid_len=4;
             /* PUPI may change on each field activation; retain this session's
              * actual identity, never a stale discovery identifier. */
+            if(s_content_request.iso_pin_length &&
+               (s_type4_expected.uid_len!=4 || memcmp(dev->nfcid,s_type4_expected.uid,4)))break;
             memcpy(identity.uid,dev->nfcid,4);memcpy(identity.protocol_data,&dev->dev.nfcb.sensbRes.appData,4);
             memcpy(identity.protocol_data+4,&dev->dev.nfcb.sensbRes.protInfo,3);
             flipper_type4_io_t io={};io.exchange=rfal_isodep_exchange;io.stop=&s_stop;io.progress=&s_type4_progress;io.request=&s_content_request;
@@ -1653,7 +1697,10 @@ extern "C" bool board_nfc_type4_start(void) {
 extern "C" bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_request_t *request) {
     if(!nfc_chip_ready() || s_task || (expected && expected->kind!=BOARD_NFC_A && expected->kind!=BOARD_NFC_B) ||
        (request && (request->key_count>NFC_DESFIRE_KEYS_MAX || request->iso_aid_length>16 ||
-       (request->iso_aid_length && request->iso_aid_length<5))))return false;
+       (request->iso_aid_length && request->iso_aid_length<5) ||
+       request->iso_pin_length>NFC_ISO_PIN_MAX ||
+       (request->iso_pin_length && (!request->iso_aid_length || !expected || !expected->uid_len)) ||
+       (request->iso_directory && (request->iso_aid_length || request->key_count || request->write_length)))))return false;
     if(request && request->write_length && (!expected || expected->kind!=BOARD_NFC_A ||
        expected->type!=BOARD_NFC_T_DESFIRE || expected->uid_len!=7 ||
        request->write_length>NFC_DESFIRE_WRITE_MAX || request->iso_aid_length))return false;

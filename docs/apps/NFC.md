@@ -395,21 +395,32 @@ additional fields preserve the NDEF payload for Aether.
 The memory view displays NDEF Text (UTF-8 or UTF-16), URI and Smart Poster
 records. It also displays UTF-8 vCard contact fields, Wi-Fi WSC credentials
 (SSID, authentication mode and key when present) and Bluetooth Classic/LE OOB
-addresses and local names. The view is read-only. Decoding uses the captured
+addresses and local names. Plain-text and JSON media appear as text, and Android
+Application Records show their package name. The view is read-only. Decoding uses the captured
 bytes from NFC Forum Type-2, Type-4A/B and Type-5 tags, and MIFARE Classic sectors
 listed in a verified MIFARE Application Directory. The hexadecimal view remains
 available. The preview shows up to 16 decoded records and abbreviates values
-that exceed its display limit. Chunked NDEF records and unsupported media
-types are available in the raw view.
+that exceed its display limit. The reader validates message framing and
+reassembles chunked records before interpreting them. Unsupported types are
+available in the raw view.
 
 ISO file mode selects a supplied five-to-sixteen-byte AID and two-byte file ID.
 Bounded BER-TLV parsing recognizes FCI/FCP/FMD file size and structure. The
 reader handles transparent files, record files, GET RESPONSE, corrected Le and
 end-of-file status, with an eight-KiB capture limit and incomplete results at
 bounds. `ISO application AID`, `ISO file ID`, `ISO length` and `ISO data` retain
-that selection and its bytes in the native base document. Automatic discovery
-of arbitrary AIDs, application-specific PINs and protected ISO 7816 profiles
-are not implemented.
+that selection and its bytes in the native base document. A card with a stable
+activation identifier can receive one optional ISO VERIFY using the supplied
+one-byte PIN reference and exact encoded PIN bytes. The reader stops on
+rejection and does not retry the PIN. Neither the PIN nor its reference is
+saved. Cards requiring profile-specific secure messaging need a separate
+profile implementation.
+
+Find ISO applications reads the public EF.DIR (2F00) as a transparent or
+record file and presents its AIDs and printable labels in View memory. The
+native capture retains the directory bytes. This lists the applications the
+card advertises in EF.DIR. Cards without EF.DIR can use the explicit AID and
+file selector.
 
 The result reports application/file counts and files actually read. Its memory
 view pages by application and file, shows captured versus declared bytes, and
@@ -622,8 +633,20 @@ capture. The destination has its own optional SLIX read and write passwords.
 The reader checks for locked blocks that would need changing before writing and
 verifies changed blocks by reading them back. SLIX2 block 79 is a service-cycle
 counter and is excluded. Restore copies user blocks. The destination retains its
-UID, credentials, locks and configuration. ST25TB restoration requires a
-verified chip-specific memory map.
+UID, credentials, locks and configuration.
+
+ST25TB restore requires a complete dump and a destination with the same UID
+product code. It copies ordinary user EEPROM from block 7 through 15 on the
+512-bit models, 63 on the 2K model or 127 on the 4K models. Blocks 0–6, UID and
+the system register at FF are excluded. The reader checks the destination's
+lock register and existing bytes before programming, skips matching blocks and
+reads back each programmed block. The block maps follow the
+[ST25TB512-AT](https://www.st.com/resource/en/datasheet/st25tb512-at.pdf),
+[ST25TB512-AC](https://www.st.com/resource/en/datasheet/st25tb512-ac.pdf),
+[ST25TB02K](https://www.st.com/resource/en/datasheet/st25tb02k.pdf),
+[ST25TB04K](https://www.st.com/resource/en/datasheet/st25tb04k.pdf) and
+[SRIX512](https://www.st.com/resource/en/datasheet/srix512.pdf) data sheets.
+Physical restore verification is pending.
 
 ## NFC-V and ICODE SLIX
 

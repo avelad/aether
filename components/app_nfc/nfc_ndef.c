@@ -375,45 +375,78 @@ static void bluetooth(const uint8_t *data,size_t size,bool le,nfc_ndef_record_cb
     present(name.data,name.size,NFC_NDEF_BLUETOOTH,prefix,false,visit,context);
 }
 
-static bool walk(const uint8_t *p,size_t size,nfc_ndef_record_cb visit,void *context,unsigned depth)
+/* Each physical record contributes to at most one logical payload. */
+static bool walk(const uint8_t *p,size_t size,uint8_t *scratch,size_t *need,
+                 nfc_ndef_record_cb visit,void *context,unsigned depth);
+
+static void logical_record(uint8_t tnf,const uint8_t *type,unsigned type_size,
+                           const uint8_t *payload,size_t size,nfc_ndef_record_cb visit,
+                           void *context,unsigned depth)
+{
+    if(tnf==1 && type_size==1 && type[0]=='T' && size) {
+        unsigned skip=1+(payload[0]&0x3f);
+        if(!(payload[0]&0x40) && skip<=size)
+            present(payload+skip,size-skip,NFC_NDEF_TEXT,"",payload[0]&0x80,visit,context);
+    } else if(tnf==1 && type_size==1 && type[0]=='U' && size &&
+              payload[0]<sizeof uri_prefix/sizeof uri_prefix[0]) {
+        present(payload+1,size-1,NFC_NDEF_URI,uri_prefix[payload[0]],false,visit,context);
+    } else if(tnf==3 && type_size) {
+        present(type,type_size,NFC_NDEF_URI,"",false,visit,context);
+    } else if(tnf==2 && size) {
+        if(media_type(type,type_size,"text/vcard") || media_type(type,type_size,"text/x-vcard"))
+            vcard(payload,size,visit,context);
+        else if(media_type(type,type_size,"application/vnd.wfa.wsc"))
+            wifi((media_span_t){payload,size},visit,context);
+        else if(media_type(type,type_size,"application/vnd.bluetooth.ep.oob"))
+            bluetooth(payload,size,false,visit,context);
+        else if(media_type(type,type_size,"application/vnd.bluetooth.le.oob"))
+            bluetooth(payload,size,true,visit,context);
+        else if(media_type(type,type_size,"text/plain") || media_type(type,type_size,"application/json"))
+            present(payload,size,NFC_NDEF_TEXT,"",false,visit,context);
+    } else if(tnf==4 && type_size==15 && !memcmp(type,"android.com:pkg",15) && size) {
+        present(payload,size,NFC_NDEF_ANDROID,"",false,visit,context);
+    } else if(!depth && tnf==1 && type_size==2 && !memcmp(type,"Sp",2)) {
+        size_t nested=0;
+        if(!walk(payload,size,NULL,&nested,NULL,NULL,1))return;
+        uint8_t *buffer=nested?malloc(nested):NULL;
+        if(!nested || buffer)walk(payload,size,buffer,&nested,visit,context,1);
+        free(buffer);
+    }
+}
+
+static bool walk(const uint8_t *p,size_t size,uint8_t *scratch,size_t *need,
+                 nfc_ndef_record_cb visit,void *context,unsigned depth)
 {
     bool first=true,chunk=false;
+    size_t assembled=0;
+    uint8_t initial_tnf=0,initial_type_size=0;
+    const uint8_t *initial_type=NULL;
     while(size>=3) {
         uint8_t flags=p[0],type_size=p[1],tnf=flags&7;
         bool end=flags&0x40,more=flags&0x20,id=flags&8;
         unsigned length_size=flags&0x10?1:4;
         size_t header=2+length_size+id;
-        if(first!=(bool)(flags&0x80) || size<header || (end && more) ||
+        if(first!=(bool)(flags&0x80) || size<header || (end && more) || tnf==7 ||
            chunk!=(tnf==6) || (chunk && (id || type_size)))return false;
         uint32_t payload_size=0;
         for(unsigned i=0;i<length_size;i++)payload_size=(payload_size<<8)|p[2+i];
         unsigned id_size=id?p[header-1]:0;
         size_t body=header+type_size+id_size;
-        if(body>size || payload_size>size-body)return false;
+        if(body>size || payload_size>size-body ||
+           (!tnf && (more || type_size || id_size || payload_size)) ||
+           (tnf==5 && type_size))return false;
         const uint8_t *type=p+header,*payload=p+body;
-        if(visit && !more && !chunk) {
-            if(tnf==1 && type_size==1 && type[0]=='T' && payload_size) {
-                unsigned skip=1+(payload[0]&0x3f);
-                if(!(payload[0]&0x40) && skip<=payload_size)
-                    present(payload+skip,payload_size-skip,NFC_NDEF_TEXT,"",payload[0]&0x80,visit,context);
-            } else if(tnf==1 && type_size==1 && type[0]=='U' && payload_size &&
-                      payload[0]<sizeof uri_prefix/sizeof uri_prefix[0]) {
-                present(payload+1,payload_size-1,NFC_NDEF_URI,uri_prefix[payload[0]],false,visit,context);
-            } else if(tnf==3 && type_size) {
-                present(type,type_size,NFC_NDEF_URI,"",false,visit,context);
-            } else if(tnf==2 && payload_size) {
-                if(media_type(type,type_size,"text/vcard") || media_type(type,type_size,"text/x-vcard"))
-                    vcard(payload,payload_size,visit,context);
-                else if(media_type(type,type_size,"application/vnd.wfa.wsc"))
-                    wifi((media_span_t){payload,payload_size},visit,context);
-                else if(media_type(type,type_size,"application/vnd.bluetooth.ep.oob"))
-                    bluetooth(payload,payload_size,false,visit,context);
-                else if(media_type(type,type_size,"application/vnd.bluetooth.le.oob"))
-                    bluetooth(payload,payload_size,true,visit,context);
-            } else if(!depth && tnf==1 && type_size==2 && !memcmp(type,"Sp",2) &&
-                      walk(payload,payload_size,NULL,NULL,1)) {
-                walk(payload,payload_size,visit,context,1);
-            }
+        if(!chunk && more){
+            initial_tnf=tnf;initial_type=type;initial_type_size=type_size;assembled=0;
+        }
+        if(more || chunk){
+            if(scratch && payload_size)memcpy(scratch+assembled,payload,payload_size);
+            assembled+=payload_size;
+            if(assembled>*need)*need=assembled;
+        }
+        if(visit && !more){
+            if(chunk)logical_record(initial_tnf,initial_type,initial_type_size,scratch,assembled,visit,context,depth);
+            else logical_record(tnf,type,type_size,payload,payload_size,visit,context,depth);
         }
         size-=body+payload_size;
         p+=body+payload_size;
@@ -425,5 +458,11 @@ static bool walk(const uint8_t *p,size_t size,nfc_ndef_record_cb visit,void *con
 
 bool nfc_ndef_each(const uint8_t *message,size_t length,nfc_ndef_record_cb visit,void *context)
 {
-    return message && visit && walk(message,length,NULL,NULL,0) && walk(message,length,visit,context,0);
+    size_t need=0;
+    if(!message || !visit || length>8192 || !walk(message,length,NULL,&need,NULL,NULL,0))return false;
+    uint8_t *scratch=need?malloc(need):NULL;
+    if(need && !scratch)return false;
+    bool valid=walk(message,length,scratch,&need,visit,context,0);
+    free(scratch);
+    return valid;
 }

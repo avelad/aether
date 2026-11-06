@@ -693,8 +693,8 @@ ported stack.
 - **Save** to the card (`.nfc`, native Flipper version 4) with an optional custom name; rename and delete
   cards from the library, and act from a read or a saved card:
 - **Write** verified data back: Classic Mini/1K/4K blocks marked as read (never trailers
-  or block 0), identified Ultralight/NTAG user pages (including I2C variants), and matching NFC-V tags
-  with four-byte blocks. Each write is read back; partial results are explicit.
+  or block 0), identified Ultralight/NTAG user pages (including I2C variants), matching NFC-V tags,
+  and ordinary EEPROM on matching ST25TB models. Each write is read back; partial results are explicit.
 - **Emulate** an NFC-A UID, or memory from a complete identified Ultralight/NTAG
   dump, including known secret pages. Classic Mini/1K/4K memory emulation on V1/V2 requires all blocks and
   both keys of each sector; incomplete dumps and AIR use UID emulation.
@@ -718,7 +718,9 @@ ported stack.
   files and shows captured versus declared bytes.
 - **Read with options** uses a supplied DESFire key (DES, 2K3DES, 3K3DES or AES)
   to read protected files through D40/EV1 sessions, or selects an ISO 7816
-  application AID and file ID on NFC-A/B. Keys apply to one read and are not saved.
+  application AID and file ID on NFC-A/B. It can list advertised applications
+  from EF.DIR and optionally verify an explicitly encoded PIN on a card with a
+  stable activation identifier. Credentials apply to one read and are not saved.
 - **Save** validates native metadata and payload geometry; failed saves are reported.
 
 **What it does not do**
@@ -729,9 +731,9 @@ ported stack.
   a reader's PWD or generate model-specific PWDs.
 - Persist reader changes from Classic emulation or provide original/modified
   card synchronization workflows.
-- Restore ST25TB, run Darkside or solve hardnested captures on-device.
-- DESFire EV2 secure messaging, DESFire writes/application emulation or PIN-based
-  ISO 7816 profiles; automatic discovery of arbitrary application AIDs.
+- Run Darkside or solve hardnested captures on-device.
+- Profile-specific ISO 7816 secure messaging or discovery of applications that
+  the card does not advertise in EF.DIR.
 
 **Needs** a mounted microSD (`needs_sd`) and the keyboard accessory on V1/V2
 (`needs_keyboard`, hidden without it).

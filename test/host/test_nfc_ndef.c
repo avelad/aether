@@ -68,6 +68,33 @@ static void check_media(void)
     assert(r.count==1 && r.kind[0]==NFC_NDEF_BLUETOOTH && !strcmp(r.value[0],"CA:3B:1C:4B:3B:18"));
 }
 
+static void check_chunks(void)
+{
+    Results r={0};
+    /* Short first chunk with ID, long continuation, final short chunk, then a URI. */
+    const uint8_t chunks[]={
+        0xb9,1,2,1,'T',0x40,2,'e',
+        0x26,0,0,0,0,1,'n',
+        0x16,0,2,'H','i',
+        0x51,1,12,'U',4,'e','x','a','m','p','l','e','.','o','r','g',
+    };
+    assert(nfc_ndef_each(chunks,sizeof chunks,visit,&r));check_pair(&r);
+    uint8_t bad[sizeof chunks];memcpy(bad,chunks,sizeof bad);
+    bad[15]=0x17;
+    assert(!nfc_ndef_each(bad,sizeof bad,visit,&r) && !r.count);
+    for(size_t length=0;length<sizeof chunks;length++)
+        assert(!nfc_ndef_each(chunks,length,visit,&r) && !r.count);
+    const uint8_t app[]={
+        0xd4,15,7,'a','n','d','r','o','i','d','.','c','o','m',':','p','k','g',
+        'o','r','g','.','a','p','p',
+    };
+    assert(nfc_ndef_each(app,sizeof app,visit,&r));
+    assert(r.count==1 && r.kind[0]==NFC_NDEF_ANDROID && !strcmp(r.value[0],"org.app"));
+    r.count=0;
+    assert(mime("application/json","{\"n\":1}",7,&r));
+    assert(r.count==1 && r.kind[0]==NFC_NDEF_TEXT && !strcmp(r.value[0],"{\"n\":1}"));
+}
+
 int main(void)
 {
     Results r={0};
@@ -125,5 +152,6 @@ int main(void)
     nfc_ndef_memory(&tag,classic,sizeof classic,visit,&r);
     assert(!r.count);
     check_media();
+    check_chunks();
     puts("NDEF text, URI, Smart Poster, media and captured memory mapping vectors passed");
 }

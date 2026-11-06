@@ -78,7 +78,7 @@ LILYGO released together for the AIR's LR2021).
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; battery/charging, LoRa, NFC, nRF9151 GNSS, infrared and audio hardware checks owed; cellular integration pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; battery/charging/PD, LR2021 and audio hardware checks owed; Type-C OTG to integrate |
-| [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation and verified restores on hardware; ST25TB memory map |
+| [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation and verified restores on hardware |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the Internet on hardware |
 
@@ -477,7 +477,7 @@ keyboard gate (Phase 8).
 | NFC-V / ICODE SLIX read, files and restore | 🟢 | SLIX, SLIX-S, SLIX-L and SLIX2 identification, native files, up to 256 blocks, block security, SLIX2 metadata, supplied read/write/privacy passwords and verified user-block restore. Host vectors and simulator coverage. Physical tags owed |
 | NFC-V / SLIX emulation | 🟢 on V1/V2 | Native ISO15693/SLIX listeners, complete capture and required credentials, transparent IRQ RX and RMT MOSI TX. Host command and coding vectors. Physical reader timing owed. AIR has no configured transparent TX route |
 | FeliCa Lite-S read, save and emulate | 🟢 | Public block capture, supplied 16-byte 3DES key for protected blocks, native FeliCa Lite records, and an NFC-F target that serves captured blocks and supports reader authentication with the known key. Host crypto/frame and simulator coverage. Physical cards and readers owed |
-| ST25TB write | 🔴 | Requires a verified chip-specific memory map |
+| ST25TB write | 🟢 | Same-model restore of ordinary EEPROM with destination lock preflight and per-block read-back. Host map vectors pass. Physical writes owed |
 | Classic Mini / 4K read/write | 🟢 | 5/40 sectors and 320/4096-byte dumps; independent host geometry/restore vectors; hardware tags owed |
 | Emulation (NFC-A UID, Ultralight/NTAG memory) | 🟢 | Twelve native models; complete identified memory required, including secret pages; I2C configuration/session mapping and listener frames have host coverage; physical reader checks owed |
 | Automatic magic identification | 🟢 | Normal discovery and native memory reads show a badge only for recognized Gen1A/1B, Gen2 ATS or Gen4; inconclusive cases stay unlabelled; default-password, read-only, UID-pinned checks; physical card timing owed |
@@ -490,8 +490,8 @@ keyboard gate (Phase 8).
 | Hard/static encrypted nonce capture | 🟡 | Native per-session `.nested.log` records and explicit external-calculation result; on-device hardnested solver and Darkside are not implemented |
 | DESFire public applications and files | 🟢 | Native version/settings/app/file enumeration and bounded free-access data/value/record reads; protected data requires supplied credentials; transcript and simulator coverage; physical cards owed |
 | Type-4A/B NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP TX/RX chaining/WTX and APDU retries; B uses the owning RFAL worker; physical cards owed |
-| NDEF interpretation | 🟢 | Text, URI, Smart Poster, vCard, Wi-Fi WSC and Bluetooth Classic/LE OOB in the memory view on Type-2, Type-4A/B, Type-5 and formatted Classic. Independent host vectors and simulator coverage. Unsupported record types remain raw |
-| Selected ISO 7816 files | 🟢 | Explicit 5–16-byte AID and file ID on A/B, bounded FCI/FCP parsing, transparent/record reads and EOF handling; host transcripts and simulator coverage; no automatic application discovery or PIN/secure ISO profiles |
+| NDEF interpretation | 🟢 | Chunked and unchunked Text, URI, Smart Poster, vCard, Wi-Fi WSC, Bluetooth Classic/LE OOB, Android Application Records and text/JSON media in the memory view on Type-2, Type-4A/B, Type-5 and formatted Classic. Independent host vectors and simulator coverage. Unsupported record types remain raw |
+| Selected ISO 7816 files | 🟢 | Explicit AID/file selection, public EF.DIR enumeration and optional single ISO VERIFY on stable NFC-A/B identities. Transparent/record reads, host transcripts and simulator coverage. Profile-specific secure messaging remains pending |
 | DESFire authenticated content | 🟢 | D40/EV1 and AES EV2 supplied-key sessions, plain/MAC/encrypted reads; independent wire vectors, native-file and simulator coverage; physical cards owed |
 | DESFire verified writes and public application emulation | 🟢 | EV2 standard-file range writes to the original UID with read-back, and read-only ISO-DEP target for captured public files; protected application emulation, backup transactions, and physical card/reader checks owed |
 | Transport card summaries | 🟢 | Twenty-nine profiles across Classic, Ultralight, DESFire, ST25TB, FeliCa and ISO 7816. Captured purses, counts, dates and identifiers appear in the transport view on reads and native saves. Supported Calypso captures include public contract validity and recent event times, plus Navigo ticket counts and Rav-Kav balance where readable. Host vectors and simulator coverage; physical cards owed ([NFC](apps/NFC.md)) |
@@ -513,8 +513,7 @@ ISO15693/SLIX and ST25TB capture have implemented paths. ST25TB's six native
 models require per-model physical checks. Native files and listener command
 vectors do not establish on-air interoperability.
 Type-4A/B content and supplied-key DESFire D40/EV1 reads extend the cited reading
-baseline. ST25TB writing and DESFire protected application emulation remain
-separate extensions. Darkside and an on-device hardnested solver are outside
+baseline. DESFire protected application emulation remains a separate extension. Darkside and an on-device hardnested solver are outside
 the requested scope.
 
 ### Sub-GHz (CC1101 or LR2021)

@@ -1,5 +1,6 @@
 /* Content operation credentials and explicit file selection. Secrets are operation-local. */
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 typedef enum {NFC_DESFIRE_DES,NFC_DESFIRE_2K3DES,NFC_DESFIRE_3K3DES,NFC_DESFIRE_AES,NFC_DESFIRE_AES_EV2} nfc_desfire_cipher_t;
@@ -10,11 +11,15 @@ typedef struct {
 } nfc_desfire_key_t;
 #define NFC_DESFIRE_KEYS_MAX 16u
 #define NFC_DESFIRE_WRITE_MAX 128u
+#define NFC_ISO_PIN_MAX 32u
+#define NFC_ISO_DIRECTORY_FID 0x2f00u
 typedef struct {
     uint8_t key_count;
     nfc_desfire_key_t keys[NFC_DESFIRE_KEYS_MAX];
     uint8_t iso_aid[16],iso_aid_length;
     uint16_t iso_file;
+    bool iso_directory;
+    uint8_t iso_pin_ref,iso_pin_length,iso_pin[NFC_ISO_PIN_MAX];
     uint8_t write_file,write_length;
     uint32_t write_offset;
     uint8_t write_data[NFC_DESFIRE_WRITE_MAX];

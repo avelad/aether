@@ -45,6 +45,41 @@ static const Step desfire[]={
     {"f503","000400eeee030000040000020000"},{"bb03000000020000","00010203040506"},
     {"f504","000000eeee000000"},
 };
+static void directory_app(const uint8_t *aid,size_t size,const uint8_t *label,size_t label_size,void *context)
+{
+    unsigned *seen=context;
+    assert(*seen<2 && size==5 && aid[0]==0xa0 && aid[4]==*seen+1);
+    if(!*seen)assert(label_size==4 && !memcmp(label,"Test",4));
+    else assert(!label && !label_size);
+    (*seen)++;
+}
+
+static void st25tb_restore(void)
+{
+    /* ST DS11456/DS11495 use b23 for block 7. DS11364/DS11469
+     * and the SRIX parts use b24 for both 7 and 8. */
+    static const struct {uint8_t code;uint16_t blocks;bool individual;} models[]={
+        {0x0c,16,true},{0x06,16,true},{0x04,16,false},
+        {0x0f,64,false},{0x07,128,false},{0x03,128,false},{0x00,128,false},
+    };
+    for(unsigned i=0;i<sizeof models/sizeof *models;i++){
+        board_nfc_tag_t tag={.kind=BOARD_NFC_ST25TB,.type=BOARD_NFC_T_ST25TB,.uid_len=8,
+            .uid={0xe0,2,models[i].code<<2|3},.block_size=4};
+        assert(flipper_nfc_st25tb_info(tag.uid,&tag.st25tb_type,&tag.blocks) && tag.blocks==models[i].blocks);
+        assert(flipper_nfc_st25tb_restore(&tag,tag.blocks*4));
+        assert(!flipper_nfc_st25tb_restore(&tag,tag.blocks*4-1));
+        uint8_t otp[]={0xff,0xff,0x7f,0xff};
+        assert(flipper_nfc_st25tb_unlocked(tag.st25tb_type,7,otp)!=models[i].individual);
+        assert(flipper_nfc_st25tb_unlocked(tag.st25tb_type,8,otp));
+        otp[2]=0xff;otp[3]=0xfe;
+        assert(flipper_nfc_st25tb_unlocked(tag.st25tb_type,7,otp)==models[i].individual);
+        assert(!flipper_nfc_st25tb_unlocked(tag.st25tb_type,8,otp));
+        for(unsigned b=0;b<7;b++)assert(!flipper_nfc_st25tb_unlocked(tag.st25tb_type,b,otp));
+        assert(!flipper_nfc_st25tb_unlocked(tag.st25tb_type,255,otp));
+        assert(flipper_nfc_st25tb_unlocked(tag.st25tb_type,16,otp)==(tag.blocks>16));
+        tag.uid[1]=3;assert(!flipper_nfc_st25tb_restore(&tag,tag.blocks*4));
+    }
+}
 static void content(void){
     Iso14443_4aData *iso=iso14443_4a_alloc();
     const uint8_t uid[]={4,0x11,0x22,0x33,0x44,0x55,0x66};
@@ -105,6 +140,42 @@ static void content(void){
     assert(entry.data[0]==0xde && !memcmp(entry.iso_aid,request.iso_aid,5));
     s=(Script){.steps=iso_file,.count=3};
     assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && tag.kind==BOARD_NFC_A && s.index==3);
+    const Step pin[]={
+        iso_file[0],iso_file[1],{"002000810431323334","9000"},iso_file[2],
+    };
+    request.iso_pin_ref=0x81;request.iso_pin_length=4;memcpy(request.iso_pin,"1234",4);
+    s=(Script){.steps=pin,.count=4};
+    assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==4);
+    document[size]=0;assert(!strstr((char *)document,"31 32 33 34"));
+    Step refused[3]={pin[0],pin[1],{"002000810431323334","63c2"}};
+    s=(Script){.steps=refused,.count=3};
+    assert(!flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==3);
+    refused[2].rx="6c08";
+    s=(Script){.steps=refused,.count=3};
+    assert(!flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==3);
+    request.iso_pin_length=0;
+    const Step directory[]={
+        {"00a40204022f0000","6a82"},{"00a4000c023f00","9000"},
+        {"00a40204022f0000","62038201029000"},
+        {"00b2010400","610d4f05a000000001500454657374ffff9000"},
+        {"00b2020400","61074f05a000000002ff9000"},{"00b2030400","6a83"},
+    };
+    nfc_content_request_t discover={.iso_directory=true};io.request=&discover;
+    s=(Script){.steps=directory,.count=sizeof directory/sizeof *directory};
+    assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size) && s.index==s.count);
+    assert(tag.applications==2 && tag.files_read==1);
+    unsigned seen=0;
+    assert(flipper_nfc_file_iso_directory(document,size,directory_app,&seen) && seen==2);
+    const Step transparent[]={
+        {"00a40204022f0000","62078201018002000f9000"},
+        {"00b000000f","610d4f05a0000000015004546573749000"},
+    };
+    s=(Script){.steps=transparent,.count=2};
+    assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && tag.applications==1);
+    Step corrupt[]={transparent[0],{"00b000000f","610d4f06a0000000015004546573749000"}};
+    s=(Script){.steps=corrupt,.count=2};
+    assert(!flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==2);
+    io.request=&request;
     const Step records[]={
         {"00a4040005a00000000100","9000"},
         {"00a4000002123400","6207820102800200069000"},
@@ -237,6 +308,6 @@ static void ev2_restore(void)
     assert(!flipper_type4_write_desfire(&io) && script.index==10);
 }
 int main(void){
-    content();isodep();test_nfc_select();ev2_restore();
-    puts("DESFire/Type-4: application, EV2 write, NDEF, ISO-DEP and directed NFC-A vectors passed");
+    content();isodep();test_nfc_select();ev2_restore();st25tb_restore();
+    puts("DESFire/Type-4: application, EV2 write, NDEF, ISO directory and PIN, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
 }

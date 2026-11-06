@@ -321,32 +321,55 @@ typedef struct {uint32_t size;bool known;uint8_t structure;} IsoFile;
 static bool file_info(const uint8_t *p,size_t n,IsoFile *file,unsigned depth){
     if(depth>8)return false;
     while(n){
-        if(n<2)return false;
-        unsigned tag=*p++;n--;
-        if((tag&31)==31){unsigned count=0;uint8_t part;do{if(!n || count++==3)return false;part=*p++;n--;tag=(tag<<8)|part;}while(part&0x80);}
-        if(!n)return false;
-        size_t length=*p++;n--;
-        if(length&0x80){unsigned count=length&0x7f;if(!count || count>2 || count>n)return false;length=0;while(count--){length=length*256+*p++;n--;}}
-        if(length>n)return false;
+        unsigned tag;const uint8_t *value;size_t length;
+        if(!flipper_nfc_iso_tlv(&p,&n,&tag,&value,&length))return false;
         if(tag==0x80 || (tag==0x81 && !file->known)){
             if(!length || length>4)return false;
-            file->size=be(p,length);file->known=true;
-        }else if(tag==0x82){if(!length)return false;file->structure=(p[0]&0x38)==0x38?0xff:p[0]&7;}
-        else if(tag==0x62 || tag==0x64 || tag==0x6f){if(!file_info(p,length,file,depth+1))return false;}
-        p+=length;n-=length;
+            file->size=be(value,length);file->known=true;
+        }else if(tag==0x82){if(!length)return false;file->structure=(value[0]&0x38)==0x38?0xff:value[0]&7;}
+        else if(tag==0x62 || tag==0x64 || tag==0x6f){if(!file_info(value,length,file,depth+1))return false;}
     }
     return true;
 }
+/* VERIFY is a single explicit attempt with the card's encoded PIN.
+ * Unlike read commands, it must never be retried on an APDU status. */
+static bool verify_pin(const flipper_type4_io_t *io,const nfc_content_request_t *request)
+{
+    unsigned length=request->iso_pin_length;
+    if(!length)return true;
+    if(length>NFC_ISO_PIN_MAX)return false;
+    uint8_t cmd[5+NFC_ISO_PIN_MAX]={0,0x20,0,request->iso_pin_ref,length},reply[2];
+    memcpy(cmd+5,request->iso_pin,length);
+    size_t received=0;
+    bool ok=exchange(io,cmd,5+length,reply,sizeof reply,&received) &&
+        received==2 && reply[0]==0x90 && reply[1]==0;
+    mbedtls_platform_zeroize(cmd,sizeof cmd);
+    return ok;
+}
+
 static bool read_iso_file(const flipper_type4_io_t *io,uint8_t **bytes,size_t *size,uint8_t id[2],bool *partial){
     const nfc_content_request_t *r=io->request;
-    if(!r || r->iso_aid_length<5 || r->iso_aid_length>16)return false;
-    uint8_t select[22]={0,0xa4,4,0,r->iso_aid_length},rx[512];size_t n=0;
-    memcpy(select+5,r->iso_aid,r->iso_aid_length);
-    if(!apdu(io,select,6+r->iso_aid_length,rx,sizeof rx,&n))return false;
-    id[0]=r->iso_file>>8;id[1]=r->iso_file;
-    const uint8_t ef[]={0,0xa4,0,0,2,id[0],id[1],0};
-    if(!apdu(io,ef,sizeof ef,rx,sizeof rx,&n))return false;
-    IsoFile file={.structure=1};if(!file_info(rx,n,&file,0) || file.structure==0xff || file.structure==7)return false;
+    if(!r)return false;
+    uint8_t rx[512];size_t n=0;
+    uint16_t fid=r->iso_directory?NFC_ISO_DIRECTORY_FID:r->iso_file;
+    if(!r->iso_directory){
+        if(r->iso_aid_length<5 || r->iso_aid_length>16)return false;
+        uint8_t select[22]={0,0xa4,4,0,r->iso_aid_length};
+        memcpy(select+5,r->iso_aid,r->iso_aid_length);
+        if(!apdu(io,select,6+r->iso_aid_length,rx,sizeof rx,&n))return false;
+    }
+    id[0]=fid>>8;id[1]=fid;
+    const uint8_t ef[]={0,0xa4,r->iso_directory?2:0,r->iso_directory?4:0,2,id[0],id[1],0};
+    uint16_t selected=apdu_status(io,ef,sizeof ef,rx,sizeof rx,&n);
+    if(r->iso_directory && selected==0x6a82){
+        const uint8_t mf[]={0,0xa4,0,0x0c,2,0x3f,0x00};
+        if(apdu(io,mf,sizeof mf,rx,sizeof rx,&n))
+            selected=apdu_status(io,ef,sizeof ef,rx,sizeof rx,&n);
+    }
+    if(selected!=0x9000)return false;
+    IsoFile file={.structure=r->iso_directory?2:1};
+    if(!file_info(rx,n,&file,0) || file.structure==0xff || file.structure==7 ||
+       (!r->iso_directory && !verify_pin(io,r)))return false;
     size_t limit=file.known && file.size<NDEF_MAX?file.size:NDEF_MAX;
     uint8_t *data=malloc(limit?limit:1);if(!data)return false;
     size_t at=0;bool ended=file.known && !file.size,records=file.structure>=2;
@@ -355,7 +378,7 @@ static bool read_iso_file(const flipper_type4_io_t *io,uint8_t **bytes,size_t *s
         uint8_t cmd[]={0,records?0xb2:0xb0,records?record:at>>8,records?4:at,take};
         if(records)cmd[4]=0;
         uint16_t status=apdu_status(io,cmd,sizeof cmd,rx,sizeof rx,&n);
-        if(status==0x6282 || (records && status==0x6a83 && at) || (!records && status==0x6b00 && at))ended=true;
+        if(status==0x6282 || (records && status==0x6a83 && (at || r->iso_directory)) || (!records && status==0x6b00 && at))ended=true;
         else if(status!=0x9000 || !n){free(data);return false;}
         if(n>limit-at){free(data);return false;}
         memcpy(data+at,rx,n);at+=n;
@@ -370,7 +393,7 @@ static bool pack_iso_capture(const flipper_type4_io_t *io,const NfcDeviceBase *m
     const uint8_t id[2],const uint8_t *aid,unsigned aid_length,bool partial,
     const uint8_t *records,size_t records_size){
     uint8_t *text=NULL;size_t text_size=0;
-    bool iso=aid_length>0;
+    bool iso=aid!=NULL;
     bool ok=flipper_nfc_file_pack(model,identity,&text,&text_size);
     if(ok){
         size_t extra=(length+records_size)*3+256;uint8_t *grown=realloc(text,text_size+extra);
@@ -378,7 +401,7 @@ static bool pack_iso_capture(const flipper_type4_io_t *io,const NfcDeviceBase *m
         else{
             text=grown;size_t at=text_size;
             at+=(size_t)snprintf((char *)text+at,extra,"%s file ID: %02X %02X\n%s length: %u\n",iso?"ISO":"NDEF",id[0],id[1],iso?"ISO":"NDEF",(unsigned)length);
-            if(iso){
+            if(aid_length){
                 at+=(size_t)snprintf((char *)text+at,extra-(at-text_size),"ISO application AID:");
                 for(unsigned i=0;i<aid_length;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",aid[i]);
                 text[at++]='\n';
@@ -404,7 +427,7 @@ static bool pack_iso_capture(const flipper_type4_io_t *io,const NfcDeviceBase *m
 static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
     board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size,bool *found){
     uint8_t *bytes=NULL,id[2];size_t length=0;bool partial=false;
-    bool iso=io->request && io->request->iso_aid_length;
+    bool iso=io->request && (io->request->iso_aid_length || io->request->iso_directory);
     bool read=iso?read_iso_file(io,&bytes,&length,id,&partial):read_ndef(io,&bytes,&length,id);
     if(found)*found=read;
     bool ok=read &&
@@ -495,7 +518,7 @@ static bool capture_tmoney(const flipper_type4_io_t *io,const Iso14443_4aData *i
 bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_nfc_tag_t *tag,
                         uint8_t *document,size_t cap,size_t *size){
     if(!io || !io->exchange || !iso_data || !tag || !document || !size)return false;
-    if(io->request && io->request->iso_aid_length)return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size,NULL);
+    if(io->request && (io->request->iso_aid_length || io->request->iso_directory))return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size,NULL);
     uint8_t version[28];uint8_t *text=NULL;size_t text_size=0;bool ok=false,partial=false;
     if(desfire_version(io,version)){
         MfDesfireData *data=mf_desfire_alloc();iso14443_4a_copy(data->iso14443_4a_data,iso_data);
@@ -547,7 +570,7 @@ bool flipper_type4_read_b(const flipper_type4_io_t *io,const board_nfc_tag_t *id
     memcpy(base->uid,identity->uid,4);memcpy(base->app_data,identity->protocol_data,4);memcpy(&base->protocol_info,identity->protocol_data+4,3);
     bool found=false;
     bool ok=pack_iso_content(io,&nfc_device_iso14443_4b,model,tag,document,cap,size,&found);
-    if(!found && !stopped(io) && !(io->request && io->request->iso_aid_length))
+    if(!found && !stopped(io) && !(io->request && (io->request->iso_aid_length || io->request->iso_directory)))
         ok=capture_calypso(io,&nfc_device_iso14443_4b,model,tag,document,cap,size);
     iso14443_4b_free(model);if(ok && io->progress)*io->progress=100;return ok;
 }

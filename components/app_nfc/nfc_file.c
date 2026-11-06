@@ -94,8 +94,7 @@ bool nfc_card_writable(const board_nfc_tag_t *t, size_t len)
                 nfc_classic_valid(t->valid_blocks, b)) return true;
         }
     }
-    /* ST25TB restore needs a verified chip-specific memory map. */
-    return false;
+    return flipper_nfc_st25tb_restore(t,len);
 }
 static bool native_path(const char *path,bool *shadow)
 {

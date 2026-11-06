@@ -626,7 +626,7 @@ static int run_nfc_test(void)
             os_ui_set_rotation_mode(wide?90:0);os_app_open("nfc");settle(140);
             step("open DESFire content options",nfc_sync_tap(lv_screen_active(),"Read with options"));
             lv_obj_t *method=nfc_dropdown_at(0);
-            step("writing is offered for a stable DESFire identity",method && lv_dropdown_get_option_count(method)==4);
+            step("writing is offered for a stable DESFire identity",method && lv_dropdown_get_option_count(method)==5);
             if(method){lv_dropdown_set_selected(method,3);lv_obj_send_event(method,LV_EVENT_VALUE_CHANGED,NULL);}
             settle(80);
             step("write is explicit and invalid input is rejected",nfc_tap_visible("Write"));settle(30);
@@ -667,6 +667,13 @@ static int run_nfc_test(void)
             const char *error=b?"Enter a 5–16-byte AID and a 2-byte file ID.":"Check the AID, key number and key length.";
             step("validation error is visible",nfc_fully_visible(find_by_text(lv_screen_active(),nfc_word(error))));
             nfc_content_fill(b);
+            if(b){
+                lv_obj_t *ref=nfc_field_at(2),*pin=nfc_field_at(3);
+                step("the optional ISO PIN is masked",ref && pin && lv_textarea_get_password_mode(pin));
+                if(ref)lv_textarea_set_text(ref,"81");
+                if(pin)lv_textarea_set_text(pin,"31323334");
+                setenv("AETHER_NFC_CONTENT_EXPECT","iso-pin",1);
+            }
             os_ui_set_rotation_mode(wide?0:90);settle(50);os_ui_set_rotation_mode(wide?90:0);settle(50);
             lv_obj_t *aid=nfc_field_at(0);step("rotation preserves the literal AID",aid && !strcmp(lv_textarea_get_text(aid),b?"a000000001":"010203"));
             if(!b){lv_obj_t *key=nfc_field_at(2);step("rotation preserves the operation key",key && !strcmp(lv_textarea_get_text(key),"000102030405060708090a0b0c0d0e0f"));}
@@ -681,11 +688,35 @@ static int run_nfc_test(void)
             step("leave content view",nfc_tap_visible("Done"));settle(30);
             step("content credentials can be opened again",nfc_tap_visible("Read with options"));settle(30);
             if(!b){lv_obj_t *key=nfc_field_at(2);step("keys are cleared between reads",key && !lv_textarea_get_text(key)[0]);}
+            else{
+                lv_obj_t *pin=nfc_field_at(3);
+                step("the PIN is cleared between reads",pin && !lv_textarea_get_text(pin)[0]);
+                setenv("AETHER_NFC_CONTENT_EXPECT","iso",1);
+            }
             nfc_content_fill(b);step("start content before Back",nfc_tap_visible("Read content"));os_view_pop();settle(150);
             step("Back cancels content and releases NFC",os_chip_foreground(OS_CHIP_NFC)==NULL && !strcmp(os_app_current(),"nfc"));
             step("content can reopen after cancellation",nfc_tap_visible("Read with options"));settle(30);
             nfc_content_fill(b);step("start content before Home",nfc_tap_visible("Read content"));os_app_home();settle(150);
             step("Home releases content and its widgets",os_chip_foreground(OS_CHIP_NFC)==NULL && !strcmp(os_app_current(),"launcher"));
+            if(b){
+                snprintf(fixture,sizeof fixture,"%s/type4b-directory.nfc",getenv("AETHER_NFC_FIXTURES"));
+                setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC_CONTENT_EXPECT","iso-directory",1);
+                os_app_open("nfc");settle(130);
+                step("open ISO discovery options",nfc_tap_visible("Read with options"));settle(30);
+                dd=nfc_dropdown_at(0);
+                step("the ISO directory is offered on Type-4B",dd && lv_dropdown_get_option_count(dd)==3);
+                if(dd){lv_dropdown_set_selected(dd,2);lv_obj_send_event(dd,LV_EVENT_VALUE_CHANGED,NULL);}
+                settle(40);
+                step("ISO directory reading needs no credentials",!nfc_field_at(0));
+                nfc_capture("iso-directory-form",wide);
+                step("read the ISO directory",nfc_tap_visible("Read content"));
+                for(unsigned wait=0;wait<250 && !nfc_says("Applications and content");wait++)settle(10);
+                step("open the ISO directory in memory",nfc_tap_visible("View memory"));settle(40);
+                step("both application IDs and the directory title are shown",
+                     says("A000000001") && says("A000000002") && nfc_says("ISO applications"));
+                nfc_capture("iso-directory-memory",wide);
+                os_app_home();settle(40);
+            }
         }
         printf("nfc secure content: %d failures\n",s_story_fail);return s_story_fail?1:0;
     }

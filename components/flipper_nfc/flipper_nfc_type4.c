@@ -40,8 +40,9 @@ static NfcCommand callback(NfcGenericEvent event,void *context){
     const Iso14443_4aData *data=iso14443_4a_poller_get_data(c->poller);
     const Iso14443_3aData *base=data->iso14443_3a_data;
     bool writing=c->request && c->request->write_length;
+    bool credentials=c->request && c->request->iso_pin_length;
     if(c->expected && (base->uid_len!=c->expected->uid_len || memcmp(base->uid,c->expected->uid,base->uid_len)) &&
-       (writing || !(base->uid_len==4 && base->uid[0]==0x08 && c->expected->uid_len==4 && c->expected->uid[0]==0x08))){
+       (writing || credentials || !(base->uid_len==4 && base->uid[0]==0x08 && c->expected->uid_len==4 && c->expected->uid[0]==0x08))){
         furi_thread_flags_set(c->caller,1);return NfcCommandStop;
     }
     flipper_isodep_t session={.frame=frame,.context=c,.stop=&c->abort,.fwt_fc=iso14443_4a_get_fwt_fc_max(data)};

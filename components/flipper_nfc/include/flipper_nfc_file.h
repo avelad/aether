@@ -17,6 +17,11 @@ bool flipper_nfc_file_structured(const board_nfc_tag_t *tag);
 uint32_t flipper_nfc_tmobilitat_serial(const uint8_t *history,size_t size);
 bool flipper_nfc_tmoney_ats(const uint8_t *history,size_t size);
 bool flipper_nfc_file_tmoney_balance(const uint8_t *text,size_t size,uint32_t *balance);
+/* Visit the AIDs and optional display labels captured from ISO 7816 EF.DIR. */
+typedef void (*flipper_nfc_iso_app_cb)(const uint8_t *aid,size_t aid_size,
+                                      const uint8_t *label,size_t label_size,void *context);
+bool flipper_nfc_file_iso_directory(const uint8_t *text,size_t size,
+                                   flipper_nfc_iso_app_cb callback,void *context);
 bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint8_t aid[3]);
 /* Returns an owned copy of a nonempty native Type-4 NDEF payload. */
 uint8_t *flipper_nfc_file_ndef(const uint8_t *text,size_t size,size_t *length);
@@ -38,6 +43,10 @@ typedef bool (*flipper_nfc_content_cb)(const flipper_nfc_content_t *content,void
 bool flipper_nfc_file_content_each(const uint8_t *text,size_t size,
                                   flipper_nfc_content_cb callback,void *context);
 bool flipper_nfc_st25tb_info(const uint8_t uid[8],uint8_t *type,uint16_t *blocks);
+
+/* Restore only the normal EEPROM range, beginning at block 7. */
+bool flipper_nfc_st25tb_restore(const board_nfc_tag_t *tag,size_t length);
+bool flipper_nfc_st25tb_unlocked(uint8_t type,unsigned block,const uint8_t otp[4]);
 
 #ifdef __cplusplus
 }

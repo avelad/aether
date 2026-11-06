@@ -1161,10 +1161,15 @@ bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_r
         if(key->cipher!=NFC_DESFIRE_AES_EV2 || key->number || memcmp(key->application,"\x01\x02\x03",3))
             return false;
         for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
-    }else if(mode && !strcmp(mode,"iso")){
+    }else if(mode && !strcmp(mode,"iso-directory")){
+        if(!expected || expected->kind!=BOARD_NFC_B || !request || !request->iso_directory ||
+           request->iso_aid_length || request->iso_pin_length)return false;
+    }else if(mode && (!strcmp(mode,"iso") || !strcmp(mode,"iso-pin"))){
         const uint8_t aid[]={0xa0,0,0,0,1};
         if(!expected || !request || request->key_count || request->iso_aid_length!=5 ||
            memcmp(request->iso_aid,aid,5) || request->iso_file!=0x1234)return false;
+        if(!strcmp(mode,"iso-pin") && (request->iso_pin_ref!=0x81 ||
+           request->iso_pin_length!=4 || memcmp(request->iso_pin,"1234",4)))return false;
     }
     return board_nfc_type4_start();
 }

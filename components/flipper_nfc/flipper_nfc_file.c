@@ -43,6 +43,75 @@ bool flipper_nfc_st25tb_info(const uint8_t uid[8],uint8_t *type,uint16_t *blocks
     *blocks=st25tb_get_block_count(*type);return true;
 }
 
+bool flipper_nfc_st25tb_restore(const board_nfc_tag_t *tag,size_t length) {
+    uint8_t type;uint16_t blocks;
+    return tag && tag->kind==BOARD_NFC_ST25TB && tag->type==BOARD_NFC_T_ST25TB &&
+        tag->uid_len==8 && tag->uid[0]==0xe0 && tag->uid[1]==0x02 &&
+        flipper_nfc_st25tb_info(tag->uid,&type,&blocks) && type==tag->st25tb_type &&
+        tag->block_size==4 && tag->blocks==blocks && length==(size_t)blocks*4;
+}
+
+bool flipper_nfc_st25tb_unlocked(uint8_t type,unsigned block,const uint8_t otp[4]) {
+    if(type>=St25tbTypeNum || block<7 || block>=st25tb_get_block_count(type))return false;
+    if(block>=16)return true;
+    /* ST sends each block least significant byte first. The 512AT/AC map
+     * has individual lock bits; the other models share b24 for blocks 7–8. */
+    unsigned bit=16+block;
+    if(block==7 && type!=St25tbType512At && type!=St25tbType512Ac)bit=24;
+    return (otp[bit/8] & (1u<<(bit%8)))!=0;
+}
+
+bool flipper_nfc_iso_tlv(const uint8_t **data,size_t *size,unsigned *tag,
+                         const uint8_t **value,size_t *length)
+{
+    const uint8_t *p=*data;size_t n=*size;
+    if(n<2)return false;
+    *tag=*p++;n--;
+    if((*tag&31)==31){
+        unsigned count=0;uint8_t part;
+        do{
+            if(!n || count++==3)return false;
+            part=*p++;n--;*tag=(*tag<<8)|part;
+        }while(part&0x80);
+    }
+    if(!n)return false;
+    *length=*p++;n--;
+    if(*length&0x80){
+        unsigned count=*length&0x7f;
+        if(!count || count>2 || count>n)return false;
+        *length=0;
+        while(count--){*length=*length*256+*p++;n--;}
+    }
+    if(*length>n)return false;
+    *value=p;*data=p+*length;*size=n-*length;
+    return true;
+}
+
+static bool iso_directory(const uint8_t *data,size_t size,uint16_t *count,
+                          flipper_nfc_iso_app_cb callback,void *context)
+{
+    *count=0;
+    while(size){
+        if(*data==0xff || !*data){data++;size--;continue;}
+        unsigned tag;const uint8_t *value;size_t length;
+        if(!flipper_nfc_iso_tlv(&data,&size,&tag,&value,&length))return false;
+        if(tag!=0x61)continue;
+        const uint8_t *aid=NULL,*label=NULL;size_t aid_size=0,label_size=0;
+        while(length){
+            const uint8_t *field;size_t field_size;
+            if(!flipper_nfc_iso_tlv(&value,&length,&tag,&field,&field_size))return false;
+            if(tag==0x4f){
+                if(aid || !field_size || field_size>16)return false;
+                aid=field;aid_size=field_size;
+            }else if(tag==0x50 && !label){label=field;label_size=field_size;}
+        }
+        if(!aid)return false;
+        (*count)++;
+        if(callback)callback(aid,aid_size,label,label_size,context);
+    }
+    return true;
+}
+
 /* Reject oversized counts and malformed Classic byte tokens before entering
  * upstream loaders, which assume files produced by a trusted Flipper. */
 static bool preflight(const uint8_t *text, size_t size) {
@@ -197,6 +266,7 @@ typedef struct {
     FlipperFormat *ff;const NfcDeviceBase *model;void *data;
     uint8_t uid[10],uid_len,*ndef;uint32_t ndef_length;uint16_t ndef_id;bool has_ndef;
     uint8_t iso_aid[16],iso_aid_length;bool iso_file;
+    uint16_t iso_applications;
     uint8_t *empty_files;size_t empty_count;bool content_checked;
     uint8_t *calypso;unsigned calypso_count,calypso_files;
 } Native;
@@ -347,15 +417,21 @@ static bool native_open(const uint8_t *text,size_t size,Native *n) {
             if(!flipper_format_read_hex(ff,n->iso_file?"ISO file ID":"NDEF file ID",id,2))break;
             n->ndef_id=((uint16_t)id[0]<<8)|id[1];
             if(n->iso_file){
-                flipper_format_rewind(ff);if(!flipper_format_get_value_count(ff,"ISO application AID",&count) || count<5 || count>16)break;
-                n->iso_aid_length=count;flipper_format_rewind(ff);
-                if(!flipper_format_read_hex(ff,"ISO application AID",n->iso_aid,count))break;
+                flipper_format_rewind(ff);
+                if(flipper_format_key_exist(ff,"ISO application AID")){
+                    flipper_format_rewind(ff);
+                    if(!flipper_format_get_value_count(ff,"ISO application AID",&count) || count<5 || count>16)break;
+                    n->iso_aid_length=count;flipper_format_rewind(ff);
+                    if(!flipper_format_read_hex(ff,"ISO application AID",n->iso_aid,count))break;
+                }else if(n->ndef_id!=NFC_ISO_DIRECTORY_FID)break;
             }
             if(n->ndef_length) {
                 flipper_format_rewind(ff);if(!flipper_format_get_value_count(ff,n->iso_file?"ISO data":"NDEF data",&count) || count!=n->ndef_length)break;
                 n->ndef=malloc(count);if(!n->ndef)break;
                 flipper_format_rewind(ff);if(!flipper_format_read_hex(ff,n->iso_file?"ISO data":"NDEF data",n->ndef,count))break;
             }
+            if(n->iso_file && !n->iso_aid_length &&
+               !iso_directory(n->ndef,n->ndef_length,&n->iso_applications,NULL,NULL))break;
             n->has_ndef=true;
             flipper_format_rewind(ff);
             if(flipper_format_key_exist(ff,"Aether Calypso records") && !native_calypso(n))break;
@@ -505,7 +581,8 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
                     }
                 }
                 if(source.has_ndef){
-                    t.applications=1;t.files=t.files_read=1+source.calypso_files;
+                    t.applications=source.iso_file && !source.iso_aid_length?source.iso_applications:1;
+                    t.files=t.files_read=1+source.calypso_files;
                     t.content_bytes=source.ndef_length+source.calypso_count*FLIPPER_CALYPSO_RECORD_BYTES;
                 }
             }
@@ -767,6 +844,18 @@ bool flipper_nfc_file_tmoney_balance(const uint8_t *text,size_t size,uint32_t *b
     native_close(&n);
     return ok;
 }
+bool flipper_nfc_file_iso_directory(const uint8_t *text,size_t size,
+                                   flipper_nfc_iso_app_cb callback,void *context)
+{
+    Native n;
+    if(!callback || !native_open(text,size,&n))return false;
+    uint16_t count;
+    bool found=n.iso_file && !n.iso_aid_length &&
+        iso_directory(n.ndef,n.ndef_length,&count,callback,context);
+    native_close(&n);
+    return found;
+}
+
 bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint8_t aid[3]) {
     Native n;
     if(!aid || !native_open(text,size,&n))return false;
