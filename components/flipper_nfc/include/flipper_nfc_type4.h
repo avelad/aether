@@ -4,6 +4,11 @@
 typedef bool (*flipper_type4_exchange_t)(void *context,const uint8_t *tx,size_t tx_len,
                                         uint8_t *rx,size_t capacity,size_t *rx_len);
 typedef struct {
+    nfc_passport_t fields;
+    uint8_t *jpeg;
+    size_t jpeg_size;
+} flipper_passport_capture_t;
+typedef struct {
     flipper_type4_exchange_t exchange;
     void *context;
     const volatile bool *stop;
@@ -11,6 +16,7 @@ typedef struct {
     const nfc_content_request_t *request;
     void (*random)(void *context,uint8_t *bytes,size_t size);
     void *random_context;
+    flipper_passport_capture_t *passport;
 } flipper_type4_io_t;
 /* Read DESFire applications/files, NFC Forum Type-4A/B NDEF or an explicitly
  * selected ISO file. Provided credentials authenticate DESFire read sessions;
@@ -19,6 +25,7 @@ typedef struct {
 extern "C" {
 #endif
 
+bool flipper_passport_mrz_check(const uint8_t *part,size_t count,bool digits);
 bool flipper_type4_is_desfire(const flipper_type4_io_t *io);
 bool flipper_type4_write_desfire(const flipper_type4_io_t *io);
 bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso14443_4a_data,
@@ -28,7 +35,8 @@ bool flipper_type4_read_b(const flipper_type4_io_t *io,const board_nfc_tag_t *id
 bool flipper_nfc_type4_run(const volatile bool *stop,volatile unsigned *progress,
                           board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
 bool flipper_nfc_content_run(const board_nfc_tag_t *expected,const nfc_content_request_t *request,
-    const volatile bool *stop,volatile unsigned *progress,board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
+    const volatile bool *stop,volatile unsigned *progress,board_nfc_tag_t *tag,uint8_t *document,
+    size_t capacity,size_t *size,flipper_passport_capture_t *passport);
 
 #ifdef __cplusplus
 }

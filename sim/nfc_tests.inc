@@ -764,6 +764,8 @@ static int run_nfc_test(void)
                 nfc_capture("bac-memory",wide);
                 os_app_home();settle(40);
                 setenv("AETHER_NFC_CONTENT_EXPECT","pace",1);
+                char photo[512];snprintf(photo,sizeof photo,"%s/nfc-passport-example.jpg",getenv("AETHER_NFC_FIXTURES"));
+                setenv("AETHER_NFC_PASSPORT","1",1);setenv("AETHER_NFC_PASSPORT_PHOTO",photo,1);
                 os_app_open("nfc");settle(130);
                 step("open the PACE form",nfc_tap_visible("Read with options"));settle(40);
                 dd=nfc_dropdown_at(0);
@@ -777,12 +779,26 @@ static int run_nfc_test(void)
                 step("reject a short CAN",nfc_tap_visible("Read content"));settle(30);
                 step("PACE input validation is shown",nfc_says("Check the MRZ line or the six CAN digits."));
                 if(secret)lv_textarea_set_text(secret,"123456");
-                step("read EF.COM with the PACE CAN",nfc_tap_visible("Read content"));
-                for(unsigned wait=0;wait<250 && !nfc_says("Applications and content");wait++)settle(10);
+                step("read the passport with the PACE CAN",nfc_tap_visible("Read content"));
+                for(unsigned wait=0;wait<250 && !nfc_says("Passport details");wait++)settle(10);
+                step("the passport opens its holder view",nfc_says("Passport details"));
+                const char *values[]={"LUCIA","VEGA SALAS","ESP","DEMO00001","14/05/92","22/09/31"};
+                lv_obj_update_layout(lv_screen_active());
+                bool shown=true;
+                for(unsigned i=0;i<sizeof values/sizeof *values;i++)
+                    shown=shown && nfc_fully_visible(find_by_text(lv_screen_active(),values[i]));
+                step("all six fields fit in the holder view",shown);
+                lv_obj_t *image=nfc_widget_at(lv_screen_active(),&lv_image_class,&(unsigned){0});
+                step("the holder view displays the full photo",nfc_fully_visible(image) && nfc_says("Face photo"));
+                nfc_capture("passport-holder",wide);
+                step("Done returns to the content result",nfc_tap_visible("Done"));settle(40);
+                step("the holder view can reopen from the result",nfc_tap_visible("Passport details"));settle(40);
+                step("the reopened holder is the same",says("DEMO00001") && nfc_tap_visible("Done"));settle(40);
                 step("open the PACE passport file index",nfc_tap_visible("View memory"));settle(40);
                 step("PACE shows the same LDS file index",says("LDS 01.06") && says("DG1") && says("DG2"));
                 nfc_capture("pace-memory",wide);
                 os_app_home();settle(40);
+                unsetenv("AETHER_NFC_PASSPORT");unsetenv("AETHER_NFC_PASSPORT_PHOTO");
             }else{
                 snprintf(fixture,sizeof fixture,"%s/type4-ndef-handover.nfc",getenv("AETHER_NFC_FIXTURES"));
                 setenv("AETHER_NFC_TYPE4_FILE",fixture,1);unsetenv("AETHER_NFC_CONTENT_EXPECT");

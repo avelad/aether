@@ -494,7 +494,8 @@ bool board_nfc_ultralight_write_start(const board_nfc_tag_t *source,const uint8_
 bool board_nfc_type4_start(void);
 bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_request_t *request);
 board_nfc_data_state_t board_nfc_type4_status(unsigned *percent);
-bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
+bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size,
+                           nfc_passport_t *passport);
 
 /* --- sub-GHz (CC1101) -----------------------------------------------------
  *

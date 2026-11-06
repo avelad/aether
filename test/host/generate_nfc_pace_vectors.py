@@ -103,11 +103,14 @@ def sm(header, selected=b"", length=0, reply=b""):
     global ssc
     ssc += 1
     count = ssc.to_bytes(16, "big")
-    body = bytes.fromhex("9701")+bytes([length]) if length else b""
+    header = bytes.fromhex(header)
+    odd = header[1] & 1
+    body = b""
     if selected:
         encrypted = aes(enc, pad(selected), aes(enc, count))
-        body = bytes([0x87, 1+len(encrypted), 1])+encrypted
-    header = bytes.fromhex(header)
+        body = (bytes([0x85, len(encrypted)]) if odd else bytes([0x87, 1+len(encrypted), 1]))+encrypted
+    if length:
+        body += bytes.fromhex("9701")+bytes([length])
     body += b"\x8e\x08"+cmac(mac, pad(count+pad(header)+body))
     tx = header+bytes([len(body)])+body+b"\0"
     ssc += 1
@@ -115,7 +118,7 @@ def sm(header, selected=b"", length=0, reply=b""):
     body = b""
     if reply:
         encrypted = aes(enc, pad(reply), aes(enc, count))
-        body = bytes([0x87, 1+len(encrypted), 1])+encrypted
+        body = (bytes([0x85, len(encrypted)]) if odd else bytes([0x87, 1+len(encrypted), 1]))+encrypted
     body += bytes.fromhex("99029000")
     step(tx, body+b"\x8e\x08"+cmac(mac, pad(count+body)))
 
@@ -125,12 +128,45 @@ sm("0ca4040c", bytes.fromhex("a0000002471001"))
 sm("0ca4020c", bytes.fromhex("011e"))
 sm("0cb00000", length=4, reply=directory[:4])
 sm("0cb00004", length=18, reply=directory[4:])
+base_count = len(steps)
+
+
+def tlv(tag, value):
+    assert len(value) < 128
+    return bytes.fromhex(tag) + bytes([len(value)]) + value
+
+
+def read_file(fid, value):
+    sm("0ca4020c", bytes.fromhex(fid))
+    sm("0cb00000", length=4, reply=value[:4])
+    sm("0cb00004", length=len(value)-4, reply=value[4:])
+
+
+# ICAO Doc 9303 part 10, Appendix A.2, TD3 DG1 example.
+mrz = b"P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<L898902C<3UTO6908061F9406236ZE184226B<<<<<14"
+assert len(mrz) == 88
+read_file("0101", tlv("61", tlv("5f1f", mrz)))
+# Minimal JPEG header for exercising extraction from an ISO 19794-5 record.
+jpeg = bytes.fromhex("ffd8ffc0000b0800b4009001011100")
+face = bytearray(32)
+face[:4] = (len(face) + len(jpeg)).to_bytes(4, "big")
+face[22:26] = bytes.fromhex("009000b4")
+fac = b"FAC\0" + b"010\0" + (14 + len(face) + len(jpeg)).to_bytes(4, "big") + b"\0\x01"
+read_file("0102", tlv("75", tlv("7f61", tlv("02", b"\x01") +
+                              tlv("7f60", tlv("5f2e", fac + face + jpeg)))))
+holder_end = len(steps)
+ssc = 0
+sm("0cb10000", selected=bytes.fromhex("54028000"), length=6, reply=bytes.fromhex("5304deadbeef"))
 mrz_password = hashlib.sha1(b"L898902C<369080619406236").digest()
 mrz_mse = steps[3][0].replace("83010284", "83010184")
 mrz_nonce = "7c128010" + aes(kdf(mrz_password, 3), nonce).hex() + "9000"
 Path("test/host/fixtures/nfc-pace-ecdh.h").write_text(
     "/* Synthetic BSI TR-03110 PACE transcript from independent affine math and OpenSSL. */\n"
     "static const Step pace_trace[]={\n"
-    + "".join(f'    {{"{tx}","{rx}"}},\n' for tx, rx in steps) + "};\n"
+    + "".join(f'    {{"{tx}","{rx}"}},\n' for tx, rx in steps[:base_count]) + "};\n"
+    + "static const Step pace_holder_trace[]={\n"
+    + "".join(f'    {{"{tx}","{rx}"}},\n' for tx, rx in steps[base_count:holder_end]) + "};\n"
+    + f'static const Step pace_extended_offset={{"{steps[-1][0]}","{steps[-1][1]}"}};\n'
+    + f'static const char pace_session_enc[]="{enc.hex()}",pace_session_mac[]="{mac.hex()}";\n'
     + f'static const Step pace_mrz_mse={{"{mrz_mse}","9000"}};\n'
     + f'static const Step pace_mrz_nonce={{"{steps[4][0]}","{mrz_nonce}"}};\n')

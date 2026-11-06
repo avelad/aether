@@ -38,6 +38,7 @@
 
 #if BOARD_HAS_NFC
 
+#include <algorithm>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -127,6 +128,16 @@ static bool nfc_air_mode(Driver &d, bool active)
 static SemaphoreHandle_t s_mutex;
 static TaskHandle_t       s_task;
 static volatile bool      s_stop;
+static flipper_passport_capture_t s_passport;
+
+static void clear_passport()
+{
+    if(s_passport.jpeg)mbedtls_platform_zeroize(s_passport.jpeg,s_passport.jpeg_size);
+    if(s_passport.fields.pixels)mbedtls_platform_zeroize(s_passport.fields.pixels,s_passport.fields.bytes);
+    free(s_passport.jpeg);
+    free(s_passport.fields.pixels);
+    mbedtls_platform_zeroize(&s_passport,sizeof s_passport);
+}
 static volatile bool      s_reading;
 static board_nfc_read_mode_t s_read_mode;
 
@@ -1264,6 +1275,7 @@ extern "C" void board_nfc_stop(void)
         for(int i=0;i<100 && s_task;i++)vTaskDelay(pdMS_TO_TICKS(5));
     }
     if(!s_task) {
+        clear_passport();
         mbedtls_platform_zeroize(s_emu_password,sizeof s_emu_password);
         __atomic_store_n(&s_emu_capture_state,BOARD_NFC_DATA_IDLE,__ATOMIC_RELEASE);
     }
@@ -1691,6 +1703,7 @@ static bool type4_b_read(void){
             memcpy(identity.uid,dev->nfcid,4);memcpy(identity.protocol_data,&dev->dev.nfcb.sensbRes.appData,4);
             memcpy(identity.protocol_data+4,&dev->dev.nfcb.sensbRes.protInfo,3);
             flipper_type4_io_t io={};io.exchange=rfal_isodep_exchange;io.stop=&s_stop;io.progress=&s_type4_progress;io.request=&s_content_request;io.random=type4_random;
+            io.passport=&s_passport;
             ok=flipper_type4_read_b(&io,&identity,&s_type4_tag,s_type4_document,FLIPPER_NFC_PAYLOAD_MAX,&s_type4_size);break;
         }
         vTaskDelay(pdMS_TO_TICKS(1));
@@ -1699,16 +1712,51 @@ static bool type4_b_read(void){
     for(unsigned wait=0;wait<50 && rfalNfcGetState()!=RFAL_NFC_STATE_IDLE;wait++){chip->NfcWorker();vTaskDelay(pdMS_TO_TICKS(1));}
     return ok && !s_stop;
 }
+static void decode_passport_photo()
+{
+    if(!s_passport.jpeg)return;
+    uint8_t *pixels=nullptr;size_t bytes=0;uint32_t w=0,h=0;
+    bool decoded=board_jpeg_decode_rgb565(s_passport.jpeg,s_passport.jpeg_size,&pixels,&bytes,&w,&h);
+    mbedtls_platform_zeroize(s_passport.jpeg,s_passport.jpeg_size);
+    free(s_passport.jpeg);s_passport.jpeg=nullptr;s_passport.jpeg_size=0;
+    if(!decoded)return;
+
+    const uint32_t dw=NFC_PASSPORT_PHOTO_WIDTH,dh=NFC_PASSPORT_PHOTO_HEIGHT;
+    const size_t size=(size_t)dw*dh*2,alignment=board_ppa_align();
+    const size_t allocation=(size+alignment-1)&~(alignment-1);
+    auto *out=(uint16_t *)heap_caps_aligned_alloc(alignment,allocation,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if(out){
+        memset(out,0,allocation);
+        if(!board_ppa_init() || !board_ppa_fit(pixels,w,h,out,allocation,dw,dh,0)){
+            const bool width_limited=dw*h<=dh*w;
+            const uint32_t fit_w=width_limited?dw:std::max(1u,(dh*w+h/2)/h);
+            const uint32_t fit_h=width_limited?std::max(1u,(dw*h+w/2)/w):dh;
+            auto *src=(const uint16_t *)pixels;
+            auto *dst=out+(dh-fit_h)/2*dw+(dw-fit_w)/2;
+            for(uint32_t y=0;y<fit_h;y++)
+                for(uint32_t x=0;x<fit_w;x++)dst[y*dw+x]=src[(y*h/fit_h)*w+x*w/fit_w];
+        }
+        s_passport.fields.pixels=(uint8_t *)out;
+        s_passport.fields.bytes=size;
+        s_passport.fields.width=dw;s_passport.fields.height=dh;
+    }
+    mbedtls_platform_zeroize(pixels,bytes);
+    free(pixels);
+}
+
 static void type4_task(void *arg) {
     (void)arg;auto &d=Driver::GetInstance();
     bool b=s_type4_expected.kind==BOARD_NFC_B;
     if(!b)flipper_nfc_select_target(&s_type4_expected);
     bool ok=b?type4_b_read():flipper_nfc_content_run(s_type4_expected.uid_len?&s_type4_expected:nullptr,&s_content_request,
-        &s_stop,&s_type4_progress,&s_type4_tag,s_type4_document,FLIPPER_NFC_PAYLOAD_MAX,&s_type4_size);
+        &s_stop,&s_type4_progress,&s_type4_tag,s_type4_document,FLIPPER_NFC_PAYLOAD_MAX,&s_type4_size,&s_passport);
     flipper_nfc_select_target(nullptr);
     mbedtls_platform_zeroize(&s_content_request,sizeof s_content_request);
     if(!b){d.DeinitSt25r3916();d.InitSt25r3916();}NFC_SLEEP(d);
-    s_type4_state=ok?BOARD_NFC_DATA_DONE:BOARD_NFC_DATA_ERROR;
+    if(ok && !s_stop)decode_passport_photo();
+    if(s_stop)ok=false;
+    if(!ok)clear_passport();
+    __atomic_store_n(&s_type4_state,ok?BOARD_NFC_DATA_DONE:BOARD_NFC_DATA_ERROR,__ATOMIC_RELEASE);
     s_task=nullptr;vTaskDelete(nullptr);
 }
 extern "C" bool board_nfc_type4_start(void) {
@@ -1726,6 +1774,7 @@ extern "C" bool board_nfc_content_start(const board_nfc_tag_t *expected,const nf
        request->write_length>NFC_DESFIRE_WRITE_MAX || request->iso_aid_length))return false;
     if(!s_type4_document)s_type4_document=(uint8_t *)heap_caps_malloc(FLIPPER_NFC_PAYLOAD_MAX,MALLOC_CAP_SPIRAM);
     if(!s_type4_document)return false;
+    clear_passport();
     s_type4_expected=expected?*expected:board_nfc_tag_t{};s_content_request=request?*request:nfc_content_request_t{};
     s_type4_size=0;s_type4_progress=0;s_type4_state=BOARD_NFC_DATA_READING;s_stop=false;
     auto &d=Driver::GetInstance();NFC_ACTIVE(d);
@@ -1736,11 +1785,16 @@ extern "C" bool board_nfc_content_start(const board_nfc_tag_t *expected,const nf
 }
 extern "C" board_nfc_data_state_t board_nfc_type4_status(unsigned *percent) {
     if(percent)*percent=s_type4_progress;
-    return s_type4_state;
+    return __atomic_load_n(&s_type4_state,__ATOMIC_ACQUIRE);
 }
-extern "C" bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size) {
-    if(s_type4_state!=BOARD_NFC_DATA_DONE || !s_type4_size || !tag || !size || cap<s_type4_size)return false;
+extern "C" bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size,
+                                       nfc_passport_t *passport) {
+    if(board_nfc_type4_status(nullptr)!=BOARD_NFC_DATA_DONE || !s_type4_size || !tag || !size || cap<s_type4_size)return false;
     if(document)memcpy(document,s_type4_document,s_type4_size);
+    if(passport){
+        *passport=s_passport.fields;
+        mbedtls_platform_zeroize(&s_passport.fields,sizeof s_passport.fields);
+    }
     *tag=s_type4_tag;*size=s_type4_size;return true;
 }
 
@@ -1848,7 +1902,7 @@ extern "C" bool board_nfc_magic_detect_start(const uint8_t p[4],const uint8_t *k
 extern "C" bool board_nfc_magic_clone_start(const board_nfc_tag_t *s,const uint8_t *d,size_t n){(void)s;(void)d;(void)n;return false;}
 extern "C" board_nfc_magic_progress_t board_nfc_magic_progress(void){board_nfc_magic_progress_t p={};return p;}
 extern "C" board_nfc_data_state_t board_nfc_type4_status(unsigned *p){if(p)*p=0;return BOARD_NFC_DATA_IDLE;}
-extern "C" bool board_nfc_type4_result(board_nfc_tag_t *t,uint8_t *d,size_t c,size_t *n){(void)t;(void)d;(void)c;(void)n;return false;}
+extern "C" bool board_nfc_type4_result(board_nfc_tag_t *t,uint8_t *d,size_t c,size_t *n,nfc_passport_t *p){(void)t;(void)d;(void)c;(void)n;(void)p;return false;}
 extern "C" bool   board_nfc_read_start(void) { return false; }
 extern "C" bool   board_nfc_read_start_mode(board_nfc_read_mode_t) { return false; }
 extern "C" bool   board_nfc_poll(board_nfc_tag_t *o) { (void)o; return false; }

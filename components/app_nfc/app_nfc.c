@@ -5,6 +5,7 @@
 #include "nfc_dict_ui.h"
 #include "flipper_nfc_dictionary.h"
 #include "flipper_nfc_file.h"
+#include "flipper_nfc_type4.h"
 #include "flipper_nfc_v.h"
 #include "flipper_nfc_felica.h"
 #include "flipper_nfc_ul_unlock.h"
@@ -24,6 +25,7 @@
 #include "os_modal.h"
 #include "os_power.h"
 #include "esp_attr.h"
+#include "lvgl_private.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,7 +38,7 @@
 static const char *T(int id) {
     const char *s=T_STR[os_i18n_lang()][id]; return s?s:T_STR[OS_LANG_EN][id];
 }
-typedef enum { READ, SAVED, DICTIONARY, FILE_VIEW, MEMORY, TECH, TRANSIT, CLASSIC, RESULT, WRITE, EMULATE, NAME, DELETE_CARD, MAGIC, UL_KEY, UL_UNLOCK, UL_READER, CONTENT_KEY, V_KEY } page_t;
+typedef enum { READ, SAVED, DICTIONARY, FILE_VIEW, MEMORY, TECH, TRANSIT, CLASSIC, RESULT, WRITE, EMULATE, NAME, DELETE_CARD, MAGIC, UL_KEY, UL_UNLOCK, UL_READER, CONTENT_KEY, V_KEY, PASSPORT } page_t;
 typedef enum { OP_NONE, OP_CLASSIC, OP_WRITE, OP_SYNC, OP_EMULATE, OP_TYPE4, OP_DESFIRE_WRITE, OP_MAGIC_DETECT, OP_MAGIC_CLONE, OP_ULTRALIGHT, OP_UL_CAPTURE, OP_V, OP_FELICA } operation_t;
 static lv_obj_t *s_root, *s_left, *s_right, *s_status, *s_progress, *s_name_field, *s_error;
 static lv_timer_t *s_timer;
@@ -48,6 +50,9 @@ static bool s_read_modal,s_read_waiting;
 static uint32_t s_read_since;
 static lv_obj_t *s_read_options[BOARD_NFC_READ_MODE_COUNT];
 static board_nfc_tag_t s_tag;
+static nfc_passport_t s_passport;
+static lv_image_dsc_t s_passport_portrait;
+static lv_obj_t *s_passport_image;
 static nfc_transit_t s_transit;
 static nfc_card_profile_t s_card_profile;
 EXT_RAM_BSS_ATTR static uint8_t s_dump[NFC_DUMP_MAX];
@@ -118,6 +123,14 @@ static bool content_card(void){return s_tag.type==BOARD_NFC_T_DESFIRE || s_tag.t
 static void render(void);
 static void go(page_t page);
 static void stop_all(void);
+static void passport_forget(void)
+{
+    if(s_passport_image)lv_image_set_src(s_passport_image,NULL);
+    if(s_passport.pixels)lv_image_cache_drop(&s_passport_portrait);
+    free(s_passport.pixels);
+    s_passport=(nfc_passport_t){0};
+    s_passport_portrait=(lv_image_dsc_t){0};
+}
 static void activity(void);
 static void open_name(bool rename);
 static void sync_menu(lv_event_t *event);
@@ -354,6 +367,8 @@ static void another_cb(lv_event_t *e) {
     (void)e;stop_all();s_have_tag=false;s_saved=false;s_stopped=false;go(READ);
 }
 static void memory_cb(lv_event_t *e) {(void)e;s_return=s_page;s_mem_offset=0;s_memory_scroll=0;s_memory_scroll_page=SIZE_MAX;go(MEMORY);}
+static void passport_cb(lv_event_t *e) {(void)e;go(PASSPORT);}
+static void passport_done(lv_event_t *e) {(void)e;go(RESULT);}
 static void details_cb(lv_event_t *e) {(void)e;s_return=s_page;go(TECH);}
 static void detail_back(lv_event_t *e) {(void)e;go(s_return);}
 static void transit_cb(lv_event_t *e) {(void)e;s_return=s_page;go(TRANSIT);}
@@ -1117,6 +1132,64 @@ static void render_lds(lv_obj_t *parent)
     text(parent,groups);
 }
 
+static void passport_field(lv_obj_t *column,int label,const char *value)
+{
+    lv_obj_t *field=nf_box(column,false,false);
+    lv_obj_set_style_pad_row(field,2,0);
+    small(field,T(label));text(field,*value?value:"—");
+}
+
+static void render_passport(void)
+{
+    if(s_wide){
+        lv_obj_set_style_pad_ver(s_root,12,0);
+        lv_obj_set_style_pad_row(s_root,10,0);
+    }
+    heading(s_root,T(T_PASSPORT));
+    lv_obj_t *scroll=nf_scroll(s_root);
+    lv_obj_t *card=nf_box(scroll,true,true);
+    lv_obj_set_style_pad_all(card,10,0);
+    lv_obj_t *photo=nf_box(card,false,false);
+    lv_obj_set_width(photo,NFC_PASSPORT_PHOTO_WIDTH);
+    lv_obj_set_style_pad_row(photo,4,0);
+    if(s_passport.pixels){
+        s_passport_portrait=(lv_image_dsc_t){
+            .header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,
+                     .w=s_passport.width,.h=s_passport.height,.stride=s_passport.width*2},
+            .data_size=s_passport.bytes,.data=s_passport.pixels,
+        };
+        s_passport_image=lv_image_create(photo);
+        lv_image_set_src(s_passport_image,&s_passport_portrait);
+        small(photo,T(T_PASSPORT_PHOTO));
+    }else small(photo,T(T_PASSPORT_NO_PHOTO));
+
+    lv_obj_t *fields=nf_box(card,false,false);
+    lv_obj_set_style_pad_row(fields,10,0);nf_grow(fields);
+    const int labels[]={T_PASSPORT_GIVEN,T_PASSPORT_SURNAME,T_PASSPORT_NATIONALITY,
+                        T_PASSPORT_NUMBER,T_PASSPORT_BIRTH,T_PASSPORT_EXPIRY};
+    const char *const values[]={s_passport.given,s_passport.surname,s_passport.nationality,
+                                s_passport.number,s_passport.birth,s_passport.expiry};
+    for(unsigned i=0;i<sizeof labels/sizeof *labels;){
+        if(s_wide){
+            lv_obj_t *pair=row(fields);
+            for(unsigned j=0;j<2;j++,i++){
+                lv_obj_t *column=nf_box(pair,false,false);nf_grow(column);
+                passport_field(column,labels[i],values[i]);
+            }
+        }else{
+            passport_field(fields,labels[i],values[i]);
+            i++;
+        }
+    }
+    lv_obj_t *actions=row(s_root);
+    lv_obj_set_flex_align(actions,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *done=nf_button(actions,T(T_DONE),passport_done,NF_INSET,NULL);
+    if(s_wide){
+        lv_obj_set_width(done,LV_PCT(34));
+        lv_obj_set_height(done,OS_TOUCH_FLOOR);
+    }
+}
+
 static bool render_ndef(lv_obj_t *parent){
     ndef_view_t view={.parent=parent};
     if(s_tag.type==BOARD_NFC_T_TYPE4 && s_tag.files_read) {
@@ -1285,6 +1358,7 @@ static void render_result(void) {
         snprintf(summary,sizeof summary,T(T_APPLICATIONS),s_tag.applications,s_tag.files);text(c,summary);
         snprintf(summary,sizeof summary,T(T_FILES_READ),s_tag.files_read,s_tag.files);small(c,summary);
         if(s_tag.protected_content)small(c,T(T_PROTECTED));
+        if(s_passport.surname[0])button(c,T_PASSPORT,passport_cb,NF_TINT);
         transit_preview(c);
         const bool ndef=s_tag.kind==BOARD_NFC_A && s_tag.ndef_captured;
         lv_obj_t *options=ndef && s_wide?s_left:s_right;
@@ -1504,21 +1578,6 @@ static bool parse_hex(const char *value,uint8_t *out,size_t min,size_t max,size_
     if(length)*length=n/2;
     return true;
 }
-static bool mrz_part(const uint8_t *part,unsigned count,bool digits)
-{
-    static const unsigned weights[]={7,3,1};
-    unsigned sum=0;
-    for(unsigned i=0;i<count;i++){
-        unsigned value;
-        if(part[i]>='0' && part[i]<='9')value=part[i]-'0';
-        else if(!digits && part[i]>='A' && part[i]<='Z')value=10+part[i]-'A';
-        else if(!digits && part[i]=='<')value=0;
-        else return false;
-        sum+=value*weights[i%3];
-    }
-    return part[count]=='0'+sum%10;
-}
-
 static bool parse_bac_mrz(const char *text,uint8_t mrz[NFC_ISO_BAC_MRZ_SIZE])
 {
     const size_t length=strlen(text);
@@ -1528,7 +1587,8 @@ static bool parse_bac_mrz(const char *text,uint8_t mrz[NFC_ISO_BAC_MRZ_SIZE])
         memcpy(mrz+17,text+21,7);
     }else if(length==NFC_ISO_BAC_MRZ_SIZE)memcpy(mrz,text,length);
     else return false;
-    return mrz_part(mrz,9,false) && mrz_part(mrz+10,6,true) && mrz_part(mrz+17,6,true);
+    return flipper_passport_mrz_check(mrz,9,false) &&
+        flipper_passport_mrz_check(mrz+10,6,true) && flipper_passport_mrz_check(mrz+17,6,true);
 }
 
 static void content_commit(lv_event_t *e){
@@ -1806,7 +1866,7 @@ static void render(void) {
     s_status=s_progress=s_name_field=s_error=NULL;
     if(s_memory_list && s_wide==wide())memory_remember();
     s_memory_list=NULL;
-    lv_obj_clean(s_root);memory_clear();s_wide=wide();s_relayout=false;
+    lv_obj_clean(s_root);s_passport_image=NULL;memory_clear();s_wide=wide();s_relayout=false;
     lv_obj_set_style_bg_color(s_root,lv_color_hex(NF_BG),0);lv_obj_set_style_bg_opa(s_root,LV_OPA_COVER,0);
     lv_obj_set_style_pad_all(s_root,32,0);lv_obj_set_style_pad_row(s_root,16,0);
     lv_obj_set_style_text_font(s_root,&aether_font_26,0);lv_obj_set_style_text_color(s_root,lv_color_hex(NF_TEXT),0);
@@ -1829,6 +1889,7 @@ static void render(void) {
         }
     }
     if(s_page==NAME){render_name();if(editing)os_input_focus(s_name_field);return;}
+    if(s_page==PASSPORT){render_passport();return;}
     lv_obj_t *body=nf_box(s_root,s_wide,false);lv_obj_set_height(body,0);lv_obj_set_flex_grow(body,1);
     lv_obj_set_style_pad_column(body,24,0);
     s_left=nf_box(body,false,false);s_right=nf_box(body,false,false);
@@ -1868,6 +1929,7 @@ static void render(void) {
     case EMULATE:op_screen(T_EMU_EMIT);break;
     case RESULT:render_result();break;
     case NAME:render_name();break;
+    case PASSPORT:break;
     case V_KEY:render_v_key();if(v_editing && s_v_fields[v_focus])os_input_focus(s_v_fields[v_focus]);break;
     case UL_KEY:render_ultralight_key();if(ul_editing)os_input_focus(s_ul_key_field);break;
     case UL_UNLOCK:render_ul_unlock();break;
@@ -1883,8 +1945,10 @@ static void render(void) {
 }
 static void go(page_t page) {
     if(s_page==DICTIONARY && page!=DICTIONARY)nfc_dict_ui_close();
+    if(page==READ || page==SAVED || page==DICTIONARY || (page==CLASSIC && s_operation==OP_TYPE4))
+        passport_forget();
     s_page=page;
-    bool reading=page==READ||page==RESULT||((page==MEMORY||page==TECH)&&!s_saved);
+    bool reading=page==READ||page==RESULT||page==PASSPORT||((page==MEMORY||page==TECH)&&!s_saved);
     wake(reading||page==MAGIC||page==UL_KEY||page==UL_UNLOCK||page==UL_READER||page==CONTENT_KEY||page==V_KEY||page==NAME||page==CLASSIC||page==WRITE||page==EMULATE||s_field||s_operation!=OP_NONE);
     if(page==READ)read_start();
     render();
@@ -2033,8 +2097,9 @@ static void tick(lv_timer_t *t) {
     } else if(s_operation==OP_TYPE4) {
         unsigned percent=0;board_nfc_data_state_t state=board_nfc_type4_status(&percent);s_op_percent=percent;
         if(state==BOARD_NFC_DATA_DONE) {
-            if(board_nfc_type4_result(&s_tag,s_dump,sizeof s_dump,&s_dump_len)) {
-                s_saved=false;s_have_tag=true;identify_file();stop_all();go(RESULT);return;
+            if(board_nfc_type4_result(&s_tag,s_dump,sizeof s_dump,&s_dump_len,&s_passport)) {
+                s_saved=false;s_have_tag=true;identify_file();stop_all();
+                go(s_passport.surname[0]?PASSPORT:RESULT);return;
             }
             state=BOARD_NFC_DATA_ERROR;
         }
@@ -2104,6 +2169,7 @@ static bool on_back(void) {
     if(s_page==NAME){name_cancel(NULL);return true;}
     if(s_page==WRITE||s_page==EMULATE||s_page==CLASSIC){return_cb(NULL);return true;}
     if(s_page==MEMORY||s_page==TECH||s_page==TRANSIT){detail_back(NULL);return true;}
+    if(s_page==PASSPORT){passport_done(NULL);return true;}
     if(s_page==FILE_VIEW||s_page==DELETE_CARD){go(SAVED);return true;}
     if(s_page==DICTIONARY){read_tab(NULL);return true;}
     if(s_page==RESULT){another_cb(NULL);return true;}
@@ -2125,6 +2191,7 @@ static void on_destroy(void) {
     if(s_timer){lv_timer_delete(s_timer);s_timer=NULL;}
     nfc_dict_ui_close();
     if(s_sync_modal || s_read_modal)os_modal_close();
+    passport_forget();
     memory_clear();v_forget();memset(s_v_fields,0,sizeof s_v_fields);memset(&s_v_keys,0,sizeof s_v_keys);
     content_forget();s_content_aid_field=s_content_key_field=s_content_number_field=s_content_file_field=s_content_offset_field=s_content_payload_field=s_content_pin_field=s_content_ref_field=NULL;memset(&s_content_request,0,sizeof s_content_request);
     os_input_hide();stop_all();wake(false);s_ul_key_field=NULL;memset(s_ul_key,0,sizeof s_ul_key);memset(s_ul_key_text,0,sizeof s_ul_key_text);s_magic_password_field=NULL;memset(s_magic_password,0,4);memset(s_magic_password_text,0,sizeof s_magic_password_text);s_root=s_name_field=s_status=s_progress=NULL;

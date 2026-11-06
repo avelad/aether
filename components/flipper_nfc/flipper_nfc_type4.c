@@ -21,6 +21,7 @@ typedef struct {
     bool ok;
     const board_nfc_tag_t *expected;
     const nfc_content_request_t *request;
+    flipper_passport_capture_t *passport;
     volatile bool abort;
 } Context;
 static void random_bytes(void *context,uint8_t *bytes,size_t size){(void)context;furi_hal_random_fill_buf(bytes,size);}
@@ -47,19 +48,21 @@ static NfcCommand callback(NfcGenericEvent event,void *context){
     }
     flipper_isodep_t session={.frame=frame,.context=c,.stop=&c->abort,.fwt_fc=iso14443_4a_get_fwt_fc_max(data)};
     flipper_type4_io_t io={.exchange=flipper_isodep_exchange,.context=&session,.stop=&c->abort,.progress=c->progress,
-        .request=c->request,.random=random_bytes};
+        .request=c->request,.random=random_bytes,.passport=c->passport};
     c->ok=writing?flipper_type4_write_desfire(&io):flipper_type4_read(&io,data,c->tag,c->document,c->capacity,c->size);
     furi_thread_flags_set(c->caller,1);return NfcCommandStop;
 }
 bool flipper_nfc_type4_run(const volatile bool *stop,volatile unsigned *progress,
                           board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size){
-    return flipper_nfc_content_run(NULL,NULL,stop,progress,tag,document,cap,size);
+    return flipper_nfc_content_run(NULL,NULL,stop,progress,tag,document,cap,size,NULL);
 }
 bool flipper_nfc_content_run(const board_nfc_tag_t *expected,const nfc_content_request_t *request,
-    const volatile bool *stop,volatile unsigned *progress,board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size){
+    const volatile bool *stop,volatile unsigned *progress,board_nfc_tag_t *tag,uint8_t *document,
+    size_t cap,size_t *size,flipper_passport_capture_t *passport){
     if(furi_hal_nfc_init()!=FuriHalNfcErrorNone){flipper_nfc_hal_deinit();return false;}
     Context c={.stop=stop,.progress=progress,.tag=tag,.document=document,.capacity=cap,.size=size,
-        .caller=furi_thread_get_current_id(),.tx=bit_buffer_alloc(260),.rx=bit_buffer_alloc(260),.expected=expected,.request=request};
+        .caller=furi_thread_get_current_id(),.tx=bit_buffer_alloc(260),.rx=bit_buffer_alloc(260),
+        .expected=expected,.request=request,.passport=passport};
     Nfc *nfc=nfc_alloc();NfcPoller *poller=nfc_poller_alloc(nfc,NfcProtocolIso14443_4a);
     furi_thread_flags_clear(1);nfc_poller_start(poller,callback,&c);
     for(unsigned waited=0;waited<60000;waited+=100){

@@ -1186,9 +1186,26 @@ board_nfc_data_state_t board_nfc_type4_status(unsigned *percent) {
     if(percent)*percent=s_type4_ticks<4?s_type4_ticks*25:100;
     return s_type4_ticks++<4?BOARD_NFC_DATA_READING:BOARD_NFC_DATA_DONE;
 }
-bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size) {
+bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size,
+                            nfc_passport_t *passport) {
     const char *path=getenv("AETHER_NFC_TYPE4_FILE");
     bool ok=path && nfc_file_load(path,tag,document,cap,size);
+    if(ok && passport){
+        *passport=(nfc_passport_t){0};
+        if(getenv("AETHER_NFC_PASSPORT")){
+            *passport=(nfc_passport_t){.given="LUCIA",.surname="VEGA SALAS",.nationality="ESP",
+                .number="DEMO00001",.birth="14/05/92",.expiry="22/09/31"};
+            const char *portrait=getenv("AETHER_NFC_PASSPORT_PHOTO");
+            FILE *file=portrait?fopen(portrait,"rb"):NULL;
+            if(file){
+                uint8_t encoded[8192];
+                size_t length=fread(encoded,1,sizeof encoded,file);
+                if(length && feof(file))board_jpeg_decode_rgb565(encoded,length,&passport->pixels,
+                    &passport->bytes,&passport->width,&passport->height);
+                fclose(file);
+            }
+        }
+    }
     s_type4_running=s_nfc_operation=false;return ok;
 }
 

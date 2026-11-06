@@ -432,11 +432,21 @@ It accepts a six-digit CAN or the same MRZ input as BAC. The MRZ may be the
 The app checks the three MRZ field check digits before RF access.
 
 The reader verifies the chip's authentication response and the MAC of each
-protected response. View memory shows the LDS and Unicode versions and the
-advertised data groups. Credentials and session keys are operation-local.
+protected response. The same BAC or PACE session reads DG1 and DG2 with
+secure READ BINARY, including the extended offset command for larger files.
+The passport view presents the TD3 holder's given names, surname, nationality
+code, document number, date of birth and expiry. The dates retain the MRZ's
+two-digit year. The NFC worker decodes a baseline JPEG portrait from an
+ISO/IEC 19794-5 facial record and fits it into the view. The holder fields
+remain visible when the portrait is missing, unreadable, or uses an
+unsupported encoding such as JPEG 2000 or ISO/IEC 39794-5.
+
+View memory shows the LDS and Unicode versions and the advertised data
+groups. Credentials and session keys are operation-local. The holder view
+keeps the fields and portrait in RAM for the current reading session.
 Captures retain only EF.COM. Passive verification against issuing authorities
-and biometric reads are outside this profile. Physical passport interoperability
-is pending. The protocol and file layout follow
+and fingerprint or iris reads are outside this profile. Physical passport
+interoperability is pending. The protocol and file layout follow
 [ICAO Doc 9303 Part 11](https://www.icao.int/sites/default/files/publications/DocSeries/9303_p11_cons_en.pdf),
 [Part 10](https://www.icao.int/sites/default/files/publications/DocSeries/9303_p10_cons_en.pdf)
 and [BSI TR-03110 Part 3](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TR03110/BSI_TR-03110_Part-3-V2_2.pdf?__blob=publicationFile&v=1).
@@ -456,8 +466,10 @@ physical memory offsets. The memory view itself is read-only.
 `run_nfc_type4.py` checks independently authored DESFire, Type-4A/B NDEF and
 selected ISO file transcripts, including a complete AES-authenticated application,
 empty/protected/record files, ISO-DEP TX/RX chaining, WTX, bounds and cancellation.
-The passport tests include BAC and PACE wire exchanges, a forged PACE token and
-cancellation during authentication.
+The passport tests include BAC and PACE wire exchanges, a forged PACE token,
+cancellation during authentication, and secure DG1/DG2 reads with a missing
+portrait fallback. The simulator exercises the holder view with a synthetic
+passport and portrait.
 The independent EV2 transcripts cover pre-read, write, authenticated commit,
 best-effort abort, cancellation before commit, and read-back. Target vectors
 cover an EV2 challenge, MACed directory access, chained encrypted data, and

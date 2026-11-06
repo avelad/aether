@@ -27,3 +27,13 @@ typedef struct {
     uint32_t write_offset;
     uint8_t write_data[NFC_DESFIRE_WRITE_MAX];
 } nfc_content_request_t;
+
+/* Live passport result. The caller owns the RGB565 buffer after taking it. */
+#define NFC_PASSPORT_PHOTO_WIDTH 128u
+#define NFC_PASSPORT_PHOTO_HEIGHT 160u
+typedef struct {
+    char given[40],surname[40],nationality[4],number[10],birth[9],expiry[9];
+    uint8_t *pixels;
+    size_t bytes;
+    uint32_t width,height;
+} nfc_passport_t;

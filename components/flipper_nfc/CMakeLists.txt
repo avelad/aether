@@ -65,6 +65,7 @@ idf_component_register(
          "flipper_nfc_type4_data.c"
          "flipper_nfc_bac.c"
          "flipper_nfc_pace.c"
+         "flipper_nfc_passport.c"
          "flipper_desfire.c"
          "flipper_nfc_isodep.c"
          "flipper_hal_spi.cpp"

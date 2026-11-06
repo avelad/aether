@@ -5,6 +5,7 @@
 #include "flipper_nfc_type4.h"
 #include "flipper_nfc_isodep.h"
 #include "../../components/flipper_nfc/flipper_nfc_bac.h"
+#include "../../components/flipper_nfc/flipper_nfc_passport_i.h"
 #include "../../components/flipper_nfc/flipper_desfire_target.h"
 #include "../../components/flipper_nfc/flipper_ndef_target.h"
 #include <nfc/protocols/iso14443_4a/iso14443_4a.h>
@@ -96,6 +97,32 @@ static void pace_directory(void)
     flipper_nfc_lds_t lds;
     assert(script.index==script.count && tag.kind==BOARD_NFC_B && tag.files_read==1);
     assert(flipper_nfc_file_lds(document,size,&lds) && !strcmp(lds.lds,"0106"));
+
+    Step holder_trace[sizeof mrz_trace/sizeof *mrz_trace +
+                      sizeof pace_holder_trace/sizeof *pace_holder_trace];
+    memcpy(holder_trace,mrz_trace,sizeof mrz_trace);
+    memcpy(holder_trace+sizeof mrz_trace/sizeof *mrz_trace,pace_holder_trace,sizeof pace_holder_trace);
+    script=(Script){.steps=holder_trace,.count=sizeof holder_trace/sizeof *holder_trace};
+    flipper_passport_capture_t holder={0};io.passport=&holder;
+    assert(flipper_type4_read_b(&io,&identity,&tag,document,sizeof document,&size));
+    assert(script.index==script.count && tag.files_read==1 &&
+           flipper_nfc_file_lds(document,size,&lds) && size<400);
+    assert(!strcmp(holder.fields.given,"ANNA MARIA") && !strcmp(holder.fields.surname,"ERIKSSON"));
+    assert(!strcmp(holder.fields.number,"L898902C") && !strcmp(holder.fields.nationality,"UTO"));
+    assert(!strcmp(holder.fields.birth,"06/08/69") && !strcmp(holder.fields.expiry,"23/06/94"));
+    assert(holder.jpeg_size==15 && !memcmp(holder.jpeg,"\xff\xd8\xff\xc0",4));
+    free(holder.jpeg);
+    holder=(flipper_passport_capture_t){0};
+    holder_trace[script.count-1].rx="6a82";
+    script.index=0;
+    assert(flipper_type4_read_b(&io,&identity,&tag,document,sizeof document,&size));
+    assert(!strcmp(holder.fields.surname,"ERIKSSON") && !holder.jpeg);
+
+    PassportSession session={.aes=true};
+    assert(hex(pace_session_enc,session.enc)==16 && hex(pace_session_mac,session.mac)==16);
+    script=(Script){.steps=&pace_extended_offset,.count=1};
+    assert(flipper_passport_read_binary(&io,&session,0x8000,data,4));
+    assert(script.index==1 && !memcmp(data,"\xde\xad\xbe\xef",4));
 }
 
 static void bac_directory(void)
