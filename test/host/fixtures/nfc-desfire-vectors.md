@@ -64,7 +64,9 @@ transcripts cover Type-4A/B NDEF, explicit AID/file selection, transparent and
 record files, EOF, invalid TLV lengths and cancellation. Native Type-4B
 fixtures retain UID/PUPI and ATQB application/protocol information.
 
-ISO-DEP transcripts require explicit PCD fragment sequence numbers, PICC
-R-ACK/R-NAK, repeated fragments and WTX, in addition to response chaining.
+ISO-DEP transcripts follow RFAL's PCD and PICC state machines. A chained
+command receives R-ACK with the current block number. An accepted fragment
+advances the shared number, including during a chained reply before the next
+command. Transcripts also cover retransmission and WTX.
 Host checks establish wire logic and integrity handling. They do not establish
 physical card timing, protected-card interoperability or RF range.

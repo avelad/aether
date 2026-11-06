@@ -15,7 +15,7 @@ struct FlipperDesfireTarget {
     uint8_t version_step;
     uint8_t command[64],reply[64],last[64];
     size_t command_size,reply_size,reply_at,last_size,frame_limit;
-    uint8_t rx_sequence,tx_sequence;
+    uint8_t sequence;
 };
 
 static uint32_t read_le24(const uint8_t *bytes)
@@ -230,10 +230,10 @@ static size_t response_block(FlipperDesfireTarget *target)
 {
     size_t count=target->reply_size-target->reply_at;
     if(count>target->frame_limit)count=target->frame_limit;
-    target->last[0]=2|target->tx_sequence|
+    target->last[0]=2|target->sequence|
         (target->reply_at+count<target->reply_size?0x10:0);
     memcpy(target->last+1,target->reply+target->reply_at,count);
-    target->reply_at+=count;target->tx_sequence^=1;
+    target->reply_at+=count;target->sequence^=1;
     return target->last_size=count+1;
 }
 
@@ -254,19 +254,18 @@ size_t flipper_desfire_target_frame(FlipperDesfireTarget *target,const uint8_t *
     if(!target->frame_limit)return 0;
     if(pcb==0xc2 && length==1){flipper_desfire_target_reset(target);response[0]=pcb;return 1;}
     if((pcb&0xee)==2 && length>1){
-        if((pcb&1)==target->rx_sequence){
+        if((pcb&1)==target->sequence){
             if(target->reply_at<target->reply_size || length-1>sizeof target->command-target->command_size)
                 return 0;
             memcpy(target->command+target->command_size,rx+1,length-1);target->command_size+=length-1;
-            target->rx_sequence^=1;
             if(pcb&0x10){
-                target->last[0]=0xa2|target->rx_sequence;target->last_size=1;
+                target->last[0]=0xa2|target->sequence;target->last_size=1;target->sequence^=1;
             }else{
                 application_response(target);response_block(target);
             }
         }
     }else if((pcb&0xfe)==0xa2 && length==1){
-        if((pcb&1)==target->tx_sequence && target->reply_at<target->reply_size)response_block(target);
+        if((pcb&1)==target->sequence && target->reply_at<target->reply_size)response_block(target);
         else if(target->reply_at==target->reply_size)return 0;
     }else if((pcb&0xfe)!=0xb2 || length!=1)return 0;
     if(target->last_size)memcpy(response,target->last,target->last_size);

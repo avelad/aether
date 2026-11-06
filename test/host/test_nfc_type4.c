@@ -189,7 +189,7 @@ static void content(void){
 static void isodep(void){
     const Step steps[]={
         {"0260","f202"},{"f202","120401"},{"a3","030201"},
-        {"036e","b3"},{"036e","02341200"},
+        {"026e","b2"},{"026e","02341200"},
     };
     Script script={.steps=steps,.count=sizeof steps/sizeof steps[0]};
     flipper_isodep_t s={.frame=frame,.context=&script,.stop=&script.stop,.fwt_fc=4096};
@@ -199,20 +199,20 @@ static void isodep(void){
     tx=0x6e;assert(flipper_isodep_exchange(&s,&tx,1,rx,sizeof rx,&n));
     assert(script.index==script.count && n==3 && rx[0]==0x34);
     const Step bad[]={ {"0260","f200"} };script=(Script){.steps=bad,.count=1};
-    s.tx_sequence=s.rx_sequence=0;tx=0x60;assert(!flipper_isodep_exchange(&s,&tx,1,rx,sizeof rx,&n));
+    s.sequence=0;tx=0x60;assert(!flipper_isodep_exchange(&s,&tx,1,rx,sizeof rx,&n));
     const Step chained[]={
-        {"12000102030405060708090a0b0c","a3"},
+        {"12000102030405060708090a0b0c","a2"},
         {"130d0e0f10111213141516171819","b3"},
         {"130d0e0f10111213141516171819","f202"},
-        {"f202","a2"},
+        {"f202","a3"},
         {"021a1b1c1d1e1f20","029000"},
     };
     script=(Script){.steps=chained,.count=sizeof chained/sizeof chained[0]};
     uint8_t request[33];for(unsigned i=0;i<sizeof request;i++)request[i]=i;
-    s.tx_sequence=s.rx_sequence=0;
+    s.sequence=0;
     assert(flipper_isodep_exchange(&s,request,sizeof request,rx,sizeof rx,&n));
     assert(script.index==script.count && n==2 && rx[0]==0x90 && rx[1]==0);
-    assert(s.tx_sequence==1 && s.rx_sequence==1);
+    assert(s.sequence==1);
 }
 void test_nfc_select(void);
 static void ev2_restore(void)

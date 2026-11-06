@@ -70,6 +70,7 @@ static void public_target(const char *path)
     target_frame(target,"03af","03af04010101001805");
     target_frame(target,"02af","1200041122334455660102030405");
     target_frame(target,"a3","030124");
+    target_frame(target,"026a","0200010203");
     target_frame(target,"c2","c2");
     target_frame(target,"e050","0205");
     target_frame(target,"02906a000000","020102039100");
@@ -79,8 +80,8 @@ static void public_target(const char *path)
     target_frame(target,"03bd02000000040000","039d");
     target_frame(target,"028d0100000001000000","029d");
     target_frame(target,"03bd01030000040000","03be");
-    target_frame(target,"127100","a3");
-    target_frame(target,"0300","029d");
+    target_frame(target,"127100","a2");
+    target_frame(target,"0300","039d");
     flipper_desfire_target_free(target);
 }
 int main(int argc,char **argv){
