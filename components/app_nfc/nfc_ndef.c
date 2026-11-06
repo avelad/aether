@@ -228,13 +228,18 @@ static bool media_type(const uint8_t *type,unsigned length,const char *name)
     return length==strlen(name) && !strncasecmp((const char *)type,name,length);
 }
 
-/* Read an unfolded UTF-8 vCard, omitting structural markers and embedded media. */
-static void vcard(const uint8_t *data,size_t size,nfc_ndef_record_cb visit,void *context)
+/* Read selected unfolded UTF-8 properties and skip embedded content. */
+static void text_object(const uint8_t *data,size_t size,bool calendar,nfc_ndef_record_cb visit,void *context)
 {
-    static const char *const properties[]={"FN","N","ORG","TEL","EMAIL","ADR","URL"};
+    static const char *const contact[]={"FN","N","ORG","TEL","EMAIL","ADR","URL"};
+    static const char *const event[]={"SUMMARY","DTSTART","DTEND","LOCATION","DESCRIPTION"};
+    const char *const *properties=calendar?event:contact;
+    unsigned count=calendar?sizeof event/sizeof *event:sizeof contact/sizeof *contact;
+    const char *begin=calendar?"BEGIN:VEVENT":"BEGIN:VCARD",*end_marker=calendar?"END:VEVENT":"END:VCARD";
     char out[512];
     size_t used=0;
     bool began=false,ended=false,have_name=false;
+    unsigned nested=0;
     while(size && !ended) {
         const uint8_t *line=data,*colon=NULL;
         size_t name_length=0;
@@ -246,20 +251,28 @@ static void vcard(const uint8_t *data,size_t size,nfc_ndef_record_cb visit,void 
         if(size && *data=='\r'){data++;size--;}
         if(size && *data=='\n'){data++;size--;}
         if(!began) {
-            if(length!=11 || strncasecmp((const char *)line,"BEGIN:VCARD",11))return;
-            began=true;
+            began=media_type(line,length,begin);
+            if(!began && !calendar)return;
             continue;
         }
-        if(length==9 && !strncasecmp((const char *)line,"END:VCARD",9)){ended=true;break;}
+        if(calendar && length>=6 && !strncasecmp((const char *)line,"BEGIN:",6)){
+            nested++;
+            continue;
+        }
+        if(nested){
+            if(length>=4 && !strncasecmp((const char *)line,"END:",4))nested--;
+            continue;
+        }
+        if(media_type(line,length,end_marker)){ended=true;break;}
         const uint8_t *name=line;
         if(colon) {
             for(const uint8_t *p=line;p<colon && *p!=';';p++)if(*p=='.')name=p+1;
             while(name+name_length<colon && name[name_length]!=';')name_length++;
         }
         unsigned property=0;
-        while(property<sizeof properties/sizeof properties[0] &&
+        while(property<count &&
               !media_type(name,name_length,properties[property]))property++;
-        bool show=colon && property<sizeof properties/sizeof properties[0] && (property!=1 || !have_name);
+        bool show=colon && property<count && (calendar || property!=1 || !have_name);
         size_t start=used;
         const uint8_t *part=colon?colon+1:line;
         const uint8_t *end=line+length;
@@ -267,7 +280,7 @@ static void vcard(const uint8_t *data,size_t size,nfc_ndef_record_cb visit,void 
             while(show && part<end && used<sizeof out-1) {
                 uint8_t c=*part++;
                 if(c=='\\' && part<end){c=*part++;if(c=='n' || c=='N')c=' ';}
-                else if(c==';' && (property==1 || property==2 || property==5))c=' ';
+                else if(c==';' && !calendar && (property==1 || property==2 || property==5))c=' ';
                 out[used++]=c;
             }
             if(!size || (*data!=' ' && *data!='\t'))break;
@@ -282,7 +295,7 @@ static void vcard(const uint8_t *data,size_t size,nfc_ndef_record_cb visit,void 
             if(used<sizeof out)out[used++]='\n';
         }
     }
-    if(ended && used)present((const uint8_t *)out,used-1,NFC_NDEF_CONTACT,"",false,visit,context);
+    if(ended && used)present((const uint8_t *)out,used-1,calendar?NFC_NDEF_CALENDAR:NFC_NDEF_CONTACT,"",false,visit,context);
 }
 
 typedef struct {const uint8_t *data;size_t size;} media_span_t;
@@ -375,6 +388,18 @@ static void bluetooth(const uint8_t *data,size_t size,bool le,nfc_ndef_record_cb
     present(name.data,name.size,NFC_NDEF_BLUETOOTH,prefix,false,visit,context);
 }
 
+static void uri_list(const uint8_t *data,size_t size,nfc_ndef_record_cb visit,void *context)
+{
+    while(size){
+        size_t length=0;
+        while(length<size && data[length]!='\r' && data[length]!='\n')length++;
+        if(length && data[0]!='#' && memchr(data,':',length))
+            present(data,length,NFC_NDEF_URI,"",false,visit,context);
+        size_t consumed=length+(length<size);
+        data+=consumed;size-=consumed;
+    }
+}
+
 /* Each physical record contributes to at most one logical payload. */
 static bool walk(const uint8_t *p,size_t size,uint8_t *scratch,size_t *need,
                  nfc_ndef_record_cb visit,void *context,unsigned depth);
@@ -394,7 +419,11 @@ static void logical_record(uint8_t tnf,const uint8_t *type,unsigned type_size,
         present(type,type_size,NFC_NDEF_URI,"",false,visit,context);
     } else if(tnf==2 && size) {
         if(media_type(type,type_size,"text/vcard") || media_type(type,type_size,"text/x-vcard"))
-            vcard(payload,size,visit,context);
+            text_object(payload,size,false,visit,context);
+        else if(media_type(type,type_size,"text/calendar"))
+            text_object(payload,size,true,visit,context);
+        else if(media_type(type,type_size,"text/uri-list"))
+            uri_list(payload,size,visit,context);
         else if(media_type(type,type_size,"application/vnd.wfa.wsc"))
             wifi((media_span_t){payload,size},visit,context);
         else if(media_type(type,type_size,"application/vnd.bluetooth.ep.oob"))
@@ -405,6 +434,14 @@ static void logical_record(uint8_t tnf,const uint8_t *type,unsigned type_size,
             present(payload,size,NFC_NDEF_TEXT,"",false,visit,context);
     } else if(tnf==4 && type_size==15 && !memcmp(type,"android.com:pkg",15) && size) {
         present(payload,size,NFC_NDEF_ANDROID,"",false,visit,context);
+    } else if(depth && tnf==1 && type_size==1 && type[0]=='t' && size) {
+        present(payload,size,NFC_NDEF_TARGET,"",false,visit,context);
+    } else if(depth && tnf==1 && type_size==1 && type[0]=='s' && size==4) {
+        unsigned bytes=(unsigned)payload[0]<<24 | (unsigned)payload[1]<<16 |
+                       (unsigned)payload[2]<<8 | payload[3];
+        char value[24];
+        snprintf(value,sizeof value,"%u B",bytes);
+        visit(NFC_NDEF_TARGET,value,context);
     } else if(!depth && tnf==1 && type_size==2 && !memcmp(type,"Sp",2)) {
         size_t nested=0;
         if(!walk(payload,size,NULL,&nested,NULL,NULL,1))return;

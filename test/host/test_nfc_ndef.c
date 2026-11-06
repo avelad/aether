@@ -68,6 +68,28 @@ static void check_media(void)
     assert(r.count==1 && r.kind[0]==NFC_NDEF_BLUETOOTH && !strcmp(r.value[0],"CA:3B:1C:4B:3B:18"));
 }
 
+static void check_more_media(void)
+{
+    Results r={0};
+    const char list[]="# Links\r\nhttps://example.org\r\nmailto:test@example.org\r\n";
+    assert(mime("text/uri-list",list,sizeof list-1,&r) && r.count==2);
+    assert(r.kind[0]==NFC_NDEF_URI && !strcmp(r.value[0],"https://example.org"));
+    assert(!strcmp(r.value[1],"mailto:test@example.org"));
+    r.count=0;
+    const char calendar[]="BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Meet\r\n ing\r\n"
+        "DTSTART:20261106T080000Z\r\nLOCATION:Office\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    assert(mime("text/calendar",calendar,sizeof calendar-1,&r) && r.count==1);
+    assert(r.kind[0]==NFC_NDEF_CALENDAR && !strcmp(r.value[0],"Meeting\n20261106T080000Z\nOffice"));
+    r.count=0;
+    const uint8_t poster[]={0xd1,2,28,'S','p',
+        0x91,1,2,'U',4,'x',
+        0x11,1,10,'t','t','e','x','t','/','p','l','a','i','n',
+        0x51,1,4,'s',0,0,4,0};
+    assert(nfc_ndef_each(poster,sizeof poster,visit,&r) && r.count==3);
+    assert(!strcmp(r.value[0],"https://x") && r.kind[1]==NFC_NDEF_TARGET &&
+           !strcmp(r.value[1],"text/plain") && !strcmp(r.value[2],"1024 B"));
+}
+
 static void check_chunks(void)
 {
     Results r={0};
@@ -153,5 +175,6 @@ int main(void)
     assert(!r.count);
     check_media();
     check_chunks();
+    check_more_media();
     puts("NDEF text, URI, Smart Poster, media and captured memory mapping vectors passed");
 }

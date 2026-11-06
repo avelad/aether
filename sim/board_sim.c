@@ -1161,6 +1161,9 @@ bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_r
         if(key->cipher!=NFC_DESFIRE_AES_EV2 || key->number || memcmp(key->application,"\x01\x02\x03",3))
             return false;
         for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
+    }else if(mode && !strcmp(mode,"bac")){
+        if(!expected || !request || memcmp(request->iso_bac_mrz,"L898902C<369080619406236",NFC_ISO_BAC_MRZ_SIZE))
+            return false;
     }else if(mode && !strcmp(mode,"iso-directory")){
         if(!expected || expected->kind!=BOARD_NFC_B || !request || !request->iso_directory ||
            request->iso_aid_length || request->iso_pin_length)return false;

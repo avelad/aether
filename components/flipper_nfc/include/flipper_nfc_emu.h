@@ -40,6 +40,7 @@ typedef enum {
     FLIPPER_EMU_MODE_ISO15693,
     FLIPPER_EMU_MODE_FELICA,
     FLIPPER_EMU_MODE_DESFIRE,
+    FLIPPER_EMU_MODE_NDEF,
 } flipper_emu_mode_t;
 
 typedef struct {

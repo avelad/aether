@@ -51,3 +51,52 @@ bool flipper_isodep_exchange(void *context,const uint8_t *payload,size_t size,
     }
     return false;
 }
+
+static size_t response_block(flipper_isodep_target_t *target)
+{
+    size_t count=target->reply_size-target->reply_at;
+    if(count>target->frame_limit)count=target->frame_limit;
+    target->last[0]=2|target->sequence|
+        (target->reply_at+count<target->reply_size?0x10:0);
+    memcpy(target->last+1,target->reply+target->reply_at,count);
+    target->reply_at+=count;target->sequence^=1;
+    return target->last_size=count+1;
+}
+
+size_t flipper_isodep_target_frame(flipper_isodep_target_t *target,const uint8_t *rx,size_t length,
+                                  uint8_t response[64],flipper_isodep_command_t command,void (*reset)(void *),void *context)
+{
+    if(!target || !rx || !length || !response)return 0;
+    uint8_t pcb=rx[0];
+    if(pcb==0xe0 && length==2){
+        static const uint16_t fsd[]={16,24,32,40,48,64,96,128,256};
+        unsigned index=rx[1]>>4;
+        if(index>=sizeof fsd/sizeof *fsd)return 0;
+        memset(target,0,sizeof *target);reset(context);
+        target->frame_limit=(fsd[index]<64?fsd[index]:64)-3;
+        response[0]=2;response[1]=5; /* ATS: FSCI 5, no CID or NAD. */
+        return 2;
+    }
+    if(!target->frame_limit)return 0;
+    if(pcb==0xc2 && length==1){memset(target,0,sizeof *target);reset(context);response[0]=pcb;return 1;}
+    if((pcb&0xee)==2 && length>1){
+        if((pcb&1)==target->sequence){
+            if(target->reply_at<target->reply_size || length-1>sizeof target->command-target->command_size)
+                return 0;
+            memcpy(target->command+target->command_size,rx+1,length-1);target->command_size+=length-1;
+            if(pcb&0x10){
+                target->last[0]=0xa2|target->sequence;target->last_size=1;target->sequence^=1;
+            }else{
+                target->reply_size=command(context,target->command,target->command_size,target->reply);
+                target->reply_at=0;target->command_size=0;
+                if(!target->reply_size || target->reply_size>sizeof target->reply)return 0;
+                response_block(target);
+            }
+        }
+    }else if((pcb&0xfe)==0xa2 && length==1){
+        if((pcb&1)==target->sequence && target->reply_at<target->reply_size)response_block(target);
+        else if(target->reply_at==target->reply_size)return 0;
+    }else if((pcb&0xfe)!=0xb2 || length!=1)return 0;
+    if(target->last_size)memcpy(response,target->last,target->last_size);
+    return target->last_size;
+}

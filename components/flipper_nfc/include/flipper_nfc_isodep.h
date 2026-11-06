@@ -24,3 +24,14 @@ bool flipper_isodep_exchange(void *context,const uint8_t *tx,size_t size,
 #ifdef __cplusplus
 }
 #endif
+
+/* ISO-DEP NFC-A target, shared by the DESFire and Type 4 NDEF applications. */
+typedef struct {
+    uint8_t command[64], reply[258], last[64];
+    size_t command_size, reply_size, reply_at, last_size, frame_limit;
+    uint8_t sequence;
+} flipper_isodep_target_t;
+typedef size_t (*flipper_isodep_command_t)(void *context,const uint8_t *cmd,size_t length,
+                                           uint8_t *reply);
+size_t flipper_isodep_target_frame(flipper_isodep_target_t *target,const uint8_t *rx,size_t length,
+    uint8_t response[64],flipper_isodep_command_t command,void (*reset)(void *),void *context);

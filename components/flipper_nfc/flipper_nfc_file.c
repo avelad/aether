@@ -581,6 +581,7 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
                     }
                 }
                 if(source.has_ndef){
+                    t.ndef_captured=!source.iso_file;
                     t.applications=source.iso_file && !source.iso_aid_length?source.iso_applications:1;
                     t.files=t.files_read=1+source.calypso_files;
                     t.content_bytes=source.ndef_length+source.calypso_count*FLIPPER_CALYPSO_RECORD_BYTES;
@@ -856,6 +857,52 @@ bool flipper_nfc_file_iso_directory(const uint8_t *text,size_t size,
     return found;
 }
 
+static bool lds_version(char *out,const uint8_t *data,size_t length)
+{
+    for(size_t i=0;i<length;i++)if(data[i]<'0' || data[i]>'9')return false;
+    memcpy(out,data,length);
+    return true;
+}
+
+static bool lds_fields(const uint8_t *p,size_t size,flipper_nfc_lds_t *info)
+{
+    static const uint8_t tags[]={0x61,0x75,0x63,0x76,0x65,0x66,0x67,0x68,
+                                 0x69,0x6a,0x6b,0x6c,0x6d,0x6e,0x6f,0x70};
+    unsigned tag;const uint8_t *data;size_t length;
+    if(!flipper_nfc_iso_tlv(&p,&size,&tag,&data,&length) || tag!=0x60 || size)return false;
+    p=data;size=length;
+    flipper_nfc_lds_t result={0};
+    while(size){
+        if(!flipper_nfc_iso_tlv(&p,&size,&tag,&data,&length))return false;
+        if(tag==0x5f01){
+            if(result.lds[0] || length!=4 || !lds_version(result.lds,data,length))return false;
+        }else if(tag==0x5f36){
+            if(result.unicode[0] || length!=6 || !lds_version(result.unicode,data,length))return false;
+        }else if(tag==0x5c){
+            if(result.data_groups || !length || length>sizeof tags)return false;
+            for(size_t i=0;i<length;i++){
+                const uint8_t *group=memchr(tags,data[i],sizeof tags);
+                if(!group || (result.data_groups & (1u<<(group-tags))))return false;
+                result.data_groups|=1u<<(group-tags);
+            }
+        }
+    }
+    if(!result.lds[0] || !result.unicode[0] || !result.data_groups)return false;
+    *info=result;
+    return true;
+}
+
+bool flipper_nfc_file_lds(const uint8_t *text,size_t size,flipper_nfc_lds_t *info)
+{
+    static const uint8_t aid[]={0xa0,0,0,2,0x47,0x10,1};
+    Native n;
+    if(!info || !native_open(text,size,&n))return false;
+    bool ok=n.iso_file && n.ndef_id==0x011e && n.iso_aid_length==sizeof aid &&
+        !memcmp(n.iso_aid,aid,sizeof aid) && lds_fields(n.ndef,n.ndef_length,info);
+    native_close(&n);
+    return ok;
+}
+
 bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint8_t aid[3]) {
     Native n;
     if(!aid || !native_open(text,size,&n))return false;
@@ -871,7 +918,7 @@ uint8_t *flipper_nfc_file_ndef(const uint8_t *text,size_t size,size_t *length){
     uint8_t *payload=NULL;
     if(n.has_ndef && !n.iso_file){
         *length=n.ndef_length;
-        payload=n.ndef;
+        payload=n.ndef_length?n.ndef:malloc(1);
         n.ndef=NULL;
     }
     native_close(&n);

@@ -4,6 +4,8 @@
 #include <furi.h>
 #include "flipper_nfc_type4.h"
 #include "flipper_nfc_isodep.h"
+#include "../../components/flipper_nfc/flipper_nfc_bac.h"
+#include "../../components/flipper_nfc/flipper_ndef_target.h"
 #include <nfc/protocols/iso14443_4a/iso14443_4a.h>
 #include <assert.h>
 #include <stdio.h>
@@ -45,6 +47,81 @@ static const Step desfire[]={
     {"f503","000400eeee030000040000020000"},{"bb03000000020000","00010203040506"},
     {"f504","000000eeee000000"},
 };
+static void bac_random(void *ctx,uint8_t *data,size_t size)
+{
+    (void)ctx;
+    const char *value=size==8?"781723860C06C226":"0B795240CB7049B01C19B33E32804F0B";
+    assert(size==8 || size==16);
+    assert(hex(value,data)==size);
+}
+
+static void bac_directory(void)
+{
+    /* ICAO Doc 9303-11, Appendix D.3/D.4, mutual authentication and EF.COM. */
+    const Step trace[]={
+        {"00A4040C07A0000002471001","9000"},
+        {"0084000008","4608F919887022129000"},
+        {"008200002872C29C2371CC9BDB65B779B8E8D37B29ECC154AA56A8799FAE2F498F76ED92F25F1448EEA8AD90A728",
+         "46B9342A41396CD7386BF5803104D7CEDC122B9132139BAF2EEDC94EE178534F2F2D235D074D74499000"},
+        {"0CA4020C158709016375432908C044F68E08BF8B92D635FF24F800","990290008E08FA855A5D4C50A8ED9000"},
+        {"0CB000000D9701048E08ED6705417E96BA5500","8709019FF0EC34F9922651990290008E08AD55CC17140B2DED9000"},
+        {"0CB000040D9701128E082EA28A70F3C7B53500","871901FB9235F4E4037F2327DCC8964F1F9B8C30F42C8E2FFF224A990290008E08C8B2787EAEA07D749000"},
+    };
+    nfc_content_request_t request={0};
+    memcpy(request.iso_bac_mrz,"L898902C<369080619406236",sizeof request.iso_bac_mrz);
+    Script script={.steps=trace,.count=sizeof trace/sizeof *trace};
+    flipper_type4_io_t io={.exchange=exchange,.context=&script,.stop=&script.stop,.request=&request,.random=bac_random};
+    uint8_t data[256];
+    size_t size;
+    assert(flipper_bac_directory(&io,data,sizeof data,&size) && size==22 && script.index==6);
+    uint8_t expected[22];
+    assert(hex("60145F0104303130365F36063034303030305C026175",expected)==sizeof expected);
+    assert(!memcmp(data,expected,sizeof expected));
+    uint8_t doc[2048];board_nfc_tag_t tag;
+    const board_nfc_tag_t identity={.kind=BOARD_NFC_B,.uid_len=4,.uid={1,2,3,4}};
+    script=(Script){.steps=trace,.count=sizeof trace/sizeof *trace};
+    assert(flipper_type4_read_b(&io,&identity,&tag,doc,sizeof doc,&size));
+    flipper_nfc_lds_t info;
+    assert(flipper_nfc_file_lds(doc,size,&info) && info.data_groups==3 &&
+           !strcmp(info.lds,"0106") && !strcmp(info.unicode,"040000"));
+    Step corrupt[6];memcpy(corrupt,trace,sizeof trace);
+    corrupt[4].rx="8709019FF0EC34F9922651990290008E08AD55CC17140B2DEC9000";
+    script=(Script){.steps=corrupt,.count=5};
+    assert(!flipper_bac_directory(&io,data,sizeof data,&size) && size==0 && script.index==5);
+    script=(Script){.steps=trace,.count=4,.cancel_at=4};
+    assert(!flipper_bac_directory(&io,data,sizeof data,&size) && size==0);
+}
+
+static void ndef_frame(FlipperNdefTarget *target,const char *tx,const char *rx)
+{
+    uint8_t input[64],expected[64],actual[64];
+    size_t sent=hex(tx,input),length=hex(rx,expected);
+    assert(flipper_ndef_target_frame(target,input,sent,actual)==length && !memcmp(actual,expected,length));
+}
+
+static void ndef_target(void)
+{
+    const uint8_t message[]={0xd1,1,5,'T',2,'e','n','H','i'};
+    FlipperNdefTarget target={.message=message,.size=sizeof message};
+    ndef_frame(&target,"E080","0205");
+    ndef_frame(&target,"0200B0000002","026986");
+    ndef_frame(&target,"0300A4040007D276000085010100","039000");
+    ndef_frame(&target,"0200A4000C02E103","029000");
+    ndef_frame(&target,"0300B000000F","03000F20010000FF0406E104000B00FF9000");
+    ndef_frame(&target,"0200A4000C02E104","029000");
+    ndef_frame(&target,"0300B0000002","0300099000");
+    ndef_frame(&target,"0200B0000209","02D101055402656E48699000");
+    ndef_frame(&target,"0300D600000100","036982");
+    ndef_frame(&target,"C2","C2");
+    ndef_frame(&target,"0200B0000002","");
+    ndef_frame(&target,"E000","0205");
+    ndef_frame(&target,"0200A4040007D2760000850101","029000");
+    ndef_frame(&target,"0300A4000C02E103","039000");
+    ndef_frame(&target,"0200B000000F","12000F20010000FF0406E104000B");
+    ndef_frame(&target,"B2","12000F20010000FF0406E104000B");
+    ndef_frame(&target,"A3","0300FF9000");
+}
+
 static void directory_app(const uint8_t *aid,size_t size,const uint8_t *label,size_t label_size,void *context)
 {
     unsigned *seen=context;
@@ -308,6 +385,6 @@ static void ev2_restore(void)
     assert(!flipper_type4_write_desfire(&io) && script.index==10);
 }
 int main(void){
-    content();isodep();test_nfc_select();ev2_restore();st25tb_restore();
-    puts("DESFire/Type-4: application, EV2 write, NDEF, ISO directory and PIN, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
+    content();isodep();test_nfc_select();ev2_restore();st25tb_restore();bac_directory();ndef_target();
+    puts("DESFire/Type-4: application, EV2 write, NDEF target, ISO directory, PIN and BAC, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
 }

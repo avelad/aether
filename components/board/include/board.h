@@ -411,6 +411,7 @@ typedef struct {
     uint32_t system_otp;
     bool system_otp_read;
     uint16_t applications, files, files_read;
+    bool ndef_captured;
     uint32_t content_bytes;
     bool protected_content;
     /* Physical read observation, not part of a saved memory image. */

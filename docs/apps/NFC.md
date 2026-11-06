@@ -395,8 +395,11 @@ additional fields preserve the NDEF payload for Aether.
 The memory view displays NDEF Text (UTF-8 or UTF-16), URI and Smart Poster
 records. It also displays UTF-8 vCard contact fields, Wi-Fi WSC credentials
 (SSID, authentication mode and key when present) and Bluetooth Classic/LE OOB
-addresses and local names. Plain-text and JSON media appear as text, and Android
-Application Records show their package name. The view is read-only. Decoding uses the captured
+addresses and local names. Plain-text and JSON media appear as text, Android
+Application Records show their package name, and URI lists expose each link.
+iCalendar previews the first event's captured summary, start/end fields,
+location and description. Smart Poster records can show the target media type
+and size. The view is read-only. Decoding uses the captured
 bytes from NFC Forum Type-2, Type-4A/B and Type-5 tags, and MIFARE Classic sectors
 listed in a verified MIFARE Application Directory. The hexadecimal view remains
 available. The preview shows up to 16 decoded records and abbreviates values
@@ -413,8 +416,19 @@ that selection and its bytes in the native base document. A card with a stable
 activation identifier can receive one optional ISO VERIFY using the supplied
 one-byte PIN reference and exact encoded PIN bytes. The reader stops on
 rejection and does not retry the PIN. Neither the PIN nor its reference is
-saved. Cards requiring profile-specific secure messaging need a separate
-profile implementation.
+saved. Profiles with their own access protocol require a matching implementation.
+
+Passport (BAC) accepts the 44-character second line of a TD3 MRZ or the
+24-character access input and checks the three field check digits before RF
+access. It reads EF.COM (011E) on compatible ISO-DEP A/B documents through
+mutual BAC authentication and 3DES secure messaging. The reader verifies each
+response MAC before using the protected payload. View memory shows the LDS
+and Unicode versions and the advertised data groups. The MRZ and session keys
+are operation-local. Captures contain EF.COM rather than the data groups.
+PACE, passive document verification and biometric reads are outside this
+profile. The wire vectors and file layout follow
+[ICAO Doc 9303 Part 11](https://www.icao.int/publications/Documents/9303_p11_cons_en.pdf)
+and [Part 10](https://www.icao.int/publications/Documents/9303_p10_cons_en.pdf).
 
 Find ISO applications reads the public EF.DIR (2F00) as a transparent or
 record file and presents its AIDs and printable labels in View memory. The
@@ -522,6 +536,12 @@ does — holding the emulated data itself:
   to virtual authentication state. The path uses the chip's FIFO on V1, V2
   and AIR. Host tests cover NFC-F command frames and 3DES vectors, and
   interoperability with a physical reader remains to be verified.
+
+- **Type 4A NDEF mode** serves the captured message via the NFC Forum NDEF
+  application, Capability Container and read-only NDEF file. The ISO-DEP
+  transport shares the DESFire target's frame chaining, retransmission and
+  field reset. A Type 4A capture with NDEF enters this mode from Emulate.
+  Type 4B NDEF remains readable. Physical reader interoperability is pending.
 
 - **DESFire public application mode** — `Nfc → iso14443_3a → DESFire`.
   The target activates ISO-DEP and accepts native or wrapped commands for

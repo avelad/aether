@@ -626,7 +626,7 @@ static int run_nfc_test(void)
             os_ui_set_rotation_mode(wide?90:0);os_app_open("nfc");settle(140);
             step("open DESFire content options",nfc_sync_tap(lv_screen_active(),"Read with options"));
             lv_obj_t *method=nfc_dropdown_at(0);
-            step("writing is offered for a stable DESFire identity",method && lv_dropdown_get_option_count(method)==5);
+            step("writing is offered for a stable DESFire identity",method && lv_dropdown_get_option_count(method)==6);
             if(method){lv_dropdown_set_selected(method,3);lv_obj_send_event(method,LV_EVENT_VALUE_CHANGED,NULL);}
             settle(80);
             step("write is explicit and invalid input is rejected",nfc_tap_visible("Write"));settle(30);
@@ -704,7 +704,7 @@ static int run_nfc_test(void)
                 os_app_open("nfc");settle(130);
                 step("open ISO discovery options",nfc_tap_visible("Read with options"));settle(30);
                 dd=nfc_dropdown_at(0);
-                step("the ISO directory is offered on Type-4B",dd && lv_dropdown_get_option_count(dd)==3);
+                step("the ISO directory is offered on Type-4B",dd && lv_dropdown_get_option_count(dd)==4);
                 if(dd){lv_dropdown_set_selected(dd,2);lv_obj_send_event(dd,LV_EVENT_VALUE_CHANGED,NULL);}
                 settle(40);
                 step("ISO directory reading needs no credentials",!nfc_field_at(0));
@@ -715,6 +715,37 @@ static int run_nfc_test(void)
                 step("both application IDs and the directory title are shown",
                      says("A000000001") && says("A000000002") && nfc_says("ISO applications"));
                 nfc_capture("iso-directory-memory",wide);
+                os_app_home();settle(40);
+                snprintf(fixture,sizeof fixture,"%s/type4b-lds.nfc",getenv("AETHER_NFC_FIXTURES"));
+                setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC_CONTENT_EXPECT","bac",1);
+                os_app_open("nfc");settle(130);
+                step("open the BAC form",nfc_tap_visible("Read with options"));settle(40);
+                dd=nfc_dropdown_at(0);
+                if(dd){lv_dropdown_set_selected(dd,3);lv_obj_send_event(dd,LV_EVENT_VALUE_CHANGED,NULL);}
+                settle(40);
+                lv_obj_t *mrz=nfc_field_at(0);
+                step("the MRZ entry is masked",mrz && lv_textarea_get_password_mode(mrz));
+                nfc_capture("bac-form",wide);
+                if(mrz)lv_textarea_set_text(mrz,"L898902C<469080619406236");
+                step("reject an incorrect MRZ check digit",nfc_tap_visible("Read content"));settle(30);
+                step("MRZ validation is shown",nfc_says("Check the MRZ line and its check digits."));
+                if(mrz)lv_textarea_set_text(mrz,"L898902C<3UTO6908061F9406236ZE184226B<<<<<14");
+                step("read EF.COM from the passport",nfc_tap_visible("Read content"));
+                for(unsigned wait=0;wait<250 && !nfc_says("Applications and content");wait++)settle(10);
+                step("view the passport file index",nfc_tap_visible("View memory"));settle(40);
+                step("LDS version and data groups are shown",says("LDS 01.06") && says("DG1") && says("DG2"));
+                nfc_capture("bac-memory",wide);
+                os_app_home();settle(40);
+            }else{
+                snprintf(fixture,sizeof fixture,"%s/type4-ndef.nfc",getenv("AETHER_NFC_FIXTURES"));
+                setenv("AETHER_NFC_TYPE4_FILE",fixture,1);unsetenv("AETHER_NFC_CONTENT_EXPECT");
+                setenv("AETHER_NFC","04112233445577",1);
+                os_app_open("nfc");settle(130);
+                step("capture a Type 4A NDEF tag",nfc_tap_visible("Read public content"));
+                for(unsigned wait=0;wait<250 && !nfc_says("Applications and content");wait++)settle(10);
+                step("emulate the captured NDEF",nfc_tap_visible("Emulate"));settle(100);
+                step("the emulator identifies read-only NDEF mode",nfc_says("Read-only NDEF content"));
+                nfc_capture("ndef-emulate",wide);
                 os_app_home();settle(40);
             }
         }

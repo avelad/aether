@@ -13,12 +13,14 @@ typedef struct {
 #define NFC_DESFIRE_WRITE_MAX 128u
 #define NFC_ISO_PIN_MAX 32u
 #define NFC_ISO_DIRECTORY_FID 0x2f00u
+#define NFC_ISO_BAC_MRZ_SIZE 24u
 typedef struct {
     uint8_t key_count;
     nfc_desfire_key_t keys[NFC_DESFIRE_KEYS_MAX];
     uint8_t iso_aid[16],iso_aid_length;
     uint16_t iso_file;
     bool iso_directory;
+    uint8_t iso_bac_mrz[NFC_ISO_BAC_MRZ_SIZE];
     uint8_t iso_pin_ref,iso_pin_length,iso_pin[NFC_ISO_PIN_MAX];
     uint8_t write_file,write_length;
     uint32_t write_offset;

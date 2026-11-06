@@ -17,6 +17,8 @@
  * like nfc_listener_start_callback(). */
 #include "flipper_nfc_emu.h"
 #include "flipper_desfire_target.h"
+#include "flipper_ndef_target.h"
+#include "flipper_nfc_file.h"
 #include "flipper_nfc_felica.h"
 #include "flipper_nfc_ul_unlock.h"
 #include <nfc/helpers/felica_crc.h>
@@ -101,22 +103,28 @@ static NfcCommand emu_tail_callback(NfcGenericEvent event, void* context) {
 }
 
 typedef struct {
-    FlipperDesfireTarget *target;
+    FlipperDesfireTarget *desfire;
+    FlipperNdefTarget ndef;
+    uint8_t *message;
     BitBuffer *tx;
-} DesfireListener;
+} IsoDepListener;
 
-static NfcCommand desfire_event(NfcGenericEvent event,void *context)
+static NfcCommand isodep_event(NfcGenericEvent event,void *context)
 {
-    DesfireListener *listener=context;
+    IsoDepListener *listener=context;
     const Iso14443_3aListenerEvent *frame=event.event_data;
     if(frame->type==Iso14443_3aListenerEventTypeFieldOff ||
-       frame->type==Iso14443_3aListenerEventTypeHalted)
-        flipper_desfire_target_reset(listener->target);
+       frame->type==Iso14443_3aListenerEventTypeHalted){
+        if(listener->desfire)flipper_desfire_target_reset(listener->desfire);
+        else flipper_ndef_target_reset(&listener->ndef);
+    }
     if(frame->type==Iso14443_3aListenerEventTypeReceivedStandardFrame){
         const BitBuffer *input=frame->data->buffer;
+        const uint8_t *bytes=bit_buffer_get_data(input);
+        size_t length=bit_buffer_get_size_bytes(input);
         uint8_t response[64];
-        size_t size=flipper_desfire_target_frame(listener->target,bit_buffer_get_data(input),
-            bit_buffer_get_size_bytes(input),response);
+        size_t size=listener->desfire?flipper_desfire_target_frame(listener->desfire,bytes,length,response):
+                                     flipper_ndef_target_frame(&listener->ndef,bytes,length,response);
         if(size){
             bit_buffer_copy_bytes(listener->tx,response,size);
             iso14443_3a_listener_send_standard_frame(event.instance,listener->tx);
@@ -373,10 +381,15 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         !nfc_classic_complete(req->valid_blocks, req->blocks, req->key_a_mask, req->key_b_mask)))
         return FLIPPER_EMU_ERROR;
     if (classic && !flipper_nfc_signal_init()) return FLIPPER_EMU_ERROR;
-    DesfireListener desfire={0};
+    IsoDepListener isodep={0};
+    const bool ndef=req->mode==FLIPPER_EMU_MODE_NDEF;
     if(req->mode==FLIPPER_EMU_MODE_DESFIRE){
-        desfire.target=flipper_desfire_target_alloc(req->dump,req->dump_len,req->uid,req->uid_len);
-        if(!desfire.target)return FLIPPER_EMU_ERROR;
+        isodep.desfire=flipper_desfire_target_alloc(req->dump,req->dump_len,req->uid,req->uid_len);
+        if(!isodep.desfire)return FLIPPER_EMU_ERROR;
+    }else if(ndef){
+        isodep.message=flipper_nfc_file_ndef(req->dump,req->dump_len,&isodep.ndef.size);
+        if(!isodep.message)return FLIPPER_EMU_ERROR;
+        isodep.ndef.message=isodep.message;
     }
     if(req->active != NULL) *req->active = 0;
 
@@ -387,7 +400,8 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         ESP_LOGE(TAG, "furi_hal_nfc_init failed: %d", (int)he);
         flipper_nfc_hal_deinit();
         if (classic) flipper_nfc_signal_deinit();
-        flipper_desfire_target_free(desfire.target);
+        flipper_desfire_target_free(isodep.desfire);
+        free(isodep.message);
         return FLIPPER_EMU_ERROR;
     }
 
@@ -450,9 +464,9 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         mf_ultralight_listener.set_callback(tail, emu_tail_callback, NULL);
     } else if(capturing) {
         nfc_listener_iso14443_3a.set_callback(tail,capture_password,&capture);
-    } else if(desfire.target) {
-        desfire.tx=bit_buffer_alloc(64);
-        nfc_listener_iso14443_3a.set_callback(tail,desfire_event,&desfire);
+    } else if(isodep.desfire || ndef) {
+        isodep.tx=bit_buffer_alloc(64);
+        nfc_listener_iso14443_3a.set_callback(tail,isodep_event,&isodep);
     } else {
         nfc_listener_iso14443_3a.set_callback(tail, emu_tail_callback, NULL);
     }
@@ -469,10 +483,10 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         "emulating %s, UID %u bytes, SAK %02X%s",
         capturing ? "Ultralight/NTAG reader unlock" :
         classic ? "MIFARE Classic" : ultralight ? "MIFARE Ultralight/NTAG" :
-        desfire.target ? "DESFire public files" : "NFC-A",
+        isodep.desfire ? "DESFire public files" : ndef ? "Type 4 NDEF" : "NFC-A",
         req->uid_len,
         req->sak,
-        classic || ultralight || capturing || desfire.target ? "" : " (anticollision only)");
+        classic || ultralight || capturing || isodep.desfire || ndef ? "" : " (anticollision only)");
 
     nfc_start(nfc, emu_start_callback, &dispatch);
 
@@ -484,8 +498,9 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     }
 
     nfc_stop(nfc);
-    if(desfire.tx)bit_buffer_free(desfire.tx);
-    flipper_desfire_target_free(desfire.target);
+    if(isodep.tx)bit_buffer_free(isodep.tx);
+    flipper_desfire_target_free(isodep.desfire);
+    free(isodep.message);
     if(classic && req->classic_snapshot && req->classic_changed) {
         /* Listener data is stable after nfc_stop joins the NFC worker. Publish
          * data blocks only, retaining the baseline's manufacturer and trailers. */

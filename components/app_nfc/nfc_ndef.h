@@ -7,7 +7,7 @@
 #include "board.h"
 
 typedef enum {
-    NFC_NDEF_TEXT, NFC_NDEF_URI, NFC_NDEF_CONTACT, NFC_NDEF_WIFI, NFC_NDEF_BLUETOOTH, NFC_NDEF_ANDROID,
+    NFC_NDEF_TEXT, NFC_NDEF_URI, NFC_NDEF_CONTACT, NFC_NDEF_WIFI, NFC_NDEF_BLUETOOTH, NFC_NDEF_ANDROID, NFC_NDEF_CALENDAR, NFC_NDEF_TARGET,
 } nfc_ndef_kind_t;
 typedef void (*nfc_ndef_record_cb)(nfc_ndef_kind_t kind, const char *value, void *context);
 bool nfc_ndef_each(const uint8_t *message, size_t length, nfc_ndef_record_cb visit, void *context);

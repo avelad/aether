@@ -1,5 +1,6 @@
 #include "flipper_desfire_target.h"
 #include "flipper_nfc_file_i.h"
+#include "flipper_nfc_isodep.h"
 #include <nfc/protocols/mf_desfire/mf_desfire_i.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,9 +14,7 @@ struct FlipperDesfireTarget {
     const uint8_t *remaining;
     size_t remaining_size;
     uint8_t version_step;
-    uint8_t command[64],reply[64],last[64];
-    size_t command_size,reply_size,reply_at,last_size,frame_limit;
-    uint8_t sequence;
+    flipper_isodep_target_t link;
 };
 
 static uint32_t read_le24(const uint8_t *bytes)
@@ -199,75 +198,44 @@ void flipper_desfire_target_free(FlipperDesfireTarget *target)
     if(target){mf_desfire_free(target->data);free(target);}
 }
 
-void flipper_desfire_target_reset(FlipperDesfireTarget *target)
+static void desfire_reset(void *context)
 {
-    MfDesfireData *data=target->data;
-    *target=(FlipperDesfireTarget){.data=data};
+    FlipperDesfireTarget *target=context;
+    target->app=NULL;
+    target->remaining=NULL;
+    target->remaining_size=0;
+    target->version_step=0;
 }
 
-static void application_response(FlipperDesfireTarget *target)
+void flipper_desfire_target_reset(FlipperDesfireTarget *target)
 {
-    const uint8_t *cmd=target->command;
-    size_t length=target->command_size,size=0;
+    memset(&target->link,0,sizeof target->link);
+    desfire_reset(target);
+}
+
+static size_t application_response(void *context,const uint8_t *cmd,size_t length,uint8_t *reply)
+{
+    FlipperDesfireTarget *target=context;
+    size_t size=0;
     if(cmd[0]==0x90){
         uint8_t native[64],status=DF_LENGTH;
         if(length>=5 && !cmd[2] && !cmd[3] &&
            ((length==5 && !cmd[4]) || (length>=6 && length==cmd[4]+6u && !cmd[length-1]))){
             native[0]=cmd[1];
             if(cmd[4])memcpy(native+1,cmd+5,cmd[4]);
-            status=native_command(target,native,1u+cmd[4],target->reply,&size);
+            status=native_command(target,native,1u+cmd[4],reply,&size);
         }
-        target->reply[size++]=0x91;target->reply[size++]=status;
+        reply[size++]=0x91;reply[size++]=status;
     }else{
-        uint8_t status=native_command(target,cmd,length,target->reply+1,&size);
-        target->reply[0]=status;size++;
+        uint8_t status=native_command(target,cmd,length,reply+1,&size);
+        reply[0]=status;size++;
     }
-    target->reply_size=size;target->reply_at=0;
-    target->command_size=0;
-}
-
-static size_t response_block(FlipperDesfireTarget *target)
-{
-    size_t count=target->reply_size-target->reply_at;
-    if(count>target->frame_limit)count=target->frame_limit;
-    target->last[0]=2|target->sequence|
-        (target->reply_at+count<target->reply_size?0x10:0);
-    memcpy(target->last+1,target->reply+target->reply_at,count);
-    target->reply_at+=count;target->sequence^=1;
-    return target->last_size=count+1;
+    return size;
 }
 
 size_t flipper_desfire_target_frame(FlipperDesfireTarget *target,const uint8_t *rx,size_t length,
                                   uint8_t response[64])
 {
-    if(!target || !rx || !length || !response)return 0;
-    uint8_t pcb=rx[0];
-    if(pcb==0xe0 && length==2){
-        static const uint16_t fsd[]={16,24,32,40,48,64,96,128,256};
-        unsigned index=rx[1]>>4;
-        if(index>=sizeof fsd/sizeof *fsd)return 0;
-        flipper_desfire_target_reset(target);
-        target->frame_limit=(fsd[index]<64?fsd[index]:64)-3;
-        response[0]=2;response[1]=5; /* ATS: FSCI 5, no CID or NAD. */
-        return 2;
-    }
-    if(!target->frame_limit)return 0;
-    if(pcb==0xc2 && length==1){flipper_desfire_target_reset(target);response[0]=pcb;return 1;}
-    if((pcb&0xee)==2 && length>1){
-        if((pcb&1)==target->sequence){
-            if(target->reply_at<target->reply_size || length-1>sizeof target->command-target->command_size)
-                return 0;
-            memcpy(target->command+target->command_size,rx+1,length-1);target->command_size+=length-1;
-            if(pcb&0x10){
-                target->last[0]=0xa2|target->sequence;target->last_size=1;target->sequence^=1;
-            }else{
-                application_response(target);response_block(target);
-            }
-        }
-    }else if((pcb&0xfe)==0xa2 && length==1){
-        if((pcb&1)==target->sequence && target->reply_at<target->reply_size)response_block(target);
-        else if(target->reply_at==target->reply_size)return 0;
-    }else if((pcb&0xfe)!=0xb2 || length!=1)return 0;
-    if(target->last_size)memcpy(response,target->last,target->last_size);
-    return target->last_size;
+    return target?flipper_isodep_target_frame(&target->link,rx,length,response,application_response,
+                                            desfire_reset,target):0;
 }

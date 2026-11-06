@@ -1002,7 +1002,7 @@ static uint16_t s_emu_atqa;
 static uint8_t  s_emu_sak;
 static uint8_t  s_emu_mode;              /* flipper_emu_mode_t */
 EXT_RAM_BSS_ATTR static uint8_t s_emu_data[DUMP_MAX];
-static uint8_t *s_emu_desfire;
+static uint8_t *s_emu_document;
 static size_t   s_emu_len;
 static volatile uint8_t s_emu_active;    /* set by the Flipper worker thread */
 static volatile board_nfc_emu_state_t s_emu_state;
@@ -1027,7 +1027,7 @@ static void emu_task(void *arg)
     req.atqa[1] = (uint8_t)(s_emu_atqa >> 8);
     req.sak     = s_emu_sak;
     req.tag=&s_emu_tag;
-    req.dump    = s_emu_desfire?s_emu_desfire:s_emu_len?s_emu_data:nullptr;
+    req.dump    = s_emu_document?s_emu_document:s_emu_len?s_emu_data:nullptr;
     req.dump_len = s_emu_len;
     req.blocks = s_emu_tag.blocks;
     req.ultralight_type=s_emu_tag.ultralight_type;req.ultralight_identified=s_emu_tag.ultralight_identified;
@@ -1050,7 +1050,7 @@ static void emu_task(void *arg)
     }
 
     const bool ok=flipper_emu_run(&req)==FLIPPER_EMU_DONE;
-    free(s_emu_desfire);s_emu_desfire=nullptr;
+    free(s_emu_document);s_emu_document=nullptr;
     if(!ok && !capture)s_emu_state=BOARD_NFC_EMU_ERROR;
 
     /* Restore RFAL: Deinit rebuilds its bus device, Init re-applies the chip
@@ -1103,19 +1103,23 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
     if(completion && !classic)return false;
     const bool desfire=!capture && tag->type==BOARD_NFC_T_DESFIRE && tag->applications &&
         data && len && len<=FLIPPER_NFC_PAYLOAD_MAX;
-    if(desfire){
-        s_emu_desfire=(uint8_t *)heap_caps_malloc(len,MALLOC_CAP_SPIRAM);
-        if(!s_emu_desfire)return false;
-        memcpy(s_emu_desfire,data,len);
+    const bool ndef=!capture && tag->type==BOARD_NFC_T_TYPE4 && tag->ndef_captured &&
+        data && len && len<=FLIPPER_NFC_PAYLOAD_MAX;
+    const bool structured=desfire || ndef;
+    if(structured){
+        s_emu_document=(uint8_t *)heap_caps_malloc(len,MALLOC_CAP_SPIRAM);
+        if(!s_emu_document)return false;
+        memcpy(s_emu_document,data,len);
     }
     s_emu_completion=completion;s_emu_context=context;
     s_emu_tag = *tag;
     s_emu_mode = capture ? FLIPPER_EMU_MODE_UID : felica ? FLIPPER_EMU_MODE_FELICA :
         nfcv ? FLIPPER_EMU_MODE_ISO15693 : classic ? FLIPPER_EMU_MODE_CLASSIC :
-        ul ? FLIPPER_EMU_MODE_ULTRALIGHT : desfire ? FLIPPER_EMU_MODE_DESFIRE : FLIPPER_EMU_MODE_UID;
-    s_emu_len = desfire?len:ul || classic || nfcv || felica || capture ?
+        ul ? FLIPPER_EMU_MODE_ULTRALIGHT : desfire ? FLIPPER_EMU_MODE_DESFIRE :
+        ndef ? FLIPPER_EMU_MODE_NDEF : FLIPPER_EMU_MODE_UID;
+    s_emu_len = structured?len:ul || classic || nfcv || felica || capture ?
         (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
-    if(s_emu_len && !desfire)memcpy(s_emu_data,data,s_emu_len);
+    if(s_emu_len && !structured)memcpy(s_emu_data,data,s_emu_len);
 
     s_emu_active = 0;
     s_emu_state = BOARD_NFC_EMU_WAIT;
@@ -1132,7 +1136,7 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
     /* 8 KB like the other Flipper handoffs (mfc_task): the listener runs on its
      * own worker thread, but this task drives the bring-up and teardown. */
     if (xTaskCreate(emu_task, "board_nfc_emu", 8192, NULL, 5, &s_task) != pdPASS) {
-        free(s_emu_desfire);s_emu_desfire=nullptr;
+        free(s_emu_document);s_emu_document=nullptr;
         s_task = NULL;
         s_emulating = false;
         s_emu_state = BOARD_NFC_EMU_ERROR;
@@ -1652,6 +1656,7 @@ static bool rfal_isodep_exchange(void *context,const uint8_t *tx,size_t size,uin
     }
     return false;
 }
+static void type4_random(void *,uint8_t *bytes,size_t size){esp_fill_random(bytes,size);}
 static bool type4_b_read(void){
     auto &d=Driver::GetInstance();auto *chip=d.chip().st25r3916.get();
     rfalNfcDiscoverParam p;rfalNfcDefaultDiscParams(&p);p.techs2Find=RFAL_NFC_POLL_TECH_B;p.totalDuration=DISCOVERY_DURATION_MS;
@@ -1670,7 +1675,7 @@ static bool type4_b_read(void){
                (s_type4_expected.uid_len!=4 || memcmp(dev->nfcid,s_type4_expected.uid,4)))break;
             memcpy(identity.uid,dev->nfcid,4);memcpy(identity.protocol_data,&dev->dev.nfcb.sensbRes.appData,4);
             memcpy(identity.protocol_data+4,&dev->dev.nfcb.sensbRes.protInfo,3);
-            flipper_type4_io_t io={};io.exchange=rfal_isodep_exchange;io.stop=&s_stop;io.progress=&s_type4_progress;io.request=&s_content_request;
+            flipper_type4_io_t io={};io.exchange=rfal_isodep_exchange;io.stop=&s_stop;io.progress=&s_type4_progress;io.request=&s_content_request;io.random=type4_random;
             ok=flipper_type4_read_b(&io,&identity,&s_type4_tag,s_type4_document,FLIPPER_NFC_PAYLOAD_MAX,&s_type4_size);break;
         }
         vTaskDelay(pdMS_TO_TICKS(1));

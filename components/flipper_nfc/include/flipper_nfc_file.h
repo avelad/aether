@@ -22,8 +22,13 @@ typedef void (*flipper_nfc_iso_app_cb)(const uint8_t *aid,size_t aid_size,
                                       const uint8_t *label,size_t label_size,void *context);
 bool flipper_nfc_file_iso_directory(const uint8_t *text,size_t size,
                                    flipper_nfc_iso_app_cb callback,void *context);
+typedef struct {
+    char lds[5], unicode[7];
+    uint16_t data_groups;
+} flipper_nfc_lds_t;
+bool flipper_nfc_file_lds(const uint8_t *text,size_t size,flipper_nfc_lds_t *info);
 bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint8_t aid[3]);
-/* Returns an owned copy of a nonempty native Type-4 NDEF payload. */
+/* Returns an owned copy of a native Type-4 NDEF payload. */
 uint8_t *flipper_nfc_file_ndef(const uint8_t *text,size_t size,size_t *length);
 typedef struct {
     bool ndef,readable,iso7816,standard,backup;
