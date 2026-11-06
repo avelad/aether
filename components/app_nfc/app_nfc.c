@@ -1674,9 +1674,12 @@ static void content_options(lv_event_t *e){
 }
 static void render_content_key(void){
     bool writing=s_content_mode==CONTENT_WRITE,emulating=s_content_mode==CONTENT_EMULATE;
+    bool passport=s_content_mode==CONTENT_BAC || s_content_mode==CONTENT_PACE;
     info(s_left);lv_obj_set_scrollable(s_right,false);
     heading(s_right,T(writing?T_DESFIRE_WRITE:emulating?T_DESFIRE_EMU_KEY:T_CONTENT_READ));
-    lv_obj_t *fields=nf_scroll(s_right);small(fields,T(T_CONTENT_METHOD));char options[384];
+    lv_obj_t *fields=nf_scroll(s_right);
+    if(!s_wide || !passport)small(fields,T(T_CONTENT_METHOD));
+    char options[384];
     static const int labels[]={T_CONTENT_PUBLIC,T_CONTENT_DESFIRE,T_CONTENT_ISO,T_DESFIRE_WRITE,T_CONTENT_DIRECTORY,T_CONTENT_BAC,T_DESFIRE_EMU_KEY,T_CONTENT_PACE};
     unsigned count,selected=0;size_t offset=0;const content_mode_t *methods=content_methods(&count);
     for(unsigned i=0;i<count;i++){
@@ -1687,7 +1690,7 @@ static void render_content_key(void){
     }
     content_dropdown(fields,options,selected,content_mode_changed);
     if(s_content_mode==CONTENT_DIRECTORY)small(fields,T(T_CONTENT_DIRECTORY_NOTE));
-    else if(s_content_mode==CONTENT_BAC || s_content_mode==CONTENT_PACE){
+    else if(passport){
         bool pace=s_content_mode==CONTENT_PACE;
         small(s_wide?s_left:fields,T(pace?T_CONTENT_PACE_NOTE:T_CONTENT_BAC_NOTE));
         s_content_key_field=content_field(fields,pace?T_CONTENT_PACE_SECRET:T_CONTENT_BAC_MRZ,
