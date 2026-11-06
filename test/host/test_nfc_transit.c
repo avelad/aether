@@ -109,7 +109,7 @@ static void more_classic(void)
 
 int main(int argc,char **argv)
 {
-    assert(argc==32);
+    assert(argc==35);
     board_nfc_tag_t tag;
     size_t size;
     nfc_transit_t result;
@@ -361,6 +361,24 @@ int main(int argc,char **argv)
     assert(nfc_file_load(argv[31],&tag,dump,sizeof dump,&size));
     nfc_transit_parse(&tag,dump,size,&result);
     assert(result.profile==TRANSIT_NONE);
+    for(int i=32;i<35;i++) {
+        assert(nfc_file_load(argv[i],&tag,dump,sizeof dump,&size));
+        nfc_transit_parse(&tag,dump,size,&result);
+        bool rav=i==34;
+        unsigned event=rav?3:1;
+        assert(result.profile==calypso[i-32] && result.count==(rav?6:i==32?5:4));
+        assert(result.rows[event].field==TRANSIT_TRANSACTION && result.rows[event].date.timed);
+        check_date(result.rows[event].date,2024,2,24);
+        assert(result.rows[event].date.hour==15 && result.rows[event].date.minute==18);
+        assert(result.rows[event+1].field==TRANSIT_VALID_FROM && result.rows[event+2].field==TRANSIT_VALID_TO);
+        check_date(result.rows[event+1].date,2024,2,1);
+        check_date(result.rows[event+2].date,2024,2,29);
+        if(i==32) {
+            assert(result.count==5 && result.rows[2].section==TRANSIT_CALYPSO_PASS_2);
+            assert(result.rows[4].field==TRANSIT_TRIPS_LEFT && result.rows[4].number==7);
+        }
+        if(rav)assert(result.rows[2].field==TRANSIT_BALANCE && result.rows[2].number==5025);
+    }
     more_classic();
     puts("Transit: 29 profiles with independent vectors passed");
     return 0;

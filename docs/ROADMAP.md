@@ -488,9 +488,10 @@ keyboard gate (Phase 8).
 | Hard/static encrypted nonce capture | 🟡 | Native per-session `.nested.log` records and explicit external-calculation result; on-device hardnested solver and Darkside are not implemented |
 | DESFire public applications and files | 🟢 | Native version/settings/app/file enumeration and bounded free-access data/value/record reads; protected data requires supplied credentials; transcript and simulator coverage; physical cards owed |
 | Type-4A/B NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP TX/RX chaining/WTX and APDU retries; B uses the owning RFAL worker; physical cards owed |
+| NDEF interpretation | 🟢 | Text and URI records, including Smart Poster contents, in the memory view on Type-2, Type-4A/B, Type-5 and formatted Classic. Independent host vectors and simulator coverage. Other record types remain raw |
 | Selected ISO 7816 files | 🟢 | Explicit 5–16-byte AID and file ID on A/B, bounded FCI/FCP parsing, transparent/record reads and EOF handling; host transcripts and simulator coverage; no automatic application discovery or PIN/secure ISO profiles |
 | DESFire authenticated content | 🟢 | Provided DES/2K3DES/3K3DES/AES keys, D40/EV1 mutual authentication and plain/MAC/encrypted reads; NIST/OpenSSL vectors, native-file and simulator coverage; physical cards owed; no EV2 secure messaging, writes or application emulation |
-| Transport card summaries | 🟢 | Twenty-nine profiles across Classic, Ultralight, DESFire, ST25TB, FeliCa and ISO 7816. Captured purses, counts, dates and identifiers appear in the transport view on reads and native saves. Host vectors and simulator coverage; physical cards owed ([NFC](apps/NFC.md)) |
+| Transport card summaries | 🟢 | Twenty-nine profiles across Classic, Ultralight, DESFire, ST25TB, FeliCa and ISO 7816. Captured purses, counts, dates and identifiers appear in the transport view on reads and native saves. Supported Calypso captures include public contract validity and recent event times, plus Navigo ticket counts and Rav-Kav balance where readable. Host vectors and simulator coverage; physical cards owed ([NFC](apps/NFC.md)) |
 
 The NFC reading baseline is Flipper's official
 [Reading NFC cards](https://docs.flipper.net/zero/nfc/read) page and its linked

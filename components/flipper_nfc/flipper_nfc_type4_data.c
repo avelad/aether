@@ -1,4 +1,5 @@
 #include "flipper_nfc_type4.h"
+#include "flipper_nfc_calypso.h"
 #include "flipper_nfc_file_i.h"
 #include "flipper_desfire.h"
 #include <furi.h>
@@ -302,12 +303,13 @@ static bool read_iso_file(const flipper_type4_io_t *io,uint8_t **bytes,size_t *s
 }
 static bool pack_iso_capture(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
     board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size,const uint8_t *bytes,size_t length,
-    const uint8_t id[2],const uint8_t *aid,unsigned aid_length,bool partial){
+    const uint8_t id[2],const uint8_t *aid,unsigned aid_length,bool partial,
+    const uint8_t *records,size_t records_size){
     uint8_t *text=NULL;size_t text_size=0;
     bool iso=aid_length>0;
     bool ok=flipper_nfc_file_pack(model,identity,&text,&text_size);
     if(ok){
-        size_t extra=length*3+256;uint8_t *grown=realloc(text,text_size+extra);
+        size_t extra=(length+records_size)*3+256;uint8_t *grown=realloc(text,text_size+extra);
         if(!grown)ok=false;
         else{
             text=grown;size_t at=text_size;
@@ -320,6 +322,11 @@ static bool pack_iso_capture(const flipper_type4_io_t *io,const NfcDeviceBase *m
             if(length){
                 at+=(size_t)snprintf((char *)text+at,extra-(at-text_size),"%s data:",iso?"ISO":"NDEF");
                 for(size_t i=0;i<length;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",bytes[i]);
+                text[at++]='\n';
+            }
+            if(records_size){
+                at+=(size_t)snprintf((char *)text+at,extra-(at-text_size),"Aether Calypso records:");
+                for(size_t i=0;i<records_size;i++)at+=(size_t)snprintf((char *)text+at,4," %02X",records[i]);
                 text[at++]='\n';
             }
             if(partial){const char marker[]="Aether incomplete: true\n";memcpy(text+at,marker,sizeof marker-1);at+=sizeof marker-1;}
@@ -338,13 +345,39 @@ static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *m
     if(found)*found=read;
     bool ok=read &&
         pack_iso_capture(io,model,identity,tag,document,cap,size,bytes,length,id,
-            iso?io->request->iso_aid:NULL,iso?io->request->iso_aid_length:0,partial);
+            iso?io->request->iso_aid:NULL,iso?io->request->iso_aid_length:0,partial,NULL,0);
     free(bytes);
     return ok;
 }
 
-/* Public Calypso Environment record, after explicit selection by the RID
- * (or the complete Navigo AID). Never open a secure session or modify a card. */
+/* These profiles use public fixed-size records. A rejected SELECT or READ
+ * RECORD ends that file only. Transport failure ends the optional reads. */
+static bool capture_calypso_records(const flipper_type4_io_t *io,uint16_t id,unsigned count,
+                                    uint8_t *records,size_t *used,bool *partial)
+{
+    uint8_t data[256];size_t length;
+    const uint8_t select[]={0,0xa4,9,0,2,id>>8,id,0};
+    uint16_t status=apdu_status(io,select,sizeof select,data,sizeof data,&length);
+    if(status!=0x9000){
+        if(status!=0x6a82)*partial=true;
+        return status!=0;
+    }
+    for(unsigned i=1;i<=count;i++) {
+        const uint8_t read[]={0,0xb2,i,4,FLIPPER_CALYPSO_RECORD_BYTES};
+        status=apdu_status(io,read,sizeof read,data,sizeof data,&length);
+        if(status!=0x9000 || length!=FLIPPER_CALYPSO_RECORD_BYTES){
+            if(status!=0x6a83)*partial=true;
+            return status!=0;
+        }
+        uint8_t *slot=records+*used;
+        slot[0]=id>>8;slot[1]=id;slot[2]=i;
+        memcpy(slot+3,data,length);
+        *used+=FLIPPER_CALYPSO_RECORD_STRIDE;
+    }
+    return true;
+}
+
+/* Public Calypso records, after explicit selection by RID or full Navigo AID. */
 static bool capture_calypso(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
     board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size){
     uint8_t select[]={0,0xa4,4,0,5,0xa0,0,0,4,4,1,0x25,9,1,1};
@@ -359,9 +392,22 @@ static bool capture_calypso(const flipper_type4_io_t *io,const NfcDeviceBase *mo
     status=apdu_status(io,directory,sizeof directory,data,sizeof data,&length);
     if(status!=0x9000 && status!=0x6a82)return false;
     if(!apdu(io,env,sizeof env,data,sizeof data,&length))return false;
-    const uint8_t record[]={0,0xb2,1,4,29},id[]={0x20,1};
-    return apdu(io,record,sizeof record,data,sizeof data,&length) && length==29 &&
-        pack_iso_capture(io,model,identity,tag,document,cap,size,data,length,id,select+5,select[4],false);
+    const uint8_t record[]={0,0xb2,1,4,FLIPPER_CALYPSO_RECORD_BYTES},id[]={0x20,1};
+    if(!apdu(io,record,sizeof record,data,sizeof data,&length) || length!=FLIPPER_CALYPSO_RECORD_BYTES)
+        return false;
+    flipper_calypso_profile_t profile=flipper_calypso_profile(data);
+    uint8_t records[FLIPPER_CALYPSO_MAX_RECORDS*FLIPPER_CALYPSO_RECORD_STRIDE];
+    size_t used=0;
+    bool partial=false;
+    if(profile!=FLIPPER_CALYPSO_UNKNOWN) {
+        unsigned contracts=profile==FLIPPER_CALYPSO_RAV_KAV?1:4;
+        uint16_t counter=profile==FLIPPER_CALYPSO_RAV_KAV?FLIPPER_CALYPSO_BALANCE:FLIPPER_CALYPSO_COUNTERS;
+        if(capture_calypso_records(io,FLIPPER_CALYPSO_CONTRACTS,contracts,records,&used,&partial) &&
+           (profile==FLIPPER_CALYPSO_OPUS || capture_calypso_records(io,counter,1,records,&used,&partial)))
+            capture_calypso_records(io,FLIPPER_CALYPSO_EVENTS,3,records,&used,&partial);
+    }
+    return pack_iso_capture(io,model,identity,tag,document,cap,size,data,length,id,
+                            select+5,select[4],partial,records,used);
 }
 
 /* Metroflip's T-money reader uses SELECT by name followed by GET BALANCE.

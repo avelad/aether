@@ -1,6 +1,7 @@
 #include "nfc_transit.h"
 #include "cal_dates.h"
 #include "flipper_nfc_file.h"
+#include "flipper_nfc_calypso.h"
 #include "flipper_nfc_felica.h"
 #include "nfc_memory.h"
 
@@ -691,30 +692,142 @@ static bool parse_tmobilitat(nfc_transit_t *out,const uint8_t *history,size_t si
     return true;
 }
 
-/* Metroflip's EN 1545 Environment schemas. Only public card metadata is
- * interpreted here. Contract and event records have their own layouts. */
-static bool parse_calypso_environment(const flipper_nfc_content_t *file,void *context)
+/* Metroflip's Intercode, OPUS and Rav-Kav layouts use MSB-first values
+ * and optional fields ordered by the least-significant bit of each bitmap. */
+typedef struct {
+    nfc_transit_t *out;
+    uint8_t contracts[4][FLIPPER_CALYPSO_RECORD_BYTES],events[3][FLIPPER_CALYPSO_RECORD_BYTES];
+    uint8_t counters[FLIPPER_CALYPSO_RECORD_BYTES];
+    bool have_counters;
+} calypso_t;
+
+static bool parse_calypso(const flipper_nfc_content_t *file,void *context)
 {
-    nfc_transit_t *out=context;
+    calypso_t *card=context;
+    nfc_transit_t *out=card->out;
     const uint8_t rid[]={0xa0,0,0,4,4};
-    if(!file->iso7816 || file->file!=0x2001 || file->length!=29 ||
+    if(!file->iso7816 || file->length!=FLIPPER_CALYPSO_RECORD_BYTES ||
        file->iso_aid_length<sizeof rid || memcmp(file->iso_aid,rid,sizeof rid))return true;
     const uint8_t *p=file->data;
-    unsigned flags=bits(p,6,7,false),network=bits(p,13,24,false);
-    if((flags&1) && (network==0x250901 || network==0x124001)) {
-        out->profile=network==0x250901?TRANSIT_NAVIGO:TRANSIT_OPUS;
-        if(flags&4) {
-            unsigned days=bits(p,37+(flags&2?8:0),14,false);
+    if(file->file==FLIPPER_CALYPSO_ENV) {
+        flipper_calypso_profile_t profile=flipper_calypso_profile(p);
+        if(profile==FLIPPER_CALYPSO_NAVIGO || profile==FLIPPER_CALYPSO_OPUS) {
+            out->profile=profile==FLIPPER_CALYPSO_NAVIGO?TRANSIT_NAVIGO:TRANSIT_OPUS;
+            unsigned flags=bits(p,6,7,false);
+            unsigned days=flags&4?bits(p,37+(flags&2?8:0),14,false):0;
             if(days && days!=0x3fff)add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,epoch_date(1997,days));
+        } else if(profile==FLIPPER_CALYPSO_RAV_KAV) {
+            out->profile=TRANSIT_RAV_KAV;
+            add(out,TRANSIT_MAIN,TRANSIT_VALID_FROM,0,epoch_date(1997,bits(p,49,14,false)));
+            add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,epoch_date(1997,bits(p,63,14,false)));
         }
-    } else if(bits(p,3,12,false)==0x376) {
-        unsigned issue=bits(p,49,14,false),end=bits(p,63,14,false);
-        if(!issue || end<issue || end==0x3fff)return true;
-        out->profile=TRANSIT_RAV_KAV;
-        add(out,TRANSIT_MAIN,TRANSIT_VALID_FROM,0,epoch_date(1997,issue));
-        add(out,TRANSIT_MAIN,TRANSIT_EXPIRY,0,epoch_date(1997,end));
+    } else if(file->record && out->profile) {
+        if(file->file==FLIPPER_CALYPSO_CONTRACTS && file->record<=4)
+            memcpy(card->contracts[file->record-1],p,file->length);
+        if(file->file==FLIPPER_CALYPSO_EVENTS && file->record<=3)
+            memcpy(card->events[file->record-1],p,file->length);
+        if(file->file==FLIPPER_CALYPSO_COUNTERS || file->file==FLIPPER_CALYPSO_BALANCE) {
+            memcpy(card->counters,p,file->length);
+            card->have_counters=true;
+        }
     }
-    return !out->profile;
+    return true;
+}
+
+static unsigned calypso_skip_bitmap(const uint8_t *p,unsigned *offset,const uint8_t *widths,unsigned count)
+{
+    unsigned flags=bits(p,*offset,count,false);
+    *offset+=count;
+    for(unsigned i=0;i<count;i++)if(flags&(1u<<i))*offset+=widths[i];
+    return flags;
+}
+
+typedef struct {
+    unsigned start,end;
+    bool journeys;
+} calypso_pass_t;
+
+static calypso_pass_t calypso_contract(nfc_transit_profile_t profile,const uint8_t *p)
+{
+    calypso_pass_t pass={0};
+    if(profile==TRANSIT_RAV_KAV) {
+        if(!bits(p,17,8,false))return pass; /* Empty slot has no provider. */
+        unsigned flags=bits(p,73,9,false),end=82;
+        if(flags&1)end+=5;
+        if(flags&2)end+=5;
+        if(flags&4)end+=6;
+        pass.start=bits(p,3,14,false);
+        if(flags&8)pass.end=bits(p,end,14,false);
+        return pass;
+    }
+    if(profile==TRANSIT_OPUS) {
+        unsigned flags=bits(p,0,7,false);
+        if(!(flags&4))return pass;
+        unsigned offset=7+(flags&1?8:0)+(flags&2?16:0);
+        unsigned validity=bits(p,offset,2,false);
+        offset+=2;
+        if(validity&1){pass.start=bits(p,offset,14,false);offset+=14;}
+        if(validity&2)pass.end=bits(p,offset,14,false);
+        return pass;
+    }
+
+    unsigned flags=bits(p,0,20,false),offset=20;
+    if(!(flags&(1u<<13)))return pass;
+    static const uint8_t fixed[]={24,8,16,32,0,0,6,32,11,16,16,16};
+    static const uint8_t customer[]={6,32},passenger[]={8,8},restriction[]={11,11,8,8,8,16,16};
+    for(unsigned i=0;i<sizeof fixed;i++) {
+        if(!(flags&(1u<<i)))continue;
+        if(i==4)calypso_skip_bitmap(p,&offset,customer,sizeof customer);
+        else if(i==5)calypso_skip_bitmap(p,&offset,passenger,sizeof passenger);
+        else offset+=fixed[i];
+    }
+    if(flags&(1u<<12)) {
+        /* Restriction follows the fixed fields, then validity. */
+        if(offset+sizeof restriction>8*FLIPPER_CALYPSO_RECORD_BYTES)return pass;
+        calypso_skip_bitmap(p,&offset,restriction,sizeof restriction);
+    }
+    if(offset+9>8*FLIPPER_CALYPSO_RECORD_BYTES)return pass;
+    unsigned validity=bits(p,offset,9,false);
+    offset+=9;
+    static const uint8_t fields[]={14,11,14,11,8,14,8,16,16};
+    for(unsigned i=0;i<sizeof fields;i++) {
+        if(!(validity&(1u<<i)))continue;
+        if(offset+fields[i]>8*FLIPPER_CALYPSO_RECORD_BYTES)return (calypso_pass_t){0};
+        if(i==0)pass.start=bits(p,offset,14,false);
+        else if(i==2)pass.end=bits(p,offset,14,false);
+        else if(i==7)pass.journeys=bits(p,offset,16,false)!=0;
+        offset+=fields[i];
+    }
+    return pass;
+}
+
+static void calypso_summary(calypso_t *card)
+{
+    nfc_transit_t *out=card->out;
+    if(out->profile==TRANSIT_RAV_KAV && card->have_counters)
+        add_number(out,TRANSIT_MAIN,TRANSIT_BALANCE,bits(card->counters,0,24,false));
+    for(unsigned i=0;i<3;i++) {
+        const uint8_t *p=card->events[i];
+        unsigned days,seconds;
+        if(out->profile==TRANSIT_RAV_KAV) {
+            unsigned stamp=bits(p,23,30,false);
+            days=stamp/86400;seconds=stamp%86400;
+        } else {
+            days=bits(p,0,14,false);seconds=bits(p,14,11,false)*60;
+        }
+        if(days && days<0x3fff && seconds<86400)
+            add(out,TRANSIT_MAIN,TRANSIT_TRANSACTION,0,epoch_time(1997,days,seconds));
+    }
+    for(unsigned i=0;i<4;i++) {
+        calypso_pass_t pass=calypso_contract(out->profile,card->contracts[i]);
+        nfc_transit_section_t section=TRANSIT_CALYPSO_PASS_1+i;
+        if(pass.start && pass.start!=0x3fff)
+            add(out,section,TRANSIT_VALID_FROM,0,epoch_date(1997,pass.start));
+        if(pass.end && pass.end!=0x3fff && (!pass.start || pass.start==0x3fff || pass.end>=pass.start))
+            add(out,section,TRANSIT_VALID_TO,0,epoch_date(1997,pass.end));
+        if(pass.journeys && card->have_counters)
+            add_number(out,section,TRANSIT_TRIPS_LEFT,bits(card->counters,24*i,6,false));
+    }
 }
 
 /* CRTM's BIT application as captured on Multi. The AID alone is shared with
@@ -902,7 +1015,11 @@ void nfc_transit_parse(const board_nfc_tag_t *tag,const uint8_t *dump,size_t siz
     }
     if(!dump || !size)return;
     if(tag->type==BOARD_NFC_T_TYPE4 && (tag->kind==BOARD_NFC_A || tag->kind==BOARD_NFC_B)) {
-        if(tag->files_read)flipper_nfc_file_content_each(dump,size,parse_calypso_environment,out);
+        if(tag->files_read) {
+            calypso_t card={.out=out};
+            if(flipper_nfc_file_content_each(dump,size,parse_calypso,&card) && out->profile)
+                calypso_summary(&card);
+        }
         return;
     }
     if(tag->kind==BOARD_NFC_ST25TB) {

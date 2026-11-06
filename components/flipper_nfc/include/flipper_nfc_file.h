@@ -18,11 +18,14 @@ uint32_t flipper_nfc_tmobilitat_serial(const uint8_t *history,size_t size);
 bool flipper_nfc_tmoney_ats(const uint8_t *history,size_t size);
 bool flipper_nfc_file_tmoney_balance(const uint8_t *text,size_t size,uint32_t *balance);
 bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint8_t aid[3]);
+/* Returns an owned copy of a nonempty native Type-4 NDEF payload. */
+uint8_t *flipper_nfc_file_ndef(const uint8_t *text,size_t size,size_t *length);
 typedef struct {
     bool ndef,readable,iso7816,standard,backup;
     uint8_t iso_aid[16],iso_aid_length;
     uint8_t application[3];
     uint16_t file;
+    uint8_t record; /* ISO record number, or zero for byte-addressed content. */
     uint32_t declared,captured,offset;
     uint8_t data[64];
     size_t length;

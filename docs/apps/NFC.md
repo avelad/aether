@@ -184,8 +184,13 @@ Intertic 512AT tickets with the French `0x10` layout show remaining journeys,
 expiry and the last recorded validation. Dubai's nol profile shows the card
 number from its public DESFire file. T-money reads the KRW balance with a
 read-only ISO 7816 command. On supported Calypso Navigo, OPUS and Rav-Kav cards,
-the public content reader captures the Environment record and shows dates.
-Contract and event records are outside that summary.
+the public content reader captures the Environment and attempts to read
+contracts, counters and up to three recent event records where available. The
+transport view shows contract validity and event times, plus remaining rides
+for supported Navigo tickets and the Rav-Kav balance. Dates and counts are
+shown only for records that were captured and match the profile layout. These
+layouts follow [Metroflip](https://github.com/luu176/Metroflip) and
+[Metrodroid](https://github.com/metrodroid/metrodroid).
 
 Japan IC cards in the Suica family show the JPY balance and recent transaction
 dates from service `090F`. Octopus displays the HKD balance from service
@@ -325,6 +330,14 @@ a publicly readable NDEF file and read NLEN/ENLEN plus up to 8 KiB of content.
 The native ISO14443-4A/B document retains ATS or ATQB data and optional `NDEF file ID`,
 `NDEF length` and `NDEF data` fields. Flipper can load the base document; these
 additional fields preserve the NDEF payload for Aether.
+
+The memory view displays NDEF Text (UTF-8 or UTF-16) and URI records, including
+the title and link inside a Smart Poster. Links are displayed as text.
+Decoding uses the captured bytes from NFC Forum Type-2, Type-4A/B and Type-5
+tags, and MIFARE Classic sectors listed in a verified MIFARE Application
+Directory. The hexadecimal view remains available. The preview shows up to 16
+decoded records and abbreviates values that exceed its display limit. Chunked
+NDEF records and other record types are available in the raw view.
 
 ISO file mode selects a supplied five-to-sixteen-byte AID and two-byte file ID.
 Bounded BER-TLV parsing recognizes FCI/FCP/FMD file size and structure. The
@@ -644,8 +657,11 @@ and 16 data bytes each. A verified key is stored in the CK record with an
 `Aether FeliCa key known` marker. A file with that marker contains the card key
 in clear text.
 FeliCa Standard transport captures store the system, service and up to twenty
-public blocks. Type-4 Calypso records use the ISO file representation, and
-T-money balance snapshots use the `Aether T-money balance` metadata field.
+public blocks. Type-4 Calypso Environment records use the ISO file
+representation. Optional `Aether Calypso records` stores up to eight
+public records as tuples of two file-ID bytes, the one-based record number and
+29 data bytes. T-money balance snapshots use the `Aether T-money balance`
+metadata field.
 
 Native files are limited to 128 KiB, with up to 64 KiB of structured content in
 memory. Counts, identities, Classic token spelling/uniqueness, native data versions

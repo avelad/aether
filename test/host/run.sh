@@ -16,6 +16,9 @@ python3 test/host/run_board_battery.py
 python3 test/host/run_nfc_transport.py
 cc -std=c11 -Wall -Wextra -Werror -I components/app_nfc test/host/test_nfc_name.c components/app_nfc/nfc_name.c -o /tmp/aether-nfc-name-test
 /tmp/aether-nfc-name-test
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I sim/shims -I components/app_nfc -I components/board/include \
+    test/host/test_nfc_ndef.c components/app_nfc/nfc_ndef.c -o /tmp/aether-nfc-ndef-test
+/tmp/aether-nfc-ndef-test
 python3 test/host/run_nfc_data.py
 python3 test/host/run_nfc_v.py
 python3 test/host/run_nfc_felica.py

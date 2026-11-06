@@ -283,7 +283,7 @@ static int run_nfc_test(void)
             char fixture[512];
             for(unsigned live=0;live<sizeof live_profiles/sizeof live_profiles[0];live++){
                 unsigned i=live_profiles[live];
-                snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
+                snprintf(fixture,sizeof fixture,"%s/transit-%s%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i],i==21?"-content":"");
                 setenv("AETHER_NFC_TYPE4_FILE",fixture,1);
                 setenv("AETHER_NFC",live_uid[live],1);
                 os_app_open("nfc");settle(140);
@@ -329,7 +329,7 @@ static int run_nfc_test(void)
                     if(i==live_profiles[j])saved_live=true;
                 if(!saved_live){
                     char path[128];
-                    snprintf(fixture,sizeof fixture,"%s/transit-%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i]);
+                    snprintf(fixture,sizeof fixture,"%s/transit-%s%s.nfc",getenv("AETHER_NFC_FIXTURES"),profiles[i],i>=21?"-content":"");
                     snprintf(path,sizeof path,"/sdcard/nfc/%s.nfc",names[i]);
                     board_nfc_tag_t tag;uint8_t data[4096];size_t size;
                     step("seed a native transport capture",nfc_file_load(fixture,&tag,data,sizeof data,&size) &&
@@ -356,6 +356,10 @@ static int run_nfc_test(void)
                     says("BP876543") && says("Abono 1") && says("Abono 2") && says("2026-02-15"));
                 if(i==14)step("Madrid reports protected content",
                     says("Parte del contenido requiere una clave"));
+                if(i>=21)step("Calypso shows contract dates and transaction time",
+                    says("2024-02-24 15:18") && says("2024-02-29") &&
+                    (i!=21 || (says("Título 2") && says("Viajes restantes"))) &&
+                    (i!=23 || says("50,25 ILS")));
                 nfc_capture(profiles[i],wide);
                 if(i==0 || i==11)nfc_check_scrolls(lv_screen_active());
                 os_view_pop();settle(40);
@@ -675,7 +679,7 @@ static int run_nfc_test(void)
           for(int wide=0;wide<2;wide++) {
             os_ui_set_rotation_mode(wide?90:0);
             for(int kind=0;kind<2;kind++) {
-                char fixture[512];snprintf(fixture,sizeof fixture,"%s/%s.nfc",getenv("AETHER_NFC_FIXTURES"),kind?"type4-ndef":"desfire-public");
+                char fixture[512];snprintf(fixture,sizeof fixture,"%s/%s.nfc",getenv("AETHER_NFC_FIXTURES"),kind?"type4-ndef-records":"desfire-public");
                 setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC",kind?"04112233445577":"04112233445566",1);
                 unsetenv("AETHER_NFC_CLASSIC");os_app_open("nfc");settle(120);
                 step("public-content action is visible and responds to a real tap",nfc_tap_visible("Read public content"));
@@ -687,8 +691,12 @@ static int run_nfc_test(void)
                 if(!kind)step("protected-content warning is fully visible",nfc_fully_visible(find_by_text(lv_screen_active(),nfc_word("Some content requires a key or could not be read."))));
                 nfc_capture(kind?"ndef-result":"desfire-result",wide);
                 step("open structured content",nfc_tap_visible("View memory"));settle(50);
-                step("the first file's physical bytes are visible",says(kind?"D1 01 05 54":"DE AD BE EF"));
-                if(!kind) {
+                step("the first file's physical bytes are visible",says(kind?"91 01 05 54":"DE AD BE EF"));
+                if(kind) {
+                    step("text and expanded URL are visible in the memory view",
+                         nfc_fully_visible(find_by_text(lv_screen_active(),"Hi")) &&
+                         nfc_fully_visible(find_by_text(lv_screen_active(),"https://example.org")));
+                } else {
                     if(wide){
                         step("landscape content has no page buttons",!nfc_control_visible("Next") && !nfc_control_visible("Previous"));
                         nfc_check_scrolls(lv_screen_active());

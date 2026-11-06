@@ -158,12 +158,25 @@ static void content(void){
         {"00a404000aa0000004040125090101","9000"},{"00a4090002200000","6a82"},
         {"00a4090002200100","9000"},
         {"00b201041d","08392848080d5f000000000000000000000000000000000000000000009000"},
+        {"00a4090002202000","9000"},
+        {"00b201041d","01832000000000000000000000000000000000000000000000000000009000"},
+        {"00b202041d","6a83"},
+        {"00a4090002206900","6982"},
+        {"00a4090002201000","9000"},
+        {"00b201041d","2698a500000000000000000000000000000000000000000000000000009000"},
+        {"00b202041d","6a83"},
     };
     s=(Script){.steps=calypso,.count=sizeof calypso/sizeof calypso[0]};
     assert(flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==s.count);
-    assert(tag.kind==BOARD_NFC_B && tag.content_bytes==29);
+    assert(tag.kind==BOARD_NFC_B && tag.content_bytes==87 && tag.files==3 && tag.files_read==3 && tag.protected_content);
     assert(flipper_nfc_file_content(document,size,0,&entry,&pages) && entry.iso7816 &&
-           entry.file==0x2001 && entry.iso_aid_length==10 && entry.data[3]==0x48);
+           entry.file==0x2001 && entry.iso_aid_length==10 && entry.data[3]==0x48 && pages==3);
+    assert(flipper_nfc_file_content(document,size,1,&entry,&pages) && entry.file==0x2020 &&
+           entry.record==1 && entry.length==29 && entry.data[1]==0x83);
+    assert(flipper_nfc_file_content(document,size,2,&entry,&pages) && entry.file==0x2010 &&
+           entry.record==1 && entry.length==29 && entry.data[0]==0x26);
+    s=(Script){.steps=calypso,.count=sizeof calypso/sizeof calypso[0],.cancel_at=8};
+    assert(!flipper_type4_read_b(&io,&b,&tag,document,sizeof document,&size) && s.index==8);
     iso14443_4a_free(iso);
 }
 static void isodep(void){

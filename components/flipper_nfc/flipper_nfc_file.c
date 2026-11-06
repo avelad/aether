@@ -1,3 +1,4 @@
+#include "flipper_nfc_calypso.h"
 #include "flipper_nfc_file_i.h"
 #include <furi.h>
 #include "nfc_memory.h"
@@ -197,10 +198,44 @@ typedef struct {
     uint8_t uid[10],uid_len,*ndef;uint32_t ndef_length;uint16_t ndef_id;bool has_ndef;
     uint8_t iso_aid[16],iso_aid_length;bool iso_file;
     uint8_t *empty_files;size_t empty_count;bool content_checked;
+    uint8_t *calypso;unsigned calypso_count,calypso_files;
 } Native;
 static void native_close(Native *n) {
-    free(n->empty_files);free(n->ndef);if(n->data)n->model->free(n->data);if(n->ff)flipper_format_free(n->ff);
+    free(n->calypso);free(n->empty_files);free(n->ndef);if(n->data)n->model->free(n->data);if(n->ff)flipper_format_free(n->ff);
 }
+static bool native_calypso(Native *n)
+{
+    uint32_t bytes;
+    const uint8_t rid[]={0xa0,0,0,4,4};
+    if(!n->iso_file || n->ndef_id!=FLIPPER_CALYPSO_ENV || n->ndef_length!=FLIPPER_CALYPSO_RECORD_BYTES ||
+       n->iso_aid_length<sizeof rid || memcmp(n->iso_aid,rid,sizeof rid))return false;
+    flipper_calypso_profile_t profile=flipper_calypso_profile(n->ndef);
+    if(profile==FLIPPER_CALYPSO_UNKNOWN)return false;
+    flipper_format_rewind(n->ff);
+    if(!flipper_format_get_value_count(n->ff,"Aether Calypso records",&bytes) || !bytes ||
+       bytes%FLIPPER_CALYPSO_RECORD_STRIDE || bytes>FLIPPER_CALYPSO_MAX_RECORDS*FLIPPER_CALYPSO_RECORD_STRIDE)
+        return false;
+    n->calypso=malloc(bytes);
+    if(!n->calypso)return false;
+    flipper_format_rewind(n->ff);
+    if(!flipper_format_read_hex(n->ff,"Aether Calypso records",n->calypso,bytes))return false;
+    n->calypso_count=bytes/FLIPPER_CALYPSO_RECORD_STRIDE;
+    unsigned seen[3]={0};
+    for(unsigned i=0;i<n->calypso_count;i++){
+        const uint8_t *p=n->calypso+i*FLIPPER_CALYPSO_RECORD_STRIDE;
+        unsigned file=(unsigned)p[0]<<8|p[1],record=p[2],group,max;
+        if(file==FLIPPER_CALYPSO_CONTRACTS){group=0;max=profile==FLIPPER_CALYPSO_RAV_KAV?1:4;}
+        else if(file==FLIPPER_CALYPSO_EVENTS){group=1;max=3;}
+        else if((file==FLIPPER_CALYPSO_BALANCE && profile==FLIPPER_CALYPSO_RAV_KAV) ||
+                (file==FLIPPER_CALYPSO_COUNTERS && profile==FLIPPER_CALYPSO_NAVIGO)){group=2;max=1;}
+        else return false;
+        if(!record || record>max || (seen[group]&(1u<<record)))return false;
+        if(!seen[group])n->calypso_files++;
+        seen[group]|=1u<<record;
+    }
+    return true;
+}
+
 static bool known_empty(const Native *n,const uint8_t aid[3],uint8_t id,const MfDesfireFileSettings *s){
     bool empty=(s->type<=MfDesfireFileTypeBackup && !s->data.size) ||
         ((s->type==MfDesfireFileTypeLinearRecord || s->type==MfDesfireFileTypeCyclicRecord) && !s->record.cur);
@@ -322,6 +357,8 @@ static bool native_open(const uint8_t *text,size_t size,Native *n) {
                 flipper_format_rewind(ff);if(!flipper_format_read_hex(ff,n->iso_file?"ISO data":"NDEF data",n->ndef,count))break;
             }
             n->has_ndef=true;
+            flipper_format_rewind(ff);
+            if(flipper_format_key_exist(ff,"Aether Calypso records") && !native_calypso(n))break;
         }
         flipper_format_rewind(ff);
         if(n->model==&nfc_device_mf_desfire && flipper_format_key_exist(ff,"Aether empty files")){
@@ -450,7 +487,10 @@ bool flipper_nfc_file_decode(const uint8_t *text,size_t size,board_nfc_tag_t *ta
                     t.kind=BOARD_NFC_B;memcpy(t.protocol_data,b->app_data,4);memcpy(t.protocol_data+4,&b->protocol_info,3);
                 }else from_ats(&t,data);
                 t.type=BOARD_NFC_T_TYPE4;
-                if(source.has_ndef){t.applications=t.files=t.files_read=1;t.content_bytes=source.ndef_length;}
+                if(source.has_ndef){
+                    t.applications=1;t.files=t.files_read=1+source.calypso_files;
+                    t.content_bytes=source.ndef_length+source.calypso_count*FLIPPER_CALYPSO_RECORD_BYTES;
+                }
             }
             payload=text;n=size;
         }
@@ -651,8 +691,20 @@ static bool native_content(const Native *source,unsigned page,
             content->declared=content->captured=n.ndef_length;content->offset=page*64;
             content->length=n.ndef_length-content->offset;if(content->length>64)content->length=64;
             if(content->length)memcpy(content->data,n.ndef+content->offset,content->length);
+            if(n.calypso_count)content->record=1;
+            found=true;
+        }else if(page-total<n.calypso_count){
+            const uint8_t *p=n.calypso+(page-total)*FLIPPER_CALYPSO_RECORD_STRIDE;
+            content->iso7816=content->readable=true;
+            content->file=(unsigned)p[0]<<8|p[1];
+            content->record=p[2];
+            content->iso_aid_length=n.iso_aid_length;
+            memcpy(content->iso_aid,n.iso_aid,n.iso_aid_length);
+            content->declared=content->captured=content->length=FLIPPER_CALYPSO_RECORD_BYTES;
+            memcpy(content->data,p+3,content->length);
             found=true;
         }
+        total+=n.calypso_count;
     }else if(n.model==&nfc_device_mf_desfire) {
         const MfDesfireData *data=n.data;
         for(unsigned a=0;a<simple_array_get_count(data->applications);a++) {
@@ -703,6 +755,18 @@ bool flipper_nfc_file_has_application(const uint8_t *text,size_t size,const uint
     bool found=n.model==&nfc_device_mf_desfire && mf_desfire_get_application(n.data,&id)!=NULL;
     native_close(&n);
     return found;
+}
+uint8_t *flipper_nfc_file_ndef(const uint8_t *text,size_t size,size_t *length){
+    Native n;
+    if(!length || !native_open(text,size,&n))return NULL;
+    uint8_t *payload=NULL;
+    if(n.has_ndef && !n.iso_file){
+        *length=n.ndef_length;
+        payload=n.ndef;
+        n.ndef=NULL;
+    }
+    native_close(&n);
+    return payload;
 }
 bool flipper_nfc_file_content_each(const uint8_t *text,size_t size,
                                   flipper_nfc_content_cb callback,void *context){

@@ -1,0 +1,89 @@
+#include "nfc_ndef.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static const uint8_t records[]={
+    0x91,1,5,'T',2,'e','n','H','i',
+    0x51,1,12,'U',4,'e','x','a','m','p','l','e','.','o','r','g',
+};
+
+typedef struct {
+    unsigned count;
+    bool uri[8];
+    char value[8][512];
+} Results;
+
+static void visit(bool uri,const char *value,void *context)
+{
+    Results *r=context;
+    assert(r->count<8 && strlen(value)<sizeof r->value[0]);
+    r->uri[r->count]=uri;
+    strcpy(r->value[r->count++],value);
+}
+
+static void check_pair(Results *r)
+{
+    assert(r->count==2 && !r->uri[0] && r->uri[1]);
+    assert(!strcmp(r->value[0],"Hi") && !strcmp(r->value[1],"https://example.org"));
+    r->count=0;
+}
+
+int main(void)
+{
+    Results r={0};
+    assert(nfc_ndef_each(records,sizeof records,visit,&r));
+    check_pair(&r);
+    for(size_t size=0;size<sizeof records;size++)
+        assert(!nfc_ndef_each(records,size,visit,&r) && !r.count);
+    const uint8_t utf16[]={0xc1,1,0,0,0,13,'T',0x82,'e','s',0xff,0xfe,
+                          0xf1,0,0x3d,0xd8,0x42,0xde,0x0a,0};
+    uint8_t poster[1+1+1+2+sizeof utf16];
+    memcpy(poster,(uint8_t[]){0xd1,2,sizeof utf16,'S','p'},5);
+    memcpy(poster+5,utf16,sizeof utf16);
+    /* The unchunked, long header encloses 13 payload bytes and a surrogate pair. */
+    assert(nfc_ndef_each(poster,sizeof poster,visit,&r));
+    assert(r.count==1 && !r.uri[0] && !strcmp(r.value[0],"\xc3\xb1\xf0\x9f\x99\x82\n"));
+    r.count=0;
+
+    uint8_t pages[64]={[12]=0xe1,0x10,6,0,2,3,0x71,2,2,3,sizeof records};
+    /* At absolute byte 29 (7 * 4 + 1), two reserved bytes split the Text record. */
+    memcpy(pages+23,records,6);
+    pages[29]=pages[30]=0xff;
+    memcpy(pages+31,records+6,sizeof records-6);
+    pages[31+sizeof records-6]=0xfe;
+    board_nfc_tag_t tag={.type=BOARD_NFC_T_ULTRALIGHT};
+    nfc_ndef_memory(&tag,pages,sizeof pages,visit,&r);
+    check_pair(&r);
+    nfc_ndef_memory(&tag,pages,31+sizeof records-7,visit,&r);
+    assert(!r.count);
+    pages[15]=0xf0;
+    nfc_ndef_memory(&tag,pages,sizeof pages,visit,&r);
+    assert(!r.count);
+
+    uint8_t vicinity[64]={0xe2,0x40,0,0,0,0,0,7,3,sizeof records};
+    memcpy(vicinity+10,records,sizeof records);
+    vicinity[10+sizeof records]=0xfe;
+    tag.type=BOARD_NFC_T_ISO15693;
+    nfc_ndef_memory(&tag,vicinity,sizeof vicinity,visit,&r);
+    check_pair(&r);
+    vicinity[1]=0x48;
+    nfc_ndef_memory(&tag,vicinity,sizeof vicinity,visit,&r);
+    assert(!r.count);
+
+    /* NFC sector 1 on a Classic 1K. CRC-8/MIFARE-MAD for 01 03 E1 and 28 zero bytes is EB. */
+    uint8_t classic[1024]={[16]=0xeb,1,3,0xe1,[57]=0xc1,[64]=3,sizeof records};
+    memcpy(classic+66,records,sizeof records);
+    classic[66+sizeof records]=0xfe;
+    tag=(board_nfc_tag_t){.type=BOARD_NFC_T_CLASSIC,.blocks=64,.valid_blocks={0x7e}};
+    nfc_ndef_memory(&tag,classic,sizeof classic,visit,&r);
+    check_pair(&r);
+    tag.valid_blocks[0]&=~(UINT64_C(1)<<5);
+    nfc_ndef_memory(&tag,classic,sizeof classic,visit,&r);
+    assert(!r.count);
+    tag.valid_blocks[0]|=UINT64_C(1)<<5;
+    classic[16]^=1;
+    nfc_ndef_memory(&tag,classic,sizeof classic,visit,&r);
+    assert(!r.count);
+    puts("NDEF text, URI, Smart Poster and captured memory mapping vectors passed");
+}

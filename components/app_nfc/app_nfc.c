@@ -10,6 +10,7 @@
 #include "flipper_nfc_magic.h"
 #include "nfc_name.h"
 #include "nfc_transit.h"
+#include "nfc_ndef.h"
 #include "nfc_ui.h"
 #include "aether_icons.h"
 #include "board.h"
@@ -288,6 +289,7 @@ static void transit_money(const nfc_transit_row_t *entry,char *buf,size_t cap)
     case TRANSIT_METROMONEY:currency="GEL";break;
     case TRANSIT_OCTOPUS:currency="HKD";break;
     case TRANSIT_TIANJIN:currency="CNY";break;
+    case TRANSIT_RAV_KAV:currency="ILS";break;
     case TRANSIT_ZARAGOZA_BUS:
     case TRANSIT_LAZO:currency="EUR";break;
     default:break;
@@ -367,7 +369,11 @@ static void render_transit(void)
             section=entry->section;
             if(section==TRANSIT_PODOROZHNIK_WALLET)heading(scroll,nfc_transit_name(TRANSIT_PODOROZHNIK));
             else if(section==TRANSIT_TROIKA_WALLET)heading(scroll,nfc_transit_name(TRANSIT_TROIKA));
-            else heading(scroll,T(titles[section]));
+            else if(section>=TRANSIT_CALYPSO_PASS_1 && section<=TRANSIT_CALYPSO_PASS_4) {
+                char title[64];
+                snprintf(title,sizeof title,T(T_TRANSIT_PASS_NUMBER),(unsigned)(section-TRANSIT_CALYPSO_PASS_1+1));
+                heading(scroll,title);
+            } else heading(scroll,T(titles[section]));
         }
         char value[72];
         transit_value(entry,value,sizeof value);
@@ -718,7 +724,7 @@ static size_t felica_hex_row(char *line,size_t capacity,size_t offset)
 }
 static void prev_memory(lv_event_t *e) {(void)e;size_t step=flipper_nfc_file_structured(&s_tag)?1:64;if(s_mem_offset>=step)s_mem_offset-=step;render();}
 static void next_memory(lv_event_t *e) {(void)e;if(flipper_nfc_file_structured(&s_tag)){if(s_mem_offset+1<s_content_pages)s_mem_offset++;}else if(s_mem_offset+64<memory_bytes())s_mem_offset+=64;render();}
-static unsigned memory_headers(const flipper_nfc_content_t *c){return c->offset?0:2u+!c->readable;}
+static unsigned memory_headers(const flipper_nfc_content_t *c){return c->offset?0:2u+!c->readable+!!c->record;}
 static void memory_clear(void){
     free(s_memory_parts);s_memory_parts=NULL;s_memory_count=s_memory_capacity=s_memory_rows=0;s_memory_list=NULL;
 }
@@ -765,7 +771,8 @@ static void memory_row(lv_obj_t *parent,int index,void *context){
                     char aid[7];snprintf(aid,sizeof aid,"%02X%02X%02X",entry->application[0],entry->application[1],entry->application[2]);
                     snprintf(line,sizeof line,T(T_ENTRY),aid,(unsigned)entry->file);
                 }
-            }else if(local==1)snprintf(line,sizeof line,T(T_DATA_COUNT),(unsigned)entry->captured,(unsigned)entry->declared);
+            }else if(entry->record && local==1)snprintf(line,sizeof line,T(T_ISO_RECORD),(unsigned)entry->record);
+            else if(local==1u+!!entry->record)snprintf(line,sizeof line,T(T_DATA_COUNT),(unsigned)entry->captured,(unsigned)entry->declared);
             else snprintf(line,sizeof line,"%s",T(T_PROTECTED));
         }else{first=(local-headers)*8;offset=entry->offset+first;end=entry->length;}
     }
@@ -782,6 +789,37 @@ static void memory_row(lv_obj_t *parent,int index,void *context){
     lv_obj_t *label=metadata?small(parent,line):text(parent,line);lv_obj_set_height(label,MEMORY_ROW_HEIGHT);
     lv_label_set_long_mode(label,metadata?LV_LABEL_LONG_MODE_SCROLL_CIRCULAR:LV_LABEL_LONG_MODE_CLIP);
 }
+typedef struct {
+    lv_obj_t *parent;
+    unsigned count;
+} ndef_view_t;
+
+static void render_ndef_record(bool uri,const char *value,void *context){
+    ndef_view_t *view=context;
+    if(view->count==16) {
+        small(view->parent,T(T_NDEF_MORE));
+    } else if(view->count<16) {
+        if(!view->count)heading(view->parent,T(T_NDEF));
+        lv_obj_t *record=nf_box(view->parent,false,false);
+        lv_obj_set_style_pad_row(record,2,0);
+        small(record,T(uri?T_NDEF_URI:T_NDEF_TEXT));
+        text(record,value);
+    }
+    view->count++;
+}
+
+static bool render_ndef(lv_obj_t *parent){
+    ndef_view_t view={.parent=parent};
+    if(s_tag.type==BOARD_NFC_T_TYPE4 && s_tag.files_read) {
+        size_t length=0;
+        uint8_t *payload=flipper_nfc_file_ndef(s_dump,s_dump_len,&length);
+        nfc_ndef_each(payload,length,render_ndef_record,&view);
+        free(payload);
+    } else {
+        nfc_ndef_memory(&s_tag,s_dump,s_dump_len,render_ndef_record,&view);
+    }
+    return view.count>0;
+}
 static void render_memory_wide(void){
     bool structured=flipper_nfc_file_structured(&s_tag);
     heading(s_left,T(structured?T_CONTENT:T_MEMORY));
@@ -796,7 +834,9 @@ static void render_memory_wide(void){
     lv_obj_scroll_to_y(s_memory_list,s_memory_scroll_page==s_mem_offset?s_memory_scroll:(int32_t)(first*MEMORY_ROW_PITCH),LV_ANIM_OFF);
     lv_obj_add_event_cb(s_memory_list,memory_scrolled,LV_EVENT_SCROLL,NULL);
     lv_obj_set_scrollable(s_right,false);
-    lv_obj_t *summary=nf_scroll(s_right);info(summary);
+    lv_obj_t *summary=nf_scroll(s_right);
+    render_ndef(summary);
+    info(summary);
     lv_obj_set_style_pad_row(lv_obj_get_child(summary,0),8,0);
     button(s_right,T_DONE,detail_back,NF_INSET);
 }
@@ -805,16 +845,18 @@ static void render_memory(void) {
     bool structured=flipper_nfc_file_structured(&s_tag);
     heading(s_left,T(structured?T_CONTENT:T_MEMORY));
     lv_obj_t *scroll=nf_scroll(s_left);char hex[640];size_t o=0;
+    bool decoded=!s_mem_offset && render_ndef(scroll);
     if(structured) {
         flipper_nfc_content_t entry;
         if(flipper_nfc_file_content(s_dump,s_dump_len,(unsigned)s_mem_offset,&entry,&s_content_pages)) {
             char line[128];
-            if(entry.ndef)heading(scroll,T(T_NDEF));
+            if(entry.ndef){if(!decoded)heading(scroll,T(T_NDEF));}
             else if(entry.iso7816){
                 char aid[33]={0};for(unsigned i=0;i<entry.iso_aid_length;i++)snprintf(aid+i*2,3,"%02X",entry.iso_aid[i]);
                 snprintf(line,sizeof line,T(T_ISO_ENTRY),aid,(unsigned)entry.file);text(scroll,line);
             }
             else {char aid[8];snprintf(aid,sizeof aid,"%02X%02X%02X",entry.application[0],entry.application[1],entry.application[2]);snprintf(line,sizeof line,T(T_ENTRY),aid,(unsigned)entry.file);text(scroll,line);}
+            if(entry.record){snprintf(line,sizeof line,T(T_ISO_RECORD),(unsigned)entry.record);small(scroll,line);}
             snprintf(line,sizeof line,T(T_DATA_COUNT),(unsigned)entry.captured,(unsigned)entry.declared);small(scroll,line);
             if(!entry.readable)small(scroll,T(T_PROTECTED));
             for(size_t i=0;i<entry.length;i+=8) {
