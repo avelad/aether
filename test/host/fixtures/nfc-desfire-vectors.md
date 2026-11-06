@@ -45,6 +45,13 @@ explicitly provided AID. No failed integrity check publishes file plaintext.
 The native file tests also reject malformed read markers and check that supplied
 authentication keys are absent from saved documents.
 
+`nfc-desfire-ev2.h` uses [NXP MF2DL(H)x0](https://www.nxp.com/docs/en/data-sheet/MF2DLHX0.pdf)
+§9.1 for AuthenticateEV2First, session keys, command counters and Full mode.
+The fixed transaction ID is `11 22 33 44`. The encrypted pre-read returns
+`DE AD BE EF` from offset 2, and the verified write replaces those four
+bytes with `AA BB CC DD`. Independent tests reject bad range, cancellation,
+and an altered response after the write.
+
 Type-4 tests use NXP
 [AN11004](https://www.nxp.com/docs/en/application-note/AN11004.pdf) for NDEF
 selection and capability-container fields. Selected ISO-file tests use the

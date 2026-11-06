@@ -39,14 +39,15 @@ static NfcCommand callback(NfcGenericEvent event,void *context){
     c->poller=event.instance;
     const Iso14443_4aData *data=iso14443_4a_poller_get_data(c->poller);
     const Iso14443_3aData *base=data->iso14443_3a_data;
+    bool writing=c->request && c->request->write_length;
     if(c->expected && (base->uid_len!=c->expected->uid_len || memcmp(base->uid,c->expected->uid,base->uid_len)) &&
-       !(base->uid_len==4 && base->uid[0]==0x08 && c->expected->uid_len==4 && c->expected->uid[0]==0x08)){
+       (writing || !(base->uid_len==4 && base->uid[0]==0x08 && c->expected->uid_len==4 && c->expected->uid[0]==0x08))){
         furi_thread_flags_set(c->caller,1);return NfcCommandStop;
     }
     flipper_isodep_t session={.frame=frame,.context=c,.stop=&c->abort,.fwt_fc=iso14443_4a_get_fwt_fc_max(data)};
     flipper_type4_io_t io={.exchange=flipper_isodep_exchange,.context=&session,.stop=&c->abort,.progress=c->progress,
         .request=c->request,.random=random_bytes};
-    c->ok=flipper_type4_read(&io,data,c->tag,c->document,c->capacity,c->size);
+    c->ok=writing?flipper_type4_write_desfire(&io):flipper_type4_read(&io,data,c->tag,c->document,c->capacity,c->size);
     furi_thread_flags_set(c->caller,1);return NfcCommandStop;
 }
 bool flipper_nfc_type4_run(const volatile bool *stop,volatile unsigned *progress,

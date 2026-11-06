@@ -1,4 +1,4 @@
-/* DESFire D40/EV1 read sessions. Wire semantics follow libfreefare
+/* DESFire D40/EV1 and EV2 sessions. Legacy wire semantics follow libfreefare
  * c2b0cfa4b9fb0e4be88604f00b7a2405618d5abc (LGPL-3.0-or-later),
  * mifare_desfire{,_crypto,_key}.c; this bounded adapter uses mbedtls. */
 #pragma once
@@ -13,13 +13,17 @@ typedef struct {
     const volatile bool *stop;
     nfc_desfire_cipher_t cipher;
     uint8_t key[24],iv[16],key_number;
-    bool authenticated;
+    uint8_t ev2_mac_key[16],transaction[4];
+    uint16_t counter;
+    bool authenticated,ev2;
 } flipper_desfire_t;
 void flipper_desfire_clear(flipper_desfire_t *s);
 bool flipper_desfire_authenticate(flipper_desfire_t *s,const nfc_desfire_key_t *key);
-/* Communication is 0=plain, 1=MAC, 3=encrypted. Only read commands are exposed.
+/* Communication is 0=plain, 1=MAC, 3=encrypted.
  * Integrity failures return -2 and publish no plaintext. */
 int flipper_desfire_read_command(flipper_desfire_t *s,const uint8_t *tx,size_t size,
     uint8_t communication,uint8_t *out,size_t capacity,size_t *got);
+int flipper_desfire_ev2_write(flipper_desfire_t *s,uint8_t file,uint32_t offset,uint8_t mode,
+    const uint8_t *data,size_t length);
 /* CMAC with a caller-owned chaining IV; useful for independent NIST vectors. */
 bool flipper_desfire_cmac(flipper_desfire_t *s,const uint8_t *data,size_t size,uint8_t mac[16]);

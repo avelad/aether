@@ -16,6 +16,7 @@
  * Our nfc_start callback dispatches raw Nfc events into the chain head, exactly
  * like nfc_listener_start_callback(). */
 #include "flipper_nfc_emu.h"
+#include "flipper_desfire_target.h"
 #include "flipper_nfc_felica.h"
 #include "flipper_nfc_ul_unlock.h"
 #include <nfc/helpers/felica_crc.h>
@@ -96,6 +97,31 @@ static NfcCommand emu_start_callback(NfcEvent event, void* context) {
 static NfcCommand emu_tail_callback(NfcGenericEvent event, void* context) {
     (void)event;
     (void)context;
+    return NfcCommandContinue;
+}
+
+typedef struct {
+    FlipperDesfireTarget *target;
+    BitBuffer *tx;
+} DesfireListener;
+
+static NfcCommand desfire_event(NfcGenericEvent event,void *context)
+{
+    DesfireListener *listener=context;
+    const Iso14443_3aListenerEvent *frame=event.event_data;
+    if(frame->type==Iso14443_3aListenerEventTypeFieldOff ||
+       frame->type==Iso14443_3aListenerEventTypeHalted)
+        flipper_desfire_target_reset(listener->target);
+    if(frame->type==Iso14443_3aListenerEventTypeReceivedStandardFrame){
+        const BitBuffer *input=frame->data->buffer;
+        uint8_t response[64];
+        size_t size=flipper_desfire_target_frame(listener->target,bit_buffer_get_data(input),
+            bit_buffer_get_size_bytes(input),response);
+        if(size){
+            bit_buffer_copy_bytes(listener->tx,response,size);
+            iso14443_3a_listener_send_standard_frame(event.instance,listener->tx);
+        }
+    }
     return NfcCommandContinue;
 }
 
@@ -347,6 +373,11 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         !nfc_classic_complete(req->valid_blocks, req->blocks, req->key_a_mask, req->key_b_mask)))
         return FLIPPER_EMU_ERROR;
     if (classic && !flipper_nfc_signal_init()) return FLIPPER_EMU_ERROR;
+    DesfireListener desfire={0};
+    if(req->mode==FLIPPER_EMU_MODE_DESFIRE){
+        desfire.target=flipper_desfire_target_alloc(req->dump,req->dump_len,req->uid,req->uid_len);
+        if(!desfire.target)return FLIPPER_EMU_ERROR;
+    }
     if(req->active != NULL) *req->active = 0;
 
     /* Full HAL bring-up: reset/configure the chip, verify its ID over the board bus, arm
@@ -356,6 +387,7 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         ESP_LOGE(TAG, "furi_hal_nfc_init failed: %d", (int)he);
         flipper_nfc_hal_deinit();
         if (classic) flipper_nfc_signal_deinit();
+        flipper_desfire_target_free(desfire.target);
         return FLIPPER_EMU_ERROR;
     }
 
@@ -418,6 +450,9 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         mf_ultralight_listener.set_callback(tail, emu_tail_callback, NULL);
     } else if(capturing) {
         nfc_listener_iso14443_3a.set_callback(tail,capture_password,&capture);
+    } else if(desfire.target) {
+        desfire.tx=bit_buffer_alloc(64);
+        nfc_listener_iso14443_3a.set_callback(tail,desfire_event,&desfire);
     } else {
         nfc_listener_iso14443_3a.set_callback(tail, emu_tail_callback, NULL);
     }
@@ -433,10 +468,11 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         TAG,
         "emulating %s, UID %u bytes, SAK %02X%s",
         capturing ? "Ultralight/NTAG reader unlock" :
-        classic ? "MIFARE Classic" : ultralight ? "MIFARE Ultralight/NTAG" : "NFC-A (UID only)",
+        classic ? "MIFARE Classic" : ultralight ? "MIFARE Ultralight/NTAG" :
+        desfire.target ? "DESFire public files" : "NFC-A",
         req->uid_len,
         req->sak,
-        classic || ultralight || capturing ? "" : " (anticollision only)");
+        classic || ultralight || capturing || desfire.target ? "" : " (anticollision only)");
 
     nfc_start(nfc, emu_start_callback, &dispatch);
 
@@ -448,6 +484,8 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     }
 
     nfc_stop(nfc);
+    if(desfire.tx)bit_buffer_free(desfire.tx);
+    flipper_desfire_target_free(desfire.target);
     if(classic && req->classic_snapshot && req->classic_changed) {
         /* Listener data is stable after nfc_stop joins the NFC worker. Publish
          * data blocks only, retaining the baseline's manufacturer and trailers. */

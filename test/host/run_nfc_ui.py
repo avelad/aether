@@ -33,6 +33,7 @@ parser.add_argument('--profiles-only', action='store_true')
 parser.add_argument('--sync-only', action='store_true')
 parser.add_argument('--selective-only', action='store_true')
 parser.add_argument('--content-only', action='store_true')
+parser.add_argument('--desfire-write-only', action='store_true')
 parser.add_argument('--content-languages', action='store_true')
 args = parser.parse_args()
 sim = args.sim.resolve()
@@ -81,6 +82,8 @@ for board in ('v1', 'v2', 'air'):
                 runs=[('sync',dict(env,AETHER_NFC_SYNC_UI='1'))]
             elif args.selective_only:
                 runs=[('selective',dict(env,AETHER_NFC_SELECTIVE_UI='1'))]
+            elif args.desfire_write_only:
+                runs=[('desfire-write',dict(env,AETHER_NFC_DESFIRE_WRITE_UI='1'))]
             elif args.profiles_only:
                 runs=[('profiles',dict(env,AETHER_NFC_PROFILES_UI='1'))]
             elif args.transit_only:

@@ -11,6 +11,7 @@ ISO="UID: 04 A2 2B 5C 31 80 00\nATQA: 00 44\nSAK: 00\n"
 with tempfile.TemporaryDirectory(prefix='aether-nfc-files-') as d:
     work=Path(d)
     binary=build(work,['test/host/test_nfc_data.c'],['components/app_nfc/nfc_file.c','components/app_nfc/nfc_shadow.c','components/flipper_nfc/flipper_mfc_restore.c'])
+    subprocess.run([str(binary),'hybrid',str(work)],check=True)
     payload=bytes(range(256))*3+bytes(range(156))
     ntag=HEADER+'Device type: NTAG216\n'+ISO+'Data format version: 2\nNTAG/Ultralight type: NTAG216\n'
     ntag+='Signature: '+bytes(range(32)).hex(' ').upper()+'\nMifare version: 00 04 04 02 01 00 13 03\n'

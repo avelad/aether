@@ -179,8 +179,36 @@ static void test_sync(const char *path)
     assert(nfc_shadow_save(path,&tag,original,sizeof original) && !nfc_shadow_exists(path));
 }
 
+static void hybrid(const char *directory)
+{
+    board_nfc_tag_t classic={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_CLASSIC,
+        .uid_len=4,.uid={1,2,3,4},.sak=8,.atqa=4};
+    board_nfc_tag_t type4=classic;type4.type=BOARD_NFC_T_TYPE4;type4.sak=0x20;
+    board_nfc_tag_t desfire=type4;desfire.type=BOARD_NFC_T_DESFIRE;
+    char name[64],original[180],other[180],df[180],backup[184];size_t size;
+    assert(nfc_file_capture_name(directory,&classic,name,sizeof name) && !strcmp(name,"01020304.nfc"));
+    snprintf(original,sizeof original,"%s/%s",directory,name);
+    assert(nfc_file_save(original,&classic,NULL,0));
+    assert(nfc_file_capture_name(directory,&type4,name,sizeof name) && !strcmp(name,"01020304-TYPE4A.nfc"));
+    snprintf(other,sizeof other,"%s/%s",directory,name);
+    assert(nfc_file_save(other,&type4,NULL,0));
+    assert(nfc_file_capture_name(directory,&desfire,name,sizeof name) && !strcmp(name,"01020304-DESFIRE.nfc"));
+    snprintf(df,sizeof df,"%s/%s",directory,name);
+    assert(nfc_file_save(df,&desfire,NULL,0));
+    board_nfc_tag_t loaded;
+    assert(nfc_file_load(original,&loaded,NULL,NFC_DUMP_MAX,&size) && loaded.type==BOARD_NFC_T_CLASSIC);
+    assert(nfc_file_load(other,&loaded,NULL,NFC_DUMP_MAX,&size) && loaded.type==BOARD_NFC_T_TYPE4);
+    assert(nfc_file_load(df,&loaded,NULL,NFC_DUMP_MAX,&size) && loaded.type==BOARD_NFC_T_DESFIRE);
+    snprintf(backup,sizeof backup,"%s.bak",other);assert(!rename(other,backup));
+    assert(nfc_file_capture_name(directory,&type4,name,sizeof name) && !strcmp(name,"01020304-TYPE4A.nfc"));
+    assert(!remove(original));
+    assert(nfc_file_capture_name(directory,&type4,name,sizeof name) && !strcmp(name,"01020304-TYPE4A.nfc"));
+    assert(nfc_file_capture_name(directory,&desfire,name,sizeof name) && !strcmp(name,"01020304-DESFIRE.nfc"));
+}
+
 int main(int argc, char **argv)
 {
+    if(argc==3 && !strcmp(argv[1],"hybrid")){hybrid(argv[2]);return 0;}
     if(argc==2){test_sync(argv[1]);return 0;}
     assert(argc == 4);
     test_restore(); test_capacities(); test_geometry();

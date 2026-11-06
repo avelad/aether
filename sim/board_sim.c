@@ -915,6 +915,7 @@ bool board_nfc_poll(board_nfc_tag_t *out)
         if(!nfc_file_load(getenv("AETHER_NFC_F_FILE"),out,data,sizeof data,&count))return false;
     } else if(getenv("AETHER_NFC_TYPE4_FILE")) {
         out->type=BOARD_NFC_T_TYPE4;out->atqa=0x44;out->sak=0x20;
+        if(getenv("AETHER_NFC_DESFIRE_DISCOVERY"))out->type=BOARD_NFC_T_DESFIRE;
         if(getenv("AETHER_NFC_TYPE4_B")){
             out->kind=BOARD_NFC_B;out->uid_len=4;out->atqa=0;out->sak=0;
             const uint8_t p[]={0x11,0x22,0x33,0x44,0,0x81,0x80};memcpy(out->protocol_data,p,sizeof p);
@@ -1150,6 +1151,15 @@ bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_r
         if(!expected || expected->kind!=BOARD_NFC_A || !request || request->key_count!=1)return false;
         const nfc_desfire_key_t *key=&request->keys[0];const uint8_t aid[]={1,2,3};
         if(key->cipher!=NFC_DESFIRE_AES || key->number || memcmp(key->application,aid,3))return false;
+        for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
+    }else if(mode && !strcmp(mode,"ev2-write")){
+        if(!expected || expected->type!=BOARD_NFC_T_DESFIRE || expected->uid_len!=7 ||
+           !request || request->key_count!=1 || request->write_file!=1 ||
+           request->write_offset!=2 || request->write_length!=4 ||
+           memcmp(request->write_data,"\xaa\xbb\xcc\xdd",4))return false;
+        const nfc_desfire_key_t *key=&request->keys[0];
+        if(key->cipher!=NFC_DESFIRE_AES_EV2 || key->number || memcmp(key->application,"\x01\x02\x03",3))
+            return false;
         for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
     }else if(mode && !strcmp(mode,"iso")){
         const uint8_t aid[]={0xa0,0,0,0,1};

@@ -10,6 +10,7 @@
 #include <nfc/protocols/iso14443_3b/iso14443_3b_i.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <mbedtls/platform_util.h>
 
 #define CONTENT_FILE_MAX 4096u
 #define CONTENT_TOTAL_MAX 12288u
@@ -198,6 +199,67 @@ static bool read_desfire(const flipper_type4_io_t *io,MfDesfireData *data,bool *
     if(io->request && io->request->key_count){session.empty=malloc(4096);if(!session.empty)return false;}
     bool ok=read_desfire_session(&session,data,partial);flipper_desfire_clear(&session.crypto);
     *empty=session.empty;*empty_count=session.empty_count;return ok;
+}
+
+static bool write_access(const MfDesfireFileSettings *file,unsigned key,bool writing,uint8_t *mode)
+{
+    bool free_access=false;
+    for(unsigned i=0;i<file->access_rights_len;i++){
+        unsigned rw=file->access_rights[i]>>12;
+        unsigned dedicated=(file->access_rights[i]>>(writing?0:4))&15;
+        if(rw==key || dedicated==key){*mode=file->comm;return true;}
+        if(rw==14 || dedicated==14)free_access=true;
+    }
+    *mode=0;
+    return free_access;
+}
+
+bool flipper_type4_write_desfire(const flipper_type4_io_t *io)
+{
+    if(!io || !io->request)return false;
+    const nfc_content_request_t *r=io->request;
+    const nfc_desfire_key_t *key=&r->keys[0];
+    const size_t length=r->write_length;
+    const uint32_t offset=r->write_offset;
+    if(r->key_count!=1 || key->cipher!=NFC_DESFIRE_AES_EV2 || key->number>13 ||
+       !(key->application[0]|key->application[1]|key->application[2]) ||
+       r->write_file>31 || !length || length>NFC_DESFIRE_WRITE_MAX || offset>0xffffff ||
+       !flipper_type4_is_desfire(io))return false;
+
+    flipper_desfire_t session={.exchange=io->exchange,.context=io->context,.stop=io->stop,
+        .random=io->random,.random_context=io->random_context};
+    uint8_t select[4]={0x5a},buffer[NFC_DESFIRE_WRITE_MAX];size_t got=0;bool ok=false;
+    memcpy(select+1,key->application,3);
+    const uint8_t query[]={0xf5,r->write_file};
+    MfDesfireFileSettings file;
+    uint8_t read_mode,write_mode;
+    const uint8_t read[]={0xbd,r->write_file,(uint8_t)offset,(uint8_t)(offset>>8),
+                         (uint8_t)(offset>>16),(uint8_t)length,0,0};
+    if(flipper_desfire_read_command(&session,select,sizeof select,0,buffer,sizeof buffer,&got) || got ||
+       !flipper_desfire_authenticate(&session,key) ||
+       flipper_desfire_read_command(&session,query,sizeof query,0,buffer,sizeof buffer,&got) ||
+       !settings(buffer,got,&file) || file.type!=MfDesfireFileTypeStandard ||
+       offset>file.data.size || length>file.data.size-offset ||
+       !write_access(&file,key->number,false,&read_mode) || !write_access(&file,key->number,true,&write_mode))
+        goto done;
+
+    if(io->progress)*io->progress=40;
+    /* A pre-read checks that the intended key can verify this exact range.
+     * Retries skip a write if the bytes were already committed to the card. */
+    if(flipper_desfire_read_command(&session,read,sizeof read,read_mode,buffer,length,&got) || got!=length)
+        goto done;
+    if(memcmp(buffer,r->write_data,length)) {
+        if(flipper_desfire_ev2_write(&session,r->write_file,offset,write_mode,r->write_data,length))
+            goto done;
+        if(io->progress)*io->progress=75;
+        if(flipper_desfire_read_command(&session,read,sizeof read,read_mode,buffer,length,&got) ||
+           got!=length || memcmp(buffer,r->write_data,length))goto done;
+    }
+    if(io->progress)*io->progress=100;
+    ok=true;
+done:
+    flipper_desfire_clear(&session);mbedtls_platform_zeroize(buffer,sizeof buffer);
+    return ok;
 }
 /* ISO 7816 response chaining and one corrected-Le retry. */
 static uint16_t apdu_status(const flipper_type4_io_t *io,const uint8_t *cmd,size_t size,uint8_t *out,size_t cap,size_t *got){

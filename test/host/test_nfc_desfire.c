@@ -1,5 +1,6 @@
 /* Independent OpenSSL authentication/CBC transcripts and NIST SP 800-38B. */
 #include "flipper_desfire.h"
+#include "../../components/flipper_nfc/flipper_desfire_target.h"
 #include "fixtures/nfc-desfire-auth.h"
 #include <assert.h>
 #include <stdio.h>
@@ -47,4 +48,42 @@ static void nist(void){
     }
     flipper_desfire_clear(&s);
 }
-int main(void){nist();vectors();puts("DESFire: NIST CMAC, four independent authentication/session-key transcripts, plain/MAC/encrypted reads and tamper rejection passed");}
+static void target_frame(FlipperDesfireTarget *target,const char *request,const char *response)
+{
+    uint8_t input[64],expected[64],actual[64];
+    size_t n=hex(request,input),want=hex(response,expected);
+    size_t got=flipper_desfire_target_frame(target,input,n,actual);
+    assert(got==want && !memcmp(actual,expected,want));
+}
+static void public_target(const char *path)
+{
+    uint8_t document[4096],uid[]={4,0x11,0x22,0x33,0x44,0x55,0x66};
+    FILE *file=fopen(path,"rb");assert(file);
+    size_t length=fread(document,1,sizeof document,file);assert(length && feof(file));fclose(file);
+    const char secret[]="Application 010203 File 2: CA FE BA BE\n";
+    memcpy(document+length,secret,sizeof secret-1);length+=sizeof secret-1;
+    FlipperDesfireTarget *target=flipper_desfire_target_alloc(document,length,uid,sizeof uid);
+    assert(target);
+    target_frame(target,"0260","");
+    target_frame(target,"e000","0205");
+    target_frame(target,"0260","02af04010101001805");
+    target_frame(target,"03af","03af04010101001805");
+    target_frame(target,"02af","1200041122334455660102030405");
+    target_frame(target,"a3","030124");
+    target_frame(target,"c2","c2");
+    target_frame(target,"e050","0205");
+    target_frame(target,"02906a000000","020102039100");
+    target_frame(target,"03905a00000301020300","039100");
+    target_frame(target,"02bd01000000040000","0200deadbeef");
+    target_frame(target,"02bd01000000040000","0200deadbeef");
+    target_frame(target,"03bd02000000040000","039d");
+    target_frame(target,"028d0100000001000000","029d");
+    target_frame(target,"03bd01030000040000","03be");
+    target_frame(target,"127100","a3");
+    target_frame(target,"0300","029d");
+    flipper_desfire_target_free(target);
+}
+int main(int argc,char **argv){
+    assert(argc==2);nist();vectors();public_target(argv[1]);
+    puts("DESFire: independent authentication, cryptography and read-only target vectors passed");
+}

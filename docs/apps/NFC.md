@@ -142,7 +142,8 @@ technology. The MIFARE Classic, Ultralight/NTAG, DESFire and Type 4A choices
 resolve up to five NFC-A candidates and activate matching ones. DESFire is
 distinguished from the generic Type 4A choice by its read-only native version
 command. A hybrid card can be read and saved separately for each responding
-identity. Further Classic, Ultralight and ISO-DEP reads can select the resolved
+identity and protocol, including when two personalities share a UID. Further
+Classic, Ultralight and ISO-DEP reads can select the resolved
 stable NFC-A UID directly using CRC-checked cascade frames. Random NFC-A
 identifiers use ordinary activation.
 
@@ -360,12 +361,13 @@ of captured bytes. Protected files without a usable key and content beyond
 these limits are marked incomplete.
 
 Read with options accepts an application AID, key number and known key for
-DES, 2K3DES, 3K3DES or AES-128. D40/EV1 mutual authentication checks the card's
+DES, 2K3DES, 3K3DES, AES-128 EV1 or AES-128 EV2. D40/EV1 mutual authentication checks the card's
 rotated reader challenge before deriving a session key. Plain, MACed and
 encrypted file reads use the current session; MAC/CMAC, CRC and padding are
-verified before publishing protected payloads. The AES path uses ESP-IDF's
-mbedtls implementation. There is no key guessing, key change, card write or
-EV2 secure-messaging path.
+verified before publishing protected payloads. EV2 uses AuthenticateEV2First,
+separate AES session keys, a transaction identifier and a command counter.
+MAC and Full responses must pass authentication before publishing bytes.
+The AES paths use ESP-IDF's mbedtls implementation.
 
 Only explicitly supplied credentials are attempted. A failed credential is
 not retried in that operation. A closed PICC directory can still be read by
@@ -375,6 +377,14 @@ key number, and changing applications clears the session. Keys are masked in
 the form, are cleared between reads and on cancellation, and are not written
 to `.nfc` files. Authenticated empty files retain an explicit read marker so
 zero-length protected content is not confused with unread content.
+
+**Write DESFire file** uses a supplied AES EV2 key and a stable seven-byte
+UID. It selects the specified application and standard data file, checks
+access and bounds on the physical card, and writes an explicit range of up
+to 128 bytes. The same session reads the range before and after writing.
+A retry skips the write when the bytes already match. Success requires
+read-back verification. File creation, backup transactions and key changes
+are outside this operation.
 
 Type-4A/B NDEF reads select the application, parse its capability container, select
 a publicly readable NDEF file and read NLEN/ENLEN plus up to 8 KiB of content.
@@ -405,11 +415,13 @@ The result reports application/file counts and files actually read. Its memory
 view pages by application and file, shows captured versus declared bytes, and
 identifies unread protected content. DESFire retains Flipper's native structured
 application/file representation rather than flattening unrelated files into
-physical memory offsets. Structured content is read-only.
+physical memory offsets. The memory view itself is read-only.
 
 `run_nfc_type4.py` checks independently authored DESFire, Type-4A/B NDEF and
 selected ISO file transcripts, including a complete AES-authenticated application,
 empty/protected/record files, ISO-DEP TX/RX chaining, WTX, bounds and cancellation.
+The EV2 transcript also covers a bounded write, pre-read, read-back and
+rejection of a modified response.
 `run_nfc_desfire.py` checks NIST CMAC known answers and independent OpenSSL
 authentication/session-key/plain/MAC/encrypted transcripts for all four key types,
 plus altered-response rejection and secret cleanup. The references and exact
@@ -499,6 +511,15 @@ does — holding the emulated data itself:
   to virtual authentication state. The path uses the chip's FIFO on V1, V2
   and AIR. Host tests cover NFC-F command frames and 3DES vectors, and
   interoperability with a physical reader remains to be verified.
+
+- **DESFire public application mode** — `Nfc → iso14443_3a → DESFire`.
+  The target activates ISO-DEP and accepts native or wrapped commands for
+  captured public directories, settings, standard/backup data, values and
+  records. It handles ISO-DEP retransmission and frame chaining, plus DESFire
+  continuation frames. Protected data stays private even when present in an
+  authenticated capture. The target is read-only and uses FIFO transmission.
+  Host command transcripts cover public reads and denial of protected reads
+  and writes. Physical reader timing and interoperability remain to be checked.
 
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
 the chain head, exactly like `nfc_listener_start_callback()`.
@@ -795,10 +816,12 @@ pagination and Done. Long names scroll inside
 the text field and use ellipses in the fixed-height library rows.
 
 A card can have an optional, editable display name of up to 32 characters.
-The name is UTF-8 in `<uid>.nfc.name`, next to the validated native NFC file. The
-file identity remains the separator-free hexadecimal UID; human names never
-become FAT paths. Imported filenames provide a display name when no sidecar exists; a UID-only
-filename or an explicitly empty name displays the card type and UID.
+The UTF-8 `.name` sidecar is next to the validated native NFC file. A capture
+reuses a generated filename when its UID and protocol match. A protocol
+suffix distinguishes another personality sharing that UID, while the first
+capture can retain the separator-free UID filename. An interrupted backup
+is checked before choosing a filename. Human names remain separate from FAT
+paths. Imported filenames provide a display name when no sidecar exists.
 Name changes use a temporary file and a recoverable backup, and leave the
 card payload unchanged. Deleting a card removes its name and backup too.
 

@@ -98,3 +98,37 @@ for command,plain,encrypted in [
         iv=cmac(3,session,data+b'\0',iv);response=data+iv[:8]
     steps.append((command,'00'+response.hex()))
 Path('test/host/fixtures/nfc-desfire-protected.h').write_text('/* Independent OpenSSL transcript, including chained CMAC state after encrypted data. */\nstatic const Step protected_desfire[]={\n'+''.join('    {"'+tx+'","'+rx+'"},\n' for tx,rx in steps)+'};\n')
+
+# NXP MF2DL(H)x0 §9.1 and §11.8. OpenSSL supplies AES; the transcript
+# independently constructs authentication, command and response bytes.
+ti=bytes.fromhex('11223344')
+mix=a[:2]+bytes(x^y for x,y in zip(a[2:8],b))+b[6:]+a[8:]
+enc_key=cmac(3,key,bytes.fromhex('a55a00010080')+mix,zero)
+mac_key=cmac(3,key,bytes.fromhex('5aa500010080')+mix,zero)
+ev2=[
+    ('60','af04010101001805'),('af','af04010101001805'),('af','000411223344556601020304050124'),
+    ('5a010203','00'),
+    ('710000','af'+cbc(3,key,b,zero)[0].hex()),
+    ('af'+cbc(3,key,a+b[1:]+b[:1],zero)[0].hex(),
+     '00'+cbc(3,key,ti+a[1:]+a[:1]+bytes(12),zero)[0].hex()),
+]
+def ev2_mac(code,counter,data):
+    return cmac(3,mac_key,bytes([code])+counter.to_bytes(2,'little')+ti+data,zero)[1::2]
+def ev2_encrypt(label,counter,data):
+    iv=block(3,enc_key,bytes.fromhex(label)+ti+counter.to_bytes(2,'little')+bytes(8))
+    data+=b'\x80'
+    return cbc(3,enc_key,data+bytes((-len(data))%16),iv)[0]
+for counter,command,payload,response,secure in [
+    (0,'f501',b'',bytes.fromhex('00030000080000'),False),
+    (1,'ad01020000040000',b'',bytes.fromhex('deadbeef'),True),
+    (2,'8d01020000040000',bytes.fromhex('aabbccdd'),b'',True),
+    (3,'ad01020000040000',b'',bytes.fromhex('aabbccdd'),True),
+]:
+    header=bytes.fromhex(command)
+    tx=header[1:]+(ev2_encrypt('a55a',counter,payload) if secure and payload else payload)
+    rx=ev2_encrypt('5aa5',counter+1,response) if secure and response else response
+    ev2.append(((header[:1]+tx+ev2_mac(header[0],counter,tx)).hex(),
+                '00'+(rx+ev2_mac(0,counter+1,rx)).hex()))
+Path('test/host/fixtures/nfc-desfire-ev2.h').write_text(
+    '/* Fixed OpenSSL EV2 authentication and verified write transcript. */\nstatic const Step ev2_write[]={\n'+
+    ''.join('    {"'+tx+'","'+rx+'"},\n' for tx,rx in ev2)+'};\n')

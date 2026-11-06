@@ -158,3 +158,66 @@ bool nfc_file_save(const char *path,const board_nfc_tag_t *t,const uint8_t *dump
     if(!ok && a>0 && (size_t)a<sizeof tmp)remove(tmp);
     return ok;
 }
+
+static const char *capture_protocol(const board_nfc_tag_t *tag)
+{
+    switch(tag->kind) {
+    case BOARD_NFC_A:
+        if(tag->type==BOARD_NFC_T_DESFIRE)return "DESFIRE";
+        if(tag->type==BOARD_NFC_T_TYPE4)return "TYPE4A";
+        if(tag->type==BOARD_NFC_T_CLASSIC || (tag->sak&8))return "CLASSIC";
+        if(tag->type==BOARD_NFC_T_ULTRALIGHT || tag->sak==0)return "TYPE2";
+        return "NFCA";
+    case BOARD_NFC_B:return tag->type==BOARD_NFC_T_TYPE4?"TYPE4B":"NFCB";
+    case BOARD_NFC_F:return "FELICA";
+    case BOARD_NFC_V:return "NFCV";
+    case BOARD_NFC_ST25TB:return "ST25TB";
+    default:return NULL;
+    }
+}
+
+typedef enum { CAPTURE_FREE, CAPTURE_MATCH, CAPTURE_OCCUPIED } capture_slot_t;
+
+static capture_slot_t capture_slot(const char *directory,const char *name,
+                                   const board_nfc_tag_t *tag,const char *protocol)
+{
+    char path[192];struct stat st;
+    int n=snprintf(path,sizeof path,"%s/%s",directory,name);
+    if(n<0 || (size_t)n+4>=sizeof path)return CAPTURE_OCCUPIED;
+    if(stat(path,&st)) {
+        if(errno!=ENOENT)return CAPTURE_OCCUPIED;
+        memcpy(path+n,".bak",5);
+        int found=stat(path,&st);
+        path[n]=0;
+        if(found)return errno==ENOENT?CAPTURE_FREE:CAPTURE_OCCUPIED;
+    }
+    board_nfc_tag_t saved;size_t length;
+    if(!S_ISREG(st.st_mode) || !nfc_file_load(path,&saved,NULL,NFC_DUMP_MAX,&length))
+        return CAPTURE_OCCUPIED;
+    const char *saved_protocol=capture_protocol(&saved);
+    return saved_protocol && !strcmp(saved_protocol,protocol) && saved.uid_len==tag->uid_len &&
+        !memcmp(saved.uid,tag->uid,tag->uid_len)?CAPTURE_MATCH:CAPTURE_OCCUPIED;
+}
+
+bool nfc_file_capture_name(const char *directory,const board_nfc_tag_t *tag,char *name,size_t capacity)
+{
+    const char *protocol=tag?capture_protocol(tag):NULL;
+    if(!directory || !protocol || !tag->uid_len || tag->uid_len>sizeof tag->uid || !name || !capacity)return false;
+    char uid[21],candidate[64],available[64]={0};
+    for(unsigned i=0;i<tag->uid_len;i++)snprintf(uid+i*2,3,"%02X",tag->uid[i]);
+    for(unsigned slot=0;slot<64;slot++){
+        if(slot==0)snprintf(candidate,sizeof candidate,"%s.nfc",uid);
+        else if(slot==1)snprintf(candidate,sizeof candidate,"%s-%s.nfc",uid,protocol);
+        else snprintf(candidate,sizeof candidate,"%s-%s-%u.nfc",uid,protocol,slot);
+        capture_slot_t state=capture_slot(directory,candidate,tag,protocol);
+        if(state==CAPTURE_MATCH) {
+            if(strlen(candidate)>=capacity)return false;
+            strcpy(name,candidate);return true;
+        }
+        if(state==CAPTURE_FREE && !available[0])strcpy(available,candidate);
+        /* The canonical suffix is sufficient unless it was occupied. */
+        if(slot && state==CAPTURE_FREE)break;
+    }
+    if(!available[0] || strlen(available)>=capacity)return false;
+    strcpy(name,available);return true;
+}

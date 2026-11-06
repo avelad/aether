@@ -11,6 +11,7 @@
 
 typedef struct {const char *tx,*rx;} Step;
 #include "fixtures/nfc-desfire-protected.h"
+#include "fixtures/nfc-desfire-ev2.h"
 typedef struct {const Step *steps;unsigned count,index;volatile bool stop;unsigned cancel_at;} Script;
 static size_t hex(const char *s,uint8_t *out){
     size_t n=0;while(*s){unsigned b;assert(sscanf(s,"%2x",&b)==1);out[n++]=b;s+=2;while(*s==' ')s++;}return n;
@@ -214,7 +215,28 @@ static void isodep(void){
     assert(s.tx_sequence==1 && s.rx_sequence==1);
 }
 void test_nfc_select(void);
+static void ev2_restore(void)
+{
+    nfc_content_request_t request={.key_count=1,.write_file=1,.write_offset=2,.write_length=4,
+        .keys={{.application={1,2,3},.cipher=NFC_DESFIRE_AES_EV2}},.write_data={0xaa,0xbb,0xcc,0xdd}};
+    for(unsigned i=0;i<16;i++)request.keys[0].bytes[i]=i;
+    unsigned percent=0;
+    Script script={.steps=ev2_write,.count=sizeof ev2_write/sizeof *ev2_write};
+    flipper_type4_io_t io={.exchange=exchange,.context=&script,.stop=&script.stop,.request=&request,
+                           .random=random_bytes,.progress=&percent};
+    assert(flipper_type4_write_desfire(&io) && script.index==script.count && percent==100);
+    request.write_offset=8;
+    script=(Script){.steps=ev2_write,.count=7};
+    assert(!flipper_type4_write_desfire(&io) && script.index==7);
+    request.write_offset=2;
+    script=(Script){.steps=ev2_write,.count=8,.cancel_at=8};
+    assert(!flipper_type4_write_desfire(&io) && script.index==8);
+    Step damaged[sizeof ev2_write/sizeof *ev2_write];memcpy(damaged,ev2_write,sizeof damaged);
+    char response[80];strcpy(response,damaged[9].rx);response[3]=response[3]=='0'?'1':'0';damaged[9].rx=response;
+    script=(Script){.steps=damaged,.count=sizeof damaged/sizeof *damaged};
+    assert(!flipper_type4_write_desfire(&io) && script.index==10);
+}
 int main(void){
-    content();isodep();test_nfc_select();
-    puts("DESFire/Type-4: application, NDEF, ISO-DEP and directed NFC-A selection vectors passed");
+    content();isodep();test_nfc_select();ev2_restore();
+    puts("DESFire/Type-4: application, EV2 write, NDEF, ISO-DEP and directed NFC-A vectors passed");
 }

@@ -616,6 +616,39 @@ static int run_nfc_test(void)
         }
         printf("nfc vicinity: %d failures\n",s_story_fail);return s_story_fail?1:0;
     }
+    if(getenv("AETHER_NFC_DESFIRE_WRITE_UI")){
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        char fixture[512];snprintf(fixture,sizeof fixture,"%s/desfire-public.nfc",getenv("AETHER_NFC_FIXTURES"));
+        setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC","04112233445566",1);
+        setenv("AETHER_NFC_DESFIRE_DISCOVERY","1",1);setenv("AETHER_NFC_CONTENT_EXPECT","ev2-write",1);
+        for(int wide=0;wide<2;wide++){
+            os_ui_set_rotation_mode(wide?90:0);os_app_open("nfc");settle(140);
+            step("open DESFire content options",nfc_sync_tap(lv_screen_active(),"Read with options"));
+            lv_obj_t *method=nfc_dropdown_at(0);
+            step("writing is offered for a stable DESFire identity",method && lv_dropdown_get_option_count(method)==4);
+            if(method){lv_dropdown_set_selected(method,3);lv_obj_send_event(method,LV_EVENT_VALUE_CHANGED,NULL);}
+            settle(80);
+            step("write is explicit and invalid input is rejected",nfc_tap_visible("Write"));settle(30);
+            step("write error is explained",nfc_says("Check the AID, AES key, file ID, offset and hex data."));
+            const char *values[]={"010203","0","000102030405060708090a0b0c0d0e0f","01","000002","aabbccdd"};
+            for(unsigned i=0;i<sizeof values/sizeof *values;i++){
+                lv_obj_t *field=nfc_field_at(i);
+                if(field)lv_textarea_set_text(field,values[i]);
+            }
+            lv_obj_t *key=nfc_field_at(2);
+            step("the EV2 key is masked",key && lv_textarea_get_password_mode(key));
+            nfc_capture("desfire-write-form",wide);
+            step("submit the explicit EV2 write",nfc_tap_visible("Write"));
+            for(unsigned i=0;i<140 && !nfc_says("File written and verified");i++)settle(10);
+            step("verified completion releases NFC",nfc_says("File written and verified") &&
+                 os_chip_foreground(OS_CHIP_NFC)==NULL);
+            nfc_capture("desfire-write-done",wide);
+            step("return to the same card",nfc_tap_visible("Done") && says("04:11:22:33:44:55:66"));
+            os_app_home();settle(40);
+        }
+        printf("nfc desfire write: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_CONTENT_UI")){
         setenv("AETHER_KEYBOARD","1",1);unsetenv("AETHER_NFC_CLASSIC");os_ui_set_keyboard_landscape(false);
         unsigned languages=getenv("AETHER_NFC_CONTENT_LANGUAGES")?OS_LANG_COUNT:1;

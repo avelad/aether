@@ -39,6 +39,7 @@ typedef enum {
     FLIPPER_EMU_MODE_ULTRALIGHT, /* complete identified Ultralight/NTAG memory from `dump` */
     FLIPPER_EMU_MODE_ISO15693,
     FLIPPER_EMU_MODE_FELICA,
+    FLIPPER_EMU_MODE_DESFIRE,
 } flipper_emu_mode_t;
 
 typedef struct {
