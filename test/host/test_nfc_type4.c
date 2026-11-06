@@ -5,6 +5,7 @@
 #include "flipper_nfc_type4.h"
 #include "flipper_nfc_isodep.h"
 #include "../../components/flipper_nfc/flipper_nfc_bac.h"
+#include "../../components/flipper_nfc/flipper_desfire_target.h"
 #include "../../components/flipper_nfc/flipper_ndef_target.h"
 #include <nfc/protocols/iso14443_4a/iso14443_4a.h>
 #include <assert.h>
@@ -383,8 +384,66 @@ static void ev2_restore(void)
     char response[80];strcpy(response,damaged[9].rx);response[3]=response[3]=='0'?'1':'0';damaged[9].rx=response;
     script=(Script){.steps=damaged,.count=sizeof damaged/sizeof *damaged};
     assert(!flipper_type4_write_desfire(&io) && script.index==10);
+    script=(Script){.steps=ev2_backup,.count=sizeof ev2_backup/sizeof *ev2_backup};
+    assert(flipper_type4_write_desfire(&io) && script.index==script.count && percent==100);
+    script=(Script){.steps=ev2_abort,.count=sizeof ev2_abort/sizeof *ev2_abort};
+    assert(!flipper_type4_write_desfire(&io) && script.index==script.count && percent==65);
+    script=(Script){.steps=ev2_backup,.count=9,.cancel_at=9};
+    assert(!flipper_type4_write_desfire(&io) && script.index==9);
+    memcpy(request.write_data,"\xde\xad\xbe\xef",4);
+    script=(Script){.steps=ev2_backup,.count=8};
+    assert(flipper_type4_write_desfire(&io) && script.index==8 && percent==100);
+
 }
+static void ev2_target_random(void *context,uint8_t *out,size_t size)
+{
+    (void)context;
+    assert(size==4 || size==16);
+    for(unsigned i=0;i<size;i++)out[i]=size==4?0x11*(i+1):16+i;
+}
+
+static void target_step(FlipperDesfireTarget *target,uint8_t sequence,const Step *step)
+{
+    uint8_t tx[64]={2|sequence},expected[64]={2|sequence},actual[64];
+    size_t tx_size=hex(step->tx,tx+1),expected_size=hex(step->rx,expected+1);
+    size_t n=flipper_desfire_target_frame(target,tx,tx_size+1,actual);
+    assert(n==expected_size+1 && !memcmp(actual,expected,n));
+}
+
+static void ev2_emulate(void)
+{
+    uint8_t doc[8192];
+    FILE *fp=fopen("test/host/fixtures/desfire-ev2-target.nfc","rb");
+    assert(fp);
+    size_t length=fread(doc,1,sizeof doc,fp);fclose(fp);
+    const uint8_t uid[]={4,0x11,0x22,0x33,0x44,0x55,0x66};
+    FlipperDesfireTarget *target=flipper_desfire_target_alloc(doc,length,uid,sizeof uid);
+    nfc_desfire_key_t key={.cipher=NFC_DESFIRE_AES_EV2,.application={1,2,3}};
+    for(unsigned i=0;i<16;i++)key.bytes[i]=i;
+    assert(target && flipper_desfire_target_set_key(target,&key,ev2_target_random,NULL));
+    uint8_t rx[64];
+    const uint8_t rats[]={0xe0,0x80};
+    assert(flipper_desfire_target_frame(target,rats,sizeof rats,rx)==3 && rx[2]==0x90);
+    target_step(target,0,&(Step){"710000","ae"});
+    target_step(target,1,&ev2_write[3]);
+    target_step(target,0,&(Step){"ad01020000040000","9d"});
+    target_step(target,1,&ev2_write[4]);
+    target_step(target,0,&ev2_write[5]);
+    target_step(target,1,&ev2_write[6]);
+    target_step(target,0,&ev2_write[7]);
+    target_step(target,1,&ev2_target_large[0]);
+    target_step(target,0,&ev2_target_large[1]);
+    target_step(target,1,&(Step){"ad01020000040000","1e"});
+    target_step(target,0,&(Step){"ad01020000040000","9d"});
+    flipper_desfire_target_reset(target);
+    assert(flipper_desfire_target_frame(target,rats,sizeof rats,rx)==3);
+    target_step(target,0,&ev2_write[3]);
+    target_step(target,1,&(Step){"9071000002000000","07feef74e1d5036e900eee118e94929391af"});
+    target_step(target,0,&(Step){"af0000000000000000000000000000000000000000000000000000000000000000","ae"});
+    flipper_desfire_target_free(target);
+}
+
 int main(void){
-    content();isodep();test_nfc_select();ev2_restore();st25tb_restore();bac_directory();ndef_target();
-    puts("DESFire/Type-4: application, EV2 write, NDEF target, ISO directory, PIN and BAC, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
+    content();isodep();test_nfc_select();ev2_restore();ev2_emulate();st25tb_restore();bac_directory();ndef_target();
+    puts("DESFire/Type-4: application, EV2 write/commit/abort and authenticated target, NDEF target, ISO directory, PIN and BAC, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
 }

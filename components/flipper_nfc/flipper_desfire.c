@@ -72,12 +72,28 @@ static bool frame(flipper_desfire_t *s,const uint8_t *tx,size_t n,uint8_t *rx,si
 }
 static void rotate(uint8_t *p,size_t n){uint8_t first=p[0];memmove(p,p+1,n-1);p[n-1]=first;}
 
+static bool ev2_keys(flipper_desfire_t *s,const uint8_t a[16],const uint8_t b[16])
+{
+    uint8_t vector[32]={0xa5,0x5a,0,1,0,0x80},enc[16];
+    memcpy(vector+6,a,2);
+    for(unsigned i=0;i<6;i++)vector[8+i]=a[2+i]^b[i];
+    memcpy(vector+14,b+6,10);memcpy(vector+24,a+8,8);
+    memset(s->iv,0,sizeof s->iv);
+    bool ok=flipper_desfire_cmac(s,vector,sizeof vector,enc);
+    vector[0]=0x5a;vector[1]=0xa5;memset(s->iv,0,sizeof s->iv);
+    ok=ok && flipper_desfire_cmac(s,vector,sizeof vector,s->ev2_mac_key);
+    if(ok)memcpy(s->key,enc,16);
+    mbedtls_platform_zeroize(enc,sizeof enc);
+    mbedtls_platform_zeroize(vector,sizeof vector);
+    memset(s->iv,0,sizeof s->iv);
+    return ok;
+}
+
 /* NXP MF2DL(H)x0, sections 9.1.4, 9.1.5 and 9.1.7. */
 static bool authenticate_ev2(flipper_desfire_t *s,const nfc_desfire_key_t *key)
 {
     const uint8_t start[]={0x71,key->number,0};
-    uint8_t reply[33],token[33]={0xaf},vector[32]={0xa5,0x5a,0,1,0,0x80},enc[16];
-    uint8_t *a=token+1,*b=token+17;
+    uint8_t reply[33],token[33]={0xaf},a[16],b[16],rotated[16];
     size_t got;bool ok=false;
     s->cipher=NFC_DESFIRE_AES;
     memcpy(s->key,key->bytes,16);
@@ -85,29 +101,57 @@ static bool authenticate_ev2(flipper_desfire_t *s,const nfc_desfire_key_t *key)
     memcpy(b,reply+1,16);
     if(!cbc(s,b,16,false,false))goto done;
     s->random(s->random_context,a,16);
-    memcpy(vector+6,a,2);
-    for(unsigned i=0;i<6;i++)vector[8+i]=a[2+i]^b[i];
-    memcpy(vector+14,b+6,10);memcpy(vector+24,a+8,8);
-    rotate(b,16);
-    /* Save the expected RndA' before the outgoing CBC overwrites RndA. */
-    memcpy(enc,a,16);rotate(enc,16);
+    memcpy(token+1,a,16);memcpy(token+17,b,16);rotate(token+17,16);
+    memcpy(rotated,a,16);rotate(rotated,16);
     memset(s->iv,0,sizeof s->iv);
     if(!cbc(s,token+1,32,true,true) || !frame(s,token,sizeof token,reply,sizeof reply,&got) ||
        got!=33 || reply[0])goto done;
     memset(s->iv,0,sizeof s->iv);
-    if(!cbc(s,reply+1,32,false,false) || !equal(enc,reply+5,16) ||
-       !equal(reply+27,(const uint8_t[6]){0},6))goto done;
-    memset(s->iv,0,sizeof s->iv);
-    if(!flipper_desfire_cmac(s,vector,sizeof vector,enc))goto done;
-    vector[0]=0x5a;vector[1]=0xa5;memset(s->iv,0,sizeof s->iv);
-    if(!flipper_desfire_cmac(s,vector,sizeof vector,s->ev2_mac_key))goto done;
-    memcpy(s->key,enc,16);memcpy(s->transaction,reply+1,4);
-    memset(s->iv,0,sizeof s->iv);
+    if(!cbc(s,reply+1,32,false,false) || !equal(rotated,reply+5,16) ||
+       !equal(reply+27,(const uint8_t[6]){0},6) || !ev2_keys(s,a,b))goto done;
+    memcpy(s->transaction,reply+1,4);
     s->ev2=s->authenticated=true;s->key_number=key->number;ok=true;
 done:
     mbedtls_platform_zeroize(reply,sizeof reply);mbedtls_platform_zeroize(token,sizeof token);
-    mbedtls_platform_zeroize(vector,sizeof vector);mbedtls_platform_zeroize(enc,sizeof enc);
+    mbedtls_platform_zeroize(a,sizeof a);mbedtls_platform_zeroize(b,sizeof b);
+    mbedtls_platform_zeroize(rotated,sizeof rotated);
     if(!ok)flipper_desfire_clear(s);
+    return ok;
+}
+
+bool flipper_desfire_ev2_challenge(flipper_desfire_t *s,const nfc_desfire_key_t *key,
+                                  const uint8_t challenge[16],uint8_t encrypted[16])
+{
+    flipper_desfire_clear(s);
+    s->cipher=NFC_DESFIRE_AES;
+    s->key_number=key->number;
+    memcpy(s->key,key->bytes,16);
+    memcpy(encrypted,challenge,16);
+    if(cbc(s,encrypted,16,true,true))return true;
+    flipper_desfire_clear(s);
+    return false;
+}
+
+bool flipper_desfire_ev2_accept(flipper_desfire_t *s,const uint8_t challenge[16],
+    const uint8_t capabilities[6],const uint8_t transaction[4],uint8_t token[32])
+{
+    uint8_t a[16],rotated[16];
+    memcpy(rotated,challenge,16);rotate(rotated,16);
+    memset(s->iv,0,sizeof s->iv);
+    bool ok=cbc(s,token,32,false,false) && equal(rotated,token+16,16);
+    if(ok){
+        memcpy(a,token,16);memcpy(rotated,a,16);rotate(rotated,16);
+        memcpy(token,transaction,4);memcpy(token+4,rotated,16);
+        memset(token+20,0,6);memcpy(token+26,capabilities,6);
+        memset(s->iv,0,sizeof s->iv);
+        ok=cbc(s,token,32,true,true) && ev2_keys(s,a,challenge);
+    }
+    if(ok){
+        memcpy(s->transaction,transaction,4);
+        s->authenticated=s->ev2=true;
+    }else flipper_desfire_clear(s);
+    mbedtls_platform_zeroize(a,sizeof a);
+    mbedtls_platform_zeroize(rotated,sizeof rotated);
     return ok;
 }
 
@@ -198,11 +242,44 @@ static bool ev2_mac(const flipper_desfire_t *s,const uint8_t *data,size_t size,u
     return ok;
 }
 
-static bool ev2_crypt(flipper_desfire_t *s,bool sending,uint8_t *data,size_t size)
+static bool ev2_crypt(flipper_desfire_t *s,bool command,bool encrypt,uint8_t *data,size_t size)
 {
-    uint8_t iv[16]={sending?0xa5:0x5a,sending?0x5a:0xa5};
+    uint8_t iv[16]={command?0xa5:0x5a,command?0x5a:0xa5};
     memcpy(iv+2,s->transaction,4);iv[6]=(uint8_t)s->counter;iv[7]=s->counter>>8;
-    return ecb(s,true,iv,s->iv) && cbc(s,data,size,sending,sending);
+    return ecb(s,true,iv,s->iv) && cbc(s,data,size,encrypt,encrypt);
+}
+
+bool flipper_desfire_ev2_check_command(flipper_desfire_t *s,const uint8_t *cmd,
+                                       size_t length,size_t plain_length,uint8_t mode)
+{
+    uint8_t mac_input[14],mac[8];
+    if(!s->ev2 || !plain_length || plain_length>8 || s->counter==UINT16_MAX ||
+       length!=plain_length+(mode?8u:0u))return false;
+    if(mode){
+        ev2_prefix(s,cmd[0],mac_input);memcpy(mac_input+7,cmd+1,plain_length-1);
+        if(!ev2_mac(s,mac_input,plain_length+6,mac) || !equal(mac,cmd+plain_length,8))return false;
+    }
+    s->counter++;
+    return true;
+}
+
+bool flipper_desfire_ev2_protect_reply(flipper_desfire_t *s,uint8_t mode,uint8_t *data,
+                                      size_t capacity,size_t *length)
+{
+    /* data has room for the seven-byte MAC prefix before its payload. */
+    size_t size=*length;
+    if(!mode || capacity<15 || size>capacity-15)return false;
+    if(mode==3 && size){
+        size_t padded=(size+16)&~(size_t)15;
+        if(padded>capacity-15)return false;
+        data[7+size]=0x80;memset(data+8+size,0,padded-size-1);
+        if(!ev2_crypt(s,false,true,data+7,padded))return false;
+        size=padded;
+    }
+    ev2_prefix(s,0,data);
+    if(!ev2_mac(s,data,size+7,data+size+7))return false;
+    *length=size+8;
+    return true;
 }
 
 static int ev2_command(flipper_desfire_t *s,const uint8_t *header,size_t header_size,uint8_t mode,
@@ -221,7 +298,7 @@ static int ev2_command(flipper_desfire_t *s,const uint8_t *header,size_t header_
     if(mode==3 && input_size) {
         size_t padded=(input_size+16)&~(size_t)15;
         tx[size]=0x80;memset(tx+size+1,0,padded-input_size-1);
-        if(!ev2_crypt(s,true,tx+header_size,padded))goto done;
+        if(!ev2_crypt(s,true,true,tx+header_size,padded))goto done;
         size=header_size+padded;
     }
     if(mode) {
@@ -245,7 +322,7 @@ static int ev2_command(flipper_desfire_t *s,const uint8_t *header,size_t header_
                 total-=8;ev2_prefix(s,0,data);
                 if(!ev2_mac(s,data,total+7,mac) || !equal(mac,data+7+total,8))break;
                 if(mode==3 && total) {
-                    if(!ev2_crypt(s,false,data+7,total))break;
+                    if(!ev2_crypt(s,false,false,data+7,total))break;
                     const size_t floor=total-16;
                     while(total>floor && !data[7+total-1])total--;
                     if(total==floor || data[7+total-1]!=0x80)break;
@@ -275,6 +352,14 @@ int flipper_desfire_ev2_write(flipper_desfire_t *s,uint8_t file,uint32_t offset,
                       (uint8_t)length,(uint8_t)(length>>8),(uint8_t)(length>>16)};
     size_t got=0;
     return ev2_command(s,header,sizeof header,mode,data,length,NULL,0,&got);
+}
+
+int flipper_desfire_ev2_transaction(flipper_desfire_t *s,bool commit)
+{
+    if(!s || !s->ev2 || !s->authenticated)return -1;
+    const uint8_t cmd[]={commit?0xc7:0xa7,0};
+    size_t got=0;
+    return ev2_command(s,cmd,commit?sizeof cmd:1,1,NULL,0,NULL,0,&got);
 }
 
 int flipper_desfire_read_command(flipper_desfire_t *s,const uint8_t *tx,size_t size,

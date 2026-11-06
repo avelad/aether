@@ -646,6 +646,33 @@ static int run_nfc_test(void)
             nfc_capture("desfire-write-done",wide);
             step("return to the same card",nfc_tap_visible("Done") && says("04:11:22:33:44:55:66"));
             os_app_home();settle(40);
+            snprintf(fixture,sizeof fixture,"%s/desfire-ev2-target.nfc",getenv("AETHER_NFC_FIXTURES"));
+            setenv("AETHER_NFC_TYPE4_FILE",fixture,1);unsetenv("AETHER_NFC_CONTENT_EXPECT");
+            os_app_open("nfc");settle(140);
+            step("capture a DESFire application",nfc_tap_visible("Read public content"));
+            for(unsigned i=0;i<200 && !nfc_says("Applications and content");i++)settle(10);
+            step("open DESFire emulation options",nfc_sync_tap(lv_screen_active(),"Read with options"));
+            method=nfc_dropdown_at(0);
+            step("a captured application offers emulation with a key",method && lv_dropdown_get_option_count(method)==7);
+            if(method){lv_dropdown_set_selected(method,6);lv_obj_send_event(method,LV_EVENT_VALUE_CHANGED,NULL);}
+            settle(50);
+            step("reject missing emulation credentials",nfc_tap_visible("Emulate"));settle(30);
+            step("emulation key error is visible",nfc_says("Check the AID, key number and key length."));
+            for(unsigned i=0;i<3;i++){
+                lv_obj_t *field=nfc_field_at(i);
+                if(field)lv_textarea_set_text(field,values[i]);
+            }
+            key=nfc_field_at(2);
+            step("the emulation key is masked",key && lv_textarea_get_password_mode(key));
+            nfc_capture("desfire-ev2-emulate-form",wide);
+            step("start EV2 emulation",nfc_tap_visible("Emulate"));settle(100);
+            step("the target announces read-only EV2 emulation",nfc_says("Read-only EV2 emulation. The AES key is used for this session."));
+            nfc_capture("desfire-ev2-emulate",wide);
+            step("stop EV2 emulation",nfc_tap_visible("Stop"));settle(30);
+            step("stopping releases NFC",os_chip_foreground(OS_CHIP_NFC)==NULL);
+            os_app_home();settle(40);
+            snprintf(fixture,sizeof fixture,"%s/desfire-public.nfc",getenv("AETHER_NFC_FIXTURES"));
+            setenv("AETHER_NFC_TYPE4_FILE",fixture,1);setenv("AETHER_NFC_CONTENT_EXPECT","ev2-write",1);
         }
         printf("nfc desfire write: %d failures\n",s_story_fail);return s_story_fail?1:0;
     }

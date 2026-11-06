@@ -742,6 +742,8 @@ typedef enum {
 /* Begin emulating `tag` (its UID/ATQA/SAK) with `data` as the Type-2 memory.
  * False if there is no chip or the tag is not NFC-A. */
 bool board_nfc_classic_emulation_available(void);
+bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
+                                     const nfc_desfire_key_t *key);
 bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
                              const uint8_t *data, size_t len);
 

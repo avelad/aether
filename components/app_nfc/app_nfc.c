@@ -94,9 +94,10 @@ static board_nfc_data_state_t s_ul_capture;
 static board_nfc_ultralight_progress_t s_ul_report;
 static nfc_content_request_t s_content_request;
 static page_t s_content_return;
-typedef enum { CONTENT_PUBLIC,CONTENT_DESFIRE,CONTENT_ISO,CONTENT_WRITE,CONTENT_DIRECTORY,CONTENT_BAC } content_mode_t;
+typedef enum { CONTENT_PUBLIC,CONTENT_DESFIRE,CONTENT_ISO,CONTENT_WRITE,CONTENT_DIRECTORY,CONTENT_BAC,CONTENT_EMULATE } content_mode_t;
 static content_mode_t s_content_mode;
 static unsigned s_content_cipher;
+static bool s_desfire_emu_protected;
 static lv_obj_t *s_content_pin_field,*s_content_ref_field;
 static char s_content_pin_text[2*NFC_ISO_PIN_MAX+1],s_content_ref_text[3];
 static lv_obj_t *s_content_aid_field,*s_content_key_field,*s_content_number_field,*s_content_file_field;
@@ -217,6 +218,11 @@ static bool sync_snapshot_ready(void)
 
 static bool start_emulation(void)
 {
+    if(s_desfire_emu_protected){
+        bool ok=board_nfc_desfire_emulate_start(&s_tag,s_dump,s_dump_len,&s_content_request.keys[0]);
+        if(ok)memset(&s_content_request,0,sizeof s_content_request);
+        return ok;
+    }
     if(!sync_available() || !board_nfc_classic_emulation_available())
         return board_nfc_emulate_start(&s_tag,s_dump,s_dump_len);
     if(__atomic_load_n(&s_snapshot_state,__ATOMIC_ACQUIRE)==SNAPSHOT_PENDING)return false;
@@ -253,7 +259,8 @@ static void activity(void) {
 }
 static void stop_all(void) {
     if(s_field || s_operation!=OP_NONE) board_nfc_stop();
-    if(s_operation==OP_TYPE4 || s_operation==OP_DESFIRE_WRITE)memset(&s_content_request,0,sizeof s_content_request);
+    if(s_operation==OP_TYPE4 || s_operation==OP_DESFIRE_WRITE ||
+       s_operation==OP_EMULATE)memset(&s_content_request,0,sizeof s_content_request);
     if(s_operation==OP_V || (s_operation==OP_WRITE && s_tag.kind==BOARD_NFC_V))memset(&s_v_keys,0,sizeof s_v_keys);
     if(s_operation==OP_FELICA){memset(s_ul_key,0,sizeof s_ul_key);s_ul_key_size=0;}
     if(s_operation==OP_ULTRALIGHT && s_ul_unlock_read) {
@@ -506,7 +513,7 @@ static void write_cb(lv_event_t *e) {
         v_key_open(true,false);
     else operation_start(OP_WRITE);
 }
-static void emulate_cb(lv_event_t *e) {(void)e;operation_start(OP_EMULATE);}
+static void emulate_cb(lv_event_t *e) {(void)e;s_desfire_emu_protected=false;operation_start(OP_EMULATE);}
 typedef enum { SYNC_UPDATE, SYNC_WRITE, SYNC_DISCARD } sync_action_t;
 
 static void sync_modal_deleted(lv_event_t *event){(void)event;s_sync_modal=false;}
@@ -1239,7 +1246,7 @@ static void op_screen(int title_id) {
     if(s_operation==OP_V && s_v_hidden){heading(s_left,T(T_V_UNLOCK));small(s_left,T(T_V_SINGLE));}else info(s_left);if(s_recovery && s_page==CLASSIC)small(s_left,T(T_RECOVERY_HINT));heading(s_right,T(s_recovery && s_page==CLASSIC?T_RECOVER_KEYS:title_id));
     s_status=nf_text(s_right,s_op_text?s_op_text:"",&aether_font_26,s_op_color);
     if(s_page==EMULATE && s_tag.type==BOARD_NFC_T_DESFIRE && s_tag.applications)
-        small(s_right,T(T_DESFIRE_EMU_PUBLIC));
+        small(s_right,T(s_desfire_emu_protected?T_DESFIRE_EMU_PROTECTED:T_DESFIRE_EMU_PUBLIC));
     if(s_page==EMULATE && s_tag.kind==BOARD_NFC_A && s_tag.ndef_captured)
         small(s_right,T(T_NDEF_EMU));
     if(s_page!=EMULATE) {
@@ -1526,10 +1533,10 @@ static bool parse_bac_mrz(const char *text,uint8_t mrz[NFC_ISO_BAC_MRZ_SIZE])
 
 static void content_commit(lv_event_t *e){
     (void)e;content_fields_save();memset(&s_content_request,0,sizeof s_content_request);bool valid=true;
-    const bool writing=s_content_mode==CONTENT_WRITE;
-    int error=writing?T_DESFIRE_WRITE_INPUT:s_content_mode==CONTENT_DESFIRE?T_CONTENT_KEY_ERROR:T_CONTENT_ISO_ERROR;
-    if(s_content_mode==CONTENT_DESFIRE || writing){
-        nfc_desfire_key_t *key=&s_content_request.keys[0];key->cipher=writing?NFC_DESFIRE_AES_EV2:s_content_cipher;
+    const bool writing=s_content_mode==CONTENT_WRITE,emulating=s_content_mode==CONTENT_EMULATE;
+    int error=writing?T_DESFIRE_WRITE_INPUT:(s_content_mode==CONTENT_DESFIRE || emulating)?T_CONTENT_KEY_ERROR:T_CONTENT_ISO_ERROR;
+    if(s_content_mode==CONTENT_DESFIRE || writing || emulating){
+        nfc_desfire_key_t *key=&s_content_request.keys[0];key->cipher=writing || emulating?NFC_DESFIRE_AES_EV2:s_content_cipher;
         const unsigned sizes[]={8,16,24,16,16};char *end=NULL;unsigned long number=strtoul(s_content_number_text,&end,10);
         valid=s_content_number_text[0] && end && !*end && number<=13 && (unsigned)key->cipher<sizeof sizes/sizeof *sizes &&
             parse_hex(s_content_aid_text,key->application,3,3,NULL) &&
@@ -1568,15 +1575,22 @@ static void content_commit(lv_event_t *e){
         lv_label_set_text(s_error,T(error));lv_obj_set_hidden(s_error,false);
         lv_obj_scroll_to_view(s_error,LV_ANIM_OFF);return;
     }
-    content_forget();os_input_hide();page_t back=s_content_return;s_recovery=false;operation_start(writing?OP_DESFIRE_WRITE:OP_TYPE4);s_op_return=back;
+    content_forget();os_input_hide();page_t back=s_content_return;s_recovery=false;
+    s_desfire_emu_protected=emulating;
+    operation_start(writing?OP_DESFIRE_WRITE:emulating?OP_EMULATE:OP_TYPE4);s_op_return=back;
 }
 static const content_mode_t *content_methods(unsigned *count)
 {
     static const content_mode_t a[]={CONTENT_PUBLIC,CONTENT_DESFIRE,CONTENT_ISO,CONTENT_DIRECTORY,CONTENT_BAC};
     static const content_mode_t b[]={CONTENT_PUBLIC,CONTENT_ISO,CONTENT_DIRECTORY,CONTENT_BAC};
-    static const content_mode_t df[]={CONTENT_PUBLIC,CONTENT_DESFIRE,CONTENT_ISO,CONTENT_WRITE,CONTENT_DIRECTORY,CONTENT_BAC};
+    static const content_mode_t df[]={CONTENT_PUBLIC,CONTENT_DESFIRE,CONTENT_ISO,CONTENT_WRITE,CONTENT_DIRECTORY,CONTENT_BAC,CONTENT_EMULATE};
+    static const content_mode_t df_unstable[]={CONTENT_PUBLIC,CONTENT_DESFIRE,CONTENT_ISO,CONTENT_DIRECTORY,CONTENT_BAC,CONTENT_EMULATE};
     if(s_tag.kind==BOARD_NFC_B){*count=sizeof b/sizeof *b;return b;}
-    if(s_tag.type==BOARD_NFC_T_DESFIRE && s_tag.uid_len==7){*count=sizeof df/sizeof *df;return df;}
+    if(s_tag.type==BOARD_NFC_T_DESFIRE && s_tag.applications){
+        if(s_tag.uid_len==7){*count=sizeof df/sizeof *df;return df;}
+        *count=sizeof df_unstable/sizeof *df_unstable;return df_unstable;
+    }
+    if(s_tag.type==BOARD_NFC_T_DESFIRE && s_tag.uid_len==7){*count=sizeof df/sizeof *df-1;return df;}
     *count=sizeof a/sizeof *a;return a;
 }
 static void content_mode_changed(lv_event_t *e){
@@ -1651,10 +1665,11 @@ static void content_options(lv_event_t *e){
     s_content_mode=s_tag.kind==BOARD_NFC_B?CONTENT_ISO:CONTENT_DESFIRE;go(CONTENT_KEY);
 }
 static void render_content_key(void){
-    bool writing=s_content_mode==CONTENT_WRITE;
-    info(s_left);lv_obj_set_scrollable(s_right,false);heading(s_right,T(writing?T_DESFIRE_WRITE:T_CONTENT_READ));
-    lv_obj_t *fields=nf_scroll(s_right);small(fields,T(T_CONTENT_METHOD));char options[256];
-    static const int labels[]={T_CONTENT_PUBLIC,T_CONTENT_DESFIRE,T_CONTENT_ISO,T_DESFIRE_WRITE,T_CONTENT_DIRECTORY,T_CONTENT_BAC};
+    bool writing=s_content_mode==CONTENT_WRITE,emulating=s_content_mode==CONTENT_EMULATE;
+    info(s_left);lv_obj_set_scrollable(s_right,false);
+    heading(s_right,T(writing?T_DESFIRE_WRITE:emulating?T_DESFIRE_EMU_KEY:T_CONTENT_READ));
+    lv_obj_t *fields=nf_scroll(s_right);small(fields,T(T_CONTENT_METHOD));char options[384];
+    static const int labels[]={T_CONTENT_PUBLIC,T_CONTENT_DESFIRE,T_CONTENT_ISO,T_DESFIRE_WRITE,T_CONTENT_DIRECTORY,T_CONTENT_BAC,T_DESFIRE_EMU_KEY};
     unsigned count,selected=0;size_t offset=0;const content_mode_t *methods=content_methods(&count);
     for(unsigned i=0;i<count;i++){
         int n=snprintf(options+offset,sizeof options-offset,"%s%s",i?"\n":"",T(labels[methods[i]]));
@@ -1668,23 +1683,23 @@ static void render_content_key(void){
         small(fields,T(T_CONTENT_BAC_NOTE));
         s_content_key_field=content_field(fields,T_CONTENT_BAC_MRZ,s_content_key_text,44,true,false);
     }else if(s_content_mode!=CONTENT_PUBLIC){
-        if(s_content_mode==CONTENT_DESFIRE || writing){
+        if(s_content_mode==CONTENT_DESFIRE || writing || emulating){
             lv_obj_t *identifiers=row(fields),*aid=nf_box(identifiers,false,false),*number=nf_box(identifiers,false,false);nf_grow(aid);nf_grow(number);
             s_content_aid_field=content_field(aid,T_CONTENT_AID,s_content_aid_text,6,false,false);
             s_content_number_field=content_field(number,T_CONTENT_KEY_NUMBER,s_content_number_text,2,false,true);
-            if(writing)small(fields,"AES-128 (EV2)");
+            if(writing || emulating)small(fields,"AES-128 (EV2)");
             else {
                 small(fields,T(T_CONTENT_CIPHER));
                 content_dropdown(fields,"DES\n2K3DES\n3K3DES\nAES-128\nAES-128 (EV2)",s_content_cipher,content_cipher_changed);
             }
-            s_content_key_field=content_field(fields,T_CONTENT_KEY,s_content_key_text,48,true,false);
+            s_content_key_field=content_field(fields,T_CONTENT_KEY,s_content_key_text,writing || emulating?32:48,true,false);
             if(writing){
                 lv_obj_t *range=row(fields),*id=nf_box(range,false,false),*offset=nf_box(range,false,false);nf_grow(id);nf_grow(offset);
                 s_content_file_field=content_field(id,T_CONTENT_FILE,s_content_file_text,2,false,false);
                 s_content_offset_field=content_field(offset,T_DESFIRE_OFFSET,s_content_offset_text,6,false,false);
                 s_content_payload_field=content_field(fields,T_DESFIRE_BYTES,s_content_payload_text,2*NFC_DESFIRE_WRITE_MAX,false,false);
                 small(fields,T(T_DESFIRE_WRITE_NOTE));
-            }else small(fields,T(T_CONTENT_NOTE));
+            }else small(fields,T(emulating?T_DESFIRE_EMU_PROTECTED:T_CONTENT_NOTE));
         }else{
             s_content_aid_field=content_field(fields,T_CONTENT_AID,s_content_aid_text,32,false,false);
             s_content_file_field=content_field(fields,T_CONTENT_FILE,s_content_file_text,4,false,false);
@@ -1695,7 +1710,7 @@ static void render_content_key(void){
     }
     s_error=nf_text(fields,"",&aether_font_20,NF_WARN);lv_obj_set_hidden(s_error,true);
     lv_obj_t *actions=row(s_right);nf_grow(nf_button(actions,T(T_CANCEL),content_cancel,NF_INSET,NULL));
-    nf_grow(nf_button(actions,T(writing?T_WRITE:T_CONTENT_READ),content_commit,NF_ACCENT,NULL));
+    nf_grow(nf_button(actions,T(writing?T_WRITE:emulating?T_EMULATE:T_CONTENT_READ),content_commit,NF_ACCENT,NULL));
 }
 static void name_commit(lv_event_t *e) {
     (void)e;const char *value=lv_textarea_get_text(s_name_field);
@@ -1927,6 +1942,7 @@ static void tick(lv_timer_t *t) {
             if(s_operation==OP_MAGIC_DETECT || s_operation==OP_MAGIC_CLONE) {
                 s_magic_report.state=BOARD_NFC_MAGIC_ERROR;s_magic_ready=false;s_magic_result=true;stop_all();render();return;
             }
+            if(s_operation==OP_EMULATE)memset(&s_content_request,0,sizeof s_content_request);
             s_op_text=T(s_operation==OP_WRITE?T_WRITE_ERR:s_operation==OP_EMULATE?T_EMU_ERR:T_READ_ERR);
             s_op_done=true;s_op_color=NF_WARN;stop_all();
         }

@@ -60,6 +60,7 @@ typedef struct {
     uint8_t ultralight_type;
     bool ultralight_identified;
     const board_nfc_tag_t *tag;
+    const nfc_desfire_key_t *desfire_key;
     uint8_t version[8]; /* exact supported GET_VERSION response */
     uint8_t signature[32], tearing[3];
     uint32_t counters[3], auth_attempts;

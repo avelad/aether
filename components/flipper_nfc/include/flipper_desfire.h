@@ -27,3 +27,15 @@ int flipper_desfire_ev2_write(flipper_desfire_t *s,uint8_t file,uint32_t offset,
     const uint8_t *data,size_t length);
 /* CMAC with a caller-owned chaining IV; useful for independent NIST vectors. */
 bool flipper_desfire_cmac(flipper_desfire_t *s,const uint8_t *data,size_t size,uint8_t mac[16]);
+/* Transaction completion uses authenticated EV2 MACs. */
+int flipper_desfire_ev2_transaction(flipper_desfire_t *s,bool commit);
+
+/* PICC-side EV2. The caller owns the pending challenge and capabilities. */
+bool flipper_desfire_ev2_challenge(flipper_desfire_t *s,const nfc_desfire_key_t *key,
+                                  const uint8_t challenge[16],uint8_t encrypted[16]);
+bool flipper_desfire_ev2_accept(flipper_desfire_t *s,const uint8_t challenge[16],
+    const uint8_t capabilities[6],const uint8_t transaction[4],uint8_t token[32]);
+bool flipper_desfire_ev2_check_command(flipper_desfire_t *s,const uint8_t *cmd,
+                                       size_t length,size_t plain_length,uint8_t mode);
+bool flipper_desfire_ev2_protect_reply(flipper_desfire_t *s,uint8_t mode,uint8_t *data,
+                                      size_t capacity,size_t *length);

@@ -379,12 +379,15 @@ to `.nfc` files. Authenticated empty files retain an explicit read marker so
 zero-length protected content is not confused with unread content.
 
 **Write DESFire file** uses a supplied AES EV2 key and a stable seven-byte
-UID. It selects the specified application and standard data file, checks
-access and bounds on the physical card, and writes an explicit range of up
-to 128 bytes. The same session reads the range before and after writing.
-A retry skips the write when the bytes already match. Success requires
-read-back verification. File creation, backup transactions and key changes
-are outside this operation.
+UID. It selects the specified application and standard or backup data file,
+checks access and bounds, and writes an explicit range of up to 128 bytes.
+The reader checks the original bytes first and skips a write when the range
+already matches. For a backup file it sends a MACed CommitTransaction once,
+then reads back the committed range. A failed write or commit can trigger a
+best-effort MACed AbortTransaction on the selected card. Cancelling before
+commit tears down the RF session and drops pending changes. A lost commit
+response leaves the outcome unverified. Reader ID registration, file creation
+and key changes are outside this operation.
 
 Type-4A/B NDEF reads select the application, parse its capability container, select
 a publicly readable NDEF file and read NLEN/ENLEN plus up to 8 KiB of content.
@@ -445,8 +448,10 @@ physical memory offsets. The memory view itself is read-only.
 `run_nfc_type4.py` checks independently authored DESFire, Type-4A/B NDEF and
 selected ISO file transcripts, including a complete AES-authenticated application,
 empty/protected/record files, ISO-DEP TX/RX chaining, WTX, bounds and cancellation.
-The EV2 transcript also covers a bounded write, pre-read, read-back and
-rejection of a modified response.
+The independent EV2 transcripts cover pre-read, write, authenticated commit,
+best-effort abort, cancellation before commit, and read-back. Target vectors
+cover an EV2 challenge, MACed directory access, chained encrypted data, and
+denial when authentication or message integrity fails.
 `run_nfc_desfire.py` checks NIST CMAC known answers and independent OpenSSL
 authentication/session-key/plain/MAC/encrypted transcripts for all four key types,
 plus altered-response rejection and secret cleanup. The references and exact
@@ -543,14 +548,17 @@ does — holding the emulated data itself:
   field reset. A Type 4A capture with NDEF enters this mode from Emulate.
   Type 4B NDEF remains readable. Physical reader interoperability is pending.
 
-- **DESFire public application mode** — `Nfc → iso14443_3a → DESFire`.
-  The target activates ISO-DEP and accepts native or wrapped commands for
-  captured public directories, settings, standard/backup data, values and
-  records. It handles ISO-DEP retransmission and frame chaining, plus DESFire
-  continuation frames. Protected data stays private even when present in an
-  authenticated capture. The target is read-only and uses FIFO transmission.
-  Host command transcripts cover public reads and denial of protected reads
-  and writes. Physical reader timing and interoperability remain to be checked.
+- **DESFire application mode** — `Nfc → iso14443_3a → DESFire`.
+  The public action serves captured public directories, settings, standard and
+  backup data, values and records. Read with options also offers Emulate DESFire
+  with key for a capture that includes an AES application's key settings. The
+  user supplies one AID, key number and AES-128 key. The target supports
+  AuthenticateEV2First and enforces the captured read access and communication
+  mode. It verifies command MACs and protects replies before fragmentation.
+  Credentials stay in memory for the emulation session. Field loss and
+  application selection end authentication. Both modes are read-only and use
+  FIFO transmission. EV1/D40 target authentication, EV2NonFirst and on-air
+  reader interoperability are outside the verified coverage.
 
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
 the chain head, exactly like `nfc_listener_start_callback()`.

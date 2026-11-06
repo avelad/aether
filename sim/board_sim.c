@@ -1267,6 +1267,14 @@ bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, si
     s_nfc_operation = kbd_here() || INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR;
     return s_nfc_operation;
 }
+bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
+                                     const nfc_desfire_key_t *key)
+{
+    const uint8_t aid[]={1,2,3};
+    if(!key || key->cipher!=NFC_DESFIRE_AES_EV2 || key->number || memcmp(key->application,aid,3))return false;
+    for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
+    return board_nfc_emulate_start(tag,data,length);
+}
 bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
                                      board_nfc_classic_snapshot_cb completion,void *context)
 {

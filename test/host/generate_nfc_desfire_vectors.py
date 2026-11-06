@@ -132,3 +132,24 @@ for counter,command,payload,response,secure in [
 Path('test/host/fixtures/nfc-desfire-ev2.h').write_text(
     '/* Fixed OpenSSL EV2 authentication and verified write transcript. */\nstatic const Step ev2_write[]={\n'+
     ''.join('    {"'+tx+'","'+rx+'"},\n' for tx,rx in ev2)+'};\n')
+
+def ev2_step(counter,command,payload,response,secure=False):
+    header=bytes.fromhex(command)
+    tx=header[1:]+(ev2_encrypt('a55a',counter,payload) if secure and payload else payload)
+    rx=ev2_encrypt('5aa5',counter+1,response) if secure and response else response
+    return ((header[:1]+tx+ev2_mac(header[0],counter,tx)).hex(),
+            '00'+(rx+ev2_mac(0,counter+1,rx)).hex())
+
+backup=ev2[:6]+[
+    ev2_step(0,'f501',b'',bytes.fromhex('01030000080000')),
+    ev2[7],ev2[8],
+    ev2_step(3,'c700',b'',b''),
+    ev2_step(4,'ad01020000040000',b'',bytes.fromhex('aabbccdd'),True),
+]
+abort=backup[:9]+[(backup[9][0],'9d')]+ev2[4:6]+[ev2_step(0,'a7',b'',b'')]
+large_tx,large_reply=ev2_step(2,'ad02000000460000',b'',bytes(range(70)),True)
+large=[(large_tx,'af'+large_reply[2:98]),('af','00'+large_reply[98:])]
+with Path('test/host/fixtures/nfc-desfire-ev2.h').open('a') as output:
+    for name,steps in [('ev2_backup',backup),('ev2_abort',abort),('ev2_target_large',large)]:
+        output.write('static const Step '+name+'[]={\n'+
+                     ''.join('    {"'+tx+'","'+rx+'"},\n' for tx,rx in steps)+'};\n')

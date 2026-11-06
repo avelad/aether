@@ -494,7 +494,7 @@ keyboard gate (Phase 8).
 | NDEF interpretation | 🟢 | Chunked and unchunked Text, URI, Smart Poster, vCard, Wi-Fi WSC, Bluetooth Classic/LE OOB, Android Application Records, text/JSON, URI lists, iCalendar and Smart Poster target metadata in the memory view on Type-2, Type-4A/B, Type-5 and formatted Classic. Independent host vectors and simulator coverage. Unsupported record types remain raw |
 | Selected ISO 7816 files | 🟢 | Explicit AID/file selection, public EF.DIR enumeration and optional single ISO VERIFY on stable NFC-A/B identities. Transparent/record reads, host transcripts and simulator coverage. Passport BAC secure messaging reads and interprets EF.COM. PACE and passive verification are outside the profile |
 | DESFire authenticated content | 🟢 | D40/EV1 and AES EV2 supplied-key sessions, plain/MAC/encrypted reads; independent wire vectors, native-file and simulator coverage; physical cards owed |
-| DESFire verified writes and public application emulation | 🟢 | EV2 standard-file range writes to the original UID with read-back, and read-only ISO-DEP target for captured public files; protected application emulation, backup transactions, and physical card/reader checks owed |
+| DESFire verified writes and application emulation | 🟢 | EV2 standard/backup range writes to the original UID with MACed commit/abort for backup data and read-back. Read-only target serves captured public files and supports protected reads with one supplied AES key via AuthenticateEV2First. Host vectors and simulator coverage. Physical card and reader checks owed |
 | Transport card summaries | 🟢 | Twenty-nine profiles across Classic, Ultralight, DESFire, ST25TB, FeliCa and ISO 7816. Captured purses, counts, dates and identifiers appear in the transport view on reads and native saves. Supported Calypso captures include public contract validity and recent event times, plus Navigo ticket counts and Rav-Kav balance where readable. Host vectors and simulator coverage; physical cards owed ([NFC](apps/NFC.md)) |
 | Other card profiles | 🟢 | Aime, Banapass, Amusement IC (Lite-S), Skylanders, Disney Infinity, Gallagher, HID, H World, Saflok, Onity, VingCard, HI!, All-In-One, Microel, MiZIP, WashCity and MyKey. Host vectors and simulator coverage; physical cards owed |
 
@@ -514,7 +514,7 @@ ISO15693/SLIX and ST25TB capture have implemented paths. ST25TB's six native
 models require per-model physical checks. Native files and listener command
 vectors do not establish on-air interoperability.
 Type-4A/B content and supplied-key DESFire D40/EV1 reads extend the cited reading
-baseline. DESFire protected application emulation remains a separate extension. Darkside and an on-device hardnested solver are outside
+baseline. Darkside and an on-device hardnested solver are outside
 the requested scope.
 
 ### Sub-GHz (CC1101 or LR2021)

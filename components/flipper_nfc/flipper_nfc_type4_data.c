@@ -239,7 +239,7 @@ bool flipper_type4_write_desfire(const flipper_type4_io_t *io)
     if(flipper_desfire_read_command(&session,select,sizeof select,0,buffer,sizeof buffer,&got) || got ||
        !flipper_desfire_authenticate(&session,key) ||
        flipper_desfire_read_command(&session,query,sizeof query,0,buffer,sizeof buffer,&got) ||
-       !settings(buffer,got,&file) || file.type!=MfDesfireFileTypeStandard ||
+       !settings(buffer,got,&file) || (file.type!=MfDesfireFileTypeStandard && file.type!=MfDesfireFileTypeBackup) ||
        offset>file.data.size || length>file.data.size-offset ||
        !write_access(&file,key->number,false,&read_mode) || !write_access(&file,key->number,true,&write_mode))
         goto done;
@@ -250,8 +250,21 @@ bool flipper_type4_write_desfire(const flipper_type4_io_t *io)
     if(flipper_desfire_read_command(&session,read,sizeof read,read_mode,buffer,length,&got) || got!=length)
         goto done;
     if(memcmp(buffer,r->write_data,length)) {
-        if(flipper_desfire_ev2_write(&session,r->write_file,offset,write_mode,r->write_data,length))
+        bool backup=file.type==MfDesfireFileTypeBackup;
+        int result=flipper_desfire_ev2_write(&session,r->write_file,offset,write_mode,r->write_data,length);
+        if(!result && backup && !stopped(io)){
+            if(io->progress)*io->progress=65;
+            result=flipper_desfire_ev2_transaction(&session,true);
+        }
+        if(result || stopped(io)){
+            /* Never replay COMMIT after a lost response. Abort any still-pending
+             * changes on the selected card when the link can be recovered.
+             * When cancelled or removed, field teardown drops the transaction. */
+            if(backup && !stopped(io) &&
+               (session.authenticated || flipper_desfire_authenticate(&session,key)))
+                (void)flipper_desfire_ev2_transaction(&session,false);
             goto done;
+        }
         if(io->progress)*io->progress=75;
         if(flipper_desfire_read_command(&session,read,sizeof read,read_mode,buffer,length,&got) ||
            got!=length || memcmp(buffer,r->write_data,length))goto done;

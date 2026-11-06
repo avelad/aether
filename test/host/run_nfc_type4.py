@@ -10,6 +10,6 @@ with tempfile.TemporaryDirectory(prefix='aether-type4-') as d:
         'components/flipper_nfc/flipper_nfc_select.c',
         'components/flipper_nfc/flipper_nfc_type4_data.c','components/flipper_nfc/flipper_nfc_isodep.c',
         'components/flipper_nfc/flipper_desfire.c','components/flipper_nfc/flipper_nfc_bac.c',
-        'components/flipper_nfc/flipper_ndef_target.c',
+        'components/flipper_nfc/flipper_ndef_target.c','components/flipper_nfc/flipper_desfire_target.c',
         *[str(mbed/'library'/name) for name in ['aes.c','aesce.c','aesni.c','des.c','platform_util.c','constant_time.c','sha1.c']]],additional_includes=[str(mbed/'library')])
     subprocess.run([str(binary)],check=True)

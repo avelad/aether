@@ -36,6 +36,7 @@
 #include <nfc/protocols/mf_classic/mf_classic.h>
 #include <nfc/protocols/mf_classic/mf_classic_listener_defs.h>
 
+#include <furi_hal.h>
 #include <furi_hal_nfc.h> /* furi_hal_nfc_init, FuriHalNfcError */
 
 #include <nfc/nfc.h>
@@ -108,6 +109,12 @@ typedef struct {
     uint8_t *message;
     BitBuffer *tx;
 } IsoDepListener;
+
+static void desfire_random(void *context,uint8_t *bytes,size_t size)
+{
+    (void)context;
+    furi_hal_random_fill_buf(bytes,size);
+}
 
 static NfcCommand isodep_event(NfcGenericEvent event,void *context)
 {
@@ -386,6 +393,11 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(req->mode==FLIPPER_EMU_MODE_DESFIRE){
         isodep.desfire=flipper_desfire_target_alloc(req->dump,req->dump_len,req->uid,req->uid_len);
         if(!isodep.desfire)return FLIPPER_EMU_ERROR;
+        if(req->desfire_key && !flipper_desfire_target_set_key(isodep.desfire,req->desfire_key,
+                                                               desfire_random,NULL)){
+            flipper_desfire_target_free(isodep.desfire);
+            return FLIPPER_EMU_ERROR;
+        }
     }else if(ndef){
         isodep.message=flipper_nfc_file_ndef(req->dump,req->dump_len,&isodep.ndef.size);
         if(!isodep.message)return FLIPPER_EMU_ERROR;
@@ -483,7 +495,7 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         "emulating %s, UID %u bytes, SAK %02X%s",
         capturing ? "Ultralight/NTAG reader unlock" :
         classic ? "MIFARE Classic" : ultralight ? "MIFARE Ultralight/NTAG" :
-        isodep.desfire ? "DESFire public files" : ndef ? "Type 4 NDEF" : "NFC-A",
+        isodep.desfire ? (req->desfire_key ? "DESFire EV2" : "DESFire public files") : ndef ? "Type 4 NDEF" : "NFC-A",
         req->uid_len,
         req->sak,
         classic || ultralight || capturing || isodep.desfire || ndef ? "" : " (anticollision only)");
