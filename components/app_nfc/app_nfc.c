@@ -193,11 +193,24 @@ static void sync_snapshot(const uint8_t *data,size_t length,void *context)
     __atomic_store_n(&s_snapshot_state,result,__ATOMIC_RELEASE);
 }
 
+static bool sync_snapshot_ready(void)
+{
+    int snapshot=__atomic_load_n(&s_snapshot_state,__ATOMIC_ACQUIRE);
+    if(snapshot<SNAPSHOT_SAVED)return false;
+    __atomic_store_n(&s_snapshot_state,SNAPSHOT_IDLE,__ATOMIC_RELEASE);
+    char path[128];card_path(path,sizeof path);
+    if(!sync_available() || strcmp(path,s_snapshot_path))return false;
+    if(snapshot==SNAPSHOT_SAVED)sync_refresh(true);
+    s_sync_notice=snapshot==SNAPSHOT_SAVED?T_SYNC_SAVED:T_SYNC_SAVE_ERROR;
+    return true;
+}
+
 static bool start_emulation(void)
 {
     if(!sync_available() || !board_nfc_classic_emulation_available())
         return board_nfc_emulate_start(&s_tag,s_dump,s_dump_len);
     if(__atomic_load_n(&s_snapshot_state,__ATOMIC_ACQUIRE)==SNAPSHOT_PENDING)return false;
+    sync_snapshot_ready();
     classic_snapshot_t *request=malloc(sizeof *request);
     if(!request)return false;
     request->tag=s_tag;card_path(request->path,sizeof request->path);
@@ -532,8 +545,10 @@ static void sync_menu(lv_event_t *event)
 {
     (void)event;
     if(!sync_available())return;
+    int snapshot=__atomic_load_n(&s_snapshot_state,__ATOMIC_ACQUIRE);
+    if(snapshot!=SNAPSHOT_PENDING && sync_snapshot_ready())render();
     lv_obj_t *card=sync_dialog(T_SYNC);
-    if(__atomic_load_n(&s_snapshot_state,__ATOMIC_ACQUIRE)==SNAPSHOT_PENDING) {
+    if(snapshot==SNAPSHOT_PENDING) {
         small(card,T(T_SYNC_SAVING));button(card,T_DONE,sync_close,NF_INSET);return;
     }
     char path[128];card_path(path,sizeof path);
@@ -1608,15 +1623,8 @@ static void finish_classic(void) {
 }
 static void tick(lv_timer_t *t) {
     (void)t;
-    int snapshot=__atomic_load_n(&s_snapshot_state,__ATOMIC_ACQUIRE);
-    if(snapshot>=SNAPSHOT_SAVED && s_operation==OP_NONE && !s_sync_modal) {
-        __atomic_store_n(&s_snapshot_state,SNAPSHOT_IDLE,__ATOMIC_RELEASE);
-        char path[128];card_path(path,sizeof path);
-        if(sync_available() && !strcmp(path,s_snapshot_path)) {
-            if(snapshot==SNAPSHOT_SAVED)sync_refresh(true);
-            s_sync_notice=snapshot==SNAPSHOT_SAVED?T_SYNC_SAVED:T_SYNC_SAVE_ERROR;
-            render();return;
-        }
+    if(s_operation==OP_NONE && !s_sync_modal && sync_snapshot_ready()) {
+        render();return;
     }
     if(s_relayout){render();return;}
     if(s_page==READ) {
