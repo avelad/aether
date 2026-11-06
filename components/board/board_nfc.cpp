@@ -1729,8 +1729,8 @@ static void decode_passport_photo()
         memset(out,0,allocation);
         if(!board_ppa_init() || !board_ppa_fit(pixels,w,h,out,allocation,dw,dh,0)){
             const bool width_limited=dw*h<=dh*w;
-            const uint32_t fit_w=width_limited?dw:std::max(1u,(dh*w+h/2)/h);
-            const uint32_t fit_h=width_limited?std::max(1u,(dw*h+w/2)/w):dh;
+            const uint32_t fit_w=width_limited?dw:std::max<uint32_t>(1,(dh*w+h/2)/h);
+            const uint32_t fit_h=width_limited?std::max<uint32_t>(1,(dw*h+w/2)/w):dh;
             auto *src=(const uint16_t *)pixels;
             auto *dst=out+(dh-fit_h)/2*dw+(dw-fit_w)/2;
             for(uint32_t y=0;y<fit_h;y++)
