@@ -130,10 +130,28 @@ and shows unavailable bytes as `--`.
 
 NFC-V uses RFAL for generic ISO15693
 and ICODE SLIX polling, with native Flipper models for storage and emulation.
-Discovery uses one fixed technology mask. The NFC-V privacy workflow polls a
-single card before it can answer ordinary discovery. The official
+The official
 [reading guide](https://docs.flipper.net/zero/nfc/read) is the functional baseline;
 its coverage and the remaining integration work are tracked in ROADMAP §K.
+
+## Selective reading
+
+**Reading type** in **Read** defaults to **Automatic** each time the app opens.
+Select NFC-A, NFC-B, FeliCa, NFC-V or ST25TB to restrict RFAL to that
+technology. The MIFARE Classic, Ultralight/NTAG, DESFire and Type 4A choices
+resolve up to five NFC-A candidates and activate matching ones. DESFire is
+distinguished from the generic Type 4A choice by its read-only native version
+command. A hybrid card can be read and saved separately for each responding
+identity. Further Classic, Ultralight and ISO-DEP reads can select the resolved
+stable NFC-A UID directly using CRC-checked cascade frames. Random NFC-A
+identifiers use ordinary activation.
+
+Applying a new choice restarts discovery. When a selected type has no response
+yet, the app keeps looking and offers **Back to automatic**. The selection is
+kept for successive reads while the app is open. Host transcripts cover
+directed activation and DESFire probing. The simulator covers the hybrid
+workflow and the NFC-V privacy shortcut in both orientations. Physical hybrid
+cards remain an on-air check.
 
 ## Transport cards
 
@@ -597,7 +615,7 @@ originality signature. The memory view includes the SLIX2 counter block.
 
 **Read data** on a password-capable ICODE card accepts the supported
 eight-digit hexadecimal credentials. **Unlock NFC-V** is a secondary action
-on the idle Read screen. It accepts a privacy password for a card that cannot
+in the NFC-V reading mode, available before detection. It accepts a privacy password for a card that cannot
 answer inventory. Hold one card near the reader. The read task keeps the RF
 field up from the challenge through inventory and memory access. Physical
 interoperability with protected tags remains to be verified.

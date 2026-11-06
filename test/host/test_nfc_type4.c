@@ -52,6 +52,12 @@ static void content(void){
     uint8_t document[65536];size_t size=0;board_nfc_tag_t tag;
     Script s={.steps=ndef,.count=sizeof ndef/sizeof ndef[0]};
     flipper_type4_io_t io={.exchange=exchange,.context=&s,.stop=&s.stop};
+    assert(!flipper_type4_is_desfire(&io) && s.index==1);
+    s=(Script){.steps=desfire,.count=3};
+    assert(flipper_type4_is_desfire(&io) && s.index==3);
+    s=(Script){.steps=desfire,.count=3,.cancel_at=1};
+    assert(!flipper_type4_is_desfire(&io) && s.index==1);
+    s=(Script){.steps=ndef,.count=sizeof ndef/sizeof ndef[0]};
     assert(flipper_type4_read(&io,iso,&tag,document,sizeof document,&size));
     assert(s.index==s.count && tag.type==BOARD_NFC_T_TYPE4 && tag.uid_len==7);
     document[size]=0;assert(strstr((char *)document,"NDEF data: D1 01 05 54 02 65 6E 48 69"));
@@ -207,4 +213,8 @@ static void isodep(void){
     assert(script.index==script.count && n==2 && rx[0]==0x90 && rx[1]==0);
     assert(s.tx_sequence==1 && s.rx_sequence==1);
 }
-int main(void){content();isodep();puts("DESFire/Type-4: independent application/file/NDEF and ISO-DEP chaining/WTX/cancellation vectors passed");}
+void test_nfc_select(void);
+int main(void){
+    content();isodep();test_nfc_select();
+    puts("DESFire/Type-4: application, NDEF, ISO-DEP and directed NFC-A selection vectors passed");
+}

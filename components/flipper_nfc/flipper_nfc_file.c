@@ -550,7 +550,8 @@ bool flipper_nfc_file_encode(const board_nfc_tag_t *t,const uint8_t *payload,siz
     uint8_t ul_type;
     if(t->type==BOARD_NFC_T_ULTRALIGHT && t->uid_len==7 &&
        nfc_ul_model(t->ultralight_identified,t->ultralight_type,t->version,&ul_type))model=&nfc_device_mf_ultralight;
-    if(t->type==BOARD_NFC_T_TYPE4)model=t->kind==BOARD_NFC_B?&nfc_device_iso14443_4b:&nfc_device_iso14443_4a;
+    if(t->type==BOARD_NFC_T_TYPE4 || t->type==BOARD_NFC_T_DESFIRE)
+        model=t->kind==BOARD_NFC_B?&nfc_device_iso14443_4b:&nfc_device_iso14443_4a;
     void *data=model->alloc();bool ok=false;
     do {
         if(!model->set_uid(data,t->uid,t->uid_len))break;

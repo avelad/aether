@@ -87,6 +87,7 @@ idf_component_register(
          "flipper_nfc_signal.cpp"
          "hal/flipper_hal_nfc.c"
          "hal/flipper_hal_nfc_event.c"
+         "flipper_nfc_select.c"
          "hal/flipper_hal_nfc_iso14443a.c"
          "hal/flipper_hal_nfc_irq.c"
          "hal/flipper_hal_nfc_timer.c"
@@ -137,6 +138,13 @@ set_source_files_properties(
 set_source_files_properties(
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_listener_i.c"
     PROPERTIES COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/../flipper_core/shim/furi.h"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+
+# The board port adds directed SELECT for a UID already resolved by RFAL.
+# Leave the upstream activation available for operations without a target.
+set_source_files_properties(
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_poller_i.c"
+    PROPERTIES COMPILE_OPTIONS "-w;-Diso14443_3a_poller_activate=flipper_nfc_unselected_activate"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
 
 # flipper_hal_spi.cpp is the one TU that meets both st25r3916 worlds: it pulls in

@@ -485,6 +485,7 @@ keyboard gate (Phase 8).
 | Antenna profile handoff | ✅ on V1 | RFAL antenna-tuning voltages/AAT enable preserved across Flipper reset; register-order host vectors; user confirms reliable reading across card positions on V1 with the NFC keyboard; V2/AIR RF checks owed |
 | Classic memory emulation (Mini/1K/4K) | 🟢 | Flipper listener, independent Crypto1 vectors and RMT waveforms; V1/V2 transparent TX awaits reader checks; AIR has no configured TX pin route |
 | Classic emulation changes and original-card synchronization | 🟢 | Persistent modified copy, original/modified selection, same-card update and verified data-block write-back, and local discard; host and simulator coverage; physical card and reader checks owed |
+| Selective reading and hybrid cards | 🟢 | Technology and NFC-A family selection, matching RFAL candidate activation, stable UID selection for data reads and an NFC-V-only privacy shortcut; host and simulator coverage; physical hybrid cards owed |
 | Classic weak nested key recovery | 🟢 | Enhanced collection, on-P4 solver and separate RF verification; independent solver/PRNG/storage vectors and six-language simulator coverage; physical calibration/recovery timing owed |
 | Hard/static encrypted nonce capture | 🟡 | Native per-session `.nested.log` records and explicit external-calculation result; on-device hardnested solver and Darkside are not implemented |
 | DESFire public applications and files | 🟢 | Native version/settings/app/file enumeration and bounded free-access data/value/record reads; protected data requires supplied credentials; transcript and simulator coverage; physical cards owed |
@@ -504,7 +505,6 @@ baseline. These gaps are distinct from the physical checks recorded above:
 | Reading-baseline gap | State | Present behavior and required coverage |
 |---|---|---|
 | Protected operator records | 🟡 | Barik requires a verified fingerprint and layout. Protected tickets for CRTM Madrid and T-mobilitat remain uninterpreted |
-| Read a specific type / hybrid cards | 🔴 | RFAL uses a fixed discovery mask; no user selection of a card's protocol/personality |
 
 Classic Mini/1K/4K dictionaries, Ultralight/NTAG public and supplied-key reads,
 Ultralight C dictionary search, DESFire public files, NFC-A identity,

@@ -38,6 +38,7 @@
 #include "flipper_nfc_ul_unlock.h"
 #include "board_sim.h"
 #include "nfc_file.h"
+#include "nfc_read_mode.h"
 #include "esp_system.h"   /* esp_restart, for board_restart */
 
 static atomic_bool s_front_led_on;
@@ -708,6 +709,10 @@ bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
     s_mfc_run = true;
     return true;
 }
+bool board_nfc_mfc_read_selected(const board_nfc_tag_t *tag,const uint8_t *keys,uint16_t nkeys)
+{
+    return tag && tag->type==BOARD_NFC_T_CLASSIC && board_nfc_mfc_start(keys,nkeys);
+}
 bool board_nfc_mfc_recover_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t len,
                                  const uint8_t *keys,uint16_t nkeys) {
     (void)dump;(void)len;if(!tag)return false;
@@ -847,18 +852,22 @@ bool board_read_key(board_key_event_t *out)
  * unset means an empty field, the ordinary resting state. */
 static bool s_nfc_field;
 static bool s_nfc_given;
+static board_nfc_read_mode_t s_nfc_mode;
 static bool s_felica_running;
 static unsigned s_felica_ticks;
 static uint8_t s_felica_key[16];
 
-bool board_nfc_read_start(void)
+bool board_nfc_read_start_mode(board_nfc_read_mode_t mode)
 {
+    if((unsigned)mode>=BOARD_NFC_READ_MODE_COUNT)return false;
     if (!kbd_here() && INFO.target != BOARD_TARGET_T_DISPLAY_P4_AIR) return false;
     if (s_nfc_operation || s_mfc_run || (int32_t)(s_nfc_stopping_until - lv_tick_get()) > 0) return false;
     s_nfc_field = true;
+    s_nfc_mode=mode;
     s_nfc_given = false;
     return true;
 }
+bool board_nfc_read_start(void){return board_nfc_read_start_mode(BOARD_NFC_READ_AUTO);}
 
 static int nfc_hexnib(char c)
 {
@@ -884,7 +893,17 @@ bool board_nfc_poll(board_nfc_tag_t *out)
     out->kind = BOARD_NFC_A;
     /* AETHER_NFC_CLASSIC presents a MIFARE Classic (SAK 0x08) instead of an
      * NTAG, so the "Leer datos" dictionary flow can be photographed. */
-    if(getenv("AETHER_NFC_V_FILE")){
+    if(getenv("AETHER_NFC_HYBRID")){
+        const board_nfc_tag_t faces[]={
+            {.kind=BOARD_NFC_A,.type=BOARD_NFC_T_TYPE4,.uid_len=7,.uid={4,0xa1,0x36,0x0c,0x79,0x58,0x80},.atqa=0x44,.sak=0x20},
+            {.kind=BOARD_NFC_A,.type=BOARD_NFC_T_CLASSIC,.uid_len=4,.uid={4,0x82,0xcd,0x31},.atqa=4,.sak=8},
+        };
+        for(size_t i=0;i<sizeof faces/sizeof *faces;i++){
+            if(!nfc_read_mode_matches(s_nfc_mode,faces[i].kind,faces[i].type))continue;
+            *out=faces[i];nfc_magic_observe(out);s_nfc_given=true;return true;
+        }
+        return false;
+    } else if(getenv("AETHER_NFC_V_FILE")){
         uint8_t data[8192];size_t count;
         if(!nfc_file_load(getenv("AETHER_NFC_V_FILE"),out,data,sizeof data,&count))return false;
         if(getenv("AETHER_NFC_V_PARTIAL"))out->writable=false;
@@ -915,6 +934,7 @@ bool board_nfc_poll(board_nfc_tag_t *out)
         memcpy(out->version, version, 8);
         out->blocks = 45; out->block_size = 4;
     }
+    if(!nfc_read_mode_matches(s_nfc_mode,out->kind,out->type))return false;
     nfc_magic_observe(out);
     s_nfc_given = true;
     return true;
@@ -935,7 +955,8 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
         if(!nfc_file_load(getenv("AETHER_NFC_V_FILE"),&tag,buf,cap,&count))return 0;
         return getenv("AETHER_NFC_V_PARTIAL") && count>16?16:count;
     }
-    if (!buf || cap == 0 || getenv("AETHER_NFC_CLASSIC") || getenv("AETHER_NFC_TYPE4_FILE")) return 0;
+    if (!buf || cap == 0 || getenv("AETHER_NFC_CLASSIC") || getenv("AETHER_NFC_TYPE4_FILE") ||
+        getenv("AETHER_NFC_HYBRID")) return 0;
     /* NTAG213 discovery does not know its hidden PWD/PACK pages. */
     const size_t n = cap < 172 ? cap : 172;
     for (size_t i = 0; i < n; i++) buf[i] = (uint8_t)(0x40 + i);

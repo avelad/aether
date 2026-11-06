@@ -365,6 +365,13 @@ typedef enum {
 } board_nfc_type_t;
 
 typedef enum {
+    BOARD_NFC_READ_AUTO, BOARD_NFC_READ_CLASSIC, BOARD_NFC_READ_ULTRALIGHT,
+    BOARD_NFC_READ_DESFIRE, BOARD_NFC_READ_TYPE4A, BOARD_NFC_READ_A,
+    BOARD_NFC_READ_B, BOARD_NFC_READ_F, BOARD_NFC_READ_V, BOARD_NFC_READ_ST25TB,
+    BOARD_NFC_READ_MODE_COUNT,
+} board_nfc_read_mode_t;
+
+typedef enum {
     BOARD_NFC_MAGIC_NONE, BOARD_NFC_MAGIC_GEN1A, BOARD_NFC_MAGIC_GEN1B,
     BOARD_NFC_MAGIC_GEN2, BOARD_NFC_MAGIC_POSSIBLE_GEN2, BOARD_NFC_MAGIC_GEN4,
 } board_nfc_magic_kind_t;
@@ -437,6 +444,7 @@ board_nfc_magic_progress_t board_nfc_magic_progress(void);
 /* Wake the field and start looking for a tag. False if there is no chip -- no
  * keyboard, or it would not init. Pair with board_nfc_stop(). */
 bool board_nfc_read_start(void);
+bool board_nfc_read_start_mode(board_nfc_read_mode_t mode);
 
 /* Report a newly activated tag captured by the board task. Poll from a UI
  * timer; this does not run the RFAL worker. */
@@ -782,6 +790,7 @@ bool board_nfc_mfc_recover_start(const board_nfc_tag_t *tag,const uint8_t *dump,
  * so the caller may free it after. False if a task is already running or there
  * is no chip. */
 bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys);
+bool board_nfc_mfc_read_selected(const board_nfc_tag_t *tag,const uint8_t *keys,uint16_t nkeys);
 
 board_nfc_mfc_progress_t board_nfc_mfc_progress(void);
 

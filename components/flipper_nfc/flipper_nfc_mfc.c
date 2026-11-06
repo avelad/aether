@@ -150,7 +150,7 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
         if (observed->type >= MfClassicTypeNum ||
             mf_classic_get_total_sectors_num(observed->type) > req->sectors ||
             (ctx->verify_keys && observed->type!=ctx->data->type) ||
-            (req->recover && ctx->expected.uid_len &&
+            (ctx->expected.uid_len &&
              (ctx->expected.uid_len!=observed->iso14443_3a_data->uid_len ||
               memcmp(ctx->expected.uid,observed->iso14443_3a_data->uid,ctx->expected.uid_len)))) {
             ctx->error = MfClassicErrorProtocol;

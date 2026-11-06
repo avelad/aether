@@ -22,21 +22,23 @@ static bool exchange(const flipper_type4_io_t *io,const uint8_t *tx,size_t size,
 }
 /* Native DESFire responses put status first; AF is continuation, never an
  * invitation to append beyond the caller's buffer or loop without a bound. */
-static int native(const flipper_type4_io_t *io,const uint8_t *tx,size_t size,uint8_t *out,size_t cap,size_t *got){
+static bool desfire_version(const flipper_type4_io_t *io,uint8_t version[28]){
+    uint8_t cmd=0x60;
     uint8_t rx[513],more=0xaf;size_t n=0,total=0;
-    for(unsigned frame=0;frame<256;frame++){
-        if(!exchange(io,tx,size,rx,sizeof rx,&n) || !n)return -1;
-        if(rx[0]!=0 && rx[0]!=0xaf)return rx[0];
-        if(n-1>cap-total)return -1;
-        if(n>1)memcpy(out+total,rx+1,n-1);
+    for(unsigned frame=0;frame<28;frame++){
+        if(!exchange(io,&cmd,1,rx,sizeof rx,&n) || n<2 ||
+           (rx[0]!=0 && rx[0]!=0xaf) || n-1>28-total)return false;
+        memcpy(version+total,rx+1,n-1);
         total+=n-1;
-        if(!rx[0]){*got=total;return 0;}
-        tx=&more;size=1;
+        if(!rx[0])return total==28 && version[0]==4 && version[1]==1;
+        cmd=more;
     }
-    return -1;
+    return false;
 }
-static int command(const flipper_type4_io_t *io,uint8_t cmd,uint8_t *out,size_t cap,size_t *n){
-    return native(io,&cmd,1,out,cap,n);
+
+bool flipper_type4_is_desfire(const flipper_type4_io_t *io){
+    uint8_t version[28];
+    return desfire_version(io,version);
 }
 static bool protected_status(int status){return status==0x9d || status==0xae;}
 static bool key_settings(const uint8_t *b,size_t n,MfDesfireKeySettings *s){
@@ -432,9 +434,8 @@ bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_
                         uint8_t *document,size_t cap,size_t *size){
     if(!io || !io->exchange || !iso_data || !tag || !document || !size)return false;
     if(io->request && io->request->iso_aid_length)return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size,NULL);
-    uint8_t version[28];size_t n=0;uint8_t *text=NULL;size_t text_size=0;bool ok=false,partial=false;
-    int status=command(io,0x60,version,sizeof version,&n);
-    if(!status && n==28 && version[0]==4 && version[1]==1){
+    uint8_t version[28];uint8_t *text=NULL;size_t text_size=0;bool ok=false,partial=false;
+    if(desfire_version(io,version)){
         MfDesfireData *data=mf_desfire_alloc();iso14443_4a_copy(data->iso14443_4a_data,iso_data);
         memcpy(&data->version,version,sizeof version);
         uint8_t *empty=NULL;size_t empty_count=0;

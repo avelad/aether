@@ -19,6 +19,7 @@ typedef struct {
 extern "C" {
 #endif
 
+bool flipper_type4_is_desfire(const flipper_type4_io_t *io);
 bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso14443_4a_data,
                         board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size);
 bool flipper_type4_read_b(const flipper_type4_io_t *io,const board_nfc_tag_t *identity,

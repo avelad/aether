@@ -64,6 +64,12 @@ static bool nfc_control_visible(const char *text) {
     lv_obj_t *label=nfc_button_label(lv_screen_active(),nfc_word(text));
     return label && nfc_fully_visible(lv_obj_get_parent(label));
 }
+static bool nfc_pick_read_type(const char *current,const char *next,const char *confirmation)
+{
+    char label[96];snprintf(label,sizeof label,"%s\n%s",nfc_word("Reading type"),nfc_word(current));
+    return nfc_sync_tap(lv_screen_active(),label) && nfc_sync_tap(lv_layer_top(),next) &&
+           (!confirmation || nfc_sync_tap(lv_layer_top(),confirmation));
+}
 static lv_obj_t *nfc_memory_scroll(lv_obj_t *o,const char *prefix){
     if(lv_obj_check_type(o,&lv_label_class) && !strncmp(lv_label_get_text(o),prefix,strlen(prefix))){
         for(lv_obj_t *p=lv_obj_get_parent(o);p;p=lv_obj_get_parent(p))if(lv_obj_is_scrollable(p))return p;
@@ -518,6 +524,49 @@ static int run_nfc_test(void)
         }
         printf("nfc felica: %d failures\n",s_story_fail);return s_story_fail?1:0;
     }
+    if(getenv("AETHER_NFC_SELECTIVE_UI")){
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        for(int wide=0;wide<2;wide++){
+            os_app_home();os_ui_set_rotation_mode(wide?90:0);
+            unsetenv("AETHER_NFC");setenv("AETHER_NFC_HYBRID","1",1);
+            os_app_open("nfc");settle(130);
+            step("automatic reading hides the NFC-V shortcut",!nfc_control_visible("Unlock NFC-V"));
+            nfc_capture("selective-idle",wide);
+            setenv("AETHER_NFC","0482CD31",1);settle(140);
+            step("automatic finds the Type 4A face first",says("04:A1:36:0C:79:58:80"));
+            step("select Classic in the picker",nfc_pick_read_type("Automatic","MIFARE Classic",NULL));
+            nfc_capture("selective-picker",wide);
+            step("cancelling preserves the current result",nfc_sync_tap(lv_layer_top(),"Cancel") &&
+                 says("04:A1:36:0C:79:58:80"));
+            step("apply Classic on the same tag",nfc_pick_read_type("Automatic","MIFARE Classic","Apply"));settle(130);
+            step("selective discovery finds the other NFC-A identity",says("04:82:CD:31"));
+            nfc_capture("selective-classic",wide);
+            step("open the Classic dictionary read",nfc_sync_tap(lv_screen_active(),"Read data"));settle(1700);
+            const char *file="/sdcard/nfc/0482CD31.nfc";
+            remove(file);
+            step("save the selected Classic capture",nfc_save_as("Hybrid Classic"));
+            board_nfc_tag_t tag;size_t length;
+            step("the capture retains the selected identity",nfc_file_load(file,&tag,NULL,NFC_DUMP_MAX,&length) &&
+                 tag.type==BOARD_NFC_T_CLASSIC && tag.uid_len==4 && !memcmp(tag.uid,"\x04\x82\xcd\x31",4) &&
+                 length==1024);
+            step("return to selective reading",nfc_tap_visible("Read"));
+            settle(130);
+            step("apply NFC-V",nfc_pick_read_type("MIFARE Classic","NFC-V","Apply"));settle(180);
+            step("unlock is visible before NFC-V inventory",nfc_control_visible("Unlock NFC-V"));
+            settle(4150);
+            step("an incompatible tag leaves the NFC-V filter active",nfc_says("No response yet") &&
+                 nfc_control_visible("Unlock NFC-V"));
+            nfc_capture("selective-no-response",wide);
+            step("automatic fallback reads the first face again",nfc_tap_visible("Back to automatic"));
+            settle(160);
+            step("fallback hides unlock and restores the Type 4A face",!nfc_control_visible("Unlock NFC-V") &&
+                 says("04:A1:36:0C:79:58:80"));
+            os_app_home();
+        }
+        unsetenv("AETHER_NFC_HYBRID");
+        printf("nfc selective: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_V_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         char fixture[512];
@@ -527,6 +576,8 @@ static int run_nfc_test(void)
             os_app_home();os_ui_set_rotation_mode(wide?90:0);
             unsetenv("AETHER_NFC");unsetenv("AETHER_NFC_V_FILE");
             os_app_open("nfc");settle(130);
+            step("automatic reading has no privacy shortcut",!nfc_control_visible("Unlock NFC-V"));
+            step("switch to NFC-V",nfc_pick_read_type("Automatic","NFC-V","Apply"));settle(90);
             lv_obj_t *unlock=nfc_button_label(lv_screen_active(),nfc_word("Unlock NFC-V"));
             step("privacy shortcut is visible and quiet",unlock &&
                 lv_obj_get_style_bg_opa(lv_obj_get_parent(unlock),0)==LV_OPA_TRANSP);
