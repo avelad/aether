@@ -176,5 +176,15 @@ int main(void)
     check_media();
     check_chunks();
     check_more_media();
-    puts("NDEF text, URI, Smart Poster, media and captured memory mapping vectors passed");
+    /* Handover Select 1.3 with an active carrier "0" and one auxiliary "A". */
+    uint8_t handover[]={0xd1,2,12,'H','s',0x13,0xd1,2,6,'a','c',1,1,'0',1,1,'A'};
+    assert(nfc_ndef_each(handover,sizeof handover,visit,&r));
+    assert(r.count==2 && r.kind[0]==NFC_NDEF_HANDOVER && r.kind[1]==NFC_NDEF_HANDOVER);
+    assert(!strcmp(r.value[0],"Hs 1.3") && !strcmp(r.value[1],"ID 0"));
+    r.count=0;handover[15]=2;
+    assert(nfc_ndef_each(handover,sizeof handover,visit,&r));
+    assert(r.count==1 && !strcmp(r.value[0],"Hs 1.3"));
+    r.count=0;handover[5]=0x23;
+    assert(nfc_ndef_each(handover,sizeof handover,visit,&r) && !r.count);
+    puts("NDEF text, URI, Smart Poster, media, handover and captured memory mapping vectors passed");
 }

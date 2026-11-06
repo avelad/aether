@@ -19,7 +19,8 @@ typedef struct {
     nfc_desfire_key_t keys[NFC_DESFIRE_KEYS_MAX];
     uint8_t iso_aid[16],iso_aid_length;
     uint16_t iso_file;
-    bool iso_directory;
+    bool iso_directory,iso_pace;
+    uint8_t iso_pace_can[6];
     uint8_t iso_bac_mrz[NFC_ISO_BAC_MRZ_SIZE];
     uint8_t iso_pin_ref,iso_pin_length,iso_pin[NFC_ISO_PIN_MAX];
     uint8_t write_file,write_length;

@@ -1,15 +1,14 @@
 #include "flipper_nfc_bac.h"
 #include "flipper_nfc_file_i.h"
+#include "flipper_nfc_passport_i.h"
+#include "flipper_desfire.h"
+#include <mbedtls/aes.h>
 #include <mbedtls/des.h>
 #include <mbedtls/platform_util.h>
 #include <mbedtls/sha1.h>
 #include <string.h>
 
-const uint8_t flipper_bac_aid[]={0xa0,0,0,2,0x47,0x10,1};
-
-typedef struct {
-    uint8_t enc[16], mac[16], ssc[8];
-} Bac;
+const uint8_t flipper_passport_aid[]={0xa0,0,0,2,0x47,0x10,1};
 
 static bool equal(const uint8_t *a,const uint8_t *b,size_t size)
 {
@@ -18,7 +17,7 @@ static bool equal(const uint8_t *a,const uint8_t *b,size_t size)
     return diff==0;
 }
 
-static bool derive(Bac *bac,const uint8_t seed[16])
+static bool derive(PassportSession *bac,const uint8_t seed[16])
 {
     uint8_t input[20]={0},hash[20];
     memcpy(input,seed,16);
@@ -39,8 +38,37 @@ static bool derive(Bac *bac,const uint8_t seed[16])
     return ok;
 }
 
-static bool crypt(const Bac *bac,bool encrypt,const uint8_t *in,uint8_t *out,size_t size)
+bool flipper_passport_aes(const uint8_t key[16],bool encrypt,uint8_t iv[16],
+                         const uint8_t *in,uint8_t *out,size_t size)
 {
+    mbedtls_aes_context ctx;
+    mbedtls_aes_init(&ctx);
+    int rc=encrypt?mbedtls_aes_setkey_enc(&ctx,key,128):mbedtls_aes_setkey_dec(&ctx,key,128);
+    if(!rc)rc=mbedtls_aes_crypt_cbc(&ctx,encrypt?MBEDTLS_AES_ENCRYPT:MBEDTLS_AES_DECRYPT,
+                                  size,iv,in,out);
+    mbedtls_aes_free(&ctx);
+    return rc==0;
+}
+
+bool flipper_passport_cmac(const uint8_t key[16],const uint8_t *data,size_t size,uint8_t mac[8])
+{
+    flipper_desfire_t crypto={.cipher=NFC_DESFIRE_AES};
+    memcpy(crypto.key,key,16);
+    uint8_t full[16];
+    bool ok=flipper_desfire_cmac(&crypto,data,size,full);
+    if(ok)memcpy(mac,full,8);
+    flipper_desfire_clear(&crypto);
+    mbedtls_platform_zeroize(full,sizeof full);
+    return ok;
+}
+
+static bool crypt(const PassportSession *bac,bool encrypt,const uint8_t *in,uint8_t *out,size_t size)
+{
+    if(bac->aes){
+        uint8_t zero[16]={0},iv[16];
+        return flipper_passport_aes(bac->enc,true,zero,bac->ssc,iv,16) &&
+               flipper_passport_aes(bac->enc,encrypt,iv,in,out,size);
+    }
     mbedtls_des3_context ctx;
     uint8_t iv[8]={0};
     mbedtls_des3_init(&ctx);
@@ -52,7 +80,7 @@ static bool crypt(const Bac *bac,bool encrypt,const uint8_t *in,uint8_t *out,siz
 }
 
 /* ISO 9797-1 algorithm 3, padding method 2. */
-static bool retail_mac(const Bac *bac,const uint8_t *data,size_t size,uint8_t mac[8])
+static bool retail_mac(const PassportSession *bac,const uint8_t *data,size_t size,uint8_t mac[8])
 {
     mbedtls_des_context ctx;
     uint8_t iv[8]={0},block[8]={0};
@@ -73,7 +101,7 @@ static bool retail_mac(const Bac *bac,const uint8_t *data,size_t size,uint8_t ma
     return rc==0;
 }
 
-static bool transceive(const flipper_type4_io_t *io,const uint8_t *tx,size_t tx_size,
+bool flipper_passport_apdu(const flipper_type4_io_t *io,const uint8_t *tx,size_t tx_size,
                        uint8_t *rx,size_t capacity,size_t *size)
 {
     *size=0;
@@ -83,7 +111,7 @@ static bool transceive(const flipper_type4_io_t *io,const uint8_t *tx,size_t tx_
     return true;
 }
 
-static bool authenticate(const flipper_type4_io_t *io,Bac *bac)
+static bool authenticate(const flipper_type4_io_t *io,PassportSession *bac)
 {
     uint8_t hash[20],send[32],received[32],tx[46]={0,0x82,0,0,40},rx[258],mac[8];
     size_t size;
@@ -91,14 +119,14 @@ static bool authenticate(const flipper_type4_io_t *io,Bac *bac)
     const uint8_t challenge[]={0,0x84,0,0,8};
     bool ok=false;
     if(mbedtls_sha1(io->request->iso_bac_mrz,NFC_ISO_BAC_MRZ_SIZE,hash) ||
-       !derive(bac,hash) || !transceive(io,select,sizeof select,rx,sizeof rx,&size) ||
-       !transceive(io,challenge,sizeof challenge,rx,sizeof rx,&size) || size!=8)goto done;
+       !derive(bac,hash) || !flipper_passport_apdu(io,select,sizeof select,rx,sizeof rx,&size) ||
+       !flipper_passport_apdu(io,challenge,sizeof challenge,rx,sizeof rx,&size) || size!=8)goto done;
     io->random(io->random_context,send,8);
     memcpy(send+8,rx,8);
     io->random(io->random_context,send+16,16);
     tx[45]=40;
     if(!crypt(bac,true,send,tx+5,32) || !retail_mac(bac,tx+5,32,tx+37) ||
-       !transceive(io,tx,sizeof tx,rx,sizeof rx,&size) || size!=40 ||
+       !flipper_passport_apdu(io,tx,sizeof tx,rx,sizeof rx,&size) || size!=40 ||
        !retail_mac(bac,rx,32,mac) || !equal(mac,rx+32,8) ||
        !crypt(bac,false,rx,received,32) ||
        !equal(received,send+8,8) || !equal(received+8,send,8))goto done;
@@ -114,19 +142,28 @@ done:
     return ok;
 }
 
-static void advance(Bac *bac)
+static void advance(PassportSession *bac)
 {
-    for(unsigned i=8;i && !++bac->ssc[i-1];i--){}
+    for(unsigned i=bac->aes?16:8;i && !++bac->ssc[i-1];i--){}
 }
 
-static bool unwrap(Bac *bac,uint8_t *rx,size_t size,uint8_t *out,size_t expected)
+static bool secure_mac(const PassportSession *session,uint8_t *data,size_t size,uint8_t mac[8])
+{
+    if(!session->aes)return retail_mac(session,data,size,mac);
+    size_t padded=(size+16)&~(size_t)15;
+    data[size]=0x80;memset(data+size+1,0,padded-size-1);
+    return flipper_passport_cmac(session->mac,data,padded,mac);
+}
+
+static bool unwrap(PassportSession *bac,uint8_t *rx,size_t size,uint8_t *out,size_t expected)
 {
     const uint8_t *at=rx,*encrypted=NULL,*value;
     size_t remaining=size,length,encrypted_size=0;
     unsigned tag;
     if(remaining && *at==0x87){
         if(!flipper_nfc_iso_tlv(&at,&remaining,&tag,&value,&length) ||
-           length<9 || value[0]!=1 || (length-1)%8 || length>137)return false;
+           length<(bac->aes?17u:9u) || value[0]!=1 ||
+           (length-1)%(bac->aes?16u:8u) || length>145)return false;
         encrypted=value+1;
         encrypted_size=length-1;
     }
@@ -135,11 +172,12 @@ static bool unwrap(Bac *bac,uint8_t *rx,size_t size,uint8_t *out,size_t expected
     size_t authenticated=(size_t)(at-rx);
     if(!flipper_nfc_iso_tlv(&at,&remaining,&tag,&value,&length) ||
        tag!=0x8e || length!=8 || remaining)return false;
-    uint8_t input[150],mac[8],plain[136];
-    if(authenticated>sizeof input-8)return false;
-    memcpy(input,bac->ssc,8);
-    memcpy(input+8,rx,authenticated);
-    if(!retail_mac(bac,input,authenticated+8,mac) || !equal(mac,value,8))return false;
+    uint8_t input[192],mac[8],plain[144];
+    size_t block=bac->aes?16:8;
+    if(authenticated>sizeof input-2*block)return false;
+    memcpy(input,bac->ssc,block);
+    memcpy(input+block,rx,authenticated);
+    if(!secure_mac(bac,input,authenticated+block,mac) || !equal(mac,value,8))return false;
     if(!expected)return !encrypted;
     bool ok=false;
     if(encrypted && encrypted_size>expected && crypt(bac,false,encrypted,plain,encrypted_size)){
@@ -152,43 +190,65 @@ static bool unwrap(Bac *bac,uint8_t *rx,size_t size,uint8_t *out,size_t expected
     return ok;
 }
 
-static bool secure_command(const flipper_type4_io_t *io,Bac *bac,uint16_t offset,
+static bool secure_command(const flipper_type4_io_t *io,PassportSession *session,
+                           const uint8_t header[4],const uint8_t *data,size_t data_size,
                            uint8_t *out,uint8_t length)
 {
-    uint8_t tx[32]={0x0c,length?0xb0:0xa4,length?(uint8_t)(offset>>8):2,
-                    length?(uint8_t)offset:0x0c};
-    size_t objects;
-    if(length){
-        tx[5]=0x97;tx[6]=1;tx[7]=length;
-        objects=3;
-    }else{
-        const uint8_t select[]={0x01,0x1e,0x80,0,0,0,0,0};
-        tx[5]=0x87;tx[6]=9;tx[7]=1;
-        if(!crypt(bac,true,select,tx+8,sizeof select))return false;
-        objects=11;
+    uint8_t tx[40]={0},input[80]={0},rx[258];
+    size_t block=session->aes?16:8,objects=0;
+    memcpy(tx,header,4);
+    advance(session);
+    if(data_size){
+        if(data_size>=16)return false;
+        uint8_t padded[16]={0};
+        memcpy(padded,data,data_size);padded[data_size]=0x80;
+        size_t encrypted=(data_size+block)&~(block-1);
+        tx[5]=0x87;tx[6]=encrypted+1;tx[7]=1;
+        if(!crypt(session,true,padded,tx+8,encrypted))return false;
+        objects=3+encrypted;
     }
-    uint8_t input[27]={0},rx[258];
-    advance(bac);
-    memcpy(input,bac->ssc,8);
-    memcpy(input+8,tx,4);
-    input[12]=0x80;
-    memcpy(input+16,tx+5,objects);
-    tx[4]=objects+10;
-    tx[5+objects]=0x8e;tx[6+objects]=8;
-    if(!retail_mac(bac,input,16+objects,tx+7+objects))return false;
+    if(length){
+        tx[5+objects++]=0x97;
+        tx[5+objects++]=1;
+        tx[5+objects++]=length;
+    }
+    memcpy(input,session->ssc,block);
+    memcpy(input+block,header,4);input[block+4]=0x80;
+    memcpy(input+2*block,tx+5,objects);
+    tx[4]=objects+10;tx[5+objects]=0x8e;tx[6+objects]=8;
+    if(!secure_mac(session,input,2*block+objects,tx+7+objects))return false;
     size_t size;
-    if(!transceive(io,tx,16+objects,rx,sizeof rx,&size))return false;
-    advance(bac);
-    return unwrap(bac,rx,size,out,length);
+    if(!flipper_passport_apdu(io,tx,16+objects,rx,sizeof rx,&size))return false;
+    advance(session);
+    return unwrap(session,rx,size,out,length);
 }
 
-bool flipper_bac_directory(const flipper_type4_io_t *io,uint8_t *data,size_t capacity,size_t *size)
+static bool passport_read(const flipper_type4_io_t *io,PassportSession *session,
+                          uint16_t offset,uint8_t *out,uint8_t length)
+{
+    const uint8_t header[]={0x0c,0xb0,offset>>8,offset};
+    return secure_command(io,session,header,NULL,0,out,length);
+}
+
+static bool passport_select(const flipper_type4_io_t *io,PassportSession *session,uint8_t p1,
+                            const uint8_t *id,size_t size)
+{
+    const uint8_t header[]={0x0c,0xa4,p1,0x0c};
+    return secure_command(io,session,header,id,size,NULL,0);
+}
+
+bool flipper_passport_directory(const flipper_type4_io_t *io,uint8_t *data,size_t capacity,size_t *size)
 {
     if(!io || !io->exchange || !io->request || !io->random || !data || capacity<4 || !size)return false;
     *size=0;
-    Bac bac={0};
-    bool ok=authenticate(io,&bac) && secure_command(io,&bac,0,NULL,0) &&
-        secure_command(io,&bac,0,data,4) && data[0]==0x60;
+    PassportSession bac={0};
+    const uint8_t file[]={1,0x1e};
+    bool pace=io->request->iso_pace;
+    bool ok=pace?(flipper_pace_authenticate(io,&bac) &&
+                  passport_select(io,&bac,4,flipper_passport_aid,sizeof flipper_passport_aid)):
+                 authenticate(io,&bac);
+    ok=ok && passport_select(io,&bac,2,file,sizeof file) &&
+        passport_read(io,&bac,0,data,4) && data[0]==0x60;
     if(ok){
         size_t header=2,body=data[1];
         if(body==0x81){header=3;body=data[2];}
@@ -198,7 +258,7 @@ bool flipper_bac_directory(const flipper_type4_io_t *io,uint8_t *data,size_t cap
         ok=ok && end>=4 && end<=capacity;
         for(size_t offset=4;ok && offset<end;){
             size_t take=end-offset;if(take>128)take=128;
-            ok=secure_command(io,&bac,offset,data+offset,take);
+            ok=passport_read(io,&bac,offset,data+offset,take);
             offset+=take;
         }
         if(ok)*size=end;

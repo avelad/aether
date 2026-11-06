@@ -451,14 +451,14 @@ static bool pack_iso_content(const flipper_type4_io_t *io,const NfcDeviceBase *m
     return ok;
 }
 
-static bool pack_bac_content(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
+static bool pack_passport_content(const flipper_type4_io_t *io,const NfcDeviceBase *model,const void *identity,
     board_nfc_tag_t *tag,uint8_t *document,size_t cap,size_t *size)
 {
     uint8_t data[256],id[]={1,0x1e};
     size_t length;
-    return flipper_bac_directory(io,data,sizeof data,&length) &&
+    return flipper_passport_directory(io,data,sizeof data,&length) &&
         pack_iso_capture(io,model,identity,tag,document,cap,size,data,length,id,
-                         flipper_bac_aid,sizeof flipper_bac_aid,false,NULL,0);
+                         flipper_passport_aid,sizeof flipper_passport_aid,false,NULL,0);
 }
 
 /* These profiles use public fixed-size records. A rejected SELECT or READ
@@ -542,8 +542,8 @@ static bool capture_tmoney(const flipper_type4_io_t *io,const Iso14443_4aData *i
 bool flipper_type4_read(const flipper_type4_io_t *io,const void *iso_data,board_nfc_tag_t *tag,
                         uint8_t *document,size_t cap,size_t *size){
     if(!io || !io->exchange || !iso_data || !tag || !document || !size)return false;
-    if(io->request && io->request->iso_bac_mrz[0])
-        return pack_bac_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size);
+    if(io->request && (io->request->iso_bac_mrz[0] || io->request->iso_pace))
+        return pack_passport_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size);
     if(io->request && (io->request->iso_aid_length || io->request->iso_directory))return pack_iso_content(io,&nfc_device_iso14443_4a,iso_data,tag,document,cap,size,NULL);
     uint8_t version[28];uint8_t *text=NULL;size_t text_size=0;bool ok=false,partial=false;
     if(desfire_version(io,version)){
@@ -595,10 +595,10 @@ bool flipper_type4_read_b(const flipper_type4_io_t *io,const board_nfc_tag_t *id
     Iso14443_4bData *model=iso14443_4b_alloc();Iso14443_3bData *base=model->iso14443_3b_data;
     memcpy(base->uid,identity->uid,4);memcpy(base->app_data,identity->protocol_data,4);memcpy(&base->protocol_info,identity->protocol_data+4,3);
     bool found=false;
-    bool bac=io->request && io->request->iso_bac_mrz[0];
-    bool ok=bac?pack_bac_content(io,&nfc_device_iso14443_4b,model,tag,document,cap,size):
+    bool passport=io->request && (io->request->iso_bac_mrz[0] || io->request->iso_pace);
+    bool ok=passport?pack_passport_content(io,&nfc_device_iso14443_4b,model,tag,document,cap,size):
                 pack_iso_content(io,&nfc_device_iso14443_4b,model,tag,document,cap,size,&found);
-    if(!bac && !found && !stopped(io) && !(io->request && (io->request->iso_aid_length || io->request->iso_directory)))
+    if(!passport && !found && !stopped(io) && !(io->request && (io->request->iso_aid_length || io->request->iso_directory)))
         ok=capture_calypso(io,&nfc_device_iso14443_4b,model,tag,document,cap,size);
     iso14443_4b_free(model);if(ok && io->progress)*io->progress=100;return ok;
 }

@@ -626,7 +626,7 @@ static int run_nfc_test(void)
             os_ui_set_rotation_mode(wide?90:0);os_app_open("nfc");settle(140);
             step("open DESFire content options",nfc_sync_tap(lv_screen_active(),"Read with options"));
             lv_obj_t *method=nfc_dropdown_at(0);
-            step("writing is offered for a stable DESFire identity",method && lv_dropdown_get_option_count(method)==6);
+            step("writing is offered for a stable DESFire identity",method && lv_dropdown_get_option_count(method)==7);
             if(method){lv_dropdown_set_selected(method,3);lv_obj_send_event(method,LV_EVENT_VALUE_CHANGED,NULL);}
             settle(80);
             step("write is explicit and invalid input is rejected",nfc_tap_visible("Write"));settle(30);
@@ -653,8 +653,8 @@ static int run_nfc_test(void)
             for(unsigned i=0;i<200 && !nfc_says("Applications and content");i++)settle(10);
             step("open DESFire emulation options",nfc_sync_tap(lv_screen_active(),"Read with options"));
             method=nfc_dropdown_at(0);
-            step("a captured application offers emulation with a key",method && lv_dropdown_get_option_count(method)==7);
-            if(method){lv_dropdown_set_selected(method,6);lv_obj_send_event(method,LV_EVENT_VALUE_CHANGED,NULL);}
+            step("a captured application offers emulation with a key",method && lv_dropdown_get_option_count(method)==8);
+            if(method){lv_dropdown_set_selected(method,7);lv_obj_send_event(method,LV_EVENT_VALUE_CHANGED,NULL);}
             settle(50);
             step("reject missing emulation credentials",nfc_tap_visible("Emulate"));settle(30);
             step("emulation key error is visible",nfc_says("Check the AID, key number and key length."));
@@ -731,7 +731,7 @@ static int run_nfc_test(void)
                 os_app_open("nfc");settle(130);
                 step("open ISO discovery options",nfc_tap_visible("Read with options"));settle(30);
                 dd=nfc_dropdown_at(0);
-                step("the ISO directory is offered on Type-4B",dd && lv_dropdown_get_option_count(dd)==4);
+                step("the ISO directory is offered on Type-4B",dd && lv_dropdown_get_option_count(dd)==5);
                 if(dd){lv_dropdown_set_selected(dd,2);lv_obj_send_event(dd,LV_EVENT_VALUE_CHANGED,NULL);}
                 settle(40);
                 step("ISO directory reading needs no credentials",!nfc_field_at(0));
@@ -763,13 +763,37 @@ static int run_nfc_test(void)
                 step("LDS version and data groups are shown",says("LDS 01.06") && says("DG1") && says("DG2"));
                 nfc_capture("bac-memory",wide);
                 os_app_home();settle(40);
+                setenv("AETHER_NFC_CONTENT_EXPECT","pace",1);
+                os_app_open("nfc");settle(130);
+                step("open the PACE form",nfc_tap_visible("Read with options"));settle(40);
+                dd=nfc_dropdown_at(0);
+                if(dd){lv_dropdown_set_selected(dd,4);lv_obj_send_event(dd,LV_EVENT_VALUE_CHANGED,NULL);}
+                settle(40);
+                lv_obj_t *secret=nfc_field_at(0);
+                step("the PACE field is visible and masked",nfc_fully_visible(secret) &&
+                     lv_textarea_get_password_mode(secret));
+                nfc_capture("pace-form",wide);
+                if(secret)lv_textarea_set_text(secret,"12345");
+                step("reject a short CAN",nfc_tap_visible("Read content"));settle(30);
+                step("PACE input validation is shown",nfc_says("Check the MRZ line or the six CAN digits."));
+                if(secret)lv_textarea_set_text(secret,"123456");
+                step("read EF.COM with the PACE CAN",nfc_tap_visible("Read content"));
+                for(unsigned wait=0;wait<250 && !nfc_says("Applications and content");wait++)settle(10);
+                step("open the PACE passport file index",nfc_tap_visible("View memory"));settle(40);
+                step("PACE shows the same LDS file index",says("LDS 01.06") && says("DG1") && says("DG2"));
+                nfc_capture("pace-memory",wide);
+                os_app_home();settle(40);
             }else{
-                snprintf(fixture,sizeof fixture,"%s/type4-ndef.nfc",getenv("AETHER_NFC_FIXTURES"));
+                snprintf(fixture,sizeof fixture,"%s/type4-ndef-handover.nfc",getenv("AETHER_NFC_FIXTURES"));
                 setenv("AETHER_NFC_TYPE4_FILE",fixture,1);unsetenv("AETHER_NFC_CONTENT_EXPECT");
                 setenv("AETHER_NFC","04112233445577",1);
                 os_app_open("nfc");settle(130);
                 step("capture a Type 4A NDEF tag",nfc_tap_visible("Read public content"));
                 for(unsigned wait=0;wait<250 && !nfc_says("Applications and content");wait++)settle(10);
+                step("open the NDEF connection handover",nfc_tap_visible("View memory"));settle(40);
+                step("show the handover version and carrier reference",says("Hs 1.3") && says("ID 0"));
+                nfc_capture("ndef-handover",wide);
+                step("leave the handover preview",nfc_tap_visible("Done"));settle(40);
                 step("emulate the captured NDEF",nfc_tap_visible("Emulate"));settle(100);
                 step("the emulator identifies read-only NDEF mode",nfc_says("Read-only NDEF content"));
                 nfc_capture("ndef-emulate",wide);

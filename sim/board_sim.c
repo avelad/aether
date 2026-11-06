@@ -1162,7 +1162,12 @@ bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_r
             return false;
         for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
     }else if(mode && !strcmp(mode,"bac")){
-        if(!expected || !request || memcmp(request->iso_bac_mrz,"L898902C<369080619406236",NFC_ISO_BAC_MRZ_SIZE))
+        if(!expected || !request || request->iso_pace ||
+           memcmp(request->iso_bac_mrz,"L898902C<369080619406236",NFC_ISO_BAC_MRZ_SIZE))
+            return false;
+    }else if(mode && !strcmp(mode,"pace")){
+        if(!expected || expected->kind!=BOARD_NFC_B || !request || !request->iso_pace ||
+           request->iso_bac_mrz[0] || memcmp(request->iso_pace_can,"123456",6))
             return false;
     }else if(mode && !strcmp(mode,"iso-directory")){
         if(!expected || expected->kind!=BOARD_NFC_B || !request || !request->iso_directory ||

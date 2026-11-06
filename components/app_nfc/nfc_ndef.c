@@ -400,6 +400,24 @@ static void uri_list(const uint8_t *data,size_t size,nfc_ndef_record_cb visit,vo
     }
 }
 
+enum { NDEF_TOP, NDEF_POSTER, NDEF_HANDOVER };
+
+static void alternative_carrier(const uint8_t *data,size_t size,
+                                nfc_ndef_record_cb visit,void *context)
+{
+    if(size<4 || data[0]>3 || !data[1] || data[1]>size-3)return;
+    unsigned reference_size=data[1];
+    const uint8_t *reference=data+2;
+    data+=2+reference_size;size-=2+reference_size;
+    unsigned auxiliary=*data++;size--;
+    while(auxiliary--){
+        if(!size || !*data || *data>=size)return;
+        unsigned bytes=1u+*data;
+        size-=bytes;data+=bytes;
+    }
+    if(!size)present(reference,reference_size,NFC_NDEF_HANDOVER,"ID ",false,visit,context);
+}
+
 /* Each physical record contributes to at most one logical payload. */
 static bool walk(const uint8_t *p,size_t size,uint8_t *scratch,size_t *need,
                  nfc_ndef_record_cb visit,void *context,unsigned depth);
@@ -434,19 +452,34 @@ static void logical_record(uint8_t tnf,const uint8_t *type,unsigned type_size,
             present(payload,size,NFC_NDEF_TEXT,"",false,visit,context);
     } else if(tnf==4 && type_size==15 && !memcmp(type,"android.com:pkg",15) && size) {
         present(payload,size,NFC_NDEF_ANDROID,"",false,visit,context);
-    } else if(depth && tnf==1 && type_size==1 && type[0]=='t' && size) {
+    } else if(depth==NDEF_POSTER && tnf==1 && type_size==1 && type[0]=='t' && size) {
         present(payload,size,NFC_NDEF_TARGET,"",false,visit,context);
-    } else if(depth && tnf==1 && type_size==1 && type[0]=='s' && size==4) {
+    } else if(depth==NDEF_POSTER && tnf==1 && type_size==1 && type[0]=='s' && size==4) {
         unsigned bytes=(unsigned)payload[0]<<24 | (unsigned)payload[1]<<16 |
                        (unsigned)payload[2]<<8 | payload[3];
         char value[24];
         snprintf(value,sizeof value,"%u B",bytes);
         visit(NFC_NDEF_TARGET,value,context);
-    } else if(!depth && tnf==1 && type_size==2 && !memcmp(type,"Sp",2)) {
+    } else if(depth==NDEF_HANDOVER && tnf==1 && type_size==2 && !memcmp(type,"ac",2)) {
+        alternative_carrier(payload,size,visit,context);
+    } else if(depth==NDEF_TOP && tnf==1 && type_size==2) {
+        unsigned nested_type=NDEF_POSTER;
+        uint8_t version=0;
+        if(!memcmp(type,"Hs",2) || !memcmp(type,"Hr",2)){
+            if(size<2 || payload[0]>>4!=1)return;
+            version=*payload++;size--;
+            nested_type=NDEF_HANDOVER;
+        }else if(memcmp(type,"Sp",2))return;
         size_t nested=0;
-        if(!walk(payload,size,NULL,&nested,NULL,NULL,1))return;
+        if(!walk(payload,size,NULL,&nested,NULL,NULL,nested_type))return;
         uint8_t *buffer=nested?malloc(nested):NULL;
-        if(!nested || buffer)walk(payload,size,buffer,&nested,visit,context,1);
+        if(nested && !buffer)return;
+        if(version){
+            char label[10];
+            snprintf(label,sizeof label,"%c%c %u.%u",type[0],type[1],version>>4,version&15);
+            visit(NFC_NDEF_HANDOVER,label,context);
+        }
+        walk(payload,size,buffer,&nested,visit,context,nested_type);
         free(buffer);
     }
 }

@@ -15,12 +15,13 @@
 typedef struct {const char *tx,*rx;} Step;
 #include "fixtures/nfc-desfire-protected.h"
 #include "fixtures/nfc-desfire-ev2.h"
+#include "fixtures/nfc-pace-ecdh.h"
 typedef struct {const Step *steps;unsigned count,index;volatile bool stop;unsigned cancel_at;} Script;
 static size_t hex(const char *s,uint8_t *out){
     size_t n=0;while(*s){unsigned b;assert(sscanf(s,"%2x",&b)==1);out[n++]=b;s+=2;while(*s==' ')s++;}return n;
 }
 static bool exchange(void *ctx,const uint8_t *tx,size_t size,uint8_t *rx,size_t cap,size_t *got){
-    Script *s=ctx;assert(s->index<s->count);uint8_t expected[64];
+    Script *s=ctx;assert(s->index<s->count);uint8_t expected[96];
     const Step *p=&s->steps[s->index++];size_t n=hex(p->tx,expected);
     if(n!=size || memcmp(tx,expected,size)){fprintf(stderr,"Unexpected command at %u: ",s->index);for(size_t i=0;i<size;i++)fprintf(stderr,"%02x",tx[i]);abort();}
     uint8_t response[1024];n=hex(p->rx,response);if(n>cap)return false;
@@ -56,6 +57,47 @@ static void bac_random(void *ctx,uint8_t *data,size_t size)
     assert(hex(value,data)==size);
 }
 
+static void pace_random(void *ctx,uint8_t *data,size_t size)
+{
+    (void)ctx;
+    memset(data,1,size);
+}
+
+static void pace_directory(void)
+{
+    const nfc_content_request_t request={.iso_pace=true,.iso_pace_can={'1','2','3','4','5','6'}};
+    Script script={.steps=pace_trace,.count=sizeof pace_trace/sizeof *pace_trace};
+    flipper_type4_io_t io={.exchange=exchange,.context=&script,.stop=&script.stop,.request=&request,.random=pace_random};
+    uint8_t data[256];
+    size_t size;
+    assert(flipper_passport_directory(&io,data,sizeof data,&size) && size==22 && script.index==script.count);
+    uint8_t expected[22];
+    assert(hex("60145F0104303130365F36063034303030305C026175",expected)==sizeof expected);
+    assert(!memcmp(data,expected,sizeof expected));
+    Step corrupt[12];
+    memcpy(corrupt,pace_trace,sizeof corrupt);
+    corrupt[7].rx="7c0a860801020304050607089000";
+    script=(Script){.steps=corrupt,.count=8};
+    assert(!flipper_passport_directory(&io,data,sizeof data,&size) && !size && script.index==8);
+    script=(Script){.steps=pace_trace,.count=7,.cancel_at=7};
+    assert(!flipper_passport_directory(&io,data,sizeof data,&size) && !size);
+    nfc_content_request_t mrz={.iso_pace=true};
+    memcpy(mrz.iso_bac_mrz,"L898902C<369080619406236",sizeof mrz.iso_bac_mrz);
+    io.request=&mrz;
+    Step mrz_trace[sizeof pace_trace/sizeof *pace_trace];
+    memcpy(mrz_trace,pace_trace,sizeof mrz_trace);
+    mrz_trace[3]=pace_mrz_mse;mrz_trace[4]=pace_mrz_nonce;
+    script=(Script){.steps=mrz_trace,.count=sizeof mrz_trace/sizeof *mrz_trace};
+    const board_nfc_tag_t identity={.kind=BOARD_NFC_B,.type=BOARD_NFC_T_TYPE4,
+                                    .uid_len=4,.uid={1,2,3,4}};
+    board_nfc_tag_t tag;
+    uint8_t document[1024];
+    assert(flipper_type4_read_b(&io,&identity,&tag,document,sizeof document,&size));
+    flipper_nfc_lds_t lds;
+    assert(script.index==script.count && tag.kind==BOARD_NFC_B && tag.files_read==1);
+    assert(flipper_nfc_file_lds(document,size,&lds) && !strcmp(lds.lds,"0106"));
+}
+
 static void bac_directory(void)
 {
     /* ICAO Doc 9303-11, Appendix D.3/D.4, mutual authentication and EF.COM. */
@@ -74,7 +116,7 @@ static void bac_directory(void)
     flipper_type4_io_t io={.exchange=exchange,.context=&script,.stop=&script.stop,.request=&request,.random=bac_random};
     uint8_t data[256];
     size_t size;
-    assert(flipper_bac_directory(&io,data,sizeof data,&size) && size==22 && script.index==6);
+    assert(flipper_passport_directory(&io,data,sizeof data,&size) && size==22 && script.index==6);
     uint8_t expected[22];
     assert(hex("60145F0104303130365F36063034303030305C026175",expected)==sizeof expected);
     assert(!memcmp(data,expected,sizeof expected));
@@ -88,9 +130,9 @@ static void bac_directory(void)
     Step corrupt[6];memcpy(corrupt,trace,sizeof trace);
     corrupt[4].rx="8709019FF0EC34F9922651990290008E08AD55CC17140B2DEC9000";
     script=(Script){.steps=corrupt,.count=5};
-    assert(!flipper_bac_directory(&io,data,sizeof data,&size) && size==0 && script.index==5);
+    assert(!flipper_passport_directory(&io,data,sizeof data,&size) && size==0 && script.index==5);
     script=(Script){.steps=trace,.count=4,.cancel_at=4};
-    assert(!flipper_bac_directory(&io,data,sizeof data,&size) && size==0);
+    assert(!flipper_passport_directory(&io,data,sizeof data,&size) && size==0);
 }
 
 static void ndef_frame(FlipperNdefTarget *target,const char *tx,const char *rx)
@@ -444,6 +486,6 @@ static void ev2_emulate(void)
 }
 
 int main(void){
-    content();isodep();test_nfc_select();ev2_restore();ev2_emulate();st25tb_restore();bac_directory();ndef_target();
-    puts("DESFire/Type-4: application, EV2 write/commit/abort and authenticated target, NDEF target, ISO directory, PIN and BAC, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
+    content();isodep();test_nfc_select();ev2_restore();ev2_emulate();st25tb_restore();bac_directory();pace_directory();ndef_target();
+    puts("DESFire/Type-4: application, EV2 write/commit/abort and authenticated target, NDEF target, ISO directory, PIN, BAC and PACE, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
 }
