@@ -811,6 +811,7 @@ static void write_task(void *arg)
 
 /* MIFARE Classic restore runs on Flipper's stack (defined in the MFC section). */
 static void mfc_write_task(void *arg);
+static void mfc_sync_task(void *arg);
 static volatile unsigned s_ul_percent;
 
 static bool write_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,const board_nfc_v_keys_t *keys)
@@ -881,6 +882,8 @@ static size_t   s_emu_len;
 static volatile uint8_t s_emu_active;    /* set by the Flipper worker thread */
 static volatile board_nfc_emu_state_t s_emu_state;
 static bool s_emu_capture;
+static board_nfc_classic_snapshot_cb s_emu_completion;
+static void *s_emu_context;
 static uint8_t s_emu_password[4];
 static board_nfc_data_state_t s_emu_capture_state;
 
@@ -915,6 +918,11 @@ static void emu_task(void *arg)
     uint8_t password[4]={};
     const bool capture=s_emu_capture;
     if(capture)req.captured_pwd=password;
+    bool changed=false;
+    if(s_emu_completion) {
+        req.classic_snapshot=s_emu_data;
+        req.classic_changed=&changed;
+    }
 
     const bool ok=flipper_emu_run(&req)==FLIPPER_EMU_DONE;
     if(!ok && !capture)s_emu_state=BOARD_NFC_EMU_ERROR;
@@ -932,6 +940,8 @@ static void emu_task(void *arg)
         __atomic_store_n(&s_emu_capture_state,publish?BOARD_NFC_DATA_DONE:BOARD_NFC_DATA_ERROR,__ATOMIC_RELEASE);
     }
     mbedtls_platform_zeroize(password,sizeof password);
+    if(s_emu_completion)s_emu_completion(ok && changed?s_emu_data:nullptr,s_emu_len,s_emu_context);
+    s_emu_completion=nullptr;s_emu_context=nullptr;
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -940,7 +950,8 @@ extern "C" bool board_nfc_classic_emulation_available(void)
 { return flipper_nfc_signal_supported(); }
 extern "C" bool board_nfc_v_emulation_available(void){return flipper_nfc_signal_supported();}
 
-static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,bool capture)
+static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,bool capture,
+                          board_nfc_classic_snapshot_cb completion=nullptr,void *context=nullptr)
 {
     if (!nfc_chip_ready() || tag == NULL) return false;
     const bool nfcv=tag->kind==BOARD_NFC_V && data && flipper_nfc_v_emulatable(tag,len) && board_nfc_v_emulation_available();
@@ -963,6 +974,8 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
         tag->block_size == 16 && len == (size_t)tag->blocks * 16 &&
         nfc_classic_complete(tag->valid_blocks, tag->blocks, tag->key_a_mask, tag->key_b_mask) &&
         board_nfc_classic_emulation_available();
+    if(completion && !classic)return false;
+    s_emu_completion=completion;s_emu_context=context;
     s_emu_tag = *tag;
     s_emu_mode = capture ? FLIPPER_EMU_MODE_UID : felica ? FLIPPER_EMU_MODE_FELICA : nfcv ? FLIPPER_EMU_MODE_ISO15693 : classic ? FLIPPER_EMU_MODE_CLASSIC : ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
     s_emu_len = ul || classic || nfcv || felica || capture ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
@@ -986,6 +999,7 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
         s_task = NULL;
         s_emulating = false;
         s_emu_state = BOARD_NFC_EMU_ERROR;
+        s_emu_completion=nullptr;s_emu_context=nullptr;
         if(capture)__atomic_store_n(&s_emu_capture_state,BOARD_NFC_DATA_ERROR,__ATOMIC_RELEASE);
         NFC_SLEEP(d);
         return false;
@@ -995,6 +1009,10 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
 
 extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len)
 {return emulate_start(tag,data,len,false);}
+
+extern "C" bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,
+    board_nfc_classic_snapshot_cb completion,void *context)
+{return completion && emulate_start(tag,data,len,false,completion,context);}
 
 extern "C" bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len)
 {return flipper_ul_capture_ready(tag,data,len) && emulate_start(tag,data,len,true);}
@@ -1215,6 +1233,64 @@ static void mfc_write_task(void *arg)
     NFC_SLEEP(d);
     s_task = NULL;
     vTaskDelete(NULL);
+}
+
+EXT_RAM_BSS_ATTR static uint8_t s_sync_original[MFC_DUMP_SIZE];
+static bool s_sync_writing;
+static size_t s_sync_length;
+
+static void mfc_sync_task(void *arg)
+{
+    (void)arg;
+    auto &driver=Driver::GetInstance();
+    flipper_mfc_sync_request_t req={};
+    req.blocks=s_wr_tag.blocks;
+    req.identity.uid_len=s_wr_tag.uid_len;
+    memcpy(req.identity.uid,s_wr_tag.uid,req.identity.uid_len);
+    req.identity.atqa[0]=s_wr_tag.atqa;req.identity.atqa[1]=s_wr_tag.atqa>>8;
+    req.identity.sak=s_wr_tag.sak;
+    req.original=s_sync_original;
+    if(s_sync_writing)req.modified=s_wr_data;
+    else req.capture=s_wr_data;
+    req.pct=&s_wr_pct;req.stop=&s_stop;
+
+    board_nfc_wr_state_t state=BOARD_NFC_WR_ERROR;
+    switch(flipper_mfc_sync(&req)){
+    case FLIPPER_MFC_W_DONE:state=BOARD_NFC_WR_DONE;s_events=s_events+1;break;
+    case FLIPPER_MFC_W_MISMATCH:state=BOARD_NFC_WR_MISMATCH;break;
+    case FLIPPER_MFC_W_PARTIAL:state=BOARD_NFC_WR_PARTIAL;break;
+    default:break;
+    }
+    driver.DeinitSt25r3916();driver.InitSt25r3916();NFC_SLEEP(driver);
+    s_wr_state=state;
+    s_task=nullptr;
+    vTaskDelete(nullptr);
+}
+
+extern "C" bool board_nfc_classic_sync_start(const board_nfc_tag_t *tag,const uint8_t *baseline,
+    const uint8_t *modified,size_t length)
+{
+    if(!tag || !baseline || s_task || !nfc_chip_ready() || tag->kind!=BOARD_NFC_A ||
+       tag->type!=BOARD_NFC_T_CLASSIC || (tag->uid_len!=4 && tag->uid_len!=7) ||
+       tag->block_size!=16 || length!=(size_t)tag->blocks*16 ||
+       !nfc_classic_complete(tag->valid_blocks,tag->blocks,tag->key_a_mask,tag->key_b_mask))return false;
+    s_wr_tag=*tag;s_wr_type=BOARD_NFC_T_CLASSIC;s_wr_pct=0;s_wr_state=BOARD_NFC_WR_WAIT;s_stop=false;
+    s_sync_length=length;s_sync_writing=modified!=nullptr;
+    memcpy(s_sync_original,baseline,length);
+    if(modified)memcpy(s_wr_data,modified,length);
+    auto &driver=Driver::GetInstance();NFC_ACTIVE(driver);
+    if(xTaskCreate(mfc_sync_task,"nfc_classic_sync",8192,nullptr,5,&s_task)!=pdPASS) {
+        s_task=nullptr;s_wr_state=BOARD_NFC_WR_ERROR;NFC_SLEEP(driver);return false;
+    }
+    return true;
+}
+
+extern "C" bool board_nfc_classic_sync_result(uint8_t *data,size_t length)
+{
+    if(!data || s_task || s_wr_state!=BOARD_NFC_WR_DONE || s_sync_writing || length!=s_sync_length)return false;
+    memcpy(data,s_wr_data,length);
+    s_sync_length=0;
+    return true;
 }
 
 static bool mfc_start(const uint8_t *keys,uint16_t nkeys,const board_nfc_tag_t *seed,
@@ -1602,6 +1678,10 @@ extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
 { if (pct) *pct = 0; return BOARD_NFC_WR_IDLE; }
 extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *t, const uint8_t *d, size_t l)
 { (void)t; (void)d; (void)l; return false; }
+extern "C" bool board_nfc_classic_sync_start(const board_nfc_tag_t *,const uint8_t *,const uint8_t *,size_t){return false;}
+extern "C" bool board_nfc_classic_sync_result(uint8_t *,size_t){return false;}
+extern "C" bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *,const uint8_t *,size_t,
+    board_nfc_classic_snapshot_cb,void *){return false;}
 extern "C" bool board_nfc_classic_emulation_available(void) { return false; }
 extern "C" board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_IDLE; }
 extern "C" bool board_nfc_mfc_recover_start(const board_nfc_tag_t *t,const uint8_t *d,size_t l,const uint8_t *k,uint16_t n)

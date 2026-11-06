@@ -448,6 +448,17 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     }
 
     nfc_stop(nfc);
+    if(classic && req->classic_snapshot && req->classic_changed) {
+        /* Listener data is stable after nfc_stop joins the NFC worker. Publish
+         * data blocks only, retaining the baseline's manufacturer and trailers. */
+        for(unsigned i=1;i<req->blocks;i++) {
+            uint8_t *before=req->classic_snapshot+i*16u;
+            if(nfc_classic_data_block(i) && memcmp(before,mfc_data->block[i].data,16)) {
+                memcpy(before,mfc_data->block[i].data,16);
+                *req->classic_changed=true;
+            }
+        }
+    }
     const bool captured=__atomic_load_n(&capture.found,__ATOMIC_ACQUIRE);
     if(capture.tx)bit_buffer_free(capture.tx);
 

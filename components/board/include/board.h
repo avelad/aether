@@ -715,6 +715,10 @@ bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size
 
 /* Where the write has got to; `pct` (0..100) is filled when non-NULL. */
 board_nfc_wr_state_t board_nfc_write_status(int *pct);
+/* A NULL modified image reads data blocks from the original card. */
+bool board_nfc_classic_sync_start(const board_nfc_tag_t *tag,const uint8_t *baseline,
+                                  const uint8_t *modified,size_t length);
+bool board_nfc_classic_sync_result(uint8_t *data,size_t length);
 
 /* --- emulation -----------------------------------------------------------
  * NFC-A UID/ATQA/SAK, with memory only for a complete identified NTAG21x dump.
@@ -732,6 +736,11 @@ bool board_nfc_classic_emulation_available(void);
 bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
                              const uint8_t *data, size_t len);
 
+/* The NFC task calls completion once after a successful start, with data
+ * only if data blocks changed. The caller owns context until completion. */
+typedef void (*board_nfc_classic_snapshot_cb)(const uint8_t *data,size_t length,void *context);
+bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,
+                                     board_nfc_classic_snapshot_cb completion,void *context);
 board_nfc_emu_state_t board_nfc_emulate_status(void);
 
 /* --- MIFARE Classic: Flipper's transport + Crypto1 + a key dictionary --------

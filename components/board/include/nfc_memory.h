@@ -97,6 +97,11 @@ static inline unsigned nfc_classic_sector(unsigned block)
 { return block < 128 ? block / 4 : 32 + (block - 128) / 16; }
 static inline unsigned nfc_classic_sector_blocks(unsigned sector)
 { return sector < 32 ? 4 : 16; }
+static inline bool nfc_classic_data_block(unsigned block)
+{
+    unsigned sector=nfc_classic_sector(block);
+    return block && block<256 && block!=nfc_classic_first(sector)+nfc_classic_sector_blocks(sector)-1;
+}
 static inline bool nfc_classic_valid(const uint64_t map[4], unsigned block)
 { return block < 256 && (map[block / 64] & (UINT64_C(1) << (block % 64))); }
 static inline void nfc_classic_mark(uint64_t map[4], unsigned block)

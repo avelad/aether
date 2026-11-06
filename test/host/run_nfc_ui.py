@@ -30,12 +30,15 @@ parser.add_argument('--vicinity-only', action='store_true')
 parser.add_argument('--felica-only', action='store_true')
 parser.add_argument('--transit-only', action='store_true')
 parser.add_argument('--profiles-only', action='store_true')
+parser.add_argument('--sync-only', action='store_true')
 parser.add_argument('--content-only', action='store_true')
 parser.add_argument('--content-languages', action='store_true')
 args = parser.parse_args()
 sim = args.sim.resolve()
 for board in ('v1', 'v2', 'air'):
     for panel in ('tft', 'amoled'):
+        if args.sync_only and board=='air':
+            continue
         if args.profile and args.profile!=f'{board}/{panel}':
             continue
         if board == 'air' and panel == 'amoled':
@@ -73,6 +76,8 @@ for board in ('v1', 'v2', 'air'):
                 runs=[('unlock',dict(env,AETHER_NFC_UL_UNLOCK_UI='1'))]
             elif args.dictionary_only:
                 runs=[('dictionary',dict(env,AETHER_NFC_DICTIONARY_UI='1'))]
+            elif args.sync_only:
+                runs=[('sync',dict(env,AETHER_NFC_SYNC_UI='1'))]
             elif args.profiles_only:
                 runs=[('profiles',dict(env,AETHER_NFC_PROFILES_UI='1'))]
             elif args.transit_only:

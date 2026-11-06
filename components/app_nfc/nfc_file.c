@@ -97,11 +97,17 @@ bool nfc_card_writable(const board_nfc_tag_t *t, size_t len)
     /* ST25TB restore needs a verified chip-specific memory map. */
     return false;
 }
+static bool native_path(const char *path,bool *shadow)
+{
+    size_t len=strlen(path);
+    *shadow=len>=4 && !strcmp(path+len-4,".shd");
+    return len>=4 && (*shadow || !strcmp(path+len-4,".nfc"));
+}
 bool nfc_file_load(const char *path, board_nfc_tag_t *tag, uint8_t *dump,
                    size_t cap, size_t *len)
 {
-    size_t path_len = strlen(path);
-    if(path_len < 4 || strcmp(path + path_len - 4, ".nfc")) return false;
+    bool shadow;
+    if(!native_path(path,&shadow))return false;
     FILE *f = fopen(path, "rb");
     if(!f && errno == ENOENT) {
         char backup[192];
@@ -118,13 +124,14 @@ bool nfc_file_load(const char *path, board_nfc_tag_t *tag, uint8_t *dump,
     board_nfc_tag_t t; size_t n=0;
     if(ok) ok=flipper_nfc_file_decode(text,(size_t)size,&t,dump,cap,&n) && tag_valid(&t,n);
     free(text);
-    if(!ok) return false;
+    if(!ok || (shadow && (t.type!=BOARD_NFC_T_CLASSIC || !nfc_card_memory_emulatable(&t,n))))return false;
     t.writable=nfc_card_writable(&t,n);*tag=t;*len=n;return true;
 }
 bool nfc_file_save(const char *path,const board_nfc_tag_t *t,const uint8_t *dump,size_t len)
 {
-    size_t path_len=strlen(path);
-    if(path_len<4 || strcmp(path+path_len-4,".nfc") || !tag_valid(t,len) || (len && !dump))return false;
+    bool shadow;
+    if(!native_path(path,&shadow) || !tag_valid(t,len) || (len && !dump) ||
+       (shadow && (t->type!=BOARD_NFC_T_CLASSIC || !nfc_card_memory_emulatable(t,len))))return false;
     struct stat target;
     if(!stat(path,&target) && !S_ISREG(target.st_mode))return false;
     uint8_t *text=NULL;size_t size=0;

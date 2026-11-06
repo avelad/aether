@@ -1,5 +1,6 @@
 #include "os_ctrl.h"
 #include "../components/app_nfc/nfc_file.h"
+#include "../components/app_nfc/nfc_shadow.h"
 /* Adaptive NFC UI: exercise real label taps and independent file checks. */
 static const char *nfc_word(const char *english) {
 #include "app_nfc_i18n_T.inc"
@@ -47,6 +48,15 @@ static bool nfc_tap_visible(const char *text) {
     lv_obj_t *label=nfc_button_label(lv_screen_active(),nfc_word(text));
     lv_obj_t *button=label?lv_obj_get_parent(label):NULL;
     if(!nfc_fully_visible(button))return false;
+    lv_area_t area;lv_obj_get_coords(label,&area);
+    tap((area.x1+area.x2)/2,(area.y1+area.y2)/2,40);return true;
+}
+static bool nfc_sync_tap(lv_obj_t *root,const char *text)
+{
+    lv_obj_t *label=nfc_button_label(root,nfc_word(text));
+    if(!label)return false;
+    lv_obj_scroll_to_view_recursive(lv_obj_get_parent(label),LV_ANIM_OFF);settle(30);
+    if(!nfc_fully_visible(label))return false;
     lv_area_t area;lv_obj_get_coords(label,&area);
     tap((area.x1+area.x2)/2,(area.y1+area.y2)/2,40);return true;
 }
@@ -134,6 +144,70 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_SYNC_UI")) {
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        const char *file="/sdcard/nfc/Classic sync.nfc";
+        uint8_t baseline[1024]={0},changed[1024];
+        board_nfc_tag_t tag={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_CLASSIC,.uid_len=4,.uid={1,2,3,4},
+            .atqa=4,.sak=8,.blocks=64,.block_size=16,.valid_blocks={UINT64_MAX},.key_a_mask=65535,.key_b_mask=65535};
+        for(unsigned block=3;block<64;block+=4){
+            memset(baseline+block*16,255,16);memcpy(baseline+block*16+6,"\xff\x07\x80\x69",4);
+        }
+        mkdir("/sdcard/nfc",0777);
+        for(int wide=0;wide<2;wide++){
+            os_ui_set_rotation_mode(wide?90:0);
+            step("seed a complete Classic card",nfc_shadow_discard(file) && nfc_file_save(file,&tag,baseline,sizeof baseline));
+            os_app_open("nfc");settle(100);
+            step("open the saved card library",nfc_tap_visible("Saved"));settle(30);
+            step("select the complete Classic capture",click_text("Classic sync"));settle(40);
+            if(wide){step("open selected Classic",nfc_tap_visible("Open card"));settle(40);}
+            step("open Classic synchronization",nfc_sync_tap(lv_screen_active(),"Synchronize"));
+            step("original starts active",find_by_text(lv_layer_top(),nfc_word("Using original copy"))!=NULL);
+            nfc_capture("classic-sync-original",wide);
+            step("leave the synchronization menu",nfc_sync_tap(lv_layer_top(),"Done"));
+            setenv("AETHER_NFC_SYNC_EDIT","A5",1);
+            step("emulate the original saved Classic",nfc_sync_tap(lv_screen_active(),"Emulate"));settle(400);
+            if(wide)os_app_home();else os_view_pop();
+            settle(150);
+            unsetenv("AETHER_NFC_SYNC_EDIT");
+            step("leaving emulation saves a shadow",nfc_shadow_load(file,&tag,baseline,sizeof baseline,changed) && changed[16]==0xa5);
+            if(wide) {
+                os_app_open("nfc");settle(100);
+                step("reopen the saved card library",nfc_tap_visible("Saved"));settle(40);
+                step("reload the modified Classic",click_text("Classic sync"));settle(40);
+                step("open the reloaded Classic",nfc_tap_visible("Open card"));settle(40);
+            }
+            step("the modified copy is active",nfc_says("Using modified copy"));
+            step("open synchronization with a shadow",nfc_sync_tap(lv_screen_active(),"Synchronize"));
+            nfc_capture("classic-sync-modified",wide);
+            step("choose the original image",nfc_sync_tap(lv_layer_top(),"View original"));
+            step("switching preserves the shadow",nfc_says("Using original copy") && nfc_shadow_exists(file));
+            setenv("AETHER_NFC_SYNC_WRONG","1",1);
+            step("request write to original",nfc_sync_tap(lv_screen_active(),"Synchronize") &&
+                 nfc_sync_tap(lv_layer_top(),"Write to original"));
+            nfc_capture("classic-sync-write-confirm",wide);
+            step("confirm write to original",nfc_sync_tap(lv_layer_top(),"Confirm"));settle(1200);
+            step("a different card is rejected and the shadow survives",
+                 nfc_says("This card does not match the saved original.") && nfc_shadow_exists(file));
+            unsetenv("AETHER_NFC_SYNC_WRONG");
+            step("leave the result",nfc_tap_visible("Done"));settle(40);
+            step("request update from card",nfc_sync_tap(lv_screen_active(),"Synchronize") &&
+                 nfc_sync_tap(lv_layer_top(),"Update from card") && nfc_sync_tap(lv_layer_top(),"Confirm"));
+            settle(1200);
+            step("read-only update replaces the shadow",nfc_says("Updated from the original card.") &&
+                 nfc_shadow_load(file,&tag,baseline,sizeof baseline,changed) && changed[16]==0x42);
+            step("leave update result",nfc_tap_visible("Done"));settle(40);
+            step("discard the modified copy",nfc_sync_tap(lv_screen_active(),"Synchronize") &&
+                 nfc_sync_tap(lv_layer_top(),"Discard changes") && nfc_sync_tap(lv_layer_top(),"Confirm"));
+            size_t size=0;board_nfc_tag_t check;
+            step("discard leaves the original intact",!nfc_shadow_exists(file) && nfc_says("Using original copy") &&
+                 nfc_file_load(file,&check,changed,sizeof changed,&size) && size==sizeof baseline &&
+                 !memcmp(changed,baseline,sizeof baseline));
+            os_app_home();settle(40);
+        }
+        printf("nfc synchronization: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_PROFILES_UI")) {
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);

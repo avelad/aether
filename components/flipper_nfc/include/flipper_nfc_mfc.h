@@ -80,6 +80,7 @@ typedef enum {
     FLIPPER_MFC_W_DONE = 0, /* the writable data blocks were written */
     FLIPPER_MFC_W_PARTIAL, /* some requested data failed verification */
     FLIPPER_MFC_W_NOCARD, /* no card, or not a MIFARE Classic */
+    FLIPPER_MFC_W_MISMATCH, /* activated card does not match the original */
     FLIPPER_MFC_W_ERROR, /* HAL bring-up failed, aborted, or nothing wrote */
 } flipper_mfc_write_result_t;
 
@@ -88,6 +89,17 @@ typedef enum {
  * untouched -- this cannot brick a sector. The chip handoff is the caller's job
  * (board_nfc), same as the read. */
 flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* req);
+
+typedef struct {
+    flipper_mfc_identity_t identity;
+    unsigned blocks;
+    const uint8_t *original,*modified;
+    uint8_t *capture; /* Full output image for update, NULL for write. */
+    volatile int *pct;
+    volatile bool *stop;
+} flipper_mfc_sync_request_t;
+
+flipper_mfc_write_result_t flipper_mfc_sync(const flipper_mfc_sync_request_t *req);
 
 #ifdef __cplusplus
 }

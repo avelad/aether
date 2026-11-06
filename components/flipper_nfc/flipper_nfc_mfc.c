@@ -24,6 +24,7 @@
 #include <nfc/nfc_poller.h>
 #include <nfc/protocols/mf_classic/mf_classic.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller.h>
+#include <nfc/protocols/mf_classic/mf_classic_poller_i.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 
 #include "toolbox/hex.h" /* hex_char_to_uint8 */
@@ -566,5 +567,95 @@ flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* 
     nfc_free(nfc);
     flipper_nfc_hal_deinit();
 
+    return result;
+}
+
+/* Recheck identity inside the very activation used to authenticate and access
+ * each block. The standalone synchronous write API may activate a new card. */
+typedef struct {
+    Nfc *nfc;
+    const flipper_mfc_sync_request_t *req;
+    FuriThreadId caller;
+    unsigned block;
+    MfClassicKey key;
+    MfClassicKeyType key_type;
+    const uint8_t *desired;
+    uint8_t *observed;
+    flipper_mfc_sync_block_t result;
+} MfcSync;
+
+static NfcCommand mfc_sync_callback(NfcGenericEventEx event,void *context)
+{
+    MfcSync *s=context;
+    const Iso14443_3aPollerEvent *parent=event.parent_event_data;
+    MfClassicPoller *poller=event.poller;
+    if(parent->type==Iso14443_3aPollerEventTypeReady && (!s->req->stop || !*s->req->stop)) {
+        const Iso14443_3aData *tag=iso14443_3a_poller_get_data(poller->iso14443_3a_poller);
+        const flipper_mfc_identity_t *expected=&s->req->identity;
+        if(tag->uid_len!=expected->uid_len || memcmp(tag->uid,expected->uid,tag->uid_len) ||
+           memcmp(tag->atqa,expected->atqa,2) || tag->sak!=expected->sak) {
+            s->result=FLIPPER_MFC_SYNC_WRONG;
+        } else if(mf_classic_poller_auth(poller,s->block,&s->key,s->key_type,NULL,false)==MfClassicErrorNone) {
+            MfClassicBlock read;
+            MfClassicError error=mf_classic_poller_read_block(poller,s->block,&read);
+            if(error==MfClassicErrorNone && s->desired && memcmp(read.data,s->desired,16)) {
+                MfClassicBlock write;
+                memcpy(write.data,s->desired,16);
+                if(s->req->stop && *s->req->stop)error=MfClassicErrorProtocol;
+                else error=mf_classic_poller_write_block(poller,s->block,&write);
+                if(error==MfClassicErrorNone)error=mf_classic_poller_read_block(poller,s->block,&read);
+            }
+            if(error==MfClassicErrorNone && (!s->desired || !memcmp(read.data,s->desired,16))) {
+                memcpy(s->observed,read.data,16);
+                s->result=FLIPPER_MFC_SYNC_OK;
+            }
+            mf_classic_poller_halt(poller);
+        }
+    }
+    furi_thread_flags_set(s->caller,MFC_DICT_COMPLETE);
+    return NfcCommandStop;
+}
+
+static flipper_mfc_sync_block_t mfc_sync_block(void *context,unsigned block,const uint8_t key[6],
+                                              bool key_b,const uint8_t *desired,uint8_t observed[16])
+{
+    MfcSync *s=context;
+    s->block=block;s->key_type=key_b?MfClassicKeyTypeB:MfClassicKeyTypeA;
+    s->desired=desired;s->observed=observed;s->result=FLIPPER_MFC_SYNC_FAILED;
+    memcpy(s->key.data,key,6);
+    NfcPoller *poller=nfc_poller_alloc(s->nfc,NfcProtocolMfClassic);
+    furi_thread_flags_clear(MFC_DICT_COMPLETE);
+    nfc_poller_start_ex(poller,mfc_sync_callback,s);
+    furi_thread_flags_wait(MFC_DICT_COMPLETE,FuriFlagWaitAny,250);
+    nfc_poller_stop(poller);
+    nfc_poller_free(poller);
+    return s->result;
+}
+
+flipper_mfc_write_result_t flipper_mfc_sync(const flipper_mfc_sync_request_t *req)
+{
+    if(!req || (req->identity.uid_len!=4 && req->identity.uid_len!=7))return FLIPPER_MFC_W_ERROR;
+    if(furi_hal_nfc_init()!=FuriHalNfcErrorNone) {
+        flipper_nfc_hal_deinit();
+        return FLIPPER_MFC_W_ERROR;
+    }
+    Nfc *nfc=nfc_alloc();
+    MfClassicError error=MfClassicErrorNotPresent;
+    MfClassicType type=MfClassicType1k;
+    for(unsigned i=0;i<MFC_DETECT_TRIES && (!req->stop || !*req->stop);i++){
+        error=mf_classic_poller_sync_detect_type(nfc,&type);
+        if(error==MfClassicErrorNone)break;
+        vTaskDelay(pdMS_TO_TICKS(MFC_DETECT_DELAY_MS));
+    }
+    flipper_mfc_write_result_t result=FLIPPER_MFC_W_NOCARD;
+    if(error==MfClassicErrorNone) {
+        if(mf_classic_get_total_block_num(type)!=req->blocks)result=FLIPPER_MFC_W_MISMATCH;
+        else {
+            MfcSync sync={.nfc=nfc,.req=req,.caller=furi_thread_get_current_id()};
+            result=flipper_mfc_sync_data(req,mfc_sync_block,&sync);
+        }
+    }
+    nfc_free(nfc);
+    flipper_nfc_hal_deinit();
     return result;
 }

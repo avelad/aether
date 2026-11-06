@@ -65,6 +65,8 @@ typedef struct {
     /* Live state, polled by the caller; each may be NULL. */
     volatile uint8_t* active; /* 1 while a reader is engaging, 0 when idle */
     volatile bool* stop; /* polled to end the emulation */
+    uint8_t *classic_snapshot; /* Optional in-place snapshot, after the listener stops. */
+    bool *classic_changed;
     uint8_t* captured_pwd; /* Optional four-byte output from the Type 2 capture session. */
 } flipper_emu_request_t;
 

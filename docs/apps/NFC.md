@@ -277,6 +277,19 @@ read back and compared. Complete means all 14/47/215 data blocks verified for Mi
 is partial, with progress based on verified blocks. Trailers and block 0 are
 never written. Unread blocks are never restored as zeroes.
 
+**Synchronization.** The **Sync** menu on a complete saved Mini, 1K or 4K
+shows which copy is active and switches between the original and modified
+memory. Opening a saved card selects its modified copy when present.
+**Update from card** reads all data blocks into a modified copy and publishes
+only a complete result. **Write to original card** writes and verifies only
+data blocks that differ between the saved copies. It skips blocks that already
+match the requested data, so the write can be retried after an interruption.
+The poller checks UID, ATQA, SAK, geometry and the manufacturer block against
+the saved original, and checks the radio identity again on each activation
+used for a block transfer. The original capture and any modified copy remain
+available after writing. **Discard changes** removes the modified copy from
+the microSD and selects the original.
+
 ## Classic key recovery
 
 Recover keys starts from the selected card's known blocks and keys, checks its UID
@@ -436,8 +449,9 @@ does — holding the emulated data itself:
   listener handles authentication, nested authentication, encrypted reads,
   writes and value operations. The complete physical dump and both known keys
   per sector are required; incomplete dumps use UID mode.
-  The memory is private to the emulation session; reader writes affect that RAM
-  session and are not published to the saved file. V1/V2 have the SPI MOSI route
+  When a saved card stops emulating, including on leaving the app, changed
+  data blocks are saved to its modified copy. Block 0 and sector trailers
+  retain the original bytes in the saved copies. V1/V2 have the SPI MOSI route
   for custom-parity TX; AIR remains UID-only until a transparent TX route is
   verified and configured.
 - **Ultralight/NTAG memory mode** — `Nfc → iso14443_3a → mf_ultralight`.
@@ -706,12 +720,18 @@ between the two renames. Loading, including the Saved list, recovers a backup
 when publication is interrupted. A successful save opens the card library;
 failures keep the name form open with an error.
 
+A modified Classic copy is a native Flipper `.shd` sidecar next to its
+original `.nfc`. The Saved list shows one entry. Aether validates the identity,
+geometry, completeness, manufacturer block and sector trailers before using
+the sidecar. Both copies use the same recoverable file publication.
+
 `python3 test/host/run_nfc_data.py` exercises independent native `.nfc`
 fixtures, malformed/truncated data, unknown Classic blocks, partial NFC-V,
-geometry checks and the Classic restore policy under ASan/UBSan. The simulator
-NFC suite checks partial restore, failed save and plain Emulate labels in both
-orientations. These checks do not establish RF behavior or write timing on a
-physical tag.
+geometry checks and the Classic restore and synchronization policies under
+ASan/UBSan. The simulator NFC suite checks both orientations, including the
+Classic copy selection, emulation save on exit, wrong-card rejection, update
+and discard flows. Physical synchronization and write timing remain hardware
+checks.
 
 One app timer polls discovery every 50 ms and operation progress at most every
 150 ms. Leaving NFC cancels its hardware operation and deletes the timer before

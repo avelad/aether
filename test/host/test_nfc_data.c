@@ -1,4 +1,5 @@
 #include "nfc_file.h"
+#include "nfc_shadow.h"
 #include "flipper_mfc_restore.h"
 #include "flipper_nfc_file.h"
 #include <assert.h>
@@ -99,8 +100,88 @@ static void test_geometry(void)
     assert(!nfc_v_geometry(info,13,&blocks,&size));
     info[1]=0; assert(!nfc_v_geometry(info,sizeof info,&blocks,&size));
 }
+typedef struct {
+    uint8_t data[1024];
+    unsigned reads,writes,fail,wrong;
+    volatile bool *cancel_after_write;
+} sync_card_t;
+
+static flipper_mfc_sync_block_t access_block(void *context,unsigned block,const uint8_t key[6],
+    bool key_b,const uint8_t *desired,uint8_t observed[16])
+{
+    sync_card_t *card=context;
+    assert(block<64 && block%4!=3);
+    assert(key[0]==(key_b?0xbb:0xaa));
+    if(block==card->wrong)return FLIPPER_MFC_SYNC_WRONG;
+    if(block==card->fail)return FLIPPER_MFC_SYNC_FAILED;
+    card->reads++;
+    if(desired && memcmp(card->data+block*16,desired,16)){
+        assert(block==1 || block==62);
+        memcpy(card->data+block*16,desired,16);
+        card->writes++;
+        if(card->cancel_after_write)*card->cancel_after_write=true;
+    }
+    memcpy(observed,card->data+block*16,16);
+    return FLIPPER_MFC_SYNC_OK;
+}
+
+static void test_sync(const char *path)
+{
+    uint8_t original[1024]={0},modified[1024],capture[1024];
+    board_nfc_tag_t tag={.kind=BOARD_NFC_A,.type=BOARD_NFC_T_CLASSIC,.uid_len=4,.uid={1,2,3,4},
+                         .sak=8,.atqa=4,.blocks=64,.block_size=16,.key_a_mask=65535,.key_b_mask=65535,
+                         .valid_blocks={UINT64_MAX}};
+    memcpy(original,tag.uid,4);
+    for(unsigned i=3;i<64;i+=4) {
+        memset(original+i*16,0xaa,6);memset(original+i*16+10,0xbb,6);
+        memcpy(original+i*16+6,"\xff\x07\x80\x69",4);
+    }
+    memcpy(modified,original,sizeof modified);
+    modified[16]=0x65;modified[62*16]=0x77;
+    int pct=0;volatile bool stop=false;
+    flipper_mfc_sync_request_t request={.blocks=64,.original=original,.modified=modified,.pct=&pct,.stop=&stop};
+    sync_card_t card={.fail=UINT32_MAX,.wrong=UINT32_MAX};
+    memcpy(card.data,original,sizeof original);
+    card.data[32]=9; /* An unrelated physical edit must survive write-back. */
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_DONE &&
+           card.writes==2 && card.reads==3 && card.data[32]==9 && pct==100);
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_DONE && card.writes==2);
+    card.data[0]^=1;
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_MISMATCH && card.writes==2);
+    card.data[0]^=1;card.wrong=1;
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_MISMATCH && card.writes==2);
+    card.wrong=62;
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_PARTIAL && pct==50);
+    card.wrong=UINT32_MAX;
+    modified[48]^=1;
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_ERROR && card.writes==2);
+    modified[48]^=1;
+    card.data[16]=0;card.cancel_after_write=&stop;
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_PARTIAL && card.writes==3);
+    stop=false;request.modified=NULL;request.capture=capture;card.reads=0;
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_DONE &&
+           card.reads==48 && capture[16]==0x65 && capture[32]==9 && capture[48]==0xaa);
+    card.fail=4;
+    assert(flipper_mfc_sync_data(&request,access_block,&card)==FLIPPER_MFC_W_ERROR);
+
+    assert(nfc_file_save(path,&tag,original,sizeof original));
+    assert(nfc_shadow_save(path,&tag,modified,sizeof modified) && nfc_shadow_exists(path));
+    memset(capture,0,sizeof capture);
+    assert(nfc_shadow_load(path,&tag,original,sizeof original,capture) && !memcmp(capture,modified,sizeof capture));
+    tag.uid[0]^=1;
+    assert(!nfc_shadow_load(path,&tag,original,sizeof original,capture));
+    tag.uid[0]^=1;modified[48]^=1;
+    assert(!nfc_shadow_save(path,&tag,modified,sizeof modified));
+    assert(nfc_shadow_discard(path) && !nfc_shadow_exists(path));
+    size_t size;
+    assert(nfc_file_load(path,&tag,capture,sizeof capture,&size) && size==sizeof original &&
+           !memcmp(capture,original,sizeof original));
+    assert(nfc_shadow_save(path,&tag,original,sizeof original) && !nfc_shadow_exists(path));
+}
+
 int main(int argc, char **argv)
 {
+    if(argc==2){test_sync(argv[1]);return 0;}
     assert(argc == 4);
     test_restore(); test_capacities(); test_geometry();
     board_nfc_tag_t tag = {0}; uint8_t data[NFC_DUMP_MAX]; size_t len=0;

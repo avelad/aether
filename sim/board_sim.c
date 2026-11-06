@@ -1148,7 +1148,19 @@ bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,si
     s_type4_running=s_nfc_operation=false;return ok;
 }
 
+static board_nfc_classic_snapshot_cb s_classic_snapshot;
+static void *s_classic_snapshot_context;
+static uint8_t s_classic_sync_data[4096];
+static size_t s_classic_sync_length;
+static bool s_classic_sync_running,s_classic_sync_update;
 void board_nfc_stop(void) {
+    if(s_classic_snapshot) {
+        const char *edit=getenv("AETHER_NFC_SYNC_EDIT");
+        if(edit && *edit)s_classic_sync_data[16]=(uint8_t)strtoul(edit,NULL,16);
+        s_classic_snapshot(edit?s_classic_sync_data:NULL,s_classic_sync_length,s_classic_snapshot_context);
+        s_classic_snapshot=NULL;
+    }
+    s_classic_sync_running=false;
     if(s_magic_active){s_magic_progress.state=s_magic_progress.state==BOARD_NFC_MAGIC_WRITING?BOARD_NFC_MAGIC_PARTIAL:BOARD_NFC_MAGIC_IDLE;s_magic_active=false;}
     if (s_mfc_run && getenv("AETHER_NFC_STOP_DELAY")) s_nfc_stopping_until = lv_tick_get() + 1500;
     s_nfc_field = false; s_mfc_run = false; s_nfc_operation = false;s_type4_running=false;s_ul_running=false;s_v_running=false;
@@ -1173,9 +1185,29 @@ bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size
 bool board_nfc_ultralight_write_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t size,const uint8_t *key,size_t key_size) {
     (void)key;(void)key_size;return board_nfc_write_start(tag,dump,size);
 }
+bool board_nfc_classic_sync_start(const board_nfc_tag_t *tag,const uint8_t *baseline,
+                                  const uint8_t *modified,size_t length)
+{
+    if(length>sizeof s_classic_sync_data || !board_nfc_write_start(tag,baseline,length))return false;
+    s_classic_sync_length=length;s_classic_sync_running=true;s_classic_sync_update=modified==NULL;
+    memcpy(s_classic_sync_data,modified?modified:baseline,length);
+    if(s_classic_sync_update)s_classic_sync_data[16]=0x42;
+    return true;
+}
+bool board_nfc_classic_sync_result(uint8_t *data,size_t length)
+{
+    if(!s_classic_sync_update || length!=s_classic_sync_length)return false;
+    memcpy(data,s_classic_sync_data,length);
+    s_classic_sync_update=false;
+    return true;
+}
 board_nfc_wr_state_t board_nfc_write_status(int *pct)
 {
     s_wr_ticks++;
+    if(s_classic_sync_running && s_wr_ticks>4) {
+        if(pct)*pct=100;
+        return getenv("AETHER_NFC_SYNC_WRONG")?BOARD_NFC_WR_MISMATCH:BOARD_NFC_WR_DONE;
+    }
     if (getenv("AETHER_NFC_WRITE_PARTIAL") && s_wr_ticks > 2) {
         if (pct) *pct = 42;
         s_nfc_operation = false;
@@ -1195,6 +1227,14 @@ bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, si
     (void)tag; (void)data; (void)len;
     s_nfc_operation = kbd_here() || INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR;
     return s_nfc_operation;
+}
+bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
+                                     board_nfc_classic_snapshot_cb completion,void *context)
+{
+    if(length>sizeof s_classic_sync_data || !board_nfc_emulate_start(tag,data,length))return false;
+    s_classic_snapshot=completion;s_classic_snapshot_context=context;s_classic_sync_length=length;
+    memcpy(s_classic_sync_data,data,length);
+    return true;
 }
 board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_WAIT; }
 
