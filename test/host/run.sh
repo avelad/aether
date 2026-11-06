@@ -23,6 +23,7 @@ python3 test/host/run_nfc_data.py
 python3 test/host/run_nfc_v.py
 python3 test/host/run_nfc_felica.py
 python3 test/host/run_nfc_transit.py
+python3 test/host/run_nfc_card_profiles.py
 python3 test/host/run_nfc_dictionary.py
 python3 test/host/run_nfc_magic.py
 python3 test/host/run_nfc_magic_session.py

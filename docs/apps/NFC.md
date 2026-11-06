@@ -206,6 +206,25 @@ bytes and reflects the data stored on the card at capture time.
 The layouts follow Flipper's
 [supported-card parsers](https://github.com/flipperdevices/flipperzero-firmware/tree/dev/applications/main/nfc/plugins/supported_cards).
 
+## Other card profiles
+
+The memory view also interprets the supported-card layouts from
+[Flipper Zero](https://github.com/flipperdevices/flipperzero-firmware/tree/dev/applications/main/nfc/plugins/supported_cards).
+Aime and Banapass show captured access codes, checksums and applicable value
+blocks. Amusement IC on FeliCa Lite-S shows the issuer and access code, and
+Skylanders shows the figure ID and the name from Flipper's catalog. Disney
+Infinity is recognized by its UID-derived key. Gallagher and HID decode the
+captured credential fields. H World shows room and dates when present, while
+Saflok, Onity, VingCard and HI! expose their verified identity. All-In-One shows
+the serial and the remaining rides for layouts A and D. Microel, MiZIP and
+WashCity show captured balances. MyKey shows its serial, production date,
+operation count and available credit history.
+
+Classic profiles check the captured block and key validity maps before using
+a field. Public UID-derived Classic keys for the supported formats are tried
+only during an explicit Classic data read. These profiles expose captured data
+through the existing memory view and do not change the native file format.
+
 ## Key dictionaries
 
 **Dictionaries** sits beside **Read** and **Saved**. It separates Classic
@@ -232,7 +251,8 @@ from the dictionary, and extracts the found keys and read blocks from
 `nfc_poller_get_data`. A 1K reads **16/16 sectors in ~5.5 s** against the full
 dictionary (V1). Read data uses Standard mode; Recover keys uses Enhanced mode.
 
-**Dictionary order.** The reader tries personal keys, the built-in Zaragoza
+**Dictionary order.** The reader tries personal keys, bounded sector-specific
+candidates for the supported arcade and vending profiles, the built-in Zaragoza
 and Renfe profile keys for the detected Classic geometry, then Flipper's
 `mf_classic_dict.nfc` (~2000 keys). The upstream asset is embedded in flash and
 streamed to the poller line by line. Extraction iterates the
@@ -331,13 +351,15 @@ The native ISO14443-4A/B document retains ATS or ATQB data and optional `NDEF fi
 `NDEF length` and `NDEF data` fields. Flipper can load the base document; these
 additional fields preserve the NDEF payload for Aether.
 
-The memory view displays NDEF Text (UTF-8 or UTF-16) and URI records, including
-the title and link inside a Smart Poster. Links are displayed as text.
-Decoding uses the captured bytes from NFC Forum Type-2, Type-4A/B and Type-5
-tags, and MIFARE Classic sectors listed in a verified MIFARE Application
-Directory. The hexadecimal view remains available. The preview shows up to 16
-decoded records and abbreviates values that exceed its display limit. Chunked
-NDEF records and other record types are available in the raw view.
+The memory view displays NDEF Text (UTF-8 or UTF-16), URI and Smart Poster
+records. It also displays UTF-8 vCard contact fields, Wi-Fi WSC credentials
+(SSID, authentication mode and key when present) and Bluetooth Classic/LE OOB
+addresses and local names. The view is read-only. Decoding uses the captured
+bytes from NFC Forum Type-2, Type-4A/B and Type-5 tags, and MIFARE Classic sectors
+listed in a verified MIFARE Application Directory. The hexadecimal view remains
+available. The preview shows up to 16 decoded records and abbreviates values
+that exceed its display limit. Chunked NDEF records and unsupported media
+types are available in the raw view.
 
 ISO file mode selects a supplied five-to-sixteen-byte AID and two-byte file ID.
 Bounded BER-TLV parsing recognizes FCI/FCP/FMD file size and structure. The

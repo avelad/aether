@@ -1,6 +1,8 @@
 #include "nfc_ndef.h"
 #include "nfc_memory.h"
+#include <stdio.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <string.h>
 
 static const char *const uri_prefix[]={
@@ -194,10 +196,11 @@ static size_t write_utf8(char *p,uint32_t value)
     return count;
 }
 
-static void present(const uint8_t *p,size_t size,bool uri,const char *prefix,bool utf16,
+static void present(const uint8_t *p,size_t size,nfc_ndef_kind_t kind,const char *prefix,bool utf16,
                     nfc_ndef_record_cb visit,void *context)
 {
     char value[512];
+    bool uri=kind==NFC_NDEF_URI;
     size_t used=strlen(prefix);
     memcpy(value,prefix,used);
     bool little=false;
@@ -217,7 +220,159 @@ static void present(const uint8_t *p,size_t size,bool uri,const char *prefix,boo
     }
     if(size){memcpy(value+used,"...",3);used+=3;}
     value[used]=0;
-    if(used)visit(uri,value,context);
+    if(used)visit(kind,value,context);
+}
+
+static bool media_type(const uint8_t *type,unsigned length,const char *name)
+{
+    return length==strlen(name) && !strncasecmp((const char *)type,name,length);
+}
+
+/* Read an unfolded UTF-8 vCard, omitting structural markers and embedded media. */
+static void vcard(const uint8_t *data,size_t size,nfc_ndef_record_cb visit,void *context)
+{
+    static const char *const properties[]={"FN","N","ORG","TEL","EMAIL","ADR","URL"};
+    char out[512];
+    size_t used=0;
+    bool began=false,ended=false,have_name=false;
+    while(size && !ended) {
+        const uint8_t *line=data,*colon=NULL;
+        size_t name_length=0;
+        while(size && *data!='\r' && *data!='\n') {
+            if(!colon && *data==':')colon=data;
+            data++;size--;
+        }
+        size_t length=data-line;
+        if(size && *data=='\r'){data++;size--;}
+        if(size && *data=='\n'){data++;size--;}
+        if(!began) {
+            if(length!=11 || strncasecmp((const char *)line,"BEGIN:VCARD",11))return;
+            began=true;
+            continue;
+        }
+        if(length==9 && !strncasecmp((const char *)line,"END:VCARD",9)){ended=true;break;}
+        const uint8_t *name=line;
+        if(colon) {
+            for(const uint8_t *p=line;p<colon && *p!=';';p++)if(*p=='.')name=p+1;
+            while(name+name_length<colon && name[name_length]!=';')name_length++;
+        }
+        unsigned property=0;
+        while(property<sizeof properties/sizeof properties[0] &&
+              !media_type(name,name_length,properties[property]))property++;
+        bool show=colon && property<sizeof properties/sizeof properties[0] && (property!=1 || !have_name);
+        size_t start=used;
+        const uint8_t *part=colon?colon+1:line;
+        const uint8_t *end=line+length;
+        for(;;) {
+            while(show && part<end && used<sizeof out-1) {
+                uint8_t c=*part++;
+                if(c=='\\' && part<end){c=*part++;if(c=='n' || c=='N')c=' ';}
+                else if(c==';' && (property==1 || property==2 || property==5))c=' ';
+                out[used++]=c;
+            }
+            if(!size || (*data!=' ' && *data!='\t'))break;
+            data++;size--;part=data;
+            while(size && *data!='\r' && *data!='\n'){data++;size--;}
+            end=data;
+            if(size && *data=='\r'){data++;size--;}
+            if(size && *data=='\n'){data++;size--;}
+        }
+        if(used>start) {
+            if(property<2)have_name=true;
+            if(used<sizeof out)out[used++]='\n';
+        }
+    }
+    if(ended && used)present((const uint8_t *)out,used-1,NFC_NDEF_CONTACT,"",false,visit,context);
+}
+
+typedef struct {const uint8_t *data;size_t size;} media_span_t;
+
+static bool wsc_attribute(media_span_t *span,unsigned *type,media_span_t *value)
+{
+    const uint8_t *p=span->data;
+    if(span->size<4)return false;
+    *type=(unsigned)p[0]<<8|p[1];
+    unsigned size=(unsigned)p[2]<<8|p[3];
+    if(size>span->size-4)return false;
+    *value=(media_span_t){p+4,size};
+    span->data+=4+size;span->size-=4+size;
+    return true;
+}
+
+static bool wifi_credential(media_span_t credential,nfc_ndef_record_cb visit,void *context)
+{
+    media_span_t ssid={0},key={0},value;
+    unsigned type,auth=0;
+    while(credential.size) {
+        if(!wsc_attribute(&credential,&type,&value))return false;
+        if(type==0x1045 && value.size && value.size<=32)ssid=value;
+        else if(type==0x1027 && value.size<=64)key=value;
+        else if(type==0x1003 && value.size==2)auth=(unsigned)value.data[0]<<8|value.data[1];
+    }
+    if(!visit || !ssid.size)return true;
+    const char *security=NULL;
+    switch(auth) {
+    case 1:security="OPEN";break;
+    case 2:security="WPA-Personal";break;
+    case 4:security="Shared key";break;
+    case 8:security="WPA-Enterprise";break;
+    case 0x10:security="WPA2-Enterprise";break;
+    case 0x20:security="WPA2-Personal";break;
+    case 0x22:security="WPA/WPA2-Personal";break;
+    default:break;
+    }
+    uint8_t out[160];
+    size_t used=0;
+    memcpy(out+used,"SSID: ",6);used+=6;
+    memcpy(out+used,ssid.data,ssid.size);used+=ssid.size;
+    if(security){out[used++]='\n';size_t n=strlen(security);memcpy(out+used,security,n);used+=n;}
+    if(key.size) {
+        memcpy(out+used,"\nKey: ",6);used+=6;
+        memcpy(out+used,key.data,key.size);used+=key.size;
+    }
+    present(out,used,NFC_NDEF_WIFI,"",false,visit,context);
+    return true;
+}
+
+static void wifi(media_span_t span,nfc_ndef_record_cb visit,void *context)
+{
+    /* Validate the entire WSC container before presenting credentials. */
+    for(unsigned pass=0;pass<2;pass++) {
+        media_span_t rest=span,value;
+        unsigned type;
+        while(rest.size) {
+            if(!wsc_attribute(&rest,&type,&value))return;
+            if(type==0x100e && !wifi_credential(value,pass?visit:NULL,context))return;
+        }
+    }
+}
+
+static void bluetooth(const uint8_t *data,size_t size,bool le,nfc_ndef_record_cb visit,void *context)
+{
+    const uint8_t *address=NULL;
+    media_span_t name={0};
+    if(!le) {
+        if(size<8 || ((unsigned)data[1]<<8|data[0])!=size)return;
+        address=data+2;
+        data+=8;size-=8;
+    }
+    while(size) {
+        unsigned length=*data++;size--;
+        if(!length)break;
+        if(length>size)return;
+        if(*data==0x09 || (*data==0x08 && !name.data))
+            name=(media_span_t){data+1,length-1};
+        if(le && *data==0x1b && length==8 && data[7]<=1)address=data+1;
+        data+=length;size-=length;
+    }
+    if(!address)return;
+    char mac[18];
+    snprintf(mac,sizeof mac,"%02X:%02X:%02X:%02X:%02X:%02X",address[5],address[4],
+             address[3],address[2],address[1],address[0]);
+    if(!name.size){visit(NFC_NDEF_BLUETOOTH,mac,context);return;}
+    char prefix[20];
+    snprintf(prefix,sizeof prefix,"%s\n",mac);
+    present(name.data,name.size,NFC_NDEF_BLUETOOTH,prefix,false,visit,context);
 }
 
 static bool walk(const uint8_t *p,size_t size,nfc_ndef_record_cb visit,void *context,unsigned depth)
@@ -240,12 +395,21 @@ static bool walk(const uint8_t *p,size_t size,nfc_ndef_record_cb visit,void *con
             if(tnf==1 && type_size==1 && type[0]=='T' && payload_size) {
                 unsigned skip=1+(payload[0]&0x3f);
                 if(!(payload[0]&0x40) && skip<=payload_size)
-                    present(payload+skip,payload_size-skip,false,"",payload[0]&0x80,visit,context);
+                    present(payload+skip,payload_size-skip,NFC_NDEF_TEXT,"",payload[0]&0x80,visit,context);
             } else if(tnf==1 && type_size==1 && type[0]=='U' && payload_size &&
                       payload[0]<sizeof uri_prefix/sizeof uri_prefix[0]) {
-                present(payload+1,payload_size-1,true,uri_prefix[payload[0]],false,visit,context);
+                present(payload+1,payload_size-1,NFC_NDEF_URI,uri_prefix[payload[0]],false,visit,context);
             } else if(tnf==3 && type_size) {
-                present(type,type_size,true,"",false,visit,context);
+                present(type,type_size,NFC_NDEF_URI,"",false,visit,context);
+            } else if(tnf==2 && payload_size) {
+                if(media_type(type,type_size,"text/vcard") || media_type(type,type_size,"text/x-vcard"))
+                    vcard(payload,payload_size,visit,context);
+                else if(media_type(type,type_size,"application/vnd.wfa.wsc"))
+                    wifi((media_span_t){payload,payload_size},visit,context);
+                else if(media_type(type,type_size,"application/vnd.bluetooth.ep.oob"))
+                    bluetooth(payload,payload_size,false,visit,context);
+                else if(media_type(type,type_size,"application/vnd.bluetooth.le.oob"))
+                    bluetooth(payload,payload_size,true,visit,context);
             } else if(!depth && tnf==1 && type_size==2 && !memcmp(type,"Sp",2) &&
                       walk(payload,payload_size,NULL,NULL,1)) {
                 walk(payload,payload_size,visit,context,1);

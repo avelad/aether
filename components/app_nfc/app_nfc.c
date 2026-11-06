@@ -11,6 +11,7 @@
 #include "nfc_name.h"
 #include "nfc_transit.h"
 #include "nfc_ndef.h"
+#include "nfc_card_profile.h"
 #include "nfc_ui.h"
 #include "aether_icons.h"
 #include "board.h"
@@ -42,6 +43,7 @@ static operation_t s_operation;
 static bool s_wide, s_relayout, s_field, s_wake, s_have_tag, s_saved, s_renaming, s_stopped;
 static board_nfc_tag_t s_tag;
 static nfc_transit_t s_transit;
+static nfc_card_profile_t s_card_profile;
 EXT_RAM_BSS_ATTR static uint8_t s_dump[NFC_DUMP_MAX];
 EXT_RAM_BSS_ATTR static uint8_t s_keys[NFC_DICTIONARY_CLASSIC_LIMIT*NFC_DICTIONARY_CLASSIC];
 static size_t s_dump_len, s_mem_offset;
@@ -141,6 +143,7 @@ static void identify_file(void) {
     char path[128];card_path(path,sizeof path);
     s_alias[0]=0; nfc_name_load(path,s_alias,sizeof s_alias);
     nfc_transit_parse(&s_tag,s_dump,s_dump_len,&s_transit);
+    nfc_card_profile(&s_tag,s_dump,s_dump_len,&s_card_profile);
 }
 static const char *tag_name(const board_nfc_tag_t *tag) {
     uint8_t type;
@@ -151,6 +154,7 @@ static const char *tag_name(const board_nfc_tag_t *tag) {
 }
 static const char *card_title(void) {
     const char *profile=nfc_transit_name(s_transit.profile);
+    if(!profile)profile=s_card_profile.name;
     return s_alias[0]?s_alias:profile?profile:tag_name(&s_tag);
 }
 /* Claims cover queued and running operations, including native Ultralight and
@@ -202,7 +206,7 @@ static void info(lv_obj_t *p) {
     small(c,T(s_saved?T_SAVED_CARD:T_FOUND));
     heading(c,card_title());
     char line[128],uid[40];uid_text(&s_tag,uid,sizeof uid,true);
-    if(s_alias[0] || s_transit.profile)snprintf(line,sizeof line,"%s · %s",tag_name(&s_tag),kind_name(s_tag.kind));
+    if(s_alias[0] || s_transit.profile || s_card_profile.name)snprintf(line,sizeof line,"%s · %s",tag_name(&s_tag),kind_name(s_tag.kind));
     else snprintf(line,sizeof line,"%s",kind_name(s_tag.kind));
     small(c,line);
     magic_label(c);
@@ -635,6 +639,7 @@ static bool load(const char *name) {
     snprintf(s_filename,sizeof s_filename,"%s",name);
     s_alias[0]=0;if(!nfc_name_load(path,s_alias,sizeof s_alias))imported_name(name,&s_tag,s_alias,sizeof s_alias);
     nfc_transit_parse(&s_tag,s_dump,s_dump_len,&s_transit);
+    nfc_card_profile(&s_tag,s_dump,s_dump_len,&s_card_profile);
     s_saved=s_have_tag=true;return true;
 }
 static void select_card(lv_event_t *e) {
@@ -794,7 +799,7 @@ typedef struct {
     unsigned count;
 } ndef_view_t;
 
-static void render_ndef_record(bool uri,const char *value,void *context){
+static void render_ndef_record(nfc_ndef_kind_t kind,const char *value,void *context){
     ndef_view_t *view=context;
     if(view->count==16) {
         small(view->parent,T(T_NDEF_MORE));
@@ -802,7 +807,8 @@ static void render_ndef_record(bool uri,const char *value,void *context){
         if(!view->count)heading(view->parent,T(T_NDEF));
         lv_obj_t *record=nf_box(view->parent,false,false);
         lv_obj_set_style_pad_row(record,2,0);
-        small(record,T(uri?T_NDEF_URI:T_NDEF_TEXT));
+        static const int labels[]={T_NDEF_TEXT,T_NDEF_URI,T_NDEF_CONTACT,T_NDEF_WIFI,T_NDEF_BLUETOOTH};
+        small(record,T(labels[kind]));
         text(record,value);
     }
     view->count++;
@@ -820,6 +826,26 @@ static bool render_ndef(lv_obj_t *parent){
     }
     return view.count>0;
 }
+static void render_card_profile(lv_obj_t *parent){
+    static const int labels[]={
+        [NFC_CARD_ACCESS_CODE]=T_PROFILE_ACCESS,[NFC_CARD_CHECKSUM]=T_PROFILE_CHECKSUM,
+        [NFC_CARD_NUMBER]=T_TRANSIT_NUMBER,[NFC_CARD_VALUE]=T_PROFILE_VALUE,[NFC_CARD_FIGURE]=T_PROFILE_FIGURE,
+        [NFC_CARD_FACILITY]=T_PROFILE_FACILITY,[NFC_CARD_ISSUE]=T_PROFILE_ISSUE,[NFC_CARD_BITS]=T_PROFILE_BITS,
+        [NFC_CARD_BALANCE]=T_TRANSIT_BALANCE,[NFC_CARD_PREVIOUS_BALANCE]=T_PROFILE_PREVIOUS_BALANCE,
+        [NFC_CARD_ROOM]=T_PROFILE_ROOM,[NFC_CARD_START]=T_TRANSIT_FROM,[NFC_CARD_END]=T_TRANSIT_TO,
+        [NFC_CARD_RIDES]=T_TRANSIT_LEFT,[NFC_CARD_PRODUCTION]=T_PROFILE_PRODUCTION,
+        [NFC_CARD_OPERATIONS]=T_PROFILE_OPERATIONS,[NFC_CARD_HISTORY]=T_TRANSIT_TRANSACTION,
+        [NFC_CARD_TYPE]=T_PROFILE_TYPE,
+    };
+    if(!s_card_profile.count)return;
+    heading(parent,s_card_profile.name);
+    for(unsigned i=0;i<s_card_profile.count;i++) {
+        lv_obj_t *record=nf_box(parent,false,false);
+        lv_obj_set_style_pad_row(record,2,0);
+        small(record,T(labels[s_card_profile.rows[i].field]));
+        text(record,s_card_profile.rows[i].value);
+    }
+}
 static void render_memory_wide(void){
     bool structured=flipper_nfc_file_structured(&s_tag);
     heading(s_left,T(structured?T_CONTENT:T_MEMORY));
@@ -835,6 +861,7 @@ static void render_memory_wide(void){
     lv_obj_add_event_cb(s_memory_list,memory_scrolled,LV_EVENT_SCROLL,NULL);
     lv_obj_set_scrollable(s_right,false);
     lv_obj_t *summary=nf_scroll(s_right);
+    render_card_profile(summary);
     render_ndef(summary);
     info(summary);
     lv_obj_set_style_pad_row(lv_obj_get_child(summary,0),8,0);
@@ -845,6 +872,7 @@ static void render_memory(void) {
     bool structured=flipper_nfc_file_structured(&s_tag);
     heading(s_left,T(structured?T_CONTENT:T_MEMORY));
     lv_obj_t *scroll=nf_scroll(s_left);char hex[640];size_t o=0;
+    if(!s_mem_offset)render_card_profile(scroll);
     bool decoded=!s_mem_offset && render_ndef(scroll);
     if(structured) {
         flipper_nfc_content_t entry;
@@ -1580,6 +1608,7 @@ static void on_create(lv_obj_t *root) {
     s_magic_password_field=NULL;s_magic_ready=s_magic_result=false;
     s_name_field=NULL;s_alias[0]=s_filename[0]=0;s_dump_len=0;
     s_transit=(nfc_transit_t){0};
+    s_card_profile=(nfc_card_profile_t){0};
     s_ul_unlock_read=false;s_ul_capture=BOARD_NFC_DATA_IDLE;
     lv_obj_add_event_cb(root,on_resize,LV_EVENT_SIZE_CHANGED,NULL);
     go(READ);s_timer=lv_timer_create(tick,50,NULL);

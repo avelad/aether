@@ -10,23 +10,62 @@ static const uint8_t records[]={
 
 typedef struct {
     unsigned count;
-    bool uri[8];
+    nfc_ndef_kind_t kind[8];
     char value[8][512];
 } Results;
 
-static void visit(bool uri,const char *value,void *context)
+static void visit(nfc_ndef_kind_t kind,const char *value,void *context)
 {
     Results *r=context;
     assert(r->count<8 && strlen(value)<sizeof r->value[0]);
-    r->uri[r->count]=uri;
+    r->kind[r->count]=kind;
     strcpy(r->value[r->count++],value);
 }
 
 static void check_pair(Results *r)
 {
-    assert(r->count==2 && !r->uri[0] && r->uri[1]);
+    assert(r->count==2 && r->kind[0]==NFC_NDEF_TEXT && r->kind[1]==NFC_NDEF_URI);
     assert(!strcmp(r->value[0],"Hi") && !strcmp(r->value[1],"https://example.org"));
     r->count=0;
+}
+
+static bool mime(const char *type,const void *payload,size_t size,Results *results)
+{
+    uint8_t message[256]={0xd2,strlen(type),size};
+    size_t header=3+strlen(type);
+    assert(header+size<=sizeof message);
+    memcpy(message+3,type,strlen(type));
+    memcpy(message+header,payload,size);
+    return nfc_ndef_each(message,header+size,visit,results);
+}
+
+static void check_media(void)
+{
+    Results r={0};
+    const char contact[]="BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ana Garc\r\n "
+                         "\xc3\xad""a\r\nTEL;TYPE=cell:+34123456789\r\n"
+                         "EMAIL:ana@example.org\r\nPHOTO:data:image/png;base64,hidden\r\nEND:VCARD\r\n";
+    assert(mime("text/vcard",contact,sizeof contact-1,&r));
+    assert(r.count==1 && r.kind[0]==NFC_NDEF_CONTACT &&
+           !strcmp(r.value[0],"Ana Garc\xc3\xad""a\n+34123456789\nana@example.org"));
+    r.count=0;
+    const uint8_t wifi[]={0x10,0x0e,0,23,0x10,0x45,0,5,'A','e','t','h','r',
+        0x10,0x03,0,2,0,0x20,0x10,0x27,0,4,'t','e','s','t'};
+    assert(mime("application/vnd.wfa.wsc",wifi,sizeof wifi,&r));
+    assert(r.count==1 && r.kind[0]==NFC_NDEF_WIFI &&
+           !strcmp(r.value[0],"SSID: Aethr\nWPA2-Personal\nKey: test"));
+    r.count=0;
+    assert(mime("application/vnd.wfa.wsc",wifi,sizeof wifi-1,&r) && !r.count);
+    const uint8_t classic[]={13,0,6,0xc4,0x51,0x78,0x0c,0,4,9,'P','4','X'};
+    assert(mime("application/vnd.bluetooth.ep.oob",classic,sizeof classic,&r));
+    assert(r.count==1 && r.kind[0]==NFC_NDEF_BLUETOOTH &&
+           !strcmp(r.value[0],"00:0C:78:51:C4:06\nP4X"));
+    r.count=0;
+    assert(mime("application/vnd.bluetooth.ep.oob",classic,sizeof classic-1,&r) && !r.count);
+    /* Bluetooth SIG / NFC Forum 1.2, LE OOB example device address. */
+    const uint8_t le[]={8,0x1b,0x18,0x3b,0x4b,0x1c,0x3b,0xca,1,2,0x1c,0};
+    assert(mime("application/vnd.bluetooth.le.oob",le,sizeof le,&r));
+    assert(r.count==1 && r.kind[0]==NFC_NDEF_BLUETOOTH && !strcmp(r.value[0],"CA:3B:1C:4B:3B:18"));
 }
 
 int main(void)
@@ -43,7 +82,7 @@ int main(void)
     memcpy(poster+5,utf16,sizeof utf16);
     /* The unchunked, long header encloses 13 payload bytes and a surrogate pair. */
     assert(nfc_ndef_each(poster,sizeof poster,visit,&r));
-    assert(r.count==1 && !r.uri[0] && !strcmp(r.value[0],"\xc3\xb1\xf0\x9f\x99\x82\n"));
+    assert(r.count==1 && r.kind[0]==NFC_NDEF_TEXT && !strcmp(r.value[0],"\xc3\xb1\xf0\x9f\x99\x82\n"));
     r.count=0;
 
     uint8_t pages[64]={[12]=0xe1,0x10,6,0,2,3,0x71,2,2,3,sizeof records};
@@ -85,5 +124,6 @@ int main(void)
     classic[16]^=1;
     nfc_ndef_memory(&tag,classic,sizeof classic,visit,&r);
     assert(!r.count);
-    puts("NDEF text, URI, Smart Poster and captured memory mapping vectors passed");
+    check_media();
+    puts("NDEF text, URI, Smart Poster, media and captured memory mapping vectors passed");
 }

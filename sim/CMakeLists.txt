@@ -202,6 +202,7 @@ set_source_files_properties(${ROOT}/components/flipper_subghz/flipper_subghz_fil
 include(${ROOT}/components/flipper_nfc/file_sources.cmake)
 target_sources(aether_sim PRIVATE ${ROOT}/components/flipper_nfc/flipper_nfc_file.c
     ${ROOT}/components/flipper_nfc/flipper_keys_dict.c
+    ${ROOT}/components/flipper_nfc/flipper_nfc_profile_keys.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_felica.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_ul_unlock.c
     ${ROOT}/components/flipper_nfc/flipper_nfc_magic_data.c

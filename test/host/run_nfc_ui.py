@@ -29,6 +29,7 @@ parser.add_argument('--advanced-languages', action='store_true')
 parser.add_argument('--vicinity-only', action='store_true')
 parser.add_argument('--felica-only', action='store_true')
 parser.add_argument('--transit-only', action='store_true')
+parser.add_argument('--profiles-only', action='store_true')
 parser.add_argument('--content-only', action='store_true')
 parser.add_argument('--content-languages', action='store_true')
 args = parser.parse_args()
@@ -72,6 +73,8 @@ for board in ('v1', 'v2', 'air'):
                 runs=[('unlock',dict(env,AETHER_NFC_UL_UNLOCK_UI='1'))]
             elif args.dictionary_only:
                 runs=[('dictionary',dict(env,AETHER_NFC_DICTIONARY_UI='1'))]
+            elif args.profiles_only:
+                runs=[('profiles',dict(env,AETHER_NFC_PROFILES_UI='1'))]
             elif args.transit_only:
                 runs=[('transit',dict(env,AETHER_NFC_TRANSIT_UI='1'))]
             elif args.content_only or args.content_languages:

@@ -54,6 +54,7 @@ set(FLIPPER_NFC_VENDORED_SRCS
 
 idf_component_register(
     SRCS "flipper_nfc_file.c"
+         "flipper_nfc_profile_keys.c"
          "flipper_nfc_antenna.c"
          "flipper_nfc_ultralight.c"
          "flipper_nfc_ultralight_i2c.c"

@@ -1,3 +1,4 @@
+#include "flipper_nfc_profile_keys.h"
 /* Flipper-backed MIFARE Classic read. See include/flipper_nfc_mfc.h and
  * docs/apps/NFC.md (layer 4).
  *
@@ -122,7 +123,7 @@ typedef struct {
     const flipper_mfc_request_t* req;
     MfClassicData* data;
     uint16_t key_pos; /* next index into the caller's user keys, this sector */
-    unsigned profile_key_pos;
+    unsigned profile_key_pos, derived_key_pos, profile_sector;
     const char* dict_cursor; /* position in the embedded Flipper dict, this sector */
     uint16_t dict_count; /* keys handed out from the embedded dict, this sector */
     FuriThreadId caller;
@@ -220,6 +221,12 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
                 MF_CLASSIC_KEY_SIZE);
             mfc->data->key_request_data.key_provided = true;
             ctx->key_pos++;
+        } else if(flipper_nfc_profile_candidate(ctx->data->iso14443_3a_data->uid,
+                        ctx->data->iso14443_3a_data->uid_len,mf_classic_get_total_block_num(ctx->data->type),
+                        ctx->profile_sector,ctx->derived_key_pos,
+                        mfc->data->key_request_data.key.data)) {
+            mfc->data->key_request_data.key_provided=true;
+            ctx->derived_key_pos++;
         } else if(profile_key) {
             memcpy(mfc->data->key_request_data.key.data,profile_key,MF_CLASSIC_KEY_SIZE);
             mfc->data->key_request_data.key_provided=true;
@@ -238,14 +245,15 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
                 mfc->data->key_request_data.key_provided = false;
             }
         }
-        if(req->key_index) *req->key_index = (uint16_t)(ctx->key_pos + ctx->profile_key_pos + ctx->dict_count);
+        if(req->key_index) *req->key_index = (uint16_t)(ctx->key_pos + ctx->profile_key_pos + ctx->derived_key_pos + ctx->dict_count);
         break;
     }
 
     case MfClassicPollerEventTypeNextSector:
         /* Start the candidate lists again for the new sector. */
         ctx->key_pos = 0;
-        ctx->profile_key_pos = 0;
+        ctx->profile_key_pos = ctx->derived_key_pos = 0;
+        ctx->profile_sector=mfc->data->next_sector_data.current_sector;
         ctx->dict_cursor = (const char*)mfc_dict_start;
         ctx->dict_count = 0;
         if(req->cur_sector) *req->cur_sector = mfc->data->next_sector_data.current_sector;

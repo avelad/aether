@@ -488,10 +488,11 @@ keyboard gate (Phase 8).
 | Hard/static encrypted nonce capture | 🟡 | Native per-session `.nested.log` records and explicit external-calculation result; on-device hardnested solver and Darkside are not implemented |
 | DESFire public applications and files | 🟢 | Native version/settings/app/file enumeration and bounded free-access data/value/record reads; protected data requires supplied credentials; transcript and simulator coverage; physical cards owed |
 | Type-4A/B NDEF content | 🟢 | Capability-container and NDEF-file selection, normal/extended lengths, ISO-DEP TX/RX chaining/WTX and APDU retries; B uses the owning RFAL worker; physical cards owed |
-| NDEF interpretation | 🟢 | Text and URI records, including Smart Poster contents, in the memory view on Type-2, Type-4A/B, Type-5 and formatted Classic. Independent host vectors and simulator coverage. Other record types remain raw |
+| NDEF interpretation | 🟢 | Text, URI, Smart Poster, vCard, Wi-Fi WSC and Bluetooth Classic/LE OOB in the memory view on Type-2, Type-4A/B, Type-5 and formatted Classic. Independent host vectors and simulator coverage. Unsupported record types remain raw |
 | Selected ISO 7816 files | 🟢 | Explicit 5–16-byte AID and file ID on A/B, bounded FCI/FCP parsing, transparent/record reads and EOF handling; host transcripts and simulator coverage; no automatic application discovery or PIN/secure ISO profiles |
 | DESFire authenticated content | 🟢 | Provided DES/2K3DES/3K3DES/AES keys, D40/EV1 mutual authentication and plain/MAC/encrypted reads; NIST/OpenSSL vectors, native-file and simulator coverage; physical cards owed; no EV2 secure messaging, writes or application emulation |
 | Transport card summaries | 🟢 | Twenty-nine profiles across Classic, Ultralight, DESFire, ST25TB, FeliCa and ISO 7816. Captured purses, counts, dates and identifiers appear in the transport view on reads and native saves. Supported Calypso captures include public contract validity and recent event times, plus Navigo ticket counts and Rav-Kav balance where readable. Host vectors and simulator coverage; physical cards owed ([NFC](apps/NFC.md)) |
+| Other card profiles | 🟢 | Aime, Banapass, Amusement IC (Lite-S), Skylanders, Disney Infinity, Gallagher, HID, H World, Saflok, Onity, VingCard, HI!, All-In-One, Microel, MiZIP, WashCity and MyKey. Host vectors and simulator coverage; physical cards owed |
 
 The NFC reading baseline is Flipper's official
 [Reading NFC cards](https://docs.flipper.net/zero/nfc/read) page and its linked
@@ -501,7 +502,7 @@ baseline. These gaps are distinct from the physical checks recorded above:
 
 | Reading-baseline gap | State | Present behavior and required coverage |
 |---|---|---|
-| Other supported-card parsers | 🟡 | Barik requires a verified card fingerprint or layout. Protected operator records and card families without a parser use the generic protocol and memory views |
+| Protected operator records | 🟡 | Barik requires a verified fingerprint and layout. Protected tickets for CRTM Madrid and T-mobilitat remain uninterpreted |
 | Read a specific type / hybrid cards | 🔴 | RFAL uses a fixed discovery mask; no user selection of a card's protocol/personality |
 | Classic emulation changes and original-card synchronization | 🔴 | Reader writes affect session RAM; persistent modified copies, original/modified selection and explicit same-card update/write-back/revert workflows are absent; ordinary verified data-block restore is implemented |
 

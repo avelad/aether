@@ -6,7 +6,10 @@
 #include <stdint.h>
 #include "board.h"
 
-typedef void (*nfc_ndef_record_cb)(bool uri, const char *value, void *context);
+typedef enum {
+    NFC_NDEF_TEXT, NFC_NDEF_URI, NFC_NDEF_CONTACT, NFC_NDEF_WIFI, NFC_NDEF_BLUETOOTH,
+} nfc_ndef_kind_t;
+typedef void (*nfc_ndef_record_cb)(nfc_ndef_kind_t kind, const char *value, void *context);
 bool nfc_ndef_each(const uint8_t *message, size_t length, nfc_ndef_record_cb visit, void *context);
 void nfc_ndef_memory(const board_nfc_tag_t *tag, const uint8_t *data, size_t length,
                      nfc_ndef_record_cb visit, void *context);

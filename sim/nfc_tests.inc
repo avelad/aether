@@ -134,6 +134,45 @@ static int run_nfc_test(void)
     harness_unlock();
     s_story_fail = 0;
     const bool air = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+    if(getenv("AETHER_NFC_PROFILES_UI")) {
+        setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
+        os_i18n_set_lang(OS_LANG_ES);
+        mkdir("/sdcard/nfc",0777);
+        for(int wide=0;wide<2;wide++) {
+            os_ui_set_rotation_mode(wide?90:0);
+            for(unsigned media=0;media<2;media++) {
+                char fixture[512],path[96];
+                const char *alias=media?"NDEF prueba":"Skylanders";
+                snprintf(fixture,sizeof fixture,"%s/%s.nfc",getenv("AETHER_NFC_FIXTURES"),
+                         media?"type4-ndef-media":"profile-skylanders");
+                snprintf(path,sizeof path,"/sdcard/nfc/%s.nfc",alias);
+                board_nfc_tag_t tag;uint8_t data[4096];size_t size;
+                step("import the native capture",nfc_file_load(fixture,&tag,data,sizeof data,&size) &&
+                     nfc_file_save(path,&tag,data,size));
+                os_app_open("nfc");settle(120);
+                step("open the saved NFC library",nfc_tap_visible("Saved"));settle(50);
+                step("select the captured NFC card",click_text(alias));settle(50);
+                if(wide){step("open the selected card",nfc_tap_visible("Open card"));settle(40);}
+                step("open the memory view",nfc_tap_visible("View memory"));settle(50);
+                if(media) {
+                    step("vCard, Wi-Fi and Bluetooth render readable fields",
+                         says("Ana Garcia") && says("WPA2-Personal") && says("CA:3B:1C:4B:3B:18"));
+                    nfc_capture("ndef-media",wide);
+                    lv_obj_t *bluetooth=find_by_text(lv_screen_active(),"CA:3B:1C:4B:3B:18");
+                    if(bluetooth)lv_obj_scroll_to_view_recursive(bluetooth,LV_ANIM_OFF);
+                    settle(30);
+                    step("the Bluetooth address can be brought into view",nfc_fully_visible(bluetooth));
+                    nfc_capture("ndef-media-bottom",wide);
+                } else {
+                    step("the Skylanders card shows its exact figure",says("Figura") && says("Sonic Boom"));
+                    nfc_capture("skylanders",wide);
+                }
+                step("leave the memory view",nfc_tap_visible("Done"));settle(40);
+                os_app_home();settle(40);
+            }
+        }
+        printf("nfc profiles: %d failures\n",s_story_fail);return s_story_fail?1:0;
+    }
     if(getenv("AETHER_NFC_DICTIONARY_UI")){
         setenv("AETHER_KEYBOARD","1",1);os_ui_set_keyboard_landscape(false);
         os_i18n_set_lang(OS_LANG_ES);
