@@ -46,6 +46,7 @@ typedef struct {
     /* Link, from the last packet heard. */
     int16_t  rssi_dbm;
     float    snr_db;
+    uint8_t  agc_step;                     /* receiver gain step, 1..13; 0 = not reported. Not stored */
     int8_t   hops;                         /* -1 when the sender sent no hop_start */
     uint8_t  relay_low_byte;               /* who repeated it, ambiguously */
 

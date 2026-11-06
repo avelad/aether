@@ -1140,6 +1140,11 @@ typedef struct {
     float snr_db;
     int   signal_rssi_dbm;
     uint8_t activity_len; /* received LoRa payload length, including CRC failures */
+    /* The receiver's AGC step during the packet, G1 (least gain, the strongest
+     * signals) to G13 (most); 0 where the radio does not report it (SX1262).
+     * A weak packet at a low step means something else on the air was strong
+     * enough to turn the gain down: a nearby transmitter desensing this one. */
+    uint8_t agc_step;
 } board_lora_rx_info_t;
 
 /* Power the radio up and find out what it is. Safe to call more than once;

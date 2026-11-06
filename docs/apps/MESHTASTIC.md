@@ -245,6 +245,27 @@ Code entry points: [mesh PHY worker](../../components/meshtastic/mesh_phy_board.
 [GPIO interrupt HAL](../../libraries/cpp_bus_driver/src/platform/esp_idf/platform_hal.cpp)
 and [expander reads/acknowledgment](../../libraries/cpp_bus_driver/src/chip/i2c/xl95x5.cpp).
 
+### 1.2 The receiver's gain, per packet (LR2021)
+
+The LR2021's ROM latches the AGC step it used for each packet, G1 (least gain)
+to G13 (most), and `GetLoraPacketStatus` (0x022A) returns it as byte 9 of a
+10-byte answer; the datasheet and Semtech's driver stop at 6 bytes. lr2021-re
+found it (`docs/agc-gain.md`). The board reads the 10 bytes after each packet,
+the PHY hands the step up with the RSSI and SNR, and the node detail shows it
+under them as `AGC G13`. It is not stored in the node file, so a node loaded
+from the card shows none until it is heard again, and an SX1262 reports none.
+
+What it tells: a weak packet heard at full gain is just far away; a weak
+packet at a low step was heard while something else strong enough to turn the
+gain down was on the air — a nearby transmitter desensing this radio.
+
+Measured on V1 (LR2021 SKU), the real mesh on SFNarrow: 72 packets at −104 to
+−108 dBm read G13, and 4 from a node a few metres away at −16 and −26 dBm read
+G1, while the live step register (0xF30154 bits 23:20) read G13 each time —
+the byte is the packet's step, not the current one. Bytes 6–8 are a signed
+24-bit frequency offset that groups by sender (about +490, −400 and +180 for
+three of them); its units are not established, so it is not shown.
+
 ---
 
 ## 2. Transmit power and airtime
@@ -439,7 +460,7 @@ Meshtastic is not "text over LoRa".
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
 | Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
 | Node list with **hop count** | `hop_start − hop_limit` from the header. The relay byte is stored (`relay_low_byte`) but not shown. The list searches name, short name and `!id`, sorts by recent/name/hops/signal and filters to favourites |
-| **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR, position, battery, voltage, Channel Util, Air Util TX, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
+| **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR and, on the LR2021, the receiver's AGC step for that packet (§1.2), position, battery, voltage, Channel Util, Air Util TX, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
 | **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. The detail adds distance and compass bearing from our own GNSS fix when there is one |
 | **Nodes on the map, with a layers button** | The map draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |

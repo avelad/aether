@@ -100,7 +100,7 @@ const mesh_phy_t *mesh_phy(void) { return &PHY; }
 void mesh_phy_fake_receive(const uint8_t *buf, size_t len, int rssi, float snr)
 {
     s_channel_air_ms += (uint32_t)len * 8u;
-    if (s_rx_cb && buf && len) s_rx_cb(buf, len, rssi, snr, s_rx_user);
+    if (s_rx_cb && buf && len) s_rx_cb(buf, len, rssi, snr, 0, s_rx_user);
 }
 
 const uint8_t *mesh_phy_fake_sent(int index, size_t *len_out)

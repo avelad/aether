@@ -4519,6 +4519,17 @@ static void node_detail_create(lv_obj_t *root)
         if (n->snr_db != 0.0f) snprintf(snr, sizeof snr, "SNR %.1f dB", (double)n->snr_db);
         lv_obj_t *vr = stat_tile(tiles, M(M_SIGNAL), db, snr);
         if (n->rssi_dbm) signal_bars(vr, signal_level(n->rssi_dbm));
+        /* The receiver's gain step for that packet, where the radio reports
+         * one (the LR2021): G13 is full gain, so a weak packet at a low step
+         * was heard while something stronger had turned the gain down. Its
+         * own line: next to the SNR it would not fit half a column. */
+        if (n->agc_step) {
+            char agc[16];
+            snprintf(agc, sizeof agc, "AGC G%u", (unsigned)n->agc_step);
+            lv_obj_t *g = text(lv_obj_get_parent(vr), agc, &aether_font_20, C_T2);
+            lv_label_set_long_mode(g, LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_width(g, LV_PCT(100));
+        }
     }
     if (n->hops >= 0) {
         hops_text(v, sizeof v, n->hops);

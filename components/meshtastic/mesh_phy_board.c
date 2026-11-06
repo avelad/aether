@@ -262,7 +262,7 @@ static void rx_task(void *arg)
                 };
                 util_charge(board_lora_airtime_ms(&radio, info.activity_len));
             }
-            if (n > 0 && s_rx_cb) s_rx_cb(buf, n, info.rssi_dbm, info.snr_db, s_rx_user);
+            if (n > 0 && s_rx_cb) s_rx_cb(buf, n, info.rssi_dbm, info.snr_db, info.agc_step, s_rx_user);
             if (tx == BOARD_LORA_TX_DONE || tx == BOARD_LORA_TX_FAILED) {
                 if (tx_inflight) tx_complete(tx == BOARD_LORA_TX_DONE);
                 tx_inflight = false;

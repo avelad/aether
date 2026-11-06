@@ -39,9 +39,11 @@ typedef struct {
 } mesh_radio_cfg_t;
 
 /* rssi in dBm, snr in dB. Both are per-packet and both are worth keeping: a
- * strong RSSI with a negative SNR is a nearby interferer, not a good link. */
+ * strong RSSI with a negative SNR is a nearby interferer, not a good link.
+ * agc_step is the receiver's gain step during the packet, 1..13 (13 the most
+ * gain), or 0 where the radio does not report one (board_lora_rx_info_t). */
 typedef void (*mesh_phy_rx_cb_t)(const uint8_t *buf, size_t len,
-                                 int rssi, float snr, void *user);
+                                 int rssi, float snr, int agc_step, void *user);
 
 typedef struct {
     /* Bring the radio up on this configuration. Called again on every config

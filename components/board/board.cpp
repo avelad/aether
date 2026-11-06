@@ -11,6 +11,10 @@
 
 #include <fcntl.h>
 #include <stdio.h>
+
+extern "C" {
+#include "lr20xx_hal.h"
+}
 #include <string.h>
 #include <string>
 #include <sys/ioctl.h>
@@ -4440,6 +4444,20 @@ static void lr_rx_watchdog_locked(usp_cpp_bus_driver::Lr20xx &r, lr20xx_system_c
              (int)mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
 }
 
+/* GetLoraPacketStatus answers 10 bytes, not the 6 the driver reads: byte 9 is
+ * the AGC step the ROM latched during the packet (lr2021-re, docs/agc-gain.md).
+ * Measured on V1: 72 packets at -104..-108 dBm read G13 and 4 from a node a
+ * few metres away at -16/-26 dBm read G1, while the live step (0xF30154
+ * [23:20]) read G13 each time. Asked again after the driver's read, which
+ * leaves the status latched; 0 when the answer is not a step. */
+static uint8_t lr_agc_step_locked(usp_cpp_bus_driver::Lr20xx &r)
+{
+    const uint8_t cmd[2] = {0x02, 0x2A};
+    uint8_t st[10] = {0};
+    if (lr20xx_hal_read(r.context(), cmd, sizeof cmd, st, sizeof st) != LR20XX_HAL_STATUS_OK) return 0;
+    return st[9] >= 1 && st[9] <= 13 ? st[9] : 0;
+}
+
 static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
 {
     auto &d = Driver::GetInstance();
@@ -4473,6 +4491,7 @@ static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *
                 info->signal_rssi_dbm =
                     (ps.rssi_signal_pkt_in_dbm * 2 - ps.rssi_signal_pkt_half_dbm_count) / 2;
                 info->snr_db = (float)ps.snr_pkt_raw / 4.0f;
+                info->agc_step = lr_agc_step_locked(r);
             }
         }
     } else if (info && (failed || (irq & LR20XX_SYSTEM_IRQ_RX_DONE))) {

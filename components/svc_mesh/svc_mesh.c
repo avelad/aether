@@ -852,7 +852,7 @@ void svc_mesh_test_due_node_prune(void) { s_node_prune_us = 0; }
 
 /* --- what arrives off the air --------------------------------------------- */
 
-static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *user)
+static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_step, void *user)
 {
     (void)user;
     if (!s_configured) return;
@@ -968,7 +968,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     const int hops = mesh_header_hops_away(&h);
     if (decoded && h.from != s_node_num) {
         mesh_node_t *heard = mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
-        if (heard) heard->heard_profile = s_radio_profile;
+        if (heard) {
+            heard->heard_profile = s_radio_profile;
+            heard->agc_step = (uint8_t)agc_step;
+        }
     }
 
     /* THE ACKNOWLEDGEMENT WE OWE THEM.
