@@ -436,7 +436,8 @@ protected response. The same BAC or PACE session reads DG1 and DG2 with
 secure READ BINARY, including the extended offset command for larger files.
 The passport view presents the TD3 holder's given names, surname, nationality
 code, document number, date of birth and expiry. The dates retain the MRZ's
-two-digit year. The NFC worker decodes a baseline JPEG portrait from an
+two-digit year. Field values scroll when they exceed their column width.
+The NFC worker decodes a baseline JPEG portrait from an
 ISO/IEC 19794-5 facial record and fits it into the view. The holder fields
 remain visible when the portrait is missing, unreadable, or uses an
 unsupported encoding such as JPEG 2000 or ISO/IEC 39794-5.

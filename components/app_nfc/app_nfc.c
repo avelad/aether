@@ -24,6 +24,7 @@
 #include "os_list.h"
 #include "os_modal.h"
 #include "os_power.h"
+#include "os_ui.h"
 #include "esp_attr.h"
 #include "lvgl_private.h"
 #include <dirent.h>
@@ -1136,7 +1137,8 @@ static void passport_field(lv_obj_t *column,int label,const char *value)
 {
     lv_obj_t *field=nf_box(column,false,false);
     lv_obj_set_style_pad_row(field,2,0);
-    small(field,T(label));text(field,*value?value:"—");
+    small(field,T(label));
+    os_ui_label_scroll_circular(text(field,*value?value:"—"));
 }
 
 static void render_passport(void)

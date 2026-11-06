@@ -1195,6 +1195,8 @@ bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t cap,si
         if(getenv("AETHER_NFC_PASSPORT")){
             *passport=(nfc_passport_t){.given="LUCIA",.surname="VEGA SALAS",.nationality="ESP",
                 .number="DEMO00001",.birth="14/05/92",.expiry="22/09/31"};
+            if(getenv("AETHER_NFC_PASSPORT_LONG_NAME"))
+                snprintf(passport->surname,sizeof passport->surname,"DE LOS RIOS FERNANDEZ DE LA TORRE");
             const char *portrait=getenv("AETHER_NFC_PASSPORT_PHOTO");
             FILE *file=portrait?fopen(portrait,"rb"):NULL;
             if(file){

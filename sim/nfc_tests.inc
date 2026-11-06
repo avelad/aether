@@ -766,6 +766,7 @@ static int run_nfc_test(void)
                 setenv("AETHER_NFC_CONTENT_EXPECT","pace",1);
                 char photo[512];snprintf(photo,sizeof photo,"%s/nfc-passport-example.jpg",getenv("AETHER_NFC_FIXTURES"));
                 setenv("AETHER_NFC_PASSPORT","1",1);setenv("AETHER_NFC_PASSPORT_PHOTO",photo,1);
+                if(wide)setenv("AETHER_NFC_PASSPORT_LONG_NAME","1",1);
                 os_app_open("nfc");settle(130);
                 step("open the PACE form",nfc_tap_visible("Read with options"));settle(40);
                 dd=nfc_dropdown_at(0);
@@ -782,12 +783,20 @@ static int run_nfc_test(void)
                 step("read the passport with the PACE CAN",nfc_tap_visible("Read content"));
                 for(unsigned wait=0;wait<250 && !nfc_says("Passport details");wait++)settle(10);
                 step("the passport opens its holder view",nfc_says("Passport details"));
-                const char *values[]={"LUCIA","VEGA SALAS","ESP","DEMO00001","14/05/92","22/09/31"};
+                const char *surname=wide?"DE LOS RIOS FERNANDEZ DE LA TORRE":"VEGA SALAS";
+                const char *values[]={"LUCIA",surname,"ESP","DEMO00001","14/05/92","22/09/31"};
                 lv_obj_update_layout(lv_screen_active());
                 bool shown=true;
-                for(unsigned i=0;i<sizeof values/sizeof *values;i++)
-                    shown=shown && nfc_fully_visible(find_by_text(lv_screen_active(),values[i]));
+                for(unsigned i=0;i<sizeof values/sizeof *values;i++){
+                    lv_obj_t *field=find_by_text(lv_screen_active(),values[i]);
+                    shown=shown && nfc_fully_visible(field) &&
+                        lv_label_get_long_mode(field)==LV_LABEL_LONG_MODE_SCROLL_CIRCULAR;
+                }
                 step("all six fields fit in the holder view",shown);
+                if(wide){
+                    lv_obj_t *long_name=find_by_text(lv_screen_active(),surname);
+                    step("the long surname starts a circular scroll",long_name && lv_anim_get(long_name,NULL));
+                }
                 lv_obj_t *image=nfc_widget_at(lv_screen_active(),&lv_image_class,&(unsigned){0});
                 step("the holder view displays the full photo",nfc_fully_visible(image) && nfc_says("Face photo"));
                 nfc_capture("passport-holder",wide);
@@ -799,6 +808,7 @@ static int run_nfc_test(void)
                 nfc_capture("pace-memory",wide);
                 os_app_home();settle(40);
                 unsetenv("AETHER_NFC_PASSPORT");unsetenv("AETHER_NFC_PASSPORT_PHOTO");
+                unsetenv("AETHER_NFC_PASSPORT_LONG_NAME");
             }else{
                 snprintf(fixture,sizeof fixture,"%s/type4-ndef-handover.nfc",getenv("AETHER_NFC_FIXTURES"));
                 setenv("AETHER_NFC_TYPE4_FILE",fixture,1);unsetenv("AETHER_NFC_CONTENT_EXPECT");
