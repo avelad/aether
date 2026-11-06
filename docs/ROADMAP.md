@@ -540,7 +540,7 @@ the requested scope.
 | Sub-GHz power (CC1101) | ✅ on V1 | 315 / 433 / 868 / 915 spans and a 281–962 MHz panorama with a broken axis (3.7 sweeps/s); a T-Deck message shows at 869.55 MHz. **Owed:** a remote on 433.92, sensitivity at the panorama's edges |
 | LR2021 (no keyboard) | ✅ on V1 | 2.4 GHz in dBm (20 sweeps/s), 100–1500 MHz panorama (3.8/s), 1.5–2.74 GHz (4.3/s), fine spans 10.5–26.4/s; Meshtastic lent and given back; 55–75 ms LVGL frames viewing, 28 ms paused (ESPECTRO §8) |
 | Wi-Fi layer | ✅ on V1 | The networks `svc_scan` holds, over the 2.4 GHz plot and in the telemetry; never by scanning |
-| Zoom: on-chip FFT (LR2021) | ✅ on V1 | lr2021-re's Patch RAM program: 256 bins over ±125 / ±62.5 kHz, 93 / 67 FFTs/s, ~23 rows/s; filter ±50 kHz hatched; reset + reload on every tune; Meshtastic lent (ESPECTRO §9). **Owed:** the 869.5 MHz 30 kHz-spaced lines' source |
+| Zoom: on-chip FFT (LR2021) | ✅ on V1 | lr2021-re's Patch RAM program: 256 bins over ±125 / ±62.5 kHz, overlapped single-segment FFTs at 419 / 400 a second, ~26 rows/s; filter ±50 kHz hatched; a move is the frequency alone (<1 ms, first row ~42 ms), a new span or the other path reloads (~150 ms); Meshtastic lent (ESPECTRO §9). **Owed:** the 869.5 MHz 30 kHz-spaced lines' source |
 
 **Owed:** V2's and the AIR's LR2021; a Wi-Fi layer on the LR2021's dBm view; the CC1101
 sweep's priority on hardware.

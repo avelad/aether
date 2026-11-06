@@ -5,27 +5,29 @@
  * with its sources in libraries/lr2021-iq/pram) wrote a program for it that
  * captures the raw baseband, windows it, runs a 256-point FFT and leaves 256
  * half-dB bins in the chip's RAM -- sub-command 9. Measured on V1
- * (docs/apps/ESPECTRO.md §9) before any of this was written:
+ * (docs/apps/ESPECTRO.md §9):
  *
  * - The program loads in ~100 ms (781 words through WriteRegMem32, read back
  *   with no mismatch) and answers "LRC1" to sub-command 2. A reset clears it,
  *   so every start loads it again.
- * - 289 FFTs a second at 250 kS/s with one segment, 91.5 with four averaged;
- *   ~0.56 ms of SPI to read the bins back. lr2021-sdr reaches 349 on its
- *   register-level bus; this goes through LILYGO's LrContext.
- * - THE TASK SLEEPS WHILE THE CHIP COMPUTES. Sending the command, sleeping and
- *   reading the answer afterwards ran at the same rate as waiting on BUSY, with
- *   the task asleep 58 % of the time. The bus stays held for the whole frame,
- *   command to bins, as in that measurement: ~11 ms in each ~11.
- * - A RETUNE STARTS FROM A RESET. With the program active the next receive
- *   configuration fails on the bus, and the chip stays wedged until a reset
- *   (V1). So every tune resets the chip, configures it and loads the program
- *   again.
+ * - OVERLAPPED, ONE SEGMENT: with `overlap` set the program starts the next
+ *   capture as soon as this one's samples are copied out, so the capture runs
+ *   under the arithmetic and the readback. 419 FFTs a second at 250 kS/s, 400
+ *   at 125 kS/s (1.83 ms of the chip's time and 0.56 ms of SPI each), against
+ *   290 without the overlap and 92.5 with four segments averaged on the chip.
+ *   Same peak bin, level and floor as without it; no frame repeated.
+ * - THE TASK SLEEPS WHILE THE CHIP COMPUTES: one tick between the command and
+ *   the answer costs nothing at that rate. The bus stays held for the whole
+ *   frame, command to bins.
+ * - CALIBRATION WEDGES IT. Front-end calibration (0x0123) with the program
+ *   active never returns, and the chip answers nothing until a reset. Every
+ *   other step of the receive configuration is accepted, so a move of the
+ *   window is the frequency alone (under a millisecond), and only a new span,
+ *   a change between the sub-GHz and 2.4 GHz paths, or a failure resets,
+ *   configures and loads again (~150 ms).
  * - The ±50 kHz around the centre are inside the chip's filter at 250 kS/s
  *   (5 dB down at ±48 kHz), and about ±25 kHz at 125 kS/s; the rest of the
  *   span is its roll-off (kPassbandHz, scaled with the rate).
- * - The P4's arithmetic is the reading back: ~93 FFTs a second at 250 kS/s
- *   (four segments each, so ~23 rows), ~67 at 125 kS/s.
  */
 #include "board.h"
 
@@ -45,6 +47,7 @@
 
 extern "C" {
 #include "lr2021_iq.h"
+#include "lr2021_iq_dev.h"
 #include "lr20xx_hal.h"
 #include "lr20xx_system.h"
 }
@@ -58,11 +61,15 @@ static constexpr unsigned kBins = BOARD_LORA_FFT_BINS;
 static constexpr uint32_t kPramHost = 0x801000;   /* write-only window: reading it stalls the chip */
 static constexpr uint32_t kPramCpu = 0x101000;    /* the same words, as the chip's CPU sees them */
 static constexpr uint32_t kFftOut = 0x807B00;     /* sub-command 9's 256 half-dB bins */
-/* Four segments averaged per FFT: 91.5 a second on V1, ~10 ms of the chip's
- * time each, which is what the task sleeps through. */
-static constexpr uint8_t kSegments = 4;
-static constexpr uint32_t kSleepMs = 8;
-static constexpr unsigned kFramesPerRow = 4;      /* ~23 rows a second */
+/* One segment per FFT, the next capture overlapped with this one's
+ * arithmetic: 419 a second on V1, 1.83 ms of the chip's time each, which the
+ * task sleeps through (one tick). */
+static constexpr uint32_t kSleepMs = 1;
+/* A row is the strongest of four readings, each the mean of four FFTs: ~26
+ * rows a second. A row of single FFTs would sit 7.7 dB over the trace's floor
+ * at 250 kS/s; means of four bring that to 2.6 dB (V1). */
+static constexpr unsigned kFramesPerGroup = 4;
+static constexpr unsigned kGroupsPerRow = 4;
 static constexpr uint32_t kPassbandHz = 50000;    /* at 250 kS/s, measured on V1 */
 
 /* --- shared with the readers (the mutex) ---------------------------------- */
@@ -175,11 +182,32 @@ static int pram_load(void)
     return e;
 }
 
+/* What the chip is set up for; s_loaded is false until a full setup succeeds
+ * and again whenever something fails, so the next tune starts over. */
+static bool s_loaded;
+static unsigned s_path;
+static uint32_t s_cfg_rate;
+static bool s_capturing;                          /* an overlapped capture is armed */
+
+/* Stops the capture an overlapped FFT leaves armed: until then its RAM bank
+ * belongs to the capture DMA. */
+static int capture_stop(void)
+{
+    if (!s_capturing) return 0;
+    s_capturing = false;
+    const uint8_t p[3] = {9, 0, 1};
+    uint8_t r[6];
+    return get(0x012D, p, sizeof p, r, sizeof r);
+}
+
 /* Receive set up at the centre, the program loaded, the chip in packet type
  * 0x0B (raw, which the program's capture needs) and out of receive. A loaded
- * program is reset away first: configuring around it wedges the chip. */
-static int tune_locked(uint32_t hz, uint32_t rate)
+ * program is reset away first: front-end calibration (0x0123) with it active
+ * never returns and wedges the chip. */
+static int full_tune_locked(uint32_t hz, uint32_t rate)
 {
+    s_loaded = false;
+    s_capturing = false;
     int e = 0;
     if (pram_hello()) e = board_lora_iq_reset_locked();
     if (!e) e = board_lora_iq_configure_locked(hz, rate / 4, 0);
@@ -187,7 +215,41 @@ static int tune_locked(uint32_t hz, uint32_t rate)
     const uint8_t stby = 0, raw = 0x0B;
     if (!e) e = put(0x0128, &stby, 1);
     if (!e) e = put(0x0207, &raw, 1);
+    if (!e) {
+        s_loaded = true;
+        s_path = lr2021_iq_path(hz, LR2021_IQ_PATH_AUTO);
+        s_cfg_rate = rate;
+    }
     return e;
+}
+
+/* The same window moved with the program left running: every step of the
+ * configuration but the calibration is accepted while it is active, and
+ * stopping the overlapped capture leaves the radio in FS, where a new
+ * frequency is all a move needs -- under a millisecond, against ~150 for the
+ * full setup. Measured on V1, a move this way gives the spectrum a full setup
+ * there gives, 433.92 MHz from a calibration at 880 included. The span is
+ * not changed this way: going through standby to set the LoRa bandwidth (the
+ * capture rate) made the next capture wait out the program's poll limit
+ * (425 ms) and come back empty, 8 times in 12 from 125 to 250 kS/s. */
+static int quick_tune_locked(uint32_t hz)
+{
+    const uint8_t freq[4] = {(uint8_t)(hz >> 24), (uint8_t)(hz >> 16), (uint8_t)(hz >> 8), (uint8_t)hz};
+    int e = capture_stop();
+    if (!e) e = put(0x0200, freq, 4);
+    if (e) s_loaded = false;
+    return e;
+}
+
+/* The calibration belongs to the path: a move to the other one (sub-GHz and
+ * 2.4 GHz) gets the full setup, as do a new span and anything after a failure. */
+static int tune_locked(uint32_t hz, uint32_t rate)
+{
+    if (s_loaded && rate == s_cfg_rate && lr2021_iq_path(hz, LR2021_IQ_PATH_AUTO) == s_path) {
+        if (!quick_tune_locked(hz)) return 0;
+        ESP_LOGW(TAG, "quick retune refused; setting up again");
+    }
+    return full_tune_locked(hz, rate);
 }
 
 /* One FFT: the command goes out, the task sleeps while the chip captures and
@@ -195,10 +257,11 @@ static int tune_locked(uint32_t hz, uint32_t rate)
  * order -- lowest frequency first, the centre at kBins / 2. */
 static int frame(uint8_t *out)
 {
-    const uint8_t cmd[2] = {0x01, 0x2D}, p[3] = {9, kSegments, 0};
+    const uint8_t cmd[2] = {0x01, 0x2D}, p[3] = {9, 1, 1};
     radio_bus_lock();
     int e = lr20xx_hal_write(ctx(), cmd, 2, p, sizeof p) == LR20XX_HAL_STATUS_OK ? 0 : LR2021_IQ_IO;
-    if (e) { radio_bus_unlock(); return e; }
+    if (e) { s_loaded = false; radio_bus_unlock(); return e; }
+    s_capturing = true;
     vTaskDelay(pdMS_TO_TICKS(kSleepMs));
 
     uint8_t rsp[6] = {0};
@@ -213,6 +276,7 @@ static int frame(uint8_t *out)
             out[(bin + kBins / 2) % kBins] = (uint8_t)(w[i / 4] >> (8 * (i & 3)));
         }
     }
+    if (e) s_loaded = false;
     radio_bus_unlock();
     return e;
 }
@@ -232,12 +296,13 @@ static void publish_row(const uint8_t *row, const uint8_t *avg, uint16_t fps_x10
 static void fft_task(void *)
 {
     static uint8_t buf[kBins], row[kBins], avg[kBins];
-    static uint16_t sum[kBins];
+    static uint16_t sum[kBins], group[kBins];
     bool lent = board_lora_lend_take(&s_stop);
     if (!lent) ESP_LOGW(TAG, "the LR2021 could not be borrowed");
+    s_loaded = false;                                     /* Meshtastic had it: set up from scratch */
 
     uint32_t seq = s_want_seq - 1;                        /* tune on the first pass */
-    unsigned frames = 0, fps_frames = 0;
+    unsigned frames = 0, groups = 0, fps_frames = 0;
     int64_t fps_t0 = esp_timer_get_time();
     int failures = 0;
     while (lent && !s_stop) {
@@ -256,10 +321,11 @@ static void fft_task(void *)
             s_listening = !e;
             xSemaphoreGive(s_mx);
             if (e) ESP_LOGW(TAG, "%lu Hz did not tune (%d)", (unsigned long)hz, e);
-            frames = fps_frames = 0;
+            frames = groups = fps_frames = 0;
             fps_t0 = esp_timer_get_time();
             memset(row, 0, sizeof row);
             memset(sum, 0, sizeof sum);
+            memset(group, 0, sizeof group);
         }
 
         const int e = frame(buf);
@@ -274,15 +340,22 @@ static void fft_task(void *)
             continue;
         }
         failures = 0;
-        /* A row holds the strongest reading of its frames, so a burst
-         * shorter than a row is not averaged away; the trace is their mean. */
+        /* A row holds the strongest of its readings, so a burst shorter than
+         * a row is not averaged away; the trace is the mean of all its FFTs. */
         for (unsigned k = 0; k < kBins; k++) {
-            if (buf[k] > row[k]) row[k] = buf[k];
+            group[k] = (uint16_t)(group[k] + buf[k]);
             sum[k] = (uint16_t)(sum[k] + buf[k]);
         }
         fps_frames++;
-        if (++frames < kFramesPerRow) continue;
-        for (unsigned k = 0; k < kBins; k++) avg[k] = (uint8_t)(sum[k] / frames);
+        if (++frames < kFramesPerGroup) continue;
+        for (unsigned k = 0; k < kBins; k++) {
+            const uint8_t v = (uint8_t)(group[k] / kFramesPerGroup);
+            if (v > row[k]) row[k] = v;
+        }
+        frames = 0;
+        memset(group, 0, sizeof group);
+        if (++groups < kGroupsPerRow) continue;
+        for (unsigned k = 0; k < kBins; k++) avg[k] = (uint8_t)(sum[k] / (kFramesPerGroup * kGroupsPerRow));
         const int64_t now = esp_timer_get_time();
         uint16_t fps_x10 = 0;
         if (now - fps_t0 >= 1000000) {
@@ -291,7 +364,7 @@ static void fft_task(void *)
             fps_t0 = now;
         }
         publish_row(row, avg, fps_x10);
-        frames = 0;
+        groups = 0;
         memset(row, 0, sizeof row);
         memset(sum, 0, sizeof sum);
     }

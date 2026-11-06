@@ -448,7 +448,8 @@ void zm_tick(bool paused)
     if (!paused && fresh_rows) {
         /* The held maximum: the strongest of the last HOLD_S seconds of rows. */
         if (!s_rows) s_rows = heap_caps_malloc((size_t)BOARD_LORA_FFT_ROWS * NB, MALLOC_CAP_SPIRAM);
-        const size_t want = (size_t)(s_info.fps_x10 ? s_info.fps_x10 * HOLD_S / 40u : 60u);
+        /* A row is 16 FFTs (board_lora_fft.cpp), so HOLD_S seconds are fps * HOLD_S / 16 rows. */
+        const size_t want = (size_t)(s_info.fps_x10 ? s_info.fps_x10 * HOLD_S / 160u : 60u);
         const size_t got = s_rows ? board_lora_fft_rows(s_rows, want ? want : 1) : 0;
         memset(s_hold, 0, sizeof s_hold);
         for (size_t r = 0; r < got; r++)

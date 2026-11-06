@@ -520,19 +520,37 @@ The LR2021's ROM 1.24 has an ARCv2 core and a 4 KB patch RAM. lr2021-re's
 - **Load**: 781 words written with `WriteRegMem32` (0x0105) to 0x801000 —
   a write-only window; reading it stalls the chip — then `ActivatePram`
   (0x012D) and a read-back at 0x101000. Its *hello* command answers `LRC1`.
-  About 100 ms. A reset clears it, and every tune resets (§9.3).
+  About 100 ms. A reset clears it (§9.3 says when the zoom resets).
 - **FFT**: sub-command 9 `{9, nseg, overlap}` captures in raw packet mode
   (0x0B) at four times the LoRa bandwidth — 250 kS/s at 62.5 kHz, 125 kS/s at
   31.25 kHz — and leaves 256 half-dB values at 0x807B00, bin 0 at DC. The board
   reorders them so the centre is bin 128.
-- **The task sleeps through the FFT.** It writes the command, sleeps, then
-  reads the status directly instead of busy-waiting on BUSY: the same frame
-  rate with the P4's task asleep 58 % of the time.
+- **Overlapped.** The zoom asks for one segment with `overlap` set: the
+  program starts the next capture as soon as this one's samples are copied
+  out, so the capture runs under the FFT, the dB conversion and the readback.
+  `{9, 0, 1}` stops the capture it leaves armed, whose RAM bank belongs to the
+  capture DMA until then; the board does that before anything else.
+- **The task sleeps through the FFT.** It writes the command, sleeps one tick,
+  then reads the status directly instead of busy-waiting on BUSY.
 
-**Measured on V1** (LR2021 SKU): 289 FFTs/s with one segment (2.84 ms a
-command, 0.56 ms reading 256 bytes); 91.5/s with four. A waterfall row is the
-per-bin maximum of four four-segment FFTs, so a short burst survives, and the
-trace is their mean — about 23 rows a second at 250 kS/s.
+**Measured on V1** (LR2021 SKU), 250 kS/s:
+
+| Sub-command 9 | FFTs a second | Chip's time | Readback |
+|---|---|---|---|
+| four segments, `{9, 4, 0}` | 92.5 | 10.2 ms | 0.56 ms |
+| one segment, `{9, 1, 0}` | 290 | 2.83 ms | 0.56 ms |
+| one segment overlapped, `{9, 1, 1}` | **409** (419 in the zoom) | 1.83 ms | 0.56 ms |
+
+Overlapped and plain one-segment FFTs agree: same peak bin, level and floor,
+and no frame repeated in 1,000. The one-tick sleep keeps the rate. At
+125 kS/s the zoom makes 400 a second. One segment reads about 6 dB under four
+on the same signal, so levels only compare within one setting.
+
+A waterfall row is the per-bin maximum of four readings, each the mean of
+four FFTs, so a burst shorter than a row survives; the trace is the mean of
+all sixteen — about 26 rows a second at 250 kS/s. Rows of single FFTs sat
+7.7 dB over the trace's floor (the maximum of sixteen noisy readings); means
+of four bring that to 2.6 dB.
 
 ### 9.2 What the axes can claim
 
@@ -549,12 +567,25 @@ trace is their mean — about 23 rows a second at 250 kS/s.
 
 ### 9.3 Measured on V1
 
-- **The program reloads on every tune.** With it active, the next receive
-  configuration fails on the bus and leaves the chip wedged until a reset, so
-  a tune is reset, configure, load (~100 ms) and raw mode. The bus is held for
-  the whole of each ~11 ms frame.
-- **93 FFTs a second at 250 kS/s, 67 at 125 kS/s** (four segments each), so
-  ~23 and ~17 rows a second.
+- **Calibration is what wedges the chip.** Front-end calibration (0x0123)
+  with the program active never returns: the program stops answering and
+  every later command times out until a reset. Every other step of the
+  receive configuration is accepted (standby, packet type, frequency, path,
+  gain, LoRa modulation and packet parameters, sync word).
+- **A move is the frequency alone.** Stopping the overlapped capture leaves
+  the radio in FS, and SetRfFrequency (0x0200) from there is the whole retune:
+  under a millisecond, and the first row about 42 ms later (one row's worth of
+  FFTs). The spectrum matches what a full setup gives at 880.02, 868 and
+  433.92 MHz, the last with the calibration made at 880 MHz. 80 moves in a
+  row came back with no failed capture.
+- **A new span, the other path, or a failure starts from a reset**: reset,
+  configure, load and raw mode, ~150 ms, the first row ~192 ms after the tune.
+  The span stays on that path because changing the LoRa bandwidth goes
+  through standby, and after it the next capture waited out the program's
+  poll limit (425 ms) and came back empty, 8 times in 12 from 125 to
+  250 kS/s; a capture started from FS never did. A move between the sub-GHz
+  and 2.4 GHz paths also needs the rx path (0x0201): the frequency alone gave
+  a wrong spectrum at 2.44 GHz.
 - **The axis runs the right way.** The board's 880.0088 MHz line sits at
   +9 bins with the window at 880.000 MHz, and at −11.5 with it at 880.020.
 - **Passband**: 5 dB down at ±48 kHz at 250 kS/s; about ±25 kHz at 125 kS/s.

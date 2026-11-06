@@ -1823,7 +1823,7 @@ static void fft_row(uint32_t t_ms, uint8_t *row)
 static void fft_pump(void)
 {
     if (!s_fft_on) return;
-    const uint32_t per_row_ms = s_fft_rate == 250000u ? 4000u / 91u : 4000u / 60u;
+    const uint32_t per_row_ms = s_fft_rate == 250000u ? 16000u / 419u : 16000u / 400u;
     const uint32_t now = sp_now_ms() - s_fft_t0;
     while ((s_fft_rows + 1) * per_row_ms <= now + BOARD_LORA_FFT_ROWS * per_row_ms) {
         fft_row(s_fft_rows * per_row_ms, s_fft_ring[s_fft_rows % BOARD_LORA_FFT_ROWS]);
@@ -1868,8 +1868,8 @@ bool board_lora_fft_read(board_lora_fft_info_t *out)
     out->centre_hz = s_fft_centre;
     out->rate_hz = s_fft_rate;
     out->passband_hz = 50000u / 250u * (s_fft_rate / 1000u);
-    /* A longer capture per FFT at the narrow rate: fewer a second. */
-    out->fps_x10 = s_fft_rate == 250000u ? 915 : 600;
+    /* V1's overlapped single-segment FFTs: a longer capture at the narrow rate. */
+    out->fps_x10 = s_fft_rate == 250000u ? 4190 : 4000;
     out->rows = s_fft_rows;
     out->gen = s_fft_gen;
     const uint32_t n = s_fft_rows < 8 ? s_fft_rows : 8;
