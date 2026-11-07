@@ -10,13 +10,17 @@ enum { DF_OK=0, DF_MORE=0xaf, DF_LENGTH=0x7e, DF_PERMISSION=0x9d,
        DF_INTEGRITY=0x1e, DF_AUTH=0xae, DF_COMMAND=0x1c, DF_APP_NOT_FOUND=0xa0, DF_FILE_NOT_FOUND=0xf0, DF_BOUNDARY=0xbe };
 
 enum { DF_FILE_MAX=4096, DF_FRAME_DATA=48 };
+enum { DF_AUTH_D40=0x0a, DF_AUTH_ISO=0x1a, DF_AUTH_AES=0xaa,
+       DF_AUTH_EV2_FIRST=0x71, DF_AUTH_EV2_NONFIRST=0x77 };
 
 typedef struct {
-    nfc_desfire_key_t key;
+    nfc_desfire_key_t keys[NFC_DESFIRE_KEYS_MAX];
+    size_t key_count;
     flipper_desfire_t session;
     uint8_t challenge[16], capabilities[6];
     uint8_t response[DF_FILE_MAX+16+8+7];
-    bool pending, collecting;
+    uint8_t pending;
+    bool collecting;
 } SecureTarget;
 
 struct FlipperDesfireTarget {
@@ -70,7 +74,30 @@ static void end_auth(FlipperDesfireTarget *target)
     mbedtls_platform_zeroize(secure->challenge,sizeof secure->challenge);
     mbedtls_platform_zeroize(secure->capabilities,sizeof secure->capabilities);
     mbedtls_platform_zeroize(secure->response,sizeof secure->response);
-    secure->pending=secure->collecting=false;
+    secure->pending=0;secure->collecting=false;
+}
+
+static bool authentication_command(uint8_t command)
+{
+    return command==DF_AUTH_D40 || command==DF_AUTH_ISO || command==DF_AUTH_AES ||
+        command==DF_AUTH_EV2_FIRST || command==DF_AUTH_EV2_NONFIRST;
+}
+
+static const nfc_desfire_key_t *auth_key(const FlipperDesfireTarget *target,uint8_t number,
+                                        uint8_t command)
+{
+    const SecureTarget *secure=target->secure;
+    for(size_t i=0;i<secure->key_count;i++){
+        const nfc_desfire_key_t *key=&secure->keys[i];
+        if(number!=key->number || memcmp(key->application,target->aid,3))continue;
+        switch(command){
+        case DF_AUTH_D40:return key->cipher<=NFC_DESFIRE_2K3DES?key:NULL;
+        case DF_AUTH_ISO:return key->cipher<=NFC_DESFIRE_3K3DES?key:NULL;
+        case DF_AUTH_AES:return key->cipher==NFC_DESFIRE_AES || key->cipher==NFC_DESFIRE_AES_EV2?key:NULL;
+        default:return key->cipher==NFC_DESFIRE_AES_EV2?key:NULL;
+        }
+    }
+    return NULL;
 }
 
 static uint8_t begin_auth(FlipperDesfireTarget *target,const uint8_t *cmd,size_t length,
@@ -78,16 +105,25 @@ static uint8_t begin_auth(FlipperDesfireTarget *target,const uint8_t *cmd,size_t
 {
     SecureTarget *secure=target->secure;
     if(!secure)return DF_PERMISSION;
-    end_auth(target);
-    if(length<3 || cmd[2]>6 || length!=3u+cmd[2])return DF_LENGTH;
-    if(memcmp(secure->key.application,target->aid,3) || cmd[1]!=secure->key.number)return DF_AUTH;
-    memcpy(secure->capabilities,cmd+3,cmd[2]);
-    secure->session.random(secure->session.random_context,secure->challenge,sizeof secure->challenge);
-    if(!flipper_desfire_ev2_challenge(&secure->session,&secure->key,secure->challenge,out)){
-        end_auth(target);
-        return DF_AUTH;
+    const bool first=cmd[0]==DF_AUTH_EV2_FIRST,nonfirst=cmd[0]==DF_AUTH_EV2_NONFIRST;
+    if(!nonfirst)end_auth(target);
+    if(first?(length<3 || cmd[2]>6 || length!=3u+cmd[2]):length!=2){
+        end_auth(target);return DF_LENGTH;
     }
-    secure->pending=true;*size=16;
+    const nfc_desfire_key_t *key=auth_key(target,cmd[1],cmd[0]);
+    if(!key || (nonfirst && (!secure->session.authenticated || !secure->session.ev2))){
+        end_auth(target);return DF_AUTH;
+    }
+    nfc_desfire_key_t auth=*key;
+    if(cmd[0]==DF_AUTH_AES)auth.cipher=NFC_DESFIRE_AES;
+    size_t nonce_size=flipper_desfire_target_nonce_size(auth.cipher);
+    if(first)memcpy(secure->capabilities,cmd+3,cmd[2]);
+    secure->session.random(secure->session.random_context,secure->challenge,nonce_size);
+    bool ok=flipper_desfire_target_challenge(&secure->session,&auth,cmd[0]==DF_AUTH_D40,
+                                             nonfirst,secure->challenge,out);
+    mbedtls_platform_zeroize(&auth,sizeof auth);
+    if(!ok){end_auth(target);return DF_AUTH;}
+    secure->pending=cmd[0];*size=nonce_size;
     return DF_MORE;
 }
 
@@ -95,22 +131,29 @@ static uint8_t finish_auth(FlipperDesfireTarget *target,const uint8_t *cmd,size_
                            uint8_t *out,size_t *size)
 {
     SecureTarget *secure=target->secure;
-    if(length!=33){end_auth(target);return DF_LENGTH;}
+    size_t nonce_size=flipper_desfire_target_nonce_size(secure->session.cipher);
+    if(length!=1+2*nonce_size){end_auth(target);return DF_LENGTH;}
+    bool first=secure->pending==DF_AUTH_EV2_FIRST;
     uint8_t transaction[4];
-    secure->session.random(secure->session.random_context,transaction,sizeof transaction);
-    memcpy(out,cmd+1,32);
-    bool ok=flipper_desfire_ev2_accept(&secure->session,secure->challenge,secure->capabilities,transaction,out);
-    secure->pending=false;
+    if(first)secure->session.random(secure->session.random_context,transaction,sizeof transaction);
+    memcpy(out,cmd+1,2*nonce_size);
+    bool ok=flipper_desfire_target_accept(&secure->session,secure->challenge,
+        first?secure->capabilities:NULL,first?transaction:NULL,out);
+    secure->pending=0;
     mbedtls_platform_zeroize(secure->challenge,sizeof secure->challenge);
     mbedtls_platform_zeroize(secure->capabilities,sizeof secure->capabilities);
-    if(!ok){mbedtls_platform_zeroize(out,32);return DF_AUTH;}
-    *size=32;
+    if(!ok){mbedtls_platform_zeroize(out,2*nonce_size);return DF_AUTH;}
+    *size=first?32:nonce_size;
     return DF_OK;
 }
 
 static uint8_t next_data(FlipperDesfireTarget *target,uint8_t *out,size_t *size)
 {
-    const size_t limit=target->secure && target->secure->collecting?DF_FILE_MAX:DF_FRAME_DATA;
+    size_t limit=target->secure && target->secure->collecting?DF_FILE_MAX:DF_FRAME_DATA;
+    if(target->version_step && target->remaining_size){
+        limit=7;
+        target->version_step--;
+    }
     *size=target->remaining_size<limit?target->remaining_size:limit;
     if(*size) {
         memcpy(out,target->remaining,*size);
@@ -212,8 +255,8 @@ static uint8_t native_command(FlipperDesfireTarget *target,const uint8_t *cmd,si
     if(cmd[0]==DF_MORE){
         if(target->secure && target->secure->pending)return finish_auth(target,cmd,length,out,size);
         if(length!=1)return DF_LENGTH;
-        if(target->version_step)return version_frame(target,out,size);
-        return target->remaining_size?next_data(target,out,size):DF_COMMAND;
+        if(target->remaining_size)return next_data(target,out,size);
+        return target->version_step?version_frame(target,out,size):DF_COMMAND;
     }
     target->remaining=NULL;target->remaining_size=0;target->version_step=0;
     if(target->secure && target->secure->pending)end_auth(target);
@@ -261,8 +304,9 @@ static uint8_t native_command(FlipperDesfireTarget *target,const uint8_t *cmd,si
     }
     case 0xf5:case 0xbd:case 0xad:case 0x6c:case 0xbb:case 0xab:
         return file_command(target,cmd,length,out,size);
-    case 0x71:return begin_auth(target,cmd,length,out,size);
-    case 0x0a:case 0x1a:case 0xaa:case 0x77:case 0x3d:case 0x8d:
+    case DF_AUTH_D40:case DF_AUTH_ISO:case DF_AUTH_AES:case DF_AUTH_EV2_FIRST:case DF_AUTH_EV2_NONFIRST:
+        return begin_auth(target,cmd,length,out,size);
+    case 0x3d:case 0x8d:
         return DF_PERMISSION;
     default:return DF_COMMAND;
     }
@@ -283,11 +327,8 @@ FlipperDesfireTarget *flipper_desfire_target_alloc(const uint8_t *document,size_
     return target;
 }
 
-bool flipper_desfire_target_set_key(FlipperDesfireTarget *target,const nfc_desfire_key_t *key,
-                                    flipper_desfire_random_t random,void *context)
+static bool valid_key(const FlipperDesfireTarget *target,const nfc_desfire_key_t *key)
 {
-    if(!target || !key || !random || target->secure || key->cipher!=NFC_DESFIRE_AES_EV2 ||
-       key->number>13)return false;
     const MfDesfireKeySettings *settings=NULL;
     if(!(key->application[0]|key->application[1]|key->application[2]))
         settings=&target->data->master_key_settings;
@@ -299,11 +340,25 @@ bool flipper_desfire_target_set_key(FlipperDesfireTarget *target,const nfc_desfi
                 settings=&app->key_settings;break;
             }
     }
-    /* The captured settings must identify an AES application and the key slot. */
-    if(!settings || (settings->flags&0x0c)!=8 || key->number>=settings->max_keys)return false;
+    if(!settings || key->number>=settings->max_keys || key->number>13 ||
+       (unsigned)key->cipher>NFC_DESFIRE_AES_EV2)return false;
+    const unsigned flags=key->cipher>=NFC_DESFIRE_AES?8:key->cipher==NFC_DESFIRE_3K3DES?4:0;
+    return (settings->flags&0x0c)==flags;
+}
+
+bool flipper_desfire_target_set_keys(FlipperDesfireTarget *target,const nfc_desfire_key_t *keys,
+                                     size_t count,flipper_desfire_random_t random,void *context)
+{
+    if(!target || !keys || !count || count>NFC_DESFIRE_KEYS_MAX || !random || target->secure)return false;
+    for(size_t i=0;i<count;i++){
+        if(!valid_key(target,&keys[i]))return false;
+        for(size_t j=0;j<i;j++)
+            if(keys[i].number==keys[j].number && !memcmp(keys[i].application,keys[j].application,3))return false;
+    }
     target->secure=calloc(1,sizeof *target->secure);
     if(!target->secure)return false;
-    target->secure->key=*key;
+    memcpy(target->secure->keys,keys,count*sizeof *keys);
+    target->secure->key_count=count;
     target->secure->session.random=random;
     target->secure->session.random_context=context;
     return true;
@@ -344,9 +399,10 @@ static uint8_t secured_command(FlipperDesfireTarget *target,const uint8_t *cmd,s
     *size=0;
     SecureTarget *secure=target->secure;
     if(!secure || !secure->session.authenticated || !length ||
-       cmd[0]==DF_MORE || cmd[0]==0x5a || cmd[0]==0x71)return native_command(target,cmd,length,out,size);
+       cmd[0]==DF_MORE || cmd[0]==0x5a || authentication_command(cmd[0]))
+        return native_command(target,cmd,length,out,size);
     target->remaining=NULL;target->remaining_size=0;
-    uint8_t mode=1;
+    uint8_t mode=secure->session.ev2?1:0;
     size_t header=1;
     switch(cmd[0]){
     case 0x64:case 0xf5:header=2;break;
@@ -363,23 +419,39 @@ static uint8_t secured_command(FlipperDesfireTarget *target,const uint8_t *cmd,s
     }
     default:return DF_PERMISSION;
     }
-    if(!flipper_desfire_ev2_check_command(&secure->session,cmd,length,header,mode)){
-        end_auth(target);
-        return DF_INTEGRITY;
+    flipper_desfire_t *session=&secure->session;
+    if(session->ev2){
+        if(!flipper_desfire_ev2_check_command(session,cmd,length,header,mode)){
+            end_auth(target);return DF_INTEGRITY;
+        }
+        if(!mode)return native_command(target,cmd,header,out,size);
+    }else{
+        if(length!=header)return DF_LENGTH;
+        if(!session->d40){
+            uint8_t mac[16];
+            if(!flipper_desfire_cmac(session,cmd,length,mac)){
+                end_auth(target);return DF_INTEGRITY;
+            }
+        }else if(!mode)return native_command(target,cmd,header,out,size);
     }
-    if(!mode)return native_command(target,cmd,header,out,size);
 
+    const size_t prefix=7;
+    uint8_t *payload=secure->response+prefix;
     secure->collecting=true;
     size_t total=0;
-    uint8_t status=native_command(target,cmd,header,secure->response+7,&total);
+    uint8_t status=native_command(target,cmd,header,payload,&total);
     secure->collecting=false;
-    if(status!=DF_OK || !flipper_desfire_ev2_protect_reply(&secure->session,mode,secure->response,
-                                                         sizeof secure->response,&total)){
+    bool protected=status==DF_OK && (session->ev2?
+        flipper_desfire_ev2_protect_reply(session,mode,secure->response,sizeof secure->response,&total):
+        flipper_desfire_legacy_protect_reply(session,mode,payload,sizeof secure->response-prefix,&total));
+    if(!protected){
         end_auth(target);
         target->remaining=NULL;target->remaining_size=0;
         return status==DF_OK?DF_INTEGRITY:status;
     }
-    target->remaining=secure->response+7;target->remaining_size=total;
+    target->remaining=payload;target->remaining_size=total;
+    /* GetVersion uses two seven-byte continuations before the final chunk. */
+    if(cmd[0]==0x60)target->version_step=2;
     return next_data(target,out,size);
 }
 

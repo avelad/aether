@@ -393,7 +393,8 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
     if(req->mode==FLIPPER_EMU_MODE_DESFIRE){
         isodep.desfire=flipper_desfire_target_alloc(req->dump,req->dump_len,req->uid,req->uid_len);
         if(!isodep.desfire)return FLIPPER_EMU_ERROR;
-        if(req->desfire_key && !flipper_desfire_target_set_key(isodep.desfire,req->desfire_key,
+        if(req->desfire_key_count && !flipper_desfire_target_set_keys(isodep.desfire,req->desfire_keys,
+            req->desfire_key_count,
                                                                desfire_random,NULL)){
             flipper_desfire_target_free(isodep.desfire);
             return FLIPPER_EMU_ERROR;
@@ -495,7 +496,7 @@ flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req) {
         "emulating %s, UID %u bytes, SAK %02X%s",
         capturing ? "Ultralight/NTAG reader unlock" :
         classic ? "MIFARE Classic" : ultralight ? "MIFARE Ultralight/NTAG" :
-        isodep.desfire ? (req->desfire_key ? "DESFire EV2" : "DESFire public files") : ndef ? "Type 4 NDEF" : "NFC-A",
+        isodep.desfire ? (req->desfire_key_count ? "DESFire authenticated" : "DESFire public files") : ndef ? "Type 4 NDEF" : "NFC-A",
         req->uid_len,
         req->sak,
         classic || ultralight || capturing || isodep.desfire || ndef ? "" : " (anticollision only)");

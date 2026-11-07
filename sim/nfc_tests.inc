@@ -664,9 +664,15 @@ static int run_nfc_test(void)
             }
             key=nfc_field_at(2);
             step("the emulation key is masked",key && lv_textarea_get_password_mode(key));
+            lv_obj_t *extra=nfc_field_at(3);
+            step("the extra keys are masked",extra && lv_textarea_get_password_mode(extra));
+            if(extra)lv_textarea_set_text(extra,"0=101112131415161718191a1b1c1d1e1f");
+            step("reject repeated key slots",nfc_tap_visible("Emulate"));settle(30);
+            step("duplicate key error is visible",nfc_says("Check the extra key slots and lengths. Slots must be unique."));
+            if(extra)lv_textarea_set_text(extra,"1=101112131415161718191a1b1c1d1e1f");
             nfc_capture("desfire-ev2-emulate-form",wide);
             step("start EV2 emulation",nfc_tap_visible("Emulate"));settle(100);
-            step("the target announces read-only EV2 emulation",nfc_says("Read-only EV2 emulation. The AES key is used for this session."));
+            step("the target announces authenticated emulation",nfc_says("Read-only emulation. Keys are used for this session."));
             nfc_capture("desfire-ev2-emulate",wide);
             step("stop EV2 emulation",nfc_tap_visible("Stop"));settle(30);
             step("stopping releases NFC",os_chip_foreground(OS_CHIP_NFC)==NULL);

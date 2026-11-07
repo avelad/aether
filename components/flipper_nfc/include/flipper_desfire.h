@@ -15,7 +15,7 @@ typedef struct {
     uint8_t key[24],iv[16],key_number;
     uint8_t ev2_mac_key[16],transaction[4];
     uint16_t counter;
-    bool authenticated,ev2;
+    bool authenticated,ev2,d40;
 } flipper_desfire_t;
 void flipper_desfire_clear(flipper_desfire_t *s);
 bool flipper_desfire_authenticate(flipper_desfire_t *s,const nfc_desfire_key_t *key);
@@ -30,11 +30,15 @@ bool flipper_desfire_cmac(flipper_desfire_t *s,const uint8_t *data,size_t size,u
 /* Transaction completion uses authenticated EV2 MACs. */
 int flipper_desfire_ev2_transaction(flipper_desfire_t *s,bool commit);
 
-/* PICC-side EV2. The caller owns the pending challenge and capabilities. */
-bool flipper_desfire_ev2_challenge(flipper_desfire_t *s,const nfc_desfire_key_t *key,
-                                  const uint8_t challenge[16],uint8_t encrypted[16]);
-bool flipper_desfire_ev2_accept(flipper_desfire_t *s,const uint8_t challenge[16],
-    const uint8_t capabilities[6],const uint8_t transaction[4],uint8_t token[32]);
+/* PICC authentication. The caller owns the pending challenge and capabilities. */
+size_t flipper_desfire_target_nonce_size(nfc_desfire_cipher_t cipher);
+bool flipper_desfire_target_challenge(flipper_desfire_t *s,const nfc_desfire_key_t *key,
+    bool d40,bool nonfirst,const uint8_t *challenge,uint8_t *encrypted);
+/* A transaction and capabilities are supplied only for EV2First. */
+bool flipper_desfire_target_accept(flipper_desfire_t *s,const uint8_t *challenge,
+    const uint8_t *capabilities,const uint8_t *transaction,uint8_t token[32]);
+bool flipper_desfire_legacy_protect_reply(flipper_desfire_t *s,uint8_t mode,uint8_t *data,
+    size_t capacity,size_t *length);
 bool flipper_desfire_ev2_check_command(flipper_desfire_t *s,const uint8_t *cmd,
                                        size_t length,size_t plain_length,uint8_t mode);
 bool flipper_desfire_ev2_protect_reply(flipper_desfire_t *s,uint8_t mode,uint8_t *data,

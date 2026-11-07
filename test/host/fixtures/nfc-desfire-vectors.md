@@ -10,7 +10,9 @@ authentication from ISO 3K3DES and AES EV1 authentication. The adapter uses
 mbedtls primitives, bounded allocations, cancellation and operation-local keys.
 
 `nfc-desfire-auth.h` contains fixed wire transcripts for all four key types and
-plain, MACed and encrypted reads. Inputs are:
+plain, MACed and encrypted reads. The target exercises each transcript and
+additional AuthenticateISO transcripts with eight-byte nonces for DES/2K3DES.
+Inputs are:
 
 - authentication key: ascending bytes from `00`, of length 8/16/24/16;
 - reader challenge: ascending bytes from `00`, of length 8/8/16/16;
@@ -51,6 +53,10 @@ The fixed transaction ID is `11 22 33 44`. The encrypted pre-read returns
 `DE AD BE EF` from offset 2, and the verified write replaces those four
 bytes with `AA BB CC DD`. Independent tests reject bad range, cancellation,
 and an altered response after the write.
+The NonFirst transcript switches to a second key after two protected commands.
+Its next encrypted read uses the original transaction ID and the retained
+counter with the new session keys. The target also rejects NonFirst outside
+an authenticated EV2 session and clears authentication on a bad token.
 
 Type-4 tests use NXP
 [AN11004](https://www.nxp.com/docs/en/application-note/AN11004.pdf) for NDEF

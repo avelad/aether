@@ -1292,11 +1292,16 @@ bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, si
     return s_nfc_operation;
 }
 bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
-                                     const nfc_desfire_key_t *key)
+                                     const nfc_desfire_key_t *keys,size_t key_count)
 {
     const uint8_t aid[]={1,2,3};
-    if(!key || key->cipher!=NFC_DESFIRE_AES_EV2 || key->number || memcmp(key->application,aid,3))return false;
-    for(unsigned i=0;i<16;i++)if(key->bytes[i]!=i)return false;
+    if(!keys || !key_count || key_count>2 || keys[0].cipher!=NFC_DESFIRE_AES_EV2 ||
+       keys[0].number || memcmp(keys[0].application,aid,3))return false;
+    if(getenv("AETHER_NFC_DESFIRE_WRITE_UI") && key_count!=2)return false;
+    if(key_count==2 && (keys[1].cipher!=NFC_DESFIRE_AES_EV2 || keys[1].number!=1 ||
+       memcmp(keys[1].application,aid,3)))return false;
+    for(unsigned i=0;i<16;i++)
+        if(keys[0].bytes[i]!=i || (key_count==2 && keys[1].bytes[i]!=i+16))return false;
     return board_nfc_emulate_start(tag,data,length);
 }
 bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,

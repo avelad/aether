@@ -50,33 +50,41 @@ def crc32(data):
         for _ in range(8):crc=(crc>>1)^(0xedb88320 if crc&1 else 0)
     return crc.to_bytes(4,'little')
 
+def auth_vectors(kinds):
+    for kind,opcode in kinds:
+        key=bytes(range([8,16,24,16][kind]))
+        bsize=16 if kind==3 else 8
+        n=8 if kind<2 else 16
+        d40=opcode==0x0a
+        a=bytes(range(n));b=bytes(range(16,16+n));zero=bytes(bsize)
+        eb,iv=cbc(kind,key,b,zero)
+        token,iv=cbc(kind,key,a+b[1:]+b[:1],zero if d40 else iv,encrypt=not d40)
+        # The PICC's last token is a standard CBC encryption in all schemes.
+        ea,_=cbc(kind,key,a[1:]+a[:1],zero if d40 else iv)
+        session=a[:4]+b[:4]
+        if kind==1:session+=a[4:8]+b[4:8]
+        if kind==2:session+=a[6:10]+b[6:10]+a[12:16]+b[12:16]
+        if kind==3:session+=a[12:16]+b[12:16]
+        command=bytes.fromhex('bd01000000040000');plain=bytes.fromhex('deadbeef')
+        for mode in [0,1,3]:
+            iv=zero if d40 else cmac(kind,session,command,zero)
+            if mode==3:
+                body=plain+(crc16(plain) if d40 else crc32(plain+b'\0'))
+                body+=bytes((-len(body))%bsize);reply=cbc(kind,session,body,iv)[0]
+            elif not d40:reply=plain+cmac(kind,session,plain+b'\0',iv)[:8]
+            elif mode==1:
+                body=plain+bytes((-len(plain))%bsize);reply=plain+cbc(kind,session,body,zero)[0][-8:-4]
+            else:reply=plain
+            values=[key.hex(),bytes([opcode,0]).hex(),
+                    'af'+eb.hex(),'af'+token.hex(),'00'+ea.hex(),session.hex(),'00'+reply.hex()]
+            yield '    {'+str(kind)+','+str(mode)+','+','.join('"'+v+'"' for v in values)+'},'
+
 lines=['/* Fixed OpenSSL ECB/CBC oracle transcripts; see nfc-desfire-vectors.md. */',
        'typedef struct {unsigned cipher,mode;const char *key,*start,*b,*token,*a,*session,*reply;} DfVector;',
        'static const DfVector df_vectors[]={']
-for kind,size in enumerate([8,16,24,16]):
-    key=bytes(range(size));bsize=16 if kind==3 else 8;n=8 if kind<2 else 16
-    a=bytes(range(n));b=bytes(range(16,16+n));zero=bytes(bsize)
-    eb,iv=cbc(kind,key,b,zero)
-    token,iv=cbc(kind,key,a+b[1:]+b[:1],zero if kind<2 else iv,encrypt=kind>=2)
-    # Card's last token is a standard CBC encryption in all schemes.
-    ea,_=cbc(kind,key,a[1:]+a[:1],zero if kind<2 else iv)
-    session=a[:4]+b[:4]
-    if kind==1:session+=a[4:8]+b[4:8]
-    if kind==2:session+=a[6:10]+b[6:10]+a[12:16]+b[12:16]
-    if kind==3:session+=a[12:16]+b[12:16]
-    command=bytes.fromhex('bd01000000040000');plain=bytes.fromhex('deadbeef')
-    for mode in [0,1,3]:
-        iv=cmac(kind,session,command,zero) if kind>=2 else zero
-        if mode==3:
-            body=plain+(crc32(plain+b'\0') if kind>=2 else crc16(plain))
-            body+=bytes((-len(body))%bsize);reply=cbc(kind,session,body,iv)[0]
-        elif kind>=2:reply=plain+cmac(kind,session,plain+b'\0',iv)[:8]
-        elif mode==1:
-            body=plain+bytes((-len(plain))%bsize);reply=plain+cbc(kind,session,body,zero)[0][-8:-4]
-        else:reply=plain
-        values=[key.hex(),bytes([0xaa if kind==3 else 0x1a if kind==2 else 0x0a,0]).hex(),
-                'af'+eb.hex(),'af'+token.hex(),'00'+ea.hex(),session.hex(),'00'+reply.hex()]
-        lines.append('    {'+str(kind)+','+str(mode)+','+','.join('"'+v+'"' for v in values)+'},')
+lines.extend(auth_vectors(enumerate([0x0a,0x0a,0x1a,0xaa])))
+lines.extend(['};','static const DfVector df_iso_short_vectors[]={'])
+lines.extend(auth_vectors([(0,0x1a),(1,0x1a)]))
 lines.append('};')
 Path('test/host/fixtures/nfc-desfire-auth.h').write_text('\n'.join(lines)+'\n')
 
@@ -149,7 +157,20 @@ backup=ev2[:6]+[
 abort=backup[:9]+[(backup[9][0],'9d')]+ev2[4:6]+[ev2_step(0,'a7',b'',b'')]
 large_tx,large_reply=ev2_step(2,'ad02000000460000',b'',bytes(range(70)),True)
 large=[(large_tx,'af'+large_reply[2:98]),('af','00'+large_reply[98:])]
+second_key=bytes(range(16,32))
+second_a=bytes(range(32,48))
+nonfirst=[
+    ('7701','af'+cbc(3,second_key,b,zero)[0].hex()),
+    ('af'+cbc(3,second_key,second_a+b[1:]+b[:1],zero)[0].hex(),
+     '00'+cbc(3,second_key,second_a[1:]+second_a[:1],zero)[0].hex()),
+]
+# NonFirst changes the keys while retaining the previous TI and counter (2).
+mix=second_a[:2]+bytes(x^y for x,y in zip(second_a[2:8],b))+b[6:]+second_a[8:]
+enc_key=cmac(3,second_key,bytes.fromhex('a55a00010080')+mix,zero)
+mac_key=cmac(3,second_key,bytes.fromhex('5aa500010080')+mix,zero)
+nonfirst.append(ev2_step(2,'ad03000000040000',b'',bytes.fromhex('12345678'),True))
 with Path('test/host/fixtures/nfc-desfire-ev2.h').open('a') as output:
-    for name,steps in [('ev2_backup',backup),('ev2_abort',abort),('ev2_target_large',large)]:
+    for name,steps in [('ev2_backup',backup),('ev2_abort',abort),('ev2_target_large',large),
+                       ('ev2_nonfirst',nonfirst)]:
         output.write('static const Step '+name+'[]={\n'+
                      ''.join('    {"'+tx+'","'+rx+'"},\n' for tx,rx in steps)+'};\n')

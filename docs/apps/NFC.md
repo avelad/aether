@@ -576,15 +576,21 @@ does — holding the emulated data itself:
 
 - **DESFire application mode** — `Nfc → iso14443_3a → DESFire`.
   The public action serves captured public directories, settings, standard and
-  backup data, values and records. Read with options also offers Emulate DESFire
-  with key for a capture that includes an AES application's key settings. The
-  user supplies one AID, key number and AES-128 key. The target supports
-  AuthenticateEV2First and enforces the captured read access and communication
-  mode. It verifies command MACs and protects replies before fragmentation.
-  Credentials stay in memory for the emulation session. Field loss and
-  application selection end authentication. Both modes are read-only and use
-  FIFO transmission. EV1/D40 target authentication, EV2NonFirst and on-air
-  reader interoperability are outside the verified coverage.
+  backup data, values and records. Read with options offers Emulate DESFire
+  with key for a capture with application key settings. The user supplies an
+  AID, cipher, key slot and hexadecimal key. Additional keys for the same
+  application and cipher use comma-separated `slot=hex` entries. The target
+  checks each slot and cipher against the capture and enforces its read access
+  and communication mode.
+  D40 accepts DES and 2K3DES. EV1 accepts DES, 2K3DES, 3K3DES and AES. The AES EV2
+  selection also accepts EV1 AES authentication. AuthenticateEV2NonFirst
+  requires an active EV2 session and derives new session keys while keeping
+  the transaction identifier and command counter. Responses use the session's
+  plain, MACed or encrypted format before fragmentation. Credentials stay in
+  memory for the emulation session. Field loss and application selection end
+  authentication. Both modes are read-only and use FIFO transmission. Host
+  vectors cover authentication and protected reads. Physical reader
+  interoperability remains a hardware check.
 
 The `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
 the chain head, exactly like `nfc_listener_start_callback()`.

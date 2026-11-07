@@ -487,9 +487,14 @@ static void ev2_emulate(void)
     size_t length=fread(doc,1,sizeof doc,fp);fclose(fp);
     const uint8_t uid[]={4,0x11,0x22,0x33,0x44,0x55,0x66};
     FlipperDesfireTarget *target=flipper_desfire_target_alloc(doc,length,uid,sizeof uid);
-    nfc_desfire_key_t key={.cipher=NFC_DESFIRE_AES_EV2,.application={1,2,3}};
-    for(unsigned i=0;i<16;i++)key.bytes[i]=i;
-    assert(target && flipper_desfire_target_set_key(target,&key,ev2_target_random,NULL));
+    nfc_desfire_key_t keys[]={
+        {.cipher=NFC_DESFIRE_AES_EV2,.application={1,2,3}},
+        {.cipher=NFC_DESFIRE_AES_EV2,.application={1,2,3},.number=1},
+    };
+    for(unsigned i=0;i<16;i++){keys[0].bytes[i]=i;keys[1].bytes[i]=i+16;}
+    assert(target && !flipper_desfire_target_set_keys(target,(nfc_desfire_key_t[]){keys[0],keys[0]},
+                                                    2,ev2_target_random,NULL));
+    assert(flipper_desfire_target_set_keys(target,keys,2,ev2_target_random,NULL));
     uint8_t rx[64];
     const uint8_t rats[]={0xe0,0x80};
     assert(flipper_desfire_target_frame(target,rats,sizeof rats,rx)==3 && rx[2]==0x90);
@@ -509,6 +514,18 @@ static void ev2_emulate(void)
     target_step(target,0,&ev2_write[3]);
     target_step(target,1,&(Step){"9071000002000000","07feef74e1d5036e900eee118e94929391af"});
     target_step(target,0,&(Step){"af0000000000000000000000000000000000000000000000000000000000000000","ae"});
+
+    flipper_desfire_target_reset(target);
+    assert(flipper_desfire_target_frame(target,rats,sizeof rats,rx)==3);
+    target_step(target,0,&ev2_write[3]);
+    target_step(target,1,&(Step){"7701","ae"});
+    for(unsigned i=4;i<=7;i++)target_step(target,i&1,&ev2_write[i]);
+    target_step(target,0,&(Step){"ad03000000040000","9d"});
+    for(unsigned i=0;i<3;i++)target_step(target,(i+1)&1,&ev2_nonfirst[i]);
+    target_step(target,0,&(Step){"ad01020000040000","9d"});
+    target_step(target,1,&ev2_nonfirst[0]);
+    target_step(target,0,&(Step){"af0000000000000000000000000000000000000000000000000000000000000000","ae"});
+    target_step(target,1,&(Step){"7701","ae"});
     flipper_desfire_target_free(target);
 }
 

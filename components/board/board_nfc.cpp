@@ -1014,8 +1014,8 @@ static uint8_t  s_emu_sak;
 static uint8_t  s_emu_mode;              /* flipper_emu_mode_t */
 EXT_RAM_BSS_ATTR static uint8_t s_emu_data[DUMP_MAX];
 static uint8_t *s_emu_document;
-static nfc_desfire_key_t s_emu_desfire_key;
-static bool s_emu_desfire_protected;
+static nfc_desfire_key_t s_emu_desfire_keys[NFC_DESFIRE_KEYS_MAX];
+static size_t s_emu_desfire_key_count;
 static size_t   s_emu_len;
 static volatile uint8_t s_emu_active;    /* set by the Flipper worker thread */
 static volatile board_nfc_emu_state_t s_emu_state;
@@ -1040,7 +1040,8 @@ static void emu_task(void *arg)
     req.atqa[1] = (uint8_t)(s_emu_atqa >> 8);
     req.sak     = s_emu_sak;
     req.tag=&s_emu_tag;
-    req.desfire_key=s_emu_desfire_protected?&s_emu_desfire_key:nullptr;
+    req.desfire_keys=s_emu_desfire_keys;
+    req.desfire_key_count=s_emu_desfire_key_count;
     req.dump    = s_emu_document?s_emu_document:s_emu_len?s_emu_data:nullptr;
     req.dump_len = s_emu_len;
     req.blocks = s_emu_tag.blocks;
@@ -1064,8 +1065,8 @@ static void emu_task(void *arg)
     }
 
     const bool ok=flipper_emu_run(&req)==FLIPPER_EMU_DONE;
-    mbedtls_platform_zeroize(&s_emu_desfire_key,sizeof s_emu_desfire_key);
-    s_emu_desfire_protected=false;
+    mbedtls_platform_zeroize(s_emu_desfire_keys,sizeof s_emu_desfire_keys);
+    s_emu_desfire_key_count=0;
     free(s_emu_document);s_emu_document=nullptr;
     if(!ok && !capture)s_emu_state=BOARD_NFC_EMU_ERROR;
 
@@ -1094,7 +1095,7 @@ extern "C" bool board_nfc_v_emulation_available(void){return flipper_nfc_signal_
 
 static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,bool capture,
                           board_nfc_classic_snapshot_cb completion=nullptr,void *context=nullptr,
-                          const nfc_desfire_key_t *key=nullptr)
+                          const nfc_desfire_key_t *keys=nullptr,size_t key_count=0)
 {
     if (!nfc_chip_ready() || tag == NULL) return false;
     const bool nfcv=tag->kind==BOARD_NFC_V && data && flipper_nfc_v_emulatable(tag,len) && board_nfc_v_emulation_available();
@@ -1122,15 +1123,15 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
         data && len && len<=FLIPPER_NFC_PAYLOAD_MAX;
     const bool ndef=!capture && tag->type==BOARD_NFC_T_TYPE4 && tag->ndef_captured &&
         data && len && len<=FLIPPER_NFC_PAYLOAD_MAX;
-    if(key && (!desfire || key->cipher!=NFC_DESFIRE_AES_EV2 || key->number>13))return false;
+    if(key_count && (!keys || !desfire || key_count>NFC_DESFIRE_KEYS_MAX))return false;
     const bool structured=desfire || ndef;
     if(structured){
         s_emu_document=(uint8_t *)heap_caps_malloc(len,MALLOC_CAP_SPIRAM);
         if(!s_emu_document)return false;
         memcpy(s_emu_document,data,len);
     }
-    s_emu_desfire_protected=key!=nullptr;
-    if(key)s_emu_desfire_key=*key;
+    s_emu_desfire_key_count=key_count;
+    if(key_count)memcpy(s_emu_desfire_keys,keys,key_count*sizeof *keys);
     s_emu_completion=completion;s_emu_context=context;
     s_emu_tag = *tag;
     s_emu_mode = capture ? FLIPPER_EMU_MODE_UID : felica ? FLIPPER_EMU_MODE_FELICA :
@@ -1157,8 +1158,8 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
      * own worker thread, but this task drives the bring-up and teardown. */
     if (xTaskCreate(emu_task, "board_nfc_emu", 8192, NULL, 5, &s_task) != pdPASS) {
         free(s_emu_document);s_emu_document=nullptr;
-        mbedtls_platform_zeroize(&s_emu_desfire_key,sizeof s_emu_desfire_key);
-        s_emu_desfire_protected=false;
+        mbedtls_platform_zeroize(s_emu_desfire_keys,sizeof s_emu_desfire_keys);
+        s_emu_desfire_key_count=0;
         s_task = NULL;
         s_emulating = false;
         s_emu_state = BOARD_NFC_EMU_ERROR;
@@ -1171,8 +1172,8 @@ static bool emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t 
 }
 
 extern "C" bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
-                                                   const nfc_desfire_key_t *key)
-{return key && emulate_start(tag,data,length,false,nullptr,nullptr,key);}
+                                                   const nfc_desfire_key_t *keys,size_t key_count)
+{return key_count && emulate_start(tag,data,length,false,nullptr,nullptr,keys,key_count);}
 
 extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t len)
 {return emulate_start(tag,data,len,false);}
@@ -1913,7 +1914,7 @@ extern "C" bool   board_nfc_write_start(const board_nfc_tag_t *t, const uint8_t 
 extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
 { if (pct) *pct = 0; return BOARD_NFC_WR_IDLE; }
 extern "C" bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *,const uint8_t *,size_t,
-                                                   const nfc_desfire_key_t *){return false;}
+                                                   const nfc_desfire_key_t *,size_t){return false;}
 extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *t, const uint8_t *d, size_t l)
 { (void)t; (void)d; (void)l; return false; }
 extern "C" bool board_nfc_classic_sync_start(const board_nfc_tag_t *,const uint8_t *,const uint8_t *,size_t){return false;}

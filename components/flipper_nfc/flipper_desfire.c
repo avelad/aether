@@ -13,7 +13,7 @@ void flipper_desfire_clear(flipper_desfire_t *s){
     mbedtls_platform_zeroize(s->key,sizeof s->key);mbedtls_platform_zeroize(s->iv,sizeof s->iv);
     mbedtls_platform_zeroize(s->ev2_mac_key,sizeof s->ev2_mac_key);
     memset(s->transaction,0,sizeof s->transaction);
-    s->counter=0;s->ev2=false;s->authenticated=false;s->key_number=0xff;
+    s->counter=0;s->ev2=false;s->d40=false;s->authenticated=false;s->key_number=0xff;
 }
 static bool ecb(const flipper_desfire_t *s,bool encrypt,const uint8_t *in,uint8_t *out){
     int result=-1;
@@ -119,37 +119,73 @@ done:
     return ok;
 }
 
-bool flipper_desfire_ev2_challenge(flipper_desfire_t *s,const nfc_desfire_key_t *key,
-                                  const uint8_t challenge[16],uint8_t encrypted[16])
+static void derive_legacy_key(flipper_desfire_t *s,const uint8_t *a,const uint8_t *b)
 {
+    mbedtls_platform_zeroize(s->key,sizeof s->key);
+    memcpy(s->key,a,4);memcpy(s->key+4,b,4);
+    if(s->cipher==NFC_DESFIRE_2K3DES){memcpy(s->key+8,a+4,4);memcpy(s->key+12,b+4,4);}
+    else if(s->cipher==NFC_DESFIRE_AES){memcpy(s->key+8,a+12,4);memcpy(s->key+12,b+12,4);}
+    else if(s->cipher==NFC_DESFIRE_3K3DES){
+        memcpy(s->key+8,a+6,4);memcpy(s->key+12,b+6,4);memcpy(s->key+16,a+12,4);memcpy(s->key+20,b+12,4);
+    }
+    memset(s->iv,0,sizeof s->iv);
+}
+
+size_t flipper_desfire_target_nonce_size(nfc_desfire_cipher_t cipher)
+{
+    return cipher<=NFC_DESFIRE_2K3DES?8:16;
+}
+
+bool flipper_desfire_target_challenge(flipper_desfire_t *s,const nfc_desfire_key_t *key,
+    bool d40,bool nonfirst,const uint8_t *challenge,uint8_t *encrypted)
+{
+    if(nonfirst && (!s->authenticated || !s->ev2 || key->cipher!=NFC_DESFIRE_AES_EV2))return false;
+    uint8_t transaction[4];
+    memcpy(transaction,s->transaction,sizeof transaction);
+    uint16_t counter=s->counter;
     flipper_desfire_clear(s);
-    s->cipher=NFC_DESFIRE_AES;
+    if(nonfirst){
+        memcpy(s->transaction,transaction,sizeof transaction);
+        s->counter=counter;
+    }
+    s->ev2=key->cipher==NFC_DESFIRE_AES_EV2;
+    s->d40=d40;
+    s->cipher=s->ev2?NFC_DESFIRE_AES:key->cipher;
     s->key_number=key->number;
-    memcpy(s->key,key->bytes,16);
-    memcpy(encrypted,challenge,16);
-    if(cbc(s,encrypted,16,true,true))return true;
+    memcpy(s->key,key->bytes,sizeof s->key);
+    size_t n=flipper_desfire_target_nonce_size(s->cipher);
+    memcpy(encrypted,challenge,n);
+    if(cbc(s,encrypted,n,true,true))return true;
     flipper_desfire_clear(s);
     return false;
 }
 
-bool flipper_desfire_ev2_accept(flipper_desfire_t *s,const uint8_t challenge[16],
-    const uint8_t capabilities[6],const uint8_t transaction[4],uint8_t token[32])
+bool flipper_desfire_target_accept(flipper_desfire_t *s,const uint8_t *challenge,
+    const uint8_t *capabilities,const uint8_t *transaction,uint8_t token[32])
 {
     uint8_t a[16],rotated[16];
-    memcpy(rotated,challenge,16);rotate(rotated,16);
-    memset(s->iv,0,sizeof s->iv);
-    bool ok=cbc(s,token,32,false,false) && equal(rotated,token+16,16);
+    const size_t n=flipper_desfire_target_nonce_size(s->cipher);
+    const bool d40=s->d40;
+    memcpy(rotated,challenge,n);rotate(rotated,n);
+    if(d40 || s->ev2)memset(s->iv,0,sizeof s->iv);
+    /* D40 uses the DES decrypt primitive on the reader's outgoing token. */
+    bool ok=cbc(s,token,2*n,false,d40) && equal(rotated,token+n,n);
     if(ok){
-        memcpy(a,token,16);memcpy(rotated,a,16);rotate(rotated,16);
-        memcpy(token,transaction,4);memcpy(token+4,rotated,16);
-        memset(token+20,0,6);memcpy(token+26,capabilities,6);
-        memset(s->iv,0,sizeof s->iv);
-        ok=cbc(s,token,32,true,true) && ev2_keys(s,a,challenge);
+        memcpy(a,token,n);memcpy(rotated,a,n);rotate(rotated,n);
+        size_t reply_size=n;
+        if(s->ev2 && transaction){
+            memcpy(token,transaction,4);memcpy(token+4,rotated,n);
+            memset(token+20,0,6);memcpy(token+26,capabilities,6);
+            reply_size=32;
+            memcpy(s->transaction,transaction,4);
+        }else memcpy(token,rotated,n);
+        if(d40 || s->ev2)memset(s->iv,0,sizeof s->iv);
+        ok=cbc(s,token,reply_size,true,true);
+        if(ok && s->ev2)ok=ev2_keys(s,a,challenge);
+        else if(ok)derive_legacy_key(s,a,challenge);
     }
-    if(ok){
-        memcpy(s->transaction,transaction,4);
-        s->authenticated=s->ev2=true;
-    }else flipper_desfire_clear(s);
+    if(ok)s->authenticated=true;
+    else flipper_desfire_clear(s);
     mbedtls_platform_zeroize(a,sizeof a);
     mbedtls_platform_zeroize(rotated,sizeof rotated);
     return ok;
@@ -161,6 +197,7 @@ bool flipper_desfire_authenticate(flipper_desfire_t *s,const nfc_desfire_key_t *
     if(key->cipher==NFC_DESFIRE_AES_EV2)return authenticate_ev2(s,key);
     s->cipher=key->cipher;memcpy(s->key,key->bytes,sizeof s->key);
     bool legacy=s->cipher<=NFC_DESFIRE_2K3DES;
+    s->d40=legacy;
     uint8_t cmd[]={s->cipher==NFC_DESFIRE_AES?0xaa:legacy?0x0a:0x1a,key->number};
     uint8_t reply[17],a[16],b[16],token[33];size_t got=0,n=legacy?8:16;bool ok=false;
     if(!frame(s,cmd,sizeof cmd,reply,sizeof reply,&got) || got!=n+1 || reply[0]!=0xaf)goto done;
@@ -173,13 +210,8 @@ bool flipper_desfire_authenticate(flipper_desfire_t *s,const nfc_desfire_key_t *
     rotate(a,n);if(!equal(a,reply+1,n))goto done;
     /* Undo the rotation before deriving the DESFire session key. */
     uint8_t last=a[n-1];memmove(a+1,a,n-1);a[0]=last;
-    mbedtls_platform_zeroize(s->key,sizeof s->key);memcpy(s->key,a,4);memcpy(s->key+4,b,4);
-    if(s->cipher==NFC_DESFIRE_2K3DES){memcpy(s->key+8,a+4,4);memcpy(s->key+12,b+4,4);}
-    else if(s->cipher==NFC_DESFIRE_AES){memcpy(s->key+8,a+12,4);memcpy(s->key+12,b+12,4);}
-    else if(s->cipher==NFC_DESFIRE_3K3DES){
-        memcpy(s->key+8,a+6,4);memcpy(s->key+12,b+6,4);memcpy(s->key+16,a+12,4);memcpy(s->key+20,b+12,4);
-    }
-    memset(s->iv,0,sizeof s->iv);s->authenticated=true;s->key_number=key->number;ok=true;
+    derive_legacy_key(s,a,b);
+    s->authenticated=true;s->key_number=key->number;ok=true;
 done:
     mbedtls_platform_zeroize(a,sizeof a);mbedtls_platform_zeroize(b,sizeof b);mbedtls_platform_zeroize(token,sizeof token);
     mbedtls_platform_zeroize(reply,sizeof reply);if(!ok)flipper_desfire_clear(s);return ok;
@@ -190,8 +222,63 @@ static uint32_t crc32(const uint8_t *data,size_t n){
 static uint16_t crc16(const uint8_t *data,size_t n){
     uint16_t crc=0x6363;for(size_t i=0;i<n;i++){uint8_t b=data[i]^(uint8_t)crc;b^=b<<4;crc=(crc>>8)^((uint16_t)b<<8)^((uint16_t)b<<3)^(b>>4);}return crc;
 }
+static bool d40_mac(flipper_desfire_t *s,const uint8_t *data,size_t size,uint8_t mac[16])
+{
+    memset(s->iv,0,sizeof s->iv);
+    size_t offset=0;
+    do{
+        size_t take=size-offset;
+        if(take>8)take=8;
+        memset(mac,0,8);
+        if(take)memcpy(mac,data+offset,take);
+        if(!cbc(s,mac,8,true,true))return false;
+        offset+=take;
+    }while(offset<size);
+    return true;
+}
+
+static uint32_t response_crc32(const uint8_t *data,size_t size)
+{
+    uint32_t crc=crc32(data,size);
+    /* A successful EV1 response includes the zero status byte in its CRC. */
+    for(unsigned bit=0;bit<8;bit++)crc=(crc>>1)^(0xedb88320u&-(crc&1));
+    return crc;
+}
+
+bool flipper_desfire_legacy_protect_reply(flipper_desfire_t *s,uint8_t mode,uint8_t *data,
+    size_t capacity,size_t *length)
+{
+    size_t n=*length;
+    const bool d40=s->d40;
+    if(n>capacity)return false;
+    if(mode==3){
+        const size_t crc_size=d40?2:4,b=block_size(s);
+        const size_t padded=(n+crc_size+b-1)/b*b;
+        if(padded>capacity)return false;
+        uint32_t crc=d40?crc16(data,n):response_crc32(data,n);
+        for(size_t i=0;i<crc_size;i++)data[n+i]=(uint8_t)(crc>>(8*i));
+        memset(data+n+crc_size,0,padded-n-crc_size);
+        if(d40)memset(s->iv,0,sizeof s->iv);
+        if(!cbc(s,data,padded,true,true))return false;
+        *length=padded;
+    }else if(!d40 || mode){
+        const size_t mac_size=d40?4:8;
+        uint8_t mac[16];
+        if(capacity-n<mac_size)return false;
+        if(d40){
+            if(!d40_mac(s,data,n,mac))return false;
+        }else{
+            data[n]=0;
+            if(!flipper_desfire_cmac(s,data,n+1,mac))return false;
+        }
+        memcpy(data+n,mac,mac_size);
+        *length=n+mac_size;
+    }
+    return true;
+}
+
 static bool unprotect(flipper_desfire_t *s,uint8_t mode,uint8_t *data,size_t *size,size_t expected){
-    size_t n=*size,b=block_size(s);bool legacy=s->cipher<=NFC_DESFIRE_2K3DES;
+    size_t n=*size,b=block_size(s);bool legacy=s->d40;
     if(!s->authenticated || !n)return true;
     if(mode==3){
         if(legacy)memset(s->iv,0,sizeof s->iv);
@@ -202,8 +289,7 @@ static bool unprotect(flipper_desfire_t *s,uint8_t mode,uint8_t *data,size_t *si
             bool valid;
             if(legacy)valid=crc16(data,p+2)==0;
             else{
-                uint32_t crc=crc32(data,p);uint8_t status=0;
-                crc^=status;for(unsigned bit=0;bit<8;bit++)crc=(crc>>1)^(0xedb88320u&-(crc&1));
+                uint32_t crc=response_crc32(data,p);
                 valid=true;for(unsigned i=0;i<4;i++)if(data[p+i]!=(uint8_t)(crc>>(8*i)))valid=false;
             }
             if(!valid)continue;
@@ -215,9 +301,8 @@ static bool unprotect(flipper_desfire_t *s,uint8_t mode,uint8_t *data,size_t *si
     if(legacy){
         if(!mode)return true;
         if(n<4)return false;
-        size_t plain=n-4,padded=plain?(plain+b-1)/b*b:b;uint8_t mac[16]={0};memset(s->iv,0,sizeof s->iv);
-        for(size_t p=0;p<padded;p+=b){memset(mac,0,b);size_t take=p<plain?plain-p:0;if(take>b)take=b;if(take)memcpy(mac,data+p,take);if(!cbc(s,mac,b,true,true))return false;}
-        if(!equal(mac,data+plain,4))return false;
+        size_t plain=n-4;uint8_t mac[16];
+        if(!d40_mac(s,data,plain,mac) || !equal(mac,data+plain,4))return false;
         *size=plain;return true;
     }
     if(n<8)return false;
@@ -386,7 +471,7 @@ int flipper_desfire_read_command(flipper_desfire_t *s,const uint8_t *tx,size_t s
             return ev2_command(s,header,size,mode,NULL,0,out,cap,got);
         }
     }
-    if(s->authenticated && s->cipher>=NFC_DESFIRE_3K3DES && !flipper_desfire_cmac(s,tx,size,mac))return -2;
+    if(s->authenticated && !s->d40 && !flipper_desfire_cmac(s,tx,size,mac))return -2;
     uint8_t *data=malloc(cap+32);if(!data)return -1;
     uint8_t rx[513],more=0xaf;size_t total=0;int result=-1;
     for(unsigned round=0;round<256;round++){

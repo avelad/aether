@@ -744,7 +744,7 @@ typedef enum {
  * False if there is no chip or the tag is not NFC-A. */
 bool board_nfc_classic_emulation_available(void);
 bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
-                                     const nfc_desfire_key_t *key);
+                                     const nfc_desfire_key_t *keys,size_t key_count);
 bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
                              const uint8_t *data, size_t len);
 

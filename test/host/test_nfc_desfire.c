@@ -53,6 +53,11 @@ static void target_frame(FlipperDesfireTarget *target,const char *request,const 
     uint8_t input[64],expected[64],actual[64];
     size_t n=hex(request,input),want=hex(response,expected);
     size_t got=flipper_desfire_target_frame(target,input,n,actual);
+    if(got!=want || memcmp(actual,expected,want)){
+        fprintf(stderr,"Target response to %s was ",request);
+        for(size_t i=0;i<got;i++)fprintf(stderr,"%02x",actual[i]);
+        fprintf(stderr,", expected %s\n",response);
+    }
     assert(got==want && !memcmp(actual,expected,want));
 }
 static void public_target(const char *path)
@@ -84,7 +89,58 @@ static void public_target(const char *path)
     target_frame(target,"0300","039d");
     flipper_desfire_target_free(target);
 }
+
+static void card_random(void *context,uint8_t *out,size_t size)
+{
+    (void)context;
+    for(size_t i=0;i<size;i++)out[i]=16+i;
+}
+
+static void legacy_targets(const char *path,const DfVector *vectors,size_t count)
+{
+    char source[4096]={0};
+    FILE *file=fopen(path,"rb");assert(file);
+    size_t length=fread(source,1,sizeof source-1,file);assert(length && feof(file));fclose(file);
+    const uint8_t uid[]={4,0x11,0x22,0x33,0x44,0x55,0x66};
+    for(size_t i=0;i<count;i++){
+        const DfVector *v=&vectors[i];
+        char document[4096],request[80],reply[80];
+        const char *rest=strstr(source,"Application 010203 File IDs:");assert(rest);
+        int n=snprintf(document,sizeof document,"%.*sApplication 010203 Key 0 Version: 00\n%s",
+                       (int)(rest-source),source,rest);
+        assert(n>0 && (size_t)n<sizeof document);
+        char *keys=strstr(document,"Application 010203 Max Keys: 00");
+        char *flags=strstr(document,"Application 010203 Flags: 00");
+        char *mode=strstr(document,"File 1 Communication Settings: 00");
+        char *rights=strstr(document,"File 1 Access Rights: EE EE");
+        assert(keys && flags && mode && rights);
+        keys[strlen("Application 010203 Max Keys: 0")]='1';
+        flags[strlen("Application 010203 Flags: 0")]=v->cipher<2?'0':v->cipher==2?'4':'8';
+        mode[strlen("File 1 Communication Settings: 0")]='0'+v->mode;
+        memcpy(rights+strlen("File 1 Access Rights: "),"00 00",5);
+        FlipperDesfireTarget *target=flipper_desfire_target_alloc((const uint8_t *)document,n,uid,sizeof uid);
+        nfc_desfire_key_t key={.cipher=v->cipher,.application={1,2,3}};
+        hex(v->key,key.bytes);
+        assert(target && flipper_desfire_target_set_keys(target,&key,1,card_random,NULL));
+        target_frame(target,"e080","032590");
+        target_frame(target,"025a010203","0200");
+        target_frame(target,"03bd01000000040000","039d");
+        snprintf(request,sizeof request,"02%s",v->start);snprintf(reply,sizeof reply,"02%s",v->b);
+        target_frame(target,request,reply);
+        snprintf(request,sizeof request,"03%s",v->token);snprintf(reply,sizeof reply,"03%s",v->a);
+        target_frame(target,request,reply);
+        snprintf(reply,sizeof reply,"02%s",v->reply);
+        target_frame(target,"02bd01000000040000",reply);
+        target_frame(target,"038d0100000001000000","039d");
+        target_frame(target,"025a010203","0200");
+        target_frame(target,"03bd01000000040000","039d");
+        flipper_desfire_target_free(target);
+    }
+}
+
 int main(int argc,char **argv){
     assert(argc==2);nist();vectors();public_target(argv[1]);
+    legacy_targets(argv[1],df_vectors,sizeof df_vectors/sizeof df_vectors[0]);
+    legacy_targets(argv[1],df_iso_short_vectors,sizeof df_iso_short_vectors/sizeof df_iso_short_vectors[0]);
     puts("DESFire: independent authentication, cryptography and read-only target vectors passed");
 }
