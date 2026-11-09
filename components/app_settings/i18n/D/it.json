@@ -6,6 +6,8 @@
   "D_ADB_NOTE": "Immatricolazioni, modelli e compagnie aeree per l'ADS-B, dal database Mictronics (tar1090-db e readsb): circa 8 MB da scaricare e 28 MB sulla scheda. Senza, l'ADS-B funziona e mostra l'indirizzo ICAO.",
   "D_ADB_OPS": "Compagnie aeree",
   "D_ADDRESS": "Indirizzo",
+  "D_ADSB_BG": "ADS-B",
+  "D_ADSB_NOTE": "Riceve i segnali degli aeromobili a 1090 MHz. Durante la ricezione, Meshtastic è in pausa. ADS-B si disattiva al riavvio.",
   "D_ANT_NOTE_LR": "Interna è l'antenna della scheda; Esterna, il connettore MMCX. Per l'ADS-B (1090 MHz) e i 2,4 GHz usa un'antenna per quella banda. Al riavvio torna a Interna.",
   "D_ANT_NOTE_SX": "Interna è l'antenna della scheda; Esterna, il connettore MMCX. Al riavvio torna a Interna.",
   "D_ANT_RADIO": "Radio LoRa",

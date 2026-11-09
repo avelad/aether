@@ -29,6 +29,7 @@
 #include <time.h>
 
 #include "net_creds.h"
+#include "svc_adsb.h"
 #include "svc_net.h"
 #include "svc_scan.h"
 #include "board.h"
@@ -1781,6 +1782,25 @@ void settings_rid_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
     radio_switch(c, D_RID_BG, OS_RADIO_RID, settings_rd_rid);
     radio_note(c, settings_d(D_RID_NOTE));
+    settings_mirror_start(c);
+}
+
+static int adsb_enabled(void) { return svc_adsb_running(); }
+
+static void adsb_toggle_cb(lv_event_t *e)
+{
+    if (lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)) svc_adsb_start();
+    else svc_adsb_stop();
+}
+
+void settings_adsb_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *row = settings_row(c, settings_d(D_ADSB_BG));
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_add_event_cb(sw, adsb_toggle_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_mirror_add(sw, MIRROR_SWITCH, adsb_enabled);
+    radio_note(c, settings_d(D_ADSB_NOTE));
     settings_mirror_start(c);
 }
 

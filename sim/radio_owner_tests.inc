@@ -55,6 +55,9 @@ static int run_radio_owner_test(void)
     const int before = s_story_fail;
     os_i18n_set_lang(OS_LANG_EN);
     harness_unlock();
+    /* Keep the notifications in the shade without covering the Settings switch. */
+    const int banner_was = os_notify_banner_seconds();
+    os_notify_set_banner_seconds(0);
     os_app_home();
     os_radio_set(OS_RADIO_MESH, true);
     settle(RADIO_OWNER_TICK);
@@ -102,30 +105,56 @@ static int run_radio_owner_test(void)
          radio_owner_notice("Meshtastic paused", NULL, 0) &&
          !radio_owner_notice("Meshtastic and ADS-B paused", NULL, 0));
 
-    /* Settings carries the same switch, in step with the tile. */
+    /* ADS-B shares the Connections card with Remote ID. Its switch is inside
+     * the detail view and mirrors the control centre. */
     os_app_open("settings");
     settle(100);
-    lv_obj_t *row = find_by_text(lv_screen_active(), "ADS-B");
-    step("Settings lists ADS-B", row != NULL);
-    if (row) lv_obj_scroll_to_view_recursive(row, LV_ANIM_OFF);
-    settle(20);
+    lv_obj_t *label = find_by_text(lv_screen_active(), "ADS-B");
+    lv_obj_t *rid = find_by_text(lv_screen_active(), "Remote ID");
+    lv_obj_t *row = label ? lv_obj_get_parent(lv_obj_get_parent(label)) : NULL;
+    lv_obj_t *rid_row = rid ? lv_obj_get_parent(lv_obj_get_parent(rid)) : NULL;
+    step("ADS-B follows Remote ID in Connections",
+         row && rid_row && lv_obj_get_parent(row) == lv_obj_get_parent(rid_row) &&
+         lv_obj_get_index(row) == lv_obj_get_index(rid_row) + 1);
+    step("the root row shows ADS-B is enabled", row && find_by_text(row, "On"));
     radio_owner_shot("settings");
+    if (label) {
+        lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
+        settle(20);
+        lv_area_t area;
+        lv_obj_get_coords(label, &area);
+        tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, 80);
+    }
+    step("tapping ADS-B opens its detail", os_view_depth() == 2);
+    lv_obj_t *note = find_by_text(lv_screen_active(),
+        "Receives aircraft signals on 1090 MHz. Meshtastic pauses while ADS-B is listening. ADS-B switches off at restart.");
     lv_obj_t *sw = NULL;
-    for (lv_obj_t *o = row; o && !sw; o = lv_obj_get_parent(o))
-        for (uint32_t i = 0; i < lv_obj_get_child_count(o) && !sw; i++)
-            if (lv_obj_check_type(lv_obj_get_child(o, i), &lv_switch_class)) sw = lv_obj_get_child(o, i);
-    step("its switch reads on", sw && lv_obj_has_state(sw, LV_STATE_CHECKED));
+    if (note) {
+        lv_obj_t *control = lv_obj_get_child(lv_obj_get_parent(note), 0);
+        for (uint32_t i = 0; i < lv_obj_get_child_count(control); i++) {
+            lv_obj_t *child = lv_obj_get_child(control, i);
+            if (lv_obj_check_type(child, &lv_switch_class)) sw = child;
+        }
+    }
+    step("the detail switch reads on", sw && lv_obj_has_state(sw, LV_STATE_CHECKED));
+    radio_owner_shot("settings-adsb");
     if (sw) {
-        lv_obj_remove_state(sw, LV_STATE_CHECKED);
-        lv_obj_send_event(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_area_t area;
+        lv_obj_get_coords(sw, &area);
+        tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, 80);
     }
     settle(RADIO_OWNER_TICK * 3);
     step("switching it off stops the receiver", !svc_adsb_running());
     step("Meshtastic has its radio back", !board_lora_lent());
     step("and the notice is taken back", !radio_owner_notice("Meshtastic paused", NULL, 0));
+    if (os_view_depth() == 2) os_view_pop();
+    label = find_by_text(lv_screen_active(), "ADS-B");
+    row = label ? lv_obj_get_parent(lv_obj_get_parent(label)) : NULL;
+    step("the ADS-B summary updates on return", row && find_by_text(row, "Off"));
 
     os_radio_set(OS_RADIO_MESH, false);
     os_app_home();
+    os_notify_set_banner_seconds(banner_was);
     unsetenv("AETHER_SIM_LORA");
     return s_story_fail == before ? 0 : 1;
 }

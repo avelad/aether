@@ -115,8 +115,8 @@ Meshtastic (`board_lora_lend`), so the mesh is deaf and silent while it runs;
 the app says so, and so does the status bar (UI-DESIGN §4). **It is off at
 every boot**: a setting that survived a reboot would silence Meshtastic on a
 device whose owner had forgotten why. It is switched on from the app's button,
-the control centre's ADS-B tile or Settings › ADS-B, all three the same
-session-only switch.
+the control centre's ADS-B tile or the switch inside Settings › Connections ›
+ADS-B. The Settings list shows whether the receiver is enabled for the session.
 
 **It gives way to the app on screen.** The receiver borrows the radio as a
 background job (`board_lora_lend_take_background`): when the Walkie, Sub-GHz

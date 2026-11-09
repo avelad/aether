@@ -6,6 +6,8 @@
   "D_ADB_NOTE": "Kennzeichen, Typen und Fluggesellschaften für ADS-B aus der Mictronics-Datenbank (tar1090-db und readsb): etwa 8 MB Download und 28 MB auf der Karte. Ohne sie funktioniert ADS-B weiter und zeigt die ICAO-Adresse.",
   "D_ADB_OPS": "Fluggesellschaften",
   "D_ADDRESS": "Adresse",
+  "D_ADSB_BG": "ADS-B",
+  "D_ADSB_NOTE": "Empfängt Flugzeugsignale auf 1090 MHz. Während des Empfangs pausiert Meshtastic. Beim Neustart schaltet sich ADS-B aus.",
   "D_ANT_NOTE_LR": "Intern ist die Antenne auf der Platine, Extern die MMCX-Buchse. Für ADS-B (1090 MHz) und 2,4 GHz eine Antenne für dieses Band verwenden. Nach einem Neustart wieder Intern.",
   "D_ANT_NOTE_SX": "Intern ist die Antenne auf der Platine, Extern die MMCX-Buchse. Nach einem Neustart wieder Intern.",
   "D_ANT_RADIO": "LoRa-Funk",

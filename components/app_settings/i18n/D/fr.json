@@ -6,6 +6,8 @@
   "D_ADB_NOTE": "Immatriculations, types et compagnies pour l'ADS-B, issus de la base Mictronics (tar1090-db et readsb) : environ 8 Mo à télécharger et 28 Mo sur la carte. Sans elle, l'ADS-B fonctionne et affiche l'adresse OACI.",
   "D_ADB_OPS": "Compagnies aériennes",
   "D_ADDRESS": "Adresse",
+  "D_ADSB_BG": "ADS-B",
+  "D_ADSB_NOTE": "Reçoit les signaux des aéronefs sur 1090 MHz. Meshtastic est en pause pendant la réception. ADS-B se désactive au redémarrage.",
   "D_ANT_NOTE_LR": "Interne est l'antenne de la carte ; Externe, le connecteur MMCX. Pour l'ADS-B (1090 MHz) et le 2,4 GHz, utilisez une antenne de cette bande. Revient à Interne au redémarrage.",
   "D_ANT_NOTE_SX": "Interne est l'antenne de la carte ; Externe, le connecteur MMCX. Revient à Interne au redémarrage.",
   "D_ANT_RADIO": "Radio LoRa",
