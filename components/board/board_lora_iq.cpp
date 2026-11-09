@@ -42,6 +42,7 @@
 
 #include "board.h"
 #include "board_lora_lend.h"
+#include "board_lora_subghz.h"
 #include "lora_fsk_iq.h"
 #include "lora_iq_params.h"
 #include "radio_bus.h"
@@ -724,6 +725,10 @@ static void fsk_task(void *arg)
 bool board_lora_fsk_tx(uint32_t hz, int8_t dbm, uint32_t dev_hz, const int32_t *pulses, size_t count)
 {
     if (!pulses || count < 2 || !dev_hz || !board_lora_spectrum_available()) return false;
+    /* The synthesizer first (board_lora_subghz.h): this path is for a list
+     * its table cannot hold, or a chip whose program does not load. */
+    const board_lora_pll_result pll = board_lora_pll_fsk_tx(hz, dbm, dev_hz, pulses, count);
+    if (pll != BOARD_LORA_PLL_UNTRIED) return pll == BOARD_LORA_PLL_SENT;
     board_lora_iq_stop();                                /* in case it was listening */
     if (s_task || !buffers()) return false;
     if (!s_fsk_iq) s_fsk_iq = (int8_t *)heap_caps_malloc(2 * LR2021_IQ_TX_MAX_SAMPLES, MALLOC_CAP_SPIRAM);

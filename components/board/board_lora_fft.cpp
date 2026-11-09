@@ -35,6 +35,7 @@
 
 #include "board_lora_iq.h"
 #include "board_lora_lend.h"
+#include "board_lora_pram.h"
 #include "radio_bus.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -58,8 +59,6 @@ extern const uint8_t pram_bin_start[] asm("_binary_pram_bin_start");
 extern const uint8_t pram_bin_end[] asm("_binary_pram_bin_end");
 
 static constexpr unsigned kBins = BOARD_LORA_FFT_BINS;
-static constexpr uint32_t kPramHost = 0x801000;   /* write-only window: reading it stalls the chip */
-static constexpr uint32_t kPramCpu = 0x101000;    /* the same words, as the chip's CPU sees them */
 static constexpr uint32_t kFftOut = 0x807B00;     /* sub-command 9's 256 half-dB bins */
 /* One segment per FFT, the next capture overlapped with this one's
  * arithmetic: 419 a second on V1, 1.83 ms of the chip's time each, which the
@@ -97,89 +96,15 @@ static const void *ctx(void)
     return r ? r->context() : nullptr;
 }
 
-/* --- the chip's commands --------------------------------------------------- */
+/* --- the chip's commands (board_lora_pram.h) ------------------------------ */
 
-static int status_ok(void)
-{
-    lr20xx_system_stat1_t s1 = {};
-    lr20xx_system_stat2_t s2 = {};
-    lr20xx_system_irq_mask_t irq;
-    if (lr20xx_system_get_status(ctx(), &s1, &s2, &irq) != LR20XX_STATUS_OK) return LR2021_IQ_IO;
-    return (s1.command_status == LR20XX_SYSTEM_CMD_STATUS_OK ||
-            s1.command_status == LR20XX_SYSTEM_CMD_STATUS_DATA) ? 0 : LR2021_IQ_DATA;
-}
-
-static int put(uint16_t op, const uint8_t *a, size_t n)
-{
-    const uint8_t cmd[2] = {(uint8_t)(op >> 8), (uint8_t)op};
-    if (lr20xx_hal_write(ctx(), cmd, 2, a, (uint16_t)n) != LR20XX_HAL_STATUS_OK) return LR2021_IQ_IO;
-    return status_ok();
-}
-
+static size_t pram_len(void) { return (size_t)(pram_bin_end - pram_bin_start); }
+static bool pram_hello(void) { return lr_pram_hello("LRC1"); }
+static int pram_load(void) { return lr_pram_load(pram_bin_start, pram_len(), "LRC1"); }
+static int put(uint16_t op, const uint8_t *a, size_t n) { return lr_pram_put(op, a, n); }
 static int get(uint16_t op, const uint8_t *a, size_t n, uint8_t *out, size_t m)
 {
-    uint8_t cmd[8] = {(uint8_t)(op >> 8), (uint8_t)op};
-    if (n > sizeof cmd - 2) return LR2021_IQ_ARGUMENT;
-    if (n) memcpy(cmd + 2, a, n);
-    return lr20xx_hal_read(ctx(), cmd, (uint16_t)(n + 2), out, (uint16_t)m) == LR20XX_HAL_STATUS_OK
-        ? 0 : LR2021_IQ_IO;
-}
-
-/* ReadRegMem32: `count` words (up to 32), most significant byte first. */
-static int mem_read(uint32_t addr, uint32_t *w, unsigned count)
-{
-    const uint8_t a[4] = {(uint8_t)(addr >> 16), (uint8_t)(addr >> 8), (uint8_t)addr, (uint8_t)count};
-    uint8_t r[128];
-    const int e = get(0x0106, a, sizeof a, r, 4u * count);
-    for (unsigned i = 0; !e && i < count; i++)
-        w[i] = ((uint32_t)r[4 * i] << 24) | ((uint32_t)r[4 * i + 1] << 16) |
-               ((uint32_t)r[4 * i + 2] << 8) | r[4 * i + 3];
-    return e;
-}
-
-static int mem_write(uint32_t addr, uint32_t v)
-{
-    const uint8_t a[11] = {(uint8_t)(addr >> 16), (uint8_t)(addr >> 8), (uint8_t)addr, 255, 255, 255, 255,
-                           (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v};
-    return put(0x0105, a, sizeof a);
-}
-
-/* pram.bin is little-endian words, as the chip's CPU reads them. */
-static uint32_t pram_word(unsigned i)
-{
-    const uint8_t *p = pram_bin_start + 4 * i;
-    const size_t left = (size_t)(pram_bin_end - p);
-    uint32_t w = 0;
-    for (unsigned b = 0; b < 4 && b < left; b++) w |= (uint32_t)p[b] << (8 * b);
-    return w;
-}
-
-static bool pram_hello(void)
-{
-    const uint8_t p[2] = {2, 0xAB};
-    uint8_t r[6] = {0};
-    return !get(0x012D, p, sizeof p, r, sizeof r) && !memcmp(r, "LRC1", 4);
-}
-
-/* In standby: write it, activate it, and read it back through the CPU's view
- * (activation switches the bank mapping first), as lr2021-sdr does. */
-static int pram_load(void)
-{
-    const unsigned words = (unsigned)((pram_bin_end - pram_bin_start + 3) / 4);
-    const uint8_t stby = 0, activate = 0;
-    int e = put(0x0128, &stby, 1);
-    for (unsigned i = 0; !e && i < words; i++) e = mem_write(kPramHost + 4 * i, pram_word(i));
-    if (!e) e = put(0x012D, &activate, 1);
-    unsigned bad = 0;
-    for (unsigned i = 0; !e && i < words; i += 32) {
-        uint32_t w[32];
-        const unsigned n = words - i > 32 ? 32 : words - i;
-        e = mem_read(kPramCpu + 4 * i, w, n);
-        for (unsigned j = 0; !e && j < n; j++) bad += w[j] != pram_word(i + j);
-    }
-    if (!e && (bad || !pram_hello())) e = LR2021_IQ_DATA;
-    if (e) ESP_LOGW(TAG, "Patch RAM program did not load (%d, %u words differ)", e, bad);
-    return e;
+    return lr_pram_get(op, a, n, out, m);
 }
 
 /* What the chip is set up for; s_loaded is false until a full setup succeeds
@@ -269,7 +194,7 @@ static int frame(uint8_t *out)
     e = lr20xx_hal_direct_read(ctx(), rsp, sizeof rsp) == LR20XX_HAL_STATUS_OK ? 0 : LR2021_IQ_IO;
     if (!e && !rsp[3]) e = LR2021_IQ_DATA;                /* no segment captured */
     for (unsigned half = 0; !e && half < 2; half++) {
-        e = mem_read(kFftOut + 128 * half, w, 32);
+        e = lr_pram_read(kFftOut + 128 * half, w, 32);
         /* FFT order: bin 0 is DC, 128..255 the negative frequencies. */
         for (unsigned i = 0; !e && i < 128; i++) {
             const unsigned bin = 128 * half + i;

@@ -11,6 +11,10 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
    test/host/test_front_led_policy.c components/os_notify/os_front_led_policy.c \
    -o /tmp/aether_front_led_policy_test
 /tmp/aether_front_led_policy_test
+# The LR2021's on-chip OOK slicer, against the pulse list its test signal was made from.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/board/pram \
+   test/host/test_lora_ook_slicer.c -lm -o /tmp/aether_lora_ook_slicer_test
+/tmp/aether_lora_ook_slicer_test
 python3 test/host/test_coproc_image.py
 python3 test/host/run_board_battery.py
 python3 test/host/run_nfc_transport.py

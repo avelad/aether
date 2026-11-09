@@ -24,6 +24,7 @@
 #include "radio_bus.h"
 #include "board.h"
 #include "board_lora_iq.h"
+#include "board_lora_subghz.h"
 #include "board_lora_lend.h"
 #include "subghz_acquisition.h"
 #include "sdkconfig.h"
@@ -279,14 +280,15 @@ static void on_pulse(int32_t signed_us, void *ctx)
 
 /* --- OOK from the LR2021's I/Q -------------------------------------------- *
  *
- * The LR2021 has no demodulated-bit pin for RMT to time, so board_lora_iq
- * streams its raw samples and this slices the envelope into the same runs the
- * CC1101's GDO0 would have produced. Fed to the worker through its external
+ * The LR2021 has no demodulated-bit pin for RMT to time, so the envelope is
+ * sliced into the same runs the CC1101's GDO0 would have produced: by the
+ * chip's own CPU (board_lora_subghz.h, the same slicer in integers), or, when
+ * its program does not start, here, from board_lora_iq's stream of raw
+ * samples. Either way the runs go to the worker through its external
  * source (flipper_subghz_rx_start_external), so the decoders, the frame and the
  * recorder below it are exactly the CC1101's.
  *
- * THE SLICER RUNS IN THE SINK, on the streaming task (core 1), so it is integer
- * and short: power over three samples (24 us at 125 kS/s), a floor learned from
+ * THE SLICER RUNS IN THE SINK, on the streaming task (core 1), so it is short: power over three samples (24 us at 125 kS/s), a floor learned from
  * quiet samples, on at +10 dB and off at +7 (hysteresis), a sample worth 8 us.
  * These are the values that decoded a real remote frame-for-frame against the
  * offline path on V1 (docs/apps/SUBGHZ.md §8). */
@@ -354,9 +356,29 @@ static void slicer_feed(const uint8_t *d, size_t n, void *)
     }
 }
 
+/* The same slicer on the LR2021's own CPU (board_lora_subghz.h): the runs
+ * arrive made, a few hundred every 5 ms, and the stream never leaves the chip.
+ * What the P4 slicer above is for when the chip's program does not start. */
+static int64_t s_onchip_rssi_at;
+
+static void onchip_fallback(uint32_t frequency_hz)
+{
+    board_lora_iq_start(frequency_hz, slicer_feed, nullptr);
+}
+
+static void onchip_run(int32_t run_us, void *)
+{
+    flipper_subghz_rx_push(run_us);
+    const int64_t t = esp_timer_get_time();
+    if (t - s_onchip_rssi_at >= 50000) {
+        flipper_subghz_rx_set_rssi(board_lora_ook_rx_rssi());
+        s_onchip_rssi_at = t;
+    }
+}
+
 /* Start / stop the LR2021 receiver: the worker on its external source, then
- * the stream feeding it. The signal list, recorder and `on_decoded`/`on_pulse`
- * are the same ones the CC1101 uses. */
+ * the chip's slicer feeding it, or the stream into the P4's. The signal list,
+ * recorder and `on_decoded`/`on_pulse` are the same ones the CC1101 uses. */
 static bool lr2021_rx_start(uint32_t frequency_hz, uint8_t preset)
 {
     slicer_reset();
@@ -368,7 +390,9 @@ static bool lr2021_rx_start(uint32_t frequency_hz, uint8_t preset)
     s_signal_count = 0;
     s_last_pulse_count = 0;
     if (!flipper_subghz_rx_start_external(on_decoded, on_pulse, nullptr)) return false;
-    if (!board_lora_iq_start(frequency_hz, slicer_feed, nullptr)) {
+    s_onchip_rssi_at = 0;
+    if (!board_lora_ook_rx_start(frequency_hz, onchip_run, nullptr, onchip_fallback) &&
+        !board_lora_iq_start(frequency_hz, slicer_feed, nullptr)) {
         flipper_subghz_rx_stop();
         return false;
     }
@@ -377,6 +401,7 @@ static bool lr2021_rx_start(uint32_t frequency_hz, uint8_t preset)
 
 static void lr2021_rx_stop(void)
 {
+    board_lora_ook_rx_stop();                            /* waits for its task: a fallback is in */
     board_lora_iq_stop();
     flipper_subghz_rx_stop();
 }

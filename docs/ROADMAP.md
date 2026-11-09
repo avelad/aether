@@ -523,8 +523,8 @@ the requested scope.
 | Item | State | Notes |
 |---|---|---|
 | Radio bring-up, RMT capture, listening (CC1101) | ✅ | Chip version 0x14; edges reach the decoders |
-| LR2021 receive backend | ✅ | Without the keyboard, raw I/Q at 125 kS/s in one open-ended session, sliced to the same decoders; a real remote decoded live, frame-for-frame with the offline path, on V1 (SUBGHZ §8) |
-| LR2021 transmit | 🟢 | AM presets on the chip's OOK modem, FM presets as I/Q (ROM `0x0293`, TX_DONE with no FIFO error on V1); on-air decode of both by a CC1101 owed |
+| LR2021 receive backend | ✅ | Without the keyboard, the OOK slicer runs on the LR2021's own CPU (Patch RAM program, no sample lost, ~5 % of the bus, a quieter floor than streaming) and feeds the same decoders; the raw I/Q stream and the P4 slicer are the fallback, and decoded a real remote live on V1 (SUBGHZ §8). A real remote through the on-chip slicer owed |
+| LR2021 transmit | 🟢 | AM presets on the chip's OOK modem, FM presets from the synthesizer written by the chip's CPU (runs timed within 0.01 % on V1), I/Q (ROM `0x0293`) for lists over 4,096 runs; on-air decode of both by a CC1101 owed |
 | `.sub` files (Flipper format) | ✅ | Read and written; round-trip host test |
 | Frequency analyser | ✅ on V1 | 35-channel plan with a floor per channel; LoRa at 869.6 MHz found within a sweep |
 | Decoding a static-code remote from the air | ✅ | A fixed-code remote decoded and named on V1 |

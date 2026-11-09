@@ -349,22 +349,24 @@ CC1101 unless the keyboard is fitted (the AIR takes no keyboard). The app receiv
 LR2021 otherwise, so the whole app — Listen, Record, Saved, the detection
 assistant, the analyser — runs unchanged, and plugging the keyboard back in
 returns it to the CC1101 on the next start. It also transmits — AM presets on
-the chip's OOK modem, FM presets as I/Q (§8.2) — so Send and `.sub` replay work
-whichever radio is fitted.
+the chip's OOK modem, FM presets from the chip's synthesizer (§8.2) — so Send
+and `.sub` replay work whichever radio is fitted.
 The app is gated by `present` (the accessory **or** an LR2021), not
 `needs_keyboard`. §8.1–8.3 are the measurements the backend stands on, taken on
 a V1 with an LR2021 and no keyboard.
 
-**How it is wired.** `board_lora_iq` streams the raw I/Q; `board_subghz.cpp`
-slices the OOK envelope (power over 24 µs, a floor learned from quiet samples,
-on at +10 dB and off at +7, a sample worth 8 µs) and pushes the runs to the
-same decoder worker through its external source
-(`flipper_subghz_rx_start_external`), so the decoders, the frame, the recorder
-and the signal list are the CC1101's. The analyser reads the LR2021's RSSI over
-the same band plan through the lend API. Borrowing the radio pauses Meshtastic
-(the freq chip shows it), and the CC1101 always wins when both are there. The
-slice decoded a real fan remote live, frame-for-frame with the offline path, on
-V1 (§8.4).
+**How it is wired.** The LR2021's own CPU slices the OOK envelope (power over
+24 µs, a floor learned from quiet samples, on at +10 dB and off at +7, a sample
+worth 8 µs) from its raw baseband, and the P4 reads only the runs
+(`board_lora_subghz`, §8.4); `board_subghz.cpp` pushes them to the same decoder
+worker through its external source (`flipper_subghz_rx_start_external`), so the
+decoders, the frame, the recorder and the signal list are the CC1101's. When
+the chip's program does not start, `board_lora_iq` streams the raw I/Q instead
+and the same slicer runs on the P4 (§8.3). The analyser reads the LR2021's RSSI
+over the same band plan through the lend API. Borrowing the radio pauses
+Meshtastic (the freq chip shows it), and the CC1101 always wins when both are
+there. The slice decoded a real fan remote live, frame-for-frame with the
+offline path, on V1 (§8.3).
 
 ### 8.1 Receiving: there is no GDO0
 
@@ -405,7 +407,7 @@ keys, Te 336–337 µs. A press only 14 dB over the floor did not decode.
 ### 8.2 Transmitting
 
 `board_subghz_transmit` keys the pulse list the way the preset modulates: AM650
-and AM270 on the OOK modem, FM238 and FM476 as I/Q.
+and AM270 on the OOK modem, FM238 and FM476 from the synthesizer.
 
 **AM presets on the documented OOK modem** (`board_lora_ook_tx`,
 board_lora_iq.cpp). A pulse list is quantised to the modem's bit grid — 10 µs a
@@ -417,8 +419,17 @@ sent. The FIFO is fed as it drains, as the walkie's packet TX does
 the burst and given back. `board_subghz_transmit` sends the same bytes whichever
 radio is fitted, so Send, the remote library and `.sub` replay all work.
 
-**FM presets as I/Q** (`board_lora_fsk_tx`). No documented modem takes an
-FSK timing list, so the list becomes baseband (`lora_fsk_iq.c`): a phasor of
+**FM presets from the synthesizer** (`board_lora_fsk_tx` →
+`board_lora_pll_fsk_tx`). No documented modem takes an FSK timing list, so the
+chip's own CPU plays it: with the radio sending a carrier (`SetTxTestMode`), the
+sub-GHz program writes the synthesizer's frequency word per run, carrier + dev
+for a positive run and carrier − dev for a negative one — 2,380 Hz for FM238
+and 47,607 Hz for FM476, the CC1101 presets' `DEVIATN` — at the PA power the
+caller asks. The list goes to the chip's RAM first (up to 4,096 runs) and is
+played without anything streamed (§8.4).
+
+**FM presets as I/Q**, for a list the chip's table cannot hold or a chip whose
+program does not load. The list becomes baseband (`lora_fsk_iq.c`): a phasor of
 radius 48 turning at +dev for a positive run and −dev for a negative one —
 2,380 Hz for FM238 and 47,607 Hz for FM476, the CC1101 presets' `DEVIATN` —
 continuous in phase, each run's end rounded on the absolute time. lr2021-sdr's
@@ -442,8 +453,8 @@ keyboard's CC1101 on a second board (this one has no second receiver);
 
 ### 8.3 The stream, measured
 
-The receive path streams I/Q on a pinned task and slices the envelope live into
-the pulse list the decoders and RAW recorder take; the analyser uses the RSSI
+The fallback receive path streams I/Q on a pinned task and slices the envelope
+live into the pulse list the decoders and RAW recorder take; the analyser uses the RSSI
 sweep; transmission goes through the OOK modem; and the app borrows the radio
 from Meshtastic the way Espectro does (ESPECTRO §8.3) for as long as it listens.
 These measurements (V1) set its shape.
@@ -526,3 +537,61 @@ Slicing costs 2.4 % of the stream's time, the decoders 0.2–1 % of core 0; the
 ring peaked at 11 runs and dropped none. No false decode in the quiet window.
 
 FM238/FM476 would need an FM discriminator on the samples; not looked at.
+
+### 8.4 The chip's own CPU
+
+The LR2021 has an ARCv2 CPU and a 4 KB Patch RAM the host can load
+(ESPECTRO §9). `components/board/pram/subghz.c` is a program for it, built with
+a GNU ARC cross compiler (`pram/build.sh`; the binary is checked in) on what
+[lr2021-re](https://github.com/beala/lr2021-re) (MIT) measured: the CPU reads
+the RX FIFO by moving its base between two buffers in RAM and takes over
+IRQ 42 for "buffer full" (its `demod.c`), and a write of the synthesizer word
+at `0xF40144` moves a running carrier within ~2 µs, flat in FM to 100 kHz (its
+`pll.c`). The chip holds one program at a time and a reset clears it, so each
+borrower loads its own and resets the chip before giving it back
+(`board_lora_pram.h`, shared with the Zoom's FFT).
+
+**Receiving.** The receive configuration is the stream's (§8.3: source 2,
+int16 pairs at 125 kS/s, gain G10), routed into the FIFO at two 480-byte
+buffers (0.96 ms each). The handler slices each one with
+`pram/ook_slicer.h` — the P4 slicer in integers — and leaves the runs in a
+256-entry ring; a task on core 1 reads them every 5 ms. Measured on V1:
+
+- **No sample lost**: 5,095 buffers in 4.97 s (the 1,042 a second 125 kS/s
+  makes), no overrun and no ring drop in any session; the handler ends at most
+  132–140 bytes into the next buffer, ~0.27 ms of the 0.96.
+- **The same slicer**: on the same 20 s of samples at 869.525 MHz, through the
+  stream, the integer slicer gave 261,698 runs and the P4's float one 261,712,
+  with the same floor. `test/host/test_lora_ook_slicer.c` checks it against
+  the pulse lists its test signals are made from (a PT2262 frame at 12 and
+  20 dB, frame ends, a 600 ms carrier, clipping, a full ring).
+- **A quieter receiver**: on the same channel the chip's path heard ~5,000
+  noise highs in 10 s where the stream heard ~60,000, with a floor 1.2 dB lower,
+  over three alternations. Keeping the bus 89 % busy with reads during the
+  chip's own receive brought it to the stream's numbers (floor +1.1 dB, highs
+  ×6): the SPI traffic of the stream is heard by the radio.
+- **Its cost**: a status read is 215 µs, a read of 64 runs 348 µs, the RSSI
+  158 µs every 50 ms: ~5 % of the bus in a quiet band and ~33 % with the ring
+  full every poll, against 98 % for the stream, and no core spinning.
+
+The decode of a real remote through this path is owed: none was at hand, and
+the stream's decode (§8.3) stands on the same slicer.
+
+**Transmitting.** The run table sits in the RAM bank lr2021-re's FFT captures
+into (`0x804000`, 4,096 runs of a level bit and up to 32,767 µs), written with
+`WriteRegMem32` 32 words at a time and read back before the carrier comes up.
+The CPU runs at 32.0 MHz in TX and a run costs 26 cycles on top of its delay:
+with that, 4,000 runs of 100 µs played in 400,010 µs, 2,000 of 15 µs in
+30,003 µs and one of 30 ms in 30,005 µs (V1, 868.3 MHz, −9 dBm). Interrupts
+are off for a call and the host's BUSY wait ends near 1 s, so a list plays in
+calls of up to 200 ms, each ending on its longest run, which the next call's
+start stretches by ~80 µs: 3,000 runs of 300 µs at FM476 went in five calls,
+900.66 ms for 900 ms. The bus is free between calls. A 200-run list takes
+~200 ms from the call to the radio back with Meshtastic, ~67 ms of it the
+setup and program load. A list over 4,096 runs (5,000 in the test) goes as
+I/Q instead. Meshtastic heard the mesh again after each borrow, and ADS-B gave
+the radio up and took it back around each one.
+
+The decode of these transmissions by a CC1101 is owed, as for the I/Q path:
+the deviation stands on lr2021-re's measurement of the synthesizer word, not
+on one of ours.
