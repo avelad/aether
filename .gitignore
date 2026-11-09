@@ -10,6 +10,10 @@ sdkconfig.t_display_p4_air*
 # is the one idf.py writes by default; the C5's is named because it is not.
 sdkconfig.c5
 *.bin
+# The LR2021's Patch RAM programs are source, embedded by components/board:
+# lr2021-re's FFT (vendored) and the sub-GHz program (built by pram/build.sh).
+!libraries/lr2021-iq/pram/*.bin
+!components/board/pram/*.bin
 *.elf
 *.map
 
