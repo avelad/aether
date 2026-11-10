@@ -361,6 +361,7 @@ int settings_rd_air(void)  { return os_airplane(); }
 int settings_rd_trk(void)  { return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT); }
 
 static int rd_bright(void) { return os_power_brightness(); }
+static int rd_rotation(void) { return os_ui_rotation_mode() % 180 == 90; }
 static int rd_volume(void) { return os_audio_volume(); }
 /* THE MENU'S POSITION, NOT THE ENUMERATION'S VALUE. The four modes are stored
  * in the order they were invented and read in the order a person would want
@@ -394,14 +395,8 @@ static void display_detail(lv_obj_t *root)
     snprintf(ropts, sizeof(ropts), "%s (0°)\n%s (90°)",
              T(T_ROT_PORTRAIT), T(T_ROT_LANDSCAPE));
     settings_dropdown_options(rot, ropts);
-    const int current_rotation = os_ui_rotation_mode();
-    const uint32_t selected_rotation =
-        (current_rotation == 90 || current_rotation == 270) ? 1 : 0;
-    lv_dropdown_set_selected(rot, selected_rotation);
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    /* No rotation-lock switch: with fixed angles there is nothing to lock
-     * against. The dropdown above IS the setting. */
+    settings_mirror_add(rot, MIRROR_DROPDOWN, rd_rotation);
 
     settings_mirror_start(c);
 }

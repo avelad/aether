@@ -101,6 +101,52 @@ static lv_obj_t *settings_test_mesh_switch(lv_obj_t *root)
     return NULL;
 }
 
+static void settings_test_quick_rotation(void)
+{
+    const char *keyboard_env = getenv("AETHER_KEYBOARD");
+    char *keyboard_was = keyboard_env ? strdup(keyboard_env) : NULL;
+    const bool landscape_was = os_ui_keyboard_landscape();
+    unsetenv("AETHER_KEYBOARD");
+    os_ui_set_keyboard_landscape(true);
+    os_ui_keyboard_landscape_apply(false);
+    os_ui_set_rotation_mode(0);
+    app_settings_open_section("Display");
+    os_notify_open_shade();
+    settle(100);
+
+    for (int angle = 90; angle >= 0; angle -= 90) {
+        lv_obj_t *icon = find_by_text(lv_layer_top(), AETHER_SYM_ROTATE);
+        step("rotation is offered without a keyboard", icon && lv_obj_is_visible(icon));
+        if (!icon) break;
+        lv_area_t area;
+        lv_obj_get_coords(icon, &area);
+        tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, 500);
+        step("rotation tile applies and saves the opposite orientation",
+             os_ui_rotation_applied() == angle && os_ui_rotation_mode() == angle);
+        lv_obj_t *label = find_by_text(lv_screen_active(), "Rotation");
+        lv_obj_t *dropdown = label ? settings_test_dropdown(lv_obj_get_parent(label)) : NULL;
+        step("Display settings reflect the quick rotation",
+             dropdown && lv_dropdown_get_selected(dropdown) == (uint32_t)(angle == 90));
+    }
+
+    os_ui_set_rotation_mode(90);
+    setenv("AETHER_KEYBOARD", "1", 1);
+    settle(1200);
+    step("plugging in hides rotation even when the screen is already landscape",
+         !find_by_text(lv_layer_top(), AETHER_SYM_ROTATE));
+    os_ui_set_keyboard_landscape(false);
+    settle(1200);
+    step("rotation returns with a keyboard when its landscape setting is off",
+         find_by_text(lv_layer_top(), AETHER_SYM_ROTATE) != NULL);
+    os_notify_close_shade();
+    os_view_pop();
+    if (keyboard_was) setenv("AETHER_KEYBOARD", keyboard_was, 1);
+    else unsetenv("AETHER_KEYBOARD");
+    free(keyboard_was);
+    os_ui_set_keyboard_landscape(landscape_was);
+    os_ui_keyboard_landscape_apply(board_keyboard_present());
+}
+
 #include "settings_reset_tests.inc"
 #include "settings_wifi_tests.inc"
 
@@ -229,6 +275,7 @@ static int run_settings_test(void)
         }
     }
     os_ui_set_keyboard_landscape(kbd_landscape_was);
+    settings_test_quick_rotation();
     run_settings_wifi_test();
     run_settings_reset_test();
     svc_gnss_set_enabled(gnss_was);

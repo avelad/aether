@@ -237,6 +237,9 @@ loaded. There are no activity cards; an app's work is stopped in the app.
   only, like the app's own button and its row in Settings.
 - The tiles re-read the radios once a second while the shade is open, because
   an app can take the LR2021 under it.
+- **Rotate** switches between portrait and landscape and saves the selected
+  orientation. The tile is hidden while the keyboard is attached and
+  **Landscape with the keyboard** is enabled.
 
 **The app on screen comes first** on the LR2021, then the ADS-B receiver, then
 Meshtastic. Whatever is displaced pauses and resumes on its own, and the user

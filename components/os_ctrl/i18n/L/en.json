@@ -8,6 +8,7 @@
   "L_PAUSED_BOTH": "Meshtastic and air traffic paused",
   "L_PAUSED_MESH": "Meshtastic paused",
   "L_PAUSE_BODY": "%s is using the LR2021. It resumes when done.",
+  "L_ROTATE": "Rotate",
   "L_SHOT": "Screenshot",
   "L_SILENT": "Silent",
   "L_SOUND": "Sound",

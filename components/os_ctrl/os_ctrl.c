@@ -71,7 +71,13 @@ static void ringer_cb(lv_event_t *e)
  * change under an open shade -- an app takes the LR2021 -- so a timer re-reads
  * them while it is open. */
 static lv_obj_t *s_t_traffic, *s_t_wifi, *s_t_bt, *s_t_mesh, *s_t_air;
-static lv_timer_t *s_radio_timer;
+static lv_timer_t *s_tile_timer;
+static bool s_rotation_visible;
+
+static bool rotation_available(void)
+{
+    return !os_ui_keyboard_landscape() || !board_keyboard_present();
+}
 
 static void refresh_radios(void)
 {
@@ -100,14 +106,19 @@ static void refresh_radios(void)
                              os_airplane(), 0xe3902b);
 }
 
-static void radio_timer_cb(lv_timer_t *t) { (void)t; refresh_radios(); }
+static void tile_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (s_rotation_visible != rotation_available()) os_notify_reflow_shade();
+    else refresh_radios();
+}
 
 /* The tiles go with the shade; so do the pointers and the timer. */
 static void grid_deleted(lv_event_t *e)
 {
     (void)e;
-    if (s_radio_timer) lv_timer_delete(s_radio_timer);
-    s_radio_timer = NULL;
+    if (s_tile_timer) lv_timer_delete(s_tile_timer);
+    s_tile_timer = NULL;
     s_t_traffic = s_t_wifi = s_t_bt = s_t_mesh = s_t_air = NULL;
 }
 
@@ -165,23 +176,19 @@ static lv_obj_t *make_grid(lv_obj_t *box)
     return g;
 }
 
-/* --- the grid: round icons, Android's quick settings ------------------
- *
- * The panel was nine full-width half-tiles, 64 px tall, five rows deep. In
- * landscape the stage is 364 px high and the last row plus both sliders were
- * simply off the bottom — not cramped, GONE, and there is no scrolling here.
- * A circle and a caption is a quarter of the area, so the same nine controls
- * fit twice over and the sliders come back.
- *
- * A cell is: [ round button [ icon ] ] [ caption ]. style_tile() reaches
- * through both, so every caller keeps working. */
+/* --- the grid: round button with an icon, followed by a caption -------- */
 #define TILE_D 56                    /* the circle */
 
-static int grid_cols(void)
+static void size_tiles(lv_obj_t *grid)
 {
-    /* Four across portrait's 540 px, eight across landscape's 1168. Read from
-     * the display rather than stored, because rotation rebuilds the shade. */
-    return lv_display_get_horizontal_resolution(NULL) > 700 ? 8 : 4;
+    const uint32_t count = lv_obj_get_child_count(grid);
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+    /* Fit all nine controls in two portrait rows or one landscape row. */
+    const int cols = (wide ? 8 : 4) + (count > 8);
+    for (uint32_t i = 0; i < count; i++) {
+        lv_obj_set_width(lv_obj_get_child(grid, i), LV_PCT(100 / cols - 1));
+    }
 }
 
 static void style_tile(lv_obj_t *cell, const char *icon, const char *text,
@@ -204,7 +211,6 @@ static void style_tile(lv_obj_t *cell, const char *icon, const char *text,
 static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
 {
     lv_obj_t *cell = lv_obj_create(grid);
-    lv_obj_set_width(cell, LV_PCT(100 / grid_cols() - 1));
     lv_obj_set_height(cell, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
@@ -326,6 +332,14 @@ static void shot_cb(lv_event_t *e)
     os_notify_toggle_shade();     /* get out of the way of our own capture */
 }
 
+static void rotate_cb(lv_event_t *e)
+{
+    (void)e;
+    if (rotation_available()) {
+        os_ui_set_rotation_mode(os_ui_rotation_applied() % 180 == 0 ? 90 : 0);
+    }
+}
+
 static void media_visibility_cb(lv_event_t *e)
 {
     (void)e;
@@ -348,9 +362,6 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_add_event_cb(g, grid_deleted, LV_EVENT_DELETE, NULL);
 
     refresh_ringer(make_tile(g, ringer_cb));
-    /* No rotation-lock tile. It toggled between Auto and a fixed angle, and
-     * there is no Auto to go back to -- a tile that is always "locked" is a
-     * light, not a control. The angle lives in Settings > Display. */
 
     /* Airplane first: it governs the four that follow it. */
     s_t_air  = make_tile_ud(g, airplane_cb, NULL);
@@ -359,7 +370,7 @@ void os_ctrl_build(lv_obj_t *parent)
     s_t_bt   = make_radio_tile(g, radio_cb, OS_RADIO_BT);
     s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH);
     refresh_radios();
-    if (!s_radio_timer) s_radio_timer = lv_timer_create(radio_timer_cb, 1000, NULL);
+    if (!s_tile_timer) s_tile_timer = lv_timer_create(tile_timer_cb, 1000, NULL);
 
     lv_obj_t *gps = make_tile(g, gps_cb);
     style_tile(gps, AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
@@ -371,6 +382,13 @@ void os_ctrl_build(lv_obj_t *parent)
         lv_obj_t *shot = make_tile(g, shot_cb);
         style_tile(shot, AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0xd29922);
     }
+
+    s_rotation_visible = rotation_available();
+    if (s_rotation_visible) {
+        lv_obj_t *rotation = make_tile(g, rotate_cb);
+        style_tile(rotation, AETHER_SYM_ROTATE, T(L_ROTATE), false, 0);
+    }
+    size_tiles(g);
 
     /* ONLY WHEN THERE IS SOMETHING TO REACH. os_nowplaying_bar() returns NULL
      * when nothing is loaded, so a silent device gets no row and no gap --
