@@ -1315,8 +1315,10 @@ size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows);
  * takes the LR2021 makes it give the radio back and wait, and it listens again
  * once the radio is free -- running() stays true throughout, listening() says
  * whether it holds the radio now. The sink runs on the receiver's own task
- * (core 1), several hundred times a second -- most detections are noise -- so
- * it must be quick and must not block. `rssi_x2` is the packet's RSSI while
+ * (core 1) with the packets the LR2021's CPU let through (adsb_chip.h): only
+ * those the decoder could accept, a few a second. If the chip's program does
+ * not start, it gets every detection instead, several hundred a second, most
+ * of them noise; either way it must be quick and must not block. `rssi_x2` is the packet's RSSI while
  * "on", in half-dB. */
 typedef void (*board_adsb_sink)(void *ctx, const uint8_t *chips, size_t n, int16_t rssi_x2);
 bool board_lora_adsb_available(void);
@@ -1324,7 +1326,8 @@ bool board_lora_adsb_start(board_adsb_sink sink, void *ctx);
 void board_lora_adsb_stop(void);
 bool board_lora_adsb_running(void);
 bool board_lora_adsb_listening(void);
-/* Detector firings since start, frames or not. */
+/* Detector firings since start, frames or not (counted by the chip's handler
+ * when it judges them). */
 uint32_t board_lora_adsb_detections(void);
 
 /* --- 2.4 GHz scan (nRF24L01+ on the keyboard expansion) ------------------

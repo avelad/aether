@@ -551,7 +551,10 @@ sweep's priority on hardware.
 ✅ **Validated on V1 + LR2021 hardware and field-tested** against analogue
 PMR446 walkie-talkies: 16 channels, CTCSS, squelch, time-out. The transmit path:
 GFSK at 446.08125 MHz, 100 kbit/s, ±2.5 kHz, a 1-bit sigma-delta stream through
-the TX FIFO with no underflow. **Owed:** ERP and harmonics (no RF instrument),
+the TX FIFO with no underflow. Receiving runs on the LR2021's own CPU (channel
+filter and discriminator; the P4 reads 15.6 kS/s of audio): on V1, no sample
+lost, core 1 82 % free, a real walkie heard with the app open; the P4's I/Q path
+remains as the fallback. **Owed:** ERP and harmonics (no RF instrument),
 DCS (no independent vectors), V2/AIR radio and audio hardware checks
 ([WALKIE.md](apps/WALKIE.md)).
 
@@ -564,9 +567,12 @@ outdoors, the internal antenna hears 1 aircraft at 15 frames/min and an external
 one 12 at 350 frames/min. The aircraft and airline database downloads on the
 board over Wi-Fi (572,397 records, matched against an independent parser) and the
 list shows registrations, types and airlines. Decoder host-tested against pyModeS
-and *The 1090 MHz Riddle* vectors ([ADSB.md](apps/ADSB.md)). **Owed:** V2's
-LR2021; whether the download's 32–86 kB/s is the network or the card;
-sensitivity (the detector fires 600–1,250 times a second on noise).
+and *The 1090 MHz Riddle* vectors ([ADSB.md](apps/ADSB.md)). The LR2021's own
+CPU drops the noise detections before the P4 sees them: on V1 the same frames
+as the P4 polling every detection (483 vs 459 in alternating windows), with
+core 1 98 % free instead of 2 %. **Owed:** V2's LR2021; whether the download's
+32–86 kB/s is the network or the card; sensitivity (the detector fires 500–1,900
+times a second on noise); the battery current saved (not measured).
 
 ---
 

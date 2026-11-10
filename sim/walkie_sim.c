@@ -3,7 +3,10 @@
  * receive, and a transmitter that consumes the modulation at the real rate.
  *
  * The air is an FM carrier modulated by a 1 kHz "voice" and a CTCSS 67.0 Hz
- * tone, keyed on for 4 s and off for 6 s, over a noise floor. AETHER_SIM_WALKIE=<s> shifts
+ * tone, keyed on for 4 s and off for 6 s, over a noise floor. It goes through
+ * the LR2021's own receiver code (components/board/pram/fm_rx.h) and reaches
+ * the app as the board's FM16 does; AETHER_SIM_WALKIE_IQ=1 hands the I/Q over
+ * instead, the board's fallback. AETHER_SIM_WALKIE=<s> shifts
  * the cycle by that many seconds, which is how a screenshot catches the keyed state. That is enough to
  * walk the squelch, the tone gate and the whole screen without a radio.
  */
@@ -17,6 +20,7 @@
 
 #include "board.h"
 #include "board_walkie.h"
+#include "fm_rx.h"
 
 #define IQ_RATE 125000
 #define CHUNK_PAIRS 1000   /* 8 ms */
@@ -25,6 +29,10 @@ static pthread_t s_rx_th;
 static atomic_bool s_rx_run, s_rx_alive;
 static board_walkie_rx_sink s_sink;
 static void *s_sink_ctx;
+static atomic_bool s_fm;
+static pthread_mutex_t s_pw_mu = PTHREAD_MUTEX_INITIALIZER;
+static double s_pw_sum;
+static uint32_t s_pw_n;
 
 static void nap_us(long us)
 {
@@ -40,6 +48,10 @@ static void *rx_main(void *arg)
     uint32_t seed = 1, n = 0;
     const char *shift = getenv("AETHER_SIM_WALKIE");
     const double offset = shift ? atof(shift) : 0.0;
+    static struct fm_rx fm;
+    static int16_t ring[FM_RING_N], audio[FM_RING_N];
+    struct fm_ring r = { ring, 0, 0, 0 };
+    memset(&fm, 0, sizeof fm);
     while (atomic_load(&s_rx_run)) {
         const double t = (double)n * CHUNK_PAIRS / IQ_RATE;
         const bool keyed = fmod(t + offset, 10.0) > 6.0;
@@ -57,7 +69,19 @@ static void *rx_main(void *arg)
             iq[2 * i] = (int16_t)(a * cos(ph) + nz1);
             iq[2 * i + 1] = (int16_t)(a * sin(ph) + nz2);
         }
-        if (s_sink) s_sink((const uint8_t *)iq, sizeof iq, s_sink_ctx);
+        if (atomic_load(&s_fm)) {
+            fm_block(&fm, &r, iq, CHUNK_PAIRS);
+            size_t k = 0;
+            while (r.tail != r.head) audio[k++] = r.buf[r.tail++ & (FM_RING_N - 1)];
+            pthread_mutex_lock(&s_pw_mu);
+            s_pw_sum += (double)fm.pw_hi * 4294967296.0 + fm.pw_lo;
+            s_pw_n += fm.pn;
+            pthread_mutex_unlock(&s_pw_mu);
+            fm.pw_hi = fm.pw_lo = fm.pn = 0;
+            if (s_sink && k) s_sink(BOARD_WALKIE_RX_FM16, (const uint8_t *)audio, k * 2, s_sink_ctx);
+        } else if (s_sink) {
+            s_sink(BOARD_WALKIE_RX_IQ16, (const uint8_t *)iq, sizeof iq, s_sink_ctx);
+        }
         n++;
         nap_us(8000);
     }
@@ -77,6 +101,12 @@ bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx)
     if (atomic_load(&s_rx_alive)) return true;
     s_sink = sink;
     s_sink_ctx = ctx;
+    const char *iq = getenv("AETHER_SIM_WALKIE_IQ");
+    atomic_store(&s_fm, !(iq && atoi(iq)));
+    pthread_mutex_lock(&s_pw_mu);
+    s_pw_sum = 0;
+    s_pw_n = 0;
+    pthread_mutex_unlock(&s_pw_mu);
     atomic_store(&s_rx_run, true);
     if (pthread_create(&s_rx_th, NULL, rx_main, NULL) != 0) {
         atomic_store(&s_rx_run, false);
@@ -99,6 +129,18 @@ bool board_walkie_rx_running(void) { return atomic_load(&s_rx_alive); }
 float board_walkie_rssi(void) { return atomic_load(&s_rx_alive) ? -105.0f : -127.0f; }
 
 uint32_t board_walkie_rx_restarts(void) { return 0; }
+
+bool board_walkie_rx_take_power(double *sum, uint32_t *n)
+{
+    if (!atomic_load(&s_fm)) return false;
+    pthread_mutex_lock(&s_pw_mu);
+    *sum = s_pw_sum;
+    *n = s_pw_n;
+    s_pw_sum = 0;
+    s_pw_n = 0;
+    pthread_mutex_unlock(&s_pw_mu);
+    return true;
+}
 
 bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, void *ctx,
                            volatile bool *keep, board_walkie_tx_stats_t *stats)

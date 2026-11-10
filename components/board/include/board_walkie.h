@@ -2,7 +2,10 @@
  * The LR2021 as a PMR446 walkie talkie radio -- the board's side of
  * docs/apps/WALKIE.md.
  *
- * Receive is the raw I/Q stream (board_lora_iq.h) handed through unchanged.
+ * Receive runs on the LR2021's own CPU (board_lora_fm.h): channel filter and
+ * discriminator on the chip, 15.625 kS/s of demodulated audio to the P4. When
+ * the chip's program cannot start, the raw I/Q stream (board_lora_iq.h) is
+ * handed through instead, for the P4 to demodulate.
  * Transmit is a continuous GFSK packet whose bytes ARE the modulation: 100 kbps,
  * +-2.5 kHz, one bit per sigma-delta sample (the recipe proved against a real
  * walkie), refilled from the caller every millisecond.
@@ -29,11 +32,23 @@ bool board_walkie_mesh_paused(void);
 
 /* ---- receive ---- */
 
-typedef void (*board_walkie_rx_sink)(const uint8_t *iq16le, size_t bytes, void *ctx);
+typedef enum {
+    /* Interleaved little-endian int16 I,Q at 125,000 pairs a second
+     * (walkie_rx_process). */
+    BOARD_WALKIE_RX_IQ16 = 0,
+    /* int16 discriminator output at 15,625 samples a second, 65536 per turn
+     * per 31.25 kS/s sample (walkie_rx_process_fm), with the in-channel power
+     * from board_walkie_rx_take_power(). */
+    BOARD_WALKIE_RX_FM16 = 1,
+} board_walkie_rx_format_t;
 
-/* Interleaved little-endian int16 I,Q at 125,000 pairs a second, on the
- * streaming task: the sink must be short, must not block, and must not touch
- * the radio. */
+typedef void (*board_walkie_rx_sink)(board_walkie_rx_format_t format, const uint8_t *data,
+                                     size_t bytes, void *ctx);
+
+/* Samples as they come, on the receiving task: the sink must be short, must
+ * not block, and must not touch the radio. One format for a whole receive,
+ * except that the chip's FM16 may give way to IQ16 if its program does not
+ * start. */
 bool     board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx);
 void     board_walkie_rx_stop(void);
 bool     board_walkie_rx_running(void);
@@ -41,6 +56,10 @@ bool     board_walkie_rx_running(void);
 float    board_walkie_rssi(void);
 /* Streams that ended early and were re-armed: gaps in what was heard. */
 uint32_t board_walkie_rx_restarts(void);
+/* FM16: the in-channel power since the last call, a sum of |z|^2 in int16
+ * units over `n` channel samples (walkie_rx_add_power). False, and nothing,
+ * for IQ16, where the P4 measures it itself. */
+bool     board_walkie_rx_take_power(double *sum, uint32_t *n);
 
 /* ---- transmit ---- */
 

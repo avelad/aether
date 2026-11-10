@@ -13,19 +13,29 @@
  * - Gain fixed at G13 with boost 7 on the LF path. The AGC heard 5 frames in
  *   20 s where G13 heard 34 in 30; G10 heard none.
  *
- * THE CHIP HAS NO WAY TO TELL US A PACKET LANDED except its IRQ, and on V1
- * that reaches the P4 through the XL9535, whose acknowledgement costs ~1 ms
- * of I2C (board_lora_iq.cpp). The detector fires several hundred times a
- * second on noise, so the task polls the status over SPI instead, holding the
- * radio's lock, and lets go for a tick every 20 ms. Priority 2 on core 1: the
- * probe ran that way for minutes beside the UI, and at 5 a busy task on core 1
+ * The LR2021's own CPU judges the packets (components/board/pram/radio.c,
+ * entry 6, and adsb_chip.h): a handler in its ROM's radio state slot copies
+ * each one out as it lands and keeps only those the P4's decoder could accept,
+ * which noise -- 600 to 1250 detections a second -- almost never is. The task
+ * reads what passed every 50 ms, holding the radio's lock for that read only.
+ *
+ * If the program does not start, the task polls the status over SPI instead,
+ * holding the lock and letting go for a tick every 20 ms: the chip has no
+ * other way to say a packet landed but its IRQ, which on V1 reaches the P4
+ * through the XL9535 at ~1 ms of I2C an acknowledgement (board_lora_iq.cpp).
+ * Priority 2 on core 1: the probe ran that way for minutes beside the UI, and
+ * at 5 a busy task on core 1
  * starved the touch read (ESPECTRO §8.4). */
 #include "board.h"
+
+#include <string.h>
 
 #include "sdkconfig.h"
 
 
+#include "board_lora_iq.h"
 #include "board_lora_lend.h"
+#include "board_lora_pram.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -37,6 +47,7 @@ extern "C" {
 #include "lr20xx_radio_fifo.h"
 #include "lr20xx_radio_ook.h"
 #include "lr20xx_system.h"
+#include "lr2021_iq.h"
 }
 
 static const char *TAG = "lora_adsb";
@@ -45,6 +56,12 @@ static constexpr uint32_t kHz = 1090000000u;
 static constexpr uint32_t kChipRate = 2000000u;
 static constexpr uint16_t kPacket = 30;
 static constexpr int64_t kSliceUs = 20000;
+static constexpr uint8_t kEntry = 6;                 /* radio.c: adsb_cmd */
+static constexpr uint32_t kRing = 0x807A00;          /* radio.c: ARING */
+static constexpr unsigned kRingN = 24;               /* packets of 32 bytes */
+static constexpr uint32_t kPollMs = 50;              /* the ring holds 24: 480 a second */
+static constexpr int64_t kAliveUs = 1000000;         /* noise alone fires hundreds a second */
+static constexpr int kChipTries = 3;
 
 static TaskHandle_t s_task;
 static volatile bool s_stop;
@@ -56,7 +73,7 @@ static volatile uint32_t s_detections;
 
 static bool ok(lr20xx_status_t s) { return s == LR20XX_STATUS_OK; }
 
-static bool configure(usp_cpp_bus_driver::Lr20xx &r)
+static bool configure(usp_cpp_bus_driver::Lr20xx &r, bool rx = true)
 {
     lr20xx_radio_ook_mod_params_t m = {};
     m.br = kChipRate;                                   /* MSB 0: bits per second */
@@ -100,7 +117,7 @@ static bool configure(usp_cpp_bus_driver::Lr20xx &r)
         ok(r.Invoke(lr20xx_radio_common_set_agc_gain, LR20XX_RADIO_COMMON_GAIN_STEP_G13)) &&
         ok(r.Invoke(lr20xx_radio_fifo_clear_rx)) &&
         ok(r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK)) &&
-        ok(r.Invoke(lr20xx_radio_common_set_rx_with_timeout_in_rtc_step, (uint32_t)0xFFFFFF));
+        (!rx || ok(r.Invoke(lr20xx_radio_common_set_rx_with_timeout_in_rtc_step, (uint32_t)0xFFFFFF)));
     lr20xx_system_errors_t err = 0;
     r.Invoke(lr20xx_system_get_errors, &err);
     if (!good || err) ESP_LOGW(TAG, "configure: %s, chip errors 0x%04X", good ? "ok" : "FAILED", err);
@@ -151,11 +168,116 @@ static bool listen(usp_cpp_bus_driver::Lr20xx &r)
     return good;
 }
 
+/* The chip's answer to entry 6, in order. */
+struct ChipStatus {
+    uint32_t head, tail, events, packets, passed, dropped, short_pkts, base, size, ram, hooked, on;
+};
+
+static uint32_t le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static int chip_op(uint8_t op, uint32_t tail, ChipStatus *st)
+{
+    const uint8_t p[5] = {op, (uint8_t)(tail >> 24), (uint8_t)(tail >> 16), (uint8_t)(tail >> 8),
+                          (uint8_t)tail};
+    uint8_t r[48];
+    const int e = lr_pram_call(kEntry, p, op == 2 ? 5 : 1, r, sizeof r);
+    if (!e && st) {
+        uint32_t w[12];
+        for (unsigned i = 0; i < 12; i++) w[i] = le32(r + 4 * i);
+        static_assert(sizeof(ChipStatus) == sizeof w, "ChipStatus is the answer's 12 words");
+        memcpy(st, w, sizeof w);
+    }
+    return e;
+}
+
+/* The OOK receiver configured with the program loaded (it loads in standby,
+ * after the calibration), receiving, and the handler in. */
+static int chip_setup_locked(usp_cpp_bus_driver::Lr20xx &r)
+{
+    int e = lr_radio_clear();
+    if (!e && !configure(r, false)) e = LR2021_IQ_DATA;
+    if (!e) e = lr_radio_load();
+    if (!e && !(ok(r.Invoke(lr20xx_radio_fifo_clear_rx)) &&
+                ok(r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK)) &&
+                ok(r.Invoke(lr20xx_radio_common_set_rx_with_timeout_in_rtc_step, (uint32_t)0xFFFFFF))))
+        e = LR2021_IQ_DATA;
+    ChipStatus st = {};
+    if (!e) e = chip_op(1, 0, &st);
+    if (!e && (!st.hooked || !st.on)) e = LR2021_IQ_DATA;
+    return e;
+}
+
+/* Read what the chip passed until stopped, an app wants the radio, or the
+ * program fails. 0 when it ended for the first two reasons. */
+static int chip_listen(usp_cpp_bus_driver::Lr20xx &r)
+{
+    board_lora_lend_lock();
+    int e = chip_setup_locked(r);
+    board_lora_lend_unlock();
+    uint32_t tail = 0, packets = 0, polls = 0;
+    int64_t bus_us = 0;
+    const int64_t t0 = esp_timer_get_time();
+    ChipStatus st = {};
+    while (!e && !s_stop && !board_lora_lend_yield_wanted()) {
+        vTaskDelay(pdMS_TO_TICKS(kPollMs));
+        uint32_t pk[kRingN * 8];
+        const int64_t b0 = esp_timer_get_time();
+        board_lora_lend_lock();
+        e = chip_op(2, tail, &st);
+        uint32_t n = 0;
+        if (!e && st.head - tail > kRingN) e = LR2021_IQ_DATA;
+        if (!e) {
+            n = st.head - tail;
+            /* Contiguous runs of the ring, 32 words (4 packets) a read. */
+            for (uint32_t i = 0; !e && i < n;) {
+                const uint32_t idx = (tail + i) % kRingN;
+                uint32_t m = n - i;
+                if (m > kRingN - idx) m = kRingN - idx;
+                if (m > 4) m = 4;
+                e = lr_pram_read(kRing + 32 * idx, pk + 8 * i, 8 * m);
+                i += m;
+            }
+        }
+        board_lora_lend_unlock();
+        bus_us += esp_timer_get_time() - b0;
+        polls++;
+        if (e) break;
+        s_detections = s_detections + (st.packets - packets);
+        packets = st.packets;
+        tail += n;
+        for (uint32_t i = 0; i < n && s_sink; i++) {
+            const uint8_t *b = (const uint8_t *)(pk + 8 * i);
+            const int16_t rssi_x2 = (int16_t)(b[kPacket] | b[kPacket + 1] << 8);
+            s_sink(s_ctx, b, kPacket, rssi_x2);
+        }
+        /* Noise alone makes hundreds of packets a second: none is a dead handler. */
+        if (!st.packets && esp_timer_get_time() - t0 > kAliveUs) e = LR2021_IQ_DATA;
+    }
+    board_lora_lend_lock();
+    chip_op(0, 0, nullptr);
+    r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC);
+    board_lora_iq_reset_locked();                        /* the program goes */
+    board_lora_lend_unlock();
+    /* One line a session: what the detector handed over, what the filter
+     * passed, what the ring dropped, and the bus time a poll held the radio. */
+    ESP_LOGI(TAG, "chip %lld ms: %lu packets (%lu short), %lu passed, %lu dropped, "
+                  "FIFO 0x%lx/%lu/%lu, bus %lld us/poll%s",
+             (long long)((esp_timer_get_time() - t0) / 1000), (unsigned long)st.packets,
+             (unsigned long)st.short_pkts, (unsigned long)st.passed, (unsigned long)st.dropped,
+             (unsigned long)st.base, (unsigned long)st.size, (unsigned long)st.ram,
+             (long long)(polls ? bus_us / polls : 0), e ? ", failed" : "");
+    return e;
+}
+
 /* A background borrower (board_lora_lend.h): it waits while an app has the
  * radio, gives it back the moment one asks, and takes it again once free. */
 static void adsb_task(void *)
 {
     uint32_t faults = 0;
+    int chip_failed = 0;                                 /* past kChipTries: polling for good */
     bool waiting_said = false;
     while (!s_stop) {
         if (!board_lora_lend_take_background()) {
@@ -169,7 +291,17 @@ static void adsb_task(void *)
         ESP_LOGI(TAG, "listening on 1090 MHz, %s antenna",
                  board_lora_antenna() == BOARD_ANT_EXTERNAL ? "external" : "internal");
         s_listening = true;
-        while (!s_stop && !board_lora_lend_yield_wanted()) {
+        while (!s_stop && !board_lora_lend_yield_wanted() && chip_failed < kChipTries) {
+            if (!chip_listen(r)) break;
+            chip_failed++;
+            ESP_LOGW(TAG, "the chip's handler failed (%d of %d)", chip_failed, kChipTries);
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+        if (chip_failed == kChipTries) {
+            ESP_LOGW(TAG, "the chip's program did not run; the P4 polls the packets instead");
+            chip_failed++;
+        }
+        while (chip_failed > kChipTries && !s_stop && !board_lora_lend_yield_wanted()) {
             if (listen(r)) break;
             faults++;
             ESP_LOGW(TAG, "receiver fault, reconfiguring (%lu)", (unsigned long)faults);
@@ -211,7 +343,7 @@ extern "C" void board_lora_adsb_stop(void)
     if (!s_on) return;
     s_on = false;
     s_stop = true;
-    /* A slice is 20 ms, and a wait for the radio 100 ms. */
+    /* A slice is 20 ms, a poll of the chip 50 ms and a wait for the radio 100 ms. */
     for (int i = 0; i < 200 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
     if (s_task) ESP_LOGW(TAG, "receiver task did not stop");
     s_sink = nullptr;

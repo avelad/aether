@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "board_lora_fm.h"
 #include "board_lora_iq.h"
 #include "board_lora_lend.h"
 #include "esp_log.h"
@@ -38,15 +39,76 @@ bool board_walkie_available(void)
 
 bool board_walkie_mesh_paused(void) { return board_lora_lent_from_mesh(); }
 
-bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx)
+static board_walkie_rx_sink s_rx_sink;
+static void *s_rx_ctx;
+static portMUX_TYPE s_pw_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint64_t s_pw_sum;
+static uint32_t s_pw_n;
+static volatile bool s_fm;
+
+static void fm_sink(const int16_t *audio, size_t n, uint64_t power_sum, uint32_t power_n, void *)
 {
-    return board_lora_iq_start(hz, sink, ctx);
+    portENTER_CRITICAL(&s_pw_mux);
+    s_pw_sum += power_sum;
+    s_pw_n += power_n;
+    portEXIT_CRITICAL(&s_pw_mux);
+    const board_walkie_rx_sink sink = s_rx_sink;
+    if (sink && n) sink(BOARD_WALKIE_RX_FM16, (const uint8_t *)audio, n * sizeof *audio, s_rx_ctx);
 }
 
-void board_walkie_rx_stop(void) { board_lora_iq_stop(); }
-bool board_walkie_rx_running(void) { return board_lora_iq_running(); }
-float board_walkie_rssi(void) { return board_lora_iq_rssi(); }
-uint32_t board_walkie_rx_restarts(void) { return board_lora_iq_restarts(); }
+static void iq_sink(const uint8_t *iq, size_t bytes, void *)
+{
+    const board_walkie_rx_sink sink = s_rx_sink;
+    if (sink) sink(BOARD_WALKIE_RX_IQ16, iq, bytes, s_rx_ctx);
+}
+
+/* The chip's program did not start: the P4 demodulates the stream. */
+static void fm_fallback(uint32_t hz)
+{
+    s_fm = false;
+    if (!board_lora_iq_start(hz, iq_sink, nullptr))
+        ESP_LOGW(TAG, "neither the chip's receiver nor the I/Q stream started");
+}
+
+bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx)
+{
+    s_rx_sink = sink;
+    s_rx_ctx = ctx;
+    portENTER_CRITICAL(&s_pw_mux);
+    s_pw_sum = 0;
+    s_pw_n = 0;
+    portEXIT_CRITICAL(&s_pw_mux);
+    s_fm = true;
+    if (board_lora_fm_rx_start(hz, fm_sink, nullptr, fm_fallback)) return true;
+    s_fm = false;
+    return board_lora_iq_start(hz, iq_sink, nullptr);
+}
+
+void board_walkie_rx_stop(void)
+{
+    board_lora_fm_rx_stop();
+    board_lora_iq_stop();
+    s_rx_sink = nullptr;
+}
+
+bool board_walkie_rx_running(void) { return board_lora_fm_rx_running() || board_lora_iq_running(); }
+float board_walkie_rssi(void)
+{
+    return board_lora_fm_rx_running() ? board_lora_fm_rx_rssi() : board_lora_iq_rssi();
+}
+uint32_t board_walkie_rx_restarts(void) { return board_lora_fm_rx_restarts() + board_lora_iq_restarts(); }
+
+bool board_walkie_rx_take_power(double *sum, uint32_t *n)
+{
+    if (!s_fm) return false;
+    portENTER_CRITICAL(&s_pw_mux);
+    *sum = (double)s_pw_sum;
+    *n = s_pw_n;
+    s_pw_sum = 0;
+    s_pw_n = 0;
+    portEXIT_CRITICAL(&s_pw_mux);
+    return true;
+}
 
 static bool irq_of(Lr20xx &r, uint32_t *irq)
 {
@@ -127,7 +189,7 @@ bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, voi
     st.min_level = kFifoBytes;
     if (stats) *stats = st;
 
-    board_lora_iq_stop();
+    board_walkie_rx_stop();
     if (!board_lora_lend_take(nullptr)) {
         ESP_LOGW(TAG, "the LR2021 could not be taken");
         return false;

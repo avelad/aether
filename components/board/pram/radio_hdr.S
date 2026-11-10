@@ -1,4 +1,4 @@
-; LR2021 Patch RAM program for the sub-GHz app (subghz.c): the header the ROM
+; LR2021 Patch RAM program (radio.c): the header the ROM
 ; reads -- magic, entry count, entry table -- and the IRQ 42 entry. Entry 0 runs
 ; at activation. The format and the interrupt entry follow lr2021-re's
 ; demod_hdr.S (Alex Beal, MIT).
@@ -7,12 +7,14 @@
         .global _start
 _start:
         .word   0x600DB002
-        .word   0x00000005
+        .word   0x00000007
         .word   install                 ; 0
         .word   install                 ; 1: (unused)
-        .word   hello_cmd               ; 2: returns "SGZ1"
+        .word   hello_cmd               ; 2: returns "AER1"
         .word   rx_cmd                  ; 3: the OOK slicer, in the background
         .word   fsk_cmd                 ; 4: FSK from a run list, through the synthesizer
+        .word   fm_cmd                  ; 5: the walkie's FM receiver, in the background
+        .word   adsb_cmd                ; 6: ADS-B packets judged as they land
         .word   0
 install:
         mov_s   r0, 2

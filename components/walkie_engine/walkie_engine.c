@@ -238,11 +238,37 @@ static void sub_push(walkie_rx_t *rx, float x)
     }
 }
 
+/* 15.625 kS/s demodulated audio `a` (1.0 = 2.5 kHz) -> CTCSS, voice filters,
+ * 16 kHz out. */
+static size_t rx_voice(walkie_rx_t *rx, float a, int16_t *out, size_t n_out, size_t out_max)
+{
+    const float step = (float)WALKIE_IQ_RATE / 8 / WALKIE_AUDIO_RATE;
+    sub_push(rx, a);
+
+    float v = rx->de_g * a + rx->de_a * rx->de_y1;
+    rx->de_y1 = v;
+    v = bq_run(&rx->hp[1], bq_run(&rx->hp[0], v));
+    v = bq_run(&rx->lp34, v);
+
+    rx->r_y0 = rx->r_y1;
+    rx->r_y1 = v;
+    while (rx->r_t < 1.0f) {
+        float y = rx->r_y0 + (rx->r_y1 - rx->r_y0) * rx->r_t;
+        rx->r_t += step;
+        if (n_out < out_max) {
+            if (y > 1) y = 1;
+            if (y < -1) y = -1;
+            out[n_out++] = (int16_t)lrintf(y * 32767.0f);
+        }
+    }
+    rx->r_t -= 1.0f;
+    return n_out;
+}
+
 size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs,
                          int16_t *out, size_t out_max)
 {
     size_t n_out = 0;
-    const float step = (float)WALKIE_IQ_RATE / 8 / WALKIE_AUDIO_RATE;
 
     for (size_t n = 0; n < pairs; n++) {
         float i = (float)iq[2 * n] * (1.0f / 32768.0f);
@@ -277,28 +303,35 @@ size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs,
 
         float a = bq_run(&rx->lp5[1], bq_run(&rx->lp5[0], dc));
         if (rx->half ^= 1) continue;   /* every second sample: 15.625 kS/s */
-
-        sub_push(rx, a);
-
-        float v = rx->de_g * a + rx->de_a * rx->de_y1;
-        rx->de_y1 = v;
-        v = bq_run(&rx->hp[1], bq_run(&rx->hp[0], v));
-        v = bq_run(&rx->lp34, v);
-
-        rx->r_y0 = rx->r_y1;
-        rx->r_y1 = v;
-        while (rx->r_t < 1.0f) {
-            float y = rx->r_y0 + (rx->r_y1 - rx->r_y0) * rx->r_t;
-            rx->r_t += step;
-            if (n_out < out_max) {
-                if (y > 1) y = 1;
-                if (y < -1) y = -1;
-                out[n_out++] = (int16_t)lrintf(y * 32767.0f);
-            }
-        }
-        rx->r_t -= 1.0f;
+        n_out = rx_voice(rx, a, out, n_out, out_max);
     }
     return n_out;
+}
+
+/* The chip's discriminator reads 65536 per turn per 31.25 kS/s sample;
+ * DISC_SCALE's units are 2.5 kHz of deviation. */
+#define FM_UNIT (65536.0f * WALKIE_FDEV_HZ / ((float)WALKIE_IQ_RATE / 4))
+/* The same 20 Hz DC block at half the rate. */
+#define FM_DC_POLE (0.99598f * 0.99598f)
+
+size_t walkie_rx_process_fm(walkie_rx_t *rx, const int16_t *disc, size_t n,
+                            int16_t *out, size_t out_max)
+{
+    size_t n_out = 0;
+    for (size_t k = 0; k < n; k++) {
+        float d = (float)disc[k] * (1.0f / FM_UNIT);
+        float dc = d - rx->dc_x1 + FM_DC_POLE * rx->dc_y1;
+        rx->dc_x1 = d;
+        rx->dc_y1 = dc;
+        n_out = rx_voice(rx, dc, out, n_out, out_max);
+    }
+    return n_out;
+}
+
+void walkie_rx_add_power(walkie_rx_t *rx, double sum, uint32_t n)
+{
+    rx->pw += sum * (1.0 / (32768.0 * 32768.0));
+    rx->pn += n;
 }
 
 float walkie_rx_power_db(walkie_rx_t *rx)

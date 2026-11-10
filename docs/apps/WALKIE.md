@@ -57,17 +57,35 @@ PMR446 walkie-talkies, in both directions.
 
 ## 3. Receive chain
 
-1. LR2021 raw I/Q stream at 125 kS/s, passband ≈ ±40 kHz
-   ([SUBGHZ §8](SUBGHZ.md), [ESPECTRO §8](ESPECTRO.md#8-the-lr2021)). The stream task
-   runs on core 1 at priority 1 on that core's idle time; its idle task must leave the
-   watchdog.
-2. Fixed front-end gain, then a software **FM discriminator** (phase difference of
-   successive samples) with AGC.
-3. Decimation to a 16 kHz audio rate.
-4. **Squelch** from received power, with a hang time.
+1. LR2021 raw I/Q stream at 125 kS/s, passband ≈ ±40 kHz, fixed gain G10
+   ([SUBGHZ §8](SUBGHZ.md), [ESPECTRO §8](ESPECTRO.md#8-the-lr2021)).
+2. **On the LR2021's own CPU** (entry 5 of `components/board/pram/radio.c`, the
+   chain in `pram/fm_rx.h`): a third-order CIC 4:1 to 31.25 kS/s, a 15-tap
+   channel filter (with the CIC −2 dB at 5 kHz, −23 dB at 9, −37 dB at 10), the
+   in-channel power, a CORDIC discriminator and a [1 2 1] 2:1 to 15.625 kS/s of
+   int16 audio in a 512-sample ring. A task on core 1 (`board_lora_fm.cpp`,
+   priority 4) reads the ring and the power every 10 ms.
+3. On the P4 (`walkie_rx_process_fm`): DC block, de-emphasis and resampling to
+   the 16 kHz audio rate.
+4. **Squelch** from the chip's in-channel power, with a hang time.
 5. **Sub-audio** branch: low-pass < 300 Hz and Goertzel on the 38 CTCSS tones; the
    voice branch is high-passed at 300 Hz so the tone is not heard.
 6. Speaker through the ES8311 (`board_audio_play_*`).
+
+If the chip's program fails to start three times in a row, the board streams the
+I/Q itself (`board_lora_iq`, a task on core 1 at priority 1 on that core's idle
+time) and the P4 runs the whole chain: channel filter, discriminator with AGC and
+decimation (`walkie_rx_process`). The host tests run both paths on the same
+signals (`test/host/test_walkie_engine.c`): the chip's is equal or 0.4-1.9 dB
+better in SNR, and both hold the voice level with the input clipped at full
+scale.
+
+Measured on V1 with the chip's path: 15,600 samples a second, none lost, the
+chip's handler done 168 bytes into a 240-byte buffer, a poll holding the radio
+2.1 ms in every 10, core 1 82 % free, and 22 ms a second of DSP on the P4. The
+I/Q path takes core 1 whole (it busy-polls the FIFO) and 121 ms a second of P4
+DSP. A real PMR446 walkie on channel 7 came through at −60 and −37 dBm, its
+whistle and CTCSS 01 heard, with the app open.
 
 The CTCSS detector needs about 0.5 s to lock, so with a code set the first part of
 a word can be clipped.
@@ -135,13 +153,19 @@ hardware.
 
 - `components/walkie_engine`: FM discriminator, CTCSS detect/generate, squelch, TX
   modulation; pure C with host tests.
-- `components/board/board_walkie.cpp` (`board_walkie.h`): lends the LR2021 and runs the
-  I/Q receive stream and the GFSK transmit chain; stubs elsewhere.
+- `components/board/board_walkie.cpp` (`board_walkie.h`): lends the LR2021, starts
+  the chip's FM receiver (`board_lora_fm.cpp`, falling back to the I/Q stream) and
+  runs the GFSK transmit chain; stubs elsewhere. The receiver hands the app
+  `BOARD_WALKIE_RX_FM16` audio or `BOARD_WALKIE_RX_IQ16` pairs.
+- `components/board/pram/fm_rx.h`: the chip's half of the receive chain, built
+  into `radio.bin` (`pram/build.sh`) and by the host tests.
 - `components/app_walkie`: `walkie_radio.c` (DSP, TX and mic tasks, PTT handshake with
   the mesh pause) and `app_walkie.c` (face, channel, code and options sheets,
   first-open notice). Settings persist in NVS namespace `walkie`.
-- Simulator: `sim/walkie_sim.c` synthesises a keyed FM carrier with CTCSS 67.0 Hz;
-  `AETHER_SIM_WALKIE=<s>` shifts its cycle so a shot can catch the receiving state.
+- Simulator: `sim/walkie_sim.c` synthesises a keyed FM carrier with CTCSS 67.0 Hz
+  and runs `fm_rx.h` on it, as the chip does; `AETHER_SIM_WALKIE=<s>` shifts its
+  cycle so a shot can catch the receiving state, and `AETHER_SIM_WALKIE_IQ=1`
+  delivers I/Q pairs instead, as the fallback does.
 
 ## 10. Out of scope
 

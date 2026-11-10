@@ -541,15 +541,18 @@ FM238/FM476 would need an FM discriminator on the samples; not looked at.
 ### 8.4 The chip's own CPU
 
 The LR2021 has an ARCv2 CPU and a 4 KB Patch RAM the host can load
-(ESPECTRO §9). `components/board/pram/subghz.c` is a program for it, built with
-a GNU ARC cross compiler (`pram/build.sh`; the binary is checked in) on what
+(ESPECTRO §9). `components/board/pram/radio.c` is a program for it, built with
+a GNU ARC cross compiler (`pram/build.sh`; the binary, `radio.bin`, is checked
+in) on what
 [lr2021-re](https://github.com/beala/lr2021-re) (MIT) measured: the CPU reads
 the RX FIFO by moving its base between two buffers in RAM and takes over
 IRQ 42 for "buffer full" (its `demod.c`), and a write of the synthesizer word
 at `0xF40144` moves a running carrier within ~2 µs, flat in FM to 100 kHz (its
 `pll.c`). The chip holds one program at a time and a reset clears it, so each
 borrower loads its own and resets the chip before giving it back
-(`board_lora_pram.h`, shared with the Zoom's FFT).
+(`board_lora_pram.h`, shared with the Zoom's FFT). The same program also
+carries the walkie talkie's FM receiver (WALKIE §9) and the ADS-B packet
+filter (ADSB §4).
 
 **Receiving.** The receive configuration is the stream's (§8.3: source 2,
 int16 pairs at 125 kS/s, gain G10), routed into the FIFO at two 480-byte

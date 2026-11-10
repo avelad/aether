@@ -1,5 +1,5 @@
 /* The LR2021's own CPU for the Sub-GHz app: board_lora_subghz.h has the
- * contract, components/board/pram/subghz.c the program. */
+ * contract, components/board/pram/radio.c the program. */
 #include "board_lora_subghz.h"
 
 #include <string.h>
@@ -25,25 +25,9 @@ extern "C" {
 
 static const char *TAG = "lora_subghz";
 
-extern const uint8_t subghz_bin_start[] asm("_binary_subghz_bin_start");
-extern const uint8_t subghz_bin_end[] asm("_binary_subghz_bin_end");
-static constexpr const char *kMagic = "SGZ1";
-
-static int load(void)
-{
-    return lr_pram_load(subghz_bin_start, (size_t)(subghz_bin_end - subghz_bin_start), kMagic);
-}
-
-/* A program left by another borrower must be reset away before anything
- * calibrates: front-end calibration with one active wedges the chip. */
-static int clear_program(void)
-{
-    return lr_pram_hello(kMagic) || lr_pram_hello("LRC1") ? board_lora_iq_reset_locked() : 0;
-}
-
 /* --- receive ---------------------------------------------------------------- */
 
-static constexpr uint32_t kRing = 0x807D00;        /* subghz.c: RING, 256 u16 runs */
+static constexpr uint32_t kRing = 0x807D00;        /* radio.c: RING, 256 u16 runs */
 static constexpr unsigned kRingN = 256;
 static constexpr uint16_t kFifoBuffer = 480;       /* bytes: 120 pairs, 0.96 ms at 125 kS/s */
 static constexpr uint8_t kPowerShift = 0;          /* (I^2 + Q^2) >> this */
@@ -87,49 +71,15 @@ static int rx_op(uint8_t op, const uint8_t *more, size_t n, RxStatus *st)
     return e;
 }
 
-/* The receive configuration board_lora_iq streams with (LoRa SF7 at 31.25
- * kHz: source 2 at 125 kS/s, gain step G10), then the program, the stream
- * routed into the FIFO, receive, and the slicer started. */
+/* The stream into the FIFO (lr_radio_rx_setup), then the slicer started. */
 static int rx_setup_locked(uint32_t hz)
 {
-    int e = clear_program();
-    if (!e) e = board_lora_iq_configure_locked(hz, 31250, LR20XX_RADIO_COMMON_GAIN_STEP_G10);
-    if (!e) e = load();
-    const uint8_t stby = 0, clear[2] = {0x3F, 0x3F}, rx[3] = {255, 255, 255};
-    /* 0x0290: source 2 at its own rate into the FIFO (lr2021_iq.c's routing). */
-    const uint8_t route[11] = {0xFF, 0, 0, 0, 0, 0x0A, 0, 0, 0, 0, 1};
-    if (!e) e = lr_pram_put(0x0128, &stby, 1);
-    if (!e) e = lr_pram_put(0x0290, route, sizeof route);
-    if (!e) e = lr_pram_put(0x0114, clear, sizeof clear);
-    if (!e) e = lr_pram_put(0x020C, rx, sizeof rx);
+    int e = lr_radio_rx_setup(hz);
     const uint8_t start[3] = {(uint8_t)(kFifoBuffer >> 8), (uint8_t)kFifoBuffer, kPowerShift};
     RxStatus st = {};
     if (!e) e = rx_op(1, start, sizeof start, &st);
     if (!e && !st.vbase) e = LR2021_IQ_DATA;       /* the handler did not go in */
     return e;
-}
-
-/* Runs [tail, head) out of the ring, at most 64 a read. */
-static int ring_read_locked(uint32_t tail, uint32_t head, uint16_t *out)
-{
-    uint32_t i = tail;
-    unsigned k = 0;
-    while (i != head) {
-        const uint32_t idx = i & (kRingN - 1);
-        uint32_t m = head - i;
-        if (m > kRingN - idx) m = kRingN - idx;
-        if (m > 64 - (idx & 1)) m = 64 - (idx & 1);
-        const uint32_t w0 = idx >> 1, nw = ((idx + m - 1) >> 1) - w0 + 1;
-        uint32_t w[32];
-        const int e = lr_pram_read(kRing + 4 * w0, w, nw);
-        if (e) return e;
-        for (uint32_t j = 0; j < m; j++) {
-            const uint32_t x = idx + j;
-            out[k++] = (uint16_t)(w[(x >> 1) - w0] >> (16 * (x & 1)));
-        }
-        i += m;
-    }
-    return 0;
 }
 
 static void rx_task(void *)
@@ -160,7 +110,7 @@ static void rx_task(void *)
             if (!e && st.head - tail > kRingN) e = LR2021_IQ_DATA;
             if (!e) {
                 n = st.head - tail;
-                if (n) e = ring_read_locked(tail, st.head, runs);
+                if (n) e = lr_pram_ring16_read(kRing, kRingN, tail, st.head, runs);
             }
             const int64_t now = esp_timer_get_time();
             if (!e && now - rssi_at >= kRssiPeriodUs) {
@@ -321,7 +271,7 @@ static int tx_setup_locked(uint32_t hz, int8_t dbm)
     pa.pa_hf_duty_cycle = 16;
     const lr20xx_radio_common_front_end_calibration_value_t cal = {LR20XX_RADIO_COMMON_RX_PATH_LF, hz};
     auto ok = [](lr20xx_status_t s) { return s == LR20XX_STATUS_OK; };
-    int e = clear_program();
+    int e = lr_radio_clear();
     if (!e && !(ok(r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC)) &&
                 ok(r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE)) &&
                 ok(r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_FSK)) &&
@@ -332,7 +282,7 @@ static int tx_setup_locked(uint32_t hz, int8_t dbm)
                 ok(r.Invoke(lr20xx_radio_common_set_tx_params, (int8_t)(dbm * 2),
                             LR20XX_RADIO_COMMON_RAMP_48_US))))
         e = LR2021_IQ_IO;
-    if (!e) e = load();
+    if (!e) e = lr_radio_load();
     return e;
 }
 
@@ -410,7 +360,7 @@ board_lora_pll_result board_lora_pll_fsk_tx(uint32_t hz, int8_t dbm, uint32_t de
     const uint8_t stby = 0;
     if (!e) e = lr_pram_put(0x0128, &stby, 1);           /* the carrier off, after the last call */
     const int64_t t2 = esp_timer_get_time();
-    if (keyed && !e && !lr_pram_hello(kMagic)) e = LR2021_IQ_DATA;
+    if (keyed && !e && !lr_radio_active()) e = LR2021_IQ_DATA;
     board_lora_iq_reset_locked();                        /* the program goes */
     board_lora_lend_unlock();
     board_lora_lend_give();

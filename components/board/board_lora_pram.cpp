@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "board_lora_iq.h"
 #include "board_lora_lend.h"
 #include "esp_log.h"
 #include "lilygo_device_driver.h"
@@ -11,6 +12,7 @@
 extern "C" {
 #include "lr2021_iq.h"
 #include "lr20xx_hal.h"
+#include "lr20xx_radio_common.h"
 #include "lr20xx_system.h"
 }
 
@@ -124,5 +126,60 @@ int lr_pram_load(const uint8_t *blob, size_t len, const char *magic)
     }
     if (!e && (bad || !lr_pram_hello(magic))) e = LR2021_IQ_DATA;
     if (e) ESP_LOGW(TAG, "Patch RAM program %.4s did not load (%d, %u words differ)", magic, e, bad);
+    return e;
+}
+
+int lr_pram_ring16_read(uint32_t base, unsigned size, uint32_t tail, uint32_t head, uint16_t *out)
+{
+    uint32_t i = tail;
+    unsigned k = 0;
+    while (i != head) {
+        const uint32_t idx = i & (size - 1);
+        uint32_t m = head - i;
+        if (m > size - idx) m = size - idx;
+        if (m > 64 - (idx & 1)) m = 64 - (idx & 1);
+        const uint32_t w0 = idx >> 1, nw = ((idx + m - 1) >> 1) - w0 + 1;
+        uint32_t w[32];
+        const int e = lr_pram_read(base + 4 * w0, w, nw);
+        if (e) return e;
+        for (uint32_t j = 0; j < m; j++) {
+            const uint32_t x = idx + j;
+            out[k++] = (uint16_t)(w[(x >> 1) - w0] >> (16 * (x & 1)));
+        }
+        i += m;
+    }
+    return 0;
+}
+
+/* --- our program -------------------------------------------------------------- */
+
+extern const uint8_t radio_bin_start[] asm("_binary_radio_bin_start");
+extern const uint8_t radio_bin_end[] asm("_binary_radio_bin_end");
+static constexpr const char *kRadioMagic = "AER1";
+
+int lr_radio_clear(void)
+{
+    return lr_pram_hello(kRadioMagic) || lr_pram_hello("LRC1") ? board_lora_iq_reset_locked() : 0;
+}
+
+int lr_radio_load(void)
+{
+    return lr_pram_load(radio_bin_start, (size_t)(radio_bin_end - radio_bin_start), kRadioMagic);
+}
+
+bool lr_radio_active(void) { return lr_pram_hello(kRadioMagic); }
+
+int lr_radio_rx_setup(uint32_t hz)
+{
+    int e = lr_radio_clear();
+    if (!e) e = board_lora_iq_configure_locked(hz, 31250, LR20XX_RADIO_COMMON_GAIN_STEP_G10);
+    if (!e) e = lr_radio_load();
+    const uint8_t stby = 0, clear[2] = {0x3F, 0x3F}, rx[3] = {255, 255, 255};
+    /* 0x0290: source 2 at its own rate into the FIFO (lr2021_iq.c's routing). */
+    const uint8_t route[11] = {0xFF, 0, 0, 0, 0, 0x0A, 0, 0, 0, 0, 1};
+    if (!e) e = lr_pram_put(0x0128, &stby, 1);
+    if (!e) e = lr_pram_put(0x0290, route, sizeof route);
+    if (!e) e = lr_pram_put(0x0114, clear, sizeof clear);
+    if (!e) e = lr_pram_put(0x020C, rx, sizeof rx);
     return e;
 }

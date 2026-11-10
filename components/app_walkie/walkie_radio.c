@@ -17,8 +17,12 @@
 static const char *TAG = "walkie";
 
 #define AUDIO_RATE   WALKIE_AUDIO_RATE
-#define IQ_RING      (128 * 1024)       /* bytes: 0.26 s of I/Q               */
+#define IQ_RING      (128 * 1024)       /* bytes: 0.26 s of I/Q, 4.2 s of FM  */
 #define IQ_CHUNK     4000               /* bytes = 1000 pairs = 8 ms          */
+#define FM_CHUNK     312                /* bytes = 156 samples = 10 ms        */
+/* Voice samples one chunk makes, either format. */
+#define PCM_MAX      ((IQ_CHUNK / 4 * 16 / 125 > FM_CHUNK / 2 * 16 / 15 ? \
+                       IQ_CHUNK / 4 * 16 / 125 : FM_CHUNK / 2 * 16 / 15) + 4)
 #define MIC_RING     4096               /* mono samples                       */
 #define TONE_HANG_MS 250
 #define BEEP_SAMPLES 2400               /* 150 ms at 16 kHz                   */
@@ -35,6 +39,7 @@ static volatile bool s_quit;
 static volatile bool s_retune;
 
 static uint8_t *s_iq;                    /* SPSC byte ring, sink -> DSP       */
+static volatile board_walkie_rx_format_t s_fmt;   /* what the ring carries     */
 static volatile uint32_t s_iq_wr, s_iq_rd;
 static volatile uint32_t s_overflows;
 
@@ -77,12 +82,14 @@ int walkie_radio_power_dbm(int power)
     return POWER_DBM[power];
 }
 
-/* ------------------------------------------------------------ I/Q ring */
+/* ------------------------------------------------------- receive ring */
 
-/* Runs on the stream task of the board (core 1, priority 1): copy and leave. */
-static void iq_sink(const uint8_t *data, size_t bytes, void *ctx)
+/* Runs on the board's receiving task: copy and leave. The format is set before
+ * the bytes it describes are published. */
+static void iq_sink(board_walkie_rx_format_t fmt, const uint8_t *data, size_t bytes, void *ctx)
 {
     (void)ctx;
+    if (fmt != s_fmt) s_fmt = fmt;
     const uint32_t wr = s_iq_wr;
     const uint32_t rd = __atomic_load_n(&s_iq_rd, __ATOMIC_ACQUIRE);
     if (bytes > IQ_RING - (wr - rd)) { s_overflows++; return; }
@@ -93,13 +100,14 @@ static void iq_sink(const uint8_t *data, size_t bytes, void *ctx)
     __atomic_store_n(&s_iq_wr, wr + (uint32_t)bytes, __ATOMIC_RELEASE);
 }
 
-static size_t iq_take(uint8_t *dst, size_t want)
+/* Whole samples of the ring's format: 4-byte pairs or 2-byte audio. */
+static size_t iq_take(uint8_t *dst, size_t want, size_t unit)
 {
     const uint32_t rd = s_iq_rd;
     const uint32_t wr = __atomic_load_n(&s_iq_wr, __ATOMIC_ACQUIRE);
     size_t have = wr - rd;
     if (have > want) have = want;
-    have &= ~(size_t)3;
+    have -= have % unit;
     if (!have) return 0;
     const uint32_t at = rd & (IQ_RING - 1);
     const size_t first = have < IQ_RING - at ? have : IQ_RING - at;
@@ -115,6 +123,7 @@ static void rx_begin(bool *audio_ok)
 {
     walkie_rx_init(s_rx);
     s_iq_rd = s_iq_wr = 0;
+    s_fmt = BOARD_WALKIE_RX_FM16;
     s_radio_ok = board_walkie_rx_start(walkie_channel_hz(s_cfg.channel), iq_sink, NULL);
     if (!board_audio_play_open()) *audio_ok = board_audio_play_start(AUDIO_RATE);
     else *audio_ok = true;
@@ -133,8 +142,11 @@ static void dsp_task(void *arg)
     walkie_squelch_t sq;
     walkie_squelch_init(&sq);
     static uint8_t blk[IQ_CHUNK];
-    static int16_t pcm[IQ_CHUNK / 4 * 16 / 125 + 4];
-    static int16_t stereo[2 * (IQ_CHUNK / 4 * 16 / 125 + 4)];
+    static int16_t pcm[PCM_MAX];
+    static int16_t stereo[2 * PCM_MAX];
+    board_walkie_rx_format_t fmt = BOARD_WALKIE_RX_FM16;
+    float p = -120.0f;
+    bool p_valid = false;
     bool started = false, audio_ok = false;
     float gain = 0.0f, smooth = -120.0f;
     uint32_t tone_until = 0, last_try = 0;
@@ -158,16 +170,46 @@ static void dsp_task(void *arg)
             walkie_squelch_init(&sq);
             gain = 0.0f;
             smooth = -120.0f;
+            fmt = BOARD_WALKIE_RX_FM16;
+            p_valid = false;
             started = s_radio_ok;
             if (!started) { if (board_audio_play_open()) board_audio_play_stop(); continue; }
         }
 
-        const size_t got = iq_take(blk, IQ_CHUNK);
+        /* The chip's receiver gave way to the I/Q stream: what the ring holds
+         * is the other format from here on. */
+        if (s_fmt != fmt) {
+            fmt = s_fmt;
+            walkie_rx_init(s_rx);
+            p_valid = false;
+            __atomic_store_n(&s_iq_rd, __atomic_load_n(&s_iq_wr, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+            ESP_LOGI(TAG, "receiving %s", fmt == BOARD_WALKIE_RX_FM16 ? "on the LR2021" : "I/Q");
+        }
+        const bool fm = fmt == BOARD_WALKIE_RX_FM16;
+        /* FM: 10 ms of audio a pass, so the squelch runs at the I/Q pace. */
+        const size_t got = iq_take(blk, fm ? FM_CHUNK : IQ_CHUNK, fm ? 2 : 4);
         if (!got) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
 
-        const size_t n = walkie_rx_process(s_rx, (const int16_t *)blk, got / 4, pcm,
-                                           sizeof pcm / sizeof pcm[0]);
-        const float p = walkie_rx_power_db(s_rx);
+        size_t n;
+        bool measured = true;
+        if (fm) {
+            double sum;
+            uint32_t pn = 0;
+            if (board_walkie_rx_take_power(&sum, &pn) && pn) walkie_rx_add_power(s_rx, sum, pn);
+            /* The power comes once a poll and the audio in passes: a pass with
+             * none keeps the last reading rather than read as silence. */
+            measured = pn != 0;
+            n = walkie_rx_process_fm(s_rx, (const int16_t *)blk, got / 2, pcm,
+                                     sizeof pcm / sizeof pcm[0]);
+        } else {
+            n = walkie_rx_process(s_rx, (const int16_t *)blk, got / 4, pcm,
+                                  sizeof pcm / sizeof pcm[0]);
+        }
+        if (measured) {
+            p = walkie_rx_power_db(s_rx);
+            p_valid = true;
+        }
+        if (!p_valid) continue;              /* the squelch starts from a reading */
         const uint32_t t = now_ms();
         const walkie_cfg_t cfg = s_cfg;
         const bool open = walkie_squelch_update(&sq, p, cfg.squelch, t);

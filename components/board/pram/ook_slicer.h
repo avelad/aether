@@ -1,4 +1,4 @@
-/* The OOK slicer the LR2021's CPU runs (subghz.c), on its own so the host
+/* The OOK slicer the LR2021's CPU runs (radio.c), on its own so the host
  * tests build the same code (test/host/test_lora_ook_slicer.c).
  *
  * The same slicer as board_subghz.cpp's on the P4, in integers: power summed

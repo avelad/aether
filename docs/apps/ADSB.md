@@ -120,16 +120,38 @@ ADS-B. The Settings list shows whether the receiver is enabled for the session.
 
 **It gives way to the app on screen.** The receiver borrows the radio as a
 background job (`board_lora_lend_take_background`): when the Walkie, Sub-GHz
-or an Espectro LR2021 band takes it, the receiver gives it back within a 20 ms
-slice and waits (`SVC_ADSB_BUSY`, shown as paused), and it takes it again
+or an Espectro LR2021 band takes it, the receiver gives it back within one
+50 ms poll and waits (`SVC_ADSB_BUSY`, shown as paused), and it takes it again
 1.5 s after the app lets go, so an app switching between receive and transmit
 is not overtaken in the gap. The registry claim (`os_chip_claim`) reserves the
 radio for as long as the app holds it.
 
-The receiver polls the chip's status over SPI rather than using its IRQ: on V1
-the IRQ reaches the P4 through the XL9535 and costs ~1 ms of I2C to
-acknowledge, and the detector fires hundreds of times a second. The task runs
-at priority 2 on core 1 and lets go of the radio for a tick every 20 ms.
+**The LR2021's own CPU judges the packets.** Entry 6 of the Patch RAM program
+(`components/board/pram/radio.c`, the filter in `adsb_chip.h`) hooks the ROM's
+radio state handler: each 30-byte packet is copied out of the FIFO as it lands
+(its length from the ROM's GetRxPktLength, its bytes from the FIFO base, as
+lr2021-re's `mesh.c` reads them) and kept only if, at some chip offset, it is
+Mode S PPM with at most two ambiguous bits that `adsb_from_chips()` could
+accept with every address known. Noise -- 500 to 1900 detections a second --
+almost never is: 0 of 200,000 random packets pass
+(`test/host/test_adsb_chip.c`, which also checks that every packet the decoder
+accepts passes the chip). What passes waits in a 24-packet ring with its RSSI,
+and `board_lora_adsb.cpp` reads it every 50 ms, holding the radio's lock for
+that read only. The handler's code sits in the top KB of the PRAM, which the
+other receivers' vector table copy also uses; the two never run together and
+each refuses to start while the other holds it.
+
+Measured on V1, external antenna, alternating 20-30 s windows of this path
+and the P4 polling every detection (the fallback below): 483 frames from the
+chip, 459 from the P4 -- the same within the traffic's variation, so the
+range and the aircraft heard are the receiver's, not the path's. What changes
+is the cost: core 1 has 98 % of its time free on this path and 2 % when the
+P4 polls, and a poll holds the radio ~0.8 ms in every 50 ms.
+
+If the program does not start three times in a row, the task polls the chip's
+status over SPI instead, holding the radio and letting go for a tick every
+20 ms: the chip's IRQ reaches the P4 on V1 through the XL9535, at ~1 ms of
+I2C an acknowledgement. That task runs at priority 2 on core 1.
 
 Where there is no LR2021 none of this exists: the app's tile is absent
 (`.present`), Maps offers no ADS-B layer, the service refuses to start and its

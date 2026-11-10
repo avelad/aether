@@ -321,6 +321,8 @@ target_include_directories(aether_sim PRIVATE ${ROOT}/components/odid/libopendro
 # codes keeps its internals (the Galois field) out of include/, so the sources
 # that use them need the component root as well as its public header.
 target_include_directories(aether_sim PRIVATE ${ROOT}/components/codes)
+# The LR2021's FM receiver (fm_rx.h), which walkie_sim.c runs as the chip does.
+target_include_directories(aether_sim PRIVATE ${ROOT}/components/board/pram)
 
 # SHELL: keeps CMake from deduplicating the two identical -include flags and
 # leaving the second path stranded as an input file.

@@ -1,6 +1,6 @@
 /*
  * The LR2021's own CPU working for the Sub-GHz app -- private to the board
- * component. A Patch RAM program (components/board/pram/subghz.c) that
+ * component. A Patch RAM program (components/board/pram/radio.c) that
  *
  * - SLICES OOK ON THE CHIP: the radio's raw baseband stays inside it, and the
  *   P4 reads only the (level, length) runs, the ones board_subghz.cpp's slicer
