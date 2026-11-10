@@ -201,8 +201,10 @@ answer; anchoring it to a physical edge means knowing which way you turned.
 ### What the status bar's icons say
 
 Each icon is shown only while it is true. A radio icon means the radio is
-switched on (Remote ID, Wi-Fi, Bluetooth), GNSS means the receiver is powered
-now. **A chip in use is shown by who uses it**, read from the owner registry
+switched on (Wi-Fi, Bluetooth), GNSS means the receiver is powered now. **Air
+traffic is one icon**, the same airports glyph as its control-centre tile,
+whether Remote ID, the LR2021's choice or both are listening; it is not
+repeated as the LR2021's owner. **A chip in use is shown by who uses it**, read from the owner registry
 (`os_chip_*` in `os_svc.h`): one icon per claim, the owning app's own glyph,
 oldest first, at most four and then `+N`.
 
@@ -212,7 +214,8 @@ oldest first, at most four and then `+N`.
 | Meshtastic, dim violet with an amber dot | switched on, its LR2021 lent to another job: deaf and silent |
 | An app's glyph, teal | that app holds a chip and receives |
 | An app's glyph, red | that app is transmitting (the Walkie on air) |
-| ADS-B, dim amber | the receiver is on but waiting for an app to give the LR2021 back |
+| Air traffic, teal | Remote ID or the LR2021's choice (ADS-B, FLARM and ADS-L, FANET) is listening |
+| Air traffic, dim amber | only the LR2021's choice is on, waiting for an app to give the radio back |
 
 The CC1101, the nRF24 and the NFC reader appear the same way, as Sub-GHz,
 Espectro or NFC, while their app has the chip. V1's `EXT` stays after them.

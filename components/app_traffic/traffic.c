@@ -210,8 +210,10 @@ static void sheet_lr_cb(lv_event_t *e)
 static lv_obj_t *sheet_row(lv_obj_t *parent)
 {
     lv_obj_t *r = lv_obj_create(parent);
-    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);
+    /* A fixed 48 dp, not SIZE_CONTENT plus a minimum: flex places the track
+     * in the content height, so the extra the minimum adds would all fall
+     * below the label and the switch instead of around them. */
+    lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(r, 8, LV_PART_MAIN);
@@ -242,7 +244,7 @@ static void sheet_open(lv_event_t *e)
     lv_obj_t *title = text(card, &aether_font_26, C_TEXT);
     lv_label_set_text(title, T(T_SOURCES));
     lv_obj_set_style_pad_hor(title, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(title, 20, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(title, 4, LV_PART_MAIN);
 
     /* Remote ID first: it is the co-processor's and runs beside any of the rest. */
     lv_obj_t *r = sheet_row(card);

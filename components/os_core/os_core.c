@@ -734,13 +734,20 @@ static void icon_show(lv_obj_t *l, bool on)
     else    lv_obj_set_hidden(l, true);
 }
 
+/* The Air traffic app's id: its LR2021 claim is drawn as the one air-traffic
+ * icon (traffic_icon_refresh), not as a chip icon of its own. */
+#define TRAFFIC_OWNER "traffic"
+
 /* WHO HAS EACH CHIP, from the owner registry: the owning app's own icon, teal
  * while it receives, red while it transmits, and a dim amber for a background
- * claim (ADS-B) that is waiting for an app to give the LR2021 back. */
+ * claim that is waiting for an app to give the LR2021 back. */
 static void chip_icons_refresh(void)
 {
-    os_chip_use_t u[OS_CHIP_USES_MAX];
-    const int n = os_chip_uses(u, OS_CHIP_USES_MAX);
+    os_chip_use_t all[OS_CHIP_USES_MAX], u[OS_CHIP_USES_MAX];
+    const int na = os_chip_uses(all, OS_CHIP_USES_MAX);
+    int n = 0;
+    for (int i = 0; i < na; i++)
+        if (strcmp(all[i].owner, TRAFFIC_OWNER) != 0) u[n++] = all[i];
     for (int i = 0; i < CHIP_ICONS; i++) {
         if (!s_chip_icon[i]) continue;
         if (i >= n) { icon_show(s_chip_icon[i], false); continue; }
@@ -763,6 +770,29 @@ static void chip_icons_refresh(void)
         }
         icon_show(s_chip_more, n > CHIP_ICONS);
     }
+}
+
+/* ONE ICON FOR AIR TRAFFIC, the app's own, as on its control-centre tile:
+ * Remote ID on the co-processor and the LR2021's choice are two halves of one
+ * app, and two glyphs for it -- a radar and the app's -- read as two things.
+ * Teal while either half receives; the dim amber of a waiting claim only when
+ * the LR2021 is all there is and an app has it. */
+static void traffic_icon_refresh(void)
+{
+    if (!s_rid_icon) return;
+    os_chip_use_t u[OS_CHIP_USES_MAX];
+    const int n = os_chip_uses(u, OS_CHIP_USES_MAX);
+    bool lr = false, lr_waiting = false;
+    for (int i = 0; i < n; i++) {
+        if (strcmp(u[i].owner, TRAFFIC_OWNER) != 0) continue;
+        lr = true;
+        lr_waiting = u[i].background && u[i].chip == OS_CHIP_LORA && !board_lora_lent_to_background();
+    }
+    const bool rid = os_radio_on(OS_RADIO_RID);
+    static uint32_t shown;
+    const uint32_t col = rid || !lr_waiting ? 0x3fc1b0 : 0x8a6d1f;
+    if (col != shown) { lv_obj_set_style_text_color(s_rid_icon, lv_color_hex(col), LV_PART_MAIN); shown = col; }
+    icon_show(s_rid_icon, rid || lr);
 }
 
 /* THE TWO KEYS THAT ARE NOT TEXT, and the seam that lets os_input hand them
@@ -885,7 +915,7 @@ static void status_tick(lv_timer_t *t)
      * exactly as on a phone (os_svc.h). Asking "not flying AND on" would hide
      * a radio that is genuinely listening, which is the one thing these icons
      * exist to prevent. */
-    icon_show(s_rid_icon,  os_radio_on(OS_RADIO_RID));
+    traffic_icon_refresh();
     icon_show(s_wifi_icon, os_radio_on(OS_RADIO_WIFI));
     icon_show(s_bt_icon,   os_radio_on(OS_RADIO_BT));
 
@@ -1111,10 +1141,10 @@ void os_core_start(void)
      * so "is the GPS on right now" is worth a glance and is not the same
      * question as "is GPS allowed".
      *
-     * Order across the cluster: Remote ID, Wi-Fi, Bluetooth, GNSS, mesh, the
+     * Order across the cluster: Air traffic, Wi-Fi, Bluetooth, GNSS, mesh, the
      * chips in use (oldest claim first), the antenna (EXT, V1), unread,
      * battery icon, percentage. */
-    s_rid_icon = status_icon(right, AETHER_SYM_REMOTEID, 0x3fb950);
+    s_rid_icon = status_icon(right, AETHER_SYM_ADSB, 0x3fc1b0);   /* Air traffic */
     s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, 0x58a6ff);
     s_bt_icon = status_icon(right, AETHER_SYM_BT_ON, 0x58a6ff);
     s_gnss_icon = status_icon(right, AETHER_SYM_GPSINFO, 0xd29922);

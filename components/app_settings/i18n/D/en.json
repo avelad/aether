@@ -260,7 +260,7 @@
   "D_TRAFFIC_COPROC": "Co-processor",
   "D_TRAFFIC_FSK": "FLARM and ADS-L",
   "D_TRAFFIC_LR": "LR2021 radio",
-  "D_TRAFFIC_LR_NOTE": "It listens to one at a time: ADS-B on 1090 MHz, or FLARM and ADS-L, or FANET on 868 MHz. Meshtastic pauses while it listens. Back to Nothing after a restart.",
+  "D_TRAFFIC_LR_NOTE": "Only one choice can listen: ADS-B on 1090 MHz, or FLARM and ADS-L, or FANET on 868 MHz. Meshtastic pauses while it listens. It turns off when you restart.",
   "D_TRAFFIC_NONE": "Nothing",
   "D_UNKNOWN": "Unknown",
   "D_VDB": "Manufacturers",
