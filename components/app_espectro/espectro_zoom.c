@@ -29,6 +29,7 @@
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "os_i18n.h"
+#include "os_metrics.h"
 #include "os_ui.h"
 
 #include "app_espectro_i18n_T.inc"
@@ -531,6 +532,12 @@ static void plot_build(lv_obj_t *parent)
     lv_obj_set_clickable(s_canvas, false);
 }
 
+static void step_cb(lv_event_t *ev)
+{
+    zm_step((int)(intptr_t)lv_event_get_user_data(ev));
+    telemetry_paint();
+}
+
 /* SIDEWAYS THE READINGS ARE A COLUMN BESIDE THE PLOT, NOT A STRIP ABOVE IT:
  * the waterfall wants every pixel of the scarce axis, and the plot is narrower
  * than the screen anyway once the bins are drawn at whole pixels. Upright they
@@ -559,12 +566,60 @@ void zm_build(lv_obj_t *body, bool wide)
         lv_obj_set_flex_align(tel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
     }
 
-    /* Upright: the centre, the rate and the chip on one line, the peak under
-     * them -- four columns do not fit 476 px with a frequency in each. */
+    /* ‹ › STAND BY THE CENTRE THEY MOVE, not on the bar, which is one row
+     * (build_face). Upright they flank it on its own line, and the peak, the
+     * rate and the chip share the line under it -- four columns do not fit
+     * 476 px with a frequency in each. Sideways the column is 210 px, too
+     * narrow to flank a frequency, so they are a pair under it. */
+    if (!wide) {
+        lv_obj_t *dn = esp_icon_chip(tel, LV_SYMBOL_LEFT);
+        lv_obj_add_event_cb(dn, step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+    }
     lv_obj_t *c1 = esp_stat_col(tel, !wide);
-    esp_stat_tag(c1, T(T_CENTRE));
+    if (wide) {
+        /* The chip's dot rides on the centre's tag line: the column is full
+         * once the arrows are in it, and the tag line has room to spare. */
+        lv_obj_set_width(c1, LV_PCT(100));
+        lv_obj_t *tagrow = lv_obj_create(c1);
+        lv_obj_set_size(tagrow, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(tagrow, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(tagrow, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(tagrow, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(tagrow, false);
+        lv_obj_set_flex_flow(tagrow, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(tagrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        esp_stat_tag(tagrow, T(T_CENTRE));
+        s_dot = esp_status(tagrow, "LR2021");
+    } else {
+        esp_stat_tag(c1, T(T_CENTRE));
+    }
     s_centre_lbl = value_label(c1, wide ? &aether_font_26 : &aether_font_32);
     lv_obj_set_style_text_color(s_centre_lbl, lv_color_hex(C_ACCENT), LV_PART_MAIN);
+    if (!wide) {
+        lv_obj_set_flex_align(c1, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_t *up = esp_icon_chip(tel, LV_SYMBOL_RIGHT);
+        lv_obj_add_event_cb(up, step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+    } else {
+        lv_obj_t *pair = lv_obj_create(tel);
+        lv_obj_set_size(pair, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(pair, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(pair, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(pair, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(pair, OS_CHIP_GAP, LV_PART_MAIN);
+        lv_obj_set_scrollable(pair, false);
+        lv_obj_set_flex_flow(pair, LV_FLEX_FLOW_ROW);
+        lv_obj_t *dn = esp_icon_chip(pair, LV_SYMBOL_LEFT);
+        lv_obj_add_event_cb(dn, step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+        lv_obj_t *up = esp_icon_chip(pair, LV_SYMBOL_RIGHT);
+        lv_obj_add_event_cb(up, step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+    }
+
+    lv_obj_t *c2 = esp_stat_col(tel, !wide);
+    if (!wide) lv_obj_set_flex_in_new_track(c2, true);
+    esp_stat_tag(c2, T(T_PEAK));
+    s_peak = value_label(c2, &aether_font_26);
+    s_peak_sub = sub_label(c2);
 
     lv_obj_t *c4 = NULL;
     if (!wide) {
@@ -574,12 +629,6 @@ void zm_build(lv_obj_t *body, bool wide)
         s_dot = esp_status(tel, "LR2021");
     }
 
-    lv_obj_t *c2 = esp_stat_col(tel, !wide);
-    if (!wide) lv_obj_set_flex_in_new_track(c2, true);
-    esp_stat_tag(c2, T(T_PEAK));
-    s_peak = value_label(c2, &aether_font_26);
-    s_peak_sub = sub_label(c2);
-
     if (wide) {
         lv_obj_t *c3 = esp_stat_col(tel, false);
         esp_stat_tag(c3, T(T_BIN));
@@ -587,13 +636,6 @@ void zm_build(lv_obj_t *body, bool wide)
         c4 = esp_stat_col(tel, false);
         esp_stat_tag(c4, T(T_FFTS));
         s_rate = value_label(c4, &aether_font_26);
-
-        lv_obj_t *spring = lv_obj_create(tel);
-        lv_obj_set_style_bg_opa(spring, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(spring, 0, LV_PART_MAIN);
-        lv_obj_set_size(spring, 1, 1);
-        lv_obj_set_flex_grow(spring, 1);
-        s_dot = esp_status(tel, "LR2021");
     }
 
     if (!wide) plot_build(body);

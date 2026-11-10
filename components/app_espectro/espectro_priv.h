@@ -50,6 +50,7 @@ void esp_draw_text(lv_layer_t *layer, const char *txt, int32_t x, int32_t y,
 void esp_fill(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2,
               uint32_t colour, lv_opa_t opa);
 lv_obj_t *esp_card(lv_obj_t *parent);
+lv_obj_t *esp_icon_chip(lv_obj_t *parent, const char *sym);
 lv_obj_t *esp_stat_col(lv_obj_t *parent, bool grow);
 void esp_stat_tag(lv_obj_t *parent, const char *txt);
 /* The dot and the chip's name at the end of the telemetry strip. */

@@ -144,6 +144,16 @@ Portrait works and is checked by `--smoke`, but almost nobody will see it.
   because "not yet" and "empty" are different claims.
 - **Tap a channel** to pin a cursor; the telemetry box then reads that channel
   instead of the peak. Tap it again to let go.
+- **The bar is one row, the same both ways up**: the views share one
+  segmented pill (Bars · Waterfall, and Zoom where the LR2021 offers it), then
+  Pause and Options as icons on the right. Upright the row is 536 px (508 on
+  the TFT) and the words do not fit it: as chips, the views, Pause and Options
+  are ~650 px in Spanish, while German's pill — the widest of the six — fits
+  with the two icons on both panels (`--test-espectro` checks it). Each
+  segment is its own button and keeps a chip's reach; the track and the
+  actions group let that margin overflow them, because LVGL looks for a
+  child only inside its parent's area. Sideways the bar also carries what the
+  landscape sheet has no room for: the band, and 2.4 GHz's `Wi-Fi` layer.
 - **Options** (a sheet): window (100/300/1000 sweeps), cadence, colour scale and
   range. Sideways the four groups sit in two columns; stacked, the last one and
   the footnote do not fit a 568 px screen.
@@ -595,11 +605,13 @@ of four bring that to 2.6 dB.
   they are not artefacts of a bin: the view shows them as signal, and nothing
   here says where they come from.
 
-### 9.4 Upright
+### 9.4 Controls and layout
 
-The bar takes two rows when the zoom is on offer: the three views, then ‹ ›,
-Pause and Options. The span is in Options there; sideways it is a chip on the
-bar. The waterfall is one pixel a row, whole pixels a bin (three sideways,
+**‹ › stand by the centre they move**, in the readings' card, not on the bar
+(§5): upright they flank the centre on its own line, with the peak, the rate
+and the chip under it; sideways the column is 210 px, too narrow to flank a
+frequency, so they are a pair under it and the chip's dot rides on the
+centre's tag line. The span is in Options in both orientations. The waterfall is one pixel a row, whole pixels a bin (three sideways,
 two upright, showing the middle bins when the screen is narrower than 256 of
 them), and the board keeps 640 rows of history in PSRAM.
 

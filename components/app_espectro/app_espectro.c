@@ -121,7 +121,6 @@ static lv_obj_t *s_peak_col;   /* landscape: gives way to the networks column */
 static lv_obj_t *s_net_col;    /* landscape only */
 static lv_obj_t *s_net_lbl;    /* the networks over the channel being read */
 static lv_obj_t *s_view_chip[3];
-static lv_obj_t *s_span_chip;     /* the zoom's span, landscape only */
 static lv_obj_t *s_pause_chip;
 static lv_obj_t *s_nets_chip;
 static lv_timer_t *s_tick;
@@ -902,10 +901,78 @@ static lv_obj_t *chip_make(lv_obj_t *parent, const char *txt, bool on, bool grow
     return c;
 }
 
-static void span_chip_paint(void)
+/* An icon in place of a word, for the bar: a round chip as tall as it
+ * is wide, drawn in the 26 px face because the 20 px glyph reads as a speck
+ * inside a 64 px circle. */
+static lv_obj_t *icon_chip(lv_obj_t *parent, const char *sym, bool on)
 {
-    lv_obj_t *l = s_span_chip ? lv_obj_get_child(s_span_chip, 0) : NULL;
-    if (l) lv_label_set_text(l, zm_span_label());
+    lv_obj_t *c = chip_make(parent, sym, on, false);
+    lv_obj_set_width(c, OS_CHIP_H);
+    lv_obj_set_style_pad_hor(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_text_font(lv_obj_get_child(c, 0), &aether_font_26, LV_PART_MAIN);
+    return c;
+}
+
+lv_obj_t *esp_icon_chip(lv_obj_t *parent, const char *sym)
+{
+    return icon_chip(parent, sym, false);
+}
+
+static void seg_style(lv_obj_t *s, bool on)
+{
+    lv_obj_set_style_bg_opa(s, on ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_t *l = lv_obj_get_child(s, 0);
+    if (l) lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : C_MUTED), LV_PART_MAIN);
+}
+
+/* The views: one pill holding a segment per view, each as wide as its word,
+ * the chosen one filled as a pill of its own -- so nothing has to clip to the
+ * track's corners.
+ *
+ * EACH SEGMENT IS ITS OWN BUTTON, reaching past the 64 px it is drawn at like
+ * a chip (OS_CHIP_EXT). LVGL looks for children only inside the parent's
+ * area, or its extra draw area when overflow is visible, so the track lets
+ * its children overflow and widens that area by the same margin. */
+static void view_cb(lv_event_t *ev);
+
+static lv_obj_t *seg_make(lv_obj_t *parent)
+{
+    lv_obj_t *seg = lv_obj_create(parent);
+    lv_obj_set_size(seg, LV_SIZE_CONTENT, OS_CHIP_H);
+    lv_obj_set_clickable(seg, false);
+    lv_obj_set_overflow_visible(seg, true);
+    lv_obj_set_ext_draw_size(seg, OS_CHIP_EXT);
+    lv_obj_set_style_radius(seg, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(seg, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_border_color(seg, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(seg, 1, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(seg, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(seg, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(seg, false);
+    lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
+    lv_obj_refresh_ext_draw_size(seg);
+    return seg;
+}
+
+static lv_obj_t *seg_add(lv_obj_t *seg, const char *txt, int view)
+{
+    lv_obj_t *s = lv_button_create(seg);
+    lv_obj_set_size(s, LV_SIZE_CONTENT, LV_PCT(100));
+    lv_obj_set_ext_click_area(s, OS_CHIP_EXT);
+    lv_obj_set_style_radius(s, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(s, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s, 18, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s, lv_color_hex(C_CHIP_ON), LV_PART_MAIN);
+    lv_obj_set_flex_flow(s, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(s, view_cb, LV_EVENT_CLICKED, (void *)(intptr_t)view);
+    lv_obj_t *l = lv_label_create(s);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    seg_style(s, view == s_view);
+    return s;
 }
 
 static bool chip_is_on(uint8_t group, uint8_t value)
@@ -974,7 +1041,6 @@ static void sheet_chip_cb(lv_event_t *ev)
             break;
         case G_SPAN:
             zm_set_span(value);
-            span_chip_paint();
             break;
         default: break;
     }
@@ -1191,9 +1257,25 @@ static void view_set(int view)
     face_rebuild();
 }
 
+/* The three views' segments. */
+static void views_paint(void)
+{
+    static const int of[3] = { VIEW_BARS, VIEW_WATERFALL, VIEW_ZOOM };
+    for (int i = 0; i < 3; i++) {
+        if (!s_view_chip[i]) continue;
+        seg_style(s_view_chip[i], s_view == of[i]);
+    }
+}
+
+static void view_pick(int v);
+
 static void view_cb(lv_event_t *ev)
 {
-    const int v = (int)(intptr_t)lv_event_get_user_data(ev);
+    view_pick((int)(intptr_t)lv_event_get_user_data(ev));
+}
+
+static void view_pick(int v)
+{
     if (v == s_view) return;
     if (v == VIEW_ZOOM || s_view == VIEW_ZOOM) {
         lv_async_call(view_async, (void *)(intptr_t)v);
@@ -1201,8 +1283,7 @@ static void view_cb(lv_event_t *ev)
     }
     s_view = v;
     settings_save();
-    chip_style(s_view_chip[0], s_view == VIEW_BARS);
-    chip_style(s_view_chip[1], s_view == VIEW_WATERFALL);
+    views_paint();
     if (s_band != ESP_BAND_24) {
         sg_set_view(s_view);
         return;
@@ -1217,19 +1298,6 @@ static void view_cb(lv_event_t *ev)
     }
     telemetry_paint();
     if (s_stage) lv_obj_invalidate(s_stage);
-}
-
-static void zoom_step_cb(lv_event_t *ev)
-{
-    zm_step((int)(intptr_t)lv_event_get_user_data(ev));
-}
-
-static void zoom_span_cb(lv_event_t *ev)
-{
-    (void)ev;
-    zm_set_span(zm_span() ? 0 : 1);
-    span_chip_paint();
-    settings_save();
 }
 
 /* SIDEWAYS THE LAYER'S SWITCH IS ON THE BAR, NOT IN THE SHEET. As a fifth
@@ -1252,7 +1320,7 @@ static void nets_cb(lv_event_t *ev)
 
 static const char *pause_text(void)
 {
-    return s_paused ? T(T_RESUME) : T(T_PAUSE);
+    return s_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE;
 }
 
 static void pause_cb(lv_event_t *ev)
@@ -1340,27 +1408,23 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
 
-    /* The bar of controls. Sideways it merges into the telemetry strip: 492 px
-     * of height does not have a separate row to give away (UI-DESIGN §4). */
-    /* UPRIGHT WITH THE ZOOM ON OFFER THE BAR IS TWO ROWS. Three view chips,
-     * Pause and Options are ~650 px of chips and gaps in Spanish, on a 508 px
-     * bar, and icons alone still did not fit; the views take the first row and
-     * the second holds what acts on them -- the zoom's ‹ › and span too. */
+    /* THE BAR OF CONTROLS IS ONE ROW, and the same row both ways up: the
+     * views share one segmented pill, Pause and Options are icons, and the
+     * zoom's ‹ › stand beside the centre they move, in its card (zm_build);
+     * the span is in Options. Upright the row is 536 px and words do not fit
+     * it -- three view chips, Pause and Options are ~650 px in Spanish; the
+     * pill in German, the widest, is ~330. Sideways the bar merges into the
+     * telemetry strip (492 px of height has no separate row to give away,
+     * UI-DESIGN §4) and adds what its sheet has no room for: the band, and
+     * 2.4 GHz's Wi-Fi layer. */
     const bool zoom_offered = zm_available(s_band);
-    const bool two_rows = zoom_offered && !s_wide;
     lv_obj_t *head = card_make(root);
-    if (two_rows) {
-        lv_obj_set_height(head, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_ver(head, 20, LV_PART_MAIN);
-        lv_obj_set_style_pad_row(head, OS_CHIP_GAP, LV_PART_MAIN);
-    } else {
-        lv_obj_set_height(head, s_wide ? 96 : 104);
-    }
+    lv_obj_set_height(head, s_wide ? 96 : 104);
     lv_obj_set_style_radius(head, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(head, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(head, lv_color_hex(0x12161c), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(head, 16, LV_PART_MAIN);
-    lv_obj_set_flex_flow(head, two_rows ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(head, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -1369,52 +1433,40 @@ static void build_face(lv_obj_t *root)
         lv_obj_t *bc = chip_make(head, sg_band_label(s_band), false, false);
         lv_obj_add_event_cb(bc, band_open, LV_EVENT_CLICKED, NULL);
     }
-    s_view_chip[0] = chip_make(head, T(T_BARS), s_view == VIEW_BARS, false);
-    lv_obj_add_event_cb(s_view_chip[0], view_cb, LV_EVENT_CLICKED, (void *)(intptr_t)VIEW_BARS);
-    s_view_chip[1] = chip_make(head, T(T_WATERFALL), s_view == VIEW_WATERFALL, false);
-    lv_obj_add_event_cb(s_view_chip[1], view_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)VIEW_WATERFALL);
-    s_view_chip[2] = NULL;
-    if (zoom_offered) {
-        s_view_chip[2] = chip_make(head, T(T_ZOOM), s_view == VIEW_ZOOM, false);
-        lv_obj_add_event_cb(s_view_chip[2], view_cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)VIEW_ZOOM);
-    }
+    lv_obj_t *seg = seg_make(head);
+    s_view_chip[0] = seg_add(seg, T(T_BARS), VIEW_BARS);
+    s_view_chip[1] = seg_add(seg, T(T_WATERFALL), VIEW_WATERFALL);
+    s_view_chip[2] = zoom_offered ? seg_add(seg, T(T_ZOOM), VIEW_ZOOM) : NULL;
+    views_paint();
 
-    s_span_chip = NULL;
-    lv_obj_t *first_of_row2 = NULL;
-    if (s_view == VIEW_ZOOM) {
-        lv_obj_t *dn = chip_make(head, LV_SYMBOL_LEFT, false, false);
-        lv_obj_add_event_cb(dn, zoom_step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
-        first_of_row2 = dn;
-        lv_obj_t *up = chip_make(head, LV_SYMBOL_RIGHT, false, false);
-        lv_obj_add_event_cb(up, zoom_step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)1);
-        /* Upright the span is in Options: with it the second row overflowed
-         * into a third. */
-        if (s_wide) {
-            s_span_chip = chip_make(head, zm_span_label(), false, false);
-            lv_obj_add_event_cb(s_span_chip, zoom_span_cb, LV_EVENT_CLICKED, NULL);
-        }
-    }
-
-    lv_obj_t *spring = lv_obj_create(head);
-    lv_obj_set_style_bg_opa(spring, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(spring, 0, LV_PART_MAIN);
-    lv_obj_set_height(spring, 1);
-    lv_obj_set_flex_grow(spring, 1);
-    if (!first_of_row2) first_of_row2 = spring;
-    if (two_rows) lv_obj_set_flex_in_new_track(first_of_row2, true);
-    /* Sideways the zoom's controls stand after the spring, by Pause. */
-    if (s_wide && s_view == VIEW_ZOOM) lv_obj_move_to_index(spring, lv_obj_get_index(first_of_row2));
+    /* The actions, right-aligned by a group that takes the rest of the row --
+     * not by a spring, which costs a gap of its own: on the 508 px of the TFT
+     * German's pill leaves no 24 px to spare. The group is as tall as the bar
+     * and lets its chips' reach overflow it sideways, so the margin of a tap
+     * survives (LVGL looks for children inside the parent's area). */
+    lv_obj_t *acts = lv_obj_create(head);
+    lv_obj_set_height(acts, LV_PCT(100));
+    lv_obj_set_flex_grow(acts, 1);
+    lv_obj_set_clickable(acts, false);
+    lv_obj_set_overflow_visible(acts, true);
+    lv_obj_set_ext_draw_size(acts, OS_CHIP_EXT);
+    lv_obj_set_style_bg_opa(acts, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(acts, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(acts, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(acts, OS_CHIP_GAP, LV_PART_MAIN);
+    lv_obj_set_scrollable(acts, false);
+    lv_obj_set_flex_flow(acts, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(acts, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_refresh_ext_draw_size(acts);
 
     s_nets_chip = NULL;
     if (s_wide && s_band == ESP_BAND_24) {
-        s_nets_chip = chip_make(head, "Wi-Fi", s_nets, false);
+        s_nets_chip = chip_make(acts, "Wi-Fi", s_nets, false);
         lv_obj_add_event_cb(s_nets_chip, nets_cb, LV_EVENT_CLICKED, NULL);
     }
-    s_pause_chip = chip_make(head, pause_text(), s_paused, false);
+    s_pause_chip = icon_chip(acts, pause_text(), s_paused);
     lv_obj_add_event_cb(s_pause_chip, pause_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *opts = chip_make(head, T(T_OPTIONS), false, false);
+    lv_obj_t *opts = icon_chip(acts, LV_SYMBOL_SETTINGS, false);
     lv_obj_add_event_cb(opts, options_open, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *body = lv_obj_create(root);
@@ -1660,7 +1712,6 @@ static void on_destroy(void)
     s_peak_col = s_net_col = s_net_lbl = NULL;
     s_nnb = 0;
     s_view_chip[0] = s_view_chip[1] = s_view_chip[2] = NULL;
-    s_span_chip = NULL;
     s_pause_chip = NULL;
     s_nets_chip = NULL;
 }

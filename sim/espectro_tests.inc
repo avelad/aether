@@ -48,13 +48,34 @@ static bool espectro_tap_text(const char *text, int64_t *longest)
     return true;
 }
 
+static bool espectro_wide(void)
+{
+    return lv_display_get_horizontal_resolution(NULL) >
+           lv_display_get_vertical_resolution(NULL);
+}
+
+/* Pause and Options are icons on the bar, both ways up. */
+static const char *espectro_options(void) { return LV_SYMBOL_SETTINGS; }
+static const char *espectro_pause(void)   { return LV_SYMBOL_PAUSE; }
+static const char *espectro_resume(void)  { return LV_SYMBOL_PLAY; }
+
+/* The vertical centre of the control that carries this text, or -1. */
+static int espectro_mid_y(const char *text)
+{
+    lv_obj_t *l = find_by_text(lv_screen_active(), text);
+    if (!l) return -1;
+    lv_obj_update_layout(l);
+    lv_area_t a;
+    lv_obj_get_coords(l, &a);
+    return (a.y1 + a.y2) / 2;
+}
+
 static void espectro_change_band(const char *from, const char *to)
 {
-    const bool wide = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
+    const bool wide = espectro_wide();
     int64_t longest = 0;
     step("tap the band selector for a return trip",
-         espectro_tap_text(wide ? from : "Opciones", &longest));
+         espectro_tap_text(wide ? from : espectro_options(), &longest));
     step("tap the band on the options sheet", espectro_tap_text(to, &longest));
     printf("Espectro transition to %s: longest UI pass %lld us\n", to,
            (long long)longest);
@@ -113,7 +134,7 @@ static void espectro_lr2021_story(void)
     step("no keyboard: the LR2021 takes 433 MHz",
          board_lora_spectrum_running() && says("LR2021") &&
          espectro_sweep_is(433050000u, 434775000u, 70));
-    step("its footnote names the cost", click_text("Opciones") &&
+    step("its footnote names the cost", click_text(espectro_options()) &&
          says("Es también la radio de Meshtastic, así que Meshtastic se pausa mientras barre."));
     os_modal_close(); settle(20);
     step("the LR2021 offers the zoom", says("Zoom"));
@@ -133,12 +154,52 @@ static void espectro_lr2021_story(void)
     const uint32_t zc = zi.centre_hz;
     step("step up by the filter's half-width", click_text(LV_SYMBOL_RIGHT)); settle(30);
     step("the window moved 50 kHz", board_lora_fft_read(&zi) && zi.centre_hz == zc + 50000u);
-    step("narrow the span", click_text("±125")); settle(30);
+    step("the bar is one row sideways too",
+         abs(espectro_mid_y("Zoom") - espectro_mid_y(LV_SYMBOL_SETTINGS)) <= 2 &&
+         espectro_mid_y(LV_SYMBOL_RIGHT) > espectro_mid_y(LV_SYMBOL_SETTINGS) + 60);
+    step("narrow the span in Options", click_text(espectro_options()) && (settle(20), 1) &&
+         click_text("±62.5 kHz")); settle(30);
+    os_modal_close(); settle(20);
     step("±62.5 kHz runs at 125 kS/s", board_lora_fft_read(&zi) && zi.rate_hz == 125000);
     espectro_shot(1, "lr2021-zoom-narrow");
     os_ui_set_rotation_mode(0); settle(80);
     step("upright the zoom keeps the FFT", board_lora_fft_running() && says("CENTRO"));
     espectro_shot(0, "lr2021-zoom");
+    {
+        const int views = espectro_mid_y("Zoom"), opts = espectro_mid_y(LV_SYMBOL_SETTINGS);
+        step("upright with the zoom the bar is one row",
+             views > 0 && opts > 0 && abs(views - opts) <= 2);
+        const int centre = espectro_mid_y("CENTRO"), right = espectro_mid_y(LV_SYMBOL_RIGHT);
+        step("upright the zoom's arrows sit in the centre's card, not the bar",
+             right > opts + 60 && centre > opts + 60);
+        board_lora_fft_info_t zu;
+        const uint32_t before = board_lora_fft_read(&zu) ? zu.centre_hz : 0;
+        /* German's words are the widest of the six: the pill must still
+         * leave Pause its gap, and Options must end inside the bar. */
+        os_i18n_set_lang(OS_LANG_DE);
+        os_app_open("launcher"); settle(40);
+        os_app_open("espectro"); settle(80);
+        lv_obj_t *wf = find_by_text(lv_screen_active(), "Wasserfall");
+        lv_obj_t *zl = find_by_text(lv_screen_active(), "Zoom");
+        lv_obj_t *pl = find_by_text(lv_screen_active(), LV_SYMBOL_PAUSE);
+        lv_obj_t *ol = find_by_text(lv_screen_active(), LV_SYMBOL_SETTINGS);
+        lv_area_t za = {0}, pa = {0}, oa = {0};
+        if (zl && pl && ol) {
+            lv_obj_get_coords(lv_obj_get_parent(lv_obj_get_parent(zl)), &za);
+            lv_obj_get_coords(lv_obj_get_parent(pl), &pa);
+            lv_obj_get_coords(lv_obj_get_parent(ol), &oa);
+        }
+        step("German's views leave Pause its gap and Options inside the bar",
+             wf && zl && pl && ol && za.x2 + OS_CHIP_GAP <= pa.x1 &&
+             oa.x2 <= lv_display_get_horizontal_resolution(NULL) - 16);
+        espectro_shot(0, "lr2021-zoom-de");
+        os_i18n_set_lang(OS_LANG_ES);
+        os_app_open("launcher"); settle(40);
+        os_app_open("espectro"); settle(80);
+        step("upright ‹ steps the centre down by the filter's half-width",
+             click_text(LV_SYMBOL_LEFT) && (settle(30), board_lora_fft_read(&zu)) &&
+             before && zu.centre_hz + zu.passband_hz == before);
+    }
     {
         const int f0 = s_audit_bad, c0 = s_clip_bad;
         audit_all_layers("espectro", "es");
@@ -201,7 +262,7 @@ static int run_espectro_test(void)
             nvs_commit(h); nvs_close(h);
         }
         os_app_open("espectro"); settle(80);
-        step("open band selector", click_text(wide ? "2,4 GHz" : "Opciones"));
+        step("open band selector", click_text(wide ? "2,4 GHz" : espectro_options()));
         settle(20); step("select extended panorama", click_text("Panorama")); settle(100);
         uint32_t freqs[576];
         const uint16_t n = board_sim_spectrum_frequencies(freqs, 576);
@@ -290,6 +351,30 @@ static int run_espectro_test(void)
         canvas = espectro_canvas(lv_screen_active());
         const lv_image_dsc_t *image = canvas ? lv_canvas_get_image(canvas) : NULL;
         step("rotated plot has pixels", image && image->header.w && image->header.h);
+        {
+            /* A real finger in the segment's invisible margin, above the bar's
+             * pill: the reach a chip has must survive the segmented track. */
+            lv_obj_t *wl = find_by_text(lv_screen_active(), "Cascada");
+            lv_obj_t *bl = find_by_text(lv_screen_active(), "Barras");
+            lv_area_t wa = {0}, ba = {0};
+            if (wl) lv_obj_get_coords(lv_obj_get_parent(wl), &wa);
+            if (bl) lv_obj_get_coords(lv_obj_get_parent(bl), &ba);
+            tap((wa.x1 + wa.x2) / 2, wa.y1 - 8, 35); settle(20);
+            lv_obj_t *cv = espectro_canvas(lv_screen_active());
+            step("a tap just above the waterfall segment selects it",
+                 wl && cv && !lv_obj_is_hidden(cv));
+            tap((ba.x1 + ba.x2) / 2, ba.y2 + 8, 35); settle(20);
+            cv = espectro_canvas(lv_screen_active());
+            step("a tap just below the bars segment selects it",
+                 bl && cv && lv_obj_is_hidden(cv));
+            lv_obj_t *pl = find_by_text(lv_screen_active(), LV_SYMBOL_PAUSE);
+            lv_area_t pa = {0};
+            if (pl) lv_obj_get_coords(lv_obj_get_parent(pl), &pa);
+            tap((pa.x1 + pa.x2) / 2, pa.y1 - 8, 35); settle(20);
+            step("a tap just above Pause pauses", pl && says(LV_SYMBOL_PLAY));
+            tap((pa.x1 + pa.x2) / 2, pa.y2 + 8, 35); settle(20);
+            step("a tap just below it resumes", says(LV_SYMBOL_PAUSE));
+        }
         for (int trip = 0; trip < 3; trip++) {
             step("select bars or waterfall before a return trip",
                  click_text(trip == 1 ? "Cascada" : "Barras"));
@@ -297,8 +382,10 @@ static int run_espectro_test(void)
             espectro_change_band("Panorama", "2,4 GHz");
             step("2.4 GHz owns the radio after panorama",
                  board_nrf_running() && !board_subghz_spectrum_running() && says("nRF24L01+"));
-            step("pause responds after returning to 2.4 GHz", click_text("Pausa") && says("Seguir"));
-            step("resume responds after returning to 2.4 GHz", click_text("Seguir") && says("Pausa"));
+            step("pause responds after returning to 2.4 GHz",
+                 click_text(espectro_pause()) && says(espectro_resume()));
+            step("resume responds after returning to 2.4 GHz",
+                 click_text(espectro_resume()) && says(espectro_pause()));
             espectro_shot(!wide, "return-24");
             espectro_change_band("2,4 GHz", "Panorama");
             step("panorama owns the radio after 2.4 GHz",
