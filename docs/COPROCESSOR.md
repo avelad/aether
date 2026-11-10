@@ -8,7 +8,7 @@
 > **Section numbers are stable.** Code comments cite them (`COPROCESSOR §1.1`,
 > `§2`, …). §8–§11 — the scanners, the apps they feed and GATT — are in
 > [SCANNERS.md](SCANNERS.md) under the same numbers. Wi-Fi joining is
-> [WIFI.md](WIFI.md); Remote ID decoding is [REMOTEID.md](apps/REMOTEID.md); updates
+> [WIFI.md](WIFI.md); Remote ID decoding is [TRAFFIC.md](apps/TRAFFIC.md) §7; updates
 > from the card are [UPDATES.md](apps/UPDATES.md).
 
 The ESP32-P4 has no radio. Every 2.4 GHz function — Remote ID reception, the

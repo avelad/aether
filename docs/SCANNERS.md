@@ -10,7 +10,7 @@
 **The system in one paragraph.** One passive reception on the co-processor feeds
 three tables on the P4 through `svc_scan`: aircraft (`rid_table`), Bluetooth
 devices and Wi-Fi networks (`scan_table`). Three apps read them —
-`app_remoteid`, `app_ble` and `app_wifi` — and Settings reads the network table
+`app_traffic`, `app_ble` and `app_wifi` — and Settings reads the network table
 for its join list. `svc_trackers` watches the device table in the background.
 The arithmetic is `scan_metrics`; the vendor names come from files the device
 downloads (`vendor_db`). GATT is one explicit, one-device read (§11), run by a
@@ -191,7 +191,7 @@ Not a tab on anything. It has:
 - **regulatory meaning**, which is why the device has the feature at all;
 - **notifications** on a new aircraft, so it needs a service anyway.
 
-`app_remoteid`, fed by the scanner service (§10.6).
+`app_traffic`, fed by the scanner service (§10.6).
 
 ### 9.3 BLE and Wi-Fi: separate apps
 
@@ -244,7 +244,7 @@ So: `svc_trackers`, with
 
 | | Kind | Why |
 |---|---|---|
-| `app_remoteid` | app + scanner service | distinct subject, map overlay, notifications |
+| `app_traffic` | app + scanner service | distinct subject, map overlay, notifications |
 | `app_ble` | app | per-device telemetry and identification (§10.2) |
 | `app_wifi` | app, four views | four visualisations of one dataset (§10.2) |
 | tracker detection | **`svc_trackers`** + Settings toggle + notification + a flag in `app_ble` | the value is the alert, not a screen |
@@ -293,7 +293,7 @@ signal-over-time graph, channel rating, HT/VHT width and full security detection
 
 | App | Views | Why it is not a tab of something else |
 |---|---|---|
-| `app_remoteid` | list, detail, map overlay | aircraft, not devices; regulatory purpose; notifications |
+| `app_traffic` | list, detail, map overlay | aircraft, not devices; regulatory purpose; notifications |
 | **`app_ble`** | list (sortable), detail | continuous telemetry per device, identification, manufacturer parsing |
 | **`app_wifi`** | **AP list · channel graph · time graph · channel rating** | four genuinely different visualisations of one dataset |
 
@@ -397,7 +397,7 @@ permanently empty.
 
 | | Kind |
 |---|---|
-| `app_remoteid` | app |
+| `app_traffic` | app |
 | `app_ble` | app |
 | `app_wifi` | app, four views |
 | `svc_scan` | service — one link consumer, three tables (aircraft, devices, networks) |

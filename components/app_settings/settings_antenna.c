@@ -79,7 +79,7 @@ static lv_obj_t *chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
  * it is the LR2021 that serves it. */
 static void users_text(char *out, size_t cap)
 {
-    static const char *const LR[] = {"meshtastic", "adsb", "espectro", "subghz", "walkie"};
+    static const char *const LR[] = {"meshtastic", "traffic", "espectro", "subghz", "walkie"};
     const char *const *ids = LR;
     const size_t n = sizeof LR / sizeof LR[0];
     size_t k = 0;
@@ -88,6 +88,8 @@ static void users_text(char *out, size_t cap)
         const os_app_t *app = os_app_find(ids[i]);
         if (!app || !os_app_hardware_present(app)) continue;
         if (!strcmp(ids[i], "subghz") && board_subghz_radio() != BOARD_SUBGHZ_RADIO_LR2021) continue;
+        /* Air traffic is on every board; only its LR2021 half uses this antenna. */
+        if (!strcmp(ids[i], "traffic") && !board_lora_air868_available()) continue;
         k += (size_t)snprintf(out + k, cap > k ? cap - k : 0, "%s%s", k ? " \xC2\xB7 " : "", app->name());
         if (k >= cap) break;
     }

@@ -1,0 +1,478 @@
+# Air traffic: Remote ID, ADS-B, FLARM, ADS-L and FANET
+
+> **Reasoning, not status.** What is built and verified lives in
+> [ROADMAP.md](../ROADMAP.md). The app's entry and its on-screen limits are in
+> [README.md](README.md#air-traffic). The co-processor side of Remote ID --
+> capture, the link, the radio turns -- is [COPROCESSOR.md](../COPROCESSOR.md)
+> and [SCANNERS.md](../SCANNERS.md).
+
+One app for everything that flies and says where it is. It is the same app on
+every board: what it can hear depends on the radios fitted, and it never
+offers what the board cannot receive.
+
+Sources: `components/app_traffic` (the shell and one detail per source),
+`components/svc_air` (the LR2021's choice and the 868 MHz table),
+`components/air868` (the FLARM, ADS-L and FANET decoders, pure C),
+`components/board/board_lora_air.cpp` (the 868 MHz receiver); Remote ID and
+ADS-B keep theirs (`svc_scan`, `rid_table`, `svc_adsb`, `adsb`).
+
+---
+
+## 1. Two radios, two kinds of switch
+
+| Radio | Hears | Switch |
+|---|---|---|
+| Co-processor (C6/C5), every board | Remote ID | `OS_RADIO_RID`, persisted, on by default |
+| LR2021, where fitted | ADS-B **or** FLARM and ADS-L **or** FANET | one choice, session only |
+
+**Remote ID is an independent switch.** It runs on the co-processor beside any
+LR2021 choice, as it always has, with the same persisted preference and the
+same Wi-Fi rule (one Wi-Fi MAC: with Remote ID on, the station is off).
+
+**The LR2021 does one thing at a time**, so its control is a single choice —
+Nothing, ADS-B, FLARM and ADS-L, FANET — not a row of switches that could be
+set to a combination the chip cannot receive:
+
+- 1090 MHz and 868 MHz are different bands; the chip is tuned to one.
+- **FSK and LoRa are exclusive.** The chip has one packet engine. Measured on
+  V1 (LR2021 SKU, external antenna) with a T-Deck beaconing LoRa SF7/BW250 at
+  868.2 MHz every 3 s at −48 dBm: held in LoRa, 11–15 packets per 40 s; held
+  in FSK, 0–1, the same as with the beacon off. FANET is LoRa and FLARM/ADS-L
+  are FSK, so FANET is a choice of its own.
+- **FLARM and ADS-L share one FSK receiver** (§3), so they are one choice.
+
+The choice is **session only**, for the reason ADS-B's always was: every
+choice but Nothing borrows Meshtastic's radio, and a choice that survived a
+reboot would silence the mesh on a device whose owner had forgotten why.
+Nothing is written to the card either.
+
+Where there is no LR2021 (V1 with an SX1262), the choice does not exist: the
+sheet, Settings and the Monitor show Remote ID alone (`svc_air_lr_available()`).
+
+## 2. Who holds the choice
+
+`svc_air` owns it (`svc_air_set_lr()`), and three places set it, mirroring
+each other:
+
+- the app's **What to listen to** sheet, opened from the header chip, which
+  names what is listening ("FANET", "RID + ADS-B", or "What to listen to"
+  when nothing is);
+- **Settings › Air traffic**: the Remote ID switch and the four LR2021 rows;
+- the control centre's **Traffic** tile: on while anything listens, amber
+  "Paused" while an app holds the LR2021. A tap switches everything off and
+  remembers what was on for the session; the next tap restores it (Remote ID
+  and the last LR2021 choice, ADS-B before any was made).
+
+ADS-B is delegated to `svc_adsb` unchanged. FLARM/ADS-L and FANET start the
+868 MHz receiver. Both claim the LR2021 under the app's id (`"traffic"`) as
+background borrowers: they give way to the app on screen and listen again once
+it lets go, with one pause notice ("Meshtastic and air traffic paused") naming
+the app that has the radio (§8.4).
+
+## 3. The 868 MHz receiver
+
+Both at 868.2 MHz, the band's air-traffic channel.
+
+**FSK, for FLARM and ADS-L:** 100 kchip/s, ±50 kHz deviation, BT 0.5, a
+307 kHz filter. Both protocols are Manchester-coded and send 0xF5 before
+their own sync word; its Manchester, **0x5599**, is the chip's sync word, so
+one detector hears both. The 58 chip bytes after it go to the decoder, which
+tells them apart by the next three decoded bytes (`31 FA B6` FLARM,
+`72 4B 18` ADS-L). No CRC, whitening or preamble detector on the chip: the
+detector matched noise about once in 40 s on V1, far less than the OOK
+detector does at 1090 MHz.
+
+**LoRa, for FANET:** SF7, 250 kHz, CR 4/5, sync word 0xF1, preamble 8,
+explicit header with CRC. Only packets whose CRC passed are decoded.
+
+The task (`lora_air`, priority 2, core 1) polls the chip over SPI with the
+radio lock held and lets go every tick.
+
+## 4. The decoders
+
+`air868` is pure C and host-tested (`test/host/test_air868.c`) against
+independent vectors: SoftRF's FLARM and FANET encoders and the EASA ADS-L
+SRD860 specification's CRC and scrambling.
+
+- **FLARM:** sync, address and address type, CRC-16/CCITT. **The position is
+  encrypted** and is not decoded; the aircraft is listed by its address with
+  "Position encrypted", and its signal and message count.
+- **ADS-L:** CRC-24 (the Mode S generator), XXTEA descrambling with the
+  spec's all-zero key, address, and the iConspicuity position and altitude
+  (linear range only).
+- **FANET:** header, vendor and address (`VV:AAAA`), position and altitude of
+  a tracking message.
+
+Track and speed are derived by `svc_air` from two positions at least two
+seconds apart. Aircraft unheard for 60 s are dropped; the table holds 32, in
+PSRAM, allocated on the first choice.
+
+## 5. On screen
+
+**List** (nearest first), **Radar** (25/50/100 km around the GNSS fix) and
+**Monitor**; in landscape, the list and radar side by side with Monitor as
+the second tab. Every row carries a tag naming its source (RID, ADS-B, FLARM,
+ADS-L, FANET) and opens that source's own detail; "View on map" hands over to
+Maps.
+
+The Monitor shows what the receivers are doing, for field tests: Remote ID
+on or off; the LR2021's choice and state, frequency and antenna; the GNSS
+fix; per-protocol counts of good and bad packets and their rate, sync matches
+that were neither protocol, the signal range, and the last eight packets.
+"Reset counters" starts the counts again.
+
+The simulator's 868 MHz receiver is silent unless `AETHER_SIM_AIR868=demo`,
+which sends **constructed** packets (an ADS-L glider circling, a FLARM, a
+FANET paraglider), built the way the host test builds its vectors; they are
+not recordings. `AETHER_SIM_AIR_LR=adsb|fsk|fanet` starts with that choice
+made, with `AETHER_SIM_LORA=lr2021`.
+
+## 6. What is not established
+
+**No FLARM, ADS-L or FANET packet has been received on air.** The receiver
+configuration follows the protocols' specifications and SoftRF, the sync
+detector was measured against noise, and the decoders pass independent
+vectors, but none of that is a gliding site. Maps does not draw the 868 MHz
+aircraft; it draws Remote ID and ADS-B.
+
+---
+
+## 7. Remote ID
+
+Remote ID receives aircraft broadcasting ASTM F3411 / EU Remote ID on all four
+technologies: Bluetooth 4 legacy advertising, Bluetooth 5 Long Range (Coded PHY),
+Wi-Fi Beacon and Wi-Fi NAN. Capture of all four is verified on V1 against a
+transmitter rotating through them every two minutes.
+
+### 7.1 One decode path, on the P4
+
+The radio side recognises only the **container** and forwards bytes; the P4
+decodes **once** and feeds every consumer. This follows an ESP32-P4 + C6 Remote
+ID reference implementation (on a Waveshare P4 DEV Kit), whose split, link
+framing and track ring Aether shares. Aether goes one step further: the
+co-processor forwards raw BLE advertisements rather than extracted containers,
+because the same advertisement also feeds the Bluetooth scanner
+([SCANNERS §8.1b](../SCANNERS.md)); Wi-Fi Beacon and NAN containers arrive
+extracted.
+
+A BLE 4 advertisement carrying Remote ID looks like this:
+
+```
+1e 16 faff 0d 84 12205a3c008b36dee23abf73b64808480848084b03a4130100
+      └──┘ └┘ └┘ └──────────── 25 bytes of ODID message ──────────┘
+   0xFFFA  │  counter
+    ASTM   ASTM application code
+```
+
+`odid` vendors the upstream `libopendroneid` (host-compilable: it includes only
+`opendroneid.h`, `math.h` and `stdio.h`) plus the container unwrappers. Decoding
+that capture gives status **Airborne**, −48.875352, −123.392839, barometric
+altitude **60 m**, horizontal speed **15.00 m/s** and accuracies of < 3 m
+horizontal and < 10 m vertical — the values the transmitter's own app showed.
+
+#### What the simulator can and cannot hear
+
+The simulator feeds the same decoder from this Mac's Bluetooth through
+CoreBluetooth. Of the four technologies, it reaches one:
+
+| | reachable from macOS? |
+|---|---|
+| **BLE 4.x legacy** | **yes** — CoreBluetooth surfaces service data 0xFFFA |
+| BLE 5 Long Range (Coded PHY) | **no** — CoreBluetooth does not expose Coded PHY scanning |
+| Wi-Fi Beacon (vendor IE) | **no** — needs promiscuous capture, which macOS denies apps |
+| Wi-Fi NAN | **no** — same |
+
+Against a transmitter rotating every two minutes, that is a **~2-minute window
+every 8 minutes**. The decoder, the table and the whole UI are verifiable on the
+host; four-technology detection is verified on the board.
+
+### 7.2 The pieces
+
+```
+app_traffic
+├── traffic.c     the Air traffic list, radar and monitor; Remote ID rows among the rest
+└── traffic_rid.c the detail: the six groups of §7.4, scrolled; "View on map" hands over to Maps
+
+svc_scan          one consumer of rid_link; fans out to rid_table and scan_table
+rid_table         aircraft: dedup, ageing, track, keyed by UAS ID (§7.3)
+odid              vendored libopendroneid + container unwrappers, host-tested
+rid_link          the framing (COBS + CRC-16/CCITT), shared with the co-processor
+```
+
+The source is the CoreBluetooth bridge in the simulator and the SDIO link on the
+board ([COPROCESSOR §2](../COPROCESSOR.md)); the table cannot tell which.
+`rid_table` holds aircraft **in RAM only**, by decision: persisting sightings
+would rewrite flash continuously under a flight path.
+
+### 7.3 Aircraft are keyed by UAS ID
+
+**Key by UAS ID (the serial number in the Basic ID message), falling back to the
+address until one arrives.** That is the identity the regulation is about, and it
+is stable across a rotating BLE address. Keying by transmitter MAC cannot work in
+the simulator — macOS never discloses a BD_ADDR — and is fragile on the board,
+where a BLE address may rotate mid-flight while the aircraft does not change. The
+address stays on screen as a detail, not as the key.
+
+### 7.4 Every field, and where it comes from
+
+45 fields across six groups:
+
+| group | fields | ODID message |
+|---|---|---|
+| **Identification** | UAS ID, ID type, UA type, technology, RSSI, channel, address, first/last seen, message count | Basic ID + link metadata |
+| **Classification** | classification type (EU), category (Open/Specific/Certified), class (0–6) | System |
+| **Position & movement** | status, latitude, longitude, alt baro, alt geo, height, height reference, speed horizontal, speed vertical, direction | Location |
+| **Accuracy** | horizontal, vertical, barometric, speed, timestamp | Location |
+| **Self ID** | description type, description text | Self ID |
+| **Operator** | operator ID, location type, lat, lon, altitude, area count/radius/ceiling/floor, system timestamp | Operator ID + System |
+
+Every one is an enum or a scaled integer that needs rendering, in six languages
+("Helicóptero/Multirotor", "Above take-off", "Airborne"). An absent field reads
+as absent, not zero.
+
+### 7.5 Aircraft on the map
+
+The Remote ID detail (`traffic_rid.c`) hands over to `app_maps` through `app_maps_focus()`
+rather than carrying a map of its own, so an aircraft inherits Maps' tile pool,
+Web Mercator projection, pan and zoom.
+
+The overlay is one transparent object with a draw callback, not an `lv_line`
+per aircraft: a track is up to 128 points that move every second, and a polyline
+object would be rebuilt on every one of them anyway. It draws the track, the
+marker, a stub in the direction of travel — a heading is the one thing a still
+marker cannot show, and it is in every Location message — and the UAS ID.
+
+**Verified against the real transmitter:** the marker, its white border and the
+heading stub draw at the map centre after the hand-off, with the stub pointing
+north, which is what the Location message decoded at that moment said.
+
+**The track polyline is not verified on a real aircraft.** It needs two distinct
+positions, and the ring skips a repeated fix; with a two-minute window every
+eight minutes, a moving aircraft has not yet been caught in two received
+Location messages.
+
+#### Who runs the receiver
+
+The radio preferences do, not the apps: `os_core` starts and stops `svc_scan`
+from `os_svc`'s flags ([COPROCESSOR §12](../COPROCESSOR.md)), and `app_maps` and
+`app_traffic` only read the table. Aircraft keep updating on the map with Air
+traffic closed, and opening Maps never switches a radio on.
+
+---
+
+## 8. ADS-B on 1090 MHz
+
+The LR2021 SKU of the T-Display-P4 receives aircraft on 1090 MHz with no SDR
+dongle. 1090 MHz is outside both of the chip's datasheet bands, its raw I/Q is
+far too slow for Mode S, and it still works, through a part of the chip nobody
+pointed at aircraft: the OOK packet engine. This section says how, what was
+measured, and why the software is shaped the way it is.
+
+Sources: `components/adsb` (decoder, table, database format, pure C),
+`components/board/board_lora_adsb.cpp` (the receiver), `components/svc_adsb`
+(the service and the database download), `components/app_traffic/traffic_adsb.c`
+(the rows and the detail in the Air traffic app), and the ADS-B layer in
+`components/app_maps`.
+
+### 8.1 Why not the I/Q stream
+
+Mode S is pulse-position modulation at 1 Mbit/s: half-microsecond pulses. A
+software decoder (dump1090 and its descendants) samples the magnitude at
+2 MS/s or more. The LR2021's raw I/Q (lr2021-sdr, `board_lora_iq`) is limited
+by its 16 MHz SPI to 250 kS/s -- an eighth of that -- and its filter is ±40 kHz
+at 125 kS/s ([SUBGHZ.md §8](SUBGHZ.md)). lr2021-sdr reaches 800 kS/s (8-bit)
+on a register-level SPI at 26.67 MHz, above the datasheet's 16 MHz -- still
+short of 2 MS/s. No amount of software recovers a
+pulse the samples never saw.
+
+The tuning range is not the problem. lr2021-sdr's retuning test tracked a real
+signal from 100 to 2740 MHz, with the LF input working to at least 1480 MHz and
+10–25 dB stronger than the HF input between 960 and 1440 MHz.
+
+### 8.2 The OOK engine, measured (V1 5C84308131, Madrid)
+
+At 2 Mchip/s a Mode S bit is two OOK chips: "10" is a 1, "01" a 0. The preamble
+(pulses at 0, 1, 3.5 and 4.5 µs) is the 16-chip pattern `1010000101000000` =
+`0xA140`, which the engine's preamble detector accepts as its pattern. So:
+
+| Setting | Value | Why |
+|---|---|---|
+| Path, frequency | LF, 1090 MHz | the LF input reaches past 960 MHz (§8.1) |
+| Bitrate | 2,000,000 bit/s, no coding | one OOK bit = one Mode S chip |
+| RX filter | 3076 kHz | the widest; a pulse is 0.5 µs |
+| Detector | pattern `0xA140`, 16 bits, no SFD, no sync word | the preamble itself |
+| Packet | implicit, 30 bytes, CRC off | 240 chips; a long frame is 224 |
+| Gain | fixed G13, boost 7 | below |
+
+What the LR2021 receives (V1, measured with a feasibility build):
+
+- **CRC-clean DF17 frames from real aircraft.** 4D0299 sent identification
+  (`SVW92NC`), airborne position at 41,000 ft, velocity, operational status and
+  target state; AB772D target state and status. Address/parity replies (DF4,
+  DF20) followed for the same addresses. The aircraft database later named them:
+  LX-JNC, a Bombardier Global 6000 of Global Jet Luxembourg (callsign prefix
+  SVW), and N838MH, a Boeing 767-400.
+- **Where the frame starts:** 13 chips after the detection, for 77 of 80 frames
+  in one run, 137 of 141 in another; a handful at 4–15. The decoder tries 13
+  first and every other offset after it.
+- **Gain:** chip AGC 5 frames in 20 s; G13 34 in 30 s; G10 none.
+- **Line coding:** the chip's own Manchester decoder at 1 Mbit/s (both
+  polarities) heard 0–1 frames in 45 s where raw chips heard 80–141.
+- **Antenna:** internal path 0 frames in two 45-s runs; external (MMCX) 80 and
+  141 in the runs interleaved with them. **Indoors, in a building** -- which
+  may be the reason rather than the internal antenna itself. The app does not
+  restrict the internal antenna; outdoors is owed (ROADMAP).
+- **Outdoors** (same day, by the owner, the app on V1): internal antenna 1
+  aircraft at 15 frames/min; external antenna 12 aircraft at 350 frames/min.
+  The antenna, not the demodulator, is the first-order limit.
+- **Levels:** frames at -64 to -102 dBm, most -83 to -99. One to four aircraft
+  per run, where a receiver with a sky view in Madrid hears dozens.
+- **Noise:** the detector fires ~600 times a second on noise. Each detection
+  holds the receiver for its 30 bytes (120 µs).
+- **The app on the board** (same day, its own firmware, driven over the
+  console): 90 frames from 3 aircraft in 60 s, then a position from an
+  even/odd pair (TVF22DP, FL390, 40 km south, track 214°); 1,250 detections a
+  second; nothing lost to the ring. Positions are rare indoors: without a GNSS
+  fix only a pair heard within 10 s places an aircraft.
+- **RSSI polling is not a detector:** instantaneous RSSI read every ~125 µs at
+  1090 MHz showed no clear activity against 1060 and 1120 MHz.
+
+### 8.3 The decoder
+
+`adsb.c` is pure C and host-tested (`test/host/test_adsb.c`) against
+known-answer vectors from pyModeS's test suite and "The 1090 MHz Riddle", and
+against frames and noise the LR2021 received in §8.2.
+
+- **Accepting a frame.** DF11/17/18 must come out of the CRC as zero (DF11 as an
+  interrogator code). DF0/4/5/16/20/21 carry the address in their parity, so any
+  56 bits of noise "come from" some aircraft: they are accepted only for an
+  address already heard in a self-checking frame, and never create an aircraft.
+- **Ambiguous bits.** A bit whose two chips agree ("11", "00") is tried both
+  ways, up to two per frame.
+- **Positions.** The first fix needs an even and an odd frame within 10 s (the
+  global CPR decode) or the receiver's own GNSS position (local decode, valid to
+  180 NM). After that each frame decodes against the aircraft's last position.
+  A position must be reachable from the previous one at 400 m/s plus 2 km, and a
+  global decode more than 333 km from the receiver is refused: a single wrong
+  latitude bit moves an aircraft a hundred kilometres and the CRC was not asked
+  about it.
+- **Not read:** DF18 TIS-B/ADS-R (CF > 1), Comm-B contents (BDS registers in
+  DF20/21 beyond the address and altitude), metric altitudes (M bit).
+
+### 8.4 Why a service, and why session-only
+
+The receiver lives in `svc_adsb`, not in the app, for the reason Remote ID's
+does: "View on map" opens Maps, and opening an app closes the previous one. A
+receiver owned by the app would stop the moment you asked to see an aircraft.
+A once-a-second OS tick folds frames into the table while neither app is open.
+
+The antenna is not chosen here: Settings › Antennas (V1) holds the LoRa
+radio's switch for every app that uses it. It borrows the LR2021 from
+Meshtastic (`board_lora_lend`), so the mesh is deaf and silent while it runs;
+the app says so, and so does the status bar (UI-DESIGN §4). **It is off at
+every boot**: a setting that survived a reboot would silence Meshtastic on a
+device whose owner had forgotten why. It runs while the LR2021's air-traffic
+choice is ADS-B (`svc_air`, §2), set from the app's
+What to listen to sheet, the control centre's Traffic tile or Settings › Air
+traffic, whose row shows the session's choice.
+
+**It gives way to the app on screen.** The receiver borrows the radio as a
+background job (`board_lora_lend_take_background`): when the Walkie, Sub-GHz
+or an Espectro LR2021 band takes it, the receiver gives it back within one
+50 ms poll and waits (`SVC_ADSB_BUSY`, shown as paused), and it takes it again
+1.5 s after the app lets go, so an app switching between receive and transmit
+is not overtaken in the gap. The registry claim (`os_chip_claim`) reserves the
+radio for as long as the app holds it.
+
+**The LR2021's own CPU judges the packets.** Entry 6 of the Patch RAM program
+(`components/board/pram/radio.c`, the filter in `adsb_chip.h`) hooks the ROM's
+radio state handler: each 30-byte packet is copied out of the FIFO as it lands
+(its length from the ROM's GetRxPktLength, its bytes from the FIFO base, as
+lr2021-re's `mesh.c` reads them) and kept only if, at some chip offset, it is
+Mode S PPM with at most two ambiguous bits that `adsb_from_chips()` could
+accept with every address known. Noise -- 500 to 1900 detections a second --
+almost never is: 0 of 200,000 random packets pass
+(`test/host/test_adsb_chip.c`, which also checks that every packet the decoder
+accepts passes the chip). What passes waits in a 24-packet ring with its RSSI,
+and `board_lora_adsb.cpp` reads it every 50 ms, holding the radio's lock for
+that read only. The handler's code sits in the top KB of the PRAM, which the
+other receivers' vector table copy also uses; the two never run together and
+each refuses to start while the other holds it.
+
+Measured on V1, external antenna, alternating 20-30 s windows of this path
+and the P4 polling every detection (the fallback below): 483 frames from the
+chip, 459 from the P4 -- the same within the traffic's variation, so the
+range and the aircraft heard are the receiver's, not the path's. What changes
+is the cost: core 1 has 98 % of its time free on this path and 2 % when the
+P4 polls, and a poll holds the radio ~0.8 ms in every 50 ms.
+
+If the program does not start three times in a row, the task polls the chip's
+status over SPI instead, holding the radio and letting go for a tick every
+20 ms: the chip's IRQ reaches the P4 on V1 through the XL9535, at ~1 ms of
+I2C an acknowledgement. That task runs at priority 2 on core 1.
+
+Where there is no LR2021 none of this exists: the app offers Remote ID alone,
+Maps offers no ADS-B layer, the service refuses to start and its tick returns
+at once.
+
+### 8.5 The aircraft database
+
+Mode S says who an aircraft is (its address), not what it is. Registration and
+type come from tar1090-db's export of the Mictronics database
+(`aircraft.csv.gz`, ~8 MB, 623,216 rows when measured, sorted by address).
+**Nothing is bundled**: the source states no licence to redistribute it, so the
+device downloads it from the public URL when its owner asks, online, from
+**Settings › Network › Aircraft** -- beside Manufacturers and built the same
+way (state, last update, count, size, progress with rate and time left,
+Update/Cancel, Delete with a second tap). The row exists only where
+`svc_adsb_available()`, i.e. an LR2021.
+
+The download streams: HTTP in 4 KB pieces, a 32 KB inflate window (the chip
+ROM's miniz on the device, zlib in the simulator), and `adsb_db`'s builder
+writing fixed 48-byte records to a temporary file renamed into place when
+complete. 572,397 records (rows with no registration, type or description are
+dropped), 27.5 MB on the card. Checked against an independent Python parser of
+the same CSV: every record present and 20,000 sampled records identical.
+On V1 over Wi-Fi the download took 132 s at 32–86 kB/s of
+compressed data and wrote the same 572,397 records and 26,831 KB; which of the
+network and the card sets that rate was not measured.
+
+Lookups are a binary search on the card (~20 reads) cached per address.
+
+**Airlines.** The first three letters of an airline callsign are its ICAO
+designator (IBE3170 -> IBE). The same Update button then fetches Mictronics'
+`operators.json` (readsb-protobuf, GPL-3; 6,310 keys, last changed June 2025)
+into `/sdcard/adsb/operators.bin`: fixed 128-byte records (designator,
+radiotelephony name, registered name, state) sorted by designator, built by a
+streaming JSON parser in `adsb_db.c`. 6,287 airlines; the 23 keys that are not
+three letters (special callsigns such as "FIRE LEAD") are skipped. Checked
+against Python's JSON parser: every record identical.
+
+Two sources were compared on callsigns actually heard. OpenFlights
+(`airlines.dat`) was last changed in 2017 and named HAT "Air Taxi" (France,
+inactive) -- HAT3032 was a 737 registered in Malta -- and EVE "Air Evex";
+Mictronics has Air Horizont (Malta) and Evelop (Spain). Its registered names
+are long ("Compania Operadora De Corto Y Medio Radio Iberia Express"), so the
+screen leads with the **radiotelephony name** (IBEREXPRES, SILVER ARROWS)
+and shows the registered name and state under it in the detail; 664 airlines
+have no radiotelephony name and show the registered one. OpenFlights' shorter
+brand names are not mixed in: they are stale.
+
+A callsign is looked up only when it is three letters and a digit: a
+registration flown as a callsign ("ECMSS", "N838MH") is not taken for
+operator "ECM". tar1090-db's own owner column does not help outside the US:
+2,794 of 167,049 non-US rows carry one, none Spanish.
+
+### 8.6 On screen
+
+List, radar and detail ([README](README.md#air-traffic)); the airline, when the
+callsign names one, in the list, the detail and the map card. Altitude in feet -- what
+the aircraft reports -- with metres beside it; flight levels from 18,000 ft;
+speed in knots and km/h; vertical rate in ft/min and m/s. Three altitude bands
+colour the list, the radar and the map alike: below 10,000 ft, 10–30,000 ft,
+above. An emergency squawk (7500/7600/7700) or TC28 emergency outlines the
+row in red.
+
+The simulator replays the frames of §8.2 through the same chip path
+(`sim/adsb_replay.inc`), so its screenshots show what the air gave. Use
+`AETHER_SIM_LORA=lr2021`.

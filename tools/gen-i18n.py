@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Turn a component's i18n/<lang>.json into the C table it used to hold by hand.
 
-    components/app_remoteid/i18n/es.json  ->  app_remoteid_i18n.inc
+    components/app_traffic/i18n/R/es.json  ->  app_traffic_i18n_R.inc
 
-Why this exists: app_remoteid carried 95 strings x 6 languages — 570 lines of
+Why this exists: the Remote ID screen carried 95 strings x 6 languages — 570 lines of
 table before the first line of logic — and adding one meant editing six blocks
 in the middle of a source file. Positional initialisers made that dangerous;
 designated ones made it safe but no more readable.

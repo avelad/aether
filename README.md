@@ -41,9 +41,9 @@ handles Bluetooth LE, Wi-Fi and Remote ID and updates itself from the P4.
 - **Maps that work offline** — tiles from the microSD (downloaded on demand
   when there is a network), with your GNSS position, Meshtastic nodes and
   aircraft drawn on top.
-- **Eyes on the radio spectrum** — Remote ID drones, ADS-B aircraft on
-  1090 MHz, Bluetooth and Wi-Fi scanners, and a 2.4 GHz / sub-GHz spectrum
-  analyser.
+- **Eyes on the radio spectrum** — one air-traffic app for Remote ID drones,
+  ADS-B aircraft on 1090 MHz and FLARM, ADS-L and FANET on 868 MHz;
+  Bluetooth and Wi-Fi scanners, and a 2.4 GHz / sub-GHz spectrum analyser.
 - **Flipper-compatible NFC and Sub-GHz** — read, save, write and emulate NFC
   cards; listen, decode, record and replay sub-GHz remotes, using Flipper
   Zero's own file formats.
@@ -83,13 +83,13 @@ nRF24L01 (2.4 GHz) and an ST25R3916 (NFC). Board details are in
 
 Twenty-four apps are on every board: **Maps, Compass, Level, GPS Info, Camera,
 Gallery, Notes, Contacts, Meshtastic, Calendar, Calculator, Stopwatch, Timer,
-Alarms, Music, Recorder, Files, Remote ID, Bluetooth, Wi-Fi, Network, Updates,
+Alarms, Music, Recorder, Files, Air traffic, Bluetooth, Wi-Fi, Network, Updates,
 Settings** and **Power**. The rest depend on which radios are fitted:
 
 | App | V1 SX1262 | V1 SX1262 + keyboard | V1 LR2021 | V1 LR2021 + keyboard | V2 † | V2 † + keyboard | AIR † |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | [Meshtastic](docs/apps/README.md#meshtastic) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
-| [ADS-B](docs/apps/README.md#ads-b) | — | — | ✅ | ✅ | ● | ● | ● |
+| [Air traffic](docs/apps/README.md#air-traffic) beyond Remote ID: ADS-B, FLARM and ADS-L, FANET | — | — | ✅ ADS-B | ✅ ADS-B | ● | ● | ● |
 | [Sub-GHz](docs/apps/README.md#sub-ghz) | — | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
 | [Espectro](docs/apps/README.md#espectro) | — | ✅ | ✅ | ✅ | ● | ● | ● |
 | [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |

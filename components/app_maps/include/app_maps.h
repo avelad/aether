@@ -9,7 +9,7 @@ extern "C" {
 /* Register the Maps app (offline slippy map from microSD tiles). */
 void app_maps_register(void);
 
-/* Centre the map on a coordinate. app_remoteid uses it to hand an aircraft
+/* Centre the map on a coordinate. app_traffic uses it to hand an aircraft
  * over: the map already has the tiles, the pan and the zoom, so aircraft are
  * drawn there rather than in a second map of its own. */
 void app_maps_focus(double lat, double lon, const char *uas_id);
@@ -27,10 +27,10 @@ void app_maps_set_waypoint_handler(void (*open)(uint32_t id),
                                    void (*create)(double lat, double lon));
 
 /* The way back: the card over the map carries a button to the aircraft's full
- * Remote ID detail, and this is how app_remoteid lends it that.
+ * Remote ID detail, and this is how app_traffic lends it that.
  *
  * Registered rather than called directly because the edge already runs the
- * other way — app_remoteid includes this header to hand an aircraft over — and
+ * other way — app_traffic includes this header to hand an aircraft over — and
  * a second edge back would be a dependency cycle between the two apps. */
 void app_maps_set_detail_handler(void (*fn)(const char *key));
 
@@ -40,7 +40,7 @@ void app_maps_set_detail_handler(void (*fn)(const char *key));
  * can share one — the number is the identity the whole mesh keys on. */
 void app_maps_set_mesh_handler(void (*fn)(uint32_t num));
 /* ADS-B aircraft (svc_adsb): centre and select one, and the card's button back
- * to its detail in app_adsb -- the same seam as Remote ID's, keyed on the ICAO
+ * to its detail in app_traffic -- the same seam as Remote ID's, keyed on the ICAO
  * address. */
 void app_maps_focus_adsb(uint32_t icao, double lat, double lon);
 void app_maps_set_adsb_handler(void (*fn)(uint32_t icao));

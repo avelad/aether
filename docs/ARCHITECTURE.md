@@ -386,10 +386,10 @@ Wi-Fi ODID containers over `rid_link`, deduplicated and rate-limited.
 
 On the P4, **`svc_scan`** is the single consumer of the link and fans out to
 three tables: aircraft (`rid_table`, decoded once with `odid`), Bluetooth devices
-and Wi-Fi networks (`scan_table`). `app_remoteid`, `app_ble`, `app_wifi`, Maps
+and Wi-Fi networks (`scan_table`). `app_traffic`, `app_ble`, `app_wifi`, Maps
 and Settings' network list all read those tables; a new aircraft raises a
 notification through `os_notify`. The design is [COPROCESSOR.md](COPROCESSOR.md),
-[SCANNERS.md](SCANNERS.md) and [REMOTEID.md](apps/REMOTEID.md).
+[SCANNERS.md](SCANNERS.md) and [TRAFFIC.md](apps/TRAFFIC.md) §7.
 
 ### 8.1 Radio modes
 

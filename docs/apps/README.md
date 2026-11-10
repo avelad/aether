@@ -49,8 +49,7 @@ of board, radio and accessory carries is the table in the
 | 15 | [Music](#music) | microSD |
 | 16 | [Recorder](#recorder) | microSD |
 | 17 | [Files](#files) | microSD |
-| 18 | [Remote ID](#remote-id) | Remote ID on |
-| LR2021 | [ADS-B](#ads-b) | an LR2021 (V1 TFT SKU, V2, AIR); hidden without one |
+| 18 | [Air traffic](#air-traffic) | — (ADS-B, FLARM, ADS-L and FANET need an LR2021) |
 | 19 | [Bluetooth](#bluetooth) | Remote ID or Bluetooth on |
 | 20 | [Wi-Fi](#wi-fi) | Remote ID or Wi-Fi on |
 | 21 | [Network](#network) | an IP connection |
@@ -515,66 +514,56 @@ boards; V2/AIR audio paths are built, with hardware checks owed.
 **Design and limits** [FILES](FILES.md).
 **Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
-## Remote ID
+## Air traffic
 
-![Remote ID in portrait](../images/apps/remoteid-portrait.png)
-![Remote ID in landscape](../images/apps/remoteid-landscape.png)
+![Air traffic in portrait](../images/apps/traffic-portrait.png)
+![Air traffic in landscape](../images/apps/traffic-landscape.png)
 
-Aircraft broadcasting ASTM F3411 / EU Remote ID around you.
+Everything around you that flies and broadcasts where it is, in one list.
 
 **What it does**
-- Receives all four technologies — Bluetooth 4 legacy, Bluetooth 5 Long Range,
-  Wi-Fi Beacon and Wi-Fi NAN — on the co-processor.
-- A live list with counters, and a detail with every group the standard defines:
-  identification, classification, position and movement, accuracy, self ID and
-  operator.
-- Aircraft are keyed by **UAS ID**, not transmitter address; an absent field
-  reads as absent, not zero.
-- Hands an aircraft to Maps, which draws its track, operator and take-off point.
-- Notifies a new aircraft with the app closed.
+- **Remote ID** (ASTM F3411 / EU) from all four technologies — Bluetooth 4
+  legacy, Bluetooth 5 Long Range, Wi-Fi Beacon and Wi-Fi NAN — on the
+  co-processor, on every board. Aircraft are keyed by **UAS ID**; a detail with
+  every group the standard defines; a new aircraft notifies with the app closed.
+- On boards with an LR2021, **one of**: **ADS-B** on 1090 MHz (identification,
+  position, velocity, squawk, emergency, selected altitude; registration, type
+  and airline from the aircraft database, downloaded from
+  **Settings › Network › Aircraft**), **FLARM and ADS-L** on 868.2 MHz (one FSK
+  receiver hears both), or **FANET** on 868.2 MHz (LoRa). Remote ID runs beside
+  any of them.
+- **What to listen to**, from the header: the Remote ID switch and, with an
+  LR2021, the choice of Nothing, ADS-B, FLARM and ADS-L, or FANET. The same
+  controls are in **Settings › Air traffic** and on the control centre's
+  **Traffic** tile.
+- A list (nearest first, each row tagged with its source), a radar around your
+  GNSS position (25/50/100 km) and a **Monitor** of what the receivers hear
+  (counts, rate, signal range, the last packets), for field tests.
+- Hands a Remote ID or ADS-B aircraft to Maps, which draws its track or trail.
 
 **What it does not do**
-- Keep aircraft after a reboot (in RAM by decision), log to a file, or forward
-  anywhere.
+- Listen on 1090 and 868 MHz, or FSK and LoRa, at once: the LR2021 receives one
+  of them (measured, [TRAFFIC.md](TRAFFIC.md) §1).
+- Decode FLARM positions, which are encrypted: a FLARM is listed by its address
+  and signal only.
+- Keep the LR2021's choice after a reboot (Nothing at every boot, by decision),
+  keep aircraft, log to the card, or forward anywhere. Decode Comm-B registers
+  or TIS-B. Draw FLARM, ADS-L or FANET aircraft on Maps.
 
 ⚠️ Remote ID is only broadcast while an aircraft is powered on and nearby; an
-empty list does not mean empty airspace. With Remote ID on, the Wi-Fi station is
-off (one Wi-Fi MAC).
+empty list does not mean empty airspace. With Remote ID on, the Wi-Fi station
+is off (one Wi-Fi MAC). While the LR2021 listens, **Meshtastic is paused**
+(said on screen and in the status bar). Indoors only the nearest aircraft are
+heard; the internal antenna heard no ADS-B indoors in the first test. No FLARM,
+ADS-L or FANET packet has yet been received on air.
 
-**Needs** Remote ID switched on (`needs_radio`). All boards (C6 on V1, C5 on V2
-and the AIR).
-**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth)
-· **Design** [REMOTEID.md](REMOTEID.md), [SCANNERS.md](../SCANNERS.md).
-
-## ADS-B
-
-![ADS-B in portrait](../images/apps/adsb-portrait.png)
-![ADS-B in landscape](../images/apps/adsb-landscape.png)
-
-**What it does**
-- Receives Mode S / ADS-B on 1090 MHz with the LR2021's OOK modem (no SDR):
-  identification, position, velocity, squawk, emergency and selected altitude.
-- A list (nearest first), a radar around your GNSS position (25/50/100 km) and a
-  live detail. Altitude in feet with metres beside it.
-- Hands an aircraft to Maps, which draws it on its own layer with its trail.
-- Shows registration and type when the aircraft database is on the card, and
-  the airline by its radiotelephony name (IBERIA, SKY RUNNER) when the callsign
-  names one -- downloaded together from **Settings › Network › Aircraft**
-  (LR2021 boards only; it works like Manufacturers: Mictronics' data via
-  tar1090-db and readsb, ~8 MB, 28 MB on the card).
-
-**What it does not do**
-- Keep running after a reboot (off at every boot, by decision), notify, log,
-  or forward. Decode Comm-B registers or TIS-B.
-
-⚠️ While it listens, **Meshtastic is paused**: they share the LR2021 (said on
-screen, and the status bar shows the receiver). Indoors only the nearest
-aircraft are heard (said on the empty list); the internal antenna heard nothing
-indoors in the first test. The radar needs a GNSS fix; positions need either a
-fix or an even/odd pair of frames.
-
-**Needs** an LR2021 (`.present`): the V1 TFT SKU, V2 and the AIR. Absent on V1 with an SX1262.
-**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design** [ADSB.md](ADSB.md).
+**Needs** nothing to open. Remote ID on all boards (C6 on V1, C5 on V2 and the
+AIR); the LR2021 choices on the V1 TFT SKU, V2 and the AIR, and absent on V1
+with an SX1262.
+**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth),
+[K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
+[TRAFFIC.md](TRAFFIC.md),
+[SCANNERS.md](../SCANNERS.md).
 
 ## Bluetooth
 

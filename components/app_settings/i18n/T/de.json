@@ -59,12 +59,11 @@
   "T_SERVICES": "Hintergrunddienste",
   "T_SOUND": "Ton und Haptik",
   "T_STORAGE": "Speicher",
-  "T_S_ADSB": "ADS-B",
   "T_S_AIR": "Flugmodus",
   "T_S_ANT": "Antennen",
   "T_S_BT": "Bluetooth",
   "T_S_MESH": "Meshtastic",
-  "T_S_RID": "Remote ID",
+  "T_S_TRAFFIC": "Flugverkehr",
   "T_S_WIFI": "WLAN",
   "T_VENDORS": "Hersteller"
 }

@@ -6,7 +6,7 @@
 > measurements behind them.
 >
 > Topic documents carry their own reasoning and are not repeated here:
-> [COPROCESSOR](COPROCESSOR.md), [SCANNERS](SCANNERS.md), [REMOTEID](apps/REMOTEID.md),
+> [COPROCESSOR](COPROCESSOR.md), [SCANNERS](SCANNERS.md), [TRAFFIC](apps/TRAFFIC.md),
 > [WIFI](WIFI.md), [MESHTASTIC](apps/MESHTASTIC.md), [NFC](apps/NFC.md),
 > [SUBGHZ](apps/SUBGHZ.md), [ESPECTRO](apps/ESPECTRO.md), [UPDATES](apps/UPDATES.md),
 > [HARDWARE](HARDWARE.md).

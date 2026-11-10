@@ -16,7 +16,7 @@
 #include "aether_font.h"
 #include "os_svc.h"
 #include "board.h"
-#include "svc_adsb.h"
+#include "svc_air.h"
 #include "svc_gnss.h"
 
 #include "os_ctrl_i18n_L.inc"
@@ -65,17 +65,24 @@ static void ringer_cb(lv_event_t *e)
  *
  * A callback that restyles only the tile it was on was fine while the toggles
  * were independent. They are not: the C6 runs one mode, so switching Wi-Fi on
- * puts Remote ID out, and airplane mode puts all four out. The tile you did not
- * touch has to change too, or the grid shows a state the device is not in.
- * Meshtastic and ADS-B also change under an open shade -- an app takes the
- * LR2021 -- so a timer re-reads them while it is open. */
-static lv_obj_t *s_t_rid, *s_t_wifi, *s_t_bt, *s_t_mesh, *s_t_adsb, *s_t_air;
+ * puts Remote ID (and with it the Traffic tile) out, and airplane mode puts
+ * all four radios out. The tile you did not touch has to change too, or the
+ * grid shows a state the device is not in. Meshtastic and air traffic also
+ * change under an open shade -- an app takes the LR2021 -- so a timer re-reads
+ * them while it is open. */
+static lv_obj_t *s_t_traffic, *s_t_wifi, *s_t_bt, *s_t_mesh, *s_t_air;
 static lv_timer_t *s_radio_timer;
 
 static void refresh_radios(void)
 {
-    if (s_t_rid)  style_tile(s_t_rid,  AETHER_SYM_REMOTEID, T(L_RID),
-                             os_radio_on(OS_RADIO_RID), 0x2f9e44);
+    /* ONE TILE FOR AIR TRAFFIC: on while anything listens -- Remote ID, the
+     * LR2021's choice, or both -- and amber while an app holds the LR2021. */
+    if (s_t_traffic) {
+        const bool on = os_radio_on(OS_RADIO_RID) || svc_air_lr() != SVC_AIR_LR_OFF;
+        const bool paused = svc_air_lr_state() == SVC_AIR_BUSY;
+        style_tile(s_t_traffic, AETHER_SYM_ADSB, T(paused ? L_PAUSED : L_TRAFFIC), on,
+                   paused ? 0x9a6a00 : 0x1a8a7d);
+    }
     if (s_t_wifi) style_tile(s_t_wifi, AETHER_SYM_WIFI_ON, T(L_WIFI),
                              os_radio_on(OS_RADIO_WIFI), 0x1f6feb);
     if (s_t_bt)   style_tile(s_t_bt,   AETHER_SYM_BT_ON, T(L_BT),
@@ -89,13 +96,6 @@ static void refresh_radios(void)
         style_tile(s_t_mesh, AETHER_SYM_MESH, T(paused ? L_PAUSED : L_MESH), on,
                    paused ? 0x9a6a00 : 0x7048e8);
     }
-    /* Waiting for an app to give the LR2021 back is still on, and in amber. */
-    if (s_t_adsb) {
-        const svc_adsb_state_t st = svc_adsb_state();
-        style_tile(s_t_adsb, AETHER_SYM_ADSB,
-                   T(st == SVC_ADSB_BUSY ? L_PAUSED : L_ADSB), st != SVC_ADSB_OFF,
-                   st == SVC_ADSB_BUSY ? 0x9a6a00 : 0x1a8a7d);
-    }
     if (s_t_air)  style_tile(s_t_air,  AETHER_SYM_AIRPLANE, T(L_AIRPLANE),
                              os_airplane(), 0xe3902b);
 }
@@ -108,14 +108,31 @@ static void grid_deleted(lv_event_t *e)
     (void)e;
     if (s_radio_timer) lv_timer_delete(s_radio_timer);
     s_radio_timer = NULL;
-    s_t_rid = s_t_wifi = s_t_bt = s_t_mesh = s_t_adsb = s_t_air = NULL;
+    s_t_traffic = s_t_wifi = s_t_bt = s_t_mesh = s_t_air = NULL;
 }
 
-static void adsb_cb(lv_event_t *e)
+/* Off: everything that was listening stops, and is remembered for this
+ * session. On: it comes back -- Remote ID and, where there is an LR2021, its
+ * last choice, ADS-B before any. What to listen to is chosen in the app. */
+static bool s_traffic_rid = true;
+static svc_air_lr_t s_traffic_lr = SVC_AIR_LR_COUNT;     /* not yet: the service's last */
+
+static void traffic_cb(lv_event_t *e)
 {
     (void)e;
-    if (svc_adsb_running()) svc_adsb_stop();
-    else svc_adsb_start();
+    const bool rid = os_radio_on(OS_RADIO_RID);
+    const svc_air_lr_t lr = svc_air_lr();
+    if (rid || lr != SVC_AIR_LR_OFF) {
+        s_traffic_rid = rid;
+        s_traffic_lr = lr;
+        if (rid) os_radio_set(OS_RADIO_RID, false);
+        svc_air_set_lr(SVC_AIR_LR_OFF);
+    } else {
+        const svc_air_lr_t back = s_traffic_lr == SVC_AIR_LR_COUNT ? svc_air_lr_last() : s_traffic_lr;
+        if (s_traffic_rid || back == SVC_AIR_LR_OFF || !svc_air_lr_available())
+            os_radio_set(OS_RADIO_RID, true);
+        if (svc_air_lr_available()) svc_air_set_lr(back);
+    }
     refresh_radios();
 }
 
@@ -337,13 +354,10 @@ void os_ctrl_build(lv_obj_t *parent)
 
     /* Airplane first: it governs the four that follow it. */
     s_t_air  = make_tile_ud(g, airplane_cb, NULL);
-    s_t_rid  = make_radio_tile(g, radio_cb, OS_RADIO_RID);
+    s_t_traffic = make_tile(g, traffic_cb);
     s_t_wifi = make_radio_tile(g, radio_cb, OS_RADIO_WIFI);
     s_t_bt   = make_radio_tile(g, radio_cb, OS_RADIO_BT);
     s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH);
-    /* ADS-B only where an LR2021 can hear 1090 MHz. Not a radio of its own and
-     * not a preference: it lends Meshtastic's chip for this session only. */
-    if (svc_adsb_available()) s_t_adsb = make_tile(g, adsb_cb);
     refresh_radios();
     if (!s_radio_timer) s_radio_timer = lv_timer_create(radio_timer_cb, 1000, NULL);
 
@@ -370,7 +384,7 @@ void os_ctrl_build(lv_obj_t *parent)
 /* --- the pause notice ----------------------------------------------------
  *
  * Pausing is the rule (the app on screen comes first, os_svc.h), and the user
- * is told: one notification while Meshtastic or the ADS-B receiver is paused,
+ * is told: one notification while Meshtastic or the air-traffic receiver is paused,
  * naming whoever has the LR2021, taken back when they resume. The Walkie lets
  * go of the radio for an instant at every switch between receive and
  * transmit, so a resume must last two ticks before the notice goes. */
@@ -380,15 +394,15 @@ void os_ctrl_chip_tick(void)
     static int calm;
 
     const char *holder = os_chip_foreground(OS_CHIP_LORA);
-    if (!holder && board_lora_lent_to_background()) holder = "adsb";
+    if (!holder && board_lora_lent_to_background()) holder = SVC_AIR_OWNER;
 
     const bool mesh = os_radio_on(OS_RADIO_MESH) && board_lora_lent();
-    const bool adsb = svc_adsb_state() == SVC_ADSB_BUSY;
-    const char *title = mesh && adsb ? T(L_PAUSED_BOTH)
-                      : mesh         ? T(L_PAUSED_MESH)
-                      : adsb         ? T(L_PAUSED_ADSB)
-                                     : NULL;
-    const char *app = mesh ? "meshtastic" : "adsb";
+    const bool air = svc_air_lr_state() == SVC_AIR_BUSY;
+    const char *title = mesh && air ? T(L_PAUSED_BOTH)
+                      : mesh        ? T(L_PAUSED_MESH)
+                      : air         ? T(L_PAUSED_AIR)
+                                    : NULL;
+    const char *app = mesh ? "meshtastic" : SVC_AIR_OWNER;
 
     if (!title || !holder) {
         if (!shown_title[0] || ++calm < 2) return;

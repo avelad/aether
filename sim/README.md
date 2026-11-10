@@ -220,11 +220,11 @@ simulator cannot reach still needs the rule applied by hand — see
 [../docs/APP-PATTERN.md](../docs/APP-PATTERN.md).
 
 `--test-radio-owners` runs V1 with a simulated LR2021 (`AETHER_SIM_LORA=lr2021`,
-set by the test): Meshtastic on, the ADS-B tile switching the receiver on, the
-Meshtastic tile and notification turning to paused, an app's sweep sending ADS-B
-waiting and the notice naming both, ADS-B listening again when the app lets go,
-and the switch inside Settings › Connections › ADS-B stopping it and updating
-the row's summary on return. `AETHER_TEST_SHOTS=<dir>` writes the shade, the
+set by the test): Meshtastic on, the Traffic tile starting ADS-B, the Meshtastic
+tile and notification turning to paused, an app's sweep sending air traffic
+waiting and the notice naming both, air traffic listening again when the app
+lets go, the switch to FLARM and ADS-L and to FANET, and Nothing inside
+Settings › Air traffic stopping it and updating the row's summary on return. `AETHER_TEST_SHOTS=<dir>` writes the shade, the
 status bar and Settings; run it with `--panel amoled` and `--panel tft`.
 The simulator's ADS-B replay stands in for the receiver, so this checks the
 policy and the UI, not the board's 20 ms yield on hardware.
@@ -414,8 +414,13 @@ final persistence, and starts fresh processes after interruptions at each
 checkpoint. The command creates isolated NVS, store and card fixtures.
 `--test-setup` is the underlying simulator mode; it requires incomplete setup.
 
-Remote ID assertions: `--test-remoteid` checks compact counters, empty-state
-copy, the radio gate, stable aircraft rows and detail navigation in both orientations.
+The 868 MHz receiver is silent unless `AETHER_SIM_AIR868=demo`, which sends
+constructed FLARM, ADS-L and FANET packets (not recordings);
+`AETHER_SIM_AIR_LR=adsb|fsk|fanet` starts with that LR2021 choice made, so a
+`--shot traffic` shows them (with `AETHER_SIM_LORA=lr2021`).
+
+Air traffic's Remote ID assertions: `--test-remoteid` checks compact counters, empty-state
+copy, the nothing-listening state, stable aircraft rows and detail navigation in both orientations.
 Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of
 `test/ui/feeds/two.txt`. Use an isolated working directory/NVS for automated runs.
 
@@ -625,7 +630,7 @@ a pushed view reaches that view and not the list under it.
 
 ```
 I shot: scroll 1984, aircraft 2
-I shot: remoteid -> /tmp/a.bmp (view depth 2, showing remoteid)
+I shot: traffic -> /tmp/a.bmp (view depth 2, showing traffic)
 ```
 
 `showing` is the only way to tell "the app opened" from "the app refused to open" — an app

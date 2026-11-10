@@ -57,8 +57,7 @@
 #include "app_maps.h"
 #include "app_music.h"
 #include "app_recorder.h"
-#include "app_remoteid.h"
-#include "app_adsb.h"
+#include "app_traffic.h"
 #include "app_ble.h"
 #include "app_nfc.h"
 #include "app_walkie.h"
@@ -122,8 +121,7 @@ static void start_shell(void)
     app_recorder_register();
     app_files_register();
 
-    app_remoteid_register();
-    app_adsb_register();     /* 1090 MHz on the LR2021: hidden without one */
+    app_traffic_register();  /* Remote ID, and the LR2021's air traffic where one is fitted */
     app_ble_register();
     app_wifi_register();
     app_net_register();

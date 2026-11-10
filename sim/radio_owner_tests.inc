@@ -3,6 +3,7 @@
  * comes first. The board is the simulator's: the ADS-B replay listens while
  * nothing reserves the radio, a sweep takes it (board_sim.c). */
 #include "svc_adsb.h"
+#include "svc_air.h"
 
 static bool radio_owner_notice(const char *title, char *body, size_t cap)
 {
@@ -62,36 +63,41 @@ static int run_radio_owner_test(void)
     os_radio_set(OS_RADIO_MESH, true);
     settle(RADIO_OWNER_TICK);
 
-    step("an LR2021 can hear 1090 MHz", svc_adsb_available());
+    step("an LR2021 can hear air traffic", svc_air_lr_available() && svc_adsb_available());
+    /* Remote ID is the co-processor's and has no part in who holds the LR2021. */
+    os_radio_set(OS_RADIO_RID, false);
     os_notify_open_shade();
     settle(50);
     step("Meshtastic listening: its tile says Meshtastic", radio_owner_tile("Meshtastic"));
-    step("the control centre carries an ADS-B tile", radio_owner_tile("ADS-B"));
+    step("the control centre carries an air traffic tile", radio_owner_tile("Traffic"));
     step("and no activity card", find_by_text(lv_layer_top(), "Stop") == NULL);
     radio_owner_shot("shade-idle");
 
-    step("the ADS-B tile switches the receiver on", radio_owner_press("ADS-B"));
+    /* Nothing chosen yet this session: the tile restores the default, ADS-B. */
+    step("the traffic tile switches the receiver on", radio_owner_press("Traffic"));
     settle(50);
+    step("it starts the session's choice, ADS-B, and Remote ID",
+         svc_air_lr() == SVC_AIR_LR_ADSB && os_radio_on(OS_RADIO_RID));
     step("the receiver runs and holds the LR2021",
          svc_adsb_running() && board_lora_lent_to_background());
     settle(RADIO_OWNER_TICK);
     step("Meshtastic's tile says it is paused", radio_owner_tile("Paused"));
-    radio_owner_shot("shade-adsb");
+    radio_owner_shot("shade-traffic");
     os_notify_toggle_shade();
     settle(RADIO_OWNER_TICK);
     char body[160] = "";
     step("the user is told Meshtastic is paused",
          radio_owner_notice("Meshtastic paused", body, sizeof body));
-    step("...and by whom", strstr(body, "ADS-B") != NULL);
+    step("...and by whom", strstr(body, os_notify_app_name(SVC_AIR_OWNER)) != NULL);
 
     /* An app takes the radio: the receiver waits, both are paused. */
     os_chip_claim(OS_CHIP_LORA, "espectro", false);
     const uint32_t freqs[2] = {433000000u, 434000000u};
     step("an app's sweep takes the LR2021", board_lora_spectrum_start(freqs, 2, 100000, 500, 1));
     settle(RADIO_OWNER_TICK);
-    step("ADS-B waits for it", svc_adsb_running() && svc_adsb_state() == SVC_ADSB_BUSY);
+    step("air traffic waits for it", svc_adsb_running() && svc_air_lr_state() == SVC_AIR_BUSY);
     step("the notice names both and the app",
-         radio_owner_notice("Meshtastic and ADS-B paused", body, sizeof body) &&
+         radio_owner_notice("Meshtastic and air traffic paused", body, sizeof body) &&
          strstr(body, os_notify_app_name("espectro")) != NULL);
     step("the single-pause notice is gone", !radio_owner_notice("Meshtastic paused", NULL, 0));
     radio_owner_shot("bar-app");
@@ -100,23 +106,31 @@ static int run_radio_owner_test(void)
     board_lora_spectrum_stop();
     os_chip_release_foreground();
     settle(RADIO_OWNER_TICK * 3);
-    step("ADS-B listens again once the app lets go", svc_adsb_state() == SVC_ADSB_LISTENING);
+    step("air traffic listens again once the app lets go",
+         svc_air_lr_state() == SVC_AIR_LISTENING);
     step("and the notice is back to Meshtastic alone",
          radio_owner_notice("Meshtastic paused", NULL, 0) &&
-         !radio_owner_notice("Meshtastic and ADS-B paused", NULL, 0));
+         !radio_owner_notice("Meshtastic and air traffic paused", NULL, 0));
 
-    /* ADS-B shares the Connections card with Remote ID. Its switch is inside
-     * the detail view and mirrors the control centre. */
+    /* FLARM and ADS-L take the chip from ADS-B: one choice at a time. */
+    step("switching to FLARM and ADS-L", svc_air_set_lr(SVC_AIR_LR_FSK));
+    settle(50);
+    step("ADS-B stops and the 868 receiver listens",
+         !svc_adsb_running() && board_lora_air868_listening() &&
+         board_lora_lent_to_background());
+    step("FANET is a choice of its own", svc_air_set_lr(SVC_AIR_LR_FANET) &&
+         svc_air_lr_hz(SVC_AIR_LR_FANET) == 868200000u);
+    settle(50);
+
+    /* Settings: one Air traffic row; the LR2021 choice is inside it and
+     * mirrors the app's sheet and the control centre. */
     os_app_open("settings");
     settle(100);
-    lv_obj_t *label = find_by_text(lv_screen_active(), "ADS-B");
-    lv_obj_t *rid = find_by_text(lv_screen_active(), "Remote ID");
+    lv_obj_t *label = find_by_text(lv_screen_active(), "Air traffic");
     lv_obj_t *row = label ? lv_obj_get_parent(lv_obj_get_parent(label)) : NULL;
-    lv_obj_t *rid_row = rid ? lv_obj_get_parent(lv_obj_get_parent(rid)) : NULL;
-    step("ADS-B follows Remote ID in Connections",
-         row && rid_row && lv_obj_get_parent(row) == lv_obj_get_parent(rid_row) &&
-         lv_obj_get_index(row) == lv_obj_get_index(rid_row) + 1);
-    step("the root row shows ADS-B is enabled", row && find_by_text(row, "On"));
+    step("Connections has one Air traffic row", row != NULL &&
+         find_by_text(lv_screen_active(), "ADS-B") == NULL);
+    step("its summary names the choice", row && find_by_text(row, "Remote ID + FANET"));
     radio_owner_shot("settings");
     if (label) {
         lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
@@ -125,32 +139,22 @@ static int run_radio_owner_test(void)
         lv_obj_get_coords(label, &area);
         tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, 80);
     }
-    step("tapping ADS-B opens its detail", os_view_depth() == 2);
-    lv_obj_t *note = find_by_text(lv_screen_active(),
-        "Receives aircraft signals on 1090 MHz. Meshtastic pauses while ADS-B is listening. ADS-B switches off at restart.");
-    lv_obj_t *sw = NULL;
-    if (note) {
-        lv_obj_t *control = lv_obj_get_child(lv_obj_get_parent(note), 0);
-        for (uint32_t i = 0; i < lv_obj_get_child_count(control); i++) {
-            lv_obj_t *child = lv_obj_get_child(control, i);
-            if (lv_obj_check_type(child, &lv_switch_class)) sw = child;
-        }
-    }
-    step("the detail switch reads on", sw && lv_obj_has_state(sw, LV_STATE_CHECKED));
-    radio_owner_shot("settings-adsb");
-    if (sw) {
-        lv_area_t area;
-        lv_obj_get_coords(sw, &area);
-        tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, 80);
-    }
+    step("tapping it opens its detail", os_view_depth() == 2);
+    step("the detail lists the LR2021's choices",
+         find_by_text(lv_screen_active(), "ADS-B") && find_by_text(lv_screen_active(), "FLARM and ADS-L") &&
+         find_by_text(lv_screen_active(), "FANET"));
+    radio_owner_shot("settings-traffic");
+    step("choosing Nothing", click_text("Nothing"));
     settle(RADIO_OWNER_TICK * 3);
-    step("switching it off stops the receiver", !svc_adsb_running());
+    step("switching it off stops the receiver",
+         svc_air_lr() == SVC_AIR_LR_OFF && !svc_adsb_running() && !board_lora_air868_running());
     step("Meshtastic has its radio back", !board_lora_lent());
     step("and the notice is taken back", !radio_owner_notice("Meshtastic paused", NULL, 0));
     if (os_view_depth() == 2) os_view_pop();
-    label = find_by_text(lv_screen_active(), "ADS-B");
+    settle(20);
+    label = find_by_text(lv_screen_active(), "Air traffic");
     row = label ? lv_obj_get_parent(lv_obj_get_parent(label)) : NULL;
-    step("the ADS-B summary updates on return", row && find_by_text(row, "Off"));
+    step("the summary updates on return", row && find_by_text(row, "Remote ID"));
 
     os_radio_set(OS_RADIO_MESH, false);
     os_app_home();

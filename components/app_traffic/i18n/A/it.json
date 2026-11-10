@@ -1,0 +1,21 @@
+{
+  "T_AGO_FMT": "%lu s fa",
+  "T_AIRLINE": "Compagnia",
+  "T_ALT": "Quota",
+  "T_FROM_YOU": "Da te",
+  "T_GNSS_ALT": "Quota GNSS",
+  "T_GONE": "Non più ricevuto.",
+  "T_GROUND": "A terra",
+  "T_MSGS": "messaggi",
+  "T_NO_CALLSIGN": "nessun nominativo",
+  "T_NO_POS": "nessuna posizione",
+  "T_POSITION": "Posizione",
+  "T_RETURN_MAP": "Torna alla mappa",
+  "T_SEL_ALT": "Quota selezionata",
+  "T_SIGNAL": "Segnale",
+  "T_SPEED": "Velocità",
+  "T_SQUAWK": "Squawk",
+  "T_TRACK": "Rotta",
+  "T_VIEW_MAP": "Vedi sulla mappa",
+  "T_VRATE": "Velocità verticale"
+}

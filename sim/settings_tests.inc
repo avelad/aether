@@ -116,7 +116,7 @@ static int run_settings_test(void)
              mesh_row && find_by_text(mesh_row, "On") != NULL);
     }
     os_radio_set(OS_RADIO_MESH, mesh_was);
-    const char *details[] = {"Network", "Bluetooth", "Remote ID", "Meshtastic",
+    const char *details[] = {"Network", "Bluetooth", "Air traffic", "Meshtastic",
         "Display", "Sound & haptics", "Home & wallpaper", "Lock screen",
         "Notifications", "Language", "Date & time", "Keyboard", "GNSS",
         "Sensors", "Maps", "Power & battery", "Storage", "About", "Factory reset"};

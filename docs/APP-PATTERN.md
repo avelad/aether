@@ -177,10 +177,10 @@ Five things in this codebase are wired the same way, and the sixth should be
 too: **the OS owns the timing, the app owns the words.**
 
 ```c
-/* app_remoteid.c */
-void app_remoteid_register(void)
+/* app_traffic/traffic_rid.c */
+void traffic_rid_register(void)
 {
-    os_app_register(&REMOTEID_APP);
+    app_maps_set_detail_handler(show_detail);
     os_core_set_aircraft_notifier(announce);   /* ← the seam */
 }
 ```
@@ -189,14 +189,14 @@ void app_remoteid_register(void)
 |---|---|---|
 | `os_notify_set_provider` | os_core | how to resolve an app's icon, colour, name |
 | `os_notify_set_header_builder` | os_core | the control centre inside the shade |
-| `app_maps_set_detail_handler` | app_remoteid | the way back from the map card to the aircraft detail |
-| `os_core_set_aircraft_notifier` | app_remoteid | "New aircraft", in six languages |
+| `app_maps_set_detail_handler` | app_traffic | the way back from the map card to the aircraft detail |
+| `os_core_set_aircraft_notifier` | app_traffic | "New aircraft", in six languages |
 | `os_core_set_tracker_notifier` | app_ble | "A tag has followed you", and the limitation beside it |
 | `os_core_add_tick` | any service | periodic work, run once a second |
 
 **Why a seam and not a direct call.** Two reasons, and both are load-bearing:
 
-1. **It breaks a dependency cycle.** `app_remoteid` includes `app_maps.h` to
+1. **It breaks a dependency cycle.** `app_traffic` includes `app_maps.h` to
    hand an aircraft over; the map needing a way back would close the loop. The
    edge already runs one way, so the other direction registers.
 2. **The event fires while the app is closed.** A new aircraft must notify

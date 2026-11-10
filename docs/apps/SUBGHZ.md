@@ -552,7 +552,7 @@ at `0xF40144` moves a running carrier within ~2 µs, flat in FM to 100 kHz (its
 borrower loads its own and resets the chip before giving it back
 (`board_lora_pram.h`, shared with the Zoom's FFT). The same program also
 carries the walkie talkie's FM receiver (WALKIE §9) and the ADS-B packet
-filter (ADSB §4).
+filter (TRAFFIC §8.4).
 
 **Receiving.** The receive configuration is the stream's (§8.3: source 2,
 int16 pairs at 125 kS/s, gain G10), routed into the FIFO at two 480-byte

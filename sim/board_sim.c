@@ -1934,8 +1934,15 @@ size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows)
 static atomic_bool s_lora_reserved;
 void board_lora_reserve(bool on) { atomic_store(&s_lora_reserved, on); }
 bool board_lora_adsb_listening(void);
-bool board_lora_lent_to_background(void) { return board_lora_adsb_listening(); }
-bool board_lora_lent(void) { return (s_sp_on && s_sp_lora) || s_fft_on || board_lora_adsb_listening(); }
+bool board_lora_air868_listening(void);
+bool board_lora_lent_to_background(void)
+{
+    return board_lora_adsb_listening() || board_lora_air868_listening();
+}
+bool board_lora_lent(void)
+{
+    return (s_sp_on && s_sp_lora) || s_fft_on || board_lora_lent_to_background();
+}
 bool board_lora_lent_from_mesh(void) { return (s_sp_on && s_sp_lora && s_ls_from_mesh) || (s_fft_on && s_fft_mesh); }
 bool board_subghz_analysing(void) { return s_sg_sweeping; }
 
@@ -2450,3 +2457,136 @@ bool board_lora_adsb_listening(void)
     return atomic_load(&s_adsb_on) && !atomic_load(&s_lora_reserved) && !(s_sp_on && s_sp_lora);
 }
 uint32_t board_lora_adsb_detections(void) { return atomic_load(&s_adsb_detections); }
+
+/* --- FLARM, ADS-L and FANET: the LR2021's 868 MHz receiver ----------------
+ *
+ * Nothing heard on air has been recorded yet, so by default this receiver
+ * hears nothing, which is the truth. AETHER_SIM_AIR868=demo makes it send
+ * packets CONSTRUCTED the way test/host/test_air868.c builds its vectors --
+ * an ADS-L glider circling, a FLARM with its position encrypted, a FANET
+ * paraglider -- so the screens can be looked at. They are not recordings. */
+#include "air868.h"
+
+static pthread_t s_air_thread;
+static atomic_bool s_air_on, s_air_stop;
+static board_air868_mode_t s_air_mode;
+static board_air868_sink s_air_sink;
+static void *s_air_ctx;
+static atomic_uint s_air_detections;
+
+static void air_man_encode(const uint8_t *in, int n, uint8_t *chips)
+{
+    for (int i = 0; i < n; i++) {
+        uint16_t w = 0;
+        for (int k = 7; k >= 0; k--) w = (uint16_t)(w << 2 | (((in[i] >> k) & 1) ? 1u : 2u));
+        chips[2 * i] = (uint8_t)(w >> 8);
+        chips[2 * i + 1] = (uint8_t)w;
+    }
+}
+
+static void air_le24(uint8_t *p, int32_t v)
+{
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16);
+}
+
+static void air_send_adsl(double lat, double lon, int alt_m)
+{
+    uint8_t d[20] = {0};
+    d[0] = 0x02;
+    const uint32_t addrw = (0x3D5A1Cu << 6) | 6u;
+    for (int i = 0; i < 4; i++) d[1 + i] = (uint8_t)(addrw >> (8 * i));
+    const double conv = 90.0007295677 / 1073741824.0;
+    air_le24(d + 7, (int32_t)((lrint(lat / conv) + 0x40) >> 7));
+    air_le24(d + 10, (int32_t)((lrint(lon / conv) + 0x80) >> 8));
+    const int altw = alt_m + 320;
+    d[14] = (uint8_t)altw; d[15] = (uint8_t)(altw >> 8);
+    uint32_t w[5];
+    memcpy(w, d, 20);
+    static const uint32_t key0[4] = {0, 0, 0, 0};
+    air_xxtea_encrypt(w, 5, key0, 6);
+    uint8_t pkt[27] = {0x72, 0x4B, 0x18, 0x00};
+    memcpy(pkt + 4, w, 20);
+    /* The division shifts each byte in at the top, so the remainder of the 21
+     * data bytes IS the parity; appended, the whole block divides to 0. */
+    const uint32_t c = air_crc24_syndrome(pkt + 3, 21);
+    pkt[24] = (uint8_t)(c >> 16); pkt[25] = (uint8_t)(c >> 8); pkt[26] = (uint8_t)c;
+    uint8_t chips[BOARD_AIR868_FSK_CHIPS];
+    memset(chips, 0x5A, sizeof chips);
+    air_man_encode(pkt, 27, chips);
+    atomic_fetch_add(&s_air_detections, 1);
+    if (s_air_sink) s_air_sink(s_air_ctx, BOARD_AIR868_FSK, chips, sizeof chips, -2 * 84, 0);
+}
+
+static void air_send_flarm(void)
+{
+    uint8_t pkt[29] = {0x31, 0xFA, 0xB6, 0x21, 0x8F, 0xDD, 0x26};
+    for (int i = 7; i < 27; i++) pkt[i] = (uint8_t)(i * 37);
+    const uint16_t c = air_crc16_ccitt(0xFFFF, pkt, 27);
+    pkt[27] = (uint8_t)(c >> 8); pkt[28] = (uint8_t)c;
+    uint8_t chips[BOARD_AIR868_FSK_CHIPS];
+    air_man_encode(pkt, 29, chips);
+    atomic_fetch_add(&s_air_detections, 1);
+    if (s_air_sink) s_air_sink(s_air_ctx, BOARD_AIR868_FSK, chips, sizeof chips, -2 * 97, 0);
+}
+
+static void air_send_fanet(double lat, double lon, int alt_m)
+{
+    uint8_t p[12] = {0x01, 0x08, 0x34, 0x12};
+    air_le24(p + 4, (int32_t)lrint(lat * 93206.0));
+    air_le24(p + 7, (int32_t)lrint(lon * 46603.0));
+    p[10] = (uint8_t)alt_m; p[11] = (uint8_t)((alt_m >> 8) & 7);
+    atomic_fetch_add(&s_air_detections, 1);
+    if (s_air_sink) s_air_sink(s_air_ctx, BOARD_AIR868_LORA, p, sizeof p, -2 * 91, 26);
+}
+
+static void *air_demo_thread(void *arg)
+{
+    (void)arg;
+    const bool demo = getenv("AETHER_SIM_AIR868") && !strcmp(getenv("AETHER_SIM_AIR868"), "demo");
+    for (unsigned t = 0; !atomic_load(&s_air_stop); t++) {
+        usleep(500000);
+        if (!demo || !board_lora_air868_listening()) continue;
+        /* Around the simulated fix (40.4187, -3.6928), a few km out. */
+        const double a = t * 0.004;   /* ~95 km/h on the ADS-L circle */
+        if (s_air_mode == BOARD_AIR868_FSK) {
+            if (t % 2 == 0) air_send_adsl(40.4187 + 0.03 * cos(a), -3.6928 + 0.04 * sin(a), 1150);
+            if (t % 3 == 0) air_send_flarm();
+        } else if (t % 4 == 0) {
+            air_send_fanet(40.3912 + 0.002 * sin(a), -3.7351 + 0.002 * cos(a), 980);
+        }
+    }
+    return NULL;
+}
+
+bool board_lora_air868_available(void) { return board_lora_spectrum_available(); }
+
+bool board_lora_air868_start(board_air868_mode_t mode, board_air868_sink sink, void *ctx)
+{
+    if (atomic_load(&s_air_on)) return s_air_mode == mode;
+    if (!sink || !board_lora_air868_available()) return false;
+    s_air_mode = mode;
+    s_air_sink = sink;
+    s_air_ctx = ctx;
+    atomic_store(&s_air_detections, 0);
+    atomic_store(&s_air_stop, false);
+    if (pthread_create(&s_air_thread, NULL, air_demo_thread, NULL) != 0) return false;
+    atomic_store(&s_air_on, true);
+    printf("I sim: 868 MHz receiver on (%s)\n", mode == BOARD_AIR868_FSK ? "FLARM + ADS-L" : "FANET");
+    return true;
+}
+
+void board_lora_air868_stop(void)
+{
+    if (!atomic_load(&s_air_on)) return;
+    atomic_store(&s_air_stop, true);
+    pthread_join(s_air_thread, NULL);
+    atomic_store(&s_air_on, false);
+    s_air_sink = NULL;
+}
+
+bool board_lora_air868_running(void) { return atomic_load(&s_air_on); }
+bool board_lora_air868_listening(void)
+{
+    return atomic_load(&s_air_on) && !atomic_load(&s_lora_reserved) && !(s_sp_on && s_sp_lora);
+}
+uint32_t board_lora_air868_detections(void) { return atomic_load(&s_air_detections); }

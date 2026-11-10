@@ -1,0 +1,16 @@
+{
+  "T_AGO_FMT": "%lu s ago",
+  "T_ALT": "Altitude",
+  "T_FROM_YOU": "From you",
+  "T_GONE": "No longer heard.",
+  "T_LAST": "Last heard",
+  "T_MSGS": "messages",
+  "T_POSITION": "Position",
+  "T_POS_ENC": "Position encrypted",
+  "T_POS_ENC_HINT": "FLARM encrypts where the aircraft is. Its packets say who it is and how strongly it is heard, never where.",
+  "T_SIGNAL": "Signal",
+  "T_SPEED": "Speed",
+  "T_TRACK": "Track",
+  "T_VENDOR": "manufacturer",
+  "T_VIEW_MAP": "View on map"
+}

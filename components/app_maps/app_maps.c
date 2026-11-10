@@ -608,14 +608,14 @@ static void pick_offline_zoom(void)
  * aircraft: the track is up to 128 points that move every second, and a
  * polyline object would have to be rebuilt each time anyway.
  *
- * They are drawn here rather than in a map of app_remoteid's own so that an
+ * They are drawn here rather than in a map of app_traffic's own so that an
  * aircraft inherits the pan, the zoom and the cached tiles that already work.
  */
 
 /* The card the mockup showed and the first build did not: which aircraft the
  * map is following, and how much of a track there is. It is the difference
  * between a red dot and knowing whose red dot it is. */
-/* Hand back to app_remoteid, which lent us the handler. Nothing happens if it
+/* Hand back to app_traffic, which lent us the handler. Nothing happens if it
  * never did — Maps is usable without the Remote ID app being present. */
 static void detail_cb(lv_event_t *e)
 {
@@ -663,7 +663,7 @@ static void adsb_name(const adsb_aircraft_t *a, char *out, size_t cap)
     else snprintf(out, cap, "%06lX", (unsigned long)a->icao);
 }
 
-/* app_meshtastic plugs in here, the same way app_remoteid plugs into the one
+/* app_meshtastic plugs in here, the same way app_traffic plugs into the one
  * above: the map knows where a node is, the app knows everything else about it,
  * and neither has to include the other's screens. */
 void app_maps_set_mesh_handler(void (*fn)(uint32_t num)) { s_mesh_handler = fn; }

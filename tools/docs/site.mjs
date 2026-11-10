@@ -349,7 +349,7 @@ ${footer()}
   <div class="cards">
     ${card("Off-grid messaging", "A Meshtastic client over LoRa: channels, encrypted direct messages, nodes, waypoints and traceroute.", "docs/apps/MESHTASTIC.html")}
     ${card("Offline maps", "Tiles from the microSD with your position, mesh nodes and aircraft drawn on top.", "docs/apps/README.html#maps")}
-    ${card("Airspace", "Remote ID drones on the co-processor and ADS-B aircraft on 1090 MHz with the LR2021.", "docs/apps/REMOTEID.html")}
+    ${card("Airspace", "Remote ID drones on the co-processor; ADS-B on 1090 MHz and FLARM, ADS-L and FANET on 868 MHz with the LR2021.", "docs/apps/TRAFFIC.html")}
     ${card("Flipper-compatible radios", "NFC and Sub-GHz on Flipper Zero's ported stacks, with its file formats.", "docs/apps/NFC.html")}
     ${card("Spectrum", "2.4 GHz and sub-GHz occupancy, with the Wi-Fi networks heard laid over it.", "docs/apps/ESPECTRO.html")}
     ${card("Safe updates", "Both chips update from the microSD card, with automatic rollback.", "docs/apps/UPDATES.html")}

@@ -1,0 +1,16 @@
+{
+  "T_AGO_FMT": "vor %lu s",
+  "T_ALT": "Höhe",
+  "T_FROM_YOU": "Von dir",
+  "T_GONE": "Nicht mehr empfangen.",
+  "T_LAST": "Zuletzt empfangen",
+  "T_MSGS": "Nachrichten",
+  "T_POSITION": "Position",
+  "T_POS_ENC": "Position verschlüsselt",
+  "T_POS_ENC_HINT": "FLARM verschlüsselt, wo das Luftfahrzeug ist. Seine Pakete sagen, wer es ist und wie stark es empfangen wird, nie wo.",
+  "T_SIGNAL": "Signal",
+  "T_SPEED": "Geschwindigkeit",
+  "T_TRACK": "Kurs",
+  "T_VENDOR": "Hersteller",
+  "T_VIEW_MAP": "Auf der Karte zeigen"
+}

@@ -451,7 +451,7 @@ sleep if Meshtastic was off.
 
 Espectro claims the chip it sweeps (`os_chip_claim`), so the status bar shows
 it and a running ADS-B receiver gives the LR2021 back for as long as the band is
-open (ADSB §4).
+open (TRAFFIC §8.4).
 
 The control centre shows Meshtastic's paused state while its radio is lent.
 **Checked on V1**: with

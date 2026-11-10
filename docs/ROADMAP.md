@@ -123,8 +123,8 @@ LILYGO released together for the AIR's LR2021).
 | Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy` |
 | Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
 | Notifications | ✅ | Shade, banners with body, per-app mute, aggregated per-app cards, sound and vibration by ringer mode (four modes) |
-| Control centre | ✅ | Ringer, radio toggles (Meshtastic on / paused / off), ADS-B where an LR2021 is fitted, and brightness; volume slider on V1 (V2/AIR use physical keys and the lateral panel); no activity cards |
-| Chip owners | ✅ | Status bar shows who holds each radio chip (LR2021, CC1101, nRF24, NFC), teal receiving, red transmitting; the app on screen takes the LR2021 before ADS-B, which takes it before Meshtastic, with one pause notification. Simulator-checked; on-device yield timing not measured |
+| Control centre | ✅ | Ringer, radio toggles (Meshtastic on / paused / off), one Traffic tile for Remote ID and the LR2021's air-traffic choice, and brightness; volume slider on V1 (V2/AIR use physical keys and the lateral panel); no activity cards |
+| Chip owners | ✅ | Status bar shows who holds each radio chip (LR2021, CC1101, nRF24, NFC), teal receiving, red transmitting; the app on screen takes the LR2021 before air traffic, which takes it before Meshtastic, with one pause notification. Simulator-checked; on-device yield timing not measured |
 | Lock screen | ✅ | Information screen first; swipe unlocks or opens a separate 6-digit PIN keypad; private notifications; touch/accessory entry; sleep cancels attempts and wake returns to information |
 | Power and screen (`os_power`) | ✅ | Auto-off, wake locks, brightness; battery screen with live draw, voltage, temperature and health; charging vs. plugged-in vs. battery switched off |
 | Input | ✅ | On-screen keyboard with six per-language layouts and accent popovers; field-specific sentence capitalization on touch and accessory keyboards; numeric keypad; multiline; keyboard viewport and covered-view isolation; clipboard; colour emoji OS-wide (three picker pages) |
@@ -204,7 +204,7 @@ decoder).
 
 ## Phase 5 — Co-processor, Remote ID, Wi-Fi and Bluetooth
 
-**State: 🟡** · Detail: [COPROCESSOR](COPROCESSOR.md), [REMOTEID.md](apps/REMOTEID.md), [WIFI.md](WIFI.md), [coproc/README.md](../coproc/README.md)
+**State: 🟡** · Detail: [COPROCESSOR](COPROCESSOR.md), [TRAFFIC.md](apps/TRAFFIC.md), [WIFI.md](WIFI.md), [coproc/README.md](../coproc/README.md)
 
 | Item | State | Notes |
 |---|---|---|
@@ -214,7 +214,7 @@ decoder).
 | Factory C6 detection (V1) | ✅ | A C6 on LILYGO's ESP-AT is recognised by its stage register, alerted at every boot, its apps dimmed and its rail cut ([UPDATES §1.1](apps/UPDATES.md)) |
 | Mode negotiation | ✅ | Radio state set at runtime; no reboot and no strapping pin |
 | Shared 2.4 GHz front end | ✅ | BLE and Wi-Fi capture take turns (6 s / 4 s), only for the ears the P4 wants; 19–20 networks and 43 BLE devices alive with an aircraft tracked |
-| Remote ID (`app_remoteid`, `rid_table`, `odid`) | ✅ | **Verified on V1 against a transmitter cycling BT4, BT5 Long Range, Wi-Fi Beacon and Wi-Fi NAN.** List, live detail, map overlay; one new-aircraft notification per listening session, by serial, with the app closed and the screen off |
+| Remote ID (`app_traffic`, `rid_table`, `odid`) | ✅ | **Verified on V1 against a transmitter cycling BT4, BT5 Long Range, Wi-Fi Beacon and Wi-Fi NAN.** List, live detail, map overlay; one new-aircraft notification per listening session, by serial, with the app closed and the screen off |
 | Bluetooth scanner (`app_ble`) | ✅ | Passive, legacy and Coded PHY; eight per-type detail screens, filters, identity cache, vendor names |
 | Unwanted-tracker watch (`svc_trackers`) | 🟢 | Background alert, notification and *Possible tracker* detail fire on V1 (Apple Find My advertisers followed the board outdoors with a fix). Time and distance count only from a settled fix (3D, HDOP ≤ 2, ≥ 6 satellites, 30 s unbroken; host-tested). **Owed:** those thresholds against the L76K on V1, and a tag separated from its owner |
 | GATT read over the link | ✅ | Device Information walk on explicit request; results streamed. Seven devices walked on V1, also while joined to Wi-Fi |
@@ -455,7 +455,7 @@ volume checks; Type-C OTG needs Aether integration.
 
 **State: 🟡** · The accessory fits V1 and V2; on boards with an LR2021, that chip
 also runs Sub-GHz, Espectro, ADS-B and the Walkie Talkie.
-Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/ESPECTRO.md), [ADSB.md](apps/ADSB.md), [WALKIE.md](apps/WALKIE.md)
+Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/ESPECTRO.md), [TRAFFIC.md](apps/TRAFFIC.md), [WALKIE.md](apps/WALKIE.md)
 
 The AIR uses the same NFC app with its onboard ST25R3916 over I²C and no
 keyboard gate (Phase 8).
@@ -558,6 +558,19 @@ remains as the fallback. **Owed:** ERP and harmonics (no RF instrument),
 DCS (no independent vectors), V2/AIR radio and audio hardware checks
 ([WALKIE.md](apps/WALKIE.md)).
 
+### Air traffic — `app_traffic`, `svc_air`
+
+🟡 **One app for Remote ID, ADS-B, FLARM, ADS-L and FANET** on every board
+([TRAFFIC.md](apps/TRAFFIC.md)). Remote ID keeps its own switch; the LR2021
+receives one of ADS-B, FLARM and ADS-L, or FANET, chosen from the app's sheet,
+Settings › Air traffic or the Traffic tile, for the session. FSK and LoRa
+measured exclusive on V1 (a LoRa beacon at −48 dBm: 11–15 packets per 40 s
+held in LoRa, 0–1 held in FSK). FLARM/ADS-L/FANET decoders host-tested
+against SoftRF and the EASA ADS-L specification; the 868 MHz screens checked
+in the simulator on constructed packets. **Owed:** any FLARM, ADS-L or FANET
+packet received on air (a field test at a gliding or paragliding site); FLARM
+positions are encrypted and not decoded; 868 MHz aircraft on Maps.
+
 ### ADS-B on the LR2021 — `adsb`
 
 🟡 **Running on V1 + LR2021**: the LR2021's OOK engine at 2 Mchip/s with the
@@ -567,7 +580,7 @@ outdoors, the internal antenna hears 1 aircraft at 15 frames/min and an external
 one 12 at 350 frames/min. The aircraft and airline database downloads on the
 board over Wi-Fi (572,397 records, matched against an independent parser) and the
 list shows registrations, types and airlines. Decoder host-tested against pyModeS
-and *The 1090 MHz Riddle* vectors ([ADSB.md](apps/ADSB.md)). The LR2021's own
+and *The 1090 MHz Riddle* vectors ([TRAFFIC.md](apps/TRAFFIC.md) §8). The LR2021's own
 CPU drops the noise detections before the P4 sees them: on V1 the same frames
 as the P4 polling every detection (483 vs 459 in alternating windows), with
 core 1 98 % free instead of 2 %. **Owed:** V2's LR2021; whether the download's

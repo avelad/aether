@@ -42,7 +42,7 @@
 #include "os_setup.h"
 #include "os_time.h"
 #include "os_ui.h"
-#include "svc_adsb.h"
+#include "svc_air.h"
 #include "svc_gnss.h"
 #include "svc_vendor.h"
 #include "svc_net.h"
@@ -2279,8 +2279,19 @@ typedef struct {
 
 static const char *st_onoff(bool on) { return on ? T(T_ON) : T(T_OFF2); }
 static const char *st_bt(void)    { return st_onoff(os_radio_on(OS_RADIO_BT)); }
-static const char *st_rid(void)   { return st_onoff(os_radio_on(OS_RADIO_RID)); }
-static const char *st_adsb(void)  { return st_onoff(svc_adsb_running()); }
+/* What is listening, the way the app's button says it. */
+static const char *st_traffic(void)
+{
+    static char buf[64];
+    const bool rid = os_radio_on(OS_RADIO_RID);
+    const svc_air_lr_t lr = svc_air_lr();
+    const char *lrs = settings_traffic_lr_name(lr);
+    if (rid && lr != SVC_AIR_LR_OFF) snprintf(buf, sizeof buf, "Remote ID + %s", lrs);
+    else if (rid) snprintf(buf, sizeof buf, "Remote ID");
+    else if (lr != SVC_AIR_LR_OFF) snprintf(buf, sizeof buf, "%s", lrs);
+    else return T(T_OFF2);
+    return buf;
+}
 static const char *st_mesh(void)  { return st_onoff(os_radio_on(OS_RADIO_MESH)); }
 static const char *st_gnss(void) { return st_onoff(svc_gnss_enabled()); }
 
@@ -2315,7 +2326,10 @@ static const section_t SECTIONS[] = {
      * row nobody connects to the cause. */
     {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, settings_net_detail, st_net, false},
     {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, settings_bt_detail,      st_bt, false},
-    {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, settings_rid_detail,     st_rid, false},
+    /* ONE ROW FOR AIR TRAFFIC: Remote ID on the co-processor and, where an
+     * LR2021 is fitted, its one choice among ADS-B, FLARM with ADS-L, and
+     * FANET -- the same two controls the app's sheet has. */
+    {T_S_TRAFFIC, AETHER_SYM_ADSB,       0x1a8a7d, settings_traffic_detail, st_traffic, false},
     {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, settings_mesh_detail,    st_mesh, false},
     /* the device */
     {T_DISPLAY,  AETHER_SYM_DISPLAY,     0xe3902b, display_detail, NULL, false},
@@ -2338,11 +2352,8 @@ static const section_t SECTIONS[] = {
      * among the connections (on_create). V1 only. */
     {T_S_ANT,    AETHER_SYM_SUBGHZ,      0x9b7bff, settings_antenna_detail, settings_antenna_status, false},
 #endif
-    /* Shown in Connections on boards with an LR2021. */
-    {T_S_ADSB,   AETHER_SYM_ADSB,        0x1a8a7d, settings_adsb_detail, st_adsb, false},
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
-#define SECTION_ADSB  (SECTION_COUNT - 1)
 
 static void section_cb(lv_event_t *e)
 {
@@ -2359,7 +2370,6 @@ void app_settings_open_section(const char *name)
     for (int i = 0; i < SECTION_COUNT; i++) {
         if (SECTIONS[i].build == NULL) continue;
         if (strcmp(T(SECTIONS[i].title), name) != 0) continue;
-        if (i == SECTION_ADSB && !svc_adsb_available()) return;
         os_view_t v = {.on_create = SECTIONS[i].build, .on_destroy = NULL};
         os_view_push(&v);
         return;
@@ -2500,7 +2510,6 @@ static void on_create(lv_obj_t *root)
 #endif
     connectivity[connections++] = 2;
     connectivity[connections++] = 3;
-    if (svc_adsb_available()) connectivity[connections++] = SECTION_ADSB;
     connectivity[connections++] = 4;
     home_group(root, T_CONNECTIONS, connectivity, connections);
     home_group(root, T_GROUP_APPEARANCE, appearance, 3);

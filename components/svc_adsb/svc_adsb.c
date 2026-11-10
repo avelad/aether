@@ -30,7 +30,7 @@ static uint32_t now_ms(void)
 #endif
 
 /* Where the frame starts in the receiver's packet, measured on V1: 13 chips
- * after the detector fires for nearly every frame (docs/apps/ADSB.md §2).
+ * after the detector fires for nearly every frame (docs/apps/TRAFFIC.md §8.2).
  * Tried first; the rest are tried after it. */
 #define FIRST_OFFSET 13
 
@@ -131,7 +131,7 @@ bool svc_adsb_start(void)
     s_wanted = true;
     /* A background claim: the app on screen takes the radio first, and the
      * status bar shows the receiver waiting meanwhile. */
-    os_chip_claim(OS_CHIP_LORA, "adsb", true);
+    os_chip_claim(OS_CHIP_LORA, "traffic", true);
     const bool ok = board_lora_adsb_start(sink, NULL);
     LOGI("start: %s", ok ? "listening" : "receiver refused");
     return ok;
@@ -142,7 +142,7 @@ void svc_adsb_stop(void)
     if (!s_wanted) return;
     s_wanted = false;
     board_lora_adsb_stop();
-    os_chip_release(OS_CHIP_LORA, "adsb");
+    os_chip_release(OS_CHIP_LORA, "traffic");
     /* Off means off: what was heard is not kept to be shown as current
      * the next time somebody switches it on -- nor its rate, which read
      * "11 a minute" over an empty list after a stop. */

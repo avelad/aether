@@ -133,7 +133,7 @@ void os_app_reload(void);
  *
  * Registered rather than posted from here: os_core has no string table and
  * should not grow one for a single app's event, and the notification has to
- * fire with that app CLOSED — which is the whole point of it. app_remoteid
+ * fire with that app CLOSED — which is the whole point of it. app_traffic
  * installs this when it registers. */
 /* Register periodic work, run once a second in registration order.
  *
@@ -146,7 +146,7 @@ void os_core_set_aircraft_notifier(void (*fn)(const char *key));
 
 /* Called when a findable tag has been in range across a real distance — see
  * svc_trackers.h for why distance and not time. app_ble registers it, for the
- * same reason app_remoteid registers the other: the string is the app's, the
+ * same reason app_traffic registers the other: the string is the app's, the
  * timing is the OS's, and the alert has to fire with the app closed. */
 void os_core_set_tracker_notifier(void (*fn)(const uint8_t addr[6]));
 

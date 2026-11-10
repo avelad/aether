@@ -1,0 +1,16 @@
+{
+  "T_AGO_FMT": "il y a %lu s",
+  "T_ALT": "Altitude",
+  "T_FROM_YOU": "Depuis vous",
+  "T_GONE": "N'est plus reçu.",
+  "T_LAST": "Dernière réception",
+  "T_MSGS": "messages",
+  "T_POSITION": "Position",
+  "T_POS_ENC": "Position chiffrée",
+  "T_POS_ENC_HINT": "FLARM chiffre la position de l'aéronef. Ses paquets disent qui il est et avec quelle force il est reçu, jamais où.",
+  "T_SIGNAL": "Signal",
+  "T_SPEED": "Vitesse",
+  "T_TRACK": "Route",
+  "T_VENDOR": "fabricant",
+  "T_VIEW_MAP": "Voir sur la carte"
+}

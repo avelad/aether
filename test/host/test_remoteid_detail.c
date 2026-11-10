@@ -1,5 +1,5 @@
 #include <assert.h>
-#include "../../components/app_remoteid/app_remoteid.c"
+#include "../../components/app_traffic/traffic_rid.c"
 
 static rid_table_t aircraft;
 static uint32_t test_time;
@@ -136,74 +136,5 @@ int main(void)
         detail_destroy();
         lv_obj_delete(root);
     }
-    for (language = OS_LANG_EN; language < OS_LANG_COUNT; language++) {
-        lv_display_set_resolution(NULL, 540, 1168);
-        memset(&aircraft, 0, sizeof aircraft);
-        aircraft.n = 8;
-        for (size_t i = 0; i < aircraft.n; i++) {
-            rid_aircraft_t *drone = &aircraft.e[i];
-            snprintf(drone->uas_id, sizeof drone->uas_id, "DRONE-%02u", (unsigned)i);
-            drone->has_addr = true;
-            drone->addr[5] = i + 1;
-            drone->odid.LocationValid = i != 2;
-            drone->odid.Location.Status = ODID_STATUS_AIRBORNE;
-            drone->odid.Location.Height = 42.6;
-            drone->odid.Location.SpeedHorizontal = 5.2;
-        }
-        root = lv_obj_create(lv_screen_active());
-        lv_obj_set_size(root, 500, 900);
-        s_root = root;
-        s_was_wide = false;
-        build_face(root);
-        lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
-        lv_obj_update_layout(root);
-        assert(s_row_n == 8);
-        assert(lv_obj_is_hidden(s_rows[2].motion));
-        assert(lv_obj_get_y(s_rows[1].row) > lv_obj_get_y(s_rows[0].row));
-        lv_obj_t *card = s_rows[1].row;
-        for (int i = 0; i < 100; i++) {
-            lv_obj_scroll_to_y(s_list, 200, LV_ANIM_OFF);
-            aircraft.e[1].rssi = -52;
-            refresh();
-            assert(s_rows[1].row == card);
-            assert(lv_obj_get_scroll_y(s_list) == 200);
-        }
-        lv_display_set_resolution(NULL, 1168, 540);
-        lv_obj_set_size(root, 1000, 440);
-        lv_obj_update_layout(root);
-        assert(s_was_wide);
-        assert(s_rows[1].row == card);
-        assert(lv_obj_get_y(s_rows[0].row) == lv_obj_get_y(s_rows[1].row));
-        assert(lv_obj_get_x(s_rows[1].row) > lv_obj_get_x(s_rows[0].row));
-        for (size_t i = 0; i < RID_MAX; i++) {
-            if (!s_rows[i].row) continue;
-            assert(lv_obj_get_x(s_rows[i].row) + lv_obj_get_width(s_rows[i].row)
-                   <= lv_obj_get_content_width(s_list));
-        }
-        /* Remove the first aircraft without moving another slot's callback. */
-        memmove(&aircraft.e[0], &aircraft.e[1], (--aircraft.n) * sizeof aircraft.e[0]);
-        refresh();
-        assert(s_rows[1].row == card);
-        lv_obj_send_event(card, LV_EVENT_CLICKED, NULL);
-        assert(strcmp(s_detail_id, "DRONE-01") == 0);
-        /* Promote MAC identity while preserving the card and its click target. */
-        aircraft.e[0].uas_id[0] = 0;
-        refresh();
-        assert(s_rows[1].row == card);
-        strcpy(aircraft.e[0].uas_id, "PROMOTED-ID");
-        refresh();
-        assert(s_rows[1].row == card);
-        lv_obj_send_event(card, LV_EVENT_CLICKED, NULL);
-        assert(strcmp(s_detail_id, "PROMOTED-ID") == 0);
-        aircraft.n = 0;
-        refresh();
-        assert(s_row_n == 0 && s_empty);
-        aircraft.n = 1;
-        refresh();
-        assert(s_row_n == 1 && !s_empty);
-        lv_obj_delete(root);
-        rows_reset();
-        s_root = s_list = s_count = s_position = s_header = s_bar = NULL;
-    }
-    puts("Remote ID: live values, stable widgets/scroll, identity promotion, section changes, expiry and both layouts/cards in 6 languages OK");
+    puts("Remote ID detail: live values, stable widgets/scroll, identity promotion, section changes, expiry and both layouts in 6 languages OK");
 }

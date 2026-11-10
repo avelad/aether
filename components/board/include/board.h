@@ -1308,7 +1308,7 @@ size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows);
  * chips; the frame starts a few chips in (adsb_from_chips() finds it).
  * Measured on V1 in Madrid: CRC-clean DF17s through the external
  * antenna at -64..-102 dBm, fixed gain G13 well ahead of the AGC
- * (docs/apps/ADSB.md §2).
+ * (docs/apps/TRAFFIC.md §8.2).
  *
  * Meshtastic's radio is LENT for as long as this listens, as for a spectrum
  * sweep, and given back on stop. It borrows as a BACKGROUND job: an app that
@@ -1329,6 +1329,34 @@ bool board_lora_adsb_listening(void);
 /* Detector firings since start, frames or not (counted by the chip's handler
  * when it judges them). */
 uint32_t board_lora_adsb_detections(void);
+
+/* --- FLARM, ADS-L and FANET on the LR2021: 868.2 MHz ----------------------
+ *
+ * One receiver at a time, because the LR2021 has one packet engine and FSK
+ * and LoRa cannot share it (measured, board_lora_air.cpp):
+ *
+ * - BOARD_AIR868_FSK hears FLARM and ADS-L together. Every match of the
+ *   shared pre-sync is BOARD_AIR868_FSK_CHIPS raw chip bytes, Manchester
+ *   still on; air868_decode_fsk() sorts them out.
+ * - BOARD_AIR868_LORA hears FANET. Only packets whose CRC passed arrive, as
+ *   the payload; `snr_x4` is the packet's SNR in quarter-dB.
+ *
+ * Lent from Meshtastic as a BACKGROUND job, exactly as ADS-B is: running()
+ * stays true while an app has the radio, listening() says whether it holds it
+ * now. The sink runs on the receiver's task (core 1) and must not block.
+ * `rssi_x2` is the packet's RSSI in half-dB. */
+#define BOARD_AIR868_FSK_CHIPS 58
+typedef enum { BOARD_AIR868_FSK = 0, BOARD_AIR868_LORA } board_air868_mode_t;
+typedef void (*board_air868_sink)(void *ctx, board_air868_mode_t mode, const uint8_t *buf,
+                                  size_t n, int16_t rssi_x2, int8_t snr_x4);
+bool board_lora_air868_available(void);
+/* True when started in `mode`, or already running in it. */
+bool board_lora_air868_start(board_air868_mode_t mode, board_air868_sink sink, void *ctx);
+void board_lora_air868_stop(void);
+bool board_lora_air868_running(void);
+bool board_lora_air868_listening(void);
+/* FSK sync matches, or LoRa packets good and bad, since start. */
+uint32_t board_lora_air868_detections(void);
 
 /* --- 2.4 GHz scan (nRF24L01+ on the keyboard expansion) ------------------
  *

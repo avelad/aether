@@ -34,8 +34,8 @@
 #include "app_contacts.h"
 #include "app_meshtastic.h"
 #include "app_recorder.h"
-#include "app_remoteid.h"
-#include "app_adsb.h"
+#include "app_traffic.h"
+#include "svc_air.h"
 #include "app_ble.h"
 #include "app_nfc.h"
 #include "app_walkie.h"
@@ -806,8 +806,16 @@ static void start_shell(void)
     app_recorder_register();
     app_files_register();
 
-    app_remoteid_register();
-    app_adsb_register();
+    app_traffic_register();  /* Remote ID, and the LR2021's air traffic where one is fitted */
+    /* AETHER_SIM_AIR_LR=adsb|fsk|fanet: start with that LR2021 choice made, so
+     * --shot can show what it hears (with AETHER_SIM_AIR868=demo) without a
+     * click through the sheet. */
+    {
+        const char *lr = getenv("AETHER_SIM_AIR_LR");
+        if (lr && !strcmp(lr, "adsb")) svc_air_set_lr(SVC_AIR_LR_ADSB);
+        else if (lr && !strcmp(lr, "fsk")) svc_air_set_lr(SVC_AIR_LR_FSK);
+        else if (lr && !strcmp(lr, "fanet")) svc_air_set_lr(SVC_AIR_LR_FANET);
+    }
     app_ble_register();
     app_wifi_register();
     app_net_register();
@@ -1336,9 +1344,9 @@ static int run_remoteid_test(void)
     settle(650);
     for (int wide = 0; wide < 2; wide++) {
         os_ui_set_rotation_mode(wide ? 90 : 0);
-        os_app_open("remoteid");
+        os_app_open("traffic");
         settle(650);
-        step("empty list explains Remote ID reception", says("No signals for now") && says("nearby"));
+        step("empty list explains reception", says("Listening") && says("line of sight"));
         os_app_home();
     }
     /* Use the checked-in, explicitly synthetic corpus. */
@@ -1348,7 +1356,7 @@ static int run_remoteid_test(void)
     settle(1800); /* receiver poll and banner expiry */
     for (int wide = 0; wide < 2; wide++) {
         os_ui_set_rotation_mode(wide ? 90 : 0);
-        os_app_open("remoteid");
+        os_app_open("traffic");
         settle(650);
         step("compact summary has separate aircraft and position counters",
              says("Aircraft") && says("With position") && !says("SOURCE:") && !says("Bridge age:"));
@@ -1362,17 +1370,17 @@ static int run_remoteid_test(void)
         app_maps_focus(40.4172, -3.6928, "SYNTH-BRAVO-0002");
         os_app_open("maps"); settle(650);
         step("map opens full aircraft detail", click_text("View aircraft") &&
-             !strcmp(os_app_current(), "remoteid") && os_view_depth() == 2);
+             !strcmp(os_app_current(), "traffic") && os_view_depth() == 2);
         os_view_pop(); settle(100);
         step("aircraft Back restores map and selection", !strcmp(os_app_current(), "maps") &&
              says("SYNTH-BRAVO-0002") && says("z14"));
         step("aircraft explicit return restores map", click_text("View aircraft") &&
              click_text("Back to map") && !strcmp(os_app_current(), "maps"));
-        os_app_open("remoteid");
+        os_app_open("traffic");
         os_radio_set(OS_RADIO_RID, false);
         settle(650);
-        step("disabling listening respects the shell radio gate",
-             !strcmp(os_app_current(), "launcher"));
+        step("with nothing listening the app stays and says so",
+             !strcmp(os_app_current(), "traffic") && says("Nothing is listening"));
         os_radio_set(OS_RADIO_RID, true);
         os_app_home();
     }
@@ -1473,9 +1481,9 @@ static int run_story(void)
     os_notify_toggle_shade();
     settle(120);
 
-    os_app_open("remoteid");
+    os_app_open("traffic");
     settle(400);
-    step("Remote ID opens", strcmp(os_app_current(), "remoteid") == 0);
+    step("Air traffic opens", strcmp(os_app_current(), "traffic") == 0);
     step("...and lists the first aircraft", says("SYNTH-ALPHA-0001"));
     step("...and the second", says("SYNTH-BRAVO-0002"));
     /* The one that has not said its name. It is still an aircraft, and it is
@@ -1503,7 +1511,7 @@ static int run_story(void)
     /* Now the same journey for the aircraft with no name. The card has to key
      * itself the way the list does — address until there is a UAS ID — and when
      * it did not, an aircraft had a marker on the map and no card beside it. */
-    os_app_open("remoteid");
+    os_app_open("traffic");
     settle(400);
     step("select the nameless aircraft row", click_text("DE:AD:BE:EF:00:99"));
     settle(400);

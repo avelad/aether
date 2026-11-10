@@ -3,7 +3,7 @@
  * Expected values come from outside this code: pyModeS's test suite
  * (junzis/pyModeS, tests/) and "The 1090 MHz Riddle" (Junzi Sun), cited per
  * vector. The chip-level cases use frames and noise the LR2021 actually
- * received in Madrid (docs/apps/ADSB.md §2). */
+ * received in Madrid (docs/apps/TRAFFIC.md §8.2). */
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>

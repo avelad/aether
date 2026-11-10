@@ -1,0 +1,21 @@
+{
+  "T_AGO_FMT": "vor %lu s",
+  "T_AIRLINE": "Fluggesellschaft",
+  "T_ALT": "Höhe",
+  "T_FROM_YOU": "Von dir",
+  "T_GNSS_ALT": "GNSS-Höhe",
+  "T_GONE": "Nicht mehr empfangen.",
+  "T_GROUND": "Am Boden",
+  "T_MSGS": "Nachrichten",
+  "T_NO_CALLSIGN": "kein Rufzeichen",
+  "T_NO_POS": "keine Position",
+  "T_POSITION": "Position",
+  "T_RETURN_MAP": "Zurück zur Karte",
+  "T_SEL_ALT": "Gewählte Höhe",
+  "T_SIGNAL": "Signal",
+  "T_SPEED": "Geschwindigkeit",
+  "T_SQUAWK": "Squawk",
+  "T_TRACK": "Kurs",
+  "T_VIEW_MAP": "Auf der Karte zeigen",
+  "T_VRATE": "Steigrate"
+}

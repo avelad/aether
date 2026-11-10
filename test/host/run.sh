@@ -19,6 +19,10 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/adsb/include \
    -I components/board/pram test/host/test_adsb_chip.c components/adsb/adsb.c -lm \
    -o /tmp/aether_adsb_chip_test
+# FLARM, ADS-L and FANET: SoftRF's tables and the ADS-L spec's own samples.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/air868/include \
+   test/host/test_air868.c components/air868/air868.c -lm -o /tmp/aether_air868_test
+/tmp/aether_air868_test
 /tmp/aether_adsb_chip_test
 python3 test/host/test_coproc_image.py
 python3 test/host/run_board_battery.py

@@ -1,7 +1,7 @@
 /* ADS-B on the LR2021's OOK packet engine: board.h has the contract.
  *
  * The configuration is the one the feasibility probe settled on, on V1 in
- * Madrid (docs/apps/ADSB.md §2):
+ * Madrid (docs/apps/TRAFFIC.md §8.2):
  *
  * - 2,000,000 bit/s with no line coding: one OOK "bit" is one Mode S chip.
  *   The chip's own Manchester decoder at 1 Mbit/s heard one frame in 45 s

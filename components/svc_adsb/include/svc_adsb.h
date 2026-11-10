@@ -1,8 +1,8 @@
 /*
  * svc_adsb — the 1090 MHz receiver and the aircraft it has heard.
  *
- * A SERVICE, NOT PART OF THE APP, for the reason svc_scan is one: the ADS-B
- * app hands an aircraft to Maps, and opening Maps closes the app. A receiver
+ * A SERVICE, NOT PART OF THE APP, for the reason svc_scan is one: the Air
+ * traffic app hands an aircraft to Maps, and opening Maps closes the app. A receiver
  * owned by the app would stop the moment you asked to see an aircraft on the
  * map. So the receiver runs here until it is switched off, and the app and
  * Maps both read the one table.
@@ -10,8 +10,9 @@
  * SWITCHED ON FOR THIS SESSION ONLY. The receiver borrows the LR2021 from
  * Meshtastic (board.h, "ADS-B on the LR2021"), so while it runs the mesh is
  * deaf and silent. A setting that survived a reboot would silence Meshtastic
- * on a device whose owner had long forgotten why. Off at every boot; on from
- * the app's button, the control-centre tile or Settings.
+ * on a device whose owner had long forgotten why. Off at every boot; started
+ * and stopped by svc_air when the LR2021's air-traffic choice is ADS-B (the
+ * app's sheet, the control-centre tile or Settings).
  *
  * IT GIVES WAY TO THE APP ON SCREEN. It claims the LR2021 in the background
  * (os_svc.h, "who has which chip"): an app that takes the radio sends it

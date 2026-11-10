@@ -48,8 +48,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [Gallery](apps/GALLERY.md) — virtualized thumbnails, swipe viewer, QR visibility and P4 measurements.
 - [Music](apps/MUSIC.md) — the player, the catalog, artwork and their limits.
 - [Files](apps/FILES.md) — the card browser and its background operations.
-- [Remote ID](apps/REMOTEID.md) — decoding, the aircraft table, and aircraft on the map.
-- [ADS-B](apps/ADSB.md) — 1090 MHz on the LR2021's OOK modem, the decoder, and the aircraft database.
+- [Air traffic](apps/TRAFFIC.md) — one app for Remote ID, ADS-B, FLARM, ADS-L and FANET; what the LR2021 can hear at once, the 868 MHz receiver; Remote ID decoding and its map; ADS-B on the LR2021's OOK modem and the aircraft database.
 - [Meshtastic](apps/MESHTASTIC.md) — the LoRa client: radio, presets, crypto, privacy, storage.
 - [NFC](apps/NFC.md) — the ST25R3916 on Flipper Zero's ported stack.
 - [Sub-GHz](apps/SUBGHZ.md) — the CC1101 on Flipper Zero's ported stack, over RMT.

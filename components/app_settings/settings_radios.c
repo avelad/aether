@@ -29,7 +29,7 @@
 #include <time.h>
 
 #include "net_creds.h"
-#include "svc_adsb.h"
+#include "svc_air.h"
 #include "svc_net.h"
 #include "svc_scan.h"
 #include "board.h"
@@ -1777,30 +1777,55 @@ void settings_bt_detail(lv_obj_t *root)
     settings_mirror_start(c);
 }
 
-void settings_rid_detail(lv_obj_t *root)
+/* --- Air traffic --------------------------------------------------------
+ *
+ * The same two controls as the app's «What to listen to» sheet: Remote ID,
+ * which the co-processor runs beside anything else and which is remembered,
+ * and -- only where an LR2021 is fitted -- its one choice, which is not. */
+const char *settings_traffic_lr_name(int lr)
+{
+    switch (lr) {
+    case SVC_AIR_LR_ADSB: return "ADS-B";
+    case SVC_AIR_LR_FSK: return settings_d(D_TRAFFIC_FSK);
+    case SVC_AIR_LR_FANET: return "FANET";
+    default: return settings_d(D_TRAFFIC_NONE);
+    }
+}
+
+static const char *lr_check(svc_air_lr_t lr) { return svc_air_lr() == lr ? LV_SYMBOL_OK : ""; }
+static const char *lr_check_off(void) { return lr_check(SVC_AIR_LR_OFF); }
+static const char *lr_check_adsb(void) { return lr_check(SVC_AIR_LR_ADSB); }
+static const char *lr_check_fsk(void) { return lr_check(SVC_AIR_LR_FSK); }
+static const char *lr_check_fanet(void) { return lr_check(SVC_AIR_LR_FANET); }
+
+static void traffic_lr_cb(lv_event_t *e)
+{
+    svc_air_set_lr((svc_air_lr_t)(intptr_t)lv_event_get_user_data(e));
+}
+
+void settings_traffic_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
     radio_switch(c, D_RID_BG, OS_RADIO_RID, settings_rd_rid);
     radio_note(c, settings_d(D_RID_NOTE));
-    settings_mirror_start(c);
-}
-
-static int adsb_enabled(void) { return svc_adsb_running(); }
-
-static void adsb_toggle_cb(lv_event_t *e)
-{
-    if (lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)) svc_adsb_start();
-    else svc_adsb_stop();
-}
-
-void settings_adsb_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = settings_detail_root(root);
-    lv_obj_t *row = settings_row(c, settings_d(D_ADSB_BG));
-    lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_add_event_cb(sw, adsb_toggle_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    settings_mirror_add(sw, MIRROR_SWITCH, adsb_enabled);
-    radio_note(c, settings_d(D_ADSB_NOTE));
+    if (svc_air_lr_available()) {
+        settings_group_head(root, settings_d(D_TRAFFIC_LR));
+        lv_obj_t *lc = settings_card(root);
+        static const svc_air_lr_t ORDER[] = {SVC_AIR_LR_OFF, SVC_AIR_LR_ADSB, SVC_AIR_LR_FSK,
+                                             SVC_AIR_LR_FANET};
+        static const char *(*const CHECK[])(void) = {lr_check_off, lr_check_adsb, lr_check_fsk,
+                                                    lr_check_fanet};
+        for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
+            lv_obj_t *row = settings_row(lc, settings_traffic_lr_name(ORDER[i]));
+            lv_obj_set_clickable(row, true);
+            lv_obj_add_event_cb(row, traffic_lr_cb, LV_EVENT_CLICKED, (void *)(intptr_t)ORDER[i]);
+            lv_obj_t *check = lv_label_create(row);
+            lv_obj_set_style_text_color(check, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+            lv_label_set_text(check, CHECK[i]());
+            settings_mirror_add_text(check, CHECK[i]);
+        }
+        radio_note(root, settings_d(D_TRAFFIC_LR_NOTE));
+    }
     settings_mirror_start(c);
 }
 

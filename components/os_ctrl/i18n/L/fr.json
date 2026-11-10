@@ -1,19 +1,18 @@
 {
-  "L_ADSB": "ADS-B",
   "L_AIRPLANE": "Mode avion",
   "L_BT": "Bluetooth",
   "L_GPS": "GPS",
   "L_MESH": "Meshtastic",
   "L_PAUSED": "En pause",
-  "L_PAUSED_ADSB": "ADS-B en pause",
-  "L_PAUSED_BOTH": "Meshtastic et ADS-B en pause",
+  "L_PAUSED_AIR": "Trafic aérien en pause",
+  "L_PAUSED_BOTH": "Meshtastic et trafic aérien en pause",
   "L_PAUSED_MESH": "Meshtastic en pause",
   "L_PAUSE_BODY": "%s utilise le LR2021. Reprise à la fin.",
-  "L_RID": "Remote ID",
   "L_SHOT": "Capture",
   "L_SILENT": "Silencieux",
   "L_SOUND": "Son",
   "L_SOUND_ONLY": "Son seul",
+  "L_TRAFFIC": "Trafic",
   "L_VIBRATE": "Vibreur",
   "L_WIFI": "Wi-Fi"
 }

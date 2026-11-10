@@ -7,7 +7,7 @@ endif()
 idf_component_register(
     SRCS ${CTRL_SOURCE}
     INCLUDE_DIRS "include"
-    REQUIRES ${CTRL_VOLUME_REQUIRES} assets os_notify os_screenshot lvgl__lvgl os_power os_ui os_audio os_i18n os_nowplaying os_svc svc_gnss svc_adsb board nvs_flash
+    REQUIRES ${CTRL_VOLUME_REQUIRES} assets os_notify os_screenshot lvgl__lvgl os_power os_ui os_audio os_i18n os_nowplaying os_svc svc_gnss svc_air board nvs_flash
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.
