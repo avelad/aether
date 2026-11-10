@@ -1649,12 +1649,11 @@ static bool radio_up(void)
     default:                s_radio_name = "SX1262"; break;
     }
 
-    /* INTERNAL EVERY TIME THE RADIO COMES UP, and that is the safety rule, not
-     * a default anybody may override in NVS. Transmitting into an empty MMCX
-     * socket is what damages a PA, so a device that remembered "external" would
-     * do exactly that the first time somebody unscrewed the antenna. Choosing
-     * external is a session decision and it dies with the session. */
-    board_lora_set_antenna(BOARD_ANT_INTERNAL);
+    /* THE ANTENNA IS LEFT AS IT IS. Which one the radio uses is a session
+     * choice made in Settings › Antennas and shared with every app on this
+     * radio, so switching Meshtastic off and on keeps it. The safety rule --
+     * every boot lands on the internal antenna, never on a remembered external
+     * one -- belongs to the board (board.h, THE SKY13453 SELECTS AN ANTENNA). */
 
     /* ANNOUNCE WHEN LISTENING STARTS.
      *

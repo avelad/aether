@@ -390,12 +390,20 @@ static void mesh_test_traceroute(void)
     step("named node does not request omitted default role",
          !svc_mesh_request_recent_nodeinfo(named_without_role));
 
+    /* The antenna choice belongs to the session, not to the radio: switching
+     * Meshtastic off and on keeps it (V1 only; other boards have no selector). */
+    const bool ant_selector = board_lora_set_antenna(BOARD_ANT_EXTERNAL);
     os_radio_set(OS_RADIO_MESH, false);
     for (int i = 0; i < 400 && svc_mesh_running(); i++) settle(5);
     step("mesh service stops on toggle", !svc_mesh_running());
     os_radio_set(OS_RADIO_MESH, true);
     for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
     step("mesh service restarts receiver", svc_mesh_running());
+    if (ant_selector) {
+        step("external antenna survives a Meshtastic toggle",
+             board_lora_antenna() == BOARD_ANT_EXTERNAL);
+        board_lora_set_antenna(BOARD_ANT_INTERNAL);
+    }
 
     const int rename_before = mesh_phy_fake_sent_count();
     snprintf(cfg.short_name, sizeof cfg.short_name, "%s", "aep4");

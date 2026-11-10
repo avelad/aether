@@ -132,6 +132,9 @@ and on the one node heard by both with a usable sample the external antenna is
 socket damages a PA, and a device that remembered "external" would do that the
 first time somebody unscrewed the antenna. External is a session choice in
 Settings › Antennas (V1), and whichever is chosen serves both directions.
+Only that control moves the switch: Meshtastic, Air traffic, Espectro,
+Sub-GHz and the Walkie share the choice, and switching any of them off and
+on keeps it until the next boot.
 
 ### Two pin names that differ between sources
 
