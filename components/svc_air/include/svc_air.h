@@ -80,6 +80,7 @@ typedef struct {
     uint32_t addr;           /* 24 bits; FANET: vendor << 16 | address */
     uint8_t  addr_type;      /* FLARM: address type; ADS-L: table; FANET: vendor */
     uint8_t  msg_type;
+    uint8_t  aircraft_category; /* ADS-L category or FANET airborne type; 0 when unknown */
     bool     has_pos;
     double   lat, lon;
     bool     has_alt;

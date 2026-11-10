@@ -215,6 +215,7 @@ static void ingest(const ring_entry_t *e)
     svc_air_aircraft_t *a = slot_for(proto, p->addr, e->t_ms);
     a->addr_type = p->addr_type;
     a->msg_type = p->msg_type;
+    if (p->aircraft_category) a->aircraft_category = p->aircraft_category;
     a->rssi_x2 = e->rssi_x2;
     a->snr_x4 = e->snr_x4;
     a->frames++;

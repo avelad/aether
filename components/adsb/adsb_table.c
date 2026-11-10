@@ -124,10 +124,8 @@ adsb_aircraft_t *adsb_table_ingest(adsb_table_t *t, const adsb_msg_t *m, int16_t
         m->df == 0 || m->df == 16)
         a->on_ground = m->on_ground;
 
-    if (m->has_callsign) {
-        memcpy(a->callsign, m->callsign, sizeof a->callsign);
-        if (m->category) a->category = m->category;
-    }
+    if (m->has_callsign) memcpy(a->callsign, m->callsign, sizeof a->callsign);
+    if (m->category) a->category = m->category;
     if (m->has_alt) { a->has_alt = true; a->alt_ft = m->alt_ft; }
     if (m->has_gnss_alt) { a->has_gnss_alt = true; a->gnss_alt_ft = m->gnss_alt_ft; }
     if (m->has_velocity) {

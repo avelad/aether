@@ -174,6 +174,7 @@ int main(void)
         d[0] = 0x02;
         const uint32_t addrw = (0x3D5A1Cu << 6) | 6u;
         d[1] = (uint8_t)addrw; d[2] = (uint8_t)(addrw >> 8); d[3] = (uint8_t)(addrw >> 16); d[4] = (uint8_t)(addrw >> 24);
+        d[6] = 0x30;  /* G.1/G.1.3: hang glider (16) and emergency status (1). */
         const double lat = 40.39, lon = -3.66, conv = 90.0007295677 / 1073741824.0;
         const int32_t la = (int32_t)lrint(lat / conv), lo = (int32_t)lrint(lon / conv);
         const int32_t la3 = (la + 0x40) >> 7, lo3 = (lo + 0x80) >> 8;       /* ads-l.h setLat/setLon */
@@ -185,7 +186,7 @@ int main(void)
         memcpy(w, d, 20);                                                  /* little-endian host */
         const uint32_t key0[4] = {0, 0, 0, 0};
         btea(w, 5, key0);                                                  /* SoftRF scrambles */
-        uint8_t pkt[27] = {0x72, 0x4B, 0x18, 0x00};
+        uint8_t pkt[27] = {0x72, 0x4B, 0x18, 0x01};  /* E.1.1: Issue 2 uses version 1. */
         memcpy(pkt + 4, w, 20);
         const uint32_t c = crc24(pkt + 3, 21);
         pkt[24] = (uint8_t)(c >> 16); pkt[25] = (uint8_t)(c >> 8); pkt[26] = (uint8_t)c;
@@ -198,9 +199,21 @@ int main(void)
         CHECK(o.addr == 0x3D5A1C && o.addr_type == 6 && o.msg_type == 0x02, "ADS-L address %06X/%u", (unsigned)o.addr, o.addr_type);
         CHECK(o.has_pos && fabs(o.lat - lat) < 1e-4 && fabs(o.lon - lon) < 1e-4, "ADS-L position %f %f", o.lat, o.lon);
         CHECK(o.alt_m == 650, "ADS-L altitude %d", o.alt_m);
+        CHECK(o.aircraft_category == 16, "ADS-L category excludes the emergency bits");
         chips[30] ^= 0x03;                                                 /* one chip pair: 01 <-> 10 flips a bit */
         air_decode_fsk(chips, &o);
         CHECK(o.kind == AIR_ADSL && !o.crc_ok, "ADS-L bit error caught");
+
+        d[6] = 7;
+        memcpy(w, d, 20);
+        btea(w, 5, key0);
+        pkt[3] = 0;  /* Issue 1, combined hang glider and paraglider category. */
+        memcpy(pkt + 4, w, 20);
+        const uint32_t v1_crc = crc24(pkt + 3, 21);
+        pkt[24] = (uint8_t)(v1_crc >> 16); pkt[25] = (uint8_t)(v1_crc >> 8); pkt[26] = (uint8_t)v1_crc;
+        man_encode(pkt, 27, chips);
+        air_decode_fsk(chips, &o);
+        CHECK(o.crc_ok && o.has_pos && !o.aircraft_category, "ADS-L Issue 1 free flight is ambiguous");
     }
     /* A FLARM frame: CRC from the catalogue algorithm over 31 FA B6 + payload. */
     {
@@ -224,11 +237,15 @@ int main(void)
         const int32_t la = (int32_t)lrint(40.39 * 93206.0), lo = (int32_t)lrint(-3.66 * 46603.0);
         p[4] = (uint8_t)la; p[5] = (uint8_t)(la >> 8); p[6] = (uint8_t)(la >> 16);
         p[7] = (uint8_t)lo; p[8] = (uint8_t)(lo >> 8); p[9] = (uint8_t)(lo >> 16);
-        p[10] = 0xF4; p[11] = 0x08 | 0x01;            /* 0x1F4 = 500, x4 = 2000 m */
+        p[10] = 0xF4; p[11] = 0x80 | 0x20 | 0x08 | 0x01;  /* Online, hang glider, 500 x4 m. */
         air_pkt_t o;
         air_decode_fanet(p, 12, &o);
         CHECK(o.msg_type == 1 && o.addr == 0x081234 && o.has_pos && fabs(o.lat - 40.39) < 2e-5 &&
               fabs(o.lon + 3.66) < 3e-5 && o.alt_m == 2000, "FANET %06X %f %f %d", (unsigned)o.addr, o.lat, o.lon, o.alt_m);
+        CHECK(o.aircraft_category == 2, "FANET type excludes altitude and the online bit");
+        p[0] = 7;
+        air_decode_fanet(p, 12, &o);
+        CHECK(o.has_pos && !o.aircraft_category, "FANET ground tracking carries no aircraft type");
     }
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;

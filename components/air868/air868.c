@@ -122,7 +122,13 @@ static void decode_adsl(const uint8_t *b, air_pkt_t *o)
     const uint32_t a = (uint32_t)d[1] | (uint32_t)d[2] << 8 | (uint32_t)d[3] << 16 | (uint32_t)d[4] << 24;
     o->addr = (a >> 6) & 0xFFFFFF;
     o->addr_type = d[1] & 0x3F;
-    if ((d[0] & 0x7F) == 0x02) {       /* iConspicuity: Position[11] at offset 7 */
+    if ((d[0] & 0x7F) == 0x02) {       /* Traffic payload, after the five-byte header */
+        const uint8_t version = p[0] & 0x0F;
+        const uint8_t category = d[6] & 0x1F;  /* ADS-L 4 SRD860 G.1, bits 8–12 */
+        /* Issue 1 uses 7 for both hang gliders and paragliders. Issue 2
+         * distinguishes them and adds categories 14–17 (E.1.1 and G.1.3). */
+        if ((version == 0 && category <= 13 && category != 7) ||
+            (version == 1 && category <= 17)) o->aircraft_category = category;
         const uint8_t *pos = d + 7;
         int32_t lat = (int32_t)(le24(pos) << 8) >> 1;   /* FANET cordic */
         int32_t lon = (int32_t)(le24(pos + 3) << 8);
@@ -175,6 +181,7 @@ void air_decode_fanet(const uint8_t *p, int n, air_pkt_t *o)
         o->lon = sle24(p + 7) / 46603.0;
         o->has_pos = 1;
         if (o->msg_type == 1 && n >= 12) {
+            o->aircraft_category = (p[11] >> 4) & 7;  /* FANET Tracking, bits 12–14 */
             const int a = (p[11] & 0x07) << 8 | p[10];
             o->alt_m = (p[11] & 0x08) ? a * 4 : a;
         }

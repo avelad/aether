@@ -102,6 +102,9 @@ static void test_messages(void)
     /* pyModeS test_bds08: category 0 is no information. */
     CHECK(decode_hex("8D406B902015A678D4D220AA4BDA", &m), "EZY decodes");
     CHECK(!strcmp(m.callsign, "EZY85MH") && m.category == 0, "EZY85MH, no category");
+    /* TC4, A7 (rotorcraft), eight blank characters, Mode S CRC-24. */
+    CHECK(decode_hex("8D4840D627000000000000C8711F", &m), "category-only frame decodes");
+    CHECK(!m.has_callsign && m.category == 0xA7, "category does not require a callsign");
 
     /* pyModeS test_bds05: airborne position, 39000 ft, even. */
     CHECK(decode_hex("8D40058B58C901375147EFD09357", &m), "position decodes");
@@ -311,6 +314,10 @@ static void test_table(void)
     CHECK(a && a->alt_ft == 36000 && a->msgs == 4, "known address takes a DF4");
 
     CHECK(adsb_table_expire(&t, 4000 + 60001, 60000) == 1 && t.n == 0, "expiry");
+
+    decode_hex("8D4840D627000000000000C8711F", &m);
+    a = adsb_table_ingest(&t, &m, 0, 1000, false, 0, 0);
+    CHECK(a && a->category == 0xA7 && !a->callsign[0], "table retains category without a callsign");
 }
 
 static void test_country(void)

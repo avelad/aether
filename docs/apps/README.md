@@ -92,6 +92,8 @@ drawn on top of it.
 - Layers, each switchable: **air traffic** (Remote ID with track, operator and
   take-off point; ADS-B with its trail; ADS-L and FANET from the LR2021),
   **Meshtastic nodes** (up to 2,048) and **waypoints**.
+- Aircraft silhouettes show the reported type. Colour shows the traffic source
+  or, for ADS-B, the altitude band. A generic ring marks an unclassified target.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,
   which offers a way back to the same map view. Overlapping entities offer a
   picker.

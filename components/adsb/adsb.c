@@ -253,6 +253,9 @@ static const char CALLSIGN_CHARS[] =
 
 static void decode_ident(const uint8_t *m, uint8_t tc, adsb_msg_t *o)
 {
+    /* TC 4 is set A, down to TC 1 for set D; category 0 is "no information". */
+    const uint8_t ca = (uint8_t)me(m, 6, 3);
+    if (ca) o->category = (uint8_t)(((0xA + (4 - tc)) << 4) | ca);
     char cs[9];
     int n = 0;
     for (int i = 0; i < 8; i++) {
@@ -264,9 +267,6 @@ static void decode_ident(const uint8_t *m, uint8_t tc, adsb_msg_t *o)
     if (n == 0) return;
     memcpy(o->callsign, cs, sizeof cs);
     o->has_callsign = true;
-    /* TC 4 is set A, down to TC 1 for set D; category 0 is "no information". */
-    const uint8_t ca = (uint8_t)me(m, 6, 3);
-    if (ca) o->category = (uint8_t)(((0xA + (4 - tc)) << 4) | ca);
 }
 
 static void decode_airborne_pos(const uint8_t *m, uint8_t tc, adsb_msg_t *o)

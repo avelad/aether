@@ -2463,8 +2463,8 @@ uint32_t board_lora_adsb_detections(void) { return atomic_load(&s_adsb_detection
  * Nothing heard on air has been recorded yet, so by default this receiver
  * hears nothing, which is the truth. AETHER_SIM_AIR868=demo makes it send
  * packets CONSTRUCTED the way test/host/test_air868.c builds its vectors --
- * an ADS-L glider circling, a FLARM with its position encrypted, a FANET
- * paraglider -- so the screens can be looked at. They are not recordings. */
+ * an ADS-L glider circling, a FLARM with its position encrypted, and two
+ * FANET targets (paraglider and hang glider). */
 #include "air868.h"
 
 static pthread_t s_air_thread;
@@ -2495,6 +2495,7 @@ static void air_send_adsl(double lat, double lon, int alt_m)
     d[0] = 0x02;
     const uint32_t addrw = (0x3D5A1Cu << 6) | 6u;
     for (int i = 0; i < 4; i++) d[1 + i] = (uint8_t)(addrw >> (8 * i));
+    d[6] = 4;                         /* ADS-L glider, G.1.3 */
     const double conv = 90.0007295677 / 1073741824.0;
     air_le24(d + 7, (int32_t)((lrint(lat / conv) + 0x40) >> 7));
     air_le24(d + 10, (int32_t)((lrint(lon / conv) + 0x80) >> 8));
@@ -2529,12 +2530,12 @@ static void air_send_flarm(void)
     if (s_air_sink) s_air_sink(s_air_ctx, BOARD_AIR868_FSK, chips, sizeof chips, -2 * 97, 0);
 }
 
-static void air_send_fanet(double lat, double lon, int alt_m)
+static void air_send_fanet(uint16_t addr, uint8_t type, double lat, double lon, int alt_m)
 {
-    uint8_t p[12] = {0x01, 0x08, 0x34, 0x12};
+    uint8_t p[12] = {0x01, 0x08, (uint8_t)addr, (uint8_t)(addr >> 8)};
     air_le24(p + 4, (int32_t)lrint(lat * 93206.0));
     air_le24(p + 7, (int32_t)lrint(lon * 46603.0));
-    p[10] = (uint8_t)alt_m; p[11] = (uint8_t)((alt_m >> 8) & 7);
+    p[10] = (uint8_t)alt_m; p[11] = (uint8_t)((type << 4) | ((alt_m >> 8) & 7));
     atomic_fetch_add(&s_air_detections, 1);
     if (s_air_sink) s_air_sink(s_air_ctx, BOARD_AIR868_LORA, p, sizeof p, -2 * 91, 26);
 }
@@ -2552,7 +2553,8 @@ static void *air_demo_thread(void *arg)
             if (t % 2 == 0) air_send_adsl(40.4187 + 0.03 * cos(a), -3.6928 + 0.04 * sin(a), 1150);
             if (t % 3 == 0) air_send_flarm();
         } else if (t % 4 == 0) {
-            air_send_fanet(40.3912 + 0.002 * sin(a), -3.7351 + 0.002 * cos(a), 980);
+            air_send_fanet(0x1234, 1, 40.4085 + 0.002 * sin(a), -3.7115 + 0.002 * cos(a), 980);
+            air_send_fanet(0x1235, 2, 40.4120 + 0.003 * sin(a), -3.6860 + 0.003 * cos(a), 1060);
         }
     }
     return NULL;

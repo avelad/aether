@@ -1054,7 +1054,7 @@ static void draw_mesh(lv_event_t *ev)
 
         lv_draw_rect_dsc_t d;
         lv_draw_rect_dsc_init(&d);
-        /* Green circles, against the aircraft's red triangles: different shape
+        /* Green circles, against the aircraft silhouettes: different shape
          * as well as different colour, so the two layers stay apart for anybody
          * who cannot rely on the colour. A favourite gets the amber it has in
          * the node list. */
@@ -1273,43 +1273,125 @@ static void draw_wp(lv_event_t *ev)
     }
 }
 
-/* ADS-B aircraft: a dart pointing along the track, coloured by altitude
- * band -- the same three bands as the Air traffic app -- with its trail. Triangles
- * like Remote ID's, but never red: red is Remote ID's colour on this map. */
+/* ADS-B shares the Air traffic app's three altitude bands. */
 static uint32_t adsb_colour(const adsb_aircraft_t *ac)
 {
     if (!ac->has_alt) return 0x98a5b4;
     return ac->alt_ft < 10000 ? 0xf0a030 : ac->alt_ft <= 30000 ? 0x3fc1b0 : 0x8f8cff;
 }
 
-/* An arrowhead with a notched tail, as on the Air traffic radar: a plain
- * triangle this small reads the same three ways round. A white rim one size
- * up, so the marker reads on any tile; the name on a plate beside it when
- * selected or zoomed in. */
-static void draw_dart(lv_layer_t *layer, const lv_area_t *a, int32_t px, int32_t py,
-                      double track_deg, uint32_t col, bool selected, const char *name)
+typedef enum {
+    AIR_MARK_UNKNOWN, AIR_MARK_PLANE, AIR_MARK_HELI, AIR_MARK_DRONE, AIR_MARK_GLIDER,
+    AIR_MARK_PARAGLIDER, AIR_MARK_HANG_GLIDER, AIR_MARK_BALLOON, AIR_MARK_PARACHUTE,
+} air_mark_t;
+
+#include "aircraft_markers.inc"
+
+/* CS-ACNS Issue 4, Appendix H: aircraft emitter categories (sets A and B).
+ * B4 covers ultralights, hang gliders and paragliders, so it stays generic. */
+static air_mark_t adsb_mark(uint8_t category)
 {
-    const int32_t vw = lv_area_get_width(a);
-    const double sz = s_zoom <= 5 ? 9 : s_zoom <= 9 ? 13 : 17;
-    const double hdg = track_deg * M_PI / 180.0;
-    const double dart[2][3][2] = {{{0, -sz}, {sz * 0.6, sz * 0.7}, {0, sz * 0.3}},
-                                  {{0, -sz}, {-sz * 0.6, sz * 0.7}, {0, sz * 0.3}}};
-    lv_draw_triangle_dsc_t tri;
-    lv_draw_triangle_dsc_init(&tri);
-    tri.opa = LV_OPA_COVER;
-    for (int pass = 0; pass < 2; pass++) {
-        const double g = pass ? 1.0 : 1.35;
-        tri.color = pass ? lv_color_hex(col) : lv_color_white();
-        for (int half = 0; half < 2; half++) {
-            for (int k = 0; k < 3; k++) {
-                const double x = dart[half][k][0] * g, y = dart[half][k][1] * g;
-                tri.p[k].x = (int32_t)lround(px + x * cos(hdg) - y * sin(hdg));
-                tri.p[k].y = (int32_t)lround(py + x * sin(hdg) + y * cos(hdg));
-            }
-            lv_draw_triangle(layer, &tri);
+    if (category >= 0xA1 && category <= 0xA6) return AIR_MARK_PLANE;
+    switch (category) {
+    case 0xA7: return AIR_MARK_HELI;
+    case 0xB1: return AIR_MARK_GLIDER;
+    case 0xB2: return AIR_MARK_BALLOON;
+    case 0xB3: return AIR_MARK_PARACHUTE;
+    case 0xB6: return AIR_MARK_DRONE;
+    default:   return AIR_MARK_UNKNOWN;
+    }
+}
+
+static air_mark_t air868_mark(const svc_air_aircraft_t *ac)
+{
+    /* FANET Tracking Type 1 and ADS-L 4 SRD860 Issue 2 G.1.3. */
+    static const air_mark_t fanet[] = {
+        AIR_MARK_UNKNOWN, AIR_MARK_PARAGLIDER, AIR_MARK_HANG_GLIDER, AIR_MARK_BALLOON,
+        AIR_MARK_GLIDER, AIR_MARK_PLANE, AIR_MARK_HELI, AIR_MARK_DRONE,
+    };
+    static const air_mark_t adsl[] = {
+        [1] = AIR_MARK_PLANE, [2] = AIR_MARK_PLANE, [3] = AIR_MARK_HELI,
+        [4] = AIR_MARK_GLIDER, [5] = AIR_MARK_BALLOON, [7] = AIR_MARK_PARAGLIDER,
+        [8] = AIR_MARK_PARACHUTE, [10] = AIR_MARK_HELI, [11] = AIR_MARK_DRONE,
+        [12] = AIR_MARK_DRONE, [13] = AIR_MARK_DRONE, [14] = AIR_MARK_PLANE,
+        [15] = AIR_MARK_HELI, [16] = AIR_MARK_HANG_GLIDER, [17] = AIR_MARK_PARAGLIDER,
+    };
+    const uint8_t category = ac->aircraft_category;
+    if (ac->proto == SVC_AIR_FANET && category < sizeof fanet / sizeof *fanet) return fanet[category];
+    if (ac->proto == SVC_AIR_ADSL && category < sizeof adsl / sizeof *adsl) return adsl[category];
+    return AIR_MARK_UNKNOWN;
+}
+
+static air_mark_t rid_mark(const rid_aircraft_t *ac)
+{
+    if (!ac->odid.BasicIDValid[0]) return AIR_MARK_UNKNOWN;
+    switch (ac->odid.BasicID[0].UAType) {
+    case ODID_UATYPE_AEROPLANE: return AIR_MARK_PLANE;
+    /* The shared Remote ID category describes an unmanned rotorcraft. */
+    case ODID_UATYPE_HELICOPTER_OR_MULTIROTOR: return AIR_MARK_DRONE;
+    case ODID_UATYPE_GYROPLANE: return AIR_MARK_HELI;
+    case ODID_UATYPE_GLIDER: return AIR_MARK_GLIDER;
+    case ODID_UATYPE_FREE_BALLOON:
+    case ODID_UATYPE_CAPTIVE_BALLOON:
+    case ODID_UATYPE_AIRSHIP: return AIR_MARK_BALLOON;
+    case ODID_UATYPE_FREE_FALL_PARACHUTE: return AIR_MARK_PARACHUTE;
+    default: return AIR_MARK_UNKNOWN;
+    }
+}
+
+/* Keep the silhouette upright and put direction outside it. A symmetric
+ * drone or balloon remains readable, and an unknown track has no pointer. */
+static void draw_air_marker(lv_layer_t *layer, int32_t px, int32_t py, air_mark_t mark,
+                            double track_deg, uint32_t colour, bool selected)
+{
+    const int32_t half = AIR_MARK_SIZE / 2;
+    const int32_t radius = s_zoom <= 5 ? 8 : half;
+    if (selected) {
+        lv_draw_rect_dsc_t ring;
+        lv_draw_rect_dsc_init(&ring);
+        ring.bg_opa = LV_OPA_TRANSP;
+        ring.radius = LV_RADIUS_CIRCLE;
+        ring.border_color = lv_color_white();
+        ring.border_width = 2;
+        ring.border_opa = LV_OPA_70;
+        const int32_t r = radius + 4;
+        const lv_area_t bounds = {px - r, py - r, px + r, py + r};
+        lv_draw_rect(layer, &ring, &bounds);
+    }
+    if (track_deg >= MIN_DIR && track_deg <= MAX_DIR) {
+        const double angle = track_deg * M_PI / 180.0;
+        const double x = sin(angle), y = -cos(angle);
+        const int32_t base = radius + (selected ? 5 : 1);
+        lv_draw_triangle_dsc_t arrow;
+        lv_draw_triangle_dsc_init(&arrow);
+        for (int inset = 0; inset < 2; inset++) {
+            const int32_t tip = base + 7 - inset;
+            const int32_t tail = base + 2 * inset;
+            const int32_t width = 4 - 2 * inset;
+            arrow.color = inset ? lv_color_hex(0x161b22) : lv_color_white();
+            arrow.p[0] = (lv_point_precise_t){lround(px + tip * x), lround(py + tip * y)};
+            arrow.p[1] = (lv_point_precise_t){lround(px + tail * x - width * y), lround(py + tail * y + width * x)};
+            arrow.p[2] = (lv_point_precise_t){lround(px + tail * x + width * y), lround(py + tail * y - width * x)};
+            lv_draw_triangle(layer, &arrow);
         }
     }
-    if (!selected && s_zoom < 9) return;
+
+    lv_draw_image_dsc_t image;
+    lv_draw_image_dsc_init(&image);
+    image.pivot = (lv_point_t){half, half};
+    image.scale_x = image.scale_y = radius * LV_SCALE_NONE / half;
+    const lv_area_t box = {px - half, py - half, px + half - 1, py + half - 1};
+    image.recolor = lv_color_white();
+    image.src = &AIR_MASKS[mark][0];
+    lv_draw_image(layer, &image, &box);
+    image.recolor = lv_color_hex(colour);
+    image.src = &AIR_MASKS[mark][1];
+    lv_draw_image(layer, &image, &box);
+}
+
+static void draw_air_label(lv_layer_t *layer, const lv_area_t *a, int32_t px, int32_t py,
+                           bool selected, const char *name)
+{
     lv_draw_label_dsc_t label;
     lv_draw_label_dsc_init(&label);
     label.font = &aether_font_20;
@@ -1317,9 +1399,10 @@ static void draw_dart(lv_layer_t *layer, const lv_area_t *a, int32_t px, int32_t
     label.text = name;
     label.text_local = 1;
     lv_point_t size;
-    lv_text_get_size(&size, name, label.font, 0, 0, vw, LV_TEXT_FLAG_NONE);
-    int32_t left = px + (int32_t)sz + 8;
-    if (left + size.x + 8 > a->x2 - 4) left = px - (int32_t)sz - 16 - size.x;
+    lv_text_get_size(&size, name, label.font, 0, 0, lv_area_get_width(a), LV_TEXT_FLAG_NONE);
+    const int32_t gap = AIR_MARK_SIZE / 2 + (selected ? 14 : 10);
+    int32_t left = px + gap;
+    if (left + size.x + 8 > a->x2 - 4) left = px - gap - size.x - 8;
     lv_draw_rect_dsc_t plate;
     lv_draw_rect_dsc_init(&plate);
     plate.bg_color = lv_color_hex(0x161b22); plate.bg_opa = LV_OPA_80; plate.radius = 4;
@@ -1367,16 +1450,18 @@ static void draw_adsb(const lv_area_t *a, lv_layer_t *layer)
             s_hit_n++;
         }
         const bool selected = s_focus_id[0] && !strcmp(key, s_focus_id);
-        char name[16];
-        adsb_name(ac, name, sizeof name);
-        draw_dart(layer, a, px, py, ac->has_track ? ac->track_deg : 0.0, col, selected, name);
+        draw_air_marker(layer, px, py, adsb_mark(ac->category),
+                        ac->has_track ? ac->track_deg : INV_DIR, col, selected);
+        if (selected || s_zoom >= 9) {
+            char name[16];
+            adsb_name(ac, name, sizeof name);
+            draw_air_label(layer, a, px, py, selected, name);
+        }
     }
 }
 
-/* The LR2021's 868 MHz aircraft (svc_air): the same dart, in the colour of
- * the protocol's tag in the Air traffic app. FLARM never says where it is,
- * so only ADS-L and FANET reach the map. No trail: the table keeps one
- * position per aircraft. */
+/* 868 MHz markers use their Air traffic protocol colour. The receiver does
+ * not decode FLARM positions. The table retains one fix per ADS-L/FANET target. */
 static const uint32_t AIR_COLOUR[SVC_AIR_PROTO_COUNT] = {0xf0b849, 0x56d4c4, 0xa39cff};
 
 static void draw_air868(const lv_area_t *a, lv_layer_t *layer)
@@ -1402,11 +1487,14 @@ static void draw_air868(const lv_area_t *a, lv_layer_t *layer)
             snprintf(s_hit[s_hit_n].key, sizeof s_hit[s_hit_n].key, "%s", key);
             s_hit_n++;
         }
-        char name[16];
-        air_name(ac, name, sizeof name);
-        draw_dart(layer, a, px, py, ac->has_track ? ac->track_deg : 0.0,
-                  AIR_COLOUR[ac->proto < SVC_AIR_PROTO_COUNT ? ac->proto : 0],
-                  s_focus_id[0] && !strcmp(key, s_focus_id), name);
+        const bool selected = s_focus_id[0] && !strcmp(key, s_focus_id);
+        draw_air_marker(layer, px, py, air868_mark(ac), ac->has_track ? ac->track_deg : INV_DIR,
+                        AIR_COLOUR[ac->proto < SVC_AIR_PROTO_COUNT ? ac->proto : 0], selected);
+        if (selected || s_zoom >= 9) {
+            char name[16];
+            air_name(ac, name, sizeof name);
+            draw_air_label(layer, a, px, py, selected, name);
+        }
     }
 }
 
@@ -1463,76 +1551,17 @@ static void draw_aircraft(lv_event_t *ev)
         int32_t px = a.x1 + (int32_t)lround(mx);
         int32_t py = a.y1 + (int32_t)lround(my);
 
+        char key[ODID_ID_SIZE + 1];
+        rid_key(ac, key, sizeof key);
         if (s_hit_n < HIT_MAX) {
             s_hit[s_hit_n].x = px;
             s_hit[s_hit_n].y = py;
-            rid_key(ac, s_hit[s_hit_n].key, sizeof s_hit[s_hit_n].key);
+            snprintf(s_hit[s_hit_n].key, sizeof s_hit[s_hit_n].key, "%s", key);
             s_hit_n++;
         }
-
-        /* The marker grows with the zoom. A fixed 20 px dot is the convention
-         * for a map pin, but a drone is a THING WITH A SIZE and at z1 the whole
-         * world is on screen: a full-size marker there claims a footprint of a
-         * thousand kilometres. Small and plain when zoomed out, full detail when
-         * the zoom means something. */
-        int32_t r = s_zoom <= 3 ? 4 : s_zoom <= 7 ? 6 : s_zoom <= 11 ? 8 : 10;
-
-        lv_draw_rect_dsc_t d;
-        lv_draw_rect_dsc_init(&d);
-        d.bg_color    = lv_color_hex(0xe5484d);
-        d.bg_opa      = LV_OPA_COVER;
-        d.radius      = LV_RADIUS_CIRCLE;
-        d.border_color = lv_color_hex(0xffffff);
-        d.border_width = s_zoom <= 3 ? 1 : s_zoom <= 7 ? 2 : 3;
-        d.border_opa   = LV_OPA_COVER;
-        lv_draw_triangle_dsc_t triangle;
-        lv_draw_triangle_dsc_init(&triangle);
-        triangle.color = d.bg_color; triangle.opa = LV_OPA_COVER;
-        double heading = ac->odid.Location.Direction >= 0 && ac->odid.Location.Direction <= 360.0f ? ac->odid.Location.Direction : 0;
-        for (int k = 0; k < 3; k++) {
-            double angle = (heading - 90 + k * 120) * M_PI / 180.0;
-            triangle.p[k].x = px + cos(angle) * (r + 5);
-            triangle.p[k].y = py + sin(angle) * (r + 5);
-        }
-        lv_draw_triangle(layer, &triangle);
-
-        /* A ring round the one the card is about. With a single aircraft it is
-         * redundant; with several it is the whole point of being able to tap
-         * one, because otherwise the card names an aircraft and nothing on the
-         * map says which dot that is. */
-        bool selected = (s_focus_id[0] && s_hit_n > 0 &&
-                         strcmp(s_hit[s_hit_n - 1].key, s_focus_id) == 0);
-        if (selected) {
-            lv_draw_rect_dsc_t sel;
-            lv_draw_rect_dsc_init(&sel);
-            sel.bg_opa       = LV_OPA_TRANSP;
-            sel.radius       = LV_RADIUS_CIRCLE;
-            sel.border_color = lv_color_hex(0xffffff);
-            sel.border_width = 2;
-            sel.border_opa   = LV_OPA_70;
-            int32_t rr = r + 7;
-            lv_area_t s = { px - rr, py - rr, px + rr, py + rr };
-            lv_draw_rect(layer, &sel, &s);
-        }
-
-        /* A stub in the direction of travel: a drone's heading is the thing a
-         * still marker cannot show, and it is in every Location message.
-         *
-         * Hidden below z8. At world scale a 26 px line spans several thousand
-         * kilometres and reads as a track rather than a heading — which is
-         * exactly how it looked at z1. */
-        if (s_zoom >= 8 && ac->odid.Location.Direction >= 0 && ac->odid.Location.Direction <= 360.0f) {
-            double rad = (ac->odid.Location.Direction - 90.0) * M_PI / 180.0;
-            lv_draw_line_dsc_t h;
-            lv_draw_line_dsc_init(&h);
-            h.color = lv_color_hex(0xffffff);
-            h.width = 3;
-            h.round_start = h.round_end = 1;
-            h.p1.x = (float)px; h.p1.y = (float)py;
-            h.p2.x = (float)(px + cos(rad) * (r + 16.0));
-            h.p2.y = (float)(py + sin(rad) * (r + 16.0));
-            lv_draw_line(layer, &h);
-        }
+        const bool selected = s_focus_id[0] && !strcmp(key, s_focus_id);
+        draw_air_marker(layer, px, py, rid_mark(ac), ac->odid.Location.Direction,
+                        0xe5484d, selected);
 
         /* Declared operator position and the first retained track point.
          * The latter is not necessarily a takeoff position. */
@@ -1576,32 +1605,9 @@ static void draw_aircraft(lv_event_t *ev)
             }
         }
 
-        /* The name beside the dot — for the SELECTED aircraft only.
-         *
-         * Labelling every aircraft reads fine with one and falls apart with
-         * two: at 880 m apart the names overlap each other, one runs off the
-         * right edge, and the label of the near one is drawn across the
-         * marker of the far one. Naming just the selected one
-         * costs nothing, because the card names it too and tapping any dot
-         * moves the selection — that is what makes the others reachable. */
-        if (ac->uas_id[0] && s_zoom >= 6 && selected) {
-            lv_draw_label_dsc_t lab;
-            lv_draw_label_dsc_init(&lab);
-            lab.text  = ac->uas_id;
-            lab.font  = &aether_font_20;
-            lab.color = lv_color_hex(0xffffff);
-            /* Flip to the left of the marker rather than run off the edge. */
-            lv_point_t size;
-            lv_text_get_size(&size, lab.text, lab.font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            int32_t tw = size.x + 8;
-            int32_t lx = px + r + 6;
-            if (lx + tw > a.x2 - 4) lx = px - r - 6 - tw;
-            if (lx < a.x1 + 4) lx = a.x1 + 4;
-            lv_area_t la = { lx, py - 16, lx + tw, py + 16 };
-            d.bg_color = lv_color_hex(0x161b22); d.radius = 4; d.border_width = 0;
-            lv_draw_rect(layer, &d, &la); la.x1 += 4;
-            lv_draw_label(layer, &lab, &la);
-        }
+        /* Only the selected Remote ID target gets a label: UAS IDs are long. */
+        if (ac->uas_id[0] && s_zoom >= 6 && selected)
+            draw_air_label(layer, &a, px, py, selected, ac->uas_id);
     }
 }
 

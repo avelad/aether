@@ -98,10 +98,10 @@ SRD860 specification's CRC and scrambling.
   encrypted** and is not decoded; the aircraft is listed by its address with
   "Position encrypted", and its signal and message count.
 - **ADS-L:** CRC-24 (the Mode S generator), XXTEA descrambling with the
-  spec's all-zero key, address, and the iConspicuity position and altitude
-  (linear range only).
+  spec's all-zero key, address, and the Traffic payload's aircraft category,
+  position and altitude (linear range only).
 - **FANET:** header, vendor and address (`VV:AAAA`), position and altitude of
-  a tracking message.
+  a tracking message, and aircraft type from airborne tracking.
 
 Track and speed are derived by `svc_air` from two positions at least two
 seconds apart. Aircraft unheard for 60 s are dropped; the table holds 32, in
@@ -120,12 +120,14 @@ that source's detail. "View on map" hands over to Maps.
 **On the map, one layer: Air traffic.** Maps draws every aircraft with a
 position, whichever radio heard it, under one switch, because the app lists
 them as one; the switch only changes what is drawn and never touches a
-receiver. Each keeps its own marker: Remote ID a red dot with its track,
-ADS-B a dart coloured by altitude band with its trail, ADS-L and FANET a dart
-in their tag's colour (no trail: `svc_air` keeps one position per aircraft).
-FLARM is never drawn: its position is encrypted. The card names the aircraft,
-its altitude, speed, message count and signal, and its button opens the
-source's detail in the app, which offers "Back to map" to the same view
+receiver. The marker silhouette represents the reported aircraft type, with a
+generic ring for missing or ambiguous categories. A small pointer shows the
+reported or derived direction. Remote ID uses red and ADS-B uses altitude
+bands. Both show a trail. ADS-L uses turquoise and FANET violet, with one
+position per target. FLARM's encrypted position is unavailable to Maps. The
+card names the aircraft and shows its altitude, speed, message count and
+signal. Its button opens the source's detail in the app, which offers
+"Back to map" to the same view
 (`app_maps_focus_air()`, `app_maps_set_air_handler()`).
 
 The Monitor shows what the receivers are doing, for field tests: Remote ID
@@ -136,8 +138,8 @@ that were neither protocol, the signal range, and the last eight packets.
 
 The simulator's 868 MHz receiver is silent unless `AETHER_SIM_AIR868=demo`,
 which sends **constructed** packets (an ADS-L glider circling, a FLARM, a
-FANET paraglider), built the way the host test builds its vectors; they are
-not recordings. `AETHER_SIM_AIR_LR=adsb|fsk|fanet` starts with that choice
+FANET paraglider and a FANET hang glider), built the way the host test builds
+its vectors. `AETHER_SIM_AIR_LR=adsb|fsk|fanet` starts with that choice
 made, with `AETHER_SIM_LORA=lr2021`.
 
 ## 6. What is not established

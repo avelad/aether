@@ -37,6 +37,7 @@ typedef struct {
     uint32_t addr;         /* 24-bit address */
     uint8_t addr_type;     /* FLARM: addr_type field; ADS-L: address table; FANET: vendor */
     uint8_t msg_type;      /* FLARM: type nibble; ADS-L: payload type; FANET: header type */
+    uint8_t aircraft_category; /* ADS-L category or FANET airborne type; 0 when unknown */
     int has_pos;
     double lat, lon;
     int alt_m;             /* AIR_NO_ALT when the packet carries none it can be sure of */
