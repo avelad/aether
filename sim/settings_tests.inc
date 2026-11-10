@@ -28,6 +28,61 @@ static lv_obj_t *settings_test_slider(lv_obj_t *root)
     return NULL;
 }
 
+static void settings_test_slider_touch(int (*read_value)(void))
+{
+    lv_obj_t *slider = settings_test_slider(lv_screen_active());
+    step("Settings slider is visible", slider && lv_obj_is_visible(slider));
+    if (!slider || !lv_obj_is_visible(slider)) return;
+
+    lv_obj_scroll_to_view_recursive(slider, LV_ANIM_OFF);
+    settle(30);
+    lv_area_t a;
+    lv_obj_get_coords(slider, &a);
+    const int x = (a.x1 + a.x2) / 2;
+    const int y = (a.y1 + a.y2) / 2;
+    const int saved = read_value();
+    const int min = lv_slider_get_min_value(slider);
+    const int max = lv_slider_get_max_value(slider);
+
+    os_ui_sim_touch(x, y + 40, true);
+    settle(12);
+    for (int i = 1; i <= 6; ++i) {
+        os_ui_sim_touch(x + (a.x2 + 4 - x) * i / 6, y + 40, true);
+        settle(8);
+    }
+    step("drag from below the track reaches maximum while held", read_value() == max);
+    for (int i = 1; i <= 12; ++i) {
+        os_ui_sim_touch(a.x2 + 4 - (a.x2 - a.x1 + 8) * i / 12,
+                        y + 40 + 65 * i / 12, true);
+        settle(8);
+    }
+    os_ui_sim_touch(a.x1 - 4, y + 105, false);
+    settle(20);
+    step("slider keeps the drag outside its row", read_value() == min);
+
+    tap(x, y - 40, 20);
+    const int mid = (min + max) / 2;
+    step("tap above the track sets the middle value", abs(read_value() - mid) <= 2);
+
+    lv_obj_t *root = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(slider)));
+    if (lv_obj_get_scroll_bottom(root) > 30) {
+        const int start_scroll = lv_obj_get_scroll_y(root);
+        const int before_swipe = read_value();
+        os_ui_sim_touch(x, y, true);
+        settle(12);
+        for (int i = 1; i <= 8; ++i) {
+            os_ui_sim_touch(x, y - 10 * i, true);
+            settle(8);
+        }
+        os_ui_sim_touch(x, y - 80, false);
+        settle(45);
+        step("vertical swipe on the slider scrolls without changing the value",
+             lv_obj_get_scroll_y(root) > start_scroll + 20 && read_value() == before_swipe);
+    }
+    lv_slider_set_value(slider, saved, LV_ANIM_OFF);
+    lv_obj_send_event(slider, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
 static lv_obj_t *settings_test_mesh_switch(lv_obj_t *root)
 {
     bool mesh_label = false;
@@ -120,11 +175,17 @@ static int run_settings_test(void)
         "Display", "Sound & haptics", "Home & wallpaper", "Lock screen",
         "Notifications", "Language", "Date & time", "Keyboard", "GNSS",
         "Sensors", "Maps", "Power & battery", "Storage", "About", "Factory reset"};
+    const bool kbd_landscape_was = os_ui_keyboard_landscape();
+    os_ui_set_keyboard_landscape(false);
     for (int rotation = 0; rotation <= 90; rotation += 90) {
         os_ui_set_rotation_mode(rotation); settle(80);
         for (unsigned i = 0; i < sizeof(details)/sizeof(details[0]); ++i) {
             lv_obj_t *row = settings_test_row(details[i]);
             if (!row) { step(details[i], false); continue; }
+            const bool keyboard = !strcmp(details[i], "Keyboard");
+            const char *keyboard_env = keyboard ? getenv("AETHER_KEYBOARD") : NULL;
+            char *keyboard_was = keyboard_env ? strdup(keyboard_env) : NULL;
+            if (keyboard) setenv("AETHER_KEYBOARD", "1", 1);
             lv_obj_scroll_to_view_recursive(row, LV_ANIM_OFF); settle(80);
             lv_obj_t *label = find_by_text(row, details[i]);
             lv_area_t area; lv_obj_get_coords(label, &area);
@@ -135,6 +196,11 @@ static int run_settings_test(void)
                 if (i == 7) os_ui_sim_screenshot("/tmp/aether-settings-failed-lock.bmp");
             }
             step(details[i], os_view_depth() == 2);
+            if (os_view_depth() == 2) {
+                if (!strcmp(details[i], "Display")) settings_test_slider_touch(os_power_brightness);
+                if (!strcmp(details[i], "Sound & haptics")) settings_test_slider_touch(os_audio_volume);
+                if (keyboard) settings_test_slider_touch(os_power_kbd_backlight);
+            }
             if (i == 3 && os_view_depth() == 2) {
                 step("Meshtastic power is a read-only value", settings_test_slider(lv_screen_active()) == NULL &&
                      find_by_text(lv_screen_active(), "22 dBm") != NULL);
@@ -154,9 +220,15 @@ static int run_settings_test(void)
                      dd && !strcmp(selected, expected));
             }
             while (os_view_depth() > 1) os_view_pop();
+            if (keyboard) {
+                if (keyboard_was) setenv("AETHER_KEYBOARD", keyboard_was, 1);
+                else unsetenv("AETHER_KEYBOARD");
+                free(keyboard_was);
+            }
             settle(80);
         }
     }
+    os_ui_set_keyboard_landscape(kbd_landscape_was);
     run_settings_wifi_test();
     run_settings_reset_test();
     svc_gnss_set_enabled(gnss_was);

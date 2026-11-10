@@ -163,6 +163,24 @@ lv_obj_t *settings_row(lv_obj_t *card, const char *label)
     return r;
 }
 
+static lv_obj_t *settings_slider(lv_obj_t *row, int32_t min, int32_t value,
+                                 lv_event_cb_t changed)
+{
+    const int32_t width = 150;
+    const int32_t height = 13;
+    lv_obj_t *slider = lv_slider_create(row);
+    lv_obj_set_size(slider, width, height);
+    /* Keep the slim track and give a finger room to land above or below it.
+     * The row bounds limit the hit area to this setting. */
+    os_touch_reach(slider, width, height);
+    /* Include the knob overhang and its pressed-state growth. */
+    lv_obj_set_style_margin_hor(slider, 16, LV_PART_MAIN);
+    lv_slider_set_range(slider, min, 100);
+    lv_slider_set_value(slider, value, LV_ANIM_OFF);
+    lv_obj_add_event_cb(slider, changed, LV_EVENT_VALUE_CHANGED, NULL);
+    return slider;
+}
+
 lv_obj_t *settings_detail_root(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -357,13 +375,7 @@ static void display_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
 
     lv_obj_t *br = settings_row(c, T(T_BRIGHTNESS));
-    lv_obj_t *slider = lv_slider_create(br);
-    lv_obj_set_width(slider, 150);
-    /* Include the default knob overhang and its pressed-state growth. */
-    lv_obj_set_style_margin_hor(slider, 16, LV_PART_MAIN);
-    lv_slider_set_range(slider, 5, 100);
-    lv_slider_set_value(slider, os_power_brightness(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(slider, brightness_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *slider = settings_slider(br, 5, os_power_brightness(), brightness_cb);
     settings_mirror_add(slider, MIRROR_SLIDER, rd_bright);
 
     lv_obj_t *to = settings_row(c, T(T_SCREEN_OFF));
@@ -1355,15 +1367,8 @@ static void keyboard_detail(lv_obj_t *root)
     lv_label_set_text(lv_obj_get_child(lv_obj_get_parent(s_kbd_state), 0), T(T_KEYBOARD));
 
     s_kbd_card = settings_card(root);
-    const int bl = os_power_kbd_backlight();
     lv_obj_t *br = settings_row(s_kbd_card, settings_d(D_KBD_BACKLIGHT));
-    lv_obj_t *slider = lv_slider_create(br);
-    lv_obj_set_width(slider, 150);
-    /* Include the default knob overhang and its pressed-state growth. */
-    lv_obj_set_style_margin_hor(slider, 16, LV_PART_MAIN);
-    lv_slider_set_range(slider, 0, 100);
-    lv_slider_set_value(slider, bl, LV_ANIM_OFF);
-    lv_obj_add_event_cb(slider, kbd_backlight_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_slider(br, 0, os_power_kbd_backlight(), kbd_backlight_cb);
 
     /* The mode is not gated on an accessory being attached, and deliberately:
      * "physical only" is a thing you may want to set BEFORE plugging one in,
@@ -1853,13 +1858,7 @@ static void sound_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
 
     lv_obj_t *vr = settings_row(c, settings_d(D_VOLUME));
-    lv_obj_t *vol = lv_slider_create(vr);
-    lv_obj_set_width(vol, 150);
-    /* Include the default knob overhang and its pressed-state growth. */
-    lv_obj_set_style_margin_hor(vol, 16, LV_PART_MAIN);
-    lv_slider_set_range(vol, 0, 100);
-    lv_slider_set_value(vol, os_audio_volume(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(vol, volume_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *vol = settings_slider(vr, 0, os_audio_volume(), volume_cb);
     settings_mirror_add(vol, MIRROR_SLIDER, rd_volume);
 
     lv_obj_t *rr = settings_row(c, settings_d(D_RINGER));
@@ -1901,13 +1900,7 @@ static void sound_detail(lv_obj_t *root)
     lv_obj_add_event_cb(ksw, haptic_keys_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *sr = settings_row(c, settings_d(D_HAPTIC_STR));
-    lv_obj_t *str = lv_slider_create(sr);
-    lv_obj_set_width(str, 150);
-    /* Include the default knob overhang and its pressed-state growth. */
-    lv_obj_set_style_margin_hor(str, 16, LV_PART_MAIN);
-    lv_slider_set_range(str, 0, 100);
-    lv_slider_set_value(str, os_haptic_strength(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(str, haptic_str_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_slider(sr, 0, os_haptic_strength(), haptic_str_cb);
 
     settings_mirror_start(c);
 }
