@@ -62,6 +62,7 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
 void traffic_rid_open(const char *key);
 void traffic_adsb_open(uint32_t icao);
 void traffic_868_open(uint8_t proto, uint32_t addr);
+void traffic_868_register(void);
 
 /* ADS-B keeps a trail per aircraft; drawn under the radar's markers. */
 void traffic_adsb_trails(lv_layer_t *layer, int32_t cx, int32_t cy, double scale,

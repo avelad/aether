@@ -1046,6 +1046,7 @@ void app_traffic_register(void)
     traffic_adsb_register();
     /* The 868 table keeps up while neither this app nor the map is open. */
     os_core_add_tick(svc_air_tick, "air");
+    traffic_868_register();   /* the map card's way back to an 868 MHz aircraft */
     /* Remote ID's drone alerts were their own app's: a mute set there stays set. */
     if (os_notify_app_muted("remoteid")) {
         os_notify_set_app_muted(TRAFFIC_APP_ID, true);

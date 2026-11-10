@@ -136,6 +136,8 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
 /* ----------------------------------------------------------------- detail */
 
 static uint8_t s_proto;
+/* Opened from the map's card: Back returns to the same map view. */
+static bool s_map_origin, s_from_map;
 static uint32_t s_addr;
 static lv_obj_t *s_root, *s_title, *s_sub, *s_grid, *s_map, *s_enc;
 enum { V_ALT, V_SPEED, V_TRACK, V_DIST, V_POS, V_SIGNAL, V_LAST, V_COUNT };
@@ -238,7 +240,7 @@ static void refresh(void)
     snprintf(buf, sizeof buf, T(T_AGO_FMT), (unsigned long)((svc_air_now_ms() - a->last_ms) / 1000u));
     cell(V_LAST, buf);
 
-    lv_obj_set_hidden(s_map, !a->has_pos);
+    lv_obj_set_hidden(s_map, !a->has_pos || s_from_map);
     s_map_lat = a->lat;
     s_map_lon = a->lon;
 }
@@ -249,9 +251,12 @@ static void map_open(lv_event_t *e)
 {
     (void)e;
     os_haptic_tick();
-    app_maps_focus(s_map_lat, s_map_lon, NULL);
+    app_maps_focus_air(s_proto, s_addr, s_map_lat, s_map_lon);
     os_app_open("maps");
 }
+
+static bool detail_back(void) { return s_map_origin && app_maps_return(); }
+static void return_map_cb(lv_event_t *e) { (void)e; detail_back(); }
 
 static void detail_create(lv_obj_t *root)
 {
@@ -261,6 +266,16 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
+
+    s_from_map = s_map_origin && app_maps_has_return();
+    if (s_from_map) {
+        lv_obj_t *back = lv_button_create(root);
+        lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *bl = lv_label_create(back);
+        lv_label_set_text(bl, T(T_RETURN_MAP));
+        lv_obj_center(bl);
+    }
 
     s_title = label(root, &aether_font_32, 0xffffff);
     s_sub = label(root, &aether_font_20, C_DIM);
@@ -312,10 +327,28 @@ void traffic_868_detail_destroy(void)
     memset(s_vals, 0, sizeof s_vals);
 }
 
-void traffic_868_open(uint8_t proto, uint32_t addr)
+static void push_detail(uint8_t proto, uint32_t addr)
 {
     s_proto = proto;
     s_addr = addr;
-    os_view_t v = {.on_create = detail_create, .on_destroy = traffic_868_detail_destroy};
+    os_view_t v = {.on_create = detail_create, .on_destroy = traffic_868_detail_destroy,
+                   .on_back = s_map_origin ? detail_back : NULL};
     os_view_push(&v);
 }
+
+void traffic_868_open(uint8_t proto, uint32_t addr)
+{
+    s_map_origin = false;
+    push_detail(proto, addr);
+}
+
+/* The map's card asks for this: open the aircraft's detail in the app. */
+static void show_detail(uint8_t proto, uint32_t addr)
+{
+    os_app_open(TRAFFIC_APP_ID);
+    if (strcmp(os_app_current(), TRAFFIC_APP_ID) != 0) return;
+    s_map_origin = true;
+    push_detail(proto, addr);
+}
+
+void traffic_868_register(void) { app_maps_set_air_handler(show_detail); }

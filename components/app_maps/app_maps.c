@@ -45,6 +45,7 @@
 #include "emoji.h"
 #include "svc_scan.h"
 #include "svc_adsb.h"
+#include "svc_air.h"
 #include "adsb.h"
 #include "svc_tiles.h"
 
@@ -353,8 +354,9 @@ static lv_obj_t  *s_layers;   /* the layers sheet, hidden until asked for       
  * Not persisted, deliberately. Hiding a layer is a "while I look at this"
  * action, and a map that opened with somebody's aircraft still hidden a week
  * later would look broken. */
+/* ONE LAYER FOR EVERYTHING THAT FLIES: Remote ID, ADS-B and the LR2021's
+ * 868 MHz aircraft, as one app lists them. Each keeps its own marker colour. */
 static bool s_show_air  = true;
-static bool s_show_adsb = true;
 static bool s_show_mesh = true;
 static bool s_show_wp   = true;
 static char       s_focus_id[ODID_ID_SIZE + 1];   /* the aircraft the card is about */
@@ -365,8 +367,10 @@ static lv_obj_t  *s_card_go;  /* card -> the aircraft's full Remote ID detail   
 static int32_t    s_card_off; /* card's offset from the bottom, clear of the credit */
 static void (*s_detail_handler)(const char *key);
 static void (*s_adsb_handler)(uint32_t icao);
+static void (*s_air_handler)(uint8_t proto, uint32_t addr);
 static bool adsb_key(const char *key, uint32_t *icao);
 static const adsb_aircraft_t *adsb_focus(const char *key);
+static const svc_air_aircraft_t *air_focus(const char *key);
 
 /* Where each aircraft was last drawn, so a tap can be matched to one. Filled by
  * the draw callback because that is the only place the projection has already
@@ -374,8 +378,9 @@ static const adsb_aircraft_t *adsb_focus(const char *key);
  * the same arithmetic, free to drift from the one that put the dot there. */
 /* Remote ID keys by UAS ID; ADS-B by "adsb:" and the ICAO address, so one
  * string says which table to look in. */
-#define HIT_MAX (RID_MAX + ADSB_MAX)
+#define HIT_MAX (RID_MAX + ADSB_MAX + SVC_AIR_MAX)
 #define ADSB_KEY "adsb:"
+#define AIR_KEY  "air:"   /* air:<svc_air_proto_t>:<address> */
 typedef struct { int32_t x, y; char key[ODID_ID_SIZE + 1]; } air_hit_t;
 /* The same idea for mesh nodes, keyed on the node number rather than a string:
  * the number IS the identity on a mesh, and it is what the app's detail view
@@ -426,7 +431,7 @@ static lv_obj_t  *s_gpssheet;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
 static lv_obj_t *s_choice;
-static lv_obj_t *s_layer_air_count, *s_layer_mesh_count, *s_layer_wp_count, *s_layer_adsb_count;
+static lv_obj_t *s_layer_air_count, *s_layer_mesh_count, *s_layer_wp_count;
 static uint32_t s_hint_t0;   /* when the map opened: the first-use hint is brief */
 static bool s_reveal_pending;
 EXT_RAM_BSS_ATTR static struct { uint32_t node; uint32_t wp; char id[ODID_ID_SIZE + 1]; } s_choices[MESH_NODES_MAX + HIT_MAX + MESH_WPS_MAX];
@@ -638,11 +643,39 @@ static void detail_cb(lv_event_t *e)
         if (s_adsb_handler) s_adsb_handler(icao);
         return;
     }
+    const svc_air_aircraft_t *air = air_focus(s_focus_id);
+    if (air) {
+        if (s_air_handler) s_air_handler(air->proto, air->addr);
+        return;
+    }
     if (s_detail_handler && s_focus_id[0]) s_detail_handler(s_focus_id);
 }
 
 void app_maps_set_detail_handler(void (*fn)(const char *key)) { s_detail_handler = fn; }
 void app_maps_set_adsb_handler(void (*fn)(uint32_t icao)) { s_adsb_handler = fn; }
+void app_maps_set_air_handler(void (*fn)(uint8_t proto, uint32_t addr)) { s_air_handler = fn; }
+
+/* The 868 MHz aircraft a focus key names, or NULL: not one, or gone. */
+static void air_key_of(const svc_air_aircraft_t *a, char *out, size_t cap)
+{
+    snprintf(out, cap, AIR_KEY "%u:%06lX", (unsigned)a->proto, (unsigned long)a->addr);
+}
+static const svc_air_aircraft_t *air_focus(const char *key)
+{
+    if (strncmp(key, AIR_KEY, sizeof AIR_KEY - 1) != 0) return NULL;
+    char *end = NULL;
+    const unsigned long proto = strtoul(key + sizeof AIR_KEY - 1, &end, 10);
+    if (!end || *end != ':') return NULL;
+    return svc_air_find((uint8_t)proto, (uint32_t)strtoul(end + 1, NULL, 16));
+}
+static const char *const AIR_PROTO[SVC_AIR_PROTO_COUNT] = {"FLARM", "ADS-L", "FANET"};
+/* As the Air traffic app writes them: FANET as vendor:address. */
+static void air_name(const svc_air_aircraft_t *a, char *out, size_t cap)
+{
+    if (a->proto == SVC_AIR_FANET)
+        snprintf(out, cap, "%02lX:%04lX", (unsigned long)(a->addr >> 16), (unsigned long)(a->addr & 0xFFFF));
+    else snprintf(out, cap, "%06lX", (unsigned long)a->addr);
+}
 
 /* The ADS-B aircraft a focus key names, or NULL: not one, or gone. */
 static bool adsb_key(const char *key, uint32_t *icao)
@@ -889,6 +922,31 @@ static void card_update_adsb(const adsb_aircraft_t *a)
     lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
 }
 
+/* The card, about an 868 MHz aircraft (svc_air): what its protocol carries. */
+static void card_update_air(const svc_air_aircraft_t *a)
+{
+    if (!a || !a->has_pos) { card_hide(); return; }
+    lv_obj_set_hidden(s_card, false);
+    lv_obj_move_foreground(s_card);
+    char buf[96], alt[24], spd[24];
+    air_name(a, buf, sizeof buf);
+    lv_label_set_text(s_card_title, buf);
+    if (a->has_alt) snprintf(alt, sizeof alt, "%ld m", (long)a->alt_m);
+    else snprintf(alt, sizeof alt, "\xE2\x80\x94 m");
+    if (a->has_track) snprintf(spd, sizeof spd, " \xC2\xB7 %.0f km/h", a->speed_ms * 3.6);
+    else spd[0] = '\0';
+    snprintf(buf, sizeof buf, "%s%s", alt, spd);
+    lv_label_set_text(s_card_sub, buf);
+    snprintf(buf, sizeof buf, T(M_MSGS_FMT), (unsigned)a->frames);
+    lv_label_set_text(s_card_trk, buf);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
+    snprintf(buf, sizeof buf, "%s \xC2\xB7 %.1f dBm", AIR_PROTO[a->proto], a->rssi_x2 / 2.0);
+    if (os_i18n_lang() != OS_LANG_EN) for (char *p = buf; *p; p++) if (*p == '.') *p = ',';
+    lv_label_set_text(s_card_rssi, buf);
+    lv_obj_set_hidden(s_card_rssi, false);
+    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
+}
+
 static void card_update(void)
 {
     if (!s_card) return;
@@ -900,6 +958,7 @@ static void card_update(void)
     if (s_focus_node != 0) { card_update_node(); return; }
     uint32_t adsb_icao;
     if (adsb_key(s_focus_id, &adsb_icao)) { card_update_adsb(adsb_focus(s_focus_id)); return; }
+    if (!strncmp(s_focus_id, AIR_KEY, sizeof AIR_KEY - 1)) { card_update_air(air_focus(s_focus_id)); return; }
     const rid_table_t *t = svc_scan_aircraft();
     const rid_aircraft_t *a = NULL;
     for (size_t i = 0; i < t->n; i++) {
@@ -1214,8 +1273,8 @@ static void draw_wp(lv_event_t *ev)
     }
 }
 
-/* ADS-B aircraft: a triangle pointing along the track, coloured by altitude
- * band -- the same three bands as the ADS-B app -- with its trail. Triangles
+/* ADS-B aircraft: a dart pointing along the track, coloured by altitude
+ * band -- the same three bands as the Air traffic app -- with its trail. Triangles
  * like Remote ID's, but never red: red is Remote ID's colour on this map. */
 static uint32_t adsb_colour(const adsb_aircraft_t *ac)
 {
@@ -1223,9 +1282,56 @@ static uint32_t adsb_colour(const adsb_aircraft_t *ac)
     return ac->alt_ft < 10000 ? 0xf0a030 : ac->alt_ft <= 30000 ? 0x3fc1b0 : 0x8f8cff;
 }
 
+/* An arrowhead with a notched tail, as on the Air traffic radar: a plain
+ * triangle this small reads the same three ways round. A white rim one size
+ * up, so the marker reads on any tile; the name on a plate beside it when
+ * selected or zoomed in. */
+static void draw_dart(lv_layer_t *layer, const lv_area_t *a, int32_t px, int32_t py,
+                      double track_deg, uint32_t col, bool selected, const char *name)
+{
+    const int32_t vw = lv_area_get_width(a);
+    const double sz = s_zoom <= 5 ? 9 : s_zoom <= 9 ? 13 : 17;
+    const double hdg = track_deg * M_PI / 180.0;
+    const double dart[2][3][2] = {{{0, -sz}, {sz * 0.6, sz * 0.7}, {0, sz * 0.3}},
+                                  {{0, -sz}, {-sz * 0.6, sz * 0.7}, {0, sz * 0.3}}};
+    lv_draw_triangle_dsc_t tri;
+    lv_draw_triangle_dsc_init(&tri);
+    tri.opa = LV_OPA_COVER;
+    for (int pass = 0; pass < 2; pass++) {
+        const double g = pass ? 1.0 : 1.35;
+        tri.color = pass ? lv_color_hex(col) : lv_color_white();
+        for (int half = 0; half < 2; half++) {
+            for (int k = 0; k < 3; k++) {
+                const double x = dart[half][k][0] * g, y = dart[half][k][1] * g;
+                tri.p[k].x = (int32_t)lround(px + x * cos(hdg) - y * sin(hdg));
+                tri.p[k].y = (int32_t)lround(py + x * sin(hdg) + y * cos(hdg));
+            }
+            lv_draw_triangle(layer, &tri);
+        }
+    }
+    if (!selected && s_zoom < 9) return;
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.font = &aether_font_20;
+    label.color = lv_color_white();
+    label.text = name;
+    label.text_local = 1;
+    lv_point_t size;
+    lv_text_get_size(&size, name, label.font, 0, 0, vw, LV_TEXT_FLAG_NONE);
+    int32_t left = px + (int32_t)sz + 8;
+    if (left + size.x + 8 > a->x2 - 4) left = px - (int32_t)sz - 16 - size.x;
+    lv_draw_rect_dsc_t plate;
+    lv_draw_rect_dsc_init(&plate);
+    plate.bg_color = lv_color_hex(0x161b22); plate.bg_opa = LV_OPA_80; plate.radius = 4;
+    if (selected) { plate.border_color = lv_color_white(); plate.border_width = 2; }
+    lv_area_t pa = {left, py - size.y / 2 - 4, left + size.x + 8, py + size.y / 2 + 4};
+    lv_draw_rect(layer, &plate, &pa);
+    pa.x1 += 4;
+    lv_draw_label(layer, &label, &pa);
+}
+
 static void draw_adsb(const lv_area_t *a, lv_layer_t *layer)
 {
-    if (!s_show_adsb) return;
     const adsb_table_t *t = svc_adsb_table();
     if (!t || t->n == 0) return;
     const double ppt = tile_screen_px();
@@ -1260,51 +1366,47 @@ static void draw_adsb(const lv_area_t *a, lv_layer_t *layer)
             snprintf(s_hit[s_hit_n].key, sizeof s_hit[s_hit_n].key, "%s", key);
             s_hit_n++;
         }
-        const double sz = s_zoom <= 5 ? 9 : s_zoom <= 9 ? 13 : 17;
-        const double hdg = (ac->has_track ? ac->track_deg : 0.0) * M_PI / 180.0;
-        /* An arrowhead with a notched tail, as on the ADS-B radar: a plain
-         * triangle this small reads the same three ways round. */
-        const double dart[2][3][2] = {{{0, -sz}, {sz * 0.6, sz * 0.7}, {0, sz * 0.3}},
-                                      {{0, -sz}, {-sz * 0.6, sz * 0.7}, {0, sz * 0.3}}};
-        lv_draw_triangle_dsc_t tri;
-        lv_draw_triangle_dsc_init(&tri);
-        tri.opa = LV_OPA_COVER;
-        /* A white rim one size up, so the marker reads on any tile. */
-        for (int pass = 0; pass < 2; pass++) {
-            const double g = pass ? 1.0 : 1.35;
-            tri.color = pass ? lv_color_hex(col) : lv_color_white();
-            for (int half = 0; half < 2; half++) {
-                for (int k = 0; k < 3; k++) {
-                    const double x = dart[half][k][0] * g, y = dart[half][k][1] * g;
-                    tri.p[k].x = (int32_t)lround(px + x * cos(hdg) - y * sin(hdg));
-                    tri.p[k].y = (int32_t)lround(py + x * sin(hdg) + y * cos(hdg));
-                }
-                lv_draw_triangle(layer, &tri);
-            }
-        }
         const bool selected = s_focus_id[0] && !strcmp(key, s_focus_id);
-        if (selected || s_zoom >= 9) {
-            char name[16];
-            adsb_name(ac, name, sizeof name);
-            lv_draw_label_dsc_t label;
-            lv_draw_label_dsc_init(&label);
-            label.font = &aether_font_20;
-            label.color = lv_color_white();
-            label.text = name;
-            label.text_local = 1;
-            lv_point_t size;
-            lv_text_get_size(&size, name, label.font, 0, 0, vw, LV_TEXT_FLAG_NONE);
-            int32_t left = px + (int32_t)sz + 8;
-            if (left + size.x + 8 > a->x2 - 4) left = px - (int32_t)sz - 16 - size.x;
-            lv_draw_rect_dsc_t plate;
-            lv_draw_rect_dsc_init(&plate);
-            plate.bg_color = lv_color_hex(0x161b22); plate.bg_opa = LV_OPA_80; plate.radius = 4;
-            if (selected) { plate.border_color = lv_color_white(); plate.border_width = 2; }
-            lv_area_t pa = {left, py - size.y / 2 - 4, left + size.x + 8, py + size.y / 2 + 4};
-            lv_draw_rect(layer, &plate, &pa);
-            pa.x1 += 4;
-            lv_draw_label(layer, &label, &pa);
+        char name[16];
+        adsb_name(ac, name, sizeof name);
+        draw_dart(layer, a, px, py, ac->has_track ? ac->track_deg : 0.0, col, selected, name);
+    }
+}
+
+/* The LR2021's 868 MHz aircraft (svc_air): the same dart, in the colour of
+ * the protocol's tag in the Air traffic app. FLARM never says where it is,
+ * so only ADS-L and FANET reach the map. No trail: the table keeps one
+ * position per aircraft. */
+static const uint32_t AIR_COLOUR[SVC_AIR_PROTO_COUNT] = {0xf0b849, 0x56d4c4, 0xa39cff};
+
+static void draw_air868(const lv_area_t *a, lv_layer_t *layer)
+{
+    svc_air_poll();
+    const svc_air_table_t *t = svc_air_table();
+    if (!t || t->n == 0) return;
+    const double ppt = tile_screen_px();
+    const double cx = lon_to_tilex(s_lon, s_zoom), cy = lat_to_tiley(s_lat, s_zoom);
+    const int32_t vw = lv_area_get_width(a), vh = lv_area_get_height(a);
+    for (size_t i = 0; i < t->n; i++) {
+        const svc_air_aircraft_t *ac = &t->e[i];
+        if (!ac->has_pos) continue;
+        const double mx = (lon_to_tilex(ac->lon, s_zoom) - cx) * ppt + vw / 2.0;
+        const double my = (lat_to_tiley(ac->lat, s_zoom) - cy) * ppt + vh / 2.0;
+        if (mx < -40 || my < -40 || mx > vw + 40 || my > vh + 40) continue;
+        const int32_t px = a->x1 + (int32_t)lround(mx), py = a->y1 + (int32_t)lround(my);
+        char key[ODID_ID_SIZE + 1];
+        air_key_of(ac, key, sizeof key);
+        if (s_hit_n < HIT_MAX) {
+            s_hit[s_hit_n].x = px;
+            s_hit[s_hit_n].y = py;
+            snprintf(s_hit[s_hit_n].key, sizeof s_hit[s_hit_n].key, "%s", key);
+            s_hit_n++;
         }
+        char name[16];
+        air_name(ac, name, sizeof name);
+        draw_dart(layer, a, px, py, ac->has_track ? ac->track_deg : 0.0,
+                  AIR_COLOUR[ac->proto < SVC_AIR_PROTO_COUNT ? ac->proto : 0],
+                  s_focus_id[0] && !strcmp(key, s_focus_id), name);
     }
 }
 
@@ -1317,8 +1419,10 @@ static void draw_aircraft(lv_event_t *ev)
 
     s_hit_n = 0;
     const rid_table_t *t = svc_scan_aircraft();
+    if (!s_show_air) return;
     draw_adsb(&a, layer);
-    if (t->n == 0 || !s_show_air) return;
+    draw_air868(&a, layer);
+    if (t->n == 0) return;
 
     double ppt = tile_screen_px();
     double cx = lon_to_tilex(s_lon, s_zoom);
@@ -1522,6 +1626,10 @@ static void reveal_selection(void)
         const adsb_aircraft_t *ac = adsb_focus(s_focus_id);
         if (!ac->has_pos) return;
         lat = ac->lat; lon = ac->lon;
+    } else if (air_focus(s_focus_id)) {
+        const svc_air_aircraft_t *ac = air_focus(s_focus_id);
+        if (!ac->has_pos) return;
+        lat = ac->lat; lon = ac->lon;
     } else {
         const rid_table_t *table = svc_scan_aircraft();
         bool found = false;
@@ -1574,7 +1682,16 @@ void app_maps_focus_adsb(uint32_t icao, double lat, double lon)
     char key[16];
     snprintf(key, sizeof key, ADSB_KEY "%06lX", (unsigned long)icao);
     app_maps_focus(lat, lon, key);
-    s_show_adsb = true;
+    s_show_air = true;
+    if (s_stage) draw();
+}
+
+void app_maps_focus_air(uint8_t proto, uint32_t addr, double lat, double lon)
+{
+    char key[ODID_ID_SIZE + 1];
+    snprintf(key, sizeof key, AIR_KEY "%u:%06lX", (unsigned)proto, (unsigned long)addr);
+    app_maps_focus(lat, lon, key);
+    s_show_air = true;
     if (s_stage) draw();
 }
 
@@ -1879,6 +1996,12 @@ static void choice_add(int index, uint32_t node, const char *key, uint32_t wp)
         char nm[16];
         adsb_name(adsb_focus(key), nm, sizeof nm);
         snprintf(text, sizeof text, "%s \xC2\xB7 ADS-B", nm);
+    }
+    else if (key && air_focus(key)) {
+        const svc_air_aircraft_t *ac = air_focus(key);
+        char nm[16];
+        air_name(ac, nm, sizeof nm);
+        snprintf(text, sizeof text, "%s \xC2\xB7 %s", nm, AIR_PROTO[ac->proto]);
     }
     else snprintf(text, sizeof text, "%s", key);
     lv_obj_set_width(label, LV_PCT(100)); lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
@@ -2205,15 +2328,15 @@ static void tick(lv_timer_t *t)
      * on. */
     svc_scan_poll(lv_tick_get());
     svc_adsb_poll(lv_tick_get());
-    if (s_layer_adsb_count) {
-        const adsb_table_t *at = svc_adsb_table();
-        unsigned placed = 0;
-        for (size_t i = 0; at && i < at->n; i++) if (at->e[i].has_pos) placed++;
-        lv_label_set_text_fmt(s_layer_adsb_count, T(M_WITH_POSITION), placed);
-    }
+    /* Every aircraft with a position, whichever radio heard it: one layer. */
     unsigned air_count = 0, node_count = 0;
     const rid_table_t *aircraft = svc_scan_aircraft();
     for (size_t i = 0; i < aircraft->n; i++) if (rid_has_position(&aircraft->e[i])) air_count++;
+    const adsb_table_t *at = svc_adsb_table();
+    for (size_t i = 0; at && i < at->n; i++) if (at->e[i].has_pos) air_count++;
+    svc_air_poll();
+    const svc_air_table_t *nt = svc_air_table();
+    for (size_t i = 0; nt && i < nt->n; i++) if (nt->e[i].has_pos) air_count++;
     for (int i = 0; i < mesh_nodedb_count(); i++) {
         const mesh_node_t *node = mesh_nodedb_at(i);
         if (node && node->has_pos) node_count++;
@@ -2321,8 +2444,7 @@ static void layer_toggle_cb(lv_event_t *e)
     else lv_obj_remove_state(sw, LV_STATE_CHECKED);
     if (!*flag && ((flag == &s_show_mesh && s_focus_node) ||
                    (flag == &s_show_wp && s_focus_wp) ||
-                   (flag == &s_show_air && s_focus_id[0] && !adsb_focus(s_focus_id)) ||
-                   (flag == &s_show_adsb && adsb_focus(s_focus_id)))) card_forget();
+                   (flag == &s_show_air && s_focus_id[0]))) card_forget();
     /* Only the drawing changes. Nothing here touches a radio or a service --
      * see the comment on s_show_air. */
     if (s_air)  lv_obj_invalidate(s_air);
@@ -2380,7 +2502,6 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
     lv_obj_set_style_text_color(count, lv_color_hex(0xaab6c4), 0);
     lv_label_set_text_fmt(count, T(M_WITH_POSITION), 0u);
     if (flag == &s_show_air) s_layer_air_count = count;
-    else if (flag == &s_show_adsb) s_layer_adsb_count = count;
     else if (flag == &s_show_wp) s_layer_wp_count = count;
     else s_layer_mesh_count = count;
 
@@ -2415,11 +2536,7 @@ static void build_layers_sheet(void)
     lv_obj_add_event_cb(close, layers_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *title = lv_label_create(close);
     lv_label_set_text(title, T(M_CLOSE_LAYERS)); lv_obj_center(title);
-    layer_row(s_layers, T(M_LYR_AIR),  0xe5484d, s_show_air,  &s_show_air);
-    /* Only where an LR2021 can hear 1090 MHz: a layer for a receiver this
-     * board does not have would be a switch that does nothing. */
-    if (svc_adsb_available())
-        layer_row(s_layers, T(M_LYR_ADSB), 0x3fc1b0, s_show_adsb, &s_show_adsb);
+    layer_row(s_layers, T(M_LYR_AIR),  0x0a84ff, s_show_air,  &s_show_air);
     layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
     layer_row(s_layers, T(M_LYR_WP),   WP_PURPLE, s_show_wp,   &s_show_wp);
     lv_obj_t *note = lv_label_create(s_layers);
@@ -2739,7 +2856,7 @@ static void on_destroy(void)
     s_mesh = s_wp = s_layers = NULL;
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
     s_choice = NULL;
-    s_layer_air_count = s_layer_mesh_count = s_layer_wp_count = s_layer_adsb_count = NULL;
+    s_layer_air_count = s_layer_mesh_count = s_layer_wp_count = NULL;
     /* The hit lists point at nothing now, and a focus kept across a close would
      * pop the card up over the next map the moment it was built. */
     s_hit_n = s_nhit_n = s_whit_n = 0;

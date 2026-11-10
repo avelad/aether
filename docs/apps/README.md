@@ -89,8 +89,9 @@ drawn on top of it.
 - Pinch to zoom, in whole levels: each doubling of the distance between the
   fingers is one level in, each halving one out, and the place between the
   fingers stays under them. Two fingers never pan, tap or long-press.
-- Layers, each switchable: **aircraft** from Remote ID (with track, operator and
-  take-off point), **Meshtastic nodes** (up to 2,048) and **waypoints**.
+- Layers, each switchable: **air traffic** (Remote ID with track, operator and
+  take-off point; ADS-B with its trail; ADS-L and FANET from the LR2021),
+  **Meshtastic nodes** (up to 2,048) and **waypoints**.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,
   which offers a way back to the same map view. Overlapping entities offer a
   picker.
@@ -539,7 +540,8 @@ Everything around you that flies and broadcasts where it is, in one list.
 - A list (nearest first, each row tagged with its source), a radar around your
   GNSS position (25/50/100 km) and a **Monitor** of what the receivers hear
   (counts, rate, signal range, the last packets), for field tests.
-- Hands a Remote ID or ADS-B aircraft to Maps, which draws its track or trail.
+- Hands an aircraft with a position to Maps, which draws all of them on one
+  Air traffic layer.
 
 **What it does not do**
 - Listen on 1090 and 868 MHz, or FSK and LoRa, at once: the LR2021 receives one
@@ -548,7 +550,7 @@ Everything around you that flies and broadcasts where it is, in one list.
   and signal only.
 - Keep the LR2021's choice after a reboot (Nothing at every boot, by decision),
   keep aircraft, log to the card, or forward anywhere. Decode Comm-B registers
-  or TIS-B. Draw FLARM, ADS-L or FANET aircraft on Maps.
+  or TIS-B.
 
 ⚠️ Remote ID is only broadcast while an aircraft is powered on and nearby; an
 empty list does not mean empty airspace. With Remote ID on, the Wi-Fi station

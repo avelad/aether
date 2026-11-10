@@ -8,6 +8,7 @@
   "T_POSITION": "Position",
   "T_POS_ENC": "Position encrypted",
   "T_POS_ENC_HINT": "FLARM encrypts where the aircraft is. Its packets say who it is and how strongly it is heard, never where.",
+  "T_RETURN_MAP": "Back to map",
   "T_SIGNAL": "Signal",
   "T_SPEED": "Speed",
   "T_TRACK": "Track",

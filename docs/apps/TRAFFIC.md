@@ -115,6 +115,17 @@ the second tab. Every row carries a tag naming its source (RID, ADS-B, FLARM,
 ADS-L, FANET) and opens that source's own detail; "View on map" hands over to
 Maps.
 
+**On the map, one layer: Air traffic.** Maps draws every aircraft with a
+position, whichever radio heard it, under one switch, because the app lists
+them as one; the switch only changes what is drawn and never touches a
+receiver. Each keeps its own marker: Remote ID a red dot with its track,
+ADS-B a dart coloured by altitude band with its trail, ADS-L and FANET a dart
+in their tag's colour (no trail: `svc_air` keeps one position per aircraft).
+FLARM is never drawn: its position is encrypted. The card names the aircraft,
+its altitude, speed, message count and signal, and its button opens the
+source's detail in the app, which offers "Back to map" to the same view
+(`app_maps_focus_air()`, `app_maps_set_air_handler()`).
+
 The Monitor shows what the receivers are doing, for field tests: Remote ID
 on or off; the LR2021's choice and state, frequency and antenna; the GNSS
 fix; per-protocol counts of good and bad packets and their rate, sync matches
@@ -132,8 +143,7 @@ made, with `AETHER_SIM_LORA=lr2021`.
 **No FLARM, ADS-L or FANET packet has been received on air.** The receiver
 configuration follows the protocols' specifications and SoftRF, the sync
 detector was measured against noise, and the decoders pass independent
-vectors, but none of that is a gliding site. Maps does not draw the 868 MHz
-aircraft; it draws Remote ID and ADS-B.
+vectors, but none of that is a gliding site.
 
 ---
 
@@ -412,7 +422,7 @@ status over SPI instead, holding the radio and letting go for a tick every
 I2C an acknowledgement. That task runs at priority 2 on core 1.
 
 Where there is no LR2021 none of this exists: the app offers Remote ID alone,
-Maps offers no ADS-B layer, the service refuses to start and its tick returns
+Maps draws no ADS-B aircraft, the service refuses to start and its tick returns
 at once.
 
 ### 8.5 The aircraft database

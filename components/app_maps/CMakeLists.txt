@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_maps.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_metrics svc_adsb adsb meshtastic svc_mesh emoji svc_scan rid_table odid maptile assets lvgl__lvgl os_core os_haptic os_i18n os_power os_ui svc_gnss svc_tiles board image_decode
+    REQUIRES os_metrics svc_adsb svc_air adsb meshtastic svc_mesh emoji svc_scan rid_table odid maptile assets lvgl__lvgl os_core os_haptic os_i18n os_power os_ui svc_gnss svc_tiles board image_decode
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

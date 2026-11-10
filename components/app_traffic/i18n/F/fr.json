@@ -8,6 +8,7 @@
   "T_POSITION": "Position",
   "T_POS_ENC": "Position chiffrée",
   "T_POS_ENC_HINT": "FLARM chiffre la position de l'aéronef. Ses paquets disent qui il est et avec quelle force il est reçu, jamais où.",
+  "T_RETURN_MAP": "Retour à la carte",
   "T_SIGNAL": "Signal",
   "T_SPEED": "Vitesse",
   "T_TRACK": "Route",

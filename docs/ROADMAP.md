@@ -176,7 +176,7 @@ parser; built, never run (Phase 8).
 | GPS Info app | ✅ | Sky, Signal and Status views |
 | System time from GNSS | ✅ | Alongside SNTP |
 | Offline map | ✅ | `{z}/{x}/{y}` tiles from the card on the hardware JPEG decoder, LRU of decoded tiles, OSM attribution; PNG tiles on the shared background decoder |
-| Map layers | ✅ | Own position, Meshtastic nodes and waypoints, Remote ID and ADS-B aircraft |
+| Map layers | ✅ | Own position, Meshtastic nodes and waypoints, and one Air traffic layer: Remote ID, ADS-B, ADS-L and FANET aircraft |
 | Pinch to zoom | ✅ | Whole zoom levels; the place under the fingers stays put. V1 HI8561; GT9895/AMOLED unchecked on hardware |
 
 **Open**
@@ -567,9 +567,9 @@ Settings › Air traffic or the Traffic tile, for the session. FSK and LoRa
 measured exclusive on V1 (a LoRa beacon at −48 dBm: 11–15 packets per 40 s
 held in LoRa, 0–1 held in FSK). FLARM/ADS-L/FANET decoders host-tested
 against SoftRF and the EASA ADS-L specification; the 868 MHz screens checked
-in the simulator on constructed packets. **Owed:** any FLARM, ADS-L or FANET
+in the simulator on constructed packets, Maps included. **Owed:** any FLARM, ADS-L or FANET
 packet received on air (a field test at a gliding or paragliding site); FLARM
-positions are encrypted and not decoded; 868 MHz aircraft on Maps.
+positions are encrypted and not decoded.
 
 ### ADS-B on the LR2021 — `adsb`
 

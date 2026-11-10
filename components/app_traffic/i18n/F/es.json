@@ -8,6 +8,7 @@
   "T_POSITION": "Posición",
   "T_POS_ENC": "Posición cifrada",
   "T_POS_ENC_HINT": "FLARM cifra dónde está la aeronave. Sus paquetes dicen quién es y con qué intensidad se oye, nunca dónde.",
+  "T_RETURN_MAP": "Volver al mapa",
   "T_SIGNAL": "Señal",
   "T_SPEED": "Velocidad",
   "T_TRACK": "Rumbo",

@@ -8,6 +8,7 @@
   "T_POSITION": "Position",
   "T_POS_ENC": "Position verschlüsselt",
   "T_POS_ENC_HINT": "FLARM verschlüsselt, wo das Luftfahrzeug ist. Seine Pakete sagen, wer es ist und wie stark es empfangen wird, nie wo.",
+  "T_RETURN_MAP": "Zurück zur Karte",
   "T_SIGNAL": "Signal",
   "T_SPEED": "Geschwindigkeit",
   "T_TRACK": "Kurs",

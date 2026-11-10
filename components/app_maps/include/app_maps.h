@@ -44,6 +44,10 @@ void app_maps_set_mesh_handler(void (*fn)(uint32_t num));
  * address. */
 void app_maps_focus_adsb(uint32_t icao, double lat, double lon);
 void app_maps_set_adsb_handler(void (*fn)(uint32_t icao));
+/* The LR2021's 868 MHz aircraft (svc_air): the same seam, keyed on the
+ * protocol and its address. */
+void app_maps_focus_air(uint8_t proto, uint32_t addr, double lat, double lon);
+void app_maps_set_air_handler(void (*fn)(uint8_t proto, uint32_t addr));
 /* One-shot return from a detail opened by the map. Restores camera and selection. */
 bool app_maps_return(void);
 bool app_maps_has_return(void);
