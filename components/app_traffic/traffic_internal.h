@@ -34,9 +34,10 @@ typedef struct {
     bool     title_dim;      /* an address standing in for a name */
     air_mark_t mark;
     char     sub[80];
-    char     alt[40];        /* right column, top */
+    bool     sub_has_model; /* the specific model takes precedence over the generic type */
+    char     alt[40];        /* primary line, right */
     uint32_t alt_colour;
-    char     where[48];      /* right column, bottom */
+    char     where[48];      /* secondary line, right */
     bool     where_warn;     /* "no position", in amber */
     bool     alarm;          /* an emergency: the row's border says so */
     /* For the radar and the sort. */

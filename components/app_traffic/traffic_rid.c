@@ -617,9 +617,8 @@ size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->title_dim = a->uas_id[0] == '\0';
         it->mark = air_mark_rid(a);
         const bool located = rid_has_position(a);
-        snprintf(it->sub, sizeof it->sub, "%s \xC2\xB7 %s", odid_tech_name((odid_tech_t)a->tech),
-                 located ? status_str(a->odid.Location.Status) : T(T_NO_POS));
         if (located) {
+            snprintf(it->sub, sizeof it->sub, "%s", status_str(a->odid.Location.Status));
             fmt_1dp(it->alt, sizeof it->alt, a->odid.Location.Height, "m");
             it->alt_colour = 0xe6edf3;
         }

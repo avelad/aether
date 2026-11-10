@@ -115,9 +115,11 @@ tab. The radar's stepped slider sets a radius from 1 to 400 km, with 50 km
 selected at boot. It affects the radar view only. The radar uses the same
 aircraft silhouettes, colours and direction pointers as Maps. Radar labels
 appear where they fit without covering markers or other labels. The list
-shows the silhouette and type when known, including for contacts without a position.
-Every row carries its source tag (RID, ADS-B, FLARM, ADS-L, FANET) and opens
-that source's detail. "View on map" hands over to Maps.
+uses two lines in either orientation: identity with an optional silhouette
+and altitude, then the source tag, a short description, and the distance
+or position status. The identifier takes the icon's space when the type is
+unknown. The entire row opens the source's detail. "View on map" hands over
+to Maps.
 
 **On the map, one layer: Air traffic.** Maps draws every aircraft with a
 position, whichever radio heard it, under one switch, because the app lists
@@ -481,13 +483,15 @@ operator "ECM". tar1090-db's own owner column does not help outside the US:
 
 ### 8.6 On screen
 
-List, radar and detail ([README](README.md#air-traffic)); the airline, when the
-callsign names one, in the list, the detail and the map card. Altitude in feet -- what
-the aircraft reports -- with metres beside it; flight levels from 18,000 ft;
-speed in knots and km/h; vertical rate in ft/min and m/s. Three altitude bands
-colour the list, the radar and the map alike: below 10,000 ft, 10–30,000 ft,
-above. An emergency squawk (7500/7600/7700) or TC28 emergency outlines the
-row in red.
+The icon uses the transmitted emitter category. The list shows model and
+registration from the aircraft database when available, with the operator
+or registry country as a fallback. It shows
+altitude in feet or as a flight level from 18,000 ft. The detail includes
+the operator, metric conversions for altitude and speed, and vertical rate
+in ft/min and m/s. The map card also shows the operator when known. Three
+altitude bands colour the list, radar and map: below 10,000 ft, 10–30,000 ft,
+and above 30,000 ft. An emergency squawk (7500/7600/7700) or TC28 emergency
+outlines the row in red.
 
 The simulator replays the frames of §8.2 through the same chip path
 (`sim/adsb_replay.inc`), so its screenshots show what the air gave. Use

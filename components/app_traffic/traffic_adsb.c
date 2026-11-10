@@ -82,16 +82,19 @@ static void fmt_ft_m(char *out, size_t cap, int32_t ft)
     snprintf(out, cap, "%s \xC2\xB7 %s", f, m);
 }
 
-static void fmt_alt(char *out, size_t cap, const adsb_aircraft_t *a)
+static void fmt_alt(char *out, size_t cap, const adsb_aircraft_t *a, bool compact)
 {
-    if (!a->has_alt) { snprintf(out, cap, "\xE2\x80\x94"); return; }
     if (a->on_ground) { snprintf(out, cap, "%s", T(T_GROUND)); return; }
-    /* A flight level from 18,000 ft, as the aircraft is cleared to it; the
-     * metres beside it either way. */
+    if (!a->has_alt) { snprintf(out, cap, "%s", compact ? "" : "\xE2\x80\x94"); return; }
+    /* Use a flight level from 18,000 ft. The detail also shows metres. */
     if (a->alt_ft >= 18000) {
+        const int level = (int)((a->alt_ft + 50) / 100);
+        if (compact) { snprintf(out, cap, "FL%03d", level); return; }
         char m[24];
         fmt_grouped(m, sizeof m, ft_to_m(a->alt_ft), "m");
-        snprintf(out, cap, "FL%03d \xC2\xB7 %s", (int)((a->alt_ft + 50) / 100), m);
+        snprintf(out, cap, "FL%03d \xC2\xB7 %s", level, m);
+    } else if (compact) {
+        fmt_grouped(out, cap, a->alt_ft, "ft");
     } else {
         fmt_ft_m(out, cap, a->alt_ft);
     }
@@ -264,7 +267,7 @@ static void detail_refresh(void)
         detail_cell(F_AIRLINE, NULL, 0);
     }
 
-    fmt_alt(buf, sizeof buf, a);
+    fmt_alt(buf, sizeof buf, a, false);
     detail_cell(F_ALT, buf, air_mark_adsb_colour(a));
     if (a->has_gnss_alt) { fmt_ft_m(buf, sizeof buf, a->gnss_alt_ft); detail_cell(F_GNSS, buf, C_TEXT); }
     else detail_cell(F_GNSS, NULL, 0);
@@ -415,29 +418,24 @@ static void item_paint(tr_item_t *it, const adsb_aircraft_t *a, bool ref, double
     it->title_dim = a->callsign[0] == '\0';
     it->mark = air_mark_adsb(a->category);
 
-    /* The airline first when the callsign names one: its radiotelephony name
-     * ("IBEREXPRES"), or its registered name when it has none. Otherwise the
-     * state of registry. */
-    const char *cc = adsb_country(a->icao);
+    /* The registry's model and registration fit on the summary line. Fall
+     * back to operator or registry country when neither is available. */
     svc_adsb_info_t info;
-    const bool db = svc_adsb_lookup(a->icao, &info);
-    adsb_operator_t op;
-    size_t k = 0;
-    char *buf = it->sub;
-    const size_t cap = sizeof it->sub;
-    buf[0] = '\0';
-    if (a->callsign[0] && svc_adsb_operator(a->callsign, &op)) {
-        k = (size_t)snprintf(buf, cap, "%s", op.radio[0] ? op.radio : op.name);
+    if (svc_adsb_lookup(a->icao, &info) && (info.type[0] || info.reg[0])) {
+        snprintf(it->sub, sizeof it->sub, "%s%s%s", info.type,
+                 info.type[0] && info.reg[0] ? " · " : "", info.reg);
+        it->sub_has_model = info.type[0] != '\0';
     } else {
-        if (!a->callsign[0]) k = (size_t)snprintf(buf, cap, "%s", T(T_NO_CALLSIGN));
-        if (cc && k < cap) k += (size_t)snprintf(buf + k, cap - k, "%s%s", k ? " \xC2\xB7 " : "", cc);
+        adsb_operator_t op;
+        if (a->callsign[0] && svc_adsb_operator(a->callsign, &op)) {
+            snprintf(it->sub, sizeof it->sub, "%s", op.radio[0] ? op.radio : op.name);
+        } else {
+            const char *cc = adsb_country(a->icao);
+            if (cc) snprintf(it->sub, sizeof it->sub, "%s", cc);
+        }
     }
-    if (db && info.type[0] && k < cap)
-        k += (size_t)snprintf(buf + k, cap - k, " \xC2\xB7 %s", info.type);
-    if (db && info.reg[0] && k < cap)
-        snprintf(buf + k, cap - k, " \xC2\xB7 %s", info.reg);
 
-    fmt_alt(it->alt, sizeof it->alt, a);
+    fmt_alt(it->alt, sizeof it->alt, a, true);
     if (a->has_alt && a->has_vrate && !a->on_ground && (a->vrate_fpm > 256 || a->vrate_fpm < -256)) {
         const size_t n = strlen(it->alt);
         snprintf(it->alt + n, sizeof it->alt - n, " %s", a->vrate_fpm > 0 ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);

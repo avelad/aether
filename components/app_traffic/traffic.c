@@ -328,6 +328,25 @@ static void row_marker_draw(lv_event_t *e)
                   AIR_MARK_SIZE, r->mark, AIR_MARK_NO_TRACK, r->colour, false);
 }
 
+static lv_obj_t *row_line(lv_obj_t *row)
+{
+    lv_obj_t *line = plain(row);
+    lv_obj_set_size(line, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(line, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(line, 10, LV_PART_MAIN);
+    return line;
+}
+
+static lv_obj_t *row_text(lv_obj_t *line, const lv_font_t *font, uint32_t colour)
+{
+    lv_obj_t *label = text(line, font, colour);
+    lv_obj_set_size(label, 0, lv_font_get_line_height(font));
+    lv_obj_set_flex_grow(label, 1);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+    return label;
+}
+
 static void row_build(trow_t *r, lv_obj_t *parent)
 {
     lv_obj_t *row = lv_obj_create(parent);
@@ -340,47 +359,29 @@ static void row_build(trow_t *r, lv_obj_t *parent)
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 20, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(row, 6, LV_PART_MAIN);
     lv_obj_set_scrollable(row, false);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r);
 
-    r->marker = plain(row);
+    /* Both lines span the card. A long altitude cannot squeeze the metadata. */
+    lv_obj_t *primary = row_line(row);
+    r->marker = plain(primary);
     lv_obj_set_size(r->marker, AIR_MARK_SIZE, AIR_MARK_SIZE);
+    lv_obj_set_hidden(r->marker, true);
     lv_obj_add_event_cb(r->marker, row_marker_draw, LV_EVENT_DRAW_MAIN, r);
+    r->title = row_text(primary, &aether_font_26, 0xffffff);
+    r->alt = text(primary, &aether_font_26, C_TEXT);
 
-    lv_obj_t *left = plain(row);
-    lv_obj_set_size(left, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(left, 1);
-    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(left, 6, LV_PART_MAIN);
-    r->title = text(left, &aether_font_26, 0xffffff);
-    lv_obj_set_width(r->title, LV_PCT(100));
-    lv_label_set_long_mode(r->title, LV_LABEL_LONG_MODE_DOTS);
-
-    lv_obj_t *line = plain(left);
-    lv_obj_set_size(line, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(line, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(line, 10, LV_PART_MAIN);
+    lv_obj_t *line = row_line(row);
     r->tag = text(line, &aether_font_16, 0xffffff);
     lv_obj_set_style_bg_opa(r->tag, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(r->tag, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(r->tag, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(r->tag, 2, LV_PART_MAIN);
-    r->sub = text(line, &aether_font_20, C_DIM);
-    lv_obj_set_width(r->sub, 0);
-    lv_obj_set_flex_grow(r->sub, 1);
-    lv_label_set_long_mode(r->sub, LV_LABEL_LONG_MODE_DOTS);
-
-    lv_obj_t *right = plain(row);
-    lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    lv_obj_set_style_pad_row(right, 4, LV_PART_MAIN);
-    r->alt = text(right, &aether_font_26, C_TEXT);
-    r->where = text(right, &aether_font_20, C_DIM);
+    r->sub = row_text(line, &aether_font_20, C_DIM);
+    r->where = text(line, &aether_font_20, C_DIM);
 }
 
 static void row_paint(trow_t *r, const tr_item_t *it)
@@ -388,6 +389,7 @@ static void row_paint(trow_t *r, const tr_item_t *it)
     if (r->mark != it->mark || r->colour != it->colour) {
         r->mark = it->mark;
         r->colour = it->colour;
+        lv_obj_set_hidden(r->marker, r->mark == AIR_MARK_UNKNOWN);
         lv_obj_invalidate(r->marker);
     }
     set_text(r->title, it->title);
@@ -397,7 +399,7 @@ static void row_paint(trow_t *r, const tr_item_t *it)
     lv_obj_set_style_bg_color(r->tag, lv_color_hex(SRC_COLOUR[it->src]), LV_PART_MAIN);
     if (!it->sub[0]) {
         set_text(r->sub, T(MARK_NAME[it->mark]));
-    } else if (it->mark == AIR_MARK_UNKNOWN) {
+    } else if (it->mark == AIR_MARK_UNKNOWN || it->sub_has_model) {
         set_text(r->sub, it->sub);
     } else {
         char sub[sizeof it->sub + 40];
