@@ -170,7 +170,8 @@ static lv_obj_t *make_grid(lv_obj_t *box)
     /* Centre along the row, so a last row that is not full sits under the
      * middle of the ones above instead of hanging off the left edge. A full
      * row is unaffected — it has no slack to distribute. */
-    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+    /* Align the icons even when a translated caption wraps. */
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(g, false);
     return g;
