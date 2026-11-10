@@ -1,8 +1,6 @@
-/* 24 px coverage masks for the map symbols, in flash. Each pair is the
+/* 24 px coverage masks for the aircraft symbols, in flash. Each pair is the
  * white rim followed by the tinted silhouette. Rasterize the outlines below
  * on a 32 x 32 viewBox, with a round 3.2-unit stroke for the rim. */
-#define AIR_MARK_SIZE 24
-
 /* unknown
  * <path fill-rule="evenodd" d="M16 5.6a10.4 10.4 0 1 0 0 20.8 10.4 10.4 0 0 0 0-20.8Zm0 4.1a6.3 6.3 0 1
  * 1 0 12.6 6.3 6.3 0 0 1 0-12.6Z"/>

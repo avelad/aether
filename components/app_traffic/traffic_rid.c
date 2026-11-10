@@ -49,7 +49,16 @@ static const char *enum_str(int base, int count, int v)
     if (v < 0 || v >= count) return T(T_UNKNOWN);
     return T(base + v);
 }
-static const char *ua_type_str(int v)   { return enum_str(T_UA_0, 16, v); }
+static const char *ua_type_str(int v)
+{
+    /* Generated keys are sorted as strings, so T_UA_10 follows T_UA_1. */
+    static const int ids[] = {
+        T_UA_0, T_UA_1, T_UA_2, T_UA_3, T_UA_4, T_UA_5, T_UA_6, T_UA_7,
+        T_UA_8, T_UA_9, T_UA_10, T_UA_11, T_UA_12, T_UA_13, T_UA_14, T_UA_15,
+    };
+    return T(v >= 0 && (size_t)v < sizeof ids / sizeof *ids ? ids[v] : T_UNKNOWN);
+}
+
 static const char *id_type_str(int v)   { return enum_str(T_IDT_0, 5, v); }
 static const char *status_str(int v)    { return enum_str(T_ST_0, 5, v); }
 static const char *height_ref_str(int v){ return enum_str(T_HR_0, 2, v); }
@@ -606,6 +615,7 @@ size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         rid_key(a, it->key, sizeof it->key);
         snprintf(it->title, sizeof it->title, "%s", it->key);
         it->title_dim = a->uas_id[0] == '\0';
+        it->mark = air_mark_rid(a);
         const bool located = rid_has_position(a);
         snprintf(it->sub, sizeof it->sub, "%s \xC2\xB7 %s", odid_tech_name((odid_tech_t)a->tech),
                  located ? status_str(a->odid.Location.Status) : T(T_NO_POS));
@@ -635,9 +645,10 @@ size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->has_pos = located;
         it->lat = a->odid.Location.Latitude;
         it->lon = a->odid.Location.Longitude;
-        it->has_track = located && a->odid.Location.Direction < 360.0f;
+        it->has_track = located && a->odid.Location.Direction >= MIN_DIR &&
+                        a->odid.Location.Direction <= MAX_DIR;
         it->track_deg = a->odid.Location.Direction;
-        it->colour = 0xff7b72;
+        it->colour = AIR_MARK_RID_COLOUR;
         snprintf(it->radar_name, sizeof it->radar_name, "%s", it->key);
         if (located)
             snprintf(it->radar_alt, sizeof it->radar_alt, "%d m", (int)lroundf(a->odid.Location.Height));

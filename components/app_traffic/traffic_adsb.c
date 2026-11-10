@@ -49,16 +49,6 @@ static const char *T(int id)
 #define C_ACCENT  0x1f6feb
 #define C_AMBER   0xf0b849
 #define C_RED     0xff7b72
-/* Altitude bands, the same three on the list, the radar and the map. */
-#define C_LOW     0xf0a030          /* below 10,000 ft */
-#define C_MID     0x3fc1b0          /* 10,000 to 30,000 ft */
-#define C_HIGH    0x8f8cff          /* above 30,000 ft */
-
-static uint32_t alt_colour(const adsb_aircraft_t *a)
-{
-    if (!a->has_alt) return C_DIM;
-    return a->alt_ft < 10000 ? C_LOW : a->alt_ft <= 30000 ? C_MID : C_HIGH;
-}
 
 /* ------------------------------------------------------------- formatting */
 
@@ -275,7 +265,7 @@ static void detail_refresh(void)
     }
 
     fmt_alt(buf, sizeof buf, a);
-    detail_cell(F_ALT, buf, alt_colour(a));
+    detail_cell(F_ALT, buf, air_mark_adsb_colour(a));
     if (a->has_gnss_alt) { fmt_ft_m(buf, sizeof buf, a->gnss_alt_ft); detail_cell(F_GNSS, buf, C_TEXT); }
     else detail_cell(F_GNSS, NULL, 0);
 
@@ -423,6 +413,7 @@ static void item_paint(tr_item_t *it, const adsb_aircraft_t *a, bool ref, double
     it->id = a->icao;
     ident(a, it->title, sizeof it->title);
     it->title_dim = a->callsign[0] == '\0';
+    it->mark = air_mark_adsb(a->category);
 
     /* The airline first when the callsign names one: its radiotelephony name
      * ("IBEREXPRES"), or its registered name when it has none. Otherwise the
@@ -451,7 +442,7 @@ static void item_paint(tr_item_t *it, const adsb_aircraft_t *a, bool ref, double
         const size_t n = strlen(it->alt);
         snprintf(it->alt + n, sizeof it->alt - n, " %s", a->vrate_fpm > 0 ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);
     }
-    it->alt_colour = alt_colour(a);
+    it->alt_colour = air_mark_adsb_colour(a);
 
     if (a->has_pos && ref) {
         const double d = adsb_distance_m(rlat, rlon, a->lat, a->lon);
@@ -475,7 +466,7 @@ static void item_paint(tr_item_t *it, const adsb_aircraft_t *a, bool ref, double
     it->lon = a->lon;
     it->has_track = a->has_track;
     it->track_deg = (float)a->track_deg;
-    it->colour = alt_colour(a);
+    it->colour = it->alt_colour;
     ident(a, it->radar_name, sizeof it->radar_name);
     if (a->has_alt && !a->on_ground)
         snprintf(it->radar_alt, sizeof it->radar_alt, "%03d", (int)((a->alt_ft + 50) / 100) % 1000);
@@ -512,7 +503,7 @@ void traffic_adsb_trails(lv_layer_t *layer, int32_t cx, int32_t cy, double scale
         if (!ac->has_pos || adsb_distance_m(rlat, rlon, ac->lat, ac->lon) > range_m) continue;
         adsb_point_t pts[ADSB_TRACK_POINTS];
         const size_t np = adsb_track_read(ac, pts, ADSB_TRACK_POINTS);
-        line.color = lv_color_hex(alt_colour(ac));
+        line.color = lv_color_hex(air_mark_adsb_colour(ac));
         for (size_t k = 1; k < np; k++) {
             double p[2][2];
             for (int q = 0; q < 2; q++) {

@@ -112,8 +112,10 @@ PSRAM, allocated on the first choice.
 **List** (nearest first), **Radar** (around the GNSS fix) and **Monitor**.
 In landscape, the list and radar sit side by side, with Monitor as the second
 tab. The radar's stepped slider sets a radius from 1 to 400 km, with 50 km
-selected at boot. It affects the radar view only. Radar markers use coral for
-Remote ID, altitude bands for ADS-B, teal for ADS-L and violet for FANET.
+selected at boot. It affects the radar view only. The radar uses the same
+aircraft silhouettes, colours and direction pointers as Maps. Radar labels
+appear where they fit without covering markers or other labels. The list
+shows the silhouette and type when known, including for contacts without a position.
 Every row carries its source tag (RID, ADS-B, FLARM, ADS-L, FANET) and opens
 that source's detail. "View on map" hands over to Maps.
 

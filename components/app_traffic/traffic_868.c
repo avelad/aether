@@ -39,7 +39,6 @@ static const char *T(int id)
 #define C_AMBER 0xf0b849
 static const char *const PROTO_NAME[SVC_AIR_PROTO_COUNT] = {"FLARM", "ADS-L", "FANET"};
 /* Match the protocol markers on the map. */
-static const uint32_t PROTO_COLOUR[SVC_AIR_PROTO_COUNT] = {C_AMBER, 0x56d4c4, 0xa39cff};
 
 static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
 
@@ -96,6 +95,7 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->id = a->addr;
         ident(a, it->title, sizeof it->title);
         it->title_dim = true;
+        it->mark = air_mark_868(a);
         /* The tag already names the protocol; the subtitle says how it moves. */
         if (a->proto == SVC_AIR_FLARM && !a->has_pos)
             snprintf(it->sub, sizeof it->sub, "%s", T(T_POS_ENC));
@@ -124,7 +124,7 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->lon = a->lon;
         it->has_track = a->has_track;
         it->track_deg = a->track_deg;
-        it->colour = PROTO_COLOUR[a->proto];
+        it->colour = air_mark_868_colour(a->proto);
         snprintf(it->radar_name, sizeof it->radar_name, "%s", it->title);
         if (a->has_alt) snprintf(it->radar_alt, sizeof it->radar_alt, "%ld m", (long)a->alt_m);
     }

@@ -1366,6 +1366,7 @@ static int run_remoteid_test(void)
         step("receiver refresh preserves aircraft rows", first &&
              first == find_by_text(lv_screen_active(), "SYNTH-ALPHA-0001"));
         step("aircraft row still opens detail", click_text("SYNTH-ALPHA-0001") && os_view_depth() == 2);
+        step("detail shows the declared Remote ID aircraft type", says("Helicopter/Multirotor"));
         os_view_pop();
         app_maps_focus(40.4172, -3.6928, "SYNTH-BRAVO-0002");
         os_app_open("maps"); settle(650);

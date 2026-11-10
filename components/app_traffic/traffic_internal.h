@@ -15,7 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "lvgl.h"
+#include "os_air_marker.h"
 
 typedef enum {
     TR_RID = 0,
@@ -32,6 +32,7 @@ typedef struct {
     char     key[24];        /* Remote ID: rid_key() */
     char     title[40];
     bool     title_dim;      /* an address standing in for a name */
+    air_mark_t mark;
     char     sub[80];
     char     alt[40];        /* right column, top */
     uint32_t alt_colour;
@@ -43,8 +44,8 @@ typedef struct {
     double   lat, lon;
     bool     has_track;
     float    track_deg;
-    uint32_t colour;         /* the radar marker */
-    char     radar_name[16];
+    uint32_t colour;         /* the list and radar markers */
+    char     radar_name[24];
     char     radar_alt[8];
     uint32_t age_ms;
 } tr_item_t;

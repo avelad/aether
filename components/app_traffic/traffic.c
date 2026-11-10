@@ -75,6 +75,17 @@ bool traffic_reference(double *lat, double *lon) { return svc_adsb_reference(lat
 /* The source's tag on a row: a name, and a colour to find it by. */
 static const char *const SRC_TAG[TR_SRC_COUNT] = {"RID", "ADS-B", "FLARM", "ADS-L", "FANET"};
 static const uint32_t SRC_COLOUR[TR_SRC_COUNT] = {0xb4373b, 0x1f5fbf, 0x9a6a00, 0x1f7f73, 0x5b55c9};
+static const int MARK_NAME[] = {
+    [AIR_MARK_UNKNOWN] = T_KIND_UNKNOWN,
+    [AIR_MARK_PLANE] = T_KIND_PLANE,
+    [AIR_MARK_HELI] = T_KIND_ROTOR,
+    [AIR_MARK_DRONE] = T_KIND_DRONE,
+    [AIR_MARK_GLIDER] = T_KIND_GLIDER,
+    [AIR_MARK_PARAGLIDER] = T_KIND_PARAGLIDER,
+    [AIR_MARK_HANG_GLIDER] = T_KIND_HANG_GLIDER,
+    [AIR_MARK_BALLOON] = T_KIND_BALLOON,
+    [AIR_MARK_PARACHUTE] = T_KIND_PARACHUTE,
+};
 
 static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
 
@@ -107,7 +118,9 @@ typedef struct {
     uint8_t src;
     uint32_t id;
     char key[24];
-    lv_obj_t *row, *title, *tag, *sub, *alt, *where;
+    lv_obj_t *row, *marker, *title, *tag, *sub, *alt, *where;
+    air_mark_t mark;
+    uint32_t colour;
     bool live;
 } trow_t;
 EXT_RAM_BSS_ATTR static trow_t s_rows[MAX_ITEMS];
@@ -305,6 +318,16 @@ static trow_t *row_find(const tr_item_t *it)
     return NULL;
 }
 
+static void row_marker_draw(lv_event_t *e)
+{
+    const trow_t *r = lv_event_get_user_data(e);
+    if (r->mark == AIR_MARK_UNKNOWN) return;
+    lv_area_t a;
+    lv_obj_get_coords(r->marker, &a);
+    air_mark_draw(lv_event_get_layer(e), a.x1 + AIR_MARK_SIZE / 2, a.y1 + AIR_MARK_SIZE / 2,
+                  AIR_MARK_SIZE, r->mark, AIR_MARK_NO_TRACK, r->colour, false);
+}
+
 static void row_build(trow_t *r, lv_obj_t *parent)
 {
     lv_obj_t *row = lv_obj_create(parent);
@@ -322,6 +345,10 @@ static void row_build(trow_t *r, lv_obj_t *parent)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r);
+
+    r->marker = plain(row);
+    lv_obj_set_size(r->marker, AIR_MARK_SIZE, AIR_MARK_SIZE);
+    lv_obj_add_event_cb(r->marker, row_marker_draw, LV_EVENT_DRAW_MAIN, r);
 
     lv_obj_t *left = plain(row);
     lv_obj_set_size(left, 0, LV_SIZE_CONTENT);
@@ -358,12 +385,25 @@ static void row_build(trow_t *r, lv_obj_t *parent)
 
 static void row_paint(trow_t *r, const tr_item_t *it)
 {
+    if (r->mark != it->mark || r->colour != it->colour) {
+        r->mark = it->mark;
+        r->colour = it->colour;
+        lv_obj_invalidate(r->marker);
+    }
     set_text(r->title, it->title);
     lv_obj_set_style_text_color(r->title, lv_color_hex(it->title_dim ? 0xb3becb : 0xffffff),
                                 LV_PART_MAIN);
     set_text(r->tag, SRC_TAG[it->src]);
     lv_obj_set_style_bg_color(r->tag, lv_color_hex(SRC_COLOUR[it->src]), LV_PART_MAIN);
-    set_text(r->sub, it->sub);
+    if (!it->sub[0]) {
+        set_text(r->sub, T(MARK_NAME[it->mark]));
+    } else if (it->mark == AIR_MARK_UNKNOWN) {
+        set_text(r->sub, it->sub);
+    } else {
+        char sub[sizeof it->sub + 40];
+        snprintf(sub, sizeof sub, "%s · %s", T(MARK_NAME[it->mark]), it->sub);
+        set_text(r->sub, sub);
+    }
     set_text(r->alt, it->alt);
     lv_obj_set_hidden(r->alt, it->alt[0] == '\0');
     lv_obj_set_style_text_color(r->alt, lv_color_hex(it->alt_colour), LV_PART_MAIN);
@@ -461,6 +501,35 @@ static void sync_list(bool ref, double rlat, double rlon)
 
 /* ------------------------------------------------------------------ radar */
 
+typedef struct {
+    const tr_item_t *item;
+    lv_point_t point;
+    lv_area_t marker, label;
+    bool labelled;
+} radar_contact_t;
+
+EXT_RAM_BSS_ATTR static radar_contact_t s_radar_contacts[MAX_ITEMS];
+
+static bool radar_overlaps(const lv_area_t *a, const lv_area_t *b)
+{
+    return a->x1 <= b->x2 && b->x1 <= a->x2 && a->y1 <= b->y2 && b->y1 <= a->y2;
+}
+
+static bool radar_label_fits(const lv_area_t *label, const lv_area_t *view,
+                             const lv_area_t *reserved, size_t reserved_n, size_t count)
+{
+    if (label->x1 < view->x1 || label->x2 > view->x2 ||
+        label->y1 < view->y1 || label->y2 > view->y2) return false;
+    for (size_t i = 0; i < reserved_n; i++)
+        if (radar_overlaps(label, &reserved[i])) return false;
+    for (size_t i = 0; i < count; i++) {
+        const radar_contact_t *c = &s_radar_contacts[i];
+        if (radar_overlaps(label, &c->marker) ||
+            (c->labelled && radar_overlaps(label, &c->label))) return false;
+    }
+    return true;
+}
+
 static void radar_draw(lv_event_t *e)
 {
     lv_obj_t *obj = lv_event_get_target(e);
@@ -485,6 +554,8 @@ static void radar_draw(lv_event_t *e)
     lab.font = &aether_font_16;
     lab.color = lv_color_hex(0x6b7f96);
     static const double frac[3] = {0.25, 0.5, 1.0};
+    lv_area_t reserved[sizeof frac / sizeof *frac + 1];
+    size_t reserved_n = 0;
     const int range_km = RANGE_KM[s_range_level];
     for (int i = 0; i < 3; i++) {
         ring.radius = (uint16_t)(R * frac[i]);
@@ -496,8 +567,11 @@ static void radar_draw(lv_event_t *e)
         localise(t);
         lab.text = t;
         lab.text_local = 1;
-        const lv_area_t la = {cx + 4, cy - (int32_t)(R * frac[i]) + 2, cx + 140,
-                              cy - (int32_t)(R * frac[i]) + 24};
+        lv_point_t label_size;
+        lv_text_get_size(&label_size, t, lab.font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        const int32_t y = cy - (int32_t)(R * frac[i]) + 2;
+        const lv_area_t la = {cx + 4, y, cx + 4 + label_size.x - 1, y + label_size.y - 1};
+        reserved[reserved_n++] = la;
         lv_draw_label(layer, &lab, &la);
     }
     lab.text = "N";
@@ -512,12 +586,14 @@ static void radar_draw(lv_event_t *e)
     me.radius = LV_RADIUS_CIRCLE;
     const lv_area_t ma = {cx - 7, cy - 7, cx + 7, cy + 7};
     lv_draw_rect(layer, &me, &ma);
+    reserved[reserved_n++] = ma;
 
     const double range_m = range_km * 1000.0;
     const double scale = R / range_m;
     if (svc_air_lr() == SVC_AIR_LR_ADSB)
         traffic_adsb_trails(layer, cx, cy, scale, rlat, rlon, range_m);
 
+    size_t count = 0;
     for (size_t i = 0; i < s_item_n; i++) {
         const tr_item_t *it = &s_items[i];
         if (!it->has_pos) continue;
@@ -527,49 +603,53 @@ static void radar_draw(lv_event_t *e)
         const int32_t px = cx + (int32_t)lround(sin(b) * d * scale);
         const int32_t py = cy - (int32_t)lround(cos(b) * d * scale);
 
-        if (it->has_track) {
-            /* An arrowhead with a notched tail, so the nose cannot be mistaken
-             * for a side: a plain triangle this small reads the same three ways. */
-            const double hdg = it->track_deg * M_PI / 180.0;
-            static const double DART[2][3][2] = {{{0, -18}, {10, 12}, {0, 5}},
-                                                 {{0, -18}, {-10, 12}, {0, 5}}};
-            lv_draw_triangle_dsc_t tri;
-            lv_draw_triangle_dsc_init(&tri);
-            tri.color = lv_color_hex(it->colour);
-            tri.opa = LV_OPA_COVER;
-            for (int half = 0; half < 2; half++) {
-                for (int k = 0; k < 3; k++) {
-                    const double x = DART[half][k][0], y = DART[half][k][1];
-                    tri.p[k].x = (int32_t)lround(px + x * cos(hdg) - y * sin(hdg));
-                    tri.p[k].y = (int32_t)lround(py + x * sin(hdg) + y * cos(hdg));
-                }
-                lv_draw_triangle(layer, &tri);
-            }
-        } else {
-            /* No heading said: a dot, not a dart pointing north by default. */
-            lv_draw_rect_dsc_t dot;
-            lv_draw_rect_dsc_init(&dot);
-            dot.bg_color = lv_color_hex(it->colour);
-            dot.radius = LV_RADIUS_CIRCLE;
-            const lv_area_t da = {px - 8, py - 8, px + 8, py + 8};
-            lv_draw_rect(layer, &dot, &da);
-        }
+        air_mark_draw(layer, px, py, AIR_MARK_SIZE, it->mark,
+                      it->has_track ? it->track_deg : AIR_MARK_NO_TRACK, it->colour, false);
+        const int32_t reach = AIR_MARK_SIZE / 2 + (it->has_track ? 9 : 1);
+        s_radar_contacts[count++] = (radar_contact_t){
+            .item = it, .point = {px, py},
+            .marker = {px - reach, py - reach, px + reach, py + reach},
+        };
+    }
 
+    /* At wide ranges nearby contacts bunch up. Use both sides of a marker
+     * before hiding its label, and leave the silhouettes visible. */
+    for (size_t i = 0; i < count; i++) {
+        radar_contact_t *c = &s_radar_contacts[i];
+        const tr_item_t *it = c->item;
+        const int32_t px = c->point.x, py = c->point.y;
         lv_draw_label_dsc_t nl;
         lv_draw_label_dsc_init(&nl);
         nl.font = &aether_font_20;
         nl.color = lv_color_hex(it->colour);
         nl.text = it->radar_name;
         nl.text_local = 1;
-        int32_t lx = px + 18;
-        if (lx + 140 > a.x2) lx = px - 18 - 140;
-        const lv_area_t la = {lx, py - 22, lx + 140, py};
+        lv_point_t name, alt = {0};
+        lv_text_get_size(&name, nl.text, nl.font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (it->radar_alt[0])
+            lv_text_get_size(&alt, it->radar_alt, &aether_font_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        const int32_t width = LV_MAX(name.x, alt.x);
+        const int32_t gap = it->has_track ? 24 : AIR_MARK_SIZE / 2 + 4;
+        const int32_t sides[] = {px - gap - width, px + gap};
+        const int preferred = px >= cx;
+        const int32_t bottom = py + alt.y - 1;
+        int32_t lx = sides[preferred];
+        lv_area_t label = {lx, py - name.y, lx + width - 1, bottom};
+        if (!radar_label_fits(&label, &a, reserved, reserved_n, count)) {
+            lx = sides[1 - preferred];
+            label.x1 = lx;
+            label.x2 = lx + width - 1;
+            if (!radar_label_fits(&label, &a, reserved, reserved_n, count)) continue;
+        }
+        c->label = label;
+        c->labelled = true;
+        const lv_area_t la = {label.x1, label.y1, label.x2, py - 1};
         lv_draw_label(layer, &nl, &la);
         if (it->radar_alt[0]) {
             nl.text = it->radar_alt;
             nl.font = &aether_font_16;
             nl.color = lv_color_hex(C_DIM);
-            const lv_area_t lb = {lx, py, lx + 140, py + 20};
+            const lv_area_t lb = {label.x1, py, label.x2, label.y2};
             lv_draw_label(layer, &nl, &lb);
         }
     }
