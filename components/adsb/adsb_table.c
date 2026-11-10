@@ -11,8 +11,7 @@
  * for the CPR resolution and the time stamps. Faster than any airliner. */
 #define MAX_SPEED_MPS    400.0
 #define POS_SLACK_M      2000.0
-/* The local decode is unambiguous within half a zone: 180 NM airborne. */
-#define LOCAL_RANGE_M    333000.0
+/* Surface CPR needs a nearby reference to select the right zone. */
 #define SURFACE_RANGE_M  83000.0
 /* A track point at most this often, so the ring covers minutes, not seconds. */
 #define TRACK_EVERY_MS   4000u
@@ -93,16 +92,9 @@ static void ingest_cpr(adsb_table_t *t, adsb_aircraft_t *a, const adsb_msg_t *m,
                !a->cpr_surface[1] && a->cpr_ms[k] - a->cpr_ms[1 - k] <= CPR_PAIR_MS) {
         got = adsb_cpr_airborne_pair(a->cpr_lat[0], a->cpr_lon[0], a->cpr_lat[1], a->cpr_lon[1],
                                      m->cpr_odd, &lat, &lon);
-        /* A global decode is unambiguous, but far from here it is a decode
-         * error more often than an aircraft: nothing is heard from 400 km. */
-        if (got && has_ref && adsb_distance_m(ref_lat, ref_lon, lat, lon) > LOCAL_RANGE_M) got = false;
-    } else if (has_ref) {
-        if (m->cpr_surface)
-            adsb_cpr_surface_ref(m->cpr_odd, m->cpr_lat, m->cpr_lon, ref_lat, ref_lon, &lat, &lon);
-        else
-            adsb_cpr_airborne_ref(m->cpr_odd, m->cpr_lat, m->cpr_lon, ref_lat, ref_lon, &lat, &lon);
-        got = adsb_distance_m(ref_lat, ref_lon, lat, lon) <=
-              (m->cpr_surface ? SURFACE_RANGE_M : LOCAL_RANGE_M);
+    } else if (m->cpr_surface && has_ref) {
+        adsb_cpr_surface_ref(m->cpr_odd, m->cpr_lat, m->cpr_lon, ref_lat, ref_lon, &lat, &lon);
+        got = adsb_distance_m(ref_lat, ref_lon, lat, lon) <= SURFACE_RANGE_M;
     }
     if (!got || !position_plausible(t, a, lat, lon, now_ms)) return;
     a->has_pos = true;

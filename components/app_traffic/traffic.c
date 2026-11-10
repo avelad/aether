@@ -88,15 +88,17 @@ static void localise(char *s)
 
 #define MAX_ITEMS (RID_MAX + ADSB_MAX + SVC_AIR_MAX)
 enum { TAB_LIST, TAB_RADAR, TAB_MONITOR };
+enum { DEFAULT_RANGE_LEVEL = 6 };
+static const int RANGE_KM[] = {1, 2, 5, 10, 20, 25, 50, 75, 100, 150, 200, 300, 400};
 
 static lv_obj_t *s_root, *s_header, *s_body, *s_list, *s_radar_box, *s_radar, *s_monitor;
 static lv_obj_t *s_inline, *s_note, *s_src, *s_src_label;
 static lv_obj_t *s_tab[3];
-static lv_obj_t *s_range_box, *s_radar_note, *s_empty;
+static lv_obj_t *s_range_value, *s_radar_note, *s_empty;
 static lv_timer_t *s_tick;
 static bool s_wide, s_gnss_held;
 static int s_tab_on = TAB_LIST;
-static int s_range_km = 50;
+static int32_t s_range_level = DEFAULT_RANGE_LEVEL;
 
 EXT_RAM_BSS_ATTR static tr_item_t s_items[MAX_ITEMS];
 static size_t s_item_n;
@@ -483,11 +485,14 @@ static void radar_draw(lv_event_t *e)
     lab.font = &aether_font_16;
     lab.color = lv_color_hex(0x6b7f96);
     static const double frac[3] = {0.25, 0.5, 1.0};
+    const int range_km = RANGE_KM[s_range_level];
     for (int i = 0; i < 3; i++) {
         ring.radius = (uint16_t)(R * frac[i]);
         lv_draw_arc(layer, &ring);
         char t[16];
-        snprintf(t, sizeof t, "%g km", s_range_km * frac[i]);
+        const double km = range_km * frac[i];
+        if (km < 1.0) snprintf(t, sizeof t, "%.0f m", km * 1000.0);
+        else snprintf(t, sizeof t, "%g km", km);
         localise(t);
         lab.text = t;
         lab.text_local = 1;
@@ -508,7 +513,7 @@ static void radar_draw(lv_event_t *e)
     const lv_area_t ma = {cx - 7, cy - 7, cx + 7, cy + 7};
     lv_draw_rect(layer, &me, &ma);
 
-    const double range_m = s_range_km * 1000.0;
+    const double range_m = range_km * 1000.0;
     const double scale = R / range_m;
     if (svc_air_lr() == SVC_AIR_LR_ADSB)
         traffic_adsb_trails(layer, cx, cy, scale, rlat, rlon, range_m);
@@ -572,12 +577,11 @@ static void radar_draw(lv_event_t *e)
 
 static void range_cb(lv_event_t *e)
 {
-    s_range_km = (int)(intptr_t)lv_event_get_user_data(e);
-    for (uint32_t i = 0; s_range_box && i < lv_obj_get_child_count(s_range_box); i++) {
-        lv_obj_t *c = lv_obj_get_child(s_range_box, (int32_t)i);
-        chip_paint(c, (int)(intptr_t)lv_obj_get_user_data(c) == s_range_km);
-    }
-    if (s_radar) lv_obj_invalidate(s_radar);
+    const int32_t level = lv_slider_get_value(lv_event_get_target(e));
+    if (level == s_range_level) return;
+    s_range_level = level;
+    lv_label_set_text_fmt(s_range_value, "%d km", RANGE_KM[level]);
+    lv_obj_invalidate(s_radar);
 }
 
 static void gnss_on_cb(lv_event_t *e)
@@ -864,18 +868,30 @@ static void build_radar(lv_obj_t *parent)
         lv_obj_center(l);
     }
 
-    s_range_box = plain(s_radar_box);
-    lv_obj_set_size(s_range_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_range_box, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(s_range_box, OS_CHIP_GAP, LV_PART_MAIN);
-    static const int RANGES[3] = {25, 50, 100};
-    for (int i = 0; i < 3; i++) {
-        char t[16];
-        snprintf(t, sizeof t, "%d km", RANGES[i]);
-        lv_obj_t *c = chip(s_range_box, t, range_cb, (void *)(intptr_t)RANGES[i]);
-        lv_obj_set_user_data(c, (void *)(intptr_t)RANGES[i]);
-        chip_paint(c, RANGES[i] == s_range_km);
-    }
+    lv_obj_t *range = plain(s_radar_box);
+    lv_obj_set_size(range, LV_PCT(100), OS_ROW_MIN);
+    const int32_t last = (int32_t)(sizeof RANGE_KM / sizeof RANGE_KM[0]) - 1;
+    lv_obj_t *min = text(range, &aether_font_16, C_DIM);
+    lv_obj_t *max = text(range, &aether_font_16, C_DIM);
+    lv_label_set_text_fmt(min, "%d km", RANGE_KM[0]);
+    lv_label_set_text_fmt(max, "%d km", RANGE_KM[last]);
+    lv_obj_align(min, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_align(max, LV_ALIGN_RIGHT_MID, 0, 0);
+    s_range_value = text(range, &aether_font_20, C_TEXT);
+    lv_label_set_text_fmt(s_range_value, "%d km", RANGE_KM[s_range_level]);
+    lv_obj_align(s_range_value, LV_ALIGN_TOP_MID, 0, 0);
+
+    lv_obj_t *slider = lv_slider_create(range);
+    lv_obj_set_size(slider, LV_PCT(70), 12);
+    lv_obj_center(slider);
+    os_touch_reach(slider, OS_TOUCH_FLOOR, 12);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(C_EDGE), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(C_ACCENT), LV_PART_KNOB);
+    lv_slider_set_range(slider, 0, last);
+    lv_slider_set_value(slider, s_range_level, LV_ANIM_OFF);
+    lv_obj_add_event_cb(slider, range_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
 static void build_face(lv_obj_t *root)
@@ -987,7 +1003,7 @@ static void face_reset(void)
     memset(s_mon_val, 0, sizeof s_mon_val);
     s_header = s_body = s_list = s_radar_box = s_radar = s_monitor = NULL;
     s_inline = s_note = s_src = s_src_label = NULL;
-    s_range_box = s_radar_note = s_empty = NULL;
+    s_range_value = s_radar_note = s_empty = NULL;
     s_mon_recent = s_mon_since = NULL;
     s_empty_kind = 0;
 }

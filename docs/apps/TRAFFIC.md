@@ -109,11 +109,13 @@ PSRAM, allocated on the first choice.
 
 ## 5. On screen
 
-**List** (nearest first), **Radar** (25/50/100 km around the GNSS fix) and
-**Monitor**; in landscape, the list and radar side by side with Monitor as
-the second tab. Every row carries a tag naming its source (RID, ADS-B, FLARM,
-ADS-L, FANET) and opens that source's own detail; "View on map" hands over to
-Maps.
+**List** (nearest first), **Radar** (around the GNSS fix) and **Monitor**.
+In landscape, the list and radar sit side by side, with Monitor as the second
+tab. The radar's stepped slider sets a radius from 1 to 400 km, with 50 km
+selected at boot. It affects the radar view only. Radar markers use coral for
+Remote ID, altitude bands for ADS-B, teal for ADS-L and violet for FANET.
+Every row carries its source tag (RID, ADS-B, FLARM, ADS-L, FANET) and opens
+that source's detail. "View on map" hands over to Maps.
 
 **On the map, one layer: Air traffic.** Maps draws every aircraft with a
 position, whichever radio heard it, under one switch, because the app lists
@@ -359,13 +361,13 @@ against frames and noise the LR2021 received in §8.2.
   address already heard in a self-checking frame, and never create an aircraft.
 - **Ambiguous bits.** A bit whose two chips agree ("11", "00") is tried both
   ways, up to two per frame.
-- **Positions.** The first fix needs an even and an odd frame within 10 s (the
-  global CPR decode) or the receiver's own GNSS position (local decode, valid to
-  180 NM). After that each frame decodes against the aircraft's last position.
-  A position must be reachable from the previous one at 400 m/s plus 2 km, and a
-  global decode more than 333 km from the receiver is refused: a single wrong
-  latitude bit moves an aircraft a hundred kilometres and the CRC was not asked
-  about it.
+- **Positions.** An airborne aircraft first gains a position when an even and
+  an odd frame arrive within 10 s and yield a global CPR fix. The pair resolves
+  the position at any distance from the receiver.
+  An initial surface fix uses the receiver's GNSS as a local reference and
+  must fall within 83 km of it. With a recent position, individual frames
+  decode against the aircraft's own last position. A position must be
+  reachable from the previous one at 400 m/s plus 2 km.
 - **Not read:** DF18 TIS-B/ADS-R (CF > 1), Comm-B contents (BDS registers in
   DF20/21 beyond the address and altitude), metric altitudes (M bit).
 

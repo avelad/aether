@@ -268,24 +268,37 @@ static void test_table(void)
     static adsb_table_t u;
     adsb_table_reset(&u);
     decode_hex("8D40058B58C901375147EFD09357", &m);
-    adsb_table_ingest(&u, &m, 0, 1000, false, 0, 0);
+    adsb_table_ingest(&u, &m, 0, 1000, true, 49.5, 6.3);
     decode_hex("8D40058B58C904A87F402D3B8C59", &m);
-    a = adsb_table_ingest(&u, &m, 0, 12001, false, 0, 0);
+    a = adsb_table_ingest(&u, &m, 0, 12001, true, 49.5, 6.3);
     CHECK(a && !a->has_pos, "stale pair refused");
-    /* ...but the receiver's own position places it from one frame. */
-    a = adsb_table_ingest(&u, &m, 0, 12002, true, 49.5, 6.3);
-    CHECK(a && a->has_pos && NEAR(a->lat, 49.81755, 0.001), "local decode against the receiver");
 
-    /* A global decode 1000 km from the receiver is a bad decode, not an
-     * aircraft: nothing is heard that far away. (A LOCAL decode cannot land
-     * that far by construction -- it stays within half a zone, 180 NM.) */
+    /* The pyModeS pair places the same aircraft with any receiver fix.
+     * From 380 km away the even frame alone aliases to the wrong zone. */
     static adsb_table_t v;
+    static const double refs[][2] = {{46.4, 6.08442}, {40.4, -3.7}};
+    for (size_t i = 0; i < sizeof refs / sizeof refs[0]; i++) {
+        adsb_table_reset(&v);
+        decode_hex("8D40058B58C901375147EFD09357", &m);
+        a = adsb_table_ingest(&v, &m, 0, 1000, true, refs[i][0], refs[i][1]);
+        CHECK(a && !a->has_pos, "one airborne frame with GNSS only creates a row");
+        decode_hex("8D40058B58C904A87F402D3B8C59", &m);
+        a = adsb_table_ingest(&v, &m, 0, 2000, true, refs[i][0], refs[i][1]);
+        CHECK(a && a->has_pos && NEAR(a->lat, 49.81755, 0.001) && NEAR(a->lon, 6.08442, 0.001),
+              "distant pair places the aircraft at the known position");
+        decode_hex("8D40058B58C901375147EFD09357", &m);
+        a = adsb_table_ingest(&v, &m, 0, 13000, true, refs[i][0], refs[i][1]);
+        CHECK(a && a->pos_ms == 13000 && NEAR(a->lat, 49.82410, 0.001) && NEAR(a->lon, 6.06785, 0.001),
+              "single frame updates a track against its own position");
+    }
+
     adsb_table_reset(&v);
-    decode_hex("8D40058B58C901375147EFD09357", &m);
-    adsb_table_ingest(&v, &m, 0, 1000, false, 0, 0);
-    decode_hex("8D40058B58C904A87F402D3B8C59", &m);
-    a = adsb_table_ingest(&v, &m, 0, 2000, true, 40.4, -3.7);
-    CHECK(a && !a->has_pos, "a global decode 1000 km from the receiver is refused");
+    decode_hex("903a23ff426a4e65f7487a775d17", &m);
+    a = adsb_table_ingest(&v, &m, 0, 1000, false, 0, 0);
+    CHECK(a && !a->has_pos, "first surface position needs a nearby GNSS reference");
+    a = adsb_table_ingest(&v, &m, 0, 2000, true, 43.63, 1.37);
+    CHECK(a && a->has_pos && NEAR(a->lat, 43.62646, 0.001) && NEAR(a->lon, 1.37476, 0.001),
+          "surface frame places the aircraft near the receiver");
 
     /* Velocity and identity land on the same row; the DF4 now updates it. */
     decode_hex("8D40058B99440994083817000000", &m);   /* not a frame: decode only */

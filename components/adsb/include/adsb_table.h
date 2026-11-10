@@ -10,11 +10,11 @@
  * aircraft, and letting them create rows would fill the list with ghosts.
  *
  * POSITIONS. A CPR frame on its own fixes a position only near a reference.
- * The first fix of an aircraft therefore needs an even and an odd frame
- * within ten seconds (the global decode), or the receiver's own position
- * (local decode, valid to 180 NM). After that each frame is decoded against
- * the aircraft's own last position. Every new position must be reachable from
- * the last one at airliner speed, or it is dropped as a bad decode: a single
+ * The first airborne fix uses an even and an odd frame within ten seconds
+ * (the global decode) at any distance from the receiver. The first surface
+ * fix uses the receiver's own position as a nearby reference. A recent fix
+ * lets each frame decode against the aircraft's own last position. Each new
+ * position must be reachable from the last one at airliner speed: a single
  * wrong bit in the latitude moves an aircraft a hundred kilometres, and the
  * CRC does not catch an error it was not asked about.
  */

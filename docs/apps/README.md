@@ -538,8 +538,9 @@ Everything around you that flies and broadcasts where it is, in one list.
   controls are in **Settings › Air traffic** and on the control centre's
   **Traffic** tile.
 - A list (nearest first, each row tagged with its source), a radar around your
-  GNSS position (25/50/100 km) and a **Monitor** of what the receivers hear
-  (counts, rate, signal range, the last packets), for field tests.
+  GNSS position with a stepped radius of 1–400 km (50 km at boot), and a
+  **Monitor** of what the receivers hear (counts, rate, signal range, the last
+  packets), for field tests.
 - Hands an aircraft with a position to Maps, which draws all of them on one
   Air traffic layer.
 

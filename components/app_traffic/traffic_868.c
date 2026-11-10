@@ -37,11 +37,9 @@ static const char *T(int id)
 #define C_DIM   0x98a5b4
 #define C_CARD  0x161b22
 #define C_AMBER 0xf0b849
-/* Gliders, hang gliders, paragliders: one colour on the radar, apart from the
- * altitude bands ADS-B uses, because these fly where the bands do not reach. */
-#define C_LIGHT 0x7ee2a0
-
 static const char *const PROTO_NAME[SVC_AIR_PROTO_COUNT] = {"FLARM", "ADS-L", "FANET"};
+/* Match the protocol markers on the map. */
+static const uint32_t PROTO_COLOUR[SVC_AIR_PROTO_COUNT] = {C_AMBER, 0x56d4c4, 0xa39cff};
 
 static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
 
@@ -126,7 +124,7 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->lon = a->lon;
         it->has_track = a->has_track;
         it->track_deg = a->track_deg;
-        it->colour = C_LIGHT;
+        it->colour = PROTO_COLOUR[a->proto];
         snprintf(it->radar_name, sizeof it->radar_name, "%s", it->title);
         if (a->has_alt) snprintf(it->radar_alt, sizeof it->radar_alt, "%ld m", (long)a->alt_m);
     }
