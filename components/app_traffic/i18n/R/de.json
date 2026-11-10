@@ -41,7 +41,6 @@
   "T_IDT_4": "Sitzungs-ID",
   "T_LAT": "Breitengrad",
   "T_LON": "Längengrad",
-  "T_MAP": "Karte",
   "T_MSGS": "Nachrichten",
   "T_NEW_AIRCRAFT": "Neues Luftfahrzeug",
   "T_NO_POS": "noch keine Position",
@@ -85,5 +84,6 @@
   "T_UA_8": "Freiballon",
   "T_UA_9": "Fesselballon",
   "T_UNDECLARED": "nicht angegeben",
-  "T_UNKNOWN": "unbekannt"
+  "T_UNKNOWN": "unbekannt",
+  "T_VIEW_MAP": "Auf der Karte zeigen"
 }

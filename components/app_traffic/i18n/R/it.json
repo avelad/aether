@@ -41,7 +41,6 @@
   "T_IDT_4": "ID di sessione",
   "T_LAT": "Latitudine",
   "T_LON": "Longitudine",
-  "T_MAP": "Mappa",
   "T_MSGS": "Messaggi",
   "T_NEW_AIRCRAFT": "Nuovo aeromobile",
   "T_NO_POS": "ancora senza posizione",
@@ -85,5 +84,6 @@
   "T_UA_8": "Pallone libero",
   "T_UA_9": "Pallone frenato",
   "T_UNDECLARED": "non dichiarata",
-  "T_UNKNOWN": "sconosciuto"
+  "T_UNKNOWN": "sconosciuto",
+  "T_VIEW_MAP": "Vedi sulla mappa"
 }

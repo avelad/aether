@@ -41,7 +41,6 @@
   "T_IDT_4": "Session ID",
   "T_LAT": "Latitude",
   "T_LON": "Longitude",
-  "T_MAP": "Map",
   "T_MSGS": "Messages",
   "T_NEW_AIRCRAFT": "New aircraft",
   "T_NO_POS": "no position yet",
@@ -85,5 +84,6 @@
   "T_UA_8": "Free balloon",
   "T_UA_9": "Captive balloon",
   "T_UNDECLARED": "not declared",
-  "T_UNKNOWN": "unknown"
+  "T_UNKNOWN": "unknown",
+  "T_VIEW_MAP": "View on map"
 }

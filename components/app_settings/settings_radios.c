@@ -1805,9 +1805,14 @@ static void traffic_lr_cb(lv_event_t *e)
 
 void settings_traffic_detail(lv_obj_t *root)
 {
+    /* Two blocks drawn alike, one per radio: a heading, the card, and the
+     * sentence under it. */
     lv_obj_t *c = settings_detail_root(root);
+    settings_group_head(root, settings_d(D_TRAFFIC_COPROC));
+    /* settings_detail_root made the first card; the head belongs above it. */
+    lv_obj_move_to_index(lv_obj_get_child(root, -1), 0);
     radio_switch(c, D_RID_BG, OS_RADIO_RID, settings_rd_rid);
-    radio_note(c, settings_d(D_RID_NOTE));
+    settings_hint(root, settings_d(D_RID_NOTE));
     if (svc_air_lr_available()) {
         settings_group_head(root, settings_d(D_TRAFFIC_LR));
         lv_obj_t *lc = settings_card(root);
@@ -1824,7 +1829,7 @@ void settings_traffic_detail(lv_obj_t *root)
             lv_label_set_text(check, CHECK[i]());
             settings_mirror_add_text(check, CHECK[i]);
         }
-        radio_note(root, settings_d(D_TRAFFIC_LR_NOTE));
+        settings_hint(root, settings_d(D_TRAFFIC_LR_NOTE));
     }
     settings_mirror_start(c);
 }

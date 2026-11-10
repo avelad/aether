@@ -485,7 +485,7 @@ static void detail_build(lv_obj_t *root)
             lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
             lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
             lv_obj_t *bl = lv_label_create(b);
-            lv_label_set_text(bl, T(T_MAP));
+            lv_label_set_text(bl, T(T_VIEW_MAP));
             lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
             lv_obj_center(bl);
         }

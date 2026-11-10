@@ -1501,7 +1501,7 @@ static int run_story(void)
     step("...showing what it broadcast, not a placeholder", says("40,4168") || says("40.4168"));
 
     /* Down to the Map button and through it. */
-    bool went = click_text("Mapa") || click_text("Map");
+    bool went = click_text("Ver en el mapa") || click_text("View on map");
     settle(500);
     step("the Map button is there and works", went);
     step("the map opens", strcmp(os_app_current(), "maps") == 0);
@@ -1517,7 +1517,7 @@ static int run_story(void)
     settle(400);
     step("the nameless aircraft opens too", os_view_depth() == 2);
     step("...and its detail is about it", says("DE:AD:BE:EF:00:99"));
-    bool went2 = click_text("Mapa") || click_text("Map");
+    bool went2 = click_text("Ver en el mapa") || click_text("View on map");
     settle(500);
     step("...its Map button works too", went2);
     step("...and the map card names it, not nothing",

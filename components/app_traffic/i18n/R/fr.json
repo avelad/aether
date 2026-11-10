@@ -41,7 +41,6 @@
   "T_IDT_4": "ID de session",
   "T_LAT": "Latitude",
   "T_LON": "Longitude",
-  "T_MAP": "Carte",
   "T_MSGS": "Messages",
   "T_NEW_AIRCRAFT": "Nouvel aéronef",
   "T_NO_POS": "pas encore de position",
@@ -85,5 +84,6 @@
   "T_UA_8": "Ballon libre",
   "T_UA_9": "Ballon captif",
   "T_UNDECLARED": "non déclarée",
-  "T_UNKNOWN": "inconnu"
+  "T_UNKNOWN": "inconnu",
+  "T_VIEW_MAP": "Voir sur la carte"
 }

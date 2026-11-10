@@ -57,7 +57,7 @@ enum {
     D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_VOLUME, D_RINGER, D_R_SOUND, D_R_SOUND_ONLY, D_R_VIB, D_R_SIL, D_HAPTIC, D_HAPTIC_KEYS,
     D_HAPTIC_STR, D_NO_HAPTIC, D_RID_BG, D_MESH_BG,
     D_WIFI, D_BT, D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
-    D_TRAFFIC_LR, D_TRAFFIC_LR_NOTE, D_TRAFFIC_NONE, D_TRAFFIC_FSK,
+    D_TRAFFIC_COPROC, D_TRAFFIC_LR, D_TRAFFIC_LR_NOTE, D_TRAFFIC_NONE, D_TRAFFIC_FSK,
     /* Meshtastic's own radio settings. The note ids above are the background
      * service; these are what the radio is configured with. */
     D_MESH_IDENTITY, D_MESH_RADIO, D_MESH_SHARE_RADIO,
