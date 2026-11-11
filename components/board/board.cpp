@@ -4896,6 +4896,7 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
  * own configuration when the sweep stops. */
 #include "esp_attr.h"
 #include "esp_rom_sys.h"
+#include "rfscan_acc.h"
 #include "spec_acc.h"
 static_assert(BOARD_SPECTRUM_STEPS_MAX == SPEC_STEPS_MAX, "board.h and spec_acc.h disagree");
 
@@ -4913,6 +4914,16 @@ static bool s_ls_on;
 static volatile bool s_lent_from_mesh;
 static volatile uint16_t s_ls_rate_x10, s_ls_step_us;
 static SemaphoreHandle_t s_ls_mutex;       /* the accumulator: task vs reader */
+
+/* 2.4 GHz occupancy (board_lora_occ_*): the same sweep, each reading also
+ * folded into an rfscan_acc as one bit -- over the threshold or not -- so the
+ * nRF24's screen can draw it. The window and the threshold are applied by the
+ * task, between sweeps, under the mutex. */
+static rfscan_acc_t *s_lo_acc;             /* PSRAM: ~48 KB */
+static volatile bool s_ls_occ;
+static volatile int8_t s_lo_thr;
+static volatile uint16_t s_lo_window = RFSCAN_WIN_DEFAULT;
+static volatile bool s_lo_reset;
 
 /* Re-reads of a step whose filter has not settled. 40 x 20 us covers the
  * narrowest filter the bands use with room to spare. */
@@ -5156,8 +5167,29 @@ static void ls_task(void *arg)
         }
         lora_unlock();
         if (s_ls_stop) break;
+        uint8_t bits[RFSCAN_BYTES] = {0};
+        if (s_ls_occ) {
+            const float thr = (float)s_lo_thr;
+            for (uint16_t i = 0; i < s_ls_n && i < RFSCAN_CHANNELS; i++) {
+                if (s_ls_sweep[i] > SPEC_NONE && s_ls_sweep[i] > thr)
+                    bits[i >> 3] |= (uint8_t)(1u << (i & 7));
+            }
+        }
         if (xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
             spec_acc_push(&s_ls_acc, s_ls_sweep);
+            if (s_ls_occ && s_lo_acc) {
+                /* A sweep read before a change of threshold is folded in
+                 * after it: the readings do not depend on it, only the bits,
+                 * and those were taken from the new one above. */
+                if (s_lo_reset) {
+                    /* set_window clears only when the window changes; a new
+                     * threshold with the same window has to clear too. */
+                    rfscan_acc_set_window(s_lo_acc, s_lo_window);
+                    rfscan_acc_clear(s_lo_acc);
+                    s_lo_reset = false;
+                }
+                rfscan_acc_push(s_lo_acc, bits);
+            }
             xSemaphoreGive(s_ls_mutex);
         }
         vTaskDelay(1);
@@ -5190,14 +5222,15 @@ extern "C" bool board_lora_spectrum_available(void)
     return s_lora_kind == BOARD_LORA_LR2021;
 }
 
-extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
-                                          uint16_t dwell_us, uint8_t row_sweeps)
+static bool ls_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us,
+                     uint8_t row_sweeps, bool occ)
 {
     if (!freqs || n == 0 || !board_lora_spectrum_available()) return false;
     if (s_ls_on) board_lora_spectrum_stop();
     if (s_ls_task) return false;             /* the last one has not let go yet */
     if (!s_ls_mutex) s_ls_mutex = xSemaphoreCreateMutex();
     if (!s_ls_mutex) return false;
+    s_ls_occ = occ;
 
     s_ls_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
     memcpy(s_ls_freq, freqs, sizeof(uint32_t) * s_ls_n);
@@ -5218,6 +5251,84 @@ extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uin
     }
     s_ls_on = true;
     return true;
+}
+
+extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
+                                          uint16_t dwell_us, uint8_t row_sweeps)
+{
+    return ls_start(freqs, n, rbw_hz, dwell_us, row_sweeps, false);
+}
+
+/* 126 steps of 1 MHz from 2400, the nRF24's channels, under the chip's 1.1 MHz
+ * filter: the steps touch, so nothing between two channels goes unheard. The
+ * dwell is the 2.4 GHz dBm band's; a step that has not settled reads again. */
+static constexpr uint32_t LO_RBW_HZ = 1111000;
+static constexpr uint16_t LO_DWELL_US = 100;
+
+extern "C" bool board_lora_occ_start(int8_t threshold_dbm, uint16_t window)
+{
+    if (!board_lora_spectrum_available()) return false;
+    if (!s_lo_acc) {
+        s_lo_acc = (rfscan_acc_t *)heap_caps_malloc(sizeof(rfscan_acc_t), MALLOC_CAP_SPIRAM);
+        if (!s_lo_acc) return false;
+    }
+    if (s_ls_on) board_lora_spectrum_stop();
+    if (s_ls_task) return false;
+    static uint32_t freqs[RFSCAN_CHANNELS];
+    for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) freqs[ch] = 2400000000u + (uint32_t)ch * 1000000u;
+    s_lo_thr = threshold_dbm;
+    s_lo_window = window;
+    s_lo_reset = false;
+    rfscan_acc_init(s_lo_acc, window);
+    return ls_start(freqs, RFSCAN_CHANNELS, LO_RBW_HZ, LO_DWELL_US, 4, true);
+}
+
+extern "C" bool board_lora_occ_running(void)
+{
+    return s_ls_on && s_ls_occ;
+}
+
+extern "C" void board_lora_occ_set_threshold(int8_t threshold_dbm)
+{
+    if (threshold_dbm == s_lo_thr) return;
+    s_lo_thr = threshold_dbm;
+    s_lo_reset = true;
+}
+
+extern "C" void board_lora_occ_set_window(uint16_t sweeps)
+{
+    if (sweeps == s_lo_window) return;
+    s_lo_window = sweeps;
+    s_lo_reset = true;
+}
+
+extern "C" bool board_lora_occ_read(board_nrf_snapshot_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    out->running = board_lora_occ_running();
+    out->rate_x10 = s_ls_rate_x10;
+    if (!out->running || !s_lo_acc || !s_ls_mutex ||
+        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return false;
+    for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
+        out->permille[ch] = rfscan_acc_permille(s_lo_acc, ch);
+        if (rfscan_acc_last(s_lo_acc, ch)) out->last[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+    }
+    out->peak_ch = rfscan_acc_peak(s_lo_acc);
+    out->max_permille = rfscan_acc_permille(s_lo_acc, out->peak_ch);
+    out->denom = rfscan_acc_denom(s_lo_acc);
+    out->sweeps = s_lo_acc->total;
+    xSemaphoreGive(s_ls_mutex);
+    return true;
+}
+
+extern "C" size_t board_lora_occ_read_rows(uint8_t *dst, size_t max)
+{
+    if (!dst || max == 0 || !board_lora_occ_running() || !s_lo_acc || !s_ls_mutex ||
+        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return 0;
+    const size_t n = rfscan_acc_rows(s_lo_acc, dst, max);
+    xSemaphoreGive(s_ls_mutex);
+    return n;
 }
 
 extern "C" void board_lora_spectrum_stop(void)

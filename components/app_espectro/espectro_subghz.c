@@ -138,7 +138,8 @@ esp_src_t sg_band_source(int band)
     const bool lr = board_lora_spectrum_available();
     switch (band) {
         case ESP_BAND_24:
-            return kbd ? ESP_SRC_NRF24 : ESP_SRC_NONE;
+            /* Occupancy: the RPD's bit, or the LR2021's dBm over a threshold. */
+            return kbd ? ESP_SRC_NRF24 : lr ? ESP_SRC_LR2021 : ESP_SRC_NONE;
         case ESP_BAND_PANORAMA:
             return kbd ? ESP_SRC_CC1101 : ESP_SRC_NONE;
         case ESP_BAND_315: case ESP_BAND_433: case ESP_BAND_868: case ESP_BAND_915:
@@ -181,13 +182,14 @@ int sg_band_row(int band)
 
 int sg_band_default(void)
 {
-    return board_keyboard_present() ? ESP_BAND_24 : ESP_BAND_LR24;
+    return ESP_BAND_24;
 }
 
 const char *sg_band_label(int band)
 {
     /* With the keyboard the LR2021's views stand beside its own and have to
-     * say which is which; alone they are simply 2.4 GHz and the panorama. */
+     * say which is which; alone they are simply the panorama. 2.4 GHz in dBm
+     * always says so: occupancy is "2.4 GHz" on either radio. */
     const bool kbd = board_keyboard_present();
     switch (band) {
         case ESP_BAND_24:       return T(T_BAND_24);
@@ -196,7 +198,7 @@ const char *sg_band_label(int band)
         case ESP_BAND_868:      return "868 MHz";
         case ESP_BAND_915:      return "915 MHz";
         case ESP_BAND_PANORAMA: return T(T_PANORAMA);
-        case ESP_BAND_LR24:     return kbd ? T(T_BAND_24_DB) : T(T_BAND_24);
+        case ESP_BAND_LR24:     return T(T_BAND_24_DB);
         case ESP_BAND_LRSUB:    return kbd ? "100–1500 MHz" : T(T_PANORAMA);
         case ESP_BAND_LRHF:     return T(T_BAND_HF);
         default:                return "";
@@ -237,6 +239,8 @@ static lv_obj_t *s_now, *s_max, *s_floor;  /* landscape only */
 static lv_obj_t *s_now_col, *s_max_col, *s_floor_col;
 static lv_obj_t *s_note_col, *s_note;      /* the hole's explanation */
 static lv_obj_t *s_rate, *s_dot;
+static lv_obj_t *s_net_col, *s_net;        /* the Wi-Fi layer's networks */
+static lv_obj_t *s_spring;                 /* gives way to s_net_col */
 
 uint8_t sg_hold(void) { return s_hold; }
 void sg_set_hold(uint8_t idx) { s_hold = idx > 2 ? 2 : idx; }
@@ -358,6 +362,10 @@ typedef struct {
 
 static void layout_landmarks(geom_t *g);
 
+/* The Wi-Fi layer, on the LR2021's 2.4 GHz alone: its steps are 2400 MHz + n,
+ * the channels espectro_nets.c speaks in. */
+static bool lane_on(void) { return s_band == ESP_BAND_LR24 && esp_nets_lane(); }
+
 static int nholes(void) { return s_band > ESP_BAND_24 ? BANDS[s_band].nseg - 1 : 0; }
 
 static bool geom_of(geom_t *g)
@@ -401,6 +409,7 @@ static bool geom_of(geom_t *g)
     g->gap = g->gap_cols * pitch;
     g->bw = pitch > 2 ? pitch - 1 : pitch;
     g->px2 = g->px1 + (int32_t)pitch * g->ncols + holes * g->gap;
+    if (lane_on()) g->py1 += ESP_NETS_LANE_H;
     layout_landmarks(g);
     if (g->landmark_count) {
         /* Keep the unit in its own header, away from the references. */
@@ -449,6 +458,16 @@ static int32_t step_x(const geom_t *g, int i)
     return column_x(g, col);
 }
 
+/* A channel's left edge for the Wi-Fi lane; one past the last step is the
+ * plot's right edge. */
+static int32_t lane_x_cb(void *ctx, int ch)
+{
+    const geom_t *g = (const geom_t *)ctx;
+    if (ch <= 0) return step_x(g, 0);
+    if (ch >= s_n) return step_x(g, s_n - 1) + g->pitch;
+    return step_x(g, ch);
+}
+
 /* Public text metrics use the same face and spacing as esp_draw_text(). */
 static int32_t axis_text_width(const char *text)
 {
@@ -472,7 +491,9 @@ static void layout_landmarks(geom_t *g)
     int count = 0;
     if (nholes()) { marks = ANT; count = sizeof ANT / sizeof ANT[0]; }
     else if (b->marks == MARKS_LF) { marks = LF_MARKS; count = sizeof LF_MARKS / sizeof LF_MARKS[0]; }
-    else if (b->marks == MARKS_WIFI) { marks = WIFI_MARKS; count = sizeof WIFI_MARKS / sizeof WIFI_MARKS[0]; }
+    /* The fixed W1/W6/W11 only when no real network is drawn: a guide
+     * beside the real thing would be two answers to one question. */
+    else if (b->marks == MARKS_WIFI && !lane_on()) { marks = WIFI_MARKS; count = sizeof WIFI_MARKS / sizeof WIFI_MARKS[0]; }
     else if (b->marks == MARKS_HF) { marks = HF_MARKS; count = sizeof HF_MARKS / sizeof HF_MARKS[0]; }
     int32_t row_end[LANDMARK_MAX];
     for (int row = 0; row < LANDMARK_MAX; row++) row_end[row] = g->px1 - LANDMARK_GAP;
@@ -585,7 +606,8 @@ static void stage_draw(lv_event_t *ev)
     geom_t g;
     if (!geom_of(&g)) return;
     const int holes = nholes();
-    char buf[32];
+    /* 48: "paso 1000 kHz · filtro 1111 kHz" is 32 bytes before its NUL. */
+    char buf[48];
 
     if (s_view == VIEW_BARS) {
         for (int d = -40; d >= -100; d -= 20) {
@@ -594,7 +616,11 @@ static void stage_draw(lv_event_t *ev)
             esp_draw_text(layer, buf, g.px1 - 8, db_y(&g, d) - 10, C_DIM, &aether_font_16,
                           LV_TEXT_ALIGN_RIGHT);
         }
-        esp_draw_text(layer, "dBm", g.px1 - 8, g.py1 - (g.landmark_count ? UNIT_HEADER_H : 4), C_DIM, &aether_font_16,
+        /* With the Wi-Fi lane the unit sits in the gutter beside it, clear of
+         * the -40 tick and of the brackets (which start at px1). */
+        const int32_t unit_y = g.landmark_count ? g.py1 - UNIT_HEADER_H
+                             : lane_on()        ? g.py1 - 26 : g.py1 - 4;
+        esp_draw_text(layer, "dBm", g.px1 - 8, unit_y, C_DIM, &aether_font_16,
                       LV_TEXT_ALIGN_RIGHT);
 
         for (int col = 0; col < g.ncols; col++) {
@@ -636,6 +662,11 @@ static void stage_draw(lv_event_t *ev)
             esp_draw_text(layer, buf, g.px1 - 8, g.py1 + (g.py2 - g.py1) * q / 4 - (q ? 10 : 0),
                           q ? C_DIM : C_TEXT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
         }
+    }
+
+    if (lane_on()) {
+        const esp_nets_axis_t ax = { lane_x_cb, &g, 0, s_n - 1, g.py1, g.py2 };
+        esp_nets_draw(layer, &ax, s_cursor, s_view == VIEW_BARS);
     }
 
     for (int h = 0; h < holes; h++) {
@@ -851,6 +882,25 @@ void sg_set_view(int view)
     if (s_stage) lv_obj_invalidate(s_stage);
 }
 
+/* The networks reading follows the layer's switch; sideways it takes the
+ * slack the spring held, so a long SSID scrolls instead of pushing the rate
+ * off the strip. */
+static void net_col_show(void)
+{
+    const bool on = s_band == ESP_BAND_LR24 && esp_nets_on();
+    if (s_net_col) lv_obj_set_hidden(s_net_col, !on);
+    else if (s_net) lv_obj_set_hidden(s_net, !on);
+    if (s_spring) lv_obj_set_hidden(s_spring, on && s_net_col);
+}
+
+void sg_nets_changed(void)
+{
+    net_col_show();
+    if (s_view == VIEW_WATERFALL) wf_place();
+    s_drawn_sweeps = UINT32_MAX;
+    if (s_stage) lv_obj_invalidate(s_stage);
+}
+
 /* ---------------------------------------------------------------- telemetry */
 
 static void set_text(lv_obj_t *l, const char *txt)
@@ -897,6 +947,12 @@ static void telemetry_paint(void)
             set_text(s_sub, sub);
         }
     }
+    if (s_net) {
+        char nets[80];
+        const int i = s_cursor >= 0 ? s_cursor : (s_snap.n ? s_snap.peak : 0);
+        esp_nets_text(i, nets, sizeof nets);
+        set_text(s_net, nets);
+    }
     if (s_now_col) lv_obj_set_hidden(s_now_col, in_hole);
     if (s_max_col) lv_obj_set_hidden(s_max_col, in_hole);
     if (s_floor_col) lv_obj_set_hidden(s_floor_col, in_hole);
@@ -924,6 +980,16 @@ void sg_tick(bool paused)
     if (!paused) {
         if (s_src == ESP_SRC_LR2021) board_lora_spectrum_read(&s_snap, win_rows());
         else                         board_subghz_spectrum_read(&s_snap, win_rows());
+        if (s_band == ESP_BAND_LR24) {
+            /* Paused freezes both layers, as on the occupancy view. The lane
+             * coming or going moves the plot's top edge. */
+            const bool had = lane_on();
+            esp_nets_collect();
+            if (had != lane_on()) {
+                if (s_view == VIEW_WATERFALL) wf_place();
+                s_drawn_sweeps = UINT32_MAX;
+            }
+        }
     }
 
     if (s_view == VIEW_WATERFALL) {
@@ -954,7 +1020,9 @@ static void stage_click(lv_event_t *ev)
     if (!indev) return;
     lv_point_t p;
     lv_indev_get_point(indev, &p);
-    if (p.x < g.px1 || p.x >= g.px2 || p.y < g.py1 || p.y > g.py2 + 30) return;
+    /* The lane counts as the plot: a bracket pins the channel under it. */
+    const int32_t top = lane_on() ? g.py1 - ESP_NETS_LANE_H : g.py1;
+    if (p.x < g.px1 || p.x >= g.px2 || p.y < top || p.y > g.py2 + 30) return;
 
     int pick = -1;
     for (int h = 0; h < nholes(); h++) {
@@ -994,6 +1062,7 @@ void sg_forget(void)
     s_big = s_sub = s_now = s_max = s_floor = NULL;
     s_now_col = s_max_col = s_floor_col = s_note_col = s_note = NULL;
     s_rate = s_dot = NULL;
+    s_net_col = s_net = s_spring = NULL;
 }
 
 void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
@@ -1020,6 +1089,14 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
         lv_obj_set_width(s_sub, LV_PCT(100));
         lv_obj_set_style_text_font(s_sub, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_sub, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        if (s_band == ESP_BAND_LR24) {
+            s_net = lv_label_create(left);
+            lv_label_set_text(s_net, "");
+            os_ui_label_scroll_circular(s_net);
+            lv_obj_set_width(s_net, LV_PCT(100));
+            lv_obj_set_style_text_font(s_net, &aether_font_20, LV_PART_MAIN);
+            lv_obj_set_style_text_color(s_net, lv_color_hex(ESP_C_NET), LV_PART_MAIN);
+        }
     } else {
         s_now_col = esp_stat_col(tel, false);
         esp_stat_tag(s_now_col, T(T_NOW_DB));
@@ -1044,11 +1121,22 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
 
         /* What is left of the strip goes before the rate, so the rate and the
          * chip stay at the right edge whatever the readings' widths. */
+        if (s_band == ESP_BAND_LR24) {
+            s_net_col = esp_stat_col(tel, true);
+            esp_stat_tag(s_net_col, T(T_NETS_HERE));
+            s_net = lv_label_create(s_net_col);
+            lv_label_set_text(s_net, "");
+            os_ui_label_scroll_circular(s_net);
+            lv_obj_set_width(s_net, LV_PCT(100));
+            lv_obj_set_style_text_font(s_net, &aether_font_26, LV_PART_MAIN);
+            lv_obj_set_style_text_color(s_net, lv_color_hex(ESP_C_NET_HOT), LV_PART_MAIN);
+        }
         lv_obj_t *spring = lv_obj_create(tel);
         lv_obj_set_style_bg_opa(spring, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(spring, 0, LV_PART_MAIN);
         lv_obj_set_size(spring, 1, 1);
         lv_obj_set_flex_grow(spring, 1);
+        s_spring = spring;
     }
 
     lv_obj_t *right = esp_stat_col(tel, false);
@@ -1074,6 +1162,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     s_canvas = lv_canvas_create(s_stage);
     lv_obj_set_clickable(s_canvas, false);
 
+    net_col_show();
     lv_obj_update_layout(lv_obj_get_parent(body));
     sg_set_view(view);
     telemetry_paint();

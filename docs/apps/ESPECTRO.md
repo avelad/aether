@@ -6,7 +6,8 @@ The keyboard accessory carries an nRF24L01+ beside the CC1101 and the ST25R3916.
 The nRF24 is a 2.4 GHz transceiver, not a spectrum analyser, and the difference
 is the whole design of §1–5. The CC1101 can say how strong a signal is, and §7
 is what changes when it can. §8 is the LR2021 — Meshtastic's LoRa chip on the
-V1 TFT SKU and on V2 — which can say it too, with no accessory at all. §9 is
+V1 TFT SKU and on V2 — which can say it too, with no accessory at all, and
+which also draws the nRF24's occupancy view from its own readings (§8.5). §9 is
 the zoom: a ±125 kHz window the LR2021 transforms itself.
 
 ---
@@ -192,8 +193,9 @@ it, which would look like the app was choosing what to tell you.
 The question the bars leave open is *whose* hump that is. The networks
 `svc_scan` holds answer it, with one rule above all: **they are a second
 measurement and must look like one.** Beacons heard by the co-processor,
-through another antenna, are not the nRF24's occupancy, so they never share the
-bars' axis.
+through another antenna, are not the plot's measurement, so they never share
+its axis. The layer is drawn over every 2.4 GHz plot: occupancy, on the nRF24
+or the LR2021, and the LR2021's dBm view.
 
 - **Brackets in a lane above the plot**, one per stretch of band, carrying
   *channel · networks · strongest dBm* (or as much of it as fits). Networks are
@@ -211,13 +213,13 @@ bars' axis.
 - The lane exists only while there is something in it; with no networks the
   plot shows fixed W1/W6/W11 guides instead, its only reference.
 - **The switch is the `Wi-Fi` chip on the bar sideways**, and a group in
-  Options upright: a fifth group in the landscape sheet would push the
+  Options upright, on both views: a fifth group in the landscape sheet would push the
   footnotes off a 568 px screen, and upright the bar has no room for a fifth
   chip.
 
 **This app never asks for a scan.** The station's survey is *active*
 (`esp_wifi_scan_start` with the default scan type: probe requests on every
-channel), from a radio centimetres from the nRF24, so asking for one would
+channel), from a radio centimetres from the receiver, so asking for one would
 paint the board's own transmissions across the band being measured. Remote ID's
 passive survey fills the table without transmitting.
 
@@ -443,9 +445,13 @@ not. So:
 
 | Hardware | Bands |
 |---|---|
-| Keyboard only | 2.4 GHz (nRF24), 315/433/868/915 and the panorama (CC1101) |
-| LR2021 only | 2.4 GHz, 315/433/868/915, Panorama (100–1500) and 1.5–2.74 GHz, all LR2021 |
+| Keyboard only | 2.4 GHz occupancy (nRF24), 315/433/868/915 and the panorama (CC1101) |
+| LR2021 only | 2.4 GHz occupancy (§8.5), *2.4 GHz · dBm*, 315/433/868/915, Panorama (100–1500) and 1.5–2.74 GHz, all LR2021 |
 | Both | the keyboard's, plus *2.4 GHz · dBm*, *100–1500 MHz* and 1.5–2.74 GHz on the LR2021 |
+
+*2.4 GHz* is always occupancy, whichever radio measures it, and it is the band
+the app opens on; *2.4 GHz · dBm* is the LR2021's power view of the same band.
+Pulling the keyboard keeps the band and hands it to the LR2021.
 
 ### 8.3 Meshtastic's radio is lent
 
@@ -508,6 +514,36 @@ costs one full-screen frame, 110–180 ms, the same as opening an app.
 **Not measured**: absolute sensitivity at the band edges (no RF instrument;
 the floors at the edges sit within the band's own spread); V2's LR2021 (same
 backend, no board).
+
+### 8.5 2.4 GHz occupancy on the LR2021
+
+The nRF24's view (§1–5) needs only a busy bit per channel per sweep, and the
+LR2021 can supply one: **a channel is busy in a sweep when its reading is above
+a threshold**. `board_lora_occ_*` keeps `board_nrf_*`'s contract — the same
+`rfscan_acc` window, snapshot and waterfall rows of 64 sweeps — so the same
+bars, waterfall, scale and Wi-Fi layer draw it. The sweep is the dBm one,
+126 steps of 1 MHz from 2400 to 2525 MHz under the 1111 kHz filter, and it
+borrows Meshtastic's radio as every LR2021 band does (§8.3).
+
+**Measured on V1 TFT + LR2021**, ~2000 sweeps of each threshold, an ordinary
+room with Wi-Fi on channels 1–11:
+
+| Threshold | Peak channel occupancy | Notes |
+|---|---|---|
+| −90 dBm | 52–67 % at 2400 and ~2520 MHz | the board's own spurs; unusable |
+| −85 dBm | — | the 2400 MHz spur still reads 5 % |
+| −80 dBm | ~11 % | 2400 MHz 0.1 %, nothing above 2486 MHz |
+| −64 dBm | 5.4–5.8 % | the nRF24's fixed RPD level; it peaks at ~6.5 % in the same kind of room |
+
+The floor's median is −102 dBm (−106 to −94 across the band). The sweep runs
+at **17.2 sweeps/s**, 430 µs a step — below the nRF24's 22.1 balanced cadence,
+so a window of the same length covers a little more time.
+
+So Options offers **−64, −72 and −80 dBm** in place of the nRF24's cadence:
+−64 reads like the nRF24, −80 (the default) reaches the weaker emitters while
+staying above the spurs. A change of threshold or window clears the history,
+because sweeps counted against another threshold are another measurement. At
+−80 dBm a busy channel can pass the absolute scale's 10 % top; *Auto* fits it.
 
 ---
 

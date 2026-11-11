@@ -17,6 +17,7 @@
   "T_FLOOR": "Suelo",
   "T_FOOT": "El RPD da un bit por canal: por encima de -64 dBm, o no. Esto es ocupación en el tiempo, no potencia.",
   "T_FOOT_LR": "El LR2021 mide la potencia en dBm. Es también la radio de Meshtastic, así que Meshtastic se pausa mientras barre.",
+  "T_FOOT_LR_OCC": "Un canal cuenta como ocupado en un barrido cuando el LR2021 lee más que el umbral. -64 dBm es el fijo del nRF24; -80 alcanza emisores más débiles. El LR2021 es también la radio de Meshtastic, que se pausa mientras barre.",
   "T_FOOT_NETS": "Las redes las oye el coprocesador, con otra antena: sospechosas, no la prueba. Esta pantalla nunca escanea; un escaneo transmite y se vería aquí.",
   "T_FOOT_SG": "El CC1101 mide potencia en dBm en cada paso. Las barras son el último barrido; la marca blanca, el máximo retenido; la discontinua, el suelo que aprende cada paso. Las zonas rayadas quedan fuera del barrido.",
   "T_FOOT_ZOOM": "El LR2021 calcula la FFT él mismo, 256 bins cada vez. Los niveles son dB relativos, no dBm. Solo el centro del ancho está dentro de su filtro; los lados rayados son su caída. Meshtastic se pausa mientras funciona.",
@@ -49,6 +50,7 @@
   "T_SPAN": "Ancho",
   "T_STEP_RBW": "paso %u kHz · filtro %u kHz",
   "T_SWEEPS": "Barridos",
+  "T_THRESHOLD": "Umbral",
   "T_WATERFALL": "Cascada",
   "T_WINDOW": "Ventana",
   "T_ZOOM": "Zoom"

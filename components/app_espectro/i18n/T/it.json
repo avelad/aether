@@ -17,6 +17,7 @@
   "T_FLOOR": "Fondo",
   "T_FOOT": "L'RPD dà un bit per canale: sopra -64 dBm, oppure no. Questa è occupazione nel tempo, non potenza.",
   "T_FOOT_LR": "L’LR2021 misura la potenza in dBm. È anche la radio di Meshtastic, che va in pausa durante la scansione.",
+  "T_FOOT_LR_OCC": "Un canale conta come occupato in una scansione quando l'LR2021 vi legge più della soglia. -64 dBm è quella fissa dell'nRF24; -80 raggiunge emettitori più deboli. L'LR2021 è anche la radio di Meshtastic, che va in pausa durante la scansione.",
   "T_FOOT_NETS": "Le reti le sente il coprocessore, con un'altra antenna: sospette, non la prova. Questa schermata non scansiona mai; una scansione trasmette e si vedrebbe qui.",
   "T_FOOT_SG": "Il CC1101 misura la potenza in dBm a ogni passo. Le barre sono l’ultima scansione, il segno bianco il massimo mantenuto, il tratteggiato il fondo appreso. Le zone tratteggiate sono fuori dalla scansione.",
   "T_FOOT_ZOOM": "L'LR2021 calcola da sé la FFT, 256 bin alla volta. I livelli sono dB relativi, non dBm. Solo il centro dell'ampiezza è nel suo filtro; i lati tratteggiati sono la sua attenuazione. Meshtastic è in pausa nel frattempo.",
@@ -49,6 +50,7 @@
   "T_SPAN": "Ampiezza",
   "T_STEP_RBW": "passo %u kHz · filtro %u kHz",
   "T_SWEEPS": "Scansioni",
+  "T_THRESHOLD": "Soglia",
   "T_WATERFALL": "Cascata",
   "T_WINDOW": "Finestra",
   "T_ZOOM": "Zoom"

@@ -811,19 +811,20 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
   with excluded stretches hatched; power in dBm with the last sweep, a held
   maximum and the learned
   floor, in bars or a waterfall.
-- **On the LR2021** (V1 TFT SKU, V2, AIR): 2.4 GHz in dBm, an unbroken 100–1500 MHz
+- **On the LR2021** (V1 TFT SKU, V2, AIR): 2.4 GHz occupancy like the nRF24's
+  (a channel is busy above a −64, −72 or −80 dBm threshold), 2.4 GHz in dBm, an unbroken 100–1500 MHz
   panorama, 1.5–2.74 GHz, and — without the keyboard — the 315/433/868/915
   spans. Where the keyboard's radios can measure a band they do; borrowing the
   LR2021 pauses Meshtastic, and the telemetry says so.
 - **Wi-Fi layer**: the 2.4 GHz networks the co-processor has heard, as brackets
-  above the plot (channel · networks · strongest dBm), and the strongest network
+  above any 2.4 GHz plot (channel · networks · strongest dBm), and the strongest network
   over the channel being read in the telemetry. BLE's advertising channels are
   marked under the axis.
 
 **What it does not do**
 - Measure power on 2.4 GHz with the nRF24: its RPD is one bit per channel
   (above −64 dBm or not), and the screen says so. The CC1101 and the LR2021
-  measure it; the Wi-Fi layer is not drawn on the LR2021's 2.4 GHz view.
+  measure it.
 - Hear or send Meshtastic while an LR2021 band is open.
 - Decode what it sees.
 - Scan for networks: the layer shows only what the table already holds (Remote

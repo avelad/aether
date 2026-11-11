@@ -17,6 +17,7 @@
   "T_FLOOR": "Boden",
   "T_FOOT": "Der RPD liefert ein Bit pro Kanal: über -64 dBm oder nicht. Das ist Belegung über die Zeit, keine Leistung.",
   "T_FOOT_LR": "Der LR2021 misst die Leistung in dBm. Er ist auch das Funkmodul von Meshtastic, das während der Messung pausiert.",
+  "T_FOOT_LR_OCC": "Ein Kanal gilt in einem Durchlauf als belegt, wenn der LR2021 dort mehr als die Schwelle misst. -64 dBm ist die feste des nRF24; -80 erreicht leisere Sender. Der LR2021 ist auch das Funkmodul von Meshtastic, das während der Messung pausiert.",
   "T_FOOT_NETS": "Die Netze hört der Koprozessor über eine andere Antenne: Verdächtige, kein Beweis. Dieser Bildschirm scannt nie; ein Scan sendet und wäre hier zu sehen.",
   "T_FOOT_SG": "Der CC1101 misst die Leistung in dBm auf jedem Schritt. Balken sind der letzte Durchlauf, die weiße Marke das gehaltene Maximum, die gestrichelte der gelernte Boden. Schraffierte Bereiche liegen außerhalb der Messung.",
   "T_FOOT_ZOOM": "Der LR2021 rechnet die FFT selbst, 256 Bins auf einmal. Pegel sind relative dB, keine dBm. Nur die Mitte der Spanne liegt in seinem Filter; die schraffierten Seiten sind seine Flanke. Meshtastic pausiert währenddessen.",
@@ -49,6 +50,7 @@
   "T_SPAN": "Spanne",
   "T_STEP_RBW": "Schritt %u kHz · Filter %u kHz",
   "T_SWEEPS": "Durchläufe",
+  "T_THRESHOLD": "Schwelle",
   "T_WATERFALL": "Wasserfall",
   "T_WINDOW": "Fenster",
   "T_ZOOM": "Zoom"

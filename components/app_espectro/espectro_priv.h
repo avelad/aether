@@ -10,6 +10,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "lvgl.h"
@@ -59,7 +60,8 @@ lv_obj_t *esp_status(lv_obj_t *tel, const char *chip);
 /* --- the sub-GHz half ------------------------------------------------------ */
 
 /* Bands. The value is what NVS stores, so new ones go at the end; the order
- * the picker shows is sg_bands()'. ESP_BAND_24 is the nRF24's and the only one
+ * the picker shows is sg_bands()'. ESP_BAND_24 is 2.4 GHz occupancy -- on the
+ * nRF24, or on the LR2021 when there is no keyboard -- and the only one
  * app_espectro.c draws itself; every other band is this half's, on the CC1101
  * or the LR2021. */
 enum {
@@ -105,6 +107,9 @@ esp_src_t sg_source(void);
 void sg_build(lv_obj_t *body, bool wide, int view, bool paused);
 void sg_tick(bool paused);
 void sg_set_view(int view);
+/* The Wi-Fi layer was switched (esp_nets_set): only the LR2021's 2.4 GHz
+ * draws it on this half. */
+void sg_nets_changed(void);
 /* Forget every object pointer: the face is being torn down. */
 void sg_forget(void);
 void sg_free(void);
@@ -115,6 +120,36 @@ uint32_t sg_focus_hz(void);
 /* How long the maximum is held, the one sub-GHz setting. */
 uint8_t sg_hold(void);
 void sg_set_hold(uint8_t idx);
+
+/* --- the Wi-Fi layer (espectro_nets.c) ------------------------------------ */
+
+/* The lane above a 2.4 GHz plot: two rows of brackets. */
+#define ESP_NETS_LANE_ROW 26
+#define ESP_NETS_LANE_H   (2 * ESP_NETS_LANE_ROW + 6)
+#define ESP_C_NET     0x8fb4ff   /* a bracket's label            */
+#define ESP_C_NET_HOT 0xcfe0ff   /* ...when it covers the cursor */
+
+/* Where a plot puts its channels (2400 MHz + n): the left edge of channel
+ * `ch`; `ch` may be one past the last drawn, for the right edge. */
+typedef struct {
+    int32_t (*x_of)(void *ctx, int ch);
+    void *ctx;
+    int lo, hi;              /* channels drawn */
+    int32_t py1, py2;        /* the plot; the lane is the ESP_NETS_LANE_H above py1 */
+} esp_nets_axis_t;
+
+bool esp_nets_on(void);
+void esp_nets_set(bool on);
+/* Re-read svc_scan's table. Paused views do not call it: bars from one
+ * moment under networks from another would be a picture of nothing. */
+void esp_nets_collect(void);
+void esp_nets_forget(void);
+/* The lane is there only while there is something to put in it. */
+bool esp_nets_lane(void);
+/* Brackets in the lane and, with `wash`, a faint band behind the bars. */
+void esp_nets_draw(lv_layer_t *layer, const esp_nets_axis_t *ax, int cursor, bool wash);
+/* Who covers channel `ch`, for the telemetry. */
+void esp_nets_text(int ch, char *out, size_t cap);
 
 /* --- the zoom (espectro_zoom.c) ------------------------------------------- */
 

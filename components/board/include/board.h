@@ -1431,6 +1431,25 @@ bool board_nrf_read(board_nrf_snapshot_t *out);
  * hit count 0..32. Returns the rows copied. */
 size_t board_nrf_read_rows(uint8_t *dst, size_t max);
 
+/* --- 2.4 GHz occupancy on the LR2021 ---------------------------------------
+ *
+ * The nRF24's contract (same snapshot, same rows, same rfscan_acc) from the
+ * LR2021's sweep (board_lora_spectrum_*): the 126 channels 2400-2525 MHz under
+ * a 1.1 MHz filter, and a channel is occupied on a sweep when its RSSI is over
+ * `threshold_dbm`. Where the nRF24's RPD is fixed at -64 dBm, this threshold
+ * is chosen, so the same picture can reach far quieter emitters. It is the
+ * same sweep, so Meshtastic's radio is lent while it runs (above), and
+ * board_lora_spectrum_running() is true; board_lora_spectrum_stop() ends it.
+ *
+ * The window and the threshold take effect on the next sweep, and both clear
+ * the history: occupancy counted under two thresholds is two measurements. */
+bool   board_lora_occ_start(int8_t threshold_dbm, uint16_t window);
+bool   board_lora_occ_running(void);
+void   board_lora_occ_set_threshold(int8_t threshold_dbm);
+void   board_lora_occ_set_window(uint16_t sweeps);
+bool   board_lora_occ_read(board_nrf_snapshot_t *out);
+size_t board_lora_occ_read_rows(uint8_t *dst, size_t max);
+
 /* Everything the driver wants done before the power button cuts the rails.
  * Safe to call more than once. */
 bool board_prepare_power_off(void);

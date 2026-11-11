@@ -1643,6 +1643,15 @@ static uint32_t sp_now_ms(void)
     return (uint32_t)((uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull);
 }
 
+/* Whether emitter `who` transmits in time slot `slot`, `pct` percent of the
+ * slots: a hash, so every step of one sweep agrees. */
+static bool sp_slot_hit(uint32_t slot, uint32_t who, uint32_t pct)
+{
+    uint32_t x = slot * 2654435761u ^ who * 2246822519u;
+    x ^= x >> 15; x *= 2246822519u; x ^= x >> 13;
+    return x % 100u < pct;
+}
+
 static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
 {
     if (s_sp_fixture_hz) return hz == s_sp_fixture_hz ? -40.0f : -100.0f;
@@ -1670,13 +1679,35 @@ static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
         SP_PEAK(2140.0f, -74.0f, 25.0f);      /* LTE 2100 downlink */
     }
     if (mhz > 2000.0f) {
-        if ((t_ms / 90u) % 3u != 0) SP_PEAK(2437.0f, -52.0f - (float)(rand() % 8), 9.0f);
-        if ((t_ms / 130u) % 4u == 0) SP_PEAK(2412.0f, -60.0f, 9.0f);
-        if ((t_ms / 170u) % 5u == 0) SP_PEAK(2462.0f, -66.0f, 9.0f);
-        if ((t_ms / 50u) % 7u == 0) { SP_PEAK(2402.0f, -58.0f, 0.5f); SP_PEAK(2480.0f, -58.0f, 0.5f); }
+        /* Bursts at the duty V1 measured (ESPECTRO §8.5): over -80 dBm the
+         * busiest Wi-Fi channel is occupied on about one sweep in ten. A
+         * burst covers its whole channel for a 40 ms slot, so it is drawn by
+         * slot, not by step. */
+        const uint32_t slot = t_ms / 40u;
+        if (sp_slot_hit(slot, 1u, 10u)) SP_PEAK(2437.0f, -52.0f - (float)(rand() % 8), 9.0f);
+        if (sp_slot_hit(slot, 2u, 6u))  SP_PEAK(2412.0f, -60.0f, 9.0f);
+        if (sp_slot_hit(slot, 3u, 4u))  SP_PEAK(2462.0f, -66.0f, 9.0f);
+        if (sp_slot_hit(slot, 4u, 3u)) { SP_PEAK(2402.0f, -58.0f, 0.5f); SP_PEAK(2480.0f, -58.0f, 0.5f); }
     }
     #undef SP_PEAK
     return db;
+}
+
+/* The LR2021's 2.4 GHz occupancy (board_lora_occ_*): the same sweep, each
+ * reading folded into the real rfscan_acc as one bit over the threshold, as
+ * board.cpp does. */
+#include "rfscan_acc.h"
+static bool s_lo_on;
+static int8_t s_lo_thr = -80;
+static rfscan_acc_t s_lo_acc;
+
+static void sp_fold_occ(void)
+{
+    if (!s_lo_on) return;
+    uint8_t bits[RFSCAN_BYTES] = {0};
+    for (uint16_t i = 0; i < s_sp_n && i < RFSCAN_CHANNELS; i++)
+        if (s_sp_sweep[i] > (float)s_lo_thr) bits[i >> 3] |= (uint8_t)(1u << (i & 7));
+    rfscan_acc_push(&s_lo_acc, bits);
 }
 
 static void sp_pump(void)
@@ -1693,6 +1724,7 @@ static void sp_pump(void)
     for (uint32_t k = 0; k < due; k++) {
         for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = sp_air(s_sp_freq[i], now - s_sp_t0_ms, floor_db);
         spec_acc_push(&s_sp_acc, s_sp_sweep);
+        sp_fold_occ();
     }
 }
 
@@ -1700,6 +1732,7 @@ bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chan
                                  uint16_t dwell_us, uint8_t row_sweeps)
 {
     if (!board_subghz_available() || !freqs || n == 0) return false;
+    s_lo_on = false;
     s_sg_running = false;
     s_sg_sweeping = false;
     s_sp_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
@@ -1777,6 +1810,7 @@ bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_h
                                uint16_t dwell_us, uint8_t row_sweeps)
 {
     if (!board_lora_spectrum_available() || !freqs || n == 0) return false;
+    s_lo_on = false;
     s_sp_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
     memcpy(s_sp_freq, freqs, sizeof(uint32_t) * s_sp_n);
     s_sp_lora = true;
@@ -1799,8 +1833,61 @@ bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_h
     return true;
 }
 
-void board_lora_spectrum_stop(void) { if (s_sp_lora) { s_sp_on = false; s_sp_lora = false; } }
+void board_lora_spectrum_stop(void)
+{
+    if (s_sp_lora) { s_sp_on = false; s_sp_lora = false; s_lo_on = false; }
+}
 bool board_lora_spectrum_running(void) { return s_sp_on && s_sp_lora; }
+
+bool board_lora_occ_start(int8_t threshold_dbm, uint16_t window)
+{
+    static uint32_t freqs[RFSCAN_CHANNELS];
+    for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) freqs[ch] = 2400000000u + (uint32_t)ch * 1000000u;
+    s_lo_on = false;
+    if (!board_lora_spectrum_start(freqs, RFSCAN_CHANNELS, 1111000, 100, 4)) return false;
+    s_lo_thr = threshold_dbm;
+    rfscan_acc_init(&s_lo_acc, window);
+    s_lo_on = true;
+    /* Pre-filled, as the nRF24's is: seventy rows of history. */
+    for (int k = 0; k < RFSCAN_ROW_SWEEPS * 70; k++) {
+        const uint32_t t = (uint32_t)k * 10000u / (s_sp_rate_x10 ? s_sp_rate_x10 : 1u);
+        for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = sp_air(s_sp_freq[i], t, s_sp_floor_db);
+        sp_fold_occ();
+    }
+    return true;
+}
+bool board_lora_occ_running(void) { return s_lo_on && board_lora_spectrum_running(); }
+void board_lora_occ_set_threshold(int8_t threshold_dbm)
+{
+    if (threshold_dbm == s_lo_thr) return;
+    s_lo_thr = threshold_dbm;
+    rfscan_acc_clear(&s_lo_acc);
+}
+void board_lora_occ_set_window(uint16_t sweeps) { rfscan_acc_set_window(&s_lo_acc, sweeps); }
+bool board_lora_occ_read(board_nrf_snapshot_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    out->running = board_lora_occ_running();
+    if (!out->running) return false;
+    sp_pump();
+    out->rate_x10 = s_sp_rate_x10;
+    for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
+        out->permille[ch] = rfscan_acc_permille(&s_lo_acc, ch);
+        if (rfscan_acc_last(&s_lo_acc, ch)) out->last[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+    }
+    out->peak_ch = rfscan_acc_peak(&s_lo_acc);
+    out->max_permille = rfscan_acc_permille(&s_lo_acc, out->peak_ch);
+    out->denom = rfscan_acc_denom(&s_lo_acc);
+    out->sweeps = s_lo_acc.total;
+    return true;
+}
+size_t board_lora_occ_read_rows(uint8_t *dst, size_t max)
+{
+    if (!dst || max == 0 || !board_lora_occ_running()) return 0;
+    sp_pump();
+    return rfscan_acc_rows(&s_lo_acc, dst, max);
+}
 bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
 {
     if (out && !s_sp_lora) { out->running = false; out->n = 0; return false; }

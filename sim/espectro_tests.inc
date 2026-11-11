@@ -102,6 +102,109 @@ static bool espectro_sweep_is(uint32_t first, uint32_t last, uint16_t n)
         while (!(cond) && esp_timer_get_time() < until_) settle(10); \
     } while (0)
 
+bool esp_nets_lane(void);
+bool esp_nets_on(void);
+
+/* Occupancy on the LR2021, both ways up: the nRF24's screen, with the
+ * threshold where the nRF24 has its cadence, and the Wi-Fi layer on it and on
+ * the LR2021's dBm band. Starts with no keyboard and band 0 open. */
+static void espectro_lr2021_occupancy(int wide)
+{
+    os_ui_set_rotation_mode(wide ? 90 : 0); settle(80);
+    os_app_open("launcher"); settle(40);
+    nvs_handle_t h;
+    if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0); nvs_set_i32(h, "nets", 1);
+        nvs_commit(h); nvs_close(h);
+    }
+    os_app_open("espectro"); settle(80);
+    step("no keyboard: 2.4 GHz occupancy runs on the LR2021",
+         board_lora_occ_running() && !board_nrf_running() && says("LR2021") &&
+         espectro_sweep_is(2400000000u, 2525000000u, 126));
+    board_nrf_snapshot_t o;
+    step("the LR2021 fills the occupancy snapshot",
+         board_lora_occ_read(&o) && o.running && o.denom > 0 && o.max_permille > 0);
+    step("the Wi-Fi fixture fills the lane", esp_nets_lane());
+    step("the telemetry names who covers the channel",
+         !says("Sin receptor Wi-Fi") && !says("Ninguna en 2,4 GHz"));
+    espectro_shot(wide, "lr2021-occupancy");
+    step("waterfall", click_text("Cascada")); settle(80);
+    espectro_shot(wide, "lr2021-occupancy-waterfall");
+    step("bars", click_text("Barras")); settle(20);
+    step("open Options", click_text(espectro_options())); settle(20);
+    step("the LR2021 offers a threshold, not a cadence",
+         says("Umbral") && says("-80 dBm") && !says("Cadencia"));
+    /* Every group keeps its chips: the sheet's table once ran out at 16 and
+     * the last groups came up empty. */
+    step("every group of the sheet has its chips",
+         says("Absoluta") && says("ISM") && (wide || says("Ocultar")));
+    step("its footnote says what the threshold means and what it costs",
+         says("-64 dBm es el fijo del nRF24") && says("Meshtastic"));
+    espectro_shot(wide, "lr2021-occupancy-options");
+    {
+        const int f0 = s_audit_bad, c0 = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_layer_top(), "espectro");
+        step("occupancy options text fits", f0 == s_audit_bad && c0 == s_clip_bad);
+    }
+    step("pick -64 dBm", click_text("-64 dBm")); settle(5);
+    step("a new threshold starts a new window",
+         board_lora_occ_read(&o) && o.denom < 40);
+    step("pick -80 dBm again", click_text("-80 dBm")); settle(5);
+    os_modal_close(); settle(20);
+    {
+        const int f0 = s_audit_bad, c0 = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_screen_active(), "espectro");
+        step("occupancy text fits and glyphs resolve", f0 == s_audit_bad && c0 == s_clip_bad);
+    }
+
+    /* The dBm band carries the same layer. */
+    step("open the band sheet", click_text(wide ? "2,4 GHz" : espectro_options())); settle(20);
+    step("the dBm band names itself beside occupancy", says("2,4 GHz · dBm"));
+    step("select 2.4 GHz in dBm", click_text("2,4 GHz · dBm")); settle(80);
+    step("2.4 GHz dBm is the LR2021's 101-step sweep",
+         board_lora_spectrum_running() && !board_lora_occ_running() &&
+         espectro_sweep_is(2400000000u, 2500000000u, 101));
+    step("the dBm view reads the networks too", says("Redes aquí") || !wide);
+    step("the dBm telemetry names who covers the peak",
+         !says("Sin receptor Wi-Fi") && !says("Ninguna en 2,4 GHz"));
+    espectro_shot(wide, "lr2021-dbm-wifi");
+    step("waterfall", click_text("Cascada")); settle(80);
+    espectro_shot(wide, "lr2021-dbm-wifi-waterfall");
+    step("bars", click_text("Barras")); settle(20);
+    {
+        const int f0 = s_audit_bad, c0 = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_screen_active(), "espectro");
+        step("dBm Wi-Fi text fits", f0 == s_audit_bad && c0 == s_clip_bad);
+    }
+    if (wide) {
+        step("sideways the Wi-Fi switch is on the bar", click_text("Wi-Fi")); settle(20);
+    } else {
+        step("upright it is in Options", click_text(espectro_options()) && (settle(20), 1) &&
+             says("Redes Wi-Fi") && click_text("Ocultar"));
+        settle(20);
+        espectro_shot(wide, "lr2021-dbm-options");
+        os_modal_close(); settle(20);
+    }
+    step("hiding the layer empties the lane", !esp_nets_on() && !esp_nets_lane());
+    {
+        /* Hidden, not deleted: says() would still find the column's tag. */
+        lv_obj_t *tag = find_by_text(lv_screen_active(), "Redes aquí");
+        step("and the telemetry's networks go with it",
+             !tag || lv_obj_is_hidden(lv_obj_get_parent(tag)));
+    }
+    if (wide) click_text("Wi-Fi");
+    else if (click_text(espectro_options())) { settle(20); click_text("Mostrar"); os_modal_close(); }
+    settle(20);
+    step("showing it brings the lane back", esp_nets_on() && esp_nets_lane());
+    step("back to the occupancy band", click_text(wide ? "2,4 GHz · dBm" : espectro_options()));
+    settle(20); click_text("2,4 GHz"); settle(80);
+    step("occupancy again", board_lora_occ_running());
+    os_app_open("launcher"); settle(20);
+}
+
 static void espectro_lr2021_story(void)
 {
     const char *kbd_was = getenv("AETHER_KEYBOARD");
@@ -116,10 +219,31 @@ static void espectro_lr2021_story(void)
         nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0); nvs_set_i32(h, "zspan", 0);
         nvs_commit(h); nvs_close(h);
     }
+    /* The Wi-Fi fixture, which the occupancy story reads: three networks on
+     * 1 (two of them) and 11, as a passive survey would list them. */
+    FILE *feed = fopen("espectro-wifi-feed.txt", "w");
+    if (feed) {
+        fputs("W\t02:00:00:00:00:11\t-48\t1\t0\t3\t1\tCasa\n", feed);
+        fputs("W\t02:00:00:00:00:12\t-71\t1\t0\t3\t1\tVecino\n", feed);
+        fputs("W\t02:00:00:00:00:13\t-80\t11\t0\t3\t1\tBiblioteca\n", feed);
+        fclose(feed);
+    }
+    const char *feed_was = getenv("AETHER_SCAN_FEED");
+    setenv("AETHER_SCAN_FEED", "espectro-wifi-feed.txt", 1);
+    os_radio_set(OS_RADIO_WIFI, true); svc_scan_start();
+    settle(600); svc_scan_poll(lv_tick_get());
+    step("the Wi-Fi fixture was observed", svc_scan_networks()->n >= 3);
+    espectro_lr2021_occupancy(1);
+    espectro_lr2021_occupancy(0);
+    os_ui_set_rotation_mode(90); settle(80);
+    if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0); nvs_set_i32(h, "zspan", 0);
+        nvs_commit(h); nvs_close(h);
+    }
     os_app_open("espectro"); settle(80);
-    step("the keyboard's 2.4 GHz falls back to the LR2021's",
-         board_lora_spectrum_running() && !board_nrf_running() && says("LR2021") &&
-         espectro_sweep_is(2400000000u, 2500000000u, 101));
+    step("the keyboard's 2.4 GHz becomes the LR2021's occupancy",
+         board_lora_occ_running() && !board_nrf_running() && says("LR2021") &&
+         espectro_sweep_is(2400000000u, 2525000000u, 126));
     step("open the band sheet", click_text("2,4 GHz")); settle(20);
     step("no keyboard: its panorama is not offered", !says("100–1500 MHz") && says("1,5–2,74 GHz"));
     step("select the LR2021 panorama", click_text("Panorama")); settle(80);
@@ -222,9 +346,10 @@ static void espectro_lr2021_story(void)
     step("the nRF24 owns 2.4 GHz with the keyboard", board_nrf_running());
     setenv("AETHER_KEYBOARD", "0", 1);
     ESPECTRO_WAIT(board_lora_spectrum_running()); settle(20);
-    step("pulling the keyboard keeps the app and moves to the LR2021",
+    step("pulling the keyboard keeps the app and moves occupancy to the LR2021",
          !strcmp(os_app_current(), "espectro") && !board_nrf_running() &&
-         board_lora_spectrum_running() && espectro_sweep_is(2400000000u, 2500000000u, 101));
+         board_lora_occ_running() && says("LR2021") &&
+         espectro_sweep_is(2400000000u, 2525000000u, 126));
     const int fonts = s_audit_bad, clips = s_clip_bad;
     audit_all_layers("espectro", "es");
     check_clipping(lv_screen_active(), "espectro");
@@ -238,6 +363,7 @@ static void espectro_lr2021_story(void)
     os_app_open("launcher"); settle(50);
     if (kbd_was) setenv("AETHER_KEYBOARD", kbd_saved, 1);
     else unsetenv("AETHER_KEYBOARD");
+    if (!feed_was) unsetenv("AETHER_SCAN_FEED");
 }
 
 static int run_espectro_test(void)
