@@ -31,7 +31,8 @@ bool os_lock_has_pin(void);
  * clearing the PIN can ask for it -- a PIN you can remove without knowing it
  * is not a PIN. */
 bool os_lock_check_pin(const char *pin);
-void os_lock_set_pin(const char *pin);    /* NULL/"" clears the PIN */
+/* NULL/"" clears the PIN. Failure preserves the active PIN. */
+bool os_lock_set_pin(const char *pin);
 
 /* Told when the screen is unlocked.
  *

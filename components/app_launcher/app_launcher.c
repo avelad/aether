@@ -53,18 +53,16 @@ uint32_t app_launcher_bg(void)
     return color;
 }
 
-void app_launcher_set_bg(uint32_t color)
+bool app_launcher_set_bg(uint32_t color)
 {
     nvs_handle_t h;
-    if (nvs_open("launcher", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "bg", (int32_t)color);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-    /* Persisting alone left the swatch looking broken: the launcher only read
-     * this in on_create, so nothing changed until it happened to be rebuilt.
-     * Apply it now if it is alive. */
+    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_i32(h, "bg", (int32_t)color);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) return false;
     if (s_root) lv_obj_set_style_bg_color(s_root, lv_color_hex(color), LV_PART_MAIN);
+    return true;
 }
 
 /* ==========================================================================
@@ -88,19 +86,18 @@ static int             s_order_n;
 static const os_app_t *s_all_order[ORDER_MAX];
 static int s_all_order_n;
 
-void app_launcher_reset_order(void)
+bool app_launcher_reset_order(void)
 {
-    /* Drop the stored permutation; order_load() falls back to registration
-     * order, which is the shipped grouping. The live list is rebuilt from that
-     * the next time the home screen is created. */
     nvs_handle_t h;
-    if (nvs_open("launcher", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_erase_key(h, "order");
-        nvs_commit(h);
-        nvs_close(h);
-    }
+    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_erase_key(h, "order");
+    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) return false;
     s_order_n = 0;
     s_reset_anchor = true;
+    return true;
 }
 
 static void order_save(void)

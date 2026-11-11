@@ -39,7 +39,8 @@ static bool launcher_test_geometry(int rotation)
     int seen = 0, expected = 0;
     for (int i = 0; i < os_app_count(); ++i) {
         const os_app_t *a = os_app_at(i);
-        if (strcmp(a->id, "launcher") && (!a->needs_keyboard || board_keyboard_present()))
+        /* Custom hardware gates also decide which apps belong on Home. */
+        if (strcmp(a->id, "launcher") && os_app_hardware_present(a))
             ++expected;
     }
     for (uint32_t p = 0; p < lv_obj_get_child_count(pager); ++p) {

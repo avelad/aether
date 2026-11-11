@@ -72,11 +72,6 @@ static const char *settings_name(void) { return T(T_NAME); }
 static const int ROT_VALUES[] = {0, 90};
 #define ROT_COUNT ((int)(sizeof(ROT_VALUES) / sizeof(ROT_VALUES[0])))
 
-static const uint32_t HOME_SWATCHES[] = {
-    0x0e1116, 0x161b22, 0x14243a, 0x1a1030, 0x0d1f1a, 0x2a1420,
-};
-#define SWATCH_COUNT ((int)(sizeof(HOME_SWATCHES) / sizeof(HOME_SWATCHES[0])))
-
 /* --- shared layout helpers --- */
 
 lv_obj_t *settings_card(lv_obj_t *root)
@@ -229,21 +224,6 @@ static void language_cb(lv_event_t *e)
         board_restart();
     }
 }
-static void swatch_cb(lv_event_t *e)
-{
-    lv_obj_t *dot = lv_event_get_target(e);
-    uint32_t chosen = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    app_launcher_set_bg(chosen);
-
-    /* The ring was only drawn when the screen was built, so tapping a swatch
-     * changed nothing visible and the control read as dead. Move it now. */
-    lv_obj_t *row = lv_obj_get_parent(dot);
-    for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
-        lv_obj_t *d = lv_obj_get_child(row, i);
-        lv_obj_set_style_border_width(d, d == dot ? 2 : 0, LV_PART_MAIN);
-    }
-}
-
 /* --- detail views --- */
 
 /* ----------------------------------------------------------- mirroring
@@ -370,7 +350,6 @@ static int rd_volume(void) { return os_audio_volume(); }
  * through os_ringer_rank(). Doing it any other way is how a dropdown ends up
  * showing "Vibración" for a device that is set to sound only. */
 static int rd_ringer(void) { return os_ringer_rank(os_audio_ringer()); }
-static int rd_gps(void)    { return svc_gnss_enabled(); }
 
 static void display_detail(lv_obj_t *root)
 {
@@ -402,91 +381,7 @@ static void display_detail(lv_obj_t *root)
     settings_mirror_start(c);
 }
 
-/* Restore the shipped home order after an unintended drag. */
-static lv_obj_t *s_home_reset_hint;
-
-static void home_reset_cb(lv_event_t *e)
-{
-    (void)e;
-    app_launcher_reset_order();
-    if (s_home_reset_hint) {
-        lv_label_set_text(s_home_reset_hint, T(T_HOME_RESET_DONE));
-        lv_obj_set_style_text_color(s_home_reset_hint, lv_color_hex(0x2f9e44),
-                                    LV_PART_MAIN);
-    }
-}
-
-static void home_reset_hint_gone(lv_event_t *e)
-{
-    (void)e;
-    s_home_reset_hint = NULL;
-}
-
-static void home_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = settings_detail_root(root);
-
-    /* NOT settings_row(). That helper is a fixed-height row with the label and
-     * one control side by side, which is right for a switch or a dropdown and
-     * wrong for a 464 px strip of swatches: the label and the circles simply
-     * overlapped, and so did the reset row and its confirmation. Anything wider
-     * than a dropdown needs its caption on its own line. */
-    lv_obj_t *cap = lv_label_create(c);
-    lv_label_set_text(cap, T(T_HOME_BG));
-    lv_obj_set_style_text_font(cap, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(cap, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    lv_obj_t *sw = lv_obj_create(c);
-    lv_obj_set_size(sw, LV_PCT(100), OS_TOUCH_FLOOR);
-    lv_obj_set_style_bg_opa(sw, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(sw, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(sw, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
-    /* Spread across the width instead of a fixed gap, so the strip fits
-     * whatever the orientation gives it. */
-    lv_obj_set_flex_align(sw, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(sw, false);
-
-    /* Read it fresh every time this screen is built, so returning here shows
-     * the colour actually in force rather than whatever was picked first. */
-    uint32_t cur = app_launcher_bg();
-    for (int i = 0; i < SWATCH_COUNT; i++) {
-        lv_obj_t *dot = lv_obj_create(sw);
-        /* 64, not 28. These are the control, so §2's "padding first" applies:
-         * make the drawing big rather than reaching for ext_click_area, which
-         * at this spacing would have neighbours stealing each other's taps. */
-        lv_obj_set_size(dot, 64, 64);
-        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(dot, lv_color_hex(HOME_SWATCHES[i]), LV_PART_MAIN);
-        lv_obj_set_style_border_color(dot, lv_color_hex(0x58a6ff), LV_PART_MAIN);
-        lv_obj_set_style_border_width(dot, HOME_SWATCHES[i] == cur ? 3 : 0, LV_PART_MAIN);
-        lv_obj_set_scrollable(dot, false);
-        lv_obj_add_event_cb(dot, swatch_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)HOME_SWATCHES[i]);
-    }
-
-    /* A button rather than a row: this one does something the moment it is
-     * touched, and a row that looks like a label with a value is the wrong
-     * shape for that. */
-    lv_obj_t *rb = lv_button_create(c);
-    lv_obj_set_size(rb, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(rb, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_radius(rb, 14, LV_PART_MAIN);
-    lv_obj_add_event_cb(rb, home_reset_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *rl = lv_label_create(rb);
-    lv_label_set_text(rl, T(T_HOME_RESET));
-    lv_obj_set_style_text_font(rl, &aether_font_26, LV_PART_MAIN);
-    lv_obj_center(rl);
-
-    /* Under the button, on its own line: beside it, the confirmation ran
-     * straight through the label. */
-    s_home_reset_hint = lv_label_create(c);
-    lv_obj_set_width(s_home_reset_hint, LV_PCT(100));
-    lv_label_set_long_mode(s_home_reset_hint, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(s_home_reset_hint, &aether_font_20, LV_PART_MAIN);
-    lv_label_set_text(s_home_reset_hint, "");
-    lv_obj_add_event_cb(s_home_reset_hint, home_reset_hint_gone, LV_EVENT_DELETE, NULL);
-}
+static void home_detail(lv_obj_t *root) { settings_home_create(root, T(T_HOME)); }
 
 static const int BANNER_SECS[] = {0, 3, 5, 8, 15};
 #define BANNER_OPTS ((int)(sizeof(BANNER_SECS) / sizeof(BANNER_SECS[0])))
@@ -780,162 +675,7 @@ static void about_detail(lv_obj_t *root)
     }
 }
 
-#define PIN_LEN 6
-
-static lv_obj_t *s_pin_ta;
-static lv_obj_t *s_pin_hint;
-
-static void set_hint(int str_id, uint32_t color)
-{
-    if (!s_pin_hint) return;
-    lv_label_set_text(s_pin_hint, T(str_id));
-    lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(color), LV_PART_MAIN);
-}
-
-static lv_obj_t *s_unlock_ta;
-static lv_obj_t *s_lock_sw;
-
-static void unlock_dismiss(void)
-{
-    os_modal_close();
-    s_unlock_ta = NULL;
-}
-
-static void unlock_cancel_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_lock_sw) lv_obj_add_state(s_lock_sw, LV_STATE_CHECKED);  /* stays on */
-    unlock_dismiss();
-}
-
-static void unlock_ok_cb(lv_event_t *e)
-{
-    (void)e;
-    if (!s_unlock_ta) return;
-    if (!os_lock_check_pin(lv_textarea_get_text(s_unlock_ta))) {
-        set_hint(T_PIN_BAD, 0xe5484d);
-        lv_textarea_set_text(s_unlock_ta, "");
-        return;
-    }
-    os_lock_set_pin("");
-    if (s_pin_ta) lv_textarea_set_text(s_pin_ta, "");
-    unlock_dismiss();
-}
-
-/* Clearing the PIN asks for it first. Otherwise anyone holding the unlocked
- * device can simply remove it, which makes it decorative. The lock screen
- * itself is not switchable — only the PIN is. */
-static void ask_pin_to_clear(lv_obj_t *parent)
-{
-    (void)parent;
-    /* os_modal owns the scrim, the card, the FONT and the teardown.
-     *
-     * This is the modal that shipped "PIN (6 d□gitos)": it had no scrim, so the
-     * screen behind it stayed touchable, and no font, so on the top layer —
-     * where nothing inherits the theme's — every accented character drew as a
-     * box. Both were one forgotten line each. Neither can be forgotten now. */
-    lv_obj_t *box = os_modal_open(OS_MODAL_CENTRE);
-
-    lv_obj_t *q = lv_label_create(box);
-    lv_label_set_text(q, T(T_LOCK_PIN));
-    lv_obj_set_style_text_color(q, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    s_unlock_ta = lv_textarea_create(box);
-    lv_obj_set_width(s_unlock_ta, LV_PCT(100));
-    lv_textarea_set_one_line(s_unlock_ta, true);
-    lv_textarea_set_password_mode(s_unlock_ta, true);
-    lv_textarea_set_max_length(s_unlock_ta, PIN_LEN);
-    os_input_bind_number(s_unlock_ta);
-
-    lv_obj_t *row = lv_obj_create(box);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t *no = lv_button_create(row);
-    lv_obj_add_event_cb(no, unlock_cancel_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *nl = lv_label_create(no);
-    lv_label_set_text(nl, T(T_CLEAR));
-    lv_obj_center(nl);
-
-    lv_obj_t *ok = lv_button_create(row);
-    lv_obj_add_event_cb(ok, unlock_ok_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *ol = lv_label_create(ok);
-    lv_label_set_text(ol, T(T_SAVE));
-    lv_obj_center(ol);
-}
-
-static void pin_save_cb(lv_event_t *e)
-{
-    (void)e;
-    if (!s_pin_ta) return;
-    const char *pin = lv_textarea_get_text(s_pin_ta);
-    if (strlen(pin) != PIN_LEN) {          /* enforce a fixed 6-digit PIN */
-        set_hint(T_PIN_BAD, 0xe5484d);
-        return;
-    }
-    os_lock_set_pin(pin);
-    lv_textarea_set_text(s_pin_ta, "");
-    set_hint(T_PIN_OK, 0x2f9e44);
-}
-static void pin_clear_cb(lv_event_t *e)
-{
-    (void)e;
-    if (os_lock_has_pin()) { ask_pin_to_clear(lv_event_get_target(e)); return; }
-    os_lock_set_pin("");
-    if (s_pin_ta) lv_textarea_set_text(s_pin_ta, "");
-    set_hint(T_PIN_HELP, 0x7d8590);
-}
-static void lock_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = settings_detail_root(root);
-
-    /* No switch: the lock screen is always there. What this screen sets is
-     * whether getting past it needs a PIN. */
-    lv_obj_t *pl = lv_label_create(c);
-    lv_label_set_text(pl, T(T_LOCK_PIN));
-    lv_obj_set_style_text_color(pl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(pl, 8, LV_PART_MAIN);
-
-    s_pin_ta = lv_textarea_create(c);
-    lv_obj_set_width(s_pin_ta, LV_PCT(100));
-    lv_textarea_set_one_line(s_pin_ta, true);
-    lv_textarea_set_password_mode(s_pin_ta, true);
-    lv_textarea_set_accepted_chars(s_pin_ta, "0123456789");
-    lv_textarea_set_max_length(s_pin_ta, PIN_LEN);
-    os_input_bind_number(s_pin_ta);
-
-    s_pin_hint = lv_label_create(c);
-    lv_label_set_text(s_pin_hint, T(T_PIN_HELP));
-    lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(s_pin_hint, 6, LV_PART_MAIN);
-
-    lv_obj_t *br = lv_obj_create(c);
-    lv_obj_set_width(br, LV_PCT(100));
-    lv_obj_set_height(br, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(br, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(br, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(br, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(br, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
-    lv_obj_set_scrollable(br, false);
-    lv_obj_t *save = lv_button_create(br);
-    lv_obj_set_flex_grow(save, 1);
-    lv_obj_add_event_cb(save, pin_save_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(lv_label_create(save));
-    lv_label_set_text(lv_obj_get_child(save, 0), T(T_SAVE));
-    lv_obj_t *clr = lv_button_create(br);
-    lv_obj_set_flex_grow(clr, 1);
-    lv_obj_add_event_cb(clr, pin_clear_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(lv_label_create(clr));
-    lv_label_set_text(lv_obj_get_child(clr, 0), T(T_CLEAR));
-}
-
+static void lock_detail(lv_obj_t *root) { settings_lock_create(root, T(T_LOCK)); }
 
 /* network_detail() lived here: four rows, cable only, no toggle, no speed, and
  * a snapshot that never updated. It is settings_net.c now -- both transports,
@@ -1956,87 +1696,7 @@ static void sensors_detail(lv_obj_t *root)
 
 /* --- GNSS detail --- */
 
-static void gps_en_cb(lv_event_t *e)
-{
-    svc_gnss_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-static void restart_cb(lv_event_t *e)
-{
-    svc_gnss_restart((int)(intptr_t)lv_event_get_user_data(e));
-}
-
-static void gnss_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = settings_detail_root(root);
-
-    lv_obj_t *er = settings_row(c, settings_d(D_GPS_EN));
-    lv_obj_t *sw = lv_switch_create(er);
-    settings_mirror_add(sw, MIRROR_SWITCH, rd_gps);
-    if (svc_gnss_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, gps_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    /* NO CONSTELLATION OR RATE PICKER.
-     *
-     * The L76K datasheet gives the module's defaults as GPS + BeiDou at 1 Hz,
-     * and characterises no other rate and only two other constellation sets --
-     * there is no specification anywhere for all three at once, which is what
-     * this dropdown offered and defaulted to. LILYGO's own application sends
-     * neither command and takes the receiver as it comes.
-     *
-     * Every setting here was a way to put the receiver into a state nobody had
-     * measured, and each change restarted its positioning engine. Removing them
-     * removes both. Restart stays: that one is a diagnostic, not a mode. */
-
-    /* Live readout — this doubles as the field diagnostic when a fix won't come. */
-    gnss_state_t st;
-    svc_gnss_state(&st);
-    char v[48];
-    snprintf(v, sizeof(v), "%s  ·  %d/%d %s",
-             svc_gnss_running() ? "on" : "idle",
-             st.sats_used, st.sats_in_view,
-             st.fix == GNSS_FIX_3D ? "3D" : st.fix == GNSS_FIX_2D ? "2D" : "-");
-    settings_info_row(c, settings_d(D_GNSS_STATE), v);
-
-    lv_obj_t *lbl = lv_label_create(c);
-    lv_label_set_text(lbl, settings_d(D_RESTART));
-    lv_obj_set_style_text_color(lbl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(lbl, 8, LV_PART_MAIN);
-    settings_hint(c, settings_d(D_RESTART_HINT));
-
-    lv_obj_t *br = lv_obj_create(c);
-    lv_obj_set_width(br, LV_PCT(100));
-    lv_obj_set_height(br, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(br, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(br, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(br, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(br, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(br, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
-    lv_obj_set_scrollable(br, false);
-
-    static const int MODES[] = {0, 1, 2, 3};
-    const int LBL[] = {D_HOT, D_WARM, D_COLD, D_FACTORY};
-    for (int i = 0; i < 4; i++) {
-        lv_obj_t *b = lv_button_create(br);
-        lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
-        lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, restart_cb, LV_EVENT_CLICKED, (void *)(intptr_t)MODES[i]);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, settings_d(LBL[i]));
-        lv_obj_center(l);
-    }
-
-    /* One line per mode, in the order somebody should try them. Four buttons
-     * called Hot, Warm, Cold and Factory say nothing at all to anyone who has
-     * not read a GNSS datasheet, and the person who needs them is by definition
-     * the one whose receiver is not working. */
-    const int HINTS[] = {D_RESTART_HOT, D_RESTART_WARM, D_RESTART_COLD,
-                         D_RESTART_FACTORY};
-    for (int i = 0; i < 4; i++) settings_hint(c, settings_d(HINTS[i]));
-
-    settings_mirror_start(c);
-}
+static void gnss_detail(lv_obj_t *root) { settings_gnss_create(root, T(T_GNSS)); }
 
 /* --- Maps detail --- */
 

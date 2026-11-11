@@ -234,3 +234,8 @@ void        settings_antenna_detail(lv_obj_t *root);
 #endif
 
 void settings_control_detail(lv_obj_t *root);
+
+/* Personal settings retain their controls and drafts across rotation. */
+void settings_home_create(lv_obj_t *root, const char *title);
+void settings_lock_create(lv_obj_t *root, const char *title);
+void settings_gnss_create(lv_obj_t *root, const char *title);

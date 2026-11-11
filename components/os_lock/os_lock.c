@@ -53,18 +53,6 @@ static void build_pin_page(void);
 static void show_overview(void);
 static void begin_unlock(void);
 
-/* --- persistence --- */
-
-static void save(void)
-{
-    nvs_handle_t h;
-    if (nvs_open("lock", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_str(h, "pin", s_pin);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-}
-
 /* --- lock screen UI --- */
 
 static void tick_cb(lv_timer_t *t)
@@ -818,11 +806,18 @@ bool os_lock_check_pin(const char *pin)
     return pin && strcmp(pin, s_pin) == 0;
 }
 
-void os_lock_set_pin(const char *pin)
+bool os_lock_set_pin(const char *pin)
 {
     if (pin == NULL) pin = "";
-    strlcpy(s_pin, pin, sizeof(s_pin));
-    save();
+    if (strlen(pin) >= sizeof s_pin) return false;
+    nvs_handle_t h;
+    if (nvs_open("lock", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_str(h, "pin", pin);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) return false;
+    strlcpy(s_pin, pin, sizeof s_pin);
+    return true;
 }
 
 void os_lock_init(void)

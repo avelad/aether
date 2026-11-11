@@ -912,6 +912,24 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
   power source), sensors (compass calibration), storage (card and internal,
   pruning), background services, about, factory reset.
 - Every control the control centre also owns follows it live.
+- **Home and wallpaper**, **Lock screen** and **GNSS** use 32 px horizontal
+  margins, 32/26/20 px typography and two content groups: stacked in portrait,
+  side by side in landscape. Rotation resizes existing controls and preserves
+  PIN drafts. Actions have 96 px targets, or 112 px for primary actions.
+- Home offers six named background colours in a three-column grid with
+  112 px selection targets. Reset order restores the shipped app order.
+  A local success message disappears after three seconds; it neither changes
+  the action label nor adds a notification. Save errors remain beside the action.
+- Lock screen shows whether a PIN is configured. Setting or changing it requires
+  two matching six-digit entries. Removing it requires the current PIN in a
+  cancellable modal. Password fields stay numeric and private. A failed save
+  preserves the active PIN; successful saves clear the drafts.
+- GNSS separates positioning from diagnostics. Its switch and receiver state
+  follow the service live, distinguishing disabled, standby, searching and a
+  recent 2D/3D fix. Restart options explain quick, orbit, cold and factory modes.
+  Cancel and Restart stay outside the scrollable options, and factory mode asks
+  for a second confirmation. Restart feedback acknowledges the request, not a
+  completed satellite acquisition. Opening Settings does not acquire the receiver.
 - Factory reset explains that saved settings are erased and initial setup opens
   after restart. Internal files and microSD files are preserved. The action has
   a 112 px target; a shared modal asks for confirmation with separate 96 px

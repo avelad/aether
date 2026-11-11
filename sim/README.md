@@ -39,6 +39,15 @@ reset, six-language fonts, invalid records and second-process restoration.
 The default set excludes Screenshot; its saved preference and hardware gate
 are independent. The direct simulator entry point is `--test-control`.
 
+`python3 test/host/run_settings_personal.py --shots /tmp/aether-personal-shots`
+runs `--test-settings-personal` on both panels. It checks Home and wallpaper,
+Lock screen and GNSS:
+real label taps, six-language fonts and touch targets, both orientations,
+PIN draft preservation during rotation, independent NVS checks, PIN mismatch
+and removal validation, three-second feedback and modal teardown. Use an
+isolated working directory, NVS and `AETHER_SIM_SD`; set `AETHER_PERSONAL_SHOTS`
+to an existing scratch directory for screenshots. Run on both panels.
+
 `--smoke` is the regression net. It runs the whole sweep **twice, portrait and
 landscape**: opens every app, scrolls each one hard, walks into every subsection
 it can reach and scrolls those too, then clicks every control one at a time,

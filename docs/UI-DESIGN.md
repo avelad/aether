@@ -728,6 +728,28 @@ columns are separated by 24px. The airplane row is a switch; all other rows
 open their detail screens. All copy uses the six
 application language tables.
 
+### Personal settings details
+
+Home and wallpaper, Lock screen and GNSS use 32 px horizontal margins,
+24 px top spacing, 32 px titles, 26 px prose and actions, and 20 px section
+labels and secondary values. Two groups stack with 48 px separation in
+portrait and share the width with a 24 px gap in landscape. Rotation changes
+geometry without replacing controls or clearing drafts. PIN fields and
+standard actions have 96 px targets; primary actions have 112 px targets.
+The six named background choices use a three-column grid of 112 px rows.
+
+Success feedback is local to the detail view, floats outside its layout and
+expires after three seconds. Repeating an action restarts that lifetime.
+Action labels stay stable, and validation or save errors remain by the form
+or action. View destruction removes feedback timers and owned modals.
+
+GNSS diagnostics use `os_modal`: a scrollable list of four restart choices
+and separate Cancel/Restart actions that remain visible in both orientations.
+Factory mode requires a second confirmation. PIN removal uses the same modal
+owner with a numeric password field and explicit Cancel/Remove actions.
+The lock summary follows successful changes; the receiver summary follows
+the GNSS service without acquiring a receiver hold.
+
 ## 20. Contacts
 
 Contacts uses one explicit type scale in both orientations: 32px screen/contact

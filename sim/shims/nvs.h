@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include "esp_err.h"
 
+/* Host NVS uses the generic missing-key value. */
+#define ESP_ERR_NVS_NOT_FOUND ESP_ERR_NOT_FOUND
+
 typedef uint32_t nvs_handle_t;
 typedef enum { NVS_READONLY, NVS_READWRITE } nvs_open_mode_t;
 

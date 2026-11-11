@@ -117,6 +117,8 @@ static void settings_test_quick_rotation(void)
     settle(100);
 
     for (int angle = 90; angle >= 0; angle -= 90) {
+        os_notify_open_shade();
+        settle(100);
         lv_obj_t *icon = find_by_text(lv_layer_top(), AETHER_SYM_ROTATE);
         step("rotation is offered without a keyboard", icon && lv_obj_is_visible(icon));
         if (!icon) break;
@@ -132,6 +134,8 @@ static void settings_test_quick_rotation(void)
     }
 
     os_ui_set_rotation_mode(90);
+    os_notify_open_shade();
+    settle(100);
     setenv("AETHER_KEYBOARD", "1", 1);
     settle(1200);
     step("plugging in hides rotation even when the screen is already landscape",
