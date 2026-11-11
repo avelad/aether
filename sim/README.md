@@ -31,6 +31,14 @@ RMT waveforms with independent references. Command-level transport checks run
 with `python3 test/host/run_nfc_transport.py`. Reader fixtures prove neither RF
 behaviour nor the AIR's I2C hardware path; those need real tags and readers.
 
+`python3 test/host/run_control.py` checks control-centre composition on V1,
+V2 and AIR with both panels and orientations: real checkbox taps, handle taps
+and drags, preview, immediate persistence against an independent NVS record,
+reset, six-language fonts, invalid records and second-process restoration.
+`--shots /tmp/aether-control-shots` captures editor and panel states outside Git.
+The default set excludes Screenshot; its saved preference and hardware gate
+are independent. The direct simulator entry point is `--test-control`.
+
 `--smoke` is the regression net. It runs the whole sweep **twice, portrait and
 landscape**: opens every app, scrolls each one hard, walks into every subsection
 it can reach and scrolls those too, then clicks every control one at a time,

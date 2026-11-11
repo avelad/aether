@@ -1,0 +1,20 @@
+{
+  "C_ADD": "Steuerelemente hinzufügen",
+  "C_ALL": "Alle Steuerelemente hinzugefügt",
+  "C_AVAILABILITY": "Bildschirmfotos benötigen eine microSD. Drehen ist bei festem Tastatur-Querformat ausgeblendet.",
+  "C_BLOCKS": "Bereiche",
+  "C_BRIGHTNESS": "Helligkeit",
+  "C_DOWN": "Abwärts",
+  "C_EMPTY": "Erste Steuerelemente hinzufügen.",
+  "C_ERROR": "Speichern fehlgeschlagen. Erneut versuchen.",
+  "C_HIDE_HINT": "Ausblenden schaltet die Funktion nicht aus.",
+  "C_HINT": "Sichtbare Elemente wählen. Griff ziehen oder zum Verschieben antippen.",
+  "C_MEDIA": "Wiedergabe",
+  "C_MEDIA_HINT": "Nur bei geladenen Medien sichtbar.",
+  "C_PREVIEW": "Vorschau",
+  "C_RESET": "Anordnung zurücksetzen",
+  "C_TITLE": "Kontrollzentrum",
+  "C_UP": "Aufwärts",
+  "C_VISIBLE": "Sichtbare Elemente",
+  "C_VOLUME": "Lautstärke"
+}

@@ -1617,7 +1617,9 @@ static void type_keys(const char *keys)
 #include "front_led_tests.inc"
 #include "radio_owner_tests.inc"
 #include "maps_tests.inc"
+#include "os_ctrl.h"
 #include "settings_tests.inc"
+#include "control_tests.inc"
 #include "usb_tests.inc"
 #include "meshtastic_tests.inc"
 #include "meshtastic_ui_tests.inc"
@@ -1690,6 +1692,7 @@ int main(int argc, char **argv)
     bool files_test = false;
     bool maps_test = false;
     bool settings_test = false;
+    bool control_test = false;
     bool usb_test = false;
     bool front_led_test = false;
     bool radio_owner_test = false;
@@ -1749,6 +1752,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
         if (!strcmp(argv[i], "--test-mesh-ui")) mesh_ui_test = true;
         if (!strcmp(argv[i], "--test-settings")) settings_test = true;
+        if (!strcmp(argv[i], "--test-control")) control_test = true;
         if (!strcmp(argv[i], "--test-usb")) usb_test = true;
         if (!strcmp(argv[i], "--test-launcher")) launcher_test = true;
         if (!strcmp(argv[i], "--test-nfc")) nfc_test = true;
@@ -1942,6 +1946,7 @@ int main(int argc, char **argv)
     if (files_test) return run_files_test();
     if (maps_test) return run_maps_test();
     if (settings_test) return run_settings_test();
+    if (control_test) return run_control_test();
     if (usb_test) return run_usb_test();
     if (meshtastic_test) return run_meshtastic_test();
     if (mesh_ui_test) return run_mesh_ui_test();

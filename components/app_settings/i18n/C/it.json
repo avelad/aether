@@ -1,0 +1,20 @@
+{
+  "C_ADD": "Aggiungi controlli",
+  "C_ALL": "Tutti i controlli aggiunti",
+  "C_AVAILABILITY": "La cattura richiede una microSD. Ruota è nascosto se la tastiera blocca il formato orizzontale.",
+  "C_BLOCKS": "Sezioni",
+  "C_BRIGHTNESS": "Luminosità",
+  "C_DOWN": "Giù",
+  "C_EMPTY": "Aggiungi i primi controlli.",
+  "C_ERROR": "Salvataggio non riuscito. Riprova.",
+  "C_HIDE_HINT": "Nascondere un controllo non disattiva la sua funzione.",
+  "C_HINT": "Scegli cosa mostrare. Trascina la maniglia o toccala per spostare un controllo.",
+  "C_MEDIA": "Riproduzione",
+  "C_MEDIA_HINT": "Visibile solo con contenuti caricati.",
+  "C_PREVIEW": "Anteprima",
+  "C_RESET": "Ripristina disposizione",
+  "C_TITLE": "Centro di controllo",
+  "C_UP": "Su",
+  "C_VISIBLE": "Controlli visibili",
+  "C_VOLUME": "Volume"
+}

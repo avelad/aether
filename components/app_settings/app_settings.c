@@ -23,6 +23,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "os_core.h"
+#include "os_ctrl.h"
 #include "os_i18n.h"
 #include "os_magcal.h"
 #include "app_contacts.h"
@@ -401,8 +402,7 @@ static void display_detail(lv_obj_t *root)
     settings_mirror_start(c);
 }
 
-/* The home order is the only thing on this device laid out by dragging, and a
- * drag that lands somewhere unintended has no undo. This is that undo. */
+/* Restore the shipped home order after an unintended drag. */
 static lv_obj_t *s_home_reset_hint;
 
 static void home_reset_cb(lv_event_t *e)
@@ -2340,6 +2340,7 @@ static const section_t SECTIONS[] = {
      * among the connections (on_create). V1 only. */
     {T_S_ANT,    AETHER_SYM_SUBGHZ,      0x9b7bff, settings_antenna_detail, settings_antenna_status, false},
 #endif
+    {T_CONTROL, AETHER_SYM_SETTINGS, 0x4c8dff, settings_control_detail, NULL, false},
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
 
@@ -2485,7 +2486,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_font(dev, &aether_font_32, LV_PART_MAIN);
     lv_obj_set_style_text_color(dev, lv_color_hex(0xffffff), LV_PART_MAIN);
 
-    static const int appearance[] = {5, 7, 9};
+    static const int appearance[] = {5, 7, 9, SECTION_COUNT - 1};
     static const int preferences[] = {10, 12, 11, 6, 14};
     static const int location[] = {15, 16, 17};
     static const int system[] = {8, 13, 18, 19};
@@ -2500,7 +2501,7 @@ static void on_create(lv_obj_t *root)
     connectivity[connections++] = 3;
     connectivity[connections++] = 4;
     home_group(root, T_CONNECTIONS, connectivity, connections);
-    home_group(root, T_GROUP_APPEARANCE, appearance, 3);
+    home_group(root, T_GROUP_APPEARANCE, appearance, 4);
     home_group(root, T_GROUP_PREFS, preferences, 5);
     home_group(root, T_GROUP_LOCATION, location, 3);
     home_group(root, T_GROUP_SYSTEM, system, 4);

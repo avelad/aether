@@ -103,6 +103,8 @@ static lv_obj_t *settings_test_mesh_switch(lv_obj_t *root)
 
 static void settings_test_quick_rotation(void)
 {
+    const bool rotate_was = (os_ctrl_layout()->visible & (1u << OS_CTRL_ROTATE)) != 0;
+    os_ctrl_set_visible(OS_CTRL_ROTATE, true);
     const char *keyboard_env = getenv("AETHER_KEYBOARD");
     char *keyboard_was = keyboard_env ? strdup(keyboard_env) : NULL;
     const bool landscape_was = os_ui_keyboard_landscape();
@@ -145,6 +147,7 @@ static void settings_test_quick_rotation(void)
     free(keyboard_was);
     os_ui_set_keyboard_landscape(landscape_was);
     os_ui_keyboard_landscape_apply(board_keyboard_present());
+    os_ctrl_set_visible(OS_CTRL_ROTATE, rotate_was);
 }
 
 #include "settings_reset_tests.inc"

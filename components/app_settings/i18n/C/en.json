@@ -1,0 +1,20 @@
+{
+  "C_ADD": "Add controls",
+  "C_ALL": "All controls added",
+  "C_AVAILABILITY": "Screenshot requires a microSD card. Rotate is hidden while the keyboard holds landscape.",
+  "C_BLOCKS": "Blocks",
+  "C_BRIGHTNESS": "Brightness",
+  "C_DOWN": "Down",
+  "C_EMPTY": "Add your first controls.",
+  "C_ERROR": "Could not save. Try again.",
+  "C_HIDE_HINT": "Hiding a control does not switch its function off.",
+  "C_HINT": "Choose what appears. Drag a handle, or tap it to move a control.",
+  "C_MEDIA": "Now playing",
+  "C_MEDIA_HINT": "Shown only when media is loaded.",
+  "C_PREVIEW": "Preview",
+  "C_RESET": "Reset layout",
+  "C_TITLE": "Control center",
+  "C_UP": "Up",
+  "C_VISIBLE": "Visible controls",
+  "C_VOLUME": "Volume"
+}

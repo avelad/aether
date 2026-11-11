@@ -1,0 +1,20 @@
+{
+  "C_ADD": "Adicionar controlos",
+  "C_ALL": "Todos os controlos adicionados",
+  "C_AVAILABILITY": "A captura precisa de um microSD. Rodar fica oculto se o teclado fixar a orientação horizontal.",
+  "C_BLOCKS": "Blocos",
+  "C_BRIGHTNESS": "Brilho",
+  "C_DOWN": "Descer",
+  "C_EMPTY": "Adicione os primeiros controlos.",
+  "C_ERROR": "Não foi possível guardar. Tente novamente.",
+  "C_HIDE_HINT": "Ocultar um controlo não desativa a sua função.",
+  "C_HINT": "Escolha o que mostrar. Arraste a pega ou toque para mover um controlo.",
+  "C_MEDIA": "Reprodução",
+  "C_MEDIA_HINT": "Só aparece com conteúdo carregado.",
+  "C_PREVIEW": "Ver",
+  "C_RESET": "Repor disposição",
+  "C_TITLE": "Centro de controlo",
+  "C_UP": "Subir",
+  "C_VISIBLE": "Controlos visíveis",
+  "C_VOLUME": "Volume"
+}

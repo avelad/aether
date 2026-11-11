@@ -225,9 +225,28 @@ Espectro or NFC, while their app has the chip. V1's `EXT` stays after them.
 Swiping down opens it, and the status bar is the tap target in both
 orientations, because that is where the clock is.
 
-The control centre at its top is **controls only**: round tiles, the
-brightness slider (and volume on V1), and the Now Playing bar when something is
-loaded. There are no activity cards; an app's work is stopped in the app.
+The control centre at its top is **controls only**: round icon buttons with
+captions, optional brightness and V1 volume sliders, and an optional Now Playing
+bar when media is loaded. The wrapping grid uses four portrait columns or
+eight landscape columns, with a fifth/ninth column when all nine controls are
+present. There are no activity cards; an app's work is stopped in the app.
+
+**Settings › Control center** selects visible controls and their order.
+**Preview** opens the actual shade over the editor. Each row uses its control's
+own icon and a neutral six-dot handle with a full-size touch target. The handle supports direct
+dragging and tap-to-reveal Up/Down actions beneath its row. Dragging owns the
+touch and edge-scrolls the editor; a tap without deliberate movement only
+reveals the actions. Changes are committed immediately to NVS, with an error
+message if saving fails.
+
+The default visible order is Wi-Fi, Bluetooth, Meshtastic, GPS, Traffic and
+Sound. Airplane, Rotate and Screenshot can be added. **Screenshot is hidden by
+default** and requires microSD availability even when selected. Temporarily
+unavailable controls keep their saved position. Hiding a control changes only
+its shortcut, never its radio or service. Brightness, volume and media are
+independent optional blocks; V2/AIR use the physical volume keys and lateral
+panel and expose no shade-volume setting. Reset layout restores the shipped
+order, visibility and blocks. Portrait and landscape share one order.
 
 - **Meshtastic's tile has three states**: off, on (violet, "Meshtastic"), and
   on with the LR2021 lent (amber, "Paused"). A tap switches it off in either

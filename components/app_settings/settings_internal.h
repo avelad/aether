@@ -232,3 +232,5 @@ bool        settings_antenna_present(void);
 const char *settings_antenna_status(void);
 void        settings_antenna_detail(lv_obj_t *root);
 #endif
+
+void settings_control_detail(lv_obj_t *root);

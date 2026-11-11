@@ -1,0 +1,20 @@
+{
+  "C_ADD": "Ajouter des commandes",
+  "C_ALL": "Toutes les commandes ajoutées",
+  "C_AVAILABILITY": "La capture nécessite une microSD. Rotation est masquée si le clavier impose le paysage.",
+  "C_BLOCKS": "Blocs",
+  "C_BRIGHTNESS": "Luminosité",
+  "C_DOWN": "Descendre",
+  "C_EMPTY": "Ajoutez vos premières commandes.",
+  "C_ERROR": "Enregistrement impossible. Réessayez.",
+  "C_HIDE_HINT": "Masquer une commande ne désactive pas sa fonction.",
+  "C_HINT": "Choisissez les commandes. Faites glisser la poignée ou touchez-la pour déplacer.",
+  "C_MEDIA": "Lecture",
+  "C_MEDIA_HINT": "Visible uniquement si un média est chargé.",
+  "C_PREVIEW": "Aperçu",
+  "C_RESET": "Réinitialiser la disposition",
+  "C_TITLE": "Centre de contrôle",
+  "C_UP": "Monter",
+  "C_VISIBLE": "Commandes visibles",
+  "C_VOLUME": "Volume"
+}

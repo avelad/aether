@@ -123,7 +123,7 @@ LILYGO released together for the AIR's LR2021).
 | Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy` |
 | Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
 | Notifications | ✅ | Shade, banners with body, per-app mute, aggregated per-app cards, sound and vibration by ringer mode (four modes) |
-| Control centre | ✅ | Ringer, radio toggles (Meshtastic on / paused / off), one Traffic tile for Remote ID and the LR2021's air-traffic choice, and brightness; volume slider on V1 (V2/AIR use physical keys and the lateral panel); no activity cards |
+| Control centre | 🟢 | Round quick-control buttons; Settings editor for persistent visibility, drag/tap order, optional brightness/volume/media blocks and reset; six default controls, Screenshot opt-in with microSD gate; host simulator coverage, physical-board interaction check owed |
 | Chip owners | ✅ | Status bar shows who holds each radio chip (LR2021, CC1101, nRF24, NFC), teal receiving, red transmitting; the app on screen takes the LR2021 before air traffic, which takes it before Meshtastic, with one pause notification. Simulator-checked; on-device yield timing not measured |
 | Lock screen | ✅ | Information screen first; swipe unlocks or opens a separate 6-digit PIN keypad; private notifications; touch/accessory entry; sleep cancels attempts and wake returns to information |
 | Power and screen (`os_power`) | ✅ | Auto-off, wake locks, brightness; battery screen with live draw, voltage, temperature and health; charging vs. plugged-in vs. battery switched off |

@@ -1,0 +1,20 @@
+{
+  "C_ADD": "Añadir controles",
+  "C_ALL": "Todos los controles añadidos",
+  "C_AVAILABILITY": "Captura necesita una microSD. Girar se oculta si el teclado fija la orientación horizontal.",
+  "C_BLOCKS": "Bloques",
+  "C_BRIGHTNESS": "Brillo",
+  "C_DOWN": "Bajar",
+  "C_EMPTY": "Añade tus primeros controles.",
+  "C_ERROR": "No se ha podido guardar. Inténtalo de nuevo.",
+  "C_HIDE_HINT": "Ocultar un control no desactiva su función.",
+  "C_HINT": "Elige qué aparece. Arrastra el asa o tócala para mover un control.",
+  "C_MEDIA": "Reproducción",
+  "C_MEDIA_HINT": "Solo aparece cuando hay contenido cargado.",
+  "C_PREVIEW": "Ver",
+  "C_RESET": "Restablecer distribución",
+  "C_TITLE": "Centro de control",
+  "C_UP": "Subir",
+  "C_VISIBLE": "Controles visibles",
+  "C_VOLUME": "Volumen"
+}

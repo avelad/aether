@@ -12,6 +12,9 @@
 #include "os_screenshot.h"
 #include "os_nowplaying.h"
 #include "os_ui.h"
+#ifdef OS_CTRL_VOLUME_KEYS
+#include "os_volume.h"
+#endif
 #include "aether_icons.h"
 #include "aether_font.h"
 #include "os_svc.h"
@@ -347,6 +350,33 @@ static void media_visibility_cb(lv_event_t *e)
     os_notify_reflow_shade();
 }
 
+const char *os_ctrl_item_name(os_ctrl_item_t item)
+{
+    static const int labels[] = {L_WIFI, L_BT, L_MESH, L_GPS, L_TRAFFIC,
+                                L_SOUND, L_AIRPLANE, L_ROTATE, L_SHOT};
+    return (unsigned)item < OS_CTRL_COUNT ? T(labels[item]) : "";
+}
+const char *os_ctrl_item_icon(os_ctrl_item_t item)
+{
+    static const char *const icons[] = {AETHER_SYM_WIFI_ON, AETHER_SYM_BT_ON,
+        AETHER_SYM_MESH, AETHER_SYM_GPS, AETHER_SYM_ADSB, AETHER_SYM_VOLUME,
+        AETHER_SYM_AIRPLANE, AETHER_SYM_ROTATE, AETHER_SYM_SCREENSHOT};
+    return (unsigned)item < OS_CTRL_COUNT ? icons[item] : "";
+}
+bool os_ctrl_item_available(os_ctrl_item_t item)
+{
+    if (item == OS_CTRL_SCREENSHOT) return os_screenshot_available();
+    if (item == OS_CTRL_ROTATE) return rotation_available();
+    return (unsigned)item < OS_CTRL_COUNT;
+}
+bool os_ctrl_block_available(os_ctrl_block_t block)
+{
+#ifdef OS_CTRL_VOLUME_KEYS
+    if (block == OS_CTRL_VOLUME) return !os_volume_supported();
+#endif
+    return (unsigned)block < OS_CTRL_BLOCK_COUNT;
+}
+
 void os_ctrl_build(lv_obj_t *parent)
 {
     lv_obj_t *box = lv_obj_create(parent);
@@ -362,42 +392,42 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_t *g = make_grid(box);
     lv_obj_add_event_cb(g, grid_deleted, LV_EVENT_DELETE, NULL);
 
-    refresh_ringer(make_tile(g, ringer_cb));
-
-    /* Airplane first: it governs the four that follow it. */
-    s_t_air  = make_tile_ud(g, airplane_cb, NULL);
-    s_t_traffic = make_tile(g, traffic_cb);
-    s_t_wifi = make_radio_tile(g, radio_cb, OS_RADIO_WIFI);
-    s_t_bt   = make_radio_tile(g, radio_cb, OS_RADIO_BT);
-    s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH);
+    const os_ctrl_layout_t *layout = os_ctrl_layout();
+    s_rotation_visible = rotation_available();
+    for (int i = 0; i < OS_CTRL_COUNT; ++i) {
+        os_ctrl_item_t id = (os_ctrl_item_t)layout->order[i];
+        if (!(layout->visible & (1u << id)) || !os_ctrl_item_available(id)) continue;
+        switch (id) {
+            case OS_CTRL_WIFI: s_t_wifi = make_radio_tile(g, radio_cb, OS_RADIO_WIFI); break;
+            case OS_CTRL_BT: s_t_bt = make_radio_tile(g, radio_cb, OS_RADIO_BT); break;
+            case OS_CTRL_MESH: s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH); break;
+            case OS_CTRL_TRAFFIC: s_t_traffic = make_tile(g, traffic_cb); break;
+            case OS_CTRL_AIRPLANE: s_t_air = make_tile(g, airplane_cb); break;
+            case OS_CTRL_SOUND: refresh_ringer(make_tile(g, ringer_cb)); break;
+            case OS_CTRL_GNSS:
+                style_tile(make_tile(g, gps_cb), AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
+                break;
+            case OS_CTRL_SCREENSHOT:
+                style_tile(make_tile(g, shot_cb), AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0);
+                break;
+            case OS_CTRL_ROTATE:
+                style_tile(make_tile(g, rotate_cb), AETHER_SYM_ROTATE, T(L_ROTATE), false, 0);
+                break;
+            default: break;
+        }
+    }
     refresh_radios();
     if (!s_tile_timer) s_tile_timer = lv_timer_create(tile_timer_cb, 1000, NULL);
-
-    lv_obj_t *gps = make_tile(g, gps_cb);
-    style_tile(gps, AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
-
-    /* Screenshot only appears when there is a card to write it to — an
-     * always-visible button that cannot work is worse than no button. No
-     * spacer beside it: the grid wraps, so a gap is just a gap. */
-    if (os_screenshot_available()) {
-        lv_obj_t *shot = make_tile(g, shot_cb);
-        style_tile(shot, AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0xd29922);
-    }
-
-    s_rotation_visible = rotation_available();
-    if (s_rotation_visible) {
-        lv_obj_t *rotation = make_tile(g, rotate_cb);
-        style_tile(rotation, AETHER_SYM_ROTATE, T(L_ROTATE), false, 0);
-    }
     size_tiles(g);
 
-    /* ONLY WHEN THERE IS SOMETHING TO REACH. os_nowplaying_bar() returns NULL
-     * when nothing is loaded, so a silent device gets no row and no gap --
-     * the same rule the screenshot tile above follows. */
-    make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
-    make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);
-    lv_obj_t *media = os_nowplaying_bar(box, false);
-    if (media) lv_obj_add_event_cb(media, media_visibility_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    if (layout->blocks & (1u << OS_CTRL_BRIGHTNESS))
+        make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
+    if ((layout->blocks & (1u << OS_CTRL_VOLUME)) && os_ctrl_block_available(OS_CTRL_VOLUME))
+        make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);
+    if (layout->blocks & (1u << OS_CTRL_MEDIA)) {
+        lv_obj_t *media = os_nowplaying_bar(box, false);
+        if (media) lv_obj_add_event_cb(media, media_visibility_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    }
 }
 
 /* --- the pause notice ----------------------------------------------------
