@@ -57,8 +57,8 @@ established that.
 **A busy Wi-Fi channel measures 6.5 %, not 65 %.** That is arithmetic, not a
 fault: a 60 µs dwell inside a ~60 ms sweep listens to each channel about a tenth
 of a percent of the time. Colour thresholds of 25 % and 60 % would paint the
-entire real world green, so the absolute scale tops out at **100 per-mille** and
-the thresholds sit at 10 and 40.
+entire real world green, so the absolute scale starts at a **100 per-mille** top
+and the thresholds sit at 10 and 40.
 
 ## 3. The sweep, and why CE is ours
 
@@ -175,6 +175,20 @@ this layout on both panels and in both orientations.
 **Absolute** is the default, with thresholds calibrated on §2's measurement: under
 1 % green, 1–4 % yellow, over 4 % red. A number keeps its meaning between
 sessions and between rooms.
+
+**Its top steps; its colours do not.** A crowded room, or the LR2021 at −80 dBm
+(§8.5), puts a channel at 15–20 %, and a fixed 10 % top would clip every busy
+channel into the same full bar. So the top is the first of **10, 20, 50 and
+100 %** that holds the window's busiest channel. It climbs at once, and comes
+down one step only after the busiest has stayed under 80 % of the step below
+for 10 s, so a single burst does not make the picture breathe. A new history
+(start, window, threshold) begins at 10 %, and the top does not move until the
+window holds 50 sweeps: one hit in the first five reads as 20 %, and on V1 a top
+that climbed on the first sweeps sat at 50 % over a band whose busiest channel
+was 11–15 % until it had stepped back down (`rfscan_top_*`, host-tested). The gutter prints the top. The
+colours stay on 1 % and 4 % at every step, so red still means the same thing
+and two screens can be compared by colour. The waterfall shades against the
+same top, so a cell above it saturates.
 
 **Auto** divides by the busiest channel in the window. It always looks lively,
 and that is its weakness as a default: a silent room paints exactly like a
@@ -543,7 +557,8 @@ So Options offers **−64, −72 and −80 dBm** in place of the nRF24's cadence
 −64 reads like the nRF24, −80 (the default) reaches the weaker emitters while
 staying above the spurs. A change of threshold or window clears the history,
 because sweeps counted against another threshold are another measurement. At
-−80 dBm a busy channel can pass the absolute scale's 10 % top; *Auto* fits it.
+−80 dBm a busy channel passes 10 %, and the absolute scale steps its top to
+20 % (§5).
 
 ---
 

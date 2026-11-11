@@ -255,6 +255,60 @@ static void test_set_window_clears(void)
     printf("  changing the window clears; the same window does not\n");
 }
 
+/* The stepped top, against cases worked by hand from the rule (first of
+ * 100/200/500/1000 that holds the busiest; down one step after 10 s at or
+ * under 80 % of the step below), not from the code's own output. */
+static void test_top_steps(void)
+{
+    rfscan_top_t t;
+    rfscan_top_reset(&t);
+    assert(rfscan_top_permille(&t) == 100);
+
+    /* A short window is not followed: 1 hit in 5 sweeps is 200 per-mille. */
+    assert(!rfscan_top_follow(&t, 200, 5, 0) && rfscan_top_permille(&t) == 100);
+    assert(!rfscan_top_follow(&t, 1000, 49, 0) && rfscan_top_permille(&t) == 100);
+    assert(rfscan_top_follow(&t, 140, 50, 0) && rfscan_top_permille(&t) == 200);
+    rfscan_top_reset(&t);
+
+    /* At the top is still inside it; one over climbs at once. */
+    assert(!rfscan_top_follow(&t, 100, 100, 0) && rfscan_top_permille(&t) == 100);
+    assert(rfscan_top_follow(&t, 101, 100, 10) && rfscan_top_permille(&t) == 200);
+    /* 15-20 %, the crowded room: 200 holds it. */
+    assert(!rfscan_top_follow(&t, 180, 100, 20) && rfscan_top_permille(&t) == 200);
+    /* A jump skips steps. */
+    assert(rfscan_top_follow(&t, 501, 100, 30) && rfscan_top_permille(&t) == 1000);
+    assert(!rfscan_top_follow(&t, 1000, 100, 40) && rfscan_top_permille(&t) == 1000);
+
+    /* Down from 500: the step below is 200, and 160 is 80 % of it, so 160
+     * counts as low and 161 does not. */
+    rfscan_top_reset(&t);
+    rfscan_top_follow(&t, 300, 100, 0);                       /* -> 500 */
+    assert(rfscan_top_permille(&t) == 500);
+    assert(!rfscan_top_follow(&t, 161, 100, 1000));
+    assert(!rfscan_top_follow(&t, 160, 100, 2000));           /* low from 2000 */
+    assert(!rfscan_top_follow(&t, 120, 100, 11999));          /* 9999 ms: not yet */
+    assert(rfscan_top_follow(&t, 120, 100, 12000));           /* 10000 ms: down */
+    assert(rfscan_top_permille(&t) == 200);              /* one step only */
+
+    /* A burst over the line restarts the wait. */
+    assert(!rfscan_top_follow(&t, 50, 100, 20000));           /* low from 20000 */
+    assert(!rfscan_top_follow(&t, 90, 100, 25000));           /* 90 > 80: not low */
+    assert(!rfscan_top_follow(&t, 50, 100, 26000));           /* low from 26000 */
+    assert(!rfscan_top_follow(&t, 50, 100, 35999));
+    assert(rfscan_top_follow(&t, 50, 100, 36000) && rfscan_top_permille(&t) == 100);
+    /* The bottom never goes lower. */
+    assert(!rfscan_top_follow(&t, 0, 100, 90000) && rfscan_top_permille(&t) == 100);
+
+    /* Across the millisecond clock's wrap. */
+    rfscan_top_reset(&t);
+    rfscan_top_follow(&t, 150, 100, 0xFFFFF000u);             /* -> 200 */
+    assert(!rfscan_top_follow(&t, 10, 100, 0xFFFFF000u));     /* low from there */
+    assert(!rfscan_top_follow(&t, 10, 100, 0x00001000u));     /* 8192 ms later */
+    assert(rfscan_top_follow(&t, 10, 100, 0x00002000u));      /* 12288 ms later */
+    assert(rfscan_top_permille(&t) == 100);
+    printf("  the absolute top steps up at once and down after 10 s low\n");
+}
+
 int main(void)
 {
     printf("rfscan_acc:\n");
@@ -263,6 +317,7 @@ int main(void)
     test_rows_are_newest_first();
     test_rows_wrap();
     test_set_window_clears();
+    test_top_steps();
     printf("rfscan_acc: all pass\n");
     return 0;
 }

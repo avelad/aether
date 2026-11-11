@@ -121,6 +121,9 @@ uint32_t sg_focus_hz(void);
 uint8_t sg_hold(void);
 void sg_set_hold(uint8_t idx);
 
+/* The occupancy view's colour-scale top as drawn, per-mille. */
+uint16_t esp_occ_top_permille(void);
+
 /* --- the Wi-Fi layer (espectro_nets.c) ------------------------------------ */
 
 /* The lane above a 2.4 GHz plot: two rows of brackets. */

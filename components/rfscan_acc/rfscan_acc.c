@@ -130,3 +130,45 @@ size_t rfscan_acc_rows(const rfscan_acc_t *a, uint8_t *dst, size_t max)
     }
     return n;
 }
+
+const uint16_t RFSCAN_TOPS[RFSCAN_TOP_STEPS] = { 100, 200, 500, 1000 };
+
+void rfscan_top_reset(rfscan_top_t *t)
+{
+    if (!t) return;
+    t->step = 0;
+    t->low = false;
+    t->low_since = 0;
+}
+
+bool rfscan_top_follow(rfscan_top_t *t, uint16_t max_permille, uint16_t denom, uint32_t now_ms)
+{
+    if (!t || denom < RFSCAN_TOP_MIN_SWEEPS) return false;
+    uint8_t want = 0;
+    while (want + 1 < RFSCAN_TOP_STEPS && max_permille > RFSCAN_TOPS[want]) want++;
+    if (want > t->step) {
+        t->step = want;
+        t->low = false;
+        return true;
+    }
+    if (t->step == 0 ||
+        (uint32_t)max_permille * 5u > (uint32_t)RFSCAN_TOPS[t->step - 1] * 4u) {
+        t->low = false;
+        return false;
+    }
+    if (!t->low) {
+        t->low = true;
+        t->low_since = now_ms;
+        return false;
+    }
+    /* Unsigned subtraction: right across the clock's wrap. */
+    if (now_ms - t->low_since < RFSCAN_TOP_DOWN_MS) return false;
+    t->step--;
+    t->low = false;
+    return true;
+}
+
+uint16_t rfscan_top_permille(const rfscan_top_t *t)
+{
+    return RFSCAN_TOPS[t && t->step < RFSCAN_TOP_STEPS ? t->step : 0];
+}

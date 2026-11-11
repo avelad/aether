@@ -104,6 +104,7 @@ static bool espectro_sweep_is(uint32_t first, uint32_t last, uint16_t n)
 
 bool esp_nets_lane(void);
 bool esp_nets_on(void);
+uint16_t esp_occ_top_permille(void);
 
 /* Occupancy on the LR2021, both ways up: the nRF24's screen, with the
  * threshold where the nRF24 has its cadence, and the Wi-Fi layer on it and on
@@ -124,6 +125,25 @@ static void espectro_lr2021_occupancy(int wide)
     board_nrf_snapshot_t o;
     step("the LR2021 fills the occupancy snapshot",
          board_lora_occ_read(&o) && o.running && o.denom > 0 && o.max_permille > 0);
+    step("the measured room fits the absolute scale's first step",
+         board_lora_occ_read(&o) && o.max_permille <= 100 && esp_occ_top_permille() == 100);
+    /* A crowded room: channel 6 busy on ~18 % of slots. The absolute top
+     * must hold the busiest channel instead of clipping it. */
+    setenv("AETHER_SIM_24_BUSY", "18", 1);
+    os_app_open("launcher"); settle(20);
+    os_app_open("espectro"); settle(80);
+    ESPECTRO_WAIT(board_lora_occ_read(&o) && o.max_permille > 100 && esp_occ_top_permille() > 100);
+    step("a crowded room steps the absolute top to hold the busiest channel",
+         board_lora_occ_read(&o) && o.max_permille > 100 &&
+         esp_occ_top_permille() == 200 && o.max_permille <= esp_occ_top_permille());
+    espectro_shot(wide, "lr2021-occupancy-crowded");
+    step("waterfall", click_text("Cascada")); settle(80);
+    espectro_shot(wide, "lr2021-occupancy-crowded-waterfall");
+    step("bars", click_text("Barras")); settle(20);
+    unsetenv("AETHER_SIM_24_BUSY");
+    os_app_open("launcher"); settle(20);
+    os_app_open("espectro"); settle(80);
+    step("a new history starts back at the first step", esp_occ_top_permille() == 100);
     step("the Wi-Fi fixture fills the lane", esp_nets_lane());
     step("the telemetry names who covers the channel",
          !says("Sin receptor Wi-Fi") && !says("Ninguna en 2,4 GHz"));

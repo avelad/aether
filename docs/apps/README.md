@@ -805,7 +805,7 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
 - **Bars** (what is busy) and a **waterfall** (when it was busy), sharing one
   channel axis and cursor; peak marker.
 - Options: range, cadence (fast / balanced / sensitive), window, and an absolute
-  or automatic colour scale; pause and clear.
+  (its top stepping 10 → 20 → 50 → 100 %) or automatic colour scale; pause and clear.
 - **Sub-GHz on the CC1101** (band chip): 315 (from 281 MHz), 433, 868 and
   915 MHz spans and an extended 281–361 / 378–481 / 749–962 MHz panorama
   with excluded stretches hatched; power in dBm with the last sweep, a held

@@ -1652,6 +1652,10 @@ static bool sp_slot_hit(uint32_t slot, uint32_t who, uint32_t pct)
     return x % 100u < pct;
 }
 
+/* Channel 6's duty in percent of 40 ms slots: 10 by default, the room V1
+ * measured; AETHER_SIM_24_BUSY sets a crowded one (read when a sweep starts). */
+static uint32_t s_sp_busy_pct = 10;
+
 static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
 {
     if (s_sp_fixture_hz) return hz == s_sp_fixture_hz ? -40.0f : -100.0f;
@@ -1684,7 +1688,7 @@ static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
          * burst covers its whole channel for a 40 ms slot, so it is drawn by
          * slot, not by step. */
         const uint32_t slot = t_ms / 40u;
-        if (sp_slot_hit(slot, 1u, 10u)) SP_PEAK(2437.0f, -52.0f - (float)(rand() % 8), 9.0f);
+        if (sp_slot_hit(slot, 1u, s_sp_busy_pct)) SP_PEAK(2437.0f, -52.0f - (float)(rand() % 8), 9.0f);
         if (sp_slot_hit(slot, 2u, 6u))  SP_PEAK(2412.0f, -60.0f, 9.0f);
         if (sp_slot_hit(slot, 3u, 4u))  SP_PEAK(2462.0f, -66.0f, 9.0f);
         if (sp_slot_hit(slot, 4u, 3u)) { SP_PEAK(2402.0f, -58.0f, 0.5f); SP_PEAK(2480.0f, -58.0f, 0.5f); }
@@ -1843,6 +1847,8 @@ bool board_lora_occ_start(int8_t threshold_dbm, uint16_t window)
 {
     static uint32_t freqs[RFSCAN_CHANNELS];
     for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) freqs[ch] = 2400000000u + (uint32_t)ch * 1000000u;
+    const char *busy = getenv("AETHER_SIM_24_BUSY");
+    s_sp_busy_pct = busy && atoi(busy) > 0 && atoi(busy) <= 100 ? (uint32_t)atoi(busy) : 10u;
     s_lo_on = false;
     if (!board_lora_spectrum_start(freqs, RFSCAN_CHANNELS, 1111000, 100, 4)) return false;
     s_lo_thr = threshold_dbm;

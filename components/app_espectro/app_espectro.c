@@ -15,8 +15,19 @@
  * listens to each channel about a tenth of a percent of the time, so the honest
  * absolute ceiling is around 100 per-mille and the thresholds sit under it. The
  * first draft of this screen used 25 % and 60 %, straight from the mockup, and
- * would have painted the entire real world green. That is why ABS_FULL is 100
- * and not 1000, and why "Auto" exists at all.
+ * would have painted the entire real world green. That is why the absolute
+ * scale starts at 100 per-mille and not 1000, and why "Auto" exists at all.
+ *
+ * THE ABSOLUTE SCALE STEPS, ITS COLOURS DO NOT. A crowded room, or the LR2021
+ * at -80 dBm, puts a channel at 15-20 %, which a fixed 10 % top clips into a
+ * row of identical full bars. So the bars' top takes the first of 10, 20, 50
+ * and 100 % that holds the window's busiest channel: up at once, down only
+ * after the busiest has stayed under 80 % of the lower step for a while, so
+ * the picture does not breathe with every burst. The colours stay on the
+ * measured 1 % and 4 % whatever the top, so red means the same thing at
+ * every step and two screens can still be compared by colour; the gutter
+ * prints the top. Auto is the other answer: the busiest channel IS the top,
+ * which shows the shape of a quiet band and says nothing absolute.
  *
  * TWO VIEWS OVER THE SAME NUMBERS. Bars answer "what is busy"; the waterfall
  * answers "when was it busy", which is the only way to tell a microwave oven
@@ -86,9 +97,6 @@ const uint32_t ESP_THERMAL[9] = {
     0x35c759, 0xffd60a, 0xff7a1a, 0xffffff,
 };
 
-/* The occupancy that fills a bar, and the top of the absolute colour ramp. See
- * the header: the measured world lives under a tenth of this scale's old value. */
-#define ABS_FULL 100      /* per-mille */
 
 /* Wi-Fi's three non-overlapping channels, in nRF24 channel numbers: a 20 MHz
  * channel centred on 2412/2437/2462 MHz reaches ten either side. */
@@ -120,6 +128,7 @@ static bool s_wide;
 static int  s_view;
 static bool s_paused;
 static bool s_auto;              /* auto-ranged colour scale */
+static rfscan_top_t s_top;       /* the absolute scale's stepped top */
 static bool s_ism;               /* show 0-85 instead of 0-125 */
 static int  s_band = ESP_BAND_24; /* which radio, and where it listens */
 /* Who measures the occupancy band right now: the nRF24, or the LR2021. */
@@ -276,6 +285,14 @@ static int32_t ch_x_cb(void *ctx, int ch) { return ch_x((const geom_t *)ctx, ch)
  * where channel 11 drew a full white column and channel 40 drew a white tick
  * for an entirely different reason. Red is the top of the scale; the cap is the
  * only thing on this screen that is white. */
+static uint32_t abs_top(void) { return rfscan_top_permille(&s_top); }
+
+/* The occupancy scale's top as drawn, per-mille: for the simulator's checks. */
+uint16_t esp_occ_top_permille(void)
+{
+    return s_auto ? (s_snap.max_permille ? s_snap.max_permille : 1u) : (uint16_t)abs_top();
+}
+
 static uint32_t bar_colour(uint16_t pm, uint16_t maxpm)
 {
     if (s_auto) {
@@ -293,7 +310,7 @@ static uint32_t bar_colour(uint16_t pm, uint16_t maxpm)
 
 static int32_t bar_h(uint16_t pm, uint16_t maxpm, int32_t h)
 {
-    const uint32_t denom = s_auto ? (maxpm ? maxpm : 1u) : (uint32_t)ABS_FULL;
+    const uint32_t denom = s_auto ? (maxpm ? maxpm : 1u) : abs_top();
     uint32_t v = ((uint32_t)pm * (uint32_t)h) / denom;
     if (v > (uint32_t)h) v = (uint32_t)h;
     return (int32_t)v;
@@ -308,9 +325,9 @@ static int wf_level(uint8_t cell, uint8_t maxcell)
         return (int)(l > 8 ? 8 : l);
     }
     /* A cell is hits out of RFSCAN_ROW_SWEEPS, so per-mille first, then the
-     * same absolute ceiling the bars use. */
+     * same absolute top the bars use. */
     const int pm = (int)cell * 1000 / RFSCAN_ROW_SWEEPS;
-    const int l = pm * 8 / ABS_FULL;
+    const int l = pm * 8 / (int)abs_top();
     return l > 8 ? 8 : l;
 }
 
@@ -424,14 +441,15 @@ static void stage_draw(lv_event_t *ev)
             }
         }
 
-        /* The scale, in the left gutter. Its top is 10 % on the absolute scale
+        /* The scale, in the left gutter. Its top is the absolute scale's step
          * and the busiest channel on the auto one, which is the whole
          * difference between the two and has to be legible as a number. */
-        const uint32_t top = s_auto ? (maxpm ? maxpm : 1u) : (uint32_t)ABS_FULL;
+        const uint32_t top = s_auto ? (maxpm ? maxpm : 1u) : abs_top();
         for (int q = 4; q >= 1; q--) {
             char buf[16];
             const uint32_t v = top * (uint32_t)q / 4u;
-            snprintf(buf, sizeof buf, "%u.%u", (unsigned)(v / 10), (unsigned)(v % 10));
+            if (v % 10) snprintf(buf, sizeof buf, "%u.%u", (unsigned)(v / 10), (unsigned)(v % 10));
+            else        snprintf(buf, sizeof buf, "%u", (unsigned)(v / 10));
             draw_text(layer, buf, g.px1 - 8, g.py2 - (h * q) / 4 - 10, C_DIM,
                       &aether_font_16, LV_TEXT_ALIGN_RIGHT);
         }
@@ -680,6 +698,11 @@ static void tick(lv_timer_t *t)
     }
     if (!s_paused) {
         occ_read(&s_snap);
+        /* A new history starts at the bottom step (rfscan_top_reset where it
+         * is cleared); the waterfall shades against the top, so a move
+         * repaints it. */
+        if (rfscan_top_follow(&s_top, s_snap.max_permille, s_snap.denom, lv_tick_get()) && !s_auto)
+            s_wf_dirty = true;
         /* Paused freezes BOTH layers: bars from one moment under networks
          * from another would be a picture of nothing that happened. */
         const bool had_lane = lane_on();
@@ -802,10 +825,14 @@ static void seg_style(lv_obj_t *s, bool on)
  * the chosen one filled as a pill of its own -- so nothing has to clip to the
  * track's corners.
  *
- * EACH SEGMENT IS ITS OWN BUTTON, reaching past the 64 px it is drawn at like
- * a chip (OS_CHIP_EXT). LVGL looks for children only inside the parent's
- * area, or its extra draw area when overflow is visible, so the track lets
- * its children overflow and widens that area by the same margin. */
+ * EACH SEGMENT IS ITS OWN BUTTON, reaching past what it is drawn at like a
+ * chip (OS_CHIP_EXT). LVGL looks for children only inside the parent's area,
+ * or its extra draw area when overflow is visible, so the track lets its
+ * children overflow and widens that area by the same margin. A segment fills
+ * the track INSIDE its border, 62 px and not 64, so both reach that much
+ * further: SEG_EXT brings the hit area to the 88 px floor. */
+#define SEG_BORDER 1
+#define SEG_EXT    (OS_CHIP_EXT + SEG_BORDER)
 static void view_cb(lv_event_t *ev);
 
 static lv_obj_t *seg_make(lv_obj_t *parent)
@@ -814,11 +841,11 @@ static lv_obj_t *seg_make(lv_obj_t *parent)
     lv_obj_set_size(seg, LV_SIZE_CONTENT, OS_CHIP_H);
     lv_obj_set_clickable(seg, false);
     lv_obj_set_overflow_visible(seg, true);
-    lv_obj_set_ext_draw_size(seg, OS_CHIP_EXT);
+    lv_obj_set_ext_draw_size(seg, SEG_EXT);
     lv_obj_set_style_radius(seg, OS_CHIP_H / 2, LV_PART_MAIN);
     lv_obj_set_style_bg_color(seg, lv_color_hex(C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_color(seg, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_border_width(seg, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_width(seg, SEG_BORDER, LV_PART_MAIN);
     lv_obj_set_style_pad_all(seg, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(seg, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(seg, false);
@@ -831,7 +858,7 @@ static lv_obj_t *seg_add(lv_obj_t *seg, const char *txt, int view)
 {
     lv_obj_t *s = lv_button_create(seg);
     lv_obj_set_size(s, LV_SIZE_CONTENT, LV_PCT(100));
-    lv_obj_set_ext_click_area(s, OS_CHIP_EXT);
+    lv_obj_set_ext_click_area(s, SEG_EXT);
     lv_obj_set_style_radius(s, OS_CHIP_H / 2, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(s, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s, 18, LV_PART_MAIN);
@@ -904,11 +931,13 @@ static void sheet_chip_cb(lv_event_t *ev)
             s_window = value == 0 ? 100 : value == 1 ? 300 : 1000;
             board_nrf_set_window(s_window);
             board_lora_occ_set_window(s_window);
+            rfscan_top_reset(&s_top);
             s_wf_dirty = true;
             break;
         case G_THRESH:
             s_thr = value > 2 ? 2 : value;
             board_lora_occ_set_threshold(LR_THR[s_thr]);
+            rfscan_top_reset(&s_top);
             s_wf_dirty = true;
             break;
         case G_CADENCE:
@@ -1520,6 +1549,7 @@ static void radio_start(void)
 {
     if (s_band == ESP_BAND_24) {
         s_osrc = sg_band_source(ESP_BAND_24);
+        rfscan_top_reset(&s_top);
         if (s_osrc == ESP_SRC_LR2021) board_lora_occ_start(LR_THR[s_thr], s_window);
         else                          board_nrf_start(board_nrf_cadence());
     } else if (s_view == VIEW_ZOOM) zm_start(zm_centre());

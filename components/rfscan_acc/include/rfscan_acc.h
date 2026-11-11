@@ -117,6 +117,34 @@ bool rfscan_acc_last(const rfscan_acc_t *a, uint8_t ch);
  * bytes per row, each cell 0..RFSCAN_ROW_SWEEPS. Returns the rows copied. */
 size_t rfscan_acc_rows(const rfscan_acc_t *a, uint8_t *dst, size_t max);
 
+/* --- the absolute colour scale's top --------------------------------------
+ *
+ * A fixed top clips a crowded band into identical full bars, so the absolute
+ * scale STEPS: its top is the first of RFSCAN_TOPS that holds the window's
+ * busiest channel. It climbs at once and comes down one step only after the
+ * busiest has stayed at or under 80 % of the step below for
+ * RFSCAN_TOP_DOWN_MS, so one burst does not make the picture breathe. */
+#define RFSCAN_TOP_STEPS   4
+#define RFSCAN_TOP_DOWN_MS 10000u
+/* A window of fewer sweeps is not followed: one hit in the first five reads
+ * as 20 %, and a top that climbed on it would take 20 s to come back down
+ * (measured on V1: 50 % over a band whose busiest channel was 11-15 %). */
+#define RFSCAN_TOP_MIN_SWEEPS 50u
+extern const uint16_t RFSCAN_TOPS[RFSCAN_TOP_STEPS];   /* 100, 200, 500, 1000 per-mille */
+
+typedef struct {
+    uint8_t  step;       /* index into RFSCAN_TOPS */
+    bool     low;        /* the busiest fits the step below...    */
+    uint32_t low_since;  /* ...since this time, in ms             */
+} rfscan_top_t;
+
+/* Back to the bottom step: a new history (start, window, threshold). */
+void rfscan_top_reset(rfscan_top_t *t);
+/* Follow the window's busiest channel, over `denom` sweeps, at `now_ms` (a
+ * wrapping millisecond clock). Returns true when the top moved. */
+bool rfscan_top_follow(rfscan_top_t *t, uint16_t max_permille, uint16_t denom, uint32_t now_ms);
+uint16_t rfscan_top_permille(const rfscan_top_t *t);
+
 #ifdef __cplusplus
 }
 #endif
