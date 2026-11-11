@@ -239,10 +239,10 @@ touch and edge-scrolls the editor; a tap without deliberate movement only
 reveals the actions. Changes are committed immediately to NVS, with an error
 message if saving fails.
 
-The default visible order is Wi-Fi, Bluetooth, Meshtastic, GPS, Traffic and
-Sound. Airplane, Rotate and Screenshot can be added. **Screenshot is hidden by
-default** and requires microSD availability even when selected. Temporarily
-unavailable controls keep their saved position. Hiding a control changes only
+The default visible order is Sound, Airplane, Traffic, Wi-Fi, Bluetooth,
+Meshtastic, GPS and Rotate. Every control except Screenshot is selected.
+**Screenshot is hidden by default** and requires microSD availability even when
+selected. Temporarily unavailable controls keep their saved position. Hiding a control changes only
 its shortcut, never its radio or service. Brightness, volume and media are
 independent optional blocks; V2/AIR use the physical volume keys and lateral
 panel and expose no shade-volume setting. Reset layout restores the shipped

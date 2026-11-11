@@ -11,8 +11,13 @@ static bool s_loaded;
 
 static os_ctrl_layout_t defaults(void)
 {
-    os_ctrl_layout_t layout = {.visible = 0x3f, .blocks = 7};
-    for (int i = 0; i < OS_CTRL_COUNT; ++i) layout.order[i] = (uint8_t)i;
+    os_ctrl_layout_t layout = {
+        .order = {OS_CTRL_SOUND, OS_CTRL_AIRPLANE, OS_CTRL_TRAFFIC,
+                  OS_CTRL_WIFI, OS_CTRL_BT, OS_CTRL_MESH, OS_CTRL_GNSS,
+                  OS_CTRL_SCREENSHOT, OS_CTRL_ROTATE},
+        .visible = ((1u << OS_CTRL_COUNT) - 1) & ~(1u << OS_CTRL_SCREENSHOT),
+        .blocks = 7,
+    };
     return layout;
 }
 
@@ -37,6 +42,10 @@ const os_ctrl_layout_t *os_ctrl_layout(void)
     const uint16_t visible = bytes[OS_CTRL_COUNT + 1] | (bytes[OS_CTRL_COUNT + 2] << 8);
     const uint8_t blocks = bytes[OS_CTRL_COUNT + 3];
     if ((visible & ~((1u << OS_CTRL_COUNT) - 1)) || (blocks & ~7u)) return &s_layout;
+    /* An uncustomized v1 seed follows the shipped defaults. Explicit layouts
+     * retain their saved order, visibility and optional blocks. */
+    static const uint8_t seed[] = {1,0,1,2,3,4,5,6,7,8,0x3f,0,7};
+    if (!memcmp(bytes, seed, sizeof seed)) return &s_layout;
     memcpy(s_layout.order, bytes + 1, OS_CTRL_COUNT);
     s_layout.visible = visible;
     s_layout.blocks = blocks;

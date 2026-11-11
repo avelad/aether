@@ -1,4 +1,4 @@
-/* Pointer-driven composition checks against the shipped six-control layout. */
+/* Pointer-driven composition checks against the original quick-control order. */
 #include "os_ctrl.h"
 static lv_obj_t *control_checkbox(lv_obj_t *root, const char *name)
 {
@@ -38,16 +38,17 @@ static int run_control_test(void)
     os_i18n_set_lang(OS_LANG_EN);
     const os_ctrl_layout_t *layout = os_ctrl_layout();
     if (getenv("AETHER_CONTROL_RESTORED")) {
-        static const uint8_t restored[] = {2,0,1,3,4,5,6,7,8};
+        static const uint8_t restored[] = {2,5,6,4,0,1,3,8,7};
         step("second process restores visibility, order and blocks",
-             !memcmp(layout->order, restored, sizeof restored) && layout->visible == 0x3f && layout->blocks == 6);
+             !memcmp(layout->order, restored, sizeof restored) && layout->visible == 0xff && layout->blocks == 6);
         return s_story_fail ? 1 : 0;
     }
-    static const uint8_t expected[] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    static const uint8_t expected[] = {5,6,4,0,1,2,3,8,7};
     step("fresh or invalid storage loads all stable IDs in shipped order",
          !memcmp(layout->order, expected, sizeof expected));
-    step("six default controls exclude screenshot, airplane and rotate", layout->visible == 0x3f);
+    step("all default controls are visible except screenshot", layout->visible == 0xff);
     step("blocks default on", layout->blocks == 7);
+    if (getenv("AETHER_CONTROL_DEFAULTS_ONLY")) return s_story_fail ? 1 : 0;
     step("invalid IDs and positions are refused",
          !os_ctrl_move(OS_CTRL_COUNT, 0) && !os_ctrl_move(OS_CTRL_WIFI, -1) &&
          !os_ctrl_move(OS_CTRL_WIFI, OS_CTRL_COUNT) && !os_ctrl_set_visible(OS_CTRL_COUNT, true) &&
@@ -71,9 +72,9 @@ static int run_control_test(void)
         control_shot("reorder-selected", orientation != 0);
         control_tap(lv_obj_get_parent(find_by_text(lv_screen_active(), "Up")));
         step("tap reordering changes the stored order",
-             os_ctrl_layout()->order[0] == OS_CTRL_WIFI &&
-             os_ctrl_layout()->order[1] == OS_CTRL_MESH &&
-             os_ctrl_layout()->order[2] == OS_CTRL_BT);
+             os_ctrl_layout()->order[3] == OS_CTRL_WIFI &&
+             os_ctrl_layout()->order[4] == OS_CTRL_MESH &&
+             os_ctrl_layout()->order[5] == OS_CTRL_BT);
         /* Real handle drag, including release suppression and shade isolation. */
         lv_obj_t *wifi = control_checkbox(lv_screen_active(), "Wi-Fi");
         mesh = control_checkbox(lv_screen_active(), "Meshtastic");
@@ -88,7 +89,7 @@ static int run_control_test(void)
             os_ui_sim_touch(x,ty,false); settle(50);
         }
         step("drag persists the new order without opening the shade",
-             os_ctrl_layout()->order[0] == OS_CTRL_MESH && os_ctrl_layout()->order[1] == OS_CTRL_WIFI &&
+             os_ctrl_layout()->order[3] == OS_CTRL_MESH && os_ctrl_layout()->order[4] == OS_CTRL_WIFI &&
              !find_by_text(lv_layer_top(), "Wi-Fi"));
         control_tap(control_checkbox(lv_screen_active(), "Brightness"));
         step("brightness block can be hidden", !(os_ctrl_layout()->blocks & 1));
@@ -103,11 +104,11 @@ static int run_control_test(void)
         uint8_t bytes[13] = {0}; size_t length=sizeof bytes;
         bool stored=nvs_open("control", NVS_READONLY, &h)==ESP_OK;
         if (stored) { stored=nvs_get_blob(h,"layout",bytes,&length)==ESP_OK; nvs_close(h); }
-        static const uint8_t known[] = {1,2,0,1,3,4,5,6,7,8,0x3f,0,6};
+        static const uint8_t known[] = {1,5,6,4,2,0,1,3,8,7,0xff,0,6};
         step("NVS matches the independently specified layout record", stored && length==sizeof known && !memcmp(bytes,known,sizeof known));
         control_tap(lv_obj_get_parent(find_by_text(lv_screen_active(), "Reset layout")));
         step("reset restores all composition settings", !memcmp(os_ctrl_layout()->order,expected,sizeof expected) &&
-             os_ctrl_layout()->visible==0x3f && os_ctrl_layout()->blocks==7);
+             os_ctrl_layout()->visible==0xff && os_ctrl_layout()->blocks==7);
         /* Exercise every tile, both shapes, and the dynamically built editor in
          * every language, including the controls below the initial fold. */
         for (int language=0; language<OS_LANG_COUNT; ++language) {
