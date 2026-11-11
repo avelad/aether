@@ -340,6 +340,7 @@ static void rotate_cb(lv_event_t *e)
 {
     (void)e;
     if (rotation_available()) {
+        os_notify_toggle_shade();
         os_ui_set_rotation_mode(os_ui_rotation_applied() % 180 == 0 ? 90 : 0);
     }
 }
