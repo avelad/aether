@@ -470,9 +470,13 @@ both aircraft return routes from Maps.
 `python3 test/host/run_gallery.py --suite images --shots /tmp/aether-maps-shots`
 checks JPEG zoom, invalid-JPEG-to-PNG fallback and rapid viewport changes on both
 panels and orientations, alongside the shared image consumers. Independently
-created solid-color tiles verify the final level; thread-local filesystem
-counters require zero tile-directory lookups on the UI thread during zoom and
-completion. These establish scheduling and image correctness, not device latency.
+created color tiles verify the final level and encode each coordinate at z17/z18.
+Every loaded tile is checked throughout zoom, pan and cancellation; its widget
+and bitmap descriptor must stay stable while its neighbours load. A first GPS
+fix arriving after a button zoom must retain the manually chosen camera. Thread-local
+filesystem counters require zero tile-directory lookups on the UI thread during
+zoom and completion. These establish scheduling and image correctness, not device
+latency.
 
 Lock assertions: `--test-lock` exercises real pointer PIN entry, wrong-PIN
 feedback, optional physical entry, Home/Record interception, live arrival and

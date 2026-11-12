@@ -98,6 +98,7 @@ typedef struct {
 } tile_t;
 
 EXT_RAM_BSS_ATTR static tile_t   s_cache[CACHE_MAX];
+EXT_RAM_BSS_ATTR static lv_image_dsc_t s_dsc[CACHE_MAX];
 static uint32_t s_clock;
 static char     s_source[32] = TILES_DEFAULT_SOURCE;
 static uint32_t s_seen_gen;
@@ -132,7 +133,10 @@ static tile_t *cache_slot(void)
         if(!s_cache[i].valid) return &s_cache[i];
         if(!victim || s_cache[i].used<victim->used) victim=&s_cache[i];
     }
-    if(victim) {free(victim->pixels);victim->pixels=NULL;victim->valid=false;}
+    if(victim) {
+        free(victim->pixels);victim->pixels=NULL;victim->valid=false;
+        memset(&s_dsc[victim-s_cache],0,sizeof s_dsc[0]);
+    }
     return victim;
 }
 
@@ -166,7 +170,7 @@ static void tile_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
     }
     /* A batch of ready tiles asks for one redraw, rather than repainting the
      * full map once per callback inside the shared completion timer. */
-    if(!s_tile_refresh) {s_tile_refresh=lv_timer_create(tile_redraw,20,NULL);lv_timer_set_repeat_count(s_tile_refresh,1);}
+    if(!s_tile_refresh) {s_tile_refresh=lv_timer_create(tile_redraw,80,NULL);lv_timer_set_repeat_count(s_tile_refresh,1);}
 }
 
 /* --- negative tile cache ---
@@ -395,7 +399,6 @@ bool app_maps_return(void)
 }
 
 static lv_obj_t      *s_pool[POOL_MAX];
-EXT_RAM_BSS_ATTR static lv_image_dsc_t s_dsc[POOL_MAX];
 
 static bool s_have_tiles;
 
@@ -1588,6 +1591,8 @@ static void draw(void)
         if(tile->pending && !covered) {image_decode_cancel(tile->request);memset(tile,0,sizeof *tile);}
     }
 
+    struct { int x,y; double distance; } load[POOL_MAX];
+    int loads=0;
     int slot = 0;
     int missing = 0;
     for (int ty = ty0; ty <= ty1 && slot < POOL_MAX; ty++) {
@@ -1605,22 +1610,29 @@ static void draw(void)
             int px = (int)lround((tx_i - cx) * px_per_tile) + vw / 2;
             int py = (int)lround((ty - cy) * px_per_tile) + vh / 2;
 
-            tile_t *t = tile_get(s_zoom, tx, ty);
+            /* One widget per grid cell, including a cell still loading. An
+             * arriving tile must not move every later tile to another widget. */
+            lv_obj_t *img = s_pool[slot++];
+            tile_t *t = cache_find(s_zoom,tx,ty);
             if (!t) {
+                lv_obj_set_hidden(img,true);
                 missing++;
+                double dx=tx_i+0.5-cx,dy=ty+0.5-cy;
+                load[loads].x=tx;load[loads].y=ty;load[loads++].distance=dx*dx+dy*dy;
                 if(miss_known(s_zoom,tx,ty)) svc_tiles_request(s_zoom,tx,ty);
                 continue;
             }
 
-            lv_obj_t *img = s_pool[slot];
-            s_dsc[slot].header.magic = LV_IMAGE_HEADER_MAGIC;
-            s_dsc[slot].header.cf = LV_COLOR_FORMAT_RGB565;
-            s_dsc[slot].header.w = TILE_PX;
-            s_dsc[slot].header.h = TILE_PX;
-            s_dsc[slot].header.stride = TILE_PX * 2;
-            s_dsc[slot].data = t->pixels;
-            s_dsc[slot].data_size = t->len;
-            lv_image_set_src(img, &s_dsc[slot]);
+            /* Descriptor identity follows the cached tile, not the widget.
+             * A descriptor's pixel address stays fixed while its tile lives. */
+            lv_image_dsc_t *dsc=&s_dsc[t-s_cache];
+            bool changed=dsc->data!=t->pixels;
+            if(changed) {
+                *dsc=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,
+                    .cf=LV_COLOR_FORMAT_RGB565,.w=TILE_PX,.h=TILE_PX,.stride=TILE_PX*2},
+                    .data=t->pixels,.data_size=t->len};
+            }
+            if(changed || lv_image_get_src(img)!=dsc) lv_image_set_src(img,dsc);
             /* LVGL scales an image around its pivot, and the default pivot is
              * the CENTRE -- so a tile blown up to fill the screen was drawn
              * 142 px up and left of where this code placed it, while the
@@ -1631,8 +1643,16 @@ static void draw(void)
             lv_image_set_scale(img, (uint32_t)(256 * px_per_tile / TILE_PX));
             lv_obj_set_pos(img, px, py);
             lv_obj_set_hidden(img, false);
-            slot++;
         }
+    }
+    /* FIFO image jobs are submitted from the centre outwards, so the place
+     * being examined appears before the corners. Sorting <=32 cells is cheap. */
+    for(int i=0;i<loads;i++) {
+        int nearest=i;
+        for(int j=i+1;j<loads;j++) if(load[j].distance<load[nearest].distance) nearest=j;
+        int x=load[nearest].x,y=load[nearest].y;
+        load[nearest]=load[i];
+        tile_get(s_zoom,x,y);
     }
     svc_tiles_request_margin(s_zoom, tx0, ty0, tx1, ty1);
 
@@ -1995,6 +2015,8 @@ static void zoom_cb(lv_event_t *e)
     int z = s_zoom + delta;
     if (z < ZOOM_MIN || z > ZOOM_MAX) return;
     s_zoom = z;
+    /* Zoom is manual navigation even before the receiver gets its first fix. */
+    s_followed = true;
     draw();
 }
 

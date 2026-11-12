@@ -81,8 +81,11 @@ drawn on top of it.
 - Pans and zooms over `{z}/{x}/{y}` JPEG and PNG tiles. Card reads and decoding
   run on the shared background worker, with the P4's hardware codec for baseline
   JPEG, viewport cancellation and batched redraws. An LRU keeps decoded tiles
-  and protects the visible ones while neighbouring tiles load. Download requests
-  check the card on their workers, so zoom and pan do not scan tile directories.
+  and protects the visible ones while neighbouring tiles load. Tile widgets keep
+  their grid cells while loading; bitmap descriptors belong to cached tiles.
+  Reads start nearest the centre and completions repaint in 80 ms batches.
+  Download requests check the card on their workers, so zoom and pan do not scan
+  tile directories.
 - Downloads missing tiles when there is a network (Wadamesh by default, or a
   custom URL template), serving the tile on screen first and saving it to the
   microSD for offline use. Settings › Maps manages the source and the cache,
@@ -100,7 +103,9 @@ drawn on top of it.
   which offers a way back to the same map view. Overlapping entities offer a
   picker.
 - A long press on the map creates a Meshtastic waypoint there.
-- Centres on and marks your position when GPS has a fix.
+- Centres once on the first GPS fix and marks your position. Manual pan or zoom
+  retains the chosen area if that first fix arrives later; Locate explicitly
+  centres on your position.
 
 **What it does not do**
 - Fetch PNG tiles: there is no hardware PNG decoder, so a PNG download is

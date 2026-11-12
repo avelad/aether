@@ -42,6 +42,61 @@ static lv_obj_t *images_until(lv_color_format_t format,uint32_t minimum,int mill
     return image;
 }
 
+/* At (latitude 0, longitude lon), Web Mercator is exactly on the equator.
+ * Fixture channels independently encode tile column, zoom and row. Check
+ * every visible tile during loading, rather than just one final image. */
+static struct {int dx,dy;const void *widget,*source;} images_cells[32];
+static unsigned images_cells_n;
+
+static bool images_map_identity(lv_obj_t *root,int zoom,double lon,unsigned *count)
+{
+    if(!lv_obj_is_visible(root)) return true;
+    if(lv_obj_check_type(root,&lv_image_class)) {
+        const lv_image_dsc_t *image=lv_image_get_src(root);
+        if(image && image->header.cf==LV_COLOR_FORMAT_RGB565 && image->header.w==256) {
+            lv_obj_t *stage=lv_obj_get_parent(root);
+            lv_area_t a,b;lv_obj_get_coords(root,&a);lv_obj_get_coords(stage,&b);
+            int dx=(int)lround((a.x1-b.x1-lv_obj_get_width(stage)/2)/256.0+lon/360.0*(1<<zoom));
+            int dy=(int)lround((a.y1-b.y1-lv_obj_get_height(stage)/2)/256.0);
+            uint16_t c=((const uint16_t *)image->data)[0];
+            if(abs((int)(c>>11)-(dx+5)*2)>1 ||
+               abs((int)((c>>5)&63)-(zoom-16)*16)>1 ||
+               abs((int)(c&31)-(dy+5)*2)>1) {
+                printf("    misplaced tile z%d at %d,%d: %04x\n",zoom,dx,dy,c);
+                return false;
+            }
+            unsigned i=0;
+            while(i<images_cells_n && (images_cells[i].dx!=dx || images_cells[i].dy!=dy)) i++;
+            if(i<images_cells_n) {
+                if(images_cells[i].widget!=root || images_cells[i].source!=image) {
+                    printf("    loaded tile %d,%d changed widget/source while neighbours loaded\n",dx,dy);
+                    return false;
+                }
+            } else if(images_cells_n<32) {
+                images_cells[i].dx=dx;images_cells[i].dy=dy;
+                images_cells[i].widget=root;images_cells[i].source=image;images_cells_n++;
+            }
+            (*count)++;
+        }
+    }
+    for(uint32_t i=0;i<lv_obj_get_child_count(root);i++)
+        if(!images_map_identity(lv_obj_get_child(root,i),zoom,lon,count)) return false;
+    return true;
+}
+
+static bool images_map_loading(int zoom,double lon)
+{
+    images_cells_n=0;
+    unsigned samples=0;
+    lv_obj_update_layout(lv_screen_active());
+    bool ok=images_map_identity(lv_screen_active(),zoom,lon,&samples);
+    for(int i=0;i<70;i++) {
+        gallery_wait(20);
+        ok=images_map_identity(lv_screen_active(),zoom,lon,&samples)&&ok;
+    }
+    return ok && samples>0;
+}
+
 static int run_image_decode_test(void)
 {
     for(int i=0;i<2500&&!os_app_count();i++) {sim_tick();usleep(2000);}
@@ -156,9 +211,29 @@ static int run_image_decode_test(void)
         gallery_check("rapid zoom keeps the final level and its tiles",pixels&&
             ((const uint16_t *)pixels->data)[0]==0x07ff &&
             gallery_find_label(lv_screen_active(),"z16") && sim_fs_watch_count()==0);
+        click_text(LV_SYMBOL_PLUS);
+        gallery_check("every JPEG tile keeps its coordinate while z17 loads",images_map_loading(17,0));
+        click_text(LV_SYMBOL_PLUS);
+        gallery_check("every JPEG tile keeps its coordinate while z18 loads",images_map_loading(18,0));
+        app_maps_focus(0,0.002,NULL);
+        gallery_check("cached and new tiles keep their coordinates during pan",images_map_loading(18,0.002));
+        for(int i=0;i<8;i++) {click_text(LV_SYMBOL_MINUS);click_text(LV_SYMBOL_PLUS);}
+        gallery_check("cancelled loads never paint a different region",images_map_loading(18,0.002));
         sim_fs_watch(NULL);
         os_app_home();gallery_wait(100);
     }
+    /* Retain the equatorial camera across close/open, with no explicit focus.
+     * A receiver acquiring Madrid after a button zoom must not move that camera. */
+    board_sim_gnss_fix(false);svc_gnss_set_enabled(true);gallery_wait(1200);
+    os_app_open("maps");gallery_wait(200);
+    gnss_state_t before_fix;svc_gnss_state(&before_fix);
+    gallery_check("delayed location fixture starts without a fix",!before_fix.valid);
+    click_text(LV_SYMBOL_MINUS);
+    board_sim_gnss_fix(true);gallery_wait(1600);
+    gnss_state_t after_fix;svc_gnss_state(&after_fix);
+    gallery_check("a first GPS fix cannot move a camera manually zoomed with buttons",
+        after_fix.valid && images_map_loading(17,0.002));
+    os_app_home();gallery_wait(100);
     for(int i=0;i<8;i++) {
         os_app_open("files");gallery_until("Images",4000);files_open_row("Images");
         gallery_until("large.png",4000);files_open_row("large.png");
