@@ -177,6 +177,7 @@ parser; built, never run (Phase 8).
 | System time from GNSS | ✅ | Alongside SNTP |
 | Offline map | ✅ | `{z}/{x}/{y}` JPEG/PNG tiles read and decoded on the shared background worker (hardware codec for baseline JPEG), visible-tile-protected LRU, viewport cancellation, OSM attribution |
 | Map layers | ✅ | Own position, Meshtastic nodes and waypoints, and one Air traffic layer: Remote ID, ADS-B, ADS-L and FANET aircraft |
+| Distance scale | ✅ | Discreet bottom-right metric and imperial rulers, local Mercator resolution; known-answer host vectors and both simulator panels/orientations |
 | Pinch to zoom | ✅ | Whole zoom levels; the place under the fingers stays put. V1 HI8561; GT9895/AMOLED unchecked on hardware |
 
 **Open**

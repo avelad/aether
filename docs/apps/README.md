@@ -91,6 +91,9 @@ drawn on top of it.
   microSD for offline use. Settings › Maps manages the source and the cache,
   and optionally downloads two extra rows around every visible edge at the
   same zoom level, after visible requests. This uses more data and card space.
+- Two thin distance rulers at the bottom right show m/km and ft/mi, with a
+  light outline and no background plate. They adapt independently to the zoom,
+  the centre latitude and the fitted world view.
 - Pinch to zoom, in whole levels: each doubling of the distance between the
   fingers is one level in, each halving one out, and the place between the
   fingers stays under them. Two fingers never pan, tap or long-press.

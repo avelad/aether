@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "app_maps.c"
+    SRCS "app_maps.c" "maps_scale.c"
     INCLUDE_DIRS "include"
     REQUIRES os_air_marker os_metrics svc_adsb svc_air adsb meshtastic svc_mesh emoji svc_scan rid_table odid maptile assets lvgl__lvgl os_core os_haptic os_i18n os_power os_ui svc_gnss svc_tiles board image_decode
 )

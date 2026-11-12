@@ -80,6 +80,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
    components/adsb/adsb_country.c components/adsb/adsb_db.c -o /tmp/aether_adsb_test -lm
 /tmp/aether_adsb_test
 
+# Map distance rulers: independent ground resolutions and international units.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/app_maps test/host/test_maps_scale.c components/app_maps/maps_scale.c \
+   -o /tmp/aether_maps_scale_test -lm
+/tmp/aether_maps_scale_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_gnss/include \
    test/host/test_gnss_parser.c components/svc_gnss/gnss_parser.c \

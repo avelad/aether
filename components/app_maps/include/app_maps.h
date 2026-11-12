@@ -57,6 +57,8 @@ bool app_maps_has_return(void);
  * which waypoint the card is about. */
 size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap);
 uint32_t app_maps_sim_focus_wp(void);
+/* Camera state for tests; the zoom level has no on-screen label. */
+int app_maps_sim_zoom(void);
 #endif
 #ifdef __cplusplus
 }

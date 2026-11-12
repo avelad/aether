@@ -458,10 +458,15 @@ copy, the nothing-listening state, stable aircraft rows and detail navigation in
 Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of
 `test/ui/feeds/two.txt`. Use an isolated working directory/NVS for automated runs.
 
-Maps assertions: `--test-maps` checks 1024 visible/selectable nodes, coincident
+Maps assertions: `--test-maps` checks 2048 visible/selectable nodes, coincident
 markers, stable controls, whole-row layers, GNSS actions and a single no-fix
 notice, stale-node policy and exact
-camera/zoom/selection return in both orientations. It **replaces the node file**,
+camera/zoom/selection return in both orientations. It also requires the zoom
+badge to be absent and the transparent distance rulers to stay bottom-right
+through pinch zoom. Known-answer ground resolutions, metre/foot/mile conversions,
+latitude correction and the fitted world tile run in `test/host/test_maps_scale.c`.
+Camera state is read through a simulator-only seam rather than a visible zoom label.
+It **replaces the node file**,
 so an explicit isolated `AETHER_SIM_SD` and completed-setup NVS are required.
 `test/ui/run.sh` creates this sandbox automatically. Use `--panel tft` and
 `--panel amoled` to cover both displays. `--test-remoteid` additionally exercises

@@ -1376,7 +1376,7 @@ static int run_remoteid_test(void)
              !strcmp(os_app_current(), "traffic") && os_view_depth() == 2);
         os_view_pop(); settle(100);
         step("aircraft Back restores map and selection", !strcmp(os_app_current(), "maps") &&
-             says("SYNTH-BRAVO-0002") && says("z14"));
+             says("SYNTH-BRAVO-0002") && app_maps_sim_zoom()==14);
         step("aircraft explicit return restores map", click_text("View aircraft") &&
              click_text("Back to map") && !strcmp(os_app_current(), "maps"));
         os_app_open("traffic");

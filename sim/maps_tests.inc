@@ -76,12 +76,37 @@ static lv_obj_t *maps_test_node_card(lv_obj_t *root, const char *name)
 
 static int maps_test_zoom(void)
 {
-    char z[8];
-    for (int i = 0; i <= 19; i++) {
-        snprintf(z, sizeof z, "z%d", i);
-        if (maps_test_visible(z)) return i;
+    return app_maps_sim_zoom();
+}
+
+static lv_obj_t *maps_test_scale(lv_obj_t *root)
+{
+    if(lv_obj_is_visible(root) && lv_obj_get_width(root)==124 &&
+       lv_obj_get_height(root)==2*aether_font_20.line_height+15) return root;
+    for(uint32_t i=0;i<lv_obj_get_child_count(root);i++) {
+        lv_obj_t *found=maps_test_scale(lv_obj_get_child(root,i));
+        if(found) return found;
     }
-    return -1;
+    return NULL;
+}
+
+static bool maps_test_scale_placement(void)
+{
+    lv_obj_t *scale=maps_test_scale(lv_screen_active());
+    if(!scale) return false;
+    lv_area_t a,b;lv_obj_get_coords(scale,&a);lv_obj_get_coords(lv_obj_get_parent(scale),&b);
+    return b.x2-a.x2==16 && b.y2-a.y2==6 &&
+        !lv_obj_is_clickable(scale) && lv_obj_get_style_bg_opa(scale,0)==LV_OPA_TRANSP;
+}
+
+static bool maps_test_no_zoom_badge(void)
+{
+    char label[8];
+    for(int zoom=0;zoom<=19;zoom++) {
+        snprintf(label,sizeof label,"z%d",zoom);
+        if(find_by_text(lv_screen_active(),label)) return false;
+    }
+    return true;
 }
 
 /* Two fingers about (mx, my), from `d0` to `d1` pixels either side, turning
@@ -161,9 +186,11 @@ static int run_maps_test(void)
         os_app_home();
         app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(650);
         step("map loads full database", mesh_nodedb_count() == MESH_NODES_MAX);
+        step("map omits the zoom-number badge",maps_test_no_zoom_badge());
+        step("distance scale is unframed at the bottom right",maps_test_scale_placement());
         /* Deliberately use an uncached zoom, so reopening Maps must not run
          * the initial cached-zoom heuristic over the saved camera. */
-        for (int z = 0; z < 16 && !find_by_text(lv_screen_active(), "z15"); z++) click_text(LV_SYMBOL_PLUS);
+        for (int z = 0; z < 16 && maps_test_zoom()!=15; z++) click_text(LV_SYMBOL_PLUS);
         settle(60);
         lv_obj_t *locate = maps_test_button(LV_SYMBOL_GPS);
         lv_area_t controls_before, controls_after;
@@ -179,8 +206,8 @@ static int run_maps_test(void)
         lv_obj_t *marker = maps_test_marker(lv_screen_active());
         lv_area_t camera_before = {0}, camera_after = {0};
         if (marker) lv_obj_get_coords(marker, &camera_before);
-        lv_obj_t *z = find_by_text(lv_screen_active(), "z15");
-        step("user zoom retained", z != NULL);
+        int z = maps_test_zoom();
+        step("user zoom retained", z == 15);
         step("map opens node detail", click_text("View node") && !strcmp(os_app_current(), "meshtastic") && os_view_depth() == 2);
         settle(100);
         step("correct node after database reload", find_by_text(lv_screen_active(), "!00000800") != NULL);
@@ -193,7 +220,7 @@ static int run_maps_test(void)
         os_ui_set_rotation_mode(wide ? 90 : 0); settle(60);
         os_view_pop(); settle(150);
         step("shell Back returns to Maps", !strcmp(os_app_current(), "maps") && os_view_depth() == 1);
-        step("return keeps zoom and selection", find_by_text(lv_screen_active(), "z15") && find_by_text(lv_screen_active(), "NODE2048"));
+        step("return keeps zoom and selection", maps_test_zoom()==15 && find_by_text(lv_screen_active(), "NODE2048"));
         marker = maps_test_marker(lv_screen_active());
         if (marker) lv_obj_get_coords(marker, &camera_after);
         step("return keeps projected camera exactly", marker && !memcmp(&camera_before, &camera_after, sizeof camera_before));
@@ -291,6 +318,7 @@ static int run_maps_test(void)
         step("pinch in zooms one level out", maps_test_zoom() == 14);
         os_ui_sim_touch2(px - 60, py, false, px + 60, py, false); settle(30);
         step("pinch in returns the place", maps_test_marker_at(ox, oy));
+        step("scale stays in the corner through pinch zoom",maps_test_scale_placement());
         /* A pinch that turns 30 degrees as it opens. LVGL's rotation
          * recogniser would claim this one first (it did, on hardware). */
         maps_test_pinch_turn(px, py, 60, 130, 0, 30);

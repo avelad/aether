@@ -28,6 +28,7 @@
 #include "board.h"
 #include "image_decode.h"
 #include "maptile.h"
+#include "maps_scale.h"
 #include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
 #include "os_air_marker.h"
 #include "os_core.h"
@@ -373,7 +374,8 @@ static lv_obj_t  *s_hint;
  * sheet that offers to switch it on. See os_app_t's `wants_gps`. */
 static lv_obj_t  *s_gpschip;
 static lv_obj_t  *s_gpssheet;
-static lv_obj_t  *s_zlabel;
+static lv_obj_t  *s_scale_widget;
+static maps_scale_t s_scale;
 static lv_timer_t *s_timer;
 static lv_obj_t *s_choice;
 static lv_obj_t *s_layer_air_count, *s_layer_mesh_count, *s_layer_wp_count;
@@ -414,6 +416,68 @@ static int tile_screen_px(void)
     int vh = lv_obj_get_height(s_stage);
     int fit = vw < vh ? vw : vh;
     return fit > TILE_PX ? fit : TILE_PX;
+}
+
+/* The two local-distance rulers share a right edge, with a one-pixel white
+ * halo around dark text/lines. No plate, image buffer or clickable surface. */
+#define SCALE_MAX_PX 120
+#define SCALE_RIGHT  16
+#define SCALE_BOTTOM  6
+
+static void scale_text(lv_layer_t *layer, const char *text, const lv_area_t *area)
+{
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.font=&aether_font_20;label.text=text;label.text_local=1;
+    label.align=LV_TEXT_ALIGN_RIGHT;
+    label.color=lv_color_white();
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
+        if(!x && !y) continue;
+        lv_area_t halo=*area;
+        halo.x1+=x;halo.x2+=x;halo.y1+=y;halo.y2+=y;
+        lv_draw_label(layer,&label,&halo);
+    }
+    label.color=lv_color_hex(0x20252a);
+    lv_draw_label(layer,&label,area);
+}
+
+static void scale_ruler(lv_layer_t *layer, int32_t right, int32_t y, int pixels, int tick)
+{
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    for(int pass=0;pass<2;pass++) {
+        line.color=pass ? lv_color_hex(0x20252a) : lv_color_white();
+        line.width=pass ? 2 : 4;
+        line.p1=(lv_point_precise_t){right-pixels,y};
+        line.p2=(lv_point_precise_t){right,y};
+        lv_draw_line(layer,&line);
+        line.p2=(lv_point_precise_t){right-pixels,y+tick};
+        lv_draw_line(layer,&line);
+    }
+}
+
+static void draw_scale(lv_event_t *event)
+{
+    lv_obj_t *widget=lv_event_get_target(event);
+    lv_layer_t *layer=lv_event_get_layer(event);
+    lv_area_t a;lv_obj_get_coords(widget,&a);
+    int32_t right=a.x2-2;
+    int32_t imperial_y=a.y1+aether_font_20.line_height+3;
+    int32_t metric_y=imperial_y+7;
+    lv_area_t text={a.x1+2,a.y1+1,right,imperial_y-2};
+    scale_text(layer,s_scale.imperial.label,&text);
+    scale_ruler(layer,right,imperial_y,s_scale.imperial.pixels,-6);
+    scale_ruler(layer,right,metric_y,s_scale.metric.pixels,6);
+    text.y1=metric_y+3;text.y2=a.y2-1;
+    scale_text(layer,s_scale.metric.label,&text);
+}
+
+static void scale_update(void)
+{
+    if(!s_scale_widget) return;
+    bool valid=maps_scale_compute(s_lat,s_zoom,tile_screen_px(),SCALE_MAX_PX,&s_scale);
+    lv_obj_set_hidden(s_scale_widget,!valid);
+    if(valid) lv_obj_invalidate(s_scale_widget);
 }
 
 /* Does this zoom level actually hold a tile?
@@ -1694,11 +1758,14 @@ static void draw(void)
     else                               lv_label_set_text(s_hint, "");
     /* Hidden rather than emptied: the plate above would otherwise sit on the
      * map as a small dark smudge with nothing in it. */
+    int hint_y=s_gpschip && !lv_obj_is_hidden(s_gpschip) ?
+        10+lv_obj_get_height(s_gpschip)+12 : 24;
+    lv_obj_align(s_hint,LV_ALIGN_TOP_LEFT,16,hint_y);
     const char *ht = lv_label_get_text(s_hint);
     if (ht != NULL && ht[0] != '\0') lv_obj_set_hidden(s_hint, false);
     else                             lv_obj_set_hidden(s_hint, true);
 
-    lv_label_set_text_fmt(s_zlabel, "z%d", s_zoom);
+    scale_update();
     reveal_selection();
 }
 
@@ -2430,8 +2497,8 @@ static void map_layout(lv_event_t *e)
     lv_obj_set_scrollable(s_card, true);
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
     if (s_hint) {
-        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-4*MAP_BTN_STEP-112 : lv_obj_get_width(s_stage)-224);
-        lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 110, 24);
+        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-4*MAP_BTN_STEP-64 : lv_obj_get_width(s_stage)-128);
+        lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 16, 24);
     }
 }
 
@@ -2610,14 +2677,6 @@ static void on_create(lv_obj_t *root)
     s_layer_btn = round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
     build_layers_sheet();
 
-    s_zlabel = lv_label_create(s_stage);
-    lv_obj_align(s_zlabel, LV_ALIGN_TOP_LEFT, 10, 10);
-    lv_obj_set_style_text_color(s_zlabel, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_zlabel, lv_color_hex(0x0b0e12), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_zlabel, LV_OPA_70, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_zlabel, 4, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_zlabel, 4, LV_PART_MAIN);
-
     /* THE SAME PLATE THE ATTRIBUTION ALREADY HAD.
      *
      * Pale gold on nothing is legible over the empty stage and invisible over
@@ -2636,21 +2695,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_radius(s_hint, 6, LV_PART_MAIN);
     lv_obj_set_hidden(s_hint, true);   /* nothing to say yet */
 
-    /* THE CHIP, which is the whole of the soft permission on screen.
-     *
-     * It is small, it is in a corner, and it does not go away on its own --
-     * because unlike the hint above it is not describing a moment, it is
-     * describing a setting. A banner across the map would cover the thing
-     * somebody opened the app to look at; this says why there is no blue dot
-     * and where to fix it, and costs one line of the corner to do it.
-     *
-     * Under the zoom plate rather than beside it, and MEASURED rather than
-     * guessed -- the same reason the card lifts itself clear of the credit. */
-    lv_obj_update_layout(s_zlabel);
+    /* The location chip occupies the top-left corner. */
     s_gpschip = lv_label_create(s_stage);
     lv_label_set_text(s_gpschip, T(M_NOGPS));
-    lv_obj_align(s_gpschip, LV_ALIGN_TOP_LEFT, 10,
-                 10 + lv_obj_get_height(s_zlabel) + 8);
+    lv_obj_align(s_gpschip, LV_ALIGN_TOP_LEFT, 10, 10);
     lv_obj_set_style_text_color(s_gpschip, lv_color_hex(0xf0b429), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_gpschip, lv_color_hex(0x241f12), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_gpschip, LV_OPA_90, LV_PART_MAIN);
@@ -2680,6 +2728,14 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(attrib, LV_OPA_70, LV_PART_MAIN);
     lv_obj_set_style_pad_all(attrib, 3, LV_PART_MAIN);
 
+    s_scale_widget=lv_obj_create(s_stage);
+    lv_obj_remove_style_all(s_scale_widget);
+    lv_obj_set_size(s_scale_widget,SCALE_MAX_PX+4,2*aether_font_20.line_height+15);
+    lv_obj_set_clickable(s_scale_widget,false);
+    lv_obj_set_scrollable(s_scale_widget,false);
+    lv_obj_align(s_scale_widget,LV_ALIGN_BOTTOM_RIGHT,-SCALE_RIGHT,-SCALE_BOTTOM);
+    lv_obj_add_event_cb(s_scale_widget,draw_scale,LV_EVENT_DRAW_MAIN,NULL);
+
     /* And now lift the card clear of it. ODbL requires the credit be VISIBLE,
      * and a card pinned 14 px from the bottom sat on top of it. Measured
      * rather than guessed: the credit is one line of a font that changes. */
@@ -2707,7 +2763,7 @@ static void on_destroy(void)
     cache_clear();
     memset(s_dsc, 0, sizeof(s_dsc));
     memset(s_pool, 0, sizeof(s_pool));
-    s_stage = s_marker = s_hint = s_zlabel = s_air = s_attrib = NULL;
+    s_stage = s_marker = s_hint = s_scale_widget = s_air = s_attrib = NULL;
     s_mesh = s_wp = s_layers = NULL;
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
     s_choice = NULL;
@@ -2769,4 +2825,5 @@ size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap)
     return s_whit_n;
 }
 uint32_t app_maps_sim_focus_wp(void) { return s_focus_wp; }
+int app_maps_sim_zoom(void) { return s_zoom; }
 #endif

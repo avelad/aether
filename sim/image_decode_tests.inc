@@ -170,7 +170,7 @@ static int run_image_decode_test(void)
         gallery_pointer_label(LV_SYMBOL_STOP);os_app_home();gallery_wait(100);
 
         svc_tiles_set_enabled(false);app_maps_focus(0,0,NULL);os_app_open("maps");
-        for(int i=0;i<20 && !find_by_text(lv_screen_active(),"z14");i++) click_text(LV_SYMBOL_MINUS);
+        for(int i=0;i<20 && app_maps_sim_zoom()!=14;i++) click_text(LV_SYMBOL_MINUS);
         lv_obj_t *tile=images_until(LV_COLOR_FORMAT_RGB565,256,4000);
         const lv_image_dsc_t *pixels=tile?lv_image_get_src(tile):NULL;
         gallery_check("Maps asynchronously decodes its known PNG tile",pixels&&pixels->header.w==256&&
@@ -210,7 +210,7 @@ static int run_image_decode_test(void)
         pixels=tile?lv_image_get_src(tile):NULL;
         gallery_check("rapid zoom keeps the final level and its tiles",pixels&&
             ((const uint16_t *)pixels->data)[0]==0x07ff &&
-            gallery_find_label(lv_screen_active(),"z16") && sim_fs_watch_count()==0);
+            app_maps_sim_zoom()==16 && sim_fs_watch_count()==0);
         click_text(LV_SYMBOL_PLUS);
         gallery_check("every JPEG tile keeps its coordinate while z17 loads",images_map_loading(17,0));
         click_text(LV_SYMBOL_PLUS);
