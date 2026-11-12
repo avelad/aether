@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <errno.h>
 
 #include "aether_icons.h"
 #include "app_launcher.h"
@@ -74,89 +75,11 @@ static const int ROT_VALUES[] = {0, 90};
 
 /* --- shared layout helpers --- */
 
-lv_obj_t *settings_card(lv_obj_t *root)
+static void slider_readout(lv_event_t *e)
 {
-    lv_obj_t *c = lv_obj_create(root);
-    lv_obj_set_width(c, LV_PCT(100));
-    lv_obj_set_height(c, LV_SIZE_CONTENT);
-    /* §7's `caption` as the card's baseline, so a VALUE grows with its row
-     * without ten dropdowns each being told. The labels above pin `body`
-     * explicitly and keep it; anything that does not — a dropdown's text, its
-     * open list — is a value, and a value reads one step down from its label.
-     *
-     * On the card rather than at each settings_dropdown() because there are
-     * ten of those and this is a font, not geometry. */
-    lv_obj_set_style_text_font(c, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(c, 14, LV_PART_MAIN);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_hor(c, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(c, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
-    lv_obj_set_scrollable(c, false);
-    return c;
-}
-
-/* A control that does not fit beside its label: the label on one line, the
- * control full-width under it, and room for a sentence saying what it does.
- *
- * "GPS + GLONASS + BeiDou" in a 170 px dropdown was cut off, and widening it
- * only moves the problem to whichever language has the longest label — German's
- * "Konstellationen" is half again as long as "Constelaciones". Stacking fits
- * every language because nothing has to share the line. */
-lv_obj_t *settings_stacked(lv_obj_t *card, const char *label)
-{
-    lv_obj_t *r = lv_obj_create(card);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);   /* §2's floor */
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(r, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(r, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(r, false);
-    lv_obj_t *l = lv_label_create(r);
-    lv_label_set_text(l, label);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    return r;
-}
-
-/* The sentence under a control, saying what it is for. */
-void settings_hint(lv_obj_t *parent, const char *text)
-{
-    lv_obj_t *h = lv_label_create(parent);
-    lv_label_set_text(h, text);
-    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(h, LV_PCT(100));
-    lv_obj_set_style_text_font(h, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
-}
-
-lv_obj_t *settings_row(lv_obj_t *card, const char *label)
-{
-    lv_obj_t *r = lv_obj_create(card);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
-    lv_obj_set_height(r, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(r, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(r, false);
-    lv_obj_t *l = lv_label_create(r);
-    lv_label_set_text(l, label);
-    /* §7's `body`, the same as the top-level list. Two type scales inside one
-     * app is the inconsistency this whole exercise is about. */
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    return r;
+    lv_obj_t *slider = lv_event_get_target(e);
+    lv_obj_t *value = lv_obj_get_user_data(slider);
+    if (value) lv_label_set_text_fmt(value, "%ld%%", (long)lv_slider_get_value(slider));
 }
 
 static lv_obj_t *settings_slider(lv_obj_t *row, int32_t min, int32_t value,
@@ -174,19 +97,14 @@ static lv_obj_t *settings_slider(lv_obj_t *row, int32_t min, int32_t value,
     lv_slider_set_range(slider, min, 100);
     lv_slider_set_value(slider, value, LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *value_label = lv_label_create(row);
+    lv_obj_set_style_text_font(value_label, &aether_font_20, 0);
+    lv_obj_set_width(value_label, 64);
+    lv_obj_set_style_text_align(value_label, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_user_data(slider, value_label);
+    lv_label_set_text_fmt(value_label, "%ld%%", (long)value);
+    lv_obj_add_event_cb(slider, slider_readout, LV_EVENT_VALUE_CHANGED, NULL);
     return slider;
-}
-
-lv_obj_t *settings_detail_root(lv_obj_t *root)
-{
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
-    /* os_core hands out non-scrollable roots, so set_scroll_dir alone did
-     * nothing -- in portrait the content happened to fit and nobody noticed. */
-    lv_obj_set_scrollable(root, true);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    return settings_card(root);
 }
 
 static void join_labels(char *dst, size_t cap, const char *const *items, int n)
@@ -216,13 +134,23 @@ static void rotation_cb(lv_event_t *e)
 }
 static void language_cb(lv_event_t *e)
 {
-    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
+    lv_obj_t *lang = lv_event_get_user_data(e);
+    uint32_t sel = lv_dropdown_get_selected(lang);
     /* os_i18n cannot reach the board, so the reboot is ours: through the
      * board, which power-cycles the boards that need it. */
     if ((os_lang_t)sel != os_i18n_lang() && os_i18n_set_lang((os_lang_t)sel)) {
         board_sd_unmount();
         board_restart();
+    } else if ((os_lang_t)sel != os_i18n_lang()) {
+        settings_feedback(lang, settings_q(Q_ERROR), true);
     }
+}
+static void language_selection(lv_event_t *e)
+{
+    lv_obj_t *apply = lv_event_get_user_data(e);
+    if (lv_dropdown_get_selected(lv_event_get_target(e)) == (uint32_t)os_i18n_lang())
+        lv_obj_add_state(apply, LV_STATE_DISABLED);
+    else lv_obj_remove_state(apply, LV_STATE_DISABLED);
 }
 /* --- detail views --- */
 
@@ -284,7 +212,11 @@ static void mirror_apply(lv_timer_t *t)
             else   lv_obj_remove_state(o, LV_STATE_CHECKED);
             break;
         case MIRROR_SLIDER:
-            if (lv_slider_get_value(o) != v) lv_slider_set_value(o, v, LV_ANIM_OFF);
+            if (lv_slider_get_value(o) != v) {
+                lv_slider_set_value(o, v, LV_ANIM_OFF);
+                lv_obj_t *value = lv_obj_get_user_data(o);
+                if (value) lv_label_set_text_fmt(value, "%d%%", v);
+            }
             break;
         case MIRROR_DROPDOWN:
             if (lv_dropdown_is_open(o)) continue;
@@ -353,12 +285,14 @@ static int rd_ringer(void) { return os_ringer_rank(os_audio_ringer()); }
 
 static void display_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_DISPLAY));
 
     lv_obj_t *br = settings_row(c, T(T_BRIGHTNESS));
     lv_obj_t *slider = settings_slider(br, 5, os_power_brightness(), brightness_cb);
     settings_mirror_add(slider, MIRROR_SLIDER, rd_bright);
 
+    settings_group_head(root, settings_q(Q_BEHAVIOR));
+    c = settings_card(root);
     lv_obj_t *to = settings_row(c, T(T_SCREEN_OFF));
     lv_obj_t *dd = settings_dropdown(to, 130);
     char opts[128];
@@ -378,7 +312,7 @@ static void display_detail(lv_obj_t *root)
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_mirror_add(rot, MIRROR_DROPDOWN, rd_rotation);
 
-    settings_mirror_start(c);
+    settings_mirror_start(root);
 }
 
 static void home_detail(lv_obj_t *root) { settings_home_create(root, T(T_HOME)); }
@@ -398,12 +332,12 @@ static void mute_cb(lv_event_t *e)
 {
     const char *app_id = (const char *)lv_event_get_user_data(e);
     os_notify_set_app_muted(app_id,
-        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+        !lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
 static void notifs_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_NOTIFS));
     lv_obj_t *r = settings_row(c, T(T_BANNER));
 
     lv_obj_t *dd = settings_dropdown(r, 150);
@@ -422,7 +356,7 @@ static void notifs_detail(lv_obj_t *root)
     }
     lv_obj_add_event_cb(dd, banner_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *help = lv_label_create(c);
+    lv_obj_t *help = settings_note_create(c);
     lv_label_set_text(help, T(T_BANNER_HELP));
     lv_label_set_long_mode(help, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(help, LV_PCT(100));
@@ -431,33 +365,26 @@ static void notifs_detail(lv_obj_t *root)
     /* Per app, and only the apps that can actually raise one. Listing all
      * twenty-odd would bury the four that matter under switches that do
      * nothing, and a control that cannot affect anything is a decoy. */
-    lv_obj_t *hdr = lv_label_create(c);
-    lv_label_set_text(hdr, T(T_MUTE_APPS));
-    lv_obj_set_style_text_color(hdr, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(hdr, 18, LV_PART_MAIN);
-
+    settings_group_head(root, settings_q(Q_ALLOWED));
+    c = settings_card(root);
     int shown = 0;
     for (int i = 0; i < os_app_count(); i++) {
         const os_app_t *a = os_app_at(i);
         if (a == NULL || !a->notifies) continue;
         lv_obj_t *row = settings_row(c, a->name ? a->name() : a->id);
         lv_obj_t *sw = lv_switch_create(row);
-        /* CHECKED means silenced, which is the way round the heading reads.
-         * The other way round — a switch that is on for "notifications
-         * allowed" — inverts under a heading that says "silence", and
-         * somebody would mute the lot trying to unmute one. */
-        if (os_notify_app_muted(a->id)) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        if (!os_notify_app_muted(a->id)) lv_obj_add_state(sw, LV_STATE_CHECKED);
         lv_obj_add_event_cb(sw, mute_cb, LV_EVENT_VALUE_CHANGED, (void *)a->id);
         shown++;
     }
     if (shown == 0) {
-        lv_obj_t *n = lv_label_create(c);
+        lv_obj_t *n = settings_note_create(c);
         lv_label_set_text(n, T(T_MUTE_NONE));
         lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
     }
 
-    lv_obj_t *mn = lv_label_create(c);
-    lv_label_set_text(mn, T(T_MUTE_NOTE));
+    lv_obj_t *mn = settings_note_create(c);
+    lv_label_set_text(mn, settings_q(Q_ALLOWED_NOTE));
     lv_label_set_long_mode(mn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(mn, LV_PCT(100));
     lv_obj_set_style_text_color(mn, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -466,14 +393,21 @@ static void notifs_detail(lv_obj_t *root)
 
 static void language_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_LANGUAGE));
     lv_obj_t *r = settings_row(c, T(T_LANGUAGE));
     lv_obj_t *lang = settings_dropdown(r, 150);
     char lopts[128];
     join_labels(lopts, sizeof(lopts), OS_LANG_LABELS, OS_LANG_COUNT);
     settings_dropdown_options(lang, lopts);
     lv_dropdown_set_selected(lang, (uint32_t)os_i18n_lang());
-    lv_obj_add_event_cb(lang, language_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_hint(root, settings_q(Q_RESTART_NOTE));
+    lv_obj_t *apply = lv_button_create(settings_page_parent(root));
+    lv_obj_set_size(apply, LV_PCT(100), 112);
+    lv_obj_t *text = lv_label_create(apply);
+    lv_label_set_text(text, settings_q(Q_APPLY));
+    lv_obj_add_state(apply, LV_STATE_DISABLED);
+    lv_obj_add_event_cb(apply, language_cb, LV_EVENT_CLICKED, lang);
+    lv_obj_add_event_cb(lang, language_selection, LV_EVENT_VALUE_CHANGED, apply);
 }
 
 /* Keep an opened dropdown list inside the screen. Deferred: LV_EVENT_READY
@@ -578,19 +512,6 @@ void settings_dropdown_options(lv_obj_t *dd, const char *opts)
     if (want > lv_obj_get_width(dd)) lv_obj_set_width(dd, want);
 }
 
-lv_obj_t *settings_value_row(lv_obj_t *c, const char *k, const char *v)
-{
-    lv_obj_t *r = settings_row(c, k);
-    lv_obj_t *val = lv_label_create(r);
-    lv_label_set_text(val, v);
-    lv_obj_set_style_text_color(val, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    return val;
-}
-
-void settings_info_row(lv_obj_t *c, const char *k, const char *v)
-{
-    (void)settings_value_row(c, k, v);
-}
 static lv_obj_t *s_name_ta;
 
 static void name_save_cb(lv_event_t *e)
@@ -598,12 +519,8 @@ static void name_save_cb(lv_event_t *e)
     if (!s_name_ta) return;
     const char *n = lv_textarea_get_text(s_name_ta);
     if (!n || !n[0]) return;
-    os_setup_set_device_name(n);
-    /* Confirm on the button itself: it is where the eye already is, and it
-     * avoids a hint label three sections away from the field. */
-    lv_obj_t *btn = lv_event_get_target(e);
-    lv_obj_t *lbl = lv_obj_get_child(btn, 0);
-    if (lbl) lv_label_set_text(lbl, T(T_PIN_OK));
+    bool ok = os_setup_set_device_name(n);
+    settings_feedback(lv_event_get_target(e), settings_q(ok ? Q_NAME_SAVED : Q_ERROR), !ok);
 }
 
 /* Editing the name lives in About: it is this device's identity, next to the
@@ -611,7 +528,7 @@ static void name_save_cb(lv_event_t *e)
 static void about_detail(lv_obj_t *root)
 {
     const board_info_t *bi = board_info();
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_ABOUT));
     char line[48];
 
     lv_obj_t *nr = settings_row(c, T(T_DEVNAME));
@@ -630,12 +547,14 @@ static void about_detail(lv_obj_t *root)
     lv_label_set_text(sl, T(T_SAVE));
     lv_obj_center(sl);
 
-    lv_obj_t *hn = lv_label_create(c);
+    lv_obj_t *hn = settings_note_create(c);
     lv_label_set_text(hn, T(T_DEVNAME_HELP));
     lv_label_set_long_mode(hn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(hn, LV_PCT(100));
     lv_obj_set_style_text_color(hn, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
+    settings_group_head(root, T(T_ABOUT));
+    c = settings_card(root);
     settings_info_row(c, T(T_MODEL), bi->model);
     snprintf(line, sizeof(line), "%dx%d", bi->screen_w, bi->screen_h);
     settings_info_row(c, T(T_SCREENRES), line);
@@ -707,10 +626,22 @@ static void weekstart_cb(lv_event_t *e)
     uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
     if (i < 3) os_time_set_week_start(PREF[i]);
 }
+static const char *clock_preview(void)
+{
+    static char text[128];
+    char clock[32], date[80];
+    os_time_clock(clock, sizeof clock);
+    os_time_date(date, sizeof date);
+    snprintf(text, sizeof text, "%s · %s", clock, date);
+    return text;
+}
 static void datetime_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_DATETIME));
 
+    lv_obj_t *preview = settings_note_create(c);
+    lv_label_set_text(preview, clock_preview());
+    settings_mirror_add_text(preview, clock_preview);
     lv_obj_t *cr = settings_row(c, settings_d(D_CLOCK24));
     lv_obj_t *sw = lv_switch_create(cr);
     if (os_time_is_24h()) lv_obj_add_state(sw, LV_STATE_CHECKED);
@@ -733,6 +664,8 @@ static void datetime_detail(lv_obj_t *root)
     }
     lv_obj_add_event_cb(tz, tz_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
+    settings_group_head(root, settings_d(D_DATEFMT));
+    c = settings_card(root);
     lv_obj_t *dr = settings_row(c, settings_d(D_DATEFMT));
     lv_obj_t *df = settings_dropdown(dr, 150);
     settings_dropdown_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
@@ -758,6 +691,7 @@ static void datetime_detail(lv_obj_t *root)
     int pref = os_time_week_start_pref();
     lv_dropdown_set_selected(ws, pref == 0 ? 1 : (pref == 6 ? 2 : 0));
     lv_obj_add_event_cb(ws, weekstart_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_mirror_start(root);
 }
 
 /* --- battery detail --- */
@@ -901,7 +835,7 @@ static void bat_gone(lv_event_t *e)
 
 static void battery_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_POWER));
 
     board_battery_t b;
     if (!board_battery_read(&b)) {
@@ -1071,6 +1005,7 @@ static void kbd_refresh(void)
     was = here;
     if (s_kbd_state)
         lv_label_set_text(s_kbd_state, settings_d(here ? D_KBD_PRESENT : D_KBD_ABSENT));
+    settings_group_visible(s_kbd_card, here);
     lv_obj_t *const with[] = { s_kbd_card, s_kbd_keys };
     for (int i = 0; i < 2; i++) {
         if (!with[i]) continue;
@@ -1095,20 +1030,16 @@ static void kbd_gone(lv_event_t *e)
 
 static void keyboard_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_KEYBOARD));
     s_kbd_state = settings_value_row(c, settings_d(D_KBD_PRESENT), "");
     /* The row's own label is the state; the key beside it names the accessory,
      * so it reads "Keyboard — Attached" rather than "Attached — Attached". */
     lv_label_set_text(lv_obj_get_child(lv_obj_get_parent(s_kbd_state), 0), T(T_KEYBOARD));
 
-    s_kbd_card = settings_card(root);
-    lv_obj_t *br = settings_row(s_kbd_card, settings_d(D_KBD_BACKLIGHT));
-    settings_slider(br, 0, os_power_kbd_backlight(), kbd_backlight_cb);
-
     /* The mode is not gated on an accessory being attached, and deliberately:
      * "physical only" is a thing you may want to set BEFORE plugging one in,
      * and a control that appears and disappears is one nobody finds twice. */
-    lv_obj_t *mr = settings_row(s_kbd_card, settings_d(D_KBD_MODE));
+    lv_obj_t *mr = settings_row(c, settings_d(D_KBD_MODE));
     lv_obj_t *md = settings_dropdown(mr, 170);
     {
         char opts[128];
@@ -1121,10 +1052,14 @@ static void keyboard_detail(lv_obj_t *root)
     lv_dropdown_set_selected(md, (uint32_t)os_input_kb_mode());
     lv_obj_add_event_cb(md, kbd_mode_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *rr = settings_row(s_kbd_card, settings_d(D_KBD_ROT));
+    lv_obj_t *rr = settings_row(c, settings_d(D_KBD_ROT));
     lv_obj_t *rsw = lv_switch_create(rr);
     if (os_ui_keyboard_landscape()) lv_obj_add_state(rsw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(rsw, kbd_rot_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    s_kbd_card = settings_card(root);
+    lv_obj_t *br = settings_row(s_kbd_card, settings_d(D_KBD_BACKLIGHT));
+    settings_slider(br, 0, os_power_kbd_backlight(), kbd_backlight_cb);
 
     /* The OS drives the LEDs now (os_kbdled); what a person chooses is what
      * they mean. Three switches of their own would be overwritten by the next
@@ -1179,14 +1114,14 @@ static void keyboard_detail(lv_obj_t *root)
     /* ONE LINE OF TEXT, whichever state it is in: what to do when it is
      * unplugged, the keys that are not obvious when it is plugged in. The
      * controls explain themselves; a paragraph per control was a manual. */
-    s_kbd_keys = lv_label_create(root);
+    s_kbd_keys = settings_note_create(root);
     lv_label_set_text(s_kbd_keys, settings_d(D_KBD_KEYS_NOTE));
     lv_label_set_long_mode(s_kbd_keys, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_kbd_keys, LV_PCT(100));
-    lv_obj_set_style_text_font(s_kbd_keys, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_kbd_keys, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_kbd_keys, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
-    s_kbd_none = lv_label_create(root);
+    s_kbd_none = settings_note_create(c);
     lv_label_set_text(s_kbd_none, settings_d(D_KBD_NONE_NOTE));
     lv_label_set_long_mode(s_kbd_none, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_kbd_none, LV_PCT(100));
@@ -1289,17 +1224,12 @@ static void reset_ask_cb(lv_event_t *e)
 
 static void reset_detail(lv_obj_t *root)
 {
-    lv_obj_t *card = settings_detail_root(root);
-    lv_obj_set_style_pad_all(root, 32, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
-    lv_obj_t *title = reset_label(root, T(T_RESET), &aether_font_32, 0xe6edf3);
-    lv_obj_move_to_index(title, 0);
-    lv_obj_t *group = reset_label(root, settings_d(D_RESET_GROUP), &aether_font_20, 0x9aa4b2);
-    lv_obj_move_to_index(group, 1);
+    lv_obj_t *card = settings_detail_root(root, T(T_RESET));
+    settings_group_head(root, settings_d(D_RESET_GROUP));
     lv_obj_set_style_pad_all(card, 24, LV_PART_MAIN);
     reset_label(card, settings_d(D_RESET_WARN), &aether_font_26, 0xe6edf3);
-    reset_label(root, settings_d(D_RESET_KEEP), &aether_font_20, 0x9aa4b2);
-    lv_obj_t *btn = reset_button(root, settings_d(D_RESET_BTN), OS_TOUCH_COMFY,
+    settings_hint(root, settings_d(D_RESET_KEEP));
+    lv_obj_t *btn = reset_button(settings_page_parent(root), settings_d(D_RESET_BTN), OS_TOUCH_COMFY,
                                  0xda3633, reset_ask_cb);
     lv_obj_set_style_margin_top(btn, 16, LV_PART_MAIN);
 }
@@ -1332,7 +1262,6 @@ static const int PRUNE_IDS[]  = {D_P_1M, D_P_3M, D_P_6M, D_P_1Y};
 
 static lv_obj_t *s_prune_dd;
 static lv_obj_t *s_prune_btn;
-static lv_obj_t *s_prune_msg;
 static int       s_prune_n = -1;      /* -1 = not counted yet */
 
 static void prune_label(void)
@@ -1355,7 +1284,6 @@ static void prune_cutoff_cb(lv_event_t *e)
     /* The count belongs to a cutoff. Changing the cutoff without clearing it
      * would leave a red "Delete 37 events" button that means a different 37. */
     s_prune_n = -1;
-    if (s_prune_msg) lv_label_set_text(s_prune_msg, "");
     prune_label();
 }
 
@@ -1375,11 +1303,9 @@ static void prune_cb(lv_event_t *e)
     if (s_prune_n == 0) return;
 
     int gone = svc_calendar_prune(days);
-    if (s_prune_msg) {
-        char b[64];
-        snprintf(b, sizeof b, settings_d(D_PRUNE_DONE), gone);
-        lv_label_set_text(s_prune_msg, b);
-    }
+    char b[64];
+    snprintf(b, sizeof b, settings_d(D_PRUNE_DONE), gone);
+    settings_feedback(lv_event_get_target(e), b, false);
     s_prune_n = -1;
     prune_label();
 }
@@ -1408,18 +1334,18 @@ static void internal_storage(lv_obj_t *root)
     char items[64];
     snprintf(items, sizeof items, settings_d(D_INT_ITEMS),
              app_contacts_count(), svc_calendar_count());
-    lv_obj_t *it = lv_label_create(c);
+    lv_obj_t *it = settings_note_create(c);
     lv_label_set_text(it, items);
     lv_obj_set_style_text_color(it, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
     if (os_store_low()) {
-        lv_obj_t *w = lv_label_create(root);
+        lv_obj_t *w = settings_note_create(root);
         lv_label_set_text(w, settings_d(D_LOW));
         lv_obj_set_style_text_color(w, lv_color_hex(0xe5484d), LV_PART_MAIN);
         lv_obj_set_style_pad_ver(w, 6, LV_PART_MAIN);
     }
 
-    lv_obj_t *n = lv_label_create(root);
+    lv_obj_t *n = settings_note_create(root);
     lv_label_set_text(n, settings_d(D_INT_NOTE));
     lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(n, LV_PCT(100));
@@ -1430,16 +1356,7 @@ static void internal_storage(lv_obj_t *root)
     settings_group_head(root, settings_d(D_PRUNE));
     lv_obj_t *pc = settings_card(root);
 
-    lv_obj_t *rowo = lv_obj_create(pc);
-    lv_obj_set_width(rowo, LV_PCT(100));
-    lv_obj_set_height(rowo, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(rowo, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(rowo, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(rowo, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(rowo, false);
-    lv_obj_t *ol = lv_label_create(rowo);
-    lv_label_set_text(ol, settings_d(D_PRUNE_OLDER));
-    lv_obj_align(ol, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *rowo = settings_row(pc, settings_d(D_PRUNE_OLDER));
 
     char opts[128] = "";
     for (unsigned i = 0; i < sizeof PRUNE_DAYS / sizeof PRUNE_DAYS[0]; i++) {
@@ -1463,11 +1380,7 @@ static void internal_storage(lv_obj_t *root)
     lv_obj_center(pl);
     prune_label();
 
-    s_prune_msg = lv_label_create(pc);
-    lv_label_set_text(s_prune_msg, "");
-    lv_obj_set_style_text_color(s_prune_msg, lv_color_hex(0x2f9e44), LV_PART_MAIN);
-
-    lv_obj_t *k = lv_label_create(root);
+    lv_obj_t *k = settings_note_create(root);
     lv_label_set_text(k, settings_d(D_PRUNE_KEEPS));
     lv_label_set_long_mode(k, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(k, LV_PCT(100));
@@ -1475,9 +1388,15 @@ static void internal_storage(lv_obj_t *root)
     lv_obj_set_style_pad_ver(k, 8, LV_PART_MAIN);
 }
 
+static void storage_vendor_cb(lv_event_t *e)
+{
+    (void)e;
+    const os_view_t view = {.on_create = settings_vendor_detail};
+    os_view_push(&view);
+}
 static void storage_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_STORAGE));
     uint64_t total = 0, freeb = 0;
     if (!board_sd_usage(&total, &freeb)) {
         settings_info_row(c, "microSD", settings_d(D_SD_NONE));
@@ -1543,6 +1462,8 @@ static void storage_detail(lv_obj_t *root)
         settings_info_row(bc, settings_d(WHERE[i].id), row);
     }
 
+    if (!lv_obj_get_child_count(bc)) settings_group_visible(bc, false);
+
     /* Whether this device can name a vendor at all. The tables are not part of
      * the firmware, so "no vendor shown" has two causes — unlisted block, or no
      * table — and only one of them is worth doing something about. */
@@ -1551,8 +1472,13 @@ static void storage_detail(lv_obj_t *root)
     settings_info_row(vc, settings_d(D_VENDOR_DB),
                       vendor_db_available() ? settings_d(D_VENDOR_YES)
                                             : settings_d(D_VENDOR_NO));
-    lv_obj_t *vn = lv_label_create(root);
-    lv_label_set_text(vn, settings_d(D_VENDOR_NOTE));
+    lv_obj_t *manage = lv_button_create(vc);
+    lv_obj_set_width(manage, LV_PCT(100));
+    lv_obj_t *manage_label = lv_label_create(manage);
+    lv_label_set_text(manage_label, settings_q(Q_MANAGE));
+    lv_obj_add_event_cb(manage, storage_vendor_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *vn = settings_note_create(root);
+    lv_label_set_text(vn, settings_d(D_VDB_NOTE));
     lv_label_set_long_mode(vn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(vn, LV_PCT(100));
     lv_obj_set_style_text_color(vn, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -1590,7 +1516,7 @@ static void haptic_str_cb(lv_event_t *e)
 
 static void sound_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_SOUND));
 
     lv_obj_t *vr = settings_row(c, settings_d(D_VOLUME));
     lv_obj_t *vol = settings_slider(vr, 0, os_audio_volume(), volume_cb);
@@ -1614,13 +1540,15 @@ static void sound_detail(lv_obj_t *root)
     lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
 
+    settings_group_head(root, settings_d(D_HAPTIC));
+    c = settings_card(root);
     /* No early return here: the haptic rows are what is absent, not the rest of
      * the screen. A `return` would quietly skip everything added below it —
      * settings_mirror_start() among them, so the volume and ringer would stop
      * following the control centre on any device without an actuator. */
     if (!os_haptic_available()) {
         settings_info_row(c, settings_d(D_HAPTIC), settings_d(D_NO_HAPTIC));
-        settings_mirror_start(c);
+        settings_mirror_start(root);
         return;
     }
 
@@ -1637,7 +1565,7 @@ static void sound_detail(lv_obj_t *root)
     lv_obj_t *sr = settings_row(c, settings_d(D_HAPTIC_STR));
     settings_slider(sr, 0, os_haptic_strength(), haptic_str_cb);
 
-    settings_mirror_start(c);
+    settings_mirror_start(root);
 }
 
 /* --- sensors detail ---
@@ -1684,10 +1612,15 @@ static void cal_row_gone(lv_event_t *e)
 
 static void sensors_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_SENSORS));
 
     lv_obj_t *r = settings_row(c, T(T_COMPASS_CAL));
     s_cal_state = lv_label_create(r);
+    lv_obj_set_width(s_cal_state, 180);
+    lv_label_set_long_mode(s_cal_state, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_font(s_cal_state, &aether_font_20, 0);
+    lv_obj_t *arrow = lv_label_create(r);
+    lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
     lv_obj_add_event_cb(s_cal_state, cal_row_gone, LV_EVENT_DELETE, NULL);
     cal_state_paint();
     lv_obj_set_clickable(r, true);
@@ -1739,6 +1672,15 @@ static void tile_zooms(const char *dir, char *out, size_t cap)
     else          snprintf(out, cap, "z%d \xE2\x80\x93 z%d  \xC2\xB7  %d", lo, hi, n);
 }
 
+static const char *tile_used_text(void)
+{
+    static char value[64];
+    char dir[256];
+    snprintf(dir, sizeof dir, "%s/%s", MAPS_ROOT, svc_tiles_source());
+    tile_zooms(dir, value, sizeof value);
+    return value[0] ? value : "—";
+}
+
 static lv_obj_t *s_url_ta;
 static lv_obj_t *s_key_ta;
 
@@ -1750,61 +1692,72 @@ static void dl_extended_cb(lv_event_t *e)
 {
     svc_tiles_set_extended(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
-static void url_done_cb(lv_event_t *e)
+static void provider_save_cb(lv_event_t *e)
 {
-    svc_tiles_set_url(lv_textarea_get_text(lv_event_get_target(e)));
+    const char *url = lv_textarea_get_text(s_url_ta);
+    if (*url && ((strncmp(url, "https://", 8) && strncmp(url, "http://", 7)) ||
+        !strstr(url, "{z}") || !strstr(url, "{x}") || !strstr(url, "{y}"))) {
+        settings_feedback(s_url_ta, settings_q(Q_MAP_ERROR), true);
+        return;
+    }
+    bool ok = svc_tiles_set_provider(url, lv_textarea_get_text(s_key_ta));
+    settings_feedback(lv_event_get_target(e), settings_q(ok ? Q_SAVED : Q_ERROR), !ok);
+}
+static const char *download_stats(void)
+{
+    static char text[64];
+    tiles_stats_t ts;
+    svc_tiles_stats(&ts);
+    snprintf(text, sizeof text, "%d / %d / %d", ts.pending, ts.done, ts.failed + ts.rejected);
+    return text;
 }
 static void tile_source_cb(lv_event_t *e)
 {
     char source[TILES_SRC_MAX];
     lv_dropdown_get_selected_str(lv_event_get_target(e), source, sizeof source);
+    settings_confirm_reset(lv_event_get_target(e));
     svc_tiles_set_source(source);
 }
-static void key_done_cb(lv_event_t *e)
-{
-    svc_tiles_set_apikey(lv_textarea_get_text(lv_event_get_target(e)));
-}
-
 /* Depth-first delete of the cached tree for the active source. */
-static void rm_tree(const char *dir, int depth)
+static bool rm_tree(const char *dir, int depth)
 {
-    if (depth > 4) return;
+    if (depth > 4) return false;
     DIR *d = opendir(dir);
-    if (!d) return;
+    if (!d) return errno == ENOENT;
+    bool ok = true;
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.') continue;
         char sub[512];
-        if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) continue;
+        if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) { ok = false; continue; }
         struct stat st;
-        if (stat(sub, &st) != 0) continue;
-        if (S_ISDIR(st.st_mode)) rm_tree(sub, depth + 1);
-        else remove(sub);
+        if (stat(sub, &st) != 0) { ok = false; continue; }
+        if (S_ISDIR(st.st_mode)) { if (!rm_tree(sub, depth + 1)) ok = false; }
+        else if (remove(sub) != 0) ok = false;
     }
     closedir(d);
-    rmdir(dir);
+    if (rmdir(dir) != 0) ok = false;
+    return ok;
 }
 
 static void clear_tiles_cb(lv_event_t *e)
 {
     lv_obj_t *btn = lv_event_get_target(e);
     lv_obj_t *lbl = lv_obj_get_child(btn, 0);
-    /* This can delete tiles the user put there by hand, so make it deliberate. */
-    if (!lv_obj_has_state(btn, LV_STATE_USER_1)) {
-        lv_obj_add_state(btn, LV_STATE_USER_1);
-        lv_obj_set_style_bg_color(btn, lv_color_hex(0xda3633), LV_PART_MAIN);
-        lv_label_set_text(lbl, settings_d(D_CLEAR_OK));
-        return;
-    }
+    /* The source's local cache includes manually copied tiles. */
+    if (!settings_confirm_action(btn, settings_d(D_CLEAR), settings_d(D_CLEAR_OK))) return;
     char dir[320];
     snprintf(dir, sizeof(dir), "%s/%s", MAPS_ROOT, svc_tiles_source());
-    rm_tree(dir, 0);
-    os_view_pop();
+    bool ok = rm_tree(dir, 0);
+    lv_obj_remove_state(btn, LV_STATE_USER_1);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x8e2a2a), 0);
+    lv_label_set_text(lbl, settings_d(D_CLEAR));
+    settings_feedback(btn, settings_q(ok ? Q_DELETED : Q_ERROR), !ok);
 }
 
 static void maps_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, T(T_MAPS));
 
     if (!board_sd_mounted()) { settings_info_row(c, "microSD", settings_d(D_SD_NONE)); return; }
 
@@ -1840,13 +1793,12 @@ static void maps_detail(lv_obj_t *root)
     lv_dropdown_set_selected(dd, selected);
     lv_obj_add_event_cb(dd, tile_source_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    char v[64];
-    char zdir[256];
-    snprintf(zdir, sizeof zdir, "%s/%s", MAPS_ROOT, svc_tiles_source());
-    tile_zooms(zdir, v, sizeof v);
-    settings_info_row(c, settings_d(D_TILE_USED), v[0] ? v : "—");
+    lv_obj_t *used = settings_value_row(c, settings_d(D_TILE_USED), tile_used_text());
+    settings_mirror_add_text(used, tile_used_text);
 
     /* --- downloads --- */
+    settings_group_head(root, settings_d(D_DL));
+    c = settings_card(root);
 
     lv_obj_t *dr = settings_row(c, settings_d(D_DL));
     lv_obj_t *dsw = lv_switch_create(dr);
@@ -1864,7 +1816,12 @@ static void maps_detail(lv_obj_t *root)
     lv_obj_add_event_cb(esw, dl_extended_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_hint(c, settings_d(D_DL_EXTENDED_NOTE));
 
-    lv_obj_t *ul = lv_label_create(c);
+    lv_obj_t *stats = settings_value_row(c, settings_d(D_DL_STATS), download_stats());
+    settings_mirror_add_text(stats, download_stats);
+    settings_mirror_start(root);
+    settings_group_head(root, settings_q(Q_PROVIDER));
+    c = settings_card(root);
+    lv_obj_t *ul = settings_note_create(c);
     lv_label_set_text(ul, settings_d(D_DL_URL));
     lv_obj_set_style_text_color(ul, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_obj_set_style_pad_top(ul, 6, LV_PART_MAIN);
@@ -1874,10 +1831,9 @@ static void maps_detail(lv_obj_t *root)
     lv_textarea_set_one_line(s_url_ta, true);
     lv_textarea_set_placeholder_text(s_url_ta, "https://…/{z}/{x}/{y}.jpg");
     lv_textarea_set_text(s_url_ta, svc_tiles_url());
-    lv_obj_add_event_cb(s_url_ta, url_done_cb, LV_EVENT_DEFOCUSED, NULL);
     os_input_bind(s_url_ta);
 
-    lv_obj_t *kl = lv_label_create(c);
+    lv_obj_t *kl = settings_note_create(c);
     lv_label_set_text(kl, settings_d(D_DL_KEY));
     lv_obj_set_style_text_color(kl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
@@ -1886,30 +1842,26 @@ static void maps_detail(lv_obj_t *root)
     lv_textarea_set_one_line(s_key_ta, true);
     lv_textarea_set_placeholder_text(s_key_ta, "{apikey}");
     lv_textarea_set_text(s_key_ta, svc_tiles_apikey());
-    lv_obj_add_event_cb(s_key_ta, key_done_cb, LV_EVENT_DEFOCUSED, NULL);
     os_input_bind(s_key_ta);
 
-    tiles_stats_t ts;
-    svc_tiles_stats(&ts);
-    char sv[48];
-    snprintf(sv, sizeof(sv), "%d / %d / %d", ts.pending, ts.done, ts.failed + ts.rejected);
-    settings_info_row(c, settings_d(D_DL_STATS), sv);
-
+    lv_obj_t *save = lv_button_create(c);
+    lv_obj_set_size(save, LV_PCT(100), 112);
+    lv_obj_t *save_label = lv_label_create(save);
+    lv_label_set_text(save_label, T(T_SAVE));
+    lv_obj_add_event_cb(save, provider_save_cb, LV_EVENT_CLICKED, NULL);
+    settings_hint(root, settings_q(Q_MAP_NOTE));
+    settings_group_head(root, settings_q(Q_CACHE));
+    c = settings_card(root);
     lv_obj_t *clr = lv_button_create(c);
     lv_obj_set_width(clr, LV_PCT(100));
     lv_obj_set_style_bg_color(clr, lv_color_hex(0x8e2a2a), LV_PART_MAIN);
     lv_obj_set_style_radius(clr, 10, LV_PART_MAIN);
     lv_obj_add_event_cb(clr, clear_tiles_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *cl = lv_label_create(clr);
-    lv_label_set_text_fmt(cl, "%s  %s", LV_SYMBOL_TRASH, settings_d(D_CLEAR));
+    lv_label_set_text(cl, settings_d(D_CLEAR));
     lv_obj_center(cl);
 
-    lv_obj_t *hint = lv_label_create(c);
-    lv_label_set_text(hint, settings_d(D_DL_NOTE));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(hint, LV_PCT(100));
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(hint, 8, LV_PART_MAIN);
+
 }
 
 /* --- the section list --- */
@@ -2003,6 +1955,14 @@ static const section_t SECTIONS[] = {
     {T_CONTROL, AETHER_SYM_SETTINGS, 0x4c8dff, settings_control_detail, NULL, false},
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
+
+const char *settings_page_name(void (*build)(lv_obj_t *))
+{
+    for (int i = 0; i < SECTION_COUNT; ++i)
+        if (SECTIONS[i].build == build) return T(SECTIONS[i].title);
+    return T(T_NAME);
+}
+
 
 static void section_cb(lv_event_t *e)
 {

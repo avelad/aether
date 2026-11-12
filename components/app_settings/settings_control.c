@@ -18,7 +18,7 @@ static const char *C(int id)
 }
 
 typedef struct {
-    lv_obj_t *root, *list, *drag;
+    lv_obj_t *root, *body, *extra, *list, *drag;
     int selected, drag_from;
     lv_point_t press;
     bool expanded, moved, error;
@@ -177,12 +177,6 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t callba
     lv_obj_center(label);
     return obj;
 }
-static void caption(lv_obj_t *parent, const char *text)
-{
-    settings_hint(parent, text);
-    lv_obj_t *label = lv_obj_get_child(parent, -1);
-    lv_obj_set_style_pad_top(label, 16, LV_PART_MAIN);
-}
 static lv_obj_t *checkbox(lv_obj_t *row, const char *name, int id, bool checked,
                           control_editor_t *editor)
 {
@@ -265,25 +259,19 @@ static void render(void *data)
 {
     control_editor_t *editor = data;
     int scroll = lv_obj_get_scroll_y(editor->root);
-    lv_obj_clean(editor->root);
-    lv_obj_t *header = plain(editor->root, OS_ROW_MIN);
+    lv_obj_clean(editor->body);
+    lv_obj_clean(editor->extra);
+    lv_obj_t *header = plain(editor->body, OS_ROW_MIN);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(header, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *title = lv_label_create(header);
-    lv_label_set_text(title, C(C_TITLE));
-    lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_flex_grow(title, 1);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_t *view = button(header, C(C_PREVIEW), preview, editor);
-    lv_obj_set_width(view, 128);
+    lv_obj_set_width(view, LV_PCT(100));
     lv_obj_set_style_bg_opa(view, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_text_color(view, lv_color_hex(0x58a6ff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(lv_obj_get_child(view, 0), &aether_font_20, LV_PART_MAIN);
-    settings_hint(editor->root, C(C_HINT));
-    if (editor->error) settings_hint(editor->root, C(C_ERROR));
-    caption(editor->root, C(C_VISIBLE));
-    editor->list = plain(editor->root, LV_SIZE_CONTENT);
+    settings_hint(editor->body, C(C_HINT));
+    if (editor->error) settings_hint(editor->body, C(C_ERROR));
+    editor->list = plain(editor->body, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(editor->list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(editor->list, 8, LV_PART_MAIN);
     const os_ctrl_layout_t *layout = os_ctrl_layout();
@@ -297,13 +285,13 @@ static void render(void *data)
         }
     }
     if (!visible) settings_hint(editor->list, C(C_EMPTY));
-    lv_obj_t *add_button = button(editor->root, C(C_ADD), add, editor);
+    lv_obj_t *add_button = button(editor->body, C(C_ADD), add, editor);
     lv_obj_set_style_bg_opa(add_button, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_text_color(add_button, lv_color_hex(0x58a6ff), LV_PART_MAIN);
     lv_obj_t *add_label = lv_obj_get_child(add_button, 0);
     lv_obj_set_style_text_align(add_label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
     if (editor->expanded) {
-        lv_obj_t *available = plain(editor->root, LV_SIZE_CONTENT);
+        lv_obj_t *available = plain(editor->body, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(available, LV_FLEX_FLOW_COLUMN);
         for (int i = 0; i < OS_CTRL_COUNT; ++i) {
             os_ctrl_item_t id = (os_ctrl_item_t)layout->order[i];
@@ -312,11 +300,10 @@ static void render(void *data)
         if (visible == OS_CTRL_COUNT) settings_hint(available, C(C_ALL));
         settings_hint(available, C(C_AVAILABILITY));
     }
-    caption(editor->root, C(C_BLOCKS));
     const int names[] = {C_BRIGHTNESS, C_VOLUME, C_MEDIA};
     for (int i = 0; i < OS_CTRL_BLOCK_COUNT; ++i) {
         if (!os_ctrl_block_available((os_ctrl_block_t)i)) continue;
-        lv_obj_t *row = plain(editor->root, OS_ROW_MIN);
+        lv_obj_t *row = plain(editor->extra, OS_ROW_MIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_t *cb = checkbox(row, C(names[i]), OS_CTRL_COUNT + i,
                                 (layout->blocks & (1u << i)) != 0, editor);
@@ -329,9 +316,10 @@ static void render(void *data)
         lv_obj_set_style_text_color(icon, lv_color_hex(0x9ba8b7), LV_PART_MAIN);
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, 52, 0);
     }
-    settings_hint(editor->root, C(C_MEDIA_HINT));
-    button(editor->root, C(C_RESET), reset, editor);
-    settings_hint(editor->root, C(C_HIDE_HINT));
+    settings_hint(editor->extra, C(C_MEDIA_HINT));
+    button(editor->extra, C(C_RESET), reset, editor);
+    settings_hint(editor->extra, C(C_HIDE_HINT));
+    settings_refresh(editor->body);
     lv_obj_update_layout(editor->root);
     lv_obj_scroll_to_y(editor->root, scroll, LV_ANIM_OFF);
 }
@@ -342,11 +330,10 @@ void settings_control_detail(lv_obj_t *root)
     if (!editor) return;
     editor->root = root;
     editor->selected = -1;
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
-    lv_obj_set_scrollable(root, true);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    editor->body = settings_detail_root(root, C(C_TITLE));
+    settings_group_head(root, C(C_VISIBLE));
+    settings_group_head(root, C(C_BLOCKS));
+    editor->extra = settings_card(root);
     lv_obj_add_event_cb(root, gone, LV_EVENT_DELETE, editor);
     render(editor);
 }

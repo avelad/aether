@@ -133,7 +133,7 @@ enum {
 
 lv_obj_t *settings_card(lv_obj_t *root);
 /* A screen's scrollable root, with its first card already made. */
-lv_obj_t *settings_detail_root(lv_obj_t *root);
+lv_obj_t *settings_detail_root(lv_obj_t *root, const char *title);
 /* A control too wide to share a line with its label: label above, control
  * full-width below, and room for a hint under that. */
 lv_obj_t *settings_stacked(lv_obj_t *card, const char *label);
@@ -177,7 +177,7 @@ lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width);
  * survives a translation. */
 void settings_dropdown_options(lv_obj_t *dd, const char *opts);
 /* A small heading above a card. */
-void      settings_group_head(lv_obj_t *root, const char *text);
+lv_obj_t *settings_group_head(lv_obj_t *root, const char *text);
 /* The detail-screen string table (DSTR). */
 const char *settings_d(int id);
 
@@ -239,3 +239,20 @@ void settings_control_detail(lv_obj_t *root);
 void settings_home_create(lv_obj_t *root, const char *title);
 void settings_lock_create(lv_obj_t *root, const char *title);
 void settings_gnss_create(lv_obj_t *root, const char *title);
+
+/* Shared composition and local feedback for every Settings detail view. */
+const char *settings_page_name(void (*build)(lv_obj_t *));
+lv_obj_t *settings_page_parent(lv_obj_t *root);
+lv_obj_t *settings_note_create(lv_obj_t *parent);
+void settings_style_button(lv_obj_t *button);
+void settings_feedback(lv_obj_t *origin, const char *text, bool error);
+void settings_refresh(lv_obj_t *origin);
+
+enum { Q_APPLY, Q_RESTART_NOTE, Q_SAVED, Q_NAME_SAVED, Q_ERROR, Q_DELETED, Q_BEHAVIOR, Q_PROVIDER, Q_CACHE, Q_CLOCK, Q_ALLOWED, Q_ALLOWED_NOTE, Q_MAP_NOTE, Q_MAP_ERROR, Q_MANAGE, Q_CALIBRATE, Q_COUNT };
+const char *settings_q(int id);
+
+/* A second tap confirms; an unattended action disarms after five seconds. */
+bool settings_confirm_action(lv_obj_t *button, const char *normal, const char *confirm);
+void settings_confirm_reset(lv_obj_t *origin);
+
+void settings_group_visible(lv_obj_t *card, bool visible);

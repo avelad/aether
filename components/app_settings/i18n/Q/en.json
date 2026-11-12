@@ -1,0 +1,18 @@
+{
+  "Q_ALLOWED": "Allow notifications",
+  "Q_ALLOWED_NOTE": "Turn off an app to silence its notifications.",
+  "Q_APPLY": "Apply and restart",
+  "Q_BEHAVIOR": "Screen behavior",
+  "Q_CACHE": "Offline maps",
+  "Q_CALIBRATE": "Calibrate",
+  "Q_CLOCK": "Preview",
+  "Q_DELETED": "Deleted",
+  "Q_ERROR": "Could not complete the operation. Try again.",
+  "Q_MANAGE": "Manage database",
+  "Q_MAP_ERROR": "Enter an HTTP or HTTPS URL with {z}, {x} and {y}.",
+  "Q_MAP_NOTE": "Tiles must be JPEG images. Saved maps remain available offline.",
+  "Q_NAME_SAVED": "Name saved",
+  "Q_PROVIDER": "Tile provider",
+  "Q_RESTART_NOTE": "Restart the device to apply the selected language.",
+  "Q_SAVED": "Changes saved"
+}

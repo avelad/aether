@@ -896,14 +896,14 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
 
 **What it does**
 - **Connections**: airplane mode; Wi-Fi (join, saved networks, the network's
-  details); Bluetooth; Remote ID; Meshtastic (identity, radio, channels, QR,
-  alerts, location); **Antennas** (V1 only: the LoRa radio's internal or MMCX
+  details); Bluetooth; Remote ID; Meshtastic (region, radio profile,
+  power and airtime); **Antennas** (V1 only: the LoRa radio's internal or MMCX
   antenna, the apps sharing it on LR2021, and a warning before External -- the
   status bar shows EXT whenever External is chosen); Ethernet; manufacturer
   tables; the ADS-B aircraft database (LR2021 only).
 - **Display & sound**: brightness, screen-off timeout, rotation, sound and
   haptics (ringer mode, keypress vibration), notifications (banner, per-app
-  silence).
+  permission).
 - **Security & preferences**: lock screen and PIN, keyboard (which keyboards,
   the accessory's backlight, LEDs and rotation), language, date and time, Home
   and wallpaper.
@@ -912,10 +912,20 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
   power source), sensors (compass calibration), storage (card and internal,
   pruning), background services, about, factory reset.
 - Every control the control centre also owns follows it live.
-- **Home and wallpaper**, **Lock screen** and **GNSS** use 32 px horizontal
-  margins, 32/26/20 px typography and two content groups: stacked in portrait,
-  side by side in landscape. Rotation resizes existing controls and preserves
-  PIN drafts. Actions have 96 px targets, or 112 px for primary actions.
+- Every detail screen, including nested network and database pages, uses 32 px
+  horizontal margins and 32/26/20 px typography. Content groups stack in
+  portrait and use two columns in landscape. Long labels reflow above controls;
+  rotation preserves form drafts. Standard actions have 96 px targets, or
+  112 px for primary actions. The control-centre editor separates controls
+  from optional blocks.
+- Brightness, volume, vibration strength and keyboard backlight include numeric
+  percentages. Date and time shows a live format preview. Notification switches
+  allow notifications when checked. Language requires Apply and restart.
+- About saves the device name explicitly. Maps saves the provider URL and key
+  together, validates URL placeholders and shows live download counters. Save
+  failures preserve the live configuration. Storage links directly to the
+  manufacturer database. Database and cache deletion requires a second tap
+  within five seconds; completion feedback expires after three seconds.
 - Home offers six named background colours in a three-column grid with
   112 px selection targets. Reset order restores the shipped app order.
   A local success message disappears after three seconds; it neither changes

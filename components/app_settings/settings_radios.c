@@ -79,12 +79,7 @@ static void radio_switch(lv_obj_t *c, int label, os_radio_t r, int (*read)(void)
 
 static void radio_note(lv_obj_t *c, const char *text)
 {
-    lv_obj_t *n = lv_label_create(c);
-    lv_label_set_text(n, text);
-    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(n, LV_PCT(100));
-    lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(n, 10, LV_PART_MAIN);
+    settings_hint(c, text);
 }
 
 /* Signal as bars, because dBm is a logarithmic scale most people cannot place.
@@ -183,14 +178,7 @@ static void spark_draw(lv_event_t *ev)
 
 /* A small heading above a card, so "what the signal is doing" and "what the
  * network is" read as two answers rather than one list of nine rows. */
-void settings_group_head(lv_obj_t *root, const char *text)
-{
-    lv_obj_t *h = lv_label_create(root);
-    lv_label_set_text(h, text);
-    lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_left(h, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(h, 6, LV_PART_MAIN);
-}
+
 
 /* Seconds while that reads naturally, minutes once it does not. A network heard
  * for 2 400 s is one heard for 40 minutes, and only one of those is a fact
@@ -245,6 +233,7 @@ static void wj_rebuild(void)
     lv_obj_clean(s_wj_body);
     s_wj_pass = s_wj_ident = s_wj_user = s_wj_err = NULL;
     wj_build(s_wj_body);
+    settings_refresh(s_wj_body);
 }
 
 static void wj_tick_cb(lv_timer_t *t)
@@ -457,7 +446,7 @@ static void wj_build(lv_obj_t *parent)
         if (!svc_net_wifi_status(&st)) svc_net_get(&st);
         lv_obj_t *c = settings_card(parent);
         settings_info_row(c, settings_d(D_WJ_DONE), st.ip[0] ? st.ip : "—");
-        lv_obj_t *b = lv_button_create(parent);
+        lv_obj_t *b = lv_button_create(settings_page_parent(parent));
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_style_bg_color(b, lv_color_hex(0x2b1416), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -548,13 +537,13 @@ static void wj_build(lv_obj_t *parent)
         lv_label_set_text(s_wj_err, settings_d(D_WH_E_USER));
         lv_label_set_long_mode(s_wj_err, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(s_wj_err, LV_PCT(100));
-        lv_obj_set_style_text_font(s_wj_err, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_wj_err, &aether_font_26, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_wj_err, lv_color_hex(0xff9d9d), LV_PART_MAIN);
         lv_obj_set_style_pad_hor(s_wj_err, 4, LV_PART_MAIN);
         lv_obj_set_hidden(s_wj_err, true);
     }
 
-    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_t *b = lv_button_create(settings_page_parent(parent));
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_style_bg_color(b, lv_color_hex(0x238636), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -582,7 +571,7 @@ static void wj_build(lv_obj_t *parent)
 
 static void wj_create(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, s_wj_ssid);
     s_wj_body = c;
     wj_build(c);
     if (s_wj_tick) lv_timer_delete(s_wj_tick);
@@ -659,8 +648,8 @@ static void wifi_join_open(const scan_net_t *n)
 
 static void net_info_create(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
     const scan_net_t *n = net_selected();
+    lv_obj_t *c = settings_detail_root(root, n && n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
     if (!n) { settings_info_row(c, settings_d(D_SIGNAL), "—"); return; }
     /* Both the share code and the forget button below work off this. */
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
@@ -668,7 +657,6 @@ static void net_info_create(lv_obj_t *root)
     /* settings_detail_root() hands back a card already made, so the first heading has to
      * be moved above it rather than added before it. */
     settings_group_head(root, settings_d(D_SIGNAL));
-    lv_obj_move_to_index(lv_obj_get_child(root, lv_obj_get_child_count(root) - 1), 0);
 
     char buf[64];
 
@@ -1061,7 +1049,7 @@ static lv_obj_t *w_label(lv_obj_t *parent, const lv_font_t *font, uint32_t colou
 static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour,
                           uint32_t bg, lv_event_cb_t cb)
 {
-    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_t *b = lv_button_create(settings_page_parent(parent));
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_height(b, OS_ROW_MIN);
     if (bg) lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
@@ -1164,6 +1152,7 @@ static void c_tick(lv_timer_t *t)
 
     /* The address group goes as one when there is no address -- four rows of
      * "—" look broken rather than informative. */
+    settings_group_visible(s_c_addr, up);
     w_show(s_c_addr_head, up);
     w_show(s_c_addr, up);
     if (up) {
@@ -1239,11 +1228,10 @@ static void c_gone(lv_event_t *e)
 
 static void cur_create(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, s_c_ssid);
     /* settings_detail_root() hands back a card already made, so the first
      * heading has to be moved above it rather than added before it. */
     settings_group_head(root, settings_d(D_CONNECTION));
-    lv_obj_move_to_index(lv_obj_get_child(root, lv_obj_get_child_count(root) - 1), 0);
 
     s_c_state = settings_value_row(c, settings_d(D_VDB_STATE), "…");
 
@@ -1274,8 +1262,7 @@ static void cur_create(lv_obj_t *root)
     s_c_sec  = settings_value_row(c, settings_d(D_SECURITY), "…");
     s_c_ap   = settings_value_row(c, settings_d(D_BSSID), "…");
 
-    settings_group_head(root, settings_d(D_ADDRESS));
-    s_c_addr_head = lv_obj_get_child(root, lv_obj_get_child_count(root) - 1);
+    s_c_addr_head = settings_group_head(root, settings_d(D_ADDRESS));
     s_c_addr = settings_card(root);
     s_c_ip   = settings_value_row(s_c_addr, settings_d(D_IPADDR),   "…");
     s_c_mask = settings_value_row(s_c_addr, settings_d(D_NETMASK2), "…");
@@ -1438,7 +1425,7 @@ static void wh_gone(lv_event_t *e)
 
 static void wh_create(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_d(D_JOIN_HIDDEN));
 
     s_wh_ssid = wh_field(c, D_WH_NAME, NET_SSID_MAX - 1, NULL);
     lv_textarea_set_placeholder_text(s_wh_ssid, settings_d(D_WH_NAME_HINT));
@@ -1493,10 +1480,10 @@ static void wh_create(lv_obj_t *root)
     s_wh_auto = lv_switch_create(ar);
 
     /* Said where the mistake would be made: under the button, before it is. */
-    s_wh_err = lv_label_create(root);
+    s_wh_err = settings_note_create(root);
     lv_label_set_long_mode(s_wh_err, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_wh_err, LV_PCT(100));
-    lv_obj_set_style_text_font(s_wh_err, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_wh_err, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_wh_err, lv_color_hex(0xff9d9d), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s_wh_err, 4, LV_PART_MAIN);
     w_show(s_wh_err, false);
@@ -1504,8 +1491,8 @@ static void wh_create(lv_obj_t *root)
     w_button(root, settings_d(D_WJ_JOIN), 0xffffff, 0x238636, wh_join_cb);
     settings_hint(root, settings_d(D_WH_NOTE));
     settings_hint(root, settings_d(D_WJ_AUTO_NOTE));
-    settings_hint(root, settings_d(D_WJ_ENT_NOTE));
-    s_wh_ent_note = lv_obj_get_child(root, lv_obj_get_child_count(root) - 1);
+    s_wh_ent_note = settings_note_create(root);
+    lv_label_set_text(s_wh_ent_note, settings_d(D_WJ_ENT_NOTE));
 
     wh_show_fields();
     lv_obj_add_event_cb(root, wh_gone, LV_EVENT_DELETE, NULL);
@@ -1681,7 +1668,7 @@ static void w_gone(lv_event_t *e)
 
 void settings_wifi_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_d(D_WIFI));
     radio_switch(c, D_WIFI, OS_RADIO_WIFI, settings_rd_wifi);
 
     net_creds_load();
@@ -1760,7 +1747,7 @@ void settings_wifi_detail(lv_obj_t *root)
 
 void settings_bt_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_d(D_BT));
     radio_switch(c, D_BT, OS_RADIO_BT, settings_rd_bt);
     radio_note(c, settings_d(D_BT_NOTE));
 
@@ -1809,12 +1796,11 @@ void settings_traffic_detail(lv_obj_t *root)
      * sentence under it. With no LR2021 there is one block and nothing to
      * tell apart, so no heading: the card and its sentence, as Bluetooth's. */
     const bool lr = svc_air_lr_available();
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_page_name(settings_traffic_detail));
     if (lr) {
         settings_group_head(root, settings_d(D_TRAFFIC_COPROC));
         /* settings_detail_root made the first card; the head belongs above it. */
-        lv_obj_move_to_index(lv_obj_get_child(root, -1), 0);
-    }
+        }
     radio_switch(c, D_RID_BG, OS_RADIO_RID, settings_rd_rid);
     settings_hint(root, settings_d(D_RID_NOTE));
     if (lr) {
@@ -2143,7 +2129,7 @@ void settings_mesh_detail(lv_obj_t *root)
     mesh_config_load(&s_mesh_cfg);
     lv_obj_add_event_cb(root, mesh_detail_gone, LV_EVENT_DELETE, NULL);
 
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_page_name(settings_mesh_detail));
     radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
     settings_hint(c, settings_d(D_MESH_NOTE));
 
@@ -2216,7 +2202,7 @@ void settings_mesh_detail(lv_obj_t *root)
     s_air_note = lv_label_create(c);
     lv_label_set_long_mode(s_air_note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_air_note, LV_PCT(100));
-    lv_obj_set_style_text_font(s_air_note, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_air_note, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(s_air_note, 10, LV_PART_MAIN);
     mesh_air_tick(NULL);
     if (s_air_timer) lv_timer_delete(s_air_timer);

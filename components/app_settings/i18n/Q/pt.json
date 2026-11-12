@@ -1,0 +1,18 @@
+{
+  "Q_ALLOWED": "Permitir notificações",
+  "Q_ALLOWED_NOTE": "Desative uma app para silenciar as suas notificações.",
+  "Q_APPLY": "Aplicar e reiniciar",
+  "Q_BEHAVIOR": "Comportamento do ecrã",
+  "Q_CACHE": "Mapas offline",
+  "Q_CALIBRATE": "Calibrar",
+  "Q_CLOCK": "Pré-visualização",
+  "Q_DELETED": "Eliminado",
+  "Q_ERROR": "Não foi possível concluir a operação. Tente novamente.",
+  "Q_MANAGE": "Gerir base de dados",
+  "Q_MAP_ERROR": "Introduza um URL HTTP ou HTTPS com {z}, {x} e {y}.",
+  "Q_MAP_NOTE": "Os mapas devem ser imagens JPEG. Os mapas guardados continuam disponíveis offline.",
+  "Q_NAME_SAVED": "Nome guardado",
+  "Q_PROVIDER": "Fornecedor de mapas",
+  "Q_RESTART_NOTE": "Reinicie o dispositivo para aplicar o idioma selecionado.",
+  "Q_SAVED": "Alterações guardadas"
+}

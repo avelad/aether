@@ -26,6 +26,7 @@ static lv_obj_t   *s_state_val, *s_when_val, *s_count_val, *s_ops_val, *s_size_v
 static lv_obj_t   *s_bar, *s_bar_pct, *s_bar_bytes;
 static lv_obj_t   *s_update, *s_update_lbl, *s_del, *s_del_lbl, *s_warn;
 static lv_timer_t *s_tick;
+static int s_previous_state = -1;
 
 static const char *state_text(const svc_adsb_db_job_t *j, const svc_adsb_db_installed_t *inst)
 {
@@ -33,7 +34,7 @@ static const char *state_text(const svc_adsb_db_job_t *j, const svc_adsb_db_inst
     case SVC_ADSB_DB_CHECKING:    return settings_d(D_VDB_CHECKING);
     case SVC_ADSB_DB_DOWNLOADING: return settings_d(D_ADB_FETCH);
     case SVC_ADSB_DB_OPERATORS:   return settings_d(D_ADB_FETCH_OPS);
-    case SVC_ADSB_DB_DONE:        return settings_d(D_VDB_DONE);
+    case SVC_ADSB_DB_DONE:        return inst->present ? settings_d(D_VDB_INSTALLED) : settings_d(D_VDB_ABSENT);
     case SVC_ADSB_DB_CANCELLED:   return settings_d(D_VDB_CANCELLED);
     case SVC_ADSB_DB_FAILED:
         switch (j->err) {
@@ -69,13 +70,9 @@ static void delete_cb(lv_event_t *e)
     lv_obj_t *btn = lv_event_get_target(e);
     if (svc_adsb_db_busy()) return;
     /* Armed, then done -- the second tap Manufacturers asks for too. */
-    if (!lv_obj_has_state(btn, LV_STATE_USER_1)) {
-        lv_obj_add_state(btn, LV_STATE_USER_1);
-        lv_label_set_text(s_del_lbl, settings_d(D_VDB_DELETE_OK));
-        return;
-    }
-    lv_obj_remove_state(btn, LV_STATE_USER_1);
-    svc_adsb_db_delete();
+    if (!settings_confirm_action(btn, settings_d(D_VDB_DELETE), settings_d(D_VDB_DELETE_OK))) return;
+    bool ok = svc_adsb_db_delete();
+    settings_feedback(btn, settings_q(ok ? Q_DELETED : Q_ERROR), !ok);
 }
 
 static void fmt_when(char *out, size_t cap, const svc_adsb_db_installed_t *inst)
@@ -98,6 +95,9 @@ static void tick_cb(lv_timer_t *t)
     svc_adsb_db_job(&j);
     svc_adsb_db_installed(&inst);
     const bool busy = svc_adsb_db_busy();
+    if (s_previous_state >= 0 && s_previous_state != (int)j.state && j.state == SVC_ADSB_DB_DONE)
+        settings_feedback(s_state_val, settings_d(D_VDB_DONE), false);
+    s_previous_state = (int)j.state;
 
     lv_label_set_text(s_state_val, state_text(&j, &inst));
     lv_obj_set_style_text_color(s_state_val, lv_color_hex(state_colour(&j, &inst)), LV_PART_MAIN);
@@ -144,11 +144,15 @@ static void tick_cb(lv_timer_t *t)
 
     lv_label_set_text(s_update_lbl, busy ? settings_d(D_VDB_CANCEL) : settings_d(D_VDB_UPDATE));
     const bool armed = busy || online;
+    if (armed) lv_obj_remove_state(s_update, LV_STATE_DISABLED);
+    else lv_obj_add_state(s_update, LV_STATE_DISABLED);
     lv_obj_set_style_bg_color(s_update, lv_color_hex(busy ? 0x21262d : armed ? 0x1f6feb : 0x21262d),
                               LV_PART_MAIN);
     lv_obj_set_style_text_color(s_update_lbl, lv_color_hex(armed ? 0xffffff : 0x6e7681), LV_PART_MAIN);
 
     const bool can_delete = inst.present && !busy;
+    if (can_delete) lv_obj_remove_state(s_del, LV_STATE_DISABLED);
+    else lv_obj_add_state(s_del, LV_STATE_DISABLED);
     if (!can_delete && lv_obj_has_state(s_del, LV_STATE_USER_1))
         lv_obj_remove_state(s_del, LV_STATE_USER_1);
     if (!lv_obj_has_state(s_del, LV_STATE_USER_1))
@@ -192,7 +196,7 @@ static lv_obj_t *dim_value(lv_obj_t *c, int key)
 
 void settings_aircraft_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_d(D_ADB));
 
     lv_obj_t *r = settings_row(c, settings_d(D_VDB_STATE));
     s_state_val = lv_label_create(r);
@@ -224,11 +228,13 @@ void settings_aircraft_detail(lv_obj_t *root)
     lv_obj_set_hidden(s_bar_pct, true);
     lv_obj_set_hidden(s_bar_bytes, true);
 
+    settings_group_head(root, settings_q(Q_MANAGE));
+    c = settings_card(root);
     s_warn = lv_label_create(c);
     lv_label_set_text(s_warn, settings_d(D_VDB_NEED_NET));
     lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_warn, LV_PCT(100));
-    lv_obj_set_style_text_font(s_warn, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_warn, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_warn, LV_OPA_COVER, LV_PART_MAIN);
@@ -244,6 +250,7 @@ void settings_aircraft_detail(lv_obj_t *root)
 
     if (s_tick) lv_timer_delete(s_tick);
     s_tick = lv_timer_create(tick_cb, 300, NULL);
+    s_previous_state = -1;
     tick_cb(NULL);
 
     lv_obj_add_event_cb(root, destroy_cb, LV_EVENT_DELETE, NULL);

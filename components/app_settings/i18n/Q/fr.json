@@ -1,0 +1,18 @@
+{
+  "Q_ALLOWED": "Autoriser les notifications",
+  "Q_ALLOWED_NOTE": "Désactivez une app pour masquer ses notifications.",
+  "Q_APPLY": "Appliquer et redémarrer",
+  "Q_BEHAVIOR": "Comportement de l’écran",
+  "Q_CACHE": "Cartes hors ligne",
+  "Q_CALIBRATE": "Étalonner",
+  "Q_CLOCK": "Aperçu",
+  "Q_DELETED": "Supprimé",
+  "Q_ERROR": "Impossible de terminer l’opération. Réessayez.",
+  "Q_MANAGE": "Gérer la base de données",
+  "Q_MAP_ERROR": "Saisissez une URL HTTP ou HTTPS avec {z}, {x} et {y}.",
+  "Q_MAP_NOTE": "Les cartes doivent être des images JPEG. Les cartes enregistrées restent disponibles hors ligne.",
+  "Q_NAME_SAVED": "Nom enregistré",
+  "Q_PROVIDER": "Fournisseur de cartes",
+  "Q_RESTART_NOTE": "Redémarrez l’appareil pour appliquer la langue sélectionnée.",
+  "Q_SAVED": "Modifications enregistrées"
+}

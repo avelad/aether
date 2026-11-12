@@ -109,10 +109,9 @@ void settings_antenna_detail(lv_obj_t *root)
     char head[64];
     snprintf(head, sizeof head, "%s \xC2\xB7 %s", settings_d(D_ANT_RADIO),
              lr2021 ? "LR2021" : "SX1262");
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_page_name(settings_antenna_detail));
     settings_group_head(root, head);
     /* settings_detail_root made the first card; the head belongs above it. */
-    lv_obj_move_to_index(lv_obj_get_child(root, -1), 0);
 
     lv_obj_t *bar = lv_obj_create(c);
     lv_obj_remove_style_all(bar);
@@ -137,11 +136,11 @@ void settings_antenna_detail(lv_obj_t *root)
     }
 
     /* Said before the switch is touched: what goes out through the socket. */
-    lv_obj_t *warn = lv_label_create(root);
+    lv_obj_t *warn = settings_note_create(root);
     lv_label_set_text(warn, settings_d(lr2021 ? D_ANT_WARN_LR : D_ANT_WARN_SX));
     lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(warn, LV_PCT(100));
-    lv_obj_set_style_text_font(warn, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(warn, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
     lv_obj_set_style_bg_color(warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(warn, LV_OPA_COVER, LV_PART_MAIN);

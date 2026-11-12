@@ -48,6 +48,17 @@ and removal validation, three-second feedback and modal teardown. Use an
 isolated working directory, NVS and `AETHER_SIM_SD`; set `AETHER_PERSONAL_SHOTS`
 to an existing scratch directory for screenshots. Run on both panels.
 
+`python3 test/host/run_settings_details.py --shots /tmp/aether-settings-details`
+runs `--test-settings-details` on both panels. It visits every Settings section,
+Ethernet, Wi-Fi, hidden networks, network information, the connected network,
+all three join forms and both databases in six languages and both orientations.
+It checks 32 px margins, font coverage, text bounds, 88 px touch floors and
+scroll reachability, plus explicit name/provider saves, language drafts across
+rotation and expiring success feedback. The runner creates isolated storage,
+NVS and Wi-Fi observations; optional captures include top and bottom states
+in English and Spanish, outside the repository. USB UI tests cover V2-specific
+Ethernet controls; personal Settings tests cover PIN and GNSS modals.
+
 `--smoke` is the regression net. It runs the whole sweep **twice, portrait and
 landscape**: opens every app, scrolls each one hard, walks into every subsection
 it can reach and scrolls those too, then clicks every control one at a time,

@@ -208,7 +208,7 @@ static lv_obj_t *link_row(lv_obj_t *card, const char *name, lv_event_cb_t cb)
 
 void settings_net_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_page_name(settings_net_detail));
 
     s_eth_state  = link_row(c, settings_d(D_ETH), open_eth);
     s_wifi_state = link_row(c, settings_d(D_WIFI), open_wifi);
@@ -269,6 +269,7 @@ static void eth_tick(lv_timer_t *t)
         if (has_addr) lv_obj_set_hidden(s_e_addr_head, false);
         else          lv_obj_set_hidden(s_e_addr_head, true);
     }
+    settings_group_visible(s_e_addr_card, has_addr);
     if (s_e_addr_card) {
         if (has_addr) lv_obj_set_hidden(s_e_addr_card, false);
         else          lv_obj_set_hidden(s_e_addr_card, true);
@@ -307,7 +308,7 @@ static void eth_gone(lv_event_t *e)
 
 void settings_eth_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *c = settings_detail_root(root, settings_d(D_ETH));
 
     lv_obj_t *row = settings_row(c, settings_d(D_ETH));
     lv_obj_t *sw = lv_switch_create(row);
@@ -328,8 +329,7 @@ void settings_eth_detail(lv_obj_t *root)
     if (settings_usb_supported()) settings_usb_create(root);
 #endif
 
-    settings_group_head(root, settings_d(D_ADDRESS));
-    s_e_addr_head = lv_obj_get_child(root, lv_obj_get_child_count(root) - 1);
+    s_e_addr_head = settings_group_head(root, settings_d(D_ADDRESS));
     lv_obj_t *c3 = settings_card(root);
     s_e_addr_card = c3;
     s_e_ip   = settings_value_row(c3, settings_d(D_IPADDR),   "…");
@@ -338,9 +338,9 @@ void settings_eth_detail(lv_obj_t *root)
     s_e_dns  = settings_value_row(c3, settings_d(D_DNS),      "…");
 
 #if SETTINGS_USB
-    settings_hint(root, settings_usb_supported() ? settings_usb_eth_note() : settings_d(D_ETH_NOTE));
+    settings_hint(c2, settings_usb_supported() ? settings_usb_eth_note() : settings_d(D_ETH_NOTE));
 #else
-    settings_hint(root, settings_d(D_ETH_NOTE));
+    settings_hint(c2, settings_d(D_ETH_NOTE));
 #endif
 
     eth_tick(NULL);

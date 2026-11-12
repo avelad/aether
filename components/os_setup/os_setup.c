@@ -74,16 +74,17 @@ static void load_prefs(void)
 }
 
 const char *os_setup_device_name(void) { return s_name; }
-void os_setup_set_device_name(const char *name)
+bool os_setup_set_device_name(const char *name)
 {
-    if (!name || !name[0]) return;
-    strlcpy(s_name, name, sizeof(s_name));
+    if (!name || !name[0] || strlen(name) >= sizeof s_name) return false;
     nvs_handle_t h;
-    if (nvs_open("setup", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_str(h, "name", s_name);
-        nvs_commit(h);
-        nvs_close(h);
-    }
+    if (nvs_open("setup", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_str(h, "name", name);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) return false;
+    strlcpy(s_name, name, sizeof s_name);
+    return true;
 }
 
 /* No draft is written to NVS. The completion marker is committed only after

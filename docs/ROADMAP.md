@@ -131,7 +131,7 @@ LILYGO released together for the AIR's LR2021).
 | Keyboard accessory — input | ✅ | Detection by GPIO with hot-plug, key matrix into the focused field, Tab/Backspace/arrows with repeat, arrows move a ring between controls outside a field (checked by hand on V1 across the apps), logo key → Home, mic key → Recorder, rotation override, backlight, three status LEDs |
 | Rotation | ✅ | Auto and fixed angles; touch transformed; keyboard override restores the user's choice on unplug |
 | i18n | ✅ | Six languages (ES, EN, FR, DE, IT, PT); per-app catalogues; `--audit-fonts` checks every label |
-| Settings | ✅ | Sectioned home; display, date/time (SNTP, GNSS, DST-aware zones), battery, network, sensors, storage, notifications, keyboard, lock, language, about, factory reset |
+| Settings | ✅ | Sectioned home; responsive detail layouts across all subsections and nested network/database pages; local expiring success feedback, explicit language restart and provider/name saves; display, date/time, battery, network, sensors, storage, notifications, keyboard, lock, about and factory reset; six-language simulator coverage on both panels/orientations |
 | First-boot setup | ✅ | Responsive language/name/time/zone/PIN wizard, conditional microSD guidance, compass calibration, explicit final commit and restart recovery |
 
 **Open**

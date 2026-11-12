@@ -220,6 +220,7 @@ case "$SETTINGS_OUT" in /tmp/aether-ui-settings.*) rm -rf -- "$SETTINGS_OUT";; e
 echo
 echo "personal settings, local feedback and PIN validation:"
 python3 "$ROOT/test/host/run_settings_personal.py" || fail=$((fail+1))
+python3 "$ROOT/test/host/run_settings_details.py" || fail=$((fail+1))
 
 echo
 echo "control-center composition, hardware availability and persistence:"

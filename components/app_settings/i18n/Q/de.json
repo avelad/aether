@@ -1,0 +1,18 @@
+{
+  "Q_ALLOWED": "Mitteilungen erlauben",
+  "Q_ALLOWED_NOTE": "Deaktivieren Sie eine App, um ihre Mitteilungen stummzuschalten.",
+  "Q_APPLY": "Anwenden und neu starten",
+  "Q_BEHAVIOR": "Bildschirmverhalten",
+  "Q_CACHE": "Offlinekarten",
+  "Q_CALIBRATE": "Kalibrieren",
+  "Q_CLOCK": "Vorschau",
+  "Q_DELETED": "Gelöscht",
+  "Q_ERROR": "Vorgang fehlgeschlagen. Bitte erneut versuchen.",
+  "Q_MANAGE": "Datenbank verwalten",
+  "Q_MAP_ERROR": "Geben Sie eine HTTP- oder HTTPS-URL mit {z}, {x} und {y} ein.",
+  "Q_MAP_NOTE": "Karten müssen JPEG-Bilder sein. Gespeicherte Karten bleiben offline verfügbar.",
+  "Q_NAME_SAVED": "Name gespeichert",
+  "Q_PROVIDER": "Kartenanbieter",
+  "Q_RESTART_NOTE": "Starten Sie das Gerät neu, um die gewählte Sprache anzuwenden.",
+  "Q_SAVED": "Änderungen gespeichert"
+}

@@ -103,6 +103,9 @@ void     svc_tiles_stats(tiles_stats_t *out);
 /* Bumps whenever a tile lands, so the map knows to redraw. */
 uint32_t svc_tiles_generation(void);
 
+/* Save the provider form before applying its live configuration. */
+bool svc_tiles_set_provider(const char *url, const char *key);
+
 #ifdef __cplusplus
 }
 #endif

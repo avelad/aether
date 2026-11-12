@@ -728,20 +728,38 @@ columns are separated by 24px. The airplane row is a switch; all other rows
 open their detail screens. All copy uses the six
 application language tables.
 
-### Personal settings details
+### Settings details
 
-Home and wallpaper, Lock screen and GNSS use 32 px horizontal margins,
+All Settings details, including the nested network and database pages, use
+32 px horizontal margins,
 24 px top spacing, 32 px titles, 26 px prose and actions, and 20 px section
-labels and secondary values. Two groups stack with 48 px separation in
-portrait and share the width with a 24 px gap in landscape. Rotation changes
-geometry without replacing controls or clearing drafts. PIN fields and
+labels and secondary values. Content groups stack with 48 px separation in
+portrait and use two columns with a 24 px gap in landscape. A single group
+has a 640 px maximum width in landscape. Long labels and fields reflow above
+their controls when a shared row would be cramped. Rotation changes geometry
+without clearing drafts. PIN fields and
 standard actions have 96 px targets; primary actions have 112 px targets.
 The six named background choices use a three-column grid of 112 px rows.
 
 Success feedback is local to the detail view, floats outside its layout and
 expires after three seconds. Repeating an action restarts that lifetime.
 Action labels stay stable, and validation or save errors remain by the form
-or action. View destruction removes feedback timers and owned modals.
+or action. View destruction removes feedback timers and owned modals. Database status
+shows what is installed; update success is a transient local message. Database
+and cache deletion requires a second tap and disarms after five seconds.
+Unavailable database actions are disabled before a tap.
+
+Brightness, volume, haptic strength and keyboard backlight show numeric
+percentages. Notification switches read positively: checked means allowed.
+Language selection remains a draft until Apply and restart. About keeps a
+stable Save action for the device name, with local save feedback. Maps uses
+an explicit Save action for the provider URL and key, validates tile URL
+placeholders and shows live download counters. Saving either form reports
+persistence failures without applying the proposed live value. Date and time
+shows a live preview using the selected formats. The keyboard input preference
+remains available without the accessory; its lighting controls follow presence.
+The control-centre editor separates visible controls from optional blocks,
+with a persistent page frame while its list changes.
 
 GNSS diagnostics use `os_modal`: a scrollable list of four restart choices
 and separate Cancel/Restart actions that remain visible in both orientations.

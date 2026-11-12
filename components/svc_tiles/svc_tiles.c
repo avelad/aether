@@ -131,6 +131,23 @@ const char *svc_tiles_url(void) { return s_url; }
 const char *svc_tiles_apikey(void) { return s_key; }
 const char *svc_tiles_source(void) { return s_source; }
 
+bool svc_tiles_set_provider(const char *url, const char *key)
+{
+    if (!url || !key || strlen(url) >= sizeof s_url || strlen(key) >= sizeof s_key)
+        return false;
+    nvs_handle_t h;
+    if (nvs_open("tiles", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_str(h, "url", url);
+    if (err == ESP_OK) err = nvs_set_str(h, "key", key);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) return false;
+    strlcpy(s_url, url, sizeof s_url);
+    strlcpy(s_key, key, sizeof s_key);
+    s_margin.valid = false;
+    return true;
+}
+
 void svc_tiles_set_url(const char *tmpl)
 {
     s_margin.valid = false;

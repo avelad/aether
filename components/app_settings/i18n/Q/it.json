@@ -1,0 +1,18 @@
+{
+  "Q_ALLOWED": "Consenti notifiche",
+  "Q_ALLOWED_NOTE": "Disattiva un’app per silenziare le sue notifiche.",
+  "Q_APPLY": "Applica e riavvia",
+  "Q_BEHAVIOR": "Comportamento dello schermo",
+  "Q_CACHE": "Mappe offline",
+  "Q_CALIBRATE": "Calibra",
+  "Q_CLOCK": "Anteprima",
+  "Q_DELETED": "Eliminato",
+  "Q_ERROR": "Impossibile completare l’operazione. Riprova.",
+  "Q_MANAGE": "Gestisci database",
+  "Q_MAP_ERROR": "Inserisci un URL HTTP o HTTPS con {z}, {x} e {y}.",
+  "Q_MAP_NOTE": "Le mappe devono essere immagini JPEG. Le mappe salvate restano disponibili offline.",
+  "Q_NAME_SAVED": "Nome salvato",
+  "Q_PROVIDER": "Fornitore di mappe",
+  "Q_RESTART_NOTE": "Riavvia il dispositivo per applicare la lingua selezionata.",
+  "Q_SAVED": "Modifiche salvate"
+}

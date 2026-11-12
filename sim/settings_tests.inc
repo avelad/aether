@@ -64,7 +64,8 @@ static void settings_test_slider_touch(int (*read_value)(void))
     const int mid = (min + max) / 2;
     step("tap above the track sets the middle value", abs(read_value() - mid) <= 2);
 
-    lv_obj_t *root = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(slider)));
+    lv_obj_t *root = lv_obj_get_parent(slider);
+    while (lv_obj_get_parent(root) && !lv_obj_is_scrollable(root)) root = lv_obj_get_parent(root);
     if (lv_obj_get_scroll_bottom(root) > 30) {
         const int start_scroll = lv_obj_get_scroll_y(root);
         const int before_swipe = read_value();
