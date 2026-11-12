@@ -4,13 +4,13 @@
 # (firmware update over cable, ARCHITECTURE.md §7.7). Reflashing an app slot
 # never touches NVS or the microSD (where user data lives).
 #
-# TWO APP SLOTS, 7 MiB EACH. An update is written into the inactive slot and
+# TWO APP SLOTS, 7.5 MiB EACH. An update is written into the inactive slot and
 # selected on the next boot using `otadata`. Both slots must remain the same
 # size or an update could fit in one but not the other.
 #
-# The largest image (the AIR's) is a little over 6 MiB, so each slot has 7 MiB.
+# Each slot has 7.5 MiB to leave room for the AIR's larger application image.
 #
-# `storage` is at 0xE30000 (0x1D0000 bytes, 1.8 MB). It holds what must survive
+# `storage` is at 0xF30000 (0xD0000 bytes, 832 KiB). It holds what must survive
 # a missing card -- the Meshtastic configuration, alarms, contacts, calendar --
 # which is tens of kilobytes. Large optional data, such as the vendor tables,
 # goes on the microSD. Flashing a different partition table needs its LittleFS
@@ -33,6 +33,6 @@
 nvs,        data, nvs,      0x9000,    0x20000,
 phy_init,   data, phy,      0x29000,   0x1000,
 otadata,    data, ota,      0x2A000,   0x2000,
-ota_0,      app,  ota_0,    0x30000,   0x700000,
-ota_1,      app,  ota_1,    0x730000,  0x700000,
-storage,    data, littlefs, 0xE30000,  0x1D0000,
+ota_0,      app,  ota_0,    0x30000,   0x780000,
+ota_1,      app,  ota_1,    0x7B0000,  0x780000,
+storage,    data, littlefs, 0xF30000,  0xD0000,

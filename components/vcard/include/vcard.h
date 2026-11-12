@@ -70,7 +70,7 @@ typedef struct {
 /* Parse every card in `text`. Returns how many were filled in, up to `max`.
  *
  * `photos`, when given, counts the cards that carried a PHOTO — they are always
- * discarded (200 contacts of photos would want 40 MB against a 5.8 MB
+ * discarded (200 contacts of photos would want 40 MB against an 832 KiB
  * partition) and the import summary says how many, so it is not a silent loss.
  */
 int vcard_parse(const char *text, size_t len, vcard_t *out, int max, int *photos);

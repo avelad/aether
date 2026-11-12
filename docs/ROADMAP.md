@@ -50,11 +50,11 @@ simulator run, is never recorded as hardware verification.
 
 ## Targets
 
-| Target | Build | Hardware | Image (app slot 7 MiB) | Notes |
+| Target | Build | Hardware | Image (app slot 7.5 MiB) | Notes |
 |---|---|---|---|---|
-| **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.71 MB · 22 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. A second V1 (HI8561 TFT + LR2021) runs Aether, and its LR2021 talks to a stock T-Deck on 868 MHz both ways ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)). The QMI8658 + QMC6309 IMU variant is unchecked |
-| **T-Display-P4 V2** (`t_display_p4_v2`), not yet officially released | ✅ | ⛔ no board | 5.96 MB · 19 % free | P4 v1.0–v1.99 build (includes v1.3; LILYGO OTA range v0.0–v1.99), C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
-| **T-Display-P4 AIR** (`t_display_p4_air`), not yet officially released | ✅ | ⛔ no board | 6.39 MB · 13 % free | P4 v3.1–v3.99 per LILYGO's OTA target, explicitly selected in the build; C5, HI8561 TFT or RM69A10 AMOLED, LR2021, AXP517, ES8390, BHI260AP + QMC6309, onboard NFC and nRF9151. NFC without a keyboard gate; Sub-GHz, Espectro and ADS-B on the LR2021. See Phase 8 |
+| **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 6.13 MiB · 18 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. A second V1 (HI8561 TFT + LR2021) runs Aether, and its LR2021 talks to a stock T-Deck on 868 MHz both ways ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)). The QMI8658 + QMC6309 IMU variant is unchecked |
+| **T-Display-P4 V2** (`t_display_p4_v2`), not yet officially released | ✅ | ⛔ no board | 6.35 MiB · 15 % free | P4 v1.0–v1.99 build (includes v1.3; LILYGO OTA range v0.0–v1.99), C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
+| **T-Display-P4 AIR** (`t_display_p4_air`), not yet officially released | ✅ | ⛔ no board | 6.78 MiB · 10 % free | P4 v3.1–v3.99 per LILYGO's OTA target, explicitly selected in the build; C5, HI8561 TFT or RM69A10 AMOLED, LR2021, AXP517, ES8390, BHI260AP + QMC6309, onboard NFC and nRF9151. NFC without a keyboard gate; Sub-GHz, Espectro and ADS-B on the LR2021. See Phase 8 |
 | **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version in `coproc/firmware/version.txt`, set by release-please ([RELEASES.md](RELEASES.md)); pushed by the P4 at boot when its version differs |
 | **Co-processor ESP32-C5** (`coproc_c5`) | ✅ | ⛔ no board | 1.03 MB · slot 1.875 MB | Same tree, dual-band channel plan |
 
@@ -94,7 +94,7 @@ LILYGO released together for the AIR's LR2021).
 | Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files |
 | Web flasher | ✅ | `npm run flasher`; several devices at once; card update files; verified P4 flash backup; V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
 | Documentation site | ✅ | `npm run docs` locally, `npm run docs:build` for GitHub Pages, with a link check |
-| Partition table | ✅ | Two 7 MiB OTA slots, 128 KB NVS, 1.8 MB LittleFS `storage` (vendor tables on the card). Rollback enabled |
+| Partition table | ✅ | Two 7.5 MiB OTA slots, 128 KB NVS, 832 KiB LittleFS `storage` (vendor tables on the card). Rollback enabled |
 | LILYGO driver | ✅ | Vendored as submodules at `d25dba8`; local patches in `tools/patches/` ([HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-as-vendored)) |
 | Boot time (V1) | ✅ | Driver init 1.43 s, `app_main()` returns at 4.5 s (HARDWARE §0) |
 | Host unit tests | ✅ | 49 suites in `test/host/` (`test/host/run.sh`) |

@@ -39,7 +39,7 @@ void os_store_usage(size_t *total, size_t *used)
      * shrinks the pretend partition so the path can be reached on purpose. */
     if (total) {
         const char *env = getenv("AETHER_SIM_STORE_TOTAL");
-        *total = env ? (size_t)strtoul(env, NULL, 10) : 5U * 1024 * 1024;
+        *total = env ? (size_t)strtoul(env, NULL, 10) : 832U * 1024;
     }
     if (!used) return;
     *used = 0;

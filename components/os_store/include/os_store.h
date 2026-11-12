@@ -1,21 +1,12 @@
 /*
- * os_store — the internal filesystem, at last.
+ * os_store — the internal LittleFS filesystem.
  *
- * `partitions.csv` has carried a 5.81 MB `storage` partition since the start and
- * nothing ever mounted it: Notes and Calendar were deliberately put on the
- * microSD to avoid exactly this work. Alarms cannot be, and that is the whole
- * reason this exists — an alarm that vanishes when you pull the card is not an
- * alarm. It has to survive a missing card, a reboot, and a reflash.
+ * `partitions.csv` reserves 832 KiB for OS state that must survive a missing
+ * microSD, a reboot and an application reflash: alarms, contacts, calendar and
+ * Meshtastic configuration. Large optional data lives on the card.
  *
- * LittleFS, not the SPIFFS the partition line named for two years. SPIFFS
- * corrupts if power is lost mid-write, has no real directories, and mounts more
- * slowly as files accumulate. This is a battery device with no graceful
- * shutdown; a store that cannot survive a power cut is the wrong foundation for
- * something whose entire job is to still be there tomorrow morning.
- *
- * Not a general user filesystem. User data lives on the card, where it can be
- * copied off. This is for OS state that must not depend on removable media —
- * alarms today, the Meshtastic NodeDB the partition analysis wanted, later.
+ * LittleFS provides power-fail-safe writes and real directories. Files are
+ * replaced atomically through a temporary file and rename.
  *
  * Everything here is plain POSIX underneath, so the simulator gets the same API
  * by pointing the same path at a host directory.
@@ -59,11 +50,7 @@ int os_store_read(const char *path, void *out, size_t max);
 size_t os_store_free(void);
 
 /* True when the internal partition is nearly full — under a tenth free.
- *
- * Worth stating plainly, because the number surprises people: 5.8 MB holds
- * tens of thousands of contacts and events, so this is a robustness path and
- * not an everyday one. It exists because a write that fails must not fail
- * silently, which is a different problem from running out of room.
+ * Callers must report failed writes even when record limits have not been hit.
  */
 bool os_store_low(void);
 

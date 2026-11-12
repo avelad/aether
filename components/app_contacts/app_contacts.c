@@ -13,7 +13,7 @@
  * until the summary is accepted, because "I imported the wrong file" has no
  * undo when the result is merged into one file.
  *
- * No photos. 200 contacts of them would want 40 MB against a 5.8 MB partition,
+ * No photos. 200 contacts of them would want 40 MB against an 832 KiB partition,
  * so they are dropped on import and the summary says how many, which makes it a
  * decision rather than a silent loss. Initials on a colour derived from the
  * name stand in, and the same name always gets the same colour.
@@ -789,7 +789,7 @@ static void editor_save_cb(lv_event_t *ev)
     if (s_edit_is_new) {
         if (s_count >= MAX_CONTACTS) {
             /* The cap, and it is the one that actually bites: 512 contacts is
-             * about 180 KB of a 5.8 MB partition, so the list fills long
+             * about 180 KB of an 832 KiB partition, so the list fills long
              * before the flash does. */
             s_cap_hit = true;
             s_imported = -1;

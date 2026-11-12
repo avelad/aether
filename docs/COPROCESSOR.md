@@ -120,7 +120,7 @@ Credentials therefore live in the P4's NVS, unencrypted by decision
 
 ### 4.1 The P4
 
-The P4 has **two 7 MiB OTA slots** and `otadata`, with rollback enabled; a new image is confirmed by `os_update_boot()` once the
+The P4 has **two 7.5 MiB OTA slots** and `otadata`, with rollback enabled; a new image is confirmed by `os_update_boot()` once the
 shell is up. See `partitions.csv` and [UPDATES.md](apps/UPDATES.md).
 
 ### 4.2 The co-processor updates itself
@@ -189,9 +189,9 @@ never drift apart.
 
 ### 6.3 P4 slot size
 
-Two 7 MiB slots, for images of 5.7–6.4 MB with Meshtastic, the Flipper NFC and
+Two 7.5 MiB slots, for the system images with Meshtastic, the Flipper NFC and
 sub-GHz stacks and the radio apps (sizes per target in the ROADMAP). The rest of
-the 16 MB flash is NVS, `otadata` and the 1.8 MB `storage` partition.
+the 16 MB flash is NVS, `otadata` and the 832 KiB `storage` partition.
 
 ### 6.4 Measure sizes in the ELF, not the map
 

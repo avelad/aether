@@ -357,9 +357,11 @@ layout differs.
 
 ### 7.7 Firmware update
 
-- **Partitions** (`partitions.csv`, 16 MB): 128 KB NVS, `otadata`, **two 7 MiB
-  OTA slots**, and a 1.8 MB LittleFS `storage`. Reflashing an app leaves NVS and
-  the microSD untouched; only the factory reset clears settings.
+- **Partitions** (`partitions.csv`, 16 MB): 128 KB NVS, `otadata`, **two 7.5 MiB
+  OTA slots**, and an 832 KiB LittleFS `storage`. Reflashing an app leaves NVS and
+  the microSD untouched; only the factory reset clears settings. Installing a
+  different partition layout requires a cable flash and a backup/restore of
+  LittleFS data.
 - **Over the cable**: `npm run build` and the web flasher
   ([BUILD-AND-FLASH.md](BUILD-AND-FLASH.md)).
 - **From the card**: the Updates app writes the inactive slot with rollback
