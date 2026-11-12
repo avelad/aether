@@ -115,6 +115,17 @@ def fixture_card(card):
         tiles=card/f'maps/osm/14/{x}';tiles.mkdir(parents=True)
         for y in range(8188,8197):
             Image.new('RGB',(256,256),(255,0,255)).save(tiles/f'{y}.png')
+    # Full viewports around (0,0), with independent solid-color expectations.
+    for zoom,color in ((15,(0,255,0)),(16,(0,255,255))):
+        center=1<<(zoom-1)
+        for x in range(center-4,center+5):
+            tiles=card/f'maps/osm/{zoom}/{x}';tiles.mkdir(parents=True)
+            for y in range(center-4,center+5):
+                if zoom==15:
+                    Image.new('RGB',(256,256),color).save(tiles/f'{y}.jpg',quality=100,subsampling=0)
+                else:
+                    (tiles/f'{y}.jpg').write_bytes(b'invalid JPEG')
+                    Image.new('RGB',(256,256),color).save(tiles/f'{y}.png')
 
 for panel in ('tft','amoled'):
     with tempfile.TemporaryDirectory(prefix=f'aether-gallery-{panel}-') as directory:

@@ -467,6 +467,13 @@ so an explicit isolated `AETHER_SIM_SD` and completed-setup NVS are required.
 `--panel amoled` to cover both displays. `--test-remoteid` additionally exercises
 both aircraft return routes from Maps.
 
+`python3 test/host/run_gallery.py --suite images --shots /tmp/aether-maps-shots`
+checks JPEG zoom, invalid-JPEG-to-PNG fallback and rapid viewport changes on both
+panels and orientations, alongside the shared image consumers. Independently
+created solid-color tiles verify the final level; thread-local filesystem
+counters require zero tile-directory lookups on the UI thread during zoom and
+completion. These establish scheduling and image correctness, not device latency.
+
 Lock assertions: `--test-lock` exercises real pointer PIN entry, wrong-PIN
 feedback, optional physical entry, Home/Record interception, live arrival and
 body updates, stable/stale notification identity, shade/banner privacy, three

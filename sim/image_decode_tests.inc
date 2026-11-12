@@ -115,6 +115,7 @@ static int run_image_decode_test(void)
         gallery_pointer_label(LV_SYMBOL_STOP);os_app_home();gallery_wait(100);
 
         svc_tiles_set_enabled(false);app_maps_focus(0,0,NULL);os_app_open("maps");
+        for(int i=0;i<20 && !find_by_text(lv_screen_active(),"z14");i++) click_text(LV_SYMBOL_MINUS);
         lv_obj_t *tile=images_until(LV_COLOR_FORMAT_RGB565,256,4000);
         const lv_image_dsc_t *pixels=tile?lv_image_get_src(tile):NULL;
         gallery_check("Maps asynchronously decodes its known PNG tile",pixels&&pixels->header.w==256&&
@@ -126,6 +127,36 @@ static int run_image_decode_test(void)
             !gallery_find_label(lv_screen_active(),"Loading")&&
             !gallery_find_label(lv_screen_active(),"No tiles on the card"));
         gallery_shot(wide?"maps-png-wide":"maps-png");
+        sim_fs_watch("/sdcard/maps/");
+        gallery_check("zoom accepts a new level while card images load",click_text(LV_SYMBOL_PLUS));
+        gallery_wait(1800);
+        tile=images_find(lv_screen_active(),LV_COLOR_FORMAT_RGB565,256);
+        pixels=tile?lv_image_get_src(tile):NULL;
+        /* JPEG may round a channel by one: green must dominate both others. */
+        uint16_t green=pixels?((const uint16_t *)pixels->data)[0]:0;
+        gallery_check("Maps loads the JPEG viewport on its background worker",pixels&&
+            pixels->header.w==256 && (green&0x07e0)>=0x07c0 && (green&0xf81f)<=0x0801 &&
+            !gallery_find_label(lv_screen_active(),"Loading")&&
+            !gallery_find_label(lv_screen_active(),"No tiles on the card"));
+        gallery_check("zoom and JPEG completions perform no tile lookups on the UI thread",sim_fs_watch_count()==0);
+        sim_fs_watch(NULL);
+        gallery_shot(wide?"maps-jpeg-wide":"maps-jpeg");
+        sim_fs_watch("/sdcard/maps/");
+        click_text(LV_SYMBOL_PLUS);gallery_wait(1800);
+        tile=images_find(lv_screen_active(),LV_COLOR_FORMAT_RGB565,256);
+        pixels=tile?lv_image_get_src(tile):NULL;
+        gallery_check("invalid JPEG falls back to PNG without blocking input",pixels&&
+            ((const uint16_t *)pixels->data)[0]==0x07ff && sim_fs_watch_count()==0);
+        /* Change levels repeatedly before any completion can run. Cancelled
+         * jobs must not replace the final level's cyan viewport with green. */
+        for(int i=0;i<6;i++) {click_text(LV_SYMBOL_MINUS);click_text(LV_SYMBOL_PLUS);}
+        gallery_wait(1800);
+        tile=images_find(lv_screen_active(),LV_COLOR_FORMAT_RGB565,256);
+        pixels=tile?lv_image_get_src(tile):NULL;
+        gallery_check("rapid zoom keeps the final level and its tiles",pixels&&
+            ((const uint16_t *)pixels->data)[0]==0x07ff &&
+            gallery_find_label(lv_screen_active(),"z16") && sim_fs_watch_count()==0);
+        sim_fs_watch(NULL);
         os_app_home();gallery_wait(100);
     }
     for(int i=0;i<8;i++) {

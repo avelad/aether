@@ -59,7 +59,8 @@ void        svc_tiles_set_source(const char *name);
 bool svc_tiles_online(void);
 
 /* Queue a missing tile the map is trying to DRAW RIGHT NOW. Ignored when
- * offline, disabled, already queued, in flight, or already on the card.
+ * offline, disabled, already queued or in flight. The worker skips tiles
+ * already on the card; submitting never scans the tile directories.
  *
  * This goes to the FRONT of the queue, and when the queue is full it evicts
  * from the back. Both are deliberate. Panning queues a screenful per frame, so

@@ -78,9 +78,11 @@ A slippy map from tiles on the microSD, with everything else the device knows
 drawn on top of it.
 
 **What it does**
-- Pans and zooms over `{z}/{x}/{y}` JPEG tiles, decoded on the P4's hardware JPEG
-  decoder into an LRU of decoded tiles. Card PNG tiles use the shared
-  background decoder, with viewport cancellation and batched redraws.
+- Pans and zooms over `{z}/{x}/{y}` JPEG and PNG tiles. Card reads and decoding
+  run on the shared background worker, with the P4's hardware codec for baseline
+  JPEG, viewport cancellation and batched redraws. An LRU keeps decoded tiles
+  and protects the visible ones while neighbouring tiles load. Download requests
+  check the card on their workers, so zoom and pan do not scan tile directories.
 - Downloads missing tiles when there is a network (Wadamesh by default, or a
   custom URL template), serving the tile on screen first and saving it to the
   microSD for offline use. Settings › Maps manages the source and the cache,

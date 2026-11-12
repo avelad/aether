@@ -7,7 +7,7 @@
  * software decoder would not keep up — and kept in an LRU of decoded RGB565
  * buffers, so panning re-blits rather than re-decodes.
  *
- * PNG tiles on the card use the shared image worker and the same RGB565 LRU.
+ * Card JPEG and PNG tiles use the shared image worker and the same RGB565 LRU.
  * Reading and decoding them never runs on the UI task. The downloader retains
  * JPEG as its native P4 hardware-codec format.
  *
@@ -29,7 +29,6 @@
 #include "image_decode.h"
 #include "maptile.h"
 #include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
-#include "esp_heap_caps.h"
 #include "os_air_marker.h"
 #include "os_core.h"
 #include "os_haptic.h"
@@ -94,14 +93,15 @@ typedef struct {
     uint8_t  *pixels;          /* RGB565, TILE_PX square */
     size_t    len;
     uint32_t  used;            /* logical clock for eviction */
-    bool      valid,pending;
-    uint32_t request;
+    bool      valid,pending,png,visible;
+    uint32_t request,epoch;
 } tile_t;
 
 EXT_RAM_BSS_ATTR static tile_t   s_cache[CACHE_MAX];
 static uint32_t s_clock;
 static char     s_source[32] = TILES_DEFAULT_SOURCE;
 static uint32_t s_seen_gen;
+static uint32_t s_miss_epoch = 1;
 
 static tile_t *cache_find(int z, int x, int y)
 {
@@ -116,18 +116,19 @@ static tile_t *cache_find(int z, int x, int y)
 
 static void draw(void);
 static void miss_record(int z,int x,int y);
-static lv_timer_t *s_png_refresh;
+static void tile_submit(tile_t *tile, bool png);
+static lv_timer_t *s_tile_refresh;
 
-static void png_redraw(lv_timer_t *timer)
+static void tile_redraw(lv_timer_t *timer)
 {
-    (void)timer;s_png_refresh=NULL;draw();
+    (void)timer;s_tile_refresh=NULL;draw();
 }
 
 static tile_t *cache_slot(void)
 {
     tile_t *victim=NULL;
     for(int i=0;i<CACHE_MAX;i++) {
-        if(s_cache[i].pending) continue;
+        if(s_cache[i].pending || (s_cache[i].valid && s_cache[i].visible)) continue;
         if(!s_cache[i].valid) return &s_cache[i];
         if(!victim || s_cache[i].used<victim->used) victim=&s_cache[i];
     }
@@ -135,46 +136,49 @@ static tile_t *cache_slot(void)
     return victim;
 }
 
-static void png_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
+static void tile_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
 {
     tile_t *tile=user;
     if(tile->request!=request || !tile->pending) return;
     tile->request=0;tile->pending=false;
     if(!bitmap->pixels || bitmap->width!=TILE_PX || bitmap->height!=TILE_PX) {
-        miss_record(tile->z,tile->x,tile->y);
+        /* Try PNG on the worker as well: even a failed FAT lookup can walk a
+         * large directory. No existence check belongs on the input task. */
+        if(!tile->png) {
+            image_bitmap_free(bitmap);
+            tile_submit(tile,true);
+        } else if(tile->z==0 && tile->x==0 && tile->y==0) {
+            /* One built-in tile remains available without a card/network. */
+            uint32_t w=0,h=0;
+            if(board_jpeg_decode_rgb565(maptile_z0_jpeg,maptile_z0_jpeg_len,
+                                       &tile->pixels,&tile->len,&w,&h) &&
+               w==TILE_PX && h==TILE_PX) {
+                tile->used=++s_clock;tile->valid=true;
+            } else {free(tile->pixels);tile->pixels=NULL;}
+        } else if(tile->epoch==s_miss_epoch) {
+            /* A download can land while this read is in flight. A failure
+             * from an earlier card generation must not hide the new file. */
+            miss_record(tile->z,tile->x,tile->y);
+        }
     } else {
         tile->pixels=bitmap->pixels;tile->len=bitmap->bytes;
         tile->used=++s_clock;tile->valid=true;memset(bitmap,0,sizeof *bitmap);
     }
     /* A batch of ready tiles asks for one redraw, rather than repainting the
      * full map once per callback inside the shared completion timer. */
-    if(!s_png_refresh) {s_png_refresh=lv_timer_create(png_redraw,20,NULL);lv_timer_set_repeat_count(s_png_refresh,1);}
+    if(!s_tile_refresh) {s_tile_refresh=lv_timer_create(tile_redraw,20,NULL);lv_timer_set_repeat_count(s_tile_refresh,1);}
 }
 
-/* --- tiles the card does NOT have ---------------------------------------
+/* --- negative tile cache ---
  *
- * A MISS COSTS MORE THAN A HIT, AND IT WAS PAID ON EVERY FRAME.
- *
- * The LRU above only remembers tiles that loaded. A tile the card does not
- * have was looked for again on every redraw -- two failed fopen()s, .jpg then
- * .png -- and draw() runs on the one-second tick AND on every touch event of a
- * pan. With a screenful of eighteen tiles mostly missing that is some seventy
- * failed opens a second, on the LVGL task, against a FAT filesystem.
- *
- * A failed open is the expensive kind. FatFs walks five directory levels and
- * then, to prove the name is absent, reads the whole directory -- so the more
- * tiles you have at that zoom, the SLOWER the missing one fails. Which is
- * exactly the report: panning is worst where the card has neighbouring tiles
- * but not this one.
- *
- * Direct-mapped and stamped with an epoch, so forgetting the lot is one
- * increment: a collision costs one extra look at the card, and there is
- * nothing here worth a chain. */
+ * A missing FAT entry can require walking the directory. Remember absent or
+ * unusable tiles so redraws do not repeatedly queue the same JPEG/PNG reads.
+ * The table is direct-mapped and epoch-stamped: a download, source change or
+ * card insertion invalidates all misses in one increment. */
 #define MISS_SLOTS 512
 
 typedef struct { int32_t z, x, y; uint32_t epoch; } miss_t;
 EXT_RAM_BSS_ATTR static miss_t   s_miss[MISS_SLOTS];
-static uint32_t s_miss_epoch = 1;
 
 static uint32_t miss_slot(int z, int x, int y)
 {
@@ -200,7 +204,7 @@ static void miss_record(int z, int x, int y)
  * style changed, or a card was put in. Cheaper than reasoning about which. */
 static void miss_forget_all(void) { s_miss_epoch++; }
 
-/* Load and decode one tile, or NULL when the card has no such tile. */
+/* Return a decoded hit, or queue its card read and return NULL while loading. */
 static tile_t *tile_get(int z, int x, int y)
 {
     tile_t *hit = cache_find(z, x, y);
@@ -209,92 +213,28 @@ static tile_t *tile_get(int z, int x, int y)
         if(s_cache[i].pending && s_cache[i].z==z && s_cache[i].x==x && s_cache[i].y==y) return NULL;
     if (miss_known(z, x, y)) return NULL;
 
-    /* JPEG first — it is the format the hardware decoder eats and the only one
-     * the downloader will write. PNG is the fallback for a hand-filled card. */
-    bool is_png = false;
+    tile_t *tile=cache_slot();
+    if(!tile) return NULL;
+    *tile=(tile_t){.z=z,.x=x,.y=y,.epoch=s_miss_epoch};
+    tile_submit(tile,false);
+    return NULL;
+}
+
+static void tile_submit(tile_t *tile, bool png)
+{
     char path[PATHBUF];
-    snprintf(path, sizeof(path), "%s/%s/%d/%d/%d.jpg", MAPS_ROOT, s_source, z, x, y);
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        snprintf(path, sizeof(path), "%s/%s/%d/%d/%d.png", MAPS_ROOT, s_source, z, x, y);
-        f = fopen(path, "rb");
-        is_png = (f != NULL);
-    }
-
-    if (!f) {
-        /* The one tile that ships in the firmware. Without it a device with no
-         * card and no network shows nothing at all; z0 is the only level where
-         * a single tile is the whole planet. A cached copy on the card wins,
-         * since it may come from a different style. */
-        if (z != 0 || x != 0 || y != 0) { miss_record(z, x, y); return NULL; }
-
-        uint8_t *px = NULL;
-        size_t px_len = 0;
-        uint32_t bw = 0, bh = 0;
-        if (!board_jpeg_decode_rgb565(maptile_z0_jpeg, maptile_z0_jpeg_len,
-                                      &px, &px_len, &bw, &bh)) return NULL;
-        if (bw != TILE_PX || bh != TILE_PX) { free(px); return NULL; }
-
-        tile_t *slot = cache_slot();
-        if(!slot) {free(px);return NULL;}
-        slot->z = 0; slot->x = 0; slot->y = 0;
-        slot->pixels = px;
-        slot->len = px_len;
-        slot->used = ++s_clock;
-        slot->valid = true;
-        return slot;
-    }
-
-    if(is_png) {
-        fclose(f);
-        tile_t *tile=cache_slot();
-        if(!tile) return NULL;
-        *tile=(tile_t){.z=z,.x=x,.y=y,.pending=true};
-        image_file_options_t options={.encoded_limit=512*1024,.png_format=IMAGE_DECODE_RGB565,
-            .source_width=TILE_PX,.source_height=TILE_PX,.background_rgb=0};
-        tile->request=image_decode_submit(path,&options,png_ready,tile);
-        if(!tile->request) tile->pending=false;
-        return NULL;
-    }
-
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    /* A FILE THAT IS THERE AND UNUSABLE IS WORSE THAN ONE THAT IS ABSENT, so
-     * these count as misses too. Re-reading and re-decoding a truncated tile on
-     * every frame costs more than the failed opens this exists to stop. */
-    if (len <= 0 || len > 512 * 1024) { fclose(f); miss_record(z, x, y); return NULL; }
-
-    uint8_t *raw = heap_caps_malloc((size_t)len, MALLOC_CAP_SPIRAM);
-    if (!raw) raw = malloc((size_t)len);
-    /* Out of memory is NOT a miss: the tile is on the card and the next frame
-     * may well have room. Recording it would hide a good tile until something
-     * else invalidated the epoch. */
-    if (!raw) { fclose(f); return NULL; }
-    size_t got = fread(raw, 1, (size_t)len, f);
-    fclose(f);
-
-    uint8_t *px = NULL;
-    size_t px_len = 0;
-    uint32_t w = 0, h = 0;
-    bool ok=(got==(size_t)len)&&board_jpeg_decode_rgb565(raw,got,&px,&px_len,&w,&h);
-    free(raw);
-    if (!ok) { miss_record(z, x, y); return NULL; }
-    if (w != TILE_PX || h != TILE_PX) { free(px); miss_record(z, x, y); return NULL; }
-
-    tile_t *slot = cache_slot();
-    if(!slot) {free(px);return NULL;}
-    slot->z = z; slot->x = x; slot->y = y;
-    slot->pixels = px;
-    slot->len = px_len;
-    slot->used = ++s_clock;
-    slot->valid = true;
-    return slot;
+    snprintf(path,sizeof path,"%s/%s/%d/%d/%d.%s",MAPS_ROOT,s_source,
+             tile->z,tile->x,tile->y,png?"png":"jpg");
+    image_file_options_t options={.encoded_limit=512*1024,.png_format=IMAGE_DECODE_RGB565,
+        .source_width=TILE_PX,.source_height=TILE_PX,.background_rgb=0};
+    tile->png=png;
+    tile->request=image_decode_submit(path,&options,tile_ready,tile);
+    tile->pending=tile->request!=0;
 }
 
 static void cache_clear(void)
 {
-    if(s_png_refresh) {lv_timer_delete(s_png_refresh);s_png_refresh=NULL;}
+    if(s_tile_refresh) {lv_timer_delete(s_tile_refresh);s_tile_refresh=NULL;}
     for (int i = 0; i < CACHE_MAX; i++) {
         image_decode_cancel(s_cache[i].request);s_cache[i].request=0;s_cache[i].pending=false;
         free(s_cache[i].pixels);
@@ -506,7 +446,7 @@ static bool zoom_has_tile(const char *root, int z)
 }
 
 /* Is the tile under (s_lat, s_lon) at zoom z on the card? JPEG or a
- * hand-filled PNG, the same two names tile_get() opens. */
+ * hand-filled PNG, the same two names the image worker tries. */
 static bool tile_here_on_card(const char *root, int z)
 {
     const int n = 1 << z;
@@ -1638,11 +1578,14 @@ static void draw(void)
      * gone past -- all of it fetched, ahead of what the map is showing. */
     svc_tiles_retain_view(s_zoom, tx0, ty0, tx1, ty1);
     int world=1<<s_zoom,first=((tx0%world)+world)%world;
-    for(int i=0;i<CACHE_MAX;i++) if(s_cache[i].pending) {
+    /* Protect every resident tile in the view before reserving jobs for its
+     * missing neighbours; traversal order must not evict a visible cache hit. */
+    for(int i=0;i<CACHE_MAX;i++) {
         tile_t *tile=&s_cache[i];
         bool covered=tile->z==s_zoom && tile->y>=ty0 && tile->y<=ty1 &&
             ((tile->x-first+world)%world)<tx1-tx0+1;
-        if(!covered) {image_decode_cancel(tile->request);memset(tile,0,sizeof *tile);}
+        tile->visible=covered;
+        if(tile->pending && !covered) {image_decode_cancel(tile->request);memset(tile,0,sizeof *tile);}
     }
 
     int slot = 0;
@@ -1665,7 +1608,7 @@ static void draw(void)
             tile_t *t = tile_get(s_zoom, tx, ty);
             if (!t) {
                 missing++;
-                svc_tiles_request(s_zoom, tx, ty);   /* no-op when offline */
+                if(miss_known(s_zoom,tx,ty)) svc_tiles_request(s_zoom,tx,ty);
                 continue;
             }
 
@@ -1718,10 +1661,10 @@ static void draw(void)
 
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
-    int png_pending=0;
-    for(int i=0;i<CACHE_MAX;i++) if(s_cache[i].pending) png_pending++;
+    int tile_pending=0;
+    for(int i=0;i<CACHE_MAX;i++) if(s_cache[i].pending) tile_pending++;
     if (missing > 0 && ts.pending > 0) lv_label_set_text_fmt(s_hint, "%s %d", T(M_FETCHING), ts.pending);
-    else if (missing > 0 && png_pending > 0) lv_label_set_text(s_hint, T(M_LOADING));
+    else if (missing > 0 && tile_pending > 0) lv_label_set_text(s_hint, T(M_LOADING));
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
     /* GNSS state belongs to its chip, never a second copy in the tile hint. */
     /* The first-use hint: brief, and only while there is nothing to tap. */

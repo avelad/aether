@@ -175,7 +175,7 @@ parser; built, never run (Phase 8).
 | GNSS service (`svc_gnss`) and parser | ✅ | L76K over the driver; RMC/GGA/GSA/GSV; host-tested. The constellation is a board strap, not a setting |
 | GPS Info app | ✅ | Sky, Signal and Status views |
 | System time from GNSS | ✅ | Alongside SNTP |
-| Offline map | ✅ | `{z}/{x}/{y}` tiles from the card on the hardware JPEG decoder, LRU of decoded tiles, OSM attribution; PNG tiles on the shared background decoder |
+| Offline map | ✅ | `{z}/{x}/{y}` JPEG/PNG tiles read and decoded on the shared background worker (hardware codec for baseline JPEG), visible-tile-protected LRU, viewport cancellation, OSM attribution |
 | Map layers | ✅ | Own position, Meshtastic nodes and waypoints, and one Air traffic layer: Remote ID, ADS-B, ADS-L and FANET aircraft |
 | Pinch to zoom | ✅ | Whole zoom levels; the place under the fingers stays put. V1 HI8561; GT9895/AMOLED unchecked on hardware |
 

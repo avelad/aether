@@ -9,8 +9,18 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+
+static unsigned card_lookups;
+static int counted_stat(const char *path,struct stat *out)
+{
+    card_lookups++;
+    return stat(path,out);
+}
+#define stat(path,out) counted_stat(path,out)
 
 #include "../../components/svc_tiles/svc_tiles.c"
+#undef stat
 
 /* Wipe the service back to empty between cases. */
 static void reset(void)
@@ -31,6 +41,17 @@ static bool is(int i, int z, int x, int y)
 {
     const job_t *j = at(i);
     return j->z == z && j->x == x && j->y == y;
+}
+
+static void test_request_does_not_scan_card(void)
+{
+    reset();card_lookups=0;
+    svc_tiles_request(14,1,2);
+    assert(s_len==1 && card_lookups==0);
+    /* The worker still has the same JPEG/PNG check before a network fetch. */
+    (void)tile_on_card(14,1,2);
+    assert(card_lookups==2);
+    printf("  input-side requests defer card scans to the worker ok\n");
 }
 
 /* --- the visible tile is served first ------------------------------------- */
@@ -264,6 +285,7 @@ int main(void)
     s_work = xSemaphoreCreateCounting(QUEUE_MAX, 0);
 
     printf("svc_tiles queue:\n");
+    test_request_does_not_scan_card();
     test_newest_first();
     test_dedup();
     test_full_evicts_oldest();

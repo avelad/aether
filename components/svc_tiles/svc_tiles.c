@@ -236,7 +236,8 @@ static bool push_front(const job_t *j)
 void svc_tiles_request(int z, int x, int y)
 {
     if (!svc_tiles_online()) return;
-    if (tile_on_card(z, x, y)) return;
+    /* The worker checks the card before fetching. FAT lookups must not block
+     * the UI thread that queues a new zoom or pan viewport. */
 
     bool wake = false;
     lock();

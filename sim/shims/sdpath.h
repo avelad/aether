@@ -33,6 +33,11 @@ int   sim_open(const char *p, int flags, ...);
 int   sim_lstat(const char *p, struct stat *st);
 int   sim_rename_noreplace(const char *a, const char *b);
 
+/* Count path lookups on this calling thread only. Regression tests use this
+ * to ensure input handlers do not perform tile I/O while workers load them. */
+void sim_fs_watch(const char *prefix);
+unsigned sim_fs_watch_count(void);
+
 #ifndef SIM_PATH_IMPL
 /* Function-like on purpose: a bare `#define stat sim_stat` would also rewrite
  * every `struct stat` in every header that follows. */
