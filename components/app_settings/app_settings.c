@@ -46,10 +46,8 @@
 #include "os_ui.h"
 #include "svc_air.h"
 #include "svc_gnss.h"
-#include "svc_vendor.h"
 #include "svc_net.h"
 #include "svc_scan.h"
-#include "vendor_db.h"
 #include "svc_tiles.h"
 
 #include "app_settings_i18n_T.inc"
@@ -1388,12 +1386,6 @@ static void internal_storage(lv_obj_t *root)
     lv_obj_set_style_pad_ver(k, 8, LV_PART_MAIN);
 }
 
-static void storage_vendor_cb(lv_event_t *e)
-{
-    (void)e;
-    const os_view_t view = {.on_create = settings_vendor_detail};
-    os_view_push(&view);
-}
 static void storage_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root, T(T_STORAGE));
@@ -1463,26 +1455,6 @@ static void storage_detail(lv_obj_t *root)
     }
 
     if (!lv_obj_get_child_count(bc)) settings_group_visible(bc, false);
-
-    /* Whether this device can name a vendor at all. The tables are not part of
-     * the firmware, so "no vendor shown" has two causes — unlisted block, or no
-     * table — and only one of them is worth doing something about. */
-    settings_group_head(root, settings_d(D_VENDOR_DB));
-    lv_obj_t *vc = settings_card(root);
-    settings_info_row(vc, settings_d(D_VENDOR_DB),
-                      vendor_db_available() ? settings_d(D_VENDOR_YES)
-                                            : settings_d(D_VENDOR_NO));
-    lv_obj_t *manage = lv_button_create(vc);
-    lv_obj_set_width(manage, LV_PCT(100));
-    lv_obj_t *manage_label = lv_label_create(manage);
-    lv_label_set_text(manage_label, settings_q(Q_MANAGE));
-    lv_obj_add_event_cb(manage, storage_vendor_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *vn = settings_note_create(root);
-    lv_label_set_text(vn, settings_d(D_VDB_NOTE));
-    lv_label_set_long_mode(vn, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(vn, LV_PCT(100));
-    lv_obj_set_style_text_color(vn, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(vn, 10, LV_PART_MAIN);
 
     internal_storage(root);
 }

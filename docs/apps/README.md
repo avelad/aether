@@ -923,9 +923,8 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
   allow notifications when checked. Language requires Apply and restart.
 - About saves the device name explicitly. Maps saves the provider URL and key
   together, validates URL placeholders and shows live download counters. Save
-  failures preserve the live configuration. Storage links directly to the
-  manufacturer database. Database and cache deletion requires a second tap
-  within five seconds; completion feedback expires after three seconds.
+  failures preserve the live configuration. Database and cache deletion requires
+  a second tap within five seconds; completion feedback expires after three seconds.
 - Home offers six named background colours in a three-column grid with
   112 px selection targets. Reset order restores the shipped app order.
   A local success message disappears after three seconds; it neither changes
