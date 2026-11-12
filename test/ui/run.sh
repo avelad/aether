@@ -196,6 +196,21 @@ echo "$rid_log" | grep -E '^  |^remoteid:'
 [ "$rid_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "Traffic GPS:"
+for panel in amoled tft; do
+  TRAFFIC_OUT=$(mktemp -d)
+  mkdir -p "$TRAFFIC_OUT/sdcard" "$TRAFFIC_OUT/store"
+  cp "$ROOT/test/ui/maps-nvs.txt" "$TRAFFIC_OUT/sim_nvs.txt"
+  traffic_log=$(cd "$TRAFFIC_OUT" && AETHER_PANEL="$panel" \
+    AETHER_SIM_SD="$TRAFFIC_OUT/sdcard" AETHER_SIM_STORE="$TRAFFIC_OUT/store" \
+    AETHER_SCAN_FEED=/nonexistent-traffic-test run_sim "$SIM" --test-traffic)
+  traffic_rc=$?
+  echo "$traffic_log" | grep -E '^  |^traffic:'
+  [ "$traffic_rc" -eq 0 ] || fail=$((fail+1))
+  rm -rf "$TRAFFIC_OUT"
+done
+
+echo
 echo "lock and optional keyboard:"
 lock_log=$(cd "$ROOT/sim" && AETHER_SCAN_FEED=/nonexistent-lock-test run_sim "$SIM" --test-lock)
 lock_rc=$?

@@ -111,7 +111,12 @@ PSRAM, allocated on the first choice.
 
 **List** (nearest first), **Radar** (around the GNSS fix) and **Monitor**.
 In landscape, the list and radar sit side by side, with Monitor as the second
-tab. The radar's stepped slider sets a radius from 1 to 400 km, with 50 km
+tab. With GNSS off, the radar offers an activation button. Activating it
+immediately replaces the button with a waiting-for-position message; the radar
+appears once a fix is available. The button follows the GNSS preference when
+it changes outside the app too.
+
+The radar's stepped slider sets a radius from 1 to 400 km, with 50 km
 selected at boot. It affects the radar view only. The radar uses the same
 aircraft silhouettes, colours and direction pointers as Maps. Radar labels
 appear where they fit without covering markers or other labels. The list

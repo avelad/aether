@@ -49,6 +49,7 @@
   "T_STATE_ON": "À l'écoute",
   "T_STATE_PAUSED": "En pause",
   "T_TRAFFIC": "Trafic",
+  "T_WAIT_REF": "GNSS activé. En attente de votre position…",
   "T_WIFI_OFF": "Le Wi-Fi sera déconnecté",
   "T_WITH_POS": "Avec position"
 }

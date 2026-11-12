@@ -49,6 +49,7 @@
   "T_STATE_ON": "Empfang läuft",
   "T_STATE_PAUSED": "Pausiert",
   "T_TRAFFIC": "Verkehr",
+  "T_WAIT_REF": "GNSS ist eingeschaltet. Warte auf deine Position…",
   "T_WIFI_OFF": "Das WLAN wird getrennt",
   "T_WITH_POS": "Mit Position"
 }

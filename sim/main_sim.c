@@ -1328,6 +1328,8 @@ static int run_calculator_test(void)
     return s_story_fail ? 1 : 0;
 }
 
+#include "traffic_tests.inc"
+
 static int run_remoteid_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
@@ -1683,7 +1685,7 @@ int main(int argc, char **argv)
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
     bool calculator_test = false, subghz_test = false, espectro_test = false, infrared_test = false;
-    bool remoteid_test = false, net_test = false;
+    bool remoteid_test = false, traffic_test = false, net_test = false;
     bool lock_test = false;
     bool ring_test = false;
     bool clocks_test = false;
@@ -1740,6 +1742,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-espectro")) espectro_test = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
+        if (!strcmp(argv[i], "--test-traffic")) traffic_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
         if (!strcmp(argv[i], "--test-front-led")) front_led_test = true;
         if (!strcmp(argv[i], "--test-radio-owners")) radio_owner_test = true;
@@ -1876,17 +1879,17 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((infrared_test || subghz_test || maps_test || launcher_test || nfc_test || volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test || nowplaying_seek_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((infrared_test || subghz_test || maps_test || traffic_test || launcher_test || nfc_test || volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test || nowplaying_seek_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
-        fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-nfc/--test-volume/--test-meshtastic/--test-mesh-ui/--test-nowplaying-seek need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
+        fprintf(stderr, "--test-subghz/--test-maps/--test-traffic/--test-launcher/--test-nfc/--test-volume/--test-meshtastic/--test-mesh-ui/--test-nowplaying-seek need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
-    if ((clocks_test || volume_test || nowplaying_seek_test) && (!getenv("AETHER_SIM_STORE") ||
+    if ((clocks_test || volume_test || nowplaying_seek_test || traffic_test) && (!getenv("AETHER_SIM_STORE") ||
                        !strcmp(getenv("AETHER_SIM_STORE"), "store") ||
                        !strcmp(getenv("AETHER_SIM_STORE"), "sim/store"))) {
-        fprintf(stderr, "--test-clocks/--test-volume/--test-nowplaying-seek need an isolated AETHER_SIM_STORE; they replace fixtures and preferences.\n");
+        fprintf(stderr, "--test-clocks/--test-volume/--test-nowplaying-seek/--test-traffic need an isolated AETHER_SIM_STORE; they replace fixtures and preferences.\n");
         return 2;
     }
     if (subghz_test || espectro_test) setenv("AETHER_KEYBOARD","1",1);
@@ -1938,6 +1941,7 @@ int main(int argc, char **argv)
     if (espectro_test) return run_espectro_test();
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();
+    if (traffic_test) return run_traffic_test();
     if (lock_test) return run_lock_test();
     if (front_led_test) return run_front_led_test();
     if (radio_owner_test) return run_radio_owner_test();

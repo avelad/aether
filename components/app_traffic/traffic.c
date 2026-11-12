@@ -106,6 +106,7 @@ static lv_obj_t *s_root, *s_header, *s_body, *s_list, *s_radar_box, *s_radar, *s
 static lv_obj_t *s_inline, *s_note, *s_src, *s_src_label;
 static lv_obj_t *s_tab[3];
 static lv_obj_t *s_range_value, *s_radar_note, *s_empty;
+static lv_obj_t *s_radar_hint, *s_gnss_on;
 static lv_timer_t *s_tick;
 static bool s_wide, s_gnss_held;
 static int s_tab_on = TAB_LIST;
@@ -672,6 +673,7 @@ static void gnss_on_cb(lv_event_t *e)
     /* The person tapped a button that says so: the one place an app may. */
     svc_gnss_set_enabled(true);
     if (!s_gnss_held) { svc_gnss_acquire(); s_gnss_held = true; }
+    refresh();
 }
 
 /* ---------------------------------------------------------------- monitor */
@@ -904,6 +906,9 @@ static void refresh(void)
     if (s_radar_note) {
         lv_obj_set_hidden(s_radar_note, ref);
         lv_obj_set_hidden(s_radar, !ref);
+        const bool enabled = svc_gnss_enabled();
+        lv_obj_set_hidden(s_gnss_on, enabled);
+        set_text(s_radar_hint, T(enabled ? T_WAIT_REF : T_NO_REF));
     }
     if (s_radar) lv_obj_invalidate(s_radar);
     mon_refresh();
@@ -936,19 +941,17 @@ static void build_radar(lv_obj_t *parent)
     lv_obj_set_flex_flow(s_radar_note, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_radar_note, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_radar_note, 24, LV_PART_MAIN);
-    lv_obj_t *nt = text(s_radar_note, &aether_font_26, C_DIM);
+    lv_obj_t *nt = s_radar_hint = text(s_radar_note, &aether_font_26, C_DIM);
     lv_obj_set_width(nt, LV_PCT(90));
     lv_label_set_long_mode(nt, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(nt, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_label_set_text(nt, T(T_NO_REF));
-    if (!svc_gnss_enabled()) {
-        lv_obj_t *b = lv_button_create(s_radar_note);
-        lv_obj_set_size(b, LV_PCT(80), OS_ROW_MIN);
-        lv_obj_add_event_cb(b, gnss_on_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, T(T_GNSS_ON));
-        lv_obj_center(l);
-    }
+    s_gnss_on = lv_button_create(s_radar_note);
+    lv_obj_set_size(s_gnss_on, LV_PCT(80), OS_ROW_MIN);
+    lv_obj_add_event_cb(s_gnss_on, gnss_on_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(s_gnss_on);
+    lv_label_set_text(l, T(T_GNSS_ON));
+    lv_obj_center(l);
 
     lv_obj_t *range = plain(s_radar_box);
     lv_obj_set_size(range, LV_PCT(100), OS_ROW_MIN);
@@ -1086,6 +1089,7 @@ static void face_reset(void)
     s_header = s_body = s_list = s_radar_box = s_radar = s_monitor = NULL;
     s_inline = s_note = s_src = s_src_label = NULL;
     s_range_value = s_radar_note = s_empty = NULL;
+    s_radar_hint = s_gnss_on = NULL;
     s_mon_recent = s_mon_since = NULL;
     s_empty_kind = 0;
 }

@@ -73,6 +73,12 @@ it.
 ./sim/build/aether_sim --smoke
 ```
 
+`--test-traffic` checks the radar's GPS-off, acquiring and fixed states.
+Real label taps in six languages and both orientations verify immediate
+activation-button hiding, external GPS preference changes and rotation.
+`AETHER_TRAFFIC_SHOTS` points to an existing scratch directory for captures;
+use isolated NVS, `AETHER_SIM_SD` and `AETHER_SIM_STORE`, and run on both panels.
+
 `--smoke` also checks shared text input in both orientations: all three
 keyboard preferences with/without the accessory, no unsolicited focus or
 virtual keyboard, lower-field visibility, numeric rebinding, virtual OK,
