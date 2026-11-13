@@ -549,7 +549,14 @@ static int run_maps_test(void)
     for (int l = 0; l < OS_LANG_COUNT; l++) {
         os_app_home(); os_i18n_set_lang((os_lang_t)l);
         app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(80);
-        step("localized waypoint picker is reachable", click_text(AETHER_SYM_PIN)); settle(50);
+        const int hold_x=100, hold_y=lv_display_get_vertical_resolution(NULL)/2;
+        os_ui_sim_touch(hold_x,hold_y,true);
+        const uint32_t hold_t0=lv_tick_get();
+        while(lv_tick_elaps(hold_t0)<600) settle(1);
+        os_ui_sim_touch(hold_x,hold_y,false); settle(50);
+        const char *use[]={"Use location","Usar ubicación","Utiliser la position",
+            "Position verwenden","Usa posizione","Usar localização"};
+        step("localized waypoint picker is reachable by holding the map",maps_test_visible(use[l]));
         audit_obj(lv_screen_active(), "maps-waypoint-picker", langs[l]);
         char picker_shot[48]; snprintf(picker_shot,sizeof picker_shot,"waypoint-picker-%s",langs[l]);
         maps_test_shot(picker_shot);

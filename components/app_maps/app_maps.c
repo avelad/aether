@@ -537,7 +537,7 @@ static lv_timer_t *s_lp_timer;
 static uint32_t   s_focus_node;
 static void (*s_mesh_handler)(uint32_t num);
 static lv_obj_t  *s_hint;
-static lv_obj_t *s_wp_help, *s_add_wp, *s_pick_panel, *s_pick_coords;
+static lv_obj_t *s_wp_help, *s_pick_panel, *s_pick_coords;
 static bool s_help_done, s_help_visible, s_help_busy;
 static uint32_t s_help_elapsed, s_help_tick;
 static struct {
@@ -2971,13 +2971,6 @@ static void pick_action_cb(lv_event_t *event)
     pick_finish((bool)(intptr_t)lv_event_get_user_data(event));
 }
 
-static void add_wp_cb(lv_event_t *event)
-{
-    (void)event;
-    if (s_pick.active || !s_wp_create) return;
-    pick_begin(s_presented.lat, s_presented.lon);
-}
-
 static void build_pick_panel(void)
 {
     s_pick_panel = lv_obj_create(s_stage);
@@ -3178,8 +3171,8 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_attrib, LV_ALIGN_BOTTOM_LEFT,
                      wide ? OS_CORNER_INSET + 6 : 6, -4);
     if (wide) {
-        lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus, s_add_wp};
-        for (int i = 0; i < 5; i++) if (buttons[i])
+        lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus};
+        for (int i = 0; i < 4; i++) if (buttons[i])
             lv_obj_align(buttons[i], LV_ALIGN_TOP_RIGHT, -16-i*MAP_BTN_STEP, 24);
         lv_obj_set_width(s_card, 376);
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_LEFT, 16, -s_card_off);
@@ -3189,7 +3182,6 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_minus, LV_ALIGN_TOP_RIGHT, -16, 24+MAP_BTN_STEP);
         lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -16, -(s_card_off+32));
         lv_obj_align(s_layer_btn, LV_ALIGN_BOTTOM_LEFT, 16, -(s_card_off+32));
-        if (s_add_wp) lv_obj_align(s_add_wp, LV_ALIGN_BOTTOM_MID, 0, -(s_card_off+32));
         lv_obj_set_width(s_card, LV_PCT(94));
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -(s_card_off+OS_ROW_MIN+OS_TOUCH_GAP+32));
         lv_obj_align(s_layers, LV_ALIGN_CENTER, 0, 0);
@@ -3200,15 +3192,14 @@ static void map_layout(lv_event_t *e)
     lv_obj_set_scrollable(s_card, true);
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
     if (s_hint) {
-        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-5*MAP_BTN_STEP-64 : lv_obj_get_width(s_stage)-128);
+        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-4*MAP_BTN_STEP-64 : lv_obj_get_width(s_stage)-128);
         lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 16, 24);
     }
     if (s_wp_help) lv_obj_set_width(s_wp_help, wide ?
-        LV_MIN(480, lv_obj_get_width(s_stage)-5*MAP_BTN_STEP-64) : lv_obj_get_width(s_stage)-128);
+        LV_MIN(480, lv_obj_get_width(s_stage)-4*MAP_BTN_STEP-64) : lv_obj_get_width(s_stage)-128);
     if (!s_pick_panel) return;
     lv_obj_set_hidden(s_layer_btn, s_pick.active);
     lv_obj_set_hidden(s_locate, s_pick.active);
-    if (s_add_wp) lv_obj_set_hidden(s_add_wp, s_pick.active || !s_wp_create);
     if (s_pick.active) {
         const int32_t width = lv_obj_get_width(s_stage);
         const int32_t height = lv_obj_get_height(s_stage);
@@ -3419,9 +3410,6 @@ static void on_create(lv_obj_t *root)
     s_minus = round_btn(s_stage, LV_SYMBOL_MINUS, zoom_cb, (void *)(intptr_t)-1);
     s_locate = round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
     s_layer_btn = round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
-    s_add_wp = round_btn(s_stage, AETHER_SYM_PIN, add_wp_cb, NULL);
-    lv_obj_set_style_text_font(lv_obj_get_child(s_add_wp, 0), &aether_icons_28, 0);
-    lv_obj_set_style_text_color(s_add_wp, lv_color_hex(0xbf8aff), 0);
     build_layers_sheet();
 
     /* Download and tile availability messages have their own warning plate. */
@@ -3522,7 +3510,7 @@ static void on_destroy(void)
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_scale_widget = s_air = s_attrib = NULL;
     s_mesh = s_wp = s_layers = NULL;
-    s_wp_help = s_add_wp = s_pick_panel = s_pick_coords = NULL;
+    s_wp_help = s_pick_panel = s_pick_coords = NULL;
     s_pick.active = false; s_pick.done = NULL;
     s_help_visible = false;
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;

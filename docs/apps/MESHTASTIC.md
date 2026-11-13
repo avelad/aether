@@ -1067,8 +1067,7 @@ node in beacon mode.
     the selected one; a third subject on the one map card (`s_focus_wp`,
     exclusive with node and aircraft); a **long press** on empty map (own
     500 ms timer, ring from 150 ms, ignored after a drag or on anything
-    tappable) opens a location picker. The map's pin button opens the same
-    picker at the visible centre, including beside existing markers. A fixed,
+    tappable) opens a location picker. A fixed,
     open-centred crosshair marks the chosen location while the map pans and
     zooms beneath it. Coordinates describe the displayed map frame; zoom buttons
     and rotation preserve the chosen point. **Use location** opens the editor;
