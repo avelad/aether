@@ -312,8 +312,10 @@ static void *worker(void *unused)
         const uint64_t start = micros();
         if (dst) {
             en.dirty = false;
+            /* A screen the tiles cover needs no backdrop: that fill is
+             * 1.2 MB of PSRAM traffic a frame. */
             atomic_store(&s_stage, STAGE_FILL);
-            fill(&en, dst, w, h, &frame);
+            if (!scene.opaque) fill(&en, dst, w, h, &frame);
             atomic_store(&s_tiles, scene.count);
             atomic_store(&s_stage, STAGE_TILES);
             for (unsigned i = 0; i < scene.count; i++) {

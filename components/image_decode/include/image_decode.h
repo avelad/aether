@@ -17,6 +17,9 @@ typedef struct {
     size_t bytes;
     uint32_t width,height,stride;
     image_decode_format_t format;
+    /* Set on a failed image_decode_file() with alternate_suffixes when the
+     * path's directory does not exist either: nothing else in it does. */
+    bool directory_absent;
 } image_bitmap_t;
 
 /* Decode on a background worker, after LVGL initialization. No object or cache

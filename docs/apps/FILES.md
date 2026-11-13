@@ -38,7 +38,7 @@ no audio player of its own.
 ## File operations and ownership
 
 A priority-2 worker on core 1 owns listing, stat, text reads and mutations.
-Complete results cross a mutex into a 40 ms LVGL timer. Separate generations
+Complete results cross a mutex into a 10 ms LVGL timer. Separate generations
 invalidate superseded requests and all results on close. Text results also
 require the current preview path; workers never manipulate widgets. All cold tables, history, snapshots and pixels use
 PSRAM. The file clipboard is separate from `os_clipboard`, which holds text.

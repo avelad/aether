@@ -59,6 +59,13 @@ static struct { bool valid; int z, x2, y2; } s_view;
  * would be four times the request rate the constant promises. */
 static int64_t           s_next_ms;
 
+/* Decoded downloads waiting for the map (svc_tiles.h), oldest at s_ready_head. */
+#define READY_MAX 8
+typedef struct { tiles_key_t key; uint8_t *pixels; size_t bytes; } ready_t;
+static ready_t           s_ready[READY_MAX];
+static int               s_ready_head, s_ready_len;
+static volatile bool     s_handoff;
+
 /* The landed-tile log: a ring indexed by a running count (svc_tiles.h). */
 #define LANDED_MAX 32
 static tiles_key_t       s_landed[LANDED_MAX];
@@ -456,6 +463,68 @@ static void client_drop(int w)
     esp_http_client_close(s_client[w]);
 }
 
+/* Decode a saved tile for the map, if it wants them. Not under the lock:
+ * the decoder has its own. */
+static void hand_over(const job_t *j, const uint8_t *jpeg, size_t len)
+{
+    if (!s_handoff) return;
+    uint8_t *px = NULL;
+    size_t bytes = 0;
+    uint32_t pw = 0, ph = 0;
+    if (!board_jpeg_decode_rgb565(jpeg, len, &px, &bytes, &pw, &ph)) return;
+    if (pw != 256 || ph != 256) { free(px); return; }
+    uint8_t *dropped = NULL;
+    lock();
+    if (!s_handoff) {
+        dropped = px;
+    } else {
+        if (s_ready_len == READY_MAX) {
+            dropped = s_ready[s_ready_head].pixels;
+            s_ready_head = (s_ready_head + 1) % READY_MAX;
+            s_ready_len--;
+        }
+        s_ready[(s_ready_head + s_ready_len) % READY_MAX] =
+            (ready_t){{j->z, j->x, j->y}, px, bytes};
+        s_ready_len++;
+    }
+    unlock();
+    free(dropped);
+}
+
+void svc_tiles_set_handoff(bool on)
+{
+    lock();
+    s_handoff = on;
+    ready_t drop[READY_MAX];
+    int n = 0;
+    if (!on) {
+        while (s_ready_len > 0) {
+            drop[n++] = s_ready[s_ready_head];
+            s_ready_head = (s_ready_head + 1) % READY_MAX;
+            s_ready_len--;
+        }
+    }
+    unlock();
+    for (int i = 0; i < n; i++) free(drop[i].pixels);
+}
+
+bool svc_tiles_take_decoded(tiles_key_t *key, uint8_t **pixels, size_t *bytes)
+{
+    if (!key || !pixels || !bytes) return false;
+    lock();
+    const bool have = s_ready_len > 0;
+    if (have) {
+        const ready_t *r = &s_ready[s_ready_head];
+        *key = r->key;
+        *pixels = r->pixels;
+        *bytes = r->bytes;
+        s_ready_head = (s_ready_head + 1) % READY_MAX;
+        s_ready_len--;
+    }
+    unlock();
+    return have;
+}
+
 static bool fetch(const job_t *j, int w)
 {
     char url[TILES_URL_MAX + TILES_KEY_MAX + 32];
@@ -516,6 +585,7 @@ static bool fetch(const job_t *j, int w)
                 }
                 if (!ok) remove(tmp);
             }
+            if (ok) hand_over(j, s_body[w], total);
         } else if (checked && !is_jpeg) {
             rejected = true;
         }

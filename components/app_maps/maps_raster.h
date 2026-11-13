@@ -31,6 +31,8 @@ typedef struct {
 typedef struct {
     maps_view_t view;
     unsigned count;
+    /* The tiles cover every pixel, so the backdrop fill is skipped. */
+    bool opaque;
     maps_raster_tile_t tiles[MAPS_RASTER_TILES];    /* drawn in order */
 } maps_raster_scene_t;
 

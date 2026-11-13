@@ -57,7 +57,13 @@ A single priority-2 worker on core 1 processes a FIFO of at most 32 outstanding
 requests; the thirty-third is rejected. Static queue state lives in PSRAM.
 There is no allocation of encoded pixels in a queued request. An idle worker
 exits after 200 ms, releasing its 12,288-byte stack; a later submission restarts
-it. The 40 ms LVGL completion timer pauses when there are no requests.
+it. The 10 ms LVGL completion timer pauses when there are no requests.
+
+A request can name alternates, tried in order in the same job: names inside
+the path as a directory, or with `alternate_suffixes` endings appended to the
+path itself (Maps reads `{z}/{x}/{y}` as `.jpg` then `.png`). When every
+suffix fails, one more lookup sets `directory_absent` in the empty result if
+the path's directory does not exist.
 
 Completion runs on that timer, after the worker publishes an owned bitmap.
 The callback may move it and clear the result; otherwise the service frees it.

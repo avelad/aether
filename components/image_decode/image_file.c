@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -173,6 +174,17 @@ bool image_decode_file(const char *path,const image_file_options_t *options,imag
         int size=snprintf(full,sizeof full,options->alternate_suffixes?"%s%s":"%s/%s",path,
                           options->alternate_names[i]);
         if(size>0&&(size_t)size<sizeof full&&decode_file_one(full,options,out)) return true;
+    }
+    /* Every name failed. One more lookup says whether their directory is
+     * there at all, so a caller can skip everything else that would be in it. */
+    if(options->alternate_suffixes) {
+        const char *slash=strrchr(path,'/');
+        char dir[1024];
+        struct stat st;
+        if(slash&&slash>path&&(size_t)(slash-path)<sizeof dir) {
+            memcpy(dir,path,(size_t)(slash-path));dir[slash-path]='\0';
+            out->directory_absent=stat(dir,&st)!=0;
+        }
     }
     return false;
 }

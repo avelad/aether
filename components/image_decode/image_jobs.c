@@ -79,7 +79,10 @@ uint32_t image_decode_submit(const char *path,const image_file_options_t *option
     if(!s_lock) s_lock=xSemaphoreCreateMutex();
     if(!s_wake) s_wake=xSemaphoreCreateBinary();
     if(!s_lock||!s_wake) return 0;
-    if(!s_poll) s_poll=lv_timer_create(poll,40,NULL);
+    /* Completions are handed over within one display frame: a map tile the
+     * card does not have is only downloaded once its failed read comes back.
+     * The timer pauses itself whenever nothing is outstanding. */
+    if(!s_poll) s_poll=lv_timer_create(poll,10,NULL);
     xSemaphoreTake(s_lock,portMAX_DELAY);
     int slot=-1;
     for(int i=0;i<JOBS;i++) if(s_jobs[i].state==EMPTY) {slot=i;break;}

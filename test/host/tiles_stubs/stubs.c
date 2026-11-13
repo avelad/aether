@@ -78,6 +78,9 @@ int64_t esp_timer_get_time(void)
  * queue accepts work. There is no /sdcard on the host, so every tile_on_card()
  * stat misses and nothing is short-circuited as "already have it". */
 bool board_sd_mounted(void) { return true; }
+bool board_jpeg_decode_rgb565(const void *jpeg, size_t len, uint8_t **out, size_t *out_len,
+                              uint32_t *w, uint32_t *h)
+{ (void)jpeg; (void)len; (void)out; (void)out_len; (void)w; (void)h; return false; }
 void svc_net_get(net_status_t *out) { if (out) out->connected = true; }
 void os_storage_ensure(const char *path) { (void)path; }
 

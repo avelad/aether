@@ -88,11 +88,32 @@ static const char *maps_name(void) { return T(M_NAME); }
 /* --- slippy projection (Web Mercator) --- */
 
 static double lon_to_tilex(double lon, int z) { return (lon + 180.0) / 360.0 * (1 << z); }
-static double lat_to_tiley(double lat, int z)
+
+/* THE LATITUDE HALF IS MEMOISED. It is a log, a tan and a cos in double
+ * precision, which the P4 does in software (its FPU is single precision),
+ * and every overlay asks for it again each frame: up to 2,048 mesh nodes,
+ * every aircraft and every point of every track while the map moves. Those
+ * latitudes do not change between frames, so a table keyed by the exact
+ * value returns the very same number for a lookup. Direct-mapped; a
+ * collision only recomputes. Used from the LVGL task alone. */
+#define MERC_SLOTS 4096
+typedef struct { uint64_t key; double y; } merc_t;     /* key: bits + 1, 0 is empty */
+EXT_RAM_BSS_ATTR static merc_t s_merc[MERC_SLOTS];
+
+static double merc_unit_y(double lat)
 {
-    double r = lat * M_PI / 180.0;
-    return (1.0 - log(tan(r) + 1.0 / cos(r)) / M_PI) / 2.0 * (1 << z);
+    uint64_t bits;
+    memcpy(&bits, &lat, sizeof bits);
+    uint64_t h = bits * 0x9E3779B97F4A7C15ull;
+    merc_t *m = &s_merc[h >> 52];
+    if (m->key == bits + 1) return m->y;
+    const double r = lat * M_PI / 180.0;
+    m->y = (1.0 - log(tan(r) + 1.0 / cos(r)) / M_PI) / 2.0;
+    m->key = bits + 1;
+    return m->y;
 }
+
+static double lat_to_tiley(double lat, int z) { return merc_unit_y(lat) * (1 << z); }
 
 /* --- decoded-tile LRU --- */
 
@@ -127,6 +148,7 @@ static tile_t *cache_find(int z, int x, int y)
 
 static void draw(void);
 static void miss_record(int z,int x,int y);
+static void column_record(int z, int x);
 static void tile_submit(tile_t *tile);
 static lv_timer_t *s_tile_refresh;
 
@@ -176,6 +198,7 @@ static void tile_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
             /* A download can land while this read is in flight. A failure
              * from an earlier card generation must not hide the new file. */
             miss_record(tile->z,tile->x,tile->y);
+            if(bitmap->directory_absent) column_record(tile->z,tile->x);
             /* The one card lookup for this tile just failed: download it
              * now, not at the next redraw. Parent tiles are never fetched. */
             if(tile->z==s_zoom) svc_tiles_request(tile->z,tile->x,tile->y);
@@ -192,31 +215,85 @@ static void tile_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
  *
  * A missing FAT entry can require walking the directory. Remember absent or
  * unusable tiles so redraws do not repeatedly queue the same JPEG/PNG reads.
- * The table is direct-mapped and epoch-stamped: a download, source change or
- * card insertion invalidates all misses in one increment. */
-#define MISS_SLOTS 512
+ * Epoch-stamped: a download, source change or card insertion invalidates all
+ * misses in one increment.
+ *
+ * EIGHT-WAY SETS, NOT ONE SLOT PER KEY. Two absent tiles sharing a slot evict
+ * each other on every record, so each redraw read both again from the card,
+ * for as long as the map kept redrawing: a direct-mapped table of 512 with a
+ * linear hash put the four corners of a 4 x 5 view in two such pairs, read
+ * five and six times each while the view downloaded (simulator). 128 sets of
+ * eight never overflow for a 48-tile view and its parents (42,728 views
+ * swept); an overflow would only cost a re-read. */
+#define MISS_SETS 128
+#define MISS_WAYS 8
 
 typedef struct { int32_t z, x, y; uint32_t epoch; } miss_t;
-EXT_RAM_BSS_ATTR static miss_t   s_miss[MISS_SLOTS];
+EXT_RAM_BSS_ATTR static miss_t   s_miss[MISS_SETS][MISS_WAYS];
+static uint8_t s_miss_next[MISS_SETS];                 /* round-robin victim */
 
-static uint32_t miss_slot(int z, int x, int y)
+/* Murmur3's finaliser over the three coordinates in turn: every bit of each
+ * reaches the set index. */
+static uint32_t tile_hash(int z, int x, int y)
 {
-    uint32_t h = (uint32_t)z * 2654435761u ^ (uint32_t)x * 2246822519u
-               ^ (uint32_t)y * 3266489917u;
-    h ^= h >> 15;
-    return h % MISS_SLOTS;
+    uint32_t h = (uint32_t)z;
+    h = h * 0x9E3779B1u + (uint32_t)x;
+    h = h * 0x9E3779B1u + (uint32_t)y;
+    h ^= h >> 16; h *= 0x85EBCA6Bu;
+    h ^= h >> 13; h *= 0xC2B2AE35u;
+    h ^= h >> 16;
+    return h;
 }
 
-static bool miss_known(int z, int x, int y)
+static miss_t *miss_find(int z, int x, int y)
 {
-    const miss_t *m = &s_miss[miss_slot(z, x, y)];
-    return m->epoch == s_miss_epoch && m->z == z && m->x == x && m->y == y;
+    miss_t *set = s_miss[tile_hash(z, x, y) % MISS_SETS];
+    for (int i = 0; i < MISS_WAYS; i++)
+        if (set[i].epoch == s_miss_epoch && set[i].z == z && set[i].x == x && set[i].y == y)
+            return &set[i];
+    return NULL;
 }
+
+static bool miss_known(int z, int x, int y) { return miss_find(z, x, y) != NULL; }
 
 static void miss_record(int z, int x, int y)
 {
-    miss_t *m = &s_miss[miss_slot(z, x, y)];
-    m->z = z; m->x = x; m->y = y; m->epoch = s_miss_epoch;
+    if (miss_find(z, x, y)) return;
+    const uint32_t k = tile_hash(z, x, y) % MISS_SETS;
+    miss_t *set = s_miss[k];
+    int way = -1;
+    for (int i = 0; i < MISS_WAYS && way < 0; i++)
+        if (set[i].epoch != s_miss_epoch) way = i;      /* stale or empty first */
+    if (way < 0) { way = s_miss_next[k]; s_miss_next[k] = (uint8_t)((way + 1) % MISS_WAYS); }
+    set[way] = (miss_t){z, x, y, s_miss_epoch};
+}
+
+/* --- absent tile columns ---
+ *
+ * Ground the card does not cover has no {z}/{x} directory at all. Once one
+ * tile's read says so (image_bitmap_t.directory_absent), every other tile in
+ * that column is absent without touching the card: one lookup per column
+ * instead of a .jpg and a .png per tile, each walking the {z} directory.
+ * Same epoch as the misses, so whatever forgets them all forgets these. A
+ * column evicted by a collision only goes back to per-tile reads, whose
+ * misses are recorded as usual. */
+#define COLUMN_SLOTS 128
+
+typedef struct { int32_t z, x; uint32_t epoch; } column_t;
+EXT_RAM_BSS_ATTR static column_t s_column[COLUMN_SLOTS];
+
+static column_t *column_slot(int z, int x) { return &s_column[tile_hash(z, x, -1) % COLUMN_SLOTS]; }
+
+static bool column_absent(int z, int x)
+{
+    const column_t *c = column_slot(z, x);
+    return c->epoch == s_miss_epoch && c->z == z && c->x == x;
+}
+
+static void column_record(int z, int x)
+{
+    column_t *c = column_slot(z, x);
+    c->z = z; c->x = x; c->epoch = s_miss_epoch;
 }
 
 /* Everything not on the card a moment ago might be now: a download landed, the
@@ -227,8 +304,11 @@ static void miss_forget_all(void) { s_miss_epoch++; }
  * it already in flight from recording a fresh one when it fails. */
 static void miss_forget(int z, int x, int y)
 {
-    miss_t *m = &s_miss[miss_slot(z, x, y)];
-    if (m->z == z && m->x == x && m->y == y) m->epoch = 0;
+    miss_t *m = miss_find(z, x, y);
+    if (m) m->epoch = 0;
+    /* The download made the column's directory. */
+    column_t *c = column_slot(z, x);
+    if (c->z == z && c->x == x) c->epoch = 0;
     for (int i = 0; i < CACHE_MAX; i++)
         if (s_cache[i].pending && s_cache[i].z == z && s_cache[i].x == x && s_cache[i].y == y)
             s_cache[i].epoch = 0;
@@ -242,6 +322,11 @@ static tile_t *tile_get(int z, int x, int y)
     for(int i=0;i<CACHE_MAX;i++)
         if(s_cache[i].pending && s_cache[i].z==z && s_cache[i].x==x && s_cache[i].y==y) return NULL;
     if (miss_known(z, x, y)) return NULL;
+    if (column_absent(z, x)) {
+        miss_record(z, x, y);
+        if (z == s_zoom) svc_tiles_request(z, x, y);
+        return NULL;
+    }
 
     tile_t *tile=cache_slot();
     if(!tile) return NULL;
@@ -266,6 +351,32 @@ static void tile_submit(tile_t *tile)
         .alternate_names=TILE_EXTENSIONS,.alternate_count=2,.alternate_suffixes=true};
     tile->request=image_decode_submit(path,&options,tile_ready,tile);
     tile->pending=tile->request!=0;
+}
+
+/* A tile the downloader decoded as it saved it (svc_tiles_take_decoded):
+ * into the cache without reading it back off the card. A card read of it
+ * still in flight is cancelled and its slot reused. */
+static void tile_adopt(const tiles_key_t *k, uint8_t *pixels, size_t bytes)
+{
+    if (cache_find(k->z, k->x, k->y) || strcmp(s_source, svc_tiles_source()) != 0) {
+        free(pixels);
+        return;
+    }
+    tile_t *tile = NULL;
+    for (int i = 0; i < CACHE_MAX && !tile; i++)
+        if (s_cache[i].pending && s_cache[i].z == k->z && s_cache[i].x == k->x && s_cache[i].y == k->y) {
+            tile = &s_cache[i];
+            image_decode_cancel(tile->request);
+        }
+    if (!tile) tile = cache_slot();
+    if (!tile) { free(pixels); return; }
+    *tile = (tile_t){.z = k->z, .x = k->x, .y = k->y, .epoch = s_miss_epoch};
+    tile->shared = maps_pixels_take(pixels, bytes);
+    tile->pixels = maps_pixels_data(tile->shared);
+    tile->len = bytes;
+    tile->used = ++s_clock;
+    tile->valid = tile->pixels != NULL;
+    tile_refresh_soon();
 }
 
 static void cache_clear(void)
@@ -409,6 +520,8 @@ static int32_t s_drag_px;
 static bool s_pinching,s_pinch_changed,s_pinch_tail;
 static double s_pinch_distance,s_pinch_world,s_pinch_lat,s_pinch_lon;
 static int s_pinch_x,s_pinch_y;
+static int s_pinch_last_x,s_pinch_last_y;   /* the previous frame's midpoint */
+static double s_pinch_last_distance;
 /* A LONG PRESS, ARBITRATED BY US. LVGL's own LV_EVENT_LONG_PRESSED fires at its
  * global 400 ms and does not care that the finger has been dragging the map the
  * whole time; the ring needs the elapsed time anyway, so one timer owns both. */
@@ -1809,13 +1922,15 @@ static void draw(void)
      * reached by a pinch therefore shows the level it came from, scaled, until
      * the sharper tiles land -- never an empty square. Drawn first, so the
      * children cover it as they arrive. */
+    bool parents_dropped = false;
     if (raster && s_zoom > 0) {
         const int n = 1 << (s_zoom - 1);
         for (int y = ty0 < 0 ? 0 : ty0 / 2; y <= ty1 / 2 && y < n; y++)
             for (int x = (int)floor(tx0 / 2.0); x <= (int)floor(tx1 / 2.0); x++) {
                 const int wrapped = ((x % n) + n) % n;
                 tile_t *p = cache_find(s_zoom - 1, wrapped, y);
-                if (!p || scene.count >= MAPS_RASTER_TILES) continue;
+                if (!p) continue;
+                if (scene.count >= MAPS_RASTER_TILES) { parents_dropped = true; continue; }
                 bool covered = true;
                 for (int dy = 0; dy < 2 && covered; dy++)
                     for (int dx = 0; dx < 2 && covered; dx++)
@@ -1828,6 +1943,10 @@ static void draw(void)
     }
     typedef struct { int x,y; double distance; } load_t;
     load_t load[POOL_MAX];
+    /* Every grid cell is drawn, by its tile or by its parent underneath: the
+     * compositor can skip the backdrop. */
+    bool opaque = true;
+    int outside = 0;
     int loads=0;
     int slot = 0;
     int missing = 0;
@@ -1835,7 +1954,7 @@ static void draw(void)
         for (int tx_i = tx0; tx_i <= tx1 && slot < POOL_MAX; tx_i++) {
             int tx = tx_i;
             int n = 1 << s_zoom;
-            if (ty < 0 || ty >= n) continue;
+            if (ty < 0 || ty >= n) { opaque = false; outside++; continue; }
             tx = ((tx % n) + n) % n;                 /* wrap around the globe */
 
             /* Where this tile's top-left lands on screen. Position uses the
@@ -1853,6 +1972,7 @@ static void draw(void)
             if (!t) {
                 lv_obj_set_hidden(img,true);
                 missing++;
+                if (s_zoom == 0 || !cache_find(s_zoom - 1, tx / 2, ty / 2)) opaque = false;
                 double dx=tx_i+0.5-cx,dy=ty+0.5-cy;
                 load[loads].x=tx;load[loads].y=ty;load[loads++].distance=dx*dx+dy*dy;
                 continue;
@@ -1863,6 +1983,7 @@ static void draw(void)
             if (raster) {
                 if (scene.count < MAPS_RASTER_TILES)
                     scene.tiles[scene.count++] = (maps_raster_tile_t){t->shared, px, py, px_per_tile};
+                else opaque = false;
                 continue;
             }
             lv_image_dsc_t *dsc=&s_dsc[t-s_cache];
@@ -1916,6 +2037,9 @@ static void draw(void)
                 tile_get(s_zoom - 1, ((x % n) + n) % n, y);
     }
     if (raster) {
+        /* Only a grid walked to its end, with no parent left out. */
+        scene.opaque = opaque && !parents_dropped &&
+                       slot == (tx1 - tx0 + 1) * (ty1 - ty0 + 1) - outside;
         if (maps_raster_submit(&scene) && !s_raster_waiting) {
             s_raster_waiting = true;
             s_raster_wait_t0 = lv_tick_get();
@@ -1971,11 +2095,8 @@ static void lp_stop(void)
 
 /* Screen point -> coordinates: the inverse of the projection every layer uses,
  * written from the same helpers so the pin lands where the ring was. */
-static void screen_to_geo(int32_t sx, int32_t sy, double *lat, double *lon)
+static void view_to_geo(const maps_view_t *view, int32_t sx, int32_t sy, double *lat, double *lon)
 {
-    /* The camera of the picture on screen, which a background frame can
-     * leave a step behind the one being composed. */
-    const maps_view_t *view = &s_presented;
     lv_area_t st;
     lv_obj_get_coords(s_stage, &st);
     const double ppt = view->edge;
@@ -1984,6 +2105,13 @@ static void screen_to_geo(int32_t sx, int32_t sy, double *lat, double *lon)
     const double ty = lat_to_tiley(view->lat, view->zoom) + (sy - st.y1 - lv_area_get_height(&st) / 2.0) / ppt;
     *lon = tx / n * 360.0 - 180.0;
     *lat = atan(sinh(M_PI * (1.0 - 2.0 * ty / n))) * 180.0 / M_PI;
+}
+
+/* The camera of the picture on screen, which a background frame can leave a
+ * step behind the one being composed. */
+static void screen_to_geo(int32_t sx, int32_t sy, double *lat, double *lon)
+{
+    view_to_geo(&s_presented, sx, sy, lat, lon);
 }
 
 /* And the other way: move the camera so (lat, lon) sits under screen point
@@ -2248,6 +2376,16 @@ static void drag_cb(lv_event_t *e)
     lv_indev_get_vect(indev, &v);
     s_drag_px += (v.x < 0 ? -v.x : v.x) + (v.y < 0 ? -v.y : v.y);
     if (v.x == 0 && v.y == 0) return;
+    /* A FINGER DOES NOT TELEPORT. One read to the next, a fling covers tens
+     * of pixels; a third of the screen in one step is the pointer changing
+     * fingers or a contact the controller misreported, and at a low zoom
+     * panning by it throws the map a country away. */
+    const int32_t jump = LV_MIN(lv_obj_get_width(s_stage), lv_obj_get_height(s_stage)) / 3;
+    if (LV_ABS(v.x) > jump || LV_ABS(v.y) > jump) {
+        ESP_LOGW(TAG, "drag step %d,%d px ignored (%d contacts)", (int)v.x, (int)v.y,
+                 os_ui_touch_points(NULL, 0));
+        return;
+    }
 
     /* At zoom 0 the whole planet is on screen, so there is nowhere to pan to
      * and dragging only threw the view off centre. */
@@ -2262,6 +2400,8 @@ static void drag_cb(lv_event_t *e)
     double cy = lat_to_tiley(s_lat, s_zoom) - (double)v.y / ppt;
     double n = M_PI - 2.0 * M_PI * cy / (1 << s_zoom);
     s_lat = 180.0 / M_PI * atan(0.5 * (exp(n) - exp(-n)));
+    if (s_lat > 85.0511) s_lat = 85.0511;       /* Web Mercator's edge */
+    if (s_lat < -85.0511) s_lat = -85.0511;
 
     if (s_lon > 180.0) s_lon -= 360.0;
     if (s_lon < -180.0) s_lon += 360.0;
@@ -2315,6 +2455,13 @@ static void frame_tick(lv_timer_t *timer)
     /* TILES THAT LANDED are no longer absent: forget just their misses, and
      * the next redraw reads only them from the card. Watched every frame, so
      * each tile appears as it arrives. */
+    /* Downloads the service decoded for us go straight into the cache. */
+    {
+        tiles_key_t key;
+        uint8_t *pixels;
+        size_t bytes;
+        while (svc_tiles_take_decoded(&key, &pixels, &bytes)) tile_adopt(&key, pixels, bytes);
+    }
     tiles_key_t landed[8];
     int n_landed;
     while ((n_landed = svc_tiles_landed(&s_landed_cursor, landed, 8)) != 0) {
@@ -2347,6 +2494,9 @@ static void frame_tick(lv_timer_t *timer)
         if (n == 0) s_pinch_tail = false;
         return;
     }
+    /* Any moment with two contacts makes the rest of the gesture a pinch's
+     * tail, whether or not it zooms: the finger left after it is not a pan. */
+    s_pinch_tail = true;
     /* Contacts on sheets or controls belong to those controls. */
     if ((s_layers && !lv_obj_is_hidden(s_layers)) ||
         (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) || s_choice) return;
@@ -2355,7 +2505,28 @@ static void frame_tick(lv_timer_t *timer)
     if (distance < 8) return;
     s_drag_px = 1000;               /* neither a tap nor a long press */
     lp_stop();
-    s_pinch_tail = true;
+    /* A midpoint that leaps between two frames is a contact that changed
+     * fingers, not a hand that moved: start the pinch again from here rather
+     * than carry the map along with the leap. */
+    if (s_pinching) {
+        const int jump = LV_MIN(lv_obj_get_width(s_stage), lv_obj_get_height(s_stage)) / 3;
+        if (abs(mx - s_pinch_last_x) > jump || abs(my - s_pinch_last_y) > jump ||
+            fabs(distance - s_pinch_last_distance) > jump) {
+            ESP_LOGW(TAG, "pinch contacts leapt (%d,%d)->(%d,%d), %.0f->%.0f px; restarting",
+                     s_pinch_last_x, s_pinch_last_y, mx, my, s_pinch_last_distance, distance);
+            /* From the camera being composed, which the presented picture
+             * has not caught up with mid-pinch. */
+            s_pinch_distance = distance;
+            s_pinch_x = mx;
+            s_pinch_y = my;
+            s_pinch_world = ldexp((double)s_edge, s_zoom);
+            const maps_view_t now = {s_lat, s_lon, s_zoom, s_edge, 0, 0};
+            view_to_geo(&now, mx, my, &s_pinch_lat, &s_pinch_lon);
+        }
+    }
+    s_pinch_last_x = mx;
+    s_pinch_last_y = my;
+    s_pinch_last_distance = distance;
     if (!s_pinching) {
         s_pinching = true;
         s_pinch_changed = false;
@@ -2751,6 +2922,7 @@ static void message(lv_obj_t *parent, const char *text)
 static void on_create(lv_obj_t *root)
 {
     svc_gnss_acquire();
+    svc_tiles_set_handoff(true);
     const bool restoring = s_return.restoring;
     if (s_return.restoring) {
         s_lat = s_return.lat; s_lon = s_return.lon; s_zoom = s_return.zoom; s_edge = s_return.edge;
@@ -2999,6 +3171,7 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_ui_set_multitouch(false);
+    svc_tiles_set_handoff(false);
     if (s_frame_timer) { lv_timer_delete(s_frame_timer); s_frame_timer = NULL; }
     /* The worker may still be painting; it drops its frame when it sees the
      * reset, and its buffers go with its task. */

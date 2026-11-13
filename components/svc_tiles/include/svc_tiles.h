@@ -121,6 +121,19 @@ void     svc_tiles_stats(tiles_stats_t *out);
 typedef struct { int z, x, y; } tiles_key_t;
 int svc_tiles_landed(uint32_t *cursor, tiles_key_t *out, int cap);
 
+/* DOWNLOADED TILES, ALREADY DECODED, while a consumer wants them.
+ *
+ * With handoff on, a worker decodes each tile it saves (the hardware JPEG
+ * decoder, 256 x 256 RGB565) and keeps the pixels for the map, which would
+ * otherwise read the file it just wrote back off the card and decode it
+ * again. Up to eight wait; an older one is dropped for a newer (the map then
+ * reads it from the card, as it does for anything not handed over). Turning
+ * handoff off frees what is waiting. take() moves the oldest out, and the
+ * caller owns and frees the pixels (heap_caps/malloc); false when none. A
+ * handed-over tile is still in the landed log. */
+void svc_tiles_set_handoff(bool on);
+bool svc_tiles_take_decoded(tiles_key_t *key, uint8_t **pixels, size_t *bytes);
+
 /* Save the provider form before applying its live configuration. */
 bool svc_tiles_set_provider(const char *url, const char *key);
 

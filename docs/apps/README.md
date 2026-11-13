@@ -85,8 +85,11 @@ drawn on top of it.
   their grid cells while loading; bitmap descriptors belong to cached tiles.
   Card reads start nearest the centre, and each tile is looked up on the card
   once: a read that finds nothing asks for the download at that moment, and
-  the downloader does not look again. Completions, and each downloaded tile
-  as it lands, repaint in 80 ms batches.
+  the downloader does not look again. A `{z}/{x}` directory found absent
+  marks its whole column absent, with no further lookups. While the map is
+  open the downloader decodes each tile it saves and hands the pixels over,
+  so a download is never read back off the card. Completions repaint in
+  80 ms batches.
 - Downloads missing tiles when there is a network (Wadamesh by default, or a
   custom URL template), serving the tile on screen first and saving it to the
   microSD for offline use. Downloads take the visible tile nearest the centre

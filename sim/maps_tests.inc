@@ -342,6 +342,21 @@ static int run_maps_test(void)
         maps_test_pinch_turn(px, py, 120, 60, 30, 0);
         os_ui_sim_touch2(px - 60, py, false, px + 60, py, false); settle(30);
         step("...and back", maps_test_zoom() == 14 && maps_test_marker_at(ox, oy));
+        /* A contact that leaps -- the controller swapping which finger is
+         * which -- restarts the pinch instead of carrying the map away. */
+        os_ui_sim_touch2(px - 60, py, true, px + 60, py, true); settle(12);
+        os_ui_sim_touch2(px - 60, py, true, px + 60, py, true); settle(12);
+        os_ui_sim_touch2(px - 60, py, true, px + 60, py + 400, true); settle(12);
+        os_ui_sim_touch2(px - 60, py, false, px + 60, py + 400, false); settle(30);
+        step("a leaping contact does not pan the pinch",
+             maps_test_zoom() == 14 && maps_test_marker_at(ox, oy));
+        /* And one finger whose reported point leaps does not pan either. */
+        os_ui_sim_touch(px, py, true); settle(12);
+        os_ui_sim_touch(px + 2, py, true); settle(12);
+        os_ui_sim_touch(px + 2, py + 450, true); settle(12);
+        os_ui_sim_touch(px, py + 450, true); settle(12);   /* and the pan goes on */
+        os_ui_sim_touch(px, py + 450, false); settle(30);
+        step("a leaping pointer does not pan", maps_test_marker_at(ox, oy));
         maps_test_pinch(px,py,60,90);
         step("partial pinch keeps an intermediate scale",fabs(app_maps_sim_world()/ldexp(256.0,14)-1.5)<0.001);
         step("partial pinch anchors the image",maps_test_marker_at(px+(ox-px)*3/2,py+(oy-py)*3/2));
