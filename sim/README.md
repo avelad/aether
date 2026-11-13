@@ -476,7 +476,8 @@ PPA scale grid run in `test/host/test_maps_zoom.c`. Known-answer ground resoluti
 latitude correction and the fitted world tile run in `test/host/test_maps_scale.c`.
 Camera state is read through a simulator-only seam rather than a visible zoom label.
 `AETHER_MAPS_HELP_ONLY=1` selects the focused introductory-help checks: touch
-pass-through, eight visible seconds with a covering-sheet pause, persisted
+pass-through, eight visible seconds with a covering-sheet pause, dismissal by
+pan/zoom (including help pending behind missing tiles), persisted
 completion and Back precedence for the location dialog above the picker.
 It **replaces the node file**,
 so an explicit isolated `AETHER_SIM_SD` and completed-setup NVS are required.

@@ -263,6 +263,37 @@ static int run_maps_test(void)
         step("help expires after eight visible seconds",!maps_test_visible(hint));
         os_app_reload(); settle(150);
         step("help remains available until a creation succeeds",maps_test_visible(hint));
+        const int x=lv_display_get_horizontal_resolution(NULL)/2;
+        const int y=lv_display_get_vertical_resolution(NULL)/2;
+        os_ui_sim_touch(x,y,true); settle(10);
+        for(int i=1;i<=6;i++) { os_ui_sim_touch(x+i*8,y,true); settle(5); }
+        os_ui_sim_touch(x+48,y,false); settle(30);
+        step("panning dismisses visible introductory help",!maps_test_visible(hint));
+        app_maps_focus(fix.lat,fix.lon,NULL); settle(150);
+        step("returning to cached tiles does not revive dismissed help",!maps_test_visible(hint));
+        maps_test_shot("waypoint-help-after-pan");
+
+        const bool tiles_enabled=svc_tiles_enabled();
+        svc_tiles_set_enabled(false);
+        app_maps_focus(0,0,NULL); os_app_reload(); settle(150);
+        step("missing map tiles keep introductory help pending",!maps_test_visible(hint));
+        os_ui_sim_touch(x,y,true); settle(10);
+        for(int i=1;i<=6;i++) { os_ui_sim_touch(x+i*8,y,true); settle(5); }
+        os_ui_sim_touch(x+48,y,false); settle(30);
+        app_maps_focus(fix.lat,fix.lon,NULL); settle(150);
+        step("help pending at startup cannot appear after the first pan",!maps_test_visible(hint));
+        svc_tiles_set_enabled(tiles_enabled);
+
+        os_app_reload(); settle(150);
+        step("a new map visit can offer unfinished help",maps_test_visible(hint));
+        click_text(LV_SYMBOL_PLUS); click_text(LV_SYMBOL_MINUS); settle(150);
+        step("zoom controls dismiss introductory help for the visit",!maps_test_visible(hint));
+
+        os_app_reload(); settle(150);
+        maps_test_pinch(x,y,60,90);
+        os_ui_sim_touch2(x-90,y,false,x+90,y,false); settle(30);
+        app_maps_focus(fix.lat,fix.lon,NULL); settle(150);
+        step("pinch navigation dismisses introductory help for the visit",!maps_test_visible(hint));
         app_maps_waypoint_created();
         nvs_handle_t nvs; int32_t done=0;
         bool persisted=nvs_open("maps",NVS_READONLY,&nvs)==ESP_OK;

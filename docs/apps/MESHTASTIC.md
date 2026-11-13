@@ -1083,7 +1083,9 @@ node in beacon mode.
     one, retract it and set another. Maps shows a neutral introductory card
     with a purple pin, **Add waypoint**, and a hold instruction. It passes
     touches through to the map, counts eight seconds of visible time while
-    no tile message or modal covers it, and stops appearing after a successful
+    no tile message or modal covers it. Panning, zooming, locating or entering
+    the picker dismisses it for the current map visit, including help waiting
+    for tiles. It stops appearing after a successful
     waypoint creation; completion is persisted in NVS.
   - **Notifications.** One unseen waypoint posts its own line (`📍 #Channel`,
     body *name · distance · sender*) and opens its detail; two or more become

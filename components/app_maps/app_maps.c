@@ -538,7 +538,7 @@ static uint32_t   s_focus_node;
 static void (*s_mesh_handler)(uint32_t num);
 static lv_obj_t  *s_hint;
 static lv_obj_t *s_wp_help, *s_pick_panel, *s_pick_coords;
-static bool s_help_done, s_help_visible, s_help_busy;
+static bool s_help_done, s_help_visible, s_help_busy, s_help_dismissed;
 static uint32_t s_help_elapsed, s_help_tick;
 static struct {
     bool active;
@@ -555,6 +555,7 @@ static void pick_begin(double lat, double lon);
 static void pick_update(void);
 static void pick_finish(bool accepted);
 static void help_sync(bool tiles_busy);
+static void help_dismiss(void);
 static void map_layout(lv_event_t *e);
 /* The soft-permission pair: a chip that says the receiver is off, and the
  * sheet that offers to switch it on. See os_app_t's `wants_gps`. */
@@ -2226,6 +2227,7 @@ static void pick_begin(double lat, double lon)
     snprintf(s_pick.id, sizeof s_pick.id, "%s", s_focus_id);
     s_pick.active = true;
     s_followed = true;
+    help_dismiss();
     /* The fitted world view has no pan. Enter an adjustable level before
      * moving the pressed coordinate under the crosshair. */
     if (s_zoom == 0) { s_zoom = 1; s_edge = TILE_PX; }
@@ -2513,6 +2515,7 @@ static void drag_cb(lv_event_t *e)
                  os_ui_touch_points(NULL, 0));
         return;
     }
+    if (s_drag_px > 10) help_dismiss();
 
     /* At zoom 0 the whole planet is on screen, so there is nowhere to pan to
      * and dragging only threw the view off centre. */
@@ -2555,6 +2558,7 @@ static void zoom_cb(lv_event_t *e)
     if (s_pick.active && z == 0) z = 1;
     if (z > ZOOM_MAX) z = ZOOM_MAX;
     if (z == s_zoom && s_edge == TILE_PX) return;
+    help_dismiss();
     double lat = 0, lon = 0;
     if (s_pick.active) pick_geo(&lat, &lon);
     s_zoom = z;
@@ -2686,6 +2690,7 @@ static void frame_tick(lv_timer_t *timer)
     if (!s_pinch_changed && fabs(distance - s_pinch_distance) < PINCH_DEAD_PX &&
         abs(mx - s_pinch_x) < PINCH_DEAD_PX && abs(my - s_pinch_y) < PINCH_DEAD_PX) return;
     s_pinch_changed = true;
+    help_dismiss();
 
     const int previous_z = s_zoom, previous_edge = s_edge;
     const double previous_lat = s_lat, previous_lon = s_lon;
@@ -2802,6 +2807,7 @@ static void locate_cb(lv_event_t *e)
         os_haptic_tick();
         return;
     }
+    help_dismiss();
     s_followed = true;
     s_lat = st.lat;
     s_lon = st.lon;
@@ -2914,6 +2920,15 @@ static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, 
     return b;
 }
 
+static void help_dismiss(void)
+{
+    /* Manual navigation ends introductory help for this visit, including
+     * help still waiting for tiles. Tile arrival must not interrupt a pan. */
+    s_help_dismissed = true;
+    s_help_visible = false;
+    if (s_wp_help) lv_obj_set_hidden(s_wp_help, true);
+}
+
 static void help_sync(bool tiles_busy)
 {
     if (!s_wp_help) return;
@@ -2922,7 +2937,7 @@ static void help_sync(bool tiles_busy)
         (s_card && !lv_obj_is_hidden(s_card)) ||
         (s_layers && !lv_obj_is_hidden(s_layers)) ||
         (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim));
-    s_help_visible = s_wp_create && s_show_wp && !s_help_done &&
+    s_help_visible = s_wp_create && s_show_wp && !s_help_done && !s_help_dismissed &&
         s_help_elapsed < 8000 && !tiles_busy && !covered;
     lv_obj_set_hidden(s_wp_help, !s_help_visible);
     const int y = s_gpschip && !lv_obj_is_hidden(s_gpschip)
@@ -3379,6 +3394,7 @@ static void on_create(lv_obj_t *root)
     s_help_elapsed = 0;
     s_help_tick = lv_tick_get();
     s_help_visible = false;
+    s_help_dismissed = false;
     nvs_handle_t nvs;
     if (nvs_open("maps", NVS_READONLY, &nvs) == ESP_OK) {
         int32_t done = 0;
