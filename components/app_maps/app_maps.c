@@ -29,6 +29,9 @@
 #include "image_decode.h"
 #include "maptile.h"
 #include "maps_scale.h"
+#include "maps_raster.h"
+#include "maps_zoom.h"
+#include "esp_log.h"
 #include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
 #include "os_air_marker.h"
 #include "os_core.h"
@@ -50,15 +53,19 @@
 #include "adsb.h"
 #include "svc_tiles.h"
 
+#define TAG         "maps"
 #define MAPS_ROOT   "/sdcard/maps"
 #define TILE_PX     256
 /* Worst case on screen, portrait: the stage is 540 x 1092 (1168 less the 28 px
- * status bar and the 48 px nav bar) and a tile draws at 256 px, so the covering
- * range spans at most 4 columns by 6 rows = 24 tiles. Landscape is wider but
- * much shorter and needs fewer. Both limits sit above that worst case ON
- * PURPOSE: at exactly 24 the pool has no slack, and the pan that crosses a tile
- * boundary would evict a tile that is still on screen. */
-#define CACHE_MAX   32            /* 32 x 128 KB = ~4 MB of decoded tiles */
+ * status bar and the 48 px nav bar). At 1:1 a tile draws at 256 px, so the
+ * covering range spans at most 4 columns by 6 rows = 24 tiles. A continuous
+ * zoom shrinks tiles to 208 px before changing level (maps_zoom.h): 4 x 7 = 28,
+ * still inside the pool. The cache also holds the parents drawn under missing
+ * tiles, at most 3 x 5 = 15, so 28 + 15 = 43 of 48. Landscape is wider but
+ * much shorter and needs fewer. The limits sit above the worst case ON
+ * PURPOSE: with no slack, the pan that crosses a tile boundary would evict a
+ * tile that is still on screen. */
+#define CACHE_MAX   48            /* 48 x 128 KB = 6 MB: a view plus its parents */
 #define POOL_MAX    32            /* live LVGL image objects (no pixels)  */
 /* 0 and 1 are legitimate zooms: z0 is the built-in world tile and z1 is four
  * tiles. They were excluded when z0 was a special case in the renderer; it no
@@ -92,9 +99,10 @@ static double lat_to_tiley(double lat, int z)
 typedef struct {
     int       z, x, y;
     uint8_t  *pixels;          /* RGB565, TILE_PX square */
+    maps_pixels_t *shared;
     size_t    len;
     uint32_t  used;            /* logical clock for eviction */
-    bool      valid,pending,png,visible;
+    bool      valid,pending,visible;
     uint32_t request,epoch;
 } tile_t;
 
@@ -102,7 +110,8 @@ EXT_RAM_BSS_ATTR static tile_t   s_cache[CACHE_MAX];
 EXT_RAM_BSS_ATTR static lv_image_dsc_t s_dsc[CACHE_MAX];
 static uint32_t s_clock;
 static char     s_source[32] = TILES_DEFAULT_SOURCE;
-static uint32_t s_seen_gen;
+static uint32_t s_landed_cursor;                    /* svc_tiles_landed() */
+static int s_zoom;                    /* defined with its initial level below */
 static uint32_t s_miss_epoch = 1;
 
 static tile_t *cache_find(int z, int x, int y)
@@ -118,12 +127,18 @@ static tile_t *cache_find(int z, int x, int y)
 
 static void draw(void);
 static void miss_record(int z,int x,int y);
-static void tile_submit(tile_t *tile, bool png);
+static void tile_submit(tile_t *tile);
 static lv_timer_t *s_tile_refresh;
 
 static void tile_redraw(lv_timer_t *timer)
 {
     (void)timer;s_tile_refresh=NULL;draw();
+}
+/* A batch of ready tiles asks for one redraw, rather than repainting the
+ * full map once per arrival. */
+static void tile_refresh_soon(void)
+{
+    if(!s_tile_refresh) {s_tile_refresh=lv_timer_create(tile_redraw,80,NULL);lv_timer_set_repeat_count(s_tile_refresh,1);}
 }
 
 static tile_t *cache_slot(void)
@@ -135,7 +150,7 @@ static tile_t *cache_slot(void)
         if(!victim || s_cache[i].used<victim->used) victim=&s_cache[i];
     }
     if(victim) {
-        free(victim->pixels);victim->pixels=NULL;victim->valid=false;
+        maps_pixels_unref(victim->shared);victim->shared=NULL;victim->pixels=NULL;victim->valid=false;
         memset(&s_dsc[victim-s_cache],0,sizeof s_dsc[0]);
     }
     return victim;
@@ -147,31 +162,30 @@ static void tile_ready(uint32_t request,image_bitmap_t *bitmap,void *user)
     if(tile->request!=request || !tile->pending) return;
     tile->request=0;tile->pending=false;
     if(!bitmap->pixels || bitmap->width!=TILE_PX || bitmap->height!=TILE_PX) {
-        /* Try PNG on the worker as well: even a failed FAT lookup can walk a
-         * large directory. No existence check belongs on the input task. */
-        if(!tile->png) {
-            image_bitmap_free(bitmap);
-            tile_submit(tile,true);
-        } else if(tile->z==0 && tile->x==0 && tile->y==0) {
+        if(tile->z==0 && tile->x==0 && tile->y==0) {
             /* One built-in tile remains available without a card/network. */
             uint32_t w=0,h=0;
             if(board_jpeg_decode_rgb565(maptile_z0_jpeg,maptile_z0_jpeg_len,
                                        &tile->pixels,&tile->len,&w,&h) &&
                w==TILE_PX && h==TILE_PX) {
-                tile->used=++s_clock;tile->valid=true;
+                tile->shared=maps_pixels_take(tile->pixels,tile->len);
+                tile->pixels=maps_pixels_data(tile->shared);
+                tile->used=++s_clock;tile->valid=tile->pixels!=NULL;
             } else {free(tile->pixels);tile->pixels=NULL;}
         } else if(tile->epoch==s_miss_epoch) {
             /* A download can land while this read is in flight. A failure
              * from an earlier card generation must not hide the new file. */
             miss_record(tile->z,tile->x,tile->y);
+            /* The one card lookup for this tile just failed: download it
+             * now, not at the next redraw. Parent tiles are never fetched. */
+            if(tile->z==s_zoom) svc_tiles_request(tile->z,tile->x,tile->y);
         }
     } else {
-        tile->pixels=bitmap->pixels;tile->len=bitmap->bytes;
-        tile->used=++s_clock;tile->valid=true;memset(bitmap,0,sizeof *bitmap);
+        tile->len=bitmap->bytes;tile->shared=maps_pixels_take(bitmap->pixels,bitmap->bytes);
+        tile->pixels=maps_pixels_data(tile->shared);
+        tile->used=++s_clock;tile->valid=tile->pixels!=NULL;memset(bitmap,0,sizeof *bitmap);
     }
-    /* A batch of ready tiles asks for one redraw, rather than repainting the
-     * full map once per callback inside the shared completion timer. */
-    if(!s_tile_refresh) {s_tile_refresh=lv_timer_create(tile_redraw,80,NULL);lv_timer_set_repeat_count(s_tile_refresh,1);}
+    tile_refresh_soon();
 }
 
 /* --- negative tile cache ---
@@ -209,6 +223,17 @@ static void miss_record(int z, int x, int y)
  * style changed, or a card was put in. Cheaper than reasoning about which. */
 static void miss_forget_all(void) { s_miss_epoch++; }
 
+/* One tile landed on the card: forget only its miss, and keep a card read of
+ * it already in flight from recording a fresh one when it fails. */
+static void miss_forget(int z, int x, int y)
+{
+    miss_t *m = &s_miss[miss_slot(z, x, y)];
+    if (m->z == z && m->x == x && m->y == y) m->epoch = 0;
+    for (int i = 0; i < CACHE_MAX; i++)
+        if (s_cache[i].pending && s_cache[i].z == z && s_cache[i].x == x && s_cache[i].y == y)
+            s_cache[i].epoch = 0;
+}
+
 /* Return a decoded hit, or queue its card read and return NULL while loading. */
 static tile_t *tile_get(int z, int x, int y)
 {
@@ -221,28 +246,35 @@ static tile_t *tile_get(int z, int x, int y)
     tile_t *tile=cache_slot();
     if(!tile) return NULL;
     *tile=(tile_t){.z=z,.x=x,.y=y,.epoch=s_miss_epoch};
-    tile_submit(tile,false);
+    tile_submit(tile);
     return NULL;
 }
 
-static void tile_submit(tile_t *tile, bool png)
+/* ONE CARD JOB PER TILE: the worker tries the JPEG and then the PNG at once.
+ * Even a failed FAT lookup can walk a large directory, so none belongs on the
+ * input task; and a PNG retry submitted from the JPEG's failure would wait
+ * behind every other queued read, holding back the download of a tile the
+ * card does not have. */
+static const char *const TILE_EXTENSIONS[]={".jpg",".png"};
+
+static void tile_submit(tile_t *tile)
 {
     char path[PATHBUF];
-    snprintf(path,sizeof path,"%s/%s/%d/%d/%d.%s",MAPS_ROOT,s_source,
-             tile->z,tile->x,tile->y,png?"png":"jpg");
+    snprintf(path,sizeof path,"%s/%s/%d/%d/%d",MAPS_ROOT,s_source,tile->z,tile->x,tile->y);
     image_file_options_t options={.encoded_limit=512*1024,.png_format=IMAGE_DECODE_RGB565,
-        .source_width=TILE_PX,.source_height=TILE_PX,.background_rgb=0};
-    tile->png=png;
+        .source_width=TILE_PX,.source_height=TILE_PX,.background_rgb=0,
+        .alternate_names=TILE_EXTENSIONS,.alternate_count=2,.alternate_suffixes=true};
     tile->request=image_decode_submit(path,&options,tile_ready,tile);
     tile->pending=tile->request!=0;
 }
 
 static void cache_clear(void)
 {
+    maps_raster_reset();
     if(s_tile_refresh) {lv_timer_delete(s_tile_refresh);s_tile_refresh=NULL;}
     for (int i = 0; i < CACHE_MAX; i++) {
         image_decode_cancel(s_cache[i].request);s_cache[i].request=0;s_cache[i].pending=false;
-        free(s_cache[i].pixels);
+        maps_pixels_unref(s_cache[i].shared);s_cache[i].shared=NULL;
         s_cache[i].pixels = NULL;
         s_cache[i].valid = false;
     }
@@ -253,6 +285,27 @@ static void cache_clear(void)
 
 static double     s_lat = 40.4168, s_lon = -3.7038;   /* until a fix arrives */
 static int        s_zoom = 14;
+static int s_edge=TILE_PX;
+static maps_view_t s_presented;
+static lv_obj_t *s_raster_image;
+static lv_image_dsc_t s_raster_dsc;
+static maps_pixels_t *s_front;
+static lv_timer_t *s_frame_timer;
+static bool s_raster_mode;
+/* A FRAME THAT NEVER COMES MUST NOT FREEZE THE MAP.
+ *
+ * In a scaled view the picture and every marker move only when a composed
+ * frame arrives, so a worker stuck in a PPA job (or out of memory for its
+ * buffer) would leave the whole map still while the shell around it answers.
+ * When a scene has waited over RASTER_STALL_MS, the log says where the worker
+ * is and the map draws with LVGL's own tile widgets, which scale too, until
+ * the worker finishes anything again. */
+#define RASTER_STALL_MS 1000
+static bool s_raster_waiting, s_raster_off;
+static uint32_t s_raster_wait_t0;
+/* The worker's finished-frame count when the wait began: any frame after it,
+ * even one finished while the stall was being reported, ends the fallback. */
+static unsigned s_raster_wait_frames;
 static bool       s_followed;                          /* centred on the fix once */
 
 /* THE SCREEN MUST NOT TIME OUT WHILE THE MAP IS DOING SOMETHING.
@@ -352,10 +405,10 @@ static void (*s_wp_create)(double lat, double lon);
  * dragging, so "was that a tap?" cannot be answered by the press alone. Here,
  * not beside its user, because the long-press ring reads it too. */
 static int32_t s_drag_px;
-/* The pinch in progress: the zoom it began at (-1: none) and the place that
- * stays under the fingers. See pinch_cb(). */
-static int    s_pinch_z0 = -1;
-static double s_pinch_lat, s_pinch_lon;
+/* Raw contacts drive the map before LVGL's gesture recognition threshold. */
+static bool s_pinching,s_pinch_changed,s_pinch_tail;
+static double s_pinch_distance,s_pinch_world,s_pinch_lat,s_pinch_lon;
+static int s_pinch_x,s_pinch_y;
 /* A LONG PRESS, ARBITRATED BY US. LVGL's own LV_EVENT_LONG_PRESSED fires at its
  * global 400 ms and does not care that the finger has been dragging the map the
  * whole time; the ring needs the elapsed time anyway, so one timer owns both. */
@@ -385,7 +438,7 @@ EXT_RAM_BSS_ATTR static struct { uint32_t node; uint32_t wp; char id[ODID_ID_SIZ
 static struct {
     bool valid, restoring;
     double lat, lon;
-    int zoom;
+    int zoom, edge;
     uint32_t node;
     uint32_t wp;
     char id[ODID_ID_SIZE + 1];
@@ -404,20 +457,18 @@ static lv_obj_t      *s_pool[POOL_MAX];
 
 static bool s_have_tiles;
 
-/* Screen pixels one tile occupies. Only zoom 0 differs: there the single tile
- * is the whole planet, and 256 px of it on a 540 px screen is unreadable. Both
- * the drawing and the panning must agree on this -- they did not, which put the
- * position marker in the Indian Ocean and made a drag move twice as far as the
- * finger. */
-static int tile_screen_px(void)
-{
-    if (s_zoom != 0 || !s_stage) return TILE_PX;
-    int vw = lv_obj_get_width(s_stage);
-    int vh = lv_obj_get_height(s_stage);
-    int fit = vw < vh ? vw : vh;
-    return fit > TILE_PX ? fit : TILE_PX;
-}
+/* Screen pixels one tile occupies at the camera being built. Drawing,
+ * panning and the pinch anchor all read it, so they cannot disagree. */
+static int tile_screen_px(void) { return s_edge; }
 
+/* The narrowest the world may get: the stage's short side, on the PPA's
+ * 16 px grid. z0 draws its single tile at this size. */
+static int world_fit(void)
+{
+    int w = lv_obj_get_width(s_stage), h = lv_obj_get_height(s_stage);
+    int fit = w < h ? w : h;
+    return fit > TILE_PX ? ((fit + 8) / 16) * 16 : TILE_PX;
+}
 /* The two local-distance rulers share a right edge, with a one-pixel white
  * halo around dark text/lines. No plate, image buffer or clickable surface. */
 #define SCALE_MAX_PX 120
@@ -475,7 +526,7 @@ static void draw_scale(lv_event_t *event)
 static void scale_update(void)
 {
     if(!s_scale_widget) return;
-    bool valid=maps_scale_compute(s_lat,s_zoom,tile_screen_px(),SCALE_MAX_PX,&s_scale);
+    bool valid=maps_scale_compute(s_presented.lat,s_presented.zoom,s_presented.edge,SCALE_MAX_PX,&s_scale);
     lv_obj_set_hidden(s_scale_widget,!valid);
     if(valid) lv_obj_invalidate(s_scale_widget);
 }
@@ -634,7 +685,7 @@ static void detail_cb(lv_event_t *e)
 {
     (void)e;
     s_return.valid = true;
-    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom;
+    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom; s_return.edge = s_edge;
     s_return.node = s_focus_node;
     s_return.wp = s_focus_wp;
     snprintf(s_return.id, sizeof s_return.id, "%s", s_focus_id);
@@ -1025,6 +1076,9 @@ static void card_update(void)
  * bug that looks like data. mesh_node_t.has_pos is what says which. */
 static void draw_mesh(lv_event_t *ev)
 {
+    /* The camera of the picture on screen, which a background frame can
+     * leave a step behind the one being composed. */
+    const maps_view_t *view = &s_presented;
     if (!s_show_mesh) { s_nhit_n = 0; return; }
 
     lv_obj_t *cv = lv_event_get_target(ev);
@@ -1040,9 +1094,9 @@ static void draw_mesh(lv_event_t *ev)
     const int n = mesh_nodedb_count();
     if (n == 0) return;
 
-    const double ppt = tile_screen_px();
-    const double cx = lon_to_tilex(s_lon, s_zoom);
-    const double cy = lat_to_tiley(s_lat, s_zoom);
+    const double ppt = view->edge;
+    const double cx = lon_to_tilex(view->lon, view->zoom);
+    const double cy = lat_to_tiley(view->lat, view->zoom);
     const int32_t vw = lv_area_get_width(&a), vh = lv_area_get_height(&a);
 
     for (int i = 0; i < n; i++) {
@@ -1050,15 +1104,15 @@ static void draw_mesh(lv_event_t *ev)
         if (nd == NULL || !nd->has_pos) continue;
 
         const double lat = nd->lat / 1e7, lon = nd->lon / 1e7;
-        const double mx = (lon_to_tilex(lon, s_zoom) - cx) * ppt + vw / 2.0;
-        const double my = (lat_to_tiley(lat, s_zoom) - cy) * ppt + vh / 2.0;
+        const double mx = (lon_to_tilex(lon, view->zoom) - cx) * ppt + vw / 2.0;
+        const double my = (lat_to_tiley(lat, view->zoom) - cy) * ppt + vh / 2.0;
         /* Off screen after a pan: skipped, not clamped to the edge, which would
          * claim the node is somewhere it is not. Same rule as the aircraft. */
         if (mx < -40 || my < -40 || mx > vw + 40 || my > vh + 40) continue;
 
         const int32_t px = a.x1 + (int32_t)lround(mx);
         const int32_t py = a.y1 + (int32_t)lround(my);
-        const int32_t r = s_zoom <= 3 ? 3 : s_zoom <= 7 ? 5 : 7;
+        const int32_t r = view->zoom <= 3 ? 3 : view->zoom <= 7 ? 5 : 7;
 
         lv_draw_rect_dsc_t d;
         lv_draw_rect_dsc_init(&d);
@@ -1165,7 +1219,7 @@ static void draw_pin(lv_layer_t *layer, const lv_area_t *a, int32_t vw, int32_t 
 
     /* Names only when there is room for them, or for the chosen one. At the
      * world view sixty-four plates are a wall of text. */
-    if ((selected || s_zoom >= 12) && px > a->x1 && px < a->x2) {
+    if ((selected || s_presented.zoom >= 12) && px > a->x1 && px < a->x2) {
         lv_draw_label_dsc_t label; lv_draw_label_dsc_init(&label);
         label.font = &aether_font_20; label.color = lv_color_white();
         label.text = w->name;
@@ -1184,6 +1238,9 @@ static void draw_pin(lv_layer_t *layer, const lv_area_t *a, int32_t vw, int32_t 
 
 static void draw_wp(lv_event_t *ev)
 {
+    /* The camera of the picture on screen, which a background frame can
+     * leave a step behind the one being composed. */
+    const maps_view_t *view = &s_presented;
     lv_obj_t *cv = lv_event_get_target(ev);
     lv_layer_t *layer = lv_event_get_layer(ev);
     lv_area_t a;
@@ -1193,9 +1250,9 @@ static void draw_wp(lv_event_t *ev)
     const int n = mesh_wps_count();
     if (s_show_wp && n > 0) {
         const uint32_t now = (uint32_t)time(NULL);
-        const double ppt = tile_screen_px();
-        const double cx = lon_to_tilex(s_lon, s_zoom);
-        const double cy = lat_to_tiley(s_lat, s_zoom);
+        const double ppt = view->edge;
+        const double cx = lon_to_tilex(view->lon, view->zoom);
+        const double cy = lat_to_tiley(view->lat, view->zoom);
         const int32_t vw = lv_area_get_width(&a), vh = lv_area_get_height(&a);
         /* The way from us to the chosen pin: a dashed line and how far it is.
          * Only for the selected one -- a web of lines to every pin is noise --
@@ -1207,10 +1264,10 @@ static void draw_wp(lv_event_t *ev)
         gnss_state_t fix;
         svc_gnss_state(&fix);
         if (sel && mesh_wp_active(sel, now) && fix.valid && fix.fix != GNSS_FIX_NONE) {
-            const double ox = (lon_to_tilex(fix.lon, s_zoom) - cx) * ppt + vw / 2.0;
-            const double oy = (lat_to_tiley(fix.lat, s_zoom) - cy) * ppt + vh / 2.0;
-            const double sx = (lon_to_tilex(sel->lon / 1e7, s_zoom) - cx) * ppt + vw / 2.0;
-            const double sy = (lat_to_tiley(sel->lat / 1e7, s_zoom) - cy) * ppt + vh / 2.0;
+            const double ox = (lon_to_tilex(fix.lon, view->zoom) - cx) * ppt + vw / 2.0;
+            const double oy = (lat_to_tiley(fix.lat, view->zoom) - cy) * ppt + vh / 2.0;
+            const double sx = (lon_to_tilex(sel->lon / 1e7, view->zoom) - cx) * ppt + vw / 2.0;
+            const double sy = (lat_to_tiley(sel->lat / 1e7, view->zoom) - cy) * ppt + vh / 2.0;
             lv_draw_line_dsc_t dl;
             lv_draw_line_dsc_init(&dl);
             dl.color = lv_color_hex(0x1f6feb);
@@ -1232,8 +1289,8 @@ static void draw_wp(lv_event_t *ev)
                 const mesh_wp_t *w = mesh_wps_at(i);
                 if (w == NULL || !mesh_wp_active(w, now)) continue;
                 if ((w->id == s_focus_wp) != (pass == 1)) continue;
-                const double mx = (lon_to_tilex(w->lon / 1e7, s_zoom) - cx) * ppt + vw / 2.0;
-                const double my = (lat_to_tiley(w->lat / 1e7, s_zoom) - cy) * ppt + vh / 2.0;
+                const double mx = (lon_to_tilex(w->lon / 1e7, view->zoom) - cx) * ppt + vw / 2.0;
+                const double my = (lat_to_tiley(w->lat / 1e7, view->zoom) - cy) * ppt + vh / 2.0;
                 if (mx < -60 || my < -20 || mx > vw + 60 || my > vh + 90) continue;
                 const int32_t px = a.x1 + (int32_t)lround(mx), py = a.y1 + (int32_t)lround(my);
                 draw_pin(layer, &a, vw, px, py, w, w->id == s_focus_wp);
@@ -1307,10 +1364,13 @@ static void draw_air_label(lv_layer_t *layer, const lv_area_t *a, int32_t px, in
 
 static void draw_adsb(const lv_area_t *a, lv_layer_t *layer)
 {
+    /* The camera of the picture on screen, which a background frame can
+     * leave a step behind the one being composed. */
+    const maps_view_t *view = &s_presented;
     const adsb_table_t *t = svc_adsb_table();
     if (!t || t->n == 0) return;
-    const double ppt = tile_screen_px();
-    const double cx = lon_to_tilex(s_lon, s_zoom), cy = lat_to_tiley(s_lat, s_zoom);
+    const double ppt = view->edge;
+    const double cx = lon_to_tilex(view->lon, view->zoom), cy = lat_to_tiley(view->lat, view->zoom);
     const int32_t vw = lv_area_get_width(a), vh = lv_area_get_height(a);
     for (size_t i = 0; i < t->n; i++) {
         const adsb_aircraft_t *ac = &t->e[i];
@@ -1323,14 +1383,14 @@ static void draw_adsb(const lv_area_t *a, lv_layer_t *layer)
         l.color = lv_color_hex(col); l.width = 3; l.opa = LV_OPA_70;
         l.round_start = l.round_end = 1;
         for (size_t k = 1; k < n; k++) {
-            l.p1.x = (float)(a->x1 + (lon_to_tilex(pts[k-1].lon, s_zoom) - cx) * ppt + vw / 2.0);
-            l.p1.y = (float)(a->y1 + (lat_to_tiley(pts[k-1].lat, s_zoom) - cy) * ppt + vh / 2.0);
-            l.p2.x = (float)(a->x1 + (lon_to_tilex(pts[k].lon, s_zoom) - cx) * ppt + vw / 2.0);
-            l.p2.y = (float)(a->y1 + (lat_to_tiley(pts[k].lat, s_zoom) - cy) * ppt + vh / 2.0);
+            l.p1.x = (float)(a->x1 + (lon_to_tilex(pts[k-1].lon, view->zoom) - cx) * ppt + vw / 2.0);
+            l.p1.y = (float)(a->y1 + (lat_to_tiley(pts[k-1].lat, view->zoom) - cy) * ppt + vh / 2.0);
+            l.p2.x = (float)(a->x1 + (lon_to_tilex(pts[k].lon, view->zoom) - cx) * ppt + vw / 2.0);
+            l.p2.y = (float)(a->y1 + (lat_to_tiley(pts[k].lat, view->zoom) - cy) * ppt + vh / 2.0);
             lv_draw_line(layer, &l);
         }
-        const double mx = (lon_to_tilex(ac->lon, s_zoom) - cx) * ppt + vw / 2.0;
-        const double my = (lat_to_tiley(ac->lat, s_zoom) - cy) * ppt + vh / 2.0;
+        const double mx = (lon_to_tilex(ac->lon, view->zoom) - cx) * ppt + vw / 2.0;
+        const double my = (lat_to_tiley(ac->lat, view->zoom) - cy) * ppt + vh / 2.0;
         if (mx < -40 || my < -40 || mx > vw + 40 || my > vh + 40) continue;
         const int32_t px = a->x1 + (int32_t)lround(mx), py = a->y1 + (int32_t)lround(my);
         char key[16];
@@ -1342,9 +1402,9 @@ static void draw_adsb(const lv_area_t *a, lv_layer_t *layer)
             s_hit_n++;
         }
         const bool selected = s_focus_id[0] && !strcmp(key, s_focus_id);
-        air_mark_draw(layer, px, py, s_zoom <= 5 ? 16 : AIR_MARK_SIZE, air_mark_adsb(ac->category),
+        air_mark_draw(layer, px, py, view->zoom <= 5 ? 16 : AIR_MARK_SIZE, air_mark_adsb(ac->category),
                       ac->has_track ? ac->track_deg : AIR_MARK_NO_TRACK, col, selected);
-        if (selected || s_zoom >= 9) {
+        if (selected || view->zoom >= 9) {
             char name[16];
             adsb_name(ac, name, sizeof name);
             draw_air_label(layer, a, px, py, selected, name);
@@ -1356,17 +1416,20 @@ static void draw_adsb(const lv_area_t *a, lv_layer_t *layer)
  * not decode FLARM positions. The table retains one fix per ADS-L/FANET target. */
 static void draw_air868(const lv_area_t *a, lv_layer_t *layer)
 {
+    /* The camera of the picture on screen, which a background frame can
+     * leave a step behind the one being composed. */
+    const maps_view_t *view = &s_presented;
     svc_air_poll();
     const svc_air_table_t *t = svc_air_table();
     if (!t || t->n == 0) return;
-    const double ppt = tile_screen_px();
-    const double cx = lon_to_tilex(s_lon, s_zoom), cy = lat_to_tiley(s_lat, s_zoom);
+    const double ppt = view->edge;
+    const double cx = lon_to_tilex(view->lon, view->zoom), cy = lat_to_tiley(view->lat, view->zoom);
     const int32_t vw = lv_area_get_width(a), vh = lv_area_get_height(a);
     for (size_t i = 0; i < t->n; i++) {
         const svc_air_aircraft_t *ac = &t->e[i];
         if (!ac->has_pos) continue;
-        const double mx = (lon_to_tilex(ac->lon, s_zoom) - cx) * ppt + vw / 2.0;
-        const double my = (lat_to_tiley(ac->lat, s_zoom) - cy) * ppt + vh / 2.0;
+        const double mx = (lon_to_tilex(ac->lon, view->zoom) - cx) * ppt + vw / 2.0;
+        const double my = (lat_to_tiley(ac->lat, view->zoom) - cy) * ppt + vh / 2.0;
         if (mx < -40 || my < -40 || mx > vw + 40 || my > vh + 40) continue;
         const int32_t px = a->x1 + (int32_t)lround(mx), py = a->y1 + (int32_t)lround(my);
         char key[ODID_ID_SIZE + 1];
@@ -1378,10 +1441,10 @@ static void draw_air868(const lv_area_t *a, lv_layer_t *layer)
             s_hit_n++;
         }
         const bool selected = s_focus_id[0] && !strcmp(key, s_focus_id);
-        air_mark_draw(layer, px, py, s_zoom <= 5 ? 16 : AIR_MARK_SIZE, air_mark_868(ac),
+        air_mark_draw(layer, px, py, view->zoom <= 5 ? 16 : AIR_MARK_SIZE, air_mark_868(ac),
                       ac->has_track ? ac->track_deg : AIR_MARK_NO_TRACK,
                       air_mark_868_colour(ac->proto), selected);
-        if (selected || s_zoom >= 9) {
+        if (selected || view->zoom >= 9) {
             char name[16];
             air_name(ac, name, sizeof name);
             draw_air_label(layer, a, px, py, selected, name);
@@ -1391,6 +1454,9 @@ static void draw_air868(const lv_area_t *a, lv_layer_t *layer)
 
 static void draw_aircraft(lv_event_t *ev)
 {
+    /* The camera of the picture on screen, which a background frame can
+     * leave a step behind the one being composed. */
+    const maps_view_t *view = &s_presented;
     lv_obj_t *cv = lv_event_get_target(ev);
     lv_layer_t *layer = lv_event_get_layer(ev);
     lv_area_t a;
@@ -1403,9 +1469,9 @@ static void draw_aircraft(lv_event_t *ev)
     draw_air868(&a, layer);
     if (t->n == 0) return;
 
-    double ppt = tile_screen_px();
-    double cx = lon_to_tilex(s_lon, s_zoom);
-    double cy = lat_to_tiley(s_lat, s_zoom);
+    double ppt = view->edge;
+    double cx = lon_to_tilex(view->lon, view->zoom);
+    double cy = lat_to_tiley(view->lat, view->zoom);
     int32_t vw = lv_area_get_width(&a), vh = lv_area_get_height(&a);
 
     for (size_t i = 0; i < t->n; i++) {
@@ -1423,18 +1489,18 @@ static void draw_aircraft(lv_event_t *ev)
             l.opa   = LV_OPA_80;
             l.round_start = l.round_end = 1;
             for (size_t k = 1; k < n; k++) {
-                double x0 = (lon_to_tilex(pts[k-1].lon, s_zoom) - cx) * ppt + vw / 2.0;
-                double y0 = (lat_to_tiley(pts[k-1].lat, s_zoom) - cy) * ppt + vh / 2.0;
-                double x1 = (lon_to_tilex(pts[k].lon,   s_zoom) - cx) * ppt + vw / 2.0;
-                double y1 = (lat_to_tiley(pts[k].lat,   s_zoom) - cy) * ppt + vh / 2.0;
+                double x0 = (lon_to_tilex(pts[k-1].lon, view->zoom) - cx) * ppt + vw / 2.0;
+                double y0 = (lat_to_tiley(pts[k-1].lat, view->zoom) - cy) * ppt + vh / 2.0;
+                double x1 = (lon_to_tilex(pts[k].lon,   view->zoom) - cx) * ppt + vw / 2.0;
+                double y1 = (lat_to_tiley(pts[k].lat,   view->zoom) - cy) * ppt + vh / 2.0;
                 l.p1.x = (float)(a.x1 + x0); l.p1.y = (float)(a.y1 + y0);
                 l.p2.x = (float)(a.x1 + x1); l.p2.y = (float)(a.y1 + y1);
                 lv_draw_line(layer, &l);
             }
         }
 
-        double mx = (lon_to_tilex(ac->odid.Location.Longitude, s_zoom) - cx) * ppt + vw / 2.0;
-        double my = (lat_to_tiley(ac->odid.Location.Latitude,  s_zoom) - cy) * ppt + vh / 2.0;
+        double mx = (lon_to_tilex(ac->odid.Location.Longitude, view->zoom) - cx) * ppt + vw / 2.0;
+        double my = (lat_to_tiley(ac->odid.Location.Latitude,  view->zoom) - cy) * ppt + vh / 2.0;
         /* Off screen after a pan: skip rather than draw at the edge, which
          * would claim the aircraft is somewhere it is not. */
         if (mx < -40 || my < -40 || mx > vw + 40 || my > vh + 40) continue;
@@ -1451,14 +1517,14 @@ static void draw_aircraft(lv_event_t *ev)
             s_hit_n++;
         }
         const bool selected = s_focus_id[0] && !strcmp(key, s_focus_id);
-        air_mark_draw(layer, px, py, s_zoom <= 5 ? 16 : AIR_MARK_SIZE, air_mark_rid(ac),
+        air_mark_draw(layer, px, py, view->zoom <= 5 ? 16 : AIR_MARK_SIZE, air_mark_rid(ac),
                       ac->odid.Location.Direction, AIR_MARK_RID_COLOUR, selected);
 
         /* Declared operator position and the first retained track point.
          * The latter is not necessarily a takeoff position. */
-        if (ac->odid.SystemValid && s_zoom >= 6) {
-            double ox = (lon_to_tilex(ac->odid.System.OperatorLongitude, s_zoom) - cx) * ppt + vw / 2.0;
-            double oy = (lat_to_tiley(ac->odid.System.OperatorLatitude,  s_zoom) - cy) * ppt + vh / 2.0;
+        if (ac->odid.SystemValid && view->zoom >= 6) {
+            double ox = (lon_to_tilex(ac->odid.System.OperatorLongitude, view->zoom) - cx) * ppt + vw / 2.0;
+            double oy = (lat_to_tiley(ac->odid.System.OperatorLatitude,  view->zoom) - cy) * ppt + vh / 2.0;
             if (ox > -20 && oy > -20 && ox < vw + 20 && oy < vh + 20) {
                 lv_draw_rect_dsc_t o;
                 lv_draw_rect_dsc_init(&o);
@@ -1479,9 +1545,9 @@ static void draw_aircraft(lv_event_t *ev)
                 lv_draw_label(layer, &ol, &ola);
             }
         }
-        if (n >= 2 && s_zoom >= 6) {
-            double tx = (lon_to_tilex(pts[0].lon, s_zoom) - cx) * ppt + vw / 2.0;
-            double ty = (lat_to_tiley(pts[0].lat, s_zoom) - cy) * ppt + vh / 2.0;
+        if (n >= 2 && view->zoom >= 6) {
+            double tx = (lon_to_tilex(pts[0].lon, view->zoom) - cx) * ppt + vw / 2.0;
+            double ty = (lat_to_tiley(pts[0].lat, view->zoom) - cy) * ppt + vh / 2.0;
             if (tx > -20 && ty > -20 && tx < vw + 20 && ty < vh + 20) {
                 lv_draw_rect_dsc_t o;
                 lv_draw_rect_dsc_init(&o);
@@ -1497,7 +1563,7 @@ static void draw_aircraft(lv_event_t *ev)
         }
 
         /* Only the selected Remote ID target gets a label: UAS IDs are long. */
-        if (ac->uas_id[0] && s_zoom >= 6 && selected)
+        if (ac->uas_id[0] && view->zoom >= 6 && selected)
             draw_air_label(layer, &a, px, py, selected, ac->uas_id);
     }
 }
@@ -1608,6 +1674,73 @@ void app_maps_focus_mesh_node(uint32_t node, double lat, double lon)
     if (s_stage) draw();
 }
 
+/* Everything drawn over the map, placed for the camera of the picture on
+ * screen (s_presented). A composed frame shows the camera of the moment it was
+ * submitted, a frame or two behind the gesture, so markers follow the picture
+ * the user sees rather than the one still being made. */
+static void present_geometry(void)
+{
+    const maps_view_t *view = &s_presented;
+    const double cx = lon_to_tilex(view->lon, view->zoom);
+    const double cy = lat_to_tiley(view->lat, view->zoom);
+
+    /* Own position marker, when the fix is on screen. */
+    gnss_state_t st;
+    svc_gnss_state(&st);
+    if (st.valid) {
+        double mx = lon_to_tilex(st.lon, view->zoom);
+        double my = lat_to_tiley(st.lat, view->zoom);
+        int px = (int)lround((mx - cx) * view->edge) + view->width / 2;
+        int py = (int)lround((my - cy) * view->edge) + view->height / 2;
+        lv_obj_set_pos(s_marker, px - 8, py - 8);
+        lv_obj_set_hidden(s_marker, false);
+    } else {
+        lv_obj_set_hidden(s_marker, true);
+    }
+
+    /* The overlay projects with the same numbers the tiles just used, so it
+     * has to be invalidated by the same function that moved them. */
+    if (s_air) lv_obj_invalidate(s_air);
+    if (s_mesh) lv_obj_invalidate(s_mesh);
+    if (s_wp) lv_obj_invalidate(s_wp);
+    card_update();
+
+    scale_update();
+}
+
+/* Show the newest composed frame, if one has finished. The tile widgets stay
+ * up until it has, so a level change never flashes an empty map. */
+static void raster_poll(void)
+{
+    maps_raster_frame_t frame;
+    if (!maps_raster_poll(&frame)) return;
+    s_raster_waiting = false;
+    if (!s_stage || !s_raster_mode || frame.view.width != lv_obj_get_width(s_stage) ||
+        frame.view.height != lv_obj_get_height(s_stage)) {
+        maps_pixels_unref(frame.pixels);
+        maps_raster_release();
+        return;
+    }
+    maps_pixels_t *previous = s_front;
+    s_front = frame.pixels;
+    s_raster_dsc = (lv_image_dsc_t){
+        .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
+                   .w = frame.view.width, .h = frame.view.height,
+                   .stride = frame.view.width * 2},
+        .data = maps_pixels_data(s_front),
+        .data_size = (uint32_t)frame.view.width * frame.view.height * 2,
+    };
+    lv_image_set_src(s_raster_image, &s_raster_dsc);
+    lv_obj_set_hidden(s_raster_image, false);
+    for (int i = 0; i < POOL_MAX; i++) lv_obj_set_hidden(s_pool[i], true);
+    s_presented = frame.view;
+    present_geometry();
+    /* LVGL has not read the old buffer since set_src invalidated the image:
+     * the next refresh draws only the new one. */
+    maps_pixels_unref(previous);
+    maps_raster_release();
+}
+
 static void draw(void)
 {
     if (!s_stage) return;
@@ -1616,6 +1749,14 @@ static void draw(void)
     int vh = lv_obj_get_height(s_stage);
     if (vw <= 0 || vh <= 0) return;
 
+    /* z0 is the whole planet in one tile: fit it to the screen. */
+    if (s_zoom == 0 && s_edge == TILE_PX) s_edge = world_fit();
+    /* At 1:1 the tiles are LVGL images, drawn where they are. At any other
+     * scale, and throughout a pinch, the background compositor scales them
+     * with the PPA into one full-screen picture (maps_raster.c). */
+    const bool raster = !s_raster_off && (s_edge != TILE_PX || s_pinching);
+    if (raster != s_raster_mode) { maps_raster_reset(); s_raster_mode = raster; }
+    maps_raster_scene_t scene = {.view = {s_lat, s_lon, s_zoom, s_edge, vw, vh}};
     double cx = lon_to_tilex(s_lon, s_zoom);
     double cy = lat_to_tiley(s_lat, s_zoom);
 
@@ -1645,17 +1786,48 @@ static void draw(void)
      * gone past -- all of it fetched, ahead of what the map is showing. */
     svc_tiles_retain_view(s_zoom, tx0, ty0, tx1, ty1);
     int world=1<<s_zoom,first=((tx0%world)+world)%world;
+    /* The parent level's columns, wrapped the same way. */
+    const int parents = s_zoom > 0 ? 1 << (s_zoom - 1) : 1;
+    const int parent_x0 = (int)floor(tx0 / 2.0);
+    const int parent_first = ((parent_x0 % parents) + parents) % parents;
+    const int parent_cols = (int)floor(tx1 / 2.0) - parent_x0 + 1;
     /* Protect every resident tile in the view before reserving jobs for its
      * missing neighbours; traversal order must not evict a visible cache hit. */
     for(int i=0;i<CACHE_MAX;i++) {
         tile_t *tile=&s_cache[i];
         bool covered=tile->z==s_zoom && tile->y>=ty0 && tile->y<=ty1 &&
             ((tile->x-first+world)%world)<tx1-tx0+1;
-        tile->visible=covered;
-        if(tile->pending && !covered) {image_decode_cancel(tile->request);memset(tile,0,sizeof *tile);}
+        /* Retain the immediate parent for zoom-out and coarse coverage. */
+        bool parent=s_zoom>0 && tile->z==s_zoom-1 &&
+            tile->y>=(ty0<0?0:ty0/2) && tile->y<=ty1/2 &&
+            ((tile->x-parent_first+parents)%parents)<parent_cols;
+        tile->visible=covered || parent;
+        if(tile->pending && !tile->visible) {image_decode_cancel(tile->request);memset(tile,0,sizeof *tile);}
     }
 
-    struct { int x,y; double distance; } load[POOL_MAX];
+    /* Under any tile not yet decoded, its parent at twice the size. A level
+     * reached by a pinch therefore shows the level it came from, scaled, until
+     * the sharper tiles land -- never an empty square. Drawn first, so the
+     * children cover it as they arrive. */
+    if (raster && s_zoom > 0) {
+        const int n = 1 << (s_zoom - 1);
+        for (int y = ty0 < 0 ? 0 : ty0 / 2; y <= ty1 / 2 && y < n; y++)
+            for (int x = (int)floor(tx0 / 2.0); x <= (int)floor(tx1 / 2.0); x++) {
+                const int wrapped = ((x % n) + n) % n;
+                tile_t *p = cache_find(s_zoom - 1, wrapped, y);
+                if (!p || scene.count >= MAPS_RASTER_TILES) continue;
+                bool covered = true;
+                for (int dy = 0; dy < 2 && covered; dy++)
+                    for (int dx = 0; dx < 2 && covered; dx++)
+                        covered = cache_find(s_zoom, wrapped * 2 + dx, y * 2 + dy) != NULL;
+                if (covered) continue;
+                scene.tiles[scene.count++] = (maps_raster_tile_t){
+                    p->shared, (int)lround((x * 2 - cx) * px_per_tile) + vw / 2,
+                    (int)lround((y * 2 - cy) * px_per_tile) + vh / 2, px_per_tile * 2};
+            }
+    }
+    typedef struct { int x,y; double distance; } load_t;
+    load_t load[POOL_MAX];
     int loads=0;
     int slot = 0;
     int missing = 0;
@@ -1683,12 +1855,16 @@ static void draw(void)
                 missing++;
                 double dx=tx_i+0.5-cx,dy=ty+0.5-cy;
                 load[loads].x=tx;load[loads].y=ty;load[loads++].distance=dx*dx+dy*dy;
-                if(miss_known(s_zoom,tx,ty)) svc_tiles_request(s_zoom,tx,ty);
                 continue;
             }
 
             /* Descriptor identity follows the cached tile, not the widget.
              * A descriptor's pixel address stays fixed while its tile lives. */
+            if (raster) {
+                if (scene.count < MAPS_RASTER_TILES)
+                    scene.tiles[scene.count++] = (maps_raster_tile_t){t->shared, px, py, px_per_tile};
+                continue;
+            }
             lv_image_dsc_t *dsc=&s_dsc[t-s_cache];
             bool changed=dsc->data!=t->pixels;
             if(changed) {
@@ -1703,52 +1879,66 @@ static void draw(void)
              * position marker used the arithmetic. Pin the pivot to the corner
              * so "position" means the same thing for both. */
             lv_image_set_pivot(img, 0, 0);
-            /* 256 in LVGL's fixed-point scale means 1:1. */
-            lv_image_set_scale(img, (uint32_t)(256 * px_per_tile / TILE_PX));
+            /* 256 in LVGL's fixed-point scale means 1:1. A scaled tile's
+             * outermost pixels are blended against what is under them, so
+             * scaled tiles overlap by one pixel: edge to edge, the seams
+             * showed the backdrop as a dark grid. */
+            const int drawn = px_per_tile == TILE_PX ? TILE_PX : px_per_tile + 2;
+            lv_image_set_scale(img, (uint32_t)(256 * drawn / TILE_PX));
             lv_obj_set_pos(img, px, py);
             lv_obj_set_hidden(img, false);
         }
     }
-    /* FIFO image jobs are submitted from the centre outwards, so the place
-     * being examined appears before the corners. Sorting <=32 cells is cheap. */
+    /* Card reads and downloads both start at the centre, so the place
+     * being examined appears before the corners. Sorting <=32 cells is
+     * cheap. Card reads are FIFO. */
     for(int i=0;i<loads;i++) {
         int nearest=i;
         for(int j=i+1;j<loads;j++) if(load[j].distance<load[nearest].distance) nearest=j;
-        int x=load[nearest].x,y=load[nearest].y;
+        const load_t cell=load[nearest];
         load[nearest]=load[i];
-        tile_get(s_zoom,x,y);
+        load[i]=cell;
+        tile_get(s_zoom,cell.x,cell.y);
     }
+    /* A tile the card has said it lacks is (re)offered to the downloader on
+     * every redraw: the view may have pruned it from the queue. The first
+     * offer goes out from tile_ready() the moment the read fails. */
+    for(int i=0;i<loads;i++)
+        if(miss_known(s_zoom,load[i].x,load[i].y)) svc_tiles_request(s_zoom,load[i].x,load[i].y);
     svc_tiles_request_margin(s_zoom, tx0, ty0, tx1, ty1);
-
-    for (int i = slot; i < POOL_MAX; i++) lv_obj_set_hidden(s_pool[i], true);
-
-    /* Own position marker, when the fix is on screen. */
-    gnss_state_t st;
-    svc_gnss_state(&st);
-    if (st.valid) {
-        double mx = lon_to_tilex(st.lon, s_zoom);
-        double my = lat_to_tiley(st.lat, s_zoom);
-        int px = (int)lround((mx - cx) * px_per_tile) + vw / 2;
-        int py = (int)lround((my - cy) * px_per_tile) + vh / 2;
-        lv_obj_set_pos(s_marker, px - 8, py - 8);
-        lv_obj_set_hidden(s_marker, false);
-    } else {
-        lv_obj_set_hidden(s_marker, true);
+    /* The parent level, read from the card after every visible job and never
+     * downloaded: it is what a pinch out shows at once, and what covers a
+     * scaled view's holes. At 1:1 with holes the card has better work. */
+    if ((raster || !missing) && s_zoom > 0) {
+        const int n = 1 << (s_zoom - 1);
+        for (int y = ty0 < 0 ? 0 : ty0 / 2; y <= ty1 / 2 && y < n; y++)
+            for (int x = (int)floor(tx0 / 2.0); x <= (int)floor(tx1 / 2.0); x++)
+                tile_get(s_zoom - 1, ((x % n) + n) % n, y);
     }
-
-    /* The overlay projects with the same numbers the tiles just used, so it
-     * has to be invalidated by the same function that moved them. */
-    if (s_air) lv_obj_invalidate(s_air);
-    if (s_mesh) lv_obj_invalidate(s_mesh);
-    if (s_wp) lv_obj_invalidate(s_wp);
-    card_update();
+    if (raster) {
+        if (maps_raster_submit(&scene) && !s_raster_waiting) {
+            s_raster_waiting = true;
+            s_raster_wait_t0 = lv_tick_get();
+            s_raster_wait_frames = maps_raster_frames();
+        }
+        raster_poll();
+    } else {
+        s_raster_waiting = false;
+        lv_obj_set_hidden(s_raster_image, true);
+        for (int i = slot; i < POOL_MAX; i++) lv_obj_set_hidden(s_pool[i], true);
+        s_presented = scene.view;
+        present_geometry();
+        maps_pixels_unref(s_front);
+        s_front = NULL;
+    }
 
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
     int tile_pending=0;
     for(int i=0;i<CACHE_MAX;i++) if(s_cache[i].pending) tile_pending++;
     if (missing > 0 && ts.pending > 0) lv_label_set_text_fmt(s_hint, "%s %d", T(M_FETCHING), ts.pending);
-    else if (missing > 0 && tile_pending > 0) lv_label_set_text(s_hint, T(M_LOADING));
+    /* Tiles being read from the card say nothing: they are a moment away. */
+    else if (missing > 0 && tile_pending > 0) lv_label_set_text(s_hint, "");
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
     /* GNSS state belongs to its chip, never a second copy in the tile hint. */
     /* The first-use hint: brief, and only while there is nothing to tap. */
@@ -1765,7 +1955,6 @@ static void draw(void)
     if (ht != NULL && ht[0] != '\0') lv_obj_set_hidden(s_hint, false);
     else                             lv_obj_set_hidden(s_hint, true);
 
-    scale_update();
     reveal_selection();
 }
 
@@ -1784,12 +1973,15 @@ static void lp_stop(void)
  * written from the same helpers so the pin lands where the ring was. */
 static void screen_to_geo(int32_t sx, int32_t sy, double *lat, double *lon)
 {
+    /* The camera of the picture on screen, which a background frame can
+     * leave a step behind the one being composed. */
+    const maps_view_t *view = &s_presented;
     lv_area_t st;
     lv_obj_get_coords(s_stage, &st);
-    const double ppt = tile_screen_px();
-    const double n = (double)(1 << s_zoom);
-    const double tx = lon_to_tilex(s_lon, s_zoom) + (sx - st.x1 - lv_area_get_width(&st) / 2.0) / ppt;
-    const double ty = lat_to_tiley(s_lat, s_zoom) + (sy - st.y1 - lv_area_get_height(&st) / 2.0) / ppt;
+    const double ppt = view->edge;
+    const double n = (double)(1 << view->zoom);
+    const double tx = lon_to_tilex(view->lon, view->zoom) + (sx - st.x1 - lv_area_get_width(&st) / 2.0) / ppt;
+    const double ty = lat_to_tiley(view->lat, view->zoom) + (sy - st.y1 - lv_area_get_height(&st) / 2.0) / ppt;
     *lon = tx / n * 360.0 - 180.0;
     *lat = atan(sinh(M_PI * (1.0 - 2.0 * ty / n))) * 180.0 / M_PI;
 }
@@ -1850,7 +2042,7 @@ static void lp_tick(lv_timer_t *t)
     s_show_wp = true;                           /* a pin you cannot see is not one */
     /* The way back, exactly as a card's Detail button leaves it. */
     s_return.valid = true;
-    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom;
+    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom; s_return.edge = s_edge;
     s_return.node = 0; s_return.wp = 0; s_return.id[0] = '\0';
     s_wp_create(lat, lon);
 }
@@ -1859,7 +2051,9 @@ static void press_cb(lv_event_t *e)
 {
     (void)e;
     s_drag_px = 0;
-    s_pinch_z0 = -1;               /* a pinch whose end never arrived */
+    /* One finger going down on its own is a new gesture, even if the 0-finger
+     * moment between it and a pinch fell between two frame_tick samples. */
+    if (os_ui_touch_points(NULL, 0) <= 1) s_pinch_tail = false;
     s_lp_fired = false;
     lp_stop();
     lv_indev_t *indev = lv_indev_active();
@@ -2045,7 +2239,7 @@ static void drag_cb(lv_event_t *e)
     if (!indev) return;
     /* Two fingers are a pinch, not a pan. Marked as a long drag so neither
      * the long-press ring nor the tap on release fires either. */
-    if (os_ui_touch_points(NULL, 0) >= 2) {
+    if (s_pinch_tail || os_ui_touch_points(NULL, 0) >= 2) {
         s_drag_px = 1000;
         lp_stop();
         return;
@@ -2076,67 +2270,118 @@ static void drag_cb(lv_event_t *e)
     draw();
 }
 
+/* The continuous zoom level on screen: z + log2(edge / 256). */
+static double zoom_level(void)
+{
+    return s_zoom == 0 ? 0.0 : s_zoom + log2((double)s_edge / TILE_PX);
+}
+
+/* The buttons go to the next whole level from wherever a pinch left the map,
+ * so + after a partial pinch is a small step to sharp 1:1 tiles, not a jump
+ * past them. */
 static void zoom_cb(lv_event_t *e)
 {
     int delta = (int)(intptr_t)lv_event_get_user_data(e);
-    int z = s_zoom + delta;
-    if (z < ZOOM_MIN || z > ZOOM_MAX) return;
+    const double level = zoom_level();
+    int z = delta > 0 ? (int)floor(level + 1e-6) + 1 : (int)ceil(level - 1e-6) - 1;
+    if (z < ZOOM_MIN) z = ZOOM_MIN;
+    if (z > ZOOM_MAX) z = ZOOM_MAX;
+    if (z == s_zoom && s_edge == TILE_PX) return;
     s_zoom = z;
+    s_edge = TILE_PX;
     /* Zoom is manual navigation even before the receiver gets its first fix. */
     s_followed = true;
     draw();
 }
 
-#if LV_USE_GESTURE_RECOGNITION
-/* PINCH TO ZOOM, IN WHOLE LEVELS.
+/* PINCH TO ZOOM, CONTINUOUSLY.
  *
- * Tiles exist only at integer zooms, so the pinch steps rather than scales:
- * each doubling of the distance between the fingers is one level in, each
- * halving one out, counted from the zoom the pinch started at. LVGL only
- * recognises the pinch once the fingers have moved to 150 % or 75 % of where
- * they started, which is also what keeps two fingers resting on the map from
- * zooming it.
+ * Read from the raw contacts every frame rather than from LVGL's pinch
+ * recogniser, which only reports once the fingers have moved to 150 % or 75 %
+ * of where they started: the map has to follow from the first pixel. The
+ * world's width on screen scales with the distance between the fingers, and
+ * the place under their midpoint stays under it, as on a phone. maps_zoom.h
+ * picks the tile level and edge for that width; the view is composed off the
+ * LVGL task (maps_raster.c).
  *
- * The place under the midpoint of the fingers stays under it, as on a phone,
- * so pinching on a town zooms into that town rather than the screen's centre.
- *
- * A step needs the scale to pass the half-way point by a margin: rounding
- * alone would flip between two levels -- and reload their tiles -- for as
- * long as the fingers trembled near half a step. */
-#define PINCH_HYSTERESIS 0.6
+ * A 4 px dead band before the first change keeps two resting fingers from
+ * zooming or panning the map. */
+#define PINCH_DEAD_PX 4
 
-static void pinch_cb(lv_event_t *e)
+static void frame_tick(lv_timer_t *timer)
 {
-    /* LVGL also sends LV_EVENT_GESTURE for a one-finger swipe, and the type
-     * it reports is the last multi-touch one: the state is what tells. */
-    if (lv_event_get_gesture_type(e) != LV_INDEV_GESTURE_PINCH) return;
-    const lv_indev_gesture_state_t st = lv_event_get_gesture_state(e, LV_INDEV_GESTURE_PINCH);
-    if (st == LV_INDEV_GESTURE_STATE_ENDED) { s_pinch_z0 = -1; return; }
-    if (st != LV_INDEV_GESTURE_STATE_RECOGNIZED) return;
-
+    (void)timer;
+    raster_poll();
+    /* TILES THAT LANDED are no longer absent: forget just their misses, and
+     * the next redraw reads only them from the card. Watched every frame, so
+     * each tile appears as it arrives. */
+    tiles_key_t landed[8];
+    int n_landed;
+    while ((n_landed = svc_tiles_landed(&s_landed_cursor, landed, 8)) != 0) {
+        if (n_landed < 0) miss_forget_all();
+        for (int i = 0; i < n_landed; i++) miss_forget(landed[i].z, landed[i].x, landed[i].y);
+        tile_refresh_soon();
+    }
+    if (s_raster_waiting && lv_tick_elaps(s_raster_wait_t0) > RASTER_STALL_MS) {
+        char why[256];
+        maps_raster_describe(why, sizeof why);
+        ESP_LOGE(TAG, "compositor stalled %u ms: %s; drawing with tile widgets",
+                 (unsigned)lv_tick_elaps(s_raster_wait_t0), why);
+        s_raster_waiting = false;
+        s_raster_off = true;
+        draw();
+    } else if (s_raster_off && maps_raster_frames() != s_raster_wait_frames) {
+        ESP_LOGW(TAG, "compositor finished a frame again; scaled views use it");
+        s_raster_off = false;
+        draw();
+    }
     lv_point_t f[2];
-    if (os_ui_touch_points(f, 2) < 2) return;
-    const int32_t mx = (f[0].x + f[1].x) / 2, my = (f[0].y + f[1].y) / 2;
-    if (s_pinch_z0 < 0) {
-        s_pinch_z0 = s_zoom;
+    const int n = os_ui_touch_points(f, 2);
+    if (n < 2) {
+        if (s_pinching) {
+            s_pinching = false;
+            /* A pinch that ended at exactly 1:1 goes back to tile widgets. */
+            draw();
+        }
+        /* Until every finger lifts, the one left is not a pan. */
+        if (n == 0) s_pinch_tail = false;
+        return;
+    }
+    /* Contacts on sheets or controls belong to those controls. */
+    if ((s_layers && !lv_obj_is_hidden(s_layers)) ||
+        (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) || s_choice) return;
+    const int mx = (f[0].x + f[1].x) / 2, my = (f[0].y + f[1].y) / 2;
+    const double distance = hypot(f[1].x - f[0].x, f[1].y - f[0].y);
+    if (distance < 8) return;
+    s_drag_px = 1000;               /* neither a tap nor a long press */
+    lp_stop();
+    s_pinch_tail = true;
+    if (!s_pinching) {
+        s_pinching = true;
+        s_pinch_changed = false;
+        s_pinch_distance = distance;
+        s_pinch_x = mx;
+        s_pinch_y = my;
+        s_pinch_world = ldexp((double)s_presented.edge, s_presented.zoom);
         screen_to_geo(mx, my, &s_pinch_lat, &s_pinch_lon);
     }
+    if (!s_pinch_changed && fabs(distance - s_pinch_distance) < PINCH_DEAD_PX &&
+        abs(mx - s_pinch_x) < PINCH_DEAD_PX && abs(my - s_pinch_y) < PINCH_DEAD_PX) return;
+    s_pinch_changed = true;
 
-    const float scale = lv_event_get_pinch_scale(e);
-    if (scale <= 0.0f) return;
-    const double steps = log2((double)scale);
-    if (fabs(steps - (s_zoom - s_pinch_z0)) < PINCH_HYSTERESIS) return;
-    int z = s_pinch_z0 + (int)lround(steps);
-    if (z < ZOOM_MIN) z = ZOOM_MIN;
-    if (z > ZOOM_MAX) z = ZOOM_MAX;
-    if (z == s_zoom) return;
-
+    const int previous_z = s_zoom, previous_edge = s_edge;
+    const double previous_lat = s_lat, previous_lon = s_lon;
+    int z = s_zoom, edge = s_edge;
+    maps_zoom_resolve(s_pinch_world * distance / s_pinch_distance, world_fit(), &z, &edge);
     s_zoom = z;
+    s_edge = edge;
     place_geo_at(s_pinch_lat, s_pinch_lon, mx, my);
-    s_followed = true;             /* the user took over; stop re-centring */
-    draw();
+    if (edge != previous_edge || z != previous_z ||
+        fabs(previous_lat - s_lat) > 1e-10 || fabs(previous_lon - s_lon) > 1e-10) {
+        s_followed = true;          /* the user took over; stop re-centring */
+        draw();
+    }
 }
-#endif
 
 static void gps_sheet_show(bool on)
 {
@@ -2269,13 +2514,6 @@ static void tick(lv_timer_t *t)
                                                 (unsigned)mesh_wps_active_count((uint32_t)time(NULL)));
 
     (void)t;
-    /* A DOWNLOAD LANDED, so what was absent may not be. This flag was computed
-     * and thrown away; it is exactly the signal the miss table needs, and
-     * without it a tile fetched while the map is open would never be looked
-     * for again. */
-    uint32_t gen = svc_tiles_generation();
-    if (gen != s_seen_gen) miss_forget_all();
-    s_seen_gen = gen;
     gnss_state_t st;
     svc_gnss_state(&st);
     /* Off offers enablement; on without a fix explains the wait; a valid fix
@@ -2515,7 +2753,7 @@ static void on_create(lv_obj_t *root)
     svc_gnss_acquire();
     const bool restoring = s_return.restoring;
     if (s_return.restoring) {
-        s_lat = s_return.lat; s_lon = s_return.lon; s_zoom = s_return.zoom;
+        s_lat = s_return.lat; s_lon = s_return.lon; s_zoom = s_return.zoom; s_edge = s_return.edge;
         s_focus_node = s_return.node;
         s_focus_wp = s_return.wp;
         snprintf(s_focus_id, sizeof s_focus_id, "%s", s_return.id);
@@ -2531,7 +2769,10 @@ static void on_create(lv_obj_t *root)
      * the only level we can actually draw is 0, where the tile baked into the
      * firmware is the whole planet. Start there instead of at nothing. */
     if (restoring) s_zoom = s_return.zoom;
-    else if (!s_have_tiles && !svc_tiles_online()) s_zoom = 0;
+    else {
+        s_edge = TILE_PX;
+        if (!s_have_tiles && !svc_tiles_online()) s_zoom = 0;
+    }
 
     s_stage = lv_obj_create(root);
     lv_obj_set_size(s_stage, LV_PCT(100), LV_PCT(100));
@@ -2552,9 +2793,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_stage, press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_stage, tap_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(s_stage, press_lost_cb, LV_EVENT_PRESS_LOST, NULL);
-#if LV_USE_GESTURE_RECOGNITION
-    lv_obj_add_event_cb(s_stage, pinch_cb, LV_EVENT_GESTURE, NULL);
-#endif
+
     os_ui_set_multitouch(true);
     lv_obj_add_event_cb(s_stage, map_layout, LV_EVENT_SIZE_CHANGED, NULL);
 
@@ -2562,6 +2801,9 @@ static void on_create(lv_obj_t *root)
         s_pool[i] = lv_image_create(s_stage);
         lv_obj_set_hidden(s_pool[i], true);
     }
+
+    s_raster_image=lv_image_create(s_stage);
+    lv_obj_set_hidden(s_raster_image,true);
 
     s_marker = lv_obj_create(s_stage);
     lv_obj_set_size(s_marker, 16, 16);
@@ -2747,6 +2989,8 @@ static void on_create(lv_obj_t *root)
      * bottom sat on top of it. */
     map_layout(NULL);
 
+    /* Pinch contacts and finished frames, at LVGL's refresh period. */
+    s_frame_timer = lv_timer_create(frame_tick, LV_DEF_REFR_PERIOD, NULL);
     s_timer = lv_timer_create(tick, 1000, NULL);
     lv_obj_update_layout(root);
     draw();
@@ -2755,6 +2999,16 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_ui_set_multitouch(false);
+    if (s_frame_timer) { lv_timer_delete(s_frame_timer); s_frame_timer = NULL; }
+    /* The worker may still be painting; it drops its frame when it sees the
+     * reset, and its buffers go with its task. */
+    maps_raster_reset();
+    maps_pixels_unref(s_front);
+    s_front = NULL;
+    s_raster_image = NULL;
+    s_raster_mode = false;
+    s_raster_waiting = false;
+    s_pinching = s_pinch_tail = false;
     wake_sync(false);           /* never leave the screen pinned on behind us */
     lp_stop();
     s_lp_fired = false;
@@ -2826,4 +3080,6 @@ size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap)
 }
 uint32_t app_maps_sim_focus_wp(void) { return s_focus_wp; }
 int app_maps_sim_zoom(void) { return s_zoom; }
+double app_maps_sim_world(void) {return (double)s_presented.edge*(1<<s_presented.zoom);}
+bool app_maps_sim_raster_off(void) { return s_raster_off; }
 #endif

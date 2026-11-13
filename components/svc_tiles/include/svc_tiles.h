@@ -30,15 +30,20 @@ typedef struct {
 
 /* HOW MANY TILES ARE FETCHED AT ONCE.
  *
- * Two, and the ceiling is a policy one rather than a hardware one. The work per
- * tile is a socket read and a FAT write — the JPEG is decoded by the map, on
- * the other core — so the CPU was never the limit; what a second worker buys is
- * the round trip of one tile overlapped with the transfer of another, and
- * latency is what dominates here. Above two we would be a bulk client against a
- * tile server, which is the thing POLITE_MS exists to avoid being: OSM's usage
- * policy names two connections and everyone else's is stricter. The spacing
- * between REQUESTS stays global, so two workers do not silently halve it. */
-#define TILES_WORKERS 2
+ * Four from the default source, two from any other, and the ceiling is a
+ * policy one rather than a hardware one. The work per tile is a socket read
+ * and a FAT write — the JPEG is decoded by the map, on the other core — so
+ * the CPU is not the limit; what more workers buy is round trips overlapped,
+ * and latency is what dominates here: measured from a desktop against the
+ * default source (behind Cloudflare) the first byte takes ~150 ms from an
+ * edge cache and over a second on a miss, while connecting takes a few. The
+ * default source is run for this firmware and takes four; eight did worse on
+ * the V1. Any other server gets two: OSM's usage policy names two
+ * connections and everyone else's is stricter. Request starts are 50 ms
+ * apart across all workers (svc_tiles.c). Each worker keeps its connection
+ * alive between tiles. */
+#define TILES_WORKERS       4
+#define TILES_WORKERS_OTHER 2
 
 void svc_tiles_init(void);
 
@@ -58,9 +63,10 @@ void        svc_tiles_set_source(const char *name);
 /* True when a usable network path exists and downloads are permitted. */
 bool svc_tiles_online(void);
 
-/* Queue a missing tile the map is trying to DRAW RIGHT NOW. Ignored when
- * offline, disabled, already queued or in flight. The worker skips tiles
- * already on the card; submitting never scans the tile directories.
+/* Queue a missing tile the map is trying to DRAW RIGHT NOW, after its own
+ * read of the card found nothing: the worker does not look again. Ignored
+ * when offline, disabled, already queued or in flight. Workers take the
+ * visible job nearest the centre of the view retain_view() last kept.
  *
  * This goes to the FRONT of the queue, and when the queue is full it evicts
  * from the back. Both are deliberate. Panning queues a screenful per frame, so
@@ -73,7 +79,8 @@ void svc_tiles_request(int z, int x, int y);
 
 /* Queue the two surrounding rings behind visible requests, nearest first.
  * Call after requesting visible tiles. Bounds are unwrapped, at zoom z.
- * Cached margin tiles are checked by the worker; no SD scan on the UI task. */
+ * The map never reads margin tiles, so the worker looks for each on the card
+ * before fetching it; no SD scan on the UI task. */
 void svc_tiles_request_margin(int z, int x0, int y0, int x1, int y1);
 
 /* Throw away queued tiles that the viewport has left behind: anything outside
@@ -101,8 +108,18 @@ void svc_tiles_request_margin(int z, int x0, int y0, int x1, int y1);
 int svc_tiles_retain_view(int z, int x0, int y0, int x1, int y1);
 
 void     svc_tiles_stats(tiles_stats_t *out);
-/* Bumps whenever a tile lands, so the map knows to redraw. */
-uint32_t svc_tiles_generation(void);
+
+/* WHICH TILES LANDED, one by one.
+ *
+ * Every tile a download saves to the card is logged; one a worker finds
+ * already there is not, because the map is reading it from the card anyway. The map reads the log with its own cursor and looks again for just
+ * those tiles: forgetting everything it knew was absent put every missing
+ * tile back through the card reader on each arrival, ahead of the one that
+ * had arrived. Copies up to `cap` keys after `*cursor`, oldest first, and
+ * advances it; 0 when nothing is new. -1 when the cursor fell further behind
+ * than the log keeps: anything may have landed. */
+typedef struct { int z, x, y; } tiles_key_t;
+int svc_tiles_landed(uint32_t *cursor, tiles_key_t *out, int cap);
 
 /* Save the provider form before applying its live configuration. */
 bool svc_tiles_set_provider(const char *url, const char *key);

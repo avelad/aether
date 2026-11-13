@@ -42,6 +42,7 @@ typedef struct {
     uint32_t background_rgb;
     const char *const *alternate_names; /* optional names relative to path (a directory) */
     uint8_t alternate_count; /* <= 16; names must outlive the request, typically static const */
+    bool alternate_suffixes; /* alternates are appended to path as it is: "<path>.jpg" */
 } image_file_options_t;
 
 /* These two functions are worker-only and use no LVGL object/cache APIs.

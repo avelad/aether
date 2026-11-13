@@ -59,6 +59,9 @@ size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap);
 uint32_t app_maps_sim_focus_wp(void);
 /* Camera state for tests; the zoom level has no on-screen label. */
 int app_maps_sim_zoom(void);
+double app_maps_sim_world(void);
+/* True while a stalled compositor has the map drawn with tile widgets. */
+bool app_maps_sim_raster_off(void);
 #endif
 #ifdef __cplusplus
 }

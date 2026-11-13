@@ -1,5 +1,5 @@
 {
-  "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_ATTRIB": "© OpenStreetMap",
   "M_CHOOSE": "Element auswählen",
   "M_CLOSE_LAYERS": "Ebenen schließen",
   "M_DECLARED_HEIGHT": "Gemeldete Höhe",
@@ -10,7 +10,6 @@
   "M_GPS_ON_BTN": "Standort einschalten",
   "M_LAYERS": "Ebenen",
   "M_LAYER_NOTE": "Ebenen ändern nur die Darstellung.",
-  "M_LOADING": "Wird geladen",
   "M_LYR_AIR": "Flugverkehr",
   "M_LYR_MESH": "Mesh-Knoten",
   "M_LYR_WP": "Wegpunkte",

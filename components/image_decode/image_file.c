@@ -170,7 +170,8 @@ bool image_decode_file(const char *path,const image_file_options_t *options,imag
     if(!options->alternate_names) return decode_file_one(path,options,out);
     for(unsigned i=0;i<options->alternate_count;i++) {
         char full[1024];
-        int size=snprintf(full,sizeof full,"%s/%s",path,options->alternate_names[i]);
+        int size=snprintf(full,sizeof full,options->alternate_suffixes?"%s%s":"%s/%s",path,
+                          options->alternate_names[i]);
         if(size>0&&(size_t)size<sizeof full&&decode_file_one(full,options,out)) return true;
     }
     return false;

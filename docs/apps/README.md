@@ -83,25 +83,42 @@ drawn on top of it.
   JPEG, viewport cancellation and batched redraws. An LRU keeps decoded tiles
   and protects the visible ones while neighbouring tiles load. Tile widgets keep
   their grid cells while loading; bitmap descriptors belong to cached tiles.
-  Reads start nearest the centre and completions repaint in 80 ms batches.
-  Download requests check the card on their workers, so zoom and pan do not scan
-  tile directories.
+  Card reads start nearest the centre, and each tile is looked up on the card
+  once: a read that finds nothing asks for the download at that moment, and
+  the downloader does not look again. Completions, and each downloaded tile
+  as it lands, repaint in 80 ms batches.
 - Downloads missing tiles when there is a network (Wadamesh by default, or a
   custom URL template), serving the tile on screen first and saving it to the
-  microSD for offline use. Settings › Maps manages the source and the cache,
+  microSD for offline use. Downloads take the visible tile nearest the centre
+  first. Four run at once from the default source, two from any other, each
+  on a connection kept alive between tiles; requests start 50 ms apart.
+  Settings › Maps manages the source and the cache,
   and optionally downloads two extra rows around every visible edge at the
   same zoom level, after visible requests. This uses more data and card space.
 - Two thin distance rulers at the bottom right show m/km and ft/mi, with a
   light outline and no background plate. They adapt independently to the zoom,
   the centre latitude and the fitted world view.
-- Pinch to zoom, in whole levels: each doubling of the distance between the
-  fingers is one level in, each halving one out, and the place between the
-  fingers stays under them. Two fingers never pan, tap or long-press.
+- Pinch to zoom continuously: the map scales with the distance between the
+  fingers from the first pixel, and the place between them stays under them.
+  Tiles exist at whole levels, so a level is drawn magnified up to 1.66x or
+  reduced to 0.78x; past that the next level's tiles take over, with its
+  parent level scaled underneath any tile still loading. The switch has a
+  margin either way, so trembling fingers do not reload tiles. Any scale other
+  than 1:1 is composed off the UI task by the P4's PPA (scale and fill) into
+  one full-screen picture, on a 1/16 scale grid; markers and rulers follow
+  the picture on screen. A picture more than a second late is logged with
+  what the compositor was doing, and the map draws with LVGL's scaled tile
+  widgets, overlapped by 2 px so no seam shows, until the compositor finishes
+  a frame again.
+  The + and − buttons go to the next whole level. Two fingers never pan, tap
+  or long-press.
 - Layers, each switchable: **air traffic** (Remote ID with track, operator and
   take-off point; ADS-B with its trail; ADS-L and FANET from the LR2021),
   **Meshtastic nodes** (up to 2,048) and **waypoints**.
 - Aircraft silhouettes show the reported type. Colour shows the traffic source
   or, for ADS-B, the altitude band. A generic ring marks an unclassified target.
+  Each silhouette has a white rim inside a soft dark halo, so it stays legible
+  on light tiles as well as dark ones.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,
   which offers a way back to the same map view. Overlapping entities offer a
   picker.
@@ -109,13 +126,14 @@ drawn on top of it.
 - Centres once on the first GPS fix and marks your position. Manual pan or zoom
   retains the chosen area if that first fix arrives later; Locate explicitly
   centres on your position.
+- Closing and reopening Maps returns to the same view: position, zoom
+  (fractional ones included) and selection. The view is held in memory, so a
+  restart starts again from the GPS fix.
 
 **What it does not do**
 - Fetch PNG tiles: there is no hardware PNG decoder, so a PNG download is
   refused.
 - Route, search places, or show vector data.
-- Zoom continuously: tiles exist only at whole levels, so a pinch steps
-  between them rather than scaling the picture under the fingers.
 
 ⚠️ Without GPS the map works but cannot centre on you; an amber chip says so and
 offers to switch GPS on. OpenStreetMap attribution is on screen whenever OSM

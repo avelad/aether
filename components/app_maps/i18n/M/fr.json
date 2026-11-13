@@ -1,5 +1,5 @@
 {
-  "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_ATTRIB": "© OpenStreetMap",
   "M_CHOOSE": "Choisir un élément",
   "M_CLOSE_LAYERS": "Fermer les couches",
   "M_DECLARED_HEIGHT": "Hauteur déclarée",
@@ -10,7 +10,6 @@
   "M_GPS_ON_BTN": "Activer la position",
   "M_LAYERS": "Calques",
   "M_LAYER_NOTE": "Les couches ne changent que l’affichage.",
-  "M_LOADING": "Chargement",
   "M_LYR_AIR": "Trafic aérien",
   "M_LYR_MESH": "Nœuds du maillage",
   "M_LYR_WP": "Waypoints",

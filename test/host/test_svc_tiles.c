@@ -279,6 +279,90 @@ static void test_margin_world_edges(void)
     printf("  margin wraps longitude, clips poles and deduplicates low zoom ok\n");
 }
 
+/* --- the landed-tile log ---------------------------------------------------- */
+
+static void land(int z, int x, int y)
+{
+    lock();
+    landed(&(job_t){z, x, y, false});
+    unlock();
+}
+
+static void test_landed_log(void)
+{
+    lock(); s_landed_count = 0; unlock();
+    uint32_t cursor = 0;
+    tiles_key_t out[4];
+    assert(svc_tiles_landed(&cursor, out, 4) == 0);
+
+    /* Oldest first, in batches of the caller's size, each key exactly once. */
+    land(14, 1, 2); land(14, 3, 4); land(15, 5, 6);
+    assert(svc_tiles_landed(&cursor, out, 2) == 2);
+    assert(out[0].z == 14 && out[0].x == 1 && out[0].y == 2);
+    assert(out[1].z == 14 && out[1].x == 3 && out[1].y == 4);
+    assert(svc_tiles_landed(&cursor, out, 2) == 1);
+    assert(out[0].z == 15 && out[0].x == 5 && out[0].y == 6);
+    assert(svc_tiles_landed(&cursor, out, 2) == 0);
+
+    /* A reader exactly LANDED_MAX behind still gets every key; one more and
+     * it is told to look at everything, then carries on from the present. */
+    for (int i = 0; i < LANDED_MAX; i++) land(16, i, 0);
+    int seen = 0, n;
+    while ((n = svc_tiles_landed(&cursor, out, 4)) > 0) {
+        for (int i = 0; i < n; i++) assert(out[i].x == seen + i);
+        seen += n;
+    }
+    assert(n == 0 && seen == LANDED_MAX);
+    for (int i = 0; i < LANDED_MAX + 1; i++) land(17, i, 0);
+    assert(svc_tiles_landed(&cursor, out, 4) == -1);
+    assert(svc_tiles_landed(&cursor, out, 4) == 0);
+    land(18, 7, 8);
+    assert(svc_tiles_landed(&cursor, out, 4) == 1 && out[0].z == 18 && out[0].x == 7);
+    printf("  the landed log hands each tile over once, in order, and flags overflow ok\n");
+}
+
+/* --- which job a worker takes ---------------------------------------------- */
+
+static void test_next_job_nearest_centre(void)
+{
+    reset();
+    /* View z14 x 10..14, y 20..24: centre at (12.5, 22.5). Requests arrive in
+     * card order, corners first. */
+    svc_tiles_retain_view(14, 10, 20, 14, 24);
+    svc_tiles_request(14, 10, 20);
+    svc_tiles_request(14, 14, 24);
+    svc_tiles_request(14, 12, 22);   /* the centre cell */
+    svc_tiles_request(14, 11, 21);
+    lock();
+    int pick = next_job();
+    unlock();
+    assert(is(pick, 14, 12, 22));
+
+    /* Background jobs wait behind every visible one, whatever their place. */
+    reset();
+    svc_tiles_retain_view(14, 10, 20, 14, 24);
+    lock();
+    s_queue[0] = (job_t){14, 12, 22, true};
+    s_queue[1] = (job_t){14, 10, 20, false};
+    s_head = 0; s_len = 2;
+    pick = next_job();
+    unlock();
+    assert(pick == 1);
+
+    /* Across the antimeridian, the short way round: at z3 (8 columns) a view
+     * of x 7..8 is centred on the seam, so column 0 is next to it and
+     * column 4 is the far side of the globe. */
+    reset();
+    svc_tiles_retain_view(3, 7, 2, 8, 3);
+    svc_tiles_request(3, 0, 2);
+    svc_tiles_request(3, 4, 2);
+    lock();
+    pick = next_job();
+    unlock();
+    assert(is(pick, 3, 0, 2));
+    printf("  workers take the visible job nearest the centre, the short way round ok\n");
+}
+
 int main(void)
 {
     s_lock = xSemaphoreCreateMutex();
@@ -296,6 +380,8 @@ int main(void)
     test_margin_priority_and_pruning();
     test_margin_world_edges();
     test_margin_yields_to_full_queue();
+    test_landed_log();
+    test_next_job_nearest_centre();
     printf("svc_tiles: all ok\n");
     return 0;
 }

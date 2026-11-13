@@ -463,7 +463,12 @@ markers, stable controls, whole-row layers, GNSS actions and a single no-fix
 notice, stale-node policy and exact
 camera/zoom/selection return in both orientations. It also requires the zoom
 badge to be absent and the transparent distance rulers to stay bottom-right
-through pinch zoom. Known-answer ground resolutions, metre/foot/mile conversions,
+through pinch zoom, and covers continuous pinch zoom: intermediate scales,
+the anchor under the fingers, a tile-level change mid-gesture, reversal
+without drift, +/− from a fractional scale, and a stalled compositor that
+falls back to scaled tile widgets and resumes. `AETHER_MAPS_SHOTS=<dir>` saves
+frames at 1x, 1.5x, the level change and the fallback. Level choice, hysteresis and the
+PPA scale grid run in `test/host/test_maps_zoom.c`. Known-answer ground resolutions, metre/foot/mile conversions,
 latitude correction and the fitted world tile run in `test/host/test_maps_scale.c`.
 Camera state is read through a simulator-only seam rather than a visible zoom label.
 It **replaces the node file**,

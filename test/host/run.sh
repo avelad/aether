@@ -86,6 +86,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_maps_scale_test -lm
 /tmp/aether_maps_scale_test
 
+# Continuous map zoom: level choice, hysteresis and the PPA's 1/16 scale grid.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/app_maps test/host/test_maps_zoom.c components/app_maps/maps_zoom.c \
+   -o /tmp/aether_maps_zoom_test -lm
+/tmp/aether_maps_zoom_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_gnss/include \
    test/host/test_gnss_parser.c components/svc_gnss/gnss_parser.c \

@@ -26,7 +26,7 @@ bool maps_scale_compute(double latitude, int zoom, int pixels_per_tile,
 {
     if (!out) return false;
     memset(out, 0, sizeof *out);
-    if (!isfinite(latitude) || zoom < 0 || zoom > 19 || pixels_per_tile < 256 ||
+    if (!isfinite(latitude) || zoom < 0 || zoom > 19 || pixels_per_tile < 64 ||
         max_pixels < 32 || max_pixels > 512) return false;
 
     /* EPSG:3857 uses WGS84's semi-major axis, 6378137 m. Its ground resolution

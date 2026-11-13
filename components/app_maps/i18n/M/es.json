@@ -1,5 +1,5 @@
 {
-  "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_ATTRIB": "© OpenStreetMap",
   "M_CHOOSE": "Elegir elemento",
   "M_CLOSE_LAYERS": "Cerrar capas",
   "M_DECLARED_HEIGHT": "Altura declarada",
@@ -10,7 +10,6 @@
   "M_GPS_ON_BTN": "Activar la ubicación",
   "M_LAYERS": "Capas",
   "M_LAYER_NOTE": "Las capas solo cambian la visualización.",
-  "M_LOADING": "Cargando",
   "M_LYR_AIR": "Tráfico aéreo",
   "M_LYR_MESH": "Nodos de la malla",
   "M_LYR_WP": "Waypoints",

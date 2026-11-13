@@ -118,13 +118,27 @@ static void maps_test_pinch_turn(int mx, int my, int d0, int d1, double a0, doub
         const double a = (a0 + (a1 - a0) * s / 12.0) * M_PI / 180.0;
         const int dx = (int)lround(d * cos(a)), dy = (int)lround(d * sin(a));
         os_ui_sim_touch2(mx - dx, my - dy, true, mx + dx, my + dy, true);
-        settle(12);
+        settle(20);
     }
+    settle(250);
 }
 
 static void maps_test_pinch(int mx, int my, int d0, int d1)
 {
     maps_test_pinch_turn(mx, my, d0, d1, 0, 0);
+}
+
+/* maps_raster.c's simulator seam; the header is the component's own. */
+void maps_raster_sim_stall(bool stall);
+
+/* AETHER_MAPS_SHOTS=<dir>: keep frames of the pinch for a person to compare. */
+static void maps_test_shot(const char *name)
+{
+    const char *dir = getenv("AETHER_MAPS_SHOTS");
+    if (!dir) return;
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.bmp", dir, name);
+    os_ui_sim_screenshot(path);
 }
 
 static bool maps_test_marker_at(int x, int y)
@@ -302,36 +316,86 @@ static int run_maps_test(void)
         const int ox = (oa.x1 + oa.x2 + 1) / 2, oy = (oa.y1 + oa.y2 + 1) / 2;
         const int px = ox + 60, py = oy + 40;
         step("pinch fixture at z14", own && maps_test_zoom() == 14);
-        maps_test_pinch(px, py, 60, 130);
-        step("pinch out zooms one level in", maps_test_zoom() == 15);
+        maps_test_shot("pinch-z14-1x");
+        maps_test_pinch(px, py, 60, 120);
+        step("pinch doubles the visual scale", fabs(app_maps_sim_world()/ldexp(256.0,14)-2)<0.001);
         step("pinch out keeps the place under the fingers",
              maps_test_marker_at(px + (ox - px) * 2, py + (oy - py) * 2));
         /* The pointer finger lifts first: the other one must not take over
          * the pointer and drag the map. */
-        os_ui_sim_touch2(px - 130, py, false, px + 130, py, true); settle(12);
+        os_ui_sim_touch2(px - 120, py, false, px + 120, py, true); settle(12);
         os_ui_sim_touch2(px - 130, py, false, px + 30, py + 90, true); settle(24);
         os_ui_sim_touch2(px - 130, py, false, px + 30, py + 90, false); settle(30);
         step("remaining finger does not pan",
              maps_test_marker_at(px + (ox - px) * 2, py + (oy - py) * 2));
         step("pinch does not open a card", !maps_test_visible("View node"));
-        maps_test_pinch(px, py, 130, 60);
+        maps_test_pinch(px, py, 120, 60);
         step("pinch in zooms one level out", maps_test_zoom() == 14);
         os_ui_sim_touch2(px - 60, py, false, px + 60, py, false); settle(30);
         step("pinch in returns the place", maps_test_marker_at(ox, oy));
         step("scale stays in the corner through pinch zoom",maps_test_scale_placement());
         /* A pinch that turns 30 degrees as it opens. LVGL's rotation
          * recogniser would claim this one first (it did, on hardware). */
-        maps_test_pinch_turn(px, py, 60, 130, 0, 30);
-        os_ui_sim_touch2(px - 130, py, false, px + 130, py, false); settle(30);
-        step("a turning pinch still zooms", maps_test_zoom() == 15);
-        maps_test_pinch_turn(px, py, 130, 60, 30, 0);
+        maps_test_pinch_turn(px, py, 60, 120, 0, 30);
+        os_ui_sim_touch2(px - 120, py, false, px + 120, py, false); settle(30);
+        step("a turning pinch still zooms", fabs(app_maps_sim_world()/ldexp(256.0,14)-2)<0.001);
+        maps_test_pinch_turn(px, py, 120, 60, 30, 0);
         os_ui_sim_touch2(px - 60, py, false, px + 60, py, false); settle(30);
         step("...and back", maps_test_zoom() == 14 && maps_test_marker_at(ox, oy));
+        maps_test_pinch(px,py,60,90);
+        step("partial pinch keeps an intermediate scale",fabs(app_maps_sim_world()/ldexp(256.0,14)-1.5)<0.001);
+        step("partial pinch anchors the image",maps_test_marker_at(px+(ox-px)*3/2,py+(oy-py)*3/2));
+        maps_test_shot("pinch-z14-1.5x");
+        os_ui_sim_touch2(px-90,py,false,px+90,py,false);settle(50);
+        maps_test_pinch(px,py,90,60);
+        os_ui_sim_touch2(px-60,py,false,px+60,py,false);settle(250);
+        step("fractional pinch reverses without drift",maps_test_marker_at(ox,oy));
         /* Small wobble of two resting fingers is not a pinch. */
-        maps_test_pinch(px, py, 80, 92);
-        os_ui_sim_touch2(px - 92, py, false, px + 92, py, false); settle(30);
+        maps_test_pinch(px, py, 80, 81);
+        os_ui_sim_touch2(px - 81, py, false, px + 81, py, false); settle(30);
         step("two resting fingers do not zoom or pan",
              maps_test_zoom() == 14 && maps_test_marker_at(ox, oy));
+        /* 1.75x is past the level threshold (448 px > 424): the pinch moves
+         * to z15 tiles at 224 px without leaving the fingers' scale. */
+        maps_test_pinch(px, py, 60, 105);
+        step("pinch changes tile level mid-gesture",
+             maps_test_zoom() == 15 && fabs(app_maps_sim_world() / ldexp(256.0, 14) - 1.75) < 0.001);
+        maps_test_shot("pinch-z15-1.75x");
+        step("level change keeps the place under the fingers",
+             maps_test_marker_at(px + (ox - px) * 7 / 4, py + (oy - py) * 7 / 4));
+        os_ui_sim_touch2(px - 105, py, false, px + 105, py, false); settle(50);
+        maps_test_pinch(px, py, 105, 60);
+        os_ui_sim_touch2(px - 60, py, false, px + 60, py, false); settle(250);
+        step("level change reverses without drift",
+             maps_test_zoom() == 14 && maps_test_marker_at(ox, oy));
+        /* From z14.58, + goes to the next whole level (z15 at 1:1), not z16. */
+        maps_test_pinch(px, py, 60, 90);
+        os_ui_sim_touch2(px - 90, py, false, px + 90, py, false); settle(50);
+        click_text(LV_SYMBOL_PLUS); settle(30);
+        step("plus after a partial pinch reaches the next whole level",
+             maps_test_zoom() == 15 && fabs(app_maps_sim_world() / ldexp(256.0, 14) - 2) < 0.001);
+        click_text(LV_SYMBOL_MINUS); settle(30);
+        step("minus returns to 1:1 tiles",
+             maps_test_zoom() == 14 && fabs(app_maps_sim_world() / ldexp(256.0, 14) - 1) < 0.001);
+        /* A worker that never finishes (a PPA job that does not complete)
+         * must not freeze the map: after a second the tile widgets draw it. */
+        {
+            lv_obj_t *m = maps_test_marker(lv_screen_active());
+            lv_area_t ma; lv_obj_get_coords(m, &ma);
+            const int mx0 = (ma.x1 + ma.x2 + 1) / 2, my0 = (ma.y1 + ma.y2 + 1) / 2;
+            maps_raster_sim_stall(true);
+            maps_test_pinch(px, py, 60, 90);
+            for (int i = 0; i < 2000 && !app_maps_sim_raster_off(); i++) settle(1);
+            step("a stalled compositor falls back to tile widgets",
+                 app_maps_sim_raster_off() &&
+                 fabs(app_maps_sim_world() / ldexp(256.0, 14) - 1.5) < 0.001 &&
+                 maps_test_marker_at(px + (mx0 - px) * 3 / 2, py + (my0 - py) * 3 / 2));
+            maps_test_shot("pinch-fallback-1.5x");
+            maps_raster_sim_stall(false);
+            for (int i = 0; i < 2000 && app_maps_sim_raster_off(); i++) settle(1);
+            step("the compositor resumes once its worker finishes", !app_maps_sim_raster_off());
+            os_ui_sim_touch2(px - 90, py, false, px + 90, py, false); settle(50);
+        }
         /* Later cases drive the pointer with os_ui_sim_touch() again. */
         os_ui_sim_touch(ox, oy, false); settle(12);
     }

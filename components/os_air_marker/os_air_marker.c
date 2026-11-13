@@ -1,6 +1,9 @@
 #include "os_air_marker.h"
 
 #include <math.h>
+#include <stdbool.h>
+
+#include "esp_attr.h"       /* EXT_RAM_BSS_ATTR */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -72,6 +75,55 @@ air_mark_t air_mark_rid(const rid_aircraft_t *ac)
     }
 }
 
+/* A DARK HALO AROUND THE WHITE RIM.
+ *
+ * The rim alone vanishes on light map tiles (OpenStreetMap's cream streets
+ * and pale parks), and the pastel fills with it. A soft dark band about 2 px
+ * wide outside the rim makes the symbol read on any background: dark, white,
+ * then colour. It is the rim's coverage dilated -- full within 1.5 px, fading
+ * out by 2.5 px -- in a mask 2 px larger each side, so the band is not
+ * clipped where a wing touches the 24 px edge. Built once, on first use, from
+ * the masks in flash; 7 KB in PSRAM. */
+#define HALO_PAD  2
+#define HALO_SIZE (AIR_MARK_SIZE + 2 * HALO_PAD)
+#define HALO_OPA  LV_OPA_80
+#define HALO_RGB  0x0d1117
+#define MARKS     (sizeof AIR_MASKS / sizeof AIR_MASKS[0])
+
+EXT_RAM_BSS_ATTR static uint8_t s_halo[MARKS][HALO_SIZE * HALO_SIZE];
+static lv_image_dsc_t s_halo_dsc[MARKS];
+static bool s_halo_ready;
+
+static void halo_build(void)
+{
+    for (size_t m = 0; m < MARKS; m++) {
+        const uint8_t *rim = AIR_MASKS[m][0].data, *fill = AIR_MASKS[m][1].data;
+        uint8_t *out = s_halo[m];
+        for (int y = 0; y < HALO_SIZE; y++)
+            for (int x = 0; x < HALO_SIZE; x++) {
+                double best = 0;
+                for (int dy = -3; dy <= 3; dy++)
+                    for (int dx = -3; dx <= 3; dx++) {
+                        const int sx = x - HALO_PAD + dx, sy = y - HALO_PAD + dy;
+                        if (sx < 0 || sy < 0 || sx >= AIR_MARK_SIZE || sy >= AIR_MARK_SIZE) continue;
+                        const int i = sy * AIR_MARK_SIZE + sx;
+                        const double a = rim[i] > fill[i] ? rim[i] : fill[i];
+                        double w = 2.5 - sqrt((double)(dx * dx + dy * dy));
+                        if (w <= 0) continue;
+                        if (w > 1) w = 1;
+                        if (a * w > best) best = a * w;
+                    }
+                out[y * HALO_SIZE + x] = (uint8_t)lround(best);
+            }
+        s_halo_dsc[m] = (lv_image_dsc_t){
+            .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8,
+                       .w = HALO_SIZE, .h = HALO_SIZE, .stride = HALO_SIZE},
+            .data_size = sizeof s_halo[m], .data = out,
+        };
+    }
+    s_halo_ready = true;
+}
+
 /* Keep the silhouette upright and put direction outside it. A symmetric
  * drone or balloon remains readable, and an unknown track has no pointer. */
 void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_mark_t mark,
@@ -84,11 +136,18 @@ void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_
         lv_draw_rect_dsc_init(&ring);
         ring.bg_opa = LV_OPA_TRANSP;
         ring.radius = LV_RADIUS_CIRCLE;
+        /* White on a dark band, for the same reason as the halo. */
+        ring.border_color = lv_color_hex(HALO_RGB);
+        ring.border_width = 4;
+        ring.border_opa = LV_OPA_60;
+        int32_t r = radius + 5;
+        lv_area_t bounds = {px - r, py - r, px + r, py + r};
+        lv_draw_rect(layer, &ring, &bounds);
         ring.border_color = lv_color_white();
         ring.border_width = 2;
-        ring.border_opa = LV_OPA_70;
-        const int32_t r = radius + 4;
-        const lv_area_t bounds = {px - r, py - r, px + r, py + r};
+        ring.border_opa = LV_OPA_COVER;
+        r = radius + 4;
+        bounds = (lv_area_t){px - r, py - r, px + r, py + r};
         lv_draw_rect(layer, &ring, &bounds);
     }
     if (track_deg >= MIN_DIR && track_deg <= MAX_DIR) {
@@ -113,6 +172,19 @@ void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_
     lv_draw_image_dsc_init(&image);
     image.pivot = (lv_point_t){half, half};
     image.scale_x = image.scale_y = radius * LV_SCALE_NONE / half;
+    if ((size_t)mark >= MARKS) mark = AIR_MARK_UNKNOWN;
+    if (!s_halo_ready) halo_build();
+    /* Same scale and centre as the masks: the halo is 2 px larger each side. */
+    const int32_t hh = HALO_SIZE / 2;
+    image.pivot = (lv_point_t){hh, hh};
+    image.recolor = lv_color_hex(HALO_RGB);
+    image.opa = HALO_OPA;
+    image.src = &s_halo_dsc[mark];
+    const lv_area_t halo_box = {px - hh, py - hh, px + hh - 1, py + hh - 1};
+    lv_draw_image(layer, &image, &halo_box);
+    image.opa = LV_OPA_COVER;
+    image.pivot = (lv_point_t){half, half};
+
     const lv_area_t box = {px - half, py - half, px + half - 1, py + half - 1};
     image.recolor = lv_color_white();
     image.src = &AIR_MASKS[mark][0];

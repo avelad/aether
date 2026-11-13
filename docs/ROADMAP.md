@@ -178,7 +178,7 @@ parser; built, never run (Phase 8).
 | Offline map | ✅ | `{z}/{x}/{y}` JPEG/PNG tiles read and decoded on the shared background worker (hardware codec for baseline JPEG), visible-tile-protected LRU, viewport cancellation, OSM attribution |
 | Map layers | ✅ | Own position, Meshtastic nodes and waypoints, and one Air traffic layer: Remote ID, ADS-B, ADS-L and FANET aircraft |
 | Distance scale | ✅ | Discreet bottom-right metric and imperial rulers, local Mercator resolution; known-answer host vectors and both simulator panels/orientations |
-| Pinch to zoom | ✅ | Whole zoom levels; the place under the fingers stays put. V1 HI8561; GT9895/AMOLED unchecked on hardware |
+| Pinch to zoom | ✅ | Continuous: PPA-composed scaled view off the UI task, level change past 1.66x/0.78x with hysteresis and parent fallback; the place under the fingers stays put. Simulator on both panels; on-device frame time and V1 HI8561/GT9895 feel owed |
 
 **Open**
 

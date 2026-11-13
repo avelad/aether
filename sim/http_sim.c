@@ -35,6 +35,9 @@ struct esp_http_client {
     size_t  len;
     size_t  read_pos;
     int     status;
+    /* Kept between requests, as the device keeps its socket: curl reuses
+     * the connection of an easy handle for the next URL on the same host. */
+    CURL   *curl;
 };
 
 static size_t sink(char *p, size_t sz, size_t n, void *user)
@@ -67,7 +70,12 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t c, int write_len)
     (void)write_len;
     if (!c) return ESP_FAIL;
 
-    CURL *h = curl_easy_init();
+    /* A new response: nothing of the last one is left to read. */
+    free(c->body);
+    c->body = NULL;
+    c->len = c->read_pos = 0;
+    if (!c->curl) c->curl = curl_easy_init();
+    CURL *h = c->curl;
     if (!h) return ESP_FAIL;
 
     curl_easy_setopt(h, CURLOPT_URL, c->url);
@@ -92,7 +100,6 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t c, int write_len)
         c->body = NULL;
         c->len = 0;
     }
-    curl_easy_cleanup(h);
     return (rc == CURLE_OK) ? ESP_OK : ESP_FAIL;
 }
 
@@ -119,13 +126,37 @@ int esp_http_client_read(esp_http_client_handle_t c, char *buf, int len)
 
 esp_err_t esp_http_client_close(esp_http_client_handle_t c)
 {
-    (void)c;
+    if (c && c->curl) { curl_easy_cleanup(c->curl); c->curl = NULL; }
+    return ESP_OK;
+}
+
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t c, const char *url)
+{
+    if (!c || !url) return ESP_FAIL;
+    char *copy = strdup(url);
+    if (!copy) return ESP_FAIL;
+    free(c->url);
+    c->url = copy;
+    return ESP_OK;
+}
+
+bool esp_http_client_is_complete_data_received(esp_http_client_handle_t c)
+{
+    return c && c->read_pos == c->len;
+}
+
+esp_err_t esp_http_client_flush_response(esp_http_client_handle_t c, int *len)
+{
+    if (!c) return ESP_FAIL;
+    if (len) *len = (int)(c->len - c->read_pos);
+    c->read_pos = c->len;
     return ESP_OK;
 }
 
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c)
 {
     if (!c) return ESP_OK;
+    esp_http_client_close(c);
     free(c->body);
     free(c->url);
     free(c->agent);

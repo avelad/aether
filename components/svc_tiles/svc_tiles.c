@@ -2,6 +2,7 @@
 #include "svc_tiles.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -9,6 +10,9 @@
 #include "board.h"
 #include "esp_attr.h"      /* EXT_RAM_BSS_ATTR: one read buffer per worker */
 #include "esp_crt_bundle.h"
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
 #include "esp_timer.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -23,7 +27,8 @@
 #define QUEUE_MAX  128
 #define CHUNK      2048
 #define TILE_MAX   (512 * 1024)
-#define POLITE_MS  250        /* between requests: be a good citizen */
+/* Spacing between request STARTS, shared by every worker. */
+#define POLITE_MS  50
 #define IDLE_MS    1000       /* how long a worker waits before re-checking */
 
 typedef struct {
@@ -45,12 +50,19 @@ static SemaphoreHandle_t s_lock;
 static SemaphoreHandle_t s_work;
 static TaskHandle_t      s_task[TILES_WORKERS];
 static tiles_stats_t     s_stats;
-static volatile uint32_t s_generation;
+/* The view retain_view() last kept, as twice its centre in tile units, so a
+ * worker can take the visible job nearest the middle of the screen. */
+static struct { bool valid; int z, x2, y2; } s_view;
+
 /* Earliest moment the next request may START, shared by every worker so the
- * politeness interval is a property of the SERVICE and not of a worker. Two
- * workers each sleeping POLITE_MS would be twice the request rate the constant
- * promises, which is the opposite of what it is for. */
+ * spacing is a property of the SERVICE: four workers each sleeping POLITE_MS
+ * would be four times the request rate the constant promises. */
 static int64_t           s_next_ms;
+
+/* The landed-tile log: a ring indexed by a running count (svc_tiles.h). */
+#define LANDED_MAX 32
+static tiles_key_t       s_landed[LANDED_MAX];
+static uint32_t          s_landed_count;
 
 static bool s_enabled = true;
 static bool s_extended;
@@ -63,11 +75,46 @@ static struct {
 static char s_url[TILES_URL_MAX] = TILES_DEFAULT_URL;
 static char s_key[TILES_KEY_MAX];
 static char s_source[TILES_SRC_MAX] = TILES_DEFAULT_SOURCE;
-/* One per worker: two workers reading into a single shared static at the
- * same time would interleave it into both files. */
-EXT_RAM_BSS_ATTR static uint8_t s_buf[TILES_WORKERS][CHUNK];
+/* EACH WORKER RECEIVES A TILE IN MEMORY, then writes it in one go.
+ *
+ * The card mount has five file descriptors for the whole system. A worker
+ * that streamed into its .part file held one for the whole network transfer,
+ * and four of them with the map's card reader left nothing for anybody else:
+ * eight workers logged "no free file descriptors" 85 times in one session
+ * (V1), failing the map's own reads. Now a descriptor is held for the length
+ * of one write. The buffer grows to what tiles need, in PSRAM, and is kept
+ * for the next tile. */
+static uint8_t *s_body[TILES_WORKERS];
+static size_t   s_body_cap[TILES_WORKERS];
 
-static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+static bool body_room(int w, size_t need)
+{
+    if (need <= s_body_cap[w]) return true;
+    size_t cap = s_body_cap[w] ? s_body_cap[w] : 32 * 1024;
+    while (cap < need) cap *= 2;
+    if (cap > TILE_MAX) cap = TILE_MAX;
+    if (cap < need) return false;
+#ifdef ESP_PLATFORM
+    void *p = heap_caps_realloc(s_body[w], cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    void *p = realloc(s_body[w], cap);
+#endif
+    if (!p) return false;
+    s_body[w] = p;
+    s_body_cap[w] = cap;
+    return true;
+}
+/* ONE KEPT-ALIVE CONNECTION PER WORKER.
+ *
+ * A tile is 5-20 KB; a fresh connection per tile paid a TCP handshake (and,
+ * for an https source, a full TLS handshake with certificate verification)
+ * for every one of them. The handle stays open between tiles and the next
+ * request reuses its socket; esp_http_client_set_url() closes it by itself
+ * when the host changes. A request that leaves the body unread, or a server
+ * that drops the socket, closes it and the next tile reconnects. DNS is
+ * lwIP's cache (4 names, the record's TTL). */
+static esp_http_client_handle_t s_client[TILES_WORKERS];
+
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -299,6 +346,10 @@ int svc_tiles_retain_view(int z, int x0, int y0, int x1, int y1)
             if (priority == pass) keep[n++] = j;
         }
     }
+    s_view.valid = true;
+    s_view.z = z;
+    s_view.x2 = x0 + x1 + 1;
+    s_view.y2 = y0 + y1 + 1;
     int dropped = s_len - n;
     for (int i = 0; i < n; i++) s_queue[i] = keep[i];
     s_head = 0;
@@ -378,12 +429,13 @@ static void build_url(const job_t *j, char *out, size_t cap)
     out[o] = '\0';
 }
 
-static bool fetch(const job_t *j, int w)
+static esp_http_client_handle_t client_for(int w, const char *url)
 {
-    char url[TILES_URL_MAX + TILES_KEY_MAX + 32];
-    build_url(j, url, sizeof(url));
-    if (!url[0]) return false;
-
+    if (s_client[w]) {
+        if (esp_http_client_set_url(s_client[w], url) == ESP_OK) return s_client[w];
+        esp_http_client_cleanup(s_client[w]);
+        s_client[w] = NULL;
+    }
     esp_http_client_config_t cfg = {
         .url = url,
         .timeout_ms = 15000,
@@ -391,11 +443,31 @@ static bool fetch(const job_t *j, int w)
         /* Tile policies require an identifying agent; anonymous bulk clients
          * are exactly what gets blocked. */
         .user_agent = "Aether/1.0 (+https://github.com/; embedded map client)",
+        .keep_alive_enable = true,
     };
-    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    s_client[w] = esp_http_client_init(&cfg);
+    return s_client[w];
+}
+
+/* Drop the worker's connection; the next tile opens a new one. */
+static void client_drop(int w)
+{
+    if (!s_client[w]) return;
+    esp_http_client_close(s_client[w]);
+}
+
+static bool fetch(const job_t *j, int w)
+{
+    char url[TILES_URL_MAX + TILES_KEY_MAX + 32];
+    build_url(j, url, sizeof(url));
+    if (!url[0]) return false;
+
+    esp_http_client_handle_t c = client_for(w, url);
     if (!c) return false;
 
     bool ok = false;
+    /* The socket can be reused only if this response was read to its end. */
+    bool reusable = false;
     /* Counted by the caller, under the lock: two workers incrementing a plain
      * int is a lost count, and the map shows these numbers. */
     bool rejected = false;
@@ -403,50 +475,113 @@ static bool fetch(const job_t *j, int w)
     snprintf(path, sizeof(path), "%s/%s/%d/%d/%d.jpg", MAPS_ROOT, s_source, j->z, j->x, j->y);
     snprintf(tmp, sizeof(tmp), "%s.part", path);
 
-    if (esp_http_client_open(c, 0) == ESP_OK) {
-        esp_http_client_fetch_headers(c);
-        int status = esp_http_client_get_status_code(c);
-        if (status == 200) {
+    /* A kept-alive socket the server has since closed fails here, or at the
+     * headers: one retry on a fresh connection, then it is a real failure. */
+    int status = -1;
+    for (int attempt = 0; attempt < 2 && status < 0; attempt++) {
+        if (esp_http_client_open(c, 0) == ESP_OK && esp_http_client_fetch_headers(c) >= 0)
+            status = esp_http_client_get_status_code(c);
+        else client_drop(w);
+    }
+
+    if (status == 200) {
+        size_t total = 0;
+        bool checked = false, is_jpeg = false, fits = true;
+        int n = -1;
+        for (;;) {
+            const size_t want = total + CHUNK < TILE_MAX ? total + CHUNK : TILE_MAX;
+            if (!body_room(w, want) || total == s_body_cap[w]) { fits = false; break; }
+            const size_t room = s_body_cap[w] - total;
+            n = esp_http_client_read(c, (char *)s_body[w] + total, room < CHUNK ? (int)room : CHUNK);
+            if (n <= 0) break;
+            total += (size_t)n;
+            if (!checked && total >= 2) {
+                /* The renderer decodes JPEG in hardware; a PNG here would
+                 * be silently undecodable, so reject it loudly rather than
+                 * cache a tile that never draws. */
+                is_jpeg = s_body[w][0] == 0xFF && s_body[w][1] == 0xD8;
+                checked = true;
+                if (!is_jpeg) break;
+            }
+        }
+        reusable = n == 0 && esp_http_client_is_complete_data_received(c);
+        if (is_jpeg && fits && reusable && total > 0) {
             os_storage_ensure(path);
             FILE *f = fopen(tmp, "wb");
             if (f) {
-                int total = 0;
-                bool checked = false, is_jpeg = false;
-                int n;
-                while ((n = esp_http_client_read(c, (char *)s_buf[w], sizeof(s_buf[w]))) > 0) {
-                    if (!checked) {
-                        /* The renderer decodes JPEG in hardware; a PNG here
-                         * would be silently undecodable, so reject it loudly
-                         * rather than cache a tile that never draws. */
-                        is_jpeg = (n >= 2 && s_buf[w][0] == 0xFF && s_buf[w][1] == 0xD8);
-                        checked = true;
-                        if (!is_jpeg) break;
-                    }
-                    if (fwrite(s_buf[w], 1, (size_t)n, f) != (size_t)n) break;
-                    total += n;
-                    if (total > TILE_MAX) break;
-                }
-                fclose(f);
-                if (is_jpeg && total > 0 && total <= TILE_MAX) {
+                const bool written = fwrite(s_body[w], 1, total, f) == total;
+                if (fclose(f) == 0 && written) {
                     remove(path);
                     ok = (rename(tmp, path) == 0);   /* publish atomically */
-                } else {
-                    remove(tmp);
-                    if (checked && !is_jpeg) rejected = true;
                 }
+                if (!ok) remove(tmp);
             }
-        } else {
-            ESP_LOGW(TAG, "tile %d/%d/%d -> HTTP %d", j->z, j->x, j->y, status);
+        } else if (checked && !is_jpeg) {
+            rejected = true;
         }
-        esp_http_client_close(c);
+    } else if (status > 0) {
+        ESP_LOGW(TAG, "tile %d/%d/%d -> HTTP %d", j->z, j->x, j->y, status);
+        /* An error page is small: read it off so the socket stays usable. */
+        reusable = esp_http_client_flush_response(c, NULL) == ESP_OK;
     }
-    esp_http_client_cleanup(c);
+    if (!reusable) client_drop(w);
     if (rejected) {
         lock();
         s_stats.rejected++;
         unlock();
     }
     return ok;
+}
+
+/* WHICH JOB NEXT: the visible one nearest the centre of the view, whatever
+ * order the requests arrived in. The map asks for a tile when its own card
+ * read has failed, and those reads finish one by one, so arrival order is
+ * the card's order, not the screen's. Background (margin) jobs keep their
+ * queue order behind every visible one. Position in the ring; caller holds
+ * the lock and s_len > 0. */
+static int next_job(void)
+{
+    if (!s_view.valid) return 0;
+    int best = -1;
+    long best_d = 0;
+    const long world2 = 2L << s_view.z;
+    for (int i = 0; i < s_len; i++) {
+        const job_t *j = &s_queue[(s_head + i) % QUEUE_MAX];
+        if (j->background || j->z != s_view.z) continue;
+        /* Twice the offset from the centre, the shorter way round the globe. */
+        long dx = (2L * j->x + 1 - s_view.x2) % world2;
+        if (dx < 0) dx += world2;
+        if (dx > world2 / 2) dx -= world2;
+        const long dy = 2L * j->y + 1 - s_view.y2;
+        const long d = dx * dx + dy * dy;
+        if (best < 0 || d < best_d) { best = i; best_d = d; }
+    }
+    return best < 0 ? 0 : best;
+}
+
+/* Saved by a download a moment ago: a visible request can come in between
+ * the file landing and the map reading the log. Caller holds the lock. */
+static bool landed_recently(const job_t *j)
+{
+    const uint32_t kept = s_landed_count < LANDED_MAX ? s_landed_count : LANDED_MAX;
+    for (uint32_t i = 0; i < kept; i++) {
+        const tiles_key_t *k = &s_landed[i];
+        if (k->z == j->z && k->x == j->x && k->y == j->y) return true;
+    }
+    return false;
+}
+
+/* Called with the lock held. */
+static void landed(const job_t *j)
+{
+    s_landed[s_landed_count % LANDED_MAX] = (tiles_key_t){j->z, j->x, j->y};
+    s_landed_count++;
+}
+
+/* How many workers fetch for the configured source (svc_tiles.h). */
+static int worker_limit(void)
+{
+    return strcmp(s_url, TILES_DEFAULT_URL) == 0 ? TILES_WORKERS : TILES_WORKERS_OTHER;
 }
 
 static void worker(void *arg)
@@ -456,19 +591,27 @@ static void worker(void *arg)
         /* Blocks until something is queued, rather than polling. The timeout is
          * the safety net for a count that pruning left ahead of the queue, and
          * for coming back online with work already waiting. */
+        /* A worker past the source's limit takes nothing, not even a wake-up
+         * meant for the others. */
+        if (w >= worker_limit()) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
         xSemaphoreTake(s_work, pdMS_TO_TICKS(IDLE_MS));
 
         if (!svc_tiles_online()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
 
         job_t j;
         bool have = false;
-        int64_t start_at = 0;
 
+        bool skip = false;
         lock();
         if (s_len > 0) {
-            j = s_queue[s_head];
+            const int pick = next_job();
+            j = s_queue[(s_head + pick) % QUEUE_MAX];
+            /* Close the gap: everything ahead of the pick moves back one. */
+            for (int k = pick; k > 0; k--)
+                s_queue[(s_head + k) % QUEUE_MAX] = s_queue[(s_head + k - 1) % QUEUE_MAX];
             s_head = (s_head + 1) % QUEUE_MAX;
             s_len--;
+            skip = !j.background && landed_recently(&j);
             s_stats.pending = s_len;
             s_active[w] = j;
             s_busy[w] = true;
@@ -478,7 +621,10 @@ static void worker(void *arg)
         unlock();
 
         if (!have) continue;
-        if (tile_on_card(j.z, j.x, j.y)) {
+        /* ONE CARD LOOKUP PER TILE. A visible request comes from the map
+         * after its own read of the tile failed, so it is not looked up
+         * again; only margin tiles, which the map never reads, are. */
+        if (skip || (j.background && tile_on_card(j.z, j.x, j.y))) {
             lock();
             s_busy[w] = false;
             s_stats.active--;
@@ -486,20 +632,14 @@ static void worker(void *arg)
             continue;
         }
 
+        /* Claim the next start in the shared schedule before letting go of
+         * the lock, so workers stagger by POLITE_MS instead of leaving at
+         * once. */
         lock();
-        {
-            /* Claim the next slot in the shared politeness schedule BEFORE
-             * letting go of the lock, so two workers stagger by POLITE_MS
-             * instead of both leaving at once. Concurrency here is for
-             * overlapping one tile's round trip with another's transfer; it is
-             * not licence to ask faster. */
-            const int64_t now = now_ms();
-            start_at = s_next_ms > now ? s_next_ms : now;
-            s_next_ms = start_at + POLITE_MS;
-        }
+        const int64_t now = esp_timer_get_time() / 1000;
+        const int64_t start_at = s_next_ms > now ? s_next_ms : now;
+        s_next_ms = start_at + POLITE_MS;
         unlock();
-
-        const int64_t now = now_ms();
         if (start_at > now) vTaskDelay(pdMS_TO_TICKS(start_at - now));
 
         const bool ok = fetch(&j, w);
@@ -507,10 +647,9 @@ static void worker(void *arg)
         lock();
         s_busy[w] = false;
         s_stats.active--;
-        if (ok) s_stats.done++;
+        if (ok) { s_stats.done++; landed(&j); }
         else    s_stats.failed++;
         unlock();
-        if (ok) s_generation++;
     }
 }
 
@@ -521,8 +660,16 @@ void svc_tiles_init(void)
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_work) s_work = xSemaphoreCreateCounting(QUEUE_MAX, 0);
     for (int w = 0; w < TILES_WORKERS; w++) {
+#ifdef ESP_PLATFORM
+        /* Their 6 KB stacks in PSRAM, not in the internal RAM the DMA
+         * reserve needs: a worker only touches sockets and the card through
+         * buffers of its own (s_body, in PSRAM too). */
+        xTaskCreatePinnedToCoreWithCaps(worker, "tiles", 6144, (void *)(intptr_t)w, 2,
+                                        &s_task[w], 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
         xTaskCreatePinnedToCore(worker, "tiles", 6144, (void *)(intptr_t)w, 2,
                                 &s_task[w], 1);
+#endif
     }
 }
 
@@ -535,4 +682,17 @@ void svc_tiles_stats(tiles_stats_t *out)
     unlock();
 }
 
-uint32_t svc_tiles_generation(void) { return s_generation; }
+int svc_tiles_landed(uint32_t *cursor, tiles_key_t *out, int cap)
+{
+    if (!cursor || !out || cap <= 0) return 0;
+    lock();
+    int n = 0;
+    if (s_landed_count - *cursor > LANDED_MAX) {
+        *cursor = s_landed_count;
+        n = -1;
+    } else {
+        while (*cursor != s_landed_count && n < cap) out[n++] = s_landed[(*cursor)++ % LANDED_MAX];
+    }
+    unlock();
+    return n;
+}
