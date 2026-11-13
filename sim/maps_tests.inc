@@ -28,6 +28,20 @@ static bool maps_test_target(const char *text)
            a.y2 < lv_display_get_vertical_resolution(NULL);
 }
 
+static bool maps_test_layer_fits(const char *text)
+{
+    lv_obj_t *label = find_by_text(lv_screen_active(), text);
+    lv_obj_t *row = label ? lv_obj_get_parent(lv_obj_get_parent(label)) : NULL;
+    if (!row || !lv_obj_is_visible(row)) return false;
+    lv_area_t a, panel;
+    lv_obj_get_coords(row, &a);
+    lv_obj_get_coords(lv_obj_get_parent(row), &panel);
+    return lv_obj_get_height(row) >= OS_ROW_MIN &&
+           a.x1 >= panel.x1 && a.x2 <= panel.x2 &&
+           a.y1 >= panel.y1 && a.y2 <= panel.y2 &&
+           a.y2 < lv_display_get_vertical_resolution(NULL);
+}
+
 static lv_obj_t *maps_test_marker(lv_obj_t *root)
 {
     if (lv_obj_get_width(root) == 16 && lv_obj_get_height(root) == 16 &&
@@ -258,7 +272,13 @@ static int run_maps_test(void)
         if (layers) {
             lv_obj_get_coords(layers, &layer_area);
             int x = (layer_area.x1+layer_area.x2)/2, y = (layer_area.y1+layer_area.y2)/2;
-            tap(x,y,60); step("layers have visible close action", maps_test_visible("Close layers"));
+            tap(x,y,60);
+            step("layers have a title and visible close icon", maps_test_visible("Layers") && maps_test_visible(AETHER_SYM_CLOSE));
+            step("layers omit the explanatory footer", !maps_test_visible("Layers only change what is shown."));
+            step("layers close target meets the touch floor", maps_test_target(AETHER_SYM_CLOSE));
+            step("all layer rows fit without scrolling", maps_test_layer_fits("Air traffic") &&
+                 maps_test_layer_fits("Mesh nodes") && maps_test_layer_fits("Waypoints"));
+            maps_test_shot(wide ? "layers-landscape" : "layers-portrait");
             lv_obj_t *label = find_by_text(lv_screen_active(), "Mesh nodes");
             lv_obj_t *row = label ? lv_obj_get_parent(lv_obj_get_parent(label)) : NULL;
             lv_obj_t *sw = row ? lv_obj_get_child(row, -1) : NULL;
@@ -272,7 +292,9 @@ static int run_maps_test(void)
                 lv_area_t a; lv_obj_get_coords(label, &a);
                 tap((a.x1+a.x2)/2, (a.y1+a.y2)/2, 30);
             }
-            tap(x,y,60); step("same layers target closes without toggling", !maps_test_visible("Close layers"));
+            tap(x,y,60); step("same layers target closes without toggling", !maps_test_visible("Layers"));
+            tap(x,y,60);
+            step("close icon dismisses layers", click_text(AETHER_SYM_CLOSE) && !maps_test_visible("Layers"));
         } else step("layers control exists", false);
         os_app_home();
         mesh_node_t *old = mesh_nodedb_find(MESH_NODES_MAX - 2);
@@ -420,6 +442,13 @@ static int run_maps_test(void)
     for (int l = 0; l < OS_LANG_COUNT; l++) {
         os_app_home(); os_i18n_set_lang((os_lang_t)l);
         app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(80);
+        if (click_text(LV_SYMBOL_LIST)) {
+            settle(30);
+            audit_obj(lv_screen_active(), "maps-layers", langs[l]);
+            char shot[48]; snprintf(shot, sizeof shot, "layers-%s", langs[l]);
+            maps_test_shot(shot);
+            step("localized layers close icon works", click_text(AETHER_SYM_CLOSE));
+        } else step("localized layers reachable", false);
         int w = lv_display_get_horizontal_resolution(NULL), h = lv_display_get_vertical_resolution(NULL);
         tap((w-106)/2, 48+(h-48)/2, 30);
         click_text("NODE2048 · !00000800"); settle(30);

@@ -819,9 +819,11 @@ nodes use green/amber circles. Both selected types have a halo and contrasted
 labels. Hit storage covers all 2048 nodes, not just 24. Taps within a 44px radius
 that include multiple entities offer a scrollable identity picker.
 
-Layers have an explicit 96px close action, 96px whole-row toggles, position
-counts and an explanation that only visualization changes. They do not operate
-radios. The opening control remains usable to close the panel again.
+Layers have a title with a transparent 96px close target, subtle row dividers,
+96px whole-row toggles and secondary position counts. They only change
+visualization; they do not operate radios. Landscape places the panel at the
+top left so all three rows fit without scrolling. The opening control remains
+usable to close the panel again.
 
 Location-off uses a bounded 560px dialog with an input-blocking scrim and 96px
 actions. The location target stays visible while waiting for a fix; the separate

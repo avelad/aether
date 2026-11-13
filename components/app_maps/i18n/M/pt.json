@@ -1,7 +1,6 @@
 {
   "M_ATTRIB": "© OpenStreetMap",
   "M_CHOOSE": "Escolher elemento",
-  "M_CLOSE_LAYERS": "Fechar camadas",
   "M_DECLARED_HEIGHT": "Altura declarada",
   "M_DETAIL": "Detalhe",
   "M_FETCHING": "A descarregar",
@@ -9,7 +8,6 @@
   "M_GPS_OFF_TITLE": "A localização está desligada",
   "M_GPS_ON_BTN": "Ativar a localização",
   "M_LAYERS": "Camadas",
-  "M_LAYER_NOTE": "As camadas só mudam a visualização.",
   "M_LYR_AIR": "Tráfego aéreo",
   "M_LYR_MESH": "Nós da malha",
   "M_LYR_WP": "Waypoints",

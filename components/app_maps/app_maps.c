@@ -2805,6 +2805,7 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -2824,10 +2825,11 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
     lv_obj_set_scrollable(text, false);
     lv_obj_set_size(text, 0, LV_SIZE_CONTENT); lv_obj_set_flex_grow(text, 1);
     lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(text, 6, LV_PART_MAIN);
     lv_obj_t *l = lv_label_create(text);
     lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(l, label);
-    lv_obj_set_style_pad_left(l, 8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(l, &aether_font_26, 0);
     lv_obj_t *count = lv_label_create(text);
     lv_obj_set_style_text_font(count, &aether_font_20, 0);
     lv_obj_set_style_text_color(count, lv_color_hex(0xaab6c4), 0);
@@ -2840,6 +2842,11 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
     if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_set_clickable(sw, false);
     lv_obj_set_size(sw, 64, 36);
+    if (flag != &s_show_wp) {
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(0x2b323b), 0);
+    }
 }
 
 static void build_layers_sheet(void)
@@ -2854,28 +2861,45 @@ static void build_layers_sheet(void)
     lv_obj_center(s_layers);
     lv_obj_set_style_bg_color(s_layers, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_layers, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_layers, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_layers, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_layers, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_layers, 8, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_layers, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_layers, lv_color_hex(0x303740), 0);
+    lv_obj_set_style_radius(s_layers, 18, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_layers, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_layers, 0, 0);
+    lv_obj_set_style_pad_bottom(s_layers, 16, 0);
+    lv_obj_set_style_pad_row(s_layers, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_layers, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(s_layers, true);
     lv_obj_set_hidden(s_layers, true);
 
-    lv_obj_t *close = lv_button_create(s_layers);
-    lv_obj_set_size(close, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_t *header = lv_obj_create(s_layers);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_clickable(header, false);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_border_width(header, 1, 0);
+    lv_obj_set_style_border_side(header, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_color(header, lv_color_hex(0x2b323b), 0);
+    lv_obj_t *title = lv_label_create(header);
+    lv_obj_set_width(title, 0);
+    lv_obj_set_flex_grow(title, 1);
+    lv_obj_set_style_text_font(title, &aether_font_32, 0);
+    lv_label_set_text(title, T(M_LAYERS));
+    lv_obj_t *close = lv_button_create(header);
+    lv_obj_set_size(close, OS_ROW_MIN, OS_ROW_MIN);
+    lv_obj_set_style_bg_opa(close, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(close, 0, 0);
+    lv_obj_set_style_shadow_width(close, 0, 0);
+    lv_obj_set_style_text_color(close, lv_color_hex(0xaab6c4), 0);
     lv_obj_add_event_cb(close, layers_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *title = lv_label_create(close);
-    lv_label_set_text(title, T(M_CLOSE_LAYERS)); lv_obj_center(title);
+    lv_obj_t *icon = lv_label_create(close);
+    lv_obj_set_style_text_font(icon, &aether_icons_28, 0);
+    lv_label_set_text(icon, AETHER_SYM_CLOSE); lv_obj_center(icon);
     layer_row(s_layers, T(M_LYR_AIR),  0x0a84ff, s_show_air,  &s_show_air);
     layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
     layer_row(s_layers, T(M_LYR_WP),   WP_PURPLE, s_show_wp,   &s_show_wp);
-    lv_obj_t *note = lv_label_create(s_layers);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(note, &aether_font_20, 0);
-    lv_label_set_text(note, T(M_LAYER_NOTE));
-
 }
 
 static void map_layout(lv_event_t *e)
@@ -2892,7 +2916,7 @@ static void map_layout(lv_event_t *e)
             lv_obj_align(buttons[i], LV_ALIGN_TOP_RIGHT, -16-i*MAP_BTN_STEP, 24);
         lv_obj_set_width(s_card, 376);
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_LEFT, 16, -s_card_off);
-        lv_obj_align(s_layers, LV_ALIGN_TOP_LEFT, 16, 112);
+        lv_obj_align(s_layers, LV_ALIGN_TOP_LEFT, 16, 24);
     } else {
         lv_obj_align(s_plus, LV_ALIGN_TOP_RIGHT, -16, 24);
         lv_obj_align(s_minus, LV_ALIGN_TOP_RIGHT, -16, 24+MAP_BTN_STEP);
@@ -2902,6 +2926,8 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -(s_card_off+OS_ROW_MIN+OS_TOUCH_GAP+32));
         lv_obj_align(s_layers, LV_ALIGN_CENTER, 0, 0);
     }
+    lv_obj_set_style_max_height(s_layers, wide ? lv_obj_get_height(s_stage)-48 :
+                                LV_PCT(80), 0);
     lv_obj_set_style_max_height(s_card, wide ? LV_PCT(76) : LV_PCT(60), 0);
     lv_obj_set_scrollable(s_card, true);
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);

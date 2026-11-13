@@ -1,7 +1,6 @@
 {
   "M_ATTRIB": "© OpenStreetMap",
   "M_CHOOSE": "Choose item",
-  "M_CLOSE_LAYERS": "Close layers",
   "M_DECLARED_HEIGHT": "Declared height",
   "M_DETAIL": "Detail",
   "M_FETCHING": "Downloading",
@@ -9,7 +8,6 @@
   "M_GPS_OFF_TITLE": "Location is switched off",
   "M_GPS_ON_BTN": "Switch location on",
   "M_LAYERS": "Layers",
-  "M_LAYER_NOTE": "Layers only change what is shown.",
   "M_LYR_AIR": "Air traffic",
   "M_LYR_MESH": "Mesh nodes",
   "M_LYR_WP": "Waypoints",
