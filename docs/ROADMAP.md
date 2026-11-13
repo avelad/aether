@@ -267,7 +267,7 @@ requirements are resolved.
 | Favourites, search, sort | ✅ | |
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck |
 | Traceroute | ✅ | Both ways with a stock T-Deck |
-| Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; mobile waypoint display validated by the user |
+| Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; mobile waypoint display validated by the user. Map crosshair selection, confirmation, draft location adjustment and contextual help validated in the simulator on both panels and orientations |
 | Critical alerts (`ALERT_APP`, port 11) | ✅ | Received from a stock T-Deck; full-screen ring and sending covered by simulator tests and hardware functionality checked by the user ([MESHTASTIC §4.4](apps/MESHTASTIC.md#44-critical-alerts)) |
 | Acknowledged pages (Aether private, port 256) | ✅ | Human confirmation separate from radio ACKs; independent wire/storage vectors; hardware functionality checked by the user ([MESHTASTIC §4.7](apps/MESHTASTIC.md#47-acknowledged-pages-aether-private-v1)) |
 | LoRa on V1's LR2021 (TFT model) | ✅ | 868 MHz both ways with a stock T-Deck, DMs acknowledged, the real mesh decoded on LongFast ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)); 2.4 GHz hardware-validated by the user |

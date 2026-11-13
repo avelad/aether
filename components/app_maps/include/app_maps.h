@@ -20,11 +20,19 @@ void app_maps_focus_mesh_node(uint32_t node, double lat, double lon);
 void app_maps_focus_waypoint(uint32_t id, double lat, double lon);
 
 /* The waypoint seam, both ways. `open` is the card's Detail button (the waypoint
- * id, and app_meshtastic opens its detail); `create` is a long press on the empty
- * map, with the place under the finger, and app_meshtastic opens its editor
- * there. Registered rather than called for the reason above. */
+ * id, and app_meshtastic opens its detail); `create` follows confirmation of
+ * the map's location picker, and app_meshtastic opens its editor there.
+ * Registered rather than called for the reason above. */
 void app_maps_set_waypoint_handler(void (*open)(uint32_t id),
                                    void (*create)(double lat, double lon));
+
+/* Adjust an unsent draft's location. Opens Maps and returns to the caller's
+ * callback on confirmation or Cancel/Back; leaving with Home discards the
+ * picker. The callback must restore its draft without sending it. */
+bool app_maps_pick_location(double lat, double lon,
+                            void (*done)(bool accepted, double lat, double lon));
+/* A successful waypoint creation completes the map's introductory help. */
+void app_maps_waypoint_created(void);
 
 /* The way back: the card over the map carries a button to the aircraft's full
  * Remote ID detail, and this is how app_traffic lends it that.

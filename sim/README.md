@@ -130,7 +130,8 @@ store and NVS. The focused checks run in `test/ui/run.sh`; `--test-maps` also
 checks search, selection and cross-app return for node 2048.
 
 `AETHER_TEST_MESH_WAYPOINTS_ONLY=1 ./sim/build/aether_sim --test-meshtastic`
-runs the waypoint transport and UI checks, including the map's 500 ms hold.
+runs the waypoint transport and UI checks, including the map's 500 ms hold,
+location confirmation, draft adjustment/cancellation and return to Maps.
 Use isolated NVS/store/card fixtures as for the complete Meshtastic suite.
 The hold checks use elapsed LVGL milliseconds, independent of frame rendering
 speed. `AETHER_TEST_SHOTS` also captures the editor reached by the hold.
@@ -461,7 +462,10 @@ Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of
 Maps assertions: `--test-maps` checks 2048 visible/selectable nodes, coincident
 markers, stable controls, whole-row layers, GNSS actions and a single no-fix
 notice, stale-node policy and exact
-camera/zoom/selection return in both orientations. It also requires the zoom
+camera/zoom/selection return in both orientations. The waypoint picker checks
+confirmation and Cancel/Back, touch targets, rotation, zoom anchoring and a
+64-pixel drag against an independent Web Mercator longitude calculation.
+It also requires the zoom
 badge to be absent and the transparent distance rulers to stay bottom-right
 through pinch zoom, and covers continuous pinch zoom: intermediate scales,
 the anchor under the fingers, a tile-level change mid-gesture, reversal
@@ -471,6 +475,9 @@ frames at 1x, 1.5x, the level change and the fallback. Level choice, hysteresis 
 PPA scale grid run in `test/host/test_maps_zoom.c`. Known-answer ground resolutions, metre/foot/mile conversions,
 latitude correction and the fitted world tile run in `test/host/test_maps_scale.c`.
 Camera state is read through a simulator-only seam rather than a visible zoom label.
+`AETHER_MAPS_HELP_ONLY=1` selects the focused introductory-help checks: touch
+pass-through, eight visible seconds with a covering-sheet pause, persisted
+completion and Back precedence for the location dialog above the picker.
 It **replaces the node file**,
 so an explicit isolated `AETHER_SIM_SD` and completed-setup NVS are required.
 `test/ui/run.sh` creates this sandbox automatically. Use `--panel tft` and

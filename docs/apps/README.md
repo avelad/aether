@@ -125,7 +125,10 @@ drawn on top of it.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,
   which offers a way back to the same map view. Overlapping entities offer a
   picker.
-- A long press on the map creates a Meshtastic waypoint there.
+- A long press on the map or the pin button opens a waypoint location picker.
+  Pan and zoom beneath its crosshair, then confirm the location before naming
+  and sending the Meshtastic waypoint. Unsent drafts can adjust their location
+  without losing their other fields.
 - Centres once on the first GPS fix and marks your position. Manual pan or zoom
   retains the chosen area if that first fix arrives later; Locate explicitly
   centres on your position.

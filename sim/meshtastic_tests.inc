@@ -1347,7 +1347,7 @@ static void mesh_test_waypoints_ui(void)
     step("its card names it, glyph first", has_text("\xF0\x9F\x9A\x97 Aparcamiento"));
 
     /* LONG PRESS on empty map: a short tap only puts the card away, a hold opens
-     * the editor at that place. */
+     * the map picker; only confirmation opens the editor at that place. */
     os_app_home();
     app_maps_focus(40.4168, -3.7038, NULL);
     os_app_open("maps");
@@ -1362,21 +1362,37 @@ static void mesh_test_waypoints_ui(void)
     while (lv_tick_elaps(hold_t0) < 120) settle(1);
     step("a hold that has not finished opens nothing",
          lv_tick_elaps(hold_t0) < 500 && !strcmp(os_app_current(), "maps"));
-    while (!strcmp(os_app_current(), "maps") && lv_tick_elaps(hold_t0) < 1000)
+    while (!find_visible(lv_screen_active(), "Use location") && lv_tick_elaps(hold_t0) < 1000)
         settle(1);
-    step("a 500 ms hold opens the editor before release",
-         lv_tick_elaps(hold_t0) >= 500 && !strcmp(os_app_current(), "meshtastic") &&
-         has_text("New waypoint"));
+    step("a 500 ms hold previews the point before release",
+         lv_tick_elaps(hold_t0) >= 500 && !strcmp(os_app_current(), "maps") &&
+         has_text("Use location"));
     os_ui_sim_touch(100, 900, false);
     settle(200);
-    step("releasing the completed hold keeps the editor open",
-         !strcmp(os_app_current(), "meshtastic") && has_text("New waypoint"));
+    step("releasing the completed hold keeps the preview open",
+         !strcmp(os_app_current(), "maps") && has_text("Use location"));
+    test_shot("wp_map_preview");
+    step("confirmation opens the waypoint editor", click_text("Use location"));
+    settle(100);
+    step("confirmed point opens the editor", !strcmp(os_app_current(), "meshtastic") && has_text("New waypoint"));
     test_shot("wp_map_hold_editor");
     step("it offers to send on the primary channel", has_text("Send on #LongFast"));
     step("sending with no name is refused", click_text("Send on #LongFast"));
     settle(60);
     step("and says why", has_text("Give it a name"));
     step("nothing was queued or stored", mesh_wps_find(6002) != NULL && mesh_wps_count() == 1);
+    app_meshtastic_sim_editor_name("Draft location");
+    step("unsent draft offers location adjustment", click_text("Adjust location")); settle(100);
+    step("adjustment stays on the map", !strcmp(os_app_current(), "maps") && has_text("Use location"));
+    step("cancel adjustment", click_text("Cancel")); settle(100);
+    step("cancel restores the editor and its name", !strcmp(os_app_current(), "meshtastic") &&
+         has_text("New waypoint") && has_text("Draft location"));
+    step("adjust the same draft again", click_text("Adjust location")); settle(100);
+    step("accept adjusted location", click_text("Use location")); settle(100);
+    step("confirmation also retains the draft", !strcmp(os_app_current(), "meshtastic") &&
+         has_text("Draft location") && mesh_wps_count() == 1);
+    os_view_pop(); settle(100);
+    step("draft Back retains its return to the map", !strcmp(os_app_current(), "maps"));
     os_app_home();
 }
 

@@ -30,8 +30,12 @@
   "M_VIEW_NODE": "Knoten ansehen",
   "M_WITH_POSITION": "%u mit Position",
   "M_WP_ACTIVE": "%u aktiv",
+  "M_WP_ADD": "Wegpunkt hinzufügen",
+  "M_WP_ADJUST": "Karte verschieben, um den Punkt anzupassen",
+  "M_WP_CANCEL": "Abbrechen",
   "M_WP_FROM": "von %s",
-  "M_WP_HINT": "Karte lange drücken, um einen Wegpunkt zu setzen",
+  "M_WP_HINT": "Einen Punkt auf der Karte gedrückt halten",
   "M_WP_LOCKED_TO": "Gesperrt für %s",
-  "M_WP_LOCKED_YOU": "Nur du kannst es bearbeiten"
+  "M_WP_LOCKED_YOU": "Nur du kannst es bearbeiten",
+  "M_WP_USE": "Position verwenden"
 }

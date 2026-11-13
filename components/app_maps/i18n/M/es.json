@@ -30,8 +30,12 @@
   "M_VIEW_NODE": "Ver nodo",
   "M_WITH_POSITION": "%u con posición",
   "M_WP_ACTIVE": "%u activos",
+  "M_WP_ADD": "Añadir waypoint",
+  "M_WP_ADJUST": "Mueve el mapa para ajustar el punto",
+  "M_WP_CANCEL": "Cancelar",
   "M_WP_FROM": "de %s",
-  "M_WP_HINT": "Mantén pulsado el mapa para fijar un waypoint",
+  "M_WP_HINT": "Mantén pulsado un punto del mapa",
   "M_WP_LOCKED_TO": "Bloqueado a %s",
-  "M_WP_LOCKED_YOU": "Solo tú puedes editarlo"
+  "M_WP_LOCKED_YOU": "Solo tú puedes editarlo",
+  "M_WP_USE": "Usar ubicación"
 }

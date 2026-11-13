@@ -348,9 +348,14 @@ static void input_extra_pass(int wide)
     input_test_real("mesh-node-search", wide);
     app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(100);
     int y = lv_display_get_vertical_resolution(NULL) / 2;
-    os_ui_sim_touch(100, y, true); settle(420);
+    os_ui_sim_touch(100, y, true);
+    const uint32_t hold_t0 = lv_tick_get();
+    while (lv_tick_elaps(hold_t0) < 600) settle(1);
     os_ui_sim_touch(100, y, false); settle(100);
-    step("map long press opens waypoint editor", !strcmp(os_app_current(), "meshtastic") &&
+    step("map hold previews the location", !strcmp(os_app_current(), "maps") &&
+         find_by_text(input_test_foreground(), "Use location"));
+    step("confirm waypoint location", input_test_click("Use location")); settle(100);
+    step("confirmed map position opens waypoint editor", !strcmp(os_app_current(), "meshtastic") &&
          find_by_text(input_test_foreground(), "New waypoint"));
     input_test_real("mesh-waypoint-editor", wide);
     os_app_open("settings");

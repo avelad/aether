@@ -33,6 +33,7 @@
 #include "maps_zoom.h"
 #include "esp_log.h"
 #include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
+#include "nvs.h"
 #include "os_air_marker.h"
 #include "os_core.h"
 #include "os_haptic.h"
@@ -536,6 +537,25 @@ static lv_timer_t *s_lp_timer;
 static uint32_t   s_focus_node;
 static void (*s_mesh_handler)(uint32_t num);
 static lv_obj_t  *s_hint;
+static lv_obj_t *s_wp_help, *s_add_wp, *s_pick_panel, *s_pick_coords;
+static bool s_help_done, s_help_visible, s_help_busy;
+static uint32_t s_help_elapsed, s_help_tick;
+static struct {
+    bool active;
+    int32_t x, y;              /* stage-local centre of the unobscured map */
+    double lat, lon;
+    maps_view_t origin;
+    bool followed;
+    uint32_t node, wp;
+    char id[ODID_ID_SIZE + 1];
+    void (*done)(bool accepted, double lat, double lon);
+} s_pick;
+static void pick_layout(void);
+static void pick_begin(double lat, double lon);
+static void pick_update(void);
+static void pick_finish(bool accepted);
+static void help_sync(bool tiles_busy);
+static void map_layout(lv_event_t *e);
 /* The soft-permission pair: a chip that says the receiver is off, and the
  * sheet that offers to switch it on. See os_app_t's `wants_gps`. */
 static lv_obj_t  *s_gpschip;
@@ -545,17 +565,17 @@ static maps_scale_t s_scale;
 static lv_timer_t *s_timer;
 static lv_obj_t *s_choice;
 static lv_obj_t *s_layer_air_count, *s_layer_mesh_count, *s_layer_wp_count;
-static uint32_t s_hint_t0;   /* when the map opened: the first-use hint is brief */
 static bool s_reveal_pending;
 EXT_RAM_BSS_ATTR static struct { uint32_t node; uint32_t wp; char id[ODID_ID_SIZE + 1]; } s_choices[MESH_NODES_MAX + HIT_MAX + MESH_WPS_MAX];
-static struct {
+typedef struct {
     bool valid, restoring;
     double lat, lon;
     int zoom, edge;
     uint32_t node;
     uint32_t wp;
     char id[ODID_ID_SIZE + 1];
-} s_return;
+} maps_return_t;
+static maps_return_t s_return;
 
 bool app_maps_has_return(void) { return s_return.valid; }
 bool app_maps_return(void)
@@ -883,6 +903,32 @@ void app_maps_set_waypoint_handler(void (*open)(uint32_t id),
     s_wp_create = create;
 }
 
+void app_maps_waypoint_created(void)
+{
+    s_help_done = true;
+    nvs_handle_t nvs;
+    if (nvs_open("maps", NVS_READWRITE, &nvs) != ESP_OK) return;
+    if (nvs_set_i32(nvs, "wp_help_done", 1) == ESP_OK) nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
+bool app_maps_pick_location(double lat, double lon,
+                            void (*done)(bool accepted, double lat, double lon))
+{
+    if (!done || !board_sd_mounted() || !isfinite(lat) || !isfinite(lon) ||
+        fabs(lat) > 85.0511 || fabs(lon) > 180.0) return false;
+    /* Opening Maps destroys the editor's widgets. Its caller owns a saved
+     * draft and restores it from the callback, including on Cancel. */
+    const maps_return_t back = s_return;
+    app_maps_focus(lat, lon, NULL);
+    os_app_open("maps");
+    if (!s_stage || strcmp(os_app_current(), "maps")) return false;
+    s_return = back;
+    s_pick.done = done;
+    pick_begin(lat, lon);
+    return true;
+}
+
 static void card_update(void);
 
 /* Nothing is selected any more. Both focuses, always: leaving one set would put
@@ -1124,7 +1170,7 @@ static void card_update(void)
     if (!s_card) return;
     if ((s_layers && !lv_obj_is_hidden(s_layers)) ||
         (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) || s_choice) {
-        card_hide(); return;
+        card_hide(); help_sync(s_help_busy); return;
     }
     if (s_focus_wp != 0) { card_update_wp(); return; }
     if (s_focus_node != 0) { card_update_node(); return; }
@@ -1427,6 +1473,27 @@ static void draw_wp(lv_event_t *ev)
             plate.x1 += 8; plate.y1 += 5;
             lv_draw_label(layer, &cl, &plate);
         }
+    }
+
+    if (s_pick.active) {
+        /* The open centre shows the exact map feature. A dark halo keeps the
+         * crosshair legible over both pale roads and dark satellite tiles. */
+        const int32_t x = a.x1 + s_pick.x, y = a.y1 + s_pick.y;
+        for (int pass = 0; pass < 2; pass++) {
+            lv_draw_line_dsc_t line; lv_draw_line_dsc_init(&line);
+            line.color = lv_color_hex(pass ? 0xffffff : 0x0b0e12);
+            line.width = pass ? 3 : 7;
+            const int arms[4][4] = {{-30,0,-12,0},{12,0,30,0},{0,-30,0,-12},{0,12,0,30}};
+            for (int i = 0; i < 4; i++) {
+                line.p1 = (lv_point_precise_t){x + arms[i][0], y + arms[i][1]};
+                line.p2 = (lv_point_precise_t){x + arms[i][2], y + arms[i][3]};
+                lv_draw_line(layer, &line);
+            }
+        }
+        lv_draw_arc_dsc_t arc; lv_draw_arc_dsc_init(&arc);
+        arc.center = (lv_point_t){x, y}; arc.radius = 10; arc.width = 3;
+        arc.color = lv_color_hex(WP_PURPLE); arc.start_angle = 0; arc.end_angle = 359;
+        lv_draw_arc(layer, &arc);
     }
 
     /* THE LONG-PRESS RING. Not drawn for the first moments of a touch -- every
@@ -1818,6 +1885,8 @@ static void present_geometry(void)
     if (s_wp) lv_obj_invalidate(s_wp);
     card_update();
 
+    pick_update();
+
     scale_update();
 }
 
@@ -2064,20 +2133,18 @@ static void draw(void)
     /* Tiles being read from the card say nothing: they are a moment away. */
     else if (missing > 0 && tile_pending > 0) lv_label_set_text(s_hint, "");
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
-    /* GNSS state belongs to its chip, never a second copy in the tile hint. */
-    /* The first-use hint: brief, and only while there is nothing to tap. */
-    else if (s_wp_create && s_show_wp && lv_tick_elaps(s_hint_t0) < 8000 &&
-             mesh_wps_active_count((uint32_t)time(NULL)) == 0)
-                                       lv_label_set_text(s_hint, T(M_WP_HINT));
     else                               lv_label_set_text(s_hint, "");
     /* Hidden rather than emptied: the plate above would otherwise sit on the
      * map as a small dark smudge with nothing in it. */
     int hint_y=s_gpschip && !lv_obj_is_hidden(s_gpschip) ?
         10+lv_obj_get_height(s_gpschip)+12 : 24;
+    if (s_pick.active && lv_obj_get_width(s_stage) > lv_obj_get_height(s_stage))
+        hint_y = 24+OS_ROW_MIN+OS_TOUCH_GAP;
     lv_obj_align(s_hint,LV_ALIGN_TOP_LEFT,16,hint_y);
     const char *ht = lv_label_get_text(s_hint);
     if (ht != NULL && ht[0] != '\0') lv_obj_set_hidden(s_hint, false);
     else                             lv_obj_set_hidden(s_hint, true);
+    help_sync(missing > 0);
 
     reveal_selection();
 }
@@ -2134,6 +2201,70 @@ static void place_geo_at(double lat, double lon, int32_t sx, int32_t sy)
     if (s_lon < -180.0) s_lon += 360.0;
 }
 
+static void pick_geo(double *lat, double *lon)
+{
+    lv_area_t stage; lv_obj_get_coords(s_stage, &stage);
+    screen_to_geo(stage.x1 + s_pick.x, stage.y1 + s_pick.y, lat, lon);
+    *lat = fmax(-85.0511, fmin(85.0511, *lat));
+    *lon = remainder(*lon, 360.0);
+}
+
+static void pick_update(void)
+{
+    if (!s_pick.active || !s_pick_coords) return;
+    double lat, lon; pick_geo(&lat, &lon);
+    s_pick.lat = lat; s_pick.lon = lon;
+    lv_label_set_text_fmt(s_pick_coords, "%.5f  %.5f", lat, lon);
+}
+
+static void pick_begin(double lat, double lon)
+{
+    s_pick.origin = (maps_view_t){s_lat, s_lon, s_zoom, s_edge,
+        lv_obj_get_width(s_stage), lv_obj_get_height(s_stage)};
+    s_pick.followed = s_followed;
+    s_pick.node = s_focus_node; s_pick.wp = s_focus_wp;
+    snprintf(s_pick.id, sizeof s_pick.id, "%s", s_focus_id);
+    s_pick.active = true;
+    s_followed = true;
+    /* The fitted world view has no pan. Enter an adjustable level before
+     * moving the pressed coordinate under the crosshair. */
+    if (s_zoom == 0) { s_zoom = 1; s_edge = TILE_PX; }
+    card_forget();
+    lv_obj_set_hidden(s_layers, true);
+    lv_obj_set_hidden(s_pick_panel, false);
+    pick_layout();
+    lv_area_t stage; lv_obj_get_coords(s_stage, &stage);
+    place_geo_at(lat, lon, stage.x1 + s_pick.x, stage.y1 + s_pick.y);
+    os_haptic_tick();
+    draw();
+}
+
+static void pick_finish(bool accepted)
+{
+    if (!s_pick.active) return;
+    double lat, lon; pick_geo(&lat, &lon);
+    void (*done)(bool, double, double) = s_pick.done;
+    s_pick.active = false;
+    s_pick.done = NULL;
+    lv_obj_set_hidden(s_pick_panel, true);
+    pick_layout();
+    if (done) { done(accepted, lat, lon); return; }
+    if (!accepted) {
+        s_lat = s_pick.origin.lat; s_lon = s_pick.origin.lon;
+        s_zoom = s_pick.origin.zoom; s_edge = s_pick.origin.edge;
+        s_followed = s_pick.followed;
+        s_focus_node = s_pick.node; s_focus_wp = s_pick.wp;
+        snprintf(s_focus_id, sizeof s_focus_id, "%s", s_pick.id);
+        draw();
+        return;
+    }
+    s_return.valid = true;
+    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom; s_return.edge = s_edge;
+    s_return.node = 0; s_return.wp = 0; s_return.id[0] = '\0';
+    s_show_wp = true;
+    if (s_wp_create) s_wp_create(lat, lon);
+}
+
 /* Is the point within a fingertip of anything already tappable? A hold on an
  * existing pin, node or aircraft is a hold on that, not a request for a new pin. */
 static bool hit_near(const lv_point_t *p)
@@ -2166,13 +2297,7 @@ static void lp_tick(lv_timer_t *t)
     double lat, lon;
     screen_to_geo(s_lp_x, s_lp_y, &lat, &lon);
     if (!s_wp_create || fabs(lat) > 90.0) return;
-    os_haptic_tick();
-    s_show_wp = true;                           /* a pin you cannot see is not one */
-    /* The way back, exactly as a card's Detail button leaves it. */
-    s_return.valid = true;
-    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom; s_return.edge = s_edge;
-    s_return.node = 0; s_return.wp = 0; s_return.id[0] = '\0';
-    s_wp_create(lat, lon);
+    pick_begin(lat, lon);
 }
 
 static void press_cb(lv_event_t *e)
@@ -2185,7 +2310,7 @@ static void press_cb(lv_event_t *e)
     s_lp_fired = false;
     lp_stop();
     lv_indev_t *indev = lv_indev_active();
-    if (!indev || !s_wp_create) return;
+    if (!indev || !s_wp_create || s_pick.active) return;
     lv_point_t p;
     lv_indev_get_point(indev, &p);
     /* Not under an open sheet or the card, and not on something tappable. */
@@ -2255,6 +2380,7 @@ static void tap_cb(lv_event_t *e)
     (void)e;
     lp_stop();
     if (s_lp_fired) { s_lp_fired = false; return; }   /* the release of a long press */
+    if (s_pick.active) return;
     if (s_drag_px > 10) return;          /* that was a pan, not a tap */
     lv_indev_t *indev = lv_indev_active();
     if (!indev || (s_hit_n == 0 && s_nhit_n == 0 && s_whit_n == 0)) return;
@@ -2304,7 +2430,7 @@ static void tap_cb(lv_event_t *e)
             int32_t dx = p.x-s_nhit[i].x, dy = p.y-s_nhit[i].y;
             if (dx*dx+dy*dy <= reach*reach) choice_add(index++, s_nhit[i].num, NULL, 0);
         }
-        card_hide(); return;
+        card_hide(); help_sync(s_help_busy); return;
     }
     size_t best = 0;
     int32_t best_d2 = reach * reach + 1;
@@ -2365,6 +2491,7 @@ static void drag_cb(lv_event_t *e)
 {
     lv_indev_t *indev = lv_indev_active();
     if (!indev) return;
+    if (s_lp_fired) return;  /* finish the hold before adjusting the map */
     /* Two fingers are a pinch, not a pan. Marked as a long drag so neither
      * the long-press ring nor the tap on release fires either. */
     if (s_pinch_tail || os_ui_touch_points(NULL, 0) >= 2) {
@@ -2425,10 +2552,17 @@ static void zoom_cb(lv_event_t *e)
     const double level = zoom_level();
     int z = delta > 0 ? (int)floor(level + 1e-6) + 1 : (int)ceil(level - 1e-6) - 1;
     if (z < ZOOM_MIN) z = ZOOM_MIN;
+    if (s_pick.active && z == 0) z = 1;
     if (z > ZOOM_MAX) z = ZOOM_MAX;
     if (z == s_zoom && s_edge == TILE_PX) return;
+    double lat = 0, lon = 0;
+    if (s_pick.active) pick_geo(&lat, &lon);
     s_zoom = z;
     s_edge = TILE_PX;
+    if (s_pick.active) {
+        lv_area_t stage; lv_obj_get_coords(s_stage, &stage);
+        place_geo_at(lat, lon, stage.x1 + s_pick.x, stage.y1 + s_pick.y);
+    }
     /* Zoom is manual navigation even before the receiver gets its first fix. */
     s_followed = true;
     draw();
@@ -2451,6 +2585,13 @@ static void zoom_cb(lv_event_t *e)
 static void frame_tick(lv_timer_t *timer)
 {
     (void)timer;
+    const uint32_t help_now = lv_tick_get();
+    if (s_help_visible) s_help_elapsed += help_now - s_help_tick;
+    s_help_tick = help_now;
+    if (s_help_elapsed >= 8000 && s_wp_help) {
+        s_help_visible = false;
+        lv_obj_set_hidden(s_wp_help, true);
+    }
     raster_poll();
     /* TILES THAT LANDED are no longer absent: forget just their misses, and
      * the next redraw reads only them from the card. Watched every frame, so
@@ -2500,6 +2641,12 @@ static void frame_tick(lv_timer_t *timer)
     /* Contacts on sheets or controls belong to those controls. */
     if ((s_layers && !lv_obj_is_hidden(s_layers)) ||
         (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) || s_choice) return;
+    if (s_pick.active) {
+        lv_area_t panel; lv_obj_get_coords(s_pick_panel, &panel);
+        for (int i = 0; i < 2; i++)
+            if (f[i].x >= panel.x1 && f[i].x <= panel.x2 &&
+                f[i].y >= panel.y1 && f[i].y <= panel.y2) return;
+    }
     const int mx = (f[0].x + f[1].x) / 2, my = (f[0].y + f[1].y) / 2;
     const double distance = hypot(f[1].x - f[0].x, f[1].y - f[0].y);
     if (distance < 8) return;
@@ -2544,6 +2691,7 @@ static void frame_tick(lv_timer_t *timer)
     const double previous_lat = s_lat, previous_lon = s_lon;
     int z = s_zoom, edge = s_edge;
     maps_zoom_resolve(s_pinch_world * distance / s_pinch_distance, world_fit(), &z, &edge);
+    if (s_pick.active && z == 0) { z = 1; edge = TILE_PX; }
     s_zoom = z;
     s_edge = edge;
     place_geo_at(s_pinch_lat, s_pinch_lon, mx, my);
@@ -2561,6 +2709,7 @@ static void gps_sheet_show(bool on)
         lv_obj_set_hidden(s_gps_scrim, false);
         lv_obj_move_foreground(s_gps_scrim);
     } else lv_obj_set_hidden(s_gps_scrim, true);
+    help_sync(s_help_busy);
 }
 
 static void gps_on_cb(lv_event_t *e)
@@ -2707,6 +2856,7 @@ static void tick(lv_timer_t *t)
             lv_obj_set_hidden(s_locate, false);
             lv_obj_set_style_text_opa(s_locate, st.valid ? LV_OPA_COVER : LV_OPA_40, 0);
         }
+        if (s_pick.active) lv_obj_set_hidden(s_locate, true);
     }
     if (st.valid && !s_followed) {      /* centre once, on the first fix */
         s_lat = st.lat;
@@ -2764,6 +2914,122 @@ static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, 
     return b;
 }
 
+static void help_sync(bool tiles_busy)
+{
+    if (!s_wp_help) return;
+    s_help_busy = tiles_busy;
+    const bool covered = s_pick.active || s_choice ||
+        (s_card && !lv_obj_is_hidden(s_card)) ||
+        (s_layers && !lv_obj_is_hidden(s_layers)) ||
+        (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim));
+    s_help_visible = s_wp_create && s_show_wp && !s_help_done &&
+        s_help_elapsed < 8000 && !tiles_busy && !covered;
+    lv_obj_set_hidden(s_wp_help, !s_help_visible);
+    const int y = s_gpschip && !lv_obj_is_hidden(s_gpschip)
+        ? 10 + lv_obj_get_height(s_gpschip) + 16 : 24;
+    lv_obj_align(s_wp_help, LV_ALIGN_TOP_LEFT, 16, y);
+}
+
+static void build_wp_help(void)
+{
+    s_wp_help = lv_obj_create(s_stage);
+    lv_obj_remove_style_all(s_wp_help);
+    lv_obj_set_height(s_wp_help, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_wp_help, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_bg_color(s_wp_help, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_opa(s_wp_help, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_wp_help, 16, 0);
+    lv_obj_set_style_pad_all(s_wp_help, 20, 0);
+    lv_obj_set_style_pad_column(s_wp_help, 16, 0);
+    lv_obj_set_clickable(s_wp_help, false);
+    lv_obj_set_scrollable(s_wp_help, false);
+    lv_obj_t *pin = lv_label_create(s_wp_help);
+    lv_obj_set_style_text_font(pin, &aether_icons_28, 0);
+    lv_obj_set_style_text_color(pin, lv_color_hex(0xbf8aff), 0);
+    lv_label_set_text(pin, AETHER_SYM_PIN);
+    lv_obj_t *copy = lv_obj_create(s_wp_help);
+    lv_obj_remove_style_all(copy);
+    lv_obj_set_width(copy, 0); lv_obj_set_flex_grow(copy, 1);
+    lv_obj_set_height(copy, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(copy, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(copy, 8, 0);
+    lv_obj_set_clickable(copy, false); lv_obj_set_scrollable(copy, false);
+    const int keys[] = {M_WP_ADD, M_WP_HINT};
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *label = lv_label_create(copy);
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_font(label, &aether_font_26, 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(i ? 0xbac2ce : 0xf0f3f6), 0);
+        lv_label_set_text(label, T(keys[i]));
+    }
+    lv_obj_set_hidden(s_wp_help, true);
+}
+
+static void pick_action_cb(lv_event_t *event)
+{
+    pick_finish((bool)(intptr_t)lv_event_get_user_data(event));
+}
+
+static void add_wp_cb(lv_event_t *event)
+{
+    (void)event;
+    if (s_pick.active || !s_wp_create) return;
+    pick_begin(s_presented.lat, s_presented.lon);
+}
+
+static void build_pick_panel(void)
+{
+    s_pick_panel = lv_obj_create(s_stage);
+    lv_obj_set_height(s_pick_panel, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(s_pick_panel, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_opa(s_pick_panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_pick_panel, 0, 0);
+    lv_obj_set_style_radius(s_pick_panel, 16, 0);
+    lv_obj_set_style_pad_all(s_pick_panel, 16, 0);
+    lv_obj_set_style_pad_row(s_pick_panel, 12, 0);
+    lv_obj_set_flex_flow(s_pick_panel, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollable(s_pick_panel, false);
+    const int keys[] = {M_WP_ADD, M_WP_ADJUST};
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *label = lv_label_create(s_pick_panel);
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_font(label, i ? &aether_font_26 : &aether_font_32, 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(i ? 0xbac2ce : 0xf0f3f6), 0);
+        lv_label_set_text(label, T(keys[i]));
+    }
+    s_pick_coords = lv_label_create(s_pick_panel);
+    lv_obj_set_width(s_pick_coords, LV_PCT(100));
+    lv_obj_set_style_text_font(s_pick_coords, &aether_font_20, 0);
+    lv_obj_set_style_text_color(s_pick_coords, lv_color_hex(0xbac2ce), 0);
+    lv_label_set_text(s_pick_coords, "");
+    lv_obj_t *buttons = lv_obj_create(s_pick_panel);
+    lv_obj_remove_style_all(buttons);
+    lv_obj_set_size(buttons, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(buttons, OS_TOUCH_GAP, 0);
+    lv_obj_set_clickable(buttons, false); lv_obj_set_scrollable(buttons, false);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *button = lv_button_create(buttons);
+        lv_obj_set_size(button, 0, OS_ROW_MIN); lv_obj_set_flex_grow(button, 1);
+        lv_obj_set_style_bg_color(button, lv_color_hex(i ? WP_PURPLE : 0x30363d), 0);
+        lv_obj_set_style_shadow_width(button, 0, 0);
+        lv_obj_set_style_pad_all(button, 8, 0);
+        lv_obj_add_event_cb(button, pick_action_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *label = lv_label_create(button);
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_obj_set_style_text_font(label, &aether_font_26, 0);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+        lv_label_set_text(label, T(i ? M_WP_USE : M_WP_CANCEL));
+        lv_obj_center(label);
+    }
+    lv_obj_set_hidden(s_pick_panel, true);
+}
+
+static void pick_layout(void) { map_layout(NULL); }
+
 /* --- the layers sheet --- */
 
 static void layer_toggle_cb(lv_event_t *e)
@@ -2793,6 +3059,7 @@ static void layers_cb(lv_event_t *e)
         lv_obj_set_hidden(s_layers, true);
     lv_obj_move_foreground(s_layers);
     card_update();
+    help_sync(s_help_busy);
 }
 
 static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
@@ -2911,8 +3178,8 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_attrib, LV_ALIGN_BOTTOM_LEFT,
                      wide ? OS_CORNER_INSET + 6 : 6, -4);
     if (wide) {
-        lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus};
-        for (int i = 0; i < 4; i++) if (buttons[i])
+        lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus, s_add_wp};
+        for (int i = 0; i < 5; i++) if (buttons[i])
             lv_obj_align(buttons[i], LV_ALIGN_TOP_RIGHT, -16-i*MAP_BTN_STEP, 24);
         lv_obj_set_width(s_card, 376);
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_LEFT, 16, -s_card_off);
@@ -2922,6 +3189,7 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_minus, LV_ALIGN_TOP_RIGHT, -16, 24+MAP_BTN_STEP);
         lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -16, -(s_card_off+32));
         lv_obj_align(s_layer_btn, LV_ALIGN_BOTTOM_LEFT, 16, -(s_card_off+32));
+        if (s_add_wp) lv_obj_align(s_add_wp, LV_ALIGN_BOTTOM_MID, 0, -(s_card_off+32));
         lv_obj_set_width(s_card, LV_PCT(94));
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -(s_card_off+OS_ROW_MIN+OS_TOUCH_GAP+32));
         lv_obj_align(s_layers, LV_ALIGN_CENTER, 0, 0);
@@ -2932,8 +3200,36 @@ static void map_layout(lv_event_t *e)
     lv_obj_set_scrollable(s_card, true);
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
     if (s_hint) {
-        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-4*MAP_BTN_STEP-64 : lv_obj_get_width(s_stage)-128);
+        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-5*MAP_BTN_STEP-64 : lv_obj_get_width(s_stage)-128);
         lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 16, 24);
+    }
+    if (s_wp_help) lv_obj_set_width(s_wp_help, wide ?
+        LV_MIN(480, lv_obj_get_width(s_stage)-5*MAP_BTN_STEP-64) : lv_obj_get_width(s_stage)-128);
+    if (!s_pick_panel) return;
+    lv_obj_set_hidden(s_layer_btn, s_pick.active);
+    lv_obj_set_hidden(s_locate, s_pick.active);
+    if (s_add_wp) lv_obj_set_hidden(s_add_wp, s_pick.active || !s_wp_create);
+    if (s_pick.active) {
+        const int32_t width = lv_obj_get_width(s_stage);
+        const int32_t height = lv_obj_get_height(s_stage);
+        const int32_t bottom = LV_MAX(s_card_off, s_scale_widget ?
+            lv_obj_get_height(s_scale_widget)+SCALE_BOTTOM+OS_TOUCH_GAP : s_card_off);
+        lv_obj_set_width(s_pick_panel, wide ? 360 : width-32);
+        lv_obj_update_layout(s_pick_panel);
+        lv_obj_align(s_pick_panel, wide ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_MID,
+                     wide ? -16 : 0, -bottom);
+        s_pick.x = wide ? (width-360-48)/2 : width/2;
+        s_pick.y = wide ? height/2 : (height-bottom-lv_obj_get_height(s_pick_panel))/2;
+        if (wide) {
+            lv_obj_align(s_plus, LV_ALIGN_TOP_LEFT, 24, 24);
+            lv_obj_align(s_minus, LV_ALIGN_TOP_LEFT, 24+MAP_BTN_STEP, 24);
+        }
+        if (e) {
+            lv_area_t stage; lv_obj_get_coords(s_stage, &stage);
+            place_geo_at(s_pick.lat, s_pick.lon, stage.x1+s_pick.x, stage.y1+s_pick.y);
+            draw();
+        }
+        lv_obj_move_foreground(s_pick_panel);
     }
 }
 
@@ -3089,7 +3385,15 @@ static void on_create(lv_obj_t *root)
     svc_mesh_history_load();
     svc_mesh_nodes_prune();
     svc_mesh_waypoints_load();
-    s_hint_t0 = lv_tick_get();
+    s_help_elapsed = 0;
+    s_help_tick = lv_tick_get();
+    s_help_visible = false;
+    nvs_handle_t nvs;
+    if (nvs_open("maps", NVS_READONLY, &nvs) == ESP_OK) {
+        int32_t done = 0;
+        if (nvs_get_i32(nvs, "wp_help_done", &done) == ESP_OK && done == 1) s_help_done = true;
+        nvs_close(nvs);
+    }
 
     /* The mesh layer, above the tiles and below the controls. Its own canvas
      * rather than a branch inside draw_aircraft(): two layers that share a
@@ -3115,14 +3419,12 @@ static void on_create(lv_obj_t *root)
     s_minus = round_btn(s_stage, LV_SYMBOL_MINUS, zoom_cb, (void *)(intptr_t)-1);
     s_locate = round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
     s_layer_btn = round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
+    s_add_wp = round_btn(s_stage, AETHER_SYM_PIN, add_wp_cb, NULL);
+    lv_obj_set_style_text_font(lv_obj_get_child(s_add_wp, 0), &aether_icons_28, 0);
+    lv_obj_set_style_text_color(s_add_wp, lv_color_hex(0xbf8aff), 0);
     build_layers_sheet();
 
-    /* THE SAME PLATE THE ATTRIBUTION ALREADY HAD.
-     *
-     * Pale gold on nothing is legible over the empty stage and invisible over
-     * a rendered map, which is the only time the message matters -- "waiting
-     * for a fix" printed across a village is a colour, not a sentence. The
-     * label below this one solved it years ago; this is that solution. */
+    /* Download and tile availability messages have their own warning plate. */
     s_hint = lv_label_create(s_stage);
     lv_obj_set_style_text_font(s_hint, &aether_font_20, 0);
     lv_label_set_long_mode(s_hint, LV_LABEL_LONG_MODE_WRAP);
@@ -3155,6 +3457,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_hidden(s_gpschip, true);   /* tick() decides */
 
     build_gps_sheet();
+    build_wp_help();
+    build_pick_panel();
 
     /* ODbL: credit contributors whenever OSM-derived tiles are on screen. */
     lv_obj_t *attrib = lv_label_create(s_stage);
@@ -3218,6 +3522,9 @@ static void on_destroy(void)
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_scale_widget = s_air = s_attrib = NULL;
     s_mesh = s_wp = s_layers = NULL;
+    s_wp_help = s_add_wp = s_pick_panel = s_pick_coords = NULL;
+    s_pick.active = false; s_pick.done = NULL;
+    s_help_visible = false;
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
     s_choice = NULL;
     s_layer_air_count = s_layer_mesh_count = s_layer_wp_count = NULL;
@@ -3245,6 +3552,7 @@ static bool on_back(void)
     if (s_choice) {
         lv_obj_delete(s_choice); s_choice = NULL; draw(); return true;
     }
+    if (s_pick.active) { pick_finish(false); return true; }
     return false;
 }
 

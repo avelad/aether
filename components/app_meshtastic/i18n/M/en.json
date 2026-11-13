@@ -198,6 +198,7 @@
   "M_UNKNOWN": "unknown",
   "M_VOLTAGE": "Voltage",
   "M_WHOIS": "Ask who this is",
+  "M_WP_ADJUST": "Adjust location",
   "M_WP_BY": "From",
   "M_WP_CANCEL": "Cancel",
   "M_WP_CHANNEL": "Channel",

@@ -17,6 +17,7 @@
 #include "os_swipe.h"
 
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -5572,6 +5573,7 @@ static void e_send_cb(lv_event_t *e)
         lv_obj_set_hidden(s_e_err, false);
         return;
     }
+    if (s_e_new) app_maps_waypoint_created();
     /* Sent: from the map, land back on it with the new pin chosen; from the list
      * or a detail, just go back. */
     if (s_e_map_origin) {
@@ -5660,6 +5662,31 @@ static lv_obj_t *e_column(lv_obj_t *parent)
     return c;
 }
 
+static void wp_editor_create(lv_obj_t *view);
+
+static void e_location_done(bool accepted, double lat, double lon)
+{
+    if (accepted) {
+        s_e.lat = (int32_t)llround(lat * 1e7);
+        s_e.lon = (int32_t)llround(lon * 1e7);
+    }
+    os_app_open("meshtastic");
+    if (strcmp(os_app_current(), "meshtastic")) return;
+    const os_view_t view = {.on_create = wp_editor_create, .on_back = e_back};
+    os_view_push(&view);
+}
+
+static void e_adjust_cb(lv_event_t *event)
+{
+    (void)event;
+    snprintf(s_e.name, sizeof s_e.name, "%s", lv_textarea_get_text(s_e_name));
+    snprintf(s_e.desc, sizeof s_e.desc, "%s", lv_textarea_get_text(s_e_desc));
+    s_e.locked_to = lv_obj_has_state(s_e_lock_sw, LV_STATE_CHECKED)
+        ? (s_cfg.node_num ? s_cfg.node_num : 1u) : 0;
+    os_input_hide();
+    app_maps_pick_location(s_e.lat / 1e7, s_e.lon / 1e7, e_location_done);
+}
+
 static void wp_editor_create(lv_obj_t *view)
 {
     lv_obj_add_event_cb(view, e_gone, LV_EVENT_DELETE, NULL);
@@ -5720,13 +5747,14 @@ static void wp_editor_create(lv_obj_t *view)
     s_e_desc = e_textarea(colA, s_e.desc, M(M_WP_DESC));
     lv_obj_set_width(s_e_desc, LV_PCT(100));
 
-    /* WHERE: read-only. A pin is placed by choosing its place; to move one,
-     * retract it and set another. */
+    /* Unsent drafts can return to the map without losing their other fields.
+     * Published pins keep their position; moving one requires a new pin. */
     lv_obj_t *pos = row_card(colA);
     lv_obj_set_clickable(pos, false);
     char pv[64];
     snprintf(pv, sizeof pv, "%.5f  %.5f", s_e.lat / 1e7, s_e.lon / 1e7);
     line(pos, pv, 0xe6edf3);
+    if (s_e_new) big_button(colA, M(M_WP_ADJUST), 0x30363d, 0xe6edf3, e_adjust_cb, NULL);
 
     e_caption(colB, M(M_WP_EXPIRES), NULL);
     lv_obj_t *chips = lv_obj_create(colB);

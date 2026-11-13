@@ -30,8 +30,12 @@
   "M_VIEW_NODE": "Voir le nœud",
   "M_WITH_POSITION": "%u avec position",
   "M_WP_ACTIVE": "%u actifs",
+  "M_WP_ADD": "Ajouter un waypoint",
+  "M_WP_ADJUST": "Déplacez la carte pour ajuster le point",
+  "M_WP_CANCEL": "Annuler",
   "M_WP_FROM": "de %s",
-  "M_WP_HINT": "Appuyez longuement sur la carte pour placer un waypoint",
+  "M_WP_HINT": "Appuyez longuement sur un point de la carte",
   "M_WP_LOCKED_TO": "Verrouillé pour %s",
-  "M_WP_LOCKED_YOU": "Vous seul pouvez le modifier"
+  "M_WP_LOCKED_YOU": "Vous seul pouvez le modifier",
+  "M_WP_USE": "Utiliser la position"
 }

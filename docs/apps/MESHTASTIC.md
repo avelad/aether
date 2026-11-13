@@ -1067,12 +1067,25 @@ node in beacon mode.
     the selected one; a third subject on the one map card (`s_focus_wp`,
     exclusive with node and aircraft); a **long press** on empty map (own
     500 ms timer, ring from 150 ms, ignored after a drag or on anything
-    tappable) opens the editor there; a **Pins** tab in Meshtastic; a detail
+    tappable) opens a location picker. The map's pin button opens the same
+    picker at the visible centre, including beside existing markers. A fixed,
+    open-centred crosshair marks the chosen location while the map pans and
+    zooms beneath it. Coordinates describe the displayed map frame; zoom buttons
+    and rotation preserve the chosen point. **Use location** opens the editor;
+    **Cancel** or system Back leaves without publishing. The picker uses a
+    bottom panel in portrait and a side panel in landscape, clear of the map's
+    distance rulers and attribution. A **Pins** tab in Meshtastic; a detail
     view; and a purple-bordered bubble in the channel thread, placed among the
     messages by its last change. The editor is a full view with a fixed send
     bar and no Cancel (system Back cancels), byte counters, and two columns in
-    landscape. The position is read-only: to move a pin, retract it and set
-    another.
+    landscape. Unsent drafts offer **Adjust location**, preserving name,
+    description, icon, destination, expiry and lock when returning from the
+    map, including on Cancel. Published pins have read-only positions: to move
+    one, retract it and set another. Maps shows a neutral introductory card
+    with a purple pin, **Add waypoint**, and a hold instruction. It passes
+    touches through to the map, counts eight seconds of visible time while
+    no tile message or modal covers it, and stops appearing after a successful
+    waypoint creation; completion is persisted in NVS.
   - **Notifications.** One unseen waypoint posts its own line (`📍 #Channel`,
     body *name · distance · sender*) and opens its detail; two or more become
     one summary that opens Pins. Only for a new or changed, still-active `id`,

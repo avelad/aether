@@ -1,6 +1,7 @@
 /* Production widgets and database. Run with an isolated AETHER_SIM_SD: the
  * persistence/navigation cases deliberately replace this fixture's nodes. */
 #include "board_sim.h"
+#include "mesh_waypoints.h"
 #include <math.h>
 
 static unsigned maps_test_label_count(lv_obj_t *root, const char *text)
@@ -168,6 +169,67 @@ static bool maps_test_marker_at(int x, int y)
     return true;
 }
 
+static bool s_maps_picked, s_maps_pick_accepted;
+static double s_maps_pick_lat, s_maps_pick_lon;
+
+static void maps_test_picked(bool accepted, double lat, double lon)
+{
+    s_maps_picked = true; s_maps_pick_accepted = accepted;
+    s_maps_pick_lat = lat; s_maps_pick_lon = lon;
+}
+
+static void maps_test_picker(bool wide, const gnss_state_t *fix)
+{
+    const int pins_before = mesh_wps_count();
+    s_maps_picked = false;
+    step("draft location opens a map preview", app_maps_pick_location(fix->lat, fix->lon, maps_test_picked));
+    settle(200);
+    step("preview keeps the map open and sends nothing", !strcmp(os_app_current(), "maps") &&
+         maps_test_visible("Use location") && !s_maps_picked && mesh_wps_count() == pins_before);
+    step("preview actions meet the touch floor", maps_test_target("Cancel") && maps_test_target("Use location"));
+    /* Start at an independently supplied GNSS coordinate. Its marker must be
+     * under the crosshair before and after zoom, rotation and adjustment. */
+    lv_obj_t *marker = maps_test_marker(lv_screen_active());
+    lv_area_t initial = {0}; if (marker) lv_obj_get_coords(marker, &initial);
+    const int x = (initial.x1+initial.x2+1)/2, y = (initial.y1+initial.y2+1)/2;
+    click_text(LV_SYMBOL_PLUS); settle(150);
+    step("zoom preserves the location under the crosshair", maps_test_marker_at(x,y));
+    os_ui_set_rotation_mode(wide ? 0 : 90); settle(150);
+    step("preview actions reflow when rotated", maps_test_target("Cancel") && maps_test_target("Use location"));
+    os_ui_set_rotation_mode(wide ? 90 : 0); settle(150);
+    maps_test_shot(wide ? "waypoint-preview-wide" : "waypoint-preview-tall");
+    step("confirming returns the original coordinate", click_text("Use location"));
+    settle(50);
+    step("zoom and rotation preserve the chosen geographic point", s_maps_picked && s_maps_pick_accepted &&
+         fabs(s_maps_pick_lat-fix->lat)<1e-7 && fabs(s_maps_pick_lon-fix->lon)<1e-7);
+
+    app_maps_focus(fix->lat,fix->lon,NULL); os_app_open("maps"); settle(100);
+    for (int i=0;i<20 && maps_test_zoom()>14;i++) click_text(LV_SYMBOL_MINUS);
+    for (int i=0;i<20 && maps_test_zoom()<14;i++) click_text(LV_SYMBOL_PLUS);
+    s_maps_picked = false;
+    app_maps_pick_location(fix->lat,fix->lon,maps_test_picked); settle(150);
+    marker = maps_test_marker(lv_screen_active());
+    if (marker) lv_obj_get_coords(marker,&initial);
+    const int dx=(initial.x1+initial.x2+1)/2, dy=(initial.y1+initial.y2+1)/2;
+    os_ui_sim_touch(dx,dy,true); settle(30);
+    for (int i=1;i<=8;i++) { os_ui_sim_touch(dx+i*8,dy,true); settle(20); }
+    os_ui_sim_touch(dx+64,dy,false); settle(100);
+    click_text("Use location"); settle(50);
+    /* Web Mercator's longitude is linear: z14 has 256*16384 pixels per
+     * 360 degrees. This expectation does not read the production camera. */
+    const double expected_lon=fix->lon-64.0*360.0/(256.0*16384.0);
+    step("dragging adjusts the selected point by the geographic distance", s_maps_picked &&
+         fabs(s_maps_pick_lat-fix->lat)<1e-7 && fabs(s_maps_pick_lon-expected_lon)<1e-7);
+    s_maps_picked=false;
+    app_maps_pick_location(fix->lat,fix->lon,maps_test_picked); settle(100);
+    step("cancel is reachable", click_text("Cancel")); settle(30);
+    step("cancel returns without publishing", s_maps_picked && !s_maps_pick_accepted && mesh_wps_count()==pins_before);
+    s_maps_picked=false;
+    app_maps_pick_location(fix->lat,fix->lon,maps_test_picked); settle(100);
+    os_view_pop(); settle(50);
+    step("system Back also cancels the picker", s_maps_picked && !s_maps_pick_accepted);
+}
+
 static int run_maps_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
@@ -178,6 +240,50 @@ static int run_maps_test(void)
     os_i18n_set_lang(OS_LANG_EN);
     os_radio_set(OS_RADIO_RID, true);
     svc_gnss_set_enabled(true);
+    if (getenv("AETHER_MAPS_HELP_ONLY")) {
+        board_sim_gnss_fix(true); settle(100);
+        const gnss_state_t fix={.lat=40.41872,.lon=-3.69280};
+        app_maps_focus(fix.lat,fix.lon,NULL); os_app_open("maps"); settle(200);
+        const char *hint="Press and hold a point on the map";
+        step("first-use help is visible over available map tiles",maps_test_visible(hint));
+        lv_obj_t *label=find_by_text(lv_screen_active(),hint);
+        lv_obj_t *copy=label ? lv_obj_get_parent(label) : NULL;
+        lv_obj_t *help=copy ? lv_obj_get_parent(copy) : NULL;
+        step("the help and its inner container pass through touches",help && copy &&
+             !lv_obj_is_clickable(help) && !lv_obj_is_clickable(copy));
+        maps_test_shot("waypoint-help");
+        step("open a sheet over the help",click_text(LV_SYMBOL_LIST)); settle(30);
+        uint32_t t0=lv_tick_get();
+        while(lv_tick_elaps(t0)<8500) settle(1);
+        step("help is hidden while the sheet is open",!maps_test_visible(hint));
+        step("close the covering sheet",click_text(AETHER_SYM_CLOSE)); settle(30);
+        step("covered time does not consume the eight-second help",maps_test_visible(hint));
+        t0=lv_tick_get();
+        while(lv_tick_elaps(t0)<8500) settle(1);
+        step("help expires after eight visible seconds",!maps_test_visible(hint));
+        os_app_reload(); settle(150);
+        step("help remains available until a creation succeeds",maps_test_visible(hint));
+        app_maps_waypoint_created();
+        nvs_handle_t nvs; int32_t done=0;
+        bool persisted=nvs_open("maps",NVS_READONLY,&nvs)==ESP_OK;
+        if(persisted) { persisted=nvs_get_i32(nvs,"wp_help_done",&done)==ESP_OK; nvs_close(nvs); }
+        step("successful creation persists help completion",persisted && done==1);
+        os_app_reload(); settle(150);
+        step("completed help stays hidden on reopening",!maps_test_visible(hint));
+        s_maps_picked=false;
+        app_maps_pick_location(fix.lat,fix.lon,maps_test_picked);
+        svc_gnss_set_enabled(false);
+        t0=lv_tick_get(); while(lv_tick_elaps(t0)<1200) settle(1);
+        step("location explanation opens over the picker",click_text("No location")); settle(20);
+        os_view_pop(); settle(20);
+        step("Back closes the explanation before cancelling the picker",maps_test_visible("Use location") &&
+             !maps_test_visible("Switch location on") && !s_maps_picked);
+        os_view_pop(); settle(20);
+        step("the following Back cancels the picker",s_maps_picked && !s_maps_pick_accepted);
+        os_app_home(); os_ui_set_rotation_mode(old_rotation); os_i18n_set_lang(old_lang);
+        printf("maps help: %s\n",s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     for (int wide = 0; wide < 2; wide++) {
         os_app_home(); os_ui_set_rotation_mode(wide ? 90 : 0); settle(80);
         mesh_nodedb_clear();
@@ -435,6 +541,7 @@ static int run_maps_test(void)
         }
         /* Later cases drive the pointer with os_ui_sim_touch() again. */
         os_ui_sim_touch(ox, oy, false); settle(12);
+        maps_test_picker(wide, &fix);
     }
     /* On-demand text is not covered by opening just each app's main screen. */
     const char *view[] = {"View node", "Ver nodo", "Voir le nœud", "Knoten ansehen", "Vedi nodo", "Ver nó"};
@@ -442,6 +549,11 @@ static int run_maps_test(void)
     for (int l = 0; l < OS_LANG_COUNT; l++) {
         os_app_home(); os_i18n_set_lang((os_lang_t)l);
         app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(80);
+        step("localized waypoint picker is reachable", click_text(AETHER_SYM_PIN)); settle(50);
+        audit_obj(lv_screen_active(), "maps-waypoint-picker", langs[l]);
+        char picker_shot[48]; snprintf(picker_shot,sizeof picker_shot,"waypoint-picker-%s",langs[l]);
+        maps_test_shot(picker_shot);
+        os_view_pop(); settle(50);
         if (click_text(LV_SYMBOL_LIST)) {
             settle(30);
             audit_obj(lv_screen_active(), "maps-layers", langs[l]);
