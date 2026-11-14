@@ -3514,22 +3514,11 @@ void svc_mesh_start(void)
 {
     if (s_task) return;
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    /* TWELVE KILOBYTES, FOR THE CALL DEPTH.
-     *
-     * The 4096-byte config text in mesh_config_load() and another 256 bytes in
-     * mesh_config_parse() are on the stack (the config structs live in PSRAM),
-     * and -Wframe-larger-than cannot catch that: no single frame is large, the
-     * depth is. 12 KB covers that depth and the deeper X25519 path used by
-     * direct messages. */
-    /* Also below the UI: this one writes the node list to the SD card once a
-     * minute and blocks for a packet's whole airtime when it transmits. */
-    /* 12 KB. 8 KB leaves 648 bytes free after the radio comes up, before the
-     * task has sealed a direct message, which is an X25519 exchange deeper
-     * still. A task that close to its limit does not report a problem; it
-     * corrupts whatever is under it and the crash lands somewhere else
-     * entirely. Stacks are in internal RAM, which has room for it with the
-     * ordinary heap in PSRAM. */
-    xTaskCreatePinnedToCore(mesh_task, "mesh", 12288, NULL, 3, &s_task, 1);
+    /* Configuration parsing, queued packet snapshots and the crypto call chain
+     * share this stack. Reserve 16 KB in internal RAM; packet/history tables
+     * remain in PSRAM. The TX diagnostic reports the measured low-water mark.
+     * This task stays below LVGL while card writes and LoRa airtime block it. */
+    xTaskCreatePinnedToCore(mesh_task, "mesh", 16384, NULL, 3, &s_task, 1);
     /* Independent of blocking LoRa airtime and of either app's lifetime. */
     xTaskCreatePinnedToCore(geofence_task, "geofence", 6144, NULL, 3, &s_geofence_task, 1);
 }
