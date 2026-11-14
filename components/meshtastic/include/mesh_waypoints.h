@@ -1,11 +1,9 @@
 /*
  * Waypoints: places people pin on the mesh, and whether they are still valid.
  *
- * WHAT THE FIRMWARE DOES NOT DO, AND WE MUST. A stock node keeps only the LAST
- * waypoint it heard (WaypointModule.cpp: devicestate.rx_waypoint) and draws it
- * while `expire > now`. The list, the persistence and every rule below belong
- * to the client -- Android and iOS each wrote their own, and this follows what
- * they agree on:
+ * Shared definitions and receiver-local preferences are stored separately.
+ * Meshtastic 2.8 WaypointStore clears incoming notification flags and preserves
+ * existing receiver preferences. This store applies the same trust boundary.
  *
  *  - the newest packet for an `id` wins (the id is the waypoint's, not the
  *    packet's);
@@ -66,6 +64,13 @@ typedef enum {
     MESH_WP_TX_FAILED,
 } mesh_wp_tx_t;
 
+enum {
+    MESH_GF_ENABLED = 1, MESH_GF_ENTER = 2, MESH_GF_EXIT = 4,
+    MESH_GF_FAVOURITES = 8,
+    MESH_GF_DEFAULT = MESH_GF_ENTER | MESH_GF_EXIT | MESH_GF_FAVOURITES,
+};
+typedef enum { MESH_GF_BOTH, MESH_GF_SELF, MESH_GF_OTHERS } mesh_gf_target_t;
+
 typedef struct {
     uint32_t id;
     int32_t  lat, lon;            /* 1e-7 degrees */
@@ -85,7 +90,21 @@ typedef struct {
     uint32_t pkt_id;              /* our last packet for it, to match its state */
     mesh_wp_tx_t tx;
     bool     unseen;              /* arrived or changed, not looked at yet */
+    uint32_t radius_m;
+    bool has_box, box_only;       /* box-only imports have no wire centre */
+    mesh_box_t box;
+    uint8_t alerts;              /* local only: MESH_GF_*; master defaults off */
+    mesh_gf_target_t target;
+    bool local_only;
+    uint32_t profile;            /* provenance; 0 means unknown, never inferred */
+    char source_channel[24];     /* name at reception/publication, not a live slot */
 } mesh_wp_t;
+
+bool mesh_wp_has_area(const mesh_wp_t *w);
+bool mesh_wp_geometry_valid(const mesh_wp_t *w);
+bool mesh_wps_set_alerts(uint32_t id, uint8_t alerts, mesh_gf_target_t target);
+bool mesh_wps_set_profile(uint32_t id, uint32_t profile);
+bool mesh_wps_set_channel_name(uint32_t id, const char *name);
 
 void mesh_wps_clear(void);
 int  mesh_wps_count(void);              /* held, expired ones included */
@@ -152,9 +171,10 @@ int  mesh_wps_prune(uint32_t now_s);
 /* Persistence: one line per waypoint, newest first, then the tombstones. */
 size_t mesh_wps_format(char *out, size_t cap);
 int    mesh_wps_parse(const char *text, int *bad_lines);
+int    mesh_wps_restore(const char *text); /* in-process rollback, keeps queued TX */
 bool   mesh_wps_load(uint32_t now_s);
 bool   mesh_wps_save(void);
-#define MESH_WPS_TEXT_MAX (MESH_WPS_MAX * 320 + MESH_WPS_TOMB_MAX * 32 + 64)
+#define MESH_WPS_TEXT_MAX (MESH_WPS_MAX * 512 + MESH_WPS_TOMB_MAX * 32 + 64)
 
 #ifdef __cplusplus
 }

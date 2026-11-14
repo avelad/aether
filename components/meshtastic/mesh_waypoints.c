@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"
@@ -10,7 +11,7 @@
 #define EXT_RAM_BSS_ATTR
 #endif
 
-/* ~13 KB: PSRAM, per the internal-.bss landmine. */
+/* The waypoint table belongs in PSRAM, not the boot DMA reservation. */
 EXT_RAM_BSS_ATTR static mesh_wp_t s_wps[MESH_WPS_MAX];
 static int s_count;
 
@@ -138,8 +139,8 @@ static void move_to_front(int i)
 }
 
 /* Room for one more at the front, or false. Expired go first, then the least
- * recently changed of what somebody ELSE sent: a table full of our own pins is
- * refused rather than losing one, the node list's favourite rule. */
+ * recently changed unarmed pin somebody else sent. Own pins and armed zones
+ * are protected from eviction by incoming definitions. */
 static bool make_room(uint32_t now_s)
 {
     if (s_count < MESH_WPS_MAX) return true;
@@ -148,7 +149,7 @@ static bool make_room(uint32_t now_s)
         if (!mesh_wp_active(&s_wps[i], now_s)) { victim = i; break; }
     if (victim < 0)
         for (int i = s_count - 1; i >= 0; i--)
-            if (s_wps[i].from != 0) { victim = i; break; }
+            if (s_wps[i].from != 0 && !(s_wps[i].alerts & MESH_GF_ENABLED)) { victim = i; break; }
     if (victim < 0) return false;
     remove_at(victim);
     return true;
@@ -167,6 +168,49 @@ static bool valid_position(int32_t lat, int32_t lon)
            lon >= -1800000000 && lon <= 1800000000;
 }
 
+bool mesh_wp_has_area(const mesh_wp_t *w) { return w && (w->radius_m || w->has_box); }
+
+bool mesh_wp_geometry_valid(const mesh_wp_t *w)
+{
+    if (!w || (!w->box_only && !valid_position(w->lat, w->lon))) return false;
+    if (w->box_only && (!w->has_box || w->radius_m)) return false;
+    if (w->has_box && (!valid_position(w->box.south, w->box.west) ||
+        !valid_position(w->box.north, w->box.east) || w->box.west >= w->box.east ||
+        w->box.south >= w->box.north)) return false;
+    return true;
+}
+
+bool mesh_wps_set_alerts(uint32_t id, uint8_t alerts, mesh_gf_target_t target)
+{
+    mesh_wp_t *w = mesh_wps_find(id);
+    if (!w || target > MESH_GF_OTHERS || (alerts & ~15u)) return false;
+    if ((alerts & MESH_GF_ENABLED) && (!mesh_wp_has_area(w) ||
+        !mesh_wp_geometry_valid(w) || !(alerts & (MESH_GF_ENTER | MESH_GF_EXIT)))) return false;
+    w->alerts = alerts;
+    w->target = target;
+    bump();
+    return true;
+}
+
+bool mesh_wps_set_profile(uint32_t id, uint32_t profile)
+{
+    mesh_wp_t *w = mesh_wps_find(id);
+    if (!w || w->profile == profile) return false;
+    w->profile = profile;
+    bump();
+    return true;
+}
+
+bool mesh_wps_set_channel_name(uint32_t id, const char *name)
+{
+    mesh_wp_t *w = mesh_wps_find(id);
+    if (!w) return false;
+    snprintf(w->source_channel, sizeof w->source_channel, "%s", name ? name : "");
+    mesh_text_sanitize(w->source_channel);
+    bump();
+    return true;
+}
+
 /* A codepoint we could not draw is worse than the default. */
 static uint32_t sane_icon(uint32_t cp)
 {
@@ -178,14 +222,19 @@ static bool same_content(const mesh_wp_t *a, const mesh_wp_t *b)
 {
     return a->lat == b->lat && a->lon == b->lon && a->expire_s == b->expire_s &&
            a->locked_to == b->locked_to && a->icon == b->icon &&
-           strcmp(a->name, b->name) == 0 && strcmp(a->desc, b->desc) == 0;
+           strcmp(a->name, b->name) == 0 && strcmp(a->desc, b->desc) == 0 &&
+           a->radius_m == b->radius_m && a->has_box == b->has_box &&
+           a->box_only == b->box_only && (!a->has_box ||
+           (a->box.west == b->box.west && a->box.east == b->box.east &&
+            a->box.south == b->box.south && a->box.north == b->box.north));
 }
 
 mesh_wp_rx_t mesh_wps_receive(const mesh_waypoint_t *w, uint32_t from,
                               uint32_t self, uint8_t channel, uint32_t now_s)
 {
-    if (!w || w->id == 0 || !w->has_lat || !w->has_lon ||
-        !valid_position(w->latitude_i, w->longitude_i)) return MESH_WP_RX_INVALID;
+    if (!w || w->id == 0 || ((!w->has_lat || !w->has_lon) && !w->has_box) ||
+        (w->has_lat && w->has_lon && !valid_position(w->latitude_i, w->longitude_i)))
+        return MESH_WP_RX_INVALID;
     if (from == 0) return MESH_WP_RX_INVALID;
     if (from == self) return MESH_WP_RX_IGNORED;   /* our own, repeated back */
 
@@ -196,6 +245,7 @@ mesh_wp_rx_t mesh_wps_receive(const mesh_waypoint_t *w, uint32_t from,
     if (w->locked_to != 0 && w->locked_to != from) return MESH_WP_RX_LOCKED;
 
     const int at = index_of(w->id);
+    if (at >= 0 && s_wps[at].local_only) return MESH_WP_RX_IGNORED;
     /* AND THE STORED ONE'S: this is the half that stops a replayed id with
      * locked_to = 0 from unlocking, or taking over, somebody else's pin. */
     if (at >= 0 && !mesh_wp_can_modify(&s_wps[at], from)) return MESH_WP_RX_LOCKED;
@@ -219,6 +269,16 @@ mesh_wp_rx_t mesh_wps_receive(const mesh_waypoint_t *w, uint32_t from,
     n.id = w->id;
     n.lat = w->latitude_i;
     n.lon = w->longitude_i;
+    n.radius_m = w->geofence_radius;
+    n.has_box = w->has_box;
+    n.box = w->box;
+    n.box_only = !w->has_lat || !w->has_lon;
+    if (n.box_only) {
+        n.lat = (int32_t)(((int64_t)n.box.south + n.box.north) / 2);
+        n.lon = (int32_t)(((int64_t)n.box.west + n.box.east) / 2);
+    }
+    n.alerts = MESH_GF_DEFAULT;
+    if (!valid_position(n.lat, n.lon)) return MESH_WP_RX_INVALID;
     n.expire_s = expire;
     n.locked_to = w->locked_to;
     n.icon = sane_icon(w->icon);
@@ -233,6 +293,11 @@ mesh_wp_rx_t mesh_wps_receive(const mesh_waypoint_t *w, uint32_t from,
 
     if (at >= 0) {
         if (same_content(&s_wps[at], &n)) return MESH_WP_RX_IGNORED;
+        n.alerts = s_wps[at].alerts;
+        n.target = s_wps[at].target;
+        n.profile = s_wps[at].profile;
+        snprintf(n.source_channel, sizeof n.source_channel, "%s", s_wps[at].source_channel);
+        if (!mesh_wp_has_area(&n) || !mesh_wp_geometry_valid(&n)) n.alerts &= ~MESH_GF_ENABLED;
         s_wps[at] = n;
         move_to_front(at);
         bump();
@@ -248,14 +313,16 @@ bool mesh_wps_has_room(uint32_t id, uint32_t now_s)
 {
     if (index_of(id) >= 0 || s_count < MESH_WPS_MAX) return true;
     for (int i = 0; i < s_count; i++)
-        if (!mesh_wp_active(&s_wps[i], now_s) || s_wps[i].from != 0) return true;
+        if (!mesh_wp_active(&s_wps[i], now_s) ||
+            (s_wps[i].from != 0 && !(s_wps[i].alerts & MESH_GF_ENABLED))) return true;
     return false;
 }
 
 bool mesh_wps_put_local(const mesh_wp_t *w, uint32_t now_s)
 {
-    if (!w || w->id == 0 || !valid_position(w->lat, w->lon)) return false;
+    if (!w || w->id == 0 || !mesh_wp_geometry_valid(w)) return false;
     mesh_wp_t n = *w;
+    if (!mesh_wp_has_area(&n)) n.alerts &= ~MESH_GF_ENABLED;
     n.icon = sane_icon(n.icon);
     n.from = 0;
     n.unseen = false;
@@ -369,7 +436,7 @@ size_t mesh_wps_format(char *out, size_t cap)
 {
     if (!out || cap == 0) return 0;
     size_t used = 0;
-    int n = snprintf(out, cap, "# waypoints v1\n");
+    int n = snprintf(out, cap, "# waypoints v2\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     used = (size_t)n;
     for (int i = 0; i < s_count; i++) {
@@ -386,6 +453,14 @@ size_t mesh_wps_format(char *out, size_t cap)
         /* Never a partial line: a cut description would load as a shorter one. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
         used += (size_t)n;
+        n = snprintf(out + used, cap - used,
+            "G %08x %u %u %u %d %d %d %d %u %u %u %08x\t%s\n",
+            (unsigned)w->id, (unsigned)w->radius_m, w->has_box, w->box_only,
+            (int)w->box.west, (int)w->box.south, (int)w->box.east, (int)w->box.north,
+            (unsigned)w->alerts, (unsigned)w->target, w->local_only, (unsigned)w->profile,
+            w->source_channel);
+        if (n < 0 || (size_t)n >= cap - used) return 0;
+        used += (size_t)n;
     }
     for (int i = 0; i < s_tomb_n; i++) {
         n = snprintf(out + used, cap - used, "T %08x %u\n",
@@ -396,7 +471,7 @@ size_t mesh_wps_format(char *out, size_t cap)
     return used;
 }
 
-int mesh_wps_parse(const char *text, int *bad_lines)
+static int parse(const char *text, int *bad_lines, bool restart)
 {
     mesh_wps_clear();
     if (bad_lines) *bad_lines = 0;
@@ -414,6 +489,31 @@ int mesh_wps_parse(const char *text, int *bad_lines)
         p = nl ? nl + 1 : p + strlen(p);
         if (line[0] == '\0' || line[0] == '#') continue;
         if (too_long) { bad++; continue; }
+
+        if (line[0] == 'G') {
+            unsigned id, radius, box, box_only, alerts, target, local, profile;
+            int west, south, east, north;
+            int consumed = 0;
+            if (sscanf(line, "G %8x %u %u %u %d %d %d %d %u %u %u %8x%n",
+                &id, &radius, &box, &box_only, &west, &south, &east, &north,
+                &alerts, &target, &local, &profile, &consumed) != 12 || box > 1 || box_only > 1 ||
+                local > 1 || alerts > 15 || target > MESH_GF_OTHERS) { bad++; continue; }
+            mesh_wp_t *held = mesh_wps_find(id);
+            if (!held) { bad++; continue; }
+            mesh_wp_t n = *held;
+            n.radius_m = radius; n.has_box = box; n.box_only = box_only;
+            n.box = (mesh_box_t){west, south, east, north};
+            n.alerts = alerts; n.target = (mesh_gf_target_t)target;
+            n.local_only = local; n.profile = profile;
+            if (line[consumed] == '\t') {
+                snprintf(n.source_channel, sizeof n.source_channel, "%s", line + consumed + 1);
+                mesh_text_sanitize(n.source_channel);
+            }
+            if (!mesh_wp_geometry_valid(&n) || !mesh_wp_has_area(&n) || !(alerts & (MESH_GF_ENTER | MESH_GF_EXIT)))
+                n.alerts &= ~MESH_GF_ENABLED;
+            *held = n;
+            continue;
+        }
 
         if (line[0] == 'T') {
             unsigned id = 0, until = 0;
@@ -444,6 +544,7 @@ int mesh_wps_parse(const char *text, int *bad_lines)
         }
         mesh_wp_t *w = &s_wps[s_count];
         memset(w, 0, sizeof *w);
+        w->alerts = MESH_GF_DEFAULT;
         w->id = id; w->lat = lat; w->lon = lon; w->expire_s = expire;
         w->locked_to = locked; w->from = from;
         w->channel = (uint8_t)(channel > 255 ? 0 : channel);
@@ -460,7 +561,7 @@ int mesh_wps_parse(const char *text, int *bad_lines)
         mesh_text_sanitize(w->name);
         mesh_text_sanitize(w->desc);
         /* SENDING when the power went is not still sending. */
-        if (w->tx == MESH_WP_TX_QUEUED) w->tx = MESH_WP_TX_FAILED;
+        if (restart && w->tx == MESH_WP_TX_QUEUED) w->tx = MESH_WP_TX_FAILED;
         if (w->from != 0) w->tx = MESH_WP_TX_NONE;
         s_count++;
     }
@@ -468,6 +569,9 @@ int mesh_wps_parse(const char *text, int *bad_lines)
     bump();
     return s_count;
 }
+
+int mesh_wps_parse(const char *text, int *bad_lines) { return parse(text, bad_lines, true); }
+int mesh_wps_restore(const char *text) { return parse(text, NULL, false); }
 
 #ifndef MESH_WPS_NO_STORE
 #include "board.h"
@@ -478,6 +582,7 @@ bool mesh_wps_load(uint32_t now_s)
     mesh_wps_clear();
     if (!board_sd_mounted()) return false;
     FILE *f = fopen(MESH_WPS_PATH, "r");
+    if (!f) f = fopen(MESH_WPS_PATH ".bak", "r");
     if (f == NULL) return false;                    /* none yet is not an error */
     char *text = malloc(MESH_WPS_TEXT_MAX);
     if (!text) { fclose(f); return false; }
@@ -505,7 +610,16 @@ bool mesh_wps_save(void)
     free(text);
     const bool ok = (fclose(f) == 0) && (w == n);
     if (!ok) { remove(tmp); return false; }
-    remove(MESH_WPS_PATH);
-    return rename(tmp, MESH_WPS_PATH) == 0;
+    /* FAT cannot rename over an existing file. Keep the committed definition
+     * as a recovery copy throughout the two renames; load also accepts it. */
+    FILE *current = fopen(MESH_WPS_PATH, "r");
+    if (current) {
+        fclose(current);
+        if (remove(MESH_WPS_PATH ".bak") != 0 && errno != ENOENT) { remove(tmp); return false; }
+        if (rename(MESH_WPS_PATH, MESH_WPS_PATH ".bak") != 0) { remove(tmp); return false; }
+    } else if (errno != ENOENT) { remove(tmp); return false; }
+    if (rename(tmp, MESH_WPS_PATH) == 0) return true;
+    rename(MESH_WPS_PATH ".bak", MESH_WPS_PATH);
+    return false;
 }
 #endif

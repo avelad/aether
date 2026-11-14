@@ -9,7 +9,7 @@ args=parser.parse_args()
 idf=Path(os.environ.get('IDF_PATH',Path.home()/'.espressif/v5.5.5/esp-idf'))
 mbed=idf/'components/mbedtls/mbedtls'
 units=['aes','aesce','ccm','cipher','cipher_wrap','sha256','ecp','ecp_curves','bignum','bignum_core','platform_util','constant_time']
-mesh=['mesh_identity','mesh_hw_model','mesh_crypto','mesh_crypt','mesh_config','mesh_packet','mesh_proto','mesh_msg','mesh_msg_pkc','mesh_pkc','mesh_security','mesh_msgs','mesh_nodedb','mesh_profiles','mesh_presets','mesh_position','mesh_router','mesh_url','mesh_waypoints','mesh_paging']
+mesh=['mesh_identity','mesh_hw_model','mesh_crypto','mesh_crypt','mesh_config','mesh_packet','mesh_proto','mesh_msg','mesh_msg_pkc','mesh_pkc','mesh_security','mesh_msgs','mesh_nodedb','mesh_profiles','mesh_presets','mesh_position','mesh_router','mesh_url','mesh_waypoints','mesh_geofence','mesh_paging']
 with tempfile.TemporaryDirectory(prefix='aether-mesh-security-') as directory:
  work=Path(directory); objects=[]
  vec=json.loads((ROOT/'test/host/fixtures/mesh_security_vectors.json').read_text())

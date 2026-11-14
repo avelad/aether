@@ -1385,8 +1385,8 @@ static void mesh_test_waypoints_ui(void)
     settle(100);
     step("confirmed point opens the editor", !strcmp(os_app_current(), "meshtastic") && has_text("New waypoint"));
     test_shot("wp_map_hold_editor");
-    step("it offers to send on the primary channel", has_text("Send on #LongFast"));
-    step("sending with no name is refused", click_text("Send on #LongFast"));
+    step("new drafts offer local storage by default", has_text("Save here"));
+    step("saving with no name is refused", click_text("Save here"));
     settle(60);
     step("and says why", has_text("Give it a name"));
     step("nothing was queued or stored", mesh_wps_find(6002) != NULL && mesh_wps_count() == 1);
@@ -1724,7 +1724,7 @@ static void mesh_test_waypoint_direct_ui(void)
     settle(200);
     step("a long press on the map opens the editor", !strcmp(os_app_current(), "meshtastic") &&
          has_text("New waypoint"));
-    step("the destination starts as the channel", has_text("Send on #LongFast"));
+    step("the destination starts as local storage", has_text("Save here"));
     app_meshtastic_sim_editor_dest();
     step("the destination list is open", has_text("Send to") || has_text("Amigo"));
     settle(80);
@@ -2532,6 +2532,8 @@ static void mesh_test_telemetry(void)
     os_radio_set(OS_RADIO_MESH, false); settle(600);
 }
 
+#include "meshtastic_geofence_tests.inc"
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -2539,6 +2541,11 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_GEOFENCE_ONLY")) {
+        mesh_test_geofence();
+        printf("meshtastic geofence: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_TELEMETRY_ONLY")) {
         mesh_test_telemetry();
         printf("meshtastic telemetry: %d failures\n", s_story_fail);

@@ -37,5 +37,13 @@
   "M_WP_HINT": "Tieni premuto un punto sulla mappa",
   "M_WP_LOCKED_TO": "Bloccato per %s",
   "M_WP_LOCKED_YOU": "Solo tu puoi modificarlo",
-  "M_WP_USE": "Usa posizione"
+  "M_WP_USE": "Usa posizione",
+  "M_ZONE_ALERT_OFF": "Avvisi disattivati",
+  "M_ZONE_ALERT_ON": "Avvisi attivati qui",
+  "M_ZONE_BOX": "Rettangolo",
+  "M_ZONE_CENTER": "Centro della zona",
+  "M_ZONE_FIRST": "Primo angolo",
+  "M_ZONE_LOCAL": "Solo su questo dispositivo",
+  "M_ZONE_OTHER": "Angolo opposto",
+  "M_ZONE_RADIUS": "Cerchio · %u m"
 }

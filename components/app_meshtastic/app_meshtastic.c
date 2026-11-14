@@ -82,6 +82,13 @@ static const char *N(int id)
     return s ? s : N_STR[OS_LANG_EN][id];
 }
 
+#include "app_meshtastic_i18n_G.inc"
+static const char *G(int id)
+{
+    const char *s = G_STR[os_i18n_lang()][id];
+    return s ? s : G_STR[OS_LANG_EN][id];
+}
+
 /* The wall clock, in seconds. os_time has no "now" of its own -- it formats
  * timestamps rather than producing them -- so this is time(), which os_time_init
  * has already pointed at the RTC. Zero until something has synced, and every
@@ -5323,7 +5330,7 @@ static void wp_delete_cb(lv_event_t *e)
     big_button(card, M(M_WP_DEL_ME), 0x30363d, 0xe6edf3, wp_del_me_cb, NULL);
     modal_caption(card, M(M_WP_DEL_ME_SUB));
 
-    const bool can = mesh_wp_can_modify(w, s_cfg.node_num);
+    const bool can = !w->local_only && !w->dm_node && mesh_wp_can_modify(w, s_cfg.node_num);
     lv_obj_t *all = big_button(card, M(M_WP_DEL_ALL), can ? 0x8b2c31 : 0x30363d,
                                can ? 0xffffff : 0x6e7681, can ? wp_del_all_cb : NULL, NULL);
     if (!can) lv_obj_add_state(all, LV_STATE_DISABLED);
@@ -5356,6 +5363,10 @@ static lv_obj_t  *s_e_lock_row;
 static lv_obj_t  *s_e_root, *s_e_name, *s_e_desc, *s_e_name_cnt, *s_e_desc_cnt;
 static lv_obj_t  *s_e_icon_img, *s_e_icon_btn, *s_e_chan_lbl, *s_e_priv, *s_e_err;
 static lv_obj_t  *s_e_send_lbl, *s_e_lock_sw, *s_e_chip[5], *s_e_exp_note;
+static lv_obj_t *s_e_shape, *s_e_radius, *s_e_radius_row, *s_e_corners;
+static int s_e_corner; /* 0 = centre, 1 = first corner, 2 = opposite */
+static lv_timer_t *s_e_save_timer;
+static uint32_t s_e_save_token;
 
 static const uint32_t EXP_SECS[4] = {3600u, 28800u, 86400u, 604800u};
 static const char *const EXP_LBL[4] = {"1 h", "8 h", "24 h", "7 d"};
@@ -5409,7 +5420,9 @@ static void e_icon_sync(void)
 static void e_sync(void)
 {
     char ch[80], text[360], who[64];
-    if (s_e_dm) {
+    if (s_e.local_only) {
+        snprintf(ch, sizeof ch, "%s", G(G_LOCAL_DEST));
+    } else if (s_e_dm) {
         node_label(s_e_dm, who, sizeof who);
         snprintf(ch, sizeof ch, "%s \xC2\xB7 %s", who, M(M_DIRECTS));
     } else {
@@ -5418,15 +5431,18 @@ static void e_sync(void)
     if (s_e_chan_lbl) lv_label_set_text(s_e_chan_lbl, ch);
     if (s_e_send_lbl) {
         /* Editing SAVES: the destination was chosen when it was created. */
-        if (!s_e_new) snprintf(text, sizeof text, "%s", M(M_WP_SAVE));
+        if (s_e.local_only) snprintf(text, sizeof text, "%s", G(G_LOCAL));
+        else if (!s_e_new) snprintf(text, sizeof text, "%s", M(M_WP_SAVE));
         else snprintf(text, sizeof text, s_e_dm ? M(M_WP_SEND_TO) : M(M_WP_SEND), s_e_dm ? who : ch);
         lv_label_set_text(s_e_send_lbl, text);
     }
     /* A lock is about who may change a pin later, which only means something for
      * one out on a channel. */
-    if (s_e_lock_row) lv_obj_set_hidden(s_e_lock_row, s_e_dm != 0);
+    if (s_e_lock_row) lv_obj_set_hidden(s_e_lock_row, s_e_dm != 0 || s_e.local_only);
     if (s_e_priv) {
-        if (s_e_dm) {
+        if (s_e.local_only) {
+            snprintf(text, sizeof text, "%s", G(G_LOCAL_NOTE));
+        } else if (s_e_dm) {
             snprintf(text, sizeof text, M(M_WP_PRIVACY_DM), who);
         } else {
             snprintf(text, sizeof text, M(M_WP_PRIVACY), ch);
@@ -5524,6 +5540,7 @@ static void e_icon_cb(lv_event_t *e)
 static void e_chan_pick_cb(lv_event_t *e)
 {
     s_e.channel = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
+    s_e.local_only = false;
     s_e_dm = 0;
     os_modal_close();
     e_sync();
@@ -5532,6 +5549,7 @@ static void e_chan_pick_cb(lv_event_t *e)
 static void e_dm_pick_cb(lv_event_t *e)
 {
     s_e_dm = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    s_e.local_only = false;
     os_modal_close();
     e_sync();
 }
@@ -5540,6 +5558,13 @@ static void e_dm_pick_cb(lv_event_t *e)
  * already exist. A private pin never touches a channel. An existing pin stays on
  * channels: its copy out there would otherwise be left saying something the
  * local one no longer does. */
+static void e_local_cb(lv_event_t *e)
+{
+    (void)e;
+    s_e.local_only = true; s_e_dm = 0;
+    os_modal_close(); e_sync();
+}
+
 static void e_chan_cb(lv_event_t *e)
 {
     (void)e;
@@ -5549,7 +5574,6 @@ static void e_chan_cb(lv_event_t *e)
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) if (s_cfg.channels[i].enabled) enabled++;
     uint32_t nodes[SHARE_CHATS_MAX], last[SHARE_CHATS_MAX];
     const int chats = s_e_new ? direct_chats(nodes, last, SHARE_CHATS_MAX) : 0;
-    if (enabled + chats <= 1) return;         /* nothing to choose between */
 
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     lv_obj_t *h = lv_label_create(card);
@@ -5566,12 +5590,14 @@ static void e_chan_cb(lv_event_t *e)
     lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
 
+    big_button(list, G(G_LOCAL_DEST), s_e.local_only ? 0x1f6feb : 0x21262d,
+        0xe6edf3, e_local_cb, NULL);
     if (enabled > 0) modal_caption(list, M(M_CHANNELS));
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         if (!s_cfg.channels[i].enabled) continue;
         char ch[48];
         chan_name((uint8_t)i, ch, sizeof ch);
-        big_button(list, ch, (!s_e_dm && i == s_e.channel) ? 0x1f6feb : 0x21262d, 0xe6edf3,
+        big_button(list, ch, (!s_e.local_only && !s_e_dm && i == s_e.channel) ? 0x1f6feb : 0x21262d, 0xe6edf3,
                    e_chan_pick_cb, (void *)(uintptr_t)i);
     }
     if (chats > 0) modal_caption(list, M(M_DIRECTS));
@@ -5600,6 +5626,33 @@ static void e_chan_cb(lv_event_t *e)
     }
 }
 
+static void e_complete(const mesh_wp_t *saved)
+{
+    const mesh_wp_t w = *saved;
+    if (s_e_new) app_maps_waypoint_created();
+    /* Sent: from the map, land back on it with the new pin chosen; from the list
+     * or a detail, just go back. */
+    if (s_e_map_origin) {
+        app_maps_focus_waypoint(w.id, w.lat / 1e7, w.lon / 1e7);
+        os_app_open("maps");
+    } else {
+        os_view_pop();
+    }
+}
+
+static void e_save_tick(lv_timer_t *timer)
+{
+    svc_mesh_tx_t result;
+    mesh_wp_t saved;
+    if (!svc_mesh_geofence_save_result(s_e_save_token, &result, &saved)) return;
+    lv_timer_delete(timer); s_e_save_timer = NULL; s_e_save_token = 0;
+    if (s_e_send_lbl) lv_obj_remove_state(lv_obj_get_parent(s_e_send_lbl), LV_STATE_DISABLED);
+    if (result != SVC_MESH_TX_OK) {
+        lv_label_set_text(s_e_err, G(G_SAVE_ERROR));
+        lv_obj_set_hidden(s_e_err, false);
+    } else e_complete(&saved);
+}
+
 static void e_send_cb(lv_event_t *e)
 {
     (void)e;
@@ -5610,6 +5663,17 @@ static void e_send_cb(lv_event_t *e)
         return;
     }
     mesh_wp_t w = s_e;
+    if (s_e_radius && w.radius_m) {
+        const char *radius = lv_textarea_get_text(s_e_radius);
+        char *end;
+        const unsigned long value = strtoul(radius, &end, 10);
+        if (!radius[0] || *end || value < 1 ||
+            (value > 100000 && (s_e_new || value != s_e.radius_m))) {
+            lv_label_set_text(s_e_err, G(G_RECT_INVALID));
+            lv_obj_set_hidden(s_e_err, false); return;
+        }
+        w.radius_m = (uint32_t)value;
+    }
     snprintf(w.name, sizeof w.name, "%s", name);
     snprintf(w.desc, sizeof w.desc, "%s", lv_textarea_get_text(s_e_desc));
     const uint32_t now = now_s();
@@ -5617,21 +5681,24 @@ static void e_send_cb(lv_event_t *e)
     else if (s_e_exp == 4) w.expire_s = 0;
     w.locked_to = lv_obj_has_state(s_e_lock_sw, LV_STATE_CHECKED) ? (s_cfg.node_num ? s_cfg.node_num : 1u) : 0;
 
+    if (w.local_only) {
+        if (s_e_save_timer) return;
+        s_e_save_token = svc_mesh_geofence_save_request(&w, 0, 0, MESH_GF_BOTH);
+        lv_label_set_text(s_e_err, G(s_e_save_token ? G_SAVING : G_SAVE_ERROR));
+        lv_obj_set_hidden(s_e_err, false);
+        if (s_e_save_token) {
+            lv_obj_add_state(lv_obj_get_parent(s_e_send_lbl), LV_STATE_DISABLED);
+            s_e_save_timer = lv_timer_create(e_save_tick, 100, NULL);
+        }
+        return;
+    }
     const svc_mesh_tx_t r = s_e_dm ? svc_mesh_waypoint_send_to(&w, s_e_dm) : svc_mesh_waypoint_send(&w);
     if (r != SVC_MESH_TX_OK) {
         lv_label_set_text(s_e_err, wp_direct_error(r));
         lv_obj_set_hidden(s_e_err, false);
         return;
     }
-    if (s_e_new) app_maps_waypoint_created();
-    /* Sent: from the map, land back on it with the new pin chosen; from the list
-     * or a detail, just go back. */
-    if (s_e_map_origin) {
-        app_maps_focus_waypoint(w.id, w.lat / 1e7, w.lon / 1e7);
-        os_app_open("maps");
-    } else {
-        os_view_pop();
-    }
+    e_complete(&w);
 }
 
 static void e_cancel_cb(lv_event_t *e)
@@ -5658,9 +5725,12 @@ static void e_gone(lv_event_t *e)
 {
     (void)e;
     os_input_set_kb_cb(NULL);
+    if (s_e_save_timer) lv_timer_delete(s_e_save_timer);
+    s_e_save_timer = NULL; s_e_save_token = 0;
     s_e_root = s_e_name = s_e_desc = s_e_name_cnt = s_e_desc_cnt = NULL;
     s_e_icon_img = s_e_icon_btn = s_e_chan_lbl = s_e_priv = s_e_err = s_e_send_lbl = NULL;
     s_e_lock_sw = s_e_exp_note = s_e_lock_row = NULL;
+    s_e_shape = s_e_radius = s_e_radius_row = s_e_corners = NULL;
     for (int i = 0; i < 5; i++) s_e_chip[i] = NULL;
 }
 
@@ -5712,13 +5782,38 @@ static lv_obj_t *e_column(lv_obj_t *parent)
     return c;
 }
 
+static lv_obj_t *zone_dropdown(lv_obj_t *parent)
+{
+    lv_obj_t *dd = lv_dropdown_create(parent);
+    lv_obj_set_style_text_font(dd, &aether_font_26, 0);
+    lv_obj_t *list = lv_dropdown_get_list(dd);
+    lv_obj_set_style_text_font(list, &aether_font_26, 0);
+    lv_obj_set_style_text_font(list, &aether_font_26, LV_PART_SELECTED);
+    lv_obj_set_style_text_line_space(list, OS_ROW_MIN - aether_font_26.line_height, 0);
+    lv_obj_set_style_text_line_space(list, OS_ROW_MIN - aether_font_26.line_height, LV_PART_SELECTED);
+    return dd;
+}
+
 static void wp_editor_create(lv_obj_t *view);
 
 static void e_location_done(bool accepted, double lat, double lon)
 {
     if (accepted) {
-        s_e.lat = (int32_t)llround(lat * 1e7);
-        s_e.lon = (int32_t)llround(lon * 1e7);
+        const int32_t la = (int32_t)llround(lat * 1e7), lo = (int32_t)llround(lon * 1e7);
+        if (!s_e_corner) { s_e.lat = la; s_e.lon = lo; }
+        else {
+            mesh_box_t *b = &s_e.box;
+            const int32_t other_lat = s_e_corner == 1 ? b->north : b->south;
+            const int32_t other_lon = s_e_corner == 1 ? b->east : b->west;
+            b->south = la < other_lat ? la : other_lat;
+            b->north = la > other_lat ? la : other_lat;
+            b->west = lo < other_lon ? lo : other_lon;
+            b->east = lo > other_lon ? lo : other_lon;
+            if (!s_e.radius_m) {
+                s_e.lat = (int32_t)(((int64_t)b->south + b->north) / 2);
+                s_e.lon = (int32_t)(((int64_t)b->west + b->east) / 2);
+            }
+        }
     }
     os_app_open("meshtastic");
     if (strcmp(os_app_current(), "meshtastic")) return;
@@ -5728,13 +5823,39 @@ static void e_location_done(bool accepted, double lat, double lon)
 
 static void e_adjust_cb(lv_event_t *event)
 {
-    (void)event;
+    s_e_corner = (int)(intptr_t)lv_event_get_user_data(event);
     snprintf(s_e.name, sizeof s_e.name, "%s", lv_textarea_get_text(s_e_name));
     snprintf(s_e.desc, sizeof s_e.desc, "%s", lv_textarea_get_text(s_e_desc));
     s_e.locked_to = lv_obj_has_state(s_e_lock_sw, LV_STATE_CHECKED)
         ? (s_cfg.node_num ? s_cfg.node_num : 1u) : 0;
     os_input_hide();
-    app_maps_pick_location(s_e.lat / 1e7, s_e.lon / 1e7, e_location_done);
+    if (s_e_radius && s_e.radius_m) {
+        const unsigned long radius = strtoul(lv_textarea_get_text(s_e_radius), NULL, 10);
+        if (radius >= 1 && radius <= 100000) s_e.radius_m = (uint32_t)radius;
+    }
+    const double lat = s_e_corner == 1 ? s_e.box.south / 1e7 :
+        s_e_corner == 2 ? s_e.box.north / 1e7 : s_e.lat / 1e7;
+    const double lon = s_e_corner == 1 ? s_e.box.west / 1e7 :
+        s_e_corner == 2 ? s_e.box.east / 1e7 : s_e.lon / 1e7;
+    app_maps_pick_area(&s_e, s_e_corner, lat, lon, e_location_done);
+}
+
+static void e_shape_cb(lv_event_t *event)
+{
+    const uint32_t shape = lv_dropdown_get_selected(lv_event_get_target(event));
+    s_e.has_box = shape == 2 || shape == 3;
+    s_e.box_only = false;
+    s_e.radius_m = shape == 1 || shape == 3 ? (s_e.radius_m ? s_e.radius_m : 250) : 0;
+    if (s_e.has_box && s_e.box.south == s_e.box.north) {
+        s_e.box = (mesh_box_t){s_e.lon - 25000, s_e.lat - 25000,
+            s_e.lon + 25000, s_e.lat + 25000};
+        if (s_e.box.south < -900000000) s_e.box.south = -900000000;
+        if (s_e.box.north > 900000000) s_e.box.north = 900000000;
+        if (s_e.box.west < -1800000000) s_e.box.west = -1800000000;
+        if (s_e.box.east > 1800000000) s_e.box.east = 1800000000;
+    }
+    lv_obj_set_hidden(s_e_radius_row, !s_e.radius_m);
+    lv_obj_set_hidden(s_e_corners, !s_e.has_box);
 }
 
 static void wp_editor_create(lv_obj_t *view)
@@ -5797,14 +5918,42 @@ static void wp_editor_create(lv_obj_t *view)
     s_e_desc = e_textarea(colA, s_e.desc, M(M_WP_DESC));
     lv_obj_set_width(s_e_desc, LV_PCT(100));
 
-    /* Unsent drafts can return to the map without losing their other fields.
-     * Published pins keep their position; moving one requires a new pin. */
+    lv_obj_set_style_pad_row(colA, OS_TOUCH_GAP, 0);
+    e_caption(colA, G(G_SHAPE), NULL);
+    s_e_shape = zone_dropdown(colA);
+    char shapes[220];
+    snprintf(shapes, sizeof shapes, "%s\n%s\n%s%s%s", G(G_POINT), G(G_CIRCLE), G(G_BOX),
+        s_e.radius_m && s_e.has_box ? "\n" : "", s_e.radius_m && s_e.has_box ? G(G_COMBINED) : "");
+    lv_dropdown_set_options(s_e_shape, shapes);
+    lv_obj_set_size(s_e_shape, LV_PCT(100), OS_ROW_MIN);
+    lv_dropdown_set_selected(s_e_shape, s_e.has_box ? (s_e.radius_m ? 3 : 2) : s_e.radius_m ? 1 : 0);
+    lv_obj_add_event_cb(s_e_shape, e_shape_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_e_radius_row = e_column(colA);
+    lv_obj_set_width(s_e_radius_row, LV_PCT(100));
+    lv_obj_set_flex_grow(s_e_radius_row, 0);
+    e_caption(s_e_radius_row, G(G_RADIUS), NULL);
+    char radius[16]; snprintf(radius, sizeof radius, "%u", (unsigned)(s_e.radius_m ? s_e.radius_m : 250));
+    s_e_radius = lv_textarea_create(s_e_radius_row);
+    lv_textarea_set_one_line(s_e_radius, true);
+    lv_textarea_set_text(s_e_radius, radius);
+    lv_obj_set_size(s_e_radius, LV_PCT(100), OS_ROW_MIN);
+    os_input_bind_number(s_e_radius);
+    lv_obj_set_hidden(s_e_radius_row, !s_e.radius_m);
+    s_e_corners = e_column(colA);
+    lv_obj_set_style_pad_row(s_e_corners, OS_TOUCH_GAP, 0);
+    lv_obj_set_width(s_e_corners, LV_PCT(100));
+    lv_obj_set_flex_grow(s_e_corners, 0);
+    big_button(s_e_corners, G(G_SW), 0x30363d, 0xe6edf3, e_adjust_cb, (void *)1);
+    big_button(s_e_corners, G(G_NE), 0x30363d, 0xe6edf3, e_adjust_cb, (void *)2);
+    lv_obj_set_hidden(s_e_corners, !s_e.has_box);
+
+    /* Geometry edits keep the shared id and the original destination. */
     lv_obj_t *pos = row_card(colA);
     lv_obj_set_clickable(pos, false);
     char pv[64];
     snprintf(pv, sizeof pv, "%.5f  %.5f", s_e.lat / 1e7, s_e.lon / 1e7);
     line(pos, pv, 0xe6edf3);
-    if (s_e_new) big_button(colA, M(M_WP_ADJUST), 0x30363d, 0xe6edf3, e_adjust_cb, NULL);
+    big_button(colA, M(M_WP_ADJUST), 0x30363d, 0xe6edf3, e_adjust_cb, NULL);
 
     e_caption(colB, M(M_WP_EXPIRES), NULL);
     lv_obj_t *chips = lv_obj_create(colB);
@@ -5832,7 +5981,7 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_set_style_text_font(s_e_exp_note, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_e_exp_note, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
-    e_caption(colB, M(M_WP_DEST), NULL);
+    e_caption(colB, G(G_DESTINATION), NULL);
     lv_obj_t *cb = lv_button_create(colB);
     lv_obj_set_size(cb, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_bg_color(cb, lv_color_hex(0x0d1117), LV_PART_MAIN);
@@ -5917,6 +6066,9 @@ static void wp_editor_create(lv_obj_t *view)
 static void e_defaults(void)
 {
     memset(&s_e, 0, sizeof s_e);
+    s_e.local_only = true;
+    s_e.alerts = MESH_GF_DEFAULT;
+    s_e.profile = mesh_config_profile_id(&s_cfg);
     s_e_dm = 0;
     /* First enabled channel, which is the primary in every configuration we ship. */
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
@@ -6112,6 +6264,8 @@ static void wp_detail_gone(lv_event_t *e)
     if (s_wp_detail_root == lv_event_get_target(e)) s_wp_detail_root = s_wp_err = NULL;
 }
 
+#include "meshtastic_geofence.inc"
+
 static void wp_detail_create(lv_obj_t *root)
 {
     s_wp_detail_root = root;
@@ -6155,6 +6309,10 @@ static void wp_detail_create(lv_obj_t *root)
     const bool from_map = s_wp_map_origin && os_view_depth() == 2 && app_maps_has_return();
     if (from_map) wide_button(colA, AETHER_SYM_MAPS, M(M_RETURN_MAP), false, wp_return_map_cb, NULL);
     else wide_button(colA, AETHER_SYM_MAPS, M(M_SHOW_MAP), false, wp_map_cb, NULL);
+    if (mesh_wp_has_area(w)) {
+        wide_button(colA, NULL, G(G_ALERTS), true, gf_open_cb, NULL);
+        wide_button(colA, NULL, G(G_SHARE), false, gf_share_cb, NULL);
+    }
     if (mesh_wp_can_modify(w, s_cfg.node_num))
         wide_button(colA, NULL, M(M_WP_EDIT), true, wp_edit_cb, NULL);
     lv_obj_t *del = wide_button(colA, AETHER_SYM_DELETE, M(M_WP_DELETE), false, wp_delete_cb, NULL);
@@ -6169,10 +6327,14 @@ static void wp_detail_create(lv_obj_t *root)
     char v[160], who[64], ch[48], rel[80];
     snprintf(v, sizeof v, "%.5f, %.5f", w->lat / 1e7, w->lon / 1e7);
     kv_row(c, M(M_WP_POSITION), v, C_T1);
+    kv_row(c, G(G_SHAPE), G(w->has_box ? (w->radius_m ? G_COMBINED : G_BOX) : w->radius_m ? G_CIRCLE : G_POINT), C_T1);
+    if (w->radius_m) { snprintf(v, sizeof v, "%u m", (unsigned)w->radius_m); kv_row(c, G(G_RADIUS), v, C_T1); }
+    if (w->has_box) { snprintf(v, sizeof v, "%.5f, %.5f / %.5f, %.5f", w->box.south / 1e7, w->box.west / 1e7, w->box.north / 1e7, w->box.east / 1e7); kv_row(c, G(G_BOX), v, C_T1); }
     if (svc_mesh_fmt_relative(rel, sizeof rel, w->lat, w->lon))
         dyn_add(kv_row(c, M(M_WP_DISTANCE), rel, C_T1), w->id, DYN_REL, VIEW_DETAIL);
-    chan_name(w->channel, ch, sizeof ch);
-    kv_row(c, M(M_WP_CHANNEL), ch, C_T1);
+    if (w->source_channel[0]) snprintf(ch, sizeof ch, "%s", w->source_channel);
+    else chan_name(w->channel, ch, sizeof ch);
+    kv_row(c, G(G_DESTINATION), w->local_only ? G(G_LOCAL_DEST) : w->dm_node ? node_label(w->dm_node, who, sizeof who) : ch, C_T1);
     kv_row(c, M(M_WP_BY), node_label(w->from, who, sizeof who), C_T1);
     if (w->from == 0 && w->tx != MESH_WP_TX_NONE && wp_state_text(w->tx)[0])
         kv_row(c, M(M_WP_STATUS), wp_state_text(w->tx), wp_state_colour(w->tx));
@@ -6200,6 +6362,7 @@ static void wp_open(uint32_t id)
 
 EXT_RAM_BSS_ATTR static uint32_t s_pin_ids[MESH_WPS_MAX];
 static int  s_pin_n;
+static int s_pin_filter;
 static lv_obj_t *s_pin_btn;
 
 static void pins_collect(void)
@@ -6208,7 +6371,7 @@ static void pins_collect(void)
     const uint32_t now = now_s();
     for (int i = 0; i < mesh_wps_count() && s_pin_n < MESH_WPS_MAX; i++) {
         const mesh_wp_t *w = mesh_wps_at(i);
-        if (w && mesh_wp_active(w, now)) s_pin_ids[s_pin_n++] = w->id;
+        if (w && mesh_wp_active(w, now) && (!s_pin_filter || mesh_wp_has_area(w) == (s_pin_filter == 2))) s_pin_ids[s_pin_n++] = w->id;
     }
 }
 
@@ -6270,6 +6433,11 @@ static void pin_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_style_text_color(nl, lv_color_hex(C_T1), LV_PART_MAIN);
     lv_obj_set_flex_grow(nl, 0);
     lv_obj_set_style_max_width(nl, LV_PCT(80), LV_PART_MAIN);
+    if (w->alerts & MESH_GF_ENABLED) {
+        lv_obj_t *bell = lv_label_create(nrow);
+        lv_label_set_text(bell, AETHER_SYM_BELL);
+        lv_obj_set_style_text_font(bell, &aether_icons_20, 0);
+    }
     if (w->locked_to) {
         lv_obj_t *lk = lv_label_create(nrow);
         lv_label_set_text(lk, AETHER_SYM_LOCK);
@@ -6278,7 +6446,8 @@ static void pin_row(lv_obj_t *parent, int index, void *user)
     }
     if (w->from == 0) {
         const char *st = wp_state_text(w->tx);
-        snprintf(sub, sizeof sub, "%s%s%s", M(M_YOU), st[0] ? " · " : "", st);
+        snprintf(sub, sizeof sub, "%s%s%s%s%s", mesh_wp_has_area(w) ? G(w->has_box ? G_BOX : G_CIRCLE) : "",
+            mesh_wp_has_area(w) ? " · " : "", w->local_only ? G(G_LOCAL_DEST) : M(M_YOU), st[0] ? " · " : "", st);
         lv_obj_t *s = line(mid, sub, wp_state_colour(w->tx));
         lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
     } else {
@@ -6334,8 +6503,21 @@ static void pins_sync_btn(void)
     else     lv_obj_add_state(s_pin_btn, LV_STATE_DISABLED);
 }
 
+static void pin_filter_cb(lv_event_t *event)
+{
+    s_pin_filter = (int)lv_dropdown_get_selected(lv_event_get_target(event));
+    if (s_main_root) rebuild(s_main_root);
+}
+
 static void pins_build(lv_obj_t *root)
 {
+    lv_obj_t *filter = zone_dropdown(root);
+    char options[180];
+    snprintf(options, sizeof options, "%s\n%s\n%s", G(G_FILTER_ALL), G(G_FILTER_POINTS), G(G_FILTER_ZONES));
+    lv_dropdown_set_options(filter, options);
+    lv_dropdown_set_selected(filter, s_pin_filter);
+    lv_obj_set_size(filter, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_add_event_cb(filter, pin_filter_cb, LV_EVENT_VALUE_CHANGED, NULL);
     pins_collect();
     if (s_pin_n == 0) {
         empty(root, M(M_NOPINS), M(M_NOPINS_HINT));
@@ -6346,7 +6528,7 @@ static void pins_build(lv_obj_t *root)
         os_list_set(s_list, s_pin_n, pin_row, NULL);
         lv_obj_set_flex_grow(s_list, 1);
     }
-    const int hidden = mesh_wps_count() - s_pin_n;
+    const int hidden = mesh_wps_count() - mesh_wps_active_count(now_s());
     if (hidden > 0) {
         char t[64];
         snprintf(t, sizeof t, M(M_PIN_EXPIRED), hidden);
@@ -6874,6 +7056,7 @@ static void on_create(lv_obj_t *root)
     mesh_conv_t target = {0};
     bool open_thread = false;
     uint32_t open_wp = 0, open_beacon = 0;
+    const bool open_zone_event = ref && ref[0] == 'g';
     if (ref != NULL && ref[0] == 'b' && strlen(ref) == 9) {
         /* A mesh beacon's invitation, over whatever section was showing. */
         char *end;
@@ -6887,7 +7070,7 @@ static void on_create(lv_obj_t *root)
             mesh_msgs_page_find(peer, id, direction == 'o')) {
             target.dm = true; target.node = peer; open_thread = true;
         }
-    } else if (ref != NULL && ref[0] == 'w') {
+    } else if (ref != NULL && (ref[0] == 'w' || ref[0] == 'g')) {
         /* A waypoint notification: its detail, or the Pins tab for the summary. */
         s_sec = SEC_PINS;
         if (strlen(ref) == 9) {
@@ -6940,7 +7123,7 @@ static void on_create(lv_obj_t *root)
         s_sec = SEC_CHATS;
     }
     rebuild(root);
-    if (open_wp) wp_open(open_wp);
+    if (open_wp) { wp_open(open_wp); if (open_zone_event) gf_event_latest(); }
     if (open_beacon) beacon_sheet_open(open_beacon);
     if (open_thread) {
         s_open = target;

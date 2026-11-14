@@ -122,6 +122,14 @@ signed announcements, pairwise delivery proofs and Strict over channel AEAD.
 Run on both panels. `python3 test/host/run_mesh_security.py --all` runs the
 mesh host suites with independent cryptographic known-answer vectors.
 
+`python3 test/host/run_mesh_geofence.py --shots /tmp/aether-geofence-shots`
+checks the geofence codec/evaluator integration, ordinary notifications, explicit
+sharing and background own-node GNSS with the radio off. It also visits zone
+preferences, the geometry editor, Maps picker, tracked positions and zone map in
+six languages on both panels and orientations, using isolated settings/storage.
+Pure geometry, wire and capacity vectors run with
+`python3 test/host/run_mesh_security.py --all` and `test/host/run.sh`.
+
 `python3 test/host/run_mesh_config.py --full --shots /tmp/aether-mesh-config-shots`
 checks the four Meshtastic sections, explicit identity Save/Cancel, status limits,
 channel creation and invitation imports on both panels and orientations in all

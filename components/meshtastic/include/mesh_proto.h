@@ -255,11 +255,12 @@ typedef struct {
 
 bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out);
 
-/* WAYPOINT_APP (port 8). meshtastic.Waypoint, mesh.proto v2.7.26:
+/* WAYPOINT_APP (port 8). meshtastic.Waypoint, mesh.proto v2.8.2:
  *
  *   uint32 id = 1;  optional sfixed32 latitude_i = 2;  optional sfixed32
  *   longitude_i = 3;  uint32 expire = 4;  uint32 locked_to = 5;  string name = 6;
- *   string description = 7;  fixed32 icon = 8;
+ *   string description = 7; fixed32 icon = 8; uint32 geofence_radius = 9;
+ *   optional BoundingBox bounding_box = 10; local notification flags = 11..13;
  *
  * NOT Position's numbering: there latitude is 1 and longitude 2. mesh.options
  * caps name at 30 and description at 100 BYTES (nanopb max_size), so the arrays
@@ -267,13 +268,17 @@ bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out);
  * than 30 characters, not 30 plus a surprise.
  *
  * `latitude_i`/`longitude_i` are `optional`: absent is not (0,0), and a
- * waypoint with only one of them is not a place. `expire` is Unix seconds, 0
+ * a circle needs both, while a box may omit them. `expire` is Unix seconds, 0
  * "never set"; Android sends INT32_MAX for "never" so stock firmware screens,
  * which draw only `expire > now`, keep showing it -- both are read as never.
  * `icon` is a Unicode codepoint, 0 meaning the pushpin. */
 #define MESH_WP_NAME_MAX   31
 #define MESH_WP_DESC_MAX   101
 #define MESH_WP_EXPIRE_NEVER 0x7FFFFFFFu
+
+typedef struct {
+    int32_t west, south, east, north; /* 1e-7 degrees; no antimeridian wrapping */
+} mesh_box_t;
 
 typedef struct {
     uint32_t id;
@@ -284,6 +289,10 @@ typedef struct {
     uint32_t icon;
     char     name[MESH_WP_NAME_MAX];
     char     description[MESH_WP_DESC_MAX];
+    uint32_t geofence_radius;       /* metres; circle and box form a union */
+    bool has_box;
+    mesh_box_t box;
+    bool notify_on_enter, notify_on_exit, notify_favorites_only;
 } mesh_waypoint_t;
 
 /* Strings arrive from strangers: control characters become spaces (the store is

@@ -537,8 +537,11 @@ static lv_timer_t *s_lp_timer;
 static uint32_t   s_focus_node;
 static void (*s_mesh_handler)(uint32_t num);
 static lv_obj_t  *s_hint;
-static lv_obj_t *s_wp_help, *s_pick_panel, *s_pick_coords;
+static lv_obj_t *s_wp_help, *s_pick_panel, *s_pick_coords, *s_pick_title;
 static bool s_help_done, s_help_visible, s_help_busy, s_help_dismissed;
+static mesh_wp_t s_area_draft;
+static bool s_area_preview;
+static int s_area_corner;
 static uint32_t s_help_elapsed, s_help_tick;
 static struct {
     bool active;
@@ -553,6 +556,9 @@ static struct {
 static void pick_layout(void);
 static void pick_begin(double lat, double lon);
 static void pick_update(void);
+static void area_fit(const mesh_wp_t *w);
+static void place_geo_at(double lat, double lon, int32_t sx, int32_t sy);
+static void draw(void);
 static void pick_finish(bool accepted);
 static void help_sync(bool tiles_busy);
 static void help_dismiss(void);
@@ -930,6 +936,28 @@ bool app_maps_pick_location(double lat, double lon,
     return true;
 }
 
+bool app_maps_pick_area(const mesh_wp_t *draft, int corner, double lat, double lon,
+                        void (*done)(bool accepted, double lat, double lon))
+{
+    if (!draft) return false;
+    /* Copy before opening Maps destroys the calling editor. */
+    const mesh_wp_t copy = *draft;
+    if (!app_maps_pick_location(lat, lon, done)) return false;
+    s_area_draft = copy;
+    s_area_preview = true;
+    s_area_corner = corner;
+    if (mesh_wp_has_area(&copy)) {
+        area_fit(&copy);
+        lv_area_t stage; lv_obj_get_coords(s_stage, &stage);
+        place_geo_at(lat, lon, stage.x1 + s_pick.x, stage.y1 + s_pick.y);
+    }
+    if (s_pick_title) lv_label_set_text(s_pick_title, T(corner == 1 ? M_ZONE_FIRST :
+        corner == 2 ? M_ZONE_OTHER : M_ZONE_CENTER));
+    if (s_wp) lv_obj_invalidate(s_wp);
+    draw();
+    return true;
+}
+
 static void card_update(void);
 
 /* Nothing is selected any more. Both focuses, always: leaving one set would put
@@ -1058,7 +1086,10 @@ static void card_update_wp(void)
     snprintf(buf, sizeof buf, "%s %s", glyph, w->name);
     lv_label_set_text(s_card_title, buf);
 
-    svc_mesh_channel_name(w->channel, ch, sizeof ch);
+    if (w->local_only) snprintf(ch, sizeof ch, "%s", T(M_ZONE_LOCAL));
+    else if (w->dm_node) snprintf(ch, sizeof ch, "!%08x", (unsigned)w->dm_node);
+    else if (w->source_channel[0]) snprintf(ch, sizeof ch, "%s", w->source_channel);
+    else svc_mesh_channel_name(w->channel, ch, sizeof ch);
     buf[0] = '\0';
     if (w->from != 0) {
         const mesh_node_t *nd = mesh_nodedb_find(w->from);
@@ -1080,6 +1111,14 @@ static void card_update_wp(void)
     char rel[64];
     svc_mesh_fmt_relative(rel, sizeof rel, w->lat, w->lon);
     snprintf(buf, sizeof buf, "%s%s%s", w->desc, (w->desc[0] && rel[0]) ? "\n" : "", rel);
+    if (mesh_wp_has_area(w)) {
+        char shape[100];
+        if (w->radius_m) snprintf(shape, sizeof shape, T(M_ZONE_RADIUS), (unsigned)w->radius_m);
+        else snprintf(shape, sizeof shape, "%s", T(M_ZONE_BOX));
+        snprintf(buf, sizeof buf, "%s%s%s\n%s", shape, w->radius_m && w->has_box ? " + " : "",
+            w->radius_m && w->has_box ? T(M_ZONE_BOX) : "",
+            T(w->alerts & MESH_GF_ENABLED ? M_ZONE_ALERT_ON : M_ZONE_ALERT_OFF));
+    }
     lv_label_set_text(s_card_trk, buf);
     lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
     lv_obj_set_hidden(s_card_trk, buf[0] == '\0');
@@ -1396,6 +1435,8 @@ static void draw_pin(lv_layer_t *layer, const lv_area_t *a, int32_t vw, int32_t 
     }
 }
 
+#include "maps_geofence.inc"
+
 static void draw_wp(lv_event_t *ev)
 {
     /* The camera of the picture on screen, which a background frame can
@@ -1406,6 +1447,29 @@ static void draw_wp(lv_event_t *ev)
     lv_area_t a;
     lv_obj_get_coords(cv, &a);
     s_whit_n = 0;
+
+    /* Areas are clipped independently of their pin; an offscreen centre must
+     * not hide a boundary passing through the visible map. */
+    if (s_show_wp) for (int i = mesh_wps_count() - 1; i >= 0; i--) {
+        const mesh_wp_t *w = mesh_wps_at(i);
+        if (s_pick.active && s_area_preview && w->id == s_area_draft.id) continue;
+        if (mesh_wp_active(w, (uint32_t)time(NULL)) && mesh_wp_has_area(w))
+            area_draw(layer, &a, view, w, w->id == s_focus_wp);
+    }
+    if (s_pick.active && s_area_preview) {
+        mesh_wp_t preview = s_area_draft;
+        const int32_t lat = (int32_t)llround(s_pick.lat * 1e7);
+        const int32_t lon = (int32_t)llround(s_pick.lon * 1e7);
+        if (!s_area_corner) { preview.lat = lat; preview.lon = lon; }
+        else {
+            const int32_t other_lat = s_area_corner == 1 ? preview.box.north : preview.box.south;
+            const int32_t other_lon = s_area_corner == 1 ? preview.box.east : preview.box.west;
+            preview.box = (mesh_box_t){lon < other_lon ? lon : other_lon,
+                lat < other_lat ? lat : other_lat, lon > other_lon ? lon : other_lon,
+                lat > other_lat ? lat : other_lat};
+        }
+        area_draw(layer, &a, view, &preview, true);
+    }
 
     const int n = mesh_wps_count();
     if (s_show_wp && n > 0) {
@@ -1448,6 +1512,7 @@ static void draw_wp(lv_event_t *ev)
             for (int i = n - 1; i >= 0; i--) {
                 const mesh_wp_t *w = mesh_wps_at(i);
                 if (w == NULL || !mesh_wp_active(w, now)) continue;
+                if (s_pick.active && s_area_preview && w->id == s_area_draft.id) continue;
                 if ((w->id == s_focus_wp) != (pass == 1)) continue;
                 const double mx = (lon_to_tilex(w->lon / 1e7, view->zoom) - cx) * ppt + vw / 2.0;
                 const double my = (lat_to_tiley(w->lat / 1e7, view->zoom) - cy) * ppt + vh / 2.0;
@@ -1788,6 +1853,10 @@ static void reveal_selection(void)
     }
     lv_obj_update_layout(s_stage);
     lv_area_t stage, card; lv_obj_get_coords(s_stage, &stage); lv_obj_get_coords(s_card, &card);
+    if (s_focus_wp) {
+        const mesh_wp_t *w = mesh_wps_find(s_focus_wp);
+        if (w && mesh_wp_has_area(w)) { area_fit(w); draw(); return; }
+    }
     double ppt = tile_screen_px();
     double cx = lon_to_tilex(s_lon, s_zoom), cy = lat_to_tiley(s_lat, s_zoom);
     double x = stage.x1 + (lon_to_tilex(lon, s_zoom)-cx)*ppt + lv_area_get_width(&stage)/2.0;
@@ -1844,6 +1913,8 @@ void app_maps_focus_waypoint(uint32_t id, double lat, double lon)
     app_maps_focus(lat, lon, NULL);
     s_focus_wp = id;
     s_show_wp = true;
+    const mesh_wp_t *w = mesh_wps_find(id);
+    if (w && mesh_wp_has_area(w)) area_fit(w);
     if (s_stage) draw();
 }
 
@@ -2220,6 +2291,7 @@ static void pick_update(void)
 
 static void pick_begin(double lat, double lon)
 {
+    s_pick.lat = lat; s_pick.lon = lon;
     s_pick.origin = (maps_view_t){s_lat, s_lon, s_zoom, s_edge,
         lv_obj_get_width(s_stage), lv_obj_get_height(s_stage)};
     s_pick.followed = s_followed;
@@ -2247,6 +2319,7 @@ static void pick_finish(bool accepted)
     double lat, lon; pick_geo(&lat, &lon);
     void (*done)(bool, double, double) = s_pick.done;
     s_pick.active = false;
+    s_area_preview = false;
     s_pick.done = NULL;
     lv_obj_set_hidden(s_pick_panel, true);
     pick_layout();
@@ -2271,6 +2344,7 @@ static void pick_finish(bool accepted)
  * existing pin, node or aircraft is a hold on that, not a request for a new pin. */
 static bool hit_near(const lv_point_t *p)
 {
+    area_hits(p);
     const int32_t reach = OS_TOUCH_FLOOR / 2;
     for (size_t i = 0; i < s_hit_n; i++) {
         const int32_t dx = p->x - s_hit[i].x, dy = p->y - s_hit[i].y;
@@ -2393,6 +2467,7 @@ static void tap_cb(lv_event_t *e)
      * zoom, which is smaller than a finger, so the target is deliberately
      * larger than the dot. */
     const int32_t reach = OS_TOUCH_FLOOR / 2;
+    area_hits(&p);
     size_t candidates = 0;
     for (size_t i = 0; i < s_whit_n; i++) {
         int32_t dx = p.x-s_whit[i].x, dy = p.y-s_whit[i].y;
@@ -3001,6 +3076,7 @@ static void build_pick_panel(void)
     const int keys[] = {M_WP_ADD, M_WP_ADJUST};
     for (int i = 0; i < 2; i++) {
         lv_obj_t *label = lv_label_create(s_pick_panel);
+        if (!i) s_pick_title = label;
         lv_obj_set_width(label, LV_PCT(100));
         lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_font(label, i ? &aether_font_26 : &aether_font_32, 0);
@@ -3499,6 +3575,10 @@ static void on_create(lv_obj_t *root)
     s_frame_timer = lv_timer_create(frame_tick, LV_DEF_REFR_PERIOD, NULL);
     s_timer = lv_timer_create(tick, 1000, NULL);
     lv_obj_update_layout(root);
+    if (!restoring && s_focus_wp) {
+        const mesh_wp_t *w = mesh_wps_find(s_focus_wp);
+        if (w && mesh_wp_has_area(w)) area_fit(w);
+    }
     draw();
 }
 
@@ -3526,7 +3606,8 @@ static void on_destroy(void)
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_scale_widget = s_air = s_attrib = NULL;
     s_mesh = s_wp = s_layers = NULL;
-    s_wp_help = s_pick_panel = s_pick_coords = NULL;
+    s_wp_help = s_pick_panel = s_pick_coords = s_pick_title = NULL;
+    s_area_preview = false;
     s_pick.active = false; s_pick.done = NULL;
     s_help_visible = false;
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
@@ -3590,6 +3671,7 @@ size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap)
     return s_whit_n;
 }
 uint32_t app_maps_sim_focus_wp(void) { return s_focus_wp; }
+bool app_maps_sim_area_preview(void) { return s_area_preview && s_pick.active; }
 int app_maps_sim_zoom(void) { return s_zoom; }
 double app_maps_sim_world(void) {return (double)s_presented.edge*(1<<s_presented.zoom);}
 bool app_maps_sim_raster_off(void) { return s_raster_off; }

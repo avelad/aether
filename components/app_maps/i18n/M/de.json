@@ -37,5 +37,13 @@
   "M_WP_HINT": "Einen Punkt auf der Karte gedrückt halten",
   "M_WP_LOCKED_TO": "Gesperrt für %s",
   "M_WP_LOCKED_YOU": "Nur du kannst es bearbeiten",
-  "M_WP_USE": "Position verwenden"
+  "M_WP_USE": "Position verwenden",
+  "M_ZONE_ALERT_OFF": "Meldungen aus",
+  "M_ZONE_ALERT_ON": "Meldungen hier aktiviert",
+  "M_ZONE_BOX": "Rechteck",
+  "M_ZONE_CENTER": "Zonenmittelpunkt",
+  "M_ZONE_FIRST": "Erste Ecke",
+  "M_ZONE_LOCAL": "Nur auf diesem Gerät",
+  "M_ZONE_OTHER": "Gegenüberliegende Ecke",
+  "M_ZONE_RADIUS": "Kreis · %u m"
 }

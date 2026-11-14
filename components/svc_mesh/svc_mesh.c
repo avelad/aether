@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <errno.h>
 
 #include "board.h"
 #include "esp_log.h"
@@ -18,6 +19,7 @@
 #include "mesh_msgs.h"
 #include "mesh_paging.h"
 #include "mesh_waypoints.h"
+#include "mesh_geofence.h"
 #include "mesh_nodedb.h"
 #include "mesh_packet.h"
 #include "mesh_phy.h"
@@ -25,11 +27,13 @@
 #include "mesh_security.h"
 #include "mesh_presets.h"
 #include "mesh_position.h"
+#include "mesh_crypt.h"
 #include "svc_gnss.h"
 #include "esp_random.h"
 #include "mesh_router.h"
 #include "mesh_url.h"
 #include "os_notify.h"
+#include "os_storage.h"
 #include "os_i18n.h"
 #include "os_svc.h"
 #include "nvs.h"
@@ -105,6 +109,16 @@ static volatile int      s_last_rssi_v;
 static volatile float    s_last_snr_v;
 static volatile int64_t  s_last_heard_v;
 static volatile bool s_dirty;
+static bool s_geofence_hold;
+static TaskHandle_t s_geofence_task;
+static struct {
+    uint32_t token, id;
+    uint8_t alerts;
+    mesh_gf_target_t target;
+    mesh_wp_t local;
+    bool local_save, pending, done;
+    svc_mesh_tx_t result;
+} s_geofence_save;
 static bool s_history_loaded, s_history_loading;
 static volatile bool s_page_flush;
 static int64_t s_page_save_retry_us;
@@ -167,9 +181,9 @@ typedef struct {
     size_t      trace_payload_len;
     /* A waypoint, already encoded when it was queued: the radio task never
      * reads the store, so an edit that lands while it waits cannot change what
-     * this packet says. 167 bytes is the longest Waypoint the schema allows. */
+     * this packet says. The full Data/cipher budget is checked before queueing. */
     bool        waypoint;
-    uint8_t     wp_payload[176];
+    uint8_t     wp_payload[MESH_MAX_PAYLOAD_LEN];
     size_t      wp_len;
 } txq_item_t;
 
@@ -1201,6 +1215,14 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                 pos.has_latlon) {
                 mesh_nodedb_set_position(h.from, pos.latitude_i, pos.longitude_i,
                                          pos.has_altitude, pos.altitude_m);
+                if (h.from != s_node_num) {
+                    const mesh_node_t *n = mesh_nodedb_find(h.from);
+                    lock();
+                    mesh_gf_position(h.from, false, n && n->favourite, s_radio_profile,
+                        pos.latitude_i, pos.longitude_i, pos.precision_bits,
+                        pos.time_s, (uint64_t)esp_timer_get_time() / 1000, now_s);
+                    unlock();
+                }
                 ESP_LOGD(TAG, "   pos !%08x %+.5f, %+.5f%s",
                          (unsigned)h.from, pos.latitude_i / 1e7,
                          pos.longitude_i / 1e7,
@@ -1303,6 +1325,12 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
              * UI's send/delete, so all three go through the service lock. */
             lock();
             const mesh_wp_rx_t r = mesh_wps_receive(&w, h.from, s_node_num, ch, now_s);
+            if (r == MESH_WP_RX_NEW || r == MESH_WP_RX_UPDATED)
+                mesh_wps_set_profile(w.id, s_radio_profile);
+            if (r == MESH_WP_RX_NEW || r == MESH_WP_RX_UPDATED) {
+                char name[24]; svc_mesh_channel_name(ch, name, sizeof name);
+                mesh_wps_set_channel_name(w.id, direct ? "" : name);
+            }
             unlock();
             ESP_LOGD(TAG, "   waypoint %08x \"%s\" from !%08x%s: %s", (unsigned)w.id, w.name,
                      (unsigned)h.from, direct ? " (direct)" : "",
@@ -1702,6 +1730,7 @@ static void radio_down(void)
     }
     s_position_queued = false;
     lock();
+    mesh_gf_suspend(false);
     s_telemetry.revision++;
     s_telemetry.queued[0] = s_telemetry.queued[1] = false;
     unlock();
@@ -2066,7 +2095,7 @@ static void tx_one(const txq_item_t *it)
             if (!mesh_sign(s_pkc_priv, &h, &d, signing_random, signature)) { tx_failed(it); return; }
             d.signature = signature; d.signature_len = sizeof signature;
             memset(signing_random, 0, sizeof signing_random);
-        }
+        } else if (it->waypoint) { tx_failed(it); return; }
     }
     uint8_t their_pub[32];
     const bool pkc = s_has_key && !it->nodeinfo && !it->trace &&
@@ -2531,7 +2560,7 @@ bool svc_mesh_own_position(int32_t *lat, int32_t *lon)
 void svc_mesh_waypoints_load(void)
 {
     static bool loaded;
-    if (loaded || !board_sd_mounted()) return;
+    if (!board_sd_mounted()) return;
     lock();
     if (!loaded) {
         loaded = true;
@@ -2546,12 +2575,15 @@ static bool wp_build_item(const mesh_wp_t *w, uint32_t expire_wire, uint32_t loc
     mesh_waypoint_t wire;
     memset(&wire, 0, sizeof wire);
     wire.id = w->id;
-    wire.has_lat = wire.has_lon = true;
+    wire.has_lat = wire.has_lon = !w->box_only;
     wire.latitude_i = w->lat;
     wire.longitude_i = w->lon;
     wire.expire = expire_wire;
     wire.locked_to = locked_to;
     wire.icon = w->icon;
+    wire.geofence_radius = w->radius_m;
+    wire.has_box = w->has_box;
+    wire.box = w->box;
     snprintf(wire.name, sizeof wire.name, "%s", w->name);
     snprintf(wire.description, sizeof wire.description, "%s", w->desc);
 
@@ -2563,11 +2595,144 @@ static bool wp_build_item(const mesh_wp_t *w, uint32_t expire_wire, uint32_t loc
     return it->wp_len != 0;
 }
 
+uint32_t svc_mesh_profile(void) { return s_radio_profile; }
+
+#ifdef AETHER_SIM
+void svc_mesh_test_geofence_reset(void)
+{
+    lock(); mesh_wps_clear(); mesh_gf_clear(); unlock();
+}
+
+void svc_mesh_test_geofence_position(uint32_t node, int32_t lat, int32_t lon)
+{
+    lock();
+    mesh_gf_position(node, false, true, s_radio_profile, lat, lon, 32, 0,
+        (uint64_t)esp_timer_get_time() / 1000, (uint32_t)time(NULL));
+    unlock();
+}
+#endif
+
+uint32_t svc_mesh_geofence_save_request(const mesh_wp_t *local, uint32_t id,
+                                       uint8_t alerts, mesh_gf_target_t target)
+{
+    lock();
+    if (s_geofence_save.pending) { unlock(); return 0; }
+    s_geofence_save.token++;
+    if (!s_geofence_save.token) s_geofence_save.token++;
+    s_geofence_save.id = id; s_geofence_save.alerts = alerts;
+    s_geofence_save.target = target; s_geofence_save.local_save = local != NULL;
+    if (local) s_geofence_save.local = *local;
+    s_geofence_save.pending = true; s_geofence_save.done = false;
+    const uint32_t token = s_geofence_save.token;
+    unlock();
+    return token;
+}
+
+bool svc_mesh_geofence_save_result(uint32_t token, svc_mesh_tx_t *result, mesh_wp_t *local)
+{
+    lock();
+    const bool ready = token && token == s_geofence_save.token && s_geofence_save.done;
+    if (ready) {
+        if (result) *result = s_geofence_save.result;
+        if (local) *local = s_geofence_save.local;
+    }
+    unlock();
+    return ready;
+}
+
+svc_mesh_tx_t svc_mesh_waypoint_save_local(mesh_wp_t *w)
+{
+    if (!w || !mesh_wp_geometry_valid(w)) return SVC_MESH_TX_NO_POSITION;
+    if (!board_sd_mounted()) return SVC_MESH_TX_BUSY;
+    const uint32_t now = (uint32_t)time(NULL);
+    lock();
+    const mesh_wp_t *held = mesh_wps_find(w->id);
+    /* Published definitions keep their destination. */
+    if (held && !held->local_only) { unlock(); return SVC_MESH_TX_NOT_ALLOWED; }
+    if (w->id == 0) {
+        do { w->id = esp_random(); }
+        while (w->id <= 255 || mesh_wps_find(w->id) || mesh_wps_tombstoned(w->id, now));
+    }
+    char *backup = malloc(MESH_WPS_TEXT_MAX);
+    if (!backup || !mesh_wps_format(backup, MESH_WPS_TEXT_MAX)) {
+        free(backup); unlock(); return SVC_MESH_TX_BUSY;
+    }
+    w->local_only = true; w->dm_node = 0;
+    if (!held && !w->profile) w->profile = s_radio_profile;
+    w->tx = MESH_WP_TX_NONE; w->pkt_id = 0; w->locked_to = 0;
+    const bool ok = mesh_wps_put_local(w, now) && mesh_wps_save();
+    if (!ok) mesh_wps_restore(backup);
+    free(backup);
+    unlock();
+    return ok ? SVC_MESH_TX_OK : SVC_MESH_TX_BUSY;
+}
+
+bool svc_mesh_geofence_alerts(uint32_t id, uint8_t alerts, mesh_gf_target_t target)
+{
+    if (!board_sd_mounted()) return false;
+    lock();
+    const mesh_wp_t *held = mesh_wps_find(id);
+    if (!held) { unlock(); return false; }
+    const uint8_t old_alerts = held->alerts;
+    const mesh_gf_target_t old_target = held->target;
+    const bool ok = mesh_wps_set_alerts(id, alerts, target) && mesh_wps_save();
+    if (!ok) mesh_wps_set_alerts(id, old_alerts, old_target);
+    unlock();
+    return ok;
+}
+
+void svc_mesh_geofence_summary(uint32_t id, mesh_gf_summary_t *out)
+{
+    lock();
+    mesh_gf_summary(id, (uint64_t)esp_timer_get_time() / 1000, out);
+    unlock();
+}
+
+int svc_mesh_geofence_positions(uint32_t id, int start, mesh_gf_watch_t *out, int cap)
+{
+    lock();
+    const int total = mesh_gf_watches(id, (uint64_t)esp_timer_get_time() / 1000, start, out, cap);
+    unlock();
+    return total;
+}
+
+int svc_mesh_geofence_history(uint32_t id, mesh_gf_event_t *out, int cap)
+{
+    if (!out || cap <= 0) return 0;
+    int n = 0;
+    lock();
+    for (int i = 0; i < mesh_gf_history_count() && n < cap; i++) {
+        mesh_gf_event_t event;
+        if (mesh_gf_history_at(i, &event) && (!id || event.zone == id)) out[n++] = event;
+    }
+    unlock();
+    return n;
+}
+
+/* Use the actual Data envelope, signature policy and cipher overhead. A zone
+ * must fit intact; geometry and required signatures are never silently dropped. */
+static bool wp_fits(const txq_item_t *it, bool direct)
+{
+    const mesh_channel_t *ch = direct ? &s_channels[0] : conv_channel(&it->conv);
+    if (!ch) return false;
+    uint8_t signature[64] = {0}, plain[MESH_MAX_PAYLOAD_LEN];
+    mesh_header_t h = {.from = s_node_num,
+        .to = direct ? it->conv.node : MESH_NODE_BROADCAST};
+    mesh_data_t d = {.portnum = MESH_PORT_WAYPOINT, .payload = it->wp_payload,
+        .payload_len = it->wp_len};
+    if (s_has_key && mesh_should_sign(s_signature_policy, ch->use_aead, &h, &d)) {
+        d.signature = signature; d.signature_len = sizeof signature;
+    }
+    const size_t overhead = direct ? MESH_PKC_OVERHEAD : ch->use_aead ? MESH_AEAD_TAG_LEN : 0;
+    return mesh_data_encode(&d, plain, sizeof plain - overhead) != 0;
+}
+
 static svc_mesh_tx_t wp_queue(const mesh_wp_t *w, uint32_t expire_wire, uint32_t locked_to,
                               uint32_t pkt_id)
 {
     txq_item_t it;
     if (!wp_build_item(w, expire_wire, locked_to, pkt_id, &it)) return SVC_MESH_TX_TOO_LONG;
+    if (!wp_fits(&it, false)) return SVC_MESH_TX_TOO_LONG;
     return txq_push_locked(&it);
 }
 
@@ -2577,8 +2742,8 @@ svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w)
     if (!s_configured) return SVC_MESH_TX_NO_RADIO;
     /* A pin needs a place. (0,0) is a real spot in the Gulf of Guinea and never
      * what a person meant: it is what an unset position looks like. */
-    if ((w->lat == 0 && w->lon == 0) || w->lat < -900000000 || w->lat > 900000000 ||
-        w->lon < -1800000000 || w->lon > 1800000000) return SVC_MESH_TX_NO_POSITION;
+    if (!mesh_wp_geometry_valid(w) || (!mesh_wp_has_area(w) && !w->lat && !w->lon))
+        return SVC_MESH_TX_NO_POSITION;
     if (w->name[0] == '\0' || strlen(w->name) >= MESH_WP_NAME_MAX ||
         strlen(w->desc) >= MESH_WP_DESC_MAX) return SVC_MESH_TX_TOO_LONG;
     const mesh_conv_t conv = {.dm = false, .channel = w->channel};
@@ -2604,6 +2769,9 @@ svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w)
                                      w->locked_to, pkt);
     if (r != SVC_MESH_TX_OK) { unlock(); return r; }
     w->from = 0;
+    w->local_only = false;
+    w->profile = s_radio_profile;
+    svc_mesh_channel_name(w->channel, w->source_channel, sizeof w->source_channel);
     w->dm_node = 0;                 /* out on a channel, whatever it was before */
     w->pkt_id = pkt;
     w->tx = MESH_WP_TX_QUEUED;
@@ -2664,6 +2832,7 @@ static svc_mesh_tx_t direct_queue_locked(const mesh_wp_t *pin, uint32_t node, ui
     if (!wp_build_item(pin, pin->expire_s ? pin->expire_s : MESH_WP_EXPIRE_NEVER, lock_to, pkt, &it))
         return SVC_MESH_TX_TOO_LONG;
     it.conv = conv;
+    if (!wp_fits(&it, true)) return SVC_MESH_TX_TOO_LONG;
     const svc_mesh_tx_t r = txq_push_locked(&it);
     if (r != SVC_MESH_TX_OK) return r;
 
@@ -2700,11 +2869,27 @@ svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node)
     return r;
 }
 
+svc_mesh_tx_t svc_mesh_waypoint_publish(uint32_t id, uint8_t channel)
+{
+    if (!s_configured) return SVC_MESH_TX_NO_RADIO;
+    const uint32_t now = (uint32_t)time(NULL);
+    lock();
+    const mesh_wp_t *held = mesh_wps_find(id);
+    if (!held || !mesh_wp_active(held, now)) { unlock(); return SVC_MESH_TX_NO_SUCH; }
+    mesh_wp_t copy = *held;
+    copy.channel = channel;
+    uint32_t pkt = esp_random(); if (!pkt) pkt = 1;
+    const svc_mesh_tx_t result = wp_queue(&copy, copy.expire_s ? copy.expire_s : MESH_WP_EXPIRE_NEVER,
+        copy.locked_to == s_node_num ? s_node_num : 0, pkt);
+    unlock();
+    return result;
+}
+
 svc_mesh_tx_t svc_mesh_waypoint_send_to(mesh_wp_t *w, uint32_t node)
 {
     if (!w) return SVC_MESH_TX_TOO_LONG;
-    if ((w->lat == 0 && w->lon == 0) || w->lat < -900000000 || w->lat > 900000000 ||
-        w->lon < -1800000000 || w->lon > 1800000000) return SVC_MESH_TX_NO_POSITION;
+    if (!mesh_wp_geometry_valid(w) || (!mesh_wp_has_area(w) && !w->lat && !w->lon))
+        return SVC_MESH_TX_NO_POSITION;
     if (w->name[0] == '\0' || strlen(w->name) >= MESH_WP_NAME_MAX ||
         strlen(w->desc) >= MESH_WP_DESC_MAX) return SVC_MESH_TX_TOO_LONG;
     const svc_mesh_tx_t chk = direct_checks(node);
@@ -2726,6 +2911,8 @@ svc_mesh_tx_t svc_mesh_waypoint_send_to(mesh_wp_t *w, uint32_t node)
     w->tx = MESH_WP_TX_NONE;
     w->pkt_id = 0;
     w->dm_node = node;              /* so an edit goes back to the same person */
+    w->local_only = false;
+    w->profile = s_radio_profile;
     const svc_mesh_tx_t r = direct_queue_locked(w, node, w->locked_to, now);
     if (r != SVC_MESH_TX_OK) { unlock(); return r; }
     mesh_wps_put_local(w, now);      /* room was checked above */
@@ -3107,8 +3294,147 @@ static void channel_names_prime(void)
     EXT_RAM_BSS_ATTR static mesh_config_t cfg;
     if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
     mesh_config_reprepare(&cfg);
+    s_radio_profile = mesh_config_profile_id(&cfg);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) s_channels[i] = cfg.channels[i];
     s_channel_n = MESH_CHANNEL_SLOTS;
+}
+
+#define GEOFENCE_EVENTS "/sdcard/Meshtastic/geofence-events.txt"
+
+static void geofence_history_load(void)
+{
+    static bool loaded;
+    if (loaded || !board_sd_mounted()) return;
+    loaded = true;
+    FILE *f = fopen(GEOFENCE_EVENTS, "r");
+    if (!f) f = fopen(GEOFENCE_EVENTS ".bak", "r");
+    if (!f) return;
+    char line[160];
+    while (fgets(line, sizeof line, f)) {
+        unsigned zone, node, profile, stamp, self, entered;
+        int lat, lon;
+        if (sscanf(line, "%x %x %x %u %d %d %u %u", &zone, &node, &profile,
+            &stamp, &lat, &lon, &self, &entered) != 8 || !zone || self > 1 || entered > 1 ||
+            lat < -900000000 || lat > 900000000 || lon < -1800000000 || lon > 1800000000) continue;
+        const mesh_gf_event_t e = {.zone = zone, .node = node, .profile = profile,
+            .time_s = stamp, .lat = lat, .lon = lon, .self = self, .entered = entered};
+        lock(); mesh_gf_history_restore(&e); unlock();
+    }
+    fclose(f);
+}
+
+static void geofence_history_save(void)
+{
+    if (!board_sd_mounted() || !os_storage_ensure_parent(GEOFENCE_EVENTS)) return;
+    FILE *f = fopen(GEOFENCE_EVENTS ".tmp", "w");
+    if (!f) return;
+    bool ok = true;
+    for (int i = MESH_GF_HISTORY - 1; i >= 0; i--) {
+        mesh_gf_event_t e;
+        lock(); const bool found = mesh_gf_history_at(i, &e); unlock();
+        if (!found) continue;
+        if (fprintf(f, "%08x %08x %08x %u %d %d %u %u\n", (unsigned)e.zone,
+            (unsigned)e.node, (unsigned)e.profile, (unsigned)e.time_s,
+            (int)e.lat, (int)e.lon, e.self, e.entered) < 0) ok = false;
+    }
+    if (fclose(f) != 0) ok = false;
+    if (ok) {
+        FILE *current = fopen(GEOFENCE_EVENTS, "r");
+        if (current) {
+            fclose(current);
+            if (remove(GEOFENCE_EVENTS ".bak") != 0 && errno != ENOENT) ok = false;
+            if (ok && rename(GEOFENCE_EVENTS, GEOFENCE_EVENTS ".bak") != 0) ok = false;
+        } else if (errno != ENOENT) ok = false;
+        if (ok && rename(GEOFENCE_EVENTS ".tmp", GEOFENCE_EVENTS) != 0) {
+            rename(GEOFENCE_EVENTS ".bak", GEOFENCE_EVENTS);
+            ok = false;
+        }
+    }
+    if (!ok) remove(GEOFENCE_EVENTS ".tmp");
+}
+
+static void geofence_tick(void)
+{
+    const uint32_t now = (uint32_t)time(NULL);
+    const uint64_t ms = (uint64_t)esp_timer_get_time() / 1000;
+    svc_mesh_waypoints_load();
+    geofence_history_load();
+    lock();
+    mesh_gf_tick(ms, now);
+    const bool want = mesh_gf_wants_self(now) && svc_gnss_enabled() && board_sd_mounted();
+    unlock();
+    if (want != s_geofence_hold) {
+        if (want) svc_gnss_acquire();
+        else { svc_gnss_release(); lock(); mesh_gf_suspend(true); unlock(); }
+        s_geofence_hold = want;
+    }
+    bool fresh = false;
+    if (want && svc_gnss_recent_fix(MESH_GF_SELF_AGE_MS)) {
+        gnss_state_t gps;
+        svc_gnss_state(&gps);
+        if (gps.valid && gps.fix != GNSS_FIX_NONE && isfinite(gps.lat) && isfinite(gps.lon) &&
+            fabs(gps.lat) <= 90 && fabs(gps.lon) <= 180) {
+            fresh = true;
+            lock();
+            /* Local monitoring never enables position broadcasts. HDOP is not
+             * a metre-valued accuracy estimate, so it is not passed as one. */
+            mesh_gf_position(s_node_num, true, true, s_radio_profile,
+                (int32_t)llround(gps.lat * 1e7), (int32_t)llround(gps.lon * 1e7),
+                0, 0, ms, now);
+            unlock();
+        }
+    }
+    if (!fresh) { lock(); mesh_gf_suspend(true); unlock(); }
+    bool changed = false;
+    mesh_gf_event_t e;
+    for (;;) {
+        mesh_wp_t zone;
+        lock();
+        const bool found = mesh_gf_pop(&e);
+        const mesh_wp_t *w = found ? mesh_wps_find(e.zone) : NULL;
+        const bool live = w && mesh_wp_active(w, now) && (w->alerts & MESH_GF_ENABLED);
+        if (live) zone = *w;
+        unlock();
+        if (!found) break;
+        changed = true;
+        if (!live) continue;
+        char body[OS_NOTE_BODY_LEN], ref[16], who[48], fallback[32];
+        const mesh_node_t *node = e.self ? NULL : mesh_nodedb_find(e.node);
+        if (node) snprintf(who, sizeof who, "%s", mesh_nodedb_name(node, fallback, sizeof fallback));
+        else snprintf(who, sizeof who, "!%08x", (unsigned)e.node);
+        if (e.self) snprintf(body, sizeof body, T(e.entered ? T_GF_SELF_ENTER : T_GF_SELF_EXIT), zone.name);
+        else snprintf(body, sizeof body, T(e.entered ? T_GF_ENTER : T_GF_EXIT), who, zone.name);
+        snprintf(ref, sizeof ref, "g%08x", (unsigned)e.zone);
+        /* Normal notifications follow the shell's sound/silence policy. */
+        os_notify_drop_ref("meshtastic", ref);
+        os_notify_post_ref("meshtastic", OS_NOTE_INFO, zone.name, body, ref);
+    }
+    if (changed) geofence_history_save();
+}
+
+static void geofence_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        lock();
+        const bool pending = s_geofence_save.pending;
+        const bool local = s_geofence_save.local_save;
+        mesh_wp_t draft = s_geofence_save.local;
+        const uint32_t id = s_geofence_save.id;
+        const uint8_t alerts = s_geofence_save.alerts;
+        const mesh_gf_target_t target = s_geofence_save.target;
+        unlock();
+        if (pending) {
+            const svc_mesh_tx_t result = local ? svc_mesh_waypoint_save_local(&draft) :
+                svc_mesh_geofence_alerts(id, alerts, target) ? SVC_MESH_TX_OK : SVC_MESH_TX_BUSY;
+            lock();
+            s_geofence_save.local = draft; s_geofence_save.result = result;
+            s_geofence_save.pending = false; s_geofence_save.done = true;
+            unlock();
+        }
+        geofence_tick();
+        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+    }
 }
 
 static void mesh_task(void *arg)
@@ -3177,7 +3503,7 @@ static void mesh_task(void *arg)
             lock();
             const int gone = mesh_wps_prune((uint32_t)time(NULL));
             unlock();
-            mesh_wps_save();
+            lock(); mesh_wps_save(); unlock();
             if (gone) refresh_wp_notes(false);
         }
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
@@ -3204,6 +3530,8 @@ void svc_mesh_start(void)
      * entirely. Stacks are in internal RAM, which has room for it with the
      * ordinary heap in PSRAM. */
     xTaskCreatePinnedToCore(mesh_task, "mesh", 12288, NULL, 3, &s_task, 1);
+    /* Independent of blocking LoRa airtime and of either app's lifetime. */
+    xTaskCreatePinnedToCore(geofence_task, "geofence", 6144, NULL, 3, &s_geofence_task, 1);
 }
 
 bool svc_mesh_running(void) { return s_configured; }

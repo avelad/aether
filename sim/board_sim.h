@@ -37,3 +37,4 @@ void board_sim_tilt_reset(void);
 
 /* Replay valid/invalid NMEA to exercise GNSS acquisition UI on the host. */
 void board_sim_gnss_fix(bool valid);
+void board_sim_gnss_position(int32_t lat, int32_t lon); /* 1e-7 degrees */

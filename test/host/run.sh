@@ -419,6 +419,13 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 /tmp/aether_meshwps_test
 
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -DMESH_WPS_NO_STORE -I components/meshtastic/include \
+   test/host/test_mesh_geofence.c components/meshtastic/mesh_geofence.c \
+   components/meshtastic/mesh_waypoints.c components/meshtastic/mesh_proto.c \
+   components/meshtastic/mesh_position.c -o /tmp/aether_geofence_test -lm
+/tmp/aether_geofence_test
+
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -I components/meshtastic/include \
    test/host/test_mesh_position.c components/meshtastic/mesh_position.c \
    -o /tmp/aether_meshpos_test -lm

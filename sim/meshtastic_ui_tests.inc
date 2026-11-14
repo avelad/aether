@@ -8,6 +8,7 @@
 #include "app_settings_i18n_D.inc"
 #include "app_meshtastic_i18n_M.inc"
 #include "app_meshtastic_i18n_N.inc"
+#include "app_meshtastic_i18n_G.inc"
 #include "os_codeinfo_i18n_T.inc"
 #include "mesh_presets.h"
 #include "mesh_profiles.h"
@@ -1425,8 +1426,19 @@ static void run_mesh_telemetry_ui_test(void)
     os_i18n_set_lang(OS_LANG_EN);
 }
 
+#include "meshtastic_geofence_ui_tests.inc"
+
 static int run_mesh_ui_test(void)
 {
+    if (getenv("AETHER_MESH_UI_GEOFENCE_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock();
+        run_mesh_geofence_ui_test();
+        step("geofence screens have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
+        printf("mesh geofence UI: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_MESH_UI_TELEMETRY_ONLY")) {
         for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
         if (!os_app_count()) return 1;

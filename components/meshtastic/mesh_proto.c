@@ -532,26 +532,30 @@ bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out)
         uint64_t v;
         switch (field) {
         case 1:  /* latitude_i, sfixed32 */
+            if (wire != MESH_PB_I32) return false;
             if (!mesh_pb_fixed32(&r, &f32)) return false;
             out->latitude_i = (int32_t)f32;
             got_lat = true;
             break;
         case 2:
+            if (wire != MESH_PB_I32) return false;
             if (!mesh_pb_fixed32(&r, &f32)) return false;
             out->longitude_i = (int32_t)f32;
             got_lon = true;
             break;
         case 3:
+            if (wire != MESH_PB_VARINT) return false;
             if (!mesh_pb_varint(&r, &v)) return false;
             out->altitude_m = (int32_t)(int64_t)v;
             out->has_altitude = true;
             break;
         case 4:
+            if (wire != MESH_PB_I32) return false;
             if (!mesh_pb_fixed32(&r, &f32)) return false;
             out->time_s = f32;
             break;
         case 23: /* precision_bits; 11 is PDOP, which this once read instead */
-            if (!mesh_pb_varint(&r, &v)) return false;
+            if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v) || v > 32) return false;
             out->precision_bits = (uint8_t)v;
             break;
         default:
@@ -689,12 +693,16 @@ bool mesh_waypoint_decode(const uint8_t *buf, size_t len, mesh_waypoint_t *out)
         uint64_t v; uint32_t f32;
         const uint8_t *b; size_t n;
         switch (field) {
-        case 1: case 4: case 5:
+        case 1: case 4: case 5: case 9: case 11: case 12: case 13:
             if (wire != MESH_PB_VARINT) { if (!mesh_pb_skip(&r, wire)) return false; break; }
             if (!mesh_pb_varint(&r, &v) || v > UINT32_MAX) { memset(out, 0, sizeof *out); return false; }
             if (field == 1) out->id = (uint32_t)v;
             else if (field == 4) out->expire = (uint32_t)v;
-            else out->locked_to = (uint32_t)v;
+            else if (field == 5) out->locked_to = (uint32_t)v;
+            else if (field == 9) out->geofence_radius = (uint32_t)v;
+            else if (field == 11) out->notify_on_enter = v != 0;
+            else if (field == 12) out->notify_on_exit = v != 0;
+            else out->notify_favorites_only = v != 0;
             break;
         case 2: case 3: case 8:
             if (wire != MESH_PB_I32) { if (!mesh_pb_skip(&r, wire)) return false; break; }
@@ -703,6 +711,25 @@ bool mesh_waypoint_decode(const uint8_t *buf, size_t len, mesh_waypoint_t *out)
             else if (field == 3) { out->longitude_i = (int32_t)f32; out->has_lon = true; }
             else out->icon = f32;
             break;
+        case 10: {
+            if (wire != MESH_PB_BYTES || !mesh_pb_bytes(&r, &b, &n)) return false;
+            mesh_pb_reader_t box;
+            mesh_pb_reader_init(&box, b, n);
+            uint32_t bf; uint8_t bw;
+            out->has_box = true;
+            memset(&out->box, 0, sizeof out->box);
+            while (mesh_pb_tag(&box, &bf, &bw)) {
+                if (bf >= 1 && bf <= 4 && bw == MESH_PB_I32) {
+                    if (!mesh_pb_fixed32(&box, &f32)) return false;
+                    if (bf == 1) out->box.west = (int32_t)f32;
+                    if (bf == 2) out->box.south = (int32_t)f32;
+                    if (bf == 3) out->box.east = (int32_t)f32;
+                    if (bf == 4) out->box.north = (int32_t)f32;
+                } else if (!mesh_pb_skip(&box, bw)) return false;
+            }
+            if (!mesh_pb_ok(&box)) return false;
+            break;
+        }
         case 6: case 7:
             if (wire != MESH_PB_BYTES) { if (!mesh_pb_skip(&r, wire)) return false; break; }
             if (!mesh_pb_bytes(&r, &b, &n)) { memset(out, 0, sizeof *out); return false; }
@@ -757,17 +784,32 @@ bool mesh_status_encode(const char *status, uint8_t *out, size_t cap, size_t *le
 
 size_t mesh_waypoint_encode(const mesh_waypoint_t *w, uint8_t *out, size_t cap)
 {
-    if (!w || !out || !w->has_lat || !w->has_lon) return 0;
+    if (!w || !out || ((!w->has_lat || !w->has_lon) && !w->has_box)) return 0;
     mesh_pb_writer_t o;
     mesh_pb_writer_init(&o, out, cap);
     if (w->id) mesh_pb_put_varint(&o, 1, w->id);
-    mesh_pb_put_fixed32(&o, 2, (uint32_t)w->latitude_i);
-    mesh_pb_put_fixed32(&o, 3, (uint32_t)w->longitude_i);
+    if (w->has_lat) mesh_pb_put_fixed32(&o, 2, (uint32_t)w->latitude_i);
+    if (w->has_lon) mesh_pb_put_fixed32(&o, 3, (uint32_t)w->longitude_i);
     if (w->expire) mesh_pb_put_varint(&o, 4, w->expire);
     if (w->locked_to) mesh_pb_put_varint(&o, 5, w->locked_to);
     if (w->name[0]) mesh_pb_put_bytes(&o, 6, (const uint8_t *)w->name, strlen(w->name));
     if (w->description[0])
         mesh_pb_put_bytes(&o, 7, (const uint8_t *)w->description, strlen(w->description));
     if (w->icon) mesh_pb_put_fixed32(&o, 8, w->icon);
+    if (w->geofence_radius) mesh_pb_put_varint(&o, 9, w->geofence_radius);
+    if (w->has_box) {
+        uint8_t box[20];
+        mesh_pb_writer_t b;
+        mesh_pb_writer_init(&b, box, sizeof box);
+        mesh_pb_put_fixed32(&b, 1, (uint32_t)w->box.west);
+        mesh_pb_put_fixed32(&b, 2, (uint32_t)w->box.south);
+        mesh_pb_put_fixed32(&b, 3, (uint32_t)w->box.east);
+        mesh_pb_put_fixed32(&b, 4, (uint32_t)w->box.north);
+        mesh_pb_put_bytes(&o, 10, box, b.len);
+    }
+    /* These are protocol fields, not authority to arm the receiving device. */
+    if (w->notify_on_enter) mesh_pb_put_varint(&o, 11, 1);
+    if (w->notify_on_exit) mesh_pb_put_varint(&o, 12, 1);
+    if (w->notify_favorites_only) mesh_pb_put_varint(&o, 13, 1);
     return mesh_pb_writer_ok(&o) ? o.len : 0;
 }

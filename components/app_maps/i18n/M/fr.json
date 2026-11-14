@@ -37,5 +37,13 @@
   "M_WP_HINT": "Appuyez longuement sur un point de la carte",
   "M_WP_LOCKED_TO": "Verrouillé pour %s",
   "M_WP_LOCKED_YOU": "Vous seul pouvez le modifier",
-  "M_WP_USE": "Utiliser la position"
+  "M_WP_USE": "Utiliser la position",
+  "M_ZONE_ALERT_OFF": "Alertes désactivées",
+  "M_ZONE_ALERT_ON": "Alertes activées ici",
+  "M_ZONE_BOX": "Rectangle",
+  "M_ZONE_CENTER": "Centre de la zone",
+  "M_ZONE_FIRST": "Premier coin",
+  "M_ZONE_LOCAL": "Sur cet appareil uniquement",
+  "M_ZONE_OTHER": "Coin opposé",
+  "M_ZONE_RADIUS": "Cercle · %u m"
 }

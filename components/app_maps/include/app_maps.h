@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "mesh_waypoints.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,6 +32,9 @@ void app_maps_set_waypoint_handler(void (*open)(uint32_t id),
  * picker. The callback must restore its draft without sending it. */
 bool app_maps_pick_location(double lat, double lon,
                             void (*done)(bool accepted, double lat, double lon));
+/* Preview a draft while moving its centre or one of its two box corners. */
+bool app_maps_pick_area(const mesh_wp_t *draft, int corner, double lat, double lon,
+                        void (*done)(bool accepted, double lat, double lon));
 /* A successful waypoint creation completes the map's introductory help. */
 void app_maps_waypoint_created(void);
 
@@ -67,6 +71,7 @@ size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap);
 uint32_t app_maps_sim_focus_wp(void);
 /* Camera state for tests; the zoom level has no on-screen label. */
 int app_maps_sim_zoom(void);
+bool app_maps_sim_area_preview(void);
 double app_maps_sim_world(void);
 /* True while a stalled compositor has the map drawn with tile widgets. */
 bool app_maps_sim_raster_off(void);

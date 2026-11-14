@@ -407,12 +407,19 @@ static const char *NMEA =
 
 static bool s_gps_on;
 static atomic_bool s_gps_fix = true;
+static atomic_bool s_gps_position_override;
+static atomic_int_least32_t s_gps_lat, s_gps_lon;
 static const char *NMEA_NOFIX =
     "$GPRMC,093000.000,V,,,,,,,210726,,,N*XX\r\n"
     "$GPGGA,093000.000,,,,,0,00,99.99,,,,,,*XX\r\n"
     "$GPGSA,A,1,,,,,,,,,,,,,99.99,99.99,99.99*XX\r\n";
 
 void board_sim_gnss_fix(bool valid) { atomic_store(&s_gps_fix, valid); }
+void board_sim_gnss_position(int32_t lat, int32_t lon)
+{
+    atomic_store(&s_gps_lat, lat); atomic_store(&s_gps_lon, lon);
+    atomic_store(&s_gps_position_override, true);
+}
 
 bool board_gps_available(void) { return true; }
 bool board_gps_start(void) { s_gps_on = true; return true; }
@@ -425,6 +432,19 @@ size_t board_gps_read(char *buf, size_t cap)
 {
     if (!s_gps_on || !buf || cap == 0) return 0;
     const char *capture = atomic_load(&s_gps_fix) ? NMEA : NMEA_NOFIX;
+    char moving[768];
+    if (atomic_load(&s_gps_fix) && atomic_load(&s_gps_position_override)) {
+        const double lat = atomic_load(&s_gps_lat) / 1e7, lon = atomic_load(&s_gps_lon) / 1e7;
+        const int la = (int)fabs(lat), lo = (int)fabs(lon);
+        const double lm = (fabs(lat)-la)*60, om = (fabs(lon)-lo)*60;
+        const char ns = lat < 0 ? 'S' : 'N', ew = lon < 0 ? 'W' : 'E';
+        const char *sats = strchr(strchr(NMEA, '\n')+1, '\n')+1;
+        snprintf(moving, sizeof moving,
+            "$GPRMC,093000.000,A,%02d%07.4f,%c,%03d%07.4f,%c,0,0,210726,,,A*XX\r\n"
+            "$GPGGA,093000.000,%02d%07.4f,%c,%03d%07.4f,%c,1,09,0.94,667.3,M,49.2,M,,*XX\r\n%s",
+            la, lm, ns, lo, om, ew, la, lm, ns, lo, om, ew, sats);
+        capture = moving;
+    }
     size_t n = strlen(capture);
     if (n > cap) n = cap;
     memcpy(buf, capture, n);

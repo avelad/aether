@@ -1022,152 +1022,105 @@ node in beacon mode.
 
 - **PKC direct messages.** X25519 + AES-CCM;
   sending waits for the recipient's public key.
-- **Waypoints.** Shared map
-  pins on `WAYPOINT_APP`. Checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
-  `ReliableRouter`, and the Android and iOS clients:
-  - **Wire.** Port 8, a broadcast on one channel. `id`=1, `latitude_i`=2 and
-    `longitude_i`=3 (sfixed32; not `Position`'s 1 and 2), `expire`=4,
-    `locked_to`=5, `name`=6 (30 **bytes**), `description`=7 (100 bytes),
-    `icon`=8 (a Unicode codepoint; 0 is 📍). The firmware keeps only the last
-    waypoint it heard, so storage and the list are ours. The codec
-    (`mesh_proto.c`) is pinned by hand-computed bytes in both directions.
-  - **Semantics copied from the clients.** The newest packet per `id` wins;
-    `expire > now` is active; `expire` 0 or `INT32_MAX` never expires — and *we*
-    send `INT32_MAX` for "never", as Android does, because stock firmware
-    screens draw only `expire > now` and would hide a 0; deleting for everyone
-    resends the same `id` with `expire = 1`. `locked_to` is enforced twice —
-    against the incoming packet
-    **and** against the stored waypoint, or a non-owner could take a locked one
-    over by replaying its `id` with `locked_to = 0`. Each half has a negative
-    control in `test_mesh_waypoints.c`, and one runs the whole receive path in
-    the simulator.
-  - **Store** (`mesh_waypoints.c`). 64 waypoints, in PSRAM, persisted to
-    `/sdcard/Meshtastic/waypoints.txt` (tmp + rename, as `nodes.txt`), newest
-    change first. "Delete for me" keeps a tombstone of the `id` until its own
-    expiry (30 days if it had none), or the next rebroadcast resurrects it; a
-    retraction from the mesh does the same, against a straggler copy of the
-    version it retracted. Without a valid wall clock a received waypoint counts
-    as active, and a clock that went backwards prunes nothing (the node list's
-    rule). A table full of our own pins refuses a stranger's rather than
-    losing one of ours.
-  - **Sending.** `want_ack` is **false**: on a broadcast it only drives the
-    sender's own retransmission (`ReliableRouter.cpp`), which we do not run.
-    The state has three steps and a failure — *queued*, *sent* (left our
-    antenna) and *repeated by a neighbour* (`MESH_RX_OURS`, the only evidence a
-    broadcast reached anybody) — and unlike channel text, which is marked
-    delivered at TX-done, the last two are kept apart. "Repeated" is tracked and
-    tested but has no wording of its own on screen: it reads as *Sent*. It goes out on one
-    channel (primary by default, a picker when several are enabled), spends
-    the airtime budget, and a lock is always forced to *our* node number.
-    Refusals carry a reason (no radio, queue full, airtime spent, no channel,
-    no position, locked to another node) and store nothing.
-  - **Sent privately, with no channel.** The destination is chosen when the pin
-    is *created* — long-press the map, and the editor's "Send to" is a channel
-    or one of the direct chats that already exist (the Direct tab) whose public
-    key we hold. Pick a chat and the pin goes **sealed to their key, addressed,
-    with `want_ack` and the direct message's retries, and nothing is
-    broadcast**; the simulator suite asserts that no frame carrying it is
-    readable with any channel key. It is still one of *our* pins (on our map,
-    in our Pins) but has no transmit state of its own, because the message in
-    that chat carries the delivery. Only for a **new** pin: one already out on a
-    channel stays on channels, or its copy there would be left saying something
-    the local one does not. The service refuses with `NO_CHAT`, `NO_KEY`,
-    `NO_SUCH`, and stores nothing on a refusal, so a private send can never open
-    a conversation. The lock does not apply and its switch is hidden. The
-    detail view has no "send to a direct chat" button: the choice belongs to
-    creation.
-    **Editing resends to where it went the first time.** A pin remembers a
-    private destination (`mesh_wp_t.dm_node`, persisted as an optional ` d<node>`
-    token so a file without it reads as always): the recipient of one we sent,
-    or the sender of one somebody sent us. Editing shows **Cancel** and **Save**
-    — no "send", no destination to pick — and Save stores it and resends it to
-    that chat, sealed, or to its channel if it went out on one. Cancel leaves
-    without touching the pin or the air. A later broadcast of the same pin makes
-    it a channel pin again (`dm_node` resets).
-    In a direct thread, the 📍 button beside the compose bar lists our active
-    pins and sends one to *that* chat (`svc_mesh_waypoint_share`).
-    Either way it lands in the thread as a message linked to the pin
-    (`mesh_hist_t.wp_id`, persisted as a `wp:` token — and a message whose own
-    text begins `wp:` or `v2:` is written with an explicit empty token, so
-    nobody can forge a link by typing one). That message carries the delivery
-    glyph, the unread mark and the notification, so a pin that arrives this way
-    is stored already *seen* rather than announced twice. It keeps the pin's
-    `id`, so it is the same pin on their side. It cannot be retracted by
-    broadcast: "Delete for everyone" does not reach it. A directly-addressed
-    retraction (`expire = 1`) removes the pin and adds no message. Stock-node
-    interoperability and mobile waypoint display are recorded in ROADMAP Phase 6.
-  - **Text that follows the clock.** "Expires in 43 min", "2 h ago" and
-    distances are re-derived in place every few seconds in the Pins list, the
-    detail and the thread bubbles (`dyn_*` in `app_meshtastic.c`), without
-    rebuilding the view; a pin that lapses leaves the view it is in. A test
-    moves the expiry instead of waiting an hour, and fails if the tick is
-    disabled.
-  - **Privacy.** A waypoint is an *exact* position on a channel that may have
-    the public key. The editor says so, and says it again when our own position
-    broadcast is coarse (§6).
-  - **Icons.** Only glyphs in our emoji set are offered (keyboard pages 1 and 2,
-    as a scrolling grid in a sheet) and drawn; a foreign codepoint falls back to
-    📍 and is kept as received. Page 3 (§9.2) is not offered here, but a pin
-    that arrives with one of its single-codepoint glyphs — 🗼 is the obvious
-    one — draws it instead of falling back.
-  - **UI.** A Waypoints row in the Maps layers sheet; purple pins (tip on the
-    coordinate) with a name plate from zoom 12; a dashed line and distance to
-    the selected one; a third subject on the one map card (`s_focus_wp`,
-    exclusive with node and aircraft); a **long press** on empty map (own
-    500 ms timer, ring from 150 ms, ignored after a drag or on anything
-    tappable) opens a location picker. A fixed,
-    open-centred crosshair marks the chosen location while the map pans and
-    zooms beneath it. Coordinates describe the displayed map frame; zoom buttons
-    and rotation preserve the chosen point. **Use location** opens the editor;
-    **Cancel** or system Back leaves without publishing. The picker uses a
-    bottom panel in portrait and a side panel in landscape, clear of the map's
-    distance rulers and attribution. A **Pins** tab in Meshtastic; a detail
-    view; and a purple-bordered bubble in the channel thread, placed among the
-    messages by its last change. The editor is a full view with a fixed send
-    bar and no Cancel (system Back cancels), byte counters, and two columns in
-    landscape. Unsent drafts offer **Adjust location**, preserving name,
-    description, icon, destination, expiry and lock when returning from the
-    map, including on Cancel. Published pins have read-only positions: to move
-    one, retract it and set another. Maps shows a neutral introductory card
-    with a purple pin, **Add waypoint**, and a hold instruction. It passes
-    touches through to the map, counts eight seconds of visible time while
-    no tile message or modal covers it. Panning, zooming, locating or entering
-    the picker dismisses it for the current map visit, including help waiting
-    for tiles. It stops appearing after a successful
-    waypoint creation; completion is persisted in NVS.
-  - **Notifications.** One unseen waypoint posts its own line (`📍 #Channel`,
-    body *name · distance · sender*) and opens its detail; two or more become
-    one summary that opens Pins. Only for a new or changed, still-active `id`,
-    never for expiry; a muted channel stays silent; opening it takes the line
-    down.
-  - **GNSS.** With GPS enabled, the app holds the receiver only in **Pins**
-    (including its pin views) or a visible **direct conversation**, for
-    "Set at my position" and "Send my location". Opening Chats, a channel or
-    a node does not request GPS; distances may still use a fix obtained by
-    another client. Section changes, Back and app exit release the hold;
-    notification entry follows the same policy. The shared service retains
-    its two-minute warm-start linger and other clients' independent holds.
-    Disabling GPS is always respected, including while either view is open.
-  - **Invariants, each with a test.** Maps reads the node file from the card only
-    when memory is empty, as the app does — rereading it would discard what the
-    radio learned since the last save, public keys included. Every echo of our
-    own packet is `MESH_RX_OURS` (the "a neighbour repeated it" verdict) and its
-    content is never processed, or our own text would be filed as received.
-    Bearing and distance are computed without `int32_t` overflow across the
-    antimeridian (UBSan), so two points either side of ±180° are close, not
-    20 000 km apart. The fake PHY keeps 128 transmitted frames, which the
-    waypoint tests alone exceed.
-
-  Verified by
-  `test_mesh_waypoints.c` (host, with mutations of the lock, tombstone and clock
-  rules shown to fail), `test_mesh_position.c` and `test_mesh_router.c`, and in
-  the simulator by `--test-meshtastic` (receive, lock, send, SENT → REPEATED,
-  edit, timed expiry, refusals, retraction, delete for me and for everyone,
-  reload, the Pins tab, detail, map pin and card, and a long press), plus
-  `--test-maps`, `--audit-fonts`, `--audit-touch` and `--smoke`. On the air
-  (below) a stock T-Deck decodes ours on a channel and sealed to it,
-  and we store its own, icon included. Unchecked: that a phone app *draws*
-  ours, honours `INT32_MAX`, and accepts our `expire = 1` retraction.
+- **Waypoints and geofences.** `WAYPOINT_APP`, port 8, follows `mesh.proto`
+  and `WaypointStore` / `GeofenceModule` in firmware `v2.8.2.d5f1619`.
+  - **Wire.** `id`=1, optional sfixed32 latitude/longitude=2/3, expiry=4,
+    lock owner=5, name=6 (30 UTF-8 bytes), description=7 (100 bytes), Unicode
+    icon=8, radius in metres=9, bounding box=10, notification flags=11–13.
+    A box contains sfixed32 west/south/east/north fields 1–4. A circle and a
+    box form a union. A box-only import has no wire centre: its displayed
+    midpoint does not become a coordinate when shared. Inverted or unsupported
+    boxes remain inspectable and cannot be armed. Boxes do not wrap across
+    the antimeridian. Circles use spherical distance, including across ±180°.
+  - **Local storage.** 64 definitions in PSRAM, newest change first, under
+    `/sdcard/Meshtastic/waypoints.txt`. `W` records contain point/content/TX
+    fields; `G` records contain geometry, local preferences, destination scope,
+    radio-profile provenance and the channel name at reception/publication.
+    Files containing only `W` records load as points with alerts off and an
+    unknown profile. Preferences never silently adopt the current profile.
+    Own pins and armed zones are protected from eviction by incoming waypoints.
+    Writes close a temporary file before committing it; a `.bak` record
+    remains recoverable through FAT's two renames. A failed local save rolls
+    memory back, including queued transmit states. Local saves and preference
+    writes run on the geofence worker, with completion/error shown in the UI.
+  - **Ownership and expiry.** Incoming locks must name their sender and pass
+    the stored owner's lock. A private local definition cannot be overwritten
+    by a received packet. Deletion retains a tombstone until expiry, or 30 days
+    for a non-expiring pin. Expiry 0 and `INT32_MAX` mean never; a retraction
+    shares the same ID with expiry 1. Without a valid clock an expiry is not
+    inferred. Expiry, deletion, reboot and changing geometry produce no crossing.
+  - **Creation and sharing.** The editor offers point, circle and rectangle;
+    imported combined shapes remain combined until explicitly changed. New
+    circles start at 250 m; the radius field accepts 1–100000 m. A rectangle's
+    two corners are adjusted in Maps. **Save here** is the default and sends
+    nothing. A new shared definition can target one channel or an existing
+    direct chat with a known public key. Editing retains that destination and
+    ID. **Share zone** explicitly sends a copy on a selected channel or into an
+    existing sealed direct chat, without changing the local definition's scope.
+    Opening, arming or crossing a zone never sends a packet.
+  - **Packet budget.** Sharing preflights the actual Data envelope, signature
+    policy and channel/PKI cipher overhead. An oversized definition is refused
+    before queueing; fields and required waypoint signatures are never dropped
+    to make it fit. There is no fragmentation. A broadcast uses no ACK; its
+    queued/sent/repeated state describes radio progress. A direct share uses
+    PKI encryption, delivery ACKs and the direct message's retry machinery.
+  - **Receiver-local alerts.** Every zone starts off. Entry, exit, favourites
+    and the target (my node, other nodes, both) are independent saved choices.
+    Both targets and entry/exit are initially selected; other-node filtering
+    initially selects favourites. Receiving a new zone ignores all incoming
+    notification flags. An update preserves local preferences. Sharing clears
+    flags 11–13, matching upstream `WaypointStore`; a remote author cannot arm
+    this device. The shared definition's lock does not restrict local preferences.
+  - **Background evaluation.** A dedicated worker runs independently of both
+    apps and blocking LoRa airtime. At most 4096 zone/source pairs live in
+    PSRAM; exhausted tracking is visibly partial. The first definite position
+    establishes a baseline. Changes to a zone's geometry/preferences reset
+    only its own baselines; text edits do not reset them. Duplicate/older
+    source timestamps are ignored. Remote positions expire after ten minutes
+    based on monotonic receipt age, independently of other packets from that
+    node. A valid but already old/far-future source timestamp is refused.
+    Radio suspension clears remote baselines; recovery starts with a baseline.
+  - **Uncertainty.** A declared precision cell must clear the border completely
+    before confirming a crossing. An unspecified precision is shown as such.
+    The spatial hysteresis is 10 m, bounded to 10% of a circle's radius for
+    small circles. This is Aether's anti-jitter policy, not an upstream constant.
+    A missing position or uncertain border is never interpreted as an exit.
+  - **Own node.** Any active own-node zone takes one independent GNSS hold,
+    shared across zones, only while global GPS is enabled. **Enable GPS** is an
+    explicit action offered beside the paused status. Disabling global GPS is
+    respected immediately; enabling alerts never changes that preference or
+    position-broadcast settings. Own fixes must be valid and at most five
+    seconds old. GPS loss/recovery clears the own-node baseline. HDOP is not
+    treated as a distance accuracy. Background GPS uses battery; the shared
+    service retains its two-minute warm-start linger after release. Remote
+    monitoring continues while own GPS is paused, and own monitoring continues
+    while the mesh radio is off. Other nodes must match the zone's radio profile.
+  - **Maps and Pins.** Areas have translucent fills and selectable borders
+    below their pins. Their drawing is clipped independently of centre-point
+    visibility. Opening a zone fits its complete geometry. The draft picker
+    previews a moving centre/corner and preserves the draft on confirmation,
+    Cancel, Back and rotation; it has a bottom panel in portrait and a side
+    panel in landscape. Geometry uses LVGL vector primitives over the existing
+    map compositor. Pins filters all/points/zones; zone details expose alert
+    preferences, source scope and geometry. Tracked positions show inside,
+    outside, uncertain/stale status and source coordinates in pages of 32,
+    with a map action. Counts cover the complete tracked set.
+  - **Events.** Crossings use ordinary local notifications and the shell's
+    sound/silence policy, grouped per zone. The reference opens the recorded
+    crossing with its source, time, coordinate and map action. The most recent
+    50 events are stored at `/sdcard/Meshtastic/geofence-events.txt`; baselines
+    are deliberately not persisted. The zone's recent-crossing list refreshes
+    while open. No critical alarm, radio alert or acknowledgement is generated
+    by a crossing.
+  - **Verification.** `test_mesh_geofence.c` uses literal protobuf bytes and
+    independent spherical-distance cases, including the dateline, coarse
+    precision, stale/duplicate data, separate targets, unrelated edits and the
+    pair limit. `test/host/run_mesh_geofence.py` exercises production receive,
+    notifications, background GNSS and share preflight, plus native controls
+    and screenshots in six languages, both orientations and both panels.
+    Physical GPS boundary walks, battery impact, crowded-mesh soak and stock
+    2.8 geofence exchange remain hardware checks. Point waypoints and PKI
+    shares have separate stock-node and mobile-client validation in ROADMAP.
 - **Replies and emoji reactions.** Text replies
   carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
   The chat shows a compact quote above replies and reaction counts on the

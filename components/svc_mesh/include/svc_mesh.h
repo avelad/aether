@@ -19,6 +19,7 @@
 #include "mesh_url.h"
 #include "mesh_proto.h"
 #include "mesh_waypoints.h"
+#include "mesh_geofence.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -222,6 +223,9 @@ void svc_mesh_test_telemetry_hold(bool hold);
 void svc_mesh_test_due_status(void);
 /* Run the hourly node-maintenance path without an hour-long simulator wait. */
 void svc_mesh_test_due_node_prune(void);
+/* Seed map/zone UI fixtures through the same locked evaluator as radio RX. */
+void svc_mesh_test_geofence_position(uint32_t node, int32_t lat, int32_t lon);
+void svc_mesh_test_geofence_reset(void);
 #endif
 
 typedef enum {
@@ -267,6 +271,18 @@ void svc_mesh_trace_snapshot(svc_mesh_trace_t *out);
  * no such channel, no position, or NOT_ALLOWED when the held pin is locked to
  * another node. Nothing is stored on a refusal. */
 svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w);
+/* Local save never queues a radio packet. Alerts are receiver preferences. */
+svc_mesh_tx_t svc_mesh_waypoint_save_local(mesh_wp_t *w);
+bool svc_mesh_geofence_alerts(uint32_t id, uint8_t alerts, mesh_gf_target_t target);
+void svc_mesh_geofence_summary(uint32_t id, mesh_gf_summary_t *out);
+int svc_mesh_geofence_positions(uint32_t id, int start, mesh_gf_watch_t *out, int cap);
+int svc_mesh_geofence_history(uint32_t id, mesh_gf_event_t *out, int cap);
+uint32_t svc_mesh_profile(void);
+/* UI saves run on the background worker. A nonzero token identifies a request;
+ * result is available only after the card accepted it (or rollback finished). */
+uint32_t svc_mesh_geofence_save_request(const mesh_wp_t *local, uint32_t id,
+                                       uint8_t alerts, mesh_gf_target_t target);
+bool svc_mesh_geofence_save_result(uint32_t token, svc_mesh_tx_t *result, mesh_wp_t *local);
 
 /* Delete. `everyone` sends the same id again with expire = 1 and needs a radio;
  * it is refused (and nothing is deleted) when the pin is locked to somebody else
@@ -283,6 +299,7 @@ svc_mesh_tx_t svc_mesh_waypoint_delete(uint32_t id, bool everyone);
  * NO_SUCH when the pin is gone or expired. The receiver stores it as any other
  * waypoint. It cannot be retracted by broadcast. */
 svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node);
+svc_mesh_tx_t svc_mesh_waypoint_publish(uint32_t id, uint8_t channel);
 
 /* CREATE a waypoint and send it ONLY to somebody we already have a direct
  * conversation with -- no channel is involved, nothing is broadcast. It is kept

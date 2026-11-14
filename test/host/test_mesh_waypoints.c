@@ -134,9 +134,9 @@ static void test_codec_hostile(void)
           "control characters should become spaces, got \"%s\"", w.name);
 
     /* Unknown fields are skipped: a newer Waypoint adding one must not break us. */
-    static const uint8_t extra[] = {0x08, 0x07, 0x50, 0x2A, 0x15, 1, 0, 0, 0, 0x1D, 2, 0, 0, 0};
+    static const uint8_t extra[] = {0x08, 0x07, 0x70, 0x2A, 0x15, 1, 0, 0, 0, 0x1D, 2, 0, 0, 0};
     CHECK(mesh_waypoint_decode(extra, sizeof extra, &w) && w.id == 7 && w.latitude_i == 1,
-          "an unknown field (10) should be skipped");
+          "an unknown field (14) should be skipped");
 }
 
 /* ------------------------------------------------------------------ store -- */
