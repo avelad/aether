@@ -51,6 +51,21 @@ extern "C" {
 #define MESH_POS_PRECISION_OFF   0
 #define MESH_POS_PRECISION_EXACT 32
 
+enum {
+    MESH_TELEM_BATTERY = 1u << 0,
+    MESH_TELEM_VOLTAGE = 1u << 1,
+    MESH_TELEM_CHANNEL = 1u << 2,
+    MESH_TELEM_AIRTIME = 1u << 3,
+    MESH_TELEM_UPTIME = 1u << 4,
+    MESH_TELEM_CURRENT = 1u << 5,
+    MESH_TELEM_DEVICE = 31,
+    MESH_TELEM_ALL = 63,
+};
+#define MESH_TELEMETRY_INTERVAL_COUNT 8
+#define MESH_TELEMETRY_INTERVAL_DEFAULT 1800u
+extern const uint32_t mesh_telemetry_intervals_s[MESH_TELEMETRY_INTERVAL_COUNT];
+bool mesh_telemetry_interval_valid(uint32_t seconds);
+
 typedef struct {
     /* Identity is CRC-32 of the persistent X25519 public key. The previous ID
      * repairs locks on locally owned waypoints when their card is mounted. */
@@ -90,6 +105,13 @@ typedef struct {
     bool     position_smart;
     uint16_t position_min_distance_m;
     uint16_t position_min_interval_s;
+
+    /* Node-wide opt-in, independent of radio profiles and position sharing.
+     * DeviceMetrics carries the first five fields; current uses PowerMetrics
+     * channel 1, in mA, in a separate packet. */
+    bool     telemetry_enabled;
+    uint8_t  telemetry_fields;
+    uint32_t telemetry_interval_s;
 
     /* --- the identity that makes a direct message direct ------------------
      *

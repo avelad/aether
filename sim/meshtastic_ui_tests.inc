@@ -1316,8 +1316,126 @@ static void run_mesh_key_input_test(void)
     os_i18n_set_lang(OS_LANG_EN);
 }
 
+static lv_obj_t *mesh_telemetry_switch_for(const char *label)
+{
+    lv_obj_t *l = find_by_text(lv_screen_active(), label);
+    lv_obj_t *row = l ? lv_obj_get_parent(lv_obj_get_parent(l)) : NULL;
+    lv_obj_t *sw = row ? lv_obj_get_child(row, -1) : NULL;
+    return sw && lv_obj_check_type(sw, &lv_switch_class) ? sw : NULL;
+}
+
+/* A wrapped telemetry row may exceed the generic helper's 120 px cap. Tap
+ * its real label after scrolling the row, including the longer translations. */
+static bool mesh_telemetry_tap(const char *label)
+{
+    lv_obj_t *sw = mesh_telemetry_switch_for(label);
+    if (!sw || lv_obj_has_state(sw, LV_STATE_DISABLED)) return false;
+    lv_obj_scroll_to_view_recursive(lv_obj_get_parent(sw), LV_ANIM_OFF); settle(30);
+    lv_obj_t *text = find_by_text(lv_screen_active(), label);
+    lv_area_t area; lv_obj_get_coords(text, &area);
+    tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, 80);
+    return true;
+}
+
+static void run_mesh_telemetry_ui_test(void)
+{
+    const int labels[] = {N_TELEM_BATTERY, N_TELEM_VOLTAGE, N_TELEM_CHANNEL,
+                          N_TELEM_AIRTIME, N_TELEM_UPTIME, N_TELEM_CURRENT};
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++) for (int wide = 0; wide < 2; wide++) {
+        os_app_home(); os_i18n_set_lang((os_lang_t)lang);
+        os_ui_set_keyboard_landscape(false); os_ui_set_rotation_mode(wide ? 90 : 0);
+        mesh_config_t cfg;
+        mesh_test_config_defaults(&cfg, 0x6b259ffd);
+        mesh_config_save(&cfg);
+        os_app_open("meshtastic"); settle(60);
+        step("telemetry entry is in My node", mesh_ui_click(N_STR[lang][N_MY_NODE]) && mesh_ui_click(N_STR[lang][N_TELEMETRY]));
+        mesh_ui_shot("telemetry-off", lang, wide);
+        audit_all_layers("mesh-telemetry-off", OS_LANG_LABELS[lang]);
+        lv_obj_t *master = mesh_telemetry_switch_for(N_STR[lang][N_TELEM_SHARE]);
+        step("telemetry starts disabled", master && !lv_obj_has_state(master, LV_STATE_CHECKED));
+        for (unsigned i = 0; i < 6; i++) {
+            lv_obj_t *sw = mesh_telemetry_switch_for(N_STR[lang][labels[i]]);
+            step("individual choices are disabled under the master switch", sw && lv_obj_has_state(sw, LV_STATE_DISABLED));
+        }
+        step("master label responds to a real tap", mesh_ui_click(N_STR[lang][N_TELEM_SHARE]));
+        mesh_config_load(&cfg);
+        step("enabling persists five device fields and no current report", cfg.telemetry_enabled && cfg.telemetry_fields == 31 && cfg.telemetry_interval_s == 1800);
+        lv_obj_t *dd = mesh_ui_dropdown(lv_screen_active());
+        step("telemetry interval is enabled", dd && !lv_obj_has_state(dd, LV_STATE_DISABLED));
+        if (dd) {
+            lv_obj_scroll_to_view_recursive(dd, LV_ANIM_OFF); settle(30);
+            lv_dropdown_open(dd); settle(30);
+            mesh_ui_shot("telemetry-interval", lang, wide);
+            audit_all_layers("mesh-telemetry-interval", OS_LANG_LABELS[lang]);
+            lv_dropdown_close(dd);
+            lv_dropdown_set_selected(dd, 7);
+            lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, NULL);
+        }
+        mesh_config_load(&cfg);
+        step("24-hour interval saves without changing location or radio", cfg.telemetry_interval_s == 86400 && !cfg.position_enabled && !strcmp(cfg.preset, "LongFast"));
+        if (lang == OS_LANG_EN && !wide) {
+            step("save-failure fixture blocks only the temporary config file", mkdir(MESH_CONFIG_PATH ".tmp", 0755) == 0);
+            mesh_ui_click(N_STR[lang][N_TELEM_SHARE]);
+            mesh_config_load(&cfg);
+            step("failed save restores the switch and preserves the stored preference", cfg.telemetry_enabled &&
+                 lv_obj_has_state(master, LV_STATE_CHECKED) && find_by_text(lv_screen_active(), N_STR[lang][N_TELEM_SAVE_ERROR]));
+            step("save-failure fixture is removed", remove(MESH_CONFIG_PATH ".tmp") == 0);
+        }
+        for (unsigned i = 0; i < 6; i++) {
+            const uint8_t before = cfg.telemetry_fields;
+            step("each field label toggles by touch", mesh_telemetry_tap(N_STR[lang][labels[i]]));
+            mesh_config_load(&cfg);
+            step("the field alone changes in persistent selection", cfg.telemetry_fields == (before ^ (1u << i)));
+        }
+        step("only current remains selected", cfg.telemetry_fields == 32);
+        mesh_ui_shot("telemetry-current", lang, wide);
+        audit_all_layers("mesh-telemetry-current", OS_LANG_LABELS[lang]);
+        mesh_telemetry_tap(N_STR[lang][N_TELEM_CURRENT]);
+        step("empty selection explains why nothing sends", find_by_text(lv_screen_active(), N_STR[lang][N_TELEM_EMPTY_NOTE]) != NULL);
+        mesh_telemetry_tap(N_STR[lang][N_TELEM_UPTIME]);
+        os_ui_set_rotation_mode(wide ? 0 : 90); settle(50);
+        mesh_config_load(&cfg);
+        step("rotation preserves the persisted telemetry selection", cfg.telemetry_fields == 16 && cfg.telemetry_interval_s == 86400);
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+        mesh_ui_click(N_STR[lang][N_TELEM_SHARE]);
+        mesh_config_load(&cfg);
+        step("switching off retains interval and individual choices", !cfg.telemetry_enabled && cfg.telemetry_fields == 16 && cfg.telemetry_interval_s == 86400);
+        os_view_pop(); settle(30);
+        step("My node summary reflects the saved master state", find_by_text(lv_screen_active(), N_STR[lang][N_TELEM_OFF]) != NULL);
+        mesh_ui_click(N_STR[lang][N_TELEMETRY]);
+        lv_obj_t *uptime = mesh_telemetry_switch_for(N_STR[lang][N_TELEM_UPTIME]);
+        step("reopening restores the disabled selected uptime switch", uptime && lv_obj_has_state(uptime, LV_STATE_CHECKED) && lv_obj_has_state(uptime, LV_STATE_DISABLED));
+        os_app_home();
+        const uint32_t peer = 0x12345678;
+        mesh_nodedb_heard(peer, (uint32_t)time(NULL), -75, 4, 0);
+        mesh_nodedb_set_user(peer, "Telemetry peer", "TLM", 43);
+        const mesh_device_metrics_t device = {.has_uptime = true, .uptime_seconds = 86400};
+        const mesh_power_metrics_t power = {.has_current = true, .current_ma = 300};
+        mesh_nodedb_set_metrics(peer, &device); mesh_nodedb_set_power(peer, &power);
+        os_app_open("meshtastic"); settle(50);
+        step("peer telemetry is reachable from Nodes", mesh_ui_click(M_STR[lang][M_NODES]) && mesh_ui_click("Telemetry peer"));
+        lv_obj_t *current = find_by_text(lv_screen_active(), N_STR[lang][N_POWER_CURRENT]);
+        step("node detail displays received uptime and mA current", current &&
+             find_by_text(lv_screen_active(), N_STR[lang][N_TELEM_UPTIME]) && find_by_text(lv_screen_active(), "300 mA"));
+        if (current) lv_obj_scroll_to_view_recursive(lv_obj_get_parent(current), LV_ANIM_OFF);
+        mesh_ui_shot("telemetry-peer", lang, wide);
+        audit_all_layers("mesh-telemetry-peer", OS_LANG_LABELS[lang]);
+        os_app_home();
+    }
+    os_i18n_set_lang(OS_LANG_EN);
+}
+
 static int run_mesh_ui_test(void)
 {
+    if (getenv("AETHER_MESH_UI_TELEMETRY_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock();
+        run_mesh_telemetry_ui_test();
+        step("telemetry screens have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
+        printf("mesh telemetry UI: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_MESH_UI_CONFIG_ONLY") || getenv("AETHER_MESH_UI_KEYS_ONLY")) {
         for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
         if (!os_app_count()) return 1;

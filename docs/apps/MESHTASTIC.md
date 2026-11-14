@@ -460,12 +460,12 @@ Meshtastic is not "text over LoRa".
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
 | Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
 | Node list with **hop count** | `hop_start − hop_limit` from the header. The relay byte is stored (`relay_low_byte`) but not shown. The list searches name, short name and `!id`, sorts by recent/name/hops/signal and filters to favourites |
-| **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR and, on the LR2021, the receiver's AGC step for that packet (§1.2), position, battery, voltage, Channel Util, Air Util TX, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
+| **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR and, on the LR2021, the receiver's AGC step for that packet (§1.2), position, battery, voltage, Channel Util, Air Util TX, uptime, channel-1 current, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
 | **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. The detail adds distance and compass bearing from our own GNSS fix when there is one |
 | **Nodes on the map, with a layers button** | The map draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
-| **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present, and a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only: the node detail shows "21.5 °C · 65 % · 1013 hPa" with how long ago it arrived). Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
+| **Telemetry** | Receive battery, voltage, Channel Util, Air Util TX, uptime and channel-1 power readings from peers, plus a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only). My node → Telemetry controls our optional broadcasts, interval and individual fields (§4.3a) |
 | Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but receive-only, and EU_868 / EU_N_868 share usage — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 | Antenna choice | V1 only: Settings › Antennas (its own section, because the LR2021's other apps share the antenna) offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2's LR2021 uses its separate 2.4 GHz MMCX2 path; the AIR's LR2021 has no antenna selector |
@@ -492,11 +492,59 @@ is there too. Settings keeps the radio controls in its standard
 cards, without identity, channels, position controls or duplicate message
 switches. Position sharing and its precision and movement rules live under
 My node → Location.
+Telemetry sharing, its interval and individual readings live under
+My node → Telemetry (§4.3a).
 Back pops one view and leaves the list as it was (filters, search, scroll); the rail goes to the top of a section from
 anywhere, clearing the search and keeping the favourites filter and the sort,
 which are preferences. Each view is `[rail | body]`; the rail exists in both
 orientations and is only shown sideways, so a rotation changes flags and flex
 flow and creates nothing inside `SIZE_CHANGED`.
+
+### 4.3a Telemetry sharing
+
+My node → Telemetry saves each change immediately in `/store/mesh.cfg`:
+`telemetry = on|off`, `telemetry_every` in seconds and `telemetry_fields` as a
+bitmask. The master switch starts off, including configurations without these
+keys. The five device fields start selected; battery current starts unselected.
+Turning sharing off preserves both the selection and interval, and receiving
+other nodes' telemetry remains enabled. An enabled master with no selected
+fields sends nothing and asks the user to select a value.
+
+| Bit | Reading | Meshtastic field |
+|---|---|---|
+| 0 | Battery percentage or external power | `DeviceMetrics.battery_level` |
+| 1 | Battery voltage, V | `DeviceMetrics.voltage` |
+| 2 | Detected channel activity, last minute | `DeviceMetrics.channel_utilization` |
+| 3 | Our transmitted airtime, last hour | `DeviceMetrics.air_util_tx` |
+| 4 | Seconds since boot | `DeviceMetrics.uptime_seconds` |
+| 5 | Magnitude of pack current, mA | `PowerMetrics.ch1_current` |
+
+The interval choices are 15/30 minutes and 1/2/4/6/12/24 hours, with 30 minutes
+selected initially. Each selected telemetry variant uses its own packet on the
+primary channel, with the channel's encryption and signing policy. Current
+therefore adds a separate power packet; a current-only selection emits no
+DeviceMetrics packet. Missing readings are omitted, and an empty report is
+never sent. Zero current is a valid reading when the pack is present.
+
+Enabling or editing the selection schedules the first report after one minute,
+subject to the interval since that variant's last successful send. Subsequent
+successful reports wait the selected interval; refusal or unavailable readings
+retry after five minutes. Device and power reports have separate deadlines.
+Radio off, a disabled primary channel and the existing regional/airtime gates
+prevent transmission. Switching radio profiles does not restore a different
+telemetry preference. A saved change applies without retuning: queued reports
+from another selection are discarded before transmission, while a frame already
+in flight can finish. Radio restarts preserve the last-send interval within the
+current boot.
+
+The battery cache provides current through the V1 BQ27220 and the V2/AIR AXP517
+paths (`HARDWARE` §5d). This is pack current magnitude, not USB input current.
+V1's temperature is the gauge die; V2/AIR report pack NTC temperature. Neither is
+published as ambient or body temperature. There is no ambient or health sensor
+configured for transmission. SOH, cycle count, estimated capacity and calculated
+watts remain local battery diagnostics; the selected standard wire fields do
+not represent them. Received uptime and channel-1 current appear in node detail
+and remain in memory, like received voltage.
 
 **One palette.** Violet (`0x7b61ff`, the app's Home colour) for selection, the
 primary action and unread counts; red only for what went wrong. On the AMOLED
@@ -1148,7 +1196,7 @@ receives channel traffic and answers requests addressed to itself.
 | `POSITION_APP` (3) | Receive and store node positions; send our own position only when enabled, GNSS has a recent fix, and the configured movement/interval policy permits it |
 | `NODEINFO_APP` (4) | Receive and store names, key and advertised role (including proto3's omitted default `CLIENT`); directed identity requests send our full User with `want_response`, including the fixed CLIENT_MUTE role, and responses carry the request ID. Unknown text senders trigger rate-limited identity requests; opening a node missing a name or role that was heard in the last five minutes can ask once per minute. A peer can suppress its reply when its own airtime limits apply |
 | `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
-| `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Decode received EnvironmentMetrics (variant 3: temperature, relative humidity, barometric pressure — fields 1–3, `optional`, so a BMP280's missing humidity stays missing and 0 °C is a reading); we have no sensor and never send it. Readings outside −90…70 °C, 0…100 %, 300…1100 hPa are dropped one by one; they live in memory only, like voltage. Other variants (air quality, power, health, …) are ignored |
+| `TELEMETRY_APP` (67) | Receive DeviceMetrics (battery, voltage, Channel Util, Air Util TX, uptime), channel-1 PowerMetrics (voltage/current) and EnvironmentMetrics (temperature, relative humidity, barometric pressure). Our device readings and optional pack current are broadcast only as configured in My node → Telemetry (§4.3a). Environment fields are optional, so a BMP280's missing humidity stays missing and 0 °C is a reading. Environment readings outside −90…70 °C, 0…100 %, 300…1100 hPa are dropped individually. Air quality, health and other telemetry variants are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see *More features*) |
 | `NODE_STATUS_APP` (36) | Received into the node list (§4.5); ours sent on the primary channel on a change, two minutes after the radio comes up and every 12 h, and an empty one when cleared |

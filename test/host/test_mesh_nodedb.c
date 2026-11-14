@@ -503,6 +503,7 @@ int main(void)
         .has_voltage = true, .voltage = 4.2f,
         .has_channel_utilization = true, .channel_utilization = 12.5f,
         .has_air_util_tx = true, .air_util_tx = 0.75f,
+        .has_uptime = true, .uptime_seconds = 86400,
     };
     CHECK(mesh_nodedb_set_metrics(0xAA, &metrics), "device metrics stored");
     mesh_node_t *metric_node = mesh_nodedb_find(0xAA);
@@ -510,6 +511,13 @@ int main(void)
           metric_node->has_voltage && metric_node->has_channel_utilization &&
           metric_node->has_air_util_tx && metric_node->air_util_tx == 0.75f,
           "telemetry fields missing");
+    CHECK(metric_node->has_uptime && metric_node->uptime_seconds == 86400, "received uptime stored");
+    mesh_power_metrics_t power = {.has_current = true, .current_ma = 300};
+    CHECK(mesh_nodedb_set_power(0xAA, &power) && metric_node->has_current && metric_node->current_ma == 300,
+          "power current stored independently");
+    power.current_ma = NAN;
+    mesh_nodedb_set_power(0xAA, &power);
+    CHECK(metric_node->current_ma == 300 && metric_node->voltage == 4.2f, "invalid current and absent voltage preserve readings");
     mesh_environment_metrics_t env = {
         .has_temperature = true, .temperature = 21.5f,
         .has_relative_humidity = true, .relative_humidity = 140.0f,   /* broken */

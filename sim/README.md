@@ -129,6 +129,16 @@ six languages. It also checks that Settings retains radio controls and omits
 position, identity, channels and duplicate alerts. Fixtures and captures stay
 outside Git. The host does not establish radio behavior on a physical board.
 
+`python3 test/host/run_mesh_telemetry.py --shots /tmp/aether-telemetry-shots`
+checks opt-in defaults, each emitted protobuf field, mA/V units, the 24-hour
+interval, separate device/power packets, unavailable pack current, empty
+selections and cancellation of queued snapshots after disabling or changing
+fields. Reception of independent uptime/power fixtures is checked with sharing
+off. My node → Telemetry is exercised with real label taps in all six languages,
+both orientations and both panels, including interval choices and reopening.
+Direct entry points are `AETHER_TEST_MESH_TELEMETRY_ONLY=1 --test-meshtastic`
+and `AETHER_MESH_UI_TELEMETRY_ONLY=1 --test-mesh-ui`, using isolated stores/cards.
+
 `python3 test/host/run_mesh_retention.py --retention-only --shots /tmp/aether-mesh-shots`
 checks 2048 node slots, loading independently written card files without chat markers,
 hourly pruning with the radio off, and direct chats that survive message-ring

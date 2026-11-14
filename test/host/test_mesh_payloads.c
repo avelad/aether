@@ -158,6 +158,43 @@ static void test_device_metrics(void)
     printf("  device telemetry ok\n");
 }
 
+static void test_extended_telemetry(void)
+{
+    /* meshtastic/telemetry.proto: device_metrics=2, uptime_seconds=5;
+     * power_metrics=5, ch1_voltage=1 (V), ch1_current=2 (mA).
+     * Independently written tags, varint 86400 and IEEE-754 3.75 / 300. */
+    const uint8_t uptime[] = {0x12, 0x04, 0x28, 0x80, 0xa3, 0x05};
+    const uint8_t power[] = {0x2a, 0x0a, 0x0d, 0, 0, 0x70, 0x40, 0x15, 0, 0, 0x96, 0x43};
+    const uint8_t current[] = {0x2a, 0x05, 0x15, 0, 0, 0x96, 0x43};
+    const uint8_t zero[] = {0x2a, 0x05, 0x15, 0, 0, 0, 0};
+    uint8_t encoded[32];
+    mesh_device_metrics_t d = {.has_uptime = true, .uptime_seconds = 86400};
+    size_t n = mesh_device_metrics_encode(&d, 0, encoded, sizeof encoded);
+    assert(n == sizeof uptime && !memcmp(encoded, uptime, n));
+    assert(mesh_device_metrics_decode(uptime, sizeof uptime, &d));
+    assert(d.has_uptime && d.uptime_seconds == 86400 && !d.has_battery && !d.has_voltage);
+    mesh_power_metrics_t p = {.has_voltage = true, .voltage = 3.75f, .has_current = true, .current_ma = 300};
+    n = mesh_power_metrics_encode(&p, 0, encoded, sizeof encoded);
+    assert(n == sizeof power && !memcmp(encoded, power, n));
+    assert(mesh_power_metrics_decode(power, sizeof power, &p));
+    assert(p.has_voltage && p.voltage == 3.75f && p.has_current && p.current_ma == 300);
+    p.has_voltage = false;
+    n = mesh_power_metrics_encode(&p, 0, encoded, sizeof encoded);
+    assert(n == sizeof current && !memcmp(encoded, current, n));
+    assert(mesh_power_metrics_decode(current, sizeof current, &p) && !p.has_voltage);
+    assert(mesh_power_metrics_decode(zero, sizeof zero, &p) && p.has_current && p.current_ma == 0);
+    assert(!mesh_power_metrics_decode(power, sizeof power - 1, &p) && !p.has_voltage && !p.has_current);
+    assert(!mesh_power_metrics_decode(uptime, sizeof uptime, &p));
+    assert(!mesh_device_metrics_decode(power, sizeof power, &d));
+    const uint8_t malformed[] = {0x2a, 0x02, 0x15, 0x00};
+    assert(!mesh_power_metrics_decode(malformed, sizeof malformed, &p) && !p.has_current);
+    memset(&p, 0, sizeof p);
+    assert(!mesh_power_metrics_encode(&p, 0, encoded, sizeof encoded));
+    p.has_current = true;
+    assert(!mesh_power_metrics_encode(&p, 0, encoded, 6));
+    puts("  uptime and power telemetry known-answer vectors ok");
+}
+
 static void test_environment_metrics(void)
 {
     /* Vectors serialized by the official meshtastic Python package
@@ -212,6 +249,7 @@ int main(void)
     test_position_needs_both();
     test_garbage();
     test_device_metrics();
+    test_extended_telemetry();
     test_environment_metrics();
     printf("mesh payloads: all passed\n");
     return 0;

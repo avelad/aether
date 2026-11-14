@@ -52,7 +52,7 @@ static const char *TAG = "svc_mesh";
 #define DM_MAX_ATTEMPTS 3
 #define DM_PENDING_SLOTS 16
 #define POSITION_RETRY_US (30LL * 1000000LL)
-#define TELEMETRY_INTERVAL_US (30LL * 60 * 1000000LL)
+#define TELEMETRY_FIRST_US (60LL * 1000000LL)
 #define TELEMETRY_RETRY_US (5LL * 60 * 1000000LL)
 /* Our status (NODE_STATUS_APP) on the firmware's own schedule: two minutes
  * after the radio comes up, then every twelve hours (StatusMessageModule).
@@ -141,8 +141,11 @@ typedef struct {
     uint32_t    nodeinfo_reply_id;
     bool        position;
     bool        telemetry;
+    bool        telemetry_power;
+    uint32_t    telemetry_revision;
     bool        status;        /* our NODE_STATUS, the sentence in `text` */
     mesh_device_metrics_t metrics;
+    mesh_power_metrics_t power_metrics;
     bool        retry;
     int32_t     latitude_i, longitude_i;
     int32_t     raw_latitude_i, raw_longitude_i;
@@ -186,8 +189,18 @@ static mesh_pos_when_t s_position_when;
 static int32_t s_position_last_lat, s_position_last_lon;
 static uint32_t s_position_last_s;
 static int64_t s_position_retry_after_us;
-static int64_t s_telemetry_next_us;
-static bool s_telemetry_queued;
+/* DeviceMetrics and PowerMetrics have independent deadlines, so a refused
+ * power report never repeats an already-sent device report. Protected by s_lock. */
+static struct {
+    bool enabled;
+    uint8_t fields;
+    uint32_t interval_s, revision;
+    int64_t next_us[2], sent_us[2];
+    bool queued[2];
+} s_telemetry;
+#ifdef AETHER_SIM
+static bool s_telemetry_test_hold;
+#endif
 /* MESH BEACONS HEARD (port 37): the invitations, newest replacing the oldest.
  * A beacon repeats at most hourly and only reaches its neighbours, so a
  * handful is a whole valley. `s_beacon_cfg` is the configuration the radio was
@@ -309,6 +322,54 @@ static void greet_remember(uint32_t node)
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
+
+static void telemetry_reschedule_locked(int64_t now)
+{
+    for (int i = 0; i < 2; i++) {
+        s_telemetry.queued[i] = false;
+        const int64_t floor = s_telemetry.sent_us[i] + (int64_t)s_telemetry.interval_s * 1000000LL;
+        s_telemetry.next_us[i] = now + TELEMETRY_FIRST_US;
+        if (s_telemetry.sent_us[i] && floor > s_telemetry.next_us[i])
+            s_telemetry.next_us[i] = floor;
+    }
+}
+
+void svc_mesh_telemetry_configure(const mesh_config_t *cfg)
+{
+    if (!cfg) return;
+    const uint8_t fields = cfg->telemetry_fields & MESH_TELEM_ALL;
+    const uint32_t interval = mesh_telemetry_interval_valid(cfg->telemetry_interval_s)
+        ? cfg->telemetry_interval_s : MESH_TELEMETRY_INTERVAL_DEFAULT;
+    lock();
+    if (s_telemetry.enabled != cfg->telemetry_enabled || s_telemetry.fields != fields ||
+        s_telemetry.interval_s != interval) {
+        s_telemetry.enabled = cfg->telemetry_enabled;
+        s_telemetry.fields = fields;
+        s_telemetry.interval_s = interval;
+        s_telemetry.revision++;
+        telemetry_reschedule_locked(esp_timer_get_time());
+    }
+    unlock();
+}
+
+static void telemetry_finished(const txq_item_t *it, bool sent)
+{
+    const unsigned kind = it->telemetry_power ? 1u : 0u;
+    const int64_t now = esp_timer_get_time();
+    lock();
+    if (sent) s_telemetry.sent_us[kind] = now;
+    if (it->telemetry_revision == s_telemetry.revision) {
+        s_telemetry.queued[kind] = false;
+        s_telemetry.next_us[kind] = now + (sent
+            ? (int64_t)s_telemetry.interval_s * 1000000LL : TELEMETRY_RETRY_US);
+    } else if (sent) {
+        /* An in-flight frame can finish after a UI edit. Honour its actual
+         * airtime without overwriting the new selection's pending state. */
+        const int64_t floor = now + (int64_t)s_telemetry.interval_s * 1000000LL;
+        if (floor > s_telemetry.next_us[kind]) s_telemetry.next_us[kind] = floor;
+    }
+    unlock();
+}
 
 static int pending_find(uint32_t id)
 {
@@ -1160,10 +1221,13 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         case MESH_PORT_TELEMETRY: {
             mesh_device_metrics_t metrics;
             mesh_environment_metrics_t env;
+            mesh_power_metrics_t power;
             if (mesh_device_metrics_decode(msg.data.payload, msg.data.payload_len, &metrics))
                 mesh_nodedb_set_metrics(h.from, &metrics);
             else if (mesh_environment_metrics_decode(msg.data.payload, msg.data.payload_len, &env))
                 mesh_nodedb_set_environment(h.from, &env, now_s);
+            else if (mesh_power_metrics_decode(msg.data.payload, msg.data.payload_len, &power))
+                mesh_nodedb_set_power(h.from, &power);
             break;
         }
         case MESH_PORT_TRACEROUTE: {
@@ -1590,6 +1654,7 @@ static bool build_radio_cfg(void)
     s_node_num = cfg.node_num;
     s_hop_limit = cfg.hop_limit;
     s_signature_policy = (mesh_signature_policy_t)cfg.signature_policy;
+    svc_mesh_telemetry_configure(&cfg);
     s_position_enabled = cfg.position_enabled &&
                          cfg.position_precision > MESH_POS_PRECISION_OFF &&
                          cfg.position_precision <= MESH_POS_PRECISION_EXACT;
@@ -1636,7 +1701,10 @@ static void radio_down(void)
         s_position_gnss_held = false;
     }
     s_position_queued = false;
-    s_telemetry_queued = false;
+    lock();
+    s_telemetry.revision++;
+    s_telemetry.queued[0] = s_telemetry.queued[1] = false;
+    unlock();
     s_status_queued = false;
     mesh_phy()->set_rx_handler(NULL, NULL);
     board_lora_stop();
@@ -1703,7 +1771,9 @@ static bool radio_up(void)
     svc_mesh_announce();
     s_position_ever_sent = false;
     s_position_retry_after_us = 0;
-    s_telemetry_next_us = esp_timer_get_time() + 60000000LL;
+    lock();
+    telemetry_reschedule_locked(esp_timer_get_time());
+    unlock();
     s_status_next_us = esp_timer_get_time() + STATUS_FIRST_US;
 
     /* The stack high-water mark is not reported here: the deepest call this
@@ -1739,8 +1809,8 @@ static void tx_failed(const txq_item_t *it)
         return;
     }
     if (it->telemetry) {
-        s_telemetry_queued = false;
-        s_telemetry_next_us = esp_timer_get_time() + TELEMETRY_RETRY_US;
+        telemetry_finished(it, false);
+        return;
     }
     if (it->position) {
         s_position_queued = false;
@@ -1766,6 +1836,13 @@ static void tx_failed(const txq_item_t *it)
 /* Put one queued item on the air. Runs on the mesh task, never on the UI. */
 static void tx_one(const txq_item_t *it)
 {
+    if (it->telemetry) {
+        lock();
+        const bool current = s_telemetry.enabled &&
+            it->telemetry_revision == s_telemetry.revision;
+        unlock();
+        if (!current) return;
+    }
     if (it->retry) {
         lock();
         const bool active = pending_find(it->id) >= 0;
@@ -1851,8 +1928,9 @@ static void tx_one(const txq_item_t *it)
         d.portnum = MESH_PORT_TELEMETRY;
         const uint32_t wall_s = (uint32_t)time(NULL);
         const uint32_t valid_time = wall_s > 1700000000u ? wall_s : 0;
-        const size_t len = mesh_device_metrics_encode(&it->metrics, valid_time,
-                                                       payload, sizeof payload);
+        const size_t len = it->telemetry_power
+            ? mesh_power_metrics_encode(&it->power_metrics, valid_time, payload, sizeof payload)
+            : mesh_device_metrics_encode(&it->metrics, valid_time, payload, sizeof payload);
         if (!len) { tx_failed(it); return; }
         d.payload = payload;
         d.payload_len = len;
@@ -2057,6 +2135,12 @@ static void tx_one(const txq_item_t *it)
     }
 #endif
 
+    if (it->telemetry) {
+        lock();
+        const bool current = s_telemetry.enabled && it->telemetry_revision == s_telemetry.revision;
+        unlock();
+        if (!current) return; /* Selection changed while encoding/signing. */
+    }
     const bool ok = mesh_phy()->send(frame, n);
     ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
              it->ack ? "ack" : it->nodeinfo ? "nodeinfo" : it->trace ? "trace" :
@@ -2083,9 +2167,7 @@ static void tx_one(const txq_item_t *it)
     if (ok) mesh_router_sent(&s_router, &h);
 
     if (it->telemetry) {
-        s_telemetry_queued = false;
-        s_telemetry_next_us = esp_timer_get_time() +
-            (ok ? TELEMETRY_INTERVAL_US : TELEMETRY_RETRY_US);
+        telemetry_finished(it, ok);
     }
     if (it->status) {
         const int64_t now = esp_timer_get_time();
@@ -2744,33 +2826,90 @@ static void position_tick(void)
 static void telemetry_tick(void)
 {
     const int64_t now = esp_timer_get_time();
-    if (s_telemetry_queued || now < s_telemetry_next_us) return;
+    lock();
+    const uint8_t fields = s_telemetry.fields;
+    const uint32_t revision = s_telemetry.revision;
+    const bool device_due = s_telemetry.enabled && (fields & MESH_TELEM_DEVICE) &&
+        !s_telemetry.queued[0] && now >= s_telemetry.next_us[0];
+    const bool power_due = s_telemetry.enabled && (fields & MESH_TELEM_CURRENT) &&
+        !s_telemetry.queued[1] && now >= s_telemetry.next_us[1];
+    unlock();
+    if (!device_due && !power_due) return;
     board_battery_t bat;
     const bool have_bat = board_battery_read(&bat);
-    txq_item_t it = {0};
-    it.telemetry = true;
-    it.id = esp_random();
-    if (have_bat && !bat.present && bat.external) {
-        it.metrics.has_battery = true;
-        it.metrics.battery_level = 101;
-    } else if (have_bat && bat.present && bat.percent >= 0 && bat.percent <= 100) {
-        it.metrics.has_battery = true;
-        it.metrics.battery_level = (uint32_t)bat.percent;
+    for (unsigned kind = 0; kind < 2; kind++) {
+        if (!(kind ? power_due : device_due)) continue;
+        txq_item_t it = {.telemetry = true, .telemetry_power = kind != 0,
+                         .telemetry_revision = revision, .id = esp_random()};
+        if (kind) {
+            if (have_bat && bat.present && bat.current_ma >= 0) {
+                it.power_metrics.has_current = true;
+                it.power_metrics.current_ma = (float)bat.current_ma;
+            }
+        } else {
+            if ((fields & MESH_TELEM_BATTERY) && have_bat) {
+                if (!bat.present && bat.external) {
+                    it.metrics.has_battery = true;
+                    it.metrics.battery_level = 101;
+                } else if (bat.present && bat.percent >= 0 && bat.percent <= 100) {
+                    it.metrics.has_battery = true;
+                    it.metrics.battery_level = (uint32_t)bat.percent;
+                }
+            }
+            if ((fields & MESH_TELEM_VOLTAGE) && have_bat && bat.present && bat.voltage_mv > 0) {
+                it.metrics.has_voltage = true;
+                it.metrics.voltage = bat.voltage_mv / 1000.0f;
+            }
+            if (fields & MESH_TELEM_CHANNEL) {
+                it.metrics.has_channel_utilization = true;
+                it.metrics.channel_utilization = mesh_phy()->channel_utilization_pct();
+            }
+            if (fields & MESH_TELEM_AIRTIME) {
+                it.metrics.has_air_util_tx = true;
+                it.metrics.air_util_tx = mesh_phy()->air_util_tx_pct();
+            }
+            if (fields & MESH_TELEM_UPTIME) {
+                it.metrics.has_uptime = true;
+                it.metrics.uptime_seconds = (uint32_t)(now / 1000000LL);
+            }
+        }
+        const bool available = kind ? it.power_metrics.has_current :
+            it.metrics.has_battery || it.metrics.has_voltage || it.metrics.has_channel_utilization ||
+            it.metrics.has_air_util_tx || it.metrics.has_uptime;
+        lock();
+        if (revision == s_telemetry.revision) {
+            if (available && txq_push_locked(&it) == SVC_MESH_TX_OK)
+                s_telemetry.queued[kind] = true;
+            else s_telemetry.next_us[kind] = now + TELEMETRY_RETRY_US;
+        }
+        unlock();
     }
-    if (have_bat && bat.present && bat.voltage_mv > 0) {
-        it.metrics.has_voltage = true;
-        it.metrics.voltage = bat.voltage_mv / 1000.0f;
-    }
-    it.metrics.has_channel_utilization = true;
-    it.metrics.channel_utilization = mesh_phy()->channel_utilization_pct();
-    it.metrics.has_air_util_tx = true;
-    it.metrics.air_util_tx = mesh_phy()->air_util_tx_pct();
-    if (txq_push(&it) == SVC_MESH_TX_OK) s_telemetry_queued = true;
-    else s_telemetry_next_us = now + TELEMETRY_RETRY_US;
 }
 
 #ifdef AETHER_SIM
-void svc_mesh_test_due_telemetry(void) { s_telemetry_next_us = 0; }
+void svc_mesh_test_due_telemetry(void)
+{
+    lock();
+    s_telemetry.next_us[0] = s_telemetry.next_us[1] = 0;
+    unlock();
+}
+void svc_mesh_test_telemetry_inspect(bool queued[2], uint32_t next_s[2])
+{
+    const int64_t now = esp_timer_get_time();
+    lock();
+    for (int i = 0; i < 2; i++) {
+        queued[i] = s_telemetry.queued[i];
+        next_s[i] = s_telemetry.next_us[i] > now
+            ? (uint32_t)((s_telemetry.next_us[i] - now) / 1000000LL) : 0;
+    }
+    unlock();
+}
+void svc_mesh_test_telemetry_hold(bool hold)
+{
+    lock();
+    s_telemetry_test_hold = hold;
+    unlock();
+}
 void svc_mesh_test_due_status(void) { s_status_next_us = 0; }
 #endif
 
@@ -3012,6 +3151,13 @@ static void mesh_task(void *arg)
          * seconds at a slow spreading factor. */
         if (s_configured && s_txq_count > 0) {
             lock();
+#ifdef AETHER_SIM
+            if (s_telemetry_test_hold && s_txq[s_txq_head].telemetry) {
+                unlock();
+                vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+                continue;
+            }
+#endif
             txq_item_t it = s_txq[s_txq_head];
             s_txq_head = (s_txq_head + 1) % TXQ_SLOTS;
             s_txq_count--;

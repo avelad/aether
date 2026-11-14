@@ -64,6 +64,9 @@ typedef struct {
     float    voltage;
     bool     has_voltage, has_channel_utilization, has_air_util_tx;
     float    channel_utilization, air_util_tx;
+    bool     has_uptime, has_current;
+    uint32_t uptime_seconds;
+    float    current_ma;               /* PowerMetrics channel 1 */
 
     /* Weather, from EnvironmentMetrics telemetry (a community station's
      * BME280/BMP280/SHT). Each reading is independent: a BMP280 has no
@@ -184,6 +187,7 @@ bool mesh_nodedb_set_role(uint32_t num, uint32_t role);
 bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
                               bool has_alt, int32_t alt_m);
 bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics);
+bool mesh_nodedb_set_power(uint32_t num, const mesh_power_metrics_t *metrics);
 /* Readings outside what the atmosphere does (-90..+70 °C, 0..100 %,
  * 300..1100 hPa) are a broken sensor or a bad packet and are dropped one by
  * one; the rest of the reading still lands. False when nothing usable arrived

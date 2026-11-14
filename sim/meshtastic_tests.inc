@@ -130,6 +130,7 @@ static void mesh_test_traceroute(void)
     const uint32_t us = 0x6b259ffdu, target = 0x55667788u;
     mesh_config_t cfg;
     mesh_test_config_defaults(&cfg, us);
+    cfg.telemetry_enabled = true;
     step("trace test saves primary channel", mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH, true);
     svc_mesh_start();
@@ -2407,6 +2408,130 @@ static void mesh_test_beacons(void)
 
  #include "mesh_security_tests.inc"
 
+/* Count decoded telemetry on the fake antenna, not queue or logging counters. */
+static int mesh_telemetry_reports(const mesh_config_t *cfg, int start,
+                                   mesh_device_metrics_t *device, mesh_power_metrics_t *power)
+{
+    int count = 0;
+    if (device) memset(device, 0, sizeof *device);
+    if (power) memset(power, 0, sizeof *power);
+    for (int i = start; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        const uint8_t *frame = mesh_phy_fake_sent(i, &n);
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        if (!mesh_msg_parse(frame, n, cfg->channels, MESH_CHANNEL_SLOTS,
+                             scratch, sizeof scratch, &msg) || msg.data.portnum != MESH_PORT_TELEMETRY) continue;
+        step("telemetry uses the primary channel and broadcast destination", msg.channel == 0 && msg.header.to == MESH_NODE_BROADCAST);
+        mesh_device_metrics_t d;
+        mesh_power_metrics_t p;
+        if (mesh_device_metrics_decode(msg.data.payload, msg.data.payload_len, &d) && device) *device = d;
+        if (mesh_power_metrics_decode(msg.data.payload, msg.data.payload_len, &p) && power) *power = p;
+        count++;
+    }
+    return count;
+}
+
+static void mesh_test_telemetry(void)
+{
+    mesh_config_t cfg;
+    mesh_test_config_defaults(&cfg, 0x6b259ffd);
+    mesh_config_save(&cfg);
+    os_radio_set(OS_RADIO_MESH, true);
+    svc_mesh_start();
+    for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
+    step("telemetry fixture starts the radio", svc_mesh_running());
+    int start = mesh_phy_fake_sent_count();
+    svc_mesh_test_due_telemetry(); settle(1100);
+    step("telemetry is silent until explicitly enabled", !mesh_telemetry_reports(&cfg, start, NULL, NULL));
+    const uint8_t incoming_uptime[] = {0x12, 0x04, 0x28, 0x80, 0xa3, 0x05};
+    const uint8_t incoming_power[] = {0x2a, 0x05, 0x15, 0, 0, 0x96, 0x43};
+    for (int kind = 0; kind < 2; kind++) {
+        const mesh_header_t h = {.from = 0x12345678, .to = MESH_NODE_BROADCAST, .id = 0x1230u + kind};
+        const mesh_data_t data = {.portnum = MESH_PORT_TELEMETRY,
+            .payload = kind ? incoming_power : incoming_uptime,
+            .payload_len = kind ? sizeof incoming_power : sizeof incoming_uptime};
+        uint8_t frame[256];
+        const size_t n = mesh_msg_build(&cfg.channels[0], &h, &data, frame, sizeof frame);
+        mesh_phy_fake_receive(frame, n, -75, 4.0f);
+    }
+    const mesh_node_t *peer = mesh_nodedb_find(0x12345678);
+    step("disabled broadcasting still receives uptime and power", peer && peer->has_uptime &&
+         peer->uptime_seconds == 86400 && peer->has_current && peer->current_ma == 300);
+    cfg.telemetry_enabled = true;
+    cfg.telemetry_interval_s = 900;
+    for (unsigned bit = 1; bit <= 32; bit <<= 1) {
+        cfg.telemetry_fields = bit;
+        svc_mesh_telemetry_configure(&cfg);
+        start = mesh_phy_fake_sent_count();
+        svc_mesh_test_due_telemetry();
+        for (int i = 0; i < 400 && mesh_phy_fake_sent_count() == start; i++) settle(5);
+        settle(550);
+        mesh_device_metrics_t d;
+        mesh_power_metrics_t p;
+        const int count = mesh_telemetry_reports(&cfg, start, &d, &p);
+        const unsigned actual = (d.has_battery ? 1u : 0u) | (d.has_voltage ? 2u : 0u) |
+            (d.has_channel_utilization ? 4u : 0u) | (d.has_air_util_tx ? 8u : 0u) |
+            (d.has_uptime ? 16u : 0u) | (p.has_current ? 32u : 0u);
+        step("each individual toggle emits only its selected protobuf field", count == 1 && actual == bit && !p.has_voltage);
+        if (bit == 1) step("battery reading comes from the simulated pack", d.battery_level == 87);
+        if (bit == 2) step("battery voltage is in volts", fabsf(d.voltage - 3.782f) < 0.001f);
+        if (bit == 32) step("battery current is in mA", p.current_ma >= 300 && p.current_ma <= 354);
+        bool queued[2]; uint32_t next[2];
+        svc_mesh_test_telemetry_inspect(queued, next);
+        step("successful send schedules the selected 15-minute interval", next[bit == 32 ? 1 : 0] >= 897 && next[bit == 32 ? 1 : 0] <= 900);
+    }
+    cfg.telemetry_fields = 63;
+    svc_mesh_telemetry_configure(&cfg);
+    start = mesh_phy_fake_sent_count();
+    svc_mesh_test_due_telemetry(); settle(1700);
+    step("device and power reports are separate packets", mesh_telemetry_reports(&cfg, start, NULL, NULL) == 2);
+    cfg.telemetry_interval_s = 86400;
+    svc_mesh_telemetry_configure(&cfg);
+    bool queued[2]; uint32_t next[2];
+    svc_mesh_test_telemetry_inspect(queued, next);
+    step("24 hours does not truncate to a 16-bit interval", next[0] >= 86395 && next[0] <= 86400 && next[1] >= 86395);
+    svc_mesh_test_telemetry_hold(true);
+    svc_mesh_test_due_telemetry();
+    for (int i = 0; i < 400; i++) {
+        svc_mesh_test_telemetry_inspect(queued, next);
+        if (queued[0] && queued[1]) break;
+        settle(5);
+    }
+    step("both telemetry variants can wait in the queue", queued[0] && queued[1]);
+    start = mesh_phy_fake_sent_count();
+    cfg.telemetry_enabled = false;
+    svc_mesh_telemetry_configure(&cfg);
+    svc_mesh_test_telemetry_hold(false); settle(1700);
+    step("switching off cancels both pending reports", !mesh_telemetry_reports(&cfg, start, NULL, NULL));
+    cfg.telemetry_enabled = true; cfg.telemetry_fields = 0;
+    svc_mesh_telemetry_configure(&cfg);
+    svc_mesh_test_due_telemetry(); settle(1100);
+    step("an empty selection never emits an empty packet", !mesh_telemetry_reports(&cfg, start, NULL, NULL));
+    cfg.telemetry_fields = 32;
+    svc_mesh_telemetry_configure(&cfg);
+    setenv("AETHER_BATTERY", "nobat", 1);
+    svc_mesh_test_due_telemetry(); settle(1100);
+    step("missing pack current is omitted rather than sent as zero", !mesh_telemetry_reports(&cfg, start, NULL, NULL));
+    unsetenv("AETHER_BATTERY");
+    cfg.telemetry_fields = 1;
+    svc_mesh_telemetry_configure(&cfg);
+    svc_mesh_test_telemetry_hold(true); svc_mesh_test_due_telemetry();
+    for (int i = 0; i < 400; i++) {
+        svc_mesh_test_telemetry_inspect(queued, next);
+        if (queued[0]) break;
+        settle(5);
+    }
+    step("selected battery report is queued", queued[0]);
+    cfg.telemetry_fields = 16;
+    svc_mesh_telemetry_configure(&cfg);
+    svc_mesh_test_telemetry_hold(false); settle(1100);
+    step("changing the field selection discards its queued snapshot", !mesh_telemetry_reports(&cfg, start, NULL, NULL));
+    cfg.telemetry_enabled = false;
+    mesh_config_save(&cfg); svc_mesh_telemetry_configure(&cfg);
+    os_radio_set(OS_RADIO_MESH, false); settle(600);
+}
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -2414,6 +2539,11 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_TELEMETRY_ONLY")) {
+        mesh_test_telemetry();
+        printf("meshtastic telemetry: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_SECURITY_ONLY")) {
         mesh_test_security();
         printf("meshtastic security: %d failures\n", s_story_fail);

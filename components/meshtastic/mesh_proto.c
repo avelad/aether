@@ -21,12 +21,17 @@ bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
         mesh_pb_reader_t inner;
         mesh_pb_reader_init(&inner, payload, n);
         while (mesh_pb_tag(&inner, &field, &wire)) {
-            if (field == 1 && wire == MESH_PB_VARINT) {
+            if ((field == 1 || field == 5) && wire == MESH_PB_VARINT) {
                 uint64_t level;
                 if (!mesh_pb_varint(&inner, &level)) break;
                 if (level <= UINT32_MAX) {
-                    out->battery_level = (uint32_t)level;
-                    out->has_battery = true;
+                    if (field == 1) {
+                        out->battery_level = (uint32_t)level;
+                        out->has_battery = true;
+                    } else {
+                        out->uptime_seconds = (uint32_t)level;
+                        out->has_uptime = true;
+                    }
                 }
             } else if ((field == 2 || field == 3 || field == 4) && wire == MESH_PB_I32) {
                 uint32_t bits;
@@ -86,7 +91,7 @@ size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
 {
     if (!metrics || !out || !cap ||
         (!metrics->has_battery && !metrics->has_voltage &&
-         !metrics->has_channel_utilization && !metrics->has_air_util_tx)) return 0;
+         !metrics->has_channel_utilization && !metrics->has_air_util_tx && !metrics->has_uptime)) return 0;
     uint8_t inner[32];
     mesh_pb_writer_t m;
     mesh_pb_writer_init(&m, inner, sizeof inner);
@@ -106,12 +111,70 @@ size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
         memcpy(&bits, &metrics->air_util_tx, sizeof bits);
         mesh_pb_put_fixed32(&m, 4, bits);
     }
+    if (metrics->has_uptime) mesh_pb_put_varint(&m, 5, metrics->uptime_seconds);
     if (!mesh_pb_writer_ok(&m)) return 0;
     mesh_pb_writer_t w;
     mesh_pb_writer_init(&w, out, cap);
     if (time_s) mesh_pb_put_fixed32(&w, 1, time_s);
     mesh_pb_put_bytes(&w, 2, inner, m.len);
     return mesh_pb_writer_ok(&w) ? w.len : 0;
+}
+
+bool mesh_power_metrics_decode(const uint8_t *buf, size_t len, mesh_power_metrics_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    mesh_pb_reader_t outer;
+    mesh_pb_reader_init(&outer, buf, len);
+    uint32_t field; uint8_t wire;
+    bool found = false;
+    while (mesh_pb_tag(&outer, &field, &wire)) {
+        if (field != 5 || wire != MESH_PB_BYTES) {
+            if (!mesh_pb_skip(&outer, wire)) break;
+            continue;
+        }
+        const uint8_t *payload; size_t n;
+        if (!mesh_pb_bytes(&outer, &payload, &n)) break;
+        mesh_pb_reader_t inner;
+        mesh_pb_reader_init(&inner, payload, n);
+        while (mesh_pb_tag(&inner, &field, &wire)) {
+            if ((field == 1 || field == 2) && wire == MESH_PB_I32) {
+                uint32_t bits;
+                if (!mesh_pb_fixed32(&inner, &bits)) break;
+                float value;
+                memcpy(&value, &bits, sizeof value);
+                if (field == 1) { out->voltage = value; out->has_voltage = true; }
+                else { out->current_ma = value; out->has_current = true; }
+            } else if (!mesh_pb_skip(&inner, wire)) break;
+        }
+        if (!mesh_pb_ok(&inner)) { memset(out, 0, sizeof *out); return false; }
+        found = true;
+    }
+    if (!mesh_pb_ok(&outer) || !found) { memset(out, 0, sizeof *out); return false; }
+    return true;
+}
+
+size_t mesh_power_metrics_encode(const mesh_power_metrics_t *metrics,
+                                 uint32_t time_s, uint8_t *out, size_t cap)
+{
+    if (!metrics || !out || (!metrics->has_voltage && !metrics->has_current)) return 0;
+    uint8_t inner[10];
+    mesh_pb_writer_t m, w;
+    mesh_pb_writer_init(&m, inner, sizeof inner);
+    if (metrics->has_voltage) {
+        uint32_t bits;
+        memcpy(&bits, &metrics->voltage, sizeof bits);
+        mesh_pb_put_fixed32(&m, 1, bits);
+    }
+    if (metrics->has_current) {
+        uint32_t bits;
+        memcpy(&bits, &metrics->current_ma, sizeof bits);
+        mesh_pb_put_fixed32(&m, 2, bits);
+    }
+    mesh_pb_writer_init(&w, out, cap);
+    if (time_s) mesh_pb_put_fixed32(&w, 1, time_s);
+    mesh_pb_put_bytes(&w, 5, inner, m.len);
+    return mesh_pb_writer_ok(&m) && mesh_pb_writer_ok(&w) ? w.len : 0;
 }
 
 /* A varint is at most ten bytes for a 64-bit value. Anything longer is

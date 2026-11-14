@@ -261,7 +261,7 @@ requirements are resolved.
 | Maps layer (nodes, distance, bearing) | ✅ | |
 | GPS requests by view | ✅ | Pins and direct conversations request a fix; Chats, channels and node views do not. Hardware functionality checked by the user |
 | Position broadcast | ✅ | Aether → Aether on the air (11 and 16 bits, truncated as sent); position shown correctly by a stock receiver, checked by the user |
-| Device telemetry | ✅ | Both ways with a stock T-Deck; ours every 30 min |
+| Device telemetry | 🟢 built / ⛔ new fields on-air | My node → Telemetry: opt-in, 15 min–24 h interval, individual battery/voltage/channel activity/TX airtime/uptime switches and optional pack current (PowerMetrics channel 1). Persistence/field omission, cancellation and schedules checked against decoded simulator frames; controls checked on both panels, orientations and six languages. Battery/voltage/radio metrics interoperate with a stock T-Deck; field selection, uptime and power-report interoperability remain owed on hardware |
 | Environment telemetry (receive only) | ✅ | Decoder against vectors from the official meshtastic Python package; hardware functionality checked by the user |
 | Node status (port 36), both ways | ✅ | Codec against protobuf-serialized vectors; hardware functionality checked by the user ([MESHTASTIC §4.5](apps/MESHTASTIC.md#45-node-status)) |
 | Mesh beacons (port 37, receive only) | ✅ | Protobuf-serialized vectors; add or confirmed switch; hardware functionality checked by the user ([MESHTASTIC §4.8](apps/MESHTASTIC.md#48-mesh-beacons)) |

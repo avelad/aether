@@ -4652,6 +4652,14 @@ static void node_detail_create(lv_obj_t *root)
         snprintf(v, sizeof v, "%.2f %%", (double)n->air_util_tx);
         kv_row(c, M(M_AIR_UTIL_TX), v, C_T1);
     }
+    if (n->has_uptime) {
+        svc_mesh_fmt_span(v, sizeof v, n->uptime_seconds);
+        kv_row(c, N(N_TELEM_UPTIME), v, C_T1);
+    }
+    if (n->has_current) {
+        snprintf(v, sizeof v, "%.0f mA", (double)n->current_ma);
+        kv_row(c, N(N_POWER_CURRENT), v, C_T1);
+    }
     if (lv_obj_get_child_count(c) == 0) lv_obj_set_hidden(c, true);
 }
 

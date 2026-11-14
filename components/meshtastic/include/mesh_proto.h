@@ -179,14 +179,25 @@ size_t mesh_route_encode(const mesh_route_t *route, uint8_t *out, size_t cap);
 /* DeviceMetrics inside Telemetry (port 67). Other telemetry variants are
  * ignored; absent optional fields never overwrite values already known. */
 typedef struct {
-    bool has_battery, has_voltage, has_channel_utilization, has_air_util_tx;
+    bool has_battery, has_voltage, has_channel_utilization, has_air_util_tx, has_uptime;
     uint32_t battery_level;  /* >100 means external power */
+    uint32_t uptime_seconds;
     float voltage, channel_utilization, air_util_tx;
 } mesh_device_metrics_t;
 bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
                                 mesh_device_metrics_t *out);
 size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
                                   uint32_t time_s, uint8_t *out, size_t cap);
+
+/* Telemetry.power_metrics, channel 1: voltage in V, current in mA.
+ * Aether uses it for the magnitude of the pack current, not a USB input ADC. */
+typedef struct {
+    bool has_voltage, has_current;
+    float voltage, current_ma;
+} mesh_power_metrics_t;
+bool mesh_power_metrics_decode(const uint8_t *buf, size_t len, mesh_power_metrics_t *out);
+size_t mesh_power_metrics_encode(const mesh_power_metrics_t *metrics,
+                                 uint32_t time_s, uint8_t *out, size_t cap);
 
 /* EnvironmentMetrics inside Telemetry (port 67, variant field 3), from
  * meshtastic/telemetry.proto v2.7.26 — receive only; we have no sensor:

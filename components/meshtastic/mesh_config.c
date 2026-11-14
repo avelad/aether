@@ -12,6 +12,17 @@
  * to grow. The store is 6 MB; this is not the thing to economise on. */
 #define CONFIG_TEXT_MAX 4096
 
+const uint32_t mesh_telemetry_intervals_s[MESH_TELEMETRY_INTERVAL_COUNT] = {
+    900, 1800, 3600, 7200, 14400, 21600, 43200, 86400,
+};
+
+bool mesh_telemetry_interval_valid(uint32_t seconds)
+{
+    for (size_t i = 0; i < MESH_TELEMETRY_INTERVAL_COUNT; i++)
+        if (mesh_telemetry_intervals_s[i] == seconds) return true;
+    return false;
+}
+
 /* ---------------------------------------------------------------- base64 -- */
 /*
  * Local rather than shared with components/dirfmt, whose decoder works in place
@@ -178,6 +189,10 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
      * keeping the part that is strictly better than a timer, which is that a
      * node sitting still says nothing at all. */
     cfg->position_min_interval_s = 1800;
+
+    cfg->telemetry_enabled = false;
+    cfg->telemetry_fields = MESH_TELEM_DEVICE;
+    cfg->telemetry_interval_s = MESH_TELEMETRY_INTERVAL_DEFAULT;
 
     /* Channel 0: the public default. Empty name, PSK index 1 — which is the
      * published key, so this channel is readable by anyone. */
@@ -549,6 +564,18 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "pos_smart")) cfg->position_smart = key_is(val, "on");
         else if (key_is(key, "pos_move"))  cfg->position_min_distance_m = (uint16_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos_floor")) cfg->position_min_interval_s = (uint16_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "telemetry")) cfg->telemetry_enabled = key_is(val, "on");
+        else if (key_is(key, "telemetry_every") || key_is(key, "telemetry_fields")) {
+            char *end;
+            const unsigned long value = strtoul(val, &end, 10);
+            const bool interval = key_is(key, "telemetry_every");
+            if (!isdigit((unsigned char)val[0]) || *end || value > UINT32_MAX ||
+                (interval ? !mesh_telemetry_interval_valid((uint32_t)value) : value > MESH_TELEM_ALL)) {
+                bad++;
+                if (!interval) cfg->telemetry_fields = 0; /* Invalid selection must not publish defaults. */
+            } else if (interval) cfg->telemetry_interval_s = (uint32_t)value;
+            else cfg->telemetry_fields = (uint8_t)value;
+        }
         /* else: a key from a later version. Ignored on purpose. */
     }
 
@@ -611,7 +638,8 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "pos_every = %u\n"
         "pos_smart = %s\n"
         "pos_move = %u\n"
-        "pos_floor = %u\n",
+        "pos_floor = %u\n"
+        "telemetry = %s\ntelemetry_every = %u\ntelemetry_fields = %u\n",
         (unsigned)cfg->node_num, (unsigned)cfg->previous_node_num, (unsigned)cfg->signature_policy, cfg->long_name, cfg->short_name,
         (unsigned)cfg->region, cfg->preset, cfg->community_profile,
         cfg->use_preset ? "true" : "false", (unsigned)cfg->bandwidth_hz,
@@ -621,7 +649,9 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         cfg->position_enabled ? "on" : "off",
         (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,
         cfg->position_smart ? "on" : "off",
-        (unsigned)cfg->position_min_distance_m, (unsigned)cfg->position_min_interval_s);
+        (unsigned)cfg->position_min_distance_m, (unsigned)cfg->position_min_interval_s,
+        cfg->telemetry_enabled ? "on" : "off", (unsigned)cfg->telemetry_interval_s,
+        (unsigned)(cfg->telemetry_fields & MESH_TELEM_ALL));
 
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;

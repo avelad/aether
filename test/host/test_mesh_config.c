@@ -8,6 +8,7 @@
  * from this project wrote.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "mesh_config.h"
@@ -495,6 +496,57 @@ static void test_channel_key_input(void)
     }
 }
 
+static void test_telemetry(void)
+{
+    mesh_config_t c, restored;
+    int bad = -1;
+    CHECK(mesh_config_parse("long = Existing node\n", &c, &bad), "configuration without telemetry loads");
+    CHECK(!c.telemetry_enabled && c.telemetry_interval_s == 1800 && c.telemetry_fields == 31,
+          "missing telemetry is opt-in with five selected device fields and no power report");
+    const char *intervals[] = {"900", "1800", "3600", "7200", "14400", "21600", "43200", "86400"};
+    for (unsigned i = 0; i < sizeof intervals / sizeof *intervals; i++) {
+        char text[128];
+        snprintf(text, sizeof text, "telemetry = on\ntelemetry_every = %s\ntelemetry_fields = 32\n", intervals[i]);
+        mesh_config_parse(text, &c, &bad);
+        CHECK(!bad && c.telemetry_enabled && c.telemetry_fields == 32 &&
+              c.telemetry_interval_s == strtoul(intervals[i], NULL, 10), "accept offered interval %s", intervals[i]);
+    }
+    mesh_config_parse("telemetry = on\ntelemetry_fields = 0\n", &c, &bad);
+    CHECK(!bad && c.telemetry_enabled && !c.telemetry_fields, "empty selection stays empty");
+    const char *invalid[] = {"0", "5", "65536", "-1800", "1800x", "4294969096", "", "999999999999999999999999"};
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        char text[128];
+        snprintf(text, sizeof text, "telemetry_every = %s\n", invalid[i]);
+        mesh_config_parse(text, &c, &bad);
+        CHECK(bad == 1 && c.telemetry_interval_s == 1800, "invalid interval %s preserves default", invalid[i]);
+    }
+    mesh_config_parse("telemetry = on\ntelemetry_fields = 256\n", &c, &bad);
+    CHECK(bad == 1 && !c.telemetry_fields, "unknown field bits fail closed rather than publish another selection");
+    c.telemetry_enabled = true; c.telemetry_fields = 48; c.telemetry_interval_s = 86400;
+    char saved[4096];
+    CHECK(mesh_config_format(&c, saved, sizeof saved) && mesh_config_parse(saved, &restored, &bad), "telemetry persists");
+    CHECK(!bad && restored.telemetry_enabled && restored.telemetry_fields == 48 && restored.telemetry_interval_s == 86400,
+          "24-hour interval and independent fields survive persistence");
+    const uint32_t profile = mesh_config_profile_id(&c);
+    c.telemetry_fields = 63;
+    CHECK(mesh_config_profile_id(&c) == profile, "telemetry edits do not create a different radio/history profile");
+    CHECK(mesh_config_apply_community(&c, "SFNarrow") && c.telemetry_fields == 63 &&
+          c.telemetry_enabled && c.telemetry_interval_s == 86400,
+          "radio profile selection preserves node-wide telemetry preferences");
+    memset(c.long_name, 'A', sizeof c.long_name - 1); c.long_name[sizeof c.long_name - 1] = 0;
+    memset(c.status, 'A', sizeof c.status - 1); c.status[sizeof c.status - 1] = 0;
+    c.has_pkc_key = true; memset(c.pkc_private, 0xa5, sizeof c.pkc_private);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        c.channels[i].enabled = c.channels[i].use_aead = true;
+        c.channels[i].psk_len = 32; memset(c.channels[i].psk, i + 1, 32);
+        memset(c.channels[i].name, 'A', sizeof c.channels[i].name - 1);
+        c.channels[i].name[sizeof c.channels[i].name - 1] = 0;
+    }
+    CHECK(mesh_config_format(&c, saved, sizeof saved) && mesh_config_parse(saved, &restored, &bad) &&
+          !bad && restored.channels[31].enabled && restored.channels[31].use_aead &&
+          restored.telemetry_fields == 63, "full-size identity, status, 32 channel keys and telemetry fit the config store buffer");
+}
+
 int main(void)
 {
     printf("mesh_config: persistence\n");
@@ -511,6 +563,7 @@ int main(void)
     test_never_truncates();
     test_status();
     test_channel_key_input();
+    test_telemetry();
 
     if (fails) {
         printf("mesh_config: %d FAILED\n", fails);

@@ -282,6 +282,27 @@ bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics)
         n->air_util_tx = metrics->air_util_tx;
         n->has_air_util_tx = true;
     }
+    if (metrics->has_uptime) {
+        n->uptime_seconds = metrics->uptime_seconds;
+        n->has_uptime = true;
+    }
+    s_revision++;
+    return true;
+}
+
+bool mesh_nodedb_set_power(uint32_t num, const mesh_power_metrics_t *metrics)
+{
+    if (!metrics) return false;
+    mesh_node_t *n = ensure(num);
+    if (!n) return false;
+    if (metrics->has_voltage && isfinite(metrics->voltage) && metrics->voltage >= 0) {
+        n->voltage = metrics->voltage;
+        n->has_voltage = true;
+    }
+    if (metrics->has_current && isfinite(metrics->current_ma)) {
+        n->current_ma = metrics->current_ma;
+        n->has_current = true;
+    }
     s_revision++;
     return true;
 }

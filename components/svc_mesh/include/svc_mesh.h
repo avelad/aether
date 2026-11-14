@@ -60,6 +60,10 @@ bool svc_mesh_running(void);
  * that lies. */
 void svc_mesh_reconfigure(void);
 
+/* Apply already-saved node-wide telemetry settings without retuning the radio.
+ * Pending reports from a different selection are discarded before TX. */
+void svc_mesh_telemetry_configure(const mesh_config_t *cfg);
+
 /* Remove a secondary channel from this device: its slot is cleared and saved,
  * its conversation, unread mark and notifications go, its alert switch is
  * reset so a channel later added to the slot does not inherit it, and the
@@ -211,6 +215,9 @@ void svc_mesh_test_expire_dm(uint32_t id);
 void svc_mesh_test_age_trace(uint32_t seconds);
 /* Make the measured battery report due in the simulator. */
 void svc_mesh_test_due_telemetry(void);
+/* Inspect scheduling and hold queued telemetry for deterministic cancellation tests. */
+void svc_mesh_test_telemetry_inspect(bool queued[2], uint32_t next_s[2]);
+void svc_mesh_test_telemetry_hold(bool hold);
 /* Make our status due now. */
 void svc_mesh_test_due_status(void);
 /* Run the hourly node-maintenance path without an hour-long simulator wait. */
