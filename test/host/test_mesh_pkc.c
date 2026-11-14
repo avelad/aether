@@ -81,23 +81,23 @@ static void test_rfc7748(void)
 static void test_nonce(void)
 {
     printf("nonce:\n");
-    uint8_t n[8];
+    uint8_t n[MESH_PKC_NONCE_LEN];
 
     /* No extra nonce: the packet id's low eight bytes, little-endian. */
     mesh_pkc_nonce(0xAABBCCDD, 0x0102030405060708ull, 0, n);
-    const uint8_t want0[8] = {0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01};
-    beq(n, want0, 8, "packet id alone, little-endian");
+    const uint8_t want0[13] = {0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,0xdd,0xcc,0xbb,0xaa,0};
+    beq(n, want0, sizeof want0, "packet id and sender, little-endian");
 
     /* With one: it OVERWRITES bytes 4..7, the packet id's high half. */
     mesh_pkc_nonce(0xAABBCCDD, 0x0102030405060708ull, 0x11223344, n);
-    const uint8_t want1[8] = {0x08,0x07,0x06,0x05, 0x44,0x33,0x22,0x11};
-    beq(n, want1, 8, "the extra nonce replaces the id's high half");
+    const uint8_t want1[13] = {0x08,0x07,0x06,0x05,0x44,0x33,0x22,0x11,0xdd,0xcc,0xbb,0xaa,0};
+    beq(n, want1, sizeof want1, "the extra nonce replaces the id's high half");
 
-    /* The sender's node number never reaches the cipher: it is written at
-     * offset 8 and only eight bytes are used. Changing it must change nothing. */
-    uint8_t m[8];
+    /* The sender occupies bytes 8..11 inside the cipher's 13-byte nonce. */
+    uint8_t m[MESH_PKC_NONCE_LEN];
     mesh_pkc_nonce(0x00000000, 0x0102030405060708ull, 0x11223344, m);
-    beq(m, n, 8, "the from-node does not affect the nonce");
+    beq(m, n, 8, "the packet-id and extra-nonce prefix is unchanged");
+    CHECK(memcmp(m + 8, n + 8, 4) != 0, "sender is bound inside the 13-byte nonce");
 }
 
 /* Clamping, pinned. The bottom three bits of byte 0 and the top bit of byte 31

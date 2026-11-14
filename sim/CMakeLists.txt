@@ -2,7 +2,7 @@
 # cannot tell us -- in short: layout and logic yes, performance, memory and
 # touch usability no.
 cmake_minimum_required(VERSION 3.16)
-project(aether_sim C)
+project(aether_sim C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -350,3 +350,11 @@ target_compile_definitions(aether_sim PRIVATE AETHER_DISCOVERY_WIRE_PATH="$<TARG
 add_dependencies(aether_sim aether_discovery_wire)
 
 target_compile_definitions(aether_sim PRIVATE AETHER_NET_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../test/host/fixtures/net-discovery.json")
+
+# The same verbatim XEdDSA backend and protocol wrapper as the device.
+set(MESH_CRYPTO_ROOT ${ROOT}/libraries/meshtastic-crypto)
+target_sources(aether_sim PRIVATE ${ROOT}/components/meshtastic/mesh_sign.cpp)
+target_include_directories(aether_sim PRIVATE ${MESH_CRYPTO_ROOT})
+foreach(unit XEdDSA Ed25519 Curve25519 SHA512 Hash Crypto BigNumberUtil)
+    target_sources(aether_sim PRIVATE ${MESH_CRYPTO_ROOT}/${unit}.cpp)
+endforeach()

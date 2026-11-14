@@ -26,7 +26,7 @@
  *
  * The risk being accepted is interoperability: a generated codec cannot get a
  * field number wrong and this can. Mitigated by pinning every field against
- * meshtastic/protobufs **v2.7.26** below, and by tests built from hand-computed
+ * meshtastic/protobufs pinned by firmware **v2.8.2.d5f1619**, and by tests built from hand-computed
  * wire bytes rather than from our own round trip.
  *
  * NOTHING HERE ALLOCATES. Decoded bytes fields point INTO the caller's buffer
@@ -112,13 +112,14 @@ typedef enum {
     MESH_PORT_WAYPOINT      = 8,
     MESH_PORT_DETECTION_SENSOR = 10,
     MESH_PORT_ALERT         = 11,
+    MESH_PORT_KEY_VERIFICATION = 12, /* signature-policy bootstrap exception */
     MESH_PORT_NODE_STATUS   = 36,
     MESH_PORT_MESH_BEACON   = 37,
     MESH_PORT_TELEMETRY     = 67,
     MESH_PORT_TRACEROUTE    = 70,
 } mesh_port_t;
 
-/* meshtastic.Data, from meshtastic/mesh.proto v2.7.26. This is what sits
+/* meshtastic.Data, including v2.8.2 xeddsa_signature. This is what sits
  * encrypted inside a packet's payload.
  *
  * `payload` points into the buffer that was decoded and does not outlive it.
@@ -135,6 +136,8 @@ typedef struct {
     uint32_t       emoji;          /* non-zero marks a reaction — v2 */
     uint32_t       bitfield;
     bool           has_bitfield;   /* field 9 is `optional`; absent != 0 */
+    const uint8_t *signature;      /* Data.xeddsa_signature, field 10 */
+    size_t         signature_len;
 } mesh_data_t;
 
 /* Returns the number of bytes written, or 0 if it did not fit. Fields equal to

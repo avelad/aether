@@ -22,6 +22,7 @@
 #include "mesh_packet.h"
 #include "mesh_phy.h"
 #include "mesh_pkc.h"
+#include "mesh_security.h"
 #include "mesh_presets.h"
 #include "mesh_position.h"
 #include "svc_gnss.h"
@@ -225,6 +226,7 @@ static void trace_expire_locked(void)
  * sensitive to exactly that. Nothing in
  * here changes between packets, so it is read once when the radio is tuned. */
 static uint8_t s_hop_limit;
+static mesh_signature_policy_t s_signature_policy;
 /* OUR IDENTITY FOR DIRECT MESSAGES. The private half is read once here and
  * never leaves; the public half is derived rather than stored so the two can
  * never disagree. Without a key there are no direct messages: a DM sealed with
@@ -883,35 +885,6 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
     }
 
 
-    /* This handheld records packets it has seen but never relays them. */
-    const mesh_rx_t verdict = mesh_router_rx(&s_router, &h);
-
-    /* OUR OWN PACKET, REPEATED BY SOMEBODY. Nothing ever took a message out of
-     * MESH_MSG_SENDING, so every message we sent said "sending, attempt 1" for
-     * ever -- whether or not it had gone out.
-     *
-     * A broadcast is never acknowledged in this protocol, so there is no ack to
-     * wait for. What there IS, and what means something, is hearing our own
-     * packet come back through a relaying neighbour: it left the antenna and at
-     * least one node thought it worth repeating. That is what this marks, and
-     * it is the strongest claim the air can support.
-     *
-     * NOT FOR A DIRECT MESSAGE. That one does get a real ack, from the person
-     * it was for, and a relay repeating it says nothing about whether they have
-     * it: with a stock T-Deck unable to transmit, a relay's echo turned "sending"
-     * into "delivered" while the retries went on underneath. Stock clients keep
-     * the two apart too -- Android shows an echo as an implicit ack, not as
-     * received. So a direct message waits for its ack or runs out of attempts. */
-    if (verdict == MESH_RX_OURS) {
-        if (h.to == MESH_NODE_BROADCAST && mesh_msgs_ack(h.id)) s_dirty = true;
-        /* Kept apart from SENT for a waypoint: this is the only evidence a
-         * broadcast reached anybody. */
-        lock();
-        const bool changed = mesh_wps_set_tx(h.id, MESH_WP_TX_REPEATED);
-        unlock();
-        if (changed) s_dirty = true;
-    }
-
     /* ONE DEBUG LINE PER PACKET, off the wire, so the decode can be checked
      * against what is actually flying rather than against a counter. At
      * ESP_LOGD it compiles out of a normal build entirely, so a busy mesh
@@ -946,7 +919,56 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
     }
     if (!decoded) decoded = mesh_msg_parse(buf, len, s_channels, s_channel_n,
                                            scratch, sizeof scratch, &msg);
-    if (decoded) s_decoded++;
+    if (!decoded) return;
+    const bool aead = msg.channel >= 0 && s_channels[msg.channel].use_aead;
+    bool verified_signature = false;
+    uint8_t signer_key[32];
+    bool have_signer = h.from == s_node_num ? (memcpy(signer_key, s_pkc_pub, 32), s_has_key)
+                                          : mesh_nodedb_pkc(h.from, signer_key);
+    if (msg.data.portnum != MESH_PORT_TRACEROUTE && msg.data.signature_len) {
+        mesh_user_t identity;
+        const bool nodeinfo = msg.data.portnum == MESH_PORT_NODEINFO;
+        if (nodeinfo) {
+            if (!mesh_user_decode(msg.data.payload, msg.data.payload_len, &identity) ||
+                identity.public_key_len != 32 || mesh_node_id(identity.public_key) != h.from ||
+                (have_signer && memcmp(signer_key, identity.public_key, 32))) return;
+            if (!have_signer) { memcpy(signer_key, identity.public_key, 32); have_signer = true; }
+        }
+        if (have_signer) {
+            if (!mesh_verify(signer_key, &h, &msg.data)) return;
+            verified_signature = true;
+        } else if (mesh_signature_required(s_signature_policy, aead, msg.channel < 0, msg.data.portnum)) return;
+    } else if (mesh_signature_required(s_signature_policy, aead, msg.channel < 0, msg.data.portnum)) return;
+    s_decoded++;
+
+    /* This handheld records packets it has seen but never relays them. */
+    const mesh_rx_t verdict = mesh_router_rx(&s_router, &h);
+
+    /* OUR OWN PACKET, REPEATED BY SOMEBODY. Nothing ever took a message out of
+     * MESH_MSG_SENDING, so every message we sent said "sending, attempt 1" for
+     * ever -- whether or not it had gone out.
+     *
+     * A broadcast is never acknowledged in this protocol, so there is no ack to
+     * wait for. What there IS, and what means something, is hearing our own
+     * packet come back through a relaying neighbour: it left the antenna and at
+     * least one node thought it worth repeating. That is what this marks, and
+     * it is the strongest claim the air can support.
+     *
+     * NOT FOR A DIRECT MESSAGE. That one does get a real ack, from the person
+     * it was for, and a relay repeating it says nothing about whether they have
+     * it: with a stock T-Deck unable to transmit, a relay's echo turned "sending"
+     * into "delivered" while the retries went on underneath. Stock clients keep
+     * the two apart too -- Android shows an echo as an implicit ack, not as
+     * received. So a direct message waits for its ack or runs out of attempts. */
+    if (verdict == MESH_RX_OURS) {
+        if (h.to == MESH_NODE_BROADCAST && mesh_msgs_ack(h.id)) s_dirty = true;
+        /* Kept apart from SENT for a waypoint: this is the only evidence a
+         * broadcast reached anybody. */
+        lock();
+        const bool changed = mesh_wps_set_tx(h.id, MESH_WP_TX_REPEATED);
+        unlock();
+        if (changed) s_dirty = true;
+    }
 
     /* LOGD, AND WORTH KNOWING WHY NOTHING PRINTS: CONFIG_LOG_MAXIMUM_LEVEL is
      * 3, so this is compiled out entirely rather than merely filtered. An
@@ -971,6 +993,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         if (heard) {
             heard->heard_profile = s_radio_profile;
             heard->agc_step = (uint8_t)agc_step;
+            if (verified_signature) {
+                mesh_nodedb_set_pkc(h.from, signer_key);
+                mesh_nodedb_set_signer(h.from);
+            }
         }
     }
 
@@ -1060,7 +1086,11 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         switch (msg.data.portnum) {
         case MESH_PORT_NODEINFO: {
             mesh_user_t u;
-            if (mesh_user_decode(msg.data.payload, msg.data.payload_len, &u)) {
+            const mesh_node_t *known_identity = mesh_nodedb_find(h.from);
+            const bool identity_allowed = verified_signature || aead ||
+                s_signature_policy == MESH_SIGNATURE_COMPATIBLE ||
+                !known_identity || !known_identity->xeddsa_signer;
+            if (identity_allowed && mesh_user_decode(msg.data.payload, msg.data.payload_len, &u)) {
                 if (u.long_name[0] || u.short_name[0])
                     mesh_nodedb_set_user(h.from, u.long_name, u.short_name, u.hw_model);
                 /* Proto3 omits the default enum value: an actual User without
@@ -1399,6 +1429,27 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
             const uint32_t rid = msg.data.request_id;
             if (rid == 0) break;
 
+            mesh_ack_proof_t proof = MESH_ACK_ABSENT;
+            const mesh_hist_t *sent = NULL;
+            for (int mi = 0; mi < mesh_msgs_count(); mi++) {
+                const mesh_hist_t *m = mesh_msgs_at(mi);
+                if (m && !m->from && m->id == rid && m->conv.dm) { sent = m; break; }
+            }
+            const int pending_ack = pending_find(rid);
+            uint32_t expected_peer = sent ? sent->conv.node : 0;
+            if (!expected_peer && pending_ack >= 0) expected_peer = s_dm_pending[pending_ack].item.conv.node;
+            if (expected_peer && pending_ack >= 0 && h.from == expected_peer) {
+                uint8_t peer_key[32], shared[32];
+                const bool have_key = s_has_key && mesh_nodedb_pkc(expected_peer, peer_key) &&
+                                      mesh_pkc_shared(s_pkc_priv, peer_key, shared);
+                proof = mesh_ack_verify(have_key ? shared : NULL, h.from, h.to, rid,
+                                          msg.data.payload, msg.data.payload_len);
+                memset(shared, 0, sizeof shared);
+                /* 2.8.2 proofs are advisory: keep transport compatibility while
+                 * recording only a valid proof as verified delivery. */
+                if (sent && mesh_msgs_set_ack_proof(rid, proof)) s_dirty = true;
+            }
+
             /* A routing ACK can settle transport only. A sealed receipt for our
              * human-confirmation packet is matched to the exact peer as well. */
             if (msg.channel < 0 && mesh_msgs_page_ack(h.from, rid, err == 0)) {
@@ -1449,6 +1500,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                      (unsigned)msg.data.payload_len, msg.channel);
             break;
         }
+        if (verified_signature) mesh_msgs_set_signature(h.from, h.id);
         s_dirty = true;
     }
 }
@@ -1462,15 +1514,9 @@ static bool build_radio_cfg(void)
 {
     EXT_RAM_BSS_ATTR static mesh_config_t cfg;
     if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
-    /* The service may start before anyone opens Settings. A zero source node
-     * number makes every packet, including a trace request, unroutable. */
-    if (cfg.node_num == 0) {
-        uint8_t mac[6];
-        if (!board_mac(mac) || !mesh_config_adopt_identity(&cfg, mac) ||
-            !mesh_config_save(&cfg)) {
-            ESP_LOGW(TAG, "could not establish a persistent mesh identity");
-            return false;
-        }
+    if (!mesh_config_ensure_identity(&cfg)) {
+        ESP_LOGW(TAG, "could not save the public-key mesh identity");
+        return false;
     }
 
     const mesh_preset_t *p = mesh_preset_by_name(cfg.preset);
@@ -1514,32 +1560,6 @@ static bool build_radio_cfg(void)
     }
     ESP_LOGI(TAG, "%d channel(s) with keys", enabled_channels);
 
-    /* THE KEY PAIR, MADE ONCE AND KEPT.
-     *
-     * Generated on the first boot that needs it and written straight back, so
-     * the node number and the key stay together -- everyone else's node list
-     * pairs them, and a device that re-derived on every boot would look like a
-     * different person each time.
-     *
-     * A failing RNG is fatal to the attempt rather than silently producing a
-     * key pair that looks fine and protects nothing. */
-    if (!cfg.has_pkc_key) {
-        uint8_t pub[32];
-        if (mesh_pkc_keypair(cfg.pkc_private, pub)) {
-            cfg.has_pkc_key = true;
-            if (mesh_config_save(&cfg)) {
-                ESP_LOGI(TAG, "generated this node's key pair");
-            } else {
-                /* Not saved means not ours: keeping it in RAM would publish a
-                 * public key that dies at the next reboot, and every node that
-                 * cached it would then send us mail we cannot open. */
-                cfg.has_pkc_key = false;
-                ESP_LOGW(TAG, "could not save the key pair, direct messages stay off");
-            }
-        } else {
-            ESP_LOGW(TAG, "no random source for a key pair");
-        }
-    }
     /* RFC 7748 KNOWN-ANSWER TEST, KEPT, AND SILENT UNLESS IT FAILS.
      *
      * A round trip against ourselves proves nothing here -- both ends would
@@ -1569,10 +1589,11 @@ static bool build_radio_cfg(void)
 
     s_node_num = cfg.node_num;
     s_hop_limit = cfg.hop_limit;
+    s_signature_policy = (mesh_signature_policy_t)cfg.signature_policy;
     s_position_enabled = cfg.position_enabled &&
                          cfg.position_precision > MESH_POS_PRECISION_OFF &&
                          cfg.position_precision <= MESH_POS_PRECISION_EXACT;
-    s_position_precision = cfg.position_precision;
+    s_position_precision = mesh_channel_position_precision(&cfg.channels[0], cfg.position_precision);
     s_position_when = (mesh_pos_when_t){
         .smart = cfg.position_smart,
         .min_distance_m = cfg.position_min_distance_m,
@@ -1589,6 +1610,20 @@ static bool build_radio_cfg(void)
     /* What we already knew, so a reboot does not empty the node list. */
     svc_mesh_history_load();
     svc_mesh_waypoints_load();
+    if (cfg.previous_node_num) {
+        bool changed = false;
+        for (int i = 0; i < mesh_wps_count(); i++) {
+            mesh_wp_t *w = mesh_wps_at(i);
+            if (w && !w->from && w->locked_to == cfg.previous_node_num) {
+                w->locked_to = cfg.node_num;
+                changed = true;
+            }
+        }
+        if (changed && !mesh_wps_save()) {
+            ESP_LOGW(TAG, "could not save migrated waypoint ownership");
+            return false;
+        }
+    }
     return true;
 }
 
@@ -1932,6 +1967,29 @@ static void tx_one(const txq_item_t *it)
      * A NodeInfo is never sent this way -- it is what CARRIES the public key,
      * so encrypting it to a key the other end has not got yet would be a
      * chicken and egg with no way in. */
+    if (it->ack && s_has_key) {
+        uint8_t ack_pub[32], ack_shared[32];
+        if (mesh_nodedb_pkc(h.to, ack_pub) && mesh_pkc_shared(s_pkc_priv, ack_pub, ack_shared)) {
+            size_t proof_len = 0;
+            if (mesh_ack_attach(ack_shared, h.from, h.to, d.request_id, payload, &proof_len, sizeof payload)) {
+                d.payload = payload;
+                d.payload_len = proof_len;
+            }
+            memset(ack_shared, 0, sizeof ack_shared);
+        }
+    }
+    uint8_t signature[64] = {0}, signing_random[32];
+    if (s_has_key && mesh_should_sign(s_signature_policy, ch->use_aead, &h, &d)) {
+        mesh_data_t candidate = d;
+        candidate.signature = signature; candidate.signature_len = sizeof signature;
+        uint8_t sizing[MESH_MAX_PAYLOAD_LEN];
+        if (mesh_data_encode(&candidate, sizing, sizeof sizing)) {
+            esp_fill_random(signing_random, sizeof signing_random);
+            if (!mesh_sign(s_pkc_priv, &h, &d, signing_random, signature)) { tx_failed(it); return; }
+            d.signature = signature; d.signature_len = sizeof signature;
+            memset(signing_random, 0, sizeof signing_random);
+        }
+    }
     uint8_t their_pub[32];
     const bool pkc = s_has_key && !it->nodeinfo && !it->trace &&
                      (it->ack ? it->ack_pkc : it->conv.dm) &&

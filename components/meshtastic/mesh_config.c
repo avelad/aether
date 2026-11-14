@@ -1,4 +1,5 @@
 #include "mesh_config.h"
+#include "mesh_utf8.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,17 +130,15 @@ size_t mesh_config_psk_format(const uint8_t *key, size_t size, char *out, size_t
 
 /* ------------------------------------------------------------- identity -- */
 
-uint32_t mesh_config_node_num_from_mac(const uint8_t mac[6])
+uint32_t mesh_node_id(const uint8_t public_key[32])
 {
-    if (mac == NULL) return 0;
-    /* NodeDB::pickNewNodeNum(): the low four bytes of the MAC, big-endian. */
-    const uint32_t n = ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16) |
-                       ((uint32_t)mac[4] << 8) | (uint32_t)mac[5];
-    /* NUM_RESERVED is 4, and the broadcast address is not a node. The firmware
-     * picks a random replacement; we report 0 and let the caller decide, so a
-     * device does not quietly change identity on every boot. */
-    if (n == MESH_NODE_BROADCAST || n < 4) return 0;
-    return n;
+    if (!public_key) return 0;
+    uint32_t crc = UINT32_MAX;
+    for (size_t i = 0; i < 32; i++) {
+        crc ^= public_key[i];
+        for (unsigned b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return crc ^ UINT32_MAX;
 }
 
 void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
@@ -190,24 +189,22 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     mesh_config_reprepare(cfg);
 }
 
-bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6])
+bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t public_key[32])
 {
-    if (cfg == NULL) return false;
-    if (cfg->node_num != 0) return true;      /* already has one; leave it */
-
-    const uint32_t n = mesh_config_node_num_from_mac(mac);
-    if (n == 0) return false;                 /* reserved or no MAC */
-
+    if (!cfg || !public_key) return false;
+    const uint32_t n = mesh_node_id(public_key);
+    if (n < 4 || n == MESH_NODE_BROADCAST) return false;
+    const uint32_t previous = cfg->node_num;
+    if (previous == n) return true;
+    char old_long[40], old_short[5];
+    snprintf(old_long, sizeof old_long, "Meshtastic %04x", (unsigned)(previous & 0xffff));
+    snprintf(old_short, sizeof old_short, "%04x", (unsigned)(previous & 0xffff));
+    if (!cfg->long_name[0] || !strcmp(cfg->long_name, old_long))
+        snprintf(cfg->long_name, sizeof cfg->long_name, "Meshtastic %04x", (unsigned)(n & 0xffff));
+    if (!cfg->short_name[0] || !strcmp(cfg->short_name, old_short))
+        snprintf(cfg->short_name, sizeof cfg->short_name, "%04x", (unsigned)(n & 0xffff));
+    if (previous && !cfg->previous_node_num) cfg->previous_node_num = previous;
     cfg->node_num = n;
-    /* Only fill what is empty: a name the owner typed outlives this. */
-    if (cfg->long_name[0] == '\0') {
-        snprintf(cfg->long_name, sizeof cfg->long_name, "Meshtastic %04x",
-                 (unsigned)(n & 0xFFFF));
-    }
-    if (cfg->short_name[0] == '\0') {
-        snprintf(cfg->short_name, sizeof cfg->short_name, "%04x",
-                 (unsigned)(n & 0xFFFF));
-    }
     return true;
 }
 
@@ -288,7 +285,7 @@ bool mesh_channel_same(const mesh_channel_t *a, const mesh_channel_t *b)
     if (a == NULL || b == NULL) return false;
     if (a->enabled != b->enabled) return false;
     if (!a->enabled) return true;
-    return strcmp(a->name, b->name) == 0 && a->psk_len == b->psk_len &&
+    return strcmp(a->name, b->name) == 0 && a->use_aead == b->use_aead && a->psk_len == b->psk_len &&
            memcmp(a->psk, b->psk, a->psk_len) == 0;
 }
 
@@ -514,6 +511,8 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
                 if (n < 0) { bad++; continue; }
                 c->psk_len = (size_t)n;
                 c->enabled = true;
+            } else if (key_is(tail, "aead")) {
+                c->use_aead = key_is(val, "true") || key_is(val, "on") || key_is(val, "1");
             } else if (key_is(tail, "off")) {
                 c->enabled = false;
             } else {
@@ -523,9 +522,13 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         }
 
         if      (key_is(key, "node"))      cfg->node_num = (uint32_t)strtoul(val, NULL, 0);
+        else if (key_is(key, "previous_node")) cfg->previous_node_num = (uint32_t)strtoul(val, NULL, 0);
+        else if (key_is(key, "signatures")) {
+            cfg->signature_policy = !strcmp(val, "0") ? 0 : !strcmp(val, "1") ? 1 : 2;
+        }
         else if (key_is(key, "pkc_key"))   cfg->has_pkc_key = hex_in(val, cfg->pkc_private, 32);
-        else if (key_is(key, "long"))      snprintf(cfg->long_name, sizeof cfg->long_name, "%s", val);
-        else if (key_is(key, "short"))     snprintf(cfg->short_name, sizeof cfg->short_name, "%s", val);
+        else if (key_is(key, "long"))      mesh_utf8_copy(cfg->long_name, sizeof cfg->long_name, val);
+        else if (key_is(key, "short"))     mesh_utf8_copy(cfg->short_name, sizeof cfg->short_name, val);
         else if (key_is(key, "status"))    mesh_config_set_status(cfg, val);
         else if (key_is(key, "region"))    { cfg->region = (uint8_t)strtoul(val, NULL, 10); region_seen = true; }
         else if (key_is(key, "preset"))    snprintf(cfg->preset, sizeof cfg->preset, "%s", val);
@@ -590,7 +593,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
     int n = snprintf(out, cap,
         "# Aether Meshtastic configuration.\n"
         "# Data lives on the microSD; this is the part that must survive it.\n"
-        "node = %u\n"
+        "node = %u\nprevious_node = %u\nsignatures = %u\n"
         "long = %s\n"
         "short = %s\n"
         "region = %u\n"
@@ -609,7 +612,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "pos_smart = %s\n"
         "pos_move = %u\n"
         "pos_floor = %u\n",
-        (unsigned)cfg->node_num, cfg->long_name, cfg->short_name,
+        (unsigned)cfg->node_num, (unsigned)cfg->previous_node_num, (unsigned)cfg->signature_policy, cfg->long_name, cfg->short_name,
         (unsigned)cfg->region, cfg->preset, cfg->community_profile,
         cfg->use_preset ? "true" : "false", (unsigned)cfg->bandwidth_hz,
         (unsigned)cfg->spread_factor, (unsigned)cfg->coding_rate,
@@ -630,8 +633,8 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
             return 0;                          /* a key we cannot write down */
         }
         n = snprintf(out + used, cap - used,
-                     "ch%d.name = %s\nch%d.psk = %s\n",
-                     i, c->name, i, c->psk_len ? b64 : "");
+                     "ch%d.name = %s\nch%d.psk = %s\nch%d.aead = %s\n",
+                     i, c->name, i, c->psk_len ? b64 : "", i, c->use_aead ? "true" : "false");
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }

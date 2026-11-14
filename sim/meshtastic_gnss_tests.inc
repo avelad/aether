@@ -54,7 +54,7 @@ static void mesh_gnss_expect(const char *where, bool powered)
 static void mesh_test_gnss(void)
 {
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, 0x10203040);
+    mesh_test_config_defaults(&cfg, 0x6b259ffd);
     snprintf(cfg.channels[0].name, sizeof cfg.channels[0].name, "GPS Channel");
     mesh_config_reprepare(&cfg);
     step("GNSS fixture leaves background position broadcast disabled", mesh_config_save(&cfg));

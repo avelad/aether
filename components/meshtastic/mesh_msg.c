@@ -35,8 +35,18 @@ bool mesh_channel_prepare(mesh_channel_t *ch)
     }
 
     ch->key_len = (size_t)n;
+    if (ch->use_aead && n == 0) { ch->enabled = false; return false; }
     ch->hash = mesh_channel_hash(mesh_channel_effective_name(ch), ch->key, ch->key_len);
+    if (ch->use_aead) ch->hash ^= 0xAE;
     return true;
+}
+
+uint8_t mesh_channel_position_precision(const mesh_channel_t *ch, uint8_t requested)
+{
+    if (!ch || !ch->enabled || requested > 32) return 0;
+    const mesh_psk_kind_t kind = mesh_psk_kind(ch->psk, ch->psk_len);
+    const bool private_key = kind == MESH_PSK_AES128 || kind == MESH_PSK_AES256;
+    return !private_key && requested > 15 ? 15 : requested;
 }
 
 size_t mesh_msg_build(const mesh_channel_t *ch, const mesh_header_t *hdr,
@@ -49,14 +59,20 @@ size_t mesh_msg_build(const mesh_channel_t *ch, const mesh_header_t *hdr,
      * place. One copy instead of two, and the payload is bounded by what is
      * actually left rather than by a constant. */
     const size_t room = cap - MESH_HEADER_LEN;
-    const size_t limit = (room < MESH_MAX_PAYLOAD_LEN) ? room : MESH_MAX_PAYLOAD_LEN;
+    const size_t overhead = ch->use_aead ? MESH_AEAD_TAG_LEN : 0;
+    if (room <= overhead) return 0;
+    const size_t limit = (room < MESH_MAX_PAYLOAD_LEN ? room : MESH_MAX_PAYLOAD_LEN) - overhead;
 
     const size_t n = mesh_data_encode(data, out + MESH_HEADER_LEN, limit);
     if (n == 0) return 0;              /* did not fit, or nothing to say */
 
     uint8_t nonce[MESH_NONCE_LEN];
     mesh_nonce(hdr->from, hdr->id, nonce);
-    if (!mesh_crypt_ctr(ch->key, ch->key_len, nonce, out + MESH_HEADER_LEN, n)) {
+    const bool encrypted = ch->use_aead
+        ? mesh_crypt_ccm(true, ch->key, ch->key_len, hdr->from, hdr->to, hdr->id,
+                          out + MESH_HEADER_LEN, n, out + MESH_HEADER_LEN, room)
+        : mesh_crypt_ctr(ch->key, ch->key_len, nonce, out + MESH_HEADER_LEN, n);
+    if (!encrypted) {
         /* Scrub rather than transmit a half-encrypted payload in the clear. */
         memset(out + MESH_HEADER_LEN, 0, n);
         return 0;
@@ -66,7 +82,7 @@ size_t mesh_msg_build(const mesh_channel_t *ch, const mesh_header_t *hdr,
     h.channel = ch->hash;              /* the key decides, not the caller */
     mesh_header_pack(&h, out);
 
-    return MESH_HEADER_LEN + n;
+    return MESH_HEADER_LEN + n + overhead;
 }
 
 bool mesh_msg_parse(const uint8_t *frame, size_t len,
@@ -101,14 +117,18 @@ bool mesh_msg_parse(const uint8_t *frame, size_t len,
 
         uint8_t nonce[MESH_NONCE_LEN];
         mesh_nonce(out->header.from, out->header.id, nonce);
-        if (!mesh_crypt_ctr(ch->key, ch->key_len, nonce, scratch, payload_len)) {
+        const bool decrypted = ch->use_aead
+            ? mesh_crypt_ccm(false, ch->key, ch->key_len, out->header.from, out->header.to,
+                              out->header.id, frame + MESH_HEADER_LEN, payload_len, scratch, scratch_len)
+            : mesh_crypt_ctr(ch->key, ch->key_len, nonce, scratch, payload_len);
+        if (!decrypted) {
             continue;
         }
 
-        /* The protobuf parse is the ONLY check that the key was right. See the
-         * warning in the header: it is a weak one, and deliberately so —
-         * Meshtastic itself has nothing stronger for channel traffic. */
-        if (mesh_data_decode(scratch, payload_len, &out->data)) {
+        /* CTR relies on the protobuf parse to reject a wrong key. AEAD has
+         * already checked its tag and never falls back to CTR. */
+        const size_t plain_len = payload_len - (ch->use_aead ? MESH_AEAD_TAG_LEN : 0);
+        if (mesh_data_decode(scratch, plain_len, &out->data)) {
             out->channel = (int)i;
             return true;
         }

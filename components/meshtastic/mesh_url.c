@@ -189,6 +189,10 @@ static bool parse_channel(const uint8_t *buf, size_t len, mesh_channel_t *ch)
                 if (w != MESH_PB_I32) return false;
                 { uint32_t id; if (!mesh_pb_fixed32(&r, &id)) return false; }
                 break;
+            case 8:                                     /* authenticated encryption */
+                if (w != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return false;
+                ch->use_aead = v != 0;
+                break;
             case 5: case 6:                             /* uplink/downlink: MQTT */
                 if (w != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return false;
                 break;
@@ -300,7 +304,7 @@ bool mesh_url_decode(const char *url, mesh_url_t *out)
                              ? mesh_url_preset_name(out->modem_preset) : NULL;
     for (int i = 0; i < out->channel_count; i++) {
         out->channels[i].preset_name = preset;
-        mesh_channel_prepare(&out->channels[i]);
+        if (!mesh_channel_prepare(&out->channels[i])) return false;
     }
     return true;
 }
@@ -328,6 +332,7 @@ size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_
         if (c->psk_len) mesh_pb_put_bytes(&sw, 2, c->psk, c->psk_len);
         if (c->name[0]) mesh_pb_put_bytes(&sw, 3, (const uint8_t *)c->name,
                                           strlen(c->name));
+        if (c->use_aead) mesh_pb_put_varint(&sw, 8, 1);
         if (!mesh_pb_writer_ok(&sw)) return 0;
         mesh_pb_put_bytes(&w, 1, sub, sw.len);
     }
@@ -580,7 +585,7 @@ static bool same_channel(const mesh_channel_t *a, const char *a_fallback,
 {
     const char *na = a->name[0] ? a->name : a_fallback;
     const char *nb = b->name[0] ? b->name : b_fallback;
-    return na && nb && strcmp(na, nb) == 0 && a->psk_len == b->psk_len &&
+    return na && nb && strcmp(na, nb) == 0 && a->use_aead == b->use_aead && a->psk_len == b->psk_len &&
            memcmp(a->psk, b->psk, a->psk_len) == 0;
 }
 

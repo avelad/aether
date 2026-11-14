@@ -59,10 +59,10 @@ static void paging_routing(const uint8_t shared[32], uint32_t peer, uint32_t us,
 
 static void mesh_test_paging(void)
 {
-    const uint32_t us=0x10203040, peer=0x40506070, page_id=0x71a90001;
+    const uint32_t us=0x6b259ffd, peer=0x40506070, page_id=0x71a90001;
     os_app_home(); os_modal_close();
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg,us);
+    mesh_test_config_defaults(&cfg,us);
     step("paging: save config",mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH,true);
     svc_mesh_start(); svc_mesh_reconfigure();

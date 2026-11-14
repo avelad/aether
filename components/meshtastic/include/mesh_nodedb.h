@@ -86,6 +86,7 @@ typedef struct {
      * or somebody standing in the middle — and the two look identical from
      * here. Taking the new one silently would make the second case free. */
     bool     has_pkc;
+    bool     xeddsa_signer; /* learned from a verified signature; persisted */
     uint8_t  pkc_public[32];
 
     /* Their status (NODE_STATUS_APP), as they last published it; empty for
@@ -214,6 +215,7 @@ bool mesh_nodedb_set_pkc(uint32_t num, const uint8_t pub[32]);
 
 /* Does a direct message to this node get encrypted to THEM, or only to the
  * channel? The one question the DM screen needs answered. */
+bool mesh_nodedb_set_signer(uint32_t num);
 bool mesh_nodedb_has_pkc(uint32_t num);
 
 /* Their public key, copied out. False when the node is unknown or has never

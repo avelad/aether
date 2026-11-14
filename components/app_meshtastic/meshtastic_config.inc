@@ -2,6 +2,7 @@
  * Settings keeps the Meshtastic radio configuration. */
 static lv_timer_t *s_own_timer;
 static lv_obj_t *s_own_when;
+static lv_obj_t *s_own_policy, *s_config_aead;
 static lv_obj_t *s_own_long, *s_own_short, *s_own_status, *s_own_bytes, *s_own_error;
 static lv_obj_t *s_own_position_state;
 static lv_obj_t *s_config_name, *s_config_error, *s_config_key, *s_config_key_area;
@@ -16,7 +17,7 @@ static const int CONFIG_KEY_LABEL[] = {N_CHAN_DEFAULT, N_CHAN_GENERATE, N_CHAN_E
 
 static const uint16_t POSITION_EVERY_S[] = {900, 1800, 3600, 7200, 14400};
 static const uint16_t POSITION_DISTANCE_M[] = {50, 100, 250, 500, 1000};
-static const uint8_t POSITION_PRECISION_BITS[] = {11, 12, 13, 14, 16, 19, 32};
+static const uint8_t POSITION_PRECISION_BITS[] = {11, 12, 13, 14, 15, 16, 19, 32};
 #define POSITION_EVERY_COUNT ((int)(sizeof POSITION_EVERY_S / sizeof *POSITION_EVERY_S))
 #define POSITION_DISTANCE_COUNT ((int)(sizeof POSITION_DISTANCE_M / sizeof *POSITION_DISTANCE_M))
 #define POSITION_PRECISION_COUNT ((int)(sizeof POSITION_PRECISION_BITS / sizeof *POSITION_PRECISION_BITS))
@@ -140,7 +141,7 @@ static void position_refresh(void)
     }
     if (s_position_precision) {
         lv_dropdown_set_selected(s_position_precision,
-                                 position_precision_index(s_position_cfg.position_precision));
+                                 position_precision_index(mesh_channel_position_precision(&s_position_cfg.channels[0], s_position_cfg.position_precision)));
         if (enabled) lv_obj_remove_state(s_position_precision, LV_STATE_DISABLED);
         else         lv_obj_add_state(s_position_precision, LV_STATE_DISABLED);
     }
@@ -240,7 +241,7 @@ static lv_obj_t *position_dropdown_row(lv_obj_t *card, const char *sym,
     lv_obj_set_style_text_font(dd, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_ext_click_area(dd, 24);
     lv_obj_add_event_cb(dd, position_dropdown_ready, LV_EVENT_READY, NULL);
-    lv_obj_add_event_cb(dd, callback, LV_EVENT_VALUE_CHANGED, NULL);
+    if (callback) lv_obj_add_event_cb(dd, callback, LV_EVENT_VALUE_CHANGED, NULL);
     return dd;
 }
 
@@ -273,12 +274,14 @@ static void location_create(lv_obj_t *root)
     lv_obj_set_style_pad_hor(note, 20, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(note, 16, LV_PART_MAIN);
 
+    config_caption(left, N(N_POS_PUBLIC_NOTE));
     config_caption(right, N(N_POS_SEND));
     card = group_card(right);
     char options[192] = {0};
     size_t used = 0;
     for (int i = 0; i < POSITION_PRECISION_COUNT; i++) {
         char label[32];
+        if (POSITION_PRECISION_BITS[i] > mesh_channel_position_precision(&s_position_cfg.channels[0], 32)) break;
         position_precision_label(label, sizeof label, POSITION_PRECISION_BITS[i]);
         const int written = snprintf(options + used, sizeof options - used, "%s%s",
                                      i ? "\n" : "", label);
@@ -428,7 +431,7 @@ static void own_editor_deleted(lv_event_t *e)
 {
     (void)e;
     os_input_hide();
-    s_own_long = s_own_short = s_own_status = s_own_bytes = s_own_error = NULL;
+    s_own_long = s_own_short = s_own_status = s_own_bytes = s_own_error = s_own_policy = NULL;
 }
 
 static void own_status_changed(lv_event_t *e)
@@ -465,7 +468,9 @@ static void own_save(lv_event_t *e)
     }
     mesh_config_t next;
     mesh_config_load(&next);
-    const bool names_changed = strcmp(next.long_name, ln) || strcmp(next.short_name, sn);
+    const uint8_t policy = (uint8_t)lv_dropdown_get_selected(s_own_policy);
+    const bool names_changed = strcmp(next.long_name, ln) || strcmp(next.short_name, sn) || next.signature_policy != policy;
+    next.signature_policy = policy;
     char previous[MESH_STATUS_MAX];
     snprintf(previous, sizeof previous, "%s", next.status);
     snprintf(next.long_name, sizeof next.long_name, "%s", ln);
@@ -482,6 +487,18 @@ static void own_save(lv_event_t *e)
 
 }
 
+static void own_name_changed(lv_event_t *e)
+{
+    lv_obj_t *field = lv_event_get_target(e);
+    const char *value = lv_textarea_get_text(field);
+    const size_t cap = field == s_own_long ? MESH_LONG_NAME_MAX : MESH_SHORT_NAME_MAX;
+    if (strlen(value) >= cap) {
+        char prefix[MESH_LONG_NAME_MAX];
+        mesh_utf8_copy(prefix, cap, value);
+        lv_textarea_set_text(field, prefix);
+    }
+}
+
 static void own_editor_create(lv_obj_t *root)
 {
     lv_obj_add_event_cb(root, own_editor_deleted, LV_EVENT_DELETE, NULL);
@@ -491,6 +508,8 @@ static void own_editor_create(lv_obj_t *root)
     split_create(body, &left, &right);
     s_own_long = config_field(left, N(N_LONG), cfg.long_name, MESH_LONG_NAME_MAX - 1, true);
     s_own_short = config_field(left, N(N_SHORT), cfg.short_name, MESH_SHORT_NAME_MAX - 1, true);
+    lv_obj_add_event_cb(s_own_long, own_name_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_own_short, own_name_changed, LV_EVENT_VALUE_CHANGED, NULL);
     s_own_status = config_field(right, N(N_STATUS), cfg.status, MESH_STATUS_MAX - 1, true);
     s_own_bytes = config_caption(right, "");
     lv_obj_add_event_cb(s_own_status, own_status_changed, LV_EVENT_VALUE_CHANGED, NULL);
@@ -499,6 +518,11 @@ static void own_editor_create(lv_obj_t *root)
     lv_obj_set_hidden(s_own_error, true);
     lv_obj_set_style_text_color(s_own_error, lv_color_hex(C_BAD), 0);
     config_caption(body, N(N_NAME_NOTE));
+    lv_obj_t *security = group_card(left);
+    s_own_policy = position_dropdown_row(security, AETHER_SYM_SETTINGS, N(N_SIGNATURES), NULL);
+    position_dropdown_options(s_own_policy, N(N_SIGNATURE_OPTIONS));
+    lv_dropdown_set_selected(s_own_policy, cfg.signature_policy);
+    config_caption(left, N(N_SIGNATURE_NOTE));
     config_actions(right, N(N_SAVE), own_save);
 }
 
@@ -656,7 +680,7 @@ static void config_editor_deleted(lv_event_t *e)
     (void)e; os_input_hide();
     os_modal_close();
     s_config_name = s_config_error = s_config_key = s_config_key_area = NULL;
-    s_config_key_choice = s_config_key_note = s_config_key_new = NULL;
+    s_config_key_choice = s_config_key_note = s_config_key_new = s_config_aead = NULL;
 }
 
 static void config_channel_save(lv_event_t *e)
@@ -689,7 +713,12 @@ static void config_channel_save(lv_event_t *e)
         }
         channel->psk_len = (size_t)count;
     }
+    channel->use_aead = lv_obj_has_state(s_config_aead, LV_STATE_CHECKED);
     channel->enabled = true;
+    if (!mesh_channel_prepare(channel)) {
+        config_error(s_config_error, N(N_CHAN_KEY_ERROR));
+        return;
+    }
     mesh_config_reprepare(&next);
     if (!mesh_config_save(&next)) {
         config_error(s_config_error, N(N_CHAN_SAVE_ERROR));
@@ -735,6 +764,12 @@ static void config_channel_create(lv_obj_t *root)
     lv_obj_set_width(paste, 0); lv_obj_set_flex_grow(paste, 1);
     s_config_key_new = config_button(tools, NULL, N(N_CHAN_REGENERATE), false, config_key_generate, NULL);
     lv_obj_set_width(s_config_key_new, 0); lv_obj_set_flex_grow(s_config_key_new, 1);
+    lv_obj_t *authenticated = info_row(right, AETHER_SYM_SETTINGS, N(N_AEAD), NULL, C_T1, NULL);
+    s_config_aead = lv_switch_create(authenticated);
+    lv_obj_set_size(s_config_aead, 88, 48);
+    lv_obj_set_ext_click_area(s_config_aead, 20);
+    lv_obj_set_style_bg_color(s_config_aead, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    config_caption(right, N(N_AEAD_NOTE));
     s_config_error = config_caption(body, "");
     lv_obj_set_hidden(s_config_error, true);
     lv_obj_set_style_text_color(s_config_error, lv_color_hex(C_BAD), 0);

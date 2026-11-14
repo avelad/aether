@@ -243,6 +243,8 @@ requirements are resolved.
 | Feature | State | Evidence |
 |---|---|---|
 | Stack (crypto, protobuf, router, node DB) | ✅ | Host suites; a whole encrypted frame captured from a T-Deck is a regression fixture |
+| Meshtastic 2.8 identity and security | 🟢 built / ⛔ hardware | Public-key ID, XEdDSA policies, optional channel AEAD and ACK proofs; independent OpenSSL/HMAC/CRC fixtures and production-service simulator checks. Stock 2.8.2 on-air interoperability and device stack headroom remain owed |
+| Name budget and public position privacy | 🟢 built / ⛔ hardware | Long names: 24 UTF-8 bytes without splitting characters; public/default/unencrypted channel position capped at 15 bits. Host and simulator coverage |
 | Node capacity and retention | ✅ | 2048 nodes; favourites and saved direct chats survive eviction and 30-day pruning; hourly maintenance with the radio off; ASan/UBSan storage checks. Functionality hardware-validated by the user; extended device soak owed |
 | Channel text, both ways | ✅ | V1 ↔ T-Deck Plus on SFNarrow, SX1262 and LR2021 |
 | PKC direct messages, acks | ✅ | Both ways with acknowledgements |

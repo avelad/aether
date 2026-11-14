@@ -1368,8 +1368,8 @@ default channel that anyone within range can hear. Meshtastic offers a precision
 control; we surface it as a *choice with a stated consequence*, defaulting to
 **off**, and never turn it on as a side effect of anything else.
 
-**The behaviour is configurable in Settings › Meshtastic › Location**: a switch
-to broadcast at all; precision (bits 11, 12, 13, 14, 16, 19 or 32, labelled
+**The behaviour is configurable in Meshtastic › My node › Location**: a switch
+to broadcast at all; precision (bits 11, 12, 13, 14, 15, 16, 19 or 32, labelled
 in metres from `mesh_position_bucket_cm()` — roughly 23 km down to ~90 m, or
 "Exact"; switching on lands on the coarsest); "Send every" (15 min, 30 min, 1 h,
 2 h, 4 h; default 2 h); "Send when I move" and its minimum distance (50 m –
@@ -1377,7 +1377,11 @@ in metres from `mesh_position_bucket_cm()` — roughly 23 km down to ~90 m, or
 exposed. Off by default; the note under "Send when I move" says "at most once every
 30 minutes". `svc_mesh` takes a GNSS hold
 while position sharing is enabled and sends `POSITION_APP` only with a recent
-fix. It applies the chosen precision before encoding latitude and longitude;
+fix. Public-key aliases, their expanded default-key family and unencrypted
+channels are capped at **15 bits**, including when channel AEAD is enabled.
+The selector offers only the effective range for the primary channel. A private
+16- or 32-byte channel key permits finer precision. The radio applies this cap
+independently of the UI and saved preference before encoding latitude and longitude;
 altitude is omitted so a coarse horizontal position does not reveal precise
 elevation. A failed radio send backs off for 30 seconds.
 
@@ -1434,13 +1438,9 @@ choice and the join screen has to say which arrived. The `?add=` may sit inside
 the fragment or as an ordinary query — the official parser takes either, so we
 take either.
 
-**Where Meshtastic and we differ on position, deliberately.**
-`Channels::initDefaultChannel()` sets `position_precision = 13` on the primary
-channel, with the comment *"default to sending location on the primary
-channel"* — so a stock Meshtastic node broadcasts its position at about 5.8 km
-out of the box. Ours is off until somebody turns it on. That is a real
-divergence and worth knowing: a user arriving from Meshtastic will expect their
-position to be shared and will find it is not.
+**Sharing is opt-in.** Position starts disabled and cannot be enabled by an
+invitation or radio-profile change. This follows Meshtastic 2.8's opt-in policy;
+Aether keeps one preference and transmits positions on its primary channel.
 
 ---
 
@@ -1475,10 +1475,14 @@ profiles not in use, one `[profile]` section each, in the same `key = value`
 form with only the radio and channel keys -- never the identity or its private
 key.
 
-The node number follows `NodeDB::pickNewNodeNum()` — bytes 2..5 of the MAC,
-big-endian — and is persisted rather than recomputed, because everyone else's
-node list is keyed on it and a node that changes number appears to the whole
-mesh as a second, ghost node.
+The node number is **CRC-32/ISO-HDLC of the persistent X25519 public key**,
+matching Meshtastic 2.8. The ID and private key are saved together before they
+can be advertised. A configured private key is retained; adopting its derived
+ID preserves chosen names, channel configuration and conversations. Sent
+messages remain locally owned through their `from = 0` marker. The saved
+`previous_node` repairs locks on locally owned waypoints when the card is
+available; it does not claim ownership of another node's pins. Peers identify
+the device by its public-key ID and may retain a separate entry for another ID.
 
 
 - **Configuration → internal flash** (`/store`), beside contacts and the
@@ -1645,10 +1649,11 @@ yields a parseable `Data` wins. Decrypting in place would corrupt the frame for
 the second attempt, which the tests check with a deliberately colliding decoy
 channel.
 
-So **a successful decode proves very little**. A wrong key produces plausible
-rubbish, and the only thing between rubbish and acceptance is whether it happens
-to parse. Nothing above that layer treats "it decoded" as "the sender is who the
-header says" — that is what PKC (§9.2c) is for.
+A successful **CTR** decode supplies no authentication: a wrong key can produce
+parseable bytes. Channel AEAD checks a 12-byte CCM tag, PKI checks the pairwise
+tag, and XEdDSA verifies the sender's signature when its key is available.
+The configured signature policy is applied before deduplication, node updates,
+notifications or ACK generation (§9.2d).
 
 `mesh_router.c` keeps a bounded record of received packet identities so a
 packet repeated by neighbours reaches the app once. It never relays. The tests
@@ -1679,9 +1684,12 @@ firmware `2.7.26.54e0d8d`, with 107 nodes in its list.
 - **A channel name under 12 bytes, blank for the default** — the 12-byte limit
   and, more importantly, *blank means default*, the empty-name rule the channel
   hash turns on.
-- **Long name 1–40 characters, short name 2–4.** Ours are 40 and 5 (4 + NUL),
-  and the **minimum of 2** is enforced: a one-character entry is refused and
-  said, rather than stored. Both names are editable in Meshtastic › My node.
+- **Names are byte-bounded UTF-8.** The long name occupies at most 24 useful
+  bytes, matching Meshtastic 2.8 NodeInfoLite, with a 25-byte buffer including
+  NUL. The wire User decoder accepts its 40-byte buffer and the node database
+  keeps a complete prefix. The short name uses 2–4 bytes. Both names are
+  editable in Meshtastic › My node; typed and loaded text never ends inside
+  a multibyte character.
 - Channel role is `PRIMARY` / `SECONDARY` / `DISABLED`, "only one PRIMARY
   allowed", and device telemetry goes out on the primary.
 
@@ -1932,6 +1940,64 @@ assertion of its own.
 
 **Verified:** the send path calls `mesh_pkc`, NodeInfo carries our public key,
 and PKC direct messages crossed the air in both directions with a stock node.
+
+### 9.2d Meshtastic 2.8 security
+
+The wire reference is firmware `v2.8.2.d5f1619` and its protobufs at
+`8d0ed0c135f91ad1d6f9c60bc341277d64946bce`. The arithmetic backend is a
+verbatim subset of `meshtastic/Crypto` at
+`1c817c2f27aa4593e07d0f7e13b3dbf8d980bcae`, with source and license notices in
+`libraries/meshtastic-crypto`. AES-CCM and X25519 use mbedTLS; all radio signing
+and verification run on worker tasks.
+
+**Signature policy** is saved with the identity under My node › Edit:
+
+- **Compatible** is the default. It accepts unsigned traffic and does not sign
+  outgoing packets. A malformed signature or one that fails against a known
+  key is rejected.
+- **Balanced** signs broadcasts and NodeInfo/position unicasts when the signed
+  envelope fits. Unsigned identity updates from a known signer are refused,
+  except on an authenticated channel. Other unsigned traffic remains usable.
+- **Strict** additionally requires authentication. PKI direct messages and
+  authenticated channels qualify without XEdDSA; routing, traceroute and key
+  verification have the upstream bootstrap exceptions. Traceroute payloads are
+  mutable at each relay and are never signed.
+
+A signature covers version, sender, packet ID, recipient, port, request/reply
+IDs, reaction flag, bitfield presence/value, response flag and payload. The
+mutable relay/hop fields are excluded. A first-contact signed NodeInfo must
+carry the signing key and its CRC-derived ID. Known keys cannot be silently
+replaced. The node database persists which peers have signed; received message
+details distinguish a verified signature from content whose signature was not
+verified. This authenticates a node key, not a human identity.
+
+**Authenticated channels** are optional per channel, including the primary,
+from channel details or channel creation. The flag survives profile storage,
+invitation import and QR export as `ChannelSettings.use_aead`, field 8. It XORs
+`0xAE` into the channel hash and selects AES-CCM with a 13-byte nonce,
+`LE32(from) || LE32(to)` associated data and a 12-byte tag. Every participant
+must select the same mode; a failed CCM packet never falls back to CTR. The
+existing PKI direct-message format is separate and retains its own 8-byte tag
+and 4-byte extra nonce. A public channel key remains public with AEAD enabled.
+
+**Delivery proof** is `Routing.ack_proof`, field 4: the first 8 bytes of
+`HMAC-SHA256(pairwise_key, "ack" || LE32(from) || LE32(to) ||
+LE32(request_id) || routing_without_proof)`. The pairwise key is
+`SHA256(X25519)`. Unknown Routing fields are retained byte-for-byte when the
+proof is appended or removed. Verification is gated on an outstanding direct
+packet and bound to the intended recipient. Proofs are advisory, matching
+2.8.2: ordinary delivery ACKs remain compatible, while message details report
+verified, invalid or unverified proof separately. A radio proof never confirms
+that a person read a message or acknowledged an Aether page.
+
+`python3 test/host/run_mesh_security.py --all` checks the mesh host suites with
+ASan/UBSan on project code. Independent fixtures use Python's standard HMAC
+and CRC, RFC 8032 group arithmetic, and OpenSSL-backed Ed25519/AES-CCM;
+`test/host/fixtures/mesh_security_vectors.py` reproduces them. The simulator's
+`AETHER_TEST_MESH_SECURITY_ONLY=1 --test-meshtastic` exercises the production
+receive/transmit gates, first contact, rejected packets sharing an ID with a
+valid packet, signed announcements, proved ACKs and AEAD/Strict interaction.
+Physical interoperability status belongs in ROADMAP Phase 6.
 
 ### 9.3 The Maps layer, checked by position
 

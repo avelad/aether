@@ -96,6 +96,8 @@ typedef struct {
      * link, and it may point at a pin that has since expired or been deleted. */
     uint32_t         wp_id;
     bool             reaction;
+    bool             signature_verified;
+    uint8_t          ack_proof; /* mesh_ack_proof_t; never a human read receipt */
     /* Sent as a critical alert: Meshtastic's ALERT_APP (port 11), or text that
      * carries an ASCII BEL, which is how stock nodes ring their alert bell. The
      * BEL itself is not kept in `text`. */
@@ -157,6 +159,8 @@ bool mesh_msgs_page_ack(uint32_t peer, uint32_t ack_id, bool delivered);
  * of ours is waiting on it — which is the ordinary answer for a duplicate ack,
  * and must not be treated as an error. */
 bool mesh_msgs_ack(uint32_t id);
+bool mesh_msgs_set_ack_proof(uint32_t id, unsigned proof);
+void mesh_msgs_set_signature(uint32_t from, uint32_t id);
 
 /* The mesh reported it could not deliver this one — a Routing packet with a
  * non-zero error. Moves it straight to MESH_MSG_UNACKED instead of leaving it

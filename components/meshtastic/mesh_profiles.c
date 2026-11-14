@@ -17,7 +17,7 @@ static int  s_n;
 static bool s_loaded;
 
 /* Text big enough for every profile with every slot filled. */
-#define PROFILES_TEXT_MAX (MESH_PROFILES_MAX * (512 + MESH_CHANNEL_SLOTS * 96))
+#define PROFILES_TEXT_MAX (MESH_PROFILES_MAX * (512 + MESH_CHANNEL_SLOTS * 128))
 
 /* Loaded on first use. A store that was not mounted yet leaves it unloaded,
  * so the next call tries again rather than treating the kept sets as none. */
@@ -125,6 +125,8 @@ bool mesh_profiles_switch(const mesh_config_t *before, mesh_config_t *cfg)
     EXT_RAM_BSS_ATTR static mesh_config_t keep;
     keep = *before;
     keep.node_num = 0;
+    keep.previous_node_num = 0;
+    keep.signature_policy = 0;
     keep.long_name[0] = keep.short_name[0] = keep.status[0] = '\0';
     keep.has_pkc_key = false;
     memset(keep.pkc_private, 0, sizeof keep.pkc_private);
@@ -226,8 +228,8 @@ size_t mesh_profiles_format(char *out, size_t cap)
             char b64[64] = "";
             if (ch->psk_len && mesh_config_psk_format(ch->psk, ch->psk_len, b64, sizeof b64) == 0)
                 return 0;                       /* a key we cannot write down */
-            n = snprintf(out + used, cap - used, "ch%d.name = %s\nch%d.psk = %s\n",
-                         i, ch->name, i, b64);
+            n = snprintf(out + used, cap - used, "ch%d.name = %s\nch%d.psk = %s\nch%d.aead = %s\n",
+                         i, ch->name, i, b64, i, ch->use_aead ? "true" : "false");
             if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
             used += (size_t)n;
         }
@@ -239,7 +241,7 @@ bool mesh_profiles_parse(const char *text)
 {
     mesh_profiles_clear();
     if (text == NULL) return false;
-    EXT_RAM_BSS_ATTR static char section[512 + MESH_CHANNEL_SLOTS * 96];
+    EXT_RAM_BSS_ATTR static char section[512 + MESH_CHANNEL_SLOTS * 128];
     const char *p = strstr(text, "[profile]");
     while (p && s_n < MESH_PROFILES_MAX) {
         p += strlen("[profile]");

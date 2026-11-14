@@ -1,4 +1,5 @@
 #include "mesh_nodedb.h"
+#include "mesh_utf8.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -213,10 +214,10 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
      * a NodeInfo with only the short name filled in, and taking that literally
      * would blank a name that took a relay to reach us. */
     if (long_name != NULL && long_name[0] != '\0') {
-        snprintf(n->long_name, sizeof n->long_name, "%s", long_name);
+        mesh_utf8_copy(n->long_name, sizeof n->long_name, long_name);
     }
     if (short_name != NULL && short_name[0] != '\0') {
-        snprintf(n->short_name, sizeof n->short_name, "%s", short_name);
+        mesh_utf8_copy(n->short_name, sizeof n->short_name, short_name);
     }
     if (hw_model != 0) {
         snprintf(n->hw_model, sizeof n->hw_model, "%lu", (unsigned long)hw_model);
@@ -380,6 +381,14 @@ bool mesh_nodedb_set_pkc(uint32_t num, const uint8_t pub[32])
     return true;
 }
 
+bool mesh_nodedb_set_signer(uint32_t num)
+{
+    mesh_node_t *e = mesh_nodedb_find(num);
+    if (!e || !e->has_pkc) return false;
+    if (!e->xeddsa_signer) { e->xeddsa_signer = true; s_revision++; }
+    return true;
+}
+
 bool mesh_nodedb_has_pkc(uint32_t num)
 {
     const mesh_node_t *e = mesh_nodedb_find(num);
@@ -403,6 +412,7 @@ size_t mesh_nodedb_format(char *out, size_t cap)
 
     int n = snprintf(out, cap,
                      "# Aether Meshtastic node list. Learned from packets.\n"
+                     "# security-v1\n"
                      "# num heard hops rssi fav lat lon batt key role [hardware] [short] [chat] name\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
@@ -448,15 +458,16 @@ size_t mesh_nodedb_format(char *out, size_t cap)
         /* "@P<profile> " after the chat flag, only when known. */
         char prof[16] = "";
         if (e->heard_profile) snprintf(prof, sizeof prof, "@P%08x ", (unsigned)e->heard_profile);
+        const char *signer = e->xeddsa_signer ? "@V1 " : !strncmp(e->long_name, "@V", 2) ? "@V0 " : "";
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s @C%d %s%s\n",
+                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s @C%d %s%s%s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
                      e->has_battery ? e->battery_pct : 0, key,
                      e->has_role ? (int)e->role : -1,
                      e->hw_model[0] ? " @H" : "", e->hw_model, shorthex,
-                     e->has_chat ? 1 : 0, prof, e->long_name);
+                     e->has_chat ? 1 : 0, signer, prof, e->long_name);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -472,6 +483,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
     if (text == NULL) return 0;
 
     int bad = 0;
+    bool security_tokens = false;
     const char *p = text;
     while (*p) {
         char line[240];
@@ -482,6 +494,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
         line[len] = '\0';
         p = nl ? nl + 1 : p + strlen(p);
 
+        if (!strcmp(line, "# security-v1")) security_tokens = true;
         if (line[0] == '\0' || line[0] == '#') continue;
 
         unsigned num = 0, heard = 0, batt = 0;
@@ -590,6 +603,11 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
             e->has_chat = line[consumed + 2] == '1';
             consumed += 4;
         }
+        if (security_tokens && consumed > 0 && !strncmp(line + consumed, "@V", 2) &&
+            (line[consumed + 2] == '0' || line[consumed + 2] == '1') && line[consumed + 3] == ' ') {
+            e->xeddsa_signer = e->has_pkc && line[consumed + 2] == '1';
+            consumed += 4;
+        }
         /* Where they were last heard, when the file is new enough to say. */
         if (consumed > 0 && line[consumed] == '@' && line[consumed + 1] == 'P') {
             char *end = NULL;
@@ -604,7 +622,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
         char self_id[12];
         snprintf(self_id, sizeof self_id, "!%08x", num);
         if (consumed > 0 && line[consumed] != '\0' && strcmp(line + consumed, self_id) != 0) {
-            snprintf(e->long_name, sizeof e->long_name, "%s", line + consumed);
+            mesh_utf8_copy(e->long_name, sizeof e->long_name, line + consumed);
         }
         /* The favourite flag changed after the insert placed it, so its slot
          * may be wrong until it is put back. */

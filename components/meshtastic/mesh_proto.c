@@ -288,7 +288,7 @@ void mesh_pb_put_bytes(mesh_pb_writer_t *w, uint32_t field,
 
 size_t mesh_data_encode(const mesh_data_t *d, uint8_t *out, size_t cap)
 {
-    if (d == NULL) return 0;
+    if (d == NULL || (d->signature_len && (!d->signature || d->signature_len != 64))) return 0;
 
     mesh_pb_writer_t w;
     mesh_pb_writer_init(&w, out, cap);
@@ -308,6 +308,7 @@ size_t mesh_data_encode(const mesh_data_t *d, uint8_t *out, size_t cap)
     if (d->reply_id != 0)        mesh_pb_put_fixed32(&w, 7, d->reply_id);
     if (d->emoji != 0)           mesh_pb_put_fixed32(&w, 8, d->emoji);
     if (d->has_bitfield)         mesh_pb_put_varint(&w, 9, d->bitfield);
+    if (d->signature_len)        mesh_pb_put_bytes(&w, 10, d->signature, d->signature_len);
 
     return mesh_pb_writer_ok(&w) ? w.len : 0;
 }
@@ -364,6 +365,11 @@ bool mesh_data_decode(const uint8_t *buf, size_t len, mesh_data_t *out)
                 if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return decode_failed(out);
                 out->bitfield = (uint32_t)v;
                 out->has_bitfield = true;
+                break;
+            case 10:
+                if (wire != MESH_PB_BYTES || out->signature != NULL ||
+                    !mesh_pb_bytes(&r, &out->signature, &out->signature_len)) return decode_failed(out);
+                if (out->signature_len != 0 && out->signature_len != 64) return decode_failed(out);
                 break;
             default:
                 /* A field from a newer Meshtastic than we were written against.

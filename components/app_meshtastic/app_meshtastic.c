@@ -32,6 +32,8 @@
 #include "app_maps.h"
 #include "mesh_nodedb.h"
 #include "mesh_position.h"
+#include "mesh_security.h"
+#include "mesh_utf8.h"
 #include "mesh_waypoints.h"
 #include "emoji.h"
 #include "aether_emoji.h"
@@ -1846,6 +1848,7 @@ static uint32_t wp_sig(const mesh_wp_t *w)
 static uint32_t msg_sig(const mesh_hist_t *m, uint32_t now)
 {
     uint32_t h = mix(2166136261u, (uint32_t)m->state);
+    h = mix(h, m->signature_verified); h = mix(h, m->ack_proof);
     if (m->paging) {
         h = mix(h, m->page_confirmed);
         h = mix(h, m->page_ack_state);
@@ -3937,6 +3940,14 @@ static void msg_details_create(lv_obj_t *root)
     kv_row(c, m->conv.dm ? M(M_CONVERSATION) : M(M_WP_CHANNEL), v, C_T1);
     sec_look_t sec = conv_security(&m->conv);
     kv_row(c, M(M_SECURITY), M(sec.label), sec.fg);
+    if (!mine) kv_row(c, N(N_SIGNATURES), N(m->signature_verified ? N_SIGNATURE_VERIFIED : N_SIGNATURE_UNVERIFIED),
+                      m->signature_verified ? C_OK : C_T2);
+    if (mine && m->conv.dm && m->state == MESH_MSG_DELIVERED) {
+        const int proof_label = m->ack_proof == MESH_ACK_VALID ? N_PROOF_VALID :
+                                m->ack_proof == MESH_ACK_INVALID ? N_PROOF_INVALID : N_PROOF_ABSENT;
+        kv_row(c, N(N_DELIVERY_PROOF), N(proof_label), m->ack_proof == MESH_ACK_VALID ? C_OK :
+               m->ack_proof == MESH_ACK_INVALID ? C_BAD : C_T2);
+    }
     if (!mine && m->hops >= 0) {
         hops_text(v, sizeof v, m->hops);
         kv_row(c, M(M_HOPS_LBL), v, C_T1);
@@ -4093,6 +4104,26 @@ static lv_obj_t *info_row(lv_obj_t *card, const char *sym, const char *label, co
     return r;
 }
 
+static void chan_aead_cb(lv_event_t *e)
+{
+    lv_obj_t *sw = lv_event_get_target(e);
+    lv_obj_t *error = lv_event_get_user_data(e);
+    mesh_config_t next;
+    mesh_config_load(&next);
+    const bool previous = next.channels[s_info_ch].use_aead;
+    next.channels[s_info_ch].use_aead = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    if (!mesh_channel_prepare(&next.channels[s_info_ch]) || !mesh_config_save(&next)) {
+        if (previous) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        else lv_obj_remove_state(sw, LV_STATE_CHECKED);
+        lv_label_set_text(error, N(N_CHAN_SAVE_ERROR));
+        lv_obj_set_hidden(error, false);
+        return;
+    }
+    s_cfg = next;
+    lv_obj_set_hidden(error, true);
+    svc_mesh_reconfigure();
+}
+
 static void chan_info_create(lv_obj_t *root)
 {
     lv_obj_t *body = frame(root, SEC_CHATS, false);
@@ -4128,6 +4159,17 @@ static void chan_info_create(lv_obj_t *root)
     lv_obj_set_style_bg_color(sw, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
     if (!svc_mesh_alert_muted(&c)) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, chan_alert_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *aead_row = info_row(card, AETHER_SYM_SETTINGS, N(N_AEAD), NULL, C_T1, NULL);
+    lv_obj_t *aead = lv_switch_create(aead_row);
+    lv_obj_set_size(aead, 88, 48); lv_obj_set_ext_click_area(aead, 20);
+    lv_obj_set_style_bg_color(aead, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    if (s_cfg.channels[s_info_ch].use_aead) lv_obj_add_state(aead, LV_STATE_CHECKED);
+    if (!s_cfg.channels[s_info_ch].key_len) lv_obj_add_state(aead, LV_STATE_DISABLED);
+    lv_obj_t *aead_note = text(colB, N(N_AEAD_NOTE), &aether_font_20, C_T2);
+    lv_obj_set_width(aead_note, LV_PCT(100));
+    lv_obj_t *aead_error = text(colB, "", &aether_font_20, C_BAD);
+    lv_obj_set_width(aead_error, LV_PCT(100)); lv_obj_set_hidden(aead_error, true);
+    lv_obj_add_event_cb(aead, chan_aead_cb, LV_EVENT_VALUE_CHANGED, aead_error);
     info_row(card, AETHER_SYM_QR, M(M_CH_SHARE), M(M_CH_SHARE_SUB), C_T1, chan_share_cb);
     info_row(card, AETHER_SYM_SETTINGS, M(M_CH_SETTINGS), M(M_CH_SETTINGS_SUB), C_T1, chan_settings_cb);
 
@@ -6809,9 +6851,7 @@ static void on_create(lv_obj_t *root)
     s_wp_map_origin = false;
     s_sec = SEC_CHATS;
     mesh_config_load(&s_cfg);
-    uint8_t mac[6];
-    if (s_cfg.node_num == 0 && board_mac(mac) && mesh_config_adopt_identity(&s_cfg, mac))
-        mesh_config_save(&s_cfg);
+    mesh_config_ensure_identity(&s_cfg);
     svc_mesh_waypoints_load();
     /* When the radio has run, svc_mesh already restored these stores. When it
      * has never run (radio disabled), the app still needs the card history.

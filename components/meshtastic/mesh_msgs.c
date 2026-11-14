@@ -256,6 +256,28 @@ bool mesh_msgs_page_ack(uint32_t peer, uint32_t ack_id, bool delivered)
     return false;
 }
 
+bool mesh_msgs_set_ack_proof(uint32_t id, unsigned proof)
+{
+    if (proof > 3) return false;
+    for (int i = s_count - 1; i >= 0; i--) {
+        mesh_hist_t *m = &s_msgs[i];
+        if (m->from || m->id != id || !m->conv.dm) continue;
+        if (m->ack_proof == 1 || m->ack_proof == proof) return false;
+        m->ack_proof = (uint8_t)proof; bump(); return true;
+    }
+    return false;
+}
+
+void mesh_msgs_set_signature(uint32_t from, uint32_t id)
+{
+    for (int i = s_count - 1; i >= 0; i--) {
+        mesh_hist_t *m = &s_msgs[i];
+        if (m->from == from && m->id == id && !m->signature_verified) {
+            m->signature_verified = true; bump(); return;
+        }
+    }
+}
+
 bool mesh_msgs_ack(uint32_t id)
 {
     for (int i = s_count - 1; i >= 0; i--) {
@@ -514,6 +536,7 @@ size_t mesh_msgs_format(char *out, size_t cap)
     int n = snprintf(out, cap,
                      "# Aether Meshtastic messages.\n"
                      "# paging-v1\n"
+                     "# security-v1\n"
                      "# id conv from time state tries hops [v2:reply:reaction] text\n"
                      "# r conv time   -- how far this conversation was read\n");
     if (n < 0 || (size_t)n >= cap) return 0;
@@ -571,10 +594,13 @@ size_t mesh_msgs_format(char *out, size_t cap)
             snprintf(pg, sizeof pg, "pg:%u:%u:%u:%u:%u:%08x ", m->paging ? 1u : 0u,
                      m->page_confirmed ? 1u : 0u, m->page_silenced ? 1u : 0u,
                      m->page_ack_state, (unsigned)m->page_confirmed_s, (unsigned)m->page_ack_id);
-        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s%s%s%s\n",
+        char security[16] = "";
+        if (m->signature_verified || m->ack_proof || !strncmp(m->text, "au:", 3))
+            snprintf(security, sizeof security, "au:%u:%u ", m->signature_verified ? 1u : 0u, m->ack_proof);
+        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s%s%s%s%s\n",
                      (unsigned)m->id, conv, (unsigned)m->from,
                      (unsigned)m->time_s, (int)m->state, m->tries,
-                     (int)m->hops, meta, wp, al, sn, pg, esc);
+                     (int)m->hops, meta, wp, al, sn, pg, security, esc);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }
@@ -588,7 +614,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
     if (text == NULL) return 0;
 
     int bad = 0;
-    bool paging_tokens = false;
+    bool paging_tokens = false, security_tokens = false;
     const char *p = text;
     while (*p) {
         char line[MESH_TEXT_MAX * 2 + 192];
@@ -599,6 +625,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
         line[len] = '\0';
         p = nl ? nl + 1 : p + strlen(p);
         if (!strcmp(line, "# paging-v1")) paging_tokens = true;
+        if (!strcmp(line, "# security-v1")) security_tokens = true;
         if (line[0] == '\0' || line[0] == '#') continue;
 
         /* A read mark rather than a message. Distinguished by the leading
@@ -690,6 +717,14 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
                     m->page_ack_state = MESH_PAGE_ACK_FAILED;
                 m->page_confirmed_s = at;
                 m->page_ack_id = ack;
+                body += meta_len;
+            }
+            unsigned verified = 0, proof = 0;
+            meta_len = 0;
+            if (security_tokens && sscanf(body, "au:%u:%u %n", &verified, &proof, &meta_len) == 2 &&
+                meta_len > 0 && verified <= 1 && proof <= 3) {
+                m->signature_verified = verified != 0;
+                m->ack_proof = (uint8_t)proof;
                 body += meta_len;
             }
             unescape(body, m->text, sizeof m->text);

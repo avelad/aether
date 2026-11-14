@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "mbedtls/aes.h"
+#include "mbedtls/ccm.h"
 
 bool mesh_crypt_ctr(const uint8_t *key, size_t key_len,
                     const uint8_t nonce[MESH_NONCE_LEN],
@@ -69,5 +70,39 @@ bool mesh_crypt_ctr(const uint8_t *key, size_t key_len,
     }
 
     mbedtls_aes_free(&ctx);
+    return ok;
+}
+
+bool mesh_crypt_ccm(bool encrypt, const uint8_t *key, size_t key_len,
+                    uint32_t from, uint32_t to, uint32_t id,
+                    const uint8_t *in, size_t len, uint8_t *out, size_t cap)
+{
+    if (!key || (key_len != 16 && key_len != 32) || !in || !out ||
+        (!encrypt && len <= MESH_AEAD_TAG_LEN)) return false;
+    const size_t body = encrypt ? len : len - MESH_AEAD_TAG_LEN;
+    if (body > 239 || cap < body + (encrypt ? MESH_AEAD_TAG_LEN : 0)) return false;
+    uint8_t nonce[MESH_NONCE_LEN], aad[8], scratch[239];
+    mesh_nonce(from, id, nonce);
+    for (size_t b = 0; b < 4; b++) {
+        aad[b] = (uint8_t)(from >> (8 * b));
+        aad[4 + b] = (uint8_t)(to >> (8 * b));
+    }
+    /* mbedTLS authenticated decrypt allows only specific overlap distances.
+     * A separate input also makes the exact same path work on its HW engine. */
+    if (body) memcpy(scratch, in, body);
+    mbedtls_ccm_context ctx;
+    mbedtls_ccm_init(&ctx);
+    bool ok = false;
+    if (mbedtls_ccm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, key, (unsigned)key_len * 8) == 0) {
+        if (encrypt)
+            ok = mbedtls_ccm_encrypt_and_tag(&ctx, body, nonce, 13, aad, sizeof aad,
+                                             scratch, out, out + body, MESH_AEAD_TAG_LEN) == 0;
+        else
+            ok = mbedtls_ccm_auth_decrypt(&ctx, body, nonce, 13, aad, sizeof aad,
+                                          scratch, out, in + body, MESH_AEAD_TAG_LEN) == 0;
+    }
+    mbedtls_ccm_free(&ctx);
+    memset(scratch, 0, sizeof scratch);
+    if (!ok) memset(out, 0, body);
     return ok;
 }

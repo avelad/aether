@@ -25,74 +25,27 @@ static int fails;
         }                                                                     \
     } while (0)
 
-/* NodeDB::pickNewNodeNum(): bytes 2..5 of the MAC, big-endian. */
+/* RFC 7748 Alice public key; CRC independently checked with Python zlib. */
+static const uint8_t PUBLIC_KEY[32] = {
+    0x85,0x20,0xf0,0x09,0x89,0x30,0xa7,0x54,0x74,0x8b,0x7d,0xdc,0xb4,0x3e,0xf7,0x5a,
+    0x0d,0xbf,0x3a,0x0d,0x26,0x38,0x1a,0xf4,0xeb,0xa4,0xa9,0x8e,0xaa,0x9b,0x4e,0x6a};
 static void test_node_num(void)
 {
-    printf("config: the node number comes from the MAC, the firmware's way\n");
-
-    const uint8_t mac[6] = {0x24, 0x6F, 0x28, 0xB5, 0x1A, 0x3C};
-    CHECK(mesh_config_node_num_from_mac(mac) == 0x28B51A3Cu,
-          "got %08x, expected 28b51a3c", mesh_config_node_num_from_mac(mac));
-
-    /* Bytes 0 and 1 are NOT part of it. A node number built from the whole MAC
-     * would still be unique and still be wrong — nobody else would agree. */
-    const uint8_t other[6] = {0xFF, 0xFF, 0x28, 0xB5, 0x1A, 0x3C};
-    CHECK(mesh_config_node_num_from_mac(other) == 0x28B51A3Cu,
-          "the first two MAC bytes must not affect the node number");
-
-    /* Reserved values. The firmware re-rolls at random; we report 0 so a device
-     * cannot quietly change identity on every boot. */
-    const uint8_t bcast[6] = {0, 0, 0xFF, 0xFF, 0xFF, 0xFF};
-    CHECK(mesh_config_node_num_from_mac(bcast) == 0, "broadcast is not a node");
-    const uint8_t low[6] = {0, 0, 0x00, 0x00, 0x00, 0x03};
-    CHECK(mesh_config_node_num_from_mac(low) == 0, "below 4 is reserved");
-    const uint8_t four[6] = {0, 0, 0x00, 0x00, 0x00, 0x04};
-    CHECK(mesh_config_node_num_from_mac(four) == 4, "4 is the first usable");
-
-    CHECK(mesh_config_node_num_from_mac(NULL) == 0, "NULL mac");
+    CHECK(mesh_node_id(PUBLIC_KEY) == 0x8a62558cu, "public-key node identity");
+    CHECK(mesh_node_id(NULL) == 0, "missing key has no identity");
 }
 
 static void test_adopt_identity(void)
 {
-    printf("config: identity is adopted once and then left alone\n");
-
-    const uint8_t mac[6] = {0x24, 0x6F, 0x28, 0xB5, 0x1A, 0x3C};
-
     mesh_config_t c;
-    mesh_config_defaults(&c, 0);
-    CHECK(c.node_num == 0 && c.long_name[0] == '\0',
-          "a config with no MAC should have no identity");
-
-    CHECK(mesh_config_adopt_identity(&c, mac), "adoption failed");
-    CHECK(c.node_num == 0x28B51A3Cu, "node number %08x", c.node_num);
-    CHECK(strcmp(c.long_name, "Meshtastic 1a3c") == 0, "long name \"%s\"", c.long_name);
-    CHECK(strcmp(c.short_name, "1a3c") == 0, "short name \"%s\"", c.short_name);
-
-    /* A DIFFERENT MAC must not move a node that already has a number. Changing
-     * it would make us a ghost node in everyone else's list. */
-    const uint8_t other[6] = {0x24, 0x6F, 0x99, 0x88, 0x77, 0x66};
-    CHECK(mesh_config_adopt_identity(&c, other), "should still report an identity");
-    CHECK(c.node_num == 0x28B51A3Cu,
-          "an existing node number was overwritten: %08x", c.node_num);
-
-    /* A chosen name survives adoption. */
-    mesh_config_t named;
-    mesh_config_defaults(&named, 0);
-    snprintf(named.long_name, sizeof named.long_name, "%s", "Refugio Norte");
-    mesh_config_adopt_identity(&named, mac);
-    CHECK(strcmp(named.long_name, "Refugio Norte") == 0,
-          "a chosen name was overwritten by the default");
-    CHECK(strcmp(named.short_name, "1a3c") == 0,
-          "the empty short name should still have been filled");
-
-    /* An unusable MAC leaves no identity AND says so, rather than settling on
-     * node 0 -- which is not a node. */
-    const uint8_t bad[6] = {0, 0, 0xFF, 0xFF, 0xFF, 0xFF};
-    mesh_config_t nope;
-    mesh_config_defaults(&nope, 0);
-    CHECK(!mesh_config_adopt_identity(&nope, bad), "a reserved MAC was accepted");
-    CHECK(nope.node_num == 0, "a rejected MAC still set a node number");
-    CHECK(!mesh_config_adopt_identity(&nope, NULL), "NULL mac was accepted");
+    mesh_config_defaults(&c, 0x28b51a3c);
+    CHECK(mesh_config_adopt_identity(&c, PUBLIC_KEY), "adoption failed");
+    CHECK(c.node_num == 0x8a62558c && c.previous_node_num == 0x28b51a3c, "identity migration");
+    CHECK(!strcmp(c.short_name,"558c") && !strcmp(c.long_name,"Meshtastic 558c"), "default names follow identity");
+    CHECK(mesh_config_adopt_identity(&c,PUBLIC_KEY) && c.previous_node_num == 0x28b51a3c, "migration is idempotent");
+    snprintf(c.long_name,sizeof c.long_name,"Refugio Norte");
+    CHECK(mesh_config_adopt_identity(&c,PUBLIC_KEY) && !strcmp(c.long_name,"Refugio Norte"), "chosen name survives");
+    CHECK(!mesh_config_adopt_identity(&c,NULL), "missing key refused");
 }
 
 static void test_defaults(void)

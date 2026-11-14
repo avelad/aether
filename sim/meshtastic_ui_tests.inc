@@ -132,7 +132,7 @@ static bool mesh_ui_key(const char *text)
 static void mesh_ui_seed(void)
 {
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, 0x10203040);
+    mesh_test_config_defaults(&cfg, 0x6b259ffd);
     mesh_channel_t *ch = &cfg.channels[1];
     snprintf(ch->name, sizeof ch->name, "Montaña");
     ch->enabled = true; ch->psk_len = 32;
@@ -729,6 +729,21 @@ static void run_mesh_channel_remove_test(void)
         step("primary channel information opens", os_view_depth() == 3);
         step("the primary channel cannot be removed",
              mesh_ui_button(lv_screen_active(), M_STR[lang][M_CH_REMOVE]) == NULL);
+        lv_obj_t *mode_label = find_by_text(lv_screen_active(), N_STR[lang][N_AEAD]);
+        lv_obj_t *mode_row = mode_label ? lv_obj_get_parent(lv_obj_get_parent(mode_label)) : NULL;
+        lv_obj_t *mode = mode_row ? lv_obj_get_child(mode_row,-1) : NULL;
+        step("existing channel exposes authenticated mode",mode&&lv_obj_check_type(mode,&lv_switch_class));
+        for (int enabled=1;enabled>=0;enabled--) {
+            if (mode) {
+                lv_obj_scroll_to_view_recursive(mode,LV_ANIM_OFF);settle(50);
+                lv_area_t area;lv_obj_get_coords(mode,&area);
+                tap((area.x1+area.x2)/2,(area.y1+area.y2)/2,80);
+            }
+            mesh_config_t current;mesh_config_load(&current);
+            step("existing channel mode follows the touched switch",current.channels[0].use_aead==(enabled!=0));
+        }
+        audit_all_layers("mesh-authenticated-channel",OS_LANG_LABELS[lang]);
+
         os_app_home(); settle(30);
 
         os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
@@ -1018,7 +1033,7 @@ static void run_mesh_config_test(void)
         os_app_home(); os_i18n_set_lang((os_lang_t)lang);
         os_ui_set_keyboard_landscape(false); os_ui_set_rotation_mode(wide ? 90 : 0);
         mesh_config_t cfg;
-        mesh_config_defaults(&cfg, 0x10203040);
+        mesh_test_config_defaults(&cfg, 0x6b259ffd);
         step("community-profile fixture applies SFNarrow",
              mesh_config_apply_community(&cfg, "SFNarrow"));
         cfg.override_freq_hz = 869618000u;
@@ -1042,6 +1057,10 @@ static void run_mesh_config_test(void)
         lv_obj_t *st = mesh_config_field(N_STR[lang][N_STATUS]);
         step("the identity editor has all three fields", ln && sn && st);
         if (ln && sn && st) {
+            lv_textarea_set_text(ln, "12345678901234567890123ñ");
+            step("long names stop at 24 bytes without cutting UTF-8", !strcmp(lv_textarea_get_text(ln), "12345678901234567890123"));
+            lv_textarea_set_text(ln, "12345678901234567890🧭");
+            step("a complete four-byte emoji fits at the 24-byte boundary", strlen(lv_textarea_get_text(ln)) == 24);
             lv_textarea_set_text(ln, "Álvaro on air");
             lv_textarea_set_text(sn, "P4");
             lv_textarea_set_text(st, "Cumbre alcanzada");
@@ -1061,8 +1080,14 @@ static void run_mesh_config_test(void)
             lv_textarea_set_text(ln, "Álvaro on air"); lv_textarea_set_text(sn, "x");
             step("one-byte short names are refused", mesh_ui_click(N_STR[lang][N_SAVE]) && os_view_depth() == 2 && find_by_text(lv_screen_active(), N_STR[lang][N_NAME_BAD]));
             lv_textarea_set_text(sn, "P4"); lv_textarea_set_text(st, "Cumbre alcanzada");
+            lv_obj_t *policy_label = find_by_text(lv_screen_active(), N_STR[lang][N_SIGNATURES]);
+            lv_obj_t *policy_row = policy_label ? lv_obj_get_parent(lv_obj_get_parent(policy_label)) : NULL;
+            lv_obj_t *policy = policy_row ? lv_obj_get_child(policy_row, -1) : NULL;
+            step("signature policy control exists", policy && lv_obj_check_type(policy, &lv_dropdown_class));
+            if (policy) lv_dropdown_set_selected(policy, MESH_SIGNATURE_BALANCED);
             step("save returns to my node", mesh_ui_click(N_STR[lang][N_SAVE]) && os_view_depth() == 1);
             mesh_config_load(&before);
+            step("save persists signature policy", before.signature_policy == MESH_SIGNATURE_BALANCED);
             step("save persists exact names and status", !strcmp(before.long_name, "Álvaro on air") && !strcmp(before.short_name, "P4") && !strcmp(before.status, "Cumbre alcanzada"));
             step("identity edits preserve radio and channels", !strcmp(before.preset, cfg.preset) && before.channels[0].enabled && before.channels[0].psk[0] == 1 && !before.position_enabled);
             step("the node profile refreshes after save", find_by_text(lv_screen_active(), "Álvaro on air") && find_by_text(lv_screen_active(), "Cumbre alcanzada"));
@@ -1222,7 +1247,7 @@ static void run_mesh_key_input_test(void)
         os_app_home(); os_i18n_set_lang((os_lang_t)lang);
         os_ui_set_keyboard_landscape(false); os_ui_set_rotation_mode(wide ? 90 : 0);
         mesh_config_t cfg;
-        mesh_config_defaults(&cfg, 0x10203040);
+        mesh_test_config_defaults(&cfg, 0x6b259ffd);
         cfg.has_pkc_key = true; memset(cfg.pkc_private, 0xa5, sizeof cfg.pkc_private);
         mesh_config_save(&cfg);
         os_app_open("meshtastic"); settle(60);
@@ -1252,10 +1277,20 @@ static void run_mesh_key_input_test(void)
         os_ui_set_rotation_mode(wide ? 90 : 0); settle(40);
         mesh_ui_shot("keys-manual", lang, wide);
         audit_all_layers("mesh-key-manual", OS_LANG_LABELS[lang]);
+        lv_obj_t *aead_label = find_by_text(lv_screen_active(), N_STR[lang][N_AEAD]);
+        lv_obj_t *aead_row = aead_label ? lv_obj_get_parent(lv_obj_get_parent(aead_label)) : NULL;
+        lv_obj_t *aead = aead_row ? lv_obj_get_child(aead_row, -1) : NULL;
+        if (aead) {
+            lv_obj_scroll_to_view_recursive(aead, LV_ANIM_OFF); settle(80);
+            lv_area_t area; lv_obj_get_coords(aead, &area);
+            tap((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, 50);
+        }
+        step("authenticated-channel switch responds to touch", aead && lv_obj_has_state(aead, LV_STATE_CHECKED));
         step("manual key saves", mesh_ui_click(N_STR[lang][N_CHAN_SAVE]) && os_view_depth() == 1);
         mesh_config_load(&cfg);
+        step("authenticated channel mode persists", cfg.channels[1].use_aead);
         step("manual key stores independent known bytes", cfg.channels[1].enabled && cfg.channels[1].psk_len == 16 && !memcmp(cfg.channels[1].psk, "ABCDEFGHIJKLMNOP", 16));
-        step("channel creation preserves node identity", cfg.has_pkc_key && cfg.pkc_private[0] == 0xa5 && cfg.pkc_private[31] == 0xa5 && cfg.node_num == 0x10203040);
+        step("channel creation preserves node identity", cfg.has_pkc_key && cfg.pkc_private[0] == 0xa5 && cfg.pkc_private[31] == 0xa5 && cfg.node_num == 0x6b259ffd);
         mesh_ui_click(N_STR[lang][N_ADD]); mesh_ui_click(N_STR[lang][N_CHAN_CREATE]);
         name = mesh_config_field(N_STR[lang][N_CHAN_NAME]); lv_textarea_set_text(name, "Generated");
         mesh_ui_click(N_STR[lang][N_CHAN_DEFAULT]); mesh_ui_click(N_STR[lang][N_CHAN_GENERATE]);

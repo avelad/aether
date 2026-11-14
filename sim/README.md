@@ -113,6 +113,15 @@ data set resets the scroll position. `test/ui/run.sh` runs it automatically.
 ./sim/build/aether_sim --test-os-list
 ```
 
+`AETHER_TEST_MESH_SECURITY_ONLY=1 ./sim/build/aether_sim --test-meshtastic`
+`python3 test/host/run_mesh_security_ui.py` supplies isolated stores/cards for
+both panels and also checks the existing-channel AEAD switches. The direct
+simulator entry point checks the production 2.8.2 authentication gates:
+signed first contact, forged signatures, packet-ID reuse after rejection,
+signed announcements, pairwise delivery proofs and Strict over channel AEAD.
+Run on both panels. `python3 test/host/run_mesh_security.py --all` runs the
+mesh host suites with independent cryptographic known-answer vectors.
+
 `python3 test/host/run_mesh_config.py --full --shots /tmp/aether-mesh-config-shots`
 checks the four Meshtastic sections, explicit identity Save/Cancel, status limits,
 channel creation and invitation imports on both panels and orientations in all

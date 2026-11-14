@@ -13,6 +13,14 @@
 #include "os_modal.h"
 #include <math.h>
 
+/* X25519(0xa5 repeated): 5fef13fc...100d35e; zlib.crc32 = 6b259ffd. */
+static void mesh_test_config_defaults(mesh_config_t *cfg, uint32_t node)
+{
+    mesh_config_defaults(cfg, node ? 0x6b259ffdu : 0);
+    cfg->has_pkc_key = true;
+    memset(cfg->pkc_private, 0xa5, sizeof cfg->pkc_private);
+}
+
 static void test_shot(const char *name);
 static lv_obj_t *find_visible(lv_obj_t *o, const char *text);
 
@@ -119,9 +127,9 @@ static bool click_visible(const char *text)
 
 static void mesh_test_traceroute(void)
 {
-    const uint32_t us = 0x10203040u, target = 0x55667788u;
+    const uint32_t us = 0x6b259ffdu, target = 0x55667788u;
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, us);
+    mesh_test_config_defaults(&cfg, us);
     step("trace test saves primary channel", mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH, true);
     svc_mesh_start();
@@ -1113,9 +1121,9 @@ static bool has_text(const char *text)
 
 static void mesh_test_waypoints(void)
 {
-    const uint32_t us = 0x10203040u, owl = 0xa1b2c3d4u, other = 0x5a111d02u;
+    const uint32_t us = 0x6b259ffdu, owl = 0xa1b2c3d4u, other = 0x5a111d02u;
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, us);
+    mesh_test_config_defaults(&cfg, us);
     step("waypoint test saves the primary channel", mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH, true);
     svc_mesh_start();
@@ -1296,7 +1304,7 @@ static void mesh_test_waypoints_ui(void)
 {
     const uint32_t owl = 0xa1b2c3d4u;
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, 0x10203040u);
+    mesh_test_config_defaults(&cfg, 0x6b259ffdu);
     mesh_wps_clear();
     mesh_waypoint_t w = {.id = 6001, .has_lat = true, .has_lon = true,
                          .latitude_i = 404168000, .longitude_i = -37038000, .icon = 0x1F3D4u};
@@ -1413,9 +1421,9 @@ static void mesh_test_sealed_wp(const uint8_t shared[32], uint32_t from, uint32_
 
 static void mesh_test_waypoint_direct(void)
 {
-    const uint32_t us = 0x10203040u, buddy = 0x66778899u, keyed_only = 0x77889900u, no_key = 0x55443322u;
+    const uint32_t us = 0x6b259ffdu, buddy = 0x66778899u, keyed_only = 0x77889900u, no_key = 0x55443322u;
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, us);
+    mesh_test_config_defaults(&cfg, us);
     step("share test saves the primary channel", mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH, true);
     svc_mesh_start();
@@ -1617,7 +1625,7 @@ static void mesh_test_waypoint_direct_ui(void)
      * is offered. */
     {
         mesh_config_t c;
-        mesh_config_defaults(&c, 0x10203040u);
+        mesh_test_config_defaults(&c, 0x6b259ffdu);
         mesh_config_save(&c);
     }
     os_radio_set(OS_RADIO_MESH, true);
@@ -1633,7 +1641,7 @@ static void mesh_test_waypoint_direct_ui(void)
     mesh_waypoint_t theirs = {.id = 0x7702, .has_lat = true, .has_lon = true,
                               .latitude_i = 404390000, .longitude_i = -37150000, .icon = 0x1F3E0u};
     snprintf(theirs.name, sizeof theirs.name, "Casa rural");
-    mesh_wps_receive(&theirs, buddy, 0x10203040u, 0, (uint32_t)time(NULL));
+    mesh_wps_receive(&theirs, buddy, 0x6b259ffdu, 0, (uint32_t)time(NULL));
     const mesh_conv_t chat = {.dm = true, .node = buddy};
     mesh_msgs_add_rx(&chat, buddy, 0xd0020001u, (uint32_t)time(NULL) - 30, 1, "hola");
     mesh_hist_t *shared = mesh_msgs_add_rx(&chat, buddy, 0xd0020002u, (uint32_t)time(NULL) - 20, 1,
@@ -1744,7 +1752,7 @@ static void mesh_test_waypoint_direct_ui(void)
     bool leaked = false;
     for (int i = frames_before; i < mesh_phy_fake_sent_count(); i++) {
         size_t n; uint8_t scratch[MESH_MAX_PAYLOAD_LEN]; mesh_msg_t msg; mesh_waypoint_t w;
-        mesh_config_t c; mesh_config_defaults(&c, 0x10203040u);
+        mesh_config_t c; mesh_test_config_defaults(&c, 0x6b259ffdu);
         const uint8_t *fr = mesh_phy_fake_sent(i, &n);
         if (mesh_msg_parse(fr, n, c.channels, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg) &&
             msg.data.portnum == MESH_PORT_WAYPOINT &&
@@ -1801,7 +1809,7 @@ static void mesh_test_waypoint_direct_ui(void)
     bool leaked2 = false;
     for (int i = frames_c; i < mesh_phy_fake_sent_count(); i++) {
         size_t n; uint8_t scratch[MESH_MAX_PAYLOAD_LEN]; mesh_msg_t msg; mesh_waypoint_t w;
-        mesh_config_t c; mesh_config_defaults(&c, 0x10203040u);
+        mesh_config_t c; mesh_test_config_defaults(&c, 0x6b259ffdu);
         const uint8_t *fr = mesh_phy_fake_sent(i, &n);
         if (mesh_msg_parse(fr, n, c.channels, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg) &&
             msg.data.portnum == MESH_PORT_WAYPOINT &&
@@ -1836,7 +1844,7 @@ static void mesh_test_waypoint_direct_ui(void)
     for (int wait = 0; wait < 600 && !back_on_channel; wait++) {
         settle(5);
         if (cp && cp->pkt_id) {
-            mesh_config_t c; mesh_config_defaults(&c, 0x10203040u);
+            mesh_config_t c; mesh_test_config_defaults(&c, 0x6b259ffdu);
             back_on_channel = mesh_test_sent_wp(cp->pkt_id, c.channels, &ch_h, &ch_w, NULL, NULL) &&
                               !strcmp(ch_w.name, "En canal 2") && ch_h.to == MESH_NODE_BROADCAST;
         }
@@ -1864,7 +1872,7 @@ static void mesh_test_waypoint_dynamic_ui(void)
     mesh_waypoint_t w = {.id = 0x7801, .has_lat = true, .has_lon = true, .latitude_i = 404168000,
                          .longitude_i = -37038000, .expire = now + 3 * 3600 + 30, .icon = 0x1F3D4u};
     snprintf(w.name, sizeof w.name, "Reloj");
-    mesh_wps_receive(&w, owl, 0x10203040u, 0, now);
+    mesh_wps_receive(&w, owl, 0x6b259ffdu, 0, now);
 
     os_app_home();
     os_app_open("meshtastic");
@@ -1882,7 +1890,7 @@ static void mesh_test_waypoint_dynamic_ui(void)
     /* The detail, too. */
     mesh_wps_clear();
     w.expire = (uint32_t)time(NULL) + 3 * 3600 + 30;
-    mesh_wps_receive(&w, owl, 0x10203040u, 0, (uint32_t)time(NULL));
+    mesh_wps_receive(&w, owl, 0x6b259ffdu, 0, (uint32_t)time(NULL));
     step("open the pin again", wait_text("Reloj", true, 300) && click_text("Reloj"));
     settle(120);
     step("the detail shows its expiry", has_text("Expires in 3 h"));
@@ -1928,9 +1936,9 @@ static lv_obj_t *mesh_test_textarea(lv_obj_t *o)
 
 static void mesh_test_alerts(void)
 {
-    const uint32_t us = 0x10203040u, a1 = 0x0a1e0001u, a2 = 0x0a1e0002u, a3 = 0x0a1e0003u;
+    const uint32_t us = 0x6b259ffdu, a1 = 0x0a1e0001u, a2 = 0x0a1e0002u, a3 = 0x0a1e0003u;
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, us);
+    mesh_test_config_defaults(&cfg, us);
     step("alerts: config saved", mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH, true);
     svc_mesh_start();
@@ -2139,9 +2147,9 @@ static void mesh_test_keyboard_nav(void)
  * when send_bell is set. */
 static void mesh_test_sensors(void)
 {
-    const uint32_t us = 0x10203040u, pir = 0x0b0b0b0bu;
+    const uint32_t us = 0x6b259ffdu, pir = 0x0b0b0b0bu;
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, us);
+    mesh_test_config_defaults(&cfg, us);
     step("sensors: config saved", mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH, true);
     svc_mesh_start();
@@ -2301,9 +2309,9 @@ static int mesh_test_note(const char *ref)
 
 static void mesh_test_beacons(void)
 {
-    const uint32_t us = 0x10203040u, ord = 0x0be0be01u;
+    const uint32_t us = 0x6b259ffdu, ord = 0x0be0be01u;
     mesh_config_t cfg;
-    mesh_config_defaults(&cfg, us);
+    mesh_test_config_defaults(&cfg, us);
     cfg.position_enabled = true;
     cfg.position_precision = 16;
     step("beacons: config saved", mesh_config_save(&cfg));
@@ -2397,6 +2405,8 @@ static void mesh_test_beacons(void)
     os_radio_set(OS_RADIO_MESH, false);
 }
 
+ #include "mesh_security_tests.inc"
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -2404,6 +2414,11 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_SECURITY_ONLY")) {
+        mesh_test_security();
+        printf("meshtastic security: %d failures\n", s_story_fail);
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_WAYPOINTS_ONLY")) {
         mesh_test_waypoints();
         mesh_test_waypoints_ui();

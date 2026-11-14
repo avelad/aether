@@ -34,8 +34,9 @@ extern "C" {
 
 #define MESH_CONFIG_PATH      "/store/mesh.cfg"
 
-/* Meshtastic's own field sizes, from meshtastic/mesh.proto v2.7.26. */
-#define MESH_LONG_NAME_MAX    40
+/* Meshtastic 2.8 NodeInfoLite: 24 useful UTF-8 bytes plus the terminator.
+ * User on the wire remains readable up to its 40-byte buffer. */
+#define MESH_LONG_NAME_MAX    25
 #define MESH_SHORT_NAME_MAX   5
 #define MESH_RADIO_NAME_MAX   20
 
@@ -51,11 +52,11 @@ extern "C" {
 #define MESH_POS_PRECISION_EXACT 32
 
 typedef struct {
-    /* Identity. `node_num` is derived once from the MAC and then never
-     * changes — see mesh_config_node_num_from_mac(). Persisting it matters:
-     * everyone else's node list is keyed on it, and a node that changes number
-     * appears as a second, ghost node to the whole mesh. */
+    /* Identity is CRC-32 of the persistent X25519 public key. The previous ID
+     * repairs locks on locally owned waypoints when their card is mounted. */
     uint32_t node_num;
+    uint32_t previous_node_num;
+    uint8_t signature_policy; /* mesh_signature_policy_t; Compatible by default */
     char     long_name[MESH_LONG_NAME_MAX];
     char     short_name[MESH_SHORT_NAME_MAX];
     /* What we tell the mesh about ourselves (NODE_STATUS_APP): one sentence,
@@ -112,17 +113,12 @@ typedef struct {
     mesh_channel_t channels[MESH_CHANNEL_SLOTS];
 } mesh_config_t;
 
-/* Meshtastic's rule, from NodeDB::pickNewNodeNum(): bytes 2..5 of the MAC,
- * big-endian. Returns 0 if the result is one of the reserved values — the
- * broadcast address or anything below 4 — which the firmware re-rolls at
- * random; the caller decides what to do about that rather than this silently
- * inventing a number. */
-uint32_t mesh_config_node_num_from_mac(const uint8_t mac[6]);
+uint32_t mesh_node_id(const uint8_t public_key[32]);
 
 /* Aether's defaults for a node that has never been configured: fixed CLIENT_MUTE,
  * LongFast, position off, the default channel on slot 0, and the names it would
  * pick for itself ("Meshtastic a1b2" / "a1b2"). `node_num` may be 0, in which
- * case the names are left empty for the caller to fill once it has a MAC. */
+ * case the names are left empty for the caller to fill once it has a key. */
 void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num);
 
 /* Human-facing radio profile name. Community names take precedence over the
@@ -151,21 +147,11 @@ void mesh_config_default_primary(const mesh_config_t *cfg, mesh_channel_t *out);
 /* Same name and key: the parts a person configured, not the derived cache. */
 bool mesh_channel_same(const mesh_channel_t *a, const mesh_channel_t *b);
 
-/* Give a config an identity from the device's MAC, if it does not have one.
- *
- * Does NOTHING if node_num is already set. That is the whole point: the number
- * is derived once and then persisted, because everyone else's node list is
- * keyed on it and a device that re-derives on every boot would be fine only for
- * as long as its MAC never changed — and would appear as a second, ghost node
- * the moment it did.
- *
- * Fills the default names ("Meshtastic 1a3c" / "1a3c") only if they are empty,
- * so a name the owner chose survives.
- *
- * Returns true if the config now HAS an identity — including when it already
- * did. False means the MAC was unusable and the caller has no identity to work
- * with, which is a state to report, not to paper over with zeros. */
-bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6]);
+/* Adopt the public-key identity, preserving chosen names and the private key. */
+bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t public_key[32]);
+/* Establish and save a key/ID before either the UI or the radio publishes it.
+ * Failure leaves the caller's configuration untouched. */
+bool mesh_config_ensure_identity(mesh_config_t *cfg);
 
 /* Set our status from what somebody typed: leading and trailing blanks go,
  * control characters become spaces and the cut at 80 bytes is never inside a

@@ -12,12 +12,12 @@
  * with that channel's key, and asks the protobuf parser whether the result
  * makes sense. The first channel that yields a parseable Data wins.
  *
- * That means **a successful decode is not proof of anything**. CTR has no
+ * On CTR channels a successful decode is not proof of identity. CTR has no
  * authentication: a wrong key produces plausible rubbish, and the only thing
  * standing between rubbish and acceptance is whether it happens to parse as a
  * protobuf. Short payloads sometimes will. Nothing above this layer should
- * treat "it decoded" as "the sender is who the header says" — that needs the
- * PKC work listed as v2.
+ * treat "it decoded" as "the sender is who the header says". Channel AEAD
+ * authenticates the group key; mesh_security verifies individual signatures.
  */
 #pragma once
 
@@ -64,6 +64,7 @@ typedef struct {
     uint8_t  psk[MESH_KEY_MAX];
     size_t   psk_len;
     bool     enabled;
+    bool     use_aead;    /* ChannelSettings field 8; AES-CCM instead of CTR */
 
     /* Derived — do not set by hand. */
     uint8_t  key[MESH_KEY_MAX];
@@ -75,6 +76,8 @@ typedef struct {
  * the PSK is malformed, in which case the channel is left disabled rather than
  * half-set. */
 bool mesh_channel_prepare(mesh_channel_t *ch);
+/* Public/default/unencrypted channels never reveal more than 15 bits. */
+uint8_t mesh_channel_position_precision(const mesh_channel_t *ch, uint8_t requested);
 
 /* What this channel's name resolves to for hashing — the stored name, or the
  * preset name, or "Custom". Never NULL. Exposed because the frequency slot is
