@@ -24,6 +24,9 @@
 #include "mesh_packet.h"
 #include "mesh_phy.h"
 #include "mesh_air_policy.h"
+#include "mesh_history.h"
+#include "os_store.h"
+#include "os_time.h"
 #include "mesh_pkc.h"
 #include "mesh_security.h"
 #include "mesh_presets.h"
@@ -208,8 +211,8 @@ EXT_RAM_BSS_ATTR static struct {
 } s_flight[MESH_ACCESS_SLOTS];
 static uint32_t s_next_token;
 static bool s_congestion_control, s_adaptive_hops;
-EXT_RAM_BSS_ATTR static struct { uint32_t profile; mesh_air_policy_t policy; } s_air_profiles[4];
-static unsigned s_air_profile_slot, s_air_replace, s_online_nodes;
+EXT_RAM_BSS_ATTR static mesh_air_policy_t s_air_policy;
+static unsigned s_online_nodes;
 static uint32_t s_effective_telemetry_s, s_effective_position_s;
 static mesh_access_state_t s_last_tx_state;
 static uint32_t s_expired_tx;
@@ -229,21 +232,9 @@ static bool routine_allowed(void)
     return mesh_air_policy_polite(mesh_phy()->channel_utilization_pct(), mesh_phy()->airtime_ms(),
         mesh_region_duty_limit_ms(s_radio.region), s_congestion_control);
 }
-static void air_policy_select(uint32_t profile)
-{
-    for (unsigned i = 0; i < 4; i++) if (s_air_profiles[i].profile == profile) {
-        s_air_profile_slot = i;
-        mesh_air_policy_tick(&s_air_profiles[i].policy, (uint64_t)esp_timer_get_time() / 1000u, 0);
-        return;
-    }
-    unsigned slot = 0;
-    while (slot < 4 && s_air_profiles[slot].profile) slot++;
-    if (slot == 4) slot = s_air_replace++ % 4;
-    s_air_profile_slot = slot;
-    s_air_profiles[s_air_profile_slot].profile = profile;
-    mesh_air_policy_init(&s_air_profiles[s_air_profile_slot].policy,
-        (uint64_t)esp_timer_get_time() / 1000u, (uint16_t)esp_random());
-}
+static void history_begin(const mesh_config_t *cfg);
+static void history_tick(void);
+static void history_before_down(void);
 static uint32_t   s_node_num;
 static bool s_position_enabled, s_position_queued, s_position_ever_sent;
 static bool s_position_gnss_held;
@@ -275,7 +266,7 @@ static void air_policy_tick(void)
     }
     lock();
     s_online_nodes = online;
-    mesh_air_policy_tick(&s_air_profiles[s_air_profile_slot].policy, (uint64_t)now / 1000u,
+    mesh_air_policy_tick(&s_air_policy, (uint64_t)now / 1000u,
         mesh_phy()->channel_utilization_pct());
     s_effective_telemetry_s = effective_interval(s_telemetry.interval_s);
     s_effective_position_s = effective_interval(s_position_when.max_interval_s);
@@ -1051,7 +1042,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
     }
     if (!h.via_mqtt && h.from != s_node_num && h.from != MESH_NODE_BROADCAST && h.from) {
         const int hops = mesh_header_hops_away(&h);
-        lock(); mesh_air_policy_heard(&s_air_profiles[s_air_profile_slot].policy, h.from,
+        lock(); mesh_air_policy_heard(&s_air_policy, h.from,
             (uint8_t)(hops < 0 ? 0 : hops)); unlock();
     }
 
@@ -1169,7 +1160,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
      * transmitter cannot hear on our channel. */
     const uint32_t now_s = (uint32_t)time(NULL);
     const int hops = mesh_header_hops_away(&h);
-    lock(); mesh_router_neighbor(&s_router, &h, (uint32_t)(esp_timer_get_time() / 1000000LL)); unlock();
+    lock(); mesh_router_neighbor(&s_router, &h, (uint32_t)(esp_timer_get_time() / 1000000LL));
+    if (h.hop_start && hops >= 0 && hops <= 7 && !h.via_mqtt && h.from != s_node_num)
+        mesh_air_policy_validate_heard(&s_air_policy, h.from, (uint8_t)hops);
+    unlock();
     if (decoded && h.from != s_node_num) {
         mesh_node_t *heard = mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
         if (heard) {
@@ -1774,11 +1768,7 @@ static bool build_radio_cfg(void)
     snprintf(s_preset, sizeof s_preset, "%s",
              cfg.community_profile[0] ? cfg.community_profile : p->name);
     s_radio_profile = mesh_config_profile_id(&cfg);
-    /* The named profile omits a primary-channel-derived frequency. Include
-     * the actual carrier so changing that channel cannot mix two RF meshes. */
-    uint32_t air_key = s_radio_profile ^ (s_radio.freq_hz * 2654435761u);
-    if (!air_key) air_key = UINT32_MAX;
-    lock(); air_policy_select(air_key); s_online_nodes = 0; s_air_tick_us = 0; unlock();
+    lock(); s_online_nodes = 0; s_air_tick_us = 0; unlock();
     s_congestion_control = cfg.congestion_control;
     s_adaptive_hops = cfg.adaptive_hops;
     mesh_phy()->congestion_control(cfg.congestion_control);
@@ -1848,6 +1838,7 @@ static bool build_radio_cfg(void)
     unlock();
     lock(); mesh_router_init(&s_router, cfg.node_num);
     mesh_telemetry_clear(); s_query_revision++; unlock();
+    history_begin(&cfg);
 
     /* What we already knew, so a reboot does not empty the node list. */
     svc_mesh_history_load();
@@ -1872,6 +1863,7 @@ static bool build_radio_cfg(void)
 static void radio_down(void)
 {
     if (!s_configured) return;
+    history_before_down();
     s_configured = false;
     if (s_position_gnss_held) {
         svc_gnss_release();
@@ -2099,7 +2091,7 @@ static void tx_one(const txq_item_t *it)
     h.hop_limit = s_hop_limit;
     h.hop_start = h.hop_limit;
     if (it->automatic && (it->position || it->telemetry || it->nodeinfo)) {
-        h.hop_limit = mesh_air_policy_hops(&s_air_profiles[s_air_profile_slot].policy,
+        h.hop_limit = mesh_air_policy_hops(&s_air_policy,
             s_hop_limit, s_adaptive_hops);
         h.hop_start = h.hop_limit;
     }
@@ -2648,6 +2640,7 @@ static svc_mesh_tx_t txq_push(const txq_item_t *it)
 }
 
 #include "mesh_beacon_tx.inc"
+#include "mesh_history_service.inc"
 
 svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
 {
@@ -3674,11 +3667,7 @@ static void channel_names_prime(void)
     if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
     mesh_config_reprepare(&cfg);
     s_radio_profile = mesh_config_profile_id(&cfg);
-    /* The named profile omits a primary-channel-derived frequency. Include
-     * the actual carrier so changing that channel cannot mix two RF meshes. */
-    uint32_t air_key = s_radio_profile ^ (s_radio.freq_hz * 2654435761u);
-    if (!air_key) air_key = UINT32_MAX;
-    lock(); air_policy_select(air_key); s_online_nodes = 0; s_air_tick_us = 0; unlock();
+    lock(); s_online_nodes = 0; s_air_tick_us = 0; unlock();
     s_congestion_control = cfg.congestion_control;
     s_adaptive_hops = cfg.adaptive_hops;
     mesh_phy()->congestion_control(cfg.congestion_control);
@@ -3851,6 +3840,7 @@ static void mesh_task(void *arg)
             radio_down();
         }
 
+        history_tick();
         if (s_configured) {
             tx_results();
             air_policy_tick();
@@ -3995,10 +3985,10 @@ void svc_mesh_stats(svc_mesh_stats_t *out)
     out->waiting_channel = s_configured && s_waiting_channel;
     out->last_tx_state = (uint8_t)s_last_tx_state;
     out->expired_tx = s_expired_tx;
-    out->automatic_hops = mesh_air_policy_hops(&s_air_profiles[s_air_profile_slot].policy, s_hop_limit, s_adaptive_hops);
+    out->automatic_hops = mesh_air_policy_hops(&s_air_policy, s_hop_limit, s_adaptive_hops);
     out->maximum_hops = s_hop_limit;
-    out->hops_warm = s_air_profiles[s_air_profile_slot].policy.warm;
-    out->congested = s_air_profiles[s_air_profile_slot].policy.congested;
+    out->hops_warm = s_air_policy.warm;
+    out->congested = s_air_policy.congested;
     out->online_nodes = s_online_nodes;
     out->effective_telemetry_s = s_effective_telemetry_s;
     out->effective_position_s = s_effective_position_s;

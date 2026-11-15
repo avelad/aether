@@ -257,8 +257,13 @@ void svc_mesh_test_hold_query_completion(bool hold);
 bool svc_mesh_request_recent_nodeinfo(uint32_t node);
 
 #ifdef AETHER_SIM
-/* Advance one pending DM to its timeout without waiting for real airtime. */
+/* Checkpoints use an isolated test clock; the host clock is never changed. */
+void svc_mesh_test_history_clock(bool trusted, uint64_t utc);
+void svc_mesh_test_history_flush(void);
+void svc_mesh_test_history_state(unsigned *candidates, unsigned *samples, bool *restored,
+    uint32_t *reads, uint32_t *writes);
 void svc_mesh_test_beacon_due(bool clear_cooldown);
+/* Advance one pending DM to its timeout without waiting for real airtime. */
 void svc_mesh_test_expire_dm(uint32_t id);
 /* Age the active traceroute without a 30-second UI test delay. */
 void svc_mesh_test_age_trace(uint32_t seconds);

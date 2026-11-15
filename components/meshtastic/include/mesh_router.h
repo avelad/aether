@@ -35,9 +35,11 @@ typedef struct {
 #define MESH_ROUTE_TTL_S 1800u
 #define MESH_ROUTE_NEIGHBOR_S 7200u
 #define MESH_ROUTE_TX_TTL_S 900u
+#define MESH_ROUTE_CANDIDATE_NEIGHBOR_S 120u
 
 typedef struct {
     uint32_t peer, via, heard_s;
+    bool candidate, probed;
 } mesh_route_entry_t;
 typedef struct {
     uint32_t peer, id, sent_s;
@@ -59,6 +61,8 @@ typedef struct {
     uint16_t route_cursor, tx_cursor, neighbor_cursor;
     uint32_t neighbor_overflow_s;
     bool neighbor_overflow;
+    bool candidate_location_ok;
+    uint32_t route_revision;
 } mesh_router_t;
 
 void mesh_router_init(mesh_router_t *r, uint32_t node_num);
@@ -85,6 +89,12 @@ void mesh_router_reply(mesh_router_t *r, const mesh_header_t *h,
                        uint32_t request_id, uint32_t now);
 uint8_t mesh_router_next_hop(mesh_router_t *r, uint32_t peer, uint32_t now);
 void mesh_router_forget_route(mesh_router_t *r, uint32_t peer);
+/* Restored hints have no restored neighbours or transaction evidence. They
+ * get one provisional try only with a current local position and a freshly
+ * heard, unambiguous relay. A fresh ACK/echo exchange confirms them normally. */
+bool mesh_router_restore_route(mesh_router_t *r, uint32_t peer, uint32_t via,
+    uint32_t remaining_s, bool probed, uint32_t now);
+void mesh_router_clear_routes(mesh_router_t *r);
 uint8_t mesh_router_reply_hops(const mesh_header_t *request, bool has_bitfield, uint8_t configured);
 
 #ifdef __cplusplus

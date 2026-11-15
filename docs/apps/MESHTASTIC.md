@@ -337,7 +337,8 @@ NodeInfo uses a three-hour base. Manual announcements keep manual priority.
 Automatic hops apply exclusively to our periodic Position, Telemetry and
 NodeInfo broadcasts. Chats, DMs, alerts, waypoints, traceroute and directed
 identity exchanges retain their configured hop budget. This node remains
-**CLIENT_MUTE**, without forwarding other nodes' packets or learning next hops.
+**CLIENT_MUTE**, without forwarding other nodes' packets. Directed next-hop
+hints for our own traffic are described in §5.1.
 The hop history is passive and profile-local: 128 uniformly sampled hash
 records, eight distance buckets and a 13-hour seen bitmap. Admission/filtering
 sampling denominators rise at 80% capacity; counting keeps the elevated filter
@@ -348,14 +349,43 @@ reductions. Recommendations update hourly; quiet networks regain one hop per
 hour. Density alone does not lower hops. Cold or expired histories fall back
 to the user's maximum and a recommendation never exceeds it.
 
-The histogram key includes the actual carrier, including frequencies derived
-from the primary channel. Four radio-profile histories are kept in RAM during a boot; switching back ages
-that profile's history without mixing traffic from another frequency/modem.
-A fifth profile replaces one slot. Reboot starts a fresh warm-up; histogram
-persistence across power loss is not implemented. The pure scheduler and policy
-have independent timing/count vectors in `test_mesh_access.c`; the production
-service and six-language UI run through `test/host/run_mesh_air.py` on both
-panels and orientations. Physical validation is recorded in ROADMAP Phase 6.
+Four radio contexts share an atomic, SHA-256-checked checkpoint in internal
+LittleFS (`/store/mesh-history.bin`), independent of the card. The context digest
+binds the identity, actual frequency, region, bandwidth, spreading factor,
+coding rate, signature policy, each channel's enabled/AEAD state and each
+enabled channel's name and PSK. Raw identity/channel keys are not serialized. A fifth context
+replaces one slot. Saving is supervisor-owned: a 30-second debounce and at most
+one successful write per minute; failures retain RAM state and back off for
+five minutes. An abrupt shutdown can lose the latest uncheckpointed minute.
+
+Recovery requires a trustworthy UTC clock; an unknown clock defers loading.
+Absolute age includes time powered off. Future checkpoints, clock rollback or
+large clock discontinuities discard the affected evidence; histograms expire
+after 13 hours. A delayed clock cannot overwrite already collected live data.
+Congestion estimates, EMA, live neighbors and request/ACK evidence are never
+restored. Automatic hops start at the configured maximum. Recovered histograms
+need 40 distinct newly decoded, policy-accepted RF peers with known hop counts
+and fresh congestion confirmations before reducing it. During this validation
+period, the recommendation is at least the largest freshly observed distance
+plus one, bounded by the configured maximum. The conservative validation lasts
+until the saved histogram's window has aged out.
+
+A reliable local GPS fix can invalidate the active context after movement more
+than 500 m from a fixed saved anchor; incremental movement cannot drag that
+anchor along. Only a local 0.001-degree anchor is stored. The first reliable fix
+also separates observations gathered without a location. Validation reads only
+an already available fix: it neither acquires GPS nor enables position sharing.
+A fix must be no older than five seconds, use at least four satellites and have
+HDOP above zero and no greater than five. Without GPS, fresh RF learning still
+works; restored route probes stay disabled. Already prepared or transmitted
+frames can finish; subsequent preparations use the current policy.
+
+Independent scheduler/count vectors run in `test_mesh_access.c` and the private
+checkpoint wire fixture in `test_mesh_history.c`. The production service runs
+separate-process restart, movement, clock, channel-binding, corruption and
+failed-write checks through `test/host/run_mesh_history.py`. The six-language
+controls run through `test/host/run_mesh_air.py` on both panels/orientations.
+Physical validation is recorded in ROADMAP Phase 6.
 
 ---
 
@@ -1464,7 +1494,14 @@ Only policy-accepted direct radio observations enter the neighbor resolver;
 MQTT and undecodable traffic cannot seed it. Exhausting its neighbor capacity
 makes hint selection fall back safely. Route hints expire after 30 minutes,
 neighbor observations after two hours and request evidence after 15 minutes.
-Caches reset on radio reconfiguration and do not persist across reboots.
+Reconfiguration and reboot restore unexpired hints only as candidates from the
+matching checkpoint context. Candidates require a fresh local fix within 500 m
+of their saved anchor and an unambiguous relay heard directly in this session
+within 120 seconds. Each gets one provisional selection; without a fresh
+successful exchange, the next selection floods. The consumed-probe flag is
+checkpointed. Saving or restarting never extends the original 30-minute expiry.
+Missing GPS, an expired route, a changed context or detected movement falls back
+to flooding while ordinary live route learning remains available.
 
 The first send and ordinary retry use a fresh, unambiguous hint when available.
 The last of three DM transmissions clears it and falls back to managed flooding.

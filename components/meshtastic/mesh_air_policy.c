@@ -7,6 +7,7 @@ void mesh_air_policy_init(mesh_air_policy_t *s, uint64_t now, uint16_t seed)
     s->hour_ms = s->smooth_ms = now;
     s->sample_ms = now + 30000u;
     s->seed = seed; s->admission = s->filtering = 1; s->recommendation = 7;
+    s->revision = 1;
 }
 static bool passes(uint16_t hash, unsigned denominator) { return !(hash & (denominator - 1)); }
 void mesh_air_policy_heard(mesh_air_policy_t *s, uint32_t node, uint8_t hops)
@@ -16,7 +17,9 @@ void mesh_air_policy_heard(mesh_air_policy_t *s, uint32_t node, uint8_t hops)
     if (hops > 7) hops = 7;
     for (unsigned i = 0; i < s->count; i++) {
         if ((uint16_t)s->records[i] == hash) {
-            s->records[i] = (s->records[i] & 0xfff80000u) | ((uint32_t)hops << 16) | hash | (1u << 19);
+            const uint32_t next = (s->records[i] & 0xfff80000u) | ((uint32_t)hops << 16) | hash | (1u << 19);
+            if (next != s->records[i]) s->revision++;
+            s->records[i] = next;
             return;
         }
     }
@@ -25,6 +28,7 @@ void mesh_air_policy_heard(mesh_air_policy_t *s, uint32_t node, uint8_t hops)
         for (unsigned i = 0; i < s->count; i++)
             if (s->records[i] >> 19) s->records[n++] = s->records[i];
         s->count = (uint8_t)n;
+        s->revision++;
         if (n * 100u / 128 >= 80 && s->admission < 128) {
             s->admission *= 2;
             if (s->filtering < s->admission) s->filtering = s->admission;
@@ -36,8 +40,18 @@ void mesh_air_policy_heard(mesh_air_policy_t *s, uint32_t node, uint8_t hops)
         }
     }
     /* A trim can change the admission gate. Apply it to this new record too. */
-    if (s->count < 128 && passes(hash, s->admission))
+    if (s->count < 128 && passes(hash, s->admission)) {
         s->records[s->count++] = hash | ((uint32_t)hops << 16) | (1u << 19);
+        s->revision++;
+    }
+}
+
+void mesh_air_policy_validate_heard(mesh_air_policy_t *s, uint32_t node, uint8_t hops)
+{
+    if (!s || !s->restored || !node || node == UINT32_MAX || hops > 7) return;
+    if (hops > s->validation_max_hop) s->validation_max_hop = hops;
+    for (unsigned i = 0; i < s->validation_count; i++) if (s->validation_peers[i] == node) return;
+    if (s->validation_count < 40) s->validation_peers[s->validation_count++] = node;
 }
 static void roll_hour(mesh_air_policy_t *s)
 {
@@ -67,6 +81,12 @@ static void roll_hour(mesh_air_policy_t *s)
         s->records[i] = (r & 0x7ffffu) | (((r >> 19) << 1 & 0x1fffu) << 19);
     }
     s->warm = total != 0;
+    s->revision++;
+    if (s->restored && ++s->restored_hours >= 13) {
+        s->restored = false;
+        s->recommendation = 7;
+        s->warm = false;
+    }
 }
 void mesh_air_policy_tick(mesh_air_policy_t *s, uint64_t now, float util)
 {
@@ -98,11 +118,15 @@ void mesh_air_policy_tick(mesh_air_policy_t *s, uint64_t now, float util)
         if (hours > 14) hours = 14;
         while (hours--) roll_hour(s);
     }
+    if (s->restored) s->warm = s->validation_count >= 40 && s->congested;
 }
 uint8_t mesh_air_policy_hops(const mesh_air_policy_t *s, uint8_t max, bool enabled)
 {
     if (max > 7) max = 7;
-    return enabled && s->warm && s->recommendation < max ? s->recommendation : max;
+    uint8_t recommendation = s->recommendation;
+    if (s->restored && recommendation <= s->validation_max_hop)
+        recommendation = s->validation_max_hop < 7 ? s->validation_max_hop + 1 : 7;
+    return enabled && s->warm && recommendation < max ? recommendation : max;
 }
 uint32_t mesh_air_policy_interval(uint32_t base, unsigned online, uint8_t sf, uint32_t bw, bool enabled)
 {

@@ -1090,3 +1090,13 @@ directed query matching/timeouts, opt-in responses and cancellation. Its UI
 pass exercises node-detail queries, nine received report types, all scalar
 labels/units and the picker on both panels/orientations in six languages.
 The isolated card/configuration never changes attached hardware.
+
+
+`python3 test/host/run_mesh_history.py` uses separate simulator processes and
+actual checkpoint files to check offline aging, conservative startup, fresh
+relay/location gates, a single provisional route selection, movement while off,
+unknown/delayed/rolled-back clocks, changed channels, corrupt files and failed
+atomic-write recovery. Its test clock never changes the host clock. GPS is
+acquired by the fixture, not by persistence. `test_mesh_history.c` also checks an
+independently encoded protobuf/SHA-256 vector under ASan/UBSan. Host filesystem
+checks do not establish LittleFS power-cut safety or physical RF interoperability.

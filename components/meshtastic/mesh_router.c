@@ -84,7 +84,7 @@ void mesh_router_neighbor(mesh_router_t *r, const mesh_header_t *h, uint32_t now
     r->neighbors[slot] = (mesh_route_entry_t){.peer = h->from, .heard_s = now};
 }
 
-static uint32_t route_resolve(mesh_router_t *r, uint8_t byte, uint32_t now)
+static uint32_t route_resolve(mesh_router_t *r, uint8_t byte, uint32_t now, uint32_t ttl)
 {
     if (!byte || byte == (uint8_t)r->node_num ||
         (r->neighbor_overflow && route_fresh(now, r->neighbor_overflow_s, MESH_ROUTE_NEIGHBOR_S))) return 0;
@@ -92,7 +92,7 @@ static uint32_t route_resolve(mesh_router_t *r, uint8_t byte, uint32_t now)
     for (unsigned i = 0; i < MESH_ROUTE_NEIGHBORS; i++) {
         const mesh_route_entry_t *n = &r->neighbors[i];
         if (!n->peer || (uint8_t)n->peer != byte ||
-            !route_fresh(now, n->heard_s, MESH_ROUTE_NEIGHBOR_S)) continue;
+            !route_fresh(now, n->heard_s, ttl)) continue;
         if (found && found != n->peer) return 0;
         found = n->peer;
     }
@@ -149,12 +149,13 @@ void mesh_router_reply(mesh_router_t *r, const mesh_header_t *h, uint32_t reques
         const uint8_t byte = direct ? (uint8_t)h->from : h->relay_node;
         bool candidate = direct;
         for (unsigned k = 0; k < t->relayer_count; k++) if (t->relayers[k] == byte) candidate = true;
-        const uint32_t via = candidate ? route_resolve(r, byte, now) : 0;
+        const uint32_t via = candidate ? route_resolve(r, byte, now, MESH_ROUTE_NEIGHBOR_S) : 0;
         if (!via || (direct && via != h->from)) return;
         unsigned slot = MESH_ROUTE_SLOTS;
         for (unsigned k = 0; k < MESH_ROUTE_SLOTS; k++) if (r->routes[k].peer == h->from) { slot = k; break; }
         if (slot == MESH_ROUTE_SLOTS) slot = r->route_cursor++ % MESH_ROUTE_SLOTS;
         r->routes[slot] = (mesh_route_entry_t){.peer = h->from, .via = via, .heard_s = now};
+        r->route_revision++;
         t->complete = true;
         return;
     }
@@ -166,9 +167,18 @@ uint8_t mesh_router_next_hop(mesh_router_t *r, uint32_t peer, uint32_t now)
     for (unsigned i = 0; i < MESH_ROUTE_SLOTS; i++) {
         mesh_route_entry_t *e = &r->routes[i];
         if (e->peer != peer) continue;
-        if (route_fresh(now, e->heard_s, MESH_ROUTE_TTL_S) &&
-            route_resolve(r, (uint8_t)e->via, now) == e->via) return (uint8_t)e->via;
-        e->peer = 0;
+        if (!route_fresh(now, e->heard_s, MESH_ROUTE_TTL_S)) {
+            e->peer = 0; r->route_revision++; return 0;
+        }
+        if (e->candidate) {
+            if (!r->candidate_location_ok || e->probed ||
+                route_resolve(r, (uint8_t)e->via, now, MESH_ROUTE_CANDIDATE_NEIGHBOR_S) != e->via ||
+                route_resolve(r, (uint8_t)e->via, now, MESH_ROUTE_NEIGHBOR_S) != e->via) return 0;
+            e->probed = true; r->route_revision++;
+            return (uint8_t)e->via;
+        }
+        if (route_resolve(r, (uint8_t)e->via, now, MESH_ROUTE_NEIGHBOR_S) == e->via) return (uint8_t)e->via;
+        e->peer = 0; r->route_revision++;
     }
     return 0;
 }
@@ -176,7 +186,39 @@ uint8_t mesh_router_next_hop(mesh_router_t *r, uint32_t peer, uint32_t now)
 void mesh_router_forget_route(mesh_router_t *r, uint32_t peer)
 {
     if (!r) return;
-    for (unsigned i = 0; i < MESH_ROUTE_SLOTS; i++) if (r->routes[i].peer == peer) r->routes[i].peer = 0;
+    for (unsigned i = 0; i < MESH_ROUTE_SLOTS; i++) if (r->routes[i].peer == peer) {
+        r->routes[i].peer = 0; r->route_revision++;
+    }
+}
+
+bool mesh_router_restore_route(mesh_router_t *r, uint32_t peer, uint32_t via,
+    uint32_t remaining, bool probed, uint32_t now)
+{
+    if (!r || !peer || !via || peer == r->node_num || via == r->node_num ||
+        peer == MESH_NODE_BROADCAST || via == MESH_NODE_BROADCAST ||
+        !(uint8_t)via || (uint8_t)via == (uint8_t)r->node_num ||
+        !remaining || remaining > MESH_ROUTE_TTL_S) return false;
+    unsigned slot = MESH_ROUTE_SLOTS;
+    for (unsigned i = 0; i < MESH_ROUTE_SLOTS; i++) {
+        if (r->routes[i].peer == peer) return false;
+        if (slot == MESH_ROUTE_SLOTS && !r->routes[i].peer) slot = i;
+    }
+    if (slot == MESH_ROUTE_SLOTS) return false;
+    r->routes[slot] = (mesh_route_entry_t){.peer = peer, .via = via,
+        .heard_s = now - (MESH_ROUTE_TTL_S - remaining), .candidate = true, .probed = probed};
+    r->route_revision++;
+    return true;
+}
+
+void mesh_router_clear_routes(mesh_router_t *r)
+{
+    if (!r) return;
+    memset(r->routes, 0, sizeof r->routes);
+    memset(r->neighbors, 0, sizeof r->neighbors);
+    memset(r->route_tx, 0, sizeof r->route_tx);
+    r->route_cursor = r->tx_cursor = r->neighbor_cursor = 0;
+    r->neighbor_overflow = r->candidate_location_ok = false;
+    r->route_revision++;
 }
 
 /* RoutingModule::getHopLimitForResponse, firmware v2.8.2.d5f1619. */
