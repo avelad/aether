@@ -14,11 +14,13 @@ static const uint8_t REMOTE_VARIANTS[] = {0, 2, 3, 4, 5, 7, 11, 8, 6, 9};
 
 typedef struct {
     lv_obj_t *root, *readings, *position_status, *telemetry_status, *position_button, *telemetry_button;
+    lv_obj_t *body, *left, *right;
     lv_timer_t *timer;
     uint32_t target, revision;
     svc_mesh_query_kind_t kind;
     svc_mesh_tx_t errors[2];
     bool wake_held;
+    bool layout_ready, wide;
 } remote_node_t;
 static uint32_t s_remote_target;
 static svc_mesh_query_kind_t s_remote_kind = SVC_MESH_QUERY_DEVICE;
@@ -139,19 +141,42 @@ static void remote_select(lv_event_t *e)
     ctx->errors[1] = SVC_MESH_TX_OK;
     remote_status(ctx); remote_readings(ctx);
 }
+
+/* Reparent the existing cards once per orientation change. The detail keeps
+ * its metadata first in portrait; no widgets are built from a size event. */
+static void remote_layout(lv_event_t *event)
+{
+    remote_node_t *ctx = lv_event_get_user_data(event);
+    const bool wide = screen_wide();
+    if (ctx->layout_ready && ctx->wide == wide) return;
+    ctx->layout_ready = true;
+    ctx->wide = wide;
+    lv_obj_set_parent(ctx->root, wide ? ctx->left : ctx->right);
+    if (wide) {
+        lv_obj_move_to_index(ctx->readings, 0);
+    } else {
+        lv_obj_move_to_index(ctx->readings, -1);
+        lv_obj_move_to_index(ctx->root, -1);
+    }
+}
+
 static void remote_deleted(lv_event_t *e)
 {
     remote_node_t *ctx = lv_event_get_user_data(e);
+    lv_obj_remove_event_cb_with_user_data(ctx->body, remote_layout, ctx);
     if (ctx->timer) lv_timer_delete(ctx->timer);
     if (ctx->wake_held) os_power_wake_unlock();
     lv_free(ctx);
 }
 
-static void remote_node_create(lv_obj_t *left, lv_obj_t *right, uint32_t target)
+static void remote_node_create(lv_obj_t *body, lv_obj_t *left, lv_obj_t *right, uint32_t target)
 {
     remote_node_t *ctx = lv_malloc_zeroed(sizeof *ctx);
     if (!ctx) return;
     ctx->target = target;
+    ctx->body = body;
+    ctx->left = left;
+    ctx->right = right;
     ctx->kind = s_remote_target == target ? s_remote_kind : SVC_MESH_QUERY_DEVICE;
     ctx->root = group_card(left);
     ctx->readings = group_card(right);
@@ -184,5 +209,7 @@ static void remote_node_create(lv_obj_t *left, lv_obj_t *right, uint32_t target)
     lv_obj_set_width(note, LV_PCT(100)); lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
     ctx->revision = svc_mesh_query_revision();
     remote_readings(ctx); remote_status(ctx);
+    lv_obj_add_event_cb(body, remote_layout, LV_EVENT_SIZE_CHANGED, ctx);
+    lv_obj_send_event(body, LV_EVENT_SIZE_CHANGED, NULL);
     ctx->timer = lv_timer_create(remote_tick, 250, ctx);
 }

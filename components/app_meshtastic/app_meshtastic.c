@@ -4521,7 +4521,6 @@ static void node_detail_create(lv_obj_t *root)
     }
 
     if (n->num != s_cfg.node_num) {
-        remote_node_create(colA, colB, n->num);
         trace_card_create(colB, n->num);
     }
 
@@ -4681,6 +4680,8 @@ static void node_detail_create(lv_obj_t *root)
         kv_row(c, N(N_POWER_CURRENT), v, C_T1);
     }
     if (lv_obj_get_child_count(c) == 0) lv_obj_set_hidden(c, true);
+    if (n->num != s_cfg.node_num)
+        remote_node_create(body, colA, colB, n->num);
 }
 
 /* The detail only snapshots the service's last route. Transmitting is confined

@@ -689,8 +689,10 @@ A node's detail contains **Request location** and **Request telemetry**, with a
 selector for Device, Environment, Air quality, Power, Health, Soil and water,
 Host system, Radio statistics and Traffic management. Opening the view or
 selecting a report is read-only. The same view is reachable from Maps.
-Portrait stacks the controls and readings; landscape uses the detail's two
-columns. Pending queries hold the screen awake and release the hold when the
+Portrait places received readings after the node's metadata and the query
+controls last, below the readings. Landscape uses the detail's two columns.
+Rotating moves the existing cards and preserves the selected report and query
+state. Pending queries hold the screen awake and release the hold when the
 view closes or the query finishes.
 
 Queries are directed `POSITION_APP` or `TELEMETRY_APP` packets with
