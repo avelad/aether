@@ -29,6 +29,22 @@ and renaming it would rewrite more files than it would clarify.
 
 ---
 
+## Preserving settings when flashing
+
+Before writing a partition table to an existing device, read its current
+partition table and compare the `storage` offset and size with the target
+image. NVS and microSD survival do not establish LittleFS survival. An app-only
+reflash preserves the storage layout; a full CLI flash also writes the partition
+table, and LittleFS initialization formats an unmountable storage partition.
+
+If the storage geometry differs, keep a verified backup before flashing:
+read the original partition, compare its digest against the device, extract
+its files, and build a filesystem for the destination geometry. Verify every
+restored file byte-for-byte before writing that filesystem. Preserve the
+Meshtastic private key as well as channels and other saved files. Flash dumps
+and extracted settings contain secrets and stay outside Git. The measured V1
+USB-UART CLI read rate is 230400 baud (§2.7).
+
 ## 1. The five builds
 
 | npm id | Board | Chip | Build dir | App binary |
