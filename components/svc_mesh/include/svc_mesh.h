@@ -18,6 +18,7 @@
 #include "mesh_msgs.h"
 #include "mesh_url.h"
 #include "mesh_proto.h"
+#include "mesh_telemetry.h"
 #include "mesh_waypoints.h"
 #include "mesh_geofence.h"
 
@@ -209,6 +210,31 @@ void svc_mesh_status_info(svc_mesh_status_info_t *out);
  * Send an empty directed NODEINFO_APP with want_response set, as official
  * clients do. Broadcast requests are refused to avoid a reply storm. */
 svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node);
+
+/* Queries are directed, rate-limited, and matched to source, request ID and
+ * variant. A radio ACK does not complete a data query. Sharing remains opt-in. */
+typedef enum {
+    SVC_MESH_QUERY_POSITION, SVC_MESH_QUERY_DEVICE, SVC_MESH_QUERY_ENVIRONMENT,
+    SVC_MESH_QUERY_AIR, SVC_MESH_QUERY_POWER, SVC_MESH_QUERY_HEALTH,
+    SVC_MESH_QUERY_SOIL, SVC_MESH_QUERY_HOST, SVC_MESH_QUERY_LOCAL,
+    SVC_MESH_QUERY_TRAFFIC, SVC_MESH_QUERY_COUNT
+} svc_mesh_query_kind_t;
+typedef enum {
+    SVC_MESH_QUERY_IDLE, SVC_MESH_QUERY_QUEUED, SVC_MESH_QUERY_WAITING,
+    SVC_MESH_QUERY_RECEIVED, SVC_MESH_QUERY_TIMEOUT, SVC_MESH_QUERY_FAILED
+} svc_mesh_query_state_t;
+typedef struct {
+    svc_mesh_query_state_t state;
+    uint32_t target, request_id, revision, routing_error, cooldown_s;
+} svc_mesh_query_t;
+svc_mesh_tx_t svc_mesh_query_start(uint32_t node, svc_mesh_query_kind_t kind);
+void svc_mesh_query_snapshot(uint32_t node, svc_mesh_query_kind_t kind, svc_mesh_query_t *out);
+bool svc_mesh_telemetry_snapshot(uint32_t node, uint8_t variant, mesh_telemetry_report_t *out);
+uint32_t svc_mesh_query_revision(void);
+#ifdef AETHER_SIM
+void svc_mesh_test_expire_queries(void);
+void svc_mesh_test_hold_query_completion(bool hold);
+#endif
 
 /* When a node detail lacks a name or role, request identity only for a node
  * heard in the last five minutes. Repeated opens within one minute reuse the

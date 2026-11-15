@@ -146,6 +146,9 @@ typedef struct {
     bool        alert;         /* ALERT_APP, with a BEL for stock alert bells */
     bool        paging, page_ack;
     uint32_t    page_id;
+    bool        query, query_reply;
+    svc_mesh_query_kind_t query_kind;
+    uint32_t query_request_id;
     bool        nodeinfo;      /* an announcement rather than a text message */
     bool        nodeinfo_request; /* directed identity exchange */
     uint32_t    nodeinfo_reply_id;
@@ -335,6 +338,25 @@ static svc_mesh_tx_t txq_push_locked(const txq_item_t *it);
 static void lock(void);
 static void unlock(void);
 
+static const uint8_t QUERY_VARIANTS[SVC_MESH_QUERY_COUNT] = {0, 2, 3, 4, 5, 7, 11, 8, 6, 9};
+static svc_mesh_query_t s_queries[SVC_MESH_QUERY_COUNT];
+static int64_t s_query_deadline[SVC_MESH_QUERY_COUNT], s_query_last[SVC_MESH_QUERY_COUNT];
+static int64_t s_query_reply_last[SVC_MESH_QUERY_COUNT];
+static uint32_t s_query_revision;
+static struct { mesh_header_t header; int8_t channel; uint8_t kind, hops; } s_query_answers[4];
+static unsigned s_query_answer_head, s_query_answer_count;
+#ifdef AETHER_SIM
+static bool s_query_test_hold_completion;
+#endif
+static void route_rx_ready_locked(uint32_t request_id);
+static void route_tx_outcome_locked(unsigned slot, const mesh_access_job_t *result);
+static void query_answers_tick(void);
+EXT_RAM_BSS_ATTR static mesh_telemetry_report_t s_rx_telemetry;
+static void query_received(const mesh_header_t *h, const mesh_data_t *d, int variant, bool valid);
+static void query_answer(const mesh_header_t *h, const mesh_msg_t *msg, int kind);
+static void query_finished(const txq_item_t *it, bool ok);
+static bool query_reply_allowed(const txq_item_t *it);
+
 static bool request_nodeinfo_throttled(uint32_t node, bool global_limit)
 {
     const mesh_node_t *known = mesh_nodedb_find(node);
@@ -427,7 +449,9 @@ void svc_mesh_telemetry_configure(const mesh_config_t *cfg)
         s_telemetry.revision++;
         telemetry_reschedule_locked(esp_timer_get_time());
         for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++)
-            if (s_flight[i].token && s_flight[i].item.telemetry)
+            if (s_flight[i].token && (s_flight[i].item.telemetry ||
+                (s_flight[i].item.query && s_flight[i].item.query_reply &&
+                 s_flight[i].item.query_kind != SVC_MESH_QUERY_POSITION)))
                 mesh_phy()->withdraw(s_flight[i].token);
     }
     unlock();
@@ -1015,6 +1039,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         return;
     }
     s_heard++;
+    if (h.from == s_node_num) {
+        lock(); route_rx_ready_locked(h.id); mesh_router_echo(&s_router, &h, buf + MESH_HEADER_LEN,
+            len - MESH_HEADER_LEN, (uint32_t)(esp_timer_get_time() / 1000000LL)); unlock();
+    }
     if (!h.via_mqtt && h.from != s_node_num && h.from != MESH_NODE_BROADCAST && h.from) {
         const int hops = mesh_header_hops_away(&h);
         lock(); mesh_air_policy_heard(&s_air_profiles[s_air_profile_slot].policy, h.from,
@@ -1089,7 +1117,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
     s_decoded++;
 
     /* This handheld records packets it has seen but never relays them. */
-    const mesh_rx_t verdict = mesh_router_rx(&s_router, &h);
+    lock(); const mesh_rx_t verdict = mesh_router_rx(&s_router, &h); unlock();
 
     /* OUR OWN PACKET, REPEATED BY SOMEBODY. Nothing ever took a message out of
      * MESH_MSG_SENDING, so every message we sent said "sending, attempt 1" for
@@ -1135,6 +1163,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
      * transmitter cannot hear on our channel. */
     const uint32_t now_s = (uint32_t)time(NULL);
     const int hops = mesh_header_hops_away(&h);
+    lock(); mesh_router_neighbor(&s_router, &h, (uint32_t)(esp_timer_get_time() / 1000000LL)); unlock();
     if (decoded && h.from != s_node_num) {
         mesh_node_t *heard = mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
         if (heard) {
@@ -1170,6 +1199,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         memset(&a, 0, sizeof a);
         a.ack = true;
         a.ack_id = h.id;
+        a.trace_reply_hops = mesh_router_reply_hops(&h, msg.data.has_bitfield, s_hop_limit);
         a.to = h.from;
         a.id = esp_random();
         /* Sealed if theirs was. msg.channel is -1 exactly when the PKC path
@@ -1239,6 +1269,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                 s_signature_policy == MESH_SIGNATURE_COMPATIBLE ||
                 !known_identity || !known_identity->xeddsa_signer;
             if (identity_allowed && mesh_user_decode(msg.data.payload, msg.data.payload_len, &u)) {
+                query_received(&h, &msg.data, -1, true);
                 if (u.long_name[0] || u.short_name[0])
                     mesh_nodedb_set_user(h.from, u.long_name, u.short_name, u.hw_model);
                 /* Proto3 omits the default enum value: an actual User without
@@ -1278,16 +1309,21 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                 reply.to = h.from;
                 reply.id = esp_random();
                 reply.nodeinfo_reply_id = h.id;
+                reply.trace_reply_hops = mesh_router_reply_hops(&h, msg.data.has_bitfield, s_hop_limit);
                 txq_push(&reply);
             }
             break;
         }
         case MESH_PORT_POSITION: {
-            mesh_pos_t pos;
-            if (mesh_pos_decode(msg.data.payload, msg.data.payload_len, &pos) &&
-                pos.has_latlon) {
+            mesh_pos_t pos = {0};
+            const bool valid = !msg.data.payload_len || mesh_pos_decode(msg.data.payload, msg.data.payload_len, &pos);
+            if (valid && msg.data.want_response && h.to == s_node_num && !msg.data.request_id)
+                query_answer(&h, &msg, SVC_MESH_QUERY_POSITION);
+            if (valid && pos.has_latlon && pos.latitude_i >= -900000000 && pos.latitude_i <= 900000000 &&
+                pos.longitude_i >= -1800000000 && pos.longitude_i <= 1800000000) {
                 mesh_nodedb_set_position(h.from, pos.latitude_i, pos.longitude_i,
                                          pos.has_altitude, pos.altitude_m);
+                query_received(&h, &msg.data, 0, true);
                 if (h.from != s_node_num) {
                     const mesh_node_t *n = mesh_nodedb_find(h.from);
                     lock();
@@ -1314,6 +1350,17 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
             break;
         }
         case MESH_PORT_TELEMETRY: {
+            if (!mesh_telemetry_decode(msg.data.payload, msg.data.payload_len, &s_rx_telemetry)) break;
+            if (msg.data.want_response && h.to == s_node_num && !msg.data.request_id) {
+                for (int kind = 1; kind < SVC_MESH_QUERY_COUNT; kind++)
+                    if (QUERY_VARIANTS[kind] == s_rx_telemetry.variant) query_answer(&h, &msg, kind);
+            }
+            const bool empty_request = msg.data.want_response && !msg.data.request_id && !s_rx_telemetry.has_fields;
+            const bool has_readings = !empty_request && (s_rx_telemetry.count || s_rx_telemetry.text[0]);
+            if (has_readings) {
+                lock(); mesh_telemetry_store(h.from, now_s, &s_rx_telemetry); s_query_revision++; unlock();
+                query_received(&h, &msg.data, s_rx_telemetry.variant, true);
+            }
             mesh_device_metrics_t metrics;
             mesh_environment_metrics_t env;
             mesh_power_metrics_t power;
@@ -1332,6 +1379,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                          (unsigned)h.from, (unsigned)msg.data.request_id);
                 break;
             }
+            query_received(&h, &msg.data, -1, true);
             if (h.to == s_node_num && msg.data.request_id == 0 &&
                 msg.data.want_response &&
                 h.from != s_node_num) {
@@ -1593,6 +1641,16 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
 
             const uint32_t rid = msg.data.request_id;
             if (rid == 0) break;
+            if (!err) query_received(&h, &msg.data, -1, true);
+            else {
+                lock();
+                for (int k = 0; k < SVC_MESH_QUERY_COUNT; k++) if (s_queries[k].state == SVC_MESH_QUERY_WAITING &&
+                    s_queries[k].request_id == rid && s_queries[k].target == h.from) {
+                    s_queries[k].state = SVC_MESH_QUERY_FAILED; s_queries[k].routing_error = err;
+                    s_queries[k].revision = ++s_query_revision;
+                }
+                unlock();
+            }
 
             mesh_ack_proof_t proof = MESH_ACK_ABSENT;
             const mesh_hist_t *sent = NULL;
@@ -1640,6 +1698,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
             unlock();
 
             if (err == 0) {
+                if (expected_peer && h.from != expected_peer) break;
                 if (mesh_msgs_ack(rid)) {
                     pending_finish(rid);
                     s_dirty = true;
@@ -1650,6 +1709,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                 /* A refusal is information the sender is owed. Leaving it in
                  * SENDING until the retries run out would show a spinner for
                  * a message the mesh has already given up on. */
+                if (expected_peer && h.from != expected_peer) break;
                 if (mesh_msgs_nak(rid)) {
                     pending_finish(rid);
                     s_dirty = true;
@@ -1779,7 +1839,8 @@ static bool build_radio_cfg(void)
     lock();
     snprintf(s_status, sizeof s_status, "%s", cfg.status);
     unlock();
-    mesh_router_init(&s_router, cfg.node_num);
+    lock(); mesh_router_init(&s_router, cfg.node_num);
+    mesh_telemetry_clear(); s_query_revision++; unlock();
 
     /* What we already knew, so a reboot does not empty the node list. */
     svc_mesh_history_load();
@@ -1813,6 +1874,13 @@ static void radio_down(void)
     lock();
     mesh_gf_suspend(false);
     s_telemetry.revision++;
+    s_query_answer_count = 0; s_query_answer_head = 0;
+    for (int k = 0; k < SVC_MESH_QUERY_COUNT; k++) {
+        if (s_queries[k].state == SVC_MESH_QUERY_QUEUED || s_queries[k].state == SVC_MESH_QUERY_WAITING)
+            s_queries[k].state = SVC_MESH_QUERY_FAILED;
+        s_queries[k].revision = ++s_query_revision;
+        s_query_deadline[k] = 0;
+    }
     s_telemetry.queued[0] = s_telemetry.queued[1] = false;
     unlock();
     s_status_queued = false;
@@ -1920,6 +1988,7 @@ static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
 
 static void tx_failed(const txq_item_t *it)
 {
+    if (it->query) { query_finished(it, false); return; }
     if (it->trace && !it->trace_reply) {
         lock();
         if (s_trace.request_id == it->id && s_trace.state == SVC_MESH_TRACE_QUEUED) {
@@ -1942,7 +2011,7 @@ static void tx_failed(const txq_item_t *it)
         s_position_queued = false;
         s_position_retry_after_us = esp_timer_get_time() + POSITION_RETRY_US;
     }
-    if (it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->telemetry) {
+    if (it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->query) {
         lock();
         const int i = pending_find(it->id);
         if (i >= 0) s_dm_pending[i].active = false;
@@ -1962,6 +2031,14 @@ static void tx_failed(const txq_item_t *it)
 /* Serialize one queued item. Runs on the mesh task, never on the UI. */
 static void tx_one(const txq_item_t *it)
 {
+    if (it->query) {
+        if (it->query_reply) { if (!query_reply_allowed(it)) return; }
+        else {
+            lock(); const bool current = s_queries[it->query_kind].request_id == it->id &&
+                s_queries[it->query_kind].state == SVC_MESH_QUERY_QUEUED; unlock();
+            if (!current) return;
+        }
+    }
     if (it->telemetry) {
         lock();
         const bool current = s_telemetry.enabled &&
@@ -2013,7 +2090,8 @@ static void tx_one(const txq_item_t *it)
         h.hop_start = h.hop_limit;
     }
     unlock();
-    if (it->trace_reply && it->trace_reply_hops <= MESH_HOP_MAX) {
+    if ((it->trace_reply || it->query_reply || it->ack || (it->nodeinfo && it->nodeinfo_reply_id)) &&
+        it->trace_reply_hops <= MESH_HOP_MAX) {
         h.hop_limit = it->trace_reply_hops;
         h.hop_start = it->trace_reply_hops;
     }
@@ -2046,7 +2124,15 @@ static void tx_one(const txq_item_t *it)
     mesh_data_t d;
     memset(&d, 0, sizeof d);
 
-    if (it->paging) {
+    if (it->query) {
+        d.portnum = it->query_kind == SVC_MESH_QUERY_POSITION ? MESH_PORT_POSITION : MESH_PORT_TELEMETRY;
+        d.payload = it->trace_payload;
+        d.payload_len = it->trace_payload_len;
+        d.want_response = !it->query_reply;
+        d.request_id = it->query_reply ? it->query_request_id : 0;
+        h.to = it->to;
+        h.want_ack = !it->query_reply;
+    } else if (it->paging) {
         mesh_paging_packet_t p = {.kind = it->page_ack ? MESH_PAGING_CONFIRM : MESH_PAGING_PAGE,
                                   .id = it->page_id};
         if (!it->page_ack) {
@@ -2281,13 +2367,16 @@ static void tx_one(const txq_item_t *it)
 #endif
 
 queue_frame:
+    /* Builders normalize wire fields (PKI uses channel zero). Track exactly
+     * the header on air, including when restoring a cached retry. */
+    if (!mesh_header_unpack(frame, n, &h)) { tx_failed(it); return; }
     if (it->telemetry) {
         lock();
         const bool current = s_telemetry.enabled && it->telemetry_revision == s_telemetry.revision;
         unlock();
         if (!current) return; /* Selection changed while encoding/signing. */
     }
-    if (it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->telemetry) {
+    if (it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->query) {
         lock();
         const int pending = pending_find(it->id);
         if (pending >= 0) {
@@ -2303,13 +2392,26 @@ queue_frame:
         }
         unlock();
     }
+    if (h.to && h.to != MESH_NODE_BROADCAST) {
+        lock();
+        const int pending = pending_find(it->id);
+        const bool fallback = it->retry && pending >= 0 && s_dm_pending[pending].attempts >= DM_MAX_ATTEMPTS - 1;
+        if (fallback) mesh_router_forget_route(&s_router, h.to);
+        h.next_hop = fallback ? 0 : mesh_router_next_hop(&s_router, h.to,
+            (uint32_t)(esp_timer_get_time() / 1000000LL));
+        frame[14] = h.next_hop;
+        mesh_router_track(&s_router, &h, frame + MESH_HEADER_LEN, n - MESH_HEADER_LEN,
+            (uint32_t)(esp_timer_get_time() / 1000000LL));
+        unlock();
+    }
     unsigned slot = 0;
     while (slot < MESH_ACCESS_SLOTS && s_flight[slot].token) slot++;
     uint32_t token = ++s_next_token;
     if (!token) token = ++s_next_token;
     const uint8_t priority = it->ack || it->page_ack ? 0 : it->alert ? 1 : it->automatic ? 3 : 2;
     lock();
-    if (it->telemetry && (!s_telemetry.enabled || it->telemetry_revision != s_telemetry.revision)) {
+    if ((it->telemetry || (it->query && it->query_reply && it->query_kind != SVC_MESH_QUERY_POSITION)) &&
+        (!s_telemetry.enabled || it->telemetry_revision != s_telemetry.revision)) {
         unlock(); return;
     }
     if (slot == MESH_ACCESS_SLOTS || !mesh_phy()->submit(token, frame, n, priority)) {
@@ -2333,7 +2435,11 @@ static void tx_finished(const txq_item_t *it, const mesh_header_t *header,
         s_nodeinfo_queued = false;
         s_nodeinfo_next_us = esp_timer_get_time() + (ok ? (int64_t)effective_interval(10800u) * 1000000LL : TELEMETRY_RETRY_US);
     }
-    if (transmitted) mesh_router_sent(&s_router, &h);
+    if (transmitted) {
+        lock(); mesh_router_sent(&s_router, &h);
+        mesh_router_transmitted(&s_router, h.id, (uint32_t)(esp_timer_get_time() / 1000000LL)); unlock();
+    }
+    if (it->query) { query_finished(it, ok); return; }
     if (it->telemetry) {
         telemetry_finished(it, ok);
     }
@@ -2364,7 +2470,7 @@ static void tx_finished(const txq_item_t *it, const mesh_header_t *header,
         }
     }
 
-    if (it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->telemetry) {
+    if (it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->query) {
         lock();
         const int i = pending_find(it->id);
         if (i >= 0) {
@@ -2418,8 +2524,17 @@ static void tx_results(void)
     for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++) {
         if (!s_flight[i].token) continue;
         const txq_item_t *item = &s_flight[i].item;
+#ifdef AETHER_SIM
+        if (s_query_test_hold_completion && item->query && !item->query_reply) {
+            mesh_access_job_t retained;
+            mesh_phy()->result(s_flight[i].token, &retained, false);
+            continue;
+        }
+#endif
         lock();
-        const bool obsolete = (item->telemetry && (!s_telemetry.enabled || item->telemetry_revision != s_telemetry.revision)) ||
+        const bool telemetry = item->telemetry || (item->query && item->query_reply && item->query_kind != SVC_MESH_QUERY_POSITION);
+        const bool obsolete = (telemetry && (!s_telemetry.enabled || item->telemetry_revision != s_telemetry.revision)) ||
+            (item->query && !item->query_reply && s_queries[item->query_kind].request_id != item->id) ||
             (item->retry && pending_find(item->id) < 0);
         unlock();
         const int64_t queued = item->queued_us;
@@ -2429,7 +2544,11 @@ static void tx_results(void)
         mesh_access_job_t result;
         if (mesh_phy()->result(s_flight[i].token, &result, false) && result.state > MESH_ACCESS_FREE && result.state < MESH_ACCESS_TX)
             waiting = true;
-        if (!mesh_phy()->result(s_flight[i].token, &result, true) || result.state < MESH_ACCESS_SENT) continue;
+        lock();
+        const bool terminal = mesh_phy()->result(s_flight[i].token, &result, true) && result.state >= MESH_ACCESS_SENT;
+        if (terminal) route_tx_outcome_locked(i, &result);
+        unlock();
+        if (!terminal) continue;
         if (expired && result.state == MESH_ACCESS_CANCELED) result.state = MESH_ACCESS_EXPIRED;
         lock();
         s_last_tx_state = result.state;
@@ -3291,6 +3410,8 @@ static void telemetry_tick(void)
     }
 }
 
+#include "mesh_queries.inc"
+
 #ifdef AETHER_SIM
 void svc_mesh_test_due_telemetry(void)
 {
@@ -3712,6 +3833,7 @@ static void mesh_task(void *arg)
             position_tick();
             telemetry_tick();
             status_tick();
+            query_answers_tick();
         }
 
         /* Preparation is bounded to one item per pass; radio waits and

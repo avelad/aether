@@ -450,6 +450,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_meshrouter_test -lm
 /tmp/aether_meshrouter_test
 
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/meshtastic/include \
+   test/host/test_mesh_telemetry.c components/meshtastic/mesh_telemetry.c \
+   components/meshtastic/mesh_proto.c -o /tmp/aether_meshtelemetry_test -lm
+/tmp/aether_meshtelemetry_test
+
 # UI-DESIGN §15: the rule that makes os_modal stick.
 #
 # "Outside os_modal, os_notify and os_input, nothing may call

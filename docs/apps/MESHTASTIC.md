@@ -319,7 +319,8 @@ old jobs. ACK windows start after actual RF completion and use packet airtime,
 modem slot time, contention and the frozen hop budget, with up to three actual
 DM transmissions. The complete recipient ACK gets a path-length allowance; a
 relay echo is not taken as delivery. A
-retry retains the exact packet ID, header, signature and ciphertext.
+retry retains the packet ID, nonce, signature and ciphertext; only the mutable
+next-hop byte can change as the route recovers (§5.1).
 
 `congestion_control = on|off` and `adaptive_hops = on|off` default to **on**.
 They never enable position or telemetry sharing. Congestion control stretches
@@ -527,7 +528,7 @@ Meshtastic is not "text over LoRa".
 | **Nodes on the map, with a layers button** | The map draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
-| **Telemetry** | Receive battery, voltage, Channel Util, Air Util TX, uptime and channel-1 power readings from peers, plus a weather station's temperature, relative humidity and barometric pressure (EnvironmentMetrics, receive only). My node → Telemetry controls our optional broadcasts, interval and individual fields (§4.3a) |
+| **Telemetry** | Receive device, environment, air-quality, power, health, soil/water, host and radio/traffic statistics. Node details select a report type, show received fields and age, and offer directed queries (§4.3b). My node → Telemetry controls our optional device/pack-current broadcasts and answers (§4.3a) |
 | Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but receive-only, and EU_868 / EU_N_868 share usage — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 | Antenna choice | V1 only: Settings › Antennas (its own section, because the LR2021's other apps share the antenna) offers Internal / External (MMCX) through the SKY13453; 2.4 GHz works on either (5 dBm cap). V2's LR2021 uses its separate 2.4 GHz MMCX2 path; the AIR's LR2021 has no antenna selector |
@@ -681,6 +682,62 @@ to lose to a flick.
 Checked in the simulator on both panels in both orientations
 (`--test-mesh-ui`, `--test-meshtastic`, `--test-input`, `--audit-touch`,
 `--audit-fonts`); not yet tried by hand on the device.
+
+### 4.3b Queries and readings in node details
+
+A node's detail contains **Request location** and **Request telemetry**, with a
+selector for Device, Environment, Air quality, Power, Health, Soil and water,
+Host system, Radio statistics and Traffic management. Opening the view or
+selecting a report is read-only. The same view is reachable from Maps.
+Portrait stacks the controls and readings; landscape uses the detail's two
+columns. Pending queries hold the screen awake and release the hold when the
+view closes or the query finishes.
+
+Queries are directed `POSITION_APP` or `TELEMETRY_APP` packets with
+`want_response`; telemetry carries an empty selected oneof. Our NodeInfo
+precedes the first query to a peer so it can address its response. PKI is used
+when its public key is known; otherwise the primary channel carries the query.
+Each query kind is limited to one request per minute across peers. Waiting
+starts after radio completion, with a 30-second data-response timeout. The
+sender, request ID, port and telemetry variant must match. A radio ACK,
+another sender, another variant or a periodic report cannot complete it. Fast
+responses also match when RF completion precedes supervisor consumption. Late
+reports can update readings without reviving a timed-out request. No response
+means unknown availability; the screen does not assert that sharing is off.
+
+Aether answers directed location requests only while location sharing is on,
+with a fresh valid GNSS fix and the primary channel's effective precision.
+The public-channel cap applies; replies omit altitude and timestamps. Reply
+hop budgets account for the request's observed path, matching the pinned
+RoutingModule rule. Incoming requests enter a bounded queue; GNSS/battery
+snapshots and reply construction run on the mesh supervisor, outside the PHY
+receive task. The position reply throttle is three minutes. Telemetry answers are opt-in through
+the same master switch and individual fields as periodic sharing, with a
+one-minute throttle per kind. Only DeviceMetrics and the selected pack current
+can originate here. Changing the selection or switching sharing off withdraws
+prepared answers; an RF transmission already started can finish. There are no
+additional environmental or health sensors or acquisition controls.
+
+The receive codec follows the protobuf revision pinned by firmware
+`v2.8.2.d5f1619`. It accepts scalar fields of DeviceMetrics, EnvironmentMetrics,
+AirQualityMetrics, PowerMetrics (channels 1–8), LocalStats, HealthMetrics,
+HostMetrics, TrafficManagementStats and SoilWaterMetrics, plus the host text.
+The deprecated repeated environment temperature array is skipped; indexed
+temperature fields are supported. Unknown fields are
+skipped, malformed variants/wire types are rejected, and nonfinite readings
+are omitted. The basic weather sanity limits remain in force.
+
+A bounded PSRAM cache retains the latest 64 `(node, variant)` reports in RAM;
+the least recently updated report is replaced when full. It clears on radio
+reconfiguration. Snapshots have a local receipt time. Optional fields absent from that report
+are not zero or attributed a newer age; non-optional statistics and host
+scalars follow protobuf's zero defaults. Empty request selectors do not become
+received readings. Host byte counts retain 64-bit precision, host load divides the wire value
+by 100, and particle counts retain their `/0.1 l` unit. Host text is truncated
+at a UTF-8 boundary. These received readings do not change our sharing settings
+or enable local acquisition. Existing device/weather summaries remain available
+in the node model.
+
 
 ### 4.1 Notifications and favourites
 
@@ -1211,7 +1268,7 @@ receives channel traffic and answers requests addressed to itself.
 | `POSITION_APP` (3) | Receive and store node positions; send our own position only when enabled, GNSS has a recent fix, and the configured movement/interval policy permits it |
 | `NODEINFO_APP` (4) | Receive and store names, key and advertised role (including proto3's omitted default `CLIENT`); directed identity requests send our full User with `want_response`, including the fixed CLIENT_MUTE role, and responses carry the request ID. Unknown text senders trigger rate-limited identity requests; opening a node missing a name or role that was heard in the last five minutes can ask once per minute. A peer can suppress its reply when its own airtime limits apply |
 | `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
-| `TELEMETRY_APP` (67) | Receive DeviceMetrics (battery, voltage, Channel Util, Air Util TX, uptime), channel-1 PowerMetrics (voltage/current) and EnvironmentMetrics (temperature, relative humidity, barometric pressure). Our device readings and optional pack current are broadcast only as configured in My node → Telemetry (§4.3a). Environment fields are optional, so a BMP280's missing humidity stays missing and 0 °C is a reading. Environment readings outside −90…70 °C, 0…100 %, 300…1100 hPa are dropped individually. Air quality, health and other telemetry variants are ignored |
+| `TELEMETRY_APP` (67) | Receive Device, Environment, Air quality, Power channels 1–8, Health, Soil/water, Host, LocalStats and TrafficManagementStats reports; node details show present fields and receipt age (§4.3b). Directed requests/answers respect the sharing master and individual selections. Only configured device readings and pack current originate here (§4.3a). Basic environment limits are −90…70 °C, 0…100 %, 300…1100 hPa; invalid fields are dropped individually |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see *More features*) |
 | `NODE_STATUS_APP` (36) | Received into the node list (§4.5); ours sent on the primary channel on a change, two minutes after the radio comes up and every 12 h, and an empty one when cleared |
@@ -1344,6 +1401,30 @@ This handheld is always **CLIENT_MUTE**: it sends and receives its own traffic
 and never relays packets for other nodes. The role has no setting or saved
 field. The receive deduplicator remains necessary because neighbours can send
 several copies of the same packet.
+
+### Confirmed next-hop routing
+
+Our own directed packets can carry a learned next-hop hint while the role
+remains CLIENT_MUTE. A 64-destination RAM cache uses 32 recent directed sends
+and 128 directly heard neighbors. A successful decoded ACK or recognized data
+reply must match a transmitted request and its intended destination. A relayed
+response confirms a route only when the same relay carried an exact-ciphertext
+echo of our original packet. A direct response can confirm the destination
+itself. Echoes alone never establish delivery or a route.
+
+Hints use the relay's low byte on the wire, but the resolver retains full node
+IDs. Unknown, ambiguous, self and zero relay bytes do not become preferences.
+Only policy-accepted direct radio observations enter the neighbor resolver;
+MQTT and undecodable traffic cannot seed it. Exhausting its neighbor capacity
+makes hint selection fall back safely. Route hints expire after 30 minutes,
+neighbor observations after two hours and request evidence after 15 minutes.
+Caches reset on radio reconfiguration and do not persist across reboots.
+
+The first send and ordinary retry use a fresh, unambiguous hint when available.
+The last of three DM transmissions clears it and falls back to managed flooding.
+Only byte 14 changes: packet ID, nonce, signature and encrypted payload are
+retained. The recipient's response is still required for delivery; no packet
+for another node is forwarded. Query timeouts also discard the target's hint.
 
 ## 5.2 Emoji, because the mesh already speaks in them
 
@@ -1606,7 +1687,7 @@ Three details that are not obvious:
 **The message model has three outgoing states:** SENDING, DELIVERED after an
 acknowledgement, and UNACKED after an explicit routing error, local packet-build
 failure, or three unanswered transmissions. The service retries with the same
-packet ID and exact serialized bytes after each airtime/contention-derived ACK
+packet ID and exact serialized payload after each airtime/contention-derived ACK
 window, and waits a final response window after the third actual transmission
 before ending in UNACKED. Waiting for CAD is not an attempt. A late or duplicate ACK does not
 resurrect a message already given up on.

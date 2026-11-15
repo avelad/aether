@@ -4396,6 +4396,8 @@ static void sensor_summary(uint32_t num, sensor_sum_t *out)
     }
 }
 
+#include "meshtastic_remote.inc"
+
 static void node_detail_create(lv_obj_t *root)
 {
     s_detail_root = root;
@@ -4510,7 +4512,10 @@ static void node_detail_create(lv_obj_t *root)
         lv_obj_set_width(sv, LV_PCT(100));
     }
 
-    if (n->num != s_cfg.node_num) trace_card_create(colB, n->num);
+    if (n->num != s_cfg.node_num) {
+        remote_node_create(colA, colB, n->num);
+        trace_card_create(colB, n->num);
+    }
 
     /* --- what its sensor has said ------------------------------------------ */
     sensor_sum_t ss;

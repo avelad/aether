@@ -245,6 +245,8 @@ requirements are resolved.
 | Stack (crypto, protobuf, router, node DB) | ✅ | Host suites; a whole encrypted frame captured from a T-Deck is a regression fixture |
 | Meshtastic 2.8 identity and security | 🟢 built / ⛔ hardware | Public-key ID, XEdDSA policies, optional channel AEAD and ACK proofs; independent OpenSSL/HMAC/CRC fixtures and production-service simulator checks. Stock 2.8.2 on-air interoperability and device stack headroom remain owed |
 | CAD/LBT, congestion and automatic hops | 🟢 built / ⛔ RF matrix | Nonblocking SX1262/LR2021 CAD, utilization backoff, ACK/alert priority, actual-TX duty accounting, exact-byte DM retries with adaptive ACK timing, periodic interval scaling and profile-local hop adaptation. Nineteen ASan/UBSan mesh suites; production-service and six-language UI checks on both panels/orientations. Cold starts retain the configured maximum; four histories in RAM, no cross-boot histogram persistence. V1 SX1262 ↔ LR2021 on SFNarrow (869617981 Hz, BW 62500, SF7, CR4/5): 10/10 matched traceroute replies each way, including five simultaneous requests per endpoint; no access faults or resets. Busy/RX deferrals observed on both chips; these counters do not isolate CAD detections. CAD at 2.4 GHz, sustained interference, multi-hour hop adaptation and multi-node stock 2.8 RF validation remain owed |
+| Directed next-hop hints | 🟢 built / ⛔ multi-hop RF | Confirmed ACK/reply plus matching ciphertext echo, unique direct-neighbor resolution, bounded RAM caches, expiry and final-attempt flooding. Independent router vectors and production-service encrypted-DM/retry checks; physical learned-relay and asymmetric/hidden-node recovery remain owed |
+| Position/telemetry queries and remote sensor readings | 🟢 built / ⛔ stock RF | Directed, rate-limited queries integrated into node details; exact response matching and separate radio/data outcomes. Opt-in answers respect fields, fresh fix and public precision; prepared responses cancel on sharing changes. Nine received telemetry variants, localized labels/units/age and bounded PSRAM snapshots; no added local sensors. Host vectors and production-service/six-language UI checks on both panels/orientations; stock-peer query and sensor-report RF checks remain owed |
 | Name budget and public position privacy | 🟢 built / ⛔ hardware | Long names: 24 UTF-8 bytes without splitting characters; public/default/unencrypted channel position capped at 15 bits. Host and simulator coverage |
 | Node capacity and retention | ✅ | 2048 nodes; favourites and saved direct chats survive eviction and 30-day pruning; hourly maintenance with the radio off; ASan/UBSan storage checks. Functionality hardware-validated by the user; extended device soak owed |
 | Channel text, both ways | ✅ | V1 ↔ T-Deck Plus on SFNarrow, SX1262 and LR2021 |
@@ -290,10 +292,8 @@ physical validation is tracked separately in the feature rows above.
 | Area | Remaining functional gap |
 |---|---|
 | Human key verification | No `KEY_VERIFICATION_APP` handshake or six-digit comparison/acceptance UI. Cryptographic signature verification authenticates a key; it does not provide this human verification flow |
-| Directed routing | No learned next-hop table for our own direct packets; outgoing headers leave next-hop unspecified. This is separate from the deliberate `CLIENT_MUTE` role |
 | Adaptive hops | Four profile histories live in RAM. No histogram save/load across reboots; a cold start uses the configured maximum until enough observations accumulate |
-| Position and telemetry queries | No on-demand request UI/API or answers to peers' position/telemetry requests. Periodic sharing, movement-triggered position, receiving reports and NodeInfo requests are implemented |
-| Telemetry coverage | Device fields and optional pack current can be sent; environment reception covers temperature, humidity and pressure, and power reception covers channel 1. Health, air quality, other power channels and other telemetry variants have no application support. Environmental/health transmission also needs an actual supported sensor |
+| Route retention | Learned next-hop hints are bounded RAM state and reset on reconfiguration/reboot. Persistent routes and physical multi-hop recovery validation remain outside the completed coverage |
 | Stock client connection | No Meshtastic `ToRadio`/`FromRadio` serial, TCP or BLE GATT interface for stock phone/desktop clients; the handheld uses its own app |
 | Receive-only modules | Detection-sensor messages and MeshBeacon announcements can be received; Aether does not originate these module broadcasts |
 | Radio coverage | Region selection is limited to EU_433, EU_868, EU_866, EU_N_868 and LR2021 LORA_24; EU_866 is receive-only |
@@ -305,11 +305,14 @@ Store & Forward, Range Test, Neighbor Info and audio/codec2 are outside the
 current scope ([MESHTASTIC scope](apps/MESHTASTIC.md#out-and-why)).
 These are scope differences, not claims that every stock 2.8 build enables
 every optional module. Canned messages and ignored-node controls are also
-excluded by product decision.
+excluded by product decision. Additional local sensors and environmental/health
+transmission are also outside the hardware/product scope; receiving their
+reports is supported.
 
 **Validation gaps:** a stock 2.8.2 peer for the security additions, geofence
 exchange and new telemetry fields; GPS boundary walks and battery impact;
-CAD at 2.4 GHz; sustained interference, hidden-node/multi-hop operation and
+stock-peer position/telemetry queries and received sensor variants; learned
+next-hop routing/recovery; CAD at 2.4 GHz; sustained interference, hidden-node/multi-hop operation and
 multi-hour congestion/hop recovery; V2/AIR hardware. The V1 pair test above
 checks two Aether implementations on a direct sub-GHz link, not independent
 stock-firmware interoperability or long-duration adaptive behaviour.

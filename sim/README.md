@@ -1072,3 +1072,11 @@ NVS/store/card fixtures. `--shot lock` captures the information phase; add
 `--lock-pin` to configure privacy, `--lock-pin-entry` to swipe into the keypad,
 `--lock-music` for media and `--landscape` for rotation. PIN entry captures
 contain no clock, notifications or playback controls.
+
+
+`python3 test/host/run_mesh_remote.py --shots /tmp/aether-remote-shots` checks
+confirmed next-hop hints, immutable encrypted retries and final flooding,
+directed query matching/timeouts, opt-in responses and cancellation. Its UI
+pass exercises node-detail queries, nine received report types, all scalar
+labels/units and the picker on both panels/orientations in six languages.
+The isolated card/configuration never changes attached hardware.
