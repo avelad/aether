@@ -228,8 +228,8 @@ size_t mesh_profiles_format(char *out, size_t cap)
             char b64[64] = "";
             if (ch->psk_len && mesh_config_psk_format(ch->psk, ch->psk_len, b64, sizeof b64) == 0)
                 return 0;                       /* a key we cannot write down */
-            n = snprintf(out + used, cap - used, "ch%d.name = %s\nch%d.psk = %s\nch%d.aead = %s\n",
-                         i, ch->name, i, b64, i, ch->use_aead ? "true" : "false");
+            n = snprintf(out + used, cap - used, "ch%d.name = %s\nch%d.psk = %s\nch%d.aead = %s\nch%d.pos_bits = %u\n",
+                         i, ch->name, i, b64, i, ch->use_aead ? "true" : "false", i, (unsigned)ch->position_precision);
             if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
             used += (size_t)n;
         }

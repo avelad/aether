@@ -5460,11 +5460,11 @@ static void e_sync(void)
             snprintf(text, sizeof text, M(M_WP_PRIVACY_DM), who);
         } else {
             snprintf(text, sizeof text, M(M_WP_PRIVACY), ch);
-            if (s_cfg.position_enabled && s_cfg.position_precision > MESH_POS_PRECISION_OFF &&
-                s_cfg.position_precision < MESH_POS_PRECISION_EXACT) {
+            const uint8_t position_bits = mesh_config_position_precision(&s_cfg, s_e.channel);
+            if (position_bits && position_bits < MESH_POS_PRECISION_EXACT) {
                 char coarse[24], second[160];
                 svc_mesh_fmt_distance(coarse, sizeof coarse,
-                                      (uint32_t)(mesh_position_bucket_cm(s_cfg.position_precision) / 100u));
+                                      (uint32_t)(mesh_position_bucket_cm(position_bits) / 100u));
                 snprintf(second, sizeof second, M(M_WP_PRIVACY2), coarse);
                 strncat(text, "\n", sizeof text - strlen(text) - 1);
                 strncat(text, second, sizeof text - strlen(text) - 1);

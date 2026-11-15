@@ -40,6 +40,7 @@ static void run_mesh_air_ui_test(void)
         os_app_home(); os_app_open("meshtastic"); settle(60);
         step("air UI: location still opens under My node", mesh_ui_click(N_STR[lang][N_MY_NODE]) &&
             mesh_ui_click(N_STR[lang][N_LOCATION]));
+        step("air UI: location schedule is a separate detail", mesh_air_ui_toggle(N_STR[lang][N_POS_SCHEDULE]));
         step("air UI: disabled location has no effective schedule", find_by_text(lv_screen_active(), expected) != NULL);
         mesh_ui_shot("air-location-off", lang, wide); audit_all_layers("mesh-air-location", OS_LANG_LABELS[lang]);
     }

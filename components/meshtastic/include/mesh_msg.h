@@ -65,6 +65,7 @@ typedef struct {
     size_t   psk_len;
     bool     enabled;
     bool     use_aead;    /* ChannelSettings field 8; AES-CCM instead of CTR */
+    uint8_t  position_precision; /* local opt-in: 0 denies position on this channel */
 
     /* Derived — do not set by hand. */
     uint8_t  key[MESH_KEY_MAX];

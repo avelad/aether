@@ -30,7 +30,7 @@ static void mesh_test_security(void)
     mesh_wp_t owned={.id=0x7100aaaa,.lat=404200000,.lon=-37000000,.locked_to=0x10203040};
     snprintf(owned.name,sizeof owned.name,"Our locked pin");
     step("security: local pin fixture saved",mesh_wps_put_local(&owned,(uint32_t)time(NULL))&&mesh_wps_save());
-    cfg.signature_policy=MESH_SIGNATURE_STRICT;cfg.position_enabled=true;cfg.position_precision=32;
+    cfg.signature_policy=MESH_SIGNATURE_STRICT;cfg.position_enabled=true;cfg.channels[0].position_precision=32;
     step("security: strict configuration saved",mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH,true);svc_mesh_start();svc_mesh_reconfigure();settle(1200);
     step("security: public-key identity on radio",svc_mesh_running()&&svc_mesh_node_num()==us);

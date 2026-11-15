@@ -21,21 +21,39 @@ typedef enum {
     OS_DATE_COUNT,
 } os_date_fmt_t;
 
-/* Load prefs, apply the saved timezone, and restore the clock from the
- * battery-backed RTC. Call once, early in boot (after nvs + os_i18n, before
- * any clock is shown). */
+/* Load preferences and clock-source provenance, apply the timezone and
+ * initialize the clock mutex. Call early, after NVS and os_i18n. */
 void os_time_init(void);
 
-/* Restore the clock from the hardware RTC. Call AFTER board_init(): the RTC is
- * a chip on the driver's I2C bus and does not exist before then. */
+/* Restore from a valid board RTC, or the retained internal RTC when present.
+ * Call after board_init(), before radio/background clock sources start. */
 void os_time_restore_from_rtc(void);
 
 /* Adopt an authoritative UTC time (SNTP or GNSS): sets the system clock and
  * writes it back to the RTC so it survives the next power cycle. */
 void os_time_set_utc(int64_t epoch);
 
-/* True once the clock has a trustworthy value — from the RTC at boot, or from
- * a sync since. Callers use this to decide whether a time source is needed. */
+typedef enum {
+    OS_TIME_NONE,
+    OS_TIME_MESH,
+    OS_TIME_RTC,
+    OS_TIME_EXTERNAL, /* GNSS, Internet or an explicit local clock setting */
+} os_time_source_t;
+
+/* Mesh time is a one-time fallback, never written into the board RTC.
+ * Source checks and clock writes are serialized against authoritative sync. */
+bool os_time_set_mesh_utc(uint32_t epoch);
+os_time_source_t os_time_source(void);
+bool os_time_is_trusted(void); /* RTC or authoritative sync, excludes mesh */
+int64_t os_time_now(void);
+
+#ifdef AETHER_SIM
+/* Isolated test clock: never changes the host's system clock. */
+void os_time_test_reset(os_time_source_t source, int64_t epoch);
+#endif
+
+/* True when any usable wall-clock source exists, including mesh fallback.
+ * Retention/security decisions use os_time_is_trusted() instead. */
 bool os_time_is_set(void);
 
 bool          os_time_is_24h(void);

@@ -1100,3 +1100,13 @@ atomic-write recovery. Its test clock never changes the host clock. GPS is
 acquired by the fixture, not by persistence. `test_mesh_history.c` also checks an
 independently encoded protobuf/SHA-256 vector under ASan/UBSan. Host filesystem
 checks do not establish LittleFS power-cut safety or physical RF interoperability.
+
+
+`python3 test/host/run_mesh_position.py --shots /tmp/aether-position-shots`
+checks channel-specific periodic/query/PKI permissions, public precision caps,
+revoked prepared responses and the clock order GNSS/Internet > board/internal
+RTC > mesh. Separate processes check persisted weak-clock provenance. Its UI
+pass taps real labels in all six languages on both panels/orientations and
+captures overview, channel and schedule screens, including long toggle text.
+`--service-only` and `--ui-only` select either part. The isolated simulator clock
+never changes the host clock; these checks do not prove stock-peer RF behavior.

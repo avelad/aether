@@ -556,7 +556,7 @@ Meshtastic is not "text over LoRa".
 | **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR and, on the LR2021, the receiver's AGC step for that packet (§1.2), position, battery, voltage, Channel Util, Air Util TX, uptime, channel-1 current, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
 | **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. The detail adds distance and compass bearing from our own GNSS fix when there is one |
 | **Nodes on the map, with a layers button** | The map draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
-| Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
+| Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the first permitted channel with channel-specific precision and shared movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
 | **Telemetry** | Receive device, environment, air-quality, power, health, soil/water, host and radio/traffic statistics. Node details select a report type, show received fields and age, and offer directed queries (§4.3b). My node → Telemetry controls our optional device/pack-current broadcasts and answers (§4.3a) |
 | Duty-cycle and airtime budget | Region-specific rolling-hour accounting is enforced and shown in Settings › Meshtastic › Radio; EU_866 is 90 s/h but receive-only, and EU_868 / EU_N_868 share usage — see §2 |
@@ -1156,8 +1156,8 @@ joining would do, and the one button. **Add channel** puts it in a free slot
 through `mesh_url_join()` in add mode, radio untouched. **Switch to this
 mesh…** asks again, then joins in replace mode with their region, modem and
 slot — the channels become theirs, exactly as a "Channel and radio" QR — and
-turns location sharing off, because our position goes out on the primary and
-the primary is now a stranger's. A full channel list or a frequency this radio
+turns general location sharing off. Imported channels have no position
+permission and require local consent. A full channel list or a frequency this radio
 cannot use is refused and said. Beacons are not stored across a reboot, and an
 ignored invitation is gone.
 
@@ -1595,22 +1595,37 @@ default channel that anyone within range can hear. Meshtastic offers a precision
 control; we surface it as a *choice with a stated consequence*, defaulting to
 **off**, and never turn it on as a side effect of anything else.
 
-**The behaviour is configurable in Meshtastic › My node › Location**: a switch
-to broadcast at all; precision (bits 11, 12, 13, 14, 15, 16, 19 or 32, labelled
-in metres from `mesh_position_bucket_cm()` — roughly 23 km down to ~90 m, or
-"Exact"; switching on lands on the coarsest); "Send every" (15 min, 30 min, 1 h,
-2 h, 4 h; default 2 h); "Send when I move" and its minimum distance (50 m –
-1 km; default 100 m). The movement floor is fixed at **1800 s** and is not
-exposed. Off by default; the note under "Send when I move" says "at most once every
-30 minutes". `svc_mesh` takes a GNSS hold
-while position sharing is enabled and sends `POSITION_APP` only with a recent
-fix. Public-key aliases, their expanded default-key family and unencrypted
-channels are capped at **15 bits**, including when channel AEAD is enabled.
-The selector offers only the effective range for the primary channel. A private
-16- or 32-byte channel key permits finer precision. The radio applies this cap
-independently of the UI and saved preference before encoding latitude and longitude;
-altitude is omitted so a coarse horizontal position does not reveal precise
-elevation. A failed radio send backs off for 30 seconds.
+**Meshtastic › My node › Location** has a general sharing switch, a channel
+permission list and a shared interval/movement detail. General sharing and all
+new channel permissions default to **off**. Each channel detail has its own
+permission switch and precision selector (11, 12, 13, 14, 15, 16, 19 or 32 bits,
+labelled as approximate area size or "Exact"). Enabling a channel starts at the
+coarsest precision. Disabling the general switch preserves channel choices but
+stops periodic positions and query replies. Importing or replacing a channel
+never grants position permission; a changed primary channel in a community
+profile needs its own consent. Saved profile channels retain their local choices.
+A device-wide configuration authorizes only its primary channel during migration.
+
+The interval is shared: 15 min, 30 min, 1 h, 2 h or 4 h (default 2 h). Movement
+uses a shared distance of 50 m–1 km (default 100 m) with a fixed 1800-second floor.
+Following Meshtastic 2.8, the first enabled channel with a nonzero permission is
+the periodic broadcast channel; multiple permissions do not multiply broadcasts.
+The overview names that channel. The supervisor holds GNSS only while general
+sharing and at least one channel permission are on, and sends only from a recent
+fix. A failed radio send backs off for 30 seconds.
+
+Channel-addressed queries use that channel's own permission and precision,
+including when the response is sealed with PKI. A PKI query has no channel
+context and uses only the primary channel's permission; it cannot borrow a
+private secondary channel's consent. Revoking consent cancels unsent prepared
+responses and periodic positions. Frames already on air can finish.
+
+Known/public key aliases, their expanded default-key family and unencrypted
+channels are capped at **15 bits** (about 1.5 km), including with channel AEAD.
+Each selector offers the effective range for its channel. A private 16- or
+32-byte key permits finer precision. The radio enforces the same cap before
+encoding coordinates, independently of the UI and saved preference. Altitude
+and timestamps are omitted from outgoing positions.
 
 **The rule is the firmware's** (`truncateCoordinate()` in
 `src/mesh/PositionPrecision.cpp`, v2.7.26.54e0d8d):
@@ -1640,13 +1655,11 @@ Two consequences:
   is centimetres: metres would floor sub-metre squares to 0, which already
   means both "nothing sent" and "exact".
 
-**Where we diverge, deliberately:** Meshtastic stores precision *per channel*.
-Ours is one device-wide choice, because it is a statement about the person
-carrying the device rather than about a channel, and position goes only on the
-primary channel.
-`mesh_position.h` is the seam it would move behind. Position always goes to
-channel 0 (the primary), with latitude, longitude and `precision_bits` only — no
-altitude and no timestamp.
+Position permission is stored as `chN.pos_bits` in internal configuration:
+zero denies sharing on that channel. The device-wide `pos` switch is an
+independent stop control, and interval/movement preferences are common. Channel
+imports discard position permission from their input. The coordinate and
+precision fields on air remain standard Meshtastic `POSITION_APP` fields.
 
 The same argument applies to the channel QR: it carries the key, so whoever
 photographs it is in. The sharing screen says that on the screen, not in a
@@ -1667,9 +1680,41 @@ take either.
 
 **Sharing is opt-in.** Position starts disabled and cannot be enabled by an
 invitation or radio-profile change. This follows Meshtastic 2.8's opt-in policy;
-Aether keeps one preference and transmits positions on its primary channel.
+Aether applies independent channel permissions and broadcasts on the first permitted channel.
 
 ---
+
+## 6.1 Mesh time as a fallback
+
+The source order is **GNSS/Internet > valid RTC (board or retained internal) >
+mesh > no time**. `os_time` serializes source checks and clock writes, so a
+concurrent authoritative sync wins over fallback time. A valid local RTC blocks
+mesh updates, and GNSS/Internet can correct either RTC or mesh time.
+
+A decoded, policy-accepted `POSITION_APP` on the primary channel can supply UTC
+only when the local clock has no source. The sender must report an internal or
+external acquisition source; manual, missing and unknown sources do not qualify.
+MQTT, duplicates, our own echoes, secondary channels and implausible dates are
+excluded. Coordinate fields are not required for receiving time, and accepting
+it never enables local position sharing, telemetry or GPS. The RX task queues a
+candidate; the supervisor applies it within five seconds or drops it.
+
+Fallback is adopted once until a better source appears. It is never written to
+an independent board RTC. Its weak provenance is stored separately in NVS, so a
+warm retained internal clock does not turn mesh time into authoritative RTC time.
+A successful local sync clears that provenance. `os_time_is_set()` means a usable
+clock exists; `os_time_is_trusted()` requires RTC or authoritative sync. Routing
+and hop-history checkpoints use only the latter and cannot be validated by mesh
+time alone. The configured timezone is unchanged. The simulator uses an isolated
+clock offset and never calls `settimeofday()` on its host.
+
+Independent channel-policy vectors and production-service tests cover private
+periodic sends, channel-specific/PKI query permissions, public precision caps,
+prepared-response withdrawal and time-source priority. Separate process restarts
+check weak-clock provenance. Both panels/orientations and all six languages run
+through `test/host/run_mesh_position.py`; physical stock-peer interoperability
+remains tracked separately in ROADMAP.
+
 
 ## 7. Storage
 
@@ -1689,9 +1734,9 @@ Three behaviours worth stating because they are decisions, not details:
   pretend it was.
 - **`mesh_config_format()` never truncates.** A half-written config would load
   as a perfectly valid one with channels missing, which is worse than no file.
-- **Position off and precision 0 are one fact**, reconciled on load. Two
-  switches for one thing is how a device ends up broadcasting a location its
-  owner turned off.
+- **General position off stops every channel.** Per-channel precision zero
+  independently denies sharing. Stored channel choices survive the general
+  stop switch, and importing channels never supplies consent.
 
 One coupling: **changing the preset changes the default channel's hash**,
 because an empty channel name resolves to the preset's name.

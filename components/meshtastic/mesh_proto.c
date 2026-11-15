@@ -554,6 +554,10 @@ bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out)
             if (!mesh_pb_fixed32(&r, &f32)) return false;
             out->time_s = f32;
             break;
+        case 5: /* Preserve future source values without authorizing their time. */
+            if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v) || v > UINT32_MAX) return false;
+            out->location_source = (uint32_t)v;
+            break;
         case 23: /* precision_bits; 11 is PDOP, which this once read instead */
             if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v) || v > 32) return false;
             out->precision_bits = (uint8_t)v;

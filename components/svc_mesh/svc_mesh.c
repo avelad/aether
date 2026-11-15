@@ -170,6 +170,7 @@ typedef struct {
     int32_t     latitude_i, longitude_i;
     int32_t     raw_latitude_i, raw_longitude_i;
     uint8_t     precision_bits;
+    uint8_t     position_channel; /* authorization context, also for PKI replies */
     uint32_t    to;            /* 0 = broadcast */
     bool        want_response; /* "and tell me who YOU are" */
     /* AN ACKNOWLEDGEMENT WE OWE SOMEBODY. The other half of want_ack, and the
@@ -239,6 +240,9 @@ static uint32_t   s_node_num;
 static bool s_position_enabled, s_position_queued, s_position_ever_sent;
 static bool s_position_gnss_held;
 static uint8_t s_position_precision;
+static int s_position_channel = -1;
+static uint32_t s_mesh_time_candidate;
+static int64_t s_mesh_time_heard_us;
 static mesh_pos_when_t s_position_when;
 static int32_t s_position_last_lat, s_position_last_lon;
 static uint32_t s_position_last_s;
@@ -342,6 +346,7 @@ static unsigned s_query_answer_head, s_query_answer_count;
 static bool s_query_test_hold_completion;
 #endif
 static void route_rx_ready_locked(uint32_t request_id);
+static bool position_item_allowed(const txq_item_t *it);
 static void route_tx_outcome_locked(unsigned slot, const mesh_access_job_t *result);
 static void query_answers_tick(void);
 EXT_RAM_BSS_ATTR static mesh_telemetry_report_t s_rx_telemetry;
@@ -1317,6 +1322,18 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         case MESH_PORT_POSITION: {
             mesh_pos_t pos = {0};
             const bool valid = !msg.data.payload_len || mesh_pos_decode(msg.data.payload, msg.data.payload_len, &pos);
+            if (valid && pos.time_s && (pos.location_source == 2 || pos.location_source == 3) && msg.channel == 0 &&
+                verdict == MESH_RX_ACCEPT && !h.via_mqtt && h.from && h.from != s_node_num &&
+                h.from != MESH_NODE_BROADCAST && (h.to == s_node_num || h.to == MESH_NODE_BROADCAST) &&
+                os_time_source() == OS_TIME_NONE) {
+                lock();
+                if (s_configured && !s_mesh_time_candidate) {
+                    s_mesh_time_candidate = pos.time_s;
+                    s_mesh_time_heard_us = esp_timer_get_time();
+                }
+                unlock();
+                if (s_kick) xSemaphoreGive(s_kick);
+            }
             if (valid && msg.data.want_response && h.to == s_node_num && !msg.data.request_id)
                 query_answer(&h, &msg, SVC_MESH_QUERY_POSITION);
             if (valid && pos.has_latlon && pos.latitude_i >= -900000000 && pos.latitude_i <= 900000000 &&
@@ -1821,10 +1838,9 @@ static bool build_radio_cfg(void)
     s_signature_policy = (mesh_signature_policy_t)cfg.signature_policy;
     svc_mesh_telemetry_configure(&cfg);
     svc_mesh_beacon_configure(&cfg);
-    s_position_enabled = cfg.position_enabled &&
-                         cfg.position_precision > MESH_POS_PRECISION_OFF &&
-                         cfg.position_precision <= MESH_POS_PRECISION_EXACT;
-    s_position_precision = mesh_channel_position_precision(&cfg.channels[0], cfg.position_precision);
+    s_position_enabled = cfg.position_enabled;
+    s_position_channel = mesh_config_position_channel(&cfg);
+    s_position_precision = s_position_channel >= 0 ? mesh_config_position_precision(&cfg, s_position_channel) : 0;
     s_position_when = (mesh_pos_when_t){
         .smart = cfg.position_smart,
         .min_distance_m = cfg.position_min_distance_m,
@@ -1871,6 +1887,7 @@ static void radio_down(void)
     }
     s_position_queued = false;
     lock();
+    s_mesh_time_candidate = 0;
     mesh_gf_suspend(false);
     beacon_down_locked();
     s_telemetry.revision++;
@@ -2052,6 +2069,7 @@ static void tx_one(const txq_item_t *it)
         unlock();
         if (!current) return;
     }
+    if (it->position && !position_item_allowed(it)) { tx_failed(it); return; }
     if (it->retry) {
         lock();
         const bool active = pending_find(it->id) >= 0;
@@ -2549,6 +2567,8 @@ static void tx_results(void)
         lock();
         const bool telemetry = item->telemetry || (item->query && item->query_reply && item->query_kind != SVC_MESH_QUERY_POSITION);
         const bool obsolete = (telemetry && (!s_telemetry.enabled || item->telemetry_revision != s_telemetry.revision)) ||
+            (item->position && !position_item_allowed(item)) ||
+            (item->query && item->query_reply && item->query_kind == SVC_MESH_QUERY_POSITION && !query_reply_allowed(item)) ||
             (item->beacon && !beacon_current_locked(item)) ||
             (item->query && !item->query_reply && s_queries[item->query_kind].request_id != item->id) ||
             (item->retry && pending_find(item->id) < 0);
@@ -3326,7 +3346,7 @@ static void nodeinfo_tick(void)
 
 static void position_tick(void)
 {
-    const bool want_gnss = s_position_enabled && svc_gnss_enabled();
+    const bool want_gnss = s_position_enabled && s_position_channel >= 0 && svc_gnss_enabled();
     if (want_gnss && !s_position_gnss_held) {
         svc_gnss_acquire();
         s_position_gnss_held = true;
@@ -3357,6 +3377,7 @@ static void position_tick(void)
 
     txq_item_t it = {0};
     it.position = it.automatic = true;
+    it.conv.channel = it.position_channel = (uint8_t)s_position_channel;
     it.id = esp_random();
     it.raw_latitude_i = lat;
     it.raw_longitude_i = lon;
@@ -3840,6 +3861,15 @@ static void mesh_task(void *arg)
             radio_down();
         }
 
+        /* Apply a received fallback off the RX/LVGL tasks. A concurrent RTC,
+         * GNSS or Internet update wins inside os_time's serialized setter. */
+        lock();
+        const uint32_t mesh_time = s_mesh_time_candidate;
+        const int64_t mesh_time_heard = s_mesh_time_heard_us;
+        s_mesh_time_candidate = 0;
+        unlock();
+        if (mesh_time && esp_timer_get_time() - mesh_time_heard <= 5000000LL && os_time_set_mesh_utc(mesh_time))
+            ESP_LOGI(TAG, "clock initialized from mesh; awaiting a local authoritative source");
         history_tick();
         if (s_configured) {
             tx_results();

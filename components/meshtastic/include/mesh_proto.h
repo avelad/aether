@@ -250,6 +250,7 @@ typedef struct {
     bool    has_altitude;
     int32_t altitude_m;
     uint32_t time_s;         /* their clock, Unix seconds; 0 when absent */
+    uint32_t location_source; /* Position field 5: unknown values are retained, not trusted */
     uint8_t precision_bits;  /* 0 when they did not say */
 } mesh_pos_t;
 

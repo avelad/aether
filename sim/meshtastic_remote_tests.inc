@@ -217,7 +217,7 @@ static void mesh_test_remote(void)
             data.payload_len == 2 && payload[0] == selectors[k - 1] && payload[1] == 0);
     }
     remote_routing(&cfg, peer);
-    cfg.position_enabled = true; cfg.position_precision = 32;
+    cfg.position_enabled = true; cfg.channels[0].position_precision = 32;
     mesh_config_save(&cfg); svc_gnss_set_enabled(true); board_sim_gnss_fix(true);
     svc_mesh_reconfigure(); settle(1600);
     for (int i = 0; i < 400 && !svc_gnss_recent_fix(5000); i++) settle(5);

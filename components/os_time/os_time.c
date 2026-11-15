@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdatomic.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #include <sys/time.h>
 
@@ -103,7 +106,46 @@ static os_date_fmt_t s_datefmt = OS_DATE_DMY;
 static int s_week_start = -1;
 static char          s_tz[48] = "UTC0";
 static char          s_tzlabel[24] = "UTC";
-static bool          s_clock_set;
+static atomic_int s_clock_source;
+static SemaphoreHandle_t s_clock_mutex;
+static bool s_rtc_mesh;
+#ifdef AETHER_SIM
+static atomic_llong s_clock_offset;
+#endif
+
+int64_t os_time_now(void)
+{
+    const int64_t now = (int64_t)time(NULL);
+#ifdef AETHER_SIM
+    return now + atomic_load(&s_clock_offset);
+#else
+    return now;
+#endif
+}
+
+static bool clock_apply(int64_t epoch)
+{
+#ifdef AETHER_SIM
+    atomic_store(&s_clock_offset, epoch - (int64_t)time(NULL));
+    return true;
+#else
+    const struct timeval tv = {.tv_sec = (time_t)epoch, .tv_usec = 0};
+    return settimeofday(&tv, NULL) == 0;
+#endif
+}
+
+/* Keep a mesh-seeded internal RTC from becoming an authoritative source after
+ * a warm reboot. Only authoritative time is copied into an independent RTC. */
+static bool clock_origin_save(bool mesh)
+{
+    nvs_handle_t h;
+    if (nvs_open("time", NVS_READWRITE, &h) != ESP_OK) return false;
+    bool ok = nvs_set_i32(h, "rtc_mesh", mesh ? 1 : 0) == ESP_OK;
+    if (ok) ok = nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    if (ok) s_rtc_mesh = mesh;
+    return ok;
+}
 
 /* --- persistence --- */
 
@@ -129,9 +171,12 @@ static void apply_tz(void)
 
 void os_time_init(void)
 {
+    if (!s_clock_mutex) s_clock_mutex = xSemaphoreCreateMutex();
     nvs_handle_t h;
     if (nvs_open("time", NVS_READONLY, &h) == ESP_OK) {
         int32_t v;
+        int32_t mesh = 0;
+        if (nvs_get_i32(h, "rtc_mesh", &mesh) == ESP_OK) s_rtc_mesh = mesh != 0;
         if (nvs_get_i32(h, "h24", &v) == ESP_OK) s_h24 = v != 0;
         if (nvs_get_i32(h, "datefmt", &v) == ESP_OK && v >= 0 && v < OS_DATE_COUNT)
             s_datefmt = (os_date_fmt_t)v;
@@ -148,49 +193,45 @@ void os_time_init(void)
     /* The RTC read moved out of here — see os_time_restore_from_rtc(). */
 }
 
-/* THE RTC CANNOT BE READ BEFORE THE BOARD EXISTS, and this ran in os_time_init()
- * which app_main calls BEFORE board_init(). board_rtc_read() asks the driver for
- * a PCF8563 that has not been created yet, so it failed on every boot: the clock
- * was never restored, os_time_is_set() was always false, and the device behaved
- * as though it had no RTC at all.
- *
- * The prefs and the timezone still have to be applied early -- everything that
- * formats a time needs them -- so the split is deliberate rather than a move. */
+/* Board RTC and retained internal RTC are local sources. Read this after the
+ * board exists and before the radio supervisor can propose fallback time. */
 void os_time_restore_from_rtc(void)
 {
-    /* The RTC keeps time across power cycles, so it is the cheap primary
-     * source — no radio, no satellites, no waiting. */
+    if (!s_clock_mutex || xSemaphoreTake(s_clock_mutex, portMAX_DELAY) != pdTRUE) return;
+    if (os_time_source() > OS_TIME_MESH) { xSemaphoreGive(s_clock_mutex); return; }
     board_rtc_time_t r;
-    if (board_rtc_read(&r)) {
-        /* The RTC holds UTC; timegm is absent in newlib, and TZ is already
-         * applied above, so mktime would double-correct. Convert by hand. */
+    if (board_rtc_read(&r) && r.year >= 2024 && r.year < 2100 && r.month >= 1 && r.month <= 12 &&
+        r.day >= 1 && r.day <= 31 && r.hour >= 0 && r.hour <= 23 && r.minute >= 0 && r.minute <= 59 &&
+        r.second >= 0 && r.second <= 59) {
         static const int cum[12] = {0,31,59,90,120,151,181,212,243,273,304,334};
-        int y = r.year, m = r.month;
-        long days = (y - 1970) * 365L + ((y - 1969) / 4) - ((y - 1901) / 100) +
-                    ((y - 1601) / 400) + cum[m - 1] + (r.day - 1);
-        bool leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
-        if (leap && m > 2) days += 1;
-        struct timeval tv = {
-            .tv_sec = (time_t)(days * 86400L + r.hour * 3600 + r.minute * 60 + r.second),
-            .tv_usec = 0,
-        };
-        settimeofday(&tv, NULL);
-        s_clock_set = true;
-        ESP_LOGI(TAG, "clock restored from RTC: %04d-%02d-%02d %02d:%02d:%02d UTC",
-                 r.year, r.month, r.day, r.hour, r.minute, r.second);
-    } else {
-        /* Said out loud, because "the clock is wrong" and "the clock was never
-         * set" look identical from the outside and need different answers. */
-        ESP_LOGW(TAG, "no time from the RTC — waiting for GNSS or the network");
+        const int y = r.year, m = r.month;
+        int64_t days = (y - 1970) * 365LL + ((y - 1969) / 4) - ((y - 1901) / 100) +
+                       ((y - 1601) / 400) + cum[m - 1] + (r.day - 1);
+        if (m > 2 && (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))) days++;
+        if (clock_apply(days * 86400 + r.hour * 3600 + r.minute * 60 + r.second)) {
+            atomic_store(&s_clock_source, OS_TIME_RTC);
+            if (s_rtc_mesh) clock_origin_save(false);
+            ESP_LOGI(TAG, "clock restored from board RTC: %04d-%02d-%02d %02d:%02d:%02d UTC",
+                     r.year, r.month, r.day, r.hour, r.minute, r.second);
+        }
     }
+    if (os_time_source() == OS_TIME_NONE) {
+        const int64_t retained = os_time_now();
+        if (retained >= 1704067200 && retained < 4102444800LL) {
+            atomic_store(&s_clock_source, s_rtc_mesh ? OS_TIME_MESH : OS_TIME_RTC);
+            ESP_LOGI(TAG, "clock retained by internal RTC (%s origin)", s_rtc_mesh ? "mesh" : "local");
+        } else ESP_LOGW(TAG, "no valid RTC time; awaiting GNSS, Internet or mesh");
+    }
+    xSemaphoreGive(s_clock_mutex);
 }
 
 void os_time_set_utc(int64_t epoch)
 {
-    if (epoch <= 0) return;
-    struct timeval tv = { .tv_sec = (time_t)epoch, .tv_usec = 0 };
-    settimeofday(&tv, NULL);
-    s_clock_set = true;
+    if (epoch < 1704067200 || epoch >= 4102444800LL || !s_clock_mutex ||
+        xSemaphoreTake(s_clock_mutex, portMAX_DELAY) != pdTRUE) return;
+    if (!clock_apply(epoch)) { xSemaphoreGive(s_clock_mutex); return; }
+    atomic_store(&s_clock_source, OS_TIME_EXTERNAL);
+    clock_origin_save(false);
 
     /* Persist so the next boot needs no time source at all. */
     time_t t = (time_t)epoch;
@@ -201,9 +242,30 @@ void os_time_set_utc(int64_t epoch)
         .hour = g.tm_hour, .minute = g.tm_min, .second = g.tm_sec,
     };
     board_rtc_write(&r);
+    xSemaphoreGive(s_clock_mutex);
 }
 
-bool os_time_is_set(void) { return s_clock_set; }
+bool os_time_set_mesh_utc(uint32_t epoch)
+{
+    if (epoch < 1704067200u || epoch >= UINT32_C(4102444800) || !s_clock_mutex ||
+        xSemaphoreTake(s_clock_mutex, portMAX_DELAY) != pdTRUE) return false;
+    const bool ok = os_time_source() == OS_TIME_NONE && clock_origin_save(true) && clock_apply(epoch);
+    if (ok) atomic_store(&s_clock_source, OS_TIME_MESH);
+    xSemaphoreGive(s_clock_mutex);
+    return ok;
+}
+os_time_source_t os_time_source(void) { return (os_time_source_t)atomic_load(&s_clock_source); }
+bool os_time_is_set(void) { return os_time_source() != OS_TIME_NONE; }
+bool os_time_is_trusted(void) { return os_time_source() >= OS_TIME_RTC; }
+#ifdef AETHER_SIM
+void os_time_test_reset(os_time_source_t source, int64_t epoch)
+{
+    xSemaphoreTake(s_clock_mutex, portMAX_DELAY);
+    atomic_store(&s_clock_offset, epoch - (int64_t)time(NULL));
+    atomic_store(&s_clock_source, source);
+    xSemaphoreGive(s_clock_mutex);
+}
+#endif
 
 /* --- prefs --- */
 
@@ -315,7 +377,7 @@ static void fmt_date_tm(const struct tm *tm, char *buf, size_t n)
 
 void os_time_clock(char *buf, size_t n)
 {
-    time_t now = time(NULL);
+    time_t now = (time_t)os_time_now();
     struct tm tm;
     localtime_r(&now, &tm);
     fmt_clock_tm(&tm, buf, n);
@@ -323,7 +385,7 @@ void os_time_clock(char *buf, size_t n)
 
 void os_time_date(char *buf, size_t n)
 {
-    time_t now = time(NULL);
+    time_t now = (time_t)os_time_now();
     struct tm tm;
     localtime_r(&now, &tm);
     fmt_date_tm(&tm, buf, n);

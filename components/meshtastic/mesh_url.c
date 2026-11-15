@@ -478,6 +478,7 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
         }
         for (int i = 0; i < u->channel_count && i < MESH_CHANNEL_SLOTS; i++) {
             next->channels[i] = u->channels[i];
+            next->channels[i].position_precision = 0;
             n++;
         }
         /* And the radio, when the link carried one. */
@@ -506,6 +507,7 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
             const int slot = slot_for(next, u->channels[i].name);
             if (slot < 0) continue;               /* full; say so, do not evict */
             next->channels[slot] = u->channels[i];
+            next->channels[slot].position_precision = 0;
             n++;
         }
     }
@@ -704,7 +706,7 @@ bool mesh_beacon_join(const mesh_beacon_t *b, const mesh_beacon_plan_t *plan,
     if (!mesh_url_join(u, next, &placed) || placed != 1) return false;
     if (plan->option == MESH_BEACON_SWITCH) {
         next->position_enabled = false;
-        next->position_precision = MESH_POS_PRECISION_OFF;
+        for (unsigned i = 0; i < MESH_CHANNEL_SLOTS; i++) next->channels[i].position_precision = 0;
     }
     *cfg = *next;
     return true;

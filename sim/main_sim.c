@@ -1910,6 +1910,7 @@ int main(int argc, char **argv)
     os_haptic_init();
 
     if (board_init() != ESP_OK) return 1;
+    os_time_restore_from_rtc(); /* Match the device before background sources start. */
     if (tilt_arg) {
         float tp = 0, tr = 0;
         if (sscanf(tilt_arg, "%f,%f", &tp, &tr) >= 1) board_sim_tilt_nudge(tp, tr);

@@ -105,7 +105,6 @@ typedef struct {
     /* Position. OFF by default and never turned on as a side effect of
      * anything — see docs/apps/MESHTASTIC.md §6. */
     bool     position_enabled;
-    uint8_t  position_precision;
     /* The plain timer. 7200 s to match what a real T-Deck ships with — a
      * device that spends most of its life stationary. */
     uint16_t position_interval_s;
@@ -249,6 +248,12 @@ bool mesh_config_load(mesh_config_t *cfg);
  * `cfg` may come back changed, and is what was written. Every path that
  * changes the radio goes through here, so none of them can skip it. */
 bool mesh_config_save(mesh_config_t *cfg);
+
+
+/* Position permissions fail closed; broadcasts use the first allowed slot.
+ * A PKI request without channel context is evaluated against the primary. */
+uint8_t mesh_config_position_precision(const mesh_config_t *cfg, int channel);
+int mesh_config_position_channel(const mesh_config_t *cfg);
 
 #ifdef __cplusplus
 }

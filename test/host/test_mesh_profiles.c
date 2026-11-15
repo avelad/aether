@@ -235,6 +235,7 @@ static void test_text_round_trip(void)
     stored.has_pkc_key = true;
     memset(stored.pkc_private, 0xAB, 32);
     add_channel(&stored, 3, "Familia", 0x42);
+    stored.channels[3].position_precision = 13;
     const uint32_t longfast = mesh_config_profile_id(&stored);
     next = stored;
     set_preset(&next, "MediumFast");
@@ -242,7 +243,7 @@ static void test_text_round_trip(void)
 
     static char text[65536];
     const size_t n = mesh_profiles_format(text, sizeof text);
-    CHECK(n > 0, "formats");
+    CHECK(n > 0 && strstr(text, "ch3.pos_bits = 13\n"), "writes the channel-specific position permission");
     CHECK(strstr(text, "pkc_key") == NULL && strstr(text, "long =") == NULL &&
           strstr(text, "node =") == NULL, "no identity in the store text");
     CHECK(mesh_profiles_parse(text) && mesh_profiles_count() == 1, "parses");
@@ -251,7 +252,7 @@ static void test_text_round_trip(void)
     if (kept) {
         CHECK(!kept->channels[0].enabled, "a silent default left behind stays left behind");
         CHECK(kept->channels[3].enabled && strcmp(kept->channels[3].name, "Familia") == 0 &&
-              kept->channels[3].psk[15] == 0x42, "Familia, key intact");
+              kept->channels[3].psk[15] == 0x42 && kept->channels[3].position_precision == 13, "Familia, key and position permission intact");
     }
     mesh_profiles_clear();
 }

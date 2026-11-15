@@ -37,8 +37,8 @@ static uint64_t history_utc(uint64_t now_ms)
     if (override) return trusted && epoch >= MESH_HISTORY_MIN_UTC &&
         epoch <= INT64_MAX - MESH_HISTORY_MAX_AGE_S ? epoch + (now_ms - origin) / 1000u : 0;
 #endif
-    const time_t wall = time(NULL);
-    return os_time_is_set() && wall >= (time_t)MESH_HISTORY_MIN_UTC &&
+    const time_t wall = (time_t)os_time_now();
+    return os_time_is_trusted() && wall >= (time_t)MESH_HISTORY_MIN_UTC &&
         (uint64_t)wall <= INT64_MAX - MESH_HISTORY_MAX_AGE_S ? (uint64_t)wall : 0;
 }
 

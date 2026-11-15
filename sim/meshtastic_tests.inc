@@ -443,7 +443,7 @@ static void mesh_test_traceroute(void)
     step("short name change announces fresh NodeInfo", renamed_announced);
 
     cfg.position_enabled = true;
-    cfg.position_precision = 13;
+    cfg.channels[0].position_precision = 13;
     cfg.position_interval_s = 900;
     board_sim_gnss_fix(false);
     settle(550);
@@ -493,7 +493,7 @@ static void mesh_test_traceroute(void)
     }
     step("recent GNSS fix sends privacy-truncated POSITION_APP", position_sent);
     cfg.position_enabled = false;
-    cfg.position_precision = 0;
+    cfg.channels[0].position_precision = 0;
     step("position can be disabled", mesh_config_save(&cfg));
     svc_mesh_reconfigure();
     settle(600);
@@ -2314,7 +2314,7 @@ static void mesh_test_beacons(void)
     mesh_config_t cfg;
     mesh_test_config_defaults(&cfg, us);
     cfg.position_enabled = true;
-    cfg.position_precision = 16;
+    cfg.channels[0].position_precision = 16;
     step("beacons: config saved", mesh_config_save(&cfg));
     os_radio_set(OS_RADIO_MESH, true);
     svc_mesh_start();
@@ -2537,6 +2537,7 @@ static void mesh_test_telemetry(void)
 #include "meshtastic_remote_tests.inc"
 #include "meshtastic_beacon_tests.inc"
 #include "meshtastic_history_tests.inc"
+#include "meshtastic_position_tests.inc"
 
 static int run_meshtastic_test(void)
 {
@@ -2545,6 +2546,17 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_CLOCK_ORIGIN")) {
+        mesh_test_clock_origin();
+        printf("clock origin: %s\n",s_story_fail?"FAILED":"all checks passed");
+        return s_story_fail?1:0;
+    }
+    if (getenv("AETHER_TEST_MESH_POSITION_ONLY") || getenv("AETHER_TEST_MESH_TIME_ONLY")) {
+        if (getenv("AETHER_TEST_MESH_TIME_ONLY")) mesh_test_mesh_time();
+        else mesh_test_position_channels();
+        printf("mesh position/time: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_HISTORY")) {
         mesh_test_history();
         printf("mesh history: %s\n", s_story_fail ? "FAILED" : "all checks passed");

@@ -188,7 +188,6 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
 
     /* Off, and never turned on as a side effect of anything else. */
     cfg->position_enabled = false;
-    cfg->position_precision = MESH_POS_PRECISION_OFF;
     cfg->position_interval_s = 7200;        /* the real device's default */
     cfg->position_smart = true;             /* movement beats a timer */
     cfg->position_min_distance_m = 100;
@@ -399,7 +398,11 @@ bool mesh_config_apply_community(mesh_config_t *cfg, const char *name)
     if (p->hop_limit) next.hop_limit = p->hop_limit;
     if (p->primary_channel) {
         mesh_channel_t *primary = &next.channels[0];
+        const uint8_t position_bits = primary->enabled && !primary->use_aead &&
+            !strcmp(mesh_channel_effective_name(primary), p->primary_channel) &&
+            primary->psk_len == 1 && primary->psk[0] == p->primary_psk ? primary->position_precision : 0;
         memset(primary, 0, sizeof *primary);
+        primary->position_precision = position_bits;
         primary->enabled = true;
         snprintf(primary->name, sizeof primary->name, "%s", p->primary_channel);
         primary->psk[0] = p->primary_psk;
@@ -506,6 +509,8 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
     int bad = 0;
     bool region_seen = false;
     bool beacon_bad = false;
+    uint8_t primary_precision = 0;
+    bool primary_position_seen = false;
 
     const char *p = text;
     while (*p) {
@@ -541,6 +546,13 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
                 if (n < 0) { bad++; continue; }
                 c->psk_len = (size_t)n;
                 c->enabled = true;
+            } else if (key_is(tail, "pos_bits")) {
+                char *end;
+                const unsigned long bits = strtoul(val, &end, 10);
+                c->position_precision = 0;
+                if (ch == 0) primary_position_seen = true;
+                if (!isdigit((unsigned char)val[0]) || *end || bits > 32) bad++;
+                else c->position_precision = (uint8_t)bits;
             } else if (key_is(tail, "aead")) {
                 c->use_aead = key_is(val, "true") || key_is(val, "on") || key_is(val, "1");
             } else if (key_is(tail, "off")) {
@@ -576,7 +588,12 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "adaptive_hops")) cfg->adaptive_hops = key_is(val, "on");
         else if (key_is(key, "hops"))      cfg->hop_limit = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos"))       cfg->position_enabled = key_is(val, "on");
-        else if (key_is(key, "pos_bits"))  cfg->position_precision = (uint8_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "pos_bits")) {
+            char *end;
+            const unsigned long bits = strtoul(val, &end, 10);
+            if (!isdigit((unsigned char)val[0]) || *end || bits > 32) { primary_precision = 0; bad++; }
+            else primary_precision = (uint8_t)bits;
+        }
         else if (key_is(key, "pos_every")) cfg->position_interval_s = (uint16_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos_smart")) cfg->position_smart = key_is(val, "on");
         else if (key_is(key, "pos_move"))  cfg->position_min_distance_m = (uint16_t)strtoul(val, NULL, 10);
@@ -633,14 +650,11 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongMod");
     }
 
-    /* Position off and a precision of 0 are the same statement; keep them from
-     * disagreeing, because two switches for one fact is how a device ends up
-     * broadcasting a location its owner turned off. */
+    /* A device-wide file authorizes only its primary channel, and only when
+     * sharing was on. Explicit channel settings always take precedence. */
+    if (!primary_position_seen && cfg->position_enabled)
+        cfg->channels[0].position_precision = primary_precision;
     if (cfg->hop_limit > MESH_HOP_MAX) cfg->hop_limit = MESH_HOP_MAX;
-    if (!cfg->position_enabled) cfg->position_precision = MESH_POS_PRECISION_OFF;
-    if (cfg->position_precision > MESH_POS_PRECISION_EXACT) {
-        cfg->position_precision = MESH_POS_PRECISION_EXACT;
-    }
 
     if (beacon_bad || cfg->beacon_channel >= MESH_CHANNEL_SLOTS || !cfg->channels[cfg->beacon_channel].enabled)
         cfg->beacon_enabled = false;
@@ -672,7 +686,6 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "freq_hz = %u\n"
         "hops = %u\ncongestion_control = %s\nadaptive_hops = %s\n"
         "pos = %s\n"
-        "pos_bits = %u\n"
         "pos_every = %u\n"
         "pos_smart = %s\n"
         "pos_move = %u\n"
@@ -685,7 +698,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         (unsigned)cfg->slot, (unsigned)cfg->override_freq_hz,
         (unsigned)cfg->hop_limit, cfg->congestion_control ? "on" : "off", cfg->adaptive_hops ? "on" : "off",
         cfg->position_enabled ? "on" : "off",
-        (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,
+        (unsigned)cfg->position_interval_s,
         cfg->position_smart ? "on" : "off",
         (unsigned)cfg->position_min_distance_m, (unsigned)cfg->position_min_interval_s,
         cfg->telemetry_enabled ? "on" : "off", (unsigned)cfg->telemetry_interval_s,
@@ -712,8 +725,9 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
             return 0;                          /* a key we cannot write down */
         }
         n = snprintf(out + used, cap - used,
-                     "ch%d.name = %s\nch%d.psk = %s\nch%d.aead = %s\n",
-                     i, c->name, i, c->psk_len ? b64 : "", i, c->use_aead ? "true" : "false");
+                     "ch%d.name = %s\nch%d.psk = %s\nch%d.aead = %s\nch%d.pos_bits = %u\n",
+                     i, c->name, i, c->psk_len ? b64 : "", i, c->use_aead ? "true" : "false",
+                     i, (unsigned)c->position_precision);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }
@@ -799,3 +813,16 @@ bool mesh_config_save(mesh_config_t *cfg)
     return ok;
 }
 #endif
+
+uint8_t mesh_config_position_precision(const mesh_config_t *cfg, int channel)
+{
+    if (!cfg || !cfg->position_enabled || channel < 0 || channel >= MESH_CHANNEL_SLOTS) return 0;
+    const mesh_channel_t *ch = &cfg->channels[channel];
+    return mesh_channel_position_precision(ch, ch->position_precision);
+}
+int mesh_config_position_channel(const mesh_config_t *cfg)
+{
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
+        if (mesh_config_position_precision(cfg, i)) return i;
+    return -1;
+}

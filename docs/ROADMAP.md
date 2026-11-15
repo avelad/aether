@@ -244,7 +244,7 @@ requirements are resolved.
 |---|---|---|
 | Stack (crypto, protobuf, router, node DB) | ✅ | Host suites; a whole encrypted frame captured from a T-Deck is a regression fixture |
 | Meshtastic 2.8 identity and security | 🟢 built / ⛔ hardware | Public-key ID, XEdDSA policies, optional channel AEAD and ACK proofs; independent OpenSSL/HMAC/CRC fixtures and production-service simulator checks. Stock 2.8.2 on-air interoperability and device stack headroom remain owed |
-| CAD/LBT, congestion and automatic hops | 🟢 built / ⛔ RF matrix | Nonblocking SX1262/LR2021 CAD, utilization backoff, ACK/alert priority, actual-TX duty accounting, exact-byte DM retries with adaptive ACK timing, periodic interval scaling and profile-local hop adaptation. Twenty-two ASan/UBSan mesh suites; production-service and six-language UI checks on both panels/orientations. Four atomic persistent contexts bind RF, channels and identity; offline aging, reliable-clock checks, fixed-location guards and fresh RF/congestion revalidation retain the configured maximum at startup. V1 SX1262 ↔ LR2021 on SFNarrow (869617981 Hz, BW 62500, SF7, CR4/5): 10/10 matched traceroute replies each way, including five simultaneous requests per endpoint; no access faults or resets. Busy/RX deferrals observed on both chips; these counters do not isolate CAD detections. CAD at 2.4 GHz, sustained interference, multi-hour hop adaptation and multi-node stock 2.8 RF validation remain owed |
+| CAD/LBT, congestion and automatic hops | 🟢 built / ⛔ RF matrix | Nonblocking SX1262/LR2021 CAD, utilization backoff, ACK/alert priority, actual-TX duty accounting, exact-byte DM retries with adaptive ACK timing, periodic interval scaling and profile-local hop adaptation. Twenty-three ASan/UBSan mesh suites; production-service and six-language UI checks on both panels/orientations. Four atomic persistent contexts bind RF, channels and identity; offline aging, reliable-clock checks, fixed-location guards and fresh RF/congestion revalidation retain the configured maximum at startup. V1 SX1262 ↔ LR2021 on SFNarrow (869617981 Hz, BW 62500, SF7, CR4/5): 10/10 matched traceroute replies each way, including five simultaneous requests per endpoint; no access faults or resets. Busy/RX deferrals observed on both chips; these counters do not isolate CAD detections. CAD at 2.4 GHz, sustained interference, multi-hour hop adaptation and multi-node stock 2.8 RF validation remain owed |
 | Directed next-hop hints | 🟢 built / ⛔ multi-hop RF | Confirmed ACK/reply plus matching ciphertext echo, unique direct-neighbor resolution, bounded caches, absolute expiry and final-attempt flooding. Persistent candidates require a fresh local fix and a newly heard relay, with one provisional selection; independent wire/aging vectors and separate-process recovery checks cover clock, movement, channel/key binding, corruption and failed writes. Independent router vectors and production-service encrypted-DM/retry checks; physical learned-relay and asymmetric/hidden-node recovery remain owed |
 | Position/telemetry queries and remote sensor readings | 🟢 built / ⛔ stock RF | Directed, rate-limited queries integrated into node details; exact response matching and separate radio/data outcomes. Opt-in answers respect fields, fresh fix and public precision; prepared responses cancel on sharing changes. Nine received telemetry variants, localized labels/units/age and bounded PSRAM snapshots; no added local sensors. Host vectors and production-service/six-language UI checks on both panels/orientations; stock-peer query and sensor-report RF checks remain owed |
 | Name budget and public position privacy | 🟢 built / ⛔ hardware | Long names: 24 UTF-8 bytes without splitting characters; public/default/unencrypted channel position capped at 15 bits. Host and simulator coverage |
@@ -256,7 +256,8 @@ requirements are resolved.
 | Channels, QR join/share, manual editor | ✅ | On V1: a four-channel link read from the Gallery replaces the configuration, and text on the new channel goes both ways. Our "Channel and radio" QR reads correctly in the iOS app; functionality hardware-validated by the user |
 | Notifications (per channel / DM, muting, aggregation) | ✅ | |
 | Conversations, sections rail, security labels, message sheet, channel information | ✅ | Both panels, both orientations, six languages in the simulator; V1, V2 and AIR builds ([MESHTASTIC §4.3](apps/MESHTASTIC.md#43-how-it-looks)). Hardware functionality checked by the user |
-| My node: identity, status, channels and position | ✅ | One identity editor with Save/Cancel and an 80-byte status; Add channel in Chats; position sharing under My node → Location. Hardware functionality checked by the user |
+| My node: identity, status, channels and position | 🟢 built / ⛔ stock RF | Identity editor, status and channel controls. Location has a general stop switch, independent channel permission/precision and a shared schedule; the first permitted channel broadcasts. Query replies preserve channel authorization, including PKI, and public caps apply in the radio. Host vectors and six-language simulator flows on both panels/orientations; per-channel stock-peer RF validation remains owed |
+| Mesh time fallback | 🟢 built / ⛔ stock RF | Primary-channel UTC only when no clock source exists; valid board/internal RTC blocks mesh, and GNSS/Internet overrides it. Weak provenance survives restart, mesh never seeds the board RTC or validates persisted routing/hop checkpoints. Production-service and restart checks; stock-peer RF validation remains owed |
 | Channel key entry | ✅ | Default (AQ==), Generate key, Enter key and No encryption; malformed/weak lengths refused before save; known-answer host vectors. Hardware functionality checked by the user |
 | European profiles, RF selection and policy | ✅ | Region geometry, modem parameters, channel width, canonical names, SFNarrow and Medium24 exports with known answers. Regional profiles hardware-validated by the user; EU_866 remains receive-only |
 | Channel sets per radio profile | 🟡 | A profile switch keeps the outgoing channels and history and restores them on return; kept profiles are listed read-only with Switch and Forget; direct chats warn when the peer was heard on another profile. Host tests and simulator (both orientations, six languages); hardware owed ([MESHTASTIC §3](apps/MESHTASTIC.md#switching-profiles)) |
@@ -287,21 +288,24 @@ requirements are resolved.
 The comparison reference is firmware `v2.8.2.d5f1619`, rather than an
 unspecified future `2.8.x`. Public-key IDs, XEdDSA policies, optional channel
 AES-CCM (`use_aead`), `ack_proof`, 24-byte long names, public-position limits,
-geofences and cooperative CAD/congestion control have implementations. Their
+geofences, cooperative CAD/congestion control, per-channel position permissions
+and RTC-prioritized mesh time fallback have implementations. Their
 physical validation is tracked separately in the feature rows above.
 
 | Area | Remaining functional gap |
 |---|---|
 | Human key verification | No `KEY_VERIFICATION_APP` handshake or six-digit comparison/acceptance UI. Cryptographic signature verification authenticates a key; it does not provide this human verification flow |
-| Adaptive hops | Persistent recovery is implemented with conservative fresh-evidence validation. Multi-hour adaptation with stock peers and sustained interference remains owed |
-| Route retention | Persistent candidates and movement/clock/context invalidation are implemented. Physical multi-hop, asymmetric and hidden-node recovery remains owed |
 | Stock client connection | No Meshtastic `ToRadio`/`FromRadio` serial, TCP or BLE GATT interface for stock phone/desktop clients; the handheld uses its own app |
 | Receive-only modules | Detection-sensor messages can be received; Aether does not originate sensor broadcasts |
 | Radio coverage | Region selection is limited to EU_433, EU_868, EU_866, EU_N_868 and LR2021 LORA_24; EU_866 is receive-only |
 
-**Deliberate product scope:** one position-sharing/precision policy on the
-primary channel, rather than independent position settings per channel;
-`CLIENT_MUTE` without relay/router roles; MQTT, remote administration,
+**Implemented, with RF validation still owed:** stock 2.8.2 identity/signature/
+AEAD/ACK-proof interoperability; learned multi-hop routes and asymmetric/hidden
+nodes; sustained CAD interference, LR2021 2.4 GHz and multi-hour adaptive hops;
+per-channel position queries and mesh time fallback. Persistent routes and hop
+histories have host/restart coverage; that does not establish the RF matrix.
+
+**Deliberate product scope:** `CLIENT_MUTE` without relay/router roles; MQTT, remote administration,
 Store & Forward, Range Test, Neighbor Info and audio/codec2 are outside the
 current scope ([MESHTASTIC scope](apps/MESHTASTIC.md#out-and-why)).
 These are scope differences, not claims that every stock 2.8 build enables

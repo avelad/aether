@@ -1015,11 +1015,13 @@ Meshtastic has four sections: Chats, Nodes, Pins and My node. Portrait uses the
 and an 88 px hit area. Landscape keeps the app rail, with four 104 px rows so
 all sections fit the TFT's 492 px app height. My node uses the app's split
 layout, one explicit editor action, and Save/Cancel for identity drafts.
-The Location row opens a pushed detail screen using the same split layout and
-section rail. Sharing and its privacy note sit in one card; precision, interval,
-movement and minimum distance sit in another. Portrait stacks the cards, while
-landscape places them side by side. Settings keeps the radio cards; the
-position controls live only here.
+The Location row opens an overview with a general sharing switch, independent
+channel permissions and the selected periodic channel. Each channel opens a
+permission/precision detail; interval and movement share a separate pushed view.
+All use the split layout and section rail, stacking in portrait and splitting
+in landscape. Toggle and navigation rows grow with wrapped titles and helper
+text while preserving the switch width and touch target. Settings keeps the
+radio cards; position controls live only here.
 
 The channel heading in Chats uses a transparent “+ Add” action with an 88 px
 touch target. Creation names the choices Default (AQ==), Generate key, Enter key

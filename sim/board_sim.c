@@ -246,10 +246,15 @@ bool board_sd_usage(uint64_t *total, uint64_t *freeb)
 
 /* --- RTC: the host clock --------------------------------------------- */
 bool board_rtc_available(void) { return true; }
+static atomic_bool s_rtc_valid = true;
+static atomic_uint s_rtc_writes;
+void board_sim_rtc_valid(bool valid) { atomic_store(&s_rtc_valid, valid); }
+unsigned board_sim_rtc_writes(void) { return atomic_load(&s_rtc_writes); }
 
 bool board_rtc_read(board_rtc_time_t *out)
 {
-    if (!out) return false;
+    const char *valid = getenv("AETHER_RTC_VALID");
+    if (!out || !atomic_load(&s_rtc_valid) || (valid && !strcmp(valid, "0"))) return false;
     time_t now = time(NULL);
     struct tm g;
     gmtime_r(&now, &g);
@@ -314,7 +319,7 @@ bool board_rtc_alarm_fired(void)
     return true;
 }
 
-bool board_rtc_write(const board_rtc_time_t *t) { (void)t; return true; }
+bool board_rtc_write(const board_rtc_time_t *t) { (void)t; atomic_fetch_add(&s_rtc_writes, 1); return true; }
 
 /* --- the LoRa antenna switch ------------------------------------------
  *

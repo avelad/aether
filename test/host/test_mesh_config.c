@@ -86,8 +86,8 @@ static void test_defaults(void)
 
     /* The one that matters most, and the one a refactor could quietly flip. */
     CHECK(!c.position_enabled, "position broadcasting must default to OFF");
-    CHECK(c.position_precision == MESH_POS_PRECISION_OFF,
-          "position precision must default to off, got %u", c.position_precision);
+    CHECK(c.channels[0].position_precision == MESH_POS_PRECISION_OFF,
+          "position precision must default to off, got %u", c.channels[0].position_precision);
     /* Aligned to the real device: 7200 s, not the 900 that was invented here. */
     CHECK(c.position_interval_s == 7200, "plain timer is %u s, expected 7200",
           c.position_interval_s);
@@ -129,7 +129,7 @@ static void test_community_profiles(void)
     mesh_config_t c;
     mesh_config_defaults(&c, 0x28B51A3Cu);
     c.position_enabled = true;
-    c.position_precision = 12;
+    c.channels[0].position_precision = 12;
     c.position_interval_s = 777;
     c.channels[1].enabled = true;
     snprintf(c.channels[1].name, sizeof c.channels[1].name, "%s", "Spare");
@@ -150,8 +150,8 @@ static void test_community_profiles(void)
     CHECK(c.channels[1].enabled && strcmp(c.channels[1].name, "Spare") == 0 &&
           c.channels[1].psk_len == 1 && c.channels[1].psk[0] == 0x02,
           "applying a community profile changed a secondary channel or its key");
-    CHECK(c.position_enabled && c.position_precision == 12 && c.position_interval_s == 777,
-          "applying Medium24 changed the existing location privacy settings");
+    CHECK(c.position_enabled && c.channels[0].position_precision == 0 && c.position_interval_s == 777,
+          "replacing the primary channel must not transfer its position consent");
 
     CHECK(mesh_config_apply_community(&c, "SFNarrow"), "SFNarrow profile should apply");
     CHECK(c.region == MESH_REGION_EU_868 && !c.use_preset && c.bandwidth_hz == 62500 &&
@@ -180,7 +180,7 @@ static void test_round_trip(void)
     a.override_freq_hz = 869618000;
     a.hop_limit = 5;
     a.position_enabled = true;
-    a.position_precision = 13;
+    a.channels[0].position_precision = 13;
     a.position_interval_s = 600;
     a.position_smart = false;
     a.position_min_distance_m = 250;
@@ -223,7 +223,7 @@ static void test_round_trip(void)
           "explicit frequency lost or ignored");
     CHECK(strstr(text, "tx =") == NULL, "TX power is fixed and must not be serialized");
     CHECK(b.hop_limit == 5, "hop limit lost");
-    CHECK(b.position_enabled && b.position_precision == 13, "position settings lost");
+    CHECK(b.position_enabled && b.channels[0].position_precision == 13, "position settings lost");
     CHECK(b.position_interval_s == 600, "position interval lost");
     CHECK(!b.position_smart, "smart position came back ON after being turned off");
     CHECK(b.position_min_distance_m == 250 && b.position_min_interval_s == 120,
@@ -352,13 +352,13 @@ static void test_position_cannot_disagree(void)
     mesh_config_t c;
     CHECK(mesh_config_parse(text, &c, NULL), "parse failed");
     CHECK(!c.position_enabled, "position should be off");
-    CHECK(c.position_precision == MESH_POS_PRECISION_OFF,
-          "precision %u survived with broadcasting off", c.position_precision);
+    CHECK(c.channels[0].position_precision == MESH_POS_PRECISION_OFF,
+          "precision %u survived with broadcasting off", c.channels[0].position_precision);
 
     const char *silly = "pos = on\npos_bits = 200\n";
     CHECK(mesh_config_parse(silly, &c, NULL), "parse failed");
-    CHECK(c.position_precision == MESH_POS_PRECISION_EXACT,
-          "precision should clamp to 32, got %u", c.position_precision);
+    CHECK(c.channels[0].position_precision == 0,
+          "invalid precision must fail closed, got %u", c.channels[0].position_precision);
 }
 
 static void test_never_truncates(void)
@@ -523,7 +523,7 @@ static void test_telemetry(void)
     mesh_config_parse("telemetry = on\ntelemetry_fields = 256\n", &c, &bad);
     CHECK(bad == 1 && !c.telemetry_fields, "unknown field bits fail closed rather than publish another selection");
     c.telemetry_enabled = true; c.telemetry_fields = 48; c.telemetry_interval_s = 86400;
-    char saved[4096];
+    char saved[6144];
     CHECK(mesh_config_format(&c, saved, sizeof saved) && mesh_config_parse(saved, &restored, &bad), "telemetry persists");
     CHECK(!bad && restored.telemetry_enabled && restored.telemetry_fields == 48 && restored.telemetry_interval_s == 86400,
           "24-hour interval and independent fields survive persistence");

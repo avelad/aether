@@ -145,11 +145,24 @@ static void query_received(const mesh_header_t *h, const mesh_data_t *d, int var
     unlock();
 }
 
+static uint8_t position_precision_for_channel(int channel)
+{
+    if (channel < 0) channel = 0; /* PKI has no channel authorization context. */
+    if (!s_position_enabled || channel >= s_channel_n || channel >= MESH_CHANNEL_SLOTS) return 0;
+    return mesh_channel_position_precision(&s_channels[channel], s_channels[channel].position_precision);
+}
+
+static bool position_item_allowed(const txq_item_t *it)
+{
+    const uint8_t bits = position_precision_for_channel(it->position_channel);
+    return bits && it->precision_bits <= bits &&
+        (!it->position || it->position_channel == s_position_channel);
+}
+
 static bool query_reply_allowed(const txq_item_t *it)
 {
     if (it->query_kind == SVC_MESH_QUERY_POSITION)
-        return s_position_enabled && s_position_precision &&
-            it->precision_bits <= s_position_precision && svc_gnss_recent_fix(5000);
+        return position_item_allowed(it) && svc_gnss_recent_fix(5000);
     lock(); const bool allowed = s_telemetry.enabled && s_telemetry.revision == it->telemetry_revision; unlock();
     return allowed;
 }
@@ -162,7 +175,7 @@ static void query_answer(const mesh_header_t *h, const mesh_msg_t *msg, int kind
     lock();
     const int64_t now = esp_timer_get_time();
     const int64_t cooldown = kind == SVC_MESH_QUERY_POSITION ? 3 * QUERY_COOLDOWN_US : QUERY_COOLDOWN_US;
-    const bool enabled = kind == SVC_MESH_QUERY_POSITION ? s_position_enabled && s_position_precision : s_telemetry.enabled;
+    const bool enabled = kind == SVC_MESH_QUERY_POSITION ? position_precision_for_channel(msg->channel) != 0 : s_telemetry.enabled;
     if (enabled && s_query_answer_count < 4 &&
         (!s_query_reply_last[kind] || now - s_query_reply_last[kind] >= cooldown)) {
         const unsigned slot = (s_query_answer_head + s_query_answer_count) % 4;
@@ -189,20 +202,21 @@ static void query_answer_build(const mesh_header_t *h, int channel, int kind, ui
     if (!reply.id) reply.id = 1;
     reply.conv.dm = s_has_key && mesh_nodedb_has_pkc(h->from);
     reply.conv.node = h->from;
-    /* Position shares only via the primary policy, even if queried on a
-     * secondary channel. Telemetry answers on the authenticated query channel. */
-    if (kind != SVC_MESH_QUERY_POSITION && !reply.conv.dm && channel >= 0)
-        reply.conv.channel = (uint8_t)channel;
+    /* Preserve the query's authorization context even when its response uses
+     * PKI. A PKI query has no channel context and uses only the primary policy. */
+    if (channel >= 0) reply.conv.channel = (uint8_t)channel;
+    reply.position_channel = channel >= 0 ? (uint8_t)channel : 0;
     if (kind == SVC_MESH_QUERY_POSITION) {
-        if (!s_position_enabled || !s_position_precision || !svc_gnss_recent_fix(5000)) return;
+        const uint8_t bits = position_precision_for_channel(channel);
+        if (!bits || !svc_gnss_recent_fix(5000)) return;
         gnss_state_t fix; svc_gnss_state(&fix);
         if (!fix.valid || fix.fix == GNSS_FIX_NONE || !isfinite(fix.lat) || !isfinite(fix.lon) ||
             fabs(fix.lat) > 90 || fabs(fix.lon) > 180) return;
-        reply.precision_bits = s_position_precision;
+        reply.precision_bits = bits;
         mesh_pb_writer_t w; mesh_pb_writer_init(&w, reply.trace_payload, sizeof reply.trace_payload);
-        mesh_pb_put_fixed32(&w, 1, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lat * 1e7), s_position_precision));
-        mesh_pb_put_fixed32(&w, 2, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lon * 1e7), s_position_precision));
-        mesh_pb_put_varint(&w, 23, s_position_precision);
+        mesh_pb_put_fixed32(&w, 1, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lat * 1e7), bits));
+        mesh_pb_put_fixed32(&w, 2, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lon * 1e7), bits));
+        mesh_pb_put_varint(&w, 23, bits);
         if (!mesh_pb_writer_ok(&w)) return;
         reply.trace_payload_len = w.len;
     } else {

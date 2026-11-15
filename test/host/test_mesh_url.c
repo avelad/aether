@@ -710,7 +710,7 @@ static void test_beacon_join(void)
     mesh_config_t cfg;
     mesh_config_defaults(&cfg, 0x10203040u);
     cfg.position_enabled = true;
-    cfg.position_precision = 16;
+    cfg.channels[0].position_precision = 16;
     mesh_beacon_t b;
     mesh_beacon_plan_t plan;
 
@@ -746,7 +746,7 @@ static void test_beacon_join(void)
     CHECK(mesh_beacon_join(&b, &plan, &moved) && !strcmp(moved.preset, "MediumFast") &&
           moved.use_preset && moved.region == 3 && !strcmp(moved.channels[0].name, "Pirineo") &&
           !moved.channels[2].enabled && !moved.position_enabled &&
-          moved.position_precision == MESH_POS_PRECISION_OFF &&
+          moved.channels[0].position_precision == MESH_POS_PRECISION_OFF &&
           mesh_config_frequency_hz(&moved) == plan.freq_hz,
           "switch: their modem and primary on the planned frequency; ours gone; position off");
     mesh_beacon_plan(&b, &moved, &plan);
