@@ -36,6 +36,8 @@
   "N_DELIVERY_PROOF": "Zustellnachweis",
   "N_EDIT_NODE": "Name und Status bearbeiten",
   "N_EDIT_TITLE": "Meinen Knoten bearbeiten",
+  "N_EFFECTIVE_INTERVAL": "Effektives Intervall",
+  "N_EFFECTIVE_NOTE": "An die Netzaktivität angepasst. Aktiviert das Senden nicht.",
   "N_ID": "Node-ID",
   "N_LOCATION": "Standort",
   "N_LONG": "Name",

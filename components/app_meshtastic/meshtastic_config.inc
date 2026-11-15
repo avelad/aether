@@ -1,6 +1,6 @@
 /* Identity, channel and position controls belong to the app that uses them.
  * Settings keeps the Meshtastic radio configuration. */
-static lv_timer_t *s_own_timer;
+static lv_timer_t *s_own_timer, *s_interval_timer;
 static lv_obj_t *s_own_when;
 static lv_obj_t *s_own_policy, *s_config_aead;
 static lv_obj_t *s_own_long, *s_own_short, *s_own_status, *s_own_bytes, *s_own_error;
@@ -8,6 +8,7 @@ static lv_obj_t *s_own_position_state;
 static lv_obj_t *s_own_telemetry_state;
 static lv_obj_t *s_telemetry_share, *s_telemetry_every, *s_telemetry_note, *s_telemetry_error;
 static lv_obj_t *s_telemetry_fields[6];
+static lv_obj_t *s_telemetry_effective, *s_position_effective;
 EXT_RAM_BSS_ATTR static mesh_config_t s_telemetry_cfg;
 static lv_obj_t *s_config_name, *s_config_error, *s_config_key, *s_config_key_area;
 static lv_obj_t *s_config_key_choice, *s_config_key_note, *s_config_key_new;
@@ -56,9 +57,35 @@ static void telemetry_summary(const mesh_config_t *cfg, char *out, size_t cap)
     }
 }
 
+static void effective_interval_label(lv_obj_t *label, bool enabled, uint32_t base)
+{
+    if (!label) return;
+    char span[40], line[128];
+    if (enabled) svc_mesh_fmt_span(span, sizeof span, svc_mesh_effective_interval(base));
+    else snprintf(span, sizeof span, "—");
+    snprintf(line, sizeof line, "%s: %s", N(N_EFFECTIVE_INTERVAL), span);
+    lv_label_set_text(label, line);
+}
+static void interval_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    effective_interval_label(s_telemetry_effective, s_telemetry_cfg.telemetry_enabled, s_telemetry_cfg.telemetry_interval_s);
+    effective_interval_label(s_position_effective, s_position_cfg.position_enabled, s_position_cfg.position_interval_s);
+}
+static void interval_timer_start(void)
+{
+    if (s_interval_timer) lv_timer_delete(s_interval_timer);
+    s_interval_timer = lv_timer_create(interval_tick, 1000, NULL);
+}
+static void interval_timer_stop(void)
+{
+    if (s_interval_timer) lv_timer_delete(s_interval_timer);
+    s_interval_timer = NULL;
+}
 static void telemetry_refresh(void)
 {
     const bool enabled = s_telemetry_cfg.telemetry_enabled;
+    effective_interval_label(s_telemetry_effective, enabled, s_telemetry_cfg.telemetry_interval_s);
     if (enabled) lv_obj_add_state(s_telemetry_share, LV_STATE_CHECKED);
     else lv_obj_remove_state(s_telemetry_share, LV_STATE_CHECKED);
     unsigned selected = 1;
@@ -138,7 +165,9 @@ static lv_obj_t *telemetry_switch(lv_obj_t *card, const char *sym, const char *l
 
 static void telemetry_detail_destroy(void)
 {
+    interval_timer_stop();
     s_telemetry_share = s_telemetry_every = s_telemetry_note = s_telemetry_error = NULL;
+    s_telemetry_effective = NULL;
     memset(s_telemetry_fields, 0, sizeof s_telemetry_fields);
 }
 
@@ -152,6 +181,8 @@ static void telemetry_create(lv_obj_t *root)
     card = group_card(left);
     s_telemetry_every = position_dropdown_row(card, AETHER_SYM_CLOCK, N(N_POS_EVERY), telemetry_changed);
     position_dropdown_options(s_telemetry_every, "15 min\n30 min\n1 h\n2 h\n4 h\n6 h\n12 h\n24 h");
+    s_telemetry_effective = config_caption(left, "");
+    config_caption(left, N(N_EFFECTIVE_NOTE));
     s_telemetry_note = config_caption(left, "");
     config_caption(left, N(N_TELEM_UNAVAILABLE));
     config_caption(right, N(N_TELEM_FIELDS));
@@ -165,6 +196,7 @@ static void telemetry_create(lv_obj_t *root)
     lv_obj_set_style_text_color(s_telemetry_error, lv_color_hex(C_BAD), 0);
     lv_obj_set_hidden(s_telemetry_error, true);
     telemetry_refresh();
+    interval_timer_start();
 }
 
 static void telemetry_open(lv_event_t *e)
@@ -276,6 +308,7 @@ static void position_dropdown_options(lv_obj_t *dd, const char *options)
 static void position_refresh(void)
 {
     const bool enabled = s_position_cfg.position_enabled;
+    effective_interval_label(s_position_effective, enabled, s_position_cfg.position_interval_s);
     if (s_position_status)
         lv_label_set_text(s_position_status, N(enabled ? N_POSITION_ON : N_POSITION_OFF));
     if (s_own_position_state)
@@ -392,6 +425,8 @@ static lv_obj_t *position_dropdown_row(lv_obj_t *card, const char *sym,
 
 static void position_detail_destroy(void)
 {
+    interval_timer_stop();
+    s_position_effective = NULL;
     s_position_share = s_position_status = s_position_precision = NULL;
     s_position_every = s_position_smart = s_position_distance = s_position_error = NULL;
 }
@@ -399,6 +434,7 @@ static void position_detail_destroy(void)
 static void location_create(lv_obj_t *root)
 {
     mesh_config_load(&s_position_cfg);
+    interval_timer_start();
     lv_obj_t *body = config_body_section(root, N(N_LOCATION), SEC_OWN);
     lv_obj_t *left, *right;
     split_create(body, &left, &right);
@@ -440,6 +476,8 @@ static void location_create(lv_obj_t *root)
     s_position_every = position_dropdown_row(card, AETHER_SYM_CLOCK,
                                               N(N_POS_EVERY), position_every_cb);
     position_dropdown_options(s_position_every, "15 min\n30 min\n1 h\n2 h\n4 h");
+    s_position_effective = config_caption(card, "");
+    config_caption(card, N(N_EFFECTIVE_NOTE));
 
     lv_obj_t *move = info_row(card, AETHER_SYM_ROUTE, N(N_POS_MOVE), N(N_POS_MOVE_NOTE), C_T1, NULL);
     s_position_smart = lv_switch_create(move);

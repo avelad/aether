@@ -48,9 +48,13 @@ typedef struct {
     float       last_snr;
     int64_t     last_heard_us;  /* esp_timer, 0 when nothing yet */
 
-    uint32_t    airtime_ms;     /* transmitted this rolling hour, for the 10% budget */
-    uint32_t    airtime_limit_ms; /* the budget itself: 10% of an hour */
+    uint32_t    airtime_ms;     /* packet airtime transmitted in the rolling hour */
+    uint32_t    airtime_limit_ms; /* active regional rolling-hour budget */
     float       channel_util_pct; /* all LoRa activity heard, last minute */
+    float tx_util_pct;
+    bool waiting_channel, hops_warm, congested;
+    uint8_t last_tx_state, automatic_hops, maximum_hops;
+    uint32_t expired_tx, online_nodes, effective_telemetry_s, effective_position_s;
 } svc_mesh_stats_t;
 
 void svc_mesh_start(void);
@@ -75,6 +79,8 @@ void svc_mesh_telemetry_configure(const mesh_config_t *cfg);
 bool svc_mesh_channel_remove(uint8_t slot);
 
 void svc_mesh_stats(svc_mesh_stats_t *out);
+void svc_mesh_air_configure(const mesh_config_t *cfg);
+uint32_t svc_mesh_effective_interval(uint32_t base_s);
 
 /* Notification preferences are independent of the radio configuration.
  * Direct messages share one switch; channels have one switch per slot. */
@@ -221,6 +227,7 @@ void svc_mesh_test_telemetry_inspect(bool queued[2], uint32_t next_s[2]);
 void svc_mesh_test_telemetry_hold(bool hold);
 /* Make our status due now. */
 void svc_mesh_test_due_status(void);
+void svc_mesh_test_ack_state(uint32_t id, unsigned *attempts, bool *timer, bool expire);
 /* Run the hourly node-maintenance path without an hour-long simulator wait. */
 void svc_mesh_test_due_node_prune(void);
 /* Seed map/zone UI fixtures through the same locked evaluator as radio RX. */

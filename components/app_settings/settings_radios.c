@@ -36,6 +36,7 @@
 #include "mesh_config.h"
 #include "os_notify.h"
 #include "svc_mesh.h"
+#include "mesh_access.h"
 #include "app_settings.h"
 #include "esp_timer.h"
 #include "mesh_presets.h"
@@ -1852,6 +1853,7 @@ static size_t        s_mesh_region_count, s_mesh_profile_count;
 /* The airtime rows, refreshed once a second while the screen is open. */
 static lv_obj_t   *s_air_value, *s_air_bar, *s_air_detail, *s_air_util, *s_air_note;
 static lv_timer_t *s_air_timer;
+static lv_obj_t *s_air_tx, *s_air_state, *s_air_hops, *s_air_learning;
 
 static void mesh_detail_forget(void)
 {
@@ -1859,6 +1861,7 @@ static void mesh_detail_forget(void)
     s_mesh_region_dd = s_mesh_profile_dd = NULL;
     s_mesh_region_count = s_mesh_profile_count = 0;
     s_air_value = s_air_bar = s_air_detail = s_air_util = s_air_note = NULL;
+    s_air_tx = s_air_state = s_air_hops = s_air_learning = NULL;
 }
 
 static void mesh_detail_gone(lv_event_t *e)
@@ -2054,8 +2057,38 @@ static void mesh_region_cb(lv_event_t *e)
 static void mesh_hops_cb(lv_event_t *e)
 {
     s_mesh_cfg.hop_limit = (uint8_t)lv_dropdown_get_selected(lv_event_get_target(e));
-    /* svc_mesh caches the hop limit when the radio is tuned. */
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_air_configure(&s_mesh_cfg);
+}
+
+static void mesh_policy_cb(lv_event_t *e)
+{
+    const bool hops = (uintptr_t)lv_event_get_user_data(e) != 0;
+    mesh_config_t cfg;
+    mesh_config_load(&cfg);
+    const bool enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    if (hops) cfg.adaptive_hops = enabled; else cfg.congestion_control = enabled;
+    if (mesh_config_save(&cfg)) { s_mesh_cfg = cfg; svc_mesh_air_configure(&cfg); }
+    else {
+        if (enabled) lv_obj_remove_state(lv_event_get_target(e), LV_STATE_CHECKED);
+        else lv_obj_add_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    }
+}
+static void mesh_policy_row_cb(lv_event_t *e)
+{
+    lv_obj_t *sw = lv_event_get_user_data(e);
+    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) lv_obj_remove_state(sw, LV_STATE_CHECKED);
+    else lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_send_event(sw, LV_EVENT_VALUE_CHANGED, NULL);
+}
+static void mesh_policy_switch(lv_obj_t *card, int label, bool checked, bool hops)
+{
+    lv_obj_t *row = settings_row(card, settings_d(label));
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_set_size(sw, 88, 48); lv_obj_set_ext_click_area(sw, 20);
+    if (checked) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, mesh_policy_cb, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)hops);
+    lv_obj_set_clickable(row, true);
+    lv_obj_add_event_cb(row, mesh_policy_row_cb, LV_EVENT_CLICKED, sw);
 }
 
 /* THE ANTENNA, AND WHY IT IS NOT A SETTING.
@@ -2074,7 +2107,7 @@ static void mesh_hops_cb(lv_event_t *e)
  * 869.4-869.65 MHz allows 10 % -- 360 s of transmission per rolling hour --
  * and mesh_phy_board refuses a packet that would go over. Refused sends were
  * the only sign of it; this is the number behind them. Green while there is
- * room, amber from 80 %, red once spent. Mockup: docs/mockups/meshtastic-airtime.svg. */
+ * room, amber from 80 %, red once spent. The percentage uses the active region’s budget. */
 static void mesh_air_tick(lv_timer_t *t)
 {
     (void)t;
@@ -2114,6 +2147,17 @@ static void mesh_air_tick(lv_timer_t *t)
     snprintf(buf, sizeof buf, "%u %% " LV_SYMBOL_BULLET " %s",
              (unsigned)(st.channel_util_pct + 0.5f), settings_d(D_MESH_LAST_MIN));
     lv_label_set_text(s_air_util, buf);
+    snprintf(buf, sizeof buf, "%.2f %%", (double)st.tx_util_pct);
+    lv_label_set_text(s_air_tx, buf);
+    const int state = !st.configured ? D_MESH_STATUS_OFF : st.waiting_channel ? D_MESH_TX_WAIT :
+        st.last_tx_state == MESH_ACCESS_EXPIRED ? D_MESH_TX_EXPIRED :
+        st.last_tx_state == MESH_ACCESS_DUTY ? D_MESH_AIRTIME_SPENT :
+        st.last_tx_state == MESH_ACCESS_FAILED ? D_MESH_TX_FAILED : D_MESH_TX_READY;
+    lv_label_set_text(s_air_state, settings_d(state));
+    snprintf(buf, sizeof buf, settings_d(D_MESH_HOPS_EFFECTIVE), (unsigned)(st.configured ? st.automatic_hops : s_mesh_cfg.hop_limit),
+        (unsigned)(st.configured ? st.maximum_hops : s_mesh_cfg.hop_limit));
+    lv_label_set_text(s_air_hops, buf);
+    lv_obj_set_hidden(s_air_learning, !st.configured || st.hops_warm || !s_mesh_cfg.adaptive_hops);
 
     lv_label_set_text(s_air_note, settings_d(pct >= 100 ? D_MESH_AIRTIME_SPENT
                                            : pct >= 80  ? D_MESH_AIRTIME_HIGH
@@ -2167,6 +2211,24 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_dropdown_set_selected(hd, s_mesh_cfg.hop_limit);
     lv_obj_add_event_cb(hd, mesh_hops_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
+    settings_group_head(root, settings_d(D_MESH_TX_STATE));
+    c = settings_card(root);
+    settings_hint(c, settings_d(D_MESH_CAD));
+    settings_hint(c, settings_d(D_MESH_CAD_AUTO));
+    mesh_policy_switch(c, D_MESH_CONGESTION, s_mesh_cfg.congestion_control, false);
+    mesh_policy_switch(c, D_MESH_AUTO_HOPS, s_mesh_cfg.adaptive_hops, true);
+    radio_note(c, settings_d(D_MESH_ROUTINE_NOTE));
+    s_air_hops = lv_label_create(c);
+    lv_obj_set_width(s_air_hops, LV_PCT(100));
+    lv_label_set_long_mode(s_air_hops, LV_LABEL_LONG_MODE_WRAP);
+    s_air_learning = lv_label_create(c);
+    lv_label_set_text(s_air_learning, settings_d(D_MESH_HOPS_LEARNING));
+    lv_obj_set_width(s_air_learning, LV_PCT(100));
+    lv_label_set_long_mode(s_air_learning, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_font(s_air_learning, &aether_font_20, 0);
+
+    settings_group_head(root, settings_d(D_MESH_AIRTIME));
+    c = settings_card(root);
     {
         char pw[64];
         const uint32_t frequency = mesh_config_frequency_hz(&s_mesh_cfg);
@@ -2199,6 +2261,10 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_set_style_text_color(s_air_detail, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_air_detail, 8, LV_PART_MAIN);
     s_air_util = settings_value_row(c, settings_d(D_MESH_CHAN_USE), "");
+    s_air_tx = settings_value_row(c, settings_d(D_MESH_TX_UTIL), "");
+    s_air_state = lv_label_create(c);
+    lv_obj_set_width(s_air_state, LV_PCT(100));
+    lv_label_set_long_mode(s_air_state, LV_LABEL_LONG_MODE_WRAP);
     s_air_note = lv_label_create(c);
     lv_label_set_long_mode(s_air_note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_air_note, LV_PCT(100));

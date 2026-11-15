@@ -1200,6 +1200,13 @@ typedef enum {
     BOARD_LORA_TX_FAILED,     /* chip timeout, or no event by the deadline */
 } board_lora_tx_t;
 
+/* Nonblocking CAD/LBT. Poll the same frame until STARTED, BUSY or FAULT.
+ * A clear CAD verdict and TX start share one lock; WAIT holds no bus lock. */
+typedef enum { BOARD_LORA_ACCESS_WAIT, BOARD_LORA_ACCESS_BUSY,
+    BOARD_LORA_ACCESS_STARTED, BOARD_LORA_ACCESS_FAULT } board_lora_access_t;
+board_lora_access_t board_lora_tx_access(const uint8_t *buf, size_t len, uint32_t timeout_ms);
+void board_lora_access_cancel(void);
+
 bool   board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms);
 size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_info_t *info,
                           board_lora_tx_t *tx, bool full);

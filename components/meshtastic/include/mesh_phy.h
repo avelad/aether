@@ -18,6 +18,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "mesh_access.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,9 +51,17 @@ typedef struct {
      * change, so it must be idempotent and must not lose queued receives. */
     bool (*configure)(const mesh_radio_cfg_t *cfg);
 
-    /* Blocking-until-queued, not until-transmitted. Returns false if the radio
-     * refused it — a full queue, or a duty-cycle budget already spent. */
+    /* Synchronous compatibility seam. The service uses submit/result below. */
     bool (*send)(const uint8_t *buf, size_t len);
+
+    /* A copied frame and its priority (0 ACK, 1 alert, 2 manual, 3 routine).
+     * result() retains a terminal outcome until the owner consumes it. */
+    bool (*submit)(uint32_t token, const uint8_t *buf, size_t len, uint8_t priority);
+    bool (*result)(uint32_t token, mesh_access_job_t *out, bool consume);
+    void (*cancel)(void);
+    bool (*withdraw)(uint32_t token);
+    void (*congestion_control)(bool enabled);
+    uint32_t (*packet_airtime_ms)(size_t len);
 
     void (*set_rx_handler)(mesh_phy_rx_cb_t fn, void *user);
 

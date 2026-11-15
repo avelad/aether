@@ -86,23 +86,24 @@ tracked in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
 
 #### How it works
 
-- `board_lora_irq_attach()` puts a GPIO ISR on GPIO 5 (V1: the XL9535's INT,
-  falling, pull-up; V2/AIR: the radio's line, rising). The ISR only calls
+- `board_lora_irq_attach()` puts a GPIO ISR on GPIO 5 on V1/V2 and GPIO 2
+  on AIR (V1: the XL9535's INT, falling, pull-up; V2/AIR: the radio's line, rising). The ISR only calls
   `vTaskNotifyGiveFromISR()`. Where attaching fails, the same task polls
   instead: RX every 50 ms, TX completion every 5 ms.
 - One task, `mesh_rx` in `mesh_phy_board.c`, owns RX and TX. `phy_send()`
-  copies the frame, hands it to the task and waits for the outcome;
-  `board_lora_tx_start()` enters TX and returns, and `board_lora_service()`
-  reports TX_DONE/TIMEOUT. The LoRa mutex and `radio_bus_lock()` are held only
+  exposes `submit()` / `result()` over a four-slot cooperative scheduler.
+  `board_lora_tx_access()` scans before starting TX, and `board_lora_service()`
+  reports TX_DONE/TIMEOUT. The service stays available while a job waits. The LoRa mutex and `radio_bus_lock()` are held only
   for each command, not for the whole airtime.
 - `board_lora_service()` handles one event per call and the task drains until
   nothing is left. With the IRQ attached it first checks the line (V1: reads
   both XL9535 input ports, which also acknowledges INT; V2/AIR: the GPIO
   level) and skips SPI when it is quiet. A full pass once a second ignores the
   line: it runs the receive watchdog and catches a lost edge.
-- A transmit has two deadlines: the board's (timeout + 500 ms, then standby
-  and RX) and the task's (timeout + 1 s, for one abandoned by reconfigure or
-  sleep). Reconfigure, sleep and stop abandon a transmit in flight.
+- The board aborts an RF transmit at its modem timeout plus 500 ms and
+  restores receive. Profile changes and radio stop cancel prepared jobs before
+  changing hardware; terminal outcomes are consumed once. CAD has a separate
+  modem-symbol deadline and never treats a missing verdict as a clear channel.
 - **V1 touch storm.** The touch controller's INT is an XL9535 input too, and
   it shares the expander's I²C bus. Dragging a finger produces ~2 150 edges in
   half a minute, each costing two expander reads. After a wake that finds
@@ -280,7 +281,9 @@ regional power rules must be checked for the selected installation. Aether does
 not claim regulatory approval from the modem profile alone.
 
 This board cap is independent of the regional airtime budget. Budgets are
-rolling-hour totals charged before a send, and changing profiles does not clear
+rolling-hour packet airtime charged only after the modem enters TX, including
+transmits that subsequently time out. Queuing, CAD busy/fault and local refusal
+consume no airtime. Changing profiles does not clear
 them. EU_868 and EU_N_868 share the same accounting window because they occupy
 the same 869.4–869.65 MHz sub-band. EU_866 has a 2.5% budget (90 seconds per
 hour) in its region metadata, but **transmission is disabled** until network,
@@ -289,10 +292,69 @@ resolved for this CLIENT_MUTE device. The Settings notice says that Aether will
 not send messages, announcements or location on EU_866. No duty-cycle figure or
 transmit-power setting by itself demonstrates compliance.
 
-The simulator's rolling-hour display is driven by `svc_mesh_stats()`. The
-one-minute occupancy display counts received radio activity and transmitted
-airtime. The board PHY enforces the active region budget and retains usage while
-profiles change.
+`svc_mesh_stats()` supplies three distinct figures: detected channel activity
+in the last minute; our packet airtime divided by the full hour (also the
+`DeviceMetrics.air_util_tx` percentage); and the fraction of the active regional
+budget consumed. Channel activity includes TX, decoded RX and modem-reported
+CRC/header failures. It is not a measurement of every RF interferer.
+
+### 2.1 Channel access, congestion and automatic hops
+
+Every Meshtastic transmission, including ACKs and alerts, uses random
+utilization-dependent backoff followed by CAD. An active reception finishes
+first. SX1262 uses four symbols; LR2021 uses four on sub-GHz and eight on
+2.4 GHz. Detection hands directly into RX, preserving pending RX flags. A clear
+verdict starts TX under the same board/SPI lock. The lock is released during
+CAD, backoff and RF airtime. Busy or failed scans defer the copied frame;
+no retry attempt or duty budget is spent. CAD does not enable `EU_866` TX.
+
+`mesh_access` is a clock-injected, allocation-free scheduler. Priority order is
+ACK/receipt, alert, manual traffic, routine metadata. Eight service slots and
+four prepared slots each reserve space for urgent traffic. Backoff does not
+reserve the modem, while a scan or RF transmission already running finishes
+before the next job. Manual jobs have a two-minute queue/access deadline and
+show a failed state if it expires; Settings shows channel wait and the latest
+outcome. Borrowing the radio for Espectro defers access; profile changes cancel
+old jobs. ACK windows start after actual RF completion and use packet airtime,
+modem slot time, contention and the frozen hop budget, with up to three actual
+DM transmissions. The complete recipient ACK gets a path-length allowance; a
+relay echo is not taken as delivery. A
+retry retains the exact packet ID, header, signature and ciphertext.
+
+`congestion_control = on|off` and `adaptive_hops = on|off` default to **on**.
+They never enable position or telemetry sharing. Congestion control stretches
+periodic position, telemetry and NodeInfo intervals above 40 online nodes:
+`base × (1 + (online − 40) × 2^SF / (BW_kHz × 100))`. Online means heard on
+this profile and actual frequency within two hours. Restored node entries
+without a live RF observation do not inflate this count. The configured interval remains the base;
+My node shows the effective interval, or no value while sharing is off.
+Routine metadata waits at 25% channel activity or half the regional TX budget.
+Only one report of each kind waits; unsent prepared metadata is refreshed after
+30 seconds so a backlog cannot accumulate stale positions or readings. Routine
+NodeInfo uses a three-hour base. Manual announcements keep manual priority.
+
+Automatic hops apply exclusively to our periodic Position, Telemetry and
+NodeInfo broadcasts. Chats, DMs, alerts, waypoints, traceroute and directed
+identity exchanges retain their configured hop budget. This node remains
+**CLIENT_MUTE**, without forwarding other nodes' packets or learning next hops.
+The hop history is passive and profile-local: 128 uniformly sampled hash
+records, eight distance buckets and a 13-hour seen bitmap. Admission/filtering
+sampling denominators rise at 80% capacity; counting keeps the elevated filter
+for 13 hourly rolls before stepping down. The 40–80 affected-node walk follows
+Meshtastic 2.8.2 HopScalingModule. A ten-second EMA (weight 1/128), 20% engage /
+12% release thresholds and three consecutive five-minute confirmations gate
+reductions. Recommendations update hourly; quiet networks regain one hop per
+hour. Density alone does not lower hops. Cold or expired histories fall back
+to the user's maximum and a recommendation never exceeds it.
+
+The histogram key includes the actual carrier, including frequencies derived
+from the primary channel. Four radio-profile histories are kept in RAM during a boot; switching back ages
+that profile's history without mixing traffic from another frequency/modem.
+A fifth profile replaces one slot. Reboot starts a fresh warm-up; histogram
+persistence across power loss is not implemented. The pure scheduler and policy
+have independent timing/count vectors in `test_mesh_access.c`; the production
+service and six-language UI run through `test/host/run_mesh_air.py` on both
+panels and orientations. Physical validation is recorded in ROADMAP Phase 6.
 
 ---
 
@@ -458,7 +520,7 @@ Meshtastic is not "text over LoRa".
 | **Manual channel editor** | Built. Meshtastic › Chats › Add › Create opens it: name, and Default (AQ==), Generate key, Enter key or No encryption. Generated 32-byte keys are shown before saving and can be regenerated. Manual keys accept Base64/hex (1-byte shorthand or 16/32 bytes); invalid/weak lengths are refused. Slot 0 cannot be deleted |
 | Text on a channel | The point |
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
-| Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
+| Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message has up to three actual transmissions with airtime/contention-derived ACK windows after RF completion; exhaustion becomes UNACKED |
 | Node list with **hop count** | `hop_start − hop_limit` from the header. The relay byte is stored (`relay_low_byte`) but not shown. The list searches name, short name and `!id`, sorts by recent/name/hops/signal and filters to favourites |
 | **Node detail** | Names, `!id`, hardware model, role, their status (§4.5), hops, RSSI/SNR and, on the LR2021, the receiver's AGC step for that packet (§1.2), position, battery, voltage, Channel Util, Air Util TX, uptime, channel-1 current, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
 | **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. The detail adds distance and compass bearing from our own GNSS fix when there is one |
@@ -528,7 +590,7 @@ never sent. Zero current is a valid reading when the pack is present.
 
 Enabling or editing the selection schedules the first report after one minute,
 subject to the interval since that variant's last successful send. Subsequent
-successful reports wait the selected interval; refusal or unavailable readings
+successful reports wait the effective congestion-scaled interval; refusal or unavailable readings
 retry after five minutes. Device and power reports have separate deadlines.
 Radio off, a disabled primary channel and the existing regional/airtime gates
 prevent transmission. Switching radio profiles does not restore a different
@@ -927,8 +989,8 @@ resolve that card. Notifications carry a page-and-direction-specific reference.
 **Reliable intent, bounded delivery.** The button records the user's confirmation
 and receipt packet id in the history. The mesh worker saves it before queueing
 the receipt; no UI callback writes the card or waits for radio airtime. A receipt
-uses the direct-message retry path: three transmissions, each with a 30-second
-transport-ACK window and the normal airtime limit. Failure leaves **Confirmation
+uses the direct-message retry path: up to three actual transmissions, each with
+an airtime/contention-derived transport-ACK window and the regional airtime limit. Failure leaves **Confirmation
 could not be delivered** and **Retry confirmation**. Retrying uses a new receipt
 packet id; a repeated page may also retry the already confirmed intent. Duplicate
 pages are not filed or rung twice. Queued receipt intents resume after reboot;
@@ -1544,8 +1606,9 @@ Three details that are not obvious:
 **The message model has three outgoing states:** SENDING, DELIVERED after an
 acknowledgement, and UNACKED after an explicit routing error, local packet-build
 failure, or three unanswered transmissions. The service retries with the same
-packet ID after each 30-second ACK window and waits another 30 seconds after
-the third attempt before ending in UNACKED. A late or duplicate ACK does not
+packet ID and exact serialized bytes after each airtime/contention-derived ACK
+window, and waits a final response window after the third actual transmission
+before ending in UNACKED. Waiting for CAD is not an attempt. A late or duplicate ACK does not
 resurrect a message already given up on.
 
 ### exFAT: not supported
@@ -1957,7 +2020,8 @@ and verification run on worker tasks.
   outgoing packets. A malformed signature or one that fails against a known
   key is rejected.
 - **Balanced** signs broadcasts and NodeInfo/position unicasts when the signed
-  envelope fits. Unsigned identity updates from a known signer are refused,
+  envelope fits; a requested signature that cannot fit fails the send rather
+  than publishing unsigned content. Unsigned identity updates from a known signer are refused,
   except on an authenticated channel. Other unsigned traffic remains usable.
 - **Strict** additionally requires authentication. PKI direct messages and
   authenticated channels qualify without XEdDSA; routing, traceroute and key

@@ -549,6 +549,13 @@ static void test_telemetry(void)
 
 int main(void)
 {
+    mesh_config_t access_defaults; mesh_config_defaults(&access_defaults, 0);
+    CHECK(access_defaults.congestion_control && access_defaults.adaptive_hops && !access_defaults.telemetry_enabled,
+          "adaptive metadata defaults do not enable telemetry");
+    mesh_config_parse("adaptive_hops = off\ncongestion_control = off\n", &access_defaults, NULL);
+    CHECK(!access_defaults.congestion_control && !access_defaults.adaptive_hops,
+          "radio policy switches parse independently");
+
     printf("mesh_config: persistence\n");
     test_node_num();
     test_defaults();

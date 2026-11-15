@@ -2533,6 +2533,7 @@ static void mesh_test_telemetry(void)
 }
 
 #include "meshtastic_geofence_tests.inc"
+#include "meshtastic_air_tests.inc"
 
 static int run_meshtastic_test(void)
 {
@@ -2541,6 +2542,11 @@ static int run_meshtastic_test(void)
     harness_unlock();
     os_i18n_set_lang(OS_LANG_EN);
     os_ui_set_rotation_mode(0);
+    if (getenv("AETHER_TEST_MESH_AIR_ONLY")) {
+        mesh_test_air();
+        printf("mesh channel access: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_TEST_MESH_GEOFENCE_ONLY")) {
         mesh_test_geofence();
         printf("meshtastic geofence: %d failures\n", s_story_fail);

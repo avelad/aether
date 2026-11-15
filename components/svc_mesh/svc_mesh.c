@@ -23,6 +23,7 @@
 #include "mesh_nodedb.h"
 #include "mesh_packet.h"
 #include "mesh_phy.h"
+#include "mesh_air_policy.h"
 #include "mesh_pkc.h"
 #include "mesh_security.h"
 #include "mesh_presets.h"
@@ -50,9 +51,7 @@ static const char *T(int id)
 static const char *TAG = "svc_mesh";
 
 #define POLL_MS 500
-#define SAVE_EVERY_TICKS (60000 / POLL_MS)   /* a minute */
 #define NODE_PRUNE_INTERVAL_US (3600LL * 1000000LL)
-#define DM_ACK_TIMEOUT_US (30LL * 1000000LL)
 #define DM_MAX_ATTEMPTS 3
 #define DM_PENDING_SLOTS 16
 #define POSITION_RETRY_US (30LL * 1000000LL)
@@ -75,7 +74,7 @@ static const char *TAG = "svc_mesh";
 #define MESH_SYNC_WORD   0x2B
 #define MESH_PREAMBLE    16
 
-static SemaphoreHandle_t s_lock;
+static SemaphoreHandle_t s_lock, s_kick;
 static TaskHandle_t      s_task;
 static bool              s_configured;
 EXT_RAM_BSS_ATTR static mesh_router_t     s_router;
@@ -133,13 +132,10 @@ static bool s_alert_loaded;
 static bool s_summary_note;
 static char s_single_note_ref[16];
 
-/* THE TRANSMIT QUEUE.
- *
- * Four slots, because a person cannot type faster than the radio can send and
- * anything deeper would only make a backlog somebody has to be told about. The
- * UI fills it, the radio task drains it -- a transmit blocks for the packet's
- * airtime and that must never happen on the task drawing the screen. */
-#define TXQ_SLOTS 4
+/* Eight service slots and four prepared PHY slots. One slot in each queue
+ * remains available to ACKs/alerts. Serialized frames survive CAD/backoff;
+ * retries preserve the original header, signature and ciphertext. */
+#define TXQ_SLOTS 8
 
 typedef struct {
     mesh_conv_t conv;
@@ -160,6 +156,8 @@ typedef struct {
     bool        status;        /* our NODE_STATUS, the sentence in `text` */
     mesh_device_metrics_t metrics;
     mesh_power_metrics_t power_metrics;
+    bool        automatic;
+    int64_t     queued_us;
     bool        retry;
     int32_t     latitude_i, longitude_i;
     int32_t     raw_latitude_i, raw_longitude_i;
@@ -191,10 +189,56 @@ EXT_RAM_BSS_ATTR static txq_item_t s_txq[TXQ_SLOTS];
 static int        s_txq_head, s_txq_count;
 EXT_RAM_BSS_ATTR static struct {
     txq_item_t item;
+    uint8_t frame[MESH_MAX_LORA_LEN];
+    size_t frame_len;
+    mesh_header_t header;
     int64_t deadline_us;
     uint8_t attempts;
     bool active, queued;
 } s_dm_pending[DM_PENDING_SLOTS];
+EXT_RAM_BSS_ATTR static struct {
+    txq_item_t item;
+    mesh_header_t header;
+    uint32_t token, ack_ms;
+} s_flight[MESH_ACCESS_SLOTS];
+static uint32_t s_next_token;
+static bool s_congestion_control, s_adaptive_hops;
+EXT_RAM_BSS_ATTR static struct { uint32_t profile; mesh_air_policy_t policy; } s_air_profiles[4];
+static unsigned s_air_profile_slot, s_air_replace, s_online_nodes;
+static uint32_t s_effective_telemetry_s, s_effective_position_s;
+static mesh_access_state_t s_last_tx_state;
+static uint32_t s_expired_tx;
+static bool s_waiting_channel;
+static int64_t s_nodeinfo_next_us;
+static bool s_nodeinfo_queued;
+static int64_t s_air_tick_us;
+static void lock(void);
+static void unlock(void);
+static uint32_t effective_interval(uint32_t base)
+{
+    return mesh_air_policy_interval(base, s_online_nodes, s_radio.spread_factor,
+        s_radio.bandwidth_hz, s_congestion_control);
+}
+static bool routine_allowed(void)
+{
+    return mesh_air_policy_polite(mesh_phy()->channel_utilization_pct(), mesh_phy()->airtime_ms(),
+        mesh_region_duty_limit_ms(s_radio.region), s_congestion_control);
+}
+static void air_policy_select(uint32_t profile)
+{
+    for (unsigned i = 0; i < 4; i++) if (s_air_profiles[i].profile == profile) {
+        s_air_profile_slot = i;
+        mesh_air_policy_tick(&s_air_profiles[i].policy, (uint64_t)esp_timer_get_time() / 1000u, 0);
+        return;
+    }
+    unsigned slot = 0;
+    while (slot < 4 && s_air_profiles[slot].profile) slot++;
+    if (slot == 4) slot = s_air_replace++ % 4;
+    s_air_profile_slot = slot;
+    s_air_profiles[s_air_profile_slot].profile = profile;
+    mesh_air_policy_init(&s_air_profiles[s_air_profile_slot].policy,
+        (uint64_t)esp_timer_get_time() / 1000u, (uint16_t)esp_random());
+}
 static uint32_t   s_node_num;
 static bool s_position_enabled, s_position_queued, s_position_ever_sent;
 static bool s_position_gnss_held;
@@ -212,6 +256,26 @@ static struct {
     int64_t next_us[2], sent_us[2];
     bool queued[2];
 } s_telemetry;
+static void air_policy_tick(void)
+{
+    const int64_t now = esp_timer_get_time();
+    if (now - s_air_tick_us < 10000000LL) return;
+    s_air_tick_us = now;
+    const uint32_t wall = (uint32_t)time(NULL);
+    unsigned online = 0;
+    for (int i = 0; i < mesh_nodedb_count(); i++) {
+        const mesh_node_t *n = mesh_nodedb_at(i);
+        if (n && n->heard_profile == s_radio_profile && n->heard_frequency_hz == s_radio.freq_hz && n->last_heard_s &&
+            wall >= n->last_heard_s && wall - n->last_heard_s < 7200u) online++;
+    }
+    lock();
+    s_online_nodes = online;
+    mesh_air_policy_tick(&s_air_profiles[s_air_profile_slot].policy, (uint64_t)now / 1000u,
+        mesh_phy()->channel_utilization_pct());
+    s_effective_telemetry_s = effective_interval(s_telemetry.interval_s);
+    s_effective_position_s = effective_interval(s_position_when.max_interval_s);
+    unlock();
+}
 #ifdef AETHER_SIM
 static bool s_telemetry_test_hold;
 #endif
@@ -362,6 +426,9 @@ void svc_mesh_telemetry_configure(const mesh_config_t *cfg)
         s_telemetry.interval_s = interval;
         s_telemetry.revision++;
         telemetry_reschedule_locked(esp_timer_get_time());
+        for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++)
+            if (s_flight[i].token && s_flight[i].item.telemetry)
+                mesh_phy()->withdraw(s_flight[i].token);
     }
     unlock();
 }
@@ -375,7 +442,7 @@ static void telemetry_finished(const txq_item_t *it, bool sent)
     if (it->telemetry_revision == s_telemetry.revision) {
         s_telemetry.queued[kind] = false;
         s_telemetry.next_us[kind] = now + (sent
-            ? (int64_t)s_telemetry.interval_s * 1000000LL : TELEMETRY_RETRY_US);
+            ? (int64_t)effective_interval(s_telemetry.interval_s) * 1000000LL : TELEMETRY_RETRY_US);
     } else if (sent) {
         /* An in-flight frame can finish after a UI edit. Honour its actual
          * airtime without overwriting the new selection's pending state. */
@@ -948,6 +1015,11 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         return;
     }
     s_heard++;
+    if (!h.via_mqtt && h.from != s_node_num && h.from != MESH_NODE_BROADCAST && h.from) {
+        const int hops = mesh_header_hops_away(&h);
+        lock(); mesh_air_policy_heard(&s_air_profiles[s_air_profile_slot].policy, h.from,
+            (uint8_t)(hops < 0 ? 0 : hops)); unlock();
+    }
 
     /* The same sixteen bytes, arriving -- comparing the two is what found
      * the relay_node byte. */
@@ -1067,6 +1139,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         mesh_node_t *heard = mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
         if (heard) {
             heard->heard_profile = s_radio_profile;
+            heard->heard_frequency_hz = s_radio.freq_hz;
             heard->agc_step = (uint8_t)agc_step;
             if (verified_signature) {
                 mesh_nodedb_set_pkc(h.from, signer_key);
@@ -1635,6 +1708,14 @@ static bool build_radio_cfg(void)
     snprintf(s_preset, sizeof s_preset, "%s",
              cfg.community_profile[0] ? cfg.community_profile : p->name);
     s_radio_profile = mesh_config_profile_id(&cfg);
+    /* The named profile omits a primary-channel-derived frequency. Include
+     * the actual carrier so changing that channel cannot mix two RF meshes. */
+    uint32_t air_key = s_radio_profile ^ (s_radio.freq_hz * 2654435761u);
+    if (!air_key) air_key = UINT32_MAX;
+    lock(); air_policy_select(air_key); s_online_nodes = 0; s_air_tick_us = 0; unlock();
+    s_congestion_control = cfg.congestion_control;
+    s_adaptive_hops = cfg.adaptive_hops;
+    mesh_phy()->congestion_control(cfg.congestion_control);
 
     /* Keys and hashes derived before the copy: the preset name is what an empty
      * channel name hashes as, so it has to reach every channel first. The
@@ -1735,6 +1816,14 @@ static void radio_down(void)
     s_telemetry.queued[0] = s_telemetry.queued[1] = false;
     unlock();
     s_status_queued = false;
+    mesh_phy()->cancel();
+    for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++) {
+        if (s_flight[i].token) {
+            mesh_access_job_t outcome;
+            mesh_phy()->result(s_flight[i].token, &outcome, true);
+            s_flight[i].token = 0;
+        }
+    }
     mesh_phy()->set_rx_handler(NULL, NULL);
     board_lora_stop();
     s_radio_name = "none";
@@ -1797,7 +1886,7 @@ static bool radio_up(void)
      *
      * Still gated on the mesh radio being switched on -- this only runs at all
      * once should_run() says so -- so a device with Meshtastic off is silent. */
-    svc_mesh_announce();
+    s_nodeinfo_next_us = 0; s_nodeinfo_queued = false;
     s_position_ever_sent = false;
     s_position_retry_after_us = 0;
     lock();
@@ -1831,6 +1920,14 @@ static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
 
 static void tx_failed(const txq_item_t *it)
 {
+    if (it->trace && !it->trace_reply) {
+        lock();
+        if (s_trace.request_id == it->id && s_trace.state == SVC_MESH_TRACE_QUEUED) {
+            s_trace.state = SVC_MESH_TRACE_FAILED; s_trace.revision++;
+        }
+        unlock();
+    }
+    if (it->nodeinfo && it->automatic) { s_nodeinfo_queued = false; s_nodeinfo_next_us = esp_timer_get_time() + TELEMETRY_RETRY_US; }
     if (it->page_ack && mesh_msgs_page_ack(it->conv.node, it->id, false)) s_page_flush = true;
     if (it->status) {
         s_status_queued = false;
@@ -1862,7 +1959,7 @@ static void tx_failed(const txq_item_t *it)
         mesh_msgs_nak(it->id)) s_dirty = true;
 }
 
-/* Put one queued item on the air. Runs on the mesh task, never on the UI. */
+/* Serialize one queued item. Runs on the mesh task, never on the UI. */
 static void tx_one(const txq_item_t *it)
 {
     if (it->telemetry) {
@@ -1900,13 +1997,22 @@ static void tx_one(const txq_item_t *it)
     }
 
     mesh_header_t h;
+    uint8_t frame[MESH_MAX_LORA_LEN];
+    size_t n = 0;
     memset(&h, 0, sizeof h);
     h.from = s_node_num;
     h.id = it->id;
     h.channel = ch->hash;
 
+    lock();
     h.hop_limit = s_hop_limit;
-    h.hop_start = s_hop_limit;
+    h.hop_start = h.hop_limit;
+    if (it->automatic && (it->position || it->telemetry || it->nodeinfo)) {
+        h.hop_limit = mesh_air_policy_hops(&s_air_profiles[s_air_profile_slot].policy,
+            s_hop_limit, s_adaptive_hops);
+        h.hop_start = h.hop_limit;
+    }
+    unlock();
     if (it->trace_reply && it->trace_reply_hops <= MESH_HOP_MAX) {
         h.hop_limit = it->trace_reply_hops;
         h.hop_start = it->trace_reply_hops;
@@ -1927,6 +2033,15 @@ static void tx_one(const txq_item_t *it)
      * answers, not this comment. */
     h.relay_node = (uint8_t)(s_node_num & 0xFFu);
 
+    if (it->retry) {
+        lock(); const int pending = pending_find(it->id);
+        if (pending >= 0 && s_dm_pending[pending].frame_len) {
+            n = s_dm_pending[pending].frame_len; memcpy(frame, s_dm_pending[pending].frame, n);
+            h = s_dm_pending[pending].header;
+        }
+        unlock();
+        if (n) goto queue_frame;
+    }
     uint8_t payload[MESH_MAX_PAYLOAD_LEN];
     mesh_data_t d;
     memset(&d, 0, sizeof d);
@@ -1934,7 +2049,11 @@ static void tx_one(const txq_item_t *it)
     if (it->paging) {
         mesh_paging_packet_t p = {.kind = it->page_ack ? MESH_PAGING_CONFIRM : MESH_PAGING_PAGE,
                                   .id = it->page_id};
-        if (!it->page_ack) snprintf(p.text, sizeof p.text, "%s", it->text);
+        if (!it->page_ack) {
+            const size_t text_len = strlen(it->text);
+            if (text_len >= sizeof p.text) { tx_failed(it); return; }
+            memcpy(p.text, it->text, text_len + 1);
+        }
         d.portnum = MESH_PAGING_PORT;
         d.payload_len = mesh_paging_encode(&p, payload, sizeof payload);
         if (!d.payload_len) { tx_failed(it); return; }
@@ -2061,9 +2180,6 @@ static void tx_one(const txq_item_t *it)
         h.want_ack = it->conv.dm;
     }
 
-    uint8_t frame[MESH_MAX_LORA_LEN];
-    size_t n = 0;
-
     /* A DIRECT MESSAGE GOES TO THE PERSON, NOT THE CHANNEL -- and not because
      * it is nicer, but because upstream drops the alternative. A text message
      * that decrypts with a channel key and is addressed to that node hits
@@ -2095,7 +2211,7 @@ static void tx_one(const txq_item_t *it)
             if (!mesh_sign(s_pkc_priv, &h, &d, signing_random, signature)) { tx_failed(it); return; }
             d.signature = signature; d.signature_len = sizeof signature;
             memset(signing_random, 0, sizeof signing_random);
-        } else if (it->waypoint) { tx_failed(it); return; }
+        } else { tx_failed(it); return; }
     }
     uint8_t their_pub[32];
     const bool pkc = s_has_key && !it->nodeinfo && !it->trace &&
@@ -2164,37 +2280,60 @@ static void tx_one(const txq_item_t *it)
     }
 #endif
 
+queue_frame:
     if (it->telemetry) {
         lock();
         const bool current = s_telemetry.enabled && it->telemetry_revision == s_telemetry.revision;
         unlock();
         if (!current) return; /* Selection changed while encoding/signing. */
     }
-    const bool ok = mesh_phy()->send(frame, n);
-    ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
-             it->ack ? "ack" : it->nodeinfo ? "nodeinfo" : it->trace ? "trace" :
-             it->position ? "position" : it->telemetry ? "telemetry" :
-             it->status ? "status" :
-             it->waypoint ? "waypoint" : "text",
-             (unsigned)it->id, (unsigned)h.to, (unsigned)n,
-             ok ? "sent" : "REFUSED");
-
-
-    /* The header we actually put on the air, beside the one
-     * field that decides whether anybody can decrypt it. A stock node ignores
-     * a packet whose channel hash it does not hold, and silence is what that
-     * looks like from here. */
-    {
-        char hex[64];
-        for (int i = 0; i < 16; i++) snprintf(hex + i * 3, sizeof hex - i * 3, "%02x ", frame[i]);
-        ESP_LOGD(TAG, "   hdr [%s] from=!%08x ch=%02x hop=%u/%u",
-                 hex, (unsigned)s_node_num, ch->hash, h.hop_limit, h.hop_start);
+    if (it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->telemetry) {
+        lock();
+        const int pending = pending_find(it->id);
+        if (pending >= 0) {
+            if (it->retry && s_dm_pending[pending].frame_len) {
+                n = s_dm_pending[pending].frame_len;
+                memcpy(frame, s_dm_pending[pending].frame, n);
+                h = s_dm_pending[pending].header;
+            } else {
+                memcpy(s_dm_pending[pending].frame, frame, n);
+                s_dm_pending[pending].frame_len = n;
+                s_dm_pending[pending].header = h;
+            }
+        }
+        unlock();
     }
+    unsigned slot = 0;
+    while (slot < MESH_ACCESS_SLOTS && s_flight[slot].token) slot++;
+    uint32_t token = ++s_next_token;
+    if (!token) token = ++s_next_token;
+    const uint8_t priority = it->ack || it->page_ack ? 0 : it->alert ? 1 : it->automatic ? 3 : 2;
+    lock();
+    if (it->telemetry && (!s_telemetry.enabled || it->telemetry_revision != s_telemetry.revision)) {
+        unlock(); return;
+    }
+    if (slot == MESH_ACCESS_SLOTS || !mesh_phy()->submit(token, frame, n, priority)) {
+        unlock(); tx_failed(it); return;
+    }
+    s_flight[slot].item = *it;
+    s_flight[slot].header = h;
+    s_flight[slot].ack_ms = mesh_access_ack_ms(mesh_phy()->packet_airtime_ms(n),
+        mesh_access_slot_ms(s_radio.spread_factor, s_radio.bandwidth_hz, s_radio.freq_hz >= 2400000000u),
+        mesh_phy()->channel_utilization_pct(), h.hop_start);
+    s_flight[slot].token = token;
+    unlock();
+}
 
-    /* The router must know what we sent, or our own packet coming back through
-     * a relaying neighbour looks like somebody else's and gets shown twice. */
-    if (ok) mesh_router_sent(&s_router, &h);
-
+/* Only actual RF completion changes delivery state or starts an ACK timer. */
+static void tx_finished(const txq_item_t *it, const mesh_header_t *header,
+                         bool ok, bool transmitted, uint32_t ack_ms)
+{
+    const mesh_header_t h = *header;
+    if (it->nodeinfo && it->automatic) {
+        s_nodeinfo_queued = false;
+        s_nodeinfo_next_us = esp_timer_get_time() + (ok ? (int64_t)effective_interval(10800u) * 1000000LL : TELEMETRY_RETRY_US);
+    }
+    if (transmitted) mesh_router_sent(&s_router, &h);
     if (it->telemetry) {
         telemetry_finished(it, ok);
     }
@@ -2230,9 +2369,9 @@ static void tx_one(const txq_item_t *it)
         const int i = pending_find(it->id);
         if (i >= 0) {
             s_dm_pending[i].queued = false;
-            if (ok) {
+            if (transmitted) {
                 s_dm_pending[i].attempts++;
-                s_dm_pending[i].deadline_us = esp_timer_get_time() + DM_ACK_TIMEOUT_US;
+                s_dm_pending[i].deadline_us = esp_timer_get_time() + (int64_t)ack_ms * 1000LL;
                 if (it->retry) {
                     mesh_msgs_retried(it->id, 0);
                     s_dirty = true;
@@ -2257,18 +2396,8 @@ static void tx_one(const txq_item_t *it)
         unlock();
     }
 
-    /* OUT OF "SENDING", BECAUSE NOTHING EVER TOOK IT OUT.
-     *
-     * A broadcast is not acknowledged by anybody -- that is what broadcast
-     * means -- so a channel message sat in MESH_MSG_SENDING for ever waiting
-     * for something that was never coming. Now that mesh_phy's send waits for
-     * TX_DONE, its true return means the packet left the antenna, and that is
-     * the most anyone can honestly say about a broadcast. The thread labels it
-     * "sent" rather than "delivered": one is a fact about our radio, the other
-     * a claim about somebody else's.
-     *
-     * A direct message remains SENDING while the timed retry slot waits for
-     * an ACK. That slot ends in UNACKED after its final response window. */
+    /* A completed broadcast is sent, not delivered. DMs remain pending until
+     * their recipient acknowledges them or the final response window ends. */
     if (it->waypoint && !it->conv.dm) {
         /* SENT is a claim about our radio; REPEATED will follow if a
          * neighbour puts it back on the air. */
@@ -2283,13 +2412,86 @@ static void tx_one(const txq_item_t *it)
     }
 }
 
+static void tx_results(void)
+{
+    bool waiting = false;
+    for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++) {
+        if (!s_flight[i].token) continue;
+        const txq_item_t *item = &s_flight[i].item;
+        lock();
+        const bool obsolete = (item->telemetry && (!s_telemetry.enabled || item->telemetry_revision != s_telemetry.revision)) ||
+            (item->retry && pending_find(item->id) < 0);
+        unlock();
+        const int64_t queued = item->queued_us;
+        const bool expired = queued && esp_timer_get_time() - queued >= (int64_t)MESH_ACCESS_WAIT_MS * 1000;
+        const bool refresh = item->automatic && queued && esp_timer_get_time() - queued >= 30000000LL;
+        if (obsolete || expired || refresh) mesh_phy()->withdraw(s_flight[i].token);
+        mesh_access_job_t result;
+        if (mesh_phy()->result(s_flight[i].token, &result, false) && result.state > MESH_ACCESS_FREE && result.state < MESH_ACCESS_TX)
+            waiting = true;
+        if (!mesh_phy()->result(s_flight[i].token, &result, true) || result.state < MESH_ACCESS_SENT) continue;
+        if (expired && result.state == MESH_ACCESS_CANCELED) result.state = MESH_ACCESS_EXPIRED;
+        lock();
+        s_last_tx_state = result.state;
+        if (result.state == MESH_ACCESS_EXPIRED) s_expired_tx++;
+        unlock();
+        ESP_LOGI(TAG, "tx id %08x: state=%u transmitted=%u", (unsigned)s_flight[i].header.id,
+            (unsigned)result.state, result.transmitted);
+        s_flight[i].ack_ms = mesh_access_ack_ms(result.air_ms,
+            mesh_access_slot_ms(s_radio.spread_factor, s_radio.bandwidth_hz, s_radio.freq_hz >= 2400000000u),
+            mesh_phy()->channel_utilization_pct(), s_flight[i].header.hop_start);
+        tx_finished(&s_flight[i].item, &s_flight[i].header, result.state == MESH_ACCESS_SENT,
+            result.transmitted, s_flight[i].ack_ms);
+        if (refresh && !obsolete && result.state == MESH_ACCESS_CANCELED) {
+            if (item->position) s_position_retry_after_us = 0;
+            if (item->nodeinfo) s_nodeinfo_next_us = 0;
+            if (item->telemetry) { lock(); s_telemetry.next_us[item->telemetry_power ? 1 : 0] = 0; unlock(); }
+        }
+        lock(); s_flight[i].token = 0; unlock();
+    }
+    lock(); s_waiting_channel = waiting; unlock();
+}
+static unsigned flight_available(void)
+{
+    unsigned free = 0;
+    for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++) if (!s_flight[i].token) free++;
+    return free;
+}
+static bool tx_dispatch_ready(void)
+{
+    const unsigned free = flight_available();
+    if (!free) return false;
+    if (free > 1) return true;
+    /* Reserve one hardware queue slot so routine/manual traffic cannot
+     * monopolize the radio while an ACK or alert waits in the service queue. */
+    bool urgent = false;
+    lock();
+    for (int i = 0; i < s_txq_count; i++) {
+        const txq_item_t *it = &s_txq[(s_txq_head + i) % TXQ_SLOTS];
+        if (it->ack || it->page_ack || it->alert) urgent = true;
+    }
+    unlock();
+    return urgent;
+}
+
 static svc_mesh_tx_t txq_push_locked(const txq_item_t *it)
 {
     if (!s_configured) return SVC_MESH_TX_NO_RADIO;
-    if (mesh_phy()->airtime_ms() >= 360000u) return SVC_MESH_TX_DUTY_SPENT;
-    if (s_txq_count >= TXQ_SLOTS) return SVC_MESH_TX_BUSY;
+    if (mesh_phy()->airtime_ms() >= mesh_region_duty_limit_ms(s_radio.region)) return SVC_MESH_TX_DUTY_SPENT;
+    /* Routine reports with the same kind replace an older queued snapshot. */
+    for (int i = 0; it->automatic && i < s_txq_count; i++) {
+        txq_item_t *old = &s_txq[(s_txq_head + i) % TXQ_SLOTS];
+        if (old->automatic && old->position == it->position && old->nodeinfo == it->nodeinfo &&
+            old->telemetry == it->telemetry && old->telemetry_power == it->telemetry_power) {
+            *old = *it; old->queued_us = esp_timer_get_time(); return SVC_MESH_TX_OK;
+        }
+    }
+    if (s_txq_count >= TXQ_SLOTS ||
+        (s_txq_count >= TXQ_SLOTS - 1 && !it->ack && !it->page_ack && !it->alert)) return SVC_MESH_TX_BUSY;
     s_txq[(s_txq_head + s_txq_count) % TXQ_SLOTS] = *it;
+    s_txq[(s_txq_head + s_txq_count) % TXQ_SLOTS].queued_us = esp_timer_get_time();
     s_txq_count++;
+    if (s_kick) xSemaphoreGive(s_kick);
     return SVC_MESH_TX_OK;
 }
 
@@ -2422,6 +2624,7 @@ static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
         s_page_sent[page_slot].at_us = esp_timer_get_time();
     }
     if (pending_slot >= 0) {
+        s_dm_pending[pending_slot].frame_len = 0;
         s_dm_pending[pending_slot].item = it;
         s_dm_pending[pending_slot].deadline_us = 0;
         s_dm_pending[pending_slot].attempts = 0;
@@ -2529,6 +2732,7 @@ static void paging_tick(void)
         txq_item_t it = {.conv = m->conv, .id = m->page_ack_id, .page_id = m->id,
                           .paging = true, .page_ack = true};
         if (txq_push_locked(&it) != SVC_MESH_TX_OK) break;
+        s_dm_pending[slot].frame_len = 0;
         s_dm_pending[slot].item = it;
         s_dm_pending[slot].attempts = 0;
         s_dm_pending[slot].deadline_us = 0;
@@ -2841,7 +3045,8 @@ static svc_mesh_tx_t direct_queue_locked(const mesh_wp_t *pin, uint32_t node, ui
     snprintf(text, sizeof text, "\xF0\x9F\x93\x8D %s", pin->name);
     mesh_hist_t *m = mesh_msgs_add_tx_ref(&conv, pkt, now, text, 0, false);
     if (m) m->wp_id = pin->id;
-    s_dm_pending[pending_slot].item = it;
+    s_dm_pending[pending_slot].frame_len = 0;
+        s_dm_pending[pending_slot].item = it;
     s_dm_pending[pending_slot].deadline_us = 0;
     s_dm_pending[pending_slot].attempts = 0;
     s_dm_pending[pending_slot].queued = true;
@@ -2973,6 +3178,13 @@ svc_mesh_tx_t svc_mesh_announce(void)
     return txq_push(&it);
 }
 
+static void nodeinfo_tick(void)
+{
+    if (s_nodeinfo_queued || esp_timer_get_time() < s_nodeinfo_next_us || !routine_allowed()) return;
+    txq_item_t it = {.nodeinfo = true, .automatic = true, .id = esp_random()};
+    if (txq_push(&it) == SVC_MESH_TX_OK) s_nodeinfo_queued = true;
+}
+
 static void position_tick(void)
 {
     const bool want_gnss = s_position_enabled && svc_gnss_enabled();
@@ -2983,7 +3195,7 @@ static void position_tick(void)
         svc_gnss_release();
         s_position_gnss_held = false;
     }
-    if (!want_gnss || !svc_gnss_recent_fix(5000) || s_position_queued ||
+    if (!routine_allowed() || !want_gnss || !svc_gnss_recent_fix(5000) || s_position_queued ||
         s_position_precision == 0 || s_position_precision > 32 ||
         esp_timer_get_time() < s_position_retry_after_us) return;
 
@@ -2995,12 +3207,17 @@ static void position_tick(void)
     const int32_t lat = (int32_t)llround(fix.lat * 1e7);
     const int32_t lon = (int32_t)llround(fix.lon * 1e7);
     const uint32_t now_s = (uint32_t)(esp_timer_get_time() / 1000000LL);
-    if (!mesh_position_should_send(&s_position_when, s_position_ever_sent,
+    mesh_pos_when_t when = s_position_when;
+    const uint32_t maximum = effective_interval(when.max_interval_s);
+    const uint32_t minimum = effective_interval(when.min_interval_s);
+    when.max_interval_s = maximum;
+    when.min_interval_s = minimum;
+    if (!mesh_position_should_send(&when, s_position_ever_sent,
                                    s_position_last_lat, s_position_last_lon,
                                    s_position_last_s, lat, lon, now_s)) return;
 
     txq_item_t it = {0};
-    it.position = true;
+    it.position = it.automatic = true;
     it.id = esp_random();
     it.raw_latitude_i = lat;
     it.raw_longitude_i = lon;
@@ -3012,6 +3229,7 @@ static void position_tick(void)
 
 static void telemetry_tick(void)
 {
+    if (!routine_allowed()) return;
     const int64_t now = esp_timer_get_time();
     lock();
     const uint8_t fields = s_telemetry.fields;
@@ -3026,7 +3244,7 @@ static void telemetry_tick(void)
     const bool have_bat = board_battery_read(&bat);
     for (unsigned kind = 0; kind < 2; kind++) {
         if (!(kind ? power_due : device_due)) continue;
-        txq_item_t it = {.telemetry = true, .telemetry_power = kind != 0,
+        txq_item_t it = {.telemetry = true, .automatic = true, .telemetry_power = kind != 0,
                          .telemetry_revision = revision, .id = esp_random()};
         if (kind) {
             if (have_bat && bat.present && bat.current_ma >= 0) {
@@ -3095,6 +3313,16 @@ void svc_mesh_test_telemetry_hold(bool hold)
 {
     lock();
     s_telemetry_test_hold = hold;
+    unlock();
+}
+void svc_mesh_test_ack_state(uint32_t id, unsigned *attempts, bool *timer, bool expire)
+{
+    lock();
+    const int i = pending_find(id);
+    if (attempts) *attempts = i >= 0 ? s_dm_pending[i].attempts : 0;
+    if (timer) *timer = i >= 0 && s_dm_pending[i].deadline_us > 0;
+    if (expire && i >= 0 && s_dm_pending[i].deadline_us > 0)
+        s_dm_pending[i].deadline_us = esp_timer_get_time() - 1;
     unlock();
 }
 void svc_mesh_test_due_status(void) { s_status_next_us = 0; }
@@ -3194,12 +3422,12 @@ svc_mesh_tx_t svc_mesh_trace_start(uint32_t node)
     it.id = esp_random();
     if (it.id == 0) it.id = 1;
     if (!s_configured) return SVC_MESH_TX_NO_RADIO;
-    if (mesh_phy()->airtime_ms() >= 360000u) return SVC_MESH_TX_DUTY_SPENT;
+    if (mesh_phy()->airtime_ms() >= mesh_region_duty_limit_ms(s_radio.region)) return SVC_MESH_TX_DUTY_SPENT;
     lock();
-    if (s_txq_count >= TXQ_SLOTS) { unlock(); return SVC_MESH_TX_BUSY; }
+    if (s_txq_count >= TXQ_SLOTS - 1) { unlock(); return SVC_MESH_TX_BUSY; }
     const mesh_node_t *known = mesh_nodedb_find(node);
     if ((!known || (!known->long_name[0] && !known->short_name[0])) &&
-        s_txq_count + 1 < TXQ_SLOTS) {
+        s_txq_count + 2 < TXQ_SLOTS) {
         /* Deliver our public identity before tracing an unknown peer. Some
          * stock peers need our key before they can address a response to us.
          * The trace remains the next queued packet and still works if the
@@ -3209,6 +3437,7 @@ svc_mesh_tx_t svc_mesh_trace_start(uint32_t node)
         hello.want_response = true;
         hello.to = node;
         hello.id = esp_random();
+        hello.queued_us = esp_timer_get_time();
         s_txq[(s_txq_head + s_txq_count) % TXQ_SLOTS] = hello;
         s_txq_count++;
     }
@@ -3220,8 +3449,10 @@ svc_mesh_tx_t svc_mesh_trace_start(uint32_t node)
     s_trace.revision = rev;
     s_trace.return_hops = -1;
     s_trace_sent_us = 0;
+    it.queued_us = esp_timer_get_time();
     s_txq[(s_txq_head + s_txq_count) % TXQ_SLOTS] = it;
     s_txq_count++;
+    if (s_kick) xSemaphoreGive(s_kick);
     unlock();
     return SVC_MESH_TX_OK;
 }
@@ -3295,6 +3526,14 @@ static void channel_names_prime(void)
     if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
     mesh_config_reprepare(&cfg);
     s_radio_profile = mesh_config_profile_id(&cfg);
+    /* The named profile omits a primary-channel-derived frequency. Include
+     * the actual carrier so changing that channel cannot mix two RF meshes. */
+    uint32_t air_key = s_radio_profile ^ (s_radio.freq_hz * 2654435761u);
+    if (!air_key) air_key = UINT32_MAX;
+    lock(); air_policy_select(air_key); s_online_nodes = 0; s_air_tick_us = 0; unlock();
+    s_congestion_control = cfg.congestion_control;
+    s_adaptive_hops = cfg.adaptive_hops;
+    mesh_phy()->congestion_control(cfg.congestion_control);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) s_channels[i] = cfg.channels[i];
     s_channel_n = MESH_CHANNEL_SLOTS;
 }
@@ -3440,7 +3679,7 @@ static void geofence_task(void *arg)
 static void mesh_task(void *arg)
 {
     (void)arg;
-    int ticks = 0;
+    int64_t next_save_us = 0;
     channel_names_prime();
     /* WHICH CHIP, BEFORE ANYBODY SWITCHES IT ON. Settings offers the regions
      * and profiles the fitted radio supports, and board_lora_kind() only knows
@@ -3465,17 +3704,19 @@ static void mesh_task(void *arg)
         }
 
         if (s_configured) {
+            tx_results();
+            air_policy_tick();
             pending_tick();
             paging_tick();
+            nodeinfo_tick();
             position_tick();
             telemetry_tick();
             status_tick();
         }
 
-        /* Drain one packet per pass: the send blocks for its airtime, and a
-         * loop that emptied the queue in one go would hold the supervisor for
-         * seconds at a slow spreading factor. */
-        if (s_configured && s_txq_count > 0) {
+        /* Preparation is bounded to one item per pass; radio waits and
+         * completions are owned by the asynchronous PHY scheduler. */
+        if (s_configured && s_txq_count > 0 && tx_dispatch_ready()) {
             lock();
 #ifdef AETHER_SIM
             if (s_telemetry_test_hold && s_txq[s_txq_head].telemetry) {
@@ -3484,19 +3725,30 @@ static void mesh_task(void *arg)
                 continue;
             }
 #endif
-            txq_item_t it = s_txq[s_txq_head];
-            s_txq_head = (s_txq_head + 1) % TXQ_SLOTS;
+            int best = 0;
+            for (int i = 1; i < s_txq_count; i++) {
+                const txq_item_t *a = &s_txq[(s_txq_head + i) % TXQ_SLOTS];
+                const txq_item_t *b = &s_txq[(s_txq_head + best) % TXQ_SLOTS];
+                const int pa = a->ack || a->page_ack ? 0 : a->alert ? 1 : a->automatic ? 3 : 2;
+                const int pb = b->ack || b->page_ack ? 0 : b->alert ? 1 : b->automatic ? 3 : 2;
+                if (pa < pb) best = i;
+            }
+            txq_item_t it = s_txq[(s_txq_head + best) % TXQ_SLOTS];
+            for (int i = best; i + 1 < s_txq_count; i++)
+                s_txq[(s_txq_head + i) % TXQ_SLOTS] = s_txq[(s_txq_head + i + 1) % TXQ_SLOTS];
             s_txq_count--;
             unlock();
-            tx_one(&it);
+            if (it.queued_us && esp_timer_get_time() - it.queued_us > (int64_t)MESH_ACCESS_WAIT_MS * 1000) {
+                lock(); s_last_tx_state = MESH_ACCESS_EXPIRED; s_expired_tx++; unlock(); tx_failed(&it);
+            } else tx_one(&it);
         }
 
         /* SAVED FROM HERE, NOT FROM THE RECEIVE PATH. Writing flash inside the
          * radio callback would put a filesystem in the way of the next packet,
          * and a busy mesh would rewrite the same file several times a second.
          * A minute's worth of node list is a cheap thing to lose. */
-        if (s_dirty && ++ticks >= SAVE_EVERY_TICKS) {
-            ticks = 0;
+        if (s_dirty && esp_timer_get_time() >= next_save_us) {
+            next_save_us = esp_timer_get_time() + 60000000LL;
             s_dirty = false;
             mesh_nodedb_save();
             mesh_msgs_save();
@@ -3506,7 +3758,7 @@ static void mesh_task(void *arg)
             lock(); mesh_wps_save(); unlock();
             if (gone) refresh_wp_notes(false);
         }
-        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+        xSemaphoreTake(s_kick, pdMS_TO_TICKS(flight_available() == MESH_ACCESS_SLOTS && !s_txq_count ? POLL_MS : 50));
     }
 }
 
@@ -3514,10 +3766,12 @@ void svc_mesh_start(void)
 {
     if (s_task) return;
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
+    if (!s_kick) s_kick = xSemaphoreCreateBinary();
+    if (!s_lock || !s_kick) { ESP_LOGE(TAG, "cannot allocate mesh synchronization"); return; }
     /* Configuration parsing, queued packet snapshots and the crypto call chain
      * share this stack. Reserve 16 KB in internal RAM; packet/history tables
      * remain in PSRAM. The TX diagnostic reports the measured low-water mark.
-     * This task stays below LVGL while card writes and LoRa airtime block it. */
+     * This task stays below LVGL while card writes block it. */
     xTaskCreatePinnedToCore(mesh_task, "mesh", 16384, NULL, 3, &s_task, 1);
     /* Independent of blocking LoRa airtime and of either app's lifetime. */
     xTaskCreatePinnedToCore(geofence_task, "geofence", 6144, NULL, 3, &s_geofence_task, 1);
@@ -3525,7 +3779,11 @@ void svc_mesh_start(void)
 
 bool svc_mesh_running(void) { return s_configured; }
 
-void svc_mesh_reconfigure(void) { s_want_reconfigure = true; }
+void svc_mesh_reconfigure(void)
+{
+    s_want_reconfigure = true;
+    if (s_kick) xSemaphoreGive(s_kick);
+}
 
 bool svc_mesh_channel_remove(uint8_t slot)
 {
@@ -3549,6 +3807,19 @@ bool svc_mesh_channel_remove(uint8_t slot)
     return true;
 }
 
+void svc_mesh_air_configure(const mesh_config_t *cfg)
+{
+    if (!cfg) return;
+    lock(); s_congestion_control = cfg->congestion_control; s_adaptive_hops = cfg->adaptive_hops;
+    s_hop_limit = cfg->hop_limit > MESH_HOP_MAX ? MESH_HOP_MAX : cfg->hop_limit; unlock();
+    mesh_phy()->congestion_control(cfg->congestion_control);
+}
+uint32_t svc_mesh_effective_interval(uint32_t base)
+{
+    lock(); const uint32_t result = effective_interval(base); unlock();
+    return result;
+}
+
 void svc_mesh_stats(svc_mesh_stats_t *out)
 {
     if (!out) return;
@@ -3569,4 +3840,17 @@ void svc_mesh_stats(svc_mesh_stats_t *out)
     out->airtime_ms    = mesh_phy()->airtime_ms();
     out->airtime_limit_ms = mesh_region_duty_limit_ms(s_radio.region);
     out->channel_util_pct = mesh_phy()->channel_utilization_pct();
+    out->tx_util_pct = mesh_phy()->air_util_tx_pct();
+    lock();
+    out->waiting_channel = s_configured && s_waiting_channel;
+    out->last_tx_state = (uint8_t)s_last_tx_state;
+    out->expired_tx = s_expired_tx;
+    out->automatic_hops = mesh_air_policy_hops(&s_air_profiles[s_air_profile_slot].policy, s_hop_limit, s_adaptive_hops);
+    out->maximum_hops = s_hop_limit;
+    out->hops_warm = s_air_profiles[s_air_profile_slot].policy.warm;
+    out->congested = s_air_profiles[s_air_profile_slot].policy.congested;
+    out->online_nodes = s_online_nodes;
+    out->effective_telemetry_s = s_effective_telemetry_s;
+    out->effective_position_s = s_effective_position_s;
+    unlock();
 }

@@ -1,27 +1,19 @@
-/*
- * mesh_phy_board — the real radio, behind the seam mesh_phy.h defines.
- *
- * Everything chip-specific is one layer down in board_lora_*; this file is the
- * policy that sits on top of it: the duty-cycle budget, the receive task, and
- * the translation between what the mesh asks for and what the radio is told.
- *
- * WHY A TASK LIVES HERE. mesh_phy_t has no poll: it hands packets up through a
- * callback, so somebody has to be waiting on the radio. Putting that task in
- * the implementation rather than in the service keeps the interface honest --
- * a fake PHY needs no task at all.
- */
+/* IRQ-driven RX, CAD/TX scheduling and regional airtime accounting. All chip
+ * commands live below the board seam; service result polling never owns SPI. */
 #include "mesh_phy.h"
 
 #include <string.h>
 
 #include "board.h"
 #include "mesh_presets.h"
+#include "mesh_air_policy.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_attr.h"
+#include "esp_random.h"
 
 static const char *TAG = "mesh_phy";
 
@@ -154,44 +146,64 @@ static float util_percent(void)
     return pct > 100.0f ? 100.0f : pct;
 }
 
-/* --- the radio task --------------------------------------------------------
- *
- * ONE TASK OWNS THE RADIO'S EVENTS. It sleeps until the radio's interrupt (or
- * a send request) wakes it, drains everything the chip has pending, and goes
- * back to sleep. A quiet channel costs one full check a second, and a packet
- * is read when it lands -- no receive poll, and no sender polling for TX_DONE
- * while holding the radio and its shared SPI bus.
- *
- * Sends come here too, as a request the caller waits on. Two tasks each
- * waiting on the radio would not work: the interrupt can only wake
- * one of them: the sender would hold the radio waiting for a completion that
- * only the other could see. svc_mesh never sends from inside the receive
- * callback (it queues, and its own task transmits), so the caller waiting
- * here cannot be this task.
- *
- * Where the IRQ cannot be attached the same loop polls every 50 ms. */
-#define FULL_CHECK_MS  1000   /* safety net for a lost edge; also the RX watchdog */
-#define TX_POLL_MS     5      /* polling fallback only */
-#define DRAIN_MAX      8      /* events per wake before yielding to the wait again */
-/* A WAKE THAT FOUND NOTHING IS FOLLOWED BY A PAUSE, and that is for V1. Its
- * radio line comes through the XL9535, whose INT also falls for the touch
- * controller: measured on V1, a finger dragged across the screen
- * produced ~70 edges a second, each costing two expander reads on the same I2C
- * bus the touch controller is read on. The expander's INT stays low until it
- * is read, so NOT reading it for a while silences the storm: at most one pair
- * of reads per pause, and a radio event waits at most the pause -- the
- * polling cadence -- only while somebody is touching. A send cuts the pause. */
+/* The IRQ-driven owner drains RX/TX events and advances the cooperative
+ * scheduler. CAD/backoff never reserves SPI. The expander shares its IRQ with
+ * touch on V1, so quiet wakes are rate-limited; submit cuts that pause. */
+#define FULL_CHECK_MS 1000
+#define TX_POLL_MS 5
+#define DRAIN_MAX 8
 #define QUIET_HOLDOFF_MS 50
 
 static bool              s_irq;                 /* the line works; else poll */
-static SemaphoreHandle_t s_tx_mutex;            /* one sender at a time */
-static SemaphoreHandle_t s_tx_done;             /* worker -> sender */
-static SemaphoreHandle_t s_tx_kick;             /* sender -> worker, cuts a pause */
-static uint8_t           s_tx_buf[RX_MAX];
-static size_t            s_tx_len;
-static uint32_t          s_tx_timeout_ms;
-static volatile bool     s_tx_requested;
-static volatile bool     s_tx_ok;
+static SemaphoreHandle_t s_access_mutex, s_access_kick;
+static mesh_access_t s_access;
+static bool s_cancel_scan;
+static bool s_polite = true;
+static void phy_congestion_control(bool enabled)
+{
+    if (s_access_mutex) xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+    s_polite = enabled;
+    if (s_access_mutex) xSemaphoreGive(s_access_mutex);
+}
+static uint32_t packet_airtime_ms(size_t len)
+{
+    return board_lora_airtime_ms(&(board_lora_cfg_t){
+        .freq_hz = s_cfg.freq_hz, .bandwidth_hz = s_cfg.bandwidth_hz,
+        .spread_factor = s_cfg.spread_factor, .coding_rate = s_cfg.coding_rate,
+        .preamble_len = s_cfg.preamble_len}, len);
+}
+static mesh_cad_result_t access_radio(void *ctx, const uint8_t *frame, size_t len, uint32_t timeout)
+{
+    (void)ctx;
+    const board_lora_access_t result = board_lora_tx_access(frame, len, timeout);
+    static bool reported;
+    if (!reported && result == BOARD_LORA_ACCESS_STARTED) {
+        reported = true;
+        ESP_LOGI(TAG, "CAD clear: TX started (%u bytes)", (unsigned)len);
+    }
+    return (mesh_cad_result_t)result;
+}
+static bool access_routine(void *ctx)
+{
+    (void)ctx;
+    return mesh_air_policy_polite(util_percent(), duty_spent_ms(), s_duty_limit_ms, s_polite);
+}
+static bool access_budget(void *ctx, uint32_t air)
+{
+    (void)ctx;
+    return s_configured && s_tx_region_enabled && duty_spent_ms() + air <= s_duty_limit_ms;
+}
+static void access_charge(void *ctx, uint32_t air) { (void)ctx; duty_charge(air); util_charge(air); }
+static void access_cancel(void *ctx) { (void)ctx; board_lora_access_cancel(); }
+static void access_cancel_later(void *ctx) { (void)ctx; s_cancel_scan = true; }
+/* UI cancellation only marks state. The IRQ owner performs chip commands. */
+static const mesh_access_ops_t CANCEL_OPS = {.cancel_cad = access_cancel_later};
+static void access_flush_cancel(void)
+{
+    if (s_cancel_scan) { board_lora_access_cancel(); s_cancel_scan = false; }
+}
+static const mesh_access_ops_t ACCESS_OPS = {
+    .access = access_radio, .routine_allowed = access_routine, .budget = access_budget, .charge = access_charge, .cancel_cad = access_cancel};
 
 static void IRAM_ATTR radio_irq(void *arg)
 {
@@ -201,84 +213,48 @@ static void IRAM_ATTR radio_irq(void *arg)
     portYIELD_FROM_ISR(woken);
 }
 
-static void tx_complete(bool ok)
-{
-    s_tx_ok = ok;
-    xSemaphoreGive(s_tx_done);
-}
-
 static void rx_task(void *arg)
 {
     (void)arg;
     uint8_t buf[RX_MAX];
-    bool    tx_inflight = false;
-    int64_t tx_deadline_us = 0;
     int64_t last_full_us = 0;
-
     s_irq = board_lora_irq_attach(radio_irq, NULL);
     for (;;) {
-        TickType_t wait;
-        if (s_irq) {
-            int64_t ms = FULL_CHECK_MS;
-            if (tx_inflight) {
-                const int64_t left = (tx_deadline_us - esp_timer_get_time()) / 1000;
-                if (left < ms) ms = left > 0 ? left : 0;
-            }
-            wait = pdMS_TO_TICKS(ms);
-        } else {
-            wait = pdMS_TO_TICKS(tx_inflight ? TX_POLL_MS : RX_POLL_MS);
-        }
-        ulTaskNotifyTake(pdTRUE, wait);
-
-        if (s_tx_requested && !tx_inflight) {
-            s_tx_requested = false;
-            if (board_lora_tx_start(s_tx_buf, s_tx_len, s_tx_timeout_ms)) {
-                tx_inflight = true;
-                /* The board's own deadline is timeout + 500 ms; ours trails it,
-                 * for a transmit the board abandoned without reporting. */
-                tx_deadline_us = esp_timer_get_time() +
-                                 ((int64_t)s_tx_timeout_ms + 1000) * 1000;
-            } else {
-                tx_complete(false);
-            }
-        }
-
+        xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+        access_flush_cancel();
+        bool pending = false;
+        for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++)
+            if (s_access.jobs[i].state > MESH_ACCESS_FREE && s_access.jobs[i].state < MESH_ACCESS_SENT)
+                pending = true;
+        const uint32_t wait = mesh_access_wait_ms(&s_access, (uint64_t)esp_timer_get_time() / 1000u,
+            s_irq ? FULL_CHECK_MS : RX_POLL_MS, s_irq);
+        xSemaphoreGive(s_access_mutex);
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait));
         const int64_t now = esp_timer_get_time();
         bool full = !s_irq || now - last_full_us >= (int64_t)FULL_CHECK_MS * 1000;
         if (full) last_full_us = now;
-
         bool quiet = !full;
         for (int i = 0; i < DRAIN_MAX; i++) {
             board_lora_rx_info_t info = {0};
             board_lora_tx_t tx = BOARD_LORA_TX_NONE;
             const size_t n = board_lora_service(buf, sizeof buf, &info, &tx, full);
             full = false;
-            if (info.activity_len && s_configured) {
-                const board_lora_cfg_t radio = {
-                    .bandwidth_hz = s_cfg.bandwidth_hz,
-                    .spread_factor = s_cfg.spread_factor,
-                    .coding_rate = s_cfg.coding_rate,
-                    .preamble_len = s_cfg.preamble_len,
-                };
-                util_charge(board_lora_airtime_ms(&radio, info.activity_len));
-            }
-            if (n > 0 && s_rx_cb) s_rx_cb(buf, n, info.rssi_dbm, info.snr_db, info.agc_step, s_rx_user);
+            if (info.activity_len && s_configured) util_charge(packet_airtime_ms(info.activity_len));
             if (tx == BOARD_LORA_TX_DONE || tx == BOARD_LORA_TX_FAILED) {
-                if (tx_inflight) tx_complete(tx == BOARD_LORA_TX_DONE);
-                tx_inflight = false;
+                xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+                mesh_access_complete(&s_access, tx == BOARD_LORA_TX_DONE);
+                xSemaphoreGive(s_access_mutex);
             }
-            if (n == 0 && !info.activity_len &&
-                (tx == BOARD_LORA_TX_NONE || tx == BOARD_LORA_TX_PENDING)) break;
-            quiet = false;
+            if (n || info.activity_len || tx == BOARD_LORA_TX_DONE || tx == BOARD_LORA_TX_FAILED) quiet = false;
+            if (n > 0 && s_rx_cb) s_rx_cb(buf, n, info.rssi_dbm, info.snr_db, info.agc_step, s_rx_user);
+            if (!n && !info.activity_len && (tx == BOARD_LORA_TX_NONE || tx == BOARD_LORA_TX_PENDING)) break;
         }
-
-        if (tx_inflight && esp_timer_get_time() > tx_deadline_us) {
-            /* Reconfigured or put to sleep under it: no outcome is coming. */
-            ESP_LOGW(TAG, "transmit abandoned with no outcome");
-            tx_inflight = false;
-            tx_complete(false);
-        }
-        if (s_irq && quiet) xSemaphoreTake(s_tx_kick, pdMS_TO_TICKS(QUIET_HOLDOFF_MS));
+        xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+        access_flush_cancel();
+        mesh_access_tick(&s_access, &ACCESS_OPS, (uint64_t)now / 1000u, util_percent(),
+            mesh_access_slot_ms(s_cfg.spread_factor, s_cfg.bandwidth_hz, s_cfg.freq_hz >= 2400000000u), esp_random());
+        xSemaphoreGive(s_access_mutex);
+        if (s_irq && quiet && !pending) xSemaphoreTake(s_access_kick, pdMS_TO_TICKS(QUIET_HOLDOFF_MS));
     }
 }
 
@@ -345,62 +321,60 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
      * buffer below, and ESP_LOG wants its own. Measured rather than guessed --
      * the supervisor task's 4096 was not enough for what IT called either. */
     if (!s_rx_task) {
-        s_tx_mutex = xSemaphoreCreateMutex();
-        s_tx_done = xSemaphoreCreateBinary();
-        s_tx_kick = xSemaphoreCreateBinary();
+        s_access_mutex = xSemaphoreCreateMutex();
+        s_access_kick = xSemaphoreCreateBinary();
+        mesh_access_init(&s_access);
         xTaskCreatePinnedToCore(rx_task, "mesh_rx", 6144, NULL,
                                 RX_TASK_PRIO, &s_rx_task, 1);
     }
     return true;
 }
 
+static bool phy_submit(uint32_t token, const uint8_t *buf, size_t len, uint8_t priority)
+{
+    if (!s_configured || !s_rx_task || !buf || !len || len > MESH_ACCESS_BYTES) return false;
+    xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+    const bool ok = mesh_access_submit(&s_access, token, buf, len, priority,
+        packet_airtime_ms(len), (uint64_t)esp_timer_get_time() / 1000u);
+    xSemaphoreGive(s_access_mutex);
+    if (ok) { xSemaphoreGive(s_access_kick); xTaskNotifyGive(s_rx_task); }
+    return ok;
+}
+static bool phy_result(uint32_t token, mesh_access_job_t *out, bool consume)
+{
+    if (!s_access_mutex) return false;
+    xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+    const bool ok = mesh_access_result(&s_access, token, out, consume);
+    xSemaphoreGive(s_access_mutex);
+    return ok;
+}
+static bool phy_withdraw(uint32_t token)
+{
+    if (!s_access_mutex) return false;
+    xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+    const bool ok = mesh_access_withdraw(&s_access, &CANCEL_OPS, token);
+    xSemaphoreGive(s_access_mutex);
+    if (ok) { xSemaphoreGive(s_access_kick); xTaskNotifyGive(s_rx_task); }
+    return ok;
+}
+static void phy_cancel(void)
+{
+    if (!s_access_mutex) return;
+    xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+    mesh_access_cancel(&s_access, &CANCEL_OPS);
+    xSemaphoreGive(s_access_mutex);
+    xSemaphoreGive(s_access_kick); xTaskNotifyGive(s_rx_task);
+}
 static bool phy_send(const uint8_t *buf, size_t len)
 {
-    portENTER_CRITICAL(&s_duty_lock);
-    const bool tx_allowed = s_tx_region_enabled;
-    const uint32_t limit = s_duty_limit_ms;
-    portEXIT_CRITICAL(&s_duty_lock);
-    if (!s_configured || !tx_allowed || !buf || len == 0) return false;
-    /* Lent to Espectro's sweep: the board would refuse it, and a refused frame
-     * must not be charged to the hour's budget. */
-    if (board_lora_lent()) return false;
-
-    const uint32_t air = board_lora_airtime_ms(
-        &(board_lora_cfg_t){
-            .freq_hz = s_cfg.freq_hz, .bandwidth_hz = s_cfg.bandwidth_hz,
-            .spread_factor = s_cfg.spread_factor, .coding_rate = s_cfg.coding_rate,
-            .preamble_len = s_cfg.preamble_len,
-        }, len);
-
-    if (duty_spent_ms() + air > limit) {
-        ESP_LOGW(TAG, "duty cycle spent: %lu of %lu ms this hour, packet needs %lu",
-                 (unsigned long)duty_spent_ms(), (unsigned long)limit,
-                 (unsigned long)air);
-        return false;
+    const uint32_t token = UINT32_MAX;
+    if (!phy_submit(token, buf, len, 2)) return false;
+    mesh_access_job_t out;
+    while (phy_result(token, &out, true)) {
+        if (out.state >= MESH_ACCESS_SENT) return out.state == MESH_ACCESS_SENT;
+        vTaskDelay(pdMS_TO_TICKS(TX_POLL_MS));
     }
-
-    /* Charged whether or not it succeeds. A transmit that timed out still put
-     * energy into the air, and a budget that only counts successes is a budget
-     * that drifts over the limit. */
-    duty_charge(air);
-    util_charge(air);
-
-    /* Handed to the radio task, which starts it and reports the end. The frame
-     * is copied, so a caller that gives up early leaves nothing dangling. */
-    if (len > sizeof s_tx_buf || !s_rx_task) return false;
-    xSemaphoreTake(s_tx_mutex, portMAX_DELAY);
-    xSemaphoreTake(s_tx_done, 0);              /* a stale completion, if any */
-    memcpy(s_tx_buf, buf, len);
-    s_tx_len = len;
-    s_tx_timeout_ms = air + 1000u;
-    s_tx_requested = true;
-    xSemaphoreGive(s_tx_kick);
-    xTaskNotifyGive(s_rx_task);
-    const bool done = xSemaphoreTake(s_tx_done, pdMS_TO_TICKS(air + 3000u)) == pdTRUE;
-    const bool ok = done && s_tx_ok;
-    if (!done) s_tx_requested = false;
-    xSemaphoreGive(s_tx_mutex);
-    return ok;
+    return false;
 }
 
 static void phy_set_rx_handler(mesh_phy_rx_cb_t fn, void *user)
@@ -411,13 +385,7 @@ static void phy_set_rx_handler(mesh_phy_rx_cb_t fn, void *user)
 
 static uint32_t phy_airtime_ms(void) { return duty_spent_ms(); }
 static float phy_channel_utilization_pct(void) { return util_percent(); }
-static float phy_air_util_tx_pct(void)
-{
-    portENTER_CRITICAL(&s_duty_lock);
-    const uint32_t limit = s_duty_limit_ms;
-    portEXIT_CRITICAL(&s_duty_lock);
-    return limit ? (float)duty_spent_ms() * 100.0f / (float)limit : 0.0f;
-}
+static float phy_air_util_tx_pct(void) { return (float)duty_spent_ms() / 36000.0f; }
 
 static int8_t phy_max_power_dbm(void)
 {
@@ -427,6 +395,8 @@ static int8_t phy_max_power_dbm(void)
 static const mesh_phy_t PHY = {
     .configure      = phy_configure,
     .send           = phy_send,
+    .submit = phy_submit, .result = phy_result, .cancel = phy_cancel,
+    .packet_airtime_ms = packet_airtime_ms, .withdraw = phy_withdraw, .congestion_control = phy_congestion_control,
     .set_rx_handler = phy_set_rx_handler,
     .airtime_ms     = phy_airtime_ms,
     .channel_utilization_pct = phy_channel_utilization_pct,

@@ -172,6 +172,7 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     cfg->use_preset = true;
     cfg->slot = 0;                     /* derive from the channel name */
     cfg->override_freq_hz = 0;
+    cfg->congestion_control = cfg->adaptive_hops = true;
     cfg->hop_limit = 3;                /* Meshtastic's default */
 
     /* Off, and never turned on as a side effect of anything else. */
@@ -557,6 +558,8 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         /* "tx" was a power setting the radio never applied; the service always
          * transmits at the fitted PA's ceiling. An old file's line is ignored
          * like any other unknown key. */
+        else if (key_is(key, "congestion_control")) cfg->congestion_control = key_is(val, "on");
+        else if (key_is(key, "adaptive_hops")) cfg->adaptive_hops = key_is(val, "on");
         else if (key_is(key, "hops"))      cfg->hop_limit = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos"))       cfg->position_enabled = key_is(val, "on");
         else if (key_is(key, "pos_bits"))  cfg->position_precision = (uint8_t)strtoul(val, NULL, 10);
@@ -632,7 +635,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "cr = %u\n"
         "slot = %u\n"
         "freq_hz = %u\n"
-        "hops = %u\n"
+        "hops = %u\ncongestion_control = %s\nadaptive_hops = %s\n"
         "pos = %s\n"
         "pos_bits = %u\n"
         "pos_every = %u\n"
@@ -645,7 +648,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         cfg->use_preset ? "true" : "false", (unsigned)cfg->bandwidth_hz,
         (unsigned)cfg->spread_factor, (unsigned)cfg->coding_rate,
         (unsigned)cfg->slot, (unsigned)cfg->override_freq_hz,
-        (unsigned)cfg->hop_limit,
+        (unsigned)cfg->hop_limit, cfg->congestion_control ? "on" : "off", cfg->adaptive_hops ? "on" : "off",
         cfg->position_enabled ? "on" : "off",
         (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,
         cfg->position_smart ? "on" : "off",

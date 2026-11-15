@@ -28,6 +28,10 @@ void           mesh_phy_fake_reset(void);
  * preset change actually reached the radio rather than stopping at Settings. */
 const mesh_radio_cfg_t *mesh_phy_fake_cfg(void);
 
+/* Controlled channel conditions for scheduler/service tests. */
+void mesh_phy_fake_cad(mesh_cad_result_t result);
+void mesh_phy_fake_advance(uint32_t ms);
+
 #ifdef __cplusplus
 }
 #endif

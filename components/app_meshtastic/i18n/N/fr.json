@@ -36,6 +36,8 @@
   "N_DELIVERY_PROOF": "Preuve de livraison",
   "N_EDIT_NODE": "Modifier le nom et le statut",
   "N_EDIT_TITLE": "Modifier mon nœud",
+  "N_EFFECTIVE_INTERVAL": "Intervalle effectif",
+  "N_EFFECTIVE_NOTE": "Adapté à l’activité du réseau. N’active pas l’envoi.",
   "N_ID": "ID de nœud",
   "N_LOCATION": "Position",
   "N_LONG": "Nom",

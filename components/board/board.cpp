@@ -3865,6 +3865,8 @@ static bool s_lora_asleep;
  * board_lora_service(). Anything that reconfigures, sleeps or stops the radio
  * abandons it, and the caller's own deadline reports it failed. */
 static bool    s_lora_tx_active;
+static bool    s_lora_cad_active;
+static int64_t s_lora_cad_deadline_us, s_lora_rx_hold_until_us;
 static int64_t s_lora_tx_deadline_us;
 /* The radio is lent to Espectro's sweep (board_lora_spectrum_*): every entry
  * point below reports nothing, refuses, or only remembers what it was asked,
@@ -3919,7 +3921,7 @@ extern "C" bool board_lora_sleep(bool sleep)
      * so a receive loop still asking for its IRQs would undo the sleep, and the
      * RX watchdog below would put a radio back to listening in airplane mode. */
     s_lora_asleep = sleep;
-    if (sleep) s_lora_tx_active = false;
+    if (sleep) { s_lora_tx_active = false; s_lora_cad_active = false; }
     if (bus) lora_unlock(); else lora_state_unlock();
     return ok;
 }
@@ -4276,6 +4278,8 @@ extern "C" void board_lora_stop(void)
         lora_mode_locked(true);
     s_lora_asleep = true;
     s_lora_tx_active = false;
+    s_lora_cad_active = false;
+    s_lora_rx_hold_until_us = 0;
     s_lora_cfg_valid = false;
     if (bus) lora_unlock(); else lora_state_unlock();
 }
@@ -4341,10 +4345,31 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
 
 
 
+#if BOARD_IS_BASE
+/* Activity flags must latch without raising DIO1 mid-frame. The driver's
+ * generic StartReceive enables only terminal IRQs, which cannot guard CAD. */
+static bool sx_start_receive_locked(usp_cpp_bus_driver::Sx126x &r)
+{
+    const sx126x_pkt_params_lora_t packet = {
+        s_lora_cfg.preamble_len, SX126X_LORA_PKT_EXPLICIT, 255, true, false};
+    const sx126x_irq_mask_t terminal = SX126X_IRQ_RX_DONE | SX126X_IRQ_TIMEOUT |
+        SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+    const sx126x_irq_mask_t status = terminal | SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID;
+    return sx126x_set_standby(r.context(), SX126X_STANDBY_CFG_RC) == SX126X_STATUS_OK &&
+        sx126x_set_lora_pkt_params(r.context(), &packet) == SX126X_STATUS_OK &&
+        sx126x_cfg_rx_boosted(r.context(), s_lora_cfg.boosted_rx) == SX126X_STATUS_OK &&
+        sx126x_set_dio_irq_params(r.context(), status, terminal, 0, 0) == SX126X_STATUS_OK &&
+        r.ClearIrqStatus(SX126X_IRQ_ALL) &&
+        sx126x_set_rx_with_timeout_in_rtc_step(r.context(), SX126X_RX_CONTINUOUS) == SX126X_STATUS_OK;
+}
+#endif
+
 static bool lora_configure_locked(const board_lora_cfg_t *cfg)
 {
     /* Reconfiguring restarts receive, which ends any transmit in flight. */
     s_lora_tx_active = false;
+    s_lora_cad_active = false;
+    s_lora_rx_hold_until_us = 0;
     if (s_lora_kind == BOARD_LORA_LR2021) return lr_configure_locked(cfg);
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
@@ -4393,7 +4418,7 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
     /* Straight back to listening: everything this radio is for starts with
      * hearing somebody else. Configuring is also how a sleeping radio wakes. */
     s_lora_asleep = false;
-    return r.StartReceive();
+    return sx_start_receive_locked(r);
 #else
     return false;
 #endif
@@ -4422,7 +4447,7 @@ static void lora_rx_watchdog_locked(usp_cpp_bus_driver::Sx126x &r)
     sx126x_chip_status_t st = {};
     if (!r.GetChipStatus(st) || st.chip_mode == SX126X_CHIP_MODE_RX) return;
     s_lora_rearms++;
-    const bool ok = r.StartReceive();
+    const bool ok = sx_start_receive_locked(r);
     ESP_LOGW(TAG, "LoRa: radio found in mode %d, not receiving; re-armed (%s, %lu so far)",
              (int)st.chip_mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
 }
@@ -4473,6 +4498,7 @@ static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *
         return 0;
     }
 
+    s_lora_rx_hold_until_us = 0;
     const bool failed = irq & (LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LEN_ERROR |
                                LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
     size_t out = 0;
@@ -4523,6 +4549,8 @@ static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t
         return 0;
     }
 
+    if (!(irq & (SX126X_IRQ_RX_DONE | SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR | SX126X_IRQ_TIMEOUT))) return 0;
+    s_lora_rx_hold_until_us = 0;
     size_t out = 0;
     if (irq & SX126X_IRQ_RX_DONE) {
         /* A CRC error still raises RX_DONE on this part, and the payload behind
@@ -4593,6 +4621,8 @@ static void lora_tx_finish_locked(bool sent)
     auto &d = Driver::GetInstance();
     (void)d;
     s_lora_tx_active = false;
+    s_lora_cad_active = false;
+    s_lora_rx_hold_until_us = 0;
     if (s_lora_kind == BOARD_LORA_LR2021) {
         auto &r = *d.chip().lr2021;
         r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
@@ -4605,7 +4635,7 @@ static void lora_tx_finish_locked(bool sent)
 #if BOARD_IS_BASE
     auto &r = *d.chip().sx1262;
     r.ClearIrqStatus(SX126X_IRQ_ALL);
-    r.StartReceive();            /* begins with a standby of its own */
+    sx_start_receive_locked(r);            /* begins with a standby of its own */
 #endif
     (void)sent;
 }
@@ -4682,6 +4712,165 @@ extern "C" bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t tim
     const bool ok = !s_lora_lent && !s_lora_tx_active && lora_tx_start_locked(buf, len, timeout_ms);
     lora_unlock();
     return ok;
+}
+
+/* CAD -> RX on detection, CAD -> TX only after a clear verdict. All commands
+ * in one pass share the bus lock; no lock is held while the modem scans. */
+extern "C" board_lora_access_t board_lora_tx_access(const uint8_t *buf, size_t len,
+                                                    uint32_t timeout_ms)
+{
+    if (!buf || !len || len > 255 || s_lora_kind == BOARD_LORA_NONE || s_lora_lent)
+        return BOARD_LORA_ACCESS_BUSY;
+    lora_lock();
+    board_lora_access_t result = BOARD_LORA_ACCESS_FAULT;
+    do {
+        if (s_lora_lent || s_lora_tx_active || s_lora_asleep || !s_lora_cfg_valid) {
+            result = BOARD_LORA_ACCESS_BUSY; break;
+        }
+        if (s_lora_cfg.spread_factor < 5 || s_lora_cfg.spread_factor > 12 || !s_lora_cfg.bandwidth_hz) break;
+        auto &d = Driver::GetInstance();
+        const int64_t now = esp_timer_get_time();
+        const uint32_t max_rx_ms = board_lora_airtime_ms(&s_lora_cfg, 255) + 1000u;
+        uint32_t irq = 0, cad_done = 0, cad_detected = 0, rx_flags = 0;
+        bool status_ok = false;
+        if (s_lora_kind == BOARD_LORA_LR2021) {
+            lr20xx_system_irq_mask_t bits = LR20XX_SYSTEM_IRQ_NONE;
+            lr20xx_system_chip_modes_t mode;
+            status_ok = lr_status(*d.chip().lr2021, bits, mode);
+            irq = (uint32_t)bits;
+            cad_done = LR20XX_SYSTEM_IRQ_CAD_DONE;
+            cad_detected = LR20XX_SYSTEM_IRQ_CAD_DETECTED;
+            rx_flags = LR20XX_SYSTEM_IRQ_PREAMBLE_DETECTED | LR20XX_SYSTEM_IRQ_SYNC_WORD_HEADER_VALID |
+                LR20XX_SYSTEM_IRQ_RX_DONE | LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR;
+        }
+#if BOARD_IS_BASE
+        if (s_lora_kind == BOARD_LORA_SX1262) {
+            sx126x_irq_mask_t bits = 0;
+            status_ok = d.chip().sx1262->GetIrqStatus(bits);
+            irq = bits;
+            cad_done = SX126X_IRQ_CAD_DONE; cad_detected = SX126X_IRQ_CAD_DETECTED;
+            rx_flags = SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID | SX126X_IRQ_RX_DONE |
+                SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+        }
+#endif
+        if (!status_ok) break;
+        if (s_lora_cad_active) {
+            if (irq & (cad_detected | rx_flags)) {
+                /* Do not restart RX or clear its pending packet. The silicon
+                 * has already switched to RX without a blind gap. */
+                bool cleared = false;
+                if (s_lora_kind == BOARD_LORA_LR2021)
+                    cleared = d.chip().lr2021->Invoke(lr20xx_system_clear_irq_status,
+                        (lr20xx_system_irq_mask_t)(cad_done | cad_detected)) == LR20XX_STATUS_OK;
+#if BOARD_IS_BASE
+                else cleared = d.chip().sx1262->ClearIrqStatus((sx126x_irq_mask_t)(cad_done | cad_detected));
+#endif
+                if (!cleared) { result = BOARD_LORA_ACCESS_WAIT; break; }
+                s_lora_cad_active = false;
+                s_lora_rx_hold_until_us = now + (int64_t)max_rx_ms * 1000;
+                result = BOARD_LORA_ACCESS_BUSY; break;
+            }
+            if (irq & cad_done) {
+                s_lora_cad_active = false;
+                result = lora_tx_start_locked(buf, len, timeout_ms) ?
+                    BOARD_LORA_ACCESS_STARTED : BOARD_LORA_ACCESS_FAULT;
+                break;
+            }
+            if (now < s_lora_cad_deadline_us) { result = BOARD_LORA_ACCESS_WAIT; break; }
+            break; /* Missing verdict is a fault, never permission to transmit. */
+        }
+        /* CAD may have entered RX before its first RX preamble IRQ. Keep
+         * that handoff reserved until RX completion/timeout is serviced. */
+        if (s_lora_rx_hold_until_us && now < s_lora_rx_hold_until_us) {
+            result = BOARD_LORA_ACCESS_BUSY; break;
+        }
+        if (irq & rx_flags) {
+            if (!s_lora_rx_hold_until_us) s_lora_rx_hold_until_us = now + (int64_t)max_rx_ms * 1000;
+            if (now < s_lora_rx_hold_until_us) { result = BOARD_LORA_ACCESS_BUSY; break; }
+            /* A latched preamble cannot reserve the radio forever. A complete
+             * maximum-length frame has had time to finish before recovering. */
+            lora_tx_finish_locked(false);
+            result = BOARD_LORA_ACCESS_BUSY; break;
+        }
+        s_lora_rx_hold_until_us = 0;
+        bool started = false;
+        if (s_lora_kind == BOARD_LORA_LR2021) {
+            auto &r = *d.chip().lr2021;
+            static const uint8_t peak[] = {51, 51, 51, 54, 56, 60, 60, 64};
+            const lr20xx_radio_lora_cad_params_t cad = {
+                (uint8_t)(s_lora_cfg.freq_hz >= 2400000000u ? 8 : 4), 0,
+                LR20XX_RADIO_LORA_CAD_EXIT_MODE_RX, max_rx_ms * 32u,
+                peak[s_lora_cfg.spread_factor - 5]};
+            started = r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC) == LR20XX_STATUS_OK &&
+                r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
+                r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11,
+                    (lr20xx_system_irq_mask_t)(LR_IRQS | cad_done | cad_detected)) == LR20XX_STATUS_OK &&
+                r.Invoke(lr20xx_radio_lora_configure_cad_params, &cad) == LR20XX_STATUS_OK &&
+                r.Invoke(lr20xx_radio_lora_set_cad) == LR20XX_STATUS_OK;
+        }
+#if BOARD_IS_BASE
+        if (s_lora_kind == BOARD_LORA_SX1262) {
+            auto &r = *d.chip().sx1262;
+            /* Semtech/RadioLib four-symbol CAD default: detPeak = SF + 13,
+             * detMin = 10. SX126x timeout ticks are 15.625 us. */
+            const sx126x_cad_params_t cad = {SX126X_CAD_04_SYMB,
+                (uint8_t)(s_lora_cfg.spread_factor + 13), 10, SX126X_CAD_RX, max_rx_ms * 64u};
+            const sx126x_irq_mask_t irqs = SX126X_IRQ_CAD_DONE | SX126X_IRQ_CAD_DETECTED |
+                SX126X_IRQ_RX_DONE | SX126X_IRQ_TIMEOUT | SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+            started = sx126x_set_standby(r.context(), SX126X_STANDBY_CFG_RC) == SX126X_STATUS_OK &&
+                r.ClearIrqStatus(SX126X_IRQ_ALL) &&
+                sx126x_set_dio_irq_params(r.context(),
+                    irqs | SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID, irqs, 0, 0) == SX126X_STATUS_OK &&
+                sx126x_set_cad_params(r.context(), &cad) == SX126X_STATUS_OK &&
+                sx126x_set_cad(r.context()) == SX126X_STATUS_OK;
+        }
+#endif
+        if (started) {
+            s_lora_cad_active = true;
+            /* Conservative watchdog: symbol count plus hardware start/finish. */
+            s_lora_cad_deadline_us = now + (int64_t)(12u * (1u << s_lora_cfg.spread_factor)) *
+                1000000LL / s_lora_cfg.bandwidth_hz + 100000;
+            result = BOARD_LORA_ACCESS_WAIT;
+        }
+    } while (false);
+    if (result == BOARD_LORA_ACCESS_FAULT) lora_tx_finish_locked(false);
+    lora_unlock();
+    return result;
+}
+extern "C" void board_lora_access_cancel(void)
+{
+    const bool bus = lora_lock_unless_lent();
+    if (bus) {
+        if (s_lora_cad_active) {
+            /* Withdrawing an unsent report must adopt a CAD -> RX handoff
+             * that has already happened, rather than aborting that frame. */
+            bool receiving = false;
+            auto &d = Driver::GetInstance();
+            if (s_lora_kind == BOARD_LORA_LR2021) {
+                lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
+                lr20xx_system_chip_modes_t mode;
+                receiving = lr_status(*d.chip().lr2021, irq, mode) &&
+                    (irq & (LR20XX_SYSTEM_IRQ_CAD_DETECTED | LR20XX_SYSTEM_IRQ_PREAMBLE_DETECTED |
+                            LR20XX_SYSTEM_IRQ_SYNC_WORD_HEADER_VALID | LR20XX_SYSTEM_IRQ_RX_DONE));
+                if (receiving) d.chip().lr2021->Invoke(lr20xx_system_clear_irq_status,
+                    (lr20xx_system_irq_mask_t)(LR20XX_SYSTEM_IRQ_CAD_DONE | LR20XX_SYSTEM_IRQ_CAD_DETECTED));
+            }
+#if BOARD_IS_BASE
+            if (s_lora_kind == BOARD_LORA_SX1262) {
+                sx126x_irq_mask_t irq = 0;
+                receiving = d.chip().sx1262->GetIrqStatus(irq) &&
+                    (irq & (SX126X_IRQ_CAD_DETECTED | SX126X_IRQ_PREAMBLE_DETECTED |
+                            SX126X_IRQ_HEADER_VALID | SX126X_IRQ_RX_DONE));
+                if (receiving) d.chip().sx1262->ClearIrqStatus(SX126X_IRQ_CAD_DONE | SX126X_IRQ_CAD_DETECTED);
+            }
+#endif
+            if (!receiving) lora_tx_finish_locked(false);
+            else s_lora_rx_hold_until_us = esp_timer_get_time() +
+                ((int64_t)board_lora_airtime_ms(&s_lora_cfg, 255) + 1000) * 1000;
+        }
+        s_lora_cad_active = false;
+        lora_unlock();
+    } else { s_lora_cad_active = false; lora_state_unlock(); }
 }
 
 /* --- The radio interrupt ---------------------------------------------------
@@ -4825,7 +5014,7 @@ extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_inf
             ESP_LOGW(TAG, "LoRa: transmit deadline passed with no event; aborted");
         }
         if (tx) *tx = r;
-    } else {
+    } else if (!s_lora_cad_active) {
         n = lora_receive_locked(buf, cap, info);
     }
     lora_unlock();
@@ -5054,6 +5243,7 @@ bool board_lora_lend_take(volatile bool *cancel)
             return false;
         }
         if (!s_lora_tx_active) {
+            s_lora_cad_active = false;
             s_lora_lent = true;
             s_lend_bg = false;
             s_lend_yield = false;
@@ -5080,6 +5270,7 @@ bool board_lora_lend_take_background(void)
     lora_lock();
     const bool free = !s_lora_lent && !s_lora_tx_active && !s_lora_reserved && !s_lend_yield;
     if (free) {
+        s_lora_cad_active = false;
         s_lora_lent = true;
         s_lend_bg = true;
         s_lent_from_mesh = s_lora_cfg_valid && !s_lora_asleep;

@@ -36,6 +36,8 @@
   "N_DELIVERY_PROOF": "Prueba de entrega",
   "N_EDIT_NODE": "Editar nombre y estado",
   "N_EDIT_TITLE": "Editar mi nodo",
+  "N_EFFECTIVE_INTERVAL": "Intervalo efectivo",
+  "N_EFFECTIVE_NOTE": "Se ajusta a la actividad de la red. No activa el envío.",
   "N_ID": "ID de nodo",
   "N_LOCATION": "Ubicación",
   "N_LONG": "Nombre",

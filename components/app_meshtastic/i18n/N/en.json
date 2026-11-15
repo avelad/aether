@@ -36,6 +36,8 @@
   "N_DELIVERY_PROOF": "Delivery proof",
   "N_EDIT_NODE": "Edit name and status",
   "N_EDIT_TITLE": "Edit my node",
+  "N_EFFECTIVE_INTERVAL": "Effective interval",
+  "N_EFFECTIVE_NOTE": "Adjusted to mesh activity. Does not enable sending.",
   "N_ID": "Node ID",
   "N_LOCATION": "Location",
   "N_LONG": "Name",

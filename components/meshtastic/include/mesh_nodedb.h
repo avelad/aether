@@ -106,6 +106,7 @@ typedef struct {
     /* The radio profile (mesh_config_profile_id()) we last heard them on, 0
      * when not known. A direct message only reaches somebody on the same
      * profile, so a peer last heard on another one is worth a warning. */
+    uint32_t heard_frequency_hz; /* live RF observation, not restored from storage */
     uint32_t heard_profile;
 } mesh_node_t;
 

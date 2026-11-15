@@ -1428,8 +1428,18 @@ static void run_mesh_telemetry_ui_test(void)
 
 #include "meshtastic_geofence_ui_tests.inc"
 
+#include "meshtastic_air_ui_tests.inc"
+
 static int run_mesh_ui_test(void)
 {
+    if (getenv("AETHER_MESH_UI_AIR_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock(); run_mesh_air_ui_test();
+        step("air screens have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
+        printf("mesh channel access UI: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_MESH_UI_GEOFENCE_ONLY")) {
         for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
         if (!os_app_count()) return 1;

@@ -92,6 +92,9 @@ typedef struct {
     uint32_t override_freq_hz;     /* 0 = derive from preset/slot */
     uint8_t  hop_limit;             /* 0-7 — three bits on the wire, not a policy */
 
+    bool congestion_control;
+    bool adaptive_hops;
+
     /* Position. OFF by default and never turned on as a side effect of
      * anything — see docs/apps/MESHTASTIC.md §6. */
     bool     position_enabled;

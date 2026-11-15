@@ -386,6 +386,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
    components/meshtastic/mesh_crypto.c \
    -o /tmp/aether_mesh_test -lm
 /tmp/aether_mesh_test
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/meshtastic/include test/host/test_mesh_access.c \
+   components/meshtastic/mesh_access.c components/meshtastic/mesh_air_policy.c \
+   -o /tmp/aether_meshaccess_test -lm
+/tmp/aether_meshaccess_test
+
 # The protobuf codec is hand-written rather than generated (see mesh_proto.h),
 # so it runs under the sanitizers with a bounded fuzz: its input arrives from
 # strangers over a radio, and "malformed" is not a list anyone thinks of in
