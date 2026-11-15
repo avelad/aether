@@ -1127,15 +1127,57 @@ slot — the channels become theirs, exactly as a "Channel and radio" QR — and
 turns location sharing off, because our position goes out on the primary and
 the primary is now a stranger's. A full channel list or a frequency this radio
 cannot use is refused and said. Beacons are not stored across a reboot, and an
-ignored invitation is gone; we never send one.
+ignored invitation is gone.
+
+**Sending.** My node → Mesh invitations offers **Broadcast once** and a
+separate periodic switch, off by default. The offered channel is selected
+explicitly; the announcement is sent on the primary channel with the current
+radio settings. Its preview names both the offered and transport channels.
+A private channel requires confirmation that the invitation includes its
+shared key. Acceptance is bound by SHA-256 to the selected slot, offered
+name/key/AEAD mode, primary transport name/key/AEAD mode, region, frequency and
+modem. Saving a changed configuration clears an invalid binding and turns the
+schedule off. Neither changing a channel nor returning to a radio profile
+silently authorizes a different invitation.
+
+The message has a **60-byte UTF-8 budget**, matching the upstream nanopb
+configuration; received invitations retain the separate 100-byte limit.
+Periodic intervals are 1, 3, 6, 12, 24, 48 or 72 hours. Enabling a schedule
+waits one interval before its first announcement. A manual broadcast leaves
+the periodic switch as selected. All announcements share a one-hour minimum
+between actual transmissions during a boot session; a manual transmission
+also advances the periodic deadline. Reception remains enabled independently.
+
+`mesh_beacon.c` serializes the official port-37 payload: message,
+ChannelSettings (name, PSK and `use_aead`), region, optional preset and an
+explicit frequency slot. A standard preset includes enum zero when LongFast
+is offered. A custom modem such as SFNarrow omits the preset and relies on the
+parameters on which the listener heard it. Arbitrary override frequencies
+that cannot be represented by a regional slot are refused; MeshBeacon has no
+custom-modem or arbitrary-frequency fields. Aether does not retune temporarily
+to advertise on other presets and does not split invitations into ordinary
+chat messages for older receivers.
+
+The service sends zero-hop broadcasts with no ACK or response request,
+through the shared signing/AEAD, background-priority, CAD/LBT and regional
+airtime machinery. Scheduled announcements also obey congestion deferral.
+The UI distinguishes queued, transmitted and failed from actual PHY results;
+transmitted does not imply a neighbour received it. Disabling or changing an
+invitation withdraws pending snapshots before RF submission. A transmission
+already on air can finish, and its airtime still counts. Invitations create
+no outgoing chat record.
 
 Checked: the codec against `MeshBeacon` bytes serialized by Google's protobuf
 from the upstream `mesh_beacon.proto` (host), the plan against EU_868 LongFast,
 MediumFast and SFNarrow's slot 4 (869.61875 MHz) and slot 3, joins into a free
-and a full list; in the simulator, zero-hop beacons through the radio path —
+and a full list; in the simulator, received zero-hop beacons through the radio path —
 joined offers silent, one notification per beacon, the sheet from the
 notification, add and the confirmed switch; V1 compile. Not yet from a stock
-node in beacon mode.
+node in beacon mode. Outgoing host tests pin the complete protobuf bytes;
+service tests cover actual frames, signing, opt-in, cooldown, schedule and
+pending-disclosure cancellation. Both panels, orientations and six languages
+are checked in the simulator. Outgoing interoperability with stock 2.8 nodes
+remains a hardware check.
 
 ### More features
 
@@ -1272,7 +1314,7 @@ receives channel traffic and answers requests addressed to itself.
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see *More features*) |
 | `NODE_STATUS_APP` (36) | Received into the node list (§4.5); ours sent on the primary channel on a change, two minutes after the radio comes up and every 12 h, and an empty one when cleared |
-| `MESH_BEACON_APP` (37) | Received (§4.8): an invitation from a nearby mesh, kept and announced once; joined only on a press, by adding the channel or switching the radio, whichever its radio makes possible. Never sent |
+| `MESH_BEACON_APP` (37) | Received (§4.8): an invitation from a nearby mesh, kept and announced once; joined only on a press, by adding the channel or switching the radio, whichever its radio makes possible. Explicit one-time or periodic emission under My node, zero-hop on the primary transport channel, with a selected offered channel and disclosure consent |
 | `DETECTION_SENSOR_APP` (10) | Received (§4.6): filed in its conversation as a sensor's message; an event notifies, and rings as an alert with a BEL; a heartbeat is stored, never unread. Never sent |
 | `ALERT_APP` (11) | A critical alert (§4.4): received on port 11 or as text carrying an ASCII BEL, filed marked, and rung full screen; sent on port 11 with a BEL appended |
 | `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |
@@ -1382,7 +1424,9 @@ the local node.
 - **Remote administration** (configuring another node over the air). It is a
   whole permission model and a second config surface. The community document's
   section 2 describes it; not built.
-- **Store & forward** — belongs to a mains-powered router, not a handheld.
+- **Store & forward** — neither client nor server is implemented. Client
+  recovery needs a compatible reachable server; server operation needs a node
+  that stays powered and listening.
 - **Range test** — floods the channel by design.
 - **Neighbour info**, **audio/codec2**. (Detection-sensor messages are
   received, §4.6; there is no sensor pin to send from.)

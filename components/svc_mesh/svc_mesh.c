@@ -154,6 +154,8 @@ typedef struct {
     uint32_t    nodeinfo_reply_id;
     bool        position;
     bool        telemetry;
+    bool        beacon;
+    uint32_t    beacon_revision;
     bool        telemetry_power;
     uint32_t    telemetry_revision;
     bool        status;        /* our NODE_STATUS, the sentence in `text` */
@@ -355,6 +357,10 @@ EXT_RAM_BSS_ATTR static mesh_telemetry_report_t s_rx_telemetry;
 static void query_received(const mesh_header_t *h, const mesh_data_t *d, int variant, bool valid);
 static void query_answer(const mesh_header_t *h, const mesh_msg_t *msg, int kind);
 static void query_finished(const txq_item_t *it, bool ok);
+static bool beacon_current_locked(const txq_item_t *it);
+static void beacon_finished(const txq_item_t *it, bool ok, bool transmitted);
+static void beacon_down_locked(void);
+static void beacon_tick(void);
 static bool query_reply_allowed(const txq_item_t *it);
 
 static bool request_nodeinfo_throttled(uint32_t node, bool global_limit)
@@ -1824,6 +1830,7 @@ static bool build_radio_cfg(void)
     s_hop_limit = cfg.hop_limit;
     s_signature_policy = (mesh_signature_policy_t)cfg.signature_policy;
     svc_mesh_telemetry_configure(&cfg);
+    svc_mesh_beacon_configure(&cfg);
     s_position_enabled = cfg.position_enabled &&
                          cfg.position_precision > MESH_POS_PRECISION_OFF &&
                          cfg.position_precision <= MESH_POS_PRECISION_EXACT;
@@ -1873,6 +1880,7 @@ static void radio_down(void)
     s_position_queued = false;
     lock();
     mesh_gf_suspend(false);
+    beacon_down_locked();
     s_telemetry.revision++;
     s_query_answer_count = 0; s_query_answer_head = 0;
     for (int k = 0; k < SVC_MESH_QUERY_COUNT; k++) {
@@ -1888,7 +1896,8 @@ static void radio_down(void)
     for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++) {
         if (s_flight[i].token) {
             mesh_access_job_t outcome;
-            mesh_phy()->result(s_flight[i].token, &outcome, true);
+            if (mesh_phy()->result(s_flight[i].token, &outcome, true) && s_flight[i].item.beacon)
+                beacon_finished(&s_flight[i].item, false, outcome.transmitted);
             s_flight[i].token = 0;
         }
     }
@@ -1898,7 +1907,7 @@ static void radio_down(void)
     lock();
     while (s_txq_count > 0) {
         const txq_item_t *it = &s_txq[s_txq_head];
-        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->status &&
+        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->beacon && !it->status &&
             !(it->waypoint && !it->conv.dm) && mesh_msgs_nak(it->id)) s_dirty = true;
         s_txq_head = (s_txq_head + 1) % TXQ_SLOTS;
         s_txq_count--;
@@ -1988,6 +1997,7 @@ static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
 
 static void tx_failed(const txq_item_t *it)
 {
+    if (it->beacon) { beacon_finished(it, false, false); return; }
     if (it->query) { query_finished(it, false); return; }
     if (it->trace && !it->trace_reply) {
         lock();
@@ -2031,6 +2041,10 @@ static void tx_failed(const txq_item_t *it)
 /* Serialize one queued item. Runs on the mesh task, never on the UI. */
 static void tx_one(const txq_item_t *it)
 {
+    if (it->beacon) {
+        lock(); const bool current = beacon_current_locked(it); unlock();
+        if (!current) return;
+    }
     if (it->query) {
         if (it->query_reply) { if (!query_reply_allowed(it)) return; }
         else {
@@ -2090,6 +2104,7 @@ static void tx_one(const txq_item_t *it)
         h.hop_start = h.hop_limit;
     }
     unlock();
+    if (it->beacon) { h.hop_limit = 0; h.hop_start = 0; }
     if ((it->trace_reply || it->query_reply || it->ack || (it->nodeinfo && it->nodeinfo_reply_id)) &&
         it->trace_reply_hops <= MESH_HOP_MAX) {
         h.hop_limit = it->trace_reply_hops;
@@ -2124,7 +2139,13 @@ static void tx_one(const txq_item_t *it)
     mesh_data_t d;
     memset(&d, 0, sizeof d);
 
-    if (it->query) {
+    if (it->beacon) {
+        d.portnum = MESH_PORT_MESH_BEACON;
+        d.payload = it->wp_payload;
+        d.payload_len = it->wp_len;
+        h.to = MESH_NODE_BROADCAST;
+        h.want_ack = false;
+    } else if (it->query) {
         d.portnum = it->query_kind == SVC_MESH_QUERY_POSITION ? MESH_PORT_POSITION : MESH_PORT_TELEMETRY;
         d.payload = it->trace_payload;
         d.payload_len = it->trace_payload_len;
@@ -2408,8 +2429,9 @@ queue_frame:
     while (slot < MESH_ACCESS_SLOTS && s_flight[slot].token) slot++;
     uint32_t token = ++s_next_token;
     if (!token) token = ++s_next_token;
-    const uint8_t priority = it->ack || it->page_ack ? 0 : it->alert ? 1 : it->automatic ? 3 : 2;
+    const uint8_t priority = it->ack || it->page_ack ? 0 : it->alert ? 1 : it->automatic || it->beacon ? 3 : 2;
     lock();
+    if (it->beacon && !beacon_current_locked(it)) { unlock(); return; }
     if ((it->telemetry || (it->query && it->query_reply && it->query_kind != SVC_MESH_QUERY_POSITION)) &&
         (!s_telemetry.enabled || it->telemetry_revision != s_telemetry.revision)) {
         unlock(); return;
@@ -2430,6 +2452,7 @@ queue_frame:
 static void tx_finished(const txq_item_t *it, const mesh_header_t *header,
                          bool ok, bool transmitted, uint32_t ack_ms)
 {
+    if (it->beacon) { beacon_finished(it, ok, transmitted); return; }
     const mesh_header_t h = *header;
     if (it->nodeinfo && it->automatic) {
         s_nodeinfo_queued = false;
@@ -2534,6 +2557,7 @@ static void tx_results(void)
         lock();
         const bool telemetry = item->telemetry || (item->query && item->query_reply && item->query_kind != SVC_MESH_QUERY_POSITION);
         const bool obsolete = (telemetry && (!s_telemetry.enabled || item->telemetry_revision != s_telemetry.revision)) ||
+            (item->beacon && !beacon_current_locked(item)) ||
             (item->query && !item->query_reply && s_queries[item->query_kind].request_id != item->id) ||
             (item->retry && pending_find(item->id) < 0);
         unlock();
@@ -2601,6 +2625,7 @@ static svc_mesh_tx_t txq_push_locked(const txq_item_t *it)
     for (int i = 0; it->automatic && i < s_txq_count; i++) {
         txq_item_t *old = &s_txq[(s_txq_head + i) % TXQ_SLOTS];
         if (old->automatic && old->position == it->position && old->nodeinfo == it->nodeinfo &&
+            old->beacon == it->beacon &&
             old->telemetry == it->telemetry && old->telemetry_power == it->telemetry_power) {
             *old = *it; old->queued_us = esp_timer_get_time(); return SVC_MESH_TX_OK;
         }
@@ -2621,6 +2646,8 @@ static svc_mesh_tx_t txq_push(const txq_item_t *it)
     unlock();
     return result;
 }
+
+#include "mesh_beacon_tx.inc"
 
 svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
 {
@@ -3832,6 +3859,7 @@ static void mesh_task(void *arg)
             nodeinfo_tick();
             position_tick();
             telemetry_tick();
+            beacon_tick();
             status_tick();
             query_answers_tick();
         }
@@ -3851,8 +3879,8 @@ static void mesh_task(void *arg)
             for (int i = 1; i < s_txq_count; i++) {
                 const txq_item_t *a = &s_txq[(s_txq_head + i) % TXQ_SLOTS];
                 const txq_item_t *b = &s_txq[(s_txq_head + best) % TXQ_SLOTS];
-                const int pa = a->ack || a->page_ack ? 0 : a->alert ? 1 : a->automatic ? 3 : 2;
-                const int pb = b->ack || b->page_ack ? 0 : b->alert ? 1 : b->automatic ? 3 : 2;
+                const int pa = a->ack || a->page_ack ? 0 : a->alert ? 1 : a->automatic || a->beacon ? 3 : 2;
+                const int pb = b->ack || b->page_ack ? 0 : b->alert ? 1 : b->automatic || b->beacon ? 3 : 2;
                 if (pa < pb) best = i;
             }
             txq_item_t it = s_txq[(s_txq_head + best) % TXQ_SLOTS];

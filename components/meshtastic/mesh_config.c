@@ -10,7 +10,7 @@
 
 /* Big enough for 32 channels with 32-byte keys and every scalar, with room
  * to grow. The store is 6 MB; this is not the thing to economise on. */
-#define CONFIG_TEXT_MAX 4096
+#define CONFIG_TEXT_MAX 6144
 
 const uint32_t mesh_telemetry_intervals_s[MESH_TELEMETRY_INTERVAL_COUNT] = {
     900, 1800, 3600, 7200, 14400, 21600, 43200, 86400,
@@ -20,6 +20,17 @@ bool mesh_telemetry_interval_valid(uint32_t seconds)
 {
     for (size_t i = 0; i < MESH_TELEMETRY_INTERVAL_COUNT; i++)
         if (mesh_telemetry_intervals_s[i] == seconds) return true;
+    return false;
+}
+
+const uint32_t mesh_beacon_intervals_s[MESH_BEACON_INTERVAL_COUNT] = {
+    3600, 10800, 21600, 43200, 86400, 172800, 259200,
+};
+
+bool mesh_beacon_interval_valid(uint32_t seconds)
+{
+    for (size_t i = 0; i < MESH_BEACON_INTERVAL_COUNT; i++)
+        if (mesh_beacon_intervals_s[i] == seconds) return true;
     return false;
 }
 
@@ -194,6 +205,8 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     cfg->telemetry_enabled = false;
     cfg->telemetry_fields = MESH_TELEM_DEVICE;
     cfg->telemetry_interval_s = MESH_TELEMETRY_INTERVAL_DEFAULT;
+    cfg->beacon_channel = MESH_BEACON_CHANNEL_NONE;
+    cfg->beacon_interval_s = MESH_BEACON_INTERVAL_MIN;
 
     /* Channel 0: the public default. Empty name, PSK index 1 — which is the
      * published key, so this channel is readable by anyone. */
@@ -492,6 +505,7 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
     mesh_config_defaults(cfg, 0);
     int bad = 0;
     bool region_seen = false;
+    bool beacon_bad = false;
 
     const char *p = text;
     while (*p) {
@@ -567,6 +581,25 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "pos_smart")) cfg->position_smart = key_is(val, "on");
         else if (key_is(key, "pos_move"))  cfg->position_min_distance_m = (uint16_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos_floor")) cfg->position_min_interval_s = (uint16_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "beacon")) cfg->beacon_enabled = key_is(val, "on");
+        else if (key_is(key, "beacon_message")) mesh_utf8_copy(cfg->beacon_message, sizeof cfg->beacon_message, val);
+        else if (key_is(key, "beacon_binding")) {
+            if (!hex_in(val, cfg->beacon_binding, sizeof cfg->beacon_binding)) {
+                memset(cfg->beacon_binding, 0, sizeof cfg->beacon_binding); bad++; beacon_bad = true;
+            }
+        }
+        else if (key_is(key, "beacon_every") || key_is(key, "beacon_channel")) {
+            char *end;
+            const unsigned long value = strtoul(val, &end, 10);
+            const bool interval = key_is(key, "beacon_every");
+            if (!isdigit((unsigned char)val[0]) || *end || value > UINT32_MAX ||
+                (interval ? !mesh_beacon_interval_valid((uint32_t)value) :
+                 (value >= MESH_CHANNEL_SLOTS && value != MESH_BEACON_CHANNEL_NONE))) {
+                bad++; beacon_bad = true; cfg->beacon_enabled = false;
+                cfg->beacon_channel = MESH_BEACON_CHANNEL_NONE;
+            } else if (interval) cfg->beacon_interval_s = (uint32_t)value;
+            else cfg->beacon_channel = (uint8_t)value;
+        }
         else if (key_is(key, "telemetry")) cfg->telemetry_enabled = key_is(val, "on");
         else if (key_is(key, "telemetry_every") || key_is(key, "telemetry_fields")) {
             char *end;
@@ -609,6 +642,8 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         cfg->position_precision = MESH_POS_PRECISION_EXACT;
     }
 
+    if (beacon_bad || cfg->beacon_channel >= MESH_CHANNEL_SLOTS || !cfg->channels[cfg->beacon_channel].enabled)
+        cfg->beacon_enabled = false;
     mesh_config_reprepare(cfg);
 
     if (bad_lines) *bad_lines = bad;
@@ -659,6 +694,17 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
 
+    char binding[65];
+    hex_out(binding, cfg->beacon_binding, sizeof cfg->beacon_binding);
+    char beacon_message[MESH_BEACON_TX_MESSAGE_MAX];
+    mesh_utf8_copy(beacon_message, sizeof beacon_message, cfg->beacon_message);
+    n = snprintf(out + used, cap - used,
+        "beacon = %s\nbeacon_every = %u\nbeacon_channel = %u\nbeacon_binding = %s\nbeacon_message = %s\n",
+        cfg->beacon_enabled ? "on" : "off", (unsigned)cfg->beacon_interval_s,
+        (unsigned)cfg->beacon_channel, binding, beacon_message);
+    if (n < 0 || (size_t)n >= cap - used) return 0;
+    used += (size_t)n;
+
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         const mesh_channel_t *c = &cfg->channels[i];
         if (!c->enabled) continue;
@@ -699,6 +745,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
 #include "os_store.h"
 #include "mesh_msgs.h"
 #include "mesh_profiles.h"
+#include "mesh_beacon.h"
 
 bool mesh_config_load(mesh_config_t *cfg)
 {
@@ -709,12 +756,14 @@ bool mesh_config_load(mesh_config_t *cfg)
     mesh_config_defaults(cfg, 0);
     if (!os_store_ready()) return false;
 
-    char text[CONFIG_TEXT_MAX];
-    const int n = os_store_read(MESH_CONFIG_PATH, text, sizeof text - 1);
-    if (n <= 0) return false;
+    char *text = malloc(CONFIG_TEXT_MAX);
+    if (!text) return false;
+    const int n = os_store_read(MESH_CONFIG_PATH, text, CONFIG_TEXT_MAX - 1);
+    if (n <= 0) { free(text); return false; }
     text[n] = '\0';
 
     const bool ok = mesh_config_parse(text, cfg, NULL);
+    free(text);
     if (ok) mesh_msgs_set_profile(mesh_config_profile_id(cfg));
     return ok;
 }
@@ -732,11 +781,20 @@ bool mesh_config_save(mesh_config_t *cfg)
         mesh_profiles_switch(before, cfg);
     free(before);
 
-    char text[CONFIG_TEXT_MAX];
-    const size_t n = mesh_config_format(cfg, text, sizeof text);
-    if (n == 0) return false;
+    if (!mesh_beacon_authorized(cfg)) {
+        cfg->beacon_enabled = false;
+        memset(cfg->beacon_binding, 0, sizeof cfg->beacon_binding);
+    }
+
+    /* Full 32-channel configurations plus invitation metadata fit without
+     * consuming several kilobytes of the caller's UI or supervisor stack. */
+    char *text = malloc(CONFIG_TEXT_MAX);
+    if (!text) return false;
+    const size_t n = mesh_config_format(cfg, text, CONFIG_TEXT_MAX);
+    if (n == 0) { free(text); return false; }
 
     const bool ok = os_store_write(MESH_CONFIG_PATH, text, n);
+    free(text);
     if (ok) mesh_msgs_set_profile(mesh_config_profile_id(cfg));
     return ok;
 }

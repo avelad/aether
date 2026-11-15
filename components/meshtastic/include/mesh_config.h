@@ -66,6 +66,13 @@ enum {
 extern const uint32_t mesh_telemetry_intervals_s[MESH_TELEMETRY_INTERVAL_COUNT];
 bool mesh_telemetry_interval_valid(uint32_t seconds);
 
+#define MESH_BEACON_TX_MESSAGE_MAX 61 /* nanopb configuration: 60 UTF-8 bytes */
+#define MESH_BEACON_INTERVAL_COUNT 7
+#define MESH_BEACON_INTERVAL_MIN 3600u
+#define MESH_BEACON_CHANNEL_NONE UINT8_MAX
+extern const uint32_t mesh_beacon_intervals_s[MESH_BEACON_INTERVAL_COUNT];
+bool mesh_beacon_interval_valid(uint32_t seconds);
+
 typedef struct {
     /* Identity is CRC-32 of the persistent X25519 public key. The previous ID
      * repairs locks on locally owned waypoints when their card is mounted. */
@@ -115,6 +122,14 @@ typedef struct {
     bool     telemetry_enabled;
     uint8_t  telemetry_fields;
     uint32_t telemetry_interval_s;
+
+    /* Explicit invitation opt-in. The binding covers the offered channel,
+     * primary transport channel and radio, so edits require fresh consent. */
+    bool     beacon_enabled;
+    uint8_t  beacon_channel;
+    uint32_t beacon_interval_s;
+    char     beacon_message[MESH_BEACON_TX_MESSAGE_MAX];
+    uint8_t  beacon_binding[32];
 
     /* --- the identity that makes a direct message direct ------------------
      *

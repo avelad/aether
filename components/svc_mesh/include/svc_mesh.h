@@ -130,7 +130,22 @@ typedef enum {
     SVC_MESH_TX_NO_POSITION,  /* a waypoint needs a place */
     SVC_MESH_TX_NO_SUCH,      /* no such (active) waypoint */
     SVC_MESH_TX_NO_CHAT,      /* no direct conversation with that node yet */
+    SVC_MESH_TX_COOLDOWN,
 } svc_mesh_tx_t;
+
+typedef enum {
+    SVC_MESH_BEACON_IDLE, SVC_MESH_BEACON_QUEUED,
+    SVC_MESH_BEACON_SENT, SVC_MESH_BEACON_FAILED,
+} svc_mesh_beacon_state_t;
+typedef struct {
+    bool enabled, authorized, queued;
+    svc_mesh_beacon_state_t state;
+    uint32_t cooldown_s, next_s;
+} svc_mesh_beacon_tx_t;
+/* Configure from an already-saved opt-in. No retune and no implicit send. */
+void svc_mesh_beacon_configure(const mesh_config_t *cfg);
+svc_mesh_tx_t svc_mesh_beacon_send(void);
+void svc_mesh_beacon_snapshot(svc_mesh_beacon_tx_t *out);
 
 /* Send a text message to a channel or a node. The message is recorded in the
  * history immediately so it appears in the thread the moment it is typed. */
@@ -243,6 +258,7 @@ bool svc_mesh_request_recent_nodeinfo(uint32_t node);
 
 #ifdef AETHER_SIM
 /* Advance one pending DM to its timeout without waiting for real airtime. */
+void svc_mesh_test_beacon_due(bool clear_cooldown);
 void svc_mesh_test_expire_dm(uint32_t id);
 /* Age the active traceroute without a 30-second UI test delay. */
 void svc_mesh_test_age_trace(uint32_t seconds);

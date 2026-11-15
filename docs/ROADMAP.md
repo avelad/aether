@@ -268,6 +268,7 @@ requirements are resolved.
 | Environment telemetry (receive only) | ✅ | Decoder against vectors from the official meshtastic Python package; hardware functionality checked by the user |
 | Node status (port 36), both ways | ✅ | Codec against protobuf-serialized vectors; hardware functionality checked by the user ([MESHTASTIC §4.5](apps/MESHTASTIC.md#45-node-status)) |
 | Mesh beacons (port 37, receive only) | ✅ | Protobuf-serialized vectors; add or confirmed switch; hardware functionality checked by the user ([MESHTASTIC §4.8](apps/MESHTASTIC.md#48-mesh-beacons)) |
+| Mesh beacon emission (port 37) | 🟢 built / ⛔ stock interoperability | My node → Mesh invitations: one-time or periodic opt-in, 60-byte message, explicit offered channel and private-channel key disclosure confirmation. Zero-hop on the primary transport, current radio only; shared signing/AEAD/CAD/LBT/duty policy. Host protobuf vectors and service/UI simulator checks; physical stock-2.8 interoperability remains owed |
 | Detection sensors (port 10, receive only) | ✅ | The firmware's own texts in host tests; hardware functionality checked by the user ([MESHTASTIC §4.6](apps/MESHTASTIC.md#46-detection-sensors)) |
 | Favourites, search, sort | ✅ | |
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck |
@@ -295,7 +296,7 @@ physical validation is tracked separately in the feature rows above.
 | Adaptive hops | Four profile histories live in RAM. No histogram save/load across reboots; a cold start uses the configured maximum until enough observations accumulate |
 | Route retention | Learned next-hop hints are bounded RAM state and reset on reconfiguration/reboot. Persistent routes and physical multi-hop recovery validation remain outside the completed coverage |
 | Stock client connection | No Meshtastic `ToRadio`/`FromRadio` serial, TCP or BLE GATT interface for stock phone/desktop clients; the handheld uses its own app |
-| Receive-only modules | Detection-sensor messages and MeshBeacon announcements can be received; Aether does not originate these module broadcasts |
+| Receive-only modules | Detection-sensor messages can be received; Aether does not originate sensor broadcasts |
 | Radio coverage | Region selection is limited to EU_433, EU_868, EU_866, EU_N_868 and LR2021 LORA_24; EU_866 is receive-only |
 
 **Deliberate product scope:** one position-sharing/precision policy on the

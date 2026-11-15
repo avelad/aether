@@ -122,6 +122,16 @@ signed announcements, pairwise delivery proofs and Strict over channel AEAD.
 Run on both panels. `python3 test/host/run_mesh_security.py --all` runs the
 mesh host suites with independent cryptographic known-answer vectors.
 
+`python3 test/host/run_mesh_beacon.py --shots /tmp/aether-beacon-shots`
+checks invitation transmission and UI on both panels. It exercises explicit
+consent, one-shot independence, actual RF completion, zero-hop headers,
+independent protobuf bytes, signing, hourly cooldown, periodic scheduling and
+withdrawal after disabling or changing a key. UI checks cover My node entry,
+private disclosure/cancellation, persistence and controls in all six languages
+and both orientations. Captures remain outside Git. The focused simulator
+flags are `AETHER_TEST_MESH_BEACON_ONLY=1` with `--test-meshtastic` and
+`AETHER_MESH_UI_BEACON_ONLY=1` with `--test-mesh-ui`.
+
 `python3 test/host/run_mesh_geofence.py --shots /tmp/aether-geofence-shots`
 checks the geofence codec/evaluator integration, ordinary notifications, explicit
 sharing and background own-node GNSS with the radio off. It also visits zone

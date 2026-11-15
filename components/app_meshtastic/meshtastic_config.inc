@@ -27,6 +27,9 @@ static const uint8_t POSITION_PRECISION_BITS[] = {11, 12, 13, 14, 15, 16, 19, 32
 #define POSITION_DISTANCE_COUNT ((int)(sizeof POSITION_DISTANCE_M / sizeof *POSITION_DISTANCE_M))
 #define POSITION_PRECISION_COUNT ((int)(sizeof POSITION_PRECISION_BITS / sizeof *POSITION_PRECISION_BITS))
 
+static lv_obj_t *s_own_beacon_state;
+static void beacon_tx_open(lv_event_t *e);
+static void beacon_tx_summary(const mesh_config_t *cfg, char *out, size_t cap);
 static void own_build(lv_obj_t *body);
 static void config_add_create(lv_obj_t *root);
 static void location_create(lv_obj_t *root);
@@ -609,6 +612,7 @@ static void own_deleted(lv_event_t *e)
     s_own_when = NULL;
     s_own_position_state = NULL;
     s_own_telemetry_state = NULL;
+    s_own_beacon_state = NULL;
 }
 
 static void own_editor_deleted(lv_event_t *e)
@@ -803,6 +807,11 @@ static void own_build(lv_obj_t *parent)
     lv_obj_t *telemetry = info_row(card, AETHER_SYM_BATTERY, N(N_TELEMETRY), telemetry_state, C_T1, telemetry_open);
     lv_obj_t *telemetry_middle = lv_obj_get_child(telemetry, 1);
     s_own_telemetry_state = telemetry_middle ? lv_obj_get_child(telemetry_middle, 1) : NULL;
+    char beacon_state[96];
+    beacon_tx_summary(&cfg, beacon_state, sizeof beacon_state);
+    lv_obj_t *beacon = info_row(card, AETHER_SYM_NODES, B(B_TITLE), beacon_state, C_T1, beacon_tx_open);
+    lv_obj_t *beacon_middle = lv_obj_get_child(beacon, 1);
+    s_own_beacon_state = beacon_middle ? lv_obj_get_child(beacon_middle, 1) : NULL;
     lv_obj_add_event_cb(body, own_layout, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_send_event(body, LV_EVENT_SIZE_CHANGED, NULL);
 }
@@ -1083,3 +1092,5 @@ static void config_add_create(lv_obj_t *root)
     }
     config_button(right, NULL, N(N_SHARE_CONFIG), false, config_share, NULL);
 }
+
+#include "meshtastic_beacon.inc"

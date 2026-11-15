@@ -74,6 +74,14 @@ static const char *M(int id)
     return s ? s : M_STR[OS_LANG_EN][id];
 }
 
+#include "mesh_beacon.h"
+#include "app_meshtastic_i18n_B.inc"
+static const char *B(int id)
+{
+    const char *s = B_STR[os_i18n_lang()][id];
+    return s ? s : B_STR[OS_LANG_EN][id];
+}
+
 #include "app_meshtastic_i18n_N.inc"
 
 static const char *N(int id)
