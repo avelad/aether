@@ -122,6 +122,12 @@ signed announcements, pairwise delivery proofs and Strict over channel AEAD.
 Run on both panels. `python3 test/host/run_mesh_security.py --all` runs the
 mesh host suites with independent cryptographic known-answer vectors.
 
+`python3 test/host/run_mesh_conformance.py --shots /tmp/aether-conformance-shots`
+checks 2.8 text admission, modern zero-hop envelopes, signed byte budgets,
+NodeInfo response floors and peer message refusal. It runs the production
+service and six-language composer on both panels/orientations; `--suite service`
+or `--suite ui` selects one half.
+
 `python3 test/host/run_mesh_beacon.py --shots /tmp/aether-beacon-shots`
 checks invitation transmission and UI on both panels. It exercises explicit
 consent, one-shot independence, actual RF completion, zero-hop headers,

@@ -229,6 +229,24 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
     return true;
 }
 
+void mesh_nodedb_set_messageable(uint32_t num, bool present, bool unmessagable)
+{
+    mesh_node_t *n = ensure(num);
+    if (!n) return;
+    unmessagable = present && unmessagable;
+    if (n->has_is_unmessagable != present || n->is_unmessagable != unmessagable) {
+        n->has_is_unmessagable = present;
+        n->is_unmessagable = unmessagable;
+        s_revision++;
+    }
+}
+
+bool mesh_nodedb_messageable(uint32_t num)
+{
+    const mesh_node_t *n = mesh_nodedb_find(num);
+    return !n || !n->has_is_unmessagable || !n->is_unmessagable;
+}
+
 bool mesh_nodedb_set_role(uint32_t num, uint32_t role)
 {
     if (role > 255) return false;
@@ -434,6 +452,7 @@ size_t mesh_nodedb_format(char *out, size_t cap)
     int n = snprintf(out, cap,
                      "# Aether Meshtastic node list. Learned from packets.\n"
                      "# security-v1\n"
+                     "# capabilities-v1\n"
                      "# num heard hops rssi fav lat lon batt key role [hardware] [short] [chat] name\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
@@ -481,14 +500,14 @@ size_t mesh_nodedb_format(char *out, size_t cap)
         if (e->heard_profile) snprintf(prof, sizeof prof, "@P%08x ", (unsigned)e->heard_profile);
         const char *signer = e->xeddsa_signer ? "@V1 " : !strncmp(e->long_name, "@V", 2) ? "@V0 " : "";
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s @C%d %s%s%s\n",
+                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s @C%d %s@U%d %s%s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
                      e->has_battery ? e->battery_pct : 0, key,
                      e->has_role ? (int)e->role : -1,
                      e->hw_model[0] ? " @H" : "", e->hw_model, shorthex,
-                     e->has_chat ? 1 : 0, signer, prof, e->long_name);
+                     e->has_chat ? 1 : 0, signer, e->has_is_unmessagable ? (int)e->is_unmessagable : -1, prof, e->long_name);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -504,7 +523,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
     if (text == NULL) return 0;
 
     int bad = 0;
-    bool security_tokens = false;
+    bool security_tokens = false, capability_tokens = false;
     const char *p = text;
     while (*p) {
         char line[240];
@@ -516,6 +535,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
         p = nl ? nl + 1 : p + strlen(p);
 
         if (!strcmp(line, "# security-v1")) security_tokens = true;
+        if (!strcmp(line, "# capabilities-v1")) capability_tokens = true;
         if (line[0] == '\0' || line[0] == '#') continue;
 
         unsigned num = 0, heard = 0, batt = 0;
@@ -628,6 +648,15 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
             (line[consumed + 2] == '0' || line[consumed + 2] == '1') && line[consumed + 3] == ' ') {
             e->xeddsa_signer = e->has_pkc && line[consumed + 2] == '1';
             consumed += 4;
+        }
+        if (capability_tokens && consumed > 0) {
+            const char *token = line + consumed;
+            if (!strncmp(token, "@U-1 ", 5)) consumed += 5;
+            else if ((!strncmp(token, "@U0 ", 4) || !strncmp(token, "@U1 ", 4))) {
+                e->has_is_unmessagable = true;
+                e->is_unmessagable = token[2] == '1';
+                consumed += 4;
+            }
         }
         /* Where they were last heard, when the file is new enough to say. */
         if (consumed > 0 && line[consumed] == '@' && line[consumed + 1] == 'P') {

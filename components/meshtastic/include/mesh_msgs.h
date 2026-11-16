@@ -23,9 +23,9 @@
 extern "C" {
 #endif
 
-/* A LoRa frame is 255 bytes, the header takes 16 and the protobuf wrapper a
- * few more, so this is the ceiling rather than a choice. */
-#define MESH_TEXT_MAX      200
+/* Upstream Data.payload has a 233-byte decode budget. Outgoing text has a
+ * smaller, envelope-dependent budget; storage must still retain received text. */
+#define MESH_TEXT_MAX      234
 #define MESH_MSGS_MAX      300
 #define MESH_MSGS_PATH     "/sdcard/Meshtastic/messages.txt"
 

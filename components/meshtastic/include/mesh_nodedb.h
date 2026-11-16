@@ -42,6 +42,7 @@ typedef struct {
     char     hw_model[20];                 /* decimal HardwareModel ID; resolved for display */
     bool     has_role;
     uint8_t  role;                         /* DeviceConfig.Role from their User */
+    bool     has_is_unmessagable, is_unmessagable;
 
     /* Link, from the last packet heard. */
     int16_t  rssi_dbm;
@@ -180,6 +181,8 @@ mesh_node_t *mesh_nodedb_at(int index);
  * Returns false when the table is full of protected nodes or the ID is invalid. */
 bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
                           const char *short_name, uint32_t hw_model);
+void mesh_nodedb_set_messageable(uint32_t num, bool present, bool unmessagable);
+bool mesh_nodedb_messageable(uint32_t num);
 bool mesh_nodedb_set_role(uint32_t num, uint32_t role);
 
 /* Position, from a POSITION packet. `lat`/`lon` are Meshtastic's 1e-7 degrees.

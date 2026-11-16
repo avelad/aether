@@ -675,7 +675,7 @@ static void test_beacon_plan(void)
     CHECK(plan.option == MESH_BEACON_JOINED, "the channel we are on is joined, got %d", plan.option);
     b.has_preset = false;
     mesh_beacon_plan(&b, &cfg, &plan);
-    CHECK(plan.option == MESH_BEACON_JOINED, "an absent preset rides ours");
+    CHECK(plan.option == MESH_BEACON_JOINED, "absent preset selects EU_868 default LongFast");
 
     b.region = 1;                                          /* US: not a region we carry */
     mesh_beacon_plan(&b, &cfg, &plan);
@@ -684,24 +684,25 @@ static void test_beacon_plan(void)
     mesh_beacon_plan(&b, &cfg, &plan);
     CHECK(plan.option == MESH_BEACON_UNSUPPORTED, "a modem the region cannot run is refused");
 
-    /* SFNarrow: a custom 62.5 kHz modem pinned to slot 4 of four. An offer
-     * with no preset rides it; the slot decides. 869.61875 MHz is slot 4 by
-     * the community's own figure (869.618). */
+    /* mesh_beacon.proto: no preset means the advertised region's default,
+     * independent of the receiver's custom radio. EU_868 LongFast has one slot. */
     mesh_config_t narrow = cfg;
     CHECK(mesh_config_apply_community(&narrow, "SFNarrow"), "SFNarrow applies");
     memset(&b, 0, sizeof b);
     b.has_channel = true;
     snprintf(b.channel.name, sizeof b.channel.name, "Refugio");
     b.channel.psk_len = 1; b.channel.psk[0] = 1;
-    b.slot = 4;
+    b.region = 3; b.slot = 4;
     mesh_beacon_plan(&b, &narrow, &plan);
-    CHECK(plan.option == MESH_BEACON_ADD && plan.freq_hz == 869618750u &&
-          plan.our_freq_hz == 869618750u && !strcmp(plan.our_modem, "SFNarrow"),
-          "same community radio adds, got %d %u", plan.option, (unsigned)plan.freq_hz);
-    b.slot = 3;
-    mesh_beacon_plan(&b, &narrow, &plan);
-    CHECK(plan.option == MESH_BEACON_SWITCH && plan.freq_hz == 869556250u,
-          "another slot of it is a switch, got %d %u", plan.option, (unsigned)plan.freq_hz);
+    CHECK(plan.option == MESH_BEACON_SWITCH && plan.freq_hz == 869525000u &&
+          !strcmp(plan.modem, "LongFast") && !strcmp(plan.our_modem, "SFNarrow"),
+          "regional default is LongFast, got %d %u", plan.option, (unsigned)plan.freq_hz);
+    CHECK(mesh_beacon_join(&b, &plan, &narrow) && narrow.use_preset && !strcmp(narrow.preset, "LongFast") &&
+          mesh_config_frequency_hz(&narrow) == 869525000u, "join applies the default radio, not the receiving custom modem");
+    b.region = 259;
+    mesh_beacon_plan(&b, &cfg, &plan);
+    CHECK(plan.option == MESH_BEACON_UNSUPPORTED, "region must not wrap to EU_868");
+
 }
 
 static void test_beacon_join(void)

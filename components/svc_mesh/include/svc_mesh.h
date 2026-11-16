@@ -131,6 +131,7 @@ typedef enum {
     SVC_MESH_TX_NO_SUCH,      /* no such (active) waypoint */
     SVC_MESH_TX_NO_CHAT,      /* no direct conversation with that node yet */
     SVC_MESH_TX_COOLDOWN,
+    SVC_MESH_TX_UNMESSAGEABLE, /* peer explicitly declines user messages */
 } svc_mesh_tx_t;
 
 typedef enum {
@@ -149,6 +150,8 @@ void svc_mesh_beacon_snapshot(svc_mesh_beacon_tx_t *out);
 
 /* Send a text message to a channel or a node. The message is recorded in the
  * history immediately so it appears in the thread the moment it is typed. */
+/* UTF-8 byte budget, including the current signature and cipher envelope. */
+size_t svc_mesh_text_limit(const mesh_conv_t *conv, uint32_t reply_id, bool reaction, bool alert);
 svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text);
 svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
                                      uint32_t reply_id, bool reaction);
@@ -265,6 +268,7 @@ void svc_mesh_test_history_state(unsigned *candidates, unsigned *samples, bool *
 void svc_mesh_test_beacon_due(bool clear_cooldown);
 /* Advance one pending DM to its timeout without waiting for real airtime. */
 void svc_mesh_test_expire_dm(uint32_t id);
+void svc_mesh_test_age_identity(uint32_t global_seconds, uint32_t peer_seconds);
 /* Age the active traceroute without a 30-second UI test delay. */
 void svc_mesh_test_age_trace(uint32_t seconds);
 /* Make the measured battery report due in the simulator. */

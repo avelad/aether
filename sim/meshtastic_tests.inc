@@ -2407,6 +2407,7 @@ static void mesh_test_beacons(void)
 }
 
  #include "mesh_security_tests.inc"
+#include "meshtastic_conformance_tests.inc"
 
 /* Count decoded telemetry on the fake antenna, not queue or logging counters. */
 static int mesh_telemetry_reports(const mesh_config_t *cfg, int start,
@@ -2560,6 +2561,11 @@ static int run_meshtastic_test(void)
     if (getenv("AETHER_TEST_MESH_HISTORY")) {
         mesh_test_history();
         printf("mesh history: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
+    if (getenv("AETHER_TEST_MESH_CONFORMANCE_ONLY")) {
+        mesh_test_conformance();
+        printf("mesh conformance: %s\n", s_story_fail ? "FAILED" : "all checks passed");
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_TEST_MESH_BEACON_ONLY")) {

@@ -1433,6 +1433,8 @@ static void run_mesh_telemetry_ui_test(void)
 #include "meshtastic_beacon_ui_tests.inc"
 #include "meshtastic_position_ui_tests.inc"
 
+#include "meshtastic_conformance_ui_tests.inc"
+
 static int run_mesh_ui_test(void)
 {
     if (getenv("AETHER_MESH_UI_POSITION_ONLY")) {
@@ -1493,6 +1495,15 @@ static int run_mesh_ui_test(void)
         run_mesh_key_input_test();
         step("configuration screens have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
         printf("mesh configuration: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
+    if (getenv("AETHER_MESH_UI_CONFORMANCE_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock(); s_story_fail = 0;
+        run_mesh_conformance_ui_test();
+        step("composer has no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
+        printf("mesh composer conformance: %s\n", s_story_fail ? "FAILED" : "all checks passed");
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_THREAD_ONLY")) {

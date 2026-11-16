@@ -240,6 +240,7 @@ static const char *wp_tx_error(svc_mesh_tx_t r)
     case SVC_MESH_TX_NO_RADIO:    return M(M_TX_NORADIO);
     case SVC_MESH_TX_DUTY_SPENT:  return M(M_TX_DUTY);
     case SVC_MESH_TX_NO_CHANNEL:  return M(M_TX_NOCHANNEL);
+    case SVC_MESH_TX_UNMESSAGEABLE: return M(M_DM_UNMESSAGEABLE);
     case SVC_MESH_TX_NOT_ALLOWED: return M(M_WP_ERR_LOCKED);
     case SVC_MESH_TX_NO_POSITION: return M(M_WP_ERR_NOPOS);
     case SVC_MESH_TX_TOO_LONG:    return M(M_WP_ERR_NAME);
@@ -601,6 +602,8 @@ static sec_look_t channel_security(uint8_t ch)
 
 static sec_look_t direct_security(uint32_t node)
 {
+    if (!mesh_nodedb_messageable(node))
+        return (sec_look_t){AETHER_SYM_KEY_OFF, M_SEC_UNMESSAGEABLE, C_T2, 0x262c35};
     if (mesh_nodedb_has_pkc(node))
         return (sec_look_t){AETHER_SYM_ENCRYPTED, M_SEC_E2E, C_OK, C_OK_DIM};
     return (sec_look_t){AETHER_SYM_KEY_OFF, M_SEC_WAITKEY, C_T2, 0x262c35};
@@ -1650,6 +1653,8 @@ static lv_timer_t *s_history_timer;
 static bool        s_thread_waiting_history;
 static bool        s_th_busy;        /* our own scrolling is not the reader's */
 
+static lv_obj_t *s_send_btn;
+static int s_compose_block;
 static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar, *s_share_btn;
 static lv_timer_t *s_reflow_timer;   /* see feed_size_cb() */
 static int  s_thread_depth;          /* the view depth the thread was pushed at */
@@ -1667,8 +1672,45 @@ static void tx_err_set(const char *t)
     lv_obj_set_hidden(s_tx_err, t == NULL || t[0] == '\0');
 }
 
+/* Preserve drafts while the byte budget or a peer's capability blocks sending. */
+static void compose_refresh(bool editing)
+{
+    if (!s_compose || !s_send_btn) return;
+    const bool declined = s_open.dm && !mesh_nodedb_messageable(s_open.node);
+    const bool no_key = s_open.dm && !svc_mesh_can_dm(s_open.node);
+    const size_t bytes = strlen(lv_textarea_get_text(s_compose));
+    const size_t limit = svc_mesh_text_limit(&s_open, s_reply_id, false, false);
+    const int block = declined ? 1 : no_key ? 2 : bytes > limit ? 3 : 0;
+    if (block) lv_obj_add_state(s_send_btn, LV_STATE_DISABLED);
+    else lv_obj_remove_state(s_send_btn, LV_STATE_DISABLED);
+    if (no_key) lv_obj_add_state(s_compose, LV_STATE_DISABLED);
+    else lv_obj_remove_state(s_compose, LV_STATE_DISABLED);
+    if (s_share_btn) {
+        if (no_key) lv_obj_add_state(s_share_btn, LV_STATE_DISABLED);
+        else lv_obj_remove_state(s_share_btn, LV_STATE_DISABLED);
+    }
+    static size_t previous_bytes, previous_limit;
+    if (!editing && block == s_compose_block && bytes == previous_bytes && limit == previous_limit) return;
+    previous_bytes = bytes; previous_limit = limit;
+    if (block == 1) tx_err_set(M(M_DM_UNMESSAGEABLE));
+    else if (block == 2) tx_err_set(M(M_DM_WAITKEY));
+    else if (block == 3) {
+        char note[160];
+        snprintf(note, sizeof note, M(M_TX_BYTE_LIMIT), (unsigned)bytes, (unsigned)limit);
+        tx_err_set(note);
+    } else if (editing || s_compose_block) tx_err_set(NULL);
+    s_compose_block = block;
+}
+
+static void compose_changed(lv_event_t *e)
+{
+    (void)e;
+    compose_refresh(true);
+}
+
 static void reply_preview_update(void)
 {
+    compose_refresh(true);
     if (!s_reply_preview) return;
     if (!s_reply_id) { lv_obj_set_hidden(s_reply_preview, true); return; }
     const mesh_hist_t *m = mesh_msgs_find(&s_open, s_reply_id);
@@ -1748,7 +1790,8 @@ static void send_cb(lv_event_t *e)
              : r == SVC_MESH_TX_BUSY       ? M(M_TX_BUSY)
              : r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY)
              : r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL)
-             : r == SVC_MESH_TX_NO_KEY     ? M(M_DM_WAITKEY)
+             : r == SVC_MESH_TX_UNMESSAGEABLE ? M(M_DM_UNMESSAGEABLE) :
+                r == SVC_MESH_TX_NO_KEY     ? M(M_DM_WAITKEY)
                                            : M(M_TX_LONG));
 }
 
@@ -1807,6 +1850,7 @@ static void thread_gone(lv_event_t *e)
     s_head = s_history_wait_label = s_jump = s_jump_badge = s_div_obj = NULL;
     s_thread_waiting_history = false;
     s_thread_view = NULL;
+    s_send_btn = NULL; s_compose_block = 0;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = s_share_btn = NULL;
     s_reply_id = 0;
     gnss_sync();
@@ -2458,6 +2502,7 @@ static void thread_live_tick(lv_timer_t *t)
     (void)t;
     if (s_thread_root == NULL) return;
     thread_visibility_sync();
+    compose_refresh(false);
     if (s_thread_waiting_history) {
         thread_history_finish_wait();
         return;
@@ -2532,6 +2577,7 @@ static void alert_send_do_cb(lv_event_t *e)
         if (s_alert_err) {
             lv_label_set_text(s_alert_err,
                 r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
+                r == SVC_MESH_TX_UNMESSAGEABLE ? M(M_DM_UNMESSAGEABLE) :
                 r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
                 r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL) :
                 r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) :
@@ -2899,6 +2945,8 @@ static void thread_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_compose, send_cb, LV_EVENT_READY, NULL);
 
     lv_obj_t *sb = lv_button_create(bar);
+    s_send_btn = sb; s_compose_block = 0;
+    lv_obj_add_event_cb(s_compose, compose_changed, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_set_size(sb, 88, 88);
     lv_obj_set_style_radius(sb, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(sb, lv_color_hex(C_ACC), LV_PART_MAIN);
@@ -2951,16 +2999,9 @@ static void thread_create(lv_obj_t *root)
         lv_obj_move_to_index(n, lv_obj_get_index(s_tx_err));
     }
 
-    if (s_open.dm && !svc_mesh_can_dm(s_open.node)) {
-        lv_obj_add_state(sb, LV_STATE_DISABLED);
-        lv_obj_add_state(s_compose, LV_STATE_DISABLED);
-        if (s_share_btn) lv_obj_add_state(s_share_btn, LV_STATE_DISABLED);
-        lv_textarea_set_placeholder_text(s_compose, "");
-        tx_err_set(M(M_DM_WAITKEY));
-        /* Asking costs one small packet and is the only way out of this
-         * state. Their reply carries the key. */
+    compose_refresh(false);
+    if (s_open.dm && !svc_mesh_can_dm(s_open.node) && mesh_nodedb_messageable(s_open.node))
         svc_mesh_request_nodeinfo(s_open.node);
-    }
 
     /* The bubbles last, once the compose bar and the line under it exist: where
      * the thread opens is worked out from the feed's height, and that is the
@@ -3531,7 +3572,8 @@ static void press_reaction_send_cb(lv_event_t *e)
                                                   s_react_msg_id, true);
     if (r == SVC_MESH_TX_OK) { os_view_pop(); return; }
     if (s_react_error) {
-        lv_label_set_text(s_react_error, r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
+        lv_label_set_text(s_react_error, r == SVC_MESH_TX_UNMESSAGEABLE ? M(M_DM_UNMESSAGEABLE) :
+                r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
             r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
             r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL) :
             r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) : M(M_TX_BUSY));
@@ -3725,7 +3767,8 @@ static void sheet_react_cb(lv_event_t *e)
         return;
     }
     if (s_sheet_err) {
-        lv_label_set_text(s_sheet_err, r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
+        lv_label_set_text(s_sheet_err, r == SVC_MESH_TX_UNMESSAGEABLE ? M(M_DM_UNMESSAGEABLE) :
+                r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
             r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
             r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL) :
             r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) : M(M_TX_BUSY));
@@ -3757,7 +3800,8 @@ static void press_resend_cb(lv_event_t *e)
         alert ? svc_mesh_send_alert(&s_open, t) : svc_mesh_send_text_ref(&s_open, t, reply, false);
     if (r != SVC_MESH_TX_OK) {
         tx_err_set(r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
-                   r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
+                   r == SVC_MESH_TX_UNMESSAGEABLE ? M(M_DM_UNMESSAGEABLE) :
+                r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
                    r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL) :
                    r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) : M(M_TX_BUSY));
         return;
@@ -5363,6 +5407,7 @@ static const char *wp_direct_error(svc_mesh_tx_t r)
     switch (r) {
     case SVC_MESH_TX_NO_SUCH: return M(M_WP_ERR_GONE);
     case SVC_MESH_TX_NO_CHAT: return M(M_WP_ERR_NOCHAT);
+    case SVC_MESH_TX_UNMESSAGEABLE: return M(M_DM_UNMESSAGEABLE);
     case SVC_MESH_TX_NO_KEY:  return M(M_DM_WAITKEY);
     default:                  return wp_tx_error(r);
     }
@@ -6155,7 +6200,8 @@ static void share_pick_cb(lv_event_t *e)
     const svc_mesh_tx_t r = svc_mesh_waypoint_share(id, s_open.node);
     if (r != SVC_MESH_TX_OK) tx_err_set(r == SVC_MESH_TX_NO_SUCH ? M(M_WP_ERR_GONE) :
                                         r == SVC_MESH_TX_NO_CHAT ? M(M_WP_ERR_NOCHAT) :
-                                        r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) : wp_tx_error(r));
+                                        r == SVC_MESH_TX_UNMESSAGEABLE ? M(M_DM_UNMESSAGEABLE) :
+                r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) : wp_tx_error(r));
     else tx_err_set("");
 }
 
@@ -7240,6 +7286,7 @@ static void on_destroy(void)
     s_main_root = s_detail_root = s_detail_body = NULL;
     s_wp_detail_root = s_wp_err = s_pin_btn = NULL;
     gnss_sync();
+    s_send_btn = NULL; s_compose_block = 0;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = s_share_btn = NULL;
     s_search_ta = NULL;
 }

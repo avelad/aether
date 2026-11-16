@@ -292,15 +292,23 @@ geofences, cooperative CAD/congestion control, per-channel position permissions
 and RTC-prioritized mesh time fallback have implementations. Their
 physical validation is tracked separately in the feature rows above.
 
+Outgoing Data carries the optional bitfield before signing, including zero-hop
+traffic. Receive admission rejects third-party text/alerts and channel-encrypted
+legacy text DMs before deduplication or delivery ACKs. The composer/service
+preflight the complete signature/cipher/reply envelope; receive storage retains
+233 payload bytes. Directed NodeInfo responses have a 60-second global floor
+and twelve-hour per-requester suppression, stamped on actual transmission.
+Incoming MeshBeacon offers without a preset select the advertised region's
+default, and User keys over 32 bytes are rejected. An explicit
+`User.is_unmessagable` announcement persists and blocks user messages, including
+queued sends/retries; position/telemetry queries remain available. These paths
+have host-vector, production-service and six-language composer tests on both
+panels and orientations. Multi-node stock 2.8 RF validation remains owed.
+
+
 | Area | Remaining functional gap |
 |---|---|
-| **P1 — zero-hop interoperability** | Outgoing Data omits the optional bitfield even when its value is zero. MeshBeacon uses hop_start/hop_limit 0/0; stock 2.8.2's default post-decode pre-hop filter rejects that combination without bitfield presence. The same boundary affects other zero-hop sends |
-| **P1 — directed-text receive gate** | Channel-key-encrypted `TEXT_MESSAGE_APP` addressed to us is accepted although stock unlicensed nodes reject legacy DMs. Directed text to another recipient also enters our DM history. Production-service probes reproduce both cases. Destination and encryption checks must precede delivery ACKs, history and notifications |
-| **P2 — message byte budgets** | Text/history buffers retain 199 bytes; a valid 232-byte modern broadcast is truncated and can end inside UTF-8. A 169-byte plain broadcast under Balanced is accepted into the queue but fails the signing-size check without transmitting; the composer/service do not enforce the effective envelope budget before queueing |
-| **P2 — NodeInfo reply throttling** | Outgoing identity requests are rate-limited, but incoming directed requests queue an identity reply each time. A service probe produces two matched replies to consecutive requests; upstream applies per-requester suppression and a global send floor |
-| Incoming MeshBeacon defaults | An offer without a preset uses the local modem in the receive planner; stock 2.8.2 defines this as the advertised region's default preset |
-| NodeInfo input bounds | The User decoder truncates a public key longer than 32 bytes and treats the prefix as a 32-byte key; upstream's bounded decoder rejects it. A 33-byte independent fixture reproduces this difference |
-| Peer capability and key-conflict UI | `User.is_unmessagable` is skipped, and DM availability checks only whether a key exists. A different key is refused by the database, but no conflict state reaches the security badge or a recovery flow |
+| Key-conflict UI | A different key is refused by the database, but no conflict state reaches the security badge or a recovery flow |
 | Reboot-safe transmission history | Routes and hop observations persist, but MeshBeacon's last-send/cooldown and schedule are RAM-only. Upstream `TransmitHistory` retains emission markers independently of route/hop history |
 | Human key verification | No `KEY_VERIFICATION_APP` handshake or six-digit comparison/acceptance UI. Cryptographic signature verification authenticates a key; it does not provide this human verification flow |
 | Stock client connection | No Meshtastic `ToRadio`/`FromRadio` serial, TCP or BLE GATT interface for stock phone/desktop clients; the handheld uses its own app |

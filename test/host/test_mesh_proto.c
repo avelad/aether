@@ -432,9 +432,30 @@ static void test_status(void)
           "a truncated payload is refused and leaves nothing");
 }
 
+/* mesh.proto User.public_key max_size=32 and optional bool field 9. */
+static void test_user_bounds_and_capability(void)
+{
+    mesh_user_t u;
+    uint8_t oversized[35] = {0x42, 0x21, 1};
+    CHECK(!mesh_user_decode(oversized, sizeof oversized, &u) && !u.public_key_len,
+          "33-byte key must be rejected, never accepted as its 32-byte prefix");
+    uint8_t exact[36] = {0x42, 0x20, 1};
+    exact[34] = 0x48; exact[35] = 1;
+    CHECK(mesh_user_decode(exact, sizeof exact, &u) && u.public_key_len == 32 &&
+          u.public_key[0] == 1 && u.has_is_unmessagable && u.is_unmessagable,
+          "exact key and explicit refusal decode");
+    const uint8_t allow[] = {0x48, 0};
+    CHECK(mesh_user_decode(allow, sizeof allow, &u) && u.has_is_unmessagable && !u.is_unmessagable,
+          "explicit false is distinct from absence");
+    CHECK(mesh_user_decode(allow, 0, &u) && !u.has_is_unmessagable, "absence remains absent");
+    const uint8_t wrong_wire[] = {0x4a, 0};
+    CHECK(!mesh_user_decode(wrong_wire, sizeof wrong_wire, &u), "boolean requires varint wire type");
+}
+
 int main(void)
 {
     printf("mesh_proto: protobuf against meshtastic/protobufs v2.7.26\n");
+    test_user_bounds_and_capability();
     test_text_message();
     test_defaults_are_omitted();
     test_fixed32_fields();

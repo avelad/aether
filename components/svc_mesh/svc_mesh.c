@@ -220,6 +220,9 @@ static uint32_t s_expired_tx;
 static bool s_waiting_channel;
 static int64_t s_nodeinfo_next_us;
 static bool s_nodeinfo_queued;
+static uint32_t s_identity_reply_pending;
+static int64_t s_identity_reply_us;
+static struct { uint32_t peer; int64_t sent_us; } s_identity_replies[16];
 static int64_t s_air_tick_us;
 static void lock(void);
 static void unlock(void);
@@ -529,6 +532,14 @@ static void pending_tick(void)
 }
 
 #ifdef AETHER_SIM
+void svc_mesh_test_age_identity(uint32_t global_seconds, uint32_t peer_seconds)
+{
+    lock();
+    if (s_identity_reply_us) s_identity_reply_us -= (int64_t)global_seconds * 1000000LL;
+    for (unsigned i = 0; i < 16; i++)
+        if (s_identity_replies[i].peer) s_identity_replies[i].sent_us -= (int64_t)peer_seconds * 1000000LL;
+    unlock();
+}
 void svc_mesh_test_expire_dm(uint32_t id)
 {
     lock();
@@ -1097,6 +1108,14 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
     if (!decoded) decoded = mesh_msg_parse(buf, len, s_channels, s_channel_n,
                                            scratch, sizeof scratch, &msg);
     if (!decoded) return;
+    /* Reject before deduplication, acknowledgements, history or notifications. */
+    const bool user_text = msg.data.portnum == MESH_PORT_TEXT_MESSAGE || msg.data.portnum == MESH_PORT_ALERT;
+    if (user_text && h.to != MESH_NODE_BROADCAST && h.to != s_node_num) return;
+    if (msg.data.portnum == MESH_PORT_TEXT_MESSAGE && h.to == s_node_num && msg.channel >= 0) return;
+    if (msg.data.portnum == MESH_PORT_NODEINFO && msg.data.payload_len) {
+        mesh_user_t identity;
+        if (!mesh_user_decode(msg.data.payload, msg.data.payload_len, &identity)) return;
+    }
     const bool aead = msg.channel >= 0 && s_channels[msg.channel].use_aead;
     bool verified_signature = false;
     uint8_t signer_key[32];
@@ -1281,8 +1300,11 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                  * field 7 advertises CLIENT (0). An empty NodeInfo request has
                  * no User and must not invent a role for its sender. */
                 if (u.id[0] || u.long_name[0] || u.short_name[0] ||
-                    u.hw_model || u.public_key_len || u.has_role)
+                    u.hw_model || u.public_key_len || u.has_role) {
                     mesh_nodedb_set_role(h.from, u.has_role ? u.role : 0);
+                    mesh_nodedb_set_messageable(h.from, u.has_is_unmessagable, u.is_unmessagable);
+                } else if (u.has_is_unmessagable)
+                    mesh_nodedb_set_messageable(h.from, true, u.is_unmessagable);
 
                 /* THE PUBLIC KEY, WHICH WAS DECODED AND THROWN AWAY.
                  *
@@ -1307,15 +1329,25 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
             /* Official clients request identity with an EMPTY NODEINFO_APP.
              * Answer directed requests even when there is no User to decode;
              * never answer broadcast requests and create a response storm. */
-            if (msg.data.want_response && h.to == s_node_num &&
-                h.from != s_node_num) {
+            if (msg.data.want_response && h.id && h.to == s_node_num &&
+                h.from && h.from != MESH_NODE_BROADCAST && h.from != s_node_num) {
                 txq_item_t reply = {0};
                 reply.nodeinfo = true;
                 reply.to = h.from;
                 reply.id = esp_random();
+                if (!reply.id) reply.id = 1;
                 reply.nodeinfo_reply_id = h.id;
                 reply.trace_reply_hops = mesh_router_reply_hops(&h, msg.data.has_bitfield, s_hop_limit);
-                txq_push(&reply);
+                lock();
+                const int64_t now = esp_timer_get_time();
+                bool allowed = !s_identity_reply_pending &&
+                    (!s_identity_reply_us || now - s_identity_reply_us >= 60000000LL);
+                for (unsigned i = 0; i < 16; i++)
+                    if (s_identity_replies[i].peer == h.from && now - s_identity_replies[i].sent_us < 43200000000LL)
+                        allowed = false;
+                if (allowed && txq_push_locked(&reply) == SVC_MESH_TX_OK)
+                    s_identity_reply_pending = reply.id;
+                unlock();
             }
             break;
         }
@@ -1518,7 +1550,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
              * either -- it is bytes until proven otherwise. */
             char text[MESH_TEXT_MAX];
             size_t n = msg.data.payload_len;
-            if (n >= sizeof text) n = sizeof text - 1;
+            if (n >= sizeof text) {
+                n = sizeof text - 1;
+                while (n && (msg.data.payload[n] & 0xc0) == 0x80) n--;
+            }
             memcpy(text, msg.data.payload, n);
             text[n] = '\0';
             /* The BEL is a signal, not something to draw: taken out, noted. */
@@ -1602,7 +1637,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
              * only ever come over a private one. */
             char text[MESH_TEXT_MAX];
             size_t n = msg.data.payload_len;
-            if (n >= sizeof text) n = sizeof text - 1;
+            if (n >= sizeof text) {
+                n = sizeof text - 1;
+                while (n && (msg.data.payload[n] & 0xc0) == 0x80) n--;
+            }
             memcpy(text, msg.data.payload, n);
             text[n] = '\0';
             bool bell = false;
@@ -1878,6 +1916,7 @@ static bool build_radio_cfg(void)
 
 static void radio_down(void)
 {
+    lock(); s_identity_reply_pending = 0; unlock();
     if (!s_configured) return;
     history_before_down();
     s_configured = false;
@@ -2004,8 +2043,19 @@ static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
     return s_channels[slot].enabled ? &s_channels[slot] : NULL;
 }
 
+static bool peer_declines(const txq_item_t *it)
+{
+    return it->conv.dm && !it->ack && !it->nodeinfo && !it->trace && !it->query &&
+        !it->page_ack && !mesh_nodedb_messageable(it->conv.node);
+}
+
 static void tx_failed(const txq_item_t *it)
 {
+    if (it->nodeinfo_reply_id) {
+        lock();
+        if (s_identity_reply_pending == it->id) s_identity_reply_pending = 0;
+        unlock();
+    }
     if (it->beacon) { beacon_finished(it, false, false); return; }
     if (it->query) { query_finished(it, false); return; }
     if (it->trace && !it->trace_reply) {
@@ -2050,6 +2100,7 @@ static void tx_failed(const txq_item_t *it)
 /* Serialize one queued item. Runs on the mesh task, never on the UI. */
 static void tx_one(const txq_item_t *it)
 {
+    if (peer_declines(it)) { tx_failed(it); return; }
     if (it->beacon) {
         lock(); const bool current = beacon_current_locked(it); unlock();
         if (!current) return;
@@ -2297,6 +2348,11 @@ static void tx_one(const txq_item_t *it)
         h.want_ack = it->conv.dm;
     }
 
+    /* Presence distinguishes zero-hop traffic from pre-hop firmware. Bit 1
+     * mirrors want_response; MQTT forwarding is not opted in. Sign these bytes. */
+    d.has_bitfield = true;
+    d.bitfield = d.want_response ? 2u : 0u;
+
     /* A DIRECT MESSAGE GOES TO THE PERSON, NOT THE CHANNEL -- and not because
      * it is nicer, but because upstream drops the alternative. A text message
      * that decrypts with a channel key and is addressed to that node hits
@@ -2441,6 +2497,7 @@ queue_frame:
     if (!token) token = ++s_next_token;
     const uint8_t priority = it->ack || it->page_ack ? 0 : it->alert ? 1 : it->automatic || it->beacon ? 3 : 2;
     lock();
+    if (peer_declines(it)) { unlock(); tx_failed(it); return; }
     if (it->beacon && !beacon_current_locked(it)) { unlock(); return; }
     if ((it->telemetry || (it->query && it->query_reply && it->query_kind != SVC_MESH_QUERY_POSITION)) &&
         (!s_telemetry.enabled || it->telemetry_revision != s_telemetry.revision)) {
@@ -2464,6 +2521,22 @@ static void tx_finished(const txq_item_t *it, const mesh_header_t *header,
 {
     if (it->beacon) { beacon_finished(it, ok, transmitted); return; }
     const mesh_header_t h = *header;
+    if (it->nodeinfo_reply_id) {
+        lock();
+        if (s_identity_reply_pending == it->id) s_identity_reply_pending = 0;
+        if (transmitted) {
+            const int64_t now = esp_timer_get_time();
+            s_identity_reply_us = now;
+            unsigned slot = 0;
+            for (unsigned i = 0; i < 16; i++) {
+                if (s_identity_replies[i].peer == h.to) { slot = i; break; }
+                if (s_identity_replies[i].sent_us < s_identity_replies[slot].sent_us) slot = i;
+            }
+            s_identity_replies[slot].peer = h.to;
+            s_identity_replies[slot].sent_us = now;
+        }
+        unlock();
+    }
     if (it->nodeinfo && it->automatic) {
         s_nodeinfo_queued = false;
         s_nodeinfo_next_us = esp_timer_get_time() + (ok ? (int64_t)effective_interval(10800u) * 1000000LL : TELEMETRY_RETRY_US);
@@ -2566,7 +2639,7 @@ static void tx_results(void)
 #endif
         lock();
         const bool telemetry = item->telemetry || (item->query && item->query_reply && item->query_kind != SVC_MESH_QUERY_POSITION);
-        const bool obsolete = (telemetry && (!s_telemetry.enabled || item->telemetry_revision != s_telemetry.revision)) ||
+        const bool obsolete = peer_declines(item) || (telemetry && (!s_telemetry.enabled || item->telemetry_revision != s_telemetry.revision)) ||
             (item->position && !position_item_allowed(item)) ||
             (item->query && item->query_reply && item->query_kind == SVC_MESH_QUERY_POSITION && !query_reply_allowed(item)) ||
             (item->beacon && !beacon_current_locked(item)) ||
@@ -2694,18 +2767,52 @@ svc_mesh_tx_t svc_mesh_send_page(const mesh_conv_t *conv, const char *text)
     return send_text(conv, text, 0, false, false, true);
 }
 
+static size_t text_limit(const mesh_conv_t *conv, uint32_t reply_id, bool reaction, bool alert, bool paging)
+{
+    const mesh_channel_t *ch = conv ? conv_channel(conv) : NULL;
+    if (!ch) return 0;
+    uint8_t payload[MESH_MAX_PAYLOAD_LEN] = {0}, plain[MESH_MAX_PAYLOAD_LEN], signature[64] = {0};
+    const mesh_header_t h = {.from = s_node_num, .to = conv->dm ? conv->node : MESH_NODE_BROADCAST};
+    mesh_data_t d = {.portnum = paging ? MESH_PAGING_PORT : alert ? MESH_PORT_ALERT : MESH_PORT_TEXT_MESSAGE,
+        .payload = payload, .reply_id = reply_id, .emoji = reaction ? 1u : 0u, .has_bitfield = true};
+    if (s_has_key && mesh_should_sign(s_signature_policy, ch->use_aead, &h, &d)) {
+        d.signature = signature; d.signature_len = sizeof signature;
+    }
+    const size_t overhead = conv->dm ? MESH_PKC_OVERHEAD : ch->use_aead ? MESH_AEAD_TAG_LEN : 0;
+    const size_t extra = paging ? MESH_PAGING_HEADER : alert ? 1u : 0u;
+    size_t low = 0, high = paging ? MESH_PAGING_TEXT_MAX - 1u : MESH_TEXT_MAX - 1u;
+    while (low < high) {
+        const size_t middle = (low + high + 1) / 2;
+        d.payload_len = middle + extra;
+        if (d.payload_len <= 233 && mesh_data_encode(&d, plain, sizeof plain - overhead)) low = middle;
+        else high = middle - 1;
+    }
+    const size_t limit = low;
+    return limit;
+}
+
+size_t svc_mesh_text_limit(const mesh_conv_t *conv, uint32_t reply_id, bool reaction, bool alert)
+{
+    lock();
+    const size_t limit = text_limit(conv, reply_id, reaction, alert, false);
+    unlock();
+    return limit;
+}
+
 static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
                                uint32_t reply_id, bool reaction, bool alert, bool paging)
 {
     if (conv == NULL || text == NULL || text[0] == '\0') return SVC_MESH_TX_TOO_LONG;
     if (reaction && reply_id == 0) return SVC_MESH_TX_TOO_LONG;
     if (strlen(text) >= MESH_TEXT_MAX) return SVC_MESH_TX_TOO_LONG;
+    if (conv->dm && !mesh_nodedb_messageable(conv->node)) return SVC_MESH_TX_UNMESSAGEABLE;
     if (conv->dm && !svc_mesh_can_dm(conv->node)) return SVC_MESH_TX_NO_KEY;
     /* A channel of a kept profile is not on the air: its slot number belongs
      * to a channel of the live profile, and sending there would put the words
      * in front of the wrong people. */
     if (!mesh_conv_active(conv)) return SVC_MESH_TX_NO_CHANNEL;
     if (!conv_channel(conv)) return SVC_MESH_TX_NO_CHANNEL;
+    if (strlen(text) > text_limit(conv, reply_id, reaction, alert, paging)) return SVC_MESH_TX_TOO_LONG;
 
     /* THEY CANNOT READ US UNTIL THEY HAVE OUR KEY, and one broadcast at boot
      * is a thin way to deliver it -- a node that was transmitting at that
@@ -2798,7 +2905,7 @@ static svc_mesh_tx_t send_text(const mesh_conv_t *conv, const char *text,
 bool svc_mesh_can_dm(uint32_t node)
 {
     return s_configured && node != 0 && node != s_node_num && s_has_key &&
-           mesh_nodedb_has_pkc(node);
+           mesh_nodedb_has_pkc(node) && mesh_nodedb_messageable(node);
 }
 
 bool svc_mesh_page_snapshot(uint32_t peer, uint32_t id, bool outgoing, mesh_hist_t *out)
@@ -2843,7 +2950,7 @@ void svc_mesh_page_silence(uint32_t peer, uint32_t id)
 svc_mesh_tx_t svc_mesh_page_confirm(uint32_t peer, uint32_t id)
 {
     if (!s_configured) return SVC_MESH_TX_NO_RADIO;
-    if (!svc_mesh_can_dm(peer)) return SVC_MESH_TX_NO_KEY;
+    if (!s_has_key || !mesh_nodedb_has_pkc(peer)) return SVC_MESH_TX_NO_KEY;
     lock();
     mesh_hist_t *m = mesh_msgs_page_find(peer, id, false);
     if (!m) { unlock(); return SVC_MESH_TX_NO_SUCH; }
@@ -3082,7 +3189,7 @@ static bool wp_fits(const txq_item_t *it, bool direct)
     mesh_header_t h = {.from = s_node_num,
         .to = direct ? it->conv.node : MESH_NODE_BROADCAST};
     mesh_data_t d = {.portnum = MESH_PORT_WAYPOINT, .payload = it->wp_payload,
-        .payload_len = it->wp_len};
+        .payload_len = it->wp_len, .has_bitfield = true};
     if (s_has_key && mesh_should_sign(s_signature_policy, ch->use_aead, &h, &d)) {
         d.signature = signature; d.signature_len = sizeof signature;
     }
@@ -3164,6 +3271,7 @@ static svc_mesh_tx_t direct_checks(uint32_t node)
      * appears in that conversation. Enforced here as well as by the screens, so
      * no caller can open a chat with somebody by handing them a pin. */
     if (node == 0 || node == MESH_NODE_BROADCAST || !have_direct_chat(node)) return SVC_MESH_TX_NO_CHAT;
+    if (!mesh_nodedb_messageable(node)) return SVC_MESH_TX_UNMESSAGEABLE;
     if (!svc_mesh_can_dm(node)) return SVC_MESH_TX_NO_KEY;
     const mesh_conv_t conv = {.dm = true, .node = node};
     if (!conv_channel(&conv)) return SVC_MESH_TX_NO_CHANNEL;

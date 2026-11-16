@@ -116,7 +116,8 @@ static void page_bubble_confirm_cb(lv_event_t *event)
     const svc_mesh_tx_t r = svc_mesh_page_confirm(s_open.node, id);
     if (r != SVC_MESH_TX_OK) {
         tx_err_set(r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
-                   r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) : M(M_TX_BUSY));
+                   r == SVC_MESH_TX_UNMESSAGEABLE ? M(M_DM_UNMESSAGEABLE) :
+                r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) : M(M_TX_BUSY));
         return;
     }
     if (s_page_ringing && s_page_ring.from == s_open.node && s_page_ring.id == id) page_stop();

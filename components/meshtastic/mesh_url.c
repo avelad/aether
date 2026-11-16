@@ -607,31 +607,20 @@ void mesh_beacon_plan(const mesh_beacon_t *b, const mesh_config_t *cfg,
     out->our_freq_hz = mesh_config_frequency_hz(cfg);
     if (!b->has_channel) { out->option = MESH_BEACON_TEXT_ONLY; return; }
 
+    if (b->region > UINT8_MAX) return;
     const uint8_t region = b->region ? (uint8_t)b->region : our_region;
     const mesh_region_t *r = mesh_region_by_code(region);
     out->region = region;
     if (r == NULL) return;
 
-    /* No preset offered: the offer rides the modem it was heard on, which is
-     * ours -- the Android and iOS reading of an absent field. */
-    uint32_t bw;
-    uint8_t sf, cr;
-    const char *hash_name;
-    if (b->has_preset || cfg->use_preset) {
-        const mesh_preset_t *p = b->has_preset
-            ? mesh_preset_by_name(mesh_url_preset_name(b->preset))
-            : mesh_preset_by_name(cfg->preset);
-        if (p == NULL || !mesh_region_preset_allowed(region, p)) return;
-        bw = mesh_preset_bandwidth_for_region(p, region);
-        sf = p->spread_factor;
-        cr = p->coding_rate;
-        hash_name = p->name;
-        out->modem = p->name;
-    } else {
-        bw = our_bw; sf = our_sf; cr = our_cr;
-        hash_name = "Custom";
-        out->modem = out->our_modem;
-    }
+    /* An omitted optional preset selects the advertised region's default. */
+    const mesh_preset_t *p = mesh_preset_by_name(b->has_preset
+        ? mesh_url_preset_name(b->preset) : r->default_preset);
+    if (!p || !mesh_region_preset_allowed(region, p)) return;
+    const uint32_t bw = mesh_preset_bandwidth_for_region(p, region);
+    const uint8_t sf = p->spread_factor, cr = p->coding_rate;
+    const char *hash_name = p->name;
+    out->modem = p->name;
     const uint32_t count = mesh_region_slot_count(region, bw);
     if (count == 0) return;
     uint8_t slot;
@@ -686,19 +675,10 @@ bool mesh_beacon_join(const mesh_beacon_t *b, const mesh_beacon_plan_t *plan,
         u->add_only = false;
         u->has_lora = true;
         u->region = plan->region;
-        if (b->has_preset) {
-            u->use_preset = true;
-            u->modem_preset = b->preset;
-        } else if (cfg->use_preset) {
-            const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
-            if (p == NULL || p->modem_enum < 0) return false;
-            u->use_preset = true;
-            u->modem_preset = (uint32_t)p->modem_enum;
-        } else {                       /* riding our custom modem */
-            u->bandwidth_code = bandwidth_code_of(mesh_config_bandwidth_hz(cfg));
-            u->spread_factor = mesh_config_spread_factor(cfg);
-            u->coding_rate = mesh_config_coding_rate(cfg);
-        }
+        const mesh_preset_t *p = mesh_preset_by_name(plan->modem);
+        if (!p || p->modem_enum < 0) return false;
+        u->use_preset = true;
+        u->modem_preset = (uint32_t)p->modem_enum;
         u->slot = plan->slot;           /* 0: derived, as the plan derived it */
     }
     *next = *cfg;

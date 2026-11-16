@@ -501,10 +501,15 @@ bool mesh_user_decode(const uint8_t *buf, size_t len, mesh_user_t *out)
             out->has_role = true;
             break;
         case 8:
-            if (!mesh_pb_bytes(&r, &b, &n)) return false;
-            if (n > sizeof out->public_key) n = sizeof out->public_key;
+            if (wire != MESH_PB_BYTES || !mesh_pb_bytes(&r, &b, &n)) return false;
+            if (n > sizeof out->public_key) { memset(out, 0, sizeof *out); return false; }
             memcpy(out->public_key, b, n);
             out->public_key_len = n;
+            break;
+        case 9:
+            if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return false;
+            out->has_is_unmessagable = true;
+            out->is_unmessagable = v != 0;
             break;
         default:
             if (!mesh_pb_skip(&r, wire)) return false;

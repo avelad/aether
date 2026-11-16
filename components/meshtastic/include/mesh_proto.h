@@ -233,6 +233,7 @@ typedef struct {
     char    short_name[8];
     uint32_t hw_model;       /* their HardwareModel enum; we do not interpret it */
     bool    is_licensed;
+    bool    has_is_unmessagable, is_unmessagable;
     uint32_t role;
     bool has_role;
     uint8_t public_key[32];  /* PKC, when they publish one */

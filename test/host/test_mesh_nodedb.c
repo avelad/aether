@@ -478,7 +478,7 @@ static void test_chat_retention(void)
           "legacy nodes do not invent chats");
     char file[1024];
     CHECK(mesh_nodedb_format(file, sizeof file) > 0 &&
-          strstr(file, "@S414e41 @C1 Ana\n") && strstr(file, "@C0 Bea\n"),
+          strstr(file, "@S414e41 @C1 @U-1 Ana\n") && strstr(file, "@C0 @U-1 Bea\n"),
           "writer saves the independent chat marker");
 
     mesh_nodedb_clear();
@@ -493,6 +493,28 @@ static void test_chat_retention(void)
     mesh_nodedb_set_chat(3, false);
     CHECK(mesh_nodedb_heard(0xFFFFFFFE, now, -70, 1, 1) && !mesh_nodedb_find(3) &&
           mesh_nodedb_find(1) && mesh_nodedb_find(2), "evict only the released chat");
+}
+
+static void test_messageability(void)
+{
+    mesh_nodedb_clear();
+    CHECK(mesh_nodedb_messageable(0x1234), "unknown capability permits messages");
+    mesh_nodedb_set_user(0x1234, "@U1 Literal name", "N", 0);
+    mesh_nodedb_set_messageable(0x1234, true, true);
+    CHECK(!mesh_nodedb_messageable(0x1234), "explicit refusal blocks messages");
+    static char stored[MESH_NODEDB_TEXT_MAX];
+    CHECK(mesh_nodedb_format(stored, sizeof stored), "capability serializes");
+    int bad = 0;
+    CHECK(mesh_nodedb_parse(stored, &bad) == 1 && !bad && !mesh_nodedb_messageable(0x1234) &&
+          !strcmp(mesh_nodedb_find(0x1234)->long_name, "@U1 Literal name"), "refusal and literal name survive restart");
+    mesh_nodedb_set_messageable(0x1234, true, false);
+    CHECK(mesh_nodedb_messageable(0x1234), "explicit acceptance re-enables messages");
+    mesh_nodedb_format(stored, sizeof stored); mesh_nodedb_parse(stored, &bad);
+    CHECK(mesh_nodedb_find(0x1234)->has_is_unmessagable && mesh_nodedb_messageable(0x1234), "explicit false persists");
+    const char *old = "00001234 1 0 -80 0 0 0 0 - @R0 @C0 @U1 Literal name\n";
+    mesh_nodedb_parse(old, &bad);
+    CHECK(!bad && mesh_nodedb_messageable(0x1234) && !strcmp(mesh_nodedb_find(0x1234)->long_name, "@U1 Literal name"),
+          "files without capability header retain token-like human names");
 }
 
 int main(void)
@@ -612,6 +634,7 @@ int main(void)
           strcmp(mesh_nodedb_find(MESH_NODES_MAX)->hw_model, "4294967295") == 0,
           "last hardware ID survives full-capacity reload");
     printf("mesh_nodedb: who is out there\n");
+    test_messageability();
     test_hw_models();
     test_hearing();
     test_pkc_keys();

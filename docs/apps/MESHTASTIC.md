@@ -2307,75 +2307,68 @@ The `security` configuration page explicitly documents 2.8.2 behaviour.
 [`Router::perhapsDecode()`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/mesh/Router.cpp#L1028)
 rejects channel-encrypted text addressed to an unlicensed node. Stock
 [`MeshModule::callModules()`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/mesh/MeshModule.cpp#L116)
-limits ordinary modules to broadcasts and packets addressed to the receiver;
-promiscuous observers opt in separately. Aether's text/alert branch classifies
-every non-broadcast as a DM without these two admission checks. Its ACK queue
-runs before application dispatch, so a receive fix needs to cover ACKs as well
-as chat storage and notifications.
+limits ordinary modules to broadcasts and packets addressed to the receiver.
+Aether applies both checks before signature admission, packet deduplication,
+delivery acknowledgements, history and notifications. Channel-encrypted ALERT
+traffic addressed to this node remains admissible; PKI text DMs remain usable.
 
-An isolated host simulator linked against the unchanged production service
-objects accepts a channel-encrypted text DM to itself and stores a second
-text DM addressed to another node. Each produces one history entry; the
-independent stock expectation is zero. These probes do not establish a defect
-in X25519 or CCM decryption: the differing path is channel admission.
+Upstream `mesh.options` bounds `Data.payload` at 233 bytes. Aether retains that
+payload plus a terminator in `MESH_TEXT_MAX`; clipped text ends at a UTF-8
+boundary. A 232-byte modern text with a present zero bitfield fits a 255-byte
+frame and retains an emoji crossing byte 198 intact. On transmit,
+`svc_mesh_text_limit()` sizes the actual Data envelope with signature policy,
+channel AEAD or PKI overhead, reply ID, reaction flag and alert BEL. Oversized
+text is rejected before greeting packets, queue entries and history are created.
+The composer shows the byte count and effective limit while preserving the
+draft and disabling Send. With Balanced and a plain broadcast, the limit is
+166 bytes: 239 radio-payload bytes minus port (2), payload tag/length (3),
+bitfield (2) and signature field (66). A reply subtracts another five bytes.
 
-Upstream `mesh.options` bounds `Data.payload` at 233 bytes. Aether's
-`MESH_TEXT_MAX` is 200 including the terminator. The receive branch copies up
-to 199 bytes before storing it. A 232-byte modern text with an explicitly
-present zero bitfield fits a 255-byte frame. With an emoji at byte 198 it is
-retained as 199 bytes ending in `0xF0`, inside that emoji, exercising both
-retention and character-boundary handling.
-
-On transmit, the complete envelope budget also depends on signatures, AEAD,
-PKI, replies and reactions. A plain 169-byte broadcast needs 240 Data bytes
-with the 66-byte signature field, exceeding the 239-byte radio payload. The
-service's initial text-length check does not account for that envelope. The
-probe returns queue success for 169 bytes, emits no text frame and leaves a
-failed history item. Failing a requested signature rather than sending
-unsigned is Aether's policy;
-admitting an impossible send into the queue is a separate UI/service issue.
-
-**Zero-hop packet identity.** Stock `classifyHopStart()` and
-`shouldSkipHandleForPostDecodeHop()` distinguish a modern zero-hop packet from
-pre-hop firmware using the presence of `Data.bitfield`, including a present
-zero value. `MESHTASTIC_PREHOP_DROP` defaults to 1 in the pinned firmware.
-Aether initializes outgoing Data to zero without setting `has_bitfield`; its
-MeshBeacon header is deliberately 0/0. This combination is rejected by the
-stock default gate after decode, regardless of a valid channel key or
-signature. The isolated production-service probe emits a beacon with 0/0
-and `has_bitfield == false`. The sender must populate this envelope field
-before signing, not
-append it after calculating a signature. Regressions need the upstream
-`test_hop_start_policy` truth table as well as a decoded local frame.
+**Zero-hop packet identity.** Outgoing Data explicitly carries `bitfield`,
+including value zero, before envelope sizing and XEdDSA signing. Bit 1 mirrors
+`want_response`; bit 0 does not authorize MQTT forwarding. Stock
+`classifyHopStart()` and `shouldSkipHandleForPostDecodeHop()` use this presence
+to distinguish a modern zero-hop packet from pre-hop firmware under the default
+`MESHTASTIC_PREHOP_DROP` policy. The service test inspects the emitted zero-hop
+MeshBeacon envelope and verifies its signature, separately from payload vectors.
 
 **Identity exchanges.** Stock
 [`NodeInfoModule::allocReply()`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/modules/NodeInfoModule.cpp#L143)
-applies airtime/send floors and requester suppression. Aether rate-limits the
-identity requests it originates, but each accepted directed request queues a
-reply. The isolated service probe counts two actual NodeInfo response frames
-whose `request_id` matches two consecutive requests, rather than counting
-unrelated startup announcements.
+applies global send floors and requester suppression. Aether uses a 60-second
+floor between directed NodeInfo responses and twelve hours per requester in a
+bounded 16-peer RAM cache. A pending reservation prevents consecutive requests
+from queueing multiple responses. Only actual RF transmission stamps these
+windows; queue/build/cancellation failure releases the reservation. Retuning
+preserves the windows within the boot. User-initiated announcements and key
+greetings remain independent of this incoming-request throttle.
 
-The stock `*public_key max_size:32` decode bound rejects a 33-byte User key.
-`mesh_user_decode()` clips it to 32 bytes. The independent wire fixture
-`42 21 01` followed by 32 zero bytes is accepted here with a retained length
-of 32. This is an input-bound discrepancy, not evidence that signature
-verification was bypassed.
+User public keys over 32 bytes are rejected before deduplication or identity
+updates. The independent `42 21 01` plus 32 zero bytes fixture exercises that
+bound; a valid 32-byte replacement with the same packet ID remains admissible.
 
 [`User.is_unmessagable`](https://github.com/meshtastic/protobufs/blob/8d0ed0c135f91ad1d6f9c60bc341277d64946bce/meshtastic/mesh.proto#L1081)
-is field 9; it is skipped by the local User reader and has no node-store field.
-`svc_mesh_can_dm()` tests configuration and key presence. Separately,
-`mesh_nodedb_set_pkc()` refuses a changed key, but the receive caller does not
-record that rejection as a conflict and `direct_security()` still derives its
-badge from key presence alone. Human key verification, peer capability and a
-key-conflict recovery flow are distinct concerns.
+is optional bool field 9. The node database retains its presence and value in
+version-marked capability tokens. Explicit true disables user-message actions
+and displays a localized explanation; explicit false permits messaging when a
+public key is available. Aether applies the announcement to text, alerts,
+pages and shared waypoints, checking at admission, encoding and prepared-frame
+completion so queued messages and retries can be withdrawn. Position/telemetry
+queries, identity/traceroute exchanges and protocol receipts remain available.
+Separately, `mesh_nodedb_set_pkc()` refuses a changed key without exposing a
+conflict state or recovery flow; human key verification remains a distinct gap.
 
-**Beacon representation and clocks.** The pinned MeshBeacon schema says an
-absent preset means the advertised region's default. A probe with a custom
-SFNarrow receiver and an EU_868 offer with no preset resolves locally to
-SFNarrow at 869618750 Hz; regional-default interpretation instead uses LongFast
-at 869525000 Hz. Custom/off-grid outgoing offers are unavailable (§4.8),
-independently of this incoming-plan discrepancy.
+**Beacon representation and clocks.** An incoming offer without a preset uses
+the advertised region's default. An EU_868 offer selects LongFast at
+869525000 Hz even when the receiver uses custom SFNarrow; joining applies the
+planned preset. Explicit preset zero remains LONG_FAST. Custom/off-grid
+outgoing offers are unavailable (§4.8).
+
+The host suites pin protobuf bounds, optional capability values, persistence
+and regional-default plans. `test/host/run_mesh_conformance.py` exercises the
+production service on the fake radio and the six-language composer on both
+panels/orientations. It counts decoded response frames with matching request
+IDs, checks rejection before ACK/history, full-length UTF-8 reception, exact
+signed size boundaries and withdrawal after a capability change.
 
 [`TransmitHistory`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/mesh/TransmitHistory.cpp)
 persists emission timestamps separately from routing and hop observations.

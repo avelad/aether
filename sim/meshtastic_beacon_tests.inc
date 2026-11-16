@@ -13,6 +13,9 @@ static int beacon_outgoing(const mesh_config_t *cfg, int start, bool inspect)
         if (inspect) {
             step("beacon: zero-hop broadcast without ACK or response request", msg.header.to == UINT32_MAX &&
                 !msg.header.hop_limit && !msg.header.hop_start && !msg.header.want_ack && !msg.data.want_response);
+            uint8_t ours[32]; mesh_pkc_public(cfg->pkc_private, ours);
+            step("beacon: modern zero-hop envelope is present and signed", msg.data.has_bitfield &&
+                msg.data.bitfield == 0 && mesh_verify(ours, &msg.header, &msg.data));
             /* mesh_beacon.proto: message='Hi', offered Walk/AQ==, EU_868,
              * explicitly present LONG_FAST=0 and frequency slot 1. */
             static const uint8_t expected[] = {0x0a,2,'H','i',0x12,9,0x12,1,1,0x1a,4,'W','a','l','k',0x18,3,0x20,0,0x28,1};
