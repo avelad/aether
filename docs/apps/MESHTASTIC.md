@@ -1474,8 +1474,6 @@ the local node.
 - **Compressed text** (port 7, Unishox2) — decided: not wanted.
   Stock firmware neither sends nor decompresses it (both paths are commented
   out in upstream `Router.cpp`), so a mesh of stock nodes never carries it.
-- **Time from the mesh**: we have GNSS and SNTP. Worth reading as a fallback
-  only if it turns out both are commonly absent.
 
 ---
 
@@ -2280,6 +2278,160 @@ and CRC, RFC 8032 group arithmetic, and OpenSSL-backed Ed25519/AES-CCM;
 receive/transmit gates, first contact, rejected packets sharing an ID with a
 valid packet, signed announcements, proved ACKs and AEAD/Strict interaction.
 Physical interoperability status belongs in ROADMAP Phase 6.
+
+### 9.2e Official reference and compatibility boundaries
+
+Status and priorities belong in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+The reference set is:
+
+- Firmware [`v2.8.2.d5f1619`](https://github.com/meshtastic/firmware/tree/v2.8.2.d5f1619),
+  with protobufs [`8d0ed0c1`](https://github.com/meshtastic/protobufs/tree/8d0ed0c135f91ad1d6f9c60bc341277d64946bce).
+  It is an Alpha release; `v2.7.26.54e0d8d` is the Beta release.
+- Development firmware [`a8f6f580`](https://github.com/meshtastic/firmware/tree/a8f6f580476f0884965bc24fc94e6c0f24867dcb),
+  58 commits beyond that tag, with `version.properties` set to 2.8.3 and
+  protobufs [`42625d0d`](https://github.com/meshtastic/protobufs/tree/42625d0d9f54b4a84aafc9da97804b23ad4bba93).
+- Official documentation [`0c02d499`](https://github.com/meshtastic/meshtastic/tree/0c02d499bdad36db9bd685532e3c8c9fc3d4c1a7/docs).
+  Its current English tree contains 346 Markdown/MDX files. The coverage
+  inventory includes configuration, modules, protocol/developer material,
+  Android/Apple client flows and hardware pages; compatibility analysis focuses
+  on the first four. Other boards' enclosures, flashing instructions and native
+  Linux features do not imply missing functionality on this P4 handheld.
+
+The tagged functions take precedence over general documentation when the two
+describe different signature policies. `Router::checkXeddsaReceivePolicy()`
+and `perhapsEncode()` in 2.8.2 implement the policy described in §9.2d; the
+general encryption-limitations page describes a stricter Balanced policy.
+The `security` configuration page explicitly documents 2.8.2 behaviour.
+
+**Receive admission and message bounds.** Stock
+[`Router::perhapsDecode()`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/mesh/Router.cpp#L1028)
+rejects channel-encrypted text addressed to an unlicensed node. Stock
+[`MeshModule::callModules()`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/mesh/MeshModule.cpp#L116)
+limits ordinary modules to broadcasts and packets addressed to the receiver;
+promiscuous observers opt in separately. Aether's text/alert branch classifies
+every non-broadcast as a DM without these two admission checks. Its ACK queue
+runs before application dispatch, so a receive fix needs to cover ACKs as well
+as chat storage and notifications.
+
+An isolated host simulator linked against the unchanged production service
+objects accepts a channel-encrypted text DM to itself and stores a second
+text DM addressed to another node. Each produces one history entry; the
+independent stock expectation is zero. These probes do not establish a defect
+in X25519 or CCM decryption: the differing path is channel admission.
+
+Upstream `mesh.options` bounds `Data.payload` at 233 bytes. Aether's
+`MESH_TEXT_MAX` is 200 including the terminator. The receive branch copies up
+to 199 bytes before storing it. A 232-byte modern text with an explicitly
+present zero bitfield fits a 255-byte frame. With an emoji at byte 198 it is
+retained as 199 bytes ending in `0xF0`, inside that emoji, exercising both
+retention and character-boundary handling.
+
+On transmit, the complete envelope budget also depends on signatures, AEAD,
+PKI, replies and reactions. A plain 169-byte broadcast needs 240 Data bytes
+with the 66-byte signature field, exceeding the 239-byte radio payload. The
+service's initial text-length check does not account for that envelope. The
+probe returns queue success for 169 bytes, emits no text frame and leaves a
+failed history item. Failing a requested signature rather than sending
+unsigned is Aether's policy;
+admitting an impossible send into the queue is a separate UI/service issue.
+
+**Zero-hop packet identity.** Stock `classifyHopStart()` and
+`shouldSkipHandleForPostDecodeHop()` distinguish a modern zero-hop packet from
+pre-hop firmware using the presence of `Data.bitfield`, including a present
+zero value. `MESHTASTIC_PREHOP_DROP` defaults to 1 in the pinned firmware.
+Aether initializes outgoing Data to zero without setting `has_bitfield`; its
+MeshBeacon header is deliberately 0/0. This combination is rejected by the
+stock default gate after decode, regardless of a valid channel key or
+signature. The isolated production-service probe emits a beacon with 0/0
+and `has_bitfield == false`. The sender must populate this envelope field
+before signing, not
+append it after calculating a signature. Regressions need the upstream
+`test_hop_start_policy` truth table as well as a decoded local frame.
+
+**Identity exchanges.** Stock
+[`NodeInfoModule::allocReply()`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/modules/NodeInfoModule.cpp#L143)
+applies airtime/send floors and requester suppression. Aether rate-limits the
+identity requests it originates, but each accepted directed request queues a
+reply. The isolated service probe counts two actual NodeInfo response frames
+whose `request_id` matches two consecutive requests, rather than counting
+unrelated startup announcements.
+
+The stock `*public_key max_size:32` decode bound rejects a 33-byte User key.
+`mesh_user_decode()` clips it to 32 bytes. The independent wire fixture
+`42 21 01` followed by 32 zero bytes is accepted here with a retained length
+of 32. This is an input-bound discrepancy, not evidence that signature
+verification was bypassed.
+
+[`User.is_unmessagable`](https://github.com/meshtastic/protobufs/blob/8d0ed0c135f91ad1d6f9c60bc341277d64946bce/meshtastic/mesh.proto#L1081)
+is field 9; it is skipped by the local User reader and has no node-store field.
+`svc_mesh_can_dm()` tests configuration and key presence. Separately,
+`mesh_nodedb_set_pkc()` refuses a changed key, but the receive caller does not
+record that rejection as a conflict and `direct_security()` still derives its
+badge from key presence alone. Human key verification, peer capability and a
+key-conflict recovery flow are distinct concerns.
+
+**Beacon representation and clocks.** The pinned MeshBeacon schema says an
+absent preset means the advertised region's default. A probe with a custom
+SFNarrow receiver and an EU_868 offer with no preset resolves locally to
+SFNarrow at 869618750 Hz; regional-default interpretation instead uses LongFast
+at 869525000 Hz. Custom/off-grid outgoing offers are unavailable (§4.8),
+independently of this incoming-plan discrepancy.
+
+[`TransmitHistory`](https://github.com/meshtastic/firmware/blob/v2.8.2.d5f1619/src/mesh/TransmitHistory.cpp)
+persists emission timestamps separately from routing and hop observations.
+Aether's beacon `sent_us` and `next_us` use current-boot monotonic time only.
+Restoring a route/hop checkpoint does not restore an emission schedule or the
+manual-broadcast cooldown. Development `MeshBeaconBroadcastModule::runOnce()`
+waits the remaining interval, retries an airtime-blocked due beacon with a
+bounded backoff, and handles a configuration save during scheduling.
+
+**Telemetry and position scope.** An exhaustive scalar-field/name comparison
+between the pinned `Telemetry` oneof and `mesh_telemetry.c` covers Device,
+Environment, AirQuality, Power, LocalStats, Health, Host,
+TrafficManagementStats and SoilWater. The unmatched telemetry field is the
+deprecated repeated `EnvironmentMetrics.one_wire_temperature` field 23; its
+scalar replacements 32–39 are covered. Receiving these readings needs no local
+environmental or health sensor. Acquisition and transmission from extra
+sensors are outside this handheld's hardware scope.
+
+Remote position decoding retains coordinates, altitude, time, acquisition
+source and precision. It does not retain speed, course, satellite count or
+fix-quality fields. Outgoing position packets deliberately contain coordinates
+and precision rather than the complete upstream position flags. Reply policy
+preserves the request channel's authorization, with primary-only permission
+for channel-less PKI requests; it does not borrow permission from another
+private channel. This is the approved local privacy policy, separate from
+stock's event-channel `replyOnPositionChannel()` behaviour.
+
+**Development surfaces.** The following are distinct from the 2.8.2 wire
+baseline:
+
+- [`NmeaTimeEstimator` and `PpsDiscipline`](https://github.com/meshtastic/firmware/tree/a8f6f580476f0884965bc24fc94e6c0f24867dcb/src/gps)
+  estimate serial-arrival uncertainty and discipline clock phase/rate. Aether
+  adopts integral GNSS UTC through `os_time_set_utc()`; PPS use requires a
+  verified pulse path on each board. Source priority and sub-second accuracy
+  are separate properties.
+- `LoRaConfig.transparent_mode` and the corresponding Router path expose raw
+  complete LoRa frames through the client API without mesh processing. It is
+  a host-controlled modem mode, not another mesh-routing role.
+- [`ScreenMirror::copyChunk()`](https://github.com/meshtastic/firmware/blob/a8f6f580476f0884965bc24fc94e6c0f24867dcb/src/graphics/ScreenMirror.cpp#L423)
+  delivers display frames; the protocol includes `DisplayFrame`,
+  `DisplayPalette`, mirror admin commands, typed client notifications and BLE
+  address metadata. These depend on the stock local-client API absent here.
+- DMShell is opt-in on the native host and admits PKI packets from admin keys;
+  a local API packet claiming `from == 0` cannot authorize a shell. Linux
+  command-backed sensors and step-counter/display ports belong to their
+  respective host or hardware integrations, not mandatory LoRa interoperability.
+- `FEM_LNA_Mode.AUTO`, sensitive-field metadata, TakTalk voice profiles and
+  SerialHAL SPI-transaction definitions are schema additions. A schema or enum
+  alone is not evidence of a complete end-to-end feature on this hardware.
+
+RadioLib changes such as buffered SPI, SetTx status checks and keeping the TCXO
+powered in standby must be mapped to the Semtech/LILYGO commands Aether
+actually issues. The shared radio bus, nonblocking CAD→RX handoff and IRQ
+worker already have local implementations. Their sustained-interference,
+hidden-node, multi-hop and 2.4 GHz matrix remains a physical validation
+requirement; a matching method name or a clean compile does not establish it.
 
 ### 9.3 The Maps layer, checked by position
 

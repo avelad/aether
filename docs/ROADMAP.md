@@ -294,11 +294,46 @@ physical validation is tracked separately in the feature rows above.
 
 | Area | Remaining functional gap |
 |---|---|
+| **P1 — zero-hop interoperability** | Outgoing Data omits the optional bitfield even when its value is zero. MeshBeacon uses hop_start/hop_limit 0/0; stock 2.8.2's default post-decode pre-hop filter rejects that combination without bitfield presence. The same boundary affects other zero-hop sends |
+| **P1 — directed-text receive gate** | Channel-key-encrypted `TEXT_MESSAGE_APP` addressed to us is accepted although stock unlicensed nodes reject legacy DMs. Directed text to another recipient also enters our DM history. Production-service probes reproduce both cases. Destination and encryption checks must precede delivery ACKs, history and notifications |
+| **P2 — message byte budgets** | Text/history buffers retain 199 bytes; a valid 232-byte modern broadcast is truncated and can end inside UTF-8. A 169-byte plain broadcast under Balanced is accepted into the queue but fails the signing-size check without transmitting; the composer/service do not enforce the effective envelope budget before queueing |
+| **P2 — NodeInfo reply throttling** | Outgoing identity requests are rate-limited, but incoming directed requests queue an identity reply each time. A service probe produces two matched replies to consecutive requests; upstream applies per-requester suppression and a global send floor |
 | Incoming MeshBeacon defaults | An offer without a preset uses the local modem in the receive planner; stock 2.8.2 defines this as the advertised region's default preset |
+| NodeInfo input bounds | The User decoder truncates a public key longer than 32 bytes and treats the prefix as a 32-byte key; upstream's bounded decoder rejects it. A 33-byte independent fixture reproduces this difference |
+| Peer capability and key-conflict UI | `User.is_unmessagable` is skipped, and DM availability checks only whether a key exists. A different key is refused by the database, but no conflict state reaches the security badge or a recovery flow |
+| Reboot-safe transmission history | Routes and hop observations persist, but MeshBeacon's last-send/cooldown and schedule are RAM-only. Upstream `TransmitHistory` retains emission markers independently of route/hop history |
 | Human key verification | No `KEY_VERIFICATION_APP` handshake or six-digit comparison/acceptance UI. Cryptographic signature verification authenticates a key; it does not provide this human verification flow |
 | Stock client connection | No Meshtastic `ToRadio`/`FromRadio` serial, TCP or BLE GATT interface for stock phone/desktop clients; the handheld uses its own app |
-| Receive-only modules | Detection-sensor messages can be received; Aether does not originate sensor broadcasts |
-| Radio coverage | Region selection is limited to EU_433, EU_868, EU_866, EU_N_868 and LR2021 LORA_24; EU_866 is receive-only |
+| Radio coverage | Region selection is limited to EU_433, EU_868, EU_866, EU_N_868 and LR2021 LORA_24; EU_866 is receive-only. HAM/Tiny region and preset families are absent; hardware/antenna suitability is a separate requirement |
+
+**Partial coverage and optional work:** the nine current telemetry variants'
+scalar fields are covered; the deprecated repeated
+`EnvironmentMetrics.one_wire_temperature` field 23 is skipped. Extended remote
+position fields (speed, course, satellites and fix quality), fixed/manual local
+mesh positions, protocol-aware discovery across presets, a shared-secret cache
+and local LoRa noise-floor diagnostics have no complete counterpart here.
+Additional sensor acquisition remains outside the hardware scope. Detection
+sensor transmission, Remote Hardware/GPIO, Serial bridge, Paxcounter, ATAK/
+TakTalk, Reply/ReplyBot and DMShell are optional upstream modules without an
+Aether implementation, rather than prerequisites for a `CLIENT_MUTE` node.
+External-notification GPIO and ambient-lighting controls are not exposed as
+Meshtastic modules; native app notifications, ringing and haptics already have
+OS implementations.
+
+The protocol/code evidence and independent receive probes are described in
+[MESHTASTIC §9.2e](apps/MESHTASTIC.md#92e-official-reference-and-compatibility-boundaries).
+
+**Development reference:** firmware `a8f6f580476f0884965bc24fc94e6c0f24867dcb`
+identifies itself as 2.8.3 in development and is 58 commits ahead of the 2.8.2
+tag. Its MeshBeacon remaining-interval/backoff scheduling, NMEA sub-second
+timing/PPS discipline, transparent LoRa API mode, local display mirroring,
+typed client notifications and BLE-address metadata are absent or incomplete
+here. The API-only features depend on the missing
+stock-client interface. `FEM_LNA_Mode.AUTO` and TakTalk voice-profile additions
+are protobuf definitions; that alone does not establish complete firmware and
+client support. RadioLib-specific changes need mapping and measurements
+against Aether's own Semtech/LILYGO driver path. These development differences
+are separate from released-2.8.2 defects and from the measured RF matrix.
 
 **Implemented, with RF validation still owed:** stock 2.8.2 identity/signature/
 AEAD/ACK-proof interoperability; learned multi-hop routes and asymmetric/hidden
