@@ -287,9 +287,37 @@ static void test_history_text(void)
     CHECK(mesh_msgs_channel_count(0x0badf00d, 0) == 1, "and keep it after the next switch");
 }
 
+static void test_selected_primary_keeps_private_channels(void)
+{
+    mesh_profiles_clear();mesh_msgs_clear();
+    mesh_config_t old;mesh_config_defaults(&old,123);
+    add_channel(&old,0,"Private",0x42);
+    mesh_config_t other=old;set_preset(&other,"MediumFast");
+    CHECK(mesh_profiles_switch(&old,&other),"private LongFast is retained");
+    mesh_config_t chosen;mesh_config_defaults(&chosen,123);
+    CHECK(mesh_profiles_switch_selected(&other,&chosen),"selected public primary can merge a saved private channel");
+    CHECK(chosen.channels[0].psk_len==1&&chosen.channels[0].psk[0]==1&&
+        !strcmp(chosen.channels[1].name,"Private")&&chosen.channels[1].psk[0]==0x42,
+        "observed public primary stays primary; existing private key moves to a secondary slot");
+    mesh_config_t same;mesh_config_defaults(&same,123);
+    add_channel(&old,0,"Private2",0x35);
+    CHECK(mesh_profiles_switch_selected(&old,&same)&&same.channels[0].psk_len==1&&
+        !strcmp(same.channels[1].name,"Private2"),"a selected public channel on the same RF profile retains its private primary as secondary");
+    mesh_profiles_clear();
+    mesh_config_defaults(&old,123);
+    for (int i=0;i<MESH_CHANNEL_SLOTS;i++) { char name[16];snprintf(name,sizeof name,"Private%d",i);add_channel(&old,i,name,(uint8_t)(i+2)); }
+    other=old;set_preset(&other,"MediumFast");
+    CHECK(mesh_profiles_switch(&old,&other),"full private profile retained");
+    mesh_config_defaults(&chosen,123);
+    const int before=mesh_profiles_count();
+    CHECK(!mesh_profiles_switch_selected(&other,&chosen)&&mesh_profiles_count()==before&&
+        mesh_profiles_find(mesh_config_profile_id(&old)),"insufficient merge capacity fails without dropping saved private keys");
+}
+
 int main(void)
 {
     test_ids();
+    test_selected_primary_keeps_private_channels();
     test_switch_and_back();
     test_default_with_messages();
     test_community_does_not_overwrite();

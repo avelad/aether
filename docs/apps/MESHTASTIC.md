@@ -1219,6 +1219,60 @@ pending-disclosure cancellation. Both panels, orientations and six languages
 are checked in the simulator. Outgoing interoperability with stock 2.8 nodes
 remains a hardware check.
 
+### 4.9 Passive mesh discovery
+
+**My node → Find meshes** starts a manual, passive exploration of the configured
+region. The catalogue contains all standard presets allowed by that region and
+the fitted radio's frequency/bandwidth limits, compatible community profiles,
+the exact current configuration and compatible saved channel sets. Public
+presets use their default public primary and regional frequency slot; they do
+not inherit a custom frequency override. Current and saved entries retain their
+exact channels and frequency. Entries with the same RF parameters but different
+channel sets remain distinct. The current profile, public LongFast and public
+MediumFast are selected initially when available. Listening time per entry is
+1, 5, 10 or 15 minutes; the screen shows the total before starting.
+
+A session pauses normal Meshtastic communication and remains active after
+leaving the app. Pending transmissions, retries or queries must finish before
+it starts. The service reserves the LoRa chip against background borrowers;
+foreground radio tools interrupt exploration. A PHY-level receive-only gate
+prevents chat, ACK, query, periodic and direct-driver transmissions. Retuning is
+serialized with RX callbacks. Received frames contribute only to the selected
+entry's observations: no ordinary chat, node database, routing, mesh time,
+position, geofence or notification state is populated from the exploration.
+
+Results count distinct origins and decoded packets on known channels, collapse
+relay copies by origin/packet ID, and show median RSSI/SNR. They rank by nodes,
+then packets, SNR and RSSI. A quiet dwell means no decodable traffic was heard;
+it does not establish that no mesh exists. Unknown private channel keys cannot
+be discovered. Each entry holds up to 256 distinct nodes, a rolling 256-packet
+duplicate window and the last 128 signal samples; a reached counting limit is
+shown. The bounded catalogue holds 32 entries. Results remain in RAM for this
+boot session and are replaced when preparing another exploration.
+
+Completion, Stop, radio-off, a settings change or a foreground borrower restore
+the original physical radio before normal traffic resumes. A failed restore
+keeps transmission gated and retries every two seconds. Exploring never writes
+temporary radio settings to `mesh.cfg`; a newer settings change is applied by
+the normal supervisor after restoration.
+
+A heard result offers a separate **Change mesh** confirmation. It applies only
+the chosen radio/channel set to the latest local identity, stores the outgoing
+profile and retains saved private channels in free secondary slots. On the
+same RF profile, an outgoing private primary is also preserved as a secondary.
+Insufficient capacity refuses the switch. Position, telemetry and mesh
+invitations are disabled; channel position permission starts disabled for the
+selected set. A changed current RF profile or channel identity/key invalidates
+the session's apply action.
+
+Independent catalogue, wire, duplicate, ranking and configuration vectors run
+in the mesh host suites. `test/host/run_mesh_discovery.py` checks the production
+service's passive gate, storage isolation, completion/interruption, restore
+failure/retry and selected-channel persistence. Its six-language UI flow checks
+both panels and orientations, including wrapping, button centring and metric
+separation. Multi-preset reception from stock nodes remains a hardware check in
+[ROADMAP](../ROADMAP.md#meshtastic-28-coverage-and-remaining-gaps).
+
 ### More features
 
 - **PKC direct messages.** X25519 + AES-CCM;

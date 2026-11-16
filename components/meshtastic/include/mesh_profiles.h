@@ -54,6 +54,9 @@ const mesh_config_t *mesh_profiles_find(uint32_t id);
  *
  * Persists the store. Returns false only when that write failed. */
 bool mesh_profiles_switch(const mesh_config_t *before, mesh_config_t *cfg);
+/* Keep an explicitly selected primary and merge existing private channels;
+ * fail before mutation when the merged set cannot fit. */
+bool mesh_profiles_switch_selected(const mesh_config_t *before, mesh_config_t *cfg);
 
 /* The configuration that moves `cfg` onto kept profile `id`: `cfg` with that
  * profile's radio settings. Pass it to mesh_config_save(), which swaps the

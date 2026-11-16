@@ -2050,7 +2050,9 @@ size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows)
  * while nothing reserves it and no sweep has it, as the real one does
  * (board_lora_adsb.cpp). */
 static atomic_bool s_lora_reserved;
+static atomic_bool s_lora_session_reserved;
 void board_lora_reserve(bool on) { atomic_store(&s_lora_reserved, on); }
+void board_lora_session_reserve(bool on) { atomic_store(&s_lora_session_reserved,on); }
 bool board_lora_adsb_listening(void);
 bool board_lora_air868_listening(void);
 bool board_lora_lent_to_background(void)
@@ -2572,7 +2574,7 @@ void board_lora_adsb_stop(void)
 bool board_lora_adsb_running(void) { return atomic_load(&s_adsb_on); }
 bool board_lora_adsb_listening(void)
 {
-    return atomic_load(&s_adsb_on) && !atomic_load(&s_lora_reserved) && !(s_sp_on && s_sp_lora);
+    return atomic_load(&s_adsb_on) && !atomic_load(&s_lora_reserved) && !atomic_load(&s_lora_session_reserved) && !(s_sp_on && s_sp_lora);
 }
 uint32_t board_lora_adsb_detections(void) { return atomic_load(&s_adsb_detections); }
 
@@ -2707,6 +2709,6 @@ void board_lora_air868_stop(void)
 bool board_lora_air868_running(void) { return atomic_load(&s_air_on); }
 bool board_lora_air868_listening(void)
 {
-    return atomic_load(&s_air_on) && !atomic_load(&s_lora_reserved) && !(s_sp_on && s_sp_lora);
+    return atomic_load(&s_air_on) && !atomic_load(&s_lora_reserved) && !atomic_load(&s_lora_session_reserved) && !(s_sp_on && s_sp_lora);
 }
 uint32_t board_lora_air868_detections(void) { return atomic_load(&s_air_detections); }

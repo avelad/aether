@@ -111,14 +111,45 @@ static int free_slot(const mesh_config_t *cfg)
     return -1;
 }
 
-bool mesh_profiles_switch(const mesh_config_t *before, mesh_config_t *cfg)
+static bool profiles_switch(const mesh_config_t *before, mesh_config_t *cfg, bool selected_channels)
 {
     if (before == NULL || cfg == NULL) return false;
     ensure_loaded();
     const uint32_t out_id = mesh_config_profile_id(before);
     const uint32_t in_id = mesh_config_profile_id(cfg);
-    if (out_id == in_id) return true;
-    const bool own = brought_own(before, cfg);
+    if (out_id == in_id) {
+        if (!selected_channels) return true;
+        unsigned free = 0, missing = 0;
+        for (unsigned i = 1; i < MESH_CHANNEL_SLOTS; i++) if (!cfg->channels[i].enabled) free++;
+        for (unsigned i = 0; i < MESH_CHANNEL_SLOTS; i++)
+            if (before->channels[i].enabled && slot_holding(cfg,&before->channels[i]) < 0) missing++;
+        if (missing > free) return false;
+        uint8_t map[MESH_CHANNEL_SLOTS]; memset(map,0xff,sizeof map);
+        for (unsigned i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+            const mesh_channel_t *c = &before->channels[i];
+            if (!c->enabled) continue;
+            int slot = slot_holding(cfg,c);
+            if (slot < 0) { slot = free_slot(cfg); cfg->channels[slot] = *c; }
+            map[i] = (uint8_t)slot;
+        }
+        mesh_msgs_remap_channels(in_id,map,MESH_CHANNEL_SLOTS);
+        mesh_config_reprepare(cfg);
+        return true;
+    }
+    const bool own = selected_channels || brought_own(before, cfg);
+    /* A chosen public primary must not replace a saved private key. Count
+     * merge capacity before mutating either profile or its history. */
+    const int incoming = index_of(in_id);
+    if (selected_channels && incoming >= 0) {
+        unsigned free = 0, missing = 0;
+        for (unsigned i = 1; i < MESH_CHANNEL_SLOTS; i++) if (!cfg->channels[i].enabled) free++;
+        if (!cfg->channels[0].enabled) free++;
+        for (unsigned i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+            const mesh_channel_t *c = &s_kept[incoming].channels[i];
+            if (c->enabled && slot_holding(cfg,c) < 0) missing++;
+        }
+        if (missing > free) return false;
+    }
 
     /* Put the outgoing set away: the radio and the channels, nothing that
      * identifies this node. */
@@ -169,6 +200,15 @@ bool mesh_profiles_switch(const mesh_config_t *before, mesh_config_t *cfg)
     remove_at(k);
     mesh_config_reprepare(cfg);
     return mesh_profiles_save();
+}
+
+bool mesh_profiles_switch(const mesh_config_t *before, mesh_config_t *cfg)
+{
+    return profiles_switch(before,cfg,false);
+}
+bool mesh_profiles_switch_selected(const mesh_config_t *before, mesh_config_t *cfg)
+{
+    return profiles_switch(before,cfg,true);
 }
 
 bool mesh_profiles_activate(uint32_t id, const mesh_config_t *cfg, mesh_config_t *next)

@@ -444,6 +444,8 @@ static void config_add_open(lv_event_t *e)
     os_view_push(&v);
 }
 
+#include "meshtastic_discovery.inc"
+
 static void own_layout(lv_event_t *e)
 {
     lv_obj_t *body = lv_event_get_target(e);
@@ -506,6 +508,12 @@ static void own_build(lv_obj_t *parent)
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) enabled += cfg.channels[i].enabled;
     snprintf(count, sizeof count, N(N_CHAN_COUNT), enabled, (unsigned)MESH_CHANNEL_SLOTS);
     info_row(card, AETHER_SYM_TAG, N(N_CHANS), count, C_T1, config_add_open);
+    lv_obj_t *discovery = info_row(card,AETHER_SYM_NODES,J(J_TITLE),J(J_ENTRY),C_T1,discovery_open);
+    lv_obj_set_height(discovery,LV_SIZE_CONTENT); lv_obj_set_style_min_height(discovery,OS_ROW_MIN,0);
+    lv_obj_t *discovery_middle = lv_obj_get_child(discovery,1);
+    for (uint32_t i = 0; discovery_middle && i < lv_obj_get_child_count(discovery_middle); i++)
+        lv_label_set_long_mode(lv_obj_get_child(discovery_middle,i),LV_LABEL_LONG_MODE_WRAP);
+
     lv_obj_t *location = info_row(card, AETHER_SYM_PIN, N(N_LOCATION),
                                   N(!cfg.position_enabled ? N_POSITION_OFF : mesh_config_position_channel(&cfg) < 0 ? N_POS_NO_CHANNEL : N_POSITION_ON),
                                   C_T1, location_open);

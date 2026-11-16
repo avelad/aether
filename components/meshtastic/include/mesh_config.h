@@ -248,6 +248,9 @@ bool mesh_config_load(mesh_config_t *cfg);
  * `cfg` may come back changed, and is what was written. Every path that
  * changes the radio goes through here, so none of them can skip it. */
 bool mesh_config_save(mesh_config_t *cfg);
+/* Retain the chosen primary, merge saved private channels, and keep the
+ * outgoing profile. Fails before a switch when the merged set cannot fit. */
+bool mesh_config_save_selected_channels(mesh_config_t *cfg);
 
 
 /* Position permissions fail closed; broadcasts use the first allowed slot.

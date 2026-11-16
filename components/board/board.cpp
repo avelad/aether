@@ -1,3 +1,4 @@
+#include <atomic>
 /*
  * board — implementation over the LILYGO device driver (C++ singleton), exposing
  * the plain-C board API. The target driver class is chosen by Kconfig; the two
@@ -5215,6 +5216,8 @@ static void ls_give_back_locked(void)
 static volatile bool s_lend_bg;       /* the holder is a background borrower */
 static volatile bool s_lend_yield;    /* a foreground take is waiting for it */
 static volatile bool s_lora_reserved;
+static std::atomic<bool> s_lora_session_reserved{false};
+static bool lora_reserved() { return s_lora_reserved || s_lora_session_reserved.load(std::memory_order_relaxed); }
 static volatile int64_t s_lend_fg_gave_us;
 static constexpr int64_t LEND_GRACE_US = 1500000;
 static constexpr int LEND_YIELD_WAIT_MS = 2000;
@@ -5264,11 +5267,11 @@ bool board_lora_lend_take_background(void)
 {
     auto &d = Driver::GetInstance();
     if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) return false;
-    if (s_lora_reserved || s_lend_yield ||
+    if (lora_reserved() || s_lend_yield ||
         esp_timer_get_time() - s_lend_fg_gave_us < LEND_GRACE_US)
         return false;
     lora_lock();
-    const bool free = !s_lora_lent && !s_lora_tx_active && !s_lora_reserved && !s_lend_yield;
+    const bool free = !s_lora_lent && !s_lora_tx_active && !lora_reserved() && !s_lend_yield;
     if (free) {
         s_lora_cad_active = false;
         s_lora_lent = true;
@@ -5282,7 +5285,7 @@ bool board_lora_lend_take_background(void)
 
 bool board_lora_lend_yield_wanted(void)
 {
-    return s_lend_yield || s_lora_reserved;
+    return s_lend_yield || lora_reserved();
 }
 
 void board_lora_lend_give(void)
@@ -5300,6 +5303,16 @@ extern "C" void board_lora_reserve(bool on)
 {
     s_lora_reserved = on;
     if (!on) s_lend_fg_gave_us = esp_timer_get_time();
+}
+
+extern "C" void board_lora_session_reserve(bool on)
+{
+    s_lora_session_reserved.store(on,std::memory_order_relaxed);
+    if (!on) {
+        lora_lock();
+        s_lend_fg_gave_us = esp_timer_get_time();
+        lora_unlock();
+    }
 }
 
 extern "C" bool board_lora_lent_to_background(void)

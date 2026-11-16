@@ -20,7 +20,9 @@ static SemaphoreHandle_t s_access_mutex;
 static mesh_phy_rx_cb_t s_rx_cb;
 static void            *s_rx_user;
 static mesh_radio_cfg_t s_cfg;
+static bool s_listen_only;
 static bool             s_configured;
+static unsigned s_configure_failures;
 
 static uint8_t s_sent[FAKE_MAX_SENT][FAKE_MAX_PKT];
 static size_t  s_sent_len[FAKE_MAX_SENT];
@@ -51,6 +53,9 @@ static bool fake_configure(const mesh_radio_cfg_t *cfg)
 #ifdef AETHER_SIM
     if (!s_access_mutex) s_access_mutex = xSemaphoreCreateMutex();
 #endif
+    ACCESS_LOCK();
+    if (s_configure_failures) { s_configure_failures--; ACCESS_UNLOCK(); return false; }
+    ACCESS_UNLOCK();
     if (!s_access_initialized) { mesh_access_init(&s_access); s_access_initialized = true; }
     s_cfg = *cfg;
     s_configured = true;
@@ -59,7 +64,7 @@ static bool fake_configure(const mesh_radio_cfg_t *cfg)
 
 static bool fake_send(const uint8_t *buf, size_t len)
 {
-    if (!s_configured || !buf || len == 0 || len > FAKE_MAX_PKT) return false;
+    if (s_listen_only || !s_configured || !buf || len == 0 || len > FAKE_MAX_PKT) return false;
     if (s_sent_n < FAKE_MAX_SENT) {
         memcpy(s_sent[s_sent_n], buf, len);
         s_sent_len[s_sent_n] = len;
@@ -86,13 +91,13 @@ static bool fake_submit(uint32_t token, const uint8_t *buf, size_t len, uint8_t 
 {
     if (!s_configured) return false;
     ACCESS_LOCK();
-    const bool ok = mesh_access_submit(&s_access, token, buf, len, priority, fake_packet_airtime(len), fake_now());
+    const bool ok = !s_listen_only && mesh_access_submit(&s_access, token, buf, len, priority, fake_packet_airtime(len), fake_now());
     ACCESS_UNLOCK(); return ok;
 }
 static bool fake_result(uint32_t token, mesh_access_job_t *out, bool consume)
 {
     ACCESS_LOCK();
-    mesh_access_tick(&s_access, &ACCESS_OPS, fake_now(), 0, 1, 0);
+    if (!s_listen_only) mesh_access_tick(&s_access, &ACCESS_OPS, fake_now(), 0, 1, 0);
     if (s_access.active >= 0 && s_access.jobs[s_access.active].state == MESH_ACCESS_TX)
         mesh_access_complete(&s_access, true);
     const bool ok = mesh_access_result(&s_access, token, out, consume);
@@ -103,6 +108,14 @@ static void fake_congestion_control(bool enabled) { (void)enabled; }
 static void fake_cancel(void) { ACCESS_LOCK(); mesh_access_cancel(&s_access, &ACCESS_OPS); ACCESS_UNLOCK(); }
 void mesh_phy_fake_cad(mesh_cad_result_t result) { ACCESS_LOCK(); s_cad_result = result; ACCESS_UNLOCK(); }
 void mesh_phy_fake_advance(uint32_t ms) { s_fake_ms += ms; }
+void mesh_phy_fake_fail_configure(unsigned count) { ACCESS_LOCK(); s_configure_failures = count; ACCESS_UNLOCK(); }
+static void fake_listen_only(bool enabled)
+{
+    ACCESS_LOCK();
+    s_listen_only = enabled;
+    if (enabled) mesh_access_cancel(&s_access, &ACCESS_OPS);
+    ACCESS_UNLOCK();
+}
 static void fake_set_rx_handler(mesh_phy_rx_cb_t fn, void *user)
 {
     s_rx_user = user;
@@ -148,7 +161,7 @@ static const mesh_phy_t PHY = {
     .send           = fake_send,
     .submit = fake_submit, .result = fake_result, .cancel = fake_cancel,
     .packet_airtime_ms = fake_packet_airtime, .withdraw = fake_withdraw, .congestion_control = fake_congestion_control,
-    .set_rx_handler = fake_set_rx_handler,
+    .set_rx_handler = fake_set_rx_handler, .listen_only = fake_listen_only,
     .airtime_ms     = fake_airtime_ms,
     .channel_utilization_pct = fake_channel_utilization_pct,
     .air_util_tx_pct = fake_air_util_tx_pct,
@@ -181,7 +194,8 @@ void mesh_phy_fake_reset(void)
     s_sent_n = 0;
     s_airtime_ms = 0;
     s_channel_air_ms = 0;
-    s_configured = false;
+    s_configured = false; s_listen_only = false;
+    s_configure_failures = 0;
     s_rx_cb = NULL;
     s_rx_user = NULL;
     memset(&s_cfg, 0, sizeof s_cfg);

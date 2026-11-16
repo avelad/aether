@@ -63,6 +63,9 @@ typedef struct {
     void (*congestion_control)(bool enabled);
     uint32_t (*packet_airtime_ms)(size_t len);
 
+    /* Fail-closed TX gate for passive discovery, independent of UI state. */
+    void (*listen_only)(bool enabled);
+
     void (*set_rx_handler)(mesh_phy_rx_cb_t fn, void *user);
 
     /* Milliseconds of transmit time this hour, under the active region's

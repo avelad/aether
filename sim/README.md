@@ -128,6 +128,18 @@ NodeInfo response floors and peer message refusal. It runs the production
 service and six-language composer on both panels/orientations; `--suite service`
 or `--suite ui` selects one half.
 
+`python3 test/host/run_mesh_discovery.py --shots /tmp/aether-discovery-shots`
+checks passive preset exploration on both panels. Service cases cover pending
+traffic, passive RX without chat/node side effects or ACKs, unchanged stored
+settings, physical home-radio restoration, tune/restore failures, Stop,
+reconfiguration, radio-off and private-channel retention on a confirmed switch.
+The UI visits selection, progress, background continuation, stop/cancel,
+partial/quiet results, heard detail and apply/cancel in six languages and both
+orientations, checking centred action text and separated metric values.
+`--suite service` or `--suite ui` selects one half. The focused flags are
+`AETHER_TEST_MESH_DISCOVERY_ONLY=1 --test-meshtastic` and
+`AETHER_MESH_UI_DISCOVERY_ONLY=1 --test-mesh-ui`; captures stay outside Git.
+
 `python3 test/host/run_mesh_beacon.py --shots /tmp/aether-beacon-shots`
 checks invitation transmission and UI on both panels. It exercises explicit
 consent, one-shot independence, actual RF completion, zero-hop headers,

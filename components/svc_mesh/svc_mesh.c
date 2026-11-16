@@ -13,6 +13,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mesh_config.h"
+#include "mesh_profiles.h"
 #include <time.h>
 
 #include "mesh_msg.h"
@@ -88,6 +89,14 @@ static char              s_preset[24];
 static uint32_t          s_radio_profile;
 static const char       *s_radio_name = "none";
 static bool              s_want_reconfigure;
+EXT_RAM_BSS_ATTR static mesh_discovery_t s_discovery;
+static svc_mesh_discovery_t s_discovery_state;
+static mesh_radio_cfg_t s_discovery_home_radio;
+static int64_t s_discovery_started_us, s_discovery_deadline_us, s_discovery_retry_us;
+static bool s_discovery_cancel, s_discovery_error;
+static bool s_tx_preparing;
+static bool discovery_receive(const uint8_t *buf, size_t len, int rssi, float snr);
+
 
 /* THE CHANNELS, CACHED. The receive path must never touch storage:
  * mesh_config_load() puts 4096 bytes of config text on the stack, which is what
@@ -1035,6 +1044,7 @@ void svc_mesh_test_due_node_prune(void) { s_node_prune_us = 0; }
 
 static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_step, void *user)
 {
+    if (discovery_receive(buf, len, rssi, snr)) return;
     (void)user;
     if (!s_configured) return;
     mesh_header_t h;
@@ -2705,6 +2715,7 @@ static bool tx_dispatch_ready(void)
 static svc_mesh_tx_t txq_push_locked(const txq_item_t *it)
 {
     if (!s_configured) return SVC_MESH_TX_NO_RADIO;
+    if (s_discovery_state.active) return SVC_MESH_TX_BUSY;
     if (mesh_phy()->airtime_ms() >= mesh_region_duty_limit_ms(s_radio.region)) return SVC_MESH_TX_DUTY_SPENT;
     /* Routine reports with the same kind replace an older queued snapshot. */
     for (int i = 0; it->automatic && i < s_txq_count; i++) {
@@ -2732,6 +2743,7 @@ static svc_mesh_tx_t txq_push(const txq_item_t *it)
     return result;
 }
 
+#include "mesh_discovery_service.inc"
 #include "mesh_beacon_tx.inc"
 #include "mesh_history_service.inc"
 
@@ -3960,6 +3972,12 @@ static void mesh_task(void *arg)
         svc_mesh_history_load();
         node_prune_tick();
         const bool want = should_run();
+        discovery_tick(want);
+        if (svc_mesh_discovery_active()) {
+            xSemaphoreTake(s_kick, pdMS_TO_TICKS(100));
+            continue;
+        }
+
 
         if (want && (!s_configured || s_want_reconfigure)) {
             s_want_reconfigure = false;
@@ -4015,10 +4033,12 @@ static void mesh_task(void *arg)
             for (int i = best; i + 1 < s_txq_count; i++)
                 s_txq[(s_txq_head + i) % TXQ_SLOTS] = s_txq[(s_txq_head + i + 1) % TXQ_SLOTS];
             s_txq_count--;
+            s_tx_preparing = true;
             unlock();
             if (it.queued_us && esp_timer_get_time() - it.queued_us > (int64_t)MESH_ACCESS_WAIT_MS * 1000) {
                 lock(); s_last_tx_state = MESH_ACCESS_EXPIRED; s_expired_tx++; unlock(); tx_failed(&it);
             } else tx_one(&it);
+            lock(); s_tx_preparing = false; unlock();
         }
 
         /* SAVED FROM HERE, NOT FROM THE RECEIVE PATH. Writing flash inside the
@@ -4104,6 +4124,7 @@ void svc_mesh_stats(svc_mesh_stats_t *out)
     memset(out, 0, sizeof *out);
     out->radio = s_radio_name;
     out->configured = s_configured;
+    out->discovering = svc_mesh_discovery_active();
     snprintf(out->preset, sizeof out->preset, "%s", s_preset);
     out->freq_hz       = s_radio.freq_hz;
     out->bandwidth_hz  = s_radio.bandwidth_hz;

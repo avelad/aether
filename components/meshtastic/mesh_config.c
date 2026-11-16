@@ -782,7 +782,7 @@ bool mesh_config_load(mesh_config_t *cfg)
     return ok;
 }
 
-bool mesh_config_save(mesh_config_t *cfg)
+static bool mesh_config_save_impl(mesh_config_t *cfg, bool selected_channels)
 {
     if (cfg == NULL || !os_store_ready()) return false;
 
@@ -791,8 +791,10 @@ bool mesh_config_save(mesh_config_t *cfg)
     mesh_config_t *before = calloc(1, sizeof *before);
     if (before == NULL) return false;
     if (mesh_config_load(before) &&
-        mesh_config_profile_id(before) != mesh_config_profile_id(cfg))
-        mesh_profiles_switch(before, cfg);
+        (selected_channels || mesh_config_profile_id(before) != mesh_config_profile_id(cfg))) {
+        const bool switched = selected_channels ? mesh_profiles_switch_selected(before,cfg) : mesh_profiles_switch(before,cfg);
+        if (!switched) { free(before); return false; }
+    }
     free(before);
 
     if (!mesh_beacon_authorized(cfg)) {
@@ -812,6 +814,8 @@ bool mesh_config_save(mesh_config_t *cfg)
     if (ok) mesh_msgs_set_profile(mesh_config_profile_id(cfg));
     return ok;
 }
+bool mesh_config_save(mesh_config_t *cfg) { return mesh_config_save_impl(cfg,false); }
+bool mesh_config_save_selected_channels(mesh_config_t *cfg) { return mesh_config_save_impl(cfg,true); }
 #endif
 
 uint8_t mesh_config_position_precision(const mesh_config_t *cfg, int channel)

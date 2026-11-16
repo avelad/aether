@@ -159,6 +159,8 @@ static SemaphoreHandle_t s_access_mutex, s_access_kick;
 static mesh_access_t s_access;
 static bool s_cancel_scan;
 static bool s_polite = true;
+static bool s_listen_only;
+static SemaphoreHandle_t s_rx_gate;
 static void phy_congestion_control(bool enabled)
 {
     if (s_access_mutex) xSemaphoreTake(s_access_mutex, portMAX_DELAY);
@@ -221,7 +223,6 @@ static void rx_task(void *arg)
     s_irq = board_lora_irq_attach(radio_irq, NULL);
     for (;;) {
         xSemaphoreTake(s_access_mutex, portMAX_DELAY);
-        access_flush_cancel();
         bool pending = false;
         for (unsigned i = 0; i < MESH_ACCESS_SLOTS; i++)
             if (s_access.jobs[i].state > MESH_ACCESS_FREE && s_access.jobs[i].state < MESH_ACCESS_SENT)
@@ -230,6 +231,7 @@ static void rx_task(void *arg)
             s_irq ? FULL_CHECK_MS : RX_POLL_MS, s_irq);
         xSemaphoreGive(s_access_mutex);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait));
+        xSemaphoreTake(s_rx_gate, portMAX_DELAY);
         const int64_t now = esp_timer_get_time();
         bool full = !s_irq || now - last_full_us >= (int64_t)FULL_CHECK_MS * 1000;
         if (full) last_full_us = now;
@@ -251,16 +253,17 @@ static void rx_task(void *arg)
         }
         xSemaphoreTake(s_access_mutex, portMAX_DELAY);
         access_flush_cancel();
-        mesh_access_tick(&s_access, &ACCESS_OPS, (uint64_t)now / 1000u, util_percent(),
+        if (!s_listen_only) mesh_access_tick(&s_access, &ACCESS_OPS, (uint64_t)now / 1000u, util_percent(),
             mesh_access_slot_ms(s_cfg.spread_factor, s_cfg.bandwidth_hz, s_cfg.freq_hz >= 2400000000u), esp_random());
         xSemaphoreGive(s_access_mutex);
+        xSemaphoreGive(s_rx_gate);
         if (s_irq && quiet && !pending) xSemaphoreTake(s_access_kick, pdMS_TO_TICKS(QUIET_HOLDOFF_MS));
     }
 }
 
 /* --- the interface -------------------------------------------------------- */
 
-static bool phy_configure(const mesh_radio_cfg_t *cfg)
+static bool phy_configure_inner(const mesh_radio_cfg_t *cfg)
 {
     if (!cfg) return false;
     if (board_lora_start() == BOARD_LORA_NONE) {
@@ -321,20 +324,43 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
      * buffer below, and ESP_LOG wants its own. Measured rather than guessed --
      * the supervisor task's 4096 was not enough for what IT called either. */
     if (!s_rx_task) {
-        s_access_mutex = xSemaphoreCreateMutex();
-        s_access_kick = xSemaphoreCreateBinary();
-        mesh_access_init(&s_access);
         xTaskCreatePinnedToCore(rx_task, "mesh_rx", 6144, NULL,
                                 RX_TASK_PRIO, &s_rx_task, 1);
     }
     return true;
 }
 
+/* Serialize retunes with draining and callbacks: an old-frequency frame must
+ * finish before configure returns and discovery opens its next receive window. */
+static bool phy_configure(const mesh_radio_cfg_t *cfg)
+{
+    if (!s_rx_gate) s_rx_gate = xSemaphoreCreateMutex();
+    if (!s_access_mutex) {
+        s_access_mutex = xSemaphoreCreateMutex();
+        if (s_access_mutex) mesh_access_init(&s_access);
+    }
+    if (!s_access_kick) s_access_kick = xSemaphoreCreateBinary();
+    if (!s_rx_gate || !s_access_mutex || !s_access_kick) return false;
+    xSemaphoreTake(s_rx_gate, portMAX_DELAY);
+    const bool ok = phy_configure_inner(cfg);
+    xSemaphoreGive(s_rx_gate);
+    return ok;
+}
+static void phy_listen_only(bool enabled)
+{
+    if (!s_access_mutex) { s_listen_only = enabled; return; }
+    xSemaphoreTake(s_access_mutex, portMAX_DELAY);
+    s_listen_only = enabled;
+    if (enabled) mesh_access_cancel(&s_access, &CANCEL_OPS);
+    xSemaphoreGive(s_access_mutex);
+    if (s_rx_task) { xSemaphoreGive(s_access_kick); xTaskNotifyGive(s_rx_task); }
+}
+
 static bool phy_submit(uint32_t token, const uint8_t *buf, size_t len, uint8_t priority)
 {
     if (!s_configured || !s_rx_task || !buf || !len || len > MESH_ACCESS_BYTES) return false;
     xSemaphoreTake(s_access_mutex, portMAX_DELAY);
-    const bool ok = mesh_access_submit(&s_access, token, buf, len, priority,
+    const bool ok = !s_listen_only && mesh_access_submit(&s_access, token, buf, len, priority,
         packet_airtime_ms(len), (uint64_t)esp_timer_get_time() / 1000u);
     xSemaphoreGive(s_access_mutex);
     if (ok) { xSemaphoreGive(s_access_kick); xTaskNotifyGive(s_rx_task); }
@@ -397,7 +423,7 @@ static const mesh_phy_t PHY = {
     .send           = phy_send,
     .submit = phy_submit, .result = phy_result, .cancel = phy_cancel,
     .packet_airtime_ms = packet_airtime_ms, .withdraw = phy_withdraw, .congestion_control = phy_congestion_control,
-    .set_rx_handler = phy_set_rx_handler,
+    .set_rx_handler = phy_set_rx_handler, .listen_only = phy_listen_only,
     .airtime_ms     = phy_airtime_ms,
     .channel_utilization_pct = phy_channel_utilization_pct,
     .air_util_tx_pct = phy_air_util_tx_pct,

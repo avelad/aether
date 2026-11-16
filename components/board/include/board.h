@@ -1265,6 +1265,9 @@ bool   board_lora_lent_to_background(void);
  * the LR2021 back and does not take it again; it resumes a moment after the
  * reservation ends. The shell sets this from the owner registry (os_svc.h). */
 void   board_lora_reserve(bool on);
+/* A bounded service session retains the radio after its app closes. This
+ * independent hold yields background borrowers; foreground tools still win. */
+void   board_lora_session_reserve(bool on);
 
 /* --- the LR2021's own FFT ---------------------------------------------------
  *

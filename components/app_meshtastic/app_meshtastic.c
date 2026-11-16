@@ -82,6 +82,13 @@ static const char *B(int id)
     return s ? s : B_STR[OS_LANG_EN][id];
 }
 
+#include "app_meshtastic_i18n_J.inc"
+static const char *J(int id)
+{
+    const char *s = J_STR[os_i18n_lang()][id];
+    return s ? s : J_STR[OS_LANG_EN][id];
+}
+
 #include "app_meshtastic_i18n_N.inc"
 
 static const char *N(int id)
@@ -858,7 +865,14 @@ static void rail_build(lv_obj_t *root, mesh_sec_t sel)
         lv_obj_center(glyph(pill, sec_icon((mesh_sec_t)s), &aether_icons_28, on ? C_ACC_TXT : C_T2));
         lv_obj_t *l = text(it, sec_label((mesh_sec_t)s), &aether_font_20, on ? C_T1 : C_T2);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_style_max_width(l, RAIL_W - 8, LV_PART_MAIN);
+        lv_obj_set_width(l, RAIL_W - 8);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        /* A single long word needs one ellipsized line; multiword labels may
+         * use two lines without splitting a trailing letter onto its own. */
+        lv_point_t label_size;
+        lv_text_get_size(&label_size,sec_label((mesh_sec_t)s),&aether_font_20,0,0,RAIL_W-8,LV_TEXT_FLAG_NONE);
+        const int32_t label_height = strchr(sec_label((mesh_sec_t)s),' ') ? label_size.y : aether_font_20.line_height;
+        lv_obj_set_height(l,label_height > 2*aether_font_20.line_height ? 2*aether_font_20.line_height : label_height);
         if (s == SEC_CHATS) rail_badge_set(pill, unread);
     }
 }
@@ -1677,22 +1691,24 @@ static void compose_refresh(bool editing)
 {
     if (!s_compose || !s_send_btn) return;
     const bool declined = s_open.dm && !mesh_nodedb_messageable(s_open.node);
+    const bool paused = svc_mesh_discovery_active();
     const bool no_key = s_open.dm && !svc_mesh_can_dm(s_open.node);
     const size_t bytes = strlen(lv_textarea_get_text(s_compose));
     const size_t limit = svc_mesh_text_limit(&s_open, s_reply_id, false, false);
-    const int block = declined ? 1 : no_key ? 2 : bytes > limit ? 3 : 0;
+    const int block = paused ? 4 : declined ? 1 : no_key ? 2 : bytes > limit ? 3 : 0;
     if (block) lv_obj_add_state(s_send_btn, LV_STATE_DISABLED);
     else lv_obj_remove_state(s_send_btn, LV_STATE_DISABLED);
-    if (no_key) lv_obj_add_state(s_compose, LV_STATE_DISABLED);
+    if (no_key || paused) lv_obj_add_state(s_compose, LV_STATE_DISABLED);
     else lv_obj_remove_state(s_compose, LV_STATE_DISABLED);
     if (s_share_btn) {
-        if (no_key) lv_obj_add_state(s_share_btn, LV_STATE_DISABLED);
+        if (no_key || paused) lv_obj_add_state(s_share_btn, LV_STATE_DISABLED);
         else lv_obj_remove_state(s_share_btn, LV_STATE_DISABLED);
     }
     static size_t previous_bytes, previous_limit;
     if (!editing && block == s_compose_block && bytes == previous_bytes && limit == previous_limit) return;
     previous_bytes = bytes; previous_limit = limit;
-    if (block == 1) tx_err_set(M(M_DM_UNMESSAGEABLE));
+    if (block == 4) tx_err_set(J(J_PAUSED));
+    else if (block == 1) tx_err_set(M(M_DM_UNMESSAGEABLE));
     else if (block == 2) tx_err_set(M(M_DM_WAITKEY));
     else if (block == 3) {
         char note[160];
@@ -6773,7 +6789,8 @@ static void radio_line(lv_obj_t *body)
     snprintf(nodes, sizeof nodes, M(M_NODES_N), heard);
     const mesh_region_t *region = mesh_region_by_code(s_cfg.region);
     const char *region_name = region ? region->name : "";
-    if (on) snprintf(t, sizeof t, "%s · %s · %s", mesh_config_display_name(&s_cfg),
+    if (svc_mesh_discovery_active()) snprintf(t,sizeof t,"%s · %s",J(J_TITLE),J(J_SCANNING));
+    else if (on) snprintf(t, sizeof t, "%s · %s · %s", mesh_config_display_name(&s_cfg),
                      region_name, nodes);
     else snprintf(t, sizeof t, "%s · %s · %s · %s", mesh_config_display_name(&s_cfg),
                   region_name, M(M_RADIO_OFF), nodes);

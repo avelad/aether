@@ -31,6 +31,8 @@ const mesh_radio_cfg_t *mesh_phy_fake_cfg(void);
 /* Controlled channel conditions for scheduler/service tests. */
 void mesh_phy_fake_cad(mesh_cad_result_t result);
 void mesh_phy_fake_advance(uint32_t ms);
+/* Fail the next configure calls, including a home-radio restore. */
+void mesh_phy_fake_fail_configure(unsigned count);
 
 #ifdef __cplusplus
 }

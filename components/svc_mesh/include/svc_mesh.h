@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "mesh_msgs.h"
+#include "mesh_discovery.h"
 #include "mesh_url.h"
 #include "mesh_proto.h"
 #include "mesh_telemetry.h"
@@ -31,6 +32,7 @@ typedef struct {
      * or "none". */
     const char *radio;
     bool        configured;
+    bool        discovering;
 
     /* What it was tuned to. Frequency in Hz because 869.61875 MHz is not round. */
     char        preset[24];
@@ -133,6 +135,33 @@ typedef enum {
     SVC_MESH_TX_COOLDOWN,
     SVC_MESH_TX_UNMESSAGEABLE, /* peer explicitly declines user messages */
 } svc_mesh_tx_t;
+
+typedef enum {
+    SVC_MESH_DISCOVERY_IDLE, SVC_MESH_DISCOVERY_READY,
+    SVC_MESH_DISCOVERY_TUNING, SVC_MESH_DISCOVERY_LISTENING,
+    SVC_MESH_DISCOVERY_RESTORING, SVC_MESH_DISCOVERY_DONE,
+    SVC_MESH_DISCOVERY_STOPPED, SVC_MESH_DISCOVERY_FAILED,
+} svc_mesh_discovery_state_t;
+typedef struct {
+    svc_mesh_discovery_state_t state;
+    uint32_t generation, revision, selected, dwell_s, remaining_s;
+    unsigned count, current;
+    bool active, restored;
+    svc_mesh_tx_t start_error;
+    char home[MESH_RADIO_NAME_MAX];
+} svc_mesh_discovery_t;
+/* Called from the UI owner of stored profiles. Temporary retunes never save. */
+svc_mesh_tx_t svc_mesh_discovery_prepare(void);
+svc_mesh_tx_t svc_mesh_discovery_start(uint32_t selected, uint32_t dwell_s);
+void svc_mesh_discovery_stop(void);
+void svc_mesh_discovery_snapshot(svc_mesh_discovery_t *out);
+bool svc_mesh_discovery_item(unsigned index, mesh_discovery_target_t *target, mesh_discovery_result_t *result);
+unsigned svc_mesh_discovery_rank(uint8_t out[MESH_DISCOVERY_MAX]);
+bool svc_mesh_discovery_config(unsigned index, uint32_t generation, const mesh_config_t *latest, mesh_config_t *out);
+bool svc_mesh_discovery_active(void);
+#ifdef AETHER_SIM
+void svc_mesh_test_discovery_due(void);
+#endif
 
 typedef enum {
     SVC_MESH_BEACON_IDLE, SVC_MESH_BEACON_QUEUED,

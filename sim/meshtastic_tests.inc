@@ -2539,6 +2539,7 @@ static void mesh_test_telemetry(void)
 #include "meshtastic_beacon_tests.inc"
 #include "meshtastic_history_tests.inc"
 #include "meshtastic_position_tests.inc"
+#include "meshtastic_discovery_tests.inc"
 
 static int run_meshtastic_test(void)
 {
@@ -2562,6 +2563,11 @@ static int run_meshtastic_test(void)
         mesh_test_history();
         printf("mesh history: %s\n", s_story_fail ? "FAILED" : "all checks passed");
         return s_story_fail ? 1 : 0;
+    }
+    if (getenv("AETHER_TEST_MESH_DISCOVERY_ONLY")) {
+        mesh_test_discovery();
+        printf("mesh discovery service: %s\n",s_story_fail?"FAILED":"all checks passed");
+        return s_story_fail?1:0;
     }
     if (getenv("AETHER_TEST_MESH_CONFORMANCE_ONLY")) {
         mesh_test_conformance();
