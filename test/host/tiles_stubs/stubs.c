@@ -110,5 +110,6 @@ int esp_http_client_read(esp_http_client_handle_t c, char *b, int n)
 esp_err_t esp_http_client_set_url(esp_http_client_handle_t c, const char *u) { (void)c; (void)u; return ESP_OK; }
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t c) { (void)c; return true; }
 esp_err_t esp_http_client_flush_response(esp_http_client_handle_t c, int *n) { (void)c; if (n) *n = 0; return ESP_OK; }
-esp_err_t esp_http_client_close(esp_http_client_handle_t c) { (void)c; return ESP_OK; }
+unsigned stub_http_closes;
+esp_err_t esp_http_client_close(esp_http_client_handle_t c) { (void)c; stub_http_closes++; return ESP_OK; }
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c) { (void)c; return ESP_OK; }

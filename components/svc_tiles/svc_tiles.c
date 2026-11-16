@@ -122,6 +122,28 @@ static bool body_room(int w, size_t need)
  * lwIP's cache (4 names, the record's TTL). */
 static esp_http_client_handle_t s_client[TILES_WORKERS];
 
+/* AN IDLE CONNECTION IS CLOSED BEFORE THE STACK CAN ABORT IT.
+ * keep_alive_enable also turns on TCP keepalive: probes after 5 s idle, every
+ * 5 s, three of them (esp_http_client's defaults). A link that answers none
+ * of them for ~20 s -- the station roaming, the co-processor busy -- has lwIP
+ * abort every idle socket at once, and each one's next use failed with
+ * "Software caused connection abort" (errno 113) before its retry; the
+ * default tile server itself keeps an idle connection 300 s (it had closed
+ * it by 400 s, measured from a desktop client). A connection is reused
+ * only within CONN_REST_MS of its last request, inside that horizon, and is
+ * closed when it has rested longer, which also returns the socket (lwIP has
+ * ten) while nothing downloads. */
+#define CONN_REST_MS 15000
+static bool    s_open[TILES_WORKERS];        /* the socket may be reused */
+static int64_t s_used_ms[TILES_WORKERS];     /* when it last carried a request */
+
+static void client_rest(int w, int64_t now_ms)
+{
+    if (!s_client[w] || !s_open[w] || now_ms - s_used_ms[w] < CONN_REST_MS) return;
+    esp_http_client_close(s_client[w]);
+    s_open[w] = false;
+}
+
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -461,6 +483,7 @@ static void client_drop(int w)
 {
     if (!s_client[w]) return;
     esp_http_client_close(s_client[w]);
+    s_open[w] = false;
 }
 
 /* Decode a saved tile for the map, if it wants them. Not under the lock:
@@ -531,6 +554,7 @@ static bool fetch(const job_t *j, int w)
     build_url(j, url, sizeof(url));
     if (!url[0]) return false;
 
+    client_rest(w, esp_timer_get_time() / 1000);
     esp_http_client_handle_t c = client_for(w, url);
     if (!c) return false;
 
@@ -594,7 +618,12 @@ static bool fetch(const job_t *j, int w)
         /* An error page is small: read it off so the socket stays usable. */
         reusable = esp_http_client_flush_response(c, NULL) == ESP_OK;
     }
-    if (!reusable) client_drop(w);
+    if (reusable) {
+        s_open[w] = true;
+        s_used_ms[w] = esp_timer_get_time() / 1000;
+    } else {
+        client_drop(w);
+    }
     if (rejected) {
         lock();
         s_stats.rejected++;
@@ -663,8 +692,13 @@ static void worker(void *arg)
          * for coming back online with work already waiting. */
         /* A worker past the source's limit takes nothing, not even a wake-up
          * meant for the others. */
-        if (w >= worker_limit()) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
+        if (w >= worker_limit()) {
+            client_rest(w, esp_timer_get_time() / 1000);
+            vTaskDelay(pdMS_TO_TICKS(IDLE_MS));
+            continue;
+        }
         xSemaphoreTake(s_work, pdMS_TO_TICKS(IDLE_MS));
+        client_rest(w, esp_timer_get_time() / 1000);
 
         if (!svc_tiles_online()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
 

@@ -94,7 +94,10 @@ drawn on top of it.
   custom URL template), serving the tile on screen first and saving it to the
   microSD for offline use. Downloads take the visible tile nearest the centre
   first. Four run at once from the default source, two from any other, each
-  on a connection kept alive between tiles; requests start 50 ms apart.
+  on a connection kept alive between tiles; requests start 50 ms apart. A
+  connection idle for 15 s is closed, inside the ~20 s after which TCP
+  keepalive would abort it on a link that stopped answering, so a later
+  download opens a fresh one instead of failing on a dead socket.
   Settings › Maps manages the source and the cache,
   and optionally downloads two extra rows around every visible edge at the
   same zoom level, after visible requests. This uses more data and card space.

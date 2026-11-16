@@ -363,6 +363,28 @@ static void test_next_job_nearest_centre(void)
     printf("  workers take the visible job nearest the centre, the short way round ok\n");
 }
 
+/* --- kept-alive connections ----------------------------------------------- */
+
+extern unsigned stub_http_closes;
+
+static void test_idle_connection_closes(void)
+{
+    s_client[0] = (esp_http_client_handle_t)1;   /* any handle: the stub ignores it */
+    s_open[0] = true;
+    s_used_ms[0] = 1000;
+    const unsigned before = stub_http_closes;
+    client_rest(0, 1000 + CONN_REST_MS - 1);
+    assert(stub_http_closes == before && s_open[0]);       /* still reusable */
+    client_rest(0, 1000 + CONN_REST_MS);
+    assert(stub_http_closes == before + 1 && !s_open[0]);  /* rested: closed */
+    client_rest(0, 1000 + 10 * CONN_REST_MS);
+    assert(stub_http_closes == before + 1);                 /* closed once */
+    /* Inside TCP keepalive's abort horizon: 5 s idle + 3 probes x 5 s. */
+    assert(CONN_REST_MS < (5 + 3 * 5) * 1000);
+    s_client[0] = NULL;
+    printf("  an idle connection closes before keepalive can abort it ok\n");
+}
+
 int main(void)
 {
     s_lock = xSemaphoreCreateMutex();
@@ -382,6 +404,7 @@ int main(void)
     test_margin_yields_to_full_queue();
     test_landed_log();
     test_next_job_nearest_centre();
+    test_idle_connection_closes();
     printf("svc_tiles: all ok\n");
     return 0;
 }
