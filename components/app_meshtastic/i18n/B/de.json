@@ -33,6 +33,5 @@
   "B_SENT": "Einladung gesendet",
   "B_SHARE_NOTE": "Die Einladung enthält Kanalname und gemeinsamen Schlüssel.",
   "B_TITLE": "Mesh-Einladungen",
-  "B_TRANSPORT": "Senden über %s",
-  "B_UNSUPPORTED": "Die aktuelle Frequenz ist kein darstellbarer MeshBeacon-Slot."
+  "B_TRANSPORT": "Senden über %s"
 }

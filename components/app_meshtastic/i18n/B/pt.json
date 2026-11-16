@@ -33,6 +33,5 @@
   "B_SENT": "Convite emitido",
   "B_SHARE_NOTE": "O convite inclui o nome e a chave partilhada do canal.",
   "B_TITLE": "Convites Mesh",
-  "B_TRANSPORT": "Emissão por %s",
-  "B_UNSUPPORTED": "A frequência atual não corresponde a um slot MeshBeacon."
+  "B_TRANSPORT": "Emissão por %s"
 }

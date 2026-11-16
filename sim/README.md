@@ -128,7 +128,10 @@ consent, one-shot independence, actual RF completion, zero-hop headers,
 independent protobuf bytes, signing, hourly cooldown, periodic scheduling and
 withdrawal after disabling or changing a key. UI checks cover My node entry,
 private disclosure/cancellation, persistence and controls in all six languages
-and both orientations. Captures remain outside Git. The focused simulator
+and both orientations. SFNarrow (generator override and exact slot) and off-grid
+standard profiles omit the invitation section, compatible profiles restore it,
+and a stale entry cannot open unsupported settings. The generator frequency
+and position/telemetry opt-outs remain intact. Captures remain outside Git. The focused simulator
 flags are `AETHER_TEST_MESH_BEACON_ONLY=1` with `--test-meshtastic` and
 `AETHER_MESH_UI_BEACON_ONLY=1` with `--test-mesh-ui`.
 

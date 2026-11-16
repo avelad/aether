@@ -85,17 +85,47 @@ static void run_mesh_beacon_ui_test(void)
         mesh_config_load(&cfg);
         step("beacon UI: selecting a different channel resets disclosure consent", !cfg.beacon_enabled && !mesh_beacon_authorized(&cfg));
         os_app_home();
+
+        /* The community generator uses a custom modem and an explicit
+         * float32 869.618 MHz. Neither is expressible by a MeshBeacon offer. */
+        mesh_test_config_defaults(&cfg, 0x6b259ffd);
+        step("beacon UI: community profile applies",mesh_config_apply_community(&cfg,"SFNarrow"));
+        cfg.override_freq_hz = 869617981;
+        mesh_config_save(&cfg); os_app_open("meshtastic"); settle(60);
+        step("beacon UI: SFNarrow still opens My node",mesh_ui_click(N_STR[lang][N_MY_NODE]));
+        step("beacon UI: SFNarrow omits the invitation section",find_by_text(lv_screen_active(),B_STR[lang][B_TITLE]) == NULL &&
+            find_by_text(lv_screen_active(),"B_UNSUPPORTED") == NULL);
+        step("beacon UI: location and telemetry remain accessible",find_by_text(lv_screen_active(),N_STR[lang][N_LOCATION]) &&
+            find_by_text(lv_screen_active(),N_STR[lang][N_TELEMETRY]));
+        mesh_ui_shot("beacon-sfnarrow-hidden",lang,wide); audit_all_layers("mesh-beacon-sfnarrow",OS_LANG_LABELS[lang]);
+        mesh_config_load(&cfg);
+        step("beacon UI: generator frequency and opt-outs are preserved",cfg.override_freq_hz == 869617981 &&
+            !cfg.beacon_enabled && !cfg.telemetry_enabled && !cfg.position_enabled && !strcmp(cfg.channels[0].name,"SFNarrow"));
+        os_app_home();
+        cfg.override_freq_hz = 0;
+        mesh_config_save(&cfg); os_app_open("meshtastic"); settle(60);
+        step("beacon UI: exact-slot custom modem also omits invitations",mesh_ui_click(N_STR[lang][N_MY_NODE]) &&
+            find_by_text(lv_screen_active(),B_STR[lang][B_TITLE]) == NULL);
+        os_app_home();
+        mesh_test_config_defaults(&cfg, 0x6b259ffd);
+        strcpy(cfg.preset,"LongSlow"); cfg.override_freq_hz = 869580000;
+        mesh_config_save(&cfg); os_app_open("meshtastic"); settle(60);
+        step("beacon UI: off-grid standard preset omits invitations",mesh_ui_click(N_STR[lang][N_MY_NODE]) &&
+            find_by_text(lv_screen_active(),B_STR[lang][B_TITLE]) == NULL);
+        os_app_home();
+        mesh_test_config_defaults(&cfg, 0x6b259ffd);
+        mesh_config_save(&cfg); os_app_open("meshtastic"); settle(60);
+        step("beacon UI: compatible profile restores the invitation section",mesh_ui_click(N_STR[lang][N_MY_NODE]) &&
+            find_by_text(lv_screen_active(),B_STR[lang][B_TITLE]) != NULL);
+        /* Refuse a stale entry if a profile changes before its callback. */
+        cfg.override_freq_hz = 869617981; cfg.use_preset = false;
+        cfg.bandwidth_hz = 62500; cfg.spread_factor = 7; cfg.coding_rate = 5;
+        mesh_config_save(&cfg);
+        const int depth = os_view_depth();
+        step("beacon UI: stale invitation entry cannot open unsupported settings",mesh_ui_click(B_STR[lang][B_TITLE]) &&
+            os_view_depth() == depth && find_by_text(lv_screen_active(),B_STR[lang][B_EMIT]) == NULL);
+        os_app_home();
     }
     os_i18n_set_lang(OS_LANG_EN); os_ui_set_rotation_mode(0);
-    mesh_config_t cfg; mesh_test_config_defaults(&cfg, 0x6b259ffd);
-    cfg.use_preset = false; cfg.bandwidth_hz = 62500; cfg.spread_factor = 7; cfg.coding_rate = 5;
-    cfg.slot = 4; cfg.override_freq_hz = 869617981;
-    mesh_config_save(&cfg); os_app_open("meshtastic");settle(60);
-    step("beacon UI: off-grid radio opens the same settings",mesh_ui_click(N_STR[OS_LANG_EN][N_MY_NODE]) &&
-        mesh_ui_click(B_STR[OS_LANG_EN][B_TITLE]));
-    step("beacon UI: unsupported frequency is explained before a send",find_by_text(lv_screen_active(),B_STR[OS_LANG_EN][B_UNSUPPORTED]) != NULL);
-    mesh_config_load(&cfg);
-    step("beacon UI: current radio is preserved exactly",cfg.override_freq_hz == 869617981 && !cfg.beacon_enabled && !cfg.telemetry_enabled);
-    mesh_ui_shot("beacon-frequency-limit",OS_LANG_EN,0);
     os_app_home();
 }

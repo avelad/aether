@@ -1141,8 +1141,10 @@ the offer the way any node on that channel would — the advertised slot when
 given and valid, else the region's pinned slot, else the hash of the offered
 name — and compares the frequency, bandwidth, spreading factor and coding rate
 with ours, so a community profile such as SFNarrow and a region's fixed slot
-compare as what they are. An absent preset rides ours, as Android and iOS read
-it. The answer is one of: text only, already joined, **add**, **switch**, or
+compare as what they are. The incoming planner uses the local modem for an
+absent preset; interpreting that omission as the advertised region's default
+is an interoperability gap. The answer is one of: text only, already joined,
+**add**, **switch**, or
 unsupported (a region or modem we cannot express). It is pure: whether this
 radio can tune there is asked when joining. At EU_868's 250 kHz every 250 kHz
 modem has one slot, so there the modem alone decides.
@@ -1161,8 +1163,13 @@ permission and require local consent. A full channel list or a frequency this ra
 cannot use is refused and said. Beacons are not stored across a reboot, and an
 ignored invitation is gone.
 
-**Sending.** My node → Mesh invitations offers **Broadcast once** and a
-separate periodic switch, off by default. The offered channel is selected
+**Sending.** My node → Mesh invitations is visible only when the primary
+channel and radio can be represented faithfully: a standard modem preset on
+an exact regional frequency slot. Custom modems (including SFNarrow) and
+off-grid frequency overrides have no invitation entry. Their radio settings
+are preserved, and full configurations can be shared through the channel/radio
+QR. Compatible profiles offer **Broadcast once** and a separate periodic
+switch, off by default. The offered channel is selected
 explicitly; the announcement is sent on the primary channel with the current
 radio settings. Its preview names both the offered and transport channels.
 A private channel requires confirmation that the invitation includes its
@@ -1183,10 +1190,11 @@ also advances the periodic deadline. Reception remains enabled independently.
 `mesh_beacon.c` serializes the official port-37 payload: message,
 ChannelSettings (name, PSK and `use_aead`), region, optional preset and an
 explicit frequency slot. A standard preset includes enum zero when LongFast
-is offered. A custom modem such as SFNarrow omits the preset and relies on the
-parameters on which the listener heard it. Arbitrary override frequencies
-that cannot be represented by a regional slot are refused; MeshBeacon has no
-custom-modem or arbitrary-frequency fields. Aether does not retune temporarily
+is offered. Custom modems cannot be offered: the wire reference at protobuf commit
+`8d0ed0c135f91ad1d6f9c60bc341277d64946bce` defines an absent preset as the
+region's default preset. MeshBeacon has no custom-modem or arbitrary-frequency
+fields. Off-grid frequency overrides cannot be represented by a regional slot
+and are refused by the outgoing codec. Aether does not retune temporarily
 to advertise on other presets and does not split invitations into ordinary
 chat messages for older receivers.
 

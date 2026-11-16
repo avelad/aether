@@ -6,9 +6,9 @@
 extern "C" {
 #endif
 
-/* No substitute frequency or modem is advertised. Custom modems omit preset
- * and ride the radio on which the invitation is heard. Off-grid overrides
- * cannot be represented by MeshBeacon and are refused. */
+/* Only standard presets on exact regional slots can be advertised. An absent
+ * preset means the region's default, so neither custom modems nor off-grid
+ * frequency overrides can be represented faithfully. */
 bool mesh_beacon_offer(const mesh_config_t *cfg, uint8_t channel, mesh_beacon_t *out);
 size_t mesh_beacon_encode(const mesh_beacon_t *beacon, uint8_t *out, size_t cap);
 

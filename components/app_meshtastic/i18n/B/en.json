@@ -33,6 +33,5 @@
   "B_SENT": "Invitation transmitted",
   "B_SHARE_NOTE": "The invitation includes the channel name and shared key.",
   "B_TITLE": "Mesh invitations",
-  "B_TRANSPORT": "Broadcast on %s",
-  "B_UNSUPPORTED": "The current frequency cannot be advertised as a MeshBeacon slot."
+  "B_TRANSPORT": "Broadcast on %s"
 }

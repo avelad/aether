@@ -516,11 +516,14 @@ static void own_build(lv_obj_t *parent)
     lv_obj_t *telemetry = info_row(card, AETHER_SYM_BATTERY, N(N_TELEMETRY), telemetry_state, C_T1, telemetry_open);
     lv_obj_t *telemetry_middle = lv_obj_get_child(telemetry, 1);
     s_own_telemetry_state = telemetry_middle ? lv_obj_get_child(telemetry_middle, 1) : NULL;
-    char beacon_state[96];
-    beacon_tx_summary(&cfg, beacon_state, sizeof beacon_state);
-    lv_obj_t *beacon = info_row(card, AETHER_SYM_NODES, B(B_TITLE), beacon_state, C_T1, beacon_tx_open);
-    lv_obj_t *beacon_middle = lv_obj_get_child(beacon, 1);
-    s_own_beacon_state = beacon_middle ? lv_obj_get_child(beacon_middle, 1) : NULL;
+    mesh_beacon_t offer;
+    if (mesh_beacon_offer(&cfg, 0, &offer)) {
+        char beacon_state[96];
+        beacon_tx_summary(&cfg, beacon_state, sizeof beacon_state);
+        lv_obj_t *beacon = info_row(card, AETHER_SYM_NODES, B(B_TITLE), beacon_state, C_T1, beacon_tx_open);
+        lv_obj_t *beacon_middle = lv_obj_get_child(beacon, 1);
+        s_own_beacon_state = beacon_middle ? lv_obj_get_child(beacon_middle, 1) : NULL;
+    }
     lv_obj_add_event_cb(body, own_layout, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_send_event(body, LV_EVENT_SIZE_CHANGED, NULL);
 }

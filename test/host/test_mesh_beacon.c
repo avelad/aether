@@ -44,16 +44,23 @@ int main(void)
     mesh_config_reprepare(&cfg); assert(!mesh_beacon_authorized(&cfg));
     cfg.use_preset = false; cfg.bandwidth_hz = 62500; cfg.spread_factor = 7; cfg.coding_rate = 5; cfg.slot = 4;
     mesh_config_reprepare(&cfg);
-    assert(mesh_beacon_offer(&cfg, 1, &offer) && !offer.has_preset && offer.slot == 4);
-    assert(mesh_beacon_authorize(&cfg));
-    cfg.coding_rate = 6; assert(!mesh_beacon_authorized(&cfg));
-    cfg.override_freq_hz = 869600000; assert(!mesh_beacon_offer(&cfg, 1, &offer));
+    /* Upstream 8d0ed0c1: an absent preset means the region's default, so a
+     * custom 62.5 kHz/SF7 modem cannot be offered even on an exact slot. */
+    assert(mesh_config_frequency_hz(&cfg) == 869618750);
+    assert(!mesh_beacon_offer(&cfg, 1, &offer) && !mesh_beacon_authorize(&cfg));
+    cfg.override_freq_hz = 869617981; /* float32 869.618 MHz from meshtastic.es */
+    assert(!mesh_beacon_offer(&cfg, 1, &offer) && cfg.override_freq_hz == 869617981);
+    cfg.use_preset = true; strcpy(cfg.preset, "LongSlow");
+    cfg.override_freq_hz = 869580000; /* legal 125 kHz channel, off the slot grid */
+    assert(mesh_config_frequency_hz(&cfg) == 869580000 && !mesh_beacon_offer(&cfg, 1, &offer));
     cfg.override_freq_hz = 0; cfg.channels[1].enabled = false;
+    cfg.slot = 2;
     assert(!mesh_beacon_offer(&cfg, 1, &offer));
     assert(!mesh_beacon_interval_valid(3599) && !mesh_beacon_interval_valid(7200));
     assert(mesh_beacon_interval_valid(3600) && mesh_beacon_interval_valid(259200));
     char file[4096];
     cfg.channels[1].enabled = true; cfg.coding_rate = 5;
+    mesh_config_reprepare(&cfg);
     cfg.beacon_enabled = true; cfg.beacon_interval_s = 259200;
     assert(mesh_beacon_authorize(&cfg));
     assert(mesh_config_format(&cfg, file, sizeof file));

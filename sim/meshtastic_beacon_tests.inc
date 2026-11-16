@@ -79,6 +79,16 @@ static void mesh_test_beacon(void)
     mesh_config_save(&cfg); svc_mesh_beacon_configure(&cfg);
     mesh_phy_fake_cad(MESH_CAD_STARTED); settle(900);
     step("beacon: key edits withdraw prepared manual disclosure", !beacon_outgoing(&cfg, start, false));
+    step("beacon: standard preset can be authorized before a profile change",mesh_beacon_authorize(&cfg));
+    cfg.use_preset = false; cfg.bandwidth_hz = 62500; cfg.spread_factor = 7; cfg.coding_rate = 5;
+    cfg.override_freq_hz = 869617981; cfg.beacon_enabled = true;
+    svc_mesh_beacon_configure(&cfg); svc_mesh_test_beacon_due(true);
+    svc_mesh_beacon_snapshot(&status);
+    start = mesh_phy_fake_sent_count();
+    step("beacon: custom profile invalidates saved disclosure authorization",!status.authorized &&
+        svc_mesh_beacon_send() == SVC_MESH_TX_NOT_ALLOWED);
+    settle(500);
+    step("beacon: custom profile never broadcasts a substitute invitation",!beacon_outgoing(&cfg,start,false));
     os_radio_set(OS_RADIO_MESH, false); settle(600);
     step("beacon: radio off refuses manual TX", svc_mesh_beacon_send() == SVC_MESH_TX_NO_RADIO);
 }

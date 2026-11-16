@@ -82,7 +82,7 @@ static void beacon_tx_update(lv_timer_t *timer)
         else if (runtime.state == SVC_MESH_BEACON_FAILED) beacon_tx_feedback(B(B_FAILED), true);
         s_beacon_tx_feedback_state = runtime.state;
     }
-    if (!representable) beacon_tx_feedback(B(B_UNSUPPORTED), true);
+    if (!representable) beacon_tx_feedback(B(B_RADIO_CHANGED), true);
     s_beacon_tx_refreshing = false;
 }
 
@@ -118,13 +118,13 @@ static void beacon_tx_commit_action(bool confirmed)
     if (!beacon_tx_latest()) return;
     uint8_t binding[32];
     if (!mesh_beacon_binding(&s_beacon_tx_next, s_beacon_tx_next.beacon_channel, binding)) {
-        beacon_tx_feedback(B(s_beacon_tx_next.beacon_channel >= MESH_CHANNEL_SLOTS ? B_NEED_CHANNEL : B_UNSUPPORTED), true);
+        beacon_tx_feedback(B(s_beacon_tx_next.beacon_channel >= MESH_CHANNEL_SLOTS ? B_NEED_CHANNEL : B_RADIO_CHANGED), true);
         beacon_tx_update(NULL); return;
     }
     if (confirmed && memcmp(binding, s_beacon_tx_confirm_binding, sizeof binding)) {
         beacon_tx_feedback(B(B_RADIO_CHANGED), true); beacon_tx_update(NULL); return;
     }
-    if (!mesh_beacon_authorize(&s_beacon_tx_next)) { beacon_tx_feedback(B(B_UNSUPPORTED), true); return; }
+    if (!mesh_beacon_authorize(&s_beacon_tx_next)) { beacon_tx_feedback(B(B_RADIO_CHANGED), true); return; }
     if (s_beacon_tx_periodic_action) s_beacon_tx_next.beacon_enabled = true;
     if (!beacon_tx_save() || s_beacon_tx_periodic_action) return;
     const svc_mesh_tx_t result = svc_mesh_beacon_send();
@@ -154,7 +154,7 @@ static void beacon_tx_request(bool periodic)
     s_beacon_tx_periodic_action = periodic;
     if (!beacon_tx_latest()) return;
     if (!mesh_beacon_binding(&s_beacon_tx_next, s_beacon_tx_next.beacon_channel, s_beacon_tx_confirm_binding)) {
-        beacon_tx_feedback(B(s_beacon_tx_next.beacon_channel >= MESH_CHANNEL_SLOTS ? B_NEED_CHANNEL : B_UNSUPPORTED), true);
+        beacon_tx_feedback(B(s_beacon_tx_next.beacon_channel >= MESH_CHANNEL_SLOTS ? B_NEED_CHANNEL : B_RADIO_CHANGED), true);
         beacon_tx_update(NULL); return;
     }
     if (!beacon_tx_private(&s_beacon_tx_next) || mesh_beacon_authorized(&s_beacon_tx_next)) {
@@ -310,6 +310,9 @@ static void beacon_tx_create(lv_obj_t *root)
 static void beacon_tx_open(lv_event_t *event)
 {
     (void)event;
+    /* The profile can change while My node is underneath another view. */
+    mesh_beacon_t offer;
+    if (!mesh_config_load(&s_beacon_tx_edit) || !mesh_beacon_offer(&s_beacon_tx_edit, 0, &offer)) return;
     const os_view_t view = {.on_create = beacon_tx_create, .on_destroy = beacon_tx_destroy};
     os_view_push(&view);
 }

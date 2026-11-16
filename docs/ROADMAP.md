@@ -269,7 +269,7 @@ requirements are resolved.
 | Environment telemetry (receive only) | ✅ | Decoder against vectors from the official meshtastic Python package; hardware functionality checked by the user |
 | Node status (port 36), both ways | ✅ | Codec against protobuf-serialized vectors; hardware functionality checked by the user ([MESHTASTIC §4.5](apps/MESHTASTIC.md#45-node-status)) |
 | Mesh beacons (port 37, receive only) | ✅ | Protobuf-serialized vectors; add or confirmed switch; hardware functionality checked by the user ([MESHTASTIC §4.8](apps/MESHTASTIC.md#48-mesh-beacons)) |
-| Mesh beacon emission (port 37) | 🟢 built / ⛔ stock interoperability | My node → Mesh invitations: one-time or periodic opt-in, 60-byte message, explicit offered channel and private-channel key disclosure confirmation. Zero-hop on the primary transport, current radio only; shared signing/AEAD/CAD/LBT/duty policy. Host protobuf vectors and service/UI simulator checks; physical stock-2.8 interoperability remains owed |
+| Mesh beacon emission (port 37) | 🟢 built / ⛔ stock interoperability | My node → Mesh invitations: one-time or periodic opt-in, 60-byte message, explicit offered channel and private-channel key disclosure confirmation. The entry is available for standard presets on exact regional slots; custom/off-grid profiles (including SFNarrow) omit it. Zero-hop on the primary transport, current radio only; shared signing/AEAD/CAD/LBT/duty policy. Host protobuf vectors and service/UI simulator checks; physical stock-2.8 interoperability remains owed |
 | Detection sensors (port 10, receive only) | ✅ | The firmware's own texts in host tests; hardware functionality checked by the user ([MESHTASTIC §4.6](apps/MESHTASTIC.md#46-detection-sensors)) |
 | Favourites, search, sort | ✅ | |
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck |
@@ -294,6 +294,7 @@ physical validation is tracked separately in the feature rows above.
 
 | Area | Remaining functional gap |
 |---|---|
+| Incoming MeshBeacon defaults | An offer without a preset uses the local modem in the receive planner; stock 2.8.2 defines this as the advertised region's default preset |
 | Human key verification | No `KEY_VERIFICATION_APP` handshake or six-digit comparison/acceptance UI. Cryptographic signature verification authenticates a key; it does not provide this human verification flow |
 | Stock client connection | No Meshtastic `ToRadio`/`FromRadio` serial, TCP or BLE GATT interface for stock phone/desktop clients; the handheld uses its own app |
 | Receive-only modules | Detection-sensor messages can be received; Aether does not originate sensor broadcasts |

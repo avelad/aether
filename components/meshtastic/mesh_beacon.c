@@ -6,7 +6,9 @@
 
 bool mesh_beacon_offer(const mesh_config_t *cfg, uint8_t channel, mesh_beacon_t *out)
 {
-    if (!cfg || !out || channel >= MESH_CHANNEL_SLOTS || !cfg->channels[channel].enabled ||
+    /* An absent offer_preset means the region's default preset, not the
+     * receiver's current custom modem (mesh_beacon.proto at 8d0ed0c1). */
+    if (!cfg || !out || !cfg->use_preset || channel >= MESH_CHANNEL_SLOTS || !cfg->channels[channel].enabled ||
         !cfg->channels[0].enabled || cfg->channels[channel].psk_len > MESH_KEY_MAX) return false;
     memset(out, 0, sizeof *out);
     out->region = cfg->region ? cfg->region : MESH_REGION_EU_868;
