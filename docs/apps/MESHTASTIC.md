@@ -1236,7 +1236,10 @@ MediumFast are selected initially when available. Listening time per entry is
 1, 5, 10 or 15 minutes; the screen shows the total before starting.
 
 A session pauses normal Meshtastic communication and remains active after
-leaving the app. Pending transmissions, retries or queries must finish before
+leaving the app. It holds the OS screen wake lock through exploration and
+home-radio restoration, including outside the app. Completion, Stop and error
+recovery release only this session's hold and restart the normal idle timeout.
+Pending transmissions, retries or queries must finish before
 it starts. The service reserves the LoRa chip against background borrowers;
 foreground radio tools interrupt exploration. A PHY-level receive-only gate
 prevents chat, ACK, query, periodic and direct-driver transmissions. Retuning is

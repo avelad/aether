@@ -133,6 +133,8 @@ checks passive preset exploration on both panels. Service cases cover pending
 traffic, passive RX without chat/node side effects or ACKs, unchanged stored
 settings, physical home-radio restoration, tune/restore failures, Stop,
 reconfiguration, radio-off and private-channel retention on a confirmed switch.
+With the harness wake lock released, the real idle watchdog checks that an
+active exploration stays lit outside the app and terminal paths resume timeout.
 The UI visits selection, progress, background continuation, stop/cancel,
 partial/quiet results, heard detail and apply/cancel in six languages and both
 orientations, checking centred action text and separated metric values.

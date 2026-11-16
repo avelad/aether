@@ -37,6 +37,20 @@ static void discovery_incoming(const mesh_config_t *cfg, uint32_t id)
     step("discovery: incoming fixture builds",n>16);
     mesh_phy_fake_receive(frame,n,-100,4);settle(50);
 }
+static void discovery_screen_idle(bool awake)
+{
+    const int timeout = os_power_screen_timeout();
+    os_power_set_screen_timeout(1);
+    os_power_wake();
+    /* Release only the harness's hold, so this checks the real idle watchdog
+     * rather than a counter that mirrors the discovery implementation. */
+    os_power_wake_unlock();
+    const int64_t until = esp_timer_get_time()+2500000LL;
+    while (esp_timer_get_time()<until) settle(5);
+    step(awake ? "discovery: active session prevents idle sleep outside the app" :
+        "discovery: inactive session allows the ordinary idle timeout",os_power_screen_is_on()==awake);
+    os_power_wake_lock();os_lock_unlock();os_power_set_screen_timeout(timeout);
+}
 static void mesh_test_discovery(void)
 {
     os_app_home();os_radio_set(OS_RADIO_MESH,false);settle(600);
@@ -62,12 +76,14 @@ static void mesh_test_discovery(void)
     step("discovery: ordinary traffic can queue before scan",svc_mesh_send_text(&conv,"Wait for delivery")==SVC_MESH_TX_OK);
     settle(200);
     step("discovery: pending transmission prevents scan",svc_mesh_discovery_start(selected,60)==SVC_MESH_TX_BUSY);
+    discovery_screen_idle(false);
     mesh_phy_fake_cad(MESH_CAD_STARTED);discovery_wait_ready();
     mesh_msgs_clear();mesh_nodedb_clear();
     char before[16384],after[16384];const int before_n=os_store_read(MESH_CONFIG_PATH,before,sizeof before);
     const mesh_radio_cfg_t rf_before=*mesh_phy_fake_cfg();
     step("discovery: scan starts without changing persisted config",svc_mesh_discovery_start(selected,60)==SVC_MESH_TX_OK);
     step("discovery: first dwell opens",discovery_wait_state(SVC_MESH_DISCOVERY_LISTENING));
+    discovery_screen_idle(true);
     const int sent=mesh_phy_fake_sent_count();
     discovery_incoming(&home,0x7d000001);discovery_incoming(&home,0x7d000001);
     mesh_discovery_result_t result;svc_mesh_discovery_item(0,NULL,&result);
@@ -87,6 +103,7 @@ static void mesh_test_discovery(void)
     svc_mesh_test_discovery_due();
     step("discovery: completion restores the original radio",discovery_wait_state(SVC_MESH_DISCOVERY_DONE)&&
         !memcmp(mesh_phy_fake_cfg(),&rf_before,sizeof rf_before));
+    discovery_screen_idle(false);
     const int after_n=os_store_read(MESH_CONFIG_PATH,after,sizeof after);
     step("discovery: home identity, channels and permissions are byte-exact",before_n>0&&after_n==before_n&&!memcmp(before,after,(size_t)before_n));
     svc_mesh_discovery_t state;svc_mesh_discovery_snapshot(&state);
@@ -100,8 +117,9 @@ static void mesh_test_discovery(void)
     step("discovery: another scan can start",svc_mesh_discovery_start(1,60)==SVC_MESH_TX_OK);
     discovery_wait_state(SVC_MESH_DISCOVERY_LISTENING);svc_mesh_discovery_stop();
     step("discovery: stop restores home and retains partial results",discovery_wait_state(SVC_MESH_DISCOVERY_STOPPED));
+    discovery_screen_idle(false);
     discovery_wait_ready();
-    mesh_phy_fake_fail_configure(2);
+    mesh_phy_fake_fail_configure(3);
     step("discovery: tune failure enters restoration",svc_mesh_discovery_start(1,60)==SVC_MESH_TX_OK&&
         discovery_wait_state(SVC_MESH_DISCOVERY_RESTORING));
     settle(150);
@@ -109,8 +127,10 @@ static void mesh_test_discovery(void)
     step("discovery: failed restoration keeps TX gated",state.active&&!state.restored&&
         svc_mesh_send_text(&conv,"Must still not send")==SVC_MESH_TX_BUSY&&
         !mesh_phy()->submit(0x7d00fffe,dummy,sizeof dummy,0));
+    discovery_screen_idle(true);
     step("discovery: restoration retries before releasing the radio",discovery_wait_state(SVC_MESH_DISCOVERY_FAILED)&&
         !memcmp(mesh_phy_fake_cfg(),&rf_before,sizeof rf_before));
+    discovery_screen_idle(false);
     discovery_wait_ready();
     step("discovery: retune interruption test starts",svc_mesh_discovery_start(1,60)==SVC_MESH_TX_OK);
     discovery_wait_state(SVC_MESH_DISCOVERY_LISTENING);
@@ -119,11 +139,13 @@ static void mesh_test_discovery(void)
     mesh_config_t actual;mesh_config_load(&actual);svc_mesh_discovery_snapshot(&state);
     step("discovery: a newer configuration interrupts discovery without overwriting it",!state.active&&
         !strcmp(actual.preset,"MediumFast")&&mesh_phy_fake_cfg()->spread_factor==9);
+    discovery_screen_idle(false);
     step("discovery: new catalog prepares on current region",svc_mesh_discovery_prepare()==SVC_MESH_TX_OK);discovery_wait_ready();
     step("discovery: radio-off interruption test starts",svc_mesh_discovery_start(1,60)==SVC_MESH_TX_OK);
     discovery_wait_state(SVC_MESH_DISCOVERY_LISTENING);os_radio_set(OS_RADIO_MESH,false);settle(1200);
     svc_mesh_discovery_snapshot(&state);
     step("discovery: radio-off cancels scan and remains off",!state.active&&state.restored&&!svc_mesh_running());
+    discovery_screen_idle(false);
     /* The persistence API must preserve a private primary even when a public
      * result uses exactly the same RF profile (no profile-ID transition). */
     mesh_config_t private_cfg;mesh_test_config_defaults(&private_cfg,home.node_num);

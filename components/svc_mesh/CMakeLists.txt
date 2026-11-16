@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "svc_mesh.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_store os_time meshtastic board svc_gnss os_notify os_svc os_i18n nvs_flash esp_timer
+    REQUIRES os_store os_time os_power os_ui meshtastic board svc_gnss os_notify os_svc os_i18n nvs_flash esp_timer
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

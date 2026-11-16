@@ -1,5 +1,17 @@
 /* UI owns catalog creation; the supervisor alone retunes; RX only accumulates.
  * The normal radio/config/router stay untouched throughout the passive lease. */
+static bool s_discovery_screen_held; /* Supervisor-owned, independent of views. */
+static void discovery_screen_hold(bool hold)
+{
+    if (hold == s_discovery_screen_held) return;
+    /* Never called with the mesh mutex held: a view can read mesh state while
+     * owning the UI. Serialize the shared wake-lock count with other UI users. */
+    os_ui_lock();
+    if (hold) os_power_wake_lock();
+    else os_power_wake_unlock();
+    s_discovery_screen_held = hold;
+    os_ui_unlock();
+}
 static bool discovery_supported(const mesh_radio_cfg_t *r)
 {
     return board_lora_supports_region(r->region) &&
@@ -151,6 +163,9 @@ static void discovery_tick(bool want)
 {
     lock();
     if (!s_discovery_state.active) { unlock(); return; }
+    unlock();
+    discovery_screen_hold(true);
+    lock();
     const int64_t now = esp_timer_get_time();
     if (!want || s_want_reconfigure || (board_lora_lent() && !board_lora_lent_to_background())) s_discovery_cancel = true;
     unsigned index = s_discovery_state.current;
@@ -204,7 +219,9 @@ static void discovery_tick(bool want)
         s_discovery_retry_us = esp_timer_get_time() + 2000000LL;
     }
     s_discovery_state.revision++;
+    const bool finished = !s_discovery_state.active;
     unlock();
+    if (finished) discovery_screen_hold(false);
 }
 #ifdef AETHER_SIM
 void svc_mesh_test_discovery_due(void)

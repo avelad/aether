@@ -28,6 +28,8 @@
 #include "mesh_history.h"
 #include "os_store.h"
 #include "os_time.h"
+#include "os_power.h"
+#include "os_ui.h"
 #include "mesh_pkc.h"
 #include "mesh_security.h"
 #include "mesh_presets.h"
