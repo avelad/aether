@@ -48,10 +48,14 @@ static void mesh_test_discovery(void)
     os_radio_set(OS_RADIO_MESH,true);svc_mesh_start();svc_mesh_reconfigure();settle(1500);
     step("discovery: compatible catalog prepares",svc_mesh_discovery_prepare()==SVC_MESH_TX_OK);
     const int lf=discovery_target_index("LongFast",MESH_DISCOVERY_PRESET);
-    step("discovery: all seven EU868 presets plus community and exact home are available",lf>=0&&
+    step("discovery: all seven EU868 presets and exact community home are available",lf>=0&&
         discovery_target_index("LongSlow",MESH_DISCOVERY_PRESET)>=0&&
         discovery_target_index("LongMod",MESH_DISCOVERY_PRESET)>=0&&
         discovery_target_index("ShortTurbo",MESH_DISCOVERY_PRESET)<0);
+    mesh_discovery_target_t active;svc_mesh_discovery_item(0,&active,NULL);
+    step("discovery: active SFNarrow replaces the community template with its exact frequency",
+        discovery_target_index("SFNarrow",MESH_DISCOVERY_CURRENT)==0&&active.radio.freq_hz==869617981u&&
+        discovery_target_index("SFNarrow",MESH_DISCOVERY_COMMUNITY)<0);
     const uint32_t selected=1u|(1u<<(lf>=0?lf:1));
     discovery_wait_ready();
     const mesh_conv_t conv={.channel=0};mesh_phy_fake_cad(MESH_CAD_BUSY);

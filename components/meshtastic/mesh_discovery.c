@@ -85,6 +85,10 @@ void mesh_discovery_catalog(mesh_discovery_t *d, const mesh_config_t *home,
     }
     for (size_t i = 0; i < mesh_community_profile_count; i++) {
         if (mesh_community_profiles[i].region != home->region) continue;
+        /* The active community profile is one choice, represented by its
+         * exact local RF/channel configuration rather than its template. */
+        if (d->count && d->entries[0].target.kind == MESH_DISCOVERY_CURRENT &&
+            !strcmp(home->community_profile,mesh_community_profiles[i].name)) continue;
         mesh_config_defaults(&cfg,0);
         if (mesh_config_apply_community(&cfg,mesh_community_profiles[i].name))
             add(d,&cfg,MESH_DISCOVERY_COMMUNITY,supports);

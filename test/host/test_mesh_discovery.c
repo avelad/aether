@@ -11,6 +11,10 @@ static bool fitted(const mesh_radio_cfg_t *r)
 {
     return r->freq_hz < 2400000000u || r->bandwidth_hz == 406250u || r->bandwidth_hz == 812500u;
 }
+static bool rejects_home_override(const mesh_radio_cfg_t *r)
+{
+    return r->freq_hz != 869617981u && fitted(r);
+}
 static int find(const char *name, mesh_discovery_kind_t kind)
 {
     for (unsigned i=0;i<scan.count;i++)
@@ -40,6 +44,10 @@ int main(void)
     const mesh_config_t *saved[]={&kept};
     mesh_discovery_catalog(&scan,&home,saved,1,fitted);
     CHECK(scan.entries[0].target.radio.freq_hz==869617981u,"exact home override is retained rather than rounded to community slot");
+    CHECK(scan.count==8 && find("SFNarrow",MESH_DISCOVERY_CURRENT)==0 && find("SFNarrow",MESH_DISCOVERY_COMMUNITY)<0,
+        "active SFNarrow replaces its community template even with an exact frequency override and extra private channels");
+    CHECK(scan.entries[0].config.channels[1].psk_len==32 && scan.entries[0].config.channels[1].psk[0]==0x42,
+        "the single active SFNarrow entry retains its private channel");
     CHECK(!scan.entries[0].config.has_pkc_key && !scan.entries[0].config.pkc_private[0],"catalog does not retain identity secrets");
     CHECK(find("LongFast",MESH_DISCOVERY_SAVED)<0,"saved profiles in another region excluded");
     const int lf=find("LongFast",MESH_DISCOVERY_PRESET);
@@ -52,6 +60,13 @@ int main(void)
     CHECK(!next.position_enabled && !next.telemetry_enabled && !next.beacon_enabled,"apply does not share position, telemetry or invitations");
     CHECK(next.channels[0].psk_len==1 && next.channels[0].psk[0]==1 && !next.channels[1].enabled,"apply uses the channels actually explored");
     CHECK(!mesh_discovery_config(&scan.entries[0],&home,&next),"current profile is not an accidental replacement action");
+    mesh_discovery_catalog(&scan,&home,NULL,0,rejects_home_override);
+    CHECK(find("SFNarrow",MESH_DISCOVERY_CURRENT)<0 && find("SFNarrow",MESH_DISCOVERY_COMMUNITY)>=0,
+        "a filtered-out current configuration does not hide the compatible community template");
+    mesh_config_apply_community(&kept,"SFNarrow");kept.slot=3;mesh_config_reprepare(&kept);
+    mesh_discovery_catalog(&scan,&home,saved,1,fitted);
+    CHECK(find("SFNarrow",MESH_DISCOVERY_SAVED)>=0 && find("SFNarrow",MESH_DISCOVERY_COMMUNITY)<0,
+        "an explicitly saved alternate SFNarrow frequency remains available independently of the template");
     CHECK(mesh_discovery_dwell_valid(60)&&mesh_discovery_dwell_valid(300)&&mesh_discovery_dwell_valid(600)&&mesh_discovery_dwell_valid(900)&&!mesh_discovery_dwell_valid(0)&&!mesh_discovery_dwell_valid(1),"bounded dwell choices");
     mesh_config_defaults(&home,0x6b259ffd);home.channels[0].psk[0]=0;mesh_config_reprepare(&home);
     mesh_discovery_catalog(&scan,&home,NULL,0,fitted);scan.entries[0].result.started=true;

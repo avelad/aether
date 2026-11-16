@@ -1227,7 +1227,10 @@ the fitted radio's frequency/bandwidth limits, compatible community profiles,
 the exact current configuration and compatible saved channel sets. Public
 presets use their default public primary and regional frequency slot; they do
 not inherit a custom frequency override. Current and saved entries retain their
-exact channels and frequency. Entries with the same RF parameters but different
+exact channels and frequency. An active community profile has one entry: its
+current configuration takes precedence over the community template, including
+an explicit frequency override and extra private channels. Saved alternate
+configurations remain available. Entries with the same RF parameters but different
 channel sets remain distinct. The current profile, public LongFast and public
 MediumFast are selected initially when available. Listening time per entry is
 1, 5, 10 or 15 minutes; the screen shows the total before starting.

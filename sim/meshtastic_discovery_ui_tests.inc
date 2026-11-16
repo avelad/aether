@@ -1,4 +1,11 @@
 #include "app_meshtastic_i18n_J.inc"
+static unsigned discovery_ui_name_count(lv_obj_t *root,const char *name)
+{
+    if (lv_obj_is_hidden(root)) return 0;
+    unsigned count=lv_obj_check_type(root,&lv_label_class)&&!strcmp(lv_label_get_text(root),name);
+    for (uint32_t i=0;i<lv_obj_get_child_count(root);i++) count+=discovery_ui_name_count(lv_obj_get_child(root,i),name);
+    return count;
+}
 static void discovery_ui_centered(const char *caption)
 {
     lv_obj_t *label=find_by_text(os_modal_is_open()?lv_layer_top():lv_screen_active(),caption);
@@ -90,6 +97,7 @@ static void run_mesh_discovery_ui_test(void)
         os_app_open("meshtastic");settle(60);
         step("discovery UI: reachable through My node",mesh_ui_click(N_STR[lang][N_MY_NODE])&&mesh_ui_click(J_STR[lang][J_TITLE]));
         step("discovery UI: complete compatible list includes LongSlow and LongMod",discovery_ui_checkbox(lv_screen_active(),"LongSlow")&&discovery_ui_checkbox(lv_screen_active(),"LongMod"));
+        step("discovery UI: active SFNarrow appears exactly once",discovery_ui_name_count(lv_screen_active(),"SFNarrow")==1);
         lv_obj_t *choice=discovery_ui_checkbox(lv_screen_active(),"LongFast");
         const bool checked=choice&&lv_obj_has_state(choice,LV_STATE_CHECKED);
         step("discovery UI: tapping a preset name toggles its checkbox",choice&&mesh_ui_click("LongFast")&&
