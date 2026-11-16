@@ -124,10 +124,37 @@ typedef struct {
     ppa_client_handle_t srm, fill;
 #endif
     maps_pixels_t *scratch;
-    /* The CPU wrote into the output: its cache holds lines the PPA's
-     * invalidate of the output window would otherwise throw away. */
-    bool dirty;
+    /* The rows of the output the CPU wrote, [dirty_y0, dirty_y1): its cache
+     * holds lines there that the PPA's invalidate of the output window would
+     * otherwise throw away, and that LVGL must read from memory. Only those
+     * rows are written back -- a frame whose CPU work is a strip along the
+     * top and bottom does not sync the whole 1.2 MB. */
+    int dirty_y0, dirty_y1;
 } engines_t;
+
+static void mark_dirty(engines_t *en, int y0, int y1)
+{
+    if (en->dirty_y0 >= en->dirty_y1) { en->dirty_y0 = y0; en->dirty_y1 = y1; return; }
+    if (y0 < en->dirty_y0) en->dirty_y0 = y0;
+    if (y1 > en->dirty_y1) en->dirty_y1 = y1;
+}
+
+/* Write the dirty rows of a `w`-pixel-wide output back to memory, widened
+ * to whole cache lines (the buffer itself is whole lines, allocate_pixels). */
+static void write_back(engines_t *en, maps_pixels_t *out, int w)
+{
+    if (en->dirty_y0 >= en->dirty_y1) return;
+#ifndef AETHER_SIM
+    size_t start = (size_t)en->dirty_y0 * w * 2 & ~(size_t)127;
+    size_t end = ((size_t)en->dirty_y1 * w * 2 + 127) & ~(size_t)127;
+    if (end > out->bytes) end = out->bytes;
+    if (start < end)
+        esp_cache_msync(out->data + start, end - start, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+#else
+    (void)out; (void)w;
+#endif
+    en->dirty_y0 = en->dirty_y1 = 0;
+}
 
 #ifndef AETHER_SIM
 static bool ppa_blit(engines_t *en, maps_pixels_t *in, int iw, int ih, int ix, int iy,
@@ -135,10 +162,8 @@ static bool ppa_blit(engines_t *en, maps_pixels_t *in, int iw, int ih, int ix, i
                      float scale)
 {
     if (!en->srm) return false;
-    if (en->dirty) {
-        esp_cache_msync(out->data, out->bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
-        en->dirty = false;
-    }
+    /* The dirty rows are the frame's; scratch is only ever the PPA's. */
+    if (out != en->scratch) write_back(en, out, ow);
     ppa_srm_oper_config_t op = {
         .in = {.buffer = in->data, .pic_w = iw, .pic_h = ih, .block_w = bw, .block_h = bh,
                .block_offset_x = ix, .block_offset_y = iy, .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
@@ -184,7 +209,7 @@ static void fill(engines_t *en, maps_pixels_t *dst, int w, int h, maps_raster_fr
 #endif
     uint16_t *p = (uint16_t *)dst->data;
     for (size_t i = 0, n = (size_t)w * h; i < n; i++) p[i] = BACKGROUND;
-    en->dirty = true;
+    mark_dirty(en, 0, h);
     frame->software_ops++;
 }
 
@@ -197,7 +222,7 @@ static void copy_block(engines_t *en, const maps_pixels_t *in, int iw, int ix, i
     const uint16_t *src = (const uint16_t *)in->data + (size_t)iy * iw + ix;
     uint16_t *dst = (uint16_t *)out->data + (size_t)oy * ow + ox;
     for (int y = 0; y < h; y++) memcpy(dst + (size_t)y * ow, src + (size_t)y * iw, (size_t)w * 2);
-    en->dirty = true;
+    mark_dirty(en, oy, oy + h);
 }
 
 /* One tile, `edge` screen pixels wide with its top-left at (t->x, t->y),
@@ -258,7 +283,7 @@ static void place_tile(engines_t *en, const maps_raster_tile_t *t, maps_pixels_t
         uint16_t *o = out + (size_t)y * w;
         for (int x = x0; x < x1; x++) o[x] = row[(x - t->x) * TILE_SRC / e];
     }
-    en->dirty = true;
+    mark_dirty(en, y0, y1);
     frame->software_ops++;
 }
 
@@ -311,7 +336,7 @@ static void *worker(void *unused)
         maps_raster_frame_t frame = {.view = scene.view};
         const uint64_t start = micros();
         if (dst) {
-            en.dirty = false;
+            en.dirty_y0 = en.dirty_y1 = 0;
             /* A screen the tiles cover needs no backdrop: that fill is
              * 1.2 MB of PSRAM traffic a frame. */
             atomic_store(&s_stage, STAGE_FILL);
@@ -325,10 +350,8 @@ static void *worker(void *unused)
 #endif
                 place_tile(&en, &scene.tiles[i], dst, w, h, &frame);
             }
-#ifndef AETHER_SIM
             /* LVGL reads the result through the cache. */
-            if (en.dirty) esp_cache_msync(dst->data, dst->bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
-#endif
+            write_back(&en, dst, w);
         }
         frame.elapsed_us = (uint32_t)(micros() - start);
         atomic_store(&s_stage, STAGE_PUBLISH);

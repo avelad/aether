@@ -68,6 +68,16 @@
  * tile that is still on screen. */
 #define CACHE_MAX   48            /* 48 x 128 KB = 6 MB: a view plus its parents */
 #define POOL_MAX    32            /* live LVGL image objects (no pixels)  */
+/* READING AHEAD OF A ZOOM IN. Past this edge a scaled tile is most of the
+ * way to MAPS_ZOOM_EDGE_UP (424), where the view changes to the next level;
+ * that level's tiles under the view are read from the card now, centre
+ * first, so they are decoded when the level changes rather than starting
+ * then. Zooming out needs none: the parent level is read already. Only what
+ * the cache can hold beside the view and its parents, less PREFETCH_SLACK
+ * for the pan that crosses a tile boundary, and never downloaded. */
+#define PREFETCH_EDGE  352
+#define PREFETCH_SLACK 4
+#define PREFETCH_MAX   32
 /* 0 and 1 are legitimate zooms: z0 is the built-in world tile and z1 is four
  * tiles. They were excluded when z0 was a special case in the renderer; it no
  * longer is, and refusing to zoom out to the whole planet on a map that ships
@@ -153,9 +163,11 @@ static void column_record(int z, int x);
 static void tile_submit(tile_t *tile);
 static lv_timer_t *s_tile_refresh;
 
+static void draw_soon(void);
+
 static void tile_redraw(lv_timer_t *timer)
 {
-    (void)timer;s_tile_refresh=NULL;draw();
+    (void)timer;s_tile_refresh=NULL;draw_soon();
 }
 /* A batch of ready tiles asks for one redraw, rather than repainting the
  * full map once per arrival. */
@@ -1995,8 +2007,32 @@ static void raster_poll(void)
     maps_raster_release();
 }
 
+/* ONE DRAW A FRAME. A drag event, a pinch sample, landed tiles and the
+ * second's tick each move or refill the map, and several of them can fall
+ * between two refreshes: each draw() walks the covering cells, sorts the
+ * card reads and prunes the download queue under its lock. They ask with
+ * draw_soon() instead, and the display's REFR_START -- before LVGL lays out
+ * and renders the frame -- runs the one draw() they share. The refresh
+ * timer pauses itself while nothing is invalid, so asking resumes it. */
+static bool s_draw_wanted;
+
+static void draw_soon(void)
+{
+    if (!s_stage) return;
+    s_draw_wanted = true;
+    lv_timer_t *refresh = lv_display_get_refr_timer(lv_obj_get_display(s_stage));
+    if (refresh) lv_timer_resume(refresh);
+}
+
+static void refresh_start_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_draw_wanted) draw();
+}
+
 static void draw(void)
 {
+    s_draw_wanted = false;          /* whatever asked is answered */
     if (!s_stage) return;
 
     int vw = lv_obj_get_width(s_stage);
@@ -2045,6 +2081,36 @@ static void draw(void)
     const int parent_x0 = (int)floor(tx0 / 2.0);
     const int parent_first = ((parent_x0 % parents) + parents) % parents;
     const int parent_cols = (int)floor(tx1 / 2.0) - parent_x0 + 1;
+    /* The next level's cells under the view, nearest the centre first, as
+     * many as the cache has room for (PREFETCH_EDGE). */
+    typedef struct { int x, y; double distance; } ahead_t;
+    ahead_t ahead[PREFETCH_MAX];
+    int aheads = 0;
+    if (raster && s_edge >= PREFETCH_EDGE && s_zoom < ZOOM_MAX) {
+        const int n2 = 1 << (s_zoom + 1);
+        const double ccx = cx * 2.0, ccy = cy * 2.0;
+        const int cx0 = (int)floor(ccx - half_w * 2.0), cx1 = (int)floor(ccx + half_w * 2.0);
+        const int cy0 = (int)floor(ccy - half_h * 2.0), cy1 = (int)floor(ccy + half_h * 2.0);
+        const int parent_rows = ty1 / 2 - (ty0 < 0 ? 0 : ty0 / 2) + 1;
+        int budget = CACHE_MAX - (tx1 - tx0 + 1) * (ty1 - ty0 + 1) -
+                     parent_cols * parent_rows - PREFETCH_SLACK;
+        if (budget > PREFETCH_MAX) budget = PREFETCH_MAX;
+        for (int y = cy0 < 0 ? 0 : cy0; y <= cy1 && y < n2; y++)
+            for (int x = cx0; x <= cx1; x++) {
+                const double dx = x + 0.5 - ccx, dy = y + 0.5 - ccy;
+                const ahead_t cell = {((x % n2) + n2) % n2, y, dx * dx + dy * dy};
+                if (aheads < budget) { ahead[aheads++] = cell; continue; }
+                int farthest = -1;
+                for (int i = 0; i < aheads; i++)
+                    if (farthest < 0 || ahead[i].distance > ahead[farthest].distance) farthest = i;
+                if (farthest >= 0 && cell.distance < ahead[farthest].distance) ahead[farthest] = cell;
+            }
+        for (int i = 0; i < aheads; i++)            /* nearest first */
+            for (int j = i + 1; j < aheads; j++)
+                if (ahead[j].distance < ahead[i].distance) {
+                    const ahead_t t = ahead[i]; ahead[i] = ahead[j]; ahead[j] = t;
+                }
+    }
     /* Protect every resident tile in the view before reserving jobs for its
      * missing neighbours; traversal order must not evict a visible cache hit. */
     for(int i=0;i<CACHE_MAX;i++) {
@@ -2055,7 +2121,10 @@ static void draw(void)
         bool parent=s_zoom>0 && tile->z==s_zoom-1 &&
             tile->y>=(ty0<0?0:ty0/2) && tile->y<=ty1/2 &&
             ((tile->x-parent_first+parents)%parents)<parent_cols;
-        tile->visible=covered || parent;
+        bool next=false;
+        for(int a=0;a<aheads && !next;a++)
+            next=tile->z==s_zoom+1 && tile->x==ahead[a].x && tile->y==ahead[a].y;
+        tile->visible=covered || parent || next;
         if(tile->pending && !tile->visible) {image_decode_cancel(tile->request);memset(tile,0,sizeof *tile);}
     }
 
@@ -2177,6 +2246,8 @@ static void draw(void)
             for (int x = (int)floor(tx0 / 2.0); x <= (int)floor(tx1 / 2.0); x++)
                 tile_get(s_zoom - 1, ((x % n) + n) % n, y);
     }
+    /* And the level a zoom in is heading for, behind both. */
+    for (int i = 0; i < aheads; i++) tile_get(s_zoom + 1, ahead[i].x, ahead[i].y);
     if (raster) {
         /* Only a grid walked to its end, with no parent left out. */
         scene.opaque = opaque && !parents_dropped &&
@@ -2612,7 +2683,7 @@ static void drag_cb(lv_event_t *e)
     if (s_lon < -180.0) s_lon += 360.0;
     s_followed = true;             /* the user took over; stop re-centring */
     (void)e;
-    draw();
+    draw_soon();
 }
 
 /* The continuous zoom level on screen: z + log2(edge / 256). */
@@ -2708,7 +2779,7 @@ static void frame_tick(lv_timer_t *timer)
         if (s_pinching) {
             s_pinching = false;
             /* A pinch that ended at exactly 1:1 goes back to tile widgets. */
-            draw();
+            draw_soon();
         }
         /* Until every finger lifts, the one left is not a pan. */
         if (n == 0) s_pinch_tail = false;
@@ -2778,7 +2849,7 @@ static void frame_tick(lv_timer_t *timer)
     if (edge != previous_edge || z != previous_z ||
         fabs(previous_lat - s_lat) > 1e-10 || fabs(previous_lon - s_lon) > 1e-10) {
         s_followed = true;          /* the user took over; stop re-centring */
-        draw();
+        draw_soon();
     }
 }
 
@@ -2948,7 +3019,7 @@ static void tick(lv_timer_t *t)
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
     wake_sync((gps_on && st.valid) || ts.pending > 0 || ts.active > 0);
-    draw();
+    draw_soon();
 }
 
 /* --- UI --- */
@@ -3574,6 +3645,7 @@ static void on_create(lv_obj_t *root)
     /* Pinch contacts and finished frames, at LVGL's refresh period. */
     s_frame_timer = lv_timer_create(frame_tick, LV_DEF_REFR_PERIOD, NULL);
     s_timer = lv_timer_create(tick, 1000, NULL);
+    lv_display_add_event_cb(lv_obj_get_display(root), refresh_start_cb, LV_EVENT_REFR_START, NULL);
     lv_obj_update_layout(root);
     if (!restoring && s_focus_wp) {
         const mesh_wp_t *w = mesh_wps_find(s_focus_wp);
@@ -3587,6 +3659,8 @@ static void on_destroy(void)
     os_ui_set_multitouch(false);
     svc_tiles_set_handoff(false);
     if (s_frame_timer) { lv_timer_delete(s_frame_timer); s_frame_timer = NULL; }
+    lv_display_remove_event_cb_with_user_data(lv_display_get_default(), refresh_start_cb, NULL);
+    s_draw_wanted = false;
     /* The worker may still be painting; it drops its frame when it sees the
      * reset, and its buffers go with its task. */
     maps_raster_reset();
@@ -3675,4 +3749,10 @@ bool app_maps_sim_area_preview(void) { return s_area_preview && s_pick.active; }
 int app_maps_sim_zoom(void) { return s_zoom; }
 double app_maps_sim_world(void) {return (double)s_presented.edge*(1<<s_presented.zoom);}
 bool app_maps_sim_raster_off(void) { return s_raster_off; }
+int app_maps_sim_cached(int z)
+{
+    int n = 0;
+    for (int i = 0; i < CACHE_MAX; i++) n += (s_cache[i].valid || s_cache[i].pending) && s_cache[i].z == z;
+    return n;
+}
 #endif

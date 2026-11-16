@@ -105,7 +105,10 @@ drawn on top of it.
   fingers from the first pixel, and the place between them stays under them.
   Tiles exist at whole levels, so a level is drawn magnified up to 1.66x or
   reduced to 0.78x; past that the next level's tiles take over, with its
-  parent level scaled underneath any tile still loading. The switch has a
+  parent level scaled underneath any tile still loading. Past 1.375x the next
+  level's tiles under the view are read from the card ahead of the switch,
+  centre first and only as many as the tile cache holds beside the view, so
+  they are decoded when the level changes. The switch has a
   margin either way, so trembling fingers do not reload tiles. Any scale other
   than 1:1 is composed off the UI task by the P4's PPA (scale and fill) into
   one full-screen picture, on a 1/16 scale grid; markers and rulers follow

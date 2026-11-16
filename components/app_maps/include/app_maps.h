@@ -75,6 +75,8 @@ bool app_maps_sim_area_preview(void);
 double app_maps_sim_world(void);
 /* True while a stalled compositor has the map drawn with tile widgets. */
 bool app_maps_sim_raster_off(void);
+/* Tiles of level z in the cache, decoded or being read. */
+int app_maps_sim_cached(int z);
 #endif
 #ifdef __cplusplus
 }

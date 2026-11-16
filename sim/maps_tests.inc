@@ -516,10 +516,20 @@ static int run_maps_test(void)
         os_ui_sim_touch(px, py + 450, true); settle(12);   /* and the pan goes on */
         os_ui_sim_touch(px, py + 450, false); settle(30);
         step("a leaping pointer does not pan", maps_test_marker_at(ox, oy));
+        /* Reopened, the cache is empty: the next level can only be there
+         * because the partial pinch read it ahead. */
+        os_app_home(); app_maps_focus(fix.lat, fix.lon, NULL);
+        os_app_open("maps"); settle(650);
+        for (int z = 0; z < 20 && maps_test_zoom() > 14; z++) click_text(LV_SYMBOL_MINUS);
+        for (int z = 0; z < 20 && maps_test_zoom() < 14; z++) click_text(LV_SYMBOL_PLUS);
+        settle(60);
+        step("reopened at z14 with nothing of z15", maps_test_zoom() == 14 &&
+             app_maps_sim_cached(15) == 0 && maps_test_marker_at(ox, oy));
         maps_test_pinch(px,py,60,90);
         step("partial pinch keeps an intermediate scale",fabs(app_maps_sim_world()/ldexp(256.0,14)-1.5)<0.001);
         step("partial pinch anchors the image",maps_test_marker_at(px+(ox-px)*3/2,py+(oy-py)*3/2));
         maps_test_shot("pinch-z14-1.5x");
+        step("a view near the next level reads that level ahead", app_maps_sim_cached(15) > 0);
         os_ui_sim_touch2(px-90,py,false,px+90,py,false);settle(50);
         maps_test_pinch(px,py,90,60);
         os_ui_sim_touch2(px-60,py,false,px+60,py,false);settle(250);
