@@ -1044,7 +1044,28 @@ void svc_mesh_test_due_node_prune(void) { s_node_prune_us = 0; }
 
 /* --- what arrives off the air --------------------------------------------- */
 
-static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_step, void *user)
+/* NOTIFICATIONS WAIT UNTIL THE PACKET HAS BEEN HANDLED. The receive handler
+ * runs on mesh_rx, whose stack is 6144 bytes, and on_rx_packet() alone takes
+ * about 1.7 KB of it. A notice posted from inside it would stack
+ * refresh_notes(), os_notify, NVS, the audio cue and printf on top of that
+ * frame, which is enough to overflow the task. So the packet handler only
+ * records what is due, and on_rx() posts it once that frame is gone -- on the
+ * same task and in the same order, so the notices themselves do not change.
+ * Only mesh_rx touches these. */
+enum { NOTE_MSGS = 1, NOTE_MSGS_LOUD = 2, NOTE_WPS = 4, NOTE_WPS_LOUD = 8, NOTE_BEACON = 16 };
+static uint8_t s_rx_notes;
+EXT_RAM_BSS_ATTR static svc_mesh_beacon_t s_rx_beacon_note;
+
+static void defer_notes(bool interrupt) { s_rx_notes |= NOTE_MSGS | (interrupt ? NOTE_MSGS_LOUD : 0); }
+static void defer_wp_notes(bool interrupt) { s_rx_notes |= NOTE_WPS | (interrupt ? NOTE_WPS_LOUD : 0); }
+static void defer_beacon_note(const svc_mesh_beacon_t *e)
+{
+    s_rx_beacon_note = *e;
+    s_rx_notes |= NOTE_BEACON;
+}
+
+static void __attribute__((noinline)) on_rx_packet(const uint8_t *buf, size_t len, int rssi, float snr,
+                                                   int agc_step, void *user)
 {
     if (discovery_receive(buf, len, rssi, snr)) return;
     (void)user;
@@ -1328,7 +1349,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                 if (u.public_key_len == 32) {
                     mesh_nodedb_set_pkc(h.from, u.public_key);
                 }
-                refresh_notes(false);
+                defer_notes(false);
 
                 /* ANSWERING IS HALF THE MECHANISM. A node that asks who we are
                  * and gets nothing back keeps us as "!a0e1c2ca" for ever, and
@@ -1542,12 +1563,12 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                 if (m) svc_mesh_chat_open(h.from);
                 if (m && held && r != MESH_WP_RX_LOCKED) m->wp_id = w.id;
                 request_unknown_sender(h.from);
-                refresh_notes(true);
+                defer_notes(true);
             } else if (r == MESH_WP_RX_NEW || r == MESH_WP_RX_UPDATED) {
                 request_unknown_sender(h.from);
-                refresh_wp_notes(true);
+                defer_wp_notes(true);
             } else if (r == MESH_WP_RX_DELETED) {
-                refresh_wp_notes(false);
+                defer_wp_notes(false);
             }
             break;
         }
@@ -1594,7 +1615,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
             }
             request_unknown_sender(h.from);
 
-            refresh_notes(!reaction);
+            defer_notes(!reaction);
             ESP_LOGD(TAG, "   %s from !%08x%s: \"%s\"", alert ? "alert" : "text",
                      (unsigned)h.from, dm ? " (direct)" : "", text);
             break;
@@ -1631,7 +1652,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
             e->beacon = b;
             unlock();
             request_unknown_sender(h.from);
-            if (fresh && plan.option != MESH_BEACON_JOINED) beacon_note(e);
+            if (fresh && plan.option != MESH_BEACON_JOINED) defer_beacon_note(e);
             ESP_LOGI(TAG, "beacon %08x from !%08x: \"%s\" offer %s (plan %d)",
                      (unsigned)id, (unsigned)h.from, b.message,
                      b.has_channel ? b.channel.name : "-", (int)plan.option);
@@ -1680,7 +1701,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
                 }
             }
             request_unknown_sender(h.from);
-            refresh_notes(kind == MESH_SENSOR_EVENT);
+            defer_notes(kind == MESH_SENSOR_EVENT);
             ESP_LOGD(TAG, "   sensor %s from !%08x: \"%s\"",
                      kind == MESH_SENSOR_STATE ? "state" : "event", (unsigned)h.from, text);
             break;
@@ -1795,6 +1816,16 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_s
         if (verified_signature) mesh_msgs_set_signature(h.from, h.id);
         s_dirty = true;
     }
+}
+
+static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, int agc_step, void *user)
+{
+    on_rx_packet(buf, len, rssi, snr, agc_step, user);
+    const uint8_t due = s_rx_notes;
+    s_rx_notes = 0;
+    if (due & NOTE_MSGS) refresh_notes(due & NOTE_MSGS_LOUD);
+    if (due & NOTE_WPS) refresh_wp_notes(due & NOTE_WPS_LOUD);
+    if (due & NOTE_BEACON) beacon_note(&s_rx_beacon_note);
 }
 
 /* --- tuning --------------------------------------------------------------- */
