@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// clang-tidy over our C/C++ with the rules in .clang-tidy (docs/BUILD-AND-FLASH.md §1.5).
+// clang-tidy over our C/C++ with the rules in .clang-tidy (docs/BUILD-AND-FLASH.md §1.6).
 //
 //   npm run lint                      lines changed since HEAD (staged, unstaged, untracked)
 //   npm run lint -- --base origin/main  lines changed since a revision
@@ -7,6 +7,8 @@
 //   npm run lint -- path/a.c path/b.h whole files, every line
 //   npm run lint -- --diff <paths>    changed lines, only under these files or directories
 //   npm run lint -- --fix ...         also apply clang-tidy's fixes (to the whole file)
+//   --skip-unknown                    files no build compiles are noted, not failed (CI:
+//                                     each board's job lints what that board compiles)
 //
 // By default only the lines a change touches are reported, the way a reviewer
 // reads a diff: the tree predates the rules, and a finding on a line you did
@@ -14,8 +16,9 @@
 // reported or a file could not be parsed.
 //
 // Compile flags come from the compile_commands.json that every ESP-IDF build
-// directory carries (build_t_display_p4 first, then V2, AIR and the
-// co-processor), so a configured or built tree is needed. GCC-only flags are
+// directory carries (the builds in tools/buildsys/builds.mjs: V1 first, then
+// V2, AIR and the co-processors), so a configured or built tree is needed.
+// Under GitHub Actions each finding is also an annotation on the PR. GCC-only flags are
 // dropped and compiler warnings silenced: the GCC build already polices those
 // (tools/ci/check-warnings.mjs). clang-tidy is Espressif's (esp-clang), which
 // knows the P4's RISC-V extensions; CLANG_TIDY overrides it.
@@ -25,14 +28,15 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUILDS } from "../buildsys/builds.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OURS = /^(components|main|coproc\/firmware)\//;
 const SOURCE = /\.(c|cc|cpp)$/;
 const HEADER = /\.(h|hh|hpp|inc)$/;
 
-// Build directories in order of preference: a file in several takes the first.
-const BUILD_ORDER = ["build_t_display_p4", "build_t_display_p4_v2", "build_t_display_p4_air"];
+// Builds in order of preference: a file several compile takes the first's flags.
+const BUILD_ORDER = ["t_display_p4", "t_display_p4_v2", "t_display_p4_air", "coproc_c6", "coproc_c5"];
 
 // GCC options clang rejects ("unknown argument").
 const GCC_ONLY = new Set(["-fno-tree-switch-conversion", "-fstrict-volatile-bitfields", "-fno-shrink-wrap"]);
@@ -40,17 +44,18 @@ const GCC_ONLY_PREFIX = ["-fmacro-prefix-map", "-fdiagnostics-color", "-fno-tree
 
 function usage(msg) {
   if (msg) console.error(msg);
-  console.error("usage: lint.mjs [--base <rev>] [--all] [--diff] [--fix] [-j N] [files...]");
+  console.error("usage: lint.mjs [--base <rev>] [--all] [--diff] [--fix] [--skip-unknown] [-j N] [files...]");
   process.exit(2);
 }
 
-const opts = { base: "HEAD", all: false, diff: false, fix: false, jobs: os.cpus().length, files: [] };
+const opts = { base: "HEAD", all: false, diff: false, fix: false, skipUnknown: false, jobs: os.cpus().length, files: [] };
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === "--base") opts.base = process.argv[++i] ?? usage("--base needs a revision");
   else if (a === "--all") opts.all = true;
   else if (a === "--fix") opts.fix = true;
   else if (a === "--diff") opts.diff = true;
+  else if (a === "--skip-unknown") opts.skipUnknown = true;
   else if (a === "-j") opts.jobs = Number(process.argv[++i]) || usage("-j needs a number");
   else if (a === "-h" || a === "--help") usage();
   else if (a.startsWith("-")) usage(`unknown option ${a}`);
@@ -85,13 +90,10 @@ function findClangTidy() {
 
 // rel path -> argument vector, from every build directory's database.
 function loadDatabase() {
-  const dirs = readdirSync(ROOT)
-    .filter((d) => d.startsWith("build_") && existsSync(path.join(ROOT, d, "compile_commands.json")))
-    .sort((a, b) => rank(a) - rank(b));
-  function rank(d) {
-    const i = BUILD_ORDER.indexOf(d);
-    return i < 0 ? BUILD_ORDER.length : i;
-  }
+  const names = [...BUILD_ORDER, ...Object.keys(BUILDS).filter((n) => !BUILD_ORDER.includes(n))];
+  const dirs = names
+    .map((n) => path.join(BUILDS[n].project, BUILDS[n].buildDir))
+    .filter((d) => existsSync(path.join(ROOT, d, "compile_commands.json")));
   const db = new Map();
   for (const d of dirs) {
     for (const e of JSON.parse(readFileSync(path.join(ROOT, d, "compile_commands.json"), "utf8"))) {
@@ -234,7 +236,7 @@ async function main() {
   const bin = findClangTidy();
   const { db, dirs } = loadDatabase();
   if (!db.size) {
-    console.error("No compile_commands.json in any build_*/ directory. Configure a board first, e.g. npm run build:v1.");
+    console.error("No compile_commands.json in any build directory. Configure a board first, e.g. npm run build:v1.");
     process.exit(2);
   }
 
@@ -315,9 +317,20 @@ async function main() {
 
     shown.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.col - b.col);
     for (const d of [...failed, ...shown]) console.log(d.text.join("\n"));
+    if (process.env.GITHUB_ACTIONS) {
+      // One annotation per finding, on the pull request's diff.
+      const esc = (t) => t.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+      for (const d of [...failed, ...shown]) {
+        console.log(`::error file=${d.file},line=${d.line},col=${d.col},title=${d.check || "clang-tidy"}::${esc(d.message)}`);
+      }
+    }
 
     const scope = (opts.files.length && !opts.diff) || opts.all ? "" : ` on lines changed since ${opts.base}`;
-    for (const f of unparsed) console.log(`lint: ${f} is in no compile database (${dirs.join(", ")}); reconfigure a build that compiles it.`);
+    const where = `(${dirs.join(", ")})`;
+    for (const f of unparsed) {
+      if (opts.skipUnknown) console.log(`lint: ${f} is in no compile database ${where}; another build checks it.`);
+      else console.log(`lint: ${f} is in no compile database ${where}; reconfigure a build that compiles it.`);
+    }
     if (failed.length) console.log(`lint: ${failed.length} parse error(s): those files were not checked.`);
     if (shown.length) {
       const byCheck = new Map();
@@ -327,7 +340,7 @@ async function main() {
     } else if (!failed.length) {
       console.log(`lint: clean${scope} (${units.size} file(s) checked).`);
     }
-    if (shown.length || failed.length || unparsed.length) process.exitCode = 1;
+    if (shown.length || failed.length || (unparsed.length && !opts.skipUnknown)) process.exitCode = 1;
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -90,6 +90,15 @@ jobs:
           node tools/buildsys/build-all.mjs --only ${{ matrix.build }} 2>&1 | tee build.log
       - name: No compiler warnings
         run: node tools/ci/check-warnings.mjs build.log
+      # clang-tidy (.clang-tidy) on the lines the pull request changes, with
+      # this board's compile flags; a file this board does not compile is
+      # another job's (docs/BUILD-AND-FLASH.md §1.6).
+      - name: Lint (clang-tidy, changed lines)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          python "$IDF_PATH/tools/idf_tools.py" install esp-clang
+          node tools/lint/lint.mjs --base "origin/${{ github.base_ref }}" --skip-unknown
       - uses: actions/upload-artifact@v5
         with:
           name: firmware-${{ matrix.board }}

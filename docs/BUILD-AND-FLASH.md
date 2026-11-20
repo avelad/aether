@@ -317,6 +317,7 @@ npm run lint -- --diff components/app_nfc   # changed lines, only under these pa
 npm run lint -- components/os_ui/os_ui.c   # whole files
 npm run lint -- --all                 # every source of ours, every line
 npm run lint -- --fix ...             # also apply clang-tidy's fixes
+npm run lint -- --skip-unknown        # a file no build here compiles is a note, not a failure
 ```
 
 **What it checks.** Two families. *One thing per line*: one declaration per
@@ -341,7 +342,7 @@ pass one commit.
 
 **Where the flags come from.** Every ESP-IDF build directory writes
 `compile_commands.json` at configure time; the linter reads all `build_*/`
-ones (V1 first, then V2, AIR and the co-processor), so the board must have been
+ones (V1 first, then V2, AIR and the co-processors under `coproc/firmware/`), so the board must have been
 built or configured at least once. A source added since then borrows the
 flags of a sibling in its directory. GCC-only options are dropped and compiler
 warnings silenced: the GCC build already polices those
@@ -354,6 +355,12 @@ component another target's build removed (§1.2a); rebuild that board.
 Install it with `python $IDF_PATH/tools/idf_tools.py install esp-clang`, or
 point `CLANG_TIDY` at another binary. clangd reads the same `.clang-tidy`, so
 an editor using clangd with `build_t_display_p4/` shows the findings live.
+
+**In CI.** Each `firmware` job of a pull request installs esp-clang and runs
+`lint.mjs --base origin/<base> --skip-unknown` after its build, with that
+board's compile flags: a file the board does not compile is noted and left to
+the job that does. Findings are annotations on the pull request and fail the
+job.
 
 **Cost.** Measured on an M2 Pro with ten jobs: a change touching two large
 sources (`svc_mesh.c` among them) took 10 s; `--all` 90 s.
