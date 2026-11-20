@@ -1,0 +1,54 @@
+# clang-tidy rules for our C/C++ (components/, main/, coproc/firmware/).
+# `npm run lint` runs them (tools/lint/lint.mjs) and reports only the lines a
+# change touches, so existing code is not a wall of findings; clangd reads the
+# same file and shows the findings in the editor. libraries/ is third-party
+# and never linted (AGENTS.md: warnings in libraries/ are not ours to fix).
+#
+# Two families:
+#  - one thing per line: one declaration per statement, braces on every
+#    branch, no nested ?:, no assignment or ++/-- hidden in a condition, no
+#    else after return, functions that stay readable;
+#  - real bugs: bugprone-* and the clang static analyzer.
+#
+# Left out on purpose, measured over the tree: misc-include-cleaner (8.7k
+# findings, IDF headers are not include-what-you-use clean),
+# readability-implicit-bool-conversion (`if (ptr)` is house C),
+# readability-uppercase-literal-suffix, readability-math-missing-parentheses,
+# cert-err33-c (unchecked snprintf/memcpy results), and
+# bugprone-easily-swappable-parameters / bugprone-narrowing-conversions, which
+# flag ordinary register and sample arithmetic; bugprone-not-null-terminated-result
+# (binary payloads built with memcpy) and misc-redundant-expression (the
+# _Static_assert drift checks between twin enums) flagged intentional code here.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-reserved-identifier,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-switch-missing-default-case,
+  -bugprone-not-null-terminated-result,
+  clang-analyzer-*,
+  -clang-analyzer-security.insecureAPI.*,
+  -clang-analyzer-optin.performance.*,
+  misc-definitions-in-headers,
+  misc-misleading-bidirectional,
+  misc-misleading-identifier,
+  readability-avoid-nested-conditional-operator,
+  readability-braces-around-statements,
+  readability-duplicate-include,
+  readability-else-after-return,
+  readability-function-cognitive-complexity,
+  readability-inconsistent-declaration-parameter-name,
+  readability-isolate-declaration,
+  readability-misleading-indentation,
+  readability-redundant-control-flow,
+  readability-redundant-declaration,
+  readability-simplify-boolean-expr
+CheckOptions:
+  # Default is 25; 546 functions already exceed it. 40 flags the ones that
+  # need splitting without nagging about every state machine.
+  readability-function-cognitive-complexity.Threshold: 40
+  readability-function-cognitive-complexity.IgnoreMacros: true
+HeaderFilterRegex: '.*/(components|main|coproc/firmware)/.*'
+ExcludeHeaderFilterRegex: '.*/libraries/.*'

@@ -23,6 +23,14 @@ docs hold the *why*.
   is in Spanish.
 - **Every commit subject follows Conventional Commits** — see *Commit messages* below.
 - **Attribute AI help in every commit** — see *AI agent attribution* below.
+- **Run `npm run lint` before every commit** that touches C/C++, and fix what it
+  reports. It is clang-tidy with the rules in `.clang-tidy`, on the lines your
+  change touches only, and exits 1 on any finding. Other sessions' uncommitted
+  work shows up too, so restrict it to your paths:
+  `npm run lint -- --diff <your paths>`. A finding that is wrong for that line
+  takes `// NOLINT(<check>): <reason>`, never a bare `NOLINT` or a check turned
+  off. A parse error means the file was not checked — rebuild the board whose
+  `build_*/` lists it. See `docs/BUILD-AND-FLASH.md` §1.6.
 - **Verify, don't assume.** "It compiles" is not evidence. Check what the user would
   actually see (simulator screenshot, on-device behavior). Never write "the framework
   can't do X" into a doc without measuring it.

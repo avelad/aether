@@ -1,0 +1,336 @@
+#!/usr/bin/env node
+// clang-tidy over our C/C++ with the rules in .clang-tidy (docs/BUILD-AND-FLASH.md §1.5).
+//
+//   npm run lint                      lines changed since HEAD (staged, unstaged, untracked)
+//   npm run lint -- --base origin/main  lines changed since a revision
+//   npm run lint -- --all             every source of ours, every line
+//   npm run lint -- path/a.c path/b.h whole files, every line
+//   npm run lint -- --diff <paths>    changed lines, only under these files or directories
+//   npm run lint -- --fix ...         also apply clang-tidy's fixes (to the whole file)
+//
+// By default only the lines a change touches are reported, the way a reviewer
+// reads a diff: the tree predates the rules, and a finding on a line you did
+// not write is not yours to fix in that commit. Exit status 1 when anything is
+// reported or a file could not be parsed.
+//
+// Compile flags come from the compile_commands.json that every ESP-IDF build
+// directory carries (build_t_display_p4 first, then V2, AIR and the
+// co-processor), so a configured or built tree is needed. GCC-only flags are
+// dropped and compiler warnings silenced: the GCC build already polices those
+// (tools/ci/check-warnings.mjs). clang-tidy is Espressif's (esp-clang), which
+// knows the P4's RISC-V extensions; CLANG_TIDY overrides it.
+
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const OURS = /^(components|main|coproc\/firmware)\//;
+const SOURCE = /\.(c|cc|cpp)$/;
+const HEADER = /\.(h|hh|hpp|inc)$/;
+
+// Build directories in order of preference: a file in several takes the first.
+const BUILD_ORDER = ["build_t_display_p4", "build_t_display_p4_v2", "build_t_display_p4_air"];
+
+// GCC options clang rejects ("unknown argument").
+const GCC_ONLY = new Set(["-fno-tree-switch-conversion", "-fstrict-volatile-bitfields", "-fno-shrink-wrap"]);
+const GCC_ONLY_PREFIX = ["-fmacro-prefix-map", "-fdiagnostics-color", "-fno-tree-", "-mlongcalls", "-fzero-init-padding-bits"];
+
+function usage(msg) {
+  if (msg) console.error(msg);
+  console.error("usage: lint.mjs [--base <rev>] [--all] [--diff] [--fix] [-j N] [files...]");
+  process.exit(2);
+}
+
+const opts = { base: "HEAD", all: false, diff: false, fix: false, jobs: os.cpus().length, files: [] };
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i];
+  if (a === "--base") opts.base = process.argv[++i] ?? usage("--base needs a revision");
+  else if (a === "--all") opts.all = true;
+  else if (a === "--fix") opts.fix = true;
+  else if (a === "--diff") opts.diff = true;
+  else if (a === "-j") opts.jobs = Number(process.argv[++i]) || usage("-j needs a number");
+  else if (a === "-h" || a === "--help") usage();
+  else if (a.startsWith("-")) usage(`unknown option ${a}`);
+  else opts.files.push(a);
+}
+
+function git(...args) {
+  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 256 << 20 });
+}
+
+function findClangTidy() {
+  if (process.env.CLANG_TIDY) return process.env.CLANG_TIDY;
+  const tools = path.join(process.env.IDF_TOOLS_PATH || path.join(os.homedir(), ".espressif"), "tools", "esp-clang");
+  if (existsSync(tools)) {
+    const versions = readdirSync(tools).sort().reverse();
+    for (const v of versions) {
+      const bin = path.join(tools, v, "esp-clang", "bin", "clang-tidy");
+      if (existsSync(bin)) return bin;
+    }
+  }
+  try {
+    execFileSync("clang-tidy", ["--version"], { stdio: "ignore" });
+    return "clang-tidy";
+  } catch {
+    console.error(
+      "clang-tidy not found. Install Espressif's: python $IDF_PATH/tools/idf_tools.py install esp-clang\n" +
+        "(or point CLANG_TIDY at a clang-tidy binary).",
+    );
+    process.exit(2);
+  }
+}
+
+// rel path -> argument vector, from every build directory's database.
+function loadDatabase() {
+  const dirs = readdirSync(ROOT)
+    .filter((d) => d.startsWith("build_") && existsSync(path.join(ROOT, d, "compile_commands.json")))
+    .sort((a, b) => rank(a) - rank(b));
+  function rank(d) {
+    const i = BUILD_ORDER.indexOf(d);
+    return i < 0 ? BUILD_ORDER.length : i;
+  }
+  const db = new Map();
+  for (const d of dirs) {
+    for (const e of JSON.parse(readFileSync(path.join(ROOT, d, "compile_commands.json"), "utf8"))) {
+      const rel = path.relative(ROOT, path.resolve(e.directory, e.file));
+      if (!OURS.test(rel) || db.has(rel)) continue;
+      const args = e.arguments ?? splitCommand(e.command);
+      db.set(rel, {
+        directory: e.directory,
+        args: args.filter((a) => !GCC_ONLY.has(a) && !GCC_ONLY_PREFIX.some((p) => a.startsWith(p))),
+      });
+    }
+  }
+  return { db, dirs };
+}
+
+// compile_commands "command" strings: shell words with "..." and \" escapes.
+function splitCommand(cmd) {
+  const out = [];
+  let cur = "";
+  let quote = null;
+  let any = false;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (c === "\\" && i + 1 < cmd.length) {
+      cur += cmd[++i];
+      any = true;
+    } else if (quote) {
+      if (c === quote) quote = null;
+      else cur += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      any = true;
+    } else if (/\s/.test(c)) {
+      if (any) out.push(cur);
+      cur = "";
+      any = false;
+    } else {
+      cur += c;
+      any = true;
+    }
+  }
+  if (any) out.push(cur);
+  return out;
+}
+
+// rel path -> Set of changed line numbers (null = every line), since opts.base.
+function changedLines() {
+  const changed = new Map();
+  let file = null;
+  for (const line of git("diff", "-U0", "--no-color", "--no-ext-diff", opts.base, "--").split("\n")) {
+    if (line.startsWith("+++ ")) {
+      file = line === "+++ /dev/null" ? null : line.slice(6);
+      if (file && !changed.has(file)) changed.set(file, new Set());
+    } else if (file && line.startsWith("@@")) {
+      const m = line.match(/\+(\d+)(?:,(\d+))?/);
+      const start = Number(m[1]);
+      const count = m[2] === undefined ? 1 : Number(m[2]);
+      for (let n = start; n < start + count; n++) changed.get(file).add(n);
+    }
+  }
+  for (const f of git("ls-files", "--others", "--exclude-standard").split("\n")) {
+    if (f) changed.set(f, null);
+  }
+  for (const f of changed.keys()) {
+    if (!OURS.test(f) || !(SOURCE.test(f) || HEADER.test(f)) || !existsSync(path.join(ROOT, f))) {
+      changed.delete(f);
+    }
+  }
+  return changed;
+}
+
+// The flags for a source the database does not list (a file added since the
+// last configure): those of a source in the same directory.
+function borrowFlags(db, rel) {
+  const dir = path.dirname(rel);
+  for (const [other, entry] of db) {
+    if (path.dirname(other) !== dir || path.extname(other) !== path.extname(rel)) continue;
+    const abs = path.join(ROOT, other);
+    return {
+      directory: entry.directory,
+      args: entry.args.map((a) => (a === abs || a === other ? path.join(ROOT, rel) : a)),
+    };
+  }
+  return null;
+}
+
+// The component a header belongs to: components/<name>, main, coproc/firmware.
+function componentOf(rel) {
+  const parts = rel.split("/");
+  if (parts[0] === "components") return parts.slice(0, 2).join("/") + "/";
+  if (parts[0] === "coproc") return "coproc/firmware/";
+  return parts[0] + "/";
+}
+
+function runTidy(bin, dbDir, rel) {
+  const args = [
+    "-p", dbDir,
+    "--quiet",
+    "--extra-arg=-w",
+    "--extra-arg=-Wno-unknown-warning-option",
+    `--config-file=${path.join(ROOT, ".clang-tidy")}`,
+  ];
+  if (opts.fix) args.push("--fix");
+  args.push(path.join(ROOT, rel));
+  return new Promise((resolve) => {
+    const p = spawn(bin, args, { cwd: ROOT });
+    let out = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (out += d));
+    p.on("close", (code) => resolve({ rel, out, code }));
+  });
+}
+
+// "path:line:col: severity: message [check]" plus the lines that follow it.
+const DIAG = /^(.+?):(\d+):(\d+): (warning|error|note): (.*)$/;
+function parse(out) {
+  const diags = [];
+  let cur = null;
+  for (const line of out.split("\n")) {
+    const m = line.match(DIAG);
+    if (m && m[4] !== "note") {
+      cur = {
+        file: path.relative(ROOT, path.resolve(ROOT, m[1])),
+        line: Number(m[2]),
+        col: Number(m[3]),
+        severity: m[4],
+        message: m[5],
+        check: (m[5].match(/\[([^\]]+)\]$/) || [])[1] ?? "",
+        text: [line],
+      };
+      diags.push(cur);
+    } else if (cur && line && !/^\d+ (warnings?|errors?) generated\.$/.test(line) && !/^Suppressed /.test(line) && !/^Use -header-filter/.test(line)) {
+      cur.text.push(line);
+    }
+  }
+  return diags;
+}
+
+async function main() {
+  const bin = findClangTidy();
+  const { db, dirs } = loadDatabase();
+  if (!db.size) {
+    console.error("No compile_commands.json in any build_*/ directory. Configure a board first, e.g. npm run build:v1.");
+    process.exit(2);
+  }
+
+  // Which files to report on, and which lines (null = all).
+  let report;
+  if (opts.diff) {
+    if (!opts.files.length) usage("--diff needs the paths to restrict to");
+    const under = opts.files.map((f) => path.relative(ROOT, path.resolve(f)));
+    report = new Map([...changedLines()].filter(([f]) => under.some((u) => f === u || f.startsWith(u + "/"))));
+  } else if (opts.files.length) {
+    report = new Map(opts.files.map((f) => [path.relative(ROOT, path.resolve(f)), null]));
+  } else if (opts.all) {
+    report = new Map([...db.keys()].map((f) => [f, null]));
+  } else {
+    report = changedLines();
+  }
+  if (!report.size) {
+    console.log(`lint: no C/C++ of ours changed since ${opts.base}.`);
+    return;
+  }
+
+  // Translation units to run: changed sources, plus a changed header's
+  // component sources (a header is only parsed through a source).
+  const units = new Map();
+  const unparsed = [];
+  for (const rel of report.keys()) {
+    if (SOURCE.test(rel)) {
+      const entry = db.get(rel) ?? borrowFlags(db, rel);
+      if (entry) units.set(rel, entry);
+      else unparsed.push(rel);
+    } else {
+      const comp = componentOf(rel);
+      const users = [...db.keys()].filter((s) => s.startsWith(comp));
+      if (!users.length) unparsed.push(rel);
+      for (const s of users) units.set(s, db.get(s));
+    }
+  }
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "aether-lint-"));
+  try {
+    const entries = [...units].map(([rel, e]) => ({ directory: e.directory, file: path.join(ROOT, rel), arguments: e.args }));
+    writeFileSync(path.join(tmp, "compile_commands.json"), JSON.stringify(entries));
+
+    // --fix edits files: one at a time, or two units sharing a header race.
+    const jobs = opts.fix ? 1 : Math.max(1, opts.jobs);
+    const queue = [...units.keys()];
+    const results = [];
+    let done = 0;
+    const tty = process.stderr.isTTY;
+    await Promise.all(
+      Array.from({ length: Math.min(jobs, queue.length) }, async () => {
+        while (queue.length) {
+          results.push(await runTidy(bin, tmp, queue.shift()));
+          if (tty) process.stderr.write(`\rlint: ${++done}/${units.size} files`);
+        }
+      }),
+    );
+    if (tty) process.stderr.write("\r\x1b[K");
+
+    const seen = new Set();
+    const shown = [];
+    const failed = [];
+    for (const r of results) {
+      for (const d of parse(r.out)) {
+        const key = `${d.file}:${d.line}:${d.col}:${d.message}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (d.severity === "error") {
+          failed.push(d); // the file did not parse: never hide that
+          continue;
+        }
+        if (!report.has(d.file)) continue;
+        const lines = report.get(d.file);
+        if (lines && !lines.has(d.line)) continue;
+        shown.push(d);
+      }
+    }
+
+    shown.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.col - b.col);
+    for (const d of [...failed, ...shown]) console.log(d.text.join("\n"));
+
+    const scope = (opts.files.length && !opts.diff) || opts.all ? "" : ` on lines changed since ${opts.base}`;
+    for (const f of unparsed) console.log(`lint: ${f} is in no compile database (${dirs.join(", ")}); reconfigure a build that compiles it.`);
+    if (failed.length) console.log(`lint: ${failed.length} parse error(s): those files were not checked.`);
+    if (shown.length) {
+      const byCheck = new Map();
+      for (const d of shown) byCheck.set(d.check, (byCheck.get(d.check) ?? 0) + 1);
+      console.log(`\nlint: ${shown.length} finding(s)${scope} in ${units.size} file(s) checked:`);
+      for (const [c, n] of [...byCheck].sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(5)}  ${c}`);
+    } else if (!failed.length) {
+      console.log(`lint: clean${scope} (${units.size} file(s) checked).`);
+    }
+    if (shown.length || failed.length || unparsed.length) process.exitCode = 1;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+await main();

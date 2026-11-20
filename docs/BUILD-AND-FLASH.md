@@ -292,6 +292,7 @@ in §2.5.
 "build:c6"     : --only coproc_c6
 "build:c5"     : --only coproc_c5
 "dist"         : re-collect dist/ from existing build dirs, compiling nothing
+"lint"         : clang-tidy on the C/C++ lines changed since HEAD (§1.6)
 "flasher"      : serve the page and open a browser
 "docs"         : serve the documentation site (§3)
 "docs:build"   : write the documentation site to site/ (§3)
@@ -302,6 +303,60 @@ running two at once trades a contended machine for nothing — and the blob swap
 in §1.1 makes the two pairs genuinely ordered.
 
 Expect roughly 20–30 minutes for the full five from cold.
+
+### 1.6 Lint: clang-tidy
+
+`.clang-tidy` at the root holds the rules; `npm run lint`
+(`tools/lint/lint.mjs`) runs them. It is the C/C++ counterpart of ESLint, and
+it runs before every commit (`AGENTS.md`).
+
+```bash
+npm run lint                          # lines changed since HEAD, untracked files whole
+npm run lint -- --base origin/main    # lines changed since a revision
+npm run lint -- --diff components/app_nfc   # changed lines, only under these paths
+npm run lint -- components/os_ui/os_ui.c   # whole files
+npm run lint -- --all                 # every source of ours, every line
+npm run lint -- --fix ...             # also apply clang-tidy's fixes
+```
+
+**What it checks.** Two families. *One thing per line*: one declaration per
+statement (`readability-isolate-declaration`), braces on every branch, no
+nested `?:`, no assignment or `++`/`--` inside a condition, no `else` after
+`return`, and a cognitive-complexity ceiling of 40 per function. *Bugs*:
+`bugprone-*` and the clang static analyzer. The checks left out, and why, are
+listed at the top of `.clang-tidy`. Layout — one statement per line,
+indentation, wrapping — is `.clang-format`'s job, not clang-tidy's.
+
+**Only the lines you touch.** The tree predates the rules: `--all` reports
+about 12 600 findings over 318 files, 11 000 of them missing braces. So the
+default reports a finding only when it sits on a line the diff adds or
+changes, and the exit status is 1 when anything is reported. A changed header
+is checked through every source of its component. `--fix` applies fixes to the
+whole file, not just your lines; review the diff before committing it.
+
+**Exceptions.** A finding that is wrong for that line takes a
+`// NOLINT(<check>): <reason>` on the line, or `// NOLINTNEXTLINE(<check>)`
+above it. Never a bare `NOLINT`, never a check turned off in `.clang-tidy` to
+pass one commit.
+
+**Where the flags come from.** Every ESP-IDF build directory writes
+`compile_commands.json` at configure time; the linter reads all `build_*/`
+ones (V1 first, then V2, AIR and the co-processor), so the board must have been
+built or configured at least once. A source added since then borrows the
+flags of a sibling in its directory. GCC-only options are dropped and compiler
+warnings silenced: the GCC build already polices those
+(`tools/ci/check-warnings.mjs`). A
+parse error is always reported and fails the run — typically a managed
+component another target's build removed (§1.2a); rebuild that board.
+
+**Which clang-tidy.** Espressif's, from `esp-clang` (it knows the P4's
+`xesppie` extension): the newest under `~/.espressif/tools/esp-clang/`.
+Install it with `python $IDF_PATH/tools/idf_tools.py install esp-clang`, or
+point `CLANG_TIDY` at another binary. clangd reads the same `.clang-tidy`, so
+an editor using clangd with `build_t_display_p4/` shows the findings live.
+
+**Cost.** Measured on an M2 Pro with ten jobs: a change touching two large
+sources (`svc_mesh.c` among them) took 10 s; `--all` 90 s.
 
 ---
 
@@ -787,6 +842,8 @@ tools/buildsys/builds.mjs           the four builds, and the two pairs they form
 tools/buildsys/idf-env.mjs          §1.3, the only place that knows about layouts
 tools/buildsys/build-all.mjs        the build driver
 tools/buildsys/collect-dist.mjs     flasher_args.json → dist/ + manifest.json
+tools/lint/lint.mjs                 §1.6, clang-tidy on changed lines
+.clang-tidy                         §1.6, the rules
 tools/flasher/serve.mjs             §2.1
 tools/flasher/public/index.html
 tools/flasher/public/style.css
