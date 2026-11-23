@@ -32,7 +32,7 @@ extern "C" {
 
 /* The longest path this walker will assemble. Long enough for /sdcard plus
  * several nested folders and a 255-byte name, which is what FAT allows. */
-#define OS_DIR_PATH_MAX  512
+#define OS_DIR_PATH_MAX 512
 
 /* The longest single entry name, which is what FAT's long-file-name support
  * allows plus the terminator.
@@ -43,7 +43,7 @@ extern "C" {
  * copied 63 of them, built a path to a directory that does not exist, and
  * showed an empty list -- while Files, three apps over, listed the same folder
  * perfectly. It was reported as "Music does not show my music". */
-#define OS_DIR_NAME_MAX  256
+#define OS_DIR_NAME_MAX 256
 
 typedef struct {
     const char *name;   /* the entry alone, as the filesystem holds it */
@@ -56,11 +56,11 @@ typedef struct {
      * path instead of the label would name a file that does not exist. */
     const char *label;
     const char *path;   /* dir + "/" + name, already joined and bounded */
-    bool        isdir;
-    long        size;   /* bytes; 0 for a directory */
+    bool isdir;
+    long size;   /* bytes; 0 for a directory */
     /* Last modification, from the same stat(). With `size`, what tells a
      * caller that a file it has seen before is still the same file. */
-    time_t      mtime;
+    time_t mtime;
 } os_dir_entry_t;
 
 /* Called once per entry. DIRECTORIES FIRST, THEN FILES, EACH ALPHABETICALLY —

@@ -20,19 +20,19 @@
 #define RING_Q_SOURCES 4
 
 typedef struct {
-    bool     active[RING_Q_SOURCES];
+    bool active[RING_Q_SOURCES];
     uint32_t gen[RING_Q_SOURCES];     /* bumped on every raise */
     uint32_t noted[RING_Q_SOURCES];   /* the gen last reported as fresh */
-    int      shown;                   /* the source on screen, or -1 */
+    int shown;                   /* the source on screen, or -1 */
     uint32_t shown_gen;
 } ring_q_t;
 
 typedef struct {
-    int      top;       /* the source to show, or -1 when nothing rings */
-    int      waiting;   /* the highest active source behind it, or -1 */
-    bool     rebuild;   /* the screen shows a different source than before */
-    bool     ring;      /* start the tone (and the buzz) for `top` */
-    bool     silence;   /* nothing rings: stop, let the screen sleep */
+    int top;       /* the source to show, or -1 when nothing rings */
+    int waiting;   /* the highest active source behind it, or -1 */
+    bool rebuild;   /* the screen shows a different source than before */
+    bool ring;      /* start the tone (and the buzz) for `top` */
+    bool silence;   /* nothing rings: stop, let the screen sleep */
     uint32_t fresh;     /* bit per source raised since the last step */
 } ring_step_t;
 

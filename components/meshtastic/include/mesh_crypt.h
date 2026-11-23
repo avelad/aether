@@ -24,16 +24,14 @@ extern "C" {
  * you the key was wrong: CTR has no authentication, so a wrong key produces
  * plausible rubbish and returns true. Whatever parses the plaintext is the only
  * thing that will notice. */
-bool mesh_crypt_ctr(const uint8_t *key, size_t key_len,
-                    const uint8_t nonce[MESH_NONCE_LEN],
-                    uint8_t *data, size_t len);
+bool mesh_crypt_ctr(
+    const uint8_t *key, size_t key_len, const uint8_t nonce[MESH_NONCE_LEN], uint8_t *data, size_t len);
 
 #define MESH_AEAD_TAG_LEN 12
 /* Channel AEAD: 13-byte nonce, AAD = LE32(from) || LE32(to), 12-byte tag.
  * Unlike PKI there is no extra nonce trailer. Safe with overlapping buffers. */
-bool mesh_crypt_ccm(bool encrypt, const uint8_t *key, size_t key_len,
-                    uint32_t from, uint32_t to, uint32_t packet_id,
-                    const uint8_t *in, size_t len, uint8_t *out, size_t cap);
+bool mesh_crypt_ccm(bool encrypt, const uint8_t *key, size_t key_len, uint32_t from, uint32_t to,
+    uint32_t packet_id, const uint8_t *in, size_t len, uint8_t *out, size_t cap);
 
 #ifdef __cplusplus
 }

@@ -71,9 +71,9 @@ void os_svc_set_enabled(const char *key, bool on);
 /* --- radios --- */
 
 typedef enum {
-    OS_RADIO_RID  = 1u << 0,   /* C6 sniffer: Remote ID, and the scanner feeds */
+    OS_RADIO_RID = 1u << 0,   /* C6 sniffer: Remote ID, and the scanner feeds */
     OS_RADIO_WIFI = 1u << 1,   /* C6 hosted: Wi-Fi station — internet          */
-    OS_RADIO_BT   = 1u << 2,   /* C6 hosted: Bluetooth host — connections/GATT */
+    OS_RADIO_BT = 1u << 2,   /* C6 hosted: Bluetooth host — connections/GATT */
     OS_RADIO_MESH = 1u << 3,   /* LoRa, its own chip                           */
 } os_radio_t;
 
@@ -100,9 +100,9 @@ bool os_radio_any(uint32_t mask);
  * meaning what the person chose; an app that needs one of these asks
  * os_radio_usable(), which is os_radio_any() minus this mask, and the launcher
  * dims it with the reason. */
-void     os_radio_set_unusable(uint32_t mask);
+void os_radio_set_unusable(uint32_t mask);
 uint32_t os_radio_unusable(void);
-bool     os_radio_usable(uint32_t mask);
+bool os_radio_usable(uint32_t mask);
 
 /* Airplane mode: every transmitter off — the whole C6 and LoRa. GNSS and
  * Ethernet are untouched because neither emits. Setting it off does NOT restore
@@ -160,10 +160,10 @@ typedef enum {
 } os_chip_t;
 
 typedef struct {
-    os_chip_t   chip;
+    os_chip_t chip;
     const char *owner;      /* app id; a string literal that outlives the claim */
-    bool        background;
-    bool        tx;         /* transmitting right now */
+    bool background;
+    bool tx;         /* transmitting right now */
 } os_chip_use_t;
 
 #define OS_CHIP_USES_MAX 8
@@ -176,7 +176,7 @@ void os_chip_release_foreground(void);
 /* Mark `owner`'s claims as transmitting or not. */
 void os_chip_set_tx(const char *owner, bool tx);
 /* The claims, oldest first. Returns how many were copied. */
-int  os_chip_uses(os_chip_use_t *out, int max);
+int os_chip_uses(os_chip_use_t *out, int max);
 /* The foreground claim on `chip`, or NULL. */
 const char *os_chip_foreground(os_chip_t chip);
 /* Bumped on every change, for a reader that redraws only when needed. */
@@ -190,8 +190,8 @@ uint32_t os_chip_revision(void);
 /* The wired driver. ON by default: a cable somebody plugged in is a cable they
  * want used, and unlike every radio here it costs nothing to have running --
  * it never touches the co-processor, so the radios carry on as they were. */
-#define OS_SVC_ETH       "eth"
-#define OS_SVC_ETH_DFLT  true
+#define OS_SVC_ETH      "eth"
+#define OS_SVC_ETH_DFLT true
 
 #define OS_SVC_MESH      "mesh_bg"
 #define OS_SVC_MESH_DFLT false
@@ -199,8 +199,8 @@ uint32_t os_chip_revision(void);
 /* Remote ID's default is ON: it is a receive-only safety feature, and a
  * handheld that is silently not listening for aircraft is worse than one that
  * says it isn't. */
-#define OS_SVC_RID       "rid_bg"
-#define OS_SVC_RID_DFLT  true
+#define OS_SVC_RID      "rid_bg"
+#define OS_SVC_RID_DFLT true
 
 #ifdef __cplusplus
 }

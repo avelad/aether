@@ -1,4 +1,5 @@
 #include <atomic>
+#include <cmath>
 /*
  * board — implementation over the LILYGO device driver (C++ singleton), exposing
  * the plain-C board API. The target driver class is chosen by Kconfig; the two
@@ -24,7 +25,8 @@ extern "C" {
 #include <unistd.h>
 
 #include "sdkconfig.h"
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 #include "board_usb_power.h"
 #endif
 #include "esp_log.h"
@@ -62,9 +64,6 @@ extern "C" {
 static const char *TAG = "board";
 static board_info_t s_info;
 
-
-
-
 /* Which peripherals did not come up, for board_degraded(). Empty when all did. */
 static char s_missing[160];
 
@@ -95,9 +94,9 @@ static char s_missing[160];
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 using ScreenType = lilygo_device_driver::t_display_p4::device::ScreenType;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
-#define BOARD_IS_BASE 1
-#define BOARD_IS_V2   0
-#define BOARD_IS_AIR  0
+#define BOARD_IS_BASE      1
+#define BOARD_IS_V2        0
+#define BOARD_IS_AIR       0
 #define BOARD_BACKLIGHT(d) ((d).chip().pt4103)
 #elif defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 /* V2. Same driver CLASS as V1 -- TDisplayP4Driver -- with a different half of
@@ -106,20 +105,21 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 using ScreenType = lilygo_device_driver::t_display_p4::device::ScreenType;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_V2;
-#define BOARD_IS_BASE 0
-#define BOARD_IS_V2   1
-#define BOARD_IS_AIR  0
+#define BOARD_IS_BASE      0
+#define BOARD_IS_V2        1
+#define BOARD_IS_AIR       0
 #define BOARD_BACKLIGHT(d) ((d).chip().sy7200a)
 #elif defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 using Driver = lilygo_device_driver::TDisplayP4AirDriver;
 using ScreenType = lilygo_device_driver::t_display_p4_air::device::ScreenType;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
-#define BOARD_IS_BASE 0
-#define BOARD_IS_V2   0
-#define BOARD_IS_AIR  1
+#define BOARD_IS_BASE      0
+#define BOARD_IS_V2        0
+#define BOARD_IS_AIR       1
 #define BOARD_BACKLIGHT(d) ((d).chip().sy7200a)
 #else
-#error "No LILYGO device selected. Set CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4[_AIR] in sdkconfig.defaults.<target>."
+#error \
+    "No LILYGO device selected. Set CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4[_AIR] in sdkconfig.defaults.<target>."
 #endif
 
 /* WHAT V2 AND THE AIR HAVE IN COMMON, AND WHY IT IS WORTH A NAME.
@@ -129,10 +129,10 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
  * ESP32-C5 co-processor, the BHI260AP with a QMC6309, the LR2021. They differ
  * in the codec (an ES8389 on V2, an ES8390 on the AIR) and in what only one of
  * them carries; those sites test BOARD_IS_V2 or BOARD_IS_AIR. */
-#define BOARD_HAS_AXP517_PMU  (BOARD_IS_V2 || BOARD_IS_AIR)
+#define BOARD_HAS_AXP517_PMU (BOARD_IS_V2 || BOARD_IS_AIR)
 /* The L76K GNSS is on V1 and V2 and NOT on the AIR, which is the one place the
  * three-way split does not line up as base-versus-rest. */
-#define BOARD_HAS_L76K_GNSS   (BOARD_IS_BASE || BOARD_IS_V2)
+#define BOARD_HAS_L76K_GNSS (BOARD_IS_BASE || BOARD_IS_V2)
 
 /* WHAT V1 AND V2 HAVE IN COMMON. The driver shares the whole keyboard
  * expansion between the two revisions -- keyboard, backlight, LEDs, CC1101,
@@ -144,7 +144,7 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
  * DIO11). One LR2021 backend serves all three. */
 /* All three drivers initialize the AW86224 and expose the same RAM playback
  * API; AIR's actuator does not depend on the keyboard expansion. */
-#define BOARD_HAS_AW86224       (BOARD_IS_BASE || BOARD_IS_V2 || BOARD_IS_AIR)
+#define BOARD_HAS_AW86224 (BOARD_IS_BASE || BOARD_IS_V2 || BOARD_IS_AIR)
 
 #if BOARD_HAS_KBD_EXPANSION
 /* The keyboard's backlight, as last set. -1 until an accessory has come up:
@@ -168,17 +168,41 @@ static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
 #if BOARD_IS_V2
 namespace codec_cfg = lilygo_device_driver::t_display_p4::device::es8389;
 using CodecMode = Driver::Es8389OperatingMode;
-static bool codec_ready(Driver &d) { return d.IsEs8389Ready(); }
-static bool codec_set_mode(Driver &d, CodecMode m) { return d.SetEs8389OperatingMode(m); }
-static esp_codec_dev_handle_t codec_out(Driver &d) { return d.es8389_output_codec_dev(); }
-static esp_codec_dev_handle_t codec_in(Driver &d) { return d.es8389_input_codec_dev(); }
+static bool codec_ready(Driver &d)
+{
+    return d.IsEs8389Ready();
+}
+static bool codec_set_mode(Driver &d, CodecMode m)
+{
+    return d.SetEs8389OperatingMode(m);
+}
+static esp_codec_dev_handle_t codec_out(Driver &d)
+{
+    return d.es8389_output_codec_dev();
+}
+static esp_codec_dev_handle_t codec_in(Driver &d)
+{
+    return d.es8389_input_codec_dev();
+}
 #else
 namespace codec_cfg = lilygo_device_driver::t_display_p4_air::device::es8390;
 using CodecMode = Driver::Es8390OperatingMode;
-static bool codec_ready(Driver &d) { return d.IsEs8390Ready(); }
-static bool codec_set_mode(Driver &d, CodecMode m) { return d.SetEs8390OperatingMode(m); }
-static esp_codec_dev_handle_t codec_out(Driver &d) { return d.es8390_output_codec_dev(); }
-static esp_codec_dev_handle_t codec_in(Driver &d) { return d.es8390_input_codec_dev(); }
+static bool codec_ready(Driver &d)
+{
+    return d.IsEs8390Ready();
+}
+static bool codec_set_mode(Driver &d, CodecMode m)
+{
+    return d.SetEs8390OperatingMode(m);
+}
+static esp_codec_dev_handle_t codec_out(Driver &d)
+{
+    return d.es8390_output_codec_dev();
+}
+static esp_codec_dev_handle_t codec_in(Driver &d)
+{
+    return d.es8390_input_codec_dev();
+}
 #endif
 /* The volume as esp_codec_dev takes it, 0..100 on its default curve (-50 dB to
  * 0 dB, 0 = mute) -- the mapping LILYGO's own firmware uses on both boards.
@@ -207,7 +231,9 @@ static bool gnss_sleep_unidentified(Driver &d)
 {
     namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
     using Mode = cpp_bus_driver::Xl95x5::Mode;
-    if (!d.IsXl9535Ready() || !d.chip().xl9535 || !d.chip().l76k) return false;
+    if (!d.IsXl9535Ready() || !d.chip().xl9535 || !d.chip().l76k) {
+        return false;
+    }
     bool ok = d.chip().xl9535->GpioWrite(xg::kGpsWakeUp, 0);
     ok &= d.chip().xl9535->SetGpioMode(xg::kGpsWakeUp, Mode::kOutput);
     ok &= d.chip().l76k->Sleep(true);
@@ -221,7 +247,9 @@ static bool gnss_sleep_unidentified(Driver &d)
  * mounts the card itself and a mount here would only be undone by that one. */
 static bool driver_init_v1(Driver &d)
 {
-    if (!d.InitMinimal()) return false;   /* expander and the LDO rails */
+    if (!d.InitMinimal()) {
+        return false;   /* expander and the LDO rails */
+    }
     bool ok = d.InitBq27220();
     ok &= d.InitSgm38121();
     if (d.InitScreen()) {
@@ -232,8 +260,7 @@ static bool driver_init_v1(Driver &d)
     }
     ok &= d.InitPcf8563();
     ok &= d.InitAw86224();
-    ok &= d.InitEs8311() &&
-          d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
+    ok &= d.InitEs8311() && d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
     if (!gnss_sleep_unidentified(d)) {
         ESP_LOGW(TAG, "GNSS: could not put the receiver to sleep at boot");
     }
@@ -258,7 +285,7 @@ extern "C" esp_err_t board_init(void)
     const int64_t t0 = esp_timer_get_time();
     const bool full = driver_init_v1(d);
     ESP_LOGI(TAG, "driver init %s in %lld ms", full ? "complete" : "INCOMPLETE",
-             (long long)((esp_timer_get_time() - t0) / 1000));
+        (long long)((esp_timer_get_time() - t0) / 1000));
 #else
     const bool full = d.Init(Driver::InitMode::kSync);
 #endif
@@ -310,7 +337,7 @@ extern "C" esp_err_t board_init(void)
     }
 
     s_info.target = kTarget;
-    s_info.model  = d.device_model_info().name;
+    s_info.model = d.device_model_info().name;
     const auto &si = d.screen_info();
     s_info.screen_w = si.width;
     s_info.screen_h = si.height;
@@ -321,8 +348,7 @@ extern "C" esp_err_t board_init(void)
 
     /* The driver detects the panel at boot; board_set_brightness dispatches
      * on the same answer. */
-    s_info.panel = d.screen_type() == ScreenType::kHi8561 ? BOARD_PANEL_TFT
-                                                          : BOARD_PANEL_AMOLED;
+    s_info.panel = d.screen_type() == ScreenType::kHi8561 ? BOARD_PANEL_TFT : BOARD_PANEL_AMOLED;
     /* THE MICROPHONE IS THE CODEC'S ADC: board_record_start() below drives that
      * same codec into kCapture. There is no separate part to probe -- if the
      * codec came up, the capture path is there. */
@@ -363,26 +389,26 @@ extern "C" esp_err_t board_init(void)
         bool tft_only;
     } PARTS[] = {
 #if BOARD_IS_BASE
-        {"touch",     &Driver::IsTouchReady,             false},
+        {"touch", &Driver::IsTouchReady, false},
         /* THE AMOLED HAS NO BACKLIGHT: it is the light source, and its
          * brightness is a DCS command. Asking IsPt4103Ready() on one
          * is asking whether a part that does not exist came up, and the answer
          * is always no -- which is exactly what the first boot on real hardware
          * printed, and what Settings would have shown as a red fault row on a
          * perfectly healthy device. */
-        {"backlight", &Driver::IsScreenBacklightReady,   true},
-        {"gauge",     &Driver::IsBq27220Ready,           false},
-        {"expander",  &Driver::IsXl9535Ready,           false},
-        {"regulator", &Driver::IsSgm38121Ready,         false},
-        {"RTC",       &Driver::IsPcf8563Ready,          false},
-        {"haptics",   &Driver::IsAw86224Ready,          false},
-        {"codec",     &Driver::IsEs8311Ready,           false},
+        {"backlight", &Driver::IsScreenBacklightReady, true},
+        {"gauge", &Driver::IsBq27220Ready, false},
+        {"expander", &Driver::IsXl9535Ready, false},
+        {"regulator", &Driver::IsSgm38121Ready, false},
+        {"RTC", &Driver::IsPcf8563Ready, false},
+        {"haptics", &Driver::IsAw86224Ready, false},
+        {"codec", &Driver::IsEs8311Ready, false},
         /* No GNSS here: it is identified on first use (driver_init_v1), and a
          * failure then reaches board_degraded() through s_gnss_init_failed. */
         /* ICM-20948, or QMI8658 + QMC6309 -- the driver detects which and
          * answers for whichever it found. */
-        {"IMU",       &Driver::IsImuReady,              false},
-        {"radio",     &Driver::IsRadioReady,            false},
+        {"IMU", &Driver::IsImuReady, false},
+        {"radio", &Driver::IsRadioReady, false},
 #elif BOARD_IS_V2
         /* V2, WHICH IS NEITHER OF THE OTHER TWO.
          *
@@ -398,17 +424,17 @@ extern "C" esp_err_t board_init(void)
          *
          * NOT VERIFIED ON HARDWARE. There is no V2 board here; this is what the
          * driver's API says the parts are. */
-        {"touch",     &Driver::IsTouchReady,            false},
-        {"backlight", &Driver::IsScreenBacklightReady,  true},
-        {"PMU",       &Driver::IsAxp517Ready,           false},
-        {"expander",  &Driver::IsXl9535Ready,           false},
-        {"regulator", &Driver::IsSgm38121Ready,         false},
-        {"haptics",   &Driver::IsAw86224Ready,          false},
-        {"codec",     &Driver::IsEs8389Ready,           false},
-        {"GNSS",      &Driver::IsL76kReady,             false},
-        {"IMU",       &Driver::IsBhi260apReady,         false},
-        {"compass",   &Driver::IsQmc6309Ready,          false},
-        {"radio",     &Driver::IsLr2021Ready,           false},
+        {"touch", &Driver::IsTouchReady, false},
+        {"backlight", &Driver::IsScreenBacklightReady, true},
+        {"PMU", &Driver::IsAxp517Ready, false},
+        {"expander", &Driver::IsXl9535Ready, false},
+        {"regulator", &Driver::IsSgm38121Ready, false},
+        {"haptics", &Driver::IsAw86224Ready, false},
+        {"codec", &Driver::IsEs8389Ready, false},
+        {"GNSS", &Driver::IsL76kReady, false},
+        {"IMU", &Driver::IsBhi260apReady, false},
+        {"compass", &Driver::IsQmc6309Ready, false},
+        {"radio", &Driver::IsLr2021Ready, false},
 #else
         /* THE AIR. Close to V2 -- AXP517, SY7200A, BHI260AP + QMC6309, LR2021,
          * the same two panels -- with an ES8390 codec, no L76K and no keyboard
@@ -422,34 +448,39 @@ extern "C" esp_err_t board_init(void)
          * NOT VERIFIED ON HARDWARE. There is no AIR board here; this is what
          * the driver's own API says the parts are. The first boot on a real one
          * is what turns this from plausible into known. */
-        {"touch",     &Driver::IsTouchReady,            false},
-        {"backlight", &Driver::IsScreenBacklightReady,  true},
-        {"PMU",       &Driver::IsAxp517Ready,           false},
-        {"expander",  &Driver::IsXl9535Ready,           false},
-        {"regulator", &Driver::IsSgm38121Ready,         false},
-        {"haptics",   &Driver::IsAw86224Ready,          false},
-        {"codec",     &Driver::IsEs8390Ready,           false},
-        {"IMU",       &Driver::IsBhi260apReady,         false},
-        {"compass",   &Driver::IsQmc6309Ready,          false},
-        {"radio",     &Driver::IsLr2021Ready,           false},
+        {"touch", &Driver::IsTouchReady, false},
+        {"backlight", &Driver::IsScreenBacklightReady, true},
+        {"PMU", &Driver::IsAxp517Ready, false},
+        {"expander", &Driver::IsXl9535Ready, false},
+        {"regulator", &Driver::IsSgm38121Ready, false},
+        {"haptics", &Driver::IsAw86224Ready, false},
+        {"codec", &Driver::IsEs8390Ready, false},
+        {"IMU", &Driver::IsBhi260apReady, false},
+        {"compass", &Driver::IsQmc6309Ready, false},
+        {"radio", &Driver::IsLr2021Ready, false},
 #endif
     };
     s_missing[0] = '\0';
     for (const auto &p : PARTS) {
-        if (p.tft_only && s_info.panel != BOARD_PANEL_TFT) continue;
-        if ((d.*(p.ready))()) continue;
+        if (p.tft_only && s_info.panel != BOARD_PANEL_TFT) {
+            continue;
+        }
+        if ((d.*(p.ready))()) {
+            continue;
+        }
         ESP_LOGW(TAG, "peripheral not ready: %s", p.what);
-        if (s_missing[0]) strlcat(s_missing, ", ", sizeof s_missing);
+        if (s_missing[0]) {
+            strlcat(s_missing, ", ", sizeof s_missing);
+        }
         strlcat(s_missing, p.what, sizeof s_missing);
     }
 
     /* While internal RAM is at its emptiest. See board_jpeg_warm(). */
     board_jpeg_warm();
 
-    ESP_LOGI(TAG, "%s ready — %dx%d panel=%d kbd=%d mic=%d sd=%d%s%s",
-             s_info.model, s_info.screen_w, s_info.screen_h, s_info.panel,
-             s_info.has_keyboard, s_info.has_mic, s_info.sd_mounted,
-             s_missing[0] ? " missing=" : "", s_missing);
+    ESP_LOGI(TAG, "%s ready — %dx%d panel=%d kbd=%d mic=%d sd=%d%s%s", s_info.model, s_info.screen_w,
+        s_info.screen_h, s_info.panel, s_info.has_keyboard, s_info.has_mic, s_info.sd_mounted,
+        s_missing[0] ? " missing=" : "", s_missing);
     return ESP_OK;
 }
 
@@ -461,7 +492,9 @@ extern "C" const char *board_degraded(void)
     if (s_gnss_init_failed) {
         static char with_gnss[sizeof s_missing + 8];
         strlcpy(with_gnss, s_missing, sizeof with_gnss);
-        if (with_gnss[0]) strlcat(with_gnss, ", ", sizeof with_gnss);
+        if (with_gnss[0]) {
+            strlcat(with_gnss, ", ", sizeof with_gnss);
+        }
         strlcat(with_gnss, "GNSS", sizeof with_gnss);
         return with_gnss;
     }
@@ -488,18 +521,25 @@ extern "C" esp_lcd_panel_handle_t board_display_panel(void)
 
 extern "C" esp_err_t board_set_brightness(uint8_t percent)
 {
-    if (percent > 100) percent = 100;
+    if (percent > 100) {
+        percent = 100;
+    }
     auto &d = Driver::GetInstance();
     /* No DSI link to send the command over; os_power sets it again on wake.
      * Dark is the same answer: on a TFT this would light the backlight
      * behind a blank panel. */
-    if (s_stream_down || s_screen_dark) return ESP_ERR_INVALID_STATE;
+    if (s_stream_down || s_screen_dark) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     if (d.screen_type() != ScreenType::kHi8561) {
         /* AMOLED: the panel IS the light source, so the DCS brightness command
          * is the right and only control. */
         const uint8_t level = static_cast<uint8_t>((int)percent * 255 / 100);
-        if (d.chip().rm69a10) { d.chip().rm69a10->SetBrightness(level); return ESP_OK; }
+        if (d.chip().rm69a10) {
+            d.chip().rm69a10->SetBrightness(level);
+            return ESP_OK;
+        }
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -527,7 +567,9 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
         static constexpr uint32_t kFloorPercent = 10;
 
         uint32_t p = percent;
-        if (p > 0 && p < kFloorPercent) p = kFloorPercent;
+        if (p > 0 && p < kFloorPercent) {
+            p = kFloorPercent;
+        }
 
         cpp_bus_driver::Pwm::DutyCycle duty;
         duty.scale = kScale;
@@ -543,14 +585,19 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
 
 extern "C" bool board_mac(uint8_t out[6])
 {
-    if (out == nullptr) return false;
+    if (out == nullptr) {
+        return false;
+    }
     /* The efuse base MAC, which is burned at the factory and identical across
      * reboots and reflashes -- unlike esp_read_mac(ESP_MAC_WIFI_STA), which on
      * this board would ask about a radio that lives on the co-processor. */
     return esp_efuse_mac_get_default(out) == ESP_OK;
 }
 
-extern "C" bool board_sd_mounted(void) { return s_info.sd_mounted; }
+extern "C" bool board_sd_mounted(void)
+{
+    return s_info.sd_mounted;
+}
 
 extern "C" bool board_sd_poll(void)
 {
@@ -585,7 +632,9 @@ extern "C" bool board_sd_poll(void)
     }
 
     int64_t now = esp_timer_get_time();
-    if (now < next_try_us) return false;      /* don't hammer the SDMMC host */
+    if (now < next_try_us) {
+        return false;      /* don't hammer the SDMMC host */
+    }
     next_try_us = now + 2000000;              /* retry about every 2 s */
 
     if (drv.InitSdmmc("/sdcard")) {
@@ -597,18 +646,29 @@ extern "C" bool board_sd_poll(void)
 
 extern "C" void board_sd_unmount(void)
 {
-    if (!s_info.sd_mounted) return;
+    if (!s_info.sd_mounted) {
+        return;
+    }
     Driver::GetInstance().DeinitSdmmc();
     s_info.sd_mounted = false;
 }
 
 extern "C" bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes)
 {
-    if (!s_info.sd_mounted) return false;
-    uint64_t total = 0, freeb = 0;
-    if (esp_vfs_fat_info("/sdcard", &total, &freeb) != ESP_OK) return false;
-    if (total_bytes) *total_bytes = total;
-    if (free_bytes) *free_bytes = freeb;
+    if (!s_info.sd_mounted) {
+        return false;
+    }
+    uint64_t total = 0;
+    uint64_t freeb = 0;
+    if (esp_vfs_fat_info("/sdcard", &total, &freeb) != ESP_OK) {
+        return false;
+    }
+    if (total_bytes) {
+        *total_bytes = total;
+    }
+    if (free_bytes) {
+        *free_bytes = freeb;
+    }
     return true;
 }
 
@@ -628,7 +688,7 @@ static constexpr int kTerminatedSoc = 95;
 /* How long a cable must sit idle below kTerminatedSoc before the battery is
  * called disconnected: long enough to ride out the gauge's 1 s current update
  * and its 20 s cadence in SLEEP when a switch is flipped back on. */
-static constexpr int64_t kDisconnectedUs = 5 * 1000 * 1000;
+static constexpr int64_t kDisconnectedUs = 5LL * 1000 * 1000;
 
 static void bat_defaults(board_battery_t *out)
 {
@@ -646,7 +706,9 @@ static bool gauge_read(board_battery_t *out)
     auto &g = *Driver::GetInstance().chip().bq27220;
 
     cpp_bus_driver::Bq27220::BatteryStatus st;
-    if (!g.GetBatteryStatus(st)) return false;
+    if (!g.GetBatteryStatus(st)) {
+        return false;
+    }
 
     out->present = st.flag.battery_present;
     out->full = st.flag.full_charged;
@@ -707,7 +769,9 @@ static bool gauge_read(board_battery_t *out)
         idle_since = 0;
     } else if (idle_on_cable) {
         const int64_t now = esp_timer_get_time();
-        if (idle_since == 0) idle_since = now;
+        if (idle_since == 0) {
+            idle_since = now;
+        }
         if (now - idle_since >= kDisconnectedUs) {
             out->present = false;
             out->percent = -1;
@@ -753,8 +817,8 @@ static bool gauge_read(board_battery_t *out)
     out->has_temp = true;
 
     out->capacity_mah = static_cast<int>(g.GetRemainingCapacity());
-    out->full_mah     = static_cast<int>(g.GetFullChargeCapacity());
-    out->design_mah   = static_cast<int>(g.GetDesignCapacity());
+    out->full_mah = static_cast<int>(g.GetFullChargeCapacity());
+    out->design_mah = static_cast<int>(g.GetDesignCapacity());
     return true;
 }
 
@@ -772,8 +836,8 @@ static bool gauge_read(board_battery_t *out)
  * one task owns the gauge -- polls it, re-initialises it whenever it has not
  * answered, and leaves the result in a cache that board_battery_read() copies
  * without touching the bus. */
-static constexpr int kGaugePollMs     = 1000;
-static constexpr int kGaugeRetryMs    = 5000;   /* re-init attempts, no faster */
+static constexpr int kGaugePollMs = 1000;
+static constexpr int kGaugeRetryMs = 5000;   /* re-init attempts, no faster */
 static constexpr int kGaugeMissedPolls = 3;     /* silent this long = gone     */
 
 static portMUX_TYPE s_bat_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -824,16 +888,22 @@ static void gauge_task(void *)
         if (!need_init && gauge_read(&b)) {
             missed = 0;
             bat_publish(&b);
-            if (!was_ok) ESP_LOGI(TAG, "gauge: answering");
+            if (!was_ok) {
+                ESP_LOGI(TAG, "gauge: answering");
+            }
             was_ok = true;
         } else {
-            if (missed < kGaugeMissedPolls) missed++;
+            if (missed < kGaugeMissedPolls) {
+                missed++;
+            }
             if (missed >= kGaugeMissedPolls) {
                 /* Whatever brought it back will have reset it, so the next
                  * time it answers it gets the profile again first. */
                 need_init = true;
                 bat_publish_cable_only();
-                if (was_ok) ESP_LOGW(TAG, "gauge: not answering -- on the cable alone");
+                if (was_ok) {
+                    ESP_LOGW(TAG, "gauge: not answering -- on the cable alone");
+                }
                 was_ok = false;
             }
         }
@@ -844,7 +914,9 @@ static void gauge_task(void *)
 
 extern "C" bool board_battery_read(board_battery_t *out)
 {
-    if (out == nullptr) return false;
+    if (out == nullptr) {
+        return false;
+    }
 #if BOARD_IS_BASE
     if (!Driver::GetInstance().chip().bq27220) {
         bat_defaults(out);
@@ -855,8 +927,11 @@ extern "C" bool board_battery_read(board_battery_t *out)
      * cache. That one read happens before the UI exists. */
     if (s_gauge_task == nullptr) {
         board_battery_t b;
-        if (Driver::GetInstance().IsBq27220Ready() && gauge_read(&b)) bat_publish(&b);
-        else bat_publish_cable_only();
+        if (Driver::GetInstance().IsBq27220Ready() && gauge_read(&b)) {
+            bat_publish(&b);
+        } else {
+            bat_publish_cable_only();
+        }
         /* Stack in BYTES (ESP-IDF). The re-init path goes through the
          * driver's logging, which formats. */
         xTaskCreate(gauge_task, "gauge", 4096, nullptr, 2, &s_gauge_task);
@@ -918,10 +993,15 @@ static int s_kbd_seen;      /* consecutive probes that saw the line high, while 
 
 static void kbd_lock(void)
 {
-    if (s_kbd_mux == nullptr) s_kbd_mux = xSemaphoreCreateRecursiveMutex();
+    if (s_kbd_mux == nullptr) {
+        s_kbd_mux = xSemaphoreCreateRecursiveMutex();
+    }
     xSemaphoreTakeRecursive(s_kbd_mux, portMAX_DELAY);
 }
-static void kbd_unlock(void) { xSemaphoreGiveRecursive(s_kbd_mux); }
+static void kbd_unlock(void)
+{
+    xSemaphoreGiveRecursive(s_kbd_mux);
+}
 
 static void kbd_arm_attach_line(void)
 {
@@ -954,8 +1034,7 @@ static bool kbd_bring_up(void)
          * only about the radios beside it -- the TCA8418 has no sleep command
          * and keeps scanning either way. Waking it is what makes the backlight
          * and the indicator LEDs answer. */
-        d.SetKeyboardExpansionOperatingMode(
-            Driver::KeyboardExpansionOperatingMode::kActive);
+        d.SetKeyboardExpansionOperatingMode(Driver::KeyboardExpansionOperatingMode::kActive);
         /* THE NFC READER SLEEPS UNTIL THE NFC APP WANTS IT. Waking the whole
          * accessory above also woke the ST25R3916, and there is no reason for a
          * 13.56 MHz reader to be powered while nobody is reading a card -- it is
@@ -993,8 +1072,7 @@ static void kbd_tear_down(void)
     board_subghz_stop();
     board_nrf_stop();
     kbd_lock();
-    Driver::GetInstance().DeinitKeyboardExpansion(
-        Driver::KeyboardExpansionDeinitMode::kForced);
+    Driver::GetInstance().DeinitKeyboardExpansion(Driver::KeyboardExpansionDeinitMode::kForced);
     kbd_arm_attach_line();
     s_kbd_backlight = -1;
     s_shift = s_fn = s_caps = s_alt = false;
@@ -1009,7 +1087,9 @@ static void kbd_tear_down(void)
 static bool kbd_chip_answers(void)
 {
     auto &d = Driver::GetInstance();
-    if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) return false;
+    if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) {
+        return false;
+    }
     if (d.chip().tca8418->GetFingerCount() != UINT8_MAX) {
         s_kbd_fails = 0;
         return true;
@@ -1041,20 +1121,32 @@ extern "C" bool board_keyboard_probe(void)
 #if BOARD_HAS_KBD_EXPANSION
     auto &d = Driver::GetInstance();
     if (d.IsTca8418Ready()) {
-        if (kbd_line_high()) { s_kbd_fails = 0; return true; }
+        if (kbd_line_high()) {
+            s_kbd_fails = 0;
+            return true;
+        }
         kbd_lock();
         const bool here = kbd_chip_answers() || s_kbd_fails < KBD_FAILS;
         kbd_unlock();
-        if (here) return true;
+        if (here) {
+            return true;
+        }
         kbd_tear_down();
         return false;
     }
-    if (!kbd_line_high()) { s_kbd_seen = 0; return false; }
-    if (++s_kbd_seen < 2) return false;     /* debounce the plug-in */
+    if (!kbd_line_high()) {
+        s_kbd_seen = 0;
+        return false;
+    }
+    if (++s_kbd_seen < 2) {
+        return false;     /* debounce the plug-in */
+    }
     s_kbd_seen = 0;
     const bool up = kbd_bring_up();
     ESP_LOGI(TAG, "keyboard accessory %s", up ? "attached" : "did not come up");
-    if (up) s_info.has_keyboard = true;
+    if (up) {
+        s_info.has_keyboard = true;
+    }
     return up;
 #else
     return false;
@@ -1081,7 +1173,9 @@ extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
     /* The accessory's own SY7200A is `keyboard_sy7200a`. On V2 `sy7200a` is
      * the SCREEN's backlight -- that name would compile there and dim the
      * wrong light. */
-    if (percent > 100) percent = 100;
+    if (percent > 100) {
+        percent = 100;
+    }
     kbd_lock();
     if (!d.IsKeyboardBacklightReady() || d.chip().keyboard_sy7200a == nullptr) {
         kbd_unlock();
@@ -1092,9 +1186,11 @@ extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
      * charge pump on an enable pin: parking the pin low is what actually stops
      * it drawing, and a 0 % duty is a pin that is still being toggled. */
     const bool ok = percent == 0
-        ? d.chip().keyboard_sy7200a->DisableOutput(cpp_bus_driver::Pwm::IdleLevel::kLow)
-        : d.chip().keyboard_sy7200a->SetDuty({.value = percent, .scale = 100});
-    if (ok) s_kbd_backlight = percent;
+                        ? d.chip().keyboard_sy7200a->DisableOutput(cpp_bus_driver::Pwm::IdleLevel::kLow)
+                        : d.chip().keyboard_sy7200a->SetDuty({.value = percent, .scale = 100});
+    if (ok) {
+        s_kbd_backlight = percent;
+    }
     kbd_unlock();
     return ok ? ESP_OK : ESP_FAIL;
 #else
@@ -1116,14 +1212,17 @@ extern "C" bool board_set_keyboard_led(int index, bool on)
 {
 #if BOARD_HAS_KBD_EXPANSION
     using Led = Driver::KeyboardExpansionLed;
-    static const Led MAP[3] = { Led::kLed1, Led::kLed2, Led::kLed3 };
-    if (index < 0 || index > 2) return false;
+    static const Led MAP[3] = {Led::kLed1, Led::kLed2, Led::kLed3};
+    if (index < 0 || index > 2) {
+        return false;
+    }
     kbd_lock();
     const bool ok = Driver::GetInstance().SetKeyboardExpansionLed(MAP[index], on);
     kbd_unlock();
     return ok;
 #else
-    (void)index; (void)on;
+    (void)index;
+    (void)on;
     return false;
 #endif
 }
@@ -1131,39 +1230,66 @@ extern "C" bool board_set_keyboard_led(int index, bool on)
 #if BOARD_HAS_KBD_EXPANSION
 namespace kbd_dev = lilygo_device_driver::t_display_p4::keyboard_expansion::device;
 
-
 static board_key_t key_of(kbd_dev::tca8418::KeyCode k)
 {
     using K = kbd_dev::tca8418::KeyCode;
     switch (k) {
-    case K::kCharacter: return BOARD_KEY_CHAR;
-    case K::kEscape:    return BOARD_KEY_ESC;
-    case K::kBackspace: return BOARD_KEY_BACKSPACE;
-    case K::kEnter:     return BOARD_KEY_ENTER;
-    case K::kTab:       return BOARD_KEY_TAB;
-    case K::kUp:        return BOARD_KEY_UP;
-    case K::kDown:      return BOARD_KEY_DOWN;
-    case K::kLeft:      return BOARD_KEY_LEFT;
-    case K::kRight:     return BOARD_KEY_RIGHT;
-    case K::kCapsLock:  return BOARD_KEY_CAPS;
-    case K::kShift:     return BOARD_KEY_SHIFT;
-    case K::kControl:   return BOARD_KEY_CTRL;
-    case K::kAlt:       return BOARD_KEY_ALT;
-    case K::kMeta:      return BOARD_KEY_LOGO;
-    case K::kFunction:  return BOARD_KEY_FN;
-    case K::kRecord:    return BOARD_KEY_RECORD;
-    case K::kF1:        return BOARD_KEY_F1;
-    case K::kF2:        return BOARD_KEY_F2;
-    case K::kF3:        return BOARD_KEY_F3;
-    case K::kF4:        return BOARD_KEY_F4;
-    case K::kF5:        return BOARD_KEY_F5;
-    case K::kF6:        return BOARD_KEY_F6;
-    case K::kF7:        return BOARD_KEY_F7;
-    case K::kF8:        return BOARD_KEY_F8;
-    case K::kF9:        return BOARD_KEY_F9;
-    case K::kF10:       return BOARD_KEY_F10;
-    case K::kF11:       return BOARD_KEY_F11;
-    default:            return BOARD_KEY_NONE;
+    case K::kCharacter:
+        return BOARD_KEY_CHAR;
+    case K::kEscape:
+        return BOARD_KEY_ESC;
+    case K::kBackspace:
+        return BOARD_KEY_BACKSPACE;
+    case K::kEnter:
+        return BOARD_KEY_ENTER;
+    case K::kTab:
+        return BOARD_KEY_TAB;
+    case K::kUp:
+        return BOARD_KEY_UP;
+    case K::kDown:
+        return BOARD_KEY_DOWN;
+    case K::kLeft:
+        return BOARD_KEY_LEFT;
+    case K::kRight:
+        return BOARD_KEY_RIGHT;
+    case K::kCapsLock:
+        return BOARD_KEY_CAPS;
+    case K::kShift:
+        return BOARD_KEY_SHIFT;
+    case K::kControl:
+        return BOARD_KEY_CTRL;
+    case K::kAlt:
+        return BOARD_KEY_ALT;
+    case K::kMeta:
+        return BOARD_KEY_LOGO;
+    case K::kFunction:
+        return BOARD_KEY_FN;
+    case K::kRecord:
+        return BOARD_KEY_RECORD;
+    case K::kF1:
+        return BOARD_KEY_F1;
+    case K::kF2:
+        return BOARD_KEY_F2;
+    case K::kF3:
+        return BOARD_KEY_F3;
+    case K::kF4:
+        return BOARD_KEY_F4;
+    case K::kF5:
+        return BOARD_KEY_F5;
+    case K::kF6:
+        return BOARD_KEY_F6;
+    case K::kF7:
+        return BOARD_KEY_F7;
+    case K::kF8:
+        return BOARD_KEY_F8;
+    case K::kF9:
+        return BOARD_KEY_F9;
+    case K::kF10:
+        return BOARD_KEY_F10;
+    case K::kF11:
+        return BOARD_KEY_F11;
+    default:
+        return BOARD_KEY_NONE;
     }
 }
 #endif
@@ -1171,16 +1297,22 @@ static board_key_t key_of(kbd_dev::tca8418::KeyCode k)
 extern "C" bool board_read_key(board_key_event_t *out)
 {
 #if BOARD_HAS_KBD_EXPANSION
-    if (out == nullptr) return false;
+    if (out == nullptr) {
+        return false;
+    }
     auto &d = Driver::GetInstance();
-    if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) return false;
+    if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) {
+        return false;
+    }
     /* THE LINE SAYS WHETHER THERE IS ANYTHING TO READ. The interrupt is active
      * low, so high is an empty FIFO and no bus traffic is needed -- and once
      * the line is low and the chip has stopped answering, the accessory is on
      * its way out: leave the bus alone (each failed read prints two lines on
      * the console, from this task, fifty times a second) until
      * board_keyboard_probe() tears it down. */
-    if (kbd_line_high() || s_kbd_fails >= KBD_FAILS) return false;
+    if (kbd_line_high() || s_kbd_fails >= KBD_FAILS) {
+        return false;
+    }
 
     kbd_lock();
     const bool answers = kbd_chip_answers();
@@ -1190,16 +1322,23 @@ extern "C" bool board_read_key(board_key_event_t *out)
         got = d.chip().tca8418->ReadKeyEvent(&ev);
         /* Drained: clear the key-event flag, or the line stays low for good
          * and every tick goes back to the bus for nothing. */
-        if (!got)
+        if (!got) {
             d.chip().tca8418->ClearIrqFlag(cpp_bus_driver::Tca8418::IrqFlag::kKeyEvents);
+        }
     }
     kbd_unlock();
-    if (!got) return false;
+    if (!got) {
+        return false;
+    }
     /* The same FIFO carries GPIO events, which this keyboard does not use. */
-    if (ev.event_type != cpp_bus_driver::Tca8418::EventType::kKeypad) return false;
+    if (ev.event_type != cpp_bus_driver::Tca8418::EventType::kKeypad) {
+        return false;
+    }
 
     const std::size_t idx = (std::size_t)ev.num - 1;   /* events are 1-based */
-    if (ev.num == 0 || idx >= kbd_dev::tca8418::kMap.size()) return false;
+    if (ev.num == 0 || idx >= kbd_dev::tca8418::kMap.size()) {
+        return false;
+    }
     const auto &m = kbd_dev::tca8418::kMap[idx];
 
     *out = board_key_event_t{};
@@ -1211,11 +1350,22 @@ extern "C" bool board_read_key(board_key_event_t *out)
      * the shift that letter sees. Caps latches on the press and ignores the
      * release; the other two follow the key. */
     switch (out->key) {
-    case BOARD_KEY_SHIFT: s_shift = ev.press_flag; break;
-    case BOARD_KEY_FN:    s_fn    = ev.press_flag; break;
-    case BOARD_KEY_ALT:   s_alt   = ev.press_flag; break;
-    case BOARD_KEY_CAPS:  if (ev.press_flag) s_caps = !s_caps; break;
-    default: break;
+    case BOARD_KEY_SHIFT:
+        s_shift = ev.press_flag;
+        break;
+    case BOARD_KEY_FN:
+        s_fn = ev.press_flag;
+        break;
+    case BOARD_KEY_ALT:
+        s_alt = ev.press_flag;
+        break;
+    case BOARD_KEY_CAPS:
+        if (ev.press_flag) {
+            s_caps = !s_caps;
+        }
+        break;
+    default:
+        break;
     }
 
     if (out->key == BOARD_KEY_CHAR) {
@@ -1225,9 +1375,13 @@ extern "C" bool board_read_key(board_key_event_t *out)
          * would turn ',' into ','. Applying case only to the base legend is
          * what makes both layers behave. */
         char c = (s_fn && m.function_character) ? m.function_character : m.character;
-        if (!s_fn && (s_shift != s_caps) && c >= 'a' && c <= 'z') c = (char)(c - 32);
+        if (!s_fn && (s_shift != s_caps) && c >= 'a' && c <= 'z') {
+            c = (char)(c - 32);
+        }
         out->ch = c;
-        if (c == '\0') out->key = BOARD_KEY_NONE;
+        if (c == '\0') {
+            out->key = BOARD_KEY_NONE;
+        }
     }
     return out->key != BOARD_KEY_NONE;
 #else
@@ -1239,9 +1393,8 @@ extern "C" bool board_read_key(board_key_event_t *out)
 extern "C" uint8_t board_keyboard_modifiers(void)
 {
 #if BOARD_HAS_KBD_EXPANSION
-    return (uint8_t)((s_caps ? BOARD_MOD_CAPS : 0u) |
-                     (s_fn   ? BOARD_MOD_FN   : 0u) |
-                     (s_alt  ? BOARD_MOD_ALT  : 0u));
+    return (
+        uint8_t)((s_caps ? BOARD_MOD_CAPS : 0u) | (s_fn ? BOARD_MOD_FN : 0u) | (s_alt ? BOARD_MOD_ALT : 0u));
 #else
     return 0;
 #endif
@@ -1250,7 +1403,9 @@ extern "C" uint8_t board_keyboard_modifiers(void)
 extern "C" int board_battery_percent(void)
 {
     board_battery_t b;
-    if (board_battery_read(&b) && b.present) return b.percent;
+    if (board_battery_read(&b) && b.present) {
+        return b.percent;
+    }
     return -1;
 }
 
@@ -1304,22 +1459,25 @@ static inline bool panel_is_hi8561(Driver &d)
  * and a release arriving 30 ms late is not something a finger can feel. */
 #define TOUCH_GRACE_MS 30
 
-static bool     s_touch_down;
-static int      s_touch_x, s_touch_y;
-static int64_t  s_touch_last_us;
+static bool s_touch_down;
+static int s_touch_x, s_touch_y;
+static int64_t s_touch_last_us;
 
 template <typename Touch>
 static bool read_touch_point(Touch *touch, int *x, int *y)
 {
-    if (touch == nullptr) return false;
+    if (touch == nullptr) {
+        return false;
+    }
 
     cpp_bus_driver::TouchFrame frame;
-    const bool got = (touch->ReadPrimaryTouch(&frame) ==
-                      cpp_bus_driver::TouchReadStatus::kSuccess);
+    const bool got = (touch->ReadPrimaryTouch(&frame) == cpp_bus_driver::TouchReadStatus::kSuccess);
 
     if (got) {
         for (uint8_t i = 0; i < frame.contact_count && i < frame.contacts.size(); i++) {
-            if (frame.contacts[i].id == 0) continue;   /* edge event, no coords */
+            if (frame.contacts[i].id == 0) {
+                continue;   /* edge event, no coords */
+            }
             s_touch_x = frame.contacts[i].x;
             s_touch_y = frame.contacts[i].y;
             s_touch_down = true;
@@ -1334,8 +1492,7 @@ static bool read_touch_point(Touch *touch, int *x, int *y)
      * coordinates, or a frame that momentarily reports nothing at all. On this
      * hardware all three happen mid-press, and only a press already under way
      * gets the benefit of the doubt. See TOUCH_GRACE_MS for why it is short. */
-    if (s_touch_down &&
-        esp_timer_get_time() - s_touch_last_us < TOUCH_GRACE_MS * 1000) {
+    if (s_touch_down && esp_timer_get_time() - s_touch_last_us < TOUCH_GRACE_MS * 1000LL) {
         *x = s_touch_x;
         *y = s_touch_y;
         return true;
@@ -1355,31 +1512,40 @@ static bool read_touch_point(Touch *touch, int *x, int *y)
 #define TOUCH_MULTI_SLOTS 5
 
 static board_touch_point_t s_multi[TOUCH_MULTI_SLOTS];
-static int64_t             s_multi_us[TOUCH_MULTI_SLOTS];
-static int                 s_multi_n;
+static int64_t s_multi_us[TOUCH_MULTI_SLOTS];
+static int s_multi_n;
 
 template <typename Touch>
 static int read_touch_points(Touch *touch, board_touch_point_t *pts, int max)
 {
-    if (touch == nullptr) return 0;
+    if (touch == nullptr) {
+        return 0;
+    }
 
     cpp_bus_driver::TouchFrame frame;
-    const bool got = (touch->ReadTouchFrame(&frame) ==
-                      cpp_bus_driver::TouchReadStatus::kSuccess);
+    const bool got = (touch->ReadTouchFrame(&frame) == cpp_bus_driver::TouchReadStatus::kSuccess);
     const int64_t now = esp_timer_get_time();
 
     if (got) {
         for (uint8_t i = 0; i < frame.contact_count && i < frame.contacts.size(); i++) {
             const cpp_bus_driver::TouchContact &c = frame.contacts[i];
-            if (c.id == 0) continue;                   /* edge event, no coords */
+            if (c.id == 0) {
+                continue;                   /* edge event, no coords */
+            }
             int slot = -1;
-            for (int k = 0; k < s_multi_n; k++)
-                if (s_multi[k].id == c.id) { slot = k; break; }
+            for (int k = 0; k < s_multi_n; k++) {
+                if (s_multi[k].id == c.id) {
+                    slot = k;
+                    break;
+                }
+            }
             if (slot < 0) {
-                if (s_multi_n >= TOUCH_MULTI_SLOTS) continue;
+                if (s_multi_n >= TOUCH_MULTI_SLOTS) {
+                    continue;
+                }
                 slot = s_multi_n++;
             }
-            s_multi[slot] = { c.id, c.x, c.y };
+            s_multi[slot] = {c.id, c.x, c.y};
             s_multi_us[slot] = now;
         }
     }
@@ -1388,7 +1554,9 @@ static int read_touch_points(Touch *touch, board_touch_point_t *pts, int max)
      * the rest in the order they went down. */
     int kept = 0;
     for (int k = 0; k < s_multi_n; k++) {
-        if (now - s_multi_us[k] >= TOUCH_GRACE_MS * 1000) continue;
+        if (now - s_multi_us[k] >= TOUCH_GRACE_MS * 1000LL) {
+            continue;
+        }
         s_multi[kept] = s_multi[k];
         s_multi_us[kept] = s_multi_us[k];
         kept++;
@@ -1396,13 +1564,17 @@ static int read_touch_points(Touch *touch, board_touch_point_t *pts, int max)
     s_multi_n = kept;
 
     const int n = s_multi_n < max ? s_multi_n : max;
-    for (int k = 0; k < n; k++) pts[k] = s_multi[k];
+    for (int k = 0; k < n; k++) {
+        pts[k] = s_multi[k];
+    }
     return n;
 }
 
 extern "C" int board_touch_read_multi(board_touch_point_t *pts, int max)
 {
-    if (pts == nullptr || max <= 0) return 0;
+    if (pts == nullptr || max <= 0) {
+        return 0;
+    }
     auto &d = Driver::GetInstance();
     if (!panel_is_hi8561(d)) {
         return read_touch_points(d.chip().gt9895.get(), pts, max);
@@ -1429,10 +1601,14 @@ extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *p
 {
     /* Nothing to copy into while the stream is down: LVGL is told the frame is
      * done, and the wake redraws the whole screen anyway. */
-    if (s_stream_down) return false;
+    if (s_stream_down) {
+        return false;
+    }
     s_flush_busy = true;   /* before, or a fast completion could be overwritten */
     const bool started = screen_flush(Driver::GetInstance(), x1, y1, x2, y2, px);
-    if (!started) s_flush_busy = false;
+    if (!started) {
+        s_flush_busy = false;
+    }
     return started;
 }
 
@@ -1444,18 +1620,15 @@ static bool screen_flush(Driver &d, int x1, int y1, int x2, int y2, const void *
      * exactly what an unrotated 1232-wide flush did to this 568-wide panel, and
      * it presented as a random crash rather than as a bad argument. Refusing
      * costs one frame; the alternative costs the heap. */
-    if (x1 < 0 || y1 < 0 || x2 <= x1 || y2 <= y1 ||
-        x2 > s_info.screen_w || y2 > s_info.screen_h) {
-        ESP_LOGE(TAG, "flush (%d,%d)-(%d,%d) outside %dx%d — dropped",
-                 x1, y1, x2, y2, s_info.screen_w, s_info.screen_h);
+    if (x1 < 0 || y1 < 0 || x2 <= x1 || y2 <= y1 || x2 > s_info.screen_w || y2 > s_info.screen_h) {
+        ESP_LOGE(TAG, "flush (%d,%d)-(%d,%d) outside %dx%d — dropped", x1, y1, x2, y2, s_info.screen_w,
+            s_info.screen_h);
         return false;
     }
     if (!panel_is_hi8561(d)) {
-        return d.chip().rm69a10 &&
-               d.chip().rm69a10->SendColorStreamCoordinate(x1, y1, x2, y2, px);
+        return d.chip().rm69a10 && d.chip().rm69a10->SendColorStreamCoordinate(x1, y1, x2, y2, px);
     }
-    return d.chip().hi8561 &&
-           d.chip().hi8561->SendColorStreamCoordinate(x1, y1, x2, y2, px);
+    return d.chip().hi8561 && d.chip().hi8561->SendColorStreamCoordinate(x1, y1, x2, y2, px);
 }
 
 extern "C" void board_backlight_on(void)
@@ -1478,8 +1651,7 @@ extern "C" void board_backlight_on(void)
         cpp_bus_driver::Pwm::DutyCycle full;
         full.value = 100;
         full.scale = 100;
-        BOARD_BACKLIGHT(d)->FadeTo(
-            full, 500, cpp_bus_driver::Pwm::FadeMode::kNoWait);
+        BOARD_BACKLIGHT(d)->FadeTo(full, 500, cpp_bus_driver::Pwm::FadeMode::kNoWait);
     }
 }
 
@@ -1524,19 +1696,24 @@ static void *s_flush_done_ctx;
 static void *s_fb_hold;              /* PSRAM kept for the frame buffer */
 static size_t s_fb_bytes;
 
-static bool dpi_trans_done(esp_lcd_panel_handle_t panel,
-                           esp_lcd_dpi_panel_event_data_t *edata, void *ctx)
+static bool dpi_trans_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *ctx)
 {
-    (void)panel; (void)edata; (void)ctx;
+    (void)panel;
+    (void)edata;
+    (void)ctx;
     s_flush_busy = false;
-    if (s_flush_done) s_flush_done(s_flush_done_ctx);
+    if (s_flush_done) {
+        s_flush_done(s_flush_done_ctx);
+    }
     return false;
 }
 
 static bool register_flush_done(void)
 {
     esp_lcd_panel_handle_t panel = board_display_panel();
-    if (panel == nullptr) return false;
+    if (panel == nullptr) {
+        return false;
+    }
     esp_lcd_dpi_panel_event_callbacks_t cbs = {};
     cbs.on_color_trans_done = dpi_trans_done;
     return esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, nullptr) == ESP_OK;
@@ -1557,12 +1734,16 @@ static bool stream_teardown_supported(Driver &d)
 static void stream_stop(Driver &d)
 {
     auto mipi = d.bus().screen_mipi_bus;
-    if (s_stream_down || !mipi || !stream_teardown_supported(d)) return;
+    if (s_stream_down || !mipi || !stream_teardown_supported(d)) {
+        return;
+    }
 
     /* The last flush may still be copying into the frame buffer; deleting the
      * panel under it would leave LVGL waiting for a completion that never
      * comes. A full-screen copy is a few milliseconds. */
-    for (int i = 0; s_flush_busy && i < 100; i++) vTaskDelay(pdMS_TO_TICKS(1));
+    for (int i = 0; s_flush_busy && i < 100; i++) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
     if (s_flush_busy) {
         ESP_LOGW(TAG, "stream kept: a flush never completed");
         return;
@@ -1582,7 +1763,9 @@ static void stream_stop(Driver &d)
 
 extern "C" bool board_display_resume(void)
 {
-    if (!s_stream_down) return false;
+    if (!s_stream_down) {
+        return false;
+    }
     auto &d = Driver::GetInstance();
     auto mipi = d.bus().screen_mipi_bus;
     heap_caps_free(s_fb_hold);
@@ -1590,16 +1773,16 @@ extern "C" bool board_display_resume(void)
 
     const int64_t t0 = esp_timer_get_time();
     const auto &si = d.screen_info();
-    bool ok = mipi && mipi->Init(si.mipi_dsi_dpi_clk_mhz, si.lane_bit_rate_mbps) &&
-              mipi->StartTransmit();
-    if (ok) ok = register_flush_done();
+    bool ok = mipi && mipi->Init(si.mipi_dsi_dpi_clk_mhz, si.lane_bit_rate_mbps) && mipi->StartTransmit();
+    if (ok) {
+        ok = register_flush_done();
+    }
     if (!ok) {
         ESP_LOGE(TAG, "DSI stream would not come back");
         return false;
     }
     s_stream_down = false;
-    ESP_LOGI(TAG, "DSI stream back in %lld ms",
-             (long long)((esp_timer_get_time() - t0) / 1000));
+    ESP_LOGI(TAG, "DSI stream back in %lld ms", (long long)((esp_timer_get_time() - t0) / 1000));
     return true;
 }
 
@@ -1611,8 +1794,12 @@ static bool panel_is_tft(Driver &d)
 extern "C" void board_screen_off(bool off)
 {
     auto &d = Driver::GetInstance();
-    if (off && s_stream_down) return;   /* already dark, and no link to say so */
-    if (!off) board_display_resume();   /* idempotent; os_power calls it first */
+    if (off && s_stream_down) {
+        return;   /* already dark, and no link to say so */
+    }
+    if (!off) {
+        board_display_resume();   /* idempotent; os_power calls it first */
+    }
 
     /* A TFT GOES DARK BY ITS BACKLIGHT, AND IS NOT PUT TO SLEEP.
      *
@@ -1641,8 +1828,12 @@ extern "C" void board_screen_off(bool off)
                 BOARD_BACKLIGHT(d)->SetDuty(dark);
             }
         }
-        if (d.chip().hi8561) d.chip().hi8561->SetScreenOff(off);
-        if (!off) s_screen_dark = false;
+        if (d.chip().hi8561) {
+            d.chip().hi8561->SetScreenOff(off);
+        }
+        if (!off) {
+            s_screen_dark = false;
+        }
         return;
     }
 
@@ -1655,7 +1846,9 @@ extern "C" void board_screen_off(bool off)
      * saving of the two, which is what a screen-off timeout is for. */
     d.SetScreenSleep(off);
 
-    if (off) stream_stop(d);
+    if (off) {
+        stream_stop(d);
+    }
 }
 
 /* ---- motion: one frame for three sensors ----------------------------------
@@ -1698,18 +1891,23 @@ static bool imu_lock(void)
 {
     return s_imu_lock != nullptr && xSemaphoreTake(s_imu_lock, pdMS_TO_TICKS(50)) == pdTRUE;
 }
-static void imu_unlock(void) { xSemaphoreGive(s_imu_lock); }
+static void imu_unlock(void)
+{
+    xSemaphoreGive(s_imu_lock);
+}
 
 /* The magnetometer samples slower than svc_motion polls (20 Hz against 50),
  * so between samples the last one is repeated and flagged as not fresh: the
  * fusion corrects yaw only on fresh ones and the calibration keeps only those. */
 static float s_mag_last[3];
-static bool  s_mag_have;
+static bool s_mag_have;
 
 static void mag_store(board_motion_t *m, bool fresh, float x, float y, float z)
 {
     if (fresh) {
-        s_mag_last[0] = x; s_mag_last[1] = y; s_mag_last[2] = z;
+        s_mag_last[0] = x;
+        s_mag_last[1] = y;
+        s_mag_last[2] = z;
         s_mag_have = true;
     }
     m->mag_fresh = fresh;
@@ -1724,9 +1922,13 @@ static void mag_store(board_motion_t *m, bool fresh, float x, float y, float z)
 template <typename Qmc>
 static bool qmc_read(Qmc *qmc, float out[3])
 {
-    if (qmc == nullptr) return false;
+    if (qmc == nullptr) {
+        return false;
+    }
     MagnetometerData d;
-    if (!qmc->readData(d) || d.overflow) return false;
+    if (!qmc->readData(d) || d.overflow) {
+        return false;
+    }
     out[0] = d.magnetic_field.x * 100.0f;
     out[1] = d.magnetic_field.y * 100.0f;
     out[2] = d.magnetic_field.z * 100.0f;
@@ -1745,14 +1947,16 @@ using ImuType = lilygo_device_driver::t_display_p4::device::ImuType;
  * each callback saw. LILYGO's scales: the passthrough accelerometer at +-8 g,
  * 4096 LSB/g, and the gyroscope at +-2000 dps. */
 static constexpr float kBhiAccelScale = 1.0f / 4096.0f;
-static constexpr float kBhiGyroScale  = 2000.0f / 32768.0f;
+static constexpr float kBhiGyroScale = 2000.0f / 32768.0f;
 static float s_bhi_acc[3], s_bhi_gyr[3];
-static bool  s_bhi_acc_new, s_bhi_gyr_new;
-static bool  s_bhi_configured;
+static bool s_bhi_acc_new, s_bhi_gyr_new;
+static bool s_bhi_configured;
 
 static void bhi_parse_acc(const struct bhy2_fifo_parse_data_info *info, void *)
 {
-    if (info == nullptr || info->data_ptr == nullptr || info->data_size < 6) return;
+    if (info == nullptr || info->data_ptr == nullptr || info->data_size < 6) {
+        return;
+    }
     struct bhy2_data_xyz v = {};
     bhy2_parse_xyz(info->data_ptr, &v);
     s_bhi_acc[0] = v.x * kBhiAccelScale;
@@ -1763,7 +1967,9 @@ static void bhi_parse_acc(const struct bhy2_fifo_parse_data_info *info, void *)
 
 static void bhi_parse_gyr(const struct bhy2_fifo_parse_data_info *info, void *)
 {
-    if (info == nullptr || info->data_ptr == nullptr || info->data_size < 6) return;
+    if (info == nullptr || info->data_ptr == nullptr || info->data_size < 6) {
+        return;
+    }
     struct bhy2_data_xyz v = {};
     bhy2_parse_xyz(info->data_ptr, &v);
     s_bhi_gyr[0] = v.x * kBhiGyroScale;
@@ -1775,12 +1981,15 @@ static void bhi_parse_gyr(const struct bhy2_fifo_parse_data_info *info, void *)
 static bool bhi_configure(Driver &d)
 {
     auto *bhi = d.chip().bhi260ap.get();
-    if (bhi == nullptr || !d.IsBhi260apReady()) return false;
-    if (s_bhi_configured) return true;
+    if (bhi == nullptr || !d.IsBhi260apReady()) {
+        return false;
+    }
+    if (s_bhi_configured) {
+        return true;
+    }
     if (!bhi->RegisterFifoCallback(BHY2_SENSOR_ID_ACC_PASS, bhi_parse_acc) ||
-        !bhi->RegisterFifoCallback(BHY2_SENSOR_ID_GYRO_PASS, bhi_parse_gyr) ||
-        !bhi->ProcessFifo() || !bhi->UpdateVirtualSensorList() ||
-        !bhi->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 100.0f, 0) ||
+        !bhi->RegisterFifoCallback(BHY2_SENSOR_ID_GYRO_PASS, bhi_parse_gyr) || !bhi->ProcessFifo() ||
+        !bhi->UpdateVirtualSensorList() || !bhi->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 100.0f, 0) ||
         !bhi->ConfigureSensor(BHY2_SENSOR_ID_GYRO_PASS, 100.0f, 0)) {
         /* Half a subscription is worse than none: undo it, the way LILYGO do. */
         bhi->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 0.0f, 0);
@@ -1795,9 +2004,13 @@ static bool bhi_configure(Driver &d)
  * repeating an old one would feed the fusion the same instant twice. */
 static bool bhi_read(Driver &d, board_motion_t *m)
 {
-    if (!bhi_configure(d)) return false;
+    if (!bhi_configure(d)) {
+        return false;
+    }
     s_bhi_acc_new = s_bhi_gyr_new = false;
-    if (!d.chip().bhi260ap->ProcessFifo() || !s_bhi_acc_new) return false;
+    if (!d.chip().bhi260ap->ProcessFifo() || !s_bhi_acc_new) {
+        return false;
+    }
     memcpy(m->accel_g, s_bhi_acc, sizeof m->accel_g);
     memcpy(m->gyro_dps, s_bhi_gyr, sizeof m->gyro_dps);
     m->gyro_valid = s_bhi_gyr_new;
@@ -1809,23 +2022,30 @@ static bool motion_read_locked(board_motion_t *m)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.IsImuReady()) return false;
+    if (!d.IsImuReady()) {
+        return false;
+    }
     if (d.imu_type() == ImuType::kQmi8658Qmc6309) {
         auto *qmi = d.chip().qmi8658.get();
         /* +-2 g and +-256 dps, set by the driver's InitQmi8658(); SensorLib
          * scales to g and dps. */
-        if (qmi == nullptr || !qmi->getAccelerometer(m->accel_g[0], m->accel_g[1], m->accel_g[2]))
+        if (qmi == nullptr || !qmi->getAccelerometer(m->accel_g[0], m->accel_g[1], m->accel_g[2])) {
             return false;
+        }
         m->gyro_valid = qmi->getGyroscope(m->gyro_dps[0], m->gyro_dps[1], m->gyro_dps[2]);
-        float f[3];
+        float f[3] = {0, 0, 0};
         const bool fresh = qmc_read(d.chip().qmc6309.get(), f);
         mag_store(m, fresh, f[0], f[1], f[2]);
         return true;
     }
-    if (!d.chip().icm20948) return false;
+    if (!d.chip().icm20948) {
+        return false;
+    }
     /* One burst for all three: accel, gyro and the AK09916's shadow registers. */
     cpp_bus_driver::Icm20948::SensorData s;
-    if (!d.chip().icm20948->ReadData(s)) return false;
+    if (!d.chip().icm20948->ReadData(s)) {
+        return false;
+    }
     m->accel_g[0] = s.acceleration_g.x;
     m->accel_g[1] = s.acceleration_g.y;
     m->accel_g[2] = s.acceleration_g.z;
@@ -1833,12 +2053,14 @@ static bool motion_read_locked(board_motion_t *m)
     m->gyro_dps[1] = s.angular_velocity_dps.y;
     m->gyro_dps[2] = s.angular_velocity_dps.z;
     m->gyro_valid = true;
-    mag_store(m, s.magnetometer_data_ready && !s.magnetometer_overflow,
-              s.magnetic_field_ut.x, -s.magnetic_field_ut.y, -s.magnetic_field_ut.z);
+    mag_store(m, s.magnetometer_data_ready && !s.magnetometer_overflow, s.magnetic_field_ut.x,
+        -s.magnetic_field_ut.y, -s.magnetic_field_ut.z);
     return true;
 #else   /* V2 and AIR: BHI260AP + QMC6309 */
     auto &d = Driver::GetInstance();
-    if (!d.IsQmc6309Ready() || !bhi_read(d, m)) return false;
+    if (!d.IsQmc6309Ready() || !bhi_read(d, m)) {
+        return false;
+    }
     float f[3];
     const bool fresh = qmc_read(d.chip().qmc6309.get(), f);
 #if BOARD_IS_V2
@@ -1852,12 +2074,18 @@ static bool motion_read_locked(board_motion_t *m)
 
 extern "C" bool board_read_motion(board_motion_t *m)
 {
-    if (m == nullptr) return false;
+    if (m == nullptr) {
+        return false;
+    }
     memset(m, 0, sizeof *m);
-    if (!imu_lock()) return false;
+    if (!imu_lock()) {
+        return false;
+    }
     const bool ok = motion_read_locked(m);
     imu_unlock();
-    if (ok) m->t_us = esp_timer_get_time();
+    if (ok) {
+        m->t_us = esp_timer_get_time();
+    }
     return ok;
 }
 
@@ -1888,17 +2116,21 @@ static uint32_t s_codec_rate;      /* what the codec is actually clocked at */
  * polarity fix made by the driver survives the reopen. */
 static bool codec_activate(Driver &d, uint32_t rate)
 {
-    if (!codec_ready(d) || codec_out(d) == nullptr || codec_in(d) == nullptr) return false;
+    if (!codec_ready(d) || codec_out(d) == nullptr || codec_in(d) == nullptr) {
+        return false;
+    }
     if (s_codec_rate == 0) {
-        if (!codec_set_mode(d, CodecMode::kActive)) return false;
+        if (!codec_set_mode(d, CodecMode::kActive)) {
+            return false;
+        }
         s_codec_rate = codec_cfg::kSampleRate;
     }
     if (s_codec_rate != rate) {
         esp_codec_dev_sample_info_t fs = {
             .bits_per_sample = codec_cfg::kBitsPerSample,
             .channel = codec_cfg::kChannel,
-            .channel_mask = (uint16_t)(ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) |
-                                       ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1)),
+            .channel_mask =
+                (uint16_t)(ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1)),
             .sample_rate = rate,
             .mclk_multiple = codec_cfg::kMclkMultiple,
         };
@@ -1935,7 +2167,9 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().es8311) return false;
+    if (!d.chip().es8311) {
+        return false;
+    }
     const bool cold = !s_play_open;
     bool retuned = false;
 
@@ -1997,7 +2231,9 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
      * Silence costs nothing and does not depend on guessing how long the
      * analog side takes. The real volume goes back on after the wait. */
     d.chip().es8311->SetDacVolume(0);
-    if (!d.chip().es8311->SetI2sChannelEnable(true)) return false;
+    if (!d.chip().es8311->SetI2sChannelEnable(true)) {
+        return false;
+    }
 
     /* LET VMID CHARGE BEFORE THE FIRST SAMPLE.
      *
@@ -2032,7 +2268,9 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     /* 200, not 180: raised on the user's own reading of it, and cheap. With
      * the mute above it is a belt-and-braces figure rather than the thing the
      * fix rests on. */
-    if (cold || retuned) vTaskDelay(pdMS_TO_TICKS(180));
+    if (cold || retuned) {
+        vTaskDelay(pdMS_TO_TICKS(180));
+    }
 
     /* Now it may be heard. Re-asserted from s_volume_reg rather than restored
      * from a saved copy: SetEs8311OperatingMode() re-inits the codec whenever
@@ -2045,7 +2283,9 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     /* No settle and no mute window here: V1's 180 ms is the ES8311's VMID,
      * and LILYGO's ES8389 path writes straight after Configure(). Nothing has
      * been measured on these codecs to say otherwise. */
-    if (!codec_activate(Driver::GetInstance(), sample_rate)) return false;
+    if (!codec_activate(Driver::GetInstance(), sample_rate)) {
+        return false;
+    }
     s_play_open = true;
     return true;
 #endif
@@ -2073,7 +2313,9 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().es8311 || pcm == nullptr) return 0;
+    if (!d.chip().es8311 || pcm == nullptr) {
+        return 0;
+    }
 
     /* WRITTEN IN FULL, NOT ONCE.
      *
@@ -2095,7 +2337,9 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
     size_t done = 0;
     for (int tries = 0; done < bytes && tries < 8; tries++) {
         const size_t n = d.chip().es8311->WriteI2s(p + done, bytes - done);
-        if (n == 0) break;
+        if (n == 0) {
+            break;
+        }
         done += n;
     }
 
@@ -2106,9 +2350,11 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
      * The buffer is only written to by a software volume stage, which a codec
      * with its own set_vol (the ES8389's) never gets -- hence the cast. */
     auto &d = Driver::GetInstance();
-    if (codec_out(d) == nullptr || pcm == nullptr) return 0;
-    return esp_codec_dev_write(codec_out(d), const_cast<void *>(pcm), (int)bytes) ==
-           ESP_CODEC_DEV_OK ? bytes : 0;
+    if (codec_out(d) == nullptr || pcm == nullptr) {
+        return 0;
+    }
+    return esp_codec_dev_write(codec_out(d), const_cast<void *>(pcm), (int)bytes) == ESP_CODEC_DEV_OK ? bytes
+                                                                                                      : 0;
 #endif
 }
 
@@ -2117,7 +2363,9 @@ extern "C" void board_audio_play_stop(void)
     s_play_open = false;
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (d.chip().es8311) d.chip().es8311->SetI2sChannelEnable(false);
+    if (d.chip().es8311) {
+        d.chip().es8311->SetI2sChannelEnable(false);
+    }
     /* AND PUT THE CODEC BACK TO SLEEP.
      *
      * Stopping the I2S channel stops the DATA; it powers nothing down. The
@@ -2128,7 +2376,9 @@ extern "C" void board_audio_play_stop(void)
      * for it. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
 #else
-    if (!s_rec_open) codec_sleep(Driver::GetInstance());
+    if (!s_rec_open) {
+        codec_sleep(Driver::GetInstance());
+    }
 #endif
 }
 
@@ -2138,7 +2388,9 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().es8311) return false;
+    if (!d.chip().es8311) {
+        return false;
+    }
     /* Same rule as playback, and the same failure if it is ignored -- see
      * board_audio_play_start(). Capture is always opened cold, so there is no
      * unchanged-rate case to skip here. */
@@ -2150,7 +2402,9 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
     s_codec_rate = sample_rate;
     /* The PGA and the ADC, and only those. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kCapture);
-    if (!d.chip().es8311->SetI2sChannelEnable(true)) return false;
+    if (!d.chip().es8311->SetI2sChannelEnable(true)) {
+        return false;
+    }
 
     /* THE FRONT END SETTLES BEFORE ANYTHING IS KEPT.
      *
@@ -2166,7 +2420,9 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
     const int64_t until = esp_timer_get_time() + 600000;      /* never hang here */
     while (left > 0 && esp_timer_get_time() < until) {
         const size_t n = d.chip().es8311->ReadI2s(drop, left < sizeof drop ? left : sizeof drop);
-        if (n == 0) break;
+        if (n == 0) {
+            break;
+        }
         left -= n < left ? n : left;
     }
     return true;
@@ -2174,7 +2430,9 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
     /* Same codec, same rate rule as playback: both handles run at one rate.
      * V1's 300 ms discard is the ES8311's front end settling; the ES8389's
      * has not been measured, so nothing is dropped here. */
-    if (!codec_activate(Driver::GetInstance(), sample_rate)) return false;
+    if (!codec_activate(Driver::GetInstance(), sample_rate)) {
+        return false;
+    }
     s_rec_open = true;
     return true;
 #endif
@@ -2184,11 +2442,15 @@ extern "C" size_t board_audio_rec_read(void *pcm, size_t bytes)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().es8311 || pcm == nullptr) return 0;
+    if (!d.chip().es8311 || pcm == nullptr) {
+        return 0;
+    }
     return d.chip().es8311->ReadI2s(pcm, bytes);
 #else
     auto &d = Driver::GetInstance();
-    if (!s_rec_open || codec_in(d) == nullptr || pcm == nullptr) return 0;
+    if (!s_rec_open || codec_in(d) == nullptr || pcm == nullptr) {
+        return 0;
+    }
     return esp_codec_dev_read(codec_in(d), pcm, (int)bytes) == ESP_CODEC_DEV_OK ? bytes : 0;
 #endif
 }
@@ -2197,7 +2459,9 @@ extern "C" void board_audio_rec_stop(void)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (d.chip().es8311) d.chip().es8311->SetI2sChannelEnable(false);
+    if (d.chip().es8311) {
+        d.chip().es8311->SetI2sChannelEnable(false);
+    }
     /* AND PUT THE CODEC BACK TO SLEEP.
      *
      * Stopping the I2S channel stops the DATA; it powers nothing down. The
@@ -2209,16 +2473,22 @@ extern "C" void board_audio_rec_stop(void)
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
 #else
     s_rec_open = false;
-    if (!s_play_open) codec_sleep(Driver::GetInstance());
+    if (!s_play_open) {
+        codec_sleep(Driver::GetInstance());
+    }
 #endif
 }
 
 extern "C" esp_err_t board_set_volume(uint8_t percent)
 {
 #if BOARD_IS_BASE
-    if (percent > 100) percent = 100;
+    if (percent > 100) {
+        percent = 100;
+    }
     auto &d = Driver::GetInstance();
-    if (!d.chip().es8311) return ESP_ERR_INVALID_STATE;
+    if (!d.chip().es8311) {
+        return ESP_ERR_INVALID_STATE;
+    }
     /* THAT REGISTER IS DECIBELS, NOT AMPLITUDE: mapping 0..100% straight onto
      * 0..191 makes the device almost silent at any ordinary setting.
      *
@@ -2261,14 +2531,17 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
     d.chip().es8311->SetDacVolume(reg);
     return ESP_OK;
 #else
-    if (percent > 100) percent = 100;
+    if (percent > 100) {
+        percent = 100;
+    }
     auto &d = Driver::GetInstance();
-    if (!codec_ready(d) || codec_out(d) == nullptr) return ESP_ERR_INVALID_STATE;
+    if (!codec_ready(d) || codec_out(d) == nullptr) {
+        return ESP_ERR_INVALID_STATE;
+    }
     s_volume_pct = percent;
     /* Asleep, the handle is closed and refuses it; codec_activate() applies
      * s_volume_pct on the next open, as LILYGO's firmware does. */
-    if (s_codec_rate != 0 &&
-        esp_codec_dev_set_out_vol(codec_out(d), s_volume_pct) != ESP_CODEC_DEV_OK) {
+    if (s_codec_rate != 0 && esp_codec_dev_set_out_vol(codec_out(d), s_volume_pct) != ESP_CODEC_DEV_OK) {
         return ESP_FAIL;
     }
     return ESP_OK;
@@ -2282,7 +2555,9 @@ extern "C" bool board_eth_reset(void)
     using Mode = cpp_bus_driver::Xl95x5::Mode;
     /* 2.2.0 dropped the Xl95x5::Value enum; GpioWrite takes a plain level. */
     auto &d = Driver::GetInstance();
-    if (!d.chip().xl9535) return false;
+    if (!d.chip().xl9535) {
+        return false;
+    }
     d.chip().xl9535->SetGpioMode(xg::kEthernetRst, Mode::kOutput);
     d.chip().xl9535->GpioWrite(xg::kEthernetRst, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -2324,19 +2599,27 @@ static ppa_client_handle_t s_ppa;
 
 extern "C" bool board_ppa_init(void)
 {
-    if (s_ppa) return true;
+    if (s_ppa) {
+        return true;
+    }
     ppa_client_config_t c = {};
     c.oper_type = PPA_OPERATION_SRM;
     /* The preview task and the code scanner both drive it, so one in flight
      * is not enough -- the second caller would be refused with ESP_FAIL. */
     c.max_pending_trans_num = 2;
-    if (ppa_register_client(&c, &s_ppa) != ESP_OK) { s_ppa = nullptr; return false; }
+    if (ppa_register_client(&c, &s_ppa) != ESP_OK) {
+        s_ppa = nullptr;
+        return false;
+    }
     return true;
 }
 
 extern "C" void board_ppa_deinit(void)
 {
-    if (s_ppa) { ppa_unregister_client(s_ppa); s_ppa = nullptr; }
+    if (s_ppa) {
+        ppa_unregister_client(s_ppa);
+        s_ppa = nullptr;
+    }
 }
 
 extern "C" size_t board_ppa_align(void)
@@ -2348,11 +2631,12 @@ extern "C" size_t board_ppa_align(void)
     return 128;
 }
 
-extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
-                              void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
-                              int turn_deg)
+extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh, void *dst, size_t dst_size,
+    uint32_t dw, uint32_t dh, int turn_deg)
 {
-    if (!s_ppa || !src || !dst || !sw || !sh || !dw || !dh) return false;
+    if (!s_ppa || !src || !dst || !sw || !sh || !dw || !dh) {
+        return false;
+    }
 
     /* Turning the frame swaps which of its sides has to fit which of the
      * destination's. */
@@ -2360,30 +2644,45 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
     const uint32_t rw = swap ? sh : sw;
     const uint32_t rh = swap ? sw : sh;
 
-    float sx = (float)dw / (float)rw, sy = (float)dh / (float)rh;
+    float sx = (float)dw / (float)rw;
+    float sy = (float)dh / (float)rh;
     const float scale = sx < sy ? sx : sy;          /* contain, never crop */
-    uint32_t ow = (uint32_t)(rw * scale + 0.5f), oh = (uint32_t)(rh * scale + 0.5f);
-    if (!ow) ow = 1;
-    if (!oh) oh = 1;
+    uint32_t ow = (uint32_t)lroundf((float)rw * scale);
+    uint32_t oh = (uint32_t)lroundf((float)rh * scale);
+    if (!ow) {
+        ow = 1;
+    }
+    if (!oh) {
+        oh = 1;
+    }
 
     ppa_srm_oper_config_t op = {};
-    op.in.buffer   = src;
-    op.in.pic_w    = sw;      op.in.pic_h    = sh;
-    op.in.block_w  = sw;      op.in.block_h  = sh;
-    op.in.srm_cm   = PPA_SRM_COLOR_MODE_RGB565;
-    op.out.buffer  = dst;     op.out.buffer_size = dst_size;
-    op.out.pic_w   = dw;      op.out.pic_h   = dh;
+    op.in.buffer = src;
+    op.in.pic_w = sw;
+    op.in.pic_h = sh;
+    op.in.block_w = sw;
+    op.in.block_h = sh;
+    op.in.srm_cm = PPA_SRM_COLOR_MODE_RGB565;
+    op.out.buffer = dst;
+    op.out.buffer_size = dst_size;
+    op.out.pic_w = dw;
+    op.out.pic_h = dh;
     op.out.block_offset_x = dw > ow ? (dw - ow) / 2 : 0;
     op.out.block_offset_y = dh > oh ? (dh - oh) / 2 : 0;
-    op.out.srm_cm  = PPA_SRM_COLOR_MODE_RGB565;
+    op.out.srm_cm = PPA_SRM_COLOR_MODE_RGB565;
     /* The caller names the turn it wants applied; the engine counts the other
      * way, so the mapping is the inverse. The display rotation does not turn
      * what is drawn, so the screen's angle is not it: the only turn that
      * matters is the fixed one between the camera module and the panel. */
-    op.rotation_angle = turn_deg == 90  ? PPA_SRM_ROTATION_ANGLE_270 :
-                        turn_deg == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
-                        turn_deg == 270 ? PPA_SRM_ROTATION_ANGLE_90  :
-                                                PPA_SRM_ROTATION_ANGLE_0;
+    if (turn_deg == 90) {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_270;
+    } else if (turn_deg == 180) {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_180;
+    } else if (turn_deg == 270) {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_90;
+    } else {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_0;
+    }
     op.scale_x = scale;
     op.scale_y = scale;
     op.mode = PPA_TRANS_MODE_BLOCKING;
@@ -2399,8 +2698,9 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
      * fine. Rows above and below the block are not invalidated, which is why
      * the margins of a landscape shot stayed clean. Only when there is a
      * margin: a block that fills the output overwrites everything anyway. */
-    if ((ow < dw || oh < dh) && esp_ptr_external_ram(dst))
+    if ((ow < dw || oh < dh) && esp_ptr_external_ram(dst)) {
         esp_cache_msync(dst, dst_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
     const esp_err_t rc = ppa_do_scale_rotate_mirror(s_ppa, &op);
     if (rc != ESP_OK) {
         /* Once, not per frame: a transform that fails fails every time, and
@@ -2408,9 +2708,8 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
         static bool told = false;
         if (!told) {
             told = true;
-            ESP_LOGW(TAG, "ppa: %s — %ux%u -> %ux%u, scale %.3f, rot %d",
-                     esp_err_to_name(rc), (unsigned)sw, (unsigned)sh,
-                     (unsigned)dw, (unsigned)dh, (double)scale, turn_deg);
+            ESP_LOGW(TAG, "ppa: %s — %ux%u -> %ux%u, scale %.3f, rot %d", esp_err_to_name(rc), (unsigned)sw,
+                (unsigned)sh, (unsigned)dw, (unsigned)dh, (double)scale, turn_deg);
         }
         return false;
     }
@@ -2422,33 +2721,46 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
  * engine is shared either way and the driver queues the work. */
 static ppa_client_handle_t s_ppa_disp;
 
-extern "C" bool board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride,
-                                 void *dst, size_t dst_size, uint32_t dst_stride,
-                                 int bpp, int ccw_deg)
+extern "C" bool board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride, void *dst,
+    size_t dst_size, uint32_t dst_stride, int bpp, int ccw_deg)
 {
-    if (!src || !dst || !w || !h || (bpp != 16 && bpp != 24)) return false;
+    if (!src || !dst || !w || !h || (bpp != 16 && bpp != 24)) {
+        return false;
+    }
     if (!s_ppa_disp) {
         ppa_client_config_t c = {};
         c.oper_type = PPA_OPERATION_SRM;
         c.max_pending_trans_num = 1;
-        if (ppa_register_client(&c, &s_ppa_disp) != ESP_OK) { s_ppa_disp = nullptr; return false; }
+        if (ppa_register_client(&c, &s_ppa_disp) != ESP_OK) {
+            s_ppa_disp = nullptr;
+            return false;
+        }
     }
     const bool swap = (ccw_deg == 90 || ccw_deg == 270);
     const ppa_srm_color_mode_t cm = bpp == 24 ? PPA_SRM_COLOR_MODE_RGB888 : PPA_SRM_COLOR_MODE_RGB565;
 
     ppa_srm_oper_config_t op = {};
-    op.in.buffer   = src;
-    op.in.pic_w    = src_stride;  op.in.pic_h   = h;
-    op.in.block_w  = w;           op.in.block_h = h;
-    op.in.srm_cm   = cm;
-    op.out.buffer  = dst;         op.out.buffer_size = dst_size;
-    op.out.pic_w   = dst_stride;  op.out.pic_h  = swap ? w : h;
-    op.out.srm_cm  = cm;
+    op.in.buffer = src;
+    op.in.pic_w = src_stride;
+    op.in.pic_h = h;
+    op.in.block_w = w;
+    op.in.block_h = h;
+    op.in.srm_cm = cm;
+    op.out.buffer = dst;
+    op.out.buffer_size = dst_size;
+    op.out.pic_w = dst_stride;
+    op.out.pic_h = swap ? w : h;
+    op.out.srm_cm = cm;
     /* The engine's angles are counter-clockwise, which is what is asked for. */
-    op.rotation_angle = ccw_deg == 90  ? PPA_SRM_ROTATION_ANGLE_90  :
-                        ccw_deg == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
-                        ccw_deg == 270 ? PPA_SRM_ROTATION_ANGLE_270 :
-                                         PPA_SRM_ROTATION_ANGLE_0;
+    if (ccw_deg == 90) {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_90;
+    } else if (ccw_deg == 180) {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_180;
+    } else if (ccw_deg == 270) {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_270;
+    } else {
+        op.rotation_angle = PPA_SRM_ROTATION_ANGLE_0;
+    }
     op.scale_x = 1.0f;
     op.scale_y = 1.0f;
     op.mode = PPA_TRANS_MODE_BLOCKING;
@@ -2460,47 +2772,58 @@ extern "C" bool board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32
         if (!told) {
             told = true;
             ESP_LOGW(TAG, "ppa rotate: %s -- %ux%u stride %u -> %u, %d deg; rotating in software",
-                     esp_err_to_name(rc), (unsigned)w, (unsigned)h, (unsigned)src_stride,
-                     (unsigned)dst_stride, ccw_deg);
+                esp_err_to_name(rc), (unsigned)w, (unsigned)h, (unsigned)src_stride, (unsigned)dst_stride,
+                ccw_deg);
         }
         return false;
     }
     return true;
 }
 
-#define CAM_DEVICE              "/dev/video0"
-#define CAM_BUFFERS             2       /* kCameraBufferCount */
-#define CAM_STARTUP_TIMEOUT_MS  3000    /* kCameraStartupTimeoutMs */
-#define CAM_SENSOR_POLL_MS      100     /* kCameraSensorReadyPollIntervalMs */
-#define CAM_POWER_OFF_MS        20      /* kCameraPowerCycleOffDelayMs */
+#define CAM_DEVICE             "/dev/video0"
+#define CAM_BUFFERS            2       /* kCameraBufferCount */
+#define CAM_STARTUP_TIMEOUT_MS 3000    /* kCameraStartupTimeoutMs */
+#define CAM_SENSOR_POLL_MS     100     /* kCameraSensorReadyPollIntervalMs */
+#define CAM_POWER_OFF_MS       20      /* kCameraPowerCycleOffDelayMs */
 
 /* Their kCameraSensorI2cAddress, chosen by the same Kconfig that chooses the
  * power rails, so the two cannot disagree. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_SC2336)
-#  define CAM_SENSOR_ADDR 0x30
+#define CAM_SENSOR_ADDR 0x30
 #elif defined(CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV5645)
-#  define CAM_SENSOR_ADDR 0x3c
+#define CAM_SENSOR_ADDR 0x3c
 #else
-#  define CAM_SENSOR_ADDR 0x36
+#define CAM_SENSOR_ADDR 0x36
 #endif
 
-static int      s_cam_fd = -1;
-static void    *s_cam_buf[CAM_BUFFERS];
-static size_t   s_cam_len[CAM_BUFFERS];
+static int s_cam_fd = -1;
+static void *s_cam_buf[CAM_BUFFERS];
+static size_t s_cam_len[CAM_BUFFERS];
 static uint32_t s_cam_w, s_cam_h;
-static bool     s_cam_streaming;
-static bool     s_video_up;      /* their camera_preview_.video_system_initialized */
+static bool s_cam_streaming;
+static bool s_video_up;      /* their camera_preview_.video_system_initialized */
 static esp_cam_sensor_format_t s_sensor_fmt;   /* their camera_preview_.sensor_format */
 
-typedef enum { CAM_OK, CAM_POWER_CYCLE, CAM_STOP } cam_result_t;
+typedef enum {
+    CAM_OK,
+    CAM_POWER_CYCLE,
+    CAM_STOP
+} cam_result_t;
 
 /* IsRetryableCameraIoError */
 static bool cam_io_retryable(int e)
 {
     switch (e) {
-    case EAGAIN: case EBUSY: case EIO: case ENODEV:
-    case ENOENT: case ENXIO: case ETIMEDOUT: return true;
-    default: return false;
+    case EAGAIN:
+    case EBUSY:
+    case EIO:
+    case ENODEV:
+    case ENOENT:
+    case ENXIO:
+    case ETIMEDOUT:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -2530,10 +2853,12 @@ static void cam_drain_after_probe(i2c_master_bus_handle_t bus)
 {
     i2c_device_config_t dc = {};
     dc.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    dc.device_address  = CAM_SENSOR_ADDR;
-    dc.scl_speed_hz    = 100000;            /* the SCCB rate esp_video uses */
+    dc.device_address = CAM_SENSOR_ADDR;
+    dc.scl_speed_hz = 100000;            /* the SCCB rate esp_video uses */
     i2c_master_dev_handle_t dev = nullptr;
-    if (i2c_master_bus_add_device(bus, &dc, &dev) != ESP_OK) return;
+    if (i2c_master_bus_add_device(bus, &dc, &dev) != ESP_OK) {
+        return;
+    }
     const uint8_t reg[2] = {0x30, 0x0a};
     uint8_t val = 0;
     (void)i2c_master_transmit_receive(dev, reg, sizeof reg, &val, 1, CAM_SENSOR_POLL_MS);
@@ -2558,8 +2883,7 @@ static bool cam_wait_sensor_ready(i2c_master_bus_handle_t bus, int64_t deadline_
             return true;
         }
         if (rc != ESP_ERR_NOT_FOUND && rc != ESP_ERR_TIMEOUT) {
-            ESP_LOGW(TAG, "camera: SCCB probe of %#04x failed: %s",
-                     CAM_SENSOR_ADDR, esp_err_to_name(rc));
+            ESP_LOGW(TAG, "camera: SCCB probe of %#04x failed: %s", CAM_SENSOR_ADDR, esp_err_to_name(rc));
             return false;
         }
         /* The rest of the poll interval, as theirs does -- this slept a flat
@@ -2568,8 +2892,9 @@ static bool cam_wait_sensor_ready(i2c_master_bus_handle_t bus, int64_t deadline_
          * (That is not what broke detection; cam_drain_after_probe() says
          * what did.) */
         const int64_t spent_ms = (esp_timer_get_time() - probe_us) / 1000;
-        if (spent_ms < CAM_SENSOR_POLL_MS)
+        if (spent_ms < CAM_SENSOR_POLL_MS) {
             vTaskDelay(pdMS_TO_TICKS(CAM_SENSOR_POLL_MS - spent_ms));
+        }
     }
     ESP_LOGW(TAG, "camera: %#04x never answered (%u probes)", CAM_SENSOR_ADDR, attempt);
     return false;
@@ -2578,9 +2903,98 @@ static bool cam_wait_sensor_ready(i2c_master_bus_handle_t bus, int64_t deadline_
 static void cam_release_buffers(void)
 {
     for (int i = 0; i < CAM_BUFFERS; i++) {
-        if (s_cam_buf[i]) { munmap(s_cam_buf[i], s_cam_len[i]); s_cam_buf[i] = nullptr; }
+        if (s_cam_buf[i]) {
+            munmap(s_cam_buf[i], s_cam_len[i]);
+            s_cam_buf[i] = nullptr;
+        }
         s_cam_len[i] = 0;
     }
+}
+
+/* Registers the CSI video device once; later attempts find it already up. */
+static cam_result_t cam_video_init(i2c_master_bus_handle_t bus)
+{
+    if (!s_video_up) {
+        esp_video_init_csi_config_t csi = {};
+        csi.sccb_config.init_sccb = false;
+        csi.sccb_config.i2c_handle = bus;
+        csi.sccb_config.freq = 100000;
+        csi.reset_pin = GPIO_NUM_NC;
+        csi.pwdn_pin = GPIO_NUM_NC;
+        /* The MIPI-DSI panel has owned this LDO since boot; letting esp_video
+         * bring it up again fails the open with "csi_video: failed to init
+         * LDO". Their dont_init_ldo is set for the same reason. */
+        csi.dont_init_ldo = true;
+
+        esp_video_init_config_t cfg = {};
+        cfg.csi = &csi;
+        const esp_err_t rc =
+            esp_video_init_with_flags(&cfg, ESP_VIDEO_INIT_FLAGS_MIPI_CSI | ESP_VIDEO_INIT_FLAGS_ISP);
+        if (rc != ESP_OK) {
+            ESP_LOGW(TAG, "camera: esp_video_init failed: %s", esp_err_to_name(rc));
+            return cam_video_retryable(rc) ? CAM_POWER_CYCLE : CAM_STOP;
+        }
+        /* Registered once and never taken down again -- see board_camera_stop(). */
+        s_video_up = true;
+    }
+    return CAM_OK;
+}
+
+/* Asks the sensor for RGB565 at its native size. */
+static cam_result_t cam_format(void)
+{
+    struct v4l2_format fmt = {};
+    fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (ioctl(s_cam_fd, VIDIOC_G_FMT, &fmt) != 0) {
+        const int e = errno;
+        ESP_LOGW(TAG, "camera: VIDIOC_G_FMT failed: %s", strerror(e));
+        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
+    }
+    fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB565; /* straight to the panel */
+    if (ioctl(s_cam_fd, VIDIOC_S_FMT, &fmt) != 0) {
+        const int e = errno;
+        ESP_LOGW(TAG, "camera: VIDIOC_S_FMT failed: %s", strerror(e));
+        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
+    }
+    s_cam_w = fmt.fmt.pix.width;
+    s_cam_h = fmt.fmt.pix.height;
+    return CAM_OK;
+}
+
+/* Maps the capture buffers and queues every one of them. */
+static cam_result_t cam_buffers(void)
+{
+    struct v4l2_requestbuffers req = {};
+    req.count = CAM_BUFFERS;
+    req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    req.memory = V4L2_MEMORY_MMAP;
+    if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &req) != 0 || req.count < CAM_BUFFERS) {
+        ESP_LOGW(TAG, "camera: VIDIOC_REQBUFS gave %u buffers", (unsigned)req.count);
+        return CAM_STOP;
+    }
+
+    for (int i = 0; i < CAM_BUFFERS; i++) {
+        struct v4l2_buffer b = {};
+        b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        b.memory = V4L2_MEMORY_MMAP;
+        b.index = i;
+        if (ioctl(s_cam_fd, VIDIOC_QUERYBUF, &b) != 0) {
+            ESP_LOGW(TAG, "camera: VIDIOC_QUERYBUF %d failed", i);
+            return CAM_STOP;
+        }
+        s_cam_len[i] = b.length;
+        s_cam_buf[i] = mmap(nullptr, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, s_cam_fd, b.m.offset);
+        if (s_cam_buf[i] == MAP_FAILED) {
+            s_cam_buf[i] = nullptr;
+            ESP_LOGW(TAG, "camera: mmap %d failed", i);
+            return CAM_STOP;
+        }
+        if (ioctl(s_cam_fd, VIDIOC_QBUF, &b) != 0) {
+            ESP_LOGW(TAG, "camera: VIDIOC_QBUF %d failed", i);
+            return CAM_STOP;
+        }
+    }
+    return CAM_OK;
 }
 
 /* InitializeCameraPreviewAttempt */
@@ -2603,31 +3017,13 @@ static cam_result_t cam_attempt(int64_t deadline_us)
         return CAM_STOP;
     }
 
-    if (!cam_wait_sensor_ready(i2c->bus_handle(), deadline_us)) return CAM_STOP;
+    if (!cam_wait_sensor_ready(i2c->bus_handle(), deadline_us)) {
+        return CAM_STOP;
+    }
 
     const bool video_was_up = s_video_up;
-    if (!s_video_up) {
-        esp_video_init_csi_config_t csi = {};
-        csi.sccb_config.init_sccb  = false;
-        csi.sccb_config.i2c_handle = i2c->bus_handle();
-        csi.sccb_config.freq       = 100000;
-        csi.reset_pin = GPIO_NUM_NC;
-        csi.pwdn_pin  = GPIO_NUM_NC;
-        /* The MIPI-DSI panel has owned this LDO since boot; letting esp_video
-         * bring it up again fails the open with "csi_video: failed to init
-         * LDO". Their dont_init_ldo is set for the same reason. */
-        csi.dont_init_ldo = true;
-
-        esp_video_init_config_t cfg = {};
-        cfg.csi = &csi;
-        const esp_err_t rc = esp_video_init_with_flags(
-            &cfg, ESP_VIDEO_INIT_FLAGS_MIPI_CSI | ESP_VIDEO_INIT_FLAGS_ISP);
-        if (rc != ESP_OK) {
-            ESP_LOGW(TAG, "camera: esp_video_init failed: %s", esp_err_to_name(rc));
-            return cam_video_retryable(rc) ? CAM_POWER_CYCLE : CAM_STOP;
-        }
-        /* Registered once and never taken down again -- see board_camera_stop(). */
-        s_video_up = true;
+    if (const cam_result_t r = cam_video_init(i2c->bus_handle()); r != CAM_OK) {
+        return r;
     }
 
     s_cam_fd = open(CAM_DEVICE, O_RDONLY);
@@ -2647,8 +3043,7 @@ static cam_result_t cam_attempt(int64_t deadline_us)
          * once" rule -- a registration that never produced a node is not the
          * one that must be preserved. */
         if (!video_was_up) {
-            esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
-                                        ESP_VIDEO_INIT_FLAGS_ISP);
+            esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI | ESP_VIDEO_INIT_FLAGS_ISP);
             s_video_up = false;
         }
         return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
@@ -2662,8 +3057,9 @@ static cam_result_t cam_attempt(int64_t deadline_us)
      * cutting the camera rail mid-stream. Half a second is a dozen frames. */
     struct timeval dq = {};
     dq.tv_usec = 500 * 1000;
-    if (ioctl(s_cam_fd, VIDIOC_S_DQBUF_TIMEOUT, &dq) != 0)
+    if (ioctl(s_cam_fd, VIDIOC_S_DQBUF_TIMEOUT, &dq) != 0) {
         ESP_LOGW(TAG, "camera: VIDIOC_S_DQBUF_TIMEOUT failed: %s", strerror(errno));
+    }
 
     if (video_was_up) {
         /* "摄像头重新上电后，通过组件公开接口重写传感器的完整寄存器配置" --
@@ -2680,52 +3076,12 @@ static cam_result_t cam_attempt(int64_t deadline_us)
         }
     }
 
-    struct v4l2_format fmt = {};
-    fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    if (ioctl(s_cam_fd, VIDIOC_G_FMT, &fmt) != 0) {
-        const int e = errno;
-        ESP_LOGW(TAG, "camera: VIDIOC_G_FMT failed: %s", strerror(e));
-        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
-    }
-    fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB565;   /* straight to the panel */
-    if (ioctl(s_cam_fd, VIDIOC_S_FMT, &fmt) != 0) {
-        const int e = errno;
-        ESP_LOGW(TAG, "camera: VIDIOC_S_FMT failed: %s", strerror(e));
-        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
-    }
-    s_cam_w = fmt.fmt.pix.width;
-    s_cam_h = fmt.fmt.pix.height;
-
-    struct v4l2_requestbuffers req = {};
-    req.count  = CAM_BUFFERS;
-    req.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    req.memory = V4L2_MEMORY_MMAP;
-    if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &req) != 0 || req.count < CAM_BUFFERS) {
-        ESP_LOGW(TAG, "camera: VIDIOC_REQBUFS gave %u buffers", (unsigned)req.count);
-        return CAM_STOP;
+    if (const cam_result_t r = cam_format(); r != CAM_OK) {
+        return r;
     }
 
-    for (int i = 0; i < CAM_BUFFERS; i++) {
-        struct v4l2_buffer b = {};
-        b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        b.memory = V4L2_MEMORY_MMAP;
-        b.index = i;
-        if (ioctl(s_cam_fd, VIDIOC_QUERYBUF, &b) != 0) {
-            ESP_LOGW(TAG, "camera: VIDIOC_QUERYBUF %d failed", i);
-            return CAM_STOP;
-        }
-        s_cam_len[i] = b.length;
-        s_cam_buf[i] = mmap(nullptr, b.length, PROT_READ | PROT_WRITE, MAP_SHARED,
-                            s_cam_fd, b.m.offset);
-        if (s_cam_buf[i] == MAP_FAILED) {
-            s_cam_buf[i] = nullptr;
-            ESP_LOGW(TAG, "camera: mmap %d failed", i);
-            return CAM_STOP;
-        }
-        if (ioctl(s_cam_fd, VIDIOC_QBUF, &b) != 0) {
-            ESP_LOGW(TAG, "camera: VIDIOC_QBUF %d failed", i);
-            return CAM_STOP;
-        }
+    if (const cam_result_t r = cam_buffers(); r != CAM_OK) {
+        return r;
     }
 
     int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -2746,46 +3102,57 @@ static cam_result_t cam_attempt(int64_t deadline_us)
  * lengthening a delay. */
 extern "C" bool board_camera_start(void)
 {
-    if (s_cam_fd >= 0) return true;
+    if (s_cam_fd >= 0) {
+        return true;
+    }
 
-    const int64_t deadline = esp_timer_get_time() + CAM_STARTUP_TIMEOUT_MS * 1000;
+    const int64_t deadline = esp_timer_get_time() + CAM_STARTUP_TIMEOUT_MS * 1000LL;
     unsigned attempt = 0;
     for (;;) {
         attempt++;
         const cam_result_t r = cam_attempt(deadline);
         if (r == CAM_OK) {
-            if (attempt > 1) ESP_LOGI(TAG, "camera came up on attempt %u", attempt);
+            if (attempt > 1) {
+                ESP_LOGI(TAG, "camera came up on attempt %u", attempt);
+            }
             return true;
         }
         board_camera_stop();
-        if (r == CAM_STOP || esp_timer_get_time() >= deadline) break;
+        if (r == CAM_STOP || esp_timer_get_time() >= deadline) {
+            break;
+        }
         vTaskDelay(pdMS_TO_TICKS(CAM_POWER_OFF_MS));
     }
-    ESP_LOGE(TAG, "camera did not come up (%u attempt%s)",
-             attempt, attempt == 1 ? "" : "s");
+    ESP_LOGE(TAG, "camera did not come up (%u attempt%s)", attempt, attempt == 1 ? "" : "s");
     return false;
 }
 
 extern "C" bool board_camera_get(board_frame_t *out)
 {
-    if (!out || s_cam_fd < 0 || !s_cam_streaming) return false;
+    if (!out || s_cam_fd < 0 || !s_cam_streaming) {
+        return false;
+    }
 
     struct v4l2_buffer b = {};
     b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     b.memory = V4L2_MEMORY_MMAP;
-    if (ioctl(s_cam_fd, VIDIOC_DQBUF, &b) != 0) return false;
+    if (ioctl(s_cam_fd, VIDIOC_DQBUF, &b) != 0) {
+        return false;
+    }
 
-    out->slot   = (int)b.index;
-    out->data   = s_cam_buf[b.index];
-    out->len    = b.bytesused;
-    out->width  = s_cam_w;
+    out->slot = (int)b.index;
+    out->data = s_cam_buf[b.index];
+    out->len = b.bytesused;
+    out->width = s_cam_w;
     out->height = s_cam_h;
     return true;
 }
 
 extern "C" void board_camera_put(board_frame_t *frame)
 {
-    if (!frame || frame->slot < 0 || s_cam_fd < 0) return;
+    if (!frame || frame->slot < 0 || s_cam_fd < 0) {
+        return;
+    }
     struct v4l2_buffer b = {};
     b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     b.memory = V4L2_MEMORY_MMAP;
@@ -2820,8 +3187,9 @@ extern "C" void board_camera_stop(void)
              * over SCCB; tools/patches/esp-video-components-stop-without-
              * sensor.patch makes it stop the controller regardless. */
             int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-            if (ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type) != 0)
+            if (ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type) != 0) {
                 ESP_LOGE(TAG, "camera: VIDIOC_STREAMOFF failed: %s", strerror(errno));
+            }
             s_cam_streaming = false;
         }
         cam_release_buffers();
@@ -2841,11 +3209,12 @@ extern "C" void board_camera_stop(void)
          * next open trips over it, and that failure frees it in time for the
          * one after. A count of zero is the release. */
         struct v4l2_requestbuffers rel = {};
-        rel.count  = 0;
-        rel.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        rel.count = 0;
+        rel.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
         rel.memory = V4L2_MEMORY_MMAP;
-        if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &rel) != 0)
+        if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &rel) != 0) {
             ESP_LOGW(TAG, "camera: buffer release failed: %s", strerror(errno));
+        }
 
         close(s_cam_fd);
         s_cam_fd = -1;
@@ -2854,10 +3223,12 @@ extern "C" void board_camera_stop(void)
     }
     Driver::GetInstance().SetCameraPowerEnabled(false);
 }
-extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_t h,
-                                         int quality, uint8_t **out, size_t *out_len)
+extern "C" bool board_jpeg_encode_rgb565(
+    const void *pixels, uint32_t w, uint32_t h, int quality, uint8_t **out, size_t *out_len)
 {
-    if (!pixels || !out || !out_len) return false;
+    if (!pixels || !out || !out_len) {
+        return false;
+    }
     *out = nullptr;
     *out_len = 0;
 
@@ -2887,23 +3258,28 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
     jpeg_encode_memory_alloc_cfg_t mem_in = {};
     mem_in.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER;
     size_t in_alloc = 0;
-    uint8_t *in_buf = in_place ? (uint8_t *)pixels
-                               : (uint8_t *)jpeg_alloc_encoder_mem(in_size, &mem_in, &in_alloc);
+    uint8_t *in_buf =
+        in_place ? (uint8_t *)pixels : (uint8_t *)jpeg_alloc_encoder_mem(in_size, &mem_in, &in_alloc);
 
     jpeg_encode_memory_alloc_cfg_t mem_out = {};
     mem_out.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER;
-    size_t out_cap = in_size / 2 + 8192;      /* JPEG is far smaller than raw */
+    size_t out_cap = in_size / 2 + 8192; /* JPEG is far smaller than raw */
     size_t out_alloc = 0;
     uint8_t *out_buf = (uint8_t *)jpeg_alloc_encoder_mem(out_cap, &mem_out, &out_alloc);
 
-    if (!in_buf) ESP_LOGE(TAG, "jpeg: input buffer alloc failed (%u bytes for %ux%u)",
-                          (unsigned)in_size, (unsigned)w, (unsigned)h);
-    if (!out_buf) ESP_LOGE(TAG, "jpeg: output buffer alloc failed (%u bytes)",
-                           (unsigned)out_cap);
+    if (!in_buf) {
+        ESP_LOGE(TAG, "jpeg: input buffer alloc failed (%u bytes for %ux%u)", (unsigned)in_size, (unsigned)w,
+            (unsigned)h);
+    }
+    if (!out_buf) {
+        ESP_LOGE(TAG, "jpeg: output buffer alloc failed (%u bytes)", (unsigned)out_cap);
+    }
 
     bool ok = false;
     if (in_buf && out_buf) {
-        if (!in_place) memcpy(in_buf, pixels, in_size);
+        if (!in_place) {
+            memcpy(in_buf, pixels, in_size);
+        }
         jpeg_encode_cfg_t cfg = {};
         cfg.width = w;
         cfg.height = h;
@@ -2912,12 +3288,15 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
         cfg.image_quality = (quality > 0 && quality <= 100) ? (uint32_t)quality : 80;
 
         uint32_t written = 0;
-        esp_err_t prc = jpeg_encoder_process(enc, &cfg, in_buf, in_size, out_buf,
-                                             (uint32_t)out_alloc, &written);
-        if (prc != ESP_OK) ESP_LOGE(TAG, "jpeg: encode failed: %s", esp_err_to_name(prc));
-        else if (written == 0) ESP_LOGE(TAG, "jpeg: encoder produced nothing");
+        esp_err_t prc =
+            jpeg_encoder_process(enc, &cfg, in_buf, in_size, out_buf, (uint32_t)out_alloc, &written);
+        if (prc != ESP_OK) {
+            ESP_LOGE(TAG, "jpeg: encode failed: %s", esp_err_to_name(prc));
+        } else if (written == 0) {
+            ESP_LOGE(TAG, "jpeg: encoder produced nothing");
+        }
         if (prc == ESP_OK && written > 0) {
-            uint8_t *copy = (uint8_t *)malloc(written);   /* plain heap for callers */
+            uint8_t *copy = (uint8_t *)malloc(written); /* plain heap for callers */
             if (copy) {
                 memcpy(copy, out_buf, written);
                 *out = copy;
@@ -2927,8 +3306,12 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
         }
     }
 
-    if (in_buf && !in_place) free(in_buf);
-    if (out_buf) free(out_buf);
+    if (in_buf && !in_place) {
+        free(in_buf);
+    }
+    if (out_buf) {
+        free(out_buf);
+    }
     jpeg_del_encoder_engine(enc);
     return ok;
 }
@@ -2973,13 +3356,15 @@ extern "C" bool board_lora_set_antenna(board_lora_ant_t which)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    const bool ok = d.SetSky13453RfSwitch(
-        which == BOARD_ANT_EXTERNAL ? Driver::Sky13453RfSwitch::kExternalAntenna
-                                    : Driver::Sky13453RfSwitch::kInternalAntenna);
-    if (ok) s_ant = which;
+    const bool ok =
+        d.SetSky13453RfSwitch(which == BOARD_ANT_EXTERNAL ? Driver::Sky13453RfSwitch::kExternalAntenna
+                                                          : Driver::Sky13453RfSwitch::kInternalAntenna);
+    if (ok) {
+        s_ant = which;
+    }
     ESP_LOGI(TAG, "LoRa antenna: %s%s",
-             which == BOARD_ANT_EXTERNAL ? "external (MMCX)" : "internal (on-board)",
-             ok ? "" : " -- WRITE FAILED");
+        which == BOARD_ANT_EXTERNAL ? "external (MMCX)" : "internal (on-board)",
+        ok ? "" : " -- WRITE FAILED");
     return ok;
 #else
     /* LILYGO's V2 and AIR radio providers advertise no external-antenna
@@ -3005,12 +3390,16 @@ extern "C" board_lora_ant_t board_lora_antenna(void)
 static bool gps_identified(Driver &d)
 {
 #if BOARD_IS_BASE
-    if (d.IsL76kReady()) return true;
-    if (s_gnss_init_failed) return false;
+    if (d.IsL76kReady()) {
+        return true;
+    }
+    if (s_gnss_init_failed) {
+        return false;
+    }
     const int64_t t0 = esp_timer_get_time();
     const bool ok = d.InitL76k();
     ESP_LOGI(TAG, "GNSS: receiver %s in %lld ms", ok ? "identified" : "NOT FOUND",
-             (long long)((esp_timer_get_time() - t0) / 1000));
+        (long long)((esp_timer_get_time() - t0) / 1000));
     s_gnss_init_failed = !ok;
     return ok;
 #else
@@ -3041,15 +3430,15 @@ static bool gps_identified(Driver &d)
 using NrfResult = cpp_bus_driver::Nrf9151::CommandResult;
 
 static constexpr uint32_t kNrfCmdTimeoutMs = 5000;
-static constexpr uint32_t kNrfSettleMs     = 1000;
+static constexpr uint32_t kNrfSettleMs = 1000;
 /* A start that failed for a reason that may pass (a timeout, a refused CFUN)
  * waits this long before the next try: svc_gnss asks every 500 ms while it
  * wants a fix, and every try power-cycles the modem. */
-static constexpr int64_t  kNrfRetryUs      = 30LL * 1000 * 1000;
+static constexpr int64_t kNrfRetryUs = 30LL * 1000 * 1000;
 
 static board_nrf9151_nmea_t s_nmea;
 /* svc_gnss reads 512 bytes at a time; the filter needs a line of headroom. */
-static char    s_nmea_raw[512 - BOARD_NRF9151_NMEA_LINE_MAX];
+static char s_nmea_raw[512 - BOARD_NRF9151_NMEA_LINE_MAX];
 static int64_t s_nrf_retry_at_us;
 
 static NrfResult nrf_at(Driver &d, const char *cmd)
@@ -3057,8 +3446,7 @@ static NrfResult nrf_at(Driver &d, const char *cmd)
     std::string rsp;
     const NrfResult r = d.chip().nrf9151->SendCommand(cmd, &rsp, kNrfCmdTimeoutMs);
     if (r != NrfResult::kOk) {
-        ESP_LOGW(TAG, "GNSS: %s -> %s", cmd,
-                 cpp_bus_driver::Nrf9151::CommandResultToString(r));
+        ESP_LOGW(TAG, "GNSS: %s -> %s", cmd, cpp_bus_driver::Nrf9151::CommandResultToString(r));
     }
     return r;
 }
@@ -3071,8 +3459,12 @@ static bool nrf_ok(Driver &d, const char *cmd)
 static bool nrf_gps_start(void)
 {
     auto &d = Driver::GetInstance();
-    if (!d.chip().nrf9151 || s_gnss_init_failed) return false;
-    if (esp_timer_get_time() < s_nrf_retry_at_us) return false;
+    if (!d.chip().nrf9151 || s_gnss_init_failed) {
+        return false;
+    }
+    if (esp_timer_get_time() < s_nrf_retry_at_us) {
+        return false;
+    }
 
     const int64_t t0 = esp_timer_get_time();
     if (!d.InitNrf9151()) {
@@ -3081,13 +3473,10 @@ static bool nrf_gps_start(void)
         ESP_LOGW(TAG, "GNSS: nRF9151 NOT FOUND");
         return false;
     }
-    ESP_LOGI(TAG, "GNSS: nRF9151 answered in %lld ms",
-             (long long)((esp_timer_get_time() - t0) / 1000));
+    ESP_LOGI(TAG, "GNSS: nRF9151 answered in %lld ms", (long long)((esp_timer_get_time() - t0) / 1000));
     vTaskDelay(pdMS_TO_TICKS(kNrfSettleMs));
 
-    bool ok = nrf_ok(d, "AT+CFUN=0") &&
-              nrf_ok(d, "AT%XSYSTEMMODE=0,0,1,0") &&
-              nrf_ok(d, "AT+CFUN=31");
+    bool ok = nrf_ok(d, "AT+CFUN=0") && nrf_ok(d, "AT%XSYSTEMMODE=0,0,1,0") && nrf_ok(d, "AT+CFUN=31");
     if (ok) {
         /* TWO NAMES FOR ONE SWITCH. LILYGO's AIR application sends
          * AT#XGNSSNMEA=1; their one published Serial Modem fork (the K230's)
@@ -3107,7 +3496,9 @@ static bool nrf_gps_start(void)
     }
     if (!ok) {
         d.DeinitNrf9151();
-        if (!s_gnss_init_failed) s_nrf_retry_at_us = esp_timer_get_time() + kNrfRetryUs;
+        if (!s_gnss_init_failed) {
+            s_nrf_retry_at_us = esp_timer_get_time() + kNrfRetryUs;
+        }
         return false;
     }
     board_nrf9151_nmea_reset(&s_nmea);
@@ -3118,23 +3509,35 @@ static size_t nrf_gps_read(char *buf, size_t cap)
 {
     auto &d = Driver::GetInstance();
     if (!d.IsNrf9151Ready() || !d.bus().nrf9151_uart_bus || buf == nullptr ||
-        cap <= BOARD_NRF9151_NMEA_LINE_MAX) return 0;
+        cap <= BOARD_NRF9151_NMEA_LINE_MAX) {
+        return 0;
+    }
     auto &uart = *d.bus().nrf9151_uart_bus;
     /* At most cap - LINE_MAX per call, so the filter never drops a sentence
      * for lack of room (board_nrf9151_nmea.h). */
     size_t n = uart.GetRxBufferLength();
-    if (n > cap - BOARD_NRF9151_NMEA_LINE_MAX) n = cap - BOARD_NRF9151_NMEA_LINE_MAX;
-    if (n > sizeof s_nmea_raw) n = sizeof s_nmea_raw;
-    if (n == 0) return 0;
+    if (n > cap - BOARD_NRF9151_NMEA_LINE_MAX) {
+        n = cap - BOARD_NRF9151_NMEA_LINE_MAX;
+    }
+    if (n > sizeof s_nmea_raw) {
+        n = sizeof s_nmea_raw;
+    }
+    if (n == 0) {
+        return 0;
+    }
     const int32_t got = uart.Read(s_nmea_raw, (uint32_t)n);
-    if (got <= 0) return 0;
+    if (got <= 0) {
+        return 0;
+    }
     return board_nrf9151_nmea_feed(&s_nmea, s_nmea_raw, (size_t)got, buf, cap);
 }
 
 static void nrf_gps_stop(void)
 {
     auto &d = Driver::GetInstance();
-    if (!d.IsNrf9151Ready()) return;
+    if (!d.IsNrf9151Ready()) {
+        return;
+    }
     nrf_ok(d, "AT#XGNSS=0");
     /* CFUN=0 BEFORE THE POWER GOES. Nordic's +CFUN reference: minimum
      * functionality is when the modem writes its NVM, and the caller waits for
@@ -3150,15 +3553,15 @@ static void nrf_gps_stop(void)
 static bool nrf_gps_restart(board_gps_restart_t mode)
 {
     auto &d = Driver::GetInstance();
-    if (!d.IsNrf9151Ready()) return false;
+    if (!d.IsNrf9151Ready()) {
+        return false;
+    }
     /* AT#XGNSSDEL masks from Nordic's Serial Modem reference (at_gnss.rst).
      * Warm forgets the ephemerides (0x001), which is what the Settings hint
      * promises; cold forgets everything the command can (0x57f, the
      * reference's own example). Nothing of ours persists in this module --
      * every start sends the whole configuration -- so factory is cold. */
-    const unsigned mask = mode == BOARD_GPS_HOT  ? 0x000
-                        : mode == BOARD_GPS_WARM ? 0x001
-                                                 : 0x57f;
+    const unsigned mask = mode == BOARD_GPS_HOT ? 0x000 : mode == BOARD_GPS_WARM ? 0x001 : 0x57f;
     bool ok = nrf_ok(d, "AT#XGNSS=0");
     if (mask != 0) {
         /* "Issued when GNSS is activated but not started yet": #XGNSS=0
@@ -3180,7 +3583,9 @@ extern "C" bool board_gps_start(void)
 {
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
-    if (!d.chip().l76k || !gps_identified(d)) return false;
+    if (!d.chip().l76k || !gps_identified(d)) {
+        return false;
+    }
     auto &g = *d.chip().l76k;
 
     g.Sleep(false);
@@ -3221,7 +3626,7 @@ extern "C" bool board_gps_start(void)
         /* The return only says the UART write went out, never that the module
          * acted on it -- the proof is $BDGSV appearing in the stream. */
         s_cons_sent = g.SetGnssConstellation(GC::kGpsBeidou);
-        vTaskDelay(pdMS_TO_TICKS(500));   /* the engine restarts on this */
+        vTaskDelay(pdMS_TO_TICKS(500)); /* the engine restarts on this */
     }
 
     /* One fix per second; GSV a little slower — it is several sentences per
@@ -3240,10 +3645,16 @@ extern "C" size_t board_gps_read(char *buf, size_t cap)
 {
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
-    if (!d.chip().l76k || !d.IsL76kReady() || buf == nullptr || cap == 0) return 0;
+    if (!d.chip().l76k || !d.IsL76kReady() || buf == nullptr || cap == 0) {
+        return 0;
+    }
     size_t pending = d.chip().l76k->GetRxBufferLength();
-    if (pending == 0) return 0;
-    if (pending > cap) pending = cap;
+    if (pending == 0) {
+        return 0;
+    }
+    if (pending > cap) {
+        pending = cap;
+    }
     return d.chip().l76k->ReadData(reinterpret_cast<uint8_t *>(buf), (uint32_t)pending);
 #else
     return nrf_gps_read(buf, cap);
@@ -3254,7 +3665,9 @@ extern "C" void board_gps_stop(void)
 {
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
-    if (d.chip().l76k) d.chip().l76k->Sleep(true);
+    if (d.chip().l76k) {
+        d.chip().l76k->Sleep(true);
+    }
 #else
     nrf_gps_stop();
 #endif
@@ -3264,7 +3677,9 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
 {
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
-    if (!d.chip().l76k || !gps_identified(d)) return false;
+    if (!d.chip().l76k || !gps_identified(d)) {
+        return false;
+    }
     using RM = cpp_bus_driver::L76k::RestartMode;
     /* A FACTORY RESET ALSO WIPES THE SENTENCE CONFIGURATION.
      *
@@ -3273,12 +3688,20 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
      * receiver stopped emitting GSV entirely and the sky view went empty with
      * nothing to say why. Whatever restart is asked for, the output we depend on
      * is asked for again afterwards. */
-    RM m = (mode == BOARD_GPS_FACTORY) ? RM::kColdStartFactoryReset
-         : (mode == BOARD_GPS_COLD)     ? RM::kColdStart
-         : (mode == BOARD_GPS_WARM)     ? RM::kWarmStart
-                                        : RM::kHotStart;
-    if (!d.chip().l76k->SetRestartMode(m)) return false;
-    vTaskDelay(pdMS_TO_TICKS(500));      /* it has to come back first */
+    RM m;
+    if (mode == BOARD_GPS_FACTORY) {
+        m = RM::kColdStartFactoryReset;
+    } else if (mode == BOARD_GPS_COLD) {
+        m = RM::kColdStart;
+    } else if (mode == BOARD_GPS_WARM) {
+        m = RM::kWarmStart;
+    } else {
+        m = RM::kHotStart;
+    }
+    if (!d.chip().l76k->SetRestartMode(m)) {
+        return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(500)); /* it has to come back first */
     auto &g = *d.chip().l76k;
     g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kRmc, 1);
     g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGga, 1);
@@ -3304,9 +3727,13 @@ extern "C" bool board_rtc_available(void)
 extern "C" bool board_rtc_read(board_rtc_time_t *out)
 {
 #if BOARD_IS_BASE
-    if (out == nullptr) return false;
+    if (out == nullptr) {
+        return false;
+    }
     auto &d = Driver::GetInstance();
-    if (!d.chip().pcf8563) return false;
+    if (!d.chip().pcf8563) {
+        return false;
+    }
 
     /* THE VL FLAG COMES OUT OF THE SAME READ AS THE TIME.
      *
@@ -3316,7 +3743,9 @@ extern "C" bool board_rtc_read(board_rtc_time_t *out)
      * on that same time. */
     cpp_bus_driver::Pcf8563x::Time t;
     bool voltage_low = false;
-    if (!d.chip().pcf8563->GetTime(t, voltage_low)) return false;
+    if (!d.chip().pcf8563->GetTime(t, voltage_low)) {
+        return false;
+    }
     if (voltage_low) {
         ESP_LOGW(TAG, "RTC has not been set since it last lost power");
         return false;
@@ -3326,8 +3755,8 @@ extern "C" bool board_rtc_read(board_rtc_time_t *out)
      * and range-checks every field before returning true), so a successful
      * GetTime() already means these are in range. Kept as a cheap assertion of
      * what this function's contract depends on. */
-    if (t.month < 1 || t.month > 12 || t.day < 1 || t.day > 31 ||
-        t.hour > 23 || t.minute > 59 || t.second > 59 || t.year > 99) {
+    if (t.month < 1 || t.month > 12 || t.day < 1 || t.day > 31 || t.hour > 23 || t.minute > 59 ||
+        t.second > 59 || t.year > 99) {
         return false;
     }
 
@@ -3347,10 +3776,16 @@ extern "C" bool board_rtc_read(board_rtc_time_t *out)
 extern "C" bool board_rtc_write(const board_rtc_time_t *t)
 {
 #if BOARD_IS_BASE
-    if (t == nullptr) return false;
+    if (t == nullptr) {
+        return false;
+    }
     auto &d = Driver::GetInstance();
-    if (!d.chip().pcf8563) return false;
-    if (t->year < 2000 || t->year > 2099) return false;   /* two-digit storage */
+    if (!d.chip().pcf8563) {
+        return false;
+    }
+    if (t->year < 2000 || t->year > 2099) {
+        return false; /* two-digit storage */
+    }
 
     cpp_bus_driver::Pcf8563x::Time v;
     v.year = (uint8_t)(t->year - 2000);
@@ -3377,9 +3812,15 @@ extern "C" bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wda
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().pcf8563) return false;
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
-    if (use_wday && (wday < 0 || wday > 6)) return false;
+    if (!d.chip().pcf8563) {
+        return false;
+    }
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+        return false;
+    }
+    if (use_wday && (wday < 0 || wday > 6)) {
+        return false;
+    }
 
     /* Pcf8563x::Alarm replaced TimeAlarm in cpp_bus_driver 2.3.0: one flat
      * struct with a `_enabled` bool per field instead of four little
@@ -3393,13 +3834,15 @@ extern "C" bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wda
      * any better than "every 3rd", and the schedule we care about is weekly. */
     a.day_enabled = false;
     if (use_wday) {
-        a.week = (cpp_bus_driver::Pcf8563x::Week)wday;   /* 0 = Sunday, as ours */
+        a.week = (cpp_bus_driver::Pcf8563x::Week)wday; /* 0 = Sunday, as ours */
         a.week_enabled = true;
     } else {
         a.week_enabled = false;
     }
 
-    if (!d.chip().pcf8563->ClearAlarmFlag()) return false;   /* never inherit a stale match */
+    if (!d.chip().pcf8563->ClearAlarmFlag()) {
+        return false; /* never inherit a stale match */
+    }
 
     /* ARMING IS TWO CALLS, AND THE ORDER IS FORCED.
      *
@@ -3408,10 +3851,12 @@ extern "C" bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wda
      * that was cleared before needs the explicit
      * SetAlarmInterrupt(true) -- without it the registers are correct and the
      * chip never pulls INT. */
-    return d.chip().pcf8563->SetAlarm(a) &&
-           d.chip().pcf8563->SetAlarmInterrupt(true);
+    return d.chip().pcf8563->SetAlarm(a) && d.chip().pcf8563->SetAlarmInterrupt(true);
 #else
-    (void)hour; (void)minute; (void)wday; (void)use_wday;
+    (void)hour;
+    (void)minute;
+    (void)wday;
+    (void)use_wday;
     return false;
 #endif
 }
@@ -3420,11 +3865,12 @@ extern "C" bool board_rtc_alarm_clear(void)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().pcf8563) return false;
+    if (!d.chip().pcf8563) {
+        return false;
+    }
     /* Disabling AIE is what stops it; the four alarm registers are left as
      * they are, exactly as StopScheduledAlarm() did. */
-    return d.chip().pcf8563->ClearAlarmFlag() &&
-           d.chip().pcf8563->SetAlarmInterrupt(false);
+    return d.chip().pcf8563->ClearAlarmFlag() && d.chip().pcf8563->SetAlarmInterrupt(false);
 #else
     return false;
 #endif
@@ -3434,9 +3880,13 @@ extern "C" bool board_rtc_alarm_fired(void)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().pcf8563) return false;
+    if (!d.chip().pcf8563) {
+        return false;
+    }
     cpp_bus_driver::Pcf8563x::Status st;
-    if (!d.chip().pcf8563->GetStatus(st)) return false;
+    if (!d.chip().pcf8563->GetStatus(st)) {
+        return false;
+    }
     return st.alarm_flag;
 #else
     return false;
@@ -3466,13 +3916,18 @@ extern "C" bool board_rtc_alarm_fired(void)
  * Returns the length of the cleaned copy, or 0 to use the original. */
 static size_t jpeg_strip_app(const uint8_t *in, size_t len, uint8_t *out)
 {
-    if (len < 4 || in[0] != 0xFF || in[1] != 0xD8) return 0;   /* not a JPEG */
+    if (len < 4 || in[0] != 0xFF || in[1] != 0xD8) {
+        return 0; /* not a JPEG */
+    }
 
-    size_t r = 2, w = 2;
+    size_t r = 2;
+    size_t w = 2;
     out[0] = in[0];
     out[1] = in[1];
     while (r + 4 <= len) {
-        if (in[r] != 0xFF) break;                 /* not a marker: give up */
+        if (in[r] != 0xFF) {
+            break; /* not a marker: give up */
+        }
         const uint8_t m = in[r + 1];
         if (m == 0xD8 || (m >= 0xD0 && m <= 0xD7) || m == 0x01) {
             out[w++] = in[r];
@@ -3481,18 +3936,24 @@ static size_t jpeg_strip_app(const uint8_t *in, size_t len, uint8_t *out)
             continue;
         }
         const size_t seg = ((size_t)in[r + 2] << 8) | in[r + 3];
-        if (seg < 2 || r + 2 + seg > len) break;
-        if (m >= 0xE0 && m <= 0xEF) {             /* APPn: drop it whole */
+        if (seg < 2 || r + 2 + seg > len) {
+            break;
+        }
+        if (m >= 0xE0 && m <= 0xEF) { /* APPn: drop it whole */
             r += 2 + seg;
             continue;
         }
         memcpy(out + w, in + r, 2 + seg);
         w += 2 + seg;
         r += 2 + seg;
-        if (m == 0xDA) break;                     /* scan: the rest is entropy */
+        if (m == 0xDA) {
+            break; /* scan: the rest is entropy */
+        }
     }
-    if (r >= len) return w;
-    memcpy(out + w, in + r, len - r);             /* the compressed data */
+    if (r >= len) {
+        return w;
+    }
+    memcpy(out + w, in + r, len - r); /* the compressed data */
     return w + (len - r);
 }
 
@@ -3520,7 +3981,9 @@ static jpeg_decoder_handle_t jpeg_engine(void)
     if (s_jpeg_dec == nullptr) {
         jpeg_decode_engine_cfg_t eng = {};
         eng.timeout_ms = 2000;
-        if (jpeg_new_decoder_engine(&eng, &s_jpeg_dec) != ESP_OK) s_jpeg_dec = nullptr;
+        if (jpeg_new_decoder_engine(&eng, &s_jpeg_dec) != ESP_OK) {
+            s_jpeg_dec = nullptr;
+        }
     }
     return s_jpeg_dec;
 }
@@ -3538,9 +4001,10 @@ extern "C" void board_jpeg_warm(void)
      *   E jpeg.decoder: jpeg_new_decoder_engine(82): no memory for rxlink
      *
      * Nothing is decoded here; this only takes the memory while it is there. */
-    if (jpeg_engine() == nullptr) ESP_LOGW(TAG, "JPEG engine not available yet");
+    if (jpeg_engine() == nullptr) {
+        ESP_LOGW(TAG, "JPEG engine not available yet");
+    }
 }
-
 
 /* THE HARDWARE REFUSES ANYTHING NOT DIVISIBLE BY EIGHT.
  *
@@ -3558,38 +4022,49 @@ extern "C" void board_jpeg_warm(void)
  * path: a cover is decoded once when a track opens, and a wrong-shaped one
  * being slow is not a problem worth having no picture over.
  */
-namespace {
+namespace
+{
 
 struct SoftCtx {
     const uint8_t *src;
-    size_t         len;
-    size_t         at;
-    uint8_t       *out;      /* RGB565 */
-    uint32_t       w, h;
+    size_t len;
+    size_t at;
+    uint8_t *out; /* RGB565 */
+    uint32_t w, h;
 };
 
 size_t soft_in(JDEC *jd, uint8_t *buf, size_t n)
 {
     SoftCtx *c = (SoftCtx *)jd->device;
     const size_t left = c->len - c->at;
-    if (n > left) n = left;
-    if (buf && n) memcpy(buf, c->src + c->at, n);
-    c->at += n;                     /* a null buf means "skip", same advance */
+    if (n > left) {
+        n = left;
+    }
+    if (buf && n) {
+        memcpy(buf, c->src + c->at, n);
+    }
+    c->at += n; /* a null buf means "skip", same advance */
     return n;
 }
 
 int soft_out(JDEC *jd, void *bitmap, JRECT *rect)
 {
     SoftCtx *c = (SoftCtx *)jd->device;
-    const uint8_t *p = (const uint8_t *)bitmap;   /* RGB888, JD_FORMAT 0 */
+    const uint8_t *p = (const uint8_t *)bitmap; /* RGB888, JD_FORMAT 0 */
 
     for (uint32_t y = rect->top; y <= (uint32_t)rect->bottom; y++) {
-        if (y >= c->h) break;
+        if (y >= c->h) {
+            break;
+        }
         uint16_t *row = (uint16_t *)(c->out + (size_t)y * c->w * 2);
         for (uint32_t x = rect->left; x <= (uint32_t)rect->right; x++) {
-            const uint8_t r = p[0], g = p[1], b = p[2];
+            const uint8_t r = p[0];
+            const uint8_t g = p[1];
+            const uint8_t b = p[2];
             p += 3;
-            if (x >= c->w) continue;
+            if (x >= c->w) {
+                continue;
+            }
             /* BLUE IN THE HIGH BITS, matching what the hardware path asks the
              * decoder for (JPEG_DEC_RGB_ELEMENT_ORDER_BGR) and therefore what
              * every caller of this function already expects. Writing the
@@ -3603,19 +4078,22 @@ int soft_out(JDEC *jd, void *bitmap, JRECT *rect)
     return 1;
 }
 
-}  /* namespace */
+} /* namespace */
 
-static bool jpeg_decode_soft(const uint8_t *src, size_t len, uint8_t **out,
-                             size_t *out_len, uint32_t *w, uint32_t *h)
+static bool jpeg_decode_soft(
+    const uint8_t *src, size_t len, uint8_t **out, size_t *out_len, uint32_t *w, uint32_t *h)
 {
     /* TJPGD's scratch. It documents ~3 KB as the working set for JD_SZBUF 512;
      * this is rounded up rather than tuned, because being wrong here is a
      * decode that fails for a reason nobody would look for. */
     const size_t pool_len = 4096;
     void *pool = heap_caps_malloc(pool_len, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!pool) { ESP_LOGE(TAG, "jpeg: no scratch for the software decoder"); return false; }
+    if (!pool) {
+        ESP_LOGE(TAG, "jpeg: no scratch for the software decoder");
+        return false;
+    }
 
-    SoftCtx ctx = { src, len, 0, nullptr, 0, 0 };
+    SoftCtx ctx = {src, len, 0, nullptr, 0, 0};
     JDEC jd = {};
     if (jd_prepare(&jd, soft_in, pool, pool_len, &ctx) != JDR_OK) {
         ESP_LOGE(TAG, "jpeg: software decoder refused the image too");
@@ -3627,7 +4105,9 @@ static bool jpeg_decode_soft(const uint8_t *src, size_t len, uint8_t **out,
     ctx.h = jd.height;
     const size_t need = (size_t)ctx.w * ctx.h * 2;
     ctx.out = (uint8_t *)heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
-    if (!ctx.out) ctx.out = (uint8_t *)heap_caps_malloc(need, MALLOC_CAP_DEFAULT);
+    if (!ctx.out) {
+        ctx.out = (uint8_t *)heap_caps_malloc(need, MALLOC_CAP_DEFAULT);
+    }
     if (!ctx.out) {
         ESP_LOGE(TAG, "jpeg: no room for %ux%u", (unsigned)ctx.w, (unsigned)ctx.h);
         free(pool);
@@ -3649,52 +4129,44 @@ static bool jpeg_decode_soft(const uint8_t *src, size_t len, uint8_t **out,
     return true;
 }
 
-extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
-                                         uint8_t **out, size_t *out_len,
-                                         uint32_t *w, uint32_t *h)
+/* The decode itself; the caller holds the JPEG engine lock around it. */
+static bool jpeg_decode_locked(
+    const void *jpeg, size_t len, uint8_t **out, size_t *out_len, uint32_t *w, uint32_t *h)
 {
-    if (!jpeg || !len || !out || !out_len) return false;
-
-    if (s_jpeg_lock == nullptr) {
-        static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-        taskENTER_CRITICAL(&mux);
-        if (s_jpeg_lock == nullptr) s_jpeg_lock = xSemaphoreCreateMutex();
-        taskEXIT_CRITICAL(&mux);
-    }
-    if (s_jpeg_lock != nullptr) xSemaphoreTake(s_jpeg_lock, portMAX_DELAY);
     *out = nullptr;
     *out_len = 0;
 
     /* One scratch copy, used for the header probe and the decode alike -- they
      * must agree about where the frame header is. */
     uint8_t *clean = (uint8_t *)heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
-    if (!clean) clean = (uint8_t *)malloc(len);
+    if (!clean) {
+        clean = (uint8_t *)malloc(len);
+    }
     size_t clean_len = 0;
-    if (clean) clean_len = jpeg_strip_app((const uint8_t *)jpeg, len, clean);
+    if (clean) {
+        clean_len = jpeg_strip_app((const uint8_t *)jpeg, len, clean);
+    }
     const uint8_t *src = clean_len ? clean : (const uint8_t *)jpeg;
-    const size_t   src_len = clean_len ? clean_len : len;
+    const size_t src_len = clean_len ? clean_len : len;
 
     jpeg_decode_picture_info_t info = {};
     if (jpeg_decoder_get_info(src, (uint32_t)src_len, &info) != ESP_OK) {
         free(clean);
-        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
         return false;
     }
     /* Divisible by eight or the hardware will not look at it. Checked here
      * rather than after a failed decode so the log says what happened once,
      * not three times in the driver's words. */
     if ((info.width % 8) || (info.height % 8)) {
-        ESP_LOGI(TAG, "jpeg: %ux%u is not a multiple of 8; decoding in software",
-                 (unsigned)info.width, (unsigned)info.height);
+        ESP_LOGI(TAG, "jpeg: %ux%u is not a multiple of 8; decoding in software", (unsigned)info.width,
+            (unsigned)info.height);
         const bool soft = jpeg_decode_soft(src, src_len, out, out_len, w, h);
         free(clean);
-        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
         return soft;
     }
 
     if (!info.width || !info.height) {
         free(clean);
-        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
         return false;
     }
 
@@ -3724,7 +4196,6 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     jpeg_decoder_handle_t dec = jpeg_engine();
     if (dec == nullptr) {
         free(clean);
-        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
         return false;
     }
 
@@ -3744,16 +4215,19 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
      * "Given buffer size 1399552 is smaller than actual jpeg decode output
      * size 1419264" -- and the decode failed, so every screenshot this device
      * took was saved correctly and then refused to open in the Gallery. */
-    const uint32_t aligned_w = (info.width  + 15u) & ~15u;
+    const uint32_t aligned_w = (info.width + 15u) & ~15u;
     const uint32_t aligned_h = (info.height + 15u) & ~15u;
     size_t need = (size_t)aligned_w * aligned_h * 2;
     size_t out_alloc = 0;
     uint8_t *out_buf = (uint8_t *)jpeg_alloc_decoder_mem(need, &out_cfg, &out_alloc);
 
-    if (!in_buf) ESP_LOGE(TAG, "jpeg: decode input alloc failed (%u bytes)",
-                          (unsigned)len);
-    if (!out_buf) ESP_LOGE(TAG, "jpeg: decode output alloc failed (%u bytes for %ux%u)",
-                           (unsigned)need, (unsigned)info.width, (unsigned)info.height);
+    if (!in_buf) {
+        ESP_LOGE(TAG, "jpeg: decode input alloc failed (%u bytes)", (unsigned)len);
+    }
+    if (!out_buf) {
+        ESP_LOGE(TAG, "jpeg: decode output alloc failed (%u bytes for %ux%u)", (unsigned)need,
+            (unsigned)info.width, (unsigned)info.height);
+    }
 
     bool ok = false;
     if (in_buf && out_buf) {
@@ -3766,8 +4240,9 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
         cfg.output_format = JPEG_DECODE_OUT_FORMAT_RGB565;
         cfg.rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR;
         uint32_t written = 0;
-        if (jpeg_decoder_process(dec, &cfg, in_buf, (uint32_t)src_len, out_buf,
-                                 (uint32_t)out_alloc, &written) == ESP_OK && written > 0) {
+        if (jpeg_decoder_process(
+                dec, &cfg, in_buf, (uint32_t)src_len, out_buf, (uint32_t)out_alloc, &written) == ESP_OK &&
+            written > 0) {
             /* REPACK TO THE WIDTH WE PROMISE. The hardware wrote rows of
              * aligned_w pixels; callers are handed info.width and will compute
              * their stride from it, so handing back the padded buffer would
@@ -3796,18 +4271,50 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
             }
             *out = out_buf;
             *out_len = dst_stride * info.height;
-            if (w) *w = info.width;
-            if (h) *h = info.height;
+            if (w) {
+                *w = info.width;
+            }
+            if (h) {
+                *h = info.height;
+            }
             ok = true;
-            out_buf = nullptr;       /* handed over; not ours to free */
+            out_buf = nullptr; /* handed over; not ours to free */
         }
     }
 
     free(clean);
-    if (in_buf) free(in_buf);
-    if (out_buf) free(out_buf);
+    if (in_buf) {
+        free(in_buf);
+    }
+    if (out_buf) {
+        free(out_buf);
+    }
     /* dec is the cached engine -- deliberately not deleted. See above. */
-    if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
+    return ok;
+}
+
+extern "C" bool board_jpeg_decode_rgb565(
+    const void *jpeg, size_t len, uint8_t **out, size_t *out_len, uint32_t *w, uint32_t *h)
+{
+    if (!jpeg || !len || !out || !out_len) {
+        return false;
+    }
+
+    if (s_jpeg_lock == nullptr) {
+        static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+        taskENTER_CRITICAL(&mux);
+        if (s_jpeg_lock == nullptr) {
+            s_jpeg_lock = xSemaphoreCreateMutex();
+        }
+        taskEXIT_CRITICAL(&mux);
+    }
+    if (s_jpeg_lock != nullptr) {
+        xSemaphoreTake(s_jpeg_lock, portMAX_DELAY);
+    }
+    const bool ok = jpeg_decode_locked(jpeg, len, out, out_len, w, h);
+    if (s_jpeg_lock) {
+        xSemaphoreGive(s_jpeg_lock);
+    }
     return ok;
 }
 
@@ -3826,7 +4333,9 @@ extern "C" bool board_haptic_available(void)
 extern "C" bool board_haptic_play(board_haptic_t effect, uint8_t gain)
 {
 #if BOARD_HAS_AW86224
-    if (!board_haptic_available()) return false;
+    if (!board_haptic_available()) {
+        return false;
+    }
     auto &d = Driver::GetInstance();
 
     /* The board driver loads the actuator's waveform library at boot (AIR
@@ -3835,7 +4344,8 @@ extern "C" bool board_haptic_play(board_haptic_t effect, uint8_t gain)
     uint8_t loops = (effect == BOARD_HAPTIC_ALERT) ? 3 : 1;
     return d.chip().aw86224->PlayRamWaveform(1, loops, gain);
 #else
-    (void)effect; (void)gain;
+    (void)effect;
+    (void)gain;
     return false;
 #endif
 }
@@ -3865,8 +4375,8 @@ static bool s_lora_asleep;
 /* A transmit started by board_lora_tx_start() and not yet reported finished by
  * board_lora_service(). Anything that reconfigures, sleeps or stops the radio
  * abandons it, and the caller's own deadline reports it failed. */
-static bool    s_lora_tx_active;
-static bool    s_lora_cad_active;
+static bool s_lora_tx_active;
+static bool s_lora_cad_active;
 static int64_t s_lora_cad_deadline_us, s_lora_rx_hold_until_us;
 static int64_t s_lora_tx_deadline_us;
 /* The radio is lent to Espectro's sweep (board_lora_spectrum_*): every entry
@@ -3883,8 +4393,16 @@ static SemaphoreHandle_t lora_mutex(void)
 /* The radio bus as well: LoRa shares SPI2 with the accessory's radios,
  * two of which select themselves by hand (radio_bus.h). Always taken inside
  * the LoRa mutex, never the other way round. */
-static void lora_lock(void) { xSemaphoreTake(lora_mutex(), portMAX_DELAY); radio_bus_lock(); }
-static void lora_unlock(void) { radio_bus_unlock(); xSemaphoreGive(lora_mutex()); }
+static void lora_lock(void)
+{
+    xSemaphoreTake(lora_mutex(), portMAX_DELAY);
+    radio_bus_lock();
+}
+static void lora_unlock(void)
+{
+    radio_bus_unlock();
+    xSemaphoreGive(lora_mutex());
+}
 /* For the entry points that, while the radio is lent, only remember what they
  * were asked: they need the state, not the bus -- and the Sub-GHz receiver
  * holds the bus for as long as it streams. False = lent: only the mutex is
@@ -3892,11 +4410,16 @@ static void lora_unlock(void) { radio_bus_unlock(); xSemaphoreGive(lora_mutex())
 static bool lora_lock_unless_lent(void)
 {
     xSemaphoreTake(lora_mutex(), portMAX_DELAY);
-    if (s_lora_lent) return false;
+    if (s_lora_lent) {
+        return false;
+    }
     radio_bus_lock();
     return true;
 }
-static void lora_state_unlock(void) { xSemaphoreGive(lora_mutex()); }
+static void lora_state_unlock(void)
+{
+    xSemaphoreGive(lora_mutex());
+}
 
 /* Caller holds both locks. The driver owns each board's reset/power wiring;
  * only the operating-mode API differs: V1 names the role, V2 and AIR name the
@@ -3922,16 +4445,23 @@ extern "C" bool board_lora_sleep(bool sleep)
      * so a receive loop still asking for its IRQs would undo the sleep, and the
      * RX watchdog below would put a radio back to listening in airplane mode. */
     s_lora_asleep = sleep;
-    if (sleep) { s_lora_tx_active = false; s_lora_cad_active = false; }
-    if (bus) lora_unlock(); else lora_state_unlock();
+    if (sleep) {
+        s_lora_tx_active = false;
+        s_lora_cad_active = false;
+    }
+    if (bus) {
+        lora_unlock();
+    } else {
+        lora_state_unlock();
+    }
     return ok;
 }
 
 /* --- LoRa, for Meshtastic (M2) -------------------------------------------- */
 
 static board_lora_kind_t s_lora_kind = BOARD_LORA_NONE;
-static board_lora_cfg_t  s_lora_cfg;
-static bool              s_lora_cfg_valid;
+static board_lora_cfg_t s_lora_cfg;
+static bool s_lora_cfg_valid;
 
 /* The three enum mappings, each with a fallback rather than a silent zero: a
  * bandwidth we do not recognise must not quietly become 7.8 kHz. */
@@ -3939,33 +4469,49 @@ static bool              s_lora_cfg_valid;
 static sx126x_lora_bw_t bw_of(uint32_t hz)
 {
     switch (hz) {
-    case 500000: return SX126X_LORA_BW_500;
-    case 250000: return SX126X_LORA_BW_250;
-    case 125000: return SX126X_LORA_BW_125;
-    case  62500: return SX126X_LORA_BW_062;
-    case  41700: return SX126X_LORA_BW_041;
-    case  31250: return SX126X_LORA_BW_031;
-    default:     return SX126X_LORA_BW_125;
+    case 500000:
+        return SX126X_LORA_BW_500;
+    case 250000:
+        return SX126X_LORA_BW_250;
+    case 125000:
+        return SX126X_LORA_BW_125;
+    case 62500:
+        return SX126X_LORA_BW_062;
+    case 41700:
+        return SX126X_LORA_BW_041;
+    case 31250:
+        return SX126X_LORA_BW_031;
+    default:
+        return SX126X_LORA_BW_125;
     }
 }
 #endif
 
 static uint8_t sf_of(uint8_t sf)
 {
-    if (sf < 5) sf = 5;
-    if (sf > 12) sf = 12;
-    return sf;                         /* both chips use the number itself */
+    if (sf < 5) {
+        sf = 5;
+    }
+    if (sf > 12) {
+        sf = 12;
+    }
+    return sf; /* both chips use the number itself */
 }
 
 #if BOARD_IS_BASE
 static sx126x_lora_cr_t cr_of(uint8_t cr)
 {
     switch (cr) {
-    case 5:  return SX126X_LORA_CR_4_5;
-    case 6:  return SX126X_LORA_CR_4_6;
-    case 7:  return SX126X_LORA_CR_4_7;
-    case 8:  return SX126X_LORA_CR_4_8;
-    default: return SX126X_LORA_CR_4_5;
+    case 5:
+        return SX126X_LORA_CR_4_5;
+    case 6:
+        return SX126X_LORA_CR_4_6;
+    case 7:
+        return SX126X_LORA_CR_4_7;
+    case 8:
+        return SX126X_LORA_CR_4_8;
+    default:
+        return SX126X_LORA_CR_4_5;
     }
 }
 #endif
@@ -4002,25 +4548,42 @@ static uint8_t ldro_of(uint8_t sf, uint32_t bw_hz)
 static lr20xx_radio_lora_bw_t lr_bw_of(uint32_t hz)
 {
     switch (hz) {
-    case 812500: return LR20XX_RADIO_LORA_BW_812;
-    case 406250: return LR20XX_RADIO_LORA_BW_406;
-    case 500000: return LR20XX_RADIO_LORA_BW_500;
-    case 250000: return LR20XX_RADIO_LORA_BW_250;
-    case 125000: return LR20XX_RADIO_LORA_BW_125;
-    case  62500: return LR20XX_RADIO_LORA_BW_62;
-    case  41700: return LR20XX_RADIO_LORA_BW_41;
-    case  31250: return LR20XX_RADIO_LORA_BW_31;
-    default:     return LR20XX_RADIO_LORA_BW_125;
+    case 812500:
+        return LR20XX_RADIO_LORA_BW_812;
+    case 406250:
+        return LR20XX_RADIO_LORA_BW_406;
+    case 500000:
+        return LR20XX_RADIO_LORA_BW_500;
+    case 250000:
+        return LR20XX_RADIO_LORA_BW_250;
+    case 125000:
+        return LR20XX_RADIO_LORA_BW_125;
+    case 62500:
+        return LR20XX_RADIO_LORA_BW_62;
+    case 41700:
+        return LR20XX_RADIO_LORA_BW_41;
+    case 31250:
+        return LR20XX_RADIO_LORA_BW_31;
+    default:
+        return LR20XX_RADIO_LORA_BW_125;
     }
 }
 
 static bool lr_bw_supported(const board_lora_cfg_t *cfg)
 {
-    if (!cfg) return false;
-    if (cfg->freq_hz >= 2400000000u)
+    if (!cfg) {
+        return false;
+    }
+    if (cfg->freq_hz >= 2400000000u) {
         return cfg->bandwidth_hz == 406250u || cfg->bandwidth_hz == 812500u;
+    }
     switch (cfg->bandwidth_hz) {
-    case 31250: case 41700: case 62500: case 125000: case 250000: case 500000:
+    case 31250:
+    case 41700:
+    case 62500:
+    case 125000:
+    case 250000:
+    case 500000:
         return true;
     default:
         return false;
@@ -4032,24 +4595,29 @@ static lr20xx_radio_lora_cr_t lr_cr_of(uint8_t cr)
     /* The short-interleaver codes are the SX126x's 4/5..4/8 on air. The LR20xx
      * also offers long-interleaved ones, which no Meshtastic peer decodes. */
     switch (cr) {
-    case 5:  return LR20XX_RADIO_LORA_CR_4_5;
-    case 6:  return LR20XX_RADIO_LORA_CR_4_6;
-    case 7:  return LR20XX_RADIO_LORA_CR_4_7;
-    case 8:  return LR20XX_RADIO_LORA_CR_4_8;
-    default: return LR20XX_RADIO_LORA_CR_4_5;
+    case 5:
+        return LR20XX_RADIO_LORA_CR_4_5;
+    case 6:
+        return LR20XX_RADIO_LORA_CR_4_6;
+    case 7:
+        return LR20XX_RADIO_LORA_CR_4_7;
+    case 8:
+        return LR20XX_RADIO_LORA_CR_4_8;
+    default:
+        return LR20XX_RADIO_LORA_CR_4_5;
     }
 }
 
 static lr20xx_radio_lora_mod_params_t lr_mod_of(const board_lora_cfg_t *cfg)
 {
     lr20xx_radio_lora_mod_params_t mod = {};
-    mod.sf  = (lr20xx_radio_lora_sf_t)sf_of(cfg->spread_factor);  /* same numbering */
-    mod.bw  = lr_bw_of(cfg->bandwidth_hz);
-    mod.cr  = lr_cr_of(cfg->coding_rate);
+    mod.sf = (lr20xx_radio_lora_sf_t)sf_of(cfg->spread_factor); /* same numbering */
+    mod.bw = lr_bw_of(cfg->bandwidth_hz);
+    mod.cr = lr_cr_of(cfg->coding_rate);
     /* The LR20xx's name for low data-rate optimisation. Same rule as the
      * SX1262's LDRO, so the two chips agree with each other and with a peer. */
-    mod.ppm = ldro_of(cfg->spread_factor, cfg->bandwidth_hz) ? LR20XX_RADIO_LORA_PPM_1_4
-                                                              : LR20XX_RADIO_LORA_NO_PPM;
+    mod.ppm =
+        ldro_of(cfg->spread_factor, cfg->bandwidth_hz) ? LR20XX_RADIO_LORA_PPM_1_4 : LR20XX_RADIO_LORA_NO_PPM;
     return mod;
 }
 
@@ -4070,35 +4638,80 @@ static lr20xx_radio_lora_pkt_params_t lr_pkt_of(const board_lora_cfg_t *cfg, uin
  * The numbers are theirs, measured on their hardware; nothing here derives
  * them. Outside 10..top dBm the reference sends the plain power word with the
  * strongest entry's settings, and so does this. */
-struct lr_pa_entry_t { int8_t half_power; uint8_t duty_cycle; uint8_t slices; };
+struct lr_pa_entry_t {
+    int8_t half_power;
+    uint8_t duty_cycle;
+    uint8_t slices;
+};
 static const lr_pa_entry_t LR_PA_915[] = {
-    {44, 7, 6}, {42, 7, 7}, {41, 6, 6}, {39, 6, 6}, {38, 5, 6}, {36, 5, 6}, {36, 4, 4},
-    {33, 5, 4}, {34, 4, 2}, {31, 4, 3}, {30, 5, 1}, {32, 2, 2}, {32, 2, 1},
+    {44, 7, 6},
+    {42, 7, 7},
+    {41, 6, 6},
+    {39, 6, 6},
+    {38, 5, 6},
+    {36, 5, 6},
+    {36, 4, 4},
+    {33, 5, 4},
+    {34, 4, 2},
+    {31, 4, 3},
+    {30, 5, 1},
+    {32, 2, 2},
+    {32, 2, 1},
 };
 static const lr_pa_entry_t LR_PA_490[] = {
-    {40, 7, 7}, {38, 7, 7}, {36, 7, 6}, {34, 7, 6}, {32, 7, 6}, {31, 7, 4},
-    {31, 6, 4}, {29, 7, 2}, {30, 5, 3}, {29, 5, 2}, {31, 4, 2},
+    {40, 7, 7},
+    {38, 7, 7},
+    {36, 7, 6},
+    {34, 7, 6},
+    {32, 7, 6},
+    {31, 7, 4},
+    {31, 6, 4},
+    {29, 7, 2},
+    {30, 5, 3},
+    {29, 5, 2},
+    {31, 4, 2},
 };
 /* HF PA rows from lilygo_device_driver's pinned LR20xx reference table,
  * clipped at the V1 board's 5 dBm limit. Index zero is -17 dBm. */
 static const lr_pa_entry_t LR_PA_HF_UP_TO_5[] = {
-    {-39, 29, 7}, {-39, 16, 7}, {-35, 19, 7}, {-32, 19, 7}, {-29, 19, 7},
-    {-27, 16, 7}, {-24, 17, 7}, {-22, 16, 7}, {-19, 18, 7}, {-17, 16, 7},
-    {-14, 21, 7}, {-12, 18, 7}, {-7, 30, 7}, {-8, 16, 7}, {-5, 24, 7},
-    {-2, 27, 7}, {1, 29, 7}, {4, 30, 7}, {6, 30, 7}, {7, 28, 7},
-    {8, 25, 7}, {10, 25, 7}, {15, 31, 7},
+    {-39, 29, 7},
+    {-39, 16, 7},
+    {-35, 19, 7},
+    {-32, 19, 7},
+    {-29, 19, 7},
+    {-27, 16, 7},
+    {-24, 17, 7},
+    {-22, 16, 7},
+    {-19, 18, 7},
+    {-17, 16, 7},
+    {-14, 21, 7},
+    {-12, 18, 7},
+    {-7, 30, 7},
+    {-8, 16, 7},
+    {-5, 24, 7},
+    {-2, 27, 7},
+    {1, 29, 7},
+    {4, 30, 7},
+    {6, 30, 7},
+    {7, 28, 7},
+    {8, 25, 7},
+    {10, 25, 7},
+    {15, 31, 7},
 };
 static_assert(sizeof LR_PA_HF_UP_TO_5 / sizeof LR_PA_HF_UP_TO_5[0] == 23, "-17..5 dBm");
 static_assert(sizeof LR_PA_915 / sizeof LR_PA_915[0] == 13, "22..10 dBm");
 static_assert(sizeof LR_PA_490 / sizeof LR_PA_490[0] == 11, "20..10 dBm");
 
-static void lr_power_of(const board_lora_cfg_t *cfg, lr20xx_radio_common_pa_cfg_t *pa,
-                        int8_t *half_dbm)
+static void lr_power_of(const board_lora_cfg_t *cfg, lr20xx_radio_common_pa_cfg_t *pa, int8_t *half_dbm)
 {
     if (cfg->freq_hz >= 2400000000u) {
         int8_t dbm = cfg->tx_power_dbm;
-        if (dbm > 5) dbm = 5;
-        if (dbm < -17) dbm = -17;
+        if (dbm > 5) {
+            dbm = 5;
+        }
+        if (dbm < -17) {
+            dbm = -17;
+        }
         const lr_pa_entry_t &e = LR_PA_HF_UP_TO_5[dbm + 17];
         pa->pa_sel = LR20XX_RADIO_COMMON_PA_SEL_HF;
         pa->pa_lf_mode = LR20XX_RADIO_COMMON_PA_LF_MODE_FSM;
@@ -4111,23 +4724,26 @@ static void lr_power_of(const board_lora_cfg_t *cfg, lr20xx_radio_common_pa_cfg_
     const bool low_band = cfg->freq_hz < 700000000u;
     const int8_t top = low_band ? 20 : 22;
     int8_t dbm = cfg->tx_power_dbm;
-    if (dbm > top) dbm = top;        /* the PA is the ceiling, not the request */
-    if (dbm < -9) dbm = -9;
+    if (dbm > top) {
+        dbm = top; /* the PA is the ceiling, not the request */
+    }
+    if (dbm < -9) {
+        dbm = -9;
+    }
     const int8_t idx = (int8_t)(top - (dbm < 10 ? 10 : dbm));
     const lr_pa_entry_t &e = low_band ? LR_PA_490[idx] : LR_PA_915[idx];
     pa->pa_sel = LR20XX_RADIO_COMMON_PA_SEL_LF;
     pa->pa_lf_mode = LR20XX_RADIO_COMMON_PA_LF_MODE_FSM;
     pa->pa_lf_duty_cycle = e.duty_cycle;
     pa->pa_lf_slices = e.slices;
-    pa->pa_hf_duty_cycle = 16;       /* "unused" per the driver's own comment */
+    pa->pa_hf_duty_cycle = 16; /* "unused" per the driver's own comment */
     *half_dbm = dbm < 10 ? (int8_t)(dbm * 2) : e.half_power;
 }
 
 static constexpr lr20xx_system_irq_mask_t LR_IRQS =
     (lr20xx_system_irq_mask_t)(LR20XX_SYSTEM_IRQ_TX_DONE | LR20XX_SYSTEM_IRQ_RX_DONE |
                                LR20XX_SYSTEM_IRQ_TIMEOUT | LR20XX_SYSTEM_IRQ_CRC_ERROR |
-                               LR20XX_SYSTEM_IRQ_LEN_ERROR |
-                               LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
+                               LR20XX_SYSTEM_IRQ_LEN_ERROR | LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
 
 /* SINGLE-PACKET RECEIVE, RE-ARMED BY US. After a packet the chip falls back to
  * standby, so every handled event ends here: empty the FIFO (a leftover would
@@ -4136,24 +4752,24 @@ static bool lr_start_receive(usp_cpp_bus_driver::Lr20xx &r)
 {
     const lr20xx_radio_lora_pkt_params_t pkt = lr_pkt_of(&s_lora_cfg, 255);
     return r.Invoke(lr20xx_radio_fifo_clear_rx) == LR20XX_STATUS_OK &&
-           r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
-           r.StartReceive(0);
+           r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK && r.StartReceive(0);
 }
 
 /* The pending IRQs without clearing them, from the status command every LR20xx
  * command returns anyway -- one SPI transaction, and with it the chip mode the
  * receive watchdog needs. */
-static bool lr_status(usp_cpp_bus_driver::Lr20xx &r, lr20xx_system_irq_mask_t &irq,
-                      lr20xx_system_chip_modes_t &mode)
+static bool lr_status(
+    usp_cpp_bus_driver::Lr20xx &r, lr20xx_system_irq_mask_t &irq, lr20xx_system_chip_modes_t &mode)
 {
     lr20xx_system_stat1_t s1 = {};
     lr20xx_system_stat2_t s2 = {};
     irq = LR20XX_SYSTEM_IRQ_NONE;
-    if (r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq) != LR20XX_STATUS_OK) return false;
+    if (r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq) != LR20XX_STATUS_OK) {
+        return false;
+    }
     mode = s2.chip_mode;
     return true;
 }
-
 
 extern "C" board_lora_kind_t board_lora_kind(void)
 {
@@ -4162,7 +4778,9 @@ extern "C" board_lora_kind_t board_lora_kind(void)
 
 extern "C" bool board_lora_supports_region(uint8_t region_code)
 {
-    if (s_lora_kind == BOARD_LORA_NONE) return false;
+    if (s_lora_kind == BOARD_LORA_NONE) {
+        return false;
+    }
     if (region_code == 13) { /* LORA_24 */
         /* EITHER ANTENNA ON V1. LILYGO (T-Display-P4 issue #33): the LR2021's
          * one RF port feeds the same internal/MMCX switch for sub-GHz and
@@ -4193,12 +4811,13 @@ extern "C" bool board_lora_prepare_region(uint8_t region_code)
 
 extern "C" bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwidth_hz)
 {
-    if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) return false;
+    if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) {
+        return false;
+    }
     if (freq_hz >= 2400000000u) {
         const uint64_t low = (uint64_t)freq_hz - bandwidth_hz / 2u;
         const uint64_t high = (uint64_t)freq_hz + (bandwidth_hz - bandwidth_hz / 2u);
-        return s_lora_kind == BOARD_LORA_LR2021 &&
-               low >= 2400000000u && high <= 2483500000u;
+        return s_lora_kind == BOARD_LORA_LR2021 && low >= 2400000000u && high <= 2483500000u;
     }
     if (freq_hz >= 430000000u && freq_hz <= 440000000u) {
         return s_lora_kind == BOARD_LORA_LR2021 || s_lora_kind == BOARD_LORA_SX1262;
@@ -4211,21 +4830,20 @@ extern "C" bool board_lora_supports_frequency(uint32_t freq_hz, uint32_t bandwid
 
 extern "C" bool board_lora_supports_bandwidth(uint32_t freq_hz, uint32_t bandwidth_hz)
 {
-    if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) return false;
+    if (!freq_hz || !bandwidth_hz || s_lora_kind == BOARD_LORA_NONE) {
+        return false;
+    }
     if (freq_hz >= 2400000000u) {
-        return s_lora_kind == BOARD_LORA_LR2021 &&
-               (bandwidth_hz == 406250u || bandwidth_hz == 812500u);
+        return s_lora_kind == BOARD_LORA_LR2021 && (bandwidth_hz == 406250u || bandwidth_hz == 812500u);
     }
     if (s_lora_kind == BOARD_LORA_LR2021) {
-        return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
-               bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
-               bandwidth_hz == 250000u || bandwidth_hz == 500000u;
+        return bandwidth_hz == 31250u || bandwidth_hz == 41700u || bandwidth_hz == 62500u ||
+               bandwidth_hz == 125000u || bandwidth_hz == 250000u || bandwidth_hz == 500000u;
     }
 #if BOARD_IS_BASE
     if (s_lora_kind == BOARD_LORA_SX1262) {
-        return bandwidth_hz == 31250u || bandwidth_hz == 41700u ||
-               bandwidth_hz == 62500u || bandwidth_hz == 125000u ||
-               bandwidth_hz == 250000u || bandwidth_hz == 500000u;
+        return bandwidth_hz == 31250u || bandwidth_hz == 41700u || bandwidth_hz == 62500u ||
+               bandwidth_hz == 125000u || bandwidth_hz == 250000u || bandwidth_hz == 500000u;
     }
 #endif
     return false;
@@ -4249,22 +4867,22 @@ extern "C" board_lora_kind_t board_lora_start(void)
     d.InitRadio();
     if (d.IsRadioReady() && d.radio_type() == RadioType::kSx1262) {
         s_lora_kind = BOARD_LORA_SX1262;
-    } else if (d.IsRadioReady() && d.radio_type() == RadioType::kLr2021 &&
-               d.chip().lr2021) {
+    } else if (d.IsRadioReady() && d.radio_type() == RadioType::kLr2021 && d.chip().lr2021) {
         /* The TFT + LR2021 SKU -- see "The LR2021 backend" above. */
         s_lora_kind = BOARD_LORA_LR2021;
     } else {
         s_lora_kind = BOARD_LORA_NONE;
     }
 #else
-    s_lora_kind = d.InitLr2021() && d.IsLr2021Ready() && d.chip().lr2021
-                ? BOARD_LORA_LR2021 : BOARD_LORA_NONE;
+    s_lora_kind =
+        d.InitLr2021() && d.IsLr2021Ready() && d.chip().lr2021 ? BOARD_LORA_LR2021 : BOARD_LORA_NONE;
 #endif
     /* Every board driver leaves a newly initialized radio asleep. */
     s_lora_asleep = true;
-    ESP_LOGI(TAG, "LoRa: %s", s_lora_kind == BOARD_LORA_SX1262 ? "SX1262"
-                            : s_lora_kind == BOARD_LORA_LR2021 ? "LR2021"
-                                                               : "none");
+    ESP_LOGI(TAG, "LoRa: %s",
+        s_lora_kind == BOARD_LORA_SX1262   ? "SX1262"
+        : s_lora_kind == BOARD_LORA_LR2021 ? "LR2021"
+                                           : "none");
     const board_lora_kind_t kind = s_lora_kind;
     lora_unlock();
     return kind;
@@ -4275,14 +4893,19 @@ extern "C" void board_lora_stop(void)
     const bool bus = lora_lock_unless_lent();
     /* Whichever chip came up: for the SX1262 this is its SetSleep(), for the
      * LR2021 its SetSleep() with RAM retention. */
-    if (s_lora_kind != BOARD_LORA_NONE && bus)
+    if (s_lora_kind != BOARD_LORA_NONE && bus) {
         lora_mode_locked(true);
+    }
     s_lora_asleep = true;
     s_lora_tx_active = false;
     s_lora_cad_active = false;
     s_lora_rx_hold_until_us = 0;
     s_lora_cfg_valid = false;
-    if (bus) lora_unlock(); else lora_state_unlock();
+    if (bus) {
+        lora_unlock();
+    } else {
+        lora_state_unlock();
+    }
 }
 
 static bool lora_configure_locked(const board_lora_cfg_t *cfg);
@@ -4290,7 +4913,9 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg);
 extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
 {
     if (!cfg || s_lora_kind == BOARD_LORA_NONE ||
-        !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz)) return false;
+        !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz)) {
+        return false;
+    }
     if (!lora_lock_unless_lent()) {
         /* Whoever borrowed the radio configures with this when it gives it
          * back. */
@@ -4311,8 +4936,9 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
     /* Standby first, which is also how a sleeping LR2021 wakes: the driver's
      * InitLr2021() ends asleep, like InitSx1262(). */
     if (!lr_bw_supported(cfg) || !board_lora_supports_frequency(cfg->freq_hz, cfg->bandwidth_hz) ||
-        !d.chip().lr2021 ||
-        !lora_mode_locked(false)) return false;
+        !d.chip().lr2021 || !lora_mode_locked(false)) {
+        return false;
+    }
     auto &r = *d.chip().lr2021;
 
     usp_cpp_bus_driver::Lr20xx::LoraConfig lc;
@@ -4321,8 +4947,8 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
     lc.packet = lr_pkt_of(cfg, 255);
     /* One byte on this chip too, and the same byte: 0x2B is Meshtastic's. */
     lc.sync_word = cfg->sync_word;
-    lc.rx_path = cfg->freq_hz >= 2400000000u ? LR20XX_RADIO_COMMON_RX_PATH_HF
-                                             : LR20XX_RADIO_COMMON_RX_PATH_LF;
+    lc.rx_path =
+        cfg->freq_hz >= 2400000000u ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF;
     lc.rx_boost_mode = cfg->boosted_rx ? LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7
                                        : LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_NONE;
     lr_power_of(cfg, &lc.pa, &lc.output_power_half_dbm);
@@ -4334,8 +4960,8 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
         r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) != LR20XX_STATUS_OK ||
         r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR_IRQS) != LR20XX_STATUS_OK) {
         ESP_LOGE(TAG, "LoRa (LR2021): configure failed (%lu Hz, BW %lu, SF%u, CR4/%u)",
-                 (unsigned long)cfg->freq_hz, (unsigned long)cfg->bandwidth_hz,
-                 cfg->spread_factor, cfg->coding_rate);
+            (unsigned long)cfg->freq_hz, (unsigned long)cfg->bandwidth_hz, cfg->spread_factor,
+            cfg->coding_rate);
         return false;
     }
     s_lora_cfg = *cfg;
@@ -4344,8 +4970,6 @@ static bool lr_configure_locked(const board_lora_cfg_t *cfg)
     return lr_start_receive(r);
 }
 
-
-
 #if BOARD_IS_BASE
 /* Activity flags must latch without raising DIO1 mid-frame. The driver's
  * generic StartReceive enables only terminal IRQs, which cannot guard CAD. */
@@ -4353,15 +4977,15 @@ static bool sx_start_receive_locked(usp_cpp_bus_driver::Sx126x &r)
 {
     const sx126x_pkt_params_lora_t packet = {
         s_lora_cfg.preamble_len, SX126X_LORA_PKT_EXPLICIT, 255, true, false};
-    const sx126x_irq_mask_t terminal = SX126X_IRQ_RX_DONE | SX126X_IRQ_TIMEOUT |
-        SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+    const sx126x_irq_mask_t terminal =
+        SX126X_IRQ_RX_DONE | SX126X_IRQ_TIMEOUT | SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
     const sx126x_irq_mask_t status = terminal | SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID;
     return sx126x_set_standby(r.context(), SX126X_STANDBY_CFG_RC) == SX126X_STATUS_OK &&
-        sx126x_set_lora_pkt_params(r.context(), &packet) == SX126X_STATUS_OK &&
-        sx126x_cfg_rx_boosted(r.context(), s_lora_cfg.boosted_rx) == SX126X_STATUS_OK &&
-        sx126x_set_dio_irq_params(r.context(), status, terminal, 0, 0) == SX126X_STATUS_OK &&
-        r.ClearIrqStatus(SX126X_IRQ_ALL) &&
-        sx126x_set_rx_with_timeout_in_rtc_step(r.context(), SX126X_RX_CONTINUOUS) == SX126X_STATUS_OK;
+           sx126x_set_lora_pkt_params(r.context(), &packet) == SX126X_STATUS_OK &&
+           sx126x_cfg_rx_boosted(r.context(), s_lora_cfg.boosted_rx) == SX126X_STATUS_OK &&
+           sx126x_set_dio_irq_params(r.context(), status, terminal, 0, 0) == SX126X_STATUS_OK &&
+           r.ClearIrqStatus(SX126X_IRQ_ALL) &&
+           sx126x_set_rx_with_timeout_in_rtc_step(r.context(), SX126X_RX_CONTINUOUS) == SX126X_STATUS_OK;
 }
 #endif
 
@@ -4371,10 +4995,14 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
     s_lora_tx_active = false;
     s_lora_cad_active = false;
     s_lora_rx_hold_until_us = 0;
-    if (s_lora_kind == BOARD_LORA_LR2021) return lr_configure_locked(cfg);
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        return lr_configure_locked(cfg);
+    }
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().sx1262) return false;
+    if (!d.chip().sx1262) {
+        return false;
+    }
     auto &r = *d.chip().sx1262;
 
     /* InitSx1262() ends by putting the chip to sleep -- the same pattern the
@@ -4385,16 +5013,17 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
     d.SetRadioOperatingMode(Driver::RadioOperatingMode::kStandby);
 
     usp_cpp_bus_driver::Sx126x::LoraConfig lc;
-    lc.frequency_hz      = cfg->freq_hz;
-    lc.spreading_factor  = (sx126x_lora_sf_t)sf_of(cfg->spread_factor);
-    lc.bandwidth         = bw_of(cfg->bandwidth_hz);
-    lc.coding_rate       = cr_of(cfg->coding_rate);
-    lc.preamble_length   = cfg->preamble_len;
-    lc.sync_word         = cfg->sync_word;
-    lc.rx_boosted        = cfg->boosted_rx;
+    lc.frequency_hz = cfg->freq_hz;
+    lc.spreading_factor = (sx126x_lora_sf_t)sf_of(cfg->spread_factor);
+    lc.bandwidth = bw_of(cfg->bandwidth_hz);
+    lc.coding_rate = cr_of(cfg->coding_rate);
+    lc.preamble_length = cfg->preamble_len;
+    lc.sync_word = cfg->sync_word;
+    lc.rx_boosted = cfg->boosted_rx;
     /* The PA is the ceiling, not the request. See board_lora_max_power_dbm. */
-    lc.output_power_dbm  = cfg->tx_power_dbm > board_lora_max_power_dbm_for_frequency(cfg->freq_hz)
-                         ? board_lora_max_power_dbm_for_frequency(cfg->freq_hz) : cfg->tx_power_dbm;
+    lc.output_power_dbm = cfg->tx_power_dbm > board_lora_max_power_dbm_for_frequency(cfg->freq_hz)
+                              ? board_lora_max_power_dbm_for_frequency(cfg->freq_hz)
+                              : cfg->tx_power_dbm;
     /* Calibrate the image-reject filters for the carrier's RF band. */
     if (cfg->freq_hz >= 430000000u && cfg->freq_hz < 500000000u) {
         lc.image_calibration_min_mhz = 430;
@@ -4408,9 +5037,8 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
     }
 
     if (!r.Configure(lc)) {
-        ESP_LOGE(TAG, "LoRa: configure failed (%lu Hz, BW %lu, SF%u, CR4/%u)",
-                 (unsigned long)cfg->freq_hz, (unsigned long)cfg->bandwidth_hz,
-                 cfg->spread_factor, cfg->coding_rate);
+        ESP_LOGE(TAG, "LoRa: configure failed (%lu Hz, BW %lu, SF%u, CR4/%u)", (unsigned long)cfg->freq_hz,
+            (unsigned long)cfg->bandwidth_hz, cfg->spread_factor, cfg->coding_rate);
         return false;
     }
     s_lora_cfg = *cfg;
@@ -4428,7 +5056,7 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
 static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info);
 
 static uint32_t s_lora_rearms;
-static int64_t  s_lora_mode_checked_us;
+static int64_t s_lora_mode_checked_us;
 
 #if BOARD_IS_BASE
 /* THE RECEIVER MUST STILL BE LISTENING, AND NOTHING ELSE WOULD NOTICE.
@@ -4443,14 +5071,18 @@ static int64_t  s_lora_mode_checked_us;
 static void lora_rx_watchdog_locked(usp_cpp_bus_driver::Sx126x &r)
 {
     const int64_t now = esp_timer_get_time();
-    if (now - s_lora_mode_checked_us < 1000000) return;
+    if (now - s_lora_mode_checked_us < 1000000) {
+        return;
+    }
     s_lora_mode_checked_us = now;
     sx126x_chip_status_t st = {};
-    if (!r.GetChipStatus(st) || st.chip_mode == SX126X_CHIP_MODE_RX) return;
+    if (!r.GetChipStatus(st) || st.chip_mode == SX126X_CHIP_MODE_RX) {
+        return;
+    }
     s_lora_rearms++;
     const bool ok = sx_start_receive_locked(r);
-    ESP_LOGW(TAG, "LoRa: radio found in mode %d, not receiving; re-armed (%s, %lu so far)",
-             (int)st.chip_mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
+    ESP_LOGW(TAG, "LoRa: radio found in mode %d, not receiving; re-armed (%s, %lu so far)", (int)st.chip_mode,
+        ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
 }
 #endif
 
@@ -4461,13 +5093,17 @@ static void lora_rx_watchdog_locked(usp_cpp_bus_driver::Sx126x &r)
 static void lr_rx_watchdog_locked(usp_cpp_bus_driver::Lr20xx &r, lr20xx_system_chip_modes_t mode)
 {
     const int64_t now = esp_timer_get_time();
-    if (now - s_lora_mode_checked_us < 1000000) return;
+    if (now - s_lora_mode_checked_us < 1000000) {
+        return;
+    }
     s_lora_mode_checked_us = now;
-    if (mode == LR20XX_SYSTEM_CHIP_MODE_RX) return;
+    if (mode == LR20XX_SYSTEM_CHIP_MODE_RX) {
+        return;
+    }
     s_lora_rearms++;
     const bool ok = lr_start_receive(r);
     ESP_LOGW(TAG, "LoRa (LR2021): radio found in mode %d, not receiving; re-armed (%s, %lu so far)",
-             (int)mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
+        (int)mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
 }
 
 /* GetLoraPacketStatus answers 10 bytes, not the 6 the driver reads: byte 9 is
@@ -4480,19 +5116,25 @@ static uint8_t lr_agc_step_locked(usp_cpp_bus_driver::Lr20xx &r)
 {
     const uint8_t cmd[2] = {0x02, 0x2A};
     uint8_t st[10] = {0};
-    if (lr20xx_hal_read(r.context(), cmd, sizeof cmd, st, sizeof st) != LR20XX_HAL_STATUS_OK) return 0;
+    if (lr20xx_hal_read(r.context(), cmd, sizeof cmd, st, sizeof st) != LR20XX_HAL_STATUS_OK) {
+        return 0;
+    }
     return st[9] >= 1 && st[9] <= 13 ? st[9] : 0;
 }
 
 static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
 {
     auto &d = Driver::GetInstance();
-    if (!d.chip().lr2021 || s_lora_asleep || !s_lora_cfg_valid) return 0;
+    if (!d.chip().lr2021 || s_lora_asleep || !s_lora_cfg_valid) {
+        return 0;
+    }
     auto &r = *d.chip().lr2021;
 
     lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
     lr20xx_system_chip_modes_t mode = LR20XX_SYSTEM_CHIP_MODE_RX;
-    if (!lr_status(r, irq, mode)) return 0;
+    if (!lr_status(r, irq, mode)) {
+        return 0;
+    }
     irq = (lr20xx_system_irq_mask_t)(irq & LR_IRQS);
     if (irq == LR20XX_SYSTEM_IRQ_NONE) {
         lr_rx_watchdog_locked(r, mode);
@@ -4501,11 +5143,11 @@ static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *
 
     s_lora_rx_hold_until_us = 0;
     const bool failed = irq & (LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LEN_ERROR |
-                               LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
+                                  LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
     size_t out = 0;
     lr20xx_radio_lora_packet_status_t ps = {};
     const bool have_status = (irq & LR20XX_SYSTEM_IRQ_RX_DONE) &&
-        r.Invoke(lr20xx_radio_lora_get_packet_status, &ps) == LR20XX_STATUS_OK;
+                             r.Invoke(lr20xx_radio_lora_get_packet_status, &ps) == LR20XX_STATUS_OK;
     if (have_status && !failed) {
         const size_t n = ps.packet_length_bytes;
         if (n > 0 && n <= cap && r.ReadBuffer(buf, n)) {
@@ -4529,28 +5171,38 @@ static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *
     /* Cleared whatever happened, then listening again: in single-packet mode
      * the chip has already dropped out of RX. */
     r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
-    if (!lr_start_receive(r)) ESP_LOGW(TAG, "LoRa (LR2021): receive re-arm failed");
+    if (!lr_start_receive(r)) {
+        ESP_LOGW(TAG, "LoRa (LR2021): receive re-arm failed");
+    }
     return out;
 }
 
-
-
 static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
 {
-    if (s_lora_kind == BOARD_LORA_LR2021) return lr_receive_locked(buf, cap, info);
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        return lr_receive_locked(buf, cap, info);
+    }
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().sx1262 || s_lora_asleep) return 0;
+    if (!d.chip().sx1262 || s_lora_asleep) {
+        return 0;
+    }
     auto &r = *d.chip().sx1262;
 
     sx126x_irq_mask_t irq = 0;
-    if (!r.GetIrqStatus(irq)) return 0;
+    if (!r.GetIrqStatus(irq)) {
+        return 0;
+    }
     if (irq == 0) {
-        if (s_lora_cfg_valid) lora_rx_watchdog_locked(r);
+        if (s_lora_cfg_valid) {
+            lora_rx_watchdog_locked(r);
+        }
         return 0;
     }
 
-    if (!(irq & (SX126X_IRQ_RX_DONE | SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR | SX126X_IRQ_TIMEOUT))) return 0;
+    if (!(irq & (SX126X_IRQ_RX_DONE | SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR | SX126X_IRQ_TIMEOUT))) {
+        return 0;
+    }
     s_lora_rx_hold_until_us = 0;
     size_t out = 0;
     if (irq & SX126X_IRQ_RX_DONE) {
@@ -4562,8 +5214,11 @@ static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t
             if (info) {
                 /* Read its length for channel occupancy; the bytes are never
                  * passed to the protocol because the modem rejected them. */
-                if (r.ReadPacket(buf, cap, n)) info->activity_len = n;
-                else info->activity_len = 1; /* at least a preamble */
+                if (r.ReadPacket(buf, cap, n)) {
+                    info->activity_len = n;
+                } else {
+                    info->activity_len = 1; /* at least a preamble */
+                }
             }
         } else {
             uint8_t n = 0;
@@ -4629,14 +5284,16 @@ static void lora_tx_finish_locked(bool sent)
         r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
         /* A transmit that never finished leaves the chip in TX; standby first
          * so the receive below is accepted. */
-        if (!sent) r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC);
+        if (!sent) {
+            r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC);
+        }
         lr_start_receive(r);
         return;
     }
 #if BOARD_IS_BASE
     auto &r = *d.chip().sx1262;
     r.ClearIrqStatus(SX126X_IRQ_ALL);
-    sx_start_receive_locked(r);            /* begins with a standby of its own */
+    sx_start_receive_locked(r); /* begins with a standby of its own */
 #endif
     (void)sent;
 }
@@ -4645,23 +5302,28 @@ static bool lora_tx_start_locked(const uint8_t *buf, size_t len, uint32_t timeou
 {
     auto &d = Driver::GetInstance();
     (void)d;
-    if (!s_lora_cfg_valid || s_lora_asleep || len > 255) return false;
+    if (!s_lora_cfg_valid || s_lora_asleep || len > 255) {
+        return false;
+    }
     bool started = false;
     if (s_lora_kind == BOARD_LORA_LR2021) {
-        if (!d.chip().lr2021) return false;
+        if (!d.chip().lr2021) {
+            return false;
+        }
         auto &r = *d.chip().lr2021;
         /* The packet parameters carry the length on this chip, so they are
          * rewritten per frame; lr_start_receive() puts 255 back afterwards. */
         const lr20xx_radio_lora_pkt_params_t pkt = lr_pkt_of(&s_lora_cfg, (uint8_t)len);
-        started =
-            r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
-            r.Invoke(lr20xx_radio_fifo_clear_tx) == LR20XX_STATUS_OK &&
-            r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
-            r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
+        started = r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
+                  r.Invoke(lr20xx_radio_fifo_clear_tx) == LR20XX_STATUS_OK &&
+                  r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
+                  r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
     }
 #if BOARD_IS_BASE
     if (s_lora_kind == BOARD_LORA_SX1262) {
-        if (!d.chip().sx1262) return false;
+        if (!d.chip().sx1262) {
+            return false;
+        }
         /* Loads the buffer, routes TX_DONE | TIMEOUT to DIO1, enters TX. */
         started = d.chip().sx1262->StartTransmit(buf, len, timeout_ms);
     }
@@ -4681,7 +5343,8 @@ static board_lora_tx_t lora_tx_check_locked(void)
 {
     auto &d = Driver::GetInstance();
     (void)d;
-    bool done = false, timeout = false;
+    bool done = false;
+    bool timeout = false;
     if (s_lora_kind == BOARD_LORA_LR2021) {
         lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
         lr20xx_system_chip_modes_t mode;
@@ -4708,7 +5371,9 @@ static board_lora_tx_t lora_tx_check_locked(void)
 
 extern "C" bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
-    if (!buf || len == 0 || s_lora_kind == BOARD_LORA_NONE || s_lora_lent) return false;
+    if (!buf || len == 0 || s_lora_kind == BOARD_LORA_NONE || s_lora_lent) {
+        return false;
+    }
     lora_lock();
     const bool ok = !s_lora_lent && !s_lora_tx_active && lora_tx_start_locked(buf, len, timeout_ms);
     lora_unlock();
@@ -4717,124 +5382,174 @@ extern "C" bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t tim
 
 /* CAD -> RX on detection, CAD -> TX only after a clear verdict. All commands
  * in one pass share the bus lock; no lock is held while the modem scans. */
-extern "C" board_lora_access_t board_lora_tx_access(const uint8_t *buf, size_t len,
-                                                    uint32_t timeout_ms)
+/* The radio's pending interrupts, with the CAD and receive bits in its own encoding. */
+typedef struct {
+    uint32_t irq;
+    uint32_t cad_done;
+    uint32_t cad_detected;
+    uint32_t rx_flags;
+} lora_irqs_t;
+
+static bool lora_irq_read(lora_irqs_t *q)
 {
-    if (!buf || !len || len > 255 || s_lora_kind == BOARD_LORA_NONE || s_lora_lent)
-        return BOARD_LORA_ACCESS_BUSY;
-    lora_lock();
-    board_lora_access_t result = BOARD_LORA_ACCESS_FAULT;
-    do {
-        if (s_lora_lent || s_lora_tx_active || s_lora_asleep || !s_lora_cfg_valid) {
-            result = BOARD_LORA_ACCESS_BUSY; break;
-        }
-        if (s_lora_cfg.spread_factor < 5 || s_lora_cfg.spread_factor > 12 || !s_lora_cfg.bandwidth_hz) break;
+    auto &d = Driver::GetInstance();
+    bool status_ok = false;
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        lr20xx_system_irq_mask_t bits = LR20XX_SYSTEM_IRQ_NONE;
+        lr20xx_system_chip_modes_t mode;
+        status_ok = lr_status(*d.chip().lr2021, bits, mode);
+        q->irq = (uint32_t)bits;
+        q->cad_done = LR20XX_SYSTEM_IRQ_CAD_DONE;
+        q->cad_detected = LR20XX_SYSTEM_IRQ_CAD_DETECTED;
+        q->rx_flags = LR20XX_SYSTEM_IRQ_PREAMBLE_DETECTED | LR20XX_SYSTEM_IRQ_SYNC_WORD_HEADER_VALID |
+                      LR20XX_SYSTEM_IRQ_RX_DONE | LR20XX_SYSTEM_IRQ_CRC_ERROR |
+                      LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR;
+    }
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        sx126x_irq_mask_t bits = 0;
+        status_ok = d.chip().sx1262->GetIrqStatus(bits);
+        q->irq = bits;
+        q->cad_done = SX126X_IRQ_CAD_DONE;
+        q->cad_detected = SX126X_IRQ_CAD_DETECTED;
+        q->rx_flags = SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID | SX126X_IRQ_RX_DONE |
+                      SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+    }
+#endif
+    return status_ok;
+}
+
+/* A CAD is running: transmit on a clear verdict, yield to a detected carrier,
+ * keep waiting until its deadline. A missing verdict is a fault, never
+ * permission to transmit. */
+static board_lora_access_t cad_verdict(const lora_irqs_t *q, int64_t now, uint32_t max_rx_ms,
+    const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+    if (q->irq & (q->cad_detected | q->rx_flags)) {
+        /* Do not restart RX or clear its pending packet. The silicon
+         * has already switched to RX without a blind gap. */
         auto &d = Driver::GetInstance();
-        const int64_t now = esp_timer_get_time();
-        const uint32_t max_rx_ms = board_lora_airtime_ms(&s_lora_cfg, 255) + 1000u;
-        uint32_t irq = 0, cad_done = 0, cad_detected = 0, rx_flags = 0;
-        bool status_ok = false;
+        bool cleared = false;
         if (s_lora_kind == BOARD_LORA_LR2021) {
-            lr20xx_system_irq_mask_t bits = LR20XX_SYSTEM_IRQ_NONE;
-            lr20xx_system_chip_modes_t mode;
-            status_ok = lr_status(*d.chip().lr2021, bits, mode);
-            irq = (uint32_t)bits;
-            cad_done = LR20XX_SYSTEM_IRQ_CAD_DONE;
-            cad_detected = LR20XX_SYSTEM_IRQ_CAD_DETECTED;
-            rx_flags = LR20XX_SYSTEM_IRQ_PREAMBLE_DETECTED | LR20XX_SYSTEM_IRQ_SYNC_WORD_HEADER_VALID |
-                LR20XX_SYSTEM_IRQ_RX_DONE | LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR;
+            cleared = d.chip().lr2021->Invoke(lr20xx_system_clear_irq_status,
+                          (lr20xx_system_irq_mask_t)(q->cad_done | q->cad_detected)) == LR20XX_STATUS_OK;
         }
 #if BOARD_IS_BASE
         if (s_lora_kind == BOARD_LORA_SX1262) {
-            sx126x_irq_mask_t bits = 0;
-            status_ok = d.chip().sx1262->GetIrqStatus(bits);
-            irq = bits;
-            cad_done = SX126X_IRQ_CAD_DONE; cad_detected = SX126X_IRQ_CAD_DETECTED;
-            rx_flags = SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID | SX126X_IRQ_RX_DONE |
-                SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+            cleared = d.chip().sx1262->ClearIrqStatus((sx126x_irq_mask_t)(q->cad_done | q->cad_detected));
         }
 #endif
-        if (!status_ok) break;
-        if (s_lora_cad_active) {
-            if (irq & (cad_detected | rx_flags)) {
-                /* Do not restart RX or clear its pending packet. The silicon
-                 * has already switched to RX without a blind gap. */
-                bool cleared = false;
-                if (s_lora_kind == BOARD_LORA_LR2021)
-                    cleared = d.chip().lr2021->Invoke(lr20xx_system_clear_irq_status,
-                        (lr20xx_system_irq_mask_t)(cad_done | cad_detected)) == LR20XX_STATUS_OK;
+        if (!cleared) {
+            return BOARD_LORA_ACCESS_WAIT;
+        }
+        s_lora_cad_active = false;
+        s_lora_rx_hold_until_us = now + (int64_t)max_rx_ms * 1000;
+        return BOARD_LORA_ACCESS_BUSY;
+    }
+    if (q->irq & q->cad_done) {
+        s_lora_cad_active = false;
+        return lora_tx_start_locked(buf, len, timeout_ms) ? BOARD_LORA_ACCESS_STARTED
+                                                          : BOARD_LORA_ACCESS_FAULT;
+    }
+    return now < s_lora_cad_deadline_us ? BOARD_LORA_ACCESS_WAIT : BOARD_LORA_ACCESS_FAULT;
+}
+
+/* Starts a channel-activity check that falls through to receive on a carrier. */
+static bool cad_start(const lora_irqs_t *q, uint32_t max_rx_ms)
+{
+    auto &d = Driver::GetInstance();
+    bool started = false;
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        auto &r = *d.chip().lr2021;
+        static const uint8_t peak[] = {51, 51, 51, 54, 56, 60, 60, 64};
+        const lr20xx_radio_lora_cad_params_t cad = {(uint8_t)(s_lora_cfg.freq_hz >= 2400000000u ? 8 : 4), 0,
+            LR20XX_RADIO_LORA_CAD_EXIT_MODE_RX, max_rx_ms * 32u, peak[s_lora_cfg.spread_factor - 5]};
+        started =
+            r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC) == LR20XX_STATUS_OK &&
+            r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
+            r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11,
+                (lr20xx_system_irq_mask_t)(LR_IRQS | q->cad_done | q->cad_detected)) == LR20XX_STATUS_OK &&
+            r.Invoke(lr20xx_radio_lora_configure_cad_params, &cad) == LR20XX_STATUS_OK &&
+            r.Invoke(lr20xx_radio_lora_set_cad) == LR20XX_STATUS_OK;
+    }
 #if BOARD_IS_BASE
-                else cleared = d.chip().sx1262->ClearIrqStatus((sx126x_irq_mask_t)(cad_done | cad_detected));
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        auto &r = *d.chip().sx1262;
+        /* Semtech/RadioLib four-symbol CAD default: detPeak = SF + 13,
+         * detMin = 10. SX126x timeout ticks are 15.625 us. */
+        const sx126x_cad_params_t cad = {
+            SX126X_CAD_04_SYMB, (uint8_t)(s_lora_cfg.spread_factor + 13), 10, SX126X_CAD_RX, max_rx_ms * 64u};
+        const sx126x_irq_mask_t irqs = SX126X_IRQ_CAD_DONE | SX126X_IRQ_CAD_DETECTED | SX126X_IRQ_RX_DONE |
+                                       SX126X_IRQ_TIMEOUT | SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+        started = sx126x_set_standby(r.context(), SX126X_STANDBY_CFG_RC) == SX126X_STATUS_OK &&
+                  r.ClearIrqStatus(SX126X_IRQ_ALL) &&
+                  sx126x_set_dio_irq_params(r.context(),
+                      irqs | SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID, irqs, 0,
+                      0) == SX126X_STATUS_OK &&
+                  sx126x_set_cad_params(r.context(), &cad) == SX126X_STATUS_OK &&
+                  sx126x_set_cad(r.context()) == SX126X_STATUS_OK;
+    }
 #endif
-                if (!cleared) { result = BOARD_LORA_ACCESS_WAIT; break; }
-                s_lora_cad_active = false;
-                s_lora_rx_hold_until_us = now + (int64_t)max_rx_ms * 1000;
-                result = BOARD_LORA_ACCESS_BUSY; break;
-            }
-            if (irq & cad_done) {
-                s_lora_cad_active = false;
-                result = lora_tx_start_locked(buf, len, timeout_ms) ?
-                    BOARD_LORA_ACCESS_STARTED : BOARD_LORA_ACCESS_FAULT;
-                break;
-            }
-            if (now < s_lora_cad_deadline_us) { result = BOARD_LORA_ACCESS_WAIT; break; }
-            break; /* Missing verdict is a fault, never permission to transmit. */
+    return started;
+}
+
+/* One step of listen-before-talk, under the radio lock. */
+static board_lora_access_t lora_tx_access_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+    if (s_lora_lent || s_lora_tx_active || s_lora_asleep || !s_lora_cfg_valid) {
+        return BOARD_LORA_ACCESS_BUSY;
+    }
+    if (s_lora_cfg.spread_factor < 5 || s_lora_cfg.spread_factor > 12 || !s_lora_cfg.bandwidth_hz) {
+        return BOARD_LORA_ACCESS_FAULT;
+    }
+    const int64_t now = esp_timer_get_time();
+    const uint32_t max_rx_ms = board_lora_airtime_ms(&s_lora_cfg, 255) + 1000u;
+    lora_irqs_t q = {};
+    if (!lora_irq_read(&q)) {
+        return BOARD_LORA_ACCESS_FAULT;
+    }
+    if (s_lora_cad_active) {
+        return cad_verdict(&q, now, max_rx_ms, buf, len, timeout_ms);
+    }
+    /* CAD may have entered RX before its first RX preamble IRQ. Keep
+     * that handoff reserved until RX completion/timeout is serviced. */
+    if (s_lora_rx_hold_until_us && now < s_lora_rx_hold_until_us) {
+        return BOARD_LORA_ACCESS_BUSY;
+    }
+    if (q.irq & q.rx_flags) {
+        if (!s_lora_rx_hold_until_us) {
+            s_lora_rx_hold_until_us = now + (int64_t)max_rx_ms * 1000;
         }
-        /* CAD may have entered RX before its first RX preamble IRQ. Keep
-         * that handoff reserved until RX completion/timeout is serviced. */
-        if (s_lora_rx_hold_until_us && now < s_lora_rx_hold_until_us) {
-            result = BOARD_LORA_ACCESS_BUSY; break;
+        if (now < s_lora_rx_hold_until_us) {
+            return BOARD_LORA_ACCESS_BUSY;
         }
-        if (irq & rx_flags) {
-            if (!s_lora_rx_hold_until_us) s_lora_rx_hold_until_us = now + (int64_t)max_rx_ms * 1000;
-            if (now < s_lora_rx_hold_until_us) { result = BOARD_LORA_ACCESS_BUSY; break; }
-            /* A latched preamble cannot reserve the radio forever. A complete
-             * maximum-length frame has had time to finish before recovering. */
-            lora_tx_finish_locked(false);
-            result = BOARD_LORA_ACCESS_BUSY; break;
-        }
-        s_lora_rx_hold_until_us = 0;
-        bool started = false;
-        if (s_lora_kind == BOARD_LORA_LR2021) {
-            auto &r = *d.chip().lr2021;
-            static const uint8_t peak[] = {51, 51, 51, 54, 56, 60, 60, 64};
-            const lr20xx_radio_lora_cad_params_t cad = {
-                (uint8_t)(s_lora_cfg.freq_hz >= 2400000000u ? 8 : 4), 0,
-                LR20XX_RADIO_LORA_CAD_EXIT_MODE_RX, max_rx_ms * 32u,
-                peak[s_lora_cfg.spread_factor - 5]};
-            started = r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC) == LR20XX_STATUS_OK &&
-                r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
-                r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11,
-                    (lr20xx_system_irq_mask_t)(LR_IRQS | cad_done | cad_detected)) == LR20XX_STATUS_OK &&
-                r.Invoke(lr20xx_radio_lora_configure_cad_params, &cad) == LR20XX_STATUS_OK &&
-                r.Invoke(lr20xx_radio_lora_set_cad) == LR20XX_STATUS_OK;
-        }
-#if BOARD_IS_BASE
-        if (s_lora_kind == BOARD_LORA_SX1262) {
-            auto &r = *d.chip().sx1262;
-            /* Semtech/RadioLib four-symbol CAD default: detPeak = SF + 13,
-             * detMin = 10. SX126x timeout ticks are 15.625 us. */
-            const sx126x_cad_params_t cad = {SX126X_CAD_04_SYMB,
-                (uint8_t)(s_lora_cfg.spread_factor + 13), 10, SX126X_CAD_RX, max_rx_ms * 64u};
-            const sx126x_irq_mask_t irqs = SX126X_IRQ_CAD_DONE | SX126X_IRQ_CAD_DETECTED |
-                SX126X_IRQ_RX_DONE | SX126X_IRQ_TIMEOUT | SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
-            started = sx126x_set_standby(r.context(), SX126X_STANDBY_CFG_RC) == SX126X_STATUS_OK &&
-                r.ClearIrqStatus(SX126X_IRQ_ALL) &&
-                sx126x_set_dio_irq_params(r.context(),
-                    irqs | SX126X_IRQ_PREAMBLE_DETECTED | SX126X_IRQ_HEADER_VALID, irqs, 0, 0) == SX126X_STATUS_OK &&
-                sx126x_set_cad_params(r.context(), &cad) == SX126X_STATUS_OK &&
-                sx126x_set_cad(r.context()) == SX126X_STATUS_OK;
-        }
-#endif
-        if (started) {
-            s_lora_cad_active = true;
-            /* Conservative watchdog: symbol count plus hardware start/finish. */
-            s_lora_cad_deadline_us = now + (int64_t)(12u * (1u << s_lora_cfg.spread_factor)) *
-                1000000LL / s_lora_cfg.bandwidth_hz + 100000;
-            result = BOARD_LORA_ACCESS_WAIT;
-        }
-    } while (false);
-    if (result == BOARD_LORA_ACCESS_FAULT) lora_tx_finish_locked(false);
+        /* A latched preamble cannot reserve the radio forever. A complete
+         * maximum-length frame has had time to finish before recovering. */
+        lora_tx_finish_locked(false);
+        return BOARD_LORA_ACCESS_BUSY;
+    }
+    s_lora_rx_hold_until_us = 0;
+    if (!cad_start(&q, max_rx_ms)) {
+        return BOARD_LORA_ACCESS_FAULT;
+    }
+    s_lora_cad_active = true;
+    /* Conservative watchdog: symbol count plus hardware start/finish. */
+    s_lora_cad_deadline_us =
+        now + (int64_t)(12u * (1u << s_lora_cfg.spread_factor)) * 1000000LL / s_lora_cfg.bandwidth_hz +
+        100000;
+    return BOARD_LORA_ACCESS_WAIT;
+}
+
+extern "C" board_lora_access_t board_lora_tx_access(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+    if (!buf || !len || len > 255 || s_lora_kind == BOARD_LORA_NONE || s_lora_lent) {
+        return BOARD_LORA_ACCESS_BUSY;
+    }
+    lora_lock();
+    const board_lora_access_t result = lora_tx_access_locked(buf, len, timeout_ms);
+    if (result == BOARD_LORA_ACCESS_FAULT) {
+        lora_tx_finish_locked(false);
+    }
     lora_unlock();
     return result;
 }
@@ -4851,27 +5566,38 @@ extern "C" void board_lora_access_cancel(void)
                 lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
                 lr20xx_system_chip_modes_t mode;
                 receiving = lr_status(*d.chip().lr2021, irq, mode) &&
-                    (irq & (LR20XX_SYSTEM_IRQ_CAD_DETECTED | LR20XX_SYSTEM_IRQ_PREAMBLE_DETECTED |
-                            LR20XX_SYSTEM_IRQ_SYNC_WORD_HEADER_VALID | LR20XX_SYSTEM_IRQ_RX_DONE));
-                if (receiving) d.chip().lr2021->Invoke(lr20xx_system_clear_irq_status,
-                    (lr20xx_system_irq_mask_t)(LR20XX_SYSTEM_IRQ_CAD_DONE | LR20XX_SYSTEM_IRQ_CAD_DETECTED));
+                            (irq & (LR20XX_SYSTEM_IRQ_CAD_DETECTED | LR20XX_SYSTEM_IRQ_PREAMBLE_DETECTED |
+                                       LR20XX_SYSTEM_IRQ_SYNC_WORD_HEADER_VALID | LR20XX_SYSTEM_IRQ_RX_DONE));
+                if (receiving) {
+                    d.chip().lr2021->Invoke(lr20xx_system_clear_irq_status,
+                        (lr20xx_system_irq_mask_t)(LR20XX_SYSTEM_IRQ_CAD_DONE |
+                                                   LR20XX_SYSTEM_IRQ_CAD_DETECTED));
+                }
             }
 #if BOARD_IS_BASE
             if (s_lora_kind == BOARD_LORA_SX1262) {
                 sx126x_irq_mask_t irq = 0;
                 receiving = d.chip().sx1262->GetIrqStatus(irq) &&
-                    (irq & (SX126X_IRQ_CAD_DETECTED | SX126X_IRQ_PREAMBLE_DETECTED |
-                            SX126X_IRQ_HEADER_VALID | SX126X_IRQ_RX_DONE));
-                if (receiving) d.chip().sx1262->ClearIrqStatus(SX126X_IRQ_CAD_DONE | SX126X_IRQ_CAD_DETECTED);
+                            (irq & (SX126X_IRQ_CAD_DETECTED | SX126X_IRQ_PREAMBLE_DETECTED |
+                                       SX126X_IRQ_HEADER_VALID | SX126X_IRQ_RX_DONE));
+                if (receiving) {
+                    d.chip().sx1262->ClearIrqStatus(SX126X_IRQ_CAD_DONE | SX126X_IRQ_CAD_DETECTED);
+                }
             }
 #endif
-            if (!receiving) lora_tx_finish_locked(false);
-            else s_lora_rx_hold_until_us = esp_timer_get_time() +
-                ((int64_t)board_lora_airtime_ms(&s_lora_cfg, 255) + 1000) * 1000;
+            if (!receiving) {
+                lora_tx_finish_locked(false);
+            } else {
+                s_lora_rx_hold_until_us =
+                    esp_timer_get_time() + ((int64_t)board_lora_airtime_ms(&s_lora_cfg, 255) + 1000) * 1000;
+            }
         }
         s_lora_cad_active = false;
         lora_unlock();
-    } else { s_lora_cad_active = false; lora_state_unlock(); }
+    } else {
+        s_lora_cad_active = false;
+        lora_state_unlock();
+    }
 }
 
 /* --- The radio interrupt ---------------------------------------------------
@@ -4894,25 +5620,27 @@ extern "C" void board_lora_access_cancel(void)
 #if BOARD_IS_BASE
 static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_5;
 static_assert(lilygo_device_driver::t_display_p4::gpio::xl9535::kInt == LORA_IRQ_GPIO,
-              "V1: the expander's INT is the radio's only way in");
+    "V1: the expander's INT is the radio's only way in");
 #elif BOARD_IS_V2
 static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_5;
 static_assert(lilygo_device_driver::t_display_p4::gpio::lr2021::kInt == LORA_IRQ_GPIO,
-              "V2: LR2021 DIO11 straight to the P4");
+    "V2: LR2021 DIO11 straight to the P4");
 #else
 static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_2;
 static_assert(lilygo_device_driver::t_display_p4_air::gpio::lr2021::kInt == LORA_IRQ_GPIO,
-              "AIR: LR2021 DIO11 straight to the P4");
+    "AIR: LR2021 DIO11 straight to the P4");
 #endif
 static board_lora_irq_fn s_lora_irq_fn;
-static void             *s_lora_irq_arg;
-static bool              s_lora_irq_on;
+static void *s_lora_irq_arg;
+static bool s_lora_irq_on;
 
 static void IRAM_ATTR lora_gpio_isr(void *arg)
 {
     (void)arg;
     const board_lora_irq_fn fn = s_lora_irq_fn;
-    if (fn) fn(s_lora_irq_arg);
+    if (fn) {
+        fn(s_lora_irq_arg);
+    }
 }
 
 /* Is the radio asking for attention? Task context, no LoRa lock needed for the
@@ -4923,12 +5651,16 @@ static bool lora_irq_line_asserted(void)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().xl9535) return true;
+    if (!d.chip().xl9535) {
+        return true;
+    }
     using Pin = cpp_bus_driver::Xl95x5::Pin;
     /* Port 0 first, then port 1: both, or INT stays low (see above). */
     (void)d.chip().xl9535->GpioRead(Pin::kIoPort0);
     const uint8_t p1 = d.chip().xl9535->GpioRead(Pin::kIoPort1);
-    if (p1 == 0xFF) return true;          /* the driver's -1: a failed read */
+    if (p1 == 0xFF) {
+        return true; /* the driver's -1: a failed read */
+    }
     namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
     static_assert(static_cast<int>(xg::kRadioDio1) == 17, "IO17 is port 1 bit 7");
     return p1 & 0x80;
@@ -4945,7 +5677,9 @@ extern "C" bool board_lora_irq_attach(board_lora_irq_fn fn, void *arg)
         s_lora_irq_on = false;
     }
     s_lora_irq_fn = nullptr;
-    if (!fn) return true;
+    if (!fn) {
+        return true;
+    }
     s_lora_irq_arg = arg;
     s_lora_irq_fn = fn;
 
@@ -4953,7 +5687,7 @@ extern "C" bool board_lora_irq_attach(board_lora_irq_fn fn, void *arg)
     io.pin_bit_mask = 1ULL << LORA_IRQ_GPIO;
     io.mode = GPIO_MODE_INPUT;
 #if BOARD_IS_BASE
-    io.pull_up_en = GPIO_PULLUP_ENABLE;   /* open-drain, active low */
+    io.pull_up_en = GPIO_PULLUP_ENABLE; /* open-drain, active low */
     io.intr_type = GPIO_INTR_NEGEDGE;
 #else
     io.intr_type = GPIO_INTR_POSEDGE;     /* push-pull, active high */
@@ -4963,26 +5697,34 @@ extern "C" bool board_lora_irq_attach(board_lora_irq_fn fn, void *arg)
         /* Others (flipper_nfc, the driver's HAL) install the shared service
          * with no flags; whoever is first wins and the rest are told so. */
         const esp_err_t svc = gpio_install_isr_service(0);
-        if (svc != ESP_OK && svc != ESP_ERR_INVALID_STATE) err = svc;
+        if (svc != ESP_OK && svc != ESP_ERR_INVALID_STATE) {
+            err = svc;
+        }
     }
-    if (err == ESP_OK) err = gpio_isr_handler_add(LORA_IRQ_GPIO, lora_gpio_isr, nullptr);
+    if (err == ESP_OK) {
+        err = gpio_isr_handler_add(LORA_IRQ_GPIO, lora_gpio_isr, nullptr);
+    }
     if (err != ESP_OK) {
         s_lora_irq_fn = nullptr;
-        ESP_LOGW(TAG, "LoRa IRQ on GPIO %d unavailable (%s); polling",
-                 (int)LORA_IRQ_GPIO, esp_err_to_name(err));
+        ESP_LOGW(
+            TAG, "LoRa IRQ on GPIO %d unavailable (%s); polling", (int)LORA_IRQ_GPIO, esp_err_to_name(err));
         return false;
     }
     s_lora_irq_on = true;
     ESP_LOGI(TAG, "LoRa IRQ on GPIO %d (%s)", (int)LORA_IRQ_GPIO,
-             BOARD_IS_BASE ? "XL9535 INT, falling" : "radio, rising");
+        BOARD_IS_BASE ? "XL9535 INT, falling" : "radio, rising");
     return true;
 }
 
-extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_info_t *info,
-                                     board_lora_tx_t *tx, bool full)
+extern "C" size_t board_lora_service(
+    uint8_t *buf, size_t cap, board_lora_rx_info_t *info, board_lora_tx_t *tx, bool full)
 {
-    if (tx) *tx = BOARD_LORA_TX_NONE;
-    if (!buf || cap == 0 || s_lora_kind == BOARD_LORA_NONE) return 0;
+    if (tx) {
+        *tx = BOARD_LORA_TX_NONE;
+    }
+    if (!buf || cap == 0 || s_lora_kind == BOARD_LORA_NONE) {
+        return 0;
+    }
     /* Gate on the line first, outside the lock: with the IRQ attached and the
      * line quiet there is nothing the chip could report, so no SPI at all.
      * A full pass skips the gate -- that is the safety net for a lost edge --
@@ -4994,15 +5736,19 @@ extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_inf
      * passes once a second with Espectro open (V1). The INT left
      * unacknowledged meanwhile is read by the first full pass after the radio
      * comes back. */
-    if (s_lora_lent) return 0;
+    if (s_lora_lent) {
+        return 0;
+    }
     const bool overdue = s_lora_tx_active && esp_timer_get_time() > s_lora_tx_deadline_us;
     if (s_lora_irq_on) {
-        const bool line = lora_irq_line_asserted();   /* also acks V1's INT */
-        if (!line && !full && !overdue) return 0;
+        const bool line = lora_irq_line_asserted(); /* also acks V1's INT */
+        if (!line && !full && !overdue) {
+            return 0;
+        }
     }
     size_t n = 0;
     lora_lock();
-    if (s_lora_lent) {             /* lent while this waited for the lock */
+    if (s_lora_lent) { /* lent while this waited for the lock */
         lora_unlock();
         return 0;
     }
@@ -5014,7 +5760,9 @@ extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_inf
             r = BOARD_LORA_TX_FAILED;
             ESP_LOGW(TAG, "LoRa: transmit deadline passed with no event; aborted");
         }
-        if (tx) *tx = r;
+        if (tx) {
+            *tx = r;
+        }
     } else if (!s_lora_cad_active) {
         n = lora_receive_locked(buf, cap, info);
     }
@@ -5034,18 +5782,23 @@ extern "C" int8_t board_lora_max_power_dbm(void)
 
 extern "C" int8_t board_lora_max_power_dbm_for_frequency(uint32_t freq_hz)
 {
-    if (freq_hz >= 2400000000u) return 5;
-    if (s_lora_kind == BOARD_LORA_LR2021 && freq_hz < 700000000u) return 20;
+    if (freq_hz >= 2400000000u) {
+        return 5;
+    }
+    if (s_lora_kind == BOARD_LORA_LR2021 && freq_hz < 700000000u) {
+        return 20;
+    }
     return 22;
 }
 
 extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len)
 {
-    if (!cfg) return 0;
+    if (!cfg) {
+        return 0;
+    }
     if (s_lora_kind == BOARD_LORA_LR2021) {
         const lr20xx_radio_lora_mod_params_t lmod = lr_mod_of(cfg);
-        const lr20xx_radio_lora_pkt_params_t lpkt =
-            lr_pkt_of(cfg, (uint8_t)(len > 255 ? 255 : len));
+        const lr20xx_radio_lora_pkt_params_t lpkt = lr_pkt_of(cfg, (uint8_t)(len > 255 ? 255 : len));
         return lr20xx_radio_lora_get_time_on_air_in_ms(&lpkt, &lmod);
     }
 #if BOARD_IS_BASE
@@ -5103,13 +5856,13 @@ static bool s_ls_on;
  * is paused. Shared by every borrower (board_lora_lend.h). */
 static volatile bool s_lent_from_mesh;
 static volatile uint16_t s_ls_rate_x10, s_ls_step_us;
-static SemaphoreHandle_t s_ls_mutex;       /* the accumulator: task vs reader */
+static SemaphoreHandle_t s_ls_mutex; /* the accumulator: task vs reader */
 
 /* 2.4 GHz occupancy (board_lora_occ_*): the same sweep, each reading also
  * folded into an rfscan_acc as one bit -- over the threshold or not -- so the
  * nRF24's screen can draw it. The window and the threshold are applied by the
  * task, between sweeps, under the mutex. */
-static rfscan_acc_t *s_lo_acc;             /* PSRAM: ~48 KB */
+static rfscan_acc_t *s_lo_acc; /* PSRAM: ~48 KB */
 static volatile bool s_ls_occ;
 static volatile int8_t s_lo_thr;
 static volatile uint16_t s_lo_window = RFSCAN_WIN_DEFAULT;
@@ -5129,28 +5882,25 @@ static bool ls_setup_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t first_hz, ui
     m.bitrate = rbw_hz / 4 > 50000u ? 50000u : rbw_hz / 4;
     m.pulse_shape = LR20XX_RADIO_FSK_PULSE_SHAPE_GAUSSIAN_BT_1_0;
     m.fdev_in_hz = m.bitrate / 2;
-    if (lr20xx_radio_fsk_get_rx_bandwidth(rbw_hz, &m.bw) != LR20XX_STATUS_OK)
+    if (lr20xx_radio_fsk_get_rx_bandwidth(rbw_hz, &m.bw) != LR20XX_STATUS_OK) {
         m.bw = LR20XX_RADIO_FSK_COMMON_RX_BW_3_076_000_HZ;
+    }
     const lr20xx_radio_common_front_end_calibration_value_t cal = {
         hf ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF, first_hz};
-    return r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11,
-                    LR20XX_SYSTEM_IRQ_NONE) == LR20XX_STATUS_OK &&
-           r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) ==
+    return r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE) ==
                LR20XX_STATUS_OK &&
-           r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_FSK) ==
-               LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) == LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_FSK) == LR20XX_STATUS_OK &&
            r.Invoke(lr20xx_radio_fsk_set_modulation_params, &m) == LR20XX_STATUS_OK &&
            r.Invoke(lr20xx_radio_common_set_rx_path,
-                    hf ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF,
-                    LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7) == LR20XX_STATUS_OK &&
-           r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1) ==
-               LR20XX_STATUS_OK;
+               hf ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF,
+               LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7) == LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1) == LR20XX_STATUS_OK;
 }
 
 static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, uint16_t dwell_us)
 {
-    if (r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) !=
-            LR20XX_STATUS_OK ||
+    if (r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) != LR20XX_STATUS_OK ||
         r.Invoke(lr20xx_radio_common_set_rf_freq, hz) != LR20XX_STATUS_OK ||
         r.Invoke(lr20xx_radio_common_set_rx_with_timeout_in_rtc_step, (uint32_t)0xFFFFFF) !=
             LR20XX_STATUS_OK) {
@@ -5160,9 +5910,10 @@ static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, uint16_t
     for (int k = 0; k <= LS_RETRIES; k++) {
         int16_t dbm = 0;
         uint8_t half = 0;
-        if (r.Invoke(lr20xx_radio_common_get_rssi_inst, &dbm, &half) != LR20XX_STATUS_OK)
+        if (r.Invoke(lr20xx_radio_common_get_rssi_inst, &dbm, &half) != LR20XX_STATUS_OK) {
             return SPEC_NONE;
-        if (dbm > -200) {                                         /* -255: not yet */
+        }
+        if (dbm > -200) { /* -255: not yet */
             /* A real reading under the accumulator's range (-126 and lower
              * under the 59 kHz filter, V1) is the bottom of the
              * range, not "no reading": SPEC_NONE would drop it from the plot
@@ -5183,17 +5934,18 @@ static void ls_give_back_locked(void)
     auto &d = Driver::GetInstance();
     if (d.chip().lr2021 && s_lora_cfg.freq_hz) {
         auto &r = *d.chip().lr2021;
-        const lr20xx_radio_common_front_end_calibration_value_t cal = {
-            s_lora_cfg.freq_hz >= 2400000000u ? LR20XX_RADIO_COMMON_RX_PATH_HF
-                                              : LR20XX_RADIO_COMMON_RX_PATH_LF,
+        const lr20xx_radio_common_front_end_calibration_value_t cal = {s_lora_cfg.freq_hz >= 2400000000u
+                                                                           ? LR20XX_RADIO_COMMON_RX_PATH_HF
+                                                                           : LR20XX_RADIO_COMMON_RX_PATH_LF,
             s_lora_cfg.freq_hz};
         r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC);
         r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1);
     }
     s_lora_lent = false;
     if (s_lora_cfg_valid && !s_lora_asleep) {
-        if (!lr_configure_locked(&s_lora_cfg))
+        if (!lr_configure_locked(&s_lora_cfg)) {
             ESP_LOGW(TAG, "LoRa (LR2021): could not give the radio back to Meshtastic");
+        }
     } else {
         lora_mode_locked(true);
     }
@@ -5213,11 +5965,14 @@ static void ls_give_back_locked(void)
  * yield and waits for it, a reservation (board_lora_reserve) keeps it waiting,
  * and so does a short grace after a foreground give, so an app switching
  * between receive and transmit is not overtaken in the gap. */
-static volatile bool s_lend_bg;       /* the holder is a background borrower */
-static volatile bool s_lend_yield;    /* a foreground take is waiting for it */
+static volatile bool s_lend_bg; /* the holder is a background borrower */
+static volatile bool s_lend_yield; /* a foreground take is waiting for it */
 static volatile bool s_lora_reserved;
 static std::atomic<bool> s_lora_session_reserved{false};
-static bool lora_reserved() { return s_lora_reserved || s_lora_session_reserved.load(std::memory_order_relaxed); }
+static bool lora_reserved()
+{
+    return s_lora_reserved || s_lora_session_reserved.load(std::memory_order_relaxed);
+}
 static volatile int64_t s_lend_fg_gave_us;
 static constexpr int64_t LEND_GRACE_US = 1500000;
 static constexpr int LEND_YIELD_WAIT_MS = 2000;
@@ -5225,11 +5980,13 @@ static constexpr int LEND_YIELD_WAIT_MS = 2000;
 bool board_lora_lend_take(volatile bool *cancel)
 {
     auto &d = Driver::GetInstance();
-    if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) return false;
+    if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) {
+        return false;
+    }
     int yield_waited_ms = 0;
     while (!cancel || !*cancel) {
         lora_lock();
-        if (s_lora_lent && s_lend_bg) {   /* the background borrower gives way */
+        if (s_lora_lent && s_lend_bg) { /* the background borrower gives way */
             s_lend_yield = true;
             lora_unlock();
             if (yield_waited_ms >= LEND_YIELD_WAIT_MS) {
@@ -5241,7 +5998,7 @@ bool board_lora_lend_take(volatile bool *cancel)
             yield_waited_ms += 10;
             continue;
         }
-        if (s_lora_lent) {                 /* somebody else has it */
+        if (s_lora_lent) { /* somebody else has it */
             lora_unlock();
             return false;
         }
@@ -5253,7 +6010,9 @@ bool board_lora_lend_take(volatile bool *cancel)
             s_lent_from_mesh = s_lora_cfg_valid && !s_lora_asleep;
             const bool ok = lora_mode_locked(false);
             lora_unlock();
-            if (!ok) ESP_LOGW(TAG, "LoRa (LR2021): lent radio did not wake");
+            if (!ok) {
+                ESP_LOGW(TAG, "LoRa (LR2021): lent radio did not wake");
+            }
             return true;
         }
         lora_unlock();
@@ -5266,10 +6025,12 @@ bool board_lora_lend_take(volatile bool *cancel)
 bool board_lora_lend_take_background(void)
 {
     auto &d = Driver::GetInstance();
-    if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) return false;
-    if (lora_reserved() || s_lend_yield ||
-        esp_timer_get_time() - s_lend_fg_gave_us < LEND_GRACE_US)
+    if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) {
         return false;
+    }
+    if (lora_reserved() || s_lend_yield || esp_timer_get_time() - s_lend_fg_gave_us < LEND_GRACE_US) {
+        return false;
+    }
     lora_lock();
     const bool free = !s_lora_lent && !s_lora_tx_active && !lora_reserved() && !s_lend_yield;
     if (free) {
@@ -5277,7 +6038,9 @@ bool board_lora_lend_take_background(void)
         s_lora_lent = true;
         s_lend_bg = true;
         s_lent_from_mesh = s_lora_cfg_valid && !s_lora_asleep;
-        if (!lora_mode_locked(false)) ESP_LOGW(TAG, "LoRa (LR2021): lent radio did not wake");
+        if (!lora_mode_locked(false)) {
+            ESP_LOGW(TAG, "LoRa (LR2021): lent radio did not wake");
+        }
     }
     lora_unlock();
     return free;
@@ -5292,7 +6055,9 @@ void board_lora_lend_give(void)
 {
     lora_lock();
     if (s_lora_lent) {
-        if (!s_lend_bg) s_lend_fg_gave_us = esp_timer_get_time();
+        if (!s_lend_bg) {
+            s_lend_fg_gave_us = esp_timer_get_time();
+        }
         s_lend_bg = false;
         ls_give_back_locked();
     }
@@ -5302,12 +6067,14 @@ void board_lora_lend_give(void)
 extern "C" void board_lora_reserve(bool on)
 {
     s_lora_reserved = on;
-    if (!on) s_lend_fg_gave_us = esp_timer_get_time();
+    if (!on) {
+        s_lend_fg_gave_us = esp_timer_get_time();
+    }
 }
 
 extern "C" void board_lora_session_reserve(bool on)
 {
-    s_lora_session_reserved.store(on,std::memory_order_relaxed);
+    s_lora_session_reserved.store(on, std::memory_order_relaxed);
     if (!on) {
         lora_lock();
         s_lend_fg_gave_us = esp_timer_get_time();
@@ -5320,8 +6087,14 @@ extern "C" bool board_lora_lent_to_background(void)
     return s_lora_lent && s_lend_bg;
 }
 
-void board_lora_lend_lock(void) { lora_lock(); }
-void board_lora_lend_unlock(void) { lora_unlock(); }
+void board_lora_lend_lock(void)
+{
+    lora_lock();
+}
+void board_lora_lend_unlock(void)
+{
+    lora_unlock();
+}
 
 usp_cpp_bus_driver::Lr20xx *board_lora_lend_chip(void)
 {
@@ -5340,6 +6113,53 @@ float board_lora_lend_rssi_locked(uint32_t hz, uint16_t dwell_us)
     return r ? ls_step_locked(*r, hz, dwell_us) : SPEC_NONE;
 }
 
+/* One pass over the band, yielding the bus every 32 steps. */
+static void ls_sweep(usp_cpp_bus_driver::Lr20xx &r, int64_t *step_sum, uint32_t *step_cnt)
+{
+    for (uint16_t i = 0; i < s_ls_n && !s_ls_stop; i++) {
+        if ((i & 31) == 31) {
+            lora_unlock();
+            vTaskDelay(1);
+            lora_lock();
+        }
+        const int64_t t = esp_timer_get_time();
+        s_ls_sweep[i] = ls_step_locked(r, s_ls_freq[i], s_ls_dwell);
+        *step_sum += esp_timer_get_time() - t;
+        (*step_cnt)++;
+    }
+}
+
+/* Hands the sweep to the spectrum and, when enabled, the occupancy accumulators. */
+static void ls_publish(void)
+{
+    uint8_t bits[RFSCAN_BYTES] = {0};
+    if (s_ls_occ) {
+        const float thr = (float)s_lo_thr;
+        for (uint16_t i = 0; i < s_ls_n && i < RFSCAN_CHANNELS; i++) {
+            if (s_ls_sweep[i] > SPEC_NONE && s_ls_sweep[i] > thr) {
+                bits[i >> 3] |= (uint8_t)(1u << (i & 7));
+            }
+        }
+    }
+    if (xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+        spec_acc_push(&s_ls_acc, s_ls_sweep);
+        if (s_ls_occ && s_lo_acc) {
+            /* A sweep read before a change of threshold is folded in
+             * after it: the readings do not depend on it, only the bits,
+             * and those were taken from the new one above. */
+            if (s_lo_reset) {
+                /* set_window clears only when the window changes; a new
+                 * threshold with the same window has to clear too. */
+                rfscan_acc_set_window(s_lo_acc, s_lo_window);
+                rfscan_acc_clear(s_lo_acc);
+                s_lo_reset = false;
+            }
+            rfscan_acc_push(s_lo_acc, bits);
+        }
+        xSemaphoreGive(s_ls_mutex);
+    }
+}
+
 static void ls_task(void *arg)
 {
     (void)arg;
@@ -5349,53 +6169,25 @@ static void ls_task(void *arg)
         lora_lock();
         ready = ls_setup_locked(*d.chip().lr2021, s_ls_freq[0], s_ls_rbw);
         lora_unlock();
-        if (!ready) ESP_LOGW(TAG, "LoRa (LR2021): spectrum setup failed");
+        if (!ready) {
+            ESP_LOGW(TAG, "LoRa (LR2021): spectrum setup failed");
+        }
     }
 
-    int64_t rate_t0 = esp_timer_get_time(), step_sum = 0;
-    uint32_t rate_n = 0, step_cnt = 0;
+    int64_t rate_t0 = esp_timer_get_time();
+    int64_t step_sum = 0;
+    uint32_t rate_n = 0;
+    uint32_t step_cnt = 0;
     bool logged = false;
     while (ready && !s_ls_stop) {
         auto &r = *d.chip().lr2021;
         lora_lock();
-        for (uint16_t i = 0; i < s_ls_n && !s_ls_stop; i++) {
-            if ((i & 31) == 31) {
-                lora_unlock();
-                vTaskDelay(1);
-                lora_lock();
-            }
-            const int64_t t = esp_timer_get_time();
-            s_ls_sweep[i] = ls_step_locked(r, s_ls_freq[i], s_ls_dwell);
-            step_sum += esp_timer_get_time() - t;
-            step_cnt++;
-        }
+        ls_sweep(r, &step_sum, &step_cnt);
         lora_unlock();
-        if (s_ls_stop) break;
-        uint8_t bits[RFSCAN_BYTES] = {0};
-        if (s_ls_occ) {
-            const float thr = (float)s_lo_thr;
-            for (uint16_t i = 0; i < s_ls_n && i < RFSCAN_CHANNELS; i++) {
-                if (s_ls_sweep[i] > SPEC_NONE && s_ls_sweep[i] > thr)
-                    bits[i >> 3] |= (uint8_t)(1u << (i & 7));
-            }
+        if (s_ls_stop) {
+            break;
         }
-        if (xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
-            spec_acc_push(&s_ls_acc, s_ls_sweep);
-            if (s_ls_occ && s_lo_acc) {
-                /* A sweep read before a change of threshold is folded in
-                 * after it: the readings do not depend on it, only the bits,
-                 * and those were taken from the new one above. */
-                if (s_lo_reset) {
-                    /* set_window clears only when the window changes; a new
-                     * threshold with the same window has to clear too. */
-                    rfscan_acc_set_window(s_lo_acc, s_lo_window);
-                    rfscan_acc_clear(s_lo_acc);
-                    s_lo_reset = false;
-                }
-                rfscan_acc_push(s_lo_acc, bits);
-            }
-            xSemaphoreGive(s_ls_mutex);
-        }
+        ls_publish();
         vTaskDelay(1);
 
         rate_n++;
@@ -5404,9 +6196,8 @@ static void ls_task(void *arg)
             s_ls_rate_x10 = (uint16_t)((int64_t)rate_n * 10000000 / (now - rate_t0));
             s_ls_step_us = (uint16_t)(step_sum / (step_cnt ? step_cnt : 1));
             if (!logged) {
-                ESP_LOGI(TAG, "LoRa spectrum: %u steps, RBW %lu Hz: %u.%u sweeps/s, %u us/step",
-                         s_ls_n, (unsigned long)s_ls_rbw, s_ls_rate_x10 / 10,
-                         s_ls_rate_x10 % 10, s_ls_step_us);
+                ESP_LOGI(TAG, "LoRa spectrum: %u steps, RBW %lu Hz: %u.%u sweeps/s, %u us/step", s_ls_n,
+                    (unsigned long)s_ls_rbw, s_ls_rate_x10 / 10, s_ls_rate_x10 % 10, s_ls_step_us);
                 logged = true;
             }
             rate_t0 = now;
@@ -5416,7 +6207,9 @@ static void ls_task(void *arg)
         }
     }
 
-    if (s_lora_lent) board_lora_lend_give();
+    if (s_lora_lent) {
+        board_lora_lend_give();
+    }
     s_ls_task = NULL;
     vTaskDelete(NULL);
 }
@@ -5426,14 +6219,24 @@ extern "C" bool board_lora_spectrum_available(void)
     return s_lora_kind == BOARD_LORA_LR2021;
 }
 
-static bool ls_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us,
-                     uint8_t row_sweeps, bool occ)
+static bool ls_start(
+    const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us, uint8_t row_sweeps, bool occ)
 {
-    if (!freqs || n == 0 || !board_lora_spectrum_available()) return false;
-    if (s_ls_on) board_lora_spectrum_stop();
-    if (s_ls_task) return false;             /* the last one has not let go yet */
-    if (!s_ls_mutex) s_ls_mutex = xSemaphoreCreateMutex();
-    if (!s_ls_mutex) return false;
+    if (!freqs || n == 0 || !board_lora_spectrum_available()) {
+        return false;
+    }
+    if (s_ls_on) {
+        board_lora_spectrum_stop();
+    }
+    if (s_ls_task) {
+        return false; /* the last one has not let go yet */
+    }
+    if (!s_ls_mutex) {
+        s_ls_mutex = xSemaphoreCreateMutex();
+    }
+    if (!s_ls_mutex) {
+        return false;
+    }
     s_ls_occ = occ;
 
     s_ls_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
@@ -5457,8 +6260,8 @@ static bool ls_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_
     return true;
 }
 
-extern "C" bool board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
-                                          uint16_t dwell_us, uint8_t row_sweeps)
+extern "C" bool board_lora_spectrum_start(
+    const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us, uint8_t row_sweeps)
 {
     return ls_start(freqs, n, rbw_hz, dwell_us, row_sweeps, false);
 }
@@ -5471,15 +6274,25 @@ static constexpr uint16_t LO_DWELL_US = 100;
 
 extern "C" bool board_lora_occ_start(int8_t threshold_dbm, uint16_t window)
 {
-    if (!board_lora_spectrum_available()) return false;
+    if (!board_lora_spectrum_available()) {
+        return false;
+    }
     if (!s_lo_acc) {
         s_lo_acc = (rfscan_acc_t *)heap_caps_malloc(sizeof(rfscan_acc_t), MALLOC_CAP_SPIRAM);
-        if (!s_lo_acc) return false;
+        if (!s_lo_acc) {
+            return false;
+        }
     }
-    if (s_ls_on) board_lora_spectrum_stop();
-    if (s_ls_task) return false;
+    if (s_ls_on) {
+        board_lora_spectrum_stop();
+    }
+    if (s_ls_task) {
+        return false;
+    }
     static uint32_t freqs[RFSCAN_CHANNELS];
-    for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) freqs[ch] = 2400000000u + (uint32_t)ch * 1000000u;
+    for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) {
+        freqs[ch] = 2400000000u + (uint32_t)ch * 1000000u;
+    }
     s_lo_thr = threshold_dbm;
     s_lo_window = window;
     s_lo_reset = false;
@@ -5494,29 +6307,39 @@ extern "C" bool board_lora_occ_running(void)
 
 extern "C" void board_lora_occ_set_threshold(int8_t threshold_dbm)
 {
-    if (threshold_dbm == s_lo_thr) return;
+    if (threshold_dbm == s_lo_thr) {
+        return;
+    }
     s_lo_thr = threshold_dbm;
     s_lo_reset = true;
 }
 
 extern "C" void board_lora_occ_set_window(uint16_t sweeps)
 {
-    if (sweeps == s_lo_window) return;
+    if (sweeps == s_lo_window) {
+        return;
+    }
     s_lo_window = sweeps;
     s_lo_reset = true;
 }
 
 extern "C" bool board_lora_occ_read(board_nrf_snapshot_t *out)
 {
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
     memset(out, 0, sizeof(*out));
     out->running = board_lora_occ_running();
     out->rate_x10 = s_ls_rate_x10;
     if (!out->running || !s_lo_acc || !s_ls_mutex ||
-        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return false;
+        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) {
+        return false;
+    }
     for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
         out->permille[ch] = rfscan_acc_permille(s_lo_acc, ch);
-        if (rfscan_acc_last(s_lo_acc, ch)) out->last[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+        if (rfscan_acc_last(s_lo_acc, ch)) {
+            out->last[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+        }
     }
     out->peak_ch = rfscan_acc_peak(s_lo_acc);
     out->max_permille = rfscan_acc_permille(s_lo_acc, out->peak_ch);
@@ -5529,7 +6352,9 @@ extern "C" bool board_lora_occ_read(board_nrf_snapshot_t *out)
 extern "C" size_t board_lora_occ_read_rows(uint8_t *dst, size_t max)
 {
     if (!dst || max == 0 || !board_lora_occ_running() || !s_lo_acc || !s_ls_mutex ||
-        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return 0;
+        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) {
+        return 0;
+    }
     const size_t n = rfscan_acc_rows(s_lo_acc, dst, max);
     xSemaphoreGive(s_ls_mutex);
     return n;
@@ -5537,12 +6362,16 @@ extern "C" size_t board_lora_occ_read_rows(uint8_t *dst, size_t max)
 
 extern "C" void board_lora_spectrum_stop(void)
 {
-    if (!s_ls_on) return;
+    if (!s_ls_on) {
+        return;
+    }
     s_ls_on = false;
     s_ls_stop = true;
     /* The task gives the radio back itself; a sweep is at most a few hundred
      * milliseconds and it looks at the flag every step. */
-    for (int i = 0; i < 100 && s_ls_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    for (int i = 0; i < 100 && s_ls_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 }
 
 extern "C" bool board_lora_spectrum_running(void)
@@ -5552,7 +6381,9 @@ extern "C" bool board_lora_spectrum_running(void)
 
 extern "C" bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
 {
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
     out->running = s_ls_on;
     out->rate_x10 = s_ls_rate_x10;
     out->step_us = s_ls_step_us;
@@ -5575,8 +6406,9 @@ extern "C" bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_
 
 extern "C" size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows)
 {
-    if (!dst || !s_ls_on || !s_ls_mutex ||
-        xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) return 0;
+    if (!dst || !s_ls_on || !s_ls_mutex || xSemaphoreTake(s_ls_mutex, pdMS_TO_TICKS(20)) != pdTRUE) {
+        return 0;
+    }
     const size_t k = spec_acc_rows(&s_ls_acc, dst, max_rows);
     xSemaphoreGive(s_ls_mutex);
     return k;
@@ -5594,7 +6426,9 @@ extern "C" bool board_lora_lent_from_mesh(void)
 
 extern "C" bool board_imu_sleep(bool sleep)
 {
-    if (!imu_lock()) return false;
+    if (!imu_lock()) {
+        return false;
+    }
     bool ok = true;
 #if BOARD_IS_BASE
     /* Whichever part the driver found; for the QMI8658 + QMC6309 pair it
@@ -5631,10 +6465,14 @@ extern "C" bool board_prepare_power_off(void)
     auto &d = Driver::GetInstance();
 #if BOARD_HAS_AXP517_PMU
 #if BOARD_IS_V2
-    if (!board_usb_power_shutdown()) return false;
+    if (!board_usb_power_shutdown()) {
+        return false;
+    }
 #endif
     /* Stop the battery worker before the driver releases the PMU's I2C bus. */
-    if (!board_axp517_battery_stop()) return false;
+    if (!board_axp517_battery_stop()) {
+        return false;
+    }
     board_front_led_quiesce();
 #endif
     bool ok = d.PrepareDriversForPowerOff();
@@ -5673,16 +6511,14 @@ extern "C" void board_restart(void)
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *boot = esp_ota_get_boot_partition();
     const bool pending_verify = running != nullptr &&
-        esp_ota_get_state_partition(running, &state) == ESP_OK &&
-        state == ESP_OTA_IMG_PENDING_VERIFY;
-    const bool switched = running != nullptr && boot != nullptr &&
-        running->address != boot->address;
+                                esp_ota_get_state_partition(running, &state) == ESP_OK &&
+                                state == ESP_OTA_IMG_PENDING_VERIFY;
+    const bool switched = running != nullptr && boot != nullptr && running->address != boot->address;
 
     if (pending_verify || switched) {
         ESP_LOGI(TAG, "restart: OTA state needs the bootloader -- plain reset");
     } else if (esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL) == ESP_OK &&
-               esp_sleep_enable_timer_wakeup(kDischargeUs) == ESP_OK &&
-               board_prepare_power_off()) {
+               esp_sleep_enable_timer_wakeup(kDischargeUs) == ESP_OK && board_prepare_power_off()) {
         ESP_LOGI(TAG, "restart: rails down, GPIOs isolated -- 5 s deep sleep");
         esp_deep_sleep_start();
     } else {
@@ -5702,8 +6538,9 @@ extern "C" void board_restart(void)
      * drivers down first -- screen deinitialised, its reset held low -- gives
      * the next boot the same panel a power-on does. A failure on the way down
      * still restarts. */
-    if (!board_prepare_power_off())
+    if (!board_prepare_power_off()) {
         ESP_LOGE(TAG, "restart: driver shutdown incomplete -- restarting anyway");
+    }
 #endif
     esp_restart();
 }
@@ -5724,7 +6561,9 @@ extern "C" void codes_yield(void)
 {
     static int64_t last_us;
     const int64_t now = esp_timer_get_time();
-    if (now - last_us < 50 * 1000) return;
+    if (now - last_us < 50LL * 1000) {
+        return;
+    }
     vTaskDelay(1);
     last_us = esp_timer_get_time();
 }

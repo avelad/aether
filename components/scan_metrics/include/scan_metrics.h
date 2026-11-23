@@ -45,7 +45,7 @@ extern "C" {
  * (`scan_ema_t e = {0};`) and the first push seeds rather than averages. */
 typedef struct {
     float value;
-    bool  seeded;
+    bool seeded;
 } scan_ema_t;
 
 /* Feed one sample. `alpha` is the weight of the NEW sample, 0..1: higher reacts
@@ -65,10 +65,10 @@ void scan_ema_reset(scan_ema_t *e);
 /* Typical path-loss exponents. Free space is 2.0; walls, furniture and people
  * push it up. These are the values the UI should offer, not magic numbers
  * scattered through app code. */
-#define SCAN_PLE_FREE_SPACE   2.0f
-#define SCAN_PLE_INDOOR_OPEN  2.4f
-#define SCAN_PLE_INDOOR       2.7f   /* the sensible default */
-#define SCAN_PLE_CLUTTERED    3.2f
+#define SCAN_PLE_FREE_SPACE  2.0f
+#define SCAN_PLE_INDOOR_OPEN 2.4f
+#define SCAN_PLE_INDOOR      2.7f   /* the sensible default */
+#define SCAN_PLE_CLUTTERED   3.2f
 
 /* Log-distance path loss:  d = 10 ^ ((tx_power_1m - rssi) / (10 * n))
  *
@@ -95,7 +95,7 @@ int scan_chan_center_mhz(int channel);
  * 40 MHz precisely because it has a secondary half, and storing both invites the
  * impossible state of "40 MHz wide, no secondary". */
 typedef enum {
-    SCAN_SEC_NONE  = 0,   /* 20 MHz, centred on the primary */
+    SCAN_SEC_NONE = 0,   /* 20 MHz, centred on the primary */
     SCAN_SEC_ABOVE = 1,   /* HT40+, the 40 MHz block sits 10 MHz above primary */
     SCAN_SEC_BELOW = 2,   /* HT40-, 10 MHz below */
 } scan_sec_t;
@@ -123,8 +123,8 @@ float scan_chan_overlap(int channel, scan_sec_t sec, int victim);
 
 /* One observed access point, as much of it as the crowding maths needs. */
 typedef struct {
-    int8_t  channel;   /* primary channel, 1..14 */
-    int8_t  rssi;      /* dBm, negative */
+    int8_t channel;   /* primary channel, 1..14 */
+    int8_t rssi;      /* dBm, negative */
     uint8_t sec;       /* scan_sec_t */
 } scan_ap_t;
 
@@ -144,8 +144,7 @@ float scan_channel_noise_dbm(const scan_ap_t *aps, size_t n, int victim);
  * `allow_13` includes channels 12 and 13, which are legal in Europe but not in
  * North America — a regulatory question the caller answers, not this file.
  * Channel 14 is never recommended: it is Japan-only and 802.11b-only. */
-size_t scan_channel_rank(const scan_ap_t *aps, size_t n,
-                         bool allow_13, int *out, size_t out_len);
+size_t scan_channel_rank(const scan_ap_t *aps, size_t n, bool allow_13, int *out, size_t out_len);
 
 #ifdef __cplusplus
 }

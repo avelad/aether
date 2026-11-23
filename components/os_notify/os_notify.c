@@ -13,18 +13,18 @@
 #include "os_ui.h"
 #include "esp_attr.h"
 
-#define OS_NOTE_MAX       16
+#define OS_NOTE_MAX 16
 
 typedef struct {
-    uint32_t        id;
-    char            app_id[OS_NOTE_ID_LEN];
-    char            title[OS_NOTE_TITLE_LEN];
-    char            body[OS_NOTE_BODY_LEN];
-    char            ref[OS_NOTE_REF_LEN];   /* opaque to us; see the header */
+    uint32_t id;
+    char app_id[OS_NOTE_ID_LEN];
+    char title[OS_NOTE_TITLE_LEN];
+    char body[OS_NOTE_BODY_LEN];
+    char ref[OS_NOTE_REF_LEN];   /* opaque to us; see the header */
     os_note_level_t level;
-    bool            unread;
+    bool unread;
 #if OS_FRONT_LED_SUPPORTED
-    bool            front_led_pending;  /* acknowledged by a real unlock */
+    bool front_led_pending;  /* acknowledged by a real unlock */
 #endif
 } note_t;
 
@@ -40,8 +40,8 @@ static char s_open_app[OS_NOTE_ID_LEN];
 static void drop_note(const char *app_id, const char *title);
 
 EXT_RAM_BSS_ATTR static note_t s_notes[OS_NOTE_MAX];
-static int    s_count;   /* stored, capped at OS_NOTE_MAX */
-static int    s_head;    /* next write slot */
+static int s_count;   /* stored, capped at OS_NOTE_MAX */
+static int s_head;    /* next write slot */
 static uint32_t s_next_id, s_revision;
 static bool s_locked;
 
@@ -58,8 +58,7 @@ static void front_led_refresh(void)
 
 static bool front_led_should_arm(const char *app_id, bool interrupt)
 {
-    return interrupt && (s_locked || !os_front_led_screen_is_on()) &&
-           !os_notify_app_muted(app_id);
+    return interrupt && (s_locked || !os_front_led_screen_is_on()) && !os_notify_app_muted(app_id);
 }
 #endif
 
@@ -67,26 +66,32 @@ static bool front_led_should_arm(const char *app_id, bool interrupt)
  * Used to recover a reference just before the notification is dropped. */
 static const note_t *find_note(const char *app_id, const char *title)
 {
-    if (app_id == NULL || app_id[0] == '\0') return NULL;
+    if (app_id == NULL || app_id[0] == '\0') {
+        return NULL;
+    }
     for (int i = 0; i < s_count; i++) {
         const note_t *n = &s_notes[i];
-        if (strcmp(n->app_id, app_id) != 0) continue;
-        if (title != NULL && strcmp(n->title, title) != 0) continue;
+        if (strcmp(n->app_id, app_id) != 0) {
+            continue;
+        }
+        if (title != NULL && strcmp(n->title, title) != 0) {
+            continue;
+        }
         return n;
     }
     return NULL;
 }
-static int    s_unread;
+static int s_unread;
 
 static const os_notify_provider_t *s_provider;
 static void (*s_header_builder)(lv_obj_t *parent);
 static lv_obj_t *s_shade;
-static lv_obj_t   *s_banner;
+static lv_obj_t *s_banner;
 static lv_timer_t *s_banner_timer;
-static char        s_banner_app[OS_NOTE_ID_LEN];
-static char        s_banner_title[OS_NOTE_TITLE_LEN];
-static int         s_banner_secs = -1;      /* -1 = not loaded yet */
-static char      s_pending[OS_NOTE_ID_LEN];
+static char s_banner_app[OS_NOTE_ID_LEN];
+static char s_banner_title[OS_NOTE_TITLE_LEN];
+static int s_banner_secs = -1;      /* -1 = not loaded yet */
+static char s_pending[OS_NOTE_ID_LEN];
 
 void os_notify_set_provider(const os_notify_provider_t *provider)
 {
@@ -98,15 +103,26 @@ void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent))
     s_header_builder = builder;
 }
 
-int os_notify_unread(void) { return s_unread; }
+int os_notify_unread(void)
+{
+    return s_unread;
+}
 
-int os_notify_count(void) { return s_count; }
-uint32_t os_notify_revision(void) { return s_revision; }
+int os_notify_count(void)
+{
+    return s_count;
+}
+uint32_t os_notify_revision(void)
+{
+    return s_revision;
+}
 
 static void remove_index(int index)
 {
     const int removed = (s_head - 1 - index + OS_NOTE_MAX) % OS_NOTE_MAX;
-    if (s_notes[removed].unread) s_unread--;
+    if (s_notes[removed].unread) {
+        s_unread--;
+    }
     /* Fill the deleted slot with NEWER entries, then move the write cursor
      * back. Moving older entries forward and also decrementing s_head loses
      * the newest survivor and keeps the deleted oldest entry inside the ring. */
@@ -126,7 +142,13 @@ static void remove_index(int index)
 const char *os_notify_app_name(const char *app_id)
 {
     const char *n = (s_provider && s_provider->name) ? s_provider->name(app_id) : NULL;
-    return n ? n : (app_id ? app_id : "");
+    if (n) {
+        return n;
+    }
+    if (app_id) {
+        return app_id;
+    }
+    return "";
 }
 
 uint32_t os_notify_app_color(const char *app_id)
@@ -138,7 +160,10 @@ void os_notify_activate(int index)
 {
     os_ui_lock();
     os_note_view_t v;
-    if (s_locked || !os_notify_at(index, &v)) { os_ui_unlock(); return; }
+    if (s_locked || !os_notify_at(index, &v)) {
+        os_ui_unlock();
+        return;
+    }
 
     /* Copied before anything is dropped: drop_note() compacts the ring, so the
      * pointers in `v` would then describe a different notification. The same
@@ -149,7 +174,9 @@ void os_notify_activate(int index)
     strlcpy(s_open_app, v.ref[0] ? id : "", sizeof s_open_app);
 
     remove_index(index);
-    if (s_provider && s_provider->open && id[0]) s_provider->open(id);
+    if (s_provider && s_provider->open && id[0]) {
+        s_provider->open(id);
+    }
     os_ui_unlock();
 }
 
@@ -173,17 +200,19 @@ bool os_notify_activate_id(uint32_t id)
 
 bool os_notify_at(int index, os_note_view_t *out)
 {
-    if (out == NULL || index < 0 || index >= s_count) return false;
+    if (out == NULL || index < 0 || index >= s_count) {
+        return false;
+    }
     /* The store is a ring written forward from s_head, so the newest entry is
      * the one behind the write cursor. Same walk drop_note() uses. */
     const int idx = (s_head - 1 - index + OS_NOTE_MAX) % OS_NOTE_MAX;
     const note_t *n = &s_notes[idx];
-    out->id     = n->id;
+    out->id = n->id;
     out->app_id = n->app_id;
-    out->title  = n->title;
-    out->body   = n->body;
-    out->ref    = n->ref;
-    out->level  = n->level;
+    out->title = n->title;
+    out->body = n->body;
+    out->ref = n->ref;
+    out->level = n->level;
     return true;
 }
 
@@ -198,8 +227,9 @@ int os_notify_banner_seconds(void)
         nvs_handle_t h;
         if (nvs_open("notify", NVS_READONLY, &h) == ESP_OK) {
             int32_t v;
-            if (nvs_get_i32(h, "bansec", &v) == ESP_OK && v >= 0 && v <= 30)
+            if (nvs_get_i32(h, "bansec", &v) == ESP_OK && v >= 0 && v <= 30) {
                 s_banner_secs = (int)v;
+            }
             nvs_close(h);
         }
     }
@@ -208,8 +238,12 @@ int os_notify_banner_seconds(void)
 
 void os_notify_set_banner_seconds(int secs)
 {
-    if (secs < 0) secs = 0;
-    if (secs > 30) secs = 30;
+    if (secs < 0) {
+        secs = 0;
+    }
+    if (secs > 30) {
+        secs = 30;
+    }
     s_banner_secs = secs;
     nvs_handle_t h;
     if (nvs_open("notify", NVS_READWRITE, &h) == ESP_OK) {
@@ -243,7 +277,9 @@ static void mute_key(char *out, size_t cap, const char *app_id)
 
 bool os_notify_app_muted(const char *app_id)
 {
-    if (app_id == NULL || app_id[0] == '\0') return false;
+    if (app_id == NULL || app_id[0] == '\0') {
+        return false;
+    }
     char key[16];
     mute_key(key, sizeof key, app_id);
 
@@ -255,7 +291,9 @@ bool os_notify_app_muted(const char *app_id)
          * A second type here would compile on the board and silently do
          * nothing on the host, where every test runs. */
         int32_t v = 0;
-        if (nvs_get_i32(h, key, &v) == ESP_OK) muted = (v != 0);
+        if (nvs_get_i32(h, key, &v) == ESP_OK) {
+            muted = (v != 0);
+        }
         nvs_close(h);
     }
     return muted;
@@ -263,7 +301,9 @@ bool os_notify_app_muted(const char *app_id)
 
 void os_notify_set_app_muted(const char *app_id, bool muted)
 {
-    if (app_id == NULL || app_id[0] == '\0') return;
+    if (app_id == NULL || app_id[0] == '\0') {
+        return;
+    }
     char key[16];
     mute_key(key, sizeof key, app_id);
 
@@ -278,8 +318,9 @@ void os_notify_set_app_muted(const char *app_id, bool muted)
         os_ui_lock();
         for (int i = 0; i < s_count; i++) {
             const int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
-            if (!strcmp(s_notes[idx].app_id, app_id))
+            if (!strcmp(s_notes[idx].app_id, app_id)) {
                 s_notes[idx].front_led_pending = false;
+            }
         }
         front_led_refresh();
         os_ui_unlock();
@@ -289,13 +330,23 @@ void os_notify_set_app_muted(const char *app_id, bool muted)
 
 static void banner_close(void)
 {
-    if (s_banner_timer) { lv_timer_delete(s_banner_timer); s_banner_timer = NULL; }
-    if (s_banner) { lv_obj_delete(s_banner); s_banner = NULL; }
+    if (s_banner_timer) {
+        lv_timer_delete(s_banner_timer);
+        s_banner_timer = NULL;
+    }
+    if (s_banner) {
+        lv_obj_delete(s_banner);
+        s_banner = NULL;
+    }
     s_banner_app[0] = '\0';
     s_banner_title[0] = '\0';
 }
 
-static void banner_close_async(void *p) { (void)p; banner_close(); }
+static void banner_close_async(void *p)
+{
+    (void)p;
+    banner_close();
+}
 
 static void banner_timeout(lv_timer_t *t)
 {
@@ -316,7 +367,9 @@ static void banner_timeout(lv_timer_t *t)
 static void banner_open_async(void *p)
 {
     (void)p;
-    if (s_locked) return;
+    if (s_locked) {
+        return;
+    }
     char id[OS_NOTE_ID_LEN];
     char title[OS_NOTE_TITLE_LEN];
     strlcpy(id, s_banner_app, sizeof id);
@@ -331,8 +384,12 @@ static void banner_open_async(void *p)
     strlcpy(s_open_ref, n ? n->ref : "", sizeof s_open_ref);
     strlcpy(s_open_app, n && n->ref[0] ? id : "", sizeof s_open_app);
 
-    if (id[0]) drop_note(id, title[0] ? title : NULL);
-    if (s_provider && s_provider->open && id[0]) s_provider->open(id);
+    if (id[0]) {
+        drop_note(id, title[0] ? title : NULL);
+    }
+    if (s_provider && s_provider->open && id[0]) {
+        s_provider->open(id);
+    }
 }
 
 static void banner_click_cb(lv_event_t *e)
@@ -344,15 +401,20 @@ static void banner_click_cb(lv_event_t *e)
 static void banner_gesture_cb(lv_event_t *e)
 {
     (void)e;
-    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_LEFT)
+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_LEFT) {
         lv_async_call(banner_close_async, NULL);
+    }
 }
 
 static void banner_show(const note_t *n)
 {
-    if (s_locked) return;
+    if (s_locked) {
+        return;
+    }
     int secs = os_notify_banner_seconds();
-    if (secs <= 0) return;
+    if (secs <= 0) {
+        return;
+    }
 
     banner_close();          /* one at a time: the new one replaces the last */
 
@@ -369,8 +431,7 @@ static void banner_show(const note_t *n)
     lv_obj_set_width(s_banner, LV_PCT(94));
     lv_obj_set_height(s_banner, LV_SIZE_CONTENT);
     /* Below the V1 TFT's camera hole in portrait, not across it. */
-    lv_obj_align(s_banner, LV_ALIGN_TOP_MID, 0,
-                 os_ui_cutout_top() > 0 ? os_ui_cutout_top() : 34);
+    lv_obj_align(s_banner, LV_ALIGN_TOP_MID, 0, os_ui_cutout_top() > 0 ? os_ui_cutout_top() : 34);
     lv_obj_set_style_bg_color(s_banner, lv_color_hex(0x1c2129), LV_PART_MAIN);
     lv_obj_set_style_border_color(s_banner, lv_color_hex(0x30363d), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_banner, 1, LV_PART_MAIN);
@@ -379,8 +440,7 @@ static void banner_show(const note_t *n)
     lv_obj_set_style_pad_column(s_banner, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_banner, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_banner, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_align(s_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(s_banner, false);
     lv_obj_set_gesture_bubble(s_banner, false);
     lv_obj_add_event_cb(s_banner, banner_click_cb, LV_EVENT_CLICKED, NULL);
@@ -464,13 +524,18 @@ void os_notify_set_locked(bool locked)
     os_ui_unlock();
 }
 
-static void close_async(void *p) { (void)p; close_shade(); }
+static void close_async(void *p)
+{
+    (void)p;
+    close_shade();
+}
 
 static void shade_gesture_cb(lv_event_t *e)
 {
     (void)e;
-    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP)
+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP) {
         lv_async_call(close_async, NULL);
+    }
 }
 
 static void open_close_async(void *p)
@@ -500,7 +565,9 @@ static void backdrop_cb(lv_event_t *e)
  * Returns how many went, so the unread count can be corrected by the caller. */
 static int drop_note_ref(const char *app_id, const char *ref)
 {
-    if (app_id == NULL || ref == NULL || ref[0] == '\0') return 0;
+    if (app_id == NULL || ref == NULL || ref[0] == '\0') {
+        return 0;
+    }
     int gone = 0;
     /* Restart the walk after each removal: the compaction below moves entries,
      * so an index kept across one is not the entry it was. */
@@ -508,12 +575,18 @@ static int drop_note_ref(const char *app_id, const char *ref)
         int found = -1;
         for (int i = 0; i < s_count; i++) {
             int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
-            if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
-            if (strcmp(s_notes[idx].ref, ref) != 0) continue;
+            if (strcmp(s_notes[idx].app_id, app_id) != 0) {
+                continue;
+            }
+            if (strcmp(s_notes[idx].ref, ref) != 0) {
+                continue;
+            }
             found = i;
             break;
         }
-        if (found < 0) break;
+        if (found < 0) {
+            break;
+        }
         remove_index(found);
         gone++;
     }
@@ -524,8 +597,12 @@ static void drop_note(const char *app_id, const char *title)
 {
     for (int i = 0; i < s_count; i++) {
         int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
-        if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
-        if (title && strcmp(s_notes[idx].title, title) != 0) continue;
+        if (strcmp(s_notes[idx].app_id, app_id) != 0) {
+            continue;
+        }
+        if (title && strcmp(s_notes[idx].title, title) != 0) {
+            continue;
+        }
 
         /* Compact without changing survivor identity or newest-first order. */
         remove_index(i);
@@ -537,7 +614,9 @@ static void drop_note(const char *app_id, const char *title)
  * goes. Leaving read notifications piled up is how a shade becomes noise. */
 static void row_cb(lv_event_t *e)
 {
-    if (s_locked) return;
+    if (s_locked) {
+        return;
+    }
     /* Copy the id BEFORE dropping: drop_note() compacts the ring, so the
      * pointer handed to this callback would then be looking at a different
      * notification -- which is how tapping any of them opened Settings. */
@@ -550,7 +629,9 @@ static void row_cb(lv_event_t *e)
      * oldest was tapped would take somebody to the wrong conversation. */
     strlcpy(s_open_ref, n ? n->ref : "", sizeof s_open_ref);
     strlcpy(s_open_app, (n && n->ref[0]) ? n->app_id : "", sizeof s_open_app);
-    if (n) drop_note(n->app_id, n->title);
+    if (n) {
+        drop_note(n->app_id, n->title);
+    }
 
     lv_async_call(open_close_async, NULL);
 }
@@ -558,11 +639,14 @@ static void row_cb(lv_event_t *e)
 /* Swipe a card left to dismiss it without opening anything. */
 static void card_gesture_cb(lv_event_t *e)
 {
-    if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_LEFT) return;
+    if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_LEFT) {
+        return;
+    }
     lv_obj_t *card = lv_event_get_target(e);
     note_t *n = (note_t *)lv_obj_get_user_data(card);
     if (n) {
-        char id[OS_NOTE_ID_LEN], title[OS_NOTE_TITLE_LEN];
+        char id[OS_NOTE_ID_LEN];
+        char title[OS_NOTE_TITLE_LEN];
         strlcpy(id, n->app_id, sizeof id);
         strlcpy(title, n->title, sizeof title);
         drop_note(id, title);
@@ -573,7 +657,7 @@ static void card_gesture_cb(lv_event_t *e)
 static void add_row(lv_obj_t *panel, note_t *n)
 {
     const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
-    uint32_t    color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
+    uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
     const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
 
     lv_obj_t *card = lv_obj_create(panel);
@@ -583,8 +667,7 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_column(card, 10, LV_PART_MAIN);
     lv_obj_set_scrollable(card, false);
@@ -651,7 +734,10 @@ void os_notify_toggle_shade(void)
 {
     /* The status bar opens it, so the status bar should close it -- having to
      * find a bare patch of backdrop was the only way out before. */
-    if (s_shade != NULL) { lv_async_call(close_async, NULL); return; }
+    if (s_shade != NULL) {
+        lv_async_call(close_async, NULL);
+        return;
+    }
     os_notify_open_shade();
 }
 
@@ -663,19 +749,25 @@ void os_notify_toggle_shade(void)
 static void reopen_async(void *p)
 {
     (void)p;
-    if (s_shade == NULL) return;
+    if (s_shade == NULL) {
+        return;
+    }
     close_shade();
     os_notify_open_shade();
 }
 
 void os_notify_reflow_shade(void)
 {
-    if (s_shade != NULL) lv_async_call(reopen_async, NULL);
+    if (s_shade != NULL) {
+        lv_async_call(reopen_async, NULL);
+    }
 }
 
 void os_notify_open_shade(void)
 {
-    if (s_locked || s_shade != NULL) return;
+    if (s_locked || s_shade != NULL) {
+        return;
+    }
     s_unread = 0;
     for (int i = 0; i < s_count; i++) {
         int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
@@ -740,7 +832,9 @@ void os_notify_open_shade(void)
     lv_obj_set_style_text_color(hint, lv_color_hex(0x484f58), LV_PART_MAIN);
 
     /* Quick controls (control center) at the top of the shade. */
-    if (s_header_builder != NULL) s_header_builder(panel);
+    if (s_header_builder != NULL) {
+        s_header_builder(panel);
+    }
     lv_obj_update_layout(panel);
     if (wide && lv_obj_get_scroll_bottom(panel) > 0) {
         lv_obj_set_height(panel, LV_PCT(100));
@@ -753,7 +847,9 @@ void os_notify_open_shade(void)
     /* Nothing is drawn when there is nothing: an empty space under the control
      * centre already says there are no notifications, and a line telling you so
      * is the interface talking about itself. */
-    if (s_count == 0) return;
+    if (s_count == 0) {
+        return;
+    }
     for (int i = 0; i < s_count; i++) {
         int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
         add_row(panel, &s_notes[idx]);
@@ -762,13 +858,19 @@ void os_notify_open_shade(void)
 
 bool os_notify_update(const char *app_id, const char *title, const char *body)
 {
-    if (!app_id || !title) return false;
+    if (!app_id || !title) {
+        return false;
+    }
     bool found = false;
     os_ui_lock();
     for (int i = 0; i < s_count; i++) {
         int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
-        if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
-        if (strcmp(s_notes[idx].title, title) != 0) continue;
+        if (strcmp(s_notes[idx].app_id, app_id) != 0) {
+            continue;
+        }
+        if (strcmp(s_notes[idx].title, title) != 0) {
+            continue;
+        }
         strlcpy(s_notes[idx].body, body ? body : "", sizeof(s_notes[idx].body));
         s_revision++;
         found = true;
@@ -785,7 +887,9 @@ bool os_notify_update(const char *app_id, const char *title, const char *body)
 
 void os_notify_drop(const char *app_id, const char *title)
 {
-    if (!app_id) return;
+    if (!app_id) {
+        return;
+    }
     os_ui_lock();
     drop_note(app_id, title);
     os_ui_unlock();
@@ -793,27 +897,34 @@ void os_notify_drop(const char *app_id, const char *title)
 
 void os_notify_drop_ref(const char *app_id, const char *ref)
 {
-    if (!app_id || !ref || ref[0] == '\0') return;
+    if (!app_id || !ref || ref[0] == '\0') {
+        return;
+    }
     os_ui_lock();
     const int gone = drop_note_ref(app_id, ref);
     os_ui_unlock();
     /* If the shade is open while this happens, it is showing entries that no
      * longer exist. reflow reopens it from the current list. */
-    if (gone > 0) os_notify_reflow_shade();
+    if (gone > 0) {
+        os_notify_reflow_shade();
+    }
 }
 
-void os_notify_post(const char *app_id, os_note_level_t level,
-                    const char *title, const char *body)
+void os_notify_post(const char *app_id, os_note_level_t level, const char *title, const char *body)
 {
     os_notify_post_ref(app_id, level, title, body, NULL);
 }
 
 const char *os_notify_take_ref(const char *app_id)
 {
-    if (app_id == NULL || s_open_ref[0] == '\0') return NULL;
+    if (app_id == NULL || s_open_ref[0] == '\0') {
+        return NULL;
+    }
     /* Belongs to whoever it was posted for. An app reading somebody else's
      * reference would act on an id that means nothing to it. */
-    if (strcmp(s_open_app, app_id) != 0) return NULL;
+    if (strcmp(s_open_app, app_id) != 0) {
+        return NULL;
+    }
 
     /* Consumed: handed back once, then gone. A reference left behind would
      * re-open the same conversation the next time this app is opened by hand,
@@ -827,9 +938,8 @@ const char *os_notify_take_ref(const char *app_id)
 
 static void (*s_wake)(void);   /* os_power_wake, set by app_main */
 
-static void post_ref(const char *app_id, os_note_level_t level,
-                     const char *title, const char *body, const char *ref,
-                     bool interrupt)
+static void post_ref(const char *app_id, os_note_level_t level, const char *title, const char *body,
+    const char *ref, bool interrupt)
 {
     os_ui_lock();
 
@@ -840,8 +950,9 @@ static void post_ref(const char *app_id, os_note_level_t level,
         for (int i = 0; i < s_count; i++) {
             const int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
             note_t *n = &s_notes[idx];
-            if (strcmp(n->app_id, app_id ? app_id : "") != 0 ||
-                strcmp(n->ref, ref) != 0) continue;
+            if (strcmp(n->app_id, app_id ? app_id : "") != 0 || strcmp(n->ref, ref) != 0) {
+                continue;
+            }
             strlcpy(n->title, title ? title : "", sizeof n->title);
             strlcpy(n->body, body ? body : "", sizeof n->body);
             n->level = level;
@@ -859,15 +970,21 @@ static void post_ref(const char *app_id, os_note_level_t level,
     }
 
     note_t *slot = &s_notes[s_head];
-    if (s_count == OS_NOTE_MAX && slot->unread) s_unread--;
+    if (s_count == OS_NOTE_MAX && slot->unread) {
+        s_unread--;
+    }
     /* Zero is reserved. Wrap also avoids the identities still in the ring. */
     bool collision;
     do {
-        if (++s_next_id == 0) ++s_next_id;
+        if (++s_next_id == 0) {
+            ++s_next_id;
+        }
         collision = false;
         for (int i = 0; i < s_count; i++) {
             int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
-            if (s_notes[idx].id == s_next_id) collision = true;
+            if (s_notes[idx].id == s_next_id) {
+                collision = true;
+            }
         }
     } while (collision);
     slot->id = s_next_id;
@@ -878,18 +995,21 @@ static void post_ref(const char *app_id, os_note_level_t level,
     strlcpy(slot->body, body ? body : "", sizeof(slot->body));
     strlcpy(slot->ref, ref ? ref : "", sizeof(slot->ref));
     s_head = (s_head + 1) % OS_NOTE_MAX;
-    if (s_count < OS_NOTE_MAX) s_count++;
+    if (s_count < OS_NOTE_MAX) {
+        s_count++;
+    }
     s_unread++;
     s_revision++;
     /* Still counted, still in the shade — see the note on mute above. Only the
      * two things that interrupt are skipped. */
     const bool quiet = os_notify_app_muted(slot->app_id);
 #if OS_FRONT_LED_SUPPORTED
-    slot->front_led_pending = !quiet && interrupt &&
-                             (s_locked || !os_front_led_screen_is_on());
+    slot->front_led_pending = !quiet && interrupt && (s_locked || !os_front_led_screen_is_on());
     front_led_refresh();
 #endif
-    if (!quiet && interrupt) banner_show(slot);
+    if (!quiet && interrupt) {
+        banner_show(slot);
+    }
     os_ui_unlock();
 
     /* Outside the UI lock: os_haptic talks I2C and the tone starts a task,
@@ -916,20 +1036,25 @@ static void post_ref(const char *app_id, os_note_level_t level,
          * A hook, not a call: os_power sits above os_core, which needs this
          * component, and the dependency would close a cycle that broke the
          * link order. app_main connects it. */
-        if (s_wake) s_wake();
+        if (s_wake) {
+            s_wake();
+        }
     }
 }
 
-void os_notify_set_wake(void (*wake)(void)) { s_wake = wake; }
+void os_notify_set_wake(void (*wake)(void))
+{
+    s_wake = wake;
+}
 
-void os_notify_post_ref(const char *app_id, os_note_level_t level,
-                        const char *title, const char *body, const char *ref)
+void os_notify_post_ref(
+    const char *app_id, os_note_level_t level, const char *title, const char *body, const char *ref)
 {
     post_ref(app_id, level, title, body, ref, true);
 }
 
-void os_notify_post_ref_quiet(const char *app_id, os_note_level_t level,
-                              const char *title, const char *body, const char *ref)
+void os_notify_post_ref_quiet(
+    const char *app_id, os_note_level_t level, const char *title, const char *body, const char *ref)
 {
     post_ref(app_id, level, title, body, ref, false);
 }

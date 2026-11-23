@@ -23,15 +23,15 @@
 
 const char *sim_path(const char *p);
 FILE *sim_fopen(const char *p, const char *mode);
-DIR  *sim_opendir(const char *p);
-int   sim_stat(const char *p, struct stat *st);
-int   sim_mkdir(const char *p, mode_t m);
-int   sim_remove(const char *p);
-int   sim_rename(const char *a, const char *b);
-int   sim_rmdir(const char *p);
-int   sim_open(const char *p, int flags, ...);
-int   sim_lstat(const char *p, struct stat *st);
-int   sim_rename_noreplace(const char *a, const char *b);
+DIR *sim_opendir(const char *p);
+int sim_stat(const char *p, struct stat *st);
+int sim_mkdir(const char *p, mode_t m);
+int sim_remove(const char *p);
+int sim_rename(const char *a, const char *b);
+int sim_rmdir(const char *p);
+int sim_open(const char *p, int flags, ...);
+int sim_lstat(const char *p, struct stat *st);
+int sim_rename_noreplace(const char *a, const char *b);
 
 /* Count path lookups on this calling thread only. Regression tests use this
  * to ensure input handlers do not perform tile I/O while workers load them. */
@@ -41,14 +41,14 @@ unsigned sim_fs_watch_count(void);
 #ifndef SIM_PATH_IMPL
 /* Function-like on purpose: a bare `#define stat sim_stat` would also rewrite
  * every `struct stat` in every header that follows. */
-#define fopen(p, m)     sim_fopen((p), (m))
-#define opendir(p)      sim_opendir((p))
-#define stat(p, s)      sim_stat((p), (s))
-#define mkdir(p, m)     sim_mkdir((p), (m))
-#define remove(p)       sim_remove((p))
-#define rename(a, b)    sim_rename((a), (b))
-#define rmdir(p)        sim_rmdir((p))
-#define FILE_OPS_OPEN sim_open
-#define FILE_OPS_LSTAT sim_lstat
+#define fopen(p, m)               sim_fopen((p), (m))
+#define opendir(p)                sim_opendir((p))
+#define stat(p, s)                sim_stat((p), (s))
+#define mkdir(p, m)               sim_mkdir((p), (m))
+#define remove(p)                 sim_remove((p))
+#define rename(a, b)              sim_rename((a), (b))
+#define rmdir(p)                  sim_rmdir((p))
+#define FILE_OPS_OPEN             sim_open
+#define FILE_OPS_LSTAT            sim_lstat
 #define FILE_OPS_RENAME_NOREPLACE sim_rename_noreplace
 #endif

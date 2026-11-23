@@ -18,12 +18,22 @@ static SemaphoreHandle_t s_changed;
 void os_front_led_pending(bool pending)
 {
     const bool was = atomic_exchange(&s_pending, pending);
-    if (!was && pending) atomic_fetch_add(&s_generation, 1);
-    if (was != pending && s_changed) xSemaphoreGive(s_changed);
+    if (!was && pending) {
+        atomic_fetch_add(&s_generation, 1);
+    }
+    if (was != pending && s_changed) {
+        xSemaphoreGive(s_changed);
+    }
 }
 
-void os_front_led_set_screen_on(bool on) { atomic_store(&s_screen_on, on); }
-bool os_front_led_screen_is_on(void) { return atomic_load(&s_screen_on); }
+void os_front_led_set_screen_on(bool on)
+{
+    atomic_store(&s_screen_on, on);
+}
+bool os_front_led_screen_is_on(void)
+{
+    return atomic_load(&s_screen_on);
+}
 
 static void led_task(void *arg)
 {
@@ -35,20 +45,26 @@ static void led_task(void *arg)
         /* Acknowledge + new arrival can coalesce into one semaphore wake.
          * Keep that new cycle distinct even if the worker missed the off state. */
         const unsigned next = atomic_load(&s_generation);
-        if (next != generation) { policy.active = false; generation = next; }
+        if (next != generation) {
+            policy.active = false;
+            generation = next;
+        }
         uint32_t wait_ms;
-        const bool on = os_front_led_policy_step(&policy, atomic_load(&s_pending),
-                            (uint32_t)(esp_timer_get_time() / 1000), &wait_ms);
+        const bool on = os_front_led_policy_step(
+            &policy, atomic_load(&s_pending), (uint32_t)(esp_timer_get_time() / 1000), &wait_ms);
         if (written != (int)on) {
-            if (board_front_led_set(on)) written = on;
-            else {
+            if (board_front_led_set(on)) {
+                written = on;
+            } else {
                 written = -1;
                 wait_ms = 1000;  /* Failed bus: retry without a tight loop. */
             }
         }
         /* Also notice shutdown while idle. All bus access stays on this
          * priority-2 worker, including a failed transaction's timeout. */
-        if (!wait_ms || wait_ms > 1000) wait_ms = 1000;
+        if (!wait_ms || wait_ms > 1000) {
+            wait_ms = 1000;
+        }
         TickType_t ticks = pdMS_TO_TICKS(wait_ms);
         xSemaphoreTake(s_changed, ticks ? ticks : 1);
     }
@@ -57,13 +73,18 @@ static void led_task(void *arg)
 
 void os_front_led_init(void)
 {
-    if (s_changed || !board_front_led_available()) return;
+    if (s_changed || !board_front_led_available()) {
+        return;
+    }
     /* The reference driver initializes the output high. Establish our own
      * idle state before any notification can arrive. */
     board_front_led_set(false);
     s_changed = xSemaphoreCreateBinary();
-    if (!s_changed) return;
-    if (xTaskCreate(led_task, "front_led", 3072, NULL, 2, NULL) != pdPASS)
+    if (!s_changed) {
+        return;
+    }
+    if (xTaskCreate(led_task, "front_led", 3072, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE("front_led", "worker would not start");
+    }
 }
 #endif

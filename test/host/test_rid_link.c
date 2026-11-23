@@ -24,20 +24,33 @@
 
 static int fails;
 
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 static void ieq(long got, long want, const char *msg)
 {
-    if (got != want) { printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want); fails++; }
+    if (got != want) {
+        printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want);
+        fails++;
+    }
 }
 
 static void beq(const uint8_t *got, const uint8_t *want, size_t n, const char *msg)
 {
     if (memcmp(got, want, n) != 0) {
         printf("  FAIL: %s -> ", msg);
-        for (size_t i = 0; i < n; i++) printf("%02x ", got[i]);
+        for (size_t i = 0; i < n; i++) {
+            printf("%02x ", got[i]);
+        }
         printf("| want ");
-        for (size_t i = 0; i < n; i++) printf("%02x ", want[i]);
+        for (size_t i = 0; i < n; i++) {
+            printf("%02x ", want[i]);
+        }
         printf("\n");
         fails++;
     }
@@ -49,8 +62,7 @@ static void test_crc(void)
 {
     printf("crc:\n");
     const uint8_t check[] = "123456789";
-    ieq(rid_link_crc16(check, 9), 0x29B1,
-        "CRC-16/CCITT-FALSE published check value");
+    ieq(rid_link_crc16(check, 9), 0x29B1, "CRC-16/CCITT-FALSE published check value");
 
     /* Not a vector, but the property that matters on a wire: a single flipped
      * bit anywhere must change it. */
@@ -65,22 +77,30 @@ static void test_crc(void)
 
 /* --- the canonical COBS table ------------------------------------------- */
 
-static void cobs_case(const uint8_t *in, size_t n, const uint8_t *want, size_t wn,
-                      const char *name)
+static void cobs_case(const uint8_t *in, size_t n, const uint8_t *want, size_t wn, const char *name)
 {
     uint8_t enc[512], dec[512];
     const size_t e = rid_link_cobs_encode(in, n, enc, sizeof enc);
     ieq((long)e, (long)wn, name);
-    if (e == wn) beq(enc, want, wn, name);
+    if (e == wn) {
+        beq(enc, want, wn, name);
+    }
 
     const size_t d = rid_link_cobs_decode(enc, e, dec, sizeof dec);
     ieq((long)d, (long)n, "round trip length");
-    if (d == n && n) beq(dec, in, n, "round trip bytes");
+    if (d == n && n) {
+        beq(dec, in, n, "round trip bytes");
+    }
 
     /* The property the whole scheme rests on. If a zero survives encoding, the
      * delimiter is not unique and every frame boundary is a guess. */
-    for (size_t i = 0; i < e; i++)
-        if (enc[i] == 0) { printf("  FAIL: %s emitted a zero at %zu\n", name, i); fails++; break; }
+    for (size_t i = 0; i < e; i++) {
+        if (enc[i] == 0) {
+            printf("  FAIL: %s emitted a zero at %zu\n", name, i);
+            fails++;
+            break;
+        }
+    }
 }
 
 static void test_cobs_vectors(void)
@@ -111,14 +131,18 @@ static void test_cobs_vectors(void)
      * consuming an input byte. Encoders that skip it are correct for every
      * short payload and wrong for exactly this one. */
     uint8_t big[254], want[255];
-    for (int i = 0; i < 254; i++) big[i] = (uint8_t)(i + 1);
+    for (int i = 0; i < 254; i++) {
+        big[i] = (uint8_t)(i + 1);
+    }
     want[0] = 0xFF;
     memcpy(want + 1, big, 254);
     cobs_case(big, 254, want, 255, "254 non-zero bytes");
 
     /* One past it, so a second group has to open. */
     uint8_t big2[255], want2[257];
-    for (int i = 0; i < 255; i++) big2[i] = (uint8_t)(i + 1);
+    for (int i = 0; i < 255; i++) {
+        big2[i] = (uint8_t)(i + 1);
+    }
     want2[0] = 0xFF;
     memcpy(want2 + 1, big2, 254);
     want2[255] = 0x02;
@@ -150,12 +174,14 @@ static void test_cobs_hostile(void)
 /* --- whole frames, a byte at a time ------------------------------------- */
 
 /* Push a buffer through the receiver and report how many frames came out. */
-static int feed(rid_link_rx_t *rx, const uint8_t *buf, size_t n,
-                rid_link_hdr_t *hdr, uint8_t *body)
+static int feed(rid_link_rx_t *rx, const uint8_t *buf, size_t n, rid_link_hdr_t *hdr, uint8_t *body)
 {
     int got = 0;
-    for (size_t i = 0; i < n; i++)
-        if (rid_link_rx_byte(rx, buf[i], hdr, body)) got++;
+    for (size_t i = 0; i < n; i++) {
+        if (rid_link_rx_byte(rx, buf[i], hdr, body)) {
+            got++;
+        }
+    }
     return got;
 }
 
@@ -166,12 +192,17 @@ static void test_frame_roundtrip(void)
     const uint8_t odid[] = {0x0D, 0x00, 0x11, 0x22, 0x33, 0x00, 0x00, 0xAF};
     uint8_t frame[RID_LINK_FRAME_MAX];
 
-    const size_t n = rid_link_frame(RID_LINK_MSG_ODID, 7, odid, sizeof odid,
-                                    frame, sizeof frame, scratch, sizeof scratch);
+    const size_t n =
+        rid_link_frame(RID_LINK_MSG_ODID, 7, odid, sizeof odid, frame, sizeof frame, scratch, sizeof scratch);
     CHECK(n > 0, "a frame was built");
     ieq(frame[n - 1], 0x00, "frame ends with the delimiter");
-    for (size_t i = 0; i < n - 1; i++)
-        if (frame[i] == 0) { printf("  FAIL: zero inside the frame at %zu\n", i); fails++; break; }
+    for (size_t i = 0; i < n - 1; i++) {
+        if (frame[i] == 0) {
+            printf("  FAIL: zero inside the frame at %zu\n", i);
+            fails++;
+            break;
+        }
+    }
 
     rid_link_rx_t rx;
     rid_link_hdr_t hdr;
@@ -186,7 +217,8 @@ static void test_frame_roundtrip(void)
     beq(body, odid, sizeof odid, "body survived the round trip");
 
     /* A message with no body at all — MODE_GET is exactly that. */
-    const size_t z = rid_link_frame(RID_LINK_MSG_MODE_GET, 0, NULL, 0, frame, sizeof frame, scratch, sizeof scratch);
+    const size_t z =
+        rid_link_frame(RID_LINK_MSG_MODE_GET, 0, NULL, 0, frame, sizeof frame, scratch, sizeof scratch);
     CHECK(z > 0, "an empty-bodied frame was built");
     rid_link_rx_init(&rx);
     ieq(feed(&rx, frame, z, &hdr, body), 1, "empty body decodes");
@@ -195,9 +227,11 @@ static void test_frame_roundtrip(void)
     /* And the largest one that fits, since that is the boundary the buffer
      * sizes were chosen for. */
     uint8_t max[RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2];
-    for (size_t i = 0; i < sizeof max; i++) max[i] = (uint8_t)(i | 1);  /* no zeros */
-    const size_t m = rid_link_frame(RID_LINK_MSG_WIFI_OBS, 1, max, sizeof max,
-                                    frame, sizeof frame, scratch, sizeof scratch);
+    for (size_t i = 0; i < sizeof max; i++) {
+        max[i] = (uint8_t)(i | 1);  /* no zeros */
+    }
+    const size_t m = rid_link_frame(
+        RID_LINK_MSG_WIFI_OBS, 1, max, sizeof max, frame, sizeof frame, scratch, sizeof scratch);
     CHECK(m > 0, "the largest payload still fits in a frame");
     rid_link_rx_init(&rx);
     ieq(feed(&rx, frame, m, &hdr, body), 1, "largest payload decodes");
@@ -205,8 +239,9 @@ static void test_frame_roundtrip(void)
 
     /* One byte more must be refused rather than silently truncated. */
     uint8_t over[RID_LINK_PAYLOAD_MAX];
-    ieq((long)rid_link_frame(RID_LINK_MSG_WIFI_OBS, 1, over, sizeof max + 1,
-                             frame, sizeof frame, scratch, sizeof scratch), 0, "an over-long body is refused");
+    ieq((long)rid_link_frame(
+            RID_LINK_MSG_WIFI_OBS, 1, over, sizeof max + 1, frame, sizeof frame, scratch, sizeof scratch),
+        0, "an over-long body is refused");
 }
 
 static void test_frame_refusals(void)
@@ -219,8 +254,8 @@ static void test_frame_refusals(void)
     rid_link_hdr_t hdr;
     uint8_t body[RID_LINK_PAYLOAD_MAX];
 
-    const size_t n = rid_link_frame(RID_LINK_MSG_BLE_OBS, 3, body_in, sizeof body_in,
-                                    frame, sizeof frame, scratch, sizeof scratch);
+    const size_t n = rid_link_frame(
+        RID_LINK_MSG_BLE_OBS, 3, body_in, sizeof body_in, frame, sizeof frame, scratch, sizeof scratch);
 
     /* Corruption in the middle: the CRC must catch it. Flipping a bit rather
      * than replacing a byte, because that is what a marginal wire does. */
@@ -228,7 +263,9 @@ static void test_frame_refusals(void)
         uint8_t bad[RID_LINK_FRAME_MAX];
         memcpy(bad, frame, n);
         bad[i] ^= 0x01;
-        if (bad[i] == 0) continue;          /* that would make it a delimiter */
+        if (bad[i] == 0) {
+            continue;          /* that would make it a delimiter */
+        }
         rid_link_rx_init(&rx);
         if (feed(&rx, bad, n, &hdr, body) != 0) {
             printf("  FAIL: a frame with byte %zu corrupted was accepted\n", i);
@@ -245,7 +282,8 @@ static void test_frame_refusals(void)
         raw[1] = RID_LINK_MSG_ODID;
         raw[2] = 0;
         raw[3] = 2;
-        raw[4] = 0x11; raw[5] = 0x22;
+        raw[4] = 0x11;
+        raw[5] = 0x22;
         const uint16_t crc = rid_link_crc16(raw, 6);
         raw[6] = (uint8_t)(crc >> 8);
         raw[7] = (uint8_t)(crc & 0xFF);
@@ -265,7 +303,8 @@ static void test_frame_refusals(void)
         raw[1] = RID_LINK_MSG_ODID;
         raw[2] = 0;
         raw[3] = 9;                     /* claims 9, carries 2 */
-        raw[4] = 0x11; raw[5] = 0x22;
+        raw[4] = 0x11;
+        raw[5] = 0x22;
         const uint16_t crc = rid_link_crc16(raw, 6);
         raw[6] = (uint8_t)(crc >> 8);
         raw[7] = (uint8_t)(crc & 0xFF);
@@ -367,8 +406,7 @@ static void test_status(void)
 
     /* The base board says 2.4 only, and that has to be distinguishable from
      * "AIR with nothing on 5 GHz" — the whole reason this is reported. */
-    const rid_link_status_t base = {.chip = RID_LINK_CHIP_C6,
-                                    .bands = RID_LINK_BAND_2G4};
+    const rid_link_status_t base = {.chip = RID_LINK_CHIP_C6, .bands = RID_LINK_BAND_2G4};
     rid_link_status_encode(&base, buf, sizeof buf);
     CHECK(rid_link_status_decode(buf, sizeof buf, &got), "base decoded");
     CHECK((got.bands & RID_LINK_BAND_5G) == 0, "the base board does not claim 5 GHz");
@@ -399,8 +437,8 @@ static void test_status(void)
     /* And through a real frame, since that is how it actually travels. */
     uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];
     rid_link_status_encode(&air, buf, sizeof buf);
-    const size_t n = rid_link_frame(RID_LINK_MSG_STATUS, 0, buf, sizeof buf,
-                                    frame, sizeof frame, scratch, sizeof scratch);
+    const size_t n =
+        rid_link_frame(RID_LINK_MSG_STATUS, 0, buf, sizeof buf, frame, sizeof frame, scratch, sizeof scratch);
     rid_link_rx_t rx;
     rid_link_hdr_t hdr;
     rid_link_rx_init(&rx);
@@ -435,33 +473,31 @@ static void test_ble_obs(void)
     CHECK(memcmp(got.adv, o.adv, 5) == 0, "and so do its bytes");
 
     /* An advertisement with nothing in it is a real thing to hear. */
-    rid_link_ble_obs_t empty = { .adv_len = 0 };
+    rid_link_ble_obs_t empty = {.adv_len = 0};
     ieq((int)rid_link_ble_obs_encode(&empty, buf, sizeof buf), RID_LINK_BLE_OBS_HDR,
         "an empty advertisement is still a sighting");
 
     /* The biggest that fits, and one past it. */
-    rid_link_ble_obs_t big = { .adv_len = RID_LINK_BLE_ADV_MAX };
+    rid_link_ble_obs_t big = {.adv_len = RID_LINK_BLE_ADV_MAX};
     CHECK(rid_link_ble_obs_encode(&big, buf, sizeof buf) != 0, "the largest payload fits");
     big.adv_len = RID_LINK_BLE_ADV_MAX + 1;
-    ieq((int)rid_link_ble_obs_encode(&big, buf, sizeof buf), 0,
-        "one byte more is refused, not truncated");
+    ieq((int)rid_link_ble_obs_encode(&big, buf, sizeof buf), 0, "one byte more is refused, not truncated");
 
     /* HOSTILE: the length byte says more than the record carries. Trusting it
      * reads past the frame -- exactly the shape of bug the framer's own length
      * checks exist to stop. */
     uint8_t lying[RID_LINK_BLE_OBS_HDR + 2] = {0};
     lying[9] = 200;
-    CHECK(!rid_link_ble_obs_decode(lying, sizeof lying, &got),
-          "a length longer than the record is refused");
+    CHECK(!rid_link_ble_obs_decode(lying, sizeof lying, &got), "a length longer than the record is refused");
     lying[9] = 255;
-    CHECK(!rid_link_ble_obs_decode(lying, sizeof lying, &got),
-          "and so is one longer than any record");
+    CHECK(!rid_link_ble_obs_decode(lying, sizeof lying, &got), "and so is one longer than any record");
     CHECK(!rid_link_ble_obs_decode(lying, 3, &got), "a truncated header is refused");
 
     /* Through a real frame, since that is how it travels. */
     uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];
     const size_t enc = rid_link_ble_obs_encode(&o, buf, sizeof buf);
-    const size_t fn = rid_link_frame(RID_LINK_MSG_BLE_OBS, 7, buf, enc, frame, sizeof frame, scratch, sizeof scratch);
+    const size_t fn =
+        rid_link_frame(RID_LINK_MSG_BLE_OBS, 7, buf, enc, frame, sizeof frame, scratch, sizeof scratch);
     rid_link_rx_t rx;
     rid_link_hdr_t hdr;
     rid_link_rx_init(&rx);
@@ -476,10 +512,15 @@ static void test_wifi_obs(void)
     uint8_t buf[RID_LINK_PAYLOAD_MAX];
     rid_link_wifi_obs_t o = {
         .bssid = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01},
-        .rssi = -58, .channel = 11, .band = 1,
+        .rssi = -58,
+        .channel = 11,
+        .band = 1,
         .auth = RID_LINK_AUTH_WPA2_WPA3_PSK,
-        .phy = 0x0D, .sec = 2, .width_mhz = 80,
-        .hidden = false, .ssid_len = 7,
+        .phy = 0x0D,
+        .sec = 2,
+        .width_mhz = 80,
+        .hidden = false,
+        .ssid_len = 7,
     };
     memcpy(o.ssid, "MiCasa5", 7);
 
@@ -497,7 +538,7 @@ static void test_wifi_obs(void)
     CHECK(memcmp(got.ssid, "MiCasa5", 7) == 0, "and the name itself");
 
     /* Hidden: no name at all, and that is a fact rather than a missing field. */
-    rid_link_wifi_obs_t h = { .hidden = true, .ssid_len = 0 };
+    rid_link_wifi_obs_t h = {.hidden = true, .ssid_len = 0};
     const size_t hn = rid_link_wifi_obs_encode(&h, buf, sizeof buf);
     ieq((int)hn, RID_LINK_WIFI_OBS_HDR, "a hidden network is header only");
     CHECK(rid_link_wifi_obs_decode(buf, hn, &got), "and decodes");
@@ -505,20 +546,17 @@ static void test_wifi_obs(void)
     ieq(got.ssid_len, 0, "with no name");
 
     /* A 32-byte SSID is legal; 33 is not a long name, it is a bad record. */
-    rid_link_wifi_obs_t big = { .ssid_len = RID_LINK_SSID_MAX };
+    rid_link_wifi_obs_t big = {.ssid_len = RID_LINK_SSID_MAX};
     CHECK(rid_link_wifi_obs_encode(&big, buf, sizeof buf) != 0, "32 bytes of name fits");
     big.ssid_len = RID_LINK_SSID_MAX + 1;
-    ieq((int)rid_link_wifi_obs_encode(&big, buf, sizeof buf), 0,
-        "one more is refused, not truncated");
+    ieq((int)rid_link_wifi_obs_encode(&big, buf, sizeof buf), 0, "one more is refused, not truncated");
 
     /* HOSTILE: a length byte longer than the record. */
     uint8_t lying[RID_LINK_WIFI_OBS_HDR + 2] = {0};
     lying[15] = 32;
-    CHECK(!rid_link_wifi_obs_decode(lying, sizeof lying, &got),
-          "a name longer than the record is refused");
+    CHECK(!rid_link_wifi_obs_decode(lying, sizeof lying, &got), "a name longer than the record is refused");
     lying[15] = 200;
-    CHECK(!rid_link_wifi_obs_decode(lying, sizeof lying, &got),
-          "and one longer than any record");
+    CHECK(!rid_link_wifi_obs_decode(lying, sizeof lying, &got), "and one longer than any record");
     CHECK(!rid_link_wifi_obs_decode(lying, 4, &got), "a truncated header is refused");
 }
 
@@ -527,10 +565,14 @@ static void test_odid_msg(void)
     uint8_t buf[RID_LINK_PAYLOAD_MAX];
     rid_link_odid_t o = {
         .addr = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55},
-        .rssi = -80, .tech = 2 /* ODID_TECH_WIFI_BEACON */, .channel = 6,
+        .rssi = -80,
+        .tech = 2 /* ODID_TECH_WIFI_BEACON */,
+        .channel = 6,
         .len = 25,
     };
-    for (int i = 0; i < 25; i++) o.data[i] = (uint8_t)i;
+    for (int i = 0; i < 25; i++) {
+        o.data[i] = (uint8_t)i;
+    }
 
     const size_t n = rid_link_odid_encode(&o, buf, sizeof buf);
     ieq((int)n, RID_LINK_ODID_HDR + 25, "a container encodes to header plus payload");
@@ -543,17 +585,15 @@ static void test_odid_msg(void)
     CHECK(memcmp(got.data, o.data, 25) == 0, "and its bytes are untouched");
 
     /* A pack of nine messages is what a busy aircraft sends. */
-    rid_link_odid_t pack = { .len = 25 * 9 + 1 };
-    CHECK(rid_link_odid_encode(&pack, buf, sizeof buf) != 0,
-          "a nine-message pack still fits a frame");
+    rid_link_odid_t pack = {.len = 25 * 9 + 1};
+    CHECK(rid_link_odid_encode(&pack, buf, sizeof buf) != 0, "a nine-message pack still fits a frame");
 
-    rid_link_odid_t over = { .len = RID_LINK_ODID_MAX + 1 };
+    rid_link_odid_t over = {.len = RID_LINK_ODID_MAX + 1};
     ieq((int)rid_link_odid_encode(&over, buf, sizeof buf), 0, "past the frame is refused");
 
     uint8_t lying[RID_LINK_ODID_HDR + 1] = {0};
     lying[9] = 240;
-    CHECK(!rid_link_odid_decode(lying, sizeof lying, &got),
-          "a length longer than the record is refused");
+    CHECK(!rid_link_odid_decode(lying, sizeof lying, &got), "a length longer than the record is refused");
 }
 
 /* --- a piece of a GATT walk ---------------------------------------------
@@ -568,8 +608,11 @@ static void test_gatt_record(void)
 {
     uint8_t buf[RID_LINK_PAYLOAD_MAX];
     rid_link_gatt_t g = {
-        .seq = 7, .kind = RID_LINK_GATT_VAL, .a = 3,
-        .b = RID_LINK_GATT_V_HAS, .len = 11,
+        .seq = 7,
+        .kind = RID_LINK_GATT_VAL,
+        .a = 3,
+        .b = RID_LINK_GATT_V_HAS,
+        .len = 11,
     };
     memcpy(g.text, "SM-R177NZKA", 11);
 
@@ -578,8 +621,9 @@ static void test_gatt_record(void)
 
     rid_link_gatt_t got;
     CHECK(rid_link_gatt_decode(buf, n, &got), "and decodes again");
-    ieq(got.seq, 7, "the sequence number survives — a walk's answers must not "
-                    "land in the next walk's device");
+    ieq(got.seq, 7,
+        "the sequence number survives — a walk's answers must not "
+        "land in the next walk's device");
     ieq(got.kind, RID_LINK_GATT_VAL, "the kind survives");
     ieq(got.a, 3, "and which characteristic it belongs to");
     ieq(got.b, RID_LINK_GATT_V_HAS, "and that the read succeeded");
@@ -589,7 +633,7 @@ static void test_gatt_record(void)
     /* No terminator on the wire, so nothing may depend on one. A device that
      * answers with a NUL in the middle of its model number is answering
      * badly, not attacking, and the record must still come back whole. */
-    rid_link_gatt_t nul = { .seq = 1, .kind = RID_LINK_GATT_VAL, .len = 5 };
+    rid_link_gatt_t nul = {.seq = 1, .kind = RID_LINK_GATT_VAL, .len = 5};
     memcpy(nul.text, "ab\0cd", 5);
     const size_t nn = rid_link_gatt_encode(&nul, buf, sizeof buf);
     CHECK(rid_link_gatt_decode(buf, nn, &got), "an embedded NUL decodes");
@@ -597,41 +641,39 @@ static void test_gatt_record(void)
     CHECK(memcmp(got.text, "ab\0cd", 5) == 0, "and the bytes after it survive");
 
     /* The failure text is the longest thing that travels this way. */
-    rid_link_gatt_t full = { .kind = RID_LINK_GATT_STATE,
-                             .a = 6 /* GATT_FAILED */, .b = 6 /* GATT_ERR_AUTH */,
-                             .len = RID_LINK_GATT_TEXT_MAX };
+    rid_link_gatt_t full = {.kind = RID_LINK_GATT_STATE,
+        .a = 6 /* GATT_FAILED */,
+        .b = 6 /* GATT_ERR_AUTH */,
+        .len = RID_LINK_GATT_TEXT_MAX};
     memset(full.text, 'x', RID_LINK_GATT_TEXT_MAX);
-    ieq((int)rid_link_gatt_encode(&full, buf, sizeof buf),
-        RID_LINK_GATT_HDR + RID_LINK_GATT_TEXT_MAX, "a full-length text fits");
+    ieq((int)rid_link_gatt_encode(&full, buf, sizeof buf), RID_LINK_GATT_HDR + RID_LINK_GATT_TEXT_MAX,
+        "a full-length text fits");
     CHECK(RID_LINK_GATT_HDR + RID_LINK_GATT_TEXT_MAX <= RID_LINK_PAYLOAD_MAX,
-          "and fits a frame with room to spare");
+        "and fits a frame with room to spare");
 
-    rid_link_gatt_t over = { .len = RID_LINK_GATT_TEXT_MAX + 1 };
-    ieq((int)rid_link_gatt_encode(&over, buf, sizeof buf), 0,
-        "past the buffer is refused");
+    rid_link_gatt_t over = {.len = RID_LINK_GATT_TEXT_MAX + 1};
+    ieq((int)rid_link_gatt_encode(&over, buf, sizeof buf), 0, "past the buffer is refused");
     ieq((int)rid_link_gatt_encode(&g, buf, n - 1), 0, "so is a cap one byte short");
 
     /* --- and now the hostile side ------------------------------------- */
     uint8_t lying[RID_LINK_GATT_HDR + 2] = {0};
     lying[5] = 32;
-    CHECK(!rid_link_gatt_decode(lying, sizeof lying, &got),
-          "a text longer than the record is refused");
+    CHECK(!rid_link_gatt_decode(lying, sizeof lying, &got), "a text longer than the record is refused");
     lying[5] = 255;
-    CHECK(!rid_link_gatt_decode(lying, sizeof lying, &got),
-          "and one longer than any record");
+    CHECK(!rid_link_gatt_decode(lying, sizeof lying, &got), "and one longer than any record");
     CHECK(!rid_link_gatt_decode(lying, 5, &got), "a truncated header is refused");
     CHECK(!rid_link_gatt_decode(NULL, 40, &got), "and no record at all");
 
     /* A header with no text is a legitimate record: STATE carries its meaning
      * in `a` and `b`, and most states have nothing to say beyond that. */
-    uint8_t bare[RID_LINK_GATT_HDR] = { 9, RID_LINK_GATT_STATE, 1, 0, 0, 0 };
+    uint8_t bare[RID_LINK_GATT_HDR] = {9, RID_LINK_GATT_STATE, 1, 0, 0, 0};
     CHECK(rid_link_gatt_decode(bare, sizeof bare, &got), "a bare header decodes");
     ieq(got.a, 1 /* GATT_CONNECTING */, "carrying only its state");
     ieq(got.len, 0, "and no text");
 
     /* Trailing bytes are ignored rather than fatal — the record says how long
      * it is, and a frame that carries more is not this decoder's problem. */
-    uint8_t extra[RID_LINK_GATT_HDR + 4] = { 1, RID_LINK_GATT_SVC, 0, 0, 0, 2, 'o', 'k', 0xFF, 0xFF };
+    uint8_t extra[RID_LINK_GATT_HDR + 4] = {1, RID_LINK_GATT_SVC, 0, 0, 0, 2, 'o', 'k', 0xFF, 0xFF};
     CHECK(rid_link_gatt_decode(extra, sizeof extra, &got), "trailing bytes are ignored");
     ieq(got.len, 2, "and do not lengthen the text");
     CHECK(memcmp(got.text, "ok", 2) == 0, "which stays what it was");
@@ -657,7 +699,9 @@ static void test_legacy_version(void)
     raw[1] = RID_LINK_MSG_PING;
     raw[2] = 42;
     raw[3] = 3;
-    raw[4] = 0xAA; raw[5] = 0xBB; raw[6] = 0xCC;
+    raw[4] = 0xAA;
+    raw[5] = 0xBB;
+    raw[6] = 0xCC;
     const size_t n = RID_LINK_HDR_LEN_V1 + 3;
     const uint16_t crc = rid_link_crc16(raw, n);
     raw[n] = (uint8_t)(crc >> 8);
@@ -704,66 +748,83 @@ static void test_legacy_version(void)
 #define CAP_FRAMES 8
 
 typedef struct {
-    int             n;
-    rid_link_hdr_t  hdr[CAP_FRAMES];
-    uint8_t         body[CAP_FRAMES][700];
+    int n;
+    rid_link_hdr_t hdr[CAP_FRAMES];
+    uint8_t body[CAP_FRAMES][700];
 } caught_t;
 
 static void catch_frame(caught_t *c, const rid_link_hdr_t *h, const uint8_t *b)
 {
-    if (c->n >= CAP_FRAMES) { c->n++; return; }
+    if (c->n >= CAP_FRAMES) {
+        c->n++;
+        return;
+    }
     c->hdr[c->n] = *h;
-    if (h->len && h->len <= sizeof c->body[0]) memcpy(c->body[c->n], b, h->len);
+    if (h->len && h->len <= sizeof c->body[0]) {
+        memcpy(c->body[c->n], b, h->len);
+    }
     c->n++;
 }
 
-static void feed_byte_at_a_time(const uint8_t *buf, size_t n,
-                                rid_link_rx_t *rx, caught_t *c)
+static void feed_byte_at_a_time(const uint8_t *buf, size_t n, rid_link_rx_t *rx, caught_t *c)
 {
     rid_link_hdr_t h;
     static uint8_t b[RID_LINK_PAYLOAD_MAX];
-    for (size_t i = 0; i < n; i++)
-        if (rid_link_rx_byte(rx, buf[i], &h, b)) catch_frame(c, &h, b);
+    for (size_t i = 0; i < n; i++) {
+        if (rid_link_rx_byte(rx, buf[i], &h, b)) {
+            catch_frame(c, &h, b);
+        }
+    }
 }
 
-static void feed_in_blocks(const uint8_t *buf, size_t n, size_t chunk,
-                           rid_link_rx_t *rx, caught_t *c)
+static void feed_in_blocks(const uint8_t *buf, size_t n, size_t chunk, rid_link_rx_t *rx, caught_t *c)
 {
     rid_link_hdr_t h;
     static uint8_t b[RID_LINK_PAYLOAD_MAX];
-    for (size_t off = 0; off < n; ) {
+    for (size_t off = 0; off < n;) {
         const size_t end = (off + chunk < n) ? off + chunk : n;
         size_t i = off;
         while (i < end) {
             bool got = false;
             i += rid_link_rx_block(rx, buf + i, end - i, &h, b, &got);
-            if (got) catch_frame(c, &h, b);
+            if (got) {
+                catch_frame(c, &h, b);
+            }
         }
         off = end;
     }
 }
 
-static int same(const caught_t *a, const caught_t *b, const rid_link_rx_t *ra,
-                const rid_link_rx_t *rb)
+static int same(const caught_t *a, const caught_t *b, const rid_link_rx_t *ra, const rid_link_rx_t *rb)
 {
-    if (a->n != b->n) return 0;
+    if (a->n != b->n) {
+        return 0;
+    }
     for (int i = 0; i < a->n && i < CAP_FRAMES; i++) {
         /* Field by field, NOT memcmp on the struct: rid_link_hdr_t has padding
          * between its bytes and its length, the decoders write fields rather
          * than whole structs, and so the padding is whatever each caller's
          * stack happened to hold. Comparing it made this test fail against a
          * decoder that was in fact byte-for-byte correct. */
-        if (a->hdr[i].version != b->hdr[i].version) return 0;
-        if (a->hdr[i].type    != b->hdr[i].type)    return 0;
-        if (a->hdr[i].seq     != b->hdr[i].seq)     return 0;
-        if (a->hdr[i].len     != b->hdr[i].len)     return 0;
+        if (a->hdr[i].version != b->hdr[i].version) {
+            return 0;
+        }
+        if (a->hdr[i].type != b->hdr[i].type) {
+            return 0;
+        }
+        if (a->hdr[i].seq != b->hdr[i].seq) {
+            return 0;
+        }
+        if (a->hdr[i].len != b->hdr[i].len) {
+            return 0;
+        }
         const uint16_t len = a->hdr[i].len;
-        if (len && len <= sizeof a->body[0] &&
-            memcmp(a->body[i], b->body[i], len) != 0) return 0;
+        if (len && len <= sizeof a->body[0] && memcmp(a->body[i], b->body[i], len) != 0) {
+            return 0;
+        }
     }
-    return ra->frames   == rb->frames   && ra->bad_crc  == rb->bad_crc &&
-           ra->bad_cobs == rb->bad_cobs && ra->bad_ver  == rb->bad_ver &&
-           ra->overruns == rb->overruns;
+    return ra->frames == rb->frames && ra->bad_crc == rb->bad_crc && ra->bad_cobs == rb->bad_cobs &&
+           ra->bad_ver == rb->bad_ver && ra->overruns == rb->overruns;
 }
 
 static void test_rx_block_matches_byte(void)
@@ -776,17 +837,24 @@ static void test_rx_block_matches_byte(void)
     size_t n = 0;
     static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     uint8_t body[600];
-    for (size_t i = 0; i < sizeof body; i++) body[i] = (uint8_t)(i * 7 + 1);
+    for (size_t i = 0; i < sizeof body; i++) {
+        body[i] = (uint8_t)(i * 7 + 1);
+    }
 
     for (int k = 0; k < 3; k++) {
         const size_t len = (k == 0) ? 1 : (k == 1) ? 250 : 600;
-        n += rid_link_frame(RID_LINK_MSG_LOG, (uint8_t)k, body, len,
-                            stream + n, sizeof stream - n, scratch, sizeof scratch);
+        n += rid_link_frame(
+            RID_LINK_MSG_LOG, (uint8_t)k, body, len, stream + n, sizeof stream - n, scratch, sizeof scratch);
     }
-    stream[n++] = 0x00; stream[n++] = 0x00; stream[n++] = 0x00;  /* idle line */
-    stream[n++] = 0x41; stream[n++] = 0x42;                      /* truncated */
     stream[n++] = 0x00;
-    for (int i = 0; i < 40; i++) stream[n++] = (uint8_t)(i | 1); /* noise */
+    stream[n++] = 0x00;
+    stream[n++] = 0x00;  /* idle line */
+    stream[n++] = 0x41;
+    stream[n++] = 0x42;                      /* truncated */
+    stream[n++] = 0x00;
+    for (int i = 0; i < 40; i++) {
+        stream[n++] = (uint8_t)(i | 1); /* noise */
+    }
     stream[n++] = 0x00;
 
     static caught_t ref;
@@ -804,7 +872,10 @@ static void test_rx_block_matches_byte(void)
         rid_link_rx_init(&rxk);
         memset(&got, 0, sizeof got);
         feed_in_blocks(stream, n, chunk, &rxk, &got);
-        if (!same(&ref, &got, &rxb, &rxk)) { worst = (int)chunk; break; }
+        if (!same(&ref, &got, &rxb, &rxk)) {
+            worst = (int)chunk;
+            break;
+        }
     }
     ieq(worst, -1, "identical at every block size from 1 to 64");
 
@@ -823,13 +894,17 @@ static void test_rx_block_matches_byte(void)
      * reimplement, so it gets its own case rather than riding on the above. */
     {
         static uint8_t over[3002];
-        for (size_t i = 0; i < 3000; i++) over[i] = (uint8_t)(i | 1);
+        for (size_t i = 0; i < 3000; i++) {
+            over[i] = (uint8_t)(i | 1);
+        }
         over[3000] = 0x00;
 
         static caught_t cb, ck;
         rid_link_rx_t ob, ok;
-        rid_link_rx_init(&ob); rid_link_rx_init(&ok);
-        memset(&cb, 0, sizeof cb); memset(&ck, 0, sizeof ck);
+        rid_link_rx_init(&ob);
+        rid_link_rx_init(&ok);
+        memset(&cb, 0, sizeof cb);
+        memset(&ck, 0, sizeof ck);
         feed_byte_at_a_time(over, 3001, &ob, &cb);
         feed_in_blocks(over, 3001, 512, &ok, &ck);
         ieq((long)ob.overruns, 1, "an over-long frame overruns the byte decoder");
@@ -852,8 +927,9 @@ static uint16_t ref_crc16(const uint8_t *d, size_t n)
     uint16_t crc = 0xFFFF;
     for (size_t i = 0; i < n; i++) {
         crc ^= (uint16_t)d[i] << 8;
-        for (int b = 0; b < 8; b++)
+        for (int b = 0; b < 8; b++) {
             crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
+        }
     }
     return crc;
 }
@@ -863,9 +939,19 @@ static size_t ref_cobs(const uint8_t *in, size_t len, uint8_t *out)
     size_t r = 0, w = 1, code_at = 0;
     uint8_t code = 1;
     while (r < len) {
-        if (in[r] == 0) { out[code_at] = code; code_at = w++; code = 1; r++; continue; }
+        if (in[r] == 0) {
+            out[code_at] = code;
+            code_at = w++;
+            code = 1;
+            r++;
+            continue;
+        }
         out[w++] = in[r++];
-        if (++code == 0xFF && r < len) { out[code_at] = code; code_at = w++; code = 1; }
+        if (++code == 0xFF && r < len) {
+            out[code_at] = code;
+            code_at = w++;
+            code = 1;
+        }
     }
     out[code_at] = code;
     return w;
@@ -876,7 +962,7 @@ static void test_fast_paths_match_reference(void)
     static uint8_t in[RID_LINK_PAYLOAD_MAX], a[RID_LINK_FRAME_MAX], b[RID_LINK_FRAME_MAX];
     uint32_t x = 0x12345678;
     /* zeros one byte in N: never, 1/1000, 1/50, 1/4, 1/1 */
-    static const unsigned per[] = { 0, 1000, 50, 4, 1 };
+    static const unsigned per[] = {0, 1000, 50, 4, 1};
     int bad_crc = 0, bad_cobs = 0, cases = 0;
     for (size_t pi = 0; pi < sizeof per / sizeof per[0]; pi++) {
         for (size_t n = 0; n <= RID_LINK_PAYLOAD_MAX; n += (n < 600 ? 1 : 7)) {
@@ -886,10 +972,14 @@ static void test_fast_paths_match_reference(void)
                 in[i] = (per[pi] && (x >> 8) % per[pi] == 0) ? 0 : (v ? v : 0xA5);
             }
             cases++;
-            if (rid_link_crc16(in, n) != ref_crc16(in, n)) bad_crc++;
+            if (rid_link_crc16(in, n) != ref_crc16(in, n)) {
+                bad_crc++;
+            }
             const size_t ea = rid_link_cobs_encode(in, n, a, sizeof a);
             const size_t eb = ref_cobs(in, n, b);
-            if (ea != eb || memcmp(a, b, eb) != 0) bad_cobs++;
+            if (ea != eb || memcmp(a, b, eb) != 0) {
+                bad_cobs++;
+            }
         }
     }
     ieq(bad_crc, 0, "sliced CRC differs from the bitwise reference");
@@ -901,10 +991,15 @@ static void test_fast_paths_match_reference(void)
     for (size_t n = 252; n <= 512; n++) {
         for (int tail0 = 0; tail0 < 2; tail0++) {
             memset(in, 0x5A, n);
-            if (tail0) in[n - 1] = 0;
+            if (tail0) {
+                in[n - 1] = 0;
+            }
             const size_t ea = rid_link_cobs_encode(in, n, a, sizeof a);
             const size_t eb = ref_cobs(in, n, b);
-            if (ea != eb || memcmp(a, b, eb) != 0) { printf("  FAIL: COBS edge n=%u tail0=%d\n", (unsigned)n, tail0); fails++; }
+            if (ea != eb || memcmp(a, b, eb) != 0) {
+                printf("  FAIL: COBS edge n=%u tail0=%d\n", (unsigned)n, tail0);
+                fails++;
+            }
         }
     }
 
@@ -926,16 +1021,28 @@ static void test_sta_join(void)
 
     /* Personal: "home" / "pw12". Exactly what an older P4 sends. */
     static const uint8_t personal[] = {
-        4, 'h', 'o', 'm', 'e',
-        4, 'p', 'w', '1', '2',
+        4,
+        'h',
+        'o',
+        'm',
+        'e',
+        4,
+        'p',
+        'w',
+        '1',
+        '2',
     };
     rid_link_sta_join_t j = {
-        .ssid = (const uint8_t *)"home", .ssid_len = 4,
-        .pass = (const uint8_t *)"pw12", .pass_len = 4,
+        .ssid = (const uint8_t *)"home",
+        .ssid_len = 4,
+        .pass = (const uint8_t *)"pw12",
+        .pass_len = 4,
     };
     size_t n = rid_link_sta_join_encode(&j, buf, sizeof buf);
     ieq((long)n, (long)sizeof personal, "personal join length");
-    if (n == sizeof personal) beq(buf, personal, n, "personal join bytes");
+    if (n == sizeof personal) {
+        beq(buf, personal, n, "personal join bytes");
+    }
     CHECK(rid_link_sta_join_decode(personal, sizeof personal, &got), "personal decodes");
     ieq(got.user_len, 0, "no username: not Enterprise");
     ieq(got.ident_len, 0, "no identity");
@@ -943,76 +1050,121 @@ static void test_sta_join(void)
     CHECK(got.pass_len == 4 && memcmp(got.pass, "pw12", 4) == 0, "key read back");
 
     /* Open: an empty key, still a length byte. */
-    static const uint8_t open_net[] = { 3, 'c', 'a', 'f', 0 };
-    j = (rid_link_sta_join_t){ .ssid = (const uint8_t *)"caf", .ssid_len = 3 };
+    static const uint8_t open_net[] = {3, 'c', 'a', 'f', 0};
+    j = (rid_link_sta_join_t){.ssid = (const uint8_t *)"caf", .ssid_len = 3};
     n = rid_link_sta_join_encode(&j, buf, sizeof buf);
     ieq((long)n, (long)sizeof open_net, "open join length");
-    if (n == sizeof open_net) beq(buf, open_net, n, "open join bytes");
+    if (n == sizeof open_net) {
+        beq(buf, open_net, n, "open join bytes");
+    }
 
     /* Enterprise: "eduroam", password "s3", outer "anon@x.es", user "ana@x.es". */
     static const uint8_t ent[] = {
-        7, 'e', 'd', 'u', 'r', 'o', 'a', 'm',
-        2, 's', '3',
-        9, 'a', 'n', 'o', 'n', '@', 'x', '.', 'e', 's',
-        8, 'a', 'n', 'a', '@', 'x', '.', 'e', 's',
+        7,
+        'e',
+        'd',
+        'u',
+        'r',
+        'o',
+        'a',
+        'm',
+        2,
+        's',
+        '3',
+        9,
+        'a',
+        'n',
+        'o',
+        'n',
+        '@',
+        'x',
+        '.',
+        'e',
+        's',
+        8,
+        'a',
+        'n',
+        'a',
+        '@',
+        'x',
+        '.',
+        'e',
+        's',
     };
     j = (rid_link_sta_join_t){
-        .ssid  = (const uint8_t *)"eduroam",   .ssid_len  = 7,
-        .pass  = (const uint8_t *)"s3",        .pass_len  = 2,
-        .ident = (const uint8_t *)"anon@x.es", .ident_len = 9,
-        .user  = (const uint8_t *)"ana@x.es",  .user_len  = 8,
+        .ssid = (const uint8_t *)"eduroam",
+        .ssid_len = 7,
+        .pass = (const uint8_t *)"s3",
+        .pass_len = 2,
+        .ident = (const uint8_t *)"anon@x.es",
+        .ident_len = 9,
+        .user = (const uint8_t *)"ana@x.es",
+        .user_len = 8,
     };
     n = rid_link_sta_join_encode(&j, buf, sizeof buf);
     ieq((long)n, (long)sizeof ent, "enterprise join length");
-    if (n == sizeof ent) beq(buf, ent, n, "enterprise join bytes");
+    if (n == sizeof ent) {
+        beq(buf, ent, n, "enterprise join bytes");
+    }
     CHECK(rid_link_sta_join_decode(ent, sizeof ent, &got), "enterprise decodes");
     CHECK(got.ident_len == 9 && memcmp(got.ident, "anon@x.es", 9) == 0, "identity read back");
     CHECK(got.user_len == 8 && memcmp(got.user, "ana@x.es", 8) == 0, "username read back");
     CHECK(got.pass_len == 2 && memcmp(got.pass, "s3", 2) == 0, "EAP password read back");
 
     /* Enterprise without an outer identity: a zero length, then the user. */
-    static const uint8_t ent_noid[] = { 1, 'X', 0, 0, 1, 'u' };
+    static const uint8_t ent_noid[] = {1, 'X', 0, 0, 1, 'u'};
     j = (rid_link_sta_join_t){
-        .ssid = (const uint8_t *)"X", .ssid_len = 1,
-        .user = (const uint8_t *)"u", .user_len = 1,
+        .ssid = (const uint8_t *)"X",
+        .ssid_len = 1,
+        .user = (const uint8_t *)"u",
+        .user_len = 1,
     };
     n = rid_link_sta_join_encode(&j, buf, sizeof buf);
     ieq((long)n, (long)sizeof ent_noid, "enterprise without identity length");
-    if (n == sizeof ent_noid) beq(buf, ent_noid, n, "enterprise without identity bytes");
+    if (n == sizeof ent_noid) {
+        beq(buf, ent_noid, n, "enterprise without identity bytes");
+    }
 
     /* AN OLD CO-PROCESSOR reads `ssid_len ssid pass_len pass` and stops; the
      * tail must not change where those two fields are. */
     CHECK(rid_link_sta_join_decode(ent, 1 + 7 + 1 + 2, &got) && got.user_len == 0,
-          "the head of an Enterprise join is a valid personal join");
+        "the head of an Enterprise join is a valid personal join");
 
     /* Refusals: a tail that does not add up is never a personal join. */
     CHECK(!rid_link_sta_join_decode(ent, sizeof ent - 1, &got), "truncated username refused");
     CHECK(!rid_link_sta_join_decode(ent, 1 + 7 + 1 + 2 + 1, &got), "identity length alone refused");
-    static const uint8_t empty_user[] = { 1, 'X', 0, 0, 0 };
+    static const uint8_t empty_user[] = {1, 'X', 0, 0, 0};
     CHECK(!rid_link_sta_join_decode(empty_user, sizeof empty_user, &got), "empty username refused");
-    static const uint8_t trailing[] = { 1, 'X', 0, 0, 1, 'u', 'z' };
+    static const uint8_t trailing[] = {1, 'X', 0, 0, 1, 'u', 'z'};
     CHECK(!rid_link_sta_join_decode(trailing, sizeof trailing, &got), "trailing byte refused");
-    static const uint8_t no_ssid[] = { 0, 0 };
+    static const uint8_t no_ssid[] = {0, 0};
     CHECK(!rid_link_sta_join_decode(no_ssid, sizeof no_ssid, &got), "empty SSID refused");
-    static const uint8_t long_key[] = { 1, 'X', 65 };
+    static const uint8_t long_key[] = {1, 'X', 65};
     CHECK(!rid_link_sta_join_decode(long_key, sizeof long_key, &got), "65-byte key refused");
 
     j = (rid_link_sta_join_t){
-        .ssid = (const uint8_t *)"X", .ssid_len = 1,
-        .ident = (const uint8_t *)"i", .ident_len = 1,
+        .ssid = (const uint8_t *)"X",
+        .ssid_len = 1,
+        .ident = (const uint8_t *)"i",
+        .ident_len = 1,
     };
     ieq((long)rid_link_sta_join_encode(&j, buf, sizeof buf), 0, "identity without username refused");
-    j = (rid_link_sta_join_t){ .ssid = (const uint8_t *)"X", .ssid_len = 1,
-                               .user = (const uint8_t *)"u", .user_len = 1 };
+    j = (rid_link_sta_join_t){
+        .ssid = (const uint8_t *)"X", .ssid_len = 1, .user = (const uint8_t *)"u", .user_len = 1};
     ieq((long)rid_link_sta_join_encode(&j, buf, 5), 0, "too small a buffer refused");
 
     /* The longest of everything fits the declared maximum. */
     uint8_t big[128];
     memset(big, 'a', sizeof big);
     j = (rid_link_sta_join_t){
-        .ssid = big, .ssid_len = 32, .pass = big, .pass_len = RID_LINK_STA_PASS_MAX,
-        .ident = big, .ident_len = RID_LINK_STA_IDENT_MAX,
-        .user = big, .user_len = RID_LINK_STA_IDENT_MAX,
+        .ssid = big,
+        .ssid_len = 32,
+        .pass = big,
+        .pass_len = RID_LINK_STA_PASS_MAX,
+        .ident = big,
+        .ident_len = RID_LINK_STA_IDENT_MAX,
+        .user = big,
+        .user_len = RID_LINK_STA_IDENT_MAX,
     };
     ieq((long)rid_link_sta_join_encode(&j, buf, sizeof buf), RID_LINK_STA_JOIN_MAX,
         "the largest join fills RID_LINK_STA_JOIN_MAX exactly");
@@ -1035,7 +1187,10 @@ int main(void)
     test_fast_paths_match_reference();
     test_sta_join();
 
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("rid_link: all pass\n");
     return 0;
 }

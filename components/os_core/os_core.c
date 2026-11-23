@@ -28,7 +28,7 @@
 #define OS_MAX_VIEWS 6
 
 static const os_app_t *s_apps[OS_MAX_APPS];
-static int             s_app_count;
+static int s_app_count;
 static const os_app_t *s_current;
 
 static lv_obj_t *s_content;
@@ -61,9 +61,8 @@ static lv_obj_t *s_chip_more;
 #endif
 /* The LoRa antenna on the MMCX socket. V1 alone has the selector (board.h,
  * the SKY13453), so the label exists only there. */
-#if defined(AETHER_SIM) || \
-    (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
-     !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
+#if defined(AETHER_SIM) || (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+                               !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
 #define OS_CORE_ANT_SELECTOR 1
 static lv_obj_t *s_ant_ext;
 #endif
@@ -77,14 +76,19 @@ typedef struct {
 } view_entry_t;
 
 static view_entry_t s_stack[OS_MAX_VIEWS];
-static int          s_depth;
+static int s_depth;
 
 void os_app_register(const os_app_t *app)
 {
-    if (app != NULL && s_app_count < OS_MAX_APPS) s_apps[s_app_count++] = app;
+    if (app != NULL && s_app_count < OS_MAX_APPS) {
+        s_apps[s_app_count++] = app;
+    }
 }
 
-int os_app_count(void) { return s_app_count; }
+int os_app_count(void)
+{
+    return s_app_count;
+}
 
 const os_app_t *os_app_at(int index)
 {
@@ -94,15 +98,21 @@ const os_app_t *os_app_at(int index)
 const os_app_t *os_app_find(const char *id)
 {
     for (int i = 0; i < s_app_count; i++) {
-        if (strcmp(s_apps[i]->id, id) == 0) return s_apps[i];
+        if (strcmp(s_apps[i]->id, id) == 0) {
+            return s_apps[i];
+        }
     }
     return NULL;
 }
 
 bool os_app_hardware_present(const os_app_t *app)
 {
-    if (!app) return false;
-    if (app->present) return app->present();
+    if (!app) {
+        return false;
+    }
+    if (app->present) {
+        return app->present();
+    }
     return !app->needs_keyboard || board_keyboard_present();
 }
 
@@ -121,8 +131,9 @@ static lv_obj_t *make_view_root(bool opaque)
      * a thing that belongs in the shell. Only on the long axis, and only when
      * the display is turned: upright the bars still have it covered. */
     const int deg = os_ui_rotation_applied();
-    if (deg == 90 || deg == 270)
+    if (deg == 90 || deg == 270) {
         lv_obj_set_style_pad_hor(root, OS_SAFE_CORNER, LV_PART_MAIN);
+    }
     lv_obj_set_scrollable(root, false);
     if (opaque) {
         lv_obj_set_style_bg_color(root, lv_color_hex(os_ui_color_bg()), LV_PART_MAIN);
@@ -135,20 +146,29 @@ static lv_obj_t *make_view_root(bool opaque)
 
 static void update_navbar(void)
 {
-    if (s_depth <= 0) return;
-    bool home = (s_depth == 1 && s_current != NULL &&
-                 strcmp(s_current->id, "launcher") == 0);
-    if (home) lv_obj_set_hidden(s_back, true);
-    else      lv_obj_set_hidden(s_back, false);
+    if (s_depth <= 0) {
+        return;
+    }
+    bool home = (s_depth == 1 && s_current != NULL && strcmp(s_current->id, "launcher") == 0);
+    if (home) {
+        lv_obj_set_hidden(s_back, true);
+    } else {
+        lv_obj_set_hidden(s_back, false);
+    }
 
     /* The whole bar goes on Home: back has nowhere to go and you are already
      * home. It returns its 96 px to the grid — UI-DESIGN §5.
      *
      * The STATUS bar stays, because the clock lives there and it is the shade's
      * tap target in both orientations. Only the navigation bar hides. */
-    if (s_navbar == NULL) return;
-    if (home) lv_obj_set_hidden(s_navbar, true);
-    else      lv_obj_set_hidden(s_navbar, false);
+    if (s_navbar == NULL) {
+        return;
+    }
+    if (home) {
+        lv_obj_set_hidden(s_navbar, true);
+    } else {
+        lv_obj_set_hidden(s_navbar, false);
+    }
     publish_bottom_inset();
 }
 
@@ -157,18 +177,20 @@ static void update_navbar(void)
  * this out for itself without depending on the shell, so the shell says it. */
 static void publish_bottom_inset(void)
 {
-    const bool wide = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
-    const bool showing = s_navbar != NULL &&
-                         !lv_obj_is_hidden(s_navbar);
+    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool showing = s_navbar != NULL && !lv_obj_is_hidden(s_navbar);
     os_modal_set_bottom_inset((!wide && showing) ? 96 : 0);
 }
 
 static void clear_stack(void)
 {
     for (int i = s_depth - 1; i >= 0; i--) {
-        if (s_stack[i].on_destroy != NULL) s_stack[i].on_destroy();
-        if (s_stack[i].root != NULL) lv_obj_delete(s_stack[i].root);
+        if (s_stack[i].on_destroy != NULL) {
+            s_stack[i].on_destroy();
+        }
+        if (s_stack[i].root != NULL) {
+            lv_obj_delete(s_stack[i].root);
+        }
         s_stack[i].root = NULL;
         s_stack[i].on_destroy = NULL;
         s_stack[i].on_back = NULL;
@@ -183,9 +205,10 @@ static void clear_stack(void)
  * and the device both rotate live. */
 static void reflow_chrome(void)
 {
-    if (s_band == NULL || s_navbar == NULL) return;
-    const bool wide = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
+    if (s_band == NULL || s_navbar == NULL) {
+        return;
+    }
+    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
     statusbar_layout(wide);
     lv_obj_set_flex_flow(s_band, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
@@ -194,15 +217,12 @@ static void reflow_chrome(void)
      * (landscape is 90° only, rail on the right), so home takes the lower
      * third and the middle stays empty. Portrait keeps the side by side keys. */
     lv_obj_set_flex_align(s_navbar,
-                          (wide && os_ui_camera_cutout()) ? LV_FLEX_ALIGN_SPACE_BETWEEN
-                                                          : LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        (wide && os_ui_camera_cutout()) ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_START,
+        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     /* Thirds along whichever axis the rail runs. */
-    lv_obj_set_size(s_back, wide ? LV_PCT(100) : LV_PCT(33),
-                            wide ? LV_PCT(33)  : LV_PCT(100));
-    lv_obj_set_size(s_home, wide ? LV_PCT(100) : LV_PCT(33),
-                            wide ? LV_PCT(33)  : LV_PCT(100));
+    lv_obj_set_size(s_back, wide ? LV_PCT(100) : LV_PCT(33), wide ? LV_PCT(33) : LV_PCT(100));
+    lv_obj_set_size(s_home, wide ? LV_PCT(100) : LV_PCT(33), wide ? LV_PCT(33) : LV_PCT(100));
 
     if (wide) {
         lv_obj_set_size(s_navbar, 96, LV_PCT(100));
@@ -227,13 +247,25 @@ static void reflow_chrome(void)
     os_notify_reflow_shade();
 }
 
-static void band_resize_cb(lv_event_t *e) { (void)e; reflow_chrome(); }
+static void band_resize_cb(lv_event_t *e)
+{
+    (void)e;
+    reflow_chrome();
+}
 
-static void back_event_cb(lv_event_t *e) { (void)e; os_view_pop(); }
+static void back_event_cb(lv_event_t *e)
+{
+    (void)e;
+    os_view_pop();
+}
 
 /* Home is a jump, not a pop: from three views deep inside Settings it goes
  * straight to the launcher rather than unwinding one screen per tap. */
-static void home_event_cb(lv_event_t *e) { (void)e; os_app_home(); }
+static void home_event_cb(lv_event_t *e)
+{
+    (void)e;
+    os_app_home();
+}
 
 /* One navigation key: 96 x 96, transparent so it takes the bar's colour, and
  * filled only while pressed. The whole square is the target — the glyph is
@@ -278,17 +310,29 @@ static lv_obj_t *nav_key(lv_obj_t *parent, const char *glyph, lv_event_cb_t cb)
 void os_app_open(const char *id)
 {
     const os_app_t *next = os_app_find(id);
-    if (next == NULL) return;
+    if (next == NULL) {
+        return;
+    }
     /* Apps stay shut while the resource they depend on is unavailable. */
-    if (next->needs_sd && !board_sd_mounted()) return;
-    if (next->needs_gps && !svc_gnss_enabled()) return;
+    if (next->needs_sd && !board_sd_mounted()) {
+        return;
+    }
+    if (next->needs_gps && !svc_gnss_enabled()) {
+        return;
+    }
     if (next->needs_internet) {
         net_status_t net;
         svc_net_get(&net);
-        if (!net.connected) return;
+        if (!net.connected) {
+            return;
+        }
     }
-    if (next->needs_radio && !os_radio_usable(next->needs_radio)) return;
-    if (!os_app_hardware_present(next)) return;
+    if (next->needs_radio && !os_radio_usable(next->needs_radio)) {
+        return;
+    }
+    if (!os_app_hardware_present(next)) {
+        return;
+    }
 
     os_input_set_view(NULL);
     clear_stack();
@@ -304,12 +348,16 @@ void os_app_open(const char *id)
     update_navbar();
 
     os_input_set_view(root);
-    if (next->on_create != NULL) next->on_create(root);
+    if (next->on_create != NULL) {
+        next->on_create(root);
+    }
 }
 
 void os_view_push(const os_view_t *view)
 {
-    if (view == NULL || s_depth >= OS_MAX_VIEWS) return;
+    if (view == NULL || s_depth >= OS_MAX_VIEWS) {
+        return;
+    }
     lv_obj_t *root = make_view_root(true);
     s_stack[s_depth].root = root;
     s_stack[s_depth].on_destroy = view->on_destroy;
@@ -317,25 +365,34 @@ void os_view_push(const os_view_t *view)
     s_depth++;
     update_navbar();
     os_input_set_view(root);
-    if (view->on_create != NULL) view->on_create(root);
+    if (view->on_create != NULL) {
+        view->on_create(root);
+    }
 }
 
 void os_view_pop(void)
 {
     if (s_depth <= 1) {
         /* The app gets first refusal, but only here -- see on_back's note. */
-        if (s_current != NULL && s_current->on_back != NULL && s_current->on_back())
+        if (s_current != NULL && s_current->on_back != NULL && s_current->on_back()) {
             return;
+        }
         os_app_home();
         return;
     }
     int top = s_depth - 1;
     /* The callback may switch apps and destroy this stack. Do not touch the
      * old view after a handled return. */
-    if (s_stack[top].on_back && s_stack[top].on_back()) return;
+    if (s_stack[top].on_back && s_stack[top].on_back()) {
+        return;
+    }
     os_input_set_view(NULL);
-    if (s_stack[top].on_destroy != NULL) s_stack[top].on_destroy();
-    if (s_stack[top].root != NULL) lv_obj_delete(s_stack[top].root);
+    if (s_stack[top].on_destroy != NULL) {
+        s_stack[top].on_destroy();
+    }
+    if (s_stack[top].root != NULL) {
+        lv_obj_delete(s_stack[top].root);
+    }
     s_stack[top].root = NULL;
     s_stack[top].on_destroy = NULL;
     s_stack[top].on_back = NULL;
@@ -344,12 +401,15 @@ void os_view_pop(void)
     update_navbar();
     /* Back at the app's own root, which was never rebuilt — tell it, so a list
      * the detail view just changed is not left showing yesterday's contents. */
-    if (s_depth == 1 && s_current != NULL && s_current->on_resume != NULL)
+    if (s_depth == 1 && s_current != NULL && s_current->on_resume != NULL) {
         s_current->on_resume();
+    }
 }
 
-
-int os_view_depth(void) { return s_depth; }
+int os_view_depth(void)
+{
+    return s_depth;
+}
 
 static void (*s_aircraft_notifier)(const char *key);
 static void (*s_tracker_notifier)(const uint8_t addr[6]);
@@ -363,18 +423,25 @@ void os_core_set_aircraft_notifier(void (*fn)(const char *key))
     s_aircraft_notifier = fn;
 }
 
-const char *os_app_current(void) { return s_current ? s_current->id : ""; }
+const char *os_app_current(void)
+{
+    return s_current ? s_current->id : "";
+}
 
 void os_app_home(void)
 {
     const os_app_t *home = os_app_find("launcher");
-    if (home && home->on_home) home->on_home();
+    if (home && home->on_home) {
+        home->on_home();
+    }
     os_app_open("launcher");
 }
 
 void os_app_reload(void)
 {
-    if (s_current != NULL) os_app_open(s_current->id);
+    if (s_current != NULL) {
+        os_app_open(s_current->id);
+    }
 }
 
 /* --- notification provider: resolve an app's look + open it --- */
@@ -395,7 +462,10 @@ static const char *notif_name(const char *id)
     return a ? a->name() : id;
 }
 static const os_notify_provider_t PROVIDER = {
-    notif_icon, notif_color, notif_name, os_app_open,
+    notif_icon,
+    notif_color,
+    notif_name,
+    os_app_open,
 };
 
 /* --- the §2 touch exemption ---
@@ -408,7 +478,9 @@ static const os_notify_provider_t PROVIDER = {
 
 void os_touch_exempt(lv_obj_t *obj)
 {
-    if (obj) lv_obj_set_user_flag(obj, OS_TOUCH_EXEMPT_BIT, true);
+    if (obj) {
+        lv_obj_set_user_flag(obj, OS_TOUCH_EXEMPT_BIT, true);
+    }
 }
 
 bool os_touch_is_exempt(const lv_obj_t *obj)
@@ -422,7 +494,9 @@ static void statusbar_cb(lv_event_t *e)
 {
     (void)e;
     /* An ignored horizontal swipe must not become a shade-toggle tap. */
-    if (os_ui_was_drag()) return;
+    if (os_ui_was_drag()) {
+        return;
+    }
     os_notify_toggle_shade();
 }
 
@@ -431,7 +505,9 @@ static void gesture_cb(lv_event_t *e)
     (void)e;
     lv_indev_t *indev = lv_indev_active();
     lv_dir_t dir = lv_indev_get_gesture_dir(indev);
-    if (dir != LV_DIR_BOTTOM) return;
+    if (dir != LV_DIR_BOTTOM) {
+        return;
+    }
 
     /* THE DRAG WAS OPENING THE SHADE AND THE RELEASE WAS CLOSING IT.
      *
@@ -460,7 +536,10 @@ static void gesture_cb(lv_event_t *e)
  * assume otherwise: two ticks that must run in sequence are one tick. */
 #define OS_MAX_TICKS 8
 
-static struct { void (*fn)(void); const char *who; } s_ticks[OS_MAX_TICKS];
+static struct {
+    void (*fn)(void);
+    const char *who;
+} s_ticks[OS_MAX_TICKS];
 static int s_tick_n;
 
 void os_core_add_tick(void (*fn)(void), const char *who)
@@ -479,155 +558,195 @@ void os_core_add_tick(void (*fn)(void), const char *who)
  * been asked for. See the bottom of gates_tick(). */
 static bool s_autojoin_due;
 
-static void gates_tick(void)
+/* After a change that may have taken away what the open app needs: send it
+ * home when it did, or rebuild Home when that is the screen showing. */
+static void gate_follow(bool lost, bool on_home)
 {
-    bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
-    /* No card-detect line, so poll. When the card comes or goes, rebuild Home
-     * so the SD-gated apps and the banner follow. */
-    static int sd_was = -1, gps_was = -1, net_was = -1;
-    static int32_t radio_was = -1;
-    /* THE ACCESSORY, ONCE A SECOND. board_keyboard_probe() brings one up the
-     * moment it turns up and costs a GPIO read once it has; the rotation hold
-     * follows from it, and does nothing when nothing has changed. This is the
-     * tick that already watches the card and the radios for exactly this kind
-     * of change, so the keyboard belongs on it rather than on a fifth timer. */
+    if (lost) {
+        os_app_home();
+    } else if (on_home) {
+        os_app_reload();
+    }
+}
+static bool app_lacks_hardware(void)
+{
+    return s_current != NULL && !os_app_hardware_present(s_current);
+}
+static bool app_lacks_radio(void)
+{
+    return s_current != NULL && s_current->needs_radio && !os_radio_usable(s_current->needs_radio);
+}
+/* THE ACCESSORY, ONCE A SECOND. board_keyboard_probe() brings one up the
+ * moment it turns up and costs a GPIO read once it has; the rotation hold
+ * follows from it, and does nothing when nothing has changed. This is the
+ * tick that already watches the card and the radios for exactly this kind
+ * of change, so the keyboard belongs on it rather than on a fifth timer.
+ *
+ * THE KEYBOARD-GATED APPS FOLLOW THE ACCESSORY. Unlike the rotation hold,
+ * this changes what is ON Home: NFC (and whatever else rides the expansion)
+ * appears when the keyboard is plugged in and vanishes when it is pulled, so
+ * Home is rebuilt on the change and an app left open without its hardware
+ * is sent back. */
+static void keyboard_gate(bool on_home)
+{
+    static int kbd_was = -1;
     const bool kbd_now = board_keyboard_probe();
     os_ui_keyboard_landscape_apply(kbd_now);
-
-    /* THE KEYBOARD-GATED APPS FOLLOW THE ACCESSORY. Unlike the rotation hold
-     * above, this changes what is ON Home: NFC (and whatever else rides the
-     * expansion) appears when the keyboard is plugged in and vanishes when it
-     * is pulled, so Home is rebuilt on the change and an app left open without
-     * its hardware is sent back. */
-    static int kbd_was = -1;
     const int kbd_i = kbd_now ? 1 : 0;
     if (kbd_was != -1 && kbd_i != kbd_was) {
         /* A keyboard that has just come up has its backlight parked low; push
          * the remembered level at it, here rather than only in Settings, which
          * is rarely the screen that is open when one is plugged in. */
-        if (kbd_now) os_power_kbd_apply();
-        if (!kbd_now && s_current != NULL && !os_app_hardware_present(s_current)) os_app_home();
-        else if (on_home) os_app_reload();
+        if (kbd_now) {
+            os_power_kbd_apply();
+        }
+        gate_follow(!kbd_now && app_lacks_hardware(), on_home);
     }
     kbd_was = kbd_i;
-
-    /* HARDWARE IDENTIFIED AFTER HOME WAS DRAWN. The LoRa chip is probed by
-     * svc_mesh seconds into boot, and an app that rides on it (Espectro on the
-     * LR2021) must appear then, not at the next unrelated reload. */
+}
+/* HARDWARE IDENTIFIED AFTER HOME WAS DRAWN. The LoRa chip is probed by
+ * svc_mesh seconds into boot, and an app that rides on it (Espectro on the
+ * LR2021) must appear then, not at the next unrelated reload. */
+static void lora_gate(bool on_home)
+{
     static int lora_was = -1;
     const int lora_now = (int)board_lora_kind();
     if (lora_was != -1 && lora_now != lora_was) {
-        if (s_current != NULL && !os_app_hardware_present(s_current)) os_app_home();
-        else if (on_home) os_app_reload();
+        gate_follow(app_lacks_hardware(), on_home);
     }
     lora_was = lora_now;
-
-    int sd_now = board_sd_poll() ? 1 : 0;
-    int gps_now = svc_gnss_enabled() ? 1 : 0;
+}
+static void net_gate(bool on_home)
+{
+    static int net_was = -1;
     net_status_t net;
     svc_net_get(&net);
     const int net_now = net.connected ? 1 : 0;
-
     if (net_was != -1 && net_now != net_was) {
-        if (!net_now && s_current != NULL && s_current->needs_internet) os_app_home();
-        else if (on_home) os_app_reload();
+        gate_follow(!net_now && s_current != NULL && s_current->needs_internet, on_home);
     }
     net_was = net_now;
-
-    /* A RADIO CAN GO UNUSABLE WITH ITS SWITCH STILL ON: the boot sync finding
-     * the C6 on its factory firmware, seconds after Home was drawn. */
+}
+/* A RADIO CAN GO UNUSABLE WITH ITS SWITCH STILL ON: the boot sync finding
+ * the C6 on its factory firmware, seconds after Home was drawn. */
+static void unusable_gate(bool on_home)
+{
     static uint32_t unusable_was;
     const uint32_t unusable_now = os_radio_unusable();
     if (unusable_now != unusable_was) {
-        if (s_current != NULL && s_current->needs_radio &&
-            !os_radio_usable(s_current->needs_radio)) os_app_home();
-        else if (on_home) os_app_reload();
+        gate_follow(app_lacks_radio(), on_home);
     }
     unusable_was = unusable_now;
+}
+/* All four radios at once. Watching only Remote ID was enough while it was
+ * the only one; now switching Wi-Fi on turns Remote ID off underneath, and
+ * a watcher that only looked at one flag would miss the app it just
+ * stranded. */
+static int32_t radios_on(void)
+{
+    return (os_radio_on(OS_RADIO_RID) ? OS_RADIO_RID : 0) | (os_radio_on(OS_RADIO_WIFI) ? OS_RADIO_WIFI : 0) |
+           (os_radio_on(OS_RADIO_BT) ? OS_RADIO_BT : 0) | (os_radio_on(OS_RADIO_MESH) ? OS_RADIO_MESH : 0);
+}
+static void radios_changed(int32_t radio_now, int32_t radio_was, bool on_home)
+{
+    /* ONE RADIO, TWO REASONS TO HAVE IT ON.
+     *
+     * This asked only about Remote ID, three lines above a comment saying
+     * "the BLE scanner survives Remote ID going off as long as Bluetooth
+     * came up" -- which it did not: turning Remote ID off and Bluetooth on
+     * stopped the receiver, and the BLE app went quiet with both its
+     * toggles apparently in order.
+     *
+     * SCANNERS §8.1 is why one test serves all three: Remote ID,
+     * the BLE scanner and the Wi-Fi survey listen to exactly the same air
+     * and differ only in which frames survive the filter. Whichever toggle
+     * is on, the same co-processor mode is what serves it -- and which
+     * table a sighting is allowed to reach is decided in svc_scan, where
+     * the toggles can be read one at a time.
+     *
+     * Stopping still clears the tables, so switching back on begins from
+     * nothing rather than from what was overheard before you said no. */
+    if (radio_now & (OS_RADIO_RID | OS_RADIO_BT | OS_RADIO_WIFI)) {
+        svc_scan_start();
+    } else {
+        svc_scan_stop();
+    }
 
-    /* All four radios at once. Watching only Remote ID was enough while it was
-     * the only one; now switching Wi-Fi on turns Remote ID off underneath, and
-     * a watcher that only looked at one flag would miss the app it just
-     * stranded. */
-    int32_t radio_now = (os_radio_on(OS_RADIO_RID)  ? OS_RADIO_RID  : 0)
-                      | (os_radio_on(OS_RADIO_WIFI) ? OS_RADIO_WIFI : 0)
-                      | (os_radio_on(OS_RADIO_BT)   ? OS_RADIO_BT   : 0)
-                      | (os_radio_on(OS_RADIO_MESH) ? OS_RADIO_MESH : 0);
+    /* WI-FI CAME ON, SO THE NETWORKS THAT ASKED TO BE REJOINED GET THEIR
+     * CHANCE -- here, and nowhere else in the OS.
+     *
+     * This is the one moment at which rejoining is not a surprise: the
+     * person who moved this switch is the person deciding that this device
+     * may be on a network, at the moment they decide it. Nothing else in
+     * the OS may join one.
+     *
+     * INCLUDING THE FIRST TICK AFTER A BOOT, which is why radio_was == -1
+     * is not excluded. A device left with the toggle on comes back with the
+     * toggle on; treating that as "not switched on" would make the setting
+     * mean "until you reboot", which nobody would guess and nobody wants.
+     *
+     * svc_net does the rest -- which networks, in what order, and when to
+     * stop trying. Nothing about that belongs in a UI tick. */
+    /* MINUS ONE IS "NOTHING YET", NOT "EVERYTHING WAS ON".
+     *
+     * radio_was starts at -1 as a first-tick sentinel, and -1 has every bit
+     * set -- so !(radio_was & OS_RADIO_WIFI) was false on the one tick that
+     * matters and rejoining never became due after a reboot. Toggling by
+     * hand worked, which is exactly what made it look like the store or the
+     * radio rather than an integer used two ways. */
+    const int32_t was = (radio_was == -1) ? 0 : radio_was;
+    if ((radio_now & OS_RADIO_WIFI) && !(was & OS_RADIO_WIFI)) {
+        s_autojoin_due = true;
+    }
+    /* AND OFF MEANS OFF THE NETWORK: with Bluetooth still on, the
+     * co-processor keeps its power, and without this the station would stay
+     * associated behind a Wi-Fi toggle reading off.
+     * (Airplane mode reaches the same call through os_svc's release.) */
+    if (!(radio_now & OS_RADIO_WIFI) && (was & OS_RADIO_WIFI)) {
+        svc_net_wifi_disconnect();
+    }
+    /* The boot sync waits for a co-processor radio when none was on. */
+    if ((radio_now & OS_RADIO_C6) && !(was & OS_RADIO_C6)) {
+        os_update_radio_on();
+    }
+    /* Home only if nothing the app accepts is left: the BLE scanner
+     * survives Remote ID going off as long as Bluetooth came up. */
+    if (radio_was != -1) {
+        gate_follow(app_lacks_radio(), on_home);
+    }
+}
+static void gates_tick(void)
+{
+    bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
+    /* No card-detect line, so poll. When the card comes or goes, rebuild Home
+     * so the SD-gated apps and the banner follow. */
+    static int sd_was = -1;
+    static int gps_was = -1;
+    static int32_t radio_was = -1;
+    keyboard_gate(on_home);
+    lora_gate(on_home);
+
+    int sd_now = board_sd_poll() ? 1 : 0;
+    int gps_now = svc_gnss_enabled() ? 1 : 0;
+    net_gate(on_home);
+    unusable_gate(on_home);
+    int32_t radio_now = radios_on();
 
     if (sd_was != -1 && sd_now != sd_was) {
         /* The vendor tables are on the card: a card in or out changes whether
          * a scanner can name a maker. */
         vendor_db_init();
-        if (on_home) os_app_reload();
+        if (on_home) {
+            os_app_reload();
+        }
     }
     /* Switching GPS off while a GPS app is open sends you home, so the app
      * can't sit there with a receiver it is not allowed to use. */
     if (gps_was != -1 && gps_now != gps_was) {
-        if (!gps_now && s_current != NULL && s_current->needs_gps) os_app_home();
-        else if (on_home) os_app_reload();
+        gate_follow(!gps_now && s_current != NULL && s_current->needs_gps, on_home);
     }
     if (radio_now != radio_was) {
-        /* ONE RADIO, TWO REASONS TO HAVE IT ON.
-         *
-         * This asked only about Remote ID, three lines above a comment saying
-         * "the BLE scanner survives Remote ID going off as long as Bluetooth
-         * came up" -- which it did not: turning Remote ID off and Bluetooth on
-         * stopped the receiver, and the BLE app went quiet with both its
-         * toggles apparently in order.
-         *
-         * SCANNERS §8.1 is why one test serves all three: Remote ID,
-         * the BLE scanner and the Wi-Fi survey listen to exactly the same air
-         * and differ only in which frames survive the filter. Whichever toggle
-         * is on, the same co-processor mode is what serves it -- and which
-         * table a sighting is allowed to reach is decided in svc_scan, where
-         * the toggles can be read one at a time.
-         *
-         * Stopping still clears the tables, so switching back on begins from
-         * nothing rather than from what was overheard before you said no. */
-        if (radio_now & (OS_RADIO_RID | OS_RADIO_BT | OS_RADIO_WIFI)) svc_scan_start();
-        else                                                          svc_scan_stop();
-
-        /* WI-FI CAME ON, SO THE NETWORKS THAT ASKED TO BE REJOINED GET THEIR
-         * CHANCE -- here, and nowhere else in the OS.
-         *
-         * This is the one moment at which rejoining is not a surprise: the
-         * person who moved this switch is the person deciding that this device
-         * may be on a network, at the moment they decide it. Nothing else in
-         * the OS may join one.
-         *
-         * INCLUDING THE FIRST TICK AFTER A BOOT, which is why radio_was == -1
-         * is not excluded. A device left with the toggle on comes back with the
-         * toggle on; treating that as "not switched on" would make the setting
-         * mean "until you reboot", which nobody would guess and nobody wants.
-         *
-         * svc_net does the rest -- which networks, in what order, and when to
-         * stop trying. Nothing about that belongs in a UI tick. */
-        /* MINUS ONE IS "NOTHING YET", NOT "EVERYTHING WAS ON".
-         *
-         * radio_was starts at -1 as a first-tick sentinel, and -1 has every bit
-         * set -- so !(radio_was & OS_RADIO_WIFI) was false on the one tick that
-         * matters and rejoining never became due after a reboot. Toggling by
-         * hand worked, which is exactly what made it look like the store or the
-         * radio rather than an integer used two ways. */
-        const int32_t was = (radio_was == -1) ? 0 : radio_was;
-        if ((radio_now & OS_RADIO_WIFI) && !(was & OS_RADIO_WIFI))
-            s_autojoin_due = true;
-        /* AND OFF MEANS OFF THE NETWORK: with Bluetooth still on, the
-         * co-processor keeps its power, and without this the station would stay
-         * associated behind a Wi-Fi toggle reading off.
-         * (Airplane mode reaches the same call through os_svc's release.) */
-        if (!(radio_now & OS_RADIO_WIFI) && (was & OS_RADIO_WIFI))
-            svc_net_wifi_disconnect();
-        /* The boot sync waits for a co-processor radio when none was on. */
-        if ((radio_now & OS_RADIO_C6) && !(was & OS_RADIO_C6))
-            os_update_radio_on();
-        if (radio_was != -1) {
-            /* Home only if nothing the app accepts is left: the BLE scanner
-             * survives Remote ID going off as long as Bluetooth came up. */
-            if (s_current != NULL && s_current->needs_radio &&
-                !os_radio_usable(s_current->needs_radio)) os_app_home();
-            else if (on_home) os_app_reload();
-        }
+        radios_changed(radio_now, radio_was, on_home);
     }
     /* HELD UNTIL THERE IS SOMETHING TO ASK. The switch going on is a one-frame
      * event and the Wi-Fi backend is installed a few lines after os_core_start()
@@ -659,16 +778,18 @@ static void gates_tick(void)
  * empty tables. */
 static void scan_tick(void)
 {
-    if (!svc_scan_running()) return;
-
+    if (!svc_scan_running()) {
+        return;
+    }
 
     svc_scan_poll(lv_tick_get());
     /* Drain every arrival, not just one: a pack can introduce several
      * aircraft inside a single poll, and reporting one of four is worse
      * than reporting none. */
     char key[64];
-    while (s_aircraft_notifier && svc_scan_take_new_aircraft(key, sizeof key))
+    while (s_aircraft_notifier && svc_scan_take_new_aircraft(key, sizeof key)) {
         s_aircraft_notifier(key);
+    }
 
     /* The tracker watch rides the same scan — it transmits nothing and
      * needs no radio of its own. GNSS is what makes it mean anything: with
@@ -689,8 +810,9 @@ static void scan_tick(void)
         };
         svc_trackers_update(svc_scan_devices(), &fix, lv_tick_get());
         uint8_t addr[6];
-        while (s_tracker_notifier && svc_trackers_take_alert(addr))
+        while (s_tracker_notifier && svc_trackers_take_alert(addr)) {
             s_tracker_notifier(addr);
+        }
     }
 }
 
@@ -706,9 +828,13 @@ static void scan_tick(void)
  * tick is the only place the value is known. */
 static void set_text_if_changed(lv_obj_t *l, const char *txt)
 {
-    if (!l) return;
+    if (!l) {
+        return;
+    }
     const char *cur = lv_label_get_text(l);
-    if (cur && strcmp(cur, txt) == 0) return;
+    if (cur && strcmp(cur, txt) == 0) {
+        return;
+    }
     lv_label_set_text(l, txt);
 }
 
@@ -727,11 +853,18 @@ static lv_obj_t *status_icon(lv_obj_t *parent, const char *glyph, uint32_t col)
  * flag invalidates, and these are evaluated once a second. */
 static void icon_show(lv_obj_t *l, bool on)
 {
-    if (!l) return;
+    if (!l) {
+        return;
+    }
     const bool hidden = lv_obj_is_hidden(l);
-    if (on == !hidden) return;
-    if (on) lv_obj_set_hidden(l, false);
-    else    lv_obj_set_hidden(l, true);
+    if (on == !hidden) {
+        return;
+    }
+    if (on) {
+        lv_obj_set_hidden(l, false);
+    } else {
+        lv_obj_set_hidden(l, true);
+    }
 }
 
 /* The Air traffic app's id: its LR2021 claim is drawn as the one air-traffic
@@ -743,18 +876,33 @@ static void icon_show(lv_obj_t *l, bool on)
  * claim that is waiting for an app to give the LR2021 back. */
 static void chip_icons_refresh(void)
 {
-    os_chip_use_t all[OS_CHIP_USES_MAX], u[OS_CHIP_USES_MAX];
+    os_chip_use_t all[OS_CHIP_USES_MAX];
+    os_chip_use_t u[OS_CHIP_USES_MAX];
     const int na = os_chip_uses(all, OS_CHIP_USES_MAX);
     int n = 0;
-    for (int i = 0; i < na; i++)
-        if (strcmp(all[i].owner, TRAFFIC_OWNER) != 0) u[n++] = all[i];
+    for (int i = 0; i < na; i++) {
+        if (strcmp(all[i].owner, TRAFFIC_OWNER) != 0) {
+            u[n++] = all[i];
+        }
+    }
     for (int i = 0; i < CHIP_ICONS; i++) {
-        if (!s_chip_icon[i]) continue;
-        if (i >= n) { icon_show(s_chip_icon[i], false); continue; }
+        if (!s_chip_icon[i]) {
+            continue;
+        }
+        if (i >= n) {
+            icon_show(s_chip_icon[i], false);
+            continue;
+        }
         const os_app_t *app = os_app_find(u[i].owner);
-        const bool waiting = u[i].background && u[i].chip == OS_CHIP_LORA &&
-                             !board_lora_lent_to_background();
-        const uint32_t col = u[i].tx ? 0xe5484d : waiting ? 0x8a6d1f : 0x3fc1b0;
+        const bool waiting = u[i].background && u[i].chip == OS_CHIP_LORA && !board_lora_lent_to_background();
+        uint32_t col;
+        if (u[i].tx) {
+            col = 0xe5484d;
+        } else if (waiting) {
+            col = 0x8a6d1f;
+        } else {
+            col = 0x3fc1b0;
+        }
         set_text_if_changed(s_chip_icon[i], app && app->icon ? app->icon : AETHER_SYM_SUBGHZ);
         if (col != s_chip_col[i]) {
             lv_obj_set_style_text_color(s_chip_icon[i], lv_color_hex(col), LV_PART_MAIN);
@@ -779,19 +927,26 @@ static void chip_icons_refresh(void)
  * the LR2021 is all there is and an app has it. */
 static void traffic_icon_refresh(void)
 {
-    if (!s_rid_icon) return;
+    if (!s_rid_icon) {
+        return;
+    }
     os_chip_use_t u[OS_CHIP_USES_MAX];
     const int n = os_chip_uses(u, OS_CHIP_USES_MAX);
     bool lr = false, lr_waiting = false;
     for (int i = 0; i < n; i++) {
-        if (strcmp(u[i].owner, TRAFFIC_OWNER) != 0) continue;
+        if (strcmp(u[i].owner, TRAFFIC_OWNER) != 0) {
+            continue;
+        }
         lr = true;
         lr_waiting = u[i].background && u[i].chip == OS_CHIP_LORA && !board_lora_lent_to_background();
     }
     const bool rid = os_radio_on(OS_RADIO_RID);
     static uint32_t shown;
     const uint32_t col = rid || !lr_waiting ? 0x3fc1b0 : 0x8a6d1f;
-    if (col != shown) { lv_obj_set_style_text_color(s_rid_icon, lv_color_hex(col), LV_PART_MAIN); shown = col; }
+    if (col != shown) {
+        lv_obj_set_style_text_color(s_rid_icon, lv_color_hex(col), LV_PART_MAIN);
+        shown = col;
+    }
     icon_show(s_rid_icon, rid || lr);
 }
 
@@ -804,16 +959,25 @@ static void traffic_icon_refresh(void)
  * whatever has focus. */
 static void key_action(int key)
 {
-    if (key == BOARD_KEY_LOGO)   { os_app_home(); return; }
+    if (key == BOARD_KEY_LOGO) {
+        os_app_home();
+        return;
+    }
     /* os_app_open() refuses on its own if the Recorder is gated -- no
      * microphone, say -- which is the right answer to a key nobody can act on:
      * nothing happens and no screen changes underneath. */
-    if (key == BOARD_KEY_RECORD) { os_app_open("recorder"); return; }
+    if (key == BOARD_KEY_RECORD) {
+        os_app_open("recorder");
+        return;
+    }
     /* Esc with no field being edited is the back key: a modal first, as a
      * tap outside it would, then the view stack. */
     if (key == BOARD_KEY_ESC) {
-        if (os_modal_is_open()) os_modal_close();
-        else os_view_pop();
+        if (os_modal_is_open()) {
+            os_modal_close();
+        } else {
+            os_view_pop();
+        }
         return;
     }
 }
@@ -833,24 +997,54 @@ static void key_action(int key)
  * and the charger ignores it, measured (board.cpp). 
  * On a cable is its own state and outranks the level, because a device at 15%
  * and charging is not in the trouble that 15% alone means. */
-static void battery_glyph(const board_battery_t *bat, const char **glyph,
-                          uint32_t *col)
+static void battery_glyph(const board_battery_t *bat, const char **glyph, uint32_t *col)
 {
-    if (!bat->present)      { *glyph = AETHER_SYM_PLUG;     *col = 0x58a6ff; return; }
-    if (bat->charging)      { *glyph = AETHER_SYM_BATT_CHG; *col = 0x58a6ff; return; }
-    if (bat->external)      { *glyph = AETHER_SYM_PLUG;
-                              *col = bat->full ? 0x3fb950 : 0x58a6ff;      return; }
+    if (!bat->present) {
+        *glyph = AETHER_SYM_PLUG;
+        *col = 0x58a6ff;
+        return;
+    }
+    if (bat->charging) {
+        *glyph = AETHER_SYM_BATT_CHG;
+        *col = 0x58a6ff;
+        return;
+    }
+    if (bat->external) {
+        *glyph = AETHER_SYM_PLUG;
+        *col = bat->full ? 0x3fb950 : 0x58a6ff;
+        return;
+    }
 
     static const char *const bars[] = {
-        AETHER_SYM_BATT_0, AETHER_SYM_BATT_1, AETHER_SYM_BATT_2, AETHER_SYM_BATT_3,
-        AETHER_SYM_BATT_4, AETHER_SYM_BATT_5, AETHER_SYM_BATT_6,
+        AETHER_SYM_BATT_0,
+        AETHER_SYM_BATT_1,
+        AETHER_SYM_BATT_2,
+        AETHER_SYM_BATT_3,
+        AETHER_SYM_BATT_4,
+        AETHER_SYM_BATT_5,
+        AETHER_SYM_BATT_6,
     };
-    int pct = bat->percent < 0 ? 0 : (bat->percent > 100 ? 100 : bat->percent);
+    int pct;
+    if (bat->percent < 0) {
+        pct = 0;
+    } else if (bat->percent > 100) {
+        pct = 100;
+    } else {
+        pct = bat->percent;
+    }
     /* Rounded UP so a battery with anything left never draws empty, and the
      * outline is only full from 95 %. */
     int n = (pct * 6 + 94) / 95;
     *glyph = pct >= 95 ? AETHER_SYM_BATTERY : bars[n > 6 ? 6 : n];
-    *col = pct < 15 ? 0xe5484d : (pct < 35 ? 0xd29922 : 0x3fb950);
+    uint32_t color;
+    if (pct < 15) {
+        color = 0xe5484d;
+    } else if (pct < 35) {
+        color = 0xd29922;
+    } else {
+        color = 0x3fb950;
+    }
+    *col = color;
 }
 
 static void status_tick(lv_timer_t *t)
@@ -872,8 +1066,11 @@ static void status_tick(lv_timer_t *t)
         const char *glyph;
         uint32_t col;
         battery_glyph(&bat, &glyph, &col);
-        if (bat.present) snprintf(b, sizeof(b), "%d%%", bat.percent);
-        else b[0] = '\0';
+        if (bat.present) {
+            snprintf(b, sizeof(b), "%d%%", bat.percent);
+        } else {
+            b[0] = '\0';
+        }
         set_text_if_changed(s_batt, b);
 
         /* The colour too: setting a style invalidates as readily as setting
@@ -906,7 +1103,9 @@ static void status_tick(lv_timer_t *t)
         /* No gauge: say nothing rather than draw a full battery that is a
          * guess. */
         set_text_if_changed(s_batt, "");
-        if (s_batt_icon) lv_obj_set_hidden(s_batt_icon, true);
+        if (s_batt_icon) {
+            lv_obj_set_hidden(s_batt_icon, true);
+        }
     }
 
     /* THE TOGGLE IS THE AUTHORITY, NOT AIRPLANE MODE. Setting airplane mode
@@ -917,7 +1116,7 @@ static void status_tick(lv_timer_t *t)
      * exist to prevent. */
     traffic_icon_refresh();
     icon_show(s_wifi_icon, os_radio_on(OS_RADIO_WIFI));
-    icon_show(s_bt_icon,   os_radio_on(OS_RADIO_BT));
+    icon_show(s_bt_icon, os_radio_on(OS_RADIO_BT));
 
     /* THE RECEIVER, NOT THE SETTING. svc_gnss_running() is "powered right
      * now": the supervisor turns it on when an app asks and lets it go a while
@@ -936,8 +1135,8 @@ static void status_tick(lv_timer_t *t)
     icon_show(s_mesh_pause, mesh_lent);
     static int mesh_lent_shown = -1;
     if (s_mesh_glyph && (int)mesh_lent != mesh_lent_shown) {
-        lv_obj_set_style_text_color(s_mesh_glyph, lv_color_hex(mesh_lent ? 0x4a3a8a : 0x7048e8),
-                                    LV_PART_MAIN);
+        lv_obj_set_style_text_color(
+            s_mesh_glyph, lv_color_hex(mesh_lent ? 0x4a3a8a : 0x7048e8), LV_PART_MAIN);
         mesh_lent_shown = mesh_lent;
     }
     chip_icons_refresh();
@@ -950,11 +1149,16 @@ static void status_tick(lv_timer_t *t)
     icon_show(s_ant_ext, board_lora_antenna() == BOARD_ANT_EXTERNAL);
 #endif
 
-    if (os_notify_unread() > 0) lv_obj_set_hidden(s_unread_dot, false);
-    else                        lv_obj_set_hidden(s_unread_dot, true);
+    if (os_notify_unread() > 0) {
+        lv_obj_set_hidden(s_unread_dot, false);
+    } else {
+        lv_obj_set_hidden(s_unread_dot, true);
+    }
 
     /* Everything else periodic belongs to whoever registered it. */
-    for (int i = 0; i < s_tick_n; i++) s_ticks[i].fn();
+    for (int i = 0; i < s_tick_n; i++) {
+        s_ticks[i].fn();
+    }
 }
 
 /* A transparent, unclickable group inside the status bar. Clickable would
@@ -970,8 +1174,7 @@ static lv_obj_t *sb_cluster(lv_obj_t *parent)
     lv_obj_set_style_pad_column(o, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_row(o, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_clickable(o, false);
     lv_obj_set_scrollable(o, false);
     return o;
@@ -988,35 +1191,37 @@ static lv_obj_t *sb_cluster(lv_obj_t *parent)
  * then starts below it without knowing it exists. */
 static void statusbar_layout(bool wide)
 {
-    if (s_statusbar == NULL) return;
+    if (s_statusbar == NULL) {
+        return;
+    }
     const bool ears = !wide && os_ui_camera_cutout();
 
     lv_obj_set_height(s_statusbar, ears ? OS_CUTOUT_SAFE_TOP : OS_STATUSBAR_H);
     lv_obj_set_flex_align(s_statusbar, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          ears ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+        ears ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (ears) {
         const int32_t w = lv_display_get_horizontal_resolution(NULL);
-        int32_t ear = OS_CUTOUT_CX - OS_CUTOUT_D / 2 - OS_CUTOUT_CLEAR -
-                      OS_CORNER_INSET;
-        const int32_t other = w - OS_CUTOUT_CX - OS_CUTOUT_D / 2 -
-                              OS_CUTOUT_CLEAR - OS_CORNER_INSET;
-        if (other < ear) ear = other;
+        int32_t ear = OS_CUTOUT_CX - OS_CUTOUT_D / 2 - OS_CUTOUT_CLEAR - OS_CORNER_INSET;
+        const int32_t other = w - OS_CUTOUT_CX - OS_CUTOUT_D / 2 - OS_CUTOUT_CLEAR - OS_CORNER_INSET;
+        if (other < ear) {
+            ear = other;
+        }
         /* Two lines centred on the ring rather than on the bar: the clock
          * reads level with the camera, which is what the eye lines it up
          * against. */
         const int32_t lines = lv_font_get_line_height(lv_obj_get_style_text_font(s_time, LV_PART_MAIN)) +
                               aether_font_20.line_height;
         int32_t top = OS_CUTOUT_CY - lines / 2;
-        if (top < 4) top = 4;
+        if (top < 4) {
+            top = 4;
+        }
         lv_obj_set_style_pad_top(s_statusbar, top, LV_PART_MAIN);
 
         lv_obj_set_flex_grow(s_sb_left, 0);
         lv_obj_set_width(s_sb_left, ear);
         lv_obj_set_flex_flow(s_sb_left, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(s_sb_left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                              LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_align(s_sb_left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
         lv_obj_set_flex_grow(s_date, 0);
         lv_obj_set_width(s_date, LV_PCT(100));
         lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
@@ -1024,11 +1229,11 @@ static void statusbar_layout(bool wide)
 
         lv_obj_set_width(s_sb_right, ear);
         lv_obj_set_flex_flow(s_sb_right, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(s_sb_right, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END,
-                              LV_FLEX_ALIGN_END);
+        lv_obj_set_flex_align(s_sb_right, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
         /* Battery level with the clock, the icons under it. */
         lv_obj_move_to_index(s_sb_power, 0);
-        lv_obj_set_height(s_sb_power, lv_font_get_line_height(lv_obj_get_style_text_font(s_time, LV_PART_MAIN)));
+        lv_obj_set_height(
+            s_sb_power, lv_font_get_line_height(lv_obj_get_style_text_font(s_time, LV_PART_MAIN)));
         lv_obj_set_style_max_width(s_sb_icons, ear, LV_PART_MAIN);
     } else {
         lv_obj_set_style_pad_top(s_statusbar, 0, LV_PART_MAIN);
@@ -1036,8 +1241,7 @@ static void statusbar_layout(bool wide)
         lv_obj_set_width(s_sb_left, LV_SIZE_CONTENT);
         lv_obj_set_flex_grow(s_sb_left, 1);
         lv_obj_set_flex_flow(s_sb_left, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(s_sb_left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(s_sb_left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_width(s_date, 0);
         lv_obj_set_flex_grow(s_date, 1);
         lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -1045,8 +1249,7 @@ static void statusbar_layout(bool wide)
 
         lv_obj_set_width(s_sb_right, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(s_sb_right, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(s_sb_right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(s_sb_right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_move_to_index(s_sb_power, -1);
         lv_obj_set_height(s_sb_power, LV_SIZE_CONTENT);
         lv_obj_set_style_max_width(s_sb_icons, LV_COORD_MAX, LV_PART_MAIN);
@@ -1081,8 +1284,7 @@ void os_core_start(void)
     lv_obj_set_style_pad_row(scr, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(scr, false);
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(scr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_align(scr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_add_event_cb(scr, gesture_cb, LV_EVENT_GESTURE, NULL);
 
     /* Status bar: time (left) + title (centre) + unread dot and battery (right).
@@ -1097,8 +1299,7 @@ void os_core_start(void)
      * not for one that runs into the corner of the glass. */
     lv_obj_set_style_pad_hor(sb, OS_CORNER_INSET, LV_PART_MAIN);
     lv_obj_set_flex_flow(sb, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(sb, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(sb, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(sb, statusbar_cb, LV_EVENT_CLICKED, NULL);
     /* A DRAG FROM THE TOP, which is what people reach for and what the tap was
      * standing in for. The screen already had a downward-gesture handler, but
@@ -1173,8 +1374,12 @@ void os_core_start(void)
     lv_obj_align(s_mesh_pause, LV_ALIGN_BOTTOM_RIGHT, 4, 3);
     lv_obj_set_hidden(s_mesh_pause, true);
 
-    for (int i = 0; i < CHIP_ICONS; i++) s_chip_icon[i] = status_icon(right, AETHER_SYM_SUBGHZ, 0x3fc1b0);
-    for (int i = 0; i < CHIP_ICONS; i++) s_chip_col[i] = 0x3fc1b0;
+    for (int i = 0; i < CHIP_ICONS; i++) {
+        s_chip_icon[i] = status_icon(right, AETHER_SYM_SUBGHZ, 0x3fc1b0);
+    }
+    for (int i = 0; i < CHIP_ICONS; i++) {
+        s_chip_col[i] = 0x3fc1b0;
+    }
     s_chip_more = lv_label_create(right);
     lv_obj_set_style_text_font(s_chip_more, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_chip_more, lv_color_hex(0x3fc1b0), LV_PART_MAIN);
@@ -1251,8 +1456,7 @@ void os_core_start(void)
     lv_obj_set_style_border_color(s_navbar, lv_color_hex(0x1f2630), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_navbar, 1, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_navbar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_navbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_navbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     /* No padding and no gap: the keys are 96 px squares that must reach the
      * edge of the screen. The theme's own padding would inset them by 11 px and
      * put 11 more between them — a target that stops before the glass does, at

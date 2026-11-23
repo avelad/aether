@@ -12,7 +12,6 @@ bool os_volume_panel_visible(void);
 /* Settings already depends on power and lock; registering readers avoids an
  * audio -> volume -> shell -> control-centre -> audio dependency cycle. */
 void os_volume_set_ui_readers(bool (*screen_on)(void), bool (*locked)(void),
-                              lv_obj_t *(*settings_control)(void),
-                              bool (*navigation_visible)(void));
+    lv_obj_t *(*settings_control)(void), bool (*navigation_visible)(void));
 /* Variant UI adapters preserve the original V1 translation units. */
 lv_obj_t *os_volume_settings_control(void);

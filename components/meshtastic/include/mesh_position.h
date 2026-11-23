@@ -77,7 +77,7 @@ uint64_t mesh_position_bucket_cm(uint8_t precision);
  * the threshold would transmit continuously, which on a 10 % duty cycle is a
  * way to spend the whole budget on your own position. */
 typedef struct {
-    bool     smart;            /* trigger on movement as well as on the clock */
+    bool smart;            /* trigger on movement as well as on the clock */
     uint32_t min_distance_m;   /* how far before movement counts */
     uint32_t min_interval_s;   /* never more often than this, however fast you move */
     uint32_t max_interval_s;   /* send anyway after this, however still you are */
@@ -91,9 +91,8 @@ typedef struct {
  *
  * Coordinates are Meshtastic's 1e-7 degrees. Times are seconds from any fixed
  * epoch; only the differences are used. */
-bool mesh_position_should_send(const mesh_pos_when_t *cfg, bool ever_sent,
-                               int32_t last_lat, int32_t last_lon, uint32_t last_sent_s,
-                               int32_t lat, int32_t lon, uint32_t now_s);
+bool mesh_position_should_send(const mesh_pos_when_t *cfg, bool ever_sent, int32_t last_lat, int32_t last_lon,
+    uint32_t last_sent_s, int32_t lat, int32_t lon, uint32_t now_s);
 
 /* Distance between two points in metres, for the node list as well as for the
  * decision above. Equirectangular rather than haversine: over the tens of
@@ -101,8 +100,7 @@ bool mesh_position_should_send(const mesh_pos_when_t *cfg, bool ever_sent,
  * cosine of the latitude — which is what stops longitude being overstated —
  * is the part that actually matters. At 40 degrees, omitting it would
  * overstate east-west movement by 23 %. */
-uint32_t mesh_position_distance_m(int32_t lat1, int32_t lon1,
-                                  int32_t lat2, int32_t lon2);
+uint32_t mesh_position_distance_m(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
 
 /* Initial compass bearing from point 1 to point 2, whole degrees 0-359 (0 =
  * north, 90 = east). Forward azimuth on a sphere rather than the equirectangular
@@ -110,8 +108,7 @@ uint32_t mesh_position_distance_m(int32_t lat1, int32_t lon1,
  * north and one degree east of 40 N is at about 37 degrees, not the 45 that
  * atan2 of the raw differences gives (longitude degrees are shorter). Identical points give 0 -- callers show no bearing when the distance is
  * below what the fix can resolve. */
-uint16_t mesh_position_bearing_deg(int32_t lat1, int32_t lon1,
-                                   int32_t lat2, int32_t lon2);
+uint16_t mesh_position_bearing_deg(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
 
 /* "N", "NE", "E" ... for a bearing; eight points, never NULL. */
 const char *mesh_position_compass8(uint16_t bearing_deg);

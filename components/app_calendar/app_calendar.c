@@ -39,7 +39,6 @@
 
 #include "app_calendar_i18n_T.inc"
 
-
 static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
@@ -48,9 +47,13 @@ static const char *T(int id)
 
 /* --- state ------------------------------------------------------------ */
 
-typedef enum { LV_YEARS, LV_YEAR, LV_MONTH } level_t;
+typedef enum {
+    LV_YEARS,
+    LV_YEAR,
+    LV_MONTH
+} level_t;
 
-#define WINDOW_MAX  9      /* month blocks kept alive in the scroller */
+#define WINDOW_MAX 9      /* month blocks kept alive in the scroller */
 #define EDGE_PX    400     /* how close to an end before extending */
 
 static level_t s_level = LV_MONTH;
@@ -65,27 +68,23 @@ static lv_obj_t *s_body;
 static lv_obj_t *s_panel;            /* the foot, grown: the selected day */
 #define DAY_MAX 32
 static ical_event_t s_day[DAY_MAX];
-static int          s_nday;
+static int s_nday;
 static lv_obj_t *s_scroller;         /* month level only */
-static int  s_win_y[WINDOW_MAX], s_win_m[WINDOW_MAX];
-static int  s_win_n;
+static int s_win_y[WINDOW_MAX], s_win_m[WINDOW_MAX];
+static int s_win_n;
 static bool s_busy;                  /* re-entrancy guard for the scroll fixups */
 static bool s_was_landscape;
 /* The calendar as it was when this screen was last drawn. */
 static uint32_t s_seen_rev;
 
-static const int32_t COL7[] = {
-    LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
-    LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST
-};
+static const int32_t COL7[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
+    LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 /* One row, for the weekday header. It used ROW6 -- six equal rows inside a
  * 24 px strip -- so each was 4 px and the letters were sliced in half. */
 static const int32_t ROW1[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 
-static const int32_t ROW6[] = {
-    LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
-    LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST
-};
+static const int32_t ROW6[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
+    LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 
 /* The MONTH view's rows, in pixels rather than fractions — UI-DESIGN §2.
  *
@@ -103,8 +102,7 @@ static const int32_t ROW6[] = {
  * A fixed row makes the block `rows * 88` and every day the same. */
 #define DAY_ROW 88
 static const int32_t ROW6_DAY[] = {
-    DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, LV_GRID_TEMPLATE_LAST
-};
+    DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, LV_GRID_TEMPLATE_LAST};
 
 static void build(void);
 static void refresh_panel(void);
@@ -114,8 +112,7 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d);
 
 static bool landscape(void)
 {
-    return lv_display_get_horizontal_resolution(NULL) >
-           lv_display_get_vertical_resolution(NULL);
+    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 }
 
 static void read_today(void)
@@ -178,16 +175,16 @@ static lv_obj_t *day_cell(lv_obj_t *grid, int col, int row, const char *txt)
  * the panel is three times its real size and every target looks comfortable. */
 static void day_tap_guard(lv_event_t *e)
 {
-    if (os_ui_was_drag()) lv_event_stop_processing(e);
+    if (os_ui_was_drag()) {
+        lv_event_stop_processing(e);
+    }
 }
 
-static lv_obj_t *day_hit(lv_obj_t *grid, int col, int row, const char *txt,
-                         lv_event_cb_t cb, void *data)
+static lv_obj_t *day_hit(lv_obj_t *grid, int col, int row, const char *txt, lv_event_cb_t cb, void *data)
 {
     lv_obj_t *pad = lv_obj_create(grid);
     lv_obj_remove_style_all(pad);
-    lv_obj_set_grid_cell(pad, LV_GRID_ALIGN_STRETCH, col, 1,
-                              LV_GRID_ALIGN_STRETCH, row, 1);
+    lv_obj_set_grid_cell(pad, LV_GRID_ALIGN_STRETCH, col, 1, LV_GRID_ALIGN_STRETCH, row, 1);
     lv_obj_set_scrollable(pad, false);
     lv_obj_set_clickable(pad, true);
     /* A DAY IS PICKED BY A TAP, NOT BY A FLICK PAST IT. The month scrolls, and
@@ -253,7 +250,9 @@ static void build_years(void)
         lv_label_set_text_fmt(l, "%d", y);
         lv_obj_set_style_text_color(l, lv_color_hex(now ? 0xffffff : 0xe6edf3), LV_PART_MAIN);
         lv_obj_center(l);
-        if (y == s_year) current = b;
+        if (y == s_year) {
+            current = b;
+        }
     }
 
     /* Open on the year the user came from, not on 1900. */
@@ -332,8 +331,9 @@ static void mini_month(lv_obj_t *parent, int y, int m, int week_start)
         lv_obj_t *c = day_cell(g, idx % 7, idx / 7, t);
         lv_obj_set_style_text_color(c, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
         lv_obj_set_style_text_font(c, &aether_font_16, LV_PART_MAIN);
-        if (y == s_today_y && m == s_today_m && d == s_today_d)
+        if (y == s_today_y && m == s_today_m && d == s_today_d) {
             mark_cell(c, 0xe5484d, 0xffffff, 2);
+        }
     }
 }
 
@@ -354,7 +354,9 @@ static void build_year(void)
         lv_obj_set_flex_grow(row, 1);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(row, 6, LV_PART_MAIN);
-        for (int c = 0; c < cols; c++) mini_month(row, s_year, r * cols + c + 1, week_start);
+        for (int c = 0; c < cols; c++) {
+            mini_month(row, s_year, r * cols + c + 1, week_start);
+        }
     }
 }
 
@@ -420,13 +422,13 @@ static lv_obj_t *month_block(lv_obj_t *parent, int y, int m, uint32_t index)
          * from here, and -Werror=format-truncation is on. */
         char t[12];
         snprintf(t, sizeof t, "%d", d);
-        lv_obj_t *c = day_hit(g, idx % 7, idx / 7, t, pick_day,
-                              (void *)(intptr_t)(y * 10000 + m * 100 + d));
+        lv_obj_t *c = day_hit(g, idx % 7, idx / 7, t, pick_day, (void *)(intptr_t)(y * 10000 + m * 100 + d));
         lv_obj_set_style_text_color(c, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-        if (y == s_today_y && m == s_today_m && d == s_today_d)
+        if (y == s_today_y && m == s_today_m && d == s_today_d) {
             mark_cell(c, 0xe5484d, 0xffffff, 6);
-        else if (y == s_sel_y && m == s_sel_m && d == s_sel_d)
+        } else if (y == s_sel_y && m == s_sel_m && d == s_sel_d) {
             mark_cell(c, 0x1f3050, 0xffffff, 6);
+        }
         day_dot(c, y, m, d);
     }
     return blk;
@@ -437,11 +439,14 @@ static lv_obj_t *month_block(lv_obj_t *parent, int y, int m, uint32_t index)
  * makes a continuous scroller judder, so both directions do it explicitly. */
 static void extend(bool downwards)
 {
-    if (s_busy || !s_scroller || s_win_n == 0) return;
+    if (s_busy || !s_scroller || s_win_n == 0) {
+        return;
+    }
     s_busy = true;
 
     if (downwards) {
-        int y = s_win_y[s_win_n - 1], m = s_win_m[s_win_n - 1];
+        int y = s_win_y[s_win_n - 1];
+        int m = s_win_m[s_win_n - 1];
         if (cal_add_months(&y, &m, 1)) {
             /* Trim BEFORE appending. Growing first and trimming after wrote
              * s_win_y[WINDOW_MAX] -- one past the end -- which is what was
@@ -465,13 +470,16 @@ static void extend(bool downwards)
             s_win_n++;
         }
     } else {
-        int y = s_win_y[0], m = s_win_m[0];
+        int y = s_win_y[0];
+        int m = s_win_m[0];
         if (cal_add_months(&y, &m, -1)) {
             /* Same ordering rule: make room, then insert. Dropping from the
              * bottom moves nothing visible, so no scroll fixup is needed. */
             if (s_win_n == WINDOW_MAX) {
                 lv_obj_t *last = lv_obj_get_child(s_scroller, s_win_n - 1);
-                if (last) lv_obj_delete(last);
+                if (last) {
+                    lv_obj_delete(last);
+                }
                 s_win_n--;
             }
             lv_obj_t *blk = month_block(s_scroller, y, m, 0);
@@ -494,16 +502,23 @@ static void extend(bool downwards)
 static void on_scroll(lv_event_t *ev)
 {
     (void)ev;
-    if (s_busy || !s_scroller) return;
-    if (lv_obj_get_scroll_bottom(s_scroller) < EDGE_PX) extend(true);
-    else if (lv_obj_get_scroll_top(s_scroller) < EDGE_PX) extend(false);
+    if (s_busy || !s_scroller) {
+        return;
+    }
+    if (lv_obj_get_scroll_bottom(s_scroller) < EDGE_PX) {
+        extend(true);
+    } else if (lv_obj_get_scroll_top(s_scroller) < EDGE_PX) {
+        extend(false);
+    }
 
     /* The title follows whichever month occupies the top of the viewport. */
     int32_t top = lv_obj_get_scroll_y(s_scroller);
     int32_t acc = 0;
     for (int i = 0; i < s_win_n; i++) {
         lv_obj_t *b = lv_obj_get_child(s_scroller, i);
-        if (!b) break;
+        if (!b) {
+            break;
+        }
         acc += lv_obj_get_height(b);
         if (acc > top) {
             if (s_year != s_win_y[i] || s_month != s_win_m[i]) {
@@ -519,7 +534,9 @@ static void on_scroll(lv_event_t *ev)
 static void position_month(void *unused)
 {
     (void)unused;
-    if (!s_scroller) return;
+    if (!s_scroller) {
+        return;
+    }
     s_busy = true;
     lv_obj_update_layout(s_scroller);
     int32_t offset = 0;
@@ -529,7 +546,9 @@ static void position_month(void *unused)
             break;
         }
         lv_obj_t *b = lv_obj_get_child(s_scroller, i);
-        if (b) offset += lv_obj_get_height(b); /* includes its pad_bottom */
+        if (b) {
+            offset += lv_obj_get_height(b); /* includes its pad_bottom */
+        }
     }
     s_busy = false;
 }
@@ -574,14 +593,17 @@ static void build_month(void)
     /* Start with the cursor month in the middle so there is room to scroll
      * both ways before the first fixup is needed. */
     s_win_n = 0;
-    int y = s_year, m = s_month;
+    int y = s_year;
+    int m = s_month;
     cal_add_months(&y, &m, -(WINDOW_MAX / 2));
     for (int i = 0; i < WINDOW_MAX; i++) {
         month_block(s_scroller, y, m, (uint32_t)i);
         s_win_y[i] = y;
         s_win_m[i] = m;
         s_win_n = i + 1;
-        if (!cal_add_months(&y, &m, 1)) break;
+        if (!cal_add_months(&y, &m, 1)) {
+            break;
+        }
     }
 
     /* scroll_to_view() moves the minimum needed, which left the current month
@@ -598,8 +620,7 @@ static void build_month(void)
     lv_obj_set_flex_flow(s_panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_top(s_panel, wide ? 0 : 6, LV_PART_MAIN);
     lv_obj_set_style_pad_left(s_panel, wide ? 16 : 0, LV_PART_MAIN);
-    lv_obj_set_style_border_side(s_panel, wide ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_TOP,
-                               LV_PART_MAIN);
+    lv_obj_set_style_border_side(s_panel, wide ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_TOP, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_panel, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_panel, 1, LV_PART_MAIN);
     if (wide) {
@@ -620,7 +641,9 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d)
     bool ev = svc_calendar_any_on(y, m, d);
     char names[1][64];
     bool bd = svc_calendar_birthdays_on(y, m, d, names, 1) > 0;
-    if (!ev && !bd) return;
+    if (!ev && !bd) {
+        return;
+    }
 
     lv_obj_t *dot = lv_obj_create(lv_obj_get_parent(cell));
     lv_obj_set_size(dot, 5, 5);
@@ -644,7 +667,10 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d)
 /* How an event's time reads on one line. */
 static void when_text(const ical_event_t *e, char *out, size_t max)
 {
-    if (e->all_day) { snprintf(out, max, "%s", T(T_ALLDAY)); return; }
+    if (e->all_day) {
+        snprintf(out, max, "%s", T(T_ALLDAY));
+        return;
+    }
     snprintf(out, max, "%02d:%02d", e->start.hour, e->start.minute);
 }
 
@@ -669,14 +695,16 @@ static void panel_more_cb(lv_event_t *ev)
 static void panel_row_cb(lv_event_t *ev)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(ev);
-    if (i < 0 || i >= s_nday) return;
+    if (i < 0 || i >= s_nday) {
+        return;
+    }
     os_haptic_click();
     open_event(&s_day[i], s_sel_y, s_sel_m, s_sel_d);
 }
 
 /* One line: the time, then the title with a colour bar down its left. */
-static void event_line(lv_obj_t *parent, const char *when, const char *title,
-                       uint32_t bar, lv_event_cb_t cb, int index)
+static void event_line(
+    lv_obj_t *parent, const char *when, const char *title, uint32_t bar, lv_event_cb_t cb, int index)
 {
     lv_obj_t *r = plain(parent);
     lv_obj_set_width(r, LV_PCT(100));
@@ -687,9 +715,10 @@ static void event_line(lv_obj_t *parent, const char *when, const char *title,
     /* §2, but only when it is a control: an event you can open is a list row,
      * and a birthday line you cannot is text. `cb` is exactly that difference,
      * so the floor follows it rather than being applied to both. */
-    if (cb) lv_obj_set_height(r, OS_ROW_MIN);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    if (cb) {
+        lv_obj_set_height(r, OS_ROW_MIN);
+    }
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (cb) {
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
@@ -722,20 +751,19 @@ static void event_line(lv_obj_t *parent, const char *when, const char *title,
 
 static void refresh_panel(void)
 {
-    if (!s_panel || !s_sel_d) return;
+    if (!s_panel || !s_sel_d) {
+        return;
+    }
     lv_obj_clean(s_panel);
 
     int wd = cal_weekday(s_sel_y, s_sel_m, s_sel_d);
     int doy = cal_day_of_year(s_sel_y, s_sel_m, s_sel_d);
     lv_obj_t *head = lv_label_create(s_panel);
-    lv_label_set_text_fmt(head, landscape()
-                          ? "%s %d %s\n%s %d\n%s %d\n%s %d"
-                          : "%s %d %s  ·  %s %d  ·  %s %d  ·  %s %d",
-                          os_time_weekday_name(wd), s_sel_d,
-                          os_time_month_abbr(s_sel_m),
-                          T(T_WEEK), cal_iso_week(s_sel_y, s_sel_m, s_sel_d),
-                          T(T_DAYOFYEAR), doy,
-                          T(T_LEFT), cal_days_in_year(s_sel_y) - doy);
+    lv_label_set_text_fmt(head,
+        landscape() ? "%s %d %s\n%s %d\n%s %d\n%s %d" : "%s %d %s  ·  %s %d  ·  %s %d  ·  %s %d",
+        os_time_weekday_name(wd), s_sel_d, os_time_month_abbr(s_sel_m), T(T_WEEK),
+        cal_iso_week(s_sel_y, s_sel_m, s_sel_d), T(T_DAYOFYEAR), doy, T(T_LEFT),
+        cal_days_in_year(s_sel_y) - doy);
     lv_label_set_long_mode(head, landscape() ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(head, LV_PCT(100));
     lv_obj_set_style_text_color(head, lv_color_hex(0x8a949e), LV_PART_MAIN);
@@ -745,8 +773,9 @@ static void refresh_panel(void)
     int nb = svc_calendar_birthdays_on(s_sel_y, s_sel_m, s_sel_d, bnames, 4);
 
     int shown = 0;
-    for (int i = 0; i < nb && shown < PANEL_ROWS; i++, shown++)
+    for (int i = 0; i < nb && shown < PANEL_ROWS; i++, shown++) {
         event_line(s_panel, T(T_ALLDAY), bnames[i], 0x2f9e44, NULL, 0);
+    }
     for (int i = 0; i < s_nday && shown < PANEL_ROWS; i++, shown++) {
         char when[24];
         when_text(&s_day[i], when, sizeof when);
@@ -764,12 +793,22 @@ static void refresh_panel(void)
 
     /* Whatever the last write had to say. Shown here because every path out of
      * the editor lands back on this screen. */
-    if (svc_calendar_unreadable()) cap(s_panel, T(T_UNREADABLE), 0xe5484d);
-    else switch (s_err) {
-    case SVC_CAL_NO_SPACE: cap(s_panel, T(T_NOSPACE), 0xe5484d); break;
-    case SVC_CAL_FULL:     cap(s_panel, T(T_FULL), 0xe8590c); break;
-    case SVC_CAL_FAILED:   cap(s_panel, T(T_SAVEFAIL), 0xe5484d); break;
-    default: break;
+    if (svc_calendar_unreadable()) {
+        cap(s_panel, T(T_UNREADABLE), 0xe5484d);
+    } else {
+        switch (s_err) {
+        case SVC_CAL_NO_SPACE:
+            cap(s_panel, T(T_NOSPACE), 0xe5484d);
+            break;
+        case SVC_CAL_FULL:
+            cap(s_panel, T(T_FULL), 0xe8590c);
+            break;
+        case SVC_CAL_FAILED:
+            cap(s_panel, T(T_SAVEFAIL), 0xe5484d);
+            break;
+        default:
+            break;
+        }
     }
 
     lv_obj_t *add = lv_label_create(s_panel);
@@ -787,7 +826,7 @@ static void refresh_panel(void)
 
 /* --- the pushed views: a day, an event, the editor ------------------------ */
 
-static int  s_vy, s_vm, s_vd;          /* which day the pushed views are about */
+static int s_vy, s_vm, s_vd;          /* which day the pushed views are about */
 static ical_event_t s_ev;              /* the event being shown or edited */
 static bool s_ev_new;
 /* Set only for an event from a scanned code: whether it is already here, so
@@ -796,13 +835,10 @@ static svc_cal_match_t s_ev_match;
 
 /* Alerts offered, in minutes before. -1 is none. */
 static const int16_t ALERTS[] = {-1, 0, 5, 15, 30, 60, 1440};
-static const int ALERT_IDS[] = {T_A_NONE, T_A_AT, T_A_5, T_A_15, T_A_30,
-                                T_A_60, T_A_1440};
-static const ical_freq_t FREQS[] = {ICAL_FREQ_NONE, ICAL_FREQ_DAILY,
-                                    ICAL_FREQ_WEEKLY, ICAL_FREQ_MONTHLY,
-                                    ICAL_FREQ_YEARLY};
-static const int FREQ_IDS[] = {T_R_NEVER, T_R_DAILY, T_R_WEEKLY, T_R_MONTHLY,
-                               T_R_YEARLY};
+static const int ALERT_IDS[] = {T_A_NONE, T_A_AT, T_A_5, T_A_15, T_A_30, T_A_60, T_A_1440};
+static const ical_freq_t FREQS[] = {
+    ICAL_FREQ_NONE, ICAL_FREQ_DAILY, ICAL_FREQ_WEEKLY, ICAL_FREQ_MONTHLY, ICAL_FREQ_YEARLY};
+static const int FREQ_IDS[] = {T_R_NEVER, T_R_DAILY, T_R_WEEKLY, T_R_MONTHLY, T_R_YEARLY};
 
 static lv_obj_t *ev_title, *ev_place, *ev_notes;
 static lv_obj_t *ev_sd, *ev_sm, *ev_sy, *ev_sh, *ev_smin;
@@ -821,11 +857,17 @@ static lv_obj_t *cap(lv_obj_t *p, const char *t, uint32_t c)
 
 static lv_obj_t *ev_field(lv_obj_t *p, const char *label, const char *val, int w)
 {
-    if (label) cap(p, label, 0x8a949e);
+    if (label) {
+        cap(p, label, 0x8a949e);
+    }
     lv_obj_t *ta = lv_textarea_create(p);
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_text(ta, val ? val : "");
-    if (w) { lv_obj_set_width(ta, w); } else { lv_obj_set_width(ta, LV_PCT(100)); }
+    if (w) {
+        lv_obj_set_width(ta, w);
+    } else {
+        lv_obj_set_width(ta, LV_PCT(100));
+    }
     lv_obj_set_style_bg_color(ta, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_color(ta, lv_color_hex(0x30363d), LV_PART_MAIN);
     lv_obj_set_style_border_width(ta, 1, LV_PART_MAIN);
@@ -845,8 +887,7 @@ static lv_obj_t *num_field(lv_obj_t *p, int value, int w)
     return ta;
 }
 
-static lv_obj_t *btn(lv_obj_t *p, const char *text, uint32_t colour,
-                     lv_event_cb_t cb)
+static lv_obj_t *btn(lv_obj_t *p, const char *text, uint32_t colour, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(p);
     lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
@@ -884,9 +925,17 @@ static void view_root(lv_obj_t *r)
 
 /* --- the editor ----------------------------------------------------------- */
 
-static void editor_cancel(lv_event_t *e) { (void)e; os_input_hide(); os_view_pop(); }
+static void editor_cancel(lv_event_t *e)
+{
+    (void)e;
+    os_input_hide();
+    os_view_pop();
+}
 
-static int pick_of(lv_obj_t *dd) { return (int)lv_dropdown_get_selected(dd); }
+static int pick_of(lv_obj_t *dd)
+{
+    return (int)lv_dropdown_get_selected(dd);
+}
 
 static void editor_save(lv_event_t *e)
 {
@@ -896,24 +945,28 @@ static void editor_save(lv_event_t *e)
 
     const char *t = lv_textarea_get_text(ev_title);
     snprintf(s_ev.summary, sizeof s_ev.summary, "%s", t);
-    snprintf(s_ev.location, sizeof s_ev.location, "%s",
-             lv_textarea_get_text(ev_place));
-    snprintf(s_ev.description, sizeof s_ev.description, "%s",
-             lv_textarea_get_text(ev_notes));
+    snprintf(s_ev.location, sizeof s_ev.location, "%s", lv_textarea_get_text(ev_place));
+    snprintf(s_ev.description, sizeof s_ev.description, "%s", lv_textarea_get_text(ev_notes));
 
     s_ev.all_day = lv_obj_has_state(ev_allday, LV_STATE_CHECKED);
     int d = atoi(lv_textarea_get_text(ev_sd));
     int m = atoi(lv_textarea_get_text(ev_sm));
     int y = atoi(lv_textarea_get_text(ev_sy));
-    if (m < 1 || m > 12 || d < 1 || d > cal_days_in_month(y, m) ||
-        y < CAL_YEAR_MIN || y > CAL_YEAR_MAX) { os_view_pop(); return; }
+    if (m < 1 || m > 12 || d < 1 || d > cal_days_in_month(y, m) || y < CAL_YEAR_MIN || y > CAL_YEAR_MAX) {
+        os_view_pop();
+        return;
+    }
     s_ev.start.year = (int16_t)y;
     s_ev.start.month = (int8_t)m;
     s_ev.start.day = (int8_t)d;
     s_ev.start.hour = s_ev.all_day ? 0 : (int8_t)atoi(lv_textarea_get_text(ev_sh));
     s_ev.start.minute = s_ev.all_day ? 0 : (int8_t)atoi(lv_textarea_get_text(ev_smin));
-    if (s_ev.start.hour > 23) s_ev.start.hour = 23;
-    if (s_ev.start.minute > 59) s_ev.start.minute = 59;
+    if (s_ev.start.hour > 23) {
+        s_ev.start.hour = 23;
+    }
+    if (s_ev.start.minute > 59) {
+        s_ev.start.minute = 59;
+    }
 
     /* One day long unless the end time says otherwise. An end before the start
      * is not an end, so it becomes the start -- the alternative is an event
@@ -922,8 +975,12 @@ static void editor_save(lv_event_t *e)
     if (!s_ev.all_day) {
         int eh = atoi(lv_textarea_get_text(ev_eh));
         int em = atoi(lv_textarea_get_text(ev_emin));
-        if (eh > 23) eh = 23;
-        if (em > 59) em = 59;
+        if (eh > 23) {
+            eh = 23;
+        }
+        if (em > 59) {
+            em = 59;
+        }
         if (eh * 60 + em >= s_ev.start.hour * 60 + s_ev.start.minute) {
             s_ev.end.hour = (int8_t)eh;
             s_ev.end.minute = (int8_t)em;
@@ -934,11 +991,16 @@ static void editor_save(lv_event_t *e)
      * saving must not quietly turn "the third Monday" into "every month". */
     if (!s_ev.rrule.opaque) {
         s_ev.rrule.freq = FREQS[pick_of(ev_rep)];
-        if (s_ev.rrule.interval < 1) s_ev.rrule.interval = 1;
+        if (s_ev.rrule.interval < 1) {
+            s_ev.rrule.interval = 1;
+        }
     }
     s_ev.alarm_min = ALERTS[pick_of(ev_alert)];
 
-    if (!s_ev.summary[0]) { os_view_pop(); return; }   /* nothing to call it */
+    if (!s_ev.summary[0]) {
+        os_view_pop();
+        return;
+    }   /* nothing to call it */
     s_err = svc_calendar_put(&s_ev);
     os_view_pop();
 }
@@ -949,8 +1011,11 @@ static void build_editor(lv_obj_t *r)
 
     /* Said before the fields, because it changes what Save means: with the
      * same UID, svc_calendar_put() replaces the event already here. */
-    if (s_ev_match == SVC_CAL_MATCH_UID) cap(r, T(T_SCAN_DUP_UID), 0xe8590c);
-    else if (s_ev_match == SVC_CAL_MATCH_TIME) cap(r, T(T_SCAN_DUP_TIME), 0xe8590c);
+    if (s_ev_match == SVC_CAL_MATCH_UID) {
+        cap(r, T(T_SCAN_DUP_UID), 0xe8590c);
+    } else if (s_ev_match == SVC_CAL_MATCH_TIME) {
+        cap(r, T(T_SCAN_DUP_TIME), 0xe8590c);
+    }
 
     ev_title = ev_field(r, T(T_TITLE), s_ev.summary, 0);
 
@@ -959,12 +1024,13 @@ static void build_editor(lv_obj_t *r)
      * all over the editor, and a 96 px minimum on every one of them would turn
      * a form into a ladder. This one carries a switch, so it is a target. */
     lv_obj_set_height(ar, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_flex_align(ar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(ar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     cap(ar, T(T_ALLDAY), 0xe6edf3);
     ev_allday = lv_switch_create(ar);
     lv_obj_set_width(lv_obj_get_child(ar, 0), LV_SIZE_CONTENT);
-    if (s_ev.all_day) lv_obj_add_state(ev_allday, LV_STATE_CHECKED);
+    if (s_ev.all_day) {
+        lv_obj_add_state(ev_allday, LV_STATE_CHECKED);
+    }
 
     /* Five bare boxes make you guess the order, so the order is written down.
      * Separate fields rather than one "05/08/2026" string because the numeric
@@ -1003,27 +1069,37 @@ static void build_editor(lv_obj_t *r)
     } else {
         char opts[160] = "";
         for (unsigned i = 0; i < sizeof FREQS / sizeof FREQS[0]; i++) {
-            if (i) strncat(opts, "\n", sizeof opts - strlen(opts) - 1);
+            if (i) {
+                strncat(opts, "\n", sizeof opts - strlen(opts) - 1);
+            }
             strncat(opts, T(FREQ_IDS[i]), sizeof opts - strlen(opts) - 1);
         }
         ev_rep = lv_dropdown_create(r);
         lv_dropdown_set_options(ev_rep, opts);
         lv_obj_set_width(ev_rep, LV_PCT(100));
-        for (unsigned i = 0; i < sizeof FREQS / sizeof FREQS[0]; i++)
-            if (FREQS[i] == s_ev.rrule.freq) lv_dropdown_set_selected(ev_rep, i);
+        for (unsigned i = 0; i < sizeof FREQS / sizeof FREQS[0]; i++) {
+            if (FREQS[i] == s_ev.rrule.freq) {
+                lv_dropdown_set_selected(ev_rep, i);
+            }
+        }
     }
 
     cap(r, T(T_ALERT), 0x8a949e);
     char aopts[192] = "";
     for (unsigned i = 0; i < sizeof ALERTS / sizeof ALERTS[0]; i++) {
-        if (i) strncat(aopts, "\n", sizeof aopts - strlen(aopts) - 1);
+        if (i) {
+            strncat(aopts, "\n", sizeof aopts - strlen(aopts) - 1);
+        }
         strncat(aopts, T(ALERT_IDS[i]), sizeof aopts - strlen(aopts) - 1);
     }
     ev_alert = lv_dropdown_create(r);
     lv_dropdown_set_options(ev_alert, aopts);
     lv_obj_set_width(ev_alert, LV_PCT(100));
-    for (unsigned i = 0; i < sizeof ALERTS / sizeof ALERTS[0]; i++)
-        if (ALERTS[i] == s_ev.alarm_min) lv_dropdown_set_selected(ev_alert, i);
+    for (unsigned i = 0; i < sizeof ALERTS / sizeof ALERTS[0]; i++) {
+        if (ALERTS[i] == s_ev.alarm_min) {
+            lv_dropdown_set_selected(ev_alert, i);
+        }
+    }
 
     ev_place = ev_field(r, T(T_PLACE), s_ev.location, 0);
     ev_notes = ev_field(r, T(T_NOTES), s_ev.description, 0);
@@ -1074,7 +1150,9 @@ static void delete_cb(lv_event_t *e)
 
 static void line(lv_obj_t *r, const char *label, const char *value)
 {
-    if (!value || !value[0]) return;
+    if (!value || !value[0]) {
+        return;
+    }
     cap(r, label, 0x6e7681);
     cap(r, value, 0xe6edf3);
 }
@@ -1088,10 +1166,9 @@ static void build_event(lv_obj_t *r)
     if (s_ev.all_day) {
         snprintf(when, sizeof when, "%s", T(T_ALLDAY));
     } else {
-        snprintf(when, sizeof when, "%02d:%02d – %02d:%02d",
-                 s_ev.start.hour, s_ev.start.minute,
-                 s_ev.end.year ? s_ev.end.hour : s_ev.start.hour,
-                 s_ev.end.year ? s_ev.end.minute : s_ev.start.minute);
+        snprintf(when, sizeof when, "%02d:%02d – %02d:%02d", s_ev.start.hour, s_ev.start.minute,
+            s_ev.end.year ? s_ev.end.hour : s_ev.start.hour,
+            s_ev.end.year ? s_ev.end.minute : s_ev.start.minute);
     }
     line(r, T(T_STARTS), when);
     line(r, T(T_PLACE), s_ev.location);
@@ -1100,12 +1177,17 @@ static void build_event(lv_obj_t *r)
     if (s_ev.rrule.opaque) {
         line(r, T(T_REPEAT), T(T_R_KEPT));
     } else if (s_ev.rrule.freq != ICAL_FREQ_NONE) {
-        for (unsigned i = 0; i < sizeof FREQS / sizeof FREQS[0]; i++)
-            if (FREQS[i] == s_ev.rrule.freq) line(r, T(T_REPEAT), T(FREQ_IDS[i]));
+        for (unsigned i = 0; i < sizeof FREQS / sizeof FREQS[0]; i++) {
+            if (FREQS[i] == s_ev.rrule.freq) {
+                line(r, T(T_REPEAT), T(FREQ_IDS[i]));
+            }
+        }
     }
-    for (unsigned i = 0; i < sizeof ALERTS / sizeof ALERTS[0]; i++)
-        if (ALERTS[i] == s_ev.alarm_min && s_ev.alarm_min >= 0)
+    for (unsigned i = 0; i < sizeof ALERTS / sizeof ALERTS[0]; i++) {
+        if (ALERTS[i] == s_ev.alarm_min && s_ev.alarm_min >= 0) {
             line(r, T(T_ALERT), T(ALERT_IDS[i]));
+        }
+    }
 
     lv_obj_t *br = row(r);
     lv_obj_set_style_pad_top(br, 10, LV_PART_MAIN);
@@ -1116,7 +1198,9 @@ static void build_event(lv_obj_t *r)
 static void open_event(const ical_event_t *e, int y, int m, int d)
 {
     s_ev = *e;
-    s_vy = y; s_vm = m; s_vd = d;
+    s_vy = y;
+    s_vm = m;
+    s_vd = d;
     static os_view_t v;
     v.on_create = build_event;
     v.on_destroy = NULL;
@@ -1128,7 +1212,9 @@ static void open_event(const ical_event_t *e, int y, int m, int d)
 static void day_row_cb(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i < 0 || i >= s_nday) return;
+    if (i < 0 || i >= s_nday) {
+        return;
+    }
     os_haptic_click();
     open_event(&s_day[i], s_vy, s_vm, s_vd);
 }
@@ -1163,7 +1249,9 @@ static void build_day(lv_obj_t *r)
         when_text(&s_day[i], when, sizeof when);
         event_line(r, when, s_day[i].summary, 0x4c8dff, day_row_cb, i);
     }
-    if (!nb && !s_nday) cap(r, T(T_NOEVENTS), 0x8a949e);
+    if (!nb && !s_nday) {
+        cap(r, T(T_NOEVENTS), 0x8a949e);
+    }
 
     lv_obj_t *a = lv_label_create(r);
     /* A text link is still a control. Set the height rather than padding it:
@@ -1180,7 +1268,9 @@ static void build_day(lv_obj_t *r)
 
 static void open_day(int y, int m, int d)
 {
-    s_vy = y; s_vm = m; s_vd = d;
+    s_vy = y;
+    s_vm = m;
+    s_vd = d;
     static os_view_t v;
     static char title[48];
     snprintf(title, sizeof title, "%d %s", d, os_time_month_name(m));
@@ -1197,17 +1287,19 @@ static void open_day(int y, int m, int d)
 
 #define ICS_MAX 32
 /* A directory entry can be 255 bytes; a name that had to be cut will not open. */
-typedef struct { char name[256]; } ics_name_t;
+typedef struct {
+    char name[256];
+} ics_name_t;
 EXT_RAM_BSS_ATTR static ics_name_t s_ics[ICS_MAX];
-static int            s_nics;
-static char           s_ics_path[288];
-static char           s_ics_picked[256];
+static int s_nics;
+static char s_ics_path[288];
+static char s_ics_picked[256];
 static svc_cal_scan_t s_scan;
-static int            s_scan_total;
+static int s_scan_total;
 /* One line shown under the header the next time the level is built, then
  * forgotten: what an import did, said where the person is looking. */
-static char           s_flash[112];
-static uint32_t       s_flash_colour;
+static char s_flash[112];
+static uint32_t s_flash_colour;
 
 static bool is_ics(const char *n)
 {
@@ -1219,11 +1311,15 @@ static void ics_scan_card(void)
 {
     s_nics = 0;
     DIR *d = opendir("/sdcard");
-    if (!d) return;
+    if (!d) {
+        return;
+    }
     struct dirent *e;
-    while ((e = readdir(d)) && s_nics < ICS_MAX)
-        if (e->d_name[0] != '.' && is_ics(e->d_name))
+    while ((e = readdir(d)) && s_nics < ICS_MAX) {
+        if (e->d_name[0] != '.' && is_ics(e->d_name)) {
             snprintf(s_ics[s_nics++].name, sizeof s_ics[0].name, "%s", e->d_name);
+        }
+    }
     closedir(d);
 }
 
@@ -1270,10 +1366,16 @@ static void import_commit_cb(lv_event_t *e)
     /* on_resume rebuilds when the import changed the calendar, and that build
      * shows the line and clears it. A failed write changes no revision, so
      * nothing rebuilt and the line is still waiting: build it here. */
-    if (s_root && s_flash[0]) build();
+    if (s_root && s_flash[0]) {
+        build();
+    }
 }
 
-static void import_cancel_cb(lv_event_t *e) { (void)e; os_view_pop(); }
+static void import_cancel_cb(lv_event_t *e)
+{
+    (void)e;
+    os_view_pop();
+}
 
 static void build_import_summary(lv_obj_t *r)
 {
@@ -1320,7 +1422,9 @@ static void build_import_summary(lv_obj_t *r)
 static void ics_pick_cb(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i < 0 || i >= s_nics) return;
+    if (i < 0 || i >= s_nics) {
+        return;
+    }
     os_haptic_click();
     snprintf(s_ics_picked, sizeof s_ics_picked, "%s", s_ics[i].name);
     snprintf(s_ics_path, sizeof s_ics_path, "/sdcard/%s", s_ics[i].name);
@@ -1333,8 +1437,8 @@ static void ics_pick_cb(lv_event_t *e)
 }
 
 static lv_obj_t *s_card_root;
-static char      s_export_msg[160];   /* what the last export did, shown once */
-static uint32_t  s_export_colour;
+static char s_export_msg[160];   /* what the last export did, shown once */
+static uint32_t s_export_colour;
 
 static void build_import_list(lv_obj_t *r);
 
@@ -1364,13 +1468,19 @@ static void build_import_list(lv_obj_t *r)
     view_root(r);
     lv_obj_t *h = cap(r, T(T_CARD_TITLE), 0xe6edf3);
     lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
-    if (!board_sd_mounted()) { cap(r, T(T_NO_CARD), 0x8a949e); return; }
+    if (!board_sd_mounted()) {
+        cap(r, T(T_NO_CARD), 0x8a949e);
+        return;
+    }
 
     cap(r, T(T_TO_CARD), 0x8a949e);
     int n = svc_calendar_count();
     char label[64];
-    if (n == 1) snprintf(label, sizeof label, "%s", T(T_EXPORT_1));
-    else        snprintf(label, sizeof label, T(T_EXPORT_N), n);
+    if (n == 1) {
+        snprintf(label, sizeof label, "%s", T(T_EXPORT_1));
+    } else {
+        snprintf(label, sizeof label, T(T_EXPORT_N), n);
+    }
     lv_obj_t *er = row(r);
     lv_obj_t *eb = btn(er, label, 0x1f6feb, export_cb);
     lv_obj_set_height(eb, OS_ROW_MIN);
@@ -1397,7 +1507,10 @@ static void build_import_list(lv_obj_t *r)
     lv_obj_t *from = cap(r, T(T_FROM_CARD), 0x8a949e);
     lv_obj_set_style_pad_top(from, 16, LV_PART_MAIN);
     ics_scan_card();
-    if (s_nics == 0) { cap(r, T(T_NO_ICS), 0x8a949e); return; }
+    if (s_nics == 0) {
+        cap(r, T(T_NO_ICS), 0x8a949e);
+        return;
+    }
     for (int i = 0; i < s_nics; i++) {
         lv_obj_t *b = lv_button_create(r);
         lv_obj_set_width(b, LV_PCT(100));
@@ -1416,7 +1529,10 @@ static void build_import_list(lv_obj_t *r)
     }
 }
 
-static void card_destroy(void) { s_card_root = NULL; }
+static void card_destroy(void)
+{
+    s_card_root = NULL;
+}
 
 static void import_cb(lv_event_t *e)
 {
@@ -1442,13 +1558,17 @@ static void on_resume(void)
      * almost always to redraw exactly what is already there. The service
      * counts its own changes, which is the one thing this cannot tell for
      * itself. */
-    if (s_root && svc_calendar_revision() != s_seen_rev) build();
+    if (s_root && svc_calendar_revision() != s_seen_rev) {
+        build();
+    }
 }
 
 static void go_up(lv_event_t *ev)
 {
     (void)ev;
-    if (s_level == LV_YEARS) return;
+    if (s_level == LV_YEARS) {
+        return;
+    }
     os_haptic_click();
     s_level = (s_level == LV_MONTH) ? LV_YEAR : LV_YEARS;
     build();
@@ -1458,10 +1578,14 @@ static void step(int delta)
 {
     if (s_level == LV_YEAR) {
         int y = s_year + delta;
-        if (y < CAL_YEAR_MIN || y > CAL_YEAR_MAX) return;
+        if (y < CAL_YEAR_MIN || y > CAL_YEAR_MAX) {
+            return;
+        }
         s_year = y;
     } else if (s_level == LV_MONTH) {
-        if (!cal_add_months(&s_year, &s_month, delta)) return;
+        if (!cal_add_months(&s_year, &s_month, delta)) {
+            return;
+        }
     } else {
         return;
     }
@@ -1469,8 +1593,16 @@ static void step(int delta)
     build();
 }
 
-static void prev_cb(lv_event_t *ev) { (void)ev; step(-1); }
-static void next_cb(lv_event_t *ev) { (void)ev; step(1); }
+static void prev_cb(lv_event_t *ev)
+{
+    (void)ev;
+    step(-1);
+}
+static void next_cb(lv_event_t *ev)
+{
+    (void)ev;
+    step(1);
+}
 
 static void today_cb(lv_event_t *ev)
 {
@@ -1478,7 +1610,9 @@ static void today_cb(lv_event_t *ev)
     os_haptic_click();
     s_year = s_today_y;
     s_month = s_today_m;
-    s_sel_y = s_today_y; s_sel_m = s_today_m; s_sel_d = s_today_d;
+    s_sel_y = s_today_y;
+    s_sel_m = s_today_m;
+    s_sel_d = s_today_d;
     s_level = LV_MONTH;
     build();
 }
@@ -1488,17 +1622,24 @@ static void today_cb(lv_event_t *ev)
 static void on_gesture(lv_event_t *ev)
 {
     (void)ev;
-    if (s_level != LV_YEAR) return;
+    if (s_level != LV_YEAR) {
+        return;
+    }
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
-    if (d == LV_DIR_LEFT) step(1);
-    else if (d == LV_DIR_RIGHT) step(-1);
+    if (d == LV_DIR_LEFT) {
+        step(1);
+    } else if (d == LV_DIR_RIGHT) {
+        step(-1);
+    }
 }
 
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
     bool ls = landscape();
-    if (ls == s_was_landscape) return;
+    if (ls == s_was_landscape) {
+        return;
+    }
     s_was_landscape = ls;
     build();
 }
@@ -1529,7 +1670,9 @@ static void build(void)
 {
     /* Whatever prompted it, this frame is the calendar as it is now. */
     s_seen_rev = svc_calendar_revision();
-    if (!s_root) return;
+    if (!s_root) {
+        return;
+    }
     lv_async_call_cancel(position_month, NULL);
     lv_obj_clean(s_root);
     s_scroller = NULL;
@@ -1539,8 +1682,7 @@ static void build(void)
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_bottom(bar, 8, LV_PART_MAIN);
 
     lv_obj_t *left = plain(bar);
@@ -1558,17 +1700,26 @@ static void build(void)
     s_title = lv_label_create(left);
     lv_obj_set_style_text_color(s_title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     switch (s_level) {
-        case LV_YEARS: lv_label_set_text(s_title, T(T_YEARS)); break;
-        case LV_YEAR:  lv_label_set_text_fmt(s_title, "%d", s_year); break;
-        default:       lv_label_set_text_fmt(s_title, "%s %d",
-                                             os_time_month_name(s_month), s_year); break;
+    case LV_YEARS:
+        lv_label_set_text(s_title, T(T_YEARS));
+        break;
+    case LV_YEAR:
+        lv_label_set_text_fmt(s_title, "%d", s_year);
+        break;
+    default:
+        lv_label_set_text_fmt(s_title, "%s %d", os_time_month_name(s_month), s_year);
+        break;
     }
 
     s_up = lv_label_create(left);
     lv_obj_set_style_text_color(s_up, lv_color_hex(0x4c8dff), LV_PART_MAIN);
-    if (s_level == LV_YEARS)     lv_label_set_text(s_up, "");
-    else if (s_level == LV_YEAR) lv_label_set_text_fmt(s_up, LV_SYMBOL_UP " %s", T(T_YEARS));
-    else                         lv_label_set_text_fmt(s_up, LV_SYMBOL_UP " %d", s_year);
+    if (s_level == LV_YEARS) {
+        lv_label_set_text(s_up, "");
+    } else if (s_level == LV_YEAR) {
+        lv_label_set_text_fmt(s_up, LV_SYMBOL_UP " %s", T(T_YEARS));
+    } else {
+        lv_label_set_text_fmt(s_up, LV_SYMBOL_UP " %d", s_year);
+    }
 
     lv_obj_t *right = plain(bar);
     lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -1634,9 +1785,15 @@ static void build(void)
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
 
     switch (s_level) {
-        case LV_YEARS: build_years(); break;
-        case LV_YEAR:  build_year(); break;
-        default:       build_month(); break;
+    case LV_YEARS:
+        build_years();
+        break;
+    case LV_YEAR:
+        build_year();
+        break;
+    default:
+        build_month();
+        break;
     }
 }
 
@@ -1648,7 +1805,9 @@ static bool s_pending;
 static void open_pending(void *arg)
 {
     (void)arg;
-    if (!s_pending || !s_root) return;
+    if (!s_pending || !s_root) {
+        return;
+    }
     s_pending = false;
     s_ev = s_pending_ev;
     s_ev_new = true;
@@ -1661,9 +1820,13 @@ static void open_pending(void *arg)
 
 bool app_calendar_create_from(const char *payload)
 {
-    if (!payload) return false;
+    if (!payload) {
+        return false;
+    }
     ical_event_t e;
-    if (ical_parse(payload, strlen(payload), &e, 1) != 1 || !e.start.year) return false;
+    if (ical_parse(payload, strlen(payload), &e, 1) != 1 || !e.start.year) {
+        return false;
+    }
     s_pending_ev = e;
     s_pending = true;
     os_app_open("calendar");
@@ -1676,14 +1839,17 @@ static void on_create(lv_obj_t *root)
     read_today();
     s_year = s_today_y;
     s_month = s_today_m;
-    s_sel_y = s_today_y; s_sel_m = s_today_m; s_sel_d = s_today_d;
+    s_sel_y = s_today_y;
+    s_sel_m = s_today_m;
+    s_sel_d = s_today_d;
     /* Behind the editor, the month the event is in: Save comes back here, and
      * the new dot should be on screen rather than months away. */
-    if (s_pending && s_pending_ev.start.year >= CAL_YEAR_MIN &&
-        s_pending_ev.start.year <= CAL_YEAR_MAX) {
+    if (s_pending && s_pending_ev.start.year >= CAL_YEAR_MIN && s_pending_ev.start.year <= CAL_YEAR_MAX) {
         s_year = s_pending_ev.start.year;
         s_month = s_pending_ev.start.month;
-        s_sel_y = s_year; s_sel_m = s_month; s_sel_d = s_pending_ev.start.day;
+        s_sel_y = s_year;
+        s_sel_m = s_month;
+        s_sel_d = s_pending_ev.start.day;
     }
     s_level = LV_MONTH;
     s_was_landscape = landscape();
@@ -1698,7 +1864,9 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_event_cb(root, on_gesture, LV_EVENT_GESTURE, NULL);
 
     build();
-    if (s_pending) lv_async_call(open_pending, NULL);
+    if (s_pending) {
+        lv_async_call(open_pending, NULL);
+    }
 }
 
 static void on_destroy(void)
@@ -1709,7 +1877,10 @@ static void on_destroy(void)
     s_win_n = 0;
 }
 
-static const char *name(void) { return T(T_NAME); }
+static const char *name(void)
+{
+    return T(T_NAME);
+}
 
 static const os_app_t APP = {
     .id = "calendar",
@@ -1722,7 +1893,6 @@ static const os_app_t APP = {
     .notifies = true,
 };
 
-
 /* --- the words the service posts ------------------------------------------ */
 
 static void reminder_words(const ical_event_t *e, int minutes, char *out, size_t max)
@@ -1732,16 +1902,22 @@ static void reminder_words(const ical_event_t *e, int minutes, char *out, size_t
     /* "in 15 min", "now", "10 min ago" — and the clock time either way, which
      * is the part that stays true however long the notification sits there. */
     char rel[32];
-    if (minutes > 1)       snprintf(rel, sizeof rel, T(T_IN_MIN), minutes);
-    else if (minutes >= 0) snprintf(rel, sizeof rel, "%s", T(T_NOW));
-    else                   snprintf(rel, sizeof rel, T(T_AGO_MIN), -minutes);
+    if (minutes > 1) {
+        snprintf(rel, sizeof rel, T(T_IN_MIN), minutes);
+    } else if (minutes >= 0) {
+        snprintf(rel, sizeof rel, "%s", T(T_NOW));
+    } else {
+        snprintf(rel, sizeof rel, T(T_AGO_MIN), -minutes);
+    }
 
-    if (e->location[0]) snprintf(out, max, "%s · %s · %s", rel, at, e->location);
-    else                snprintf(out, max, "%s · %s", rel, at);
+    if (e->location[0]) {
+        snprintf(out, max, "%s · %s · %s", rel, at, e->location);
+    } else {
+        snprintf(out, max, "%s · %s", rel, at);
+    }
 }
 
-static void birthday_words(const char names[][64], int n, char *title, size_t tmax,
-                           char *body, size_t bmax)
+static void birthday_words(const char names[][64], int n, char *title, size_t tmax, char *body, size_t bmax)
 {
     snprintf(title, tmax, "%s", T(T_BIRTHDAY));
     if (n == 1) {
@@ -1753,7 +1929,9 @@ static void birthday_words(const char names[][64], int n, char *title, size_t tm
     size_t o = 0;
     for (int i = 0; i < n && o + 2 < bmax; i++) {
         int w = snprintf(body + o, bmax - o, "%s%s", i ? ", " : "", names[i]);
-        if (w < 0 || (size_t)w >= bmax - o) break;
+        if (w < 0 || (size_t)w >= bmax - o) {
+            break;
+        }
         o += (size_t)w;
     }
 }

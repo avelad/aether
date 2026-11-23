@@ -52,7 +52,7 @@
 #include <lib/subghz/protocols/princeton.h>
 #include <lib/subghz/protocols/smc5326.h>
 
-static const SubGhzProtocol* const subghz_protocol_registry_items[] = {
+static const SubGhzProtocol *const subghz_protocol_registry_items[] = {
     /* The three that cover most gates and barriers in Europe. */
     &subghz_protocol_princeton,
     &subghz_protocol_came,
@@ -92,14 +92,19 @@ static const SubGhzProtocol* const subghz_protocol_registry_items[] = {
  *
  * Matched by name because that is what a decoder reports and what travels into
  * a saved file; the vtable carries no such flag. */
-static const char* const kRollingProtocols[] = {
+static const char *const kRollingProtocols[] = {
     SUBGHZ_PROTOCOL_NICE_FLOR_S_NAME,
 };
 
-bool flipper_subghz_protocol_is_rolling(const char* name) {
-    if(!name) return false;
-    for(size_t i = 0; i < sizeof(kRollingProtocols) / sizeof(kRollingProtocols[0]); i++) {
-        if(strcmp(name, kRollingProtocols[i]) == 0) return true;
+bool flipper_subghz_protocol_is_rolling(const char *name)
+{
+    if (!name) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(kRollingProtocols) / sizeof(kRollingProtocols[0]); i++) {
+        if (strcmp(name, kRollingProtocols[i]) == 0) {
+            return true;
+        }
     }
     return false;
 }

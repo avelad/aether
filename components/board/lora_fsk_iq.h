@@ -26,7 +26,7 @@ extern "C" {
 #endif
 
 typedef struct {
-    size_t   pulse;     /* the run being written */
+    size_t pulse;     /* the run being written */
     uint64_t start_us;  /* where that run starts, from the first */
     uint64_t done;      /* pairs of that run already written */
     uint32_t phase;     /* the phasor's angle, a full turn = 2^32 */
@@ -38,9 +38,8 @@ uint64_t lora_fsk_iq_pairs(const int32_t *pulses, size_t count, uint32_t rate_hz
 /* Writes up to max_pairs interleaved I, Q pairs into out (2 * max_pairs
  * bytes) from *cur on, |I + jQ| = radius. Returns the pairs written: 0 once
  * the list is done. */
-size_t lora_fsk_iq_fill(const int32_t *pulses, size_t count, uint32_t rate_hz,
-                        uint32_t dev_hz, int radius, lora_fsk_iq_cursor *cur,
-                        int8_t *out, size_t max_pairs);
+size_t lora_fsk_iq_fill(const int32_t *pulses, size_t count, uint32_t rate_hz, uint32_t dev_hz, int radius,
+    lora_fsk_iq_cursor *cur, int8_t *out, size_t max_pairs);
 
 #ifdef __cplusplus
 }

@@ -43,23 +43,23 @@ extern "C" {
 #define SPEC_ROWS      160
 /* A cell nothing has been measured into. Below any reading the chip can give
  * (its floor is about -110), so a maximum over it is the reading itself. */
-#define SPEC_NONE      (-128)
+#define SPEC_NONE (-128)
 
 #define SPEC_MARGIN_DB 12.0f
 
 typedef struct {
     uint16_t n;             /* steps */
-    uint8_t  row_sweeps;    /* sweeps folded into one row */
-    uint8_t  in_row;        /* sweeps folded into the row being built */
+    uint8_t row_sweeps;    /* sweeps folded into one row */
+    uint8_t in_row;        /* sweeps folded into the row being built */
     uint16_t head;          /* the next row slot */
     uint16_t rows_done;     /* completed rows, up to SPEC_ROWS */
     uint32_t sweeps;
 
-    int8_t  *rows;          /* SPEC_ROWS * n, caller's buffer (PSRAM) */
-    int8_t   cur[SPEC_STEPS_MAX];     /* the row being built */
-    int8_t   last[SPEC_STEPS_MAX];    /* the last sweep */
-    float    floor_[SPEC_STEPS_MAX];  /* SPEC_NONE until first read */
-    float    wobble[SPEC_STEPS_MAX];  /* mean distance from the floor */
+    int8_t *rows;          /* SPEC_ROWS * n, caller's buffer (PSRAM) */
+    int8_t cur[SPEC_STEPS_MAX];     /* the row being built */
+    int8_t last[SPEC_STEPS_MAX];    /* the last sweep */
+    float floor_[SPEC_STEPS_MAX];  /* SPEC_NONE until first read */
+    float wobble[SPEC_STEPS_MAX];  /* mean distance from the floor */
 } spec_acc_t;
 
 /* `rows` must hold SPEC_ROWS * n bytes. n is clamped to SPEC_STEPS_MAX and

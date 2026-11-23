@@ -12,8 +12,6 @@
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
 #include "esp_serial_slave_link/essl_sdio.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "mbedtls/sha256.h"
 #include "rid_link.h"
 #include "board.h"
@@ -25,12 +23,12 @@ static const char *TAG = "coproc";
  * t_display_p4_config.h before driver 2.3.0) and this session watched
  * esp-hosted enumerate over them on the board. The UART alternative would have
  * meant re-muxing two of these same lines and confirming it with a scope. */
-#define PIN_CLK  18
-#define PIN_CMD  19
-#define PIN_D0   14
-#define PIN_D1   15
-#define PIN_D2   16
-#define PIN_D3   17
+#define PIN_CLK 18
+#define PIN_CMD 19
+#define PIN_D0  14
+#define PIN_D1  15
+#define PIN_D2  16
+#define PIN_D3  17
 
 /* 20 MHz, not the 40 the host will happily negotiate and esp-hosted defaults
  * to. The link carries small frames and an occasional firmware image; the
@@ -55,12 +53,12 @@ static const char *TAG = "coproc";
  * delimiter closes the fragment. It is not the bus.)
  *
  * Raise this when the far chip can fill it, and measure again -- not before. */
-#define LINK_KHZ  20000
+#define LINK_KHZ 20000
 
 /* SLCHOST_SLC0_RX_NEW_PACKET_INT, from the co-processor's sdio_slc_host_reg.h.
  * Named here rather than included because that header is the C6's, and this is
  * the P4's build. */
-#define LINK_INT_NEW_PACKET  (1u << 23)
+#define LINK_INT_NEW_PACKET (1u << 23)
 
 /* THE SLAVE'S SIDE OF THE READ, ADDRESSED DIRECTLY.
  *
@@ -74,10 +72,10 @@ static const char *TAG = "coproc";
  * LINK_CMD53_END    reads are addressed BACKWARDS from here: the address is
  *                   the end minus the length, which is how the slave learns
  *                   how much of its stream the host is claiming. */
-#define LINK_PKT_LEN_REG  0x060
-#define LINK_CMD53_END    0x1F800
-#define LINK_BYTE_MAX     0x100000
-#define LINK_BYTE_MASK    0x0FFFFF
+#define LINK_PKT_LEN_REG 0x060
+#define LINK_CMD53_END   0x1F800
+#define LINK_BYTE_MAX    0x100000
+#define LINK_BYTE_MASK   0x0FFFFF
 
 /* The co-processor's receive buffers are 512 bytes and a rid_link frame fits
  * one of them, asserted at its end. Sending more per packet would make it
@@ -87,7 +85,7 @@ static const char *TAG = "coproc";
  * co-processor's link.c, because ESSL counts the far side's buffers in units
  * of it. It is not the size of anything read in the other direction -- that is
  * READ_MAX, below, and the two are deliberately different now. */
-#define PACKET_MAX  1600
+#define PACKET_MAX 1600
 
 /* HOW MUCH TO TAKE PER TRANSACTION, C6 -> P4. Not the size of a frame.
  *
@@ -107,7 +105,7 @@ static const char *TAG = "coproc";
  * sends in stream mode -- SDIO_SLAVE_SEND_STREAM in its link.c. In packet mode
  * the length register never offers more than a single frame however large a
  * buffer is held up to it. */
-#define READ_MAX  8192
+#define READ_MAX 8192
 
 /* Transfers are read and written by DMA, so the buffers are internal, aligned
  * and long-lived rather than stack arrays. Short packets still take the host's
@@ -168,7 +166,10 @@ static inline bool bus_lock(uint32_t ms)
 {
     return s_bus != NULL && xSemaphoreTakeRecursive(s_bus, pdMS_TO_TICKS(ms)) == pdTRUE;
 }
-static inline void bus_unlock(void) { xSemaphoreGiveRecursive(s_bus); }
+static inline void bus_unlock(void)
+{
+    xSemaphoreGiveRecursive(s_bus);
+}
 static uint32_t s_polls, s_waits, s_us_avail, s_us_take, s_us_wait, s_us_parse;
 
 static bool bus_up(void)
@@ -196,36 +197,54 @@ static bool bus_up(void)
     host.slot = SDMMC_HOST_SLOT_1;
 
     sdmmc_slot_config_t slot = {
-        .clk = PIN_CLK, .cmd = PIN_CMD,
-        .d0 = PIN_D0, .d1 = PIN_D1, .d2 = PIN_D2, .d3 = PIN_D3,
-        .cd = SDMMC_SLOT_NO_CD, .wp = SDMMC_SLOT_NO_WP,
+        .clk = PIN_CLK,
+        .cmd = PIN_CMD,
+        .d0 = PIN_D0,
+        .d1 = PIN_D1,
+        .d2 = PIN_D2,
+        .d3 = PIN_D3,
+        .cd = SDMMC_SLOT_NO_CD,
+        .wp = SDMMC_SLOT_NO_WP,
         .width = 4,
         .flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP,
     };
 
-    if (sdmmc_host_init() != ESP_OK) return false;
-    if (sdmmc_host_init_slot(SDMMC_HOST_SLOT_1, &slot) != ESP_OK) return false;
+    if (sdmmc_host_init() != ESP_OK) {
+        return false;
+    }
+    if (sdmmc_host_init_slot(SDMMC_HOST_SLOT_1, &slot) != ESP_OK) {
+        return false;
+    }
     if (sdmmc_card_init(&host, &s_card) != ESP_OK) {
         ESP_LOGE(TAG, "the co-processor did not enumerate");
         return false;
     }
 
     if (!s_reg) {
-        s_reg = heap_caps_aligned_alloc(DMA_ALIGN, LINK_REG_READ,
-                                        MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!s_reg) return false;
+        s_reg = heap_caps_aligned_alloc(DMA_ALIGN, LINK_REG_READ, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!s_reg) {
+            return false;
+        }
     }
     /* Recursive: request() takes it to send and then calls pump(), which takes
      * it again to read the answer. */
     if (s_bus == NULL) {
         s_bus = xSemaphoreCreateRecursiveMutex();
-        if (s_bus == NULL) return false;
+        if (s_bus == NULL) {
+            return false;
+        }
     }
 
-    const essl_sdio_config_t cfg = { .card = &s_card, .recv_buffer_size = PACKET_MAX };
-    if (essl_sdio_init_dev(&s_essl, &cfg) != ESP_OK) return false;
-    if (essl_init(s_essl, 1000) != ESP_OK) return false;
-    if (essl_wait_for_ready(s_essl, 5000) != ESP_OK) return false;
+    const essl_sdio_config_t cfg = {.card = &s_card, .recv_buffer_size = PACKET_MAX};
+    if (essl_sdio_init_dev(&s_essl, &cfg) != ESP_OK) {
+        return false;
+    }
+    if (essl_init(s_essl, 1000) != ESP_OK) {
+        return false;
+    }
+    if (essl_wait_for_ready(s_essl, 5000) != ESP_OK) {
+        return false;
+    }
 
     /* LET THE FAR CHIP KNOCK, INSTEAD OF ASKING IT EVERY 20 ms.
      *
@@ -247,10 +266,11 @@ static bool bus_up(void)
      * NEITHER FAILURE IS FATAL, DELIBERATELY. If this does not take, pump()
      * polls: its wait has a timeout, so the worst case is the polling
      * interval rather than a link that never wakes. */
-    if (sdmmc_io_enable_int(&s_card) != ESP_OK)
+    if (sdmmc_io_enable_int(&s_card) != ESP_OK) {
         ESP_LOGW(TAG, "no SDIO interrupt line; falling back to polling");
-    else if (essl_set_intr_ena(s_essl, LINK_INT_NEW_PACKET, 200) != ESP_OK)
+    } else if (essl_set_intr_ena(s_essl, LINK_INT_NEW_PACKET, 200) != ESP_OK) {
         ESP_LOGW(TAG, "the co-processor would not enable its interrupt; polling");
+    }
 
     return true;
 }
@@ -284,8 +304,9 @@ static bool bus_up(void)
  * here, and ESSL's copy of it is not consulted. */
 static bool link_avail(uint32_t *out)
 {
-    if (sdmmc_io_read_bytes(&s_card, 1, LINK_PKT_LEN_REG, s_reg, LINK_REG_READ) != ESP_OK)
+    if (sdmmc_io_read_bytes(&s_card, 1, LINK_PKT_LEN_REG, s_reg, LINK_REG_READ) != ESP_OK) {
         return false;
+    }
 
     uint32_t total;
     memcpy(&total, s_reg, sizeof total);
@@ -305,8 +326,9 @@ static bool link_take(uint8_t *buf, uint32_t len)
      * far side past data it never sent. */
     const uint32_t blocks = (len + 511u) & ~511u;
 
-    if (sdmmc_io_read_blocks(&s_card, 1, LINK_CMD53_END - len, buf, blocks) != ESP_OK)
+    if (sdmmc_io_read_blocks(&s_card, 1, LINK_CMD53_END - len, buf, blocks) != ESP_OK) {
         return false;
+    }
 
     s_rx_taken = (s_rx_taken + len) % LINK_BYTE_MAX;
     s_wire_bytes += blocks;   /* what the bus really moved, padding and all */
@@ -316,7 +338,9 @@ static bool link_take(uint8_t *buf, uint32_t len)
 
 bool coproc_start(void)
 {
-    if (s_up) return true;
+    if (s_up) {
+        return true;
+    }
 
     /* FROM COLD, ALWAYS. Whatever was on the other side was mid-conversation
      * with somebody -- the factory firmware, a previous run of ours, an
@@ -329,7 +353,10 @@ bool coproc_start(void)
 
     rid_link_rx_init(&s_rx);
     s_rx_taken = 0;                       /* the far chip just started counting */
-    if (!bus_up()) { coproc_stop(); return false; }
+    if (!bus_up()) {
+        coproc_stop();
+        return false;
+    }
     s_up = true;
     ESP_LOGI(TAG, "link up");
     return true;
@@ -337,7 +364,10 @@ bool coproc_start(void)
 
 void coproc_stop(void)
 {
-    if (s_essl) { essl_sdio_deinit_dev(s_essl); s_essl = NULL; }
+    if (s_essl) {
+        essl_sdio_deinit_dev(s_essl);
+        s_essl = NULL;
+    }
 
     /* OUR SLOT, NEVER THE PERIPHERAL.
      *
@@ -369,7 +399,10 @@ void coproc_stop(void)
     s_up = false;
 }
 
-bool coproc_is_up(void) { return s_up; }
+bool coproc_is_up(void)
+{
+    return s_up;
+}
 
 /* One request, one reply. The link is otherwise C6->P4 telemetry, so nothing
  * else is competing for the reply and a straight round trip is honest. */
@@ -393,13 +426,150 @@ bool coproc_is_up(void) { return s_up; }
  * this is twenty and not two hundred. */
 #define POLL_IDLE_MS 20
 
-typedef enum { PUMP_ANSWERED, PUMP_DRY, PUMP_FAILED } pump_t;
+typedef enum {
+    PUMP_ANSWERED,
+    PUMP_DRY,
+    PUMP_FAILED
+} pump_t;
 
-static coproc_obs_cb     s_on_obs;
-static coproc_eth_cb     s_on_eth;
-static coproc_sta_cb     s_on_sta;
+static coproc_obs_cb s_on_obs;
+static coproc_eth_cb s_on_eth;
+static coproc_sta_cb s_on_sta;
 static rid_link_status_t s_status;
-static bool              s_have_status;
+static bool s_have_status;
+
+static void wait_for_packet(void)
+{
+    const int64_t t_w = esp_timer_get_time();
+    if (bus_lock(200)) {
+        essl_clear_intr(s_essl, LINK_INT_NEW_PACKET, 0);
+        bus_unlock();
+    }
+    /* NOT UNDER THE LOCK. This is a wait, and a transmit behind it would
+     * be a packet held back for as long as the far side has nothing to
+     * say -- which is exactly when a transmit is most worth sending. */
+    essl_wait_int(s_essl, POLL_IDLE_MS);
+    s_us_wait += (uint32_t)(esp_timer_get_time() - t_w);
+    s_waits++;
+}
+
+/* Routes one frame from the co-processor. PUMP_DRY: not the answer awaited, keep reading. */
+static pump_t frame_dispatch(const rid_link_hdr_t *hdr, const uint8_t *rxbody, uint8_t op, uint8_t *status,
+    uint8_t *out, size_t *outlen)
+{
+    switch (hdr->type) {
+    case RID_LINK_MSG_STATUS:
+        /* The greeting is a version string, the heartbeat is a packed
+         * status. Both are STATUS, told apart by length -- the
+         * greeting predates the struct and is what an older
+         * co-processor sends. */
+        if (hdr->len >= RID_LINK_STATUS_LEN && rid_link_status_decode(rxbody, hdr->len, &s_status)) {
+            s_have_status = true;
+        } else {
+            ESP_LOGI(TAG, "co-processor says: %.*s", (int)hdr->len, rxbody);
+        }
+        return PUMP_DRY;
+
+    case RID_LINK_MSG_LOG:
+        /* Printed beside the P4's own, tagged so it is never mistaken
+         * for it. The co-processor has no console of its own. */
+        ESP_LOGI(TAG, "c6| %.*s", (int)hdr->len, rxbody);
+        return PUMP_DRY;
+
+    case RID_LINK_MSG_BLE_OBS: {
+        if (!s_on_obs) {
+            return PUMP_DRY;
+        }
+        coproc_obs_t o = {.kind = RID_LINK_MSG_BLE_OBS};
+        if (rid_link_ble_obs_decode(rxbody, hdr->len, &o.ble)) {
+            s_on_obs(&o);
+        }
+        return PUMP_DRY;
+    }
+
+    case RID_LINK_MSG_WIFI_OBS: {
+        if (!s_on_obs) {
+            return PUMP_DRY;
+        }
+        coproc_obs_t o = {.kind = RID_LINK_MSG_WIFI_OBS};
+        if (rid_link_wifi_obs_decode(rxbody, hdr->len, &o.wifi)) {
+            s_on_obs(&o);
+        }
+        return PUMP_DRY;
+    }
+
+    case RID_LINK_MSG_ODID: {
+        if (!s_on_obs) {
+            return PUMP_DRY;
+        }
+        coproc_obs_t o = {.kind = RID_LINK_MSG_ODID};
+        if (rid_link_odid_decode(rxbody, hdr->len, &o.odid)) {
+            s_on_obs(&o);
+        }
+        return PUMP_DRY;
+    }
+
+    case RID_LINK_MSG_GATT: {
+        if (!s_on_obs) {
+            return PUMP_DRY;
+        }
+        coproc_obs_t o = {.kind = RID_LINK_MSG_GATT};
+        if (rid_link_gatt_decode(rxbody, hdr->len, &o.gatt)) {
+            s_on_obs(&o);
+        }
+        return PUMP_DRY;
+    }
+
+    case RID_LINK_MSG_ETH:
+        /* Straight through. No table, no copy, no queue of our own:
+         * the netif below takes it into lwIP and everything past that
+         * is somebody else's buffer discipline. */
+        if (s_on_eth) {
+            s_on_eth(rxbody, hdr->len);
+        }
+        return PUMP_DRY;
+
+    case RID_LINK_MSG_STA: {
+        if (!s_on_sta) {
+            return PUMP_DRY;
+        }
+        rid_link_sta_t st;
+        if (rid_link_sta_decode(rxbody, hdr->len, &st)) {
+            s_on_sta(&st);
+        }
+        return PUMP_DRY;
+    }
+
+    case RID_LINK_MSG_LINK_TEST:
+        /* Filler. Counted and dropped -- see coproc_link_test(). */
+        s_test_frames++;
+        s_test_payload += hdr->len;
+        return PUMP_DRY;
+
+    case RID_LINK_MSG_RSP:
+        if (op == NO_OP || hdr->len < 2) {
+            return PUMP_DRY;
+        }
+        if (rxbody[0] != op) {
+            return PUMP_DRY;      /* an answer to something else */
+        }
+        if (status) {
+            *status = rxbody[1];
+        }
+        if (out && outlen) {
+            const size_t extra = hdr->len - 2;
+            if (extra > *outlen) {
+                return PUMP_FAILED;
+            }
+            memcpy(out, rxbody + 2, extra);
+            *outlen = extra;
+        }
+        return PUMP_ANSWERED;
+
+    default:
+        return PUMP_DRY;
+    }
+}
 
 /* A DEADLINE, NOT A PACKET COUNT.
  *
@@ -410,22 +580,25 @@ static bool              s_have_status;
  * as a link failure while the image was in fact being verified. What the
  * caller means is "wait this long for my answer", and other traffic is not a
  * reason to stop waiting -- it is the reason to keep reading. */
-static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
-                   uint8_t *status, uint8_t *out, size_t *outlen)
+static pump_t pump(
+    uint32_t budget_ms, uint32_t wait_ms, uint8_t op, uint8_t *status, uint8_t *out, size_t *outlen)
 {
     const int64_t deadline = esp_timer_get_time() + (int64_t)budget_ms * 1000;
     static uint8_t *pkt;
     if (!pkt) {
-        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(READ_MAX),
-                                      MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!pkt) return PUMP_FAILED;
+        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(READ_MAX), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!pkt) {
+            return PUMP_FAILED;
+        }
     }
     /* Static for the same reason as the scratch above: one reader. */
     static uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
     rid_link_hdr_t hdr;
 
     for (;;) {
-        if (esp_timer_get_time() > deadline) break;
+        if (esp_timer_get_time() > deadline) {
+            break;
+        }
 
         /* ASK HOW MUCH IS THERE, THEN TAKE ALL OF IT IN ONE TRANSACTION.
          *
@@ -455,14 +628,15 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
          * priority. The waiting is done below, on the interrupt. */
         uint32_t avail = 0;
         const int64_t t_a = esp_timer_get_time();
-        if (!bus_lock(200)) continue;          /* somebody else is mid-transfer */
+        if (!bus_lock(200)) {
+            continue;          /* somebody else is mid-transfer */
+        }
         const bool ok_avail = link_avail(&avail);
         bus_unlock();
         s_us_avail += (uint32_t)(esp_timer_get_time() - t_a);
         s_polls++;
         if (!ok_avail) {
-            if (op == NO_OP) return PUMP_DRY;
-            return PUMP_FAILED;
+            return op == NO_OP ? PUMP_DRY : PUMP_FAILED;
         }
 
         if (avail == 0) {
@@ -479,17 +653,7 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
              * raises a bit we then wipe, and is not seen until the wait times
              * out. That is bounded by POLL_IDLE_MS, the polling latency, so the
              * rare case is a short delay rather than a stall. */
-            const int64_t t_w = esp_timer_get_time();
-            if (bus_lock(200)) {
-                essl_clear_intr(s_essl, LINK_INT_NEW_PACKET, 0);
-                bus_unlock();
-            }
-            /* NOT UNDER THE LOCK. This is a wait, and a transmit behind it would
-             * be a packet held back for as long as the far side has nothing to
-             * say -- which is exactly when a transmit is most worth sending. */
-            essl_wait_int(s_essl, POLL_IDLE_MS);
-            s_us_wait += (uint32_t)(esp_timer_get_time() - t_w);
-            s_waits++;
+            wait_for_packet();
             continue;
         }
 
@@ -497,17 +661,20 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
          * left stays in the slave's stream and the next pass round this loop
          * claims it. READ_MAX is a whole number of blocks, so the rounding
          * inside link_take() can never overrun the buffer. */
-        if (avail > READ_MAX) avail = READ_MAX;
+        if (avail > READ_MAX) {
+            avail = READ_MAX;
+        }
 
         const size_t got = avail;
         const int64_t t_t = esp_timer_get_time();
-        if (!bus_lock(200)) continue;
+        if (!bus_lock(200)) {
+            continue;
+        }
         const bool ok_take = link_take(pkt, avail);
         bus_unlock();
         s_us_take += (uint32_t)(esp_timer_get_time() - t_t);
         if (!ok_take) {
-            if (op == NO_OP) return PUMP_DRY;
-            return PUMP_FAILED;
+            return op == NO_OP ? PUMP_DRY : PUMP_FAILED;
         }
         const int64_t t_p = esp_timer_get_time();
 
@@ -516,104 +683,28 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
          * to append single bytes -- MEASURED at 216 us of the 267 us it took to
          * parse a frame, against 50 us for the COBS and CRC passes that are the
          * actual work. Identical decoding; test/host asserts that directly. */
-        for (size_t i = 0; i < got; ) {
+        for (size_t i = 0; i < got;) {
             bool have = false;
             i += rid_link_rx_block(&s_rx, pkt + i, got - i, &hdr, rxbody, &have);
-            if (!have) continue;
-
-            switch (hdr.type) {
-            case RID_LINK_MSG_STATUS:
-                /* The greeting is a version string, the heartbeat is a packed
-                 * status. Both are STATUS, told apart by length -- the
-                 * greeting predates the struct and is what an older
-                 * co-processor sends. */
-                if (hdr.len >= RID_LINK_STATUS_LEN &&
-                    rid_link_status_decode(rxbody, hdr.len, &s_status)) {
-                    s_have_status = true;
-                } else {
-                    ESP_LOGI(TAG, "co-processor says: %.*s", (int)hdr.len, rxbody);
-                }
-                continue;
-
-            case RID_LINK_MSG_LOG:
-                /* Printed beside the P4's own, tagged so it is never mistaken
-                 * for it. The co-processor has no console of its own. */
-                ESP_LOGI(TAG, "c6| %.*s", (int)hdr.len, rxbody);
-                continue;
-
-            case RID_LINK_MSG_BLE_OBS: {
-                if (!s_on_obs) continue;
-                coproc_obs_t o = { .kind = RID_LINK_MSG_BLE_OBS };
-                if (rid_link_ble_obs_decode(rxbody, hdr.len, &o.ble)) s_on_obs(&o);
+            if (!have) {
                 continue;
             }
 
-            case RID_LINK_MSG_WIFI_OBS: {
-                if (!s_on_obs) continue;
-                coproc_obs_t o = { .kind = RID_LINK_MSG_WIFI_OBS };
-                if (rid_link_wifi_obs_decode(rxbody, hdr.len, &o.wifi)) s_on_obs(&o);
-                continue;
-            }
-
-            case RID_LINK_MSG_ODID: {
-                if (!s_on_obs) continue;
-                coproc_obs_t o = { .kind = RID_LINK_MSG_ODID };
-                if (rid_link_odid_decode(rxbody, hdr.len, &o.odid)) s_on_obs(&o);
-                continue;
-            }
-
-            case RID_LINK_MSG_GATT: {
-                if (!s_on_obs) continue;
-                coproc_obs_t o = { .kind = RID_LINK_MSG_GATT };
-                if (rid_link_gatt_decode(rxbody, hdr.len, &o.gatt)) s_on_obs(&o);
-                continue;
-            }
-
-            case RID_LINK_MSG_ETH:
-                /* Straight through. No table, no copy, no queue of our own:
-                 * the netif below takes it into lwIP and everything past that
-                 * is somebody else's buffer discipline. */
-                if (s_on_eth) s_on_eth(rxbody, hdr.len);
-                continue;
-
-            case RID_LINK_MSG_STA: {
-                if (!s_on_sta) continue;
-                rid_link_sta_t st;
-                if (rid_link_sta_decode(rxbody, hdr.len, &st)) s_on_sta(&st);
-                continue;
-            }
-
-            case RID_LINK_MSG_LINK_TEST:
-                /* Filler. Counted and dropped -- see coproc_link_test(). */
-                s_test_frames++;
-                s_test_payload += hdr.len;
-                continue;
-
-            case RID_LINK_MSG_RSP:
-                if (op == NO_OP || hdr.len < 2) continue;
-                if (rxbody[0] != op) continue;      /* an answer to something else */
-                if (status) *status = rxbody[1];
-                if (out && outlen) {
-                    const size_t extra = hdr.len - 2;
-                    if (extra > *outlen) return PUMP_FAILED;
-                    memcpy(out, rxbody + 2, extra);
-                    *outlen = extra;
-                }
-                return PUMP_ANSWERED;
-
-            default:
-                continue;
+            const pump_t r = frame_dispatch(&hdr, rxbody, op, status, out, outlen);
+            if (r != PUMP_DRY) {
+                return r;
             }
         }
         s_us_parse += (uint32_t)(esp_timer_get_time() - t_p);
     }
-    if (op != NO_OP)
+    if (op != NO_OP) {
         ESP_LOGW(TAG, "no reply to request 0x%02x in %ums", op, (unsigned)budget_ms);
+    }
     return (op == NO_OP) ? PUMP_DRY : PUMP_FAILED;
 }
 
-static bool request(uint8_t op, const void *arg, size_t arglen,
-                    uint8_t *status, uint8_t *out, size_t *outlen, uint32_t wait_ms)
+static bool request(uint8_t op, const void *arg, size_t arglen, uint8_t *status, uint8_t *out, size_t *outlen,
+    uint32_t wait_ms)
 {
     static uint8_t body[RID_LINK_BODY_MAX];
     if (arglen + 1 > sizeof body) {
@@ -621,27 +712,36 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
         return false;
     }
     body[0] = op;
-    if (arglen) memcpy(body + 1, arg, arglen);
+    if (arglen) {
+        memcpy(body + 1, arg, arglen);
+    }
 
     /* essl rounds the length up to four and reads that much, so this is a real
      * buffer of a known size rather than whatever the stack happens to hold. */
     static uint8_t *frame;
     if (!frame) {
-        frame = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4),
-                                        MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!frame) return false;
+        frame = heap_caps_aligned_alloc(
+            DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!frame) {
+            return false;
+        }
     }
     /* Static: one task owns this link at a time -- svc_scan's, or whoever has
      * borrowed it -- which is the same invariant svc_scan_link_borrow() exists
      * to keep. */
     static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
-    const size_t n = rid_link_frame(RID_LINK_MSG_REQ, s_seq++, body, arglen + 1,
-                                    frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
-    if (n == 0) { ESP_LOGE(TAG, "op %u: could not frame %u bytes", op, (unsigned)arglen); return false; }
+    const size_t n = rid_link_frame(
+        RID_LINK_MSG_REQ, s_seq++, body, arglen + 1, frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
+    if (n == 0) {
+        ESP_LOGE(TAG, "op %u: could not frame %u bytes", op, (unsigned)arglen);
+        return false;
+    }
     /* SAY WHICH HALF FAILED. A send that never left and a reply that never
      * came look identical from the caller, and the co-processor's registers
      * report zero packets in either way. */
-    if (!bus_lock(1000)) return false;
+    if (!bus_lock(1000)) {
+        return false;
+    }
     const esp_err_t sent = essl_send_packet(s_essl, frame, n, wait_ms);
     bus_unlock();
     if (sent != ESP_OK) {
@@ -652,7 +752,9 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
     /* OTA_DATA is answered only on failure -- acknowledging every chunk would
      * halve the throughput of an update that already crawls. A caller that
      * wants no reply passes NULL. */
-    if (!status) return true;
+    if (!status) {
+        return true;
+    }
 
     /* DRAIN UNTIL THE ANSWER, DO NOT READ ONCE.
      *
@@ -679,21 +781,40 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
  * sharing its fate. */
 void coproc_report(void)
 {
-    if (!s_up) { ESP_LOGW(TAG, "no link to report on"); return; }
+    if (!s_up) {
+        ESP_LOGW(TAG, "no link to report on");
+        return;
+    }
 
     static const char *stage_name[] = {
-        "(nothing)", "boot", "link up", "greeted", "looping",
-        "got a frame", "replied",
-        "mode set", "ble port up", "ble task", "ble synced", "listening",
+        "(nothing)",
+        "boot",
+        "link up",
+        "greeted",
+        "looping",
+        "got a frame",
+        "replied",
+        "mode set",
+        "ble port up",
+        "ble task",
+        "ble synced",
+        "listening",
     };
-    uint8_t stage = 0, rx = 0, frames = 0, tx = 0;
-    if (!bus_lock(500)) { ESP_LOGW(TAG, "the link is busy"); return; }
-    essl_read_reg(s_essl, 0, &stage,  200);
-    essl_read_reg(s_essl, 1, &rx,     200);
+    uint8_t stage = 0;
+    uint8_t rx = 0;
+    uint8_t frames = 0;
+    uint8_t tx = 0;
+    if (!bus_lock(500)) {
+        ESP_LOGW(TAG, "the link is busy");
+        return;
+    }
+    essl_read_reg(s_essl, 0, &stage, 200);
+    essl_read_reg(s_essl, 1, &rx, 200);
     essl_read_reg(s_essl, 2, &frames, 200);
-    essl_read_reg(s_essl, 3, &tx,     200);
-    uint8_t log_in = 0, log_out = 0;
-    essl_read_reg(s_essl, 4, &log_in,  200);
+    essl_read_reg(s_essl, 3, &tx, 200);
+    uint8_t log_in = 0;
+    uint8_t log_out = 0;
+    essl_read_reg(s_essl, 4, &log_in, 200);
     essl_read_reg(s_essl, 5, &log_out, 200);
     bus_unlock();
 
@@ -701,10 +822,10 @@ void coproc_report(void)
      * the moment the radio's stages were added, and every new stage printed as
      * "?" -- a diagnostic that had the answer and would not say it. */
     const size_t names = sizeof stage_name / sizeof stage_name[0];
-    ESP_LOGW(TAG, "co-processor: stage %u (%s), %u packets in, %u frames "
-                  "decoded, %u frames out, %u log lines -> %u frames",
-             stage, stage < names ? stage_name[stage] : "?", rx, frames, tx,
-             log_in, log_out);
+    ESP_LOGW(TAG,
+        "co-processor: stage %u (%s), %u packets in, %u frames "
+        "decoded, %u frames out, %u log lines -> %u frames",
+        stage, stage < names ? stage_name[stage] : "?", rx, frames, tx, log_in, log_out);
 }
 
 /* Mirrors LINK_STAGE_LINK_UP in coproc/firmware/main/link.h: the stage our
@@ -716,12 +837,19 @@ void coproc_report(void)
  * USB-TTL flash, and the P4 runs its preparation image for that. */
 static bool s_foreign;
 
-bool coproc_foreign(void) { return s_foreign; }
+bool coproc_foreign(void)
+{
+    return s_foreign;
+}
 
 coproc_fw_t coproc_identify(char *hint, size_t cap)
 {
-    if (hint && cap) hint[0] = '\0';
-    if (!s_up || !bus_lock(500)) return COPROC_FW_UNKNOWN;
+    if (hint && cap) {
+        hint[0] = '\0';
+    }
+    if (!s_up || !bus_lock(500)) {
+        return COPROC_FW_UNKNOWN;
+    }
 
     /* THE STAGE REGISTER IS OURS ALONE. Our firmware writes it before its slave
      * can be enumerated, and a power cycle -- which coproc_start() always does
@@ -734,85 +862,121 @@ coproc_fw_t coproc_identify(char *hint, size_t cap)
      * text; kept only to name it in the log, never as the verdict. */
     uint32_t avail = 0;
     if (hint && cap > 1 && link_avail(&avail) && avail > 0) {
-        if (avail > 512) avail = 512;
-        uint8_t *raw = heap_caps_aligned_alloc(DMA_ALIGN, 512,
-                                               MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (avail > 512) {
+            avail = 512;
+        }
+        uint8_t *raw = heap_caps_aligned_alloc(DMA_ALIGN, 512, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (raw && link_take(raw, avail)) {
             size_t n = 0;
             for (uint32_t i = 0; i < avail && n + 1 < cap; i++) {
                 const uint8_t c = raw[i];
-                if (c >= 0x20 && c < 0x7f) hint[n++] = (char)c;
-                else if (n > 0 && hint[n - 1] != ' ') hint[n++] = ' ';
+                if (c >= 0x20 && c < 0x7f) {
+                    hint[n++] = (char)c;
+                } else if (n > 0 && hint[n - 1] != ' ') {
+                    hint[n++] = ' ';
+                }
             }
-            while (n > 0 && hint[n - 1] == ' ') n--;
+            while (n > 0 && hint[n - 1] == ' ') {
+                n--;
+            }
             hint[n] = '\0';
         }
         free(raw);
     }
     bus_unlock();
 
-    ESP_LOGW(TAG, "identify: stage register %s %u, %u bytes unasked%s%s",
-             read ? "=" : "unreadable,", stage, (unsigned)avail,
-             hint && hint[0] ? ": " : "", hint ? hint : "");
-    if (!read) return COPROC_FW_UNKNOWN;
-    if (stage >= LINK_STAGE_LINK_UP) return COPROC_FW_OURS;
+    ESP_LOGW(TAG, "identify: stage register %s %u, %u bytes unasked%s%s", read ? "=" : "unreadable,", stage,
+        (unsigned)avail, hint && hint[0] ? ": " : "", hint ? hint : "");
+    if (!read) {
+        return COPROC_FW_UNKNOWN;
+    }
+    if (stage >= LINK_STAGE_LINK_UP) {
+        return COPROC_FW_OURS;
+    }
     s_foreign = true;
     return COPROC_FW_FOREIGN;
 }
 
 bool coproc_log_tail(char *out, size_t cap)
 {
-    if (!s_up || !out || cap == 0) return false;
+    if (!s_up || !out || cap == 0) {
+        return false;
+    }
     uint8_t st = 0;
     size_t n = cap - 1;
-    if (!request(RID_LINK_REQ_LOG_TAIL, NULL, 0, &st, (uint8_t *)out, &n, 1000)
-        || st != RID_LINK_ST_OK) return false;
+    if (!request(RID_LINK_REQ_LOG_TAIL, NULL, 0, &st, (uint8_t *)out, &n, 1000) || st != RID_LINK_ST_OK) {
+        return false;
+    }
     out[n] = '\0';
     return true;
 }
 
 bool coproc_version(char *out, size_t cap)
 {
-    if (!s_up || !out || cap == 0) return false;
+    if (!s_up || !out || cap == 0) {
+        return false;
+    }
     uint8_t st = 0;
     uint8_t buf[64];
     size_t len = sizeof buf;
-    if (!request(RID_LINK_REQ_VERSION, NULL, 0, &st, buf, &len, 1000)) return false;
-    if (st != RID_LINK_ST_OK) return false;
-    if (len >= cap) len = cap - 1;
+    if (!request(RID_LINK_REQ_VERSION, NULL, 0, &st, buf, &len, 1000)) {
+        return false;
+    }
+    if (st != RID_LINK_ST_OK) {
+        return false;
+    }
+    if (len >= cap) {
+        len = cap - 1;
+    }
     memcpy(out, buf, len);
     out[len] = '\0';
     return true;
 }
 
-void coproc_on_eth(coproc_eth_cb cb) { s_on_eth = cb; }
-void coproc_on_sta(coproc_sta_cb cb) { s_on_sta = cb; }
-
-bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len, const char *password,
-                        const char *identity, const char *username)
+void coproc_on_eth(coproc_eth_cb cb)
 {
-    if (!s_up || ssid == NULL || ssid_len == 0 || ssid_len > 32) return false;
+    s_on_eth = cb;
+}
+void coproc_on_sta(coproc_sta_cb cb)
+{
+    s_on_sta = cb;
+}
+
+bool coproc_sta_connect(
+    const uint8_t *ssid, size_t ssid_len, const char *password, const char *identity, const char *username)
+{
+    if (!s_up || ssid == NULL || ssid_len == 0 || ssid_len > 32) {
+        return false;
+    }
     const size_t plen = password ? strlen(password) : 0;
     const size_t ulen = username ? strlen(username) : 0;
     /* No username, no Enterprise: an identity on its own is not a join the
      * far side can make, so it is not sent. */
     const size_t ilen = (ulen && identity) ? strlen(identity) : 0;
-    if (plen > RID_LINK_STA_PASS_MAX ||
-        ilen > RID_LINK_STA_IDENT_MAX || ulen > RID_LINK_STA_IDENT_MAX)
+    if (plen > RID_LINK_STA_PASS_MAX || ilen > RID_LINK_STA_IDENT_MAX || ulen > RID_LINK_STA_IDENT_MAX) {
         return false;
+    }
 
     const rid_link_sta_join_t j = {
-        .ssid  = ssid, .ssid_len = (uint8_t)ssid_len,
-        .pass  = (const uint8_t *)password, .pass_len  = (uint8_t)plen,
-        .ident = (const uint8_t *)identity, .ident_len = (uint8_t)ilen,
-        .user  = (const uint8_t *)username, .user_len  = (uint8_t)ulen,
+        .ssid = ssid,
+        .ssid_len = (uint8_t)ssid_len,
+        .pass = (const uint8_t *)password,
+        .pass_len = (uint8_t)plen,
+        .ident = (const uint8_t *)identity,
+        .ident_len = (uint8_t)ilen,
+        .user = (const uint8_t *)username,
+        .user_len = (uint8_t)ulen,
     };
     uint8_t arg[RID_LINK_STA_JOIN_MAX];
     const size_t n = rid_link_sta_join_encode(&j, arg, sizeof arg);
-    if (n == 0) return false;
+    if (n == 0) {
+        return false;
+    }
 
     uint8_t st = 0;
-    if (!request(RID_LINK_REQ_STA_CONNECT, arg, n, &st, NULL, NULL, 3000)) return false;
+    if (!request(RID_LINK_REQ_STA_CONNECT, arg, n, &st, NULL, NULL, 3000)) {
+        return false;
+    }
     if (st != RID_LINK_ST_OK) {
         ESP_LOGE(TAG, "the co-processor would not start the join (status %u)", st);
         return false;
@@ -822,31 +986,36 @@ bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len, const char *passwo
 
 bool coproc_sta_disconnect(void)
 {
-    if (!s_up) return false;
+    if (!s_up) {
+        return false;
+    }
     uint8_t st = 0;
-    return request(RID_LINK_REQ_STA_DISCONNECT, NULL, 0, &st, NULL, NULL, 2000) &&
-           st == RID_LINK_ST_OK;
+    return request(RID_LINK_REQ_STA_DISCONNECT, NULL, 0, &st, NULL, NULL, 2000) && st == RID_LINK_ST_OK;
 }
 
 bool coproc_sta_refresh(void)
 {
-    if (!s_up) return false;
+    if (!s_up) {
+        return false;
+    }
     uint8_t st = 0;
-    return request(RID_LINK_REQ_STA_STATUS, NULL, 0, &st, NULL, NULL, 1000) &&
-           st == RID_LINK_ST_OK;
+    return request(RID_LINK_REQ_STA_STATUS, NULL, 0, &st, NULL, NULL, 1000) && st == RID_LINK_ST_OK;
 }
 
 bool coproc_sta_scan(void)
 {
-    if (!s_up) return false;
+    if (!s_up) {
+        return false;
+    }
     uint8_t st = 0;
-    return request(RID_LINK_REQ_STA_SCAN, NULL, 0, &st, NULL, NULL, 2000) &&
-           st == RID_LINK_ST_OK;
+    return request(RID_LINK_REQ_STA_SCAN, NULL, 0, &st, NULL, NULL, 2000) && st == RID_LINK_ST_OK;
 }
 
 bool coproc_eth_send(const uint8_t *frame, size_t len)
 {
-    if (!s_up || frame == NULL || len == 0 || len > RID_LINK_ETH_MAX) return false;
+    if (!s_up || frame == NULL || len == 0 || len > RID_LINK_ETH_MAX) {
+        return false;
+    }
 
     /* ONE FRAME PER SDIO PACKET, WHICH IS A CONTRACT AND NOT AN ACCIDENT. The
      * co-processor's link_recv() hands every RID_LINK_MSG_ETH in a buffer to
@@ -858,20 +1027,26 @@ bool coproc_eth_send(const uint8_t *frame, size_t len)
      * and svc_scan_link_borrow() is what keeps it. */
     static uint8_t *out;
     if (!out) {
-        out = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4),
-                                      MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!out) return false;
+        out = heap_caps_aligned_alloc(
+            DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!out) {
+            return false;
+        }
     }
     static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
 
-    const size_t n = rid_link_frame(RID_LINK_MSG_ETH, s_seq++, frame, len,
-                                    out, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
-    if (n == 0) return false;
+    const size_t n = rid_link_frame(
+        RID_LINK_MSG_ETH, s_seq++, frame, len, out, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
+    if (n == 0) {
+        return false;
+    }
     /* A short wait, not none and not forever: ESSL blocks until the far side
      * has a free receive buffer, and the honest answer when it has not is to
      * drop the frame and let the stack above retransmit. Blocking here would
      * stall whichever task is holding the link. */
-    if (!bus_lock(100)) return false;
+    if (!bus_lock(100)) {
+        return false;
+    }
     const esp_err_t rc = essl_send_packet(s_essl, out, n, 20);
     bus_unlock();
     return rc == ESP_OK;
@@ -879,13 +1054,18 @@ bool coproc_eth_send(const uint8_t *frame, size_t len)
 
 bool coproc_link_test(uint32_t ms, coproc_link_test_t *out)
 {
-    if (!s_up || !out || ms == 0) return false;
-    if (ms > 5000) ms = 5000;      /* the far chip clamps here too */
-
-    const uint8_t arg[2] = { (uint8_t)(ms >> 8), (uint8_t)ms };
-    uint8_t st = 0;
-    if (!request(RID_LINK_REQ_LINK_TEST, arg, sizeof arg, &st, NULL, NULL, 2000))
+    if (!s_up || !out || ms == 0) {
         return false;
+    }
+    if (ms > 5000) {
+        ms = 5000;      /* the far chip clamps here too */
+    }
+
+    const uint8_t arg[2] = {(uint8_t)(ms >> 8), (uint8_t)ms};
+    uint8_t st = 0;
+    if (!request(RID_LINK_REQ_LINK_TEST, arg, sizeof arg, &st, NULL, NULL, 2000)) {
+        return false;
+    }
     if (st != RID_LINK_ST_OK) {
         /* An older co-processor answers nothing at all to an opcode it does not
          * know, so this is the reply of one that knows and refused. */
@@ -900,8 +1080,10 @@ bool coproc_link_test(uint32_t ms, coproc_link_test_t *out)
     /* Snapshotted, not zeroed: the receiver's counters belong to the link, not
      * to this measurement, and resetting them would erase evidence of damage
      * that happened before anyone thought to look. */
-    const uint32_t crc0 = s_rx.bad_crc, cobs0 = s_rx.bad_cobs;
-    const uint32_t ver0 = s_rx.bad_ver, over0 = s_rx.overruns;
+    const uint32_t crc0 = s_rx.bad_crc;
+    const uint32_t cobs0 = s_rx.bad_cobs;
+    const uint32_t ver0 = s_rx.bad_ver;
+    const uint32_t over0 = s_rx.overruns;
     const int64_t t0 = esp_timer_get_time();
 
     /* The far side is now spinning on its send queue for `ms`; read for the
@@ -909,46 +1091,46 @@ bool coproc_link_test(uint32_t ms, coproc_link_test_t *out)
      * counters above hang off. */
     pump(ms, ms, NO_OP, NULL, NULL, NULL);
 
-    out->us      = (uint32_t)(esp_timer_get_time() - t0);
-    out->frames  = s_test_frames;
+    out->us = (uint32_t)(esp_timer_get_time() - t0);
+    out->frames = s_test_frames;
     out->payload = s_test_payload;
-    out->wire    = s_wire_bytes;
-    out->reads   = s_wire_reads;
-    out->polls   = s_polls;
-    out->waits   = s_waits;
+    out->wire = s_wire_bytes;
+    out->reads = s_wire_reads;
+    out->polls = s_polls;
+    out->waits = s_waits;
     out->us_avail = s_us_avail;
-    out->us_take  = s_us_take;
-    out->us_wait  = s_us_wait;
+    out->us_take = s_us_take;
+    out->us_wait = s_us_wait;
     out->us_parse = s_us_parse;
-    out->bad_crc  = s_rx.bad_crc  - crc0;
+    out->bad_crc = s_rx.bad_crc - crc0;
     out->bad_cobs = s_rx.bad_cobs - cobs0;
-    out->bad_ver  = s_rx.bad_ver  - ver0;
+    out->bad_ver = s_rx.bad_ver - ver0;
     out->overruns = s_rx.overruns - over0;
 
-    ESP_LOGI(TAG, "link test: %u frames, %u B payload, %u B on the wire in "
-                  "%u reads over %u ms",
-             (unsigned)out->frames, (unsigned)out->payload, (unsigned)out->wire,
-             (unsigned)out->reads, (unsigned)(out->us / 1000));
+    ESP_LOGI(TAG,
+        "link test: %u frames, %u B payload, %u B on the wire in "
+        "%u reads over %u ms",
+        (unsigned)out->frames, (unsigned)out->payload, (unsigned)out->wire, (unsigned)out->reads,
+        (unsigned)(out->us / 1000));
     if (out->us) {
-        ESP_LOGI(TAG, "link test: %.2f MB/s payload, %.2f MB/s on the wire, "
-                      "%u bytes per read",
-                 (double)out->payload / out->us,
-                 (double)out->wire / out->us,
-                 (unsigned)(out->reads ? out->wire / out->reads : 0));
-        ESP_LOGI(TAG, "link test: %u polls (%u empty), avail %uus/call, "
-                      "take %uus/call, wait %uus/call, parse %uus/call",
-                 (unsigned)out->polls, (unsigned)out->waits,
-                 (unsigned)(out->polls ? out->us_avail / out->polls : 0),
-                 (unsigned)(out->reads ? out->us_take  / out->reads : 0),
-                 (unsigned)(out->waits ? out->us_wait  / out->waits : 0),
-                 (unsigned)(out->reads ? out->us_parse / out->reads : 0));
+        ESP_LOGI(TAG,
+            "link test: %.2f MB/s payload, %.2f MB/s on the wire, "
+            "%u bytes per read",
+            (double)out->payload / out->us, (double)out->wire / out->us,
+            (unsigned)(out->reads ? out->wire / out->reads : 0));
+        ESP_LOGI(TAG,
+            "link test: %u polls (%u empty), avail %uus/call, "
+            "take %uus/call, wait %uus/call, parse %uus/call",
+            (unsigned)out->polls, (unsigned)out->waits,
+            (unsigned)(out->polls ? out->us_avail / out->polls : 0),
+            (unsigned)(out->reads ? out->us_take / out->reads : 0),
+            (unsigned)(out->waits ? out->us_wait / out->waits : 0),
+            (unsigned)(out->reads ? out->us_parse / out->reads : 0));
         ESP_LOGI(TAG, "link test: of %ums -> avail %ums, take %ums, wait %ums, parse %ums",
-                 (unsigned)(out->us / 1000), (unsigned)(out->us_avail / 1000),
-                 (unsigned)(out->us_take / 1000), (unsigned)(out->us_wait / 1000),
-                 (unsigned)(out->us_parse / 1000));
-        ESP_LOGI(TAG, "link test: damaged — crc %u, cobs %u, version %u, overrun %u",
-                 (unsigned)out->bad_crc, (unsigned)out->bad_cobs,
-                 (unsigned)out->bad_ver, (unsigned)out->overruns);
+            (unsigned)(out->us / 1000), (unsigned)(out->us_avail / 1000), (unsigned)(out->us_take / 1000),
+            (unsigned)(out->us_wait / 1000), (unsigned)(out->us_parse / 1000));
+        ESP_LOGI(TAG, "link test: damaged — crc %u, cobs %u, version %u, overrun %u", (unsigned)out->bad_crc,
+            (unsigned)out->bad_cobs, (unsigned)out->bad_ver, (unsigned)out->overruns);
     }
     return true;
 }
@@ -964,19 +1146,22 @@ static size_t read_file(void *ctx, uint8_t *buf, size_t max)
     return fread(buf, 1, max, (FILE *)ctx);
 }
 
-typedef struct { const uint8_t *p; size_t left; } mem_src_t;
+typedef struct {
+    const uint8_t *p;
+    size_t left;
+} mem_src_t;
 
 static size_t read_mem(void *ctx, uint8_t *buf, size_t max)
 {
     mem_src_t *m = ctx;
     const size_t n = m->left < max ? m->left : max;
     memcpy(buf, m->p, n);
-    m->p += n; m->left -= n;
+    m->p += n;
+    m->left -= n;
     return n;
 }
 
-static bool update_stream(img_read_t rd, void *ctx, long total,
-                          void (*progress)(int pct))
+static bool update_stream(img_read_t rd, void *ctx, long total, void (*progress)(int pct))
 {
     /* THE HASH IS COMPUTED HERE AND CHECKED THERE. The co-processor's
      * bootloader will say the image is not corrupt; it cannot say it is the
@@ -1002,11 +1187,11 @@ static bool update_stream(img_read_t rd, void *ctx, long total,
     mbedtls_sha256_starts(&sha, 0);
 
     const uint32_t len32 = (uint32_t)total;
-    const uint8_t begin[4] = { (uint8_t)len32, (uint8_t)(len32 >> 8),
-                               (uint8_t)(len32 >> 16), (uint8_t)(len32 >> 24) };
+    const uint8_t begin[4] = {
+        (uint8_t)len32, (uint8_t)(len32 >> 8), (uint8_t)(len32 >> 16), (uint8_t)(len32 >> 24)};
     uint8_t st = 0;
-    if (!request(RID_LINK_REQ_OTA_BEGIN, begin, sizeof begin, &st, NULL, NULL, 5000)
-        || st != RID_LINK_ST_OK) {
+    if (!request(RID_LINK_REQ_OTA_BEGIN, begin, sizeof begin, &st, NULL, NULL, 5000) ||
+        st != RID_LINK_ST_OK) {
         ESP_LOGE(TAG, "the co-processor refused the update (status %u)", st);
         goto fail;
     }
@@ -1019,7 +1204,9 @@ static bool update_stream(img_read_t rd, void *ctx, long total,
     int last_pct = -1;
     for (;;) {
         const size_t n = rd(ctx, chunk, sizeof chunk);
-        if (n == 0) break;
+        if (n == 0) {
+            break;
+        }
         mbedtls_sha256_update(&sha, chunk, n);
 
         if (!request(RID_LINK_REQ_OTA_DATA, chunk, n, NULL, NULL, NULL, 2000)) {
@@ -1030,7 +1217,10 @@ static bool update_stream(img_read_t rd, void *ctx, long total,
 
         if (progress) {
             const int pct = (int)((sent * 100) / total);
-            if (pct != last_pct) { progress(pct); last_pct = pct; }
+            if (pct != last_pct) {
+                progress(pct);
+                last_pct = pct;
+            }
         }
     }
 
@@ -1057,14 +1247,22 @@ fail:
 
 bool coproc_update(const char *path, void (*progress)(int pct))
 {
-    if (!s_up || !path) return false;
+    if (!s_up || !path) {
+        return false;
+    }
 
     FILE *f = fopen(path, "rb");
-    if (!f) { ESP_LOGE(TAG, "cannot open %s", path); return false; }
+    if (!f) {
+        ESP_LOGE(TAG, "cannot open %s", path);
+        return false;
+    }
     fseek(f, 0, SEEK_END);
     const long total = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (total <= 0) { fclose(f); return false; }
+    if (total <= 0) {
+        fclose(f);
+        return false;
+    }
 
     const bool ok = update_stream(read_file, f, total, progress);
     fclose(f);
@@ -1073,8 +1271,10 @@ bool coproc_update(const char *path, void (*progress)(int pct))
 
 bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pct))
 {
-    if (!s_up || img == NULL || len == 0) return false;
-    mem_src_t m = { .p = img, .left = len };
+    if (!s_up || img == NULL || len == 0) {
+        return false;
+    }
+    mem_src_t m = {.p = img, .left = len};
     return update_stream(read_mem, &m, (long)len, progress);
 }
 
@@ -1088,25 +1288,37 @@ bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pc
  * sends the caller to the version string instead. */
 bool coproc_app_sha(uint8_t out[32])
 {
-    if (!s_up || out == NULL) return false;
+    if (!s_up || out == NULL) {
+        return false;
+    }
     uint8_t st = 0;
     size_t len = 32;
-    if (!request(RID_LINK_REQ_APP_SHA, NULL, 0, &st, out, &len, 2000)) return false;
+    if (!request(RID_LINK_REQ_APP_SHA, NULL, 0, &st, out, &len, 2000)) {
+        return false;
+    }
     return st == RID_LINK_ST_OK && len == 32;
 }
 
 bool coproc_image_version(const uint8_t *img, size_t len, char *out, size_t cap)
 {
     const size_t off = 24 + 8;                  /* image header + segment 0 */
-    if (img == NULL || out == NULL || cap == 0) return false;
-    if (len < off + sizeof(esp_app_desc_t)) return false;
+    if (img == NULL || out == NULL || cap == 0) {
+        return false;
+    }
+    if (len < off + sizeof(esp_app_desc_t)) {
+        return false;
+    }
 
     esp_app_desc_t d;
     memcpy(&d, img + off, sizeof d);
-    if (d.magic_word != ESP_APP_DESC_MAGIC_WORD) return false;
+    if (d.magic_word != ESP_APP_DESC_MAGIC_WORD) {
+        return false;
+    }
 
     const size_t n = strnlen(d.version, sizeof d.version);
-    if (n == 0 || n >= cap) return false;
+    if (n == 0 || n >= cap) {
+        return false;
+    }
     memcpy(out, d.version, n);
     out[n] = '\0';
     return true;
@@ -1115,46 +1327,65 @@ bool coproc_image_version(const uint8_t *img, size_t len, char *out, size_t cap)
 bool coproc_image_elf_sha(const uint8_t *img, size_t len, uint8_t out[32])
 {
     const size_t off = 24 + 8;
-    if (img == NULL || out == NULL) return false;
-    if (len < off + sizeof(esp_app_desc_t)) return false;
+    if (img == NULL || out == NULL) {
+        return false;
+    }
+    if (len < off + sizeof(esp_app_desc_t)) {
+        return false;
+    }
 
     esp_app_desc_t d;
     memcpy(&d, img + off, sizeof d);
-    if (d.magic_word != ESP_APP_DESC_MAGIC_WORD) return false;
+    if (d.magic_word != ESP_APP_DESC_MAGIC_WORD) {
+        return false;
+    }
     memcpy(out, d.app_elf_sha256, sizeof d.app_elf_sha256);
     return true;
 }
 
-void coproc_on_observation(coproc_obs_cb cb) { s_on_obs = cb; }
+void coproc_on_observation(coproc_obs_cb cb)
+{
+    s_on_obs = cb;
+}
 
 bool coproc_gatt_request(uint8_t op, const void *arg, size_t arglen)
 {
-    if (!s_up) return false;
+    if (!s_up) {
+        return false;
+    }
     uint8_t st = 0xFF;
     /* A SHORT WAIT, because the reply says only that the walk STARTED. The
      * co-processor answers before it has connected to anything -- it could not
      * do otherwise, a connection takes seconds -- so this is a handshake, not
      * a result, and the caller's link task must get back to pumping. */
-    if (!request(op, arg, arglen, &st, NULL, NULL, 500)) return false;
+    if (!request(op, arg, arglen, &st, NULL, NULL, 500)) {
+        return false;
+    }
     return st == RID_LINK_ST_OK;
 }
 
 void coproc_poll(uint32_t wait_ms)
 {
-    if (!s_up) return;
+    if (!s_up) {
+        return;
+    }
     pump(wait_ms, wait_ms, NO_OP, NULL, NULL, NULL);
 }
 
 bool coproc_status(rid_link_status_t *out)
 {
-    if (!s_have_status || out == NULL) return false;
+    if (!s_have_status || out == NULL) {
+        return false;
+    }
     *out = s_status;
     return true;
 }
 
 bool coproc_set_mode(uint8_t mode, uint8_t radios)
 {
-    if (!s_up) return false;
+    if (!s_up) {
+        return false;
+    }
 
     uint8_t body[2];
     body[0] = mode;
@@ -1164,18 +1395,26 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
     body[1] = radios;
     static uint8_t *frame;
     if (!frame) {
-        frame = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4),
-                                        MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!frame) return false;
+        frame = heap_caps_aligned_alloc(
+            DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!frame) {
+            return false;
+        }
     }
     static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
-    const size_t n = rid_link_frame(RID_LINK_MSG_MODE_SET, s_seq++, body, 2,
-                                    frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
-    if (n == 0) return false;
-    if (!bus_lock(2000)) return false;
+    const size_t n = rid_link_frame(
+        RID_LINK_MSG_MODE_SET, s_seq++, body, 2, frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
+    if (n == 0) {
+        return false;
+    }
+    if (!bus_lock(2000)) {
+        return false;
+    }
     const esp_err_t sent = essl_send_packet(s_essl, frame, n, 1000);
     bus_unlock();
-    if (sent != ESP_OK) return false;
+    if (sent != ESP_OK) {
+        return false;
+    }
 
     /* The co-processor answers a mode change with its status, so waiting for
      * one is waiting for the change to have happened -- and the mode it
@@ -1201,7 +1440,9 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
          * has still entered the mode, and answering false here would have the
          * caller treat a working BLE half as a dead link. What came up is in
          * the status' `radios`, for whoever wants to say so on a screen. */
-        if (s_have_status && s_status.mode == mode) return true;
+        if (s_have_status && s_status.mode == mode) {
+            return true;
+        }
         s_have_status = false;
     }
     ESP_LOGW(TAG, "mode %u was asked for and never confirmed", mode);

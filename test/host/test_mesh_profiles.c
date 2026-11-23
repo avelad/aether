@@ -18,21 +18,22 @@
 
 static int fails;
 
-#define CHECK(cond, ...)                                                      \
-    do {                                                                      \
-        if (!(cond)) {                                                        \
-            printf("  FAIL %s:%d: ", __FILE__, __LINE__);                     \
-            printf(__VA_ARGS__);                                              \
-            printf("\n");                                                     \
-            fails++;                                                          \
-        }                                                                     \
+#define CHECK(cond, ...)                                  \
+    do {                                                  \
+        if (!(cond)) {                                    \
+            printf("  FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                          \
+            printf("\n");                                 \
+            fails++;                                      \
+        }                                                 \
     } while (0)
 
 /* What mesh_config_save() does around the file write. */
 static void save_as(mesh_config_t *stored, mesh_config_t *next)
 {
-    if (mesh_config_profile_id(stored) != mesh_config_profile_id(next))
+    if (mesh_config_profile_id(stored) != mesh_config_profile_id(next)) {
         mesh_profiles_switch(stored, next);
+    }
     *stored = *next;
     mesh_msgs_set_profile(mesh_config_profile_id(next));
 }
@@ -116,21 +117,20 @@ static void test_switch_and_back(void)
     save_as(&stored, &next);
 
     CHECK(stored.channels[0].enabled && stored.channels[0].name[0] == '\0' &&
-          stored.channels[0].psk_len == 1 && stored.channels[0].psk[0] == 1,
-          "the new profile starts with the default primary");
+              stored.channels[0].psk_len == 1 && stored.channels[0].psk[0] == 1,
+        "the new profile starts with the default primary");
     CHECK(!stored.channels[1].enabled, "Familia does not follow the radio to MediumFast");
     CHECK(strcmp(mesh_channel_effective_name(&stored.channels[0]), "MediumFast") == 0,
-          "live default channel reads '%s'", mesh_channel_effective_name(&stored.channels[0]));
+        "live default channel reads '%s'", mesh_channel_effective_name(&stored.channels[0]));
 
     const mesh_config_t *kept = mesh_profiles_find(longfast);
     CHECK(kept != NULL && mesh_profiles_count() == 1, "LongFast is kept");
     if (kept) {
         CHECK(strcmp(mesh_channel_effective_name(&kept->channels[0]), "LongFast") == 0,
-              "the kept default channel is still called '%s'",
-              mesh_channel_effective_name(&kept->channels[0]));
+            "the kept default channel is still called '%s'", mesh_channel_effective_name(&kept->channels[0]));
         CHECK(kept->channels[1].enabled && strcmp(kept->channels[1].name, "Familia") == 0 &&
-              kept->channels[1].psk_len == 16 && kept->channels[1].psk[0] == 0x42,
-              "Familia is kept with its key");
+                  kept->channels[1].psk_len == 16 && kept->channels[1].psk[0] == 0x42,
+            "Familia is kept with its key");
         CHECK(kept->node_num == 0 && !kept->has_pkc_key, "no identity in the kept set");
     }
 
@@ -146,10 +146,10 @@ static void test_switch_and_back(void)
     set_preset(&next, "LongFast");
     save_as(&stored, &next);
     CHECK(stored.channels[1].enabled && strcmp(stored.channels[1].name, "Familia") == 0,
-          "switching back brings Familia back in its slot");
+        "switching back brings Familia back in its slot");
     CHECK(mesh_profiles_find(longfast) == NULL, "the live profile leaves the store");
-    CHECK(mesh_profiles_find(medium) == NULL,
-          "MediumFast had only an untouched, silent default: nothing kept");
+    CHECK(
+        mesh_profiles_find(medium) == NULL, "MediumFast had only an untouched, silent default: nothing kept");
     CHECK(mesh_msgs_unread(&live0) == 2, "LongFast's messages are live again");
 }
 
@@ -189,10 +189,10 @@ static void test_community_does_not_overwrite(void)
     CHECK(mesh_config_apply_community(&next, "SFNarrow"), "SFNarrow applies");
     save_as(&stored, &next);
     CHECK(strcmp(stored.channels[0].name, "SFNarrow") == 0 && !stored.channels[2].enabled,
-          "SFNarrow starts with its own primary only");
+        "SFNarrow starts with its own primary only");
     const mesh_config_t *kept = mesh_profiles_find(longfast);
     CHECK(kept && strcmp(kept->channels[0].name, "Casa") == 0 && kept->channels[0].psk[0] == 0x33,
-          "the replaced primary is kept, key and all");
+        "the replaced primary is kept, key and all");
     CHECK(kept && kept->channels[2].enabled, "and the secondary with it");
 }
 
@@ -216,10 +216,13 @@ static void test_qr_merges(void)
     add_channel(&next, 1, "Ruta", 0x66);
     save_as(&stored, &next);
     CHECK(strcmp(stored.channels[0].name, "Club") == 0 && strcmp(stored.channels[1].name, "Ruta") == 0,
-          "the code's channels keep their slots");
+        "the code's channels keep their slots");
     int familia = -1;
-    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
-        if (stored.channels[i].enabled && strcmp(stored.channels[i].name, "Familia") == 0) familia = i;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        if (stored.channels[i].enabled && strcmp(stored.channels[i].name, "Familia") == 0) {
+            familia = i;
+        }
+    }
     CHECK(familia >= 2, "Familia comes back in a free slot (%d)", familia);
     if (familia >= 0) {
         CHECK(mesh_msgs_channel_count(longfast, (uint8_t)familia) == 1, "its history moved with it");
@@ -244,15 +247,16 @@ static void test_text_round_trip(void)
     static char text[65536];
     const size_t n = mesh_profiles_format(text, sizeof text);
     CHECK(n > 0 && strstr(text, "ch3.pos_bits = 13\n"), "writes the channel-specific position permission");
-    CHECK(strstr(text, "pkc_key") == NULL && strstr(text, "long =") == NULL &&
-          strstr(text, "node =") == NULL, "no identity in the store text");
+    CHECK(strstr(text, "pkc_key") == NULL && strstr(text, "long =") == NULL && strstr(text, "node =") == NULL,
+        "no identity in the store text");
     CHECK(mesh_profiles_parse(text) && mesh_profiles_count() == 1, "parses");
     const mesh_config_t *kept = mesh_profiles_find(longfast);
     CHECK(kept != NULL, "same profile id after the round trip");
     if (kept) {
         CHECK(!kept->channels[0].enabled, "a silent default left behind stays left behind");
         CHECK(kept->channels[3].enabled && strcmp(kept->channels[3].name, "Familia") == 0 &&
-              kept->channels[3].psk[15] == 0x42 && kept->channels[3].position_precision == 13, "Familia, key and position permission intact");
+                  kept->channels[3].psk[15] == 0x42 && kept->channels[3].position_precision == 13,
+            "Familia, key and position permission intact");
     }
     mesh_profiles_clear();
 }
@@ -289,29 +293,42 @@ static void test_history_text(void)
 
 static void test_selected_primary_keeps_private_channels(void)
 {
-    mesh_profiles_clear();mesh_msgs_clear();
-    mesh_config_t old;mesh_config_defaults(&old,123);
-    add_channel(&old,0,"Private",0x42);
-    mesh_config_t other=old;set_preset(&other,"MediumFast");
-    CHECK(mesh_profiles_switch(&old,&other),"private LongFast is retained");
-    mesh_config_t chosen;mesh_config_defaults(&chosen,123);
-    CHECK(mesh_profiles_switch_selected(&other,&chosen),"selected public primary can merge a saved private channel");
-    CHECK(chosen.channels[0].psk_len==1&&chosen.channels[0].psk[0]==1&&
-        !strcmp(chosen.channels[1].name,"Private")&&chosen.channels[1].psk[0]==0x42,
-        "observed public primary stays primary; existing private key moves to a secondary slot");
-    mesh_config_t same;mesh_config_defaults(&same,123);
-    add_channel(&old,0,"Private2",0x35);
-    CHECK(mesh_profiles_switch_selected(&old,&same)&&same.channels[0].psk_len==1&&
-        !strcmp(same.channels[1].name,"Private2"),"a selected public channel on the same RF profile retains its private primary as secondary");
     mesh_profiles_clear();
-    mesh_config_defaults(&old,123);
-    for (int i=0;i<MESH_CHANNEL_SLOTS;i++) { char name[16];snprintf(name,sizeof name,"Private%d",i);add_channel(&old,i,name,(uint8_t)(i+2)); }
-    other=old;set_preset(&other,"MediumFast");
-    CHECK(mesh_profiles_switch(&old,&other),"full private profile retained");
-    mesh_config_defaults(&chosen,123);
-    const int before=mesh_profiles_count();
-    CHECK(!mesh_profiles_switch_selected(&other,&chosen)&&mesh_profiles_count()==before&&
-        mesh_profiles_find(mesh_config_profile_id(&old)),"insufficient merge capacity fails without dropping saved private keys");
+    mesh_msgs_clear();
+    mesh_config_t old;
+    mesh_config_defaults(&old, 123);
+    add_channel(&old, 0, "Private", 0x42);
+    mesh_config_t other = old;
+    set_preset(&other, "MediumFast");
+    CHECK(mesh_profiles_switch(&old, &other), "private LongFast is retained");
+    mesh_config_t chosen;
+    mesh_config_defaults(&chosen, 123);
+    CHECK(mesh_profiles_switch_selected(&other, &chosen),
+        "selected public primary can merge a saved private channel");
+    CHECK(chosen.channels[0].psk_len == 1 && chosen.channels[0].psk[0] == 1 &&
+              !strcmp(chosen.channels[1].name, "Private") && chosen.channels[1].psk[0] == 0x42,
+        "observed public primary stays primary; existing private key moves to a secondary slot");
+    mesh_config_t same;
+    mesh_config_defaults(&same, 123);
+    add_channel(&old, 0, "Private2", 0x35);
+    CHECK(mesh_profiles_switch_selected(&old, &same) && same.channels[0].psk_len == 1 &&
+              !strcmp(same.channels[1].name, "Private2"),
+        "a selected public channel on the same RF profile retains its private primary as secondary");
+    mesh_profiles_clear();
+    mesh_config_defaults(&old, 123);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "Private%d", i);
+        add_channel(&old, i, name, (uint8_t)(i + 2));
+    }
+    other = old;
+    set_preset(&other, "MediumFast");
+    CHECK(mesh_profiles_switch(&old, &other), "full private profile retained");
+    mesh_config_defaults(&chosen, 123);
+    const int before = mesh_profiles_count();
+    CHECK(!mesh_profiles_switch_selected(&other, &chosen) && mesh_profiles_count() == before &&
+              mesh_profiles_find(mesh_config_profile_id(&old)),
+        "insufficient merge capacity fails without dropping saved private keys");
 }
 
 int main(void)
@@ -324,7 +341,10 @@ int main(void)
     test_qr_merges();
     test_text_round_trip();
     test_history_text();
-    if (fails) { printf("mesh_profiles: %d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("mesh_profiles: %d FAILED\n", fails);
+        return 1;
+    }
     printf("mesh_profiles: all passed\n");
     return 0;
 }

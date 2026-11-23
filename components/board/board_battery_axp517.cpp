@@ -8,7 +8,8 @@
 #include <cmath>
 
 #include "sdkconfig.h"
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 #include "board_usb_power.h"
 #endif
 #include "esp_log.h"
@@ -25,7 +26,7 @@ using BatteryDriver = lilygo_device_driver::TDisplayP4Driver;
 using Pmu = cpp_bus_driver::Axp517;
 
 static constexpr int kPollMs = 1000;
-static constexpr int64_t kRetryUs = 5 * 1000 * 1000;
+static constexpr int64_t kRetryUs = 5LL * 1000 * 1000;
 static constexpr int kMissedPolls = 3;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static board_battery_t s_cache;
@@ -43,7 +44,11 @@ static void battery_defaults(board_battery_t *out)
     out->capacity_mah = out->full_mah = out->design_mah = -1;
 }
 
-enum class ChargeState { kIdle, kCharging, kFull };
+enum class ChargeState {
+    kIdle,
+    kCharging,
+    kFull
+};
 /* After LILYGO's axp517_charge_filter.h: one owner here, so no extra mutex.
  * A displayed 100% is not ChargeDone. Net discharge overrides charging,
  * and the +/-30 mA ADC dead zone retains the previous stable state. */
@@ -60,9 +65,9 @@ static ChargeState battery_charge_state(const Pmu::Status &status, float current
         return state = ChargeState::kFull;
     }
     const bool active = status.charge == Pmu::ChargeStatus::kTrickleCharge ||
-        status.charge == Pmu::ChargeStatus::kPrecharge ||
-        status.charge == Pmu::ChargeStatus::kConstantCurrent ||
-        status.charge == Pmu::ChargeStatus::kConstantVoltage;
+                        status.charge == Pmu::ChargeStatus::kPrecharge ||
+                        status.charge == Pmu::ChargeStatus::kConstantCurrent ||
+                        status.charge == Pmu::ChargeStatus::kConstantVoltage;
     if (!initialized) {
         initialized = true;
         state = active && current >= -30 ? ChargeState::kCharging : ChargeState::kIdle;
@@ -76,10 +81,14 @@ static bool battery_sample(board_battery_t *out)
 {
     battery_defaults(out);
     auto &d = BatteryDriver::GetInstance();
-    if (!d.IsAxp517Ready() || !d.chip().axp517) return false;
+    if (!d.IsAxp517Ready() || !d.chip().axp517) {
+        return false;
+    }
     auto &pmu = *d.chip().axp517;
     Pmu::Status status;
-    if (!pmu.GetStatus(status)) return false;
+    if (!pmu.GetStatus(status)) {
+        return false;
+    }
 
     out->present = status.battery_present;
     out->external = status.vbus_good;
@@ -91,9 +100,10 @@ static bool battery_sample(board_battery_t *out)
     uint16_t voltage;
     uint8_t percent;
     float current;
-    if (!pmu.GetBatteryVoltage(voltage) || !pmu.GetBatteryLevel(percent) ||
-        percent > 100 || !pmu.GetBatteryCurrent(current) ||
-        !std::isfinite(current)) return false;
+    if (!pmu.GetBatteryVoltage(voltage) || !pmu.GetBatteryLevel(percent) || percent > 100 ||
+        !pmu.GetBatteryCurrent(current) || !std::isfinite(current)) {
+        return false;
+    }
 
     out->percent = percent;
     out->voltage_mv = voltage;
@@ -104,9 +114,13 @@ static bool battery_sample(board_battery_t *out)
     out->charging = charge == ChargeState::kCharging;
 
     uint8_t health;
-    if (pmu.GetBatterySoh(health) && health > 0 && health <= 100) out->health = health;
+    if (pmu.GetBatterySoh(health) && health > 0 && health <= 100) {
+        out->health = health;
+    }
     uint16_t cycles;
-    if (pmu.GetCycleCount(cycles)) out->cycles = cycles;
+    if (pmu.GetCycleCount(cycles)) {
+        out->cycles = cycles;
+    }
     float temperature;
     if (pmu.GetBatteryTemperature(temperature) && std::isfinite(temperature)) {
         out->has_temp = true;
@@ -117,12 +131,16 @@ static bool battery_sample(board_battery_t *out)
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
     /* GPIO 8 selects EX_VBAT, not a known capacity. The driver's 1000 mAh
      * metadata describes the internal pack only. */
-    if (d.IsExternalBatterySelected()) nominal = 0;
+    if (d.IsExternalBatterySelected()) {
+        nominal = 0;
+    }
 #endif
     if (nominal > 0) {
         out->design_mah = nominal;
         out->full_mah = out->health > 0 ? nominal * out->health / 100 : nominal;
-        if (out->full_mah < 1) out->full_mah = 1;
+        if (out->full_mah < 1) {
+            out->full_mah = 1;
+        }
         out->capacity_mah = out->full_mah * percent / 100;
         /* Upstream now excludes the +/-30 mA dead zone for time estimates.
          * Require a net current in the same direction as the estimate.
@@ -132,8 +150,7 @@ static bool battery_sample(board_battery_t *out)
         if ((out->charging && current >= 31) || (!out->external && current <= -31)) {
             const int remaining = out->charging ? 100 - percent : percent;
             out->minutes_left = static_cast<int>(
-                static_cast<int64_t>(out->full_mah) * remaining * 60 /
-                (100LL * out->current_ma));
+                static_cast<int64_t>(out->full_mah) * remaining * 60 / (100LL * out->current_ma));
         }
     }
     return true;
@@ -158,14 +175,17 @@ static void battery_task(void *)
         portENTER_CRITICAL(&s_mux);
         const bool stopping = s_stopping;
         portEXIT_CRITICAL(&s_mux);
-        if (stopping) break;
+        if (stopping) {
+            break;
+        }
         const int64_t now = esp_timer_get_time();
         if (!d.IsAxp517Ready() && now >= next_init) {
             power.reset();
             next_init = now + kRetryUs;
             if (d.InitAxp517()) {
                 next_init = 0;
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
                 board_usb_power_reset();
 #endif
             }
@@ -182,10 +202,15 @@ static void battery_task(void *)
                     next_init = now + kRetryUs;
                 }
             }
-            if (power) power->poll(now / 1000);
+            if (power) {
+                power->poll(now / 1000);
+            }
         }
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
-        if (power && power->can_sample()) board_usb_power_poll();
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+        if (power && power->can_sample()) {
+            board_usb_power_poll();
+        }
 #endif
         if (now >= next_sample && (!power || power->can_sample())) {
             next_sample = now + kPollMs * 1000LL;
@@ -209,7 +234,8 @@ static void battery_task(void *)
         vTaskDelay(delay > 0 ? delay : 1);
     }
     bool shutdown_ok = !power || power->stop(esp_timer_get_time() / 1000);
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
     shutdown_ok = board_usb_power_stop() && shutdown_ok;
 #endif
     portENTER_CRITICAL(&s_mux);
@@ -221,7 +247,9 @@ static void battery_task(void *)
 
 bool board_axp517_battery_read(board_battery_t *out)
 {
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
     portENTER_CRITICAL(&s_mux);
     const bool stopping = s_stopping;
     portEXIT_CRITICAL(&s_mux);
@@ -236,7 +264,9 @@ bool board_axp517_battery_read(board_battery_t *out)
         if (!s_primed) {
             board_battery_t b;
             const bool valid = battery_sample(&b);
-            if (!valid) battery_defaults(&b);
+            if (!valid) {
+                battery_defaults(&b);
+            }
             battery_publish(&b, valid);
             s_primed = true;
         }
@@ -265,7 +295,9 @@ bool board_axp517_battery_stop(void)
         const bool stopped = s_task == nullptr;
         const bool shutdown_ok = s_shutdown_ok;
         portEXIT_CRITICAL(&s_mux);
-        if (stopped) return shutdown_ok;
+        if (stopped) {
+            return shutdown_ok;
+        }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     return false;

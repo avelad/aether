@@ -16,5 +16,5 @@
 #define MAPTILE_PX    256
 #define MAPTILE_BYTES (MAPTILE_PX * MAPTILE_PX * 2)   /* size once decoded */
 
-extern const uint8_t  maptile_z0_jpeg[];
+extern const uint8_t maptile_z0_jpeg[];
 extern const unsigned maptile_z0_jpeg_len;

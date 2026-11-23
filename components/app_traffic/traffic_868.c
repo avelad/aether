@@ -40,18 +40,30 @@ static const char *T(int id)
 static const char *const PROTO_NAME[SVC_AIR_PROTO_COUNT] = {"FLARM", "ADS-L", "FANET"};
 /* Match the protocol markers on the map. */
 
-static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
+static char dec_sep(void)
+{
+    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
+}
 
 static void localise(char *s)
 {
-    if (dec_sep() == '.') return;
-    for (; *s; s++) if (*s == '.') *s = dec_sep();
+    if (dec_sep() == '.') {
+        return;
+    }
+    for (; *s; s++) {
+        if (*s == '.') {
+            *s = dec_sep();
+        }
+    }
 }
 
 static void fmt_km(char *out, size_t cap, double m)
 {
-    if (m < 10000) snprintf(out, cap, "%.1f km", m / 1000.0);
-    else snprintf(out, cap, "%.0f km", m / 1000.0);
+    if (m < 10000) {
+        snprintf(out, cap, "%.1f km", m / 1000.0);
+    } else {
+        snprintf(out, cap, "%.0f km", m / 1000.0);
+    }
     localise(out);
 }
 
@@ -65,27 +77,34 @@ static const char *compass8(double deg)
  * tools write it; the others are 24 bits. */
 static void ident(const svc_air_aircraft_t *a, char *out, size_t cap)
 {
-    if (a->proto == SVC_AIR_FANET)
-        snprintf(out, cap, "%02lX:%04lX", (unsigned long)(a->addr >> 16),
-                 (unsigned long)(a->addr & 0xFFFF));
-    else
+    if (a->proto == SVC_AIR_FANET) {
+        snprintf(out, cap, "%02lX:%04lX", (unsigned long)(a->addr >> 16), (unsigned long)(a->addr & 0xFFFF));
+    } else {
         snprintf(out, cap, "%06lX", (unsigned long)a->addr);
+    }
 }
 
 static uint8_t src_of(uint8_t proto)
 {
-    return proto == SVC_AIR_FLARM ? TR_FLARM : proto == SVC_AIR_ADSL ? TR_ADSL : TR_FANET;
+    if (proto == SVC_AIR_FLARM) {
+        return TR_FLARM;
+    }
+    if (proto == SVC_AIR_ADSL) {
+        return TR_ADSL;
+    }
+    return TR_FANET;
 }
 
 /* ------------------------------------------------------------------ items */
 
-size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon,
-                         uint32_t now)
+size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon, uint32_t now)
 {
     (void)now;
     svc_air_poll();
     const svc_air_table_t *t = svc_air_table();
-    if (!t) return 0;
+    if (!t) {
+        return 0;
+    }
     size_t n = 0;
     for (size_t i = 0; i < t->n && n < cap; i++) {
         const svc_air_aircraft_t *a = &t->e[i];
@@ -97,11 +116,12 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->title_dim = true;
         it->mark = air_mark_868(a);
         /* The tag already names the protocol; the subtitle says how it moves. */
-        if (a->proto == SVC_AIR_FLARM && !a->has_pos)
+        if (a->proto == SVC_AIR_FLARM && !a->has_pos) {
             snprintf(it->sub, sizeof it->sub, "%s", T(T_POS_ENC));
-        else if (a->has_track)
-            snprintf(it->sub, sizeof it->sub, "%.0f km/h \xC2\xB7 %.0f\xC2\xB0", a->speed_ms * 3.6,
-                     a->track_deg);
+        } else if (a->has_track) {
+            snprintf(
+                it->sub, sizeof it->sub, "%.0f km/h \xC2\xB7 %.0f\xC2\xB0", a->speed_ms * 3.6, a->track_deg);
+        }
         if (a->has_alt) {
             snprintf(it->alt, sizeof it->alt, "%ld m", (long)a->alt_m);
             it->alt_colour = C_TEXT;
@@ -111,7 +131,7 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
             const double d = adsb_distance_m(rlat, rlon, a->lat, a->lon);
             fmt_km(km, sizeof km, d);
             snprintf(it->where, sizeof it->where, "%s %s \xC2\xB7 %.0f dBm", km,
-                     compass8(adsb_bearing_deg(rlat, rlon, a->lat, a->lon)), a->rssi_x2 / 2.0);
+                compass8(adsb_bearing_deg(rlat, rlon, a->lat, a->lon)), a->rssi_x2 / 2.0);
         } else if (!a->has_pos) {
             snprintf(it->where, sizeof it->where, "%.0f dBm", a->rssi_x2 / 2.0);
             /* FLARM never says where it is: that is not a fault to flag. */
@@ -126,7 +146,9 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->track_deg = a->track_deg;
         it->colour = air_mark_868_colour(a->proto);
         snprintf(it->radar_name, sizeof it->radar_name, "%s", it->title);
-        if (a->has_alt) snprintf(it->radar_alt, sizeof it->radar_alt, "%ld m", (long)a->alt_m);
+        if (a->has_alt) {
+            snprintf(it->radar_alt, sizeof it->radar_alt, "%ld m", (long)a->alt_m);
+        }
     }
     return n;
 }
@@ -138,7 +160,16 @@ static uint8_t s_proto;
 static bool s_map_origin, s_from_map;
 static uint32_t s_addr;
 static lv_obj_t *s_root, *s_title, *s_sub, *s_grid, *s_map, *s_enc;
-enum { V_ALT, V_SPEED, V_TRACK, V_DIST, V_POS, V_SIGNAL, V_LAST, V_COUNT };
+enum {
+    V_ALT,
+    V_SPEED,
+    V_TRACK,
+    V_DIST,
+    V_POS,
+    V_SIGNAL,
+    V_LAST,
+    V_COUNT
+};
 static lv_obj_t *s_vals[V_COUNT];
 static lv_timer_t *s_tick;
 static double s_map_lat, s_map_lon;
@@ -156,7 +187,9 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
 
 static void set_text(lv_obj_t *l, const char *s)
 {
-    if (strcmp(lv_label_get_text(l), s) != 0) lv_label_set_text(l, s);
+    if (strcmp(lv_label_get_text(l), s) != 0) {
+        lv_label_set_text(l, s);
+    }
 }
 
 static lv_obj_t *field(lv_obj_t *grid, int caption, bool wide)
@@ -178,12 +211,16 @@ static lv_obj_t *field(lv_obj_t *grid, int caption, bool wide)
 static void cell(int f, const char *v)
 {
     lv_obj_set_hidden(lv_obj_get_parent(s_vals[f]), v == NULL);
-    if (v) set_text(s_vals[f], v);
+    if (v) {
+        set_text(s_vals[f], v);
+    }
 }
 
 static void refresh(void)
 {
-    if (!s_root) return;
+    if (!s_root) {
+        return;
+    }
     svc_air_poll();
     const svc_air_aircraft_t *a = svc_air_find(s_proto, s_addr);
     if (!a) {
@@ -193,19 +230,25 @@ static void refresh(void)
         lv_obj_set_hidden(s_enc, true);
         return;
     }
-    char buf[96], km[32];
+    char buf[96];
+    char km[32];
     ident(a, buf, sizeof buf);
     set_text(s_title, buf);
-    if (a->proto == SVC_AIR_FANET)
+    if (a->proto == SVC_AIR_FANET) {
         snprintf(buf, sizeof buf, "%s \xC2\xB7 %s 0x%02X", PROTO_NAME[a->proto], T(T_VENDOR), a->addr_type);
-    else
+    } else {
         snprintf(buf, sizeof buf, "%s", PROTO_NAME[a->proto]);
+    }
     set_text(s_sub, buf);
     lv_obj_set_hidden(s_grid, false);
     lv_obj_set_hidden(s_enc, a->proto != SVC_AIR_FLARM);
 
-    if (a->has_alt) { snprintf(buf, sizeof buf, "%ld m", (long)a->alt_m); cell(V_ALT, buf); }
-    else cell(V_ALT, NULL);
+    if (a->has_alt) {
+        snprintf(buf, sizeof buf, "%ld m", (long)a->alt_m);
+        cell(V_ALT, buf);
+    } else {
+        cell(V_ALT, NULL);
+    }
     if (a->has_track) {
         snprintf(buf, sizeof buf, "%.0f km/h", a->speed_ms * 3.6);
         cell(V_SPEED, buf);
@@ -215,24 +258,30 @@ static void refresh(void)
         cell(V_SPEED, NULL);
         cell(V_TRACK, NULL);
     }
-    double rlat, rlon;
+    double rlat;
+    double rlon;
     if (a->has_pos && traffic_reference(&rlat, &rlon)) {
         const double b = adsb_bearing_deg(rlat, rlon, a->lat, a->lon);
         fmt_km(km, sizeof km, adsb_distance_m(rlat, rlon, a->lat, a->lon));
         snprintf(buf, sizeof buf, "%s \xC2\xB7 %03.0f\xC2\xB0 %s", km, b, compass8(b));
         cell(V_DIST, buf);
-    } else cell(V_DIST, NULL);
+    } else {
+        cell(V_DIST, NULL);
+    }
     if (a->has_pos) {
         snprintf(buf, sizeof buf, dec_sep() == '.' ? "%.5f, %.5f" : "%.5f; %.5f", a->lat, a->lon);
         localise(buf);
         cell(V_POS, buf);
-    } else cell(V_POS, NULL);
-    if (a->proto == SVC_AIR_FANET)
+    } else {
+        cell(V_POS, NULL);
+    }
+    if (a->proto == SVC_AIR_FANET) {
         snprintf(buf, sizeof buf, "%.1f dBm \xC2\xB7 SNR %.1f dB \xC2\xB7 %lu %s", a->rssi_x2 / 2.0,
-                 a->snr_x4 / 4.0, (unsigned long)a->frames, T(T_MSGS));
-    else
-        snprintf(buf, sizeof buf, "%.1f dBm \xC2\xB7 %lu %s", a->rssi_x2 / 2.0,
-                 (unsigned long)a->frames, T(T_MSGS));
+            a->snr_x4 / 4.0, (unsigned long)a->frames, T(T_MSGS));
+    } else {
+        snprintf(buf, sizeof buf, "%.1f dBm \xC2\xB7 %lu %s", a->rssi_x2 / 2.0, (unsigned long)a->frames,
+            T(T_MSGS));
+    }
     localise(buf);
     cell(V_SIGNAL, buf);
     snprintf(buf, sizeof buf, T(T_AGO_FMT), (unsigned long)((svc_air_now_ms() - a->last_ms) / 1000u));
@@ -243,7 +292,11 @@ static void refresh(void)
     s_map_lon = a->lon;
 }
 
-static void tick_cb(lv_timer_t *t) { (void)t; refresh(); }
+static void tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    refresh();
+}
 
 static void map_open(lv_event_t *e)
 {
@@ -253,8 +306,15 @@ static void map_open(lv_event_t *e)
     os_app_open("maps");
 }
 
-static bool detail_back(void) { return s_map_origin && app_maps_return(); }
-static void return_map_cb(lv_event_t *e) { (void)e; detail_back(); }
+static bool detail_back(void)
+{
+    return s_map_origin && app_maps_return();
+}
+static void return_map_cb(lv_event_t *e)
+{
+    (void)e;
+    detail_back();
+}
 
 static void detail_create(lv_obj_t *root)
 {
@@ -303,8 +363,9 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_scrollable(s_grid, false);
     lv_obj_set_clickable(s_grid, false);
     static const int CAPS[V_COUNT] = {T_ALT, T_SPEED, T_TRACK, T_FROM_YOU, T_POSITION, T_SIGNAL, T_LAST};
-    for (int i = 0; i < V_COUNT; i++)
+    for (int i = 0; i < V_COUNT; i++) {
         s_vals[i] = field(s_grid, CAPS[i], i == V_ALT ? false : i >= V_DIST);
+    }
 
     s_map = lv_button_create(root);
     lv_obj_set_size(s_map, LV_PCT(100), OS_ROW_MIN);
@@ -314,13 +375,18 @@ static void detail_create(lv_obj_t *root)
     lv_obj_center(l);
 
     refresh();
-    if (s_tick) lv_timer_delete(s_tick);
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+    }
     s_tick = lv_timer_create(tick_cb, 1000, NULL);
 }
 
 void traffic_868_detail_destroy(void)
 {
-    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
     s_root = s_title = s_sub = s_grid = s_map = s_enc = NULL;
     memset(s_vals, 0, sizeof s_vals);
 }
@@ -329,8 +395,9 @@ static void push_detail(uint8_t proto, uint32_t addr)
 {
     s_proto = proto;
     s_addr = addr;
-    os_view_t v = {.on_create = detail_create, .on_destroy = traffic_868_detail_destroy,
-                   .on_back = s_map_origin ? detail_back : NULL};
+    os_view_t v = {.on_create = detail_create,
+        .on_destroy = traffic_868_detail_destroy,
+        .on_back = s_map_origin ? detail_back : NULL};
     os_view_push(&v);
 }
 
@@ -344,9 +411,14 @@ void traffic_868_open(uint8_t proto, uint32_t addr)
 static void show_detail(uint8_t proto, uint32_t addr)
 {
     os_app_open(TRAFFIC_APP_ID);
-    if (strcmp(os_app_current(), TRAFFIC_APP_ID) != 0) return;
+    if (strcmp(os_app_current(), TRAFFIC_APP_ID) != 0) {
+        return;
+    }
     s_map_origin = true;
     push_detail(proto, addr);
 }
 
-void traffic_868_register(void) { app_maps_set_air_handler(show_detail); }
+void traffic_868_register(void)
+{
+    app_maps_set_air_handler(show_detail);
+}

@@ -37,7 +37,7 @@ int main(void)
 
     /* Every reachable scale: the edge is on the PPA's 1/16 grid, inside the
      * band, and draws the requested world to within half a grid step. */
-    for (int level = 0; level <= 19; level++)
+    for (int level = 0; level <= 19; level++) {
         for (int step = 0; step <= 256; step++) {
             int z = level, e = 0;
             const double world = ldexp(200.0 + step, level);
@@ -48,6 +48,7 @@ int main(void)
             assert(z == 19 || e <= 432);
             assert(fabs(ldexp(e, z) - want) <= ldexp(8.0, z));
         }
+    }
     puts("maps zoom: known scales, level hysteresis, limits and PPA grid pass");
     return 0;
 }

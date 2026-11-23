@@ -34,46 +34,46 @@ extern "C" {
 #define ADSB_TRACK_POINTS 64
 
 typedef struct {
-    double   lat, lon;
-    int32_t  alt_ft;
+    double lat, lon;
+    int32_t alt_ft;
     uint32_t t_ms;
 } adsb_point_t;
 
 typedef struct {
     uint32_t icao;
-    char     callsign[9];
-    uint8_t  category;
+    char callsign[9];
+    uint8_t category;
 
-    bool     has_alt;
-    int32_t  alt_ft;
-    bool     has_gnss_alt;
-    int32_t  gnss_alt_ft;
+    bool has_alt;
+    int32_t alt_ft;
+    bool has_gnss_alt;
+    int32_t gnss_alt_ft;
 
-    bool     has_speed;
-    bool     speed_is_air;
-    float    speed_kt;
-    bool     has_track;
-    float    track_deg;
-    bool     has_vrate;
-    int32_t  vrate_fpm;
+    bool has_speed;
+    bool speed_is_air;
+    float speed_kt;
+    bool has_track;
+    float track_deg;
+    bool has_vrate;
+    int32_t vrate_fpm;
 
-    bool     has_pos;
-    double   lat, lon;
+    bool has_pos;
+    double lat, lon;
     uint32_t pos_ms;
 
-    char     squawk[5];         /* "" until heard */
-    uint8_t  emergency;
-    bool     has_sel_alt;
-    int32_t  sel_alt_ft;
-    bool     on_ground;
+    char squawk[5];         /* "" until heard */
+    uint8_t emergency;
+    bool has_sel_alt;
+    int32_t sel_alt_ft;
+    bool on_ground;
 
-    int16_t  rssi_x2;           /* last frame, half-dB steps; 0 unknown */
+    int16_t rssi_x2;           /* last frame, half-dB steps; 0 unknown */
     uint32_t first_ms, last_ms;
     uint32_t msgs;
 
     /* CPR frames waiting for their other half: [0] even, [1] odd. */
-    bool     cpr_valid[2];
-    bool     cpr_surface[2];
+    bool cpr_valid[2];
+    bool cpr_surface[2];
     uint32_t cpr_lat[2], cpr_lon[2], cpr_ms[2];
 
     adsb_point_t track[ADSB_TRACK_POINTS];
@@ -82,7 +82,7 @@ typedef struct {
 
 typedef struct {
     adsb_aircraft_t e[ADSB_MAX];
-    size_t   n;
+    size_t n;
     uint32_t dropped;           /* refused: the table was full */
     uint32_t frames;            /* every frame ingested */
     uint32_t bad_positions;     /* decodes refused as unreachable */
@@ -93,8 +93,8 @@ void adsb_table_reset(adsb_table_t *t);
 /* Fold one accepted frame in. `has_ref` says whether the receiver's own
  * position is known. Returns the aircraft, or NULL when the frame made no row
  * (an address/parity reply for an unknown address, a full table). */
-adsb_aircraft_t *adsb_table_ingest(adsb_table_t *t, const adsb_msg_t *m, int16_t rssi_x2,
-                                   uint32_t now_ms, bool has_ref, double ref_lat, double ref_lon);
+adsb_aircraft_t *adsb_table_ingest(adsb_table_t *t, const adsb_msg_t *m, int16_t rssi_x2, uint32_t now_ms,
+    bool has_ref, double ref_lat, double ref_lon);
 
 adsb_aircraft_t *adsb_table_find(adsb_table_t *t, uint32_t icao);
 /* The same, read-only; a NULL table finds nothing. */

@@ -1,8 +1,9 @@
 # clang-tidy rules for our C/C++ (components/, main/, coproc/firmware/).
 # `npm run lint` runs them (tools/lint/lint.mjs) and reports only the lines a
-# change touches, so existing code is not a wall of findings; clangd reads the
-# same file and shows the findings in the editor. libraries/ is third-party
-# and never linted (AGENTS.md: warnings in libraries/ are not ours to fix).
+# change touches; `npm run lint -- --all` checks the whole tree, which is
+# clean. clangd reads the same file and shows the findings in the editor.
+# libraries/ and the vendored libopendroneid are third-party and never linted
+# (AGENTS.md: warnings in libraries/ are not ours to fix).
 #
 # Two families:
 #  - one thing per line: one declaration per statement, braces on every
@@ -16,9 +17,16 @@
 # readability-uppercase-literal-suffix, readability-math-missing-parentheses,
 # cert-err33-c (unchecked snprintf/memcpy results), and
 # bugprone-easily-swappable-parameters / bugprone-narrowing-conversions, which
-# flag ordinary register and sample arithmetic; bugprone-not-null-terminated-result
-# (binary payloads built with memcpy) and misc-redundant-expression (the
-# _Static_assert drift checks between twin enums) flagged intentional code here.
+# flag ordinary register and sample arithmetic. These flagged only intentional
+# code here:
+#  - bugprone-not-null-terminated-result: binary payloads built with memcpy;
+#  - misc-redundant-expression: _Static_assert drift checks between twin enums;
+#  - analyzer unix.Stream / unix.Errno: it models stdio more strictly than
+#    newlib's FAT files behave, and our read loops stop on a short read;
+#  - analyzer optin.core.EnumCastOutOfRange: bit-flag enums (Flipper's NFC
+#    events, esp_netif flags) are ORed by design;
+#  - analyzer security.PointerSub: `_binary_*_end - _binary_*_start`, the
+#    linker symbols every EMBED_FILES blob is reached through.
 Checks: >
   -*,
   bugprone-*,
@@ -30,7 +38,11 @@ Checks: >
   -bugprone-not-null-terminated-result,
   clang-analyzer-*,
   -clang-analyzer-security.insecureAPI.*,
+  -clang-analyzer-security.PointerSub,
   -clang-analyzer-optin.performance.*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-unix.Stream,
+  -clang-analyzer-unix.Errno,
   misc-definitions-in-headers,
   misc-misleading-bidirectional,
   misc-misleading-identifier,
@@ -46,9 +58,11 @@ Checks: >
   readability-redundant-declaration,
   readability-simplify-boolean-expr
 CheckOptions:
-  # Default is 25; 546 functions already exceed it. 40 flags the ones that
-  # need splitting without nagging about every state machine.
+  # The default, 25, flags most of the state machines here; 40 flags the
+  # functions that need splitting.
   readability-function-cognitive-complexity.Threshold: 40
   readability-function-cognitive-complexity.IgnoreMacros: true
+  # int8_t is a number here (dBm, months, offsets), not a character.
+  bugprone-signed-char-misuse.CharTypdefsToIgnore: 'int8_t'
 HeaderFilterRegex: '.*/(components|main|coproc/firmware)/.*'
-ExcludeHeaderFilterRegex: '.*/libraries/.*'
+ExcludeHeaderFilterRegex: '.*/(libraries|managed_components|libopendroneid)/.*'

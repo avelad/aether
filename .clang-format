@@ -1,5 +1,36 @@
 ---
-Language: Cpp
+# One style for C and C++ (no `Language:` key: clang-format 20 tells .c files
+# apart from C++, and a Cpp-only section leaves C files with no style at all).
+# Generated sources are listed in .clang-format-ignore.
+#
+# The house style: 4-space indent, function braces on their own line, `*` on
+# the name, case labels flush with their switch, aligned #define values. The
+# options were picked by measuring the diff over the tree, so formatting
+# changes what the rules below ask for and little else.
 BasedOnStyle: Google
+IndentWidth: 4
+AccessModifierOffset: -4
+ColumnLimit: 110
+PointerAlignment: Right
+DerivePointerAlignment: false
+BreakBeforeBraces: Linux
+IndentCaseLabels: false
 AlignAfterOpenBracket: DontAlign
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments: {Kind: Leave}
+SpacesBeforeTrailingComments: 1
+ReflowComments: false
+# Include order can matter (sdkconfig, lv_conf, shims): never reorder.
+SortIncludes: Never
+
+# One statement per line: nothing shares a line with its condition, loop,
+# case label or function header, and every branch takes braces
+# (readability-braces-around-statements in .clang-tidy asks the same).
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortEnumsOnASingleLine: false
+InsertBraces: true
 ...

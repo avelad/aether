@@ -28,25 +28,29 @@
 #define BODY_MAX (16u * 1024 * 1024)
 
 struct esp_http_client {
-    char   *url;
-    char   *agent;
-    long    timeout_ms;
+    char *url;
+    char *agent;
+    long timeout_ms;
     uint8_t *body;
-    size_t  len;
-    size_t  read_pos;
-    int     status;
+    size_t len;
+    size_t read_pos;
+    int status;
     /* Kept between requests, as the device keeps its socket: curl reuses
      * the connection of an easy handle for the next URL on the same host. */
-    CURL   *curl;
+    CURL *curl;
 };
 
 static size_t sink(char *p, size_t sz, size_t n, void *user)
 {
     struct esp_http_client *c = user;
     size_t add = sz * n;
-    if (c->len + add > BODY_MAX) return 0;      /* curl aborts the transfer */
+    if (c->len + add > BODY_MAX) {
+        return 0;      /* curl aborts the transfer */
+    }
     uint8_t *grown = realloc(c->body, c->len + add);
-    if (!grown) return 0;
+    if (!grown) {
+        return 0;
+    }
     c->body = grown;
     memcpy(c->body + c->len, p, add);
     c->len += add;
@@ -55,35 +59,50 @@ static size_t sink(char *p, size_t sz, size_t n, void *user)
 
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cfg)
 {
-    if (!cfg || !cfg->url) return NULL;
+    if (!cfg || !cfg->url) {
+        return NULL;
+    }
     struct esp_http_client *c = calloc(1, sizeof *c);
-    if (!c) return NULL;
+    if (!c) {
+        return NULL;
+    }
     c->url = strdup(cfg->url);
     c->agent = cfg->user_agent ? strdup(cfg->user_agent) : NULL;
     c->timeout_ms = cfg->timeout_ms > 0 ? cfg->timeout_ms : 15000;
-    if (!c->url) { free(c); return NULL; }
+    if (!c->url) {
+        free(c);
+        return NULL;
+    }
     return c;
 }
 
 esp_err_t esp_http_client_open(esp_http_client_handle_t c, int write_len)
 {
     (void)write_len;
-    if (!c) return ESP_FAIL;
+    if (!c) {
+        return ESP_FAIL;
+    }
 
     /* A new response: nothing of the last one is left to read. */
     free(c->body);
     c->body = NULL;
     c->len = c->read_pos = 0;
-    if (!c->curl) c->curl = curl_easy_init();
+    if (!c->curl) {
+        c->curl = curl_easy_init();
+    }
     CURL *h = c->curl;
-    if (!h) return ESP_FAIL;
+    if (!h) {
+        return ESP_FAIL;
+    }
 
     curl_easy_setopt(h, CURLOPT_URL, c->url);
     curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, c->timeout_ms);
     curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, sink);
     curl_easy_setopt(h, CURLOPT_WRITEDATA, c);
-    if (c->agent) curl_easy_setopt(h, CURLOPT_USERAGENT, c->agent);
+    if (c->agent) {
+        curl_easy_setopt(h, CURLOPT_USERAGENT, c->agent);
+    }
     /* The device attaches a certificate bundle; here the system's trust store
      * is the equivalent and curl uses it by default. Verification stays ON --
      * a simulator that skips it would be testing something the board does not
@@ -115,9 +134,13 @@ int esp_http_client_get_status_code(esp_http_client_handle_t c)
 
 int esp_http_client_read(esp_http_client_handle_t c, char *buf, int len)
 {
-    if (!c || !buf || len <= 0) return -1;
+    if (!c || !buf || len <= 0) {
+        return -1;
+    }
     size_t left = c->len - c->read_pos;
-    if (left == 0) return 0;                     /* the caller's loop ends on 0 */
+    if (left == 0) {
+        return 0;                     /* the caller's loop ends on 0 */
+    }
     size_t take = ((size_t)len < left) ? (size_t)len : left;
     memcpy(buf, c->body + c->read_pos, take);
     c->read_pos += take;
@@ -126,15 +149,22 @@ int esp_http_client_read(esp_http_client_handle_t c, char *buf, int len)
 
 esp_err_t esp_http_client_close(esp_http_client_handle_t c)
 {
-    if (c && c->curl) { curl_easy_cleanup(c->curl); c->curl = NULL; }
+    if (c && c->curl) {
+        curl_easy_cleanup(c->curl);
+        c->curl = NULL;
+    }
     return ESP_OK;
 }
 
 esp_err_t esp_http_client_set_url(esp_http_client_handle_t c, const char *url)
 {
-    if (!c || !url) return ESP_FAIL;
+    if (!c || !url) {
+        return ESP_FAIL;
+    }
     char *copy = strdup(url);
-    if (!copy) return ESP_FAIL;
+    if (!copy) {
+        return ESP_FAIL;
+    }
     free(c->url);
     c->url = copy;
     return ESP_OK;
@@ -147,15 +177,21 @@ bool esp_http_client_is_complete_data_received(esp_http_client_handle_t c)
 
 esp_err_t esp_http_client_flush_response(esp_http_client_handle_t c, int *len)
 {
-    if (!c) return ESP_FAIL;
-    if (len) *len = (int)(c->len - c->read_pos);
+    if (!c) {
+        return ESP_FAIL;
+    }
+    if (len) {
+        *len = (int)(c->len - c->read_pos);
+    }
     c->read_pos = c->len;
     return ESP_OK;
 }
 
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c)
 {
-    if (!c) return ESP_OK;
+    if (!c) {
+        return ESP_OK;
+    }
     esp_http_client_close(c);
     free(c->body);
     free(c->url);

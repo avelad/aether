@@ -40,7 +40,7 @@
 #include "hal/flipper_subghz_rmt.h"
 #endif
 
-static const char* TAG = "subghz_rx";
+static const char *TAG = "subghz_rx";
 
 /* The GDO0 pin, which on this board is a real SoC GPIO (the fact the whole port
  * rests on -- see docs/apps/SUBGHZ.md): 25 on V1, 30 on V2. Kept here rather than read from the LILYGO header so this file
@@ -60,20 +60,20 @@ static const char* TAG = "subghz_rx";
 extern const SubGhzProtocolRegistry subghz_protocol_registry;
 
 typedef struct {
-    const SubGhzProtocol* protocol;
-    void* decoder; /* the protocol's own instance; base is its first member */
+    const SubGhzProtocol *protocol;
+    void *decoder; /* the protocol's own instance; base is its first member */
 } decoder_slot_t;
 
-static decoder_slot_t* s_slots;
+static decoder_slot_t *s_slots;
 static size_t s_slot_count;
 static TaskHandle_t s_task;
 static volatile bool s_stop;
 
 static flipper_subghz_decoded_cb s_on_decoded;
 static flipper_subghz_pulse_cb s_on_pulse;
-static void* s_ctx;
+static void *s_ctx;
 
-static int32_t* s_frame;
+static int32_t *s_frame;
 static size_t s_frame_len;
 
 /* What the chip is tuned to, so a decode can be serialised into a `.sub` that
@@ -81,7 +81,8 @@ static size_t s_frame_len;
 static uint32_t s_frequency;
 static uint8_t s_preset;
 
-void flipper_subghz_rx_set_radio(uint32_t frequency, uint8_t preset) {
+void flipper_subghz_rx_set_radio(uint32_t frequency, uint8_t preset)
+{
     s_frequency = frequency;
     s_preset = preset;
 }
@@ -91,7 +92,8 @@ void flipper_subghz_rx_set_radio(uint32_t frequency, uint8_t preset) {
 #define RSSI_PERIOD_MS 20
 static volatile float s_rssi = -127.0f;
 
-float flipper_subghz_rx_cached_rssi(void) {
+float flipper_subghz_rx_cached_rssi(void)
+{
     return s_rssi;
 }
 
@@ -114,10 +116,15 @@ static bool s_pend_valid;
 static bool s_pend_level;
 static uint32_t s_pend_dur;
 
-static void decoders_free(void) {
-    if(!s_slots) return;
-    for(size_t i = 0; i < s_slot_count; i++) {
-        if(s_slots[i].decoder) s_slots[i].protocol->decoder->free(s_slots[i].decoder);
+static void decoders_free(void)
+{
+    if (!s_slots) {
+        return;
+    }
+    for (size_t i = 0; i < s_slot_count; i++) {
+        if (s_slots[i].decoder) {
+            s_slots[i].protocol->decoder->free(s_slots[i].decoder);
+        }
     }
     free(s_slots);
     s_slots = NULL;
@@ -125,9 +132,12 @@ static void decoders_free(void) {
 }
 
 /* Every decoder reports through here; `base` is the instance we allocated. */
-static void on_decoder_hit(SubGhzProtocolDecoderBase* base, void* context) {
+static void on_decoder_hit(SubGhzProtocolDecoderBase *base, void *context)
+{
     (void)context;
-    if(!s_on_decoded || !base || !base->protocol) return;
+    if (!s_on_decoded || !base || !base->protocol) {
+        return;
+    }
 
     flipper_subghz_decoded_t out = {0};
     out.protocol = base->protocol->name;
@@ -135,42 +145,52 @@ static void on_decoder_hit(SubGhzProtocolDecoderBase* base, void* context) {
     out.rolling = flipper_subghz_protocol_is_rolling(out.protocol);
     /* Serialise NOW: see the header. The frequency and preset are the ones the
      * chip is on, which the board set and this layer is told. */
-    flipper_subghz_serialize_decoded(
-        base, s_frequency, s_preset, out.sub, sizeof(out.sub));
+    flipper_subghz_serialize_decoded(base, s_frequency, s_preset, out.sub, sizeof(out.sub));
 
     /* The protocol's own rendering. Each lays its fields out differently, so
      * this string is the honest representation of what was decoded -- the same
      * one upstream's UI shows. */
-    FuriString* text = furi_string_alloc();
+    FuriString *text = furi_string_alloc();
     base->protocol->decoder->get_string(base, text);
-    const char* cstr = furi_string_get_cstr(text);
+    const char *cstr = furi_string_get_cstr(text);
     strncpy(out.text, cstr ? cstr : "", sizeof(out.text) - 1);
     furi_string_free(text);
 
     s_on_decoded(&out, s_frame, s_frame_len, s_ctx);
 }
 
-static bool decoders_alloc(void) {
+static bool decoders_alloc(void)
+{
     const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
     s_slots = calloc(count, sizeof(decoder_slot_t));
-    if(!s_slots) return false;
+    if (!s_slots) {
+        return false;
+    }
 
-    for(size_t i = 0; i < count; i++) {
-        const SubGhzProtocol* p = subghz_protocol_registry_get_by_index(&subghz_protocol_registry, i);
-        if(!p || !p->decoder || !p->decoder->alloc) continue;
-        if(!(p->flag & SubGhzProtocolFlag_Decodable)) continue;
+    for (size_t i = 0; i < count; i++) {
+        const SubGhzProtocol *p = subghz_protocol_registry_get_by_index(&subghz_protocol_registry, i);
+        if (!p || !p->decoder || !p->decoder->alloc) {
+            continue;
+        }
+        if (!(p->flag & SubGhzProtocolFlag_Decodable)) {
+            continue;
+        }
 
         /* NULL environment: the registry in flipper_subghz_protocol_defs.c
          * carries only protocols that never look at it. The day Keeloq joins
          * them, it arrives with a keystore and this is where that goes. */
-        void* d = p->decoder->alloc(NULL);
-        if(!d) continue;
+        void *d = p->decoder->alloc(NULL);
+        if (!d) {
+            continue;
+        }
         subghz_protocol_decoder_base_set_decoder_callback(
-            (SubGhzProtocolDecoderBase*)d, on_decoder_hit, NULL);
+            (SubGhzProtocolDecoderBase *)d, on_decoder_hit, NULL);
         /* Upstream's receiver resets every decoder before the first symbol
          * reaches it, and some of them only establish their starting state
          * here rather than in alloc. */
-        if(p->decoder->reset) p->decoder->reset(d);
+        if (p->decoder->reset) {
+            p->decoder->reset(d);
+        }
         s_slots[s_slot_count].protocol = p;
         s_slots[s_slot_count].decoder = d;
         s_slot_count++;
@@ -179,22 +199,26 @@ static bool decoders_alloc(void) {
     return s_slot_count > 0;
 }
 
-static void feed_all(bool level, uint32_t duration_us) {
+static void feed_all(bool level, uint32_t duration_us)
+{
     /* The frame first: a decoder that fires inside this call must see the run
      * that completed it already recorded. */
-    if(s_frame && s_frame_len < FRAME_MAX) {
+    if (s_frame && s_frame_len < FRAME_MAX) {
         s_frame[s_frame_len++] = level ? (int32_t)duration_us : -(int32_t)duration_us;
     }
-    if(s_on_pulse) s_on_pulse(level ? (int32_t)duration_us : -(int32_t)duration_us, s_ctx);
+    if (s_on_pulse) {
+        s_on_pulse(level ? (int32_t)duration_us : -(int32_t)duration_us, s_ctx);
+    }
 
-    for(size_t i = 0; i < s_slot_count; i++) {
+    for (size_t i = 0; i < s_slot_count; i++) {
         s_slots[i].protocol->decoder->feed(s_slots[i].decoder, level, duration_us);
     }
 }
 
 /* Every run reaches the decoders and the recorder through here. */
-static void filter_feed(bool level, uint32_t duration_us) {
-    if(!s_pend_valid) {
+static void filter_feed(bool level, uint32_t duration_us)
+{
+    if (!s_pend_valid) {
         s_pend_valid = true;
         s_pend_level = level;
         s_pend_dur = duration_us;
@@ -202,7 +226,7 @@ static void filter_feed(bool level, uint32_t duration_us) {
     }
     /* Too short to be a symbol, or the same level twice because the run
      * between them was absorbed: both mean "still the same run". */
-    if(duration_us < MIN_RUN_US || level == s_pend_level) {
+    if (duration_us < MIN_RUN_US || level == s_pend_level) {
         s_pend_dur += duration_us;
         return;
     }
@@ -211,8 +235,11 @@ static void filter_feed(bool level, uint32_t duration_us) {
     s_pend_dur = duration_us;
 }
 
-static void filter_flush(void) {
-    if(s_pend_valid) feed_all(s_pend_level, s_pend_dur);
+static void filter_flush(void)
+{
+    if (s_pend_valid) {
+        feed_all(s_pend_level, s_pend_dur);
+    }
     s_pend_valid = false;
     s_pend_dur = 0;
 }
@@ -232,9 +259,10 @@ static bool s_external;
  * end-of-transmission silence does. */
 #define EXT_GAP_US 10000
 
-void flipper_subghz_rx_push(int32_t run) {
+void flipper_subghz_rx_push(int32_t run)
+{
     const uint32_t h = s_ext_head;
-    if(h - s_ext_tail >= EXT_RING) {
+    if (h - s_ext_tail >= EXT_RING) {
         s_ext_dropped = s_ext_dropped + 1;
         return;
     }
@@ -242,22 +270,26 @@ void flipper_subghz_rx_push(int32_t run) {
     s_ext_head = h + 1;
 }
 
-void flipper_subghz_rx_set_rssi(float dbm) {
+void flipper_subghz_rx_set_rssi(float dbm)
+{
     s_rssi = dbm;
 }
 
-static void rx_ext_task(void* arg) {
+static void rx_ext_task(void *arg)
+{
     (void)arg;
-    while(!s_stop) {
-        if(s_ext_tail == s_ext_head) {
+    while (!s_stop) {
+        if (s_ext_tail == s_ext_head) {
             vTaskDelay(pdMS_TO_TICKS(2));
             continue;
         }
-        while(s_ext_tail != s_ext_head && !s_stop) {
+        while (s_ext_tail != s_ext_head && !s_stop) {
             const int32_t run = s_ext_ring[s_ext_tail % EXT_RING];
             s_ext_tail = s_ext_tail + 1;
-            if(!run) continue;
-            if(run <= -EXT_GAP_US) {
+            if (!run) {
+                continue;
+            }
+            if (run <= -EXT_GAP_US) {
                 filter_flush();
                 feed_all(false, (uint32_t)(-(int64_t)run));
                 s_frame_len = 0;
@@ -271,19 +303,22 @@ static void rx_ext_task(void* arg) {
 }
 
 bool flipper_subghz_rx_start_external(
-    flipper_subghz_decoded_cb on_decoded,
-    flipper_subghz_pulse_cb on_pulse,
-    void* ctx) {
-    if(s_task) return true;
+    flipper_subghz_decoded_cb on_decoded, flipper_subghz_pulse_cb on_pulse, void *ctx)
+{
+    if (s_task) {
+        return true;
+    }
     s_on_decoded = on_decoded;
     s_on_pulse = on_pulse;
     s_ctx = ctx;
     s_frame = heap_caps_malloc(FRAME_MAX * sizeof(int32_t), MALLOC_CAP_SPIRAM);
-    if(!s_frame) s_frame = malloc(FRAME_MAX * sizeof(int32_t));
+    if (!s_frame) {
+        s_frame = malloc(FRAME_MAX * sizeof(int32_t));
+    }
     s_frame_len = 0;
     s_external = true;
     s_ext_head = s_ext_tail = s_ext_dropped = 0;
-    if(!decoders_alloc()) {
+    if (!decoders_alloc()) {
         ESP_LOGE(TAG, "no decoders");
         flipper_subghz_rx_stop();
         return false;
@@ -293,7 +328,7 @@ bool flipper_subghz_rx_start_external(
     s_stop = false;
     /* The same priority as the RMT worker: it drains a ring, it meets no
      * radio deadline itself. */
-    if(xTaskCreate(rx_ext_task, "subghz_rx", 6144, NULL, 6, &s_task) != pdPASS) {
+    if (xTaskCreate(rx_ext_task, "subghz_rx", 6144, NULL, 6, &s_task) != pdPASS) {
         s_task = NULL;
         flipper_subghz_rx_stop();
         return false;
@@ -302,19 +337,20 @@ bool flipper_subghz_rx_start_external(
 }
 
 #if FLIPPER_SUBGHZ_HAS_CC1101
-static void rx_task(void* arg) {
+static void rx_task(void *arg)
+{
     (void)arg;
     rmt_symbol_word_t chunk[DRAIN_CHUNK];
     TickType_t next_rssi = 0;
 
-    while(!s_stop) {
-        if(xTaskGetTickCount() >= next_rssi) {
+    while (!s_stop) {
+        if (xTaskGetTickCount() >= next_rssi) {
             s_rssi = flipper_subghz_chip_rssi();
             next_rssi = xTaskGetTickCount() + pdMS_TO_TICKS(RSSI_PERIOD_MS);
         }
         const size_t n = flipper_subghz_rmt_rx_read(chunk, DRAIN_CHUNK, 100);
-        for(size_t i = 0; i < n && !s_stop; i++) {
-            if(chunk[i].duration0 == 0) {
+        for (size_t i = 0; i < n && !s_stop; i++) {
+            if (chunk[i].duration0 == 0) {
                 /* The synthesised end-of-transmission silence. Flush whatever
                  * run the filter was still holding, hand the gap over as one
                  * long low run -- the decoders' reset condition -- and start a
@@ -325,7 +361,7 @@ static void rx_task(void* arg) {
                 continue;
             }
             filter_feed(chunk[i].level0 != 0, chunk[i].duration0);
-            if(chunk[i].duration1 != 0) {
+            if (chunk[i].duration1 != 0) {
                 filter_feed(chunk[i].level1 != 0, chunk[i].duration1);
             }
         }
@@ -336,11 +372,14 @@ static void rx_task(void* arg) {
 }
 
 bool flipper_subghz_rx_start(
-    flipper_subghz_decoded_cb on_decoded,
-    flipper_subghz_pulse_cb on_pulse,
-    void* ctx) {
-    if(s_task) return true;
-    if(!flipper_subghz_chip_is_connected()) return false;
+    flipper_subghz_decoded_cb on_decoded, flipper_subghz_pulse_cb on_pulse, void *ctx)
+{
+    if (s_task) {
+        return true;
+    }
+    if (!flipper_subghz_chip_is_connected()) {
+        return false;
+    }
 
     s_on_decoded = on_decoded;
     s_on_pulse = on_pulse;
@@ -349,15 +388,17 @@ bool flipper_subghz_rx_start(
     /* The frame is kilobytes and lives for as long as the app is receiving;
      * PSRAM, like every other buffer of this size in the OS. */
     s_frame = heap_caps_malloc(FRAME_MAX * sizeof(int32_t), MALLOC_CAP_SPIRAM);
-    if(!s_frame) s_frame = malloc(FRAME_MAX * sizeof(int32_t));
+    if (!s_frame) {
+        s_frame = malloc(FRAME_MAX * sizeof(int32_t));
+    }
     s_frame_len = 0;
 
-    if(!decoders_alloc()) {
+    if (!decoders_alloc()) {
         ESP_LOGE(TAG, "no decoders");
         flipper_subghz_rx_stop();
         return false;
     }
-    if(!flipper_subghz_rmt_rx_start(SUBGHZ_GDO0_GPIO)) {
+    if (!flipper_subghz_rmt_rx_start(SUBGHZ_GDO0_GPIO)) {
         flipper_subghz_rx_stop();
         return false;
     }
@@ -368,7 +409,7 @@ bool flipper_subghz_rx_start(
     s_stop = false;
     /* Above the UI, below the NFC worker: it must not miss the ring, but it is
      * draining a buffer, not meeting a radio deadline. */
-    if(xTaskCreate(rx_task, "subghz_rx", 6144, NULL, 6, &s_task) != pdPASS) {
+    if (xTaskCreate(rx_task, "subghz_rx", 6144, NULL, 6, &s_task) != pdPASS) {
         s_task = NULL;
         flipper_subghz_rx_stop();
         return false;
@@ -377,20 +418,26 @@ bool flipper_subghz_rx_start(
 }
 
 #else
-bool flipper_subghz_rx_start(flipper_subghz_decoded_cb on_decoded,
-                            flipper_subghz_pulse_cb on_pulse, void* ctx) {
-    (void)on_decoded; (void)on_pulse; (void)ctx;
+bool flipper_subghz_rx_start(
+    flipper_subghz_decoded_cb on_decoded, flipper_subghz_pulse_cb on_pulse, void *ctx)
+{
+    (void)on_decoded;
+    (void)on_pulse;
+    (void)ctx;
     return false;
 }
 #endif
 
-void flipper_subghz_rx_stop(void) {
+void flipper_subghz_rx_stop(void)
+{
     s_stop = true;
     /* The task's longest wait is the 100 ms drain timeout. */
-    for(int i = 0; i < 20 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    for (int i = 0; i < 20 && s_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 
 #if FLIPPER_SUBGHZ_HAS_CC1101
-    if(!s_external) {
+    if (!s_external) {
         flipper_subghz_rmt_rx_stop();
         flipper_subghz_chip_idle();
     }
@@ -408,7 +455,8 @@ void flipper_subghz_rx_stop(void) {
     s_ctx = NULL;
 }
 
-uint32_t flipper_subghz_rx_dropped(void) {
+uint32_t flipper_subghz_rx_dropped(void)
+{
 #if FLIPPER_SUBGHZ_HAS_CC1101
     return s_external ? s_ext_dropped : flipper_subghz_rmt_rx_dropped();
 #else
@@ -416,17 +464,23 @@ uint32_t flipper_subghz_rx_dropped(void) {
 #endif
 }
 
-bool flipper_subghz_tx_raw(const int32_t* pulses, size_t count) {
+bool flipper_subghz_tx_raw(const int32_t *pulses, size_t count)
+{
 #if FLIPPER_SUBGHZ_HAS_CC1101
-    if(s_task) return false; /* one radio, one direction */
-    if(!flipper_subghz_chip_is_connected()) return false;
+    if (s_task) {
+        return false; /* one radio, one direction */
+    }
+    if (!flipper_subghz_chip_is_connected()) {
+        return false;
+    }
 
     flipper_subghz_chip_tx();
     const bool ok = flipper_subghz_rmt_tx(SUBGHZ_GDO0_GPIO, pulses, count);
     flipper_subghz_chip_idle();
     return ok;
 #else
-    (void)pulses; (void)count;
+    (void)pulses;
+    (void)count;
     return false;
 #endif
 }

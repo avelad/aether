@@ -4,9 +4,18 @@
 #include "esp_err.h"
 
 typedef void *ppa_client_handle_t;
-typedef enum {PPA_SRM_COLOR_MODE_RGB565, PPA_SRM_COLOR_MODE_ARGB8888} ppa_srm_color_mode_t;
-enum {PPA_OPERATION_SRM, PPA_ALPHA_NO_CHANGE, PPA_TRANS_MODE_BLOCKING};
-typedef struct {int oper_type, max_pending_trans_num;} ppa_client_config_t;
+typedef enum {
+    PPA_SRM_COLOR_MODE_RGB565,
+    PPA_SRM_COLOR_MODE_ARGB8888
+} ppa_srm_color_mode_t;
+enum {
+    PPA_OPERATION_SRM,
+    PPA_ALPHA_NO_CHANGE,
+    PPA_TRANS_MODE_BLOCKING
+};
+typedef struct {
+    int oper_type, max_pending_trans_num;
+} ppa_client_config_t;
 typedef struct {
     const void *buffer;
     uint32_t pic_w, pic_h, block_w, block_h;

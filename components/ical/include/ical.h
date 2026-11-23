@@ -38,8 +38,8 @@ extern "C" {
  * TZID we do not know is read as local and the event is flagged. */
 typedef struct {
     int16_t year;
-    int8_t  month, day;      /* 1-12, 1-31 */
-    int8_t  hour, minute;    /* 0 when the event is all-day */
+    int8_t month, day;      /* 1-12, 1-31 */
+    int8_t hour, minute;    /* 0 when the event is all-day */
 } ical_dt_t;
 
 typedef enum {
@@ -57,26 +57,26 @@ typedef enum {
  * days they are not on, which is worse than showing one. */
 typedef struct {
     ical_freq_t freq;
-    int         interval;        /* 1 when unstated */
-    uint8_t     byday;           /* bit 0 = Monday … bit 6 = Sunday; 0 = unset */
-    int         count;           /* 0 = unbounded */
-    ical_dt_t   until;           /* year 0 = unset */
-    bool        opaque;          /* carried, not understood, not expanded */
+    int interval;        /* 1 when unstated */
+    uint8_t byday;           /* bit 0 = Monday … bit 6 = Sunday; 0 = unset */
+    int count;           /* 0 = unbounded */
+    ical_dt_t until;           /* year 0 = unset */
+    bool opaque;          /* carried, not understood, not expanded */
 } ical_rrule_t;
 
 typedef struct {
-    char      uid[ICAL_UID_MAX];
-    char      summary[ICAL_SUMMARY_MAX];
-    char      location[ICAL_LOCATION_MAX];
-    char      description[ICAL_DESC_MAX];
+    char uid[ICAL_UID_MAX];
+    char summary[ICAL_SUMMARY_MAX];
+    char location[ICAL_LOCATION_MAX];
+    char description[ICAL_DESC_MAX];
 
     ical_dt_t start;
     ical_dt_t end;
-    bool      all_day;
+    bool all_day;
 
     ical_rrule_t rrule;
-    ical_dt_t    exdate[ICAL_EXDATE_MAX];   /* occurrences deleted one by one */
-    int          nexdate;
+    ical_dt_t exdate[ICAL_EXDATE_MAX];   /* occurrences deleted one by one */
+    int nexdate;
 
     /* Minutes before the start, or -1 for no reminder. One per event: two
      * would double the scheduling machinery for something nobody sets. */
@@ -84,9 +84,9 @@ typedef struct {
 
     bool foreign_tz;   /* a TZID we do not know; read as local time */
 
-    char   extra[ICAL_EXTRA_MAX];
+    char extra[ICAL_EXTRA_MAX];
     size_t extra_len;
-    bool   truncated;
+    bool truncated;
 } ical_event_t;
 
 /* Parse every VEVENT in `text`. Returns how many were filled in, up to `max`. */
@@ -108,8 +108,7 @@ int ical_minute_of_day(const ical_dt_t *d);
 
 /* Does this event fall on the given day, recurrence and exceptions included?
  * `occurrence`, when given, receives the start on that day. */
-bool ical_occurs_on(const ical_event_t *e, int year, int month, int day,
-                    ical_dt_t *occurrence);
+bool ical_occurs_on(const ical_event_t *e, int year, int month, int day, ical_dt_t *occurrence);
 
 /* The event's last day, or 0 if it recurs forever. Used to decide what a prune
  * may delete: an event that still has occurrences ahead of it is not past,

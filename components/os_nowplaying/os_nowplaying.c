@@ -14,15 +14,15 @@
 #include "os_notify.h"
 #include "os_ui.h"
 
-#define TITLE_MAX  64
-#define ARTIST_MAX 64
+#define TITLE_MAX    64
+#define ARTIST_MAX   64
 #define ART_PATH_MAX 768
-#define ART_LIMIT (2 * 1024 * 1024)
-#define NP_SURFACE 0x30252a
-#define NP_ACTION  0x493a41
-#define NP_ACCENT  0xe48860
-#define NP_INK     0xf6eee9
-#define NP_MUTED   0xc5b4bb
+#define ART_LIMIT    (2 * 1024 * 1024)
+#define NP_SURFACE   0x30252a
+#define NP_ACTION    0x493a41
+#define NP_ACCENT    0xe48860
+#define NP_INK       0xf6eee9
+#define NP_MUTED     0xc5b4bb
 
 /* All setters run on LVGL's task. The audio worker publishes through Music's
  * UI timer, never by taking the UI lock from a higher-priority task. */
@@ -50,14 +50,19 @@ static void push_state(void);
 static void set_text(lv_obj_t *label, const char *text)
 {
     /* Reassigning an unchanged label restarts its circular animation. */
-    if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
+    }
 }
 
 static void available(lv_obj_t *button, bool on)
 {
     /* Keep the hit target: a disabled tap must not open the card below it. */
-    if (on) lv_obj_remove_state(button, LV_STATE_DISABLED);
-    else lv_obj_add_state(button, LV_STATE_DISABLED);
+    if (on) {
+        lv_obj_remove_state(button, LV_STATE_DISABLED);
+    } else {
+        lv_obj_add_state(button, LV_STATE_DISABLED);
+    }
     lv_obj_set_style_opa(button, on ? LV_OPA_COVER : LV_OPA_40, 0);
 }
 
@@ -77,15 +82,20 @@ static void art_clear(card_binding_t *b)
 static void art_ready(uint32_t request, image_bitmap_t *bitmap, void *user)
 {
     card_binding_t *b = user;
-    if (request != b->request) return;
+    if (request != b->request) {
+        return;
+    }
     b->request = 0;
     b->art_known = true;
     b->bitmap = *bitmap;
     memset(bitmap, 0, sizeof *bitmap);
-    if (!b->bitmap.pixels) return;
+    if (!b->bitmap.pixels) {
+        return;
+    }
     lv_image_dsc_t *d = &b->descriptor;
     d->header.magic = LV_IMAGE_HEADER_MAGIC;
-    d->header.cf = b->bitmap.format == IMAGE_DECODE_RGB565 ? LV_COLOR_FORMAT_RGB565 : LV_COLOR_FORMAT_ARGB8888;
+    d->header.cf =
+        b->bitmap.format == IMAGE_DECODE_RGB565 ? LV_COLOR_FORMAT_RGB565 : LV_COLOR_FORMAT_ARGB8888;
     d->header.w = b->bitmap.width;
     d->header.h = b->bitmap.height;
     d->header.stride = b->bitmap.stride;
@@ -103,11 +113,17 @@ static void art_update(card_binding_t *b)
         art_clear(b);
         b->art_revision = s_art_revision;
     }
-    if (!s_active || !s_art_length || !s_art_path[0] || b->request || b->art_known) return;
+    if (!s_active || !s_art_length || !s_art_path[0] || b->request || b->art_known) {
+        return;
+    }
     image_file_options_t options = {
-        .offset=s_art_offset, .length=s_art_length, .encoded_limit=ART_LIMIT,
-        .fit_width=b->art_side, .fit_height=b->art_side,
-        .upscale=true, .png_format=IMAGE_DECODE_ARGB8888,
+        .offset = s_art_offset,
+        .length = s_art_length,
+        .encoded_limit = ART_LIMIT,
+        .fit_width = b->art_side,
+        .fit_height = b->art_side,
+        .upscale = true,
+        .png_format = IMAGE_DECODE_ARGB8888,
     };
     b->request = image_decode_submit(s_art_path, &options, art_ready, b);
     /* A saturated queue returns zero; the playback UI timer retries. */
@@ -115,9 +131,15 @@ static void art_update(card_binding_t *b)
 
 void os_nowplaying_set(const char *title, const char *artist, bool playing)
 {
-    if (!title || !title[0]) { os_nowplaying_clear(); return; }
-    if (strcmp(s_title, title) || strcmp(s_artist, artist ? artist : ""))
-        for (card_binding_t *b = s_cards; b; b = b->next) b->seeking = false;
+    if (!title || !title[0]) {
+        os_nowplaying_clear();
+        return;
+    }
+    if (strcmp(s_title, title) != 0 || strcmp(s_artist, artist ? artist : "") != 0) {
+        for (card_binding_t *b = s_cards; b; b = b->next) {
+            b->seeking = false;
+        }
+    }
     strlcpy(s_title, title, sizeof s_title);
     strlcpy(s_artist, artist ? artist : "", sizeof s_artist);
     s_active = true;
@@ -127,13 +149,20 @@ void os_nowplaying_set(const char *title, const char *artist, bool playing)
 
 void os_nowplaying_set_artwork(const char *path, uint32_t offset, uint32_t length)
 {
-    if (!path || !length || length > ART_LIMIT) { path = ""; offset = length = 0; }
-    if (s_art_offset == offset && s_art_length == length && !strcmp(s_art_path, path)) return;
+    if (!path || !length || length > ART_LIMIT) {
+        path = "";
+        offset = length = 0;
+    }
+    if (s_art_offset == offset && s_art_length == length && !strcmp(s_art_path, path)) {
+        return;
+    }
     strlcpy(s_art_path, path, sizeof s_art_path);
     s_art_offset = offset;
     s_art_length = length;
     ++s_art_revision;
-    for (card_binding_t *b = s_cards; b; b = b->next) art_update(b);
+    for (card_binding_t *b = s_cards; b; b = b->next) {
+        art_update(b);
+    }
 }
 
 void os_nowplaying_set_progress(uint32_t elapsed, uint32_t duration)
@@ -145,7 +174,9 @@ void os_nowplaying_set_progress(uint32_t elapsed, uint32_t duration)
 
 void os_nowplaying_set_seek(void (*seek)(uint32_t elapsed))
 {
-    for (card_binding_t *b = s_cards; b; b = b->next) b->seeking = false;
+    for (card_binding_t *b = s_cards; b; b = b->next) {
+        b->seeking = false;
+    }
     s_seek = seek;
     push_state();
 }
@@ -161,13 +192,15 @@ void os_nowplaying_clear(void)
 
 void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void))
 {
-    s_open = open; s_toggle = toggle;
+    s_open = open;
+    s_toggle = toggle;
     push_state();
 }
 
 void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void))
 {
-    s_prev = prev; s_next = next;
+    s_prev = prev;
+    s_next = next;
     for (card_binding_t *b = s_cards; b; b = b->next) {
         available(b->prev, prev != NULL);
         available(b->forward, next != NULL);
@@ -177,24 +210,54 @@ void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void))
 void os_nowplaying_set_stop(void (*stop)(void))
 {
     s_stop = stop;
-    for (card_binding_t *b = s_cards; b; b = b->next) available(b->stop, stop != NULL);
+    for (card_binding_t *b = s_cards; b; b = b->next) {
+        available(b->stop, stop != NULL);
+    }
 }
-void os_nowplaying_stop(void) { if (s_stop) s_stop(); }
-static void prev_cb(lv_event_t *e) { (void)e; if (s_prev) s_prev(); }
-static void next_cb(lv_event_t *e) { (void)e; if (s_next) s_next(); }
-static void stop_cb(lv_event_t *e) { (void)e; os_nowplaying_stop(); }
-static void toggle_cb(lv_event_t *e) { (void)e; if (s_toggle) s_toggle(); }
+void os_nowplaying_stop(void)
+{
+    if (s_stop) {
+        s_stop();
+    }
+}
+static void prev_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_prev) {
+        s_prev();
+    }
+}
+static void next_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_next) {
+        s_next();
+    }
+}
+static void stop_cb(lv_event_t *e)
+{
+    (void)e;
+    os_nowplaying_stop();
+}
+static void toggle_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_toggle) {
+        s_toggle();
+    }
+}
 
 static void time_text(char *out, size_t size, uint32_t seconds, bool remaining)
 {
-    snprintf(out, size, "%s%lu:%02lu", remaining ? "−" : "",
-             (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
+    snprintf(out, size, "%s%lu:%02lu", remaining ? "−" : "", (unsigned long)(seconds / 60),
+        (unsigned long)(seconds % 60));
 }
 
 static void progress_text(card_binding_t *b, uint32_t elapsed)
 {
     char text[32];
-    time_text(text, sizeof text, elapsed, false); set_text(b->elapsed, text);
+    time_text(text, sizeof text, elapsed, false);
+    set_text(b->elapsed, text);
     time_text(text, sizeof text, s_duration > elapsed ? s_duration - elapsed : 0, true);
     set_text(b->remaining, text);
 }
@@ -230,19 +293,27 @@ static void push_state(void)
     for (card_binding_t *b = s_cards; b; b = b->next) {
         bool was_hidden = lv_obj_is_hidden(b->card);
         lv_obj_set_hidden(b->card, !s_active);
-        if (was_hidden != !s_active) lv_obj_send_event(b->card, LV_EVENT_VALUE_CHANGED, NULL);
-        if (!s_active) { b->seeking = false; continue; }
+        if (was_hidden != !s_active) {
+            lv_obj_send_event(b->card, LV_EVENT_VALUE_CHANGED, NULL);
+        }
+        if (!s_active) {
+            b->seeking = false;
+            continue;
+        }
         set_text(b->title, s_title);
         set_text(b->artist, s_artist);
         lv_obj_set_hidden(b->artist, !s_artist[0]);
         set_text(b->glyph, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
         available(b->play, s_toggle != NULL);
         bool seekable = s_seek && s_duration;
-        if (!seekable || b->seek_duration != s_duration) b->seeking = false;
+        if (!seekable || b->seek_duration != s_duration) {
+            b->seeking = false;
+        }
         available(b->track, seekable);
         if (!b->seeking) {
             progress_text(b, s_elapsed);
-            lv_slider_set_value(b->track, s_duration ? (int)((uint64_t)s_elapsed * 1000 / s_duration) : 0, LV_ANIM_OFF);
+            lv_slider_set_value(
+                b->track, s_duration ? (int)((uint64_t)s_elapsed * 1000 / s_duration) : 0, LV_ANIM_OFF);
         }
         art_update(b);
     }
@@ -257,35 +328,53 @@ static void open_async(void *p)
     s_open_pending = false;
     os_notify_close_shade();
     if (os_lock_is_locked()) {
-        if (os_lock_has_pin()) return;
+        if (os_lock_has_pin()) {
+            return;
+        }
         os_lock_unlock();
     }
-    if (s_open) s_open();
+    if (s_open) {
+        s_open();
+    }
 }
 
 #define TAP_SLOP 40
 static lv_point_t s_press;
 static bool s_pressed;
-static void press_lost_cb(lv_event_t *e) { (void)e; s_pressed = false; }
+static void press_lost_cb(lv_event_t *e)
+{
+    (void)e;
+    s_pressed = false;
+}
 static void press_cb(lv_event_t *e)
 {
     (void)e;
     lv_indev_t *in = lv_indev_active();
-    if (!in) return;
+    if (!in) {
+        return;
+    }
     lv_indev_get_point(in, &s_press);
     s_pressed = true;
 }
 static void release_cb(lv_event_t *e)
 {
     (void)e;
-    if (!s_pressed) return;
+    if (!s_pressed) {
+        return;
+    }
     s_pressed = false;
-    if (!s_open || s_open_pending) return;
+    if (!s_open || s_open_pending) {
+        return;
+    }
     lv_indev_t *in = lv_indev_active();
     if (in) {
-        lv_point_t p; lv_indev_get_point(in, &p);
-        int32_t dx = p.x - s_press.x, dy = p.y - s_press.y;
-        if (dx * dx + dy * dy > TAP_SLOP * TAP_SLOP) return;
+        lv_point_t p;
+        lv_indev_get_point(in, &p);
+        int32_t dx = p.x - s_press.x;
+        int32_t dy = p.y - s_press.y;
+        if (dx * dx + dy * dy > TAP_SLOP * TAP_SLOP) {
+            return;
+        }
     }
     s_open_pending = true;
     lv_async_call(open_async, NULL);
@@ -309,8 +398,8 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
     return l;
 }
 
-static lv_obj_t *round_button(lv_obj_t *parent, const char *symbol, int side,
-                              uint32_t color, lv_event_cb_t callback)
+static lv_obj_t *round_button(
+    lv_obj_t *parent, const char *symbol, int side, uint32_t color, lv_event_cb_t callback)
 {
     lv_obj_t *button = lv_button_create(parent);
     lv_obj_set_size(button, side, side);
@@ -320,7 +409,7 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *symbol, int side,
     lv_obj_set_style_shadow_width(button, 0, 0);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
     lv_obj_t *glyph = label(button, side == OS_TOUCH_COMFY ? &aether_font_32 : &aether_font_26,
-                            side == OS_TOUCH_COMFY ? 0x291b16 : NP_INK);
+        side == OS_TOUCH_COMFY ? 0x291b16 : NP_INK);
     lv_label_set_text(glyph, symbol);
     lv_obj_center(glyph);
     return button;
@@ -332,8 +421,23 @@ static void layout_card(card_binding_t *b)
     int pad = wide || b->compact ? 16 : 20;
     /* Move 5 px from each row gap into progress so the knob fits without
      * increasing the card's height on the landscape control centre. */
-    int gap = (b->compact ? 16 : wide ? 8 : 20) - 5;
-    int side = b->compact ? 80 : wide ? 96 : 104;
+    int base;
+    if (b->compact) {
+        base = 16;
+    } else if (wide) {
+        base = 8;
+    } else {
+        base = 20;
+    }
+    int gap = (base)-5;
+    int side;
+    if (b->compact) {
+        side = 80;
+    } else if (wide) {
+        side = 96;
+    } else {
+        side = 104;
+    }
     int head_h = side > OS_ROW_MIN ? side : OS_ROW_MIN;
     int progress_h = 16 + aether_font_20.line_height + (wide ? 0 : 10);
     lv_obj_set_style_pad_all(b->card, pad, 0);
@@ -353,13 +457,20 @@ static void layout_card(card_binding_t *b)
     art_update(b);
 }
 
-static void card_resized(lv_event_t *e) { layout_card(lv_event_get_user_data(e)); }
+static void card_resized(lv_event_t *e)
+{
+    layout_card(lv_event_get_user_data(e));
+}
 static void card_gone(lv_event_t *e)
 {
     card_binding_t *b = lv_event_get_user_data(e);
     card_binding_t **p = &s_cards;
-    while (*p && *p != b) p = &(*p)->next;
-    if (*p) *p = b->next;
+    while (*p && *p != b) {
+        p = &(*p)->next;
+    }
+    if (*p) {
+        *p = b->next;
+    }
     /* DELETE is delivered before children die; release references first. */
     art_clear(b);
     free(b);
@@ -367,9 +478,13 @@ static void card_gone(lv_event_t *e)
 
 lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
 {
-    if (!parent || !s_active) return NULL;
+    if (!parent || !s_active) {
+        return NULL;
+    }
     card_binding_t *b = calloc(1, sizeof *b);
-    if (!b) return NULL;
+    if (!b) {
+        return NULL;
+    }
     b->compact = compact;
     b->art_revision = s_art_revision;
     b->card = lv_obj_create(parent);
@@ -464,7 +579,8 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
     available(b->prev, s_prev != NULL);
     available(b->forward, s_next != NULL);
     available(b->stop, s_stop != NULL);
-    b->next = s_cards; s_cards = b;
+    b->next = s_cards;
+    s_cards = b;
     layout_card(b);
     lv_obj_add_event_cb(b->card, card_resized, LV_EVENT_SIZE_CHANGED, b);
     lv_obj_add_event_cb(b->card, card_gone, LV_EVENT_DELETE, b);

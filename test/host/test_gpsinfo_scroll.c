@@ -1,13 +1,16 @@
 #include <assert.h>
 #include "../../components/app_gpsinfo/app_gpsinfo.c"
-int main(void) {
+int main(void)
+{
     lv_init();
     lv_display_create(540, 1168);
     lv_obj_t *tab = lv_obj_create(lv_screen_active());
     lv_obj_set_size(tab, 500, 400);
     build_signal(tab);
     s_sat_count = 20;
-    for (int i = 0; i < 48; ++i) s_sats[i] = (gnss_sat_t){.prn = i+1, .cons = GNSS_CONS_GPS, .cno = 25};
+    for (int i = 0; i < 48; ++i) {
+        s_sats[i] = (gnss_sat_t){.prn = i + 1, .cons = GNSS_CONS_GPS, .cno = 25};
+    }
     refresh_signal();
     lv_obj_update_layout(tab);
     lv_obj_scroll_to_y(s_siglist, 300, LV_ANIM_OFF);
@@ -27,8 +30,9 @@ int main(void) {
     s_sat_count = 0;
     refresh_signal();
     lv_obj_update_layout(tab);
-    for (int i = 0; i < 22; ++i)
+    for (int i = 0; i < 22; ++i) {
         assert(lv_obj_is_hidden(s_signal_rows[i].row));
+    }
     s_sat_count = 20;
     refresh_signal();
     lv_obj_update_layout(tab);

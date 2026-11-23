@@ -40,12 +40,15 @@
  * The wire marker is the channel byte being ZERO, and upstream keys its whole
  * PKI branch on it. */
 
-size_t mesh_msg_build_pkc(const uint8_t key[32], const mesh_header_t *hdr,
-                          const mesh_data_t *data, uint32_t extra,
-                          uint8_t *out, size_t cap)
+size_t mesh_msg_build_pkc(const uint8_t key[32], const mesh_header_t *hdr, const mesh_data_t *data,
+    uint32_t extra, uint8_t *out, size_t cap)
 {
-    if (key == NULL || hdr == NULL || data == NULL || out == NULL) return 0;
-    if (cap < MESH_HEADER_LEN + MESH_PKC_OVERHEAD + 1) return 0;
+    if (key == NULL || hdr == NULL || data == NULL || out == NULL) {
+        return 0;
+    }
+    if (cap < MESH_HEADER_LEN + MESH_PKC_OVERHEAD + 1) {
+        return 0;
+    }
 
     /* PKC grows the payload by twelve bytes, so unlike the channel path this
      * cannot encrypt in place -- the plaintext is staged and the ciphertext
@@ -53,15 +56,21 @@ size_t mesh_msg_build_pkc(const uint8_t key[32], const mesh_header_t *hdr,
     uint8_t plain[MESH_MAX_PAYLOAD_LEN];
     const size_t room = cap - MESH_HEADER_LEN;
     size_t limit = room - MESH_PKC_OVERHEAD;
-    if (limit > sizeof plain) limit = sizeof plain;
+    if (limit > sizeof plain) {
+        limit = sizeof plain;
+    }
 
     const size_t n = mesh_data_encode(data, plain, limit);
-    if (n == 0) return 0;
+    if (n == 0) {
+        return 0;
+    }
 
-    const size_t enc = mesh_pkc_encrypt(key, hdr->from, hdr->id, extra,
-                                        plain, n, out + MESH_HEADER_LEN, room);
+    const size_t enc =
+        mesh_pkc_encrypt(key, hdr->from, hdr->id, extra, plain, n, out + MESH_HEADER_LEN, room);
     memset(plain, 0, sizeof plain);
-    if (enc == 0) return 0;
+    if (enc == 0) {
+        return 0;
+    }
 
     mesh_header_t h = *hdr;
     h.channel = 0;                 /* the PKI marker -- see above */
@@ -70,26 +79,35 @@ size_t mesh_msg_build_pkc(const uint8_t key[32], const mesh_header_t *hdr,
     return MESH_HEADER_LEN + enc;
 }
 
-bool mesh_msg_parse_pkc(const uint8_t *frame, size_t len, const uint8_t key[32],
-                        uint8_t *scratch, size_t scratch_len, mesh_msg_t *out)
+bool mesh_msg_parse_pkc(const uint8_t *frame, size_t len, const uint8_t key[32], uint8_t *scratch,
+    size_t scratch_len, mesh_msg_t *out)
 {
-    if (frame == NULL || key == NULL || scratch == NULL || out == NULL) return false;
+    if (frame == NULL || key == NULL || scratch == NULL || out == NULL) {
+        return false;
+    }
 
     memset(out, 0, sizeof *out);
     out->channel = -1;             /* not a channel, and must not read as one */
 
-    if (!mesh_header_unpack(frame, len, &out->header)) return false;
-    if (out->header.channel != 0) return false;
+    if (!mesh_header_unpack(frame, len, &out->header)) {
+        return false;
+    }
+    if (out->header.channel != 0) {
+        return false;
+    }
 
     const size_t payload_len = len - MESH_HEADER_LEN;
-    if (payload_len <= MESH_PKC_OVERHEAD) return false;
+    if (payload_len <= MESH_PKC_OVERHEAD) {
+        return false;
+    }
 
-    const size_t n = mesh_pkc_decrypt(key, out->header.from, out->header.id,
-                                      frame + MESH_HEADER_LEN, payload_len,
-                                      scratch, scratch_len);
+    const size_t n = mesh_pkc_decrypt(
+        key, out->header.from, out->header.id, frame + MESH_HEADER_LEN, payload_len, scratch, scratch_len);
     /* Zero is the ordinary answer for a message meant for somebody else: the
      * tag simply did not verify. Not an error and not worth a line. */
-    if (n == 0) return false;
+    if (n == 0) {
+        return false;
+    }
 
     return mesh_data_decode(scratch, n, &out->data);
 }

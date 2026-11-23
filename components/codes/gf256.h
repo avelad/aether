@@ -10,7 +10,7 @@
  * this when it arrives rather than guessing now. */
 #define GF_RS_MAX 32
 
-void    gf_init(void);
+void gf_init(void);
 uint8_t gf_mul(uint8_t a, uint8_t b);
 uint8_t gf_exp(unsigned e);
 

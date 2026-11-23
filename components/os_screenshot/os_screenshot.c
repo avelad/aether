@@ -11,10 +11,10 @@
 #include "os_i18n.h"
 #include "os_notify.h"
 
-#define DCIM_DIR  "/sdcard/DCIM"
+#define DCIM_DIR "/sdcard/DCIM"
 /* Higher than the camera's 85: a photo hides ringing in its own noise, a
  * screenful of 16 px text does not. */
-#define SHOT_Q    92
+#define SHOT_Q 92
 
 static lv_timer_t *s_timer;
 
@@ -26,7 +26,10 @@ static const char *T(int id)
     return s ? s : T_STR[OS_LANG_EN][id];
 }
 
-bool os_screenshot_available(void) { return board_sd_mounted(); }
+bool os_screenshot_available(void)
+{
+    return board_sd_mounted();
+}
 
 /* Alpha-blend the top layer over an RGB565 frame of the app.
  *
@@ -37,10 +40,14 @@ bool os_screenshot_available(void) { return board_sd_mounted(); }
 static void overlay_top_layer(lv_draw_buf_t *base)
 {
     lv_obj_t *top = lv_layer_top();
-    if (!top || lv_obj_get_child_count(top) == 0) return;   /* nothing over the app */
+    if (!top || lv_obj_get_child_count(top) == 0) {
+        return;   /* nothing over the app */
+    }
 
     lv_draw_buf_t *ov = lv_snapshot_take(top, LV_COLOR_FORMAT_ARGB8888);
-    if (!ov) return;                       /* the app alone beats no screenshot */
+    if (!ov) {
+        return;                       /* the app alone beats no screenshot */
+    }
     if (ov->header.w != base->header.w || ov->header.h != base->header.h) {
         lv_draw_buf_destroy(ov);
         return;
@@ -51,11 +58,16 @@ static void overlay_top_layer(lv_draw_buf_t *base)
         const uint8_t *s = ov->data + (size_t)y * ov->header.stride;
         for (uint32_t x = 0; x < base->header.w; x++, s += 4) {
             uint8_t a = s[3];
-            if (a == 0) continue;
-            uint8_t sb = s[0], sg = s[1], sr = s[2];
+            if (a == 0) {
+                continue;
+            }
+            uint8_t sb = s[0];
+            uint8_t sg = s[1];
+            uint8_t sr = s[2];
             uint16_t p = d[x];
-            uint8_t dr = (uint8_t)((p >> 11) & 0x1f), dg = (uint8_t)((p >> 5) & 0x3f),
-                    db = (uint8_t)(p & 0x1f);
+            uint8_t dr = (uint8_t)((p >> 11) & 0x1f);
+            uint8_t dg = (uint8_t)((p >> 5) & 0x3f);
+            uint8_t db = (uint8_t)(p & 0x1f);
             dr = (uint8_t)((dr << 3) | (dr >> 2));
             dg = (uint8_t)((dg << 2) | (dg >> 4));
             db = (uint8_t)((db << 3) | (db >> 2));
@@ -83,13 +95,15 @@ static void capture(lv_timer_t *t)
      * it renders as a fully transparent frame — and RGB565 has no alpha, so a
      * screenshot of it alone comes out pure black. Hence both layers. */
     lv_draw_buf_t *buf = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
-    if (buf) overlay_top_layer(buf);
+    if (buf) {
+        overlay_top_layer(buf);
+    }
 
     if (buf) {
         uint8_t *jpg = NULL;
-        size_t   jpg_len = 0;
-        if (board_jpeg_encode_rgb565(buf->data, buf->header.w, buf->header.h,
-                                     SHOT_Q, &jpg, &jpg_len) && jpg) {
+        size_t jpg_len = 0;
+        if (board_jpeg_encode_rgb565(buf->data, buf->header.w, buf->header.h, SHOT_Q, &jpg, &jpg_len) &&
+            jpg) {
             os_storage_ensure(DCIM_DIR);
             time_t now = time(NULL);
             struct tm tm;
@@ -105,7 +119,9 @@ static void capture(lv_timer_t *t)
             if (f) {
                 ok = (fwrite(jpg, 1, jpg_len, f) == jpg_len);
                 fclose(f);
-                if (!ok) remove(path);
+                if (!ok) {
+                    remove(path);
+                }
             }
             free(jpg);
         }
@@ -114,15 +130,21 @@ static void capture(lv_timer_t *t)
 
     /* Say so either way. A screenshot that silently did not happen is worse
      * than one that failed loudly — you only find out when you go looking. */
-    os_notify_post("gallery", ok ? OS_NOTE_INFO : OS_NOTE_WARN,
-                   ok ? T(T_OK_TITLE) : T(T_ERR_TITLE), ok ? name : "");
+    os_notify_post(
+        "gallery", ok ? OS_NOTE_INFO : OS_NOTE_WARN, ok ? T(T_OK_TITLE) : T(T_ERR_TITLE), ok ? name : "");
 }
 
 void os_screenshot_request(int delay_seconds)
 {
-    if (!os_screenshot_available()) return;
-    if (s_timer) lv_timer_delete(s_timer);
-    if (delay_seconds < 1) delay_seconds = 1;
+    if (!os_screenshot_available()) {
+        return;
+    }
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+    }
+    if (delay_seconds < 1) {
+        delay_seconds = 1;
+    }
     s_timer = lv_timer_create(capture, (uint32_t)delay_seconds * 1000, NULL);
     lv_timer_set_repeat_count(s_timer, 1);
 }

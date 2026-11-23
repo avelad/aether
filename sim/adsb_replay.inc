@@ -3,7 +3,11 @@
  * half-dB, the frame. Gaps between the probe's runs are shortened to 0.5 s.
  * The simulator replays them through the same chip path as the board, so
  * what the screen shows is what the air gave, not something made up. */
-static const struct { uint32_t t_ms; int16_t rssi_x2; const char *hex; } ADSB_REPLAY[] = {
+static const struct {
+    uint32_t t_ms;
+    int16_t rssi_x2;
+    const char *hex;
+} ADSB_REPLAY[] = {
     {0, -172, "8DAB772DE110860000000046A56F"},
     {263, -196, "2000063A0E716D"},
     {553, -196, "2000063A0E716D"},

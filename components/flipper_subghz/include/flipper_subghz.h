@@ -41,7 +41,7 @@ typedef enum {
 #define FLIPPER_SUBGHZ_SUB_MAX 384
 
 typedef struct {
-    const char* protocol; /* static, from the registry */
+    const char *protocol; /* static, from the registry */
     uint8_t hash; /* the decoder's hash of the parcel: dedupes repeats */
     bool rolling; /* a counter the receiver remembers: cannot be replayed */
     char text[192];
@@ -54,19 +54,16 @@ typedef struct {
 /* True for the families whose frame carries a counter the receiver will not
  * accept twice. Recognising one is useful; replaying it is not possible, and
  * the app says so rather than letting a person try. */
-bool flipper_subghz_protocol_is_rolling(const char* name);
+bool flipper_subghz_protocol_is_rolling(const char *name);
 
 /* Called on the worker task, never from an ISR. `pulses`/`count` are the raw
  * timing list that produced this decode (signed microseconds, positive =
  * carrier on), so a decoded signal can still be saved and replayed verbatim. */
 typedef void (*flipper_subghz_decoded_cb)(
-    const flipper_subghz_decoded_t* decoded,
-    const int32_t* pulses,
-    size_t count,
-    void* ctx);
+    const flipper_subghz_decoded_t *decoded, const int32_t *pulses, size_t count, void *ctx);
 
 /* Every captured run, in order, for raw recording. Also on the worker task. */
-typedef void (*flipper_subghz_pulse_cb)(int32_t signed_us, void* ctx);
+typedef void (*flipper_subghz_pulse_cb)(int32_t signed_us, void *ctx);
 
 /* --- the chip ------------------------------------------------------------- */
 
@@ -97,9 +94,7 @@ float flipper_subghz_rssi(void);
 /* Put the chip in RX, start the capture and run every registered decoder over
  * the stream. Either callback may be NULL. */
 bool flipper_subghz_rx_start(
-    flipper_subghz_decoded_cb on_decoded,
-    flipper_subghz_pulse_cb on_pulse,
-    void* ctx);
+    flipper_subghz_decoded_cb on_decoded, flipper_subghz_pulse_cb on_pulse, void *ctx);
 void flipper_subghz_rx_stop(void);
 
 /* The same worker, fed by a radio that has no pin for the RMT to time: the
@@ -109,9 +104,7 @@ void flipper_subghz_rx_stop(void);
  * flipper_subghz_rx_stop(). The push never blocks: a full ring drops, counted
  * by flipper_subghz_rx_dropped(). */
 bool flipper_subghz_rx_start_external(
-    flipper_subghz_decoded_cb on_decoded,
-    flipper_subghz_pulse_cb on_pulse,
-    void* ctx);
+    flipper_subghz_decoded_cb on_decoded, flipper_subghz_pulse_cb on_pulse, void *ctx);
 void flipper_subghz_rx_push(int32_t run);
 void flipper_subghz_rx_set_rssi(float dbm);
 
@@ -122,11 +115,7 @@ void flipper_subghz_rx_set_radio(uint32_t frequency, uint8_t preset);
 /* Serialise a live decoder instance into `.sub` text. Called by the worker the
  * moment a decoder fires; see flipper_subghz_decoded_t.sub. */
 bool flipper_subghz_serialize_decoded(
-    void* decoder_base,
-    uint32_t frequency,
-    flipper_subghz_preset_t preset,
-    char* out,
-    size_t cap);
+    void *decoder_base, uint32_t frequency, flipper_subghz_preset_t preset, char *out, size_t cap);
 
 /* Captured runs the worker could not keep up with. Zero is the only healthy
  * value: it is exposed so a starved worker cannot look like a quiet band. */
@@ -165,24 +154,20 @@ typedef struct {
 
 /* Write a decoded signal's serialisation (flipper_subghz_decoded_t.sub) to a
  * key file, or a timing list to a RAW file. Both interchange with a Flipper. */
-bool flipper_subghz_file_save_key(const char* path, const char* sub_text);
-bool flipper_subghz_file_save_raw(
-    const char* path,
-    uint32_t frequency,
-    flipper_subghz_preset_t preset,
-    const int32_t* pulses,
-    size_t count);
+bool flipper_subghz_file_save_key(const char *path, const char *sub_text);
+bool flipper_subghz_file_save_raw(const char *path, uint32_t frequency, flipper_subghz_preset_t preset,
+    const int32_t *pulses, size_t count);
 
-bool flipper_subghz_file_info(const char* path, flipper_subghz_file_info_t* out);
+bool flipper_subghz_file_info(const char *path, flipper_subghz_file_info_t *out);
 
 /* ANY `.sub` becomes a pulse list: a RAW file's timings verbatim, or the frame
  * the protocol's own encoder generates from its key. Returns how many runs. */
-size_t flipper_subghz_file_pulses(const char* path, int32_t* buf, size_t cap);
+size_t flipper_subghz_file_pulses(const char *path, int32_t *buf, size_t cap);
 
 /* The encoder path without a file: re-encode a signal from the serialisation a
  * live decode produced. Returns 0 when the protocol has no encoder, which is
  * the caller's cue to fall back to the timings it captured. */
-size_t flipper_subghz_pulses_from_sub(const char* sub_text, int32_t* buf, size_t cap);
+size_t flipper_subghz_pulses_from_sub(const char *sub_text, int32_t *buf, size_t cap);
 
 /* Offline decoding uses independent protocol instances and never touches the
  * radio. Run on a worker: a large capture must not occupy the LVGL task.
@@ -191,16 +176,14 @@ typedef struct {
     flipper_subghz_decoded_t decoded;
     uint32_t frames;
 } flipper_subghz_decode_result_t;
-typedef bool (*flipper_subghz_decode_progress_cb)(size_t done, size_t total, void* ctx);
-bool flipper_subghz_decode_raw(
-    const int32_t* pulses, size_t count, uint32_t frequency,
-    flipper_subghz_preset_t preset, flipper_subghz_decode_result_t* results,
-    size_t capacity, size_t* found,
-    flipper_subghz_decode_progress_cb progress, void* ctx);
+typedef bool (*flipper_subghz_decode_progress_cb)(size_t done, size_t total, void *ctx);
+bool flipper_subghz_decode_raw(const int32_t *pulses, size_t count, uint32_t frequency,
+    flipper_subghz_preset_t preset, flipper_subghz_decode_result_t *results, size_t capacity, size_t *found,
+    flipper_subghz_decode_progress_cb progress, void *ctx);
 
 /* Compare the complete protocol key and bit count, rather than the decoder's
  * eight-bit hash. Timing estimates (TE/Guard_time) do not identify a button. */
-bool flipper_subghz_same_key(const char* a, const char* b);
+bool flipper_subghz_same_key(const char *a, const char *b);
 
 /* --- transmitting --------------------------------------------------------- */
 
@@ -209,7 +192,7 @@ bool flipper_subghz_same_key(const char* a, const char* b);
  *
  * THE CALLER IS RESPONSIBLE FOR THE LEGALITY OF WHAT THIS SENDS: the app asks
  * before every shot and the band follows the antenna switch. */
-bool flipper_subghz_tx_raw(const int32_t* pulses, size_t count);
+bool flipper_subghz_tx_raw(const int32_t *pulses, size_t count);
 
 #ifdef __cplusplus
 }

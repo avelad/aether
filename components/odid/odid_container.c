@@ -4,18 +4,23 @@
 
 /* The ODID message header packs both fields into one byte: type in the high
  * nibble, protocol version in the low one. A pack announces itself as type 0xF. */
-#define ODID_TYPE(hdr)   (((hdr) >> 4) & 0x0F)
-#define ODID_MSG_PACK    0x0F
+#define ODID_TYPE(hdr) (((hdr) >> 4) & 0x0F)
+#define ODID_MSG_PACK  0x0F
 
 const char *odid_tech_name(odid_tech_t t)
 {
     switch (t) {
-    case ODID_TECH_BLE_LEGACY:  return "BLE 4 legacy";
-    case ODID_TECH_BLE_LR:      return "BLE 5 Long Range";
-    case ODID_TECH_WIFI_BEACON: return "Wi-Fi Beacon";
-    case ODID_TECH_WIFI_NAN:    return "Wi-Fi NAN";
+    case ODID_TECH_BLE_LEGACY:
+        return "BLE 4 legacy";
+    case ODID_TECH_BLE_LR:
+        return "BLE 5 Long Range";
+    case ODID_TECH_WIFI_BEACON:
+        return "Wi-Fi Beacon";
+    case ODID_TECH_WIFI_NAN:
+        return "Wi-Fi NAN";
     case ODID_TECH_COUNT:
-    default:                    return "unknown";
+    default:
+        return "unknown";
     }
 }
 
@@ -30,14 +35,23 @@ bool odid_is_pack(const uint8_t *payload, size_t len)
  * here means the decoder never sees a truncated message it would read past. */
 static bool plausible(const uint8_t *p, size_t len)
 {
-    if (!p || len < 1) return false;
+    if (!p || len < 1) {
+        return false;
+    }
 
     if (ODID_TYPE(p[0]) == ODID_MSG_PACK) {
         /* header, message size, message count, then the messages */
-        if (len < 3) return false;
-        size_t msg_size = p[1], count = p[2];
-        if (msg_size != ODID_MSG_SIZE) return false;
-        if (count < 1 || count > 9) return false;
+        if (len < 3) {
+            return false;
+        }
+        size_t msg_size = p[1];
+        size_t count = p[2];
+        if (msg_size != ODID_MSG_SIZE) {
+            return false;
+        }
+        if (count < 1 || count > 9) {
+            return false;
+        }
         return len >= 3 + count * msg_size;
     }
     return len >= ODID_MSG_SIZE;
@@ -45,14 +59,20 @@ static bool plausible(const uint8_t *p, size_t len)
 
 const uint8_t *odid_from_ble_ad(const uint8_t *ad, size_t ad_len, size_t *out_len)
 {
-    if (!ad || !out_len) return NULL;
+    if (!ad || !out_len) {
+        return NULL;
+    }
     *out_len = 0;
 
     size_t i = 0;
     while (i < ad_len) {
         uint8_t l = ad[i];
-        if (l == 0) break;                       /* end of significant data */
-        if (i + 1 + (size_t)l > ad_len) break;   /* claims more than we hold */
+        if (l == 0) {
+            break;                       /* end of significant data */
+        }
+        if (i + 1 + (size_t)l > ad_len) {
+            break;   /* claims more than we hold */
+        }
 
         uint8_t type = ad[i + 1];
         const uint8_t *val = ad + i + 2;
@@ -102,36 +122,50 @@ const uint8_t *odid_from_ble_ad(const uint8_t *ad, size_t ad_len, size_t *out_le
  */
 const uint8_t *odid_from_wifi_nan(const uint8_t *body, size_t len, size_t *out_len)
 {
-    static const uint8_t WFA_OUI[3]   = {0x50, 0x6F, 0x9A};
+    static const uint8_t WFA_OUI[3] = {0x50, 0x6F, 0x9A};
     /* The hash of "org.opendroneid.remoteid". It is what separates an aircraft
      * from every other Wi-Fi Aware service sharing this frame type. */
-    static const uint8_t ODID_SVC[6]  = {0x88, 0x69, 0x19, 0x9D, 0x92, 0x09};
+    static const uint8_t ODID_SVC[6] = {0x88, 0x69, 0x19, 0x9D, 0x92, 0x09};
 
-    if (!body || !out_len) return NULL;
+    if (!body || !out_len) {
+        return NULL;
+    }
     *out_len = 0;
 
-    if (len < ODID_NAN_SDF_HDR) return NULL;
-    if (body[0] != 0x04 || body[1] != 0x09) return NULL;      /* public action, vendor */
-    if (memcmp(body + 2, WFA_OUI, 3) != 0 || body[5] != 0x13) return NULL;
+    if (len < ODID_NAN_SDF_HDR) {
+        return NULL;
+    }
+    if (body[0] != 0x04 || body[1] != 0x09) {
+        return NULL;      /* public action, vendor */
+    }
+    if (memcmp(body + 2, WFA_OUI, 3) != 0 || body[5] != 0x13) {
+        return NULL;
+    }
 
     size_t i = ODID_NAN_SDF_HDR;
     while (i + 3 <= len) {
-        const uint8_t id  = body[i];
+        const uint8_t id = body[i];
         /* Little-endian, and two bytes rather than the IE list's one: NAN is
          * not 802.11's element format however much it looks like it. */
         const size_t alen = (size_t)body[i + 1] | ((size_t)body[i + 2] << 8);
-        const uint8_t *a  = body + i + 3;
-        if (i + 3 + alen > len) break;                        /* runs past the frame */
+        const uint8_t *a = body + i + 3;
+        if (i + 3 + alen > len) {
+            break;                        /* runs past the frame */
+        }
 
         if (id == 0x03 && alen >= 10 && memcmp(a, ODID_SVC, 6) == 0) {
             const size_t info_len = a[9];
             /* The service info must fit inside the attribute that declares it,
              * and must have room for the counter it starts with. */
-            if (info_len < 1 || 10 + info_len > alen) return NULL;
+            if (info_len < 1 || 10 + info_len > alen) {
+                return NULL;
+            }
 
             const uint8_t *payload = a + 10 + 1;              /* past the counter */
             const size_t plen = info_len - 1;
-            if (!plausible(payload, plen)) return NULL;
+            if (!plausible(payload, plen)) {
+                return NULL;
+            }
             *out_len = plen;
             return payload;
         }
@@ -146,13 +180,18 @@ const uint8_t *odid_from_wifi_ies(const uint8_t *ies, size_t ies_len, size_t *ou
      * follows separates Remote ID from anything else sent under it. */
     static const uint8_t OUI[3] = {0xFA, 0x0B, 0xBC};
 
-    if (!ies || !out_len) return NULL;
+    if (!ies || !out_len) {
+        return NULL;
+    }
     *out_len = 0;
 
     size_t i = 0;
     while (i + 2 <= ies_len) {
-        uint8_t id = ies[i], l = ies[i + 1];
-        if (i + 2 + (size_t)l > ies_len) break;      /* runs past the frame */
+        uint8_t id = ies[i];
+        uint8_t l = ies[i + 1];
+        if (i + 2 + (size_t)l > ies_len) {
+            break;      /* runs past the frame */
+        }
 
         if (id == 0xDD && l >= 5) {                  /* vendor-specific */
             const uint8_t *v = ies + i + 2;

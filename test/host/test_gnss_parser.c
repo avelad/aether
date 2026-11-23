@@ -8,9 +8,13 @@
 #include "svc_gnss.h"
 
 static int fails;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { printf("  FAIL: %s\n", msg); fails++; } \
-} while (0)
+#define CHECK(cond, msg)                 \
+    do {                                 \
+        if (!(cond)) {                   \
+            printf("  FAIL: %s\n", msg); \
+            fails++;                     \
+        }                                \
+    } while (0)
 #define NEAR(a, b, eps) (fabs((double)(a) - (double)(b)) < (eps))
 
 /* Real-shaped sentences: Madrid-ish, 3D fix, three constellations in view. */
@@ -58,11 +62,21 @@ static void test_satellites(void)
     int gps = 0, glo = 0, used = 0, zero_cno = 0;
     const gnss_sat_t *s28 = NULL;
     for (int i = 0; i < n; i++) {
-        if (sats[i].cons == GNSS_CONS_GPS) gps++;
-        if (sats[i].cons == GNSS_CONS_GLONASS) glo++;
-        if (sats[i].used) used++;
-        if (sats[i].cno == 0) zero_cno++;
-        if (sats[i].prn == 28) s28 = &sats[i];
+        if (sats[i].cons == GNSS_CONS_GPS) {
+            gps++;
+        }
+        if (sats[i].cons == GNSS_CONS_GLONASS) {
+            glo++;
+        }
+        if (sats[i].used) {
+            used++;
+        }
+        if (sats[i].cno == 0) {
+            zero_cno++;
+        }
+        if (sats[i].prn == 28) {
+            s28 = &sats[i];
+        }
     }
     CHECK(gps == 5, "talker $GP should map to GPS");
     CHECK(glo == 2, "talker $GL should map to GLONASS");
@@ -72,7 +86,7 @@ static void test_satellites(void)
     CHECK(s28 != NULL, "PRN 28 should be present");
     if (s28) {
         CHECK(s28->elevation == 68 && s28->azimuth == 45 && s28->cno == 48,
-              "PRN 28 elevation/azimuth/C-N0 should parse");
+            "PRN 28 elevation/azimuth/C-N0 should parse");
         CHECK(s28->used, "PRN 28 is in the GSA list, so it is in use");
     }
     gnss_parser_destroy(p);
@@ -114,24 +128,38 @@ static void test_epoch(void)
     printf("UTC calendar -> epoch (no timezone involvement)\n");
     gnss_state_t st = {0};
 
-    st.year = 1970; st.month = 1; st.day = 1;
+    st.year = 1970;
+    st.month = 1;
+    st.day = 1;
     CHECK(gnss_utc_to_epoch(&st) == 0, "the epoch itself is 0");
 
-    st.year = 2000; st.month = 1; st.day = 1;
+    st.year = 2000;
+    st.month = 1;
+    st.day = 1;
     CHECK(gnss_utc_to_epoch(&st) == 946684800, "Y2K midnight UTC");
 
     /* 2024 is a leap year: 29 Feb must exist and land correctly. */
-    st.year = 2024; st.month = 2; st.day = 29;
-    st.hour = 12; st.minute = 34; st.second = 56;
+    st.year = 2024;
+    st.month = 2;
+    st.day = 29;
+    st.hour = 12;
+    st.minute = 34;
+    st.second = 56;
     CHECK(gnss_utc_to_epoch(&st) == 1709210096, "leap day with time-of-day");
 
-    st.year = 2026; st.month = 7; st.day = 21;
-    st.hour = 9; st.minute = 30; st.second = 0;
+    st.year = 2026;
+    st.month = 7;
+    st.day = 21;
+    st.hour = 9;
+    st.minute = 30;
+    st.second = 0;
     CHECK(gnss_utc_to_epoch(&st) == 1784626200, "a date from the capture");
 
     gnss_state_t bad = {0};
     CHECK(gnss_utc_to_epoch(&bad) == 0, "an unset date yields 0");
-    bad.year = 2026; bad.month = 13; bad.day = 1;
+    bad.year = 2026;
+    bad.month = 13;
+    bad.day = 1;
     CHECK(gnss_utc_to_epoch(&bad) == 0, "an impossible month is rejected");
     gnss_parser_destroy(NULL);
 }
@@ -171,12 +199,27 @@ static void test_multi_constellation(void)
     int used_gps = 0, used_glo = 0, used_bds = 0;
     bool gps5_used = false, bds5_used = false, bds12_used = false;
     for (int i = 0; i < n; i++) {
-        if (!sats[i].used) continue;
-        if (sats[i].cons == GNSS_CONS_GPS)     { used_gps++; if (sats[i].prn == 5) gps5_used = true; }
-        if (sats[i].cons == GNSS_CONS_GLONASS)   used_glo++;
-        if (sats[i].cons == GNSS_CONS_BEIDOU)  { used_bds++;
-            if (sats[i].prn == 5)  bds5_used = true;
-            if (sats[i].prn == 12) bds12_used = true; }
+        if (!sats[i].used) {
+            continue;
+        }
+        if (sats[i].cons == GNSS_CONS_GPS) {
+            used_gps++;
+            if (sats[i].prn == 5) {
+                gps5_used = true;
+            }
+        }
+        if (sats[i].cons == GNSS_CONS_GLONASS) {
+            used_glo++;
+        }
+        if (sats[i].cons == GNSS_CONS_BEIDOU) {
+            used_bds++;
+            if (sats[i].prn == 5) {
+                bds5_used = true;
+            }
+            if (sats[i].prn == 12) {
+                bds12_used = true;
+            }
+        }
     }
 
     /* The whole point: every constellation's GSA survives the cycle. */
@@ -185,18 +228,21 @@ static void test_multi_constellation(void)
     CHECK(used_bds == 1, "the BeiDou satellite from $GNGSA is in use");
 
     /* 205 in $GNGSA is 5 in $BDGSV -- the same satellite. */
-    CHECK(bds5_used,  "BeiDou 205 (global) matches BeiDou 5 (local)");
-    CHECK(gps5_used,  "GPS 5 is used on its own account, from $GPGSA");
+    CHECK(bds5_used, "BeiDou 205 (global) matches BeiDou 5 (local)");
+    CHECK(gps5_used, "GPS 5 is used on its own account, from $GPGSA");
     CHECK(!bds12_used, "BeiDou 12 was never in a GSA and must stay unused");
 
     /* A second cycle replaces the first rather than accumulating: this time
      * only GPS 7 is in the solution, so GPS 5 must go out. */
-    static const char *CYCLE2 =
-        "$GPGSA,A,3,07,,,,,,,,,,,,1.80,0.94,1.53*XX\r\n";
+    static const char *CYCLE2 = "$GPGSA,A,3,07,,,,,,,,,,,,1.80,0.94,1.53*XX\r\n";
     gnss_parser_feed(p, CYCLE2, strlen(CYCLE2));
     n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
     int still_used = 0;
-    for (int i = 0; i < n; i++) if (sats[i].used) still_used++;
+    for (int i = 0; i < n; i++) {
+        if (sats[i].used) {
+            still_used++;
+        }
+    }
     CHECK(still_used == 1, "a repeated talker starts a new cycle and clears the last");
 
     gnss_parser_destroy(p);
@@ -226,24 +272,33 @@ static void test_stale_constellation(void)
     static const char *GPS_ONLY_CYCLE =
         "$GPRMC,093000.000,A,4025.1234,N,00341.5678,W,0.1,0.0,210726,,,A*XX\r\n"
         "$GPGSV,1,1,02,05,68,045,44,07,35,120,40*XX\r\n";
-    for (int i = 0; i < 15; i++) gnss_parser_feed(p, GPS_ONLY_CYCLE, strlen(GPS_ONLY_CYCLE));
+    for (int i = 0; i < 15; i++) {
+        gnss_parser_feed(p, GPS_ONLY_CYCLE, strlen(GPS_ONLY_CYCLE));
+    }
 
     int n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
     int gps = 0, bds = 0;
     for (int i = 0; i < n; i++) {
-        if (sats[i].cons == GNSS_CONS_GPS)    gps++;
-        if (sats[i].cons == GNSS_CONS_BEIDOU) bds++;
+        if (sats[i].cons == GNSS_CONS_GPS) {
+            gps++;
+        }
+        if (sats[i].cons == GNSS_CONS_BEIDOU) {
+            bds++;
+        }
     }
     CHECK(bds == 0, "BeiDou stopped reporting and must leave the list");
     CHECK(gps == 2, "GPS is still reporting and must stay");
 
     /* And it comes back the moment it speaks again. */
-    static const char *BDS_AGAIN =
-        "$BDGSV,1,1,01,12,40,150,42*XX\r\n";
+    static const char *BDS_AGAIN = "$BDGSV,1,1,01,12,40,150,42*XX\r\n";
     gnss_parser_feed(p, BDS_AGAIN, strlen(BDS_AGAIN));
     n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
     bds = 0;
-    for (int i = 0; i < n; i++) if (sats[i].cons == GNSS_CONS_BEIDOU) bds++;
+    for (int i = 0; i < n; i++) {
+        if (sats[i].cons == GNSS_CONS_BEIDOU) {
+            bds++;
+        }
+    }
     CHECK(bds == 1, "a constellation that speaks again is listed again");
 
     gnss_parser_destroy(p);
@@ -271,8 +326,12 @@ static void test_interleaved_gsv(void)
     int n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
     int gps = 0, glo = 0;
     for (int i = 0; i < n; i++) {
-        if (sats[i].cons == GNSS_CONS_GPS)     gps++;
-        if (sats[i].cons == GNSS_CONS_GLONASS) glo++;
+        if (sats[i].cons == GNSS_CONS_GPS) {
+            gps++;
+        }
+        if (sats[i].cons == GNSS_CONS_GLONASS) {
+            glo++;
+        }
     }
     CHECK(gps == 4, "both halves of the interrupted GPS group survive");
     CHECK(glo == 2, "and the group that cut in is there too");
@@ -304,9 +363,15 @@ static void test_gnGsa_system_id(void)
     int n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
     int used_gps = 0, used_glo = 0;
     for (int i = 0; i < n; i++) {
-        if (!sats[i].used) continue;
-        if (sats[i].cons == GNSS_CONS_GPS)     used_gps++;
-        if (sats[i].cons == GNSS_CONS_GLONASS) used_glo++;
+        if (!sats[i].used) {
+            continue;
+        }
+        if (sats[i].cons == GNSS_CONS_GPS) {
+            used_gps++;
+        }
+        if (sats[i].cons == GNSS_CONS_GLONASS) {
+            used_glo++;
+        }
     }
     CHECK(used_gps == 2, "the GPS GSA survives the GLONASS one that follows it");
     CHECK(used_glo == 2, "and the GLONASS GSA is applied too");
@@ -326,26 +391,22 @@ static void test_gsv_group_is_atomic(void)
     printf("a half-arrived GSV group does not change what readers see\n");
     gnss_parser_t *p = gnss_parser_create();
 
-    static const char *FULL =
-        "$BDGSV,1,1,03,05,40,150,42,12,25,210,36,20,10,300,30*XX\r\n";
+    static const char *FULL = "$BDGSV,1,1,03,05,40,150,42,12,25,210,36,20,10,300,30*XX\r\n";
     gnss_parser_feed(p, FULL, strlen(FULL));
 
     gnss_sat_t sats[GNSS_MAX_SATS];
     CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 3, "three to begin with");
 
     /* First half of a new two-message group. Nothing may change yet. */
-    static const char *HALF =
-        "$BDGSV,2,1,05,05,40,150,42,12,25,210,36,20,10,300,30,28,55,020,41*XX\r\n";
+    static const char *HALF = "$BDGSV,2,1,05,05,40,150,42,12,25,210,36,20,10,300,30,28,55,020,41*XX\r\n";
     gnss_parser_feed(p, HALF, strlen(HALF));
-    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 3,
-          "a half-delivered group must not be visible");
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 3, "a half-delivered group must not be visible");
 
     /* The rest arrives; now all five appear at once. */
-    static const char *REST =
-        "$BDGSV,2,2,05,41,30,110,33*XX\r\n";
+    static const char *REST = "$BDGSV,2,2,05,41,30,110,33*XX\r\n";
     gnss_parser_feed(p, REST, strlen(REST));
-    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 5,
-          "the complete group replaces the old one in one step");
+    CHECK(
+        gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 5, "the complete group replaces the old one in one step");
 
     gnss_parser_destroy(p);
 }
@@ -367,8 +428,7 @@ static void test_satellite_hold(void)
 
     static const char *TWO = "$BDGSV,1,1,02,01,,,37,40,,,36,0*XX\r\n";
     static const char *NONE = "$BDGSV,1,1,00,0*XX\r\n";
-    static const char *TICK =
-        "$GPRMC,093000.000,V,,,,,,,210726,,,N*XX\r\n";   /* one cycle, no fix */
+    static const char *TICK = "$GPRMC,093000.000,V,,,,,,,210726,,,N*XX\r\n";   /* one cycle, no fix */
 
     gnss_parser_feed(p, TWO, strlen(TWO));
     gnss_sat_t sats[GNSS_MAX_SATS];
@@ -377,8 +437,7 @@ static void test_satellite_hold(void)
     /* The receiver stops mentioning them; they must not blink out. */
     gnss_parser_feed(p, TICK, strlen(TICK));
     gnss_parser_feed(p, NONE, strlen(NONE));
-    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 2,
-          "a one-cycle gap does not empty the list");
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 2, "a one-cycle gap does not empty the list");
     /* And the level shown is the one last actually measured, not invented. */
     CHECK(sats[0].cno == 37 || sats[1].cno == 37, "the held entry keeps its real C/N0");
 
@@ -387,8 +446,7 @@ static void test_satellite_hold(void)
         gnss_parser_feed(p, TICK, strlen(TICK));
         gnss_parser_feed(p, NONE, strlen(NONE));
     }
-    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 0,
-          "a satellite really gone leaves the list");
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 0, "a satellite really gone leaves the list");
 
     gnss_parser_destroy(p);
 }
@@ -405,7 +463,10 @@ int main(void)
     test_gsv_group_is_atomic();
     test_satellite_hold();
     test_robustness();
-    if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }
+    if (fails == 0) {
+        printf("\nAll GNSS parser tests passed.\n");
+        return 0;
+    }
     printf("\n%d check(s) failed.\n", fails);
     return 1;
 }

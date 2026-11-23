@@ -28,44 +28,58 @@
 
 #include "app_gpsinfo_i18n_G.inc"
 
-
 static const char *T(int id)
 {
     const char *s = G_STR[os_i18n_lang()][id];
     return s ? s : G_STR[OS_LANG_EN][id];
 }
-static const char *gpsinfo_name(void) { return T(G_NAME); }
+static const char *gpsinfo_name(void)
+{
+    return T(G_NAME);
+}
 
 /* Colour per constellation, so the sky reads at a glance. */
 static uint32_t cons_color(gnss_cons_t c)
 {
     switch (c) {
-        case GNSS_CONS_GPS:     return 0x4c8dff;   /* NAVSTAR */
-        case GNSS_CONS_GLONASS: return 0xe5484d;
-        case GNSS_CONS_GALILEO: return 0x2f9e44;
-        case GNSS_CONS_BEIDOU:  return 0xe3902b;
-        case GNSS_CONS_QZSS:    return 0xd29922;
-        default:                return 0x8b98a5;
+    case GNSS_CONS_GPS:
+        return 0x4c8dff;   /* NAVSTAR */
+    case GNSS_CONS_GLONASS:
+        return 0xe5484d;
+    case GNSS_CONS_GALILEO:
+        return 0x2f9e44;
+    case GNSS_CONS_BEIDOU:
+        return 0xe3902b;
+    case GNSS_CONS_QZSS:
+        return 0xd29922;
+    default:
+        return 0x8b98a5;
     }
 }
 static const char *cons_name(gnss_cons_t c)
 {
     switch (c) {
-        case GNSS_CONS_GPS:     return "NAVSTAR";
-        case GNSS_CONS_GLONASS: return "GLONASS";
-        case GNSS_CONS_GALILEO: return "GALILEO";
-        case GNSS_CONS_BEIDOU:  return "BEIDOU";
-        case GNSS_CONS_QZSS:    return "QZSS";
-        default:                return "-";
+    case GNSS_CONS_GPS:
+        return "NAVSTAR";
+    case GNSS_CONS_GLONASS:
+        return "GLONASS";
+    case GNSS_CONS_GALILEO:
+        return "GALILEO";
+    case GNSS_CONS_BEIDOU:
+        return "BEIDOU";
+    case GNSS_CONS_QZSS:
+        return "QZSS";
+    default:
+        return "-";
     }
 }
 
 /* --- shared state --- */
 
 static gnss_state_t s_state;
-EXT_RAM_BSS_ATTR static gnss_sat_t   s_sats[GNSS_MAX_SATS];
-static int          s_sat_count;
-static lv_timer_t  *s_timer;
+EXT_RAM_BSS_ATTR static gnss_sat_t s_sats[GNSS_MAX_SATS];
+static int s_sat_count;
+static lv_timer_t *s_timer;
 
 /* --- Sky tab --- */
 
@@ -102,8 +116,7 @@ static void build_sky(lv_obj_t *tab)
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(tab, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_row(tab, 10, LV_PART_MAIN);
-    lv_obj_set_flex_align(tab, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(tab, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     /* counters, like the reference app */
     lv_obj_t *row = lv_obj_create(tab);
@@ -113,8 +126,7 @@ static void build_sky(lv_obj_t *tab)
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(row, false);
 
     for (int i = 0; i < 2; i++) {
@@ -134,8 +146,11 @@ static void build_sky(lv_obj_t *tab)
         lv_label_set_text(val, "0");
         lv_obj_set_style_text_color(val, lv_color_hex(0xffffff), LV_PART_MAIN);
         lv_obj_set_style_text_font(val, &aether_display_28, LV_PART_MAIN);
-        if (i == 0) s_inview_val = val;
-        else        s_inuse_val = val;
+        if (i == 0) {
+            s_inview_val = val;
+        } else {
+            s_inuse_val = val;
+        }
     }
 
     /* the dome */
@@ -171,10 +186,16 @@ static void build_sky(lv_obj_t *tab)
 
 static void refresh_sky(void)
 {
-    if (!s_sky) return;
+    if (!s_sky) {
+        return;
+    }
 
     int used = 0;
-    for (int i = 0; i < s_sat_count; i++) if (s_sats[i].used) used++;
+    for (int i = 0; i < s_sat_count; i++) {
+        if (s_sats[i].used) {
+            used++;
+        }
+    }
     lv_label_set_text_fmt(s_inview_val, "%d", s_sat_count);
     lv_label_set_text_fmt(s_inuse_val, "%d", used);
 
@@ -182,7 +203,10 @@ static void refresh_sky(void)
     const float span = centre - DOT;          /* horizon ring, minus the dot */
 
     for (int i = 0; i < GNSS_MAX_SATS; i++) {
-        if (i >= s_sat_count) { lv_obj_set_hidden(s_dots[i], true); continue; }
+        if (i >= s_sat_count) {
+            lv_obj_set_hidden(s_dots[i], true);
+            continue;
+        }
         const gnss_sat_t *s = &s_sats[i];
 
         /* 90° elevation sits at the centre, 0° at the rim. */
@@ -224,8 +248,7 @@ static void build_signal_row(lv_obj_t *parent, int i)
     lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(row, false);
 
     lv_obj_t *prn = lv_label_create(row);
@@ -288,31 +311,42 @@ static void build_signal_row(lv_obj_t *parent, int i)
 
 static void refresh_signal(void)
 {
-    if (!s_siglist) return;
+    if (!s_siglist) {
+        return;
+    }
 
     /* Keep the row objects alive: cleaning the list resets its scroll and
      * interrupts a drag whenever satellites enter or leave the snapshot. */
     for (int i = 0; i < GNSS_MAX_SATS; i++) {
         if (i >= s_sat_count) {
-            if (s_signal_rows[i].row)
+            if (s_signal_rows[i].row) {
                 lv_obj_set_hidden(s_signal_rows[i].row, true);
+            }
             continue;
         }
-        if (!s_signal_rows[i].row) build_signal_row(s_siglist, i);
+        if (!s_signal_rows[i].row) {
+            build_signal_row(s_siglist, i);
+        }
         const gnss_sat_t *s = &s_sats[i];
         lv_obj_set_hidden(s_signal_rows[i].row, false);
         lv_label_set_text_fmt(s_signal_rows[i].prn, "%u", (unsigned)s->prn);
         lv_label_set_text(s_signal_rows[i].fix, s->used ? LV_SYMBOL_GPS : LV_SYMBOL_CLOSE);
-        lv_obj_set_style_text_color(s_signal_rows[i].fix,
-            lv_color_hex(s->used ? 0x2f9e44 : 0x484f58), LV_PART_MAIN);
+        lv_obj_set_style_text_color(
+            s_signal_rows[i].fix, lv_color_hex(s->used ? 0x2f9e44 : 0x484f58), LV_PART_MAIN);
         int pct = s->cno > 50 ? 100 : s->cno * 2;
-        uint32_t col = s->cno >= 35 ? 0x2f9e44 : (s->cno >= 25 ? 0xe3902b : 0xe5484d);
+        uint32_t col;
+        if (s->cno >= 35) {
+            col = 0x2f9e44;
+        } else if (s->cno >= 25) {
+            col = 0xe3902b;
+        } else {
+            col = 0xe5484d;
+        }
         lv_obj_set_width(s_signal_rows[i].fill, LV_PCT(pct > 0 ? pct : 1));
         lv_obj_set_style_bg_color(s_signal_rows[i].fill, lv_color_hex(col), LV_PART_MAIN);
         lv_label_set_text_fmt(s_signal_rows[i].db, "%2u", (unsigned)s->cno);
         lv_label_set_text(s_signal_rows[i].type, cons_name(s->cons));
-        lv_obj_set_style_text_color(s_signal_rows[i].type,
-            lv_color_hex(cons_color(s->cons)), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_signal_rows[i].type, lv_color_hex(cons_color(s->cons)), LV_PART_MAIN);
     }
 }
 
@@ -346,8 +380,7 @@ static lv_obj_t *status_row(lv_obj_t *card, const char *key)
     lv_obj_set_style_pad_ver(r, 9, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(r, false);
 
     lv_obj_t *k = lv_label_create(r);
@@ -368,8 +401,11 @@ static lv_obj_t *s_share;
 static void share_cb(lv_event_t *e)
 {
     (void)e;
-    if (!s_state.valid) return;
-    char payload[64], caption[64];
+    if (!s_state.valid) {
+        return;
+    }
+    char payload[64];
+    char caption[64];
     codes_payload_geo(payload, sizeof payload, s_state.lat, s_state.lon);
     snprintf(caption, sizeof caption, "%.5f, %.5f", s_state.lat, s_state.lon);
     os_codeview_show(payload, T(G_SHARE), caption);
@@ -398,7 +434,9 @@ static void build_status(lv_obj_t *tab)
     lv_obj_set_scrollable(card, false);
 
     static const int KEYS[] = {G_LAT, G_LON, G_ALT, G_SPEED, G_COURSE, G_ACC, G_TIME};
-    for (int i = 0; i < 7; i++) s_status_rows[i] = status_row(card, T(KEYS[i]));
+    for (int i = 0; i < 7; i++) {
+        s_status_rows[i] = status_row(card, T(KEYS[i]));
+    }
 
     /* Hand the position to a phone. This device knows where it is and the phone
      * beside it may not; a geo: code is the shortest path between the two, and
@@ -417,18 +455,26 @@ static void build_status(lv_obj_t *tab)
 
 static void refresh_status(void)
 {
-    if (!s_fix_lbl) return;
+    if (!s_fix_lbl) {
+        return;
+    }
 
-    const char *fix = s_state.fix == GNSS_FIX_3D ? T(G_FIX3D)
-                    : s_state.fix == GNSS_FIX_2D ? T(G_FIX2D)
-                                                 : T(G_NOFIX);
+    const char *fix;
+    if (s_state.fix == GNSS_FIX_3D) {
+        fix = T(G_FIX3D);
+    } else if (s_state.fix == GNSS_FIX_2D) {
+        fix = T(G_FIX2D);
+    } else {
+        fix = T(G_NOFIX);
+    }
     lv_label_set_text(s_fix_lbl, s_state.valid ? fix : T(G_NOFIX));
-    lv_obj_set_style_text_color(s_fix_lbl,
-        lv_color_hex(s_state.valid ? 0x2f9e44 : 0x9aa4b2), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_fix_lbl, lv_color_hex(s_state.valid ? 0x2f9e44 : 0x9aa4b2), LV_PART_MAIN);
 
     char b[40];
-    snprintf(b, sizeof(b), "%.6f°", s_state.lat);  lv_label_set_text(s_status_rows[0], b);
-    snprintf(b, sizeof(b), "%.6f°", s_state.lon);  lv_label_set_text(s_status_rows[1], b);
+    snprintf(b, sizeof(b), "%.6f°", s_state.lat);
+    lv_label_set_text(s_status_rows[0], b);
+    snprintf(b, sizeof(b), "%.6f°", s_state.lon);
+    lv_label_set_text(s_status_rows[1], b);
     snprintf(b, sizeof(b), "%.0f m", (double)s_state.altitude_m);
     lv_label_set_text(s_status_rows[2], b);
     snprintf(b, sizeof(b), "%.1f km/h", (double)s_state.speed_kmh);
@@ -443,22 +489,22 @@ static void refresh_status(void)
      * system clock was not following it. ISO order, because this is a readout
      * and not a locale-formatted date. */
     if (s_state.year >= 2000) {
-        snprintf(b, sizeof(b), "%04d-%02d-%02d %02d:%02d:%02d",
-                 s_state.year, s_state.month, s_state.day,
-                 s_state.hour, s_state.minute, s_state.second);
+        snprintf(b, sizeof(b), "%04d-%02d-%02d %02d:%02d:%02d", s_state.year, s_state.month, s_state.day,
+            s_state.hour, s_state.minute, s_state.second);
     } else {
-        snprintf(b, sizeof(b), "%02d:%02d:%02d",
-                 s_state.hour, s_state.minute, s_state.second);
+        snprintf(b, sizeof(b), "%02d:%02d:%02d", s_state.hour, s_state.minute, s_state.second);
     }
     lv_label_set_text(s_status_rows[6], b);
 
     /* Off until there is something true to share. The dimming and the dead
      * press say so; the affordance is enough on its own, with no relabel. */
     if (s_share) {
-        lv_obj_set_style_opa(s_share, s_state.valid ? LV_OPA_COVER : LV_OPA_40,
-                             LV_PART_MAIN);
-        if (s_state.valid) lv_obj_set_clickable(s_share, true);
-        else lv_obj_set_clickable(s_share, false);
+        lv_obj_set_style_opa(s_share, s_state.valid ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
+        if (s_state.valid) {
+            lv_obj_set_clickable(s_share, true);
+        } else {
+            lv_obj_set_clickable(s_share, false);
+        }
     }
 }
 
@@ -507,7 +553,10 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_power_wake_unlock();
-    if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
+    }
     /* Drop our hold. svc_gnss keeps the receiver warm for GNSS_LINGER_S so
      * bouncing in and out of the app doesn't pay for a fresh acquisition. */
     svc_gnss_release();
@@ -529,4 +578,7 @@ static const os_app_t GPSINFO_APP = {
     .on_destroy = on_destroy,
 };
 
-void app_gpsinfo_register(void) { os_app_register(&GPSINFO_APP); }
+void app_gpsinfo_register(void)
+{
+    os_app_register(&GPSINFO_APP);
+}

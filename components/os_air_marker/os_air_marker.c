@@ -20,21 +20,37 @@ uint32_t air_mark_868_colour(uint8_t proto)
 /* ADS-B colours follow three altitude bands. */
 uint32_t air_mark_adsb_colour(const adsb_aircraft_t *ac)
 {
-    if (!ac->has_alt) return 0x98a5b4;
-    return ac->alt_ft < 10000 ? 0xf0a030 : ac->alt_ft <= 30000 ? 0x3fc1b0 : 0x8f8cff;
+    if (!ac->has_alt) {
+        return 0x98a5b4;
+    }
+    if (ac->alt_ft < 10000) {
+        return 0xf0a030;
+    }
+    if (ac->alt_ft <= 30000) {
+        return 0x3fc1b0;
+    }
+    return 0x8f8cff;
 }
 /* CS-ACNS Issue 4, Appendix H: aircraft emitter categories (sets A and B).
  * B4 covers ultralights, hang gliders and paragliders, so it stays generic. */
 air_mark_t air_mark_adsb(uint8_t category)
 {
-    if (category >= 0xA1 && category <= 0xA6) return AIR_MARK_PLANE;
+    if (category >= 0xA1 && category <= 0xA6) {
+        return AIR_MARK_PLANE;
+    }
     switch (category) {
-    case 0xA7: return AIR_MARK_HELI;
-    case 0xB1: return AIR_MARK_GLIDER;
-    case 0xB2: return AIR_MARK_BALLOON;
-    case 0xB3: return AIR_MARK_PARACHUTE;
-    case 0xB6: return AIR_MARK_DRONE;
-    default:   return AIR_MARK_UNKNOWN;
+    case 0xA7:
+        return AIR_MARK_HELI;
+    case 0xB1:
+        return AIR_MARK_GLIDER;
+    case 0xB2:
+        return AIR_MARK_BALLOON;
+    case 0xB3:
+        return AIR_MARK_PARACHUTE;
+    case 0xB6:
+        return AIR_MARK_DRONE;
+    default:
+        return AIR_MARK_UNKNOWN;
     }
 }
 
@@ -42,36 +58,65 @@ air_mark_t air_mark_868(const svc_air_aircraft_t *ac)
 {
     /* FANET Tracking Type 1 and ADS-L 4 SRD860 Issue 2 G.1.3. */
     static const air_mark_t fanet[] = {
-        AIR_MARK_UNKNOWN, AIR_MARK_PARAGLIDER, AIR_MARK_HANG_GLIDER, AIR_MARK_BALLOON,
-        AIR_MARK_GLIDER, AIR_MARK_PLANE, AIR_MARK_HELI, AIR_MARK_DRONE,
+        AIR_MARK_UNKNOWN,
+        AIR_MARK_PARAGLIDER,
+        AIR_MARK_HANG_GLIDER,
+        AIR_MARK_BALLOON,
+        AIR_MARK_GLIDER,
+        AIR_MARK_PLANE,
+        AIR_MARK_HELI,
+        AIR_MARK_DRONE,
     };
     static const air_mark_t adsl[] = {
-        [1] = AIR_MARK_PLANE, [2] = AIR_MARK_PLANE, [3] = AIR_MARK_HELI,
-        [4] = AIR_MARK_GLIDER, [5] = AIR_MARK_BALLOON, [7] = AIR_MARK_PARAGLIDER,
-        [8] = AIR_MARK_PARACHUTE, [10] = AIR_MARK_HELI, [11] = AIR_MARK_DRONE,
-        [12] = AIR_MARK_DRONE, [13] = AIR_MARK_DRONE, [14] = AIR_MARK_PLANE,
-        [15] = AIR_MARK_HELI, [16] = AIR_MARK_HANG_GLIDER, [17] = AIR_MARK_PARAGLIDER,
+        [1] = AIR_MARK_PLANE,
+        [2] = AIR_MARK_PLANE,
+        [3] = AIR_MARK_HELI,
+        [4] = AIR_MARK_GLIDER,
+        [5] = AIR_MARK_BALLOON,
+        [7] = AIR_MARK_PARAGLIDER,
+        [8] = AIR_MARK_PARACHUTE,
+        [10] = AIR_MARK_HELI,
+        [11] = AIR_MARK_DRONE,
+        [12] = AIR_MARK_DRONE,
+        [13] = AIR_MARK_DRONE,
+        [14] = AIR_MARK_PLANE,
+        [15] = AIR_MARK_HELI,
+        [16] = AIR_MARK_HANG_GLIDER,
+        [17] = AIR_MARK_PARAGLIDER,
     };
     const uint8_t category = ac->aircraft_category;
-    if (ac->proto == SVC_AIR_FANET && category < sizeof fanet / sizeof *fanet) return fanet[category];
-    if (ac->proto == SVC_AIR_ADSL && category < sizeof adsl / sizeof *adsl) return adsl[category];
+    if (ac->proto == SVC_AIR_FANET && category < sizeof fanet / sizeof *fanet) {
+        return fanet[category];
+    }
+    if (ac->proto == SVC_AIR_ADSL && category < sizeof adsl / sizeof *adsl) {
+        return adsl[category];
+    }
     return AIR_MARK_UNKNOWN;
 }
 
 air_mark_t air_mark_rid(const rid_aircraft_t *ac)
 {
-    if (!ac->odid.BasicIDValid[0]) return AIR_MARK_UNKNOWN;
+    if (!ac->odid.BasicIDValid[0]) {
+        return AIR_MARK_UNKNOWN;
+    }
     switch (ac->odid.BasicID[0].UAType) {
-    case ODID_UATYPE_AEROPLANE: return AIR_MARK_PLANE;
+    case ODID_UATYPE_AEROPLANE:
+        return AIR_MARK_PLANE;
     /* The shared Remote ID category describes an unmanned rotorcraft. */
-    case ODID_UATYPE_HELICOPTER_OR_MULTIROTOR: return AIR_MARK_DRONE;
-    case ODID_UATYPE_GYROPLANE: return AIR_MARK_HELI;
-    case ODID_UATYPE_GLIDER: return AIR_MARK_GLIDER;
+    case ODID_UATYPE_HELICOPTER_OR_MULTIROTOR:
+        return AIR_MARK_DRONE;
+    case ODID_UATYPE_GYROPLANE:
+        return AIR_MARK_HELI;
+    case ODID_UATYPE_GLIDER:
+        return AIR_MARK_GLIDER;
     case ODID_UATYPE_FREE_BALLOON:
     case ODID_UATYPE_CAPTIVE_BALLOON:
-    case ODID_UATYPE_AIRSHIP: return AIR_MARK_BALLOON;
-    case ODID_UATYPE_FREE_FALL_PARACHUTE: return AIR_MARK_PARACHUTE;
-    default: return AIR_MARK_UNKNOWN;
+    case ODID_UATYPE_AIRSHIP:
+        return AIR_MARK_BALLOON;
+    case ODID_UATYPE_FREE_FALL_PARACHUTE:
+        return AIR_MARK_PARACHUTE;
+    default:
+        return AIR_MARK_UNKNOWN;
     }
 }
 
@@ -94,31 +139,44 @@ EXT_RAM_BSS_ATTR static uint8_t s_halo[MARKS][HALO_SIZE * HALO_SIZE];
 static lv_image_dsc_t s_halo_dsc[MARKS];
 static bool s_halo_ready;
 
+/* One halo pixel: the mark's coverage spread 2.5 px with a linear falloff. */
+static double halo_pixel(const uint8_t *rim, const uint8_t *fill, int x, int y)
+{
+    double best = 0;
+    for (int dy = -3; dy <= 3; dy++) {
+        for (int dx = -3; dx <= 3; dx++) {
+            const int sx = x - HALO_PAD + dx;
+            const int sy = y - HALO_PAD + dy;
+            const double w = fmin(1.0, 2.5 - sqrt((double)(dx * dx + dy * dy)));
+            if (sx < 0 || sy < 0 || sx >= AIR_MARK_SIZE || sy >= AIR_MARK_SIZE || w <= 0) {
+                continue;
+            }
+            const int i = sy * AIR_MARK_SIZE + sx;
+            const double a = rim[i] > fill[i] ? rim[i] : fill[i];
+            best = fmax(best, a * w);
+        }
+    }
+    return best;
+}
 static void halo_build(void)
 {
     for (size_t m = 0; m < MARKS; m++) {
-        const uint8_t *rim = AIR_MASKS[m][0].data, *fill = AIR_MASKS[m][1].data;
+        const uint8_t *rim = AIR_MASKS[m][0].data;
+        const uint8_t *fill = AIR_MASKS[m][1].data;
         uint8_t *out = s_halo[m];
-        for (int y = 0; y < HALO_SIZE; y++)
+        for (int y = 0; y < HALO_SIZE; y++) {
             for (int x = 0; x < HALO_SIZE; x++) {
-                double best = 0;
-                for (int dy = -3; dy <= 3; dy++)
-                    for (int dx = -3; dx <= 3; dx++) {
-                        const int sx = x - HALO_PAD + dx, sy = y - HALO_PAD + dy;
-                        if (sx < 0 || sy < 0 || sx >= AIR_MARK_SIZE || sy >= AIR_MARK_SIZE) continue;
-                        const int i = sy * AIR_MARK_SIZE + sx;
-                        const double a = rim[i] > fill[i] ? rim[i] : fill[i];
-                        double w = 2.5 - sqrt((double)(dx * dx + dy * dy));
-                        if (w <= 0) continue;
-                        if (w > 1) w = 1;
-                        if (a * w > best) best = a * w;
-                    }
-                out[y * HALO_SIZE + x] = (uint8_t)lround(best);
+                out[y * HALO_SIZE + x] = (uint8_t)lround(halo_pixel(rim, fill, x, y));
             }
+        }
         s_halo_dsc[m] = (lv_image_dsc_t){
-            .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8,
-                       .w = HALO_SIZE, .h = HALO_SIZE, .stride = HALO_SIZE},
-            .data_size = sizeof s_halo[m], .data = out,
+            .header = {.magic = LV_IMAGE_HEADER_MAGIC,
+                .cf = LV_COLOR_FORMAT_A8,
+                .w = HALO_SIZE,
+                .h = HALO_SIZE,
+                .stride = HALO_SIZE},
+            .data_size = sizeof s_halo[m],
+            .data = out,
         };
     }
     s_halo_ready = true;
@@ -126,8 +184,8 @@ static void halo_build(void)
 
 /* Keep the silhouette upright and put direction outside it. A symmetric
  * drone or balloon remains readable, and an unknown track has no pointer. */
-void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_mark_t mark,
-                   double track_deg, uint32_t colour, bool selected)
+void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_mark_t mark, double track_deg,
+    uint32_t colour, bool selected)
 {
     const int32_t half = AIR_MARK_SIZE / 2;
     const int32_t radius = size / 2;
@@ -152,7 +210,8 @@ void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_
     }
     if (track_deg >= MIN_DIR && track_deg <= MAX_DIR) {
         const double angle = track_deg * M_PI / 180.0;
-        const double x = sin(angle), y = -cos(angle);
+        const double x = sin(angle);
+        const double y = -cos(angle);
         const int32_t base = radius + (selected ? 5 : 1);
         lv_draw_triangle_dsc_t arrow;
         lv_draw_triangle_dsc_init(&arrow);
@@ -162,8 +221,10 @@ void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_
             const int32_t width = 4 - 2 * inset;
             arrow.color = inset ? lv_color_hex(0x161b22) : lv_color_white();
             arrow.p[0] = (lv_point_precise_t){lround(px + tip * x), lround(py + tip * y)};
-            arrow.p[1] = (lv_point_precise_t){lround(px + tail * x - width * y), lround(py + tail * y + width * x)};
-            arrow.p[2] = (lv_point_precise_t){lround(px + tail * x + width * y), lround(py + tail * y - width * x)};
+            arrow.p[1] =
+                (lv_point_precise_t){lround(px + tail * x - width * y), lround(py + tail * y + width * x)};
+            arrow.p[2] =
+                (lv_point_precise_t){lround(px + tail * x + width * y), lround(py + tail * y - width * x)};
             lv_draw_triangle(layer, &arrow);
         }
     }
@@ -172,8 +233,12 @@ void air_mark_draw(lv_layer_t *layer, int32_t px, int32_t py, int32_t size, air_
     lv_draw_image_dsc_init(&image);
     image.pivot = (lv_point_t){half, half};
     image.scale_x = image.scale_y = radius * LV_SCALE_NONE / half;
-    if ((size_t)mark >= MARKS) mark = AIR_MARK_UNKNOWN;
-    if (!s_halo_ready) halo_build();
+    if ((size_t)mark >= MARKS) {
+        mark = AIR_MARK_UNKNOWN;
+    }
+    if (!s_halo_ready) {
+        halo_build();
+    }
     /* Same scale and centre as the masks: the halo is 2 px larger each side. */
     const int32_t hh = HALO_SIZE / 2;
     image.pivot = (lv_point_t){hh, hh};

@@ -25,13 +25,13 @@
 extern "C" {
 #endif
 
-#define OS_SD_ROOT        "/sdcard"
-#define OS_SD_DCIM        OS_SD_ROOT "/DCIM"          /* photos and screenshots */
-#define OS_SD_RECORDINGS  OS_SD_ROOT "/recordings"    /* voice memos, WAV       */
-#define OS_SD_NOTES       OS_SD_ROOT "/notes"
-#define OS_SD_MUSIC       OS_SD_ROOT "/Music"
-#define OS_SD_MAPS        OS_SD_ROOT "/maps"          /* {z}/{x}/{y}.jpg tiles  */
-#define OS_SD_MESH        OS_SD_ROOT "/Meshtastic"    /* messages, node list    */
+#define OS_SD_ROOT       "/sdcard"
+#define OS_SD_DCIM       OS_SD_ROOT "/DCIM"          /* photos and screenshots */
+#define OS_SD_RECORDINGS OS_SD_ROOT "/recordings"    /* voice memos, WAV       */
+#define OS_SD_NOTES      OS_SD_ROOT "/notes"
+#define OS_SD_MUSIC      OS_SD_ROOT "/Music"
+#define OS_SD_MAPS       OS_SD_ROOT "/maps"          /* {z}/{x}/{y}.jpg tiles  */
+#define OS_SD_MESH       OS_SD_ROOT "/Meshtastic"    /* messages, node list    */
 
 /* Make sure a directory exists, creating every missing level.
  *
@@ -72,8 +72,7 @@ size_t os_storage_dir_bytes(const char *dir, int *files_out);
  * count are FLOORS rather than answers. A caller that shows them must say so;
  * a number presented as exact when it is a tenth of the truth is worse than
  * no number. */
-size_t os_storage_dir_bytes_within(const char *dir, uint32_t budget_ms,
-                                   int *files_out, bool *complete_out);
+size_t os_storage_dir_bytes_within(const char *dir, uint32_t budget_ms, int *files_out, bool *complete_out);
 
 /* Format a byte count the way the storage screens do — "2,8 GB", "240 MB",
  * "18 kB". Here rather than in app_settings because two screens now show sizes
@@ -87,9 +86,8 @@ void os_storage_format_bytes(size_t bytes, char *out, size_t cap);
  * 1970 on a file name is a lie -- and it goes through "<name>.tmp" and a
  * rename, so a pulled card leaves no half-written export behind. The chosen
  * name (without the directory) comes back in `name_out`. */
-bool os_storage_export_file(const char *dir, const char *stem, const char *ext,
-                            const void *data, size_t len,
-                            char *name_out, size_t cap);
+bool os_storage_export_file(const char *dir, const char *stem, const char *ext, const void *data, size_t len,
+    char *name_out, size_t cap);
 
 #ifdef __cplusplus
 }

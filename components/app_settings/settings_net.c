@@ -33,7 +33,8 @@
 #ifndef AETHER_SIM
 #include "sdkconfig.h"
 #endif
-#if defined(AETHER_SIM) || (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
+#if defined(AETHER_SIM) || (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+                               defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
 #define SETTINGS_USB 1
 #include "settings_usb.h"
 #endif
@@ -53,15 +54,24 @@ const char *settings_phy_name(uint8_t phy)
      * derived from the mode would be a number nobody could act on and everybody
      * would read as their speed. */
     switch (phy) {
-    case NET_PHY_LR:    return "802.11 LR";
-    case NET_PHY_11B:   return "802.11b";
-    case NET_PHY_11G:   return "802.11g";
-    case NET_PHY_11A:   return "802.11a";
-    case NET_PHY_HT20:  return "802.11n HT20";
-    case NET_PHY_HT40:  return "802.11n HT40";
-    case NET_PHY_HE20:  return "802.11ax HE20";
-    case NET_PHY_VHT20: return "802.11ac VHT20";
-    default:            return "";
+    case NET_PHY_LR:
+        return "802.11 LR";
+    case NET_PHY_11B:
+        return "802.11b";
+    case NET_PHY_11G:
+        return "802.11g";
+    case NET_PHY_11A:
+        return "802.11a";
+    case NET_PHY_HT20:
+        return "802.11n HT20";
+    case NET_PHY_HT40:
+        return "802.11n HT40";
+    case NET_PHY_HE20:
+        return "802.11ax HE20";
+    case NET_PHY_VHT20:
+        return "802.11ac VHT20";
+    default:
+        return "";
     }
 }
 
@@ -70,23 +80,26 @@ static void set_text(lv_obj_t *l, const char *s)
     /* Only when it differs. LVGL invalidates on every set_text, and rewriting
      * fourteen identical labels a second is fourteen redraws a second of a
      * screen that has not changed. */
-    if (l == NULL) return;
+    if (l == NULL) {
+        return;
+    }
     const char *cur = lv_label_get_text(l);
-    if (cur != NULL && strcmp(cur, s) == 0) return;
+    if (cur != NULL && strcmp(cur, s) == 0) {
+        return;
+    }
     lv_label_set_text(l, s);
 }
 
 /* A "—" for every address field when there is nothing to put in them. Written
  * out rather than left stale: a screen still showing the address it had before
  * the cable came out is a screen lying about the hardware. */
-static void set_addrs(lv_obj_t *ip, lv_obj_t *mask, lv_obj_t *gw, lv_obj_t *dns,
-                      const net_status_t *st)
+static void set_addrs(lv_obj_t *ip, lv_obj_t *mask, lv_obj_t *gw, lv_obj_t *dns, const net_status_t *st)
 {
     const bool up = st != NULL && st->connected;
-    set_text(ip,   up && st->ip[0]      ? st->ip      : "—");
+    set_text(ip, up && st->ip[0] ? st->ip : "—");
     set_text(mask, up && st->netmask[0] ? st->netmask : "—");
-    set_text(gw,   up && st->gw[0]      ? st->gw      : "—");
-    set_text(dns,  up && st->dns[0]     ? st->dns     : "—");
+    set_text(gw, up && st->gw[0] ? st->gw : "—");
+    set_text(dns, up && st->dns[0] ? st->dns : "—");
 }
 
 /* ==========================================================================
@@ -104,30 +117,42 @@ static void eth_summary(char *out, size_t cap, const net_status_t *eth, bool on)
         return;
     }
 #endif
-    if (!on)                 { snprintf(out, cap, "%s", settings_d(D_OFF_STATE)); return; }
-    if (!eth->connected)     { snprintf(out, cap, "%s", settings_d(D_NO_CABLE)); return; }
-    if (eth->speed_mbps)
+    if (!on) {
+        snprintf(out, cap, "%s", settings_d(D_OFF_STATE));
+        return;
+    }
+    if (!eth->connected) {
+        snprintf(out, cap, "%s", settings_d(D_NO_CABLE));
+        return;
+    }
+    if (eth->speed_mbps) {
         snprintf(out, cap, "%s · %u Mbit/s", settings_d(D_IN_USE), (unsigned)eth->speed_mbps);
-    else
+    } else {
         snprintf(out, cap, "%s", settings_d(D_IN_USE));
+    }
 }
 
-static void wifi_summary(char *out, size_t cap, const net_status_t *wifi,
-                         bool eth_up, bool on)
+static void wifi_summary(char *out, size_t cap, const net_status_t *wifi, bool eth_up, bool on)
 {
-    if (!on)                { snprintf(out, cap, "%s", settings_d(D_OFF_STATE)); return; }
-    if (!wifi->connected)   { snprintf(out, cap, "%s", settings_d(D_NO_CONN)); return; }
+    if (!on) {
+        snprintf(out, cap, "%s", settings_d(D_OFF_STATE));
+        return;
+    }
+    if (!wifi->connected) {
+        snprintf(out, cap, "%s", settings_d(D_NO_CONN));
+        return;
+    }
     /* Associated and not carrying anything is a real state and the one that
      * confuses people: the Wi-Fi is up, it has an address, and nothing is going
      * through it because the cable is in. */
-    snprintf(out, cap, "%s · %s", wifi->ssid,
-             eth_up ? settings_d(D_STANDBY) : settings_d(D_IN_USE));
+    snprintf(out, cap, "%s · %s", wifi->ssid, eth_up ? settings_d(D_STANDBY) : settings_d(D_IN_USE));
 }
 
 static void list_tick(lv_timer_t *t)
 {
     (void)t;
-    net_status_t eth, wifi;
+    net_status_t eth;
+    net_status_t wifi;
     const bool have_eth = svc_net_eth_status(&eth);
     memset(&wifi, 0, sizeof wifi);
     svc_net_wifi_status(&wifi);
@@ -135,15 +160,17 @@ static void list_tick(lv_timer_t *t)
     char buf[64];
     eth_summary(buf, sizeof buf, &eth, have_eth);
     set_text(s_eth_state, buf);
-    wifi_summary(buf, sizeof buf, &wifi, have_eth && eth.connected,
-                 os_radio_on(OS_RADIO_WIFI));
+    wifi_summary(buf, sizeof buf, &wifi, have_eth && eth.connected, os_radio_on(OS_RADIO_WIFI));
     set_text(s_wifi_state, buf);
 }
 
 static void list_gone(lv_event_t *e)
 {
     (void)e;
-    if (s_list_tick) { lv_timer_delete(s_list_tick); s_list_tick = NULL; }
+    if (s_list_tick) {
+        lv_timer_delete(s_list_tick);
+        s_list_tick = NULL;
+    }
     s_eth_state = s_wifi_state = NULL;
 }
 
@@ -210,7 +237,7 @@ void settings_net_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root, settings_page_name(settings_net_detail));
 
-    s_eth_state  = link_row(c, settings_d(D_ETH), open_eth);
+    s_eth_state = link_row(c, settings_d(D_ETH), open_eth);
     s_wifi_state = link_row(c, settings_d(D_WIFI), open_wifi);
 
     settings_hint(root, settings_d(D_NET_PRIORITY));
@@ -252,7 +279,10 @@ static void eth_cb(lv_event_t *e)
 {
     svc_net_eth_enable(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
-static int rd_eth(void) { return svc_net_eth_enabled(); }
+static int rd_eth(void)
+{
+    return svc_net_eth_enabled();
+}
 
 static void eth_tick(lv_timer_t *t)
 {
@@ -266,13 +296,19 @@ static void eth_tick(lv_timer_t *t)
      * and the card comes straight back when a cable does. */
     const bool has_addr = on && st.connected;
     if (s_e_addr_head) {
-        if (has_addr) lv_obj_set_hidden(s_e_addr_head, false);
-        else          lv_obj_set_hidden(s_e_addr_head, true);
+        if (has_addr) {
+            lv_obj_set_hidden(s_e_addr_head, false);
+        } else {
+            lv_obj_set_hidden(s_e_addr_head, true);
+        }
     }
     settings_group_visible(s_e_addr_card, has_addr);
     if (s_e_addr_card) {
-        if (has_addr) lv_obj_set_hidden(s_e_addr_card, false);
-        else          lv_obj_set_hidden(s_e_addr_card, true);
+        if (has_addr) {
+            lv_obj_set_hidden(s_e_addr_card, false);
+        } else {
+            lv_obj_set_hidden(s_e_addr_card, true);
+        }
     }
 
     if (!on) {
@@ -282,7 +318,9 @@ static void eth_tick(lv_timer_t *t)
     }
     set_text(s_e_state, st.connected ? settings_d(D_CP_CONN) : settings_d(D_NO_CABLE));
 #if SETTINGS_USB
-    if (settings_usb_supported()) set_text(s_e_state, settings_usb_eth_state());
+    if (settings_usb_supported()) {
+        set_text(s_e_state, settings_usb_eth_state());
+    }
 #endif
 
     /* The negotiated pair, and it is a real one: auto-negotiation settles again
@@ -290,7 +328,7 @@ static void eth_tick(lv_timer_t *t)
     if (st.connected && st.speed_mbps) {
         char buf[48];
         snprintf(buf, sizeof buf, "%u Mbit/s · %s", (unsigned)st.speed_mbps,
-                 st.full_duplex ? settings_d(D_DUPLEX_FULL) : settings_d(D_DUPLEX_HALF));
+            st.full_duplex ? settings_d(D_DUPLEX_FULL) : settings_d(D_DUPLEX_HALF));
         set_text(s_e_speed, buf);
     } else {
         set_text(s_e_speed, "—");
@@ -301,7 +339,10 @@ static void eth_tick(lv_timer_t *t)
 static void eth_gone(lv_event_t *e)
 {
     (void)e;
-    if (s_eth_tick) { lv_timer_delete(s_eth_tick); s_eth_tick = NULL; }
+    if (s_eth_tick) {
+        lv_timer_delete(s_eth_tick);
+        s_eth_tick = NULL;
+    }
     s_e_state = s_e_speed = s_e_ip = s_e_mask = s_e_gw = s_e_dns = NULL;
     s_e_addr_head = s_e_addr_card = NULL;
 }
@@ -326,16 +367,18 @@ void settings_eth_detail(lv_obj_t *root)
     s_e_speed = settings_value_row(c2, settings_d(D_VDB_RATE), "…");
 
 #if SETTINGS_USB
-    if (settings_usb_supported()) settings_usb_create(root);
+    if (settings_usb_supported()) {
+        settings_usb_create(root);
+    }
 #endif
 
     s_e_addr_head = settings_group_head(root, settings_d(D_ADDRESS));
     lv_obj_t *c3 = settings_card(root);
     s_e_addr_card = c3;
-    s_e_ip   = settings_value_row(c3, settings_d(D_IPADDR),   "…");
+    s_e_ip = settings_value_row(c3, settings_d(D_IPADDR), "…");
     s_e_mask = settings_value_row(c3, settings_d(D_NETMASK2), "…");
-    s_e_gw   = settings_value_row(c3, settings_d(D_ROUTER),   "…");
-    s_e_dns  = settings_value_row(c3, settings_d(D_DNS),      "…");
+    s_e_gw = settings_value_row(c3, settings_d(D_ROUTER), "…");
+    s_e_dns = settings_value_row(c3, settings_d(D_DNS), "…");
 
 #if SETTINGS_USB
     settings_hint(c2, settings_usb_supported() ? settings_usb_eth_note() : settings_d(D_ETH_NOTE));

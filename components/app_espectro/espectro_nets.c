@@ -45,69 +45,93 @@ static const char *T(int id)
 
 typedef struct {
     int16_t lo, hi;               /* channels, inclusive, clipped to 0..125    */
-    char    tag[8];               /* "6", or "6+10" for a bonded pair          */
+    char tag[8];               /* "6", or "6+10" for a bonded pair          */
     uint8_t count;
-    int8_t  best;                 /* dBm, the strongest network in the block   */
-    int8_t  row;                  /* lane row, -1 when there was no room       */
-    char    ssid[SCAN_SSID_MAX];  /* the strongest one's, "" when hidden       */
+    int8_t best;                 /* dBm, the strongest network in the block   */
+    int8_t row;                  /* lane row, -1 when there was no room       */
+    char ssid[SCAN_SSID_MAX];  /* the strongest one's, "" when hidden       */
 } net_block_t;
 
 static net_block_t s_nb[NB_MAX];
 static int s_nnb;
 static bool s_on = true;
 
-bool esp_nets_on(void) { return s_on; }
-void esp_nets_set(bool on) { s_on = on; esp_nets_collect(); }
-bool esp_nets_lane(void) { return s_on && s_nnb > 0; }
-void esp_nets_forget(void) { s_nnb = 0; }
+bool esp_nets_on(void)
+{
+    return s_on;
+}
+void esp_nets_set(bool on)
+{
+    s_on = on;
+    esp_nets_collect();
+}
+bool esp_nets_lane(void)
+{
+    return s_on && s_nnb > 0;
+}
+void esp_nets_forget(void)
+{
+    s_nnb = 0;
+}
 
 /* One bracket per distinct stretch of band (edges), carrying how many
  * networks share it and the strongest of them. Twenty networks on channel 6
  * are one fact about channel 6, and twenty overlapping brackets would be none. */
-void esp_nets_collect(void)
+/* The 2.4 GHz channels a network occupies, inclusive: a block 2402-2422 MHz
+ * is channels 2..22, exactly the band the fixed W1 guide draws. */
+static bool net_channels(const scan_net_t *w, int *lo, int *hi)
 {
-    s_nnb = 0;
-    if (!s_on) return;
-    const scan_net_table_t *t = svc_scan_networks();
-    for (size_t i = 0; i < t->n; i++) {
-        const scan_net_t *w = &t->e[i];
-        if (w->band != SCAN_BAND_2G4 && scan_band_from_channel(w->channel) != SCAN_BAND_2G4) continue;
-        int lo, hi;
-        if (!scan_net_edges_mhz(w->channel, SCAN_BAND_2G4, w->sec, w->width_mhz, &lo, &hi)) continue;
-        /* MHz to channel, inclusive: a block 2402-2422 is channels 2..22,
-         * exactly the band the fixed W1 guide draws. */
-        lo -= 2400;
-        hi -= 2400;
-        if (lo < 0) lo = 0;
-        if (hi > CH_MAX) hi = CH_MAX;
-        if (hi < lo) continue;
+    if (w->band != SCAN_BAND_2G4 && scan_band_from_channel(w->channel) != SCAN_BAND_2G4) {
+        return false;
+    }
+    if (!scan_net_edges_mhz(w->channel, SCAN_BAND_2G4, w->sec, w->width_mhz, lo, hi)) {
+        return false;
+    }
+    *lo -= 2400;
+    *hi -= 2400;
+    if (*lo < 0) {
+        *lo = 0;
+    }
+    if (*hi > CH_MAX) {
+        *hi = CH_MAX;
+    }
+    return *hi >= *lo;
+}
 
-        const int8_t rssi = (int8_t)w->rssi.value;
-        int k = 0;
-        while (k < s_nnb && !(s_nb[k].lo == lo && s_nb[k].hi == hi)) k++;
-        if (k == s_nnb) {
-            if (s_nnb == NB_MAX) continue;
-            net_block_t *b = &s_nb[s_nnb++];
-            memset(b, 0, sizeof *b);
-            b->lo = (int16_t)lo;
-            b->hi = (int16_t)hi;
-            b->best = -127;
-            const int bonded = hi - lo > 30 ? (w->sec == SCAN_SEC_ABOVE ? w->channel + 4
-                                                                       : w->channel - 4) : 0;
-            if (bonded > 0) snprintf(b->tag, sizeof b->tag, "%u+%d", (unsigned)w->channel, bonded);
-            else            snprintf(b->tag, sizeof b->tag, "%u", (unsigned)w->channel);
-        }
-        net_block_t *b = &s_nb[k];
-        if (b->count < 255) b->count++;
-        if (rssi > b->best) {
-            b->best = rssi;
-            snprintf(b->ssid, sizeof b->ssid, "%s", w->hidden ? "" : w->ssid);
+/* The block for channels lo..hi, added (tagged after `w`) when it is new;
+ * NULL when the table is full. */
+static net_block_t *block_for(const scan_net_t *w, int lo, int hi)
+{
+    for (int k = 0; k < s_nnb; k++) {
+        if (s_nb[k].lo == lo && s_nb[k].hi == hi) {
+            return &s_nb[k];
         }
     }
+    if (s_nnb == NB_MAX) {
+        return NULL;
+    }
+    net_block_t *b = &s_nb[s_nnb++];
+    memset(b, 0, sizeof *b);
+    b->lo = (int16_t)lo;
+    b->hi = (int16_t)hi;
+    b->best = -127;
+    int bonded = 0;
+    if (hi - lo > 30) {
+        bonded = w->sec == SCAN_SEC_ABOVE ? w->channel + 4 : w->channel - 4;
+    }
+    if (bonded > 0) {
+        snprintf(b->tag, sizeof b->tag, "%u+%d", (unsigned)w->channel, bonded);
+    } else {
+        snprintf(b->tag, sizeof b->tag, "%u", (unsigned)w->channel);
+    }
+    return b;
+}
 
-    /* Rows by POSITION, not by strength: placing the strongest first would
-     * reshuffle the lane every time two networks traded a decibel, and the
-     * label under a finger would move. Left to right, first row with room. */
+/* Rows by POSITION, not by strength: placing the strongest first would
+ * reshuffle the lane every time two networks traded a decibel, and the
+ * label under a finger would move. Left to right, first row with room. */
+static void blocks_layout(void)
+{
     for (int i = 1; i < s_nnb; i++) {
         const net_block_t key = s_nb[i];
         int j = i - 1;
@@ -118,7 +142,9 @@ void esp_nets_collect(void)
         s_nb[j + 1] = key;
     }
     int row_end[NB_ROWS];
-    for (int r = 0; r < NB_ROWS; r++) row_end[r] = -1000;
+    for (int r = 0; r < NB_ROWS; r++) {
+        row_end[r] = -1000;
+    }
     for (int i = 0; i < s_nnb; i++) {
         s_nb[i].row = -1;
         for (int r = 0; r < NB_ROWS; r++) {
@@ -131,20 +157,60 @@ void esp_nets_collect(void)
     }
 }
 
+void esp_nets_collect(void)
+{
+    s_nnb = 0;
+    if (!s_on) {
+        return;
+    }
+    const scan_net_table_t *t = svc_scan_networks();
+    for (size_t i = 0; i < t->n; i++) {
+        const scan_net_t *w = &t->e[i];
+        int lo;
+        int hi;
+        if (!net_channels(w, &lo, &hi)) {
+            continue;
+        }
+        const int8_t rssi = (int8_t)w->rssi.value;
+        net_block_t *b = block_for(w, lo, hi);
+        if (!b) {
+            continue;
+        }
+        if (b->count < 255) {
+            b->count++;
+        }
+        if (rssi > b->best) {
+            b->best = rssi;
+            snprintf(b->ssid, sizeof b->ssid, "%s", w->hidden ? "" : w->ssid);
+        }
+    }
+    blocks_layout();
+}
+
 void esp_nets_draw(lv_layer_t *layer, const esp_nets_axis_t *ax, int cursor, bool wash)
 {
-    if (!esp_nets_lane()) return;
+    if (!esp_nets_lane()) {
+        return;
+    }
     const int32_t lane_y = ax->py1 - ESP_NETS_LANE_H;
     for (int i = 0; i < s_nnb; i++) {
         const net_block_t *b = &s_nb[i];
-        if (b->hi < ax->lo || b->lo > ax->hi) continue;
-        const int lo = b->lo < ax->lo ? ax->lo : b->lo, hi = b->hi > ax->hi ? ax->hi : b->hi;
-        const int32_t x1 = ax->x_of(ax->ctx, lo), x2 = ax->x_of(ax->ctx, hi + 1) - 1;
+        if (b->hi < ax->lo || b->lo > ax->hi) {
+            continue;
+        }
+        const int lo = b->lo < ax->lo ? ax->lo : b->lo;
+        const int hi = b->hi > ax->hi ? ax->hi : b->hi;
+        const int32_t x1 = ax->x_of(ax->ctx, lo);
+        const int32_t x2 = ax->x_of(ax->ctx, hi + 1) - 1;
         /* A faint wash per block behind the bars, so where several overlap
          * the band darkens with them; none over a waterfall, whose colours
          * are the measurement and must not be tinted. */
-        if (wash) esp_fill(layer, x1, ax->py1, x2, ax->py2, C_ACCENT, 14);
-        if (b->row < 0) continue;
+        if (wash) {
+            esp_fill(layer, x1, ax->py1, x2, ax->py2, C_ACCENT, 14);
+        }
+        if (b->row < 0) {
+            continue;
+        }
 
         const bool hot = cursor >= b->lo && cursor <= b->hi;
         const uint32_t line = hot ? ESP_C_NET_HOT : C_ACCENT;
@@ -159,11 +225,15 @@ void esp_nets_draw(lv_layer_t *layer, const esp_nets_axis_t *ax, int cursor, boo
         char lab[32];
         const int32_t room = x2 - x1 - 12;
         snprintf(lab, sizeof lab, "%s · %u · %d", b->tag, (unsigned)b->count, (int)b->best);
-        if ((int32_t)strlen(lab) * 9 > room) snprintf(lab, sizeof lab, "%s · %u", b->tag, (unsigned)b->count);
-        if ((int32_t)strlen(lab) * 9 > room) snprintf(lab, sizeof lab, "%s", b->tag);
+        if ((int32_t)strlen(lab) * 9 > room) {
+            snprintf(lab, sizeof lab, "%s · %u", b->tag, (unsigned)b->count);
+        }
+        if ((int32_t)strlen(lab) * 9 > room) {
+            snprintf(lab, sizeof lab, "%s", b->tag);
+        }
         if ((int32_t)strlen(lab) * 9 <= room + 12) {
-            esp_draw_text(layer, lab, x1 + 6, y + 1, hot ? C_WHITE : ESP_C_NET, &aether_font_16,
-                          LV_TEXT_ALIGN_LEFT);
+            esp_draw_text(
+                layer, lab, x1 + 6, y + 1, hot ? C_WHITE : ESP_C_NET, &aether_font_16, LV_TEXT_ALIGN_LEFT);
         }
     }
 }
@@ -174,18 +244,27 @@ void esp_nets_draw(lv_layer_t *layer, const esp_nets_axis_t *ax, int cursor, boo
  * that exist but not over this channel. */
 void esp_nets_text(int ch, char *out, size_t cap)
 {
-    int count = 0, best = -128;
+    int count = 0;
+    int best = -128;
     const net_block_t *top = NULL;
     for (int i = 0; i < s_nnb; i++) {
         const net_block_t *b = &s_nb[i];
-        if (ch < b->lo || ch > b->hi) continue;
+        if (ch < b->lo || ch > b->hi) {
+            continue;
+        }
         count += b->count;
-        if (b->best > best) { best = b->best; top = b; }
+        if (b->best > best) {
+            best = b->best;
+            top = b;
+        }
     }
     if (top) {
         const char *name = top->ssid[0] ? top->ssid : T(T_HIDDEN);
-        if (count > 1) snprintf(out, cap, "%s  %d dBm  +%d", name, best, count - 1);
-        else           snprintf(out, cap, "%s  %d dBm", name, best);
+        if (count > 1) {
+            snprintf(out, cap, "%s  %d dBm  +%d", name, best, count - 1);
+        } else {
+            snprintf(out, cap, "%s  %d dBm", name, best);
+        }
     } else if (!svc_scan_running() || svc_scan_source() == SCAN_SOURCE_NONE) {
         snprintf(out, cap, "%s", T(T_NETS_NORX));
     } else if (s_nnb == 0) {

@@ -21,7 +21,7 @@
 #include "lvgl.h"
 
 /* Nothing tappable may be smaller. 7.0 mm. `--audit-touch` fails on it. */
-#define OS_TOUCH_FLOOR   88
+#define OS_TOUCH_FLOOR 88
 
 /* The standard: list rows, buttons, bar controls. 7.7 mm.
  *
@@ -47,13 +47,13 @@
  * than 96 px would clip — nothing in this OS has any (the tallest natural row
  * is Notes at 72), and a row that genuinely needs more should set its own
  * height and say why. */
-#define OS_ROW_MIN       96
+#define OS_ROW_MIN 96
 
 /* Primary actions, and anything used while walking. 9.0 mm. */
-#define OS_TOUCH_COMFY  112
+#define OS_TOUCH_COMFY 112
 
 /* Two controls closer than this merge under a thumb. 1.3 mm. */
-#define OS_TOUCH_GAP     16
+#define OS_TOUCH_GAP 16
 
 /* A CHIP: a tab, a band filter, a preset. 64 px drawn, 5.1 mm.
  *
@@ -69,8 +69,8 @@
  * THE GAP HAS TO BE 24, NOT 16. ext_click_area grows all four sides, so two
  * chips 16 px apart with 12 px of reach each would overlap by 8 px and steal
  * taps from one another near the seam. 24 makes the hit areas meet exactly. */
-#define OS_CHIP_H        64
-#define OS_CHIP_EXT      ((OS_TOUCH_FLOOR - OS_CHIP_H) / 2)   /* 12 */
+#define OS_CHIP_H   64
+#define OS_CHIP_EXT ((OS_TOUCH_FLOOR - OS_CHIP_H) / 2)   /* 12 */
 
 /* THE CORNERS ARE ROUNDED AND THE GLASS EATS WHAT IS UNDER THEM.
  *
@@ -88,8 +88,8 @@
  * datasheet radius is not necessarily the visible one -- 20 px is what covers
  * the visible bite on this unit, which is a judgement made by looking. Adjust
  * it here, once, when somebody measures properly. */
-#define OS_SAFE_CORNER   20
-#define OS_CHIP_GAP      (OS_CHIP_EXT * 2)                    /* 24 */
+#define OS_SAFE_CORNER 20
+#define OS_CHIP_GAP    (OS_CHIP_EXT * 2)                    /* 24 */
 
 /* THE PANEL HAS ROUNDED CORNERS, AND THEY EAT THE STATUS BAR.
  *
@@ -104,31 +104,30 @@
  *
  * NOT A STYLE CHOICE. If the panel ever changes, this is measured again against
  * a device rather than adjusted until a screenshot looks right. */
-#define OS_CORNER_INSET  40
-#define OS_STATUSBAR_H   48   /* tall enough for the text to clear the curve */
+#define OS_CORNER_INSET 40
+#define OS_STATUSBAR_H  48   /* tall enough for the text to clear the curve */
 
 /* A scrolling list needs room after its final row so that the row can be
  * lifted above the rounded lower-left corner. Keep the rows at their original
  * horizontal positions; only the scroll end changes, and only in landscape. */
 static inline void os_corner_list_end_apply(lv_obj_t *obj, int32_t portrait_pad)
 {
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     int32_t want = wide ? OS_CORNER_INSET : portrait_pad;
-    if (lv_obj_get_style_pad_bottom(obj, LV_PART_MAIN) != want)
+    if (lv_obj_get_style_pad_bottom(obj, LV_PART_MAIN) != want) {
         lv_obj_set_style_pad_bottom(obj, want, LV_PART_MAIN);
+    }
 }
 
 static inline void os_corner_list_end_resize(lv_event_t *e)
 {
-    os_corner_list_end_apply(lv_event_get_target(e),
-                             (int32_t)(intptr_t)lv_event_get_user_data(e));
+    os_corner_list_end_apply(lv_event_get_target(e), (int32_t)(intptr_t)lv_event_get_user_data(e));
 }
 
 static inline void os_corner_list_end(lv_obj_t *obj, int32_t portrait_pad)
 {
-    lv_obj_add_event_cb(obj, os_corner_list_end_resize, LV_EVENT_SIZE_CHANGED,
-                        (void *)(intptr_t)portrait_pad);
+    lv_obj_add_event_cb(
+        obj, os_corner_list_end_resize, LV_EVENT_SIZE_CHANGED, (void *)(intptr_t)portrait_pad);
     os_corner_list_end_apply(obj, portrait_pad);
 }
 
@@ -153,5 +152,7 @@ static inline void os_touch_reach(lv_obj_t *obj, int32_t w, int32_t h)
     int32_t need_w = (OS_TOUCH_FLOOR - w + 1) / 2;
     int32_t need_h = (OS_TOUCH_FLOOR - h + 1) / 2;
     int32_t pad = need_w > need_h ? need_w : need_h;
-    if (obj != NULL && pad > 0) lv_obj_set_ext_click_area(obj, pad);
+    if (obj != NULL && pad > 0) {
+        lv_obj_set_ext_click_area(obj, pad);
+    }
 }

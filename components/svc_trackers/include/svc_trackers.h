@@ -51,21 +51,21 @@
 #define TRK_FIX_SETTLE_MS (30u * 1000u)
 
 typedef struct {
-    bool   valid;        /* a position fix, and a fresh one */
-    bool   three_d;      /* GSA says 3D */
-    float  hdop;         /* 0 = not reported, which does not pass */
-    int    sats_used;
+    bool valid;        /* a position fix, and a fresh one */
+    bool three_d;      /* GSA says 3D */
+    float hdop;         /* 0 = not reported, which does not pass */
+    int sats_used;
     double lat, lon;
 } trk_fix_t;
 
 typedef struct {
-    uint8_t  addr[6];
+    uint8_t addr[6];
     uint32_t first_ms;               /* when it was first heard WITH a fix */
     uint32_t last_ms;
-    double   first_lat, first_lon;   /* where WE were when it first appeared */
-    double   moved_m;                /* how far we have gone since, cumulative */
-    bool     have_origin;
-    bool     alerted;
+    double first_lat, first_lon;   /* where WE were when it first appeared */
+    double moved_m;                /* how far we have gone since, cumulative */
+    bool have_origin;
+    bool alerted;
 } trk_suspect_t;
 
 void svc_trackers_reset(void);
@@ -78,8 +78,7 @@ void svc_trackers_reset(void);
  * is not evidence, and inventing an alert from it would train people to ignore
  * the real one. Call it with every sample, settled or not: the settling wait is
  * measured across calls. */
-void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix,
-                         uint32_t now_ms);
+void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix, uint32_t now_ms);
 
 /* Whether the last fix passed to svc_trackers_update() counted as settled. */
 bool svc_trackers_fix_settled(void);

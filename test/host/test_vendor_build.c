@@ -24,16 +24,30 @@
 #include "vendor_build.h"
 
 static int fails;
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 static void ieq(long got, long want, const char *msg)
 {
-    if (got != want) { printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want); fails++; }
+    if (got != want) {
+        printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want);
+        fails++;
+    }
 }
 
 /* --- reading the built file the way vendor_db.c does -------------------- */
 
-static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint32_t rd32(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
 
 static const char *lookup(const uint8_t *f, uint32_t key)
 {
@@ -42,24 +56,37 @@ static const char *lookup(const uint8_t *f, uint32_t key)
     while (lo < hi) {
         const uint32_t mid = (lo + hi) / 2;
         const uint32_t k = rd32(f + 16 + mid * 8);
-        if      (k < key) lo = mid + 1;
-        else if (k > key) hi = mid;
-        else return (const char *)(f + names + rd32(f + 16 + mid * 8 + 4));
+        if (k < key) {
+            lo = mid + 1;
+        } else if (k > key) {
+            hi = mid;
+        } else {
+            return (const char *)(f + names + rd32(f + 16 + mid * 8 + 4));
+        }
     }
     return NULL;
 }
 
-static size_t build(vendor_build_kind_t kind, const char *text, size_t chunk,
-                    uint8_t *out, size_t cap, uint32_t *count, uint32_t *skipped)
+static size_t build(vendor_build_kind_t kind, const char *text, size_t chunk, uint8_t *out, size_t cap,
+    uint32_t *count, uint32_t *skipped)
 {
     vendor_build_t *b = vendor_build_begin(kind, 256, 8192, NULL, NULL);
-    if (!b) { printf("  FAIL: could not begin\n"); fails++; return 0; }
+    if (!b) {
+        printf("  FAIL: could not begin\n");
+        fails++;
+        return 0;
+    }
     const size_t n = strlen(text);
-    for (size_t i = 0; i < n; i += chunk)
+    for (size_t i = 0; i < n; i += chunk) {
         vendor_build_feed(b, text + i, (i + chunk > n) ? n - i : chunk);
+    }
     vendor_build_end(b);
-    if (count)   *count = vendor_build_count(b);
-    if (skipped) *skipped = vendor_build_skipped(b);
+    if (count) {
+        *count = vendor_build_count(b);
+    }
+    if (skipped) {
+        *skipped = vendor_build_skipped(b);
+    }
     const size_t got = vendor_build_finish(b, out, cap);
     vendor_build_free(b);
     return got;
@@ -90,13 +117,11 @@ static void test_oui(void)
 
     /* THE FIELD SPLITTER IS THE POINT. */
     const char *cisco = lookup(out, 0x002332);
-    CHECK(cisco && strcmp(cisco, "Cisco Systems, Inc") == 0,
-          "a quoted field keeps the comma inside it");
+    CHECK(cisco && strcmp(cisco, "Cisco Systems, Inc") == 0, "a quoted field keeps the comma inside it");
     const char *google = lookup(out, 0x3C5AB4);
     CHECK(google && strcmp(google, "Google, Inc.") == 0, "and so does the next one");
     const char *quoted = lookup(out, 0xD02598);
-    CHECK(quoted && strcmp(quoted, "Say \"Hello\" Ltd") == 0,
-          "a doubled quote becomes one quote");
+    CHECK(quoted && strcmp(quoted, "Say \"Hello\" Ltd") == 0, "a doubled quote becomes one quote");
     /* RFC 4180 HAS NO BACKSLASH ESCAPE, and neither does IEEE's file: a
      * comma inside a field is expressed by quoting the field, full stop. So
      * this row genuinely has five fields and the organisation is what sits
@@ -104,17 +129,17 @@ static void test_oui(void)
      * backslash as an escape -- would silently glue a postal address onto a
      * vendor name for every row that has one. */
     const char *apple = lookup(out, 0x001B63);
-    CHECK(apple && strcmp(apple, "Apple\\") == 0,
-          "a backslash is a character, not an escape");
+    CHECK(apple && strcmp(apple, "Apple\\") == 0, "a backslash is a character, not an escape");
 
     CHECK(lookup(out, 0xABCDEF) == NULL, "a row with no organisation is not a row");
     CHECK(lookup(out, 0x000000) == NULL, "and neither is one that was never there");
 
     /* Sorted, because the reader binary-searches and never checks. */
     const uint32_t cnt = rd32(out + 8);
-    for (uint32_t i = 1; i < cnt; i++)
+    for (uint32_t i = 1; i < cnt; i++) {
         CHECK(rd32(out + 16 + i * 8) > rd32(out + 16 + (i - 1) * 8),
-              "the index is sorted by key and has no duplicates");
+            "the index is sorted by key and has no duplicates");
+    }
 
     /* One copy of "Apple, Inc." for the second block, which is what the
      * deduplication is for -- Apple alone has hundreds of assignments. */
@@ -140,7 +165,11 @@ static void test_chunked(void)
             fails++;
             break;
         }
-        if (c2 != c1) { printf("  FAIL: chunk of %zu changed the count\n", chunk); fails++; break; }
+        if (c2 != c1) {
+            printf("  FAIL: chunk of %zu changed the count\n", chunk);
+            fails++;
+            break;
+        }
     }
     printf("  every split from 1 to 7 bytes gives the same file\n");
 }
@@ -173,8 +202,8 @@ static void test_company(void)
     const char *ms = lookup(out, 0x0006);
     CHECK(ms && strcmp(ms, "Microsoft") == 0, "and a leading zero is not octal");
     const char *sam = lookup(out, 117);
-    CHECK(sam && strcmp(sam, "Samsung Electronics Co. Ltd.") == 0,
-          "a decimal value, and its quotes stripped");
+    CHECK(
+        sam && strcmp(sam, "Samsung Electronics Co. Ltd.") == 0, "a decimal value, and its quotes stripped");
 
     CHECK(lookup(out, 0x0099) == NULL, "a value with an empty name is not an entry");
     ieq(rd32(out + 4) & 0xFFFF, 1, "the file says which kind it is");
@@ -200,8 +229,8 @@ static void test_refusals(void)
     CHECK(skipped >= 1, "and it is counted as skipped");
 
     /* No trailing newline: the last row must still be taken. */
-    const size_t n = build(VENDOR_BUILD_OUI,
-                           "MA-L,AABBCC,Only Row,addr", 4096, out, sizeof out, &count, NULL);
+    const size_t n =
+        build(VENDOR_BUILD_OUI, "MA-L,AABBCC,Only Row,addr", 4096, out, sizeof out, &count, NULL);
     ieq(count, 1, "a last line with no newline is still a line");
     CHECK(n > 0 && lookup(out, 0xAABBCC) != NULL, "and it is in the file");
 
@@ -214,8 +243,7 @@ static void test_refusals(void)
     /* Nothing usable at all: an empty file rather than a corrupt one. This is
      * how a caller notices the upstream format has moved -- the host tool
      * checks for exactly this and exits. */
-    const size_t z = build(VENDOR_BUILD_OUI, "not,a,registry,at,all\n", 4096,
-                           out, sizeof out, &count, NULL);
+    const size_t z = build(VENDOR_BUILD_OUI, "not,a,registry,at,all\n", 4096, out, sizeof out, &count, NULL);
     ieq(count, 0, "a file of nonsense yields no entries");
     ieq((long)z, 0, "and no file");
 
@@ -268,8 +296,8 @@ static void test_layout(void)
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t off = rd32(out + 16 + i * 8 + 4);
         CHECK(names + off < n, "a name offset is inside the file");
-        CHECK(memchr(out + names + off, 0, n - names - off) != NULL,
-              "and the name it points at is terminated");
+        CHECK(
+            memchr(out + names + off, 0, n - names - off) != NULL, "and the name it points at is terminated");
     }
 }
 
@@ -282,7 +310,10 @@ int main(void)
     test_refusals();
     test_layout();
 
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("vendor_build: all pass\n");
     return 0;
 }

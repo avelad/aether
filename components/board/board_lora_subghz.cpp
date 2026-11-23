@@ -32,7 +32,7 @@ static constexpr unsigned kRingN = 256;
 static constexpr uint16_t kFifoBuffer = 480;       /* bytes: 120 pairs, 0.96 ms at 125 kS/s */
 static constexpr uint8_t kPowerShift = 0;          /* (I^2 + Q^2) >> this */
 static constexpr uint32_t kSampleUs = 8;
-static constexpr uint32_t kPollMs = 5;             /* the ring holds 256 runs: >= 39 us each between polls */
+static constexpr uint32_t kPollMs = 5; /* the ring holds 256 runs: >= 39 us each between polls */
 static constexpr int64_t kRssiPeriodUs = 50000;
 
 static TaskHandle_t s_task;
@@ -58,13 +58,19 @@ static uint32_t le32(const uint8_t *p)
 static int rx_op(uint8_t op, const uint8_t *more, size_t n, RxStatus *st)
 {
     uint8_t p[8] = {op};
-    if (n > sizeof p - 1) return LR2021_IQ_ARGUMENT;
-    if (n) memcpy(p + 1, more, n);
+    if (n > sizeof p - 1) {
+        return LR2021_IQ_ARGUMENT;
+    }
+    if (n) {
+        memcpy(p + 1, more, n);
+    }
     uint8_t r[48];
     const int e = lr_pram_call(3, p, n + 1, r, sizeof r);
     if (!e && st) {
         uint32_t w[12];
-        for (unsigned i = 0; i < 12; i++) w[i] = le32(r + 4 * i);
+        for (unsigned i = 0; i < 12; i++) {
+            w[i] = le32(r + 4 * i);
+        }
         static_assert(sizeof(RxStatus) == sizeof w, "RxStatus is the answer's 12 words");
         memcpy(st, w, sizeof w);
     }
@@ -77,9 +83,78 @@ static int rx_setup_locked(uint32_t hz)
     int e = lr_radio_rx_setup(hz);
     const uint8_t start[3] = {(uint8_t)(kFifoBuffer >> 8), (uint8_t)kFifoBuffer, kPowerShift};
     RxStatus st = {};
-    if (!e) e = rx_op(1, start, sizeof start, &st);
-    if (!e && !st.vbase) e = LR2021_IQ_DATA;       /* the handler did not go in */
+    if (!e) {
+        e = rx_op(1, start, sizeof start, &st);
+    }
+    if (!e && !st.vbase) {
+        e = LR2021_IQ_DATA; /* the handler did not go in */
+    }
     return e;
+}
+
+/* One poll of the program under the lend lock: its status, the new samples and, now and then, the RSSI. */
+static int poll_locked(uint32_t tail, RxStatus *st, uint16_t *runs, uint32_t *n, int64_t *rssi_at)
+{
+    const uint8_t t[4] = {(uint8_t)(tail >> 24), (uint8_t)(tail >> 16), (uint8_t)(tail >> 8), (uint8_t)tail};
+    int e = rx_op(2, t, sizeof t, st);
+    *n = 0;
+    if (!e && st->head - tail > kRingN) {
+        e = LR2021_IQ_DATA;
+    }
+    if (!e) {
+        *n = st->head - tail;
+        if (*n) {
+            e = lr_pram_ring16_read(kRing, kRingN, tail, st->head, runs);
+        }
+    }
+    const int64_t now = esp_timer_get_time();
+    if (!e && now - *rssi_at >= kRssiPeriodUs) {
+        uint8_t raw[2] = {0};
+        if (!lr_pram_get(0x020B, nullptr, 0, raw, 2) && raw[0]) {
+            s_rssi = -(float)raw[0] - 0.5f * (float)(raw[1] & 1);
+        }
+        *rssi_at = now;
+    }
+    return e;
+}
+
+/* A high run longer than 15 bits comes as several: joined here. */
+static uint32_t runs_deliver(const uint16_t *runs, uint32_t n, uint32_t high_carry)
+{
+    for (uint32_t i = 0; i < n && s_sink; i++) {
+        const bool high = runs[i] & 0x8000u;
+        const uint32_t len = runs[i] & 0x7FFFu;
+        if (high && len == 0x7FFFu) {
+            high_carry += len;
+            continue;
+        }
+        const uint32_t us = ((high ? high_carry : 0) + len) * kSampleUs;
+        if (high) {
+            high_carry = 0;
+        }
+        s_sink(high ? (int32_t)us : -(int32_t)us, s_ctx);
+    }
+    return high_carry;
+}
+
+static void session_end(const RxStatus *st, int e, int64_t t0)
+{
+    /* One line a session; the drop count is the slicer outrunning the polls. */
+    ESP_LOGI(TAG,
+        "RX %lu Hz %llu ms: %lu runs, %lu dropped, %lu buffers, %lu overruns, "
+        "handler end %lu B, floor %lu/256, peak %lu%s",
+        (unsigned long)s_hz, (unsigned long long)((esp_timer_get_time() - t0) / 1000),
+        (unsigned long)st->runs, (unsigned long)st->drops, (unsigned long)st->bufs,
+        (unsigned long)st->overruns, (unsigned long)st->isr_max, (unsigned long)st->floor_q8,
+        (unsigned long)st->peak, e ? ", failed" : "");
+    if (st->drops || st->overruns) {
+        s_restarts = s_restarts + 1;
+    }
+    if (e && !s_stop) {
+        s_restarts = s_restarts + 1;
+        ESP_LOGW(TAG, "receiver ended (%d), set up again (%lu)", e, (unsigned long)s_restarts);
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
 }
 
 static void rx_task(void *)
@@ -97,75 +172,51 @@ static void rx_task(void *)
         int e = rx_setup_locked(s_hz);
         board_lora_lend_unlock();
         failed = e ? failed + 1 : 0;
-        uint32_t tail = 0, high_carry = 0;
-        int64_t rssi_at = 0, t0 = esp_timer_get_time();
+        uint32_t tail = 0;
+        uint32_t high_carry = 0;
+        int64_t rssi_at = 0;
+        int64_t t0 = esp_timer_get_time();
         RxStatus st = {};
         while (!e && !s_stop) {
             vTaskDelay(pdMS_TO_TICKS(kPollMs));
             board_lora_lend_lock();
-            const uint8_t t[4] = {(uint8_t)(tail >> 24), (uint8_t)(tail >> 16), (uint8_t)(tail >> 8),
-                                  (uint8_t)tail};
-            e = rx_op(2, t, sizeof t, &st);
             uint32_t n = 0;
-            if (!e && st.head - tail > kRingN) e = LR2021_IQ_DATA;
-            if (!e) {
-                n = st.head - tail;
-                if (n) e = lr_pram_ring16_read(kRing, kRingN, tail, st.head, runs);
-            }
-            const int64_t now = esp_timer_get_time();
-            if (!e && now - rssi_at >= kRssiPeriodUs) {
-                uint8_t raw[2] = {0};
-                if (!lr_pram_get(0x020B, nullptr, 0, raw, 2) && raw[0])
-                    s_rssi = -(float)raw[0] - 0.5f * (float)(raw[1] & 1);
-                rssi_at = now;
-            }
+            e = poll_locked(tail, &st, runs, &n, &rssi_at);
             board_lora_lend_unlock();
-            if (e) break;
-            tail += n;
-            /* A high run longer than 15 bits comes as several: joined here. */
-            for (uint32_t i = 0; i < n && s_sink; i++) {
-                const bool high = runs[i] & 0x8000u;
-                const uint32_t len = runs[i] & 0x7FFFu;
-                if (high && len == 0x7FFFu) { high_carry += len; continue; }
-                const uint32_t us = ((high ? high_carry : 0) + len) * kSampleUs;
-                if (high) high_carry = 0;
-                s_sink(high ? (int32_t)us : -(int32_t)us, s_ctx);
+            if (e) {
+                break;
             }
+            tail += n;
+            high_carry = runs_deliver(runs, n, high_carry);
         }
         board_lora_lend_lock();
         rx_op(0, nullptr, 0, nullptr);
-        board_lora_iq_reset_locked();                    /* the routing and the program go */
+        board_lora_iq_reset_locked(); /* the routing and the program go */
         board_lora_lend_unlock();
-        /* One line a session; the drop count is the slicer outrunning the polls. */
-        ESP_LOGI(TAG, "RX %lu Hz %llu ms: %lu runs, %lu dropped, %lu buffers, %lu overruns, "
-                      "handler end %lu B, floor %lu/256, peak %lu%s",
-                 (unsigned long)s_hz, (unsigned long long)((esp_timer_get_time() - t0) / 1000),
-                 (unsigned long)st.runs, (unsigned long)st.drops, (unsigned long)st.bufs,
-                 (unsigned long)st.overruns, (unsigned long)st.isr_max, (unsigned long)st.floor_q8,
-                 (unsigned long)st.peak, e ? ", failed" : "");
-        if (st.drops || st.overruns) s_restarts = s_restarts + 1;
-        if (e && !s_stop) {
-            s_restarts = s_restarts + 1;
-            ESP_LOGW(TAG, "receiver ended (%d), set up again (%lu)", e, (unsigned long)s_restarts);
-            vTaskDelay(pdMS_TO_TICKS(5));
-        }
+        session_end(&st, e, t0);
     }
     s_rssi = -127.0f;
     board_lora_lend_give();
     if (failed >= kSetupTries && !s_stop) {
         ESP_LOGW(TAG, "the chip's program did not start; the P4 slices instead");
         s_on = false;
-        if (s_fallback) s_fallback(s_hz);
+        if (s_fallback) {
+            s_fallback(s_hz);
+        }
     }
     s_task = NULL;
     vTaskDelete(NULL);
 }
 
-bool board_lora_ook_rx_start(uint32_t frequency_hz, board_lora_run_sink sink, void *ctx,
-                             board_lora_rx_fallback fallback)
+bool board_lora_ook_rx_start(
+    uint32_t frequency_hz, board_lora_run_sink sink, void *ctx, board_lora_rx_fallback fallback)
 {
-    if (s_on) board_lora_ook_rx_stop();
-    if (s_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) return false;
+    if (s_on) {
+        board_lora_ook_rx_stop();
+    }
+    if (s_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) {
+        return false;
+    }
     s_hz = frequency_hz;
     s_sink = sink;
     s_ctx = ctx;
@@ -185,16 +236,29 @@ bool board_lora_ook_rx_start(uint32_t frequency_hz, board_lora_run_sink sink, vo
  * starting is in by the time this returns, for the caller to stop. */
 void board_lora_ook_rx_stop(void)
 {
-    if (!s_on && !s_task) return;
+    if (!s_on && !s_task) {
+        return;
+    }
     s_on = false;
     s_stop = true;
-    for (int i = 0; i < 100 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    for (int i = 0; i < 100 && s_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     s_sink = nullptr;
 }
 
-bool board_lora_ook_rx_running(void) { return s_on; }
-float board_lora_ook_rx_rssi(void) { return s_on ? s_rssi : -127.0f; }
-uint32_t board_lora_ook_rx_restarts(void) { return s_restarts; }
+bool board_lora_ook_rx_running(void)
+{
+    return s_on;
+}
+float board_lora_ook_rx_rssi(void)
+{
+    return s_on ? s_rssi : -127.0f;
+}
+uint32_t board_lora_ook_rx_restarts(void)
+{
+    return s_restarts;
+}
 
 /* --- transmit --------------------------------------------------------------- */
 
@@ -219,13 +283,17 @@ static size_t to_runs(const int32_t *pulses, size_t count)
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
         const int32_t v = pulses[i];
-        if (!v) continue;
+        if (!v) {
+            continue;
+        }
         uint32_t us = v > 0 ? (uint32_t)v : (uint32_t)(-(int64_t)v);
         const uint16_t hi = v > 0 ? 0x8000u : 0;
         while (us) {
             const uint32_t m = us > 0x7FFFu ? 0x7FFFu : us;
             us -= m;
-            if (n == kTableRuns) return 0;
+            if (n == kTableRuns) {
+                return 0;
+            }
             s_table[n++] = (uint16_t)(hi | m);
         }
     }
@@ -252,7 +320,9 @@ static int table_write_locked(size_t n)
         for (unsigned j = 0; !e && j < m; j++) {
             const size_t a = 2 * (i + j);
             const uint32_t want = (uint32_t)s_table[a] | (a + 1 < n ? (uint32_t)s_table[a + 1] << 16 : 0);
-            if (w[j] != want) e = LR2021_IQ_DATA;
+            if (w[j] != want) {
+                e = LR2021_IQ_DATA;
+            }
         }
     }
     return e;
@@ -273,16 +343,19 @@ static int tx_setup_locked(uint32_t hz, int8_t dbm)
     auto ok = [](lr20xx_status_t s) { return s == LR20XX_STATUS_OK; };
     int e = lr_radio_clear();
     if (!e && !(ok(r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC)) &&
-                ok(r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE)) &&
-                ok(r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_FSK)) &&
-                ok(r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1)) &&
-                ok(r.Invoke(lr20xx_radio_common_set_rf_freq, hz)) &&
-                ok(r.Invoke(lr20xx_radio_common_set_pa_cfg, &pa)) &&
-                ok(r.Invoke(lr20xx_radio_common_select_pa, LR20XX_RADIO_COMMON_PA_SEL_LF)) &&
-                ok(r.Invoke(lr20xx_radio_common_set_tx_params, (int8_t)(dbm * 2),
-                            LR20XX_RADIO_COMMON_RAMP_48_US))))
+                  ok(r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE)) &&
+                  ok(r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_FSK)) &&
+                  ok(r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1)) &&
+                  ok(r.Invoke(lr20xx_radio_common_set_rf_freq, hz)) &&
+                  ok(r.Invoke(lr20xx_radio_common_set_pa_cfg, &pa)) &&
+                  ok(r.Invoke(lr20xx_radio_common_select_pa, LR20XX_RADIO_COMMON_PA_SEL_LF)) &&
+                  ok(r.Invoke(lr20xx_radio_common_set_tx_params, (int8_t)(dbm * 2),
+                      LR20XX_RADIO_COMMON_RAMP_48_US)))) {
         e = LR2021_IQ_IO;
-    if (!e) e = lr_radio_load();
+    }
+    if (!e) {
+        e = lr_radio_load();
+    }
     return e;
 }
 
@@ -292,38 +365,51 @@ static int fsk_call_locked(size_t first, size_t n, uint32_t step, uint8_t flags)
 {
     const uint32_t tab = kTable + 2 * (uint32_t)first;
     const uint8_t cmd[2] = {0x01, 0x2D};
-    const uint8_t p[16] = {4,
-                           (uint8_t)(n >> 8), (uint8_t)n,
-                           (uint8_t)(kCyclesPerUs >> 8), (uint8_t)kCyclesPerUs,
-                           (uint8_t)(kRunOverhead >> 8), (uint8_t)kRunOverhead,
-                           (uint8_t)(step >> 24), (uint8_t)(step >> 16), (uint8_t)(step >> 8), (uint8_t)step,
-                           (uint8_t)(tab >> 24), (uint8_t)(tab >> 16), (uint8_t)(tab >> 8), (uint8_t)tab,
-                           flags};
+    const uint8_t p[16] = {4, (uint8_t)(n >> 8), (uint8_t)n, (uint8_t)(kCyclesPerUs >> 8),
+        (uint8_t)kCyclesPerUs, (uint8_t)(kRunOverhead >> 8), (uint8_t)kRunOverhead, (uint8_t)(step >> 24),
+        (uint8_t)(step >> 16), (uint8_t)(step >> 8), (uint8_t)step, (uint8_t)(tab >> 24),
+        (uint8_t)(tab >> 16), (uint8_t)(tab >> 8), (uint8_t)tab, flags};
     auto *r = board_lora_lend_chip();
     return lr20xx_hal_write(r->context(), cmd, 2, p, sizeof p) == LR20XX_HAL_STATUS_OK ? 0 : LR2021_IQ_IO;
 }
 
-board_lora_pll_result board_lora_pll_fsk_tx(uint32_t hz, int8_t dbm, uint32_t dev_hz,
-                                            const int32_t *pulses, size_t count)
+board_lora_pll_result board_lora_pll_fsk_tx(
+    uint32_t hz, int8_t dbm, uint32_t dev_hz, const int32_t *pulses, size_t count)
 {
-    if (!pulses || count < 2 || !dev_hz || !board_lora_spectrum_available()) return BOARD_LORA_PLL_UNTRIED;
-    if (!s_table) s_table = (uint16_t *)heap_caps_malloc(2 * kTableRuns, MALLOC_CAP_SPIRAM);
-    if (!s_table) return BOARD_LORA_PLL_UNTRIED;
+    if (!pulses || count < 2 || !dev_hz || !board_lora_spectrum_available()) {
+        return BOARD_LORA_PLL_UNTRIED;
+    }
+    if (!s_table) {
+        s_table = (uint16_t *)heap_caps_malloc(2 * kTableRuns, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_table) {
+        return BOARD_LORA_PLL_UNTRIED;
+    }
     const size_t n = to_runs(pulses, count);
-    if (!n) return BOARD_LORA_PLL_UNTRIED;
+    if (!n) {
+        return BOARD_LORA_PLL_UNTRIED;
+    }
     const uint32_t step = (uint32_t)(((uint64_t)dev_hz * 1048576u + 500000u) / 1000000u);
 
-    board_lora_ook_rx_stop();                            /* in case it was listening */
+    board_lora_ook_rx_stop(); /* in case it was listening */
     board_lora_iq_stop();
-    if (!board_lora_lend_take(nullptr)) return BOARD_LORA_PLL_UNTRIED;
+    if (!board_lora_lend_take(nullptr)) {
+        return BOARD_LORA_PLL_UNTRIED;
+    }
 
     board_lora_lend_lock();
     int e = tx_setup_locked(hz, dbm);
-    if (!e) e = table_write_locked(n);
+    if (!e) {
+        e = table_write_locked(n);
+    }
     const uint8_t freq[4] = {(uint8_t)(hz >> 24), (uint8_t)(hz >> 16), (uint8_t)(hz >> 8), (uint8_t)hz};
     const uint8_t cw = 2;
-    if (!e) e = lr_pram_put(0x0200, freq, sizeof freq);
-    if (!e) e = lr_pram_put(0x020E, &cw, 1);           /* SetTxTestMode: the carrier */
+    if (!e) {
+        e = lr_pram_put(0x0200, freq, sizeof freq);
+    }
+    if (!e) {
+        e = lr_pram_put(0x020E, &cw, 1); /* SetTxTestMode: the carrier */
+    }
     board_lora_lend_unlock();
     const bool keyed = !e;
 
@@ -334,17 +420,25 @@ board_lora_pll_result board_lora_pll_fsk_tx(uint32_t hz, int8_t dbm, uint32_t de
         /* Up to kCallUs of runs, cut after the longest one in its second half. */
         size_t j = i;
         uint32_t us = 0;
-        while (j < n && (j == i || us + (s_table[j] & 0x7FFFu) <= kCallUs)) us += s_table[j++] & 0x7FFFu;
+        while (j < n && (j == i || us + (s_table[j] & 0x7FFFu) <= kCallUs)) {
+            us += s_table[j++] & 0x7FFFu;
+        }
         size_t cut = j;
         if (j < n) {
-            uint32_t best = 0, acc = 0;
+            uint32_t best = 0;
+            uint32_t acc = 0;
             for (size_t k = i; k < j; k++) {
                 acc += s_table[k] & 0x7FFFu;
-                if (acc >= us / 2 && (s_table[k] & 0x7FFFu) >= best) { best = s_table[k] & 0x7FFFu; cut = k + 1; }
+                if (acc >= us / 2 && (s_table[k] & 0x7FFFu) >= best) {
+                    best = s_table[k] & 0x7FFFu;
+                    cut = k + 1;
+                }
             }
         }
         uint32_t call_us = 0;
-        for (size_t k = i; k < cut; k++) call_us += s_table[k] & 0x7FFFu;
+        for (size_t k = i; k < cut; k++) {
+            call_us += s_table[k] & 0x7FFFu;
+        }
         const uint8_t flags = (uint8_t)((i == 0 ? 1 : 0) | (cut == n ? 2 : 0));
         board_lora_lend_lock();
         e = fsk_call_locked(i, cut - i, step, flags);
@@ -352,25 +446,39 @@ board_lora_pll_result board_lora_pll_fsk_tx(uint32_t hz, int8_t dbm, uint32_t de
         calls++;
         i = cut;
         /* Sleep through most of it; the next command waits out the rest. */
-        if (call_us > 3000) vTaskDelay(pdMS_TO_TICKS(call_us / 1000 - 2));
+        if (call_us > 3000) {
+            vTaskDelay(pdMS_TO_TICKS(call_us / 1000 - 2));
+        }
     }
     const int64_t t1 = esp_timer_get_time();
 
     board_lora_lend_lock();
     const uint8_t stby = 0;
-    if (!e) e = lr_pram_put(0x0128, &stby, 1);           /* the carrier off, after the last call */
+    if (!e) {
+        e = lr_pram_put(0x0128, &stby, 1); /* the carrier off, after the last call */
+    }
     const int64_t t2 = esp_timer_get_time();
-    if (keyed && !e && !lr_radio_active()) e = LR2021_IQ_DATA;
-    board_lora_iq_reset_locked();                        /* the program goes */
+    if (keyed && !e && !lr_radio_active()) {
+        e = LR2021_IQ_DATA;
+    }
+    board_lora_iq_reset_locked(); /* the program goes */
     board_lora_lend_unlock();
     board_lora_lend_give();
 
     uint64_t total = 0;
-    for (size_t k = 0; k < n; k++) total += s_table[k] & 0x7FFFu;
+    for (size_t k = 0; k < n; k++) {
+        total += s_table[k] & 0x7FFFu;
+    }
     ESP_LOGI(TAG, "FSK TX %lu Hz +/-%lu Hz %d dBm: %u runs, %u calls, list %llu us, played %lld us, %s (%d)",
-             (unsigned long)hz, (unsigned long)dev_hz, dbm, (unsigned)n, calls, (unsigned long long)total,
-             (long long)(t2 - t0), !e ? "done" : keyed ? "failed" : "not started", e);
+        (unsigned long)hz, (unsigned long)dev_hz, dbm, (unsigned)n, calls, (unsigned long long)total,
+        (long long)(t2 - t0),
+        !e      ? "done"
+        : keyed ? "failed"
+                : "not started",
+        e);
     (void)t1;
-    if (!e) return BOARD_LORA_PLL_SENT;
+    if (!e) {
+        return BOARD_LORA_PLL_SENT;
+    }
     return keyed ? BOARD_LORA_PLL_FAILED : BOARD_LORA_PLL_UNTRIED;
 }

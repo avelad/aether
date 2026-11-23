@@ -27,7 +27,7 @@ bool os_haptic_enabled(void);          /* master switch */
 void os_haptic_set_enabled(bool on);
 bool os_haptic_keys_enabled(void);     /* feedback while typing */
 void os_haptic_set_keys_enabled(bool on);
-int  os_haptic_strength(void);         /* 0-100 */
+int os_haptic_strength(void);         /* 0-100 */
 void os_haptic_set_strength(int pct);
 
 #ifdef __cplusplus

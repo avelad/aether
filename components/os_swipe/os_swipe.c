@@ -7,8 +7,8 @@
 
 /* How far the row slides, which is also the trash button's width. Wide enough
  * to be a comfortable target on glass rather than a decoration. */
-#define REVEAL_PX   88
-#define SLIDE_MS    160
+#define REVEAL_PX 88
+#define SLIDE_MS  160
 
 /* The one open row, so the screen never carries two armed deletes. Weak by
  * design: it is cleared whenever the row is deleted, and os_swipe_close_open()
@@ -26,11 +26,14 @@ static void slide_exec(void *obj, int32_t v);
 static void front_deleted_cb(lv_event_t *e)
 {
     lv_obj_t *front = lv_event_get_target(e);
-    if (s_open == front) s_open = NULL;
-    if (s_gesture_row == front) s_gesture_row = NULL;
+    if (s_open == front) {
+        s_open = NULL;
+    }
+    if (s_gesture_row == front) {
+        s_gesture_row = NULL;
+    }
     lv_anim_delete(front, slide_exec);
 }
-
 
 static void slide_exec(void *obj, int32_t v)
 {
@@ -54,21 +57,28 @@ static void front_settled_cb(lv_event_t *e)
     lv_obj_t *front = lv_event_get_target(e);
     lv_obj_t *outer = lv_obj_get_parent(front);
     lv_obj_t *trash = lv_obj_get_child(outer, 0);
-    if (!trash || trash == front) return;
+    if (!trash || trash == front) {
+        return;
+    }
 
     int32_t h = lv_obj_get_height(front);
-    if (h > 0 && lv_obj_get_height(trash) != h) lv_obj_set_height(trash, h);
+    if (h > 0 && lv_obj_get_height(trash) != h) {
+        lv_obj_set_height(trash, h);
+    }
 
     int32_t r = lv_obj_get_style_radius(front, LV_PART_MAIN);
-    if (lv_obj_get_style_radius(outer, LV_PART_MAIN) != r)
+    if (lv_obj_get_style_radius(outer, LV_PART_MAIN) != r) {
         lv_obj_set_style_radius(outer, r, LV_PART_MAIN);
+    }
 }
 
 static void slide_to(lv_obj_t *front, int32_t to)
 {
     lv_anim_delete(front, slide_exec);
     int32_t from = lv_obj_get_style_translate_x(front, LV_PART_MAIN);
-    if (from == to) return;
+    if (from == to) {
+        return;
+    }
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, front);
@@ -81,15 +91,21 @@ static void slide_to(lv_obj_t *front, int32_t to)
 
 static void close_row(lv_obj_t *front)
 {
-    if (!front) return;
+    if (!front) {
+        return;
+    }
     slide_to(front, 0);
-    if (s_open == front) s_open = NULL;
+    if (s_open == front) {
+        s_open = NULL;
+    }
 }
 
 void os_swipe_close_open(void)
 {
     s_gesture_row = NULL;
-    if (!s_open) return;
+    if (!s_open) {
+        return;
+    }
     /* No animation here: the caller is usually about to delete the object, and
      * animating something that is about to be freed is how a use-after-free
      * gets written. */
@@ -100,7 +116,9 @@ void os_swipe_close_open(void)
 
 static void open_row(lv_obj_t *front)
 {
-    if (s_open && s_open != front) close_row(s_open);
+    if (s_open && s_open != front) {
+        close_row(s_open);
+    }
     s_open = front;
     slide_to(front, -REVEAL_PX);
     os_haptic_tick();
@@ -110,12 +128,19 @@ static void front_gesture_cb(lv_event_t *e)
 {
     lv_obj_t *front = lv_event_get_target(e);
     lv_indev_t *indev = lv_indev_active();
-    if (!indev) return;    /* a synthetic event has no input device behind it */
+    if (!indev) {
+        return;    /* a synthetic event has no input device behind it */
+    }
     lv_dir_t dir = lv_indev_get_gesture_dir(indev);
-    if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
+    if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) {
+        return;
+    }
     s_gesture_row = front;          /* swallow the click this release will raise */
-    if (dir == LV_DIR_LEFT) open_row(front);
-    else                    close_row(front);
+    if (dir == LV_DIR_LEFT) {
+        open_row(front);
+    } else {
+        close_row(front);
+    }
 }
 
 /* A tap closes an open row instead of activating it: a revealed delete must not
@@ -179,8 +204,7 @@ static void trash_guard(lv_event_t *e)
     os_haptic_click();
 }
 
-lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
-                              lv_event_cb_t on_click, void *user)
+lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_event_cb_t on_click, void *user)
 {
     lv_obj_t *outer = lv_obj_create(parent);
     lv_obj_set_width(outer, LV_PCT(100));
@@ -204,7 +228,9 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     lv_obj_set_style_bg_color(trash, lv_color_hex(0xb3272b), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(trash, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(trash, trash_guard, LV_EVENT_CLICKED, NULL);
-    if (on_delete) lv_obj_add_event_cb(trash, on_delete, LV_EVENT_CLICKED, user);
+    if (on_delete) {
+        lv_obj_add_event_cb(trash, on_delete, LV_EVENT_CLICKED, user);
+    }
 
     lv_obj_t *ti = lv_label_create(trash);
     lv_label_set_text(ti, LV_SYMBOL_TRASH);
@@ -241,7 +267,9 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     lv_obj_add_event_cb(front, front_deleted_cb, LV_EVENT_DELETE, NULL);
     lv_obj_add_event_cb(front, front_gesture_cb, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(front, front_click_guard, LV_EVENT_CLICKED, NULL);
-    if (on_click) lv_obj_add_event_cb(front, on_click, LV_EVENT_CLICKED, user);
+    if (on_click) {
+        lv_obj_add_event_cb(front, on_click, LV_EVENT_CLICKED, user);
+    }
 
     return front;
 }

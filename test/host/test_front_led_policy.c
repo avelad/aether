@@ -5,10 +5,20 @@
 /* Specified times, independent of the implementation's period arithmetic. */
 static void waveform(uint32_t start)
 {
-    const struct { uint32_t elapsed; bool on; uint32_t wait; } vectors[] = {
-        {0, true, 150}, {1, true, 149}, {149, true, 1},
-        {150, false, 2850}, {2999, false, 1}, {3000, true, 150},
-        {3149, true, 1}, {3150, false, 2850}, {9001, true, 149},
+    const struct {
+        uint32_t elapsed;
+        bool on;
+        uint32_t wait;
+    } vectors[] = {
+        {0, true, 150},
+        {1, true, 149},
+        {149, true, 1},
+        {150, false, 2850},
+        {2999, false, 1},
+        {3000, true, 150},
+        {3149, true, 1},
+        {3150, false, 2850},
+        {9001, true, 149},
     };
     os_front_led_policy_t p = {0};
     for (unsigned i = 0; i < sizeof vectors / sizeof vectors[0]; i++) {

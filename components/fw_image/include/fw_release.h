@@ -42,18 +42,17 @@ typedef enum {
 } fw_release_err_t;
 
 typedef struct {
-    char     tag[48];
-    char     file[64];
-    char     version[32];
-    char     coproc[32];     /* a system: the co-processor it carries       */
+    char tag[48];
+    char file[64];
+    char version[32];
+    char coproc[32];     /* a system: the co-processor it carries       */
     uint32_t size;
-    uint8_t  sha256[32];
+    uint8_t sha256[32];
 } fw_release_t;
 
 /* The entry for `key` ("v1", "v2", "air", "c6", "c5") in a manifest of `len`
  * bytes (not necessarily terminated). */
-fw_release_err_t fw_release_parse(const char *text, size_t len, const char *key,
-                                  fw_release_t *out);
+fw_release_err_t fw_release_parse(const char *text, size_t len, const char *key, fw_release_t *out);
 
 /* The manifest key for a board (fw_board_t), NULL for an unknown one. */
 const char *fw_release_board_key(int board);

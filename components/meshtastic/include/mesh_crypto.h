@@ -28,8 +28,8 @@
 extern "C" {
 #endif
 
-#define MESH_KEY_MAX      32
-#define MESH_NONCE_LEN    16
+#define MESH_KEY_MAX   32
+#define MESH_NONCE_LEN 16
 
 /* The published default channel key (Channels.h `defaultpsk`). AES-128. */
 extern const uint8_t MESH_DEFAULT_PSK[16];

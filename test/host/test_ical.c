@@ -20,8 +20,12 @@ static int fails;
 
 static void check(bool ok, const char *what)
 {
-    if (!ok) { printf("  FAIL %s\n", what); fails++; }
-    else       printf("  %s\n", what);
+    if (!ok) {
+        printf("  FAIL %s\n", what);
+        fails++;
+    } else {
+        printf("  %s\n", what);
+    }
 }
 
 static void eq(const char *got, const char *want, const char *what)
@@ -80,8 +84,7 @@ static void test_all_day_end_is_exclusive(void)
     check(ical_parse(F, strlen(F), e, 1) == 1, "all-day event parses");
     check(e[0].all_day, "and knows it is all-day");
     check(on(&e[0], 2026, 8, 5), "covers the 5th");
-    check(!on(&e[0], 2026, 8, 6),
-          "and NOT the 6th — the end date is exclusive");
+    check(!on(&e[0], 2026, 8, 6), "and NOT the 6th — the end date is exclusive");
 
     /* Three days, 5th to 7th, is written 0805/0808. */
     static const char *G =
@@ -90,14 +93,13 @@ static void test_all_day_end_is_exclusive(void)
     ical_event_t g[1];
     check(ical_parse(G, strlen(G), g, 1) == 1, "multi-day event parses");
     check(on(&g[0], 2026, 8, 5) && on(&g[0], 2026, 8, 6) && on(&g[0], 2026, 8, 7),
-          "covers the 5th, 6th and 7th");
+        "covers the 5th, 6th and 7th");
     check(!on(&g[0], 2026, 8, 8), "and stops before the 8th");
 
     /* And it goes back out exclusive, or every other reader is off by a day. */
     char out[1024];
     check(ical_emit(&g[0], out, sizeof out) > 0, "it emits");
-    check(strstr(out, "DTEND;VALUE=DATE:20260808") != NULL,
-          "…with the end date exclusive again");
+    check(strstr(out, "DTEND;VALUE=DATE:20260808") != NULL, "…with the end date exclusive again");
 }
 
 /* --- recurrence ----------------------------------------------------------- */
@@ -112,8 +114,8 @@ static void test_weekly(void)
     ical_event_t e[1];
     check(ical_parse(F, strlen(F), e, 1) == 1, "weekly event parses");
     check(!e[0].rrule.opaque, "the rule is understood");
-    check(on(&e[0], 2026, 8, 5),  "Wed 5 — the first one");
-    check(on(&e[0], 2026, 8, 7),  "Fri 7");
+    check(on(&e[0], 2026, 8, 5), "Wed 5 — the first one");
+    check(on(&e[0], 2026, 8, 7), "Fri 7");
     check(on(&e[0], 2026, 8, 10), "Mon 10");
     check(on(&e[0], 2026, 8, 12), "Wed 12");
     check(!on(&e[0], 2026, 8, 6), "not Thu 6");
@@ -122,7 +124,7 @@ static void test_weekly(void)
 
     ical_dt_t o;
     check(ical_occurs_on(&e[0], 2026, 8, 10, &o) && o.hour == 18 && o.day == 10,
-          "an occurrence carries the start's time and its own date");
+        "an occurrence carries the start's time and its own date");
 }
 
 static void test_interval_and_count(void)
@@ -133,10 +135,10 @@ static void test_interval_and_count(void)
         "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3\r\nSUMMARY:Quincenal\r\nEND:VEVENT\r\n";
     ical_event_t e[1];
     check(ical_parse(F, strlen(F), e, 1) == 1, "fortnightly event parses");
-    check(on(&e[0], 2026, 8, 5),  "5 Aug");
+    check(on(&e[0], 2026, 8, 5), "5 Aug");
     check(!on(&e[0], 2026, 8, 12), "not 12 Aug — that is the off week");
     check(on(&e[0], 2026, 8, 19), "19 Aug");
-    check(on(&e[0], 2026, 9, 2),  "2 Sep, the third");
+    check(on(&e[0], 2026, 9, 2), "2 Sep, the third");
     check(!on(&e[0], 2026, 9, 16), "and no fourth — COUNT=3 stops it");
 }
 
@@ -195,8 +197,7 @@ static void test_opaque_rule_is_kept_not_guessed(void)
 
     char out[1024];
     check(ical_emit(&e[0], out, sizeof out) > 0, "it emits");
-    check(strstr(out, "RRULE:FREQ=MONTHLY;BYDAY=3MO") != NULL,
-          "…with the original rule kept verbatim");
+    check(strstr(out, "RRULE:FREQ=MONTHLY;BYDAY=3MO") != NULL, "…with the original rule kept verbatim");
     /* And exactly once — not the original plus one we invented. */
     const char *first = strstr(out, "RRULE");
     check(first && !strstr(first + 5, "RRULE"), "and only once");
@@ -222,14 +223,21 @@ static void test_alarm(void)
     check(e[0].alarm_min == 15, "-PT15M is fifteen minutes before");
 
     /* The other shapes a trigger takes. */
-    static const struct { const char *trig; int mins; } T[] = {
-        {"-PT1H", 60}, {"-P1D", 1440}, {"-PT2H30M", 150}, {"-PT0M", 0},
+    static const struct {
+        const char *trig;
+        int mins;
+    } T[] = {
+        {"-PT1H", 60},
+        {"-P1D", 1440},
+        {"-PT2H30M", 150},
+        {"-PT0M", 0},
     };
     for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) {
         char f[256];
         snprintf(f, sizeof f,
-                 "BEGIN:VEVENT\r\nUID:t\r\nDTSTART:20260805T093000\r\nSUMMARY:s\r\n"
-                 "BEGIN:VALARM\r\nTRIGGER:%s\r\nEND:VALARM\r\nEND:VEVENT\r\n", T[i].trig);
+            "BEGIN:VEVENT\r\nUID:t\r\nDTSTART:20260805T093000\r\nSUMMARY:s\r\n"
+            "BEGIN:VALARM\r\nTRIGGER:%s\r\nEND:VALARM\r\nEND:VEVENT\r\n",
+            T[i].trig);
         ical_event_t g[1];
         ical_parse(f, strlen(f), g, 1);
         char msg[64];
@@ -239,8 +247,7 @@ static void test_alarm(void)
 
     /* An event with no VALARM has no reminder, which is not the same as one
      * set to zero minutes. */
-    static const char *N =
-        "BEGIN:VEVENT\r\nUID:n\r\nDTSTART:20260805T093000\r\nSUMMARY:s\r\nEND:VEVENT\r\n";
+    static const char *N = "BEGIN:VEVENT\r\nUID:n\r\nDTSTART:20260805T093000\r\nSUMMARY:s\r\nEND:VEVENT\r\n";
     ical_event_t n[1];
     ical_parse(N, strlen(N), n, 1);
     check(n[0].alarm_min == -1, "no VALARM is no reminder, not zero");
@@ -263,7 +270,7 @@ static void test_round_trip(void)
     size_t n = ical_emit(&e[0], out, sizeof out);
     check(n > 0, "and emits");
     check(strstr(out, "SUMMARY:Con\\; punto y coma") != NULL,
-          "a semicolon in a summary is escaped on the way out");
+        "a semicolon in a summary is escaped on the way out");
     check(strstr(out, "CATEGORIES:TRABAJO") != NULL, "an unmodelled property survives");
     check(strstr(out, "X-MI-CAMPO:algo") != NULL, "and so does an X- one");
     check(strstr(out, "RRULE:FREQ=WEEKLY;BYDAY=MO,WE") != NULL, "the rule comes back");
@@ -307,8 +314,7 @@ static void test_calendar_wrapper(void)
 static ical_dt_t utc_start(const char *dtstart)
 {
     char text[160];
-    snprintf(text, sizeof text,
-             "BEGIN:VEVENT\r\nSUMMARY:x\r\nDTSTART:%s\r\nEND:VEVENT\r\n", dtstart);
+    snprintf(text, sizeof text, "BEGIN:VEVENT\r\nSUMMARY:x\r\nDTSTART:%s\r\nEND:VEVENT\r\n", dtstart);
     ical_event_t e;
     ical_dt_t none = {0};
     return ical_parse(text, strlen(text), &e, 1) == 1 ? e.start : none;
@@ -328,7 +334,7 @@ static void test_utc_is_read_as_local_time(void)
     check(d.hour == 2 && d.minute == 0, "at 01:00Z the clocks go back to 02:00");
     d = utc_start("20261231T233000Z");
     check(d.year == 2027 && d.month == 1 && d.day == 1 && d.hour == 0 && d.minute == 30,
-          "UTC late on New Year's Eve is local New Year's Day");
+        "UTC late on New Year's Eve is local New Year's Day");
     d = utc_start("20261010T100000");
     check(d.hour == 10, "without the Z it is local already and left alone");
     setenv("TZ", "UTC0", 1);
@@ -343,15 +349,12 @@ static void test_malformed(void)
     check(ical_parse("", 0, e, 4) == 0, "empty input is no events");
     check(ical_parse("hello\r\n", 7, e, 4) == 0, "prose is no events");
 
-    static const char *NOSTART =
-        "BEGIN:VEVENT\r\nUID:x\r\nSUMMARY:Sin fecha\r\nEND:VEVENT\r\n";
-    check(ical_parse(NOSTART, strlen(NOSTART), e, 4) == 0,
-          "an event with no start is not an event");
+    static const char *NOSTART = "BEGIN:VEVENT\r\nUID:x\r\nSUMMARY:Sin fecha\r\nEND:VEVENT\r\n";
+    check(ical_parse(NOSTART, strlen(NOSTART), e, 4) == 0, "an event with no start is not an event");
 
     static const char *BADDATE =
         "BEGIN:VEVENT\r\nUID:x\r\nDTSTART:20260231T090000\r\nSUMMARY:s\r\nEND:VEVENT\r\n";
-    check(ical_parse(BADDATE, strlen(BADDATE), e, 4) == 0,
-          "the 31st of February is not a date");
+    check(ical_parse(BADDATE, strlen(BADDATE), e, 4) == 0, "the 31st of February is not a date");
 
     static const char *CUT = "BEGIN:VEVENT\r\nDTSTART:20260805T090000\r\n";
     check(ical_parse(CUT, strlen(CUT), e, 4) == 0, "an unterminated event is not counted");
@@ -369,9 +372,9 @@ static void test_folding(void)
     ical_event_t e[1];
     check(ical_parse(F, strlen(F), e, 1) == 1, "folded event parses");
     eq(e[0].description,
-       "Esta descripción es lo bastante larga como para que el exportador la "
-       "parta en dos líneas.",
-       "folding rejoins and eats exactly one space");
+        "Esta descripción es lo bastante larga como para que el exportador la "
+        "parta en dos líneas.",
+        "folding rejoins and eats exactly one space");
 }
 
 static void test_last_day(void)
@@ -402,8 +405,7 @@ static void test_day_number_matches_a_paper_calendar(void)
     check(ical_day_number(&epoch) == 0, "1970-01-01 is day zero");
     ical_dt_t leapday = {2000, 2, 29, 0, 0};
     ical_dt_t mar = {2000, 3, 1, 0, 0};
-    check(ical_day_number(&mar) - ical_day_number(&leapday) == 1,
-          "2000 had a 29th of February");
+    check(ical_day_number(&mar) - ical_day_number(&leapday) == 1, "2000 had a 29th of February");
     ical_dt_t a = {2026, 1, 1, 0, 0}, b = {2027, 1, 1, 0, 0};
     check(ical_day_number(&b) - ical_day_number(&a) == 365, "2026 is not a leap year");
 }
@@ -427,7 +429,10 @@ int main(void)
     test_last_day();
     test_day_number_matches_a_paper_calendar();
 
-    if (fails) { printf("ical: %d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("ical: %d FAILED\n", fails);
+        return 1;
+    }
     printf("ical: all pass\n");
     return 0;
 }

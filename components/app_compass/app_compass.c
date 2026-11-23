@@ -38,32 +38,31 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-
 /* This app owns its strings; the OS only tells it the language. */
 #include "app_compass_i18n_T.inc"
-
 
 static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
-static const char *compass_name(void) { return T(T_NAME); }
+static const char *compass_name(void)
+{
+    return T(T_NAME);
+}
 
-static lv_obj_t   *s_dial;      /* the bezel: this is what turns */
-static lv_obj_t   *s_heading;
-static lv_obj_t   *s_coords;    /* only filled when there is a fix */
-static lv_obj_t   *s_alt;
-static lv_obj_t   *s_hint;
+static lv_obj_t *s_dial;      /* the bezel: this is what turns */
+static lv_obj_t *s_heading;
+static lv_obj_t *s_coords;    /* only filled when there is a fix */
+static lv_obj_t *s_alt;
+static lv_obj_t *s_hint;
 static lv_timer_t *s_timer;
-
 
 static const char *cardinal(float heading_deg)
 {
     static const char *dirs[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
     return dirs[(int)((heading_deg + 22.5f) / 45.0f) & 7];
 }
-
 
 static void say(const char *text, uint32_t colour)
 {
@@ -108,8 +107,7 @@ static void update_cb(lv_timer_t *t)
     /* The bezel turns and the pointer stays put -- that is what a real compass
      * does, and it is the only way the number under the pointer is the heading
      * you are actually facing. Negative because the card counter-rotates. */
-    lv_obj_set_style_transform_rotation(s_dial, (int32_t)(-heading * 10.0f),
-                                        LV_PART_MAIN);
+    lv_obj_set_style_transform_rotation(s_dial, (int32_t)(-heading * 10.0f), LV_PART_MAIN);
 
     /* AND THE NUMBER HOLDS STILL. Even filtered, a heading sitting on a
      * boundary rounds to two different integers on consecutive ticks, so the
@@ -119,12 +117,18 @@ static void update_cb(lv_timer_t *t)
      * jump of 359. */
     static float shown = -1.0f;
     float delta = heading - shown;
-    if (delta > 180.0f)  delta -= 360.0f;
-    if (delta < -180.0f) delta += 360.0f;
+    if (delta > 180.0f) {
+        delta -= 360.0f;
+    }
+    if (delta < -180.0f) {
+        delta += 360.0f;
+    }
     /* A degree and a half: svc_motion's fusion leaves no jitter to hide, so
      * all it has to beat is the rounding, which flickers only when the true value sits
      * on a half degree. */
-    if (shown < 0.0f || fabsf(delta) > 1.5f) shown = heading;
+    if (shown < 0.0f || fabsf(delta) > 1.5f) {
+        shown = heading;
+    }
 
     char buf[32];
     snprintf(buf, sizeof(buf), "%3.0f\xC2\xB0 %s", (double)shown, cardinal(shown));
@@ -136,19 +140,22 @@ static void update_cb(lv_timer_t *t)
     svc_gnss_state(&g);
     if (s_coords && g.valid) {
         char c[64];
-        snprintf(c, sizeof(c), "%.5f\xC2\xB0 %c   %.5f\xC2\xB0 %c",
-                 g.lat < 0 ? -g.lat : g.lat, g.lat < 0 ? 'S' : 'N',
-                 g.lon < 0 ? -g.lon : g.lon, g.lon < 0 ? 'W' : 'E');
+        snprintf(c, sizeof(c), "%.5f\xC2\xB0 %c   %.5f\xC2\xB0 %c", g.lat < 0 ? -g.lat : g.lat,
+            g.lat < 0 ? 'S' : 'N', g.lon < 0 ? -g.lon : g.lon, g.lon < 0 ? 'W' : 'E');
         lv_label_set_text(s_coords, c);
-        if (s_alt) lv_label_set_text_fmt(s_alt, "%d m", (int)g.altitude_m);
+        if (s_alt) {
+            lv_label_set_text_fmt(s_alt, "%d m", (int)g.altitude_m);
+        }
     } else if (s_coords) {
         lv_label_set_text(s_coords, "");
-        if (s_alt) lv_label_set_text(s_alt, "");
+        if (s_alt) {
+            lv_label_set_text(s_alt, "");
+        }
     }
 }
 
 static lv_obj_t *s_croot;
-static bool      s_was_wide;
+static bool s_was_wide;
 
 static void build_face(lv_obj_t *root);
 
@@ -157,9 +164,10 @@ static void build_face(lv_obj_t *root);
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
-    if (wide == s_was_wide || !s_croot) return;
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    if (wide == s_was_wide || !s_croot) {
+        return;
+    }
     s_was_wide = wide;
     lv_obj_clean(s_croot);
     build_face(s_croot);
@@ -176,8 +184,7 @@ static void on_create(lv_obj_t *root)
     /* The motion service holds the IMU awake while anyone acquires it. */
     svc_motion_acquire();
     s_croot = root;
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) >
-                 lv_display_get_vertical_resolution(NULL);
+    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
     build_face(root);
 }
@@ -190,9 +197,7 @@ static void build_face(lv_obj_t *root)
      * receiver at all -- position is a bonus that simply stays blank. */
     svc_gnss_acquire();
 
-
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     const int dial_size = wide ? 300 : 360;
     const int pivot = dial_size / 2;
 
@@ -200,8 +205,11 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_size(face, dial_size, dial_size);
     /* Landscape puts the dial and the readout side by side: stacked, the dial
      * eats the height and the numbers fall off the bottom. */
-    if (wide) lv_obj_align(face, LV_ALIGN_LEFT_MID, 60, 0);
-    else      lv_obj_align(face, LV_ALIGN_CENTER, 0, -90);
+    if (wide) {
+        lv_obj_align(face, LV_ALIGN_LEFT_MID, 60, 0);
+    } else {
+        lv_obj_align(face, LV_ALIGN_CENTER, 0, -90);
+    }
     lv_obj_set_style_radius(face, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(face, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(face, 0, LV_PART_MAIN);
@@ -223,14 +231,24 @@ static void build_face(lv_obj_t *root)
     for (int deg = 0; deg < 360; deg += 15) {
         bool major = (deg % 45) == 0;
         double a = (deg - 90) * M_PI / 180.0;
-        int len = major ? (wide ? 18 : 22) : (wide ? 10 : 14);
+        int len;
+        if (major) {
+            if (wide) {
+                len = 18;
+            } else {
+                len = 22;
+            }
+        } else if (wide) {
+            len = 10;
+        } else {
+            len = 14;
+        }
         int r = (pivot - 18) - len / 2;
 
         lv_obj_t *tick = lv_obj_create(s_dial);
         lv_obj_set_size(tick, 3, len);
         lv_obj_set_style_radius(tick, 1, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(tick, lv_color_hex(major ? 0xe6edf3 : 0x6b7480),
-                                  LV_PART_MAIN);
+        lv_obj_set_style_bg_color(tick, lv_color_hex(major ? 0xe6edf3 : 0x6b7480), LV_PART_MAIN);
         lv_obj_set_style_border_width(tick, 0, LV_PART_MAIN);
         lv_obj_set_scrollable(tick, false);
         lv_obj_set_clickable(tick, false);
@@ -249,13 +267,14 @@ static void build_face(lv_obj_t *root)
         lv_obj_t *l = lv_label_create(s_dial);
         lv_label_set_text(l, card[i]);
         lv_obj_set_style_text_font(l, wide ? &aether_display_20 : &aether_display_28, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? 0xe5484d : 0xe6edf3),
-                                    LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? 0xe5484d : 0xe6edf3), LV_PART_MAIN);
         lv_obj_align(l, LV_ALIGN_CENTER, (int)(card_r * cos(a)), (int)(card_r * sin(a)));
     }
     const int deg_r = wide ? 106 : 128;
     for (int deg = 30; deg < 360; deg += 30) {
-        if (deg % 90 == 0) continue;               /* a cardinal already sits here */
+        if (deg % 90 == 0) {
+            continue;               /* a cardinal already sits here */
+        }
         double a = (deg - 90) * M_PI / 180.0;
         lv_obj_t *l = lv_label_create(s_dial);
         lv_label_set_text_fmt(l, "%d", deg);
@@ -276,20 +295,29 @@ static void build_face(lv_obj_t *root)
     s_heading = lv_label_create(root);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
-    if (wide) lv_obj_align(s_heading, LV_ALIGN_RIGHT_MID, -80, -40);
-    else      lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 120);
+    if (wide) {
+        lv_obj_align(s_heading, LV_ALIGN_RIGHT_MID, -80, -40);
+    } else {
+        lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 120);
+    }
     lv_label_set_text(s_heading, "\xE2\x80\xA6");
 
     s_coords = lv_label_create(root);
     lv_obj_set_style_text_color(s_coords, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
-    if (wide) lv_obj_align(s_coords, LV_ALIGN_RIGHT_MID, -80, 20);
-    else      lv_obj_align(s_coords, LV_ALIGN_CENTER, 0, 180);
+    if (wide) {
+        lv_obj_align(s_coords, LV_ALIGN_RIGHT_MID, -80, 20);
+    } else {
+        lv_obj_align(s_coords, LV_ALIGN_CENTER, 0, 180);
+    }
     lv_label_set_text(s_coords, "");
 
     s_alt = lv_label_create(root);
     lv_obj_set_style_text_color(s_alt, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    if (wide) lv_obj_align(s_alt, LV_ALIGN_RIGHT_MID, -80, 50);
-    else      lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 210);
+    if (wide) {
+        lv_obj_align(s_alt, LV_ALIGN_RIGHT_MID, -80, 50);
+    } else {
+        lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 210);
+    }
     lv_label_set_text(s_alt, "");
 
     s_hint = lv_label_create(root);
@@ -302,7 +330,9 @@ static void build_face(lv_obj_t *root)
 
     /* build_face() runs again on rotation, so retire the previous ticker first --
      * otherwise every rotation leaves another one running. */
-    if (s_timer) lv_timer_delete(s_timer);
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+    }
     s_timer = lv_timer_create(update_cb, 150, NULL);
 }
 
@@ -327,4 +357,7 @@ static const os_app_t COMPASS_APP = {
     .on_destroy = on_destroy,
 };
 
-void app_compass_register(void) { os_app_register(&COMPASS_APP); }
+void app_compass_register(void)
+{
+    os_app_register(&COMPASS_APP);
+}

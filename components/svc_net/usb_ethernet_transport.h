@@ -7,19 +7,20 @@
 #include "iot_usbh_cdc.h"
 #include "iot_usbh_ecm.h"
 
-namespace aether::usb_ethernet::internal {
+namespace aether::usb_ethernet::internal
+{
 
-esp_err_t InstallCdc(const usbh_cdc_driver_config_t* config);
+esp_err_t InstallCdc(const usbh_cdc_driver_config_t *config);
 
-esp_err_t EnableDeviceEvents(const iot_eth_driver_t* driver);
+esp_err_t EnableDeviceEvents(const iot_eth_driver_t *driver);
 
 void CancelDeviceEvents();
 
-esp_err_t CloseEcmPort(const iot_eth_driver_t* driver);
+esp_err_t CloseEcmPort(const iot_eth_driver_t *driver);
 
 void ResetTransport();
 bool DevicePresent();
 
 void EnableEcmPromiscuousMode(bool enabled);
 
-}
+} // namespace aether::usb_ethernet::internal

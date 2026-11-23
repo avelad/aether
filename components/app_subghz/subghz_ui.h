@@ -16,12 +16,15 @@
 #define SG_LILAC  0xd0b6ff
 #define SG_GREEN  0x62d7ac
 
-enum { SG_REMOTES, SG_CAPTURE, SG_FILES };
+enum {
+    SG_REMOTES,
+    SG_CAPTURE,
+    SG_FILES
+};
 
 static inline bool sg_wide(void)
 {
-    return lv_display_get_horizontal_resolution(NULL) >
-           lv_display_get_vertical_resolution(NULL);
+    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 }
 
 static inline lv_obj_t *sg_box(lv_obj_t *parent, lv_flex_flow_t flow, bool solid)
@@ -43,8 +46,7 @@ static inline lv_obj_t *sg_box(lv_obj_t *parent, lv_flex_flow_t flow, bool solid
     return o;
 }
 
-static inline lv_obj_t *sg_label(lv_obj_t *p, const char *s,
-                                 const lv_font_t *font, uint32_t color)
+static inline lv_obj_t *sg_label(lv_obj_t *p, const char *s, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *l = lv_label_create(p);
     lv_label_set_text(l, s);
@@ -53,8 +55,7 @@ static inline lv_obj_t *sg_label(lv_obj_t *p, const char *s,
     return l;
 }
 
-static inline lv_obj_t *sg_prose(lv_obj_t *p, const char *s,
-                                 const lv_font_t *font, uint32_t color)
+static inline lv_obj_t *sg_prose(lv_obj_t *p, const char *s, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *l = sg_label(p, s, font, color);
     lv_obj_set_width(l, LV_PCT(100));
@@ -62,8 +63,8 @@ static inline lv_obj_t *sg_prose(lv_obj_t *p, const char *s,
     return l;
 }
 
-static inline lv_obj_t *sg_button(lv_obj_t *p, const char *s, int height,
-                                  uint32_t color, lv_event_cb_t cb, uintptr_t data)
+static inline lv_obj_t *sg_button(
+    lv_obj_t *p, const char *s, int height, uint32_t color, lv_event_cb_t cb, uintptr_t data)
 {
     lv_obj_t *b = lv_button_create(p);
     lv_obj_remove_style_all(b);
@@ -76,8 +77,12 @@ static inline lv_obj_t *sg_button(lv_obj_t *p, const char *s, int height,
     lv_obj_set_style_radius(b, 16, 0);
     lv_obj_set_style_border_color(b, lv_color_hex(SG_EDGE), 0);
     lv_obj_set_style_border_width(b, color == SG_CARD || color == SG_INSET ? 1 : 0, 0);
-    if (height == OS_CHIP_H) lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
-    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)data);
+    if (height == OS_CHIP_H) {
+        lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
+    }
+    if (cb) {
+        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)data);
+    }
     lv_obj_t *l = sg_label(b, s, &aether_font_26, SG_TEXT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(l);
@@ -90,8 +95,7 @@ static inline void sg_grow(lv_obj_t *o)
     lv_obj_set_flex_grow(o, 1);
 }
 
-static inline lv_obj_t *sg_full(lv_obj_t *p, const char *s, uint32_t color,
-                                lv_event_cb_t cb, uintptr_t data)
+static inline lv_obj_t *sg_full(lv_obj_t *p, const char *s, uint32_t color, lv_event_cb_t cb, uintptr_t data)
 {
     lv_obj_t *b = sg_button(p, s, OS_ROW_MIN, color, cb, data);
     lv_obj_set_width(b, LV_PCT(100));
@@ -134,5 +138,7 @@ static inline void sg_heading(lv_obj_t *p, const char *title, const char *meta)
     lv_obj_t *h = sg_box(p, LV_FLEX_FLOW_COLUMN, false);
     lv_obj_set_style_pad_row(h, 4, 0);
     sg_prose(h, title, &aether_font_32, SG_TEXT);
-    if (meta) sg_prose(h, meta, &aether_font_20, SG_MUTED);
+    if (meta) {
+        sg_prose(h, meta, &aether_font_20, SG_MUTED);
+    }
 }

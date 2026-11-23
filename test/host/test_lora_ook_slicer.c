@@ -9,12 +9,20 @@
 
 #include "ook_slicer.h"
 
-#define RATE 125000.0
+#define RATE      125000.0
 #define SAMPLE_US 8
 #define BUF_PAIRS 120                   /* the chip's 480-byte FIFO buffer */
 
 static int failures;
-#define CHECK(c, ...) do { if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+#define CHECK(c, ...)                                   \
+    do {                                                \
+        if (!(c)) {                                     \
+            failures++;                                 \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                        \
+            printf("\n");                               \
+        }                                               \
+    } while (0)
 
 /* Deterministic Gaussian noise (Box-Muller over a 64-bit LCG). */
 static unsigned long long rng = 0x2545F4914F6CDD1Dull;
@@ -23,7 +31,10 @@ static double uniform(void)
     rng = rng * 6364136223846793005ull + 1442695040888963407ull;
     return ((rng >> 11) + 0.5) / 9007199254740992.0;
 }
-static double gauss(void) { return sqrt(-2.0 * log(uniform())) * cos(6.283185307179586 * uniform()); }
+static double gauss(void)
+{
+    return sqrt(-2.0 * log(uniform())) * cos(6.283185307179586 * uniform());
+}
 
 static int16_t *iq;
 static size_t iq_pairs, iq_cap;
@@ -34,10 +45,18 @@ static void put_pair(double i, double q)
         iq_cap = iq_cap ? 2 * iq_cap : 1 << 16;
         iq = realloc(iq, iq_cap * 4);
     }
-    if (i > 32767) i = 32767;
-    if (i < -32768) i = -32768;
-    if (q > 32767) q = 32767;
-    if (q < -32768) q = -32768;
+    if (i > 32767) {
+        i = 32767;
+    }
+    if (i < -32768) {
+        i = -32768;
+    }
+    if (q > 32767) {
+        q = 32767;
+    }
+    if (q < -32768) {
+        q = -32768;
+    }
     iq[2 * iq_pairs] = (int16_t)lrint(i);
     iq[2 * iq_pairs + 1] = (int16_t)lrint(q);
     iq_pairs++;
@@ -79,16 +98,30 @@ static void run_slicer(uint32_t sh, uint32_t *drops)
             r.tail++;
             int high = v & 0x8000;
             uint32_t len = v & 0x7FFF;
-            if (high && len == 0x7FFF) { carry += len; continue; }
+            if (high && len == 0x7FFF) {
+                carry += len;
+                continue;
+            }
             uint32_t us = ((high ? carry : 0) + len) * SAMPLE_US;
-            if (high) carry = 0;
-            if (ngot < sizeof got / sizeof got[0]) got[ngot++] = high ? (int32_t)us : -(int32_t)us;
+            if (high) {
+                carry = 0;
+            }
+            if (ngot < sizeof got / sizeof got[0]) {
+                got[ngot++] = high ? (int32_t)us : -(int32_t)us;
+            }
         }
     }
-    if (drops) *drops = r.drops;
+    if (drops) {
+        *drops = r.drops;
+    }
 }
 
-static void reset_signal(void) { iq_pairs = 0; t_us = 0; phase = 0; }
+static void reset_signal(void)
+{
+    iq_pairs = 0;
+    t_us = 0;
+    phase = 0;
+}
 
 /* A PT2262-style remote: 12 tri-state bits, 350/1050 us, a sync gap of 31
  * units, four frames. Highs and gaps both checked against what was sent. */
@@ -109,12 +142,16 @@ static void test_remote(double snr_db, uint32_t sh)
             for (int k = 0; k < 2; k++) {
                 int longhigh = k ? b : a;
                 double hi = longhigh ? 3 * unit : unit, lo = longhigh ? unit : 3 * unit;
-                segment(hi, amp, sigma); sent[nsent++] = hi;
-                segment(lo, 0, sigma); sent[nsent++] = -lo;
+                segment(hi, amp, sigma);
+                sent[nsent++] = hi;
+                segment(lo, 0, sigma);
+                sent[nsent++] = -lo;
             }
         }
-        segment(unit, amp, sigma); sent[nsent++] = unit;  /* sync */
-        segment(31 * unit, 0, sigma); sent[nsent++] = -31 * unit;
+        segment(unit, amp, sigma);
+        sent[nsent++] = unit;  /* sync */
+        segment(31 * unit, 0, sigma);
+        sent[nsent++] = -31 * unit;
     }
     segment(30000, 0, sigma);
     uint32_t drops = 0;
@@ -124,7 +161,9 @@ static void test_remote(double snr_db, uint32_t sh)
     /* The first high is the first sent pulse; every pulse and gap after it
      * must match to two samples (16 us), the slicer's edge uncertainty. */
     size_t i = 0;
-    while (i < ngot && got[i] < 0) i++;
+    while (i < ngot && got[i] < 0) {
+        i++;
+    }
     int matched = 0;
     for (int k = 0; k < nsent - 1 && i < ngot; k++, i++) {
         double want = sent[k];
@@ -148,9 +187,13 @@ static void test_frame_end(void)
     run_slicer(0, NULL);
     int highs = 0, lows20 = 0, longer = 0;
     for (size_t i = 0; i < ngot; i++) {
-        if (got[i] > 0) highs++;
-        else if (-got[i] == OOK_FRAME_END * SAMPLE_US) lows20++;
-        else if (-got[i] > (int32_t)(OOK_FRAME_END * SAMPLE_US)) longer++;
+        if (got[i] > 0) {
+            highs++;
+        } else if (-got[i] == OOK_FRAME_END * SAMPLE_US) {
+            lows20++;
+        } else if (-got[i] > (int32_t)(OOK_FRAME_END * SAMPLE_US)) {
+            longer++;
+        }
     }
     CHECK(highs == 1, "frame end: %d highs, want 1", highs);
     CHECK(lows20 >= 4, "frame end: %d 20 ms lows after a 100 ms silence", lows20);
@@ -168,7 +211,12 @@ static void test_long_carrier(void)
     run_slicer(0, NULL);
     int32_t hi = 0;
     int highs = 0;
-    for (size_t i = 0; i < ngot; i++) if (got[i] > 0) { hi = got[i]; highs++; }
+    for (size_t i = 0; i < ngot; i++) {
+        if (got[i] > 0) {
+            hi = got[i];
+            highs++;
+        }
+    }
     CHECK(highs == 1, "long carrier: %d highs, want 1", highs);
     CHECK(abs(hi - 600000) <= 24, "long carrier: %d us, sent 600000", hi);
 }
@@ -183,7 +231,12 @@ static void test_full_scale(void)
     run_slicer(0, NULL);
     int highs = 0;
     int32_t hi = 0;
-    for (size_t i = 0; i < ngot; i++) if (got[i] > 0) { hi = got[i]; highs++; }
+    for (size_t i = 0; i < ngot; i++) {
+        if (got[i] > 0) {
+            hi = got[i];
+            highs++;
+        }
+    }
     CHECK(highs == 1 && abs(hi - 5000) <= 24, "full scale: %d highs, %d us", highs, hi);
 }
 
@@ -196,7 +249,9 @@ static void test_ring_full(void)
     memset(&s, 0, sizeof s);
     memset(&r, 0, sizeof r);
     r.buf = ring_buf;
-    for (uint32_t i = 0; i < OOK_RING_N + 10; i++) ook_emit(&r, i & 1, 5);
+    for (uint32_t i = 0; i < OOK_RING_N + 10; i++) {
+        ook_emit(&r, i & 1, 5);
+    }
     CHECK(r.head == OOK_RING_N && r.drops == 10, "ring full: head %u drops %u", r.head, r.drops);
     CHECK(ring_buf[0] == 5 && ring_buf[1] == 0x8005, "ring full: first runs overwritten");
 }
@@ -211,7 +266,10 @@ int main(void)
     test_full_scale();
     test_ring_full();
     free(iq);
-    if (failures) { printf("lora ook slicer: %d failures\n", failures); return 1; }
+    if (failures) {
+        printf("lora ook slicer: %d failures\n", failures);
+        return 1;
+    }
     printf("lora ook slicer: ok\n");
     return 0;
 }

@@ -19,9 +19,13 @@
 #include "svc_gnss.h"
 
 static int fails;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { printf("  FAIL: %s\n", msg); fails++; } \
-} while (0)
+#define CHECK(cond, msg)                 \
+    do {                                 \
+        if (!(cond)) {                   \
+            printf("  FAIL: %s\n", msg); \
+            fails++;                     \
+        }                                \
+    } while (0)
 #define NEAR(a, b, eps) (fabs((double)(a) - (double)(b)) < (eps))
 
 #define GGA "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"
@@ -33,8 +37,10 @@ static const char WIRE[] =
     "AT#XGNSS=1,0,1\r\n"
     "\r\n#XGNSS: 1,1\r\n"
     "\r\nOK\r\n"
-    "\r\n#XGNSSNMEA: " GGA "\r\n"
-    "\r\n#XGNSSNMEA: " RMC "\r\n"
+    "\r\n#XGNSSNMEA: " GGA
+    "\r\n"
+    "\r\n#XGNSSNMEA: " RMC
+    "\r\n"
     "\r\n#XGNSSPOS: 48.117300,11.516667,545.400000,4.2,11.523,84.4,"
     "\"1994-03-23 12:35:19\"\r\n";
 
@@ -48,8 +54,7 @@ static void test_whole_stream(void)
     char out[512];
     size_t w = board_nrf9151_nmea_feed(&f, WIRE, sizeof WIRE - 1, out, sizeof out);
     CHECK(w == sizeof EXPECT - 1, "output length should be the two sentences");
-    CHECK(w == sizeof EXPECT - 1 && memcmp(out, EXPECT, w) == 0,
-          "output should be exactly GGA\\nRMC\\n");
+    CHECK(w == sizeof EXPECT - 1 && memcmp(out, EXPECT, w) == 0, "output should be exactly GGA\\nRMC\\n");
 }
 
 static void test_every_split(void)
@@ -63,7 +68,9 @@ static void test_every_split(void)
         char out[512];
         size_t w = board_nrf9151_nmea_feed(&f, WIRE, k, out, sizeof out);
         w += board_nrf9151_nmea_feed(&f, WIRE + k, n - k, out + w, sizeof out - w);
-        if (w != sizeof EXPECT - 1 || memcmp(out, EXPECT, w) != 0) bad++;
+        if (w != sizeof EXPECT - 1 || memcmp(out, EXPECT, w) != 0) {
+            bad++;
+        }
     }
     CHECK(bad == 0, "every two-chunk split should give the same two sentences");
 
@@ -71,10 +78,11 @@ static void test_every_split(void)
     board_nrf9151_nmea_reset(&f);
     char out[512];
     size_t w = 0;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         w += board_nrf9151_nmea_feed(&f, WIRE + i, 1, out + w, sizeof out - w);
+    }
     CHECK(w == sizeof EXPECT - 1 && memcmp(out, EXPECT, w) == 0,
-          "byte-by-byte feeding should give the same two sentences");
+        "byte-by-byte feeding should give the same two sentences");
 }
 
 static void test_bare_sentence(void)
@@ -85,8 +93,7 @@ static void test_bare_sentence(void)
     board_nrf9151_nmea_reset(&f);
     char out[256];
     size_t w = board_nrf9151_nmea_feed(&f, in, sizeof in - 1, out, sizeof out);
-    CHECK(w == strlen(RMC) + 1 && memcmp(out, RMC "\n", w) == 0,
-          "a bare $ line should pass unchanged");
+    CHECK(w == strlen(RMC) + 1 && memcmp(out, RMC "\n", w) == 0, "a bare $ line should pass unchanged");
 }
 
 static void test_overlong_line(void)
@@ -94,9 +101,12 @@ static void test_overlong_line(void)
     printf("an overlong line is dropped whole; the next one passes\n");
     char in[400];
     size_t n = 0;
-    memcpy(in + n, "#XGNSSNMEA: $GPGSV,", 19); n += 19;
-    memset(in + n, '9', 200); n += 200;            /* longer than a line */
-    memcpy(in + n, "\r\n", 2); n += 2;
+    memcpy(in + n, "#XGNSSNMEA: $GPGSV,", 19);
+    n += 19;
+    memset(in + n, '9', 200);
+    n += 200;            /* longer than a line */
+    memcpy(in + n, "\r\n", 2);
+    n += 2;
     memcpy(in + n, "#XGNSSNMEA: " GGA "\r\n", 12 + strlen(GGA) + 2);
     n += 12 + strlen(GGA) + 2;
     board_nrf9151_nmea_t f;
@@ -104,15 +114,16 @@ static void test_overlong_line(void)
     char out[512];
     size_t w = board_nrf9151_nmea_feed(&f, in, n, out, sizeof out);
     CHECK(w == strlen(GGA) + 1 && memcmp(out, GGA "\n", w) == 0,
-          "only the GGA after the overlong line should come out");
+        "only the GGA after the overlong line should come out");
 }
 
 static void test_reset_drops_partial(void)
 {
     printf("reset forgets a cut sentence instead of gluing it to the next\n");
     static const char head[] = "\r\n#XGNSSNMEA: $GPRMC,1235";
-    static const char tail[] = "19,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n"
-                               "\r\n#XGNSSNMEA: " GGA "\r\n";
+    static const char tail[] =
+        "19,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n"
+        "\r\n#XGNSSNMEA: " GGA "\r\n";
     board_nrf9151_nmea_t f;
     board_nrf9151_nmea_reset(&f);
     char out[512];
@@ -121,7 +132,7 @@ static void test_reset_drops_partial(void)
     board_nrf9151_nmea_reset(&f);   /* an AT command took the rest of it */
     w = board_nrf9151_nmea_feed(&f, tail, sizeof tail - 1, out, sizeof out);
     CHECK(w == strlen(GGA) + 1 && memcmp(out, GGA "\n", w) == 0,
-          "only the whole GGA should come out after the reset");
+        "only the whole GGA should come out after the reset");
 }
 
 static void test_capacity(void)
@@ -135,7 +146,11 @@ static void test_capacity(void)
     size_t w = board_nrf9151_nmea_feed(&f, WIRE, sizeof WIRE - 1, out, 64);
     CHECK(w == 0, "neither sentence fits in 64 bytes");
     int guard_ok = 1;
-    for (size_t i = 64; i < sizeof out; i++) if (out[i] != 0x5a) guard_ok = 0;
+    for (size_t i = 64; i < sizeof out; i++) {
+        if (out[i] != 0x5a) {
+            guard_ok = 0;
+        }
+    }
     CHECK(guard_ok, "nothing should be written past cap");
 }
 
@@ -158,8 +173,14 @@ static void test_sizing_rule(void)
         char out[200];
         const size_t take = n - at < chunk ? n - at : chunk;
         const size_t w = board_nrf9151_nmea_feed(&f, wire + at, take, out, cap);
-        for (size_t i = 0; i < w; i++) if (out[i] == '\n') lines++;
-        if (w > cap) bad++;
+        for (size_t i = 0; i < w; i++) {
+            if (out[i] == '\n') {
+                lines++;
+            }
+        }
+        if (w > cap) {
+            bad++;
+        }
     }
     CHECK(bad == 0, "no call should report more than cap");
     CHECK(lines == 80, "all 80 sentences should come through");
@@ -199,7 +220,10 @@ int main(void)
     test_capacity();
     test_sizing_rule();
     test_through_parser();
-    if (fails) { printf("nrf9151 nmea: %d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("nrf9151 nmea: %d FAILED\n", fails);
+        return 1;
+    }
     printf("nrf9151 nmea: all passed\n");
     return 0;
 }

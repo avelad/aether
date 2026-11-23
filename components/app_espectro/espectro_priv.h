@@ -40,16 +40,16 @@ extern "C" {
  * plot of some other height gives some rows one pixel and their neighbours
  * two, which turned a legible band into a mush of speckle in the simulator. A
  * row is WF_ROW_PX tall and a column a whole number of pixels wide. */
-#define WF_ROW_PX  4
-#define WF_MAX_H 640
+#define WF_ROW_PX 4
+#define WF_MAX_H  640
 
 extern const uint32_t ESP_THERMAL[9];
 
 const char *esp_T(int id);
-void esp_draw_text(lv_layer_t *layer, const char *txt, int32_t x, int32_t y,
-                   uint32_t colour, const lv_font_t *font, lv_text_align_t align);
-void esp_fill(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2,
-              uint32_t colour, lv_opa_t opa);
+void esp_draw_text(lv_layer_t *layer, const char *txt, int32_t x, int32_t y, uint32_t colour,
+    const lv_font_t *font, lv_text_align_t align);
+void esp_fill(
+    lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t colour, lv_opa_t opa);
 lv_obj_t *esp_card(lv_obj_t *parent);
 lv_obj_t *esp_icon_chip(lv_obj_t *parent, const char *sym);
 lv_obj_t *esp_stat_col(lv_obj_t *parent, bool grow);
@@ -129,8 +129,8 @@ uint16_t esp_occ_top_permille(void);
 /* The lane above a 2.4 GHz plot: two rows of brackets. */
 #define ESP_NETS_LANE_ROW 26
 #define ESP_NETS_LANE_H   (2 * ESP_NETS_LANE_ROW + 6)
-#define ESP_C_NET     0x8fb4ff   /* a bracket's label            */
-#define ESP_C_NET_HOT 0xcfe0ff   /* ...when it covers the cursor */
+#define ESP_C_NET         0x8fb4ff   /* a bracket's label            */
+#define ESP_C_NET_HOT     0xcfe0ff   /* ...when it covers the cursor */
 
 /* Where a plot puts its channels (2400 MHz + n): the left edge of channel
  * `ch`; `ch` may be one past the last drawn, for the right edge. */

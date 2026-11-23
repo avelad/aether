@@ -14,7 +14,13 @@
 
 static int fails;
 
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 static void feq(float got, float want, float tol, const char *msg)
 {
@@ -84,7 +90,7 @@ static void test_distance(void)
     /* At the reference power the answer is exactly one metre, whatever the
      * exponent — 10^0 = 1. */
     feq(scan_distance_m(-59, -59, SCAN_PLE_FREE_SPACE), 1.0f, 0.001f, "rssi == tx -> 1 m");
-    feq(scan_distance_m(-59, -59, SCAN_PLE_CLUTTERED),  1.0f, 0.001f, "exponent cannot move 1 m");
+    feq(scan_distance_m(-59, -59, SCAN_PLE_CLUTTERED), 1.0f, 0.001f, "exponent cannot move 1 m");
 
     /* n = 2: every 20 dB of loss is a factor of ten in distance.
      * (-59 - -79) / (10*2) = 1.0 -> 10 m */
@@ -98,16 +104,16 @@ static void test_distance(void)
      * (20)/(10*2.7) = 0.740741 -> 10^0.740741 = 5.50437 */
     feq(scan_distance_m(-79, -59, SCAN_PLE_INDOOR), 5.50437f, 0.001f, "n=2.7 shortens it");
     CHECK(scan_distance_m(-79, -59, SCAN_PLE_INDOOR) < scan_distance_m(-79, -59, 2.0f),
-          "higher exponent always gives a shorter estimate");
+        "higher exponent always gives a shorter estimate");
 
     /* A beacon that advertises a different reference shifts everything. */
     feq(scan_distance_m(-79, -69, 2.0f), 3.16228f, 0.001f, "tx power is respected");
 
     /* Garbage exponent falls back rather than inverting the model. */
-    feq(scan_distance_m(-79, -59, 0.0f),  scan_distance_m(-79, -59, SCAN_PLE_INDOOR),
-        0.001f, "zero exponent falls back to indoor");
-    feq(scan_distance_m(-79, -59, -2.0f), scan_distance_m(-79, -59, SCAN_PLE_INDOOR),
-        0.001f, "negative exponent falls back");
+    feq(scan_distance_m(-79, -59, 0.0f), scan_distance_m(-79, -59, SCAN_PLE_INDOOR), 0.001f,
+        "zero exponent falls back to indoor");
+    feq(scan_distance_m(-79, -59, -2.0f), scan_distance_m(-79, -59, SCAN_PLE_INDOOR), 0.001f,
+        "negative exponent falls back");
 }
 
 /* --------------------------------------------------------- channel plan */
@@ -116,8 +122,8 @@ static void test_centers(void)
 {
     printf("Channel plan\n");
 
-    ieq(scan_chan_center_mhz(1),  2412, "ch 1");
-    ieq(scan_chan_center_mhz(6),  2437, "ch 6");
+    ieq(scan_chan_center_mhz(1), 2412, "ch 1");
+    ieq(scan_chan_center_mhz(6), 2437, "ch 6");
     ieq(scan_chan_center_mhz(11), 2462, "ch 11");
     ieq(scan_chan_center_mhz(13), 2472, "ch 13");
 
@@ -125,7 +131,7 @@ static void test_centers(void)
     ieq(scan_chan_center_mhz(14), 2484, "ch 14 breaks the formula");
     CHECK(scan_chan_center_mhz(14) != 2407 + 5 * 14, "ch 14 is not 2477");
 
-    ieq(scan_chan_center_mhz(0),  0, "ch 0 does not exist");
+    ieq(scan_chan_center_mhz(0), 0, "ch 0 does not exist");
     ieq(scan_chan_center_mhz(15), 0, "ch 15 does not exist");
     ieq(scan_chan_center_mhz(-3), 0, "negative channel");
 }
@@ -138,10 +144,10 @@ static void test_overlap_20(void)
 
     /* Channels are 5 MHz apart and 22 MHz wide, so each step sheds 5 of 22 and
      * the fifth step clears: (22 - 5d) / 22. */
-    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 6),  1.0000f, 0.001f, "same channel");
-    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 7),  0.7727f, 0.001f, "one apart  = 17/22");
-    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 8),  0.5455f, 0.001f, "two apart  = 12/22");
-    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 9),  0.3182f, 0.001f, "three apart = 7/22");
+    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 6), 1.0000f, 0.001f, "same channel");
+    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 7), 0.7727f, 0.001f, "one apart  = 17/22");
+    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 8), 0.5455f, 0.001f, "two apart  = 12/22");
+    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 9), 0.3182f, 0.001f, "three apart = 7/22");
     feq(scan_chan_overlap(6, SCAN_SEC_NONE, 10), 0.0909f, 0.001f, "four apart  = 2/22");
     feq(scan_chan_overlap(6, SCAN_SEC_NONE, 11), 0.0000f, 0.001f, "five apart is clear");
 
@@ -151,9 +157,9 @@ static void test_overlap_20(void)
 
     /* The fact the whole channel view exists to show: 1, 6 and 11 are the only
      * three channels in the band that do not overlap each other at all. */
-    feq(scan_chan_overlap(1,  SCAN_SEC_NONE, 6),  0.0f, 0.001f, "1 vs 6 clear");
-    feq(scan_chan_overlap(6,  SCAN_SEC_NONE, 11), 0.0f, 0.001f, "6 vs 11 clear");
-    feq(scan_chan_overlap(1,  SCAN_SEC_NONE, 11), 0.0f, 0.001f, "1 vs 11 clear");
+    feq(scan_chan_overlap(1, SCAN_SEC_NONE, 6), 0.0f, 0.001f, "1 vs 6 clear");
+    feq(scan_chan_overlap(6, SCAN_SEC_NONE, 11), 0.0f, 0.001f, "6 vs 11 clear");
+    feq(scan_chan_overlap(1, SCAN_SEC_NONE, 11), 0.0f, 0.001f, "1 vs 11 clear");
 
     /* ...and the reason the width must be 22 and not 20: the popular
      * "1, 5, 9, 13" plan really does overlap, so the rater must never present
@@ -201,10 +207,10 @@ static void test_overlap_40(void)
     /* An HT40 AP can never cover LESS than the same AP at 20 MHz. */
     for (int v = 1; v <= 13; v++) {
         float w20 = scan_chan_overlap(6, SCAN_SEC_NONE, v);
-        float wa  = scan_chan_overlap(6, SCAN_SEC_ABOVE, v);
-        float wb  = scan_chan_overlap(6, SCAN_SEC_BELOW, v);
+        float wa = scan_chan_overlap(6, SCAN_SEC_ABOVE, v);
+        float wb = scan_chan_overlap(6, SCAN_SEC_BELOW, v);
         CHECK(wa >= w20 - 0.001f || wb >= w20 - 0.001f,
-              "HT40 covers at least what 20 MHz did, on one side or the other");
+            "HT40 covers at least what 20 MHz did, on one side or the other");
     }
 }
 
@@ -222,8 +228,7 @@ static void test_noise(void)
      * loudly if anyone ever averages dBm instead of summing milliwatts. */
     scan_ap_t two[] = {{6, -60, SCAN_SEC_NONE}, {6, -60, SCAN_SEC_NONE}};
     feq(scan_channel_noise_dbm(two, 2, 6), -56.9897f, 0.01f, "two equal APs sum to +3 dB");
-    CHECK(scan_channel_noise_dbm(two, 2, 6) > scan_channel_noise_dbm(one, 1, 6),
-          "more APs is never quieter");
+    CHECK(scan_channel_noise_dbm(two, 2, 6) > scan_channel_noise_dbm(one, 1, 6), "more APs is never quieter");
 
     /* Two channels away is 12/22 of the power: -60 + 10*log10(0.5455). */
     feq(scan_channel_noise_dbm(one, 1, 8), -62.6324f, 0.01f, "partial overlap costs 2.6 dB");
@@ -238,7 +243,7 @@ static void test_noise(void)
      * is exactly the judgement a plain AP count cannot make. */
     scan_ap_t mix[] = {{6, -30, SCAN_SEC_NONE}};
     CHECK(scan_channel_noise_dbm(mix, 1, 8) > scan_channel_noise_dbm(one, 1, 6),
-          "a loud neighbour beats a quiet squatter");
+        "a loud neighbour beats a quiet squatter");
 }
 
 /* ------------------------------------------------------------- ranking */
@@ -249,8 +254,11 @@ static void test_rank(void)
 
     /* A typical flat: everyone on 1 and 6, nobody up top. */
     scan_ap_t aps[] = {
-        {1, -45, SCAN_SEC_NONE}, {1, -70, SCAN_SEC_NONE},
-        {6, -50, SCAN_SEC_NONE}, {6, -65, SCAN_SEC_NONE}, {6, -80, SCAN_SEC_NONE},
+        {1, -45, SCAN_SEC_NONE},
+        {1, -70, SCAN_SEC_NONE},
+        {6, -50, SCAN_SEC_NONE},
+        {6, -65, SCAN_SEC_NONE},
+        {6, -80, SCAN_SEC_NONE},
     };
     int out[16];
     size_t n = scan_channel_rank(aps, 5, false, out, 16);
@@ -268,14 +276,18 @@ static void test_rank(void)
      * catches nearly all of the loudest AP on 1 plus a share of the 6 cluster.
      * Anyone counting APs per channel would have offered 2 as a free lane. */
     ieq(out[10], 1, "busiest is 1");
-    ieq(out[9],  2, "second busiest is 2, which hosts nothing");
+    ieq(out[9], 2, "second busiest is 2, which hosts nothing");
     CHECK(scan_channel_noise_dbm(aps, 5, 2) > scan_channel_noise_dbm(aps, 5, 6),
-          "an empty channel beside a loud one beats a busy channel");
+        "an empty channel beside a loud one beats a busy channel");
 
     /* 14 must never be recommended, even though it is a real channel. */
-    for (size_t i = 0; i < n; i++) CHECK(out[i] != 14, "14 is never ranked");
+    for (size_t i = 0; i < n; i++) {
+        CHECK(out[i] != 14, "14 is never ranked");
+    }
     /* Nor 12/13 unless asked for. */
-    for (size_t i = 0; i < n; i++) CHECK(out[i] <= 11, "12 and 13 withheld by default");
+    for (size_t i = 0; i < n; i++) {
+        CHECK(out[i] <= 11, "12 and 13 withheld by default");
+    }
 
     /* Europe: 12 and 13 join, and both are further from the crowd than 11, so
      * they tie with it at the floor and stable order puts the lowest first. */
@@ -299,7 +311,9 @@ static void test_rank(void)
      * a stable sort must not shuffle them. */
     size_t q = scan_channel_rank(NULL, 0, false, out, 16);
     ieq((int)q, 11, "empty air still ranks every channel");
-    for (int i = 0; i < 11; i++) ieq(out[i], i + 1, "empty air keeps natural order");
+    for (int i = 0; i < 11; i++) {
+        ieq(out[i], i + 1, "empty air keeps natural order");
+    }
 }
 
 int main(void)
@@ -313,7 +327,10 @@ int main(void)
     test_noise();
     test_rank();
 
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("scan_metrics: all pass\n");
     return 0;
 }

@@ -17,15 +17,27 @@
 
 static int fails;
 
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 static void seq(const char *got, const char *want, const char *msg)
 {
-    if (strcmp(got, want)) { printf("  FAIL: %s -> \"%s\", want \"%s\"\n", msg, got, want); fails++; }
+    if (strcmp(got, want)) {
+        printf("  FAIL: %s -> \"%s\", want \"%s\"\n", msg, got, want);
+        fails++;
+    }
 }
 static void ieq(long got, long want, const char *msg)
 {
-    if (got != want) { printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want); fails++; }
+    if (got != want) {
+        printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want);
+        fails++;
+    }
 }
 
 /* Point svc_gatt at a fixture instead of the live bridge. It derives both the
@@ -42,9 +54,18 @@ static void use_fixture(const char *name)
     snprintf(dst, sizeof dst, "%s.gatt", base);
 
     FILE *in = fopen(src, "rb");
-    if (!in) { printf("  FAIL: fixture %s missing\n", src); fails++; return; }
+    if (!in) {
+        printf("  FAIL: fixture %s missing\n", src);
+        fails++;
+        return;
+    }
     FILE *out = fopen(dst, "wb");
-    if (!out) { fclose(in); printf("  FAIL: cannot write %s\n", dst); fails++; return; }
+    if (!out) {
+        fclose(in);
+        printf("  FAIL: cannot write %s\n", dst);
+        fails++;
+        return;
+    }
 
     /* Stamp the fixture with the sequence the NEXT request will carry. Answers
      * to an older request are ignored by design, so a fixture frozen at seq 1
@@ -60,7 +81,8 @@ static void use_fixture(const char *name)
             fputs(line, out);
         }
     }
-    fclose(in); fclose(out);
+    fclose(in);
+    fclose(out);
 }
 
 /* ------------------------------------------------------- a real iPhone */
@@ -106,28 +128,40 @@ static void test_iphone(void)
     ieq(g->chr_count, 7, "seven characteristics");
     const gatt_chr_t *batt = NULL, *vendor = NULL;
     for (uint8_t i = 0; i < g->chr_count; i++) {
-        if (!strcmp(g->chr[i].uuid, "2A19")) batt = &g->chr[i];
-        if (strlen(g->chr[i].uuid) == 36 && (g->chr[i].props & GATT_PROP_WRITE)) vendor = &g->chr[i];
+        if (!strcmp(g->chr[i].uuid, "2A19")) {
+            batt = &g->chr[i];
+        }
+        if (strlen(g->chr[i].uuid) == 36 && (g->chr[i].props & GATT_PROP_WRITE)) {
+            vendor = &g->chr[i];
+        }
     }
     CHECK(batt != NULL, "battery characteristic found");
     if (batt) {
-        CHECK(batt->props & GATT_PROP_READ,   "2A19 is readable");
+        CHECK(batt->props & GATT_PROP_READ, "2A19 is readable");
         CHECK(batt->props & GATT_PROP_NOTIFY, "2A19 also notifies");
         CHECK(!(batt->props & GATT_PROP_WRITE), "and is not writable");
     }
     CHECK(vendor != NULL, "a write/notify vendor characteristic found");
-    if (vendor) CHECK(vendor->props & GATT_PROP_NOTIFY, "it notifies too");
+    if (vendor) {
+        CHECK(vendor->props & GATT_PROP_NOTIFY, "it notifies too");
+    }
 
     /* Characteristics are attributed to the service they were discovered
      * under, not to whichever came last. */
-    if (batt) seq(g->svc[batt->svc].uuid, "180F", "2A19 belongs to Battery");
+    if (batt) {
+        seq(g->svc[batt->svc].uuid, "180F", "2A19 belongs to Battery");
+    }
 
     /* The tree shows each characteristic's own value, and a single byte must
      * NOT be rendered as text: 50 % is 0x32, which is the ASCII '2'. */
-    if (batt) seq(batt->value, "32", "a one-byte value stays hex in the tree");
-    for (uint8_t i = 0; i < g->chr_count; i++)
-        if (!strcmp(g->chr[i].uuid, "2A29"))
+    if (batt) {
+        seq(batt->value, "32", "a one-byte value stays hex in the tree");
+    }
+    for (uint8_t i = 0; i < g->chr_count; i++) {
+        if (!strcmp(g->chr[i].uuid, "2A29")) {
             seq(g->chr[i].value, "Apple Inc.", "...while a real string still decodes");
+        }
+    }
 }
 
 /* ------------------------------------------------- the common refusal */
@@ -241,7 +275,10 @@ int main(void)
     test_lifecycle();
     test_missing_source();
 
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("svc_gatt: all pass\n");
     return 0;
 }

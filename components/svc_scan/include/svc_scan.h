@@ -27,11 +27,11 @@ extern "C" {
 /* How long a device or network stays listed after its last sighting. Long
  * enough to survive a missed advertisement or two from a slow beacon, short
  * enough that "42 nearby" means now and not the last ten minutes. */
-#define SVC_SCAN_DEV_TTL_MS  30000
-#define SVC_SCAN_NET_TTL_MS  60000
+#define SVC_SCAN_DEV_TTL_MS 30000
+#define SVC_SCAN_NET_TTL_MS 60000
 /* Longer for aircraft: a transmitter rotating through four technologies is out
  * of a receiver's reach for minutes at a time without having gone anywhere. */
-#define SVC_SCAN_RID_TTL_MS  600000
+#define SVC_SCAN_RID_TTL_MS 600000
 
 void svc_scan_start(void);
 void svc_scan_stop(void);

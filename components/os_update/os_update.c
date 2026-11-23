@@ -65,8 +65,12 @@ static bool nvs_flag(const char *key)
 {
     nvs_handle_t h;
     int32_t v = 0;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
-    if (nvs_get_i32(h, key, &v) != ESP_OK) v = 0;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    if (nvs_get_i32(h, key, &v) != ESP_OK) {
+        v = 0;
+    }
     nvs_close(h);
     return v != 0;
 }
@@ -78,8 +82,11 @@ static void nvs_set_flag(const char *key, bool on)
         ESP_LOGE(TAG, "nvs: cannot record %s", key);
         return;
     }
-    if (on) nvs_set_i32(h, key, 1);
-    else    nvs_erase_key(h, key);
+    if (on) {
+        nvs_set_i32(h, key, 1);
+    } else {
+        nvs_erase_key(h, key);
+    }
     nvs_commit(h);
     nvs_close(h);
 }
@@ -87,7 +94,7 @@ static void nvs_set_flag(const char *key, bool on)
 /* --- what this system is ---------------------------------------------------- */
 
 static const uint8_t *s_carried;
-static size_t         s_carried_len;
+static size_t s_carried_len;
 
 #ifndef ESP_PLATFORM
 /* The simulator has no image header; sim/update_stub.c describes a V1. */
@@ -100,8 +107,8 @@ const aether_fw_desc_t *os_update_sim_desc(void);
 static const aether_fw_desc_t *running_desc(void)
 {
 #ifdef ESP_PLATFORM
-    const aether_fw_desc_t *d = (const aether_fw_desc_t *)
-        ((const uint8_t *)esp_app_get_description() + sizeof(esp_app_desc_t));
+    const aether_fw_desc_t *d =
+        (const aether_fw_desc_t *)((const uint8_t *)esp_app_get_description() + sizeof(esp_app_desc_t));
     return d->magic == AETHER_FW_DESC_MAGIC ? d : NULL;
 #else
     return os_update_sim_desc();
@@ -112,9 +119,15 @@ static void host_of(fw_host_t *h)
 {
     const board_info_t *bi = board_info();
     switch (bi ? bi->target : BOARD_TARGET_T_DISPLAY_P4) {
-    case BOARD_TARGET_T_DISPLAY_P4_V2:  h->board = FW_BOARD_V2;  break;
-    case BOARD_TARGET_T_DISPLAY_P4_AIR: h->board = FW_BOARD_AIR; break;
-    default:                            h->board = FW_BOARD_V1;  break;
+    case BOARD_TARGET_T_DISPLAY_P4_V2:
+        h->board = FW_BOARD_V2;
+        break;
+    case BOARD_TARGET_T_DISPLAY_P4_AIR:
+        h->board = FW_BOARD_AIR;
+        break;
+    default:
+        h->board = FW_BOARD_V1;
+        break;
     }
     h->coproc_chip = h->board == FW_BOARD_V1 ? FW_CHIP_ESP32C6 : FW_CHIP_ESP32C5;
 #ifdef HAVE_EFUSE_HAL
@@ -148,17 +161,20 @@ static void foreign_alert(void)
 {
     /* The switches stay as chosen; the apps behind them close their doors. */
     os_radio_set_unusable(OS_RADIO_C6);
-    if (s_foreign_alerted) return;
+    if (s_foreign_alerted) {
+        return;
+    }
     s_foreign_alerted = true;
     ESP_LOGW(TAG, "alert posted: the co-processor is not running our firmware");
-    os_notify_post_ref("updates", OS_NOTE_ALERT, U(U_FOREIGN_TITLE),
-                       U(U_FOREIGN_BODY), FOREIGN_REF);
+    os_notify_post_ref("updates", OS_NOTE_ALERT, U(U_FOREIGN_TITLE), U(U_FOREIGN_BODY), FOREIGN_REF);
 }
 
 static void foreign_clear(void)
 {
     os_radio_set_unusable(0);
-    if (!nvs_flag("cp_foreign")) return;
+    if (!nvs_flag("cp_foreign")) {
+        return;
+    }
     nvs_set_flag("cp_foreign", false);
     os_notify_drop_ref("updates", FOREIGN_REF);
     ESP_LOGI(TAG, "co-processor answers with our firmware now; alert cleared");
@@ -168,12 +184,17 @@ static void foreign_clear(void)
  * because it runs somebody else's firmware -- recorded and announced. */
 static bool foreign_check(void)
 {
-    if (!foreign_possible()) return false;
+    if (!foreign_possible()) {
+        return false;
+    }
     char hint[64];
-    if (coproc_identify(hint, sizeof hint) != COPROC_FW_FOREIGN) return false;
-    ESP_LOGE(TAG, "the co-processor runs firmware that is not Aether's%s%s%s; "
-                  "it must be flashed once by USB-TTL (coproc/README.md)",
-             hint[0] ? " (\"" : "", hint, hint[0] ? "\")" : "");
+    if (coproc_identify(hint, sizeof hint) != COPROC_FW_FOREIGN) {
+        return false;
+    }
+    ESP_LOGE(TAG,
+        "the co-processor runs firmware that is not Aether's%s%s%s; "
+        "it must be flashed once by USB-TTL (coproc/README.md)",
+        hint[0] ? " (\"" : "", hint, hint[0] ? "\")" : "");
     nvs_set_flag("cp_foreign", true);
     foreign_alert();
     return true;
@@ -195,7 +216,10 @@ void os_update_running(os_update_running_t *out)
     memcpy(in->elf_sha, a->app_elf_sha256, sizeof in->elf_sha);
 #endif
     const aether_fw_desc_t *d = running_desc();
-    if (d) { in->has_desc = true; in->desc = *d; }
+    if (d) {
+        in->has_desc = true;
+        in->desc = *d;
+    }
 
     const esp_partition_t *p = esp_ota_get_running_partition();
     snprintf(out->slot, sizeof out->slot, "%s", p ? p->label : "?");
@@ -204,11 +228,11 @@ void os_update_running(os_update_running_t *out)
 
 /* --- the worker and the state it publishes ------------------------------- */
 
-static volatile bool               s_worker;     /* one at a time            */
-static volatile os_update_op_t     s_op;
-static volatile os_update_phase_t  s_phase;
-static volatile int                s_pct;
-static volatile os_update_err_t    s_err;
+static volatile bool s_worker;     /* one at a time            */
+static volatile os_update_op_t s_op;
+static volatile os_update_phase_t s_phase;
+static volatile int s_pct;
+static volatile os_update_err_t s_err;
 
 /* What the curtain names. Written before the phase that shows it. */
 static char s_what[80];
@@ -216,12 +240,12 @@ static long s_what_size;
 static bool s_step;          /* part of a two-step combined install */
 
 static os_update_coproc_t s_cp;  /* written by the worker, copied out whole */
-static uint8_t            s_cp_sha[32];   /* what it runs, when it said */
+static uint8_t s_cp_sha[32];   /* what it runs, when it said */
 
 static volatile bool s_borrowed;
 static volatile bool s_release_wanted;
-static lv_timer_t   *s_tick;
-static bool          s_curtain;
+static lv_timer_t *s_tick;
+static bool s_curtain;
 
 /* The receiver may be starting from cold -- a 1.55 s power cycle, the
  * enumeration and the mode request, ~2.3 s measured on V1 -- before it looks at
@@ -230,7 +254,9 @@ static bool          s_curtain;
 
 static bool take_link(void)
 {
-    if (!s_borrowed) s_borrowed = svc_scan_link_borrow(BORROW_MS);
+    if (!s_borrowed) {
+        s_borrowed = svc_scan_link_borrow(BORROW_MS);
+    }
     return s_borrowed;
 }
 
@@ -238,17 +264,24 @@ static bool take_link(void)
  * while a worker runs: a chip mid-write must not lose its power. */
 static void give_link(void)
 {
-    if (s_borrowed) { s_borrowed = false; svc_scan_link_return(); }
+    if (s_borrowed) {
+        s_borrowed = false;
+        svc_scan_link_return();
+    }
     /* A receiver that is "running" never takes back a chip that is not ours
      * (svc_scan's link_start refuses it), so nobody else would cut the rail. */
     if (!svc_scan_running() || coproc_foreign()) {
-        if (coproc_foreign() && coproc_is_up())
+        if (coproc_foreign() && coproc_is_up()) {
             ESP_LOGW(TAG, "co-processor powered off: it is not running our firmware");
+        }
         coproc_stop();
     }
 }
 
-static void on_progress(int pct) { s_pct = pct; }
+static void on_progress(int pct)
+{
+    s_pct = pct;
+}
 
 /* How a worker body ends: the state it leaves behind. The body RETURNS after
  * this; the trampoline below is the only place a task deletes itself, so no
@@ -279,30 +312,41 @@ static void read_coproc(void)
     }
     foreign_clear();
     char *at = strchr(v, '@');
-    if (at) { *at = '\0'; snprintf(cp.slot, sizeof cp.slot, "%s", at + 1); }
-    else    snprintf(cp.slot, sizeof cp.slot, "?");
+    if (at) {
+        *at = '\0';
+        snprintf(cp.slot, sizeof cp.slot, "%s", at + 1);
+    } else {
+        snprintf(cp.slot, sizeof cp.slot, "?");
+    }
     snprintf(cp.version, sizeof cp.version, "%s", v);
 
     uint8_t sha[32];
     const aether_fw_desc_t *d = running_desc();
     cp.sha_known = coproc_app_sha(sha);
-    if (cp.sha_known) memcpy(s_cp_sha, sha, sizeof sha);
+    if (cp.sha_known) {
+        memcpy(s_cp_sha, sha, sizeof sha);
+    }
     /* The same rule the boot sync applies: the number when both have one. */
     char carried[sizeof d->coproc_version + 1] = {0};
-    if (d) memcpy(carried, d->coproc_version, sizeof d->coproc_version);
-    fw_semver_t vt, vo;
-    if (d && fw_semver_parse(cp.version, &vt) && fw_semver_parse(carried, &vo))
+    if (d) {
+        memcpy(carried, d->coproc_version, sizeof d->coproc_version);
+    }
+    fw_semver_t vt;
+    fw_semver_t vo;
+    if (d && fw_semver_parse(cp.version, &vt) && fw_semver_parse(carried, &vo)) {
         cp.matches_carried = fw_semver_cmp(&vt, &vo) == 0;
-    else
-        cp.matches_carried = cp.sha_known && d &&
-                             memcmp(sha, d->coproc_elf_sha, sizeof sha) == 0;
+    } else {
+        cp.matches_carried = cp.sha_known && d && memcmp(sha, d->coproc_elf_sha, sizeof sha) == 0;
+    }
     cp.state = OS_UPD_CP_READY;
     s_cp = cp;
 }
 
 static bool start_worker(void (*body)(void), const char *name, os_update_op_t op)
 {
-    if (s_worker) return false;
+    if (s_worker) {
+        return false;
+    }
     s_worker = true;
     /* A release still pending from the last worker is cancelled: this one
      * inherits the borrow, and the tick must not hand the link back under it. */
@@ -330,12 +374,18 @@ static bool start_worker(void (*body)(void), const char *name, os_update_op_t op
 static os_update_err_t verify_file(const char *path, const fw_info_t *info, uint8_t *buf)
 {
     struct stat st;
-    if (stat(path, &st) != 0) return OS_UPD_E_READ;
+    if (stat(path, &st) != 0) {
+        return OS_UPD_E_READ;
+    }
     const size_t hashed = fw_image_hashed_len(info, (size_t)st.st_size);
-    if (hashed == 0) return OS_UPD_E_CORRUPT;
+    if (hashed == 0) {
+        return OS_UPD_E_CORRUPT;
+    }
 
     FILE *f = fopen(path, "rb");
-    if (!f) return OS_UPD_E_READ;
+    if (!f) {
+        return OS_UPD_E_READ;
+    }
 
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);
@@ -344,33 +394,48 @@ static os_update_err_t verify_file(const char *path, const fw_info_t *info, uint
     os_update_err_t err = OS_UPD_OK;
     while (done < hashed) {
         size_t want = hashed - done < CHUNK ? hashed - done : CHUNK;
-        if (fread(buf, 1, want, f) != want) { err = OS_UPD_E_READ; break; }
+        if (fread(buf, 1, want, f) != want) {
+            err = OS_UPD_E_READ;
+            break;
+        }
         mbedtls_sha256_update(&sha, buf, want);
         done += want;
         s_pct = (int)((uint64_t)done * 100 / hashed);
     }
-    uint8_t digest[32], tail[32];
+    uint8_t digest[32];
+    uint8_t tail[32];
     mbedtls_sha256_finish(&sha, digest);
     mbedtls_sha256_free(&sha);
-    if (err == OS_UPD_OK && fread(tail, 1, 32, f) != 32) err = OS_UPD_E_READ;
+    if (err == OS_UPD_OK && fread(tail, 1, 32, f) != 32) {
+        err = OS_UPD_E_READ;
+    }
     fclose(f);
-    if (err == OS_UPD_OK && memcmp(digest, tail, 32) != 0) err = OS_UPD_E_CORRUPT;
+    if (err == OS_UPD_OK && memcmp(digest, tail, 32) != 0) {
+        err = OS_UPD_E_CORRUPT;
+    }
     return err;
 }
 
 /* --- installing the system ------------------------------------------------- */
 
 static os_update_file_t s_file;   /* the one being installed */
-static bool             s_keep;
+static bool s_keep;
 
 static void system_body(void)
 {
     uint8_t *buf = malloc(CHUNK);
-    if (!buf) { end(OS_UPD_FAILED, OS_UPD_E_WRITE); return; }
+    if (!buf) {
+        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+        return;
+    }
 
     s_phase = OS_UPD_VERIFY;
     os_update_err_t err = verify_file(s_file.path, &s_file.info, buf);
-    if (err != OS_UPD_OK) { free(buf); end(OS_UPD_FAILED, err); return; }
+    if (err != OS_UPD_OK) {
+        free(buf);
+        end(OS_UPD_FAILED, err);
+        return;
+    }
 
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
     FILE *f = slot ? fopen(s_file.path, "rb") : NULL;
@@ -396,14 +461,24 @@ static void system_body(void)
     long done = 0;
     while (done < s_file.size) {
         const size_t n = fread(buf, 1, CHUNK, f);
-        if (n == 0) { err = OS_UPD_E_READ; break; }
-        if (esp_ota_write(h, buf, n) != ESP_OK) { err = OS_UPD_E_WRITE; break; }
+        if (n == 0) {
+            err = OS_UPD_E_READ;
+            break;
+        }
+        if (esp_ota_write(h, buf, n) != ESP_OK) {
+            err = OS_UPD_E_WRITE;
+            break;
+        }
         done += (long)n;
         s_pct = (int)((int64_t)done * 100 / s_file.size);
     }
     fclose(f);
     free(buf);
-    if (err != OS_UPD_OK) { esp_ota_abort(h); end(OS_UPD_FAILED, err); return; }
+    if (err != OS_UPD_OK) {
+        esp_ota_abort(h);
+        end(OS_UPD_FAILED, err);
+        return;
+    }
     /* esp_ota_end() validates the whole image in place -- segments, checksum,
      * the appended hash -- and refuses to mark a slot bootable otherwise. */
     if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(slot) != ESP_OK) {
@@ -432,11 +507,17 @@ static void system_body(void)
 static void coproc_body(void)
 {
     uint8_t *buf = malloc(CHUNK);
-    if (!buf) { end(OS_UPD_FAILED, OS_UPD_E_WRITE); return; }
+    if (!buf) {
+        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+        return;
+    }
     s_phase = OS_UPD_VERIFY;
     const os_update_err_t err = verify_file(s_file.path, &s_file.info, buf);
     free(buf);
-    if (err != OS_UPD_OK) { end(OS_UPD_FAILED, err); return; }
+    if (err != OS_UPD_OK) {
+        end(OS_UPD_FAILED, err);
+        return;
+    }
 
     s_pct = 0;
     s_phase = OS_UPD_WRITE;
@@ -458,8 +539,11 @@ static void coproc_body(void)
      * bootloader can still roll back. A power cycle and a question are the
      * only way to tell those apart. The borrow is held across it. */
     coproc_stop();
-    if (coproc_start()) read_coproc();
-    else                s_cp.state = OS_UPD_CP_ABSENT;
+    if (coproc_start()) {
+        read_coproc();
+    } else {
+        s_cp.state = OS_UPD_CP_ABSENT;
+    }
     end(OS_UPD_DONE, OS_UPD_OK);
 }
 
@@ -486,15 +570,15 @@ static void mark_valid(void)
 {
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t st;
-    if (run && esp_ota_get_state_partition(run, &st) == ESP_OK &&
-        st == ESP_OTA_IMG_PENDING_VERIFY) {
+    if (run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
         /* The shell is drawn and every service started: this image boots.
          * Confirmed BEFORE the co-processor push, deliberately -- a power cut
          * during that push must not also cost the system it just installed. */
-        if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK)
+        if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
             ESP_LOGW(TAG, "%s confirmed; rollback cancelled", run->label);
-        else
+        } else {
             ESP_LOGE(TAG, "could not confirm %s", run->label);
+        }
     }
 }
 
@@ -533,8 +617,7 @@ static void sync_body(void)
     nvs_set_flag("after_sys", false);
 
     char ours[64] = {0};
-    if (s_carried == NULL ||
-        !coproc_image_version(s_carried, s_carried_len, ours, sizeof ours)) {
+    if (s_carried == NULL || !coproc_image_version(s_carried, s_carried_len, ours, sizeof ours)) {
         ESP_LOGW(TAG, "this system carries no co-processor image");
         end(OS_UPD_IDLE, OS_UPD_OK);
         return;
@@ -605,7 +688,8 @@ static void sync_body(void)
      * answers in numbers from then on. */
     const char *how;
     bool same;
-    fw_semver_t vt, vo;
+    fw_semver_t vt;
+    fw_semver_t vo;
     const char *at = strchr(theirs, '@');
     const size_t theirs_len = at ? (size_t)(at - theirs) : strlen(theirs);
     if (fw_semver_parse(theirs, &vt) && fw_semver_parse(ours, &vo)) {
@@ -615,12 +699,12 @@ static void sync_body(void)
         same = strlen(ours) == theirs_len && strncmp(theirs, ours, theirs_len) == 0;
         how = "build id";
     } else {
-        uint8_t ours_sha[32], theirs_sha[32];
-        const bool exact = coproc_image_elf_sha(s_carried, s_carried_len, ours_sha) &&
-                           coproc_app_sha(theirs_sha);
+        uint8_t ours_sha[32];
+        uint8_t theirs_sha[32];
+        const bool exact =
+            coproc_image_elf_sha(s_carried, s_carried_len, ours_sha) && coproc_app_sha(theirs_sha);
         /* PREFIX, NOT EQUALITY: the reply carries "@ota_N", where it runs from. */
-        same = exact ? memcmp(ours_sha, theirs_sha, 32) == 0
-                     : strncmp(theirs, ours, strlen(ours)) == 0;
+        same = exact ? memcmp(ours_sha, theirs_sha, 32) == 0 : strncmp(theirs, ours, strlen(ours)) == 0;
         how = exact ? "image hash" : "version string";
     }
     if (same) {
@@ -643,10 +727,11 @@ static void sync_body(void)
         return;
     }
     coproc_stop();
-    if (coproc_start() && coproc_version(theirs, sizeof theirs))
+    if (coproc_start() && coproc_version(theirs, sizeof theirs)) {
         ESP_LOGW(TAG, "co-processor now runs %s", theirs);
-    else
+    } else {
         ESP_LOGE(TAG, "the co-processor did not come back from the update");
+    }
     end(OS_UPD_DONE, OS_UPD_OK);
 }
 
@@ -654,21 +739,24 @@ static void sync_body(void)
 
 static bool curtain_wanted(os_update_op_t op, os_update_phase_t ph)
 {
-    if (op == OS_UPD_OP_SYNC) return ph == OS_UPD_WRITE;
-    if (op == OS_UPD_OP_SYSTEM || op == OS_UPD_OP_COPROC)
+    if (op == OS_UPD_OP_SYNC) {
+        return ph == OS_UPD_WRITE;
+    }
+    if (op == OS_UPD_OP_SYSTEM || op == OS_UPD_OP_COPROC) {
         return ph == OS_UPD_VERIFY || ph == OS_UPD_WRITE || ph == OS_UPD_RESTART;
+    }
     return false;
 }
 
 static void curtain_render(os_update_op_t op, os_update_phase_t ph, int pct)
 {
     const bool sys = op == OS_UPD_OP_SYSTEM;
-    os_busy_begin(sys ? AETHER_SYM_UPDATE : AETHER_SYM_COPROC,
-                  U(sys ? U_SYS_TITLE : U_CP_TITLE),
-                  U(sys ? U_SYS_WARN : U_CP_WARN));
+    os_busy_begin(sys ? AETHER_SYM_UPDATE : AETHER_SYM_COPROC, U(sys ? U_SYS_TITLE : U_CP_TITLE),
+        U(sys ? U_SYS_WARN : U_CP_WARN));
     s_curtain = true;
 
-    char size[24], line[160];
+    char size[24];
+    char line[160];
     os_update_fmt_size(s_what_size, size, sizeof size);
     if (ph == OS_UPD_VERIFY) {
         os_busy_progress(pct, U(U_CHECKING));
@@ -678,9 +766,12 @@ static void curtain_render(os_update_op_t op, os_update_phase_t ph, int pct)
         os_busy_progress(100, U(U_RESTARTING));
         return;
     }
-    if (s_step) snprintf(line, sizeof line, "%s  \xC2\xB7  %s  \xC2\xB7  %s",
-                         U(op == OS_UPD_OP_SYSTEM ? U_STEP_1 : U_STEP_2), s_what, size);
-    else        snprintf(line, sizeof line, "%s  \xC2\xB7  %s", s_what, size);
+    if (s_step) {
+        snprintf(line, sizeof line, "%s  \xC2\xB7  %s  \xC2\xB7  %s",
+            U(op == OS_UPD_OP_SYSTEM ? U_STEP_1 : U_STEP_2), s_what, size);
+    } else {
+        snprintf(line, sizeof line, "%s  \xC2\xB7  %s", s_what, size);
+    }
     os_busy_progress(pct, line);
 }
 
@@ -690,19 +781,33 @@ static void tick_cb(lv_timer_t *t)
     const os_update_op_t op = s_op;
     const os_update_phase_t ph = s_phase;
 
-    if (curtain_wanted(op, ph)) curtain_render(op, ph, s_pct);
-    else if (s_curtain) { os_busy_end(); s_curtain = false; }
+    if (curtain_wanted(op, ph)) {
+        curtain_render(op, ph, s_pct);
+    } else if (s_curtain) {
+        os_busy_end();
+        s_curtain = false;
+    }
 
-    if (s_worker) return;
+    if (s_worker) {
+        return;
+    }
     /* The worker is over. Give back what it borrowed if somebody asked, and
      * stop ticking unless the app still wants the link (it releases later). */
-    if (s_release_wanted) { s_release_wanted = false; give_link(); }
-    if (!s_curtain) { lv_timer_delete(s_tick); s_tick = NULL; }
+    if (s_release_wanted) {
+        s_release_wanted = false;
+        give_link();
+    }
+    if (!s_curtain) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
 }
 
 static void ensure_tick(void)
 {
-    if (!s_tick) s_tick = lv_timer_create(tick_cb, 200, NULL);
+    if (!s_tick) {
+        s_tick = lv_timer_create(tick_cb, 200, NULL);
+    }
 }
 
 /* --- public ---------------------------------------------------------------- */
@@ -716,23 +821,34 @@ void os_update_init(const uint8_t *carried, size_t len)
 void os_update_boot(void)
 {
     s_phase = OS_UPD_IDLE;
-    if (!start_worker(sync_body, "upd_sync", OS_UPD_OP_SYNC)) return;
+    if (!start_worker(sync_body, "upd_sync", OS_UPD_OP_SYNC)) {
+        return;
+    }
     ensure_tick();
 }
 
 void os_update_radio_on(void)
 {
-    if (!s_sync_deferred) return;
+    if (!s_sync_deferred) {
+        return;
+    }
     s_sync_deferred = false;
-    if (!start_worker(sync_body, "upd_sync", OS_UPD_OP_SYNC)) { s_sync_deferred = true; return; }
+    if (!start_worker(sync_body, "upd_sync", OS_UPD_OP_SYNC)) {
+        s_sync_deferred = true;
+        return;
+    }
     ensure_tick();
 }
 
 bool os_update_probe(void)
 {
-    if (s_worker) return false;
+    if (s_worker) {
+        return false;
+    }
     os_update_coproc_t cp = s_cp;
-    if (cp.state != OS_UPD_CP_READY) cp.state = OS_UPD_CP_CONNECTING;
+    if (cp.state != OS_UPD_CP_READY) {
+        cp.state = OS_UPD_CP_CONNECTING;
+    }
     s_cp = cp;
     s_phase = OS_UPD_IDLE;
     return start_worker(probe_body, "upd_probe", OS_UPD_OP_NONE);
@@ -746,7 +862,11 @@ void os_update_coproc(os_update_coproc_t *out)
 
 void os_update_release(void)
 {
-    if (s_worker) { s_release_wanted = true; ensure_tick(); return; }
+    if (s_worker) {
+        s_release_wanted = true;
+        ensure_tick();
+        return;
+    }
     give_link();
 }
 
@@ -758,7 +878,10 @@ void os_update_status(os_update_status_t *out)
     out->err = s_err;
 }
 
-bool os_update_busy(void) { return s_worker; }
+bool os_update_busy(void)
+{
+    return s_worker;
+}
 
 void os_update_power(os_update_power_t *out)
 {
@@ -773,17 +896,22 @@ void os_update_power(os_update_power_t *out)
     }
     out->external = b.external || !b.present;
     out->percent = b.present ? b.percent : -1;
-    out->ok = out->external || (out->percent >= OS_UPDATE_MIN_BATTERY) ||
-              (out->percent < 0);
+    out->ok = out->external || (out->percent >= OS_UPDATE_MIN_BATTERY) || (out->percent < 0);
 }
 
 os_update_err_t os_update_install(const os_update_file_t *f, bool keep_coproc)
 {
-    if (s_worker) return OS_UPD_E_BUSY;
-    if (!f || !f->compatible) return OS_UPD_E_INCOMPATIBLE;
+    if (s_worker) {
+        return OS_UPD_E_BUSY;
+    }
+    if (!f || !f->compatible) {
+        return OS_UPD_E_INCOMPATIBLE;
+    }
     os_update_power_t pw;
     os_update_power(&pw);
-    if (!pw.ok) return OS_UPD_E_POWER;
+    if (!pw.ok) {
+        return OS_UPD_E_POWER;
+    }
 
     s_file = *f;
     s_keep = keep_coproc;
@@ -794,8 +922,9 @@ os_update_err_t os_update_install(const os_update_file_t *f, bool keep_coproc)
 
     const bool sys = f->info.kind == FW_KIND_SYSTEM;
     if (!start_worker(sys ? system_body : coproc_body, sys ? "upd_sys" : "upd_cp",
-                      sys ? OS_UPD_OP_SYSTEM : OS_UPD_OP_COPROC))
+            sys ? OS_UPD_OP_SYSTEM : OS_UPD_OP_COPROC)) {
         return OS_UPD_E_BUSY;
+    }
     ensure_tick();
     tick_cb(NULL);            /* the curtain now, not a tick from now */
     return OS_UPD_OK;
@@ -811,8 +940,7 @@ static bool is_bin(const char *name)
 
 /* One file, as the list shows it: what its header says, whether it may be
  * installed here, and how it compares with what it would replace. */
-static bool describe(const char *path, const char *name, const os_update_running_t *run,
-                     os_update_file_t *f)
+static bool describe(const char *path, const char *name, const os_update_running_t *run, os_update_file_t *f)
 {
     uint8_t head[FW_IMAGE_HEAD_BYTES];
     memset(f, 0, sizeof *f);
@@ -820,41 +948,61 @@ static bool describe(const char *path, const char *name, const os_update_running
     snprintf(f->name, sizeof f->name, "%s", name);
 
     struct stat st;
-    if (stat(f->path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    if (stat(f->path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return false;
+    }
     f->size = (long)st.st_size;
     FILE *fp = fopen(f->path, "rb");
-    if (!fp) return false;
+    if (!fp) {
+        return false;
+    }
     const size_t got = fread(head, 1, sizeof head, fp);
     fclose(fp);
-    if (!fw_image_parse(head, got, &f->info)) return false;   /* not firmware */
+    if (!fw_image_parse(head, got, &f->info)) {
+        return false;   /* not firmware */
+    }
 
-    f->compatible = fw_image_compatible(&f->info, &run->host) &&
-                    fw_image_hashed_len(&f->info, (size_t)f->size) > 0;
+    f->compatible =
+        fw_image_compatible(&f->info, &run->host) && fw_image_hashed_len(&f->info, (size_t)f->size) > 0;
     if (f->info.kind == FW_KIND_SYSTEM) {
         /* Two releases are ordered by their numbers; anything else -- a
          * development build, or one release rebuilt around a newer
          * co-processor -- by when it was built. */
         const int64_t mine = fw_image_build_stamp(run->info.date, run->info.time);
         const int64_t theirs = fw_image_build_stamp(f->info.date, f->info.time);
-        fw_semver_t vf, vr;
-        const int c = fw_semver_parse(f->info.version, &vf) &&
-                              fw_semver_parse(run->info.version, &vr)
-                          ? fw_semver_cmp(&vf, &vr) : 0;
-        if (memcmp(f->info.elf_sha, run->info.elf_sha, 32) == 0 && theirs == mine)
+        fw_semver_t vf;
+        fw_semver_t vr;
+        const int c = fw_semver_parse(f->info.version, &vf) && fw_semver_parse(run->info.version, &vr)
+                          ? fw_semver_cmp(&vf, &vr)
+                          : 0;
+        if (memcmp(f->info.elf_sha, run->info.elf_sha, 32) == 0 && theirs == mine) {
             f->age = OS_UPD_AGE_SAME;
-        else if (c)
+        } else if (c) {
             f->age = c > 0 ? OS_UPD_AGE_NEWER : OS_UPD_AGE_OLDER;
-        else if (theirs && mine)
-            f->age = theirs > mine ? OS_UPD_AGE_NEWER
-                   : theirs < mine ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
+        } else if (theirs && mine) {
+            if (theirs > mine) {
+                f->age = OS_UPD_AGE_NEWER;
+            } else if (theirs < mine) {
+                f->age = OS_UPD_AGE_OLDER;
+            } else {
+                f->age = OS_UPD_AGE_SAME;
+            }
+        }
     } else if (f->info.kind == FW_KIND_COPROC && s_cp.state == OS_UPD_CP_READY) {
         /* The far chip reports a version and a hash, never a build date.
          * Numbered on both sides, the numbers order them; otherwise only
          * "this is the one it runs" is knowable. */
-        fw_semver_t vf, vr;
+        fw_semver_t vf;
+        fw_semver_t vr;
         if (fw_semver_parse(f->info.version, &vf) && fw_semver_parse(s_cp.version, &vr)) {
             const int c = fw_semver_cmp(&vf, &vr);
-            f->age = c > 0 ? OS_UPD_AGE_NEWER : c < 0 ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
+            if (c > 0) {
+                f->age = OS_UPD_AGE_NEWER;
+            } else if (c < 0) {
+                f->age = OS_UPD_AGE_OLDER;
+            } else {
+                f->age = OS_UPD_AGE_SAME;
+            }
         } else if (s_cp.sha_known && memcmp(f->info.elf_sha, s_cp_sha, 32) == 0) {
             f->age = OS_UPD_AGE_SAME;
         }
@@ -870,17 +1018,22 @@ bool os_update_file_at(const char *path, os_update_file_t *out)
     return describe(path, slash ? slash + 1 : path, &run, out);
 }
 
-static int scan_dir(const char *dir, const os_update_running_t *run,
-                    os_update_file_t *out, int n, int max)
+static int scan_dir(const char *dir, const os_update_running_t *run, os_update_file_t *out, int n, int max)
 {
     DIR *d = opendir(dir);
-    if (!d) return n;
+    if (!d) {
+        return n;
+    }
     struct dirent *e;
     while (n < max && (e = readdir(d)) != NULL) {
-        if (!is_bin(e->d_name)) continue;
+        if (!is_bin(e->d_name)) {
+            continue;
+        }
         char path[sizeof out->path];
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-        if (describe(path, e->d_name, run, &out[n])) n++;
+        if (describe(path, e->d_name, run, &out[n])) {
+            n++;
+        }
     }
     closedir(d);
     return n;
@@ -888,12 +1041,19 @@ static int scan_dir(const char *dir, const os_update_running_t *run,
 
 static int by_rank(const void *a, const void *b)
 {
-    const os_update_file_t *x = a, *y = b;
-    if (x->compatible != y->compatible) return x->compatible ? -1 : 1;
-    if (x->info.kind != y->info.kind) return x->info.kind < y->info.kind ? -1 : 1;
+    const os_update_file_t *x = a;
+    const os_update_file_t *y = b;
+    if (x->compatible != y->compatible) {
+        return x->compatible ? -1 : 1;
+    }
+    if (x->info.kind != y->info.kind) {
+        return x->info.kind < y->info.kind ? -1 : 1;
+    }
     const int64_t sx = fw_image_build_stamp(x->info.date, x->info.time);
     const int64_t sy = fw_image_build_stamp(y->info.date, y->info.time);
-    if (sx != sy) return sx > sy ? -1 : 1;
+    if (sx != sy) {
+        return sx > sy ? -1 : 1;
+    }
     return strcmp(x->name, y->name);
 }
 
@@ -922,9 +1082,13 @@ void os_update_fmt_size(long bytes, char *out, size_t cap)
 const char *os_update_chip_name(uint16_t chip)
 {
     switch (chip) {
-    case FW_CHIP_ESP32C6: return "ESP32-C6";
-    case FW_CHIP_ESP32C5: return "ESP32-C5";
-    case FW_CHIP_ESP32P4: return "ESP32-P4";
-    default:              return "ESP32";
+    case FW_CHIP_ESP32C6:
+        return "ESP32-C6";
+    case FW_CHIP_ESP32C5:
+        return "ESP32-C5";
+    case FW_CHIP_ESP32P4:
+        return "ESP32-P4";
+    default:
+        return "ESP32";
     }
 }

@@ -46,8 +46,8 @@ extern "C" {
 #endif
 
 /* 2400 MHz + channel, 1 MHz per step, exactly as RF_CH addresses them. */
-#define RFSCAN_CHANNELS    126
-#define RFSCAN_BYTES       ((RFSCAN_CHANNELS + 7) / 8)
+#define RFSCAN_CHANNELS 126
+#define RFSCAN_BYTES    ((RFSCAN_CHANNELS + 7) / 8)
 
 /* The longest window offered, and the reason the ring is sized as it is. */
 #define RFSCAN_WIN_MAX     1000
@@ -57,26 +57,26 @@ extern "C" {
  * at the measured ~16 Hz is about seventeen minutes of history -- more than any
  * screen shows, which is deliberate: the app decides how many rows it has the
  * pixels for and this only has to be the larger number. */
-#define RFSCAN_ROW_SWEEPS  64
-#define RFSCAN_ROWS        256
+#define RFSCAN_ROW_SWEEPS 64
+#define RFSCAN_ROWS       256
 
 /* ~48 KB. It belongs in PSRAM -- the board layer allocates it there, because a
  * few tens of KB of internal .bss is what starves the boot DMA pool. */
 typedef struct {
-    uint8_t  ring[RFSCAN_WIN_MAX][RFSCAN_BYTES];
+    uint8_t ring[RFSCAN_WIN_MAX][RFSCAN_BYTES];
     uint16_t counts[RFSCAN_CHANNELS];
     uint16_t window;
     uint16_t filled;
     uint16_t head;
     uint32_t total;
 
-    uint8_t  rows[RFSCAN_ROWS][RFSCAN_CHANNELS];
+    uint8_t rows[RFSCAN_ROWS][RFSCAN_CHANNELS];
     uint16_t row_head;      /* next row to write; newest is row_head - 1 */
     uint16_t row_filled;
-    uint8_t  row_acc[RFSCAN_CHANNELS];
-    uint8_t  row_n;
+    uint8_t row_acc[RFSCAN_CHANNELS];
+    uint8_t row_n;
 
-    uint8_t  last[RFSCAN_BYTES];
+    uint8_t last[RFSCAN_BYTES];
 } rfscan_acc_t;
 
 /* `window` is clamped to 1..RFSCAN_WIN_MAX. */
@@ -133,8 +133,8 @@ size_t rfscan_acc_rows(const rfscan_acc_t *a, uint8_t *dst, size_t max);
 extern const uint16_t RFSCAN_TOPS[RFSCAN_TOP_STEPS];   /* 100, 200, 500, 1000 per-mille */
 
 typedef struct {
-    uint8_t  step;       /* index into RFSCAN_TOPS */
-    bool     low;        /* the busiest fits the step below...    */
+    uint8_t step;       /* index into RFSCAN_TOPS */
+    bool low;        /* the busiest fits the step below...    */
     uint32_t low_since;  /* ...since this time, in ms             */
 } rfscan_top_t;
 

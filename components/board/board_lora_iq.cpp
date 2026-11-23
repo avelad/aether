@@ -37,7 +37,6 @@
 
 #include "sdkconfig.h"
 
-
 #include <string.h>
 
 #include "board.h"
@@ -76,8 +75,12 @@ static const char *TAG = "lora_iq";
  * needs it: the same device, so CS and the bus stay the driver's. A pointer to
  * member named in an explicit instantiation is the standard-conforming way to
  * reach it; a rename in the driver fails this at compile time, not at run time. */
-template <typename Tag, typename Tag::type M> struct PrivateMember {
-    friend typename Tag::type get(Tag) { return M; }
+template <typename Tag, typename Tag::type M>
+struct PrivateMember {
+    friend typename Tag::type get(Tag)
+    {
+        return M;
+    }
 };
 struct SpiDeviceOf {
     typedef spi_device_handle_t cpp_bus_driver::HardwareSpi::*type;
@@ -87,11 +90,9 @@ template struct PrivateMember<SpiDeviceOf, &cpp_bus_driver::HardwareSpi::spi_dev
 
 static constexpr uint32_t kSpiHz = 16000000;          /* the LR2021's maximum */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
-static constexpr gpio_num_t kBusy =
-    (gpio_num_t)lilygo_device_driver::t_display_p4_air::gpio::lr2021::kBusy;
+static constexpr gpio_num_t kBusy = (gpio_num_t)lilygo_device_driver::t_display_p4_air::gpio::lr2021::kBusy;
 #else
-static constexpr gpio_num_t kBusy =
-    (gpio_num_t)lilygo_device_driver::t_display_p4::gpio::lr2021::kBusy;
+static constexpr gpio_num_t kBusy = (gpio_num_t)lilygo_device_driver::t_display_p4::gpio::lr2021::kBusy;
 #endif
 /* The session's FIFO reads and level checks: see the top of this file. */
 static constexpr unsigned kFifoRead = LORA_IQ_FIFO_READ;
@@ -118,7 +119,10 @@ static int64_t s_rssi_at;
 static lr2021_iq_profile s_prof;
 static uint16_t s_chip_errors;                         /* GetErrors after configure() */
 
-static inline int64_t now_us(void) { return esp_timer_get_time(); }
+static inline int64_t now_us(void)
+{
+    return esp_timer_get_time();
+}
 static const void *ctx(void)
 {
     auto *r = board_lora_lend_chip();
@@ -131,7 +135,9 @@ static bool busy_wait(void)
 {
     const int64_t end = now_us() + 100000;
     while (gpio_get_level(kBusy)) {
-        if (now_us() > end) return false;
+        if (now_us() > end) {
+            return false;
+        }
     }
     return true;
 }
@@ -149,13 +155,21 @@ static bool xfer(size_t n)
 /* A read command: the command frame, then the response after BUSY falls. */
 static int fast_read(uint16_t op, uint8_t *out, size_t n)
 {
-    if (!busy_wait()) return LR2021_IQ_TIMEOUT;
+    if (!busy_wait()) {
+        return LR2021_IQ_TIMEOUT;
+    }
     s_tx[0] = (uint8_t)(op >> 8);
     s_tx[1] = (uint8_t)op;
-    if (!xfer(2)) return LR2021_IQ_IO;
-    if (!busy_wait()) return LR2021_IQ_TIMEOUT;
+    if (!xfer(2)) {
+        return LR2021_IQ_IO;
+    }
+    if (!busy_wait()) {
+        return LR2021_IQ_TIMEOUT;
+    }
     memset(s_tx, 0, n + 2);
-    if (!xfer(n + 2)) return LR2021_IQ_IO;
+    if (!xfer(n + 2)) {
+        return LR2021_IQ_IO;
+    }
     memcpy(out, s_rx + 2, n);
     return 0;
 }
@@ -163,11 +177,17 @@ static int fast_read(uint16_t op, uint8_t *out, size_t n)
 /* The RX FIFO: one frame, the data after its two status bytes. */
 static int fast_fifo(uint8_t *out, size_t n)
 {
-    if (n > kFrameMax) return LR2021_IQ_ARGUMENT;
-    if (!busy_wait()) return LR2021_IQ_TIMEOUT;
+    if (n > kFrameMax) {
+        return LR2021_IQ_ARGUMENT;
+    }
+    if (!busy_wait()) {
+        return LR2021_IQ_TIMEOUT;
+    }
     memset(s_tx, 0, n + 2);
     s_tx[1] = 0x01;
-    if (!xfer(n + 2)) return LR2021_IQ_IO;
+    if (!xfer(n + 2)) {
+        return LR2021_IQ_IO;
+    }
     memcpy(out, s_rx + 2, n);
     return 0;
 }
@@ -175,8 +195,12 @@ static int fast_fifo(uint8_t *out, size_t n)
 /* The TX FIFO (command 0x0002): the data in the same frame. */
 static int fast_fifo_write(const uint8_t *in, size_t n)
 {
-    if (!n || n > kFrameMax) return LR2021_IQ_ARGUMENT;
-    if (!busy_wait()) return LR2021_IQ_TIMEOUT;
+    if (!n || n > kFrameMax) {
+        return LR2021_IQ_ARGUMENT;
+    }
+    if (!busy_wait()) {
+        return LR2021_IQ_TIMEOUT;
+    }
     s_tx[0] = 0x00;
     s_tx[1] = 0x02;
     memcpy(s_tx + 2, in, n);
@@ -190,22 +214,28 @@ static int status_ok(void)
     lr20xx_system_stat1_t s1 = {};
     lr20xx_system_stat2_t s2 = {};
     lr20xx_system_irq_mask_t irq;
-    if (lr20xx_system_get_status(ctx(), &s1, &s2, &irq) != LR20XX_STATUS_OK) return LR2021_IQ_IO;
+    if (lr20xx_system_get_status(ctx(), &s1, &s2, &irq) != LR20XX_STATUS_OK) {
+        return LR2021_IQ_IO;
+    }
     return (s1.command_status == LR20XX_SYSTEM_CMD_STATUS_OK ||
-            s1.command_status == LR20XX_SYSTEM_CMD_STATUS_DATA) ? 0 : LR2021_IQ_DATA;
+               s1.command_status == LR20XX_SYSTEM_CMD_STATUS_DATA)
+               ? 0
+               : LR2021_IQ_DATA;
 }
 
 static int h_write(void *, uint16_t op, const uint8_t *a, size_t n)
 {
     const uint8_t cmd[2] = {(uint8_t)(op >> 8), (uint8_t)op};
-    if (lr20xx_hal_write(ctx(), cmd, 2, a, (uint16_t)n) != LR20XX_HAL_STATUS_OK) return LR2021_IQ_IO;
+    if (lr20xx_hal_write(ctx(), cmd, 2, a, (uint16_t)n) != LR20XX_HAL_STATUS_OK) {
+        return LR2021_IQ_IO;
+    }
     return status_ok();
 }
 
 static int read_args(const uint8_t *cmd, size_t n, uint8_t *out, size_t m)
 {
-    return lr20xx_hal_read(ctx(), cmd, (uint16_t)n, out, (uint16_t)m) == LR20XX_HAL_STATUS_OK
-        ? 0 : LR2021_IQ_IO;
+    return lr20xx_hal_read(ctx(), cmd, (uint16_t)n, out, (uint16_t)m) == LR20XX_HAL_STATUS_OK ? 0
+                                                                                              : LR2021_IQ_IO;
 }
 
 static int h_read(void *, uint16_t op, uint8_t *out, size_t n)
@@ -217,7 +247,9 @@ static int h_read(void *, uint16_t op, uint8_t *out, size_t n)
         const int e = fast_read(op, out, n);
         if (!e && op == 0x011C && s_prof.receiving && now_us() - s_rssi_at >= kRssiPeriodUs) {
             uint8_t raw[2] = {};
-            if (!fast_read(0x020B, raw, 2) && raw[0]) s_rssi = -(float)raw[0] - 0.5f * (float)(raw[1] & 1);
+            if (!fast_read(0x020B, raw, 2) && raw[0]) {
+                s_rssi = -(float)raw[0] - 0.5f * (float)(raw[1] & 1);
+            }
             s_rssi_at = now_us();
         }
         return e;
@@ -231,14 +263,16 @@ static int h_read32(void *, uint32_t addr, uint32_t *v)
     const uint8_t cmd[6] = {0x01, 0x06, (uint8_t)(addr >> 16), (uint8_t)(addr >> 8), (uint8_t)addr, 1};
     uint8_t b[4];
     const int e = read_args(cmd, 6, b, 4);
-    if (!e) *v = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
+    if (!e) {
+        *v = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
+    }
     return e;
 }
 
 static int h_write32(void *c, uint32_t addr, uint32_t v)
 {
     const uint8_t a[11] = {(uint8_t)(addr >> 16), (uint8_t)(addr >> 8), (uint8_t)addr, 255, 255, 255, 255,
-                           (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v};
+        (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v};
     return h_write(c, 0x0105, a, sizeof a);
 }
 
@@ -256,24 +290,33 @@ static int h_receive(void *c)
     return h_write(c, 0x020C, a, 3);
 }
 
-static int h_clear_fifo(void *c) { return h_write(c, 0x011E, nullptr, 0); }
+static int h_clear_fifo(void *c)
+{
+    return h_write(c, 0x011E, nullptr, 0);
+}
 
 static int h_read_fifo(void *, uint8_t *out, size_t n)
 {
-    if (s_fast) return fast_fifo(out, n);
+    if (s_fast) {
+        return fast_fifo(out, n);
+    }
     return lr20xx_radio_fifo_read_rx(ctx(), out, (uint16_t)n) == LR20XX_STATUS_OK ? 0 : LR2021_IQ_IO;
 }
 
 static int h_write_fifo(void *, const uint8_t *in, size_t n)
 {
-    if (s_fast) return fast_fifo_write(in, n);
+    if (s_fast) {
+        return fast_fifo_write(in, n);
+    }
     return lr20xx_radio_fifo_write_tx(ctx(), in, (uint16_t)n) == LR20XX_STATUS_OK ? 0 : LR2021_IQ_IO;
 }
 
 static int h_fast(void *, bool on)
 {
     if (on) {
-        if (spi_device_acquire_bus(s_dev, portMAX_DELAY) != ESP_OK) return LR2021_IQ_IO;
+        if (spi_device_acquire_bus(s_dev, portMAX_DELAY) != ESP_OK) {
+            return LR2021_IQ_IO;
+        }
         s_fast = true;
     } else if (s_fast) {
         s_fast = false;
@@ -290,49 +333,82 @@ static int reinit(void)
     const void *c = ctx();
     auto ok = [](lr20xx_status_t st) { return st == LR20XX_STATUS_OK; };
     auto rf_switch = [&](lr20xx_system_dio_t dio, uint8_t cfg) {
-        return ok(lr20xx_system_set_dio_function(c, dio, LR20XX_SYSTEM_DIO_FUNC_RF_SWITCH,
-                                                 LR20XX_SYSTEM_DIO_DRIVE_NONE)) &&
+        return ok(lr20xx_system_set_dio_function(
+                   c, dio, LR20XX_SYSTEM_DIO_FUNC_RF_SWITCH, LR20XX_SYSTEM_DIO_DRIVE_NONE)) &&
                ok(lr20xx_system_set_dio_rf_switch_cfg(c, dio, (lr20xx_system_dio_rf_switch_cfg_t)cfg));
     };
-    const auto mask = (lr20xx_system_calibration_mask_t)(
-        LR20XX_SYSTEM_CALIB_LF_RC_MASK | LR20XX_SYSTEM_CALIB_HF_RC_MASK | LR20XX_SYSTEM_CALIB_PLL_MASK |
-        LR20XX_SYSTEM_CALIB_AAF_MASK | LR20XX_SYSTEM_CALIB_MU_MASK | LR20XX_SYSTEM_CALIB_PA_OFF_MASK);
-    const bool r =
-        ok(lr20xx_system_set_standby_mode(c, LR20XX_SYSTEM_STANDBY_MODE_RC)) &&
-        ok(lr20xx_system_set_tcxo_mode(c, LR20XX_SYSTEM_TCXO_CTRL_3_3V, 32768U)) &&
-        ok(lr20xx_system_set_reg_mode(c, LR20XX_SYSTEM_REG_MODE_DCDC)) &&
-        ok(lr20xx_radio_common_set_rx_tx_fallback_mode(c, LR20XX_RADIO_FALLBACK_STDBY_RC)) &&
-        ok(lr20xx_system_clear_irq_status(c, LR20XX_SYSTEM_IRQ_ALL_MASK)) &&
-        ok(lr20xx_system_calibrate(c, mask)) &&
-        rf_switch(LR20XX_SYSTEM_DIO_6, LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_RX_HF) &&
-        rf_switch(LR20XX_SYSTEM_DIO_7, LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_TX_HF) &&
-        rf_switch(LR20XX_SYSTEM_DIO_8,
-                  LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_RX_LF | LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_TX_LF) &&
-        rf_switch(LR20XX_SYSTEM_DIO_10,
-                  LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_RX_HF | LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_TX_HF) &&
-        ok(lr20xx_system_set_dio_function(c, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_DIO_FUNC_IRQ,
-                                          LR20XX_SYSTEM_DIO_DRIVE_NONE)) &&
-        ok(lr20xx_system_set_dio_irq_cfg(c, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE));
+    const auto mask =
+        (lr20xx_system_calibration_mask_t)(LR20XX_SYSTEM_CALIB_LF_RC_MASK | LR20XX_SYSTEM_CALIB_HF_RC_MASK |
+                                           LR20XX_SYSTEM_CALIB_PLL_MASK | LR20XX_SYSTEM_CALIB_AAF_MASK |
+                                           LR20XX_SYSTEM_CALIB_MU_MASK | LR20XX_SYSTEM_CALIB_PA_OFF_MASK);
+    const bool r = ok(lr20xx_system_set_standby_mode(c, LR20XX_SYSTEM_STANDBY_MODE_RC)) &&
+                   ok(lr20xx_system_set_tcxo_mode(c, LR20XX_SYSTEM_TCXO_CTRL_3_3V, 32768U)) &&
+                   ok(lr20xx_system_set_reg_mode(c, LR20XX_SYSTEM_REG_MODE_DCDC)) &&
+                   ok(lr20xx_radio_common_set_rx_tx_fallback_mode(c, LR20XX_RADIO_FALLBACK_STDBY_RC)) &&
+                   ok(lr20xx_system_clear_irq_status(c, LR20XX_SYSTEM_IRQ_ALL_MASK)) &&
+                   ok(lr20xx_system_calibrate(c, mask)) &&
+                   rf_switch(LR20XX_SYSTEM_DIO_6, LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_RX_HF) &&
+                   rf_switch(LR20XX_SYSTEM_DIO_7, LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_TX_HF) &&
+                   rf_switch(LR20XX_SYSTEM_DIO_8,
+                       LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_RX_LF | LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_TX_LF) &&
+                   rf_switch(LR20XX_SYSTEM_DIO_10,
+                       LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_RX_HF | LR20XX_SYSTEM_DIO_RF_SWITCH_WHEN_TX_HF) &&
+                   ok(lr20xx_system_set_dio_function(
+                       c, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_DIO_FUNC_IRQ, LR20XX_SYSTEM_DIO_DRIVE_NONE)) &&
+                   ok(lr20xx_system_set_dio_irq_cfg(c, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE));
     return r ? 0 : LR2021_IQ_STATE;
 }
 
 static int h_reset(void *)
 {
-    if (lr20xx_system_reset(ctx()) != LR20XX_STATUS_OK) return LR2021_IQ_IO;
+    if (lr20xx_system_reset(ctx()) != LR20XX_STATUS_OK) {
+        return LR2021_IQ_IO;
+    }
     vTaskDelay(pdMS_TO_TICKS(20));
     return reinit();
 }
 
-static int h_snapshot(void *, lr2021_iq_profile *p) { *p = s_prof; return 0; }
+static int h_snapshot(void *, lr2021_iq_profile *p)
+{
+    *p = s_prof;
+    return 0;
+}
 /* The next stream configures again; Meshtastic's comes back with the radio. */
-static int h_restore(void *, const lr2021_iq_profile *) { return 0; }
-static void h_nop(void *) {}
-static uint64_t h_now(void *) { return (uint64_t)now_us(); }
-static void h_sleep(void *, unsigned us) { esp_rom_delay_us(us); }
+static int h_restore(void *, const lr2021_iq_profile *)
+{
+    return 0;
+}
+static void h_nop(void *)
+{
+}
+static uint64_t h_now(void *)
+{
+    return (uint64_t)now_us();
+}
+static void h_sleep(void *, unsigned us)
+{
+    esp_rom_delay_us(us);
+}
 
 static const lr2021_iq_hal HAL = {
-    nullptr, h_nop, h_nop, h_snapshot, h_read32, h_write32, h_write, h_read, h_standby, h_receive,
-    h_reset, h_restore, h_fast, h_clear_fifo, h_read_fifo, h_now, h_sleep, h_write_fifo,
+    nullptr,
+    h_nop,
+    h_nop,
+    h_snapshot,
+    h_read32,
+    h_write32,
+    h_write,
+    h_read,
+    h_standby,
+    h_receive,
+    h_reset,
+    h_restore,
+    h_fast,
+    h_clear_fifo,
+    h_read_fifo,
+    h_now,
+    h_sleep,
+    h_write_fifo,
 };
 
 /* lr2021-sdr's receive configuration (lr2021_iq_configure): LoRa SF7 at
@@ -353,8 +429,12 @@ static int configure(uint32_t hz, uint32_t bw_hz, uint8_t gain_step)
     uint16_t errors = 0;
     int e = lr2021_iq_configure(&HAL, &rx, &errors);
     s_chip_errors = errors;
-    if (!e) e = lr20xx_system_set_dio_irq_cfg(ctx(), LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE) ==
-                LR20XX_STATUS_OK ? 0 : LR2021_IQ_IO;
+    if (!e) {
+        e = lr20xx_system_set_dio_irq_cfg(ctx(), LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE) ==
+                    LR20XX_STATUS_OK
+                ? 0
+                : LR2021_IQ_IO;
+    }
     lr20xx_system_version_t v = {};
     lr20xx_system_get_version(ctx(), &v);
     s_prof = {};
@@ -375,7 +455,9 @@ static int configure(uint32_t hz, uint32_t bw_hz, uint8_t gain_step)
 static bool sink(void *, const uint8_t *d, size_t n, uint64_t)
 {
     esp_task_wdt_reset();
-    if (s_sink) s_sink(d, n, s_ctx);
+    if (s_sink) {
+        s_sink(d, n, s_ctx);
+    }
     return !s_stop;
 }
 
@@ -395,14 +477,19 @@ static void core1_owned(bool owned)
     c.idle_core_mask |= 1u << 0;
 #endif
 #if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
-    if (!owned) c.idle_core_mask |= 1u << 1;
+    if (!owned) {
+        c.idle_core_mask |= 1u << 1;
+    }
 #endif
 #if CONFIG_ESP_TASK_WDT_PANIC
     c.trigger_panic = true;
 #endif
     esp_task_wdt_reconfigure(&c);
-    if (owned) esp_task_wdt_add(NULL);
-    else esp_task_wdt_delete(NULL);
+    if (owned) {
+        esp_task_wdt_add(NULL);
+    } else {
+        esp_task_wdt_delete(NULL);
+    }
 }
 
 static void iq_task(void *)
@@ -428,24 +515,31 @@ static void iq_task(void *)
         ses.buffer_size = kCheckBytes + kFifoRead;
         ses.level_every = kLevelEvery;
         s_rssi_at = 0;
-        if (!e) e = lr2021_iq_stream_session(&HAL, &ses, sink, nullptr, &r);
-        else h_reset(nullptr);
+        if (!e) {
+            e = lr2021_iq_stream_session(&HAL, &ses, sink, nullptr, &r);
+        } else {
+            h_reset(nullptr);
+        }
         radio_bus_unlock();
         /* UART output costs ~87 us a character on this task: one line a
          * session, and a failed one is the warning below. */
-        if (!e)
-            ESP_LOGI(TAG, "session %lu Hz: %llu pairs in %llu ms, %lu level reads, FIFO peak %lu, "
-                          "longest gap %llu us",
-                 (unsigned long)s_hz, (unsigned long long)(r.validated_bytes / 4),
-                 (unsigned long long)(r.elapsed_us / 1000), (unsigned long)r.polls,
-                 (unsigned long)r.max_fifo_level, (unsigned long long)r.max_service_gap_us);
+        if (!e) {
+            ESP_LOGI(TAG,
+                "session %lu Hz: %llu pairs in %llu ms, %lu level reads, FIFO peak %lu, "
+                "longest gap %llu us",
+                (unsigned long)s_hz, (unsigned long long)(r.validated_bytes / 4),
+                (unsigned long long)(r.elapsed_us / 1000), (unsigned long)r.polls,
+                (unsigned long)r.max_fifo_level, (unsigned long long)r.max_service_gap_us);
+        }
         if (e && !s_stop && !r.stopped_by_sink) {
             s_restarts = s_restarts + 1;
-            if (s_restarts < 4 || (s_restarts % 32) == 0)
-                ESP_LOGW(TAG, "stream ended (%d, FIFO flags 0x%02X, chip errors 0x%04X, longest gap %llu us); "
-                              "restarted %lu times",
-                         e, r.fifo_flags, s_chip_errors, (unsigned long long)r.max_service_gap_us,
-                         (unsigned long)s_restarts);
+            if (s_restarts < 4 || (s_restarts % 32) == 0) {
+                ESP_LOGW(TAG,
+                    "stream ended (%d, FIFO flags 0x%02X, chip errors 0x%04X, longest gap %llu us); "
+                    "restarted %lu times",
+                    e, r.fifo_flags, s_chip_errors, (unsigned long long)r.max_service_gap_us,
+                    (unsigned long)s_restarts);
+            }
             esp_task_wdt_reset();                        /* no block reached the sink */
             vTaskDelay(pdMS_TO_TICKS(5));
         }
@@ -463,27 +557,44 @@ int board_lora_iq_configure_locked(uint32_t hz, uint32_t bw_hz, uint8_t gain_ste
     return configure(hz, bw_hz, gain_step);
 }
 
-int board_lora_iq_reset_locked(void) { return h_reset(nullptr); }
+int board_lora_iq_reset_locked(void)
+{
+    return h_reset(nullptr);
+}
 
 /* The SPI device behind LILYGO's driver, and the buffers the fast path uses. */
 static bool buffers(void)
 {
     if (!s_dev) {
         auto *lr = static_cast<usp_cpp_bus_driver::LrContext *>(const_cast<void *>(ctx()));
-        if (!lr || !lr->bus) return false;
+        if (!lr || !lr->bus) {
+            return false;
+        }
         s_dev = static_cast<cpp_bus_driver::HardwareSpi *>(lr->bus.get())->*get(SpiDeviceOf());
     }
-    if (!s_tx) s_tx = (uint8_t *)heap_caps_malloc(kXferBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (!s_rx) s_rx = (uint8_t *)heap_caps_malloc(kXferBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (!s_staging) s_staging = (uint8_t *)heap_caps_malloc(kCheckBytes + kFifoRead, MALLOC_CAP_SPIRAM);
+    if (!s_tx) {
+        s_tx = (uint8_t *)heap_caps_malloc(kXferBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    }
+    if (!s_rx) {
+        s_rx = (uint8_t *)heap_caps_malloc(kXferBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    }
+    if (!s_staging) {
+        s_staging = (uint8_t *)heap_caps_malloc(kCheckBytes + kFifoRead, MALLOC_CAP_SPIRAM);
+    }
     return s_dev && s_tx && s_rx && s_staging;
 }
 
 bool board_lora_iq_start(uint32_t frequency_hz, board_lora_iq_sink sink_fn, void *sink_ctx)
 {
-    if (s_on) board_lora_iq_stop();
-    if (s_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) return false;
-    if (!buffers()) return false;
+    if (s_on) {
+        board_lora_iq_stop();
+    }
+    if (s_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) {
+        return false;
+    }
+    if (!buffers()) {
+        return false;
+    }
 
     s_hz = frequency_hz;
     s_sink = sink_fn;
@@ -502,18 +613,31 @@ bool board_lora_iq_start(uint32_t frequency_hz, board_lora_iq_sink sink_fn, void
 
 void board_lora_iq_stop(void)
 {
-    if (!s_on) return;
+    if (!s_on) {
+        return;
+    }
     s_on = false;
     s_stop = true;
     /* The sink returns false on the next FIFO block, the library resets the
      * chip, and the task gives the radio back. */
-    for (int i = 0; i < 100 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    for (int i = 0; i < 100 && s_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     s_sink = nullptr;
 }
 
-bool board_lora_iq_running(void) { return s_on; }
-float board_lora_iq_rssi(void) { return s_on ? s_rssi : -127.0f; }
-uint32_t board_lora_iq_restarts(void) { return s_restarts; }
+bool board_lora_iq_running(void)
+{
+    return s_on;
+}
+float board_lora_iq_rssi(void)
+{
+    return s_on ? s_rssi : -127.0f;
+}
+uint32_t board_lora_iq_restarts(void)
+{
+    return s_restarts;
+}
 
 /* --- OOK transmit: a pulse list on the OOK modem ------------------------------
  *
@@ -531,23 +655,34 @@ static uint8_t *s_ook_bits;
 
 static size_t ook_pack(const int32_t *pulses, size_t count)
 {
-    if (!s_ook_bits) s_ook_bits = (uint8_t *)heap_caps_malloc(kOokMaxBytes, MALLOC_CAP_SPIRAM);
-    if (!s_ook_bits) return 0;
+    if (!s_ook_bits) {
+        s_ook_bits = (uint8_t *)heap_caps_malloc(kOokMaxBytes, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_ook_bits) {
+        return 0;
+    }
     memset(s_ook_bits, 0, kOokMaxBytes);
     size_t bit = 0;
     const size_t max_bits = kOokMaxBytes * 8;
     for (size_t i = 0; i < count && bit < max_bits; i++) {
         const int32_t run = pulses[i];
-        if (!run) continue;
+        if (!run) {
+            continue;
+        }
         const uint32_t us = run > 0 ? (uint32_t)run : (uint32_t)(-(int64_t)run);
         uint32_t nbits = (us + kBitUs / 2) / kBitUs;
-        if (!nbits) nbits = 1;
+        if (!nbits) {
+            nbits = 1;
+        }
         if (run > 0) {
-            for (uint32_t k = 0; k < nbits && bit < max_bits; k++, bit++)
+            for (uint32_t k = 0; k < nbits && bit < max_bits; k++, bit++) {
                 s_ook_bits[bit >> 3] |= (uint8_t)(0x80u >> (bit & 7));
+            }
         } else {
             bit += nbits;                               /* zeros: carrier off */
-            if (bit > max_bits) bit = max_bits;
+            if (bit > max_bits) {
+                bit = max_bits;
+            }
         }
     }
     return (bit + 7) >> 3;                               /* payload bytes */
@@ -575,8 +710,7 @@ static bool ook_configure(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, int8_t dbm
     pa.pa_lf_duty_cycle = 4;
     pa.pa_lf_slices = 2;
     pa.pa_hf_duty_cycle = 16;
-    const lr20xx_radio_common_front_end_calibration_value_t cal = {
-        LR20XX_RADIO_COMMON_RX_PATH_LF, hz};
+    const lr20xx_radio_common_front_end_calibration_value_t cal = {LR20XX_RADIO_COMMON_RX_PATH_LF, hz};
 
     auto ok = [](lr20xx_status_t s) { return s == LR20XX_STATUS_OK; };
     return ok(r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC)) &&
@@ -588,18 +722,23 @@ static bool ook_configure(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, int8_t dbm
            ok(r.Invoke(lr20xx_radio_ook_set_packet_params, &p)) &&
            ok(r.Invoke(lr20xx_radio_common_set_pa_cfg, &pa)) &&
            ok(r.Invoke(lr20xx_radio_common_select_pa, LR20XX_RADIO_COMMON_PA_SEL_LF)) &&
-           ok(r.Invoke(lr20xx_radio_common_set_tx_params, (int8_t)(dbm * 2),
-                       LR20XX_RADIO_COMMON_RAMP_48_US));
+           ok(r.Invoke(lr20xx_radio_common_set_tx_params, (int8_t)(dbm * 2), LR20XX_RADIO_COMMON_RAMP_48_US));
 }
 
 bool board_lora_ook_tx(uint32_t hz, int8_t dbm, const int32_t *pulses, size_t count)
 {
-    if (!pulses || count < 2 || !board_lora_spectrum_available()) return false;
+    if (!pulses || count < 2 || !board_lora_spectrum_available()) {
+        return false;
+    }
     const size_t n = ook_pack(pulses, count);
-    if (n < 1) return false;
+    if (n < 1) {
+        return false;
+    }
 
     board_lora_iq_stop();                                /* in case it was listening */
-    if (!board_lora_lend_take(nullptr)) return false;
+    if (!board_lora_lend_take(nullptr)) {
+        return false;
+    }
     auto &r = *board_lora_lend_chip();
     auto inv = [&](auto fn, auto... a) { return r.Invoke(fn, a...) == LR20XX_STATUS_OK; };
 
@@ -622,19 +761,25 @@ bool board_lora_ook_tx(uint32_t hz, int8_t dbm, const int32_t *pulses, size_t co
         vTaskDelay(1);
         board_lora_lend_lock();
         uint16_t level = 0;
-        if (r.Invoke(lr20xx_radio_fifo_get_tx_level, &level) != LR20XX_STATUS_OK) ok = false;
-        if (ok && sent < n && level < kTxFifoBytes) {
-            size_t room = kTxFifoBytes - level, owed = n - sent;
-            size_t m = room < owed ? room : owed;
-            if (m && r.Invoke(lr20xx_radio_fifo_write_tx, s_ook_bits + sent, (uint16_t)m) ==
-                        LR20XX_STATUS_OK)
-                sent += m;
+        if (r.Invoke(lr20xx_radio_fifo_get_tx_level, &level) != LR20XX_STATUS_OK) {
+            ok = false;
         }
-        lr20xx_system_stat1_t s1 = {}; lr20xx_system_stat2_t s2 = {};
+        if (ok && sent < n && level < kTxFifoBytes) {
+            size_t room = kTxFifoBytes - level;
+            size_t owed = n - sent;
+            size_t m = room < owed ? room : owed;
+            if (m &&
+                r.Invoke(lr20xx_radio_fifo_write_tx, s_ook_bits + sent, (uint16_t)m) == LR20XX_STATUS_OK) {
+                sent += m;
+            }
+        }
+        lr20xx_system_stat1_t s1 = {};
+        lr20xx_system_stat2_t s2 = {};
         lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
         if (ok && r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq) == LR20XX_STATUS_OK &&
-            (irq & LR20XX_SYSTEM_IRQ_TX_DONE))
+            (irq & LR20XX_SYSTEM_IRQ_TX_DONE)) {
             done = true;
+        }
         board_lora_lend_unlock();
     }
 
@@ -644,7 +789,7 @@ bool board_lora_ook_tx(uint32_t hz, int8_t dbm, const int32_t *pulses, size_t co
     board_lora_lend_unlock();
     board_lora_lend_give();
     ESP_LOGI(TAG, "OOK TX %u Hz %d dBm: %u bytes, %s", (unsigned)hz, dbm, (unsigned)n,
-             done ? "done" : "no TX_DONE");
+        done ? "done" : "no TX_DONE");
     return ok && done;
 }
 
@@ -692,8 +837,10 @@ static void fsk_task(void *arg)
         lr2021_iq_tx_result r = {};
         while (!e) {
             const size_t n = lora_fsk_iq_fill(job->pulses, job->count, kFskRate, job->dev_hz, kFskRadius,
-                                              &cur, s_fsk_iq, LR2021_IQ_TX_MAX_SAMPLES);
-            if (!n) break;
+                &cur, s_fsk_iq, LR2021_IQ_TX_MAX_SAMPLES);
+            if (!n) {
+                break;
+            }
             lr2021_iq_tx tx = {};
             tx.samples = s_fsk_iq;
             tx.pairs = n;
@@ -709,11 +856,11 @@ static void fsk_task(void *arg)
         }
         radio_bus_unlock();
         job->ok = !e && bursts > 0;
-        ESP_LOGI(TAG, "FSK TX %lu Hz +/-%lu Hz %d dBm: %u bursts, %s (%d, flags 0x%02X, FIFO low %u, "
-                      "longest gap %llu us)",
-                 (unsigned long)job->hz, (unsigned long)job->dev_hz, job->dbm, bursts,
-                 job->ok ? "done" : "failed", e, r.tx_flags, r.min_level,
-                 (unsigned long long)r.max_service_gap_us);
+        ESP_LOGI(TAG,
+            "FSK TX %lu Hz +/-%lu Hz %d dBm: %u bursts, %s (%d, flags 0x%02X, FIFO low %u, "
+            "longest gap %llu us)",
+            (unsigned long)job->hz, (unsigned long)job->dev_hz, job->dbm, bursts, job->ok ? "done" : "failed",
+            e, r.tx_flags, r.min_level, (unsigned long long)r.max_service_gap_us);
 
         core1_owned(false);
         board_lora_lend_give();
@@ -724,20 +871,32 @@ static void fsk_task(void *arg)
 
 bool board_lora_fsk_tx(uint32_t hz, int8_t dbm, uint32_t dev_hz, const int32_t *pulses, size_t count)
 {
-    if (!pulses || count < 2 || !dev_hz || !board_lora_spectrum_available()) return false;
+    if (!pulses || count < 2 || !dev_hz || !board_lora_spectrum_available()) {
+        return false;
+    }
     /* The synthesizer first (board_lora_subghz.h): this path is for a list
      * its table cannot hold, or a chip whose program does not load. */
     const board_lora_pll_result pll = board_lora_pll_fsk_tx(hz, dbm, dev_hz, pulses, count);
-    if (pll != BOARD_LORA_PLL_UNTRIED) return pll == BOARD_LORA_PLL_SENT;
+    if (pll != BOARD_LORA_PLL_UNTRIED) {
+        return pll == BOARD_LORA_PLL_SENT;
+    }
     board_lora_iq_stop();                                /* in case it was listening */
-    if (s_task || !buffers()) return false;
-    if (!s_fsk_iq) s_fsk_iq = (int8_t *)heap_caps_malloc(2 * LR2021_IQ_TX_MAX_SAMPLES, MALLOC_CAP_SPIRAM);
-    if (!s_fsk_iq) return false;
+    if (s_task || !buffers()) {
+        return false;
+    }
+    if (!s_fsk_iq) {
+        s_fsk_iq = (int8_t *)heap_caps_malloc(2 * LR2021_IQ_TX_MAX_SAMPLES, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_fsk_iq) {
+        return false;
+    }
 
-    FskJob job = {hz, dev_hz, dbm < kFskMaxDbm ? dbm : kFskMaxDbm, pulses, count,
-                  xTaskGetCurrentTaskHandle(), false};
+    FskJob job = {
+        hz, dev_hz, dbm < kFskMaxDbm ? dbm : kFskMaxDbm, pulses, count, xTaskGetCurrentTaskHandle(), false};
     TaskHandle_t t = NULL;
-    if (xTaskCreatePinnedToCore(fsk_task, "lora_fsk", 6144, &job, 1, &t, 1) != pdPASS) return false;
+    if (xTaskCreatePinnedToCore(fsk_task, "lora_fsk", 6144, &job, 1, &t, 1) != pdPASS) {
+        return false;
+    }
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     return job.ok;
 }

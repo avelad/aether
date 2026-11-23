@@ -33,7 +33,6 @@
 
 #include "app_traffic_i18n_R.inc"
 
-
 static const char *T(int id)
 {
     const char *s = R_STR[os_i18n_lang()][id];
@@ -46,34 +45,78 @@ static const char *T(int id)
  * of the table. */
 static const char *enum_str(int base, int count, int v)
 {
-    if (v < 0 || v >= count) return T(T_UNKNOWN);
+    if (v < 0 || v >= count) {
+        return T(T_UNKNOWN);
+    }
     return T(base + v);
 }
 static const char *ua_type_str(int v)
 {
     /* Generated keys are sorted as strings, so T_UA_10 follows T_UA_1. */
     static const int ids[] = {
-        T_UA_0, T_UA_1, T_UA_2, T_UA_3, T_UA_4, T_UA_5, T_UA_6, T_UA_7,
-        T_UA_8, T_UA_9, T_UA_10, T_UA_11, T_UA_12, T_UA_13, T_UA_14, T_UA_15,
+        T_UA_0,
+        T_UA_1,
+        T_UA_2,
+        T_UA_3,
+        T_UA_4,
+        T_UA_5,
+        T_UA_6,
+        T_UA_7,
+        T_UA_8,
+        T_UA_9,
+        T_UA_10,
+        T_UA_11,
+        T_UA_12,
+        T_UA_13,
+        T_UA_14,
+        T_UA_15,
     };
     return T(v >= 0 && (size_t)v < sizeof ids / sizeof *ids ? ids[v] : T_UNKNOWN);
 }
 
-static const char *id_type_str(int v)   { return enum_str(T_IDT_0, 5, v); }
-static const char *status_str(int v)    { return enum_str(T_ST_0, 5, v); }
-static const char *height_ref_str(int v){ return enum_str(T_HR_0, 2, v); }
-static const char *category_str(int v)  { return enum_str(T_CAT_0, 4, v); }
-static const char *desc_type_str(int v) { return enum_str(T_DT_0, 3, v); }
-static const char *op_loc_str(int v)    { return enum_str(T_OL_0, 3, v); }
+static const char *id_type_str(int v)
+{
+    return enum_str(T_IDT_0, 5, v);
+}
+static const char *status_str(int v)
+{
+    return enum_str(T_ST_0, 5, v);
+}
+static const char *height_ref_str(int v)
+{
+    return enum_str(T_HR_0, 2, v);
+}
+static const char *category_str(int v)
+{
+    return enum_str(T_CAT_0, 4, v);
+}
+static const char *desc_type_str(int v)
+{
+    return enum_str(T_DT_0, 3, v);
+}
+static const char *op_loc_str(int v)
+{
+    return enum_str(T_OL_0, 3, v);
+}
 
 /* ----------------------------------------------------------------- state */
 
-static char        s_detail_id[ODID_ID_SIZE + 1];
+static char s_detail_id[ODID_ID_SIZE + 1];
 static bool s_map_origin;
-static bool detail_back(void) { return s_map_origin && app_maps_return(); }
-static void return_map_cb(lv_event_t *e) { (void)e; detail_back(); }
+static bool detail_back(void)
+{
+    return s_map_origin && app_maps_return();
+}
+static void return_map_cb(lv_event_t *e)
+{
+    (void)e;
+    detail_back();
+}
 
-static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
+static char dec_sep(void)
+{
+    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
+}
 
 /* A coordinate with the language's own decimal mark. printf gives a period
  * whatever the locale, and the rest of this OS uses a comma in five of six
@@ -81,12 +124,24 @@ static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
 static void fmt_coord(char *out, size_t cap, double v)
 {
     snprintf(out, cap, "%.6f", v);
-    if (dec_sep() != '.') for (char *p = out; *p; p++) if (*p == '.') *p = dec_sep();
+    if (dec_sep() != '.') {
+        for (char *p = out; *p; p++) {
+            if (*p == '.') {
+                *p = dec_sep();
+            }
+        }
+    }
 }
 static void fmt_1dp(char *out, size_t cap, double v, const char *unit)
 {
     snprintf(out, cap, "%.1f %s", v, unit);
-    if (dec_sep() != '.') for (char *p = out; *p; p++) if (*p == '.') *p = dec_sep();
+    if (dec_sep() != '.') {
+        for (char *p = out; *p; p++) {
+            if (*p == '.') {
+                *p = dec_sep();
+            }
+        }
+    }
 }
 
 /* The accuracy enums are ranges, not numbers, and the standard's ladder is not
@@ -94,8 +149,8 @@ static void fmt_1dp(char *out, size_t cap, double v, const char *unit)
  * a metre is a metre in all six languages. */
 static const char *horiz_acc_str(int v)
 {
-    static const char *const M[] = {"", "< 18,5 km", "< 7,4 km", "< 3,7 km", "< 1,85 km",
-        "< 926 m", "< 555 m", "< 185 m", "< 92 m", "< 30 m", "< 10 m", "< 3 m", "< 1 m"};
+    static const char *const M[] = {"", "< 18,5 km", "< 7,4 km", "< 3,7 km", "< 1,85 km", "< 926 m",
+        "< 555 m", "< 185 m", "< 92 m", "< 30 m", "< 10 m", "< 3 m", "< 1 m"};
     return (v > 0 && v < 13) ? M[v] : "—";
 }
 static const char *vert_acc_str(int v)
@@ -111,7 +166,9 @@ static const char *speed_acc_str(int v)
 static const char *time_acc_str(int v)
 {
     static char b[16];
-    if (v <= 0 || v > 15) return "—";
+    if (v <= 0 || v > 15) {
+        return "—";
+    }
     snprintf(b, sizeof b, "< %d%c%d s", v / 10, dec_sep(), v % 10);
     return b;
 }
@@ -133,12 +190,9 @@ static lv_obj_t *plain(lv_obj_t *parent)
 }
 
 /* Cards keep their own caption and a two-column grid of labelled values. */
-static const int32_t s_field_cols[] = { LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST };
-static const int32_t s_field_rows[] = {
-    LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT,
-    LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT,
-    LV_GRID_TEMPLATE_LAST
-};
+static const int32_t s_field_cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+static const int32_t s_field_rows[] = {LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT,
+    LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
 static unsigned s_field_slot;
 static bool s_field_position;
 
@@ -175,9 +229,16 @@ static lv_obj_t *group(lv_obj_t *parent, const char *title)
 static bool field_full_width(int key)
 {
     switch (key) {
-    case T_STATUS: case T_LAT: case T_LON:
-    case T_DESC_TYPE: case T_DESC: case T_OP_ID: case T_OP_LOC:
-    case T_OP_LAT: case T_OP_LON: case T_TECHS_SEEN:
+    case T_STATUS:
+    case T_LAT:
+    case T_LON:
+    case T_DESC_TYPE:
+    case T_DESC:
+    case T_OP_ID:
+    case T_OP_LOC:
+    case T_OP_LAT:
+    case T_OP_LON:
+    case T_TECHS_SEEN:
         return true;
     default:
         return false;
@@ -187,11 +248,13 @@ static bool field_full_width(int key)
 static lv_obj_t *kv(lv_obj_t *parent, int key, const char *value, uint32_t color)
 {
     bool full = field_full_width(key);
-    if (full && (s_field_slot & 1)) s_field_slot++;
+    if (full && (s_field_slot & 1)) {
+        s_field_slot++;
+    }
     lv_obj_t *field = plain(parent);
     lv_obj_set_height(field, LV_SIZE_CONTENT);
-    lv_obj_set_grid_cell(field, LV_GRID_ALIGN_STRETCH, full ? 0 : s_field_slot % 2,
-                         full ? 2 : 1, LV_GRID_ALIGN_START, s_field_slot / 2, 1);
+    lv_obj_set_grid_cell(field, LV_GRID_ALIGN_STRETCH, full ? 0 : s_field_slot % 2, full ? 2 : 1,
+        LV_GRID_ALIGN_START, s_field_slot / 2, 1);
     s_field_slot += full ? 2 : 1;
     lv_obj_set_style_pad_row(field, 6, LV_PART_MAIN);
     lv_obj_set_flex_flow(field, LV_FLEX_FLOW_COLUMN);
@@ -236,9 +299,10 @@ static bool s_detail_wide;
 /* Reflow existing cards on rotation; only the root owns scrolling. */
 static void detail_layout(void)
 {
-    if (!s_detail_columns) return;
-    s_detail_wide = lv_display_get_horizontal_resolution(NULL) >
-                    lv_display_get_vertical_resolution(NULL);
+    if (!s_detail_columns) {
+        return;
+    }
+    s_detail_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     lv_obj_set_flex_flow(s_detail_columns, s_detail_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_width(s_detail_left, LV_PCT(s_detail_wide ? 48 : 100));
     lv_obj_set_width(s_detail_right, LV_PCT(s_detail_wide ? 48 : 100));
@@ -271,8 +335,9 @@ static uint16_t s_detail_shape;
 
 static void detail_text(lv_obj_t *label, const char *text)
 {
-    if (strcmp(lv_label_get_text(label), text) != 0)
+    if (strcmp(lv_label_get_text(label), text) != 0) {
         lv_label_set_text(label, text);
+    }
 }
 
 static lv_obj_t *detail_group(lv_obj_t *parent, const char *title)
@@ -280,8 +345,7 @@ static lv_obj_t *detail_group(lv_obj_t *parent, const char *title)
     return s_detail_updating ? parent : group(parent, title);
 }
 
-static lv_obj_t *detail_kv(lv_obj_t *parent, int key,
-                           const char *value, uint32_t color)
+static lv_obj_t *detail_kv(lv_obj_t *parent, int key, const char *value, uint32_t color)
 {
     LV_ASSERT(s_detail_value_n < sizeof s_detail_values / sizeof s_detail_values[0]);
     lv_obj_t *label;
@@ -305,6 +369,148 @@ static void map_open(lv_event_t *ev)
     os_app_open("maps");
 }
 
+static void columns_build(lv_obj_t *root)
+{
+    if (!s_detail_updating) {
+        s_detail_columns = plain(root);
+        lv_obj_set_width(s_detail_columns, LV_PCT(100));
+        lv_obj_set_height(s_detail_columns, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_row(s_detail_columns, 18, LV_PART_MAIN);
+        lv_obj_set_flex_align(
+            s_detail_columns, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        s_detail_left = plain(s_detail_columns);
+        s_detail_right = plain(s_detail_columns);
+        lv_obj_t *columns[] = {s_detail_left, s_detail_right};
+        for (size_t i = 0; i < 2; i++) {
+            lv_obj_set_height(columns[i], LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(columns[i], LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_style_pad_row(columns[i], 18, LV_PART_MAIN);
+        }
+        detail_layout();
+    }
+}
+
+/* Position and movement, then its accuracy. */
+static void position_groups(const ODID_UAS_Data *o)
+{
+    char buf[96];
+    lv_obj_t *g;
+    if (o->LocationValid) {
+        g = detail_group(s_detail_left, T(T_G_POS));
+        uint32_t color;
+        if (o->Location.Status == ODID_STATUS_AIRBORNE) {
+            color = 0x7ee2a0;
+        } else if (o->Location.Status == ODID_STATUS_EMERGENCY) {
+            color = 0xff9d9d;
+        } else {
+            color = 0xe6edf3;
+        }
+        detail_kv(g, T_STATUS, status_str(o->Location.Status), color);
+        fmt_coord(buf, sizeof buf, o->Location.Latitude);
+        detail_kv(g, T_LAT, buf, 0xe6edf3);
+        fmt_coord(buf, sizeof buf, o->Location.Longitude);
+        detail_kv(g, T_LON, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m");
+        detail_kv(g, T_ALT_BARO, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");
+        detail_kv(g, T_ALT_GEO, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.Height, "m");
+        detail_kv(g, T_HEIGHT, buf, 0xe6edf3);
+        detail_kv(g, T_HEIGHT_REF, height_ref_str(o->Location.HeightType), 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s");
+        detail_kv(g, T_SPEED_H, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");
+        detail_kv(g, T_SPEED_V, buf, 0xe6edf3);
+        snprintf(buf, sizeof buf, "%d°", (int)(o->Location.Direction + 0.5f));
+        detail_kv(g, T_DIRECTION, buf, 0xe6edf3);
+
+        /* --- accuracy --- */
+        g = detail_group(s_detail_left, T(T_G_ACC));
+        detail_kv(g, T_ACC_H, horiz_acc_str(o->Location.HorizAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_V, vert_acc_str(o->Location.VertAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_BARO, vert_acc_str(o->Location.BaroAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_SPEED, speed_acc_str(o->Location.SpeedAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_TIME, time_acc_str(o->Location.TSAccuracy), 0xe6edf3);
+    }
+}
+
+static void operator_group(const ODID_UAS_Data *o)
+{
+    char buf[96];
+    lv_obj_t *g;
+    if (o->OperatorIDValid || o->SystemValid) {
+        g = detail_group(s_detail_right, T(T_G_OPERATOR));
+        if (o->OperatorIDValid) {
+            detail_kv(g, T_OP_ID, o->OperatorID.OperatorId, 0xe6edf3);
+        }
+        if (o->SystemValid) {
+            detail_kv(g, T_OP_LOC, op_loc_str(o->System.OperatorLocationType), 0xe6edf3);
+            fmt_coord(buf, sizeof buf, o->System.OperatorLatitude);
+            detail_kv(g, T_OP_LAT, buf, 0xe6edf3);
+            fmt_coord(buf, sizeof buf, o->System.OperatorLongitude);
+            detail_kv(g, T_OP_LON, buf, 0xe6edf3);
+            fmt_1dp(buf, sizeof buf, o->System.OperatorAltitudeGeo, "m");
+            detail_kv(g, T_OP_ALT, buf, 0xe6edf3);
+            if (o->System.AreaCount > 1) {
+                snprintf(buf, sizeof buf, "%u", (unsigned)o->System.AreaCount);
+                detail_kv(g, T_OP_AREA, buf, 0xe6edf3);
+            } else {
+                detail_kv(g, T_OP_AREA, T(T_UNDECLARED), 0x6b7480);
+            }
+        }
+    }
+}
+
+/* Reception: what we know because we heard it, not because it said so. */
+static void reception_group(const rid_aircraft_t *a)
+{
+    char buf[96];
+    lv_obj_t *g;
+    g = detail_group(s_detail_right, T(T_G_RX));
+    buf[0] = '\0';
+    for (int i = 0; i < ODID_TECH_COUNT; i++) {
+        if (!(a->tech_seen & (1u << i))) {
+            continue;
+        }
+        if (buf[0]) {
+            strncat(buf, ", ", sizeof buf - strlen(buf) - 1);
+        }
+        strncat(buf, odid_tech_name((odid_tech_t)i), sizeof buf - strlen(buf) - 1);
+    }
+    detail_kv(g, T_TECHS_SEEN, buf[0] ? buf : T(T_UNKNOWN), 0xe6edf3);
+    if (a->channel) {
+        snprintf(buf, sizeof buf, "%u", (unsigned)a->channel);
+        detail_kv(g, T_CHANNEL, buf, 0xe6edf3);
+    }
+    snprintf(buf, sizeof buf, "%lu", (unsigned long)a->msg_count);
+    detail_kv(g, T_MSGS, buf, 0xe6edf3);
+    snprintf(
+        buf, sizeof buf, T(T_AGO_FMT), (unsigned long)((uint32_t)(lv_tick_get() - a->last_seen_ms) / 1000u));
+    detail_kv(g, T_SEEN, buf, 0xa0adbc);
+}
+
+static void map_button(lv_obj_t *root, const rid_aircraft_t *a, const ODID_UAS_Data *o)
+{
+    if (rid_has_position(a)) {
+        s_map_lat = o->Location.Latitude;
+        s_map_lon = o->Location.Longitude;
+        /* Opened from the map's card, "Back to map" at the top is already
+         * the way there: a second map button would be the same place twice. */
+        if (!s_detail_updating && !(s_map_origin && app_maps_has_return())) {
+            lv_obj_t *b = lv_button_create(root);
+            lv_obj_set_width(b, LV_PCT(100));
+            lv_obj_set_height(b, 50);
+            lv_obj_set_style_bg_color(b, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+            lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
+            lv_obj_t *bl = lv_label_create(b);
+            lv_label_set_text(bl, T(T_VIEW_MAP));
+            lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+            lv_obj_center(bl);
+        }
+    }
+}
+
 static void detail_build(lv_obj_t *root)
 {
     s_detail_value_n = 0;
@@ -320,7 +526,8 @@ static void detail_build(lv_obj_t *root)
         lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
         lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *label = lv_label_create(back);
-        lv_label_set_text(label, T(T_RETURN_MAP)); lv_obj_center(label);
+        lv_label_set_text(label, T(T_RETURN_MAP));
+        lv_obj_center(label);
     }
 
     const rid_aircraft_t *a = detail_find();
@@ -352,9 +559,8 @@ static void detail_build(lv_obj_t *root)
     }
 
     if (a->has_addr) {
-        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X · %lu %s",
-                 a->addr[0], a->addr[1], a->addr[2], a->addr[3], a->addr[4], a->addr[5],
-                 (unsigned long)a->msg_count, T(T_MSGS));
+        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X · %lu %s", a->addr[0], a->addr[1],
+            a->addr[2], a->addr[3], a->addr[4], a->addr[5], (unsigned long)a->msg_count, T(T_MSGS));
         lv_obj_t *sub = s_detail_updating ? s_detail_sub : lv_label_create(root);
         s_detail_sub = sub;
         detail_text(sub, buf);
@@ -364,23 +570,7 @@ static void detail_build(lv_obj_t *root)
         lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_WRAP);
     }
 
-    if (!s_detail_updating) {
-        s_detail_columns = plain(root);
-        lv_obj_set_width(s_detail_columns, LV_PCT(100));
-        lv_obj_set_height(s_detail_columns, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_row(s_detail_columns, 18, LV_PART_MAIN);
-        lv_obj_set_flex_align(s_detail_columns, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                             LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        s_detail_left = plain(s_detail_columns);
-        s_detail_right = plain(s_detail_columns);
-        lv_obj_t *columns[] = {s_detail_left, s_detail_right};
-        for (size_t i = 0; i < 2; i++) {
-            lv_obj_set_height(columns[i], LV_SIZE_CONTENT);
-            lv_obj_set_flex_flow(columns[i], LV_FLEX_FLOW_COLUMN);
-            lv_obj_set_style_pad_row(columns[i], 18, LV_PART_MAIN);
-        }
-        detail_layout();
-    }
+    columns_build(root);
 
     const ODID_UAS_Data *o = &a->odid;
 
@@ -406,30 +596,7 @@ static void detail_build(lv_obj_t *root)
     }
 
     /* --- position and movement --- */
-    if (o->LocationValid) {
-        g = detail_group(s_detail_left, T(T_G_POS));
-        detail_kv(g, T_STATUS, status_str(o->Location.Status),
-           o->Location.Status == ODID_STATUS_AIRBORNE ? 0x7ee2a0 :
-           o->Location.Status == ODID_STATUS_EMERGENCY ? 0xff9d9d : 0xe6edf3);
-        fmt_coord(buf, sizeof buf, o->Location.Latitude);  detail_kv(g, T_LAT, buf, 0xe6edf3);
-        fmt_coord(buf, sizeof buf, o->Location.Longitude); detail_kv(g, T_LON, buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m"); detail_kv(g, T_ALT_BARO, buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");  detail_kv(g, T_ALT_GEO, buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.Height, "m");       detail_kv(g, T_HEIGHT, buf, 0xe6edf3);
-        detail_kv(g, T_HEIGHT_REF, height_ref_str(o->Location.HeightType), 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s"); detail_kv(g, T_SPEED_H, buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");   detail_kv(g, T_SPEED_V, buf, 0xe6edf3);
-        snprintf(buf, sizeof buf, "%d°", (int)(o->Location.Direction + 0.5f));
-        detail_kv(g, T_DIRECTION, buf, 0xe6edf3);
-
-        /* --- accuracy --- */
-        g = detail_group(s_detail_left, T(T_G_ACC));
-        detail_kv(g, T_ACC_H, horiz_acc_str(o->Location.HorizAccuracy), 0xe6edf3);
-        detail_kv(g, T_ACC_V, vert_acc_str(o->Location.VertAccuracy), 0xe6edf3);
-        detail_kv(g, T_ACC_BARO, vert_acc_str(o->Location.BaroAccuracy), 0xe6edf3);
-        detail_kv(g, T_ACC_SPEED, speed_acc_str(o->Location.SpeedAccuracy), 0xe6edf3);
-        detail_kv(g, T_ACC_TIME, time_acc_str(o->Location.TSAccuracy), 0xe6edf3);
-    }
+    position_groups(o);
 
     /* --- self id --- */
     if (o->SelfIDValid) {
@@ -439,72 +606,22 @@ static void detail_build(lv_obj_t *root)
     }
 
     /* --- operator --- */
-    if (o->OperatorIDValid || o->SystemValid) {
-        g = detail_group(s_detail_right, T(T_G_OPERATOR));
-        if (o->OperatorIDValid) detail_kv(g, T_OP_ID, o->OperatorID.OperatorId, 0xe6edf3);
-        if (o->SystemValid) {
-            detail_kv(g, T_OP_LOC, op_loc_str(o->System.OperatorLocationType), 0xe6edf3);
-            fmt_coord(buf, sizeof buf, o->System.OperatorLatitude);
-            detail_kv(g, T_OP_LAT, buf, 0xe6edf3);
-            fmt_coord(buf, sizeof buf, o->System.OperatorLongitude);
-            detail_kv(g, T_OP_LON, buf, 0xe6edf3);
-            fmt_1dp(buf, sizeof buf, o->System.OperatorAltitudeGeo, "m");
-            detail_kv(g, T_OP_ALT, buf, 0xe6edf3);
-            if (o->System.AreaCount > 1) {
-                snprintf(buf, sizeof buf, "%u", (unsigned)o->System.AreaCount);
-                detail_kv(g, T_OP_AREA, buf, 0xe6edf3);
-            } else {
-                detail_kv(g, T_OP_AREA, T(T_UNDECLARED), 0x6b7480);
-            }
-        }
-    }
+    operator_group(o);
 
     /* --- reception: what we know because we heard it, not because it said so */
-    g = detail_group(s_detail_right, T(T_G_RX));
-    buf[0] = '\0';
-    for (int i = 0; i < ODID_TECH_COUNT; i++) {
-        if (!(a->tech_seen & (1u << i))) continue;
-        if (buf[0]) strncat(buf, ", ", sizeof buf - strlen(buf) - 1);
-        strncat(buf, odid_tech_name((odid_tech_t)i), sizeof buf - strlen(buf) - 1);
-    }
-    detail_kv(g, T_TECHS_SEEN, buf[0] ? buf : T(T_UNKNOWN), 0xe6edf3);
-    if (a->channel) {
-        snprintf(buf, sizeof buf, "%u", (unsigned)a->channel);
-        detail_kv(g, T_CHANNEL, buf, 0xe6edf3);
-    }
-    snprintf(buf, sizeof buf, "%lu", (unsigned long)a->msg_count);
-    detail_kv(g, T_MSGS, buf, 0xe6edf3);
-    snprintf(buf, sizeof buf, T(T_AGO_FMT),
-             (unsigned long)((uint32_t)(lv_tick_get() - a->last_seen_ms) / 1000u));
-    detail_kv(g, T_SEEN, buf, 0xa0adbc);
+    reception_group(a);
 
     /* Handing the aircraft to Maps rather than drawing a second map here: the
      * one that exists already has the tiles, the pan and the zoom. Offered only
      * when there is a position to centre on. */
-    if (rid_has_position(a)) {
-        s_map_lat = o->Location.Latitude;
-        s_map_lon = o->Location.Longitude;
-        /* Opened from the map's card, "Back to map" at the top is already
-         * the way there: a second map button would be the same place twice. */
-        if (!s_detail_updating && !(s_map_origin && app_maps_has_return())) {
-            lv_obj_t *b = lv_button_create(root);
-            lv_obj_set_width(b, LV_PCT(100));
-            lv_obj_set_height(b, 50);
-            lv_obj_set_style_bg_color(b, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-            lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
-            lv_obj_t *bl = lv_label_create(b);
-            lv_label_set_text(bl, T(T_VIEW_MAP));
-            lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-            lv_obj_center(bl);
-        }
-    }
+    map_button(root, a, o);
 
     s_detail_shape = detail_shape(a);
     s_detail_has_addr = a->has_addr;
-    if (a->has_addr) memcpy(s_detail_addr, a->addr, sizeof s_detail_addr);
+    if (a->has_addr) {
+        memcpy(s_detail_addr, a->addr, sizeof s_detail_addr);
+    }
 }
-
 
 /* Every condition that adds widgets belongs in this signature. A new section
  * requires a rebuild; ordinary values only update existing labels. The high
@@ -512,13 +629,16 @@ static void detail_build(lv_obj_t *root)
 static uint16_t detail_shape(const rid_aircraft_t *a)
 {
     const ODID_UAS_Data *o = &a->odid;
-    return (uint16_t)(0x8000 | (o->BasicIDValid[0] ? 1 : 0) | (o->LocationValid ? 2 : 0) |
-                     (o->SelfIDValid ? 4 : 0) | (o->SystemValid ? 8 : 0) |
-                     (o->OperatorIDValid ? 16 : 0) |
-                     (a->has_addr ? 32 : 0) | (a->channel ? 64 : 0) |
-                     (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU ? 128 : 0) |
-                     (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU && o->System.ClassEU > 0 ? 256 : 0) |
-                     (rid_has_position(a) ? 512 : 0));
+    return (
+        uint16_t)(0x8000 | (o->BasicIDValid[0] ? 1 : 0) | (o->LocationValid ? 2 : 0) |
+                  (o->SelfIDValid ? 4 : 0) | (o->SystemValid ? 8 : 0) | (o->OperatorIDValid ? 16 : 0) |
+                  (a->has_addr ? 32 : 0) | (a->channel ? 64 : 0) |
+                  (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU ? 128 : 0) |
+                  (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU &&
+                              o->System.ClassEU > 0
+                          ? 256
+                          : 0) |
+                  (rid_has_position(a) ? 512 : 0));
 }
 
 static const rid_aircraft_t *detail_find(void)
@@ -527,7 +647,9 @@ static const rid_aircraft_t *detail_find(void)
     for (size_t i = 0; i < t->n; i++) {
         char key[ODID_ID_SIZE + 1];
         rid_key(&t->e[i], key, sizeof key);
-        if (strcmp(key, s_detail_id) == 0) return &t->e[i];
+        if (strcmp(key, s_detail_id) == 0) {
+            return &t->e[i];
+        }
     }
     /* Basic ID can promote an entry initially opened under its MAC key. */
     if (s_detail_has_addr) {
@@ -547,7 +669,9 @@ static void detail_tick(lv_timer_t *t)
     svc_scan_poll(lv_tick_get());
 
     lv_obj_t *root = s_detail_root;
-    if (!root) return;
+    if (!root) {
+        return;
+    }
     const rid_aircraft_t *a = detail_find();
     uint16_t shape = a ? detail_shape(a) : 0;
     int32_t keep = lv_obj_get_scroll_y(root);
@@ -572,13 +696,18 @@ static void detail_create(lv_obj_t *root)
     s_detail_has_addr = false;
     detail_build(root);
     lv_obj_add_event_cb(root, detail_resize, LV_EVENT_SIZE_CHANGED, NULL);
-    if (s_detail_tick) lv_timer_delete(s_detail_tick);
+    if (s_detail_tick) {
+        lv_timer_delete(s_detail_tick);
+    }
     s_detail_tick = lv_timer_create(detail_tick, 1000, NULL);
 }
 
 static void detail_destroy(void)
 {
-    if (s_detail_tick) { lv_timer_delete(s_detail_tick); s_detail_tick = NULL; }
+    if (s_detail_tick) {
+        lv_timer_delete(s_detail_tick);
+        s_detail_tick = NULL;
+    }
     s_detail_root = s_detail_columns = s_detail_left = s_detail_right = NULL;
     memset(s_detail_values, 0, sizeof s_detail_values);
     s_detail_title = s_detail_sub = NULL;
@@ -586,11 +715,16 @@ static void detail_destroy(void)
     s_detail_has_addr = false;
 }
 
-void traffic_rid_detail_destroy(void) { detail_destroy(); }
+void traffic_rid_detail_destroy(void)
+{
+    detail_destroy();
+}
 
 void traffic_rid_open(const char *key)
 {
-    if (!key || !key[0]) return;
+    if (!key || !key[0]) {
+        return;
+    }
     s_map_origin = false;
     snprintf(s_detail_id, sizeof s_detail_id, "%s", key);
     os_view_t v = {.on_create = detail_create, .on_destroy = detail_destroy};
@@ -599,8 +733,7 @@ void traffic_rid_open(const char *key)
 
 /* ------------------------------------------------------------------ items */
 
-size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon,
-                         uint32_t now)
+size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon, uint32_t now)
 {
     svc_scan_poll(now);
     const rid_table_t *t = svc_scan_aircraft();
@@ -624,17 +757,26 @@ size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         }
         it->alarm = located && a->odid.Location.Status == ODID_STATUS_EMERGENCY;
         if (located && ref) {
-            const double d = adsb_distance_m(rlat, rlon, a->odid.Location.Latitude,
-                                             a->odid.Location.Longitude);
-            const double b = adsb_bearing_deg(rlat, rlon, a->odid.Location.Latitude,
-                                              a->odid.Location.Longitude);
+            const double d =
+                adsb_distance_m(rlat, rlon, a->odid.Location.Latitude, a->odid.Location.Longitude);
+            const double b =
+                adsb_bearing_deg(rlat, rlon, a->odid.Location.Latitude, a->odid.Location.Longitude);
             static const char *const P[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
             char km[24];
-            if (d < 10000) snprintf(km, sizeof km, "%.1f km", d / 1000.0);
-            else snprintf(km, sizeof km, "%.0f km", d / 1000.0);
-            if (dec_sep() != '.') for (char *q = km; *q; q++) if (*q == '.') *q = dec_sep();
+            if (d < 10000) {
+                snprintf(km, sizeof km, "%.1f km", d / 1000.0);
+            } else {
+                snprintf(km, sizeof km, "%.0f km", d / 1000.0);
+            }
+            if (dec_sep() != '.') {
+                for (char *q = km; *q; q++) {
+                    if (*q == '.') {
+                        *q = dec_sep();
+                    }
+                }
+            }
             snprintf(it->where, sizeof it->where, "%s %s \xC2\xB7 %d dBm", km,
-                     P[((int)floor((b + 22.5) / 45.0)) & 7], a->rssi);
+                P[((int)floor((b + 22.5) / 45.0)) & 7], a->rssi);
         } else if (!located) {
             snprintf(it->where, sizeof it->where, "%s", T(T_NO_POS));
             it->where_warn = true;
@@ -644,13 +786,14 @@ size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         it->has_pos = located;
         it->lat = a->odid.Location.Latitude;
         it->lon = a->odid.Location.Longitude;
-        it->has_track = located && a->odid.Location.Direction >= MIN_DIR &&
-                        a->odid.Location.Direction <= MAX_DIR;
+        it->has_track =
+            located && a->odid.Location.Direction >= MIN_DIR && a->odid.Location.Direction <= MAX_DIR;
         it->track_deg = a->odid.Location.Direction;
         it->colour = AIR_MARK_RID_COLOUR;
         snprintf(it->radar_name, sizeof it->radar_name, "%s", it->key);
-        if (located)
+        if (located) {
             snprintf(it->radar_alt, sizeof it->radar_alt, "%d m", (int)lroundf(a->odid.Location.Height));
+        }
         it->age_ms = (uint32_t)(now - a->last_seen_ms);
     }
     return n;
@@ -661,13 +804,16 @@ size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
  * thinner copy of itself. */
 static void show_detail(const char *key)
 {
-    if (!key || !key[0]) return;
+    if (!key || !key[0]) {
+        return;
+    }
     snprintf(s_detail_id, sizeof s_detail_id, "%s", key);
     os_app_open(TRAFFIC_APP_ID);
-    if (strcmp(os_app_current(), TRAFFIC_APP_ID) != 0) return;
+    if (strcmp(os_app_current(), TRAFFIC_APP_ID) != 0) {
+        return;
+    }
     s_map_origin = true;
-    os_view_t v = {.on_create = detail_create, .on_destroy = detail_destroy,
-                   .on_back = detail_back};
+    os_view_t v = {.on_create = detail_create, .on_destroy = detail_destroy, .on_back = detail_back};
     os_view_push(&v);
 }
 

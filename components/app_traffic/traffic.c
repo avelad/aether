@@ -58,19 +58,25 @@ static const char *T(int id)
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
-static const char *traffic_name(void) { return T(T_NAME); }
+static const char *traffic_name(void)
+{
+    return T(T_NAME);
+}
 
-bool traffic_reference(double *lat, double *lon) { return svc_adsb_reference(lat, lon); }
+bool traffic_reference(double *lat, double *lon)
+{
+    return svc_adsb_reference(lat, lon);
+}
 
 /* --------------------------------------------------------------- palette */
 
-#define C_TEXT    0xe6edf3
-#define C_DIM     0x98a5b4
-#define C_CARD    0x161b22
-#define C_EDGE    0x29323e
-#define C_ACCENT  0x1f6feb
-#define C_AMBER   0xf0b849
-#define C_RED     0xff7b72
+#define C_TEXT   0xe6edf3
+#define C_DIM    0x98a5b4
+#define C_CARD   0x161b22
+#define C_EDGE   0x29323e
+#define C_ACCENT 0x1f6feb
+#define C_AMBER  0xf0b849
+#define C_RED    0xff7b72
 
 /* The source's tag on a row: a name, and a colour to find it by. */
 static const char *const SRC_TAG[TR_SRC_COUNT] = {"RID", "ADS-B", "FLARM", "ADS-L", "FANET"};
@@ -87,19 +93,34 @@ static const int MARK_NAME[] = {
     [AIR_MARK_PARACHUTE] = T_KIND_PARACHUTE,
 };
 
-static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
+static char dec_sep(void)
+{
+    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
+}
 
 static void localise(char *s)
 {
-    if (dec_sep() == '.') return;
-    for (; *s; s++) if (*s == '.') *s = dec_sep();
+    if (dec_sep() == '.') {
+        return;
+    }
+    for (; *s; s++) {
+        if (*s == '.') {
+            *s = dec_sep();
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ state */
 
 #define MAX_ITEMS (RID_MAX + ADSB_MAX + SVC_AIR_MAX)
-enum { TAB_LIST, TAB_RADAR, TAB_MONITOR };
-enum { DEFAULT_RANGE_LEVEL = 6 };
+enum {
+    TAB_LIST,
+    TAB_RADAR,
+    TAB_MONITOR
+};
+enum {
+    DEFAULT_RANGE_LEVEL = 6
+};
 static const int RANGE_KM[] = {1, 2, 5, 10, 20, 25, 50, 75, 100, 150, 200, 300, 400};
 
 static lv_obj_t *s_root, *s_header, *s_body, *s_list, *s_radar_box, *s_radar, *s_monitor;
@@ -151,7 +172,9 @@ static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
 
 static void set_text(lv_obj_t *l, const char *s)
 {
-    if (l && strcmp(lv_label_get_text(l), s) != 0) lv_label_set_text(l, s);
+    if (l && strcmp(lv_label_get_text(l), s) != 0) {
+        lv_label_set_text(l, s);
+    }
 }
 
 static lv_obj_t *chip(lv_obj_t *parent, const char *label, lv_event_cb_t cb, void *ud)
@@ -172,21 +195,30 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *label, lv_event_cb_t cb, voi
 
 static void chip_paint(lv_obj_t *b, bool on)
 {
-    if (b) lv_obj_set_style_bg_color(b, lv_color_hex(on ? C_ACCENT : 0x21262d), LV_PART_MAIN);
+    if (b) {
+        lv_obj_set_style_bg_color(b, lv_color_hex(on ? C_ACCENT : 0x21262d), LV_PART_MAIN);
+    }
 }
 
 /* What the LR2021 is set to, in the sheet's own words. */
 static const char *lr_name(svc_air_lr_t lr)
 {
     switch (lr) {
-    case SVC_AIR_LR_ADSB: return "ADS-B";
-    case SVC_AIR_LR_FSK: return T(T_FSK);
-    case SVC_AIR_LR_FANET: return "FANET";
-    default: return T(T_NOTHING);
+    case SVC_AIR_LR_ADSB:
+        return "ADS-B";
+    case SVC_AIR_LR_FSK:
+        return T(T_FSK);
+    case SVC_AIR_LR_FANET:
+        return "FANET";
+    default:
+        return T(T_NOTHING);
     }
 }
 
-static bool rid_on(void) { return os_radio_on(OS_RADIO_RID); }
+static bool rid_on(void)
+{
+    return os_radio_on(OS_RADIO_RID);
+}
 
 /* ---------------------------------------------------------------- sheet */
 
@@ -196,12 +228,19 @@ static void refresh(void);
 
 static void sheet_paint(void)
 {
-    if (!os_modal_is_open() || !s_sheet_rid) return;
-    if (rid_on()) lv_obj_add_state(s_sheet_rid, LV_STATE_CHECKED);
-    else lv_obj_remove_state(s_sheet_rid, LV_STATE_CHECKED);
+    if (!os_modal_is_open() || !s_sheet_rid) {
+        return;
+    }
+    if (rid_on()) {
+        lv_obj_add_state(s_sheet_rid, LV_STATE_CHECKED);
+    } else {
+        lv_obj_remove_state(s_sheet_rid, LV_STATE_CHECKED);
+    }
     lv_obj_set_hidden(s_sheet_wifi, rid_on() || !os_radio_on(OS_RADIO_WIFI));
     for (int i = 0; i < SVC_AIR_LR_COUNT; i++) {
-        if (!s_sheet_lr[i]) continue;
+        if (!s_sheet_lr[i]) {
+            continue;
+        }
         lv_obj_t *check = lv_obj_get_child(s_sheet_lr[i], 1);
         lv_obj_set_style_opa(check, (int)svc_air_lr() == i ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
     }
@@ -275,8 +314,8 @@ static void sheet_open(lv_event_t *e)
     if (svc_air_lr_available()) {
         lv_obj_t *head = sheet_caption(card, T(T_LR_GROUP));
         lv_obj_set_style_pad_top(head, 16, LV_PART_MAIN);
-        static const svc_air_lr_t ORDER[] = {SVC_AIR_LR_OFF, SVC_AIR_LR_ADSB, SVC_AIR_LR_FSK,
-                                             SVC_AIR_LR_FANET};
+        static const svc_air_lr_t ORDER[] = {
+            SVC_AIR_LR_OFF, SVC_AIR_LR_ADSB, SVC_AIR_LR_FSK, SVC_AIR_LR_FANET};
         for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
             const svc_air_lr_t lr = ORDER[i];
             lv_obj_t *row = sheet_row(card);
@@ -298,35 +337,52 @@ static void row_clicked(lv_event_t *e)
     const trow_t *r = lv_event_get_user_data(e);
     os_haptic_tick();
     switch (r->src) {
-    case TR_RID: traffic_rid_open(r->key); break;
-    case TR_ADSB: traffic_adsb_open(r->id); break;
-    case TR_FLARM: traffic_868_open(SVC_AIR_FLARM, r->id); break;
-    case TR_ADSL: traffic_868_open(SVC_AIR_ADSL, r->id); break;
-    default: traffic_868_open(SVC_AIR_FANET, r->id); break;
+    case TR_RID:
+        traffic_rid_open(r->key);
+        break;
+    case TR_ADSB:
+        traffic_adsb_open(r->id);
+        break;
+    case TR_FLARM:
+        traffic_868_open(SVC_AIR_FLARM, r->id);
+        break;
+    case TR_ADSL:
+        traffic_868_open(SVC_AIR_ADSL, r->id);
+        break;
+    default:
+        traffic_868_open(SVC_AIR_FANET, r->id);
+        break;
     }
 }
 
 static bool row_is(const trow_t *r, const tr_item_t *it)
 {
-    if (!r->row || r->src != it->src) return false;
+    if (!r->row || r->src != it->src) {
+        return false;
+    }
     return it->src == TR_RID ? strcmp(r->key, it->key) == 0 : r->id == it->id;
 }
 
 static trow_t *row_find(const tr_item_t *it)
 {
-    for (size_t i = 0; i < MAX_ITEMS; i++)
-        if (row_is(&s_rows[i], it)) return &s_rows[i];
+    for (size_t i = 0; i < MAX_ITEMS; i++) {
+        if (row_is(&s_rows[i], it)) {
+            return &s_rows[i];
+        }
+    }
     return NULL;
 }
 
 static void row_marker_draw(lv_event_t *e)
 {
     const trow_t *r = lv_event_get_user_data(e);
-    if (r->mark == AIR_MARK_UNKNOWN) return;
+    if (r->mark == AIR_MARK_UNKNOWN) {
+        return;
+    }
     lv_area_t a;
     lv_obj_get_coords(r->marker, &a);
-    air_mark_draw(lv_event_get_layer(e), a.x1 + AIR_MARK_SIZE / 2, a.y1 + AIR_MARK_SIZE / 2,
-                  AIR_MARK_SIZE, r->mark, AIR_MARK_NO_TRACK, r->colour, false);
+    air_mark_draw(lv_event_get_layer(e), a.x1 + AIR_MARK_SIZE / 2, a.y1 + AIR_MARK_SIZE / 2, AIR_MARK_SIZE,
+        r->mark, AIR_MARK_NO_TRACK, r->colour, false);
 }
 
 static lv_obj_t *row_line(lv_obj_t *row)
@@ -394,8 +450,7 @@ static void row_paint(trow_t *r, const tr_item_t *it)
         lv_obj_invalidate(r->marker);
     }
     set_text(r->title, it->title);
-    lv_obj_set_style_text_color(r->title, lv_color_hex(it->title_dim ? 0xb3becb : 0xffffff),
-                                LV_PART_MAIN);
+    lv_obj_set_style_text_color(r->title, lv_color_hex(it->title_dim ? 0xb3becb : 0xffffff), LV_PART_MAIN);
     set_text(r->tag, SRC_TAG[it->src]);
     lv_obj_set_style_bg_color(r->tag, lv_color_hex(SRC_COLOUR[it->src]), LV_PART_MAIN);
     if (!it->sub[0]) {
@@ -411,8 +466,7 @@ static void row_paint(trow_t *r, const tr_item_t *it)
     lv_obj_set_hidden(r->alt, it->alt[0] == '\0');
     lv_obj_set_style_text_color(r->alt, lv_color_hex(it->alt_colour), LV_PART_MAIN);
     set_text(r->where, it->where);
-    lv_obj_set_style_text_color(r->where, lv_color_hex(it->where_warn ? C_AMBER : C_DIM),
-                                LV_PART_MAIN);
+    lv_obj_set_style_text_color(r->where, lv_color_hex(it->where_warn ? C_AMBER : C_DIM), LV_PART_MAIN);
     lv_obj_set_style_border_color(r->row, lv_color_hex(it->alarm ? C_RED : C_EDGE), LV_PART_MAIN);
     lv_obj_set_style_border_width(r->row, it->alarm ? 3 : 1, LV_PART_MAIN);
 }
@@ -421,8 +475,12 @@ static void row_paint(trow_t *r, const tr_item_t *it)
  * most recently heard first. */
 static double sort_key(const tr_item_t *it, bool ref, double rlat, double rlon)
 {
-    if (it->has_pos && ref) return adsb_distance_m(rlat, rlon, it->lat, it->lon);
-    if (it->has_pos) return 1e7;
+    if (it->has_pos && ref) {
+        return adsb_distance_m(rlat, rlon, it->lat, it->lon);
+    }
+    if (it->has_pos) {
+        return 1e7;
+    }
     return 2e7 + (double)it->age_ms;
 }
 
@@ -430,10 +488,17 @@ static double sort_key(const tr_item_t *it, bool ref, double rlat, double rlon)
 static int s_empty_kind;
 static void empty_show(int kind)
 {
-    if (kind == s_empty_kind) return;
-    if (s_empty) { lv_obj_delete(s_empty); s_empty = NULL; }
+    if (kind == s_empty_kind) {
+        return;
+    }
+    if (s_empty) {
+        lv_obj_delete(s_empty);
+        s_empty = NULL;
+    }
     s_empty_kind = kind;
-    if (!kind) return;
+    if (!kind) {
+        return;
+    }
     s_empty = kind == 1 ? os_empty(s_list, T(T_EMPTY_OFF), T(T_EMPTY_OFF_HINT))
                         : os_empty(s_list, T(T_EMPTY_TITLE), T(T_EMPTY_HINT));
     lv_obj_set_style_pad_top(s_empty, 32, LV_PART_MAIN);
@@ -441,23 +506,39 @@ static void empty_show(int kind)
     lv_obj_move_to_index(s_empty, 0);
 }
 
-static bool lr_on(void) { return svc_air_lr() != SVC_AIR_LR_OFF; }
+static bool lr_on(void)
+{
+    return svc_air_lr() != SVC_AIR_LR_OFF;
+}
 
 static void gather(bool ref, double rlat, double rlon, uint32_t now)
 {
     s_item_n = 0;
-    if (rid_on())
+    if (rid_on()) {
         s_item_n += traffic_rid_items(s_items + s_item_n, MAX_ITEMS - s_item_n, ref, rlat, rlon, now);
-    if (svc_air_lr() == SVC_AIR_LR_ADSB)
+    }
+    if (svc_air_lr() == SVC_AIR_LR_ADSB) {
         s_item_n += traffic_adsb_items(s_items + s_item_n, MAX_ITEMS - s_item_n, ref, rlat, rlon, now);
-    if (svc_air_lr() == SVC_AIR_LR_FSK || svc_air_lr() == SVC_AIR_LR_FANET)
+    }
+    if (svc_air_lr() == SVC_AIR_LR_FSK || svc_air_lr() == SVC_AIR_LR_FANET) {
         s_item_n += traffic_868_items(s_items + s_item_n, MAX_ITEMS - s_item_n, ref, rlat, rlon, now);
+    }
 }
 
 static void sync_list(bool ref, double rlat, double rlon)
 {
-    empty_show(!rid_on() && !lr_on() ? 1 : s_item_n == 0 ? 2 : 0);
-    for (size_t i = 0; i < MAX_ITEMS; i++) s_rows[i].live = false;
+    int reason;
+    if (!rid_on() && !lr_on()) {
+        reason = 1;
+    } else if (s_item_n == 0) {
+        reason = 2;
+    } else {
+        reason = 0;
+    }
+    empty_show(reason);
+    for (size_t i = 0; i < MAX_ITEMS; i++) {
+        s_rows[i].live = false;
+    }
 
     static size_t order[MAX_ITEMS];
     static double keyv[MAX_ITEMS];
@@ -480,8 +561,15 @@ static void sync_list(bool ref, double rlat, double rlon)
         const tr_item_t *it = &s_items[order[pos]];
         trow_t *r = row_find(it);
         if (!r) {
-            for (size_t j = 0; j < MAX_ITEMS; j++) if (!s_rows[j].row) { r = &s_rows[j]; break; }
-            if (!r) continue;
+            for (size_t j = 0; j < MAX_ITEMS; j++) {
+                if (!s_rows[j].row) {
+                    r = &s_rows[j];
+                    break;
+                }
+            }
+            if (!r) {
+                continue;
+            }
             memset(r, 0, sizeof *r);
             r->src = it->src;
             r->id = it->id;
@@ -491,10 +579,14 @@ static void sync_list(bool ref, double rlat, double rlon)
         r->live = true;
         row_paint(r, it);
         const uint32_t want = (uint32_t)pos + (s_empty ? 1u : 0u);
-        if ((uint32_t)lv_obj_get_index(r->row) != want) lv_obj_move_to_index(r->row, (int32_t)want);
+        if ((uint32_t)lv_obj_get_index(r->row) != want) {
+            lv_obj_move_to_index(r->row, (int32_t)want);
+        }
     }
     for (size_t i = 0; i < MAX_ITEMS; i++) {
-        if (!s_rows[i].row || s_rows[i].live) continue;
+        if (!s_rows[i].row || s_rows[i].live) {
+            continue;
+        }
         lv_obj_delete(s_rows[i].row);
         memset(&s_rows[i], 0, sizeof s_rows[i]);
     }
@@ -518,17 +610,22 @@ static bool radar_overlaps(const lv_area_t *a, const lv_area_t *b)
     return a->x1 <= b->x2 && b->x1 <= a->x2 && a->y1 <= b->y2 && b->y1 <= a->y2;
 }
 
-static bool radar_label_fits(const lv_area_t *label, const lv_area_t *view,
-                             const lv_area_t *reserved, size_t reserved_n, size_t count)
+static bool radar_label_fits(
+    const lv_area_t *label, const lv_area_t *view, const lv_area_t *reserved, size_t reserved_n, size_t count)
 {
-    if (label->x1 < view->x1 || label->x2 > view->x2 ||
-        label->y1 < view->y1 || label->y2 > view->y2) return false;
-    for (size_t i = 0; i < reserved_n; i++)
-        if (radar_overlaps(label, &reserved[i])) return false;
+    if (label->x1 < view->x1 || label->x2 > view->x2 || label->y1 < view->y1 || label->y2 > view->y2) {
+        return false;
+    }
+    for (size_t i = 0; i < reserved_n; i++) {
+        if (radar_overlaps(label, &reserved[i])) {
+            return false;
+        }
+    }
     for (size_t i = 0; i < count; i++) {
         const radar_contact_t *c = &s_radar_contacts[i];
-        if (radar_overlaps(label, &c->marker) ||
-            (c->labelled && radar_overlaps(label, &c->label))) return false;
+        if (radar_overlaps(label, &c->marker) || (c->labelled && radar_overlaps(label, &c->label))) {
+            return false;
+        }
     }
     return true;
 }
@@ -539,19 +636,29 @@ static void radar_draw(lv_event_t *e)
     lv_layer_t *layer = lv_event_get_layer(e);
     lv_area_t a;
     lv_obj_get_coords(obj, &a);
-    const int32_t w = lv_area_get_width(&a), h = lv_area_get_height(&a);
-    const int32_t cx = a.x1 + w / 2, cy = a.y1 + h / 2;
+    const int32_t w = lv_area_get_width(&a);
+    const int32_t h = lv_area_get_height(&a);
+    const int32_t cx = a.x1 + w / 2;
+    const int32_t cy = a.y1 + h / 2;
     const int32_t R = (w < h ? w : h) / 2 - 24;
-    if (R < 40) return;
+    if (R < 40) {
+        return;
+    }
 
-    double rlat, rlon;
-    if (!traffic_reference(&rlat, &rlon)) return;
+    double rlat;
+    double rlon;
+    if (!traffic_reference(&rlat, &rlon)) {
+        return;
+    }
 
     lv_draw_arc_dsc_t ring;
     lv_draw_arc_dsc_init(&ring);
-    ring.center.x = cx; ring.center.y = cy;
-    ring.color = lv_color_hex(0x2a3d55); ring.width = 2;
-    ring.start_angle = 0; ring.end_angle = 360;
+    ring.center.x = cx;
+    ring.center.y = cy;
+    ring.color = lv_color_hex(0x2a3d55);
+    ring.width = 2;
+    ring.start_angle = 0;
+    ring.end_angle = 360;
     lv_draw_label_dsc_t lab;
     lv_draw_label_dsc_init(&lab);
     lab.font = &aether_font_16;
@@ -565,8 +672,11 @@ static void radar_draw(lv_event_t *e)
         lv_draw_arc(layer, &ring);
         char t[16];
         const double km = range_km * frac[i];
-        if (km < 1.0) snprintf(t, sizeof t, "%.0f m", km * 1000.0);
-        else snprintf(t, sizeof t, "%g km", km);
+        if (km < 1.0) {
+            snprintf(t, sizeof t, "%.0f m", km * 1000.0);
+        } else {
+            snprintf(t, sizeof t, "%g km", km);
+        }
         localise(t);
         lab.text = t;
         lab.text_local = 1;
@@ -593,24 +703,30 @@ static void radar_draw(lv_event_t *e)
 
     const double range_m = range_km * 1000.0;
     const double scale = R / range_m;
-    if (svc_air_lr() == SVC_AIR_LR_ADSB)
+    if (svc_air_lr() == SVC_AIR_LR_ADSB) {
         traffic_adsb_trails(layer, cx, cy, scale, rlat, rlon, range_m);
+    }
 
     size_t count = 0;
     for (size_t i = 0; i < s_item_n; i++) {
         const tr_item_t *it = &s_items[i];
-        if (!it->has_pos) continue;
+        if (!it->has_pos) {
+            continue;
+        }
         const double d = adsb_distance_m(rlat, rlon, it->lat, it->lon);
-        if (d > range_m) continue;
+        if (d > range_m) {
+            continue;
+        }
         const double b = adsb_bearing_deg(rlat, rlon, it->lat, it->lon) * M_PI / 180.0;
         const int32_t px = cx + (int32_t)lround(sin(b) * d * scale);
         const int32_t py = cy - (int32_t)lround(cos(b) * d * scale);
 
         air_mark_draw(layer, px, py, AIR_MARK_SIZE, it->mark,
-                      it->has_track ? it->track_deg : AIR_MARK_NO_TRACK, it->colour, false);
+            it->has_track ? it->track_deg : AIR_MARK_NO_TRACK, it->colour, false);
         const int32_t reach = AIR_MARK_SIZE / 2 + (it->has_track ? 9 : 1);
         s_radar_contacts[count++] = (radar_contact_t){
-            .item = it, .point = {px, py},
+            .item = it,
+            .point = {px, py},
             .marker = {px - reach, py - reach, px + reach, py + reach},
         };
     }
@@ -620,17 +736,20 @@ static void radar_draw(lv_event_t *e)
     for (size_t i = 0; i < count; i++) {
         radar_contact_t *c = &s_radar_contacts[i];
         const tr_item_t *it = c->item;
-        const int32_t px = c->point.x, py = c->point.y;
+        const int32_t px = c->point.x;
+        const int32_t py = c->point.y;
         lv_draw_label_dsc_t nl;
         lv_draw_label_dsc_init(&nl);
         nl.font = &aether_font_20;
         nl.color = lv_color_hex(it->colour);
         nl.text = it->radar_name;
         nl.text_local = 1;
-        lv_point_t name, alt = {0};
+        lv_point_t name;
+        lv_point_t alt = {0};
         lv_text_get_size(&name, nl.text, nl.font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (it->radar_alt[0])
+        if (it->radar_alt[0]) {
             lv_text_get_size(&alt, it->radar_alt, &aether_font_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        }
         const int32_t width = LV_MAX(name.x, alt.x);
         const int32_t gap = it->has_track ? 24 : AIR_MARK_SIZE / 2 + 4;
         const int32_t sides[] = {px - gap - width, px + gap};
@@ -642,7 +761,9 @@ static void radar_draw(lv_event_t *e)
             lx = sides[1 - preferred];
             label.x1 = lx;
             label.x2 = lx + width - 1;
-            if (!radar_label_fits(&label, &a, reserved, reserved_n, count)) continue;
+            if (!radar_label_fits(&label, &a, reserved, reserved_n, count)) {
+                continue;
+            }
         }
         c->label = label;
         c->labelled = true;
@@ -661,7 +782,9 @@ static void radar_draw(lv_event_t *e)
 static void range_cb(lv_event_t *e)
 {
     const int32_t level = lv_slider_get_value(lv_event_get_target(e));
-    if (level == s_range_level) return;
+    if (level == s_range_level) {
+        return;
+    }
     s_range_level = level;
     lv_label_set_text_fmt(s_range_value, "%d km", RANGE_KM[level]);
     lv_obj_invalidate(s_radar);
@@ -672,7 +795,10 @@ static void gnss_on_cb(lv_event_t *e)
     (void)e;
     /* The person tapped a button that says so: the one place an app may. */
     svc_gnss_set_enabled(true);
-    if (!s_gnss_held) { svc_gnss_acquire(); s_gnss_held = true; }
+    if (!s_gnss_held) {
+        svc_gnss_acquire();
+        s_gnss_held = true;
+    }
     refresh();
 }
 
@@ -682,8 +808,21 @@ static void gnss_on_cb(lv_event_t *e)
 static uint32_t s_mon_shape;
 static lv_obj_t *s_mon_val[16];
 static lv_obj_t *s_mon_recent, *s_mon_since;
-enum { M_RID, M_LR, M_FREQ, M_ANT, M_GPS, M_N_RID, M_N_ADSB, M_N_FLARM, M_N_ADSL, M_N_FANET,
-       M_NOISE, M_RANGE, M_COUNT };
+enum {
+    M_RID,
+    M_LR,
+    M_FREQ,
+    M_ANT,
+    M_GPS,
+    M_N_RID,
+    M_N_ADSB,
+    M_N_FLARM,
+    M_N_ADSL,
+    M_N_FANET,
+    M_NOISE,
+    M_RANGE,
+    M_COUNT
+};
 
 static uint32_t mon_shape(void)
 {
@@ -743,22 +882,34 @@ static void mon_build(void)
     mon_row(c, M_RID, "Remote ID");
     if (svc_air_lr_available()) {
         mon_row(c, M_LR, "LR2021");
-        if (lr != SVC_AIR_LR_OFF) mon_row(c, M_FREQ, T(T_FREQ));
+        if (lr != SVC_AIR_LR_OFF) {
+            mon_row(c, M_FREQ, T(T_FREQ));
+        }
         mon_row(c, M_ANT, T(T_ANTENNA));
     }
     mon_row(c, M_GPS, T(T_GPS));
 
-    if (!rid_on() && lr == SVC_AIR_LR_OFF) return;
+    if (!rid_on() && lr == SVC_AIR_LR_OFF) {
+        return;
+    }
     c = mon_card(s_monitor, T(T_RECEIVED));
-    if (rid_on()) mon_row(c, M_N_RID, "Remote ID");
-    if (lr == SVC_AIR_LR_ADSB) mon_row(c, M_N_ADSB, "ADS-B");
+    if (rid_on()) {
+        mon_row(c, M_N_RID, "Remote ID");
+    }
+    if (lr == SVC_AIR_LR_ADSB) {
+        mon_row(c, M_N_ADSB, "ADS-B");
+    }
     if (lr == SVC_AIR_LR_FSK) {
         mon_row(c, M_N_FLARM, "FLARM");
         mon_row(c, M_N_ADSL, "ADS-L");
         mon_row(c, M_NOISE, T(T_NOISE));
     }
-    if (lr == SVC_AIR_LR_FANET) mon_row(c, M_N_FANET, "FANET");
-    if (lr == SVC_AIR_LR_FSK || lr == SVC_AIR_LR_FANET) mon_row(c, M_RANGE, T(T_SIGNAL_RANGE));
+    if (lr == SVC_AIR_LR_FANET) {
+        mon_row(c, M_N_FANET, "FANET");
+    }
+    if (lr == SVC_AIR_LR_FSK || lr == SVC_AIR_LR_FANET) {
+        mon_row(c, M_RANGE, T(T_SIGNAL_RANGE));
+    }
     s_mon_since = text(c, &aether_font_16, C_DIM);
 
     if (lr == SVC_AIR_LR_FSK || lr == SVC_AIR_LR_FANET) {
@@ -779,26 +930,36 @@ static void mon_build(void)
 
 static void mon_set(int slot, const char *s)
 {
-    if (s_mon_val[slot]) set_text(s_mon_val[slot], s);
+    if (s_mon_val[slot]) {
+        set_text(s_mon_val[slot], s);
+    }
 }
 
 static void mon_refresh(void)
 {
-    if (!s_monitor || lv_obj_is_hidden(s_monitor)) return;
-    if (mon_shape() != s_mon_shape) mon_build();
+    if (!s_monitor || lv_obj_is_hidden(s_monitor)) {
+        return;
+    }
+    if (mon_shape() != s_mon_shape) {
+        mon_build();
+    }
     char buf[96];
     const svc_air_lr_t lr = svc_air_lr();
     const svc_air_state_t st = svc_air_lr_state();
     mon_set(M_RID, T(rid_on() ? T_STATE_ON : T_STATE_OFF));
-    if (lr == SVC_AIR_LR_OFF) snprintf(buf, sizeof buf, "%s", T(T_NOTHING));
-    else snprintf(buf, sizeof buf, "%s \xC2\xB7 %s", lr_name(lr),
-                  T(st == SVC_AIR_BUSY ? T_STATE_PAUSED : T_STATE_ON));
+    if (lr == SVC_AIR_LR_OFF) {
+        snprintf(buf, sizeof buf, "%s", T(T_NOTHING));
+    } else {
+        snprintf(buf, sizeof buf, "%s \xC2\xB7 %s", lr_name(lr),
+            T(st == SVC_AIR_BUSY ? T_STATE_PAUSED : T_STATE_ON));
+    }
     mon_set(M_LR, buf);
     snprintf(buf, sizeof buf, "%.1f MHz", svc_air_lr_hz(lr) / 1e6);
     localise(buf);
     mon_set(M_FREQ, buf);
     mon_set(M_ANT, T(board_lora_antenna() == BOARD_ANT_EXTERNAL ? T_ANT_EXT : T_ANT_INT));
-    double rlat, rlon;
+    double rlat;
+    double rlon;
     mon_set(M_GPS, T(traffic_reference(&rlat, &rlon) ? T_GPS_FIX : T_GPS_NOFIX));
 
     svc_air_stats_t s;
@@ -810,7 +971,7 @@ static void mon_refresh(void)
     static const int SLOT[SVC_AIR_PROTO_COUNT] = {M_N_FLARM, M_N_ADSL, M_N_FANET};
     for (int k = 0; k < SVC_AIR_PROTO_COUNT; k++) {
         snprintf(buf, sizeof buf, T(T_GOOD_FMT), (unsigned long)s.proto[k].good,
-                 (unsigned long)s.proto[k].bad, (unsigned long)s.proto[k].per_min);
+            (unsigned long)s.proto[k].bad, (unsigned long)s.proto[k].per_min);
         mon_set(SLOT[k], buf);
     }
     snprintf(buf, sizeof buf, "%lu", (unsigned long)s.noise);
@@ -818,10 +979,11 @@ static void mon_refresh(void)
     if (s.has_rssi) {
         snprintf(buf, sizeof buf, "%.0f \xE2\x80\xA6 %.0f dBm", s.rssi_min_x2 / 2.0, s.rssi_max_x2 / 2.0);
         mon_set(M_RANGE, buf);
-    } else mon_set(M_RANGE, "\xE2\x80\x94");
+    } else {
+        mon_set(M_RANGE, "\xE2\x80\x94");
+    }
     if (s_mon_since) {
-        snprintf(buf, sizeof buf, T(T_SINCE_FMT),
-                 (unsigned long)((svc_air_now_ms() - s.since_ms) / 60000u));
+        snprintf(buf, sizeof buf, T(T_SINCE_FMT), (unsigned long)((svc_air_now_ms() - s.since_ms) / 60000u));
         set_text(s_mon_since, lr != SVC_AIR_LR_OFF ? buf : "");
         lv_obj_set_hidden(s_mon_since, lr == SVC_AIR_LR_OFF);
     }
@@ -837,9 +999,8 @@ static void mon_refresh(void)
             char ago[24];
             snprintf(ago, sizeof ago, T(T_AGO_FMT), (unsigned long)((now - f[i].t_ms) / 1000u));
             k += (size_t)snprintf(lines + k, sizeof lines - k, "%s%s \xC2\xB7 %s %06lX \xC2\xB7 %.0f dBm%s%s",
-                                  i ? "\n" : "", ago, NAME[f[i].proto], (unsigned long)f[i].addr,
-                                  f[i].rssi_x2 / 2.0, f[i].good ? "" : " \xC2\xB7 ",
-                                  f[i].good ? "" : T(T_BAD_CRC));
+                i ? "\n" : "", ago, NAME[f[i].proto], (unsigned long)f[i].addr, f[i].rssi_x2 / 2.0,
+                f[i].good ? "" : " \xC2\xB7 ", f[i].good ? "" : T(T_BAD_CRC));
         }
         set_text(s_mon_recent, n ? lines : T(T_NONE_YET));
         lv_obj_set_style_text_color(s_mon_recent, lv_color_hex(n ? C_TEXT : C_DIM), LV_PART_MAIN);
@@ -850,8 +1011,9 @@ static void mon_refresh(void)
 
 static void tab_show(void)
 {
-    for (int i = 0; i < 3; i++) chip_paint(s_tab[i], i == s_tab_on ||
-                                           (s_wide && i == TAB_LIST && s_tab_on == TAB_RADAR));
+    for (int i = 0; i < 3; i++) {
+        chip_paint(s_tab[i], i == s_tab_on || (s_wide && i == TAB_LIST && s_tab_on == TAB_RADAR));
+    }
     const bool mon = s_tab_on == TAB_MONITOR;
     lv_obj_set_hidden(s_monitor, !mon);
     if (s_wide) {
@@ -872,28 +1034,40 @@ static void tab_cb(lv_event_t *e)
 
 static void refresh(void)
 {
-    if (!s_root) return;
+    if (!s_root) {
+        return;
+    }
     const uint32_t now = (uint32_t)lv_tick_get();
-    double rlat = 0, rlon = 0;
+    double rlat = 0;
+    double rlon = 0;
     const bool ref = traffic_reference(&rlat, &rlon);
     gather(ref, rlat, rlon, now);
 
     size_t located = 0;
-    for (size_t i = 0; i < s_item_n; i++) if (s_items[i].has_pos) located++;
+    for (size_t i = 0; i < s_item_n; i++) {
+        if (s_items[i].has_pos) {
+            located++;
+        }
+    }
     char buf[160];
-    snprintf(buf, sizeof buf, "%s %u \xC2\xB7 %s %u", T(T_AIRCRAFT), (unsigned)s_item_n,
-             T(T_WITH_POS), (unsigned)located);
+    snprintf(buf, sizeof buf, "%s %u \xC2\xB7 %s %u", T(T_AIRCRAFT), (unsigned)s_item_n, T(T_WITH_POS),
+        (unsigned)located);
     set_text(s_inline, buf);
 
     /* The button names what is listening: Remote ID, the LR2021's choice, both, or nothing. */
     const bool any = rid_on() || lr_on();
     /* Both at once in the protocols' own short names: the header has room
      * for about twenty characters beside the title, in every language. */
-    if (rid_on() && lr_on())
+    if (rid_on() && lr_on()) {
         snprintf(buf, sizeof buf, "RID + %s  " LV_SYMBOL_DOWN,
-                 svc_air_lr() == SVC_AIR_LR_FSK ? "FLARM\xC2\xB7" "ADS-L" : lr_name(svc_air_lr()));
-    else if (any) snprintf(buf, sizeof buf, "%s  " LV_SYMBOL_DOWN, rid_on() ? "Remote ID" : lr_name(svc_air_lr()));
-    else snprintf(buf, sizeof buf, "%s  " LV_SYMBOL_DOWN, T(T_SOURCES));
+            svc_air_lr() == SVC_AIR_LR_FSK ? "FLARM\xC2\xB7"
+                                             "ADS-L"
+                                           : lr_name(svc_air_lr()));
+    } else if (any) {
+        snprintf(buf, sizeof buf, "%s  " LV_SYMBOL_DOWN, rid_on() ? "Remote ID" : lr_name(svc_air_lr()));
+    } else {
+        snprintf(buf, sizeof buf, "%s  " LV_SYMBOL_DOWN, T(T_SOURCES));
+    }
     set_text(s_src_label, buf);
     lv_obj_set_style_bg_color(s_src, lv_color_hex(any ? C_ACCENT : 0x30363d), LV_PART_MAIN);
 
@@ -910,7 +1084,9 @@ static void refresh(void)
         lv_obj_set_hidden(s_gnss_on, enabled);
         set_text(s_radar_hint, T(enabled ? T_WAIT_REF : T_NO_REF));
     }
-    if (s_radar) lv_obj_invalidate(s_radar);
+    if (s_radar) {
+        lv_obj_invalidate(s_radar);
+    }
     mon_refresh();
 }
 
@@ -985,7 +1161,9 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, s_wide ? 12 : 16, LV_PART_MAIN);
-    if (s_wide && s_tab_on == TAB_RADAR) s_tab_on = TAB_LIST;
+    if (s_wide && s_tab_on == TAB_RADAR) {
+        s_tab_on = TAB_LIST;
+    }
 
     /* Title and what is listening; on its side, the tabs and the counters too. */
     s_header = plain(root);
@@ -1098,7 +1276,9 @@ static void on_resize(lv_event_t *e)
 {
     (void)e;
     const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-    if (wide == s_wide || !s_root) return;
+    if (wide == s_wide || !s_root) {
+        return;
+    }
     lv_obj_clean(s_root);
     face_reset();
     build_face(s_root);
@@ -1109,19 +1289,32 @@ static void on_create(lv_obj_t *root)
     /* Watched: the screen stays on while it is open. */
     os_power_wake_lock();
     s_root = root;
-    if (svc_gnss_enabled()) { svc_gnss_acquire(); s_gnss_held = true; }
+    if (svc_gnss_enabled()) {
+        svc_gnss_acquire();
+        s_gnss_held = true;
+    }
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
-    if (s_tick) lv_timer_delete(s_tick);
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+    }
     s_tick = lv_timer_create(tick_cb, 1000, NULL);
 }
 
 static void on_destroy(void)
 {
     os_power_wake_unlock();
-    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
-    if (s_gnss_held) { svc_gnss_release(); s_gnss_held = false; }
-    if (os_modal_is_open()) os_modal_close();
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
+    if (s_gnss_held) {
+        svc_gnss_release();
+        s_gnss_held = false;
+    }
+    if (os_modal_is_open()) {
+        os_modal_close();
+    }
     traffic_rid_detail_destroy();
     traffic_adsb_detail_destroy();
     traffic_868_detail_destroy();
@@ -1129,18 +1322,21 @@ static void on_destroy(void)
     s_root = NULL;
 }
 
-static void on_resume(void) { refresh(); }
+static void on_resume(void)
+{
+    refresh();
+}
 
 static const os_app_t TRAFFIC_APP = {
-    .id         = TRAFFIC_APP_ID,
-    .name       = traffic_name,
-    .icon       = AETHER_SYM_ADSB,
-    .color      = 0x0a84ff,
-    .wants_gps  = true,
-    .notifies   = true,
-    .on_create  = on_create,
+    .id = TRAFFIC_APP_ID,
+    .name = traffic_name,
+    .icon = AETHER_SYM_ADSB,
+    .color = 0x0a84ff,
+    .wants_gps = true,
+    .notifies = true,
+    .on_create = on_create,
     .on_destroy = on_destroy,
-    .on_resume  = on_resume,
+    .on_resume = on_resume,
 };
 
 void app_traffic_register(void)

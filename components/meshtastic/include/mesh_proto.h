@@ -43,17 +43,17 @@ extern "C" {
 #endif
 
 /* Wire types, from the protobuf encoding spec. */
-#define MESH_PB_VARINT  0
-#define MESH_PB_I64     1
-#define MESH_PB_BYTES   2
-#define MESH_PB_I32     5
+#define MESH_PB_VARINT 0
+#define MESH_PB_I64    1
+#define MESH_PB_BYTES  2
+#define MESH_PB_I32    5
 
 /* ------------------------------------------------------------------ read -- */
 
 typedef struct {
     const uint8_t *buf;
-    size_t         len;
-    size_t         pos;
+    size_t len;
+    size_t pos;
 } mesh_pb_reader_t;
 
 void mesh_pb_reader_init(mesh_pb_reader_t *r, const uint8_t *buf, size_t len);
@@ -81,17 +81,16 @@ bool mesh_pb_ok(const mesh_pb_reader_t *r);
 
 typedef struct {
     uint8_t *buf;
-    size_t   cap;
-    size_t   len;
-    bool     overflow;   /* sticky: once set, every later write is a no-op */
+    size_t cap;
+    size_t len;
+    bool overflow;   /* sticky: once set, every later write is a no-op */
 } mesh_pb_writer_t;
 
 void mesh_pb_writer_init(mesh_pb_writer_t *w, uint8_t *buf, size_t cap);
 
 void mesh_pb_put_varint(mesh_pb_writer_t *w, uint32_t field, uint64_t v);
 void mesh_pb_put_fixed32(mesh_pb_writer_t *w, uint32_t field, uint32_t v);
-void mesh_pb_put_bytes(mesh_pb_writer_t *w, uint32_t field,
-                       const uint8_t *b, size_t n);
+void mesh_pb_put_bytes(mesh_pb_writer_t *w, uint32_t field, const uint8_t *b, size_t n);
 
 /* True if everything fit. ALWAYS check this: the writer never errors mid-way,
  * it marks itself and keeps going, so a truncated packet is silent otherwise. */
@@ -104,19 +103,19 @@ bool mesh_pb_writer_ok(const mesh_pb_writer_t *w);
  * enum on the wire, so an unknown value decodes fine and is simply not one of
  * these. */
 typedef enum {
-    MESH_PORT_UNKNOWN       = 0,
-    MESH_PORT_TEXT_MESSAGE  = 1,
-    MESH_PORT_POSITION      = 3,
-    MESH_PORT_NODEINFO      = 4,
-    MESH_PORT_ROUTING       = 5,
-    MESH_PORT_WAYPOINT      = 8,
+    MESH_PORT_UNKNOWN = 0,
+    MESH_PORT_TEXT_MESSAGE = 1,
+    MESH_PORT_POSITION = 3,
+    MESH_PORT_NODEINFO = 4,
+    MESH_PORT_ROUTING = 5,
+    MESH_PORT_WAYPOINT = 8,
     MESH_PORT_DETECTION_SENSOR = 10,
-    MESH_PORT_ALERT         = 11,
+    MESH_PORT_ALERT = 11,
     MESH_PORT_KEY_VERIFICATION = 12, /* signature-policy bootstrap exception */
-    MESH_PORT_NODE_STATUS   = 36,
-    MESH_PORT_MESH_BEACON   = 37,
-    MESH_PORT_TELEMETRY     = 67,
-    MESH_PORT_TRACEROUTE    = 70,
+    MESH_PORT_NODE_STATUS = 36,
+    MESH_PORT_MESH_BEACON = 37,
+    MESH_PORT_TELEMETRY = 67,
+    MESH_PORT_TRACEROUTE = 70,
 } mesh_port_t;
 
 /* meshtastic.Data, including v2.8.2 xeddsa_signature. This is what sits
@@ -125,19 +124,19 @@ typedef enum {
  * `payload` points into the buffer that was decoded and does not outlive it.
  * On encode it is copied. */
 typedef struct {
-    uint32_t       portnum;        /* mesh_port_t, but any value can arrive */
+    uint32_t portnum;        /* mesh_port_t, but any value can arrive */
     const uint8_t *payload;
-    size_t         payload_len;
-    bool           want_response;
-    uint32_t       dest;
-    uint32_t       source;
-    uint32_t       request_id;
-    uint32_t       reply_id;
-    uint32_t       emoji;          /* non-zero marks a reaction — v2 */
-    uint32_t       bitfield;
-    bool           has_bitfield;   /* field 9 is `optional`; absent != 0 */
+    size_t payload_len;
+    bool want_response;
+    uint32_t dest;
+    uint32_t source;
+    uint32_t request_id;
+    uint32_t reply_id;
+    uint32_t emoji;          /* non-zero marks a reaction — v2 */
+    uint32_t bitfield;
+    bool has_bitfield;   /* field 9 is `optional`; absent != 0 */
     const uint8_t *signature;      /* Data.xeddsa_signature, field 10 */
-    size_t         signature_len;
+    size_t signature_len;
 } mesh_data_t;
 
 /* Returns the number of bytes written, or 0 if it did not fit. Fields equal to
@@ -184,10 +183,9 @@ typedef struct {
     uint32_t uptime_seconds;
     float voltage, channel_utilization, air_util_tx;
 } mesh_device_metrics_t;
-bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
-                                mesh_device_metrics_t *out);
-size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
-                                  uint32_t time_s, uint8_t *out, size_t cap);
+bool mesh_device_metrics_decode(const uint8_t *buf, size_t len, mesh_device_metrics_t *out);
+size_t mesh_device_metrics_encode(
+    const mesh_device_metrics_t *metrics, uint32_t time_s, uint8_t *out, size_t cap);
 
 /* Telemetry.power_metrics, channel 1: voltage in V, current in mA.
  * Aether uses it for the magnitude of the pack current, not a USB input ADC. */
@@ -196,8 +194,8 @@ typedef struct {
     float voltage, current_ma;
 } mesh_power_metrics_t;
 bool mesh_power_metrics_decode(const uint8_t *buf, size_t len, mesh_power_metrics_t *out);
-size_t mesh_power_metrics_encode(const mesh_power_metrics_t *metrics,
-                                 uint32_t time_s, uint8_t *out, size_t cap);
+size_t mesh_power_metrics_encode(
+    const mesh_power_metrics_t *metrics, uint32_t time_s, uint8_t *out, size_t cap);
 
 /* EnvironmentMetrics inside Telemetry (port 67, variant field 3), from
  * meshtastic/telemetry.proto v2.7.26 — receive only; we have no sensor:
@@ -215,8 +213,7 @@ typedef struct {
     bool has_temperature, has_relative_humidity, has_barometric_pressure;
     float temperature, relative_humidity, barometric_pressure;
 } mesh_environment_metrics_t;
-bool mesh_environment_metrics_decode(const uint8_t *buf, size_t len,
-                                     mesh_environment_metrics_t *out);
+bool mesh_environment_metrics_decode(const uint8_t *buf, size_t len, mesh_environment_metrics_t *out);
 
 /* --- what rides inside a Data, for the two ports that populate a node list ---
  *
@@ -228,16 +225,16 @@ bool mesh_environment_metrics_decode(const uint8_t *buf, size_t len,
 
 /* NODEINFO_APP (port 4). Meshtastic's User message. */
 typedef struct {
-    char    id[16];          /* "!a1daeddc" — their own rendering, kept as sent */
-    char    long_name[40];
-    char    short_name[8];
+    char id[16];          /* "!a1daeddc" — their own rendering, kept as sent */
+    char long_name[40];
+    char short_name[8];
     uint32_t hw_model;       /* their HardwareModel enum; we do not interpret it */
-    bool    is_licensed;
-    bool    has_is_unmessagable, is_unmessagable;
+    bool is_licensed;
+    bool has_is_unmessagable, is_unmessagable;
     uint32_t role;
     bool has_role;
     uint8_t public_key[32];  /* PKC, when they publish one */
-    size_t  public_key_len;
+    size_t public_key_len;
 } mesh_user_t;
 
 bool mesh_user_decode(const uint8_t *buf, size_t len, mesh_user_t *out);
@@ -245,10 +242,10 @@ bool mesh_user_decode(const uint8_t *buf, size_t len, mesh_user_t *out);
 /* POSITION_APP (port 3). Only the fields a map and a node list need; the rest
  * (satellites, DOP, ground speed) are skipped rather than half-stored. */
 typedef struct {
-    bool    has_latlon;      /* NOT the same as (0,0): null island is a place */
+    bool has_latlon;      /* NOT the same as (0,0): null island is a place */
     int32_t latitude_i;      /* 1e-7 degrees, signed */
     int32_t longitude_i;
-    bool    has_altitude;
+    bool has_altitude;
     int32_t altitude_m;
     uint32_t time_s;         /* their clock, Unix seconds; 0 when absent */
     uint32_t location_source; /* Position field 5: unknown values are retained, not trusted */
@@ -274,8 +271,8 @@ bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out);
  * "never set"; Android sends INT32_MAX for "never" so stock firmware screens,
  * which draw only `expire > now`, keep showing it -- both are read as never.
  * `icon` is a Unicode codepoint, 0 meaning the pushpin. */
-#define MESH_WP_NAME_MAX   31
-#define MESH_WP_DESC_MAX   101
+#define MESH_WP_NAME_MAX     31
+#define MESH_WP_DESC_MAX     101
 #define MESH_WP_EXPIRE_NEVER 0x7FFFFFFFu
 
 typedef struct {
@@ -284,13 +281,13 @@ typedef struct {
 
 typedef struct {
     uint32_t id;
-    bool     has_lat, has_lon;
-    int32_t  latitude_i, longitude_i;    /* 1e-7 degrees */
+    bool has_lat, has_lon;
+    int32_t latitude_i, longitude_i;    /* 1e-7 degrees */
     uint32_t expire;                     /* as on the wire */
     uint32_t locked_to;                  /* 0 = anybody may edit it */
     uint32_t icon;
-    char     name[MESH_WP_NAME_MAX];
-    char     description[MESH_WP_DESC_MAX];
+    char name[MESH_WP_NAME_MAX];
+    char description[MESH_WP_DESC_MAX];
     uint32_t geofence_radius;       /* metres; circle and box form a union */
     bool has_box;
     mesh_box_t box;
@@ -299,7 +296,7 @@ typedef struct {
 
 /* Strings arrive from strangers: control characters become spaces (the store is
  * one line per waypoint) and a cut is never made inside a UTF-8 sequence. */
-bool   mesh_waypoint_decode(const uint8_t *buf, size_t len, mesh_waypoint_t *out);
+bool mesh_waypoint_decode(const uint8_t *buf, size_t len, mesh_waypoint_t *out);
 /* Proto3 rules: defaults are omitted, except the two `optional` coordinates,
  * which are written whenever they are set -- (0,0) included. 0 when it did not
  * fit or the coordinates are missing. */
@@ -307,7 +304,7 @@ size_t mesh_waypoint_encode(const mesh_waypoint_t *w, uint8_t *out, size_t cap);
 
 /* Control characters -> spaces, in place. Shared with the store so what is
  * written back is what would have been decoded. */
-void   mesh_text_sanitize(char *s);
+void mesh_text_sanitize(char *s);
 
 /* NODE_STATUS_APP (port 36). meshtastic.StatusMessage, mesh.proto:
  *

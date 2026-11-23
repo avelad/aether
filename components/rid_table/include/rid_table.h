@@ -47,24 +47,24 @@ extern "C" {
 #define RID_TRACK_POINTS 128
 
 typedef struct {
-    double   lat, lon;
-    float    alt;
+    double lat, lon;
+    float alt;
     uint32_t t_ms;
 } rid_point_t;
 
 typedef struct {
-    char     uas_id[ODID_ID_SIZE + 1];  /* the key once known; "" until then */
-    uint8_t  addr[6];                   /* last transmitter address seen */
-    bool     has_addr;
+    char uas_id[ODID_ID_SIZE + 1];  /* the key once known; "" until then */
+    uint8_t addr[6];                   /* last transmitter address seen */
+    bool has_addr;
 
-    uint8_t  tech;                      /* odid_tech_t of the last message */
-    uint8_t  tech_seen;                 /* bitmask: which carriers this arrived on */
-    int8_t   rssi;
-    uint8_t  channel;
+    uint8_t tech;                      /* odid_tech_t of the last message */
+    uint8_t tech_seen;                 /* bitmask: which carriers this arrived on */
+    int8_t rssi;
+    uint8_t channel;
 
     uint32_t first_seen_ms, last_seen_ms;
     uint32_t msg_count;
-    bool     announced;                 /* queued in newq once; see RID_ANNOUNCE_GRACE_MS */
+    bool announced;                 /* queued in newq once; see RID_ANNOUNCE_GRACE_MS */
 
     /* Everything heard so far, merged. Read it for every field on screen. */
     ODID_UAS_Data odid;
@@ -88,13 +88,13 @@ typedef struct {
 
 typedef struct {
     rid_aircraft_t e[RID_MAX];
-    size_t         n;
-    uint32_t       dropped;             /* refused because the table was full */
-    uint32_t       merged;              /* address-keyed rows folded into a UAS ID */
+    size_t n;
+    uint32_t dropped;             /* refused because the table was full */
+    uint32_t merged;              /* address-keyed rows folded into a UAS ID */
 
-    char           newq[RID_NEW_QUEUE][ODID_ID_SIZE + 1];
-    uint8_t        newq_n;
-    uint32_t       arrivals;            /* total ever, for tests and diagnostics */
+    char newq[RID_NEW_QUEUE][ODID_ID_SIZE + 1];
+    uint8_t newq_n;
+    uint32_t arrivals;            /* total ever, for tests and diagnostics */
 } rid_table_t;
 
 void rid_table_reset(rid_table_t *t);
@@ -105,11 +105,8 @@ void rid_table_reset(rid_table_t *t);
  * the macOS case. Returns the aircraft, or NULL if the payload did not decode
  * or the table was full.
  */
-rid_aircraft_t *rid_table_ingest(rid_table_t *t,
-                                 const uint8_t *addr, odid_tech_t tech,
-                                 int8_t rssi, uint8_t channel,
-                                 const uint8_t *payload, size_t len,
-                                 uint32_t now_ms);
+rid_aircraft_t *rid_table_ingest(rid_table_t *t, const uint8_t *addr, odid_tech_t tech, int8_t rssi,
+    uint8_t channel, const uint8_t *payload, size_t len, uint32_t now_ms);
 
 /* Drop aircraft not heard from within `ttl_ms`. Returns how many went. Time is
  * unsigned milliseconds and may wrap; the comparison is a difference. */

@@ -157,15 +157,15 @@ bool coproc_link_test(uint32_t ms, coproc_link_test_t *out);
 typedef struct {
     uint8_t kind;
     union {
-        rid_link_ble_obs_t  ble;    /* RID_LINK_MSG_BLE_OBS  */
+        rid_link_ble_obs_t ble;    /* RID_LINK_MSG_BLE_OBS  */
         rid_link_wifi_obs_t wifi;   /* RID_LINK_MSG_WIFI_OBS */
-        rid_link_odid_t     odid;   /* RID_LINK_MSG_ODID     */
+        rid_link_odid_t odid;   /* RID_LINK_MSG_ODID     */
         /* Not an observation, and it travels here anyway. A GATT walk's
          * results arrive unasked-for over several seconds, exactly like a
          * sighting, and they have to reach the same thread the tables live on.
          * A second delivery path would be a second ring, a second lost
          * counter, and one more thing to remember to drain. */
-        rid_link_gatt_t     gatt;   /* RID_LINK_MSG_GATT     */
+        rid_link_gatt_t gatt;   /* RID_LINK_MSG_GATT     */
     };
 } coproc_obs_t;
 
@@ -215,9 +215,8 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios);   /* rid_link_mode_t */
  * side replaces with the username when it is empty. NULL or empty for both is a
  * personal or open network. See RID_LINK_REQ_STA_CONNECT for how a
  * co-processor too old to know Enterprise reads it. */
-bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len,
-                        const char *password,
-                        const char *identity, const char *username);
+bool coproc_sta_connect(
+    const uint8_t *ssid, size_t ssid_len, const char *password, const char *identity, const char *username);
 bool coproc_sta_disconnect(void);
 
 /* Ask the co-processor to say again what the station is doing. The answer comes

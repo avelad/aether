@@ -21,13 +21,13 @@
 extern "C" {
 #endif
 
-#define WALKIE_CHANNELS     16
-#define WALKIE_CTCSS_TONES  38
+#define WALKIE_CHANNELS    16
+#define WALKIE_CTCSS_TONES 38
 
-#define WALKIE_IQ_RATE      125000
-#define WALKIE_AUDIO_RATE   16000
-#define WALKIE_BIT_RATE     100000
-#define WALKIE_FDEV_HZ      2500
+#define WALKIE_IQ_RATE    125000
+#define WALKIE_AUDIO_RATE 16000
+#define WALKIE_BIT_RATE   100000
+#define WALKIE_FDEV_HZ    2500
 
 /* Channel n (1..16) in Hz, 0 outside the range. */
 uint32_t walkie_channel_hz(int n);
@@ -44,9 +44,9 @@ typedef struct {
 /* ---- squelch ---------------------------------------------------------- */
 
 typedef struct {
-    float    floor_db;
-    bool     open;
-    bool     primed;
+    float floor_db;
+    bool open;
+    bool primed;
     uint32_t hang_until_ms;
 } walkie_squelch_t;
 
@@ -54,52 +54,49 @@ void walkie_squelch_init(walkie_squelch_t *sq);
 
 /* Feed one in-channel power reading (dBFS). level 0 keeps it open (monitor),
  * 1..9 asks for a margin over the learned noise floor. Returns open. */
-bool walkie_squelch_update(walkie_squelch_t *sq, float power_db, int level,
-                           uint32_t now_ms);
+bool walkie_squelch_update(walkie_squelch_t *sq, float power_db, int level, uint32_t now_ms);
 
 /* ---- receiver --------------------------------------------------------- */
 
-#define WALKIE_FIR_TAPS   63
-#define WALKIE_SUB_N      512
+#define WALKIE_FIR_TAPS 63
+#define WALKIE_SUB_N    512
 
 typedef struct {
     float h[WALKIE_FIR_TAPS];
     float buf_i[2 * WALKIE_FIR_TAPS], buf_q[2 * WALKIE_FIR_TAPS];
-    int   wr, dec;
+    int wr, dec;
     float prev_i, prev_q;
     float dc_x1, dc_y1;
     walkie_bq_t lp5[2];
-    int   half;
+    int half;
     float sub_in;
 
     float de_a, de_g, de_y1;
     walkie_bq_t hp[2], lp34;
     float r_y0, r_y1, r_t;
 
-    double   pw;
+    double pw;
     uint32_t pn;
 
     uint32_t ci[3], cc[3];
-    int      cdec;
-    float    sub[WALKIE_SUB_N];
-    float    win[WALKIE_SUB_N];
-    int      sub_wr, sub_count, sub_since;
-    int      cand, cand_hits, miss, heard;
-    float    heard_amp, best_amp;
+    int cdec;
+    float sub[WALKIE_SUB_N];
+    float win[WALKIE_SUB_N];
+    int sub_wr, sub_count, sub_since;
+    int cand, cand_hits, miss, heard;
+    float heard_amp, best_amp;
 } walkie_rx_t;
 
 void walkie_rx_init(walkie_rx_t *rx);
 
 /* Demodulate `pairs` I,Q pairs (interleaved int16). Writes up to
  * pairs * 16 / 125 + 2 voice samples to `out`; returns how many. */
-size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs,
-                         int16_t *out, size_t out_max);
+size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs, int16_t *out, size_t out_max);
 
 /* The LR2021's discriminator output at 15.625 kS/s, 65536 per turn per
  * 31.25 kS/s sample (fm_rx.h): the same voice chain from there on. Writes up
  * to n * 16 / 15.625 + 2 voice samples to `out`; returns how many. */
-size_t walkie_rx_process_fm(walkie_rx_t *rx, const int16_t *disc, size_t n,
-                            int16_t *out, size_t out_max);
+size_t walkie_rx_process_fm(walkie_rx_t *rx, const int16_t *disc, size_t n, int16_t *out, size_t out_max);
 
 /* With walkie_rx_process_fm: the chip's in-channel power, a sum of |z|^2 over
  * `n` samples with z in int16 units. */
@@ -126,13 +123,13 @@ typedef struct {
     float vmax;
 
     float ring[WALKIE_TX_RING];
-    int   head, count;
+    int head, count;
 
     float cur, prev, phase;
     float s1, s2, y;
 
     double tone_phase, tone_step;
-    float  tone_amp;
+    float tone_amp;
 
     uint32_t underruns;
 } walkie_tx_t;

@@ -15,7 +15,13 @@
 #include "fw_release.h"
 
 static int fails;
-#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+#define CHECK(c)                                                \
+    do {                                                        \
+        if (!(c)) {                                             \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); \
+            fails++;                                            \
+        }                                                       \
+    } while (0)
 
 static const char MANIFEST[] =
     "# Aether release manifest\r\n"
@@ -79,8 +85,9 @@ static fw_release_err_t one(const char *text)
     return fw_release_parse(text, strlen(text), "v1", &r);
 }
 
-#define ENTRY "v1.file=a.bin\nv1.version=1.0.0\nv1.size=10\n" \
-              "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+#define ENTRY                                       \
+    "v1.file=a.bin\nv1.version=1.0.0\nv1.size=10\n" \
+    "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
 
 static void refused(void)
 {
@@ -95,18 +102,22 @@ static void refused(void)
     /* A short hash, a hash that is not hex, a size that is not a number. */
     CHECK(one("format=1\nv1.file=a.bin\nv1.version=1\nv1.size=10\nv1.sha256=00\n") == FW_RELEASE_E_FORMAT);
     CHECK(one("format=1\nv1.file=a.bin\nv1.version=1\nv1.size=10\n"
-              "v1.sha256=g000000000000000000000000000000000000000000000000000000000000000\n") == FW_RELEASE_E_FORMAT);
+              "v1.sha256=g000000000000000000000000000000000000000000000000000000000000000\n") ==
+          FW_RELEASE_E_FORMAT);
     CHECK(one("format=1\nv1.file=a.bin\nv1.version=1\nv1.size=-1\n"
-              "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n") == FW_RELEASE_E_FORMAT);
+              "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n") ==
+          FW_RELEASE_E_FORMAT);
     /* The file name goes into a URL and a path: nothing that leaves either. */
     CHECK(one("format=1\nv1.file=../a.bin\nv1.version=1\nv1.size=10\n"
-              "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n") == FW_RELEASE_E_FORMAT);
+              "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n") ==
+          FW_RELEASE_E_FORMAT);
     CHECK(one("format=1\nv1.file=a.bin?x=1\nv1.version=1\nv1.size=10\n"
-              "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n") == FW_RELEASE_E_FORMAT);
+              "v1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n") ==
+          FW_RELEASE_E_FORMAT);
     /* Too long for its field rather than silently cut. */
     CHECK(one("format=1\nv1.file=a.bin\nv1.version=1.0.0+g0123456789abcdef0123456789abcdef\n"
-              "v1.size=10\nv1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n")
-          == FW_RELEASE_E_FORMAT);
+              "v1.size=10\nv1.sha256=0000000000000000000000000000000000000000000000000000000000000000\n") ==
+          FW_RELEASE_E_FORMAT);
     CHECK(one("format=1\nno equals sign\n" ENTRY) == FW_RELEASE_E_FORMAT);
 }
 
@@ -116,22 +127,29 @@ static void published(const char *dir)
     char path[512];
     snprintf(path, sizeof path, "%s/update.txt", dir);
     FILE *f = fopen(path, "rb");
-    if (!f) { printf("  %s: not there, skipped\n", path); return; }
+    if (!f) {
+        printf("  %s: not there, skipped\n", path);
+        return;
+    }
     static char text[16384];
     const size_t n = fread(text, 1, sizeof text, f);
     fclose(f);
 
-    static const char *const keys[] = { "v1", "v2", "air", "c6", "c5" };
+    static const char *const keys[] = {"v1", "v2", "air", "c6", "c5"};
     for (size_t k = 0; k < sizeof keys / sizeof *keys; k++) {
         fw_release_t r;
         const fw_release_err_t e = fw_release_parse(text, n, keys[k], &r);
         CHECK(e == FW_RELEASE_OK);
-        if (e != FW_RELEASE_OK) continue;
+        if (e != FW_RELEASE_OK) {
+            continue;
+        }
         CHECK(r.tag[0] != '\0');
         snprintf(path, sizeof path, "%s/%s", dir, r.file);
         FILE *img = fopen(path, "rb");
         CHECK(img != NULL);
-        if (!img) continue;
+        if (!img) {
+            continue;
+        }
         fseek(img, 0, SEEK_END);
         CHECK((uint32_t)ftell(img) == r.size);
         fclose(img);
@@ -139,8 +157,15 @@ static void published(const char *dir)
         char cmd[640], line[128] = {0}, want[65];
         snprintf(cmd, sizeof cmd, "shasum -a 256 '%s' 2>/dev/null || sha256sum '%s'", path, path);
         FILE *p = popen(cmd, "r");
-        if (p) { if (!fgets(line, sizeof line, p)) line[0] = '\0'; pclose(p); }
-        for (int i = 0; i < 32; i++) snprintf(want + 2 * i, 3, "%02x", r.sha256[i]);
+        if (p) {
+            if (!fgets(line, sizeof line, p)) {
+                line[0] = '\0';
+            }
+            pclose(p);
+        }
+        for (int i = 0; i < 32; i++) {
+            snprintf(want + 2 * i, 3, "%02x", r.sha256[i]);
+        }
         CHECK(strncmp(line, want, 64) == 0);
         printf("  %s: %s %s, %u bytes\n", keys[k], r.file, r.version, r.size);
     }
@@ -151,8 +176,13 @@ int main(void)
     known();
     refused();
     const char *dir = getenv("AETHER_RELEASE_DIR");
-    if (dir && *dir) published(dir);
-    if (fails) { printf("fw_release: %d failures\n", fails); return 1; }
+    if (dir && *dir) {
+        published(dir);
+    }
+    if (fails) {
+        printf("fw_release: %d failures\n", fails);
+        return 1;
+    }
     printf("fw_release: ok\n");
     return 0;
 }

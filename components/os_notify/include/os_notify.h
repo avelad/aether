@@ -27,7 +27,7 @@ extern "C" {
 #define OS_NOTE_BODY_LEN  256
 /* Long enough for a channel name and a message id together, and short enough
  * that OS_NOTE_MAX of them is not worth thinking about. */
-#define OS_NOTE_REF_LEN   40
+#define OS_NOTE_REF_LEN 40
 
 typedef enum {
     OS_NOTE_INFO,
@@ -37,9 +37,9 @@ typedef enum {
 
 typedef struct {
     const char *(*icon)(const char *app_id);   /* LVGL symbol, or NULL */
-    uint32_t    (*color)(const char *app_id);   /* icon tile colour     */
+    uint32_t (*color)(const char *app_id);   /* icon tile colour     */
     const char *(*name)(const char *app_id);    /* app display name     */
-    void        (*open)(const char *app_id);    /* bring the app forward */
+    void (*open)(const char *app_id);    /* bring the app forward */
 } os_notify_provider_t;
 
 /* Install the shell's app resolver/opener (call once at startup). */
@@ -55,8 +55,7 @@ void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent));
 void os_notify_set_wake(void (*wake)(void));
 
 /* Post a notification (safe from any task; runs under the UI lock). */
-void os_notify_post(const char *app_id, os_note_level_t level,
-                    const char *title, const char *body);
+void os_notify_post(const char *app_id, os_note_level_t level, const char *title, const char *body);
 
 /* The same, carrying a reference the app gets back when this notification is
  * opened.
@@ -71,11 +70,11 @@ void os_notify_post(const char *app_id, os_note_level_t level,
  * It is CONSUMED on read, so it fires once. An app opened from the launcher
  * rather than from a notification gets NULL and shows whatever it normally
  * shows, which is the behaviour that must not regress. */
-void os_notify_post_ref(const char *app_id, os_note_level_t level,
-                        const char *title, const char *body, const char *ref);
+void os_notify_post_ref(
+    const char *app_id, os_note_level_t level, const char *title, const char *body, const char *ref);
 /* Reconcile an existing unread state without a new banner, tone or vibration. */
-void os_notify_post_ref_quiet(const char *app_id, os_note_level_t level,
-                              const char *title, const char *body, const char *ref);
+void os_notify_post_ref_quiet(
+    const char *app_id, os_note_level_t level, const char *title, const char *body, const char *ref);
 
 /* The reference of the notification that just opened this app, or NULL.
  *
@@ -141,7 +140,7 @@ void os_notify_reflow_shade(void);
  * Tap opens the app and dismisses; a leftward swipe just dismisses; otherwise it
  * goes on its own after os_notify_banner_seconds().
  */
-int  os_notify_banner_seconds(void);        /* 0 disables banners entirely */
+int os_notify_banner_seconds(void);        /* 0 disables banners entirely */
 void os_notify_set_banner_seconds(int s);   /* persisted */
 
 /* ---- reading what is stored, for a screen that is not the shade ----
@@ -154,11 +153,11 @@ void os_notify_set_banner_seconds(int s);   /* persisted */
  * judgement, because it is the only code that knows whether a PIN is set. Said
  * plainly because a future caller will be tempted to print both. */
 typedef struct {
-    uint32_t        id;       /* stable identity, never a ring index */
-    const char     *app_id;
-    const char     *title;
-    const char     *body;
-    const char     *ref;      /* what the app gets back if this is opened */
+    uint32_t id;       /* stable identity, never a ring index */
+    const char *app_id;
+    const char *title;
+    const char *body;
+    const char *ref;      /* what the app gets back if this is opened */
     os_note_level_t level;
 } os_note_view_t;
 
@@ -185,7 +184,7 @@ bool os_notify_at(int index, os_note_view_t *out);
  * resolver returns, or sensible fallbacks. Exposed so a screen that draws
  * notifications outside the shade renders them the same way it does. */
 const char *os_notify_app_name(const char *app_id);
-uint32_t    os_notify_app_color(const char *app_id);
+uint32_t os_notify_app_color(const char *app_id);
 
 /* Act on the `index`-th notification exactly as tapping its card does:
  * publish its reference for the app to read, remove it, and ask the shell to

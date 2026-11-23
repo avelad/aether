@@ -24,8 +24,13 @@ extern "C" {
 typedef struct {
     uint8_t uid[10], uid_len, atqa[2], sak;
 } flipper_mfc_identity_t;
-enum {FLIPPER_MFC_PHASE_DICTIONARY,FLIPPER_MFC_PHASE_COLLECT,FLIPPER_MFC_PHASE_COMPUTE,
-    FLIPPER_MFC_PHASE_VERIFY,FLIPPER_MFC_PHASE_DONE};
+enum {
+    FLIPPER_MFC_PHASE_DICTIONARY,
+    FLIPPER_MFC_PHASE_COLLECT,
+    FLIPPER_MFC_PHASE_COMPUTE,
+    FLIPPER_MFC_PHASE_VERIFY,
+    FLIPPER_MFC_PHASE_DONE
+};
 
 typedef struct {
     bool recover;
@@ -33,24 +38,24 @@ typedef struct {
     volatile uint16_t *nonces, *recovered;
     volatile bool *external_required;
     flipper_mfc_identity_t *identity; /* identity of the card actually read */
-    const uint8_t* keys; /* dictionary: nkeys * 6 bytes, MSB-first per key */
+    const uint8_t *keys; /* dictionary: nkeys * 6 bytes, MSB-first per key */
     uint16_t nkeys;
     uint8_t sectors; /* output capacity, up to 40 sectors */
-    volatile uint8_t* sectors_read; /* detected geometry */
+    volatile uint8_t *sectors_read; /* detected geometry */
 
     /* Outputs, sized by the caller for `sectors`. */
-    uint8_t* dump; /* capacity for 4096 physical bytes; only read blocks are written */
+    uint8_t *dump; /* capacity for 4096 physical bytes; only read blocks are written */
     uint8_t (*key_a)[6]; /* [sectors][6]: the working key A per sector */
     uint8_t (*key_b)[6]; /* [sectors][6]: the working key B per sector */
-    uint64_t* found_a; /* bitmask: sectors whose key A was found */
-    uint64_t* valid_blocks; /* 4 words, 1 bit per block actually read */
-    uint64_t* found_b; /* bitmask: sectors whose key B was found */
+    uint64_t *found_a; /* bitmask: sectors whose key A was found */
+    uint64_t *valid_blocks; /* 4 words, 1 bit per block actually read */
+    uint64_t *found_b; /* bitmask: sectors whose key B was found */
 
     /* Live progress; each may be NULL. `stop` is polled to abort. */
-    volatile uint8_t* cur_sector;
-    volatile uint16_t* key_index;
-    volatile uint8_t* opened;
-    volatile bool* stop;
+    volatile uint8_t *cur_sector;
+    volatile uint16_t *key_index;
+    volatile uint8_t *opened;
+    volatile bool *stop;
 } flipper_mfc_request_t;
 
 typedef enum {
@@ -60,20 +65,20 @@ typedef enum {
     FLIPPER_MFC_ERROR, /* HAL bring-up failed, or the caller aborted */
 } flipper_mfc_result_t;
 
-flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req);
+flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t *req);
 
 /* --- MIFARE Classic write (restore data blocks) --------------------------- */
 
 typedef struct {
-    const uint8_t* dump; /* physical memory bytes; the keys live in each sector's
+    const uint8_t *dump; /* physical memory bytes; the keys live in each sector's
                           * trailer (bytes 0..5 key A, 10..15 key B) as the read
                           * left them, and are used to authenticate. */
     uint8_t sectors; /* 5 (Mini), 16 (1K), or 40 (4K) */
     uint64_t valid_blocks[4];
     uint64_t key_a_mask, key_b_mask;
 
-    volatile int* pct; /* 0..100 progress (may be NULL) */
-    volatile bool* stop; /* polled to abort */
+    volatile int *pct; /* 0..100 progress (may be NULL) */
+    volatile bool *stop; /* polled to abort */
 } flipper_mfc_write_request_t;
 
 typedef enum {
@@ -88,12 +93,12 @@ typedef enum {
  * keys. Sector trailers (keys/access) and the manufacturer block 0 are left
  * untouched -- this cannot brick a sector. The chip handoff is the caller's job
  * (board_nfc), same as the read. */
-flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* req);
+flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t *req);
 
 typedef struct {
     flipper_mfc_identity_t identity;
     unsigned blocks;
-    const uint8_t *original,*modified;
+    const uint8_t *original, *modified;
     uint8_t *capture; /* Full output image for update, NULL for write. */
     volatile int *pct;
     volatile bool *stop;

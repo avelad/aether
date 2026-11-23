@@ -5,10 +5,17 @@
 #include <string.h>
 
 static ident_t s_e[IDENT_MAX];
-static int     s_n;
+static int s_n;
 
-void ident_cache_clear(void) { memset(s_e, 0, sizeof s_e); s_n = 0; }
-int  ident_cache_count(void) { return s_n; }
+void ident_cache_clear(void)
+{
+    memset(s_e, 0, sizeof s_e);
+    s_n = 0;
+}
+int ident_cache_count(void)
+{
+    return s_n;
+}
 
 ident_t *ident_cache_at(int index)
 {
@@ -17,9 +24,14 @@ ident_t *ident_cache_at(int index)
 
 ident_t *ident_cache_find(const uint8_t addr[6])
 {
-    if (addr == NULL) return NULL;
-    for (int i = 0; i < s_n; i++)
-        if (memcmp(s_e[i].addr, addr, 6) == 0) return &s_e[i];
+    if (addr == NULL) {
+        return NULL;
+    }
+    for (int i = 0; i < s_n; i++) {
+        if (memcmp(s_e[i].addr, addr, 6) == 0) {
+            return &s_e[i];
+        }
+    }
     return NULL;
 }
 
@@ -28,7 +40,9 @@ ident_t *ident_cache_find(const uint8_t addr[6])
  * retrying makes things worse, which nobody expects. */
 static void set_if(char *dst, size_t cap, const char *src)
 {
-    if (src == NULL || src[0] == '\0') return;
+    if (src == NULL || src[0] == '\0') {
+        return;
+    }
     snprintf(dst, cap, "%s", src);
 }
 
@@ -38,18 +52,20 @@ static void set_if(char *dst, size_t cap, const char *src)
 static int stalest(void)
 {
     int worst = 0;
-    for (int i = 1; i < s_n; i++)
-        if (s_e[i].confirmed_at_s < s_e[worst].confirmed_at_s) worst = i;
+    for (int i = 1; i < s_n; i++) {
+        if (s_e[i].confirmed_at_s < s_e[worst].confirmed_at_s) {
+            worst = i;
+        }
+    }
     return worst;
 }
 
-ident_t *ident_cache_put(const uint8_t addr[6], uint32_t now_s,
-                         const char *manufacturer, const char *model,
-                         const char *serial, const char *firmware,
-                         const char *hardware,
-                         bool has_battery, uint8_t battery)
+ident_t *ident_cache_put(const uint8_t addr[6], uint32_t now_s, const char *manufacturer, const char *model,
+    const char *serial, const char *firmware, const char *hardware, bool has_battery, uint8_t battery)
 {
-    if (addr == NULL) return NULL;
+    if (addr == NULL) {
+        return NULL;
+    }
 
     ident_t *e = ident_cache_find(addr);
     if (e == NULL) {
@@ -63,17 +79,17 @@ ident_t *ident_cache_put(const uint8_t addr[6], uint32_t now_s,
     }
 
     set_if(e->manufacturer, sizeof e->manufacturer, manufacturer);
-    set_if(e->model,        sizeof e->model,        model);
-    set_if(e->serial,       sizeof e->serial,       serial);
-    set_if(e->firmware,     sizeof e->firmware,     firmware);
-    set_if(e->hardware,     sizeof e->hardware,     hardware);
+    set_if(e->model, sizeof e->model, model);
+    set_if(e->serial, sizeof e->serial, serial);
+    set_if(e->firmware, sizeof e->firmware, firmware);
+    set_if(e->hardware, sizeof e->hardware, hardware);
 
     if (has_battery) {
-        e->has_battery   = true;
-        e->battery       = battery > 100 ? 100 : battery;
-        e->battery_at_s  = now_s;
+        e->has_battery = true;
+        e->battery = battery > 100 ? 100 : battery;
+        e->battery_at_s = now_s;
     }
-    e->walked_at_s    = now_s;
+    e->walked_at_s = now_s;
     e->confirmed_at_s = now_s;
     return e;
 }
@@ -81,13 +97,17 @@ ident_t *ident_cache_put(const uint8_t addr[6], uint32_t now_s,
 void ident_cache_touch(const uint8_t addr[6], uint32_t now_s)
 {
     ident_t *e = ident_cache_find(addr);
-    if (e != NULL) e->confirmed_at_s = now_s;
+    if (e != NULL) {
+        e->confirmed_at_s = now_s;
+    }
 }
 
 bool ident_cache_forget(const uint8_t addr[6])
 {
     ident_t *e = ident_cache_find(addr);
-    if (e == NULL) return false;
+    if (e == NULL) {
+        return false;
+    }
     *e = s_e[--s_n];
     memset(&s_e[s_n], 0, sizeof s_e[s_n]);
     return true;
@@ -95,12 +115,16 @@ bool ident_cache_forget(const uint8_t addr[6])
 
 uint32_t ident_battery_age_s(const ident_t *e, uint32_t now_s)
 {
-    if (e == NULL || !e->has_battery) return UINT32_MAX;
+    if (e == NULL || !e->has_battery) {
+        return UINT32_MAX;
+    }
     /* A reading stamped in the future means the clock moved, not that the
      * reading is from tomorrow. Reporting 0 says "just now", which is wrong by
      * at most the size of the clock step; reporting the unsigned difference
      * would say "136 years" and look like corruption. */
-    if (e->battery_at_s > now_s) return 0;
+    if (e->battery_at_s > now_s) {
+        return 0;
+    }
     return now_s - e->battery_at_s;
 }
 
@@ -126,12 +150,16 @@ static void put_clean(char *out, size_t cap, const char *src)
 
 size_t ident_cache_format(char *out, size_t cap)
 {
-    if (out == NULL || cap == 0) return 0;
+    if (out == NULL || cap == 0) {
+        return 0;
+    }
     int n = snprintf(out, cap,
-                     "# Aether BLE identity cache. Read once over GATT, kept so\n"
-                     "# it never has to be read again -- see ident_cache.h.\n"
-                     "# addr\twalked\tconfirmed\tbatt\tbatt_at\tmanuf\tmodel\tserial\tfw\thw\n");
-    if (n < 0 || (size_t)n >= cap) return 0;
+        "# Aether BLE identity cache. Read once over GATT, kept so\n"
+        "# it never has to be read again -- see ident_cache.h.\n"
+        "# addr\twalked\tconfirmed\tbatt\tbatt_at\tmanuf\tmodel\tserial\tfw\thw\n");
+    if (n < 0 || (size_t)n >= cap) {
+        return 0;
+    }
     size_t used = (size_t)n;
 
     for (int i = 0; i < s_n; i++) {
@@ -144,16 +172,15 @@ size_t ident_cache_format(char *out, size_t cap)
         put_clean(fw, sizeof fw, e->firmware);
         put_clean(hw, sizeof hw, e->hardware);
 
-        n = snprintf(out + used, cap - used,
-                     "%02x%02x%02x%02x%02x%02x\t%u\t%u\t%d\t%u\t%s\t%s\t%s\t%s\t%s\n",
-                     e->addr[0], e->addr[1], e->addr[2],
-                     e->addr[3], e->addr[4], e->addr[5],
-                     (unsigned)e->walked_at_s, (unsigned)e->confirmed_at_s,
-                     e->has_battery ? (int)e->battery : -1,
-                     (unsigned)e->battery_at_s, mf, md, sr, fw, hw);
+        n = snprintf(out + used, cap - used, "%02x%02x%02x%02x%02x%02x\t%u\t%u\t%d\t%u\t%s\t%s\t%s\t%s\t%s\n",
+            e->addr[0], e->addr[1], e->addr[2], e->addr[3], e->addr[4], e->addr[5], (unsigned)e->walked_at_s,
+            (unsigned)e->confirmed_at_s, e->has_battery ? (int)e->battery : -1, (unsigned)e->battery_at_s, mf,
+            md, sr, fw, hw);
         /* Never a partial line: a truncated last entry would load as a device
          * with somebody else's serial number. */
-        if (n < 0 || (size_t)n >= cap - used) return 0;
+        if (n < 0 || (size_t)n >= cap - used) {
+            return 0;
+        }
         used += (size_t)n;
     }
     return used;
@@ -164,7 +191,9 @@ static const char *take(const char *p, char *out, size_t cap)
 {
     size_t j = 0;
     while (*p && *p != '\t' && *p != '\n' && *p != '\r') {
-        if (j + 1 < cap) out[j++] = *p;
+        if (j + 1 < cap) {
+            out[j++] = *p;
+        }
         p++;
     }
     out[j] = '\0';
@@ -174,8 +203,12 @@ static const char *take(const char *p, char *out, size_t cap)
 int ident_cache_parse(const char *text, int *bad_out)
 {
     ident_cache_clear();
-    if (bad_out) *bad_out = 0;
-    if (text == NULL) return 0;
+    if (bad_out) {
+        *bad_out = 0;
+    }
+    if (text == NULL) {
+        return 0;
+    }
 
     int bad = 0;
     const char *p = text;
@@ -183,8 +216,13 @@ int ident_cache_parse(const char *text, int *bad_out)
         const char *eol = strchr(p, '\n');
         const size_t len = eol ? (size_t)(eol - p) : strlen(p);
 
-        if (len == 0 || p[0] == '#') { p += len + (eol ? 1 : 0); continue; }
-        if (s_n >= IDENT_MAX) break;
+        if (len == 0 || p[0] == '#') {
+            p += len + (eol ? 1 : 0);
+            continue;
+        }
+        if (s_n >= IDENT_MAX) {
+            break;
+        }
 
         char line[512];
         const size_t take_n = len < sizeof line - 1 ? len : sizeof line - 1;
@@ -202,27 +240,39 @@ int ident_cache_parse(const char *text, int *bad_out)
             bad++;
             continue;
         }
-        for (int i = 0; i < 6; i++) e.addr[i] = (uint8_t)b[i];
+        for (int i = 0; i < 6; i++) {
+            e.addr[i] = (uint8_t)b[i];
+        }
 
-        q = take(q, fld, sizeof fld); e.walked_at_s    = (uint32_t)strtoul(fld, NULL, 10);
-        q = take(q, fld, sizeof fld); e.confirmed_at_s = (uint32_t)strtoul(fld, NULL, 10);
+        q = take(q, fld, sizeof fld);
+        e.walked_at_s = (uint32_t)strtoul(fld, NULL, 10);
+        q = take(q, fld, sizeof fld);
+        e.confirmed_at_s = (uint32_t)strtoul(fld, NULL, 10);
         q = take(q, fld, sizeof fld);
         const long batt = strtol(fld, NULL, 10);
         /* -1 is the file's way of writing "no reading". Anything outside 0..100
          * is a corrupt line, not a battery: clamping would invent a level. */
-        if (batt >= 0 && batt <= 100) { e.has_battery = true; e.battery = (uint8_t)batt; }
-        else if (batt != -1) { bad++; continue; }
-        q = take(q, fld, sizeof fld); e.battery_at_s = (uint32_t)strtoul(fld, NULL, 10);
+        if (batt >= 0 && batt <= 100) {
+            e.has_battery = true;
+            e.battery = (uint8_t)batt;
+        } else if (batt != -1) {
+            bad++;
+            continue;
+        }
+        q = take(q, fld, sizeof fld);
+        e.battery_at_s = (uint32_t)strtoul(fld, NULL, 10);
 
         q = take(q, e.manufacturer, sizeof e.manufacturer);
-        q = take(q, e.model,        sizeof e.model);
-        q = take(q, e.serial,       sizeof e.serial);
-        q = take(q, e.firmware,     sizeof e.firmware);
-        (void)take(q, e.hardware,   sizeof e.hardware);
+        q = take(q, e.model, sizeof e.model);
+        q = take(q, e.serial, sizeof e.serial);
+        q = take(q, e.firmware, sizeof e.firmware);
+        (void)take(q, e.hardware, sizeof e.hardware);
 
         s_e[s_n++] = e;
     }
-    if (bad_out) *bad_out = bad;
+    if (bad_out) {
+        *bad_out = bad;
+    }
     return s_n;
 }
 
@@ -233,11 +283,15 @@ int ident_cache_parse(const char *text, int *bad_out)
 bool ident_cache_load(void)
 {
     ident_cache_clear();
-    if (!os_store_ready()) return false;
+    if (!os_store_ready()) {
+        return false;
+    }
 
     static char text[IDENT_TEXT_MAX];
     const int n = os_store_read(IDENT_PATH, text, sizeof text - 1);
-    if (n < 0) return false;              /* no file yet is not an error */
+    if (n < 0) {
+        return false;              /* no file yet is not an error */
+    }
     text[n] = '\0';
     ident_cache_parse(text, NULL);
     return true;
@@ -245,9 +299,13 @@ bool ident_cache_load(void)
 
 bool ident_cache_save(void)
 {
-    if (!os_store_ready()) return false;
+    if (!os_store_ready()) {
+        return false;
+    }
     static char text[IDENT_TEXT_MAX];
     const size_t n = ident_cache_format(text, sizeof text);
-    if (n == 0) return false;
+    if (n == 0) {
+        return false;
+    }
     return os_store_write(IDENT_PATH, text, n);
 }

@@ -16,29 +16,42 @@ static BoardUsbPowerPolicy s_policy;
 static int64_t s_retry_at;
 static bool (*s_shutdown)(void);
 
-extern "C" void board_usb_power_set_shutdown(bool (*stop)(void)) { s_shutdown = stop; }
-extern "C" bool board_usb_power_shutdown(void) { return !s_shutdown || s_shutdown(); }
+extern "C" void board_usb_power_set_shutdown(bool (*stop)(void))
+{
+    s_shutdown = stop;
+}
+extern "C" bool board_usb_power_shutdown(void)
+{
+    return !s_shutdown || s_shutdown();
+}
 
 struct Hardware {
     lilygo_device_driver::TDisplayP4Driver &driver;
-    bool type_a(bool on) {
-        return driver.IsXl9535Ready() && driver.chip().xl9535->GpioWrite(
-            lilygo_device_driver::t_display_p4::gpio::xl9535::kTypeAUsbPowerEn,
-            on ? 1 : 0);
+    bool type_a(bool on)
+    {
+        return driver.IsXl9535Ready() &&
+               driver.chip().xl9535->GpioWrite(
+                   lilygo_device_driver::t_display_p4::gpio::xl9535::kTypeAUsbPowerEn, on ? 1 : 0);
     }
-    bool boost(bool on) {
+    bool boost(bool on)
+    {
         return driver.IsAxp517Ready() && driver.chip().axp517->SetBoostEnable(on);
     }
 };
 
 extern "C" bool board_usb_power_request(uint8_t user, bool enabled)
 {
-    if (user != BOARD_USB_ETH && user != BOARD_USB_TYPE_A) return false;
+    if (user != BOARD_USB_ETH && user != BOARD_USB_TYPE_A) {
+        return false;
+    }
     portENTER_CRITICAL(&s_mux);
     const bool allowed = !s_stopping;
     if (allowed) {
-        if (enabled) s_status.requested |= user;
-        else s_status.requested &= ~user;
+        if (enabled) {
+            s_status.requested |= user;
+        } else {
+            s_status.requested &= ~user;
+        }
     }
     portEXIT_CRITICAL(&s_mux);
     return allowed;
@@ -46,7 +59,9 @@ extern "C" bool board_usb_power_request(uint8_t user, bool enabled)
 
 extern "C" void board_usb_power_status(board_usb_power_status_t *out)
 {
-    if (!out) return;
+    if (!out) {
+        return;
+    }
     portENTER_CRITICAL(&s_mux);
     *out = s_status;
     portEXIT_CRITICAL(&s_mux);
@@ -59,7 +74,9 @@ void board_usb_power_poll()
     const int64_t now = esp_timer_get_time();
     /* Turning off is immediate; failed turn-on requests retry without flooding
      * the PMU or stealing the sink's 2 ms service cadence. */
-    if (status.requested && now < s_retry_at) return;
+    if (status.requested && now < s_retry_at) {
+        return;
+    }
     Hardware hw{lilygo_device_driver::TDisplayP4Driver::GetInstance()};
     const bool ok = s_policy.apply(hw, status.requested);
     s_retry_at = ok ? 0 : now + 1000000;

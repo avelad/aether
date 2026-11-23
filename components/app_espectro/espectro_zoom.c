@@ -40,29 +40,29 @@ static const char *T(int id)
     return s ? s : T_STR[OS_LANG_EN][id];
 }
 
-#define NB          BOARD_LORA_FFT_BINS
-#define TRACE_H     96
-#define HEAD_H      26
-#define AXIS_H      30
-#define GAP_Y       4
-#define HOLD_S      3
-#define LINE_HD     12          /* a peak is 6 dB over the floor, in half-dB */
-#define LO_HZ       104000000u  /* the LR2021 refuses its receive setup at 100 MHz (V1) */
-#define HI_HZ       2740000000u
+#define NB      BOARD_LORA_FFT_BINS
+#define TRACE_H 96
+#define HEAD_H  26
+#define AXIS_H  30
+#define GAP_Y   4
+#define HOLD_S  3
+#define LINE_HD 12          /* a peak is 6 dB over the floor, in half-dB */
+#define LO_HZ   104000000u  /* the LR2021 refuses its receive setup at 100 MHz (V1) */
+#define HI_HZ   2740000000u
 
-static const uint32_t RATES[2] = { 250000, 125000 };
+static const uint32_t RATES[2] = {250000, 125000};
 
 static uint32_t s_centre;
-static uint8_t  s_span;                    /* index into RATES */
-static bool     s_on;
+static uint8_t s_span;                    /* index into RATES */
+static bool s_on;
 static board_lora_fft_info_t s_info;
 static uint32_t s_seen_rows, s_seen_gen = UINT32_MAX;
-static bool     s_dirty;
-static int      s_cursor = -1;             /* a pinned bin, -1 for the peak */
+static bool s_dirty;
+static int s_cursor = -1;             /* a pinned bin, -1 for the peak */
 static uint8_t *s_rows;                    /* rows fetched for painting, PSRAM */
 static uint8_t *s_cvbuf;
-static uint8_t  s_hold[NB];
-static uint8_t  s_floor_hd;                /* half-dB, the window's floor */
+static uint8_t s_hold[NB];
+static uint8_t s_floor_hd;                /* half-dB, the window's floor */
 
 static bool s_wide;
 static lv_obj_t *s_stage, *s_canvas;
@@ -72,7 +72,13 @@ static lv_obj_t *s_centre_lbl, *s_peak, *s_peak_sub, *s_bin, *s_rate, *s_dot;
 
 static uint32_t clamp_hz(uint32_t hz)
 {
-    return hz < LO_HZ ? LO_HZ : hz > HI_HZ ? HI_HZ : hz;
+    if (hz < LO_HZ) {
+        return LO_HZ;
+    }
+    if (hz > HI_HZ) {
+        return HI_HZ;
+    }
+    return hz;
 }
 
 bool zm_available(int band)
@@ -99,19 +105,36 @@ void zm_stop(void)
     s_on = false;
 }
 
-bool zm_running(void) { return s_on; }
-uint32_t zm_centre(void) { return s_centre; }
-uint8_t zm_span(void) { return s_span; }
-void zm_set_centre(uint32_t hz) { s_centre = clamp_hz(hz); }
+bool zm_running(void)
+{
+    return s_on;
+}
+uint32_t zm_centre(void)
+{
+    return s_centre;
+}
+uint8_t zm_span(void)
+{
+    return s_span;
+}
+void zm_set_centre(uint32_t hz)
+{
+    s_centre = clamp_hz(hz);
+}
 
 void zm_set_span(uint8_t idx)
 {
     s_span = idx > 1 ? 1 : idx;
     s_cursor = -1;
-    if (s_on) board_lora_fft_tune(s_centre, RATES[s_span]);
+    if (s_on) {
+        board_lora_fft_tune(s_centre, RATES[s_span]);
+    }
 }
 
-const char *zm_span_label(void) { return s_span ? "±62.5" : "±125"; }
+const char *zm_span_label(void)
+{
+    return s_span ? "±62.5" : "±125";
+}
 
 /* ‹ and ›: the filter's half-width, so the next window starts where this
  * one's clean part ends. */
@@ -120,13 +143,17 @@ void zm_step(int dir)
     const uint32_t step = s_info.passband_hz ? s_info.passband_hz : RATES[s_span] / 5;
     s_centre = clamp_hz(dir < 0 ? s_centre - step : s_centre + step);
     s_cursor = -1;
-    if (s_on) board_lora_fft_tune(s_centre, RATES[s_span]);
+    if (s_on) {
+        board_lora_fft_tune(s_centre, RATES[s_span]);
+    }
 }
 
 void zm_free(void)
 {
-    free(s_rows);  s_rows = NULL;
-    free(s_cvbuf); s_cvbuf = NULL;
+    free(s_rows);
+    s_rows = NULL;
+    free(s_cvbuf);
+    s_cvbuf = NULL;
 }
 
 /* ------------------------------------------------------------- geometry */
@@ -139,14 +166,21 @@ typedef struct {
 
 static bool geom_of(geom_t *g)
 {
-    if (!s_stage) return false;
+    if (!s_stage) {
+        return false;
+    }
     lv_area_t a;
     lv_obj_get_content_coords(s_stage, &a);
-    const int32_t w = lv_area_get_width(&a), h = lv_area_get_height(&a);
-    if (w < 64 || h < HEAD_H + TRACE_H + AXIS_H + 40) return false;
+    const int32_t w = lv_area_get_width(&a);
+    const int32_t h = lv_area_get_height(&a);
+    if (w < 64 || h < HEAD_H + TRACE_H + AXIS_H + 40) {
+        return false;
+    }
     g->pitch = w >= 3 * NB || w >= 480 ? 3 : 2;
     g->nbins = (int)(w / g->pitch);
-    if (g->nbins > NB) g->nbins = NB;
+    if (g->nbins > NB) {
+        g->nbins = NB;
+    }
     g->nbins &= ~1;
     g->first = (NB - g->nbins) / 2;
     const int32_t used = g->nbins * g->pitch;
@@ -159,11 +193,16 @@ static bool geom_of(geom_t *g)
     g->axis_y = a.y2 - AXIS_H;
     g->wf_y2 = g->axis_y;
     int rows = (int)(g->wf_y2 - g->wf_y1);
-    if (rows > WF_MAX_H) g->wf_y2 = g->wf_y1 + WF_MAX_H;
+    if (rows > WF_MAX_H) {
+        g->wf_y2 = g->wf_y1 + WF_MAX_H;
+    }
     return g->wf_y2 > g->wf_y1 + 8;
 }
 
-static inline int32_t bin_x(const geom_t *g, int bin) { return g->x1 + (bin - g->first) * g->pitch; }
+static inline int32_t bin_x(const geom_t *g, int bin)
+{
+    return g->x1 + (bin - g->first) * g->pitch;
+}
 
 static uint32_t bin_hz(void)
 {
@@ -185,14 +224,23 @@ static bool in_filter(int bin)
 
 /* ---------------------------------------------------------------- floor/peak */
 
-static int cmp_u8(const void *a, const void *b) { return *(const uint8_t *)a - *(const uint8_t *)b; }
+static int cmp_u8(const void *a, const void *b)
+{
+    return *(const uint8_t *)a - *(const uint8_t *)b;
+}
 
 static void floor_update(void)
 {
     uint8_t v[NB];
     int n = 0;
-    for (int k = 0; k < NB; k++) if (in_filter(k)) v[n++] = s_info.avg[k];
-    if (!n) return;
+    for (int k = 0; k < NB; k++) {
+        if (in_filter(k)) {
+            v[n++] = s_info.avg[k];
+        }
+    }
+    if (!n) {
+        return;
+    }
     qsort(v, (size_t)n, 1, cmp_u8);
     s_floor_hd = v[n / 2];
 }
@@ -203,8 +251,12 @@ static int peak_bin(void)
 {
     int best = -1;
     for (int k = 1; k < NB - 1; k++) {
-        if (!in_filter(k)) continue;
-        if (best < 0 || s_info.avg[k] > s_info.avg[best]) best = k;
+        if (!in_filter(k)) {
+            continue;
+        }
+        if (best < 0 || s_info.avg[k] > s_info.avg[best]) {
+            best = k;
+        }
     }
     return best >= 0 && s_info.avg[best] >= s_floor_hd + LINE_HD ? best : -1;
 }
@@ -214,9 +266,14 @@ static int peak_bin(void)
 static int32_t trace_y(const geom_t *g, int hd)
 {
     /* From 6 dB under the floor to 44 dB over it. */
-    const int lo = (int)s_floor_hd - 12, hi = (int)s_floor_hd + 88;
-    if (hd < lo) hd = lo;
-    if (hd > hi) hd = hi;
+    const int lo = (int)s_floor_hd - 12;
+    const int hi = (int)s_floor_hd + 88;
+    if (hd < lo) {
+        hd = lo;
+    }
+    if (hd > hi) {
+        hd = hi;
+    }
     return g->trace_y2 - (int32_t)((hd - lo) * (TRACE_H - 2) / (hi - lo)) - 1;
 }
 
@@ -224,8 +281,7 @@ static void hatch(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t
 {
     for (int32_t y = y1; y <= y2; y += 3) {
         for (int32_t x = x1 + (int32_t)((y - y1) % 12); x <= x2; x += 12) {
-            esp_fill(layer, x, y, x + 2 > x2 ? x2 : x + 2, y + 1 > y2 ? y2 : y + 1, C_BORDER,
-                     LV_OPA_COVER);
+            esp_fill(layer, x, y, x + 2 > x2 ? x2 : x + 2, y + 1 > y2 ? y2 : y + 1, C_BORDER, LV_OPA_COVER);
         }
     }
 }
@@ -235,7 +291,8 @@ static void trace_line(lv_layer_t *layer, const geom_t *g, const uint8_t *v, uin
     int32_t prev = trace_y(g, v[g->first]);
     for (int k = g->first; k < g->first + g->nbins; k++) {
         const int32_t y = trace_y(g, v[k]);
-        const int32_t top = y < prev ? y : prev, bot = y < prev ? prev : y;
+        const int32_t top = y < prev ? y : prev;
+        const int32_t bot = y < prev ? prev : y;
         const int32_t x = bin_x(g, k);
         esp_fill(layer, x, top, x + g->pitch - 1, bot + w - 1, colour, LV_OPA_COVER);
         prev = y;
@@ -246,7 +303,9 @@ static void stage_draw(lv_event_t *ev)
 {
     lv_layer_t *layer = lv_event_get_layer(ev);
     geom_t g;
-    if (!geom_of(&g)) return;
+    if (!geom_of(&g)) {
+        return;
+    }
     char buf[48];
 
     /* The header: the unit and the axis's meaning. */
@@ -264,13 +323,19 @@ static void stage_draw(lv_event_t *ev)
         trace_line(layer, &g, s_info.avg, C_ACCENT, 2);
     }
     const int32_t cx = bin_x(&g, NB / 2) + g.pitch / 2;
-    for (int32_t y = g.trace_y1; y < g.trace_y2; y += 6)
+    for (int32_t y = g.trace_y1; y < g.trace_y2; y += 6) {
         esp_fill(layer, cx, y, cx, y + 2, C_WHITE, 90);
+    }
 
     /* Outside the filter, on the trace (the waterfall's own pixels carry it there). */
-    int lo_in = NB / 2, hi_in = NB / 2;
-    while (lo_in > 0 && in_filter(lo_in - 1)) lo_in--;
-    while (hi_in < NB - 1 && in_filter(hi_in + 1)) hi_in++;
+    int lo_in = NB / 2;
+    int hi_in = NB / 2;
+    while (lo_in > 0 && in_filter(lo_in - 1)) {
+        lo_in--;
+    }
+    while (hi_in < NB - 1 && in_filter(hi_in + 1)) {
+        hi_in++;
+    }
     if (lo_in > g.first) {
         const int32_t xe = bin_x(&g, lo_in) - 1;
         esp_fill(layer, g.x1, g.trace_y1, xe, g.trace_y2 - 1, 0x11151b, 150);
@@ -281,10 +346,10 @@ static void stage_draw(lv_event_t *ev)
         const int32_t mid = (g.wf_y1 + g.wf_y2) / 2 - 10;
         const int32_t wl = xe - g.x1;
         if (wl >= 150) {
-            esp_draw_text(layer, T(T_OUTSIDE), g.x1 + wl / 2, mid, C_MUTED, &aether_font_16,
-                          LV_TEXT_ALIGN_CENTER);
-            esp_draw_text(layer, T(T_OUTSIDE), bin_x(&g, hi_in + 1) + wl / 2, mid, C_MUTED,
-                          &aether_font_16, LV_TEXT_ALIGN_CENTER);
+            esp_draw_text(
+                layer, T(T_OUTSIDE), g.x1 + wl / 2, mid, C_MUTED, &aether_font_16, LV_TEXT_ALIGN_CENTER);
+            esp_draw_text(layer, T(T_OUTSIDE), bin_x(&g, hi_in + 1) + wl / 2, mid, C_MUTED, &aether_font_16,
+                LV_TEXT_ALIGN_CENTER);
         }
     }
 
@@ -294,13 +359,18 @@ static void stage_draw(lv_event_t *ev)
     const int32_t half = (int32_t)((int64_t)(g.nbins / 2) * (int32_t)RATES[s_span] / NB);
     for (int32_t off = -(half / tick) * tick; off <= half; off += tick) {
         const int bin = NB / 2 + (int)((int64_t)off * NB / (int32_t)RATES[s_span]);
-        if (bin < g.first || bin >= g.first + g.nbins) continue;
+        if (bin < g.first || bin >= g.first + g.nbins) {
+            continue;
+        }
         const int32_t x = bin_x(&g, bin) + g.pitch / 2;
         esp_fill(layer, x, g.axis_y + 1, x, g.axis_y + 5, C_AXIS, LV_OPA_COVER);
-        if (off == 0) snprintf(buf, sizeof buf, "0");
-        else          snprintf(buf, sizeof buf, "%s%ld", off > 0 ? "+" : "−", (long)labs(off / 1000));
-        esp_draw_text(layer, buf, x, g.axis_y + 6, off ? C_DIM : C_TEXT, &aether_font_16,
-                      LV_TEXT_ALIGN_CENTER);
+        if (off == 0) {
+            snprintf(buf, sizeof buf, "0");
+        } else {
+            snprintf(buf, sizeof buf, "%s%ld", off > 0 ? "+" : "−", (long)labs(off / 1000));
+        }
+        esp_draw_text(
+            layer, buf, x, g.axis_y + 6, off ? C_DIM : C_TEXT, &aether_font_16, LV_TEXT_ALIGN_CENTER);
     }
 
     if (s_cursor >= 0) {
@@ -316,11 +386,15 @@ static void stage_draw(lv_event_t *ev)
 static void wf_place(void)
 {
     geom_t g;
-    if (!s_canvas || !geom_of(&g)) return;
+    if (!s_canvas || !geom_of(&g)) {
+        return;
+    }
     const int rows = (int)(g.wf_y2 - g.wf_y1);
     if (!s_cvbuf) {
         s_cvbuf = heap_caps_malloc(LV_CANVAS_BUF_SIZE(NB, WF_MAX_H, 16, 64), MALLOC_CAP_SPIRAM);
-        if (!s_cvbuf) return;
+        if (!s_cvbuf) {
+            return;
+        }
     }
     lv_area_t a;
     lv_obj_get_content_coords(s_stage, &a);
@@ -337,30 +411,41 @@ static void wf_place(void)
 static void wf_paint(int fresh)
 {
     geom_t g;
-    if (!s_canvas || !geom_of(&g)) return;
+    if (!s_canvas || !geom_of(&g)) {
+        return;
+    }
     const int rows = (int)(g.wf_y2 - g.wf_y1);
     const lv_image_dsc_t *image = lv_canvas_get_image(s_canvas);
     if (!image || image->header.w != (uint32_t)g.nbins || image->header.h != (uint32_t)rows) {
         wf_place();
         image = lv_canvas_get_image(s_canvas);
-        if (!image || !image->header.w || !image->header.h) return;
+        if (!image || !image->header.w || !image->header.h) {
+            return;
+        }
         fresh = 0;
     }
     lv_draw_buf_t *db = lv_canvas_get_draw_buf(s_canvas);
-    if (!db || db->header.cf != LV_COLOR_FORMAT_RGB565) return;
+    if (!db || db->header.cf != LV_COLOR_FORMAT_RGB565) {
+        return;
+    }
     if (!s_rows) {
         s_rows = heap_caps_malloc((size_t)BOARD_LORA_FFT_ROWS * NB, MALLOC_CAP_SPIRAM);
-        if (!s_rows) return;
+        if (!s_rows) {
+            return;
+        }
     }
     const uint32_t stride = db->header.stride;
     uint8_t *data = db->data;
     const int paint = fresh > 0 && fresh < rows ? fresh : rows;
     const size_t want = (size_t)(paint < BOARD_LORA_FFT_ROWS ? paint : BOARD_LORA_FFT_ROWS);
     const size_t got = board_lora_fft_rows(s_rows, want);
-    if (paint < rows) memmove(data + (size_t)paint * stride, data, (size_t)(rows - paint) * stride);
+    if (paint < rows) {
+        memmove(data + (size_t)paint * stride, data, (size_t)(rows - paint) * stride);
+    }
 
     /* Four dB under the floor is the ramp's black, 36 over it its white. */
-    uint16_t pal[9], dim[9];
+    uint16_t pal[9];
+    uint16_t dim[9];
     const lv_color_t ground = lv_color_hex(0x11151b);
     for (int l = 0; l < 9; l++) {
         pal[l] = lv_color_to_u16(lv_color_hex(ESP_THERMAL[l]));
@@ -373,12 +458,22 @@ static void wf_paint(int fresh)
         const uint8_t *row = s_rows + (size_t)r * NB;
         for (int c = 0; c < g.nbins; c++) {
             const int k = g.first + c;
-            if (r >= (int)got) { px[c] = lv_color_to_u16(ground); continue; }
+            if (r >= (int)got) {
+                px[c] = lv_color_to_u16(ground);
+                continue;
+            }
             int l = ((int)row[k] - base) * 8 / 80;
-            if (l < 0) l = 0;
-            if (l > 8) l = 8;
-            if (in_filter(k)) px[c] = pal[l];
-            else              px[c] = ((c + r) % 4) == 0 ? hatch_line : dim[l];
+            if (l < 0) {
+                l = 0;
+            }
+            if (l > 8) {
+                l = 8;
+            }
+            if (in_filter(k)) {
+                px[c] = pal[l];
+            } else {
+                px[c] = ((c + r) % 4) == 0 ? hatch_line : dim[l];
+            }
         }
     }
     lv_obj_invalidate(s_canvas);
@@ -388,7 +483,9 @@ static void wf_paint(int fresh)
 
 static void set_text(lv_obj_t *l, const char *txt)
 {
-    if (l && strcmp(lv_label_get_text(l), txt) != 0) lv_label_set_text(l, txt);
+    if (l && strcmp(lv_label_get_text(l), txt) != 0) {
+        lv_label_set_text(l, txt);
+    }
 }
 
 static void fmt_offset(char *out, size_t cap, int32_t hz)
@@ -399,7 +496,8 @@ static void fmt_offset(char *out, size_t cap, int32_t hz)
 
 static void telemetry_paint(void)
 {
-    char buf[64], sub[64];
+    char buf[64];
+    char sub[64];
     if (s_centre_lbl) {
         const uint32_t khz = (s_info.centre_hz ? s_info.centre_hz : s_centre) / 1000u;
         snprintf(buf, sizeof buf, "%u.%03u MHz", (unsigned)(khz / 1000u), (unsigned)(khz % 1000u));
@@ -415,26 +513,40 @@ static void telemetry_paint(void)
         snprintf(sub, sizeof sub, "%s", s_info.rows ? T(T_NOTHING_OVER) : "");
     }
     set_text(s_peak, buf);
-    if (s_peak) lv_obj_set_style_text_color(s_peak, lv_color_hex(k < 0 ? C_DIM : s_cursor >= 0 ? C_TEXT : C_YELLOW),
-                                            LV_PART_MAIN);
+    if (s_peak) {
+        uint32_t peak_color;
+        if (k < 0) {
+            peak_color = C_DIM;
+        } else if (s_cursor >= 0) {
+            peak_color = C_TEXT;
+        } else {
+            peak_color = C_YELLOW;
+        }
+        lv_obj_set_style_text_color(s_peak, lv_color_hex(peak_color), LV_PART_MAIN);
+    }
     set_text(s_peak_sub, sub);
     if (s_bin) {
         snprintf(buf, sizeof buf, "%u Hz", (unsigned)(bin_hz() / 1000u));
         set_text(s_bin, buf);
     }
     if (s_rate) {
-        if (s_info.running && s_info.fps_x10)
+        if (s_info.running && s_info.fps_x10) {
             snprintf(buf, sizeof buf, "%u /s", (unsigned)((s_info.fps_x10 + 5) / 10));
-        else
+        } else {
             snprintf(buf, sizeof buf, "—");
+        }
         set_text(s_rate, buf);
     }
-    if (s_dot) lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_info.running ? C_GREEN : C_DIM), LV_PART_MAIN);
+    if (s_dot) {
+        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_info.running ? C_GREEN : C_DIM), LV_PART_MAIN);
+    }
 }
 
 void zm_tick(bool paused)
 {
-    if (!s_on) return;
+    if (!s_on) {
+        return;
+    }
     if (!paused) {
         board_lora_fft_read(&s_info);
         floor_update();
@@ -448,20 +560,29 @@ void zm_tick(bool paused)
     const bool fresh_rows = s_info.rows != s_seen_rows;
     if (!paused && fresh_rows) {
         /* The held maximum: the strongest of the last HOLD_S seconds of rows. */
-        if (!s_rows) s_rows = heap_caps_malloc((size_t)BOARD_LORA_FFT_ROWS * NB, MALLOC_CAP_SPIRAM);
+        if (!s_rows) {
+            s_rows = heap_caps_malloc((size_t)BOARD_LORA_FFT_ROWS * NB, MALLOC_CAP_SPIRAM);
+        }
         /* A row is 16 FFTs (board_lora_fft.cpp), so HOLD_S seconds are fps * HOLD_S / 16 rows. */
         const size_t want = (size_t)(s_info.fps_x10 ? s_info.fps_x10 * HOLD_S / 160u : 60u);
         const size_t got = s_rows ? board_lora_fft_rows(s_rows, want ? want : 1) : 0;
         memset(s_hold, 0, sizeof s_hold);
-        for (size_t r = 0; r < got; r++)
-            for (int k = 0; k < NB; k++) if (s_rows[r * NB + k] > s_hold[k]) s_hold[k] = s_rows[r * NB + k];
+        for (size_t r = 0; r < got; r++) {
+            for (int k = 0; k < NB; k++) {
+                if (s_rows[r * NB + k] > s_hold[k]) {
+                    s_hold[k] = s_rows[r * NB + k];
+                }
+            }
+        }
     }
     if (s_dirty || (!paused && fresh_rows)) {
         const int fresh = s_dirty || s_info.rows < s_seen_rows ? 0 : (int)(s_info.rows - s_seen_rows);
         s_seen_rows = s_info.rows;
         s_dirty = false;
         wf_paint(fresh);
-        if (s_stage) lv_obj_invalidate(s_stage);
+        if (s_stage) {
+            lv_obj_invalidate(s_stage);
+        }
     }
     telemetry_paint();
 }
@@ -473,12 +594,18 @@ static void stage_click(lv_event_t *ev)
 {
     (void)ev;
     geom_t g;
-    if (!geom_of(&g)) return;
+    if (!geom_of(&g)) {
+        return;
+    }
     lv_indev_t *indev = lv_indev_active();
-    if (!indev) return;
+    if (!indev) {
+        return;
+    }
     lv_point_t p;
     lv_indev_get_point(indev, &p);
-    if (p.x < g.x1 || p.x >= g.x2 || p.y < g.trace_y1 || p.y > g.wf_y2) return;
+    if (p.x < g.x1 || p.x >= g.x2 || p.y < g.trace_y1 || p.y > g.wf_y2) {
+        return;
+    }
     const int bin = g.first + (int)((p.x - g.x1) / g.pitch);
     s_cursor = bin == s_cursor ? -1 : bin;
     telemetry_paint();
@@ -515,7 +642,9 @@ static void plot_build(lv_obj_t *parent)
     lv_obj_t *plot = esp_card(parent);
     lv_obj_set_flex_grow(plot, 1);
     lv_obj_set_style_pad_all(plot, 12, LV_PART_MAIN);
-    if (s_wide) lv_obj_set_height(plot, LV_PCT(100));
+    if (s_wide) {
+        lv_obj_set_height(plot, LV_PCT(100));
+    }
 
     s_stage = lv_obj_create(plot);
     lv_obj_set_size(s_stage, LV_PCT(100), LV_PCT(100));
@@ -587,8 +716,8 @@ void zm_build(lv_obj_t *body, bool wide)
         lv_obj_set_style_pad_all(tagrow, 0, LV_PART_MAIN);
         lv_obj_set_scrollable(tagrow, false);
         lv_obj_set_flex_flow(tagrow, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(tagrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(
+            tagrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         esp_stat_tag(tagrow, T(T_CENTRE));
         s_dot = esp_status(tagrow, "LR2021");
     } else {
@@ -616,7 +745,9 @@ void zm_build(lv_obj_t *body, bool wide)
     }
 
     lv_obj_t *c2 = esp_stat_col(tel, !wide);
-    if (!wide) lv_obj_set_flex_in_new_track(c2, true);
+    if (!wide) {
+        lv_obj_set_flex_in_new_track(c2, true);
+    }
     esp_stat_tag(c2, T(T_PEAK));
     s_peak = value_label(c2, &aether_font_26);
     s_peak_sub = sub_label(c2);
@@ -638,7 +769,9 @@ void zm_build(lv_obj_t *body, bool wide)
         s_rate = value_label(c4, &aether_font_26);
     }
 
-    if (!wide) plot_build(body);
+    if (!wide) {
+        plot_build(body);
+    }
 
     lv_obj_update_layout(lv_obj_get_parent(body));
     wf_place();

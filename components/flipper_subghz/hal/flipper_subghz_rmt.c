@@ -35,7 +35,7 @@
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 
-static const char* TAG = "subghz_rmt";
+static const char *TAG = "subghz_rmt";
 
 /* 1 us per tick, exactly what upstream's prescaler gives, so every timing
  * constant in the vendored protocols means what it says. */
@@ -64,7 +64,7 @@ static const char* TAG = "subghz_rmt";
 static rmt_channel_handle_t s_rx_chan;
 static rmt_channel_handle_t s_tx_chan;
 static rmt_encoder_handle_t s_tx_encoder;
-static rmt_symbol_word_t* s_rx_buf;
+static rmt_symbol_word_t *s_rx_buf;
 static StreamBufferHandle_t s_rx_queue;
 static rmt_receive_config_t s_rx_cfg;
 static volatile bool s_rx_running;
@@ -72,20 +72,20 @@ static volatile uint32_t s_rx_dropped;
 
 /* --- RX ------------------------------------------------------------------- */
 
-static bool IRAM_ATTR
-    rx_done_isr(rmt_channel_handle_t chan, const rmt_rx_done_event_data_t* ed, void* ctx) {
+static bool IRAM_ATTR rx_done_isr(rmt_channel_handle_t chan, const rmt_rx_done_event_data_t *ed, void *ctx)
+{
     (void)chan;
     (void)ctx;
     BaseType_t woken = pdFALSE;
 
-    if(ed->num_symbols > 0) {
+    if (ed->num_symbols > 0) {
         const size_t bytes = ed->num_symbols * sizeof(rmt_symbol_word_t);
-        if(xStreamBufferSendFromISR(s_rx_queue, ed->received_symbols, bytes, &woken) != bytes) {
+        if (xStreamBufferSendFromISR(s_rx_queue, ed->received_symbols, bytes, &woken) != bytes) {
             s_rx_dropped++;
         }
     }
 
-    if(ed->flags.is_last && s_rx_running) {
+    if (ed->flags.is_last && s_rx_running) {
         /* The transaction ended on an idle timeout: the carrier stopped. Mark
          * the gap so the decoders reset, then listen again. */
         rmt_symbol_word_t gap = {
@@ -101,13 +101,16 @@ static bool IRAM_ATTR
     return woken == pdTRUE;
 }
 
-bool flipper_subghz_rmt_rx_start(int gpio) {
-    if(s_rx_chan) return true;
+bool flipper_subghz_rmt_rx_start(int gpio)
+{
+    if (s_rx_chan) {
+        return true;
+    }
 
-    s_rx_buf = heap_caps_malloc(
-        RX_BUF_SYMBOLS * sizeof(rmt_symbol_word_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    s_rx_buf =
+        heap_caps_malloc(RX_BUF_SYMBOLS * sizeof(rmt_symbol_word_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     s_rx_queue = xStreamBufferCreate(RX_QUEUE_SYMBOLS * sizeof(rmt_symbol_word_t), sizeof(rmt_symbol_word_t));
-    if(!s_rx_buf || !s_rx_queue) {
+    if (!s_rx_buf || !s_rx_queue) {
         ESP_LOGE(TAG, "rx alloc failed");
         flipper_subghz_rmt_rx_stop();
         return false;
@@ -121,7 +124,7 @@ bool flipper_subghz_rmt_rx_start(int gpio) {
         .intr_priority = 0,
         .flags = {.invert_in = false, .with_dma = false, .io_loop_back = false},
     };
-    if(rmt_new_rx_channel(&cfg, &s_rx_chan) != ESP_OK) {
+    if (rmt_new_rx_channel(&cfg, &s_rx_chan) != ESP_OK) {
         ESP_LOGE(TAG, "rmt_new_rx_channel failed");
         flipper_subghz_rmt_rx_stop();
         return false;
@@ -137,8 +140,7 @@ bool flipper_subghz_rmt_rx_start(int gpio) {
 
     s_rx_dropped = 0;
     s_rx_running = true;
-    if(rmt_receive(s_rx_chan, s_rx_buf, RX_BUF_SYMBOLS * sizeof(rmt_symbol_word_t), &s_rx_cfg) !=
-       ESP_OK) {
+    if (rmt_receive(s_rx_chan, s_rx_buf, RX_BUF_SYMBOLS * sizeof(rmt_symbol_word_t), &s_rx_cfg) != ESP_OK) {
         ESP_LOGE(TAG, "rmt_receive failed");
         flipper_subghz_rmt_rx_stop();
         return false;
@@ -146,14 +148,15 @@ bool flipper_subghz_rmt_rx_start(int gpio) {
     return true;
 }
 
-void flipper_subghz_rmt_rx_stop(void) {
+void flipper_subghz_rmt_rx_stop(void)
+{
     s_rx_running = false;
-    if(s_rx_chan) {
+    if (s_rx_chan) {
         rmt_disable(s_rx_chan);
         rmt_del_channel(s_rx_chan);
         s_rx_chan = NULL;
     }
-    if(s_rx_queue) {
+    if (s_rx_queue) {
         vStreamBufferDelete(s_rx_queue);
         s_rx_queue = NULL;
     }
@@ -161,18 +164,23 @@ void flipper_subghz_rmt_rx_stop(void) {
     s_rx_buf = NULL;
 }
 
-size_t flipper_subghz_rmt_rx_read(rmt_symbol_word_t* out, size_t max, uint32_t timeout_ms) {
-    if(!s_rx_queue || max == 0) return 0;
-    size_t bytes = xStreamBufferReceive(
-        s_rx_queue, out, max * sizeof(rmt_symbol_word_t), pdMS_TO_TICKS(timeout_ms));
+size_t flipper_subghz_rmt_rx_read(rmt_symbol_word_t *out, size_t max, uint32_t timeout_ms)
+{
+    if (!s_rx_queue || max == 0) {
+        return 0;
+    }
+    size_t bytes =
+        xStreamBufferReceive(s_rx_queue, out, max * sizeof(rmt_symbol_word_t), pdMS_TO_TICKS(timeout_ms));
     return bytes / sizeof(rmt_symbol_word_t);
 }
 
-uint32_t flipper_subghz_rmt_rx_dropped(void) {
+uint32_t flipper_subghz_rmt_rx_dropped(void)
+{
     return s_rx_dropped;
 }
 
-uint32_t flipper_subghz_rmt_gap_us(void) {
+uint32_t flipper_subghz_rmt_gap_us(void)
+{
     return RX_GAP_US;
 }
 
@@ -183,32 +191,32 @@ uint32_t flipper_subghz_rmt_gap_us(void) {
  * RMT symbol, so the encoder walks them in pairs and pads an odd tail with a
  * low run of its own -- ending on a high level would leave the modulator keyed. */
 typedef struct {
-    const int32_t* pulses;
+    const int32_t *pulses;
     size_t count;
 } tx_payload_t;
 
-static uint16_t tx_clamp(int32_t us) {
+static uint16_t tx_clamp(int32_t us)
+{
     uint32_t d = (uint32_t)(us < 0 ? -us : us);
-    if(d == 0) d = 1;
-    if(d > 32767U) d = 32767U; /* the 15-bit ceiling; see the header comment */
+    if (d == 0) {
+        d = 1;
+    }
+    if (d > 32767U) {
+        d = 32767U; /* the 15-bit ceiling; see the header comment */
+    }
     return (uint16_t)d;
 }
 
-static size_t tx_encode(
-    const void* data,
-    size_t data_size,
-    size_t symbols_written,
-    size_t symbols_free,
-    rmt_symbol_word_t* symbols,
-    bool* done,
-    void* arg) {
+static size_t tx_encode(const void *data, size_t data_size, size_t symbols_written, size_t symbols_free,
+    rmt_symbol_word_t *symbols, bool *done, void *arg)
+{
     (void)data_size;
     (void)arg;
-    const tx_payload_t* p = (const tx_payload_t*)data;
+    const tx_payload_t *p = (const tx_payload_t *)data;
     size_t pos = symbols_written * 2; /* two runs per symbol */
     size_t written = 0;
 
-    while(written < symbols_free && pos < p->count) {
+    while (written < symbols_free && pos < p->count) {
         int32_t a = p->pulses[pos];
         int32_t b = (pos + 1 < p->count) ? p->pulses[pos + 1] : -1000;
         symbols[written].level0 = a > 0 ? 1 : 0;
@@ -218,12 +226,17 @@ static size_t tx_encode(
         written++;
         pos += 2;
     }
-    if(pos >= p->count) *done = true;
+    if (pos >= p->count) {
+        *done = true;
+    }
     return written;
 }
 
-bool flipper_subghz_rmt_tx(int gpio, const int32_t* pulses, size_t count) {
-    if(!pulses || count == 0) return false;
+bool flipper_subghz_rmt_tx(int gpio, const int32_t *pulses, size_t count)
+{
+    if (!pulses || count == 0) {
+        return false;
+    }
 
     rmt_tx_channel_config_t cfg = {
         .gpio_num = gpio,
@@ -234,13 +247,13 @@ bool flipper_subghz_rmt_tx(int gpio, const int32_t* pulses, size_t count) {
         .intr_priority = 0,
         .flags = {.invert_out = false, .with_dma = false, .io_od_mode = false},
     };
-    if(rmt_new_tx_channel(&cfg, &s_tx_chan) != ESP_OK) {
+    if (rmt_new_tx_channel(&cfg, &s_tx_chan) != ESP_OK) {
         ESP_LOGE(TAG, "rmt_new_tx_channel failed");
         return false;
     }
 
     rmt_simple_encoder_config_t enc = {.callback = tx_encode, .arg = NULL, .min_chunk_size = 64};
-    if(rmt_new_simple_encoder(&enc, &s_tx_encoder) != ESP_OK) {
+    if (rmt_new_simple_encoder(&enc, &s_tx_encoder) != ESP_OK) {
         ESP_LOGE(TAG, "rmt_new_simple_encoder failed");
         rmt_del_channel(s_tx_chan);
         s_tx_chan = NULL;
@@ -254,7 +267,9 @@ bool flipper_subghz_rmt_tx(int gpio, const int32_t* pulses, size_t count) {
     bool ok = rmt_enable(s_tx_chan) == ESP_OK &&
               rmt_transmit(s_tx_chan, s_tx_encoder, &payload, sizeof(payload), &tx_cfg) == ESP_OK &&
               rmt_tx_wait_all_done(s_tx_chan, 5000) == ESP_OK;
-    if(!ok) ESP_LOGE(TAG, "transmit failed");
+    if (!ok) {
+        ESP_LOGE(TAG, "transmit failed");
+    }
 
     rmt_disable(s_tx_chan);
     rmt_del_encoder(s_tx_encoder);

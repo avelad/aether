@@ -40,10 +40,10 @@ extern "C" {
 
 typedef struct {
     uint32_t icao;
-    bool     military;
-    char     reg[13];
-    char     type[5];
-    char     desc[28];
+    bool military;
+    char reg[13];
+    char type[5];
+    char desc[28];
 } adsb_db_entry_t;
 
 void adsb_db_header(uint8_t out[ADSB_DB_HEADER], uint32_t count);
@@ -59,16 +59,16 @@ long adsb_gzip_header_len(const uint8_t *p, size_t n);
 /* CSV in, records out. Feed it text in any slices; it keeps a partial line. */
 typedef bool (*adsb_db_emit_fn)(void *ctx, const uint8_t rec[ADSB_DB_RECORD]);
 typedef struct {
-    char     line[320];
-    size_t   len;
-    bool     overlong;
+    char line[320];
+    size_t len;
+    bool overlong;
     uint32_t rows;           /* records written */
     uint32_t skipped;        /* rows that did not parse or were out of order */
     uint32_t last_icao;
-    bool     any;
-    bool     failed;         /* the emit callback refused: a write error */
+    bool any;
+    bool failed;         /* the emit callback refused: a write error */
     adsb_db_emit_fn emit;
-    void    *ctx;
+    void *ctx;
 } adsb_db_builder_t;
 
 void adsb_db_builder_init(adsb_db_builder_t *b, adsb_db_emit_fn emit, void *ctx);
@@ -104,10 +104,10 @@ typedef struct {
     char country[32];
 } adsb_operator_t;
 
-void    adsb_ops_header(uint8_t out[ADSB_DB_HEADER], uint32_t count);
+void adsb_ops_header(uint8_t out[ADSB_DB_HEADER], uint32_t count);
 int64_t adsb_ops_header_count(const uint8_t in[ADSB_DB_HEADER]);
-void    adsb_ops_pack(const adsb_operator_t *o, uint8_t out[ADSB_OPS_RECORD]);
-void    adsb_ops_unpack(const uint8_t in[ADSB_OPS_RECORD], adsb_operator_t *o);
+void adsb_ops_pack(const adsb_operator_t *o, uint8_t out[ADSB_OPS_RECORD]);
+void adsb_ops_unpack(const uint8_t in[ADSB_OPS_RECORD], adsb_operator_t *o);
 
 /* The designator an airline callsign starts with: three letters and then a
  * digit. "IBE3170" -> "IBE"; a registration flown as a callsign ("ECMSS",
@@ -117,18 +117,18 @@ bool adsb_callsign_designator(const char *callsign, char out[4]);
 /* operators.json in, records out, in any slices. */
 typedef bool (*adsb_ops_emit_fn)(void *ctx, const uint8_t rec[ADSB_OPS_RECORD]);
 typedef struct {
-    int      state;
-    char     str[128];
-    size_t   len;
-    int      esc;                /* inside an escape: chars of \uXXXX left */
+    int state;
+    char str[128];
+    size_t len;
+    int esc;                /* inside an escape: chars of \uXXXX left */
     uint32_t uni;
-    int      field;              /* 0 key, 1..3 the array's strings */
+    int field;              /* 0 key, 1..3 the array's strings */
     adsb_operator_t cur;
-    bool     key_ok;
+    bool key_ok;
     uint32_t rows, skipped;
-    bool     failed, malformed;
+    bool failed, malformed;
     adsb_ops_emit_fn emit;
-    void    *ctx;
+    void *ctx;
 } adsb_ops_builder_t;
 
 void adsb_ops_builder_init(adsb_ops_builder_t *b, adsb_ops_emit_fn emit, void *ctx);

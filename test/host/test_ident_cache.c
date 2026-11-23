@@ -16,11 +16,20 @@
 
 static int fails;
 
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 static void ieq(long got, long want, const char *msg)
 {
-    if (got != want) { printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want); fails++; }
+    if (got != want) {
+        printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want);
+        fails++;
+    }
 }
 static void seq(const char *got, const char *want, const char *msg)
 {
@@ -40,8 +49,7 @@ static void test_put_and_find(void)
     ieq(ident_cache_count(), 0, "starts empty");
     CHECK(ident_cache_find(A) == NULL, "an unwalked device is not in the cache");
 
-    ident_cache_put(A, 1000, "Nordic Semiconductor", "nRF52840-DK", "SN-0001",
-                    "1.2.3", "rev B", true, 87);
+    ident_cache_put(A, 1000, "Nordic Semiconductor", "nRF52840-DK", "SN-0001", "1.2.3", "rev B", true, 87);
     ieq(ident_cache_count(), 1, "one entry after a walk");
 
     const ident_t *e = ident_cache_find(A);
@@ -53,8 +61,7 @@ static void test_put_and_find(void)
     ieq((long)e->walked_at_s, 1000, "walk time");
 
     /* Walking again updates in place rather than adding a second entry. */
-    ident_cache_put(A, 2000, "Nordic Semiconductor", "nRF52840-DK", "SN-0001",
-                    "1.3.0", "rev B", true, 84);
+    ident_cache_put(A, 2000, "Nordic Semiconductor", "nRF52840-DK", "SN-0001", "1.3.0", "rev B", true, 84);
     ieq(ident_cache_count(), 1, "a second walk does not duplicate the device");
     seq(ident_cache_find(A)->firmware, "1.3.0", "and the firmware moved on");
 }
@@ -95,8 +102,7 @@ static void test_battery_age(void)
     ieq((long)ident_battery_age_s(e, 500), 0, "a clock that went backwards reports 0");
 
     ident_cache_put(B, 1000, "x", "y", "z", "f", "h", false, 0);
-    CHECK(ident_battery_age_s(ident_cache_find(B), 2000) == UINT32_MAX,
-          "no reading has no age");
+    CHECK(ident_battery_age_s(ident_cache_find(B), 2000) == UINT32_MAX, "no reading has no age");
 }
 
 static void test_touch_and_evict(void)
@@ -120,8 +126,8 @@ static void test_touch_and_evict(void)
     uint8_t fresh[6] = {0xDE, 0xAD, 0, 0, 0, 1};
     ident_cache_put(fresh, 9100, "m", "new", "s", "f", "h", false, 0);
     ieq(ident_cache_count(), IDENT_MAX, "still full, not grown");
-    CHECK(ident_cache_find(oldest) != NULL,
-          "a device still being heard survived, though it was walked first");
+    CHECK(
+        ident_cache_find(oldest) != NULL, "a device still being heard survived, though it was walked first");
     uint8_t second[6] = {0xAA, 0xBB, 0xCC, 0, 0, 1};
     CHECK(ident_cache_find(second) == NULL, "the least recently confirmed went");
     CHECK(ident_cache_find(fresh) != NULL, "and the new one is in");
@@ -136,8 +142,8 @@ static void test_format_roundtrip(void)
 {
     printf("file format:\n");
     ident_cache_clear();
-    ident_cache_put(A, 1000, "Nordic Semiconductor ASA", "nRF52840-DK",
-                    "SN-0001", "1.2.3", "rev B", true, 87);
+    ident_cache_put(
+        A, 1000, "Nordic Semiconductor ASA", "nRF52840-DK", "SN-0001", "1.2.3", "rev B", true, 87);
     ident_cache_put(B, 2000, "Espressif", "ESP32-C3", "", "4.0", "", false, 0);
 
     static char text[65536];
@@ -187,8 +193,7 @@ static void test_parse_refusals(void)
     ieq(bad, 0, "not counted as bad");
 
     /* A line whose address is not an address. */
-    ieq(ident_cache_parse("zzzz\t1\t1\t-1\t0\tm\tmo\ts\tf\th\n", &bad), 0,
-        "a mangled address is refused");
+    ieq(ident_cache_parse("zzzz\t1\t1\t-1\t0\tm\tmo\ts\tf\th\n", &bad), 0, "a mangled address is refused");
     ieq(bad, 1, "and counted");
 
     /* A battery outside 0..100 is a corrupt line, not something to clamp:
@@ -208,7 +213,7 @@ static void test_parse_refusals(void)
     /* A short line: fields simply run out. Nothing should read past the end,
      * which is what ASan is here to confirm. */
     ieq(ident_cache_parse("aabbccddeeff\t5\n", &bad), 1, "a truncated line still yields a device");
-    seq(ident_cache_find((const uint8_t[]){0xaa,0xbb,0xcc,0xdd,0xee,0xff})->model, "",
+    seq(ident_cache_find((const uint8_t[]){0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff})->model, "",
         "with empty fields rather than rubbish");
 }
 
@@ -221,7 +226,10 @@ int main(void)
     test_format_roundtrip();
     test_parse_refusals();
 
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("ident_cache: all pass\n");
     return 0;
 }

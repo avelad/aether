@@ -24,30 +24,41 @@
  * by the LILYGO driver, and drive CS per transfer -- so both are no-ops, and
  * they live here rather than in either chip's bridge because neither chip owns
  * the idea. */
-void furi_hal_spi_acquire(const FuriHalSpiBusHandle* handle) {
+void furi_hal_spi_acquire(const FuriHalSpiBusHandle *handle)
+{
     (void)handle;
 }
 
-void furi_hal_spi_release(const FuriHalSpiBusHandle* handle) {
+void furi_hal_spi_release(const FuriHalSpiBusHandle *handle)
+{
     (void)handle;
 }
 
 static FuriHalGpioMarkerHandler s_marker;
 
-void furi_hal_gpio_set_marker_handler(FuriHalGpioMarkerHandler handler) {
+void furi_hal_gpio_set_marker_handler(FuriHalGpioMarkerHandler handler)
+{
     s_marker = handler;
 }
 
-void furi_hal_gpio_write(const GpioPin* gpio, bool level) {
-    if(!gpio) return;
-    if(gpio->pin < 0) {
-        if(s_marker) s_marker(gpio, level);
+void furi_hal_gpio_write(const GpioPin *gpio, bool level)
+{
+    if (!gpio) {
+        return;
+    }
+    if (gpio->pin < 0) {
+        if (s_marker) {
+            s_marker(gpio, level);
+        }
         return;
     }
     gpio_set_level((gpio_num_t)gpio->pin, level ? 1 : 0);
 }
 
-bool furi_hal_gpio_read(const GpioPin* gpio) {
-    if(!gpio || gpio->pin < 0) return false;
+bool furi_hal_gpio_read(const GpioPin *gpio)
+{
+    if (!gpio || gpio->pin < 0) {
+        return false;
+    }
     return gpio_get_level((gpio_num_t)gpio->pin) != 0;
 }

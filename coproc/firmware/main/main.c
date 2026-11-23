@@ -38,8 +38,12 @@ static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
     static uint8_t body[RID_LINK_PAYLOAD_MAX];
     body[0] = op;
     body[1] = status;
-    if (n > sizeof body - 2) n = sizeof body - 2;
-    if (n) memcpy(body + 2, extra, n);
+    if (n > sizeof body - 2) {
+        n = sizeof body - 2;
+    }
+    if (n) {
+        memcpy(body + 2, extra, n);
+    }
     link_send(RID_LINK_MSG_RSP, body, n + 2);
 }
 
@@ -54,7 +58,7 @@ static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
  * It also means no reboot to change mode, which is only possible because this
  * is one firmware rather than two slots selected by a flag. */
 static uint8_t s_mode = RID_LINK_MODE_RID_SCAN;
-static bool    s_mode_set;
+static bool s_mode_set;
 
 /* Which ears the P4 asked for. Both until it says otherwise, because a P4 that
  * does not send the byte expects both. */
@@ -82,10 +86,10 @@ static uint8_t s_want = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
  * tables outlive a turn by a wide margin -- the P4 ages devices out at 30 s
  * and networks at 60 s -- so nothing disappears from a screen between turns.
  */
-#define SLICE_BLE_MS   6000
-#define SLICE_WIFI_MS  4000
+#define SLICE_BLE_MS  6000
+#define SLICE_WIFI_MS 4000
 
-static bool     s_ble_turn = true;
+static bool s_ble_turn = true;
 static uint32_t s_turn_at;
 
 static void radios_tick(uint32_t t)
@@ -95,36 +99,53 @@ static void radios_tick(uint32_t t)
      * middle of it would drop the connection -- so the rotation stops and
      * resumes by itself when the walk ends. The observer hears nothing
      * meanwhile, which is why a walk only happens because a person asked. */
-    if (gatt_busy()) return;
+    if (gatt_busy()) {
+        return;
+    }
 
-    const bool ble  = sniff_running();
+    const bool ble = sniff_running();
     const bool wifi = wifi_sniff_running();
-    if (!ble && !wifi) return;
+    if (!ble && !wifi) {
+        return;
+    }
 
     /* ONE EAR IN SERVICE GETS THE WHOLE RADIO. Sharing it with nobody is the
      * point of the P4 telling us which ears it wants: a device with only
      * Bluetooth switched on should not spend four seconds in ten listening to
      * a band nothing will read. */
     if (!ble || !wifi) {
-        if (ble)  sniff_listen(true);
-        if (wifi) wifi_sniff_listen(true);
+        if (ble) {
+            sniff_listen(true);
+        }
+        if (wifi) {
+            wifi_sniff_listen(true);
+        }
         return;
     }
 
     const uint32_t span = s_ble_turn ? SLICE_BLE_MS : SLICE_WIFI_MS;
-    if ((uint32_t)(t - s_turn_at) < span) return;
+    if ((uint32_t)(t - s_turn_at) < span) {
+        return;
+    }
     s_turn_at = t;
     s_ble_turn = !s_ble_turn;
 
     /* Hand over in this order: the ear losing the radio releases it before the
      * other asks, so neither is ever waiting on a scan that has not stopped. */
-    if (s_ble_turn) { wifi_sniff_listen(false); sniff_listen(true); }
-    else            { sniff_listen(false);      wifi_sniff_listen(true); }
+    if (s_ble_turn) {
+        wifi_sniff_listen(false);
+        sniff_listen(true);
+    } else {
+        sniff_listen(false);
+        wifi_sniff_listen(true);
+    }
 }
 
 static void set_mode(uint8_t mode, uint8_t want)
 {
-    if (s_mode_set && mode == s_mode && want == s_want) return;
+    if (s_mode_set && mode == s_mode && want == s_want) {
+        return;
+    }
     s_want = want;
     link_mark(LINK_REG_STAGE, LINK_STAGE_MODE_SET);
 
@@ -149,20 +170,26 @@ static void set_mode(uint8_t mode, uint8_t want)
          * next MODE_SET for the same mode a no-op. Half an ear is better than
          * none, and STATUS says which half. */
         if (want & RID_LINK_RADIO_BLE) {
-            if (!sniff_start()) ESP_LOGE(TAG, "the BLE radio would not start");
+            if (!sniff_start()) {
+                ESP_LOGE(TAG, "the BLE radio would not start");
+            }
         } else {
             sniff_stop();
         }
         if (want & RID_LINK_RADIO_WIFI) {
-            if (!wifi_sniff_start()) ESP_LOGE(TAG, "the Wi-Fi radio would not start");
+            if (!wifi_sniff_start()) {
+                ESP_LOGE(TAG, "the Wi-Fi radio would not start");
+            }
         } else {
             wifi_sniff_stop();
         }
         /* BLE first, and the clock from here: whichever ears came up, the turn
          * that has just begun is a whole one. */
         s_ble_turn = true;
-        s_turn_at  = (uint32_t)(esp_timer_get_time() / 1000);
-        if (sniff_running() && wifi_sniff_running()) wifi_sniff_listen(false);
+        s_turn_at = (uint32_t)(esp_timer_get_time() / 1000);
+        if (sniff_running() && wifi_sniff_running()) {
+            wifi_sniff_listen(false);
+        }
         break;
     case RID_LINK_MODE_QUIET:
         /* ASKED FOR, not a failure. This is what the P4 sends before pushing a
@@ -199,15 +226,19 @@ static void set_mode(uint8_t mode, uint8_t want)
          * without undoing the first. */
         wifi_sniff_stop();
         if (want & RID_LINK_RADIO_BLE) {
-            if (!sniff_start()) ESP_LOGE(TAG, "the BLE radio would not start");
+            if (!sniff_start()) {
+                ESP_LOGE(TAG, "the BLE radio would not start");
+            }
         } else {
             sniff_stop();
         }
         /* The turn clock, so radios_tick() hands the whole radio to whichever
          * ear is in service instead of resuming a rotation with one side gone. */
         s_ble_turn = true;
-        s_turn_at  = (uint32_t)(esp_timer_get_time() / 1000);
-        if (!sta_start()) ESP_LOGE(TAG, "the station would not start");
+        s_turn_at = (uint32_t)(esp_timer_get_time() / 1000);
+        if (!sta_start()) {
+            ESP_LOGE(TAG, "the station would not start");
+        }
         break;
     default:
         ESP_LOGW(TAG, "mode %u is not a mode", mode);
@@ -220,12 +251,12 @@ static void set_mode(uint8_t mode, uint8_t want)
 static void send_status(void)
 {
     rid_link_status_t st = {
-        .chip     = RID_LINK_CHIP_C6,
-        .mode     = s_mode_set ? s_mode : (uint8_t)RID_LINK_MODE_RID_SCAN,
+        .chip = RID_LINK_CHIP_C6,
+        .mode = s_mode_set ? s_mode : (uint8_t)RID_LINK_MODE_RID_SCAN,
 #if CONFIG_IDF_TARGET_ESP32C5
-        .bands    = RID_LINK_BAND_2G4 | RID_LINK_BAND_5G,
+        .bands = RID_LINK_BAND_2G4 | RID_LINK_BAND_5G,
 #else
-        .bands    = RID_LINK_BAND_2G4,
+        .bands = RID_LINK_BAND_2G4,
 #endif
         .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
         .per_radio = true,
@@ -238,19 +269,27 @@ static void send_status(void)
      * like a Wi-Fi capture forwarding nothing. That is not a cosmetic gap: it
      * is what let a Wi-Fi bring-up be called measured on the strength of
      * numbers no Wi-Fi frame had ever touched. */
-    if (sniff_running())      st.radios |= RID_LINK_RADIO_BLE;
-    if (wifi_sniff_running()) st.radios |= RID_LINK_RADIO_WIFI;
+    if (sniff_running()) {
+        st.radios |= RID_LINK_RADIO_BLE;
+    }
+    if (wifi_sniff_running()) {
+        st.radios |= RID_LINK_RADIO_WIFI;
+    }
     sniff_counters(&st.ble_heard, &st.ble_dropped);
     wifi_sniff_counters(&st.wifi_heard, &st.wifi_dropped, &st.wifi_frames);
 
     uint8_t out[RID_LINK_STATUS_MAX];
     const size_t n = rid_link_status_encode(&st, out, sizeof out);
-    if (n) link_send_queued(RID_LINK_MSG_STATUS, out, n);
+    if (n) {
+        link_send_queued(RID_LINK_MSG_STATUS, out, n);
+    }
 }
 
 static void handle_request(const uint8_t *body, size_t len)
 {
-    if (len < 1) return;
+    if (len < 1) {
+        return;
+    }
     const uint8_t op = body[0];
     const uint8_t *arg = body + 1;
     const size_t arglen = len - 1;
@@ -264,8 +303,7 @@ static void handle_request(const uint8_t *body, size_t len)
         const esp_app_desc_t *me = esp_app_get_description();
         const esp_partition_t *run = esp_ota_get_running_partition();
         char out[48];
-        const int n = snprintf(out, sizeof out, "%s@%s", me->version,
-                               run ? run->label : "?");
+        const int n = snprintf(out, sizeof out, "%s@%s", me->version, run ? run->label : "?");
         reply(op, RID_LINK_ST_OK, out, (size_t)(n > 0 ? n : 0));
         break;
     }
@@ -289,7 +327,10 @@ static void handle_request(const uint8_t *body, size_t len)
         break;
     }
     case RID_LINK_REQ_OTA_BEGIN: {
-        if (arglen != 4) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        if (arglen != 4) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
         /* THE RADIOS STOP FOR AN UPDATE. A sniffer at work fills the send queue
          * with observations and log lines, and the replies this transfer needs
          * then cannot get out -- an update that fails because the thing being
@@ -297,8 +338,8 @@ static void handle_request(const uint8_t *body, size_t len)
          * mode again, which it does after every update. */
         sniff_stop();
         wifi_sniff_stop();
-        const uint32_t total = (uint32_t)arg[0] | ((uint32_t)arg[1] << 8) |
-                               ((uint32_t)arg[2] << 16) | ((uint32_t)arg[3] << 24);
+        const uint32_t total =
+            (uint32_t)arg[0] | ((uint32_t)arg[1] << 8) | ((uint32_t)arg[2] << 16) | ((uint32_t)arg[3] << 24);
         reply(op, ota_begin(total), NULL, 0);
         break;
     }
@@ -307,7 +348,9 @@ static void handle_request(const uint8_t *body, size_t len)
         /* Only failures are answered. Acknowledging every chunk would halve
          * the throughput of an update that already crawls, and the hash at
          * the end catches anything lost in silence. */
-        if (st != RID_LINK_ST_OK) reply(op, st, NULL, 0);
+        if (st != RID_LINK_ST_OK) {
+            reply(op, st, NULL, 0);
+        }
         break;
     }
     /* --- GATT: one device, because a person asked ---------------------
@@ -316,18 +359,25 @@ static void handle_request(const uint8_t *body, size_t len)
      * RID_LINK_MSG_GATT records, over the seconds that follow -- see gatt.c
      * for why a walk cannot be a request/response at all. */
     case RID_LINK_REQ_GATT_CONNECT:
-        if (arglen != 8) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
-        reply(op, gatt_connect(arg[0], arg[1], arg + 2)
-                      ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        if (arglen != 8) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
+        reply(op, gatt_connect(arg[0], arg[1], arg + 2) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
         break;
     case RID_LINK_REQ_GATT_LIVE: {
-        if (arglen < 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        if (arglen < 2) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
         /* The UUID arrives without a terminator -- the frame's length is what
          * says how long it is -- so it gets one here rather than being trusted
          * to have brought its own. */
         char uuid[40];
         size_t n = arglen - 1;
-        if (n >= sizeof uuid) n = sizeof uuid - 1;
+        if (n >= sizeof uuid) {
+            n = sizeof uuid - 1;
+        }
         memcpy(uuid, arg + 1, n);
         uuid[n] = '\0';
         reply(op, gatt_live(arg[0], uuid) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
@@ -358,9 +408,11 @@ static void handle_request(const uint8_t *body, size_t len)
             reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
             break;
         }
-        reply(op, sta_connect(j.ssid, j.ssid_len, j.pass, j.pass_len,
-                              j.ident, j.ident_len, j.user, j.user_len)
-                      ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        reply(op,
+            sta_connect(j.ssid, j.ssid_len, j.pass, j.pass_len, j.ident, j.ident_len, j.user, j.user_len)
+                ? RID_LINK_ST_OK
+                : RID_LINK_ST_FAILED,
+            NULL, 0);
         break;
     }
     case RID_LINK_REQ_STA_DISCONNECT:
@@ -378,9 +430,14 @@ static void handle_request(const uint8_t *body, size_t len)
         break;
 
     case RID_LINK_REQ_LINK_TEST: {
-        if (arglen != 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        if (arglen != 2) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
         uint32_t ms = (uint32_t)arg[0] << 8 | arg[1];
-        if (ms > 5000) ms = 5000;   /* the task watchdog is five seconds */
+        if (ms > 5000) {
+            ms = 5000;   /* the task watchdog is five seconds */
+        }
         /* ANSWERED BEFORE IT STARTS, because the flood is what the caller is
          * timing and a reply that arrived after it would be part of the
          * measurement. The P4 starts its clock when this lands. */
@@ -391,7 +448,10 @@ static void handle_request(const uint8_t *body, size_t len)
     }
 
     case RID_LINK_REQ_OTA_END:
-        if (arglen != 32) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        if (arglen != 32) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
         reply(op, ota_end(arg), NULL, 0);
         /* On success the next boot runs the new image, and it has to confirm
          * itself or the bootloader puts this one back. */
@@ -472,7 +532,9 @@ void app_main(void)
          * good. */
         gatt_tick(t);
 
-        if (n < 0) continue;
+        if (n < 0) {
+            continue;
+        }
         link_mark(LINK_REG_STAGE, LINK_STAGE_GOT_FRAME);
 
         switch (type) {
@@ -486,10 +548,9 @@ void app_main(void)
             /* The second byte is the ears the P4 wants. A P4 that does not
              * send one gets both, which is what this firmware did before the
              * byte existed. */
-            if (n >= 1)
-                set_mode(body[0],
-                         n >= 2 ? body[1]
-                                : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI));
+            if (n >= 1) {
+                set_mode(body[0], n >= 2 ? body[1] : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI));
+            }
             send_status();
             break;
         case RID_LINK_MSG_REQ:

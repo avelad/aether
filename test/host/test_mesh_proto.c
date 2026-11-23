@@ -18,25 +18,27 @@
 
 static int fails;
 
-#define CHECK(cond, ...)                                                      \
-    do {                                                                      \
-        if (!(cond)) {                                                        \
-            printf("  FAIL %s:%d: ", __FILE__, __LINE__);                     \
-            printf(__VA_ARGS__);                                              \
-            printf("\n");                                                     \
-            fails++;                                                          \
-        }                                                                     \
+#define CHECK(cond, ...)                                  \
+    do {                                                  \
+        if (!(cond)) {                                    \
+            printf("  FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                          \
+            printf("\n");                                 \
+            fails++;                                      \
+        }                                                 \
     } while (0)
 
 static void hexdump(const char *label, const uint8_t *b, size_t n)
 {
     printf("    %s", label);
-    for (size_t i = 0; i < n; i++) printf(" %02x", b[i]);
+    for (size_t i = 0; i < n; i++) {
+        printf(" %02x", b[i]);
+    }
     printf("\n");
 }
 
-static void expect_bytes(const char *what, const uint8_t *got, size_t got_n,
-                         const uint8_t *want, size_t want_n)
+static void expect_bytes(
+    const char *what, const uint8_t *got, size_t got_n, const uint8_t *want, size_t want_n)
 {
     if (got_n != want_n || memcmp(got, want, want_n) != 0) {
         CHECK(0, "%s: encoded bytes differ from the hand-computed form", what);
@@ -69,10 +71,9 @@ static void test_text_message(void)
     mesh_data_t back;
     CHECK(mesh_data_decode(buf, n, &back), "decode rejected our own encoding");
     CHECK(back.portnum == MESH_PORT_TEXT_MESSAGE, "portnum lost");
-    CHECK(back.payload_len == 4 && memcmp(back.payload, "Hola", 4) == 0,
-          "payload lost");
+    CHECK(back.payload_len == 4 && memcmp(back.payload, "Hola", 4) == 0, "payload lost");
     CHECK(!back.want_response && back.dest == 0 && back.has_bitfield == false,
-          "absent fields did not decode as their defaults");
+        "absent fields did not decode as their defaults");
 }
 
 /* The defaults matter more than they look: a real node omits them, so writing
@@ -96,8 +97,7 @@ static void test_defaults_are_omitted(void)
 
     mesh_data_t back;
     mesh_data_decode(buf, n, &back);
-    CHECK(back.has_bitfield && back.bitfield == 0,
-          "an explicit zero bitfield decoded as absent");
+    CHECK(back.has_bitfield && back.bitfield == 0, "an explicit zero bitfield decoded as absent");
 }
 
 /* fixed32 is little-endian and is NOT a varint. Encoding dest as a varint is a
@@ -107,8 +107,7 @@ static void test_fixed32_fields(void)
 {
     printf("Data: fixed32 fields are four little-endian bytes\n");
 
-    mesh_data_t d = {.portnum = MESH_PORT_ROUTING, .dest = 0x336A1B2Cu,
-                     .request_id = 0x00000001u};
+    mesh_data_t d = {.portnum = MESH_PORT_ROUTING, .dest = 0x336A1B2Cu, .request_id = 0x00000001u};
     uint8_t buf[64];
     size_t n = mesh_data_encode(&d, buf, sizeof buf);
 
@@ -161,11 +160,9 @@ static void test_unknown_fields_are_skipped(void)
         0x12, 0x02, 'h', 'i',                   /* payload = "hi"           */
     };
     mesh_data_t d;
-    CHECK(mesh_data_decode(wire, sizeof wire, &d),
-          "an unknown field made the whole message fail");
+    CHECK(mesh_data_decode(wire, sizeof wire, &d), "an unknown field made the whole message fail");
     CHECK(d.portnum == MESH_PORT_TEXT_MESSAGE, "portnum lost past unknown fields");
-    CHECK(d.payload_len == 2 && memcmp(d.payload, "hi", 2) == 0,
-          "the field AFTER the unknown ones was lost");
+    CHECK(d.payload_len == 2 && memcmp(d.payload, "hi", 2) == 0, "the field AFTER the unknown ones was lost");
 }
 
 /* The reader primitives, directly.
@@ -187,15 +184,14 @@ static void test_reader_primitives(void)
 
     const uint8_t *p = (const uint8_t *)0xDEAD;
     size_t n = 12345;
-    CHECK(!mesh_pb_bytes(&r, &p, &n),
-          "mesh_pb_bytes accepted a length past the end of the buffer");
+    CHECK(!mesh_pb_bytes(&r, &p, &n), "mesh_pb_bytes accepted a length past the end of the buffer");
     CHECK(!mesh_pb_ok(&r), "the reader should be spent after a bad length");
 
     /* Exactly to the end is legal — an off-by-one here rejects valid packets. */
     const uint8_t exact[] = {0x02, 'h', 'i'};
     mesh_pb_reader_init(&r, exact, sizeof exact);
     CHECK(mesh_pb_bytes(&r, &p, &n) && n == 2 && p == exact + 1,
-          "a bytes field ending exactly at the buffer end was refused");
+        "a bytes field ending exactly at the buffer end was refused");
 
     /* One byte too many. */
     const uint8_t over[] = {0x03, 'h', 'i'};
@@ -218,34 +214,30 @@ static void test_malformed(void)
 
     /* A length that claims more than the buffer holds. */
     const uint8_t overrun[] = {0x12, 0x40, 'a', 'b'};
-    CHECK(!mesh_data_decode(overrun, sizeof overrun, &d),
-          "a bytes field longer than the buffer was accepted");
+    CHECK(
+        !mesh_data_decode(overrun, sizeof overrun, &d), "a bytes field longer than the buffer was accepted");
 
     /* A varint with no terminator. */
-    const uint8_t runaway[] = {0x08, 0x80, 0x80, 0x80, 0x80, 0x80,
-                               0x80, 0x80, 0x80, 0x80, 0x80, 0x80};
-    CHECK(!mesh_data_decode(runaway, sizeof runaway, &d),
-          "an unterminated varint was accepted");
+    const uint8_t runaway[] = {0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80};
+    CHECK(!mesh_data_decode(runaway, sizeof runaway, &d), "an unterminated varint was accepted");
 
     /* Field number 0 is illegal. */
     const uint8_t zero_field[] = {0x00, 0x01};
-    CHECK(!mesh_data_decode(zero_field, sizeof zero_field, &d),
-          "field number 0 was accepted");
+    CHECK(!mesh_data_decode(zero_field, sizeof zero_field, &d), "field number 0 was accepted");
 
     /* A deprecated group marker (wire type 3). */
     const uint8_t group[] = {0x0B, 0x01};
-    CHECK(!mesh_data_decode(group, sizeof group, &d),
-          "a group wire type was accepted");
+    CHECK(!mesh_data_decode(group, sizeof group, &d), "a group wire type was accepted");
 
     /* Right field, wrong wire type: portnum as bytes rather than a varint. */
     const uint8_t wrong_wire[] = {0x0A, 0x01, 0x05};
     CHECK(!mesh_data_decode(wrong_wire, sizeof wrong_wire, &d),
-          "portnum with the wrong wire type was accepted");
+        "portnum with the wrong wire type was accepted");
 
     /* Truncated fixed32. */
     const uint8_t short_fixed[] = {0x25, 0x01, 0x02};
     CHECK(!mesh_data_decode(short_fixed, sizeof short_fixed, &d),
-          "a fixed32 with three bytes left was accepted");
+        "a fixed32 with three bytes left was accepted");
 
     /* Empty is valid: every field is at its default. */
     CHECK(mesh_data_decode(NULL, 0, &d), "an empty Data should decode");
@@ -279,11 +271,10 @@ static void test_failure_leaves_nothing(void)
         const bool ok = mesh_data_decode(cases[i], lens[i], &d);
         CHECK(!ok, "case %zu should have been rejected", i);
         if (!ok) {
-            CHECK(d.payload == NULL && d.payload_len == 0,
-                  "case %zu: rejected but left payload=%p len=%zu",
-                  i, (const void *)d.payload, d.payload_len);
-            CHECK(d.portnum == 0 && d.dest == 0 && !d.has_bitfield,
-                  "case %zu: rejected but left fields set", i);
+            CHECK(d.payload == NULL && d.payload_len == 0, "case %zu: rejected but left payload=%p len=%zu",
+                i, (const void *)d.payload, d.payload_len);
+            CHECK(d.portnum == 0 && d.dest == 0 && !d.has_bitfield, "case %zu: rejected but left fields set",
+                i);
         }
     }
 }
@@ -298,11 +289,10 @@ static void test_writer_overflow(void)
 
     uint8_t out[32];
     CHECK(mesh_data_encode(&d, out, sizeof out) == 0,
-          "an oversized message must return 0, not a truncated packet");
+        "an oversized message must return 0, not a truncated packet");
 
     /* Exactly the boundary: 4 bytes of overhead plus 4 of text needs 8. */
-    mesh_data_t small = {.portnum = 1, .payload = (const uint8_t *)"Hola",
-                         .payload_len = 4};
+    mesh_data_t small = {.portnum = 1, .payload = (const uint8_t *)"Hola", .payload_len = 4};
     CHECK(mesh_data_encode(&small, out, 8) == 8, "8 bytes should be exactly enough");
     CHECK(mesh_data_encode(&small, out, 7) == 0, "7 bytes should not be enough");
 }
@@ -314,37 +304,60 @@ static void test_route_discovery(void)
      * fixed32, field 4 unpacked int32. Computed from mesh.proto, not our
      * encoder. */
     static const uint8_t packet[] = {
-        0x0a, 0x08, 0x44, 0x33, 0x22, 0x11, 0x88, 0x77, 0x66, 0x55,
-        0x12, 0x0b, 0x10, 0xf8, 0xff, 0xff, 0xff, 0xff, 0xff,
-        0xff, 0xff, 0xff, 0x01,
-        0x1d, 0xcc, 0xbb, 0xaa, 0x99,
-        0x20, 0x08,
+        0x0a,
+        0x08,
+        0x44,
+        0x33,
+        0x22,
+        0x11,
+        0x88,
+        0x77,
+        0x66,
+        0x55,
+        0x12,
+        0x0b,
+        0x10,
+        0xf8,
+        0xff,
+        0xff,
+        0xff,
+        0xff,
+        0xff,
+        0xff,
+        0xff,
+        0xff,
+        0x01,
+        0x1d,
+        0xcc,
+        0xbb,
+        0xaa,
+        0x99,
+        0x20,
+        0x08,
     };
     mesh_route_t route;
     CHECK(mesh_route_decode(packet, sizeof packet, &route), "route did not decode");
-    CHECK(route.route_count == 2 && route.route[0] == 0x11223344u &&
-          route.route[1] == 0x55667788u, "outward nodes wrong");
-    CHECK(route.snr_towards_count == 2 && route.snr_towards[0] == 16 &&
-          route.snr_towards[1] == -8, "quarter-dB readings wrong");
-    CHECK(route.route_back_count == 1 && route.route_back[0] == 0x99aabbccu &&
-          route.snr_back_count == 1 && route.snr_back[0] == 8,
-          "return path wrong");
+    CHECK(route.route_count == 2 && route.route[0] == 0x11223344u && route.route[1] == 0x55667788u,
+        "outward nodes wrong");
+    CHECK(route.snr_towards_count == 2 && route.snr_towards[0] == 16 && route.snr_towards[1] == -8,
+        "quarter-dB readings wrong");
+    CHECK(route.route_back_count == 1 && route.route_back[0] == 0x99aabbccu && route.snr_back_count == 1 &&
+              route.snr_back[0] == 8,
+        "return path wrong");
     uint8_t encoded[120];
     size_t n = mesh_route_encode(&route, encoded, sizeof encoded);
     mesh_route_t again;
     CHECK(n > 0 && mesh_route_decode(encoded, n, &again), "encoded route invalid");
-    CHECK(again.route_count == 2 && again.route_back[0] == 0x99aabbccu &&
-          again.snr_towards[1] == -8, "route round trip lost data");
+    CHECK(again.route_count == 2 && again.route_back[0] == 0x99aabbccu && again.snr_towards[1] == -8,
+        "route round trip lost data");
     CHECK(mesh_route_encode(&route, encoded, 4) == 0, "truncation accepted");
     static const uint8_t malformed[] = {0x0a, 0x03, 0x01, 0x02, 0x03};
-    CHECK(!mesh_route_decode(malformed, sizeof malformed, &again),
-          "partial fixed32 accepted");
+    CHECK(!mesh_route_decode(malformed, sizeof malformed, &again), "partial fixed32 accepted");
     uint8_t too_many[2 + 4 * (MESH_ROUTE_MAX_HOPS + 1)];
     too_many[0] = 0x0a;
     too_many[1] = 4 * (MESH_ROUTE_MAX_HOPS + 1);
     memset(too_many + 2, 0, sizeof too_many - 2);
-    CHECK(!mesh_route_decode(too_many, sizeof too_many, &again),
-          "unbounded hop list accepted");
+    CHECK(!mesh_route_decode(too_many, sizeof too_many, &again), "unbounded hop list accepted");
 }
 
 /* Random bytes, because this parser's input arrives from strangers over a radio
@@ -362,10 +375,14 @@ static void test_fuzz(void)
 
     for (int i = 0; i < 200000; i++) {
         /* xorshift32: tiny, deterministic, and good enough to shake a parser. */
-        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
         const size_t n = seed % (MESH_FUZZ_MAX + 1);
         for (size_t j = 0; j < n; j++) {
-            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
             buf[j] = (uint8_t)seed;
         }
         mesh_data_t d;
@@ -376,14 +393,16 @@ static void test_fuzz(void)
              * end is the bug this is really hunting. */
             if (d.payload_len > 0) {
                 CHECK(d.payload >= buf && d.payload + d.payload_len <= buf + n,
-                      "accepted a payload pointing outside the input buffer");
+                    "accepted a payload pointing outside the input buffer");
             }
         }
     }
     /* A fuzz run where nothing is ever accepted is testing the rejection path
      * only, and would pass with `return false;` as the whole function. */
-    CHECK(accepted > 100, "only %d of 200000 random buffers parsed — the fuzz "
-          "is not reaching the accept path", accepted);
+    CHECK(accepted > 100,
+        "only %d of 200000 random buffers parsed — the fuzz "
+        "is not reaching the accept path",
+        accepted);
     printf("        %d accepted, none out of bounds\n", accepted);
 }
 
@@ -393,8 +412,7 @@ static void test_fuzz(void)
 static void test_status(void)
 {
     static const uint8_t ready[] = {0x0a, 0x05, 0x52, 0x65, 0x61, 0x64, 0x79};
-    static const uint8_t goriz[] = {
-        0x0a, 0x11, 0x45, 0x6e, 0x20, 0x72, 0x65, 0x66, 0x75, 0x67, 0x69, 0x6f,
+    static const uint8_t goriz[] = {0x0a, 0x11, 0x45, 0x6e, 0x20, 0x72, 0x65, 0x66, 0x75, 0x67, 0x69, 0x6f,
         0x20, 0x47, 0xc3, 0xb3, 0x72, 0x69, 0x7a};
     uint8_t buf[96];
     size_t n = 99;
@@ -403,33 +421,34 @@ static void test_status(void)
     CHECK(mesh_status_encode("En refugio Góriz", buf, sizeof buf, &n), "UTF-8 status");
     expect_bytes("status UTF-8", buf, n, goriz, sizeof goriz);
     CHECK(mesh_status_encode("", buf, sizeof buf, &n) && n == 0,
-          "an empty status is a valid zero-byte payload, got %zu", n);
+        "an empty status is a valid zero-byte payload, got %zu", n);
     CHECK(!mesh_status_encode("Ready", buf, 3, &n), "overflow must be refused");
 
     char st[MESH_STATUS_MAX];
-    CHECK(mesh_status_decode(goriz, sizeof goriz, st) &&
-          strcmp(st, "En refugio Góriz") == 0, "decode: got \"%s\"", st);
+    CHECK(mesh_status_decode(goriz, sizeof goriz, st) && strcmp(st, "En refugio Góriz") == 0,
+        "decode: got \"%s\"", st);
     strcpy(st, "stale");
-    CHECK(mesh_status_decode(NULL, 0, st) && st[0] == '\0',
-          "a zero-byte payload clears the status");
+    CHECK(mesh_status_decode(NULL, 0, st) && st[0] == '\0', "a zero-byte payload clears the status");
 
     /* Somebody else's firmware may not respect 80 bytes: the cut lands on a
      * character boundary, never inside the two bytes of "ó". */
     uint8_t lng[2 + 90];
-    lng[0] = 0x0a; lng[1] = 90;
+    lng[0] = 0x0a;
+    lng[1] = 90;
     memset(lng + 2, 'a', 90);
-    lng[2 + 79] = 0xc3; lng[2 + 80] = 0xb3;
+    lng[2 + 79] = 0xc3;
+    lng[2 + 80] = 0xb3;
     CHECK(mesh_status_decode(lng, sizeof lng, st) && strlen(st) == 79,
-          "long status cut at %zu bytes, want 79", strlen(st));
+        "long status cut at %zu bytes, want 79", strlen(st));
 
     /* A newline is a line break in status.txt: it becomes a space. Unknown
      * fields from a later schema are skipped. */
     static const uint8_t ctl[] = {0x10, 0x01, 0x0a, 0x03, 'a', '\n', 'b'};
-    CHECK(mesh_status_decode(ctl, sizeof ctl, st) && strcmp(st, "a b") == 0,
-          "control characters: got \"%s\"", st);
+    CHECK(mesh_status_decode(ctl, sizeof ctl, st) && strcmp(st, "a b") == 0, "control characters: got \"%s\"",
+        st);
     static const uint8_t cut[] = {0x0a, 0x05, 'R', 'e'};
     CHECK(!mesh_status_decode(cut, sizeof cut, st) && st[0] == '\0',
-          "a truncated payload is refused and leaves nothing");
+        "a truncated payload is refused and leaves nothing");
 }
 
 /* mesh.proto User.public_key max_size=32 and optional bool field 9. */
@@ -438,15 +457,16 @@ static void test_user_bounds_and_capability(void)
     mesh_user_t u;
     uint8_t oversized[35] = {0x42, 0x21, 1};
     CHECK(!mesh_user_decode(oversized, sizeof oversized, &u) && !u.public_key_len,
-          "33-byte key must be rejected, never accepted as its 32-byte prefix");
+        "33-byte key must be rejected, never accepted as its 32-byte prefix");
     uint8_t exact[36] = {0x42, 0x20, 1};
-    exact[34] = 0x48; exact[35] = 1;
-    CHECK(mesh_user_decode(exact, sizeof exact, &u) && u.public_key_len == 32 &&
-          u.public_key[0] == 1 && u.has_is_unmessagable && u.is_unmessagable,
-          "exact key and explicit refusal decode");
+    exact[34] = 0x48;
+    exact[35] = 1;
+    CHECK(mesh_user_decode(exact, sizeof exact, &u) && u.public_key_len == 32 && u.public_key[0] == 1 &&
+              u.has_is_unmessagable && u.is_unmessagable,
+        "exact key and explicit refusal decode");
     const uint8_t allow[] = {0x48, 0};
     CHECK(mesh_user_decode(allow, sizeof allow, &u) && u.has_is_unmessagable && !u.is_unmessagable,
-          "explicit false is distinct from absence");
+        "explicit false is distinct from absence");
     CHECK(mesh_user_decode(allow, 0, &u) && !u.has_is_unmessagable, "absence remains absent");
     const uint8_t wrong_wire[] = {0x4a, 0};
     CHECK(!mesh_user_decode(wrong_wire, sizeof wrong_wire, &u), "boolean requires varint wire type");

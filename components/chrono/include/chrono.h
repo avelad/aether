@@ -37,8 +37,7 @@ void chrono_lap_extremes(const int64_t *laps, int count, int *best, int *worst);
  * at" line. `now_h`/`now_m` are the current hour and minute; the result wraps
  * past midnight. This is the one place a wall clock is right: it is a statement
  * about the day, not a measurement. */
-void chrono_end_time(int now_h, int now_m, int64_t ms, char *buf, size_t n,
-                     bool clock24);
+void chrono_end_time(int now_h, int now_m, int64_t ms, char *buf, size_t n, bool clock24);
 
 /* A duration as the Timer's rollers set it: "5 min", "1 h 30 min", "45 s",
  * "2 min 30 s". Zero parts are left out, so a five-minute timer does not read

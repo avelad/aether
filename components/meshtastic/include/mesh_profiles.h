@@ -36,9 +36,9 @@ extern "C" {
 #define MESH_PROFILES_PATH "/store/mesh_profiles.cfg"
 /* Profiles kept at once. A ninth evicts the one put away longest ago, which is
  * the one least likely to come back. */
-#define MESH_PROFILES_MAX  8
+#define MESH_PROFILES_MAX 8
 
-int                  mesh_profiles_count(void);
+int mesh_profiles_count(void);
 const mesh_config_t *mesh_profiles_at(int index);
 const mesh_config_t *mesh_profiles_find(uint32_t id);
 
@@ -72,8 +72,8 @@ bool mesh_profiles_channel_kept(const mesh_config_t *profile, int slot, uint32_t
 
 /* Text form, pure, for the host tests. */
 size_t mesh_profiles_format(char *out, size_t cap);
-bool   mesh_profiles_parse(const char *text);
-void   mesh_profiles_clear(void);
+bool mesh_profiles_parse(const char *text);
+void mesh_profiles_clear(void);
 
 bool mesh_profiles_load(void);
 bool mesh_profiles_save(void);

@@ -40,9 +40,9 @@
 #include <time.h>
 
 static net_err_t s_scripted;
-static uint32_t  s_t0_ms;
-static bool      s_running;
-static char      s_ssid[NET_SSID_MAX];
+static uint32_t s_t0_ms;
+static bool s_running;
+static char s_ssid[NET_SSID_MAX];
 
 static uint32_t now_ms(void)
 {
@@ -54,22 +54,39 @@ static uint32_t now_ms(void)
 static net_err_t scripted(void)
 {
     const char *r = getenv("AETHER_WIFI_RESULT");
-    if (r == NULL || strcmp(r, "ok") == 0)   return NET_ERR_NONE;
-    if (strcmp(r, "bad_password") == 0)      return NET_ERR_BAD_PASSWORD;
-    if (strcmp(r, "not_found") == 0)         return NET_ERR_NOT_FOUND;
-    if (strcmp(r, "no_address") == 0)        return NET_ERR_NO_ADDRESS;
-    if (strcmp(r, "captive") == 0)           return NET_ERR_CAPTIVE;
-    if (strcmp(r, "coproc") == 0)            return NET_ERR_COPROC;
+    if (r == NULL || strcmp(r, "ok") == 0) {
+        return NET_ERR_NONE;
+    }
+    if (strcmp(r, "bad_password") == 0) {
+        return NET_ERR_BAD_PASSWORD;
+    }
+    if (strcmp(r, "not_found") == 0) {
+        return NET_ERR_NOT_FOUND;
+    }
+    if (strcmp(r, "no_address") == 0) {
+        return NET_ERR_NO_ADDRESS;
+    }
+    if (strcmp(r, "captive") == 0) {
+        return NET_ERR_CAPTIVE;
+    }
+    if (strcmp(r, "coproc") == 0) {
+        return NET_ERR_COPROC;
+    }
     return NET_ERR_OTHER;
 }
 
 /* What the last join handed the backend, for settings_wifi_tests.inc. */
 static char s_last_ident[NET_IDENT_MAX], s_last_user[NET_IDENT_MAX];
-const char *sim_wifi_last_identity(void) { return s_last_ident; }
-const char *sim_wifi_last_username(void) { return s_last_user; }
+const char *sim_wifi_last_identity(void)
+{
+    return s_last_ident;
+}
+const char *sim_wifi_last_username(void)
+{
+    return s_last_user;
+}
 
-static bool sim_begin(const char *ssid, const char *password,
-                      const char *identity, const char *username)
+static bool sim_begin(const char *ssid, const char *password, const char *identity, const char *username)
 {
     /* The password is looked at only to prove it arrived, and then forgotten,
      * as the real backend does: net_creds is the one place that keeps it. An
@@ -78,13 +95,14 @@ static bool sim_begin(const char *ssid, const char *password,
     (void)password;
     snprintf(s_last_ident, sizeof s_last_ident, "%s", identity);
     snprintf(s_last_user, sizeof s_last_user, "%s", username);
-    if (username[0])
-        printf("I sim: wifi -> join %s as Enterprise, identity \"%s\", username \"%s\"\n",
-               ssid ? ssid : "", identity, username);
+    if (username[0]) {
+        printf("I sim: wifi -> join %s as Enterprise, identity \"%s\", username \"%s\"\n", ssid ? ssid : "",
+            identity, username);
+    }
     snprintf(s_ssid, sizeof s_ssid, "%s", ssid ? ssid : "");
     s_scripted = scripted();
-    s_t0_ms    = now_ms();
-    s_running  = true;
+    s_t0_ms = now_ms();
+    s_running = true;
     return true;
 }
 
@@ -94,27 +112,38 @@ static bool sim_begin(const char *ssid, const char *password,
 static net_join_state_t fail_phase(net_err_t e)
 {
     switch (e) {
-    case NET_ERR_COPROC:                        return NET_JOIN_SWITCHING;
+    case NET_ERR_COPROC:
+        return NET_JOIN_SWITCHING;
     case NET_ERR_NOT_FOUND:
-    case NET_ERR_BAD_PASSWORD:                  return NET_JOIN_ASSOCIATING;
+    case NET_ERR_BAD_PASSWORD:
+        return NET_JOIN_ASSOCIATING;
     case NET_ERR_NO_ADDRESS:
-    case NET_ERR_CAPTIVE:                       return NET_JOIN_GETTING_IP;
-    default:                                    return NET_JOIN_ASSOCIATING;
+    case NET_ERR_CAPTIVE:
+        return NET_JOIN_GETTING_IP;
+    default:
+        return NET_JOIN_ASSOCIATING;
     }
 }
 
 static void sim_poll(net_join_t *out, net_status_t *status)
 {
-    if (out == NULL || status == NULL) return;
-    if (!s_running) return;
+    if (out == NULL || status == NULL) {
+        return;
+    }
+    if (!s_running) {
+        return;
+    }
 
     const uint32_t dt = now_ms() - s_t0_ms;
 
     /* Roughly what a real join feels like: a second or so per phase. Slow
      * enough that the middle states are actually on screen. */
     net_join_state_t phase = NET_JOIN_SWITCHING;
-    if (dt > 2400)      phase = NET_JOIN_GETTING_IP;
-    else if (dt > 1200) phase = NET_JOIN_ASSOCIATING;
+    if (dt > 2400) {
+        phase = NET_JOIN_GETTING_IP;
+    } else if (dt > 1200) {
+        phase = NET_JOIN_ASSOCIATING;
+    }
 
     snprintf(out->ssid, sizeof out->ssid, "%s", s_ssid);
 
@@ -123,13 +152,14 @@ static void sim_poll(net_join_t *out, net_status_t *status)
         const bool reached = (phase >= stop);
         if (reached) {
             out->state = NET_JOIN_FAILED;
-            out->err   = s_scripted;
-            s_running  = false;
+            out->err = s_scripted;
+            s_running = false;
             /* NET_ERR_COPROC is the one that leaves the device with no radio at
              * all if nobody puts it back. The real backend has to return to
              * sniffer mode here; the stub records that it would. */
-            if (s_scripted == NET_ERR_COPROC)
+            if (s_scripted == NET_ERR_COPROC) {
                 printf("I sim: wifi -> co-processor failed; would restore sniffer mode\n");
+            }
             return;
         }
         out->state = phase;
@@ -138,22 +168,22 @@ static void sim_poll(net_join_t *out, net_status_t *status)
 
     if (dt > 3400) {
         out->state = NET_JOIN_DONE;
-        out->err   = NET_ERR_NONE;
-        s_running  = false;
+        out->err = NET_ERR_NONE;
+        s_running = false;
         status->connected = true;
-        status->backend   = NET_BACKEND_WIFI;
-        snprintf(status->ip,      sizeof status->ip,      "192.168.1.74");
-        snprintf(status->gw,      sizeof status->gw,      "192.168.1.1");
+        status->backend = NET_BACKEND_WIFI;
+        snprintf(status->ip, sizeof status->ip, "192.168.1.74");
+        snprintf(status->gw, sizeof status->gw, "192.168.1.1");
         snprintf(status->netmask, sizeof status->netmask, "255.255.255.0");
-        snprintf(status->ssid,    sizeof status->ssid,    "%s", s_ssid);
-        snprintf(status->dns,     sizeof status->dns,     "192.168.1.1");
+        snprintf(status->ssid, sizeof status->ssid, "%s", s_ssid);
+        snprintf(status->dns, sizeof status->dns, "192.168.1.1");
         /* Enough to draw the connected card honestly. HT20 because that is what
          * a 2,4 GHz link to a domestic router actually negotiates, and the
          * signal drifts so a screen claiming to follow it can be seen doing so.
          * No bit rate anywhere: there is none to read -- see net_phy_t. */
-        status->phy     = NET_PHY_HT20;
+        status->phy = NET_PHY_HT20;
         status->channel = 6;
-        status->rssi    = (int8_t)(-55 - (int)((dt / 3000) % 12));
+        status->rssi = (int8_t)(-55 - (int)((dt / 3000) % 12));
         return;
     }
     out->state = phase;
@@ -165,13 +195,16 @@ static void sim_disconnect(void)
     s_ssid[0] = '\0';
 }
 
-static bool sim_available(void) { return true; }
+static bool sim_available(void)
+{
+    return true;
+}
 
 static const net_wifi_ops_t SIM_WIFI = {
-    .begin      = sim_begin,
-    .poll       = sim_poll,
+    .begin = sim_begin,
+    .poll = sim_poll,
     .disconnect = sim_disconnect,
-    .available  = sim_available,
+    .available = sim_available,
 };
 
 /* Start already joined, for the screenshot harness.
@@ -184,7 +217,7 @@ void sim_wifi_join_now(const char *ssid)
 {
     snprintf(s_ssid, sizeof s_ssid, "%s", ssid ? ssid : "");
     s_scripted = NET_ERR_NONE;
-    s_running  = true;
+    s_running = true;
     /* Back-dated past every phase, so the next poll lands on DONE. */
     s_t0_ms = now_ms() - 4000;
     /* Remembered too, because the real join form does it on the attempt -- and

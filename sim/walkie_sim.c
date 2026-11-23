@@ -22,7 +22,7 @@
 #include "board_walkie.h"
 #include "fm_rx.h"
 
-#define IQ_RATE 125000
+#define IQ_RATE     125000
 #define CHUNK_PAIRS 1000   /* 8 ms */
 
 static pthread_t s_rx_th;
@@ -36,7 +36,7 @@ static uint32_t s_pw_n;
 
 static void nap_us(long us)
 {
-    struct timespec ts = { us / 1000000, (us % 1000000) * 1000 };
+    struct timespec ts = {us / 1000000, (us % 1000000) * 1000};
     nanosleep(&ts, NULL);
 }
 
@@ -50,7 +50,7 @@ static void *rx_main(void *arg)
     const double offset = shift ? atof(shift) : 0.0;
     static struct fm_rx fm;
     static int16_t ring[FM_RING_N], audio[FM_RING_N];
-    struct fm_ring r = { ring, 0, 0, 0 };
+    struct fm_ring r = {ring, 0, 0, 0};
     memset(&fm, 0, sizeof fm);
     while (atomic_load(&s_rx_run)) {
         const double t = (double)n * CHUNK_PAIRS / IQ_RATE;
@@ -59,7 +59,9 @@ static void *rx_main(void *arg)
             const double dt = 1.0 / IQ_RATE;
             tv += dt;
             double dev = 0;
-            if (keyed) dev = 2500.0 * (0.12 * sin(2 * M_PI * 67.0 * tv) + 0.5 * sin(2 * M_PI * 1000.0 * tv));
+            if (keyed) {
+                dev = 2500.0 * (0.12 * sin(2 * M_PI * 67.0 * tv) + 0.5 * sin(2 * M_PI * 1000.0 * tv));
+            }
             ph += 2 * M_PI * dev * dt;
             seed = seed * 1664525u + 1013904223u;
             const double nz1 = (double)((int)(seed >> 16) % 400 - 200);
@@ -72,13 +74,17 @@ static void *rx_main(void *arg)
         if (atomic_load(&s_fm)) {
             fm_block(&fm, &r, iq, CHUNK_PAIRS);
             size_t k = 0;
-            while (r.tail != r.head) audio[k++] = r.buf[r.tail++ & (FM_RING_N - 1)];
+            while (r.tail != r.head) {
+                audio[k++] = r.buf[r.tail++ & (FM_RING_N - 1)];
+            }
             pthread_mutex_lock(&s_pw_mu);
             s_pw_sum += (double)fm.pw_hi * 4294967296.0 + fm.pw_lo;
             s_pw_n += fm.pn;
             pthread_mutex_unlock(&s_pw_mu);
             fm.pw_hi = fm.pw_lo = fm.pn = 0;
-            if (s_sink && k) s_sink(BOARD_WALKIE_RX_FM16, (const uint8_t *)audio, k * 2, s_sink_ctx);
+            if (s_sink && k) {
+                s_sink(BOARD_WALKIE_RX_FM16, (const uint8_t *)audio, k * 2, s_sink_ctx);
+            }
         } else if (s_sink) {
             s_sink(BOARD_WALKIE_RX_IQ16, (const uint8_t *)iq, sizeof iq, s_sink_ctx);
         }
@@ -93,12 +99,17 @@ bool board_walkie_available(void)
     return board_lora_spectrum_available() && board_audio_ready();
 }
 
-bool board_walkie_mesh_paused(void) { return board_lora_lent_from_mesh(); }
+bool board_walkie_mesh_paused(void)
+{
+    return board_lora_lent_from_mesh();
+}
 
 bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx)
 {
     (void)hz;
-    if (atomic_load(&s_rx_alive)) return true;
+    if (atomic_load(&s_rx_alive)) {
+        return true;
+    }
     s_sink = sink;
     s_sink_ctx = ctx;
     const char *iq = getenv("AETHER_SIM_WALKIE_IQ");
@@ -118,21 +129,34 @@ bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx)
 
 void board_walkie_rx_stop(void)
 {
-    if (!atomic_load(&s_rx_alive)) return;
+    if (!atomic_load(&s_rx_alive)) {
+        return;
+    }
     atomic_store(&s_rx_run, false);
     pthread_join(s_rx_th, NULL);
     atomic_store(&s_rx_alive, false);
 }
 
-bool board_walkie_rx_running(void) { return atomic_load(&s_rx_alive); }
+bool board_walkie_rx_running(void)
+{
+    return atomic_load(&s_rx_alive);
+}
 
-float board_walkie_rssi(void) { return atomic_load(&s_rx_alive) ? -105.0f : -127.0f; }
+float board_walkie_rssi(void)
+{
+    return atomic_load(&s_rx_alive) ? -105.0f : -127.0f;
+}
 
-uint32_t board_walkie_rx_restarts(void) { return 0; }
+uint32_t board_walkie_rx_restarts(void)
+{
+    return 0;
+}
 
 bool board_walkie_rx_take_power(double *sum, uint32_t *n)
 {
-    if (!atomic_load(&s_fm)) return false;
+    if (!atomic_load(&s_fm)) {
+        return false;
+    }
     pthread_mutex_lock(&s_pw_mu);
     *sum = s_pw_sum;
     *n = s_pw_n;
@@ -142,13 +166,15 @@ bool board_walkie_rx_take_power(double *sum, uint32_t *n)
     return true;
 }
 
-bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, void *ctx,
-                           volatile bool *keep, board_walkie_tx_stats_t *stats)
+bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, void *ctx, volatile bool *keep,
+    board_walkie_tx_stats_t *stats)
 {
     (void)hz;
     (void)dbm;
     board_walkie_rx_stop();
-    if (stats) memset(stats, 0, sizeof *stats);
+    if (stats) {
+        memset(stats, 0, sizeof *stats);
+    }
     uint8_t buf[100];   /* 8 ms of bits at 100 kbps */
     uint32_t ms = 0;
     while (*keep) {
@@ -156,6 +182,8 @@ bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, voi
         nap_us(8000);
         ms += 8;
     }
-    if (stats) stats->air_ms = ms;
+    if (stats) {
+        stats->air_ms = ms;
+    }
     return true;
 }

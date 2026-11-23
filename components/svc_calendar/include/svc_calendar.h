@@ -50,7 +50,7 @@ void svc_calendar_init(void);
 /* --- the events ---
  * The service owns the array; the app reads and edits through these so there
  * is exactly one copy and one writer. */
-int  svc_calendar_count(void);
+int svc_calendar_count(void);
 
 /* Add or replace by UID. An event with no UID gets one. */
 svc_cal_err_t svc_calendar_put(const ical_event_t *e);
@@ -96,8 +96,7 @@ bool svc_calendar_any_on(int year, int month, int day);
 /* --- birthdays ---
  * Read from the address book, shown as all-day entries, never stored here and
  * never editable from the calendar. `name` is the contact's display name. */
-int svc_calendar_birthdays_on(int year, int month, int day,
-                              char names[][64], int max);
+int svc_calendar_birthdays_on(int year, int month, int day, char names[][64], int max);
 
 /* Re-read the address book. The Contacts app calls this when it saves, so a
  * birthday added there shows here without a reboot. */
@@ -108,10 +107,10 @@ void svc_calendar_refresh_birthdays(void);
 /* What a file would add, counted without adding it, the way Contacts does: a
  * merge into one file has no undo, so the summary comes first. */
 typedef struct {
-    int  fresh;        /* events not already in the calendar */
-    int  dup;          /* already here, or twice in the file */
-    int  opaque;       /* of the fresh ones: a repeat rule kept as it came */
-    int  skipped;      /* VEVENTs that did not parse -- no start date, mostly */
+    int fresh;        /* events not already in the calendar */
+    int dup;          /* already here, or twice in the file */
+    int opaque;       /* of the fresh ones: a repeat rule kept as it came */
+    int skipped;      /* VEVENTs that did not parse -- no start date, mostly */
     bool has_first;    /* `first` is set */
     ical_dt_t first;   /* where to look afterwards: the first fresh event from
                         * today on, or the earliest if all are in the past */
@@ -148,8 +147,7 @@ bool svc_calendar_take_focus_day(int *year, int *month, int *day);
  * `birthday` names the notification for one or more birthdays today. */
 typedef struct {
     void (*reminder)(const ical_event_t *e, int minutes, char *out, size_t max);
-    void (*birthday)(const char names[][64], int n, char *title, size_t tmax,
-                     char *body, size_t bmax);
+    void (*birthday)(const char names[][64], int n, char *title, size_t tmax, char *body, size_t bmax);
 } svc_calendar_words_t;
 
 void svc_calendar_set_words(const svc_calendar_words_t *w);

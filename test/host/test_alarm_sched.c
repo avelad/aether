@@ -24,7 +24,13 @@ static void eq(int32_t got, int32_t want, const char *msg)
     }
 }
 
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 static alarm_t mk(int h, int m, unsigned days)
 {
@@ -113,8 +119,7 @@ static void test_week_wrap(void)
 
     alarm_t sat = mk(23, 30, ALARM_SAT);
     n = at(0, 0, 0, 0);   /* Sunday 00:00 -> Saturday 23:30 is 6 d 23.5 h */
-    eq(alarm_seconds_until(&sat, &n), 6 * DAY + 23 * HOUR + 30 * MIN,
-       "Saturday 23:30 seen Sunday midnight");
+    eq(alarm_seconds_until(&sat, &n), 6 * DAY + 23 * HOUR + 30 * MIN, "Saturday 23:30 seen Sunday midnight");
 }
 
 static void test_multi_day(void)
@@ -128,8 +133,7 @@ static void test_multi_day(void)
 
     /* Saturday noon -> Monday 06:45. */
     n = at(6, 12, 0, 0);
-    eq(alarm_seconds_until(&work, &n), 2 * DAY - 5 * HOUR - 15 * MIN,
-       "weekdays alarm on Saturday noon");
+    eq(alarm_seconds_until(&work, &n), 2 * DAY - 5 * HOUR - 15 * MIN, "weekdays alarm on Saturday noon");
 
     /* Wednesday 06:00 -> 45 min later the same day. */
     n = at(3, 6, 0, 0);
@@ -195,8 +199,10 @@ static void test_next_due(void)
 
     /* Nothing enabled at all. */
     alarm_t none[2];
-    none[0] = mk(7, 0, 0); none[0].enabled = false;
-    none[1] = mk(8, 0, 0); none[1].enabled = false;
+    none[0] = mk(7, 0, 0);
+    none[0].enabled = false;
+    none[1] = mk(8, 0, 0);
+    none[1].enabled = false;
     eq(alarm_next_due(none, 2, &n, &which), -1, "nothing enabled is nothing due");
     CHECK(which == -1, "and no index");
 
@@ -227,14 +233,18 @@ static void test_no_refire_loop(void)
     for (int i = 0; i < 10; i++) {
         int32_t s = alarm_seconds_until(&a, &n);
         CHECK(s > 0, "every step is strictly in the future");
-        if (s <= 0) break;
+        if (s <= 0) {
+            break;
+        }
         clock += s;
-        if (clock > WEEK) break;
+        if (clock > WEEK) {
+            break;
+        }
         rings++;
         /* Advance the wall clock to the moment it rang. */
         int64_t tod = clock % DAY;
-        n.wday   = (int)((clock / DAY) % 7);
-        n.hour   = (int)(tod / HOUR);
+        n.wday = (int)((clock / DAY) % 7);
+        n.hour = (int)(tod / HOUR);
         n.minute = (int)((tod % HOUR) / MIN);
         n.second = (int)(tod % MIN);
         CHECK(n.hour == 7 && n.minute == 0, "it rings at 07:00 and nowhere else");
@@ -253,7 +263,10 @@ int main(void)
     test_snooze();
     test_no_refire_loop();
 
-    if (fails) { printf("\n%d alarm scheduler test(s) failed.\n", fails); return 1; }
+    if (fails) {
+        printf("\n%d alarm scheduler test(s) failed.\n", fails);
+        return 1;
+    }
     printf("\nAll alarm scheduler tests passed.\n");
     return 0;
 }

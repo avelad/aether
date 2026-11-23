@@ -30,29 +30,29 @@
 extern "C" {
 #endif
 
-#define ALARM_MAX        24
-#define ALARM_LABEL_MAX  32
+#define ALARM_MAX       24
+#define ALARM_LABEL_MAX 32
 
 /* Weekday bits. Sunday is bit 0, matching struct tm's tm_wday, so no mapping
  * table stands between this and the platform clock. */
-#define ALARM_SUN  (1u << 0)
-#define ALARM_MON  (1u << 1)
-#define ALARM_TUE  (1u << 2)
-#define ALARM_WED  (1u << 3)
-#define ALARM_THU  (1u << 4)
-#define ALARM_FRI  (1u << 5)
-#define ALARM_SAT  (1u << 6)
-#define ALARM_EVERY_DAY  0x7Fu
-#define ALARM_WEEKDAYS   (ALARM_MON | ALARM_TUE | ALARM_WED | ALARM_THU | ALARM_FRI)
-#define ALARM_WEEKENDS   (ALARM_SUN | ALARM_SAT)
+#define ALARM_SUN       (1u << 0)
+#define ALARM_MON       (1u << 1)
+#define ALARM_TUE       (1u << 2)
+#define ALARM_WED       (1u << 3)
+#define ALARM_THU       (1u << 4)
+#define ALARM_FRI       (1u << 5)
+#define ALARM_SAT       (1u << 6)
+#define ALARM_EVERY_DAY 0x7Fu
+#define ALARM_WEEKDAYS  (ALARM_MON | ALARM_TUE | ALARM_WED | ALARM_THU | ALARM_FRI)
+#define ALARM_WEEKENDS  (ALARM_SUN | ALARM_SAT)
 
 typedef struct {
     uint8_t hour;                    /* 0-23                                  */
     uint8_t minute;                  /* 0-59                                  */
     uint8_t days;                    /* weekday mask; 0 = fires once, then off */
-    bool    enabled;
-    bool    vibrate;                 /* buzz as well as ring, per alarm        */
-    char    label[ALARM_LABEL_MAX];  /* may be empty; the UI shows a default   */
+    bool enabled;
+    bool vibrate;                 /* buzz as well as ring, per alarm        */
+    char label[ALARM_LABEL_MAX];  /* may be empty; the UI shows a default   */
 } alarm_t;
 
 /* The instant an alarm is measured against. Straight out of localtime(): wday
@@ -77,8 +77,7 @@ int32_t alarm_seconds_until(const alarm_t *a, const alarm_now_t *now);
 /* The soonest of `count` alarms. Returns the seconds, and writes the winning
  * index to *which (-1 when nothing is due). Ties go to the lowest index, so the
  * result is stable rather than depending on array order luck. */
-int32_t alarm_next_due(const alarm_t *list, int count, const alarm_now_t *now,
-                       int *which);
+int32_t alarm_next_due(const alarm_t *list, int count, const alarm_now_t *now, int *which);
 
 /* True if this alarm should switch itself off after ringing — a one-shot has no
  * next occurrence to wait for, a repeating one does. */

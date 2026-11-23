@@ -32,8 +32,8 @@
 #include <stdint.h>
 
 typedef struct {
-    float   q[4];           /* w, x, y, z: board frame -> level frame (z up) */
-    bool    init;
+    float q[4];           /* w, x, y, z: board frame -> level frame (z up) */
+    bool init;
     int64_t last_us;
     int64_t last_mag_us;    /* 0 until the field has corrected yaw once */
 } mag_fusion_t;
@@ -45,8 +45,8 @@ void mag_fusion_reset(mag_fusion_t *f);
  * a timestamp that did not advance, free fall, a NaN -- and the state is then
  * unchanged. A gap over 250 ms re-levels from gravity rather than integrating
  * the pause as a turn. */
-bool mag_fusion_update(mag_fusion_t *f, int64_t t_us, const float accel_g[3],
-                       const float *gyro_dps, const float *mag);
+bool mag_fusion_update(
+    mag_fusion_t *f, int64_t t_us, const float accel_g[3], const float *gyro_dps, const float *mag);
 
 /* Pitch, roll and yaw in degrees (aerospace ZYX). Yaw runs anticlockwise seen
  * from above, which is why the bearing below is its negation. */

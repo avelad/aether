@@ -10,10 +10,16 @@
 #include "svc_trackers.h"
 
 static int fails;
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
-static const uint8_t TAG[6]  = {0xa1,0xb2,0xc3,0xd4,0xe5,0xf6};
-static const uint8_t TAG2[6] = {0x11,0x22,0x33,0x44,0x55,0x66};
+static const uint8_t TAG[6] = {0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6};
+static const uint8_t TAG2[6] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66};
 
 /* `seen` is what scan_table would have written: when the tag was last heard.
  * svc_trackers reads that rather than the poll time, so these tests can jump
@@ -34,7 +40,9 @@ static void put(scan_dev_table_t *t, const uint8_t addr[6], ble_kind_t kind)
 static void tick(scan_dev_table_t *t, uint32_t ms)
 {
     s_seen = ms;
-    for (size_t i = 0; i < t->n; i++) t->e[i].last_seen_ms = ms;
+    for (size_t i = 0; i < t->n; i++) {
+        t->e[i].last_seen_ms = ms;
+    }
 }
 
 static void put2(scan_dev_table_t *t, ble_kind_t k1, ble_kind_t k2)
@@ -47,16 +55,15 @@ static void put2(scan_dev_table_t *t, ble_kind_t k1, ble_kind_t k2)
 }
 
 /* Madrid-ish, and a point 400 m north of it. */
-#define LAT0 40.4168
-#define LON0 (-3.7038)
+#define LAT0     40.4168
+#define LON0     (-3.7038)
 #define LAT_400M (LAT0 + 0.0036)
 
 /* A fix that passes every quality gate, and a position-less sample. */
 static const trk_fix_t *at(double lat, double lon)
 {
     static trk_fix_t f;
-    f = (trk_fix_t){ .valid = true, .three_d = true, .hdop = 0.9f,
-                     .sats_used = 9, .lat = lat, .lon = lon };
+    f = (trk_fix_t){.valid = true, .three_d = true, .hdop = 0.9f, .sats_used = 9, .lat = lat, .lon = lon};
     return &f;
 }
 #define NOFIX ((const trk_fix_t *)0)
@@ -68,8 +75,9 @@ static const trk_fix_t *at(double lat, double lon)
 static uint32_t settled_at(double lat, double lon)
 {
     scan_dev_table_t empty = {0};
-    for (uint32_t ms = 0; ms <= TRK_FIX_SETTLE_MS; ms += 1000)
+    for (uint32_t ms = 0; ms <= TRK_FIX_SETTLE_MS; ms += 1000) {
         svc_trackers_update(&empty, at(lat, lon), ms);
+    }
     return TRK_FIX_SETTLE_MS;
 }
 
@@ -82,15 +90,18 @@ static void test_follows_you(void)
     put(&t, TAG, BLE_KIND_APPLE_FINDMY);
 
     uint8_t got[6];
-    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
+    tick(&t, T0 + 0);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     CHECK(!svc_trackers_take_alert(got), "not on the first sighting");
 
     /* Long enough, but standing still. */
-    tick(&t, T0 + TRK_MIN_MS + 1000); svc_trackers_update(&t, at(LAT0, LON0), T0 + TRK_MIN_MS + 1000);
+    tick(&t, T0 + TRK_MIN_MS + 1000);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + TRK_MIN_MS + 1000);
     CHECK(!svc_trackers_take_alert(got), "time alone is not evidence — a waiting room");
 
     /* Now the same tag, and we have moved 400 m. */
-    tick(&t, T0 + TRK_MIN_MS + 2000); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + TRK_MIN_MS + 2000);
+    tick(&t, T0 + TRK_MIN_MS + 2000);
+    svc_trackers_update(&t, at(LAT_400M, LON0), T0 + TRK_MIN_MS + 2000);
     CHECK(svc_trackers_take_alert(got), "time AND distance alerts");
     CHECK(memcmp(got, TAG, 6) == 0, "and names the right tag");
     CHECK(!svc_trackers_take_alert(got), "only once per tag");
@@ -106,9 +117,11 @@ static void test_moving_but_brief(void)
     put(&t, TAG, BLE_KIND_APPLE_FINDMY);
     uint8_t got[6];
 
-    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
+    tick(&t, T0 + 0);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     /* Drove past a stationary tag: 400 m covered, but only a minute. */
-    tick(&t, T0 + 60u * 1000u); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + 60u * 1000u);
+    tick(&t, T0 + 60u * 1000u);
+    svc_trackers_update(&t, at(LAT_400M, LON0), T0 + 60u * 1000u);
     CHECK(!svc_trackers_take_alert(got), "a minute is passing it, not being followed");
 }
 
@@ -126,8 +139,7 @@ static void test_no_fix_never_alerts(void)
         svc_trackers_update(&t, NOFIX, T0 + ms);
     }
 
-    CHECK(!svc_trackers_take_alert(got),
-          "no fix means no evidence of movement, so no alert");
+    CHECK(!svc_trackers_take_alert(got), "no fix means no evidence of movement, so no alert");
     CHECK(svc_trackers_count() == 1, "it is still tracked, just not accused");
 }
 
@@ -155,14 +167,15 @@ static void test_time_without_fix_does_not_count(void)
         svc_trackers_update(&t, at(LAT0, LON0), T0 + ms);
     }
     ms += 5000u;
-    tick(&t, T0 + ms); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + ms);
-    CHECK(!svc_trackers_take_alert(got),
-          "the ten minutes start with the fix, not with the first sighting");
+    tick(&t, T0 + ms);
+    svc_trackers_update(&t, at(LAT_400M, LON0), T0 + ms);
+    CHECK(!svc_trackers_take_alert(got), "the ten minutes start with the fix, not with the first sighting");
 
     /* Ten minutes with a fix and still 400 m from where the fix began: that
      * is the same evidence test_follows_you accepts, and it still alerts. */
     ms += TRK_MIN_MS;
-    tick(&t, T0 + ms); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + ms);
+    tick(&t, T0 + ms);
+    svc_trackers_update(&t, at(LAT_400M, LON0), T0 + ms);
     CHECK(svc_trackers_take_alert(got), "time and distance with a fix still alert");
 }
 
@@ -197,12 +210,15 @@ static void test_converging_first_fix_is_not_an_origin(void)
 static void test_poor_fixes_never_settle(void)
 {
     printf("A fix that is valid but poor is not a position\n");
-    struct { const char *why; trk_fix_t f; } poor[] = {
-        { "HDOP above the limit", { true, true, 3.5f, 9, 0, 0 } },
-        { "HDOP not reported",    { true, true, 0.0f, 9, 0, 0 } },
-        { "a 2D fix",             { true, false, 0.9f, 9, 0, 0 } },
-        { "too few satellites",   { true, true, 0.9f, 5, 0, 0 } },
-        { "not valid",            { false, true, 0.9f, 9, 0, 0 } },
+    struct {
+        const char *why;
+        trk_fix_t f;
+    } poor[] = {
+        {"HDOP above the limit", {true, true, 3.5f, 9, 0, 0}},
+        {"HDOP not reported", {true, true, 0.0f, 9, 0, 0}},
+        {"a 2D fix", {true, false, 0.9f, 9, 0, 0}},
+        {"too few satellites", {true, true, 0.9f, 5, 0, 0}},
+        {"not valid", {false, true, 0.9f, 9, 0, 0}},
     };
     for (size_t i = 0; i < sizeof poor / sizeof poor[0]; i++) {
         svc_trackers_reset();
@@ -212,8 +228,10 @@ static void test_poor_fixes_never_settle(void)
 
         /* A real journey: 400 m over twenty minutes, every sample poor. */
         trk_fix_t a = poor[i].f, b = poor[i].f;
-        a.lat = LAT0;     a.lon = LON0;
-        b.lat = LAT_400M; b.lon = LON0;
+        a.lat = LAT0;
+        a.lon = LON0;
+        b.lat = LAT_400M;
+        b.lon = LON0;
         hold(&t, &a, 0, 10u * 60u * 1000u);
         hold(&t, &b, 10u * 60u * 1000u + 1000u, 20u * 60u * 1000u);
         CHECK(!svc_trackers_fix_settled(), poor[i].why);
@@ -224,7 +242,7 @@ static void test_poor_fixes_never_settle(void)
      * minimum number of satellites. */
     svc_trackers_reset();
     scan_dev_table_t t = {0};
-    trk_fix_t edge = { true, true, TRK_FIX_HDOP_MAX, TRK_FIX_SATS_MIN, LAT0, LON0 };
+    trk_fix_t edge = {true, true, TRK_FIX_HDOP_MAX, TRK_FIX_SATS_MIN, LAT0, LON0};
     hold(&t, &edge, 0, TRK_FIX_SETTLE_MS);
     CHECK(svc_trackers_fix_settled(), "the limits are inclusive");
 }
@@ -280,8 +298,9 @@ static void test_settle_across_rollover(void)
     for (uint32_t ms = start + 10u * 1000u; ms != start + TRK_FIX_SETTLE_MS + 1000u; ms += 1000u) {
         tick(&t, ms);
         svc_trackers_update(&t, at(LAT0, LON0), ms);
-        if (ms == start + TRK_FIX_SETTLE_MS - 1000u)
+        if (ms == start + TRK_FIX_SETTLE_MS - 1000u) {
             CHECK(!svc_trackers_fix_settled(), "not before the wait is over");
+        }
     }
     CHECK(svc_trackers_fix_settled(), "settled after the wait, across the wrap");
 }
@@ -297,8 +316,10 @@ static void test_ignores_non_tags(void)
     /* Continuity is your own kit; Fast Pair is a pairing beacon. Flagging them
      * would bury the one alert that matters. */
     put2(&t, BLE_KIND_APPLE_CONTINUITY, BLE_KIND_GOOGLE_FAST_PAIR);
-    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
-    tick(&t, T0 + TRK_MIN_MS + 2000); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + TRK_MIN_MS + 2000);
+    tick(&t, T0 + 0);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
+    tick(&t, T0 + TRK_MIN_MS + 2000);
+    svc_trackers_update(&t, at(LAT_400M, LON0), T0 + TRK_MIN_MS + 2000);
     CHECK(!svc_trackers_take_alert(got), "neither alerts");
     CHECK(svc_trackers_count() == 0, "neither is even tracked");
 }
@@ -312,7 +333,8 @@ static void test_gap_forgets(void)
     put(&t, TAG, BLE_KIND_TILE);
     uint8_t got[6];
 
-    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
+    tick(&t, T0 + 0);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     CHECK(svc_trackers_count() == 1, "tracked");
 
     /* Four minutes later it is gone from the table. */
@@ -323,8 +345,10 @@ static void test_gap_forgets(void)
     /* And a fresh appearance starts its clock again, so it cannot inherit
      * ten minutes of credit from a previous encounter. */
     put(&t, TAG, BLE_KIND_TILE);
-    tick(&t, T0 + 5u * 60u * 1000u); svc_trackers_update(&t, at(LAT0, LON0), T0 + 5u * 60u * 1000u);
-    tick(&t, T0 + 5u * 60u * 1000u + 1000); svc_trackers_update(&t, at(LAT_400M, LON0), T0 + 5u * 60u * 1000u + 1000);
+    tick(&t, T0 + 5u * 60u * 1000u);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + 5u * 60u * 1000u);
+    tick(&t, T0 + 5u * 60u * 1000u + 1000);
+    svc_trackers_update(&t, at(LAT_400M, LON0), T0 + 5u * 60u * 1000u + 1000);
     CHECK(!svc_trackers_take_alert(got), "the clock restarted, so no instant alert");
 }
 
@@ -345,7 +369,8 @@ static void test_jitter_is_not_movement(void)
      * Polling this once a minute instead would let a step-summing
      * implementation pass, because 20 steps never reach the threshold. The test has to run
      * at the rate the code runs at or it is testing something else. */
-    tick(&t, T0 + 0); svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
+    tick(&t, T0 + 0);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + 0);
     for (uint32_t ms = 1000; ms <= 20u * 60u * 1000u; ms += 1000) {
         double wobble = ((ms / 1000) % 2) ? 0.00004 : -0.00004;  /* ~4 m */
         tick(&t, T0 + ms);
@@ -363,10 +388,12 @@ static void test_rollover(void)
     put(&t, TAG, BLE_KIND_TILE);
 
     uint32_t late = 0xFFFFFF00u;
-    tick(&t, T0 + late); svc_trackers_update(&t, at(LAT0, LON0), T0 + late);
+    tick(&t, T0 + late);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + late);
     CHECK(svc_trackers_count() == 1, "tracked before the wrap");
     /* Just after the wrap: 512 ms later in real time. */
-    tick(&t, T0 + late + 512u); svc_trackers_update(&t, at(LAT0, LON0), T0 + late + 512u);
+    tick(&t, T0 + late + 512u);
+    svc_trackers_update(&t, at(LAT0, LON0), T0 + late + 512u);
     CHECK(svc_trackers_count() == 1, "still tracked across the wrap");
 }
 
@@ -386,7 +413,10 @@ int main(void)
     test_gap_forgets();
     test_jitter_is_not_movement();
     test_rollover();
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("svc_trackers: all pass\n");
     return 0;
 }

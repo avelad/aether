@@ -45,28 +45,28 @@ void link_log_to_host(bool on);
  * most `cap` bytes and returns how many; not NUL-terminated. */
 size_t link_log_tail(char *out, size_t cap);
 
-#define LINK_REG_STAGE     0   /* how far app_main got */
-#define LINK_REG_RX_COUNT  1   /* packets taken from the bus */
-#define LINK_REG_FRAMES    2   /* frames that decoded and passed CRC */
-#define LINK_REG_TX_COUNT  3   /* frames handed to the driver */
-#define LINK_REG_LOG_IN    4   /* log lines the hook was handed */
-#define LINK_REG_LOG_OUT   5   /* log lines that became frames */
+#define LINK_REG_STAGE    0   /* how far app_main got */
+#define LINK_REG_RX_COUNT 1   /* packets taken from the bus */
+#define LINK_REG_FRAMES   2   /* frames that decoded and passed CRC */
+#define LINK_REG_TX_COUNT 3   /* frames handed to the driver */
+#define LINK_REG_LOG_IN   4   /* log lines the hook was handed */
+#define LINK_REG_LOG_OUT  5   /* log lines that became frames */
 
 typedef enum {
-    LINK_STAGE_BOOT      = 1,
-    LINK_STAGE_LINK_UP   = 2,
-    LINK_STAGE_GREETED   = 3,
-    LINK_STAGE_LOOPING   = 4,
+    LINK_STAGE_BOOT = 1,
+    LINK_STAGE_LINK_UP = 2,
+    LINK_STAGE_GREETED = 3,
+    LINK_STAGE_LOOPING = 4,
     LINK_STAGE_GOT_FRAME = 5,
-    LINK_STAGE_REPLIED   = 6,
+    LINK_STAGE_REPLIED = 6,
     /* The radio, which is where the firmware goes blind: NimBLE brings up a
      * controller and its own task, and this chip's console is not attached in
      * normal use. Each of these is one line further into scan_start(). */
-    LINK_STAGE_MODE_SET  = 7,
-    LINK_STAGE_BLE_PORT  = 8,   /* nimble_port_init() returned OK */
-    LINK_STAGE_BLE_TASK  = 9,   /* the host task was created */
-    LINK_STAGE_BLE_SYNC  = 10,  /* the controller synchronised */
-    LINK_STAGE_BLE_DISC  = 11,  /* discovery accepted */
+    LINK_STAGE_MODE_SET = 7,
+    LINK_STAGE_BLE_PORT = 8,   /* nimble_port_init() returned OK */
+    LINK_STAGE_BLE_TASK = 9,   /* the host task was created */
+    LINK_STAGE_BLE_SYNC = 10,  /* the controller synchronised */
+    LINK_STAGE_BLE_DISC = 11,  /* discovery accepted */
 } link_stage_t;
 
 void link_mark(uint8_t reg, uint8_t value);
@@ -87,7 +87,7 @@ bool link_init(void);
  * drain loop, every one of them, rather than being returned. */
 void link_set_eth_sink(bool (*fn)(const uint8_t *frame, size_t len));
 
-int  link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms);
+int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms);
 
 bool link_send(uint8_t type, const void *body, size_t len);
 

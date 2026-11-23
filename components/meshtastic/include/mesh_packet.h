@@ -39,22 +39,22 @@ extern "C" {
 #define MESH_MAX_PAYLOAD_LEN (MESH_MAX_LORA_LEN - MESH_HEADER_LEN)
 
 /* Reserved node numbers. Broadcast is what a channel message is addressed to. */
-#define MESH_NODE_BROADCAST  0xFFFFFFFFu
+#define MESH_NODE_BROADCAST 0xFFFFFFFFu
 
 /* Hop limit is three bits, so this is not a policy choice — it is the field. */
-#define MESH_HOP_MAX         7
+#define MESH_HOP_MAX 7
 
 typedef struct {
     uint32_t to;
     uint32_t from;
     uint32_t id;
-    uint8_t  hop_limit;   /* 0-7; hops still allowed */
-    bool     want_ack;
-    bool     via_mqtt;
-    uint8_t  hop_start;   /* 0-7; hop_limit at the moment of transmission */
-    uint8_t  channel;     /* channel hash — see mesh_channel_hash() */
-    uint8_t  next_hop;    /* low byte of a node number, or 0 for "anyone" */
-    uint8_t  relay_node;  /* low byte of a node number, or 0 for "unset" */
+    uint8_t hop_limit;   /* 0-7; hops still allowed */
+    bool want_ack;
+    bool via_mqtt;
+    uint8_t hop_start;   /* 0-7; hop_limit at the moment of transmission */
+    uint8_t channel;     /* channel hash — see mesh_channel_hash() */
+    uint8_t next_hop;    /* low byte of a node number, or 0 for "anyone" */
+    uint8_t relay_node;  /* low byte of a node number, or 0 for "unset" */
 } mesh_header_t;
 
 /* Writes MESH_HEADER_LEN bytes. Values wider than their field are masked, not

@@ -22,14 +22,23 @@ static lv_obj_t *s_warn;
  * LVGL's gesture recogniser hand a swipe to the rails underneath -- so this
  * object is clickable, which makes it the hit-test winner for every press, and
  * it does nothing with what it catches. */
-static void eat_cb(lv_event_t *e) { (void)e; }
+static void eat_cb(lv_event_t *e)
+{
+    (void)e;
+}
 
 void os_busy_begin(const char *icon, const char *title, const char *warning)
 {
     if (s_root) {                       /* already up: relabel, do not rebuild */
-        if (icon) lv_label_set_text(s_icon, icon);
-        if (title) lv_label_set_text(s_title, title);
-        if (warning) lv_label_set_text(s_warn, warning);
+        if (icon) {
+            lv_label_set_text(s_icon, icon);
+        }
+        if (title) {
+            lv_label_set_text(s_title, title);
+        }
+        if (warning) {
+            lv_label_set_text(s_warn, warning);
+        }
         return;
     }
 
@@ -52,8 +61,7 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
      * times before os_modal was written to make it unforgettable. */
     lv_obj_set_style_text_font(s_root, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_hor(s_root, 48, LV_PART_MAIN);   /* §6: `l`, 24 dp */
 
     s_icon = lv_label_create(s_root);
@@ -104,15 +112,23 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     lv_obj_set_style_radius(s_warn, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_warn, 24, LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_warn, 64, LV_PART_MAIN);
-    if (!warning) lv_obj_set_hidden(s_warn, true);
+    if (!warning) {
+        lv_obj_set_hidden(s_warn, true);
+    }
 }
 
 void os_busy_progress(int pct, const char *detail)
 {
-    if (!s_root) return;
-    if (detail) lv_label_set_text(s_detail, detail);
+    if (!s_root) {
+        return;
+    }
+    if (detail) {
+        lv_label_set_text(s_detail, detail);
+    }
     if (pct >= 0) {
-        if (pct > 100) pct = 100;
+        if (pct > 100) {
+            pct = 100;
+        }
         lv_bar_set_value(s_bar, pct, LV_ANIM_OFF);
         lv_label_set_text_fmt(s_pct, "%d%%", pct);
     } else {
@@ -125,10 +141,15 @@ void os_busy_progress(int pct, const char *detail)
 
 void os_busy_end(void)
 {
-    if (!s_root) return;
+    if (!s_root) {
+        return;
+    }
     lv_obj_delete(s_root);
     s_root = s_icon = s_title = s_detail = s_pct = s_bar = s_warn = NULL;
     os_power_wake_unlock();
 }
 
-bool os_busy_active(void) { return s_root != NULL; }
+bool os_busy_active(void)
+{
+    return s_root != NULL;
+}

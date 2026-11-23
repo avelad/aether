@@ -13,32 +13,38 @@ extern "C" {
 }
 
 static FuriHalGpioMarkerHandler marker;
-extern "C" void furi_hal_gpio_set_marker_handler(FuriHalGpioMarkerHandler handler) {
+extern "C" void furi_hal_gpio_set_marker_handler(FuriHalGpioMarkerHandler handler)
+{
     marker = handler;
 }
-extern "C" void furi_hal_gpio_write(const GpioPin* gpio, bool level) {
+extern "C" void furi_hal_gpio_write(const GpioPin *gpio, bool level)
+{
     assert(marker);
     marker(gpio, level);
 }
 
-static void expect(std::initializer_list<uint8_t> command, size_t read_length = 0) {
+static void expect(std::initializer_list<uint8_t> command, size_t read_length = 0)
+{
     assert(nfc_test::transfers.size() == 1);
-    const auto& transfer = nfc_test::transfers[0];
+    const auto &transfer = nfc_test::transfers[0];
     std::vector<uint8_t> bytes(command);
 #if CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
     assert(transfer.i2c);
     assert(transfer.rx_length == read_length);
 #else
     assert(!transfer.i2c);
-    if (read_length) bytes.resize(bytes.size() + read_length, 0);
+    if (read_length) {
+        bytes.resize(bytes.size() + read_length, 0);
+    }
     assert(transfer.rx_length == (read_length ? bytes.size() : 0));
 #endif
     assert(transfer.tx == bytes);
     nfc_test::transfers.clear();
 }
 
-int main() {
-    const auto* handle = &furi_hal_spi_bus_handle_nfc;
+int main()
+{
+    const auto *handle = &furi_hal_spi_bus_handle_nfc;
     uint8_t value = 0;
     nfc_test::reply = {0x2a};
     st25r3916_read_reg(handle, 0x3f, &value);

@@ -2,7 +2,7 @@
 #pragma once
 #include "mesh_proto.h"
 #include "mesh_packet.h"
-#define MESH_TELEMETRY_FIELDS 41
+#define MESH_TELEMETRY_FIELDS  41
 #define MESH_TELEMETRY_REPORTS 64
 
 typedef struct {

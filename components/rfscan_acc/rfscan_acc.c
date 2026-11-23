@@ -11,14 +11,20 @@ static inline bool bit_at(const uint8_t *bits, uint8_t ch)
 
 static uint16_t clamp_window(uint16_t window)
 {
-    if (window == 0) return 1;
-    if (window > RFSCAN_WIN_MAX) return RFSCAN_WIN_MAX;
+    if (window == 0) {
+        return 1;
+    }
+    if (window > RFSCAN_WIN_MAX) {
+        return RFSCAN_WIN_MAX;
+    }
     return window;
 }
 
 void rfscan_acc_clear(rfscan_acc_t *a)
 {
-    if (!a) return;
+    if (!a) {
+        return;
+    }
     const uint16_t keep = a->window;
     memset(a, 0, sizeof(*a));
     a->window = keep ? keep : RFSCAN_WIN_DEFAULT;
@@ -26,23 +32,31 @@ void rfscan_acc_clear(rfscan_acc_t *a)
 
 void rfscan_acc_init(rfscan_acc_t *a, uint16_t window)
 {
-    if (!a) return;
+    if (!a) {
+        return;
+    }
     memset(a, 0, sizeof(*a));
     a->window = clamp_window(window);
 }
 
 void rfscan_acc_set_window(rfscan_acc_t *a, uint16_t window)
 {
-    if (!a) return;
+    if (!a) {
+        return;
+    }
     const uint16_t w = clamp_window(window);
-    if (w == a->window) return;
+    if (w == a->window) {
+        return;
+    }
     a->window = w;
     rfscan_acc_clear(a);
 }
 
 void rfscan_acc_push(rfscan_acc_t *a, const uint8_t *bits)
 {
-    if (!a || !bits) return;
+    if (!a || !bits) {
+        return;
+    }
 
     uint8_t *slot = a->ring[a->head];
 
@@ -50,7 +64,9 @@ void rfscan_acc_push(rfscan_acc_t *a, const uint8_t *bits)
      * one is written over it -- the ring slot is the same memory. */
     if (a->filled == a->window) {
         for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
-            if (bit_at(slot, ch) && a->counts[ch]) a->counts[ch]--;
+            if (bit_at(slot, ch) && a->counts[ch]) {
+                a->counts[ch]--;
+            }
         }
     } else {
         a->filled++;
@@ -58,7 +74,9 @@ void rfscan_acc_push(rfscan_acc_t *a, const uint8_t *bits)
 
     memcpy(slot, bits, RFSCAN_BYTES);
     for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
-        if (bit_at(bits, ch)) a->counts[ch]++;
+        if (bit_at(bits, ch)) {
+            a->counts[ch]++;
+        }
     }
 
     a->head = (uint16_t)((a->head + 1) % a->window);
@@ -66,12 +84,16 @@ void rfscan_acc_push(rfscan_acc_t *a, const uint8_t *bits)
     memcpy(a->last, bits, RFSCAN_BYTES);
 
     for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
-        if (bit_at(bits, ch)) a->row_acc[ch]++;
+        if (bit_at(bits, ch)) {
+            a->row_acc[ch]++;
+        }
     }
     if (++a->row_n >= RFSCAN_ROW_SWEEPS) {
         memcpy(a->rows[a->row_head], a->row_acc, RFSCAN_CHANNELS);
         a->row_head = (uint16_t)((a->row_head + 1) % RFSCAN_ROWS);
-        if (a->row_filled < RFSCAN_ROWS) a->row_filled++;
+        if (a->row_filled < RFSCAN_ROWS) {
+            a->row_filled++;
+        }
         memset(a->row_acc, 0, sizeof(a->row_acc));
         a->row_n = 0;
     }
@@ -79,7 +101,9 @@ void rfscan_acc_push(rfscan_acc_t *a, const uint8_t *bits)
 
 uint16_t rfscan_acc_hits(const rfscan_acc_t *a, uint8_t ch)
 {
-    if (!a || ch >= RFSCAN_CHANNELS) return 0;
+    if (!a || ch >= RFSCAN_CHANNELS) {
+        return 0;
+    }
     return a->counts[ch];
 }
 
@@ -90,7 +114,9 @@ uint16_t rfscan_acc_denom(const rfscan_acc_t *a)
 
 uint16_t rfscan_acc_permille(const rfscan_acc_t *a, uint8_t ch)
 {
-    if (!a || ch >= RFSCAN_CHANNELS || a->filled == 0) return 0;
+    if (!a || ch >= RFSCAN_CHANNELS || a->filled == 0) {
+        return 0;
+    }
     /* Rounded, not truncated: at a 100-sweep window one hit is 10 per-mille and
      * the difference between 0 and 10 is the difference between a channel that
      * is drawn and one that is not. */
@@ -99,10 +125,14 @@ uint16_t rfscan_acc_permille(const rfscan_acc_t *a, uint8_t ch)
 
 uint8_t rfscan_acc_peak(const rfscan_acc_t *a)
 {
-    if (!a) return 0;
+    if (!a) {
+        return 0;
+    }
     uint8_t peak = 0;
     for (uint8_t ch = 1; ch < RFSCAN_CHANNELS; ch++) {
-        if (a->counts[ch] > a->counts[peak]) peak = ch;
+        if (a->counts[ch] > a->counts[peak]) {
+            peak = ch;
+        }
     }
     return peak;
 }
@@ -114,13 +144,17 @@ uint16_t rfscan_acc_max_permille(const rfscan_acc_t *a)
 
 bool rfscan_acc_last(const rfscan_acc_t *a, uint8_t ch)
 {
-    if (!a || ch >= RFSCAN_CHANNELS) return false;
+    if (!a || ch >= RFSCAN_CHANNELS) {
+        return false;
+    }
     return bit_at(a->last, ch);
 }
 
 size_t rfscan_acc_rows(const rfscan_acc_t *a, uint8_t *dst, size_t max)
 {
-    if (!a || !dst || max == 0) return 0;
+    if (!a || !dst || max == 0) {
+        return 0;
+    }
     const size_t n = a->row_filled < max ? a->row_filled : max;
     for (size_t i = 0; i < n; i++) {
         /* row_head is where the NEXT row goes, so the newest sits one before it
@@ -131,11 +165,13 @@ size_t rfscan_acc_rows(const rfscan_acc_t *a, uint8_t *dst, size_t max)
     return n;
 }
 
-const uint16_t RFSCAN_TOPS[RFSCAN_TOP_STEPS] = { 100, 200, 500, 1000 };
+const uint16_t RFSCAN_TOPS[RFSCAN_TOP_STEPS] = {100, 200, 500, 1000};
 
 void rfscan_top_reset(rfscan_top_t *t)
 {
-    if (!t) return;
+    if (!t) {
+        return;
+    }
     t->step = 0;
     t->low = false;
     t->low_since = 0;
@@ -143,16 +179,19 @@ void rfscan_top_reset(rfscan_top_t *t)
 
 bool rfscan_top_follow(rfscan_top_t *t, uint16_t max_permille, uint16_t denom, uint32_t now_ms)
 {
-    if (!t || denom < RFSCAN_TOP_MIN_SWEEPS) return false;
+    if (!t || denom < RFSCAN_TOP_MIN_SWEEPS) {
+        return false;
+    }
     uint8_t want = 0;
-    while (want + 1 < RFSCAN_TOP_STEPS && max_permille > RFSCAN_TOPS[want]) want++;
+    while (want + 1 < RFSCAN_TOP_STEPS && max_permille > RFSCAN_TOPS[want]) {
+        want++;
+    }
     if (want > t->step) {
         t->step = want;
         t->low = false;
         return true;
     }
-    if (t->step == 0 ||
-        (uint32_t)max_permille * 5u > (uint32_t)RFSCAN_TOPS[t->step - 1] * 4u) {
+    if (t->step == 0 || (uint32_t)max_permille * 5u > (uint32_t)RFSCAN_TOPS[t->step - 1] * 4u) {
         t->low = false;
         return false;
     }
@@ -162,7 +201,9 @@ bool rfscan_top_follow(rfscan_top_t *t, uint16_t max_permille, uint16_t denom, u
         return false;
     }
     /* Unsigned subtraction: right across the clock's wrap. */
-    if (now_ms - t->low_since < RFSCAN_TOP_DOWN_MS) return false;
+    if (now_ms - t->low_since < RFSCAN_TOP_DOWN_MS) {
+        return false;
+    }
     t->step--;
     t->low = false;
     return true;

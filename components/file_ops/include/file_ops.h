@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#define FILE_OPS_PATH_MAX 512
+#define FILE_OPS_PATH_MAX  512
 #define FILE_OPS_DEPTH_MAX 32
 
 typedef struct {

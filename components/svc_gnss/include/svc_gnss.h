@@ -40,44 +40,44 @@ typedef enum {
 } gnss_cons_t;
 
 typedef struct {
-    uint16_t    prn;
-    uint8_t     elevation;   /* degrees, 0..90            */
-    uint16_t    azimuth;     /* degrees, 0..359           */
-    uint8_t     cno;         /* C/N0 in dB-Hz, 0 = no signal */
+    uint16_t prn;
+    uint8_t elevation;   /* degrees, 0..90            */
+    uint16_t azimuth;     /* degrees, 0..359           */
+    uint8_t cno;         /* C/N0 in dB-Hz, 0 = no signal */
     gnss_cons_t cons;
-    bool        used;        /* counted in the current fix */
+    bool used;        /* counted in the current fix */
 } gnss_sat_t;
 
 typedef struct {
     gnss_fix_t fix;
-    bool       valid;        /* RMC reported a valid fix   */
-    double     lat, lon;     /* degrees, signed            */
-    float      altitude_m;
-    float      speed_kmh;
-    float      course_deg;
-    float      hdop, pdop, vdop;
-    int        sats_used;
-    int        sats_in_view;
+    bool valid;        /* RMC reported a valid fix   */
+    double lat, lon;     /* degrees, signed            */
+    float altitude_m;
+    float speed_kmh;
+    float course_deg;
+    float hdop, pdop, vdop;
+    int sats_used;
+    int sats_in_view;
     /* UTC from the receiver; 0 when not yet known. */
-    int        year, month, day, hour, minute, second;
+    int year, month, day, hour, minute, second;
 } gnss_state_t;
 
 /* Parser (pure, no hardware): feed bytes, read the accumulated state. */
 typedef struct gnss_parser gnss_parser_t;
 
 gnss_parser_t *gnss_parser_create(void);
-void           gnss_parser_destroy(gnss_parser_t *p);
+void gnss_parser_destroy(gnss_parser_t *p);
 /* Feed raw NMEA; complete sentences update the state as they arrive. */
-void           gnss_parser_feed(gnss_parser_t *p, const char *data, size_t len);
-void           gnss_parser_state(const gnss_parser_t *p, gnss_state_t *out);
+void gnss_parser_feed(gnss_parser_t *p, const char *data, size_t len);
+void gnss_parser_state(const gnss_parser_t *p, gnss_state_t *out);
 /* Increments on every complete RMC sentence, including invalid fixes. */
-uint32_t       gnss_parser_rmc_cycle(const gnss_parser_t *p);
+uint32_t gnss_parser_rmc_cycle(const gnss_parser_t *p);
 /* UTC calendar fields -> Unix epoch seconds, with no dependence on the current
  * timezone (newlib has no timegm). Returns 0 when the date is not usable. */
 int64_t gnss_utc_to_epoch(const gnss_state_t *st);
 
 /* Copies up to `max` satellites; returns how many were written. */
-int            gnss_parser_sats(const gnss_parser_t *p, gnss_sat_t *out, int max);
+int gnss_parser_sats(const gnss_parser_t *p, gnss_sat_t *out, int max);
 
 /* --- service + power policy ---
  * The receiver is a real battery draw, so it only runs when something wants it:
@@ -110,7 +110,7 @@ void svc_gnss_request_time_sync(void);
 void svc_gnss_state(gnss_state_t *out);
 /* True only when a valid fix was parsed recently while the receiver is on. */
 bool svc_gnss_recent_fix(uint32_t max_age_ms);
-int  svc_gnss_sats(gnss_sat_t *out, int max);
+int svc_gnss_sats(gnss_sat_t *out, int max);
 
 #ifdef __cplusplus
 }

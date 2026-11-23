@@ -12,11 +12,27 @@
 #include "net_creds.h"
 
 static int fails;
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 static void ieq(long g, long w, const char *m)
-{ if (g != w) { printf("  FAIL: %s -> %ld, want %ld\n", m, g, w); fails++; } }
+{
+    if (g != w) {
+        printf("  FAIL: %s -> %ld, want %ld\n", m, g, w);
+        fails++;
+    }
+}
 static void seq(const char *g, const char *w, const char *m)
-{ if (strcmp(g, w) != 0) { printf("  FAIL: %s -> \"%s\", want \"%s\"\n", m, g, w); fails++; } }
+{
+    if (strcmp(g, w) != 0) {
+        printf("  FAIL: %s -> \"%s\", want \"%s\"\n", m, g, w);
+        fails++;
+    }
+}
 
 static void test_put_find(void)
 {
@@ -169,7 +185,10 @@ int main(void)
     test_eviction();
     test_format();
     test_refusals();
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("net_creds: all pass\n");
     return 0;
 }

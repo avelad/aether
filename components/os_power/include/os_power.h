@@ -17,20 +17,20 @@ extern "C" {
 #endif
 
 /* Screen-off timeout options offered in Settings (seconds; 0 = never). */
-extern const int         OS_POWER_TIMEOUTS[];
+extern const int OS_POWER_TIMEOUTS[];
 extern const char *const OS_POWER_TIMEOUT_LABELS[];
-extern const int         OS_POWER_TIMEOUT_COUNT;
+extern const int OS_POWER_TIMEOUT_COUNT;
 
 /* Start the idle watchdog. Call once, after os_ui_init(). */
 esp_err_t os_power_init(void);
 
 /* Screen-off timeout in seconds (0 = never). Setter persists to NVS. */
 void os_power_set_screen_timeout(int seconds);
-int  os_power_screen_timeout(void);
+int os_power_screen_timeout(void);
 
 /* Screen brightness 0..100. Setter applies immediately and persists to NVS. */
 void os_power_set_brightness(int percent);
-int  os_power_brightness(void);
+int os_power_brightness(void);
 
 /* The keyboard accessory's backlight, 0..100, remembered across a reboot AND
  * across the accessory being unplugged -- the level cannot live on a board that
@@ -38,7 +38,7 @@ int  os_power_brightness(void);
  * no-op with nothing attached, so it is safe on a tick. Default 50: a backlight
  * that is off until somebody finds a slider reads as one that does not work. */
 void os_power_set_kbd_backlight(int percent);
-int  os_power_kbd_backlight(void);
+int os_power_kbd_backlight(void);
 void os_power_kbd_apply(void);
 
 /* Per-app wake lock: while any lock is held the screen never auto-offs. An app

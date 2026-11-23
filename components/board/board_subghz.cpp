@@ -67,12 +67,10 @@ static const char *TAG = "board_subghz";
 #if BOARD_HAS_CC1101
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
-static_assert(
-    lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 30,
+static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 30,
     "GDO0 moved: update SUBGHZ_GDO0_GPIO in components/flipper_subghz/flipper_subghz_rx.c");
 #else
-static_assert(
-    lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 25,
+static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 25,
     "GDO0 moved: update SUBGHZ_GDO0_GPIO in components/flipper_subghz/flipper_subghz_rx.c");
 #endif
 #endif
@@ -104,11 +102,13 @@ static board_subghz_radio_t s_radio;
 static board_subghz_radio_t pick_radio(void)
 {
 #if BOARD_HAS_CC1101
-    if (board_keyboard_present() && Driver::GetInstance().IsCc1101Ready())
+    if (board_keyboard_present() && Driver::GetInstance().IsCc1101Ready()) {
         return BOARD_SUBGHZ_RADIO_CC1101;
+    }
 #endif
-    if (board_lora_spectrum_available())
+    if (board_lora_spectrum_available()) {
         return BOARD_SUBGHZ_RADIO_LR2021;
+    }
     return BOARD_SUBGHZ_RADIO_NONE;
 }
 
@@ -147,9 +147,13 @@ static float s_noise_floor;
  * so explicitly. */
 static void copy_str(char *dst, size_t cap, const char *src)
 {
-    if (!dst || cap == 0) return;
+    if (!dst || cap == 0) {
+        return;
+    }
     const size_t n = src ? strnlen(src, cap - 1) : 0;
-    if (n) memcpy(dst, src, n);
+    if (n) {
+        memcpy(dst, src, n);
+    }
     dst[n] = '\0';
 }
 
@@ -158,18 +162,31 @@ static bool lock(uint32_t ms = 100)
     return s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(ms)) == pdTRUE;
 }
 
-static void unlock(void) { if (s_mutex) xSemaphoreGive(s_mutex); }
+static void unlock(void)
+{
+    if (s_mutex) {
+        xSemaphoreGive(s_mutex);
+    }
+}
 
 /* Which of the three filtered antenna paths a frequency belongs on. The bands
  * are the module's, not a convention: 315, 434 and 868/915. Anything between
  * them goes to the nearest, because a filter's edge is a loss and a wrong
  * branch is a wall. */
-enum ant_path_t { ANT_315, ANT_434, ANT_868_915 };
+enum ant_path_t {
+    ANT_315,
+    ANT_434,
+    ANT_868_915
+};
 
 static ant_path_t switch_for(uint32_t hz)
 {
-    if (hz < 390000000u) return ANT_315;
-    if (hz < 700000000u) return ANT_434;
+    if (hz < 390000000u) {
+        return ANT_315;
+    }
+    if (hz < 700000000u) {
+        return ANT_434;
+    }
     return ANT_868_915;
 }
 
@@ -182,12 +199,17 @@ static ant_path_t switch_for(uint32_t hz)
 static bool set_antenna(ant_path_t path)
 {
 #if BOARD_HAS_CC1101
-    const Driver::Cc1101RfSwitch sw = path == ANT_315 ? Driver::Cc1101RfSwitch::k315Mhz
-                                    : path == ANT_434 ? Driver::Cc1101RfSwitch::k434Mhz
-                                                      : Driver::Cc1101RfSwitch::k868_915Mhz;
+    Driver::Cc1101RfSwitch sw = Driver::Cc1101RfSwitch::k868_915Mhz;
+    if (path == ANT_315) {
+        sw = Driver::Cc1101RfSwitch::k315Mhz;
+    } else if (path == ANT_434) {
+        sw = Driver::Cc1101RfSwitch::k434Mhz;
+    }
     auto &d = Driver::GetInstance();
     for (int attempt = 0; attempt < 3; attempt++) {
-        if (d.SetCc1101RfSwitch(sw)) return true;
+        if (d.SetCc1101RfSwitch(sw)) {
+            return true;
+        }
         vTaskDelay(pdMS_TO_TICKS(2));
     }
     ESP_LOGW(TAG, "antenna switch refused three times");
@@ -197,20 +219,23 @@ static bool set_antenna(ant_path_t path)
     return false;
 }
 
-static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses,
-                       size_t count, void *ctx)
+static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses, size_t count, void *ctx)
 {
     (void)ctx;
     s_events = s_events + 1;
-    if (!lock()) return;
+    if (!lock()) {
+        return;
+    }
 
     /* An eight-bit hash can collide between two buttons. Compare the actual
      * serialized key; timing jitter does not make a different button. */
     for (uint8_t i = 0; i < s_signal_count; i++) {
         if (strcmp(s_signals[i].protocol, d->protocol ? d->protocol : "") == 0 &&
             (flipper_subghz_same_key(s_signals[i].sub, d->sub) ||
-             (!s_signals[i].sub[0] && !d->sub[0] && !strcmp(s_signals[i].text, d->text)))) {
-            if (s_signals[i].count != UINT16_MAX) s_signals[i].count++;
+                (!s_signals[i].sub[0] && !d->sub[0] && !strcmp(s_signals[i].text, d->text)))) {
+            if (s_signals[i].count != UINT16_MAX) {
+                s_signals[i].count++;
+            }
             s_signal_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
             unlock();
             return;
@@ -219,8 +244,7 @@ static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses,
 
     if (s_signal_count == SIGNALS_MAX) {
         memmove(&s_signals[0], &s_signals[1], sizeof(s_signals[0]) * (SIGNALS_MAX - 1));
-        memmove(&s_signal_when[0], &s_signal_when[1],
-                sizeof(s_signal_when[0]) * (SIGNALS_MAX - 1));
+        memmove(&s_signal_when[0], &s_signal_when[1], sizeof(s_signal_when[0]) * (SIGNALS_MAX - 1));
         s_signal_count--;
     }
 
@@ -252,30 +276,40 @@ static void on_pulse(int32_t signed_us, void *ctx)
     /* No lock: the worker is the only writer and the reader only looks at
      * s_record_len, which is written last. A recording that is one run short
      * for one poll is not worth serialising the capture path for. */
-    if (!s_recording || !s_record) return;
+    if (!s_recording || !s_record) {
+        return;
+    }
 
     const float rssi = flipper_subghz_rssi();
     if (!s_record_burst) {
-        if (rssi > -127.0f && rssi < s_noise_floor) s_noise_floor = rssi;
+        if (rssi > -127.0f && rssi < s_noise_floor) {
+            s_noise_floor = rssi;
+        }
         if (rssi < s_noise_floor + SQUELCH_MARGIN_DB) {
             /* Keep a short pre-trigger, including the sync interval before
              * RSSI catches up. These are captured runs, not fabricated data. */
             s_pretrigger[s_pretrigger_pos] = signed_us;
             s_pretrigger_pos = (s_pretrigger_pos + 1) % 128;
-            if (s_pretrigger_count < 128) s_pretrigger_count++;
+            if (s_pretrigger_count < 128) {
+                s_pretrigger_count++;
+            }
             return;
         }
         const size_t begin = (s_pretrigger_pos + 128 - s_pretrigger_count) % 128;
-        for (size_t i = 0; i < s_pretrigger_count && s_record_len < RECORD_MAX; i++)
+        for (size_t i = 0; i < s_pretrigger_count && s_record_len < RECORD_MAX; i++) {
             s_record[s_record_len++] = s_pretrigger[(begin + i) % 128];
+        }
         s_pretrigger_count = 0;
         s_record_burst = true;
     }
     /* Once triggered, keep ALL runs through the trailing quiet interval.
      * Gating each pulse on cached RSSI would remove frame boundaries. */
-    if (s_record_len < RECORD_MAX) s_record[s_record_len++] = signed_us;
-    if (signed_us <= -10000 && rssi < s_noise_floor + SQUELCH_MARGIN_DB)
+    if (s_record_len < RECORD_MAX) {
+        s_record[s_record_len++] = signed_us;
+    }
+    if (signed_us <= -10000 && rssi < s_noise_floor + SQUELCH_MARGIN_DB) {
         s_record_burst = false;
+    }
 }
 
 /* --- OOK from the LR2021's I/Q -------------------------------------------- *
@@ -330,20 +364,30 @@ static void slicer_feed(const uint8_t *d, size_t n, void *)
         s_sl_p1 = p;
         if (!s_sl_init) {
             s_sl_acc += s3;
-            if (++s_sl_ninit == 4000) { s_sl_floor = (float)(s_sl_acc / 4000.0); s_sl_init = true; }
+            if (++s_sl_ninit == 4000) {
+                s_sl_floor = (float)(s_sl_acc / 4000.0);
+                s_sl_init = true;
+            }
             continue;
         }
         const bool nl = s_sl_lvl ? s3 > s_sl_floor * 5.0f : s3 > s_sl_floor * 10.0f;
         /* The floor only follows quiet samples, slowly, so the signal we are
          * waiting for cannot raise it. */
-        if (!nl && s3 < s_sl_floor * 3.0f) s_sl_floor += (s3 - s_sl_floor) * (1.0f / 8192.0f);
+        if (!nl && s3 < s_sl_floor * 3.0f) {
+            s_sl_floor += (s3 - s_sl_floor) * (1.0f / 8192.0f);
+        }
         if (nl == s_sl_lvl) {
             s_sl_run++;
             /* A long quiet stretch ends the frame (2500 samples = 20 ms). */
-            if (!s_sl_lvl && s_sl_run >= 2500) { slicer_emit(false, s_sl_run); s_sl_run = 0; }
+            if (!s_sl_lvl && s_sl_run >= 2500) {
+                slicer_emit(false, s_sl_run);
+                s_sl_run = 0;
+            }
             continue;
         }
-        if (s_sl_run) slicer_emit(s_sl_lvl, s_sl_run);
+        if (s_sl_run) {
+            slicer_emit(s_sl_lvl, s_sl_run);
+        }
         s_sl_lvl = nl;
         s_sl_run = 1;
     }
@@ -389,7 +433,9 @@ static bool lr2021_rx_start(uint32_t frequency_hz, uint8_t preset)
     flipper_subghz_rx_set_radio(frequency_hz, preset);
     s_signal_count = 0;
     s_last_pulse_count = 0;
-    if (!flipper_subghz_rx_start_external(on_decoded, on_pulse, nullptr)) return false;
+    if (!flipper_subghz_rx_start_external(on_decoded, on_pulse, nullptr)) {
+        return false;
+    }
     s_onchip_rssi_at = 0;
     if (!board_lora_ook_rx_start(frequency_hz, onchip_run, nullptr, onchip_fallback) &&
         !board_lora_iq_start(frequency_hz, slicer_feed, nullptr)) {
@@ -442,14 +488,19 @@ static bool cc1101_awake(bool awake)
 extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE) return false;
+    if (radio == BOARD_SUBGHZ_RADIO_NONE) {
+        return false;
+    }
     board_subghz_spectrum_stop();   /* one owner of the chip at a time */
-    if (s_running) board_subghz_stop();
+    if (s_running) {
+        board_subghz_stop();
+    }
 
-    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
+    if (!s_mutex) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
     if (!s_last_pulses) {
-        s_last_pulses = (int32_t *)heap_caps_malloc(RECORD_MAX * sizeof(int32_t),
-                                                    MALLOC_CAP_SPIRAM);
+        s_last_pulses = (int32_t *)heap_caps_malloc(RECORD_MAX * sizeof(int32_t), MALLOC_CAP_SPIRAM);
     }
     if (!s_mutex || !s_last_pulses) {
         ESP_LOGE(TAG, "alloc failed");
@@ -457,7 +508,9 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     }
 
     if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
-        if (!lr2021_rx_start(frequency_hz, preset)) return false;
+        if (!lr2021_rx_start(frequency_hz, preset)) {
+            return false;
+        }
         s_radio = BOARD_SUBGHZ_RADIO_LR2021;
         s_running = true;
         return true;
@@ -486,8 +539,8 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     /* The worker serialises every decode into a `.sub`, which records where it
      * was heard -- so it has to be told. */
     flipper_subghz_rx_set_radio(s_frequency, preset);
-    ESP_LOGI(TAG, "listening on %lu Hz (asked %lu), preset %u",
-             (unsigned long)s_frequency, (unsigned long)frequency_hz, preset);
+    ESP_LOGI(TAG, "listening on %lu Hz (asked %lu), preset %u", (unsigned long)s_frequency,
+        (unsigned long)frequency_hz, preset);
 
     s_signal_count = 0;
     s_last_pulse_count = 0;
@@ -503,7 +556,9 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 
 extern "C" void board_subghz_stop(void)
 {
-    if (!s_running) return;
+    if (!s_running) {
+        return;
+    }
     s_running = false;
     s_recording = false;
     if (s_radio == BOARD_SUBGHZ_RADIO_LR2021) {
@@ -518,19 +573,29 @@ extern "C" void board_subghz_stop(void)
     s_radio = BOARD_SUBGHZ_RADIO_NONE;
 }
 
-extern "C" bool board_subghz_running(void) { return s_running; }
+extern "C" bool board_subghz_running(void)
+{
+    return s_running;
+}
 
-extern "C" uint32_t board_subghz_frequency(void) { return s_frequency; }
+extern "C" uint32_t board_subghz_frequency(void)
+{
+    return s_frequency;
+}
 
 extern "C" float board_subghz_rssi(void)
 {
-    if (!s_running) return -127.0f;
+    if (!s_running) {
+        return -127.0f;
+    }
     return flipper_subghz_rssi();
 }
 
 extern "C" uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max)
 {
-    if (!out || max == 0 || !lock()) return 0;
+    if (!out || max == 0 || !lock()) {
+        return 0;
+    }
     const uint8_t n = s_signal_count < max ? s_signal_count : max;
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     /* Newest first, which is the order the list is read in. */
@@ -570,12 +635,41 @@ static const uint32_t kSweep[] = {
      * Clemsa / Pujol / Celinsa gate remotes common in Spain sit at 287.8 and
      * 290 MHz, and a sweep that starts at 300 reports an empty band for them --
      * which reads as a broken radio rather than as a gap in coverage. */
-    281000000u, 285000000u, 287800000u, 290000000u, 293000000u, 296000000u,
-    300000000u, 303875000u, 304250000u, 306000000u, 310000000u, 315000000u,
-    318000000u, 330000000u, 345000000u, 348000000u, 387000000u, 390000000u,
-    418000000u, 433075000u, 433420000u, 433920000u, 434420000u, 434775000u,
-    438900000u, 464000000u, 467750000u, 779000000u, 868350000u, 868950000u,
-    906400000u, 915000000u, 925000000u, 927000000u, 928000000u,
+    281000000u,
+    285000000u,
+    287800000u,
+    290000000u,
+    293000000u,
+    296000000u,
+    300000000u,
+    303875000u,
+    304250000u,
+    306000000u,
+    310000000u,
+    315000000u,
+    318000000u,
+    330000000u,
+    345000000u,
+    348000000u,
+    387000000u,
+    390000000u,
+    418000000u,
+    433075000u,
+    433420000u,
+    433920000u,
+    434420000u,
+    434775000u,
+    438900000u,
+    464000000u,
+    467750000u,
+    779000000u,
+    868350000u,
+    868950000u,
+    906400000u,
+    915000000u,
+    925000000u,
+    927000000u,
+    928000000u,
 };
 #define SWEEP_COUNT (sizeof(kSweep) / sizeof(kSweep[0]))
 
@@ -619,7 +713,9 @@ static void analyser_task(void *arg)
              * traffic between us and the next reading. */
             const ant_path_t want = switch_for(kSweep[i]);
             if (!antenna_ok || want != path) {
-                if (!set_antenna(want)) continue;
+                if (!set_antenna(want)) {
+                    continue;
+                }
                 path = want;
                 antenna_ok = true;
             }
@@ -632,8 +728,12 @@ static void analyser_task(void *arg)
             s_sweep_index = i;
             s_sweep_rssi = rssi;
 
-            if (rssi <= -127.0f) continue;      /* no reading */
-            if (!lock(20)) continue;
+            if (rssi <= -127.0f) {
+                continue;      /* no reading */
+            }
+            if (!lock(20)) {
+                continue;
+            }
             const bool hit = sg_acquisition_observe(&s_channels[i], rssi, s_assistant_baseline);
 
             s_peaks[i].rssi_dbm = rssi;
@@ -642,8 +742,12 @@ static void analyser_task(void *arg)
             if (hit) {
                 s_peaks[i].floor_dbm = s_channels[i].floor;
                 s_peaks[i].hit_dbm = rssi;
-                if (rssi > s_peaks[i].peak_dbm) s_peaks[i].peak_dbm = rssi;
-                if (s_peaks[i].hits != UINT32_MAX) s_peaks[i].hits++;
+                if (rssi > s_peaks[i].peak_dbm) {
+                    s_peaks[i].peak_dbm = rssi;
+                }
+                if (s_peaks[i].hits != UINT32_MAX) {
+                    s_peaks[i].hits++;
+                }
                 s_peak_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
             }
             unlock();
@@ -674,12 +778,20 @@ static void lr2021_analyser_task(void *arg)
     while (ready && !s_analyser_stop) {
         board_lora_lend_lock();
         for (uint16_t i = 0; i < SWEEP_COUNT && !s_analyser_stop; i++) {
-            if ((i & 7) == 7) { board_lora_lend_unlock(); vTaskDelay(1); board_lora_lend_lock(); }
+            if ((i & 7) == 7) {
+                board_lora_lend_unlock();
+                vTaskDelay(1);
+                board_lora_lend_lock();
+            }
             const float rssi = board_lora_lend_rssi_locked(kSweep[i], 150);
             s_sweep_index = i;
             s_sweep_rssi = rssi;
-            if (rssi <= -127.0f) continue;
-            if (!lock(20)) continue;
+            if (rssi <= -127.0f) {
+                continue;
+            }
+            if (!lock(20)) {
+                continue;
+            }
             const bool hit = sg_acquisition_observe(&s_channels[i], rssi, s_assistant_baseline);
             s_peaks[i].rssi_dbm = rssi;
             s_peaks[i].samples++;
@@ -687,8 +799,12 @@ static void lr2021_analyser_task(void *arg)
             if (hit) {
                 s_peaks[i].floor_dbm = s_channels[i].floor;
                 s_peaks[i].hit_dbm = rssi;
-                if (rssi > s_peaks[i].peak_dbm) s_peaks[i].peak_dbm = rssi;
-                if (s_peaks[i].hits != UINT32_MAX) s_peaks[i].hits++;
+                if (rssi > s_peaks[i].peak_dbm) {
+                    s_peaks[i].peak_dbm = rssi;
+                }
+                if (s_peaks[i].hits != UINT32_MAX) {
+                    s_peaks[i].hits++;
+                }
                 s_peak_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
             }
             unlock();
@@ -697,7 +813,9 @@ static void lr2021_analyser_task(void *arg)
         s_sweep_passes = s_sweep_passes + 1;
         vTaskDelay(1);
     }
-    if (s_analyser_lr2021) board_lora_lend_give();
+    if (s_analyser_lr2021) {
+        board_lora_lend_give();
+    }
     s_analyser = NULL;
     vTaskDelete(NULL);
 }
@@ -716,14 +834,24 @@ static void analyse_reset_peaks(void)
 
 static bool analyse_start(flipper_subghz_preset_t preset)
 {
-    if (s_analysing) return true;
+    if (s_analysing) {
+        return true;
+    }
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE) return false;
+    if (radio == BOARD_SUBGHZ_RADIO_NONE) {
+        return false;
+    }
     board_subghz_spectrum_stop();
-    if (s_running) board_subghz_stop();
+    if (s_running) {
+        board_subghz_stop();
+    }
 
-    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
-    if (!s_mutex) return false;
+    if (!s_mutex) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
+    if (!s_mutex) {
+        return false;
+    }
 
     if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
         analyse_reset_peaks();
@@ -733,8 +861,8 @@ static bool analyse_start(flipper_subghz_preset_t preset)
         s_sweep_rssi = -127.0f;
         s_analyser_lr2021 = true;
         s_analyser_stop = false;
-        if (xTaskCreatePinnedToCore(lr2021_analyser_task, "subghz_sweep", 4096, NULL, 5,
-                                    &s_analyser, 1) != pdPASS) {
+        if (xTaskCreatePinnedToCore(lr2021_analyser_task, "subghz_sweep", 4096, NULL, 5, &s_analyser, 1) !=
+            pdPASS) {
             s_analyser = NULL;
             return false;
         }
@@ -743,7 +871,9 @@ static bool analyse_start(flipper_subghz_preset_t preset)
     }
     s_analyser_lr2021 = false;
 
-    if (!cc1101_awake(true)) return false;
+    if (!cc1101_awake(true)) {
+        return false;
+    }
     vTaskDelay(pdMS_TO_TICKS(2));
     if (!flipper_subghz_begin()) {
         cc1101_awake(false);
@@ -791,7 +921,9 @@ extern "C" bool board_subghz_analyse_start_narrow(void)
 
 extern "C" bool board_subghz_analyse_begin_search(void)
 {
-    if (!s_analysing || !lock()) return false;
+    if (!s_analysing || !lock()) {
+        return false;
+    }
     for (size_t i = 0; i < SWEEP_COUNT; i++) {
         /* A fluctuating ambient carrier observed with the remote idle is
          * background too. Do not learn only the quiet troughs of LTE traffic. */
@@ -804,30 +936,43 @@ extern "C" bool board_subghz_analyse_begin_search(void)
 
 extern "C" void board_subghz_analyse_stop(void)
 {
-    if (!s_analysing) return;
+    if (!s_analysing) {
+        return;
+    }
     s_analysing = false;
     s_analyser_stop = true;
     /* The LR2021 sweep can be up to a channel's dwell plus a 60 s stream turn;
      * the CC1101's wakes within a dwell. The task gives the radio back itself. */
-    for (int i = 0; i < 120 && s_analyser; i++) vTaskDelay(pdMS_TO_TICKS(10));
-    if (s_analyser_lr2021) return;
+    for (int i = 0; i < 120 && s_analyser; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (s_analyser_lr2021) {
+        return;
+    }
 
     flipper_subghz_end();
     cc1101_awake(false);
 }
 
-extern "C" bool board_subghz_analysing(void) { return s_analysing; }
+extern "C" bool board_subghz_analysing(void)
+{
+    return s_analysing;
+}
 
 extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
 {
-    if (!out || max == 0 || !lock()) return 0;
+    if (!out || max == 0 || !lock()) {
+        return 0;
+    }
 
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     uint8_t n = 0;
     /* Only channels something was actually heard on; a list of thirty-five
      * silent frequencies is not an answer. */
     for (size_t i = 0; i < SWEEP_COUNT && n < max; i++) {
-        if (s_peaks[i].hits == 0) continue;
+        if (s_peaks[i].hits == 0) {
+            continue;
+        }
         out[n] = s_peaks[i];
         out[n].age_ms = now > s_peak_when[i] ? now - s_peak_when[i] : 0u;
         out[n].sample_age_ms = now > s_sample_when[i] ? now - s_sample_when[i] : 0u;
@@ -848,15 +993,25 @@ extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t 
     return n;
 }
 
-extern "C" void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
-                                           uint16_t *index, uint16_t *total, uint32_t *sweeps)
+extern "C" void board_subghz_analyse_state(
+    uint32_t *frequency, float *rssi, uint16_t *index, uint16_t *total, uint32_t *sweeps)
 {
     const uint16_t i = s_sweep_index;
-    if (frequency) *frequency = i < SWEEP_COUNT ? kSweep[i] : 0u;
-    if (rssi) *rssi = s_sweep_rssi;
-    if (index) *index = (uint16_t)(i + 1);
-    if (total) *total = (uint16_t)SWEEP_COUNT;
-    if (sweeps) *sweeps = s_sweep_passes;
+    if (frequency) {
+        *frequency = i < SWEEP_COUNT ? kSweep[i] : 0u;
+    }
+    if (rssi) {
+        *rssi = s_sweep_rssi;
+    }
+    if (index) {
+        *index = (uint16_t)(i + 1);
+    }
+    if (total) {
+        *total = (uint16_t)SWEEP_COUNT;
+    }
+    if (sweeps) {
+        *sweeps = s_sweep_passes;
+    }
 }
 
 /* --- the spectrum -----------------------------------------------------------
@@ -889,8 +1044,12 @@ static volatile uint16_t s_sp_rate_x10, s_sp_step_us;
  * analyser's historical antenna boundary. Keep its entire band on 434. */
 static ant_path_t spectrum_switch_for(uint32_t hz)
 {
-    if (hz < 378000000u) return ANT_315;
-    if (hz < 749000000u) return ANT_434;
+    if (hz < 378000000u) {
+        return ANT_315;
+    }
+    if (hz < 749000000u) {
+        return ANT_434;
+    }
     return ANT_868_915;
 }
 
@@ -902,7 +1061,9 @@ static void spectrum_task(void *arg)
 
     for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
         s_sp_cal_ok[i] = flipper_subghz_calibrate(s_sp_freq[i], s_sp_cal[i]);
-        if ((i & 31) == 31) vTaskDelay(1);
+        if ((i & 31) == 31) {
+            vTaskDelay(1);
+        }
     }
 
     int64_t rate_t0 = esp_timer_get_time();
@@ -914,21 +1075,29 @@ static void spectrum_task(void *arg)
     while (!s_sp_stop) {
         for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
             const ant_path_t want = spectrum_switch_for(s_sp_freq[i]);
-            if (want != path && set_antenna(want)) path = want;
+            if (want != path && set_antenna(want)) {
+                path = want;
+            }
 
             const int64_t t = esp_timer_get_time();
             float rssi = -128.0f;
             if (s_sp_cal_ok[i] && flipper_subghz_hop(s_sp_freq[i], s_sp_cal[i])) {
                 esp_rom_delay_us(s_sp_dwell);
                 rssi = flipper_subghz_rssi_now();
-                if (rssi <= -127.0f) rssi = -128.0f;
+                if (rssi <= -127.0f) {
+                    rssi = -128.0f;
+                }
             }
             s_sp_sweep[i] = rssi;
             step_sum += esp_timer_get_time() - t;
             step_cnt++;
-            if ((i & 31) == 31) vTaskDelay(1);
+            if ((i & 31) == 31) {
+                vTaskDelay(1);
+            }
         }
-        if (s_sp_stop) break;
+        if (s_sp_stop) {
+            break;
+        }
         if (lock(20)) {
             spec_acc_push(&s_sp_acc, s_sp_sweep);
             unlock();
@@ -943,9 +1112,8 @@ static void spectrum_task(void *arg)
             if (!logged) {
                 /* Once per start, never per sweep: the console costs ~87 us a
                  * character on this board. */
-                ESP_LOGI(TAG, "spectrum: %u steps, dwell %u us: %u.%u sweeps/s, %u us/step",
-                         s_sp_n, s_sp_dwell, s_sp_rate_x10 / 10, s_sp_rate_x10 % 10,
-                         s_sp_step_us);
+                ESP_LOGI(TAG, "spectrum: %u steps, dwell %u us: %u.%u sweeps/s, %u us/step", s_sp_n,
+                    s_sp_dwell, s_sp_rate_x10 / 10, s_sp_rate_x10 % 10, s_sp_step_us);
                 logged = true;
             }
             rate_t0 = now;
@@ -959,19 +1127,35 @@ static void spectrum_task(void *arg)
     vTaskDelete(NULL);
 }
 
-extern "C" bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chanbw,
-                                            uint16_t dwell_us, uint8_t row_sweeps)
+extern "C" bool board_subghz_spectrum_start(
+    const uint32_t *freqs, uint16_t n, uint8_t chanbw, uint16_t dwell_us, uint8_t row_sweeps)
 {
-    if (!freqs || n == 0) return false;
-    if (s_spectrum) board_subghz_spectrum_stop();
-    if (!board_subghz_available()) return false;
-    if (s_analysing) board_subghz_analyse_stop();
-    if (s_running) board_subghz_stop();
+    if (!freqs || n == 0) {
+        return false;
+    }
+    if (s_spectrum) {
+        board_subghz_spectrum_stop();
+    }
+    if (!board_subghz_available()) {
+        return false;
+    }
+    if (s_analysing) {
+        board_subghz_analyse_stop();
+    }
+    if (s_running) {
+        board_subghz_stop();
+    }
 
-    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
-    if (!s_mutex) return false;
+    if (!s_mutex) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
+    if (!s_mutex) {
+        return false;
+    }
 
-    if (!cc1101_awake(true)) return false;
+    if (!cc1101_awake(true)) {
+        return false;
+    }
     vTaskDelay(pdMS_TO_TICKS(2));
     if (!flipper_subghz_begin() || !flipper_subghz_spectrum_begin(chanbw)) {
         flipper_subghz_end();
@@ -990,8 +1174,7 @@ extern "C" bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, u
     /* Priority 2, under what the screen waits on: the LR2021's sweep at 5
      * made touch reads wait 73-92 ms (board.cpp, ls_task), and this one
      * busy-waits the same way. Not yet measured on the CC1101. */
-    if (xTaskCreatePinnedToCore(spectrum_task, "subghz_spec", 4096, NULL, 2, &s_sp_task, 1)
-        != pdPASS) {
+    if (xTaskCreatePinnedToCore(spectrum_task, "subghz_spec", 4096, NULL, 2, &s_sp_task, 1) != pdPASS) {
         s_sp_task = NULL;
         flipper_subghz_end();
         cc1101_awake(false);
@@ -1003,25 +1186,37 @@ extern "C" bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, u
 
 extern "C" void board_subghz_spectrum_stop(void)
 {
-    if (!s_spectrum) return;
+    if (!s_spectrum) {
+        return;
+    }
     s_spectrum = false;
     s_sp_stop = true;
-    for (int i = 0; i < 100 && s_sp_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    for (int i = 0; i < 100 && s_sp_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     /* Back to the presets' own state machine for whoever tunes next. */
     flipper_subghz_load_preset(FLIPPER_SUBGHZ_PRESET_OOK650);
     flipper_subghz_end();
     cc1101_awake(false);
 }
 
-extern "C" bool board_subghz_spectrum_running(void) { return s_spectrum; }
+extern "C" bool board_subghz_spectrum_running(void)
+{
+    return s_spectrum;
+}
 
 extern "C" bool board_subghz_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
 {
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
     out->running = s_spectrum;
     out->rate_x10 = s_sp_rate_x10;
     out->step_us = s_sp_step_us;
-    if (!s_spectrum || !lock(20)) { out->n = 0; return false; }
+    if (!s_spectrum || !lock(20)) {
+        out->n = 0;
+        return false;
+    }
     out->n = s_sp_acc.n;
     out->sweeps = s_sp_acc.sweeps;
     out->peak = spec_acc_peak(&s_sp_acc, win_rows);
@@ -1037,7 +1232,9 @@ extern "C" bool board_subghz_spectrum_read(board_spectrum_snapshot_t *out, uint1
 
 extern "C" size_t board_subghz_spectrum_rows(int8_t *dst, size_t max_rows)
 {
-    if (!dst || !s_spectrum || !lock(20)) return 0;
+    if (!dst || !s_spectrum || !lock(20)) {
+        return 0;
+    }
     const size_t k = spec_acc_rows(&s_sp_acc, dst, max_rows);
     unlock();
     return k;
@@ -1045,30 +1242,42 @@ extern "C" size_t board_subghz_spectrum_rows(int8_t *dst, size_t max_rows)
 
 extern "C" size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_t cap)
 {
-    if (!sig || !buf || cap == 0 || !sig->sub[0]) return 0;
+    if (!sig || !buf || cap == 0 || !sig->sub[0]) {
+        return 0;
+    }
     return flipper_subghz_pulses_from_sub(sig->sub, buf, cap);
 }
 
-extern "C" bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
-                                  const int32_t *pulses, size_t count)
+extern "C" bool board_subghz_save(
+    const char *path, const board_subghz_signal_t *sig, const int32_t *pulses, size_t count)
 {
-    if (!path || !sig) return false;
+    if (!path || !sig) {
+        return false;
+    }
     /* A decoded signal is worth more as a key than as timings: a key file
      * re-encodes, so it survives being sent by a device that never heard it. */
-    if (sig->sub[0]) return flipper_subghz_file_save_key(path, sig->sub);
-    return flipper_subghz_file_save_raw(path, sig->frequency,
-                                        (flipper_subghz_preset_t)sig->preset, pulses, count);
+    if (sig->sub[0]) {
+        return flipper_subghz_file_save_key(path, sig->sub);
+    }
+    return flipper_subghz_file_save_raw(
+        path, sig->frequency, (flipper_subghz_preset_t)sig->preset, pulses, count);
 }
 
-extern "C" bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
-                                  int32_t *pulses, size_t cap, size_t *count)
+extern "C" bool board_subghz_load(
+    const char *path, board_subghz_signal_t *sig, int32_t *pulses, size_t cap, size_t *count)
 {
-    if (!path || !sig) return false;
+    if (!path || !sig) {
+        return false;
+    }
     memset(sig, 0, sizeof(*sig));
-    if (count) *count = 0;
+    if (count) {
+        *count = 0;
+    }
 
     flipper_subghz_file_info_t info;
-    if (!flipper_subghz_file_info(path, &info)) return false;
+    if (!flipper_subghz_file_info(path, &info)) {
+        return false;
+    }
 
     copy_str(sig->protocol, sizeof(sig->protocol), info.protocol);
     sig->frequency = info.frequency;
@@ -1091,14 +1300,18 @@ extern "C" bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
     if (pulses && cap) {
         const size_t n = flipper_subghz_file_pulses(path, pulses, cap);
         sig->pulses = (uint32_t)n;
-        if (count) *count = n;
+        if (count) {
+            *count = n;
+        }
     }
     return true;
 }
 
 extern "C" void board_subghz_clear(void)
 {
-    if (!lock()) return;
+    if (!lock()) {
+        return;
+    }
     s_signal_count = 0;
     s_last_pulse_count = 0;
     unlock();
@@ -1106,7 +1319,9 @@ extern "C" void board_subghz_clear(void)
 
 extern "C" size_t board_subghz_last_pulses(int32_t *buf, size_t cap)
 {
-    if (!buf || !lock()) return 0;
+    if (!buf || !lock()) {
+        return 0;
+    }
     const size_t n = s_last_pulse_count < cap ? s_last_pulse_count : cap;
     memcpy(buf, s_last_pulses, n * sizeof(int32_t));
     unlock();
@@ -1115,11 +1330,15 @@ extern "C" size_t board_subghz_last_pulses(int32_t *buf, size_t cap)
 
 extern "C" bool board_subghz_record_start_with_floor(float floor_dbm)
 {
-    if (!s_running) return false;
+    if (!s_running) {
+        return false;
+    }
     if (!s_record) {
         s_record = (int32_t *)heap_caps_malloc(RECORD_MAX * sizeof(int32_t), MALLOC_CAP_SPIRAM);
     }
-    if (!s_record) return false;
+    if (!s_record) {
+        return false;
+    }
     s_record_len = 0;
     /* Start from what the band sounds like right now and let it fall: a floor
      * that only ever goes down cannot be raised by the signal we are waiting
@@ -1136,24 +1355,36 @@ extern "C" bool board_subghz_record_start(void)
     return board_subghz_record_start_with_floor(flipper_subghz_rssi());
 }
 
-extern "C" void board_subghz_record_stop(void) { s_recording = false; }
+extern "C" void board_subghz_record_stop(void)
+{
+    s_recording = false;
+}
 
-extern "C" size_t board_subghz_record_len(void) { return s_record_len; }
+extern "C" size_t board_subghz_record_len(void)
+{
+    return s_record_len;
+}
 
 extern "C" size_t board_subghz_record_take(int32_t *buf, size_t cap)
 {
-    if (!buf || !s_record) return 0;
+    if (!buf || !s_record) {
+        return 0;
+    }
     const size_t n = s_record_len < cap ? s_record_len : cap;
     memcpy(buf, s_record, n * sizeof(int32_t));
     return n;
 }
 
-extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
-                                      const int32_t *pulses, size_t count)
+extern "C" bool board_subghz_transmit(
+    uint32_t frequency_hz, uint8_t preset, const int32_t *pulses, size_t count)
 {
-    if (!pulses || count == 0) return false;
+    if (!pulses || count == 0) {
+        return false;
+    }
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE) return false;
+    if (radio == BOARD_SUBGHZ_RADIO_NONE) {
+        return false;
+    }
 
     /* Transmitting takes the radio away from receiving, on purpose and
      * visibly: the app stops listening, sends, and starts again if it was. */
@@ -1163,7 +1394,9 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
     /* Before the stop, so the LED goes straight from listening to sending
      * rather than dropping out for the gap between them. */
     s_transmitting = true;
-    if (was_running) board_subghz_stop();
+    if (was_running) {
+        board_subghz_stop();
+    }
 
     if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
         /* The same pulse list, keyed the way the preset modulates
@@ -1171,12 +1404,20 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
          * as I/Q at the preset's deviation (2FSKDev238 / 2FSKDev476). The band
          * is sub-GHz, so the LF PA at its band ceiling (the FSK path caps it). */
         const int8_t dbm = board_lora_max_power_dbm_for_frequency(frequency_hz);
-        const uint32_t dev = preset == FLIPPER_SUBGHZ_PRESET_FM238 ? 2380u
-                           : preset == FLIPPER_SUBGHZ_PRESET_FM476 ? 47607u : 0u;
+        uint32_t dev;
+        if (preset == FLIPPER_SUBGHZ_PRESET_FM238) {
+            dev = 2380u;
+        } else if (preset == FLIPPER_SUBGHZ_PRESET_FM476) {
+            dev = 47607u;
+        } else {
+            dev = 0u;
+        }
         const bool ok = dev ? board_lora_fsk_tx(frequency_hz, dbm, dev, pulses, count)
                             : board_lora_ook_tx(frequency_hz, dbm, pulses, count);
         s_transmitting = false;
-        if (was_running) board_subghz_start(was_freq, was_preset);
+        if (was_running) {
+            board_subghz_start(was_freq, was_preset);
+        }
         return ok;
     }
 
@@ -1197,14 +1438,20 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
     cc1101_awake(false);
     s_transmitting = false;
 
-    if (was_running) board_subghz_start(was_freq, was_preset);
+    if (was_running) {
+        board_subghz_start(was_freq, was_preset);
+    }
     return ok;
 }
 
 extern "C" board_radio_state_t board_subghz_activity(uint32_t *events)
 {
-    if (events) *events = s_events;
-    if (s_transmitting) return BOARD_RADIO_TRANSMITTING;
+    if (events) {
+        *events = s_events;
+    }
+    if (s_transmitting) {
+        return BOARD_RADIO_TRANSMITTING;
+    }
     /* The analyser is the receiver too, just hopping. */
     return (s_running || s_analysing || s_spectrum) ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
 }

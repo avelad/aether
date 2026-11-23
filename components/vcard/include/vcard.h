@@ -25,12 +25,12 @@ extern "C" {
 
 /* Sized for a handheld, not for a mail server. 200 contacts at these limits is
  * about 360 KB, which is PSRAM on the device and nothing at all on the host. */
-#define VCARD_NAME_MAX   48
-#define VCARD_VALUE_MAX  48
-#define VCARD_LABEL_MAX  16
+#define VCARD_NAME_MAX  48
+#define VCARD_VALUE_MAX 48
+#define VCARD_LABEL_MAX 16
 #define VCARD_NOTE_MAX  192
-#define VCARD_TEL_MAX     4
-#define VCARD_EMAIL_MAX   4
+#define VCARD_TEL_MAX   4
+#define VCARD_EMAIL_MAX 4
 /* Whatever we do not model, verbatim. Overflow is not silent: `truncated` says
  * the card carried more than fitted, so export can refuse rather than lie. */
 #define VCARD_EXTRA_MAX 512
@@ -47,9 +47,9 @@ typedef struct {
     char title[VCARD_NAME_MAX];
 
     vcard_field_t tel[VCARD_TEL_MAX];
-    int           ntel;
+    int ntel;
     vcard_field_t email[VCARD_EMAIL_MAX];
-    int           nemail;
+    int nemail;
 
     char note[VCARD_NOTE_MAX];
 
@@ -60,7 +60,7 @@ typedef struct {
 
     /* Unmodelled properties, as complete logical lines, each NUL-terminated,
      * one after another. Re-emitted untouched. */
-    char   extra[VCARD_EXTRA_MAX];
+    char extra[VCARD_EXTRA_MAX];
     size_t extra_len;
 
     bool had_photo;    /* dropped on purpose; counted so the summary can say */

@@ -13,16 +13,18 @@ static int s_fail;
 static void ok(const char *what, int cond)
 {
     printf("%s %s\n", cond ? "  ok  " : "  FAIL", what);
-    if (!cond) s_fail = 1;
+    if (!cond) {
+        s_fail = 1;
+    }
 }
 
 typedef struct {
-    int  dirs, files;
-    int  dir_before_file;   /* 1 while no file has been seen yet */
-    int  order_ok;
+    int dirs, files;
+    int dir_before_file;   /* 1 while no file has been seen yet */
+    int order_ok;
     long total;
     char last_dir[256];
-    int  path_joined_ok;
+    int path_joined_ok;
 } tally_t;
 
 static void count(const os_dir_entry_t *e, void *user)
@@ -30,15 +32,18 @@ static void count(const os_dir_entry_t *e, void *user)
     tally_t *t = user;
     if (e->isdir) {
         t->dirs++;
-        if (!t->dir_before_file) t->order_ok = 0;   /* a folder after a file */
+        if (!t->dir_before_file) {
+            t->order_ok = 0;   /* a folder after a file */
+        }
         snprintf(t->last_dir, sizeof t->last_dir, "%s", e->name);
     } else {
         t->dir_before_file = 0;
         t->files++;
         t->total += e->size;
         /* The path must be the join, not the bare name. */
-        if (strstr(e->path, e->name) == NULL || e->path[0] != '/')
+        if (strstr(e->path, e->name) == NULL || e->path[0] != '/') {
             t->path_joined_ok = 0;
+        }
     }
 }
 
@@ -46,20 +51,24 @@ static void count(const os_dir_entry_t *e, void *user)
  * assumed. */
 typedef struct {
     char names[32][OS_DIR_NAME_MAX];
-    int  n;
+    int n;
 } order_t;
 
 static void record(const os_dir_entry_t *e, void *user)
 {
     order_t *o = user;
-    if (o->n < 32) snprintf(o->names[o->n++], OS_DIR_NAME_MAX, "%s", e->name);
+    if (o->n < 32) {
+        snprintf(o->names[o->n++], OS_DIR_NAME_MAX, "%s", e->name);
+    }
 }
 
 static void touch(const char *path, size_t bytes)
 {
     FILE *f = fopen(path, "wb");
     assert(f);
-    for (size_t i = 0; i < bytes; i++) fputc('x', f);
+    for (size_t i = 0; i < bytes; i++) {
+        fputc('x', f);
+    }
     fclose(f);
 }
 
@@ -71,12 +80,17 @@ int main(void)
     assert(mkdtemp(root));
 
     char p[512];
-    snprintf(p, sizeof p, "%s/sub", root);   mkdir(p, 0755);
-    snprintf(p, sizeof p, "%s/other", root); mkdir(p, 0755);
-    snprintf(p, sizeof p, "%s/a.txt", root); touch(p, 10);
-    snprintf(p, sizeof p, "%s/b.JPG", root); touch(p, 2048);
+    snprintf(p, sizeof p, "%s/sub", root);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/other", root);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/a.txt", root);
+    touch(p, 10);
+    snprintf(p, sizeof p, "%s/b.JPG", root);
+    touch(p, 2048);
     /* A dotfile, which every caller skipped and none of them tested. */
-    snprintf(p, sizeof p, "%s/.hidden", root); touch(p, 5);
+    snprintf(p, sizeof p, "%s/.hidden", root);
+    touch(p, 5);
 
     /* ALPHABETICAL, AND THE FIXTURE IS BUILT OUT OF ORDER ON PURPOSE.
      *
@@ -87,8 +101,8 @@ int main(void)
     {
         char sp[] = "/tmp/aether_dirsort_XXXXXX";
         assert(mkdtemp(sp));
-        const char *made[] = {"04_Medley.mp3", "05_Ben.mp3", "02_Never.mp3",
-                              "12_Workin.mp3", "07_Beat_It.mp3"};
+        const char *made[] = {
+            "04_Medley.mp3", "05_Ben.mp3", "02_Never.mp3", "12_Workin.mp3", "07_Beat_It.mp3"};
         for (int i = 0; i < 5; i++) {
             char f[600];
             snprintf(f, sizeof f, "%s/%s", sp, made[i]);
@@ -96,8 +110,10 @@ int main(void)
         }
         /* Two folders, also out of order, to pin "folders first, then sorted". */
         char d[600];
-        snprintf(d, sizeof d, "%s/zz_disc2", sp); mkdir(d, 0755);
-        snprintf(d, sizeof d, "%s/aa_disc1", sp); mkdir(d, 0755);
+        snprintf(d, sizeof d, "%s/zz_disc2", sp);
+        mkdir(d, 0755);
+        snprintf(d, sizeof d, "%s/aa_disc1", sp);
+        mkdir(d, 0755);
 
         order_t o = {0};
         int sn = os_dirwalk(sp, record, &o);
@@ -113,16 +129,25 @@ int main(void)
 
         /* Case must not split the list into two blocks. */
         char c1[600], c2[600], c3[600];
-        snprintf(c1, sizeof c1, "%s/Beta.txt", sp);  touch(c1, 1);
-        snprintf(c2, sizeof c2, "%s/alpha.txt", sp); touch(c2, 1);
-        snprintf(c3, sizeof c3, "%s/Gamma.txt", sp); touch(c3, 1);
+        snprintf(c1, sizeof c1, "%s/Beta.txt", sp);
+        touch(c1, 1);
+        snprintf(c2, sizeof c2, "%s/alpha.txt", sp);
+        touch(c2, 1);
+        snprintf(c3, sizeof c3, "%s/Gamma.txt", sp);
+        touch(c3, 1);
         order_t o2 = {0};
         os_dirwalk(sp, record, &o2);
         int ia = -1, ib = -1, ig = -1;
         for (int i = 0; i < o2.n; i++) {
-            if (!strcmp(o2.names[i], "alpha.txt")) ia = i;
-            if (!strcmp(o2.names[i], "Beta.txt"))  ib = i;
-            if (!strcmp(o2.names[i], "Gamma.txt")) ig = i;
+            if (!strcmp(o2.names[i], "alpha.txt")) {
+                ia = i;
+            }
+            if (!strcmp(o2.names[i], "Beta.txt")) {
+                ib = i;
+            }
+            if (!strcmp(o2.names[i], "Gamma.txt")) {
+                ig = i;
+            }
         }
         assert(ia >= 0 && ib > ia && ig > ib);
         printf("  ok   ...case-insensitively\n");
@@ -164,7 +189,10 @@ int main(void)
         const int WANT = OS_DIR_PATH_MAX - 6;          /* leaves room for "/aaaa" */
         while (off + 21 <= WANT) {
             int add = snprintf(deep + off, sizeof deep - (size_t)off, "/dddddddddddddddddddd");
-            if (add <= 0 || mkdir(deep, 0755) != 0) { deep[off] = '\0'; break; }
+            if (add <= 0 || mkdir(deep, 0755) != 0) {
+                deep[off] = '\0';
+                break;
+            }
             off += add;
         }
         /* One last component of exactly the right length to hit WANT. */
@@ -172,10 +200,13 @@ int main(void)
         if (need > 0 && need < 200) {
             char tail[256];
             tail[0] = '/';
-            for (int i = 0; i < need; i++) tail[1 + i] = 'p';
+            for (int i = 0; i < need; i++) {
+                tail[1 + i] = 'p';
+            }
             tail[1 + need] = '\0';
-            if (snprintf(deep + off, sizeof deep - (size_t)off, "%s", tail) > 0 &&
-                mkdir(deep, 0755) == 0) off += need + 1;
+            if (snprintf(deep + off, sizeof deep - (size_t)off, "%s", tail) > 0 && mkdir(deep, 0755) == 0) {
+                off += need + 1;
+            }
         }
         ok("the fixture is exactly at the ceiling", off == WANT);
 
@@ -186,7 +217,10 @@ int main(void)
         FILE *f = fopen(big, "wb");
         ok("...with a real directory the truncation would land on", made_dir);
         ok("...and a file whose join overflows", f != NULL);
-        if (f) { fputc('x', f); fclose(f); }
+        if (f) {
+            fputc('x', f);
+            fclose(f);
+        }
 
         /* What the guard must produce: the sibling directory, and nothing else.
          * Without it, os_dirwalk reports TWO directories — the second being the
@@ -194,7 +228,7 @@ int main(void)
         tally_t d = {.dir_before_file = 1, .order_ok = 1, .path_joined_ok = 1};
         int m = os_dirwalk(deep, count, &d);
         ok("an over-long join is skipped, not truncated onto another file",
-           m == 1 && d.dirs == 1 && d.files == 0 && !strcmp(d.last_dir, "aaaa"));
+            m == 1 && d.dirs == 1 && d.files == 0 && !strcmp(d.last_dir, "aaaa"));
 
         unlink(big);
         rmdir(sib);
@@ -205,9 +239,12 @@ int main(void)
     ok("...and false with no dot", !os_dirwalk_ext_is("README", ".md"));
 
     char sz[32];
-    os_dirwalk_size_text(673, sz, sizeof sz);         ok("673 B", !strcmp(sz, "673 B"));
-    os_dirwalk_size_text(26522, sz, sizeof sz);       ok("25.9 KB", !strcmp(sz, "25.9 KB"));
-    os_dirwalk_size_text(1468006, sz, sizeof sz);     ok("1.4 MB", !strcmp(sz, "1.4 MB"));
+    os_dirwalk_size_text(673, sz, sizeof sz);
+    ok("673 B", !strcmp(sz, "673 B"));
+    os_dirwalk_size_text(26522, sz, sizeof sz);
+    ok("25.9 KB", !strcmp(sz, "25.9 KB"));
+    os_dirwalk_size_text(1468006, sz, sizeof sz);
+    ok("1.4 MB", !strcmp(sz, "1.4 MB"));
 
     printf("dirwalk: %s\n", s_fail ? "FAILED" : "all checks passed");
     return s_fail;

@@ -6,7 +6,10 @@
 extern "C" {
 #endif
 
-enum { BOARD_USB_ETH = 1, BOARD_USB_TYPE_A = 2 };
+enum {
+    BOARD_USB_ETH = 1,
+    BOARD_USB_TYPE_A = 2
+};
 typedef struct {
     uint8_t requested;
     uint8_t applied;

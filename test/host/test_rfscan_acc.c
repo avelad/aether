@@ -18,8 +18,14 @@
 static uint8_t g_pushed[HISTORY][RFSCAN_BYTES];
 static int g_n;
 
-static void set_bit(uint8_t *bits, int ch) { bits[ch >> 3] |= (uint8_t)(1u << (ch & 7)); }
-static int get_bit(const uint8_t *bits, int ch) { return (bits[ch >> 3] >> (ch & 7)) & 1; }
+static void set_bit(uint8_t *bits, int ch)
+{
+    bits[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+}
+static int get_bit(const uint8_t *bits, int ch)
+{
+    return (bits[ch >> 3] >> (ch & 7)) & 1;
+}
 
 /* A deterministic generator, so a failure is reproducible. */
 static uint32_t g_seed = 12345;
@@ -40,9 +46,13 @@ static void push(rfscan_acc_t *a, const uint8_t *bits)
 static int recount(int ch, int window)
 {
     int first = g_n - window;
-    if (first < 0) first = 0;
+    if (first < 0) {
+        first = 0;
+    }
     int hits = 0;
-    for (int i = first; i < g_n; i++) hits += get_bit(g_pushed[i], ch);
+    for (int i = first; i < g_n; i++) {
+        hits += get_bit(g_pushed[i], ch);
+    }
     return hits;
 }
 
@@ -59,7 +69,9 @@ static void test_window_is_exact(void)
         for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) {
             /* Channel 37 always on, 62 never, the rest random: a window that
              * loses count shows up first on the two certainties. */
-            if (ch == 37 || (ch != 62 && (rnd() % 5) == 0)) set_bit(bits, ch);
+            if (ch == 37 || (ch != 62 && (rnd() % 5) == 0)) {
+                set_bit(bits, ch);
+            }
         }
         push(a, bits);
 
@@ -70,8 +82,7 @@ static void test_window_is_exact(void)
             const int expect = recount(ch, 100);
             const int got = rfscan_acc_hits(a, (uint8_t)ch);
             if (expect != got) {
-                printf("FAIL sweep %d ch %d: expected %d hits, got %d\n",
-                       s, ch, expect, got);
+                printf("FAIL sweep %d ch %d: expected %d hits, got %d\n", s, ch, expect, got);
                 assert(0);
             }
         }
@@ -110,7 +121,9 @@ static void test_permille_and_edges(void)
     assert(rfscan_acc_permille(a, 5) == 1000);
 
     uint8_t none[RFSCAN_BYTES] = {0};
-    for (int i = 0; i < 99; i++) push(a, none);
+    for (int i = 0; i < 99; i++) {
+        push(a, none);
+    }
     assert(rfscan_acc_denom(a) == 100);
     assert(rfscan_acc_hits(a, 5) == 1);
     assert(rfscan_acc_permille(a, 5) == 10);   /* 1/100 = 10 per-mille */
@@ -148,7 +161,9 @@ static void test_rows_are_newest_first(void)
     for (int row = 1; row <= 3; row++) {
         for (int s = 0; s < RFSCAN_ROW_SWEEPS; s++) {
             uint8_t bits[RFSCAN_BYTES] = {0};
-            if (s < row) set_bit(bits, 3);
+            if (s < row) {
+                set_bit(bits, 3);
+            }
             rfscan_acc_push(a, bits);
         }
     }
@@ -162,7 +177,9 @@ static void test_rows_are_newest_first(void)
     assert(out[1 * RFSCAN_CHANNELS + 3] == 2);
     assert(out[2 * RFSCAN_CHANNELS + 3] == 1);
     /* A channel never hit stays zero in every row. */
-    for (size_t i = 0; i < n; i++) assert(out[i * RFSCAN_CHANNELS + 4] == 0);
+    for (size_t i = 0; i < n; i++) {
+        assert(out[i * RFSCAN_CHANNELS + 4] == 0);
+    }
 
     /* A partial row is not published: 31 more sweeps must not add a fourth. */
     for (int s = 0; s < RFSCAN_ROW_SWEEPS - 1; s++) {
@@ -198,7 +215,9 @@ static void test_rows_wrap(void)
             uint8_t bits[RFSCAN_BYTES] = {0};
             /* Channel 1 is hit (row % 17) times in this row, so each row has a
              * signature the test can predict without the code's help. */
-            if (s < row % 17) set_bit(bits, 1);
+            if (s < row % 17) {
+                set_bit(bits, 1);
+            }
             rfscan_acc_push(a, bits);
         }
     }
@@ -211,8 +230,7 @@ static void test_rows_wrap(void)
         const int row = rows - 1 - (int)i;          /* newest first */
         const uint8_t expect = (uint8_t)(row % 17);
         if (out[i * RFSCAN_CHANNELS + 1] != expect) {
-            printf("FAIL row %zu: expected %u, got %u\n", i, expect,
-                   out[i * RFSCAN_CHANNELS + 1]);
+            printf("FAIL row %zu: expected %u, got %u\n", i, expect, out[i * RFSCAN_CHANNELS + 1]);
             assert(0);
         }
     }
@@ -230,7 +248,9 @@ static void test_set_window_clears(void)
 
     uint8_t bits[RFSCAN_BYTES] = {0};
     set_bit(bits, 7);
-    for (int i = 0; i < 50; i++) rfscan_acc_push(a, bits);
+    for (int i = 0; i < 50; i++) {
+        rfscan_acc_push(a, bits);
+    }
     assert(rfscan_acc_hits(a, 7) == 50);
 
     /* The ring is indexed modulo the window, so history across a change of
@@ -241,7 +261,9 @@ static void test_set_window_clears(void)
     assert(rfscan_acc_rows(a, (uint8_t *)a->rows, 1) == 0 || true);
 
     /* Setting the same window again is not a clear. */
-    for (int i = 0; i < 10; i++) rfscan_acc_push(a, bits);
+    for (int i = 0; i < 10; i++) {
+        rfscan_acc_push(a, bits);
+    }
     rfscan_acc_set_window(a, 300);
     assert(rfscan_acc_hits(a, 7) == 10);
 

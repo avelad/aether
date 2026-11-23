@@ -29,21 +29,21 @@ typedef enum {
 } motion_cal_run_t;
 
 typedef struct {
-    bool  imu;              /* the sensor is answering */
+    bool imu;              /* the sensor is answering */
 
-    bool  attitude_valid;
+    bool attitude_valid;
     float up[3];            /* filtered gravity direction, board frame (board.h) */
     float pitch_deg, roll_deg;
 
-    bool  heading_valid;    /* calibrated, and the field is recent */
+    bool heading_valid;    /* calibrated, and the field is recent */
     float heading_deg;      /* magnetic bearing of the board's +X, clockwise */
 
-    bool  calibrated;       /* a calibration is stored and in use */
+    bool calibrated;       /* a calibration is stored and in use */
     motion_cal_run_t cal;
-    int   cal_progress;     /* 0..100 during a run */
-    bool  cal_checking;     /* a good fit is being confirmed */
+    int cal_progress;     /* 0..100 during a run */
+    bool cal_checking;     /* a good fit is being confirmed */
     magcal_eval_t cal_why;  /* what the latest evaluation said */
-    bool  cal_save_failed;  /* in use, but NVS refused it */
+    bool cal_save_failed;  /* in use, but NVS refused it */
 } motion_state_t;
 
 /* Load the stored calibration. Once, at boot, before anything asks. */

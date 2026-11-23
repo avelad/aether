@@ -12,12 +12,12 @@
 #include <sys/stat.h>
 
 static unsigned card_lookups;
-static int counted_stat(const char *path,struct stat *out)
+static int counted_stat(const char *path, struct stat *out)
 {
     card_lookups++;
-    return stat(path,out);
+    return stat(path, out);
 }
-#define stat(path,out) counted_stat(path,out)
+#define stat(path, out) counted_stat(path, out)
 
 #include "../../components/svc_tiles/svc_tiles.c"
 #undef stat
@@ -32,10 +32,16 @@ static void reset(void)
     memset(s_busy, 0, sizeof s_busy);
     memset(&s_stats, 0, sizeof s_stats);
     unlock();
-    if (s_work) while (xSemaphoreTake(s_work, 0) == pdTRUE) { }
+    if (s_work) {
+        while (xSemaphoreTake(s_work, 0) == pdTRUE) {
+        }
+    }
 }
 
-static const job_t *at(int i) { return &s_queue[(s_head + i) % QUEUE_MAX]; }
+static const job_t *at(int i)
+{
+    return &s_queue[(s_head + i) % QUEUE_MAX];
+}
 
 static bool is(int i, int z, int x, int y)
 {
@@ -45,12 +51,13 @@ static bool is(int i, int z, int x, int y)
 
 static void test_request_does_not_scan_card(void)
 {
-    reset();card_lookups=0;
-    svc_tiles_request(14,1,2);
-    assert(s_len==1 && card_lookups==0);
+    reset();
+    card_lookups = 0;
+    svc_tiles_request(14, 1, 2);
+    assert(s_len == 1 && card_lookups == 0);
     /* The worker still has the same JPEG/PNG check before a network fetch. */
-    (void)tile_on_card(14,1,2);
-    assert(card_lookups==2);
+    (void)tile_on_card(14, 1, 2);
+    assert(card_lookups == 2);
     printf("  input-side requests defer card scans to the worker ok\n");
 }
 
@@ -95,7 +102,9 @@ static void test_dedup(void)
 static void test_full_evicts_oldest(void)
 {
     reset();
-    for (int i = 0; i < QUEUE_MAX; i++) svc_tiles_request(14, i, 0);
+    for (int i = 0; i < QUEUE_MAX; i++) {
+        svc_tiles_request(14, i, 0);
+    }
     assert(s_len == QUEUE_MAX);
     assert(is(0, 14, QUEUE_MAX - 1, 0));
     assert(is(QUEUE_MAX - 1, 14, 0, 0));
@@ -116,7 +125,7 @@ static void test_retain_view(void)
     reset();
     svc_tiles_request(14, 100, 100);   /* inside  */
     svc_tiles_request(14, 900, 100);   /* panned away from */
-    svc_tiles_request(5,  10,  10);    /* zoomed away from */
+    svc_tiles_request(5, 10, 10);    /* zoomed away from */
     svc_tiles_request(15, 201, 201);   /* one level in, inside */
     svc_tiles_request(15, 999, 999);   /* one level in, outside */
     assert(s_len == 5);
@@ -130,7 +139,9 @@ static void test_retain_view(void)
     /* PANNING IS THE CASE A ZOOM-ONLY FILTER MISSES: same zoom throughout,
      * so it would keep every one of these. */
     reset();
-    for (int x = 0; x < 20; x++) svc_tiles_request(14, x, 50);
+    for (int x = 0; x < 20; x++) {
+        svc_tiles_request(14, x, 50);
+    }
     assert(svc_tiles_retain_view(14, 17, 49, 19, 51) == 17);
     assert(s_len == 3);
     printf("  view pruning by rectangle and zoom ok\n");
@@ -165,10 +176,14 @@ static void test_retain_view_wraps(void)
 static void test_wakeups(void)
 {
     reset();
-    for (int i = 0; i < 3; i++) svc_tiles_request(14, i, 7);
+    for (int i = 0; i < 3; i++) {
+        svc_tiles_request(14, i, 7);
+    }
     assert(stub_sem_count(s_work) == 3);       /* one per queued tile */
 
-    while (s_len < QUEUE_MAX) svc_tiles_request(14, 100 + s_len, 7);
+    while (s_len < QUEUE_MAX) {
+        svc_tiles_request(14, 100 + s_len, 7);
+    }
     const int before = stub_sem_count(s_work);
     svc_tiles_request(14, 4242, 7);            /* adds one, evicts one */
     assert(stub_sem_count(s_work) == before);  /* so: no new work to wake for */
@@ -184,23 +199,30 @@ static void test_extended_area(void)
     svc_tiles_request_margin(14, 10, 20, 13, 25);
     assert(s_len == 0);
     svc_tiles_set_extended(true);
-    for (int y = 20; y <= 25; ++y)
-        for (int x = 10; x <= 13; ++x) svc_tiles_request(14, x, y);
+    for (int y = 20; y <= 25; ++y) {
+        for (int x = 10; x <= 13; ++x) {
+            svc_tiles_request(14, x, y);
+        }
+    }
     svc_tiles_request_margin(14, 10, 20, 13, 25);
     assert(s_len == 80);
     for (int y = 18; y <= 27; ++y) {
         for (int x = 8; x <= 15; ++x) {
             int count = 0;
-            for (int i = 0; i < s_len; ++i)
-                if (is(i, 14, x, y)) ++count;
+            for (int i = 0; i < s_len; ++i) {
+                if (is(i, 14, x, y)) {
+                    ++count;
+                }
+            }
             assert(count == 1);
         }
     }
     for (int i = 0; i < 80; ++i) {
         const job_t *j = at(i);
         assert(j->background == (i >= 24));
-        if (i >= 24 && i < 48)
+        if (i >= 24 && i < 48) {
             assert(j->x >= 9 && j->x <= 14 && j->y >= 19 && j->y <= 26);
+        }
     }
     /* Repainting the same view neither duplicates nor restarts finished work. */
     svc_tiles_request_margin(14, 10, 20, 13, 25);
@@ -226,8 +248,11 @@ static void test_margin_priority_and_pruning(void)
     for (int i = 0; i < s_len; ++i) {
         const job_t *j = at(i);
         assert(j->x >= 6 && j->x <= 13 && j->y >= 16 && j->y <= 25);
-        if (j->background) background_seen = true;
-        else assert(!background_seen);
+        if (j->background) {
+            background_seen = true;
+        } else {
+            assert(!background_seen);
+        }
     }
     svc_tiles_set_extended(false);
     svc_tiles_retain_view(14, 8, 18, 11, 23);
@@ -245,7 +270,9 @@ static void test_margin_yields_to_full_queue(void)
 {
     reset();
     svc_tiles_set_extended(true);
-    for (int x = 0; x < QUEUE_MAX; ++x) svc_tiles_request(14, x, 50);
+    for (int x = 0; x < QUEUE_MAX; ++x) {
+        svc_tiles_request(14, x, 50);
+    }
     svc_tiles_request_margin(14, 10, 20, 13, 25);
     assert(s_len == QUEUE_MAX);
     for (int i = 0; i < s_len; ++i) {
@@ -267,7 +294,11 @@ static void test_margin_world_edges(void)
     for (int y = 0; y <= 2; ++y) {
         for (int x = 0; x < 4; ++x) {
             int count = 0;
-            for (int i = 0; i < s_len; ++i) if (is(i, 2, x, y)) ++count;
+            for (int i = 0; i < s_len; ++i) {
+                if (is(i, 2, x, y)) {
+                    ++count;
+                }
+            }
             assert(count == 1);
         }
     }
@@ -290,13 +321,17 @@ static void land(int z, int x, int y)
 
 static void test_landed_log(void)
 {
-    lock(); s_landed_count = 0; unlock();
+    lock();
+    s_landed_count = 0;
+    unlock();
     uint32_t cursor = 0;
     tiles_key_t out[4];
     assert(svc_tiles_landed(&cursor, out, 4) == 0);
 
     /* Oldest first, in batches of the caller's size, each key exactly once. */
-    land(14, 1, 2); land(14, 3, 4); land(15, 5, 6);
+    land(14, 1, 2);
+    land(14, 3, 4);
+    land(15, 5, 6);
     assert(svc_tiles_landed(&cursor, out, 2) == 2);
     assert(out[0].z == 14 && out[0].x == 1 && out[0].y == 2);
     assert(out[1].z == 14 && out[1].x == 3 && out[1].y == 4);
@@ -306,14 +341,20 @@ static void test_landed_log(void)
 
     /* A reader exactly LANDED_MAX behind still gets every key; one more and
      * it is told to look at everything, then carries on from the present. */
-    for (int i = 0; i < LANDED_MAX; i++) land(16, i, 0);
+    for (int i = 0; i < LANDED_MAX; i++) {
+        land(16, i, 0);
+    }
     int seen = 0, n;
     while ((n = svc_tiles_landed(&cursor, out, 4)) > 0) {
-        for (int i = 0; i < n; i++) assert(out[i].x == seen + i);
+        for (int i = 0; i < n; i++) {
+            assert(out[i].x == seen + i);
+        }
         seen += n;
     }
     assert(n == 0 && seen == LANDED_MAX);
-    for (int i = 0; i < LANDED_MAX + 1; i++) land(17, i, 0);
+    for (int i = 0; i < LANDED_MAX + 1; i++) {
+        land(17, i, 0);
+    }
     assert(svc_tiles_landed(&cursor, out, 4) == -1);
     assert(svc_tiles_landed(&cursor, out, 4) == 0);
     land(18, 7, 8);
@@ -344,7 +385,8 @@ static void test_next_job_nearest_centre(void)
     lock();
     s_queue[0] = (job_t){14, 12, 22, true};
     s_queue[1] = (job_t){14, 10, 20, false};
-    s_head = 0; s_len = 2;
+    s_head = 0;
+    s_len = 2;
     pick = next_job();
     unlock();
     assert(pick == 1);

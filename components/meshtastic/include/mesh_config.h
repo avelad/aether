@@ -32,13 +32,13 @@
 extern "C" {
 #endif
 
-#define MESH_CONFIG_PATH      "/store/mesh.cfg"
+#define MESH_CONFIG_PATH "/store/mesh.cfg"
 
 /* Meshtastic 2.8 NodeInfoLite: 24 useful UTF-8 bytes plus the terminator.
  * User on the wire remains readable up to its 40-byte buffer. */
-#define MESH_LONG_NAME_MAX    25
-#define MESH_SHORT_NAME_MAX   5
-#define MESH_RADIO_NAME_MAX   20
+#define MESH_LONG_NAME_MAX  25
+#define MESH_SHORT_NAME_MAX 5
+#define MESH_RADIO_NAME_MAX 20
 
 /* Position precision is a number of BITS kept in the latitude and longitude
  * that go out in a position packet, not a distance. Zero means no position is
@@ -61,15 +61,15 @@ enum {
     MESH_TELEM_DEVICE = 31,
     MESH_TELEM_ALL = 63,
 };
-#define MESH_TELEMETRY_INTERVAL_COUNT 8
+#define MESH_TELEMETRY_INTERVAL_COUNT   8
 #define MESH_TELEMETRY_INTERVAL_DEFAULT 1800u
 extern const uint32_t mesh_telemetry_intervals_s[MESH_TELEMETRY_INTERVAL_COUNT];
 bool mesh_telemetry_interval_valid(uint32_t seconds);
 
 #define MESH_BEACON_TX_MESSAGE_MAX 61 /* nanopb configuration: 60 UTF-8 bytes */
 #define MESH_BEACON_INTERVAL_COUNT 7
-#define MESH_BEACON_INTERVAL_MIN 3600u
-#define MESH_BEACON_CHANNEL_NONE UINT8_MAX
+#define MESH_BEACON_INTERVAL_MIN   3600u
+#define MESH_BEACON_CHANNEL_NONE   UINT8_MAX
 extern const uint32_t mesh_beacon_intervals_s[MESH_BEACON_INTERVAL_COUNT];
 bool mesh_beacon_interval_valid(uint32_t seconds);
 
@@ -79,56 +79,56 @@ typedef struct {
     uint32_t node_num;
     uint32_t previous_node_num;
     uint8_t signature_policy; /* mesh_signature_policy_t; Compatible by default */
-    char     long_name[MESH_LONG_NAME_MAX];
-    char     short_name[MESH_SHORT_NAME_MAX];
+    char long_name[MESH_LONG_NAME_MAX];
+    char short_name[MESH_SHORT_NAME_MAX];
     /* What we tell the mesh about ourselves (NODE_STATUS_APP): one sentence,
      * 80 bytes, empty for none. Beside the names because it travels like them
      * and is read on other people's screens like them. */
-    char     status[MESH_STATUS_MAX];
+    char status[MESH_STATUS_MAX];
 
     /* Radio state is persisted independently: region, standard modem preset,
      * and optional community profile. A custom modem carries its own values. */
-    uint8_t  region;                 /* canonical Meshtastic RegionCode */
-    char     preset[MESH_RADIO_NAME_MAX];
-    char     community_profile[MESH_RADIO_NAME_MAX];
-    bool     use_preset;
+    uint8_t region;                 /* canonical Meshtastic RegionCode */
+    char preset[MESH_RADIO_NAME_MAX];
+    char community_profile[MESH_RADIO_NAME_MAX];
+    bool use_preset;
     uint32_t bandwidth_hz;           /* used only when use_preset is false */
-    uint8_t  spread_factor;
-    uint8_t  coding_rate;
-    uint8_t  slot;
+    uint8_t spread_factor;
+    uint8_t coding_rate;
+    uint8_t slot;
     uint32_t override_freq_hz;     /* 0 = derive from preset/slot */
-    uint8_t  hop_limit;             /* 0-7 — three bits on the wire, not a policy */
+    uint8_t hop_limit;             /* 0-7 — three bits on the wire, not a policy */
 
     bool congestion_control;
     bool adaptive_hops;
 
     /* Position. OFF by default and never turned on as a side effect of
      * anything — see docs/apps/MESHTASTIC.md §6. */
-    bool     position_enabled;
+    bool position_enabled;
     /* The plain timer. 7200 s to match what a real T-Deck ships with — a
      * device that spends most of its life stationary. */
     uint16_t position_interval_s;
     /* Smart position: send on movement instead of only on the clock. The floor
      * is what stops a brisk walk transmitting continuously. Observed defaults,
      * not chosen ones. */
-    bool     position_smart;
+    bool position_smart;
     uint16_t position_min_distance_m;
     uint16_t position_min_interval_s;
 
     /* Node-wide opt-in, independent of radio profiles and position sharing.
      * DeviceMetrics carries the first five fields; current uses PowerMetrics
      * channel 1, in mA, in a separate packet. */
-    bool     telemetry_enabled;
-    uint8_t  telemetry_fields;
+    bool telemetry_enabled;
+    uint8_t telemetry_fields;
     uint32_t telemetry_interval_s;
 
     /* Explicit invitation opt-in. The binding covers the offered channel,
      * primary transport channel and radio, so edits require fresh consent. */
-    bool     beacon_enabled;
-    uint8_t  beacon_channel;
+    bool beacon_enabled;
+    uint8_t beacon_channel;
     uint32_t beacon_interval_s;
-    char     beacon_message[MESH_BEACON_TX_MESSAGE_MAX];
-    uint8_t  beacon_binding[32];
+    char beacon_message[MESH_BEACON_TX_MESSAGE_MAX];
+    uint8_t beacon_binding[32];
 
     /* --- the identity that makes a direct message direct ------------------
      *
@@ -146,8 +146,8 @@ typedef struct {
      *
      * The public half is derived rather than stored — one source of truth, and
      * a stored pair can disagree with itself. */
-    bool     has_pkc_key;
-    uint8_t  pkc_private[32];
+    bool has_pkc_key;
+    uint8_t pkc_private[32];
 
     mesh_channel_t channels[MESH_CHANNEL_SLOTS];
 } mesh_config_t;
@@ -251,7 +251,6 @@ bool mesh_config_save(mesh_config_t *cfg);
 /* Retain the chosen primary, merge saved private channels, and keep the
  * outgoing profile. Fails before a switch when the merged set cannot fit. */
 bool mesh_config_save_selected_channels(mesh_config_t *cfg);
-
 
 /* Position permissions fail closed; broadcasts use the first allowed slot.
  * A PKI request without channel context is evaluated against the primary. */

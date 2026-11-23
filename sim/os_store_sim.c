@@ -21,7 +21,9 @@ static bool s_ready;
 
 void os_store_init(void)
 {
-    if (s_ready) return;
+    if (s_ready) {
+        return;
+    }
     /* mkdir goes through the path shim, so this lands in sim/store/. */
     mkdir(OS_STORE_ROOT, 0755);
     struct stat st;
@@ -29,7 +31,10 @@ void os_store_init(void)
     printf("I sim: /store -> sim/store (%s)\n", s_ready ? "ready" : "FAILED");
 }
 
-bool os_store_ready(void) { return s_ready; }
+bool os_store_ready(void)
+{
+    return s_ready;
+}
 
 void os_store_usage(size_t *total, size_t *used)
 {
@@ -41,37 +46,59 @@ void os_store_usage(size_t *total, size_t *used)
         const char *env = getenv("AETHER_SIM_STORE_TOTAL");
         *total = env ? (size_t)strtoul(env, NULL, 10) : 832U * 1024;
     }
-    if (!used) return;
+    if (!used) {
+        return;
+    }
     *used = 0;
     DIR *d = opendir(OS_STORE_ROOT);
-    if (!d) return;
+    if (!d) {
+        return;
+    }
     struct dirent *e;
     while ((e = readdir(d))) {
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.') {
+            continue;
+        }
         char p[512];
         snprintf(p, sizeof p, "%s/%s", OS_STORE_ROOT, e->d_name);
         struct stat st;
-        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) *used += (size_t)st.st_size;
+        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) {
+            *used += (size_t)st.st_size;
+        }
     }
     closedir(d);
 }
 
 bool os_store_write(const char *path, const void *data, size_t len)
 {
-    if (!s_ready || !path || (!data && len)) return false;
+    if (!s_ready || !path || (!data && len)) {
+        return false;
+    }
     char tmp[256];
-    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return false;
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) {
+        return false;
+    }
 
     FILE *f = fopen(tmp, "wb");
-    if (!f) return false;
+    if (!f) {
+        return false;
+    }
     bool ok = (len == 0) || (fwrite(data, 1, len, f) == len);
-    if (fflush(f) != 0) ok = false;
+    if (fflush(f) != 0) {
+        ok = false;
+    }
     fclose(f);
-    if (!ok) { remove(tmp); return false; }
+    if (!ok) {
+        remove(tmp);
+        return false;
+    }
     /* Straight over the top, for the reason the device version gives: removing
      * the target first leaves a window with no file at all under the name the
      * reader wants. */
-    if (rename(tmp, path) != 0) { remove(tmp); return false; }
+    if (rename(tmp, path) != 0) {
+        remove(tmp);
+        return false;
+    }
     return true;
 }
 
@@ -86,23 +113,33 @@ bool os_store_low(void)
 {
     size_t total = 0, used = 0;
     os_store_usage(&total, &used);
-    if (!total) return false;
+    if (!total) {
+        return false;
+    }
     return (total - used) < total / 10;
 }
 
 bool os_store_remove(const char *path)
 {
-    if (!s_ready || !path) return false;
-    if (remove(path) == 0) return true;
+    if (!s_ready || !path) {
+        return false;
+    }
+    if (remove(path) == 0) {
+        return true;
+    }
     struct stat st;
     return stat(path, &st) != 0;
 }
 
 int os_store_read(const char *path, void *out, size_t max)
 {
-    if (!s_ready || !path || !out) return -1;
+    if (!s_ready || !path || !out) {
+        return -1;
+    }
     FILE *f = fopen(path, "rb");
-    if (!f) return -1;
+    if (!f) {
+        return -1;
+    }
     struct stat st;
     if (stat(path, &st) != 0 || st.st_size < 0 || (size_t)st.st_size > max) {
         fclose(f);

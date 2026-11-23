@@ -20,9 +20,15 @@ static const char *T(int id)
     return s ? s : M_STR[OS_LANG_EN][id];
 }
 
-void os_magcal_init(void) { svc_motion_init(); }
+void os_magcal_init(void)
+{
+    svc_motion_init();
+}
 
-bool os_magcal_is_calibrated(void) { return svc_motion_calibrated(); }
+bool os_magcal_is_calibrated(void)
+{
+    return svc_motion_calibrated();
+}
 
 /* --- the screen ----------------------------------------------------------
  *
@@ -35,36 +41,41 @@ bool os_magcal_is_calibrated(void) { return svc_motion_calibrated(); }
  * device flat on the spot is the obvious gesture, and it is the one that cannot
  * calibrate a compass that will ever be held at an angle. */
 
-#define RING_PX       280
-#define RING_W        14
-#define BALL_PX       44
-#define SEGMENTS      72
-#define TICK_MS       50
-#define NOMAG_MS      2500     /* no IMU this long after starting: there is none */
-#define DONE_HOLD_MS  1200     /* long enough to read "calibrated" */
+#define RING_PX      280
+#define RING_W       14
+#define BALL_PX      44
+#define SEGMENTS     72
+#define TICK_MS      50
+#define NOMAG_MS     2500     /* no IMU this long after starting: there is none */
+#define DONE_HOLD_MS 1200     /* long enough to read "calibrated" */
 
-static lv_obj_t   *s_card;
-static lv_obj_t   *s_body;       /* the instructions, before a run */
-static lv_obj_t   *s_status;     /* what to do now, under the ring, during one */
-static lv_obj_t   *s_track;
-static lv_obj_t   *s_ball;
-static lv_obj_t   *s_bar;
-static lv_obj_t   *s_go;
-static lv_obj_t   *s_go_label;
-static lv_obj_t   *s_quit;
-static lv_obj_t   *s_layout, *s_text, *s_actions;
+static lv_obj_t *s_card;
+static lv_obj_t *s_body;       /* the instructions, before a run */
+static lv_obj_t *s_status;     /* what to do now, under the ring, during one */
+static lv_obj_t *s_track;
+static lv_obj_t *s_ball;
+static lv_obj_t *s_bar;
+static lv_obj_t *s_go;
+static lv_obj_t *s_go_label;
+static lv_obj_t *s_quit;
+static lv_obj_t *s_layout, *s_text, *s_actions;
 static lv_timer_t *s_timer;
-static bool        s_touched[SEGMENTS];
-static bool        s_running;      /* holding the motion service and the screen */
-static bool        s_seen_run;     /* the service has reported this run */
-static int64_t     s_started_us;
-static int64_t     s_done_us;
-static bool        s_ok;
+static bool s_touched[SEGMENTS];
+static bool s_running;      /* holding the motion service and the screen */
+static bool s_seen_run;     /* the service has reported this run */
+static int64_t s_started_us;
+static int64_t s_done_us;
+static bool s_ok;
 
 /* What the card is doing. The timer runs from the first Start until the card
  * goes, and only RUNNING and DONE give it anything to do. */
-static enum { PH_READY, PH_RUNNING, PH_DONE, PH_STOPPED } s_phase;
-static void      (*s_done)(bool);
+static enum {
+    PH_READY,
+    PH_RUNNING,
+    PH_DONE,
+    PH_STOPPED
+} s_phase;
+static void (*s_done)(bool);
 
 static void release(void)
 {
@@ -83,12 +94,17 @@ static void card_deleted(lv_event_t *e)
 {
     (void)e;
     release();
-    if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
+    }
     s_card = s_body = s_status = s_track = s_ball = s_bar = s_go = s_go_label = s_quit = NULL;
     s_layout = s_text = s_actions = NULL;
     void (*cb)(bool) = s_done;
     s_done = NULL;
-    if (cb) cb(s_ok);
+    if (cb) {
+        cb(s_ok);
+    }
 }
 
 static void draw_ring(lv_event_t *e)
@@ -113,11 +129,16 @@ static void draw_ring(lv_event_t *e)
     d.color = lv_color_hex(0xe5484d);
     /* Contiguous runs, one arc each, rather than a stroke per segment. */
     for (int i = 0; i < SEGMENTS;) {
-        if (!s_touched[i]) { i++; continue; }
+        if (!s_touched[i]) {
+            i++;
+            continue;
+        }
         const int start = i;
-        while (i < SEGMENTS && s_touched[i]) i++;
-        d.start_angle = (lv_value_precise_t)(start * 360 / SEGMENTS);
-        d.end_angle = (lv_value_precise_t)(i * 360 / SEGMENTS);
+        while (i < SEGMENTS && s_touched[i]) {
+            i++;
+        }
+        d.start_angle = (lv_value_precise_t)((float)start * 360.0f / SEGMENTS);
+        d.end_angle = (lv_value_precise_t)((float)i * 360.0f / SEGMENTS);
         lv_draw_arc(layer, &d);
     }
 }
@@ -141,11 +162,13 @@ static void move_ball(const motion_state_t *st)
      * which is the point -- and it turns with the display, so it runs the way
      * the screen in front of the person is tipped. */
     const float rot = (float)lv_display_get_rotation(lv_obj_get_display(s_track)) * 1.5707963f;
-    const float x = st->up[1], y = st->up[0];
+    const float x = st->up[1];
+    const float y = st->up[0];
     const float dx = x * cosf(rot) - y * sinf(rot);
     const float dy = y * cosf(rot) + x * sinf(rot);
     const float reach = (RING_PX - BALL_PX) * 0.5f - 2.0f;
-    const int bx = (int)lroundf(reach * dx), by = (int)lroundf(reach * dy);
+    const int bx = (int)lroundf(reach * dx);
+    const int by = (int)lroundf(reach * dy);
     lv_obj_align(s_ball, LV_ALIGN_CENTER, bx, by);
 
     if (hypotf((float)bx, (float)by) >= reach - 2.0f) {
@@ -157,7 +180,9 @@ static void move_ball(const motion_state_t *st)
             changed |= !s_touched[i];
             s_touched[i] = true;
         }
-        if (changed) lv_obj_invalidate(s_track);
+        if (changed) {
+            lv_obj_invalidate(s_track);
+        }
     }
 }
 
@@ -173,14 +198,20 @@ static void to_retry(const char *why)
 static void tick(lv_timer_t *t)
 {
     (void)t;
-    if (!s_card) return;
+    if (!s_card) {
+        return;
+    }
     const int64_t now = esp_timer_get_time();
 
     if (s_phase == PH_DONE) {
-        if (now - s_done_us >= (int64_t)DONE_HOLD_MS * 1000) os_modal_close();
+        if (now - s_done_us >= (int64_t)DONE_HOLD_MS * 1000) {
+            os_modal_close();
+        }
         return;
     }
-    if (s_phase != PH_RUNNING) return;
+    if (s_phase != PH_RUNNING) {
+        return;
+    }
 
     motion_state_t st;
     svc_motion_get(&st);
@@ -188,7 +219,9 @@ static void tick(lv_timer_t *t)
     /* The first snapshots after a start can still describe the PREVIOUS run --
      * the task picks the request up on its next pass. Only a result that
      * follows a "collecting" from this run is this run's result. */
-    if (st.cal == MOTION_CAL_COLLECTING) s_seen_run = true;
+    if (st.cal == MOTION_CAL_COLLECTING) {
+        s_seen_run = true;
+    }
     if (!s_seen_run) {
         if (!st.imu && now - s_started_us > (int64_t)NOMAG_MS * 1000) {
             to_retry(T(M_NOMAG));
@@ -212,8 +245,7 @@ static void tick(lv_timer_t *t)
          * holding it: one says keep moving, the other says move AWAY from
          * something. Telling somebody beside a speaker to tumble harder is how
          * a calibration screen gets waved at until it is given up on. */
-        const bool noisy = st.cal_why == MAGCAL_EVAL_FIT_ERROR ||
-                           st.cal_why == MAGCAL_EVAL_FIELD_RANGE ||
+        const bool noisy = st.cal_why == MAGCAL_EVAL_FIT_ERROR || st.cal_why == MAGCAL_EVAL_FIELD_RANGE ||
                            st.cal_why == MAGCAL_EVAL_BAD_SHAPE;
         to_retry(noisy ? T(M_NOISY) : T(M_FAILED));
         return;
@@ -223,11 +255,18 @@ static void tick(lv_timer_t *t)
     lv_bar_set_value(s_bar, st.cal_progress, LV_ANIM_ON);
 
     bool ring_full = true;
-    for (int i = 0; i < SEGMENTS && ring_full; i++) ring_full = s_touched[i];
-    if (!st.attitude_valid)  show_state(T(M_WAIT), 0x8a949e);
-    else if (st.cal_checking) show_state(T(M_CHECKING), 0xe6edf3);
-    else if (ring_full)       show_state(T(M_TILT_MORE), 0xe6edf3);
-    else                      show_state(T(M_TILT), 0xe6edf3);
+    for (int i = 0; i < SEGMENTS && ring_full; i++) {
+        ring_full = s_touched[i];
+    }
+    if (!st.attitude_valid) {
+        show_state(T(M_WAIT), 0x8a949e);
+    } else if (st.cal_checking) {
+        show_state(T(M_CHECKING), 0xe6edf3);
+    } else if (ring_full) {
+        show_state(T(M_TILT_MORE), 0xe6edf3);
+    } else {
+        show_state(T(M_TILT), 0xe6edf3);
+    }
 }
 
 static void start_cb(lv_event_t *e)
@@ -254,13 +293,18 @@ static void start_cb(lv_event_t *e)
     lv_obj_set_hidden(s_status, false);
     lv_label_set_text(lv_obj_get_child(s_quit, 0), T(M_CANCEL));
     show_state(T(M_WAIT), 0x8a949e);
-    if (!s_timer) s_timer = lv_timer_create(tick, TICK_MS, NULL);
+    if (!s_timer) {
+        s_timer = lv_timer_create(tick, TICK_MS, NULL);
+    }
 }
 
-static void quit_cb(lv_event_t *e) { (void)e; os_modal_close(); }
+static void quit_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+}
 
-static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg,
-                        lv_event_cb_t cb)
+static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);   /* §2: a height, not a min */
@@ -278,7 +322,9 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg,
 static void reflow(lv_event_t *e)
 {
     (void)e;
-    if (!s_layout) return;
+    if (!s_layout) {
+        return;
+    }
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     lv_obj_set_style_max_width(s_card, wide ? 1104 : 640, 0);
     lv_obj_set_flex_flow(s_layout, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
@@ -303,7 +349,9 @@ static lv_obj_t *container(lv_obj_t *p, lv_flex_flow_t flow)
 
 void os_magcal_open(void (*done)(bool ok), bool allow_skip)
 {
-    if (os_modal_is_open()) return;
+    if (os_modal_is_open()) {
+        return;
+    }
     s_done = done;
     s_ok = false;
     s_done_us = 0;
@@ -312,8 +360,7 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
 
     s_card = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_card, 24, LV_PART_MAIN);
     lv_obj_add_event_cb(s_card, card_deleted, LV_EVENT_DELETE, NULL);
     s_layout = container(s_card, LV_FLEX_FLOW_COLUMN);

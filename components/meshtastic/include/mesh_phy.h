@@ -29,22 +29,22 @@ extern "C" {
  * float has already caused one rounding argument in this project. */
 typedef struct {
     uint32_t freq_hz;
-    uint8_t  region;          /* canonical Meshtastic RegionCode */
+    uint8_t region;          /* canonical Meshtastic RegionCode */
     uint32_t bandwidth_hz;   /* 62500 for SFNarrow, 125000/250000 for the rest */
-    uint8_t  spread_factor;  /* 7-12 */
-    uint8_t  coding_rate;    /* 5-8, meaning 4/5 .. 4/8 */
-    int8_t   tx_power_dbm;   /* what we ASK for; see mesh_phy_t.max_power_dbm */
+    uint8_t spread_factor;  /* 7-12 */
+    uint8_t coding_rate;    /* 5-8, meaning 4/5 .. 4/8 */
+    int8_t tx_power_dbm;   /* what we ASK for; see mesh_phy_t.max_power_dbm */
     uint16_t preamble_len;
-    uint8_t  sync_word;      /* 0x2B for Meshtastic; not the LoRaWAN 0x34 */
-    bool     boosted_rx_gain;
+    uint8_t sync_word;      /* 0x2B for Meshtastic; not the LoRaWAN 0x34 */
+    bool boosted_rx_gain;
 } mesh_radio_cfg_t;
 
 /* rssi in dBm, snr in dB. Both are per-packet and both are worth keeping: a
  * strong RSSI with a negative SNR is a nearby interferer, not a good link.
  * agc_step is the receiver's gain step during the packet, 1..13 (13 the most
  * gain), or 0 where the radio does not report one (board_lora_rx_info_t). */
-typedef void (*mesh_phy_rx_cb_t)(const uint8_t *buf, size_t len,
-                                 int rssi, float snr, int agc_step, void *user);
+typedef void (*mesh_phy_rx_cb_t)(
+    const uint8_t *buf, size_t len, int rssi, float snr, int agc_step, void *user);
 
 typedef struct {
     /* Bring the radio up on this configuration. Called again on every config

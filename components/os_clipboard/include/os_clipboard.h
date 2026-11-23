@@ -19,9 +19,9 @@ extern "C" {
  * to sit in a static buffer without thinking about it. */
 #define OS_CLIPBOARD_MAX 1024
 
-void        os_clipboard_set(const char *text);
+void os_clipboard_set(const char *text);
 const char *os_clipboard_get(void);   /* "" when empty, never NULL */
-bool        os_clipboard_has(void);
+bool os_clipboard_has(void);
 
 #ifdef __cplusplus
 }

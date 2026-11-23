@@ -13,19 +13,29 @@
  * more, so there is nothing to gain from feeding a third. */
 #define FINGERS 2
 
-static bool        s_on;
-static uint8_t     s_id[FINGERS];
-static lv_point_t  s_pt[FINGERS];        /* display coordinates */
-static int         s_n;
-static uint8_t     s_pointer;            /* 0: no pointer finger yet */
-static bool        s_pointer_lost;
+static bool s_on;
+static uint8_t s_id[FINGERS];
+static lv_point_t s_pt[FINGERS];        /* display coordinates */
+static int s_n;
+static uint8_t s_pointer;            /* 0: no pointer finger yet */
+static bool s_pointer_lost;
 
-void os_ui_set_multitouch(bool on) { s_on = on; }
-bool os_ui_touch_multitouch(void)  { return s_on; }
+void os_ui_set_multitouch(bool on)
+{
+    s_on = on;
+}
+bool os_ui_touch_multitouch(void)
+{
+    return s_on;
+}
 
 int os_ui_touch_points(lv_point_t *out, int max)
 {
-    if (out) for (int i = 0; i < s_n && i < max; i++) out[i] = s_pt[i];
+    if (out) {
+        for (int i = 0; i < s_n && i < max; i++) {
+            out[i] = s_pt[i];
+        }
+    }
     return s_n;
 }
 
@@ -47,10 +57,12 @@ void os_ui_touch_init(lv_indev_t *indev)
     indev->recognizers[LV_INDEV_GESTURE_TWO_FINGERS_SWIPE].recog_fn = NULL;
 }
 
-bool os_ui_touch_feed(lv_indev_t *indev, lv_indev_data_t *data,
-                      const board_touch_point_t *pts, int n, int *x, int *y)
+bool os_ui_touch_feed(
+    lv_indev_t *indev, lv_indev_data_t *data, const board_touch_point_t *pts, int n, int *x, int *y)
 {
-    if (n > FINGERS) n = FINGERS;
+    if (n > FINGERS) {
+        n = FINGERS;
+    }
 
     /* LVGL's recognisers want events, not frames: a RELEASED for every finger
      * that went, then the ones still down. */
@@ -59,8 +71,14 @@ bool os_ui_touch_feed(lv_indev_t *indev, lv_indev_data_t *data,
     const uint32_t now = lv_tick_get();
     for (int i = 0; i < s_n; i++) {
         bool still = false;
-        for (int j = 0; j < n; j++) if (pts[j].id == s_id[i]) still = true;
-        if (still) continue;
+        for (int j = 0; j < n; j++) {
+            if (pts[j].id == s_id[i]) {
+                still = true;
+            }
+        }
+        if (still) {
+            continue;
+        }
         ev[ne].point = s_pt[i];
         ev[ne].state = LV_INDEV_STATE_RELEASED;
         ev[ne].id = s_id[i];
@@ -73,10 +91,13 @@ bool os_ui_touch_feed(lv_indev_t *indev, lv_indev_data_t *data,
     lv_display_t *disp = lv_indev_get_display(indev);
     const bool ccw = lv_indev_get_ccw(indev);
     for (int j = 0; j < n; j++) {
-        lv_point_t p = { pts[j].x, pts[j].y };
+        lv_point_t p = {pts[j].x, pts[j].y};
         if (disp) {
-            if (ccw) lv_display_rotate_point_ccw(disp, &p);
-            else     lv_display_rotate_point(disp, &p);
+            if (ccw) {
+                lv_display_rotate_point_ccw(disp, &p);
+            } else {
+                lv_display_rotate_point(disp, &p);
+            }
         }
         s_id[j] = pts[j].id;
         s_pt[j] = p;
@@ -94,11 +115,21 @@ bool os_ui_touch_feed(lv_indev_t *indev, lv_indev_data_t *data,
     lv_indev_gesture_recognizers_set_data(indev, data);
 
     /* The pointer is the first finger down, for as long as it stays down. */
-    if (n == 0) { s_pointer = 0; s_pointer_lost = false; return false; }
-    if (s_pointer_lost) return false;
-    if (s_pointer == 0) s_pointer = pts[0].id;
+    if (n == 0) {
+        s_pointer = 0;
+        s_pointer_lost = false;
+        return false;
+    }
+    if (s_pointer_lost) {
+        return false;
+    }
+    if (s_pointer == 0) {
+        s_pointer = pts[0].id;
+    }
     for (int j = 0; j < n; j++) {
-        if (pts[j].id != s_pointer) continue;
+        if (pts[j].id != s_pointer) {
+            continue;
+        }
         *x = pts[j].x;
         *y = pts[j].y;
         return true;
@@ -109,14 +140,20 @@ bool os_ui_touch_feed(lv_indev_t *indev, lv_indev_data_t *data,
 
 #else
 
-void os_ui_touch_init(lv_indev_t *indev) { (void)indev; }
-
-bool os_ui_touch_feed(lv_indev_t *indev, lv_indev_data_t *data,
-                      const board_touch_point_t *pts, int n, int *x, int *y)
+void os_ui_touch_init(lv_indev_t *indev)
 {
-    (void)indev; (void)data;
+    (void)indev;
+}
+
+bool os_ui_touch_feed(
+    lv_indev_t *indev, lv_indev_data_t *data, const board_touch_point_t *pts, int n, int *x, int *y)
+{
+    (void)indev;
+    (void)data;
     s_n = 0;
-    if (n <= 0) return false;
+    if (n <= 0) {
+        return false;
+    }
     *x = pts[0].x;
     *y = pts[0].y;
     return true;

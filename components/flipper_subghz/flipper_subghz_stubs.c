@@ -21,12 +21,14 @@
  * the app shows. Decrypting a rolling code would need the manufacturer
  * keystore (an AES file and the storage stack behind it) and would still not
  * let us replay one: the receiver rejects a counter it has already seen. */
-const char* subghz_environment_get_nice_flor_s_rainbow_table_file_name(void* environment) {
+const char *subghz_environment_get_nice_flor_s_rainbow_table_file_name(void *environment)
+{
     (void)environment;
     return NULL;
 }
 
-bool subghz_keystore_raw_get_data(const char* file_name, size_t offset, uint8_t* data, size_t len) {
+bool subghz_keystore_raw_get_data(const char *file_name, size_t offset, uint8_t *data, size_t len)
+{
     (void)file_name;
     (void)offset;
     (void)data;

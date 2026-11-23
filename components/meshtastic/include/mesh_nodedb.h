@@ -28,46 +28,46 @@ extern "C" {
 #endif
 
 /* Bounded in-memory database, persisted on the microSD. */
-#define MESH_NODES_MAX      2048
+#define MESH_NODES_MAX       2048
 #define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 240 + 1)
-#define MESH_NODEDB_PATH    "/sdcard/Meshtastic/nodes.txt"
+#define MESH_NODEDB_PATH     "/sdcard/Meshtastic/nodes.txt"
 /* Statuses in a file of their own: 80 bytes of somebody's sentence would more
  * than double the longest line of nodes.txt, and most nodes publish none. */
 #define MESH_NODEDB_STATUS_PATH "/sdcard/Meshtastic/status.txt"
 
 typedef struct {
     uint32_t num;                          /* the identity everyone keys on */
-    char     long_name[MESH_LONG_NAME_MAX];
-    char     short_name[MESH_SHORT_NAME_MAX];
-    char     hw_model[20];                 /* decimal HardwareModel ID; resolved for display */
-    bool     has_role;
-    uint8_t  role;                         /* DeviceConfig.Role from their User */
-    bool     has_is_unmessagable, is_unmessagable;
+    char long_name[MESH_LONG_NAME_MAX];
+    char short_name[MESH_SHORT_NAME_MAX];
+    char hw_model[20];                 /* decimal HardwareModel ID; resolved for display */
+    bool has_role;
+    uint8_t role;                         /* DeviceConfig.Role from their User */
+    bool has_is_unmessagable, is_unmessagable;
 
     /* Link, from the last packet heard. */
-    int16_t  rssi_dbm;
-    float    snr_db;
-    uint8_t  agc_step;                     /* receiver gain step, 1..13; 0 = not reported. Not stored */
-    int8_t   hops;                         /* -1 when the sender sent no hop_start */
-    uint8_t  relay_low_byte;               /* who repeated it, ambiguously */
+    int16_t rssi_dbm;
+    float snr_db;
+    uint8_t agc_step;                     /* receiver gain step, 1..13; 0 = not reported. Not stored */
+    int8_t hops;                         /* -1 when the sender sent no hop_start */
+    uint8_t relay_low_byte;               /* who repeated it, ambiguously */
 
     /* Position, if they broadcast one. `has_pos` is not the same as being at
      * (0,0): null island is a real place and a node with no position must not
      * be drawn there. */
-    bool     has_pos;
-    int32_t  lat;                          /* 1e-7 degrees */
-    int32_t  lon;
-    int32_t  altitude_m;
+    bool has_pos;
+    int32_t lat;                          /* 1e-7 degrees */
+    int32_t lon;
+    int32_t altitude_m;
 
     /* Telemetry, if they send it. */
-    bool     has_battery;
-    uint8_t  battery_pct;
-    float    voltage;
-    bool     has_voltage, has_channel_utilization, has_air_util_tx;
-    float    channel_utilization, air_util_tx;
-    bool     has_uptime, has_current;
+    bool has_battery;
+    uint8_t battery_pct;
+    float voltage;
+    bool has_voltage, has_channel_utilization, has_air_util_tx;
+    float channel_utilization, air_util_tx;
+    bool has_uptime, has_current;
     uint32_t uptime_seconds;
-    float    current_ma;               /* PowerMetrics channel 1 */
+    float current_ma;               /* PowerMetrics channel 1 */
 
     /* Weather, from EnvironmentMetrics telemetry (a community station's
      * BME280/BMP280/SHT). Each reading is independent: a BMP280 has no
@@ -75,8 +75,8 @@ typedef struct {
      * the screen can say how old it is — a temperature from yesterday is not
      * the temperature. In memory only, like voltage: the next report (half an
      * hour by default) refills it after a reboot. */
-    bool     has_temperature, has_relative_humidity, has_barometric_pressure;
-    float    temperature_c, relative_humidity, barometric_pressure_hpa;
+    bool has_temperature, has_relative_humidity, has_barometric_pressure;
+    float temperature_c, relative_humidity, barometric_pressure_hpa;
     uint32_t env_heard_s;
 
     /* Their X25519 public key, from NodeInfo. Without it a direct message to
@@ -89,21 +89,21 @@ typedef struct {
      * key from the same number is either that node reset and lost its identity
      * or somebody standing in the middle — and the two look identical from
      * here. Taking the new one silently would make the second case free. */
-    bool     has_pkc;
-    bool     xeddsa_signer; /* learned from a verified signature; persisted */
-    uint8_t  pkc_public[32];
+    bool has_pkc;
+    bool xeddsa_signer; /* learned from a verified signature; persisted */
+    uint8_t pkc_public[32];
 
     /* Their status (NODE_STATUS_APP), as they last published it; empty for
      * none. `status_s` is OUR clock when it arrived: a stock node repeats it
      * only every 12 hours, so "3 h ago" is part of what it means. PERSISTED
      * (status.txt), or a reboot would hide it for up to half a day. */
-    char     status[MESH_STATUS_MAX];
+    char status[MESH_STATUS_MAX];
     uint32_t status_s;
 
     uint32_t last_heard_s;                 /* wall clock, seconds */
-    bool     favourite;                    /* pinned to the top; see below */
-    bool     encrypted;                    /* the packet we heard was encrypted */
-    bool     has_chat;                     /* kept until the direct chat is deleted */
+    bool favourite;                    /* pinned to the top; see below */
+    bool encrypted;                    /* the packet we heard was encrypted */
+    bool has_chat;                     /* kept until the direct chat is deleted */
     /* The radio profile (mesh_config_profile_id()) we last heard them on, 0
      * when not known. A direct message only reaches somebody on the same
      * profile, so a peer last heard on another one is worth a warning. */
@@ -149,8 +149,7 @@ void mesh_nodedb_clear(void);
  * Only the link fields are touched here. Names, position and telemetry arrive
  * in their own packets and have their own calls, because a node heard through a
  * relay tells us nothing new about its battery. */
-mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
-                               int16_t rssi, float snr, int hops);
+mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s, int16_t rssi, float snr, int hops);
 
 /* Look one up without creating it. */
 mesh_node_t *mesh_nodedb_find(uint32_t num);
@@ -159,8 +158,8 @@ mesh_node_t *mesh_nodedb_find(uint32_t num);
  * first, then by last heard, newest first. The order is computed on insert
  * rather than on read: a list that re-sorts while somebody is scrolling it
  * moves the row under their thumb. */
-int          mesh_nodedb_count(void);
-uint32_t     mesh_nodedb_revision(void); /* displayed identities changed */
+int mesh_nodedb_count(void);
+uint32_t mesh_nodedb_revision(void); /* displayed identities changed */
 mesh_node_t *mesh_nodedb_at(int index);
 
 /* Pin or unpin. Returns false if there is no such node.
@@ -179,8 +178,7 @@ mesh_node_t *mesh_nodedb_at(int index);
  *
  * Creates the entry if it does not exist -- learning a name is learning a node.
  * Returns false when the table is full of protected nodes or the ID is invalid. */
-bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
-                          const char *short_name, uint32_t hw_model);
+bool mesh_nodedb_set_user(uint32_t num, const char *long_name, const char *short_name, uint32_t hw_model);
 void mesh_nodedb_set_messageable(uint32_t num, bool present, bool unmessagable);
 bool mesh_nodedb_messageable(uint32_t num);
 bool mesh_nodedb_set_role(uint32_t num, uint32_t role);
@@ -188,16 +186,14 @@ bool mesh_nodedb_set_role(uint32_t num, uint32_t role);
 /* Position, from a POSITION packet. `lat`/`lon` are Meshtastic's 1e-7 degrees.
  * Altitude is only stored when the sender sent one: a node that reports no
  * altitude is not at sea level. */
-bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
-                              bool has_alt, int32_t alt_m);
+bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon, bool has_alt, int32_t alt_m);
 bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics);
 bool mesh_nodedb_set_power(uint32_t num, const mesh_power_metrics_t *metrics);
 /* Readings outside what the atmosphere does (-90..+70 °C, 0..100 %,
  * 300..1100 hPa) are a broken sensor or a bad packet and are dropped one by
  * one; the rest of the reading still lands. False when nothing usable arrived
  * or the table is full of protected nodes. */
-bool mesh_nodedb_set_environment(uint32_t num, const mesh_environment_metrics_t *env,
-                                 uint32_t now_s);
+bool mesh_nodedb_set_environment(uint32_t num, const mesh_environment_metrics_t *env, uint32_t now_s);
 
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
 
@@ -245,14 +241,14 @@ bool mesh_nodedb_pkc(uint32_t num, uint8_t out[32]);
  * mesh_nodedb_parse() replaces the whole table and returns how many loaded;
  * unreadable lines are skipped and counted in `*bad`, never fatal. */
 size_t mesh_nodedb_format(char *out, size_t cap);
-int    mesh_nodedb_parse(const char *text, int *bad);
+int mesh_nodedb_parse(const char *text, int *bad);
 
 /* The statuses, the same way: `num heard text` per line, for nodes already in
  * the table. Parse after mesh_nodedb_parse(); a line for a node that is not in
  * the table (pruned, evicted) is dropped. Format returns the length -- the
  * header alone when nobody has a status -- or 0 if it did not fit. */
 size_t mesh_nodedb_status_format(char *out, size_t cap);
-int    mesh_nodedb_status_parse(const char *text);
+int mesh_nodedb_status_parse(const char *text);
 
 /* Load from and save to MESH_NODEDB_PATH on the microSD.
  *

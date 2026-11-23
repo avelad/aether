@@ -12,8 +12,15 @@
 #include <string.h>
 
 static int fails;
-#define CHECK(c, ...) do { if (!(c)) { printf("FAIL %s:%d: ", __FILE__, __LINE__); \
-    printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
+#define CHECK(c, ...)                                   \
+    do {                                                \
+        if (!(c)) {                                     \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                        \
+            printf("\n");                               \
+            fails++;                                    \
+        }                                               \
+    } while (0)
 
 static uint32_t rng = 12345;
 static float gauss(void)
@@ -51,8 +58,9 @@ static void test_tables(void)
     CHECK(walkie_ctcss_dhz(12) == 1000, "tone 12 is 100.0");
     CHECK(walkie_ctcss_dhz(38) == 2503, "tone 38 is 250.3");
     CHECK(walkie_ctcss_dhz(0) == 0 && walkie_ctcss_dhz(39) == 0, "tone range");
-    for (int n = 2; n <= 38; n++)
+    for (int n = 2; n <= 38; n++) {
         CHECK(walkie_ctcss_dhz(n) > walkie_ctcss_dhz(n - 1), "ascending %d", n);
+    }
 }
 
 static void test_tx(void)
@@ -71,17 +79,18 @@ static void test_tx(void)
         size_t got = 0, t = 0;
         while (got < nbytes) {
             while (walkie_tx_queued(&tx) < 640) {
-                for (size_t k = 0; k < sizeof pcm / sizeof pcm[0]; k++, t++)
-                    pcm[k] = (int16_t)(0.1 * 32768 *
-                        sin(2 * M_PI * 1000.0 * (double)t / WALKIE_AUDIO_RATE));
+                for (size_t k = 0; k < sizeof pcm / sizeof pcm[0]; k++, t++) {
+                    pcm[k] = (int16_t)(0.1 * 32768 * sin(2 * M_PI * 1000.0 * (double)t / WALKIE_AUDIO_RATE));
+                }
                 walkie_tx_push(&tx, pcm, sizeof pcm / sizeof pcm[0]);
             }
             size_t take = nbytes - got < 100 ? nbytes - got : 100;
             walkie_tx_pull(&tx, bytes + got, take);
             got += take;
         }
-        for (int i = 0; i < nbits; i++)
+        for (int i = 0; i < nbits; i++) {
             y[i] = (bytes[i / 8] >> (7 - i % 8)) & 1 ? 1.0 : -1.0;
+        }
 
         /* Skip the filter warm-up; keep a whole number of 1 kHz periods. */
         const double *s = y + 20000;
@@ -93,8 +102,11 @@ static void test_tx(void)
         /* 0.1 at 1 kHz comes out unity gain through HPF and pre-emphasis,
          * give or take the soft limiter and the interpolator droop. */
         CHECK(fabs(v - 0.1) < 0.008, "voice level %.4f", v);
-        if (with_tone) CHECK(fabs(c - 0.12) < 0.01, "ctcss level %.4f", c);
-        else CHECK(c < 0.01, "stray 100 Hz %.4f", c);
+        if (with_tone) {
+            CHECK(fabs(c - 0.12) < 0.01, "ctcss level %.4f", c);
+        } else {
+            CHECK(c < 0.01, "stray 100 Hz %.4f", c);
+        }
         CHECK(tx.underruns == 0, "underruns %u", tx.underruns);
     }
 
@@ -105,16 +117,17 @@ static void test_tx(void)
     size_t got = 0, t = 0;
     while (got < nbytes) {
         while (walkie_tx_queued(&tx) < 640) {
-            for (size_t k = 0; k < sizeof pcm / sizeof pcm[0]; k++, t++)
-                pcm[k] = (int16_t)(0.1 * 32768 *
-                    sin(2 * M_PI * 100.0 * (double)t / WALKIE_AUDIO_RATE));
+            for (size_t k = 0; k < sizeof pcm / sizeof pcm[0]; k++, t++) {
+                pcm[k] = (int16_t)(0.1 * 32768 * sin(2 * M_PI * 100.0 * (double)t / WALKIE_AUDIO_RATE));
+            }
             walkie_tx_push(&tx, pcm, sizeof pcm / sizeof pcm[0]);
         }
         walkie_tx_pull(&tx, bytes + got, 100);
         got += 100;
     }
-    for (int i = 0; i < nbits; i++)
+    for (int i = 0; i < nbits; i++) {
         y[i] = (bytes[i / 8] >> (7 - i % 8)) & 1 ? 1.0 : -1.0;
+    }
     double low = tone_amp(y + 20000, 100000, WALKIE_BIT_RATE, 100.0);
     printf("tx 100 Hz voice -> %.4f\n", low);
     CHECK(low < 0.01, "voice below 300 Hz must be cut, got %.4f", low);
@@ -123,19 +136,21 @@ static void test_tx(void)
      * wave of that height, whose fundamental is 4/pi * 0.9 = 1.146. */
     walkie_tx_init(&tx, 0);
     walkie_tx_set_gain(&tx, 8.0f);
-    got = 0; t = 0;
+    got = 0;
+    t = 0;
     while (got < nbytes) {
         while (walkie_tx_queued(&tx) < 640) {
-            for (size_t k = 0; k < sizeof pcm / sizeof pcm[0]; k++, t++)
-                pcm[k] = (int16_t)(0.9 * 32768 *
-                    sin(2 * M_PI * 1000.0 * (double)t / WALKIE_AUDIO_RATE));
+            for (size_t k = 0; k < sizeof pcm / sizeof pcm[0]; k++, t++) {
+                pcm[k] = (int16_t)(0.9 * 32768 * sin(2 * M_PI * 1000.0 * (double)t / WALKIE_AUDIO_RATE));
+            }
             walkie_tx_push(&tx, pcm, sizeof pcm / sizeof pcm[0]);
         }
         walkie_tx_pull(&tx, bytes + got, 100);
         got += 100;
     }
-    for (int i = 0; i < nbits; i++)
+    for (int i = 0; i < nbits; i++) {
         y[i] = (bytes[i / 8] >> (7 - i % 8)) & 1 ? 1.0 : -1.0;
+    }
     double loud = tone_amp(y + 20000, 100000, WALKIE_BIT_RATE, 1000.0);
     printf("tx overdriven 1 kHz -> %.4f\n", loud);
     CHECK(loud < 4.0 / M_PI * 0.9 + 0.01, "limiter let %.4f through", loud);
@@ -146,14 +161,16 @@ static void test_tx(void)
 
 /* An FM carrier at the radio's 125 kS/s: 1 kHz voice at 1.5 kHz deviation, an
  * optional CTCSS tone at 0.3 kHz deviation, a carrier offset, and noise. */
-static size_t make_iq(int16_t *iq, size_t n, size_t *pos, double *phase,
-                      double ctcss_hz, double voice_dev, double amp, double noise)
+static size_t make_iq(int16_t *iq, size_t n, size_t *pos, double *phase, double ctcss_hz, double voice_dev,
+    double amp, double noise)
 {
     for (size_t k = 0; k < n; k++, (*pos)++) {
         double t = (double)*pos / WALKIE_IQ_RATE;
         double f = 1500.0;   /* carrier offset */
         f += voice_dev * sin(2 * M_PI * 1000.0 * t);
-        if (ctcss_hz > 0) f += 300.0 * sin(2 * M_PI * ctcss_hz * t);
+        if (ctcss_hz > 0) {
+            f += 300.0 * sin(2 * M_PI * ctcss_hz * t);
+        }
         *phase += 2 * M_PI * f / WALKIE_IQ_RATE;
         double i = amp * cos(*phase) + noise * gauss();
         double q = amp * sin(*phase) + noise * gauss();
@@ -171,27 +188,28 @@ static int g_chip;
 static double g_adj_hz, g_adj_amp;
 
 /* The chip's path over one block, ring and power sum read the way the board does. */
-static size_t chip_process(walkie_rx_t *rx, struct fm_rx *f, struct fm_ring *r,
-                           const int16_t *iq, size_t pairs, int16_t *out, size_t out_max)
+static size_t chip_process(walkie_rx_t *rx, struct fm_rx *f, struct fm_ring *r, const int16_t *iq,
+    size_t pairs, int16_t *out, size_t out_max)
 {
     fm_block(f, r, iq, (uint32_t)pairs);
     int16_t d[512];
     size_t n = 0;
-    while (r->tail != r->head && n < 512) d[n++] = r->buf[r->tail++ & (FM_RING_N - 1)];
+    while (r->tail != r->head && n < 512) {
+        d[n++] = r->buf[r->tail++ & (FM_RING_N - 1)];
+    }
     walkie_rx_add_power(rx, (double)f->pw_hi * 4294967296.0 + f->pw_lo, f->pn);
     f->pw_hi = f->pw_lo = f->pn = 0;
     return walkie_rx_process_fm(rx, d, n, out, out_max);
 }
 
-static void run_rx(double ctcss_hz, double voice_dev, double amp, double noise,
-                   double secs, int *heard, double *a1k, double *a_ctcss,
-                   double *pwr_db)
+static void run_rx(double ctcss_hz, double voice_dev, double amp, double noise, double secs, int *heard,
+    double *a1k, double *a_ctcss, double *pwr_db)
 {
     walkie_rx_t *rx = malloc(sizeof *rx);
     walkie_rx_init(rx);
     static struct fm_rx f;
     static int16_t ring[FM_RING_N];
-    struct fm_ring r = { ring, 0, 0, 0 };
+    struct fm_ring r = {ring, 0, 0, 0};
     memset(&f, 0, sizeof f);
     double adj_phase = 0;
     size_t total = (size_t)(secs * WALKIE_AUDIO_RATE), got = 0, pos = 0;
@@ -210,21 +228,28 @@ static void run_rx(double ctcss_hz, double voice_dev, double amp, double noise,
             iq[2 * k] = (int16_t)fmax(-32767, fmin(32767, iq[2 * k] + g_adj_amp * cos(adj_phase)));
             iq[2 * k + 1] = (int16_t)fmax(-32767, fmin(32767, iq[2 * k + 1] + g_adj_amp * sin(adj_phase)));
         }
-        size_t n = g_chip ? chip_process(rx, &f, &r, iq, 1250, out, 256)
-                          : walkie_rx_process(rx, iq, 1250, out, 256);
-        for (size_t k = 0; k < n && got < total; k++) audio[got++] = out[k];
-        if (blk >= 100) { p += walkie_rx_power_db(rx); cnt++; }
-        else (void)walkie_rx_power_db(rx);
+        size_t n =
+            g_chip ? chip_process(rx, &f, &r, iq, 1250, out, 256) : walkie_rx_process(rx, iq, 1250, out, 256);
+        for (size_t k = 0; k < n && got < total; k++) {
+            audio[got++] = out[k];
+        }
+        if (blk >= 100) {
+            p += walkie_rx_power_db(rx);
+            cnt++;
+        } else {
+            (void)walkie_rx_power_db(rx);
+        }
     }
     *heard = walkie_rx_ctcss_heard(rx);
     /* Last second only: filters and the tone detector have settled. */
     size_t s = total - WALKIE_AUDIO_RATE;
     *a1k = tone_amp(audio + s, WALKIE_AUDIO_RATE, WALKIE_AUDIO_RATE, 1000.0) / 32767.0;
-    *a_ctcss = ctcss_hz > 0
-        ? tone_amp(audio + s, WALKIE_AUDIO_RATE, WALKIE_AUDIO_RATE, ctcss_hz) / 32767.0
-        : 0;
+    *a_ctcss =
+        ctcss_hz > 0 ? tone_amp(audio + s, WALKIE_AUDIO_RATE, WALKIE_AUDIO_RATE, ctcss_hz) / 32767.0 : 0;
     *pwr_db = cnt ? p / cnt : -120;
-    if (g_chip) CHECK(r.drops == 0, "chip ring dropped %u samples", r.drops);
+    if (g_chip) {
+        CHECK(r.drops == 0, "chip ring dropped %u samples", r.drops);
+    }
     free(audio);
     free(rx);
 }
@@ -237,8 +262,7 @@ static void test_rx(void)
     /* FM theory: 1.5 kHz deviation against a 2.5 kHz reference is 0.6 of full
      * scale, and the de-emphasis is referenced to 1 kHz so it passes unchanged. */
     run_rx(100.0, 1500.0, 8000, 300, 3.0, &heard, &a1k, &ac, &pw);
-    printf("rx 100.0 Hz: heard=%d voice=%.3f ctcss-in-audio=%.4f pwr=%.1f dBFS\n",
-           heard, a1k, ac, pw);
+    printf("rx 100.0 Hz: heard=%d voice=%.3f ctcss-in-audio=%.4f pwr=%.1f dBFS\n", heard, a1k, ac, pw);
     CHECK(heard == 12, "expected tone 12, heard %d", heard);
     CHECK(fabs(a1k - 0.6) < 0.05, "voice amplitude %.3f", a1k);
     CHECK(ac < 0.02, "CTCSS must not reach the speaker (%.4f)", ac);
@@ -299,10 +323,12 @@ static void test_squelch(void)
     walkie_squelch_init(&sq);
     uint32_t t = 0;
 
-    for (int i = 0; i < 50; i++, t += 20)
+    for (int i = 0; i < 50; i++, t += 20) {
         CHECK(!walkie_squelch_update(&sq, -40.0f + (i % 3) * 0.3f, 4, t), "idle noise");
-    for (int i = 0; i < 5; i++, t += 20)
+    }
+    for (int i = 0; i < 5; i++, t += 20) {
         CHECK(walkie_squelch_update(&sq, -25.0f, 4, t), "carrier opens it");
+    }
 
     /* The signal stops: it holds through the hang time, then closes. */
     CHECK(walkie_squelch_update(&sq, -40.0f, 4, t), "hang time");
@@ -325,7 +351,10 @@ int main(void)
     printf("-- receiver on the LR2021 (fm_rx.h)\n");
     test_rx();
     test_squelch();
-    if (fails) { printf("walkie_engine: %d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("walkie_engine: %d FAILED\n", fails);
+        return 1;
+    }
     printf("walkie_engine: ok\n");
     return 0;
 }

@@ -62,7 +62,7 @@ void os_update_radio_on(void);
 
 typedef struct {
     fw_info_t info;          /* this system, as its own header describes it   */
-    char      slot[20];      /* "ota_0" -- room for a whole partition label    */
+    char slot[20];      /* "ota_0" -- room for a whole partition label    */
     fw_host_t host;          /* this board, for fw_image_compatible()          */
 } os_update_running_t;
 
@@ -106,11 +106,11 @@ typedef enum {
 } os_update_age_t;
 
 typedef struct {
-    char            path[160];
-    char            name[64];
-    long            size;
-    fw_info_t       info;
-    bool            compatible;
+    char path[160];
+    char name[64];
+    long size;
+    fw_info_t info;
+    bool compatible;
     os_update_age_t age;     /* against what it would replace, when knowable */
 } os_update_file_t;
 
@@ -162,11 +162,11 @@ typedef enum {
 
 typedef struct {
     os_update_net_state_t state;
-    os_update_net_err_t   err;
-    fw_release_t          rel;     /* FOUND onwards                            */
-    os_update_age_t       age;     /* rel against the running system           */
-    long                  bytes;   /* DOWNLOADING: so far                      */
-    os_update_file_t      file;    /* READY                                    */
+    os_update_net_err_t err;
+    fw_release_t rel;     /* FOUND onwards                            */
+    os_update_age_t age;     /* rel against the running system           */
+    long bytes;   /* DOWNLOADING: so far                      */
+    os_update_file_t file;    /* READY                                    */
 } os_update_net_t;
 
 /* Whether a network is up to ask. */
@@ -185,7 +185,7 @@ void os_update_net(os_update_net_t *out);
 typedef struct {
     bool ok;                 /* allowed to write now                           */
     bool external;           /* on a cable                                     */
-    int  percent;            /* battery, -1 when there is none or no gauge     */
+    int percent;            /* battery, -1 when there is none or no gauge     */
 } os_update_power_t;
 
 void os_update_power(os_update_power_t *out);
@@ -218,10 +218,10 @@ typedef enum {
 } os_update_err_t;
 
 typedef struct {
-    os_update_op_t    op;
+    os_update_op_t op;
     os_update_phase_t phase;
-    int               pct;   /* 0..100 within the phase                        */
-    os_update_err_t   err;
+    int pct;   /* 0..100 within the phase                        */
+    os_update_err_t err;
 } os_update_status_t;
 
 /* (LVGL) Start installing `f`. `keep_coproc` applies to a system image: write

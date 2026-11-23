@@ -33,17 +33,20 @@ extern "C" {
 
 /* --- the deadline timer (furi_hal_cortex) --------------------------------- */
 
-extern "C" FuriHalCortexTimer furi_hal_cortex_timer_get(uint32_t timeout_us) {
+extern "C" FuriHalCortexTimer furi_hal_cortex_timer_get(uint32_t timeout_us)
+{
     FuriHalCortexTimer timer;
     timer.deadline_us = (uint64_t)esp_timer_get_time() + timeout_us;
     return timer;
 }
 
-extern "C" bool furi_hal_cortex_timer_is_expired(FuriHalCortexTimer timer) {
+extern "C" bool furi_hal_cortex_timer_is_expired(FuriHalCortexTimer timer)
+{
     return (uint64_t)esp_timer_get_time() >= timer.deadline_us;
 }
 
-extern "C" void furi_hal_cortex_delay_us(uint32_t microseconds) {
+extern "C" void furi_hal_cortex_delay_us(uint32_t microseconds)
+{
     esp_rom_delay_us(microseconds);
 }
 
@@ -82,16 +85,20 @@ static const GpioPin s_subghz_miso = {-1};
 
 FuriHalSpiBusHandle furi_hal_spi_bus_handle_subghz = {&s_subghz_cs, &s_subghz_miso};
 
-static cpp_bus_driver::HardwareSpi* fsg_spi(void) {
+static cpp_bus_driver::HardwareSpi *fsg_spi(void)
+{
     return Driver::GetInstance().bus().cc1101_spi_bus.get();
 }
 
 /* The pin is already an output by the time any of this runs -- LILYGO's
  * InitCc1101 configures it and parks it high -- but claiming it once here keeps
  * the bridge independent of that ordering. */
-static void fsg_cs_init(void) {
+static void fsg_cs_init(void)
+{
     static bool done = false;
-    if(done) return;
+    if (done) {
+        return;
+    }
     gpio_set_direction((gpio_num_t)cc1101_pins::kCs, GPIO_MODE_OUTPUT);
     gpio_set_level((gpio_num_t)cc1101_pins::kCs, 1);
     done = true;
@@ -99,10 +106,13 @@ static void fsg_cs_init(void) {
 
 /* CHIP_RDYn: the chip pulls MISO low once its regulator and crystal are up.
  * Only meaningful with CS asserted. */
-static bool fsg_wait_ready(uint32_t timeout_ms) {
+static bool fsg_wait_ready(uint32_t timeout_ms)
+{
     const int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    while(gpio_get_level((gpio_num_t)cc1101_pins::kMiso)) {
-        if(esp_timer_get_time() >= deadline) return false;
+    while (gpio_get_level((gpio_num_t)cc1101_pins::kMiso)) {
+        if (esp_timer_get_time() >= deadline) {
+            return false;
+        }
         esp_rom_delay_us(1);
     }
     return true;
@@ -117,9 +127,12 @@ static bool fsg_wait_ready(uint32_t timeout_ms) {
  *
  * It lives in the bridge rather than in flipper_subghz_chip.c because the two
  * lines it needs, CS and MISO, are the two this file owns. */
-extern "C" bool flipper_subghz_bus_reset(void) {
-    auto* spi = fsg_spi();
-    if(!spi) return false;
+extern "C" bool flipper_subghz_bus_reset(void)
+{
+    auto *spi = fsg_spi();
+    if (!spi) {
+        return false;
+    }
     fsg_cs_init();
     radio_bus_lock();   /* CS is low across all of this: see radio_bus.h */
 
@@ -133,13 +146,15 @@ extern "C" bool flipper_subghz_bus_reset(void) {
     gpio_set_level(cs, 0);
 
     bool ok = fsg_wait_ready(10);
-    if(ok) {
+    if (ok) {
         uint8_t cmd = 0x30; /* CC1101_STROBE_SRES */
         uint8_t status = 0xFF;
         ok = spi->WriteRead(&cmd, &status, 1);
     }
     /* SRES restarts the crystal; the chip says so by pulling MISO low again. */
-    if(ok) ok = fsg_wait_ready(10);
+    if (ok) {
+        ok = fsg_wait_ready(10);
+    }
 
     gpio_set_level(cs, 1);
     radio_bus_unlock();
@@ -147,15 +162,14 @@ extern "C" bool flipper_subghz_bus_reset(void) {
     return ok;
 }
 
-extern "C" bool furi_hal_spi_bus_trx(
-    const FuriHalSpiBusHandle* handle,
-    uint8_t* tx_buffer,
-    uint8_t* rx_buffer,
-    size_t size,
-    uint32_t timeout_ms) {
+extern "C" bool furi_hal_spi_bus_trx(const FuriHalSpiBusHandle *handle, uint8_t *tx_buffer,
+    uint8_t *rx_buffer, size_t size, uint32_t timeout_ms)
+{
     (void)handle;
-    auto* spi = fsg_spi();
-    if(!spi || size == 0) return false;
+    auto *spi = fsg_spi();
+    if (!spi || size == 0) {
+        return false;
+    }
 
     fsg_cs_init();
     /* THE BUS IS OURS FROM CS LOW TO CS HIGH, not only for the transaction:
@@ -167,7 +181,9 @@ extern "C" bool furi_hal_spi_bus_trx(
     /* WriteRead is full duplex over one CS assertion, which is what the chip's
      * status byte protocol expects: byte 0 of the reply is the status for the
      * command in byte 0 of the request. */
-    if(ok) ok = spi->WriteRead(tx_buffer, rx_buffer, size);
+    if (ok) {
+        ok = spi->WriteRead(tx_buffer, rx_buffer, size);
+    }
     gpio_set_level((gpio_num_t)cc1101_pins::kCs, 1);
     radio_bus_unlock();
     return ok;
@@ -179,12 +195,9 @@ static const GpioPin s_subghz_cs = {-1};
 static const GpioPin s_subghz_miso = {-1};
 FuriHalSpiBusHandle furi_hal_spi_bus_handle_subghz = {&s_subghz_cs, &s_subghz_miso};
 
-extern "C" bool furi_hal_spi_bus_trx(
-    const FuriHalSpiBusHandle* handle,
-    uint8_t* tx_buffer,
-    uint8_t* rx_buffer,
-    size_t size,
-    uint32_t timeout_ms) {
+extern "C" bool furi_hal_spi_bus_trx(const FuriHalSpiBusHandle *handle, uint8_t *tx_buffer,
+    uint8_t *rx_buffer, size_t size, uint32_t timeout_ms)
+{
     (void)handle;
     (void)tx_buffer;
     (void)rx_buffer;
@@ -193,6 +206,9 @@ extern "C" bool furi_hal_spi_bus_trx(
     return false;
 }
 
-extern "C" bool flipper_subghz_bus_reset(void) { return false; }
+extern "C" bool flipper_subghz_bus_reset(void)
+{
+    return false;
+}
 
 #endif

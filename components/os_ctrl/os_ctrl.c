@@ -24,7 +24,6 @@
 
 #include "os_ctrl_i18n_L.inc"
 
-
 static const char *T(int id)
 {
     const char *s = L_STR[os_i18n_lang()][id];
@@ -32,30 +31,31 @@ static const char *T(int id)
 }
 
 /* Defined below with the grid, declared here because the callbacks come first. */
-static void style_tile(lv_obj_t *cell, const char *icon, const char *text,
-                       bool on, uint32_t color);
+static void style_tile(lv_obj_t *cell, const char *icon, const char *text, bool on, uint32_t color);
 static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud);
 
-
 /* --- tiles --- */
-
 
 static void refresh_ringer(lv_obj_t *tile)
 {
     switch (os_audio_ringer()) {
-        case OS_RINGER_VIBRATE:
-            style_tile(tile, AETHER_SYM_VIBRATE, T(L_VIBRATE), true, 0xb8860b); break;
-        case OS_RINGER_SILENT:
-            style_tile(tile, AETHER_SYM_SILENT, T(L_SILENT), true, 0x484f58); break;
+    case OS_RINGER_VIBRATE:
+        style_tile(tile, AETHER_SYM_VIBRATE, T(L_VIBRATE), true, 0xb8860b);
+        break;
+    case OS_RINGER_SILENT:
+        style_tile(tile, AETHER_SYM_SILENT, T(L_SILENT), true, 0x484f58);
+        break;
         /* THE SAME ICON AS SOUND, AND A DIFFERENT WORD. There is no glyph for
          * "sound but no buzz" and inventing one would be a symbol nobody could
          * read; the tile has a label for exactly this. The colour stays too --
          * both of these are modes in which the device will make a noise, which
          * is what the colour is telling you at a glance. */
-        case OS_RINGER_SOUND_ONLY:
-            style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND_ONLY), true, 0x1f6feb); break;
-        default:
-            style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND), true, 0x1f6feb); break;
+    case OS_RINGER_SOUND_ONLY:
+        style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND_ONLY), true, 0x1f6feb);
+        break;
+    default:
+        style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND), true, 0x1f6feb);
+        break;
     }
 }
 
@@ -89,38 +89,46 @@ static void refresh_radios(void)
     if (s_t_traffic) {
         const bool on = os_radio_on(OS_RADIO_RID) || svc_air_lr() != SVC_AIR_LR_OFF;
         const bool paused = svc_air_lr_state() == SVC_AIR_BUSY;
-        style_tile(s_t_traffic, AETHER_SYM_ADSB, T(paused ? L_PAUSED : L_TRAFFIC), on,
-                   paused ? 0x9a6a00 : 0x1a8a7d);
+        style_tile(
+            s_t_traffic, AETHER_SYM_ADSB, T(paused ? L_PAUSED : L_TRAFFIC), on, paused ? 0x9a6a00 : 0x1a8a7d);
     }
-    if (s_t_wifi) style_tile(s_t_wifi, AETHER_SYM_WIFI_ON, T(L_WIFI),
-                             os_radio_on(OS_RADIO_WIFI), 0x1f6feb);
-    if (s_t_bt)   style_tile(s_t_bt,   AETHER_SYM_BT_ON, T(L_BT),
-                             os_radio_on(OS_RADIO_BT), 0x4c8dff);
+    if (s_t_wifi) {
+        style_tile(s_t_wifi, AETHER_SYM_WIFI_ON, T(L_WIFI), os_radio_on(OS_RADIO_WIFI), 0x1f6feb);
+    }
+    if (s_t_bt) {
+        style_tile(s_t_bt, AETHER_SYM_BT_ON, T(L_BT), os_radio_on(OS_RADIO_BT), 0x4c8dff);
+    }
     /* ON IS NOT IN USE. Switched on with its LR2021 lent out, Meshtastic is
      * deaf and silent, and the tile says so in amber rather than in the same
      * violet as a node that is listening. A tap still switches it off. */
     if (s_t_mesh) {
         const bool on = os_radio_on(OS_RADIO_MESH);
         const bool paused = on && board_lora_lent();
-        style_tile(s_t_mesh, AETHER_SYM_MESH, T(paused ? L_PAUSED : L_MESH), on,
-                   paused ? 0x9a6a00 : 0x7048e8);
+        style_tile(
+            s_t_mesh, AETHER_SYM_MESH, T(paused ? L_PAUSED : L_MESH), on, paused ? 0x9a6a00 : 0x7048e8);
     }
-    if (s_t_air)  style_tile(s_t_air,  AETHER_SYM_AIRPLANE, T(L_AIRPLANE),
-                             os_airplane(), 0xe3902b);
+    if (s_t_air) {
+        style_tile(s_t_air, AETHER_SYM_AIRPLANE, T(L_AIRPLANE), os_airplane(), 0xe3902b);
+    }
 }
 
 static void tile_timer_cb(lv_timer_t *t)
 {
     (void)t;
-    if (s_rotation_visible != rotation_available()) os_notify_reflow_shade();
-    else refresh_radios();
+    if (s_rotation_visible != rotation_available()) {
+        os_notify_reflow_shade();
+    } else {
+        refresh_radios();
+    }
 }
 
 /* The tiles go with the shade; so do the pointers and the timer. */
 static void grid_deleted(lv_event_t *e)
 {
     (void)e;
-    if (s_tile_timer) lv_timer_delete(s_tile_timer);
+    if (s_tile_timer) {
+        lv_timer_delete(s_tile_timer);
+    }
     s_tile_timer = NULL;
     s_t_traffic = s_t_wifi = s_t_bt = s_t_mesh = s_t_air = NULL;
 }
@@ -139,13 +147,18 @@ static void traffic_cb(lv_event_t *e)
     if (rid || lr != SVC_AIR_LR_OFF) {
         s_traffic_rid = rid;
         s_traffic_lr = lr;
-        if (rid) os_radio_set(OS_RADIO_RID, false);
+        if (rid) {
+            os_radio_set(OS_RADIO_RID, false);
+        }
         svc_air_set_lr(SVC_AIR_LR_OFF);
     } else {
         const svc_air_lr_t back = s_traffic_lr == SVC_AIR_LR_COUNT ? svc_air_lr_last() : s_traffic_lr;
-        if (s_traffic_rid || back == SVC_AIR_LR_OFF || !svc_air_lr_available())
+        if (s_traffic_rid || back == SVC_AIR_LR_OFF || !svc_air_lr_available()) {
             os_radio_set(OS_RADIO_RID, true);
-        if (svc_air_lr_available()) svc_air_set_lr(back);
+        }
+        if (svc_air_lr_available()) {
+            svc_air_set_lr(back);
+        }
     }
     refresh_radios();
 }
@@ -174,8 +187,7 @@ static lv_obj_t *make_grid(lv_obj_t *box)
      * middle of the ones above instead of hanging off the left edge. A full
      * row is unaffected — it has no slack to distribute. */
     /* Align the icons even when a translated caption wraps. */
-    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(g, false);
     return g;
 }
@@ -186,8 +198,7 @@ static lv_obj_t *make_grid(lv_obj_t *box)
 static void size_tiles(lv_obj_t *grid)
 {
     const uint32_t count = lv_obj_get_child_count(grid);
-    const bool wide = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
+    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     /* Fit all nine controls in two portrait rows or one landscape row. */
     const int cols = (wide ? 8 : 4) + (count > 8);
     for (uint32_t i = 0; i < count; i++) {
@@ -195,21 +206,18 @@ static void size_tiles(lv_obj_t *grid)
     }
 }
 
-static void style_tile(lv_obj_t *cell, const char *icon, const char *text,
-                       bool on, uint32_t color)
+static void style_tile(lv_obj_t *cell, const char *icon, const char *text, bool on, uint32_t color)
 {
     lv_obj_t *btn = lv_obj_get_child(cell, 0);
-    lv_obj_t *ic  = lv_obj_get_child(btn, 0);
-    lv_obj_t *tx  = lv_obj_get_child(cell, 1);
+    lv_obj_t *ic = lv_obj_get_child(btn, 0);
+    lv_obj_t *tx = lv_obj_get_child(cell, 1);
     lv_obj_set_style_bg_color(btn, lv_color_hex(on ? color : 0x21262d), LV_PART_MAIN);
     lv_label_set_text(ic, icon);
-    lv_obj_set_style_text_color(ic, lv_color_hex(on ? 0xffffff : 0x8b98a5),
-                                LV_PART_MAIN);
+    lv_obj_set_style_text_color(ic, lv_color_hex(on ? 0xffffff : 0x8b98a5), LV_PART_MAIN);
     lv_label_set_text(tx, text);
     /* The caption stays legible whichever way the circle went: dimming it with
      * the button made the off state hard to read at this size. */
-    lv_obj_set_style_text_color(tx, lv_color_hex(on ? 0xe6edf3 : 0x8b98a5),
-                                LV_PART_MAIN);
+    lv_obj_set_style_text_color(tx, lv_color_hex(on ? 0xe6edf3 : 0x8b98a5), LV_PART_MAIN);
 }
 
 static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
@@ -221,8 +229,7 @@ static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
     lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(cell, 5, LV_PART_MAIN);
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     /* Not clickable: a clickable container eats the press meant for the button
      * inside it — the same trap the scanner list rows fell into. */
     lv_obj_set_scrollable(cell, false);
@@ -234,7 +241,9 @@ static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
     lv_obj_set_style_shadow_width(btn, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(btn, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
-    if (cb) lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void *)ud);
+    if (cb) {
+        lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void *)ud);
+    }
 
     lv_obj_t *ic = lv_label_create(btn);
     lv_obj_set_style_text_font(ic, &aether_icons_20, LV_PART_MAIN);
@@ -298,8 +307,7 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
     /* Leave 10 px of visible gap after the knob's 25 px pressed overhang. */
     lv_obj_set_style_pad_column(r, 36, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(r, false);
 
     lv_obj_t *ic = lv_label_create(r);
@@ -353,27 +361,32 @@ static void media_visibility_cb(lv_event_t *e)
 
 const char *os_ctrl_item_name(os_ctrl_item_t item)
 {
-    static const int labels[] = {L_WIFI, L_BT, L_MESH, L_GPS, L_TRAFFIC,
-                                L_SOUND, L_AIRPLANE, L_ROTATE, L_SHOT};
+    static const int labels[] = {
+        L_WIFI, L_BT, L_MESH, L_GPS, L_TRAFFIC, L_SOUND, L_AIRPLANE, L_ROTATE, L_SHOT};
     return (unsigned)item < OS_CTRL_COUNT ? T(labels[item]) : "";
 }
 const char *os_ctrl_item_icon(os_ctrl_item_t item)
 {
-    static const char *const icons[] = {AETHER_SYM_WIFI_ON, AETHER_SYM_BT_ON,
-        AETHER_SYM_MESH, AETHER_SYM_GPS, AETHER_SYM_ADSB, AETHER_SYM_VOLUME,
-        AETHER_SYM_AIRPLANE, AETHER_SYM_ROTATE, AETHER_SYM_SCREENSHOT};
+    static const char *const icons[] = {AETHER_SYM_WIFI_ON, AETHER_SYM_BT_ON, AETHER_SYM_MESH, AETHER_SYM_GPS,
+        AETHER_SYM_ADSB, AETHER_SYM_VOLUME, AETHER_SYM_AIRPLANE, AETHER_SYM_ROTATE, AETHER_SYM_SCREENSHOT};
     return (unsigned)item < OS_CTRL_COUNT ? icons[item] : "";
 }
 bool os_ctrl_item_available(os_ctrl_item_t item)
 {
-    if (item == OS_CTRL_SCREENSHOT) return os_screenshot_available();
-    if (item == OS_CTRL_ROTATE) return rotation_available();
+    if (item == OS_CTRL_SCREENSHOT) {
+        return os_screenshot_available();
+    }
+    if (item == OS_CTRL_ROTATE) {
+        return rotation_available();
+    }
     return (unsigned)item < OS_CTRL_COUNT;
 }
 bool os_ctrl_block_available(os_ctrl_block_t block)
 {
 #ifdef OS_CTRL_VOLUME_KEYS
-    if (block == OS_CTRL_VOLUME) return !os_volume_supported();
+    if (block == OS_CTRL_VOLUME) {
+        return !os_volume_supported();
+    }
 #endif
     return (unsigned)block < OS_CTRL_BLOCK_COUNT;
 }
@@ -397,37 +410,58 @@ void os_ctrl_build(lv_obj_t *parent)
     s_rotation_visible = rotation_available();
     for (int i = 0; i < OS_CTRL_COUNT; ++i) {
         os_ctrl_item_t id = (os_ctrl_item_t)layout->order[i];
-        if (!(layout->visible & (1u << id)) || !os_ctrl_item_available(id)) continue;
+        if (!(layout->visible & (1u << id)) || !os_ctrl_item_available(id)) {
+            continue;
+        }
         switch (id) {
-            case OS_CTRL_WIFI: s_t_wifi = make_radio_tile(g, radio_cb, OS_RADIO_WIFI); break;
-            case OS_CTRL_BT: s_t_bt = make_radio_tile(g, radio_cb, OS_RADIO_BT); break;
-            case OS_CTRL_MESH: s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH); break;
-            case OS_CTRL_TRAFFIC: s_t_traffic = make_tile(g, traffic_cb); break;
-            case OS_CTRL_AIRPLANE: s_t_air = make_tile(g, airplane_cb); break;
-            case OS_CTRL_SOUND: refresh_ringer(make_tile(g, ringer_cb)); break;
-            case OS_CTRL_GNSS:
-                style_tile(make_tile(g, gps_cb), AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
-                break;
-            case OS_CTRL_SCREENSHOT:
-                style_tile(make_tile(g, shot_cb), AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0);
-                break;
-            case OS_CTRL_ROTATE:
-                style_tile(make_tile(g, rotate_cb), AETHER_SYM_ROTATE, T(L_ROTATE), false, 0);
-                break;
-            default: break;
+        case OS_CTRL_WIFI:
+            s_t_wifi = make_radio_tile(g, radio_cb, OS_RADIO_WIFI);
+            break;
+        case OS_CTRL_BT:
+            s_t_bt = make_radio_tile(g, radio_cb, OS_RADIO_BT);
+            break;
+        case OS_CTRL_MESH:
+            s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH);
+            break;
+        case OS_CTRL_TRAFFIC:
+            s_t_traffic = make_tile(g, traffic_cb);
+            break;
+        case OS_CTRL_AIRPLANE:
+            s_t_air = make_tile(g, airplane_cb);
+            break;
+        case OS_CTRL_SOUND:
+            refresh_ringer(make_tile(g, ringer_cb));
+            break;
+        case OS_CTRL_GNSS:
+            style_tile(make_tile(g, gps_cb), AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
+            break;
+        case OS_CTRL_SCREENSHOT:
+            style_tile(make_tile(g, shot_cb), AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0);
+            break;
+        case OS_CTRL_ROTATE:
+            style_tile(make_tile(g, rotate_cb), AETHER_SYM_ROTATE, T(L_ROTATE), false, 0);
+            break;
+        default:
+            break;
         }
     }
     refresh_radios();
-    if (!s_tile_timer) s_tile_timer = lv_timer_create(tile_timer_cb, 1000, NULL);
+    if (!s_tile_timer) {
+        s_tile_timer = lv_timer_create(tile_timer_cb, 1000, NULL);
+    }
     size_tiles(g);
 
-    if (layout->blocks & (1u << OS_CTRL_BRIGHTNESS))
+    if (layout->blocks & (1u << OS_CTRL_BRIGHTNESS)) {
         make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
-    if ((layout->blocks & (1u << OS_CTRL_VOLUME)) && os_ctrl_block_available(OS_CTRL_VOLUME))
+    }
+    if ((layout->blocks & (1u << OS_CTRL_VOLUME)) && os_ctrl_block_available(OS_CTRL_VOLUME)) {
         make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);
+    }
     if (layout->blocks & (1u << OS_CTRL_MEDIA)) {
         lv_obj_t *media = os_nowplaying_bar(box, false);
-        if (media) lv_obj_add_event_cb(media, media_visibility_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        if (media) {
+            lv_obj_add_event_cb(media, media_visibility_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        }
     }
 }
 
@@ -440,30 +474,45 @@ void os_ctrl_build(lv_obj_t *parent)
  * transmit, so a resume must last two ticks before the notice goes. */
 void os_ctrl_chip_tick(void)
 {
-    static char shown_app[16], shown_title[48], shown_holder[16];
+    static char shown_app[16];
+    static char shown_title[48];
+    static char shown_holder[16];
     static int calm;
 
     const char *holder = os_chip_foreground(OS_CHIP_LORA);
-    if (!holder && board_lora_lent_to_background()) holder = SVC_AIR_OWNER;
+    if (!holder && board_lora_lent_to_background()) {
+        holder = SVC_AIR_OWNER;
+    }
 
     const bool mesh = os_radio_on(OS_RADIO_MESH) && board_lora_lent();
     const bool air = svc_air_lr_state() == SVC_AIR_BUSY;
-    const char *title = mesh && air ? T(L_PAUSED_BOTH)
-                      : mesh        ? T(L_PAUSED_MESH)
-                      : air         ? T(L_PAUSED_AIR)
-                                    : NULL;
+    const char *title;
+    if (mesh && air) {
+        title = T(L_PAUSED_BOTH);
+    } else if (mesh) {
+        title = T(L_PAUSED_MESH);
+    } else if (air) {
+        title = T(L_PAUSED_AIR);
+    } else {
+        title = NULL;
+    }
     const char *app = mesh ? "meshtastic" : SVC_AIR_OWNER;
 
     if (!title || !holder) {
-        if (!shown_title[0] || ++calm < 2) return;
+        if (!shown_title[0] || ++calm < 2) {
+            return;
+        }
         os_notify_drop(shown_app, shown_title);
         shown_app[0] = shown_title[0] = shown_holder[0] = '\0';
         return;
     }
     calm = 0;
-    if (!strcmp(shown_title, title) && !strcmp(shown_app, app) && !strcmp(shown_holder, holder))
+    if (!strcmp(shown_title, title) && !strcmp(shown_app, app) && !strcmp(shown_holder, holder)) {
         return;
-    if (shown_title[0]) os_notify_drop(shown_app, shown_title);
+    }
+    if (shown_title[0]) {
+        os_notify_drop(shown_app, shown_title);
+    }
     const char *name = os_notify_app_name(holder);
     char body[128];
     snprintf(body, sizeof body, T(L_PAUSE_BODY), name && name[0] ? name : holder);

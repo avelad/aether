@@ -39,16 +39,16 @@ static const char *T(int id)
     return s ? s : T_STR[OS_LANG_EN][id];
 }
 
-#define C_BG     0x0e1116
-#define C_CARD   0x101821
-#define C_EDGE   0x1c2733
-#define C_BLUE   0x186def
-#define C_GREEN  0x31d35a
-#define C_RED    0xff453a
-#define C_AMBER  0xffb020
-#define C_DIM    0x7d8896
-#define C_TEXT   0xe6edf3
-#define C_TRACK  0x26303c
+#define C_BG    0x0e1116
+#define C_CARD  0x101821
+#define C_EDGE  0x1c2733
+#define C_BLUE  0x186def
+#define C_GREEN 0x31d35a
+#define C_RED   0xff453a
+#define C_AMBER 0xffb020
+#define C_DIM   0x7d8896
+#define C_TEXT  0xe6edf3
+#define C_TRACK 0x26303c
 
 /* The deviation and level bars span this many dB. */
 #define BAR_DB 40
@@ -71,8 +71,8 @@ static lv_obj_t *s_dot, *s_name, *s_big, *s_unit, *s_sub, *s_foot, *s_bar;
 static lv_obj_t *s_vol_val, *s_ptt, *s_ptt_title, *s_ptt_sub;
 static lv_obj_t *s_heard_lbl;          /* the "heard now" row of the code sheet */
 
-static const int TIMEOUTS[] = { 0, 30, 60, 180 };
-static const int SQUELCHES[] = { 0, 3, 5, 8 };
+static const int TIMEOUTS[] = {0, 30, 60, 180};
+static const int SQUELCHES[] = {0, 3, 5, 8};
 
 /* --------------------------------------------------------------- settings */
 
@@ -88,23 +88,43 @@ static void settings_load(void)
     s_notice_ok = false;
 
     nvs_handle_t h;
-    if (nvs_open("walkie", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_open("walkie", NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
     int32_t v;
-    if (nvs_get_i32(h, "ch", &v) == ESP_OK && v >= 1 && v <= WALKIE_CHANNELS) s_cfg.channel = (int)v;
-    if (nvs_get_i32(h, "ctcss", &v) == ESP_OK && v >= 0 && v <= WALKIE_CTCSS_TONES) s_cfg.ctcss = (int)v;
-    if (nvs_get_i32(h, "sq", &v) == ESP_OK && v >= 0 && v <= 9) s_cfg.squelch = (int)v;
-    if (nvs_get_i32(h, "pwr", &v) == ESP_OK && v >= 0 && v <= 2) s_cfg.power = (int)v;
-    if (nvs_get_i32(h, "tmo", &v) == ESP_OK && v >= 0 && v <= 600) s_cfg.timeout_s = (int)v;
-    if (nvs_get_i32(h, "roger", &v) == ESP_OK) s_cfg.roger = v != 0;
-    if (nvs_get_i32(h, "latch", &v) == ESP_OK) s_latch = v != 0;
-    if (nvs_get_i32(h, "notice", &v) == ESP_OK) s_notice_ok = v != 0;
+    if (nvs_get_i32(h, "ch", &v) == ESP_OK && v >= 1 && v <= WALKIE_CHANNELS) {
+        s_cfg.channel = (int)v;
+    }
+    if (nvs_get_i32(h, "ctcss", &v) == ESP_OK && v >= 0 && v <= WALKIE_CTCSS_TONES) {
+        s_cfg.ctcss = (int)v;
+    }
+    if (nvs_get_i32(h, "sq", &v) == ESP_OK && v >= 0 && v <= 9) {
+        s_cfg.squelch = (int)v;
+    }
+    if (nvs_get_i32(h, "pwr", &v) == ESP_OK && v >= 0 && v <= 2) {
+        s_cfg.power = (int)v;
+    }
+    if (nvs_get_i32(h, "tmo", &v) == ESP_OK && v >= 0 && v <= 600) {
+        s_cfg.timeout_s = (int)v;
+    }
+    if (nvs_get_i32(h, "roger", &v) == ESP_OK) {
+        s_cfg.roger = v != 0;
+    }
+    if (nvs_get_i32(h, "latch", &v) == ESP_OK) {
+        s_latch = v != 0;
+    }
+    if (nvs_get_i32(h, "notice", &v) == ESP_OK) {
+        s_notice_ok = v != 0;
+    }
     nvs_close(h);
 }
 
 static void settings_save(void)
 {
     nvs_handle_t h;
-    if (nvs_open("walkie", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_open("walkie", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
     nvs_set_i32(h, "ch", s_cfg.channel);
     nvs_set_i32(h, "ctcss", s_cfg.ctcss);
     nvs_set_i32(h, "sq", s_cfg.squelch);
@@ -137,7 +157,16 @@ static void freq_text(char *out, size_t n, int channel)
 
 static const char *sq_label(int sq)
 {
-    return sq == 0 ? T(T_MONITOR) : sq <= 3 ? T(T_LOW) : sq <= 5 ? T(T_MEDIUM) : T(T_HIGH);
+    if (sq == 0) {
+        return T(T_MONITOR);
+    }
+    if (sq <= 3) {
+        return T(T_LOW);
+    }
+    if (sq <= 5) {
+        return T(T_MEDIUM);
+    }
+    return T(T_HIGH);
 }
 
 /* ------------------------------------------------------------------ widgets */
@@ -204,7 +233,9 @@ static void row(lv_obj_t *o, int gap, lv_flex_align_t cross)
 
 static void radio_start(void)
 {
-    if (s_radio_on) return;
+    if (s_radio_on) {
+        return;
+    }
     /* Claimed first, so a background holder (ADS-B) is already giving the
      * LR2021 back when the receiver asks for it (os_svc.h). */
     os_chip_claim(OS_CHIP_LORA, "walkie", false);
@@ -213,12 +244,16 @@ static void radio_start(void)
 
 static void radio_apply(void)
 {
-    if (s_radio_on) walkie_radio_configure(&s_cfg);
+    if (s_radio_on) {
+        walkie_radio_configure(&s_cfg);
+    }
 }
 
 static void ptt(bool down)
 {
-    if (!s_radio_on) return;
+    if (!s_radio_on) {
+        return;
+    }
     walkie_radio_ptt(down);
 }
 
@@ -241,14 +276,22 @@ static void face_values(void)
         code_text(t, sizeof t, s_cfg.ctcss);
         lv_label_set_text(s_code_val, t);
     }
-    if (s_sq_val) lv_label_set_text(s_sq_val, sq_label(s_cfg.squelch));
+    if (s_sq_val) {
+        lv_label_set_text(s_sq_val, sq_label(s_cfg.squelch));
+    }
 }
 
 static void channel_set(int ch)
 {
-    if (ch < 1) ch = WALKIE_CHANNELS;
-    if (ch > WALKIE_CHANNELS) ch = 1;
-    if (ch == s_cfg.channel) return;
+    if (ch < 1) {
+        ch = WALKIE_CHANNELS;
+    }
+    if (ch > WALKIE_CHANNELS) {
+        ch = 1;
+    }
+    if (ch == s_cfg.channel) {
+        return;
+    }
     s_cfg.channel = ch;
     radio_apply();
     face_values();
@@ -280,11 +323,17 @@ static void channel_open(lv_event_t *ev)
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     sheet_title(card, T(T_CHANNEL));
 
-    const int cols = s_wide ? 8 : 4, rows = WALKIE_CHANNELS / cols;
-    static int32_t col_dsc[9], row_dsc[5];
-    for (int i = 0; i < cols; i++) col_dsc[i] = LV_GRID_FR(1);
+    const int cols = s_wide ? 8 : 4;
+    const int rows = WALKIE_CHANNELS / cols;
+    static int32_t col_dsc[9];
+    static int32_t row_dsc[5];
+    for (int i = 0; i < cols; i++) {
+        col_dsc[i] = LV_GRID_FR(1);
+    }
     col_dsc[cols] = LV_GRID_TEMPLATE_LAST;
-    for (int i = 0; i < rows; i++) row_dsc[i] = 96;
+    for (int i = 0; i < rows; i++) {
+        row_dsc[i] = 96;
+    }
     row_dsc[rows] = LV_GRID_TEMPLATE_LAST;
 
     lv_obj_t *grid = plain(card);
@@ -298,8 +347,8 @@ static void channel_open(lv_event_t *ev)
     for (int n = 1; n <= WALKIE_CHANNELS; n++) {
         const bool sel = n == s_cfg.channel;
         lv_obj_t *b = button(grid, sel ? C_BLUE : C_CARD, 28);
-        lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, (n - 1) % cols, 1, LV_GRID_ALIGN_STRETCH,
-                             (n - 1) / cols, 1);
+        lv_obj_set_grid_cell(
+            b, LV_GRID_ALIGN_STRETCH, (n - 1) % cols, 1, LV_GRID_ALIGN_STRETCH, (n - 1) / cols, 1);
         lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         char t[16];
@@ -318,7 +367,9 @@ static void code_pick_cb(lv_event_t *ev)
     if (n < 0) {   /* "Use it": the tone on the channel right now */
         walkie_status_t st;
         walkie_radio_status(&st);
-        if (st.heard <= 0) return;
+        if (st.heard <= 0) {
+            return;
+        }
         n = st.heard;
     }
     s_cfg.ctcss = n;
@@ -390,25 +441,42 @@ static void code_open(lv_event_t *ev)
             label(b, AETHER_SYM_CHECK, &aether_icons_28, C_BLUE);
         }
         lv_obj_add_event_cb(b, code_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)n);
-        if (sel) lv_obj_scroll_to_view(b, LV_ANIM_OFF);
+        if (sel) {
+            lv_obj_scroll_to_view(b, LV_ANIM_OFF);
+        }
     }
     label(card, T(T_CODE_FOOT), &aether_font_20, C_DIM);
 }
 
 /* The options sheet: one row of chips per setting, the way Espectro does it. */
-enum { G_POWER, G_SQUELCH, G_TALK, G_ROGER, G_TIMEOUT };
+enum {
+    G_POWER,
+    G_SQUELCH,
+    G_TALK,
+    G_ROGER,
+    G_TIMEOUT
+};
 #define CHIPS_MAX 24
-static struct { lv_obj_t *obj; uint8_t grp; int val; } s_chips[CHIPS_MAX];
+static struct {
+    lv_obj_t *obj;
+    uint8_t grp;
+    int val;
+} s_chips[CHIPS_MAX];
 static int s_nchips;
 
 static bool chip_on(uint8_t grp, int val)
 {
     switch (grp) {
-        case G_POWER:   return s_cfg.power == val;
-        case G_SQUELCH: return s_cfg.squelch == val;
-        case G_TALK:    return (int)s_latch == val;
-        case G_ROGER:   return (int)s_cfg.roger == val;
-        default:        return s_cfg.timeout_s == val;
+    case G_POWER:
+        return s_cfg.power == val;
+    case G_SQUELCH:
+        return s_cfg.squelch == val;
+    case G_TALK:
+        return (int)s_latch == val;
+    case G_ROGER:
+        return (int)s_cfg.roger == val;
+    default:
+        return s_cfg.timeout_s == val;
     }
 }
 
@@ -417,7 +485,9 @@ static void chip_paint(lv_obj_t *c, bool on)
     lv_obj_set_style_bg_color(c, lv_color_hex(on ? C_BLUE : C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, on ? 0 : 2, LV_PART_MAIN);
     lv_obj_t *l = lv_obj_get_child(c, 0);
-    if (l) lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : C_DIM), LV_PART_MAIN);
+    if (l) {
+        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : C_DIM), LV_PART_MAIN);
+    }
 }
 
 static void chip_cb(lv_event_t *ev)
@@ -426,18 +496,31 @@ static void chip_cb(lv_event_t *ev)
     const uint8_t grp = (uint8_t)(packed >> 16);
     const int val = (int16_t)(packed & 0xffff);
     switch (grp) {
-        case G_POWER:   s_cfg.power = val; break;
-        case G_SQUELCH: s_cfg.squelch = val; break;
-        case G_TALK:
-            if (s_latched) { s_latched = false; ptt(false); }
-            s_latch = val != 0;
-            break;
-        case G_ROGER:   s_cfg.roger = val != 0; break;
-        default:        s_cfg.timeout_s = val; break;
+    case G_POWER:
+        s_cfg.power = val;
+        break;
+    case G_SQUELCH:
+        s_cfg.squelch = val;
+        break;
+    case G_TALK:
+        if (s_latched) {
+            s_latched = false;
+            ptt(false);
+        }
+        s_latch = val != 0;
+        break;
+    case G_ROGER:
+        s_cfg.roger = val != 0;
+        break;
+    default:
+        s_cfg.timeout_s = val;
+        break;
     }
     radio_apply();
     for (int i = 0; i < s_nchips; i++) {
-        if (s_chips[i].grp == grp) chip_paint(s_chips[i].obj, chip_on(grp, s_chips[i].val));
+        if (s_chips[i].grp == grp) {
+            chip_paint(s_chips[i].obj, chip_on(grp, s_chips[i].val));
+        }
     }
     face_values();
     os_haptic_click();
@@ -450,8 +533,8 @@ static void chips_gone(lv_event_t *ev)
     memset(s_chips, 0, sizeof s_chips);
 }
 
-static void chip_group(lv_obj_t *card, const char *title, uint8_t grp, const char *const *labels,
-                       const int *vals, int n)
+static void chip_group(
+    lv_obj_t *card, const char *title, uint8_t grp, const char *const *labels, const int *vals, int n)
 {
     label(card, title, &aether_font_20, C_DIM);
     lv_obj_t *r = plain(card);
@@ -470,8 +553,8 @@ static void chip_group(lv_obj_t *card, const char *title, uint8_t grp, const cha
         lv_obj_t *l = label(c, labels[i], &aether_font_20, C_DIM);
         lv_obj_center(l);
         chip_paint(c, chip_on(grp, vals[i]));
-        lv_obj_add_event_cb(c, chip_cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)(((int)grp << 16) | (vals[i] & 0xffff)));
+        lv_obj_add_event_cb(
+            c, chip_cb, LV_EVENT_CLICKED, (void *)(intptr_t)(((int)grp << 16) | (vals[i] & 0xffff)));
         s_chips[s_nchips].obj = c;
         s_chips[s_nchips].grp = grp;
         s_chips[s_nchips].val = vals[i];
@@ -493,18 +576,22 @@ static void options_open(lv_event_t *ev)
     for (int i = 0; i < 3; i++) {
         snprintf(pw[i], sizeof pw[i], "%d dBm", walkie_radio_power_dbm(i));
     }
-    const char *pwl[3] = { pw[0], pw[1], pw[2] };
-    const int pwv[3] = { 0, 1, 2 };
-    const char *sql[4] = { T(T_MONITOR), T(T_LOW), T(T_MEDIUM), T(T_HIGH) };
-    const char *tkl[2] = { T(T_HOLD), T(T_LATCH) };
-    const int tkv[2] = { 0, 1 };
-    const char *rgl[2] = { T(T_OFF), T(T_ON) };
+    const char *pwl[3] = {pw[0], pw[1], pw[2]};
+    const int pwv[3] = {0, 1, 2};
+    const char *sql[4] = {T(T_MONITOR), T(T_LOW), T(T_MEDIUM), T(T_HIGH)};
+    const char *tkl[2] = {T(T_HOLD), T(T_LATCH)};
+    const int tkv[2] = {0, 1};
+    const char *rgl[2] = {T(T_OFF), T(T_ON)};
     static char tm[4][16];
     const char *tml[4];
     for (int i = 0; i < 4; i++) {
-        if (TIMEOUTS[i] == 0)       snprintf(tm[i], sizeof tm[i], "%s", T(T_OFF));
-        else if (TIMEOUTS[i] < 60)  snprintf(tm[i], sizeof tm[i], "%d s", TIMEOUTS[i]);
-        else                        snprintf(tm[i], sizeof tm[i], "%d min", TIMEOUTS[i] / 60);
+        if (TIMEOUTS[i] == 0) {
+            snprintf(tm[i], sizeof tm[i], "%s", T(T_OFF));
+        } else if (TIMEOUTS[i] < 60) {
+            snprintf(tm[i], sizeof tm[i], "%d s", TIMEOUTS[i]);
+        } else {
+            snprintf(tm[i], sizeof tm[i], "%d min", TIMEOUTS[i] / 60);
+        }
         tml[i] = tm[i];
     }
 
@@ -521,7 +608,9 @@ static void ptt_cb(lv_event_t *ev)
 {
     const lv_event_code_t code = lv_event_get_code(ev);
     if (s_latch) {
-        if (code != LV_EVENT_CLICKED) return;
+        if (code != LV_EVENT_CLICKED) {
+            return;
+        }
         s_latched = !s_latched;
         ptt(s_latched);
         return;
@@ -693,7 +782,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_bg_color(root, lv_color_hex(C_BG), LV_PART_MAIN);
     lv_obj_set_scrollable(root, false);
 
-    lv_obj_t *left = root, *right = root;
+    lv_obj_t *left = root;
+    lv_obj_t *right = root;
     if (s_wide) {
         lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(root, 16, LV_PART_MAIN);
@@ -732,20 +822,71 @@ static void build_face(lv_obj_t *root)
 
 static void bar_color(uint32_t col)
 {
-    if (!s_bar) return;
+    if (!s_bar) {
+        return;
+    }
     lv_obj_set_style_bg_color(s_bar, lv_color_hex(col), LV_PART_INDICATOR);
-    if (s_dot) lv_obj_set_style_bg_color(s_dot, lv_color_hex(col), LV_PART_MAIN);
+    if (s_dot) {
+        lv_obj_set_style_bg_color(s_dot, lv_color_hex(col), LV_PART_MAIN);
+    }
 }
 
 static void text_set(lv_obj_t *l, const char *t)
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+    if (l && strcmp(lv_label_get_text(l), t) != 0) {
+        lv_label_set_text(l, t);
+    }
+}
+
+/* The caption under the state: squelch off, the tone it waits for, or any carrier. */
+static void squelch_sub(char *sub, size_t size, int code_id, int any_id, const char *code)
+{
+    if (s_cfg.squelch == 0) {
+        snprintf(sub, size, "%s", T(T_SQ_OFF));
+    } else if (s_cfg.ctcss) {
+        snprintf(sub, size, T(code_id), code);
+    } else {
+        snprintf(sub, size, "%s", T(any_id));
+    }
+}
+
+/* The talk button: its colour, what a press does, and why it waits. */
+static void ptt_paint(const walkie_status_t *st, bool tx)
+{
+    const bool busy = !tx && st->open && st->audible && s_cfg.squelch > 0;
+    lv_obj_set_style_bg_color(s_ptt, lv_color_hex(tx ? C_RED : C_BLUE), LV_PART_MAIN);
+    const char *title;
+    if (tx) {
+        title = T(T_TRANSMITTING);
+    } else if (s_latch) {
+        title = T(T_TAP_TO_TALK);
+    } else {
+        title = T(T_HOLD_TO_TALK);
+    }
+    text_set(s_ptt_title, title);
+    const char *sub;
+    if (tx) {
+        if (s_latch) {
+            sub = T(T_TAP_STOP);
+        } else {
+            sub = T(T_RELEASE_LISTEN);
+        }
+    } else if (busy) {
+        sub = T(T_BUSY);
+    } else {
+        sub = T(T_RELEASE_LISTEN);
+    }
+    text_set(s_ptt_sub, sub);
 }
 
 static void paint(const walkie_status_t *st)
 {
-    char sub[96] = "", foot[96] = "", big[16] = "", code[48];
-    const char *name, *unit = "";
+    char sub[96] = "";
+    char foot[96] = "";
+    char big[16] = "";
+    char code[48];
+    const char *name;
+    const char *unit = "";
     uint32_t col = C_DIM;
     int bar = 0;
     code_text(code, sizeof code, s_cfg.ctcss);
@@ -757,12 +898,15 @@ static void paint(const walkie_status_t *st)
         name = T(T_TRANSMITTING);
         const unsigned s = st->tx_ms / 1000u;
         snprintf(big, sizeof big, "%u:%02u", s / 60u, s % 60u);
-        if (s_cfg.ctcss) snprintf(sub, sizeof sub, T(T_TX_CODE), code);
-        else             snprintf(sub, sizeof sub, "%s", code);
+        if (s_cfg.ctcss) {
+            snprintf(sub, sizeof sub, T(T_TX_CODE), code);
+        } else {
+            snprintf(sub, sizeof sub, "%s", code);
+        }
         bar = (int)(st->tx_level * BAR_DB);
         if (s_cfg.timeout_s) {
             snprintf(foot, sizeof foot, T(T_TIMEOUT_AT), (unsigned)s_cfg.timeout_s / 60u,
-                     (unsigned)s_cfg.timeout_s % 60u);
+                (unsigned)s_cfg.timeout_s % 60u);
         }
     } else if (st->tx == WALKIE_TX_PREPARING) {
         col = C_AMBER;
@@ -777,25 +921,28 @@ static void paint(const walkie_status_t *st)
         if (st->open && st->audible) {
             col = C_GREEN;
             name = T(T_RECEIVING);
-            if (s_cfg.squelch == 0)    snprintf(sub, sizeof sub, "%s", T(T_SQ_OFF));
-            else if (s_cfg.ctcss)      snprintf(sub, sizeof sub, T(T_RX_CODE), code);
-            else                       snprintf(sub, sizeof sub, "%s", T(T_RX_ANY));
+            squelch_sub(sub, sizeof sub, T_RX_CODE, T_RX_ANY, code);
         } else if (st->open) {
             col = C_AMBER;
             name = T(T_BUSY);
             snprintf(sub, sizeof sub, "%s", T(T_BUSY_SUB));
         } else {
             name = T(T_LISTENING);
-            if (s_cfg.squelch == 0)    snprintf(sub, sizeof sub, "%s", T(T_SQ_OFF));
-            else if (s_cfg.ctcss)      snprintf(sub, sizeof sub, T(T_SUB_WAIT_CODE), code);
-            else                       snprintf(sub, sizeof sub, "%s", T(T_SUB_WAIT));
+            squelch_sub(sub, sizeof sub, T_SUB_WAIT_CODE, T_SUB_WAIT, code);
         }
     }
-    if (bar < 0) bar = 0;
-    if (bar > BAR_DB) bar = BAR_DB;
+    if (bar < 0) {
+        bar = 0;
+    }
+    if (bar > BAR_DB) {
+        bar = BAR_DB;
+    }
 
-    if (!tx && st->tx_failed) snprintf(foot, sizeof foot, "%s", T(T_TX_FAILED));
-    else if (!tx && st->timed_out) snprintf(foot, sizeof foot, "%s", T(T_TIMED_OUT));
+    if (!tx && st->tx_failed) {
+        snprintf(foot, sizeof foot, "%s", T(T_TX_FAILED));
+    } else if (!tx && st->timed_out) {
+        snprintf(foot, sizeof foot, "%s", T(T_TIMED_OUT));
+    }
     /* Sideways there is no footer line: fold it into the caption. */
     if (!s_foot && foot[0]) {
         const size_t n = strlen(sub);
@@ -803,21 +950,23 @@ static void paint(const walkie_status_t *st)
     }
 
     bar_color(col);
-    if (s_name) lv_obj_set_style_text_color(s_name, lv_color_hex(col == C_DIM ? C_TEXT : col), LV_PART_MAIN);
+    if (s_name) {
+        lv_obj_set_style_text_color(s_name, lv_color_hex(col == C_DIM ? C_TEXT : col), LV_PART_MAIN);
+    }
     text_set(s_name, name);
     text_set(s_big, big);
     text_set(s_unit, unit);
     text_set(s_sub, sub);
     text_set(s_foot, foot);
-    if (s_foot) lv_obj_set_hidden(s_foot, !foot[0]);
-    if (s_bar) lv_bar_set_value(s_bar, bar, LV_ANIM_OFF);
+    if (s_foot) {
+        lv_obj_set_hidden(s_foot, !foot[0]);
+    }
+    if (s_bar) {
+        lv_bar_set_value(s_bar, bar, LV_ANIM_OFF);
+    }
 
     if (s_ptt) {
-        const bool busy = !tx && st->open && st->audible && s_cfg.squelch > 0;
-        lv_obj_set_style_bg_color(s_ptt, lv_color_hex(tx ? C_RED : C_BLUE), LV_PART_MAIN);
-        text_set(s_ptt_title, tx ? T(T_TRANSMITTING) : s_latch ? T(T_TAP_TO_TALK) : T(T_HOLD_TO_TALK));
-        text_set(s_ptt_sub, tx ? (s_latch ? T(T_TAP_STOP) : T(T_RELEASE_LISTEN))
-                               : busy ? T(T_BUSY) : T(T_RELEASE_LISTEN));
+        ptt_paint(st, tx);
     }
 }
 
@@ -829,7 +978,9 @@ static void tick(lv_timer_t *t)
 
     /* A time-out or a failed start ends the transmission under the button's
      * feet; the latch has to follow or the next tap would "stop" a silence. */
-    if (s_latched && st.tx == WALKIE_TX_NONE && (st.timed_out || st.tx_failed)) s_latched = false;
+    if (s_latched && st.tx == WALKIE_TX_NONE && (st.timed_out || st.tx_failed)) {
+        s_latched = false;
+    }
 
     paint(&st);
 
@@ -899,12 +1050,17 @@ static void notice_open(void)
 static void rebuild_async(void *arg)
 {
     (void)arg;
-    if (!s_root) return;
-    const bool wide = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
-    if (wide == s_wide) return;
+    if (!s_root) {
+        return;
+    }
+    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    if (wide == s_wide) {
+        return;
+    }
     s_wide = wide;
-    if (os_modal_is_open()) os_modal_close();
+    if (os_modal_is_open()) {
+        os_modal_close();
+    }
     lv_obj_clean(s_root);
     build_face(s_root);
 }
@@ -915,13 +1071,15 @@ static void on_resize(lv_event_t *ev)
     lv_async_call(rebuild_async, NULL);
 }
 
-static const char *walkie_name(void) { return T(T_NAME); }
+static const char *walkie_name(void)
+{
+    return T(T_NAME);
+}
 
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_wide = lv_display_get_horizontal_resolution(NULL) >
-             lv_display_get_vertical_resolution(NULL);
+    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     s_latched = s_down = s_radio_on = false;
 
     /* The screen stays on: this is an app you listen to with the device on the
@@ -932,14 +1090,22 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
     s_tick = lv_timer_create(tick, 100, NULL);
 
-    if (s_notice_ok) radio_start();
-    else             notice_open();
+    if (s_notice_ok) {
+        radio_start();
+    } else {
+        notice_open();
+    }
 }
 
 static void on_destroy(void)
 {
-    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
-    if (os_modal_is_open()) os_modal_close();
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
+    if (os_modal_is_open()) {
+        os_modal_close();
+    }
     if (s_radio_on) {
         ptt(false);
         walkie_radio_close();
@@ -965,4 +1131,7 @@ static const os_app_t WALKIE_APP = {
     .on_destroy = on_destroy,
 };
 
-void app_walkie_register(void) { os_app_register(&WALKIE_APP); }
+void app_walkie_register(void)
+{
+    os_app_register(&WALKIE_APP);
+}

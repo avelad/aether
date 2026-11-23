@@ -2,7 +2,10 @@
 
 #include <string.h>
 
-static bool valid(int src) { return src >= 0 && src < RING_Q_SOURCES; }
+static bool valid(int src)
+{
+    return src >= 0 && src < RING_Q_SOURCES;
+}
 
 void ring_q_init(ring_q_t *q)
 {
@@ -12,14 +15,18 @@ void ring_q_init(ring_q_t *q)
 
 void ring_q_raise(ring_q_t *q, int src)
 {
-    if (!valid(src)) return;
+    if (!valid(src)) {
+        return;
+    }
     q->active[src] = true;
     q->gen[src]++;
 }
 
 void ring_q_clear(ring_q_t *q, int src)
 {
-    if (!valid(src)) return;
+    if (!valid(src)) {
+        return;
+    }
     q->active[src] = false;
 }
 
@@ -30,12 +37,17 @@ bool ring_q_active(const ring_q_t *q, int src)
 
 ring_step_t ring_q_step(ring_q_t *q)
 {
-    ring_step_t s = { .top = -1, .waiting = -1 };
+    ring_step_t s = {.top = -1, .waiting = -1};
 
     for (int i = RING_Q_SOURCES - 1; i >= 0; i--) {
-        if (!q->active[i]) continue;
-        if (s.top < 0) s.top = i;
-        else if (s.waiting < 0) s.waiting = i;
+        if (!q->active[i]) {
+            continue;
+        }
+        if (s.top < 0) {
+            s.top = i;
+        } else if (s.waiting < 0) {
+            s.waiting = i;
+        }
     }
 
     for (int i = 0; i < RING_Q_SOURCES; i++) {

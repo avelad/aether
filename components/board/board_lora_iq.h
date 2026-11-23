@@ -19,12 +19,12 @@
 
 typedef void (*board_lora_iq_sink)(const uint8_t *iq16le, size_t bytes, void *ctx);
 
-bool     board_lora_iq_start(uint32_t frequency_hz, board_lora_iq_sink sink, void *ctx);
-void     board_lora_iq_stop(void);
-bool     board_lora_iq_running(void);
+bool board_lora_iq_start(uint32_t frequency_hz, board_lora_iq_sink sink, void *ctx);
+void board_lora_iq_stop(void);
+bool board_lora_iq_running(void);
 /* The chip's instantaneous RSSI, read between FIFO reads about every 10 ms.
  * dBm; -127 when not streaming. */
-float    board_lora_iq_rssi(void);
+float board_lora_iq_rssi(void);
 /* Streams that ended early (FIFO overflow or a radio error) and were restarted:
  * each is a gap in what was heard. 0 is the only healthy value. */
 uint32_t board_lora_iq_restarts(void);
@@ -43,8 +43,7 @@ int board_lora_iq_reset_locked(void);
  * board_subghz_transmit sends the same bytes whichever radio is fitted. Borrows
  * Meshtastic's radio for the burst and gives it back. Never from the LVGL task.
  * The caller owns the band's legality; the app asks before every shot. */
-bool board_lora_ook_tx(uint32_t frequency_hz, int8_t power_dbm,
-                       const int32_t *pulses, size_t count);
+bool board_lora_ook_tx(uint32_t frequency_hz, int8_t power_dbm, const int32_t *pulses, size_t count);
 
 /* Replay an FSK preset's pulse list on the LR2021: positive runs at the
  * carrier plus `dev_hz`, negative at the carrier minus it. Played by the
@@ -54,5 +53,5 @@ bool board_lora_ook_tx(uint32_t frequency_hz, int8_t power_dbm,
  * Meshtastic's radio for the burst, blocks the caller until it is sent and
  * gives the radio back. The caller owns the band's legality; the app asks
  * before every shot. */
-bool board_lora_fsk_tx(uint32_t frequency_hz, int8_t power_dbm, uint32_t dev_hz,
-                       const int32_t *pulses, size_t count);
+bool board_lora_fsk_tx(
+    uint32_t frequency_hz, int8_t power_dbm, uint32_t dev_hz, const int32_t *pulses, size_t count);

@@ -38,8 +38,7 @@ typedef struct {
     const char *p, *end;
 } dirfmt_reader_t;
 
-static inline void dirfmt_reader_init(dirfmt_reader_t *r, const char *text,
-                                      size_t len)
+static inline void dirfmt_reader_init(dirfmt_reader_t *r, const char *text, size_t len)
 {
     r->p = text;
     r->end = text + len;

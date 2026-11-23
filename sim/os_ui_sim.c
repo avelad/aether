@@ -36,18 +36,18 @@
  * time. Which one this run actually is comes from sim_panel_size(). */
 #define PANEL_MAX_W 568
 #define PANEL_MAX_H 1232
-#define BUF_ROWS 120
+#define BUF_ROWS    120
 
 static lv_display_t *s_display;
-static SDL_Window   *s_window;
+static SDL_Window *s_window;
 static SDL_Renderer *s_renderer;
-static SDL_Texture  *s_texture;
-static int32_t       s_pw = PANEL_MAX_W, s_ph = PANEL_MAX_H;  /* this panel, portrait */
-static int32_t       s_res_w = PANEL_MAX_W, s_res_h = PANEL_MAX_H;
-static float         s_backing = 1.0f;   /* drawable pixels per window point */
-static lv_color_t   *s_buf;
-static int           s_rot_mode = -1;
-static int           s_applied_deg;
+static SDL_Texture *s_texture;
+static int32_t s_pw = PANEL_MAX_W, s_ph = PANEL_MAX_H;  /* this panel, portrait */
+static int32_t s_res_w = PANEL_MAX_W, s_res_h = PANEL_MAX_H;
+static float s_backing = 1.0f;   /* drawable pixels per window point */
+static lv_color_t *s_buf;
+static int s_rot_mode = -1;
+static int s_applied_deg;
 
 /* A REAL lock, recursive like the device's.
  *
@@ -61,7 +61,7 @@ static int           s_applied_deg;
  * Recursive because callers nest: os_notify_post takes it and calls into code
  * that takes it again. */
 static pthread_mutex_t s_ui_lock;
-static pthread_once_t  s_ui_lock_once = PTHREAD_ONCE_INIT;
+static pthread_once_t s_ui_lock_once = PTHREAD_ONCE_INIT;
 
 static void ui_lock_init(void)
 {
@@ -82,7 +82,10 @@ void os_ui_unlock(void)
     pthread_once(&s_ui_lock_once, ui_lock_init);
     pthread_mutex_unlock(&s_ui_lock);
 }
-lv_display_t *os_ui_display(void) { return s_display; }
+lv_display_t *os_ui_display(void)
+{
+    return s_display;
+}
 
 /* --- rendering -------------------------------------------------------- */
 
@@ -102,9 +105,13 @@ static bool s_blank;
 
 void os_ui_sim_set_blank(bool blank)
 {
-    if (blank == s_blank) return;
+    if (blank == s_blank) {
+        return;
+    }
     s_blank = blank;
-    if (!s_renderer) return;
+    if (!s_renderer) {
+        return;
+    }
     if (blank) {
         SDL_SetRenderDrawColor(s_renderer, 0, 0, 0, 255);
         SDL_RenderClear(s_renderer);
@@ -113,33 +120,40 @@ void os_ui_sim_set_blank(bool blank)
         /* Repaint from the shadow rather than waiting for LVGL to notice:
          * nothing has changed on screen, so nothing would be redrawn and the
          * window would stay black until the first animation. */
-        SDL_UpdateTexture(s_texture, NULL, s_shadow,
-                          (int)lv_display_get_horizontal_resolution(s_display) * 2);
+        SDL_UpdateTexture(
+            s_texture, NULL, s_shadow, (int)lv_display_get_horizontal_resolution(s_display) * 2);
         SDL_RenderClear(s_renderer);
         SDL_RenderCopy(s_renderer, s_texture, NULL, NULL);
         SDL_RenderPresent(s_renderer);
     }
 }
 
-bool os_ui_sim_is_blank(void) { return s_blank; }
+bool os_ui_sim_is_blank(void)
+{
+    return s_blank;
+}
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    SDL_Rect r = {area->x1, area->y1,
-                  lv_area_get_width(area), lv_area_get_height(area)};
+    SDL_Rect r = {area->x1, area->y1, lv_area_get_width(area), lv_area_get_height(area)};
 
     /* Stride is the DISPLAY's width, which is not the panel's once rotated. */
     int32_t stride = lv_display_get_horizontal_resolution(disp);
     const uint16_t *src = (const uint16_t *)px_map;
     for (int32_t y = 0; y < r.h; y++) {
         int32_t dy = area->y1 + y;
-        if (dy < 0 || dy >= lv_display_get_vertical_resolution(disp)) continue;
+        if (dy < 0 || dy >= lv_display_get_vertical_resolution(disp)) {
+            continue;
+        }
         for (int32_t x = 0; x < r.w; x++) {
             int32_t dx = area->x1 + x;
-            if (dx < 0 || dx >= stride) continue;
+            if (dx < 0 || dx >= stride) {
+                continue;
+            }
             size_t off = (size_t)dy * (size_t)stride + (size_t)dx;
-            if (off < sizeof s_shadow / sizeof *s_shadow)
+            if (off < sizeof s_shadow / sizeof *s_shadow) {
                 s_shadow[off] = src[(size_t)y * (size_t)r.w + (size_t)x];
+            }
         }
     }
 
@@ -160,8 +174,8 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 /* --- input ------------------------------------------------------------ */
 
 static int32_t s_mx, s_my;
-static bool    s_pressed;
-static bool    s_injected_pointer;
+static bool s_pressed;
+static bool s_injected_pointer;
 
 /* THE TOUCH-TO-WAKE API.
  *
@@ -171,13 +185,22 @@ static bool    s_injected_pointer;
  * simulator does not link. Implemented rather than stubbed, because the behaviour they
  * carry (a tap on a dark panel wakes and is swallowed) is exactly the sort of
  * thing the simulator exists to exercise. */
-static bool  s_input_gated;
+static bool s_input_gated;
 static void (*s_activity_cb)(void);
 static void (*s_after_refresh)(void);
 
-void os_ui_gate_input(bool gate) { s_input_gated = gate; }
-void os_ui_set_activity_cb(void (*fn)(void)) { s_activity_cb = fn; }
-void os_ui_after_refresh(void (*fn)(void)) { s_after_refresh = fn; }
+void os_ui_gate_input(bool gate)
+{
+    s_input_gated = gate;
+}
+void os_ui_set_activity_cb(void (*fn)(void))
+{
+    s_activity_cb = fn;
+}
+void os_ui_after_refresh(void (*fn)(void))
+{
+    s_after_refresh = fn;
+}
 
 /* Run whatever was deferred, from OUTSIDE lv_timer_handler(). On the board the
  * equivalent call sits in the LVGL task loop for the same reason: doing it from
@@ -185,12 +208,14 @@ void os_ui_after_refresh(void (*fn)(void)) { s_after_refresh = fn; }
 void os_ui_sim_run_after_refresh(void)
 {
     void (*fn)(void) = s_after_refresh;
-    if (!fn) return;
+    if (!fn) {
+        return;
+    }
     s_after_refresh = NULL;
     fn();
 }
 
-static bool    s_down;
+static bool s_down;
 static int32_t s_px, s_py, s_drag;
 
 /* A SECOND FINGER, which a mouse does not have.
@@ -200,7 +225,7 @@ static int32_t s_px, s_py, s_drag;
  * middle of the display -- moving away from the centre pinches out, towards
  * it pinches in. Only reaches LVGL while a screen has multi-touch on, exactly
  * like the board. */
-static bool    s_f1 = true, s_f2;
+static bool s_f1 = true, s_f2;
 static int32_t s_x2, s_y2;
 
 static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
@@ -208,7 +233,9 @@ static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     /* Gated means the screen is dark: the press that wakes it is consumed here
      * rather than delivered to whatever app was open when it went out. */
     if (s_input_gated) {
-        if (s_pressed && s_activity_cb) s_activity_cb();
+        if (s_pressed && s_activity_cb) {
+            s_activity_cb();
+        }
         int ux, uy;
         os_ui_touch_feed(indev, data, NULL, 0, &ux, &uy);
         data->point.x = s_mx;
@@ -223,14 +250,18 @@ static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         board_touch_point_t f[2];
         int n = 0;
         const bool alt = !s_injected_pointer && (SDL_GetModState() & KMOD_ALT);
-        if (s_pressed && s_f1) f[n++] = (board_touch_point_t){ 1, s_mx, s_my };
-        if (s_pressed && alt)
-            f[n++] = (board_touch_point_t){ 2, s_res_w - 1 - s_mx, s_res_h - 1 - s_my };
-        else if (s_f2)
-            f[n++] = (board_touch_point_t){ 2, s_x2, s_y2 };
+        if (s_pressed && s_f1) {
+            f[n++] = (board_touch_point_t){1, s_mx, s_my};
+        }
+        if (s_pressed && alt) {
+            f[n++] = (board_touch_point_t){2, s_res_w - 1 - s_mx, s_res_h - 1 - s_my};
+        } else if (s_f2) {
+            f[n++] = (board_touch_point_t){2, s_x2, s_y2};
+        }
         int px = s_mx, py = s_my;
         pressed = os_ui_touch_feed(indev, data, f, n, &px, &py);
-        x = px; y = py;
+        x = px;
+        y = py;
     } else {
         int ux, uy;
         os_ui_touch_feed(indev, data, NULL, 0, &ux, &uy);   /* release any tracked */
@@ -240,11 +271,17 @@ static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * one place that sees every pointer sample before a widget forms an
      * opinion about it. See os_ui_was_drag(). */
     if (pressed) {
-        if (!s_down) { s_down = true; s_px = x; s_py = y; s_drag = 0; }
-        else {
+        if (!s_down) {
+            s_down = true;
+            s_px = x;
+            s_py = y;
+            s_drag = 0;
+        } else {
             const int32_t dx = x - s_px, dy = y - s_py;
             const int32_t d2 = dx * dx + dy * dy;
-            if (d2 > s_drag) s_drag = d2;
+            if (d2 > s_drag) {
+                s_drag = d2;
+            }
         }
     } else {
         s_down = false;
@@ -281,12 +318,15 @@ void os_ui_sim_touch(int32_t x, int32_t y, bool pressed)
 
 /* Two fingers, for the pinch tests. Each one is down or not on its own, so a
  * test can lift either first. The first is the pointer LVGL's widgets see. */
-void os_ui_sim_touch2(int32_t x1, int32_t y1, bool down1,
-                      int32_t x2, int32_t y2, bool down2)
+void os_ui_sim_touch2(int32_t x1, int32_t y1, bool down1, int32_t x2, int32_t y2, bool down2)
 {
     s_injected_pointer = true;
-    s_mx = x1; s_my = y1; s_f1 = down1;
-    s_x2 = x2; s_y2 = y2; s_f2 = down2;
+    s_mx = x1;
+    s_my = y1;
+    s_f1 = down1;
+    s_x2 = x2;
+    s_y2 = y2;
+    s_f2 = down2;
     s_pressed = down1 || down2;
 }
 
@@ -297,51 +337,70 @@ void os_ui_sim_pump(void)
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
-            case SDL_QUIT:
-                exit(0);
+        case SDL_QUIT:
+            exit(0);
+            break;
+        case SDL_MOUSEMOTION:
+            if (s_injected_pointer) {
                 break;
-            case SDL_MOUSEMOTION:
-                if (s_injected_pointer) break;
+            }
                 /* Mouse coordinates arrive in window points; the display is in
                  * drawable pixels, twice as many on a Retina panel. */
-                s_mx = (int32_t)((float)e.motion.x * s_backing);
-                s_my = (int32_t)((float)e.motion.y * s_backing);
+            s_mx = (int32_t)((float)e.motion.x * s_backing);
+            s_my = (int32_t)((float)e.motion.y * s_backing);
+            break;
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+            if (s_injected_pointer) {
                 break;
-            case SDL_MOUSEBUTTONDOWN:
-            case SDL_MOUSEBUTTONUP:
-                if (s_injected_pointer) break;
-                if (e.button.button != SDL_BUTTON_LEFT) break;
+            }
+            if (e.button.button != SDL_BUTTON_LEFT) {
+                break;
+            }
                 /* A press on a dark panel wakes it and goes no further. Passed
                  * through, it would land on whatever app was open in the
                  * instant before the lock screen appears — pressing a button
                  * nobody could see. The wake is asked for directly rather than
                  * left to the inactivity poll, because reporting no press
                  * means LVGL registers no activity to notice. */
-                if (s_blank) {
-                    if (e.type == SDL_MOUSEBUTTONDOWN) os_power_wake();
-                    s_pressed = false;
-                    break;
+            if (s_blank) {
+                if (e.type == SDL_MOUSEBUTTONDOWN) {
+                    os_power_wake();
                 }
-                s_mx = (int32_t)((float)e.button.x * s_backing);
-                s_my = (int32_t)((float)e.button.y * s_backing);
-                s_pressed = (e.type == SDL_MOUSEBUTTONDOWN);
+                s_pressed = false;
                 break;
-            case SDL_KEYDOWN:
+            }
+            s_mx = (int32_t)((float)e.button.x * s_backing);
+            s_my = (int32_t)((float)e.button.y * s_backing);
+            s_pressed = (e.type == SDL_MOUSEBUTTONDOWN);
+            break;
+        case SDL_KEYDOWN:
                 /* Tip the imaginary device. Up/Down stand it from face-up to
                  * upright in coarse steps; Left/Right roll it a degree at a
                  * time, because the reading that matters is the one either side
                  * of zero. 0 puts it back on the table. */
-                switch (e.key.keysym.sym) {
-                    case SDLK_UP:    board_sim_tilt_nudge(+5, 0); break;
-                    case SDLK_DOWN:  board_sim_tilt_nudge(-5, 0); break;
-                    case SDLK_LEFT:  board_sim_tilt_nudge(0, -1); break;
-                    case SDLK_RIGHT: board_sim_tilt_nudge(0, +1); break;
-                    case SDLK_0:     board_sim_tilt_reset();      break;
-                    default: break;
-                }
+            switch (e.key.keysym.sym) {
+            case SDLK_UP:
+                board_sim_tilt_nudge(+5, 0);
+                break;
+            case SDLK_DOWN:
+                board_sim_tilt_nudge(-5, 0);
+                break;
+            case SDLK_LEFT:
+                board_sim_tilt_nudge(0, -1);
+                break;
+            case SDLK_RIGHT:
+                board_sim_tilt_nudge(0, +1);
+                break;
+            case SDLK_0:
+                board_sim_tilt_reset();
                 break;
             default:
                 break;
+            }
+            break;
+        default:
+            break;
         }
     }
 }
@@ -358,7 +417,9 @@ static bool size_window_1to1(void)
 
     SDL_Rect ub;
     if (SDL_GetDisplayUsableBounds(0, &ub) == 0) {
-        if (pts_w > ub.w || pts_h > ub.h - 40) return false;   /* 40 = title bar */
+        if (pts_w > ub.w || pts_h > ub.h - 40) {
+            return false;   /* 40 = title bar */
+        }
     }
     SDL_SetWindowSize(s_window, pts_w, pts_h);
     return true;
@@ -366,9 +427,11 @@ static bool size_window_1to1(void)
 
 static void rebuild_texture(void)
 {
-    if (s_texture) SDL_DestroyTexture(s_texture);
-    s_texture = SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_RGB565,
-                                  SDL_TEXTUREACCESS_STREAMING, s_res_w, s_res_h);
+    if (s_texture) {
+        SDL_DestroyTexture(s_texture);
+    }
+    s_texture =
+        SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, s_res_w, s_res_h);
 }
 
 /* THE CAMERA HOLE, DRAWN. The V1 TFT's glass has a front camera in it
@@ -379,7 +442,9 @@ static lv_obj_t *s_cutout;
 
 static void place_cutout(int deg)
 {
-    if (!os_ui_camera_cutout()) return;
+    if (!os_ui_camera_cutout()) {
+        return;
+    }
     if (s_cutout == NULL) {
         s_cutout = lv_obj_create(lv_layer_sys());
         lv_obj_remove_style_all(s_cutout);
@@ -396,10 +461,22 @@ static void place_cutout(int deg)
     int32_t cx = OS_CUTOUT_CX, cy = OS_CUTOUT_CY;
     int32_t x, y;
     switch (deg) {
-    case 90:  x = s_ph - cy; y = cx;        break;
-    case 180: x = s_pw - cx; y = s_ph - cy; break;
-    case 270: x = cy;        y = s_pw - cx; break;
-    default:  x = cx;        y = cy;        break;
+    case 90:
+        x = s_ph - cy;
+        y = cx;
+        break;
+    case 180:
+        x = s_pw - cx;
+        y = s_ph - cy;
+        break;
+    case 270:
+        x = cy;
+        y = s_pw - cx;
+        break;
+    default:
+        x = cx;
+        y = cy;
+        break;
     }
     lv_obj_set_pos(s_cutout, x - OS_CUTOUT_D / 2, y - OS_CUTOUT_D / 2);
 }
@@ -409,7 +486,9 @@ static void place_cutout(int deg)
  * board can exercise. */
 static void apply_rotation(int deg)
 {
-    if (!s_display) return;
+    if (!s_display) {
+        return;
+    }
     s_applied_deg = deg;
     bool landscape = (deg == 90 || deg == 270);
     s_res_w = landscape ? s_ph : s_pw;
@@ -432,12 +511,17 @@ void os_ui_set_rotation_mode(int mode)
         nvs_commit(h);
         nvs_close(h);
     }
-    if (mode >= 0) apply_rotation(mode);
+    if (mode >= 0) {
+        apply_rotation(mode);
+    }
 }
 
 /* The firmware's temporary, non-persisting hold -- see os_ui.h. The simulator
  * keeps no preference to protect, so this is just an apply and a restore. */
-void os_ui_rotation_poll_pause(bool pause) { (void)pause; }
+void os_ui_rotation_poll_pause(bool pause)
+{
+    (void)pause;
+}
 
 static int s_rot_override = -2;
 
@@ -450,19 +534,31 @@ static bool s_kbd_held;
 
 static int resting_angle(void)
 {
-    if (s_kbd_held) return 90;
+    if (s_kbd_held) {
+        return 90;
+    }
     return s_rot_mode >= 0 ? s_rot_mode : s_applied_deg;
 }
 
-void os_ui_set_keyboard_landscape(bool on) { s_kbd_landscape = on; }
-bool os_ui_keyboard_landscape(void)        { return s_kbd_landscape; }
+void os_ui_set_keyboard_landscape(bool on)
+{
+    s_kbd_landscape = on;
+}
+bool os_ui_keyboard_landscape(void)
+{
+    return s_kbd_landscape;
+}
 
 void os_ui_keyboard_landscape_apply(bool keyboard_attached)
 {
     const bool want = s_kbd_landscape && keyboard_attached;
-    if (want == s_kbd_held) return;
+    if (want == s_kbd_held) {
+        return;
+    }
     s_kbd_held = want;
-    if (s_rot_override == -2) apply_rotation(resting_angle());
+    if (s_rot_override == -2) {
+        apply_rotation(resting_angle());
+    }
 }
 
 void os_ui_rotation_override(int deg)
@@ -473,19 +569,33 @@ void os_ui_rotation_override(int deg)
 
 void os_ui_rotation_override_clear(void)
 {
-    if (s_rot_override == -2) return;
+    if (s_rot_override == -2) {
+        return;
+    }
     s_rot_override = -2;
     apply_rotation(resting_angle());
 }
 
-int  os_ui_rotation_mode(void) { return s_rot_mode; }
-int os_ui_rotation_applied(void) { return s_applied_deg; }
-bool os_ui_rotation_locked(void) { return s_rot_mode != -1; }
+int os_ui_rotation_mode(void)
+{
+    return s_rot_mode;
+}
+int os_ui_rotation_applied(void)
+{
+    return s_applied_deg;
+}
+bool os_ui_rotation_locked(void)
+{
+    return s_rot_mode != -1;
+}
 
 void os_ui_toggle_rotation_lock(void)
 {
-    if (s_rot_mode == -1) os_ui_set_rotation_mode(s_applied_deg);
-    else                  os_ui_set_rotation_mode(-1);
+    if (s_rot_mode == -1) {
+        os_ui_set_rotation_mode(s_applied_deg);
+    } else {
+        os_ui_set_rotation_mode(-1);
+    }
 }
 
 /* --- bring-up --------------------------------------------------------- */
@@ -498,8 +608,10 @@ esp_err_t os_ui_init(void)
      * down rather than a stretched copy of this one. */
     int pw = 0, ph = 0;
     sim_panel_size(&pw, &ph);
-    s_pw = pw; s_ph = ph;
-    s_res_w = s_pw; s_res_h = s_ph;
+    s_pw = pw;
+    s_ph = ph;
+    s_res_w = s_pw;
+    s_res_h = s_ph;
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "E sim: SDL_Init failed: %s\n", SDL_GetError());
@@ -509,16 +621,16 @@ esp_err_t os_ui_init(void)
      * honestly blocky rather than smeared into resembling a real panel. */
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
 
-    s_window = SDL_CreateWindow("Aether — simulator",
-                                SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                s_pw / 2, s_ph / 2,
-                                SDL_WINDOW_ALLOW_HIGHDPI);
+    s_window = SDL_CreateWindow("Aether — simulator", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        s_pw / 2, s_ph / 2, SDL_WINDOW_ALLOW_HIGHDPI);
     if (!s_window) {
         fprintf(stderr, "E sim: could not open a window: %s\n", SDL_GetError());
         return ESP_FAIL;
     }
     s_renderer = SDL_CreateRenderer(s_window, -1, SDL_RENDERER_ACCELERATED);
-    if (!s_renderer) s_renderer = SDL_CreateRenderer(s_window, -1, 0);
+    if (!s_renderer) {
+        s_renderer = SDL_CreateRenderer(s_window, -1, 0);
+    }
     if (!s_renderer) {
         fprintf(stderr, "E sim: no renderer: %s\n", SDL_GetError());
         return ESP_FAIL;
@@ -538,34 +650,39 @@ esp_err_t os_ui_init(void)
         if (SDL_GetDisplayUsableBounds(0, &ub) == 0) {
             float f = (float)(ub.h - 40) / (float)s_res_h;
             float fw = (float)ub.w / (float)s_res_w;
-            if (fw < f) f = fw;
-            SDL_SetWindowSize(s_window, (int)((float)s_res_w * f / s_backing),
-                              (int)((float)s_res_h * f / s_backing));
+            if (fw < f) {
+                f = fw;
+            }
+            SDL_SetWindowSize(
+                s_window, (int)((float)s_res_w * f / s_backing), (int)((float)s_res_h * f / s_backing));
         }
-        printf("I sim: no 1:1 fit here — the window is scaled, so small text "
-               "will look worse than it does on the panel\n");
+        printf(
+            "I sim: no 1:1 fit here — the window is scaled, so small text "
+            "will look worse than it does on the panel\n");
     }
 
     SDL_GetWindowSize(s_window, &wp, &hp);
     SDL_GetRendererOutputSize(s_renderer, &dw, &dh);
-    printf("I sim: %dx%d points, %dx%d drawable, %dx%d display — %s\n",
-           wp, hp, dw, dh, s_res_w, s_res_h,
-           (dw == s_res_w && dh == s_res_h) ? "1:1, no filtering" : "scaled");
+    printf("I sim: %dx%d points, %dx%d drawable, %dx%d display — %s\n", wp, hp, dw, dh, s_res_w, s_res_h,
+        (dw == s_res_w && dh == s_res_h) ? "1:1, no filtering" : "scaled");
 
     lv_init();
     rebuild_texture();
 
     s_display = lv_display_create(s_res_w, s_res_h);
-    if (!s_display) return ESP_FAIL;
+    if (!s_display) {
+        return ESP_FAIL;
+    }
     lv_display_set_color_format(s_display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(s_display, flush_cb);
 
     /* Sized for the longer edge so a rotation needs no reallocation. */
     s_buf = malloc((size_t)s_ph * BUF_ROWS * 2);
-    if (!s_buf) return ESP_FAIL;
-    lv_display_set_buffers(s_display, s_buf, NULL,
-                           (uint32_t)(s_ph * BUF_ROWS * 2),
-                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    if (!s_buf) {
+        return ESP_FAIL;
+    }
+    lv_display_set_buffers(
+        s_display, s_buf, NULL, (uint32_t)(s_ph * BUF_ROWS * 2), LV_DISPLAY_RENDER_MODE_PARTIAL);
 
     /* Match the device port in components/os_ui/os_ui.c: every UI size has
      * emoji fallback, each readout falls back to a proportionate UI face, and
@@ -581,8 +698,7 @@ esp_err_t os_ui_init(void)
     aether_display_64.fallback = &aether_font_32;
     aether_digits_88.fallback = &aether_display_64;
     lv_theme_t *theme = lv_theme_default_init(
-        s_display, lv_palette_main(LV_PALETTE_BLUE),
-        lv_palette_main(LV_PALETTE_RED), true, &aether_font_26);
+        s_display, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), true, &aether_font_26);
     lv_display_set_theme(s_display, theme);
 
     lv_indev_t *mouse = lv_indev_create();
@@ -594,11 +710,16 @@ esp_err_t os_ui_init(void)
     nvs_handle_t rh;
     if (nvs_open("display", NVS_READONLY, &rh) == ESP_OK) {
         int32_t m;
-        if (nvs_get_i32(rh, "rot", &m) == ESP_OK) s_rot_mode = (int)m;
+        if (nvs_get_i32(rh, "rot", &m) == ESP_OK) {
+            s_rot_mode = (int)m;
+        }
         nvs_close(rh);
     }
-    if (s_rot_mode >= 0) apply_rotation(s_rot_mode);
-    else                 place_cutout(0);
+    if (s_rot_mode >= 0) {
+        apply_rotation(s_rot_mode);
+    } else {
+        place_cutout(0);
+    }
 
     lv_tick_set_cb(SDL_GetTicks);
     return ESP_OK;
@@ -613,38 +734,55 @@ bool os_ui_sim_screenshot(const char *path)
 {
     int32_t w = lv_display_get_horizontal_resolution(s_display);
     int32_t h = lv_display_get_vertical_resolution(s_display);
-    if (w <= 0 || h <= 0) return false;
+    if (w <= 0 || h <= 0) {
+        return false;
+    }
 
     const int32_t row = (w * 3 + 3) & ~3;          /* BMP rows are 4-byte aligned */
     const uint32_t data = (uint32_t)(row * h);
     const uint32_t total = 54u + data;
 
     FILE *f = fopen(path, "wb");
-    if (!f) return false;
+    if (!f) {
+        return false;
+    }
 
     uint8_t hdr[54] = {0};
-    hdr[0] = 'B'; hdr[1] = 'M';
-    hdr[2] = (uint8_t)total; hdr[3] = (uint8_t)(total >> 8);
-    hdr[4] = (uint8_t)(total >> 16); hdr[5] = (uint8_t)(total >> 24);
+    hdr[0] = 'B';
+    hdr[1] = 'M';
+    hdr[2] = (uint8_t)total;
+    hdr[3] = (uint8_t)(total >> 8);
+    hdr[4] = (uint8_t)(total >> 16);
+    hdr[5] = (uint8_t)(total >> 24);
     hdr[10] = 54;
     hdr[14] = 40;
-    hdr[18] = (uint8_t)w; hdr[19] = (uint8_t)(w >> 8);
-    hdr[20] = (uint8_t)(w >> 16); hdr[21] = (uint8_t)(w >> 24);
-    hdr[22] = (uint8_t)h; hdr[23] = (uint8_t)(h >> 8);
-    hdr[24] = (uint8_t)(h >> 16); hdr[25] = (uint8_t)(h >> 24);
-    hdr[26] = 1; hdr[28] = 24;
-    hdr[34] = (uint8_t)data; hdr[35] = (uint8_t)(data >> 8);
-    hdr[36] = (uint8_t)(data >> 16); hdr[37] = (uint8_t)(data >> 24);
+    hdr[18] = (uint8_t)w;
+    hdr[19] = (uint8_t)(w >> 8);
+    hdr[20] = (uint8_t)(w >> 16);
+    hdr[21] = (uint8_t)(w >> 24);
+    hdr[22] = (uint8_t)h;
+    hdr[23] = (uint8_t)(h >> 8);
+    hdr[24] = (uint8_t)(h >> 16);
+    hdr[25] = (uint8_t)(h >> 24);
+    hdr[26] = 1;
+    hdr[28] = 24;
+    hdr[34] = (uint8_t)data;
+    hdr[35] = (uint8_t)(data >> 8);
+    hdr[36] = (uint8_t)(data >> 16);
+    hdr[37] = (uint8_t)(data >> 24);
     fwrite(hdr, 1, sizeof hdr, f);
 
     uint8_t *line = calloc(1, (size_t)row);
-    if (!line) { fclose(f); return false; }
+    if (!line) {
+        fclose(f);
+        return false;
+    }
     for (int32_t y = h - 1; y >= 0; y--) {        /* BMP is bottom-up */
         for (int32_t x = 0; x < w; x++) {
             uint16_t c = s_shadow[(size_t)y * (size_t)w + (size_t)x];
             uint8_t r5 = (uint8_t)((c >> 11) & 0x1f);
-            uint8_t g6 = (uint8_t)((c >> 5)  & 0x3f);
-            uint8_t b5 = (uint8_t)( c        & 0x1f);
+            uint8_t g6 = (uint8_t)((c >> 5) & 0x3f);
+            uint8_t b5 = (uint8_t)(c & 0x1f);
             line[x * 3 + 0] = (uint8_t)((b5 << 3) | (b5 >> 2));   /* BMP is BGR */
             line[x * 3 + 1] = (uint8_t)((g6 << 2) | (g6 >> 4));
             line[x * 3 + 2] = (uint8_t)((r5 << 3) | (r5 >> 2));

@@ -43,7 +43,9 @@ static __inline int FASTABS(int x)
  * the guard rather than a bare builtin -- the decoder does call it with 0. */
 static __inline int CLZ(int x)
 {
-    if (x == 0) return (int)(sizeof(int) * 8);
+    if (x == 0) {
+        return (int)(sizeof(int) * 8);
+    }
     return __builtin_clz((unsigned int)x);
 }
 

@@ -100,21 +100,26 @@ bool os_ui_sim_screenshot(const char *path);
  * pressed growth. Run after --shot navigation to exercise production layouts. */
 static void check_slider_ends(lv_obj_t *o, int *checked, int *bad)
 {
-    if (lv_obj_is_hidden(o)) return;
+    if (lv_obj_is_hidden(o)) {
+        return;
+    }
     if (lv_obj_check_type(o, &lv_slider_class)) {
         lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
         lv_obj_update_layout(o);
         int32_t saved = lv_slider_get_value(o);
         lv_state_t state = lv_obj_get_state(o);
         for (int pressed = 0; pressed < 2; pressed++) {
-            if (pressed) lv_obj_add_state(o, LV_STATE_PRESSED);
-            else lv_obj_remove_state(o, LV_STATE_PRESSED);
+            if (pressed) {
+                lv_obj_add_state(o, LV_STATE_PRESSED);
+            } else {
+                lv_obj_remove_state(o, LV_STATE_PRESSED);
+            }
             /* Finish the theme transition before measuring the grown knob. */
             usleep(350000);
             lv_anim_refr_now();
             for (int end = 0; end < 2; end++) {
-                lv_slider_set_value(o, end ? lv_slider_get_max_value(o) :
-                                    lv_slider_get_min_value(o), LV_ANIM_OFF);
+                lv_slider_set_value(
+                    o, end ? lv_slider_get_max_value(o) : lv_slider_get_min_value(o), LV_ANIM_OFF);
                 lv_obj_invalidate(o);
                 lv_refr_now(NULL);
                 lv_area_t knob = ((lv_slider_t *)o)->right_knob_area;
@@ -122,12 +127,11 @@ static void check_slider_ends(lv_obj_t *o, int *checked, int *bad)
                 lv_area_t parent;
                 lv_obj_get_coords(lv_obj_get_parent(o), &parent);
                 (*checked)++;
-                if (knob.x1 < parent.x1 || knob.x2 > parent.x2 ||
-                    knob.y1 < parent.y1 || knob.y2 > parent.y2) {
-                    printf("E slider-ends: end=%d pressed=%d knob=%d,%d..%d,%d parent=%d,%d..%d,%d\n",
-                           end, pressed, (int)knob.x1, (int)knob.y1,
-                           (int)knob.x2, (int)knob.y2, (int)parent.x1,
-                           (int)parent.y1, (int)parent.x2, (int)parent.y2);
+                if (knob.x1 < parent.x1 || knob.x2 > parent.x2 || knob.y1 < parent.y1 ||
+                    knob.y2 > parent.y2) {
+                    printf("E slider-ends: end=%d pressed=%d knob=%d,%d..%d,%d parent=%d,%d..%d,%d\n", end,
+                        pressed, (int)knob.x1, (int)knob.y1, (int)knob.x2, (int)knob.y2, (int)parent.x1,
+                        (int)parent.y1, (int)parent.x2, (int)parent.y2);
                     (*bad)++;
                 }
                 /* Staying inside the parent is not enough: at zero the knob
@@ -135,25 +139,30 @@ static void check_slider_ends(lv_obj_t *o, int *checked, int *bad)
                 lv_obj_t *container = lv_obj_get_parent(o);
                 for (uint32_t i = 0; i < lv_obj_get_child_count(container); i++) {
                     lv_obj_t *sibling = lv_obj_get_child(container, i);
-                    if (sibling == o || lv_obj_is_hidden(sibling)) continue;
+                    if (sibling == o || lv_obj_is_hidden(sibling)) {
+                        continue;
+                    }
                     lv_area_t sibling_coords;
                     lv_obj_get_coords(sibling, &sibling_coords);
                     if (knob.x1 <= sibling_coords.x2 && knob.x2 >= sibling_coords.x1 &&
                         knob.y1 <= sibling_coords.y2 && knob.y2 >= sibling_coords.y1) {
-                        printf("E slider-ends: end=%d pressed=%d knob overlaps sibling %u\n",
-                               end, pressed, (unsigned)i);
+                        printf("E slider-ends: end=%d pressed=%d knob overlaps sibling %u\n", end, pressed,
+                            (unsigned)i);
                         (*bad)++;
                     }
                 }
             }
         }
         lv_slider_set_value(o, saved, LV_ANIM_OFF);
-        if (!(state & LV_STATE_PRESSED)) lv_obj_remove_state(o, LV_STATE_PRESSED);
+        if (!(state & LV_STATE_PRESSED)) {
+            lv_obj_remove_state(o, LV_STATE_PRESSED);
+        }
         usleep(350000);
         lv_anim_refr_now();
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         check_slider_ends(lv_obj_get_child(o, i), checked, bad);
+    }
 }
 
 /* Largest scroll offset anywhere on the active screen. Reading it back beats
@@ -162,9 +171,12 @@ static void check_slider_ends(lv_obj_t *o, int *checked, int *bad)
 static void walk_scroll(lv_obj_t *o, int32_t *worst)
 {
     int32_t y = lv_obj_get_scroll_y(o);
-    if (y > *worst) *worst = y;
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    if (y > *worst) {
+        *worst = y;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         walk_scroll(lv_obj_get_child(o, i), worst);
+    }
 }
 
 /* Every LVGL turn in this file goes through here, holding the same lock the
@@ -200,7 +212,9 @@ static uint32_t sim_tick(void)
  * automated was exercising it. */
 static void thrash_scroll(lv_obj_t *o, int depth)
 {
-    if (!o || depth > 8) return;
+    if (!o || depth > 8) {
+        return;
+    }
     if (lv_obj_is_scrollable(o)) {
         for (int i = 0; i < 12; i++) {
             lv_obj_scroll_by(o, 0, -400, LV_ANIM_OFF);
@@ -211,10 +225,10 @@ static void thrash_scroll(lv_obj_t *o, int depth)
             sim_tick();
         }
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         thrash_scroll(lv_obj_get_child(o, i), depth + 1);
+    }
 }
-
 
 /* Scrolling that does not scroll is the failure this misses otherwise.
  *
@@ -243,8 +257,12 @@ static void check_clipping(lv_obj_t *o, const char *app)
          * the one real finding under four false ones. */
         const char *t = lv_label_get_text(o);
         bool readable = false;
-        for (const char *c = t ? t : ""; *c; c++)
-            if ((*c >= 'A' && *c <= 'z') || (*c >= '0' && *c <= '9')) { readable = true; break; }
+        for (const char *c = t ? t : ""; *c; c++) {
+            if ((*c >= 'A' && *c <= 'z') || (*c >= '0' && *c <= '9')) {
+                readable = true;
+                break;
+            }
+        }
         if (readable && (lm == LV_LABEL_LONG_MODE_CLIP || lm == LV_LABEL_LONG_MODE_WRAP)) {
             lv_obj_t *par = lv_obj_get_parent(o);
             if (par) {
@@ -252,15 +270,15 @@ static void check_clipping(lv_obj_t *o, const char *app)
                 if (pw > 0 && w > pw + 2) {
                     char txt[40];
                     snprintf(txt, sizeof txt, "%s", lv_label_get_text(o));
-                    printf("E clip: %-11s label %d px in a %d px box: \"%s\"\n",
-                           app, (int)w, (int)pw, txt);
+                    printf("E clip: %-11s label %d px in a %d px box: \"%s\"\n", app, (int)w, (int)pw, txt);
                     s_clip_bad++;
                 }
             }
         }
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         check_clipping(lv_obj_get_child(o, i), app);
+    }
 }
 
 /* TEXT THAT RUNS OFF THE SCREEN.
@@ -293,17 +311,16 @@ static bool scrolls_horizontally(lv_obj_t *o)
          * the entire OS — the negative control's label at x = -400 produced
          * nothing. What matters is whether there is real content to the side,
          * which is what a horizontal scroller actually has. */
-        if (lv_obj_is_scrollable(p) &&
-            (lv_obj_get_scroll_left(p) > 0 || lv_obj_get_scroll_right(p) > 0))
+        if (lv_obj_is_scrollable(p) && (lv_obj_get_scroll_left(p) > 0 || lv_obj_get_scroll_right(p) > 0)) {
             return true;
+        }
     }
     return false;
 }
 
 static void check_offscreen(lv_obj_t *o, const char *app, const char *lang)
 {
-    if (lv_obj_check_type(o, &lv_label_class) &&
-        !lv_obj_is_hidden(o)) {
+    if (lv_obj_check_type(o, &lv_label_class) && !lv_obj_is_hidden(o)) {
         const char *t = lv_label_get_text(o);
         if (t && t[0] && !scrolls_horizontally(o)) {
             lv_area_t a;
@@ -313,14 +330,15 @@ static void check_offscreen(lv_obj_t *o, const char *app, const char *lang)
             if (a.x1 < -2 || a.x2 > scr + 2) {
                 char txt[40];
                 snprintf(txt, sizeof txt, "%s", t);
-                printf("E offscreen: %-11s %s  x %d..%d of %d: \"%s\"\n",
-                       app, lang, (int)a.x1, (int)a.x2, (int)scr, txt);
+                printf("E offscreen: %-11s %s  x %d..%d of %d: \"%s\"\n", app, lang, (int)a.x1, (int)a.x2,
+                    (int)scr, txt);
                 s_offscreen++;
             }
         }
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         check_offscreen(lv_obj_get_child(o, i), app, lang);
+    }
 }
 
 /* A row you cannot tap.
@@ -358,9 +376,10 @@ static int s_dead_zone;
  * screen is just a layout container with room around it. */
 static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int depth)
 {
-    if (!o || depth > 12) return;
-    bool clickable = lv_obj_is_clickable(o) &&
-                     !lv_obj_is_hidden(o);
+    if (!o || depth > 12) {
+        return;
+    }
+    bool clickable = lv_obj_is_clickable(o) && !lv_obj_is_hidden(o);
     bool handles = clickable && has_any_cb(o);
 
     if (owner && clickable && !handles) {
@@ -375,17 +394,17 @@ static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int 
          * a fixed number would mean this check was subtly stricter on one. */
         long strip = (long)board_info()->screen_w * 240;
         if (theirs > 0 && theirs <= strip && mine * 2 >= theirs) {
-            printf("E tap: %-11s %dx%d inert box swallows %ld%% of a %dx%d control\n",
-                   app, (int)lv_area_get_width(&a), (int)lv_area_get_height(&a),
-                   mine * 100 / theirs,
-                   (int)lv_area_get_width(&b), (int)lv_area_get_height(&b));
+            printf("E tap: %-11s %dx%d inert box swallows %ld%% of a %dx%d control\n", app,
+                (int)lv_area_get_width(&a), (int)lv_area_get_height(&a), mine * 100 / theirs,
+                (int)lv_area_get_width(&b), (int)lv_area_get_height(&b));
             s_dead_zone++;
         }
     }
 
     lv_obj_t *next = handles ? o : owner;
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         check_dead_zones(lv_obj_get_child(o, i), app, next, depth + 1);
+    }
 }
 
 /* --------------------------------------------------------------- touch
@@ -438,22 +457,33 @@ static int s_touch_grown;
 #define SHAPE_BUCKET 8
 #define SHAPE_MAX    256
 
-static struct { const char *app; int w, h; } s_shapes[SHAPE_MAX];
+static struct {
+    const char *app;
+    int w, h;
+} s_shapes[SHAPE_MAX];
 static int s_nshapes;
 
 /* True if this (app, size) has not been seen this run. */
 static bool shape_is_new(const char *app, int w, int h)
 {
     int wb = w / SHAPE_BUCKET, hb = h / SHAPE_BUCKET;
-    for (int i = 0; i < s_nshapes; i++)
-        if (s_shapes[i].w == wb && s_shapes[i].h == hb &&
-            !strcmp(s_shapes[i].app, app)) return false;
-    if (s_nshapes < SHAPE_MAX)
+    for (int i = 0; i < s_nshapes; i++) {
+        if (s_shapes[i].w == wb && s_shapes[i].h == hb && !strcmp(s_shapes[i].app, app)) {
+            return false;
+        }
+    }
+    if (s_nshapes < SHAPE_MAX) {
         s_shapes[s_nshapes++] = (typeof(*s_shapes)){app, wb, hb};
+    }
     return true;
 }
 
-static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[] = {
+static struct {
+    const char *app;
+    int max;
+    bool soft;
+    int seen;
+} TOUCH_BASELINE[] = {
     /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
      * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
      * the panel is the width it is — see DAY_ROW in app_calendar.c. */
@@ -462,16 +492,22 @@ static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[
      * screen has. Portrait basic is five rows in the half of the key area the
      * scientific layout uses for its functions -- left empty on purpose so
      * switching modes never moves a key -- which leaves 83. */
-    {"calendar",    2}, {"maps",        0}, {"settings",    1},
-    {"calculator",  2},
+    {"calendar", 2},
+    {"maps", 0},
+    {"settings", 1},
+    {"calculator", 2},
 };
 
 static int s_touch_unbaselined;
 
 static void touch_tally(const char *app)
 {
-    for (size_t i = 0; i < sizeof TOUCH_BASELINE / sizeof *TOUCH_BASELINE; i++)
-        if (!strcmp(TOUCH_BASELINE[i].app, app)) { TOUCH_BASELINE[i].seen++; return; }
+    for (size_t i = 0; i < sizeof TOUCH_BASELINE / sizeof *TOUCH_BASELINE; i++) {
+        if (!strcmp(TOUCH_BASELINE[i].app, app)) {
+            TOUCH_BASELINE[i].seen++;
+            return;
+        }
+    }
     /* No row means this app has never had one under the floor, so its baseline
      * is zero and this is a regression. Counted once per app, not per finding. */
     s_touch_unbaselined++;
@@ -481,20 +517,22 @@ static void touch_tally(const char *app)
 static int touch_verdict(void)
 {
     int grown = s_touch_unbaselined ? 1 : 0;
-    if (s_touch_unbaselined)
-        printf("E touch: %d control(s) under the floor in app(s) with no "
-               "baseline row -- fix them, or add the row and say why\n",
-               s_touch_unbaselined);
+    if (s_touch_unbaselined) {
+        printf(
+            "E touch: %d control(s) under the floor in app(s) with no "
+            "baseline row -- fix them, or add the row and say why\n",
+            s_touch_unbaselined);
+    }
 
     for (size_t i = 0; i < sizeof TOUCH_BASELINE / sizeof *TOUCH_BASELINE; i++) {
         int seen = TOUCH_BASELINE[i].seen, max = TOUCH_BASELINE[i].max;
         if (seen > max) {
-            printf("E touch: %-11s has %d control(s) under %d px, baseline %d\n",
-                   TOUCH_BASELINE[i].app, seen, TOUCH_FLOOR, max);
+            printf("E touch: %-11s has %d control(s) under %d px, baseline %d\n", TOUCH_BASELINE[i].app, seen,
+                TOUCH_FLOOR, max);
             grown++;
         } else if (seen < max && !TOUCH_BASELINE[i].soft) {
-            printf("I touch: %-11s is down to %d from %d -- lower the baseline\n",
-                   TOUCH_BASELINE[i].app, seen, max);
+            printf("I touch: %-11s is down to %d from %d -- lower the baseline\n", TOUCH_BASELINE[i].app,
+                seen, max);
         }
     }
     return grown;
@@ -508,23 +546,29 @@ static const char *touch_name(lv_obj_t *o, char *buf, size_t n)
         lv_obj_t *c = lv_obj_get_child(o, i);
         if (lv_obj_check_type(c, &lv_label_class)) {
             const char *t = lv_label_get_text(c);
-            if (t && t[0]) { snprintf(buf, n, "\"%s\"", t); return buf; }
+            if (t && t[0]) {
+                snprintf(buf, n, "\"%s\"", t);
+                return buf;
+            }
         }
     }
     if (lv_obj_check_type(o, &lv_label_class)) {
         const char *t = lv_label_get_text(o);
-        if (t && t[0]) { snprintf(buf, n, "\"%s\"", t); return buf; }
+        if (t && t[0]) {
+            snprintf(buf, n, "\"%s\"", t);
+            return buf;
+        }
     }
     return "unlabelled";
 }
 
 static void check_touch(lv_obj_t *o, const char *app, const char *where, int depth)
 {
-    if (!o || depth > 12) return;
+    if (!o || depth > 12) {
+        return;
+    }
 
-    if (!lv_obj_is_hidden(o) &&
-        lv_obj_is_clickable(o) && has_any_cb(o) &&
-        !os_touch_is_exempt(o)) {
+    if (!lv_obj_is_hidden(o) && lv_obj_is_clickable(o) && has_any_cb(o) && !os_touch_is_exempt(o)) {
         lv_area_t a;
         lv_obj_get_click_area(o, &a);
         int32_t w = lv_area_get_width(&a), h = lv_area_get_height(&a);
@@ -536,16 +580,18 @@ static void check_touch(lv_obj_t *o, const char *app, const char *where, int dep
              * nothing else; two apps reported the identical shape and neither
              * could be found from the line. The top-left corner is what lets a
              * reader put a finger on it in a screenshot. */
-            printf("E touch: %-11s %-8s %3dx%-3d @%d,%d %s\n", app, where,
-                   (int)w, (int)h, (int)a.x1, (int)a.y1,
-                   touch_name(o, nm, sizeof nm));
+            printf("E touch: %-11s %-8s %3dx%-3d @%d,%d %s\n", app, where, (int)w, (int)h, (int)a.x1,
+                (int)a.y1, touch_name(o, nm, sizeof nm));
             s_small_target++;
-            if (shape_is_new(app, (int)w, (int)h)) touch_tally(app);
+            if (shape_is_new(app, (int)w, (int)h)) {
+                touch_tally(app);
+            }
         }
     }
 
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         check_touch(lv_obj_get_child(o, i), app, where, depth + 1);
+    }
 }
 
 /* "camera" is not enough to act on: the sweep CLICKS, so by the time this runs
@@ -558,14 +604,19 @@ static const char *scroll_where(const char *app)
 {
     static char buf[48];
     int d = os_view_depth();
-    if (d <= 1) snprintf(buf, sizeof buf, "%s", app);
-    else        snprintf(buf, sizeof buf, "%s (%d deep)", app, d);
+    if (d <= 1) {
+        snprintf(buf, sizeof buf, "%s", app);
+    } else {
+        snprintf(buf, sizeof buf, "%s (%d deep)", app, d);
+    }
     return buf;
 }
 
 static void check_scroll(lv_obj_t *o, const char *where, int depth)
 {
-    if (!o || depth > 8) return;
+    if (!o || depth > 8) {
+        return;
+    }
     if (!lv_obj_is_hidden(o)) {
         /* Measure a settled layout. Idempotent, and free on a screen that is
          * already settled -- but a geometry check has no business reading
@@ -612,15 +663,13 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
         bool scaled_child = false;
         for (uint32_t ci = 0; ci < lv_obj_get_child_count(o); ci++) {
             lv_obj_t *c = lv_obj_get_child(o, (int32_t)ci);
-            if (lv_obj_check_type(c, &lv_image_class) &&
-                lv_image_get_scale(c) != LV_SCALE_NONE) {
+            if (lv_obj_check_type(c, &lv_image_class) && lv_image_get_scale(c) != LV_SCALE_NONE) {
                 scaled_child = true;
                 break;
             }
         }
 
-        if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0 &&
-            !pans && !scaled_child) {
+        if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0 && !pans && !scaled_child) {
             if (!lv_obj_is_scrollable(o)) {
                 /* THE bug: content below the fold and no way to reach it. It
                  * is not flagged scrollable, so a check that only looks at
@@ -633,33 +682,38 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
                  * position and child count are enough to find the object in
                  * the source. The class name is not available: lv_obj_class_t
                  * is opaque outside LVGL. */
-                printf("E scroll: %s has %d px below the fold and is not scrollable"
-                       "  [%dx%d @%d,%d, %d children]\n",
-                       where, (int)below, (int)w, (int)h,
-                       (int)lv_obj_get_x(o), (int)lv_obj_get_y(o),
-                       (int)lv_obj_get_child_count(o));
+                printf(
+                    "E scroll: %s has %d px below the fold and is not scrollable"
+                    "  [%dx%d @%d,%d, %d children]\n",
+                    where, (int)below, (int)w, (int)h, (int)lv_obj_get_x(o), (int)lv_obj_get_y(o),
+                    (int)lv_obj_get_child_count(o));
                 /* The first words found inside, which name the screen faster
                  * than any amount of geometry does. */
                 {
-                    lv_obj_t *st[24]; int sp = 0; st[sp++] = o;
+                    lv_obj_t *st[24];
+                    int sp = 0;
+                    st[sp++] = o;
                     while (sp > 0) {
                         lv_obj_t *c = st[--sp];
                         if (lv_obj_check_type(c, &lv_label_class)) {
                             const char *t = lv_label_get_text(c);
-                            if (t && t[0]) { printf("        text: \"%.40s\"\n", t); break; }
+                            if (t && t[0]) {
+                                printf("        text: \"%.40s\"\n", t);
+                                break;
+                            }
                         }
-                        for (uint32_t k = 0; k < lv_obj_get_child_count(c) && sp < 24; k++)
+                        for (uint32_t k = 0; k < lv_obj_get_child_count(c) && sp < 24; k++) {
                             st[sp++] = lv_obj_get_child(c, (int32_t)k);
+                        }
                     }
                 }
                 /* And what is inside it. The container's own geometry says
                  * where the overflow is; the children say what caused it. */
                 for (uint32_t ci = 0; ci < lv_obj_get_child_count(o) && ci < 6; ci++) {
                     lv_obj_t *c = lv_obj_get_child(o, (int32_t)ci);
-                    printf("        child %u: %dx%d @%d,%d  %s\n", ci,
-                           (int)lv_obj_get_width(c), (int)lv_obj_get_height(c),
-                           (int)lv_obj_get_x(c), (int)lv_obj_get_y(c),
-                           lv_obj_is_scrollable(c) ? "scrollable" : "fixed");
+                    printf("        child %u: %dx%d @%d,%d  %s\n", ci, (int)lv_obj_get_width(c),
+                        (int)lv_obj_get_height(c), (int)lv_obj_get_x(c), (int)lv_obj_get_y(c),
+                        lv_obj_is_scrollable(c) ? "scrollable" : "fixed");
                 }
                 s_scroll_stuck++;
             } else {
@@ -667,8 +721,7 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
                 lv_obj_scroll_by(o, 0, -below, LV_ANIM_OFF);
                 sim_tick();
                 if (lv_obj_get_scroll_y(o) == before) {
-                    printf("E scroll: %s is scrollable but will not move %d px\n",
-                           where, (int)below);
+                    printf("E scroll: %s is scrollable but will not move %d px\n", where, (int)below);
                     s_scroll_stuck++;
                 }
                 lv_obj_scroll_to_y(o, before, LV_ANIM_OFF);
@@ -676,17 +729,22 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
             }
         }
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         check_scroll(lv_obj_get_child(o, i), where, depth + 1);
+    }
 }
 
 /* Collect clickable descendants, breadth-ish, up to a cap. */
 static int collect(lv_obj_t *o, lv_obj_t **out, int n, int max, int depth)
 {
-    if (!o || n >= max || depth > 8) return n;
+    if (!o || n >= max || depth > 8) {
+        return n;
+    }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o) && n < max; i++) {
         lv_obj_t *c = lv_obj_get_child(o, i);
-        if (lv_obj_is_clickable(c)) out[n++] = c;
+        if (lv_obj_is_clickable(c)) {
+            out[n++] = c;
+        }
         n = collect(c, out, n, max, depth + 1);
     }
     return n;
@@ -694,10 +752,13 @@ static int collect(lv_obj_t *o, lv_obj_t **out, int n, int max, int depth)
 
 static int count_objects(lv_obj_t *o)
 {
-    if (!o) return 0;
+    if (!o) {
+        return 0;
+    }
     int n = 1;
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         n += count_objects(lv_obj_get_child(o, i));
+    }
     return n;
 }
 
@@ -719,17 +780,25 @@ static bool virtual_list_has_index(lv_obj_t *list, int index)
     snprintf(expected, sizeof expected, "%d", index);
     for (uint32_t i = 0; i < lv_obj_get_child_count(list); i++) {
         lv_obj_t *row = lv_obj_get_child(list, i);
-        if (lv_obj_get_child_count(row) == 0) continue; /* logical extent */
+        if (lv_obj_get_child_count(row) == 0) {
+            continue; /* logical extent */
+        }
         lv_obj_t *label = lv_obj_get_child(row, 0);
-        if (strcmp(lv_label_get_text(label), expected) == 0) return true;
+        if (strcmp(lv_label_get_text(label), expected) == 0) {
+            return true;
+        }
     }
     return false;
 }
 
 static int run_os_list_test(void)
 {
-    for (int f = 0; f < 3000 && os_app_count() == 0; f++) settle(1);
-    if (!os_app_count()) return 1;
+    for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
+        settle(1);
+    }
+    if (!os_app_count()) {
+        return 1;
+    }
     harness_unlock();
     os_ui_lock();
     lv_obj_t *list = os_list_create(lv_screen_active());
@@ -755,7 +824,9 @@ static int run_os_list_test(void)
     }
     lv_obj_delete(list);
     os_ui_unlock();
-    if (!bad) printf("I os-list: 5,000 rows, bounded window, direct jumps and reset passed\n");
+    if (!bad) {
+        printf("I os-list: 5,000 rows, bounded window, direct jumps and reset passed\n");
+    }
     return bad ? 1 : 0;
 }
 
@@ -812,16 +883,22 @@ static void start_shell(void)
      * click through the sheet. */
     {
         const char *lr = getenv("AETHER_SIM_AIR_LR");
-        if (lr && !strcmp(lr, "adsb")) svc_air_set_lr(SVC_AIR_LR_ADSB);
-        else if (lr && !strcmp(lr, "fsk")) svc_air_set_lr(SVC_AIR_LR_FSK);
-        else if (lr && !strcmp(lr, "fanet")) svc_air_set_lr(SVC_AIR_LR_FANET);
+        if (lr && !strcmp(lr, "adsb")) {
+            svc_air_set_lr(SVC_AIR_LR_ADSB);
+        } else if (lr && !strcmp(lr, "fsk")) {
+            svc_air_set_lr(SVC_AIR_LR_FSK);
+        } else if (lr && !strcmp(lr, "fanet")) {
+            svc_air_set_lr(SVC_AIR_LR_FANET);
+        }
     }
     app_ble_register();
     app_wifi_register();
     app_net_register();
     app_nfc_register();
     app_walkie_register();
-    if(board_info()->target==BOARD_TARGET_T_DISPLAY_P4_AIR) app_infrared_register();
+    if (board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR) {
+        app_infrared_register();
+    }
     app_subghz_register();
     app_espectro_register();
     app_updates_register();
@@ -842,7 +919,9 @@ static void start_shell(void)
      * aircraft table too, and a map has no business switching a radio on.
      * It is the user's to switch off, so ask before starting it; os_core
      * watches the same flag and starts or stops it when it changes. */
-    if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) svc_scan_start();
+    if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) {
+        svc_scan_start();
+    }
     svc_timer_init();
     svc_alarms_init();  /* alarms ring with the app closed */
     svc_calendar_init(); /* event reminders, and the birthday check */
@@ -868,12 +947,14 @@ static int s_audit_bad;
 /* Set while walking lv_layer_top(), so audit_text can apply the extra rule that
  * only holds there. */
 static bool s_on_top_layer;
-static int  s_theme_bad;
+static int s_theme_bad;
 
-static void audit_text(const char *txt, const lv_font_t *font,
-                       const char *app, const char *lang, const char *where)
+static void audit_text(
+    const char *txt, const lv_font_t *font, const char *app, const char *lang, const char *where)
 {
-    if (txt == NULL || font == NULL || txt[0] == '\0') return;
+    if (txt == NULL || font == NULL || txt[0] == '\0') {
+        return;
+    }
 
     /* THE CAUSE, not just the symptom.
      *
@@ -896,15 +977,22 @@ static void audit_text(const char *txt, const lv_font_t *font,
          * click of every sweep, and 6976 copies of six problems is a report
          * nobody reads. */
         static char seen[24][48];
-        static int  seen_n;
+        static int seen_n;
         bool dup = false;
-        for (int k = 0; k < seen_n; k++)
-            if (strncmp(seen[k], txt, sizeof seen[0] - 1) == 0) { dup = true; break; }
+        for (int k = 0; k < seen_n; k++) {
+            if (strncmp(seen[k], txt, sizeof seen[0] - 1) == 0) {
+                dup = true;
+                break;
+            }
+        }
         if (!dup) {
-            if (seen_n < 24) snprintf(seen[seen_n++], sizeof seen[0], "%s", txt);
-            printf("E theme: %-10s %s  %s on lv_layer_top() uses LVGL's default font, "
-                   "not ours — Latin-1 renders as boxes: \"%s\"\n",
-                   app, lang, where, txt);
+            if (seen_n < 24) {
+                snprintf(seen[seen_n++], sizeof seen[0], "%s", txt);
+            }
+            printf(
+                "E theme: %-10s %s  %s on lv_layer_top() uses LVGL's default font, "
+                "not ours — Latin-1 renders as boxes: \"%s\"\n",
+                app, lang, where, txt);
             s_theme_bad++;
         }
         return;
@@ -913,11 +1001,12 @@ static void audit_text(const char *txt, const lv_font_t *font,
     uint32_t i = 0;
     while (txt[i]) {
         const uint32_t cp = lv_text_encoded_next(txt, &i);
-        if (cp < 0x20) continue;
+        if (cp < 0x20) {
+            continue;
+        }
         lv_font_glyph_dsc_t g;
         if (!lv_font_get_glyph_dsc(font, &g, cp, 0)) {
-            printf("E font: %-10s %s  U+%04X missing  in %s \"%s\"\n",
-                   app, lang, cp, where, txt);
+            printf("E font: %-10s %s  U+%04X missing  in %s \"%s\"\n", app, lang, cp, where, txt);
             s_audit_bad++;
             return;             /* one report per string is enough to act on */
         }
@@ -931,8 +1020,7 @@ static void audit_text(const char *txt, const lv_font_t *font,
  * findings with nothing wrong. */
 static lv_part_t text_part(lv_obj_t *o)
 {
-    return lv_obj_check_type(o, &lv_buttonmatrix_class) ? LV_PART_ITEMS
-                                                        : LV_PART_MAIN;
+    return lv_obj_check_type(o, &lv_buttonmatrix_class) ? LV_PART_ITEMS : LV_PART_MAIN;
 }
 
 static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
@@ -950,8 +1038,9 @@ static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
         /* Keyboards and keypads. Their text lives in a map, not in children,
          * so a walker that only recurses finds nothing at all here. */
         const char *const *map = lv_buttonmatrix_get_map(o);
-        for (uint32_t i = 0; map && map[i] && map[i][0] != '\0'; i++)
+        for (uint32_t i = 0; map && map[i] && map[i][0] != '\0'; i++) {
             audit_text(map[i], font, app, lang, "key");
+        }
 
     } else if (lv_obj_check_type(o, &lv_dropdown_class)) {
         audit_text(lv_dropdown_get_options(o), font, app, lang, "dropdown");
@@ -964,8 +1053,9 @@ static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
         audit_text(lv_textarea_get_placeholder_text(o), font, app, lang, "placeholder");
     }
 
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         audit_obj(lv_obj_get_child(o, i), app, lang);
+    }
 }
 
 /* THE ACTIVE SCREEN IS NOT THE WHOLE UI.
@@ -1034,9 +1124,15 @@ static void sweep_apps(const char *tag)
         printf("I smoke: %-8s %-12s ", tag, a->id);
         fflush(stdout);
         os_app_open(a->id);
-        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 60; f++) {
+            sim_tick();
+            usleep(2000);
+        }
         thrash_scroll(lv_screen_active(), 0);
-        for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 30; f++) {
+            sim_tick();
+            usleep(2000);
+        }
         check_scroll(lv_screen_active(), scroll_where(a->id), 0);
         printf("ok (%d objects)", count_objects(lv_screen_active()));
 
@@ -1046,42 +1142,59 @@ static void sweep_apps(const char *tag)
          * rebuilds the tree, so yesterday's pointers are not safe. The
          * app is NOT re-opened per control — that was 24 full app
          * builds each and turned the run into minutes. */
-        lv_obj_t *raw[64];
-        int rn = collect(lv_screen_active(), raw, 0, 64, 0);
+            lv_obj_t *raw[64];
+            int rn = collect(lv_screen_active(), raw, 0, 64, 0);
         /* Drop the chrome. The status bar and the nav bar's back button
          * live above y=76, and clicking back would take the sweep straight
          * home to find nothing. */
-        lv_obj_t *ctl[64];
-        int n = 0;
-        for (int c = 0; c < rn; c++) {
-            lv_area_t ar;
-            lv_obj_get_coords(raw[c], &ar);
-            if (ar.y1 >= 76) ctl[n++] = raw[c];
-        }
-        if (slot >= n) break;
+            lv_obj_t *ctl[64];
+            int n = 0;
+            for (int c = 0; c < rn; c++) {
+                lv_area_t ar;
+                lv_obj_get_coords(raw[c], &ar);
+                if (ar.y1 >= 76) {
+                    ctl[n++] = raw[c];
+                }
+            }
+            if (slot >= n) {
+                break;
+            }
 
-        lv_obj_send_event(ctl[slot], LV_EVENT_CLICKED, NULL);
-        for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+            lv_obj_send_event(ctl[slot], LV_EVENT_CLICKED, NULL);
+            for (int f = 0; f < 25; f++) {
+                sim_tick();
+                usleep(1000);
+            }
 
         /* After EVERY click, not only when a subsection opened. A click that
          * raises a modal changes no view depth, and the modal is exactly the
          * thing a depth-only audit would never see. */
-        audit_all_layers(a->id, "tap");
+            audit_all_layers(a->id, "tap");
 
-        if (os_view_depth() <= 1) continue;   /* not a subsection */
+            if (os_view_depth() <= 1) {
+                continue;   /* not a subsection */
+            }
 
-        subs++;
-        subs_total++;
-        thrash_scroll(lv_screen_active(), 0);
-        for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
-        audit_all_layers(a->id, "sub");
-                check_scroll(lv_screen_active(), scroll_where(a->id), 0);
-        while (os_view_depth() > 1) {
-            os_view_pop();
-            for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
+            subs++;
+            subs_total++;
+            thrash_scroll(lv_screen_active(), 0);
+            for (int f = 0; f < 15; f++) {
+                sim_tick();
+                usleep(1000);
+            }
+            audit_all_layers(a->id, "sub");
+            check_scroll(lv_screen_active(), scroll_where(a->id), 0);
+            while (os_view_depth() > 1) {
+                os_view_pop();
+                for (int f = 0; f < 15; f++) {
+                    sim_tick();
+                    usleep(1000);
+                }
+            }
         }
+        if (subs) {
+            printf(" + %d subsection%s", subs, subs == 1 ? "" : "s");
         }
-        if (subs) printf(" + %d subsection%s", subs, subs == 1 ? "" : "s");
         printf("\n");
     }
     printf("I smoke: %s — %d subsections visited and scrolled.\n", tag, subs_total);
@@ -1097,44 +1210,66 @@ static void sweep_apps(const char *tag)
 static bool bmp_diff(const char *a_path, const char *b_path, long *diff, long *total)
 {
     FILE *a = fopen(a_path, "rb"), *b = fopen(b_path, "rb");
-    if (!a || !b) { if (a) fclose(a); if (b) fclose(b); return false; }
+    if (!a || !b) {
+        if (a) {
+            fclose(a);
+        }
+        if (b) {
+            fclose(b);
+        }
+        return false;
+    }
 
     unsigned char ha[54], hb[54];
     bool ok = fread(ha, 1, 54, a) == 54 && fread(hb, 1, 54, b) == 54;
     int w = 0, h = 0;
     if (ok) {
         int wa, wb, hga, hgb;
-        memcpy(&wa, ha + 18, 4); memcpy(&hga, ha + 22, 4);
-        memcpy(&wb, hb + 18, 4); memcpy(&hgb, hb + 22, 4);
+        memcpy(&wa, ha + 18, 4);
+        memcpy(&hga, ha + 22, 4);
+        memcpy(&wb, hb + 18, 4);
+        memcpy(&hgb, hb + 22, 4);
         if (wa != wb || hga != hgb) {
             /* Names the usual cause. Since the simulator can be either panel,
              * the commonest way to get here is running the goldens against the
              * one they were not recorded on -- which otherwise presents as
              * every scenario failing at once for no stated reason. */
-            printf("E compare: %dx%d vs %dx%d — different sizes, so nothing was "
-                   "compared (wrong --panel?)\n", wa, hga, wb, hgb);
+            printf(
+                "E compare: %dx%d vs %dx%d — different sizes, so nothing was "
+                "compared (wrong --panel?)\n",
+                wa, hga, wb, hgb);
             ok = false;
-        } else { w = wa; h = hga < 0 ? -hga : hga; }
+        } else {
+            w = wa;
+            h = hga < 0 ? -hga : hga;
+        }
     }
     if (ok) {
         size_t stride = ((size_t)w * 3 + 3) & ~(size_t)3;
         unsigned char *ra = malloc(stride), *rb = malloc(stride);
         *diff = 0;
         *total = (long)w * h;
-        if (!ra || !rb) ok = false;
+        if (!ra || !rb) {
+            ok = false;
+        }
         for (int y = 0; ok && y < h; y++) {
             if (fread(ra, 1, stride, a) != stride || fread(rb, 1, stride, b) != stride) {
-                ok = false; break;
+                ok = false;
+                break;
             }
-            for (int x = 0; x < w; x++)
-                if (memcmp(ra + (size_t)x * 3, rb + (size_t)x * 3, 3) != 0) (*diff)++;
+            for (int x = 0; x < w; x++) {
+                if (memcmp(ra + (size_t)x * 3, rb + (size_t)x * 3, 3) != 0) {
+                    (*diff)++;
+                }
+            }
         }
-        free(ra); free(rb);
+        free(ra);
+        free(rb);
     }
-    fclose(a); fclose(b);
+    fclose(a);
+    fclose(b);
     return ok;
 }
-
 
 /* ------------------------------------------------------------------ story
  *
@@ -1157,7 +1292,9 @@ static int s_story_fail;
 static void step(const char *what, bool ok)
 {
     printf("  %s %s\n", ok ? "✓" : "✗ FAIL:", what);
-    if (!ok) s_story_fail++;
+    if (!ok) {
+        s_story_fail++;
+    }
 }
 
 /* Does anything on screen say this? */
@@ -1165,16 +1302,20 @@ static bool screen_says(lv_obj_t *o, const char *needle)
 {
     if (lv_obj_check_type(o, &lv_label_class)) {
         const char *t = lv_label_get_text(o);
-        if (t && strstr(t, needle)) return true;
+        if (t && strstr(t, needle)) {
+            return true;
+        }
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
-        if (screen_says(lv_obj_get_child(o, i), needle)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        if (screen_says(lv_obj_get_child(o, i), needle)) {
+            return true;
+        }
+    }
     return false;
 }
 static bool says(const char *needle)
 {
-    return screen_says(lv_screen_active(), needle) ||
-           screen_says(lv_layer_top(), needle);
+    return screen_says(lv_screen_active(), needle) || screen_says(lv_layer_top(), needle);
 }
 
 /* Click whatever carries this text.
@@ -1188,11 +1329,15 @@ static lv_obj_t *find_by_text(lv_obj_t *o, const char *text)
 {
     if (lv_obj_check_type(o, &lv_label_class)) {
         const char *t = lv_label_get_text(o);
-        if (t && strcmp(t, text) == 0) return o;
+        if (t && strcmp(t, text) == 0) {
+            return o;
+        }
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         lv_obj_t *r = find_by_text(lv_obj_get_child(o, i), text);
-        if (r) return r;
+        if (r) {
+            return r;
+        }
     }
     return NULL;
 }
@@ -1200,7 +1345,9 @@ static lv_obj_t *find_by_text(lv_obj_t *o, const char *text)
 static bool click_text(const char *text)
 {
     lv_obj_t *l = find_by_text(lv_screen_active(), text);
-    if (!l) l = find_by_text(lv_layer_top(), text);
+    if (!l) {
+        l = find_by_text(lv_layer_top(), text);
+    }
     /* The label is inside the control; walk up to whatever takes the press. */
     for (lv_obj_t *o = l; o; o = lv_obj_get_parent(o)) {
         if (lv_obj_is_clickable(o)) {
@@ -1213,7 +1360,11 @@ static bool click_text(const char *text)
 
 static void settle(int frames)
 {
-    for (int f = 0; f < frames; f++) { os_ui_sim_pump(); sim_tick(); usleep(2000); }
+    for (int f = 0; f < frames; f++) {
+        os_ui_sim_pump();
+        sim_tick();
+        usleep(2000);
+    }
 }
 
 /* A TAP IS SHORT IN LVGL'S TIME, NOT IN FRAMES.
@@ -1234,7 +1385,9 @@ static void tap(int x, int y, int wait)
     const uint32_t t0 = lv_tick_get();
     for (int f = 0; f < TAP_HOLD_FRAMES; f++) {
         settle(1);
-        if (f >= 3 && lv_tick_elaps(t0) >= TAP_HOLD_MAX_MS) break;
+        if (f >= 3 && lv_tick_elaps(t0) >= TAP_HOLD_MAX_MS) {
+            break;
+        }
     }
     os_ui_sim_touch(x, y, false);
     settle(wait);
@@ -1246,56 +1399,67 @@ static void harness_unlock(void);
  * consecutive-digit regression happens before an expression reaches it. */
 static lv_obj_t *calculator_button(lv_obj_t *o, const char *text)
 {
-    if (!lv_obj_is_visible(o)) return NULL;
+    if (!lv_obj_is_visible(o)) {
+        return NULL;
+    }
     /* The readout can say "9" too. It is not the key labelled "9". */
-    if (lv_obj_check_type(o, &lv_button_class) && find_by_text(o, text)) return o;
+    if (lv_obj_check_type(o, &lv_button_class) && find_by_text(o, text)) {
+        return o;
+    }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         lv_obj_t *found = calculator_button(lv_obj_get_child(o, i), text);
-        if (found) return found;
+        if (found) {
+            return found;
+        }
     }
     return NULL;
 }
 
-static void calculator_case(const char *name, const char *const *keys,
-                            size_t count, const char *expected)
+static void calculator_case(const char *name, const char *const *keys, size_t count, const char *expected)
 {
     bool ok = click_text("AC");
     for (size_t i = 0; i < count; i++) {
         lv_obj_t *button = calculator_button(lv_screen_active(), keys[i]);
-        if (!button) { ok = false; continue; }
+        if (!button) {
+            ok = false;
+            continue;
+        }
         lv_obj_send_event(button, LV_EVENT_CLICKED, NULL);
     }
     lv_obj_t *readout = find_by_text(lv_screen_active(), expected);
-    step(name, ok && readout &&
-         lv_obj_get_style_text_font(readout, LV_PART_MAIN) == &aether_display_48);
+    step(name, ok && readout && lv_obj_get_style_text_font(readout, LV_PART_MAIN) == &aether_display_48);
 }
 
 static int run_calculator_test(void)
 {
-    for (int f = 0; f < 3000 && os_app_count() == 0; f++) settle(1);
-    if (!os_app_count()) return 1;
+    for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
+        settle(1);
+    }
+    if (!os_app_count()) {
+        return 1;
+    }
     harness_unlock();
     const int rot_was = os_ui_rotation_mode();
     const os_lang_t lang_was = os_i18n_lang();
     os_i18n_set_lang(OS_LANG_EN);
     step("simulator body font matches device", lv_theme_get_font_normal(NULL) == &aether_font_26);
-    step("readout fallbacks match device",
-         aether_display_20.fallback == &aether_font_16 &&
-         aether_display_28.fallback == &aether_font_20 &&
-         aether_display_48.fallback == &aether_font_32);
+    step("readout fallbacks match device", aether_display_20.fallback == &aether_font_16 &&
+                                               aether_display_28.fallback == &aether_font_20 &&
+                                               aether_display_48.fallback == &aether_font_32);
     step("all UI sizes have emoji fallback", aether_font_16.fallback &&
-         aether_font_16.fallback == aether_font_20.fallback &&
-         aether_font_16.fallback == aether_font_26.fallback &&
-         aether_font_16.fallback == aether_font_32.fallback);
+                                                 aether_font_16.fallback == aether_font_20.fallback &&
+                                                 aether_font_16.fallback == aether_font_26.fallback &&
+                                                 aether_font_16.fallback == aether_font_32.fallback);
     for (int wide = 0; wide < 2; wide++) {
         os_ui_set_rotation_mode(wide ? 90 : 0);
         os_app_open("calculator");
         settle(40);
         printf("calculator: %s\n", wide ? "landscape" : "portrait");
-#define CALC_CASE(name, expected, ...) do { \
-    const char *const keys[] = {__VA_ARGS__}; \
-    calculator_case(name, keys, sizeof keys / sizeof keys[0], expected); \
-} while (0)
+#define CALC_CASE(name, expected, ...)                                       \
+    do {                                                                     \
+        const char *const keys[] = {__VA_ARGS__};                            \
+        calculator_case(name, keys, sizeof keys / sizeof keys[0], expected); \
+    } while (0)
         CALC_CASE("consecutive digits", "999", "9", "9", "9");
         CALC_CASE("evaluate consecutive digits", "999", "9", "9", "9", "=");
         CALC_CASE("decimal literal", "12.34", "1", "2", ".", "3", "4");
@@ -1332,8 +1496,12 @@ static int run_calculator_test(void)
 
 static int run_remoteid_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
-    if (!os_app_count()) return 1;
+    for (int f = 0; f < 3000 && !os_app_count(); f++) {
+        settle(1);
+    }
+    if (!os_app_count()) {
+        return 1;
+    }
     harness_unlock();
     int rot_was = os_ui_rotation_mode();
     os_lang_t lang_was = os_i18n_lang();
@@ -1353,7 +1521,9 @@ static int run_remoteid_test(void)
     }
     /* Use the checked-in, explicitly synthetic corpus. */
     const char *corpus = getenv("AETHER_REMOTEID_TEST_FEED");
-    if (!corpus) corpus = "../test/ui/feeds/two.txt";
+    if (!corpus) {
+        corpus = "../test/ui/feeds/two.txt";
+    }
     setenv("AETHER_SCAN_FEED", corpus, 1);
     settle(1800); /* receiver poll and banner expiry */
     for (int wide = 0; wide < 2; wide++) {
@@ -1361,34 +1531,40 @@ static int run_remoteid_test(void)
         os_app_open("traffic");
         settle(650);
         step("compact summary has separate aircraft and position counters",
-             says("Aircraft") && says("With position") && !says("SOURCE:") && !says("Bridge age:"));
+            says("Aircraft") && says("With position") && !says("SOURCE:") && !says("Bridge age:"));
         step("aircraft count matches the actual table", svc_scan_aircraft()->n == 2);
         lv_obj_t *first = find_by_text(lv_screen_active(), "SYNTH-ALPHA-0001");
         settle(650);
-        step("receiver refresh preserves aircraft rows", first &&
-             first == find_by_text(lv_screen_active(), "SYNTH-ALPHA-0001"));
+        step("receiver refresh preserves aircraft rows",
+            first && first == find_by_text(lv_screen_active(), "SYNTH-ALPHA-0001"));
         step("aircraft row still opens detail", click_text("SYNTH-ALPHA-0001") && os_view_depth() == 2);
         step("detail shows the declared Remote ID aircraft type", says("Helicopter/Multirotor"));
         os_view_pop();
         app_maps_focus(40.4172, -3.6928, "SYNTH-BRAVO-0002");
-        os_app_open("maps"); settle(650);
-        step("map opens full aircraft detail", click_text("View aircraft") &&
-             !strcmp(os_app_current(), "traffic") && os_view_depth() == 2);
-        os_view_pop(); settle(100);
-        step("aircraft Back restores map and selection", !strcmp(os_app_current(), "maps") &&
-             says("SYNTH-BRAVO-0002") && app_maps_sim_zoom()==14);
-        step("aircraft explicit return restores map", click_text("View aircraft") &&
-             click_text("Back to map") && !strcmp(os_app_current(), "maps"));
+        os_app_open("maps");
+        settle(650);
+        step("map opens full aircraft detail",
+            click_text("View aircraft") && !strcmp(os_app_current(), "traffic") && os_view_depth() == 2);
+        os_view_pop();
+        settle(100);
+        step("aircraft Back restores map and selection",
+            !strcmp(os_app_current(), "maps") && says("SYNTH-BRAVO-0002") && app_maps_sim_zoom() == 14);
+        step("aircraft explicit return restores map",
+            click_text("View aircraft") && click_text("Back to map") && !strcmp(os_app_current(), "maps"));
         os_app_open("traffic");
         os_radio_set(OS_RADIO_RID, false);
         settle(650);
         step("with nothing listening the app stays and says so",
-             !strcmp(os_app_current(), "traffic") && says("Nothing is listening"));
+            !strcmp(os_app_current(), "traffic") && says("Nothing is listening"));
         os_radio_set(OS_RADIO_RID, true);
         os_app_home();
     }
-    if (feed_was) { setenv("AETHER_SCAN_FEED", feed_was, 1); free(feed_was); }
-    else unsetenv("AETHER_SCAN_FEED");
+    if (feed_was) {
+        setenv("AETHER_SCAN_FEED", feed_was, 1);
+        free(feed_was);
+    } else {
+        unsetenv("AETHER_SCAN_FEED");
+    }
     os_radio_set(OS_RADIO_RID, radio_was);
     os_ui_set_rotation_mode(rot_was);
     os_i18n_set_lang(lang_was);
@@ -1409,24 +1585,31 @@ static int run_story(void)
      * AETHER_SCAN_FEED set would fly through an empty sky and fail steps that
      * say nothing about a missing file. */
     const char *feed = getenv("AETHER_SCAN_FEED");
-    if (!feed) feed = "../test/ui/feeds/story.txt";
+    if (!feed) {
+        feed = "../test/ui/feeds/story.txt";
+    }
 
     /* And say so out loud rather than asserting our way to it. A story that
      * cannot open its corpus is not a failing story, it is a broken harness,
      * and the two should not look the same. */
     FILE *probe = fopen(feed, "r");
     if (!probe) {
-        printf("story: cannot open the radio feed '%s' (%s).\n"
-               "       Run from sim/, or point AETHER_SCAN_FEED at a corpus in\n"
-               "       test/ui/feeds/. Every aircraft step below would fail for\n"
-               "       this reason alone.\n", feed, strerror(errno));
+        printf(
+            "story: cannot open the radio feed '%s' (%s).\n"
+            "       Run from sim/, or point AETHER_SCAN_FEED at a corpus in\n"
+            "       test/ui/feeds/. Every aircraft step below would fail for\n"
+            "       this reason alone.\n",
+            feed, strerror(errno));
         return 1;
     }
     fclose(probe);
 
     setenv("AETHER_SCAN_FEED", "/nonexistent-empty-sky", 1);
 
-    for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
+    for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
+        sim_tick();
+        usleep(2000);
+    }
     step("the shell starts", os_app_count() > 0);
 
     /* TURN IT OVER AND BACK WHILE IT IS STILL LOCKED, before anything else.
@@ -1457,7 +1640,7 @@ static int run_story(void)
      * hundred of them, so 200 is a threshold with room on both sides rather
      * than a number that happens to pass. */
     step("a turn and a turn back, while locked, does not mislay the shell",
-         count_objects(lv_screen_active()) > 200);
+        count_objects(lv_screen_active()) > 200);
     os_app_home();
     settle(300);
     step("Home is in front", strcmp(os_app_current(), "launcher") == 0);
@@ -1471,8 +1654,7 @@ static int run_story(void)
     const rid_table_t *rt = svc_scan_aircraft();
     step("three aircraft were heard", rt->n == 3);
     step("...and neither reached the Bluetooth device list",
-         svc_scan_devices()->n == 0 ||
-         !screen_says(lv_screen_active(), "SYNTH-"));
+        svc_scan_devices()->n == 0 || !screen_says(lv_screen_active(), "SYNTH-"));
 
     /* The point of the notification: it arrives with the app CLOSED. */
     step("a new aircraft was announced", os_notify_unread() > 0);
@@ -1508,8 +1690,7 @@ static int run_story(void)
     settle(500);
     step("the Map button is there and works", went);
     step("the map opens", strcmp(os_app_current(), "maps") == 0);
-    step("...and its card is about the aircraft we came from",
-         says("SYNTH-ALPHA-0001"));
+    step("...and its card is about the aircraft we came from", says("SYNTH-ALPHA-0001"));
 
     /* Now the same journey for the aircraft with no name. The card has to key
      * itself the way the list does — address until there is a UAS ID — and when
@@ -1524,7 +1705,7 @@ static int run_story(void)
     settle(500);
     step("...its Map button works too", went2);
     step("...and the map card names it, not nothing",
-         strcmp(os_app_current(), "maps") == 0 && says("DE:AD:BE:EF:00:99"));
+        strcmp(os_app_current(), "maps") == 0 && says("DE:AD:BE:EF:00:99"));
 
     /* The tracker watch rides the same scan; the rule itself is host-tested,
      * so what matters here is only that something is driving it. */
@@ -1545,11 +1726,10 @@ static int run_story(void)
     os_airplane_set(true);
     settle(60);
     step("airplane mode cuts the co-processor", !board_sim_coproc_powered());
-    step("...and puts LoRa to sleep rather than cutting it",
-         board_sim_lora_asleep());
+    step("...and puts LoRa to sleep rather than cutting it", board_sim_lora_asleep());
     step("...and every transmitter preference is off",
-         !os_radio_on(OS_RADIO_RID) && !os_radio_on(OS_RADIO_WIFI) &&
-         !os_radio_on(OS_RADIO_BT) && !os_radio_on(OS_RADIO_MESH));
+        !os_radio_on(OS_RADIO_RID) && !os_radio_on(OS_RADIO_WIFI) && !os_radio_on(OS_RADIO_BT) &&
+            !os_radio_on(OS_RADIO_MESH));
 
     /* GNSS receives and emits nothing, so it is untouched — the reason the mode
      * is useful on a plane at all, where Maps and Compass are what you want. */
@@ -1585,7 +1765,9 @@ static void type_keys(const char *keys)
 {
     void sim_key_push(int key, char ch);
     void sim_key_hold(int key, char ch);
-    if (keys == NULL) return;
+    if (keys == NULL) {
+        return;
+    }
     for (const char *k = keys; *k; k++) {
         int code = BOARD_KEY_CHAR;
         char c = *k;
@@ -1593,25 +1775,61 @@ static void type_keys(const char *keys)
         if (c == '\\' && k[1]) {
             k++;
             switch (*k) {
-            case 'B': code = BOARD_KEY_BACKSPACE; c = 0; hold = true; break;
-            case 't': code = BOARD_KEY_TAB;       c = 0; break;
-            case 'b': code = BOARD_KEY_BACKSPACE; c = 0; break;
-            case 'n': code = BOARD_KEY_ENTER;     c = 0; break;
-            case '<': code = BOARD_KEY_LEFT;      c = 0; break;
-            case '>': code = BOARD_KEY_RIGHT;     c = 0; break;
-            case '^': code = BOARD_KEY_UP;        c = 0; break;
-            case 'v': code = BOARD_KEY_DOWN;      c = 0; break;
-            case 'e': code = BOARD_KEY_ESC;       c = 0; break;
-            default:  c = *k; break;
+            case 'B':
+                code = BOARD_KEY_BACKSPACE;
+                c = 0;
+                hold = true;
+                break;
+            case 't':
+                code = BOARD_KEY_TAB;
+                c = 0;
+                break;
+            case 'b':
+                code = BOARD_KEY_BACKSPACE;
+                c = 0;
+                break;
+            case 'n':
+                code = BOARD_KEY_ENTER;
+                c = 0;
+                break;
+            case '<':
+                code = BOARD_KEY_LEFT;
+                c = 0;
+                break;
+            case '>':
+                code = BOARD_KEY_RIGHT;
+                c = 0;
+                break;
+            case '^':
+                code = BOARD_KEY_UP;
+                c = 0;
+                break;
+            case 'v':
+                code = BOARD_KEY_DOWN;
+                c = 0;
+                break;
+            case 'e':
+                code = BOARD_KEY_ESC;
+                c = 0;
+                break;
+            default:
+                c = *k;
+                break;
             }
         }
-        if (hold) sim_key_hold(code, c);
-        else      sim_key_push(code, c);
+        if (hold) {
+            sim_key_hold(code, c);
+        } else {
+            sim_key_push(code, c);
+        }
         /* A few ticks per key, so os_input drains them the way somebody types
          * rather than all inside one 20 ms poll. A held key needs longer --
          * past the repeat delay and into it. */
         const int ticks = hold ? 500 : 30;
-        for (int f = 0; f < ticks; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < ticks; f++) {
+            sim_tick();
+            usleep(2000);
+        }
     }
 }
 
@@ -1645,7 +1863,6 @@ static void type_keys(const char *keys)
 #include "setup_tests.inc"
 #include "espectro_tests.inc"
 
-
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
  * it, then restore whatever was there. Frame 4, identity: the simulated field
  * has no hard iron, so identity IS its calibration. */
@@ -1655,7 +1872,10 @@ static void sim_magcal_seed(bool on)
     size_t was_len = sizeof was;
     bool had = false;
     nvs_handle_t h;
-    if (nvs_open("compass", NVS_READWRITE, &h) != ESP_OK) { os_magcal_init(); return; }
+    if (nvs_open("compass", NVS_READWRITE, &h) != ESP_OK) {
+        os_magcal_init();
+        return;
+    }
     had = nvs_get_blob(h, "cal", was, &was_len) == ESP_OK;
     if (on) {
         const float blob[7] = {4, 0, 0, 0, 1, 1, 1};
@@ -1665,8 +1885,11 @@ static void sim_magcal_seed(bool on)
     }
     nvs_commit(h);
     os_magcal_init();
-    if (had) nvs_set_blob(h, "cal", was, was_len);
-    else nvs_erase_key(h, "cal");
+    if (had) {
+        nvs_set_blob(h, "cal", was, was_len);
+    } else {
+        nvs_erase_key(h, "cal");
+    }
     nvs_commit(h);
     nvs_close(h);
 }
@@ -1725,50 +1948,130 @@ int main(int argc, char **argv)
      * an uninitialised array left taps inheriting whatever was on the stack --
      * one of them came out as "hold for 0 frames", which is not a press at all
      * and silently swallowed the action. */
-    struct { bool drag; int x1, y1, x2, y2, wait; int hold_ms; } act[12] = {0};
+    struct {
+        bool drag;
+        int x1, y1, x2, y2, wait;
+        int hold_ms;
+    } act[12] = {0};
     int act_n = 0;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
-        if (!strcmp(argv[i], "--smoke")) smoke = true;
-        if (!strcmp(argv[i], "--check-slider-ends")) slider_ends = true;
-        if (!strcmp(argv[i], "--story")) story = true;
-        if (!strcmp(argv[i], "--test-setup")) setup_test = true;
+        if (!strcmp(argv[i], "--frames") && i + 1 < argc) {
+            limit = strtol(argv[i + 1], NULL, 10);
+        }
+        if (!strcmp(argv[i], "--smoke")) {
+            smoke = true;
+        }
+        if (!strcmp(argv[i], "--check-slider-ends")) {
+            slider_ends = true;
+        }
+        if (!strcmp(argv[i], "--story")) {
+            story = true;
+        }
+        if (!strcmp(argv[i], "--test-setup")) {
+            setup_test = true;
+        }
         if (!strcmp(argv[i], "--test-net")) {
             net_test = true;
-            if (!getenv("AETHER_LAN_FIXTURE")) setenv("AETHER_LAN_FIXTURE", AETHER_NET_FIXTURE_PATH, 1);
+            if (!getenv("AETHER_LAN_FIXTURE")) {
+                setenv("AETHER_LAN_FIXTURE", AETHER_NET_FIXTURE_PATH, 1);
+            }
         }
-        if (!strcmp(argv[i], "--test-subghz")) subghz_test = true;
-        if (!strcmp(argv[i], "--test-infrared")) infrared_test = true;
-        if (!strcmp(argv[i], "--test-espectro")) espectro_test = true;
-        if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
-        if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
-        if (!strcmp(argv[i], "--test-traffic")) traffic_test = true;
-        if (!strcmp(argv[i], "--test-lock")) lock_test = true;
-        if (!strcmp(argv[i], "--test-front-led")) front_led_test = true;
-        if (!strcmp(argv[i], "--test-radio-owners")) radio_owner_test = true;
-        if (!strcmp(argv[i], "--test-ring")) ring_test = true;
-        if (!strcmp(argv[i], "--test-clocks")) clocks_test = true;
-        if (!strcmp(argv[i], "--test-gallery")) gallery_test = true;
-        if (!strcmp(argv[i], "--test-images")) images_test = true;
-        if (!strcmp(argv[i], "--test-music")) music_test = true;
-        if (!strcmp(argv[i], "--test-nowplaying-seek")) nowplaying_seek_test = true;
-        if (!strcmp(argv[i], "--test-files")) files_test = true;
-        if (!strcmp(argv[i], "--test-maps")) maps_test = true;
-        if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
-        if (!strcmp(argv[i], "--test-mesh-ui")) mesh_ui_test = true;
-        if (!strcmp(argv[i], "--test-settings")) settings_test = true;
-        if (!strcmp(argv[i], "--test-settings-details")) settings_details_test = true;
-        if (!strcmp(argv[i], "--test-settings-personal")) settings_personal_test = true;
-        if (!strcmp(argv[i], "--test-control")) control_test = true;
-        if (!strcmp(argv[i], "--test-usb")) usb_test = true;
-        if (!strcmp(argv[i], "--test-launcher")) launcher_test = true;
-        if (!strcmp(argv[i], "--test-nfc")) nfc_test = true;
-        if (!strcmp(argv[i], "--test-volume")) volume_test = true;
-        if (!strcmp(argv[i], "--test-input-extra")) input_extra_test = true;
-        if (!strcmp(argv[i], "--test-input")) input_test = true;
-        if (!strcmp(argv[i], "--test-os-list")) os_list_test = true;
-        if (!strcmp(argv[i], "--audit-fonts")) audit = true;
-        if (!strcmp(argv[i], "--audit-touch")) touch = true;
+        if (!strcmp(argv[i], "--test-subghz")) {
+            subghz_test = true;
+        }
+        if (!strcmp(argv[i], "--test-infrared")) {
+            infrared_test = true;
+        }
+        if (!strcmp(argv[i], "--test-espectro")) {
+            espectro_test = true;
+        }
+        if (!strcmp(argv[i], "--test-calculator")) {
+            calculator_test = true;
+        }
+        if (!strcmp(argv[i], "--test-remoteid")) {
+            remoteid_test = true;
+        }
+        if (!strcmp(argv[i], "--test-traffic")) {
+            traffic_test = true;
+        }
+        if (!strcmp(argv[i], "--test-lock")) {
+            lock_test = true;
+        }
+        if (!strcmp(argv[i], "--test-front-led")) {
+            front_led_test = true;
+        }
+        if (!strcmp(argv[i], "--test-radio-owners")) {
+            radio_owner_test = true;
+        }
+        if (!strcmp(argv[i], "--test-ring")) {
+            ring_test = true;
+        }
+        if (!strcmp(argv[i], "--test-clocks")) {
+            clocks_test = true;
+        }
+        if (!strcmp(argv[i], "--test-gallery")) {
+            gallery_test = true;
+        }
+        if (!strcmp(argv[i], "--test-images")) {
+            images_test = true;
+        }
+        if (!strcmp(argv[i], "--test-music")) {
+            music_test = true;
+        }
+        if (!strcmp(argv[i], "--test-nowplaying-seek")) {
+            nowplaying_seek_test = true;
+        }
+        if (!strcmp(argv[i], "--test-files")) {
+            files_test = true;
+        }
+        if (!strcmp(argv[i], "--test-maps")) {
+            maps_test = true;
+        }
+        if (!strcmp(argv[i], "--test-meshtastic")) {
+            meshtastic_test = true;
+        }
+        if (!strcmp(argv[i], "--test-mesh-ui")) {
+            mesh_ui_test = true;
+        }
+        if (!strcmp(argv[i], "--test-settings")) {
+            settings_test = true;
+        }
+        if (!strcmp(argv[i], "--test-settings-details")) {
+            settings_details_test = true;
+        }
+        if (!strcmp(argv[i], "--test-settings-personal")) {
+            settings_personal_test = true;
+        }
+        if (!strcmp(argv[i], "--test-control")) {
+            control_test = true;
+        }
+        if (!strcmp(argv[i], "--test-usb")) {
+            usb_test = true;
+        }
+        if (!strcmp(argv[i], "--test-launcher")) {
+            launcher_test = true;
+        }
+        if (!strcmp(argv[i], "--test-nfc")) {
+            nfc_test = true;
+        }
+        if (!strcmp(argv[i], "--test-volume")) {
+            volume_test = true;
+        }
+        if (!strcmp(argv[i], "--test-input-extra")) {
+            input_extra_test = true;
+        }
+        if (!strcmp(argv[i], "--test-input")) {
+            input_test = true;
+        }
+        if (!strcmp(argv[i], "--test-os-list")) {
+            os_list_test = true;
+        }
+        if (!strcmp(argv[i], "--audit-fonts")) {
+            audit = true;
+        }
+        if (!strcmp(argv[i], "--audit-touch")) {
+            touch = true;
+        }
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
          * the frame out. Without it the only way to see whether a screen looks
          * right is to ask someone to look at it, which is not a check. */
@@ -1776,8 +2079,14 @@ int main(int argc, char **argv)
             shot_app = argv[i + 1];
             shot_out = argv[i + 2];
         }
-        if (!strcmp(argv[i], "--wait-net-scan")) { wait_net_scan = true; continue; }
-        if (!strcmp(argv[i], "--rotate-after")) { shot_rotate_after = true; continue; }
+        if (!strcmp(argv[i], "--wait-net-scan")) {
+            wait_net_scan = true;
+            continue;
+        }
+        if (!strcmp(argv[i], "--rotate-after")) {
+            shot_rotate_after = true;
+            continue;
+        }
         /* --click <text>, repeatable: press whatever control carries that
          * label before the screenshot is taken. A segmented control, a tab, a
          * row -- anything a person would reach for. Coordinates (--tap) needed
@@ -1790,8 +2099,11 @@ int main(int argc, char **argv)
          * is given. */
         if (!strcmp(argv[i], "--settle-ms") && i + 1 < argc) {
             const long ms = strtol(argv[++i], NULL, 10);
-            if (click_n > 0) settle_after[click_n - 1] = ms;
-            else settle_ms = ms;
+            if (click_n > 0) {
+                settle_after[click_n - 1] = ms;
+            } else {
+                settle_ms = ms;
+            }
             continue;
         }
         if (!strcmp(argv[i], "--click") && i + 1 < argc) {
@@ -1801,26 +2113,38 @@ int main(int argc, char **argv)
             i++;
             continue;
         }
-        if (!strcmp(argv[i], "--landscape")) shot_wide = true;
+        if (!strcmp(argv[i], "--landscape")) {
+            shot_wide = true;
+        }
         /* With AETHER_KEYBOARD=1 the accessory holds landscape, so a keyboard
          * app's portrait face was unreachable from --shot. This releases the
          * hold, as Settings > Display does on the device. */
-        if (!strcmp(argv[i], "--keyboard-portrait")) kbd_portrait = true;
+        if (!strcmp(argv[i], "--keyboard-portrait")) {
+            kbd_portrait = true;
+        }
         /* --wifi-join <ssid> [open] pushes Settings' join form for a network
          * without going through the scan list, whose rows move between runs.
          * See app_settings_open_wifi_join(). */
         /* --code <payload> opens the "you scanned this" screen for a payload,
          * without a camera and without a printed code. The scanner is the one
          * screen whose input cannot be scripted at all up here. */
-        if (!strcmp(argv[i], "--code") && i + 1 < argc) code_payload = argv[i + 1];
+        if (!strcmp(argv[i], "--code") && i + 1 < argc) {
+            code_payload = argv[i + 1];
+        }
         /* --wifi-connected <ssid> puts the stub radio on a network before the
          * shot, so the Wi-Fi screen's connected state can be photographed. */
-        if (!strcmp(argv[i], "--wifi-connected") && i + 1 < argc) joined = argv[i + 1];
+        if (!strcmp(argv[i], "--wifi-connected") && i + 1 < argc) {
+            joined = argv[i + 1];
+        }
         if (!strcmp(argv[i], "--wifi-join") && i + 1 < argc) {
             wifi_join_ssid = argv[i + 1];
             wifi_join_cred = 1;
-            if (i + 2 < argc && !strcmp(argv[i + 2], "open")) wifi_join_cred = 0;
-            if (i + 2 < argc && !strcmp(argv[i + 2], "ent"))  wifi_join_cred = 2;
+            if (i + 2 < argc && !strcmp(argv[i + 2], "open")) {
+                wifi_join_cred = 0;
+            }
+            if (i + 2 < argc && !strcmp(argv[i + 2], "ent")) {
+                wifi_join_cred = 2;
+            }
         }
         /* The lock screen is only interesting with something ON it. Without
          * these it photographs an empty clock, which is the one state that
@@ -1828,34 +2152,56 @@ int main(int argc, char **argv)
         /* The receiver is ON by default, which is the state that cannot show
          * the soft-permission chip or its sheet. This is the only way to reach
          * the other half of Maps from a screenshot. */
-        if (!strcmp(argv[i], "--gps-off")) gps_off = true;
-        if (!strcmp(argv[i], "--magcal") && i + 1 < argc) magcal_seed = argv[i + 1];
-        if (!strcmp(argv[i], "--tilt") && i + 1 < argc) tilt_arg = argv[i + 1];
+        if (!strcmp(argv[i], "--gps-off")) {
+            gps_off = true;
+        }
+        if (!strcmp(argv[i], "--magcal") && i + 1 < argc) {
+            magcal_seed = argv[i + 1];
+        }
+        if (!strcmp(argv[i], "--tilt") && i + 1 < argc) {
+            tilt_arg = argv[i + 1];
+        }
         /* Type on the physical keyboard. \t is Tab, \b Backspace, \n Enter,
          * and \< \> the left and right arrows. */
-        if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[i + 1];
+        if (!strcmp(argv[i], "--keys") && i + 1 < argc) {
+            keys = argv[i + 1];
+        }
         /* A settings detail by NAME. The list has momentum, so a scripted drag
          * that lands on a row in one run flings past it in the next -- see
          * app_settings_open_section(). */
-        if (!strcmp(argv[i], "--settings") && i + 1 < argc) section = argv[i + 1];
-        if (!strcmp(argv[i], "--lock-notes")) lock_notes = true;
-        if (!strcmp(argv[i], "--lock-music")) lock_music = true;
-        if (!strcmp(argv[i], "--lock-pin"))   lock_pin = true;
-        if (!strcmp(argv[i], "--lock-pin-entry")) lock_pin = lock_pin_entry = true;
+        if (!strcmp(argv[i], "--settings") && i + 1 < argc) {
+            section = argv[i + 1];
+        }
+        if (!strcmp(argv[i], "--lock-notes")) {
+            lock_notes = true;
+        }
+        if (!strcmp(argv[i], "--lock-music")) {
+            lock_music = true;
+        }
+        if (!strcmp(argv[i], "--lock-pin")) {
+            lock_pin = true;
+        }
+        if (!strcmp(argv[i], "--lock-pin-entry")) {
+            lock_pin = lock_pin_entry = true;
+        }
         /* --panel amoled|tft picks which of the two shipping screens this run
          * is. Set into the environment rather than passed down: board_sim and
          * os_ui_sim both need the answer, and the environment is the one place
          * they can both read it without one of them initialising first. */
-        if (!strcmp(argv[i], "--panel") && i + 1 < argc)
+        if (!strcmp(argv[i], "--panel") && i + 1 < argc) {
             setenv("AETHER_PANEL", argv[i + 1], 1);
-        if (!strcmp(argv[i], "--compare") && i + 1 < argc) cmp_ref = argv[i + 1];
+        }
+        if (!strcmp(argv[i], "--compare") && i + 1 < argc) {
+            cmp_ref = argv[i + 1];
+        }
         /* --drag x1,y1,x2,y2 is a real finger: press, move in steps, release.
          * A scroll cannot be tested with a tap, and the bug being guarded here
          * is precisely a refresh that throws the scroll away. */
         if (!strcmp(argv[i], "--drag") && i + 1 < argc && act_n < 12) {
-            act[act_n].drag = true; act[act_n].wait = 300;
-            sscanf(argv[i + 1], "%d,%d,%d,%d,%d", &act[act_n].x1, &act[act_n].y1,
-                   &act[act_n].x2, &act[act_n].y2, &act[act_n].wait);
+            act[act_n].drag = true;
+            act[act_n].wait = 300;
+            sscanf(argv[i + 1], "%d,%d,%d,%d,%d", &act[act_n].x1, &act[act_n].y1, &act[act_n].x2,
+                &act[act_n].y2, &act[act_n].wait);
             act_n++;
         }
         /* --tap x,y[,waitframes] taps before capturing, so a screenshot can
@@ -1866,36 +2212,52 @@ int main(int argc, char **argv)
          * could reach a long press at all -- which is most of why the accent
          * picker was debugged three times on hardware instead of here. */
         if (!strcmp(argv[i], "--hold") && i + 1 < argc && act_n < 12) {
-            act[act_n].drag = false; act[act_n].hold_ms = 700; act[act_n].wait = 400;
-            sscanf(argv[i + 1], "%d,%d,%d", &act[act_n].x1, &act[act_n].y1,
-                   &act[act_n].hold_ms);
+            act[act_n].drag = false;
+            act[act_n].hold_ms = 700;
+            act[act_n].wait = 400;
+            sscanf(argv[i + 1], "%d,%d,%d", &act[act_n].x1, &act[act_n].y1, &act[act_n].hold_ms);
             act_n++;
         }
         if (!strcmp(argv[i], "--tap") && i + 1 < argc && act_n < 12) {
-            act[act_n].drag = false; act[act_n].wait = 400;
-            sscanf(argv[i + 1], "%d,%d,%d",
-                   &act[act_n].x1, &act[act_n].y1, &act[act_n].wait);
+            act[act_n].drag = false;
+            act[act_n].wait = 400;
+            sscanf(argv[i + 1], "%d,%d,%d", &act[act_n].x1, &act[act_n].y1, &act[act_n].wait);
             act_n++;
         }
     }
 
-    if ((infrared_test || subghz_test || maps_test || traffic_test || launcher_test || nfc_test || volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test || nowplaying_seek_test) && (!getenv("AETHER_SIM_SD") ||
-                     !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
-                     !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
-        fprintf(stderr, "--test-subghz/--test-maps/--test-traffic/--test-launcher/--test-nfc/--test-volume/--test-meshtastic/--test-mesh-ui/--test-nowplaying-seek need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
+    if ((infrared_test || subghz_test || maps_test || traffic_test || launcher_test || nfc_test ||
+            volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test ||
+            nowplaying_seek_test) &&
+        (!getenv("AETHER_SIM_SD") || !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
+            !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
+        fprintf(stderr,
+            "--test-subghz/--test-maps/--test-traffic/--test-launcher/--test-nfc/--test-volume/"
+            "--test-meshtastic/--test-mesh-ui/--test-nowplaying-seek need an isolated AETHER_SIM_SD; they "
+            "modify fixtures and preferences.\n");
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
-    if ((clocks_test || volume_test || nowplaying_seek_test || traffic_test) && (!getenv("AETHER_SIM_STORE") ||
-                       !strcmp(getenv("AETHER_SIM_STORE"), "store") ||
-                       !strcmp(getenv("AETHER_SIM_STORE"), "sim/store"))) {
-        fprintf(stderr, "--test-clocks/--test-volume/--test-nowplaying-seek/--test-traffic need an isolated AETHER_SIM_STORE; they replace fixtures and preferences.\n");
+    if ((clocks_test || volume_test || nowplaying_seek_test || traffic_test) &&
+        (!getenv("AETHER_SIM_STORE") || !strcmp(getenv("AETHER_SIM_STORE"), "store") ||
+            !strcmp(getenv("AETHER_SIM_STORE"), "sim/store"))) {
+        fprintf(stderr,
+            "--test-clocks/--test-volume/--test-nowplaying-seek/--test-traffic need an isolated "
+            "AETHER_SIM_STORE; they replace fixtures and preferences.\n");
         return 2;
     }
-    if (subghz_test || espectro_test) setenv("AETHER_KEYBOARD","1",1);
-    if (volume_test && !getenv("AETHER_SIM_BOARD")) setenv("AETHER_SIM_BOARD","v2",1);
-    if (infrared_test) setenv("AETHER_SIM_BOARD","air",1);
-    if (smoke) smoke_sandbox_card();
+    if (subghz_test || espectro_test) {
+        setenv("AETHER_KEYBOARD", "1", 1);
+    }
+    if (volume_test && !getenv("AETHER_SIM_BOARD")) {
+        setenv("AETHER_SIM_BOARD", "v2", 1);
+    }
+    if (infrared_test) {
+        setenv("AETHER_SIM_BOARD", "air", 1);
+    }
+    if (smoke) {
+        smoke_sandbox_card();
+    }
 
     nvs_flash_init();
     os_store_init();
@@ -1905,17 +2267,26 @@ int main(int argc, char **argv)
     /* --magcal on|off: photograph the compass calibrated or not WITHOUT
      * changing what is stored -- the blob is swapped in for the load and put
      * back straight after, the same rule the rotation follows for --shot. */
-    if (magcal_seed) sim_magcal_seed(!strcmp(magcal_seed, "on"));
-    else os_magcal_init();
+    if (magcal_seed) {
+        sim_magcal_seed(!strcmp(magcal_seed, "on"));
+    } else {
+        os_magcal_init();
+    }
     os_haptic_init();
 
-    if (board_init() != ESP_OK) return 1;
+    if (board_init() != ESP_OK) {
+        return 1;
+    }
     os_time_restore_from_rtc(); /* Match the device before background sources start. */
     if (tilt_arg) {
         float tp = 0, tr = 0;
-        if (sscanf(tilt_arg, "%f,%f", &tp, &tr) >= 1) board_sim_tilt_nudge(tp, tr);
+        if (sscanf(tilt_arg, "%f,%f", &tp, &tr) >= 1) {
+            board_sim_tilt_nudge(tp, tr);
+        }
     }
-    if (os_ui_init() != ESP_OK) return 1;
+    if (os_ui_init() != ESP_OK) {
+        return 1;
+    }
 
     os_power_init();
     os_notify_set_wake(os_power_wake);   /* as app_main does */
@@ -1929,48 +2300,120 @@ int main(int argc, char **argv)
     bool sd = (stat("/sdcard", &st) == 0);
     printf("I sim: %s — %dx%d\n", bi->model, bi->screen_w, bi->screen_h);
     printf("I sim: /sdcard -> %s (%s).  Rotation is under Settings > Display.\n",
-           getenv("AETHER_SIM_SD") ? getenv("AETHER_SIM_SD") : "sim/sdcard",
-           sd ? "found" : "MISSING - run from the sim/ directory");
+        getenv("AETHER_SIM_SD") ? getenv("AETHER_SIM_SD") : "sim/sdcard",
+        sd ? "found" : "MISSING - run from the sim/ directory");
 
     os_setup_start(start_shell);
 
-    if (setup_test) return run_setup_test(shot_wide);
-    if (net_test) return run_net_test();
-    if (story) return run_story();
-    if (subghz_test) return run_subghz_test();
-    if (infrared_test) return run_infrared_test();
-    if (espectro_test) return run_espectro_test();
-    if (calculator_test) return run_calculator_test();
-    if (remoteid_test) return run_remoteid_test();
-    if (traffic_test) return run_traffic_test();
-    if (lock_test) return run_lock_test();
-    if (front_led_test) return run_front_led_test();
-    if (radio_owner_test) return run_radio_owner_test();
-    if (ring_test) return run_ring_test();
-    if (clocks_test) return run_clocks_test();
-    if (gallery_test) return run_gallery_test();
-    if (images_test) return run_image_decode_test();
-    if (music_test) return run_music_test();
-    if (nowplaying_seek_test) return run_nowplaying_seek_test();
-    if (files_test) return run_files_test();
-    if (maps_test) return run_maps_test();
-    if (settings_test) return run_settings_test();
-    if (settings_details_test) return run_settings_details_test();
-    if (settings_personal_test) return run_settings_personal_test();
-    if (control_test) return run_control_test();
-    if (usb_test) return run_usb_test();
-    if (meshtastic_test) return run_meshtastic_test();
-    if (mesh_ui_test) return run_mesh_ui_test();
-    if (launcher_test) return run_launcher_test();
-    if (nfc_test) return run_nfc_test();
-    if (volume_test) return run_volume_test();
-    if (os_list_test) return run_os_list_test();
-    if (input_test) return run_input_test();
-    if (input_extra_test) return run_input_extra_test();
+    if (setup_test) {
+        return run_setup_test(shot_wide);
+    }
+    if (net_test) {
+        return run_net_test();
+    }
+    if (story) {
+        return run_story();
+    }
+    if (subghz_test) {
+        return run_subghz_test();
+    }
+    if (infrared_test) {
+        return run_infrared_test();
+    }
+    if (espectro_test) {
+        return run_espectro_test();
+    }
+    if (calculator_test) {
+        return run_calculator_test();
+    }
+    if (remoteid_test) {
+        return run_remoteid_test();
+    }
+    if (traffic_test) {
+        return run_traffic_test();
+    }
+    if (lock_test) {
+        return run_lock_test();
+    }
+    if (front_led_test) {
+        return run_front_led_test();
+    }
+    if (radio_owner_test) {
+        return run_radio_owner_test();
+    }
+    if (ring_test) {
+        return run_ring_test();
+    }
+    if (clocks_test) {
+        return run_clocks_test();
+    }
+    if (gallery_test) {
+        return run_gallery_test();
+    }
+    if (images_test) {
+        return run_image_decode_test();
+    }
+    if (music_test) {
+        return run_music_test();
+    }
+    if (nowplaying_seek_test) {
+        return run_nowplaying_seek_test();
+    }
+    if (files_test) {
+        return run_files_test();
+    }
+    if (maps_test) {
+        return run_maps_test();
+    }
+    if (settings_test) {
+        return run_settings_test();
+    }
+    if (settings_details_test) {
+        return run_settings_details_test();
+    }
+    if (settings_personal_test) {
+        return run_settings_personal_test();
+    }
+    if (control_test) {
+        return run_control_test();
+    }
+    if (usb_test) {
+        return run_usb_test();
+    }
+    if (meshtastic_test) {
+        return run_meshtastic_test();
+    }
+    if (mesh_ui_test) {
+        return run_mesh_ui_test();
+    }
+    if (launcher_test) {
+        return run_launcher_test();
+    }
+    if (nfc_test) {
+        return run_nfc_test();
+    }
+    if (volume_test) {
+        return run_volume_test();
+    }
+    if (os_list_test) {
+        return run_os_list_test();
+    }
+    if (input_test) {
+        return run_input_test();
+    }
+    if (input_extra_test) {
+        return run_input_extra_test();
+    }
 
     if (shot_app) {
-        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
-        if (os_app_count() == 0) { printf("E shot: shell never started\n"); return 1; }
+        for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
+            sim_tick();
+            usleep(2000);
+        }
+        if (os_app_count() == 0) {
+            printf("E shot: shell never started\n");
+            return 1;
+        }
         /* The rotation mode is PERSISTED, so turning the device on its side for
          * one screenshot left it that way for the next process — the scenario
          * after a --landscape one started sideways and compared a 1168x540
@@ -1982,23 +2425,36 @@ int main(int argc, char **argv)
             os_ui_keyboard_landscape_apply(board_keyboard_attached());
             /* Auto keeps whatever angle is applied, and the hold applied 90. */
             os_ui_set_rotation_mode(0);
-            for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 30; f++) {
+                sim_tick();
+                usleep(2000);
+            }
         }
         if (shot_wide || !strcmp(shot_app, "banner")) {
             os_ui_set_rotation_mode(shot_wide ? 90 : 0);
-            for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 30; f++) {
+                sim_tick();
+                usleep(2000);
+            }
         }
         if (!strcmp(shot_app, "volume") || !strcmp(shot_app, "volume-control") ||
             !strcmp(shot_app, "volume-lock")) {
             if (!os_volume_supported() || !board_audio_ready()) {
-                fprintf(stderr, "volume screenshots require V2/AIR and an available simulator audio backend\n");
+                fprintf(
+                    stderr, "volume screenshots require V2/AIR and an available simulator audio backend\n");
                 return 2;
             }
-            if (!strcmp(shot_app, "volume-lock")) os_lock_lock();
-            else harness_unlock();
+            if (!strcmp(shot_app, "volume-lock")) {
+                os_lock_lock();
+            } else {
+                harness_unlock();
+            }
             os_audio_set_volume(50);
-            if (!strcmp(shot_app, "volume-control")) os_notify_open_shade();
-            volume_wait(80); volume_press(true, 160);
+            if (!strcmp(shot_app, "volume-control")) {
+                os_notify_open_shade();
+            }
+            volume_wait(80);
+            volume_press(true, 160);
             bool written = os_ui_sim_screenshot(shot_out);
             printf("I shot: %s -> %s\n", shot_app, shot_out);
             os_ui_set_rotation_mode(rot_was);
@@ -2013,16 +2469,28 @@ int main(int argc, char **argv)
          * it is a screen nobody checks. */
         if (!strcmp(shot_app, "power")) {
             harness_unlock();
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             os_powermenu_open();
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             for (int t = 0; t < act_n; t++) {          /* --tap arms the row */
                 os_ui_sim_touch(act[t].x1, act[t].y1, true);
-                for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
+                for (int f = 0; f < 12; f++) {
+                    sim_tick();
+                    usleep(2000);
+                }
                 os_ui_sim_touch(act[t].x1, act[t].y1, false);
-                for (int f = 0; f < act[t].wait / 2; f++) { sim_tick(); usleep(2000); }
+                for (int f = 0; f < act[t].wait / 2; f++) {
+                    sim_tick();
+                    usleep(2000);
+                }
             }
-        os_ui_sim_screenshot(shot_out);
+            os_ui_sim_screenshot(shot_out);
             printf("I shot: power -> %s\n", shot_out);
             os_ui_set_rotation_mode(rot_was);
             return 0;
@@ -2033,7 +2501,10 @@ int main(int argc, char **argv)
          * rings, so nothing else could photograph it. */
         if (!strncmp(shot_app, "ring-", 5)) {
             harness_unlock();
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             int rc = ring_shot(shot_app, shot_out);
             os_ui_set_rotation_mode(rot_was);
             return rc;
@@ -2049,17 +2520,22 @@ int main(int argc, char **argv)
             }
             /* Stable fixtures; live-arrival coverage is in --test-lock. */
             if (lock_notes) {
-                os_notify_post_ref("meshtastic", OS_NOTE_INFO, "SFNarrow",
-                                   "LDVN: nos vemos en 10", "c1");
-                os_notify_post_ref("alarms", OS_NOTE_WARN, "07:00",
-                                   "Mañana", "a0");
+                os_notify_post_ref("meshtastic", OS_NOTE_INFO, "SFNarrow", "LDVN: nos vemos en 10", "c1");
+                os_notify_post_ref("alarms", OS_NOTE_WARN, "07:00", "Mañana", "a0");
             }
-            if (lock_music) os_nowplaying_set("Boat Song (Castle Leoch Version)", "Bear McCreary & Raya Yarbrough", true);
+            if (lock_music) {
+                os_nowplaying_set("Boat Song (Castle Leoch Version)", "Bear McCreary & Raya Yarbrough", true);
+            }
             os_lock_set_pin(lock_pin ? "123456" : "");
             os_lock_unlock();
             os_lock_lock();
-            for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
-            if (lock_pin_entry) lock_test_swipe();
+            for (int f = 0; f < 200; f++) {
+                sim_tick();
+                usleep(2000);
+            }
+            if (lock_pin_entry) {
+                lock_test_swipe();
+            }
             type_keys(keys);
             os_ui_lock();
             lv_obj_invalidate(lv_screen_active());
@@ -2070,39 +2546,62 @@ int main(int argc, char **argv)
             os_lock_set_pin(pin_was);
             printf("I shot: lock -> %s\n", shot_out);
             os_ui_set_rotation_mode(rot_was);
-            if (!written) return 1;
+            if (!written) {
+                return 1;
+            }
             if (cmp_ref) {
                 long diff = 0, total = 0;
                 if (!bmp_diff(shot_out, cmp_ref, &diff, &total)) {
                     printf("E compare: %s was not compared\n", cmp_ref);
                     return 1;
                 }
-                printf("I compare: %ld/%ld pixels differ (%.2f%%)\n",
-                       diff, total, total ? 100.0 * (double)diff / (double)total : 0.0);
+                printf("I compare: %ld/%ld pixels differ (%.2f%%)\n", diff, total,
+                    total ? 100.0 * (double)diff / (double)total : 0.0);
             }
             return 0;
         }
         harness_unlock();
-        if (gps_off) svc_gnss_set_enabled(false);
+        if (gps_off) {
+            svc_gnss_set_enabled(false);
+        }
         /* `--shot magcal` opens the calibration card over Home, the way first-
          * run setup does; `--tap` then presses Start. */
         if (!strcmp(shot_app, "magcal")) {
-            for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 60; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             os_magcal_open(NULL, true);
-            for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 60; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             for (int t = 0; t < act_n; t++) {
                 os_ui_sim_touch(act[t].x1, act[t].y1, true);
-                for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
+                for (int f = 0; f < 12; f++) {
+                    sim_tick();
+                    usleep(2000);
+                }
                 os_ui_sim_touch(act[t].x1, act[t].y1, false);
-                for (int f = 0; f < act[t].wait / 2; f++) { sim_tick(); usleep(2000); }
+                for (int f = 0; f < act[t].wait / 2; f++) {
+                    sim_tick();
+                    usleep(2000);
+                }
             }
         }
-        if (joined) { void sim_wifi_join_now(const char *); sim_wifi_join_now(joined); }
-        if (strcmp(shot_app, "banner") != 0 && strcmp(shot_app, "magcal") != 0)
+        if (joined) {
+            void sim_wifi_join_now(const char *);
+            sim_wifi_join_now(joined);
+        }
+        if (strcmp(shot_app, "banner") != 0 && strcmp(shot_app, "magcal") != 0) {
             os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
+        }
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */
-        for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 700; f++) {
+            sim_tick();
+            usleep(2000);
+        }
         /* After the app is up and before any tap, so the form is the thing the
          * taps act on rather than something to be navigated to. */
         /* Before anything that navigates by coordinate, so a --click that
@@ -2110,27 +2609,40 @@ int main(int argc, char **argv)
         /* The section first, so a --click can act inside it. */
         if (section) {
             app_settings_open_section(section);
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
         }
         for (int c = 0; c < click_n; c++) {
             if (!click_text(click_text_arg[c])) {
                 printf("E shot: no control labelled \"%s\"\n", click_text_arg[c]);
                 return 1;
             }
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             if (settle_after[c] > 0) {
                 const uint32_t t0 = lv_tick_get();
-                while (lv_tick_elaps(t0) < (uint32_t)settle_after[c]) { sim_tick(); usleep(2000); }
+                while (lv_tick_elaps(t0) < (uint32_t)settle_after[c]) {
+                    sim_tick();
+                    usleep(2000);
+                }
             }
         }
         if (settle_ms > 0) {
             const uint32_t t0 = lv_tick_get();
-            while (lv_tick_elaps(t0) < (uint32_t)settle_ms) { sim_tick(); usleep(2000); }
+            while (lv_tick_elaps(t0) < (uint32_t)settle_ms) {
+                sim_tick();
+                usleep(2000);
+            }
         }
         if (wait_net_scan) {
             unsigned waited = 0;
             while (svc_netscan_busy_mask() && waited++ < 30000) {
-                sim_tick(); usleep(2000);
+                sim_tick();
+                usleep(2000);
             }
             if (svc_netscan_busy_mask()) {
                 printf("E shot: LAN scan did not finish within 60 seconds\n");
@@ -2141,20 +2653,32 @@ int main(int argc, char **argv)
         }
         if (wifi_join_ssid) {
             app_settings_open_wifi_join(wifi_join_ssid, wifi_join_cred);
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
         }
         if (code_payload) {
             os_codeinfo_show(code_payload);
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
         }
         for (int t = 0; t < act_n; t++) {
             if (act[t].drag) {
                 os_ui_sim_touch(act[t].x1, act[t].y1, true);
-                for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
+                for (int f = 0; f < 12; f++) {
+                    sim_tick();
+                    usleep(2000);
+                }
                 for (int step = 1; step <= 24; step++) {
                     os_ui_sim_touch(act[t].x1 + (act[t].x2 - act[t].x1) * step / 24,
-                                    act[t].y1 + (act[t].y2 - act[t].y1) * step / 24, true);
-                    for (int f = 0; f < 3; f++) { sim_tick(); usleep(2000); }
+                        act[t].y1 + (act[t].y2 - act[t].y1) * step / 24, true);
+                    for (int f = 0; f < 3; f++) {
+                        sim_tick();
+                        usleep(2000);
+                    }
                 }
                 os_ui_sim_touch(act[t].x2, act[t].y2, false);
             } else {
@@ -2165,22 +2689,28 @@ int main(int argc, char **argv)
                      * driver, and a press that is not still being reported is
                      * a release. */
                     os_ui_sim_touch(act[t].x1, act[t].y1, true);
-                    sim_tick(); usleep(2000);
+                    sim_tick();
+                    usleep(2000);
                 }
                 os_ui_sim_touch(act[t].x1, act[t].y1, false);
             }
-            for (int f = 0; f < act[t].wait; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < act[t].wait; f++) {
+                sim_tick();
+                usleep(2000);
+            }
         }
 
         type_keys(keys);
         if (shot_rotate_after) {
             uint32_t sequence = svc_gatt_seq();
             os_ui_set_rotation_mode(shot_wide ? 0 : 90);
-            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
-            printf("I ble-rotation: sequence before %u, after %u\n",
-                   (unsigned)sequence, (unsigned)svc_gatt_seq());
+            for (int f = 0; f < 120; f++) {
+                sim_tick();
+                usleep(2000);
+            }
+            printf("I ble-rotation: sequence before %u, after %u\n", (unsigned)sequence,
+                (unsigned)svc_gatt_seq());
         }
-
 
         int slider_checked = 0, slider_bad = 0;
         if (slider_ends) {
@@ -2196,11 +2726,13 @@ int main(int argc, char **argv)
             bool mesh_muted_was = os_notify_app_muted("meshtastic");
             os_notify_set_banner_seconds(5);
             os_notify_set_app_muted("meshtastic", false);
-            os_notify_post_ref("meshtastic", OS_NOTE_INFO, "SFNarrow",
-                               "LDVN: nos vemos en 10", "c1");
+            os_notify_post_ref("meshtastic", OS_NOTE_INFO, "SFNarrow", "LDVN: nos vemos en 10", "c1");
             os_notify_set_app_muted("meshtastic", mesh_muted_was);
             os_notify_set_banner_seconds(banner_secs_was);
-            for (int f = 0; f < 20; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 20; f++) {
+                sim_tick();
+                usleep(2000);
+            }
         }
 
         /* Snapshot the current tree, not just the dirty areas last flushed.
@@ -2210,7 +2742,10 @@ int main(int argc, char **argv)
         lv_obj_invalidate(lv_layer_top());
         lv_refr_now(NULL);
         os_ui_unlock();
-        if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
+        if (!os_ui_sim_screenshot(shot_out)) {
+            printf("E shot: write failed\n");
+            return 1;
+        }
 
         /* --compare <ref.bmp>: how far this frame is from a stored one.
          *
@@ -2228,34 +2763,42 @@ int main(int argc, char **argv)
                 printf("E compare: %s was not compared\n", cmp_ref);
                 return 1;
             }
-            printf("I compare: %ld/%ld pixels differ (%.2f%%)\n",
-                   diff, total, total ? 100.0 * (double)diff / (double)total : 0.0);
+            printf("I compare: %ld/%ld pixels differ (%.2f%%)\n", diff, total,
+                total ? 100.0 * (double)diff / (double)total : 0.0);
         }
         /* Largest scroll offset anywhere on screen. Reading it back beats any
          * attempt to spot a scrollbar in the pixels, and it is what the
          * "refresh loses my place" bug is actually about. */
         int32_t worst = 0;
         walk_scroll(lv_screen_active(), &worst);
-        printf("I shot: scroll %d, aircraft %d\n", (int)worst,
-               (int)svc_scan_aircraft()->n);
+        printf("I shot: scroll %d, aircraft %d\n", (int)worst, (int)svc_scan_aircraft()->n);
 
         /* Depth is the only unambiguous answer to "which screen is this?".
          * Every pixel heuristic tried here produced a false positive: the
          * detail view and the walk view share group and note colours. */
-        if (!strcmp(shot_app, "ble"))
+        if (!strcmp(shot_app, "ble")) {
             printf("I ble-session: state %d, sequence %u, busy %d, services %u, characteristics %u\n",
-                   svc_gatt_result()->state, (unsigned)svc_gatt_seq(), svc_gatt_busy(),
-                   svc_gatt_result()->svc_count, svc_gatt_result()->chr_count);
-        printf("I shot: %s -> %s (view depth %d, showing %s)\n",
-               shot_app, shot_out, os_view_depth(), os_app_current());
-        if (shot_wide || shot_rotate_after) os_ui_set_rotation_mode(rot_was);
+                svc_gatt_result()->state, (unsigned)svc_gatt_seq(), svc_gatt_busy(),
+                svc_gatt_result()->svc_count, svc_gatt_result()->chr_count);
+        }
+        printf("I shot: %s -> %s (view depth %d, showing %s)\n", shot_app, shot_out, os_view_depth(),
+            os_app_current());
+        if (shot_wide || shot_rotate_after) {
+            os_ui_set_rotation_mode(rot_was);
+        }
         return slider_ends && (slider_bad || !slider_checked) ? 1 : 0;
     }
 
     if (audit) {
         harness_unlock();
-        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
-        if (os_app_count() == 0) { printf("E audit: shell never started\n"); return 1; }
+        for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
+            sim_tick();
+            usleep(2000);
+        }
+        if (os_app_count() == 0) {
+            printf("E audit: shell never started\n");
+            return 1;
+        }
         static const char *const LANGS[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
         /* Put it back afterwards. os_i18n_set_lang() persists, so otherwise
          * the sweep would leave the device in Portuguese — a check that
@@ -2266,7 +2809,10 @@ int main(int argc, char **argv)
             for (int i = 0; i < os_app_count(); i++) {
                 const os_app_t *a = os_app_at(i);
                 os_app_open(a->id);
-                for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
+                for (int f = 0; f < 40; f++) {
+                    sim_tick();
+                    usleep(1000);
+                }
                 audit_obj(lv_screen_active(), a->id, LANGS[l]);
                 audit_obj(lv_layer_top(), a->id, LANGS[l]);
                 /* AND IN THIS LANGUAGE. --smoke checks for clipped labels in
@@ -2287,10 +2833,16 @@ int main(int argc, char **argv)
              * them and look. Anything else that is built on demand belongs
              * here too. */
             os_notify_open_shade();
-            for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
+            for (int f = 0; f < 40; f++) {
+                sim_tick();
+                usleep(1000);
+            }
             audit_obj(lv_layer_top(), "control", LANGS[l]);
             os_notify_toggle_shade();
-            for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
+            for (int f = 0; f < 40; f++) {
+                sim_tick();
+                usleep(1000);
+            }
         }
         os_i18n_set_lang(lang_was);
         const int bad = s_audit_bad + s_theme_bad;
@@ -2298,13 +2850,13 @@ int main(int argc, char **argv)
                      "%d on lv_layer_top() with the wrong font.\n"
                    : "\nI audit: every string resolves every glyph, and nothing on "
                      "lv_layer_top() draws in LVGL's font (%d bad, %d %d).\n",
-               bad, s_audit_bad, s_theme_bad);
-        if (s_clip_bad)
-            printf("E audit: %d label(s) wider than the box they sit in.\n",
-                   s_clip_bad);
-        if (s_offscreen)
-            printf("E audit: %d label(s) run off the side of the panel.\n",
-                   s_offscreen);
+            bad, s_audit_bad, s_theme_bad);
+        if (s_clip_bad) {
+            printf("E audit: %d label(s) wider than the box they sit in.\n", s_clip_bad);
+        }
+        if (s_offscreen) {
+            printf("E audit: %d label(s) run off the side of the panel.\n", s_offscreen);
+        }
         return (bad || s_clip_bad || s_offscreen) ? 1 : 0;
     }
 
@@ -2312,8 +2864,14 @@ int main(int argc, char **argv)
      * --smoke; this is the one you run while fixing them, because it takes
      * seconds instead of minutes and prints nothing else. */
     if (touch) {
-        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
-        if (os_app_count() == 0) { printf("E touch: shell never started\n"); return 1; }
+        for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
+            sim_tick();
+            usleep(2000);
+        }
+        if (os_app_count() == 0) {
+            printf("E touch: shell never started\n");
+            return 1;
+        }
 
         /* THE LOCK SCREEN FIRST, BEFORE UNLOCKING IT.
          *
@@ -2324,7 +2882,10 @@ int main(int argc, char **argv)
          * were 52 x 52, and it took somebody noticing by eye.
          *
          * It lives on lv_layer_top(), so the walk starts there. */
-        for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 30; f++) {
+            sim_tick();
+            usleep(2000);
+        }
         check_touch(lv_layer_top(), "lock", "portrait", 0);
         /* PORTRAIT ONLY, and now for a reason that is measured rather than
          * suspected.
@@ -2350,7 +2911,10 @@ int main(int argc, char **argv)
         for (int pass = 0; pass < 2; pass++) {
             if (pass) {
                 os_ui_set_rotation_mode(90);
-                for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+                for (int f = 0; f < 60; f++) {
+                    sim_tick();
+                    usleep(2000);
+                }
             }
             for (int i = 0; i < os_app_count(); i++) {
                 os_app_open(os_app_at(i)->id);
@@ -2360,18 +2924,25 @@ int main(int argc, char **argv)
                  * one run in four. Those are not small targets, they are a row
                  * measured before it had a size — and a check that fails at
                  * random is a check people learn to re-run. */
-                for (int f = 0; f < 90; f++) { sim_tick(); usleep(1000); }
-                check_touch(lv_screen_active(), os_app_at(i)->id,
-                            pass ? "landscape" : "portrait", 0);
+                for (int f = 0; f < 90; f++) {
+                    sim_tick();
+                    usleep(1000);
+                }
+                check_touch(lv_screen_active(), os_app_at(i)->id, pass ? "landscape" : "portrait", 0);
             }
         }
         os_ui_set_rotation_mode(-1);
-        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 60; f++) {
+            sim_tick();
+            usleep(2000);
+        }
 
         int grown = touch_verdict();
-        printf("\nI touch: %d control(s) under %d px, in %d distinct shape(s); "
-               "%s\n", s_small_target, TOUCH_FLOOR, s_nshapes,
-               grown ? "SOME APP GREW PAST ITS BASELINE" : "no app grew past its baseline");
+        printf(
+            "\nI touch: %d control(s) under %d px, in %d distinct shape(s); "
+            "%s\n",
+            s_small_target, TOUCH_FLOOR, s_nshapes,
+            grown ? "SOME APP GREW PAST ITS BASELINE" : "no app grew past its baseline");
         return grown ? 1 : 0;
     }
 
@@ -2416,7 +2987,10 @@ int main(int argc, char **argv)
              * rebuilds its list on a timer gets measured mid-layout otherwise,
              * and the Recorder duly reported 4 x 4 and 24 x 24 "controls". The
              * two paths run the same check and must wait the same. */
-            for (int f = 0; f < 90; f++) { sim_tick(); usleep(1000); }
+            for (int f = 0; f < 90; f++) {
+                sim_tick();
+                usleep(1000);
+            }
             check_clipping(lv_screen_active(), os_app_at(i)->id);
             check_dead_zones(lv_screen_active(), os_app_at(i)->id, NULL, 0);
             check_touch(lv_screen_active(), os_app_at(i)->id, "portrait", 0);
@@ -2427,7 +3001,10 @@ int main(int argc, char **argv)
          * lock-screen rotation test, so "portrait" would run at 1232x568 and
          * the scroll check would never see portrait at all. */
         os_ui_set_rotation_mode(0);
-        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 60; f++) {
+            sim_tick();
+            usleep(2000);
+        }
         sweep_apps("portrait");
 
         /* Again on its side. Rotation is where layouts that were only ever
@@ -2435,7 +3012,10 @@ int main(int argc, char **argv)
          * below the fold and the ringing screen drew its icon on top of the
          * digits, neither of which portrait could have shown. */
         os_ui_set_rotation_mode(90);
-        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 60; f++) {
+            sim_tick();
+            usleep(2000);
+        }
         /* The touch floor sideways too, and not as a formality: the rail takes
          * width instead of height, rows reflow, and a control that cleared 88
          * standing up can drop under it on its side. Leaving this out made
@@ -2443,41 +3023,56 @@ int main(int argc, char **argv)
          * than either number on its own. */
         for (int i = 0; i < os_app_count(); i++) {
             os_app_open(os_app_at(i)->id);
-            for (int f = 0; f < 90; f++) { sim_tick(); usleep(1000); }
+            for (int f = 0; f < 90; f++) {
+                sim_tick();
+                usleep(1000);
+            }
             check_touch(lv_screen_active(), os_app_at(i)->id, "landscape", 0);
         }
         sweep_apps("landscape");
         os_ui_set_rotation_mode(-1);
-        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        for (int f = 0; f < 60; f++) {
+            sim_tick();
+            usleep(2000);
+        }
 
-        printf("I smoke: all %d apps opened and scrolled without crashing.\n",
-               os_app_count());
-        if (s_name_bad)
+        printf("I smoke: all %d apps opened and scrolled without crashing.\n", os_app_count());
+        if (s_name_bad) {
             printf("E smoke: %d app name(s) missing.\n", s_name_bad);
-        if (s_clip_bad)
+        }
+        if (s_clip_bad) {
             printf("E smoke: %d label(s) wider than the box they sit in.\n", s_clip_bad);
-        if (s_slow_frames)
+        }
+        if (s_slow_frames) {
             printf("E smoke: %d refresh(es) took longer than 250 ms.\n", s_slow_frames);
-        if (s_dead_zone)
-            printf("E smoke: %d inert box(es) sit on top of something clickable.\n",
-                   s_dead_zone);
-        if (s_scroll_stuck)
-            printf("E smoke: %d container(s) have content below the fold and will "
-                   "not scroll to it.\n", s_scroll_stuck);
+        }
+        if (s_dead_zone) {
+            printf("E smoke: %d inert box(es) sit on top of something clickable.\n", s_dead_zone);
+        }
+        if (s_scroll_stuck) {
+            printf(
+                "E smoke: %d container(s) have content below the fold and will "
+                "not scroll to it.\n",
+                s_scroll_stuck);
+        }
         /* Only the count against the baseline fails. The individual lines above
          * are the map of the debt; this is the wall in front of adding to it. */
         s_touch_grown = touch_verdict();
-        if (s_touch_grown)
-            printf("E smoke: %d app(s) have more controls under the %d px floor "
-                   "than the baseline allows.\n", s_touch_grown, TOUCH_FLOOR);
+        if (s_touch_grown) {
+            printf(
+                "E smoke: %d app(s) have more controls under the %d px floor "
+                "than the baseline allows.\n",
+                s_touch_grown, TOUCH_FLOOR);
+        }
         /* The sweep is the only thing that CLICKS, so it is the only thing that
          * ever sees a modal. Reporting a font problem it found without failing
          * on it would be printing a line nobody notices. */
-        if (s_audit_bad)
+        if (s_audit_bad) {
             printf("E smoke: %d string(s) will draw a box.\n", s_audit_bad);
-        if (s_theme_bad)
-            printf("E smoke: %d thing(s) on lv_layer_top() draw in LVGL's font.\n",
-                   s_theme_bad);
+        }
+        if (s_theme_bad) {
+            printf("E smoke: %d thing(s) on lv_layer_top() draw in LVGL's font.\n", s_theme_bad);
+        }
 
         /* Open -> back -> open -> back, twice, because "back stops working
          * after the second app" is the sort of thing only a sequence finds. */
@@ -2485,16 +3080,24 @@ int main(int argc, char **argv)
         int home_objs = 0;
         for (int i = 0; i < 4; i++) {
             os_app_open(seq[i]);
-            for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 40; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             int in_app = count_objects(lv_screen_active());
 
             os_view_pop();                       /* what the back button does */
-            for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < 40; f++) {
+                sim_tick();
+                usleep(2000);
+            }
             int back = count_objects(lv_screen_active());
 
-            if (home_objs == 0) home_objs = back;
+            if (home_objs == 0) {
+                home_objs = back;
+            }
             printf("I nav: %-11s app=%3d  back=%3d  %s\n", seq[i], in_app, back,
-                   back == home_objs ? "home" : "*** NOT HOME ***");
+                back == home_objs ? "home" : "*** NOT HOME ***");
         }
         /* Click everything, one control per app-open so state cannot pile up.
          * Crude, but it is how a user finds a crash and nothing else here was
@@ -2504,15 +3107,23 @@ int main(int argc, char **argv)
             const os_app_t *a = os_app_at(i);
             for (int k = 0; k < 16; k++) {
                 os_app_open(a->id);
-                for (int f = 0; f < 8; f++) { os_ui_sim_pump(); sim_tick(); }
+                for (int f = 0; f < 8; f++) {
+                    os_ui_sim_pump();
+                    sim_tick();
+                }
 
                 lv_obj_t *targets[64];
                 int n = collect(lv_screen_active(), targets, 0, 64, 0);
-                if (k >= n) break;
+                if (k >= n) {
+                    break;
+                }
                 printf("I poke: %-12s control %d/%d\r", a->id, k + 1, n);
                 fflush(stdout);
                 lv_obj_send_event(targets[k], LV_EVENT_CLICKED, NULL);
-                for (int f = 0; f < 10; f++) { os_ui_sim_pump(); sim_tick(); }
+                for (int f = 0; f < 10; f++) {
+                    os_ui_sim_pump();
+                    sim_tick();
+                }
             }
             printf("I poke: %-12s ok            \n", a->id);
         }
@@ -2526,24 +3137,34 @@ int main(int argc, char **argv)
         printf("I poke: gallery, one level deeper\n");
         for (int k = 0; k < 16; k++) {
             os_app_open("gallery");
-            for (int f = 0; f < 20; f++) sim_tick();
+            for (int f = 0; f < 20; f++) {
+                sim_tick();
+            }
 
             lv_obj_t *t[64];
             int n = collect(lv_screen_active(), t, 0, 64, 0);
             int before = count_objects(lv_screen_active());
             for (int i = 0; i < n; i++) {          /* enter the first folder */
                 lv_obj_send_event(t[i], LV_EVENT_CLICKED, NULL);
-                for (int f = 0; f < 15; f++) sim_tick();
-                if (count_objects(lv_screen_active()) != before) break;
+                for (int f = 0; f < 15; f++) {
+                    sim_tick();
+                }
+                if (count_objects(lv_screen_active()) != before) {
+                    break;
+                }
                 n = collect(lv_screen_active(), t, 0, 64, 0);
             }
 
             n = collect(lv_screen_active(), t, 0, 64, 0);
-            if (k >= n) break;
+            if (k >= n) {
+                break;
+            }
             printf("I poke: entry %d/%d\n", k + 1, n);
             fflush(stdout);
             lv_obj_send_event(t[k], LV_EVENT_CLICKED, NULL);
-            for (int f = 0; f < 30; f++) sim_tick();
+            for (int f = 0; f < 30; f++) {
+                sim_tick();
+            }
         }
         printf("I poke: gallery survived every image.\n");
         /* A font problem found while clicking is a failure, not a note. This
@@ -2555,15 +3176,19 @@ int main(int argc, char **argv)
     for (long frame = 0; !limit || frame < limit; frame++) {
         os_ui_sim_pump();              /* nothing else reads the SDL queue now */
         uint32_t next = sim_tick();
-        if (next == LV_NO_TIMER_READY) next = 5;
-        if (next > 20) next = 20;      /* keep the SDL event pump responsive */
+        if (next == LV_NO_TIMER_READY) {
+            next = 5;
+        }
+        if (next > 20) {
+            next = 20;      /* keep the SDL event pump responsive */
+        }
         usleep(next * 1000);
     }
     if (limit) {
         /* "It did not crash" is not "something is on screen". Count the tree so
          * a smoke run gives evidence rather than silence. */
-        printf("I sim: %ld frames rendered. Active screen holds %d objects.\n",
-               limit, count_objects(lv_screen_active()));
+        printf("I sim: %ld frames rendered. Active screen holds %d objects.\n", limit,
+            count_objects(lv_screen_active()));
     }
     return 0;
 }

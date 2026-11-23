@@ -37,8 +37,8 @@ typedef enum {
     NET_BACKEND_WIFI,
 } net_backend_t;
 
-#define NET_SSID_MAX  33          /* 32 octets and a terminator */
-#define NET_PASS_MAX  64          /* WPA2 allows 63 characters   */
+#define NET_SSID_MAX 33          /* 32 octets and a terminator */
+#define NET_PASS_MAX 64          /* WPA2 allows 63 characters   */
 /* An Enterprise identity or username. The link carries up to 127 bytes, as
  * esp_eap_client accepts; this is what the form and the store keep. */
 #define NET_IDENT_MAX 64
@@ -55,10 +55,10 @@ typedef enum {
  * keeping this header free of the link's. */
 typedef enum {
     NET_PHY_NONE = 0,
-    NET_PHY_LR   = 1,
-    NET_PHY_11B  = 2,
-    NET_PHY_11G  = 3,
-    NET_PHY_11A  = 4,
+    NET_PHY_LR = 1,
+    NET_PHY_11B = 2,
+    NET_PHY_11G = 3,
+    NET_PHY_11A = 4,
     NET_PHY_HT20 = 5,
     NET_PHY_HT40 = 6,
     NET_PHY_HE20 = 7,
@@ -66,23 +66,23 @@ typedef enum {
 } net_phy_t;
 
 typedef struct {
-    bool          connected;
+    bool connected;
     net_backend_t backend;        /* which one produced the address */
-    char          ip[16];
-    char          gw[16];         /* the router */
-    char          netmask[16];
-    char          dns[16];
-    char          ssid[NET_SSID_MAX];   /* empty unless backend is WIFI */
+    char ip[16];
+    char gw[16];         /* the router */
+    char netmask[16];
+    char dns[16];
+    char ssid[NET_SSID_MAX];   /* empty unless backend is WIFI */
 
     /* Ethernet only. What the PHY actually settled on with the switch, which is
      * the one link figure on this device that IS a real negotiated rate. */
-    uint16_t      speed_mbps;     /* 10 or 100; zero when the link is down */
-    bool          full_duplex;
+    uint16_t speed_mbps;     /* 10 or 100; zero when the link is down */
+    bool full_duplex;
 
     /* Wi-Fi only. */
-    int8_t        rssi;
-    uint8_t       channel;
-    uint8_t       phy;            /* net_phy_t */
+    int8_t rssi;
+    uint8_t channel;
+    uint8_t phy;            /* net_phy_t */
 } net_status_t;
 
 bool svc_net_start(void);      /* init Ethernet; false if unavailable */
@@ -157,8 +157,8 @@ typedef enum {
 
 typedef struct {
     net_join_state_t state;
-    net_err_t        err;
-    char             ssid[NET_SSID_MAX];
+    net_err_t err;
+    char ssid[NET_SSID_MAX];
 } net_join_t;
 
 /* What a backend has to provide. Filled by the simulator today and by the
@@ -174,8 +174,7 @@ typedef struct {
  * username stands in when no identity was given. Empty, it is a personal or
  * open network and `password` is the pre-shared key. */
 typedef struct {
-    bool (*begin)(const char *ssid, const char *password,
-                  const char *identity, const char *username);
+    bool (*begin)(const char *ssid, const char *password, const char *identity, const char *username);
     void (*poll)(net_join_t *out, net_status_t *status);
     void (*disconnect)(void);
     bool (*available)(void);
@@ -203,8 +202,8 @@ bool svc_net_wifi_join(const char *ssid, const char *password);
 /* The same, for a network that may be Enterprise: see net_wifi_ops_t for what
  * `identity` and `username` mean. NULL or empty for both is
  * svc_net_wifi_join(). */
-bool svc_net_wifi_join_eap(const char *ssid, const char *password,
-                           const char *identity, const char *username);
+bool svc_net_wifi_join_eap(
+    const char *ssid, const char *password, const char *identity, const char *username);
 
 /* Where the join has got to. Safe to call every tick; it is what drives the
  * progress screen. */

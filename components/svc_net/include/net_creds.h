@@ -29,24 +29,24 @@ extern "C" {
 
 /* A flat's worth of networks. More than anyone types by hand, and small enough
  * that the whole file is one read. */
-#define NET_CREDS_MAX   16
+#define NET_CREDS_MAX 16
 /* A plaintext credentials file. net_creds_load() takes one it finds into NVS
  * and deletes the file. */
-#define NET_CREDS_PATH  "/store/wifi.txt"
+#define NET_CREDS_PATH "/store/wifi.txt"
 
 typedef struct {
-    char     ssid[NET_SSID_MAX];
-    char     password[NET_PASS_MAX];
+    char ssid[NET_SSID_MAX];
+    char password[NET_PASS_MAX];
     /* Enterprise only; empty otherwise. */
-    char     identity[NET_IDENT_MAX];
-    char     username[NET_IDENT_MAX];
+    char identity[NET_IDENT_MAX];
+    char username[NET_IDENT_MAX];
     uint32_t saved_at_s;
     /* OFF UNLESS SOMEBODY TICKED THE BOX. See net_creds_set_auto(). */
-    bool     autoconnect;
+    bool autoconnect;
 } net_cred_t;
 
-void  net_creds_clear(void);
-int   net_creds_count(void);
+void net_creds_clear(void);
+int net_creds_count(void);
 const net_cred_t *net_creds_at(int index);
 
 /* Look one up by SSID, or NULL. This is what makes rejoining not mean retyping
@@ -65,8 +65,8 @@ const net_cred_t *net_creds_find(const char *ssid);
 /* Remember a network. Replaces an existing entry for the same SSID rather than
  * adding a second — a password that changed is the same network. The table
  * evicts the oldest when full. */
-bool net_creds_put(const char *ssid, const char *password,
-                   const char *identity, const char *username, uint32_t now_s);
+bool net_creds_put(
+    const char *ssid, const char *password, const char *identity, const char *username, uint32_t now_s);
 
 /* Forget one. Returns false when there was nothing to forget. */
 bool net_creds_forget(const char *ssid);
@@ -87,7 +87,7 @@ bool net_creds_auto(const char *ssid);
 /* Text form and back, pure so the format is host-testable with no filesystem.
  * Tab-separated: a Wi-Fi password may contain spaces, and frequently does. */
 size_t net_creds_format(char *out, size_t cap);
-int    net_creds_parse(const char *text, int *bad);
+int net_creds_parse(const char *text, int *bad);
 
 bool net_creds_load(void);
 bool net_creds_save(void);

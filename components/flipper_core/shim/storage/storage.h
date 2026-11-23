@@ -38,7 +38,7 @@ typedef struct Storage Storage;
 #define RECORD_STORAGE "storage"
 
 /* The single instance furi_record_open("storage") hands out. */
-Storage* flipper_storage_record(void);
+Storage *flipper_storage_record(void);
 typedef struct File File;
 
 typedef enum {
@@ -68,32 +68,23 @@ typedef enum {
     FSE_ALREADY_OPEN,
 } FS_Error;
 
-File* storage_file_alloc(Storage* storage);
-void storage_file_free(File* file);
-bool storage_file_open(
-    File* file,
-    const char* path,
-    FS_AccessMode access_mode,
-    FS_OpenMode open_mode);
-bool storage_file_close(File* file);
-bool storage_file_is_open(File* file);
-size_t storage_file_read(File* file, void* buff, size_t bytes_to_read);
-size_t storage_file_write(File* file, const void* buff, size_t bytes_to_write);
-bool storage_file_seek(File* file, uint32_t offset, bool from_start);
-uint64_t storage_file_tell(File* file);
-bool storage_file_truncate(File* file);
-uint64_t storage_file_size(File* file);
-bool storage_file_sync(File* file);
-bool storage_file_eof(File* file);
-FS_Error storage_file_get_error(File* file);
-FS_Error storage_common_remove(Storage* storage, const char* path);
-void storage_get_next_filename(
-    Storage* storage,
-    const char* dirname,
-    const char* filename,
-    const char* fileextension,
-    FuriString* nextfilename,
-    uint8_t max_len);
+File *storage_file_alloc(Storage *storage);
+void storage_file_free(File *file);
+bool storage_file_open(File *file, const char *path, FS_AccessMode access_mode, FS_OpenMode open_mode);
+bool storage_file_close(File *file);
+bool storage_file_is_open(File *file);
+size_t storage_file_read(File *file, void *buff, size_t bytes_to_read);
+size_t storage_file_write(File *file, const void *buff, size_t bytes_to_write);
+bool storage_file_seek(File *file, uint32_t offset, bool from_start);
+uint64_t storage_file_tell(File *file);
+bool storage_file_truncate(File *file);
+uint64_t storage_file_size(File *file);
+bool storage_file_sync(File *file);
+bool storage_file_eof(File *file);
+FS_Error storage_file_get_error(File *file);
+FS_Error storage_common_remove(Storage *storage, const char *path);
+void storage_get_next_filename(Storage *storage, const char *dirname, const char *filename,
+    const char *fileextension, FuriString *nextfilename, uint8_t max_len);
 
 #ifdef __cplusplus
 }

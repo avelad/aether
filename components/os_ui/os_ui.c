@@ -17,32 +17,47 @@
 
 static const char *TAG = "os_ui";
 
-#define OS_UI_TASK_STACK    (16 * 1024)
-#define OS_UI_MIN_DELAY_MS  5
+#define OS_UI_TASK_STACK   (16 * 1024)
+#define OS_UI_MIN_DELAY_MS 5
 
-static lv_display_t     *s_display;
-static void             *s_draw_buf;
+static lv_display_t *s_display;
+static void *s_draw_buf;
 static SemaphoreHandle_t s_lock;
-static int               s_rot_mode = 0;   /* 0/90/180/270; there is no auto */
-static int               s_applied_deg = 0;
+static int s_rot_mode = 0;   /* 0/90/180/270; there is no auto */
+static int s_applied_deg = 0;
 
-void os_ui_lock(void)   { xSemaphoreTakeRecursive(s_lock, portMAX_DELAY); }
-void os_ui_unlock(void) { xSemaphoreGiveRecursive(s_lock); }
-lv_display_t *os_ui_display(void) { return s_display; }
+void os_ui_lock(void)
+{
+    xSemaphoreTakeRecursive(s_lock, portMAX_DELAY);
+}
+void os_ui_unlock(void)
+{
+    xSemaphoreGiveRecursive(s_lock);
+}
+lv_display_t *os_ui_display(void)
+{
+    return s_display;
+}
 
 static lv_display_rotation_t rot_map(int deg)
 {
     switch (deg) {
-        case 90:  return LV_DISPLAY_ROTATION_90;
-        case 180: return LV_DISPLAY_ROTATION_180;
-        case 270: return LV_DISPLAY_ROTATION_270;
-        default:  return LV_DISPLAY_ROTATION_0;
+    case 90:
+        return LV_DISPLAY_ROTATION_90;
+    case 180:
+        return LV_DISPLAY_ROTATION_180;
+    case 270:
+        return LV_DISPLAY_ROTATION_270;
+    default:
+        return LV_DISPLAY_ROTATION_0;
     }
 }
 
 static void apply_rotation(int deg)
 {
-    if (deg == s_applied_deg || s_display == NULL) return;
+    if (deg == s_applied_deg || s_display == NULL) {
+        return;
+    }
     os_ui_lock();
     lv_display_set_rotation(s_display, rot_map(deg));
     os_ui_unlock();
@@ -66,7 +81,7 @@ static void apply_rotation(int deg)
  * content's "up" along the panel's left edge -- the pose you are in after
  * turning the device clockwise. Gravity then lies along the panel's +X, and
  * that is the pose measured at gy=-0.99. */
-static int  s_rot_override = -2;        /* -2: none */
+static int s_rot_override = -2;        /* -2: none */
 static bool s_kbd_held;                 /* the keyboard's landscape hold is on */
 
 /* TWO HOLDS, NOT ONE SLOT. If the keyboard's landscape and an app's own angle
@@ -77,7 +92,9 @@ static bool s_kbd_held;                 /* the keyboard's landscape hold is on *
  * and under that the stored preference. */
 static int resting_angle(void)
 {
-    if (s_kbd_held) return 90;
+    if (s_kbd_held) {
+        return 90;
+    }
     return s_rot_mode >= 0 ? s_rot_mode : s_applied_deg;
 }
 
@@ -89,7 +106,9 @@ void os_ui_rotation_override(int deg)
 
 void os_ui_rotation_override_clear(void)
 {
-    if (s_rot_override == -2) return;
+    if (s_rot_override == -2) {
+        return;
+    }
     s_rot_override = -2;
     apply_rotation(resting_angle());
 }
@@ -103,7 +122,9 @@ void os_ui_set_rotation_mode(int mode)
      * that turns when you did not ask is worse than one that does not turn.
      *
      * A stored -1 from before this lands here too, and becomes upright. */
-    if (mode != 0 && mode != 90 && mode != 180 && mode != 270) mode = 0;
+    if (mode != 0 && mode != 90 && mode != 180 && mode != 270) {
+        mode = 0;
+    }
     s_rot_mode = mode;
     nvs_handle_t h;
     if (nvs_open("display", NVS_READWRITE, &h) == ESP_OK) {
@@ -114,7 +135,10 @@ void os_ui_set_rotation_mode(int mode)
     apply_rotation(mode);
 }
 
-int os_ui_rotation_mode(void) { return s_rot_mode; }
+int os_ui_rotation_mode(void)
+{
+    return s_rot_mode;
+}
 
 /* --- landscape while the keyboard is attached ---------------------------- */
 
@@ -131,21 +155,31 @@ void os_ui_set_keyboard_landscape(bool on)
     }
 }
 
-bool os_ui_keyboard_landscape(void) { return s_kbd_landscape; }
+bool os_ui_keyboard_landscape(void)
+{
+    return s_kbd_landscape;
+}
 
 void os_ui_keyboard_landscape_apply(bool keyboard_attached)
 {
     const bool want = s_kbd_landscape && keyboard_attached;
-    if (want == s_kbd_held) return;      /* nothing has changed */
+    if (want == s_kbd_held) {
+        return;      /* nothing has changed */
+    }
     s_kbd_held = want;
     /* RESOLVE RATHER THAN SET-TO-THE-PREFERENCE. Releasing the hold restores
      * whatever the setting says -- including a setting the person changed
      * while the keyboard was attached. Writing the angle back by hand would
      * overwrite that with a stale copy. An app holding its own angle keeps it;
      * its clear picks this up. */
-    if (s_rot_override == -2) apply_rotation(resting_angle());
+    if (s_rot_override == -2) {
+        apply_rotation(resting_angle());
+    }
 }
-int os_ui_rotation_applied(void) { return s_applied_deg; }
+int os_ui_rotation_applied(void)
+{
+    return s_applied_deg;
+}
 
 /* ROTATION IS OURS TO DO, AND NOT DOING IT CRASHED THE BOARD.
  *
@@ -173,11 +207,15 @@ static size_t s_rot_cap;
 
 static void *rot_buf(size_t need)
 {
-    if (s_rot_buf && s_rot_cap >= need) return s_rot_buf;
+    if (s_rot_buf && s_rot_cap >= need) {
+        return s_rot_buf;
+    }
     const size_t align = board_ppa_align();
     const size_t cap = (need + align - 1) / align * align;
     void *p = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
-    if (!p) return NULL;
+    if (!p) {
+        return NULL;
+    }
     heap_caps_free(s_rot_buf);
     s_rot_buf = p;
     s_rot_cap = cap;
@@ -190,17 +228,21 @@ static void *rot_buf(size_t need)
 static int rot_ccw_deg(lv_display_rotation_t rot)
 {
     switch (rot) {
-        case LV_DISPLAY_ROTATION_90:  return 90;
-        case LV_DISPLAY_ROTATION_180: return 180;
-        case LV_DISPLAY_ROTATION_270: return 270;
-        default:                      return 0;
+    case LV_DISPLAY_ROTATION_90:
+        return 90;
+    case LV_DISPLAY_ROTATION_180:
+        return 180;
+    case LV_DISPLAY_ROTATION_270:
+        return 270;
+    default:
+        return 0;
     }
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
     lv_area_t out = *area;
-    uint8_t  *src = px;
+    uint8_t *src = px;
 
     lv_display_rotation_t rot = lv_display_get_rotation(disp);
     if (rot != LV_DISPLAY_ROTATION_0) {
@@ -210,8 +252,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
         const int32_t sw = lv_area_get_width(area);
         const int32_t sh = lv_area_get_height(area);
         const uint32_t sstride = lv_draw_buf_width_to_stride((uint32_t)sw, cf);
-        const uint32_t dstride =
-            lv_draw_buf_width_to_stride((uint32_t)lv_area_get_width(&out), cf);
+        const uint32_t dstride = lv_draw_buf_width_to_stride((uint32_t)lv_area_get_width(&out), cf);
         const size_t need = (size_t)dstride * (size_t)lv_area_get_height(&out);
 
         void *dest = rot_buf(need);
@@ -223,10 +264,10 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
             return;
         }
         const uint32_t px_bytes = lv_color_format_get_size(cf);
-        if (!board_ppa_rotate(px, (uint32_t)sw, (uint32_t)sh, sstride / px_bytes,
-                              dest, s_rot_cap, dstride / px_bytes,
-                              (int)px_bytes * 8, rot_ccw_deg(rot)))
+        if (!board_ppa_rotate(px, (uint32_t)sw, (uint32_t)sh, sstride / px_bytes, dest, s_rot_cap,
+                dstride / px_bytes, (int)px_bytes * 8, rot_ccw_deg(rot))) {
             lv_draw_rotate(px, dest, sw, sh, (int32_t)sstride, (int32_t)dstride, rot, cf);
+        }
         src = dest;
     }
 
@@ -244,24 +285,33 @@ static void flush_done(void *ctx)
  * press in progress. Kept across the release so a handler running on the
  * click can still ask. */
 static bool s_touch_down;
-static int  s_press_x, s_press_y, s_drag_px;
+static int s_press_x, s_press_y, s_drag_px;
 
 static bool s_input_gated;
 static bool s_swallow_press;
 static void (*s_activity_cb)(void);
 
-void os_ui_gate_input(bool gate) { s_input_gated = gate; }
-void os_ui_set_activity_cb(void (*fn)(void)) { s_activity_cb = fn; }
+void os_ui_gate_input(bool gate)
+{
+    s_input_gated = gate;
+}
+void os_ui_set_activity_cb(void (*fn)(void))
+{
+    s_activity_cb = fn;
+}
 
 static void (*s_after_refresh)(void);
-void os_ui_after_refresh(void (*fn)(void)) { s_after_refresh = fn; }
+void os_ui_after_refresh(void (*fn)(void))
+{
+    s_after_refresh = fn;
+}
 
 /* How often the touchscreen is read: see the INPUT FASTER THAN DRAWING note
  * where the indev is created. While the screen is dark the only thing a read
  * can find is the tap that wakes it, and a tap lasts longer than 40 ms, so the
  * I2C read drops from 83 a second to 25 for as long as the device sits idle. */
-#define TOUCH_READ_MS       12
-#define TOUCH_READ_DARK_MS  40
+#define TOUCH_READ_MS      12
+#define TOUCH_READ_DARK_MS 40
 
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -271,10 +321,14 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     const uint32_t want = s_input_gated ? TOUCH_READ_DARK_MS : TOUCH_READ_MS;
     if (want != period) {
         lv_timer_t *rt = lv_indev_get_read_timer(indev);
-        if (rt != NULL) { lv_timer_set_period(rt, want); period = want; }
+        if (rt != NULL) {
+            lv_timer_set_period(rt, want);
+            period = want;
+        }
     }
 
-    int x = 0, y = 0;
+    int x = 0;
+    int y = 0;
     bool down;
     /* With multi-touch on, `any` is any finger and `down` the pointer's; the
      * gating below is about the panel being touched at all. */
@@ -288,22 +342,33 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     } else {
         down = board_touch_read(&x, &y);
         /* Turned off mid-touch: tell the recognisers those fingers went. */
-        if (s_fed) { os_ui_touch_feed(indev, data, fingers, 0, &x, &y); s_fed = false; }
+        if (s_fed) {
+            os_ui_touch_feed(indev, data, fingers, 0, &x, &y);
+            s_fed = false;
+        }
     }
 
     if (s_input_gated) {
         /* Screen is off: this touch is the wake, and nothing else. */
         if (down) {
             s_swallow_press = true;      /* keep eating it after the ungate */
-            if (s_activity_cb) s_activity_cb();
+            if (s_activity_cb) {
+                s_activity_cb();
+            }
         }
-        if (s_fed) { os_ui_touch_feed(indev, data, fingers, 0, &x, &y); s_fed = false; }
+        if (s_fed) {
+            os_ui_touch_feed(indev, data, fingers, 0, &x, &y);
+            s_fed = false;
+        }
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
     if (s_swallow_press) {
         /* Still the same finger that woke the device. */
-        if (down) { data->state = LV_INDEV_STATE_RELEASED; return; }
+        if (down) {
+            data->state = LV_INDEV_STATE_RELEASED;
+            return;
+        }
         s_swallow_press = false;
     }
     if (multi) {
@@ -325,11 +390,18 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * every touch, before any widget has an opinion about it. What a widget
      * does with the answer is its own business -- see os_ui_drag_px(). */
     if (down) {
-        if (!s_touch_down) { s_touch_down = true; s_press_x = x; s_press_y = y; s_drag_px = 0; }
-        else {
-            const int dx = x - s_press_x, dy = y - s_press_y;
+        if (!s_touch_down) {
+            s_touch_down = true;
+            s_press_x = x;
+            s_press_y = y;
+            s_drag_px = 0;
+        } else {
+            const int dx = x - s_press_x;
+            const int dy = y - s_press_y;
             const int d2 = dx * dx + dy * dy;
-            if (d2 > s_drag_px) s_drag_px = d2;      /* squared, to skip a sqrt */
+            if (d2 > s_drag_px) {
+                s_drag_px = d2;      /* squared, to skip a sqrt */
+            }
         }
         data->point.x = x;
         data->point.y = y;
@@ -350,7 +422,10 @@ bool os_ui_was_drag(void)
  * esp_timer task on core 0 -- LVGL's own core -- to count milliseconds the
  * system timer already counts, and every one of them a wake-up for an idle
  * device. */
-static uint32_t tick_get_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static uint32_t tick_get_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
 
 static void lvgl_task(void *arg)
 {
@@ -361,9 +436,14 @@ static void lvgl_task(void *arg)
         /* One-shot work that needed the frame to exist first. Out here, not
          * inside the handler: this is where a refresh has actually finished. */
         void (*after)(void) = s_after_refresh;
-        if (after) { s_after_refresh = NULL; after(); }
+        if (after) {
+            s_after_refresh = NULL;
+            after();
+        }
         os_ui_unlock();
-        if (next_ms < OS_UI_MIN_DELAY_MS) next_ms = OS_UI_MIN_DELAY_MS;
+        if (next_ms < OS_UI_MIN_DELAY_MS) {
+            next_ms = OS_UI_MIN_DELAY_MS;
+        }
         vTaskDelay(pdMS_TO_TICKS(next_ms));
     }
 }
@@ -376,7 +456,9 @@ esp_err_t os_ui_init(void)
     }
 
     s_lock = xSemaphoreCreateRecursiveMutex();
-    if (s_lock == NULL) return ESP_ERR_NO_MEM;
+    if (s_lock == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
 
     lv_init();
 
@@ -386,9 +468,10 @@ esp_err_t os_ui_init(void)
     const int bpp = board_screen_bpp();
 
     s_display = lv_display_create(w, h);
-    if (s_display == NULL) return ESP_FAIL;
-    lv_display_set_color_format(
-        s_display, bpp == 24 ? LV_COLOR_FORMAT_RGB888 : LV_COLOR_FORMAT_RGB565);
+    if (s_display == NULL) {
+        return ESP_FAIL;
+    }
+    lv_display_set_color_format(s_display, bpp == 24 ? LV_COLOR_FORMAT_RGB888 : LV_COLOR_FORMAT_RGB565);
 
     const size_t buf_size = (size_t)w * h * bpp / 8;
     s_draw_buf = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM);
@@ -396,8 +479,7 @@ esp_err_t os_ui_init(void)
         ESP_LOGE(TAG, "draw buffer alloc failed (%u bytes)", (unsigned)buf_size);
         return ESP_ERR_NO_MEM;
     }
-    lv_display_set_buffers(s_display, s_draw_buf, NULL, buf_size,
-                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(s_display, s_draw_buf, NULL, buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_cb);
 
     /* The UI face carries the 37 LVGL symbols this OS draws, baked in from the
@@ -426,8 +508,7 @@ esp_err_t os_ui_init(void)
     aether_display_48.fallback = &aether_font_32;
     aether_display_64.fallback = &aether_font_32;
     aether_digits_88.fallback = &aether_display_64;
-    lv_theme_t *theme = lv_theme_default_init(
-        s_display, lv_palette_main(LV_PALETTE_BLUE),
+    lv_theme_t *theme = lv_theme_default_init(s_display, lv_palette_main(LV_PALETTE_BLUE),
         /* §7's `body` IS THE DEFAULT NOW, not a size screens opt into.
          *
          * Twenty-two screens were audited and the same defect came back from
@@ -458,7 +539,9 @@ esp_err_t os_ui_init(void)
      * Only the READ timer is shortened. Halving the refresh period as well
      * would double the drawing on a 568x1232 panel to fix an input problem. */
     lv_timer_t *rt = lv_indev_get_read_timer(indev);
-    if (rt != NULL) lv_timer_set_period(rt, TOUCH_READ_MS);
+    if (rt != NULL) {
+        lv_timer_set_period(rt, TOUCH_READ_MS);
+    }
 
     /* TEN PIXELS OF SCROLL LIMIT IS FIVE dp ON THIS PANEL, and that is the
      * same 1 px = 1 dp mistake UI-DESIGN.md records everywhere else -- only
@@ -475,7 +558,6 @@ esp_err_t os_ui_init(void)
      * unaffected; a finger that means to scroll travels much further. */
     lv_indev_set_scroll_limit(indev, 20);
     lv_indev_set_display(indev, s_display);
-
 
     /* This return must not be dropped. It is the only thing that calls
      * lv_display_flush_ready on the normal path, so a failure here is a
@@ -499,10 +581,13 @@ esp_err_t os_ui_init(void)
         int32_t m = 0;
         /* A device that was on Auto before this build stored -1; upright is
          * the honest reading of "no angle was chosen". */
-        if (nvs_get_i32(rh, "rot", &m) == ESP_OK && (m == 0 || m == 90 || m == 180 || m == 270))
+        if (nvs_get_i32(rh, "rot", &m) == ESP_OK && (m == 0 || m == 90 || m == 180 || m == 270)) {
             s_rot_mode = (int)m;
+        }
         int32_t k = 1;
-        if (nvs_get_i32(rh, "kbdrot", &k) == ESP_OK) s_kbd_landscape = (k != 0);
+        if (nvs_get_i32(rh, "kbdrot", &k) == ESP_OK) {
+            s_kbd_landscape = (k != 0);
+        }
         nvs_close(rh);
     }
     s_kbd_held = s_kbd_landscape && bi->has_keyboard;
@@ -513,8 +598,8 @@ esp_err_t os_ui_init(void)
     /* Keep LVGL on core 0, away from busy-waiting accessory radios on core 1.
      * Audio tasks share this core at a higher priority so decoding, capture
      * and I2S writes can run before the next screen frame. */
-    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
-                                OS_UI_TASK_PRIO, NULL, OS_UI_TASK_CORE) != pdPASS) {
+    if (xTaskCreatePinnedToCore(
+            lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL, OS_UI_TASK_PRIO, NULL, OS_UI_TASK_CORE) != pdPASS) {
         return ESP_FAIL;
     }
 

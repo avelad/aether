@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 #define TILES_DEFAULT_SOURCE "osm"
-#define TILES_DEFAULT_URL "http://tiles.wadamesh.com/{z}/{x}/{y}.jpg"
+#define TILES_DEFAULT_URL    "http://tiles.wadamesh.com/{z}/{x}/{y}.jpg"
 
 #define TILES_URL_MAX 160
 #define TILES_KEY_MAX 64
@@ -48,17 +48,17 @@ typedef struct {
 void svc_tiles_init(void);
 
 /* Preferences, persisted. */
-bool        svc_tiles_enabled(void);
-void        svc_tiles_set_enabled(bool on);
+bool svc_tiles_enabled(void);
+void svc_tiles_set_enabled(bool on);
 /* Persisted opt-in: two extra tile rows around each visible edge, same zoom. */
-bool        svc_tiles_extended(void);
-void        svc_tiles_set_extended(bool on);
+bool svc_tiles_extended(void);
+void svc_tiles_set_extended(bool on);
 const char *svc_tiles_url(void);          /* template: {z} {x} {y} {apikey} */
-void        svc_tiles_set_url(const char *tmpl);
+void svc_tiles_set_url(const char *tmpl);
 const char *svc_tiles_apikey(void);
-void        svc_tiles_set_apikey(const char *key);
+void svc_tiles_set_apikey(const char *key);
 const char *svc_tiles_source(void);       /* cache subdirectory */
-void        svc_tiles_set_source(const char *name);
+void svc_tiles_set_source(const char *name);
 
 /* True when a usable network path exists and downloads are permitted. */
 bool svc_tiles_online(void);
@@ -107,7 +107,7 @@ void svc_tiles_request_margin(int z, int x0, int y0, int x1, int y1);
  * request, and cancelling mid-transfer buys nothing but a partial file. */
 int svc_tiles_retain_view(int z, int x0, int y0, int x1, int y1);
 
-void     svc_tiles_stats(tiles_stats_t *out);
+void svc_tiles_stats(tiles_stats_t *out);
 
 /* WHICH TILES LANDED, one by one.
  *
@@ -118,7 +118,9 @@ void     svc_tiles_stats(tiles_stats_t *out);
  * had arrived. Copies up to `cap` keys after `*cursor`, oldest first, and
  * advances it; 0 when nothing is new. -1 when the cursor fell further behind
  * than the log keeps: anything may have landed. */
-typedef struct { int z, x, y; } tiles_key_t;
+typedef struct {
+    int z, x, y;
+} tiles_key_t;
 int svc_tiles_landed(uint32_t *cursor, tiles_key_t *out, int cap);
 
 /* DOWNLOADED TILES, ALREADY DECODED, while a consumer wants them.

@@ -52,7 +52,7 @@ typedef struct {
     uint8_t sak;
 
     /* Ultralight only: the saved user memory, 4 bytes per page. */
-    const uint8_t* dump;
+    const uint8_t *dump;
     size_t dump_len;
     uint16_t blocks;
     uint64_t valid_blocks[4];
@@ -67,11 +67,11 @@ typedef struct {
     uint32_t counters[3], auth_attempts;
 
     /* Live state, polled by the caller; each may be NULL. */
-    volatile uint8_t* active; /* 1 while a reader is engaging, 0 when idle */
-    volatile bool* stop; /* polled to end the emulation */
+    volatile uint8_t *active; /* 1 while a reader is engaging, 0 when idle */
+    volatile bool *stop; /* polled to end the emulation */
     uint8_t *classic_snapshot; /* Optional in-place snapshot, after the listener stops. */
     bool *classic_changed;
-    uint8_t* captured_pwd; /* Optional four-byte output from the Type 2 capture session. */
+    uint8_t *captured_pwd; /* Optional four-byte output from the Type 2 capture session. */
 } flipper_emu_request_t;
 
 typedef enum {
@@ -81,7 +81,7 @@ typedef enum {
 
 /* Emulate a card until *req->stop. Blocks the calling task for the whole
  * session (the listener itself runs on Flipper's worker thread). */
-flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t* req);
+flipper_emu_result_t flipper_emu_run(const flipper_emu_request_t *req);
 
 #ifdef __cplusplus
 }

@@ -32,7 +32,7 @@ static const char *TAG = "powermenu";
 
 /* The armed row, and the timer that disarms it. Only the power-off row can be
  * armed, so one pair is enough. */
-static lv_obj_t   *s_armed;
+static lv_obj_t *s_armed;
 static lv_timer_t *s_disarm;
 
 /* ------------------------------------------------------------ the doing --- */
@@ -52,8 +52,7 @@ static void curtain(const char *what, const char *why, uint32_t colour)
     /* Nothing under this may be reached; it is the last screen. */
     lv_obj_set_clickable(o, true);
     lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(o, 24, LV_PART_MAIN);   /* §6: `m` */
 
     lv_obj_t *ico = lv_label_create(o);
@@ -79,7 +78,8 @@ static void do_power_off(lv_timer_t *t)
 {
     lv_timer_delete(t);
     ESP_LOGW(TAG, "powering off");
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
     if (!board_prepare_power_off()) {
         /* Do not enter deep sleep while a USB client still owns transfers. */
         ESP_LOGE(TAG, "USB/board shutdown incomplete; restarting safely");
@@ -129,8 +129,7 @@ static void do_restart(lv_timer_t *t)
 
 static void disarm(lv_timer_t *t);
 
-static void row_set(lv_obj_t *row, const char *title, const char *sub,
-                    uint32_t ink, uint32_t icon_bg)
+static void row_set(lv_obj_t *row, const char *title, const char *sub, uint32_t ink, uint32_t icon_bg)
 {
     lv_obj_t *ico = lv_obj_get_child(row, 0);
     lv_obj_set_style_bg_color(ico, lv_color_hex(icon_bg), LV_PART_MAIN);
@@ -139,13 +138,19 @@ static void row_set(lv_obj_t *row, const char *title, const char *sub,
     lv_obj_set_style_text_color(lv_obj_get_child(col, 0), lv_color_hex(ink), LV_PART_MAIN);
     lv_obj_t *subtitle = lv_obj_get_child(col, 1);
     lv_label_set_text(subtitle, sub);
-    if (sub[0]) lv_obj_set_hidden(subtitle, false);
-    else lv_obj_set_hidden(subtitle, true);
+    if (sub[0]) {
+        lv_obj_set_hidden(subtitle, false);
+    } else {
+        lv_obj_set_hidden(subtitle, true);
+    }
 }
 
 static void forget_armed(void)
 {
-    if (s_disarm) { lv_timer_delete(s_disarm); s_disarm = NULL; }
+    if (s_disarm) {
+        lv_timer_delete(s_disarm);
+        s_disarm = NULL;
+    }
     s_armed = NULL;
 }
 
@@ -177,7 +182,9 @@ static void off_cb(lv_event_t *e)
     row_set(row, T(P_OFF_ARM), T(P_OFF_ARM_SUB), 0xff8b8f, 0xe5484d);
     lv_obj_set_style_bg_color(row, lv_color_hex(0x3a1418), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
-    if (s_disarm) lv_timer_delete(s_disarm);
+    if (s_disarm) {
+        lv_timer_delete(s_disarm);
+    }
     s_disarm = lv_timer_create(disarm, OS_POWERMENU_ARM_MS, NULL);
     lv_timer_set_repeat_count(s_disarm, 1);
 }
@@ -191,8 +198,8 @@ static void restart_cb(lv_event_t *e)
     lv_timer_create(do_restart, 60, NULL);
 }
 
-static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
-                     const char *title, const char *sub, lv_event_cb_t cb, bool last)
+static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg, const char *title, const char *sub,
+    lv_event_cb_t cb, bool last)
 {
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
@@ -205,8 +212,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
     lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);   /* §6: `m` */
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(r, false);
     lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
 
@@ -243,7 +249,9 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
 
     lv_obj_t *s = lv_label_create(col);
     lv_label_set_text(s, sub);
-    if (!sub[0]) lv_obj_set_hidden(s, true);
+    if (!sub[0]) {
+        lv_obj_set_hidden(s, true);
+    }
     lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(s, lv_color_hex(0x6b7480), LV_PART_MAIN);
     return r;
@@ -256,9 +264,13 @@ void os_powermenu_open(void)
      * warning about, and offering "apagar" underneath that warning would be
      * this OS contradicting itself. The hardware force-off still works; that
      * one is not ours to take away. */
-    if (os_busy_active()) return;
+    if (os_busy_active()) {
+        return;
+    }
 
-    if (os_modal_is_open()) return;      /* one long press, one menu */
+    if (os_modal_is_open()) {
+        return;      /* one long press, one menu */
+    }
     forget_armed();
 
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
@@ -269,11 +281,14 @@ void os_powermenu_open(void)
     lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
 
-    row(card, AETHER_SYM_POWER,   0x8e2a2a, T(P_OFF),     "",     off_cb,     false);
+    row(card, AETHER_SYM_POWER, 0x8e2a2a, T(P_OFF), "", off_cb, false);
     row(card, AETHER_SYM_RESTART, 0x21262d, T(P_RESTART), T(P_RESTART_SUB), restart_cb, true);
 }
 
-bool os_powermenu_is_open(void) { return os_modal_is_open(); }
+bool os_powermenu_is_open(void)
+{
+    return os_modal_is_open();
+}
 
 void os_powermenu_close(void)
 {
@@ -292,7 +307,9 @@ static lv_timer_t *s_watch;
 static void power_watch(lv_timer_t *t)
 {
     (void)t;
-    if (os_powermenu_is_open()) return;
+    if (os_powermenu_is_open()) {
+        return;
+    }
     lv_timer_delete(s_watch);
     s_watch = NULL;
     os_app_open("launcher");
@@ -302,24 +319,37 @@ static void power_app_create(lv_obj_t *root)
 {
     (void)root;
     os_powermenu_open();
-    if (s_watch == NULL) s_watch = lv_timer_create(power_watch, 250, NULL);
+    if (s_watch == NULL) {
+        s_watch = lv_timer_create(power_watch, 250, NULL);
+    }
 }
 
 static void power_app_destroy(void)
 {
-    if (s_watch) { lv_timer_delete(s_watch); s_watch = NULL; }
-    if (os_powermenu_is_open()) os_powermenu_close();
+    if (s_watch) {
+        lv_timer_delete(s_watch);
+        s_watch = NULL;
+    }
+    if (os_powermenu_is_open()) {
+        os_powermenu_close();
+    }
 }
 
-static const char *power_app_name(void) { return T(P_APP); }
+static const char *power_app_name(void)
+{
+    return T(P_APP);
+}
 
 static const os_app_t POWER_APP = {
-    .id         = "power",
-    .name       = power_app_name,
-    .icon       = AETHER_SYM_POWER,
-    .color      = 0x8e2a2a,
-    .on_create  = power_app_create,
+    .id = "power",
+    .name = power_app_name,
+    .icon = AETHER_SYM_POWER,
+    .color = 0x8e2a2a,
+    .on_create = power_app_create,
     .on_destroy = power_app_destroy,
 };
 
-void os_powermenu_register_app(void) { os_app_register(&POWER_APP); }
+void os_powermenu_register_app(void)
+{
+    os_app_register(&POWER_APP);
+}

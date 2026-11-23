@@ -7,7 +7,10 @@
  * the narrowest block that holds the address wins. */
 #include "adsb.h"
 
-typedef struct { uint32_t start, end; char iso[3]; } block_t;
+typedef struct {
+    uint32_t start, end;
+    char iso[3];
+} block_t;
 
 static const block_t BLOCKS[] = {
     {0x004000, 0x0047FF, "ZW"},
@@ -222,8 +225,12 @@ const char *adsb_country(uint32_t icao)
     const block_t *best = 0;
     for (size_t i = 0; i < sizeof BLOCKS / sizeof BLOCKS[0]; i++) {
         const block_t *b = &BLOCKS[i];
-        if (icao < b->start || icao > b->end) continue;
-        if (!best || b->end - b->start < best->end - best->start) best = b;
+        if (icao < b->start || icao > b->end) {
+            continue;
+        }
+        if (!best || b->end - b->start < best->end - best->start) {
+            best = b;
+        }
     }
     return best ? best->iso : 0;
 }

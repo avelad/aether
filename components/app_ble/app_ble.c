@@ -28,35 +28,37 @@
 
 #include "app_ble_i18n_T.inc"
 
-
 static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
-static const char *ble_name(void) { return T(T_NAME); }
+static const char *ble_name(void)
+{
+    return T(T_NAME);
+}
 
 /* ----------------------------------------------------------------- state */
 
-static lv_obj_t  *s_root;
-static lv_obj_t  *s_list;
-static lv_obj_t  *s_count;
+static lv_obj_t *s_root;
+static lv_obj_t *s_list;
+static lv_obj_t *s_count;
 static lv_timer_t *s_tick;
 static scan_sort_t s_sort = SCAN_SORT_SIGNAL;
 /* Not persisted, on purpose. A filter is a way of looking at the room you are
  * standing in; coming back tomorrow to a list that is hiding things because of
  * a switch flicked last week is how somebody concludes the scanner is broken. */
 static scan_filter_t s_filter;
-static lv_obj_t   *s_filter_btn;
+static lv_obj_t *s_filter_btn;
 /* Declared here rather than with the row table below: the filter sheet has to
  * force a reorder the moment a switch moves, and it is defined above it. */
-static bool        s_need_reorder;
-static bool       s_was_wide;
+static bool s_need_reorder;
+static bool s_was_wide;
 
 /* The device the detail view is showing. An index would be wrong: the table is
  * re-sorted and aged under the detail view, so the row moves. The address is
  * the identity. */
-static uint8_t    s_detail_addr[6];
+static uint8_t s_detail_addr[6];
 static scan_dev_t s_detail_snapshot;
 
 static void sync_list(lv_obj_t *parent);
@@ -71,12 +73,17 @@ static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force);
 static const char *addr_type_str(uint8_t t)
 {
     switch (t) {
-    case SCAN_ADDR_RANDOM_STATIC:         return T(T_ADDR_STATIC);
-    case SCAN_ADDR_RANDOM_RESOLVABLE:     return T(T_ADDR_RESOLVABLE);
-    case SCAN_ADDR_RANDOM_NONRESOLVABLE:  return T(T_ADDR_NONRESOLV);
-    case SCAN_ADDR_OPAQUE:                return T(T_ADDR_OPAQUE);
+    case SCAN_ADDR_RANDOM_STATIC:
+        return T(T_ADDR_STATIC);
+    case SCAN_ADDR_RANDOM_RESOLVABLE:
+        return T(T_ADDR_RESOLVABLE);
+    case SCAN_ADDR_RANDOM_NONRESOLVABLE:
+        return T(T_ADDR_NONRESOLV);
+    case SCAN_ADDR_OPAQUE:
+        return T(T_ADDR_OPAQUE);
     case SCAN_ADDR_PUBLIC:
-    default:                              return T(T_ADDR_PUBLIC);
+    default:
+        return T(T_ADDR_PUBLIC);
     }
 }
 
@@ -86,15 +93,22 @@ static void fmt_addr(char *out, size_t cap, const uint8_t a[6])
 }
 
 /* The decimal separator follows the language, as everywhere else in this OS. */
-static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
+static char dec_sep(void)
+{
+    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
+}
 
 static void fmt_distance(char *out, size_t cap, const scan_dev_t *d)
 {
     int tx = d->has_tx_ref ? d->tx_ref : -59;
     float m = scan_distance_m((int)d->rssi.value, tx, SCAN_PLE_INDOOR);
     if (m < 10.0f) {
-        int whole = (int)m, frac = (int)((m - (float)whole) * 10.0f + 0.5f);
-        if (frac > 9) { whole++; frac = 0; }
+        int whole = (int)m;
+        int frac = (int)((m - (float)whole) * 10.0f + 0.5f);
+        if (frac > 9) {
+            whole++;
+            frac = 0;
+        }
         snprintf(out, cap, "%d%c%d m", whole, dec_sep(), frac);
     } else {
         snprintf(out, cap, "%d m", (int)(m + 0.5f));
@@ -105,8 +119,12 @@ static void fmt_distance(char *out, size_t cap, const scan_dev_t *d)
  * needing every number parsed. */
 static uint32_t rssi_color(float rssi)
 {
-    if (rssi > -55.0f) return 0x3fb950;
-    if (rssi > -75.0f) return 0xe6edf3;
+    if (rssi > -55.0f) {
+        return 0x3fb950;
+    }
+    if (rssi > -75.0f) {
+        return 0xe6edf3;
+    }
     return 0x8a949e;
 }
 
@@ -123,8 +141,7 @@ static lv_obj_t *kv_row(lv_obj_t *parent, const char *k, const char *v, uint32_t
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_set_scrollable(row, false);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *kl = lv_label_create(row);
     lv_label_set_text(kl, k);
@@ -177,8 +194,6 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
 }
-
-
 
 /* ------------------------------------------------------------- sort sheet */
 
@@ -241,11 +256,14 @@ static lv_obj_t *sheet_shell(const char *heading)
  * the same bug as an empty list with no explanation. */
 static void filter_btn_paint(void)
 {
-    if (!s_filter_btn) return;
+    if (!s_filter_btn) {
+        return;
+    }
     lv_obj_t *l = lv_obj_get_child(s_filter_btn, 0);
-    if (l) lv_obj_set_style_text_color(
-               l, lv_color_hex(scan_filter_any(&s_filter) ? 0xf0b849 : 0x4c8dff),
-               LV_PART_MAIN);
+    if (l) {
+        lv_obj_set_style_text_color(
+            l, lv_color_hex(scan_filter_any(&s_filter) ? 0xf0b849 : 0x4c8dff), LV_PART_MAIN);
+    }
 }
 
 /* --- the filter sheet ---------------------------------------------------- */
@@ -283,27 +301,30 @@ static void filter_row(lv_obj_t *parent, const char *label, bool *flag)
     lv_obj_set_style_pad_ver(row, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(row, false);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *l = lv_label_create(row);
     lv_label_set_text(l, label);
     lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     lv_obj_t *sw = lv_switch_create(row);
-    if (*flag) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    if (*flag) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(sw, filter_toggled, LV_EVENT_VALUE_CHANGED, flag);
 }
 
 static void filter_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    if (os_modal_is_open()) return;
+    if (os_modal_is_open()) {
+        return;
+    }
     lv_obj_t *card = sheet_shell(T(T_FILTER));
 
     filter_row(card, T(T_F_NAMED), &s_filter.named);
-    filter_row(card, T(T_F_CONN),  &s_filter.connectable);
-    filter_row(card, T(T_F_NEAR),  &s_filter.near);
+    filter_row(card, T(T_F_CONN), &s_filter.connectable);
+    filter_row(card, T(T_F_NEAR), &s_filter.near);
     filter_row(card, T(T_F_IDENT), &s_filter.identified);
 
     lv_obj_t *c = lv_button_create(card);
@@ -321,12 +342,14 @@ static void filter_open(lv_event_t *ev)
 static void sort_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    if (os_modal_is_open()) return;
+    if (os_modal_is_open()) {
+        return;
+    }
     lv_obj_t *card = sheet_shell(T(T_SORT));
 
-    sheet_item(card, T(T_BY_SIGNAL), SCAN_SORT_SIGNAL,    s_sort == SCAN_SORT_SIGNAL);
-    sheet_item(card, T(T_BY_NAME),   SCAN_SORT_NAME,      s_sort == SCAN_SORT_NAME);
-    sheet_item(card, T(T_BY_SEEN),   SCAN_SORT_LAST_SEEN, s_sort == SCAN_SORT_LAST_SEEN);
+    sheet_item(card, T(T_BY_SIGNAL), SCAN_SORT_SIGNAL, s_sort == SCAN_SORT_SIGNAL);
+    sheet_item(card, T(T_BY_NAME), SCAN_SORT_NAME, s_sort == SCAN_SORT_NAME);
+    sheet_item(card, T(T_BY_SEEN), SCAN_SORT_LAST_SEEN, s_sort == SCAN_SORT_LAST_SEEN);
 
     lv_obj_t *c = lv_button_create(card);
     lv_obj_set_width(c, LV_PCT(100));
@@ -348,12 +371,12 @@ static void sort_open(lv_event_t *ev)
  * and it threw away the scroll position on every tick. Values change
  * constantly; the objects showing them must not. */
 typedef struct {
-    uint8_t   addr[6];
+    uint8_t addr[6];
     lv_obj_t *row, *name, *tag, *db, *dist;
-    bool      live;
+    bool live;
 } row_t;
-EXT_RAM_BSS_ATTR static row_t    s_rows[SCAN_DEV_MAX];
-static size_t   s_row_n;
+EXT_RAM_BSS_ATTR static row_t s_rows[SCAN_DEV_MAX];
+static size_t s_row_n;
 
 /* One item owns one fresh read. Layout changes never restart the request. */
 static lv_obj_t *s_detail_root, *s_detail_scroll, *s_detail_status;
@@ -369,7 +392,9 @@ static uint8_t s_detail_built_services, s_detail_built_chars;
 
 static void detail_text(lv_obj_t *label, const char *text)
 {
-    if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
+    }
 }
 
 static lv_obj_t *detail_label(lv_obj_t *parent, const char *text, uint32_t color)
@@ -414,97 +439,167 @@ static lv_obj_t *detail_value(lv_obj_t *parent, const char *key, const char *val
 
 static const char *detail_chr_name(const char *uuid)
 {
-    if (!strcmp(uuid, "2A29")) return T(T_MANUF);
-    if (!strcmp(uuid, "2A24")) return T(T_MODEL);
-    if (!strcmp(uuid, "2A25")) return T(T_SERIAL);
-    if (!strcmp(uuid, "2A26")) return T(T_FIRMWARE);
-    if (!strcmp(uuid, "2A27")) return T(T_HARDWARE);
-    if (!strcmp(uuid, "2A28")) return T(T_SOFTWARE);
-    if (!strcmp(uuid, "2A19")) return T(T_BATTERY);
+    if (!strcmp(uuid, "2A29")) {
+        return T(T_MANUF);
+    }
+    if (!strcmp(uuid, "2A24")) {
+        return T(T_MODEL);
+    }
+    if (!strcmp(uuid, "2A25")) {
+        return T(T_SERIAL);
+    }
+    if (!strcmp(uuid, "2A26")) {
+        return T(T_FIRMWARE);
+    }
+    if (!strcmp(uuid, "2A27")) {
+        return T(T_HARDWARE);
+    }
+    if (!strcmp(uuid, "2A28")) {
+        return T(T_SOFTWARE);
+    }
+    if (!strcmp(uuid, "2A19")) {
+        return T(T_BATTERY);
+    }
     return NULL;
 }
 
 static const char *detail_service_name(uint16_t uuid)
 {
     switch (uuid) {
-    case 0x1800: return T(T_SVC_ACCESS);
-    case 0x1801: return T(T_SVC_ATTRIBUTE);
-    case 0x180A: return T(T_DIS);
-    case 0x180D: return T(T_SVC_HEART);
-    case 0x180F: return T(T_BATTERY);
-    case 0x1812: return "HID";
-    case 0x1826: return T(T_SVC_FITNESS);
-    case 0x181A: return T(T_SVC_ENVIRONMENT);
-    case 0x1809: return T(T_SVC_THERMOMETER);
-    case 0x1808: return T(T_SVC_GLUCOSE);
-    case 0x1816: return T(T_SVC_CYCLE_SPEED);
-    case 0x1818: return T(T_SVC_CYCLE_POWER);
-    case 0x1819: return T(T_SVC_NAVIGATION);
-    default: return ble_svc_name(uuid);
+    case 0x1800:
+        return T(T_SVC_ACCESS);
+    case 0x1801:
+        return T(T_SVC_ATTRIBUTE);
+    case 0x180A:
+        return T(T_DIS);
+    case 0x180D:
+        return T(T_SVC_HEART);
+    case 0x180F:
+        return T(T_BATTERY);
+    case 0x1812:
+        return "HID";
+    case 0x1826:
+        return T(T_SVC_FITNESS);
+    case 0x181A:
+        return T(T_SVC_ENVIRONMENT);
+    case 0x1809:
+        return T(T_SVC_THERMOMETER);
+    case 0x1808:
+        return T(T_SVC_GLUCOSE);
+    case 0x1816:
+        return T(T_SVC_CYCLE_SPEED);
+    case 0x1818:
+        return T(T_SVC_CYCLE_POWER);
+    case 0x1819:
+        return T(T_SVC_NAVIGATION);
+    default:
+        return ble_svc_name(uuid);
     }
 }
 
 static const char *detail_error_text(gatt_err_t error)
 {
     switch (error) {
-    case GATT_ERR_NONE: return "";
-    case GATT_ERR_AUTH: return "";
-    case GATT_ERR_GONE: return T(T_FAIL_GONE);
-    case GATT_ERR_CONNECT: return T(T_FAIL_CONN);
-    case GATT_ERR_TIMEOUT: return T(T_FAIL_TIMEOUT);
-    case GATT_ERR_DISCOVER: return T(T_FAIL_DISCOVER);
-    case GATT_ERR_DROPPED: return T(T_FAIL_DROP);
-    default: return T(T_FAIL_OTHER);
+    case GATT_ERR_NONE:
+    case GATT_ERR_AUTH:
+        return "";
+    case GATT_ERR_GONE:
+        return T(T_FAIL_GONE);
+    case GATT_ERR_CONNECT:
+        return T(T_FAIL_CONN);
+    case GATT_ERR_TIMEOUT:
+        return T(T_FAIL_TIMEOUT);
+    case GATT_ERR_DISCOVER:
+        return T(T_FAIL_DISCOVER);
+    case GATT_ERR_DROPPED:
+        return T(T_FAIL_DROP);
+    default:
+        return T(T_FAIL_OTHER);
     }
 }
 
-static void detail_paint(void)
+/* The progress line, its bar and the scan note. */
+static void detail_status_paint(const gatt_result_t *g)
 {
-    const gatt_result_t *g = svc_gatt_result();
     char buf[192];
-    bool active = g->state == GATT_CONNECTING || g->state == GATT_DISCOVERING ||
-                  g->state == GATT_READING || g->state == GATT_LIVE;
-    const char *status = g->state == GATT_CONNECTING ? T(T_CONNECTING) :
-                         g->state == GATT_DISCOVERING ? T(T_DISCOVERING) : T(T_READING);
-    if (active) lv_obj_set_hidden(s_detail_bar, false);
-    else lv_obj_set_hidden(s_detail_bar, true);
+    bool active = g->state == GATT_CONNECTING || g->state == GATT_DISCOVERING || g->state == GATT_READING ||
+                  g->state == GATT_LIVE;
+    const char *status;
+    if (g->state == GATT_CONNECTING) {
+        status = T(T_CONNECTING);
+    } else if (g->state == GATT_DISCOVERING) {
+        status = T(T_DISCOVERING);
+    } else {
+        status = T(T_READING);
+    }
+    lv_obj_set_hidden(s_detail_bar, !active);
     if (g->state == GATT_READING && g->read_total) {
         snprintf(buf, sizeof buf, "%s %u/%u", status, g->read_done, g->read_total);
         detail_text(s_detail_status, buf);
-    } else detail_text(s_detail_status, status);
+    } else {
+        detail_text(s_detail_status, status);
+    }
     detail_text(s_detail_scan_note, active ? T(T_SCAN_PAUSED) : T(T_SIGNAL_CAPTURED));
-    lv_obj_set_style_text_color(s_detail_status,
-                               lv_color_hex(g->state == GATT_FAILED ? 0xff9d9d : 0x7ee2a0), 0);
-    const char *fields[] = {g->manufacturer, g->model, g->firmware, g->hardware,
-                           g->serial, g->software, ""};
+    lv_obj_set_style_text_color(
+        s_detail_status, lv_color_hex(g->state == GATT_FAILED ? 0xff9d9d : 0x7ee2a0), 0);
+}
+
+/* The device information fields and the battery; "no information" when none. */
+static void detail_fields_paint(const gatt_result_t *g)
+{
+    char buf[192];
+    const char *fields[] = {g->manufacturer, g->model, g->firmware, g->hardware, g->serial, g->software, ""};
     bool any = g->has_battery;
     for (size_t i = 0; i < 6; i++) {
         detail_text(lv_obj_get_child(s_detail_fields[i], 1), fields[i]);
-        if (fields[i][0]) { lv_obj_set_hidden(s_detail_fields[i], false); any = true; }
-        else lv_obj_set_hidden(s_detail_fields[i], true);
+        lv_obj_set_hidden(s_detail_fields[i], !fields[i][0]);
+        if (fields[i][0]) {
+            any = true;
+        }
     }
     if (g->has_battery) {
         snprintf(buf, sizeof buf, "%u %%", g->battery);
         detail_text(lv_obj_get_child(s_detail_battery, 1), buf);
-        lv_obj_set_hidden(s_detail_battery, false);
-    } else lv_obj_set_hidden(s_detail_battery, true);
-    if (any) lv_obj_set_hidden(s_detail_no_info, true);
-    else lv_obj_set_hidden(s_detail_no_info, false);
+    }
+    lv_obj_set_hidden(s_detail_battery, !g->has_battery);
+    lv_obj_set_hidden(s_detail_no_info, any);
+}
+
+/* Why the read stopped, or that the tables filled up. */
+static void detail_error_paint(const gatt_result_t *g)
+{
     bool capacity = g->svc_count == GATT_MAX_SVC || g->chr_count == GATT_MAX_CHR;
-    const char *error = s_detail_snapshot.connectable && !s_detail_can_read ? T(T_TRANSPORT_OFF) :
-                        g->state == GATT_CANCELLED ? T(T_CANCELLED) : detail_error_text(g->err);
-    detail_text(s_detail_error, error[0] ? error : capacity ? T(T_CAPACITY) : "");
-    if (error[0] || capacity) lv_obj_set_hidden(s_detail_error, false);
-    else lv_obj_set_hidden(s_detail_error, true);
-    if (!s_detail_can_read) return;
-    snprintf(buf, sizeof buf, "%s · %u · %s · %u", T(T_SERVICES), g->svc_count,
-             T(T_CHARACTERISTICS), g->chr_count);
-    detail_text(s_detail_service_title, buf);
+    const char *error;
+    if (s_detail_snapshot.connectable && !s_detail_can_read) {
+        error = T(T_TRANSPORT_OFF);
+    } else if (g->state == GATT_CANCELLED) {
+        error = T(T_CANCELLED);
+    } else {
+        error = detail_error_text(g->err);
+    }
+    const char *msg;
+    if (error[0]) {
+        msg = error;
+    } else if (capacity) {
+        msg = T(T_CAPACITY);
+    } else {
+        msg = "";
+    }
+    detail_text(s_detail_error, msg);
+    lv_obj_set_hidden(s_detail_error, !error[0] && !capacity);
+}
+
+/* Adds the services and characteristics discovered since the last paint. */
+static void detail_tree_grow(const gatt_result_t *g)
+{
+    char buf[192];
     while (s_detail_built_services < g->svc_count) {
         uint8_t index = s_detail_built_services++;
         unsigned uuid = 0;
-        const char *name = strlen(g->svc[index].uuid) == 4 &&
-                           sscanf(g->svc[index].uuid, "%x", &uuid) == 1 ? detail_service_name(uuid) : NULL;
+        const char *name = NULL;
+        if (strlen(g->svc[index].uuid) == 4 && sscanf(g->svc[index].uuid, "%x", &uuid) == 1) {
+            name = detail_service_name(uuid);
+        }
         snprintf(buf, sizeof buf, "%s%s%s", name ? name : "", name ? " · " : "", g->svc[index].uuid);
         s_detail_groups[index] = group(s_detail_services, NULL);
         detail_label(s_detail_groups[index], buf, 0x8ab4f8);
@@ -512,26 +607,59 @@ static void detail_paint(void)
     while (s_detail_built_chars < g->chr_count) {
         uint8_t index = s_detail_built_chars;
         const gatt_chr_t *c = &g->chr[index];
-        if (c->svc >= s_detail_built_services) break;
+        if (c->svc >= s_detail_built_services) {
+            break;
+        }
         s_detail_built_chars++;
         lv_obj_t *column = detail_column(s_detail_groups[c->svc], LV_PCT(100));
         const char *name = detail_chr_name(c->uuid);
         snprintf(buf, sizeof buf, "%s%s%s", c->uuid, name ? " · " : "", name ? name : "");
         detail_label(column, buf, 0x8ab4f8);
         snprintf(buf, sizeof buf, "%s%s%s", c->props & GATT_PROP_READ ? T(T_PROP_READ) : "",
-                 c->props & GATT_PROP_WRITE ? T(T_PROP_WRITE) : "",
-                 c->props & GATT_PROP_NOTIFY ? T(T_PROP_NOTIFY) : "");
+            c->props & GATT_PROP_WRITE ? T(T_PROP_WRITE) : "",
+            c->props & GATT_PROP_NOTIFY ? T(T_PROP_NOTIFY) : "");
         detail_label(column, buf, 0x8a949e);
         s_detail_chr_value[index] = detail_label(column, "", 0xe6edf3);
     }
+}
+
+/* What a characteristic's value line says. */
+static const char *detail_value_text(const gatt_chr_t *c)
+{
+    if (c->read_failed) {
+        return T(T_READ_REFUSED);
+    }
+    if (c->has_value) {
+        return c->value;
+    }
+    if (c->props & GATT_PROP_READ) {
+        return T(T_NOT_READ);
+    }
+    return T(T_NO_READ_VALUE);
+}
+
+static void detail_paint(void)
+{
+    const gatt_result_t *g = svc_gatt_result();
+    char buf[192];
+    detail_status_paint(g);
+    detail_fields_paint(g);
+    detail_error_paint(g);
+    if (!s_detail_can_read) {
+        return;
+    }
+    snprintf(buf, sizeof buf, "%s · %u · %s · %u", T(T_SERVICES), g->svc_count, T(T_CHARACTERISTICS),
+        g->chr_count);
+    detail_text(s_detail_service_title, buf);
+    detail_tree_grow(g);
     for (uint8_t i = 0; i < s_detail_built_chars; i++) {
         const gatt_chr_t *c = &g->chr[i];
         if (!strcmp(c->uuid, "2A19") && c->has_value && g->has_battery) {
             snprintf(buf, sizeof buf, "%u %%", g->battery);
             detail_text(s_detail_chr_value[i], buf);
-        } else detail_text(s_detail_chr_value[i], c->read_failed ? T(T_READ_REFUSED) :
-                           c->has_value ? c->value : c->props & GATT_PROP_READ ?
-                           T(T_NOT_READ) : T(T_NO_READ_VALUE));
+        } else {
+            detail_text(s_detail_chr_value[i], detail_value_text(c));
+        }
     }
 }
 
@@ -578,7 +706,9 @@ static void detail_build(lv_obj_t *root)
     lv_obj_t *left = detail_column(s_detail_scroll, split ? LV_PCT(38) : LV_PCT(100));
     lv_obj_t *right = split ? detail_column(s_detail_scroll, LV_PCT(60)) : left;
     const scan_dev_t *d = &s_detail_snapshot;
-    char buf[192], addr[24]; fmt_addr(addr, sizeof addr, d->addr);
+    char buf[192];
+    char addr[24];
+    fmt_addr(addr, sizeof addr, d->addr);
     if (svc_trackers_is_suspect(d->addr)) {
         note(left, T(T_TRACKER), 0x2b1416, 0xff9d9d);
         note(left, T(T_TRACKER_NOTE), 0x1c2128, 0x8a949e);
@@ -588,7 +718,9 @@ static void detail_build(lv_obj_t *root)
     snprintf(buf, sizeof buf, "%s\n%s", addr, addr_type_str(d->addr_type));
     detail_label(left, buf, 0x8a949e);
     s_detail_info = group(left, s_detail_can_read ? T(T_DIS) : NULL);
-    if (!s_detail_can_read) lv_obj_set_hidden(s_detail_info, true);
+    if (!s_detail_can_read) {
+        lv_obj_set_hidden(s_detail_info, true);
+    }
     const int keys[] = {T_MANUF, T_MODEL, T_FIRMWARE, T_HARDWARE, T_SERIAL, T_SOFTWARE};
     for (size_t i = 0; i < 6; i++) {
         s_detail_fields[i] = detail_value(s_detail_info, T(keys[i]), "");
@@ -600,9 +732,13 @@ static void detail_build(lv_obj_t *root)
     lv_obj_t *adv = group(left, T(T_AD_SNAPSHOT));
     snprintf(buf, sizeof buf, "%d dBm", d->rssi_last);
     detail_value(adv, T(T_SIGNAL), buf);
-    fmt_distance(buf, sizeof buf, d); detail_value(adv, T(T_DISTANCE), buf);
-    if (d->has_tx_ref) snprintf(buf, sizeof buf, "%d dBm", d->tx_ref);
-    else snprintf(buf, sizeof buf, "%s", T(T_TX_GUESS));
+    fmt_distance(buf, sizeof buf, d);
+    detail_value(adv, T(T_DISTANCE), buf);
+    if (d->has_tx_ref) {
+        snprintf(buf, sizeof buf, "%d dBm", d->tx_ref);
+    } else {
+        snprintf(buf, sizeof buf, "%s", T(T_TX_GUESS));
+    }
     detail_value(adv, T(T_TX_REF), buf);
     detail_value(adv, T(T_IDENT), d->kind == BLE_KIND_UNKNOWN ? T(T_KIND_UNKNOWN) : ble_kind_name(d->kind));
     detail_value(adv, T(T_CONNECTABLE), d->connectable ? T(T_YES) : T(T_NO));
@@ -610,10 +746,13 @@ static void detail_build(lv_obj_t *root)
     if (d->has_company) {
         snprintf(buf, sizeof buf, "0x%04X", d->company);
         detail_value(adv, T(T_COMPANY_ID), buf);
-        if (vendor_db_company(d->company, vendor, sizeof vendor)) detail_value(adv, T(T_MAKER), vendor);
+        if (vendor_db_company(d->company, vendor, sizeof vendor)) {
+            detail_value(adv, T(T_MAKER), vendor);
+        }
     }
-    if (d->addr_type == SCAN_ADDR_PUBLIC && vendor_db_oui(d->addr, vendor, sizeof vendor))
+    if (d->addr_type == SCAN_ADDR_PUBLIC && vendor_db_oui(d->addr, vendor, sizeof vendor)) {
         detail_value(adv, T(T_ADDR_OWNER), vendor);
+    }
     snprintf(buf, sizeof buf, "%lu", (unsigned long)d->sightings);
     detail_value(adv, T(T_SIGHTINGS), buf);
     for (uint8_t i = 0; i < d->uuid16_count; i++) {
@@ -621,26 +760,31 @@ static void detail_build(lv_obj_t *root)
         snprintf(buf, sizeof buf, "0x%04X%s%s", d->uuid16[i], name ? " · " : "", name ? name : "");
         detail_value(adv, T(T_ADVERTISED), buf);
     }
-    if (d->uuid16_count && !d->uuid16_complete)
+    if (d->uuid16_count && !d->uuid16_complete) {
         detail_label(adv, T(T_ADV_INCOMPLETE), 0xe5be7a);
+    }
     if (d->has_ibeacon) {
-        snprintf(buf, sizeof buf,
-                 "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-                 d->ibeacon_uuid[0], d->ibeacon_uuid[1], d->ibeacon_uuid[2], d->ibeacon_uuid[3],
-                 d->ibeacon_uuid[4], d->ibeacon_uuid[5], d->ibeacon_uuid[6], d->ibeacon_uuid[7],
-                 d->ibeacon_uuid[8], d->ibeacon_uuid[9], d->ibeacon_uuid[10], d->ibeacon_uuid[11],
-                 d->ibeacon_uuid[12], d->ibeacon_uuid[13], d->ibeacon_uuid[14], d->ibeacon_uuid[15]);
+        snprintf(buf, sizeof buf, "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+            d->ibeacon_uuid[0], d->ibeacon_uuid[1], d->ibeacon_uuid[2], d->ibeacon_uuid[3],
+            d->ibeacon_uuid[4], d->ibeacon_uuid[5], d->ibeacon_uuid[6], d->ibeacon_uuid[7],
+            d->ibeacon_uuid[8], d->ibeacon_uuid[9], d->ibeacon_uuid[10], d->ibeacon_uuid[11],
+            d->ibeacon_uuid[12], d->ibeacon_uuid[13], d->ibeacon_uuid[14], d->ibeacon_uuid[15]);
         detail_value(adv, T(T_UUID), buf);
         snprintf(buf, sizeof buf, "%u / %u", d->ibeacon_major, d->ibeacon_minor);
         detail_value(adv, T(T_MAJORMINOR), buf);
     }
-    if (d->has_url) detail_value(adv, T(T_URL), d->url);
+    if (d->has_url) {
+        detail_value(adv, T(T_URL), d->url);
+    }
     if (d->has_tlm) {
-        snprintf(buf, sizeof buf, "%u mV", d->tlm_batt_mv); detail_value(adv, T(T_BATTERY), buf);
+        snprintf(buf, sizeof buf, "%u mV", d->tlm_batt_mv);
+        detail_value(adv, T(T_BATTERY), buf);
         if (d->tlm_has_temp) {
-            snprintf(buf, sizeof buf, "%.1f C", (double)d->tlm_temp_c); detail_value(adv, T(T_TEMP), buf);
+            snprintf(buf, sizeof buf, "%.1f C", (double)d->tlm_temp_c);
+            detail_value(adv, T(T_TEMP), buf);
         }
-        snprintf(buf, sizeof buf, "%lu s", (unsigned long)d->tlm_uptime_s); detail_value(adv, T(T_UPTIME), buf);
+        snprintf(buf, sizeof buf, "%lu s", (unsigned long)d->tlm_uptime_s);
+        detail_value(adv, T(T_UPTIME), buf);
     }
     if (d->has_apple_type) {
         const char *name = ble_apple_type_name(d->apple_type);
@@ -648,7 +792,9 @@ static void detail_build(lv_obj_t *root)
         detail_value(adv, T(T_APPLE_MSG), buf);
     }
     if (d->raw_ad_len) {
-        for (uint8_t i = 0; i < d->raw_ad_len; i++) snprintf(buf + i * 2, 3, "%02x", d->raw_ad[i]);
+        for (uint8_t i = 0; i < d->raw_ad_len; i++) {
+            snprintf(buf + i * 2, 3, "%02x", d->raw_ad[i]);
+        }
         detail_value(adv, T(T_AD_BYTES), buf);
     }
     s_detail_scan_note = detail_label(left, "", 0x8a949e);
@@ -663,7 +809,8 @@ static void detail_build(lv_obj_t *root)
 
 static void detail_action_cb(lv_event_t *ev)
 {
-    LV_UNUSED(ev); os_haptic_tick();
+    LV_UNUSED(ev);
+    os_haptic_tick();
     svc_gatt_cancel();
     detail_paint();
 }
@@ -672,14 +819,18 @@ static void detail_tick_cb(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
     svc_gatt_poll(lv_tick_get());
-    if (s_detail_root) detail_paint();
+    if (s_detail_root) {
+        detail_paint();
+    }
 }
 
 static void detail_resize(lv_event_t *ev)
 {
     LV_UNUSED(ev);
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-    if (!s_detail_root || wide == s_detail_wide) return;
+    if (!s_detail_root || wide == s_detail_wide) {
+        return;
+    }
     s_detail_wide = wide;
     int32_t offset = lv_obj_get_scroll_y(s_detail_scroll);
     lv_obj_clean(s_detail_root);
@@ -692,7 +843,9 @@ static void detail_create(lv_obj_t *root)
     s_detail_root = root;
     s_detail_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     s_detail_can_read = s_detail_snapshot.connectable && svc_gatt_available();
-    if (s_detail_can_read) svc_gatt_request(s_detail_snapshot.addr, s_detail_snapshot.addr_type);
+    if (s_detail_can_read) {
+        svc_gatt_request(s_detail_snapshot.addr, s_detail_snapshot.addr_type);
+    }
     detail_build(root);
     lv_obj_add_event_cb(root, detail_resize, LV_EVENT_SIZE_CHANGED, NULL);
     s_detail_tick = lv_timer_create(detail_tick_cb, 200, NULL);
@@ -700,7 +853,10 @@ static void detail_create(lv_obj_t *root)
 
 static void detail_destroy(void)
 {
-    if (s_detail_tick) { lv_timer_delete(s_detail_tick); s_detail_tick = NULL; }
+    if (s_detail_tick) {
+        lv_timer_delete(s_detail_tick);
+        s_detail_tick = NULL;
+    }
     svc_gatt_discard();
     s_detail_root = s_detail_scroll = NULL;
     memset(&s_detail_snapshot, 0, sizeof s_detail_snapshot);
@@ -712,23 +868,31 @@ static void row_clicked(lv_event_t *ev)
      * current row object rather than keeping a pointer into a mutable slot. */
     const uint8_t *addr = NULL;
     lv_obj_t *row = lv_event_get_current_target(ev);
-    for (size_t i = 0; i < s_row_n; i++)
-        if (s_rows[i].row == row) { addr = s_rows[i].addr; break; }
-    if (!addr) return;
+    for (size_t i = 0; i < s_row_n; i++) {
+        if (s_rows[i].row == row) {
+            addr = s_rows[i].addr;
+            break;
+        }
+    }
+    if (!addr) {
+        return;
+    }
     const scan_dev_table_t *table = svc_scan_devices();
     for (size_t i = 0; i < table->n; i++) {
-        if (memcmp(table->e[i].addr, addr, 6)) continue;
+        if (memcmp(table->e[i].addr, addr, 6) != 0) {
+            continue;
+        }
         memcpy(s_detail_addr, addr, 6);
         s_detail_snapshot = table->e[i];
         svc_gatt_discard();
         os_haptic_tick();
-        os_view_t view = { .on_create = detail_create, .on_destroy = detail_destroy };
+        os_view_t view = {.on_create = detail_create, .on_destroy = detail_destroy};
         os_view_push(&view);
         return;
     }
 }
 static lv_obj_t *s_empty;
-static uint32_t  s_last_reorder_ms;   /* s_need_reorder is up top: the first pass
+static uint32_t s_last_reorder_ms;   /* s_need_reorder is up top: the first pass
                                        * must sort whatever the clock says, and the
                                        * filter sheet sets it too */
 
@@ -736,7 +900,8 @@ static uint32_t  s_last_reorder_ms;   /* s_need_reorder is up top: the first pas
  * created, moved or destroyed here, which is the whole point. */
 static void row_paint(row_t *r, const scan_dev_t *d)
 {
-    char buf[48], addr[24];
+    char buf[48];
+    char addr[24];
     fmt_addr(addr, sizeof addr, d->addr);
     lv_label_set_text(r->name, d->has_name ? d->name : addr);
 
@@ -776,8 +941,7 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_scrollable(row, false);
     lv_obj_set_clickable(row, true);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *left = lv_obj_create(row);
@@ -826,8 +990,11 @@ static void row_build(row_t *r, lv_obj_t *parent)
 
 static row_t *row_find(const uint8_t addr[6])
 {
-    for (size_t i = 0; i < s_row_n; i++)
-        if (memcmp(s_rows[i].addr, addr, 6) == 0) return &s_rows[i];
+    for (size_t i = 0; i < s_row_n; i++) {
+        if (memcmp(s_rows[i].addr, addr, 6) == 0) {
+            return &s_rows[i];
+        }
+    }
     return NULL;
 }
 
@@ -860,9 +1027,10 @@ static void empty_show(lv_obj_t *parent, bool show)
         const int heard = (int)svc_scan_devices()->n;
         char fbuf[128];
 
-        if (filtered) snprintf(fbuf, sizeof fbuf, T(T_EMPTY_FILT_HINT), heard);
-        os_empty(s_empty, filtered ? T(T_EMPTY_FILT) : T(T_EMPTY),
-                 filtered ? fbuf : T(T_EMPTY_HINT));
+        if (filtered) {
+            snprintf(fbuf, sizeof fbuf, T(T_EMPTY_FILT_HINT), heard);
+        }
+        os_empty(s_empty, filtered ? T(T_EMPTY_FILT) : T(T_EMPTY), filtered ? fbuf : T(T_EMPTY_HINT));
     } else if (!show && s_empty) {
         lv_obj_delete(s_empty);
         s_empty = NULL;
@@ -876,7 +1044,9 @@ static void sync_list(lv_obj_t *parent)
     const scan_dev_table_t *t = svc_scan_devices();
     empty_show(parent, scan_dev_count_passing(t, &s_filter) == 0);
 
-    for (size_t i = 0; i < s_row_n; i++) s_rows[i].live = false;
+    for (size_t i = 0; i < s_row_n; i++) {
+        s_rows[i].live = false;
+    }
 
     for (size_t i = 0; i < t->n && i < SCAN_DEV_MAX; i++) {
         const scan_dev_t *d = &t->e[i];
@@ -884,7 +1054,9 @@ static void sync_list(lv_obj_t *parent)
          * Not hidden with a flag — a hidden row still takes part in the flex
          * layout's bookkeeping and in the reorder's index arithmetic, and that
          * is two chances to be subtly wrong for no gain. */
-        if (!scan_dev_passes(d, &s_filter)) continue;
+        if (!scan_dev_passes(d, &s_filter)) {
+            continue;
+        }
         row_t *r = row_find(d->addr);
         if (!r && s_row_n < SCAN_DEV_MAX) {
             r = &s_rows[s_row_n++];
@@ -892,13 +1064,18 @@ static void sync_list(lv_obj_t *parent)
             memcpy(r->addr, d->addr, 6);
             row_build(r, parent);
         }
-        if (!r) continue;
+        if (!r) {
+            continue;
+        }
         r->live = true;
         row_paint(r, d);
     }
 
-    for (size_t i = 0; i < s_row_n; ) {
-        if (s_rows[i].live) { i++; continue; }
+    for (size_t i = 0; i < s_row_n;) {
+        if (s_rows[i].live) {
+            i++;
+            continue;
+        }
         lv_obj_delete(s_rows[i].row);
         s_rows[i] = s_rows[--s_row_n];
     }
@@ -916,8 +1093,13 @@ static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force)
     /* s_last_reorder_ms starts at zero, so at app open — when the tick is still
      * under five seconds — the throttle would swallow the very first sort and
      * the list would come up in arrival order. */
-    if (s_need_reorder) { force = true; s_need_reorder = false; }
-    if (!force && (uint32_t)(now_ms - s_last_reorder_ms) < REORDER_EVERY_MS) return;
+    if (s_need_reorder) {
+        force = true;
+        s_need_reorder = false;
+    }
+    if (!force && (uint32_t)(now_ms - s_last_reorder_ms) < REORDER_EVERY_MS) {
+        return;
+    }
 
     const scan_dev_table_t *t = svc_scan_devices();
 
@@ -930,20 +1112,34 @@ static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force)
     bool same = true;
     int32_t at_i = 0;
     for (size_t i = 0; i < t->n; i++) {
-        if (!scan_dev_passes(&t->e[i], &s_filter)) continue;
+        if (!scan_dev_passes(&t->e[i], &s_filter)) {
+            continue;
+        }
         row_t *r = row_find(t->e[i].addr);
-        if (!r) continue;
-        if (r->row != lv_obj_get_child(parent, at_i)) { same = false; break; }
+        if (!r) {
+            continue;
+        }
+        if (r->row != lv_obj_get_child(parent, at_i)) {
+            same = false;
+            break;
+        }
         at_i++;
     }
-    if (same) { s_last_reorder_ms = now_ms; return; }
+    if (same) {
+        s_last_reorder_ms = now_ms;
+        return;
+    }
 
     int32_t keep = lv_obj_get_scroll_y(parent);
     at_i = 0;
     for (size_t i = 0; i < t->n; i++) {
-        if (!scan_dev_passes(&t->e[i], &s_filter)) continue;
+        if (!scan_dev_passes(&t->e[i], &s_filter)) {
+            continue;
+        }
         row_t *r = row_find(t->e[i].addr);
-        if (r) lv_obj_move_to_index(r->row, at_i++);
+        if (r) {
+            lv_obj_move_to_index(r->row, at_i++);
+        }
     }
     lv_obj_scroll_to_y(parent, keep, LV_ANIM_OFF);
     s_last_reorder_ms = now_ms;
@@ -959,7 +1155,9 @@ static void rows_reset(void)
 
 static void refresh(void)
 {
-    if (!s_list) return;
+    if (!s_list) {
+        return;
+    }
 
     /* THE RADIO KEEPS LISTENING; THE LIST STOPS BEING REWRITTEN.
      *
@@ -976,7 +1174,9 @@ static void refresh(void)
 
     svc_gatt_poll(lv_tick_get());
     svc_scan_poll(lv_tick_get());
-    if (scrolling) return;
+    if (scrolling) {
+        return;
+    }
     svc_scan_sort_devices(s_sort);
 
     char buf[64];
@@ -984,15 +1184,15 @@ static void refresh(void)
     /* "8 of 24" whenever a filter is on. A bare "8" would be a lie of omission:
      * the point of the count is to know how busy the room is, and a filter must
      * never make the room look emptier than it is. */
-    if (scan_filter_any(&s_filter))
-        snprintf(buf, sizeof buf, T(T_COUNT_FILT_FMT),
-                 (int)scan_dev_count_passing(dt, &s_filter), (int)dt->n);
-    else
+    if (scan_filter_any(&s_filter)) {
+        snprintf(
+            buf, sizeof buf, T(T_COUNT_FILT_FMT), (int)scan_dev_count_passing(dt, &s_filter), (int)dt->n);
+    } else {
         snprintf(buf, sizeof buf, T(T_COUNT_FMT), (int)dt->n);
+    }
     if (s_count) {
         char line[80];
-        snprintf(line, sizeof line, "%s · %s", buf,
-                 svc_scan_active() ? T(T_ACTIVE) : T(T_PASSIVE));
+        snprintf(line, sizeof line, "%s · %s", buf, svc_scan_active() ? T(T_ACTIVE) : T(T_PASSIVE));
         lv_label_set_text(s_count, line);
     }
 
@@ -1001,7 +1201,11 @@ static void refresh(void)
     reorder_list(s_list, now, false);
 }
 
-static void tick_cb(lv_timer_t *t) { LV_UNUSED(t); refresh(); }
+static void tick_cb(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    refresh();
+}
 
 /* ---------------------------------------------------------------- build */
 
@@ -1021,8 +1225,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_hor(bar, 12, LV_PART_MAIN);
     lv_obj_set_scrollable(bar, false);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     s_count = lv_label_create(bar);
     lv_label_set_text(s_count, "");
@@ -1071,13 +1274,16 @@ static void build_face(lv_obj_t *root)
 static void on_resize(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
-    if (wide == s_was_wide || !s_root) return;
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    if (wide == s_was_wide || !s_root) {
+        return;
+    }
     s_was_wide = wide;
     sheet_close();
     lv_obj_clean(s_root);
-    s_list = NULL; s_count = NULL; s_filter_btn = NULL;
+    s_list = NULL;
+    s_count = NULL;
+    s_filter_btn = NULL;
     rows_reset();
     build_face(s_root);
 }
@@ -1091,40 +1297,50 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
     s_root = root;
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) >
-                 lv_display_get_vertical_resolution(NULL);
+    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
 
-    if (s_tick) lv_timer_delete(s_tick);
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+    }
     s_tick = lv_timer_create(tick_cb, 1000, NULL);
 }
 
 static void on_destroy(void)
 {
     os_power_wake_unlock();
-    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
     sheet_close();          /* the top layer outlives the app root */
     svc_gatt_discard();
     rows_reset();
-    s_root = NULL; s_list = NULL; s_count = NULL; s_filter_btn = NULL;
+    s_root = NULL;
+    s_list = NULL;
+    s_count = NULL;
+    s_filter_btn = NULL;
 }
 
 /* Coming back from the detail view: os_view_pop does not re-run on_create, so
  * the list would otherwise show whatever it held when the detail was pushed. */
-static void on_resume(void) { refresh(); }
+static void on_resume(void)
+{
+    refresh();
+}
 
 static const os_app_t BLE_APP = {
-    .id         = "ble",
-    .name       = ble_name,
-    .icon       = AETHER_SYM_BLE,
-    .color      = 0x4c8dff,
+    .id = "ble",
+    .name = ble_name,
+    .icon = AETHER_SYM_BLE,
+    .color = 0x4c8dff,
     /* Advertisements arrive whichever mode has the Bluetooth radio powered.
      * The selected item performs a fresh GATT read through the co-processor. */
     .needs_radio = OS_RADIO_RID | OS_RADIO_BT,
-    .on_create  = on_create,
+    .on_create = on_create,
     .on_destroy = on_destroy,
-    .on_resume  = on_resume,
+    .on_resume = on_resume,
     .notifies = true,
 };
 
@@ -1136,9 +1352,8 @@ static const os_app_t BLE_APP = {
 static void tracker_alert(const uint8_t addr[6])
 {
     char body[160];
-    snprintf(body, sizeof body, "%02X:%02X:%02X:%02X:%02X:%02X\n%s",
-             addr[0], addr[1], addr[2], addr[3], addr[4], addr[5],
-             T(T_TRACKER_BODY));
+    snprintf(body, sizeof body, "%02X:%02X:%02X:%02X:%02X:%02X\n%s", addr[0], addr[1], addr[2], addr[3],
+        addr[4], addr[5], T(T_TRACKER_BODY));
     os_notify_post("ble", OS_NOTE_WARN, T(T_TRACKER_ALERT), body);
 }
 

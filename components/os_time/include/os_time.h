@@ -56,20 +56,20 @@ void os_time_test_reset(os_time_source_t source, int64_t epoch);
  * Retention/security decisions use os_time_is_trusted() instead. */
 bool os_time_is_set(void);
 
-bool          os_time_is_24h(void);
-void          os_time_set_24h(bool on);
+bool os_time_is_24h(void);
+void os_time_set_24h(bool on);
 os_date_fmt_t os_time_date_fmt(void);
-void          os_time_set_date_fmt(os_date_fmt_t f);
+void os_time_set_date_fmt(os_date_fmt_t f);
 
 /* Current timezone display label (e.g. "Madrid"). */
 const char *os_time_tz_label(void);
 
 /* Curated timezone list for the Settings picker. */
-int         os_time_zone_count(void);
+int os_time_zone_count(void);
 const char *os_time_zone_label(int i);
 const char *os_time_zone_posix(int i);
 /* Apply + persist a timezone (POSIX TZ string + a display label). Live. */
-void        os_time_set_zone(const char *posix, const char *label);
+void os_time_set_zone(const char *posix, const char *label);
 
 /* --- localized calendar names ---------------------------------------------
  *
@@ -97,7 +97,7 @@ int os_time_week_start(void);
 
 /* The preference behind it: -1 = automatic (follow the language, which for
  * every language we ship means Monday), 0 = Monday, 6 = Sunday. */
-int  os_time_week_start_pref(void);
+int os_time_week_start_pref(void);
 void os_time_set_week_start(int pref);
 
 /* Format the current time / date into buf, honoring the prefs + timezone. */

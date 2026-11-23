@@ -38,10 +38,10 @@
 #include "os_i18n.h"
 #include "esp_attr.h"
 
-#define DCIM_DIR  "/sdcard/DCIM"
-#define PATHBUF   256
-#define JPEG_Q    85
-#define THUMB_PX  56
+#define DCIM_DIR "/sdcard/DCIM"
+#define PATHBUF  256
+#define JPEG_Q   85
+#define THUMB_PX 56
 
 /* Between scans. Four a second is faster than anyone lines a code up, and it
  * leaves the capture task most of the CPU. */
@@ -53,13 +53,15 @@
 
 #include "app_camera_i18n_C.inc"
 
-
 static const char *T(int id)
 {
     const char *s = C_STR[os_i18n_lang()][id];
     return s ? s : C_STR[OS_LANG_EN][id];
 }
-static const char *camera_name(void) { return T(C_NAME); }
+static const char *camera_name(void)
+{
+    return T(C_NAME);
+}
 
 /* --- capture task --- */
 
@@ -91,15 +93,25 @@ static SemaphoreHandle_t s_lock;
  * the LVGL task never waits for anything. */
 static SemaphoreHandle_t s_cam_owner;
 
-static uint8_t      *s_frame;        /* our RGB565 copy of a recent frame */
-static uint32_t      s_fw, s_fh;
-static size_t        s_flen;         /* the pixels: s_fw * s_fh * 2 */
-static size_t        s_fcap;         /* the allocation, rounded up to the cache line */
+static uint8_t *s_frame;        /* our RGB565 copy of a recent frame */
+static uint32_t s_fw, s_fh;
+static size_t s_flen;         /* the pixels: s_fw * s_fh * 2 */
+static size_t s_fcap;         /* the allocation, rounded up to the cache line */
 static volatile bool s_frame_new;
 static volatile bool s_cam_failed;
 
-static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
-static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
+static void lock(void)
+{
+    if (s_lock) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+    }
+}
+static void unlock(void)
+{
+    if (s_lock) {
+        xSemaphoreGive(s_lock);
+    }
+}
 
 /* The stage's pixel size, measured once the layout is settled. The capture
  * task needs it and cannot ask LVGL for it. */
@@ -140,8 +152,62 @@ static bool s_letterbox_clear = true;
  * Collapsing them into one is what made the shutter save a black picture,
  * because it was handed the transformed buffer at the stage's dimensions. */
 static uint8_t *s_view;
-static size_t   s_view_len;   /* the pixels: out_w * out_h * 2 */
-static size_t   s_view_cap;   /* the allocation, rounded up to the cache line */
+static size_t s_view_len;   /* the pixels: out_w * out_h * 2 */
+static size_t s_view_cap;   /* the allocation, rounded up to the cache line */
+
+/* The scanner's and the shutter's full frame: a copy of `f`, by the PPA. */
+static void full_frame_copy(const board_frame_t *f)
+{
+    const size_t align = board_ppa_align();
+    const size_t fcap = (f->len + align - 1) / align * align;
+    if (s_frame == NULL || s_fcap != fcap) {
+        free(s_frame);
+        s_frame = heap_caps_aligned_calloc(align, 1, fcap, MALLOC_CAP_SPIRAM);
+        s_fcap = s_frame ? fcap : 0;
+        s_flen = 0;
+    }
+    if (s_frame) {
+        /* Scale 1, no turn: a copy. The simulator has no PPA and
+         * declines, and there the CPU does it. */
+        if (!board_ppa_fit(f->data, f->width, f->height, s_frame, s_fcap, f->width, f->height, 0)) {
+            memcpy(s_frame, f->data, f->len);
+        }
+        s_flen = f->len;
+        s_fw = f->width;
+        s_fh = f->height;
+    }
+}
+
+/* The preview: `f` turned by `rot` and fitted into out_w x out_h. */
+static void view_update(const board_frame_t *f, uint32_t out_w, uint32_t out_h, int rot)
+{
+    const size_t need = (size_t)out_w * out_h * 2;
+    if (s_view == NULL || s_view_len != need) {
+        free(s_view);
+        /* BOTH THE ADDRESS AND THE SIZE HAVE TO CLEAR THE CACHE LINE.
+         * Rounding the allocation up and then handing the PPA the
+         * unrounded length is what it rejected, every frame:
+         * "out.buffer addr or out.buffer_size not aligned to cache line
+         * size". 1013x497x2 is 1006922, which 128 does not divide. */
+        const size_t align = board_ppa_align();
+        const size_t cap = (need + align - 1) / align * align;
+        s_view = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
+        s_view_len = s_view ? need : 0;
+        s_view_cap = s_view ? cap : 0;
+        s_letterbox_clear = true;
+    }
+    if (s_view) {
+        /* Only when the margins are new: the transform writes the picture,
+         * not the bars around it. */
+        if (s_letterbox_clear) {
+            memset(s_view, 0, s_view_cap);
+            s_letterbox_clear = false;
+        }
+        if (board_ppa_fit(f->data, f->width, f->height, s_view, s_view_cap, out_w, out_h, rot)) {
+            s_frame_new = true;
+        }
+    }
+}
 
 static void capture_task(void *arg)
 {
@@ -154,7 +220,10 @@ static void capture_task(void *arg)
      * it. Rotation is locked while this app is open anyway. */
 
     while (xSemaphoreTake(s_cam_owner, pdMS_TO_TICKS(50)) != pdTRUE) {
-        if (s_epoch != mine) { vTaskDelete(NULL); return; }
+        if (s_epoch != mine) {
+            vTaskDelete(NULL);
+            return;
+        }
     }
     if (s_epoch != mine) {          /* retired while waiting its turn */
         xSemaphoreGive(s_cam_owner);
@@ -163,7 +232,9 @@ static void capture_task(void *arg)
     }
 
     if (!board_camera_start()) {
-        if (s_epoch == mine) s_cam_failed = true;
+        if (s_epoch == mine) {
+            s_cam_failed = true;
+        }
         xSemaphoreGive(s_cam_owner);
         vTaskDelete(NULL);
         return;
@@ -172,7 +243,10 @@ static void capture_task(void *arg)
     int64_t full_at = 0;            /* when s_frame was last refreshed */
     while (s_epoch == mine) {
         board_frame_t f;
-        if (!board_camera_get(&f)) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
+        if (!board_camera_get(&f)) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
 
         /* ROTATED AND SCALED HERE, IN HARDWARE, ON THIS TASK.
          *
@@ -206,8 +280,8 @@ static void capture_task(void *arg)
 
         lock();
         /* Read under the lock: ui_tick() writes these when the stage resizes. */
-        const uint32_t out_w = s_out_w, out_h = s_out_h;
-        const size_t need = (size_t)out_w * out_h * 2;
+        const uint32_t out_w = s_out_w;
+        const uint32_t out_h = s_out_h;
         /* THE FULL FRAME IS COPIED FIVE TIMES A SECOND, AND NOT BY THE CPU.
          *
          * A memcpy of every frame starves the core. Measured on V1 at 720p:
@@ -226,47 +300,9 @@ static void capture_task(void *arg)
         const int64_t now = esp_timer_get_time();
         if (now - full_at >= (int64_t)SCAN_GAP_MS * 1000) {
             full_at = now;
-            const size_t align = board_ppa_align();
-            const size_t fcap = (f.len + align - 1) / align * align;
-            if (s_frame == NULL || s_fcap != fcap) {
-                free(s_frame);
-                s_frame = heap_caps_aligned_calloc(align, 1, fcap, MALLOC_CAP_SPIRAM);
-                s_fcap = s_frame ? fcap : 0;
-                s_flen = 0;
-            }
-            if (s_frame) {
-                /* Scale 1, no turn: a copy. The simulator has no PPA and
-                 * declines, and there the CPU does it. */
-                if (!board_ppa_fit(f.data, f.width, f.height, s_frame, s_fcap,
-                                   f.width, f.height, 0))
-                    memcpy(s_frame, f.data, f.len);
-                s_flen = f.len;
-                s_fw = f.width;
-                s_fh = f.height;
-            }
+            full_frame_copy(&f);
         }
-        if (s_view == NULL || s_view_len != need) {
-            free(s_view);
-            /* BOTH THE ADDRESS AND THE SIZE HAVE TO CLEAR THE CACHE LINE.
-             * Rounding the allocation up and then handing the PPA the
-             * unrounded length is what it rejected, every frame:
-             * "out.buffer addr or out.buffer_size not aligned to cache line
-             * size". 1013x497x2 is 1006922, which 128 does not divide. */
-            const size_t align = board_ppa_align();
-            const size_t cap = (need + align - 1) / align * align;
-            s_view = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
-            s_view_len = s_view ? need : 0;
-            s_view_cap = s_view ? cap : 0;
-            s_letterbox_clear = true;
-        }
-        if (s_view) {
-            /* Only when the margins are new: the transform writes the picture,
-             * not the bars around it. */
-            if (s_letterbox_clear) { memset(s_view, 0, s_view_cap); s_letterbox_clear = false; }
-            if (board_ppa_fit(f.data, f.width, f.height, s_view, s_view_cap,
-                              out_w, out_h, rot))
-                s_frame_new = true;
-        }
+        view_update(&f, out_w, out_h, rot);
         unlock();
 
         board_camera_put(&f);
@@ -284,9 +320,9 @@ static void capture_task(void *arg)
  * LVGL object, which is what makes the teardown above safe: a task outliving
  * the screen can still finish its scan and publish into these, and the only
  * reader has already stopped looking. */
-EXT_RAM_BSS_ATTR static char     s_code[CODES_MAX_TEXT];
-static bool     s_have_code;
-static int      s_misses;
+EXT_RAM_BSS_ATTR static char s_code[CODES_MAX_TEXT];
+static bool s_have_code;
+static int s_misses;
 /* The QR button's state. Off, the scanner idles instead of scanning: a scene
  * full of text keeps it busy on core 1 for nothing when no code is wanted.
  * Off until asked for -- the camera opens to take photos. Kept across
@@ -321,13 +357,17 @@ static void scan_task(void *arg)
 {
     uint32_t mine = (uint32_t)(uintptr_t)arg;
     uint8_t *buf = NULL;
-    size_t   cap = 0;
+    size_t cap = 0;
 
     while (s_epoch == mine) {
-        uint32_t w = 0, h = 0;
-        size_t   len = 0;
+        uint32_t w = 0;
+        uint32_t h = 0;
+        size_t len = 0;
 
-        if (!s_scan_on) { vTaskDelay(pdMS_TO_TICKS(SCAN_GAP_MS)); continue; }
+        if (!s_scan_on) {
+            vTaskDelay(pdMS_TO_TICKS(SCAN_GAP_MS));
+            continue;
+        }
 
         /* Take a copy rather than scanning s_frame in place: the capture task
          * overwrites it thirty times a second, and a scan reading a buffer
@@ -342,14 +382,18 @@ static void scan_task(void *arg)
                 buf = heap_caps_aligned_calloc(align, 1, want, MALLOC_CAP_SPIRAM);
                 cap = buf ? want : 0;
             }
-            if (buf && board_ppa_fit(s_frame, s_fw, s_fh, buf, cap,
-                                     SCAN_W, SCAN_H, CAM_MOUNT_TURN)) {
-                w = SCAN_W; h = SCAN_H; len = need;
+            if (buf && board_ppa_fit(s_frame, s_fw, s_fh, buf, cap, SCAN_W, SCAN_H, CAM_MOUNT_TURN)) {
+                w = SCAN_W;
+                h = SCAN_H;
+                len = need;
             }
         }
         unlock();
 
-        if (!len || !w || !h) { vTaskDelay(pdMS_TO_TICKS(SCAN_GAP_MS)); continue; }
+        if (!len || !w || !h) {
+            vTaskDelay(pdMS_TO_TICKS(SCAN_GAP_MS));
+            continue;
+        }
 
         codes_result_t r;
         int n = codes_scan_rgb565(buf, (int)w, (int)h, (int)w * 2, &r, 1);
@@ -374,43 +418,50 @@ static void scan_task(void *arg)
 
 /* --- UI --- */
 
-static lv_obj_t      *s_preview;
-static lv_obj_t      *s_thumb;
-static lv_obj_t      *s_thumb_box;
-static lv_obj_t      *s_toast;
-static lv_obj_t      *s_toast_icon;
-static lv_obj_t      *s_toast_text;
-static lv_obj_t      *s_flash;
-static lv_obj_t      *s_code_btn;
-static lv_obj_t      *s_qr_btn;
-static lv_timer_t    *s_ui_timer;
-static lv_timer_t    *s_toast_timer;
-static lv_timer_t    *s_save_timer;
+static lv_obj_t *s_preview;
+static lv_obj_t *s_thumb;
+static lv_obj_t *s_thumb_box;
+static lv_obj_t *s_toast;
+static lv_obj_t *s_toast_icon;
+static lv_obj_t *s_toast_text;
+static lv_obj_t *s_flash;
+static lv_obj_t *s_code_btn;
+static lv_obj_t *s_qr_btn;
+static lv_timer_t *s_ui_timer;
+static lv_timer_t *s_toast_timer;
+static lv_timer_t *s_save_timer;
 /* The frame the shutter took, waiting for save_cb() to encode it. */
-static uint8_t       *s_shot;
-static uint32_t       s_shot_w, s_shot_h;
-static size_t         s_shot_len;
+static uint8_t *s_shot;
+static uint32_t s_shot_w, s_shot_h;
+static size_t s_shot_len;
 static lv_image_dsc_t s_preview_dsc;
 static lv_image_dsc_t s_thumb_dsc;
-static uint8_t       *s_thumb_buf;
-static char           s_last_path[PATHBUF];
+static uint8_t *s_thumb_buf;
+static char s_last_path[PATHBUF];
 
 static void free_thumb(void)
 {
-    if (s_thumb_buf) { free(s_thumb_buf); s_thumb_buf = NULL; }
+    if (s_thumb_buf) {
+        free(s_thumb_buf);
+        s_thumb_buf = NULL;
+    }
     memset(&s_thumb_dsc, 0, sizeof(s_thumb_dsc));
 }
 
-#define TOAST_MS  1500
-#define C_OK      0x3fb950
-#define C_ERR     0xe5484d
+#define TOAST_MS 1500
+#define C_OK     0x3fb950
+#define C_ERR    0xe5484d
 
 static void toast_expire(lv_timer_t *t)
 {
     (void)t;
     s_toast_timer = NULL;               /* one-shot: LVGL deletes it */
-    if (s_toast) lv_obj_set_hidden(s_toast, true);
-    if (s_thumb_box) lv_obj_set_style_border_width(s_thumb_box, 0, LV_PART_MAIN);
+    if (s_toast) {
+        lv_obj_set_hidden(s_toast, true);
+    }
+    if (s_thumb_box) {
+        lv_obj_set_style_border_width(s_thumb_box, 0, LV_PART_MAIN);
+    }
 }
 
 /* ON THE PICTURE, NOT BESIDE IT. A label in the root's flex row, between the
@@ -420,12 +471,18 @@ static void toast_expire(lv_timer_t *t)
  * (`ms` 0) stays until the next one replaces it. */
 static void toast(const char *sym, uint32_t color, const char *msg, uint32_t ms)
 {
-    if (!s_toast) return;
+    if (!s_toast) {
+        return;
+    }
     /* ui_tick() repeats "camera unavailable" thirty times a second. */
     if (!ms && !s_toast_timer && !lv_obj_is_hidden(s_toast) &&
-        !strcmp(lv_label_get_text(s_toast_text), msg))
+        !strcmp(lv_label_get_text(s_toast_text), msg)) {
         return;
-    if (s_toast_timer) { lv_timer_delete(s_toast_timer); s_toast_timer = NULL; }
+    }
+    if (s_toast_timer) {
+        lv_timer_delete(s_toast_timer);
+        s_toast_timer = NULL;
+    }
     lv_label_set_text(s_toast_icon, sym);
     lv_obj_set_style_text_color(s_toast_icon, lv_color_hex(color), LV_PART_MAIN);
     lv_label_set_text(s_toast_text, msg);
@@ -436,25 +493,35 @@ static void toast(const char *sym, uint32_t color, const char *msg, uint32_t ms)
     }
 }
 
-static void toast_err(const char *msg) { toast(AETHER_SYM_WARNING, C_ERR, msg, 0); }
+static void toast_err(const char *msg)
+{
+    toast(AETHER_SYM_WARNING, C_ERR, msg, 0);
+}
 
 /* The banner follows whatever the scan task last published. Reading it needs
  * the lock and drawing it must not hold one, so the text is copied out first. */
 static void refresh_code_btn(void)
 {
-    if (!s_code_btn) return;
+    if (!s_code_btn) {
+        return;
+    }
 
     char text[CODES_MAX_TEXT];
     lock();
     bool have = s_have_code;
-    if (have) memcpy(text, s_code, sizeof(text));
+    if (have) {
+        memcpy(text, s_code, sizeof(text));
+    }
     unlock();
 
-    if (!have) { lv_obj_set_hidden(s_code_btn, true); return; }
+    if (!have) {
+        lv_obj_set_hidden(s_code_btn, true);
+        return;
+    }
     lv_obj_set_hidden(s_code_btn, false);
     const char *kind = os_codeinfo_kind(text);
-    lv_label_set_text_fmt(lv_obj_get_child(s_code_btn, 0), "%s%s%s",
-                          T(C_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
+    lv_label_set_text_fmt(
+        lv_obj_get_child(s_code_btn, 0), "%s%s%s", T(C_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
 }
 
 static void code_btn_cb(lv_event_t *e)
@@ -463,19 +530,23 @@ static void code_btn_cb(lv_event_t *e)
     char text[CODES_MAX_TEXT];
     lock();
     bool have = s_have_code;
-    if (have) memcpy(text, s_code, sizeof(text));
+    if (have) {
+        memcpy(text, s_code, sizeof(text));
+    }
     unlock();
-    if (have) os_codeinfo_show(text);
+    if (have) {
+        os_codeinfo_show(text);
+    }
 }
 
 static void refresh_qr_btn(void)
 {
-    if (!s_qr_btn) return;
-    lv_obj_set_style_bg_color(s_qr_btn, lv_color_hex(s_scan_on ? 0x1f6feb : 0x161b22),
-                              LV_PART_MAIN);
-    lv_obj_set_style_text_color(lv_obj_get_child(s_qr_btn, 0),
-                                lv_color_hex(s_scan_on ? 0xffffff : 0x7d8590),
-                                LV_PART_MAIN);
+    if (!s_qr_btn) {
+        return;
+    }
+    lv_obj_set_style_bg_color(s_qr_btn, lv_color_hex(s_scan_on ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_text_color(
+        lv_obj_get_child(s_qr_btn, 0), lv_color_hex(s_scan_on ? 0xffffff : 0x7d8590), LV_PART_MAIN);
 }
 
 static void qr_btn_cb(lv_event_t *e)
@@ -490,16 +561,22 @@ static void qr_btn_cb(lv_event_t *e)
         refresh_code_btn();
     }
     refresh_qr_btn();
-    toast(AETHER_SYM_QR, s_scan_on ? 0x58a6ff : 0x7d8590,
-          T(s_scan_on ? C_SCAN_ON : C_SCAN_OFF), TOAST_MS);
+    toast(AETHER_SYM_QR, s_scan_on ? 0x58a6ff : 0x7d8590, T(s_scan_on ? C_SCAN_ON : C_SCAN_OFF), TOAST_MS);
 }
 
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
-    if (!s_preview) return;
+    if (!s_preview) {
+        return;
+    }
     /* Not over a confirmation that is still up: it comes back once that goes. */
-    if (s_cam_failed) { if (!s_toast_timer) toast_err(T(C_NOCAM)); return; }
+    if (s_cam_failed) {
+        if (!s_toast_timer) {
+            toast_err(T(C_NOCAM));
+        }
+        return;
+    }
 
     /* MEASURE THE STAGE EVERY TICK, NOT ONCE AT on_create().
      *
@@ -525,7 +602,9 @@ static void ui_tick(lv_timer_t *t)
     }
 
     refresh_code_btn();
-    if (!s_frame_new) return;
+    if (!s_frame_new) {
+        return;
+    }
 
     lock();
     s_frame_new = false;
@@ -542,7 +621,9 @@ static void ui_tick(lv_timer_t *t)
         s_preview_dsc.data_size = s_view_len;
     }
     unlock();
-    if (!have) return;
+    if (!have) {
+        return;
+    }
 
     lv_image_set_src(s_preview, &s_preview_dsc);
     /* DRAWN 1:1. The PPA already fitted it to the stage, so asking LVGL to
@@ -557,8 +638,13 @@ static void save_cb(lv_timer_t *t);
 static void shutter_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_save_timer) return;           /* the last shot is still being saved */
-    if (!board_sd_mounted()) { toast_err(T(C_NOSD)); return; }
+    if (s_save_timer) {
+        return;           /* the last shot is still being saved */
+    }
+    if (!board_sd_mounted()) {
+        toast_err(T(C_NOSD));
+        return;
+    }
 
     /* Snapshot the frame so the encoder isn't racing the capture task.
      *
@@ -570,13 +656,15 @@ static void shutter_cb(lv_event_t *e)
      * this task. The simulator has no PPA and saves the frame as
      * it comes. */
     lock();
-    uint32_t w = s_fw, h = s_fh;
+    uint32_t w = s_fw;
+    uint32_t h = s_fh;
     size_t len = s_flen;
     uint8_t *shot = NULL;
     if (s_frame && len) {
         const int turn = upright_turn();
         const bool swap = (turn == 90 || turn == 270);
-        const uint32_t uw = swap ? h : w, uh = swap ? w : h;
+        const uint32_t uw = swap ? h : w;
+        const uint32_t uh = swap ? w : h;
         const size_t align = board_ppa_align();
         const size_t cap = (len + align - 1) / align * align;
         shot = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
@@ -590,7 +678,10 @@ static void shutter_cb(lv_event_t *e)
     unlock();
     /* No frame because there is no camera is not a failed save: saying so
      * sent the last report looking at the card instead of the sensor. */
-    if (!shot) { toast_err(T(s_cam_failed ? C_NOCAM : C_FAILED)); return; }
+    if (!shot) {
+        toast_err(T(s_cam_failed ? C_NOCAM : C_FAILED));
+        return;
+    }
 
     /* FLASH FIRST, ENCODE AFTER. The encode and the write hold this task for
      * a good part of a second, and done here nothing would be drawn until
@@ -601,7 +692,9 @@ static void shutter_cb(lv_event_t *e)
     s_shot_w = w;
     s_shot_h = h;
     s_shot_len = len;
-    if (s_flash) lv_obj_set_hidden(s_flash, false);
+    if (s_flash) {
+        lv_obj_set_hidden(s_flash, false);
+    }
     s_save_timer = lv_timer_create(save_cb, 40, NULL);
     lv_timer_set_repeat_count(s_save_timer, 1);
 }
@@ -611,10 +704,13 @@ static void save_cb(lv_timer_t *t)
     (void)t;
     s_save_timer = NULL;                /* one-shot: LVGL deletes it */
     uint8_t *shot = s_shot;
-    uint32_t w = s_shot_w, h = s_shot_h;
+    uint32_t w = s_shot_w;
+    uint32_t h = s_shot_h;
     size_t len = s_shot_len;
     s_shot = NULL;
-    if (!shot) return;
+    if (!shot) {
+        return;
+    }
 
     uint8_t *jpg = NULL;
     size_t jpg_len = 0;
@@ -631,7 +727,9 @@ static void save_cb(lv_timer_t *t)
 
         FILE *f = fopen(s_last_path, "wb");
         ok = (f != NULL) && (fwrite(jpg, 1, jpg_len, f) == jpg_len);
-        if (f) fclose(f);
+        if (f) {
+            fclose(f);
+        }
         free(jpg);
     }
 
@@ -651,7 +749,8 @@ static void save_cb(lv_timer_t *t)
         const uint32_t tl = (lng + 15) / 16 > THUMB_PX ? (lng + 15) / 16 : THUMB_PX;
         const uint32_t tw = w >= h ? tl : (tl * w + h / 2) / h;
         const uint32_t th = w >= h ? (tl * h + w / 2) / w : tl;
-        const size_t tlen = (size_t)tw * th * 2, tcap = (tlen + align - 1) / align * align;
+        const size_t tlen = (size_t)tw * th * 2;
+        const size_t tcap = (tlen + align - 1) / align * align;
         uint8_t *small = heap_caps_aligned_calloc(align, 1, tcap, MALLOC_CAP_SPIRAM);
         if (small && board_ppa_fit(shot, w, h, small, tcap, tw, th, 0)) {
             free(shot);
@@ -683,13 +782,17 @@ static void save_cb(lv_timer_t *t)
         free(shot);
         toast_err(T(C_FAILED));
     }
-    if (s_flash) lv_obj_set_hidden(s_flash, true);
+    if (s_flash) {
+        lv_obj_set_hidden(s_flash, true);
+    }
 }
 
 static void thumb_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_last_path[0]) app_gallery_show(s_last_path);
+    if (s_last_path[0]) {
+        app_gallery_show(s_last_path);
+    }
 }
 
 static void message(lv_obj_t *parent, const char *text)
@@ -740,10 +843,12 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_column(root, 10, LV_PART_MAIN);
-    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    if (!board_sd_mounted()) { message(root, T(C_NOSD)); return; }
+    if (!board_sd_mounted()) {
+        message(root, T(C_NOSD));
+        return;
+    }
 
     /* Down the side: a bottom bar costs 108 px of a 568 px height once the app
      * is sideways, and that comes out of the picture. Width is the surplus.
@@ -760,8 +865,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(bar, false);
 
     s_thumb_box = lv_obj_create(bar);
@@ -857,8 +961,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_ver(s_toast, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_column(s_toast, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_toast, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_toast, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_toast, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(s_toast, false);
     lv_obj_set_clickable(s_toast, false);
     lv_obj_set_hidden(s_toast, true);
@@ -876,13 +979,21 @@ static void on_create(lv_obj_t *root)
      * somewhere to go. */
     lv_obj_update_layout(root);
     s_letterbox_clear = true;
-    if (!board_ppa_init())
+    if (!board_ppa_init()) {
         ESP_LOGW("camera", "no PPA client; the preview will not be transformed");
+    }
 
-    if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    if (!s_cam_owner) s_cam_owner = xSemaphoreCreateMutex();
+    if (!s_lock) {
+        s_lock = xSemaphoreCreateMutex();
+    }
+    if (!s_cam_owner) {
+        s_cam_owner = xSemaphoreCreateMutex();
+    }
     s_cam_failed = false;
-    if (!s_cam_owner) { s_cam_failed = true; return; }
+    if (!s_cam_owner) {
+        s_cam_failed = true;
+        return;
+    }
 
     lock();
     s_have_code = false;
@@ -912,16 +1023,17 @@ static void on_create(lv_obj_t *root)
      * short often enough to be heard. A dropped preview frame is invisible; an empty
      * audio ring is not. The scanner drops another step for the same reason:
      * it is the least urgent thing on the core by a wide margin. */
-    if (xTaskCreatePinnedToCore(capture_task, "camera", 8192,
-                                (void *)(uintptr_t)epoch, 3, NULL, 1) != pdPASS) {
+    if (xTaskCreatePinnedToCore(capture_task, "camera", 8192, (void *)(uintptr_t)epoch, 3, NULL, 1) !=
+        pdPASS) {
         ESP_LOGE("camera", "capture task would not start (%u B internal free)",
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         s_cam_failed = true;
         return;
     }
-    if (xTaskCreatePinnedToCore(scan_task, "cam_scan", 8192,
-                                (void *)(uintptr_t)epoch, 2, NULL, 1) != pdPASS)
+    if (xTaskCreatePinnedToCore(scan_task, "cam_scan", 8192, (void *)(uintptr_t)epoch, 2, NULL, 1) !=
+        pdPASS) {
         ESP_LOGW("camera", "no scan task; codes will not be read");
+    }
 
     s_ui_timer = lv_timer_create(ui_tick, 33, NULL);   /* ~30 fps ceiling */
 }
@@ -930,9 +1042,18 @@ static void on_destroy(void)
 {
     os_power_wake_unlock();
     os_ui_rotation_override_clear();
-    if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
-    if (s_toast_timer) { lv_timer_delete(s_toast_timer); s_toast_timer = NULL; }
-    if (s_save_timer) { lv_timer_delete(s_save_timer); s_save_timer = NULL; }
+    if (s_ui_timer) {
+        lv_timer_delete(s_ui_timer);
+        s_ui_timer = NULL;
+    }
+    if (s_toast_timer) {
+        lv_timer_delete(s_toast_timer);
+        s_toast_timer = NULL;
+    }
+    if (s_save_timer) {
+        lv_timer_delete(s_save_timer);
+        s_save_timer = NULL;
+    }
     free(s_shot);
     s_shot = NULL;
 
@@ -969,4 +1090,7 @@ static const os_app_t CAMERA_APP = {
     .on_destroy = on_destroy,
 };
 
-void app_camera_register(void) { os_app_register(&CAMERA_APP); }
+void app_camera_register(void)
+{
+    os_app_register(&CAMERA_APP);
+}

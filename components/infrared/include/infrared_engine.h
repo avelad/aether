@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 #define IR_TIMINGS_MAX 4096
-#define IR_NAME_MAX 64
+#define IR_NAME_MAX    64
 typedef struct {
     char name[IR_NAME_MAX];
     bool raw;
@@ -29,8 +29,8 @@ bool ir_decode_timings(const uint32_t *timings, size_t count, InfraredMessage *m
 /* Include upstream's minimum frame count (notably Sony SIRC). */
 bool ir_encode_signal(const ir_signal_t *signal, uint32_t **timings, size_t *count);
 /* ESP RMT word layout: duration0:15, level0:1, duration1:15, level1:1. */
-size_t ir_rmt_word_count(const uint32_t *timings,size_t count);
-bool ir_rmt_pack(const uint32_t *timings,size_t count,uint32_t *words,size_t capacity);
+size_t ir_rmt_word_count(const uint32_t *timings, size_t count);
+bool ir_rmt_pack(const uint32_t *timings, size_t count, uint32_t *words, size_t capacity);
 
 typedef struct ir_reader ir_reader_t;
 ir_reader_t *ir_reader_open(const char *path);

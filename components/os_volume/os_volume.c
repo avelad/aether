@@ -14,9 +14,9 @@
 #include <string.h>
 
 #define PANEL_VISIBLE_MS 1800u
-#define PANEL_W 112
-#define TRACK_W 12
-#define MUTE_W 64
+#define PANEL_W          112
+#define TRACK_W          12
+#define MUTE_W           64
 static const char *TAG = "os_volume";
 static atomic_int s_value = 90;
 static atomic_uint s_generation, s_changed_at;
@@ -38,8 +38,7 @@ static bool s_rail;
 static lv_obj_t *(*s_settings_reader)(void);
 
 void os_volume_set_ui_readers(bool (*screen_on)(void), bool (*locked)(void),
-                              lv_obj_t *(*settings_control)(void),
-                              bool (*navigation_visible)(void))
+    lv_obj_t *(*settings_control)(void), bool (*navigation_visible)(void))
 {
     s_screen_on = screen_on;
     s_locked = locked;
@@ -47,14 +46,20 @@ void os_volume_set_ui_readers(bool (*screen_on)(void), bool (*locked)(void),
     s_navigation_visible = navigation_visible;
 }
 
-static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
 bool os_volume_supported(void)
 {
     board_target_t target = board_info()->target;
     return target == BOARD_TARGET_T_DISPLAY_P4_V2 || target == BOARD_TARGET_T_DISPLAY_P4_AIR;
 }
 
-int os_volume_value(void) { return atomic_load(&s_value); }
+int os_volume_value(void)
+{
+    return atomic_load(&s_value);
+}
 
 /* The GPIO cadence stays independent of an expensive app redraw. This worker
  * never takes the LVGL lock; its priority is below the UI's. */
@@ -64,9 +69,13 @@ static void key_worker(void *arg)
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(VOLUME_POLL_MS));
         bool up = false, down = false;
-        if (!board_volume_keys_read(&up, &down)) continue;
+        if (!board_volume_keys_read(&up, &down)) {
+            continue;
+        }
         int delta = volume_buttons_poll(&s_up, &s_down, up, down, now_ms());
-        if (delta && !atomic_load(&s_touch_owns_volume)) atomic_fetch_add(&s_key_delta, delta);
+        if (delta && !atomic_load(&s_touch_owns_volume)) {
+            atomic_fetch_add(&s_key_delta, delta);
+        }
     }
 }
 
@@ -100,18 +109,24 @@ static void volume_worker(void *arg)
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(VOLUME_POLL_MS));
         unsigned generation = atomic_load(&s_generation);
-        if (generation & 1u) continue; /* UI is publishing a new snapshot. */
+        if (generation & 1u) {
+            continue; /* UI is publishing a new snapshot. */
+        }
         int value = atomic_load(&s_value);
         uint32_t changed_at = atomic_load(&s_changed_at);
-        if (generation != atomic_load(&s_generation)) continue;
-        if (generation != applied && board_audio_ready() &&
-            board_set_volume((uint8_t)value) == ESP_OK) {
+        if (generation != atomic_load(&s_generation)) {
+            continue;
+        }
+        if (generation != applied && board_audio_ready() && board_set_volume((uint8_t)value) == ESP_OK) {
             applied = generation;
         }
         uint32_t now = now_ms();
-        if (value == stored || !volume_save_due(now, changed_at) ||
-            (retry && now - retry_at < 1000u)) continue;
-        if (generation != atomic_load(&s_generation)) continue;
+        if (value == stored || !volume_save_due(now, changed_at) || (retry && now - retry_at < 1000u)) {
+            continue;
+        }
+        if (generation != atomic_load(&s_generation)) {
+            continue;
+        }
         if (s_persist && s_persist(value)) {
             stored = value;
             retry = false;
@@ -125,14 +140,22 @@ static void volume_worker(void *arg)
 
 static void publish(int percent)
 {
-    if (percent < 0) percent = 0;
-    if (percent > 100) percent = 100;
-    if (percent == atomic_load(&s_value)) return;
+    if (percent < 0) {
+        percent = 0;
+    }
+    if (percent > 100) {
+        percent = 100;
+    }
+    if (percent == atomic_load(&s_value)) {
+        return;
+    }
     atomic_fetch_add(&s_generation, 1u);
     atomic_store(&s_value, percent);
     atomic_store(&s_changed_at, now_ms());
     atomic_fetch_add(&s_generation, 1u);
-    if (percent > 0) s_last_nonzero = percent;
+    if (percent > 0) {
+        s_last_nonzero = percent;
+    }
 }
 
 static bool visible(lv_obj_t *obj)
@@ -142,9 +165,13 @@ static bool visible(lv_obj_t *obj)
 
 static lv_obj_t *visible_control(void)
 {
-    if (!s_locked || s_locked()) return NULL;
+    if (!s_locked || s_locked()) {
+        return NULL;
+    }
     /* The shade has no volume slider, and covers any Settings feedback. */
-    if (visible(s_shade)) return NULL;
+    if (visible(s_shade)) {
+        return NULL;
+    }
     return visible(s_settings) ? s_settings : NULL;
 }
 
@@ -156,7 +183,9 @@ static bool dragging(void)
 
 static void hide_panel(void)
 {
-    if (s_panel && !lv_obj_is_hidden(s_panel)) lv_obj_set_hidden(s_panel, true);
+    if (s_panel && !lv_obj_is_hidden(s_panel)) {
+        lv_obj_set_hidden(s_panel, true);
+    }
 }
 
 static void slider_event(lv_event_t *event)
@@ -229,8 +258,11 @@ static void panel_layout(void)
     int width = lv_display_get_horizontal_resolution(NULL);
     int height = lv_display_get_vertical_resolution(NULL);
     bool rail = width > height && s_navigation_visible && s_navigation_visible();
-    if (width == s_width && height == s_height && rail == s_rail) return;
-    s_width = width; s_height = height;
+    if (width == s_width && height == s_height && rail == s_rail) {
+        return;
+    }
+    s_width = width;
+    s_height = height;
     s_rail = rail;
     bool wide = width > height;
     int panel_height = wide ? 320 : 384;
@@ -246,12 +278,18 @@ static void panel_layout(void)
 
 static void percent_sync(lv_obj_t *slider, lv_obj_t *label, int value)
 {
-    if (!slider || !lv_obj_is_valid(slider)) return;
-    if (!lv_obj_has_state(slider, LV_STATE_PRESSED) && lv_slider_get_value(slider) != value)
+    if (!slider || !lv_obj_is_valid(slider)) {
+        return;
+    }
+    if (!lv_obj_has_state(slider, LV_STATE_PRESSED) && lv_slider_get_value(slider) != value) {
         lv_slider_set_value(slider, value, LV_ANIM_OFF);
+    }
     if (label && lv_obj_is_valid(label)) {
-        char text[12]; snprintf(text, sizeof text, "%d %%", value);
-        if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
+        char text[12];
+        snprintf(text, sizeof text, "%d %%", value);
+        if (strcmp(lv_label_get_text(label), text) != 0) {
+            lv_label_set_text(label, text);
+        }
     }
 }
 
@@ -262,8 +300,13 @@ static void controls_deleted(lv_event_t *event)
         s_touch_slider = NULL;
         atomic_store(&s_touch_owns_volume, false);
     }
-    if (target == s_shade) s_shade = NULL;
-    if (target == s_settings) { s_settings = s_settings_percent = NULL; s_settings_audio_hidden = false; }
+    if (target == s_shade) {
+        s_shade = NULL;
+    }
+    if (target == s_settings) {
+        s_settings = s_settings_percent = NULL;
+        s_settings_audio_hidden = false;
+    }
 }
 
 static lv_obj_t *add_percent(lv_obj_t *slider)
@@ -279,7 +322,9 @@ static lv_obj_t *add_percent(lv_obj_t *slider)
 
 void os_volume_bind_shade(lv_obj_t *shade)
 {
-    if (!os_volume_supported() || s_shade == shade) return;
+    if (!os_volume_supported() || s_shade == shade) {
+        return;
+    }
     s_shade = shade;
     lv_obj_add_event_cb(shade, controls_deleted, LV_EVENT_DELETE, NULL);
 }
@@ -287,15 +332,22 @@ void os_volume_bind_shade(lv_obj_t *shade)
 static void show_panel(void)
 {
     s_shown_at = now_ms();
-    if (!board_audio_ready() || !s_screen_on || !s_screen_on() || visible_control()) { hide_panel(); return; }
-    if (!s_panel) panel_create();
+    if (!board_audio_ready() || !s_screen_on || !s_screen_on() || visible_control()) {
+        hide_panel();
+        return;
+    }
+    if (!s_panel) {
+        panel_create();
+    }
     panel_layout();
     lv_obj_set_hidden(s_panel, false);
 }
 
 void os_volume_set(int percent)
 {
-    if (!os_volume_supported() || !board_audio_ready()) return;
+    if (!os_volume_supported() || !board_audio_ready()) {
+        return;
+    }
     publish(percent);
 }
 
@@ -306,13 +358,18 @@ bool os_volume_panel_visible(void)
 
 static void audio_visibility(lv_obj_t *slider, bool *owned_hide, bool available)
 {
-    if (!slider) return;
+    if (!slider) {
+        return;
+    }
     lv_obj_t *row = lv_obj_get_parent(slider);
     /* Restore only a hide that belongs to audio availability. A caller can
      * hide a row for another reason without the volume timer undoing it. */
-    if (available && *owned_hide) { lv_obj_set_hidden(row, false); *owned_hide = false; }
-    else if (!available && !lv_obj_is_hidden(row)) {
-        lv_obj_set_hidden(row, true); *owned_hide = true;
+    if (available && *owned_hide) {
+        lv_obj_set_hidden(row, false);
+        *owned_hide = false;
+    } else if (!available && !lv_obj_is_hidden(row)) {
+        lv_obj_set_hidden(row, true);
+        *owned_hide = true;
     }
 }
 
@@ -326,15 +383,24 @@ static void volume_tick(lv_timer_t *timer)
         s_settings_percent = settings ? add_percent(settings) : NULL;
     }
     int delta = atomic_exchange(&s_key_delta, 0);
-    if (delta && board_audio_ready() && !dragging()) { publish(os_volume_value() + delta); show_panel(); }
+    if (delta && board_audio_ready() && !dragging()) {
+        publish(os_volume_value() + delta);
+        show_panel();
+    }
     int value = os_volume_value();
     bool available = board_audio_ready();
     audio_visibility(s_settings, &s_settings_audio_hidden, available);
     percent_sync(s_settings, s_settings_percent, value);
-    if (!s_panel) return;
+    if (!s_panel) {
+        return;
+    }
     if (!available || !s_screen_on || !s_screen_on() || visible_control() ||
-        (!dragging() && now_ms() - s_shown_at >= PANEL_VISIBLE_MS)) hide_panel();
-    if (!os_volume_panel_visible()) return;
+        (!dragging() && now_ms() - s_shown_at >= PANEL_VISIBLE_MS)) {
+        hide_panel();
+    }
+    if (!os_volume_panel_visible()) {
+        return;
+    }
     panel_layout();
     bool locked = !s_locked || s_locked();
     lv_obj_t *mute = lv_obj_get_parent(s_icon);
@@ -347,24 +413,33 @@ static void volume_tick(lv_timer_t *timer)
         s_drawn = value;
     }
     lv_obj_t *layer = lv_layer_top();
-    if (lv_obj_get_child(layer, -1) != s_panel) lv_obj_move_foreground(s_panel);
+    if (lv_obj_get_child(layer, -1) != s_panel) {
+        lv_obj_move_foreground(s_panel);
+    }
 }
 
 void os_volume_init(int initial, bool (*persist)(int))
 {
-    if (s_initialized || !os_volume_supported()) return;
+    if (s_initialized || !os_volume_supported()) {
+        return;
+    }
     atomic_store(&s_value, initial);
     atomic_store(&s_changed_at, now_ms());
     s_last_nonzero = initial > 0 ? initial : 90;
     s_persist = persist;
-    if (xTaskCreatePinnedToCore(volume_worker, "volume", 3072, (void *)(intptr_t)initial, 3, NULL, 1) != pdPASS)
+    if (xTaskCreatePinnedToCore(volume_worker, "volume", 3072, (void *)(intptr_t)initial, 3, NULL, 1) !=
+        pdPASS) {
         ESP_LOGE(TAG, "volume persistence worker could not start");
-    if (!board_volume_keys_start()) ESP_LOGW(TAG, "volume GPIO initialization failed");
+    }
+    if (!board_volume_keys_start()) {
+        ESP_LOGW(TAG, "volume GPIO initialization failed");
+    }
     bool up = false, down = false;
     board_volume_keys_read(&up, &down);
     volume_buttons_poll(&s_up, &s_down, up, down, now_ms());
-    if (xTaskCreatePinnedToCore(key_worker, "volume_keys", 2048, NULL, 3, NULL, 1) != pdPASS)
+    if (xTaskCreatePinnedToCore(key_worker, "volume_keys", 2048, NULL, 3, NULL, 1) != pdPASS) {
         ESP_LOGE(TAG, "volume key worker could not start");
+    }
     lv_timer_create(volume_tick, VOLUME_POLL_MS, NULL);
     s_initialized = true;
 }

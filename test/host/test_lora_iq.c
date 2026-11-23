@@ -23,12 +23,12 @@
 #include "lr2021_sim.h"
 
 static int fails;
-#define CHECK(c)                                                                \
-    do {                                                                        \
-        if (!(c)) {                                                             \
+#define CHECK(c)                                                                  \
+    do {                                                                          \
+        if (!(c)) {                                                               \
             fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); \
-            fails++;                                                            \
-        }                                                                       \
+            fails++;                                                              \
+        }                                                                         \
     } while (0)
 
 static const double PI = 3.14159265358979323846;
@@ -54,7 +54,9 @@ static void test_fsk_counts(void)
     /* 2000 runs of 3 us, each 0.375 of a pair: rounded per run they would
      * make 0 or 2000 pairs; on the absolute time they make 6000 us = 750. */
     static int32_t b[2000];
-    for (int i = 0; i < 2000; i++) b[i] = i & 1 ? -3 : 3;
+    for (int i = 0; i < 2000; i++) {
+        b[i] = i & 1 ? -3 : 3;
+    }
     CHECK(lora_fsk_iq_pairs(b, 2000, 125000) == 750);
     static int8_t out[2 * 1000];
     lora_fsk_iq_cursor cur = {0};
@@ -98,13 +100,19 @@ static void test_fsk_bursts(void)
     /* Ten runs of 40 pairs into bursts of 100: each burst ends on a run
      * boundary, 80 pairs, never splitting a run that could go whole. */
     int32_t r[10];
-    for (int i = 0; i < 10; i++) r[i] = i & 1 ? -320 : 320;
+    for (int i = 0; i < 10; i++) {
+        r[i] = i & 1 ? -320 : 320;
+    }
     static int8_t buf[2 * 100];
     lora_fsk_iq_cursor cur = {0};
     size_t sizes[8], k = 0, n;
-    while ((n = lora_fsk_iq_fill(r, 10, 125000, 47607, 48, &cur, buf, 100)) && k < 8) sizes[k++] = n;
+    while ((n = lora_fsk_iq_fill(r, 10, 125000, 47607, 48, &cur, buf, 100)) && k < 8) {
+        sizes[k++] = n;
+    }
     CHECK(k == 5);
-    for (size_t i = 0; i < k; i++) CHECK(sizes[i] == 80);
+    for (size_t i = 0; i < k; i++) {
+        CHECK(sizes[i] == 80);
+    }
 
     /* One run of 250 pairs is split, 100 + 100 + 50, and the phase runs on
      * across the cut: the pairs either side are one step apart. */
@@ -135,14 +143,20 @@ typedef struct {
 static bool count(void *c, const uint8_t *d, size_t n, uint64_t first)
 {
     counter *k = c;
-    if (first != k->pairs) k->gaps++;
+    if (first != k->pairs) {
+        k->gaps++;
+    }
     for (size_t i = 0; i + 4 <= n; i += 4) {
         const uint16_t v = (uint16_t)(d[i] | d[i + 1] << 8);
-        if ((k->pairs || i) && v != (uint16_t)(k->last + 1)) k->gaps++;
+        if ((k->pairs || i) && v != (uint16_t)(k->last + 1)) {
+            k->gaps++;
+        }
         k->last = v;
     }
     k->blocks++;
-    if (k->stop_after && k->blocks >= k->stop_after) return false;
+    if (k->stop_after && k->blocks >= k->stop_after) {
+        return false;
+    }
     k->pairs += n / 4;
     return true;
 }
@@ -205,11 +219,13 @@ static void test_library(void)
     /* An FSK burst as board_lora_fsk_tx sends it: inside the tested contract
      * (LR2021_IQ_TX_CHECKED), and the simulator consumes exactly the pairs. */
     int32_t runs[50];
-    for (int i = 0; i < 50; i++) runs[i] = i & 1 ? -400 : 400;
+    for (int i = 0; i < 50; i++) {
+        runs[i] = i & 1 ? -400 : 400;
+    }
     static int8_t iq[2 * LR2021_IQ_TX_MAX_SAMPLES];
     lora_fsk_iq_cursor cur = {0};
-    const size_t n = lora_fsk_iq_fill(runs, 50, LORA_FSK_RATE, 47607, LORA_FSK_RADIUS, &cur, iq,
-                                      LR2021_IQ_TX_MAX_SAMPLES);
+    const size_t n =
+        lora_fsk_iq_fill(runs, 50, LORA_FSK_RATE, 47607, LORA_FSK_RADIUS, &cur, iq, LR2021_IQ_TX_MAX_SAMPLES);
     CHECK(n == 2500);
     static uint8_t captured[2 * 2500 + 64];
     sim.tx_capture = captured;

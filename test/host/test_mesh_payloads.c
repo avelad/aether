@@ -19,10 +19,44 @@ static void test_user(void)
     /* field 1 (id) "!a1daeddc", field 2 (long_name) "CACERES MONFRAGUE",
      * field 3 (short_name) "CMFR", field 5 (hw_model) 43. */
     const uint8_t buf[] = {
-        0x0a, 0x09, '!','a','1','d','a','e','d','d','c',
-        0x12, 0x11, 'C','A','C','E','R','E','S',' ','M','O','N','F','R','A','G','U','E',
-        0x1a, 0x04, 'C','M','F','R',
-        0x28, 0x2b,
+        0x0a,
+        0x09,
+        '!',
+        'a',
+        '1',
+        'd',
+        'a',
+        'e',
+        'd',
+        'd',
+        'c',
+        0x12,
+        0x11,
+        'C',
+        'A',
+        'C',
+        'E',
+        'R',
+        'E',
+        'S',
+        ' ',
+        'M',
+        'O',
+        'N',
+        'F',
+        'R',
+        'A',
+        'G',
+        'U',
+        'E',
+        0x1a,
+        0x04,
+        'C',
+        'M',
+        'F',
+        'R',
+        0x28,
+        0x2b,
     };
     mesh_user_t u;
     assert(mesh_user_decode(buf, sizeof buf, &u));
@@ -39,10 +73,8 @@ static void test_user_unknown_fields_survive(void)
      * the difference between a node list that survives an upgrade upstream and
      * one that goes blank. */
     const uint8_t buf[] = {
-        0x0a, 0x03, '!','a','b',
-        0x62, 0x07, 1,2,3,4,5,6,7,          /* field 12, unknown, length-delim */
-        0x12, 0x04, 'N','o','d','e',
-        0x70, 0x99, 0x01,                    /* field 14, unknown varint */
+        0x0a, 0x03, '!', 'a', 'b', 0x62, 0x07, 1, 2, 3, 4, 5, 6, 7, /* field 12, unknown, length-delim */
+        0x12, 0x04, 'N', 'o', 'd', 'e', 0x70, 0x99, 0x01, /* field 14, unknown varint */
     };
     mesh_user_t u;
     assert(mesh_user_decode(buf, sizeof buf, &u));
@@ -52,7 +84,7 @@ static void test_user_unknown_fields_survive(void)
 
 static void test_user_without_id(void)
 {
-    const uint8_t buf[] = { 0x12, 0x04, 'N','a','m','e' };   /* name, no id */
+    const uint8_t buf[] = {0x12, 0x04, 'N', 'a', 'm', 'e'}; /* name, no id */
     mesh_user_t u;
     assert(mesh_user_decode(buf, sizeof buf, &u));
     assert(u.id[0] == '\0' && strcmp(u.long_name, "Name") == 0);
@@ -78,17 +110,26 @@ static void test_position(void)
     uint8_t buf[32];
     size_t i = 0;
     buf[i++] = 0x0d;
-    for (int b = 0; b < 4; b++) buf[i++] = (uint8_t)((uint32_t)lat >> (8 * b));
+    for (int b = 0; b < 4; b++) {
+        buf[i++] = (uint8_t)((uint32_t)lat >> (8 * b));
+    }
     buf[i++] = 0x15;
-    for (int b = 0; b < 4; b++) buf[i++] = (uint8_t)((uint32_t)lon >> (8 * b));
-    buf[i++] = 0x18; buf[i++] = 0xb9; buf[i++] = 0x05;      /* altitude 697 */
+    for (int b = 0; b < 4; b++) {
+        buf[i++] = (uint8_t)((uint32_t)lon >> (8 * b));
+    }
+    buf[i++] = 0x18;
+    buf[i++] = 0xb9;
+    buf[i++] = 0x05; /* altitude 697 */
     /* Field numbers from meshtastic/protobufs mesh.proto, message Position:
      * PDOP = 11, precision_bits = 23. Tag 23 varint is (23 << 3) | 0 = 184,
      * two varint bytes b8 01. A PDOP of 11 must not be read as a precision:
      * this test once encoded precision as field 11, the decoder's own mistake,
      * and passed while stock nodes' PDOP showed up as precisions of 75-203. */
-    buf[i++] = 0x58; buf[i++] = 0x0b;                        /* PDOP 11 */
-    buf[i++] = 0xb8; buf[i++] = 0x01; buf[i++] = 0x20;       /* precision 32 */
+    buf[i++] = 0x58;
+    buf[i++] = 0x0b; /* PDOP 11 */
+    buf[i++] = 0xb8;
+    buf[i++] = 0x01;
+    buf[i++] = 0x20; /* precision 32 */
 
     mesh_pos_t p;
     assert(mesh_pos_decode(buf, i, &p));
@@ -105,7 +146,7 @@ static void test_position_needs_both(void)
     /* A latitude with no longitude is not a position. Storing it with a zero
      * longitude puts the node in the Gulf of Guinea, which is a real place and
      * looks exactly like a real fix. */
-    const uint8_t buf[] = { 0x0d, 0x64, 0x00, 0x81, 0x17 };
+    const uint8_t buf[] = {0x0d, 0x64, 0x00, 0x81, 0x17};
     mesh_pos_t p;
     assert(mesh_pos_decode(buf, sizeof buf, &p));
     assert(!p.has_latlon);
@@ -114,10 +155,10 @@ static void test_position_needs_both(void)
 
 static void test_garbage(void)
 {
-    const uint8_t buf[] = { 0xff, 0xff, 0xff, 0xff, 0xff };
+    const uint8_t buf[] = {0xff, 0xff, 0xff, 0xff, 0xff};
     mesh_user_t u;
-    mesh_pos_t  p;
-    (void)mesh_user_decode(buf, sizeof buf, &u);     /* must not crash */
+    mesh_pos_t p;
+    (void)mesh_user_decode(buf, sizeof buf, &u); /* must not crash */
     (void)mesh_pos_decode(buf, sizeof buf, &p);
     assert(!p.has_latlon);
     assert(u.id[0] == '\0');
@@ -129,9 +170,25 @@ static void test_device_metrics(void)
     /* Telemetry.device_metrics with battery 100%, 4.2 V and ChUtil 12.5%.
      * Field tags and IEEE-754 bytes are written independently of our codec. */
     const uint8_t buf[] = {
-        0x0d, 0, 0, 0, 0, 0x12, 0x0c,
-        0x08, 0x64, 0x15, 0x66, 0x66, 0x86, 0x40,
-        0x1d, 0x00, 0x00, 0x48, 0x41,
+        0x0d,
+        0,
+        0,
+        0,
+        0,
+        0x12,
+        0x0c,
+        0x08,
+        0x64,
+        0x15,
+        0x66,
+        0x66,
+        0x86,
+        0x40,
+        0x1d,
+        0x00,
+        0x00,
+        0x48,
+        0x41,
     };
     mesh_device_metrics_t m;
     assert(mesh_device_metrics_decode(buf, sizeof buf, &m));
@@ -141,18 +198,20 @@ static void test_device_metrics(void)
     assert(!mesh_device_metrics_decode(buf, sizeof buf - 1, &m));
     assert(!m.has_battery);
     mesh_device_metrics_t measured = {
-        .has_battery = true, .battery_level = 87,
-        .has_voltage = true, .voltage = 3.91f,
-        .has_channel_utilization = true, .channel_utilization = 2.5f,
-        .has_air_util_tx = true, .air_util_tx = 0.75f,
+        .has_battery = true,
+        .battery_level = 87,
+        .has_voltage = true,
+        .voltage = 3.91f,
+        .has_channel_utilization = true,
+        .channel_utilization = 2.5f,
+        .has_air_util_tx = true,
+        .air_util_tx = 0.75f,
     };
     uint8_t encoded[40];
-    const size_t encoded_len = mesh_device_metrics_encode(&measured, 1790000000u,
-                                                           encoded, sizeof encoded);
+    const size_t encoded_len = mesh_device_metrics_encode(&measured, 1790000000u, encoded, sizeof encoded);
     assert(encoded_len && mesh_device_metrics_decode(encoded, encoded_len, &m));
-    assert(m.has_battery && m.battery_level == 87 && m.has_voltage &&
-           m.voltage > 3.90f && m.voltage < 3.92f &&
-           m.has_channel_utilization && m.channel_utilization == 2.5f &&
+    assert(m.has_battery && m.battery_level == 87 && m.has_voltage && m.voltage > 3.90f &&
+           m.voltage < 3.92f && m.has_channel_utilization && m.channel_utilization == 2.5f &&
            m.has_air_util_tx && m.air_util_tx == 0.75f);
     assert(mesh_device_metrics_encode(&measured, 0, encoded, 4) == 0);
     printf("  device telemetry ok\n");
@@ -201,9 +260,35 @@ static void test_environment_metrics(void)
      * (meshtastic.protobuf.telemetry_pb2), not by our codec. A BME280 station:
      * time, 21.5 C, 65 %, 1013.25 hPa, plus gas resistance and IAQ we skip. */
     const uint8_t bme[] = {
-        0x0d, 0x80, 0x3b, 0xb1, 0x6a, 0x1a, 0x16, 0x0d, 0x00, 0x00, 0xac, 0x41,
-        0x15, 0x00, 0x00, 0x82, 0x42, 0x1d, 0x00, 0x50, 0x7d, 0x44, 0x25, 0x00,
-        0x00, 0x40, 0x41, 0x38, 0x2a,
+        0x0d,
+        0x80,
+        0x3b,
+        0xb1,
+        0x6a,
+        0x1a,
+        0x16,
+        0x0d,
+        0x00,
+        0x00,
+        0xac,
+        0x41,
+        0x15,
+        0x00,
+        0x00,
+        0x82,
+        0x42,
+        0x1d,
+        0x00,
+        0x50,
+        0x7d,
+        0x44,
+        0x25,
+        0x00,
+        0x00,
+        0x40,
+        0x41,
+        0x38,
+        0x2a,
     };
     mesh_environment_metrics_t e;
     assert(mesh_environment_metrics_decode(bme, sizeof bme, &e));
@@ -216,15 +301,42 @@ static void test_environment_metrics(void)
     mesh_device_metrics_t d;
     assert(!mesh_device_metrics_decode(bme, sizeof bme, &d));
     const uint8_t device[] = {
-        0x0d, 0, 0, 0, 0, 0x12, 0x0c,
-        0x08, 0x64, 0x15, 0x66, 0x66, 0x86, 0x40,
-        0x1d, 0x00, 0x00, 0x48, 0x41,
+        0x0d,
+        0,
+        0,
+        0,
+        0,
+        0x12,
+        0x0c,
+        0x08,
+        0x64,
+        0x15,
+        0x66,
+        0x66,
+        0x86,
+        0x40,
+        0x1d,
+        0x00,
+        0x00,
+        0x48,
+        0x41,
     };
     assert(!mesh_environment_metrics_decode(device, sizeof device, &e));
 
     /* A BMP280: no humidity sensor, so no humidity -- absent, not 0 %. */
     const uint8_t bmp[] = {
-        0x1a, 0x0a, 0x0d, 0x00, 0x00, 0x50, 0xc0, 0x1d, 0x00, 0xa0, 0x7a, 0x44,
+        0x1a,
+        0x0a,
+        0x0d,
+        0x00,
+        0x00,
+        0x50,
+        0xc0,
+        0x1d,
+        0x00,
+        0xa0,
+        0x7a,
+        0x44,
     };
     assert(mesh_environment_metrics_decode(bmp, sizeof bmp, &e));
     assert(e.has_temperature && e.temperature == -3.25f);

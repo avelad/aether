@@ -10,5 +10,5 @@ typedef struct {
 } FlipperNdefTarget;
 
 void flipper_ndef_target_reset(FlipperNdefTarget *target);
-size_t flipper_ndef_target_frame(FlipperNdefTarget *target,const uint8_t *rx,size_t length,
-                                uint8_t response[64]);
+size_t flipper_ndef_target_frame(
+    FlipperNdefTarget *target, const uint8_t *rx, size_t length, uint8_t response[64]);

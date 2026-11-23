@@ -49,19 +49,18 @@ static inline bool os_ui_panel_amoled(void)
  * ears either side of the hole; full-screen views start below it.
  * Landscape (only 90°, rail on the right): the hole sits in the middle of the
  * rail, so home moves to the rail's lower end. */
-#if defined(AETHER_SIM) || \
-    !(defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
-      defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR))
+#if defined(AETHER_SIM) || !(defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
+                               defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR))
 #define OS_CAMERA_CUTOUT_SUPPORTED 1
 #else
 #define OS_CAMERA_CUTOUT_SUPPORTED 0
 #endif
 
-#define OS_CUTOUT_CX        270   /* centre, native portrait px */
-#define OS_CUTOUT_CY         47
-#define OS_CUTOUT_D          62   /* ring included */
-#define OS_CUTOUT_SAFE_TOP   88   /* lower edge + 10 px */
-#define OS_CUTOUT_CLEAR      16   /* kept free either side of the ring */
+#define OS_CUTOUT_CX       270   /* centre, native portrait px */
+#define OS_CUTOUT_CY       47
+#define OS_CUTOUT_D        62   /* ring included */
+#define OS_CUTOUT_SAFE_TOP 88   /* lower edge + 10 px */
+#define OS_CUTOUT_CLEAR    16   /* kept free either side of the ring */
 
 /* True on a device whose glass has the hole, whatever the orientation. */
 static inline bool os_ui_camera_cutout(void)
@@ -78,21 +77,29 @@ static inline bool os_ui_camera_cutout(void)
  * the hole's safe top in portrait, 0 sideways or without a hole. */
 static inline int32_t os_ui_cutout_top(void)
 {
-    const bool wide = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
+    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     return (!wide && os_ui_camera_cutout()) ? OS_CUTOUT_SAFE_TOP : 0;
 }
 
-static inline uint32_t os_ui_color_bg(void)  { return os_ui_panel_amoled() ? 0x000000 : 0x0e1116; }
-static inline uint32_t os_ui_color_bar(void) { return os_ui_panel_amoled() ? 0x000000 : 0x0b0e12; }
-static inline uint32_t os_ui_color_nav(void) { return os_ui_panel_amoled() ? 0x000000 : 0x10151c; }
+static inline uint32_t os_ui_color_bg(void)
+{
+    return os_ui_panel_amoled() ? 0x000000 : 0x0e1116;
+}
+static inline uint32_t os_ui_color_bar(void)
+{
+    return os_ui_panel_amoled() ? 0x000000 : 0x0b0e12;
+}
+static inline uint32_t os_ui_color_nav(void)
+{
+    return os_ui_panel_amoled() ? 0x000000 : 0x10151c;
+}
 
 /* Audio shares LVGL's core and runs first when both have work. Keep these
  * values together so every task uses the same affinity and priority. */
-#define OS_UI_TASK_CORE       0
-#define OS_UI_TASK_PRIO       4
-#define OS_AUDIO_TASK_CORE    OS_UI_TASK_CORE
-#define OS_AUDIO_TASK_PRIO    (OS_UI_TASK_PRIO + 1)
+#define OS_UI_TASK_CORE    0
+#define OS_UI_TASK_PRIO    4
+#define OS_AUDIO_TASK_CORE OS_UI_TASK_CORE
+#define OS_AUDIO_TASK_PRIO (OS_UI_TASK_PRIO + 1)
 
 /* Initialize LVGL on the board panel + touch and start the UI task. Call once,
  * after board_init(). */
@@ -126,7 +133,7 @@ void os_ui_label_scroll_circular(lv_obj_t *label);
  * the IMU awake for a decision the user never asked to have made. A screen
  * that turns when you did not ask is worse than one that does not turn. */
 void os_ui_set_rotation_mode(int mode);
-int  os_ui_rotation_mode(void);
+int os_ui_rotation_mode(void);
 
 /* --- landscape while the keyboard accessory is attached -------------------
  *
@@ -152,7 +159,7 @@ void os_ui_keyboard_landscape_apply(bool keyboard_attached);
  * the mode: auto resolves to an angle, and an override replaces it. Anything
  * that has to undo the screen's rotation -- the camera's 2D transform -- must
  * ask this rather than assume. */
-int  os_ui_rotation_applied(void);
+int os_ui_rotation_applied(void);
 
 /* THE TOUCH THAT WAKES THE SCREEN MUST NOT ALSO PRESS SOMETHING.
  *

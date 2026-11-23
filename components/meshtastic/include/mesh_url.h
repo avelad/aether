@@ -53,7 +53,7 @@ extern "C" {
  * the order the sender had them in — slot 0 is their PRIMARY. */
 typedef struct {
     mesh_channel_t channels[MESH_CHANNEL_SLOTS];
-    int            channel_count;
+    int channel_count;
 
     /* True for "?add=true": these channels are to be ADDED to what the receiver
      * already has, and the radio settings are theirs to keep. False means the
@@ -64,8 +64,8 @@ typedef struct {
     /* From the LoRaConfig, when present. `has_lora` is false for a URL that
      * carried channels only, in which case none of these mean anything and the
      * receiver keeps its own radio settings. */
-    bool     has_lora;
-    bool     use_preset;
+    bool has_lora;
+    bool use_preset;
     uint32_t modem_preset;      /* the raw enum; mesh_url_preset_name() maps it */
     /* The BANDWIDTH CODE, not kilohertz, and the difference is not cosmetic.
      * bwCodeToKHz() in MeshRadio.h maps 31 -> 31.25, 62 -> 62.5, 200 -> 203.125,
@@ -76,12 +76,12 @@ typedef struct {
      *
      * Only meaningful when use_preset is false. */
     uint32_t bandwidth_code;
-    uint8_t  spread_factor;
-    uint8_t  coding_rate;
+    uint8_t spread_factor;
+    uint8_t coding_rate;
     uint32_t region;            /* RegionCode; 3 is EU_868 */
-    uint8_t  hop_limit;
-    uint8_t  slot;              /* channel_num, 1-based as the firmware stores it */
-    float    override_freq_mhz; /* 0 when not overridden */
+    uint8_t hop_limit;
+    uint8_t slot;              /* channel_num, 1-based as the firmware stores it */
+    float override_freq_mhz; /* 0 when not overridden */
 } mesh_url_t;
 
 /* Decode a channel URL. Accepts the full https:// form and a bare fragment,
@@ -158,13 +158,13 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed);
 #define MESH_BEACON_MSG_MAX 101   /* "Max 100 bytes enforced by firmware on send" */
 
 typedef struct {
-    char           message[MESH_BEACON_MSG_MAX];
-    bool           has_channel;
+    char message[MESH_BEACON_MSG_MAX];
+    bool has_channel;
     mesh_channel_t channel;       /* name and PSK; enabled when present */
-    uint32_t       region;        /* RegionCode, 0 when not offered */
-    bool           has_preset;    /* LONG_FAST is 0 and still an offer */
-    uint32_t       preset;
-    uint32_t       slot;          /* 0 when not advertised */
+    uint32_t region;        /* RegionCode, 0 when not offered */
+    bool has_preset;    /* LONG_FAST is 0 and still an offer */
+    uint32_t preset;
+    uint32_t slot;          /* 0 when not advertised */
 } mesh_beacon_t;
 
 /* False only on malformed input. The message is a stranger's text: control
@@ -190,18 +190,17 @@ typedef enum {
 
 typedef struct {
     mesh_beacon_join_t option;
-    uint8_t     region;           /* the offered mesh's; ours when not offered */
+    uint8_t region;           /* the offered mesh's; ours when not offered */
     const char *modem;            /* its preset name, or "Custom" riding ours */
-    uint32_t    freq_hz;          /* the frequency it resolves to, 0 unknown */
-    uint8_t     slot;             /* the advertised slot, 0 when derived */
+    uint32_t freq_hz;          /* the frequency it resolves to, 0 unknown */
+    uint8_t slot;             /* the advertised slot, 0 when derived */
     const char *our_modem;
-    uint32_t    our_freq_hz;
+    uint32_t our_freq_hz;
 } mesh_beacon_plan_t;
 
 /* Pure: reads the tables and the configuration, touches no hardware. Whether
  * THIS radio can tune there is asked when joining, by mesh_url_join(). */
-void mesh_beacon_plan(const mesh_beacon_t *b, const mesh_config_t *cfg,
-                      mesh_beacon_plan_t *out);
+void mesh_beacon_plan(const mesh_beacon_t *b, const mesh_config_t *cfg, mesh_beacon_plan_t *out);
 
 /* Apply the plan to the configuration: ADD is mesh_url_join() in add mode,
  * SWITCH in replace mode with the offered region, modem and slot -- and with
@@ -209,8 +208,7 @@ void mesh_beacon_plan(const mesh_beacon_t *b, const mesh_config_t *cfg,
  * channel and our location goes out on the primary. False, with `cfg`
  * untouched, when the plan is not ADD or SWITCH or the join refused (a full
  * channel list, a region or bandwidth this radio cannot use). */
-bool mesh_beacon_join(const mesh_beacon_t *b, const mesh_beacon_plan_t *plan,
-                      mesh_config_t *cfg);
+bool mesh_beacon_join(const mesh_beacon_t *b, const mesh_beacon_plan_t *plan, mesh_config_t *cfg);
 
 #ifdef __cplusplus
 }

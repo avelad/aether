@@ -166,7 +166,9 @@ static void start_shell(void)
      * about Remote ID would bring a device left with Wi-Fi or Bluetooth on and
      * Remote ID off back from a reboot with nothing listening until a toggle
      * is touched. */
-    if (os_radio_any(OS_RADIO_RID | OS_RADIO_WIFI | OS_RADIO_BT)) svc_scan_start();
+    if (os_radio_any(OS_RADIO_RID | OS_RADIO_WIFI | OS_RADIO_BT)) {
+        svc_scan_start();
+    }
     /* AFTER the receiver, deliberately. The sync borrows the link rather than
      * taking it, and borrowing from a running service is the path worth being
      * the normal case. It first confirms this image to the bootloader -- the
@@ -186,9 +188,10 @@ static void start_shell(void)
     /* The RTC normally carries the time across boots, so the receiver is only
      * needed when it has never been set (or its cell died) and there is no
      * network to ask instead. */
-    if (!os_time_is_set() && !svc_net_available()) svc_gnss_request_time_sync();
-
+    if (!os_time_is_set() && !svc_net_available()) {
+        svc_gnss_request_time_sync();
     }
+}
 
 /* os_svc's hook: no radio wants the co-processor. Ask the two things
  * that hold its link to let go; the last of them cuts the rail (coproc_stop()).
@@ -198,7 +201,9 @@ static void coproc_release(void)
 {
     svc_net_wifi_disconnect();
     svc_scan_stop();
-    if (!coproc_is_up()) board_coproc_power(false);
+    if (!coproc_is_up()) {
+        board_coproc_power(false);
+    }
 }
 
 void app_main(void)
@@ -213,20 +218,18 @@ void app_main(void)
      * anything else was dropped on the floor. */
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "NVS needs erasing (%s) — settings will start from defaults",
-                 esp_err_to_name(ret));
+        ESP_LOGW(TAG, "NVS needs erasing (%s) — settings will start from defaults", esp_err_to_name(ret));
         ESP_ERROR_CHECK(nvs_flash_erase());
         ret = nvs_flash_init();
     }
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "NVS unavailable (%s) — NOTHING WILL PERSIST this boot",
-                 esp_err_to_name(ret));
+        ESP_LOGE(TAG, "NVS unavailable (%s) — NOTHING WILL PERSIST this boot", esp_err_to_name(ret));
     }
 
     /* The co-processor image this system carries (EMBED_FILES): what the boot
      * sync pushes, and the half of the combined update the Updates app names. */
     extern const uint8_t coproc_image_start[] asm("_binary_coproc_image_bin_start");
-    extern const uint8_t coproc_image_end[]   asm("_binary_coproc_image_bin_end");
+    extern const uint8_t coproc_image_end[] asm("_binary_coproc_image_bin_end");
     os_update_init(coproc_image_start, (size_t)(coproc_image_end - coproc_image_start));
 
     os_store_init();
@@ -261,13 +264,11 @@ void app_main(void)
     /* `model` says "T-Display-P4" on V1 AND V2 -- LILYGO use one name for both
      * revisions -- so the variant has to come from the target enum or this line
      * cannot tell you which firmware is running. */
-    static const char *const kVariant[] = { "V1", "AIR", "V2" };
+    static const char *const kVariant[] = {"V1", "AIR", "V2"};
     const char *variant = (unsigned)bi->target < 3 ? kVariant[bi->target] : "?";
-    ESP_LOGI(TAG, "Aether on %s (%s) — %dx%d  kbd=%s mic=%s sd=%s bat=%d%%",
-             bi->model, variant,
-             bi->screen_w, bi->screen_h, bi->has_keyboard ? "yes" : "no",
-             bi->has_mic ? "yes" : "no", bi->sd_mounted ? "mounted" : "no",
-             board_battery_percent());
+    ESP_LOGI(TAG, "Aether on %s (%s) — %dx%d  kbd=%s mic=%s sd=%s bat=%d%%", bi->model, variant, bi->screen_w,
+        bi->screen_h, bi->has_keyboard ? "yes" : "no", bi->has_mic ? "yes" : "no",
+        bi->sd_mounted ? "mounted" : "no", board_battery_percent());
 
 #if OS_FRONT_LED_SUPPORTED
     os_front_led_init();

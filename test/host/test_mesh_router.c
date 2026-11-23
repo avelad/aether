@@ -8,7 +8,8 @@ static void routes(void)
 {
     static mesh_router_t r;
     const uint8_t cipher[] = {0x91, 0x82, 0x73};
-    mesh_header_t tx = {.from = 0xaa11, .to = 0xbb22, .id = 100, .hop_start = 3, .hop_limit = 3, .channel = 0x20};
+    mesh_header_t tx = {
+        .from = 0xaa11, .to = 0xbb22, .id = 100, .hop_start = 3, .hop_limit = 3, .channel = 0x20};
     mesh_header_t relay = {.from = 0xcc33, .hop_start = 3, .hop_limit = 3, .relay_node = 0x33};
     mesh_header_t ack = {.from = 0xbb22, .to = 0xaa11, .hop_start = 3, .hop_limit = 2, .relay_node = 0x33};
     mesh_router_init(&r, tx.from);
@@ -17,13 +18,16 @@ static void routes(void)
     mesh_router_transmitted(&r, tx.id, 101);
     mesh_router_reply(&r, &ack, tx.id, 102);
     assert(!mesh_router_next_hop(&r, tx.to, 102)); /* No corroborating echo. */
-    mesh_header_t echo = tx; echo.hop_limit = 2; echo.relay_node = 0x33;
+    mesh_header_t echo = tx;
+    echo.hop_limit = 2;
+    echo.relay_node = 0x33;
     const uint8_t wrong_cipher[] = {0x91, 0x82, 0x74};
     mesh_router_echo(&r, &echo, wrong_cipher, sizeof wrong_cipher, 102);
     mesh_router_reply(&r, &ack, tx.id, 103);
     assert(!mesh_router_next_hop(&r, tx.to, 103));
     mesh_router_echo(&r, &echo, cipher, sizeof cipher, 104);
-    mesh_header_t impostor = ack; impostor.from = 0xdd44;
+    mesh_header_t impostor = ack;
+    impostor.from = 0xdd44;
     mesh_router_reply(&r, &impostor, tx.id, 105);
     assert(!mesh_router_next_hop(&r, tx.to, 105));
     mesh_router_reply(&r, &ack, tx.id + 1, 105);
@@ -34,13 +38,16 @@ static void routes(void)
     assert(!mesh_router_next_hop(&r, tx.to, 106));
 
     /* A direct response establishes the destination itself as next-hop. */
-    tx.id++; mesh_router_track(&r, &tx, cipher, sizeof cipher, 110);
+    tx.id++;
+    mesh_router_track(&r, &tx, cipher, sizeof cipher, 110);
     mesh_router_transmitted(&r, tx.id, 111);
-    ack.hop_limit = 3; ack.relay_node = 0x22;
+    ack.hop_limit = 3;
+    ack.relay_node = 0x22;
     mesh_router_neighbor(&r, &ack, 112);
     mesh_router_reply(&r, &ack, tx.id, 112);
     assert(mesh_router_next_hop(&r, tx.to, 112) == 0x22);
-    relay.from = 0xdd22; relay.relay_node = 0x22;
+    relay.from = 0xdd22;
+    relay.relay_node = 0x22;
     mesh_router_neighbor(&r, &relay, 113);
     assert(!mesh_router_next_hop(&r, tx.to, 113)); /* Ambiguous low byte. */
     mesh_router_init(&r, tx.from);
@@ -62,10 +69,13 @@ static void routes(void)
     mesh_router_reply(&r, &ack, tx.id, 2);
     assert(mesh_router_next_hop(&r, tx.to, 3) == 0x22);
     mesh_router_init(&r, tx.from);
-    ack.via_mqtt = true; mesh_router_neighbor(&r, &ack, 1);
-    assert(!r.neighbors[0].peer); ack.via_mqtt = false;
+    ack.via_mqtt = true;
+    mesh_router_neighbor(&r, &ack, 1);
+    assert(!r.neighbors[0].peer);
+    ack.via_mqtt = false;
     for (uint32_t i = 1; i <= MESH_ROUTE_NEIGHBORS + 1; i++) {
-        relay.from = 0x10000 + i; relay.relay_node = (uint8_t)relay.from;
+        relay.from = 0x10000 + i;
+        relay.relay_node = (uint8_t)relay.from;
         mesh_router_neighbor(&r, &relay, 10);
     }
     mesh_router_neighbor(&r, &ack, 11);
@@ -75,7 +85,8 @@ static void routes(void)
     assert(!mesh_router_next_hop(&r, tx.to, 13));
     mesh_header_t request = {.hop_start = 7, .hop_limit = 2};
     assert(mesh_router_reply_hops(&request, false, 3) == 5);
-    request.hop_start = 3; request.hop_limit = 3;
+    request.hop_start = 3;
+    request.hop_limit = 3;
     assert(mesh_router_reply_hops(&request, false, 7) == 2);
     request.hop_limit = 2;
     assert(mesh_router_reply_hops(&request, false, 7) == 3);
@@ -91,8 +102,7 @@ int main(void)
 {
     mesh_router_t r;
     mesh_router_init(&r, 0xAA11);
-    mesh_header_t h = {.from = 0x1234, .to = MESH_NODE_BROADCAST,
-                       .id = 77, .hop_limit = 3};
+    mesh_header_t h = {.from = 0x1234, .to = MESH_NODE_BROADCAST, .id = 77, .hop_limit = 3};
     assert(mesh_router_rx(&r, &h) == MESH_RX_ACCEPT);
     assert(mesh_router_rx(&r, &h) == MESH_RX_DUPLICATE);
     assert(r.duplicates == 1);

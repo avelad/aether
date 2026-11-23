@@ -43,7 +43,6 @@
 #include "mesh_phy.h"
 #include "esp_attr.h"
 
-
 /* --- background services (the control centre's other two toggles) --- */
 
 /* One handler for the four radios. os_radio_set() owns the exclusion rule —
@@ -56,8 +55,7 @@ static void radio_cb(lv_event_t *e)
 }
 static void trackers_cb(lv_event_t *e)
 {
-    os_svc_set_enabled(OS_SVC_TRACKERS,
-                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    os_svc_set_enabled(OS_SVC_TRACKERS, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 void settings_airplane_cb(lv_event_t *e)
 {
@@ -73,8 +71,7 @@ static void radio_switch(lv_obj_t *c, int label, os_radio_t r, int (*read)(void)
 {
     lv_obj_t *row = settings_row(c, settings_d(label));
     lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_add_event_cb(sw, radio_cb, LV_EVENT_VALUE_CHANGED,
-                        (void *)(uintptr_t)r);
+    lv_obj_add_event_cb(sw, radio_cb, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)r);
     settings_mirror_add(sw, MIRROR_SWITCH, read);
 }
 
@@ -88,10 +85,18 @@ static void radio_note(lv_obj_t *c, const char *text)
  * for video, -75 is workable, -85 is barely there. */
 static const char *wifi_bars(float dbm)
 {
-    if (dbm >= -55.0f) return AETHER_SYM_WIFI_4;
-    if (dbm >= -67.0f) return AETHER_SYM_WIFI_3;
-    if (dbm >= -75.0f) return AETHER_SYM_WIFI_2;
-    if (dbm >= -85.0f) return AETHER_SYM_WIFI_1;
+    if (dbm >= -55.0f) {
+        return AETHER_SYM_WIFI_4;
+    }
+    if (dbm >= -67.0f) {
+        return AETHER_SYM_WIFI_3;
+    }
+    if (dbm >= -75.0f) {
+        return AETHER_SYM_WIFI_2;
+    }
+    if (dbm >= -85.0f) {
+        return AETHER_SYM_WIFI_1;
+    }
     return AETHER_SYM_WIFI_0;
 }
 
@@ -126,12 +131,18 @@ static const scan_net_t *net_by_bssid(const uint8_t *bssid)
      * is re-sorted and aged under us, so a pointer taken at build time is a
      * different network a second later, or freed. */
     const scan_net_table_t *t = svc_scan_networks();
-    for (size_t i = 0; i < t->n; i++)
-        if (memcmp(t->e[i].bssid, bssid, 6) == 0) return &t->e[i];
+    for (size_t i = 0; i < t->n; i++) {
+        if (memcmp(t->e[i].bssid, bssid, 6) == 0) {
+            return &t->e[i];
+        }
+    }
     return NULL;
 }
 
-static const scan_net_t *net_selected(void) { return net_by_bssid(s_net_bssid); }
+static const scan_net_t *net_selected(void)
+{
+    return net_by_bssid(s_net_bssid);
+}
 
 /* The last minute of signal, drawn rather than tabulated: the shape is the
  * point — whether it is steady, drifting or bouncing — and no three numbers
@@ -143,22 +154,36 @@ static void spark_draw(lv_event_t *ev)
     lv_layer_t *layer = lv_event_get_layer(ev);
     /* Whose trace: the BSSID the screen that drew this box is about. */
     const scan_net_t *n = net_by_bssid(lv_event_get_user_data(ev));
-    if (!n) return;
+    if (!n) {
+        return;
+    }
 
     int8_t h[SCAN_HIST_LEN];
     size_t cnt = scan_net_history(n, h, SCAN_HIST_LEN);
-    if (cnt < 2) return;
+    if (cnt < 2) {
+        return;
+    }
 
     lv_area_t a;
     lv_obj_get_coords(o, &a);
-    int32_t w = lv_area_get_width(&a), ht = lv_area_get_height(&a);
+    int32_t w = lv_area_get_width(&a);
+    int32_t ht = lv_area_get_height(&a);
 
-    int lo = h[0], hi = h[0];
+    int lo = h[0];
+    int hi = h[0];
     for (size_t i = 1; i < cnt; i++) {
-        if (h[i] < lo) lo = h[i];
-        if (h[i] > hi) hi = h[i];
+        if (h[i] < lo) {
+            lo = h[i];
+        }
+        if (h[i] > hi) {
+            hi = h[i];
+        }
     }
-    if (hi - lo < 6) { int mid = (hi + lo) / 2; lo = mid - 3; hi = mid + 3; }
+    if (hi - lo < 6) {
+        int mid = (hi + lo) / 2;
+        lo = mid - 3;
+        hi = mid + 3;
+    }
 
     lv_draw_line_dsc_t l;
     lv_draw_line_dsc_init(&l);
@@ -168,11 +193,13 @@ static void spark_draw(lv_event_t *ev)
     l.round_start = l.round_end = 1;
     for (size_t i = 1; i < cnt; i++) {
         float x0 = (float)(i - 1) * (float)w / (float)(cnt - 1);
-        float x1 = (float)i       * (float)w / (float)(cnt - 1);
-        float y0 = (float)ht - (float)(h[i-1] - lo) * (float)ht / (float)(hi - lo);
-        float y1 = (float)ht - (float)(h[i]   - lo) * (float)ht / (float)(hi - lo);
-        l.p1.x = (float)a.x1 + x0; l.p1.y = (float)a.y1 + y0;
-        l.p2.x = (float)a.x1 + x1; l.p2.y = (float)a.y1 + y1;
+        float x1 = (float)i * (float)w / (float)(cnt - 1);
+        float y0 = (float)ht - (float)(h[i - 1] - lo) * (float)ht / (float)(hi - lo);
+        float y1 = (float)ht - (float)(h[i] - lo) * (float)ht / (float)(hi - lo);
+        l.p1.x = (float)a.x1 + x0;
+        l.p1.y = (float)a.y1 + y0;
+        l.p2.x = (float)a.x1 + x1;
+        l.p2.y = (float)a.y1 + y1;
         lv_draw_line(layer, &l);
     }
 }
@@ -180,14 +207,16 @@ static void spark_draw(lv_event_t *ev)
 /* A small heading above a card, so "what the signal is doing" and "what the
  * network is" read as two answers rather than one list of nine rows. */
 
-
 /* Seconds while that reads naturally, minutes once it does not. A network heard
  * for 2 400 s is one heard for 40 minutes, and only one of those is a fact
  * anybody can hold. */
 static void duration_str(char *out, size_t cap, uint32_t secs)
 {
-    if (secs < 120) snprintf(out, cap, "%lu s", (unsigned long)secs);
-    else            snprintf(out, cap, "%lu min", (unsigned long)(secs / 60));
+    if (secs < 120) {
+        snprintf(out, cap, "%lu s", (unsigned long)secs);
+    } else {
+        snprintf(out, cap, "%lu min", (unsigned long)(secs / 60));
+    }
 }
 
 /* ==========================================================================
@@ -201,36 +230,41 @@ static void duration_str(char *out, size_t cap, uint32_t secs)
 static lv_obj_t *s_wj_body;     /* swapped between form, progress and result */
 static lv_obj_t *s_wj_pass;
 static lv_timer_t *s_wj_tick;
-static char       s_wj_ssid[NET_SSID_MAX];
+static char s_wj_ssid[NET_SSID_MAX];
 /* What was typed, kept across the rebuild that a failure causes.
  *
  * §3.3: the field KEEPS what was typed on a rejected password. Clearing it
  * punishes a one-letter slip, and on a twenty-character WPA key thumbed into a
  * small screen a one-letter slip is the norm, not the exception. The rebuild
  * destroys the textarea, so the text has to live somewhere else. */
-static char       s_wj_typed[NET_PASS_MAX];
-static lv_obj_t  *s_wj_ident;
-static lv_obj_t  *s_wj_user;
-static lv_obj_t  *s_wj_err;          /* Enterprise form only: a missing username */
+static char s_wj_typed[NET_PASS_MAX];
+static lv_obj_t *s_wj_ident;
+static lv_obj_t *s_wj_user;
+static lv_obj_t *s_wj_err;          /* Enterprise form only: a missing username */
 static scan_cred_t s_wj_cred;
-static bool       s_wj_open;                     /* open, as opposed to OWE */
-static char       s_wj_ident_txt[NET_IDENT_MAX];
-static char       s_wj_user_txt[NET_IDENT_MAX];
+static bool s_wj_open;                     /* open, as opposed to OWE */
+static char s_wj_ident_txt[NET_IDENT_MAX];
+static char s_wj_user_txt[NET_IDENT_MAX];
 /* Joined from the hidden-network form. "Not found" then most often means the
  * name was mistyped, which the visible-network wording rules out. */
-static bool       s_wj_hidden;
+static bool s_wj_hidden;
 
 static void wj_build(lv_obj_t *parent);
 
 static void wj_rebuild(void)
 {
-    if (s_wj_body == NULL) return;
-    if (s_wj_pass != NULL)
+    if (s_wj_body == NULL) {
+        return;
+    }
+    if (s_wj_pass != NULL) {
         snprintf(s_wj_typed, sizeof s_wj_typed, "%s", lv_textarea_get_text(s_wj_pass));
-    if (s_wj_ident != NULL)
+    }
+    if (s_wj_ident != NULL) {
         snprintf(s_wj_ident_txt, sizeof s_wj_ident_txt, "%s", lv_textarea_get_text(s_wj_ident));
-    if (s_wj_user != NULL)
+    }
+    if (s_wj_user != NULL) {
         snprintf(s_wj_user_txt, sizeof s_wj_user_txt, "%s", lv_textarea_get_text(s_wj_user));
+    }
     lv_obj_clean(s_wj_body);
     s_wj_pass = s_wj_ident = s_wj_user = s_wj_err = NULL;
     wj_build(s_wj_body);
@@ -247,10 +281,15 @@ static void wj_tick_cb(lv_timer_t *t)
     /* Somebody else's join is not a reason to redraw this one -- see wj_build().
      * Without this, connecting to one network rebuilt the form of any other that
      * happened to be open, under whatever was being typed into it. */
-    if (j.ssid[0] && strcmp(j.ssid, s_wj_ssid) != 0) return;
+    if (j.ssid[0] && strcmp(j.ssid, s_wj_ssid) != 0) {
+        return;
+    }
     /* Only when the phase actually moves. Rebuilding every tick would delete
      * the password field under the finger. */
-    if (j.state != last) { last = j.state; wj_rebuild(); }
+    if (j.state != last) {
+        last = j.state;
+        wj_rebuild();
+    }
 }
 
 /* WHAT THE BOX MEANS, and why it is stored the moment it moves rather than on
@@ -265,9 +304,9 @@ static void wj_auto_cb(lv_event_t *e)
      * with whatever has been typed so far, which is what wj_join_cb() would
      * have saved anyway. */
     if (net_creds_find(s_wj_ssid) == NULL) {
-        const char *pass  = s_wj_pass  ? lv_textarea_get_text(s_wj_pass)  : "";
+        const char *pass = s_wj_pass ? lv_textarea_get_text(s_wj_pass) : "";
         const char *ident = s_wj_ident ? lv_textarea_get_text(s_wj_ident) : "";
-        const char *user  = s_wj_user  ? lv_textarea_get_text(s_wj_user)  : "";
+        const char *user = s_wj_user ? lv_textarea_get_text(s_wj_user) : "";
         net_creds_put(s_wj_ssid, pass, ident, user, (uint32_t)time(NULL));
     }
     net_creds_set_auto(s_wj_ssid, on);
@@ -277,7 +316,9 @@ static void wj_auto_cb(lv_event_t *e)
 static void wj_show_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_wj_pass == NULL) return;
+    if (s_wj_pass == NULL) {
+        return;
+    }
     const bool hidden = lv_textarea_get_password_mode(s_wj_pass);
     lv_textarea_set_password_mode(s_wj_pass, !hidden);
 }
@@ -290,21 +331,27 @@ static void wj_show_cb(lv_event_t *e)
  * so a lone identity stands in for it. */
 static const char *ent_user(const char *ident, const char *user)
 {
-    if (user[0]) return user;
-    if (ident[0]) return ident;
+    if (user[0]) {
+        return user;
+    }
+    if (ident[0]) {
+        return ident;
+    }
     return NULL;
 }
 
 static void wj_join_cb(lv_event_t *e)
 {
     (void)e;
-    const char *pass  = s_wj_pass  ? lv_textarea_get_text(s_wj_pass)  : "";
+    const char *pass = s_wj_pass ? lv_textarea_get_text(s_wj_pass) : "";
     const char *ident = s_wj_ident ? lv_textarea_get_text(s_wj_ident) : "";
-    const char *user  = s_wj_user  ? lv_textarea_get_text(s_wj_user)  : "";
+    const char *user = s_wj_user ? lv_textarea_get_text(s_wj_user) : "";
     if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
         user = ent_user(ident, user);
         if (user == NULL) {
-            if (s_wj_err) lv_obj_set_hidden(s_wj_err, false);
+            if (s_wj_err) {
+                lv_obj_set_hidden(s_wj_err, false);
+            }
             return;
         }
     }
@@ -325,7 +372,9 @@ static void wj_join_cb(lv_event_t *e)
 static void wj_forget_cb(lv_event_t *e)
 {
     (void)e;
-    if (net_creds_forget(s_wj_ssid)) net_creds_save();
+    if (net_creds_forget(s_wj_ssid)) {
+        net_creds_save();
+    }
     s_wj_typed[0] = s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
     wj_rebuild();
 }
@@ -345,26 +394,36 @@ static const char *wj_phase_text(net_join_state_t st)
          * on this screen started it. Saying so is the difference between a
          * device that explains itself and one that appears to act on its own. */
         return settings_d(svc_net_wifi_autojoining() ? D_WJ_AUTOJOIN : D_WJ_SWITCHING);
-    case NET_JOIN_ASSOCIATING: return settings_d(D_WJ_ASSOC);
-    case NET_JOIN_GETTING_IP:  return settings_d(D_WJ_DHCP);
-    default:                   return settings_d(D_WJ_DONE);
+    case NET_JOIN_ASSOCIATING:
+        return settings_d(D_WJ_ASSOC);
+    case NET_JOIN_GETTING_IP:
+        return settings_d(D_WJ_DHCP);
+    default:
+        return settings_d(D_WJ_DONE);
     }
 }
 
 static const char *wj_err_text(net_err_t e)
 {
     switch (e) {
-    case NET_ERR_BAD_PASSWORD: return settings_d(D_WJ_E_PASS);
+    case NET_ERR_BAD_PASSWORD:
+        return settings_d(D_WJ_E_PASS);
     case NET_ERR_NOT_FOUND: {
-        if (!s_wj_hidden) return settings_d(D_WJ_E_NOTFOUND);
+        if (!s_wj_hidden) {
+            return settings_d(D_WJ_E_NOTFOUND);
+        }
         static char msg[160];
         snprintf(msg, sizeof msg, settings_d(D_WJ_E_NOTFOUND_H), s_wj_ssid);
         return msg;
     }
-    case NET_ERR_NO_ADDRESS:   return settings_d(D_WJ_E_NOADDR);
-    case NET_ERR_CAPTIVE:      return settings_d(D_WJ_E_CAPTIVE);
-    case NET_ERR_COPROC:       return settings_d(D_WJ_E_COPROC);
-    default:                   return settings_d(D_WJ_E_OTHER);
+    case NET_ERR_NO_ADDRESS:
+        return settings_d(D_WJ_E_NOADDR);
+    case NET_ERR_CAPTIVE:
+        return settings_d(D_WJ_E_CAPTIVE);
+    case NET_ERR_COPROC:
+        return settings_d(D_WJ_E_COPROC);
+    default:
+        return settings_d(D_WJ_E_OTHER);
     }
 }
 
@@ -380,7 +439,9 @@ static void wj_auto_row(lv_obj_t *card)
 {
     lv_obj_t *row = settings_row(card, settings_d(D_WJ_AUTO));
     lv_obj_t *sw = lv_switch_create(row);
-    if (net_creds_auto(s_wj_ssid)) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    if (net_creds_auto(s_wj_ssid)) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(sw, wj_auto_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
@@ -397,11 +458,10 @@ static void wj_build(lv_obj_t *parent)
      * not this screen's business: it draws its form and lets the radio be. */
     if (j.ssid[0] && strcmp(j.ssid, s_wj_ssid) != 0) {
         j.state = NET_JOIN_IDLE;
-        j.err   = NET_ERR_NONE;
+        j.err = NET_ERR_NONE;
     }
 
-    if (j.state == NET_JOIN_SWITCHING || j.state == NET_JOIN_ASSOCIATING ||
-        j.state == NET_JOIN_GETTING_IP) {
+    if (j.state == NET_JOIN_SWITCHING || j.state == NET_JOIN_ASSOCIATING || j.state == NET_JOIN_GETTING_IP) {
         /* The phase, not a spinner alone. §3.2: three of the failures are only
          * tellable apart by how far it got, so how far it got is on screen.
          *
@@ -423,8 +483,7 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_set_style_margin_top(box, 24, LV_PART_MAIN);
         lv_obj_set_scrollable(box, false);
         lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
         lv_obj_t *sp = lv_spinner_create(box);
         lv_obj_set_size(sp, 40, 40);
@@ -444,7 +503,9 @@ static void wj_build(lv_obj_t *parent)
          * it this screen would otherwise report the wired address as the result
          * of the join that just happened. */
         net_status_t st;
-        if (!svc_net_wifi_status(&st)) svc_net_get(&st);
+        if (!svc_net_wifi_status(&st)) {
+            svc_net_get(&st);
+        }
         lv_obj_t *c = settings_card(parent);
         settings_info_row(c, settings_d(D_WJ_DONE), st.ip[0] ? st.ip : "—");
         lv_obj_t *b = lv_button_create(settings_page_parent(parent));
@@ -466,7 +527,9 @@ static void wj_build(lv_obj_t *parent)
          * the field again would tell somebody to retype something that was
          * never wrong. */
         const bool retype = (j.err == NET_ERR_BAD_PASSWORD || j.err == NET_ERR_OTHER);
-        if (!retype) return;
+        if (!retype) {
+            return;
+        }
     }
 
     /* The form, in whichever of its three shapes this network needs.
@@ -501,7 +564,9 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_set_width(s_wj_ident, 200);
         lv_textarea_set_one_line(s_wj_ident, true);
         lv_textarea_set_max_length(s_wj_ident, NET_IDENT_MAX - 1);
-        if (s_wj_ident_txt[0]) lv_textarea_set_text(s_wj_ident, s_wj_ident_txt);
+        if (s_wj_ident_txt[0]) {
+            lv_textarea_set_text(s_wj_ident, s_wj_ident_txt);
+        }
         os_input_bind(s_wj_ident);
 
         lv_obj_t *ur = settings_row(c, settings_d(D_WJ_USER));
@@ -509,7 +574,9 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_set_width(s_wj_user, 200);
         lv_textarea_set_one_line(s_wj_user, true);
         lv_textarea_set_max_length(s_wj_user, NET_IDENT_MAX - 1);
-        if (s_wj_user_txt[0]) lv_textarea_set_text(s_wj_user, s_wj_user_txt);
+        if (s_wj_user_txt[0]) {
+            lv_textarea_set_text(s_wj_user, s_wj_user_txt);
+        }
         os_input_bind(s_wj_user);
     }
 
@@ -519,7 +586,9 @@ static void wj_build(lv_obj_t *parent)
     lv_textarea_set_one_line(s_wj_pass, true);
     lv_textarea_set_password_mode(s_wj_pass, true);
     lv_textarea_set_max_length(s_wj_pass, NET_PASS_MAX - 1);
-    if (s_wj_typed[0]) lv_textarea_set_text(s_wj_pass, s_wj_typed);
+    if (s_wj_typed[0]) {
+        lv_textarea_set_text(s_wj_pass, s_wj_typed);
+    }
     os_input_bind(s_wj_pass);
 
     lv_obj_t *sh = lv_button_create(r);
@@ -555,7 +624,9 @@ static void wj_build(lv_obj_t *parent)
 
     /* Said where the password is typed, not in a manual. */
     radio_note(parent, settings_d(D_WJ_AUTO_NOTE));
-    if (s_wj_cred == SCAN_CRED_ENTERPRISE) radio_note(parent, settings_d(D_WJ_ENT_NOTE));
+    if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
+        radio_note(parent, settings_d(D_WJ_ENT_NOTE));
+    }
 
     if (net_creds_find(s_wj_ssid) != NULL) {
         lv_obj_t *fb = lv_button_create(parent);
@@ -575,13 +646,18 @@ static void wj_create(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root, s_wj_ssid);
     s_wj_body = c;
     wj_build(c);
-    if (s_wj_tick) lv_timer_delete(s_wj_tick);
+    if (s_wj_tick) {
+        lv_timer_delete(s_wj_tick);
+    }
     s_wj_tick = lv_timer_create(wj_tick_cb, 250, NULL);
 }
 
 static void wj_destroy(void)
 {
-    if (s_wj_tick) { lv_timer_delete(s_wj_tick); s_wj_tick = NULL; }
+    if (s_wj_tick) {
+        lv_timer_delete(s_wj_tick);
+        s_wj_tick = NULL;
+    }
     s_wj_body = NULL;
     s_wj_pass = s_wj_ident = s_wj_user = s_wj_err = NULL;
     /* Wiped on the way out. It is only here to survive a retype, and a password
@@ -595,9 +671,13 @@ static void wj_destroy(void)
 void app_settings_open_wifi_join(const char *ssid, int cred)
 {
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid ? ssid : "");
-    s_wj_cred = (cred == 2) ? SCAN_CRED_ENTERPRISE
-              : (cred == 1) ? SCAN_CRED_PSK
-                            : SCAN_CRED_NONE;
+    if (cred == 2) {
+        s_wj_cred = SCAN_CRED_ENTERPRISE;
+    } else if (cred == 1) {
+        s_wj_cred = SCAN_CRED_PSK;
+    } else {
+        s_wj_cred = SCAN_CRED_NONE;
+    }
     s_wj_open = (cred == 0);
     s_wj_hidden = false;
 
@@ -624,7 +704,9 @@ void app_settings_open_wifi_join(const char *ssid, int cred)
  * form needs and pushes it directly. */
 static void wifi_join_open(const scan_net_t *n)
 {
-    if (n == NULL) return;
+    if (n == NULL) {
+        return;
+    }
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
     s_wj_cred = scan_auth_credentials((scan_auth_t)n->auth);
     s_wj_open = scan_auth_is_open((scan_auth_t)n->auth);
@@ -651,7 +733,10 @@ static void net_info_create(lv_obj_t *root)
 {
     const scan_net_t *n = net_selected();
     lv_obj_t *c = settings_detail_root(root, n && n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
-    if (!n) { settings_info_row(c, settings_d(D_SIGNAL), "—"); return; }
+    if (!n) {
+        settings_info_row(c, settings_d(D_SIGNAL), "—");
+        return;
+    }
     /* Both the share code and the forget button below work off this. */
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
 
@@ -685,16 +770,16 @@ static void net_info_create(lv_obj_t *root)
     /* --- the network --- */
     settings_group_head(root, settings_d(D_NET));
     c = settings_card(root);
-    settings_info_row(c, settings_d(D_SECURITY), scan_auth_is_open((scan_auth_t)n->auth)
-                               ? settings_d(D_OPEN_NET) : scan_auth_name((scan_auth_t)n->auth));
+    settings_info_row(c, settings_d(D_SECURITY),
+        scan_auth_is_open((scan_auth_t)n->auth) ? settings_d(D_OPEN_NET)
+                                                : scan_auth_name((scan_auth_t)n->auth));
     snprintf(buf, sizeof buf, "%u", n->channel);
     settings_info_row(c, settings_d(D_CHANNEL), buf);
     settings_info_row(c, settings_d(D_BAND), "2,4 GHz");
     scan_phy_str(buf, sizeof buf, n->phy, n->sec);
     settings_info_row(c, settings_d(D_PHY), buf[0] ? buf : "—");
-    snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
-             n->bssid[0], n->bssid[1], n->bssid[2],
-             n->bssid[3], n->bssid[4], n->bssid[5]);
+    snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X", n->bssid[0], n->bssid[1], n->bssid[2],
+        n->bssid[3], n->bssid[4], n->bssid[5]);
     settings_info_row(c, settings_d(D_BSSID), buf);
     duration_str(buf, sizeof buf, (lv_tick_get() - n->first_seen_ms) / 1000);
     settings_info_row(c, settings_d(D_SEEN_SINCE), buf);
@@ -719,7 +804,9 @@ static void net_info_create(lv_obj_t *root)
     lv_obj_set_style_border_width(s_pass, 0, LV_PART_MAIN);
     os_input_bind(s_pass);
     /* Open networks take no password, so do not ask for one. */
-    if (scan_auth_is_open((scan_auth_t)n->auth)) lv_obj_set_hidden(s_pass, true);
+    if (scan_auth_is_open((scan_auth_t)n->auth)) {
+        lv_obj_set_hidden(s_pass, true);
+    }
 
     lv_obj_t *sb = lv_button_create(sc);
     lv_obj_set_width(sb, LV_PCT(100));
@@ -753,14 +840,18 @@ static void net_info_create(lv_obj_t *root)
 
     /* No radio: say so, rather than leave somebody tapping rows that lead to a
      * password field with nothing behind it. */
-    if (!svc_net_wifi_available()) radio_note(root, settings_d(D_WJ_NOBACKEND));
+    if (!svc_net_wifi_available()) {
+        radio_note(root, settings_d(D_WJ_NOBACKEND));
+    }
 }
 
 static void share_net_cb(lv_event_t *e)
 {
     (void)e;
     const scan_net_t *n = net_selected();
-    if (!n) return;
+    if (!n) {
+        return;
+    }
 
     bool open = scan_auth_is_open((scan_auth_t)n->auth);
     const char *pass = (!open && s_pass) ? lv_textarea_get_text(s_pass) : "";
@@ -771,11 +862,9 @@ static void share_net_cb(lv_event_t *e)
     const char *sec = open ? "nopass" : "WPA";
 
     char payload[256];
-    codes_payload_wifi(payload, sizeof payload,
-                       n->ssid[0] ? n->ssid : "", pass, sec, n->ssid[0] == 0);
+    codes_payload_wifi(payload, sizeof payload, n->ssid[0] ? n->ssid : "", pass, sec, n->ssid[0] == 0);
     os_input_hide();
-    os_codeview_show(payload, settings_d(D_SHARE_NET),
-                     n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
+    os_codeview_show(payload, settings_d(D_SHARE_NET), n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
 }
 
 /* TAPPING A NETWORK JOINS IT. "Connect to this" is the common case and costs
@@ -796,7 +885,7 @@ static void net_info_clicked(lv_event_t *e)
     const scan_net_t *n = lv_event_get_user_data(e);
     memcpy(s_net_bssid, n->bssid, 6);
     os_haptic_tick();
-    os_view_t vw = { .on_create = net_info_create };
+    os_view_t vw = {.on_create = net_info_create};
     os_view_push(&vw);
 }
 
@@ -808,8 +897,8 @@ static void net_info_clicked(lv_event_t *e)
  * 20-character SSID left nothing. The security is a word rather than a padlock
  * so "WPA2" and "WPA3" stop looking the same, and an open network says so in
  * the same place instead of by the absence of an icon. */
-static lv_obj_t *net_row_base(lv_obj_t *card, const char *bars, uint32_t bars_col,
-                              const char *name, uint32_t name_col, const char *sub)
+static lv_obj_t *net_row_base(
+    lv_obj_t *card, const char *bars, uint32_t bars_col, const char *name, uint32_t name_col, const char *sub)
 {
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
@@ -822,8 +911,7 @@ static lv_obj_t *net_row_base(lv_obj_t *card, const char *bars, uint32_t bars_co
     lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(r, 14, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(r, false);
 
     lv_obj_t *ic = lv_label_create(r);
@@ -886,20 +974,16 @@ static void net_row(lv_obj_t *card, const scan_net_t *n)
     char sub[64];
     /* A hidden network has nothing else to be told apart by, so its channel
      * goes on the line too. */
-    if (hidden)
-        snprintf(sub, sizeof sub, "%s · %d dBm · %s %u", net_auth_word(n),
-                 (int)lroundf(n->rssi.value), settings_d(D_CHANNEL),
-                 (unsigned)n->channel);
-    else
-        snprintf(sub, sizeof sub, "%s · %d dBm", net_auth_word(n),
-                 (int)lroundf(n->rssi.value));
+    if (hidden) {
+        snprintf(sub, sizeof sub, "%s · %d dBm · %s %u", net_auth_word(n), (int)lroundf(n->rssi.value),
+            settings_d(D_CHANNEL), (unsigned)n->channel);
+    } else {
+        snprintf(sub, sizeof sub, "%s · %d dBm", net_auth_word(n), (int)lroundf(n->rssi.value));
+    }
 
-    lv_obj_t *r = net_row_base(card, wifi_bars(n->rssi.value),
-                               hidden ? 0x7d8590 : 0xe6edf3,
-                               hidden ? settings_d(D_HIDDEN) : n->ssid,
-                               hidden ? 0x8b949e : 0xe6edf3, sub);
-    lv_obj_add_event_cb(r, hidden ? hidden_clicked : net_clicked, LV_EVENT_CLICKED,
-                        (void *)n);
+    lv_obj_t *r = net_row_base(card, wifi_bars(n->rssi.value), hidden ? 0x7d8590 : 0xe6edf3,
+        hidden ? settings_d(D_HIDDEN) : n->ssid, hidden ? 0x8b949e : 0xe6edf3, sub);
+    lv_obj_add_event_cb(r, hidden ? hidden_clicked : net_clicked, LV_EVENT_CLICKED, (void *)n);
 
     /* THE DETAIL, BEHIND ITS OWN TARGET. A real button and not a label: §2's
      * floor is 48 dp of finger and an (i) glyph is nine, so the hit area is the
@@ -949,10 +1033,16 @@ static int net_list(const scan_net_t **out, int cap, int *known_out)
          * are told apart by BSSID and nothing else. */
         if (e->ssid[0]) {
             int dup = -1;
-            for (int j = 0; j < n; j++)
-                if (strcmp(out[j]->ssid, e->ssid) == 0) { dup = j; break; }
+            for (int j = 0; j < n; j++) {
+                if (strcmp(out[j]->ssid, e->ssid) == 0) {
+                    dup = j;
+                    break;
+                }
+            }
             if (dup >= 0) {
-                if (e->rssi.value > out[dup]->rssi.value) out[dup] = e;
+                if (e->rssi.value > out[dup]->rssi.value) {
+                    out[dup] = e;
+                }
                 continue;
             }
         }
@@ -968,9 +1058,11 @@ static int net_list(const scan_net_t **out, int cap, int *known_out)
         int j = i - 1;
         while (j >= 0) {
             const bool j_known = net_creds_find(out[j]->ssid) != NULL;
-            const bool worse = (j_known != v_known) ? (!j_known && v_known)
-                                                    : (out[j]->rssi.value < v->rssi.value);
-            if (!worse) break;
+            const bool worse =
+                (j_known != v_known) ? (!j_known && v_known) : (out[j]->rssi.value < v->rssi.value);
+            if (!worse) {
+                break;
+            }
             out[j + 1] = out[j];
             j--;
         }
@@ -978,8 +1070,12 @@ static int net_list(const scan_net_t **out, int cap, int *known_out)
     }
 
     int known = 0;
-    while (known < n && net_creds_find(out[known]->ssid) != NULL) known++;
-    if (known_out) *known_out = known;
+    while (known < n && net_creds_find(out[known]->ssid) != NULL) {
+        known++;
+    }
+    if (known_out) {
+        *known_out = known;
+    }
     return n;
 }
 
@@ -1001,24 +1097,38 @@ static lv_timer_t *s_w_tick;
 
 static void w_show(lv_obj_t *o, bool on)
 {
-    if (o == NULL) return;
-    if (on) lv_obj_set_hidden(o, false);
-    else    lv_obj_set_hidden(o, true);
+    if (o == NULL) {
+        return;
+    }
+    if (on) {
+        lv_obj_set_hidden(o, false);
+    } else {
+        lv_obj_set_hidden(o, true);
+    }
 }
 
 static void w_set(lv_obj_t *l, const char *t)
 {
-    if (l == NULL) return;
+    if (l == NULL) {
+        return;
+    }
     const char *cur = lv_label_get_text(l);
-    if (cur && strcmp(cur, t) == 0) return;
+    if (cur && strcmp(cur, t) == 0) {
+        return;
+    }
     lv_label_set_text(l, t);
 }
 
 static void w_colour(lv_obj_t *o, uint32_t hex, lv_style_selector_t part, bool bg)
 {
-    if (o == NULL) return;
-    if (bg) lv_obj_set_style_bg_color(o, lv_color_hex(hex), part);
-    else    lv_obj_set_style_text_color(o, lv_color_hex(hex), part);
+    if (o == NULL) {
+        return;
+    }
+    if (bg) {
+        lv_obj_set_style_bg_color(o, lv_color_hex(hex), part);
+    } else {
+        lv_obj_set_style_text_color(o, lv_color_hex(hex), part);
+    }
 }
 
 /* A plain container that lays its children out and takes no taps. LVGL
@@ -1047,14 +1157,16 @@ static lv_obj_t *w_label(lv_obj_t *parent, const lv_font_t *font, uint32_t colou
     return l;
 }
 
-static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour,
-                          uint32_t bg, lv_event_cb_t cb)
+static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour, uint32_t bg, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(settings_page_parent(parent));
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_height(b, OS_ROW_MIN);
-    if (bg) lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    else    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    if (bg) {
+        lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
+    } else {
+        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    }
     lv_obj_set_style_radius(b, 14, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
@@ -1070,13 +1182,16 @@ static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour,
  * network is never found this way: its beacons carry no name to match. */
 static const scan_net_t *net_by_ssid(const char *ssid)
 {
-    if (ssid == NULL || ssid[0] == '\0') return NULL;
+    if (ssid == NULL || ssid[0] == '\0') {
+        return NULL;
+    }
     const scan_net_table_t *t = svc_scan_networks();
     const scan_net_t *best = NULL;
-    for (size_t i = 0; i < t->n; i++)
-        if (strcmp(t->e[i].ssid, ssid) == 0 &&
-            (best == NULL || t->e[i].rssi.value > best->rssi.value))
+    for (size_t i = 0; i < t->n; i++) {
+        if (strcmp(t->e[i].ssid, ssid) == 0 && (best == NULL || t->e[i].rssi.value > best->rssi.value)) {
             best = &t->e[i];
+        }
+    }
     return best;
 }
 
@@ -1096,8 +1211,8 @@ static bool join_busy(const net_join_t *j)
  * name, so a hidden one shows the rest without them.
  * ========================================================================== */
 
-static char      s_c_ssid[NET_SSID_MAX];
-static uint8_t   s_c_bssid[6];
+static char s_c_ssid[NET_SSID_MAX];
+static uint8_t s_c_bssid[6];
 static lv_obj_t *s_c_state, *s_c_sig, *s_c_bars, *s_c_spark, *s_c_link, *s_c_sec, *s_c_ap;
 static lv_obj_t *s_c_addr_head, *s_c_addr, *s_c_ip, *s_c_mask, *s_c_gw, *s_c_dns;
 static lv_obj_t *s_c_saved, *s_c_share, *s_c_disc, *s_c_forget;
@@ -1106,10 +1221,10 @@ static lv_timer_t *s_c_tick;
 static void c_tick(lv_timer_t *t)
 {
     (void)t;
-    net_status_t w, eth;
+    net_status_t w;
+    net_status_t eth;
     memset(&w, 0, sizeof w);
-    const bool up = svc_net_wifi_status(&w) && w.connected &&
-                    strcmp(w.ssid, s_c_ssid) == 0;
+    const bool up = svc_net_wifi_status(&w) && w.connected && strcmp(w.ssid, s_c_ssid) == 0;
     const bool eth_up = svc_net_eth_status(&eth) && eth.connected;
 
     char buf[64];
@@ -1121,18 +1236,22 @@ static void c_tick(lv_timer_t *t)
         w_colour(s_c_state, eth_up ? 0xd29922 : 0x3fb950, LV_PART_MAIN, false);
     }
 
-    if (up) snprintf(buf, sizeof buf, "%d dBm", (int)w.rssi);
-    else    snprintf(buf, sizeof buf, "—");
+    if (up) {
+        snprintf(buf, sizeof buf, "%d dBm", (int)w.rssi);
+    } else {
+        snprintf(buf, sizeof buf, "—");
+    }
     w_set(s_c_sig, buf);
     w_set(s_c_bars, up ? wifi_bars((float)w.rssi) : AETHER_SYM_WIFI_0);
 
     const char *phy = up ? settings_phy_name(w.phy) : "";
-    if (phy[0] && w.channel)
+    if (phy[0] && w.channel) {
         snprintf(buf, sizeof buf, "%s · %s %u", phy, settings_d(D_CHANNEL), (unsigned)w.channel);
-    else if (up && w.channel)
+    } else if (up && w.channel) {
         snprintf(buf, sizeof buf, "%s %u", settings_d(D_CHANNEL), (unsigned)w.channel);
-    else
+    } else {
         snprintf(buf, sizeof buf, "%s", phy[0] ? phy : "—");
+    }
     w_set(s_c_link, buf);
 
     /* What the scanner heard, matched by name -- the station reports no BSSID,
@@ -1144,9 +1263,8 @@ static void c_tick(lv_timer_t *t)
     if (n != NULL) {
         memcpy(s_c_bssid, n->bssid, 6);
         w_set(s_c_sec, net_auth_word(n));
-        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
-                 n->bssid[0], n->bssid[1], n->bssid[2],
-                 n->bssid[3], n->bssid[4], n->bssid[5]);
+        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X", n->bssid[0], n->bssid[1], n->bssid[2],
+            n->bssid[3], n->bssid[4], n->bssid[5]);
         w_set(s_c_ap, buf);
         lv_obj_invalidate(s_c_spark);
     }
@@ -1157,10 +1275,10 @@ static void c_tick(lv_timer_t *t)
     w_show(s_c_addr_head, up);
     w_show(s_c_addr, up);
     if (up) {
-        w_set(s_c_ip,   w.ip[0]      ? w.ip      : "—");
+        w_set(s_c_ip, w.ip[0] ? w.ip : "—");
         w_set(s_c_mask, w.netmask[0] ? w.netmask : "—");
-        w_set(s_c_gw,   w.gw[0]      ? w.gw      : "—");
-        w_set(s_c_dns,  w.dns[0]     ? w.dns     : "—");
+        w_set(s_c_gw, w.gw[0] ? w.gw : "—");
+        w_set(s_c_dns, w.dns[0] ? w.dns : "—");
     }
 
     const net_cred_t *cred = net_creds_find(s_c_ssid);
@@ -1172,7 +1290,10 @@ static void c_tick(lv_timer_t *t)
     w_show(s_c_forget, cred != NULL);
 }
 
-static int rd_c_auto(void) { return net_creds_auto(s_c_ssid); }
+static int rd_c_auto(void)
+{
+    return net_creds_auto(s_c_ssid);
+}
 
 static void c_auto_cb(lv_event_t *e)
 {
@@ -1184,16 +1305,17 @@ static void c_share_cb(lv_event_t *e)
 {
     (void)e;
     const net_cred_t *cred = net_creds_find(s_c_ssid);
-    if (cred == NULL) return;
+    if (cred == NULL) {
+        return;
+    }
     const scan_net_t *n = net_by_ssid(s_c_ssid);
     /* The same rule as the network screen's code -- see share_net_cb(). Not
      * heard by name means hidden, and the code says so, or a phone scanning it
      * would wait for a beacon that never names the network. */
-    const bool open = n != NULL ? scan_auth_is_open((scan_auth_t)n->auth)
-                                : cred->password[0] == '\0';
+    const bool open = n != NULL ? scan_auth_is_open((scan_auth_t)n->auth) : cred->password[0] == '\0';
     char payload[256];
-    codes_payload_wifi(payload, sizeof payload, s_c_ssid, open ? "" : cred->password,
-                       open ? "nopass" : "WPA", n == NULL);
+    codes_payload_wifi(
+        payload, sizeof payload, s_c_ssid, open ? "" : cred->password, open ? "nopass" : "WPA", n == NULL);
     os_codeview_show(payload, settings_d(D_SHARE_NET), s_c_ssid);
 }
 
@@ -1213,15 +1335,22 @@ static void c_forget_cb(lv_event_t *e)
      * a state nobody asked for, and it would rejoin from a password that is no
      * longer stored the moment the toggle moved. */
     net_status_t w;
-    if (svc_net_wifi_status(&w) && strcmp(w.ssid, s_c_ssid) == 0) svc_net_wifi_disconnect();
-    if (net_creds_forget(s_c_ssid)) net_creds_save();
+    if (svc_net_wifi_status(&w) && strcmp(w.ssid, s_c_ssid) == 0) {
+        svc_net_wifi_disconnect();
+    }
+    if (net_creds_forget(s_c_ssid)) {
+        net_creds_save();
+    }
     os_view_pop();
 }
 
 static void c_gone(lv_event_t *e)
 {
     (void)e;
-    if (s_c_tick) { lv_timer_delete(s_c_tick); s_c_tick = NULL; }
+    if (s_c_tick) {
+        lv_timer_delete(s_c_tick);
+        s_c_tick = NULL;
+    }
     s_c_state = s_c_sig = s_c_bars = s_c_spark = s_c_link = s_c_sec = s_c_ap = NULL;
     s_c_addr_head = s_c_addr = s_c_ip = s_c_mask = s_c_gw = s_c_dns = NULL;
     s_c_saved = s_c_share = s_c_disc = s_c_forget = NULL;
@@ -1260,15 +1389,15 @@ static void cur_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_c_spark, spark_draw, LV_EVENT_DRAW_MAIN, s_c_bssid);
 
     s_c_link = settings_value_row(c, settings_d(D_LINK), "…");
-    s_c_sec  = settings_value_row(c, settings_d(D_SECURITY), "…");
-    s_c_ap   = settings_value_row(c, settings_d(D_BSSID), "…");
+    s_c_sec = settings_value_row(c, settings_d(D_SECURITY), "…");
+    s_c_ap = settings_value_row(c, settings_d(D_BSSID), "…");
 
     s_c_addr_head = settings_group_head(root, settings_d(D_ADDRESS));
     s_c_addr = settings_card(root);
-    s_c_ip   = settings_value_row(s_c_addr, settings_d(D_IPADDR),   "…");
+    s_c_ip = settings_value_row(s_c_addr, settings_d(D_IPADDR), "…");
     s_c_mask = settings_value_row(s_c_addr, settings_d(D_NETMASK2), "…");
-    s_c_gw   = settings_value_row(s_c_addr, settings_d(D_ROUTER),   "…");
-    s_c_dns  = settings_value_row(s_c_addr, settings_d(D_DNS),      "…");
+    s_c_gw = settings_value_row(s_c_addr, settings_d(D_ROUTER), "…");
+    s_c_dns = settings_value_row(s_c_addr, settings_d(D_DNS), "…");
 
     /* What is kept about it: rejoining, and handing it to a phone. */
     s_c_saved = settings_card(root);
@@ -1286,8 +1415,8 @@ static void cur_create(lv_obj_t *root)
     lv_obj_set_style_text_font(qr, &aether_icons_28, LV_PART_MAIN);
     lv_obj_set_style_text_color(qr, lv_color_hex(0x4c8dff), LV_PART_MAIN);
 
-    s_c_disc   = w_button(root, settings_d(D_WJ_DISCONNECT), 0xe6edf3, 0x21262d, c_disc_cb);
-    s_c_forget = w_button(root, settings_d(D_WJ_FORGET),     0xff9d9d, 0, c_forget_cb);
+    s_c_disc = w_button(root, settings_d(D_WJ_DISCONNECT), 0xe6edf3, 0x21262d, c_disc_cb);
+    s_c_forget = w_button(root, settings_d(D_WJ_FORGET), 0xff9d9d, 0, c_forget_cb);
 
     c_tick(NULL);
     s_c_tick = lv_timer_create(c_tick, 1000, NULL);
@@ -1337,24 +1466,41 @@ static void wh_show_fields(void)
 static void wh_seg_cb(lv_event_t *e)
 {
     const uint32_t sel = lv_buttonmatrix_get_selected_button(lv_event_get_target(e));
-    s_wh_cred = sel == 0 ? SCAN_CRED_NONE : sel == 2 ? SCAN_CRED_ENTERPRISE : SCAN_CRED_PSK;
+    if (sel == 0) {
+        s_wh_cred = SCAN_CRED_NONE;
+    } else if (sel == 2) {
+        s_wh_cred = SCAN_CRED_ENTERPRISE;
+    } else {
+        s_wh_cred = SCAN_CRED_PSK;
+    }
     wh_show_fields();
 }
 
 static void wh_err(const char *text)
 {
-    if (s_wh_err == NULL) return;
-    if (text == NULL) { w_show(s_wh_err, false); return; }
+    if (s_wh_err == NULL) {
+        return;
+    }
+    if (text == NULL) {
+        w_show(s_wh_err, false);
+        return;
+    }
     lv_label_set_text(s_wh_err, text);
     w_show(s_wh_err, true);
 }
 
-static void wh_edit_cb(lv_event_t *e) { (void)e; wh_err(NULL); }
+static void wh_edit_cb(lv_event_t *e)
+{
+    (void)e;
+    wh_err(NULL);
+}
 
 static void wh_reveal_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_wh_pass == NULL) return;
+    if (s_wh_pass == NULL) {
+        return;
+    }
     lv_textarea_set_password_mode(s_wh_pass, !lv_textarea_get_password_mode(s_wh_pass));
 }
 
@@ -1366,25 +1512,34 @@ static void wh_join_cb(lv_event_t *e)
      * as a network, and a name over 32 bytes is cut short by the radio into a
      * different name that will never answer. The limit is BYTES, so an "ñ"
      * costs two and the textarea's own character limit cannot enforce it. */
-    if (ssid[0] == '\0') { wh_err(settings_d(D_WH_E_NAME)); return; }
-    if (strlen(ssid) > NET_SSID_MAX - 1) { wh_err(settings_d(D_WH_E_LONG)); return; }
+    if (ssid[0] == '\0') {
+        wh_err(settings_d(D_WH_E_NAME));
+        return;
+    }
+    if (strlen(ssid) > NET_SSID_MAX - 1) {
+        wh_err(settings_d(D_WH_E_LONG));
+        return;
+    }
     wh_err(NULL);
 
     const bool ent = s_wh_cred == SCAN_CRED_ENTERPRISE;
-    const char *pass  = s_wh_cred == SCAN_CRED_NONE ? "" : lv_textarea_get_text(s_wh_pass);
+    const char *pass = s_wh_cred == SCAN_CRED_NONE ? "" : lv_textarea_get_text(s_wh_pass);
     const char *ident = ent ? lv_textarea_get_text(s_wh_ident) : "";
-    const char *user  = ent ? lv_textarea_get_text(s_wh_user)  : "";
+    const char *user = ent ? lv_textarea_get_text(s_wh_user) : "";
     if (ent) {
         user = ent_user(ident, user);
-        if (user == NULL) { wh_err(settings_d(D_WH_E_USER)); return; }
+        if (user == NULL) {
+            wh_err(settings_d(D_WH_E_USER));
+            return;
+        }
     }
 
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid);
     snprintf(s_wj_typed, sizeof s_wj_typed, "%s", pass);
     snprintf(s_wj_ident_txt, sizeof s_wj_ident_txt, "%s", ident);
     snprintf(s_wj_user_txt, sizeof s_wj_user_txt, "%s", user);
-    s_wj_cred   = s_wh_cred;
-    s_wj_open   = s_wh_cred == SCAN_CRED_NONE;
+    s_wj_cred = s_wh_cred;
+    s_wj_open = s_wh_cred == SCAN_CRED_NONE;
     s_wj_hidden = true;
 
     os_input_hide();
@@ -1413,7 +1568,9 @@ static lv_obj_t *wh_field(lv_obj_t *card, int label, int max_len, lv_obj_t **row
     /* Literal text: an SSID, a password, an identity. os_input_bind() leaves
      * capitalisation off, which is what all three need. */
     os_input_bind(ta);
-    if (row_out) *row_out = r;
+    if (row_out) {
+        *row_out = r;
+    }
     return ta;
 }
 
@@ -1444,8 +1601,14 @@ static void wh_create(lv_obj_t *root)
     lv_buttonmatrix_set_map(s_wh_seg, s_wh_map);
     lv_buttonmatrix_set_button_ctrl_all(s_wh_seg, LV_BUTTONMATRIX_CTRL_CHECKABLE);
     lv_buttonmatrix_set_one_checked(s_wh_seg, true);
-    const uint32_t sel = s_wh_cred == SCAN_CRED_NONE ? 0
-                       : s_wh_cred == SCAN_CRED_ENTERPRISE ? 2 : 1;
+    uint32_t sel;
+    if (s_wh_cred == SCAN_CRED_NONE) {
+        sel = 0;
+    } else if (s_wh_cred == SCAN_CRED_ENTERPRISE) {
+        sel = 2;
+    } else {
+        sel = 1;
+    }
     lv_buttonmatrix_set_button_ctrl(s_wh_seg, sel, LV_BUTTONMATRIX_CTRL_CHECKED);
     lv_obj_set_size(s_wh_seg, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(0x0d1117), LV_PART_MAIN);
@@ -1464,8 +1627,8 @@ static void wh_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_wh_seg, wh_seg_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     s_wh_ident = wh_field(c, D_WJ_IDENT, NET_IDENT_MAX - 1, &s_wh_ident_row);
-    s_wh_user  = wh_field(c, D_WJ_USER,  NET_IDENT_MAX - 1, &s_wh_user_row);
-    s_wh_pass  = wh_field(c, D_WJ_PASS,  NET_PASS_MAX - 1,  &s_wh_pass_row);
+    s_wh_user = wh_field(c, D_WJ_USER, NET_IDENT_MAX - 1, &s_wh_user_row);
+    s_wh_pass = wh_field(c, D_WJ_PASS, NET_PASS_MAX - 1, &s_wh_pass_row);
     lv_textarea_set_password_mode(s_wh_pass, true);
     lv_obj_t *sh = lv_button_create(s_wh_pass_row);
     lv_obj_set_height(sh, OS_ROW_MIN - 20);
@@ -1526,18 +1689,30 @@ static void away_clicked(lv_event_t *e)
 {
     const char *ssid = lv_event_get_user_data(e);
     const net_cred_t *c = net_creds_find(ssid);
-    if (c == NULL) return;
+    if (c == NULL) {
+        return;
+    }
     os_haptic_tick();
     /* What was saved says what the form needs: an identity means enterprise,
      * a password means a key, neither means an open network. */
-    app_settings_open_wifi_join(ssid, c->identity[0] ? 2 : c->password[0] ? 1 : 0);
+    int cred;
+    if (c->identity[0]) {
+        cred = 2;
+    } else if (c->password[0]) {
+        cred = 1;
+    } else {
+        cred = 0;
+    }
+    app_settings_open_wifi_join(ssid, cred);
 }
 
 static void hero_clicked(lv_event_t *e)
 {
     (void)e;
     net_status_t st;
-    if (!svc_net_wifi_status(&st) || !st.connected) return;
+    if (!svc_net_wifi_status(&st) || !st.connected) {
+        return;
+    }
     os_haptic_tick();
     cur_open(st.ssid);
 }
@@ -1563,8 +1738,7 @@ static void hero_build(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_h_disc, LV_OPA_COVER, LV_PART_MAIN);
     /* A flex parent places its children itself, so the glyph is centred by
      * the flex alignment -- lv_obj_center() would do nothing here. */
-    lv_obj_set_flex_align(s_h_disc, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_h_disc, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_h_icon = lv_label_create(s_h_disc);
     lv_obj_set_style_text_font(s_h_icon, &aether_icons_28, LV_PART_MAIN);
     lv_label_set_text(s_h_icon, AETHER_SYM_WIFI_0);
@@ -1575,7 +1749,7 @@ static void hero_build(lv_obj_t *root)
     lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
     s_h_title = w_label(col, &aether_font_32, 0xe6edf3);   /* §7: title */
     s_h_state = w_label(col, &aether_font_20, 0x3fb950);
-    s_h_sub   = w_label(col, &aether_font_20, 0x7d8590);
+    s_h_sub = w_label(col, &aether_font_20, 0x7d8590);
 
     s_h_chev = lv_label_create(r);
     lv_label_set_text(s_h_chev, LV_SYMBOL_RIGHT);
@@ -1584,7 +1758,8 @@ static void hero_build(lv_obj_t *root)
 
 static void hero_tick(void)
 {
-    net_status_t wifi, eth;
+    net_status_t wifi;
+    net_status_t eth;
     memset(&wifi, 0, sizeof wifi);
     const bool up = svc_net_wifi_status(&wifi) && wifi.connected;
     const bool eth_up = svc_net_eth_status(&eth) && eth.connected;
@@ -1592,27 +1767,32 @@ static void hero_tick(void)
     svc_net_wifi_join_state(&j);
 
     char buf[96];
-    uint32_t card = 0x161b22, disc = 0x21262d, icon = 0x7d8590;
+    uint32_t card = 0x161b22;
+    uint32_t disc = 0x21262d;
+    uint32_t icon = 0x7d8590;
     const char *glyph = AETHER_SYM_WIFI_0;
 
     if (up) {
         /* CONNECTED, AND WHETHER IT IS CARRYING ANYTHING. Associated and idle
          * because a cable is in is the state that confuses people, so it says
          * so in amber and names the reason. */
-        card = 0x10241a; disc = 0x1a3d29; icon = 0x3fb950;
+        card = 0x10241a;
+        disc = 0x1a3d29;
+        icon = 0x3fb950;
         glyph = wifi_bars((float)wifi.rssi);
         w_set(s_h_title, wifi.ssid);
-        snprintf(buf, sizeof buf, "%s · %s", settings_d(D_WJ_DONE),
-                 settings_d(eth_up ? D_STANDBY : D_IN_USE));
+        snprintf(
+            buf, sizeof buf, "%s · %s", settings_d(D_WJ_DONE), settings_d(eth_up ? D_STANDBY : D_IN_USE));
         w_set(s_h_state, buf);
         w_colour(s_h_state, eth_up ? 0xd29922 : 0x3fb950, LV_PART_MAIN, false);
-        if (eth_up)
+        if (eth_up) {
             snprintf(buf, sizeof buf, "%s", settings_d(D_ETH_FIRST));
-        else if (wifi.channel)
-            snprintf(buf, sizeof buf, "%s · %d dBm · %s %u", wifi.ip[0] ? wifi.ip : "—",
-                     (int)wifi.rssi, settings_d(D_CHANNEL), (unsigned)wifi.channel);
-        else
+        } else if (wifi.channel) {
+            snprintf(buf, sizeof buf, "%s · %d dBm · %s %u", wifi.ip[0] ? wifi.ip : "—", (int)wifi.rssi,
+                settings_d(D_CHANNEL), (unsigned)wifi.channel);
+        } else {
             snprintf(buf, sizeof buf, "%s · %d dBm", wifi.ip[0] ? wifi.ip : "—", (int)wifi.rssi);
+        }
         w_set(s_h_sub, buf);
     } else if (join_busy(&j)) {
         /* Somebody is joining, or the toggle is rejoining on its own -- the
@@ -1663,7 +1843,10 @@ static void w_tick(lv_timer_t *t)
 static void w_gone(lv_event_t *e)
 {
     (void)e;
-    if (s_w_tick) { lv_timer_delete(s_w_tick); s_w_tick = NULL; }
+    if (s_w_tick) {
+        lv_timer_delete(s_w_tick);
+        s_w_tick = NULL;
+    }
     s_h_card = s_h_disc = s_h_icon = s_h_title = s_h_state = s_h_sub = s_h_chev = NULL;
 }
 
@@ -1692,23 +1875,37 @@ void settings_wifi_detail(lv_obj_t *root)
     int away = 0;
     for (int i = net_creds_count() - 1; i >= 0 && away < NET_CREDS_MAX; i--) {
         const net_cred_t *cr = net_creds_at(i);
-        if (cr == NULL || cr->ssid[0] == '\0') continue;
-        if (joined && strcmp(cr->ssid, cur.ssid) == 0) continue;
+        if (cr == NULL || cr->ssid[0] == '\0') {
+            continue;
+        }
+        if (joined && strcmp(cr->ssid, cur.ssid) == 0) {
+            continue;
+        }
         bool heard = false;
-        for (int k = 0; k < known && !heard; k++) heard = strcmp(view[k]->ssid, cr->ssid) == 0;
-        if (heard) continue;
+        for (int k = 0; k < known && !heard; k++) {
+            heard = strcmp(view[k]->ssid, cr->ssid) == 0;
+        }
+        if (heard) {
+            continue;
+        }
         snprintf(s_away[away++], NET_SSID_MAX, "%s", cr->ssid);
     }
 
     int known_rows = away;
-    for (int i = 0; i < known; i++)
-        if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) known_rows++;
+    for (int i = 0; i < known; i++) {
+        if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) {
+            known_rows++;
+        }
+    }
 
     if (known_rows > 0) {
         settings_group_head(root, settings_d(D_KNOWN_NETS));
         lv_obj_t *kc = settings_card(root);
-        for (int i = 0; i < known; i++)
-            if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) net_row(kc, view[i]);
+        for (int i = 0; i < known; i++) {
+            if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) {
+                net_row(kc, view[i]);
+            }
+        }
         char sub[64];
         snprintf(sub, sizeof sub, "%s · %s", settings_d(D_SAVED_NET), settings_d(D_AWAY));
         for (int i = 0; i < away; i++) {
@@ -1721,8 +1918,11 @@ void settings_wifi_detail(lv_obj_t *root)
      * here whether or not anything else is in range. */
     settings_group_head(root, settings_d(D_OTHER_NETS));
     lv_obj_t *lc = settings_card(root);
-    for (int i = known; i < shown; i++)
-        if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) net_row(lc, view[i]);
+    for (int i = known; i < shown; i++) {
+        if (!(joined && strcmp(view[i]->ssid, cur.ssid) == 0)) {
+            net_row(lc, view[i]);
+        }
+    }
     lv_obj_t *hr = settings_row(lc, settings_d(D_JOIN_HIDDEN));
     lv_obj_t *hl = lv_obj_get_child(hr, 0);
     lv_obj_set_style_text_color(hl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
@@ -1773,18 +1973,37 @@ void settings_bt_detail(lv_obj_t *root)
 const char *settings_traffic_lr_name(int lr)
 {
     switch (lr) {
-    case SVC_AIR_LR_ADSB: return "ADS-B";
-    case SVC_AIR_LR_FSK: return settings_d(D_TRAFFIC_FSK);
-    case SVC_AIR_LR_FANET: return "FANET";
-    default: return settings_d(D_TRAFFIC_NONE);
+    case SVC_AIR_LR_ADSB:
+        return "ADS-B";
+    case SVC_AIR_LR_FSK:
+        return settings_d(D_TRAFFIC_FSK);
+    case SVC_AIR_LR_FANET:
+        return "FANET";
+    default:
+        return settings_d(D_TRAFFIC_NONE);
     }
 }
 
-static const char *lr_check(svc_air_lr_t lr) { return svc_air_lr() == lr ? LV_SYMBOL_OK : ""; }
-static const char *lr_check_off(void) { return lr_check(SVC_AIR_LR_OFF); }
-static const char *lr_check_adsb(void) { return lr_check(SVC_AIR_LR_ADSB); }
-static const char *lr_check_fsk(void) { return lr_check(SVC_AIR_LR_FSK); }
-static const char *lr_check_fanet(void) { return lr_check(SVC_AIR_LR_FANET); }
+static const char *lr_check(svc_air_lr_t lr)
+{
+    return svc_air_lr() == lr ? LV_SYMBOL_OK : "";
+}
+static const char *lr_check_off(void)
+{
+    return lr_check(SVC_AIR_LR_OFF);
+}
+static const char *lr_check_adsb(void)
+{
+    return lr_check(SVC_AIR_LR_ADSB);
+}
+static const char *lr_check_fsk(void)
+{
+    return lr_check(SVC_AIR_LR_FSK);
+}
+static const char *lr_check_fanet(void)
+{
+    return lr_check(SVC_AIR_LR_FANET);
+}
 
 static void traffic_lr_cb(lv_event_t *e)
 {
@@ -1801,16 +2020,16 @@ void settings_traffic_detail(lv_obj_t *root)
     if (lr) {
         settings_group_head(root, settings_d(D_TRAFFIC_COPROC));
         /* settings_detail_root made the first card; the head belongs above it. */
-        }
+    }
     radio_switch(c, D_RID_BG, OS_RADIO_RID, settings_rd_rid);
     settings_hint(root, settings_d(D_RID_NOTE));
     if (lr) {
         settings_group_head(root, settings_d(D_TRAFFIC_LR));
         lv_obj_t *lc = settings_card(root);
-        static const svc_air_lr_t ORDER[] = {SVC_AIR_LR_OFF, SVC_AIR_LR_ADSB, SVC_AIR_LR_FSK,
-                                             SVC_AIR_LR_FANET};
-        static const char *(*const CHECK[])(void) = {lr_check_off, lr_check_adsb, lr_check_fsk,
-                                                    lr_check_fanet};
+        static const svc_air_lr_t ORDER[] = {
+            SVC_AIR_LR_OFF, SVC_AIR_LR_ADSB, SVC_AIR_LR_FSK, SVC_AIR_LR_FANET};
+        static const char *(*const CHECK[])(void) = {
+            lr_check_off, lr_check_adsb, lr_check_fsk, lr_check_fanet};
         for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
             lv_obj_t *row = settings_row(lc, settings_traffic_lr_name(ORDER[i]));
             lv_obj_set_clickable(row, true);
@@ -1839,19 +2058,19 @@ void settings_traffic_detail(lv_obj_t *root)
  * radio would actually be configured with.
  */
 EXT_RAM_BSS_ATTR static mesh_config_t s_mesh_cfg;
-static lv_obj_t     *s_mesh_params;
-static lv_obj_t     *s_mesh_region_dd;
-static lv_obj_t     *s_mesh_profile_dd;
-static uint8_t       s_mesh_region_options[8];
+static lv_obj_t *s_mesh_params;
+static lv_obj_t *s_mesh_region_dd;
+static lv_obj_t *s_mesh_profile_dd;
+static uint8_t s_mesh_region_options[8];
 typedef struct {
     uint8_t community;
     uint8_t index;
 } mesh_profile_option_t;
 static mesh_profile_option_t s_mesh_profile_options[32];
-static size_t        s_mesh_region_count, s_mesh_profile_count;
+static size_t s_mesh_region_count, s_mesh_profile_count;
 
 /* The airtime rows, refreshed once a second while the screen is open. */
-static lv_obj_t   *s_air_value, *s_air_bar, *s_air_detail, *s_air_util, *s_air_note;
+static lv_obj_t *s_air_value, *s_air_bar, *s_air_detail, *s_air_util, *s_air_note;
 static lv_timer_t *s_air_timer;
 static lv_obj_t *s_air_tx, *s_air_state, *s_air_hops, *s_air_learning;
 
@@ -1877,80 +2096,124 @@ static void mesh_detail_gone(lv_event_t *e)
 static bool mesh_region_visible(const mesh_region_t *region)
 {
     const board_lora_kind_t kind = board_lora_kind();
-    if (!region || kind == BOARD_LORA_NONE) return false;
-    if ((uint8_t)region->code == MESH_REGION_LORA_24 && kind != BOARD_LORA_LR2021) return false;
+    if (!region || kind == BOARD_LORA_NONE) {
+        return false;
+    }
+    if ((uint8_t)region->code == MESH_REGION_LORA_24 && kind != BOARD_LORA_LR2021) {
+        return false;
+    }
     return board_lora_supports_region((uint8_t)region->code);
 }
 
 static bool mesh_preset_visible(uint8_t region, const mesh_preset_t *preset)
 {
-    if (!mesh_region_preset_allowed(region, preset)) return false;
+    if (!mesh_region_preset_allowed(region, preset)) {
+        return false;
+    }
     const mesh_region_t *r = mesh_region_by_code(region);
     const uint32_t bw = mesh_preset_bandwidth_for_region(preset, region);
-    if (!r || !bw) return false;
-    if (region == MESH_REGION_LORA_24 && bw != 406250u && bw != 812500u) return false;
+    if (!r || !bw) {
+        return false;
+    }
+    if (region == MESH_REGION_LORA_24 && bw != 406250u && bw != 812500u) {
+        return false;
+    }
     const uint32_t center = r->start_hz + (r->end_hz - r->start_hz) / 2u;
     return board_lora_supports_bandwidth(center, bw);
 }
 
-static void mesh_radio_refresh_options(void)
+/* Appends the region's community profiles this radio can tune. */
+static void community_options(char *opts, size_t size, size_t used, uint8_t region)
 {
-    if (!s_mesh_region_dd || !s_mesh_profile_dd) return;
-    char opts[768];
-    size_t used = 0;
-    s_mesh_region_count = 0;
-    for (size_t i = 0; i < mesh_region_count && s_mesh_region_count < 8; i++) {
-        const mesh_region_t *r = &mesh_regions[i];
-        if (!mesh_region_visible(r)) continue;
-        s_mesh_region_options[s_mesh_region_count++] = (uint8_t)r->code;
-        used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s",
-                                 used ? "\n" : "", r->name);
-    }
-    settings_dropdown_options(s_mesh_region_dd, s_mesh_region_count ? opts : "");
-    uint32_t region_sel = 0;
-    for (size_t i = 0; i < s_mesh_region_count; i++)
-        if (s_mesh_region_options[i] == s_mesh_cfg.region) region_sel = (uint32_t)i;
-    if (s_mesh_region_count) lv_dropdown_set_selected(s_mesh_region_dd, region_sel);
-
-    const uint8_t region = s_mesh_region_count ? s_mesh_region_options[region_sel] : s_mesh_cfg.region;
-    used = 0;
-    s_mesh_profile_count = 0;
-    for (size_t i = 0; i < mesh_preset_count && s_mesh_profile_count < 24; i++) {
-        if (!mesh_preset_visible(region, &mesh_presets[i])) continue;
-        s_mesh_profile_options[s_mesh_profile_count++] =
-            (mesh_profile_option_t){.community = 0, .index = (uint8_t)i};
-        used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s",
-                                 used ? "\n" : "", mesh_presets[i].name);
-    }
     for (size_t i = 0; i < mesh_community_profile_count && s_mesh_profile_count < 32; i++) {
         const mesh_community_profile_t *p = &mesh_community_profiles[i];
-        if ((uint8_t)p->region != region) continue;
-        if (!mesh_region_visible(mesh_region_by_code((uint8_t)p->region))) continue;
+        if ((uint8_t)p->region != region) {
+            continue;
+        }
+        if (!mesh_region_visible(mesh_region_by_code((uint8_t)p->region))) {
+            continue;
+        }
         const mesh_preset_t *modem = mesh_preset_by_name(p->modem_preset);
-        const uint32_t bw = p->use_preset ? mesh_preset_bandwidth_for_region(modem, p->region)
-                                           : p->bandwidth_hz;
-        const uint32_t freq = p->override_freq_hz ? p->override_freq_hz :
-                              mesh_region_freq_hz(p->region, bw, p->slot ? p->slot : 1);
-        if (!modem || !board_lora_supports_bandwidth(freq, bw)) continue;
+        const uint32_t bw =
+            p->use_preset ? mesh_preset_bandwidth_for_region(modem, p->region) : p->bandwidth_hz;
+        const uint32_t freq = p->override_freq_hz ? p->override_freq_hz
+                                                  : mesh_region_freq_hz(p->region, bw, p->slot ? p->slot : 1);
+        if (!modem || !board_lora_supports_bandwidth(freq, bw)) {
+            continue;
+        }
         s_mesh_profile_options[s_mesh_profile_count++] =
             (mesh_profile_option_t){.community = 1, .index = (uint8_t)i};
-        used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s \302\267 %s",
-                                 used ? "\n" : "", p->name,
-                                 settings_d(D_MESH_COMMUNITY_TAG));
+        used += (size_t)snprintf(opts + used, size - used, "%s%s \302\267 %s", used ? "\n" : "", p->name,
+            settings_d(D_MESH_COMMUNITY_TAG));
     }
-    settings_dropdown_options(s_mesh_profile_dd, s_mesh_profile_count ? opts : "");
+}
+
+/* The option that matches the configured preset or community profile. */
+static uint32_t profile_selected(void)
+{
     uint32_t selected = 0;
     for (size_t i = 0; i < s_mesh_profile_count; i++) {
         const mesh_profile_option_t option = s_mesh_profile_options[i];
         if (option.community) {
             const mesh_community_profile_t *p = &mesh_community_profiles[option.index];
-            if (strcmp(p->name, s_mesh_cfg.community_profile) == 0) selected = (uint32_t)i;
+            if (strcmp(p->name, s_mesh_cfg.community_profile) == 0) {
+                selected = (uint32_t)i;
+            }
         } else if (!s_mesh_cfg.community_profile[0]) {
             const mesh_preset_t *p = &mesh_presets[option.index];
-            if (strcmp(p->name, s_mesh_cfg.preset) == 0) selected = (uint32_t)i;
+            if (strcmp(p->name, s_mesh_cfg.preset) == 0) {
+                selected = (uint32_t)i;
+            }
         }
     }
-    if (s_mesh_profile_count) lv_dropdown_set_selected(s_mesh_profile_dd, selected);
+    return selected;
+}
+
+static void mesh_radio_refresh_options(void)
+{
+    if (!s_mesh_region_dd || !s_mesh_profile_dd) {
+        return;
+    }
+    char opts[768];
+    size_t used = 0;
+    s_mesh_region_count = 0;
+    for (size_t i = 0; i < mesh_region_count && s_mesh_region_count < 8; i++) {
+        const mesh_region_t *r = &mesh_regions[i];
+        if (!mesh_region_visible(r)) {
+            continue;
+        }
+        s_mesh_region_options[s_mesh_region_count++] = (uint8_t)r->code;
+        used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s", used ? "\n" : "", r->name);
+    }
+    settings_dropdown_options(s_mesh_region_dd, s_mesh_region_count ? opts : "");
+    uint32_t region_sel = 0;
+    for (size_t i = 0; i < s_mesh_region_count; i++) {
+        if (s_mesh_region_options[i] == s_mesh_cfg.region) {
+            region_sel = (uint32_t)i;
+        }
+    }
+    if (s_mesh_region_count) {
+        lv_dropdown_set_selected(s_mesh_region_dd, region_sel);
+    }
+
+    const uint8_t region = s_mesh_region_count ? s_mesh_region_options[region_sel] : s_mesh_cfg.region;
+    used = 0;
+    s_mesh_profile_count = 0;
+    for (size_t i = 0; i < mesh_preset_count && s_mesh_profile_count < 24; i++) {
+        if (!mesh_preset_visible(region, &mesh_presets[i])) {
+            continue;
+        }
+        s_mesh_profile_options[s_mesh_profile_count++] =
+            (mesh_profile_option_t){.community = 0, .index = (uint8_t)i};
+        used +=
+            (size_t)snprintf(opts + used, sizeof opts - used, "%s%s", used ? "\n" : "", mesh_presets[i].name);
+    }
+    community_options(opts, sizeof opts, used, region);
+    settings_dropdown_options(s_mesh_profile_dd, s_mesh_profile_count ? opts : "");
+    uint32_t selected = profile_selected();
+    if (s_mesh_profile_count) {
+        lv_dropdown_set_selected(s_mesh_profile_dd, selected);
+    }
 }
 
 /* Show the effective modem values and a pinned slot below the selected profile.
@@ -1961,7 +2224,10 @@ static void mesh_params_text(char *out, size_t cap, const mesh_config_t *cfg)
     const uint8_t sf = mesh_config_spread_factor(cfg);
     const uint8_t cr = mesh_config_coding_rate(cfg);
     const uint32_t hz = mesh_config_frequency_hz(cfg);
-    if (!hz || !bw_hz || !sf || !cr) { snprintf(out, cap, "-"); return; }
+    if (!hz || !bw_hz || !sf || !cr) {
+        snprintf(out, cap, "-");
+        return;
+    }
 
     char bw[16];
     if (bw_hz % 1000 == 0) {
@@ -1969,33 +2235,36 @@ static void mesh_params_text(char *out, size_t cap, const mesh_config_t *cfg)
     } else {
         /* 62 500 Hz is 62.5 kHz, and rounding it to 62 or 63 would print a
          * bandwidth that does not exist. */
-        snprintf(bw, sizeof bw, "%u.%u kHz", (unsigned)(bw_hz / 1000),
-                 (unsigned)((bw_hz % 1000) / 100));
+        snprintf(bw, sizeof bw, "%u.%u kHz", (unsigned)(bw_hz / 1000), (unsigned)((bw_hz % 1000) / 100));
     }
 
     char frequency[24];
-    snprintf(frequency, sizeof frequency, "%u.%06u",
-             (unsigned)(hz / 1000000u), (unsigned)(hz % 1000000u));
+    snprintf(frequency, sizeof frequency, "%u.%06u", (unsigned)(hz / 1000000u), (unsigned)(hz % 1000000u));
     size_t frequency_len = strlen(frequency);
-    while (frequency_len && frequency[frequency_len - 1] == '0')
+    while (frequency_len && frequency[frequency_len - 1] == '0') {
         frequency[--frequency_len] = '\0';
-    if (frequency_len && frequency[frequency_len - 1] == '.')
+    }
+    if (frequency_len && frequency[frequency_len - 1] == '.') {
         frequency[--frequency_len] = '\0';
+    }
 
     if (cfg->slot) {
-        snprintf(out, cap, "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET
-                           " CR 4/%u " LV_SYMBOL_BULLET " %s MHz " LV_SYMBOL_BULLET " Slot %u",
-                 bw, sf, cr, frequency, cfg->slot);
+        snprintf(out, cap,
+            "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET " CR 4/%u " LV_SYMBOL_BULLET
+            " %s MHz " LV_SYMBOL_BULLET " Slot %u",
+            bw, sf, cr, frequency, cfg->slot);
     } else {
-        snprintf(out, cap, "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET
-                           " CR 4/%u " LV_SYMBOL_BULLET " %s MHz",
-                 bw, sf, cr, frequency);
+        snprintf(out, cap,
+            "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET " CR 4/%u " LV_SYMBOL_BULLET " %s MHz", bw, sf,
+            cr, frequency);
     }
 }
 
 static void mesh_params_refresh(void)
 {
-    if (s_mesh_params == NULL) return;
+    if (s_mesh_params == NULL) {
+        return;
+    }
     char line[96];
     mesh_params_text(line, sizeof line, &s_mesh_cfg);
     lv_label_set_text(s_mesh_params, line);
@@ -2004,12 +2273,16 @@ static void mesh_params_refresh(void)
 static void mesh_profile_cb(lv_event_t *e)
 {
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= s_mesh_profile_count) return;
+    if (i >= s_mesh_profile_count) {
+        return;
+    }
     const mesh_profile_option_t option = s_mesh_profile_options[i];
     if (option.community) {
         const mesh_community_profile_t *profile = &mesh_community_profiles[option.index];
         if (!board_lora_supports_region((uint8_t)profile->region) ||
-            !mesh_config_apply_community(&s_mesh_cfg, profile->name)) return;
+            !mesh_config_apply_community(&s_mesh_cfg, profile->name)) {
+            return;
+        }
     } else {
         const mesh_preset_t *preset = &mesh_presets[option.index];
         snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", preset->name);
@@ -2023,7 +2296,9 @@ static void mesh_profile_cb(lv_event_t *e)
         /* Channel hashes follow canonical modem names, not display labels. */
         mesh_config_reprepare(&s_mesh_cfg);
     }
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
+    if (mesh_config_save(&s_mesh_cfg)) {
+        svc_mesh_reconfigure();
+    }
     mesh_radio_refresh_options();
     mesh_params_refresh();
 }
@@ -2031,16 +2306,23 @@ static void mesh_profile_cb(lv_event_t *e)
 static void mesh_region_cb(lv_event_t *e)
 {
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i >= s_mesh_region_count) return;
+    if (i >= s_mesh_region_count) {
+        return;
+    }
     const uint8_t region = s_mesh_region_options[i];
     const mesh_preset_t *preset = mesh_region_default_preset(region);
     if (!preset || !mesh_preset_visible(region, preset)) {
         preset = NULL;
         for (size_t p = 0; p < mesh_preset_count; p++) {
-            if (mesh_preset_visible(region, &mesh_presets[p])) { preset = &mesh_presets[p]; break; }
+            if (mesh_preset_visible(region, &mesh_presets[p])) {
+                preset = &mesh_presets[p];
+                break;
+            }
         }
     }
-    if (!preset) return;
+    if (!preset) {
+        return;
+    }
     s_mesh_cfg.region = region;
     snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s", preset->name);
     s_mesh_cfg.community_profile[0] = '\0';
@@ -2049,7 +2331,9 @@ static void mesh_region_cb(lv_event_t *e)
     s_mesh_cfg.slot = 0;
     s_mesh_cfg.override_freq_hz = 0;
     mesh_config_reprepare(&s_mesh_cfg);
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
+    if (mesh_config_save(&s_mesh_cfg)) {
+        svc_mesh_reconfigure();
+    }
     mesh_radio_refresh_options();
     mesh_params_refresh();
 }
@@ -2057,7 +2341,9 @@ static void mesh_region_cb(lv_event_t *e)
 static void mesh_hops_cb(lv_event_t *e)
 {
     s_mesh_cfg.hop_limit = (uint8_t)lv_dropdown_get_selected(lv_event_get_target(e));
-    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_air_configure(&s_mesh_cfg);
+    if (mesh_config_save(&s_mesh_cfg)) {
+        svc_mesh_air_configure(&s_mesh_cfg);
+    }
 }
 
 static void mesh_policy_cb(lv_event_t *e)
@@ -2066,26 +2352,41 @@ static void mesh_policy_cb(lv_event_t *e)
     mesh_config_t cfg;
     mesh_config_load(&cfg);
     const bool enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-    if (hops) cfg.adaptive_hops = enabled; else cfg.congestion_control = enabled;
-    if (mesh_config_save(&cfg)) { s_mesh_cfg = cfg; svc_mesh_air_configure(&cfg); }
-    else {
-        if (enabled) lv_obj_remove_state(lv_event_get_target(e), LV_STATE_CHECKED);
-        else lv_obj_add_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    if (hops) {
+        cfg.adaptive_hops = enabled;
+    } else {
+        cfg.congestion_control = enabled;
+    }
+    if (mesh_config_save(&cfg)) {
+        s_mesh_cfg = cfg;
+        svc_mesh_air_configure(&cfg);
+    } else {
+        if (enabled) {
+            lv_obj_remove_state(lv_event_get_target(e), LV_STATE_CHECKED);
+        } else {
+            lv_obj_add_state(lv_event_get_target(e), LV_STATE_CHECKED);
+        }
     }
 }
 static void mesh_policy_row_cb(lv_event_t *e)
 {
     lv_obj_t *sw = lv_event_get_user_data(e);
-    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) lv_obj_remove_state(sw, LV_STATE_CHECKED);
-    else lv_obj_add_state(sw, LV_STATE_CHECKED);
+    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) {
+        lv_obj_remove_state(sw, LV_STATE_CHECKED);
+    } else {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
     lv_obj_send_event(sw, LV_EVENT_VALUE_CHANGED, NULL);
 }
 static void mesh_policy_switch(lv_obj_t *card, int label, bool checked, bool hops)
 {
     lv_obj_t *row = settings_row(card, settings_d(label));
     lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_set_size(sw, 88, 48); lv_obj_set_ext_click_area(sw, 20);
-    if (checked) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_set_size(sw, 88, 48);
+    lv_obj_set_ext_click_area(sw, 20);
+    if (checked) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(sw, mesh_policy_cb, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)hops);
     lv_obj_set_clickable(row, true);
     lv_obj_add_event_cb(row, mesh_policy_row_cb, LV_EVENT_CLICKED, sw);
@@ -2120,21 +2421,29 @@ static void mesh_air_tick(lv_timer_t *t)
         last_ant = antenna;
         mesh_radio_refresh_options();
     }
-    if (s_air_value == NULL) return;
+    if (s_air_value == NULL) {
+        return;
+    }
     svc_mesh_stats_t st;
     svc_mesh_stats(&st);
     const uint32_t limit = st.airtime_limit_ms ? st.airtime_limit_ms : 360000u;
     const uint32_t spent = st.airtime_ms > limit ? limit : st.airtime_ms;
     const uint32_t pct = (uint32_t)(((uint64_t)spent * 100u) / limit);
-    const uint32_t colour = pct >= 100 ? 0xe5484d : pct >= 80 ? 0xf0b429 : 0x2f9e44;
+    uint32_t colour;
+    if (pct >= 100) {
+        colour = 0xe5484d;
+    } else if (pct >= 80) {
+        colour = 0xf0b429;
+    } else {
+        colour = 0x2f9e44;
+    }
 
     char buf[160];
     /* Whole seconds, rounded up: a first short packet reads "1 s", never
      * "0 s" beside a bar that has started to fill. */
     snprintf(buf, sizeof buf, "%u s", (unsigned)((st.airtime_ms + 999u) / 1000u));
     lv_label_set_text(s_air_value, buf);
-    lv_obj_set_style_text_color(s_air_value,
-        lv_color_hex(pct >= 80 ? colour : 0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_air_value, lv_color_hex(pct >= 80 ? colour : 0xe6edf3), LV_PART_MAIN);
 
     lv_bar_set_value(s_air_bar, (int32_t)pct, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_air_bar, lv_color_hex(colour), LV_PART_INDICATOR);
@@ -2144,28 +2453,43 @@ static void mesh_air_tick(lv_timer_t *t)
     snprintf(buf, sizeof buf, "%u %% %s", (unsigned)pct, of);
     lv_label_set_text(s_air_detail, buf);
 
-    snprintf(buf, sizeof buf, "%u %% " LV_SYMBOL_BULLET " %s",
-             (unsigned)(st.channel_util_pct + 0.5f), settings_d(D_MESH_LAST_MIN));
+    snprintf(buf, sizeof buf, "%u %% " LV_SYMBOL_BULLET " %s", (unsigned)(st.channel_util_pct + 0.5f),
+        settings_d(D_MESH_LAST_MIN));
     lv_label_set_text(s_air_util, buf);
     snprintf(buf, sizeof buf, "%.2f %%", (double)st.tx_util_pct);
     lv_label_set_text(s_air_tx, buf);
-    const int state = !st.configured ? D_MESH_STATUS_OFF : st.waiting_channel ? D_MESH_TX_WAIT :
-        st.last_tx_state == MESH_ACCESS_EXPIRED ? D_MESH_TX_EXPIRED :
-        st.last_tx_state == MESH_ACCESS_DUTY ? D_MESH_AIRTIME_SPENT :
-        st.last_tx_state == MESH_ACCESS_FAILED ? D_MESH_TX_FAILED : D_MESH_TX_READY;
+    int state;
+    if (!st.configured) {
+        state = D_MESH_STATUS_OFF;
+    } else if (st.waiting_channel) {
+        state = D_MESH_TX_WAIT;
+    } else if (st.last_tx_state == MESH_ACCESS_EXPIRED) {
+        state = D_MESH_TX_EXPIRED;
+    } else if (st.last_tx_state == MESH_ACCESS_DUTY) {
+        state = D_MESH_AIRTIME_SPENT;
+    } else if (st.last_tx_state == MESH_ACCESS_FAILED) {
+        state = D_MESH_TX_FAILED;
+    } else {
+        state = D_MESH_TX_READY;
+    }
     lv_label_set_text(s_air_state, settings_d(state));
-    snprintf(buf, sizeof buf, settings_d(D_MESH_HOPS_EFFECTIVE), (unsigned)(st.configured ? st.automatic_hops : s_mesh_cfg.hop_limit),
+    snprintf(buf, sizeof buf, settings_d(D_MESH_HOPS_EFFECTIVE),
+        (unsigned)(st.configured ? st.automatic_hops : s_mesh_cfg.hop_limit),
         (unsigned)(st.configured ? st.maximum_hops : s_mesh_cfg.hop_limit));
     lv_label_set_text(s_air_hops, buf);
     lv_obj_set_hidden(s_air_learning, !st.configured || st.hops_warm || !s_mesh_cfg.adaptive_hops);
 
-    lv_label_set_text(s_air_note, settings_d(pct >= 100 ? D_MESH_AIRTIME_SPENT
-                                           : pct >= 80  ? D_MESH_AIRTIME_HIGH
-                                                        : D_MESH_AIRTIME_NOTE));
-    lv_obj_set_style_text_color(s_air_note,
-        lv_color_hex(pct >= 80 ? colour : 0x7d8590), LV_PART_MAIN);
+    int note_id;
+    if (pct >= 100) {
+        note_id = D_MESH_AIRTIME_SPENT;
+    } else if (pct >= 80) {
+        note_id = D_MESH_AIRTIME_HIGH;
+    } else {
+        note_id = D_MESH_AIRTIME_NOTE;
+    }
+    lv_label_set_text(s_air_note, settings_d(note_id));
+    lv_obj_set_style_text_color(s_air_note, lv_color_hex(pct >= 80 ? colour : 0x7d8590), LV_PART_MAIN);
 }
-
 
 void settings_mesh_detail(lv_obj_t *root)
 {
@@ -2181,8 +2505,6 @@ void settings_mesh_detail(lv_obj_t *root)
      * heard; a panel of counters repainting once a second is a debug view on
      * a settings screen everybody else has to scroll past. svc_mesh_stats()
      * is there for an investigation. */
-
-
 
     settings_group_head(root, settings_d(D_MESH_RADIO));
     c = settings_card(root);
@@ -2236,8 +2558,9 @@ void settings_mesh_detail(lv_obj_t *root)
         snprintf(pw, sizeof pw, "%d dBm", tx_power);
         settings_info_row(c, settings_d(D_MESH_POWER), pw);
         radio_note(c, settings_d(D_MESH_POWER_NOTE));
-        if (s_mesh_cfg.region == MESH_REGION_EU_866)
+        if (s_mesh_cfg.region == MESH_REGION_EU_866) {
             radio_note(c, settings_d(D_MESH_TX_BLOCKED));
+        }
     }
 
     /* Airtime: value, bar, what the percentage is of, channel use, and a note
@@ -2271,7 +2594,9 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_set_style_text_font(s_air_note, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(s_air_note, 10, LV_PART_MAIN);
     mesh_air_tick(NULL);
-    if (s_air_timer) lv_timer_delete(s_air_timer);
+    if (s_air_timer) {
+        lv_timer_delete(s_air_timer);
+    }
     s_air_timer = lv_timer_create(mesh_air_tick, 1000, NULL);
 
     settings_mirror_start(root);

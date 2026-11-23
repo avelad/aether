@@ -9,12 +9,27 @@ struct Hardware {
     bool boost_on = false, type_a_on = false;
     int fail_at = -1, calls = 0;
     std::vector<int> writes;
-    bool write(int value) {
+    bool write(int value)
+    {
         writes.push_back(value);
         return calls++ != fail_at;
     }
-    bool type_a(bool on) { if (!write(on ? 3 : 2)) return false; type_a_on = on; return true; }
-    bool boost(bool on) { if (!write(on ? 1 : 0)) return false; boost_on = on; return true; }
+    bool type_a(bool on)
+    {
+        if (!write(on ? 3 : 2)) {
+            return false;
+        }
+        type_a_on = on;
+        return true;
+    }
+    bool boost(bool on)
+    {
+        if (!write(on ? 1 : 0)) {
+            return false;
+        }
+        boost_on = on;
+        return true;
+    }
 };
 int main()
 {
@@ -30,8 +45,12 @@ int main()
             assert(hw.boost_on == boost[to] && hw.type_a_on == gate[to]);
             assert(power.known() && power.applied() == to);
             /* Ethernet must never cycle a Type-A device that remains enabled. */
-            if ((from == 2 && to == 3) || (from == 3 && to == 2)) assert(hw.writes.empty());
-            if (from == to) assert(hw.writes.empty());
+            if ((from == 2 && to == 3) || (from == 3 && to == 2)) {
+                assert(hw.writes.empty());
+            }
+            if (from == to) {
+                assert(hw.writes.empty());
+            }
         }
     }
     for (int operation = 0; operation < 3; ++operation) {
@@ -54,5 +73,7 @@ int main()
     hw.writes.clear();
     assert(power.apply(hw, 0));
     assert((hw.writes == std::vector<int>{2, 0}));
-    puts("USB power: independent rail truth table, no Type-A interruption, ordered stop and failure recovery pass");
+    puts(
+        "USB power: independent rail truth table, no Type-A interruption, ordered stop and failure recovery "
+        "pass");
 }

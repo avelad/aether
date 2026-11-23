@@ -45,36 +45,36 @@ extern "C" {
  * Shorter than GATT_VAL_LEN on purpose: this is what we keep for ever, and the
  * developer view's full tree is deliberately NOT cached — it is a debugging
  * artefact, not an identity. */
-#define IDENT_STR_MAX   32
+#define IDENT_STR_MAX 32
 
 /* A flat's worth of sensors and dev boards, and no more. At about 170 bytes an
  * entry this is ~11 KB, which fits `storage` without argument. The table evicts
  * the least recently confirmed, because an identity nobody has re-seen in
  * months is the one least likely to be asked for. */
-#define IDENT_MAX       64
+#define IDENT_MAX 64
 
-#define IDENT_PATH      "/store/ble_ident.txt"
+#define IDENT_PATH "/store/ble_ident.txt"
 
 typedef struct {
-    uint8_t  addr[6];
-    char     manufacturer[IDENT_STR_MAX];
-    char     model[IDENT_STR_MAX];
-    char     serial[IDENT_STR_MAX];
-    char     firmware[IDENT_STR_MAX];
-    char     hardware[IDENT_STR_MAX];
+    uint8_t addr[6];
+    char manufacturer[IDENT_STR_MAX];
+    char model[IDENT_STR_MAX];
+    char serial[IDENT_STR_MAX];
+    char firmware[IDENT_STR_MAX];
+    char hardware[IDENT_STR_MAX];
 
     /* The mutable one. `battery_at_s` is when it was read, and the UI is
      * required to show that rather than pass it off as current. */
-    bool     has_battery;
-    uint8_t  battery;
+    bool has_battery;
+    uint8_t battery;
     uint32_t battery_at_s;
 
     uint32_t walked_at_s;      /* when the walk that produced this happened */
     uint32_t confirmed_at_s;   /* last time we heard from this address at all */
 } ident_t;
 
-void  ident_cache_clear(void);
-int   ident_cache_count(void);
+void ident_cache_clear(void);
+int ident_cache_count(void);
 ident_t *ident_cache_at(int index);
 
 /* Look one up. NULL when we have never walked it — which is the answer for most
@@ -87,11 +87,8 @@ ident_t *ident_cache_find(const uint8_t addr[6]);
  *
  * `battery` is applied only when `has_battery` — a walk that did not read it
  * must not turn a known level into zero. */
-ident_t *ident_cache_put(const uint8_t addr[6], uint32_t now_s,
-                         const char *manufacturer, const char *model,
-                         const char *serial, const char *firmware,
-                         const char *hardware,
-                         bool has_battery, uint8_t battery);
+ident_t *ident_cache_put(const uint8_t addr[6], uint32_t now_s, const char *manufacturer, const char *model,
+    const char *serial, const char *firmware, const char *hardware, bool has_battery, uint8_t battery);
 
 /* Note that this address is still around, without doing a walk. Keeps the
  * eviction order meaningful — a device seen every day should outlive one last
@@ -111,7 +108,7 @@ uint32_t ident_battery_age_s(const ident_t *e, uint32_t now_s);
 /* Text form and back. Pure, so the format is testable with no filesystem.
  * Unreadable lines are skipped and counted in `*bad`, never fatal. */
 size_t ident_cache_format(char *out, size_t cap);
-int    ident_cache_parse(const char *text, int *bad);
+int ident_cache_parse(const char *text, int *bad);
 
 bool ident_cache_load(void);
 bool ident_cache_save(void);

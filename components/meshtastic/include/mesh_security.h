@@ -24,25 +24,22 @@ uint32_t mesh_node_id(const uint8_t public_key[32]);
 
 /* Exact v2.8.2 signing envelope. Randomness is supplied by the caller; the
  * private key is an X25519 scalar, not an Ed25519 seed. No shared mutable state. */
-bool mesh_sign(const uint8_t private_key[32], const mesh_header_t *header,
-               const mesh_data_t *data, const uint8_t random[32], uint8_t signature[64]);
-bool mesh_verify(const uint8_t public_key[32], const mesh_header_t *header,
-                 const mesh_data_t *data);
+bool mesh_sign(const uint8_t private_key[32], const mesh_header_t *header, const mesh_data_t *data,
+    const uint8_t random[32], uint8_t signature[64]);
+bool mesh_verify(const uint8_t public_key[32], const mesh_header_t *header, const mesh_data_t *data);
 
 /* Match the 2.8.2 exceptions: AEAD and PKI authenticate without XEdDSA;
  * traceroutes are rewritten by relays; routing/key verification bootstrap. */
-bool mesh_signature_required(mesh_signature_policy_t policy, bool aead,
-                              bool pki, uint32_t port);
-bool mesh_should_sign(mesh_signature_policy_t policy, bool aead,
-                       const mesh_header_t *header, const mesh_data_t *data);
+bool mesh_signature_required(mesh_signature_policy_t policy, bool aead, bool pki, uint32_t port);
+bool mesh_should_sign(
+    mesh_signature_policy_t policy, bool aead, const mesh_header_t *header, const mesh_data_t *data);
 
 /* ACK proof uses the pairwise SHA256(X25519) key, not the channel PSK.
  * Append/excise field 4 without re-encoding any unknown Routing fields. */
-bool mesh_ack_attach(const uint8_t shared_key[32], uint32_t from, uint32_t to,
-                      uint32_t request_id, uint8_t *routing, size_t *len, size_t cap);
-mesh_ack_proof_t mesh_ack_verify(const uint8_t shared_key[32], uint32_t from,
-                                  uint32_t to, uint32_t request_id,
-                                  const uint8_t *routing, size_t len);
+bool mesh_ack_attach(const uint8_t shared_key[32], uint32_t from, uint32_t to, uint32_t request_id,
+    uint8_t *routing, size_t *len, size_t cap);
+mesh_ack_proof_t mesh_ack_verify(const uint8_t shared_key[32], uint32_t from, uint32_t to,
+    uint32_t request_id, const uint8_t *routing, size_t len);
 
 #ifdef __cplusplus
 }

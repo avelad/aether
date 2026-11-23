@@ -36,69 +36,81 @@
 #include "os_ui.h"
 #include "esp_attr.h"
 
-#define MUSIC_DIR   "/sdcard/Music"
-#define ROOT_DIR    "/sdcard"
+#define MUSIC_DIR "/sdcard/Music"
+#define ROOT_DIR  "/sdcard"
 /* A FAT long name, not a guess. 64 truncated a real album folder and
  * left this app browsing a directory that does not exist. */
-#define NAME_LEN    OS_DIR_NAME_MAX
-#define TAG_LEN     64
-#define PATHBUF     OS_DIR_PATH_MAX
-#define CHUNK       4096
+#define NAME_LEN OS_DIR_NAME_MAX
+#define TAG_LEN  64
+#define PATHBUF  OS_DIR_PATH_MAX
+#define CHUNK    4096
 /* 8 KB, matching LILYGO's own reader. 2 KB meant an SD read every couple of
  * frames, and each of those is a chance for the decode task to arrive after
  * the DMA has already run out -- which is the moment a write gets truncated.
  * Reading further ahead costs 6 KB and removes most of those chances. */
-#define MP3_IN      8192
-#define MP3_PCM     2304   /* MAX_NGRAN*MAX_NCHAN*MAX_NSAMP */
+#define MP3_IN  8192
+#define MP3_PCM 2304   /* MAX_NGRAN*MAX_NCHAN*MAX_NSAMP */
 
 #include "app_music_i18n_M.inc"
-
 
 static const char *T(int id)
 {
     const char *s = M_STR[os_i18n_lang()][id];
     return s ? s : M_STR[OS_LANG_EN][id];
 }
-static const char *music_name(void) { return T(M_NAME); }
+static const char *music_name(void)
+{
+    return T(M_NAME);
+}
 
 typedef struct {
-    char     file[NAME_LEN];
-    char     title[TAG_LEN];
-    char     artist[TAG_LEN];
-    char     album[TAG_LEN];
-    bool     is_mp3;
+    char file[NAME_LEN];
+    char title[TAG_LEN];
+    char artist[TAG_LEN];
+    char album[TAG_LEN];
+    bool is_mp3;
     uint32_t id3_skip;   /* bytes of ID3v2 to skip before the first frame */
     uint32_t art_off;    /* file offset of embedded APIC image data (0 = none) */
     uint32_t art_len;
     long file_size;
     time_t mtime;
-    uint8_t  art_type;   /* APIC picture type; 3 = front cover */
+    uint8_t art_type;   /* APIC picture type; 3 = front cover */
 } track_t;
 
 typedef struct {
     char name[NAME_LEN];
     bool isdir;
-    int  track;          /* index into s_tracks, -1 for folders */
+    int track;          /* index into s_tracks, -1 for folders */
 } entry_t;
 
-static char     s_dir[PATHBUF] = ROOT_DIR;  /* folder being browsed */
-static bool     s_fresh_open = true;        /* opening the app, not returning to it */
+static char s_dir[PATHBUF] = ROOT_DIR;  /* folder being browsed */
+static bool s_fresh_open = true;        /* opening the app, not returning to it */
 static entry_t *s_entries;                  /* grown on demand, no ceiling */
-static int      s_ecount;
+static int s_ecount;
 static track_t *s_tracks;                   /* audio in the browsed folder */
-static int      s_count;
+static int s_count;
 
 /* The player owns a snapshot so browsing away can't move the ground under it.
  * The audio task and the UI both read it, so it is mutex-guarded: the browser
  * reallocs this buffer and we must never free it under a reader. */
-static char             s_pl_dir[PATHBUF];
-static track_t         *s_pl;
-static int              s_pl_count;
-static unsigned         s_pl_generation;
+static char s_pl_dir[PATHBUF];
+static track_t *s_pl;
+static int s_pl_count;
+static unsigned s_pl_generation;
 static SemaphoreHandle_t s_pl_lock;
 
-static void pl_lock(void)   { if (s_pl_lock) xSemaphoreTake(s_pl_lock, portMAX_DELAY); }
-static void pl_unlock(void) { if (s_pl_lock) xSemaphoreGive(s_pl_lock); }
+static void pl_lock(void)
+{
+    if (s_pl_lock) {
+        xSemaphoreTake(s_pl_lock, portMAX_DELAY);
+    }
+}
+static void pl_unlock(void)
+{
+    if (s_pl_lock) {
+        xSemaphoreGive(s_pl_lock);
+    }
+}
 
 static const char *disp_title(const track_t *t)
 {
@@ -111,47 +123,66 @@ static const char *disp_title(const track_t *t)
 static void put_utf8(char **p, char *end, uint32_t cp)
 {
     if (cp < 0x80) {
-        if (*p + 1 < end) *(*p)++ = (char)cp;
+        if (*p + 1 < end) {
+            *(*p)++ = (char)cp;
+        }
     } else if (cp < 0x800) {
-        if (*p + 2 < end) { *(*p)++ = (char)(0xC0 | (cp >> 6));
-                            *(*p)++ = (char)(0x80 | (cp & 0x3F)); }
+        if (*p + 2 < end) {
+            *(*p)++ = (char)(0xC0 | (cp >> 6));
+            *(*p)++ = (char)(0x80 | (cp & 0x3F));
+        }
     } else {
-        if (*p + 3 < end) { *(*p)++ = (char)(0xE0 | (cp >> 12));
-                            *(*p)++ = (char)(0x80 | ((cp >> 6) & 0x3F));
-                            *(*p)++ = (char)(0x80 | (cp & 0x3F)); }
+        if (*p + 3 < end) {
+            *(*p)++ = (char)(0xE0 | (cp >> 12));
+            *(*p)++ = (char)(0x80 | ((cp >> 6) & 0x3F));
+            *(*p)++ = (char)(0x80 | (cp & 0x3F));
+        }
     }
 }
 
 static void decode_text(const uint8_t *b, uint32_t n, char *out, size_t cap)
 {
     out[0] = '\0';
-    if (n < 1 || cap < 2) return;
+    if (n < 1 || cap < 2) {
+        return;
+    }
     uint8_t enc = b[0];
     const uint8_t *d = b + 1;
     uint32_t dn = n - 1;
-    char *p = out, *end = out + cap - 1;
+    char *p = out;
+    char *end = out + cap - 1;
 
     if (enc == 0) {                       /* ISO-8859-1 → UTF-8 */
         for (uint32_t i = 0; i < dn && p < end; i++) {
-            if (!d[i]) break;
+            if (!d[i]) {
+                break;
+            }
             put_utf8(&p, end, d[i]);
         }
     } else if (enc == 3) {                /* already UTF-8 */
         for (uint32_t i = 0; i < dn && p < end; i++) {
-            if (!d[i]) break;
+            if (!d[i]) {
+                break;
+            }
             *p++ = (char)d[i];
         }
     } else {                              /* 1 = UTF-16+BOM, 2 = UTF-16BE */
         bool le = false;
         uint32_t i = 0;
         if (enc == 1 && dn >= 2) {
-            if (d[0] == 0xFF && d[1] == 0xFE) { le = true;  i = 2; }
-            else if (d[0] == 0xFE && d[1] == 0xFF) { le = false; i = 2; }
+            if (d[0] == 0xFF && d[1] == 0xFE) {
+                le = true;
+                i = 2;
+            } else if (d[0] == 0xFE && d[1] == 0xFF) {
+                le = false;
+                i = 2;
+            }
         }
         for (; i + 1 < dn && p < end; i += 2) {
-            uint32_t cp = le ? (uint32_t)(d[i] | (d[i + 1] << 8))
-                             : (uint32_t)((d[i] << 8) | d[i + 1]);
-            if (!cp) break;
+            uint32_t cp = le ? (uint32_t)(d[i] | (d[i + 1] << 8)) : (uint32_t)((d[i] << 8) | d[i + 1]);
+            if (!cp) {
+                break;
+            }
             put_utf8(&p, end, cp);
         }
     }
@@ -172,9 +203,14 @@ static uint32_t be32(const uint8_t *p)
 static void v1_field(const uint8_t *src, int len, char *out, size_t cap)
 {
     int end = len;
-    while (end > 0 && (src[end - 1] == ' ' || src[end - 1] == '\0')) end--;
-    char *p = out, *lim = out + cap - 1;
-    for (int i = 0; i < end && p < lim; i++) put_utf8(&p, lim, src[i]);
+    while (end > 0 && (src[end - 1] == ' ' || src[end - 1] == '\0')) {
+        end--;
+    }
+    char *p = out;
+    char *lim = out + cap - 1;
+    for (int i = 0; i < end && p < lim; i++) {
+        put_utf8(&p, lim, src[i]);
+    }
     *p = '\0';
 }
 
@@ -186,24 +222,39 @@ static void apic_frame(FILE *f, track_t *t, uint32_t fsize)
     long start = ftell(f);
     uint8_t hb[320];
     uint32_t n = fsize < sizeof(hb) ? fsize : (uint32_t)sizeof(hb);
-    if (fread(hb, 1, n, f) != n) { fseek(f, start + (long)fsize, SEEK_SET); return; }
+    if (fread(hb, 1, n, f) != n) {
+        fseek(f, start + (long)fsize, SEEK_SET);
+        return;
+    }
 
     uint32_t i = 0;
     uint8_t enc = hb[i++];
 
     uint32_t mime0 = i;
-    while (i < n && hb[i]) i++;
+    while (i < n && hb[i]) {
+        i++;
+    }
     bool link = (i - mime0 == 3) && memcmp(&hb[mime0], "-->", 3) == 0;
-    if (i >= n) { fseek(f, start + (long)fsize, SEEK_SET); return; }
+    if (i >= n) {
+        fseek(f, start + (long)fsize, SEEK_SET);
+        return;
+    }
     i++;                                    /* NUL after MIME */
-    if (i >= n) { fseek(f, start + (long)fsize, SEEK_SET); return; }
+    if (i >= n) {
+        fseek(f, start + (long)fsize, SEEK_SET);
+        return;
+    }
     uint8_t pic_type = hb[i++];
 
     if (enc == 1 || enc == 2) {             /* UTF-16 description: 2-byte NUL */
-        while (i + 1 < n && (hb[i] || hb[i + 1])) i += 2;
+        while (i + 1 < n && (hb[i] || hb[i + 1])) {
+            i += 2;
+        }
         i += 2;
     } else {
-        while (i < n && hb[i]) i++;
+        while (i < n && hb[i]) {
+            i++;
+        }
         i++;
     }
 
@@ -219,10 +270,137 @@ static void apic_frame(FILE *f, track_t *t, uint32_t fsize)
     fseek(f, start + (long)fsize, SEEK_SET);
 }
 
+/* THE EXTENDED HEADER IS NOT A FRAME. When bit 6 of the flags is set, what
+ * follows the header is padding-and-CRC bookkeeping, and reading it as a
+ * frame id gives four bytes of nothing -- which ended the loop on the first
+ * iteration and left the track untitled. Its own length is the first four
+ * bytes, so skipping it needs no version knowledge beyond how that length is
+ * encoded. Returns the tag bytes consumed. */
+static uint32_t id3_ext_skip(FILE *f, int ver, uint32_t size)
+{
+    uint8_t eh[4];
+    if (fread(eh, 1, 4, f) != 4) {
+        return 0;
+    }
+    const uint32_t ext = (ver >= 4) ? syncsafe(eh) : be32(eh);
+    /* v2.4 counts itself in the length; v2.3 does not. */
+    uint32_t skip = ext;
+    if (ver >= 4) {
+        skip = ext > 4 ? ext - 4 : 0;
+    }
+    if (skip >= size) {
+        return 0;
+    }
+    fseek(f, (long)skip, SEEK_CUR);
+    return 4 + skip;
+}
+
+/* A title, artist or album frame's text into the track. False on a short read. */
+static bool id3_text_frame(FILE *f, char *dst, uint32_t fsize)
+{
+    uint8_t buf[160];
+    uint32_t n = fsize > sizeof(buf) ? (uint32_t)sizeof(buf) : fsize;
+    if (fread(buf, 1, n, f) != n) {
+        return false;
+    }
+    if (fsize > n) {
+        fseek(f, (long)(fsize - n), SEEK_CUR);
+    }
+    char txt[TAG_LEN];
+    decode_text(buf, n, txt, sizeof(txt));
+    strlcpy(dst, txt, TAG_LEN);
+    return true;
+}
+
+/* One frame of an ID3v2 tag, at *pos. False when the frames end. */
+static bool id3_frame(FILE *f, track_t *t, int ver, uint32_t size, uint32_t *pos)
+{
+    /* THREE FRAME LAYOUTS, NOT ONE.
+     *
+     * v2.2 is six bytes of header with a three-character id and a
+     * three-byte size; v2.3 and v2.4 are ten with four of each, and only
+     * v2.4's size is syncsafe. Reading a v2.2 tag with the v2.3 layout
+     * walks straight off the end of the first frame. */
+    const bool v22 = (ver == 2);
+    const uint32_t fhlen = v22 ? 6 : 10;
+    uint8_t fh[10];
+    if (fread(fh, 1, fhlen, f) != fhlen) {
+        return false;
+    }
+    *pos += fhlen;
+    if (fh[0] == 0) {
+        return false;    /* padding */
+    }
+
+    uint32_t fsize;
+    if (v22) {
+        fsize = ((uint32_t)fh[3] << 16) | ((uint32_t)fh[4] << 8) | fh[5];
+    } else if (ver >= 4) {
+        fsize = syncsafe(fh + 4);
+    } else {
+        fsize = be32(fh + 4);
+    }
+    if (fsize == 0 || fsize > size - *pos) {
+        return false;
+    }
+
+    char id[5] = {0};
+    memcpy(id, fh, v22 ? 3 : 4);
+
+    char *dst = NULL;
+    if (!strcmp(id, v22 ? "TT2" : "TIT2")) {
+        dst = t->title;
+    } else if (!strcmp(id, v22 ? "TP1" : "TPE1")) {
+        dst = t->artist;
+    } else if (!strcmp(id, v22 ? "TAL" : "TALB")) {
+        dst = t->album;
+    }
+
+    /* v2.2's PIC carries a three-byte format code where APIC carries a
+     * MIME string, so the same reader cannot serve both. Skipped rather
+     * than guessed at: a wrong offset here would hand the decoder
+     * arbitrary bytes as an image. The tags are what the list needs;
+     * a v2.2 file simply shows no cover. */
+    if (!v22 && !strcmp(id, "APIC")) {
+        apic_frame(f, t, fsize);
+    } else if (dst) {
+        if (!id3_text_frame(f, dst, fsize)) {
+            return false;
+        }
+    } else {
+        fseek(f, (long)fsize, SEEK_CUR);
+    }
+    *pos += fsize;
+    return true;
+}
+
+/* ID3v1 fallback: the last 128 bytes, for whatever v2 did not name. */
+static void id3v1_read(FILE *f, track_t *t)
+{
+    if (fseek(f, -128, SEEK_END) != 0) {
+        return;
+    }
+    uint8_t v1[128];
+    if (fread(v1, 1, 128, f) != 128 || memcmp(v1, "TAG", 3) != 0) {
+        return;
+    }
+    if (!t->title[0]) {
+        v1_field(v1 + 3, 30, t->title, TAG_LEN);
+    }
+    if (!t->artist[0]) {
+        v1_field(v1 + 33, 30, t->artist, TAG_LEN);
+    }
+    if (!t->album[0]) {
+        v1_field(v1 + 63, 30, t->album, TAG_LEN);
+    }
+}
+
 static void id3_read(FILE *f, track_t *t)
 {
     uint8_t h[10];
-    rewind(f);
+    if (fseek(f, 0L, SEEK_SET) != 0) {
+        return;
+    }
     if (fread(h, 1, 10, f) == 10 && memcmp(h, "ID3", 3) == 0) {
         const int ver = h[3];
         const uint8_t flags = h[5];
@@ -234,88 +412,21 @@ static void id3_read(FILE *f, track_t *t)
         t->id3_skip = size + 10 + ((ver >= 4 && (flags & 0x10)) ? 10 : 0);
 
         uint32_t pos = 0;
-
-        /* THE EXTENDED HEADER IS NOT A FRAME. When bit 6 of the flags is set,
-         * what follows the header is padding-and-CRC bookkeeping, and reading
-         * it as a frame id gives four bytes of nothing -- which ended the loop
-         * on the first iteration and left the track untitled. Its own length
-         * is the first four bytes, so skipping it needs no version knowledge
-         * beyond how that length is encoded. */
         if (flags & 0x40) {
-            uint8_t eh[4];
-            if (fread(eh, 1, 4, f) == 4) {
-                const uint32_t ext = (ver >= 4) ? syncsafe(eh) : be32(eh);
-                /* v2.4 counts itself in the length; v2.3 does not. */
-                const uint32_t skip = (ver >= 4) ? (ext > 4 ? ext - 4 : 0) : ext;
-                if (skip < size) { fseek(f, (long)skip, SEEK_CUR); pos = 4 + skip; }
-            }
+            pos = id3_ext_skip(f, ver, size);
         }
-
-        /* THREE FRAME LAYOUTS, NOT ONE.
-         *
-         * v2.2 is six bytes of header with a three-character id and a
-         * three-byte size; v2.3 and v2.4 are ten with four of each, and only
-         * v2.4's size is syncsafe. Reading a v2.2 tag with the v2.3 layout
-         * walks straight off the end of the first frame. */
-        const bool v22 = (ver == 2);
-        const uint32_t fhlen = v22 ? 6 : 10;
-
+        const uint32_t fhlen = ver == 2 ? 6 : 10;
         while (pos + fhlen <= size) {
-            uint8_t fh[10];
-            if (fread(fh, 1, fhlen, f) != fhlen) break;
-            pos += fhlen;
-            if (fh[0] == 0) break;    /* padding */
-
-            uint32_t fsize;
-            if (v22)              fsize = ((uint32_t)fh[3] << 16) | ((uint32_t)fh[4] << 8) | fh[5];
-            else if (ver >= 4)    fsize = syncsafe(fh + 4);
-            else                  fsize = be32(fh + 4);
-            if (fsize == 0 || fsize > size - pos) break;
-
-            char id[5] = {0};
-            memcpy(id, fh, v22 ? 3 : 4);
-
-            const bool is_title  = !strcmp(id, v22 ? "TT2" : "TIT2");
-            const bool is_artist = !strcmp(id, v22 ? "TP1" : "TPE1");
-            const bool is_album  = !strcmp(id, v22 ? "TAL" : "TALB");
-
-            /* v2.2's PIC carries a three-byte format code where APIC carries a
-             * MIME string, so the same reader cannot serve both. Skipped rather
-             * than guessed at: a wrong offset here would hand the decoder
-             * arbitrary bytes as an image. The tags are what the list needs;
-             * a v2.2 file simply shows no cover. */
-            if (!v22 && !strcmp(id, "APIC")) {
-                apic_frame(f, t, fsize);
-                pos += fsize;
-                continue;
+            if (!id3_frame(f, t, ver, size, &pos)) {
+                break;
             }
-
-            if (is_title || is_artist || is_album) {
-                uint8_t buf[160];
-                uint32_t n = fsize > sizeof(buf) ? (uint32_t)sizeof(buf) : fsize;
-                if (fread(buf, 1, n, f) != n) break;
-                if (fsize > n) fseek(f, (long)(fsize - n), SEEK_CUR);
-                char txt[TAG_LEN];
-                decode_text(buf, n, txt, sizeof(txt));
-                if (is_title)       strlcpy(t->title, txt, TAG_LEN);
-                else if (is_artist) strlcpy(t->artist, txt, TAG_LEN);
-                else                strlcpy(t->album, txt, TAG_LEN);
-            } else {
-                fseek(f, (long)fsize, SEEK_CUR);
-            }
-            pos += fsize;
         }
     }
 
-    if (t->title[0] && t->artist[0]) return;
-
-    /* ID3v1 fallback: last 128 bytes. */
-    if (fseek(f, -128, SEEK_END) != 0) return;
-    uint8_t v1[128];
-    if (fread(v1, 1, 128, f) != 128 || memcmp(v1, "TAG", 3) != 0) return;
-    if (!t->title[0])  v1_field(v1 + 3,  30, t->title,  TAG_LEN);
-    if (!t->artist[0]) v1_field(v1 + 33, 30, t->artist, TAG_LEN);
-    if (!t->album[0])  v1_field(v1 + 63, 30, t->album,  TAG_LEN);
+    if (t->title[0] && t->artist[0]) {
+        return;
+    }
+    id3v1_read(f, t);
 }
 
 /* ================= library ================= */
@@ -337,14 +448,14 @@ static void id3_read(FILE *f, track_t *t)
 #define MEMO_MAX 4096                       /* ~2 MB of PSRAM at most */
 
 typedef struct {
-    long    size;
-    time_t  mtime;
+    long size;
+    time_t mtime;
     track_t t;
 } memo_t;
 
 static uint64_t *s_memo_key;
-static memo_t   *s_memo;
-static int       s_memo_n, s_memo_cap, s_memo_next;
+static memo_t *s_memo;
+static int s_memo_n, s_memo_cap, s_memo_next;
 
 static uint64_t memo_hash(const char *path)
 {
@@ -360,9 +471,13 @@ static bool memo_get(const os_dir_entry_t *de, track_t *out)
 {
     const uint64_t k = memo_hash(de->path);
     for (int i = 0; i < s_memo_n; i++) {
-        if (s_memo_key[i] != k) continue;
+        if (s_memo_key[i] != k) {
+            continue;
+        }
         const memo_t *m = &s_memo[i];
-        if (m->size != de->size || m->mtime != de->mtime) return false;
+        if (m->size != de->size || m->mtime != de->mtime) {
+            return false;
+        }
         *out = m->t;
         return true;
     }
@@ -373,19 +488,37 @@ static void memo_put(const os_dir_entry_t *de, const track_t *t)
 {
     const uint64_t k = memo_hash(de->path);
     int slot = -1;
-    for (int i = 0; i < s_memo_n; i++) if (s_memo_key[i] == k) { slot = i; break; }
-    if (slot < 0 && s_memo_n < s_memo_cap) slot = s_memo_n++;
+    for (int i = 0; i < s_memo_n; i++) {
+        if (s_memo_key[i] == k) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0 && s_memo_n < s_memo_cap) {
+        slot = s_memo_n++;
+    }
     if (slot < 0 && s_memo_cap < MEMO_MAX) {
         const int cap = s_memo_cap ? s_memo_cap * 2 : 256;
         uint64_t *nk = heap_caps_realloc(s_memo_key, (size_t)cap * sizeof *nk, MALLOC_CAP_SPIRAM);
-        if (nk) s_memo_key = nk;
+        if (nk) {
+            s_memo_key = nk;
+        }
         memo_t *nm = nk ? heap_caps_realloc(s_memo, (size_t)cap * sizeof *nm, MALLOC_CAP_SPIRAM) : NULL;
-        if (nm) { s_memo = nm; s_memo_cap = cap; slot = s_memo_n++; }
+        if (nm) {
+            s_memo = nm;
+            s_memo_cap = cap;
+            slot = s_memo_n++;
+        }
     }
     /* Full: overwrite in turn. A library past four thousand tracks re-reads
      * some tags now and then. */
-    if (slot < 0 && s_memo_n > 0) { slot = s_memo_next; s_memo_next = (s_memo_next + 1) % s_memo_n; }
-    if (slot < 0) return;
+    if (slot < 0 && s_memo_n > 0) {
+        slot = s_memo_next;
+        s_memo_next = (s_memo_next + 1) % s_memo_n;
+    }
+    if (slot < 0) {
+        return;
+    }
     s_memo_key[slot] = k;
     s_memo[slot].size = de->size;
     s_memo[slot].mtime = de->mtime;
@@ -411,8 +544,12 @@ static bool s_scan_fresh;
 
 static void catalog_free(catalog_t *c)
 {
-    if (!c) return;
-    free(c->entries); free(c->tracks); free(c);
+    if (!c) {
+        return;
+    }
+    free(c->entries);
+    free(c->tracks);
+    free(c);
 }
 
 static void take_entry(const os_dir_entry_t *de, void *user)
@@ -421,22 +558,34 @@ static void take_entry(const os_dir_entry_t *de, void *user)
     xSemaphoreTake(s_scan_lock, portMAX_DELAY);
     bool stale = c->epoch != s_scan_epoch;
     xSemaphoreGive(s_scan_lock);
-    if (stale || c->failed) return;
+    if (stale || c->failed) {
+        return;
+    }
     bool mp3 = os_dirwalk_ext_is(de->name, ".mp3");
-    if (!de->isdir && !mp3 && !os_dirwalk_ext_is(de->name, ".wav")) return;
+    if (!de->isdir && !mp3 && !os_dirwalk_ext_is(de->name, ".wav")) {
+        return;
+    }
     if (c->count == c->capacity) {
         int cap = c->capacity ? c->capacity * 2 : 64;
         entry_t *p = heap_caps_realloc(c->entries, (size_t)cap * sizeof *p, MALLOC_CAP_SPIRAM);
-        if (!p) { c->failed = true; return; }
-        c->entries = p; c->capacity = cap;
+        if (!p) {
+            c->failed = true;
+            return;
+        }
+        c->entries = p;
+        c->capacity = cap;
     }
     int ti = -1;
     if (!de->isdir) {
         if (c->tracks_n == c->tracks_cap) {
             int cap = c->tracks_cap ? c->tracks_cap * 2 : 32;
             track_t *p = heap_caps_realloc(c->tracks, (size_t)cap * sizeof *p, MALLOC_CAP_SPIRAM);
-            if (!p) { c->failed = true; return; }
-            c->tracks = p; c->tracks_cap = cap;
+            if (!p) {
+                c->failed = true;
+                return;
+            }
+            c->tracks = p;
+            c->tracks_cap = cap;
         }
         ti = c->tracks_n++;
         track_t *t = &c->tracks[ti];
@@ -444,17 +593,22 @@ static void take_entry(const os_dir_entry_t *de, void *user)
             memset(t, 0, sizeof *t);
             strlcpy(t->file, de->name, sizeof t->file);
             t->is_mp3 = mp3;
-            t->file_size = de->size; t->mtime = de->mtime;
+            t->file_size = de->size;
+            t->mtime = de->mtime;
             if (mp3) {
                 FILE *f = fopen(de->path, "rb");
-                if (f) { id3_read(f, t); fclose(f); }
+                if (f) {
+                    id3_read(f, t);
+                    fclose(f);
+                }
             }
             memo_put(de, t);
         }
     }
     entry_t *e = &c->entries[c->count++];
     strlcpy(e->name, de->name, sizeof e->name);
-    e->isdir = de->isdir; e->track = ti;
+    e->isdir = de->isdir;
+    e->track = ti;
 }
 
 /* One owner does all directory/stat/tag I/O. Only complete snapshots cross
@@ -491,10 +645,14 @@ static void catalog_worker(void *arg)
             c->start = stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode) ? MUSIC_DIR : ROOT_DIR;
             strlcpy(c->path, c->start, sizeof c->path);
         }
-        if (!board_sd_mounted() || os_dirwalk(c->path, take_entry, c) < 0) c->failed = true;
+        if (!board_sd_mounted() || os_dirwalk(c->path, take_entry, c) < 0) {
+            c->failed = true;
+        }
         xSemaphoreTake(s_scan_lock, portMAX_DELAY);
         if (c->epoch == s_scan_epoch) {
-            catalog_free(s_scan_result); s_scan_result = c; c = NULL;
+            catalog_free(s_scan_result);
+            s_scan_result = c;
+            c = NULL;
         }
         xSemaphoreGive(s_scan_lock);
         catalog_free(c);
@@ -507,7 +665,8 @@ static void scan_dir(void)
     ++s_scan_epoch;
     strlcpy(s_scan_path, s_dir, sizeof s_scan_path);
     s_scan_fresh = s_fresh_open;
-    catalog_free(s_scan_result); s_scan_result = NULL;
+    catalog_free(s_scan_result);
+    s_scan_result = NULL;
     xSemaphoreGive(s_scan_lock);
     xSemaphoreGive(s_scan_wake);
 }
@@ -519,19 +678,27 @@ typedef struct {
     uint16_t channels;
     uint16_t bits;
     uint32_t data_len;
-    long     data_off;   /* where the samples start, so a seek can be absolute */
+    long data_off;   /* where the samples start, so a seek can be absolute */
 } wav_t;
 
-static uint32_t rd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
-static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+static uint32_t rd32(const uint8_t *p)
+{
+    return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint16_t rd16(const uint8_t *p)
+{
+    return (uint16_t)(p[0] | (p[1] << 8));
+}
 
 static bool wav_open(const char *path, FILE **f, wav_t *w)
 {
     *f = fopen(path, "rb");
-    if (!*f) return false;
+    if (!*f) {
+        return false;
+    }
 
     uint8_t hdr[12];
-    if (fread(hdr, 1, 12, *f) != 12 || memcmp(hdr, "RIFF", 4) || memcmp(hdr + 8, "WAVE", 4)) {
+    if (fread(hdr, 1, 12, *f) != 12 || memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0) {
         fclose(*f);
         *f = NULL;
         return false;
@@ -543,16 +710,22 @@ static bool wav_open(const char *path, FILE **f, wav_t *w)
         uint32_t sz = rd32(ch + 4);
         if (memcmp(ch, "fmt ", 4) == 0) {
             uint8_t fmt[16];
-            if (sz < 16 || fread(fmt, 1, 16, *f) != 16) break;
+            if (sz < 16 || fread(fmt, 1, 16, *f) != 16) {
+                break;
+            }
             w->channels = rd16(fmt + 2);
             w->sample_rate = rd32(fmt + 4);
             w->bits = rd16(fmt + 14);
-            if (sz > 16) fseek(*f, (long)(sz - 16), SEEK_CUR);
+            if (sz > 16) {
+                fseek(*f, (long)(sz - 16), SEEK_CUR);
+            }
             have_fmt = true;
         } else if (memcmp(ch, "data", 4) == 0) {
             w->data_len = sz;
             w->data_off = ftell(*f);   /* not a fixed 44: chunks before it vary */
-            if (!have_fmt || w->bits != 16 || w->channels < 1 || w->channels > 2) break;
+            if (!have_fmt || w->bits != 16 || w->channels < 1 || w->channels > 2) {
+                break;
+            }
             return true;
         } else {
             fseek(*f, (long)((sz + 1) & ~1u), SEEK_CUR);
@@ -565,18 +738,26 @@ static bool wav_open(const char *path, FILE **f, wav_t *w)
 
 /* ================= player ================= */
 
-typedef enum { PL_STOPPED, PL_PLAYING, PL_PAUSED } play_state_t;
-typedef enum { REP_OFF, REP_ALL, REP_ONE } repeat_t;
+typedef enum {
+    PL_STOPPED,
+    PL_PLAYING,
+    PL_PAUSED
+} play_state_t;
+typedef enum {
+    REP_OFF,
+    REP_ALL,
+    REP_ONE
+} repeat_t;
 
 /* The order tracks are played in, which is NOT the order they sit in on the
  * card once shuffle is on. s_order[position] is an index into s_pl, and
  * s_index is a POSITION in that array rather than a track -- so every rule
  * about what comes next, what is disabled and what the queue shows is one
  * question about position, asked once. */
-static int      *s_order;
-static int       s_order_n;
-static bool      s_shuffle;
-static repeat_t  s_repeat = REP_OFF;
+static int *s_order;
+static int s_order_n;
+static bool s_shuffle;
+static repeat_t s_repeat = REP_OFF;
 
 /* Seconds the user asked for, or -1. The decoders own their file handles, so
  * the UI cannot move them itself; it leaves the request here and the playback
@@ -584,19 +765,19 @@ static repeat_t  s_repeat = REP_OFF;
 static volatile int s_seek_req = -1;
 
 static volatile play_state_t s_state;
-static volatile int          s_index;
-static volatile bool         s_stop_req;
-static volatile bool         s_changed;
-static volatile uint32_t     s_pos_sec, s_dur_sec;
-static TaskHandle_t          s_task;
+static volatile int s_index;
+static volatile bool s_stop_req;
+static volatile bool s_changed;
+static volatile uint32_t s_pos_sec, s_dur_sec;
+static TaskHandle_t s_task;
 /* Set by play_task on its way out, cleared by whoever starts the next one.
  * Never cleared by the task itself -- that is the race it exists to close. */
-static volatile bool         s_task_done;
+static volatile bool s_task_done;
 
 EXT_RAM_BSS_ATTR static uint8_t s_buf[CHUNK];
 EXT_RAM_BSS_ATTR static uint8_t s_stereo[CHUNK * 2];
 EXT_RAM_BSS_ATTR static uint8_t s_mp3in[MP3_IN];
-EXT_RAM_BSS_ATTR static short   s_pcm[MP3_PCM];
+EXT_RAM_BSS_ATTR static short s_pcm[MP3_PCM];
 
 /* Write `samples` 16-bit samples, upmixing mono to the codec's stereo channel. */
 /* DECODE AHEAD, AND LET A SMALL TASK POUR IT OUT.
@@ -622,13 +803,14 @@ EXT_RAM_BSS_ATTR static short   s_pcm[MP3_PCM];
 static uint8_t *s_ring;
 static volatile size_t s_ring_head;      /* decoder writes here */
 static volatile size_t s_ring_tail;      /* writer reads here */
-static volatile bool   s_ring_stop;
-static volatile bool   s_writer_parked;  /* not inside a write; see writer_task */
-static TaskHandle_t    s_writer;
+static volatile bool s_ring_stop;
+static volatile bool s_writer_parked;  /* not inside a write; see writer_task */
+static TaskHandle_t s_writer;
 
 static size_t ring_used(void)
 {
-    const size_t h = s_ring_head, t = s_ring_tail;
+    const size_t h = s_ring_head;
+    const size_t t = s_ring_tail;
     return h >= t ? h - t : PCM_RING_BYTES - t + h;
 }
 
@@ -646,7 +828,10 @@ static size_t ring_put(const uint8_t *p, size_t n)
     if (!s_ring) {
         while (n && !s_ring_stop) {
             const size_t wrote = board_audio_play_write(p, n);
-            if (wrote == 0) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+            if (wrote == 0) {
+                vTaskDelay(pdMS_TO_TICKS(2));
+                continue;
+            }
             p += wrote;
             n -= wrote;
         }
@@ -656,13 +841,17 @@ static size_t ring_put(const uint8_t *p, size_t n)
     while (n && !s_ring_stop) {
         const size_t free_bytes = PCM_RING_BYTES - 1 - ring_used();
         if (free_bytes == 0) {
-            if (s_state != PL_PLAYING || s_stop_req || s_changed) break;
+            if (s_state != PL_PLAYING || s_stop_req || s_changed) {
+                break;
+            }
             vTaskDelay(pdMS_TO_TICKS(5));
             continue;
         }
         size_t chunk = n < free_bytes ? n : free_bytes;
         const size_t to_end = PCM_RING_BYTES - s_ring_head;
-        if (chunk > to_end) chunk = to_end;
+        if (chunk > to_end) {
+            chunk = to_end;
+        }
         memcpy(s_ring + s_ring_head, p, chunk);
         s_ring_head = (s_ring_head + chunk) % PCM_RING_BYTES;
         p += chunk;
@@ -692,13 +881,23 @@ static void writer_task(void *arg)
             continue;
         }
         const size_t used = ring_used();
-        if (used == 0) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+        if (used == 0) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            continue;
+        }
         size_t chunk = used;
         const size_t to_end = PCM_RING_BYTES - s_ring_tail;
-        if (chunk > to_end) chunk = to_end;
-        if (chunk > 4096) chunk = 4096;          /* their kSpeakerPlaybackChunkBytes */
+        if (chunk > to_end) {
+            chunk = to_end;
+        }
+        if (chunk > 4096) {
+            chunk = 4096;          /* their kSpeakerPlaybackChunkBytes */
+        }
         const size_t wrote = board_audio_play_write(s_ring + s_ring_tail, chunk);
-        if (wrote == 0) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+        if (wrote == 0) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            continue;
+        }
         s_ring_tail = (s_ring_tail + wrote) % PCM_RING_BYTES;
     }
     s_writer = NULL;
@@ -715,18 +914,23 @@ static void ring_start(void)
 {
     /* PSRAM, because a quarter of a megabyte of internal memory would be
      * absurd for a buffer nothing but memcpy touches. */
-    if (!s_ring) s_ring = heap_caps_malloc(PCM_RING_BYTES, MALLOC_CAP_SPIRAM);
+    if (!s_ring) {
+        s_ring = heap_caps_malloc(PCM_RING_BYTES, MALLOC_CAP_SPIRAM);
+    }
     s_ring_head = s_ring_tail = 0;
     s_ring_stop = false;
-    if (s_ring && !s_writer)
-        xTaskCreatePinnedToCore(writer_task, "musicw", 3072, NULL,
-                                OS_AUDIO_TASK_PRIO, &s_writer, OS_AUDIO_TASK_CORE);
+    if (s_ring && !s_writer) {
+        xTaskCreatePinnedToCore(
+            writer_task, "musicw", 3072, NULL, OS_AUDIO_TASK_PRIO, &s_writer, OS_AUDIO_TASK_CORE);
+    }
 }
 
 static void ring_finish(void)
 {
     s_ring_stop = true;
-    for (int i = 0; i < 100 && s_writer; i++) vTaskDelay(pdMS_TO_TICKS(5));
+    for (int i = 0; i < 100 && s_writer; i++) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
 }
 
 static bool pause_gate(uint32_t rate, bool *open);
@@ -735,14 +939,16 @@ static bool pause_gate(uint32_t rate, bool *open);
  * back: a full ring under a pause. The decoder is nearly always waiting here
  * (it runs ahead of real time), so this is where a pause is noticed -- the
  * codec closes, and what did not fit goes in after the resume, not lost. */
-static void write_pcm(const short *pcm, int samples, int channels,
-                      uint32_t rate, bool *open)
+static void write_pcm(const short *pcm, int samples, int channels, uint32_t rate, bool *open)
 {
     const void *src = pcm;
     size_t want = (size_t)samples * 2;
     if (channels == 1) {
         short *out = (short *)s_stereo;
-        for (int i = 0; i < samples; i++) { out[2 * i] = pcm[i]; out[2 * i + 1] = pcm[i]; }
+        for (int i = 0; i < samples; i++) {
+            out[2 * i] = pcm[i];
+            out[2 * i + 1] = pcm[i];
+        }
         src = s_stereo;
         want = (size_t)samples * 4;
     }
@@ -751,7 +957,10 @@ static void write_pcm(const short *pcm, int samples, int channels,
         const size_t put = ring_put(p, want);
         p += put;
         want -= put;
-        if (want) while (pause_gate(rate, open) && !s_stop_req && !s_changed) {}
+        if (want) {
+            while (pause_gate(rate, open) && !s_stop_req && !s_changed) {
+            }
+        }
     }
 }
 
@@ -768,15 +977,19 @@ static void set_fmt(const char *codec, uint32_t rate, uint32_t kbps, uint32_t bi
     char r[16];
     /* 44100 -> "44,1 kHz", 16000 -> "16 kHz". The comma is the decimal mark in
      * every language this ships in. */
-    if (rate % 1000 == 0) snprintf(r, sizeof r, "%u kHz", (unsigned)(rate / 1000));
-    else snprintf(r, sizeof r, "%u,%u kHz", (unsigned)(rate / 1000),
-                  (unsigned)((rate % 1000) / 100));
+    if (rate % 1000 == 0) {
+        snprintf(r, sizeof r, "%u kHz", (unsigned)(rate / 1000));
+    } else {
+        snprintf(r, sizeof r, "%u,%u kHz", (unsigned)(rate / 1000), (unsigned)((rate % 1000) / 100));
+    }
 
-    if (kbps) snprintf(s_fmt, sizeof s_fmt, "%s  ·  %u kbps  ·  %s", codec,
-                       (unsigned)kbps, r);
-    else if (bits) snprintf(s_fmt, sizeof s_fmt, "%s  ·  %u bits  ·  %s", codec,
-                            (unsigned)bits, r);
-    else snprintf(s_fmt, sizeof s_fmt, "%s  ·  %s", codec, r);
+    if (kbps) {
+        snprintf(s_fmt, sizeof s_fmt, "%s  ·  %u kbps  ·  %s", codec, (unsigned)kbps, r);
+    } else if (bits) {
+        snprintf(s_fmt, sizeof s_fmt, "%s  ·  %u bits  ·  %s", codec, (unsigned)bits, r);
+    } else {
+        snprintf(s_fmt, sizeof s_fmt, "%s  ·  %s", codec, r);
+    }
 }
 
 /* Pause hands the codec back.
@@ -791,14 +1004,18 @@ static void set_fmt(const char *codec, uint32_t rate, uint32_t kbps, uint32_t bi
 static bool pause_gate(uint32_t rate, bool *open)
 {
     if (s_state != PL_PAUSED) {
-        if (!*open) { board_audio_play_start(rate); *open = true; }
+        if (!*open) {
+            board_audio_play_start(rate);
+            *open = true;
+        }
         return false;
     }
     if (*open) {
         /* Not under a write that is still in flight: the writer parks within
          * one 4 KB chunk (~25 ms) of seeing the pause. Bounded all the same. */
-        for (int i = 0; i < 50 && s_writer && !s_writer_parked; i++)
+        for (int i = 0; i < 50 && s_writer && !s_writer_parked; i++) {
             vTaskDelay(pdMS_TO_TICKS(10));
+        }
         board_audio_play_stop();
         *open = false;
     }
@@ -810,7 +1027,9 @@ static void play_wav_file(const char *path)
 {
     FILE *f = NULL;
     wav_t w = {0};
-    if (!wav_open(path, &f, &w)) return;
+    if (!wav_open(path, &f, &w)) {
+        return;
+    }
 
     uint32_t bps = w.sample_rate * w.channels * 2;
     s_dur_sec = bps ? w.data_len / bps : 0;
@@ -821,7 +1040,9 @@ static void play_wav_file(const char *path)
 
     uint32_t done = 0;
     while (!s_stop_req && !s_changed) {
-        if (pause_gate(w.sample_rate, &open)) continue;
+        if (pause_gate(w.sample_rate, &open)) {
+            continue;
+        }
 
         /* PCM is a flat array of samples, so a second IS a byte offset and the
          * seek lands exactly where it says. */
@@ -829,32 +1050,78 @@ static void play_wav_file(const char *path)
         if (want >= 0) {
             s_seek_req = -1;
             uint32_t at = (uint32_t)want * bps;
-            if (at > w.data_len) at = w.data_len;
+            if (at > w.data_len) {
+                at = w.data_len;
+            }
             if (fseek(f, (long)(w.data_off + at), SEEK_SET) == 0) {
                 done = at;
                 s_pos_sec = bps ? done / bps : 0;
             }
         }
         size_t n = fread(s_buf, 1, sizeof(s_buf), f);
-        if (n == 0) break;
+        if (n == 0) {
+            break;
+        }
         write_pcm((const short *)s_buf, (int)(n / 2), w.channels, w.sample_rate, &open);
         done += n;
-        if (bps) s_pos_sec = done / bps;
+        if (bps) {
+            s_pos_sec = done / bps;
+        }
     }
     fclose(f);
     ring_finish();
     /* Only if this track still holds the codec. Stopped while paused, it is
      * already closed -- and by now an alarm may own it, and closing it would
      * cut the ringing tone. */
-    if (open) board_audio_play_stop();
+    if (open) {
+        board_audio_play_stop();
+    }
+}
+
+/* Takes the pending seek: the byte offset for that second at the first
+ * frame's bitrate. True when the file moved there (`consumed` is the new
+ * offset); the read buffer is then stale. */
+static bool mp3_seek(
+    FILE *f, uint32_t id3_skip, uint32_t audio_bytes, uint32_t bitrate, int want, uint32_t *consumed)
+{
+    s_seek_req = -1;
+    uint32_t at = (uint32_t)(((uint64_t)want * bitrate) / 8);
+    if (at > audio_bytes) {
+        at = audio_bytes;
+    }
+    if (fseek(f, (long)id3_skip + (long)at, SEEK_SET) != 0) {
+        return false;
+    }
+    *consumed = at;
+    s_pos_sec = (uint32_t)want;
+    return true;
+}
+
+/* The first decoded frame opens the codec and fixes the format shown. */
+static void mp3_first_frame(const MP3FrameInfo *fi, uint32_t audio_bytes, uint32_t *rate, uint32_t *bitrate)
+{
+    *rate = (uint32_t)fi->samprate;
+    board_audio_play_start(*rate);
+    ring_start();
+    *bitrate = (uint32_t)fi->bitrate;
+    /* The FIRST frame's bitrate. On a VBR file the later ones differ,
+     * and a number that flickers while you look at it is worse than one
+     * that is right about how the file starts. */
+    set_fmt("MP3", (uint32_t)fi->samprate, *bitrate / 1000, 0);
+    s_dur_sec = *bitrate ? (uint32_t)(((uint64_t)audio_bytes * 8) / *bitrate) : 0;
 }
 
 static void play_mp3_file(const char *path, uint32_t id3_skip)
 {
     FILE *f = fopen(path, "rb");
-    if (!f) return;
+    if (!f) {
+        return;
+    }
     HMP3Decoder dec = MP3InitDecoder();
-    if (!dec) { fclose(f); return; }
+    if (!dec) {
+        fclose(f);
+        return;
+    }
 
     fseek(f, 0, SEEK_END);
     long fsize = ftell(f);
@@ -864,7 +1131,9 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
     uint8_t *rp = s_mp3in;
     int left = 0;
     bool started = false;
-    uint32_t bitrate = 0, consumed = 0, rate = 0;
+    uint32_t bitrate = 0;
+    uint32_t consumed = 0;
+    uint32_t rate = 0;
     s_pos_sec = 0;
     s_dur_sec = 0;
 
@@ -872,8 +1141,13 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
         /* Rate is only known after the first frame, so the gate cannot reopen
          * the device until then -- which is fine: `started` is false until the
          * same moment, and nothing has been written yet either. */
-        if (started && pause_gate((uint32_t)rate, &started)) continue;
-        if (!started && s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
+        if (started && pause_gate((uint32_t)rate, &started)) {
+            continue;
+        }
+        if (!started && s_state == PL_PAUSED) {
+            vTaskDelay(pdMS_TO_TICKS(60));
+            continue;
+        }
 
         /* Seek by byte offset, which needs the bitrate -- so nothing can be
          * asked for until the first frame has been decoded.
@@ -884,17 +1158,10 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
          * cost of not building a seek table, which would mean reading the whole
          * file before playing a note of it. MP3FindSyncWord below re-aligns to
          * a frame boundary either way, so the landing is always clean audio. */
-        int want = s_seek_req;
-        if (want >= 0 && started && bitrate) {
-            s_seek_req = -1;
-            uint32_t at = (uint32_t)(((uint64_t)want * bitrate) / 8);
-            if (at > audio_bytes) at = audio_bytes;
-            if (fseek(f, (long)id3_skip + (long)at, SEEK_SET) == 0) {
-                left = 0;
-                rp = s_mp3in;
-                consumed = at;
-                s_pos_sec = (uint32_t)want;
-            }
+        const int want = s_seek_req;
+        if (want >= 0 && started && bitrate && mp3_seek(f, id3_skip, audio_bytes, bitrate, want, &consumed)) {
+            left = 0;
+            rp = s_mp3in;
         }
 
         if (left < MP3_IN / 2) {                    /* top the buffer up */
@@ -902,11 +1169,18 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
             rp = s_mp3in;
             size_t got = fread(s_mp3in + left, 1, (size_t)(MP3_IN - left), f);
             left += (int)got;
-            if (got == 0 && left == 0) break;       /* end of file */
+            if (got == 0 && left == 0) {
+                break;       /* end of file */
+            }
         }
 
         int off = MP3FindSyncWord(rp, left);
-        if (off < 0) { consumed += (uint32_t)left; left = 0; rp = s_mp3in; continue; }
+        if (off < 0) {
+            consumed += (uint32_t)left;
+            left = 0;
+            rp = s_mp3in;
+            continue;
+        }
         rp += off;
         left -= off;
         consumed += (uint32_t)off;
@@ -916,27 +1190,26 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
         consumed += (uint32_t)(before - left);
 
         if (err) {
-            if (err == ERR_MP3_INDATA_UNDERFLOW || err == ERR_MP3_MAINDATA_UNDERFLOW) continue;
-            if (left > 0) { rp++; left--; }         /* corrupt frame: resync */
+            if (err == ERR_MP3_INDATA_UNDERFLOW || err == ERR_MP3_MAINDATA_UNDERFLOW) {
+                continue;
+            }
+            if (left > 0) {
+                rp++;
+                left--;
+            }         /* corrupt frame: resync */
             continue;
         }
 
         MP3FrameInfo fi;
         MP3GetLastFrameInfo(dec, &fi);
         if (!started) {
-            rate = (uint32_t)fi.samprate;
-            board_audio_play_start(rate);
-            ring_start();
-            bitrate = (uint32_t)fi.bitrate;
-            /* The FIRST frame's bitrate. On a VBR file the later ones differ,
-             * and a number that flickers while you look at it is worse than one
-             * that is right about how the file starts. */
-            set_fmt("MP3", (uint32_t)fi.samprate, bitrate / 1000, 0);
-            s_dur_sec = bitrate ? (uint32_t)(((uint64_t)audio_bytes * 8) / bitrate) : 0;
+            mp3_first_frame(&fi, audio_bytes, &rate, &bitrate);
             started = true;
         }
         write_pcm(s_pcm, fi.outputSamps, fi.nChans, rate, &started);
-        if (bitrate) s_pos_sec = (uint32_t)(((uint64_t)consumed * 8) / bitrate);
+        if (bitrate) {
+            s_pos_sec = (uint32_t)(((uint64_t)consumed * 8) / bitrate);
+        }
     }
 
     MP3FreeDecoder(dec);
@@ -949,23 +1222,30 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
      * who usually asks -- an alarm -- is waiting for the codec meanwhile
      * (the writer has parked anyway, so the ring would not drain). Nor with
      * the codec closed by a pause: there is nothing to drain it into. */
-    for (int i = 0; i < 400 && ring_used() > 0 && !s_stop_req && started; i++)
+    for (int i = 0; i < 400 && ring_used() > 0 && !s_stop_req && started; i++) {
         vTaskDelay(pdMS_TO_TICKS(5));
+    }
     ring_finish();
 
-    if (started) board_audio_play_stop();
-
+    if (started) {
+        board_audio_play_stop();
+    }
 }
 
 /* The track at a position in the play order, or -1. */
 static int track_at(int pos)
 {
-    if (!s_order || pos < 0 || pos >= s_order_n) return -1;
+    if (!s_order || pos < 0 || pos >= s_order_n) {
+        return -1;
+    }
     int t = s_order[pos];
     return (t >= 0 && t < s_pl_count) ? t : -1;
 }
 
-static int cur_track(void) { return track_at(s_index); }
+static int cur_track(void)
+{
+    return track_at(s_index);
+}
 
 /* Rebuild the play order. Straight through when shuffle is off; a shuffled
  * deck when it is on, with whatever is playing moved to the position it is
@@ -974,10 +1254,14 @@ static int cur_track(void) { return track_at(s_index); }
 static void rebuild_order(int keep_track)
 {
     int *n = realloc(s_order, (size_t)(s_pl_count > 0 ? s_pl_count : 1) * sizeof(int));
-    if (!n) return;
+    if (!n) {
+        return;
+    }
     s_order = n;
     s_order_n = s_pl_count;
-    for (int i = 0; i < s_order_n; i++) s_order[i] = i;
+    for (int i = 0; i < s_order_n; i++) {
+        s_order[i] = i;
+    }
 
     if (s_shuffle && s_order_n > 1) {
         for (int i = s_order_n - 1; i > 0; i--) {   /* Fisher-Yates */
@@ -985,14 +1269,20 @@ static void rebuild_order(int keep_track)
              * is also what the Calculator's Rand key already uses, so there is
              * one source of randomness in the tree rather than two. */
             int j = rand() % (i + 1);
-            int t = s_order[i]; s_order[i] = s_order[j]; s_order[j] = t;
+            int t = s_order[i];
+            s_order[i] = s_order[j];
+            s_order[j] = t;
         }
     }
     if (keep_track >= 0) {
         for (int i = 0; i < s_order_n; i++) {
-            if (s_order[i] != keep_track) continue;
+            if (s_order[i] != keep_track) {
+                continue;
+            }
             int at = (s_index >= 0 && s_index < s_order_n) ? s_index : 0;
-            int t = s_order[at]; s_order[at] = s_order[i]; s_order[i] = t;
+            int t = s_order[at];
+            s_order[at] = s_order[i];
+            s_order[i] = t;
             s_index = at;
             break;
         }
@@ -1005,8 +1295,12 @@ static void rebuild_order(int keep_track)
  * still step out either way. */
 static bool can_step(int dir)
 {
-    if (s_order_n <= 0) return false;
-    if (s_repeat == REP_ALL) return s_order_n > 1;
+    if (s_order_n <= 0) {
+        return false;
+    }
+    if (s_repeat == REP_ALL) {
+        return s_order_n > 1;
+    }
     int to = s_index + dir;
     return to >= 0 && to < s_order_n;
 }
@@ -1024,7 +1318,7 @@ static bool can_step(int dir)
  * The task raises a flag; a timer that lives as long as playback, rather than
  * as long as the now-playing view, lowers it on the right thread. */
 static volatile bool s_np_dirty;
-static lv_timer_t   *s_np_timer;
+static lv_timer_t *s_np_timer;
 static void publish_np(void);
 
 static void np_tick(lv_timer_t *t)
@@ -1044,18 +1338,31 @@ static void play_task(void *arg)
     while (!s_stop_req) {
         pl_lock();
         int ti = cur_track();
-        if (ti < 0) { pl_unlock(); break; }
+        if (ti < 0) {
+            pl_unlock();
+            break;
+        }
         track_t t = s_pl[ti];                   /* copy: the browser may realloc */
         char path[PATHBUF * 2];
         snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t.file);
         pl_unlock();
 
-        if (t.is_mp3) play_mp3_file(path, t.id3_skip);
-        else          play_wav_file(path);
+        if (t.is_mp3) {
+            play_mp3_file(path, t.id3_skip);
+        } else {
+            play_wav_file(path);
+        }
 
-        if (s_stop_req) break;
-        if (s_changed) { s_changed = false; continue; }
-        if (s_repeat == REP_ONE) continue;          /* same position again */
+        if (s_stop_req) {
+            break;
+        }
+        if (s_changed) {
+            s_changed = false;
+            continue;
+        }
+        if (s_repeat == REP_ONE) {
+            continue;          /* same position again */
+        }
         /* UNDER THE LOCK, because this is a read-modify-write and the UI can
          * assign s_index at any moment. `volatile` stops the compiler caching
          * it and does nothing at all about two writers: a track ending at the
@@ -1066,9 +1373,14 @@ static void play_task(void *arg)
          * s_order_n, not s_count: browsing to another folder while a track
          * plays changes what is on screen, never what is in the queue. */
         pl_lock();
-        if (s_index + 1 < s_order_n) s_index++;
-        else if (s_repeat == REP_ALL) s_index = 0;
-        else { pl_unlock(); break; }
+        if (s_index + 1 < s_order_n) {
+            s_index++;
+        } else if (s_repeat == REP_ALL) {
+            s_index = 0;
+        } else {
+            pl_unlock();
+            break;
+        }
         pl_unlock();
         s_np_dirty = true;
     }
@@ -1098,10 +1410,13 @@ static void play_task(void *arg)
 static void player_adopt_folder(void)
 {
     pl_lock();
-    track_t *n = heap_caps_realloc(s_pl, (size_t)(s_count > 0 ? s_count : 1) * sizeof(track_t), MALLOC_CAP_SPIRAM);
+    track_t *n =
+        heap_caps_realloc(s_pl, (size_t)(s_count > 0 ? s_count : 1) * sizeof(track_t), MALLOC_CAP_SPIRAM);
     if (n) {
         s_pl = n;
-        for (int i = 0; i < s_count; i++) s_pl[i] = s_tracks[i];
+        for (int i = 0; i < s_count; i++) {
+            s_pl[i] = s_tracks[i];
+        }
         s_pl_count = s_count;
         ++s_pl_generation;
         strlcpy(s_pl_dir, s_dir, sizeof(s_pl_dir));
@@ -1111,18 +1426,20 @@ static void player_adopt_folder(void)
     pl_unlock();
 }
 
-static void publish_np(void);
-
 static void np_seek_cb(uint32_t elapsed)
 {
-    if (!s_task || s_task_done || s_state == PL_STOPPED || !s_dur_sec) return;
+    if (!s_task || s_task_done || s_state == PL_STOPPED || !s_dur_sec) {
+        return;
+    }
     s_seek_req = (int)(elapsed > s_dur_sec ? s_dur_sec : elapsed);
 }
 
 /* Play the track at a POSITION in the order. */
 static void player_start_pos(int pos)
 {
-    if (pos < 0 || pos >= s_order_n) return;
+    if (pos < 0 || pos >= s_order_n) {
+        return;
+    }
     s_index = pos;
     s_seek_req = -1;
     os_nowplaying_set_seek(np_seek_cb);
@@ -1131,10 +1448,19 @@ static void player_start_pos(int pos)
      * here -- on the UI side, after the announcement -- and a fresh one is
      * started below. Reaping it here rather than in the task is the whole
      * point: see the note at the end of play_task(). */
-    if (s_task != NULL && s_task_done) s_task = NULL;
+    if (s_task != NULL && s_task_done) {
+        s_task = NULL;
+    }
 
-    if (!s_np_timer) s_np_timer = lv_timer_create(np_tick, 250, NULL);
-    if (s_task != NULL) { s_changed = true; s_state = PL_PLAYING; publish_np(); return; }
+    if (!s_np_timer) {
+        s_np_timer = lv_timer_create(np_tick, 250, NULL);
+    }
+    if (s_task != NULL) {
+        s_changed = true;
+        s_state = PL_PLAYING;
+        publish_np();
+        return;
+    }
     s_task_done = false;
     s_stop_req = false;
     s_changed = false;
@@ -1142,8 +1468,7 @@ static void player_start_pos(int pos)
     /* Decode and drain the PCM ring on LVGL's core, above the UI priority.
      * Both tasks block while waiting for data or the codec, leaving time for
      * drawing without letting a screen frame interrupt the audio stream. */
-    xTaskCreatePinnedToCore(play_task, "music", 8192, NULL,
-                            OS_AUDIO_TASK_PRIO, &s_task, OS_AUDIO_TASK_CORE);
+    xTaskCreatePinnedToCore(play_task, "music", 8192, NULL, OS_AUDIO_TASK_PRIO, &s_task, OS_AUDIO_TASK_CORE);
     publish_np();
 }
 
@@ -1152,8 +1477,12 @@ static void player_start_pos(int pos)
  * rather than reshuffling around it. */
 static void player_start(int track)
 {
-    for (int i = 0; i < s_order_n; i++)
-        if (s_order[i] == track) { player_start_pos(i); return; }
+    for (int i = 0; i < s_order_n; i++) {
+        if (s_order[i] == track) {
+            player_start_pos(i);
+            return;
+        }
+    }
 }
 
 #include "music_ui.inc"

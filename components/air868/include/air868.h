@@ -25,10 +25,15 @@
 extern "C" {
 #endif
 
-#define AIR_CHIPS 58   /* chip bytes read after the 0x5599 match */
+#define AIR_CHIPS  58   /* chip bytes read after the 0x5599 match */
 #define AIR_NO_ALT (-9999)
 
-typedef enum { AIR_NONE, AIR_FLARM, AIR_ADSL, AIR_FANET } air_kind_t;
+typedef enum {
+    AIR_NONE,
+    AIR_FLARM,
+    AIR_ADSL,
+    AIR_FANET
+} air_kind_t;
 
 typedef struct {
     air_kind_t kind;

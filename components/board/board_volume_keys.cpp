@@ -25,7 +25,9 @@ extern "C" bool board_volume_keys_start(void)
 }
 extern "C" bool board_volume_keys_read(bool *up, bool *down)
 {
-    if (!ready || !up || !down) return false;
+    if (!ready || !up || !down) {
+        return false;
+    }
     *up = gpio_get_level((gpio_num_t)buttons::kEsp32p4Boot) == 0;
     *down = gpio_get_level((gpio_num_t)buttons::kKey) == 0;
     return true;

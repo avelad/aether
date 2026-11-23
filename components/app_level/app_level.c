@@ -54,7 +54,7 @@
 /* How long the reading must hold at zero before the screen commits to green. */
 #define LEVEL_DWELL_US (1000 * 1000LL)
 /* Displayed to the nearest degree, so "shows 0" is anything under half of one. */
-#define LEVEL_EPS_DEG  0.5f
+#define LEVEL_EPS_DEG 0.5f
 
 /* Flat view above this |z|, surface view below — with a gap between the two
  * thresholds so a device held near the boundary does not swap between two
@@ -68,13 +68,15 @@
 
 #include "app_level_i18n_T.inc"
 
-
 static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
-static const char *level_name(void) { return T(T_NAME); }
+static const char *level_name(void)
+{
+    return T(T_NAME);
+}
 
 /* Palette. The green is iOS's, because this is the one screen where the colour
  * *is* the readout and a muddy green reads as "nearly". */
@@ -84,38 +86,46 @@ static const char *level_name(void) { return T(T_NAME); }
 #define COL_GREEN   0x30d158
 #define COL_GREEN_F 0x26bd4b
 
-static lv_obj_t   *s_root;
-static lv_obj_t   *s_plane;      /* surface view: the tilting half-plane      */
-static lv_obj_t   *s_edge;       /* its bright top edge — the horizon itself  */
-static lv_obj_t   *s_ref_l;      /* the two fixed marks the horizon aims for  */
-static lv_obj_t   *s_ref_r;
-static lv_obj_t   *s_ring;       /* flat view: the fixed target ring          */
-static lv_obj_t   *s_bubble;     /* flat view: the bubble that moves          */
-static lv_obj_t   *s_deg;        /* the number, always dead centre            */
-static lv_obj_t   *s_hint;
+static lv_obj_t *s_root;
+static lv_obj_t *s_plane;      /* surface view: the tilting half-plane      */
+static lv_obj_t *s_edge;       /* its bright top edge — the horizon itself  */
+static lv_obj_t *s_ref_l;      /* the two fixed marks the horizon aims for  */
+static lv_obj_t *s_ref_r;
+static lv_obj_t *s_ring;       /* flat view: the fixed target ring          */
+static lv_obj_t *s_bubble;     /* flat view: the bubble that moves          */
+static lv_obj_t *s_deg;        /* the number, always dead centre            */
+static lv_obj_t *s_hint;
 static lv_timer_t *s_timer;
 
 /* Gravity, as svc_motion last reported it: a unit vector, already filtered. */
 static float s_ax, s_ay, s_az;
-static bool  s_flat = true;
-static bool  s_green;
+static bool s_flat = true;
+static bool s_green;
 static int64_t s_zero_since_us;
 
 /* Tap-to-zero. An IMU is soldered to a board inside a case; a couple of degrees
  * of mounting offset is normal, and without this the app would read 2 degrees on
  * a surface a real level calls flat, and never go green. */
 static float s_off_flat_x, s_off_flat_y, s_off_surface;
-static bool  s_zeroed;
+static bool s_zeroed;
 
 static float clampf(float v, float lo, float hi)
 {
-    return v < lo ? lo : (v > hi ? hi : v);
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
 }
 
 static void zero_load(void)
 {
     nvs_handle_t h;
-    if (nvs_open("level", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_open("level", NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
     float buf[3];
     size_t len = sizeof(buf);
     if (nvs_get_blob(h, "zero", buf, &len) == ESP_OK && len == sizeof(buf)) {
@@ -130,7 +140,9 @@ static void zero_load(void)
 static void zero_save(void)
 {
     nvs_handle_t h;
-    if (nvs_open("level", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_open("level", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
     float buf[3] = {s_off_flat_x, s_off_flat_y, s_off_surface};
     nvs_set_blob(h, "zero", buf, sizeof(buf));
     nvs_commit(h);
@@ -144,30 +156,43 @@ static void zero_save(void)
 static void screen_axes(float bx, float by, float *right, float *top)
 {
     const float a = (float)os_ui_rotation_applied() / RAD2DEG;
-    const float c = cosf(a), s = sinf(a);
-    *top   = bx * c - by * s;
+    const float c = cosf(a);
+    const float s = sinf(a);
+    *top = bx * c - by * s;
     *right = bx * s + by * c;
 }
 
 /* The angles both views are built from. Returns false when there is no IMU. */
-static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy,
-                        float *out_roll, float *out_pitch)
+static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy, float *out_roll, float *out_pitch)
 {
     motion_state_t st;
     svc_motion_get(&st);
-    if (!st.imu || !st.attitude_valid) return false;
+    if (!st.imu || !st.attitude_valid) {
+        return false;
+    }
     s_ax = st.up[0];
     s_ay = st.up[1];
     s_az = st.up[2];
 
     float n = sqrtf(s_ax * s_ax + s_ay * s_ay + s_az * s_az);
-    if (n < 0.1f) return false;         /* free fall, or a sensor that gave up */
-    float nx = s_ax / n, ny = s_ay / n, nz = s_az / n;
+    if (n < 0.1f) {
+        return false;         /* free fall, or a sensor that gave up */
+    }
+    float nx = s_ax / n;
+    float ny = s_ay / n;
+    float nz = s_az / n;
 
     /* Which view. Hysteresis, so the boundary is sticky. */
     float az_abs = fabsf(nz);
-    if (s_flat) { if (az_abs < FLAT_EXIT)  s_flat = false; }
-    else        { if (az_abs > FLAT_ENTER) s_flat = true;  }
+    if (s_flat) {
+        if (az_abs < FLAT_EXIT) {
+            s_flat = false;
+        }
+    } else {
+        if (az_abs > FLAT_ENTER) {
+            s_flat = true;
+        }
+    }
 
     /* Flat: how far off horizontal, and which way the bubble runs. The bubble
      * rises to the HIGH side, and `up` leans toward the high side, so it moves
@@ -176,7 +201,8 @@ static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy,
      * change of rotation. Verified: right edge raised, bubble right; top edge
      * raised, bubble up. */
     *out_flat_tilt = acosf(clampf(az_abs, 0.0f, 1.0f)) * RAD2DEG;
-    float r_right, r_top;
+    float r_right;
+    float r_top;
     screen_axes(nx - s_off_flat_x, ny - s_off_flat_y, &r_right, &r_top);
     *out_dx = r_right;
     *out_dy = r_top;
@@ -186,7 +212,8 @@ static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy,
      * be able to lay any edge against a shelf. Turned clockwise, `up` swings
      * left on the screen, so the angle is negative and the horizon, drawn
      * rotated by it, stays level with the world. Verified at -33 degrees. */
-    float right, top;
+    float right;
+    float top;
     screen_axes(nx, ny, &right, &top);
     float roll = atan2f(right, top) * RAD2DEG;
     roll -= 90.0f * roundf(roll / 90.0f);
@@ -202,27 +229,32 @@ static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy,
 
 static void paint(bool green)
 {
-    if (s_green == green) return;
+    if (s_green == green) {
+        return;
+    }
     s_green = green;
-    lv_obj_set_style_bg_color(s_root, lv_color_hex(green ? COL_GREEN : COL_BG),
-                              LV_PART_MAIN);
-    if (s_plane)
-        lv_obj_set_style_bg_color(s_plane,
-                                  lv_color_hex(green ? COL_GREEN_F : COL_FILL),
-                                  LV_PART_MAIN);
-    if (s_bubble)
-        lv_obj_set_style_bg_color(s_bubble,
-                                  lv_color_hex(green ? COL_GREEN_F : COL_FILL),
-                                  LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_root, lv_color_hex(green ? COL_GREEN : COL_BG), LV_PART_MAIN);
+    if (s_plane) {
+        lv_obj_set_style_bg_color(s_plane, lv_color_hex(green ? COL_GREEN_F : COL_FILL), LV_PART_MAIN);
+    }
+    if (s_bubble) {
+        lv_obj_set_style_bg_color(s_bubble, lv_color_hex(green ? COL_GREEN_F : COL_FILL), LV_PART_MAIN);
+    }
     /* A short tick the instant it commits, so you can read a level you are
      * holding against something above your head. */
-    if (green) os_haptic_click();
+    if (green) {
+        os_haptic_click();
+    }
 }
 
 static void update_cb(lv_timer_t *t)
 {
     (void)t;
-    float tilt, dx, dy, roll, pitch;
+    float tilt;
+    float dx;
+    float dy;
+    float roll;
+    float pitch;
     if (!read_angles(&tilt, &dx, &dy, &roll, &pitch)) {
         lv_label_set_text(s_deg, T(T_NOSENSOR));
         /* Prose, so it needs the UI face: Montserrat has no accents, and this
@@ -256,11 +288,9 @@ static void update_cb(lv_timer_t *t)
         lv_obj_set_hidden(s_ring, true);
         lv_obj_set_hidden(s_bubble, true);
 
-        int32_t dy_px = (int32_t)clampf(pitch * PITCH_PX_PER_DEG,
-                                        (float)(-h / 2), (float)(h / 2));
+        int32_t dy_px = (int32_t)clampf(pitch * PITCH_PX_PER_DEG, (float)-h / 2.0f, (float)h / 2.0f);
         lv_obj_align(s_plane, LV_ALIGN_TOP_MID, 0, h / 2 + dy_px);
-        lv_obj_set_style_transform_rotation(s_plane, (int32_t)(roll * 10.0f),
-                                            LV_PART_MAIN);
+        lv_obj_set_style_transform_rotation(s_plane, (int32_t)(roll * 10.0f), LV_PART_MAIN);
         shown = roll;
     }
 
@@ -279,7 +309,9 @@ static void update_cb(lv_timer_t *t)
      * the line's height. See docs/apps/README.md. */
     int64_t now = esp_timer_get_time();
     if (fabsf(shown) < LEVEL_EPS_DEG) {
-        if (s_zero_since_us == 0) s_zero_since_us = now;
+        if (s_zero_since_us == 0) {
+            s_zero_since_us = now;
+        }
         paint(now - s_zero_since_us >= LEVEL_DWELL_US);
     } else {
         s_zero_since_us = 0;
@@ -297,10 +329,13 @@ static void tap_cb(lv_event_t *e)
         s_zeroed = false;
     } else {
         float n = sqrtf(s_ax * s_ax + s_ay * s_ay + s_az * s_az);
-        if (n < 0.1f) return;
+        if (n < 0.1f) {
+            return;
+        }
         s_off_flat_x = s_ax / n;
         s_off_flat_y = s_ay / n;
-        float right, top;
+        float right;
+        float top;
         screen_axes(s_ax / n, s_ay / n, &right, &top);
         float roll = atan2f(right, top) * RAD2DEG;
         s_off_surface = roll - 90.0f * roundf(roll / 90.0f);
@@ -329,7 +364,8 @@ static void build_face(lv_obj_t *root)
     /* Oversized on purpose: it pivots about its own top-centre, and at the 45
      * degrees where this view hands over to the flat one, a screen-sized rect
      * would swing its corners into frame. */
-    int32_t pw = (int32_t)(w * 2.6f), ph = (int32_t)(h * 1.8f);
+    int32_t pw = (int32_t)(w * 2.6f);
+    int32_t ph = (int32_t)(h * 1.8f);
     s_plane = lv_obj_create(root);
     lv_obj_set_size(s_plane, pw, ph);
     lv_obj_set_style_bg_color(s_plane, lv_color_hex(COL_FILL), LV_PART_MAIN);
@@ -363,9 +399,12 @@ static void build_face(lv_obj_t *root)
         lv_obj_set_style_radius(m, 4, LV_PART_MAIN);
         lv_obj_set_scrollable(m, false);
         lv_obj_set_clickable(m, false);
-        lv_obj_align(m, i ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID,
-                     i ? -28 : 28, 0);
-        if (i) s_ref_r = m; else s_ref_l = m;
+        lv_obj_align(m, i ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, i ? -28 : 28, 0);
+        if (i) {
+            s_ref_r = m;
+        } else {
+            s_ref_l = m;
+        }
     }
 
     /* --- flat view ------------------------------------------------------ */
@@ -404,7 +443,9 @@ static void build_face(lv_obj_t *root)
     lv_obj_align(s_hint, LV_ALIGN_BOTTOM_MID, 0, -24);
     lv_label_set_text(s_hint, T(s_zeroed ? T_ZEROED : T_TAP_ZERO));
 
-    if (s_timer) lv_timer_delete(s_timer);
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+    }
     s_timer = lv_timer_create(update_cb, 50, NULL);
 }
 
@@ -413,9 +454,10 @@ static bool s_was_wide;
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
-    if (wide == s_was_wide || !s_root) return;
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    if (wide == s_was_wide || !s_root) {
+        return;
+    }
     s_was_wide = wide;
     lv_obj_clean(s_root);
     build_face(s_root);
@@ -432,8 +474,7 @@ static void on_create(lv_obj_t *root)
     /* The motion service holds the IMU awake while anyone acquires it. */
     svc_motion_acquire();
     s_root = root;
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) >
-                 lv_display_get_vertical_resolution(NULL);
+    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     s_flat = true;
     s_zero_since_us = 0;
     zero_load();
@@ -445,7 +486,10 @@ static void on_destroy(void)
 {
     os_power_wake_unlock();
     svc_motion_release();
-    if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
+    }
     s_root = s_plane = s_edge = s_ref_l = s_ref_r = NULL;
     s_ring = s_bubble = s_deg = s_hint = NULL;
     s_green = false;
@@ -460,4 +504,7 @@ static const os_app_t LEVEL_APP = {
     .on_destroy = on_destroy,
 };
 
-void app_level_register(void) { os_app_register(&LEVEL_APP); }
+void app_level_register(void)
+{
+    os_app_register(&LEVEL_APP);
+}

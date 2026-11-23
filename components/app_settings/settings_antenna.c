@@ -45,7 +45,9 @@ const char *settings_antenna_status(void)
 
 static void paint(void)
 {
-    if (!s_int || !s_ext) return;
+    if (!s_int || !s_ext) {
+        return;
+    }
     const bool ext = board_lora_antenna() == BOARD_ANT_EXTERNAL;
     lv_obj_set_style_bg_color(s_int, lv_color_hex(ext ? 0x21262d : 0x1f6feb), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_ext, lv_color_hex(ext ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
@@ -86,12 +88,20 @@ static void users_text(char *out, size_t cap)
     out[0] = '\0';
     for (size_t i = 0; i < n; i++) {
         const os_app_t *app = os_app_find(ids[i]);
-        if (!app || !os_app_hardware_present(app)) continue;
-        if (!strcmp(ids[i], "subghz") && board_subghz_radio() != BOARD_SUBGHZ_RADIO_LR2021) continue;
+        if (!app || !os_app_hardware_present(app)) {
+            continue;
+        }
+        if (!strcmp(ids[i], "subghz") && board_subghz_radio() != BOARD_SUBGHZ_RADIO_LR2021) {
+            continue;
+        }
         /* Air traffic is on every board; only its LR2021 half uses this antenna. */
-        if (!strcmp(ids[i], "traffic") && !board_lora_air868_available()) continue;
+        if (!strcmp(ids[i], "traffic") && !board_lora_air868_available()) {
+            continue;
+        }
         k += (size_t)snprintf(out + k, cap > k ? cap - k : 0, "%s%s", k ? " \xC2\xB7 " : "", app->name());
-        if (k >= cap) break;
+        if (k >= cap) {
+            break;
+        }
     }
 }
 
@@ -107,8 +117,7 @@ void settings_antenna_detail(lv_obj_t *root)
     lv_obj_add_event_cb(root, gone_cb, LV_EVENT_DELETE, NULL);
 
     char head[64];
-    snprintf(head, sizeof head, "%s \xC2\xB7 %s", settings_d(D_ANT_RADIO),
-             lr2021 ? "LR2021" : "SX1262");
+    snprintf(head, sizeof head, "%s \xC2\xB7 %s", settings_d(D_ANT_RADIO), lr2021 ? "LR2021" : "SX1262");
     lv_obj_t *c = settings_detail_root(root, settings_page_name(settings_antenna_detail));
     settings_group_head(root, head);
     /* settings_detail_root made the first card; the head belongs above it. */

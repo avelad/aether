@@ -318,6 +318,7 @@ npm run lint -- components/os_ui/os_ui.c   # whole files
 npm run lint -- --all                 # every source of ours, every line
 npm run lint -- --fix ...             # also apply clang-tidy's fixes
 npm run lint -- --skip-unknown        # a file no build here compiles is a note, not a failure
+npm run lint -- --config <file> ...   # another rule file instead of .clang-tidy
 ```
 
 **What it checks.** Two families. *One thing per line*: one declaration per
@@ -326,13 +327,16 @@ nested `?:`, no assignment or `++`/`--` inside a condition, no `else` after
 `return`, and a cognitive-complexity ceiling of 40 per function. *Bugs*:
 `bugprone-*` and the clang static analyzer. The checks left out, and why, are
 listed at the top of `.clang-tidy`. Layout — one statement per line,
-indentation, wrapping — is `.clang-format`'s job, not clang-tidy's.
+indentation, wrapping — is `.clang-format`'s job, not clang-tidy's: every
+source under `components/`, `main/` and `coproc/firmware/` conforms to it, and
+`.clang-format-ignore` lists the generated and vendored files it leaves alone.
+Run esp-clang's `clang-format -i` on the files you change.
 
-**Only the lines you touch.** The tree predates the rules: `--all` reports
-about 12 600 findings over 318 files, 11 000 of them missing braces. So the
-default reports a finding only when it sits on a line the diff adds or
-changes, and the exit status is 1 when anything is reported. A changed header
-is checked through every source of its component. `--fix` applies fixes to the
+**Only the lines you touch.** `--all` is clean over the whole tree. The
+default still reports a finding only when it sits on a line the diff adds or
+changes, so a run takes seconds and another session's uncommitted work does
+not fail yours; the exit status is 1 when anything is reported. A changed
+header is checked through every source of its component. `--fix` applies fixes to the
 whole file, not just your lines; review the diff before committing it.
 
 **Exceptions.** A finding that is wrong for that line takes a

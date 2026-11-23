@@ -16,17 +16,23 @@
 
 bool os_notes_import(const char *text)
 {
-    if (!text || !board_sd_mounted()) return false;
+    if (!text || !board_sd_mounted()) {
+        return false;
+    }
 
     os_storage_ensure(NOTES_DIR);
 
     char path[128];
     snprintf(path, sizeof path, "%s/%lld.txt", NOTES_DIR, (long long)time(NULL));
     FILE *f = fopen(path, "wb");
-    if (!f) return false;
+    if (!f) {
+        return false;
+    }
     size_t n = strlen(text);
     bool ok = fwrite(text, 1, n, f) == n;
     fclose(f);
-    if (!ok) remove(path);
+    if (!ok) {
+        remove(path);
+    }
     return ok;
 }

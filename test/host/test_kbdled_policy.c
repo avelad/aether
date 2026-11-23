@@ -25,8 +25,9 @@ static void test_listen_is_solid(void)
     assert(os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, 0) == 0);
     in.state[OS_KBDLED_GREEN] = OS_KBDLED_R_LISTEN;
     in.state[OS_KBDLED_ORANGE] = OS_KBDLED_R_LISTEN;
-    for (uint32_t t = 25; t < 2000; t += 25)
+    for (uint32_t t = 25; t < 2000; t += 25) {
         assert(os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, t) == (G | O));
+    }
 }
 
 /* Counters that are already non-zero at boot are history, not news. */
@@ -65,8 +66,14 @@ static void test_held_remote_flickers(void)
     os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, 0);
     int on = 0, off = 0;
     for (uint32_t t = 25; t <= 3000; t += 25) {
-        if (t % 100 == 0) in.events[OS_KBDLED_RED]++;
-        if (os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, t) & R) on++; else off++;
+        if (t % 100 == 0) {
+            in.events[OS_KBDLED_RED]++;
+        }
+        if (os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, t) & R) {
+            on++;
+        } else {
+            off++;
+        }
     }
     /* ~100 ms dark in every 500: a fifth of the time, give or take a tick. */
     assert(off > 0 && on > 3 * off);
@@ -97,7 +104,9 @@ static void test_short_tx_is_held_and_blinks(void)
     uint8_t prev = os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, 1025);
     for (uint32_t t = 1050; t < 1000 + OS_KBDLED_TX_HOLD_MS; t += 25) {
         const uint8_t cur = os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, t);
-        if (cur != prev) toggles++;
+        if (cur != prev) {
+            toggles++;
+        }
         prev = cur;
     }
     assert(toggles >= 4);
@@ -148,8 +157,11 @@ static void test_clock_wrap(void)
     in.state[OS_KBDLED_RED] = OS_KBDLED_R_IDLE;
     /* Still inside the hold on the far side of the wrap: blinking, not stuck. */
     int lit_n = 0;
-    for (uint32_t k = 1; k <= 16; k++)
-        if (os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, t0 + k * 25u) & R) lit_n++;
+    for (uint32_t k = 1; k <= 16; k++) {
+        if (os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, t0 + k * 25u) & R) {
+            lit_n++;
+        }
+    }
     assert(lit_n > 0 && lit_n < 16);
     assert(os_kbdled_policy_step(&p, OS_KBDLED_RADIO, &in, t0 + 2000u) == 0);
 }

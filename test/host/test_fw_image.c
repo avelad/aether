@@ -13,15 +13,30 @@
 #include "fw_image.h"
 
 static int fails;
-#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+#define CHECK(c)                                                \
+    do {                                                        \
+        if (!(c)) {                                             \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); \
+            fails++;                                            \
+        }                                                       \
+    } while (0)
 
-static void put16(uint8_t *p, uint16_t v) { p[0] = v & 0xff; p[1] = v >> 8; }
-static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (v >> (8 * i)) & 0xff; }
+static void put16(uint8_t *p, uint16_t v)
+{
+    p[0] = v & 0xff;
+    p[1] = v >> 8;
+}
+static void put32(uint8_t *p, uint32_t v)
+{
+    for (int i = 0; i < 4; i++) {
+        p[i] = (v >> (8 * i)) & 0xff;
+    }
+}
 
 /* 416 bytes: esp_image_header_t (24) + segment header (8) + esp_app_desc_t
  * (256) + our descriptor (128). */
-static void make(uint8_t *b, uint16_t chip, uint16_t min_rev, uint16_t max_rev,
-                 const char *project, const char *ver, int board, uint16_t cp_chip)
+static void make(uint8_t *b, uint16_t chip, uint16_t min_rev, uint16_t max_rev, const char *project,
+    const char *ver, int board, uint16_t cp_chip)
 {
     memset(b, 0, 416);
     b[0] = 0xE9;                   /* magic */
@@ -53,8 +68,8 @@ static void synthetic(void)
 {
     uint8_t b[416];
     fw_info_t in;
-    const fw_host_t v1 = { FW_BOARD_V1, FW_CHIP_ESP32C6, 100 };
-    const fw_host_t v2 = { FW_BOARD_V2, FW_CHIP_ESP32C5, 300 };
+    const fw_host_t v1 = {FW_BOARD_V1, FW_CHIP_ESP32C6, 100};
+    const fw_host_t v2 = {FW_BOARD_V2, FW_CHIP_ESP32C5, 300};
 
     /* A V1 system: parsed field by field, installable on V1 only. */
     make(b, FW_CHIP_ESP32P4, 100, 199, "aether", "3f1c9a2", FW_BOARD_V1, FW_CHIP_ESP32C6);
@@ -72,9 +87,9 @@ static void synthetic(void)
     CHECK(!fw_image_compatible(&in, &v2));
 
     /* The right board on the wrong silicon: V1 images stop at v1.99. */
-    const fw_host_t v1_rev3 = { FW_BOARD_V1, FW_CHIP_ESP32C6, 301 };
+    const fw_host_t v1_rev3 = {FW_BOARD_V1, FW_CHIP_ESP32C6, 301};
     CHECK(!fw_image_compatible(&in, &v1_rev3));
-    const fw_host_t v1_unknown = { FW_BOARD_V1, FW_CHIP_ESP32C6, -1 };
+    const fw_host_t v1_unknown = {FW_BOARD_V1, FW_CHIP_ESP32C6, -1};
     CHECK(fw_image_compatible(&in, &v1_unknown));
 
     /* A P4 image with no descriptor cannot say which board it is for. */
@@ -171,7 +186,7 @@ static void semver(void)
 
 static void hashed(void)
 {
-    fw_info_t in = { .hash_appended = true };
+    fw_info_t in = {.hash_appended = true};
     CHECK(fw_image_hashed_len(&in, 4840576) == 4840576 - 32);
     CHECK(fw_image_hashed_len(&in, 4840577) == 0);   /* cut short */
     CHECK(fw_image_hashed_len(&in, 64) == 0);         /* too small to be one */
@@ -181,7 +196,10 @@ static void hashed(void)
 static void real(const char *path, fw_kind_t kind, uint16_t chip, uint8_t board)
 {
     FILE *f = fopen(path, "rb");
-    if (f == NULL) { printf("  (skip %s: not built)\n", path); return; }
+    if (f == NULL) {
+        printf("  (skip %s: not built)\n", path);
+        return;
+    }
     uint8_t b[FW_IMAGE_HEAD_BYTES];
     const size_t n = fread(b, 1, sizeof b, f);
     fseek(f, 0, SEEK_END);
@@ -209,12 +227,15 @@ int main(void)
     stamps();
     semver();
     hashed();
-    real("dist/t_display_p4/aether.bin",     FW_KIND_SYSTEM, FW_CHIP_ESP32P4, FW_BOARD_V1);
-    real("dist/t_display_p4_v2/aether.bin",  FW_KIND_SYSTEM, FW_CHIP_ESP32P4, FW_BOARD_V2);
+    real("dist/t_display_p4/aether.bin", FW_KIND_SYSTEM, FW_CHIP_ESP32P4, FW_BOARD_V1);
+    real("dist/t_display_p4_v2/aether.bin", FW_KIND_SYSTEM, FW_CHIP_ESP32P4, FW_BOARD_V2);
     real("dist/t_display_p4_air/aether.bin", FW_KIND_SYSTEM, FW_CHIP_ESP32P4, FW_BOARD_AIR);
     real("dist/coproc_c6/aether_coproc.bin", FW_KIND_COPROC, FW_CHIP_ESP32C6, 0);
     real("dist/coproc_c5/aether_coproc.bin", FW_KIND_COPROC, FW_CHIP_ESP32C5, 0);
-    if (fails) { printf("fw_image: %d failures\n", fails); return 1; }
+    if (fails) {
+        printf("fw_image: %d failures\n", fails);
+        return 1;
+    }
     printf("fw_image: ok\n");
     return 0;
 }

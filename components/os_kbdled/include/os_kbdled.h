@@ -30,7 +30,7 @@ extern "C" {
  * board with no accessory: the task finds nothing attached and writes nothing. */
 void os_kbdled_init(void);
 
-void             os_kbdled_set_mode(os_kbdled_mode_t mode);   /* persists */
+void os_kbdled_set_mode(os_kbdled_mode_t mode);   /* persists */
 os_kbdled_mode_t os_kbdled_mode(void);
 
 #ifdef __cplusplus

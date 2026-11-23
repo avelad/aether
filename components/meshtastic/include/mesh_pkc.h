@@ -57,11 +57,11 @@
 extern "C" {
 #endif
 
-#define MESH_PKC_KEY_LEN    32   /* X25519 public and private, and the AES key */
-#define MESH_PKC_NONCE_LEN  13   /* what AES-CCM is handed; see the note below */
-#define MESH_PKC_TAG_LEN     8
-#define MESH_PKC_EXTRA_LEN   4
-#define MESH_PKC_OVERHEAD   (MESH_PKC_TAG_LEN + MESH_PKC_EXTRA_LEN)
+#define MESH_PKC_KEY_LEN   32   /* X25519 public and private, and the AES key */
+#define MESH_PKC_NONCE_LEN 13   /* what AES-CCM is handed; see the note below */
+#define MESH_PKC_TAG_LEN   8
+#define MESH_PKC_EXTRA_LEN 4
+#define MESH_PKC_OVERHEAD  (MESH_PKC_TAG_LEN + MESH_PKC_EXTRA_LEN)
 
 /* Generate a key pair. The private half never leaves the device and the public
  * half rides in NodeInfo.
@@ -76,14 +76,12 @@ bool mesh_pkc_keypair(uint8_t priv[MESH_PKC_KEY_LEN], uint8_t pub[MESH_PKC_KEY_L
 bool mesh_pkc_public(const uint8_t priv[MESH_PKC_KEY_LEN], uint8_t pub[MESH_PKC_KEY_LEN]);
 
 /* X25519 then SHA-256. `out` is the AES key, not the raw shared point. */
-bool mesh_pkc_shared(const uint8_t priv[MESH_PKC_KEY_LEN],
-                     const uint8_t remote_pub[MESH_PKC_KEY_LEN],
-                     uint8_t out[MESH_PKC_KEY_LEN]);
+bool mesh_pkc_shared(const uint8_t priv[MESH_PKC_KEY_LEN], const uint8_t remote_pub[MESH_PKC_KEY_LEN],
+    uint8_t out[MESH_PKC_KEY_LEN]);
 
 /* The 8 bytes AES-CCM actually gets. Exposed because it is the single most
  * breakable thing in this file and a test that cannot see it cannot pin it. */
-void mesh_pkc_nonce(uint32_t from_node, uint64_t packet_id, uint32_t extra,
-                    uint8_t out[MESH_PKC_NONCE_LEN]);
+void mesh_pkc_nonce(uint32_t from_node, uint64_t packet_id, uint32_t extra, uint8_t out[MESH_PKC_NONCE_LEN]);
 
 /* Encrypt `len` bytes into `out`, which needs len + MESH_PKC_OVERHEAD room.
  * Returns the written length, or 0.
@@ -91,17 +89,15 @@ void mesh_pkc_nonce(uint32_t from_node, uint64_t packet_id, uint32_t extra,
  * `extra` is the 4-byte nonce that goes on the wire. Callers pass a random one
  * per message; it is a parameter rather than generated here so a test can pin
  * the output. */
-size_t mesh_pkc_encrypt(const uint8_t key[MESH_PKC_KEY_LEN],
-                        uint32_t from_node, uint64_t packet_id, uint32_t extra,
-                        const uint8_t *in, size_t len, uint8_t *out, size_t cap);
+size_t mesh_pkc_encrypt(const uint8_t key[MESH_PKC_KEY_LEN], uint32_t from_node, uint64_t packet_id,
+    uint32_t extra, const uint8_t *in, size_t len, uint8_t *out, size_t cap);
 
 /* The inverse. Reads the trailer to recover `extra`, so the caller does not
  * supply it. Returns the plaintext length, or 0 when the tag does not verify —
  * which is the ordinary answer for a message meant for somebody else, and must
  * not be logged as an attack. */
-size_t mesh_pkc_decrypt(const uint8_t key[MESH_PKC_KEY_LEN],
-                        uint32_t from_node, uint64_t packet_id,
-                        const uint8_t *in, size_t len, uint8_t *out, size_t cap);
+size_t mesh_pkc_decrypt(const uint8_t key[MESH_PKC_KEY_LEN], uint32_t from_node, uint64_t packet_id,
+    const uint8_t *in, size_t len, uint8_t *out, size_t cap);
 
 #ifdef __cplusplus
 }

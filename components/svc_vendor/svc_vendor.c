@@ -25,20 +25,21 @@ static const char *TAG = "svc_vendor";
  * repeated here rather than shared because tools/build-vendor-db.sh is shell
  * and this is C; the comment in each points at the other. */
 #define OUI_URL "https://standards-oui.ieee.org/oui/oui.csv"
-#define SIG_URL "https://bitbucket.org/bluetooth-SIG/public/raw/HEAD/" \
-                "assigned_numbers/company_identifiers/company_identifiers.yaml"
+#define SIG_URL                                            \
+    "https://bitbucket.org/bluetooth-SIG/public/raw/HEAD/" \
+    "assigned_numbers/company_identifiers/company_identifiers.yaml"
 
 /* WHERE THE RECORD OF THE UPDATE LIVES. Not the files' timestamps: FAT keeps
  * them only as well as the clock was set when the file was written, and a
  * screen that says "last updated" needs an answer it can trust. This also carries the counts, so the screen
  * can say "40,081 manufacturers" without opening a 768 KB file. */
-#define META_PATH VENDOR_DB_DIR "/vendor.meta"
+#define META_PATH  VENDOR_DB_DIR "/vendor.meta"
 #define META_MAGIC 0x444D4541u          /* "AEMD" */
 
 typedef struct {
     uint32_t magic;
     uint32_t version;
-    int64_t  when;                      /* epoch seconds; 0 = clock was not set */
+    int64_t when;                      /* epoch seconds; 0 = clock was not set */
     uint32_t oui_entries, company_entries;
     uint32_t bytes;
 } meta_t;
@@ -62,16 +63,22 @@ typedef struct {
  * it, and saying so beats a bar that sits at 0 and then jumps. */
 #define OUI_SHARE 90
 
-static vendor_job_t     s_job;
-static volatile bool    s_cancel;
-static volatile bool    s_busy;
+static vendor_job_t s_job;
+static volatile bool s_cancel;
+static volatile bool s_busy;
 
 /* PSRAM, ALWAYS. The working set is about three megabytes and the internal heap
  * is the one everything else on this device is competing for -- see
  * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL in sdkconfig.defaults for what happened
  * the last time something large landed in it by default. */
-static void *ext_alloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
-static void  ext_free(void *p)   { heap_caps_free(p); }
+static void *ext_alloc(size_t n)
+{
+    return heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+}
+static void ext_free(void *p)
+{
+    heap_caps_free(p);
+}
 
 /* ------------------------------------------------------------------ files
  *
@@ -84,7 +91,9 @@ static void  ext_free(void *p)   { heap_caps_free(p); }
 static int file_read(const char *path, void *buf, size_t len)
 {
     FILE *f = fopen(path, "rb");
-    if (f == NULL) return -1;
+    if (f == NULL) {
+        return -1;
+    }
     const size_t n = fread(buf, 1, len, f);
     fclose(f);
     return (int)n;
@@ -92,14 +101,21 @@ static int file_read(const char *path, void *buf, size_t len)
 
 static bool file_write(const char *path, const void *data, size_t len)
 {
-    if (!os_storage_ensure_parent(path)) return false;
+    if (!os_storage_ensure_parent(path)) {
+        return false;
+    }
     char tmp[64];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
-    if (f == NULL) return false;
+    if (f == NULL) {
+        return false;
+    }
     const size_t w = fwrite(data, 1, len, f);
     const bool ok = (fclose(f) == 0) && (w == len);
-    if (!ok) { remove(tmp); return false; }
+    if (!ok) {
+        remove(tmp);
+        return false;
+    }
     remove(path);
     return rename(tmp, path) == 0;
 }
@@ -107,8 +123,11 @@ static bool file_write(const char *path, const void *data, size_t len)
 /* Free bytes on the card, or 0 with no card. */
 static uint64_t card_free(void)
 {
-    uint64_t total = 0, freeb = 0;
-    if (esp_vfs_fat_info(OS_SD_ROOT, &total, &freeb) != ESP_OK) return 0;
+    uint64_t total = 0;
+    uint64_t freeb = 0;
+    if (esp_vfs_fat_info(OS_SD_ROOT, &total, &freeb) != ESP_OK) {
+        return 0;
+    }
     return freeb;
 }
 
@@ -120,27 +139,38 @@ static void meta_read(vendor_installed_t *out)
 
     struct stat sb;
     out->present = (stat(VENDOR_DB_OUI_PATH, &sb) == 0);
-    if (!out->present) return;
+    if (!out->present) {
+        return;
+    }
     out->bytes = (uint32_t)sb.st_size;
-    if (stat(VENDOR_DB_COMPANY_PATH, &sb) == 0) out->bytes += (uint32_t)sb.st_size;
+    if (stat(VENDOR_DB_COMPANY_PATH, &sb) == 0) {
+        out->bytes += (uint32_t)sb.st_size;
+    }
 
     meta_t m;
     /* MISSING IS NOT BROKEN. Tables copied onto the card from a computer (or
      * built by tools/build-vendor-db.sh) come with no record of when. "Present,
      * date unknown" is the truth and the screen says exactly that. */
-    if (file_read(META_PATH, &m, sizeof m) != (int)sizeof m) return;
-    if (m.magic != META_MAGIC) return;
-    out->when            = (time_t)m.when;
-    out->oui_entries     = m.oui_entries;
+    if (file_read(META_PATH, &m, sizeof m) != (int)sizeof m) {
+        return;
+    }
+    if (m.magic != META_MAGIC) {
+        return;
+    }
+    out->when = (time_t)m.when;
+    out->oui_entries = m.oui_entries;
     out->company_entries = m.company_entries;
 }
 
 static void meta_write(uint32_t oui, uint32_t company, uint32_t bytes)
 {
     const meta_t m = {
-        .magic = META_MAGIC, .version = 1,
+        .magic = META_MAGIC,
+        .version = 1,
         .when = (int64_t)time(NULL),
-        .oui_entries = oui, .company_entries = company, .bytes = bytes,
+        .oui_entries = oui,
+        .company_entries = company,
+        .bytes = bytes,
     };
     file_write(META_PATH, &m, sizeof m);
 }
@@ -169,11 +199,18 @@ static bool download(const char *url, vendor_build_t *b, int pct_from, int pct_t
         .buffer_size = CHUNK,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (c == NULL) { fail(VENDOR_ERR_MEMORY); return false; }
+    if (c == NULL) {
+        fail(VENDOR_ERR_MEMORY);
+        return false;
+    }
 
     bool ok = false;
     uint8_t *buf = ext_alloc(CHUNK);
-    if (buf == NULL) { esp_http_client_cleanup(c); fail(VENDOR_ERR_MEMORY); return false; }
+    if (buf == NULL) {
+        esp_http_client_cleanup(c);
+        fail(VENDOR_ERR_MEMORY);
+        return false;
+    }
 
     if (esp_http_client_open(c, 0) != ESP_OK) {
         ESP_LOGW(TAG, "could not open %s", url);
@@ -201,35 +238,44 @@ static bool download(const char *url, vendor_build_t *b, int pct_from, int pct_t
     uint32_t win_bytes = 0;
 
     for (;;) {
-        if (s_cancel) { s_job.state = VENDOR_CANCELLED; goto out; }
+        if (s_cancel) {
+            s_job.state = VENDOR_CANCELLED;
+            goto out;
+        }
         const int n = esp_http_client_read(c, (char *)buf, CHUNK);
-        if (n < 0) { fail(VENDOR_ERR_HTTP); goto out; }
-        if (n == 0) break;
+        if (n < 0) {
+            fail(VENDOR_ERR_HTTP);
+            goto out;
+        }
+        if (n == 0) {
+            break;
+        }
         vendor_build_feed(b, buf, (size_t)n);
         s_job.bytes += (uint32_t)n;
         win_bytes += (uint32_t)n;
 
         const int64_t now = esp_timer_get_time();
         const int64_t dt = now - win_at;
-        if (dt >= 1000 * 1000) {
+        if (dt >= 1000LL * 1000) {
             s_job.rate_bps = (uint32_t)((int64_t)win_bytes * 1000000 / dt);
             win_at = now;
             win_bytes = 0;
             /* Only with a content-length, and only once there is a rate: an
              * estimate from no numbers is a number somebody will believe. */
             s_job.eta_s = (len > 0 && s_job.rate_bps > 0)
-                ? (int32_t)(((uint32_t)len - s_job.bytes) / s_job.rate_bps)
-                : -1;
+                              ? (int32_t)(((uint32_t)len - s_job.bytes) / s_job.rate_bps)
+                              : -1;
         }
         /* A CONTENT-LENGTH IS A COURTESY, not a guarantee: a chunked response
          * gives -1 and the bar would sit still for four megabytes. Without one
          * it creeps towards the end of its share and never reaches it, which
          * is at least honest about not knowing. */
-        if (len > 0)
+        if (len > 0) {
             s_job.pct = pct_from + (int)((int64_t)(pct_to - pct_from) * s_job.bytes / len);
-        else if (s_job.pct < pct_to - 1)
-            s_job.pct = pct_from + (pct_to - pct_from) * (int)(s_job.bytes >> 16) /
-                        (int)((s_job.bytes >> 16) + 32);
+        } else if (s_job.pct < pct_to - 1) {
+            s_job.pct =
+                pct_from + (pct_to - pct_from) * (int)(s_job.bytes >> 16) / (int)((s_job.bytes >> 16) + 32);
+        }
     }
     vendor_build_end(b);
     ok = true;
@@ -245,44 +291,54 @@ out:
  * file_write(), which writes a temporary file and renames it -- so a vendor
  * file is never cut in the middle. One cut short would not fail to open; its
  * index would point into nothing. */
-static bool build_one(const char *url, const char *path, vendor_build_kind_t kind,
-                      uint32_t max_entries, size_t blob_bytes,
-                      int pct_from, int pct_to, uint32_t *entries_out)
+static bool build_one(const char *url, const char *path, vendor_build_kind_t kind, uint32_t max_entries,
+    size_t blob_bytes, int pct_from, int pct_to, uint32_t *entries_out)
 {
-    vendor_build_t *b = vendor_build_begin(kind, max_entries, blob_bytes,
-                                           ext_alloc, ext_free);
-    if (b == NULL) { fail(VENDOR_ERR_MEMORY); return false; }
+    vendor_build_t *b = vendor_build_begin(kind, max_entries, blob_bytes, ext_alloc, ext_free);
+    if (b == NULL) {
+        fail(VENDOR_ERR_MEMORY);
+        return false;
+    }
 
     bool ok = false;
-    if (!download(url, b, pct_from, pct_to)) goto out;
+    if (!download(url, b, pct_from, pct_to)) {
+        goto out;
+    }
 
     const uint32_t n = vendor_build_count(b);
-    ESP_LOGI(TAG, "%s: %u entries, %u rows refused", path,
-             (unsigned)n, (unsigned)vendor_build_skipped(b));
+    ESP_LOGI(TAG, "%s: %u entries, %u rows refused", path, (unsigned)n, (unsigned)vendor_build_skipped(b));
     /* NOTHING PARSED MEANS THE FORMAT MOVED, and it is worth its own error:
      * retrying will not help, and an empty table installed over a good one
      * would be the update making things worse. The host tool exits on the same
      * condition for the same reason. */
-    if (n == 0) { fail(VENDOR_ERR_FORMAT); goto out; }
+    if (n == 0) {
+        fail(VENDOR_ERR_FORMAT);
+        goto out;
+    }
 
     const size_t size = vendor_build_size(b);
     const uint64_t room = card_free();
     if ((uint64_t)size + 65536u > room) {
         /* +64 KB: a cluster or two of slack for the temporary copy, which
          * exists beside the old file until the rename. */
-        ESP_LOGE(TAG, "%s needs %u bytes, %llu free", path,
-                 (unsigned)size, (unsigned long long)room);
+        ESP_LOGE(TAG, "%s needs %u bytes, %llu free", path, (unsigned)size, (unsigned long long)room);
         fail(VENDOR_ERR_SPACE);
         goto out;
     }
 
     uint8_t *img = ext_alloc(size);
-    if (img == NULL) { fail(VENDOR_ERR_MEMORY); goto out; }
+    if (img == NULL) {
+        fail(VENDOR_ERR_MEMORY);
+        goto out;
+    }
     const size_t wrote = vendor_build_finish(b, img, size);
     ok = (wrote > 0) && file_write(path, img, wrote);
     ext_free(img);
-    if (!ok) fail(VENDOR_ERR_WRITE);
-    else if (entries_out) *entries_out = n;
+    if (!ok) {
+        fail(VENDOR_ERR_WRITE);
+    } else if (entries_out) {
+        *entries_out = n;
+    }
 
 out:
     vendor_build_free(b);
@@ -293,16 +349,21 @@ static void worker(void *arg)
 {
     (void)arg;
 
-    uint32_t oui = 0, company = 0;
+    uint32_t oui = 0;
+    uint32_t company = 0;
 
     s_job.state = VENDOR_FETCH_OUI;
-    if (!build_one(OUI_URL, VENDOR_DB_OUI_PATH, VENDOR_BUILD_OUI,
-                   OUI_MAX_ENTRIES, OUI_BLOB_BYTES, 0, OUI_SHARE, &oui)) goto done;
+    if (!build_one(OUI_URL, VENDOR_DB_OUI_PATH, VENDOR_BUILD_OUI, OUI_MAX_ENTRIES, OUI_BLOB_BYTES, 0,
+            OUI_SHARE, &oui)) {
+        goto done;
+    }
     s_job.oui_entries = oui;
 
     s_job.state = VENDOR_FETCH_COMPANY;
-    if (!build_one(SIG_URL, VENDOR_DB_COMPANY_PATH, VENDOR_BUILD_COMPANY,
-                   COMPANY_MAX_ENTRIES, COMPANY_BLOB_BYTES, OUI_SHARE, 99, &company)) goto done;
+    if (!build_one(SIG_URL, VENDOR_DB_COMPANY_PATH, VENDOR_BUILD_COMPANY, COMPANY_MAX_ENTRIES,
+            COMPANY_BLOB_BYTES, OUI_SHARE, 99, &company)) {
+        goto done;
+    }
     s_job.company_entries = company;
 
     s_job.state = VENDOR_WRITING;
@@ -319,8 +380,7 @@ static void worker(void *arg)
 
     s_job.pct = 100;
     s_job.state = VENDOR_DONE;
-    ESP_LOGI(TAG, "installed: %u manufacturers, %u companies",
-             (unsigned)oui, (unsigned)company);
+    ESP_LOGI(TAG, "installed: %u manufacturers, %u companies", (unsigned)oui, (unsigned)company);
 
 done:
     s_busy = false;
@@ -330,11 +390,16 @@ done:
 
 /* ------------------------------------------------------------------- API */
 
-void svc_vendor_init(void) { memset(&s_job, 0, sizeof s_job); }
+void svc_vendor_init(void)
+{
+    memset(&s_job, 0, sizeof s_job);
+}
 
 bool svc_vendor_update(void)
 {
-    if (s_busy) return false;
+    if (s_busy) {
+        return false;
+    }
 
     memset(&s_job, 0, sizeof s_job);
     s_job.state = VENDOR_CHECKING;
@@ -348,7 +413,10 @@ bool svc_vendor_update(void)
         fail(VENDOR_ERR_OFFLINE);
         return false;
     }
-    if (!os_storage_ensure(VENDOR_DB_DIR)) { fail(VENDOR_ERR_NO_CARD); return false; }
+    if (!os_storage_ensure(VENDOR_DB_DIR)) {
+        fail(VENDOR_ERR_NO_CARD);
+        return false;
+    }
 
     s_busy = true;
     s_cancel = false;
@@ -362,14 +430,29 @@ bool svc_vendor_update(void)
     return true;
 }
 
-void svc_vendor_cancel(void) { if (s_busy) s_cancel = true; }
+void svc_vendor_cancel(void)
+{
+    if (s_busy) {
+        s_cancel = true;
+    }
+}
 
-void svc_vendor_job(vendor_job_t *out) { if (out) *out = s_job; }
-bool svc_vendor_busy(void) { return s_busy; }
+void svc_vendor_job(vendor_job_t *out)
+{
+    if (out) {
+        *out = s_job;
+    }
+}
+bool svc_vendor_busy(void)
+{
+    return s_busy;
+}
 
 bool svc_vendor_delete(void)
 {
-    if (s_busy) return false;
+    if (s_busy) {
+        return false;
+    }
     const bool a = remove(VENDOR_DB_OUI_PATH) == 0;
     const bool b = remove(VENDOR_DB_COMPANY_PATH) == 0;
     remove(META_PATH);
@@ -378,4 +461,9 @@ bool svc_vendor_delete(void)
     return a || b;
 }
 
-void svc_vendor_installed(vendor_installed_t *out) { if (out) meta_read(out); }
+void svc_vendor_installed(vendor_installed_t *out)
+{
+    if (out) {
+        meta_read(out);
+    }
+}

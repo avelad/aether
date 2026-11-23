@@ -23,9 +23,9 @@
 extern "C" {
 #endif
 
-#define OS_PWRBTN_POLL_MS      20
-#define OS_PWRBTN_DEBOUNCE_MS  40
-#define OS_PWRBTN_LONG_MS      2000
+#define OS_PWRBTN_POLL_MS     20
+#define OS_PWRBTN_DEBOUNCE_MS 40
+#define OS_PWRBTN_LONG_MS     2000
 
 typedef enum {
     OS_PWRBTN_NONE = 0,
@@ -34,13 +34,13 @@ typedef enum {
 } os_pwrbtn_event_t;
 
 typedef struct {
-    bool     raw;            /* last level seen                     */
-    bool     stable;         /* level after debouncing              */
+    bool raw;            /* last level seen                     */
+    bool stable;         /* level after debouncing              */
     uint32_t raw_change_ms;  /* when `raw` last flipped             */
     uint32_t press_ms;       /* when the stable press began         */
-    bool     long_fired;     /* the long event is already out       */
-    bool     ignore;         /* a press that was down at init       */
-    bool     started;        /* os_pwrbtn_reset() has been called   */
+    bool long_fired;     /* the long event is already out       */
+    bool ignore;         /* a press that was down at init       */
+    bool started;        /* os_pwrbtn_reset() has been called   */
 } os_pwrbtn_t;
 
 /* Start tracking. If the button is ALREADY down — which is exactly what happens

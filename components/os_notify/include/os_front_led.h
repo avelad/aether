@@ -7,8 +7,7 @@
 #endif
 
 /* V1 has no front LED: even the notification flags and hooks disappear. */
-#if defined(AETHER_SIM) || \
-    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
+#if defined(AETHER_SIM) || defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
     defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 #define OS_FRONT_LED_SUPPORTED 1
 #else

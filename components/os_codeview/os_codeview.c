@@ -16,11 +16,11 @@
  * screen is not going to be rained on or folded; the damage a phone has to cope
  * with is glare and a bad angle, which more correction does not help with. It
  * would only make the symbol denser, which makes those worse. */
-#define CODE_ECC   CODES_ECC_M
+#define CODE_ECC CODES_ECC_M
 
 /* The quiet zone the specification asks for. Without it a scanner cannot find
  * the edge of the symbol against whatever is behind it. */
-#define QUIET      4
+#define QUIET 4
 
 #include "os_codeview_i18n_T.inc"
 
@@ -31,15 +31,18 @@ static const char *T(int id)
 }
 
 /* The view owns these until it is popped. */
-static char      *s_payload;
-static char      *s_caption;
-static uint16_t  *s_px;            /* RGB565, the symbol at its final size */
+static char *s_payload;
+static char *s_caption;
+static uint16_t *s_px;            /* RGB565, the symbol at its final size */
 static lv_image_dsc_t s_dsc;
-static int        s_bright_was = -1;
+static int s_bright_was = -1;
 
 static void free_pixels(void)
 {
-    if (s_px) { free(s_px); s_px = NULL; }
+    if (s_px) {
+        free(s_px);
+        s_px = NULL;
+    }
     memset(&s_dsc, 0, sizeof s_dsc);
 }
 
@@ -57,27 +60,41 @@ static bool render(const codes_qr_t *q, int budget)
 {
     int span = q->size + 2 * QUIET;
     int scale = budget / span;
-    if (scale < 1) return false;                 /* no room to draw it at all */
+    if (scale < 1) {
+        return false;                 /* no room to draw it at all */
+    }
     int px = span * scale;
 
     size_t bytes = (size_t)px * px * 2;
     s_px = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-    if (!s_px) s_px = heap_caps_malloc(bytes, MALLOC_CAP_DEFAULT);
-    if (!s_px) return false;
+    if (!s_px) {
+        s_px = heap_caps_malloc(bytes, MALLOC_CAP_DEFAULT);
+    }
+    if (!s_px) {
+        return false;
+    }
 
     /* White, including the quiet zone: a symbol drawn on the app's dark
      * background would have no border to be found against. */
-    for (size_t i = 0; i < (size_t)px * px; i++) s_px[i] = 0xFFFF;
+    for (size_t i = 0; i < (size_t)px * px; i++) {
+        s_px[i] = 0xFFFF;
+    }
 
-    for (int my = 0; my < q->size; my++)
+    for (int my = 0; my < q->size; my++) {
         for (int mx = 0; mx < q->size; mx++) {
-            if (!codes_qr_get(q, mx, my)) continue;
-            int x0 = (mx + QUIET) * scale, y0 = (my + QUIET) * scale;
+            if (!codes_qr_get(q, mx, my)) {
+                continue;
+            }
+            int x0 = (mx + QUIET) * scale;
+            int y0 = (my + QUIET) * scale;
             for (int dy = 0; dy < scale; dy++) {
                 uint16_t *row = s_px + (size_t)(y0 + dy) * px + x0;
-                for (int dx = 0; dx < scale; dx++) row[dx] = 0x0000;
+                for (int dx = 0; dx < scale; dx++) {
+                    row[dx] = 0x0000;
+                }
             }
         }
+    }
 
     s_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     s_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -105,8 +122,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 14, LV_PART_MAIN);
-    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     codes_qr_t q;
     lv_obj_update_layout(root);
@@ -116,10 +132,11 @@ static void on_create(lv_obj_t *root)
      * side is shorter decides. */
     int budget = (cw < ch - 120 ? cw : ch - 120);
 
-    if (!s_payload || !codes_qr_encode(s_payload, CODE_ECC, &q) ||
-        !render(&q, budget)) {
+    if (!s_payload || !codes_qr_encode(s_payload, CODE_ECC, &q) || !render(&q, budget)) {
         centred_label(root, T(T_TOO_LONG), 0xf0b429);
-        if (s_caption) centred_label(root, s_caption, 0x8b949e);
+        if (s_caption) {
+            centred_label(root, s_caption, 0x8b949e);
+        }
         return;
     }
 
@@ -138,7 +155,9 @@ static void on_create(lv_obj_t *root)
     lv_image_set_src(img, &s_dsc);
     lv_obj_center(img);
 
-    if (s_caption && s_caption[0]) centred_label(root, s_caption, 0xe6edf3);
+    if (s_caption && s_caption[0]) {
+        centred_label(root, s_caption, 0xe6edf3);
+    }
     centred_label(root, T(T_HINT), 0x6e7681);
 
     /* Bright, and awake.
@@ -163,13 +182,17 @@ static void on_destroy(void)
         s_bright_was = -1;
     }
     free_pixels();
-    free(s_payload); s_payload = NULL;
-    free(s_caption); s_caption = NULL;
+    free(s_payload);
+    s_payload = NULL;
+    free(s_caption);
+    s_caption = NULL;
 }
 
 void os_codeview_show(const char *payload, const char *title, const char *caption)
 {
-    if (!payload) return;
+    if (!payload) {
+        return;
+    }
     free(s_payload);
     free(s_caption);
     s_payload = strdup(payload);

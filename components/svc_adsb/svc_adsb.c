@@ -17,10 +17,17 @@
 #include "esp_timer.h"
 static const char *TAG = "svc_adsb";
 #define LOGI(...) ESP_LOGI(TAG, __VA_ARGS__)
-static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
 #else
 #include <time.h>
-#define LOGI(...) do { printf("I svc_adsb: " __VA_ARGS__); printf("\n"); } while (0)
+#define LOGI(...)                           \
+    do {                                    \
+        printf("I svc_adsb: " __VA_ARGS__); \
+        printf("\n");                       \
+    } while (0)
 static uint32_t now_ms(void)
 {
     struct timespec ts;
@@ -65,16 +72,24 @@ static unsigned s_known_n, s_known_next;
 static bool known(void *ctx, uint32_t icao)
 {
     (void)ctx;
-    for (unsigned i = 0; i < s_known_n; i++) if (s_known[i] == icao) return true;
+    for (unsigned i = 0; i < s_known_n; i++) {
+        if (s_known[i] == icao) {
+            return true;
+        }
+    }
     return false;
 }
 
 static void remember(uint32_t icao)
 {
-    if (known(NULL, icao)) return;
+    if (known(NULL, icao)) {
+        return;
+    }
     s_known[s_known_next] = icao;
     s_known_next = (s_known_next + 1) % KNOWN;
-    if (s_known_n < KNOWN) s_known_n++;
+    if (s_known_n < KNOWN) {
+        s_known_n++;
+    }
 }
 
 static void sink(void *ctx, const uint8_t *chips, size_t n, int16_t rssi_x2)
@@ -82,13 +97,20 @@ static void sink(void *ctx, const uint8_t *chips, size_t n, int16_t rssi_x2)
     (void)ctx;
     adsb_frame_t f;
     uint32_t icao = 0;
-    if (!adsb_from_chips(chips, n, FIRST_OFFSET, known, NULL, &f, &icao, NULL)) return;
+    if (!adsb_from_chips(chips, n, FIRST_OFFSET, known, NULL, &f, &icao, NULL)) {
+        return;
+    }
     const int df = adsb_df(f.b);
-    if (df == 11 || df == 17 || df == 18) remember(icao);
+    if (df == 11 || df == 17 || df == 18) {
+        remember(icao);
+    }
 
     const uint32_t head = __atomic_load_n(&s_head, __ATOMIC_RELAXED);
     const uint32_t tail = __atomic_load_n(&s_tail, __ATOMIC_ACQUIRE);
-    if (head - tail >= RING) { s_lost = s_lost + 1; return; }
+    if (head - tail >= RING) {
+        s_lost = s_lost + 1;
+        return;
+    }
     ring_entry_t *e = &s_ring[head % RING];
     e->f = f;
     e->icao = icao;
@@ -109,15 +131,28 @@ static uint32_t s_frames;
 static uint16_t s_rate[60];
 static uint32_t s_rate_sec;
 
-bool svc_adsb_available(void) { return board_lora_adsb_available(); }
+bool svc_adsb_available(void)
+{
+    return board_lora_adsb_available();
+}
 
 bool svc_adsb_start(void)
 {
-    if (s_wanted) return true;
-    if (!svc_adsb_available()) return false;
-    if (!s_table) s_table = heap_caps_calloc(1, sizeof *s_table, MALLOC_CAP_SPIRAM);
-    if (!s_ring) s_ring = heap_caps_calloc(RING, sizeof *s_ring, MALLOC_CAP_SPIRAM);
-    if (!s_table || !s_ring) return false;
+    if (s_wanted) {
+        return true;
+    }
+    if (!svc_adsb_available()) {
+        return false;
+    }
+    if (!s_table) {
+        s_table = heap_caps_calloc(1, sizeof *s_table, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_ring) {
+        s_ring = heap_caps_calloc(RING, sizeof *s_ring, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_table || !s_ring) {
+        return false;
+    }
     adsb_table_reset(s_table);
     memset(s_rate, 0, sizeof s_rate);
     s_frames = 0;
@@ -139,7 +174,9 @@ bool svc_adsb_start(void)
 
 void svc_adsb_stop(void)
 {
-    if (!s_wanted) return;
+    if (!s_wanted) {
+        return;
+    }
     s_wanted = false;
     board_lora_adsb_stop();
     os_chip_release(OS_CHIP_LORA, "traffic");
@@ -152,21 +189,30 @@ void svc_adsb_stop(void)
     LOGI("stopped");
 }
 
-bool svc_adsb_running(void) { return s_wanted; }
+bool svc_adsb_running(void)
+{
+    return s_wanted;
+}
 
 svc_adsb_state_t svc_adsb_state(void)
 {
-    if (!s_wanted) return SVC_ADSB_OFF;
+    if (!s_wanted) {
+        return SVC_ADSB_OFF;
+    }
     /* An app on screen has the LR2021: the receiver waits and comes back. */
     return board_lora_adsb_listening() ? SVC_ADSB_LISTENING : SVC_ADSB_BUSY;
 }
 
 bool svc_adsb_reference(double *lat, double *lon)
 {
-    if (!svc_gnss_recent_fix(30000)) return false;
+    if (!svc_gnss_recent_fix(30000)) {
+        return false;
+    }
     gnss_state_t st;
     svc_gnss_state(&st);
-    if (!st.valid) return false;
+    if (!st.valid) {
+        return false;
+    }
     *lat = st.lat;
     *lon = st.lon;
     return true;
@@ -178,17 +224,21 @@ void svc_adsb_poll(uint32_t now)
     /* Nothing runs where nothing listens: on a board without an LR2021, or
      * with the receiver off, this is one test and a return. */
     if (!s_table || (!s_wanted && __atomic_load_n(&s_head, __ATOMIC_ACQUIRE) ==
-                                      __atomic_load_n(&s_tail, __ATOMIC_RELAXED)))
+                                      __atomic_load_n(&s_tail, __ATOMIC_RELAXED))) {
         return;
+    }
     /* One clock for the table: the frames' own. A caller's lv_tick and this
      * service's tick must not be mixed in one aircraft's timestamps. */
     const uint32_t t = now_ms();
-    double rlat = 0, rlon = 0;
+    double rlat = 0;
+    double rlon = 0;
     const bool ref = svc_adsb_reference(&rlat, &rlon);
 
     const uint32_t sec = t / 1000u;
     if (sec != s_rate_sec) {
-        for (uint32_t s = s_rate_sec + 1; s <= sec && s - s_rate_sec <= 60; s++) s_rate[s % 60] = 0;
+        for (uint32_t s = s_rate_sec + 1; s <= sec && s - s_rate_sec <= 60; s++) {
+            s_rate[s % 60] = 0;
+        }
         s_rate_sec = sec;
     }
 
@@ -200,7 +250,9 @@ void svc_adsb_poll(uint32_t now)
         if (s_wanted && adsb_decode(&e->f, e->icao, &m)) {
             adsb_table_ingest(s_table, &m, e->rssi_x2, t, ref, rlat, rlon);
             s_frames++;
-            if (s_rate[sec % 60] < UINT16_MAX) s_rate[sec % 60]++;
+            if (s_rate[sec % 60] < UINT16_MAX) {
+                s_rate[sec % 60]++;
+            }
         }
         tail++;
     }
@@ -210,35 +262,54 @@ void svc_adsb_poll(uint32_t now)
 
 void svc_adsb_tick(void)
 {
-    if (s_wanted) svc_adsb_poll(0);
+    if (s_wanted) {
+        svc_adsb_poll(0);
+    }
 }
 
-const adsb_table_t *svc_adsb_table(void) { return s_table; }
+const adsb_table_t *svc_adsb_table(void)
+{
+    return s_table;
+}
 
 void svc_adsb_stats(svc_adsb_stats_t *out)
 {
     memset(out, 0, sizeof *out);
     out->detections = board_lora_adsb_detections();
     out->frames = s_frames;
-    for (int i = 0; i < 60; i++) out->frames_min += s_rate[i];
+    for (int i = 0; i < 60; i++) {
+        out->frames_min += s_rate[i];
+    }
     out->lost = s_lost;
 }
 
 /* --- the database on the card (svc_adsb_db.c fetches it) ------------------ */
 
-typedef struct { uint32_t icao; bool found; svc_adsb_info_t info; } cache_t;
+typedef struct {
+    uint32_t icao;
+    bool found;
+    svc_adsb_info_t info;
+} cache_t;
 EXT_RAM_BSS_ATTR static cache_t s_cache[CACHE];
 static uint32_t s_db_count;
 
-void svc_adsb_db_changed(void) { s_db_changed = true; }
+void svc_adsb_db_changed(void)
+{
+    s_db_changed = true;
+}
 
 static FILE *db_open(uint32_t *count)
 {
     FILE *f = fopen(SVC_ADSB_DB_PATH, "rb");
-    if (!f) return NULL;
+    if (!f) {
+        return NULL;
+    }
     uint8_t h[ADSB_DB_HEADER];
     const int64_t n = fread(h, 1, sizeof h, f) == sizeof h ? adsb_db_header_count(h) : -1;
-    if (n <= 0) { fclose(f); return NULL; }
+    if (n <= 0) {
+        fclose(f);
+        return NULL;
+    }
     *count = (uint32_t)n;
     return f;
 }
@@ -248,7 +319,11 @@ static FILE *db_open(uint32_t *count)
 /* --- the airlines, beside it --- */
 
 #define OPS_CACHE 32
-typedef struct { char code[4]; bool found; adsb_operator_t op; } ops_cache_t;
+typedef struct {
+    char code[4];
+    bool found;
+    adsb_operator_t op;
+} ops_cache_t;
 EXT_RAM_BSS_ATTR static ops_cache_t s_ops_cache[OPS_CACHE];
 static unsigned s_ops_cache_n, s_ops_cache_next;
 static uint32_t s_ops_count;
@@ -256,25 +331,36 @@ static uint32_t s_ops_count;
 static FILE *ops_open(uint32_t *count)
 {
     FILE *f = fopen(SVC_ADSB_OPS_PATH, "rb");
-    if (!f) return NULL;
+    if (!f) {
+        return NULL;
+    }
     uint8_t h[ADSB_DB_HEADER];
     const int64_t n = fread(h, 1, sizeof h, f) == sizeof h ? adsb_ops_header_count(h) : -1;
-    if (n <= 0) { fclose(f); return NULL; }
+    if (n <= 0) {
+        fclose(f);
+        return NULL;
+    }
     *count = (uint32_t)n;
     return f;
 }
 
 static void db_refresh(void)
 {
-    if (!s_db_changed) return;
+    if (!s_db_changed) {
+        return;
+    }
     s_db_changed = false;
     s_cache_n = s_cache_next = 0;
     s_ops_cache_n = s_ops_cache_next = 0;
     s_db_count = s_ops_count = 0;
     FILE *f = db_open(&s_db_count);
-    if (f) fclose(f);
+    if (f) {
+        fclose(f);
+    }
     f = ops_open(&s_ops_count);
-    if (f) fclose(f);
+    if (f) {
+        fclose(f);
+    }
 }
 
 uint32_t svc_adsb_ops_count(void)
@@ -286,12 +372,20 @@ uint32_t svc_adsb_ops_count(void)
 bool svc_adsb_operator(const char *callsign, adsb_operator_t *out)
 {
     char code[4];
-    if (!adsb_callsign_designator(callsign, code)) return false;
+    if (!adsb_callsign_designator(callsign, code)) {
+        return false;
+    }
     db_refresh();
-    if (!s_ops_count) return false;
+    if (!s_ops_count) {
+        return false;
+    }
     for (unsigned i = 0; i < s_ops_cache_n; i++) {
-        if (memcmp(s_ops_cache[i].code, code, 4) != 0) continue;
-        if (s_ops_cache[i].found && out) *out = s_ops_cache[i].op;
+        if (memcmp(s_ops_cache[i].code, code, 4) != 0) {
+            continue;
+        }
+        if (s_ops_cache[i].found && out) {
+            *out = s_ops_cache[i].op;
+        }
         return s_ops_cache[i].found;
     }
     ops_cache_t c;
@@ -300,24 +394,37 @@ bool svc_adsb_operator(const char *callsign, adsb_operator_t *out)
     uint32_t n = 0;
     FILE *f = ops_open(&n);
     if (f) {
-        uint32_t lo = 0, hi = n;
+        uint32_t lo = 0;
+        uint32_t hi = n;
         uint8_t r[ADSB_OPS_RECORD];
         while (lo < hi) {
             const uint32_t mid = lo + (hi - lo) / 2;
             if (fseek(f, (long)(ADSB_DB_HEADER + (uint64_t)mid * ADSB_OPS_RECORD), SEEK_SET) != 0 ||
-                fread(r, 1, sizeof r, f) != sizeof r)
+                fread(r, 1, sizeof r, f) != sizeof r) {
                 break;
+            }
             const int cmp = memcmp(r, code, 3);
-            if (cmp == 0) { c.found = true; adsb_ops_unpack(r, &c.op); break; }
-            if (cmp < 0) lo = mid + 1;
-            else hi = mid;
+            if (cmp == 0) {
+                c.found = true;
+                adsb_ops_unpack(r, &c.op);
+                break;
+            }
+            if (cmp < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
         fclose(f);
     }
     s_ops_cache[s_ops_cache_next] = c;
     s_ops_cache_next = (s_ops_cache_next + 1) % OPS_CACHE;
-    if (s_ops_cache_n < OPS_CACHE) s_ops_cache_n++;
-    if (c.found && out) *out = c.op;
+    if (s_ops_cache_n < OPS_CACHE) {
+        s_ops_cache_n++;
+    }
+    if (c.found && out) {
+        *out = c.op;
+    }
     return c.found;
 }
 
@@ -330,23 +437,31 @@ uint32_t svc_adsb_db_count(void)
 bool svc_adsb_lookup(uint32_t icao, svc_adsb_info_t *out)
 {
     db_refresh();
-    if (!s_db_count) return false;
+    if (!s_db_count) {
+        return false;
+    }
     for (unsigned i = 0; i < s_cache_n; i++) {
-        if (s_cache[i].icao != icao) continue;
-        if (s_cache[i].found && out) *out = s_cache[i].info;
+        if (s_cache[i].icao != icao) {
+            continue;
+        }
+        if (s_cache[i].found && out) {
+            *out = s_cache[i].info;
+        }
         return s_cache[i].found;
     }
     cache_t c = {.icao = icao};
     uint32_t n = 0;
     FILE *f = db_open(&n);
     if (f) {
-        uint32_t lo = 0, hi = n;
+        uint32_t lo = 0;
+        uint32_t hi = n;
         uint8_t r[ADSB_DB_RECORD];
         while (lo < hi) {
             const uint32_t mid = lo + (hi - lo) / 2;
             if (fseek(f, (long)(ADSB_DB_HEADER + (uint64_t)mid * ADSB_DB_RECORD), SEEK_SET) != 0 ||
-                fread(r, 1, sizeof r, f) != sizeof r)
+                fread(r, 1, sizeof r, f) != sizeof r) {
                 break;
+            }
             adsb_db_entry_t e;
             adsb_db_unpack(r, &e);
             if (e.icao == icao) {
@@ -357,14 +472,21 @@ bool svc_adsb_lookup(uint32_t icao, svc_adsb_info_t *out)
                 memcpy(c.info.desc, e.desc, sizeof c.info.desc);
                 break;
             }
-            if (e.icao < icao) lo = mid + 1;
-            else hi = mid;
+            if (e.icao < icao) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
         fclose(f);
     }
     s_cache[s_cache_next] = c;
     s_cache_next = (s_cache_next + 1) % CACHE;
-    if (s_cache_n < CACHE) s_cache_n++;
-    if (c.found && out) *out = c.info;
+    if (s_cache_n < CACHE) {
+        s_cache_n++;
+    }
+    if (c.found && out) {
+        *out = c.info;
+    }
     return c.found;
 }

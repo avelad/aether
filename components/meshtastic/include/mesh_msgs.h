@@ -25,12 +25,12 @@ extern "C" {
 
 /* Upstream Data.payload has a 233-byte decode budget. Outgoing text has a
  * smaller, envelope-dependent budget; storage must still retain received text. */
-#define MESH_TEXT_MAX      234
-#define MESH_MSGS_MAX      300
-#define MESH_MSGS_PATH     "/sdcard/Meshtastic/messages.txt"
+#define MESH_TEXT_MAX  234
+#define MESH_MSGS_MAX  300
+#define MESH_MSGS_PATH "/sdcard/Meshtastic/messages.txt"
 
 /* Same cutoff as the node list and the Calendar: a month. */
-#define MESH_MSG_STALE_S   (30u * 24u * 3600u)
+#define MESH_MSG_STALE_S (30u * 24u * 3600u)
 
 typedef enum {
     MESH_MSG_RECEIVED = 0,  /* somebody else's */
@@ -67,8 +67,8 @@ typedef enum {
 mesh_sensor_t mesh_sensor_classify(const char *text, int *state);
 
 typedef struct {
-    bool     dm;
-    uint8_t  channel;   /* when !dm */
+    bool dm;
+    uint8_t channel;   /* when !dm */
     uint32_t node;      /* when dm */
     /* The radio profile (mesh_config_profile_id()) the conversation's messages
      * went over. A channel slot means nothing without it: slot 0 on LongFast
@@ -82,36 +82,36 @@ typedef struct {
 } mesh_conv_t;
 
 typedef struct {
-    uint32_t         id;        /* packet id — the key an ack is matched on */
-    mesh_conv_t      conv;
-    uint32_t         from;      /* 0 when it is ours */
-    uint32_t         time_s;
+    uint32_t id;        /* packet id — the key an ack is matched on */
+    mesh_conv_t conv;
+    uint32_t from;      /* 0 when it is ours */
+    uint32_t time_s;
     mesh_msg_state_t state;
-    uint8_t          tries;
-    int8_t           hops;      /* -1 unknown, as everywhere else */
-    uint32_t         reply_id;  /* packet being quoted or reacted to */
+    uint8_t tries;
+    int8_t hops;      /* -1 unknown, as everywhere else */
+    uint32_t reply_id;  /* packet being quoted or reacted to */
     /* A waypoint shared in this direct conversation, 0 for an ordinary message.
      * The message is what carries the delivery state, the retries and the
      * unread mark; the pin itself lives in mesh_waypoints, so this is only the
      * link, and it may point at a pin that has since expired or been deleted. */
-    uint32_t         wp_id;
-    bool             reaction;
-    bool             signature_verified;
-    uint8_t          ack_proof; /* mesh_ack_proof_t; never a human read receipt */
+    uint32_t wp_id;
+    bool reaction;
+    bool signature_verified;
+    uint8_t ack_proof; /* mesh_ack_proof_t; never a human read receipt */
     /* Sent as a critical alert: Meshtastic's ALERT_APP (port 11), or text that
      * carries an ASCII BEL, which is how stock nodes ring their alert bell. The
      * BEL itself is not kept in `text`. */
-    bool             alert;
-    uint8_t          sensor;    /* mesh_sensor_t: from a detection sensor */
-    bool             paging;
-    bool             page_confirmed; /* never set by reading or a routing ACK */
-    bool             page_silenced;
-    bool             page_notified; /* transient; rebuilt once after restoring */
-    bool             page_late; /* transient display deadline, not wire expiry */
-    uint8_t          page_ack_state; /* incoming: delivery of our human receipt */
-    uint32_t         page_confirmed_s;
-    uint32_t         page_ack_id;
-    char             text[MESH_TEXT_MAX];
+    bool alert;
+    uint8_t sensor;    /* mesh_sensor_t: from a detection sensor */
+    bool paging;
+    bool page_confirmed; /* never set by reading or a routing ACK */
+    bool page_silenced;
+    bool page_notified; /* transient; rebuilt once after restoring */
+    bool page_late; /* transient display deadline, not wire expiry */
+    uint8_t page_ack_state; /* incoming: delivery of our human receipt */
+    uint32_t page_confirmed_s;
+    uint32_t page_ack_id;
+    char text[MESH_TEXT_MAX];
 } mesh_hist_t;
 /* Named for the history rather than for a message: mesh_msg.h already has
  * mesh_msg_t for a frame taken off the air. One is what arrived; this is what
@@ -119,7 +119,7 @@ typedef struct {
  * the good kind. */
 
 void mesh_msgs_clear(void);
-int  mesh_msgs_count(void);
+int mesh_msgs_count(void);
 bool mesh_msgs_can_add(void); /* unresolved pages are never evicted */
 
 /* A number that changes whenever anything a list would draw has changed — a
@@ -136,18 +136,15 @@ mesh_hist_t *mesh_msgs_at(int index);        /* oldest first */
  * full-drops-oldest: on a device that has been listening for a month the
  * interesting messages are the recent ones, and refusing new traffic to keep
  * old traffic would be the wrong way round. */
-mesh_hist_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
-                             uint32_t now_s, int hops, const char *text);
-mesh_hist_t *mesh_msgs_add_rx_ref(const mesh_conv_t *conv, uint32_t from, uint32_t id,
-                                 uint32_t now_s, int hops, const char *text,
-                                 uint32_t reply_id, bool reaction);
+mesh_hist_t *mesh_msgs_add_rx(
+    const mesh_conv_t *conv, uint32_t from, uint32_t id, uint32_t now_s, int hops, const char *text);
+mesh_hist_t *mesh_msgs_add_rx_ref(const mesh_conv_t *conv, uint32_t from, uint32_t id, uint32_t now_s,
+    int hops, const char *text, uint32_t reply_id, bool reaction);
 
 /* Record one of ours, in MESH_MSG_SENDING. */
-mesh_hist_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
-                             uint32_t now_s, const char *text);
-mesh_hist_t *mesh_msgs_add_tx_ref(const mesh_conv_t *conv, uint32_t id,
-                                 uint32_t now_s, const char *text,
-                                 uint32_t reply_id, bool reaction);
+mesh_hist_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id, uint32_t now_s, const char *text);
+mesh_hist_t *mesh_msgs_add_tx_ref(
+    const mesh_conv_t *conv, uint32_t id, uint32_t now_s, const char *text, uint32_t reply_id, bool reaction);
 const mesh_hist_t *mesh_msgs_find(const mesh_conv_t *conv, uint32_t id);
 /* Direction is part of a page's identity: two peers may choose the same id. */
 mesh_hist_t *mesh_msgs_page_find(uint32_t peer, uint32_t id, bool outgoing);
@@ -184,7 +181,7 @@ int mesh_msgs_prune(uint32_t now_s, uint32_t older_than_s);
 int mesh_msgs_forget(const mesh_conv_t *conv);
 
 /* Received messages after the persisted reading position. */
-int  mesh_msgs_unread(const mesh_conv_t *conv);
+int mesh_msgs_unread(const mesh_conv_t *conv);
 void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s);
 /* Advance through this received message, never backwards. Returns true on change. */
 bool mesh_msgs_mark_read_through(const mesh_conv_t *conv, uint32_t id, uint32_t from);
@@ -197,20 +194,20 @@ bool mesh_conv_same(const mesh_conv_t *a, const mesh_conv_t *b);
  * (mesh_config_load(), mesh_config_save()). A message stored with profile 0
  * -- from a file written before profiles were recorded -- is adopted by the
  * first profile set, which is the one that file's messages were received on. */
-void     mesh_msgs_set_profile(uint32_t profile);
+void mesh_msgs_set_profile(uint32_t profile);
 uint32_t mesh_msgs_profile(void);
 /* A direct conversation, or a channel on the active profile. */
-bool     mesh_conv_active(const mesh_conv_t *conv);
+bool mesh_conv_active(const mesh_conv_t *conv);
 
 /* Messages kept for one channel slot of one profile, reactions excluded. */
-int  mesh_msgs_channel_count(uint32_t profile, uint8_t channel);
+int mesh_msgs_channel_count(uint32_t profile, uint8_t channel);
 /* Move a profile's channel messages and read marks to new slots: `map[old]` is
  * the new slot, or 0xFF to forget that slot's history. Slots at or past `n`
  * stay where they are. One pass, so a permutation never collides with itself. */
 void mesh_msgs_remap_channels(uint32_t profile, const uint8_t *map, int n);
 /* Forget every channel message and read mark of one profile. Direct messages
  * stay: the conversation is the person, not the radio it went over. */
-int  mesh_msgs_forget_profile(uint32_t profile);
+int mesh_msgs_forget_profile(uint32_t profile);
 
 /* Text form, for the card. Pure, so it is testable with no card and no board.
  *
@@ -218,7 +215,7 @@ int  mesh_msgs_forget_profile(uint32_t profile);
  * escaped on the way out. A raw newline would split one message into two, the
  * second of which would fail to parse and be silently dropped. */
 size_t mesh_msgs_format(char *out, size_t cap);
-int    mesh_msgs_parse(const char *text, int *bad);
+int mesh_msgs_parse(const char *text, int *bad);
 
 bool mesh_msgs_load(uint32_t now_s);
 bool mesh_msgs_save(void);

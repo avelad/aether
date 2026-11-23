@@ -21,8 +21,8 @@ bool os_ui_touch_multitouch(void);
  * Returns whether the POINTER finger is down, with its raw, unrotated
  * coordinates in *x,*y: the caller sets data->point and data->state, after
  * this, since the recognisers write a state of their own. */
-bool os_ui_touch_feed(lv_indev_t *indev, lv_indev_data_t *data,
-                      const board_touch_point_t *pts, int n, int *x, int *y);
+bool os_ui_touch_feed(
+    lv_indev_t *indev, lv_indev_data_t *data, const board_touch_point_t *pts, int n, int *x, int *y);
 
 #ifdef __cplusplus
 }

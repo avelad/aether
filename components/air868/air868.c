@@ -11,8 +11,11 @@ int air_man_decode(const uint8_t *chips, int n, uint8_t *out)
         for (int k = 7; k >= 0; k--) {
             const unsigned pair = (w >> (2 * k)) & 3u;
             b = (uint8_t)(b << 1);
-            if (pair == 1u) b |= 1;          /* 01 = 1 */
-            else if (pair != 2u) bad++;      /* 10 = 0; 00 and 11 are not Manchester */
+            if (pair == 1u) {
+                b |= 1;          /* 01 = 1 */
+            } else if (pair != 2u) {
+                bad++;      /* 10 = 0; 00 and 11 are not Manchester */
+            }
         }
         out[i] = b;
     }
@@ -23,7 +26,9 @@ uint16_t air_crc16_ccitt(uint16_t crc, const uint8_t *p, size_t n)
 {
     while (n--) {
         crc ^= (uint16_t)(*p++ << 8);
-        for (int k = 0; k < 8; k++) crc = (crc & 0x8000) ? (uint16_t)(crc << 1 ^ 0x1021) : (uint16_t)(crc << 1);
+        for (int k = 0; k < 8; k++) {
+            crc = (crc & 0x8000) ? (uint16_t)(crc << 1 ^ 0x1021) : (uint16_t)(crc << 1);
+        }
     }
     return crc;
 }
@@ -37,23 +42,31 @@ uint32_t air_crc24_syndrome(const uint8_t *p, size_t n)
         crc ^= (uint32_t)p[i] << 16;
         for (int k = 0; k < 8; k++) {
             crc <<= 1;
-            if (crc & 0x1000000u) crc ^= 0x1FFF409u;
+            if (crc & 0x1000000u) {
+                crc ^= 0x1FFF409u;
+            }
         }
     }
     return crc & 0xFFFFFFu;
 }
 
 #define XX_DELTA 0x9e3779b9u
-#define XX_MX (((z >> 5 ^ y << 2) + (y >> 3 ^ z << 4)) ^ ((sum ^ y) + (key[(p & 3) ^ e] ^ z)))
+#define XX_MX    (((z >> 5 ^ y << 2) + (y >> 3 ^ z << 4)) ^ ((sum ^ y) + (key[(p & 3) ^ e] ^ z)))
 
 void air_xxtea_encrypt(uint32_t *v, int n, const uint32_t key[4], int rounds)
 {
-    uint32_t y, z = v[n - 1], sum = 0, e;
+    uint32_t y;
+    uint32_t z = v[n - 1];
+    uint32_t sum = 0;
+    uint32_t e;
     int p;
     while (rounds-- > 0) {
         sum += XX_DELTA;
         e = (sum >> 2) & 3;
-        for (p = 0; p < n - 1; p++) { y = v[p + 1]; z = v[p] += XX_MX; }
+        for (p = 0; p < n - 1; p++) {
+            y = v[p + 1];
+            z = v[p] += XX_MX;
+        }
         y = v[0];
         z = v[n - 1] += XX_MX;
     }
@@ -61,26 +74,47 @@ void air_xxtea_encrypt(uint32_t *v, int n, const uint32_t key[4], int rounds)
 
 void air_xxtea_decrypt(uint32_t *v, int n, const uint32_t key[4], int rounds)
 {
-    uint32_t y = v[0], z, sum = (uint32_t)rounds * XX_DELTA, e;
+    uint32_t y = v[0];
+    uint32_t z;
+    uint32_t sum = (uint32_t)rounds * XX_DELTA;
+    uint32_t e;
     int p;
     while (rounds-- > 0) {
         e = (sum >> 2) & 3;
-        for (p = n - 1; p > 0; p--) { z = v[p - 1]; y = v[p] -= XX_MX; }
+        for (p = n - 1; p > 0; p--) {
+            z = v[p - 1];
+            y = v[p] -= XX_MX;
+        }
         z = v[n - 1];
         y = v[0] -= XX_MX;
         sum -= XX_DELTA;
     }
 }
 
-static int popcount8(uint8_t x) { int c = 0; while (x) { c += x & 1; x >>= 1; } return c; }
+static int popcount8(uint8_t x)
+{
+    int c = 0;
+    while (x) {
+        c += x & 1;
+        x >>= 1;
+    }
+    return c;
+}
 
 static int sync_dist(const uint8_t *b, const uint8_t *want)
 {
     return popcount8(b[0] ^ want[0]) + popcount8(b[1] ^ want[1]) + popcount8(b[2] ^ want[2]);
 }
 
-static uint32_t le24(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16; }
-static int32_t sle24(const uint8_t *p) { int32_t v = (int32_t)le24(p); return (v & 0x800000) ? v - 0x1000000 : v; }
+static uint32_t le24(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16;
+}
+static int32_t sle24(const uint8_t *p)
+{
+    int32_t v = (int32_t)le24(p);
+    return (v & 0x800000) ? v - 0x1000000 : v;
+}
 
 static void decode_flarm(const uint8_t *b, air_pkt_t *o)
 {
@@ -105,17 +139,22 @@ static void decode_adsl(const uint8_t *b, air_pkt_t *o)
     o->crc_ok = air_crc24_syndrome(p, 24) == 0;
     memcpy(o->bytes, p, 24);
     o->nbytes = 24;
-    if (!o->crc_ok) return;
+    if (!o->crc_ok) {
+        return;
+    }
     uint32_t w[5];
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 5; i++) {
         w[i] = (uint32_t)p[1 + 4 * i] | (uint32_t)p[2 + 4 * i] << 8 | (uint32_t)p[3 + 4 * i] << 16 |
                (uint32_t)p[4 + 4 * i] << 24;
+    }
     static const uint32_t key0[4] = {0, 0, 0, 0};
     air_xxtea_decrypt(w, 5, key0, 6);
     uint8_t d[20];
     for (int i = 0; i < 5; i++) {
-        d[4 * i] = (uint8_t)w[i]; d[4 * i + 1] = (uint8_t)(w[i] >> 8);
-        d[4 * i + 2] = (uint8_t)(w[i] >> 16); d[4 * i + 3] = (uint8_t)(w[i] >> 24);
+        d[4 * i] = (uint8_t)w[i];
+        d[4 * i + 1] = (uint8_t)(w[i] >> 8);
+        d[4 * i + 2] = (uint8_t)(w[i] >> 16);
+        d[4 * i + 3] = (uint8_t)(w[i] >> 24);
     }
     memcpy(o->bytes + 1, d, 20);       /* keep the descrambled data for the log */
     o->msg_type = d[0];
@@ -127,8 +166,9 @@ static void decode_adsl(const uint8_t *b, air_pkt_t *o)
         const uint8_t category = d[6] & 0x1F;  /* ADS-L 4 SRD860 G.1, bits 8–12 */
         /* Issue 1 uses 7 for both hang gliders and paragliders. Issue 2
          * distinguishes them and adds categories 14–17 (E.1.1 and G.1.3). */
-        if ((version == 0 && category <= 13 && category != 7) ||
-            (version == 1 && category <= 17)) o->aircraft_category = category;
+        if ((version == 0 && category <= 13 && category != 7) || (version == 1 && category <= 17)) {
+            o->aircraft_category = category;
+        }
         const uint8_t *pos = d + 7;
         int32_t lat = (int32_t)(le24(pos) << 8) >> 1;   /* FANET cordic */
         int32_t lon = (int32_t)(le24(pos + 3) << 8);
@@ -171,7 +211,9 @@ void air_decode_fanet(const uint8_t *p, int n, air_pkt_t *o)
     o->crc_ok = 1;
     o->nbytes = n > 32 ? 32 : n;
     memcpy(o->bytes, p, (size_t)o->nbytes);
-    if (n < 4) return;
+    if (n < 4) {
+        return;
+    }
     o->msg_type = p[0] & 0x3F;
     o->addr_type = p[1];                       /* vendor */
     o->addr = (uint32_t)p[1] << 16 | (uint32_t)p[2] | (uint32_t)p[3] << 8;

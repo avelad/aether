@@ -1,38 +1,77 @@
 #pragma once
 #include "infrared_engine.h"
 #include "subghz_library.h"
-#define IR_FILES_MAX 64
+#define IR_FILES_MAX        64
 #define IR_FILE_BUTTONS_MAX 128
-typedef enum { IR_IDLE,IR_LOADING,IR_LISTENING,IR_RECORDING,IR_CAPTURED,IR_SENDING,IR_UNIVERSAL,IR_MATCH,IR_FAILED } ir_state_t;
 typedef enum {
-    IR_OPEN,IR_CLOSE,IR_RECEIVE,IR_STOP_RECEIVE,IR_CANCEL,IR_SEND_PENDING,
-    IR_SEND_BUTTON,IR_FILE_OPEN,IR_FILE_SELECT,IR_FILE_SEND,IR_SAVE,
-    IR_EDIT_REMOTE,IR_REMOVE_REMOTE,IR_EDIT_BUTTON,IR_REMOVE_BUTTON,
-    IR_UNIVERSAL_START,IR_UNIVERSAL_PAUSE,IR_UNIVERSAL_FOUND,IR_UNIVERSAL_CONTINUE,IR_UNIVERSAL_STOP,IR_DECODE
+    IR_IDLE,
+    IR_LOADING,
+    IR_LISTENING,
+    IR_RECORDING,
+    IR_CAPTURED,
+    IR_SENDING,
+    IR_UNIVERSAL,
+    IR_MATCH,
+    IR_FAILED
+} ir_state_t;
+typedef enum {
+    IR_OPEN,
+    IR_CLOSE,
+    IR_RECEIVE,
+    IR_STOP_RECEIVE,
+    IR_CANCEL,
+    IR_SEND_PENDING,
+    IR_SEND_BUTTON,
+    IR_FILE_OPEN,
+    IR_FILE_SELECT,
+    IR_FILE_SEND,
+    IR_SAVE,
+    IR_EDIT_REMOTE,
+    IR_REMOVE_REMOTE,
+    IR_EDIT_BUTTON,
+    IR_REMOVE_BUTTON,
+    IR_UNIVERSAL_START,
+    IR_UNIVERSAL_PAUSE,
+    IR_UNIVERSAL_FOUND,
+    IR_UNIVERSAL_CONTINUE,
+    IR_UNIVERSAL_STOP,
+    IR_DECODE
 } ir_command_t;
-typedef struct { char name[128]; size_t buttons; } ir_file_info_t;
-typedef struct { char name[IR_NAME_MAX]; char protocol[16]; bool raw; } ir_button_info_t;
 typedef struct {
-    uint32_t generation,completed,selected_remote,sent;
+    char name[128];
+    size_t buttons;
+} ir_file_info_t;
+typedef struct {
+    char name[IR_NAME_MAX];
+    char protocol[16];
+    bool raw;
+} ir_button_info_t;
+typedef struct {
+    uint32_t generation, completed, selected_remote, sent;
     ir_command_t last_command;
-    bool ready,ok,paused,name_error;
+    bool ready, ok, paused, name_error;
     ir_state_t state;
     sg_library_t library; /* Existing metadata engine, shared with Sub-GHz. */
-    ir_file_info_t files[IR_FILES_MAX]; size_t file_count;
-    ir_button_info_t file_buttons[IR_FILE_BUTTONS_MAX]; size_t file_button_count,file_selected;
-    uint32_t frequency,address,command; char protocol[16],signal_name[IR_NAME_MAX];
-    size_t pulses,universal_progress,universal_current,universal_total; int universal_device;
+    ir_file_info_t files[IR_FILES_MAX];
+    size_t file_count;
+    ir_button_info_t file_buttons[IR_FILE_BUTTONS_MAX];
+    size_t file_button_count, file_selected;
+    uint32_t frequency, address, command;
+    char protocol[16], signal_name[IR_NAME_MAX];
+    size_t pulses, universal_progress, universal_current, universal_total;
+    int universal_device;
     char universal_key[24];
 } ir_model_t;
 typedef struct {
     ir_command_t command;
-    uint32_t id; size_t index;
-    bool raw,favorite;
+    uint32_t id;
+    size_t index;
+    bool raw, favorite;
     int device;
-    char name[SG_REMOTE_NAME],button[SG_BUTTON_NAME],key[24];
+    char name[SG_REMOTE_NAME], button[SG_BUTTON_NAME], key[24];
 } ir_request_t;
 bool svc_ir_start(void);
 uint32_t svc_ir_submit(const ir_request_t *request);
 bool svc_ir_get(ir_model_t *model);
-size_t svc_ir_trace(uint32_t *timings,size_t capacity);
+size_t svc_ir_trace(uint32_t *timings, size_t capacity);
 void svc_ir_close(void);

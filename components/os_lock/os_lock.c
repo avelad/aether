@@ -22,29 +22,28 @@
 
 #include "os_lock_i18n_L.inc"
 
-
 static const char *L(int id)
 {
     const char *s = L_STR[os_i18n_lang()][id];
     return s ? s : L_STR[OS_LANG_EN][id];
 }
 
-static char        s_pin[PIN_MAX + 1];
-static bool        s_locked;
+static char s_pin[PIN_MAX + 1];
+static bool s_locked;
 
-static lv_obj_t   *s_overlay;
-static lv_obj_t   *s_clock;
-static lv_obj_t   *s_date;
+static lv_obj_t *s_overlay;
+static lv_obj_t *s_clock;
+static lv_obj_t *s_date;
 static lv_timer_t *s_timer;
-static lv_obj_t   *s_dots[PIN_MAX];
-static int         s_dot_count;
-static char        s_entry[PIN_MAX + 1];
-static int         s_entry_len;
-static lv_obj_t   *s_pin_hint;
-static lv_obj_t   *s_pin_page, *s_pin_column, *s_pin_header, *s_dots_box, *s_pin_back;
-static bool        s_pin_active;
-static bool        s_pin_error;
-static uint32_t    s_notes_revision;
+static lv_obj_t *s_dots[PIN_MAX];
+static int s_dot_count;
+static char s_entry[PIN_MAX + 1];
+static int s_entry_len;
+static lv_obj_t *s_pin_hint;
+static lv_obj_t *s_pin_page, *s_pin_column, *s_pin_header, *s_dots_box, *s_pin_back;
+static bool s_pin_active;
+static bool s_pin_error;
+static uint32_t s_notes_revision;
 static void sync_notifications(void);
 static void overlay_reflow_cb(lv_event_t *e);
 static void pin_feedback_layout(void);
@@ -58,7 +57,9 @@ static void begin_unlock(void);
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
-    if (s_clock == NULL) return;
+    if (s_clock == NULL) {
+        return;
+    }
     char b[24];
     os_time_clock(b, sizeof(b));
     lv_label_set_text(s_clock, b);
@@ -73,8 +74,8 @@ static void tick_cb(lv_timer_t *t)
 static void refresh_dots(void)
 {
     for (int i = 0; i < s_dot_count; i++) {
-        lv_obj_set_style_bg_color(s_dots[i],
-            lv_color_hex(i < s_entry_len ? 0xffffff : 0x30363d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(
+            s_dots[i], lv_color_hex(i < s_entry_len ? 0xffffff : 0x30363d), LV_PART_MAIN);
     }
 }
 
@@ -85,8 +86,12 @@ static void refresh_dots(void)
 static void take_digit(char d)
 {
     int pin_len = (int)strlen(s_pin);
-    if (!s_pin_active || !os_power_screen_is_on() || !pin_len) return;
-    if (s_entry_len >= pin_len || s_entry_len >= PIN_MAX) return;
+    if (!s_pin_active || !os_power_screen_is_on() || !pin_len) {
+        return;
+    }
+    if (s_entry_len >= pin_len || s_entry_len >= PIN_MAX) {
+        return;
+    }
     if (s_entry_len == 0 && s_pin_hint) {
         s_pin_error = false;
         lv_label_set_text(s_pin_hint, L(L_ENTER_PIN));
@@ -96,7 +101,9 @@ static void take_digit(char d)
     s_entry[s_entry_len++] = d;
     s_entry[s_entry_len] = '\0';
     refresh_dots();
-    if (s_entry_len != pin_len) return;
+    if (s_entry_len != pin_len) {
+        return;
+    }
     if (strcmp(s_entry, s_pin) == 0) {
         os_lock_unlock();
     } else {
@@ -120,7 +127,9 @@ static void digit_cb(lv_event_t *e)
 
 static void take_del(void)
 {
-    if (!s_pin_active || !os_power_screen_is_on() || s_entry_len == 0) return;
+    if (!s_pin_active || !os_power_screen_is_on() || s_entry_len == 0) {
+        return;
+    }
     s_entry[--s_entry_len] = '\0';
     refresh_dots();
 }
@@ -135,13 +144,23 @@ static void del_cb(lv_event_t *e)
  * swiping; digits belong only to the explicit PIN phase. */
 static bool lock_key(int key, char ch)
 {
-    if (!s_locked) return false;
-    if (!os_power_screen_is_on()) return true;
+    if (!s_locked) {
+        return false;
+    }
+    if (!os_power_screen_is_on()) {
+        return true;
+    }
     if (!s_pin_active) {
-        if (key == BOARD_KEY_ENTER || key == BOARD_KEY_UP) begin_unlock();
-    } else if (key == BOARD_KEY_ESC) show_overview();
-    else if (key == BOARD_KEY_CHAR && ch >= '0' && ch <= '9') take_digit(ch);
-    else if (key == BOARD_KEY_BACKSPACE) take_del();
+        if (key == BOARD_KEY_ENTER || key == BOARD_KEY_UP) {
+            begin_unlock();
+        }
+    } else if (key == BOARD_KEY_ESC) {
+        show_overview();
+    } else if (key == BOARD_KEY_CHAR && ch >= '0' && ch <= '9') {
+        take_digit(ch);
+    } else if (key == BOARD_KEY_BACKSPACE) {
+        take_del();
+    }
     return true;
 }
 
@@ -166,18 +185,22 @@ static lv_obj_t *s_clock_row, *s_footer, *s_hint;
 
 static void pin_feedback_layout(void)
 {
-    if (!s_pin_hint || !s_dots_box) return;
+    if (!s_pin_hint || !s_dots_box) {
+        return;
+    }
     bool wide = lv_obj_get_width(s_pin_page) > lv_obj_get_height(s_pin_page);
     lv_obj_set_hidden(s_dots_box, wide && s_pin_error);
     lv_obj_set_width(s_pin_hint, wide && !s_pin_error ? LV_SIZE_CONTENT : 400);
-    lv_obj_set_style_max_height(s_pin_hint, wide ? aether_font_20.line_height :
-                               2 * aether_font_26.line_height, 0);
+    lv_obj_set_style_max_height(
+        s_pin_hint, wide ? aether_font_20.line_height : 2 * aether_font_26.line_height, 0);
 }
 
 static void pin_reflow_cb(lv_event_t *e)
 {
     (void)e;
-    if (!s_pin_page) return;
+    if (!s_pin_page) {
+        return;
+    }
     bool wide = lv_obj_get_width(s_pin_page) > lv_obj_get_height(s_pin_page);
     /* The landscape keypad stays 496 px high; a 25 px inline header fits
      * above it on the shorter 540 px panel. Portrait reserves two error lines
@@ -186,8 +209,8 @@ static void pin_reflow_cb(lv_event_t *e)
     lv_obj_set_style_pad_row(s_pin_column, wide ? 8 : 24, 0);
     lv_obj_set_size(s_pin_header, 400, wide ? 25 : 92);
     lv_obj_set_flex_flow(s_pin_header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_pin_header, wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_END,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_pin_header, wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_pin_header, 12, 0);
     lv_obj_set_style_pad_column(s_pin_header, 16, 0);
     lv_obj_set_style_text_font(s_pin_hint, wide ? &aether_font_20 : &aether_font_26, 0);
@@ -212,12 +235,14 @@ static void layout_without_media(bool wide)
     lv_obj_set_style_pad_bottom(s_overlay, 24, 0);
     lv_obj_set_style_pad_column(s_overlay, wide ? 48 : 0, 0);
     lv_obj_set_style_pad_row(s_overlay, 8, 0);
-    lv_obj_set_flex_align(s_overlay, wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_overlay, wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
     int avail = lv_obj_get_content_width(s_overlay);
     int w = wide ? avail / 2 - 24 : avail;
     lv_obj_t *notes_parent = wide ? s_overlay : s_head;
-    if (lv_obj_get_parent(s_notes_box) != notes_parent) lv_obj_set_parent(s_notes_box, notes_parent);
+    if (lv_obj_get_parent(s_notes_box) != notes_parent) {
+        lv_obj_set_parent(s_notes_box, notes_parent);
+    }
     lv_obj_move_to_index(s_notes_box, 1);
     lv_obj_set_size(s_head, w, wide ? LV_SIZE_CONTENT : LV_PCT(100));
     lv_obj_set_style_pad_row(s_head, 8, 0);
@@ -243,11 +268,18 @@ static void layout_without_media(bool wide)
 static void overlay_reflow_cb(lv_event_t *e)
 {
     (void)e;
-    if (!s_overlay) return;
+    if (!s_overlay) {
+        return;
+    }
     bool wide = lv_obj_get_width(s_overlay) > lv_obj_get_height(s_overlay);
     bool music = s_np_bar && !lv_obj_is_hidden(s_np_bar);
-    if (!music) { layout_without_media(wide); return; }
-    if (lv_obj_get_parent(s_notes_box) != s_head) lv_obj_set_parent(s_notes_box, s_head);
+    if (!music) {
+        layout_without_media(wide);
+        return;
+    }
+    if (lv_obj_get_parent(s_notes_box) != s_head) {
+        lv_obj_set_parent(s_notes_box, s_head);
+    }
     lv_obj_move_to_index(s_notes_box, 1);
     const int gap = wide ? 8 : 24;
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
@@ -257,7 +289,8 @@ static void overlay_reflow_cb(lv_event_t *e)
     lv_obj_set_style_pad_column(s_overlay, 0, 0);
     lv_obj_set_style_pad_row(s_overlay, 0, 0);
     lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    int w = lv_obj_get_content_width(s_overlay), head_h = lv_obj_get_content_height(s_overlay);
+    int w = lv_obj_get_content_width(s_overlay);
+    int head_h = lv_obj_get_content_height(s_overlay);
     lv_obj_set_size(s_head, w, head_h);
     lv_obj_set_style_pad_row(s_head, gap, 0);
     lv_obj_set_flex_align(s_head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -300,7 +333,7 @@ static void overlay_reflow_cb(lv_event_t *e)
  * dismisses the lock before every check so the rest of the sweep can get past
  * it, which the mockup called out and nothing acted on. The checker now walks
  * the lock screen FIRST, before unlocking. */
-#define PIN_KEY  OS_TOUCH_COMFY
+#define PIN_KEY OS_TOUCH_COMFY
 
 /* ------------------------------------------------- notifications ----------
  *
@@ -350,15 +383,13 @@ static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
     lv_obj_set_style_pad_all(card, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_column(card, 9, LV_PART_MAIN);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(card, false);
 
     lv_obj_t *dot = lv_obj_create(card);
     lv_obj_set_size(dot, 10, 10);
     lv_obj_set_style_radius(dot, 5, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(dot, lv_color_hex(os_notify_app_color(app_id)),
-                              LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(os_notify_app_color(app_id)), LV_PART_MAIN);
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(dot, false);
     /* Not clickable, so it cannot swallow a tap meant for the card -- the
@@ -392,63 +423,87 @@ static int s_card_count;
 
 /* Reconcile only the cards, never the keypad or partial PIN. Identities survive
  * ring compaction; unchanged cards also survive posts/reordering under a finger. */
-static void sync_notifications(void)
+/* With a PIN set the lock shows one card per app and a count, never the
+ * text; without one, one card per notification. */
+static int notes_collect(
+    bool has_pin, lock_note_t *next, char (*text)[OS_NOTE_TITLE_LEN + OS_NOTE_BODY_LEN + 4], int *counts)
 {
-    if (!s_notes_box) return;
-    const bool has_pin = s_pin[0] != '\0';
     const int total = os_notify_count();
-    lock_note_t next[LOCK_NOTES_MAX] = {0};
-    char text[LOCK_NOTES_MAX][OS_NOTE_TITLE_LEN + OS_NOTE_BODY_LEN + 4] = {{0}};
-    int counts[LOCK_NOTES_MAX] = {0}, n = 0;
+    int n = 0;
     for (int i = 0; i < total; i++) {
         os_note_view_t v;
-        if (!os_notify_at(i, &v)) break;
+        if (!os_notify_at(i, &v) || (!has_pin && n == LOCK_NOTES_MAX)) {
+            break;
+        }
         if (!has_pin) {
-            if (n == LOCK_NOTES_MAX) break;
             next[n].id = v.id;
             strlcpy(next[n].app, v.app_id, sizeof next[n].app);
-            snprintf(text[n], sizeof text[n], v.body[0] ? "%s: %s" : "%s",
-                     v.title, v.body);
+            snprintf(text[n], sizeof text[n], v.body[0] ? "%s: %s" : "%s", v.title, v.body);
             n++;
-        } else {
-            int g;
-            for (g = 0; g < n; g++) if (!strcmp(next[g].app, v.app_id)) break;
-            if (g == n) {
-                if (n == LOCK_NOTES_MAX) continue;
-                strlcpy(next[n].app, v.app_id, sizeof next[n].app);
-                n++;
-            }
-            counts[g]++;
+            continue;
+        }
+        int g = 0;
+        while (g < n && strcmp(next[g].app, v.app_id) != 0) {
+            g++;
+        }
+        if (g == n && n == LOCK_NOTES_MAX) {
+            continue;
+        }
+        if (g == n) {
+            strlcpy(next[n].app, v.app_id, sizeof next[n].app);
+            n++;
+        }
+        counts[g]++;
+    }
+    return n;
+}
+/* Reuse the card already showing this entry, or make one. */
+static void note_place(lock_note_t *note, bool has_pin, const char *text)
+{
+    for (int k = 0; k < s_card_count; k++) {
+        bool same = has_pin ? !strcmp(note->app, s_cards[k].app) : note->id == s_cards[k].id;
+        if (s_cards[k].card && same) {
+            note->card = s_cards[k].card;
+            note->label = s_cards[k].label;
+            s_cards[k].card = NULL;
+            lv_label_set_text(note->label, text);
+            return;
         }
     }
+    note->card = note_card(s_notes_box, note->app);
+    note->label = card_text(note->card, text, has_pin ? 0xb9c1cb : 0xe6edf3);
+    if (has_pin) {
+        lv_obj_set_clickable(note->card, false);
+    } else {
+        lv_obj_add_event_cb(note->card, note_tap_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)note->id);
+    }
+}
+static void sync_notifications(void)
+{
+    if (!s_notes_box) {
+        return;
+    }
+    const bool has_pin = s_pin[0] != '\0';
+    lock_note_t next[LOCK_NOTES_MAX] = {0};
+    char text[LOCK_NOTES_MAX][OS_NOTE_TITLE_LEN + OS_NOTE_BODY_LEN + 4] = {{0}};
+    int counts[LOCK_NOTES_MAX] = {0};
+    const int n = notes_collect(has_pin, next, text, counts);
     for (int i = 0; i < n; i++) {
-        if (has_pin) snprintf(text[i], sizeof text[i], LV_SYMBOL_EYE_CLOSE "  %s  ·  %d",
-                              os_notify_app_name(next[i].app), counts[i]);
-        for (int k = 0; k < s_card_count; k++) {
-            bool same = has_pin ? !strcmp(next[i].app, s_cards[k].app)
-                                : next[i].id == s_cards[k].id;
-            if (s_cards[k].card && same) {
-                next[i].card = s_cards[k].card;
-                next[i].label = s_cards[k].label;
-                s_cards[k].card = NULL;
-                break;
-            }
+        if (has_pin) {
+            snprintf(text[i], sizeof text[i], LV_SYMBOL_EYE_CLOSE "  %s  ·  %d",
+                os_notify_app_name(next[i].app), counts[i]);
         }
-        if (!next[i].card) {
-            next[i].card = note_card(s_notes_box, next[i].app);
-            next[i].label = card_text(next[i].card, text[i], has_pin ? 0xb9c1cb : 0xe6edf3);
-            if (has_pin) lv_obj_set_clickable(next[i].card, false);
-            else lv_obj_add_event_cb(next[i].card, note_tap_cb, LV_EVENT_CLICKED,
-                                     (void *)(uintptr_t)next[i].id);
-        } else lv_label_set_text(next[i].label, text[i]);
+        note_place(&next[i], has_pin, text[i]);
         lv_obj_move_to_index(next[i].card, i);
     }
-    for (int i = 0; i < s_card_count; i++)
-        if (s_cards[i].card) lv_obj_delete(s_cards[i].card);
+    for (int i = 0; i < s_card_count; i++) {
+        if (s_cards[i].card) {
+            lv_obj_delete(s_cards[i].card);
+        }
+    }
     memcpy(s_cards, next, sizeof s_cards);
     s_card_count = n;
-    if (n) lv_obj_set_hidden(s_notes_box, false);
-    else lv_obj_set_hidden(s_notes_box, true);
+    lv_obj_set_hidden(s_notes_box, n == 0);
     s_notes_revision = os_notify_revision();
 }
 
@@ -489,7 +544,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
         s_dots[i] = d;
     }
 
-    static const char *DIGITS[] = {"1","2","3","4","5","6","7","8","9"};
+    static const char *DIGITS[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
     lv_obj_t *grid = lv_obj_create(parent);
     lv_obj_set_size(grid, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -502,8 +557,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
     /* Three keys and two gaps. It was 200 px wide, which is what forced the
      * 52 px key in the first place. */
     lv_obj_set_width(grid, PIN_KEY * 3 + OS_TOUCH_GAP * 2);
-    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(grid, false);
 
     for (int i = 0; i < 11; i++) {
@@ -615,7 +669,9 @@ static void show_overview(void)
 {
     s_pin_active = false;
     reset_entry();
-    if (s_pin_page) lv_obj_set_hidden(s_pin_page, true);
+    if (s_pin_page) {
+        lv_obj_set_hidden(s_pin_page, true);
+    }
     if (s_overlay) {
         lv_obj_set_hidden(s_overlay, false);
         lv_obj_move_foreground(s_overlay);
@@ -624,9 +680,16 @@ static void show_overview(void)
 
 static void begin_unlock(void)
 {
-    if (!s_locked || !os_power_screen_is_on()) return;
-    if (!s_pin[0]) { os_lock_unlock(); return; }
-    if (!s_pin_page) build_pin_page();
+    if (!s_locked || !os_power_screen_is_on()) {
+        return;
+    }
+    if (!s_pin[0]) {
+        os_lock_unlock();
+        return;
+    }
+    if (!s_pin_page) {
+        build_pin_page();
+    }
     reset_entry();
     s_pin_active = true;
     lv_obj_set_hidden(s_overlay, true);
@@ -640,13 +703,17 @@ static void begin_unlock(void)
 static void on_sleep(void)
 {
     os_ui_lock();
-    if (s_locked) show_overview();
+    if (s_locked) {
+        show_overview();
+    }
     os_ui_unlock();
 }
 
 static void show(void)
 {
-    if (s_overlay != NULL) return;
+    if (s_overlay != NULL) {
+        return;
+    }
 
     os_notify_set_locked(true);
     os_input_hide();
@@ -664,8 +731,7 @@ static void show(void)
     lv_obj_set_style_radius(s_overlay, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_overlay, 24, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_overlay, 8, LV_PART_MAIN);
     lv_obj_set_scrollable(s_overlay, false);
     /* LVGL walks UP from the pressed object while LV_OBJ_FLAG_GESTURE_BUBBLE is
@@ -681,8 +747,7 @@ static void show(void)
     lv_obj_remove_style_all(head);
     lv_obj_set_size(head, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(head, 8, LV_PART_MAIN);
     lv_obj_set_scrollable(head, false);
     s_head = head;
@@ -751,10 +816,19 @@ static void show(void)
 static void hide(void)
 {
     os_input_set_key_sink(NULL);
-    if (s_pin_page) { lv_obj_delete(s_pin_page); s_pin_page = NULL; }
+    if (s_pin_page) {
+        lv_obj_delete(s_pin_page);
+        s_pin_page = NULL;
+    }
     s_pin_active = false;
-    if (s_timer != NULL) { lv_timer_delete(s_timer); s_timer = NULL; }
-    if (s_overlay != NULL) { lv_obj_delete(s_overlay); s_overlay = NULL; }
+    if (s_timer != NULL) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
+    }
+    if (s_overlay != NULL) {
+        lv_obj_delete(s_overlay);
+        s_overlay = NULL;
+    }
     s_clock = s_date = s_head = NULL;
     /* Cleared with the rest: the reflow runs on size changes and would size
      * two freed objects. */
@@ -783,7 +857,10 @@ void os_lock_lock(void)
 
 static void (*s_unlock_notifier)(void);
 
-void os_lock_set_unlock_notifier(void (*fn)(void)) { s_unlock_notifier = fn; }
+void os_lock_set_unlock_notifier(void (*fn)(void))
+{
+    s_unlock_notifier = fn;
+}
 
 void os_lock_unlock(void)
 {
@@ -794,28 +871,48 @@ void os_lock_unlock(void)
     /* Outside the UI lock, and only on a real transition: a listener that
      * posts a notification would otherwise re-enter the lock we are holding,
      * and unlocking something already unlocked is not an unlock. */
-    if (was && s_unlock_notifier) s_unlock_notifier();
+    if (was && s_unlock_notifier) {
+        s_unlock_notifier();
+    }
 }
 
-bool os_lock_is_locked(void) { return s_locked; }
-bool os_lock_has_pin(void) { return s_pin[0] != '\0'; }
+bool os_lock_is_locked(void)
+{
+    return s_locked;
+}
+bool os_lock_has_pin(void)
+{
+    return s_pin[0] != '\0';
+}
 
 bool os_lock_check_pin(const char *pin)
 {
-    if (!s_pin[0]) return true;                 /* no PIN set: nothing to check */
+    if (!s_pin[0]) {
+        return true;                 /* no PIN set: nothing to check */
+    }
     return pin && strcmp(pin, s_pin) == 0;
 }
 
 bool os_lock_set_pin(const char *pin)
 {
-    if (pin == NULL) pin = "";
-    if (strlen(pin) >= sizeof s_pin) return false;
+    if (pin == NULL) {
+        pin = "";
+    }
+    if (strlen(pin) >= sizeof s_pin) {
+        return false;
+    }
     nvs_handle_t h;
-    if (nvs_open("lock", NVS_READWRITE, &h) != ESP_OK) return false;
+    if (nvs_open("lock", NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
     esp_err_t err = nvs_set_str(h, "pin", pin);
-    if (err == ESP_OK) err = nvs_commit(h);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
     nvs_close(h);
-    if (err != ESP_OK) return false;
+    if (err != ESP_OK) {
+        return false;
+    }
     strlcpy(s_pin, pin, sizeof s_pin);
     return true;
 }

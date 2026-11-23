@@ -39,12 +39,12 @@ void svc_alarms_init(void);
 /* --- the records ---
  * The service owns the array; the app reads and edits through these so there is
  * exactly one copy and one writer to the store. */
-int  svc_alarms_count(void);
+int svc_alarms_count(void);
 bool svc_alarms_get(int index, alarm_t *out);
 
 /* Add / replace / remove. Each rewrites the store atomically and recomputes the
  * schedule. add returns the new index, or -1 when full (ALARM_MAX). */
-int  svc_alarms_add(const alarm_t *a);
+int svc_alarms_add(const alarm_t *a);
 bool svc_alarms_set(int index, const alarm_t *a);
 bool svc_alarms_remove(int index);
 bool svc_alarms_set_enabled(int index, bool on);
@@ -53,12 +53,12 @@ bool svc_alarms_set_enabled(int index, bool on);
  * "next alarm in 8 h" line and for Settings. */
 int32_t svc_alarms_next_in(void);
 /* Which one that is, or -1. */
-int     svc_alarms_next_index(void);
+int svc_alarms_next_index(void);
 
 /* --- ringing --- */
 
 /* Which alarm is ringing, or -1. */
-int  svc_alarms_ringing_index(void);
+int svc_alarms_ringing_index(void);
 
 /* Stop it. `snooze` re-arms for the configured snooze minutes; `dismiss` lets
  * the schedule move on to the next occurrence (and switches a one-shot off). */
@@ -66,7 +66,7 @@ void svc_alarms_snooze(void);
 void svc_alarms_dismiss(void);
 
 /* Snooze length in minutes, persisted. */
-int  svc_alarms_snooze_minutes(void);
+int svc_alarms_snooze_minutes(void);
 void svc_alarms_set_snooze_minutes(int minutes);
 
 /* Called on the alarms task the moment one goes off, with which alarm and

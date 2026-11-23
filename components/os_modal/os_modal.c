@@ -13,14 +13,20 @@ static int32_t s_bottom_inset;
 
 static void place_sheet(void)
 {
-    if (s_card == NULL) return;
+    if (s_card == NULL) {
+        return;
+    }
     lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -s_bottom_inset);
 }
 
 void os_modal_set_bottom_inset(int32_t px)
 {
-    if (px < 0) px = 0;
-    if (px == s_bottom_inset) return;
+    if (px < 0) {
+        px = 0;
+    }
+    if (px == s_bottom_inset) {
+        return;
+    }
     s_bottom_inset = px;
     place_sheet();          /* an open sheet moves with it */
 }
@@ -32,14 +38,14 @@ void os_modal_set_bottom_inset(int32_t px)
  * 51 mm, roughly the width of a phone and around 70 characters at the 16 px
  * face. The percentage applies in portrait, where it is the smaller of the
  * two. */
-#define MODAL_MAX_W   640
-#define MODAL_PCT_W    92
+#define MODAL_MAX_W 640
+#define MODAL_PCT_W 92
 
 /* One radius, one colour, one scrim, chosen from the five that existed rather
  * than invented: 16 is the largest of the four radii in use, 1c2128 is the card
  * colour three of the five already had, and 60 % is the middle scrim. */
-#define MODAL_RADIUS   16
-#define MODAL_BG       0x1c2128
+#define MODAL_RADIUS    16
+#define MODAL_BG        0x1c2128
 #define MODAL_SCRIM_OPA LV_OPA_60
 
 static void scrim_clicked(lv_event_t *e)
@@ -47,7 +53,9 @@ static void scrim_clicked(lv_event_t *e)
     /* Only a tap on the scrim ITSELF closes. A tap that landed on the card
      * bubbles up to here too, and closing on that would make every button
      * inside dismiss the thing it is trying to operate. */
-    if (lv_event_get_target(e) != lv_event_get_current_target(e)) return;
+    if (lv_event_get_target(e) != lv_event_get_current_target(e)) {
+        return;
+    }
     os_modal_close();
 }
 
@@ -122,11 +130,16 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
 
 void os_modal_close(void)
 {
-    if (s_scrim == NULL) return;
+    if (s_scrim == NULL) {
+        return;
+    }
     os_input_set_overlay(NULL);
     lv_obj_delete(s_scrim);
     s_scrim = NULL;
     s_card = NULL;
 }
 
-bool os_modal_is_open(void) { return s_scrim != NULL; }
+bool os_modal_is_open(void)
+{
+    return s_scrim != NULL;
+}

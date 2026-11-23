@@ -38,7 +38,7 @@ static bool net_connected(void)
     return st.connected;
 }
 
-static lv_obj_t   *s_root;   /* live while the launcher is on screen */
+static lv_obj_t *s_root;   /* live while the launcher is on screen */
 static bool s_reset_anchor;
 
 uint32_t app_launcher_bg(void)
@@ -47,7 +47,9 @@ uint32_t app_launcher_bg(void)
     nvs_handle_t h;
     if (nvs_open("launcher", NVS_READONLY, &h) == ESP_OK) {
         int32_t v;
-        if (nvs_get_i32(h, "bg", &v) == ESP_OK) color = (uint32_t)v;
+        if (nvs_get_i32(h, "bg", &v) == ESP_OK) {
+            color = (uint32_t)v;
+        }
         nvs_close(h);
     }
     return color;
@@ -56,12 +58,20 @@ uint32_t app_launcher_bg(void)
 bool app_launcher_set_bg(uint32_t color)
 {
     nvs_handle_t h;
-    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return false;
+    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
     esp_err_t err = nvs_set_i32(h, "bg", (int32_t)color);
-    if (err == ESP_OK) err = nvs_commit(h);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
     nvs_close(h);
-    if (err != ESP_OK) return false;
-    if (s_root) lv_obj_set_style_bg_color(s_root, lv_color_hex(color), LV_PART_MAIN);
+    if (err != ESP_OK) {
+        return false;
+    }
+    if (s_root) {
+        lv_obj_set_style_bg_color(s_root, lv_color_hex(color), LV_PART_MAIN);
+    }
     return true;
 }
 
@@ -78,23 +88,31 @@ bool app_launcher_set_bg(uint32_t color)
  * removed); registered apps missing from it are appended in registration order
  * (an app was added). Both cases leave the arrangement intact.
  * ========================================================================== */
-#define ORDER_MAX     32
-#define ORDER_BUF     512
+#define ORDER_MAX 32
+#define ORDER_BUF 512
 
 static const os_app_t *s_order[ORDER_MAX];
-static int             s_order_n;
+static int s_order_n;
 static const os_app_t *s_all_order[ORDER_MAX];
 static int s_all_order_n;
 
 bool app_launcher_reset_order(void)
 {
     nvs_handle_t h;
-    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return false;
+    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
     esp_err_t err = nvs_erase_key(h, "order");
-    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
-    if (err == ESP_OK) err = nvs_commit(h);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = ESP_OK;
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
     nvs_close(h);
-    if (err != ESP_OK) return false;
+    if (err != ESP_OK) {
+        return false;
+    }
     s_order_n = 0;
     s_reset_anchor = true;
     return true;
@@ -109,14 +127,28 @@ static void order_save(void)
     memcpy(saved, s_order, n * sizeof *saved);
     for (int i = 0; i < s_all_order_n && n < ORDER_MAX; ++i) {
         const os_app_t *a = s_all_order[i];
-        if (os_app_hardware_present(a)) continue;
+        if (os_app_hardware_present(a)) {
+            continue;
+        }
         bool already_saved = false;
-        for (int k = 0; k < n; ++k) if (saved[k] == a) { already_saved = true; break; }
-        if (already_saved) continue; /* accessory changed before the gate poll */
+        for (int k = 0; k < n; ++k) {
+            if (saved[k] == a) {
+                already_saved = true;
+                break;
+            }
+        }
+        if (already_saved) {
+            continue; /* accessory changed before the gate poll */
+        }
         int pos = 0;
-        for (int prev = 0; prev < i; ++prev)
-            for (int k = 0; k < n; ++k)
-                if (saved[k] == s_all_order[prev]) { pos = k + 1; break; }
+        for (int prev = 0; prev < i; ++prev) {
+            for (int k = 0; k < n; ++k) {
+                if (saved[k] == s_all_order[prev]) {
+                    pos = k + 1;
+                    break;
+                }
+            }
+        }
         memmove(saved + pos + 1, saved + pos, (n - pos) * sizeof *saved);
         saved[pos] = a;
         ++n;
@@ -124,11 +156,15 @@ static void order_save(void)
     char buf[ORDER_BUF];
     buf[0] = '\0';
     for (int i = 0; i < n; i++) {
-        if (buf[0]) strlcat(buf, ",", sizeof buf);
+        if (buf[0]) {
+            strlcat(buf, ",", sizeof buf);
+        }
         strlcat(buf, saved[i]->id, sizeof buf);
     }
     nvs_handle_t h;
-    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
     nvs_set_str(h, "order", buf);
     nvs_commit(h);
     nvs_close(h);
@@ -138,8 +174,11 @@ static void order_save(void)
  * -1 for the launcher/unknown, which never happens for a registered app. */
 static int reg_index(const os_app_t *a)
 {
-    for (int i = 0; i < os_app_count(); i++)
-        if (os_app_at(i) == a) return i;
+    for (int i = 0; i < os_app_count(); i++) {
+        if (os_app_at(i) == a) {
+            return i;
+        }
+    }
     return -1;
 }
 
@@ -160,11 +199,14 @@ static void order_load(void)
 
     if (have) {
         char *save = NULL;
-        for (char *tok = strtok_r(buf, ",", &save); tok;
-             tok = strtok_r(NULL, ",", &save)) {
-            if (strcmp(tok, "launcher") == 0) continue;
+        for (char *tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+            if (strcmp(tok, "launcher") == 0) {
+                continue;
+            }
             const os_app_t *a = os_app_find(tok);
-            if (a && s_order_n < ORDER_MAX) s_order[s_order_n++] = a;
+            if (a && s_order_n < ORDER_MAX) {
+                s_order[s_order_n++] = a;
+            }
         }
     }
 
@@ -177,17 +219,30 @@ static void order_load(void)
      * the shipped grouping meant it to, while a user's own moves are untouched. */
     for (int i = 0; i < os_app_count() && s_order_n < ORDER_MAX; i++) {
         const os_app_t *a = os_app_at(i);
-        if (strcmp(a->id, "launcher") == 0) continue;
+        if (strcmp(a->id, "launcher") == 0) {
+            continue;
+        }
         bool seen = false;
-        for (int k = 0; k < s_order_n; k++) if (s_order[k] == a) { seen = true; break; }
-        if (seen) continue;
+        for (int k = 0; k < s_order_n; k++) {
+            if (s_order[k] == a) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) {
+            continue;
+        }
 
         int pos = s_order_n;                 /* nothing precedes it: the end */
         for (int k = 0; k < s_order_n; k++) {
             const int ri = reg_index(s_order[k]);
-            if (ri >= 0 && ri < i) pos = k + 1;
+            if (ri >= 0 && ri < i) {
+                pos = k + 1;
+            }
         }
-        for (int k = s_order_n; k > pos; k--) s_order[k] = s_order[k - 1];
+        for (int k = s_order_n; k > pos; k--) {
+            s_order[k] = s_order[k - 1];
+        }
         s_order[pos] = a;
         s_order_n++;
     }
@@ -202,7 +257,9 @@ static void order_load(void)
     memcpy(s_all_order, s_order, s_order_n * sizeof *s_order);
     int w = 0;
     for (int i = 0; i < s_order_n; i++) {
-        if (!os_app_hardware_present(s_order[i])) continue;
+        if (!os_app_hardware_present(s_order[i])) {
+            continue;
+        }
         s_order[w++] = s_order[i];
     }
     s_order_n = w;
@@ -244,8 +301,7 @@ static lv_obj_t *new_page(lv_obj_t *pager)
     lv_obj_set_style_pad_column(page, s_gap_x, LV_PART_MAIN);
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_ROW_WRAP);
     /* Centre the full rows; incomplete last rows start at the same left edge. */
-    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scrollable(page, false);
     lv_obj_set_clickable(page, false);
@@ -257,24 +313,33 @@ static lv_obj_t *new_page(lv_obj_t *pager)
  * because a flick can cross two pages and a counter would drift. */
 static int page_current(void)
 {
-    if (!s_pager) return 0;
+    if (!s_pager) {
+        return 0;
+    }
     int32_t w = lv_obj_get_width(s_pager);
-    if (w <= 0) return 0;
+    if (w <= 0) {
+        return 0;
+    }
     return (int)((lv_obj_get_scroll_x(s_pager) + w / 2) / w);
 }
 
 static void page_dots_refresh(void)
 {
-    if (!s_dots) return;
+    if (!s_dots) {
+        return;
+    }
     int cur = page_current();
     for (uint32_t i = 0; i < lv_obj_get_child_count(s_dots); i++) {
         lv_obj_t *d = lv_obj_get_child(s_dots, i);
-        lv_obj_set_style_bg_color(d,
-            lv_color_hex((int)i == cur ? 0xe6edf3 : 0x484f58), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(d, lv_color_hex((int)i == cur ? 0xe6edf3 : 0x484f58), LV_PART_MAIN);
     }
 }
 
-static void page_scrolled_cb(lv_event_t *e) { (void)e; page_dots_refresh(); }
+static void page_scrolled_cb(lv_event_t *e)
+{
+    (void)e;
+    page_dots_refresh();
+}
 
 /* The dots, and ONLY when there is a second page. §5: "dots appear once there
  * is a second page" — a single dot under a single page is a control that says
@@ -282,7 +347,9 @@ static void page_scrolled_cb(lv_event_t *e) { (void)e; page_dots_refresh(); }
 static void build_dots(lv_obj_t *root, int pages)
 {
     s_dots = NULL;
-    if (pages < 2) return;
+    if (pages < 2) {
+        return;
+    }
 
     lv_obj_t *row = lv_obj_create(root);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -292,8 +359,7 @@ static void build_dots(lv_obj_t *root, int pages)
     lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);   /* §6: `s` */
     lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(row, false);
     lv_obj_set_clickable(row, false);
 
@@ -312,26 +378,29 @@ static void build_dots(lv_obj_t *root, int pages)
 static lv_obj_t *s_drag_cell;     /* the placeholder left in the grid  */
 static lv_obj_t *s_drag_ghost;    /* what the finger carries           */
 static lv_obj_t *s_drag_grid;
-static bool      s_drag_moved;    /* suppress the click that ends a drag */
-static bool      s_drag_grid_scrolled;
+static bool s_drag_moved;    /* suppress the click that ends a drag */
+static bool s_drag_grid_scrolled;
 
 static void drag_end(void)
 {
-    if (s_drag_grid && s_drag_grid_scrolled)
+    if (s_drag_grid && s_drag_grid_scrolled) {
         lv_obj_set_scrollable(s_drag_grid, true);
+    }
     if (s_drag_cell) {
         lv_obj_set_scroll_chain_hor(s_drag_cell, true);
         lv_obj_set_scroll_chain_ver(s_drag_cell, true);
         lv_obj_set_gesture_bubble(s_drag_cell, true);
     }
-    if (s_drag_ghost) { lv_obj_delete(s_drag_ghost); s_drag_ghost = NULL; }
+    if (s_drag_ghost) {
+        lv_obj_delete(s_drag_ghost);
+        s_drag_ghost = NULL;
+    }
     if (s_drag_cell) {
         const char *id = lv_obj_get_user_data(s_drag_cell);
         const os_app_t *a = id ? os_app_find(id) : NULL;
-        bool gated = a && ((a->needs_sd && !board_sd_mounted()) ||
-            (a->needs_gps && !svc_gnss_enabled()) ||
-            (a->needs_internet && !net_connected()) ||
-            (a->needs_radio && !os_radio_usable(a->needs_radio)));
+        bool gated = a && ((a->needs_sd && !board_sd_mounted()) || (a->needs_gps && !svc_gnss_enabled()) ||
+                              (a->needs_internet && !net_connected()) ||
+                              (a->needs_radio && !os_radio_usable(a->needs_radio)));
         lv_obj_set_style_opa(s_drag_cell, gated ? LV_OPA_40 : LV_OPA_COVER, LV_PART_MAIN);
         s_drag_cell = NULL;
     }
@@ -340,7 +409,10 @@ static void drag_end(void)
 
 static void drag_commit(void)
 {
-    if (!s_drag_grid) { drag_end(); return; }
+    if (!s_drag_grid) {
+        drag_end();
+        return;
+    }
     /* Read the arrangement back out of the tree: the children ARE the order.
      *
      * EVERY PAGE, not just the one the finger was on. Walking a single grid
@@ -352,10 +424,15 @@ static void drag_commit(void)
         for (uint32_t i = 0; i < lv_obj_get_child_count(page) && n < ORDER_MAX; i++) {
             const char *id = lv_obj_get_user_data(lv_obj_get_child(page, i));
             const os_app_t *a = id ? os_app_find(id) : NULL;
-            if (a) s_order[n++] = a;
+            if (a) {
+                s_order[n++] = a;
+            }
         }
     }
-    if (n) { s_order_n = n; order_save(); }
+    if (n) {
+        s_order_n = n;
+        order_save();
+    }
     drag_end();
     s_force_reflow = true;
     if (!s_layout_pending) {
@@ -367,7 +444,9 @@ static void drag_commit(void)
 static void tile_long_press_cb(lv_event_t *e)
 {
     lv_obj_t *cell = lv_event_get_target(e);
-    if (s_drag_cell) return;
+    if (s_drag_cell) {
+        return;
+    }
 
     s_drag_cell = cell;
     s_drag_grid = lv_obj_get_parent(cell);
@@ -413,8 +492,7 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_obj_set_size(icon, s_icon_size, s_icon_size);
     lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_radius(icon, 24, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(icon,
-        lv_obj_get_style_bg_color(src_icon, LV_PART_MAIN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(icon, lv_obj_get_style_bg_color(src_icon, LV_PART_MAIN), LV_PART_MAIN);
     lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(icon, false);
     lv_obj_t *src_sym = lv_obj_get_child(src_icon, 0);
@@ -433,13 +511,18 @@ static void tile_long_press_cb(lv_event_t *e)
 static void tile_pressing_cb(lv_event_t *e)
 {
     (void)e;
-    if (!s_drag_cell || !s_drag_ghost) return;
+    if (!s_drag_cell || !s_drag_ghost) {
+        return;
+    }
     lv_indev_t *indev = lv_indev_active();
-    if (!indev) return;
+    if (!indev) {
+        return;
+    }
 
     lv_point_t p;
     lv_indev_get_point(indev, &p);
-    int32_t w = lv_obj_get_width(s_drag_ghost), h = lv_obj_get_height(s_drag_ghost);
+    int32_t w = lv_obj_get_width(s_drag_ghost);
+    int32_t h = lv_obj_get_height(s_drag_ghost);
     lv_obj_set_pos(s_drag_ghost, p.x - w / 2, p.y - h / 2);
     s_drag_moved = true;
 
@@ -450,22 +533,30 @@ static void tile_pressing_cb(lv_event_t *e)
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *c = lv_obj_get_child(s_drag_grid, i);
         /* Only app cells participate in the stored order. */
-        if (lv_obj_get_user_data(c) == NULL) continue;
+        if (lv_obj_get_user_data(c) == NULL) {
+            continue;
+        }
         lv_area_t ar;
         lv_obj_get_coords(c, &ar);
         int32_t dx = (ar.x1 + ar.x2) / 2 - p.x;
         int32_t dy = (ar.y1 + ar.y2) / 2 - p.y;
         int32_t d = dx * dx + dy * dy;
-        if (d < best) { best = d; best_i = i; }
+        if (d < best) {
+            best = d;
+            best_i = i;
+        }
     }
-    if (lv_obj_get_index(s_drag_cell) != best_i)
+    if (lv_obj_get_index(s_drag_cell) != best_i) {
         lv_obj_move_to_index(s_drag_cell, (int32_t)best_i);
+    }
 }
 
 static void tile_released_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_drag_cell) drag_commit();
+    if (s_drag_cell) {
+        drag_commit();
+    }
 }
 
 /* --- why a dimmed app will not open -------------------------------------
@@ -479,15 +570,25 @@ static void tile_released_cb(lv_event_t *e)
  * seconds, or a tap anywhere — including on the message, because the first
  * instinct on a phone-shaped thing is to tap what just appeared. */
 
-static lv_obj_t   *s_why;
+static lv_obj_t *s_why;
 static lv_timer_t *s_why_timer;
 
 static void why_close(void)
 {
-    if (s_why_timer) { lv_timer_delete(s_why_timer); s_why_timer = NULL; }
-    if (s_why) { os_modal_close(); s_why = NULL; }
+    if (s_why_timer) {
+        lv_timer_delete(s_why_timer);
+        s_why_timer = NULL;
+    }
+    if (s_why) {
+        os_modal_close();
+        s_why = NULL;
+    }
 }
-static void why_timeout(lv_timer_t *t) { (void)t; why_close(); }
+static void why_timeout(lv_timer_t *t)
+{
+    (void)t;
+    why_close();
+}
 /* why_tap is gone: os_modal's scrim is the dismiss target now. */
 
 static void why_show(const os_app_t *a)
@@ -495,16 +596,24 @@ static void why_show(const os_app_t *a)
     why_close();
     /* Airplane mode first: it is why every radio is off, and pointing at one
      * radio's switch would send the user to a tile that is itself blocked. */
-    const int reason =
-          a->needs_sd  && !board_sd_mounted()          ? T_WHY_SD
-        : a->needs_gps && !svc_gnss_enabled()          ? T_WHY_GPS
-        : a->needs_internet && !net_connected()         ? T_WHY_INTERNET
-        : a->needs_radio && os_radio_any(a->needs_radio) &&
-          !os_radio_usable(a->needs_radio)             ? T_WHY_COPROC
-        : os_airplane()                                ? T_WHY_AIR
-        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_WIFI) ? T_WHY_WIFI_OR_RID
-        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_BT)   ? T_WHY_BT_OR_RID
-        : T_WHY_RID;
+    int reason;
+    if (a->needs_sd && !board_sd_mounted()) {
+        reason = T_WHY_SD;
+    } else if (a->needs_gps && !svc_gnss_enabled()) {
+        reason = T_WHY_GPS;
+    } else if (a->needs_internet && !net_connected()) {
+        reason = T_WHY_INTERNET;
+    } else if (a->needs_radio && os_radio_any(a->needs_radio) && !os_radio_usable(a->needs_radio)) {
+        reason = T_WHY_COPROC;
+    } else if (os_airplane()) {
+        reason = T_WHY_AIR;
+    } else if (a->needs_radio == (OS_RADIO_RID | OS_RADIO_WIFI)) {
+        reason = T_WHY_WIFI_OR_RID;
+    } else if (a->needs_radio == (OS_RADIO_RID | OS_RADIO_BT)) {
+        reason = T_WHY_BT_OR_RID;
+    } else {
+        reason = T_WHY_RID;
+    }
     const char *msg = T(reason);
 
     /* os_modal owns the scrim, the card, the font and the teardown. It is on
@@ -533,7 +642,10 @@ static void why_show(const os_app_t *a)
 
 static void gated_cb(lv_event_t *e)
 {
-    if (s_drag_moved) { s_drag_moved = false; return; }
+    if (s_drag_moved) {
+        s_drag_moved = false;
+        return;
+    }
     os_haptic_tick();
     why_show((const os_app_t *)lv_event_get_user_data(e));
 }
@@ -543,27 +655,39 @@ static void tile_cb(lv_event_t *e)
     /* LVGL raises CLICKED on the release that ends a drag — press and release
      * landed on the same object, so the click machinery cannot tell. Without
      * this, arranging the Home would open whatever you just put down. */
-    if (s_drag_moved) { s_drag_moved = false; return; }
+    if (s_drag_moved) {
+        s_drag_moved = false;
+        return;
+    }
     os_app_open((const char *)lv_event_get_user_data(e));
 }
 
 /* Shown when there is no card: the SD-backed apps are dimmed and unusable. */
 
-
-
 /* Measure per row, not the longest label in the entire catalogue: one
  * two-line name must not waste an extra line on every other row. */
 static int plan_pages(int cols, int avail_h, const int *labels, int *heights, int *indices)
 {
-    int page = 0, used = 0;
+    int page = 0;
+    int used = 0;
     for (int i = 0; i < s_order_n; i += cols) {
         int end = i + cols < s_order_n ? i + cols : s_order_n;
         int label_h = lv_font_get_line_height(&aether_font_20);
-        for (int k = i; k < end; ++k) if (labels[k] > label_h) label_h = labels[k];
+        for (int k = i; k < end; ++k) {
+            if (labels[k] > label_h) {
+                label_h = labels[k];
+            }
+        }
         int row_h = s_icon_size + s_icon_label_gap + label_h;
-        if (used && used + HOME_GAP_Y + row_h > avail_h) { ++page; used = 0; }
+        if (used && used + HOME_GAP_Y + row_h > avail_h) {
+            ++page;
+            used = 0;
+        }
         used += (used ? HOME_GAP_Y : 0) + row_h;
-        for (int k = i; k < end; ++k) { heights[k] = row_h; indices[k] = page; }
+        for (int k = i; k < end; ++k) {
+            heights[k] = row_h;
+            indices[k] = page;
+        }
     }
     return page + 1;
 }
@@ -578,8 +702,7 @@ static void build_home(lv_obj_t *root)
     lv_obj_set_style_bg_color(root, lv_color_hex(app_launcher_bg()), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     const bool wide = lv_obj_get_width(root) > lv_obj_get_height(root);
     lv_obj_set_style_pad_hor(root, wide ? OS_SAFE_CORNER : 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(root, 4, LV_PART_MAIN);
@@ -614,23 +737,30 @@ static void build_home(lv_obj_t *root)
     lv_obj_set_scrollbar_mode(s_pager, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_event_cb(s_pager, page_scrolled_cb, LV_EVENT_SCROLL_END, NULL);
 
-    if (s_reset_anchor) { s_anchor[0] = '\0'; s_reset_anchor = false; }
+    if (s_reset_anchor) {
+        s_anchor[0] = '\0';
+        s_reset_anchor = false;
+    }
     order_load();
     s_drag_grid = NULL;
 
     lv_obj_update_layout(root);
     const int avail_w = lv_obj_get_content_width(s_pager) - 2 * s_margin;
     int cols = wide ? 8 : 4;
-    while (cols > 1 && (avail_w - (cols - 1) * s_gap_x) / cols < s_icon_size)
+    while (cols > 1 && (avail_w - (cols - 1) * s_gap_x) / cols < s_icon_size) {
         --cols;
+    }
     s_cell_w = (avail_w - (cols - 1) * s_gap_x) / cols;
     /* ONE LINE PER LABEL, IN BOTH ORIENTATIONS. A name wider than its cell
      * scrolls round rather than wrapping: sideways, wrapping a single long
      * word ("Actualizaciones", "Temporizador") across two lines clipped it,
      * where upright the marquee already read it whole. */
-    int label_heights[ORDER_MAX], cell_heights[ORDER_MAX], page_indices[ORDER_MAX];
-    for (int i = 0; i < s_order_n; ++i)
+    int label_heights[ORDER_MAX] = {0};
+    int cell_heights[ORDER_MAX] = {0};
+    int page_indices[ORDER_MAX] = {0};
+    for (int i = 0; i < s_order_n; ++i) {
         label_heights[i] = lv_font_get_line_height(&aether_font_20);
+    }
     int avail_h = lv_obj_get_content_height(s_pager) - 8;
     int pages = plan_pages(cols, avail_h, label_heights, cell_heights, page_indices);
     if (pages > 1) {
@@ -646,7 +776,9 @@ static void build_home(lv_obj_t *root)
     lv_obj_t *page = NULL;
     for (int i = 0; i < s_order_n; i++) {
         const os_app_t *a = s_order[i];
-        if (i == 0 || page_indices[i] != page_indices[i - 1]) page = new_page(s_pager);
+        if (i == 0 || page_indices[i] != page_indices[i - 1]) {
+            page = new_page(s_pager);
+        }
 
         lv_obj_t *cell = lv_obj_create(page);
         /* The id lives on the object, so the arrangement can be read straight
@@ -657,12 +789,10 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(cell, s_icon_label_gap, LV_PART_MAIN);
         lv_obj_set_scrollable(cell, false);
-        bool gated = (a->needs_sd && !board_sd_mounted()) ||
-                     (a->needs_gps && !svc_gnss_enabled()) ||
+        bool gated = (a->needs_sd && !board_sd_mounted()) || (a->needs_gps && !svc_gnss_enabled()) ||
                      (a->needs_internet && !net_connected()) ||
                      (a->needs_radio && !os_radio_usable(a->needs_radio));
         if (gated) {
@@ -684,8 +814,7 @@ static void build_home(lv_obj_t *root)
         lv_obj_t *icon = lv_obj_create(cell);
         lv_obj_set_size(icon, s_icon_size, s_icon_size);
         lv_obj_set_style_radius(icon, 24, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(icon, lv_color_hex(a->color ? a->color : 0x30363d),
-                                  LV_PART_MAIN);
+        lv_obj_set_style_bg_color(icon, lv_color_hex(a->color ? a->color : 0x30363d), LV_PART_MAIN);
         lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
         lv_obj_set_clickable(icon, false);
         lv_obj_set_scrollable(icon, false);
@@ -709,12 +838,13 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
 
-
     build_dots(root, pages);
 
     lv_obj_update_layout(root);
     for (int i = 0; i < s_order_n; ++i) {
-        if (strcmp(s_order[i]->id, s_anchor) != 0) continue;
+        if (strcmp(s_order[i]->id, s_anchor) != 0) {
+            continue;
+        }
         lv_obj_scroll_to_view(lv_obj_get_child(s_pager, page_indices[i]), LV_ANIM_OFF);
         break;
     }
@@ -726,27 +856,38 @@ static void build_home(lv_obj_t *root)
 
 static void remember_anchor(void)
 {
-    if (!s_pager) return;
+    if (!s_pager) {
+        return;
+    }
     lv_obj_t *page = lv_obj_get_child(s_pager, page_current());
     lv_obj_t *cell = page ? lv_obj_get_child(page, 0) : NULL;
     const char *id = cell ? lv_obj_get_user_data(cell) : NULL;
-    if (id) snprintf(s_anchor, sizeof s_anchor, "%s", id);
+    if (id) {
+        snprintf(s_anchor, sizeof s_anchor, "%s", id);
+    }
 }
 
 static void reflow_home(void *unused)
 {
     (void)unused;
     s_layout_pending = false;
-    if (!s_root) return;
+    if (!s_root) {
+        return;
+    }
     if (!s_force_reflow && lv_obj_get_width(s_root) == s_layout_w &&
-        lv_obj_get_height(s_root) == s_layout_h) return;
+        lv_obj_get_height(s_root) == s_layout_h) {
+        return;
+    }
     s_force_reflow = false;
     remember_anchor();
     if (s_drag_cell) {
         /* Destroying a held tile must not let the same finger press a new tile
          * in the rotated layout. Consume input until its physical release. */
-        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
-            if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) lv_indev_wait_release(in);
+        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
+            if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) {
+                lv_indev_wait_release(in);
+            }
+        }
         s_drag_moved = false;
     }
     drag_end();
@@ -756,7 +897,9 @@ static void reflow_home(void *unused)
 static void home_resized_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_building || s_layout_pending) return;
+    if (s_building || s_layout_pending) {
+        return;
+    }
     s_layout_pending = true;
     lv_async_call(reflow_home, NULL);
 }
@@ -770,13 +913,18 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     remember_anchor();
-    if (s_layout_pending) lv_async_call_cancel(reflow_home, NULL);
+    if (s_layout_pending) {
+        lv_async_call_cancel(reflow_home, NULL);
+    }
     s_layout_pending = false;
     s_force_reflow = false;
     why_close();
     if (s_drag_cell) {
-        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
-            if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) lv_indev_wait_release(in);
+        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
+            if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) {
+                lv_indev_wait_release(in);
+            }
+        }
         s_drag_moved = false;
     }
     drag_end();   /* the ghost lives on lv_layer_top and outlives the root */
@@ -784,9 +932,15 @@ static void on_destroy(void)
     s_pager = s_dots = NULL;
 }
 
-static const char *launcher_name(void) { return "Aether"; }
+static const char *launcher_name(void)
+{
+    return "Aether";
+}
 
-static void on_home(void) { s_reset_anchor = true; }
+static void on_home(void)
+{
+    s_reset_anchor = true;
+}
 
 static const os_app_t LAUNCHER_APP = {
     .id = "launcher",
@@ -797,4 +951,7 @@ static const os_app_t LAUNCHER_APP = {
     .on_home = on_home,
 };
 
-void app_launcher_register(void) { os_app_register(&LAUNCHER_APP); }
+void app_launcher_register(void)
+{
+    os_app_register(&LAUNCHER_APP);
+}

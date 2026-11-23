@@ -42,24 +42,24 @@ typedef enum {
     BOARD_WALKIE_RX_FM16 = 1,
 } board_walkie_rx_format_t;
 
-typedef void (*board_walkie_rx_sink)(board_walkie_rx_format_t format, const uint8_t *data,
-                                     size_t bytes, void *ctx);
+typedef void (*board_walkie_rx_sink)(
+    board_walkie_rx_format_t format, const uint8_t *data, size_t bytes, void *ctx);
 
 /* Samples as they come, on the receiving task: the sink must be short, must
  * not block, and must not touch the radio. One format for a whole receive,
  * except that the chip's FM16 may give way to IQ16 if its program does not
  * start. */
-bool     board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx);
-void     board_walkie_rx_stop(void);
-bool     board_walkie_rx_running(void);
+bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx);
+void board_walkie_rx_stop(void);
+bool board_walkie_rx_running(void);
 /* dBm, read about every 10 ms; -127 when not receiving. */
-float    board_walkie_rssi(void);
+float board_walkie_rssi(void);
 /* Streams that ended early and were re-armed: gaps in what was heard. */
 uint32_t board_walkie_rx_restarts(void);
 /* FM16: the in-channel power since the last call, a sum of |z|^2 in int16
  * units over `n` channel samples (walkie_rx_add_power). False, and nothing,
  * for IQ16, where the P4 measures it itself. */
-bool     board_walkie_rx_take_power(double *sum, uint32_t *n);
+bool board_walkie_rx_take_power(double *sum, uint32_t *n);
 
 /* ---- transmit ---- */
 
@@ -79,8 +79,8 @@ typedef struct {
  * Blocks for the whole transmission: run it on its own task, never the LVGL
  * one. Returns false if the radio could not be taken or a command failed.
  * `stats` may be NULL. Receive is stopped and stays stopped. */
-bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, void *ctx,
-                           volatile bool *keep, board_walkie_tx_stats_t *stats);
+bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, void *ctx, volatile bool *keep,
+    board_walkie_tx_stats_t *stats);
 
 #ifdef __cplusplus
 }

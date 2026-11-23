@@ -82,7 +82,7 @@ static constexpr int NRF_CE_GPIO = kbd_gpio::t_mix_rf::nrf24l01::kCe;
  * and the remaining ~99 us is two cpp_bus_driver SPI transactions and the loop.
  * That overhead is the headroom left in this file: raw SPI would buy roughly
  * another third of the rate, and is not worth the second driver today. */
-#define DWELL_FAST_US       40
+#define DWELL_FAST_US      40
 #define DWELL_BALANCED_US  130
 #define DWELL_SENSITIVE_US 600
 
@@ -109,14 +109,22 @@ static bool lock(uint32_t ms = 100)
 {
     return s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(ms)) == pdTRUE;
 }
-static void unlock(void) { if (s_mutex) xSemaphoreGive(s_mutex); }
+static void unlock(void)
+{
+    if (s_mutex) {
+        xSemaphoreGive(s_mutex);
+    }
+}
 
 static uint32_t dwell_us(board_nrf_cadence_t c)
 {
     switch (c) {
-        case BOARD_NRF_FAST:      return DWELL_FAST_US;
-        case BOARD_NRF_SENSITIVE: return DWELL_SENSITIVE_US;
-        default:                  return DWELL_BALANCED_US;
+    case BOARD_NRF_FAST:
+        return DWELL_FAST_US;
+    case BOARD_NRF_SENSITIVE:
+        return DWELL_SENSITIVE_US;
+    default:
+        return DWELL_BALANCED_US;
     }
 }
 
@@ -168,8 +176,11 @@ static void scan_task(void *arg)
     while (!s_stop) {
         if (s_window_dirty || s_clear_req) {
             if (lock()) {
-                if (s_window_dirty) rfscan_acc_set_window(s_acc, s_window);
-                else                rfscan_acc_clear(s_acc);
+                if (s_window_dirty) {
+                    rfscan_acc_set_window(s_acc, s_window);
+                } else {
+                    rfscan_acc_clear(s_acc);
+                }
                 s_window_dirty = false;
                 s_clear_req = false;
                 unlock();
@@ -213,10 +224,16 @@ static void scan_task(void *arg)
 
 extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
 {
-    if (!board_nrf_available()) return false;
-    if (s_running) board_nrf_stop();
+    if (!board_nrf_available()) {
+        return false;
+    }
+    if (s_running) {
+        board_nrf_stop();
+    }
 
-    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
+    if (!s_mutex) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
     if (!s_acc) {
         s_acc = (rfscan_acc_t *)heap_caps_malloc(sizeof(rfscan_acc_t), MALLOC_CAP_SPIRAM);
     }
@@ -242,16 +259,16 @@ extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
      * receive filter -- this is energy detection, not a link. */
     Nrf::Config cfg{};
     cfg.operation_mode = Nrf::OperationMode::kPrimaryReceiver;
-    cfg.power_mode     = Nrf::PowerMode::kPowerUp;
-    cfg.crc_mode       = Nrf::CrcMode::kDisabled;
-    cfg.data_rate      = Nrf::DataRate::k2Mbps;
-    cfg.output_power   = Nrf::OutputPower::kZeroDbm;
-    cfg.rf_channel     = 0;
-    cfg.enabled_pipe_mask  = 0x01;
+    cfg.power_mode = Nrf::PowerMode::kPowerUp;
+    cfg.crc_mode = Nrf::CrcMode::kDisabled;
+    cfg.data_rate = Nrf::DataRate::k2Mbps;
+    cfg.output_power = Nrf::OutputPower::kZeroDbm;
+    cfg.rf_channel = 0;
+    cfg.enabled_pipe_mask = 0x01;
     cfg.auto_ack_pipe_mask = 0x00;
     cfg.rx_payload_width[0] = 32;
-    cfg.rx_data_ready_irq      = false;
-    cfg.tx_data_sent_irq       = false;
+    cfg.rx_data_ready_irq = false;
+    cfg.tx_data_sent_irq = false;
     cfg.maximum_retransmit_irq = false;
     if (!n.Configure(cfg)) {
         ESP_LOGE(TAG, "nRF24 configure failed");
@@ -276,8 +293,7 @@ extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
     s_running = true;
 
     /* STACK IN BYTES on ESP-IDF, not words. Core 1: core 0 draws (os_ui.c). */
-    if (xTaskCreatePinnedToCore(scan_task, "board_nrf", 4096, NULL, 5, &s_task, 1)
-        != pdPASS) {
+    if (xTaskCreatePinnedToCore(scan_task, "board_nrf", 4096, NULL, 5, &s_task, 1) != pdPASS) {
         ESP_LOGE(TAG, "task create failed");
         s_running = false;
         radio_bus_lock();
@@ -287,29 +303,39 @@ extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
         return false;
     }
 
-    ESP_LOGI(TAG, "scanning 126 channels, dwell %lu us",
-             (unsigned long)dwell_us(cadence));
+    ESP_LOGI(TAG, "scanning 126 channels, dwell %lu us", (unsigned long)dwell_us(cadence));
     return true;
 }
 
 extern "C" void board_nrf_stop(void)
 {
-    if (!s_running) return;
+    if (!s_running) {
+        return;
+    }
     s_stop = true;
     /* The task owns the chip and the pin, so it is the task that must put both
      * away. Wait for it rather than racing it. */
-    for (int i = 0; i < 100 && s_running; i++) vTaskDelay(pdMS_TO_TICKS(10));
-    if (s_running) ESP_LOGW(TAG, "scan task did not stop");
+    for (int i = 0; i < 100 && s_running; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (s_running) {
+        ESP_LOGW(TAG, "scan task did not stop");
+    }
 }
 
-extern "C" bool board_nrf_running(void) { return s_running; }
+extern "C" bool board_nrf_running(void)
+{
+    return s_running;
+}
 
 /* A sweep is continuous and there is nothing discrete in it to wink about, so
  * the count stays at zero: the LED says the scanner is on, and the graph says
  * what it is hearing. */
 extern "C" board_radio_state_t board_nrf_activity(uint32_t *events)
 {
-    if (events) *events = 0;
+    if (events) {
+        *events = 0;
+    }
     return s_running ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
 }
 
@@ -317,31 +343,47 @@ extern "C" void board_nrf_set_cadence(board_nrf_cadence_t cadence)
 {
     s_cadence = cadence;
 }
-extern "C" board_nrf_cadence_t board_nrf_cadence(void) { return s_cadence; }
+extern "C" board_nrf_cadence_t board_nrf_cadence(void)
+{
+    return s_cadence;
+}
 
 extern "C" void board_nrf_set_window(uint16_t sweeps)
 {
-    if (sweeps == s_window) return;
+    if (sweeps == s_window) {
+        return;
+    }
     s_window = sweeps;
     s_window_dirty = true;
     /* Nobody is scanning, so there is no task to notice the flag. */
-    if (!s_running && s_acc) rfscan_acc_set_window(s_acc, sweeps);
+    if (!s_running && s_acc) {
+        rfscan_acc_set_window(s_acc, sweeps);
+    }
 }
-extern "C" uint16_t board_nrf_window(void) { return s_window; }
+extern "C" uint16_t board_nrf_window(void)
+{
+    return s_window;
+}
 
 extern "C" void board_nrf_clear(void)
 {
     s_clear_req = true;
-    if (!s_running && s_acc) rfscan_acc_clear(s_acc);
+    if (!s_running && s_acc) {
+        rfscan_acc_clear(s_acc);
+    }
 }
 
 extern "C" bool board_nrf_read(board_nrf_snapshot_t *out)
 {
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
     memset(out, 0, sizeof(*out));
     out->running = s_running;
     out->rate_x10 = s_rate_x10;
-    if (!s_acc || !lock(20)) return false;
+    if (!s_acc || !lock(20)) {
+        return false;
+    }
 
     for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
         out->permille[ch] = rfscan_acc_permille(s_acc, ch);
@@ -359,7 +401,9 @@ extern "C" bool board_nrf_read(board_nrf_snapshot_t *out)
 
 extern "C" size_t board_nrf_read_rows(uint8_t *dst, size_t max)
 {
-    if (!dst || max == 0 || !s_acc || !lock(20)) return 0;
+    if (!dst || max == 0 || !s_acc || !lock(20)) {
+        return 0;
+    }
     const size_t n = rfscan_acc_rows(s_acc, dst, max);
     unlock();
     return n;
@@ -367,18 +411,58 @@ extern "C" size_t board_nrf_read_rows(uint8_t *dst, size_t max)
 
 #else  /* !BOARD_HAS_EXPANSION -- no accessory on this board */
 
-extern "C" bool board_nrf_available(void) { return false; }
-extern "C" bool board_nrf_start(board_nrf_cadence_t c) { (void)c; return false; }
-extern "C" void board_nrf_stop(void) {}
-extern "C" bool board_nrf_running(void) { return false; }
+extern "C" bool board_nrf_available(void)
+{
+    return false;
+}
+extern "C" bool board_nrf_start(board_nrf_cadence_t c)
+{
+    (void)c;
+    return false;
+}
+extern "C" void board_nrf_stop(void)
+{
+}
+extern "C" bool board_nrf_running(void)
+{
+    return false;
+}
 extern "C" board_radio_state_t board_nrf_activity(uint32_t *e)
-{ if (e) *e = 0; return BOARD_RADIO_IDLE; }
-extern "C" void board_nrf_set_cadence(board_nrf_cadence_t c) { (void)c; }
-extern "C" board_nrf_cadence_t board_nrf_cadence(void) { return BOARD_NRF_BALANCED; }
-extern "C" void board_nrf_set_window(uint16_t s) { (void)s; }
-extern "C" uint16_t board_nrf_window(void) { return 100; }
-extern "C" void board_nrf_clear(void) {}
-extern "C" bool board_nrf_read(board_nrf_snapshot_t *out) { (void)out; return false; }
-extern "C" size_t board_nrf_read_rows(uint8_t *d, size_t m) { (void)d; (void)m; return 0; }
+{
+    if (e) {
+        *e = 0;
+    }
+    return BOARD_RADIO_IDLE;
+}
+extern "C" void board_nrf_set_cadence(board_nrf_cadence_t c)
+{
+    (void)c;
+}
+extern "C" board_nrf_cadence_t board_nrf_cadence(void)
+{
+    return BOARD_NRF_BALANCED;
+}
+extern "C" void board_nrf_set_window(uint16_t s)
+{
+    (void)s;
+}
+extern "C" uint16_t board_nrf_window(void)
+{
+    return 100;
+}
+extern "C" void board_nrf_clear(void)
+{
+}
+extern "C" bool board_nrf_read(board_nrf_snapshot_t *out)
+{
+    (void)out;
+    return false;
+}
+extern "C" size_t board_nrf_read_rows(uint8_t *d, size_t m)
+{
+    (void)d;
+    (void)m;
+    return 0;
+}
 
 #endif

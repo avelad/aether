@@ -12,7 +12,15 @@
 #include "adsb_chip.h"
 
 static int failures;
-#define CHECK(c, ...) do { if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+#define CHECK(c, ...)                                   \
+    do {                                                \
+        if (!(c)) {                                     \
+            failures++;                                 \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                        \
+            printf("\n");                               \
+        }                                               \
+    } while (0)
 
 static unsigned long long rng = 0x9E3779B97F4A7C15ull;
 static uint32_t rnd(void)
@@ -21,7 +29,12 @@ static uint32_t rnd(void)
     return (uint32_t)(rng >> 33);
 }
 
-static bool any_known(void *ctx, uint32_t icao) { (void)ctx; (void)icao; return true; }
+static bool any_known(void *ctx, uint32_t icao)
+{
+    (void)ctx;
+    (void)icao;
+    return true;
+}
 
 static bool host_accepts(const uint8_t *chips)
 {
@@ -32,15 +45,20 @@ static bool host_accepts(const uint8_t *chips)
 
 static void set_chip(uint8_t *c, int i, int v)
 {
-    if (v) c[i >> 3] |= (uint8_t)(0x80u >> (i & 7));
-    else c[i >> 3] &= (uint8_t)~(0x80u >> (i & 7));
+    if (v) {
+        c[i >> 3] |= (uint8_t)(0x80u >> (i & 7));
+    } else {
+        c[i >> 3] &= (uint8_t)~(0x80u >> (i & 7));
+    }
 }
 
 /* `bits` of `msg` as PPM chips from chip `off`, noise around them, and
  * `namb` bit positions made ambiguous (both chips equal). */
 static void build(uint8_t *c, const uint8_t *msg, int bits, int off, int namb)
 {
-    for (int i = 0; i < ADSB_CHIP_BYTES; i++) c[i] = (uint8_t)rnd();
+    for (int i = 0; i < ADSB_CHIP_BYTES; i++) {
+        c[i] = (uint8_t)rnd();
+    }
     for (int i = 0; i < bits; i++) {
         const int b = (msg[i >> 3] >> (7 - (i & 7))) & 1;
         set_chip(c, off + 2 * i, b);
@@ -70,7 +88,9 @@ static int hex(const char *s, uint8_t *out)
 static int make(uint8_t df, uint32_t ap, uint8_t *m)
 {
     const int bits = adsb_df_bits(df);
-    for (int i = 0; i < bits / 8; i++) m[i] = (uint8_t)rnd();
+    for (int i = 0; i < bits / 8; i++) {
+        m[i] = (uint8_t)rnd();
+    }
     m[0] = (uint8_t)((df << 3) | (m[0] & 7));
     m[bits / 8 - 3] = m[bits / 8 - 2] = m[bits / 8 - 1] = 0;
     const uint32_t p = adsb_crc(m, bits) ^ ap;
@@ -89,7 +109,9 @@ static void judge(const uint8_t *c, const char *what)
     const int chip = adsb_chip_plausible(c);
     accepted += host;
     passed += chip;
-    if (host && !chip) CHECK(0, "%s: the decoder accepts it, the chip dropped it", what);
+    if (host && !chip) {
+        CHECK(0, "%s: the decoder accepts it, the chip dropped it", what);
+    }
 }
 
 static void test_riddle(void)
@@ -119,9 +141,7 @@ static void test_built(void)
     char what[64];
     for (int n = 0; n < 4000; n++) {
         const uint8_t df = dfs[n % sizeof dfs];
-        const uint32_t ap = (df == 17 || df == 18) ? 0
-                          : df == 11 ? (rnd() & 0x7F)
-                          : (rnd() & 0xFFFFFF) | 1;
+        const uint32_t ap = (df == 17 || df == 18) ? 0 : df == 11 ? (rnd() & 0x7F) : (rnd() & 0xFFFFFF) | 1;
         uint8_t m[14], c[ADSB_CHIP_BYTES];
         const int bits = make(df, ap, m);
         const int off = (int)(rnd() % (unsigned)(ADSB_CHIP_BYTES * 8 - 2 * bits + 1));
@@ -129,8 +149,9 @@ static void test_built(void)
         build(c, m, bits, off, namb);
         snprintf(what, sizeof what, "DF%u at %d, %d ambiguous", df, off, namb);
         judge(c, what);
-        if (namb < 3 && !host_accepts(c) && namb == 0)
+        if (namb < 3 && !host_accepts(c) && namb == 0) {
             CHECK(0, "%s: the decoder should take a clean frame", what);
+        }
     }
 }
 
@@ -140,7 +161,9 @@ static void test_noise(void)
     passed = accepted = 0;
     const int n = 200000;
     for (int k = 0; k < n; k++) {
-        for (int i = 0; i < ADSB_CHIP_BYTES; i++) c[i] = (uint8_t)rnd();
+        for (int i = 0; i < ADSB_CHIP_BYTES; i++) {
+            c[i] = (uint8_t)rnd();
+        }
         judge(c, "noise");
     }
     printf("adsb chip: noise passes %d of %d (the decoder accepts %d)\n", passed, n, accepted);
@@ -152,7 +175,10 @@ int main(void)
     test_riddle();
     test_built();
     test_noise();
-    if (failures) { printf("adsb chip: %d failures\n", failures); return 1; }
+    if (failures) {
+        printf("adsb chip: %d failures\n", failures);
+        return 1;
+    }
     printf("adsb chip: ok\n");
     return 0;
 }

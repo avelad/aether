@@ -9,13 +9,20 @@
 #include "cal_dates.h"
 
 static int fails;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { printf("  FAIL: %s\n", msg); fails++; } \
-} while (0)
+#define CHECK(cond, msg)                 \
+    do {                                 \
+        if (!(cond)) {                   \
+            printf("  FAIL: %s\n", msg); \
+            fails++;                     \
+        }                                \
+    } while (0)
 
 static void eqi(int got, int want, const char *msg)
 {
-    if (got != want) { printf("  FAIL: %s -> %d, want %d\n", msg, got, want); fails++; }
+    if (got != want) {
+        printf("  FAIL: %s -> %d, want %d\n", msg, got, want);
+        fails++;
+    }
 }
 
 static void test_leap(void)
@@ -46,8 +53,7 @@ static void test_weekday(void)
     eqi(cal_weekday(2100, 12, 31), 4, "2100-12-31 is a Friday");
     eqi(cal_weekday(2024, 2, 29), 3, "the leap day 2024 was a Thursday");
     /* Before the epoch the day count goes negative; the modulo must not. */
-    CHECK(cal_weekday(1900, 1, 1) >= 0 && cal_weekday(1900, 1, 1) <= 6,
-          "pre-epoch weekday stays in range");
+    CHECK(cal_weekday(1900, 1, 1) >= 0 && cal_weekday(1900, 1, 1) <= 6, "pre-epoch weekday stays in range");
     eqi((int)cal_days_from_civil(1900, 1, 1), -25567, "days before the epoch are negative");
     eqi((int)cal_days_from_civil(1970, 1, 1), 0, "the epoch is day zero");
 }
@@ -131,24 +137,29 @@ static void test_add_months(void)
     CHECK(cal_add_months(&y, &m, 1), "stepping forward one month succeeds");
     CHECK(y == 2026 && m == 8, "July + 1 = August 2026");
 
-    y = 2026; m = 12;
+    y = 2026;
+    m = 12;
     cal_add_months(&y, &m, 1);
     CHECK(y == 2027 && m == 1, "December rolls into January of the next year");
 
-    y = 2026; m = 1;
+    y = 2026;
+    m = 1;
     cal_add_months(&y, &m, -1);
     CHECK(y == 2025 && m == 12, "January rolls back into December");
 
-    y = 2026; m = 7;
+    y = 2026;
+    m = 7;
     cal_add_months(&y, &m, -18);
     CHECK(y == 2025 && m == 1, "stepping back 18 months");
 
     /* The scroller relies on the false return to know it has hit the end. */
-    y = CAL_YEAR_MIN; m = 1;
+    y = CAL_YEAR_MIN;
+    m = 1;
     CHECK(!cal_add_months(&y, &m, -1), "stepping below the range reports the clamp");
     CHECK(y == CAL_YEAR_MIN && m == 1, "…and stays at the first month");
 
-    y = CAL_YEAR_MAX; m = 12;
+    y = CAL_YEAR_MAX;
+    m = 12;
     CHECK(!cal_add_months(&y, &m, 1), "stepping above the range reports the clamp");
     CHECK(y == CAL_YEAR_MAX && m == 12, "…and stays at the last month");
 
@@ -164,7 +175,10 @@ int main(void)
     test_iso_week();
     test_add_months();
 
-    if (fails) { printf("\n%d calendar date test(s) failed.\n", fails); return 1; }
+    if (fails) {
+        printf("\n%d calendar date test(s) failed.\n", fails);
+        return 1;
+    }
     printf("\nAll calendar date tests passed.\n");
     return 0;
 }

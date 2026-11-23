@@ -43,13 +43,13 @@ typedef enum {
 
 typedef struct {
     board_target_t target;
-    const char    *model;        /* e.g. "T-Display-P4"                       */
-    board_panel_t  panel;        /* AMOLED vs TFT (auto-detected)             */
-    int            screen_w;
-    int            screen_h;
-    bool           has_keyboard; /* keyboard accessory detected at boot (base) */
-    bool           has_mic;      /* microphone available (best-effort)         */
-    bool           sd_mounted;   /* microSD mounted at /sdcard                  */
+    const char *model;        /* e.g. "T-Display-P4"                       */
+    board_panel_t panel;        /* AMOLED vs TFT (auto-detected)             */
+    int screen_w;
+    int screen_h;
+    bool has_keyboard; /* keyboard accessory detected at boot (base) */
+    bool has_mic;      /* microphone available (best-effort)         */
+    bool sd_mounted;   /* microSD mounted at /sdcard                  */
 } board_info_t;
 
 /* Bring up power + all board peripherals (screen, touch, backlight, buses) and
@@ -215,7 +215,7 @@ typedef enum {
     BOARD_GPS_FACTORY,
 } board_gps_restart_t;
 
-bool   board_gps_available(void);
+bool board_gps_available(void);
 /* Wake the module and turn on RMC/GGA/GSA/GSV + GPS|GLONASS|BeiDou. */
 /* THE SKY13453 SELECTS AN ANTENNA, NOT A RADIO.
  *
@@ -245,15 +245,15 @@ typedef enum {
     BOARD_ANT_EXTERNAL,       /* RF2, the MMCX socket. Needs something screwed in. */
 } board_lora_ant_t;
 
-bool             board_lora_set_antenna(board_lora_ant_t which);
+bool board_lora_set_antenna(board_lora_ant_t which);
 board_lora_ant_t board_lora_antenna(void);
 
-bool   board_gps_start(void);
+bool board_gps_start(void);
 /* Drain pending NMEA bytes; returns how many were copied (0 when idle). */
 size_t board_gps_read(char *buf, size_t cap);
 /* Put the module to sleep, or power the AIR's modem off (a real power draw). */
-void   board_gps_stop(void);
-bool   board_gps_restart(board_gps_restart_t mode);
+void board_gps_stop(void);
+bool board_gps_restart(board_gps_restart_t mode);
 
 /* Which systems the receiver tracks. More constellations means a faster fix
  * and a fuller sky view, at some power cost. */
@@ -278,11 +278,11 @@ typedef enum {
  * (V4L2) directly. Frames are RGB565, borrowed from the driver's buffer pool:
  * hand each one back with board_camera_put() or the pipeline starves. */
 typedef struct {
-    void    *data;      /* RGB565 pixels, owned by the driver until put()   */
-    size_t   len;
+    void *data;      /* RGB565 pixels, owned by the driver until put()   */
+    size_t len;
     uint32_t width;
     uint32_t height;
-    int      slot;      /* internal: V4L2 buffer index                      */
+    int slot;      /* internal: V4L2 buffer index                      */
 } board_frame_t;
 
 /* ROTATE AND SCALE A FRAME IN HARDWARE, not on the LVGL task.
@@ -298,12 +298,11 @@ typedef struct {
  * and centred, so
  * `dst` should be cleared once when the margins first appear.
  * board_ppa_align() is the allocation alignment `dst` needs. */
-bool   board_ppa_init(void);   /* idempotent; the client outlives any one app */
-void   board_ppa_deinit(void);
+bool board_ppa_init(void);   /* idempotent; the client outlives any one app */
+void board_ppa_deinit(void);
 size_t board_ppa_align(void);
-bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
-                     void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
-                     int turn_deg);
+bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh, void *dst, size_t dst_size, uint32_t dw,
+    uint32_t dh, int turn_deg);
 
 /* Turn a block of pixels for the panel on the PPA, without scaling: `w` x `h`
  * pixels of `bpp` bits (16 or 24) read from `src`, whose rows are `src_stride`
@@ -312,9 +311,8 @@ bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
  * be multiples of board_ppa_align(). Blocks until the engine is done, and
  * returns false when it refused -- the caller rotates in software then. Its
  * own PPA client, separate from board_ppa_init()'s. */
-bool board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride,
-                      void *dst, size_t dst_size, uint32_t dst_stride,
-                      int bpp, int ccw_deg);
+bool board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride, void *dst,
+    size_t dst_size, uint32_t dst_stride, int bpp, int ccw_deg);
 
 bool board_camera_start(void);
 bool board_camera_get(board_frame_t *out);   /* blocks briefly for a frame */
@@ -323,15 +321,14 @@ void board_camera_stop(void);
 
 /* Encode RGB565 to JPEG with the P4's hardware encoder. On success *out is a
  * buffer the caller frees with free(). */
-bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_t h,
-                              int quality, uint8_t **out, size_t *out_len);
+bool board_jpeg_encode_rgb565(
+    const void *pixels, uint32_t w, uint32_t h, int quality, uint8_t **out, size_t *out_len);
 
 /* Decode a JPEG to RGB565 with the hardware decoder — the map leans on this,
  * since a screenful of tiles is far too much work for a software decoder.
  * On success *out is a buffer the caller frees with free(). */
-bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
-                              uint8_t **out, size_t *out_len,
-                              uint32_t *w, uint32_t *h);
+bool board_jpeg_decode_rgb565(
+    const void *jpeg, size_t len, uint8_t **out, size_t *out_len, uint32_t *w, uint32_t *h);
 
 /* --- NFC, on the ST25R3916 that rides the keyboard accessory --------------
  *
@@ -365,28 +362,39 @@ typedef enum {
 } board_nfc_type_t;
 
 typedef enum {
-    BOARD_NFC_READ_AUTO, BOARD_NFC_READ_CLASSIC, BOARD_NFC_READ_ULTRALIGHT,
-    BOARD_NFC_READ_DESFIRE, BOARD_NFC_READ_TYPE4A, BOARD_NFC_READ_A,
-    BOARD_NFC_READ_B, BOARD_NFC_READ_F, BOARD_NFC_READ_V, BOARD_NFC_READ_ST25TB,
+    BOARD_NFC_READ_AUTO,
+    BOARD_NFC_READ_CLASSIC,
+    BOARD_NFC_READ_ULTRALIGHT,
+    BOARD_NFC_READ_DESFIRE,
+    BOARD_NFC_READ_TYPE4A,
+    BOARD_NFC_READ_A,
+    BOARD_NFC_READ_B,
+    BOARD_NFC_READ_F,
+    BOARD_NFC_READ_V,
+    BOARD_NFC_READ_ST25TB,
     BOARD_NFC_READ_MODE_COUNT,
 } board_nfc_read_mode_t;
 
 typedef enum {
-    BOARD_NFC_MAGIC_NONE, BOARD_NFC_MAGIC_GEN1A, BOARD_NFC_MAGIC_GEN1B,
-    BOARD_NFC_MAGIC_GEN2, BOARD_NFC_MAGIC_POSSIBLE_GEN2, BOARD_NFC_MAGIC_GEN4,
+    BOARD_NFC_MAGIC_NONE,
+    BOARD_NFC_MAGIC_GEN1A,
+    BOARD_NFC_MAGIC_GEN1B,
+    BOARD_NFC_MAGIC_GEN2,
+    BOARD_NFC_MAGIC_POSSIBLE_GEN2,
+    BOARD_NFC_MAGIC_GEN4,
 } board_nfc_magic_kind_t;
 
 typedef struct {
     board_nfc_kind_t kind;
     board_nfc_type_t type;
-    uint8_t  uid[10];
-    uint8_t  uid_len;
+    uint8_t uid[10];
+    uint8_t uid_len;
     uint16_t atqa;       /* NFC-A only, else 0 */
-    uint8_t  sak;        /* NFC-A only, else 0 */
-    bool     writable;
-    uint8_t  version[8]; /* GET_VERSION, zero when unavailable */
+    uint8_t sak;        /* NFC-A only, else 0 */
+    bool writable;
+    uint8_t version[8]; /* GET_VERSION, zero when unavailable */
     uint16_t blocks;     /* physical geometry, zero when unknown */
-    uint8_t  block_size;
+    uint8_t block_size;
     uint64_t valid_blocks[4]; /* Classic: 256 block-validity bits */
     uint64_t key_a_mask, key_b_mask; /* Classic: up to 40 sectors */
     uint8_t protocol_data[16]; /* NFC-B app/protocol bytes; NFC-F PMm */
@@ -426,9 +434,15 @@ typedef struct {
     uint8_t config_size;
 } board_nfc_magic_target_t;
 typedef enum {
-    BOARD_NFC_MAGIC_IDLE, BOARD_NFC_MAGIC_DETECTING, BOARD_NFC_MAGIC_READING_KEYS,
-    BOARD_NFC_MAGIC_READY, BOARD_NFC_MAGIC_WRITING, BOARD_NFC_MAGIC_DONE,
-    BOARD_NFC_MAGIC_PARTIAL, BOARD_NFC_MAGIC_ERROR, BOARD_NFC_MAGIC_UNSUPPORTED,
+    BOARD_NFC_MAGIC_IDLE,
+    BOARD_NFC_MAGIC_DETECTING,
+    BOARD_NFC_MAGIC_READING_KEYS,
+    BOARD_NFC_MAGIC_READY,
+    BOARD_NFC_MAGIC_WRITING,
+    BOARD_NFC_MAGIC_DONE,
+    BOARD_NFC_MAGIC_PARTIAL,
+    BOARD_NFC_MAGIC_ERROR,
+    BOARD_NFC_MAGIC_UNSUPPORTED,
 } board_nfc_magic_state_t;
 typedef struct {
     board_nfc_magic_state_t state;
@@ -438,8 +452,8 @@ typedef struct {
 } board_nfc_magic_progress_t;
 /* Detection and preparation never write memory. Clone applies to the prepared
  * target only; stop/back/home cancels both phases through board_nfc_stop(). */
-bool board_nfc_magic_detect_start(const uint8_t password[4],const uint8_t *keys,uint16_t nkeys);
-bool board_nfc_magic_clone_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t length);
+bool board_nfc_magic_detect_start(const uint8_t password[4], const uint8_t *keys, uint16_t nkeys);
+bool board_nfc_magic_clone_start(const board_nfc_tag_t *source, const uint8_t *dump, size_t length);
 board_nfc_magic_progress_t board_nfc_magic_progress(void);
 
 /* Wake the field and start looking for a tag. False if there is no chip -- no
@@ -460,42 +474,47 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 /* Drop the tag, stop the field, and put the chip back to sleep. */
 void board_nfc_stop(void);
 
-typedef enum {BOARD_NFC_DATA_IDLE,BOARD_NFC_DATA_READING,BOARD_NFC_DATA_DONE,BOARD_NFC_DATA_ERROR} board_nfc_data_state_t;
+typedef enum {
+    BOARD_NFC_DATA_IDLE,
+    BOARD_NFC_DATA_READING,
+    BOARD_NFC_DATA_DONE,
+    BOARD_NFC_DATA_ERROR
+} board_nfc_data_state_t;
 typedef struct {
     uint8_t mask; /* read=1, write=2, privacy=4, EAS/AFI=16 */
     uint32_t passwords[5];
 } board_nfc_v_keys_t;
 /* A NULL identity enables the privacy unlock workflow before inventory. */
-bool board_nfc_felica_start(const board_nfc_tag_t *expected,const uint8_t key[16]);
+bool board_nfc_felica_start(const board_nfc_tag_t *expected, const uint8_t key[16]);
 board_nfc_data_state_t board_nfc_felica_status(unsigned *percent);
-bool board_nfc_felica_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);
-bool board_nfc_v_start(const board_nfc_tag_t *expected,const board_nfc_v_keys_t *keys);
+bool board_nfc_felica_result(board_nfc_tag_t *tag, uint8_t *dump, size_t capacity, size_t *size);
+bool board_nfc_v_start(const board_nfc_tag_t *expected, const board_nfc_v_keys_t *keys);
 board_nfc_data_state_t board_nfc_v_status(unsigned *percent);
-bool board_nfc_v_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);
-bool board_nfc_v_write_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t size,
-                             const board_nfc_v_keys_t *destination_keys);
+bool board_nfc_v_result(board_nfc_tag_t *tag, uint8_t *dump, size_t capacity, size_t *size);
+bool board_nfc_v_write_start(const board_nfc_tag_t *source, const uint8_t *dump, size_t size,
+    const board_nfc_v_keys_t *destination_keys);
 bool board_nfc_v_emulation_available(void);
 typedef struct {
-    unsigned keys_tried,keys_total;
-    bool searching,key_found,exhausted;
+    unsigned keys_tried, keys_total;
+    bool searching, key_found, exhausted;
 } board_nfc_ultralight_progress_t;
-bool board_nfc_ultralight_start(const board_nfc_tag_t *expected,const uint8_t *key,size_t key_size);
+bool board_nfc_ultralight_start(const board_nfc_tag_t *expected, const uint8_t *key, size_t key_size);
 bool board_nfc_ultralight_dictionary_start(const board_nfc_tag_t *expected);
 /* Listen as the captured Type 2 identity. The first valid PWD_AUTH ends the
  * listener. The password is consumed once, before starting a separate read. */
-bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t size);
+bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *tag, const uint8_t *dump, size_t size);
 board_nfc_data_state_t board_nfc_ultralight_reader_status(void);
 bool board_nfc_ultralight_reader_result(uint8_t password[4]);
 board_nfc_ultralight_progress_t board_nfc_ultralight_progress(void);
 board_nfc_data_state_t board_nfc_ultralight_status(unsigned *percent);
-bool board_nfc_ultralight_result(board_nfc_tag_t *tag,uint8_t *dump,size_t capacity,size_t *size);
-bool board_nfc_ultralight_write_start(const board_nfc_tag_t *source,const uint8_t *dump,size_t size,
-                                     const uint8_t *key,size_t key_size);
+bool board_nfc_ultralight_result(board_nfc_tag_t *tag, uint8_t *dump, size_t capacity, size_t *size);
+bool board_nfc_ultralight_write_start(
+    const board_nfc_tag_t *source, const uint8_t *dump, size_t size, const uint8_t *key, size_t key_size);
 bool board_nfc_type4_start(void);
-bool board_nfc_content_start(const board_nfc_tag_t *expected,const nfc_content_request_t *request);
+bool board_nfc_content_start(const board_nfc_tag_t *expected, const nfc_content_request_t *request);
 board_nfc_data_state_t board_nfc_type4_status(unsigned *percent);
-bool board_nfc_type4_result(board_nfc_tag_t *tag,uint8_t *document,size_t capacity,size_t *size,
-                           nfc_passport_t *passport);
+bool board_nfc_type4_result(
+    board_nfc_tag_t *tag, uint8_t *document, size_t capacity, size_t *size, nfc_passport_t *passport);
 
 /* --- sub-GHz (CC1101) -----------------------------------------------------
  *
@@ -523,11 +542,11 @@ typedef enum {
  * differently and reshaping them into columns of ours would be inventing a
  * structure they do not share. First line summarises; the rest are details. */
 typedef struct {
-    char     protocol[24];
-    char     text[192];
-    uint8_t  hash;        /* the decoder's own hash: identity of a repeat */
+    char protocol[24];
+    char text[192];
+    uint8_t hash;        /* the decoder's own hash: identity of a repeat */
     uint32_t frequency;   /* Hz, as actually programmed */
-    uint8_t  preset;      /* board_subghz_preset_t */
+    uint8_t preset;      /* board_subghz_preset_t */
     uint32_t age_ms;      /* how long ago this parcel was last heard.
                            * An AGE and not a timestamp on purpose: the board
                            * counts in esp_timer microseconds and the UI in LVGL
@@ -535,13 +554,13 @@ typedef struct {
                            * number that looks right until it does not. */
     uint16_t count;       /* how many times this parcel has repeated */
     uint32_t pulses;      /* runs captured for it; 0 if none were kept */
-    bool     rolling;     /* the frame carries a counter the receiver
+    bool rolling;     /* the frame carries a counter the receiver
                            * remembers, so a replay is refused by the gate
                            * itself. Recognised, but never re-sendable. */
     /* The signal as a `.sub` key file, serialised by the protocol itself at the
      * moment it decoded -- not when it is saved, because by then the decoder
      * describes a later parcel. Empty for a signal nothing decoded. */
-    char     sub[384];
+    char sub[384];
 } board_subghz_signal_t;
 
 /* WHICH RADIO RECEIVES. The keyboard accessory's CC1101 whenever it is there;
@@ -603,10 +622,10 @@ size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_
  * Receiving stops while this runs: one radio, one job. */
 typedef struct {
     uint32_t frequency;   /* Hz */
-    float    peak_dbm;    /* the strongest reading seen here */
-    float    floor_dbm;   /* this channel's measured floor before the hit */
-    float    hit_dbm;     /* latest hit, not the historical maximum */
-    float    rssi_dbm;    /* latest observation, including quiet readings */
+    float peak_dbm;    /* the strongest reading seen here */
+    float floor_dbm;   /* this channel's measured floor before the hit */
+    float hit_dbm;     /* latest hit, not the historical maximum */
+    float rssi_dbm;    /* latest observation, including quiet readings */
     uint32_t hits;        /* how many sweeps found it above the floor */
     uint32_t samples;     /* distinct observations on this channel */
     uint32_t age_ms;      /* since the last hit */
@@ -626,8 +645,8 @@ uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max);
 
 /* Where the sweep is right now, for the live readout. Any pointer may be
  * NULL. */
-void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
-                                uint16_t *index, uint16_t *total, uint32_t *sweeps);
+void board_subghz_analyse_state(
+    uint32_t *frequency, float *rssi, uint16_t *index, uint16_t *total, uint32_t *sweeps);
 
 /* --- the spectrum ------------------------------------------------------------
  *
@@ -648,19 +667,19 @@ void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
 #define BOARD_SPECTRUM_STEPS_MAX 576
 
 typedef struct {
-    bool     running;
+    bool running;
     uint16_t n;
     uint32_t sweeps;
     uint16_t rate_x10;     /* sweeps per second x10, measured on the device */
     uint16_t step_us;      /* what one step costs, measured */
     uint16_t peak;         /* the step with the highest windowed maximum */
-    int8_t   last[BOARD_SPECTRUM_STEPS_MAX];   /* dBm, -128 = no reading */
-    int8_t   max[BOARD_SPECTRUM_STEPS_MAX];
-    int8_t   floor[BOARD_SPECTRUM_STEPS_MAX];
+    int8_t last[BOARD_SPECTRUM_STEPS_MAX];   /* dBm, -128 = no reading */
+    int8_t max[BOARD_SPECTRUM_STEPS_MAX];
+    int8_t floor[BOARD_SPECTRUM_STEPS_MAX];
 } board_spectrum_snapshot_t;
 
-bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chanbw,
-                                 uint16_t dwell_us, uint8_t row_sweeps);
+bool board_subghz_spectrum_start(
+    const uint32_t *freqs, uint16_t n, uint8_t chanbw, uint16_t dwell_us, uint8_t row_sweeps);
 void board_subghz_spectrum_stop(void);
 bool board_subghz_spectrum_running(void);
 
@@ -672,13 +691,13 @@ size_t board_subghz_spectrum_rows(int8_t *dst, size_t max_rows);
 
 /* Write a signal. A decoded one becomes a key file (`sig->sub`), anything else
  * a RAW file of `pulses`. */
-bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
-                       const int32_t *pulses, size_t count);
+bool board_subghz_save(
+    const char *path, const board_subghz_signal_t *sig, const int32_t *pulses, size_t count);
 
 /* Read one back: header fields into `sig`, and the timings it implies into
  * `pulses` -- a RAW file's own, or the frame the protocol's encoder builds. */
-bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
-                       int32_t *pulses, size_t cap, size_t *count);
+bool board_subghz_load(
+    const char *path, board_subghz_signal_t *sig, int32_t *pulses, size_t cap, size_t *count);
 void board_subghz_clear(void);
 
 /* The timings behind the newest decoded signal, so a recognised signal can be
@@ -688,11 +707,11 @@ size_t board_subghz_last_pulses(int32_t *buf, size_t cap);
 /* Raw capture: record every run while listening, for signals no decoder knows.
  * Signed microseconds, positive while the carrier is on -- the .sub RAW
  * convention. */
-bool   board_subghz_record_start(void);
+bool board_subghz_record_start(void);
 /* Use a previously measured quiet floor, e.g. the assistant's channel sweep.
  * This also works when the remote is already held down at RX start. */
-bool   board_subghz_record_start_with_floor(float floor_dbm);
-void   board_subghz_record_stop(void);
+bool board_subghz_record_start_with_floor(float floor_dbm);
+void board_subghz_record_stop(void);
 size_t board_subghz_record_len(void);
 size_t board_subghz_record_take(int32_t *buf, size_t cap);
 
@@ -700,8 +719,7 @@ size_t board_subghz_record_take(int32_t *buf, size_t cap);
  *
  * TRANSMITTING IS REGULATED. The app asks before every shot and the band
  * follows the antenna switch; nothing in this layer transmits on its own. */
-bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
-                           const int32_t *pulses, size_t count);
+bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset, const int32_t *pulses, size_t count);
 
 /* --- verified restoration -------------------------------------------------
  * NTAG213/215/216 restore only user pages, matching GET_VERSION first.
@@ -726,9 +744,9 @@ bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size
 /* Where the write has got to; `pct` (0..100) is filled when non-NULL. */
 board_nfc_wr_state_t board_nfc_write_status(int *pct);
 /* A NULL modified image reads data blocks from the original card. */
-bool board_nfc_classic_sync_start(const board_nfc_tag_t *tag,const uint8_t *baseline,
-                                  const uint8_t *modified,size_t length);
-bool board_nfc_classic_sync_result(uint8_t *data,size_t length);
+bool board_nfc_classic_sync_start(
+    const board_nfc_tag_t *tag, const uint8_t *baseline, const uint8_t *modified, size_t length);
+bool board_nfc_classic_sync_result(uint8_t *data, size_t length);
 
 /* --- emulation -----------------------------------------------------------
  * NFC-A UID/ATQA/SAK, with memory only for a complete identified NTAG21x dump.
@@ -743,16 +761,15 @@ typedef enum {
 /* Begin emulating `tag` (its UID/ATQA/SAK) with `data` as the Type-2 memory.
  * False if there is no chip or the tag is not NFC-A. */
 bool board_nfc_classic_emulation_available(void);
-bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *tag,const uint8_t *data,size_t length,
-                                     const nfc_desfire_key_t *keys,size_t key_count);
-bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
-                             const uint8_t *data, size_t len);
+bool board_nfc_desfire_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t length,
+    const nfc_desfire_key_t *keys, size_t key_count);
+bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len);
 
 /* The NFC task calls completion once after a successful start, with data
  * only if data blocks changed. The caller owns context until completion. */
-typedef void (*board_nfc_classic_snapshot_cb)(const uint8_t *data,size_t length,void *context);
-bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag,const uint8_t *data,size_t len,
-                                     board_nfc_classic_snapshot_cb completion,void *context);
+typedef void (*board_nfc_classic_snapshot_cb)(const uint8_t *data, size_t length, void *context);
+bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag, const uint8_t *data, size_t len,
+    board_nfc_classic_snapshot_cb completion, void *context);
 board_nfc_emu_state_t board_nfc_emulate_status(void);
 
 /* --- MIFARE Classic: Flipper's transport + Crypto1 + a key dictionary --------
@@ -781,20 +798,20 @@ typedef struct {
     uint8_t phase;          /* dictionary, collection, calculation, verification, done */
     uint16_t nonces, recovered;
     bool external_required;
-    uint8_t  sectors;       /* how many the card has (16 for 1K)           */
-    uint8_t  cur_sector;    /* the one being worked                        */
-    uint8_t  opened;        /* sectors opened so far                       */
+    uint8_t sectors;       /* how many the card has (16 for 1K)           */
+    uint8_t cur_sector;    /* the one being worked                        */
+    uint8_t opened;        /* sectors opened so far                       */
     uint16_t key_index;     /* dictionary position, for a progress bar     */
     uint16_t key_count;     /* dictionary size                             */
 } board_nfc_mfc_progress_t;
-bool board_nfc_mfc_recover_start(const board_nfc_tag_t *tag,const uint8_t *dump,size_t len,
-                                const uint8_t *keys,uint16_t nkeys);
+bool board_nfc_mfc_recover_start(
+    const board_nfc_tag_t *tag, const uint8_t *dump, size_t len, const uint8_t *keys, uint16_t nkeys);
 
 /* Start a dictionary read. `keys` is `nkeys` packed 6-byte keys; it is copied,
  * so the caller may free it after. False if a task is already running or there
  * is no chip. */
 bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys);
-bool board_nfc_mfc_read_selected(const board_nfc_tag_t *tag,const uint8_t *keys,uint16_t nkeys);
+bool board_nfc_mfc_read_selected(const board_nfc_tag_t *tag, const uint8_t *keys, uint16_t nkeys);
 
 board_nfc_mfc_progress_t board_nfc_mfc_progress(void);
 
@@ -805,9 +822,8 @@ board_nfc_mfc_progress_t board_nfc_mfc_progress(void);
  * read. Any output pointer may be NULL.
  * `tag` receives the identity and geometry of the card actually read.
  * Returns the sector count (5/16/40). */
-uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
-                             uint8_t *key_a, uint8_t *key_b,
-                             uint64_t *found_a, uint64_t *found_b, uint64_t *valid_blocks, board_nfc_tag_t *tag);
+uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap, uint8_t *key_a, uint8_t *key_b,
+    uint64_t *found_a, uint64_t *found_b, uint64_t *valid_blocks, board_nfc_tag_t *tag);
 
 /* --- the keyboard accessory (base board only) ----------------------------
  *
@@ -843,7 +859,7 @@ bool board_keyboard_present(void);
  * pin, not an on/off line, so this is a real brightness and not a switch.
  * Setting it is a no-op with nothing attached. */
 esp_err_t board_set_keyboard_backlight(uint8_t percent);
-int       board_keyboard_backlight(void);   /* -1 with no keyboard */
+int board_keyboard_backlight(void);   /* -1 with no keyboard */
 
 /* The three indicator LEDs along the top of the accessory, on/off only --
  * they hang off the XL9555's GPIO, and there is no PWM behind them. */
@@ -898,25 +914,39 @@ typedef enum {
     BOARD_KEY_BACKSPACE,
     BOARD_KEY_ENTER,
     BOARD_KEY_TAB,
-    BOARD_KEY_UP, BOARD_KEY_DOWN, BOARD_KEY_LEFT, BOARD_KEY_RIGHT,
+    BOARD_KEY_UP,
+    BOARD_KEY_DOWN,
+    BOARD_KEY_LEFT,
+    BOARD_KEY_RIGHT,
     /* Modifiers are reported too -- an app may want to know -- but their state
      * is already applied to `ch` by the time it arrives. */
-    BOARD_KEY_CAPS, BOARD_KEY_SHIFT, BOARD_KEY_CTRL, BOARD_KEY_ALT,
+    BOARD_KEY_CAPS,
+    BOARD_KEY_SHIFT,
+    BOARD_KEY_CTRL,
+    BOARD_KEY_ALT,
     BOARD_KEY_FN,
     /* The two keys that are this keyboard's own. LILYGO's driver calls them
      * Meta and Record; on the physical board they are the logo key and the one
      * with a microphone printed on it. */
     BOARD_KEY_LOGO,
     BOARD_KEY_RECORD,
-    BOARD_KEY_F1, BOARD_KEY_F2, BOARD_KEY_F3, BOARD_KEY_F4, BOARD_KEY_F5,
-    BOARD_KEY_F6, BOARD_KEY_F7, BOARD_KEY_F8, BOARD_KEY_F9, BOARD_KEY_F10,
+    BOARD_KEY_F1,
+    BOARD_KEY_F2,
+    BOARD_KEY_F3,
+    BOARD_KEY_F4,
+    BOARD_KEY_F5,
+    BOARD_KEY_F6,
+    BOARD_KEY_F7,
+    BOARD_KEY_F8,
+    BOARD_KEY_F9,
+    BOARD_KEY_F10,
     BOARD_KEY_F11,
 } board_key_t;
 
 typedef struct {
     board_key_t key;
-    char        ch;      /* BOARD_KEY_CHAR only; '\0' otherwise */
-    bool        down;    /* false is the release                 */
+    char ch;      /* BOARD_KEY_CHAR only; '\0' otherwise */
+    bool down;    /* false is the release                 */
 } board_key_event_t;
 
 /* Take one event off the matrix. False when there is nothing waiting, which is
@@ -928,15 +958,15 @@ int board_battery_percent(void);
 
 typedef struct {
     bool present;       /* a battery is detected                              */
-    int  percent;       /* state of charge %, -1 if unavailable               */
-    int  health;        /* state of health %, -1 if unavailable               */
-    int  cycles;        /* charge cycle count, -1 if unavailable              */
+    int percent;       /* state of charge %, -1 if unavailable               */
+    int health;        /* state of health %, -1 if unavailable               */
+    int cycles;        /* charge cycle count, -1 if unavailable              */
     bool charging;      /* current is flowing INTO the battery                */
     bool external;      /* running on external power — true while charging AND */
                         /* while sitting full on a cable, which `charging` is  */
                         /* not. The UI wants this one.                        */
     bool full;          /* fully charged                                      */
-    int  minutes_left;  /* time-to-full when charging, else time-to-empty;    */
+    int minutes_left;  /* time-to-full when charging, else time-to-empty;    */
                         /* -1 if the gauge can't estimate it yet              */
 
     /* WHAT IT IS DOING RIGHT NOW, which is the half a percentage cannot say.
@@ -953,14 +983,14 @@ typedef struct {
      *
      * -1 where the gauge could not answer. Temperature gets a flag of its own
      * rather than a sentinel, because a negative reading is a real one. */
-    int  current_ma;    /* magnitude of the pack current; `charging` says way  */
-    int  power_mw;      /* voltage times current, likewise unsigned            */
-    int  voltage_mv;    /* pack terminal voltage                               */
+    int current_ma;    /* magnitude of the pack current; `charging` says way  */
+    int power_mw;      /* voltage times current, likewise unsigned            */
+    int voltage_mv;    /* pack terminal voltage                               */
     bool has_temp;
-    int  temp_c10;      /* tenths of a degree Celsius                          */
-    int  capacity_mah;  /* charge left; estimated from SOC/SOH on AXP517        */
-    int  full_mah;      /* current full capacity; nominal times SOH on AXP517  */
-    int  design_mah;    /* what it held when it was new                        */
+    int temp_c10;      /* tenths of a degree Celsius                          */
+    int capacity_mah;  /* charge left; estimated from SOC/SOH on AXP517        */
+    int full_mah;      /* current full capacity; nominal times SOH on AXP517  */
+    int design_mah;    /* what it held when it was new                        */
 } board_battery_t;
 
 /* Read cached battery data (BQ27220 on V1, AXP517 on V2/AIR). Returns false if
@@ -1005,7 +1035,7 @@ bool board_touch_read(int *x, int *y);
  * never 0, and stays the same for as long as that finger stays down. */
 typedef struct {
     uint8_t id;
-    int     x, y;
+    int x, y;
 } board_touch_point_t;
 
 /* Read up to `max` fingers into `pts`; returns how many are down.
@@ -1027,12 +1057,12 @@ int board_touch_read_multi(board_touch_point_t *pts, int max);
  * `mag_fresh` false. */
 typedef struct {
     int64_t t_us;          /* esp_timer time of the read */
-    float   accel_g[3];    /* specific force: +1 g along "up" when still */
-    float   gyro_dps[3];   /* right-handed, deg/s */
-    float   mag_ut[3];     /* RAW (uncalibrated) field, uT */
-    bool    gyro_valid;
-    bool    mag_valid;     /* mag_ut holds a reading */
-    bool    mag_fresh;     /* ...taken since the previous call */
+    float accel_g[3];    /* specific force: +1 g along "up" when still */
+    float gyro_dps[3];   /* right-handed, deg/s */
+    float mag_ut[3];     /* RAW (uncalibrated) field, uT */
+    bool gyro_valid;
+    bool mag_valid;     /* mag_ut holds a reading */
+    bool mag_fresh;     /* ...taken since the previous call */
 } board_motion_t;
 
 bool board_read_motion(board_motion_t *out);
@@ -1047,7 +1077,7 @@ bool board_audio_ready(void);
 /* ---- Speaker playback (ES8311 over I2S) ----
  * Reconfigure the codec clock for `sample_rate` and open the I2S channel.
  * PCM must be 16-bit stereo interleaved (callers upmix mono themselves). */
-bool   board_audio_play_start(uint32_t sample_rate);
+bool board_audio_play_start(uint32_t sample_rate);
 /* Write PCM; blocks until queued. Returns bytes actually written. */
 size_t board_audio_play_write(const void *pcm, size_t bytes);
 
@@ -1055,14 +1085,14 @@ size_t board_audio_play_write(const void *pcm, size_t bytes);
  * retunes and re-enables the channel under whoever had it. */
 bool board_audio_play_open(void);
 /* Close the I2S channel (silences the speaker). */
-void   board_audio_play_stop(void);
+void board_audio_play_stop(void);
 
 /* ---- Microphone capture (ES8311 ADC over the same I2S channel) ----
  * Capture and playback share one channel, so don't run both at once.
  * Samples come back as 16-bit stereo interleaved. */
-bool   board_audio_rec_start(uint32_t sample_rate);
+bool board_audio_rec_start(uint32_t sample_rate);
 size_t board_audio_rec_read(void *pcm, size_t bytes);
-void   board_audio_rec_stop(void);
+void board_audio_rec_stop(void);
 
 /* ---- Haptics (AW86224 LRA driver) ----
  * The board driver loads a waveform library at boot, so playback is just
@@ -1130,18 +1160,18 @@ typedef enum {
 typedef struct {
     uint32_t freq_hz;
     uint32_t bandwidth_hz;   /* 62500, 125000, 250000, 500000 */
-    uint8_t  spread_factor;  /* 7..12  */
-    uint8_t  coding_rate;    /* 5..8, meaning 4/5 .. 4/8 */
-    int8_t   tx_power_dbm;   /* asked for; the PA clamps -- see board_lora_max_power_dbm */
+    uint8_t spread_factor;  /* 7..12  */
+    uint8_t coding_rate;    /* 5..8, meaning 4/5 .. 4/8 */
+    int8_t tx_power_dbm;   /* asked for; the PA clamps -- see board_lora_max_power_dbm */
     uint16_t preamble_len;
-    uint8_t  sync_word;      /* 0x2B for Meshtastic, NOT LoRaWAN's 0x34 */
-    bool     boosted_rx;
+    uint8_t sync_word;      /* 0x2B for Meshtastic, NOT LoRaWAN's 0x34 */
+    bool boosted_rx;
 } board_lora_cfg_t;
 
 typedef struct {
-    int   rssi_dbm;
+    int rssi_dbm;
     float snr_db;
-    int   signal_rssi_dbm;
+    int signal_rssi_dbm;
     uint8_t activity_len; /* received LoRa payload length, including CRC failures */
     /* The receiver's AGC step during the packet, G1 (least gain, the strongest
      * signals) to G13 (most); 0 where the radio does not report it (SX1262).
@@ -1162,7 +1192,7 @@ board_lora_kind_t board_lora_kind(void);
  * antenna, capped at 5 dBm, and the internal one may be tuned for sub-GHz only.
  * V2 LR2021 uses dedicated MMCX2 for 2.4 GHz; the AIR's LR2021 takes 2.4 GHz
  * through the HF RF-switch DIOs its driver configures, like V2's. */
-void              board_lora_stop(void);
+void board_lora_stop(void);
 
 /* Apply a configuration and go back to listening. Idempotent, and it must not
  * be assumed cheap: it reconfigures the modem and restarts receive. */
@@ -1202,14 +1232,18 @@ typedef enum {
 
 /* Nonblocking CAD/LBT. Poll the same frame until STARTED, BUSY or FAULT.
  * A clear CAD verdict and TX start share one lock; WAIT holds no bus lock. */
-typedef enum { BOARD_LORA_ACCESS_WAIT, BOARD_LORA_ACCESS_BUSY,
-    BOARD_LORA_ACCESS_STARTED, BOARD_LORA_ACCESS_FAULT } board_lora_access_t;
+typedef enum {
+    BOARD_LORA_ACCESS_WAIT,
+    BOARD_LORA_ACCESS_BUSY,
+    BOARD_LORA_ACCESS_STARTED,
+    BOARD_LORA_ACCESS_FAULT
+} board_lora_access_t;
 board_lora_access_t board_lora_tx_access(const uint8_t *buf, size_t len, uint32_t timeout_ms);
 void board_lora_access_cancel(void);
 
-bool   board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms);
-size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_info_t *info,
-                          board_lora_tx_t *tx, bool full);
+bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms);
+size_t board_lora_service(
+    uint8_t *buf, size_t cap, board_lora_rx_info_t *info, board_lora_tx_t *tx, bool full);
 
 /* How many times the receive poll found the radio out of receive and put it
  * back. Should stay 0; anything else is a lost command or a chip fault. */
@@ -1247,27 +1281,27 @@ uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len);
  *
  * `freqs` must stay on one receive path: all below 1.5 GHz or all above.
  * `rbw_hz` is the receive filter, rounded up to one the chip has. */
-bool   board_lora_spectrum_available(void);
-bool   board_lora_spectrum_start(const uint32_t *freqs, uint16_t n, uint32_t rbw_hz,
-                                 uint16_t dwell_us, uint8_t row_sweeps);
-void   board_lora_spectrum_stop(void);
-bool   board_lora_spectrum_running(void);
-bool   board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows);
+bool board_lora_spectrum_available(void);
+bool board_lora_spectrum_start(
+    const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us, uint8_t row_sweeps);
+void board_lora_spectrum_stop(void);
+bool board_lora_spectrum_running(void);
+bool board_lora_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows);
 size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows);
 /* True while the radio is lent to a sweep. */
-bool   board_lora_lent(void);
+bool board_lora_lent(void);
 /* True when Meshtastic had the radio configured as the sweep took it: what the
  * screen says is paused. */
-bool   board_lora_lent_from_mesh(void);
+bool board_lora_lent_from_mesh(void);
 /* True while the radio is lent to a background borrower (ADS-B). */
-bool   board_lora_lent_to_background(void);
+bool board_lora_lent_to_background(void);
 /* THE APP ON SCREEN COMES FIRST. While reserved, a background borrower gives
  * the LR2021 back and does not take it again; it resumes a moment after the
  * reservation ends. The shell sets this from the owner registry (os_svc.h). */
-void   board_lora_reserve(bool on);
+void board_lora_reserve(bool on);
 /* A bounded service session retains the radio after its app closes. This
  * independent hold yields background borrowers; foreground tools still win. */
-void   board_lora_session_reserve(bool on);
+void board_lora_session_reserve(bool on);
 
 /* --- the LR2021's own FFT ---------------------------------------------------
  *
@@ -1289,22 +1323,22 @@ void   board_lora_session_reserve(bool on);
 #define BOARD_LORA_FFT_BINS 256
 #define BOARD_LORA_FFT_ROWS 640
 typedef struct {
-    bool     running;        /* tuned and producing rows */
+    bool running;        /* tuned and producing rows */
     uint32_t centre_hz;
     uint32_t rate_hz;
     uint32_t passband_hz;    /* ± this much around the centre is inside the filter */
     uint16_t fps_x10;        /* FFTs a second, x10 */
     uint32_t rows;           /* rows since the last tune */
     uint32_t gen;            /* tunes since start */
-    uint8_t  avg[BOARD_LORA_FFT_BINS];
+    uint8_t avg[BOARD_LORA_FFT_BINS];
 } board_lora_fft_info_t;
-bool   board_lora_fft_available(void);
-bool   board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz);
+bool board_lora_fft_available(void);
+bool board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz);
 /* Move the window; false when not running or the rate is not one of the two. */
-bool   board_lora_fft_tune(uint32_t centre_hz, uint32_t rate_hz);
-void   board_lora_fft_stop(void);
-bool   board_lora_fft_running(void);
-bool   board_lora_fft_read(board_lora_fft_info_t *out);
+bool board_lora_fft_tune(uint32_t centre_hz, uint32_t rate_hz);
+void board_lora_fft_stop(void);
+bool board_lora_fft_running(void);
+bool board_lora_fft_read(board_lora_fft_info_t *out);
 /* The newest rows first, BOARD_LORA_FFT_BINS bytes each; how many were copied. */
 size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows);
 
@@ -1356,9 +1390,12 @@ uint32_t board_lora_adsb_detections(void);
  * now. The sink runs on the receiver's task (core 1) and must not block.
  * `rssi_x2` is the packet's RSSI in half-dB. */
 #define BOARD_AIR868_FSK_CHIPS 58
-typedef enum { BOARD_AIR868_FSK = 0, BOARD_AIR868_LORA } board_air868_mode_t;
-typedef void (*board_air868_sink)(void *ctx, board_air868_mode_t mode, const uint8_t *buf,
-                                  size_t n, int16_t rssi_x2, int8_t snr_x4);
+typedef enum {
+    BOARD_AIR868_FSK = 0,
+    BOARD_AIR868_LORA
+} board_air868_mode_t;
+typedef void (*board_air868_sink)(
+    void *ctx, board_air868_mode_t mode, const uint8_t *buf, size_t n, int16_t rssi_x2, int8_t snr_x4);
 bool board_lora_air868_available(void);
 /* True when started in `mode`, or already running in it. */
 bool board_lora_air868_start(board_air868_mode_t mode, board_air868_sink sink, void *ctx);
@@ -1426,13 +1463,13 @@ void board_nrf_clear(void);
  * cheaper than holding the scan's lock across a redraw. */
 typedef struct {
     uint16_t permille[126];   /* occupancy per channel, 0..1000              */
-    uint8_t  last[16];        /* bitmap: occupied in the most recent sweep    */
+    uint8_t last[16];        /* bitmap: occupied in the most recent sweep    */
     uint16_t max_permille;    /* the busiest channel's occupancy             */
-    uint8_t  peak_ch;         /* which channel that is                       */
+    uint8_t peak_ch;         /* which channel that is                       */
     uint16_t denom;           /* sweeps actually in the window               */
     uint32_t sweeps;          /* sweeps since the last clear                 */
     uint16_t rate_x10;        /* sweeps per second, times ten                */
-    bool     running;
+    bool running;
 } board_nrf_snapshot_t;
 
 bool board_nrf_read(board_nrf_snapshot_t *out);
@@ -1453,11 +1490,11 @@ size_t board_nrf_read_rows(uint8_t *dst, size_t max);
  *
  * The window and the threshold take effect on the next sweep, and both clear
  * the history: occupancy counted under two thresholds is two measurements. */
-bool   board_lora_occ_start(int8_t threshold_dbm, uint16_t window);
-bool   board_lora_occ_running(void);
-void   board_lora_occ_set_threshold(int8_t threshold_dbm);
-void   board_lora_occ_set_window(uint16_t sweeps);
-bool   board_lora_occ_read(board_nrf_snapshot_t *out);
+bool board_lora_occ_start(int8_t threshold_dbm, uint16_t window);
+bool board_lora_occ_running(void);
+void board_lora_occ_set_threshold(int8_t threshold_dbm);
+void board_lora_occ_set_window(uint16_t sweeps);
+bool board_lora_occ_read(board_nrf_snapshot_t *out);
 size_t board_lora_occ_read_rows(uint8_t *dst, size_t max);
 
 /* Everything the driver wants done before the power button cuts the rails.

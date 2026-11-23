@@ -37,7 +37,10 @@ static inline void ook_emit(struct ook_ring *r, uint32_t lvl, uint32_t n)
     while (n) {
         uint32_t m = n > 0x7FFFu ? 0x7FFFu : n;
         n -= m;
-        if (r->head - r->tail >= OOK_RING_N) { r->drops++; continue; }
+        if (r->head - r->tail >= OOK_RING_N) {
+            r->drops++;
+            continue;
+        }
         r->buf[r->head & (OOK_RING_N - 1)] = (uint16_t)((lvl << 15) | m);
         r->head++;
         r->runs++;
@@ -55,14 +58,20 @@ static inline void ook_slice(struct ook_slicer *s, struct ook_ring *r, const int
         uint32_t sum = p + p1 + p2;
         p2 = p1;
         p1 = p;
-        if (sum > s->peak) s->peak = sum;
+        if (sum > s->peak) {
+            s->peak = sum;
+        }
         if (s->ninit < OOK_INIT_SAMPLES) {
             uint32_t a = s->acc + sum;
             s->acc = a < s->acc ? 0xFFFFFFFFu : a;
             if (++s->ninit == OOK_INIT_SAMPLES) {
                 f8 = s->acc >> 4;               /* the mean (acc / 4096) in Q8 */
-                if (f8 > (1u << 28)) f8 = 1u << 28;
-                if (!f8) f8 = 1;
+                if (f8 > (1u << 28)) {
+                    f8 = 1u << 28;
+                }
+                if (!f8) {
+                    f8 = 1;
+                }
             }
             continue;
         }
@@ -75,18 +84,30 @@ static inline void ook_slice(struct ook_slicer *s, struct ook_ring *r, const int
             int32_t q = t >> 13;
             frem = (int32_t)((uint32_t)t & 0x1FFFu);   /* t - q * 8192: q is floor(t / 8192) */
             f8 = (uint32_t)((int32_t)f8 + q);
-            if (!f8) f8 = 1;
+            if (!f8) {
+                f8 = 1;
+            }
         }
         if (nl == lvl) {
             run++;
-            if (!lvl && run >= OOK_FRAME_END) { ook_emit(r, 0, run); run = 0; }
+            if (!lvl && run >= OOK_FRAME_END) {
+                ook_emit(r, 0, run);
+                run = 0;
+            }
             continue;
         }
-        if (run) ook_emit(r, lvl, run);
+        if (run) {
+            ook_emit(r, lvl, run);
+        }
         lvl = nl;
         run = 1;
     }
-    s->p1 = p1; s->p2 = p2; s->f8 = f8; s->lvl = lvl; s->run = run; s->frem = frem;
+    s->p1 = p1;
+    s->p2 = p2;
+    s->f8 = f8;
+    s->lvl = lvl;
+    s->run = run;
+    s->frem = frem;
 }
 
 #endif

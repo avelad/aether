@@ -17,10 +17,17 @@
 #include "esp_timer.h"
 static const char *TAG = "svc_air";
 #define LOGI(...) ESP_LOGI(TAG, __VA_ARGS__)
-static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
 #else
 #include <time.h>
-#define LOGI(...) do { printf("I svc_air: " __VA_ARGS__); printf("\n"); } while (0)
+#define LOGI(...)                          \
+    do {                                   \
+        printf("I svc_air: " __VA_ARGS__); \
+        printf("\n");                      \
+    } while (0)
 static uint32_t now_ms(void)
 {
     struct timespec ts;
@@ -44,21 +51,29 @@ static ring_entry_t *s_ring;
 static uint32_t s_head, s_tail;
 static volatile uint32_t s_lost, s_noise;
 
-static void sink(void *ctx, board_air868_mode_t mode, const uint8_t *buf, size_t n,
-                 int16_t rssi_x2, int8_t snr_x4)
+static void sink(
+    void *ctx, board_air868_mode_t mode, const uint8_t *buf, size_t n, int16_t rssi_x2, int8_t snr_x4)
 {
     (void)ctx;
     air_pkt_t p;
     if (mode == BOARD_AIR868_FSK) {
-        if (n < AIR_CHIPS) return;
+        if (n < AIR_CHIPS) {
+            return;
+        }
         air_decode_fsk(buf, &p);
-        if (p.kind == AIR_NONE) { s_noise = s_noise + 1; return; }
+        if (p.kind == AIR_NONE) {
+            s_noise = s_noise + 1;
+            return;
+        }
     } else {
         air_decode_fanet(buf, (int)n, &p);
     }
     const uint32_t head = __atomic_load_n(&s_head, __ATOMIC_RELAXED);
     const uint32_t tail = __atomic_load_n(&s_tail, __ATOMIC_ACQUIRE);
-    if (head - tail >= RING) { s_lost = s_lost + 1; return; }
+    if (head - tail >= RING) {
+        s_lost = s_lost + 1;
+        return;
+    }
     ring_entry_t *e = &s_ring[head % RING];
     e->p = p;
     e->rssi_x2 = rssi_x2;
@@ -86,28 +101,41 @@ bool svc_air_lr_available(void)
     return board_lora_air868_available() || svc_adsb_available();
 }
 
-svc_air_lr_t svc_air_lr(void) { return s_lr; }
-svc_air_lr_t svc_air_lr_last(void) { return s_last; }
+svc_air_lr_t svc_air_lr(void)
+{
+    return s_lr;
+}
+svc_air_lr_t svc_air_lr_last(void)
+{
+    return s_last;
+}
 
 uint32_t svc_air_lr_hz(svc_air_lr_t lr)
 {
     switch (lr) {
-    case SVC_AIR_LR_ADSB: return 1090000000u;
+    case SVC_AIR_LR_ADSB:
+        return 1090000000u;
     case SVC_AIR_LR_FSK:
-    case SVC_AIR_LR_FANET: return 868200000u;
-    default: return 0;
+    case SVC_AIR_LR_FANET:
+        return 868200000u;
+    default:
+        return 0;
     }
 }
 
 static void table_reset(void)
 {
-    if (s_table) memset(s_table, 0, sizeof *s_table);
+    if (s_table) {
+        memset(s_table, 0, sizeof *s_table);
+    }
     __atomic_store_n(&s_tail, __atomic_load_n(&s_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
 }
 
 static void stop_current(void)
 {
-    if (s_lr == SVC_AIR_LR_ADSB) svc_adsb_stop();
+    if (s_lr == SVC_AIR_LR_ADSB) {
+        svc_adsb_stop();
+    }
     if (s_lr == SVC_AIR_LR_FSK || s_lr == SVC_AIR_LR_FANET) {
         board_lora_air868_stop();
         os_chip_release(OS_CHIP_LORA, SVC_AIR_OWNER);
@@ -119,30 +147,46 @@ static void stop_current(void)
 
 bool svc_air_set_lr(svc_air_lr_t lr)
 {
-    if (lr >= SVC_AIR_LR_COUNT) return false;
-    if (lr == s_lr) return true;
+    if (lr >= SVC_AIR_LR_COUNT) {
+        return false;
+    }
+    if (lr == s_lr) {
+        return true;
+    }
     stop_current();
-    if (lr == SVC_AIR_LR_OFF) { LOGI("LR2021: nothing"); return true; }
+    if (lr == SVC_AIR_LR_OFF) {
+        LOGI("LR2021: nothing");
+        return true;
+    }
     bool ok = false;
     if (lr == SVC_AIR_LR_ADSB) {
         ok = svc_adsb_start();
     } else if (board_lora_air868_available()) {
-        if (!s_table) s_table = heap_caps_calloc(1, sizeof *s_table, MALLOC_CAP_SPIRAM);
-        if (!s_ring) s_ring = heap_caps_calloc(RING, sizeof *s_ring, MALLOC_CAP_SPIRAM);
+        if (!s_table) {
+            s_table = heap_caps_calloc(1, sizeof *s_table, MALLOC_CAP_SPIRAM);
+        }
+        if (!s_ring) {
+            s_ring = heap_caps_calloc(RING, sizeof *s_ring, MALLOC_CAP_SPIRAM);
+        }
         if (s_table && s_ring) {
             table_reset();
             os_chip_claim(OS_CHIP_LORA, SVC_AIR_OWNER, true);
-            ok = board_lora_air868_start(lr == SVC_AIR_LR_FSK ? BOARD_AIR868_FSK : BOARD_AIR868_LORA,
-                                         sink, NULL);
-            if (!ok) os_chip_release(OS_CHIP_LORA, SVC_AIR_OWNER);
+            ok = board_lora_air868_start(
+                lr == SVC_AIR_LR_FSK ? BOARD_AIR868_FSK : BOARD_AIR868_LORA, sink, NULL);
+            if (!ok) {
+                os_chip_release(OS_CHIP_LORA, SVC_AIR_OWNER);
+            }
         }
     }
     if (ok) {
         s_lr = s_last = lr;
         svc_air_reset_stats();
     }
-    LOGI("LR2021: %s %s", lr == SVC_AIR_LR_ADSB ? "ADS-B" : lr == SVC_AIR_LR_FSK ? "FLARM + ADS-L" : "FANET",
-         ok ? "listening" : "refused");
+    LOGI("LR2021: %s %s",
+        lr == SVC_AIR_LR_ADSB  ? "ADS-B"
+        : lr == SVC_AIR_LR_FSK ? "FLARM + ADS-L"
+                               : "FANET",
+        ok ? "listening" : "refused");
     return ok;
 }
 
@@ -159,27 +203,40 @@ svc_air_state_t svc_air_lr_state(void)
     }
 }
 
-const svc_air_table_t *svc_air_table(void) { return s_table; }
+const svc_air_table_t *svc_air_table(void)
+{
+    return s_table;
+}
 
 const svc_air_aircraft_t *svc_air_find(uint8_t proto, uint32_t addr)
 {
-    if (!s_table) return NULL;
-    for (size_t i = 0; i < s_table->n; i++)
-        if (s_table->e[i].proto == proto && s_table->e[i].addr == addr) return &s_table->e[i];
+    if (!s_table) {
+        return NULL;
+    }
+    for (size_t i = 0; i < s_table->n; i++) {
+        if (s_table->e[i].proto == proto && s_table->e[i].addr == addr) {
+            return &s_table->e[i];
+        }
+    }
     return NULL;
 }
 
 static svc_air_aircraft_t *slot_for(uint8_t proto, uint32_t addr, uint32_t t)
 {
     svc_air_aircraft_t *a = (svc_air_aircraft_t *)svc_air_find(proto, addr);
-    if (a) return a;
+    if (a) {
+        return a;
+    }
     if (s_table->n < SVC_AIR_MAX) {
         a = &s_table->e[s_table->n++];
     } else {
         /* Full: the one heard longest ago makes room. */
         a = &s_table->e[0];
-        for (size_t i = 1; i < s_table->n; i++)
-            if (s_table->e[i].last_ms < a->last_ms) a = &s_table->e[i];
+        for (size_t i = 1; i < s_table->n; i++) {
+            if (s_table->e[i].last_ms < a->last_ms) {
+                a = &s_table->e[i];
+            }
+        }
     }
     memset(a, 0, sizeof *a);
     a->proto = proto;
@@ -191,10 +248,17 @@ static svc_air_aircraft_t *slot_for(uint8_t proto, uint32_t addr, uint32_t t)
 static void ingest(const ring_entry_t *e)
 {
     const air_pkt_t *p = &e->p;
-    const uint8_t proto = p->kind == AIR_FLARM ? SVC_AIR_FLARM
-                        : p->kind == AIR_ADSL  ? SVC_AIR_ADSL
-                                               : SVC_AIR_FANET;
-    if (s_recent_n < SVC_AIR_RECENT) s_recent_n++;
+    uint8_t proto;
+    if (p->kind == AIR_FLARM) {
+        proto = SVC_AIR_FLARM;
+    } else if (p->kind == AIR_ADSL) {
+        proto = SVC_AIR_ADSL;
+    } else {
+        proto = SVC_AIR_FANET;
+    }
+    if (s_recent_n < SVC_AIR_RECENT) {
+        s_recent_n++;
+    }
     svc_air_frame_t *f = &s_recent[s_recent_next];
     s_recent_next = (s_recent_next + 1) % SVC_AIR_RECENT;
     f->t_ms = e->t_ms;
@@ -202,20 +266,31 @@ static void ingest(const ring_entry_t *e)
     f->good = p->crc_ok;
     f->addr = p->addr;
     f->rssi_x2 = e->rssi_x2;
-    if (!p->crc_ok) { s_count[proto].bad++; return; }
+    if (!p->crc_ok) {
+        s_count[proto].bad++;
+        return;
+    }
 
     s_count[proto].good++;
     const uint32_t sec = e->t_ms / 1000u;
     /* Polled once a second, so a packet can be a second older than the clock. */
-    if (s_rate_sec - sec < 60 && s_rate[proto][sec % 60] < UINT16_MAX) s_rate[proto][sec % 60]++;
-    if (!s_has_rssi || e->rssi_x2 < s_rssi_min) s_rssi_min = e->rssi_x2;
-    if (!s_has_rssi || e->rssi_x2 > s_rssi_max) s_rssi_max = e->rssi_x2;
+    if (s_rate_sec - sec < 60 && s_rate[proto][sec % 60] < UINT16_MAX) {
+        s_rate[proto][sec % 60]++;
+    }
+    if (!s_has_rssi || e->rssi_x2 < s_rssi_min) {
+        s_rssi_min = e->rssi_x2;
+    }
+    if (!s_has_rssi || e->rssi_x2 > s_rssi_max) {
+        s_rssi_max = e->rssi_x2;
+    }
     s_has_rssi = true;
 
     svc_air_aircraft_t *a = slot_for(proto, p->addr, e->t_ms);
     a->addr_type = p->addr_type;
     a->msg_type = p->msg_type;
-    if (p->aircraft_category) a->aircraft_category = p->aircraft_category;
+    if (p->aircraft_category) {
+        a->aircraft_category = p->aircraft_category;
+    }
     a->rssi_x2 = e->rssi_x2;
     a->snr_x4 = e->snr_x4;
     a->frames++;
@@ -247,20 +322,29 @@ static void ingest(const ring_entry_t *e)
 static void rate_roll(uint32_t t)
 {
     const uint32_t sec = t / 1000u;
-    if (sec == s_rate_sec) return;
-    for (uint32_t s = s_rate_sec + 1; s <= sec && s - s_rate_sec <= 60; s++)
-        for (int k = 0; k < SVC_AIR_PROTO_COUNT; k++) s_rate[k][s % 60] = 0;
+    if (sec == s_rate_sec) {
+        return;
+    }
+    for (uint32_t s = s_rate_sec + 1; s <= sec && s - s_rate_sec <= 60; s++) {
+        for (int k = 0; k < SVC_AIR_PROTO_COUNT; k++) {
+            s_rate[k][s % 60] = 0;
+        }
+    }
     s_rate_sec = sec;
 }
 
 void svc_air_poll(void)
 {
-    if (!s_table || !s_ring) return;
+    if (!s_table || !s_ring) {
+        return;
+    }
     const uint32_t t = now_ms();
     rate_roll(t);
     const uint32_t head = __atomic_load_n(&s_head, __ATOMIC_ACQUIRE);
     uint32_t tail = __atomic_load_n(&s_tail, __ATOMIC_RELAXED);
-    for (; tail != head; tail++) ingest(&s_ring[tail % RING]);
+    for (; tail != head; tail++) {
+        ingest(&s_ring[tail % RING]);
+    }
     __atomic_store_n(&s_tail, tail, __ATOMIC_RELEASE);
     for (size_t i = 0; i < s_table->n;) {
         if (t - s_table->e[i].last_ms > SVC_AIR_TTL_MS) {
@@ -271,11 +355,16 @@ void svc_air_poll(void)
     }
 }
 
-uint32_t svc_air_now_ms(void) { return now_ms(); }
+uint32_t svc_air_now_ms(void)
+{
+    return now_ms();
+}
 
 void svc_air_tick(void)
 {
-    if (s_lr == SVC_AIR_LR_FSK || s_lr == SVC_AIR_LR_FANET) svc_air_poll();
+    if (s_lr == SVC_AIR_LR_FSK || s_lr == SVC_AIR_LR_FANET) {
+        svc_air_poll();
+    }
 }
 
 void svc_air_stats(svc_air_stats_t *out)
@@ -285,13 +374,17 @@ void svc_air_stats(svc_air_stats_t *out)
     for (int k = 0; k < SVC_AIR_PROTO_COUNT; k++) {
         out->proto[k] = s_count[k];
         out->proto[k].per_min = 0;
-        for (int i = 0; i < 60; i++) out->proto[k].per_min += s_rate[k][i];
+        for (int i = 0; i < 60; i++) {
+            out->proto[k].per_min += s_rate[k][i];
+        }
     }
     svc_adsb_stats_t a;
     svc_adsb_stats(&a);
     /* The ADS-B service counts from its own start; a restart since the
      * reset starts below the baseline. */
-    if (a.frames < s_adsb_base) s_adsb_base = 0;
+    if (a.frames < s_adsb_base) {
+        s_adsb_base = 0;
+    }
     out->adsb_frames = a.frames - s_adsb_base;
     out->adsb_per_min = a.frames_min;
     out->noise = s_noise - s_noise_base;
@@ -322,7 +415,8 @@ void svc_air_reset_stats(void)
 size_t svc_air_recent(svc_air_frame_t *out, size_t max)
 {
     size_t n = 0;
-    for (; n < max && n < s_recent_n; n++)
+    for (; n < max && n < s_recent_n; n++) {
         out[n] = s_recent[(s_recent_next + SVC_AIR_RECENT - 1 - n) % SVC_AIR_RECENT];
+    }
     return n;
 }

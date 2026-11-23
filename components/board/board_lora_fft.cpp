@@ -98,10 +98,22 @@ static const void *ctx(void)
 
 /* --- the chip's commands (board_lora_pram.h) ------------------------------ */
 
-static size_t pram_len(void) { return (size_t)(pram_bin_end - pram_bin_start); }
-static bool pram_hello(void) { return lr_pram_hello("LRC1"); }
-static int pram_load(void) { return lr_pram_load(pram_bin_start, pram_len(), "LRC1"); }
-static int put(uint16_t op, const uint8_t *a, size_t n) { return lr_pram_put(op, a, n); }
+static size_t pram_len(void)
+{
+    return (size_t)(pram_bin_end - pram_bin_start);
+}
+static bool pram_hello(void)
+{
+    return lr_pram_hello("LRC1");
+}
+static int pram_load(void)
+{
+    return lr_pram_load(pram_bin_start, pram_len(), "LRC1");
+}
+static int put(uint16_t op, const uint8_t *a, size_t n)
+{
+    return lr_pram_put(op, a, n);
+}
 static int get(uint16_t op, const uint8_t *a, size_t n, uint8_t *out, size_t m)
 {
     return lr_pram_get(op, a, n, out, m);
@@ -118,7 +130,9 @@ static bool s_capturing;                          /* an overlapped capture is ar
  * belongs to the capture DMA. */
 static int capture_stop(void)
 {
-    if (!s_capturing) return 0;
+    if (!s_capturing) {
+        return 0;
+    }
     s_capturing = false;
     const uint8_t p[3] = {9, 0, 1};
     uint8_t r[6];
@@ -134,12 +148,23 @@ static int full_tune_locked(uint32_t hz, uint32_t rate)
     s_loaded = false;
     s_capturing = false;
     int e = 0;
-    if (pram_hello()) e = board_lora_iq_reset_locked();
-    if (!e) e = board_lora_iq_configure_locked(hz, rate / 4, 0);
-    if (!e) e = pram_load();
-    const uint8_t stby = 0, raw = 0x0B;
-    if (!e) e = put(0x0128, &stby, 1);
-    if (!e) e = put(0x0207, &raw, 1);
+    if (pram_hello()) {
+        e = board_lora_iq_reset_locked();
+    }
+    if (!e) {
+        e = board_lora_iq_configure_locked(hz, rate / 4, 0);
+    }
+    if (!e) {
+        e = pram_load();
+    }
+    const uint8_t stby = 0;
+    const uint8_t raw = 0x0B;
+    if (!e) {
+        e = put(0x0128, &stby, 1);
+    }
+    if (!e) {
+        e = put(0x0207, &raw, 1);
+    }
     if (!e) {
         s_loaded = true;
         s_path = lr2021_iq_path(hz, LR2021_IQ_PATH_AUTO);
@@ -161,8 +186,12 @@ static int quick_tune_locked(uint32_t hz)
 {
     const uint8_t freq[4] = {(uint8_t)(hz >> 24), (uint8_t)(hz >> 16), (uint8_t)(hz >> 8), (uint8_t)hz};
     int e = capture_stop();
-    if (!e) e = put(0x0200, freq, 4);
-    if (e) s_loaded = false;
+    if (!e) {
+        e = put(0x0200, freq, 4);
+    }
+    if (e) {
+        s_loaded = false;
+    }
     return e;
 }
 
@@ -171,7 +200,9 @@ static int quick_tune_locked(uint32_t hz)
 static int tune_locked(uint32_t hz, uint32_t rate)
 {
     if (s_loaded && rate == s_cfg_rate && lr2021_iq_path(hz, LR2021_IQ_PATH_AUTO) == s_path) {
-        if (!quick_tune_locked(hz)) return 0;
+        if (!quick_tune_locked(hz)) {
+            return 0;
+        }
         ESP_LOGW(TAG, "quick retune refused; setting up again");
     }
     return full_tune_locked(hz, rate);
@@ -182,17 +213,24 @@ static int tune_locked(uint32_t hz, uint32_t rate)
  * order -- lowest frequency first, the centre at kBins / 2. */
 static int frame(uint8_t *out)
 {
-    const uint8_t cmd[2] = {0x01, 0x2D}, p[3] = {9, 1, 1};
+    const uint8_t cmd[2] = {0x01, 0x2D};
+    const uint8_t p[3] = {9, 1, 1};
     radio_bus_lock();
     int e = lr20xx_hal_write(ctx(), cmd, 2, p, sizeof p) == LR20XX_HAL_STATUS_OK ? 0 : LR2021_IQ_IO;
-    if (e) { s_loaded = false; radio_bus_unlock(); return e; }
+    if (e) {
+        s_loaded = false;
+        radio_bus_unlock();
+        return e;
+    }
     s_capturing = true;
     vTaskDelay(pdMS_TO_TICKS(kSleepMs));
 
     uint8_t rsp[6] = {0};
     uint32_t w[32];
     e = lr20xx_hal_direct_read(ctx(), rsp, sizeof rsp) == LR20XX_HAL_STATUS_OK ? 0 : LR2021_IQ_IO;
-    if (!e && !rsp[3]) e = LR2021_IQ_DATA;                /* no segment captured */
+    if (!e && !rsp[3]) {
+        e = LR2021_IQ_DATA;                /* no segment captured */
+    }
     for (unsigned half = 0; !e && half < 2; half++) {
         e = lr_pram_read(kFftOut + 128 * half, w, 32);
         /* FFT order: bin 0 is DC, 128..255 the negative frequencies. */
@@ -201,7 +239,9 @@ static int frame(uint8_t *out)
             out[(bin + kBins / 2) % kBins] = (uint8_t)(w[i / 4] >> (8 * (i & 3)));
         }
     }
-    if (e) s_loaded = false;
+    if (e) {
+        s_loaded = false;
+    }
     radio_bus_unlock();
     return e;
 }
@@ -214,26 +254,36 @@ static void publish_row(const uint8_t *row, const uint8_t *avg, uint16_t fps_x10
     memcpy(s_ring + (size_t)(s_rows % BOARD_LORA_FFT_ROWS) * kBins, row, kBins);
     s_rows++;
     memcpy(s_avg, avg, kBins);
-    if (fps_x10) s_fps_x10 = fps_x10;
+    if (fps_x10) {
+        s_fps_x10 = fps_x10;
+    }
     xSemaphoreGive(s_mx);
 }
 
 static void fft_task(void *)
 {
-    static uint8_t buf[kBins], row[kBins], avg[kBins];
-    static uint16_t sum[kBins], group[kBins];
+    static uint8_t buf[kBins];
+    static uint8_t row[kBins];
+    static uint8_t avg[kBins];
+    static uint16_t sum[kBins];
+    static uint16_t group[kBins];
     bool lent = board_lora_lend_take(&s_stop);
-    if (!lent) ESP_LOGW(TAG, "the LR2021 could not be borrowed");
+    if (!lent) {
+        ESP_LOGW(TAG, "the LR2021 could not be borrowed");
+    }
     s_loaded = false;                                     /* Meshtastic had it: set up from scratch */
 
     uint32_t seq = s_want_seq - 1;                        /* tune on the first pass */
-    unsigned frames = 0, groups = 0, fps_frames = 0;
+    unsigned frames = 0;
+    unsigned groups = 0;
+    unsigned fps_frames = 0;
     int64_t fps_t0 = esp_timer_get_time();
     int failures = 0;
     while (lent && !s_stop) {
         if (seq != s_want_seq) {
             seq = s_want_seq;
-            const uint32_t hz = s_want_hz, rate = s_want_rate;
+            const uint32_t hz = s_want_hz;
+            const uint32_t rate = s_want_rate;
             radio_bus_lock();
             int e = tune_locked(hz, rate);
             radio_bus_unlock();
@@ -245,7 +295,9 @@ static void fft_task(void *)
             s_fps_x10 = 0;
             s_listening = !e;
             xSemaphoreGive(s_mx);
-            if (e) ESP_LOGW(TAG, "%lu Hz did not tune (%d)", (unsigned long)hz, e);
+            if (e) {
+                ESP_LOGW(TAG, "%lu Hz did not tune (%d)", (unsigned long)hz, e);
+            }
             frames = groups = fps_frames = 0;
             fps_t0 = esp_timer_get_time();
             memset(row, 0, sizeof row);
@@ -272,15 +324,23 @@ static void fft_task(void *)
             sum[k] = (uint16_t)(sum[k] + buf[k]);
         }
         fps_frames++;
-        if (++frames < kFramesPerGroup) continue;
+        if (++frames < kFramesPerGroup) {
+            continue;
+        }
         for (unsigned k = 0; k < kBins; k++) {
             const uint8_t v = (uint8_t)(group[k] / kFramesPerGroup);
-            if (v > row[k]) row[k] = v;
+            if (v > row[k]) {
+                row[k] = v;
+            }
         }
         frames = 0;
         memset(group, 0, sizeof group);
-        if (++groups < kGroupsPerRow) continue;
-        for (unsigned k = 0; k < kBins; k++) avg[k] = (uint8_t)(sum[k] / (kFramesPerGroup * kGroupsPerRow));
+        if (++groups < kGroupsPerRow) {
+            continue;
+        }
+        for (unsigned k = 0; k < kBins; k++) {
+            avg[k] = (uint8_t)(sum[k] / (kFramesPerGroup * kGroupsPerRow));
+        }
         const int64_t now = esp_timer_get_time();
         uint16_t fps_x10 = 0;
         if (now - fps_t0 >= 1000000) {
@@ -311,18 +371,33 @@ static void fft_task(void *)
 
 /* --- the contract ----------------------------------------------------------- */
 
-bool board_lora_fft_available(void) { return board_lora_spectrum_available(); }
+bool board_lora_fft_available(void)
+{
+    return board_lora_spectrum_available();
+}
 
-static bool rate_ok(uint32_t rate) { return rate == 125000 || rate == 250000; }
+static bool rate_ok(uint32_t rate)
+{
+    return rate == 125000 || rate == 250000;
+}
 
 bool board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz)
 {
-    if (s_on) board_lora_fft_stop();
-    if (s_task || !rate_ok(rate_hz) || !board_lora_fft_available() || !board_lora_lend_chip())
+    if (s_on) {
+        board_lora_fft_stop();
+    }
+    if (s_task || !rate_ok(rate_hz) || !board_lora_fft_available() || !board_lora_lend_chip()) {
         return false;
-    if (!s_mx) s_mx = xSemaphoreCreateMutex();
-    if (!s_ring) s_ring = (uint8_t *)heap_caps_malloc((size_t)BOARD_LORA_FFT_ROWS * kBins, MALLOC_CAP_SPIRAM);
-    if (!s_mx || !s_ring) return false;
+    }
+    if (!s_mx) {
+        s_mx = xSemaphoreCreateMutex();
+    }
+    if (!s_ring) {
+        s_ring = (uint8_t *)heap_caps_malloc((size_t)BOARD_LORA_FFT_ROWS * kBins, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_mx || !s_ring) {
+        return false;
+    }
 
     xSemaphoreTake(s_mx, portMAX_DELAY);
     s_rows = 0;
@@ -348,7 +423,9 @@ bool board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz)
 
 bool board_lora_fft_tune(uint32_t centre_hz, uint32_t rate_hz)
 {
-    if (!s_on || !rate_ok(rate_hz)) return false;
+    if (!s_on || !rate_ok(rate_hz)) {
+        return false;
+    }
     s_want_hz = centre_hz;
     s_want_rate = rate_hz;
     s_want_seq = s_want_seq + 1;
@@ -357,20 +434,31 @@ bool board_lora_fft_tune(uint32_t centre_hz, uint32_t rate_hz)
 
 void board_lora_fft_stop(void)
 {
-    if (!s_on) return;
+    if (!s_on) {
+        return;
+    }
     s_on = false;
     s_stop = true;
     /* The frame in flight finishes and the task resets the chip and gives it back. */
-    for (int i = 0; i < 100 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    for (int i = 0; i < 100 && s_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 }
 
-bool board_lora_fft_running(void) { return s_on; }
+bool board_lora_fft_running(void)
+{
+    return s_on;
+}
 
 bool board_lora_fft_read(board_lora_fft_info_t *out)
 {
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
     memset(out, 0, sizeof *out);
-    if (!s_on || !s_mx) return false;
+    if (!s_on || !s_mx) {
+        return false;
+    }
     xSemaphoreTake(s_mx, portMAX_DELAY);
     out->running = s_listening;
     out->centre_hz = s_cur_hz;
@@ -386,10 +474,14 @@ bool board_lora_fft_read(board_lora_fft_info_t *out)
 
 size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows)
 {
-    if (!dst || !s_on || !s_mx) return 0;
+    if (!dst || !s_on || !s_mx) {
+        return 0;
+    }
     xSemaphoreTake(s_mx, portMAX_DELAY);
     size_t n = s_rows < max_rows ? s_rows : max_rows;
-    if (n > BOARD_LORA_FFT_ROWS) n = BOARD_LORA_FFT_ROWS;
+    if (n > BOARD_LORA_FFT_ROWS) {
+        n = BOARD_LORA_FFT_ROWS;
+    }
     for (size_t r = 0; r < n; r++) {
         const uint32_t idx = (s_rows - 1 - (uint32_t)r) % BOARD_LORA_FFT_ROWS;
         memcpy(dst + r * kBins, s_ring + (size_t)idx * kBins, kBins);

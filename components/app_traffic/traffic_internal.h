@@ -27,38 +27,35 @@ typedef enum {
 } tr_src_t;
 
 typedef struct {
-    uint8_t  src;            /* tr_src_t */
+    uint8_t src;            /* tr_src_t */
     uint32_t id;             /* ADS-B: ICAO address; 868: svc_air address */
-    char     key[24];        /* Remote ID: rid_key() */
-    char     title[40];
-    bool     title_dim;      /* an address standing in for a name */
+    char key[24];        /* Remote ID: rid_key() */
+    char title[40];
+    bool title_dim;      /* an address standing in for a name */
     air_mark_t mark;
-    char     sub[80];
-    bool     sub_has_model; /* the specific model takes precedence over the generic type */
-    char     alt[40];        /* primary line, right */
+    char sub[80];
+    bool sub_has_model; /* the specific model takes precedence over the generic type */
+    char alt[40];        /* primary line, right */
     uint32_t alt_colour;
-    char     where[48];      /* secondary line, right */
-    bool     where_warn;     /* "no position", in amber */
-    bool     alarm;          /* an emergency: the row's border says so */
+    char where[48];      /* secondary line, right */
+    bool where_warn;     /* "no position", in amber */
+    bool alarm;          /* an emergency: the row's border says so */
     /* For the radar and the sort. */
-    bool     has_pos;
-    double   lat, lon;
-    bool     has_track;
-    float    track_deg;
+    bool has_pos;
+    double lat, lon;
+    bool has_track;
+    float track_deg;
     uint32_t colour;         /* the list and radar markers */
-    char     radar_name[24];
-    char     radar_alt[8];
+    char radar_name[24];
+    char radar_alt[8];
     uint32_t age_ms;
 } tr_item_t;
 
 /* Fill up to `cap` items from the source's table; how many. `ref` says
  * whether the receiver's own position (rlat, rlon) is known. */
-size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon,
-                         uint32_t now);
-size_t traffic_adsb_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon,
-                          uint32_t now);
-size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon,
-                         uint32_t now);
+size_t traffic_rid_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon, uint32_t now);
+size_t traffic_adsb_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon, uint32_t now);
+size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, double rlon, uint32_t now);
 
 /* Push the source's detail over the app. */
 void traffic_rid_open(const char *key);
@@ -67,8 +64,8 @@ void traffic_868_open(uint8_t proto, uint32_t addr);
 void traffic_868_register(void);
 
 /* ADS-B keeps a trail per aircraft; drawn under the radar's markers. */
-void traffic_adsb_trails(lv_layer_t *layer, int32_t cx, int32_t cy, double scale,
-                         double rlat, double rlon, double range_m);
+void traffic_adsb_trails(
+    lv_layer_t *layer, int32_t cx, int32_t cy, double scale, double rlat, double rlon, double range_m);
 
 /* The Maps seams and the drone announcer; called once from the app's register. */
 void traffic_rid_register(void);

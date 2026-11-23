@@ -34,11 +34,11 @@ extern "C" {
 /* A modest device has a handful of services and a few dozen characteristics.
  * Fixed sizes because a scanner must not let a stranger's device decide how
  * much memory it allocates — the same rule the advertisement parser follows. */
-#define GATT_MAX_SVC   14
-#define GATT_MAX_CHR   56
-#define GATT_UUID_LEN  37     /* "0000180A-0000-1000-8000-00805F9B34FB" + NUL */
-#define GATT_VAL_LEN   48
-#define GATT_TEXT_LEN  64
+#define GATT_MAX_SVC  14
+#define GATT_MAX_CHR  56
+#define GATT_UUID_LEN 37     /* "0000180A-0000-1000-8000-00805F9B34FB" + NUL */
+#define GATT_VAL_LEN  48
+#define GATT_TEXT_LEN 64
 
 typedef enum {
     GATT_IDLE = 0,
@@ -70,27 +70,27 @@ typedef enum {
 #define GATT_PROP_NOTIFY (1u << 2)
 
 typedef struct {
-    char    uuid[GATT_UUID_LEN];
+    char uuid[GATT_UUID_LEN];
     uint8_t first_chr;      /* index into gatt_result_t.chr */
     uint8_t chr_count;
 } gatt_svc_t;
 
 typedef struct {
-    char    uuid[GATT_UUID_LEN];
+    char uuid[GATT_UUID_LEN];
     uint8_t svc;            /* index into gatt_result_t.svc */
     uint8_t props;          /* GATT_PROP_* */
-    bool    has_value;
-    bool    read_failed;    /* it advertised readable and then refused */
-    char    value[GATT_VAL_LEN];   /* decoded for text, hex otherwise */
+    bool has_value;
+    bool read_failed;    /* it advertised readable and then refused */
+    char value[GATT_VAL_LEN];   /* decoded for text, hex otherwise */
 } gatt_chr_t;
 
 typedef struct {
     gatt_state_t state;
-    gatt_err_t   err;
-    char         err_text[GATT_TEXT_LEN];
+    gatt_err_t err;
+    char err_text[GATT_TEXT_LEN];
 
-    uint8_t      addr[6];         /* the device this is about */
-    uint8_t      read_done, read_total;
+    uint8_t addr[6];         /* the device this is about */
+    uint8_t read_done, read_total;
 
     /* Device Information Service, the fields the brief named. Empty string
      * means the device did not offer it — which is different from offering it
@@ -106,13 +106,13 @@ typedef struct {
     bool auth_refused;            /* at least one read wanted a bond */
 
     gatt_svc_t svc[GATT_MAX_SVC];
-    uint8_t    svc_count;
+    uint8_t svc_count;
     gatt_chr_t chr[GATT_MAX_CHR];
-    uint8_t    chr_count;
+    uint8_t chr_count;
 
     /* The live value, when state == GATT_LIVE. */
-    char     live_uuid[GATT_UUID_LEN];
-    char     live_value[GATT_VAL_LEN];
+    char live_uuid[GATT_UUID_LEN];
+    char live_value[GATT_VAL_LEN];
     uint32_t live_updates;
 } gatt_result_t;
 

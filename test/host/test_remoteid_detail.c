@@ -3,22 +3,56 @@
 
 static rid_table_t aircraft;
 static uint32_t test_time;
-static uint32_t test_clock(void) { return test_time; }
-const rid_table_t *svc_scan_aircraft(void) { return &aircraft; }
-void svc_scan_poll(uint32_t now) { (void)now; }
+static uint32_t test_clock(void)
+{
+    return test_time;
+}
+const rid_table_t *svc_scan_aircraft(void)
+{
+    return &aircraft;
+}
+void svc_scan_poll(uint32_t now)
+{
+    (void)now;
+}
 static os_lang_t language = OS_LANG_EN;
-os_lang_t os_i18n_lang(void) { return language; }
-void os_haptic_tick(void) {}
-void os_view_push(const os_view_t *view) { (void)view; }
-void app_maps_focus(double lat, double lon, const char *id) { (void)lat; (void)lon; (void)id; }
-void os_app_open(const char *id) { (void)id; }
-bool app_maps_has_return(void) { return false; }
-bool app_maps_return(void) { return false; }
+os_lang_t os_i18n_lang(void)
+{
+    return language;
+}
+void os_haptic_tick(void)
+{
+}
+void os_view_push(const os_view_t *view)
+{
+    (void)view;
+}
+void app_maps_focus(double lat, double lon, const char *id)
+{
+    (void)lat;
+    (void)lon;
+    (void)id;
+}
+void os_app_open(const char *id)
+{
+    (void)id;
+}
+bool app_maps_has_return(void)
+{
+    return false;
+}
+bool app_maps_return(void)
+{
+    return false;
+}
 
 static bool has_value(const char *text)
 {
-    for (size_t i = 0; i < s_detail_value_n; i++)
-        if (strcmp(lv_label_get_text(s_detail_values[i]), text) == 0) return true;
+    for (size_t i = 0; i < s_detail_value_n; i++) {
+        if (strcmp(lv_label_get_text(s_detail_values[i]), text) == 0) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -136,5 +170,7 @@ int main(void)
         detail_destroy();
         lv_obj_delete(root);
     }
-    puts("Remote ID detail: live values, stable widgets/scroll, identity promotion, section changes, expiry and both layouts in 6 languages OK");
+    puts(
+        "Remote ID detail: live values, stable widgets/scroll, identity promotion, section changes, expiry "
+        "and both layouts in 6 languages OK");
 }

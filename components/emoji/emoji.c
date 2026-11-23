@@ -69,25 +69,33 @@ static lv_font_t *s_key;
  * everybody sends, but the second one is what the sequence is keyed by. */
 static const lv_image_dsc_t *seq_lookup(uint32_t first, uint32_t second, bool big)
 {
-    if (second == 0xFE0F) second = 0x20E3;
+    if (second == 0xFE0F) {
+        second = 0x20E3;
+    }
     for (uint16_t i = 0; i < aether_emoji_seq_table_len; i++) {
         const aether_emoji_seq_t *e = &aether_emoji_seq_table[i];
-        if (e->first == first && e->second == second) return big ? e->key : e->text;
+        if (e->first == first && e->second == second) {
+            return big ? e->key : e->text;
+        }
     }
     return NULL;
 }
 
 static const lv_image_dsc_t *lookup(uint32_t cp, bool big)
 {
-    uint16_t lo = 0, hi = aether_emoji_table_len;
+    uint16_t lo = 0;
+    uint16_t hi = aether_emoji_table_len;
     while (lo < hi) {
         uint16_t mid = (uint16_t)(lo + (hi - lo) / 2);
         uint32_t at = aether_emoji_table[mid].cp;
         if (at == cp) {
             return big ? aether_emoji_table[mid].key : aether_emoji_table[mid].text;
         }
-        if (at < cp) lo = (uint16_t)(mid + 1);
-        else         hi = mid;
+        if (at < cp) {
+            lo = (uint16_t)(mid + 1);
+        } else {
+            hi = mid;
+        }
     }
     return NULL;
 }
@@ -97,16 +105,20 @@ const lv_image_dsc_t *emoji_image(uint32_t codepoint, bool big)
     return lookup(codepoint, big);
 }
 
-static const void *path_cb(const lv_font_t *font, uint32_t unicode,
-                           uint32_t unicode_next, int32_t *offset_y, void *user)
+static const void *path_cb(
+    const lv_font_t *font, uint32_t unicode, uint32_t unicode_next, int32_t *offset_y, void *user)
 {
     (void)font;
 
     const bool big = (user != NULL);
     /* A sequence first: "2" is not an emoji, "2" U+20E3 is. */
     const lv_image_dsc_t *img = seq_lookup(unicode, unicode_next, big);
-    if (img == NULL) img = lookup(unicode, big);
-    if (img == NULL) return NULL;   /* let the fallback walk continue */
+    if (img == NULL) {
+        img = lookup(unicode, big);
+    }
+    if (img == NULL) {
+        return NULL;   /* let the fallback walk continue */
+    }
 
     *offset_y = big ? OFS_KEY : OFS_TEXT;
     return img;
@@ -114,9 +126,10 @@ static const void *path_cb(const lv_font_t *font, uint32_t unicode,
 
 static lv_font_t *make(bool big)
 {
-    lv_font_t *f = lv_imgfont_create(aether_font_16.line_height, path_cb,
-                                     big ? (void *)1 : NULL);
-    if (f == NULL) return NULL;
+    lv_font_t *f = lv_imgfont_create(aether_font_16.line_height, path_cb, big ? (void *)1 : NULL);
+    if (f == NULL) {
+        return NULL;
+    }
     /* Match the UI face exactly: see the note at the top. */
     f->base_line = aether_font_16.base_line;
     return f;
@@ -124,7 +137,9 @@ static lv_font_t *make(bool big)
 
 lv_font_t *emoji_font_text(void)
 {
-    if (s_text == NULL) s_text = make(false);
+    if (s_text == NULL) {
+        s_text = make(false);
+    }
     return s_text;
 }
 
@@ -135,7 +150,9 @@ lv_font_t *emoji_font_key(void)
         /* The picker's own "abc" and backspace keys are not emoji, so this face
          * needs the UI font behind it. aether_font_16 falls back to the text
          * emoji face, which cannot loop back here — the chain terminates. */
-        if (s_key != NULL) s_key->fallback = &aether_font_16;
+        if (s_key != NULL) {
+            s_key->fallback = &aether_font_16;
+        }
     }
     return s_key;
 }
@@ -144,21 +161,24 @@ lv_font_t *emoji_font_key(void)
  * not ours to draw. Returning false sends it down the fallback chain, where the
  * emoji face answers with the keycap image. Everything else is exactly what the
  * generated face did before. */
-static bool ui_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc,
-                         uint32_t letter, uint32_t letter_next)
+static bool ui_glyph_dsc(
+    const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t letter_next)
 {
-    if (letter >= '0' && letter <= '9' &&
-        (letter_next == 0xFE0F || letter_next == 0x20E3))
+    if (letter >= '0' && letter <= '9' && (letter_next == 0xFE0F || letter_next == 0x20E3)) {
         return false;
+    }
     return lv_font_get_glyph_dsc_fmt_txt(font, dsc, letter, letter_next);
 }
 
 void emoji_attach(lv_font_t *ui)
 {
-    if (ui == NULL) return;
+    if (ui == NULL) {
+        return;
+    }
     ui->fallback = emoji_font_text();
     /* Only the generated faces, which all use the fmt_txt lookup. A face that
      * does not is left alone: its digits stay text. */
-    if (ui->get_glyph_dsc == lv_font_get_glyph_dsc_fmt_txt)
+    if (ui->get_glyph_dsc == lv_font_get_glyph_dsc_fmt_txt) {
         ui->get_glyph_dsc = ui_glyph_dsc;
+    }
 }

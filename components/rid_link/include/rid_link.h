@@ -61,12 +61,12 @@ extern "C" {
  *
  * WHAT IT COSTS, and it is not nothing: a payload does not fit on a stack, so
  * the buffers below are static, one per direction per task. */
-#define RID_LINK_PAYLOAD_MAX  1536
+#define RID_LINK_PAYLOAD_MAX 1536
 
 /* COBS adds one byte per 254, plus the leading code byte; then 2 for the CRC
  * and 1 for the delimiter. Sized so encoding can never fail for lack of room —
  * a framer that can fail on a valid payload is a framer with an untested path. */
-#define RID_LINK_FRAME_MAX    (RID_LINK_PAYLOAD_MAX + (RID_LINK_PAYLOAD_MAX / 254) + 5)
+#define RID_LINK_FRAME_MAX (RID_LINK_PAYLOAD_MAX + (RID_LINK_PAYLOAD_MAX / 254) + 5)
 
 /* Bumped only when a change is not backward compatible. The P4 refuses a frame
  * from a C6 it cannot parse rather than reading fields at the wrong offsets:
@@ -79,19 +79,19 @@ extern "C" {
  * refuses the other version turns a mismatched pair into a USB-TTL adapter and
  * two buttons. Only version 2 is sent; reading version 1 as well costs nothing
  * and keeps a device repairable. */
-#define RID_LINK_VERSION      2
-#define RID_LINK_VERSION_V1   1
-#define RID_LINK_HDR_LEN_V1   4
+#define RID_LINK_VERSION    2
+#define RID_LINK_VERSION_V1 1
+#define RID_LINK_HDR_LEN_V1 4
 
 typedef enum {
     /* --- C6 -> P4: what was heard ------------------------------------- */
-    RID_LINK_MSG_ODID     = 0x01,  /* OpenDroneID container bytes, verbatim */
-    RID_LINK_MSG_BLE_OBS  = 0x02,  /* one BLE device, already deduplicated */
+    RID_LINK_MSG_ODID = 0x01,  /* OpenDroneID container bytes, verbatim */
+    RID_LINK_MSG_BLE_OBS = 0x02,  /* one BLE device, already deduplicated */
     RID_LINK_MSG_WIFI_OBS = 0x03,  /* one Wi-Fi AP or station, likewise */
 
     /* --- C6 -> P4: what it is doing ----------------------------------- */
-    RID_LINK_MSG_STATUS   = 0x10,  /* mode, uptime, counters, drop count */
-    RID_LINK_MSG_LOG      = 0x11,  /* a line of the co-processor's own log */
+    RID_LINK_MSG_STATUS = 0x10,  /* mode, uptime, counters, drop count */
+    RID_LINK_MSG_LOG = 0x11,  /* a line of the co-processor's own log */
 
     /* --- P4 -> C6: what to do ----------------------------------------- */
     RID_LINK_MSG_MODE_GET = 0x20,  /* the boot handshake, COPROCESSOR §1.1 */
@@ -101,7 +101,7 @@ typedef enum {
      * actually wanted is what stops it spending four seconds in ten on a band
      * nothing is reading. A co-processor that predates the byte gets both. */
     RID_LINK_MSG_MODE_SET = 0x21,
-    RID_LINK_MSG_PING     = 0x22,  /* liveness, and the round-trip number */
+    RID_LINK_MSG_PING = 0x22,  /* liveness, and the round-trip number */
 
     /* --- C6 -> P4: the answer to a GATT walk, in pieces ----------------
      *
@@ -116,7 +116,7 @@ typedef enum {
      * Every piece carries the sequence number of the request that asked for
      * it. Without that a second walk silently inherits the first device's
      * model number -- see svc_gatt_seq(), which exists for exactly this. */
-    RID_LINK_MSG_GATT     = 0x04,
+    RID_LINK_MSG_GATT = 0x04,
 
     /* --- C6 -> P4: filler, and nothing else ----------------------------
      *
@@ -147,7 +147,7 @@ typedef enum {
      * The body is the 802.3 frame as it came off the air: destination, source,
      * ethertype, payload. No header of ours, because the frame already has
      * every field a bridge needs and rid_link already says how long it is. */
-    RID_LINK_MSG_ETH      = 0x06,
+    RID_LINK_MSG_ETH = 0x06,
 
     /* --- C6 -> P4: what the station is doing ----------------------------
      *
@@ -170,14 +170,14 @@ typedef enum {
      * image -- so there is no moment at which a co-processor of one vintage is
      * sending these to a P4 of the other. Frames are a different matter and
      * that is why rid_link_hdr_t still reads both of its versions. */
-    RID_LINK_MSG_STA      = 0x07,
+    RID_LINK_MSG_STA = 0x07,
 
     /* --- either way: request/response ---------------------------------- */
     /* Reserved, unused, and deliberately allocated now. The link is one-way
      * telemetry today; GATT extraction is the known future caller and it needs
      * a correlated reply, which a telemetry stream cannot express. */
-    RID_LINK_MSG_REQ      = 0x30,
-    RID_LINK_MSG_RSP      = 0x31,
+    RID_LINK_MSG_REQ = 0x30,
+    RID_LINK_MSG_RSP = 0x31,
 } rid_link_msg_t;
 
 /* --- what a REQ carries -------------------------------------------------
@@ -191,10 +191,10 @@ typedef enum {
  * The opcode is the first byte of a REQ body; the rest is the opcode's own.
  * An RSP echoes the opcode and follows it with a status byte. */
 typedef enum {
-    RID_LINK_REQ_VERSION   = 0x01,  /* -> version string in the RSP */
+    RID_LINK_REQ_VERSION = 0x01,  /* -> version string in the RSP */
     RID_LINK_REQ_OTA_BEGIN = 0x02,  /* + uint32 total length, little-endian */
-    RID_LINK_REQ_OTA_DATA  = 0x03,  /* + image bytes */
-    RID_LINK_REQ_OTA_END   = 0x04,  /* + 32-byte SHA-256 of the whole image */
+    RID_LINK_REQ_OTA_DATA = 0x03,  /* + image bytes */
+    RID_LINK_REQ_OTA_END = 0x04,  /* + 32-byte SHA-256 of the whole image */
     /* -> the co-processor's most recent log line.
      *
      * RID_LINK_MSG_LOG pushes lines as they happen, which is the right shape
@@ -203,7 +203,7 @@ typedef enum {
      * refused, and the one message that explains the failure is the one the
      * failure prevents from arriving. Pulling works when pushing cannot,
      * because a reply is sent on the request's own path. */
-    RID_LINK_REQ_LOG_TAIL  = 0x05,
+    RID_LINK_REQ_LOG_TAIL = 0x05,
 
     /* --- GATT, one device at a time -----------------------------------
      *
@@ -219,8 +219,8 @@ typedef enum {
      * LIVE:    seq(1) + the characteristic's UUID, as text
      * CANCEL:  seq(1) -- and a seq of 0 means "whatever is running" */
     RID_LINK_REQ_GATT_CONNECT = 0x06,
-    RID_LINK_REQ_GATT_LIVE    = 0x07,
-    RID_LINK_REQ_GATT_CANCEL  = 0x08,
+    RID_LINK_REQ_GATT_LIVE = 0x07,
+    RID_LINK_REQ_GATT_CANCEL = 0x08,
 
     /* --- how fast is the link ------------------------------------------
      *
@@ -233,7 +233,7 @@ typedef enum {
      * is the point -- a measurement sharing the bus is a measurement of
      * something else -- but it is why this is bounded by the request and never
      * free-running. */
-    RID_LINK_REQ_LINK_TEST    = 0x09,
+    RID_LINK_REQ_LINK_TEST = 0x09,
 
     /* --- join a network, and leave it ----------------------------------
      *
@@ -260,7 +260,7 @@ typedef enum {
      * separate stack and keeps running -- and a request that quietly changed
      * mode would change what the chip listens to without anybody deciding to.
      * The P4 sets the mode; this only uses it. */
-    RID_LINK_REQ_STA_CONNECT    = 0x0A,
+    RID_LINK_REQ_STA_CONNECT = 0x0A,
     RID_LINK_REQ_STA_DISCONNECT = 0x0B,
 
     /* "Tell me again what the station is doing." Answers with a fresh
@@ -268,7 +268,7 @@ typedef enum {
      * answer and not two. Asked once a second by a screen that is showing
      * signal strength -- which moves while somebody stands still, and is the
      * only field here that does. */
-    RID_LINK_REQ_STA_STATUS     = 0x0C,
+    RID_LINK_REQ_STA_STATUS = 0x0C,
 
     /* "What else is in earshot?" -- asked while ASSOCIATED, which is the only
      * time it is needed and the only time the sniffer cannot answer.
@@ -281,7 +281,7 @@ typedef enum {
      * The results come back as RID_LINK_MSG_WIFI_OBS, the same record the
      * sniffer emits, so they land in the same table through the same path and
      * no screen has to know which produced them. */
-    RID_LINK_REQ_STA_SCAN       = 0x0D,
+    RID_LINK_REQ_STA_SCAN = 0x0D,
 
     /* --- which image is actually running --------------------------------
      *
@@ -295,15 +295,15 @@ typedef enum {
      * A co-processor older than this request answers BAD_REQ, and the P4 falls
      * back to the version string. That fallback is what lets an old image be
      * replaced by a new one that then supports the exact check. */
-    RID_LINK_REQ_APP_SHA        = 0x0E,
+    RID_LINK_REQ_APP_SHA = 0x0E,
 } rid_link_req_t;
 
 /* What the station is doing. Protocol; do not renumber. */
 typedef enum {
-    RID_LINK_STA_DOWN        = 0,  /* not trying, and not connected */
+    RID_LINK_STA_DOWN = 0,  /* not trying, and not connected */
     RID_LINK_STA_ASSOCIATING = 1,
-    RID_LINK_STA_CONNECTED   = 2,  /* associated: frames now flow */
-    RID_LINK_STA_FAILED      = 3,  /* the attempt ended; `reason` says how */
+    RID_LINK_STA_CONNECTED = 2,  /* associated: frames now flow */
+    RID_LINK_STA_FAILED = 3,  /* the attempt ended; `reason` says how */
 } rid_link_sta_state_t;
 
 /* THE RADIO'S OWN REASON CODES, NARROWED TO THE ONES THAT CHANGE THE ANSWER.
@@ -313,11 +313,11 @@ typedef enum {
  * the codes rather than in the UI. Anything unrecognised arrives as OTHER and
  * the screen says so honestly. */
 typedef enum {
-    RID_LINK_STA_ERR_NONE     = 0,
+    RID_LINK_STA_ERR_NONE = 0,
     RID_LINK_STA_ERR_PASSWORD = 1,  /* handshake refused: the key is wrong */
-    RID_LINK_STA_ERR_NOT_FOUND= 2,  /* no such network within earshot */
-    RID_LINK_STA_ERR_TIMEOUT  = 3,
-    RID_LINK_STA_ERR_OTHER    = 4,
+    RID_LINK_STA_ERR_NOT_FOUND = 2,  /* no such network within earshot */
+    RID_LINK_STA_ERR_TIMEOUT = 3,
+    RID_LINK_STA_ERR_OTHER = 4,
 } rid_link_sta_err_t;
 
 /* WHAT THE RADIO ACTUALLY NEGOTIATED, and deliberately not a bit rate.
@@ -329,20 +329,20 @@ typedef enum {
  * the mode, and neither invents a speed. */
 typedef enum {
     RID_LINK_STA_PHY_NONE = 0,
-    RID_LINK_STA_PHY_LR   = 1,   /* Espressif's own long-range mode */
-    RID_LINK_STA_PHY_11B  = 2,
-    RID_LINK_STA_PHY_11G  = 3,
-    RID_LINK_STA_PHY_11A  = 4,
+    RID_LINK_STA_PHY_LR = 1,   /* Espressif's own long-range mode */
+    RID_LINK_STA_PHY_11B = 2,
+    RID_LINK_STA_PHY_11G = 3,
+    RID_LINK_STA_PHY_11A = 4,
     RID_LINK_STA_PHY_HT20 = 5,   /* 802.11n, 20 MHz */
     RID_LINK_STA_PHY_HT40 = 6,   /* 802.11n, 40 MHz */
     RID_LINK_STA_PHY_HE20 = 7,   /* 802.11ax, 20 MHz */
-    RID_LINK_STA_PHY_VHT20= 8,   /* 802.11ac, 20 MHz */
+    RID_LINK_STA_PHY_VHT20 = 8,   /* 802.11ac, 20 MHz */
 } rid_link_sta_phy_t;
 
 /* The longest key and Enterprise identity/username CONNECT carries. 64 is a
  * WPA2 key in hex; 127 is what esp_eap_client accepts. */
-#define RID_LINK_STA_PASS_MAX   64
-#define RID_LINK_STA_IDENT_MAX  127
+#define RID_LINK_STA_PASS_MAX  64
+#define RID_LINK_STA_IDENT_MAX 127
 
 #define RID_LINK_STA_HDR 11     /* state, reason, mac[6], rssi, phy, channel */
 
@@ -350,15 +350,15 @@ typedef struct {
     uint8_t state;
     uint8_t reason;
     uint8_t mac[6];
-    int8_t  rssi;
+    int8_t rssi;
     uint8_t phy;                /* rid_link_sta_phy_t */
     uint8_t channel;
     uint8_t ssid_len;
-    char    ssid[33];
+    char ssid[33];
 } rid_link_sta_t;
 
 size_t rid_link_sta_encode(const rid_link_sta_t *s, uint8_t *out, size_t cap);
-bool   rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *s);
+bool rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *s);
 
 /* RID_LINK_REQ_STA_CONNECT's argument: which network, and how to prove it.
  *
@@ -366,14 +366,17 @@ bool   rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *s);
  * and nothing is terminated. `user_len` > 0 is an Enterprise join -- see
  * RID_LINK_REQ_STA_CONNECT for the layout and why the tail is optional. */
 typedef struct {
-    const uint8_t *ssid;  uint8_t ssid_len;   /* 1..32 octets */
-    const uint8_t *pass;  uint8_t pass_len;   /* key, or the EAP password */
-    const uint8_t *ident; uint8_t ident_len;  /* Enterprise only */
-    const uint8_t *user;  uint8_t user_len;   /* Enterprise only; > 0 = Enterprise */
+    const uint8_t *ssid;
+    uint8_t ssid_len;   /* 1..32 octets */
+    const uint8_t *pass;
+    uint8_t pass_len;   /* key, or the EAP password */
+    const uint8_t *ident;
+    uint8_t ident_len;  /* Enterprise only */
+    const uint8_t *user;
+    uint8_t user_len;   /* Enterprise only; > 0 = Enterprise */
 } rid_link_sta_join_t;
 
-#define RID_LINK_STA_JOIN_MAX \
-    (1 + 32 + 1 + RID_LINK_STA_PASS_MAX + 2 * (1 + RID_LINK_STA_IDENT_MAX))
+#define RID_LINK_STA_JOIN_MAX (1 + 32 + 1 + RID_LINK_STA_PASS_MAX + 2 * (1 + RID_LINK_STA_IDENT_MAX))
 
 /* 0 when a field is out of range, the buffer too small, or an identity comes
  * without a username (which no supplicant can use). */
@@ -381,7 +384,7 @@ size_t rid_link_sta_join_encode(const rid_link_sta_join_t *j, uint8_t *out, size
 /* False for anything that does not add up -- including a tail that is there
  * but malformed, which is refused rather than read as a personal join: that
  * would offer the EAP password to a PSK network as its key. */
-bool   rid_link_sta_join_decode(const uint8_t *in, size_t len, rid_link_sta_join_t *j);
+bool rid_link_sta_join_decode(const uint8_t *in, size_t len, rid_link_sta_join_t *j);
 
 /* An 802.3 frame with its FCS stripped, which is what both radios hand over.
  * Asserted against the payload so widening one without the other cannot pass
@@ -390,16 +393,16 @@ bool   rid_link_sta_join_decode(const uint8_t *in, size_t len, rid_link_sta_join
 
 /* Status byte in an RSP. Protocol; do not renumber. */
 typedef enum {
-    RID_LINK_ST_OK          = 0x00,
-    RID_LINK_ST_BAD_STATE   = 0x01,  /* begin/data/end out of order */
-    RID_LINK_ST_TOO_BIG     = 0x02,  /* larger than the slot */
-    RID_LINK_ST_WRITE_FAIL  = 0x03,
+    RID_LINK_ST_OK = 0x00,
+    RID_LINK_ST_BAD_STATE = 0x01,  /* begin/data/end out of order */
+    RID_LINK_ST_TOO_BIG = 0x02,  /* larger than the slot */
+    RID_LINK_ST_WRITE_FAIL = 0x03,
     RID_LINK_ST_VERIFY_FAIL = 0x04,  /* not a valid image, or the hash differs */
     /* The request was understood and could not be carried out -- a GATT walk
      * the radio would not start, a subscription to a characteristic that does
      * not notify. Distinct from BAD_STATE, which means the request itself was
      * malformed. */
-    RID_LINK_ST_FAILED      = 0x05,
+    RID_LINK_ST_FAILED = 0x05,
 } rid_link_status_code_t;
 
 /* The co-processor's mode. An enumeration and not a boolean, because there is
@@ -414,7 +417,7 @@ typedef enum {
 typedef enum {
     RID_LINK_MODE_RID_SCAN = 0,  /* Remote ID + BLE + Wi-Fi observations */
     RID_LINK_MODE_WIFI_STA = 1,  /* normal Wi-Fi/BT via esp-hosted */
-    RID_LINK_MODE_QUIET    = 2,  /* nothing listening; the radio is idle */
+    RID_LINK_MODE_QUIET = 2,  /* nothing listening; the radio is idle */
 } rid_link_mode_t;
 
 /* The header every frame carries, ahead of the message's own bytes. Packed by
@@ -439,10 +442,10 @@ typedef enum {
  * as a body limit overruns by six bytes -- and the framer answers that by
  * returning zero, which is indistinguishable from any other refusal. Chunk
  * against this. */
-#define RID_LINK_BODY_MAX     (RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2)
+#define RID_LINK_BODY_MAX (RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2)
 _Static_assert(RID_LINK_ETH_MAX <= RID_LINK_BODY_MAX,
-               "a full Ethernet frame must fit one rid_link body, undivided: "
-               "the P4's netif hands whole frames down and cannot reassemble");
+    "a full Ethernet frame must fit one rid_link body, undivided: "
+    "the P4's netif hands whole frames down and cannot reassemble");
 
 typedef struct {
     uint8_t version;
@@ -464,12 +467,12 @@ typedef struct {
  * transmitting there" rather than "this device cannot hear it". */
 typedef enum {
     RID_LINK_CHIP_UNKNOWN = 0,
-    RID_LINK_CHIP_C6      = 6,
-    RID_LINK_CHIP_C5      = 5,
+    RID_LINK_CHIP_C6 = 6,
+    RID_LINK_CHIP_C5 = 5,
 } rid_link_chip_t;
 
-#define RID_LINK_BAND_2G4  0x01
-#define RID_LINK_BAND_5G   0x02
+#define RID_LINK_BAND_2G4 0x01
+#define RID_LINK_BAND_5G  0x02
 
 /* Which ears are in service, as opposed to which mode was asked for. RID_SCAN
  * starts both and a failure in one does not cancel the other, so "the mode is
@@ -484,8 +487,8 @@ typedef enum {
  *
  * The same mask travels the other way in MODE_SET, where it means "these are
  * the ears I want". */
-#define RID_LINK_RADIO_BLE   0x01
-#define RID_LINK_RADIO_WIFI  0x02
+#define RID_LINK_RADIO_BLE  0x01
+#define RID_LINK_RADIO_WIFI 0x02
 
 /* 16 is the SHORTEST record accepted, 24 is what this build emits. The two are
  * different numbers because the chips are flashed separately and a P4 meets a
@@ -495,10 +498,10 @@ typedef enum {
 #define RID_LINK_STATUS_MAX 28
 
 typedef struct {
-    uint8_t  chip;        /* rid_link_chip_t */
-    uint8_t  mode;        /* rid_link_mode_t */
-    uint8_t  bands;       /* RID_LINK_BAND_* bitmask */
-    uint8_t  radios;      /* RID_LINK_RADIO_* — meaningless unless per_radio */
+    uint8_t chip;        /* rid_link_chip_t */
+    uint8_t mode;        /* rid_link_mode_t */
+    uint8_t bands;       /* RID_LINK_BAND_* bitmask */
+    uint8_t radios;      /* RID_LINK_RADIO_* — meaningless unless per_radio */
 
     uint32_t uptime_s;
 
@@ -524,13 +527,13 @@ typedef struct {
     /* False when the record came from an image that only counted BLE: the
      * Wi-Fi counters and `radios` are then zero because nobody filled them,
      * which is not the same as zero because nothing was heard. */
-    bool     per_radio;
+    bool per_radio;
 } rid_link_status_t;
 
 /* Both hand-packed little-endian, like the header, and for the same reason: the
  * two chips agree today and a struct cast is how that stops being checked. */
 size_t rid_link_status_encode(const rid_link_status_t *st, uint8_t *out, size_t cap);
-bool   rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st);
+bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st);
 
 /* --- what the co-processor heard ----------------------------------------
  *
@@ -553,21 +556,21 @@ bool   rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *
  *
  * ODID over Wi-Fi still arrives as RID_LINK_MSG_ODID: a Beacon is not an
  * advertisement and there is no second consumer for the rest of it. */
-#define RID_LINK_BLE_OBS_HDR  10
+#define RID_LINK_BLE_OBS_HDR 10
 /* AS BIG AS AN ADVERTISEMENT, NOT AS BIG AS A FRAME. A legacy advertisement
  * is 31 bytes and the extended ones this scanner forwards do not reach 229, so
  * deriving this from a 1.5 KB frame would inflate every record in the
  * observation ring by a kilobyte and a half to hold air. */
-#define RID_LINK_BLE_ADV_MAX  229
+#define RID_LINK_BLE_ADV_MAX 229
 
-#define RID_LINK_BLE_F_CONNECTABLE  0x01
-#define RID_LINK_BLE_F_EXTENDED     0x02   /* extended advertising, not legacy */
-#define RID_LINK_BLE_F_CODED        0x04   /* heard on the Coded PHY */
+#define RID_LINK_BLE_F_CONNECTABLE 0x01
+#define RID_LINK_BLE_F_EXTENDED    0x02   /* extended advertising, not legacy */
+#define RID_LINK_BLE_F_CODED       0x04   /* heard on the Coded PHY */
 
 typedef struct {
     uint8_t addr[6];
     uint8_t addr_type;
-    int8_t  rssi;
+    int8_t rssi;
     uint8_t flags;                        /* RID_LINK_BLE_F_* */
     uint8_t adv_len;
     uint8_t adv[RID_LINK_BLE_ADV_MAX];
@@ -577,7 +580,7 @@ typedef struct {
  * RID_LINK_BLE_ADV_MAX is a refusal, not a truncation: half an advertisement
  * parses into a plausible-looking wrong answer. */
 size_t rid_link_ble_obs_encode(const rid_link_ble_obs_t *o, uint8_t *out, size_t cap);
-bool   rid_link_ble_obs_decode(const uint8_t *in, size_t len, rid_link_ble_obs_t *o);
+bool rid_link_ble_obs_decode(const uint8_t *in, size_t len, rid_link_ble_obs_t *o);
 
 /* --- what it heard on Wi-Fi ---------------------------------------------
  *
@@ -611,21 +614,21 @@ typedef enum {
 } rid_link_auth_t;
 
 typedef struct {
-    uint8_t  bssid[6];
-    int8_t   rssi;
-    uint8_t  channel;         /* the 20 MHz primary */
-    uint8_t  band;            /* 0 unknown, 1 = 2.4 GHz, 2 = 5 GHz */
-    uint8_t  auth;            /* rid_link_auth_t */
-    uint8_t  phy;             /* the P4's SCAN_PHY_* bits */
-    uint8_t  sec;             /* HT40 secondary: 0 none, 1 above, 2 below */
+    uint8_t bssid[6];
+    int8_t rssi;
+    uint8_t channel;         /* the 20 MHz primary */
+    uint8_t band;            /* 0 unknown, 1 = 2.4 GHz, 2 = 5 GHz */
+    uint8_t auth;            /* rid_link_auth_t */
+    uint8_t phy;             /* the P4's SCAN_PHY_* bits */
+    uint8_t sec;             /* HT40 secondary: 0 none, 1 above, 2 below */
     uint16_t width_mhz;       /* 20/40/80/160; 0 when the beacon did not say */
-    bool     hidden;          /* the beacon carried an empty SSID */
-    uint8_t  ssid_len;
-    char     ssid[RID_LINK_SSID_MAX];
+    bool hidden;          /* the beacon carried an empty SSID */
+    uint8_t ssid_len;
+    char ssid[RID_LINK_SSID_MAX];
 } rid_link_wifi_obs_t;
 
 size_t rid_link_wifi_obs_encode(const rid_link_wifi_obs_t *o, uint8_t *out, size_t cap);
-bool   rid_link_wifi_obs_decode(const uint8_t *in, size_t len, rid_link_wifi_obs_t *o);
+bool rid_link_wifi_obs_decode(const uint8_t *in, size_t len, rid_link_wifi_obs_t *o);
 
 /* --- an OpenDroneID container, however it arrived -----------------------
  *
@@ -641,7 +644,7 @@ bool   rid_link_wifi_obs_decode(const uint8_t *in, size_t len, rid_link_wifi_obs
 
 typedef struct {
     uint8_t addr[6];
-    int8_t  rssi;
+    int8_t rssi;
     uint8_t tech;             /* the P4's odid_tech_t */
     uint8_t channel;
     uint8_t len;
@@ -649,7 +652,7 @@ typedef struct {
 } rid_link_odid_t;
 
 size_t rid_link_odid_encode(const rid_link_odid_t *o, uint8_t *out, size_t cap);
-bool   rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o);
+bool rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o);
 
 /* --- a piece of a GATT walk ---------------------------------------------
  *
@@ -662,7 +665,7 @@ bool   rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o);
  * are, because a stranger's device chooses these bytes and a terminator that
  * has to be trusted is a terminator that can be missing.
  */
-#define RID_LINK_GATT_HDR      6        /* seq, kind, a, b, props, len */
+#define RID_LINK_GATT_HDR 6        /* seq, kind, a, b, props, len */
 
 /* Sized by the LARGEST thing that travels this way, which is the failure text
  * (GATT_TEXT_LEN, 64) rather than a value (GATT_VAL_LEN, 48) or a 128-bit UUID
@@ -672,11 +675,11 @@ bool   rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o);
 
 typedef enum {
     RID_LINK_GATT_STATE = 1,   /* a = gatt_state_t, b = gatt_err_t, text = why */
-    RID_LINK_GATT_SVC   = 2,   /* a = index,        text = uuid                */
-    RID_LINK_GATT_CHR   = 3,   /* a = index, b = service index, props, text=uuid */
-    RID_LINK_GATT_VAL   = 4,   /* a = chr index, b = V_* flags, text = hex      */
-    RID_LINK_GATT_LIVE  = 5,   /* a = chr index, text = hex                     */
-    RID_LINK_GATT_PROG  = 6,   /* a = reads done, b = reads to do               */
+    RID_LINK_GATT_SVC = 2,   /* a = index,        text = uuid                */
+    RID_LINK_GATT_CHR = 3,   /* a = index, b = service index, props, text=uuid */
+    RID_LINK_GATT_VAL = 4,   /* a = chr index, b = V_* flags, text = hex      */
+    RID_LINK_GATT_LIVE = 5,   /* a = chr index, text = hex                     */
+    RID_LINK_GATT_PROG = 6,   /* a = reads done, b = reads to do               */
 } rid_link_gatt_kind_t;
 
 /* HOW BIG THE TREE MAY BE, ON THE WIRE. The P4 fills fixed arrays it declared
@@ -743,11 +746,11 @@ typedef struct rid_link_gatt_s {
     uint8_t a, b;                       /* the kind's own two numbers */
     uint8_t props;                      /* CHR only: the P4's GATT_PROP_* bits */
     uint8_t len;                        /* bytes of text that follow */
-    char    text[RID_LINK_GATT_TEXT_MAX];
+    char text[RID_LINK_GATT_TEXT_MAX];
 } rid_link_gatt_t;
 
 size_t rid_link_gatt_encode(const rid_link_gatt_t *g, uint8_t *out, size_t cap);
-bool   rid_link_gatt_decode(const uint8_t *in, size_t len, rid_link_gatt_t *g);
+bool rid_link_gatt_decode(const uint8_t *in, size_t len, rid_link_gatt_t *g);
 
 /* --- CRC ---------------------------------------------------------------- */
 
@@ -789,8 +792,8 @@ size_t rid_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t 
  * non-reentrant, which is the one property a shared, host-tested,
  * dependency-free framer should not give up. So the caller owns it: each has
  * exactly one, sized once, in a place it already controls. */
-size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len,
-                      uint8_t *out, size_t cap, uint8_t *scratch, size_t scratch_cap);
+size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len, uint8_t *out,
+    size_t cap, uint8_t *scratch, size_t scratch_cap);
 
 /* --- Receiving ---------------------------------------------------------- */
 
@@ -800,9 +803,9 @@ size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t bod
  * writing the parser twice is how the two drift. The packet path just feeds the
  * bytes in a loop. */
 typedef struct {
-    uint8_t  buf[RID_LINK_FRAME_MAX];
-    size_t   n;
-    bool     overrun;   /* the frame in progress went past the buffer */
+    uint8_t buf[RID_LINK_FRAME_MAX];
+    size_t n;
+    bool overrun;   /* the frame in progress went past the buffer */
     uint32_t bad_crc;   /* counters, because a link that degrades silently */
     uint32_t bad_cobs;  /* is the one nobody notices until it is dead */
     uint32_t bad_ver;
@@ -818,8 +821,7 @@ void rid_link_rx_init(rid_link_rx_t *rx);
  * `body` must have room for RID_LINK_PAYLOAD_MAX. A false return is the normal
  * case (mid-frame) and is not an error; the counters distinguish "still
  * arriving" from "arrived broken". */
-bool rid_link_rx_byte(rid_link_rx_t *rx, uint8_t byte,
-                      rid_link_hdr_t *hdr, uint8_t *body);
+bool rid_link_rx_byte(rid_link_rx_t *rx, uint8_t byte, rid_link_hdr_t *hdr, uint8_t *body);
 
 /* THE SAME THING, A BLOCK AT A TIME -- and the one to use on a bulk read.
  *
@@ -838,8 +840,8 @@ bool rid_link_rx_byte(rid_link_rx_t *rx, uint8_t byte,
  * through one delimiter routine -- and test/host asserts exactly that. It
  * exists because the calls themselves were costing more than the decoding:
  * see the comment on the definition. */
-size_t rid_link_rx_block(rid_link_rx_t *rx, const uint8_t *in, size_t len,
-                         rid_link_hdr_t *hdr, uint8_t *body, bool *got);
+size_t rid_link_rx_block(
+    rid_link_rx_t *rx, const uint8_t *in, size_t len, rid_link_hdr_t *hdr, uint8_t *body, bool *got);
 
 #ifdef __cplusplus
 }

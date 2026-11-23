@@ -20,19 +20,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef void (*board_lora_fm_sink)(const int16_t *audio, size_t n, uint64_t power_sum,
-                                   uint32_t power_n, void *ctx);
+typedef void (*board_lora_fm_sink)(
+    const int16_t *audio, size_t n, uint64_t power_sum, uint32_t power_n, void *ctx);
 /* Called once, from this file's task after it gave the radio back, when the
  * program failed to set up three times in a row: the caller's other way in. */
 typedef void (*board_lora_fm_fallback)(uint32_t frequency_hz);
 
-bool     board_lora_fm_rx_start(uint32_t frequency_hz, board_lora_fm_sink sink, void *ctx,
-                                board_lora_fm_fallback fallback);
+bool board_lora_fm_rx_start(
+    uint32_t frequency_hz, board_lora_fm_sink sink, void *ctx, board_lora_fm_fallback fallback);
 /* Waits for the task, a fallback it starts included. */
-void     board_lora_fm_rx_stop(void);
-bool     board_lora_fm_rx_running(void);
+void board_lora_fm_rx_stop(void);
+bool board_lora_fm_rx_running(void);
 /* The chip's instantaneous RSSI, read every 50 ms. dBm; -127 when stopped. */
-float    board_lora_fm_rx_rssi(void);
+float board_lora_fm_rx_rssi(void);
 /* Sessions that failed and were set up again, plus sessions whose ring or FIFO
  * lost samples: each is a gap. 0 is the only healthy value. */
 uint32_t board_lora_fm_rx_restarts(void);

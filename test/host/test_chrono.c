@@ -6,9 +6,13 @@
 #include "chrono.h"
 
 static int fails;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { printf("  FAIL: %s\n", msg); fails++; } \
-} while (0)
+#define CHECK(cond, msg)                 \
+    do {                                 \
+        if (!(cond)) {                   \
+            printf("  FAIL: %s\n", msg); \
+            fails++;                     \
+        }                                \
+    } while (0)
 
 static void fmt(int64_t ms, char dec, bool cs, const char *want, const char *msg)
 {
@@ -145,7 +149,10 @@ int main(void)
     test_extremes();
     test_end_time();
 
-    if (fails) { printf("\n%d chrono test(s) failed.\n", fails); return 1; }
+    if (fails) {
+        printf("\n%d chrono test(s) failed.\n", fails);
+        return 1;
+    }
     printf("\nAll chrono tests passed.\n");
     return 0;
 }

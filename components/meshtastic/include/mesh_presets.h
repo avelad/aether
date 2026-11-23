@@ -86,11 +86,11 @@ bool mesh_region_channel_fits(uint8_t region, uint32_t bandwidth_hz, uint32_t fr
 uint32_t mesh_region_duty_limit_ms(uint8_t region);
 
 /* Compatibility helpers retained for existing call sites. */
-#define MESH_EU868_START_HZ    869400000u
-#define MESH_EU868_END_HZ      869650000u
-#define MESH_EU868_SPACING_HZ  0u
-#define MESH_EU868_DUTY_PCT    10
-#define MESH_EU868_POWER_DBM   27
+#define MESH_EU868_START_HZ   869400000u
+#define MESH_EU868_END_HZ     869650000u
+#define MESH_EU868_SPACING_HZ 0u
+#define MESH_EU868_DUTY_PCT   10
+#define MESH_EU868_POWER_DBM  27
 uint32_t mesh_preset_slots(uint32_t bandwidth_hz);
 uint32_t mesh_preset_freq_hz(uint32_t bandwidth_hz, uint8_t slot);
 const mesh_preset_t *mesh_preset_by_name(const char *name);

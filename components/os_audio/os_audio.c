@@ -22,7 +22,7 @@
  * choice somebody makes. */
 #define OS_AUDIO_DEFAULT_VOLUME 90
 
-static int         s_volume = OS_AUDIO_DEFAULT_VOLUME;
+static int s_volume = OS_AUDIO_DEFAULT_VOLUME;
 static os_ringer_t s_ringer = OS_RINGER_SOUND;
 
 static void save(const char *key, int32_t v)
@@ -37,7 +37,9 @@ static void save(const char *key, int32_t v)
 static int32_t load(const char *key, int32_t fallback)
 {
     nvs_handle_t h;
-    if (nvs_open("audio", NVS_READONLY, &h) != ESP_OK) return fallback;
+    if (nvs_open("audio", NVS_READONLY, &h) != ESP_OK) {
+        return fallback;
+    }
     int32_t v = fallback;
     nvs_get_i32(h, key, &v);
     nvs_close(h);
@@ -47,29 +49,45 @@ static int32_t load(const char *key, int32_t fallback)
 void os_audio_init(void)
 {
     s_volume = load("vol", OS_AUDIO_DEFAULT_VOLUME);
-    if (s_volume < 0) s_volume = 0;
-    if (s_volume > 100) s_volume = 100;
+    if (s_volume < 0) {
+        s_volume = 0;
+    }
+    if (s_volume > 100) {
+        s_volume = 100;
+    }
     int32_t r = load("ring", OS_RINGER_SOUND);
     s_ringer = (r >= 0 && r < OS_RINGER_COUNT) ? (os_ringer_t)r : OS_RINGER_SOUND;
     board_set_volume((uint8_t)s_volume);
 }
 
-int os_audio_volume(void) { return s_volume; }
+int os_audio_volume(void)
+{
+    return s_volume;
+}
 
 void os_audio_set_volume(int percent)
 {
-    if (percent < 0) percent = 0;
-    if (percent > 100) percent = 100;
+    if (percent < 0) {
+        percent = 0;
+    }
+    if (percent > 100) {
+        percent = 100;
+    }
     s_volume = percent;
     board_set_volume((uint8_t)percent);
     save("vol", percent);
 }
 
-os_ringer_t os_audio_ringer(void) { return s_ringer; }
+os_ringer_t os_audio_ringer(void)
+{
+    return s_ringer;
+}
 
 void os_audio_set_ringer(os_ringer_t mode)
 {
-    if (mode < 0 || mode >= OS_RINGER_COUNT) return;
+    if (mode < 0 || mode >= OS_RINGER_COUNT) {
+        return;
+    }
     s_ringer = mode;
     save("ring", (int32_t)mode);
 }
@@ -89,8 +107,11 @@ const os_ringer_t OS_RINGER_ORDER[OS_RINGER_COUNT] = {
 
 int os_ringer_rank(os_ringer_t mode)
 {
-    for (int i = 0; i < OS_RINGER_COUNT; i++)
-        if (OS_RINGER_ORDER[i] == mode) return i;
+    for (int i = 0; i < OS_RINGER_COUNT; i++) {
+        if (OS_RINGER_ORDER[i] == mode) {
+            return i;
+        }
+    }
     return 0;
 }
 
@@ -145,20 +166,19 @@ bool os_audio_vibrate_allowed(void)
 #define MAX_BURSTS   12                 /* ~30 s, then it gives up on its own */
 #define RAMP_FRAMES  48                 /* fade in/out: kills the edge click */
 
-static TaskHandle_t     s_alert_task;
+static TaskHandle_t s_alert_task;
 /* The shape of the tone in flight: how many bursts, how many beeps each.
  * Written before the worker starts and read only by it. */
-static uint8_t          s_bursts, s_beeps;
-static volatile bool    s_alert_run;
-EXT_RAM_BSS_ATTR static int16_t          s_tone[2][CHUNK_FRAMES * 2];   /* low, high; stereo */
+static uint8_t s_bursts, s_beeps;
+static volatile bool s_alert_run;
+EXT_RAM_BSS_ATTR static int16_t s_tone[2][CHUNK_FRAMES * 2];   /* low, high; stereo */
 
 static void tone_fill(void)
 {
-    static const int hz[2] = { TONE_LO_HZ, TONE_HI_HZ };
+    static const int hz[2] = {TONE_LO_HZ, TONE_HI_HZ};
     for (int t = 0; t < 2; t++) {
         for (int i = 0; i < CHUNK_FRAMES; i++) {
-            const float ph = 2.0f * (float)M_PI * (float)hz[t] *
-                             (float)i / (float)TONE_SR;
+            const float ph = 2.0f * (float)M_PI * (float)hz[t] * (float)i / (float)TONE_SR;
             const int16_t v = (int16_t)(sinf(ph) * TONE_AMP);
             s_tone[t][i * 2] = v;
             s_tone[t][i * 2 + 1] = v;
@@ -199,8 +219,9 @@ static void alert_task(void *arg)
      * screen and making no sound. Bounded: a player that never lets go must
      * not cost the alarm altogether. A notification never gets here with the
      * codec open (alert_begin skips it), so this only ever waits for an alarm. */
-    for (int i = 0; i < 150 && board_audio_play_open(); i++)
+    for (int i = 0; i < 150 && board_audio_play_open(); i++) {
         vTaskDelay(pdMS_TO_TICKS(20));
+    }
 
     if (!board_audio_play_start(TONE_SR)) {
         /* Codec busy (Music or Recorder owns the channel) or absent. Nothing
@@ -215,17 +236,20 @@ static void alert_task(void *arg)
         for (int b = 0; b < s_beeps && s_alert_run; b++) {
             /* Low then high within one beep: the pitch step is what the ear
              * picks out of a room, and it costs no extra loudness. */
-            for (int c = 0; c < BEEP_CHUNKS && s_alert_run; c++)
-                write_chunk(c < BEEP_CHUNKS / 2 ? 0 : 1,
-                            c == 0, c == BEEP_CHUNKS - 1);
+            for (int c = 0; c < BEEP_CHUNKS && s_alert_run; c++) {
+                write_chunk(c < BEEP_CHUNKS / 2 ? 0 : 1, c == 0, c == BEEP_CHUNKS - 1);
+            }
             vTaskDelay(pdMS_TO_TICKS(GAP_MS));
         }
         /* Not after the last one: a single chirp that then held the codec
          * open for 1.6 s of silence would keep Music out of it for no reason,
          * and would make a notification feel like something still running. */
-        if (burst + 1 >= s_bursts) break;
-        for (int t = 0; t < BURST_GAP_MS / 50 && s_alert_run; t++)
+        if (burst + 1 >= s_bursts) {
+            break;
+        }
+        for (int t = 0; t < BURST_GAP_MS / 50 && s_alert_run; t++) {
             vTaskDelay(pdMS_TO_TICKS(50));   /* sliced so stopping is prompt */
+        }
     }
 
     board_audio_play_stop();
@@ -236,10 +260,16 @@ static void alert_task(void *arg)
 
 static void alert_begin(bool force, uint8_t bursts, uint8_t beeps)
 {
-    if (s_alert_task) return;
+    if (s_alert_task) {
+        return;
+    }
     /* Vibrate and Silent stay quiet — unless the caller is an alarm clock. */
-    if (!force && !os_audio_sound_allowed()) return;
-    if (!board_audio_ready()) return;
+    if (!force && !os_audio_sound_allowed()) {
+        return;
+    }
+    if (!board_audio_ready()) {
+        return;
+    }
 
     /* NOT OVER A TRACK. This file said, from the day it was written, that "if
      * the codec is busy — Music playing, Recorder capturing — the tone is
@@ -254,19 +284,23 @@ static void alert_begin(bool force, uint8_t bursts, uint8_t beeps)
      * for the same reason it rings through Silent: somebody who set an alarm
      * and then put music on has not asked to sleep in. svc_alarms stops the
      * player first, so what it takes has already been given up. */
-    if (!force && board_audio_play_open()) return;
+    if (!force && board_audio_play_open()) {
+        return;
+    }
     s_bursts = bursts;
-    s_beeps  = beeps;
+    s_beeps = beeps;
     s_alert_run = true;
-    if (xTaskCreatePinnedToCore(alert_task, "alert", 3072, NULL,
-                                OS_AUDIO_TASK_PRIO, &s_alert_task,
-                                OS_AUDIO_TASK_CORE) != pdPASS) {
+    if (xTaskCreatePinnedToCore(alert_task, "alert", 3072, NULL, OS_AUDIO_TASK_PRIO, &s_alert_task,
+            OS_AUDIO_TASK_CORE) != pdPASS) {
         s_alert_run = false;
         s_alert_task = NULL;
     }
 }
 
-void os_audio_alert_start(void) { alert_begin(false, MAX_BURSTS, BURST_BEEPS); }
+void os_audio_alert_start(void)
+{
+    alert_begin(false, MAX_BURSTS, BURST_BEEPS);
+}
 
 /* ONE BURST OF TWO, WHICH IS THE WHOLE DIFFERENCE.
  *
@@ -279,7 +313,10 @@ void os_audio_alert_start(void) { alert_begin(false, MAX_BURSTS, BURST_BEEPS); }
  * NOT QUEUED, EITHER. alert_begin() returns immediately if a tone is already
  * playing, so five messages arriving together make one chirp rather than
  * five -- which is what anybody would want and is free here. */
-void os_audio_notify(void) { alert_begin(false, 1, 2); }
+void os_audio_notify(void)
+{
+    alert_begin(false, 1, 2);
+}
 
 /* An alarm rings through Silent, the way every phone does -- and so, since
  * os_ring, does a finished timer: both take the screen until answered.
@@ -288,8 +325,17 @@ void os_audio_notify(void) { alert_begin(false, 1, 2); }
  * purpose: someone who sets a 06:45 alarm and then flicks the ringer to Silent
  * to get through a meeting has not asked to sleep in. Notifications still
  * obey the switch. */
-void os_audio_alarm_start(void) { alert_begin(true, MAX_BURSTS, BURST_BEEPS); }
+void os_audio_alarm_start(void)
+{
+    alert_begin(true, MAX_BURSTS, BURST_BEEPS);
+}
 
-bool os_audio_alert_busy(void) { return s_alert_task != NULL; }
+bool os_audio_alert_busy(void)
+{
+    return s_alert_task != NULL;
+}
 
-void os_audio_alert_stop(void) { s_alert_run = false; }
+void os_audio_alert_stop(void)
+{
+    s_alert_run = false;
+}

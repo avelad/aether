@@ -45,21 +45,23 @@ typedef enum {
  * anything reads -- and holds ~660 bytes at ECC M, more than a Wi-Fi network or
  * a location will ever need. Text that does not fit is told so rather than
  * drawn unreadably. */
-#define CODES_MAX_VERSION  20
-#define CODES_MAX_MODULES  (17 + 4 * CODES_MAX_VERSION)   /* 97 */
+#define CODES_MAX_VERSION 20
+#define CODES_MAX_MODULES (17 + 4 * CODES_MAX_VERSION)   /* 97 */
 
 /* A finished symbol: a square bit grid, one bit per module, row-major, packed
  * eight to a byte with the leftmost module in the high bit. No quiet zone --
  * that is margin, and margin belongs to whoever draws it. */
 typedef struct {
-    uint8_t  bits[(CODES_MAX_MODULES * CODES_MAX_MODULES + 7) / 8];
+    uint8_t bits[(CODES_MAX_MODULES * CODES_MAX_MODULES + 7) / 8];
     uint16_t size;        /* modules per side; 0 when nothing was encoded */
-    uint8_t  version;     /* 1..CODES_MAX_VERSION                        */
+    uint8_t version;     /* 1..CODES_MAX_VERSION                        */
 } codes_qr_t;
 
 static inline bool codes_qr_get(const codes_qr_t *q, int x, int y)
 {
-    if (!q || x < 0 || y < 0 || x >= q->size || y >= q->size) return false;
+    if (!q || x < 0 || y < 0 || x >= q->size || y >= q->size) {
+        return false;
+    }
     uint32_t i = (uint32_t)y * q->size + (uint32_t)x;
     return (q->bits[i >> 3] >> (7 - (i & 7))) & 1;
 }
@@ -95,14 +97,14 @@ size_t codes_qr_capacity(codes_ecc_t ecc);
 #define CODES_MAX_TEXT 1024
 
 typedef struct {
-    char     text[CODES_MAX_TEXT];  /* NUL-terminated; UTF-8 for byte mode  */
+    char text[CODES_MAX_TEXT];  /* NUL-terminated; UTF-8 for byte mode  */
     uint16_t len;                   /* bytes, which may include an embedded
                                      * NUL -- a QR can carry arbitrary data */
-    uint8_t  version;
-    uint8_t  ecc;                   /* codes_ecc_t                          */
+    uint8_t version;
+    uint8_t ecc;                   /* codes_ecc_t                          */
     /* Where the symbol sat, clockwise from the top-left finder, in the
      * coordinates of the image passed in. For drawing a box round it. */
-    int16_t  cx[4], cy[4];
+    int16_t cx[4], cy[4];
 } codes_result_t;
 
 /* Scan 8-bit greyscale. `stride` is bytes per row.
@@ -113,8 +115,7 @@ typedef struct {
  * The image is not modified. Working memory is allocated and freed internally;
  * on a device that means PSRAM, and roughly w*h bytes of it.
  */
-int codes_scan_gray(const uint8_t *gray, int w, int h, int stride,
-                    codes_result_t *out, int max);
+int codes_scan_gray(const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max);
 
 /* The same, for the RGB565 the camera and the gallery already hold. Converts
  * to grey with the usual luma weights and hands over. */
@@ -123,8 +124,7 @@ int codes_scan_gray(const uint8_t *gray, int w, int h, int stride,
  * default does nothing; a platform that needs to yield defines its own. */
 void codes_yield(void);
 
-int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes,
-                      codes_result_t *out, int max);
+int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes, codes_result_t *out, int max);
 
 /* --- payloads -------------------------------------------------------------
  *
@@ -137,9 +137,8 @@ int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes,
 
 /* WIFI:T:WPA;S:name;P:pass;H:true;;  -- the de-facto format every phone reads.
  * `security` is one of "WPA", "WEP" or "nopass". */
-size_t codes_payload_wifi(char *out, size_t cap, const char *ssid,
-                          const char *password, const char *security,
-                          bool hidden);
+size_t codes_payload_wifi(
+    char *out, size_t cap, const char *ssid, const char *password, const char *security, bool hidden);
 
 /* geo:lat,lon -- RFC 5870. Six decimals is about 11 cm, which is past what any
  * consumer GNSS knows and well past what this one does. */
@@ -150,9 +149,8 @@ size_t codes_payload_geo(char *out, size_t cap, double lat, double lon);
  * MECARD rather than vCard for a symbol: it was designed to fit in one, while a
  * vCard 3.0 with a few fields passes the version-20 cap easily. Any field may
  * be NULL or empty and is then left out. */
-size_t codes_payload_mecard(char *out, size_t cap, const char *family,
-                            const char *given, const char *tel,
-                            const char *email, const char *org);
+size_t codes_payload_mecard(char *out, size_t cap, const char *family, const char *given, const char *tel,
+    const char *email, const char *org);
 
 #ifdef __cplusplus
 }

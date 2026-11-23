@@ -22,7 +22,7 @@ static const char *NVS_NS = "kbdled";
 /* After a failed write, leave the bus alone for a second. The expander is
  * shared, and a failure means somebody else had it. */
 #define BACKOFF_TICKS (1000 / TICK_MS)
-#define UNKNOWN 0xFFu
+#define UNKNOWN       0xFFu
 
 static volatile os_kbdled_mode_t s_mode = OS_KBDLED_RADIO;
 static bool s_started;
@@ -30,7 +30,9 @@ static bool s_started;
 static void nvs_put(int32_t v)
 {
     nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
     nvs_set_i32(h, "mode", v);
     nvs_commit(h);
     nvs_close(h);
@@ -40,8 +42,12 @@ static int32_t nvs_get(int32_t fallback)
 {
     nvs_handle_t h;
     int32_t v = fallback;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return fallback;
-    if (nvs_get_i32(h, "mode", &v) != ESP_OK) v = fallback;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return fallback;
+    }
+    if (nvs_get_i32(h, "mode", &v) != ESP_OK) {
+        v = fallback;
+    }
     nvs_close(h);
     return v;
 }
@@ -49,9 +55,12 @@ static int32_t nvs_get(int32_t fallback)
 static os_kbdled_radio_t radio_of(board_radio_state_t s)
 {
     switch (s) {
-    case BOARD_RADIO_LISTENING:    return OS_KBDLED_R_LISTEN;
-    case BOARD_RADIO_TRANSMITTING: return OS_KBDLED_R_TX;
-    default:                       return OS_KBDLED_R_IDLE;
+    case BOARD_RADIO_LISTENING:
+        return OS_KBDLED_R_LISTEN;
+    case BOARD_RADIO_TRANSMITTING:
+        return OS_KBDLED_R_TX;
+    default:
+        return OS_KBDLED_R_IDLE;
     }
 }
 
@@ -79,8 +88,8 @@ static void led_task(void *arg)
         in.state[OS_KBDLED_ORANGE] = radio_of(st);
         const uint8_t mods = board_keyboard_modifiers();
         in.caps = mods & BOARD_MOD_CAPS;
-        in.fn   = mods & BOARD_MOD_FN;
-        in.alt  = mods & BOARD_MOD_ALT;
+        in.fn = mods & BOARD_MOD_FN;
+        in.alt = mods & BOARD_MOD_ALT;
         in.screen_on = os_power_screen_is_on();
 
         const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
@@ -88,15 +97,27 @@ static void led_task(void *arg)
 
         /* board_keyboard_present(), not _attached(): the attach line doubles
          * as the matrix's interrupt and reads "gone" while a key is pending. */
-        if (!board_keyboard_present()) { written = UNKNOWN; continue; }
-        if (backoff > 0) { backoff--; continue; }
-        if (want == written) continue;
+        if (!board_keyboard_present()) {
+            written = UNKNOWN;
+            continue;
+        }
+        if (backoff > 0) {
+            backoff--;
+            continue;
+        }
+        if (want == written) {
+            continue;
+        }
 
         bool ok = true;
         for (int i = 0; i < 3; i++) {
             const bool on = want & (1u << i);
-            if (written != UNKNOWN && on == (bool)(written & (1u << i))) continue;
-            if (!board_set_keyboard_led(i, on)) ok = false;
+            if (written != UNKNOWN && on == (bool)(written & (1u << i))) {
+                continue;
+            }
+            if (!board_set_keyboard_led(i, on)) {
+                ok = false;
+            }
         }
         if (ok) {
             written = want;
@@ -110,7 +131,9 @@ static void led_task(void *arg)
 
 void os_kbdled_init(void)
 {
-    if (s_started) return;
+    if (s_started) {
+        return;
+    }
     const int32_t m = nvs_get(OS_KBDLED_RADIO);
     s_mode = (m >= 0 && m < OS_KBDLED_MODE_COUNT) ? (os_kbdled_mode_t)m : OS_KBDLED_RADIO;
     /* 3 KB is plenty: the policy is a few dozen bytes and there is no
@@ -125,10 +148,17 @@ void os_kbdled_init(void)
 
 void os_kbdled_set_mode(os_kbdled_mode_t mode)
 {
-    if ((int)mode < 0 || (int)mode >= OS_KBDLED_MODE_COUNT) return;
-    if (mode == s_mode) return;
+    if ((int)mode < 0 || (int)mode >= OS_KBDLED_MODE_COUNT) {
+        return;
+    }
+    if (mode == s_mode) {
+        return;
+    }
     s_mode = mode;
     nvs_put((int32_t)mode);
 }
 
-os_kbdled_mode_t os_kbdled_mode(void) { return s_mode; }
+os_kbdled_mode_t os_kbdled_mode(void)
+{
+    return s_mode;
+}

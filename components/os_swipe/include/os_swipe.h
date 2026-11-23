@@ -37,8 +37,7 @@ extern "C" {
  * `on_click` is optional: it fires when the row is tapped while closed, which is
  * how a row opens its item. Tapping while open closes instead, so a revealed
  * delete cannot be dismissed straight into opening something. */
-lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
-                              lv_event_cb_t on_click, void *user);
+lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_event_cb_t on_click, void *user);
 
 /* Close whichever row is open, if any. Call when the list is rebuilt or the
  * screen goes away, so a stale pointer is never animated. */

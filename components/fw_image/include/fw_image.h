@@ -44,9 +44,9 @@ extern "C" {
 /* Which board a system image was built for. 0 is "no descriptor". */
 typedef enum {
     FW_BOARD_UNKNOWN = 0,
-    FW_BOARD_V1      = 1,   /* T-Display-P4 V1.0, ESP32-C6 co-processor */
-    FW_BOARD_V2      = 2,   /* T-Display-P4 V2.0, ESP32-C5              */
-    FW_BOARD_AIR     = 3,   /* T-Display-P4 AIR,  ESP32-C5              */
+    FW_BOARD_V1 = 1,   /* T-Display-P4 V1.0, ESP32-C6 co-processor */
+    FW_BOARD_V2 = 2,   /* T-Display-P4 V2.0, ESP32-C5              */
+    FW_BOARD_AIR = 3,   /* T-Display-P4 AIR,  ESP32-C5              */
 } fw_board_t;
 
 #define AETHER_FW_DESC_MAGIC  0x48544541u   /* "AETH", little-endian */
@@ -58,14 +58,14 @@ typedef enum {
 typedef struct {
     uint32_t magic;               /* AETHER_FW_DESC_MAGIC                        */
     uint16_t format;              /* AETHER_FW_DESC_FORMAT                       */
-    uint8_t  board;               /* fw_board_t                                  */
-    uint8_t  reserved0;
+    uint8_t board;               /* fw_board_t                                  */
+    uint8_t reserved0;
     uint16_t coproc_chip;         /* chip of the image it carries, FW_CHIP_NONE  */
     uint16_t reserved1;
-    char     coproc_version[32];  /* that image's esp_app_desc_t.version         */
-    uint8_t  coproc_elf_sha[32];  /* ...and its app_elf_sha256                   */
+    char coproc_version[32];  /* that image's esp_app_desc_t.version         */
+    uint8_t coproc_elf_sha[32];  /* ...and its app_elf_sha256                   */
     uint32_t coproc_size;         /* bytes                                       */
-    uint8_t  reserved[48];
+    uint8_t reserved[48];
 } aether_fw_desc_t;
 
 _Static_assert(sizeof(aether_fw_desc_t) == 128, "aether_fw_desc_t is on-disk: 128 bytes");
@@ -73,7 +73,7 @@ _Static_assert(sizeof(aether_fw_desc_t) == 128, "aether_fw_desc_t is on-disk: 12
 #define FW_IMAGE_DESC_OFFSET 32                     /* esp_app_desc_t        */
 #define FW_IMAGE_OURS_OFFSET (32 + 256)             /* aether_fw_desc_t      */
 /* Read at least this much of a file before calling fw_image_parse(). */
-#define FW_IMAGE_HEAD_BYTES  (FW_IMAGE_OURS_OFFSET + (int)sizeof(aether_fw_desc_t))
+#define FW_IMAGE_HEAD_BYTES (FW_IMAGE_OURS_OFFSET + (int)sizeof(aether_fw_desc_t))
 
 typedef enum {
     FW_KIND_NONE = 0,   /* not an ESP application image at all -- not listed */
@@ -84,16 +84,16 @@ typedef enum {
 
 typedef struct {
     fw_kind_t kind;
-    uint16_t  chip;
-    uint16_t  min_rev;          /* major * 100 + minor, from the image header */
-    uint16_t  max_rev;
-    bool      hash_appended;
-    char      version[33];
-    char      project[33];
-    char      date[17];         /* "Sep 28 2026" -- __DATE__, as built */
-    char      time[17];         /* "16:35:17"                           */
-    uint8_t   elf_sha[32];
-    bool      has_desc;         /* an aether_fw_desc_t follows            */
+    uint16_t chip;
+    uint16_t min_rev;          /* major * 100 + minor, from the image header */
+    uint16_t max_rev;
+    bool hash_appended;
+    char version[33];
+    char project[33];
+    char date[17];         /* "Sep 28 2026" -- __DATE__, as built */
+    char time[17];         /* "16:35:17"                           */
+    uint8_t elf_sha[32];
+    bool has_desc;         /* an aether_fw_desc_t follows            */
     aether_fw_desc_t desc;
 } fw_info_t;
 
@@ -104,9 +104,9 @@ bool fw_image_parse(const uint8_t *head, size_t len, fw_info_t *out);
 
 /* What the running device is, for the compatibility question. */
 typedef struct {
-    uint8_t  board;         /* fw_board_t                                   */
+    uint8_t board;         /* fw_board_t                                   */
     uint16_t coproc_chip;   /* FW_CHIP_ESP32C6 / _C5                        */
-    int      chip_rev;      /* this P4's revision, major * 100 + minor; -1 unknown */
+    int chip_rev;      /* this P4's revision, major * 100 + minor; -1 unknown */
 } fw_host_t;
 
 /* Whether `info` may be installed on `host`. ONE answer, not a reason: the

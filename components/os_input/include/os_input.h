@@ -59,10 +59,10 @@ void os_input_set_kb_cb(void (*fn)(int32_t height));
 typedef enum {
     OS_KB_ONSCREEN = 0,   /* the drawn keyboard only; physical keys type nothing */
     OS_KB_PHYSICAL = 1,   /* accessory preferred; virtual fallback when absent */
-    OS_KB_BOTH     = 2,   /* default                                             */
+    OS_KB_BOTH = 2,   /* default                                             */
 } os_kb_mode_t;
 
-void         os_input_set_kb_mode(os_kb_mode_t mode);   /* persisted */
+void os_input_set_kb_mode(os_kb_mode_t mode);   /* persisted */
 os_kb_mode_t os_input_kb_mode(void);
 
 /* THE TWO KEYS THAT ARE NOT TEXT. The logo key and the microphone key mean

@@ -20,8 +20,16 @@ static const char *P(int id)
     return s ? s : P_STR[OS_LANG_EN][id];
 }
 
-typedef enum { PERSONAL_HOME, PERSONAL_LOCK, PERSONAL_GNSS } personal_kind_t;
-typedef enum { MODAL_REMOVE, MODAL_RESTART, MODAL_FACTORY } personal_modal_t;
+typedef enum {
+    PERSONAL_HOME,
+    PERSONAL_LOCK,
+    PERSONAL_GNSS
+} personal_kind_t;
+typedef enum {
+    MODAL_REMOVE,
+    MODAL_RESTART,
+    MODAL_FACTORY
+} personal_modal_t;
 typedef struct {
     lv_obj_t *root, *columns, *group[2], *card[2], *form_head;
     lv_obj_t *toast, *error, *status, *note, *save, *remove, *pin[2], *field[2];
@@ -36,8 +44,8 @@ typedef struct {
 } personal_t;
 
 static const uint32_t SWATCHES[] = {0x0e1116, 0x161b22, 0x14243a, 0x1a1030, 0x0d1f1a, 0x2a1420};
-static const int COLOR_NAMES[] = {P_COLOR_GRAPHITE, P_COLOR_SLATE, P_COLOR_BLUE,
-                                P_COLOR_PURPLE, P_COLOR_GREEN, P_COLOR_RED};
+static const int COLOR_NAMES[] = {
+    P_COLOR_GRAPHITE, P_COLOR_SLATE, P_COLOR_BLUE, P_COLOR_PURPLE, P_COLOR_GREEN, P_COLOR_RED};
 static bool wide(void)
 {
     return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
@@ -71,8 +79,8 @@ static lv_obj_t *body(lv_obj_t *parent, const char *value)
     return text(parent, value, &aether_font_26, 0x9aa4b2);
 }
 
-static lv_obj_t *action(lv_obj_t *parent, const char *value, bool primary,
-                        lv_event_cb_t callback, personal_t *s)
+static lv_obj_t *action(
+    lv_obj_t *parent, const char *value, bool primary, lv_event_cb_t callback, personal_t *s)
 {
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_size(b, LV_PCT(100), primary ? OS_TOUCH_COMFY : OS_ROW_MIN);
@@ -102,7 +110,9 @@ static lv_obj_t *card(lv_obj_t *parent)
 
 static void error_set(lv_obj_t *l, const char *value)
 {
-    if (value) lv_label_set_text(l, value);
+    if (value) {
+        lv_label_set_text(l, value);
+    }
     lv_obj_set_hidden(l, value == NULL);
 }
 
@@ -124,13 +134,16 @@ static void toast(personal_t *s, const char *value)
         lv_obj_set_style_pad_all(s->toast, 24, 0);
         lv_obj_set_style_min_height(s->toast, OS_ROW_MIN, 0);
         text(s->toast, value, &aether_font_26, 0xe6edf3);
-    } else lv_label_set_text(lv_obj_get_child(s->toast, 0), value);
+    } else {
+        lv_label_set_text(lv_obj_get_child(s->toast, 0), value);
+    }
     lv_obj_set_hidden(s->toast, false);
     lv_obj_set_width(s->toast, LV_MIN(480, lv_obj_get_content_width(s->root)));
     lv_obj_align(s->toast, LV_ALIGN_BOTTOM_MID, 0, -16);
     lv_obj_move_foreground(s->toast);
-    if (s->toast_timer) lv_timer_reset(s->toast_timer);
-    else {
+    if (s->toast_timer) {
+        lv_timer_reset(s->toast_timer);
+    } else {
         s->toast_timer = lv_timer_create(toast_expired, 3000, s);
         lv_timer_set_repeat_count(s->toast_timer, 1);
     }
@@ -138,7 +151,9 @@ static void toast(personal_t *s, const char *value)
 
 static void modal_layout(personal_t *s)
 {
-    if (!s->modal || !s->modal_actions) return;
+    if (!s->modal || !s->modal_actions) {
+        return;
+    }
     lv_obj_set_style_pad_all(s->modal, 24, 0);
     lv_obj_set_style_pad_row(s->modal, 16, 0);
     if (s->modal_kind == MODAL_RESTART) {
@@ -156,15 +171,21 @@ static void modal_layout(personal_t *s)
 
 static void layout(personal_t *s)
 {
-    if (!s->ready) return;
+    if (!s->ready) {
+        return;
+    }
     int32_t width = lv_obj_get_content_width(s->root);
-    if (width <= 0) return;
+    if (width <= 0) {
+        return;
+    }
     bool w = wide();
     lv_obj_set_flex_flow(s->columns, w ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_gap(s->columns, w ? 24 : 48, 0);
     for (int i = 0; i < 2; ++i) {
         lv_obj_set_width(s->group[i], w ? (width - 24) / 2 : width);
-        if (s->card[i]) lv_obj_set_style_pad_all(s->card[i], w ? 16 : 24, 0);
+        if (s->card[i]) {
+            lv_obj_set_style_pad_all(s->card[i], w ? 16 : 24, 0);
+        }
     }
     if (s->kind == PERSONAL_LOCK) {
         lv_obj_set_hidden(s->form_head, w);
@@ -187,8 +208,14 @@ static void layout(personal_t *s)
     modal_layout(s);
 }
 
-static void resized(lv_event_t *e) { layout(lv_event_get_user_data(e)); }
-static void modal_resized(lv_event_t *e) { modal_layout(lv_event_get_user_data(e)); }
+static void resized(lv_event_t *e)
+{
+    layout(lv_event_get_user_data(e));
+}
+static void modal_resized(lv_event_t *e)
+{
+    modal_layout(lv_event_get_user_data(e));
+}
 static void modal_gone(lv_event_t *e)
 {
     personal_t *s = lv_event_get_user_data(e);
@@ -198,16 +225,24 @@ static void gone(lv_event_t *e)
 {
     personal_t *s = lv_event_get_user_data(e);
     lv_obj_remove_event_cb(s->root, resized);
-    if (s->toast_timer) lv_timer_delete(s->toast_timer);
-    if (s->tick) lv_timer_delete(s->tick);
-    if (s->modal) os_modal_close();
+    if (s->toast_timer) {
+        lv_timer_delete(s->toast_timer);
+    }
+    if (s->tick) {
+        lv_timer_delete(s->tick);
+    }
+    if (s->modal) {
+        os_modal_close();
+    }
     free(s);
 }
 
 static personal_t *create(lv_obj_t *root, const char *title, personal_kind_t kind)
 {
     personal_t *s = calloc(1, sizeof *s);
-    if (!s) return NULL;
+    if (!s) {
+        return NULL;
+    }
     s->root = root;
     s->kind = kind;
     lv_obj_set_style_pad_hor(root, 32, 0);
@@ -242,11 +277,13 @@ static void swatch_clicked(lv_event_t *e)
 {
     personal_t *s = lv_event_get_user_data(e);
     lv_obj_t *target = lv_event_get_current_target(e);
-    for (int i = 0; i < 6; ++i) if (target == s->swatch[i]) {
-        bool ok = app_launcher_set_bg(SWATCHES[i]);
-        error_set(s->error, ok ? NULL : P(P_SAVE_ERROR));
-        home_paint(s);
-        break;
+    for (int i = 0; i < 6; ++i) {
+        if (target == s->swatch[i]) {
+            bool ok = app_launcher_set_bg(SWATCHES[i]);
+            error_set(s->error, ok ? NULL : P(P_SAVE_ERROR));
+            home_paint(s);
+            break;
+        }
     }
 }
 static void reset_clicked(lv_event_t *e)
@@ -254,12 +291,16 @@ static void reset_clicked(lv_event_t *e)
     personal_t *s = lv_event_get_user_data(e);
     bool ok = app_launcher_reset_order();
     error_set(s->error, ok ? NULL : P(P_SAVE_ERROR));
-    if (ok) toast(s, P(P_ORDER_RESET));
+    if (ok) {
+        toast(s, P(P_ORDER_RESET));
+    }
 }
 void settings_home_create(lv_obj_t *root, const char *title)
 {
     personal_t *s = create(root, title, PERSONAL_HOME);
-    if (!s) return;
+    if (!s) {
+        return;
+    }
     text(s->group[0], P(P_BACKGROUND), &aether_font_20, 0x9aa4b2);
     s->card[0] = card(s->group[0]);
     lv_obj_t *grid = plain(s->card[0]);
@@ -270,8 +311,7 @@ void settings_home_create(lv_obj_t *root, const char *title)
     for (int i = 0; i < 6; ++i) {
         lv_obj_t *b = plain(grid);
         s->swatch[i] = b;
-        lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, i % 3, 1,
-                               LV_GRID_ALIGN_STRETCH, i / 3, 1);
+        lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, i % 3, 1, LV_GRID_ALIGN_STRETCH, i / 3, 1);
         lv_obj_set_style_pad_all(b, 8, 0);
         lv_obj_set_style_pad_row(b, 8, 0);
         lv_obj_set_style_radius(b, 12, 0);
@@ -319,10 +359,12 @@ static bool six_digits(const char *pin)
 }
 static void save_ready(personal_t *s, bool ready)
 {
-    if (ready) lv_obj_remove_state(s->save, LV_STATE_DISABLED);
-    else lv_obj_add_state(s->save, LV_STATE_DISABLED);
-    lv_obj_set_style_text_color(lv_obj_get_child(s->save, 0),
-                               lv_color_hex(ready ? 0x06111e : 0x9aa4b2), 0);
+    if (ready) {
+        lv_obj_remove_state(s->save, LV_STATE_DISABLED);
+    } else {
+        lv_obj_add_state(s->save, LV_STATE_DISABLED);
+    }
+    lv_obj_set_style_text_color(lv_obj_get_child(s->save, 0), lv_color_hex(ready ? 0x06111e : 0x9aa4b2), 0);
 }
 static void pin_edited(lv_event_t *e)
 {
@@ -336,17 +378,31 @@ static void pin_saved(lv_event_t *e)
     personal_t *s = lv_event_get_user_data(e);
     const char *a = lv_textarea_get_text(s->pin[0]);
     const char *b = lv_textarea_get_text(s->pin[1]);
-    if (!six_digits(a) || !six_digits(b)) return;
-    if (strcmp(a, b)) { error_set(s->error, P(P_PIN_MISMATCH)); return; }
-    if (!os_lock_set_pin(a)) { error_set(s->error, P(P_SAVE_ERROR)); return; }
+    if (!six_digits(a) || !six_digits(b)) {
+        return;
+    }
+    if (strcmp(a, b) != 0) {
+        error_set(s->error, P(P_PIN_MISMATCH));
+        return;
+    }
+    if (!os_lock_set_pin(a)) {
+        error_set(s->error, P(P_SAVE_ERROR));
+        return;
+    }
     os_input_hide();
-    for (int i = 0; i < 2; ++i) lv_textarea_set_text(s->pin[i], "");
+    for (int i = 0; i < 2; ++i) {
+        lv_textarea_set_text(s->pin[i], "");
+    }
     save_ready(s, false);
     error_set(s->error, NULL);
     lock_refresh(s);
     toast(s, P(P_PIN_SAVED));
 }
-static void cancelled(lv_event_t *e) { (void)e; os_modal_close(); }
+static void cancelled(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+}
 static lv_obj_t *pin_input(lv_obj_t *parent)
 {
     lv_obj_t *ta = lv_textarea_create(parent);
@@ -383,7 +439,10 @@ static void remove_confirmed(lv_event_t *e)
         lv_textarea_set_text(s->modal_pin, "");
         return;
     }
-    if (!os_lock_set_pin("")) { error_set(s->modal_error, P(P_SAVE_ERROR)); return; }
+    if (!os_lock_set_pin("")) {
+        error_set(s->modal_error, P(P_SAVE_ERROR));
+        return;
+    }
     os_modal_close();
     lock_refresh(s);
     toast(s, P(P_PIN_REMOVED));
@@ -407,7 +466,9 @@ static void remove_clicked(lv_event_t *e)
 void settings_lock_create(lv_obj_t *root, const char *title)
 {
     personal_t *s = create(root, title, PERSONAL_LOCK);
-    if (!s) return;
+    if (!s) {
+        return;
+    }
     text(s->group[0], P(P_PROTECTION), &aether_font_20, 0x9aa4b2);
     s->card[0] = card(s->group[0]);
     lv_obj_t *row = settings_row(s->card[0], P(P_PIN));
@@ -449,11 +510,19 @@ static void gnss_refresh(lv_timer_t *timer)
     gnss_state_t st;
     svc_gnss_state(&st);
     char value[96];
-    if (!enabled) snprintf(value, sizeof value, "%s", P(P_GPS_OFF));
-    else if (!svc_gnss_running()) snprintf(value, sizeof value, "%s", P(P_GPS_IDLE));
-    else if (!svc_gnss_recent_fix(5000)) snprintf(value, sizeof value, "%s", P(P_GPS_SEARCH));
-    else snprintf(value, sizeof value, "%s · %d/%d", st.fix == GNSS_FIX_3D ? "3D" : "2D", st.sats_used, st.sats_in_view);
-    if (strcmp(value, lv_label_get_text(s->status))) lv_label_set_text(s->status, value);
+    if (!enabled) {
+        snprintf(value, sizeof value, "%s", P(P_GPS_OFF));
+    } else if (!svc_gnss_running()) {
+        snprintf(value, sizeof value, "%s", P(P_GPS_IDLE));
+    } else if (!svc_gnss_recent_fix(5000)) {
+        snprintf(value, sizeof value, "%s", P(P_GPS_SEARCH));
+    } else {
+        snprintf(value, sizeof value, "%s · %d/%d", st.fix == GNSS_FIX_3D ? "3D" : "2D", st.sats_used,
+            st.sats_in_view);
+    }
+    if (strcmp(value, lv_label_get_text(s->status)) != 0) {
+        lv_label_set_text(s->status, value);
+    }
 }
 static void gps_changed(lv_event_t *e)
 {
@@ -472,15 +541,20 @@ static void mode_chosen(lv_event_t *e)
     personal_t *s = lv_event_get_user_data(e);
     s->mode = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
     for (int i = 0; i < 4; ++i) {
-        if (i == s->mode) lv_obj_add_state(s->mode_check[i], LV_STATE_CHECKED);
-        else lv_obj_remove_state(s->mode_check[i], LV_STATE_CHECKED);
+        if (i == s->mode) {
+            lv_obj_add_state(s->mode_check[i], LV_STATE_CHECKED);
+        } else {
+            lv_obj_remove_state(s->mode_check[i], LV_STATE_CHECKED);
+        }
     }
 }
 static void factory_confirmed(lv_event_t *e)
 {
     personal_t *s = lv_event_get_user_data(e);
     os_modal_close();
-    if (!svc_gnss_enabled()) return;
+    if (!svc_gnss_enabled()) {
+        return;
+    }
     svc_gnss_restart(3);
     toast(s, P(P_RESTART_SENT));
 }
@@ -489,7 +563,9 @@ static void restart_confirmed(lv_event_t *e)
     personal_t *s = lv_event_get_user_data(e);
     int mode = s->mode;
     os_modal_close();
-    if (!svc_gnss_enabled()) return;
+    if (!svc_gnss_enabled()) {
+        return;
+    }
     if (mode == 3) {
         modal_begin(s, MODAL_FACTORY, P(P_FACTORY_TITLE));
         body(s->modal, P(P_FACTORY_WARN));
@@ -507,7 +583,9 @@ static void restart_confirmed(lv_event_t *e)
 static void restart_clicked(lv_event_t *e)
 {
     personal_t *s = lv_event_get_user_data(e);
-    if (!svc_gnss_enabled()) return;
+    if (!svc_gnss_enabled()) {
+        return;
+    }
     s->mode = 0;
     modal_begin(s, MODAL_RESTART, P(P_RESTART_TITLE));
     body(s->modal, P(P_RESTART_NOTE));
@@ -534,7 +612,9 @@ static void restart_clicked(lv_event_t *e)
         lv_obj_set_style_text_font(cb, &aether_font_26, 0);
         lv_obj_set_style_radius(cb, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
         lv_obj_set_clickable(cb, false);
-        if (!i) lv_obj_add_state(cb, LV_STATE_CHECKED);
+        if (!i) {
+            lv_obj_add_state(cb, LV_STATE_CHECKED);
+        }
         lv_obj_t *copy = plain(row);
         lv_obj_set_width(copy, 0);
         lv_obj_set_flex_grow(copy, 1);
@@ -551,7 +631,9 @@ static void restart_clicked(lv_event_t *e)
 void settings_gnss_create(lv_obj_t *root, const char *title)
 {
     personal_t *s = create(root, title, PERSONAL_GNSS);
-    if (!s) return;
+    if (!s) {
+        return;
+    }
     text(s->group[0], P(P_POSITION), &aether_font_20, 0x9aa4b2);
     s->card[0] = card(s->group[0]);
     lv_obj_set_style_pad_row(s->card[0], 0, 0);

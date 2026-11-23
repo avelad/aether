@@ -15,14 +15,14 @@
 #define TRK_GAP_MS (3u * 60u * 1000u)
 
 static trk_suspect_t s_s[TRK_MAX];
-static size_t        s_n;
-static uint8_t       s_pending[TRK_MAX][6];
-static size_t        s_pending_n;
+static size_t s_n;
+static uint8_t s_pending[TRK_MAX][6];
+static size_t s_pending_n;
 
 /* When the current unbroken run of good fixes began, if one is running. */
-static bool          s_good_run;
-static uint32_t      s_good_since_ms;
-static bool          s_settled;
+static bool s_good_run;
+static uint32_t s_good_since_ms;
+static bool s_settled;
 
 /* Which kinds are findable tags at all.
  *
@@ -42,12 +42,14 @@ void svc_trackers_reset(void)
     s_settled = false;
 }
 
-bool svc_trackers_fix_settled(void) { return s_settled; }
+bool svc_trackers_fix_settled(void)
+{
+    return s_settled;
+}
 
 static bool fix_is_good(const trk_fix_t *f)
 {
-    return f && f->valid && f->three_d &&
-           f->hdop > 0.0f && f->hdop <= TRK_FIX_HDOP_MAX &&
+    return f && f->valid && f->three_d && f->hdop > 0.0f && f->hdop <= TRK_FIX_HDOP_MAX &&
            f->sats_used >= TRK_FIX_SATS_MIN;
 }
 
@@ -66,12 +68,18 @@ static bool fix_settle(const trk_fix_t *f, uint32_t now_ms)
     return now_ms - s_good_since_ms >= TRK_FIX_SETTLE_MS;
 }
 
-size_t svc_trackers_count(void) { return s_n; }
+size_t svc_trackers_count(void)
+{
+    return s_n;
+}
 
 static trk_suspect_t *find(const uint8_t addr[6])
 {
-    for (size_t i = 0; i < s_n; i++)
-        if (memcmp(s_s[i].addr, addr, 6) == 0) return &s_s[i];
+    for (size_t i = 0; i < s_n; i++) {
+        if (memcmp(s_s[i].addr, addr, 6) == 0) {
+            return &s_s[i];
+        }
+    }
     return NULL;
 }
 
@@ -83,10 +91,13 @@ bool svc_trackers_is_suspect(const uint8_t addr[6])
 
 bool svc_trackers_take_alert(uint8_t out_addr[6])
 {
-    if (s_pending_n == 0 || !out_addr) return false;
+    if (s_pending_n == 0 || !out_addr) {
+        return false;
+    }
     memcpy(out_addr, s_pending[0], 6);
-    for (size_t i = 1; i < s_pending_n; i++)
+    for (size_t i = 1; i < s_pending_n; i++) {
         memcpy(s_pending[i - 1], s_pending[i], 6);
+    }
     s_pending_n--;
     return true;
 }
@@ -96,7 +107,8 @@ bool svc_trackers_take_alert(uint8_t out_addr[6])
  * to spare — the threshold is 300 m, not 300 mm. */
 static double metres_between(double lat1, double lon1, double lat2, double lon2)
 {
-    const double R = 6371000.0, D = M_PI / 180.0;
+    const double R = 6371000.0;
+    const double D = M_PI / 180.0;
     double x = (lon2 - lon1) * D * cos((lat1 + lat2) * 0.5 * D);
     double y = (lat2 - lat1) * D;
     return sqrt(x * x + y * y) * R;
@@ -104,29 +116,36 @@ static double metres_between(double lat1, double lon1, double lat2, double lon2)
 
 static void drop(size_t i)
 {
-    if (i + 1 < s_n) memmove(&s_s[i], &s_s[i + 1], (s_n - i - 1) * sizeof s_s[0]);
+    if (i + 1 < s_n) {
+        memmove(&s_s[i], &s_s[i + 1], (s_n - i - 1) * sizeof s_s[0]);
+    }
     s_n--;
 }
 
-void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix,
-                         uint32_t now_ms)
+void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix, uint32_t now_ms)
 {
-    if (!t) return;
+    if (!t) {
+        return;
+    }
 
     /* Before the table, so the settling clock runs whether or not a tag is in
      * range: a tag that appears after the fix settled gets its origin at once. */
     s_settled = fix_settle(fix, now_ms);
-    const bool   have_fix = s_settled;
+    const bool have_fix = s_settled;
     const double lat = have_fix ? fix->lat : 0.0;
     const double lon = have_fix ? fix->lon : 0.0;
 
     for (size_t i = 0; i < t->n; i++) {
         const scan_dev_t *d = &t->e[i];
-        if (!is_tag((ble_kind_t)d->kind)) continue;
+        if (!is_tag((ble_kind_t)d->kind)) {
+            continue;
+        }
 
         trk_suspect_t *s = find(d->addr);
         if (!s) {
-            if (s_n >= TRK_MAX) continue;
+            if (s_n >= TRK_MAX) {
+                continue;
+            }
             s = &s_s[s_n++];
             memset(s, 0, sizeof *s);
             memcpy(s->addr, d->addr, 6);
@@ -134,7 +153,9 @@ void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix,
         }
         s->last_ms = d->last_seen_ms ? d->last_seen_ms : now_ms;
 
-        if (!have_fix) continue;
+        if (!have_fix) {
+            continue;
+        }
         if (!s->have_origin) {
             /* The clock starts HERE, with the distance, not when the tag was
              * first heard: both halves of the test must cover one stretch, so
@@ -153,11 +174,11 @@ void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix,
          * standing still, and would alert on a tag sitting on the next table. */
         s->moved_m = metres_between(s->first_lat, s->first_lon, lat, lon);
 
-        if (!s->alerted &&
-            now_ms - s->first_ms >= TRK_MIN_MS &&
-            s->moved_m >= TRK_MIN_METRES) {
+        if (!s->alerted && now_ms - s->first_ms >= TRK_MIN_MS && s->moved_m >= TRK_MIN_METRES) {
             s->alerted = true;
-            if (s_pending_n < TRK_MAX) memcpy(s_pending[s_pending_n++], s->addr, 6);
+            if (s_pending_n < TRK_MAX) {
+                memcpy(s_pending[s_pending_n++], s->addr, 6);
+            }
         }
     }
 
@@ -167,6 +188,9 @@ void svc_trackers_update(const scan_dev_table_t *t, const trk_fix_t *fix,
      * dropped on the very next call and could never accumulate. Unsigned
      * difference, so the 49.7-day tick rollover does not expire the whole list
      * at once. */
-    for (size_t i = s_n; i-- > 0; )
-        if (now_ms - s_s[i].last_ms > TRK_GAP_MS) drop(i);
+    for (size_t i = s_n; i-- > 0;) {
+        if (now_ms - s_s[i].last_ms > TRK_GAP_MS) {
+            drop(i);
+        }
+    }
 }

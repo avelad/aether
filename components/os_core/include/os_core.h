@@ -17,10 +17,10 @@ typedef struct os_app {
     const char *id;                    /* stable slug, e.g. "compass"          */
     const char *(*name)(void);         /* localized display name (app owns i18n) */
     const char *icon;                  /* LVGL symbol, e.g. LV_SYMBOL_GPS       */
-    uint32_t    color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
-    bool        needs_sd;              /* unavailable while no microSD is mounted */
-    bool        needs_gps;             /* unavailable while GPS is switched off  */
-    bool        needs_internet;        /* requires an IP connection via Ethernet or Wi-Fi */
+    uint32_t color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
+    bool needs_sd;              /* unavailable while no microSD is mounted */
+    bool needs_gps;             /* unavailable while GPS is switched off  */
+    bool needs_internet;        /* requires an IP connection via Ethernet or Wi-Fi */
 
     /* --- AND THE SOFT KIND, WHICH IS A DIFFERENT PROMISE ------------------
      *
@@ -42,7 +42,7 @@ typedef struct os_app {
      * one button's problem, not the app's.
      *
      * An app sets one or the other, never both for the same thing. */
-    bool        wants_gps;             /* opens either way; offers to turn it on */
+    bool wants_gps;             /* opens either way; offers to turn it on */
 
     /* HIDDEN, not dimmed, when the keyboard accessory is absent. The other
      * gates dim a tile and refuse to open it; this one takes the tile off Home
@@ -51,7 +51,7 @@ typedef struct os_app {
      * switch on, it is a board that is not plugged in. A dimmed icon for an
      * accessory nobody has is clutter; a missing one is honest. Sends the app
      * Home if the accessory is unplugged while it is open. */
-    bool        needs_keyboard;
+    bool needs_keyboard;
     /* The same door for hardware that comes in more than one shape: when set,
      * this decides alone whether the app is on Home and may stay open, and
      * `needs_keyboard` is not consulted. Espectro is the case -- the keyboard's
@@ -66,7 +66,7 @@ typedef struct os_app {
      * station scan, and the BLE scanner sees advertisements whichever mode has
      * the Bluetooth radio powered. Saying "needs Wi-Fi" would have shut the
      * scanner off exactly when Remote ID had the radio running. */
-    uint32_t    needs_radio;
+    uint32_t needs_radio;
     void (*on_create)(lv_obj_t *root); /* build UI under `root`                 */
     void (*on_destroy)(void);          /* release resources                     */
     /* Optional. Called when a pushed detail view is popped and the app's own
@@ -98,12 +98,12 @@ typedef struct os_app {
      * it. Declared rather than detected: an app that has not notified yet still
      * needs to be mutable BEFORE the first time it interrupts somebody, which
      * is precisely when they want the switch. */
-    bool        notifies;
+    bool notifies;
 } os_app_t;
 
 /* Register an app (call before os_core_start; the descriptor must be static). */
 void os_app_register(const os_app_t *app);
-int  os_app_count(void);
+int os_app_count(void);
 const os_app_t *os_app_at(int index);
 const os_app_t *os_app_find(const char *id);
 
@@ -150,7 +150,6 @@ void os_core_set_aircraft_notifier(void (*fn)(const char *key));
  * timing is the OS's, and the alert has to fire with the app closed. */
 void os_core_set_tracker_notifier(void (*fn)(const uint8_t addr[6]));
 
-
 /* --- In-app navigation stack (list → detail drill-in) ---
  * An app builds its root view in on_create; from there it can push detail views.
  * The nav-bar back button and a left-edge swipe pop the top view (or, at the app
@@ -168,9 +167,7 @@ void os_view_pop(void);
  * detail view. Exposed so the simulator's smoke run can tell when a click has
  * taken it into a subsection, walk that screen, and come back — otherwise it
  * only ever validates each app's first screen. */
-int  os_view_depth(void);
-
-
+int os_view_depth(void);
 
 /* --- The 88 px touch floor, and the one way out of it ---
  *

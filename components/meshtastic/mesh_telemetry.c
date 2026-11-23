@@ -146,98 +146,223 @@ static const mesh_telemetry_field_t FIELDS[] = {
 };
 const mesh_telemetry_field_t *mesh_telemetry_field(uint8_t variant, uint8_t field)
 {
-    for (size_t i = 0; i < sizeof FIELDS / sizeof FIELDS[0]; i++)
-        if (FIELDS[i].variant == variant && FIELDS[i].field == field) return &FIELDS[i];
+    for (size_t i = 0; i < sizeof FIELDS / sizeof FIELDS[0]; i++) {
+        if (FIELDS[i].variant == variant && FIELDS[i].field == field) {
+            return &FIELDS[i];
+        }
+    }
     return NULL;
 }
 
-bool mesh_telemetry_decode(const uint8_t *buf, size_t len, mesh_telemetry_report_t *out)
+/* The one variant the envelope carries, and its payload. */
+static bool telemetry_variant(
+    const uint8_t *buf, size_t len, mesh_telemetry_report_t *out, const uint8_t **payload, size_t *size)
 {
-    if (!out || (!buf && len) || len > MESH_MAX_PAYLOAD_LEN) return false;
-    memset(out, 0, sizeof *out);
-    mesh_pb_reader_t outer; mesh_pb_reader_init(&outer, buf, len);
-    const uint8_t *payload = NULL; size_t size = 0;
-    uint32_t f; uint8_t wire;
+    mesh_pb_reader_t outer;
+    mesh_pb_reader_init(&outer, buf, len);
+    uint32_t f;
+    uint8_t wire;
     while (mesh_pb_tag(&outer, &f, &wire)) {
         if (f <= UINT8_MAX && mesh_telemetry_field((uint8_t)f, 1)) {
             /* Multiple variants are ambiguous: never file one as another. */
-            if (out->variant || wire != MESH_PB_BYTES || !mesh_pb_bytes(&outer, &payload, &size)) return false;
-            out->variant = (uint8_t)f;
-        } else if (!mesh_pb_skip(&outer, wire)) return false;
-    }
-    if (!mesh_pb_ok(&outer) || !out->variant) return false;
-    mesh_pb_reader_t inner; mesh_pb_reader_init(&inner, payload, size);
-    uint64_t present = 0;
-    while (mesh_pb_tag(&inner, &f, &wire)) {
-        const mesh_telemetry_field_t *desc = f <= UINT8_MAX ? mesh_telemetry_field(out->variant, (uint8_t)f) : NULL;
-        if (!desc) { if (!mesh_pb_skip(&inner, wire)) return false; continue; }
-        if (wire != desc->wire) return false;
-        present |= UINT64_C(1) << f;
-        out->has_fields = true;
-        if (wire == MESH_PB_BYTES) {
-            const uint8_t *text; size_t n;
-            if (!mesh_pb_bytes(&inner, &text, &n)) return false;
-            if (n >= sizeof out->text) {
-                n = sizeof out->text - 1;
-                while (n && (text[n] & 0xc0u) == 0x80u) n--;
+            if (out->variant || wire != MESH_PB_BYTES || !mesh_pb_bytes(&outer, payload, size)) {
+                return false;
             }
-            for (size_t k = 0; k < n; k++) out->text[k] = text[k] < 32 || text[k] == 127 ? ' ' : (char)text[k];
-            out->text[n] = 0; continue;
+            out->variant = (uint8_t)f;
+        } else if (!mesh_pb_skip(&outer, wire)) {
+            return false;
         }
-        mesh_telemetry_value_t value = {.field = (uint8_t)f};
-        if (wire == MESH_PB_I32) {
-            uint32_t bits; if (!mesh_pb_fixed32(&inner, &bits)) return false;
-            memcpy(&value.real, &bits, sizeof bits);
-            if (!isfinite(value.real)) continue;
-        } else {
-            if (!mesh_pb_varint(&inner, &value.integer)) return false;
-            if (!desc->signed_value && !(out->variant == 8 && f >= 2 && f <= 5) && value.integer > UINT32_MAX) return false;
-        }
-        if (out->variant == 3 && ((f == 1 && (value.real < -90 || value.real > 70)) ||
-            (f == 2 && (value.real < 0 || value.real > 100)) ||
-            (f == 3 && (value.real < 300 || value.real > 1100)))) continue;
-        unsigned slot = out->count;
-        for (unsigned i = 0; i < out->count; i++) if (out->values[i].field == f) slot = i;
-        if (slot >= MESH_TELEMETRY_FIELDS) return false;
-        if (slot == out->count) out->count++;
-        out->values[slot] = value;
     }
-    if (!mesh_pb_ok(&inner)) return false;
-    /* Proto3 non-optional statistics/host scalars default to zero. Optional
-     * sensor fields remain absent; malformed/nonfinite present fields do not
-     * silently become zero. Empty request selectors are filtered by service. */
-    const unsigned maximum = out->variant == 6 ? 15 : out->variant == 9 ? 7 : out->variant == 8 ? 8 : 0;
+    return mesh_pb_ok(&outer) && out->variant;
+}
+/* Text, cut on a UTF-8 boundary, with control characters as spaces. */
+static void telemetry_text(mesh_telemetry_report_t *out, const uint8_t *text, size_t n)
+{
+    if (n >= sizeof out->text) {
+        n = sizeof out->text - 1;
+        while (n && (text[n] & 0xc0u) == 0x80u) {
+            n--;
+        }
+    }
+    for (size_t k = 0; k < n; k++) {
+        out->text[k] = text[k] < 32 || text[k] == 127 ? ' ' : (char)text[k];
+    }
+    out->text[n] = 0;
+}
+/* A sensor reading outside what the sensor can measure is not kept. */
+static bool telemetry_plausible(uint8_t variant, uint32_t f, float real)
+{
+    if (variant != 3) {
+        return true;
+    }
+    return !((f == 1 && (real < -90 || real > 70)) || (f == 2 && (real < 0 || real > 100)) ||
+             (f == 3 && (real < 300 || real > 1100)));
+}
+/* A numeric field. -1: the message does not parse, 0: drop it, 1: keep it. */
+static int telemetry_number(mesh_pb_reader_t *inner, const mesh_telemetry_field_t *desc, uint32_t f,
+    uint8_t variant, mesh_telemetry_value_t *value)
+{
+    if (desc->wire == MESH_PB_I32) {
+        uint32_t bits;
+        if (!mesh_pb_fixed32(inner, &bits)) {
+            return -1;
+        }
+        memcpy(&value->real, &bits, sizeof bits);
+        if (!isfinite(value->real)) {
+            return 0;
+        }
+    } else {
+        if (!mesh_pb_varint(inner, &value->integer)) {
+            return -1;
+        }
+        if (!desc->signed_value && !(variant == 8 && f >= 2 && f <= 5) && value->integer > UINT32_MAX) {
+            return -1;
+        }
+    }
+    return telemetry_plausible(variant, f, value->real) ? 1 : 0;
+}
+/* The last value of a repeated field wins its slot. */
+static bool telemetry_store(mesh_telemetry_report_t *out, const mesh_telemetry_value_t *value)
+{
+    unsigned slot = out->count;
+    for (unsigned i = 0; i < out->count; i++) {
+        if (out->values[i].field == value->field) {
+            slot = i;
+        }
+    }
+    if (slot >= MESH_TELEMETRY_FIELDS) {
+        return false;
+    }
+    if (slot == out->count) {
+        out->count++;
+    }
+    out->values[slot] = *value;
+    return true;
+}
+/* One field of the variant. False means the message does not parse. */
+static bool telemetry_field(
+    mesh_pb_reader_t *inner, uint32_t f, uint8_t wire, mesh_telemetry_report_t *out, uint64_t *present)
+{
+    const mesh_telemetry_field_t *desc =
+        f <= UINT8_MAX ? mesh_telemetry_field(out->variant, (uint8_t)f) : NULL;
+    if (!desc) {
+        return mesh_pb_skip(inner, wire);
+    }
+    if (wire != desc->wire) {
+        return false;
+    }
+    *present |= UINT64_C(1) << f;
+    out->has_fields = true;
+    if (wire == MESH_PB_BYTES) {
+        const uint8_t *text;
+        size_t n;
+        if (!mesh_pb_bytes(inner, &text, &n)) {
+            return false;
+        }
+        telemetry_text(out, text, n);
+        return true;
+    }
+    mesh_telemetry_value_t value = {.field = (uint8_t)f};
+    int kept = telemetry_number(inner, desc, f, out->variant, &value);
+    return kept >= 0 && (!kept || telemetry_store(out, &value));
+}
+/* Proto3 non-optional statistics/host scalars default to zero. Optional
+ * sensor fields remain absent; malformed/nonfinite present fields do not
+ * silently become zero. Empty request selectors are filtered by service. */
+static void telemetry_defaults(mesh_telemetry_report_t *out, uint64_t present)
+{
+    unsigned maximum = 0;
+    if (out->variant == 6) {
+        maximum = 15;
+    } else if (out->variant == 9) {
+        maximum = 7;
+    } else if (out->variant == 8) {
+        maximum = 8;
+    }
     for (unsigned field = 1; field <= maximum; field++) {
-        if ((present & (UINT64_C(1) << field)) || (out->variant == 8 && (field == 4 || field == 5))) continue;
+        if ((present & (UINT64_C(1) << field)) || (out->variant == 8 && (field == 4 || field == 5))) {
+            continue;
+        }
         out->values[out->count++] = (mesh_telemetry_value_t){.field = (uint8_t)field};
     }
+}
+bool mesh_telemetry_decode(const uint8_t *buf, size_t len, mesh_telemetry_report_t *out)
+{
+    if (!out || (!buf && len) || len > MESH_MAX_PAYLOAD_LEN) {
+        return false;
+    }
+    memset(out, 0, sizeof *out);
+    const uint8_t *payload = NULL;
+    size_t size = 0;
+    if (!telemetry_variant(buf, len, out, &payload, &size)) {
+        return false;
+    }
+    mesh_pb_reader_t inner;
+    mesh_pb_reader_init(&inner, payload, size);
+    uint64_t present = 0;
+    uint32_t f;
+    uint8_t wire;
+    while (mesh_pb_tag(&inner, &f, &wire)) {
+        if (!telemetry_field(&inner, f, wire, out, &present)) {
+            return false;
+        }
+    }
+    if (!mesh_pb_ok(&inner)) {
+        return false;
+    }
+    telemetry_defaults(out, present);
     return true;
 }
 
 EXT_RAM_BSS_ATTR static mesh_telemetry_report_t REPORTS[MESH_TELEMETRY_REPORTS];
 static uint32_t revision;
-void mesh_telemetry_clear(void) { memset(REPORTS, 0, sizeof REPORTS); revision++; }
-uint32_t mesh_telemetry_revision(void) { return revision; }
+void mesh_telemetry_clear(void)
+{
+    memset(REPORTS, 0, sizeof REPORTS);
+    revision++;
+}
+uint32_t mesh_telemetry_revision(void)
+{
+    return revision;
+}
 bool mesh_telemetry_store(uint32_t node, uint32_t now_s, const mesh_telemetry_report_t *report)
 {
-    if (!node || node == MESH_NODE_BROADCAST || !report || report->count > MESH_TELEMETRY_FIELDS || !mesh_telemetry_field(report->variant, 1) ||
-        (!report->count && !report->text[0])) return false;
+    if (!node || node == MESH_NODE_BROADCAST || !report || report->count > MESH_TELEMETRY_FIELDS ||
+        !mesh_telemetry_field(report->variant, 1) || (!report->count && !report->text[0])) {
+        return false;
+    }
     unsigned slot = 0;
     for (unsigned i = 0; i < MESH_TELEMETRY_REPORTS; i++) {
-        if (REPORTS[i].node == node && REPORTS[i].variant == report->variant) { slot = i; goto store; }
-        if (!REPORTS[i].node) { slot = i; goto store; }
-        if (REPORTS[i].revision < REPORTS[slot].revision) slot = i;
+        if (REPORTS[i].node == node && REPORTS[i].variant == report->variant) {
+            slot = i;
+            goto store;
+        }
+        if (!REPORTS[i].node) {
+            slot = i;
+            goto store;
+        }
+        if (REPORTS[i].revision < REPORTS[slot].revision) {
+            slot = i;
+        }
     }
 store:
     REPORTS[slot] = *report;
-    REPORTS[slot].node = node; REPORTS[slot].heard_s = now_s; REPORTS[slot].revision = ++revision;
+    REPORTS[slot].node = node;
+    REPORTS[slot].heard_s = now_s;
+    REPORTS[slot].revision = ++revision;
     return true;
 }
 bool mesh_telemetry_snapshot(uint32_t node, uint8_t variant, mesh_telemetry_report_t *out)
 {
-    if (!out) return false;
-    for (unsigned i = 0; i < MESH_TELEMETRY_REPORTS; i++) if (REPORTS[i].node == node && REPORTS[i].variant == variant) {
-        *out = REPORTS[i]; return true;
+    if (!out) {
+        return false;
     }
-    memset(out, 0, sizeof *out); return false;
+    for (unsigned i = 0; i < MESH_TELEMETRY_REPORTS; i++) {
+        if (REPORTS[i].node == node && REPORTS[i].variant == variant) {
+            *out = REPORTS[i];
+            return true;
+        }
+    }
+    memset(out, 0, sizeof *out);
+    return false;
 }

@@ -32,26 +32,26 @@
 
 /* Samples kept. A ring: the newest replace the oldest, so the set follows the
  * gesture rather than freezing on its first seconds. */
-#define MAGCAL_CAPACITY      128
+#define MAGCAL_CAPACITY 128
 /* Below this there is nothing to fit. */
-#define MAGCAL_MIN_SAMPLES   32
+#define MAGCAL_MIN_SAMPLES 32
 /* A sample is kept only this long after the last one... */
-#define MAGCAL_SAMPLE_MS     50
+#define MAGCAL_SAMPLE_MS 50
 /* ...and only if the field moved this far since (uT). A device lying still
  * therefore fills nothing. */
 #define MAGCAL_MIN_CHANGE_UT 2.0f
 /* How often the caller should run magcal_check(). */
-#define MAGCAL_CHECK_MS      250
+#define MAGCAL_CHECK_MS 250
 /* Consecutive passing checks, each within the tolerances below of the first,
  * before a result is believed: one good fit can be a coincidence, four in a
  * row a second apart is the answer holding still. */
-#define MAGCAL_STABLE_CHECKS 4
-#define MAGCAL_STABLE_OFFSET_UT 1.5f
+#define MAGCAL_STABLE_CHECKS     4
+#define MAGCAL_STABLE_OFFSET_UT  1.5f
 #define MAGCAL_STABLE_SCALE_FRAC 0.03f
 /* Samples older than this mean the person stopped moving. */
-#define MAGCAL_FRESH_MS      1500
+#define MAGCAL_FRESH_MS 1500
 /* The run gives up here. Success is decided by quality, never by time. */
-#define MAGCAL_TIMEOUT_MS    60000
+#define MAGCAL_TIMEOUT_MS 60000
 
 typedef struct {
     float offset[3];   /* hard iron, uT, in the frame the samples came in */
@@ -71,16 +71,16 @@ typedef enum {
 } magcal_eval_t;
 
 typedef struct {
-    float    v[MAGCAL_CAPACITY][3];
+    float v[MAGCAL_CAPACITY][3];
     unsigned count;          /* how many of v are filled */
     unsigned next;           /* ring write position */
     unsigned updates;        /* samples ever added */
     unsigned checked;        /* `updates` at the last check */
     unsigned stable;         /* consecutive passing checks */
-    int64_t  last_ms;        /* when the newest sample was added */
+    int64_t last_ms;        /* when the newest sample was added */
     magcal_params_t anchor;  /* the first of the current run of passing checks */
-    magcal_eval_t   last;    /* the latest evaluation's verdict */
-    float    rms;            /* its relative RMS error, -1 before any fit */
+    magcal_eval_t last;    /* the latest evaluation's verdict */
+    float rms;            /* its relative RMS error, -1 before any fit */
 } magcal_t;
 
 void magcal_begin(magcal_t *c);

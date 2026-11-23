@@ -50,10 +50,8 @@ typedef enum {
     FuriHalNfcEventCollision = (1U << 8), /**< A collision has occurred. */
     FuriHalNfcEventTimerFwtExpired = (1U << 9), /**< Frame wait timer has expired. */
     FuriHalNfcEventTimerBlockTxExpired = (1U << 10), /**< Transmission block timer has expired. */
-    FuriHalNfcEventTimeout =
-        (1U << 11), /**< No events have occurred in a specified time period. */
-    FuriHalNfcEventAbortRequest =
-        (1U << 12), /**< User has requested to abort current operation. */
+    FuriHalNfcEventTimeout = (1U << 11), /**< No events have occurred in a specified time period. */
+    FuriHalNfcEventAbortRequest = (1U << 12), /**< User has requested to abort current operation. */
 } FuriHalNfcEvent;
 
 /**
@@ -221,7 +219,7 @@ FuriHalNfcEvent furi_hal_nfc_listener_wait_event(uint32_t timeout_ms);
  * @param[in] tx_bits transmit data size, in bits.
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
-FuriHalNfcError furi_hal_nfc_poller_tx(const uint8_t* tx_data, size_t tx_bits);
+FuriHalNfcError furi_hal_nfc_poller_tx(const uint8_t *tx_data, size_t tx_bits);
 
 /**
  * @brief Receive data in poller mode.
@@ -233,7 +231,7 @@ FuriHalNfcError furi_hal_nfc_poller_tx(const uint8_t* tx_data, size_t tx_bits);
  * @param[out] rx_bits pointer to the variable to hold received data size, in bits.
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
-FuriHalNfcError furi_hal_nfc_poller_rx(uint8_t* rx_data, size_t rx_data_size, size_t* rx_bits);
+FuriHalNfcError furi_hal_nfc_poller_rx(uint8_t *rx_data, size_t rx_data_size, size_t *rx_bits);
 
 /**
  * @brief Transmit data in listener mode.
@@ -242,7 +240,7 @@ FuriHalNfcError furi_hal_nfc_poller_rx(uint8_t* rx_data, size_t rx_data_size, si
  * @param[in] tx_bits transmit data size, in bits.
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
-FuriHalNfcError furi_hal_nfc_listener_tx(const uint8_t* tx_data, size_t tx_bits);
+FuriHalNfcError furi_hal_nfc_listener_tx(const uint8_t *tx_data, size_t tx_bits);
 
 /**
  * @brief Receive data in listener mode.
@@ -254,7 +252,7 @@ FuriHalNfcError furi_hal_nfc_listener_tx(const uint8_t* tx_data, size_t tx_bits)
  * @param[out] rx_bits pointer to the variable to hold received data size, in bits.
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
-FuriHalNfcError furi_hal_nfc_listener_rx(uint8_t* rx_data, size_t rx_data_size, size_t* rx_bits);
+FuriHalNfcError furi_hal_nfc_listener_rx(uint8_t *rx_data, size_t rx_data_size, size_t *rx_bits);
 
 /**
  * @brief Go to sleep in listener mode.
@@ -388,7 +386,7 @@ FuriHalNfcError furi_hal_nfc_iso14443a_poller_trx_short_frame(FuriHalNfcaShortFr
  * @param[in] tx_bits transmit data size, in bits.
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
-FuriHalNfcError furi_hal_nfc_iso14443a_tx_sdd_frame(const uint8_t* tx_data, size_t tx_bits);
+FuriHalNfcError furi_hal_nfc_iso14443a_tx_sdd_frame(const uint8_t *tx_data, size_t tx_bits);
 
 /**
  * Receive ISO14443 (Type A) SDD frame in poller mode.
@@ -400,8 +398,7 @@ FuriHalNfcError furi_hal_nfc_iso14443a_tx_sdd_frame(const uint8_t* tx_data, size
  * @param[in] rx_bits pointer to the variable to hold received data size, in bits.
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
-FuriHalNfcError
-    furi_hal_nfc_iso14443a_rx_sdd_frame(uint8_t* rx_data, size_t rx_data_size, size_t* rx_bits);
+FuriHalNfcError furi_hal_nfc_iso14443a_rx_sdd_frame(uint8_t *rx_data, size_t rx_data_size, size_t *rx_bits);
 
 /**
  * @brief Transmit ISO14443 (Type A) frame with custom parity bits in poller mode.
@@ -413,8 +410,7 @@ FuriHalNfcError
  * @param[in] tx_bits transmit data size, in bits.
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
-FuriHalNfcError
-    furi_hal_nfc_iso14443a_poller_tx_custom_parity(const uint8_t* tx_data, size_t tx_bits);
+FuriHalNfcError furi_hal_nfc_iso14443a_poller_tx_custom_parity(const uint8_t *tx_data, size_t tx_bits);
 
 /**
  * @brief Set ISO14443 (Type A) collision resolution parameters in listener mode.
@@ -428,10 +424,7 @@ FuriHalNfcError
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
 FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
-    uint8_t* uid,
-    uint8_t uid_len,
-    uint8_t* atqa,
-    uint8_t sak);
+    uint8_t *uid, uint8_t uid_len, uint8_t *atqa, uint8_t sak);
 
 /**
  * @brief Transmit ISO14443 (Type A) frame with custom parity bits in listener mode.
@@ -442,9 +435,7 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
  * @returns FuriHalNfcErrorNone on success, any other error code on failure.
  */
 FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
-    const uint8_t* tx_data,
-    const uint8_t* tx_parity,
-    size_t tx_bits);
+    const uint8_t *tx_data, const uint8_t *tx_parity, size_t tx_bits);
 
 /** Send ISO15693 SOF in listener mode
  *
@@ -464,12 +455,8 @@ FuriHalNfcError furi_hal_nfc_iso15693_listener_tx_sof(void);
  * @param[in] sys_code System code from SYS_C block
  * @returns NfcErrorNone on success, any other error code on failure.
 */
-FuriHalNfcError furi_hal_nfc_felica_listener_set_sensf_res_data(
-    const uint8_t* idm,
-    const uint8_t idm_len,
-    const uint8_t* pmm,
-    const uint8_t pmm_len,
-    const uint16_t sys_code);
+FuriHalNfcError furi_hal_nfc_felica_listener_set_sensf_res_data(const uint8_t *idm, const uint8_t idm_len,
+    const uint8_t *pmm, const uint8_t pmm_len, const uint16_t sys_code);
 
 #ifdef __cplusplus
 }

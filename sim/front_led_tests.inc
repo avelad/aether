@@ -6,15 +6,21 @@ static bool front_led_wait(bool on)
     const int limit = on ? 1800 : 500;
     for (int i = 0; i < limit; i++) {
         settle(1);
-        if (board_sim_front_led_on() == on) return true;
+        if (board_sim_front_led_on() == on) {
+            return true;
+        }
     }
     return false;
 }
 
 static int run_front_led_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
-    if (!os_app_count()) return 1;
+    for (int f = 0; f < 3000 && !os_app_count(); f++) {
+        settle(1);
+    }
+    if (!os_app_count()) {
+        return 1;
+    }
     const int before = s_story_fail;
     const bool supported = board_info()->target != BOARD_TARGET_T_DISPLAY_P4;
     os_i18n_set_lang(OS_LANG_EN);
@@ -55,27 +61,33 @@ static int run_front_led_test(void)
     settle(30);  /* Hit-test only after the new keypad has been laid out. */
     lock_test_swipe();
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "PIN notice", "", "pin");
-    step("wrong PIN leaves the reminder pending", lock_test_touch("111111") &&
-         os_lock_is_locked() && screen_says(lv_layer_top(), "Incorrect PIN") &&
-         front_led_wait(supported));
-    step("correct PIN acknowledges through real touch input", lock_test_touch("123456") &&
-         !os_lock_is_locked() && front_led_wait(false));
-    lock_test_clear(); os_lock_set_pin("");
+    step("wrong PIN leaves the reminder pending", lock_test_touch("111111") && os_lock_is_locked() &&
+                                                      screen_says(lv_layer_top(), "Incorrect PIN") &&
+                                                      front_led_wait(supported));
+    step("correct PIN acknowledges through real touch input",
+        lock_test_touch("123456") && !os_lock_is_locked() && front_led_wait(false));
+    lock_test_clear();
+    os_lock_set_pin("");
 
     os_lock_lock();
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "First cycle", "", "cycle");
     front_led_wait(supported);
     front_led_wait(false);  /* Start the next cycle during the long off gap. */
-    os_lock_unlock(); os_lock_lock();
+    os_lock_unlock();
+    os_lock_lock();
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Fresh cycle", "", "cycle");
     const int64_t fresh_at = esp_timer_get_time();
     bool fresh = !supported;
     while (supported && esp_timer_get_time() - fresh_at < 300000) {
         settle(1);
-        if (board_sim_front_led_on()) { fresh = true; break; }
+        if (board_sim_front_led_on()) {
+            fresh = true;
+            break;
+        }
     }
     step("unlock and a new arrival start a fresh pulse immediately", fresh);
-    os_lock_unlock(); lock_test_clear();
+    os_lock_unlock();
+    lock_test_clear();
 
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "In use", "", "use");
     settle(100);
@@ -94,7 +106,10 @@ static int run_front_led_test(void)
     front_led_wait(false);
     for (int i = 0; supported && i < 1800; i++) {
         settle(1);
-        if (board_sim_front_led_on()) { next_pulse = true; break; }
+        if (board_sim_front_led_on()) {
+            next_pulse = true;
+            break;
+        }
     }
     step("automatic screen wake keeps the reminder", next_pulse);
     os_lock_unlock();
@@ -104,19 +119,22 @@ static int run_front_led_test(void)
     /* Wrap and compaction must leave only the surviving notice pending. */
     os_lock_lock();
     for (int i = 0; i < 20; i++) {
-        char ref[16]; snprintf(ref, sizeof ref, "led-%d", i);
+        char ref[16];
+        snprintf(ref, sizeof ref, "led-%d", i);
         os_notify_post_ref("lock-test-a", OS_NOTE_INFO, ref, "", ref);
     }
     os_notify_drop_ref("lock-test-a", "led-7");
     step("wrapped ring remains pending", front_led_wait(supported));
     os_lock_unlock();
     step("unlock acknowledges a compacted wrapped ring", front_led_wait(false));
-    os_lock_lock(); settle(100);
+    os_lock_lock();
+    settle(100);
     step("old wrapped entries do not reactivate", !board_sim_front_led_on());
-    os_lock_unlock(); lock_test_clear();
+    os_lock_unlock();
+    lock_test_clear();
     board_front_led_quiesce();
     step("shutdown disables the output and rejects later writes",
-         !board_front_led_available() && !board_front_led_set(true) && !board_sim_front_led_on());
+        !board_front_led_available() && !board_front_led_set(true) && !board_sim_front_led_on());
     printf("front LED: %d failures\n", s_story_fail - before);
     return s_story_fail != before;
 }

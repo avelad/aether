@@ -27,27 +27,27 @@ typedef enum {
 } walkie_tx_state_t;
 
 typedef struct {
-    int      channel;     /* 1..16                                          */
-    int      ctcss;       /* 0 = none, 1..38                                */
-    int      squelch;     /* 0 = open (monitor), 1..9                       */
-    int      power;       /* 0 low, 1 medium, 2 high                        */
-    int      timeout_s;   /* 0 = none                                       */
-    bool     roger;       /* a beep at the end of a transmission            */
+    int channel;     /* 1..16                                          */
+    int ctcss;       /* 0 = none, 1..38                                */
+    int squelch;     /* 0 = open (monitor), 1..9                       */
+    int power;       /* 0 low, 1 medium, 2 high                        */
+    int timeout_s;   /* 0 = none                                       */
+    bool roger;       /* a beep at the end of a transmission            */
 } walkie_cfg_t;
 
 typedef struct {
-    bool     radio_ok;    /* the LR2021 is ours and streaming               */
-    bool     open;        /* squelch open                                   */
-    bool     audible;     /* open AND the code matches: the speaker is on   */
-    bool     mesh_paused;
-    float    level_db;    /* in-channel power, dBFS, smoothed               */
-    float    floor_db;    /* the learned noise floor                        */
-    int      heard;       /* CTCSS tone on the channel now, 0 = none        */
+    bool radio_ok;    /* the LR2021 is ours and streaming               */
+    bool open;        /* squelch open                                   */
+    bool audible;     /* open AND the code matches: the speaker is on   */
+    bool mesh_paused;
+    float level_db;    /* in-channel power, dBFS, smoothed               */
+    float floor_db;    /* the learned noise floor                        */
+    int heard;       /* CTCSS tone on the channel now, 0 = none        */
     walkie_tx_state_t tx;
     uint32_t tx_ms;       /* time since the key went down                   */
-    float    tx_level;    /* microphone peak 0..1, a deviation meter        */
-    bool     timed_out;   /* the time-out ended the last transmission       */
-    bool     tx_failed;   /* the last attempt never got on air              */
+    float tx_level;    /* microphone peak 0..1, a deviation meter        */
+    bool timed_out;   /* the time-out ended the last transmission       */
+    bool tx_failed;   /* the last attempt never got on air              */
     uint32_t overflows;   /* I/Q blocks dropped because DSP fell behind     */
 } walkie_status_t;
 

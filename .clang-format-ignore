@@ -1,0 +1,15 @@
+# Generated or data-only sources clang-format leaves alone: regenerate them
+# from their tool instead of reformatting.
+components/assets/*
+components/assets/include/*
+components/maptile/maptile.c
+components/meshtastic/mesh_hw_model.c
+components/os_air_marker/aircraft_markers.inc
+components/app_meshtastic/heart_icons.h
+sim/sdkconfig_lv.h
+test/host/fixtures/*
+# Third-party code vendored verbatim, and fetched trees.
+components/odid/libopendroneid/*
+libraries/*
+managed_components/*
+coproc/firmware/managed_components/*

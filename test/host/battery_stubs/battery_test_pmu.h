@@ -17,7 +17,8 @@ struct BatteryTestPmu {
     bool configure_ok = true, enable_ok = true, write_ok = true;
     int reads = 0, hard_resets = 0, setups = 0, level_reads = 0;
     Pmu::ChargeProfile profile;
-    BatteryTestPmu() {
+    BatteryTestPmu()
+    {
         status.battery_present = true;
         status.charge = Pmu::ChargeStatus::kNotCharging;
     }

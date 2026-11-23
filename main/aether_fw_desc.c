@@ -25,11 +25,11 @@
 #endif
 
 const __attribute__((section(".rodata_custom_desc"), used)) aether_fw_desc_t aether_fw_desc = {
-    .magic          = AETHER_FW_DESC_MAGIC,
-    .format         = AETHER_FW_DESC_FORMAT,
-    .board          = AETHER_BOARD,
-    .coproc_chip    = AETHER_CP_CHIP,
+    .magic = AETHER_FW_DESC_MAGIC,
+    .format = AETHER_FW_DESC_FORMAT,
+    .board = AETHER_BOARD,
+    .coproc_chip = AETHER_CP_CHIP,
     .coproc_version = AETHER_CP_VERSION,
     .coproc_elf_sha = AETHER_CP_SHA,
-    .coproc_size    = AETHER_CP_SIZE,
+    .coproc_size = AETHER_CP_SIZE,
 };

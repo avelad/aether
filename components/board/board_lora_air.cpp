@@ -55,7 +55,10 @@ static board_air868_sink s_sink;
 static void *s_ctx;
 static volatile uint32_t s_detections;
 
-static bool ok(lr20xx_status_t s) { return s == LR20XX_STATUS_OK; }
+static bool ok(lr20xx_status_t s)
+{
+    return s == LR20XX_STATUS_OK;
+}
 
 static bool configure_fsk(usp_cpp_bus_driver::Lr20xx &r)
 {
@@ -79,27 +82,27 @@ static bool configure_fsk(usp_cpp_bus_driver::Lr20xx &r)
     /* The word sits at the end of the eight bytes; 16 bits of it are used. */
     const uint8_t sync[LR20XX_RADIO_FSK_SYNCWORD_LENGTH] = {0, 0, 0, 0, 0, 0, 0x55, 0x99};
 
-    const lr20xx_radio_common_front_end_calibration_value_t cal = {
-        LR20XX_RADIO_COMMON_RX_PATH_LF, kHz};
+    const lr20xx_radio_common_front_end_calibration_value_t cal = {LR20XX_RADIO_COMMON_RX_PATH_LF, kHz};
     r.Invoke(lr20xx_system_clear_errors);
     const bool good =
         ok(r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC)) &&
         ok(r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE)) &&
         ok(r.Invoke(lr20xx_radio_common_set_pkt_type, LR20XX_RADIO_COMMON_PKT_TYPE_FSK)) &&
         ok(r.Invoke(lr20xx_radio_common_set_rx_path, LR20XX_RADIO_COMMON_RX_PATH_LF,
-                    LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7)) &&
+            LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7)) &&
         ok(r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1)) &&
         ok(r.Invoke(lr20xx_radio_common_set_rf_freq, kHz)) &&
         ok(r.Invoke(lr20xx_radio_fsk_set_modulation_params, &m)) &&
         ok(r.Invoke(lr20xx_radio_fsk_set_packet_params, &p)) &&
-        ok(r.Invoke(lr20xx_radio_fsk_set_syncword, sync, (uint8_t)16,
-                    LR20XX_RADIO_FSK_SYNCWORD_MSBF)) &&
+        ok(r.Invoke(lr20xx_radio_fsk_set_syncword, sync, (uint8_t)16, LR20XX_RADIO_FSK_SYNCWORD_MSBF)) &&
         ok(r.Invoke(lr20xx_radio_fifo_clear_rx)) &&
         ok(r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK)) &&
         ok(r.Invoke(lr20xx_radio_common_set_rx_with_timeout_in_rtc_step, (uint32_t)0xFFFFFF));
     lr20xx_system_errors_t err = 0;
     r.Invoke(lr20xx_system_get_errors, &err);
-    if (!good || err) ESP_LOGW(TAG, "fsk: %s, chip errors 0x%04X", good ? "ok" : "FAILED", err);
+    if (!good || err) {
+        ESP_LOGW(TAG, "fsk: %s, chip errors 0x%04X", good ? "ok" : "FAILED", err);
+    }
     return good;
 }
 
@@ -131,7 +134,9 @@ static bool configure_lora(usp_cpp_bus_driver::Lr20xx &r)
         ok(r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE)) &&
         ok(r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK)) &&
         ok(r.Invoke(lr20xx_radio_fifo_clear_rx)) && r.StartReceive(0);
-    if (!good) ESP_LOGW(TAG, "lora: FAILED");
+    if (!good) {
+        ESP_LOGW(TAG, "lora: FAILED");
+    }
     return good;
 }
 
@@ -141,10 +146,14 @@ static bool poll_fsk(usp_cpp_bus_driver::Lr20xx &r, uint8_t *buf)
     lr20xx_system_stat1_t s1 = {};
     lr20xx_system_stat2_t s2 = {};
     lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
-    if (!ok(r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq))) return false;
+    if (!ok(r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq))) {
+        return false;
+    }
     if (!(irq & LR20XX_SYSTEM_IRQ_RX_DONE)) {
         /* Sync and preamble flags pile up between packets; clear what is not ours. */
-        if (irq) r.Invoke(lr20xx_system_clear_irq_status, irq);
+        if (irq) {
+            r.Invoke(lr20xx_system_clear_irq_status, irq);
+        }
         return true;
     }
     r.Invoke(lr20xx_system_clear_irq_status, irq);
@@ -156,34 +165,43 @@ static bool poll_fsk(usp_cpp_bus_driver::Lr20xx &r, uint8_t *buf)
     /* Continuous receive queues packets while we read: take them whole, and
      * drop a partial one rather than drift out of step with the boundaries. */
     while (level >= kChips && !s_stop) {
-        if (!ok(r.Invoke(lr20xx_radio_fifo_read_rx, buf, kChips))) break;
+        if (!ok(r.Invoke(lr20xx_radio_fifo_read_rx, buf, kChips))) {
+            break;
+        }
         level = (uint16_t)(level - kChips);
         s_detections = s_detections + 1;
-        if (s_sink) s_sink(s_ctx, BOARD_AIR868_FSK, buf, kChips, rssi_x2, 0);
+        if (s_sink) {
+            s_sink(s_ctx, BOARD_AIR868_FSK, buf, kChips, rssi_x2, 0);
+        }
     }
-    if (level) r.Invoke(lr20xx_radio_fifo_clear_rx);
+    if (level) {
+        r.Invoke(lr20xx_radio_fifo_clear_rx);
+    }
     return true;
 }
 
 static bool poll_lora(usp_cpp_bus_driver::Lr20xx &r, uint8_t *buf)
 {
-    static constexpr lr20xx_system_irq_mask_t kBad = (lr20xx_system_irq_mask_t)(
-        LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LEN_ERROR |
-        LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
+    static constexpr lr20xx_system_irq_mask_t kBad =
+        (lr20xx_system_irq_mask_t)(LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LEN_ERROR |
+                                   LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
     lr20xx_system_stat1_t s1 = {};
     lr20xx_system_stat2_t s2 = {};
     lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
-    if (!ok(r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq))) return false;
-    if (!(irq & (LR20XX_SYSTEM_IRQ_RX_DONE | kBad))) return true;
+    if (!ok(r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq))) {
+        return false;
+    }
+    if (!(irq & (LR20XX_SYSTEM_IRQ_RX_DONE | kBad))) {
+        return true;
+    }
     s_detections = s_detections + 1;
     lr20xx_radio_lora_packet_status_t ps = {};
     const bool got = (irq & LR20XX_SYSTEM_IRQ_RX_DONE) && !(irq & kBad) &&
-                     ok(r.Invoke(lr20xx_radio_lora_get_packet_status, &ps)) &&
-                     ps.packet_length_bytes && r.ReadBuffer(buf, ps.packet_length_bytes);
+                     ok(r.Invoke(lr20xx_radio_lora_get_packet_status, &ps)) && ps.packet_length_bytes &&
+                     r.ReadBuffer(buf, ps.packet_length_bytes);
     if (got && s_sink) {
         const int16_t rssi_x2 = (int16_t)(ps.rssi_pkt_in_dbm * 2 - ps.rssi_pkt_half_dbm_count);
-        s_sink(s_ctx, BOARD_AIR868_LORA, buf, ps.packet_length_bytes, rssi_x2,
-               (int8_t)ps.snr_pkt_raw);
+        s_sink(s_ctx, BOARD_AIR868_LORA, buf, ps.packet_length_bytes, rssi_x2, (int8_t)ps.snr_pkt_raw);
     }
     r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
     r.Invoke(lr20xx_radio_fifo_clear_rx);
@@ -217,7 +235,9 @@ static void air_task(void *)
     bool waiting_said = false;
     while (!s_stop) {
         if (!board_lora_lend_take_background()) {
-            if (!waiting_said) ESP_LOGI(TAG, "waiting for the LR2021");
+            if (!waiting_said) {
+                ESP_LOGI(TAG, "waiting for the LR2021");
+            }
             waiting_said = true;
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
@@ -225,18 +245,22 @@ static void air_task(void *)
         waiting_said = false;
         auto &r = *board_lora_lend_chip();
         ESP_LOGI(TAG, "listening on 868.2 MHz (%s), %s antenna",
-                 s_mode == BOARD_AIR868_FSK ? "FLARM + ADS-L" : "FANET",
-                 board_lora_antenna() == BOARD_ANT_EXTERNAL ? "external" : "internal");
+            s_mode == BOARD_AIR868_FSK ? "FLARM + ADS-L" : "FANET",
+            board_lora_antenna() == BOARD_ANT_EXTERNAL ? "external" : "internal");
         s_listening = true;
         while (!s_stop && !board_lora_lend_yield_wanted()) {
-            if (listen(r)) break;
+            if (listen(r)) {
+                break;
+            }
             faults++;
             ESP_LOGW(TAG, "receiver fault, reconfiguring (%lu)", (unsigned long)faults);
             vTaskDelay(pdMS_TO_TICKS(50));
         }
         s_listening = false;
         board_lora_lend_give();
-        if (!s_stop) ESP_LOGI(TAG, "yielded the LR2021 to an app");
+        if (!s_stop) {
+            ESP_LOGI(TAG, "yielded the LR2021 to an app");
+        }
     }
     ESP_LOGI(TAG, "stopped: %lu detections", (unsigned long)s_detections);
     s_task = NULL;
@@ -250,8 +274,12 @@ extern "C" bool board_lora_air868_available(void)
 
 extern "C" bool board_lora_air868_start(board_air868_mode_t mode, board_air868_sink sink, void *ctx)
 {
-    if (s_on) return s_mode == mode;
-    if (s_task || !sink || !board_lora_air868_available() || !board_lora_lend_chip()) return false;
+    if (s_on) {
+        return s_mode == mode;
+    }
+    if (s_task || !sink || !board_lora_air868_available() || !board_lora_lend_chip()) {
+        return false;
+    }
     s_mode = mode;
     s_sink = sink;
     s_ctx = ctx;
@@ -268,15 +296,30 @@ extern "C" bool board_lora_air868_start(board_air868_mode_t mode, board_air868_s
 
 extern "C" void board_lora_air868_stop(void)
 {
-    if (!s_on) return;
+    if (!s_on) {
+        return;
+    }
     s_on = false;
     s_stop = true;
     /* A poll is a tick, a wait for the radio 100 ms. */
-    for (int i = 0; i < 200 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
-    if (s_task) ESP_LOGW(TAG, "receiver task did not stop");
+    for (int i = 0; i < 200 && s_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (s_task) {
+        ESP_LOGW(TAG, "receiver task did not stop");
+    }
     s_sink = nullptr;
 }
 
-extern "C" bool board_lora_air868_running(void) { return s_on; }
-extern "C" bool board_lora_air868_listening(void) { return s_listening; }
-extern "C" uint32_t board_lora_air868_detections(void) { return s_detections; }
+extern "C" bool board_lora_air868_running(void)
+{
+    return s_on;
+}
+extern "C" bool board_lora_air868_listening(void)
+{
+    return s_listening;
+}
+extern "C" uint32_t board_lora_air868_detections(void)
+{
+    return s_detections;
+}

@@ -1,7 +1,6 @@
 #include "os_front_led_policy.h"
 
-bool os_front_led_policy_step(os_front_led_policy_t *p, bool pending,
-                              uint32_t now_ms, uint32_t *wait_ms)
+bool os_front_led_policy_step(os_front_led_policy_t *p, bool pending, uint32_t now_ms, uint32_t *wait_ms)
 {
     if (!pending) {
         p->active = false;

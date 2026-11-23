@@ -10,7 +10,10 @@ static net_status_t wifi;
 static unsigned wifi_reads;
 static const char *device_name = "AIR Lab / 42!";
 
-const char *os_setup_device_name(void) { return device_name; }
+const char *os_setup_device_name(void)
+{
+    return device_name;
+}
 bool svc_net_wifi_status(net_status_t *out)
 {
     ++wifi_reads;

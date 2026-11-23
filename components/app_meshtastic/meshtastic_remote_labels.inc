@@ -1,4 +1,7 @@
-static const struct { const char *name; int label; } REMOTE_LABELS[] = {
+static const struct {
+    const char *name;
+    int label;
+} REMOTE_LABELS[] = {
     {"adc_voltage_ch0", R_F_ADC_VOLTAGE_CH0},
     {"adc_voltage_ch1", R_F_ADC_VOLTAGE_CH1},
     {"adc_voltage_ch2", R_F_ADC_VOLTAGE_CH2},

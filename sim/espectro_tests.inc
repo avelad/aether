@@ -7,10 +7,14 @@ void board_sim_spectrum_carrier(uint32_t hz);
 
 static lv_obj_t *espectro_canvas(lv_obj_t *o)
 {
-    if (lv_obj_check_type(o, &lv_canvas_class)) return o;
+    if (lv_obj_check_type(o, &lv_canvas_class)) {
+        return o;
+    }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
         lv_obj_t *found = espectro_canvas(lv_obj_get_child(o, i));
-        if (found) return found;
+        if (found) {
+            return found;
+        }
     }
     return NULL;
 }
@@ -18,11 +22,12 @@ static lv_obj_t *espectro_canvas(lv_obj_t *o)
 static void espectro_shot(int wide, const char *name)
 {
     const char *dir = getenv("AETHER_ESPECTRO_SHOTS");
-    if (!dir) return;
+    if (!dir) {
+        return;
+    }
     char path[512];
     snprintf(path, sizeof path, "%s/%s-%s-%s.bmp", dir,
-             getenv("AETHER_PANEL") ? getenv("AETHER_PANEL") : "amoled",
-             wide ? "landscape" : "portrait", name);
+        getenv("AETHER_PANEL") ? getenv("AETHER_PANEL") : "amoled", wide ? "landscape" : "portrait", name);
     settle(15);
     step("capture Espectro", os_ui_sim_screenshot(path));
 }
@@ -30,8 +35,12 @@ static void espectro_shot(int wide, const char *name)
 static bool espectro_tap_text(const char *text, int64_t *longest)
 {
     lv_obj_t *label = find_by_text(lv_screen_active(), text);
-    if (!label) label = find_by_text(lv_layer_top(), text);
-    if (!label) return false;
+    if (!label) {
+        label = find_by_text(lv_layer_top(), text);
+    }
+    if (!label) {
+        return false;
+    }
     lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
     lv_obj_update_layout(label);
     lv_area_t area;
@@ -39,31 +48,45 @@ static bool espectro_tap_text(const char *text, int64_t *longest)
     const int x = (area.x1 + area.x2) / 2, y = (area.y1 + area.y2) / 2;
     os_ui_sim_touch(x, y, true);
     for (int frame = 0; frame < 140; frame++) {
-        if (frame == 40) os_ui_sim_touch(x, y, false);
+        if (frame == 40) {
+            os_ui_sim_touch(x, y, false);
+        }
         const int64_t started = esp_timer_get_time();
         settle(1);
         const int64_t elapsed = esp_timer_get_time() - started;
-        if (elapsed > *longest) *longest = elapsed;
+        if (elapsed > *longest) {
+            *longest = elapsed;
+        }
     }
     return true;
 }
 
 static bool espectro_wide(void)
 {
-    return lv_display_get_horizontal_resolution(NULL) >
-           lv_display_get_vertical_resolution(NULL);
+    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 }
 
 /* Pause and Options are icons on the bar, both ways up. */
-static const char *espectro_options(void) { return LV_SYMBOL_SETTINGS; }
-static const char *espectro_pause(void)   { return LV_SYMBOL_PAUSE; }
-static const char *espectro_resume(void)  { return LV_SYMBOL_PLAY; }
+static const char *espectro_options(void)
+{
+    return LV_SYMBOL_SETTINGS;
+}
+static const char *espectro_pause(void)
+{
+    return LV_SYMBOL_PAUSE;
+}
+static const char *espectro_resume(void)
+{
+    return LV_SYMBOL_PLAY;
+}
 
 /* The vertical centre of the control that carries this text, or -1. */
 static int espectro_mid_y(const char *text)
 {
     lv_obj_t *l = find_by_text(lv_screen_active(), text);
-    if (!l) return -1;
+    if (!l) {
+        return -1;
+    }
     lv_obj_update_layout(l);
     lv_area_t a;
     lv_obj_get_coords(l, &a);
@@ -75,10 +98,9 @@ static void espectro_change_band(const char *from, const char *to)
     const bool wide = espectro_wide();
     int64_t longest = 0;
     step("tap the band selector for a return trip",
-         espectro_tap_text(wide ? from : espectro_options(), &longest));
+        espectro_tap_text(wide ? from : espectro_options(), &longest));
     step("tap the band on the options sheet", espectro_tap_text(to, &longest));
-    printf("Espectro transition to %s: longest UI pass %lld us\n", to,
-           (long long)longest);
+    printf("Espectro transition to %s: longest UI pass %lld us\n", to, (long long)longest);
     step("the simulator keeps responding within 100 ms during the change", longest < 100000);
     step("band selection closes its sheet", !os_modal_is_open());
 }
@@ -97,9 +119,11 @@ static bool espectro_sweep_is(uint32_t first, uint32_t last, uint16_t n)
 /* The app looks at the hardware once a second and the shell's gates do too,
  * so a change is waited for by the condition, up to three seconds of wall
  * clock, never by a frame count. */
-#define ESPECTRO_WAIT(cond) do { \
+#define ESPECTRO_WAIT(cond)                                    \
+    do {                                                       \
         const int64_t until_ = esp_timer_get_time() + 3000000; \
-        while (!(cond) && esp_timer_get_time() < until_) settle(10); \
+        while (!(cond) && esp_timer_get_time() < until_)       \
+            settle(10);                                        \
     } while (0)
 
 bool esp_nets_lane(void);
@@ -111,55 +135,70 @@ uint16_t esp_occ_top_permille(void);
  * the LR2021's dBm band. Starts with no keyboard and band 0 open. */
 static void espectro_lr2021_occupancy(int wide)
 {
-    os_ui_set_rotation_mode(wide ? 90 : 0); settle(80);
-    os_app_open("launcher"); settle(40);
+    os_ui_set_rotation_mode(wide ? 90 : 0);
+    settle(80);
+    os_app_open("launcher");
+    settle(40);
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0); nvs_set_i32(h, "nets", 1);
-        nvs_commit(h); nvs_close(h);
+        nvs_set_i32(h, "band", 0);
+        nvs_set_i32(h, "view", 0);
+        nvs_set_i32(h, "nets", 1);
+        nvs_commit(h);
+        nvs_close(h);
     }
-    os_app_open("espectro"); settle(80);
+    os_app_open("espectro");
+    settle(80);
     step("no keyboard: 2.4 GHz occupancy runs on the LR2021",
-         board_lora_occ_running() && !board_nrf_running() && says("LR2021") &&
-         espectro_sweep_is(2400000000u, 2525000000u, 126));
+        board_lora_occ_running() && !board_nrf_running() && says("LR2021") &&
+            espectro_sweep_is(2400000000u, 2525000000u, 126));
     board_nrf_snapshot_t o;
     step("the LR2021 fills the occupancy snapshot",
-         board_lora_occ_read(&o) && o.running && o.denom > 0 && o.max_permille > 0);
+        board_lora_occ_read(&o) && o.running && o.denom > 0 && o.max_permille > 0);
     step("the measured room fits the absolute scale's first step",
-         board_lora_occ_read(&o) && o.max_permille <= 100 && esp_occ_top_permille() == 100);
+        board_lora_occ_read(&o) && o.max_permille <= 100 && esp_occ_top_permille() == 100);
     /* A crowded room: channel 6 busy on ~18 % of slots. The absolute top
      * must hold the busiest channel instead of clipping it. */
     setenv("AETHER_SIM_24_BUSY", "18", 1);
-    os_app_open("launcher"); settle(20);
-    os_app_open("espectro"); settle(80);
+    os_app_open("launcher");
+    settle(20);
+    os_app_open("espectro");
+    settle(80);
     ESPECTRO_WAIT(board_lora_occ_read(&o) && o.max_permille > 100 && esp_occ_top_permille() > 100);
     step("a crowded room steps the absolute top to hold the busiest channel",
-         board_lora_occ_read(&o) && o.max_permille > 100 &&
-         esp_occ_top_permille() == 200 && o.max_permille <= esp_occ_top_permille());
+        board_lora_occ_read(&o) && o.max_permille > 100 && esp_occ_top_permille() == 200 &&
+            o.max_permille <= esp_occ_top_permille());
     espectro_shot(wide, "lr2021-occupancy-crowded");
-    step("waterfall", click_text("Cascada")); settle(80);
+    step("waterfall", click_text("Cascada"));
+    settle(80);
     espectro_shot(wide, "lr2021-occupancy-crowded-waterfall");
-    step("bars", click_text("Barras")); settle(20);
+    step("bars", click_text("Barras"));
+    settle(20);
     unsetenv("AETHER_SIM_24_BUSY");
-    os_app_open("launcher"); settle(20);
-    os_app_open("espectro"); settle(80);
+    os_app_open("launcher");
+    settle(20);
+    os_app_open("espectro");
+    settle(80);
     step("a new history starts back at the first step", esp_occ_top_permille() == 100);
     step("the Wi-Fi fixture fills the lane", esp_nets_lane());
     step("the telemetry names who covers the channel",
-         !says("Sin receptor Wi-Fi") && !says("Ninguna en 2,4 GHz"));
+        !says("Sin receptor Wi-Fi") && !says("Ninguna en 2,4 GHz"));
     espectro_shot(wide, "lr2021-occupancy");
-    step("waterfall", click_text("Cascada")); settle(80);
+    step("waterfall", click_text("Cascada"));
+    settle(80);
     espectro_shot(wide, "lr2021-occupancy-waterfall");
-    step("bars", click_text("Barras")); settle(20);
-    step("open Options", click_text(espectro_options())); settle(20);
+    step("bars", click_text("Barras"));
+    settle(20);
+    step("open Options", click_text(espectro_options()));
+    settle(20);
     step("the LR2021 offers a threshold, not a cadence",
-         says("Umbral") && says("-80 dBm") && !says("Cadencia"));
+        says("Umbral") && says("-80 dBm") && !says("Cadencia"));
     /* Every group keeps its chips: the sheet's table once ran out at 16 and
      * the last groups came up empty. */
     step("every group of the sheet has its chips",
-         says("Absoluta") && says("ISM") && (wide || says("Ocultar")));
+        says("Absoluta") && says("ISM") && (wide || says("Ocultar")));
     step("its footnote says what the threshold means and what it costs",
-         says("-64 dBm es el fijo del nRF24") && says("Meshtastic"));
+        says("-64 dBm es el fijo del nRF24") && says("Meshtastic"));
     espectro_shot(wide, "lr2021-occupancy-options");
     {
         const int f0 = s_audit_bad, c0 = s_clip_bad;
@@ -167,11 +206,13 @@ static void espectro_lr2021_occupancy(int wide)
         check_clipping(lv_layer_top(), "espectro");
         step("occupancy options text fits", f0 == s_audit_bad && c0 == s_clip_bad);
     }
-    step("pick -64 dBm", click_text("-64 dBm")); settle(5);
-    step("a new threshold starts a new window",
-         board_lora_occ_read(&o) && o.denom < 40);
-    step("pick -80 dBm again", click_text("-80 dBm")); settle(5);
-    os_modal_close(); settle(20);
+    step("pick -64 dBm", click_text("-64 dBm"));
+    settle(5);
+    step("a new threshold starts a new window", board_lora_occ_read(&o) && o.denom < 40);
+    step("pick -80 dBm again", click_text("-80 dBm"));
+    settle(5);
+    os_modal_close();
+    settle(20);
     {
         const int f0 = s_audit_bad, c0 = s_clip_bad;
         audit_all_layers("espectro", "es");
@@ -180,19 +221,23 @@ static void espectro_lr2021_occupancy(int wide)
     }
 
     /* The dBm band carries the same layer. */
-    step("open the band sheet", click_text(wide ? "2,4 GHz" : espectro_options())); settle(20);
+    step("open the band sheet", click_text(wide ? "2,4 GHz" : espectro_options()));
+    settle(20);
     step("the dBm band names itself beside occupancy", says("2,4 GHz · dBm"));
-    step("select 2.4 GHz in dBm", click_text("2,4 GHz · dBm")); settle(80);
-    step("2.4 GHz dBm is the LR2021's 101-step sweep",
-         board_lora_spectrum_running() && !board_lora_occ_running() &&
-         espectro_sweep_is(2400000000u, 2500000000u, 101));
+    step("select 2.4 GHz in dBm", click_text("2,4 GHz · dBm"));
+    settle(80);
+    step("2.4 GHz dBm is the LR2021's 101-step sweep", board_lora_spectrum_running() &&
+                                                           !board_lora_occ_running() &&
+                                                           espectro_sweep_is(2400000000u, 2500000000u, 101));
     step("the dBm view reads the networks too", says("Redes aquí") || !wide);
     step("the dBm telemetry names who covers the peak",
-         !says("Sin receptor Wi-Fi") && !says("Ninguna en 2,4 GHz"));
+        !says("Sin receptor Wi-Fi") && !says("Ninguna en 2,4 GHz"));
     espectro_shot(wide, "lr2021-dbm-wifi");
-    step("waterfall", click_text("Cascada")); settle(80);
+    step("waterfall", click_text("Cascada"));
+    settle(80);
     espectro_shot(wide, "lr2021-dbm-wifi-waterfall");
-    step("bars", click_text("Barras")); settle(20);
+    step("bars", click_text("Barras"));
+    settle(20);
     {
         const int f0 = s_audit_bad, c0 = s_clip_bad;
         audit_all_layers("espectro", "es");
@@ -200,44 +245,59 @@ static void espectro_lr2021_occupancy(int wide)
         step("dBm Wi-Fi text fits", f0 == s_audit_bad && c0 == s_clip_bad);
     }
     if (wide) {
-        step("sideways the Wi-Fi switch is on the bar", click_text("Wi-Fi")); settle(20);
+        step("sideways the Wi-Fi switch is on the bar", click_text("Wi-Fi"));
+        settle(20);
     } else {
         step("upright it is in Options", click_text(espectro_options()) && (settle(20), 1) &&
-             says("Redes Wi-Fi") && click_text("Ocultar"));
+                                             says("Redes Wi-Fi") && click_text("Ocultar"));
         settle(20);
         espectro_shot(wide, "lr2021-dbm-options");
-        os_modal_close(); settle(20);
+        os_modal_close();
+        settle(20);
     }
     step("hiding the layer empties the lane", !esp_nets_on() && !esp_nets_lane());
     {
         /* Hidden, not deleted: says() would still find the column's tag. */
         lv_obj_t *tag = find_by_text(lv_screen_active(), "Redes aquí");
-        step("and the telemetry's networks go with it",
-             !tag || lv_obj_is_hidden(lv_obj_get_parent(tag)));
+        step("and the telemetry's networks go with it", !tag || lv_obj_is_hidden(lv_obj_get_parent(tag)));
     }
-    if (wide) click_text("Wi-Fi");
-    else if (click_text(espectro_options())) { settle(20); click_text("Mostrar"); os_modal_close(); }
+    if (wide) {
+        click_text("Wi-Fi");
+    } else if (click_text(espectro_options())) {
+        settle(20);
+        click_text("Mostrar");
+        os_modal_close();
+    }
     settle(20);
     step("showing it brings the lane back", esp_nets_on() && esp_nets_lane());
     step("back to the occupancy band", click_text(wide ? "2,4 GHz · dBm" : espectro_options()));
-    settle(20); click_text("2,4 GHz"); settle(80);
+    settle(20);
+    click_text("2,4 GHz");
+    settle(80);
     step("occupancy again", board_lora_occ_running());
-    os_app_open("launcher"); settle(20);
+    os_app_open("launcher");
+    settle(20);
 }
 
 static void espectro_lr2021_story(void)
 {
     const char *kbd_was = getenv("AETHER_KEYBOARD");
     char kbd_saved[8] = "";
-    if (kbd_was) snprintf(kbd_saved, sizeof kbd_saved, "%s", kbd_was);
+    if (kbd_was) {
+        snprintf(kbd_saved, sizeof kbd_saved, "%s", kbd_was);
+    }
     os_ui_set_rotation_mode(90);
     setenv("AETHER_KEYBOARD", "0", 1);
-    os_app_open("launcher"); settle(150);
+    os_app_open("launcher");
+    settle(150);
     step("LR2021 alone keeps Espectro on Home", os_app_hardware_present(os_app_find("espectro")));
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0); nvs_set_i32(h, "zspan", 0);
-        nvs_commit(h); nvs_close(h);
+        nvs_set_i32(h, "band", 0);
+        nvs_set_i32(h, "view", 0);
+        nvs_set_i32(h, "zspan", 0);
+        nvs_commit(h);
+        nvs_close(h);
     }
     /* The Wi-Fi fixture, which the occupancy story reads: three networks on
      * 1 (two of them) and 11, as a passive survey would list them. */
@@ -250,44 +310,59 @@ static void espectro_lr2021_story(void)
     }
     const char *feed_was = getenv("AETHER_SCAN_FEED");
     setenv("AETHER_SCAN_FEED", "espectro-wifi-feed.txt", 1);
-    os_radio_set(OS_RADIO_WIFI, true); svc_scan_start();
-    settle(600); svc_scan_poll(lv_tick_get());
+    os_radio_set(OS_RADIO_WIFI, true);
+    svc_scan_start();
+    settle(600);
+    svc_scan_poll(lv_tick_get());
     step("the Wi-Fi fixture was observed", svc_scan_networks()->n >= 3);
     espectro_lr2021_occupancy(1);
     espectro_lr2021_occupancy(0);
-    os_ui_set_rotation_mode(90); settle(80);
+    os_ui_set_rotation_mode(90);
+    settle(80);
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0); nvs_set_i32(h, "zspan", 0);
-        nvs_commit(h); nvs_close(h);
+        nvs_set_i32(h, "band", 0);
+        nvs_set_i32(h, "view", 0);
+        nvs_set_i32(h, "zspan", 0);
+        nvs_commit(h);
+        nvs_close(h);
     }
-    os_app_open("espectro"); settle(80);
+    os_app_open("espectro");
+    settle(80);
     step("the keyboard's 2.4 GHz becomes the LR2021's occupancy",
-         board_lora_occ_running() && !board_nrf_running() && says("LR2021") &&
-         espectro_sweep_is(2400000000u, 2525000000u, 126));
-    step("open the band sheet", click_text("2,4 GHz")); settle(20);
+        board_lora_occ_running() && !board_nrf_running() && says("LR2021") &&
+            espectro_sweep_is(2400000000u, 2525000000u, 126));
+    step("open the band sheet", click_text("2,4 GHz"));
+    settle(20);
     step("no keyboard: its panorama is not offered", !says("100–1500 MHz") && says("1,5–2,74 GHz"));
-    step("select the LR2021 panorama", click_text("Panorama")); settle(80);
+    step("select the LR2021 panorama", click_text("Panorama"));
+    settle(80);
     step("100-1500 MHz in one run of 2.5 MHz", espectro_sweep_is(100000000u, 1500000000u, 561));
     espectro_shot(1, "lr2021-panorama");
-    step("open the band sheet", click_text("Panorama")); settle(20);
-    step("select 1.5-2.74 GHz", click_text("1,5–2,74 GHz")); settle(80);
+    step("open the band sheet", click_text("Panorama"));
+    settle(20);
+    step("select 1.5-2.74 GHz", click_text("1,5–2,74 GHz"));
+    settle(80);
     step("1.5-2.74 GHz in 497 steps", espectro_sweep_is(1500000000u, 2740000000u, 497));
     espectro_shot(1, "lr2021-hf");
-    step("open the band sheet", click_text("1,5–2,74 GHz")); settle(20);
-    step("select 433 MHz", click_text("433 MHz")); settle(80);
+    step("open the band sheet", click_text("1,5–2,74 GHz"));
+    settle(20);
+    step("select 433 MHz", click_text("433 MHz"));
+    settle(80);
     step("no keyboard: the LR2021 takes 433 MHz",
-         board_lora_spectrum_running() && says("LR2021") &&
-         espectro_sweep_is(433050000u, 434775000u, 70));
-    step("its footnote names the cost", click_text(espectro_options()) &&
-         says("Es también la radio de Meshtastic, así que Meshtastic se pausa mientras barre."));
-    os_modal_close(); settle(20);
+        board_lora_spectrum_running() && says("LR2021") && espectro_sweep_is(433050000u, 434775000u, 70));
+    step("its footnote names the cost",
+        click_text(espectro_options()) &&
+            says("Es también la radio de Meshtastic, así que Meshtastic se pausa mientras barre."));
+    os_modal_close();
+    settle(20);
     step("the LR2021 offers the zoom", says("Zoom"));
-    step("open the zoom", click_text("Zoom")); settle(80);
+    step("open the zoom", click_text("Zoom"));
+    settle(80);
     board_lora_fft_info_t zi;
     step("the zoom hands the LR2021 from the sweep to its FFT",
-         board_lora_fft_running() && !board_lora_spectrum_running() &&
-         board_lora_fft_read(&zi) && zi.rate_hz == 250000 &&
-         zi.centre_hz >= 433050000u && zi.centre_hz <= 434775000u && says("LR2021"));
+        board_lora_fft_running() && !board_lora_spectrum_running() && board_lora_fft_read(&zi) &&
+            zi.rate_hz == 250000 && zi.centre_hz >= 433050000u && zi.centre_hz <= 434775000u &&
+            says("LR2021"));
     espectro_shot(1, "lr2021-zoom");
     {
         const int f0 = s_audit_bad, c0 = s_clip_bad;
@@ -296,33 +371,38 @@ static void espectro_lr2021_story(void)
         step("zoom text fits and glyphs resolve", f0 == s_audit_bad && c0 == s_clip_bad);
     }
     const uint32_t zc = zi.centre_hz;
-    step("step up by the filter's half-width", click_text(LV_SYMBOL_RIGHT)); settle(30);
+    step("step up by the filter's half-width", click_text(LV_SYMBOL_RIGHT));
+    settle(30);
     step("the window moved 50 kHz", board_lora_fft_read(&zi) && zi.centre_hz == zc + 50000u);
     step("the bar is one row sideways too",
-         abs(espectro_mid_y("Zoom") - espectro_mid_y(LV_SYMBOL_SETTINGS)) <= 2 &&
-         espectro_mid_y(LV_SYMBOL_RIGHT) > espectro_mid_y(LV_SYMBOL_SETTINGS) + 60);
-    step("narrow the span in Options", click_text(espectro_options()) && (settle(20), 1) &&
-         click_text("±62.5 kHz")); settle(30);
-    os_modal_close(); settle(20);
+        abs(espectro_mid_y("Zoom") - espectro_mid_y(LV_SYMBOL_SETTINGS)) <= 2 &&
+            espectro_mid_y(LV_SYMBOL_RIGHT) > espectro_mid_y(LV_SYMBOL_SETTINGS) + 60);
+    step("narrow the span in Options",
+        click_text(espectro_options()) && (settle(20), 1) && click_text("±62.5 kHz"));
+    settle(30);
+    os_modal_close();
+    settle(20);
     step("±62.5 kHz runs at 125 kS/s", board_lora_fft_read(&zi) && zi.rate_hz == 125000);
     espectro_shot(1, "lr2021-zoom-narrow");
-    os_ui_set_rotation_mode(0); settle(80);
+    os_ui_set_rotation_mode(0);
+    settle(80);
     step("upright the zoom keeps the FFT", board_lora_fft_running() && says("CENTRO"));
     espectro_shot(0, "lr2021-zoom");
     {
         const int views = espectro_mid_y("Zoom"), opts = espectro_mid_y(LV_SYMBOL_SETTINGS);
-        step("upright with the zoom the bar is one row",
-             views > 0 && opts > 0 && abs(views - opts) <= 2);
+        step("upright with the zoom the bar is one row", views > 0 && opts > 0 && abs(views - opts) <= 2);
         const int centre = espectro_mid_y("CENTRO"), right = espectro_mid_y(LV_SYMBOL_RIGHT);
         step("upright the zoom's arrows sit in the centre's card, not the bar",
-             right > opts + 60 && centre > opts + 60);
+            right > opts + 60 && centre > opts + 60);
         board_lora_fft_info_t zu;
         const uint32_t before = board_lora_fft_read(&zu) ? zu.centre_hz : 0;
         /* German's words are the widest of the six: the pill must still
          * leave Pause its gap, and Options must end inside the bar. */
         os_i18n_set_lang(OS_LANG_DE);
-        os_app_open("launcher"); settle(40);
-        os_app_open("espectro"); settle(80);
+        os_app_open("launcher");
+        settle(40);
+        os_app_open("espectro");
+        settle(80);
         lv_obj_t *wf = find_by_text(lv_screen_active(), "Wasserfall");
         lv_obj_t *zl = find_by_text(lv_screen_active(), "Zoom");
         lv_obj_t *pl = find_by_text(lv_screen_active(), LV_SYMBOL_PAUSE);
@@ -334,15 +414,17 @@ static void espectro_lr2021_story(void)
             lv_obj_get_coords(lv_obj_get_parent(ol), &oa);
         }
         step("German's views leave Pause its gap and Options inside the bar",
-             wf && zl && pl && ol && za.x2 + OS_CHIP_GAP <= pa.x1 &&
-             oa.x2 <= lv_display_get_horizontal_resolution(NULL) - 16);
+            wf && zl && pl && ol && za.x2 + OS_CHIP_GAP <= pa.x1 &&
+                oa.x2 <= lv_display_get_horizontal_resolution(NULL) - 16);
         espectro_shot(0, "lr2021-zoom-de");
         os_i18n_set_lang(OS_LANG_ES);
-        os_app_open("launcher"); settle(40);
-        os_app_open("espectro"); settle(80);
+        os_app_open("launcher");
+        settle(40);
+        os_app_open("espectro");
+        settle(80);
         step("upright ‹ steps the centre down by the filter's half-width",
-             click_text(LV_SYMBOL_LEFT) && (settle(30), board_lora_fft_read(&zu)) &&
-             before && zu.centre_hz + zu.passband_hz == before);
+            click_text(LV_SYMBOL_LEFT) && (settle(30), board_lora_fft_read(&zu)) && before &&
+                zu.centre_hz + zu.passband_hz == before);
     }
     {
         const int f0 = s_audit_bad, c0 = s_clip_bad;
@@ -350,47 +432,62 @@ static void espectro_lr2021_story(void)
         check_clipping(lv_screen_active(), "espectro");
         step("upright zoom text fits", f0 == s_audit_bad && c0 == s_clip_bad);
     }
-    os_ui_set_rotation_mode(90); settle(80);
-    step("back to the waterfall", click_text("Cascada")); settle(80);
+    os_ui_set_rotation_mode(90);
+    settle(80);
+    step("back to the waterfall", click_text("Cascada"));
+    settle(80);
     step("leaving the zoom gives the LR2021 back to the sweep",
-         !board_lora_fft_running() && board_lora_spectrum_running());
+        !board_lora_fft_running() && board_lora_spectrum_running());
     setenv("AETHER_KEYBOARD", "1", 1);
-    ESPECTRO_WAIT(board_subghz_spectrum_running()); settle(20);
+    ESPECTRO_WAIT(board_subghz_spectrum_running());
+    settle(20);
     step("plugging the keyboard moves 433 MHz to the CC1101",
-         board_subghz_spectrum_running() && !board_lora_spectrum_running() && says("CC1101"));
-    step("open the band sheet", click_text("433 MHz")); settle(20);
+        board_subghz_spectrum_running() && !board_lora_spectrum_running() && says("CC1101"));
+    step("open the band sheet", click_text("433 MHz"));
+    settle(20);
     step("both: the LR2021's views stand beside the keyboard's",
-         says("2,4 GHz · dBm") && says("100–1500 MHz") && says("Panorama"));
+        says("2,4 GHz · dBm") && says("100–1500 MHz") && says("Panorama"));
     espectro_shot(1, "both-bands");
-    step("select the nRF24's 2.4 GHz", click_text("2,4 GHz")); settle(80);
+    step("select the nRF24's 2.4 GHz", click_text("2,4 GHz"));
+    settle(80);
     step("the nRF24 owns 2.4 GHz with the keyboard", board_nrf_running());
     setenv("AETHER_KEYBOARD", "0", 1);
-    ESPECTRO_WAIT(board_lora_spectrum_running()); settle(20);
+    ESPECTRO_WAIT(board_lora_spectrum_running());
+    settle(20);
     step("pulling the keyboard keeps the app and moves occupancy to the LR2021",
-         !strcmp(os_app_current(), "espectro") && !board_nrf_running() &&
-         board_lora_occ_running() && says("LR2021") &&
-         espectro_sweep_is(2400000000u, 2525000000u, 126));
+        !strcmp(os_app_current(), "espectro") && !board_nrf_running() && board_lora_occ_running() &&
+            says("LR2021") && espectro_sweep_is(2400000000u, 2525000000u, 126));
     const int fonts = s_audit_bad, clips = s_clip_bad;
     audit_all_layers("espectro", "es");
     check_clipping(lv_screen_active(), "espectro");
     step("LR2021 text fits and glyphs resolve", fonts == s_audit_bad && clips == s_clip_bad);
     setenv("AETHER_SIM_LORA", "none", 1);
-    ESPECTRO_WAIT(strcmp(os_app_current(), "espectro") != 0); settle(20);
+    ESPECTRO_WAIT(strcmp(os_app_current(), "espectro") != 0);
+    settle(20);
     step("with neither radio Espectro leaves and is off Home",
-         strcmp(os_app_current(), "espectro") != 0 &&
-         !os_app_hardware_present(os_app_find("espectro")));
+        strcmp(os_app_current(), "espectro") != 0 && !os_app_hardware_present(os_app_find("espectro")));
     setenv("AETHER_SIM_LORA", "lr2021", 1);
-    os_app_open("launcher"); settle(50);
-    if (kbd_was) setenv("AETHER_KEYBOARD", kbd_saved, 1);
-    else unsetenv("AETHER_KEYBOARD");
-    if (!feed_was) unsetenv("AETHER_SCAN_FEED");
+    os_app_open("launcher");
+    settle(50);
+    if (kbd_was) {
+        setenv("AETHER_KEYBOARD", kbd_saved, 1);
+    } else {
+        unsetenv("AETHER_KEYBOARD");
+    }
+    if (!feed_was) {
+        unsetenv("AETHER_SCAN_FEED");
+    }
 }
 
 static int run_espectro_test(void)
 {
     s_story_fail = 0;
-    for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
-    if (!os_app_count()) return 1;
+    for (int f = 0; f < 3000 && !os_app_count(); f++) {
+        settle(1);
+    }
+    if (!os_app_count()) {
+        return 1;
+    }
     harness_unlock();
     const os_lang_t lang_was = os_i18n_lang();
     const int rotation_was = os_ui_rotation_mode();
@@ -404,36 +501,48 @@ static int run_espectro_test(void)
         settle(100);
         nvs_handle_t h;
         if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
-            nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0);
-            nvs_commit(h); nvs_close(h);
+            nvs_set_i32(h, "band", 0);
+            nvs_set_i32(h, "view", 0);
+            nvs_commit(h);
+            nvs_close(h);
         }
-        os_app_open("espectro"); settle(80);
+        os_app_open("espectro");
+        settle(80);
         step("open band selector", click_text(wide ? "2,4 GHz" : espectro_options()));
-        settle(20); step("select extended panorama", click_text("Panorama")); settle(100);
+        settle(20);
+        step("select extended panorama", click_text("Panorama"));
+        settle(100);
         uint32_t freqs[576];
         const uint16_t n = board_sim_spectrum_frequencies(freqs, 576);
         step("all 532 frequencies reach the radio", n == 532);
         bool bands = n == 532;
         if (bands) {
-            bands = freqs[0] == 281000000u && freqs[107] == 361000000u &&
-                    freqs[108] == 378000000u && freqs[246] == 481000000u &&
-                    freqs[247] == 749000000u && freqs[531] == 962000000u;
+            bands = freqs[0] == 281000000u && freqs[107] == 361000000u && freqs[108] == 378000000u &&
+                    freqs[246] == 481000000u && freqs[247] == 749000000u && freqs[531] == 962000000u;
             for (int i = 0; i < n; i++) {
                 const uint32_t f = freqs[i];
-                bands = bands && ((f >= 281000000u && f <= 361000000u) ||
-                                 (f >= 378000000u && f <= 481000000u) ||
+                bands =
+                    bands && ((f >= 281000000u && f <= 361000000u) || (f >= 378000000u && f <= 481000000u) ||
                                  (f >= 749000000u && f <= 962000000u));
             }
         }
         step("extended endpoints and excluded gaps match the reference", bands);
         static const uint32_t carriers[] = {
-            350000000u, 378000000u, 480000000u, 749000000u, 950000000u, 962000000u,
+            350000000u,
+            378000000u,
+            480000000u,
+            749000000u,
+            950000000u,
+            962000000u,
         };
         for (unsigned i = 0; i < sizeof carriers / sizeof carriers[0]; i++) {
-            board_sim_spectrum_carrier(carriers[i]); settle(80);
-            char label[32]; snprintf(label, sizeof label, "%u.000 MHz", carriers[i] / 1000000u);
+            board_sim_spectrum_carrier(carriers[i]);
+            settle(80);
+            char label[32];
+            snprintf(label, sizeof label, "%u.000 MHz", carriers[i] / 1000000u);
             step("carrier in the added range remains the visible peak", says(label));
-            step("show waterfall", click_text("Cascada")); settle(80);
+            step("show waterfall", click_text("Cascada"));
+            settle(80);
             lv_obj_t *canvas = espectro_canvas(lv_screen_active());
             const lv_image_dsc_t *image = canvas ? lv_canvas_get_image(canvas) : NULL;
             bool hot = false;
@@ -443,44 +552,54 @@ static int run_espectro_test(void)
                 step("waterfall fits the stage", lv_obj_get_width(canvas) <= lv_obj_get_width(stage));
                 for (uint32_t x = 0; x < image->header.w; x++) {
                     const lv_color32_t c = lv_canvas_get_px(canvas, x, 0);
-                    if (c.red > 180) { hot = true; hot_x = (int)x; }
+                    if (c.red > 180) {
+                        hot = true;
+                        hot_x = (int)x;
+                    }
                 }
             }
             step("the measured peak survives pixel aggregation", hot);
             if (hot_x >= 0) {
-                lv_area_t bounds; lv_obj_get_coords(canvas, &bounds);
+                lv_area_t bounds;
+                lv_obj_get_coords(canvas, &bounds);
                 const int scale = lv_obj_get_width(canvas) / image->header.w;
                 const int x = bounds.x1 + hot_x * scale + scale / 2;
                 tap(x, bounds.y1 + 8, 35);
                 lv_obj_t *reading = find_by_text(lv_screen_active(), label);
                 step("tap pins the strongest actual frequency in the column",
-                     reading && (lv_color_to_u32(lv_obj_get_style_text_color(reading, LV_PART_MAIN)) &
-                                 0xffffff) == 0xe6edf3);
+                    reading && (lv_color_to_u32(lv_obj_get_style_text_color(reading, LV_PART_MAIN)) &
+                                   0xffffff) == 0xe6edf3);
                 tap(x, bounds.y1 + 8, 35);
             }
-            if (i + 1 == sizeof carriers / sizeof carriers[0]) espectro_shot(wide, "waterfall");
-            step("return to bars", click_text("Barras")); settle(20);
+            if (i + 1 == sizeof carriers / sizeof carriers[0]) {
+                espectro_shot(wide, "waterfall");
+            }
+            step("return to bars", click_text("Barras"));
+            settle(20);
         }
         espectro_shot(wide, "bars");
-        step("open waterfall for gap input", click_text("Cascada")); settle(80);
+        step("open waterfall for gap input", click_text("Cascada"));
+        settle(80);
         lv_obj_t *gap_canvas = espectro_canvas(lv_screen_active());
         const lv_image_dsc_t *gap_image = gap_canvas ? lv_canvas_get_image(gap_canvas) : NULL;
         int gaps = 0, last_gap = -100;
         if (gap_image && gap_image->header.w) {
-            lv_area_t bounds; lv_obj_get_coords(gap_canvas, &bounds);
+            lv_area_t bounds;
+            lv_obj_get_coords(gap_canvas, &bounds);
             const int scale = lv_obj_get_width(gap_canvas) / gap_image->header.w;
             for (uint32_t x = 0; x < gap_image->header.w && gaps < 2; x++) {
                 const lv_color32_t c = lv_canvas_get_px(gap_canvas, x, 0);
                 /* RGB565's quantisation of the hatch background #11151b.
                  * Locate the drawn gap, rather than repeating plot geometry. */
-                if (c.red != 16 || c.green != 20 || c.blue != 24 ||
-                    (int)x - last_gap < 80) continue;
+                if (c.red != 16 || c.green != 20 || c.blue != 24 || (int)x - last_gap < 80) {
+                    continue;
+                }
                 last_gap = (int)x;
                 tap(bounds.x1 + (int)x * scale + scale / 2, bounds.y1 + 8, 35);
                 step("gap tap names the correct excluded interval",
-                     says(gaps == 0 ? "361 – 378 MHz" : "481 – 749 MHz"));
+                    says(gaps == 0 ? "361 – 378 MHz" : "481 – 749 MHz"));
                 step("gap explanation describes the sweep exclusion",
-                     says("Este tramo queda fuera de los rangos del barrido ampliado."));
+                    says("Este tramo queda fuera de los rangos del barrido ampliado."));
                 espectro_shot(wide, gaps == 0 ? "gap-low" : "gap-high");
                 gaps++;
             }
@@ -490,10 +609,12 @@ static int run_espectro_test(void)
         audit_all_layers("espectro", "es");
         check_clipping(lv_screen_active(), "espectro");
         step("text fits and glyphs resolve", fonts == s_audit_bad && clips == s_clip_bad);
-        os_ui_set_rotation_mode(wide ? 0 : 90); settle(100);
+        os_ui_set_rotation_mode(wide ? 0 : 90);
+        settle(100);
         lv_obj_t *canvas = espectro_canvas(lv_screen_active());
         step("rotation preserves all frequencies", board_sim_spectrum_frequencies(freqs, 576) == 532);
-        step("rotated plot retains its gap explanation", says("481 – 749 MHz")); settle(80);
+        step("rotated plot retains its gap explanation", says("481 – 749 MHz"));
+        settle(80);
         canvas = espectro_canvas(lv_screen_active());
         const lv_image_dsc_t *image = canvas ? lv_canvas_get_image(canvas) : NULL;
         step("rotated plot has pixels", image && image->header.w && image->header.h);
@@ -503,47 +624,59 @@ static int run_espectro_test(void)
             lv_obj_t *wl = find_by_text(lv_screen_active(), "Cascada");
             lv_obj_t *bl = find_by_text(lv_screen_active(), "Barras");
             lv_area_t wa = {0}, ba = {0};
-            if (wl) lv_obj_get_coords(lv_obj_get_parent(wl), &wa);
-            if (bl) lv_obj_get_coords(lv_obj_get_parent(bl), &ba);
-            tap((wa.x1 + wa.x2) / 2, wa.y1 - 8, 35); settle(20);
+            if (wl) {
+                lv_obj_get_coords(lv_obj_get_parent(wl), &wa);
+            }
+            if (bl) {
+                lv_obj_get_coords(lv_obj_get_parent(bl), &ba);
+            }
+            tap((wa.x1 + wa.x2) / 2, wa.y1 - 8, 35);
+            settle(20);
             lv_obj_t *cv = espectro_canvas(lv_screen_active());
-            step("a tap just above the waterfall segment selects it",
-                 wl && cv && !lv_obj_is_hidden(cv));
-            tap((ba.x1 + ba.x2) / 2, ba.y2 + 8, 35); settle(20);
+            step("a tap just above the waterfall segment selects it", wl && cv && !lv_obj_is_hidden(cv));
+            tap((ba.x1 + ba.x2) / 2, ba.y2 + 8, 35);
+            settle(20);
             cv = espectro_canvas(lv_screen_active());
-            step("a tap just below the bars segment selects it",
-                 bl && cv && lv_obj_is_hidden(cv));
+            step("a tap just below the bars segment selects it", bl && cv && lv_obj_is_hidden(cv));
             lv_obj_t *pl = find_by_text(lv_screen_active(), LV_SYMBOL_PAUSE);
             lv_area_t pa = {0};
-            if (pl) lv_obj_get_coords(lv_obj_get_parent(pl), &pa);
-            tap((pa.x1 + pa.x2) / 2, pa.y1 - 8, 35); settle(20);
+            if (pl) {
+                lv_obj_get_coords(lv_obj_get_parent(pl), &pa);
+            }
+            tap((pa.x1 + pa.x2) / 2, pa.y1 - 8, 35);
+            settle(20);
             step("a tap just above Pause pauses", pl && says(LV_SYMBOL_PLAY));
-            tap((pa.x1 + pa.x2) / 2, pa.y2 + 8, 35); settle(20);
+            tap((pa.x1 + pa.x2) / 2, pa.y2 + 8, 35);
+            settle(20);
             step("a tap just below it resumes", says(LV_SYMBOL_PAUSE));
         }
         for (int trip = 0; trip < 3; trip++) {
             step("select bars or waterfall before a return trip",
-                 click_text(trip == 1 ? "Cascada" : "Barras"));
+                click_text(trip == 1 ? "Cascada" : "Barras"));
             settle(20);
             espectro_change_band("Panorama", "2,4 GHz");
             step("2.4 GHz owns the radio after panorama",
-                 board_nrf_running() && !board_subghz_spectrum_running() && says("nRF24L01+"));
+                board_nrf_running() && !board_subghz_spectrum_running() && says("nRF24L01+"));
             step("pause responds after returning to 2.4 GHz",
-                 click_text(espectro_pause()) && says(espectro_resume()));
+                click_text(espectro_pause()) && says(espectro_resume()));
             step("resume responds after returning to 2.4 GHz",
-                 click_text(espectro_resume()) && says(espectro_pause()));
+                click_text(espectro_resume()) && says(espectro_pause()));
             espectro_shot(!wide, "return-24");
             espectro_change_band("2,4 GHz", "Panorama");
             step("panorama owns the radio after 2.4 GHz",
-                 !board_nrf_running() && board_subghz_spectrum_running() && says("CC1101") &&
-                 board_sim_spectrum_frequencies(freqs, 576) == 532);
+                !board_nrf_running() && board_subghz_spectrum_running() && says("CC1101") &&
+                    board_sim_spectrum_frequencies(freqs, 576) == 532);
         }
-        os_app_open("launcher"); board_sim_spectrum_carrier(0);
+        os_app_open("launcher");
+        board_sim_spectrum_carrier(0);
     }
-    if (board_lora_spectrum_available()) espectro_lr2021_story();
+    if (board_lora_spectrum_available()) {
+        espectro_lr2021_story();
+    }
     os_ui_set_keyboard_landscape(keyboard_was);
     os_ui_keyboard_landscape_apply(board_keyboard_attached());
-    os_ui_set_rotation_mode(rotation_was); os_i18n_set_lang(lang_was);
+    os_ui_set_rotation_mode(rotation_was);
+    os_i18n_set_lang(lang_was);
     printf("Espectro: %d failure(s)\n", s_story_fail);
     return s_story_fail ? 1 : 0;
 }

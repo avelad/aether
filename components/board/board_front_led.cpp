@@ -21,8 +21,14 @@ static SemaphoreHandle_t expander_mutex()
     return mutex;
 }
 
-static void expander_lock() { xSemaphoreTakeRecursive(expander_mutex(), portMAX_DELAY); }
-static void expander_unlock() { xSemaphoreGiveRecursive(expander_mutex()); }
+static void expander_lock()
+{
+    xSemaphoreTakeRecursive(expander_mutex(), portMAX_DELAY);
+}
+static void expander_unlock()
+{
+    xSemaphoreGiveRecursive(expander_mutex());
+}
 static bool s_quiesced;
 
 extern "C" bool __real__ZN14cpp_bus_driver6Xl95x59GpioWriteENS0_3PinEh(
@@ -69,6 +75,8 @@ extern "C" void board_front_led_quiesce(void)
     expander_lock();
     s_quiesced = true;
     auto &driver = FrontLedDriver::GetInstance();
-    if (driver.IsXl9535Ready()) driver.SetLedEnabled(false);
+    if (driver.IsXl9535Ready()) {
+        driver.SetLedEnabled(false);
+    }
     expander_unlock();
 }

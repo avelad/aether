@@ -3,7 +3,6 @@
 #include "driver/sdio_slave.h"
 #include "esp_log.h"
 #include <stdarg.h>
-#include <string.h>
 #include <stdio.h>
 #include "esp_heap_caps.h"
 
@@ -19,7 +18,7 @@ static const char *TAG = "link";
 /* A whole frame, which is 1.5 KB now that this link is meant to carry an
  * Ethernet payload. The static assert below is what says so, and it is what
  * caught this the first time the payload grew. */
-#define RECV_BUF_SIZE   1600
+#define RECV_BUF_SIZE 1600
 /* DEEP ENOUGH FOR A STATION, not just a sniffer. Eight of each was enough for
  * sightings and replies; carrying the P4's network it was a wall. A TCP window
  * arrives off the air in bursts, and on_rx() in sta.c runs on the Wi-Fi task
@@ -32,11 +31,11 @@ static const char *TAG = "link";
  *
  * 40 frames x 1.6 KB, about 64 KB of the C6's heap; 211 KB stays free with the
  * station up. */
-#define RECV_BUF_COUNT  16
-#define SEND_QUEUE_LEN  32
+#define RECV_BUF_COUNT 16
+#define SEND_QUEUE_LEN 32
 
-_Static_assert(RID_LINK_FRAME_MAX <= RECV_BUF_SIZE,
-               "a frame must fit one receive buffer or the P4 has to reassemble");
+_Static_assert(
+    RID_LINK_FRAME_MAX <= RECV_BUF_SIZE, "a frame must fit one receive buffer or the P4 has to reassemble");
 
 static uint8_t *s_bufs[RECV_BUF_COUNT];
 static rid_link_rx_t s_rx;
@@ -90,10 +89,10 @@ bool link_init(void)
          * still hands back every queued pointer -- so the pool in
          * link_send_queued() below is unaffected, and so is an older P4 that
          * has not been updated yet: ESSL was already a byte-stream reader. */
-        .sending_mode    = SDIO_SLAVE_SEND_STREAM,
+        .sending_mode = SDIO_SLAVE_SEND_STREAM,
         .send_queue_size = SEND_QUEUE_LEN,
         .recv_buffer_size = RECV_BUF_SIZE,
-        .event_cb        = NULL,
+        .event_cb = NULL,
         /* No internal pull-ups: the header says they are not sufficient for
          * stable communication and are for debug only. This board wires the
          * bus properly, and asking for them here would paper over it if it
@@ -107,7 +106,10 @@ bool link_init(void)
 
     for (int i = 0; i < RECV_BUF_COUNT; i++) {
         s_bufs[i] = heap_caps_aligned_alloc(4, RECV_BUF_SIZE, MALLOC_CAP_DMA);
-        if (!s_bufs[i]) { ESP_LOGE(TAG, "no DMA memory for buffer %d", i); return false; }
+        if (!s_bufs[i]) {
+            ESP_LOGE(TAG, "no DMA memory for buffer %d", i);
+            return false;
+        }
         sdio_slave_buf_handle_t h = sdio_slave_recv_register_buf(s_bufs[i]);
         if (!h || sdio_slave_recv_load_buf(h) != ESP_OK) {
             ESP_LOGE(TAG, "buffer %d refused by the driver", i);
@@ -141,7 +143,9 @@ bool link_send(uint8_t type, const void *body, size_t len)
      * observation: dropping one leaves the P4 waiting on an answer that will
      * never come, where a dropped sighting is simply one of thousands. */
     for (int try = 0; try < 20; try++) {
-        if (link_send_queued(type, body, len)) return true;
+        if (link_send_queued(type, body, len)) {
+            return true;
+        }
         vTaskDelay(pdMS_TO_TICKS(5));
     }
     return false;
@@ -181,18 +185,22 @@ bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait
      * the diagnostic eating the channel it needed. The same allocation the
      * receive buffers use, for the same reason. */
     static uint8_t *s_tx[SEND_QUEUE_LEN];
-    static int s_next, s_inflight;
+    static int s_next;
+    static int s_inflight;
 
     if (s_tx[0] == NULL) {
         for (int i = 0; i < SEND_QUEUE_LEN; i++) {
-            s_tx[i] = heap_caps_aligned_alloc(4, (RID_LINK_FRAME_MAX + 3) & ~3u,
-                                              MALLOC_CAP_DMA);
-            if (s_tx[i] == NULL) return false;
+            s_tx[i] = heap_caps_aligned_alloc(4, (RID_LINK_FRAME_MAX + 3) & ~3u, MALLOC_CAP_DMA);
+            if (s_tx[i] == NULL) {
+                return false;
+            }
         }
     }
 
     void *done = NULL;
-    while (s_inflight > 0 && sdio_slave_send_get_finished(&done, 0) == ESP_OK) s_inflight--;
+    while (s_inflight > 0 && sdio_slave_send_get_finished(&done, 0) == ESP_OK) {
+        s_inflight--;
+    }
 
     if (s_inflight >= SEND_QUEUE_LEN) {
         /* THE POOL IS FULL, WHICH MEANS THE HOST HAS NOT COLLECTED YET.
@@ -212,9 +220,12 @@ bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait
          *
          * Blocking here hands the slot back the instant the transfer completes,
          * with no polling interval anywhere in the path. */
-        if (wait_ms == 0) return false;
-        if (sdio_slave_send_get_finished(&done, pdMS_TO_TICKS(wait_ms)) != ESP_OK)
+        if (wait_ms == 0) {
             return false;
+        }
+        if (sdio_slave_send_get_finished(&done, pdMS_TO_TICKS(wait_ms)) != ESP_OK) {
+            return false;
+        }
         s_inflight--;
     }
 
@@ -227,9 +238,11 @@ bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait
      * inside here. Written down because it is an invariant this file relies on
      * and does not enforce. */
     static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
-    const size_t n = rid_link_frame(type, s_seq++, body, len, frame, RID_LINK_FRAME_MAX,
-                                    scratch, sizeof scratch);
-    if (n == 0) return false;
+    const size_t n =
+        rid_link_frame(type, s_seq++, body, len, frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
+    if (n == 0) {
+        return false;
+    }
     const bool ok = sdio_slave_send_queue(frame, n, frame, 0) == ESP_OK;
     if (ok) {
         s_next = (s_next + 1) % SEND_QUEUE_LEN;
@@ -238,7 +251,9 @@ bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait
     /* Counted here too. Leaving the greeting out of the tally made the
      * registers report "0 frames out" while frames were plainly arriving at
      * the other end, which is the one thing a diagnostic must never do. */
-    if (ok) link_mark(LINK_REG_TX_COUNT, ++s_tx_count);
+    if (ok) {
+        link_mark(LINK_REG_TX_COUNT, ++s_tx_count);
+    }
     return ok;
 }
 
@@ -249,8 +264,11 @@ uint32_t link_flood(uint32_t ms)
      * the encoder rather than the bus. Filler with none of them is the
      * best case the framing can offer, which is the honest ceiling to quote. */
     static uint8_t filler[RID_LINK_BODY_MAX];
-    if (filler[0] == 0)
-        for (size_t i = 0; i < sizeof filler; i++) filler[i] = (uint8_t)(i | 1u);
+    if (filler[0] == 0) {
+        for (size_t i = 0; i < sizeof filler; i++) {
+            filler[i] = (uint8_t)(i | 1u);
+        }
+    }
 
     const TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
     uint32_t frames = 0;
@@ -259,8 +277,9 @@ uint32_t link_flood(uint32_t ms)
      * The wait is also what keeps the idle task, and therefore the task
      * watchdog, alive across the window: this blocks, it does not spin. */
     while ((int32_t)(xTaskGetTickCount() - end) < 0) {
-        if (link_send_waiting(RID_LINK_MSG_LINK_TEST, filler, sizeof filler, 20))
+        if (link_send_waiting(RID_LINK_MSG_LINK_TEST, filler, sizeof filler, 20)) {
             frames++;
+        }
     }
     return frames;
 }
@@ -286,7 +305,9 @@ static char s_log_tail[160];
 
 size_t link_log_tail(char *out, size_t cap)
 {
-    if (out == NULL || cap == 0) return 0;
+    if (out == NULL || cap == 0) {
+        return 0;
+    }
     const size_t n = strnlen(s_log_tail, sizeof s_log_tail);
     const size_t take = n < cap ? n : cap;
     memcpy(out, s_log_tail, take);
@@ -296,7 +317,9 @@ size_t link_log_tail(char *out, size_t cap)
 static int log_to_link(const char *fmt, va_list ap)
 {
     link_mark(LINK_REG_LOG_IN, ++s_log_in);
-    if (s_log_busy) return 0;
+    if (s_log_busy) {
+        return 0;
+    }
     s_log_busy = true;
 
     char line[192];
@@ -304,17 +327,24 @@ static int log_to_link(const char *fmt, va_list ap)
     /* Kept whether or not it can be sent -- see RID_LINK_REQ_LOG_TAIL. */
     if (n > 0) {
         size_t keep = (size_t)n < sizeof s_log_tail - 1 ? (size_t)n : sizeof s_log_tail - 1;
-        while (keep && (line[keep - 1] == '\n' || line[keep - 1] == '\r')) keep--;
+        while (keep && (line[keep - 1] == '\n' || line[keep - 1] == '\r')) {
+            keep--;
+        }
         memcpy(s_log_tail, line, keep);
         s_log_tail[keep] = '\0';
     }
     if (n > 0) {
         size_t len = (size_t)n < sizeof line - 1 ? (size_t)n : sizeof line - 1;
         /* One line per frame, without the newline the console wanted. */
-        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--;
-        if (len > RID_LINK_BODY_MAX) len = RID_LINK_BODY_MAX;
-        if (len && link_send_queued(RID_LINK_MSG_LOG, line, len))
+        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
+            len--;
+        }
+        if (len > RID_LINK_BODY_MAX) {
+            len = RID_LINK_BODY_MAX;
+        }
+        if (len && link_send_queued(RID_LINK_MSG_LOG, line, len)) {
             link_mark(LINK_REG_LOG_OUT, ++s_log_out);
+        }
     }
 
     s_log_busy = false;
@@ -339,8 +369,9 @@ int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)
     uint8_t *data = NULL;
     size_t len = 0;
 
-    if (sdio_slave_recv(&h, &data, &len, pdMS_TO_TICKS(timeout_ms)) != ESP_OK)
+    if (sdio_slave_recv(&h, &data, &len, pdMS_TO_TICKS(timeout_ms)) != ESP_OK) {
         return -1;
+    }
     link_mark(LINK_REG_RX_COUNT, ++s_rx_count);
 
     /* The packet is fed through rid_link's stream decoder rather than being
@@ -353,16 +384,20 @@ int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)
     rid_link_hdr_t hdr;
     int out = -1;
 
-    for (size_t i = 0; i < len; ) {
+    for (size_t i = 0; i < len;) {
         bool have = false;
         i += rid_link_rx_block(&s_rx, data + i, len - i, &hdr, rxbody, &have);
-        if (!have) continue;
+        if (!have) {
+            continue;
+        }
         link_mark(LINK_REG_FRAMES, ++s_frames);
 
         /* Taken here, not returned -- see link_set_eth_sink(). Every frame in
          * the buffer reaches the radio; only one of anything else would. */
         if (hdr.type == RID_LINK_MSG_ETH) {
-            if (s_eth_sink) s_eth_sink(rxbody, hdr.len);
+            if (s_eth_sink) {
+                s_eth_sink(rxbody, hdr.len);
+            }
             continue;
         }
 

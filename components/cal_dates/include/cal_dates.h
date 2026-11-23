@@ -23,9 +23,9 @@ extern "C" {
 #define CAL_YEAR_MAX 2100
 
 bool cal_is_leap(int year);
-int  cal_days_in_month(int year, int month);      /* month 1-12 */
-int  cal_days_in_year(int year);
-int  cal_day_of_year(int year, int month, int day);
+int cal_days_in_month(int year, int month);      /* month 1-12 */
+int cal_days_in_year(int year);
+int cal_day_of_year(int year, int month, int day);
 
 /* 0 = Monday … 6 = Sunday. */
 int cal_weekday(int year, int month, int day);

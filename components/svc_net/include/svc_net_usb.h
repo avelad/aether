@@ -5,8 +5,13 @@
 extern "C" {
 #endif
 typedef enum {
-    NET_USB_OFF, NET_USB_STARTING, NET_USB_NO_DEVICE, NET_USB_NO_LINK,
-    NET_USB_DHCP, NET_USB_CONNECTED, NET_USB_ERROR,
+    NET_USB_OFF,
+    NET_USB_STARTING,
+    NET_USB_NO_DEVICE,
+    NET_USB_NO_LINK,
+    NET_USB_DHCP,
+    NET_USB_CONNECTED,
+    NET_USB_ERROR,
 } net_usb_phase_t;
 typedef struct {
     net_usb_phase_t phase;

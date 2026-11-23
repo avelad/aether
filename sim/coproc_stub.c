@@ -34,13 +34,20 @@ static bool foreign(void)
 
 coproc_fw_t coproc_identify(char *hint, size_t cap)
 {
-    if (hint && cap) snprintf(hint, cap, "%s", foreign() ? "ready" : "");
-    if (!s_up) return COPROC_FW_UNKNOWN;
+    if (hint && cap) {
+        snprintf(hint, cap, "%s", foreign() ? "ready" : "");
+    }
+    if (!s_up) {
+        return COPROC_FW_UNKNOWN;
+    }
     return foreign() ? COPROC_FW_FOREIGN : COPROC_FW_OURS;
 }
 
-bool coproc_foreign(void) { return s_up && foreign(); }
-static int  s_slot = 0;
+bool coproc_foreign(void)
+{
+    return s_up && foreign();
+}
+static int s_slot = 0;
 
 bool coproc_start(void)
 {
@@ -52,27 +59,41 @@ bool coproc_start(void)
     return true;
 }
 
-void coproc_stop(void) { s_up = false; }
+void coproc_stop(void)
+{
+    s_up = false;
+}
 
-bool coproc_is_up(void) { return s_up; }
+bool coproc_is_up(void)
+{
+    return s_up;
+}
 
 bool coproc_version(char *out, size_t cap)
 {
-    if (!s_up || out == NULL || cap == 0 || foreign()) return false;
+    if (!s_up || out == NULL || cap == 0 || foreign()) {
+        return false;
+    }
     snprintf(out, cap, "sim-1a2b3c@ota_%d", s_slot);
     return true;
 }
 
-void coproc_report(void) { }
+void coproc_report(void)
+{
+}
 
 bool coproc_update(const char *path, void (*progress)(int pct))
 {
-    if (!s_up) return false;
+    if (!s_up) {
+        return false;
+    }
 
     /* Read from the card like the real one, so a missing file fails here
      * rather than being papered over -- that is a state the screen draws. */
     FILE *f = fopen(path, "rb");
-    if (f == NULL) return false;
+    if (f == NULL) {
+        return false;
+    }
     fclose(f);
 
     /* PACED LIKE A TRANSFER, NOT LIKE A LOOP. This ran the whole hundred per
@@ -83,7 +104,9 @@ bool coproc_update(const char *path, void (*progress)(int pct))
      * chunks and takes minutes; four seconds is the smallest number that is
      * still a sequence a person (or a screenshot) can see happening. */
     for (int pct = 0; pct <= 100; pct += 4) {
-        if (progress) progress(pct);
+        if (progress) {
+            progress(pct);
+        }
         usleep(150 * 1000);
     }
 
@@ -98,10 +121,15 @@ bool coproc_update(const char *path, void (*progress)(int pct))
  * nothing to push; these answer for the Updates app's co-processor line. */
 bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pct))
 {
-    (void)img; (void)len;
-    if (!s_up) return false;
+    (void)img;
+    (void)len;
+    if (!s_up) {
+        return false;
+    }
     for (int pct = 0; pct <= 100; pct += 4) {
-        if (progress) progress(pct);
+        if (progress) {
+            progress(pct);
+        }
         usleep(150 * 1000);
     }
     s_slot ^= 1;
@@ -110,13 +138,18 @@ bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pc
 
 bool coproc_image_version(const uint8_t *img, size_t len, char *out, size_t cap)
 {
-    (void)img; (void)len; (void)out; (void)cap;
+    (void)img;
+    (void)len;
+    (void)out;
+    (void)cap;
     return false;
 }
 
 bool coproc_image_elf_sha(const uint8_t *img, size_t len, uint8_t out[32])
 {
-    (void)img; (void)len; (void)out;
+    (void)img;
+    (void)len;
+    (void)out;
     return false;
 }
 

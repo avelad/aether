@@ -161,11 +161,13 @@ static const hw_model_t models[] = {
 
 const char *mesh_hw_model_name(uint32_t id)
 {
-    size_t lo = 0, hi = sizeof models / sizeof models[0];
+    size_t lo = 0;
+    size_t hi = sizeof models / sizeof models[0];
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
-        if (models[mid].id < id) lo = mid + 1;
-        else hi = mid;
+        if (models[mid].id < id) { lo = mid + 1;
+        } else { hi = mid;
+}
     }
     return lo < sizeof models / sizeof models[0] && models[lo].id == id
         ? models[lo].name : NULL;

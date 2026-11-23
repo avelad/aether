@@ -19,7 +19,7 @@ void flipper_subghz_rmt_rx_stop(void);
 
 /* Drain captured symbols. A symbol with duration0 == 0 is the synthesised
  * end-of-transmission silence -- expand it to flipper_subghz_rmt_gap_us(). */
-size_t flipper_subghz_rmt_rx_read(rmt_symbol_word_t* out, size_t max, uint32_t timeout_ms);
+size_t flipper_subghz_rmt_rx_read(rmt_symbol_word_t *out, size_t max, uint32_t timeout_ms);
 uint32_t flipper_subghz_rmt_gap_us(void);
 
 /* Symbols lost because the worker did not drain in time. Zero is the only
@@ -29,7 +29,7 @@ uint32_t flipper_subghz_rmt_rx_dropped(void);
 
 /* Play a signed-microsecond pulse list out of `gpio` (positive = high level),
  * blocking until the last edge has left. */
-bool flipper_subghz_rmt_tx(int gpio, const int32_t* pulses, size_t count);
+bool flipper_subghz_rmt_tx(int gpio, const int32_t *pulses, size_t count);
 
 #ifdef __cplusplus
 }

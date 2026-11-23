@@ -11,8 +11,19 @@ typedef struct {
     time_t mtime;
     bool directory, selected;
 } files_entry_t;
-typedef enum {FILES_SCAN, FILES_TEXT, FILES_OPERATION, FILES_JOB_COUNT} files_job_kind_t;
-typedef enum {FILES_COPY, FILES_MOVE, FILES_DELETE, FILES_RENAME, FILES_MKDIR} files_operation_t;
+typedef enum {
+    FILES_SCAN,
+    FILES_TEXT,
+    FILES_OPERATION,
+    FILES_JOB_COUNT
+} files_job_kind_t;
+typedef enum {
+    FILES_COPY,
+    FILES_MOVE,
+    FILES_DELETE,
+    FILES_RENAME,
+    FILES_MKDIR
+} files_operation_t;
 typedef struct {
     files_job_kind_t kind;
     files_operation_t operation;

@@ -14,11 +14,19 @@ static SemaphoreHandle_t bus_lock(void)
      * section that stops two tasks creating it at once. */
     if (!s_lock) {
         portENTER_CRITICAL(&s_init);
-        if (!s_lock) s_lock = xSemaphoreCreateRecursiveMutexStatic(&s_buf);
+        if (!s_lock) {
+            s_lock = xSemaphoreCreateRecursiveMutexStatic(&s_buf);
+        }
         portEXIT_CRITICAL(&s_init);
     }
     return s_lock;
 }
 
-void radio_bus_lock(void) { xSemaphoreTakeRecursive(bus_lock(), portMAX_DELAY); }
-void radio_bus_unlock(void) { xSemaphoreGiveRecursive(bus_lock()); }
+void radio_bus_lock(void)
+{
+    xSemaphoreTakeRecursive(bus_lock(), portMAX_DELAY);
+}
+void radio_bus_unlock(void)
+{
+    xSemaphoreGiveRecursive(bus_lock());
+}

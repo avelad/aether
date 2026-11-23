@@ -31,29 +31,29 @@ typedef struct {
     /* What the radio actually is, not what we hoped: "SX1262", "LR2021",
      * or "none". */
     const char *radio;
-    bool        configured;
-    bool        discovering;
+    bool configured;
+    bool discovering;
 
     /* What it was tuned to. Frequency in Hz because 869.61875 MHz is not round. */
-    char        preset[24];
-    uint32_t    freq_hz;
-    uint32_t    bandwidth_hz;
-    uint8_t     spread_factor;
-    uint8_t     coding_rate;
-    int8_t      tx_power_dbm;   /* what leaves the antenna, after the PA clamp */
+    char preset[24];
+    uint32_t freq_hz;
+    uint32_t bandwidth_hz;
+    uint8_t spread_factor;
+    uint8_t coding_rate;
+    int8_t tx_power_dbm;   /* what leaves the antenna, after the PA clamp */
 
     /* What it has heard. `malformed` is not noise to be hidden: a rising count
      * beside a rising `heard` is a wrong coding rate or a foreign network, and
      * telling them apart is most of what a first field test is for. */
-    uint32_t    heard;
-    uint32_t    malformed;
-    int         last_rssi;
-    float       last_snr;
-    int64_t     last_heard_us;  /* esp_timer, 0 when nothing yet */
+    uint32_t heard;
+    uint32_t malformed;
+    int last_rssi;
+    float last_snr;
+    int64_t last_heard_us;  /* esp_timer, 0 when nothing yet */
 
-    uint32_t    airtime_ms;     /* packet airtime transmitted in the rolling hour */
-    uint32_t    airtime_limit_ms; /* active regional rolling-hour budget */
-    float       channel_util_pct; /* all LoRa activity heard, last minute */
+    uint32_t airtime_ms;     /* packet airtime transmitted in the rolling hour */
+    uint32_t airtime_limit_ms; /* active regional rolling-hour budget */
+    float channel_util_pct; /* all LoRa activity heard, last minute */
     float tx_util_pct;
     bool waiting_channel, hops_warm, congested;
     uint8_t last_tx_state, automatic_hops, maximum_hops;
@@ -108,7 +108,6 @@ void svc_mesh_chat_open(uint32_t node);
  * the moment that stops being true, or a message would go unannounced. */
 void svc_mesh_set_viewing(const mesh_conv_t *conv);
 
-
 /* --- transmitting ---------------------------------------------------------
  *
  * QUEUED, NOT SENT. The caller is the UI task and a transmit blocks for the
@@ -137,10 +136,14 @@ typedef enum {
 } svc_mesh_tx_t;
 
 typedef enum {
-    SVC_MESH_DISCOVERY_IDLE, SVC_MESH_DISCOVERY_READY,
-    SVC_MESH_DISCOVERY_TUNING, SVC_MESH_DISCOVERY_LISTENING,
-    SVC_MESH_DISCOVERY_RESTORING, SVC_MESH_DISCOVERY_DONE,
-    SVC_MESH_DISCOVERY_STOPPED, SVC_MESH_DISCOVERY_FAILED,
+    SVC_MESH_DISCOVERY_IDLE,
+    SVC_MESH_DISCOVERY_READY,
+    SVC_MESH_DISCOVERY_TUNING,
+    SVC_MESH_DISCOVERY_LISTENING,
+    SVC_MESH_DISCOVERY_RESTORING,
+    SVC_MESH_DISCOVERY_DONE,
+    SVC_MESH_DISCOVERY_STOPPED,
+    SVC_MESH_DISCOVERY_FAILED,
 } svc_mesh_discovery_state_t;
 typedef struct {
     svc_mesh_discovery_state_t state;
@@ -155,17 +158,21 @@ svc_mesh_tx_t svc_mesh_discovery_prepare(void);
 svc_mesh_tx_t svc_mesh_discovery_start(uint32_t selected, uint32_t dwell_s);
 void svc_mesh_discovery_stop(void);
 void svc_mesh_discovery_snapshot(svc_mesh_discovery_t *out);
-bool svc_mesh_discovery_item(unsigned index, mesh_discovery_target_t *target, mesh_discovery_result_t *result);
+bool svc_mesh_discovery_item(
+    unsigned index, mesh_discovery_target_t *target, mesh_discovery_result_t *result);
 unsigned svc_mesh_discovery_rank(uint8_t out[MESH_DISCOVERY_MAX]);
-bool svc_mesh_discovery_config(unsigned index, uint32_t generation, const mesh_config_t *latest, mesh_config_t *out);
+bool svc_mesh_discovery_config(
+    unsigned index, uint32_t generation, const mesh_config_t *latest, mesh_config_t *out);
 bool svc_mesh_discovery_active(void);
 #ifdef AETHER_SIM
 void svc_mesh_test_discovery_due(void);
 #endif
 
 typedef enum {
-    SVC_MESH_BEACON_IDLE, SVC_MESH_BEACON_QUEUED,
-    SVC_MESH_BEACON_SENT, SVC_MESH_BEACON_FAILED,
+    SVC_MESH_BEACON_IDLE,
+    SVC_MESH_BEACON_QUEUED,
+    SVC_MESH_BEACON_SENT,
+    SVC_MESH_BEACON_FAILED,
 } svc_mesh_beacon_state_t;
 typedef struct {
     bool enabled, authorized, queued;
@@ -182,8 +189,8 @@ void svc_mesh_beacon_snapshot(svc_mesh_beacon_tx_t *out);
 /* UTF-8 byte budget, including the current signature and cipher envelope. */
 size_t svc_mesh_text_limit(const mesh_conv_t *conv, uint32_t reply_id, bool reaction, bool alert);
 svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text);
-svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
-                                     uint32_t reply_id, bool reaction);
+svc_mesh_tx_t svc_mesh_send_text_ref(
+    const mesh_conv_t *conv, const char *text, uint32_t reply_id, bool reaction);
 
 /* --- critical alerts --------------------------------------------------------
  *
@@ -200,9 +207,9 @@ svc_mesh_tx_t svc_mesh_send_alert(const mesh_conv_t *conv, const char *text);
  * an alert. */
 typedef struct {
     mesh_conv_t conv;
-    uint32_t    from, id, time_s;
-    int8_t      hops;
-    char        text[MESH_TEXT_MAX];
+    uint32_t from, id, time_s;
+    int8_t hops;
+    char text[MESH_TEXT_MAX];
 } svc_mesh_alert_t;
 void svc_mesh_set_alert_handler(void (*fn)(const svc_mesh_alert_t *a));
 bool svc_mesh_can_dm(uint32_t node);
@@ -228,11 +235,11 @@ svc_mesh_tx_t svc_mesh_announce(void);
  * offer. `id` names it in the notification ("b%08x") the app opens it from;
  * the same beacon repeated keeps its id. */
 typedef struct {
-    uint32_t      id;
-    uint32_t      from;
-    uint32_t      heard_s;
-    int16_t       rssi;
-    float         snr;
+    uint32_t id;
+    uint32_t from;
+    uint32_t heard_s;
+    int16_t rssi;
+    float snr;
     mesh_beacon_t beacon;
 } svc_mesh_beacon_t;
 bool svc_mesh_beacon_get(uint32_t id, svc_mesh_beacon_t *out);
@@ -244,10 +251,10 @@ bool svc_mesh_beacon_get(uint32_t id, svc_mesh_beacon_t *out);
 void svc_mesh_set_status(const char *status);
 
 typedef struct {
-    bool     on_air;        /* the radio is up, so the schedule is running */
-    bool     sent;          /* sent at least once since boot */
+    bool on_air;        /* the radio is up, so the schedule is running */
+    bool sent;          /* sent at least once since boot */
     uint32_t ago_s;         /* since the last send, when `sent` */
-    bool     pending;       /* due now or waiting in the queue */
+    bool pending;       /* due now or waiting in the queue */
     uint32_t next_s;        /* until the next repeat; 0 when not scheduled */
 } svc_mesh_status_info_t;
 void svc_mesh_status_info(svc_mesh_status_info_t *out);
@@ -261,14 +268,25 @@ svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node);
 /* Queries are directed, rate-limited, and matched to source, request ID and
  * variant. A radio ACK does not complete a data query. Sharing remains opt-in. */
 typedef enum {
-    SVC_MESH_QUERY_POSITION, SVC_MESH_QUERY_DEVICE, SVC_MESH_QUERY_ENVIRONMENT,
-    SVC_MESH_QUERY_AIR, SVC_MESH_QUERY_POWER, SVC_MESH_QUERY_HEALTH,
-    SVC_MESH_QUERY_SOIL, SVC_MESH_QUERY_HOST, SVC_MESH_QUERY_LOCAL,
-    SVC_MESH_QUERY_TRAFFIC, SVC_MESH_QUERY_COUNT
+    SVC_MESH_QUERY_POSITION,
+    SVC_MESH_QUERY_DEVICE,
+    SVC_MESH_QUERY_ENVIRONMENT,
+    SVC_MESH_QUERY_AIR,
+    SVC_MESH_QUERY_POWER,
+    SVC_MESH_QUERY_HEALTH,
+    SVC_MESH_QUERY_SOIL,
+    SVC_MESH_QUERY_HOST,
+    SVC_MESH_QUERY_LOCAL,
+    SVC_MESH_QUERY_TRAFFIC,
+    SVC_MESH_QUERY_COUNT
 } svc_mesh_query_kind_t;
 typedef enum {
-    SVC_MESH_QUERY_IDLE, SVC_MESH_QUERY_QUEUED, SVC_MESH_QUERY_WAITING,
-    SVC_MESH_QUERY_RECEIVED, SVC_MESH_QUERY_TIMEOUT, SVC_MESH_QUERY_FAILED
+    SVC_MESH_QUERY_IDLE,
+    SVC_MESH_QUERY_QUEUED,
+    SVC_MESH_QUERY_WAITING,
+    SVC_MESH_QUERY_RECEIVED,
+    SVC_MESH_QUERY_TIMEOUT,
+    SVC_MESH_QUERY_FAILED
 } svc_mesh_query_state_t;
 typedef struct {
     svc_mesh_query_state_t state;
@@ -292,8 +310,8 @@ bool svc_mesh_request_recent_nodeinfo(uint32_t node);
 /* Checkpoints use an isolated test clock; the host clock is never changed. */
 void svc_mesh_test_history_clock(bool trusted, uint64_t utc);
 void svc_mesh_test_history_flush(void);
-void svc_mesh_test_history_state(unsigned *candidates, unsigned *samples, bool *restored,
-    uint32_t *reads, uint32_t *writes);
+void svc_mesh_test_history_state(
+    unsigned *candidates, unsigned *samples, bool *restored, uint32_t *reads, uint32_t *writes);
 void svc_mesh_test_beacon_due(bool clear_cooldown);
 /* Advance one pending DM to its timeout without waiting for real airtime. */
 void svc_mesh_test_expire_dm(uint32_t id);
@@ -367,8 +385,8 @@ int svc_mesh_geofence_history(uint32_t id, mesh_gf_event_t *out, int cap);
 uint32_t svc_mesh_profile(void);
 /* UI saves run on the background worker. A nonzero token identifies a request;
  * result is available only after the card accepted it (or rollback finished). */
-uint32_t svc_mesh_geofence_save_request(const mesh_wp_t *local, uint32_t id,
-                                       uint8_t alerts, mesh_gf_target_t target);
+uint32_t svc_mesh_geofence_save_request(
+    const mesh_wp_t *local, uint32_t id, uint8_t alerts, mesh_gf_target_t target);
 bool svc_mesh_geofence_save_result(uint32_t token, svc_mesh_tx_t *result, mesh_wp_t *local);
 
 /* Delete. `everyone` sends the same id again with expire = 1 and needs a radio;

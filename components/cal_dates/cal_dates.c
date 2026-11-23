@@ -10,18 +10,29 @@ bool cal_is_leap(int y)
 
 int cal_days_in_month(int y, int m)
 {
-    if (m < 1 || m > 12) return 0;
-    if (m == 2 && cal_is_leap(y)) return 29;
+    if (m < 1 || m > 12) {
+        return 0;
+    }
+    if (m == 2 && cal_is_leap(y)) {
+        return 29;
+    }
     return DIM[m - 1];
 }
 
-int cal_days_in_year(int y) { return cal_is_leap(y) ? 366 : 365; }
+int cal_days_in_year(int y)
+{
+    return cal_is_leap(y) ? 366 : 365;
+}
 
 int cal_day_of_year(int y, int m, int d)
 {
-    if (m < 1 || m > 12) return 0;
+    if (m < 1 || m > 12) {
+        return 0;
+    }
     int n = CUM[m - 1] + d;
-    if (m > 2 && cal_is_leap(y)) n++;
+    if (m > 2 && cal_is_leap(y)) {
+        n++;
+    }
     return n;
 }
 
@@ -81,8 +92,12 @@ int cal_iso_week(int y, int m, int d)
 
     /* The first days of January often belong to the last week of the year
      * before, and the last days of December to week 1 of the year after. */
-    if (week < 1) return cal_weeks_in_iso_year(y - 1);
-    if (week > cal_weeks_in_iso_year(y)) return 1;
+    if (week < 1) {
+        return cal_weeks_in_iso_year(y - 1);
+    }
+    if (week > cal_weeks_in_iso_year(y)) {
+        return 1;
+    }
     return week;
 }
 
@@ -92,23 +107,40 @@ int cal_iso_year(int y, int m, int d)
     int dow = cal_weekday(y, m, d) + 1;
     int week = (doy - dow + 10) / 7;
 
-    if (week < 1) return y - 1;
-    if (week > cal_weeks_in_iso_year(y)) return y + 1;
+    if (week < 1) {
+        return y - 1;
+    }
+    if (week > cal_weeks_in_iso_year(y)) {
+        return y + 1;
+    }
     return y;
 }
 
 bool cal_add_months(int *y, int *m, int delta)
 {
-    if (!y || !m) return false;
+    if (!y || !m) {
+        return false;
+    }
 
     long total = (long)*y * 12 + (*m - 1) + delta;
     long ny = total / 12;
     long nm = total % 12;
-    if (nm < 0) { nm += 12; ny -= 1; }
+    if (nm < 0) {
+        nm += 12;
+        ny -= 1;
+    }
 
     bool clamped = false;
-    if (ny < CAL_YEAR_MIN) { ny = CAL_YEAR_MIN; nm = 0; clamped = true; }
-    if (ny > CAL_YEAR_MAX) { ny = CAL_YEAR_MAX; nm = 11; clamped = true; }
+    if (ny < CAL_YEAR_MIN) {
+        ny = CAL_YEAR_MIN;
+        nm = 0;
+        clamped = true;
+    }
+    if (ny > CAL_YEAR_MAX) {
+        ny = CAL_YEAR_MAX;
+        nm = 11;
+        clamped = true;
+    }
 
     *y = (int)ny;
     *m = (int)nm + 1;

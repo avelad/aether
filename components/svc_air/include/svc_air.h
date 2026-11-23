@@ -73,24 +73,24 @@ typedef enum {
 /* Dropped after this long unheard. FLARM and ADS-L send once a second, FANET
  * every few: a minute of silence is an aircraft that has landed or gone. */
 #define SVC_AIR_TTL_MS 60000u
-#define SVC_AIR_MAX 32
+#define SVC_AIR_MAX    32
 
 typedef struct {
-    uint8_t  proto;          /* svc_air_proto_t */
+    uint8_t proto;          /* svc_air_proto_t */
     uint32_t addr;           /* 24 bits; FANET: vendor << 16 | address */
-    uint8_t  addr_type;      /* FLARM: address type; ADS-L: table; FANET: vendor */
-    uint8_t  msg_type;
-    uint8_t  aircraft_category; /* ADS-L category or FANET airborne type; 0 when unknown */
-    bool     has_pos;
-    double   lat, lon;
-    bool     has_alt;
-    int32_t  alt_m;
+    uint8_t addr_type;      /* FLARM: address type; ADS-L: table; FANET: vendor */
+    uint8_t msg_type;
+    uint8_t aircraft_category; /* ADS-L category or FANET airborne type; 0 when unknown */
+    bool has_pos;
+    double lat, lon;
+    bool has_alt;
+    int32_t alt_m;
     /* Derived from two positions at least two seconds apart: the packets carry
      * them too, but the decoder reads only what it was tested against. */
-    bool     has_track;
-    float    track_deg, speed_ms;
-    int16_t  rssi_x2;        /* last packet, half-dB */
-    int8_t   snr_x4;         /* FANET only */
+    bool has_track;
+    float track_deg, speed_ms;
+    int16_t rssi_x2;        /* last packet, half-dB */
+    int8_t snr_x4;         /* FANET only */
     uint32_t frames;
     uint32_t first_ms, last_ms, pos_ms;
 } svc_air_aircraft_t;
@@ -123,8 +123,8 @@ typedef struct {
     uint32_t adsb_frames;    /* since the counters were reset */
     uint32_t adsb_per_min;
     uint32_t noise;          /* FSK sync matches that were neither protocol */
-    bool     has_rssi;       /* range of the good packets since the reset */
-    int16_t  rssi_min_x2, rssi_max_x2;
+    bool has_rssi;       /* range of the good packets since the reset */
+    int16_t rssi_min_x2, rssi_max_x2;
     uint32_t since_ms;       /* when the counters were reset */
     uint32_t lost;           /* dropped because the ring was full */
 } svc_air_stats_t;
@@ -133,10 +133,10 @@ void svc_air_reset_stats(void);
 
 typedef struct {
     uint32_t t_ms;
-    uint8_t  proto;          /* svc_air_proto_t */
-    bool     good;
+    uint8_t proto;          /* svc_air_proto_t */
+    bool good;
     uint32_t addr;
-    int16_t  rssi_x2;
+    int16_t rssi_x2;
 } svc_air_frame_t;
 #define SVC_AIR_RECENT 8
 /* The newest packets first, good or not; how many were copied. */

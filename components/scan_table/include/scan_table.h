@@ -40,12 +40,12 @@ extern "C" {
 /* A busy café is 40-60 advertisers; 2.4 GHz rarely shows more than 30 APs. Both
  * tables are fixed-size because a scanner must not let the air decide how much
  * memory it allocates. */
-#define SCAN_DEV_MAX   64
-#define SCAN_NET_MAX   32
+#define SCAN_DEV_MAX 64
+#define SCAN_NET_MAX 32
 
 /* Samples kept per network for the signal-over-time graph. At one sweep every
  * two seconds this is two minutes of history. */
-#define SCAN_HIST_LEN  60
+#define SCAN_HIST_LEN 60
 
 /* How the caller wants the list ordered. */
 typedef enum {
@@ -100,12 +100,12 @@ typedef enum {
 /* ------------------------------------------------------------ BLE devices */
 
 typedef struct {
-    uint8_t   addr[6];
-    uint8_t   addr_type;          /* scan_addr_type_t */
-    bool      connectable;        /* from the report type, not the payload */
+    uint8_t addr[6];
+    uint8_t addr_type;          /* scan_addr_type_t */
+    bool connectable;        /* from the report type, not the payload */
 
-    char      name[BLE_ADV_NAME_MAX];
-    bool      has_name;
+    char name[BLE_ADV_NAME_MAX];
+    bool has_name;
     ble_kind_t kind;
 
     /* The Bluetooth SIG company from the manufacturer data, and whether there
@@ -115,14 +115,14 @@ typedef struct {
      * downstream could name a vendor — the SIG lookup had nothing to look up.
      * The decoded company ID and a bounded copy of the latest advertisement
      * are owned here; parser payload pointers do not outlive the parse. */
-    uint16_t  company;
-    bool      has_company;
+    uint16_t company;
+    bool has_company;
 
     scan_ema_t rssi;              /* smoothed; .value is what the UI shows */
-    int8_t    rssi_last;          /* the most recent raw sample */
+    int8_t rssi_last;          /* the most recent raw sample */
 
-    bool      has_tx_ref;         /* the beacon told us its reference power */
-    int8_t    tx_ref;
+    bool has_tx_ref;         /* the beacon told us its reference power */
+    int8_t tx_ref;
 
     /* --- what it actually broadcast, decoded -----------------------------
      *
@@ -143,22 +143,22 @@ typedef struct {
      *
      * Each has its own has_* for the same reason as ble_adv_t's: a beacon
      * really can report 0 % battery, and "absent" must not read as "zero". */
-    bool      has_ibeacon;
-    uint8_t   ibeacon_uuid[16];
-    uint16_t  ibeacon_major;
-    uint16_t  ibeacon_minor;
+    bool has_ibeacon;
+    uint8_t ibeacon_uuid[16];
+    uint16_t ibeacon_major;
+    uint16_t ibeacon_minor;
 
-    bool      has_url;
-    char      url[BLE_ADV_URL_MAX];
+    bool has_url;
+    char url[BLE_ADV_URL_MAX];
 
-    bool      has_tlm;
-    uint16_t  tlm_batt_mv;
-    bool      tlm_has_temp;
-    float     tlm_temp_c;
-    uint32_t  tlm_uptime_s;
+    bool has_tlm;
+    uint16_t tlm_batt_mv;
+    bool tlm_has_temp;
+    float tlm_temp_c;
+    uint32_t tlm_uptime_s;
 
-    bool      has_apple_type;
-    uint8_t   apple_type;         /* BLE_APPLE_* */
+    bool has_apple_type;
+    uint8_t apple_type;         /* BLE_APPLE_* */
 
     /* The 16-bit service UUIDs it advertised. A MENU, NOT THE FOOD
      * (SCANNERS §11.8): 0x180A here means "I have a Device Information
@@ -170,21 +170,21 @@ typedef struct {
      * and devices drop entries, so an absent UUID proves nothing. A screen that
      * does not say which kind of list this was invites exactly that wrong
      * conclusion. */
-    uint16_t  uuid16[BLE_ADV_UUID16_MAX];
-    uint8_t   uuid16_count;
-    bool      uuid16_complete;
+    uint16_t uuid16[BLE_ADV_UUID16_MAX];
+    uint8_t uuid16_count;
+    bool uuid16_complete;
 
-    uint32_t  first_seen_ms;
-    uint32_t  last_seen_ms;
-    uint32_t  sightings;          /* how many advertisements folded in here */
-    uint8_t   raw_ad[BLE_ADV_RAW_MAX];
-    uint8_t   raw_ad_len;         /* most recent advertisement, not accumulated */
+    uint32_t first_seen_ms;
+    uint32_t last_seen_ms;
+    uint32_t sightings;          /* how many advertisements folded in here */
+    uint8_t raw_ad[BLE_ADV_RAW_MAX];
+    uint8_t raw_ad_len;         /* most recent advertisement, not accumulated */
 } scan_dev_t;
 
 typedef struct {
     scan_dev_t e[SCAN_DEV_MAX];
-    size_t     n;
-    uint32_t   dropped;           /* sightings refused because the table was full */
+    size_t n;
+    uint32_t dropped;           /* sightings refused because the table was full */
 } scan_dev_table_t;
 
 /* ------------------------------------------------------------------ filters
@@ -201,7 +201,7 @@ typedef struct {
  *
  * Kept here, next to the table, so it is host-tested rather than living in an
  * LVGL callback where the only way to check it is to look at a screen. */
-#define SCAN_NEAR_DBM  (-70)      /* about a room away; see scan_distance_m() */
+#define SCAN_NEAR_DBM (-70)      /* about a room away; see scan_distance_m() */
 
 typedef struct {
     bool named;         /* it told us a name */
@@ -274,48 +274,48 @@ int scan_block_center_mhz(uint8_t channel, scan_band_t band, uint16_t width_mhz)
  * rather than as a guess at which half is missing. 5 GHz widths go through
  * scan_block_center_mhz(). Nominal 20 MHz per channel, the figure the band
  * plan uses, not the 22 MHz spectral mask scan_metrics models overlap with. */
-bool scan_net_edges_mhz(uint8_t channel, scan_band_t band, uint8_t sec,
-                        uint16_t width_mhz, int *lo_mhz, int *hi_mhz);
+bool scan_net_edges_mhz(
+    uint8_t channel, scan_band_t band, uint8_t sec, uint16_t width_mhz, int *lo_mhz, int *hi_mhz);
 
 /* "2,4 GHz", "5 GHz", "6 GHz", or NULL when unknown. Not localized: the unit
  * is the unit in every language this OS speaks. */
 const char *scan_band_label(scan_band_t b);
 
 typedef struct {
-    uint8_t   bssid[6];
-    char      ssid[SCAN_SSID_MAX];
-    bool      hidden;             /* beacon carried an empty SSID */
+    uint8_t bssid[6];
+    char ssid[SCAN_SSID_MAX];
+    bool hidden;             /* beacon carried an empty SSID */
 
-    uint8_t   channel;            /* the 20 MHz PRIMARY */
-    uint8_t   band;               /* scan_band_t */
-    uint8_t   sec;                /* scan_sec_t — HT40 above/below or none */
+    uint8_t channel;            /* the 20 MHz PRIMARY */
+    uint8_t band;               /* scan_band_t */
+    uint8_t sec;                /* scan_sec_t — HT40 above/below or none */
     /* How wide the emission really is: 20, 40, 80 or 160. Zero when the source
      * did not say, in which case `sec` supplies 20 or 40 and nothing wider can
      * be known. Carried rather than derived from `sec` because `sec` cannot
      * count past 40, and a 160 MHz network drawn as 20 is a picture that
      * contradicts the router's own settings page. */
-    uint16_t  width_mhz;
-    uint8_t   auth;               /* scan_auth_t */
-    uint8_t   phy;                /* SCAN_PHY_* bits */
+    uint16_t width_mhz;
+    uint8_t auth;               /* scan_auth_t */
+    uint8_t phy;                /* SCAN_PHY_* bits */
 
     scan_ema_t rssi;
-    int8_t    rssi_last;
+    int8_t rssi_last;
 
     /* Ring of raw samples for the time graph. Raw, not smoothed: the graph is
      * where you go to see the jitter the list is hiding. */
-    int8_t    hist[SCAN_HIST_LEN];
-    uint8_t   hist_head;          /* next slot to write */
-    uint8_t   hist_count;         /* how many are valid, up to SCAN_HIST_LEN */
+    int8_t hist[SCAN_HIST_LEN];
+    uint8_t hist_head;          /* next slot to write */
+    uint8_t hist_count;         /* how many are valid, up to SCAN_HIST_LEN */
 
-    uint32_t  first_seen_ms;
-    uint32_t  last_seen_ms;
-    uint32_t  sightings;
+    uint32_t first_seen_ms;
+    uint32_t last_seen_ms;
+    uint32_t sightings;
 } scan_net_t;
 
 typedef struct {
     scan_net_t e[SCAN_NET_MAX];
-    size_t     n;
-    uint32_t   dropped;
+    size_t n;
+    uint32_t dropped;
 } scan_net_table_t;
 
 /* ------------------------------------------------------------------- API */
@@ -332,19 +332,14 @@ void scan_net_reset(scan_net_table_t *t);
  * When full, the OLDEST-SEEN row is evicted rather than the weakest: a faint
  * device that is here is real data, while a strong one last heard four minutes
  * ago has left the room. */
-scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
-                             const uint8_t addr[6], scan_addr_type_t type,
-                             int8_t rssi, bool connectable,
-                             const ble_adv_t *adv, float alpha, uint32_t now_ms);
+scan_dev_t *scan_dev_observe(scan_dev_table_t *t, const uint8_t addr[6], scan_addr_type_t type, int8_t rssi,
+    bool connectable, const ble_adv_t *adv, float alpha, uint32_t now_ms);
 
 /* Fold one Wi-Fi sighting in. `ssid` may be NULL or empty for a hidden network.
  * Appends to the history ring. */
-scan_net_t *scan_net_observe(scan_net_table_t *t,
-                             const uint8_t bssid[6], const char *ssid,
-                             uint8_t channel, scan_band_t band, uint16_t width_mhz,
-                             scan_sec_t sec, scan_auth_t auth,
-                             uint8_t phy, int8_t rssi, float alpha,
-                             uint32_t now_ms);
+scan_net_t *scan_net_observe(scan_net_table_t *t, const uint8_t bssid[6], const char *ssid, uint8_t channel,
+    scan_band_t band, uint16_t width_mhz, scan_sec_t sec, scan_auth_t auth, uint8_t phy, int8_t rssi,
+    float alpha, uint32_t now_ms);
 
 /* Drop everything not seen within `ttl_ms`. Returns how many rows went.
  *

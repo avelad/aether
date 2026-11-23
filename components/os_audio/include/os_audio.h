@@ -29,7 +29,7 @@ typedef enum {
 /* Load saved volume + ringer and apply the volume. Call once at boot. */
 void os_audio_init(void);
 
-int  os_audio_volume(void);           /* 0..100 */
+int os_audio_volume(void);           /* 0..100 */
 void os_audio_set_volume(int percent);/* apply to the codec + persist */
 
 os_ringer_t os_audio_ringer(void);

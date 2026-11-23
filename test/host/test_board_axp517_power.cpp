@@ -33,8 +33,8 @@ static void attached()
     test_pmu.cc.sink_attached = test_pmu.status.vbus_good = true;
     test_pmu.cc.cc1 = Pmu::CcState::kRp3000Ma;
 }
-static void rx(BoardAxp517Power &power, uint64_t ms, uint16_t header,
-               std::initializer_list<uint32_t> words = {})
+static void rx(
+    BoardAxp517Power &power, uint64_t ms, uint16_t header, std::initializer_list<uint32_t> words = {})
 {
     test_pmu.rx = {};
     test_pmu.rx.header = header;
@@ -50,8 +50,11 @@ static void request(BoardAxp517Power &power, bool pps)
     assert(!power.can_sample() && power.poll_interval_ms() == 2);
     /* 5 V/3 A, 9 V/2 A, and either 12 V/3 A + 15 V/3 A or PPS 5–12 V/3 A.
      * The 15 V option must be excluded; every selected current caps at 2 A. */
-    if (pps) rx(power, 102, 0x31a1, {0x0001912c, 0x0002d0c8, 0xc0f0323c});
-    else rx(power, 102, 0x41a1, {0x0001912c, 0x0002d0c8, 0x0003c12c, 0x0004b12c});
+    if (pps) {
+        rx(power, 102, 0x31a1, {0x0001912c, 0x0002d0c8, 0xc0f0323c});
+    } else {
+        rx(power, 102, 0x41a1, {0x0001912c, 0x0002d0c8, 0x0003c12c, 0x0004b12c});
+    }
     assert(test_pmu.tx.back().data_objects[0] == (pps ? 0x3104b028u : 0x310320c8u));
     test_pmu.alerts = 0x0040;  /* TX success */
     assert(power.poll(104));

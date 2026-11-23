@@ -18,21 +18,25 @@
 static esp_timer_handle_t s_timer_fwt;
 static esp_timer_handle_t s_timer_block_tx;
 
-static uint64_t furi_hal_nfc_timer_fc_to_us(uint32_t time_fc) {
+static uint64_t furi_hal_nfc_timer_fc_to_us(uint32_t time_fc)
+{
     return ((uint64_t)time_fc * 1000000ULL) / FURI_HAL_NFC_CARRIER_HZ;
 }
 
-static void furi_hal_nfc_timer_fwt_isr(void* context) {
+static void furi_hal_nfc_timer_fwt_isr(void *context)
+{
     (void)context;
     furi_hal_nfc_event_set(FuriHalNfcEventInternalTypeTimerFwtExpired);
 }
 
-static void furi_hal_nfc_timer_block_tx_isr(void* context) {
+static void furi_hal_nfc_timer_block_tx_isr(void *context)
+{
     (void)context;
     furi_hal_nfc_event_set(FuriHalNfcEventInternalTypeTimerBlockTxExpired);
 }
 
-void furi_hal_nfc_timers_init(void) {
+void furi_hal_nfc_timers_init(void)
+{
     const esp_timer_create_args_t fwt_args = {
         .callback = furi_hal_nfc_timer_fwt_isr,
         .arg = NULL,
@@ -49,43 +53,50 @@ void furi_hal_nfc_timers_init(void) {
     esp_timer_create(&block_tx_args, &s_timer_block_tx);
 }
 
-void furi_hal_nfc_timers_deinit(void) {
-    if(s_timer_fwt) {
+void furi_hal_nfc_timers_deinit(void)
+{
+    if (s_timer_fwt) {
         esp_timer_stop(s_timer_fwt);
         esp_timer_delete(s_timer_fwt);
         s_timer_fwt = NULL;
     }
-    if(s_timer_block_tx) {
+    if (s_timer_block_tx) {
         esp_timer_stop(s_timer_block_tx);
         esp_timer_delete(s_timer_block_tx);
         s_timer_block_tx = NULL;
     }
 }
 
-void furi_hal_nfc_timer_fwt_start(uint32_t time_fc) {
+void furi_hal_nfc_timer_fwt_start(uint32_t time_fc)
+{
     /* Re-arm from a clean state; stop is a no-op if it was already idle. */
     esp_timer_stop(s_timer_fwt);
     esp_timer_start_once(s_timer_fwt, furi_hal_nfc_timer_fc_to_us(time_fc));
 }
 
-void furi_hal_nfc_timer_fwt_stop(void) {
+void furi_hal_nfc_timer_fwt_stop(void)
+{
     esp_timer_stop(s_timer_fwt);
 }
 
-void furi_hal_nfc_timer_block_tx_start(uint32_t time_fc) {
+void furi_hal_nfc_timer_block_tx_start(uint32_t time_fc)
+{
     esp_timer_stop(s_timer_block_tx);
     esp_timer_start_once(s_timer_block_tx, furi_hal_nfc_timer_fc_to_us(time_fc));
 }
 
-void furi_hal_nfc_timer_block_tx_start_us(uint32_t time_us) {
+void furi_hal_nfc_timer_block_tx_start_us(uint32_t time_us)
+{
     esp_timer_stop(s_timer_block_tx);
     esp_timer_start_once(s_timer_block_tx, time_us);
 }
 
-void furi_hal_nfc_timer_block_tx_stop(void) {
+void furi_hal_nfc_timer_block_tx_stop(void)
+{
     esp_timer_stop(s_timer_block_tx);
 }
 
-bool furi_hal_nfc_timer_block_tx_is_running(void) {
+bool furi_hal_nfc_timer_block_tx_is_running(void)
+{
     return esp_timer_is_active(s_timer_block_tx);
 }

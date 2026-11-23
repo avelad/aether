@@ -7,7 +7,8 @@
 
 #include "esp_log.h"
 
-void furi_crash_impl(const char* message) {
+void furi_crash_impl(const char *message)
+{
     ESP_LOGE("flipper", "CRASH: %s", message ? message : "(null)");
     abort();
 }

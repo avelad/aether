@@ -36,27 +36,35 @@
 
 #include "app_wifi_i18n_T.inc"
 
-
 static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
-static const char *wifi_name(void) { return T(T_NAME); }
+static const char *wifi_name(void)
+{
+    return T(T_NAME);
+}
 
 /* ----------------------------------------------------------------- state */
 
-typedef enum { VIEW_LIST = 0, VIEW_CHAN, VIEW_TIME, VIEW_RATE, VIEW_COUNT } view_t;
+typedef enum {
+    VIEW_LIST = 0,
+    VIEW_CHAN,
+    VIEW_TIME,
+    VIEW_RATE,
+    VIEW_COUNT
+} view_t;
 
-static lv_obj_t   *s_root;
-static lv_obj_t   *s_body;
-static lv_obj_t   *s_count;
-static lv_obj_t   *s_band;
-static lv_obj_t   *s_tabs[VIEW_COUNT];
+static lv_obj_t *s_root;
+static lv_obj_t *s_body;
+static lv_obj_t *s_count;
+static lv_obj_t *s_band;
+static lv_obj_t *s_tabs[VIEW_COUNT];
 static lv_timer_t *s_tick;
-static view_t      s_view = VIEW_LIST;
-static bool        s_was_wide;
-static uint32_t    s_sorted_ms;
+static view_t s_view = VIEW_LIST;
+static bool s_was_wide;
+static uint32_t s_sorted_ms;
 
 /* Which band the screen is about. Shared by the list, the graph and the
  * rating on purpose: they are three views of ONE dataset, and letting the
@@ -70,7 +78,9 @@ static unsigned bands_present(void)
 {
     const scan_net_table_t *t = svc_scan_networks();
     unsigned m = 0;
-    for (size_t i = 0; i < t->n; i++) m |= 1u << t->e[i].band;
+    for (size_t i = 0; i < t->n; i++) {
+        m |= 1u << t->e[i].band;
+    }
     return m & ~(1u << SCAN_BAND_UNKNOWN);
 }
 
@@ -78,7 +88,10 @@ static int band_count(void)
 {
     unsigned m = bands_present();
     int n = 0;
-    while (m) { n += (int)(m & 1u); m >>= 1; }
+    while (m) {
+        n += (int)(m & 1u);
+        m >>= 1;
+    }
     return n;
 }
 
@@ -86,10 +99,15 @@ static int band_count(void)
  * is. An axis cannot show "all" -- 2.4 GHz beside 5 GHz is 3% of the width. */
 static scan_band_t axis_band(void)
 {
-    if (s_pick != SCAN_BAND_UNKNOWN) return s_pick;
+    if (s_pick != SCAN_BAND_UNKNOWN) {
+        return s_pick;
+    }
     unsigned m = bands_present();
-    for (int b = SCAN_BAND_2G4; b <= SCAN_BAND_6G; b++)
-        if (m & (1u << b)) return (scan_band_t)b;
+    for (int b = SCAN_BAND_2G4; b <= SCAN_BAND_6G; b++) {
+        if (m & (1u << b)) {
+            return (scan_band_t)b;
+        }
+    }
     return SCAN_BAND_2G4;
 }
 
@@ -102,15 +120,23 @@ static bool row_in_band(const scan_net_t *w)
  * colour between the channel graph and the time graph. Without that the two
  * graphs cannot be read together. */
 static const uint32_t SERIES[] = {
-    0x4c8dff, 0xe5484d, 0x3fb950, 0xf0b849,
-    0x8ab4f8, 0xc084fc, 0x2dd4bf, 0xfb923c,
+    0x4c8dff,
+    0xe5484d,
+    0x3fb950,
+    0xf0b849,
+    0x8ab4f8,
+    0xc084fc,
+    0x2dd4bf,
+    0xfb923c,
 };
-static uint32_t series_color(size_t i) { return SERIES[i % (sizeof SERIES / sizeof *SERIES)]; }
+static uint32_t series_color(size_t i)
+{
+    return SERIES[i % (sizeof SERIES / sizeof *SERIES)];
+}
 
 static void build_body(void);
 
 /* ------------------------------------------------------------ formatting */
-
 
 /* --------------------------------------------------------------- helpers */
 
@@ -158,13 +184,21 @@ static const char *band_str(void)
     const scan_net_table_t *t = svc_scan_networks();
     bool b24 = false, b5 = false;
     for (size_t i = 0; i < t->n; i++) {
-        if (t->e[i].channel <= 14) b24 = true;
-        else                       b5 = true;
+        if (t->e[i].channel <= 14) {
+            b24 = true;
+        } else {
+            b5 = true;
+        }
     }
-    if (b24 && b5) snprintf(out, sizeof out, "2,4 · 5 GHz");
-    else if (b5)   snprintf(out, sizeof out, "5 GHz");
-    else if (b24)  snprintf(out, sizeof out, "2,4 GHz");
-    else           out[0] = '\0';
+    if (b24 && b5) {
+        snprintf(out, sizeof out, "2,4 · 5 GHz");
+    } else if (b5) {
+        snprintf(out, sizeof out, "5 GHz");
+    } else if (b24) {
+        snprintf(out, sizeof out, "2,4 GHz");
+    } else {
+        out[0] = '\0';
+    }
     return out;
 }
 
@@ -182,7 +216,9 @@ static void band_pick_cb(lv_event_t *ev)
 
 static void band_chips(lv_obj_t *parent)
 {
-    if (band_count() < 2) return;
+    if (band_count() < 2) {
+        return;
+    }
 
     lv_obj_t *r = plain(parent);
     lv_obj_set_width(r, LV_PCT(100));
@@ -200,12 +236,15 @@ static void band_chips(lv_obj_t *parent)
     bool allow_all = (s_view == VIEW_LIST);
 
     for (int b = allow_all ? SCAN_BAND_UNKNOWN : SCAN_BAND_2G4; b <= SCAN_BAND_6G; b++) {
-        if (b != SCAN_BAND_UNKNOWN && !(m & (1u << b))) continue;
-        const char *txt = (b == SCAN_BAND_UNKNOWN) ? T(T_BAND_ALL)
-                                                   : scan_band_label((scan_band_t)b);
+        if (b != SCAN_BAND_UNKNOWN && !(m & (1u << b))) {
+            continue;
+        }
+        const char *txt = (b == SCAN_BAND_UNKNOWN) ? T(T_BAND_ALL) : scan_band_label((scan_band_t)b);
         bool on = (b == SCAN_BAND_UNKNOWN) ? (s_pick == SCAN_BAND_UNKNOWN)
                                            : (axis_band() == b && s_pick != SCAN_BAND_UNKNOWN);
-        if (!allow_all && b == axis_band()) on = true;
+        if (!allow_all && b == axis_band()) {
+            on = true;
+        }
 
         lv_obj_t *c = lv_button_create(r);
         /* Drawn as a chip, tappable as a control — os_metrics.h. Three of these
@@ -246,7 +285,9 @@ static void view_list(lv_obj_t *parent)
 
     for (size_t i = 0; i < t->n; i++) {
         const scan_net_t *w = &t->e[i];
-        if (!row_in_band(w)) continue;
+        if (!row_in_band(w)) {
+            continue;
+        }
 
         lv_obj_t *row = plain(parent);
         lv_obj_set_width(row, LV_PCT(100));
@@ -257,8 +298,7 @@ static void view_list(lv_obj_t *parent)
         lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                              LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
         lv_obj_t *left = plain(row);
         lv_obj_set_height(left, LV_SIZE_CONTENT);
@@ -267,8 +307,7 @@ static void view_list(lv_obj_t *parent)
 
         lv_obj_t *ssid = lv_label_create(left);
         lv_label_set_text(ssid, w->hidden ? T(T_HIDDEN) : w->ssid);
-        lv_obj_set_style_text_color(ssid,
-            lv_color_hex(w->hidden ? 0x8a949e : 0xffffff), LV_PART_MAIN);
+        lv_obj_set_style_text_color(ssid, lv_color_hex(w->hidden ? 0x8a949e : 0xffffff), LV_PART_MAIN);
         lv_label_set_long_mode(ssid, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(ssid, LV_PCT(100));
         /* A colour swatch matching the graphs, so a row can be found in them. */
@@ -277,7 +316,9 @@ static void view_list(lv_obj_t *parent)
         lv_obj_set_style_border_color(ssid, lv_color_hex(series_color(i)), LV_PART_MAIN);
         lv_obj_set_style_pad_left(ssid, 8, LV_PART_MAIN);
 
-        char buf[128], phy[24], vendor[48];
+        char buf[128];
+        char phy[24];
+        char vendor[48];
         scan_phy_str(phy, sizeof phy, w->phy, w->sec);
         /* Who made the access point, from its BSSID's OUI. Absent when there is
          * no table on the card or the block is unlisted — in which case the row
@@ -286,8 +327,12 @@ static void view_list(lv_obj_t *parent)
         /* No separator when there is nothing to separate: most sources report
          * no PHY flags at all, which left every row ending in a bare "·". */
         int at = snprintf(buf, sizeof buf, "%s", scan_auth_name((scan_auth_t)w->auth));
-        if (phy[0]) at += snprintf(buf + at, sizeof buf - (size_t)at, " · %s", phy);
-        if (v)            snprintf(buf + at, sizeof buf - (size_t)at, " · %s", v);
+        if (phy[0]) {
+            at += snprintf(buf + at, sizeof buf - (size_t)at, " · %s", phy);
+        }
+        if (v) {
+            snprintf(buf + at, sizeof buf - (size_t)at, " · %s", v);
+        }
         lv_obj_t *meta = small_label(left, buf, 0x8a949e);
         lv_obj_set_style_pad_top(meta, 3, LV_PART_MAIN);
         lv_obj_set_style_pad_left(meta, 11, LV_PART_MAIN);
@@ -324,9 +369,10 @@ static void view_list(lv_obj_t *parent)
         /* On its own line, not appended: the column is 104 px and
          * "canal 100 · 5 GHz" wrapped onto two of them anyway — so it may as
          * well wrap where it was meant to. */
-        const char *bl = band_count() > 1 ? scan_band_label((scan_band_t)w->band)
-                                          : NULL;
-        if (bl) right_label(right, bl, 0x6b7480);
+        const char *bl = band_count() > 1 ? scan_band_label((scan_band_t)w->band) : NULL;
+        if (bl) {
+            right_label(right, bl, 0x6b7480);
+        }
     }
 }
 
@@ -343,14 +389,20 @@ static void draw_channels(lv_event_t *ev)
     lv_area_t a;
     lv_obj_get_coords(cv, &a);
 
-    const int32_t x0 = a.x1 + 34, x1 = a.x2 - 8;
-    const int32_t y0 = a.y1 + 18, y1 = a.y2 - 26;
-    const int32_t w = x1 - x0, h = y1 - y0;
-    if (w < 40 || h < 40) return;
+    const int32_t x0 = a.x1 + 34;
+    const int32_t x1 = a.x2 - 8;
+    const int32_t y0 = a.y1 + 18;
+    const int32_t y1 = a.y2 - 26;
+    const int32_t w = x1 - x0;
+    const int32_t h = y1 - y0;
+    if (w < 40 || h < 40) {
+        return;
+    }
 
     /* dBm -> y. -30 at the top, -95 at the baseline. */
-    const int top = -30, bot = -95;
-    #define YOF(dbm) (y1 - (int32_t)(((float)((dbm) - bot) / (float)(top - bot)) * (float)h))
+    const int top = -30;
+    const int bot = -95;
+#define YOF(dbm) (y1 - (int32_t)(((float)((dbm) - bot) / (float)(top - bot)) * (float)h))
     /* channel -> x, over the domain of the band being drawn.
      *
      * 2.4 GHz runs from -1.5 to 15.5, not 0 to 14: a 22 MHz channel is 2.2
@@ -376,15 +428,17 @@ static void draw_channels(lv_event_t *ev)
     const scan_band_t drawn = axis_band();
     const float dom_lo = (drawn == SCAN_BAND_5G) ? 5150.0f : 2400.0f;
     const float dom_hi = (drawn == SCAN_BAND_5G) ? 5850.0f : 2495.0f;
-    #define XOF(mhz) (x0 + (int32_t)((((float)(mhz) - dom_lo) / (dom_hi - dom_lo)) * (float)w))
+#define XOF(mhz) (x0 + (int32_t)((((float)(mhz) - dom_lo) / (dom_hi - dom_lo)) * (float)w))
 
     lv_draw_line_dsc_t grid;
     lv_draw_line_dsc_init(&grid);
     grid.color = lv_color_hex(0x21262d);
     grid.width = 1;
     for (int d = -40; d >= -90; d -= 10) {
-        grid.p1.x = (float)x0; grid.p1.y = (float)YOF(d);
-        grid.p2.x = (float)x1; grid.p2.y = (float)YOF(d);
+        grid.p1.x = (float)x0;
+        grid.p1.y = (float)YOF(d);
+        grid.p2.x = (float)x1;
+        grid.p2.y = (float)YOF(d);
         lv_draw_line(layer, &grid);
 
         lv_draw_label_dsc_t lab;
@@ -395,26 +449,26 @@ static void draw_channels(lv_event_t *ev)
         lab.text = tmp;
         lab.font = &aether_font_16;
         lab.color = lv_color_hex(0x6b7480);
-        lv_area_t la = { a.x1, YOF(d) - 10, a.x1 + 30, YOF(d) + 8 };
+        lv_area_t la = {a.x1, YOF(d) - 10, a.x1 + 30, YOF(d) + 8};
         lv_draw_label(layer, &lab, &la);
     }
 
     /* baseline + channel ticks */
     grid.color = lv_color_hex(0x484f58);
     grid.width = 2;
-    grid.p1.x = (float)x0; grid.p1.y = (float)y1;
-    grid.p2.x = (float)x1; grid.p2.y = (float)y1;
+    grid.p1.x = (float)x0;
+    grid.p1.y = (float)y1;
+    grid.p2.x = (float)x1;
+    grid.p2.y = (float)y1;
     lv_draw_line(layer, &grid);
 
     /* Real channels only. Ticks stepping by 16 would print 68 and 84, which
      * are not channels anybody can be on: 5 GHz has a hole between 64 and 100
      * and the axis should show the hole, not label it. */
-    static const uint8_t TICK_5G[] = {36, 44, 52, 60, 100, 108, 116, 124,
-                                      132, 140, 149, 157, 165};
+    static const uint8_t TICK_5G[] = {36, 44, 52, 60, 100, 108, 116, 124, 132, 140, 149, 157, 165};
     static const uint8_t TICK_24[] = {1, 3, 5, 7, 9, 11, 13};
     const uint8_t *ticks = (drawn == SCAN_BAND_5G) ? TICK_5G : TICK_24;
-    const int nticks = (drawn == SCAN_BAND_5G) ? (int)(sizeof TICK_5G)
-                                               : (int)(sizeof TICK_24);
+    const int nticks = (drawn == SCAN_BAND_5G) ? (int)(sizeof TICK_5G) : (int)(sizeof TICK_24);
     for (int ti = 0; ti < nticks; ti++) {
         const int ch = ticks[ti];
         lv_draw_label_dsc_t lab;
@@ -428,14 +482,16 @@ static void draw_channels(lv_event_t *ev)
         /* +-20, not +-12: a 5 GHz channel is three digits and 24 px of box
          * turned 100 into "10". */
         const int32_t tx = XOF(scan_chan_freq_mhz((uint8_t)ch, drawn));
-        lv_area_t la = { tx - 20, y1 + 4, tx + 20, y1 + 22 };
+        lv_area_t la = {tx - 20, y1 + 4, tx + 20, y1 + 22};
         lv_draw_label(layer, &lab, &la);
     }
 
     const scan_net_table_t *t = svc_scan_networks();
     for (size_t i = 0; i < t->n; i++) {
         const scan_net_t *n = &t->e[i];
-        if (n->band != drawn) continue;
+        if (n->band != drawn) {
+            continue;
+        }
 
         /* Centre and half-width in MHz, both from the record.
          *
@@ -447,21 +503,31 @@ static void draw_channels(lv_event_t *ev)
          * 2.4 GHz is different: 22 MHz of skirt, and `sec` shifts
          * the centre to whichever side the secondary half is on, because up
          * there the pair is not a fixed block. */
-        int cf = scan_block_center_mhz(n->channel, (scan_band_t)n->band,
-                                       n->width_mhz);
-        if (!cf) continue;
+        int cf = scan_block_center_mhz(n->channel, (scan_band_t)n->band, n->width_mhz);
+        if (!cf) {
+            continue;
+        }
         float centre = (float)cf;
-        float half   = (float)(n->width_mhz ? n->width_mhz : 20) / 2.0f;
+        float half = (float)(n->width_mhz ? n->width_mhz : 20) / 2.0f;
 
         if (drawn == SCAN_BAND_2G4) {
             half = 11.0f;                       /* 22 MHz of occupied spectrum */
-            if (n->sec == SCAN_SEC_ABOVE) { centre += 10.0f; half = 22.0f; }
-            else if (n->sec == SCAN_SEC_BELOW) { centre -= 10.0f; half = 22.0f; }
+            if (n->sec == SCAN_SEC_ABOVE) {
+                centre += 10.0f;
+                half = 22.0f;
+            } else if (n->sec == SCAN_SEC_BELOW) {
+                centre -= 10.0f;
+                half = 22.0f;
+            }
         }
 
         int32_t peak_y = YOF((int)n->rssi.value);
-        if (peak_y < y0) peak_y = y0;
-        if (peak_y > y1) peak_y = y1;
+        if (peak_y < y0) {
+            peak_y = y0;
+        }
+        if (peak_y > y1) {
+            peak_y = y1;
+        }
 
         lv_draw_line_dsc_t arc;
         lv_draw_line_dsc_init(&arc);
@@ -472,7 +538,8 @@ static void draw_channels(lv_event_t *ev)
         /* A parabola sampled in segments: LVGL has no filled-curve primitive
          * and a polyline of a dozen points is indistinguishable at this size. */
         const int SEG = 16;
-        float prev_x = 0, prev_y = 0;
+        float prev_x = 0;
+        float prev_y = 0;
         for (int s = 0; s <= SEG; s++) {
             float f = (float)s / (float)SEG;               /* 0..1 */
             float off = (f * 2.0f - 1.0f);                 /* -1..1 */
@@ -481,11 +548,14 @@ static void draw_channels(lv_event_t *ev)
             float px = (float)XOF(chf);
             float py = (float)y1 - k * (float)(y1 - peak_y);
             if (s > 0) {
-                arc.p1.x = prev_x; arc.p1.y = prev_y;
-                arc.p2.x = px;     arc.p2.y = py;
+                arc.p1.x = prev_x;
+                arc.p1.y = prev_y;
+                arc.p2.x = px;
+                arc.p2.y = py;
                 lv_draw_line(layer, &arc);
             }
-            prev_x = px; prev_y = py;
+            prev_x = px;
+            prev_y = py;
         }
 
         if (!n->hidden && n->ssid[0]) {
@@ -499,25 +569,23 @@ static void draw_channels(lv_event_t *ev)
              * print every name on top of the others. Real air does this; the
              * tidy synthetic room never did. */
             int32_t lift = 20 + (int32_t)(i % 3) * 17;
-            lv_area_t la = { XOF(centre) - 70, peak_y - lift, XOF(centre) + 70, peak_y - lift + 18 };
+            lv_area_t la = {XOF(centre) - 70, peak_y - lift, XOF(centre) + 70, peak_y - lift + 18};
             lv_draw_label(layer, &lab, &la);
         }
     }
-    #undef YOF
-    #undef XOF
+#undef YOF
+#undef XOF
 }
 
 static void view_channels(lv_obj_t *parent)
 {
     band_chips(parent);
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
     lv_obj_t *cv = plain(parent);
     lv_obj_set_width(cv, LV_PCT(100));
     lv_obj_set_height(cv, wide ? 300 : 380);
     lv_obj_add_event_cb(cv, draw_channels, LV_EVENT_DRAW_MAIN, NULL);
-
 }
 
 /* ------------------------------------------------------- view: time graph */
@@ -529,21 +597,29 @@ static void draw_time(lv_event_t *ev)
     lv_area_t a;
     lv_obj_get_coords(cv, &a);
 
-    const int32_t x0 = a.x1 + 34, x1 = a.x2 - 8;
-    const int32_t y0 = a.y1 + 10, y1 = a.y2 - 22;
-    const int32_t w = x1 - x0, h = y1 - y0;
-    if (w < 40 || h < 40) return;
+    const int32_t x0 = a.x1 + 34;
+    const int32_t x1 = a.x2 - 8;
+    const int32_t y0 = a.y1 + 10;
+    const int32_t y1 = a.y2 - 22;
+    const int32_t w = x1 - x0;
+    const int32_t h = y1 - y0;
+    if (w < 40 || h < 40) {
+        return;
+    }
 
-    const int top = -30, bot = -95;
-    #define YOF(dbm) (y1 - (int32_t)(((float)((dbm) - bot) / (float)(top - bot)) * (float)h))
+    const int top = -30;
+    const int bot = -95;
+#define YOF(dbm) (y1 - (int32_t)(((float)((dbm) - bot) / (float)(top - bot)) * (float)h))
 
     lv_draw_line_dsc_t grid;
     lv_draw_line_dsc_init(&grid);
     grid.color = lv_color_hex(0x21262d);
     grid.width = 1;
     for (int d = -40; d >= -90; d -= 10) {
-        grid.p1.x = (float)x0; grid.p1.y = (float)YOF(d);
-        grid.p2.x = (float)x1; grid.p2.y = (float)YOF(d);
+        grid.p1.x = (float)x0;
+        grid.p1.y = (float)YOF(d);
+        grid.p2.x = (float)x1;
+        grid.p2.y = (float)YOF(d);
         lv_draw_line(layer, &grid);
 
         lv_draw_label_dsc_t lab;
@@ -553,7 +629,7 @@ static void draw_time(lv_event_t *ev)
         lab.text = tmp;
         lab.font = &aether_font_16;
         lab.color = lv_color_hex(0x6b7480);
-        lv_area_t la = { a.x1, YOF(d) - 10, a.x1 + 30, YOF(d) + 8 };
+        lv_area_t la = {a.x1, YOF(d) - 10, a.x1 + 30, YOF(d) + 8};
         lv_draw_label(layer, &lab, &la);
     }
 
@@ -561,7 +637,9 @@ static void draw_time(lv_event_t *ev)
     int8_t hist[SCAN_HIST_LEN];
     for (size_t i = 0; i < t->n; i++) {
         size_t n = scan_net_history(&t->e[i], hist, SCAN_HIST_LEN);
-        if (n < 2) continue;
+        if (n < 2) {
+            continue;
+        }
 
         lv_draw_line_dsc_t line;
         lv_draw_line_dsc_init(&line);
@@ -577,13 +655,12 @@ static void draw_time(lv_event_t *ev)
             lv_draw_line(layer, &line);
         }
     }
-    #undef YOF
+#undef YOF
 }
 
 static void view_time(lv_obj_t *parent)
 {
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
     lv_obj_t *cv = plain(parent);
     lv_obj_set_width(cv, LV_PCT(100));
@@ -595,8 +672,7 @@ static void view_time(lv_obj_t *parent)
     lv_obj_set_height(axis, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_hor(axis, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(axis, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(axis, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(axis, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     small_label(axis, T(T_WINDOW), 0x6b7480);
     small_label(axis, T(T_NOW), 0x6b7480);
 
@@ -608,14 +684,110 @@ static void view_time(lv_obj_t *parent)
     lv_obj_set_style_pad_all(legend, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(legend, LV_FLEX_FLOW_ROW_WRAP);
     for (size_t i = 0; i < t->n; i++) {
-        lv_obj_t *chip = small_label(legend,
-            t->e[i].hidden ? T(T_HIDDEN) : t->e[i].ssid, series_color(i));
+        lv_obj_t *chip = small_label(legend, t->e[i].hidden ? T(T_HIDDEN) : t->e[i].ssid, series_color(i));
         lv_obj_set_style_pad_hor(chip, 6, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(chip, 3, LV_PART_MAIN);
     }
 }
 
 /* ------------------------------------------------------- view: rating */
+
+/* The three 5 GHz channels with the fewest networks on them. */
+static size_t rank_5g(const scan_net_table_t *t, int rank[3])
+{
+    int used[256] = {0};
+    for (size_t i = 0; i < t->n; i++) {
+        if (t->e[i].band == SCAN_BAND_5G) {
+            used[t->e[i].channel]++;
+        }
+    }
+    int best[3] = {0, 0, 0};
+    for (int c = 36; c <= 165; c += 4) {
+        for (int k = 0; k < 3; k++) {
+            if (best[k] && used[c] >= used[best[k]]) {
+                continue;
+            }
+            for (int j = 2; j > k; j--) {
+                best[j] = best[j - 1];
+            }
+            best[k] = c;
+            break;
+        }
+    }
+    rank[0] = best[0];
+    rank[1] = best[1];
+    rank[2] = best[2];
+    return (size_t)((best[0] ? 1 : 0) + (best[1] ? 1 : 0) + (best[2] ? 1 : 0));
+}
+
+/* One ranked channel: its number, its load relative to this scan, its noise and how many sit on it. */
+static void rating_row(lv_obj_t *parent, const scan_ap_t *aps, size_t n, int ch, float lo, float span)
+{
+    char buf[96];
+    float noise = scan_channel_noise_dbm(aps, n, ch);
+
+    int pct = (int)(((noise - lo) / span) * 94.0f) + 6;
+    if (pct < 6) {
+        pct = 6;
+    }
+    if (pct > 100) {
+        pct = 100;
+    }
+
+    uint32_t col;
+    if (pct < 30) {
+        col = 0x3fb950;
+    } else if (pct < 55) {
+        col = 0x8bc34a;
+    } else if (pct < 80) {
+        col = 0xf0b849;
+    } else {
+        col = 0xe5484d;
+    }
+
+    lv_obj_t *row = plain(parent);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 7, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    snprintf(buf, sizeof buf, "%2d", ch);
+    lv_obj_t *cl = small_label(row, buf, 0xffffff);
+    lv_obj_set_width(cl, 34);
+
+    lv_obj_t *track = lv_obj_create(row);
+    lv_obj_set_height(track, 14);
+    lv_obj_set_flex_grow(track, 1);
+    lv_obj_set_style_bg_color(track, lv_color_hex(0x232a34), LV_PART_MAIN);
+    lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(track, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(track, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(track, false);
+
+    lv_obj_t *fill = lv_obj_create(track);
+    lv_obj_set_size(fill, LV_PCT(pct), LV_PCT(100));
+    lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_style_bg_color(fill, lv_color_hex(col), LV_PART_MAIN);
+    lv_obj_set_style_border_width(fill, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(fill, 4, LV_PART_MAIN);
+    lv_obj_set_scrollable(fill, false);
+
+    /* How many APs actually sit on this channel, which is the number a
+     * plain counter would have shown — and which is deliberately NOT what
+     * the bar is measuring. */
+    int here = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (aps[i].channel == ch) {
+            here++;
+        }
+    }
+    snprintf(buf, sizeof buf, "%d dBm · %d", (int)(noise - 0.5f), here);
+    lv_obj_t *cnt = right_label(row, buf, 0x6b7480);
+    lv_obj_set_width(cnt, 104);
+    lv_obj_set_style_pad_left(cnt, 8, LV_PART_MAIN);
+}
 
 static void view_rating(lv_obj_t *parent)
 {
@@ -628,10 +800,12 @@ static void view_rating(lv_obj_t *parent)
     scan_ap_t aps[SCAN_NET_MAX];
     size_t n = 0;
     for (size_t i = 0; i < t->n && n < SCAN_NET_MAX; i++) {
-        if (t->e[i].band != drawn) continue;
-        aps[n].channel  = (int8_t)t->e[i].channel;
-        aps[n].rssi     = (int8_t)t->e[i].rssi.value;
-        aps[n].sec      = t->e[i].sec;
+        if (t->e[i].band != drawn) {
+            continue;
+        }
+        aps[n].channel = (int8_t)t->e[i].channel;
+        aps[n].rssi = (int8_t)t->e[i].rssi.value;
+        aps[n].sec = t->e[i].sec;
         n++;
     }
 
@@ -652,29 +826,15 @@ static void view_rating(lv_obj_t *parent)
          * crowding model and its record is sized for that band, so 5 GHz reads
          * the numbers where they are still whole. The compiler caught this one
          * before any pixel did. */
-        int used[256] = {0};
-        for (size_t i = 0; i < t->n; i++)
-            if (t->e[i].band == SCAN_BAND_5G) used[t->e[i].channel]++;
-        int best[3] = {0, 0, 0};
-        for (int c = 36; c <= 165; c += 4) {
-            for (int k = 0; k < 3; k++) {
-                if (best[k] && used[c] >= used[best[k]]) continue;
-                for (int j = 2; j > k; j--) best[j] = best[j - 1];
-                best[k] = c;
-                break;
-            }
-        }
-        ranked = (size_t)((best[0] ? 1 : 0) + (best[1] ? 1 : 0) + (best[2] ? 1 : 0));
-        rank[0] = best[0]; rank[1] = best[1]; rank[2] = best[2];
+        ranked = rank_5g(t, rank);
     } else {
         /* Europe: channels 12 and 13 are legal here. A regulatory question the
          * app answers, not scan_metrics. */
         ranked = scan_channel_rank(aps, n, true, rank, 13);
     }
 
-    snprintf(buf, sizeof buf, "%s: %d, %d, %d", T(T_BEST),
-             ranked > 0 ? rank[0] : 0, ranked > 1 ? rank[1] : 0,
-             ranked > 2 ? rank[2] : 0);
+    snprintf(buf, sizeof buf, "%s: %d, %d, %d", T(T_BEST), ranked > 0 ? rank[0] : 0, ranked > 1 ? rank[1] : 0,
+        ranked > 2 ? rank[2] : 0);
     lv_obj_t *best = lv_obj_create(parent);
     lv_obj_set_width(best, LV_PCT(100));
     lv_obj_set_height(best, LV_SIZE_CONTENT);
@@ -692,8 +852,7 @@ static void view_rating(lv_obj_t *parent)
     lv_obj_set_style_pad_hor(hdr, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_top(hdr, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     small_label(hdr, T(T_CHANNEL), 0x8a949e);
     small_label(hdr, T(T_LOAD), 0x8a949e);
 
@@ -704,65 +863,24 @@ static void view_rating(lv_obj_t *parent)
      * between the quietest and busiest channel present is what makes the
      * difference legible. The dBm is printed beside it so the absolute level is
      * not lost. */
-    float lo = 0.0f, hi = -200.0f;
+    float lo = 0.0f;
+    float hi = -200.0f;
     for (size_t r = 0; r < ranked; r++) {
         float d = scan_channel_noise_dbm(aps, n, rank[r]);
-        if (r == 0 || d < lo) lo = d;
-        if (d > hi) hi = d;
+        if (r == 0 || d < lo) {
+            lo = d;
+        }
+        if (d > hi) {
+            hi = d;
+        }
     }
     float span = hi - lo;
-    if (span < 1.0f) span = 1.0f;      /* every channel equal: all bars minimal */
+    if (span < 1.0f) {
+        span = 1.0f;      /* every channel equal: all bars minimal */
+    }
 
     for (size_t r = 0; r < ranked; r++) {
-        int ch = rank[r];
-        float noise = scan_channel_noise_dbm(aps, n, ch);
-
-        int pct = (int)(((noise - lo) / span) * 94.0f) + 6;
-        if (pct < 6) pct = 6;
-        if (pct > 100) pct = 100;
-
-        uint32_t col = pct < 30 ? 0x3fb950 : pct < 55 ? 0x8bc34a
-                     : pct < 80 ? 0xf0b849 : 0xe5484d;
-
-        lv_obj_t *row = plain(parent);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 7, LV_PART_MAIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
-                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-        snprintf(buf, sizeof buf, "%2d", ch);
-        lv_obj_t *cl = small_label(row, buf, 0xffffff);
-        lv_obj_set_width(cl, 34);
-
-        lv_obj_t *track = lv_obj_create(row);
-        lv_obj_set_height(track, 14);
-        lv_obj_set_flex_grow(track, 1);
-        lv_obj_set_style_bg_color(track, lv_color_hex(0x232a34), LV_PART_MAIN);
-        lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(track, 4, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(track, 0, LV_PART_MAIN);
-        lv_obj_set_scrollable(track, false);
-
-        lv_obj_t *fill = lv_obj_create(track);
-        lv_obj_set_size(fill, LV_PCT(pct), LV_PCT(100));
-        lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
-        lv_obj_set_style_bg_color(fill, lv_color_hex(col), LV_PART_MAIN);
-        lv_obj_set_style_border_width(fill, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(fill, 4, LV_PART_MAIN);
-        lv_obj_set_scrollable(fill, false);
-
-        /* How many APs actually sit on this channel, which is the number a
-         * plain counter would have shown — and which is deliberately NOT what
-         * the bar is measuring. */
-        int here = 0;
-        for (size_t i = 0; i < n; i++) if (aps[i].channel == ch) here++;
-        snprintf(buf, sizeof buf, "%d dBm · %d", (int)(noise - 0.5f), here);
-        lv_obj_t *cnt = right_label(row, buf, 0x6b7480);
-        lv_obj_set_width(cnt, 104);
-        lv_obj_set_style_pad_left(cnt, 8, LV_PART_MAIN);
+        rating_row(parent, aps, n, rank[r], lo, span);
     }
 }
 
@@ -771,7 +889,9 @@ static void view_rating(lv_obj_t *parent)
 static void tab_clicked(lv_event_t *ev)
 {
     view_t v = (view_t)(intptr_t)lv_event_get_user_data(ev);
-    if (v == s_view) return;
+    if (v == s_view) {
+        return;
+    }
     s_view = v;
     os_haptic_tick();
     build_body();
@@ -780,10 +900,11 @@ static void tab_clicked(lv_event_t *ev)
 static void style_tabs(void)
 {
     for (int i = 0; i < VIEW_COUNT; i++) {
-        if (!s_tabs[i]) continue;
+        if (!s_tabs[i]) {
+            continue;
+        }
         lv_obj_t *l = lv_obj_get_child(s_tabs[i], 0);
-        lv_obj_set_style_text_color(l,
-            lv_color_hex(i == (int)s_view ? 0x4c8dff : 0x6b7480), LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_view ? 0x4c8dff : 0x6b7480), LV_PART_MAIN);
         lv_obj_set_style_border_side(s_tabs[i], LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
         lv_obj_set_style_border_width(s_tabs[i], i == (int)s_view ? 3 : 0, LV_PART_MAIN);
         lv_obj_set_style_border_color(s_tabs[i], lv_color_hex(0x4c8dff), LV_PART_MAIN);
@@ -792,7 +913,9 @@ static void style_tabs(void)
 
 static void build_body(void)
 {
-    if (!s_body) return;
+    if (!s_body) {
+        return;
+    }
     /* The AP list is long enough to scroll and is rebuilt on every tick, so
      * without this the view snapped back to the top every two seconds — the
      * same complaint app_ble's list earned. The graphs redraw from a canvas
@@ -802,11 +925,19 @@ static void build_body(void)
     style_tabs();
 
     switch (s_view) {
-    case VIEW_CHAN: view_channels(s_body); break;
-    case VIEW_TIME: view_time(s_body);     break;
-    case VIEW_RATE: view_rating(s_body);   break;
+    case VIEW_CHAN:
+        view_channels(s_body);
+        break;
+    case VIEW_TIME:
+        view_time(s_body);
+        break;
+    case VIEW_RATE:
+        view_rating(s_body);
+        break;
     case VIEW_LIST:
-    default:        view_list(s_body);     break;
+    default:
+        view_list(s_body);
+        break;
     }
     if (keep > 0) {
         lv_obj_update_layout(s_body);
@@ -834,7 +965,9 @@ static void refresh(void)
      * Nothing is lost by waiting: svc_scan_poll() above still runs, so
      * sightings are still folded in and aged, and the view is brought up to
      * date the moment the list comes to rest. */
-    if (s_body && lv_obj_is_scrolling(s_body)) return;
+    if (s_body && lv_obj_is_scrolling(s_body)) {
+        return;
+    }
 
     const uint32_t now = lv_tick_get();
     if (!s_sorted_ms || (uint32_t)(now - s_sorted_ms) >= REORDER_EVERY_MS) {
@@ -847,17 +980,25 @@ static void refresh(void)
          * to 5 GHz, "12 networks" above two rows is a lie about the filter. */
         const scan_net_table_t *nt = svc_scan_networks();
         int shown = 0;
-        for (size_t i = 0; i < nt->n; i++)
-            if (s_view == VIEW_LIST ? row_in_band(&nt->e[i])
-                                    : nt->e[i].band == axis_band()) shown++;
+        for (size_t i = 0; i < nt->n; i++) {
+            if (s_view == VIEW_LIST ? row_in_band(&nt->e[i]) : nt->e[i].band == axis_band()) {
+                shown++;
+            }
+        }
         snprintf(buf, sizeof buf, T(T_COUNT_FMT), shown);
         lv_label_set_text(s_count, buf);
     }
-    if (s_band) lv_label_set_text(s_band, band_str());
+    if (s_band) {
+        lv_label_set_text(s_band, band_str());
+    }
     build_body();
 }
 
-static void tick_cb(lv_timer_t *t) { LV_UNUSED(t); refresh(); }
+static void tick_cb(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    refresh();
+}
 
 /* ---------------------------------------------------------------- build */
 
@@ -873,10 +1014,9 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_EVENLY,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    static const int TAB_STR[VIEW_COUNT] = { T_TAB_LIST, T_TAB_CHAN, T_TAB_TIME, T_TAB_RATE };
+    static const int TAB_STR[VIEW_COUNT] = {T_TAB_LIST, T_TAB_CHAN, T_TAB_TIME, T_TAB_RATE};
     for (int i = 0; i < VIEW_COUNT; i++) {
         lv_obj_t *b = lv_button_create(bar);
         /* §2: a bar control is 96. Four tabs at 40 px tall was 3.2 mm, and they
@@ -906,8 +1046,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_ver(sub, 7, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(sub, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(sub, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(sub, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(sub, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_count = small_label(sub, "", 0x8a949e);
     /* The band is stated, not implied — and so is what was left out of it. */
     s_band = small_label(sub, band_str(), 0x8a949e);
@@ -933,12 +1072,15 @@ static void build_face(lv_obj_t *root)
 static void on_resize(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
-    if (wide == s_was_wide || !s_root) return;
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    if (wide == s_was_wide || !s_root) {
+        return;
+    }
     s_was_wide = wide;
     lv_obj_clean(s_root);
-    s_body = NULL; s_count = NULL; s_band = NULL;
+    s_body = NULL;
+    s_count = NULL;
+    s_band = NULL;
     memset(s_tabs, 0, sizeof s_tabs);
     build_face(s_root);
 }
@@ -956,12 +1098,13 @@ static void on_create(lv_obj_t *root)
      * strongest network somewhere in the middle, is what the throttle would
      * otherwise buy for its first five seconds. */
     s_sorted_ms = 0;
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) >
-                 lv_display_get_vertical_resolution(NULL);
+    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
 
-    if (s_tick) lv_timer_delete(s_tick);
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+    }
     /* Two seconds: the graphs are the point, and redrawing thirteen parabolas
      * every second buys nothing a scan sweep can actually deliver. */
     s_tick = lv_timer_create(tick_cb, 2000, NULL);
@@ -970,24 +1113,36 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_power_wake_unlock();
-    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
-    s_root = NULL; s_body = NULL; s_count = NULL; s_band = NULL;
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
+    s_root = NULL;
+    s_body = NULL;
+    s_count = NULL;
+    s_band = NULL;
     memset(s_tabs, 0, sizeof s_tabs);
 }
 
-static void on_resume(void) { refresh(); }
+static void on_resume(void)
+{
+    refresh();
+}
 
 static const os_app_t WIFI_APP = {
-    .id         = "wifi",
-    .name       = wifi_name,
-    .icon       = AETHER_SYM_WIFI,
-    .color      = 0x30d158,
+    .id = "wifi",
+    .name = wifi_name,
+    .icon = AETHER_SYM_WIFI,
+    .color = 0x30d158,
     /* Either C6 mode lists networks: promiscuous capture in sniffer mode,
      * a station scan in hosted mode. */
     .needs_radio = OS_RADIO_RID | OS_RADIO_WIFI,
-    .on_create  = on_create,
+    .on_create = on_create,
     .on_destroy = on_destroy,
-    .on_resume  = on_resume,
+    .on_resume = on_resume,
 };
 
-void app_wifi_register(void) { os_app_register(&WIFI_APP); }
+void app_wifi_register(void)
+{
+    os_app_register(&WIFI_APP);
+}

@@ -6,11 +6,12 @@
 
 #include "esp_err.h"
 
-namespace aether::usb_host_service {
+namespace aether::usb_host_service
+{
 
 esp_err_t Acquire();
 
 esp_err_t Release();
 bool Idle();
 
-}
+} // namespace aether::usb_host_service

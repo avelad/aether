@@ -7,16 +7,24 @@
 #include "calc_engine.h"
 
 static int fails;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { printf("  FAIL: %s\n", msg); fails++; } \
-} while (0)
+#define CHECK(cond, msg)                 \
+    do {                                 \
+        if (!(cond)) {                   \
+            printf("  FAIL: %s\n", msg); \
+            fails++;                     \
+        }                                \
+    } while (0)
 
 /* Evaluates to a value close to want. */
 static void eq(const char *expr, double want, calc_angle_t a, const char *msg)
 {
     double got = 0;
     calc_err_t e = calc_eval(expr, a, &got);
-    if (e != CALC_OK) { printf("  FAIL: %s -> error %d\n", msg, (int)e); fails++; return; }
+    if (e != CALC_OK) {
+        printf("  FAIL: %s -> error %d\n", msg, (int)e);
+        fails++;
+        return;
+    }
     if (fabs(got - want) > 1e-9 * (fabs(want) > 1 ? fabs(want) : 1)) {
         printf("  FAIL: %s -> %.12g, want %.12g\n", msg, got, want);
         fails++;
@@ -28,7 +36,10 @@ static void err(const char *expr, calc_err_t want, const char *msg)
 {
     double got = 0;
     calc_err_t e = calc_eval(expr, CALC_RAD, &got);
-    if (e != want) { printf("  FAIL: %s -> error %d, want %d\n", msg, (int)e, (int)want); fails++; }
+    if (e != want) {
+        printf("  FAIL: %s -> error %d, want %d\n", msg, (int)e, (int)want);
+        fails++;
+    }
 }
 
 static void fmt(double v, char dec, const char *want, const char *msg)
@@ -143,9 +154,13 @@ static void test_errors(void)
     /* Nesting past MAX_DEPTH must be refused, not smash the C stack. */
     char deep[256];
     int n = 40;
-    for (int i = 0; i < n; i++) deep[i] = '(';
+    for (int i = 0; i < n; i++) {
+        deep[i] = '(';
+    }
     deep[n] = '1';
-    for (int i = 0; i < n; i++) deep[n + 1 + i] = ')';
+    for (int i = 0; i < n; i++) {
+        deep[n + 1 + i] = ')';
+    }
     deep[2 * n + 1] = '\0';
     err(deep, CALC_ERR_DEPTH, "40 nested brackets");
 }
@@ -187,7 +202,7 @@ static void test_errtext(void)
 {
     printf("localized error text\n");
     CHECK(strcmp(calc_error_text(CALC_ERR_DIV0, 1), "No se puede dividir por cero") == 0,
-          "Spanish divide-by-zero");
+        "Spanish divide-by-zero");
     CHECK(strlen(calc_error_text(CALC_ERR_DIV0, 3)) > 0, "German has text");
     CHECK(strlen(calc_error_text(CALC_ERR_DOMAIN, 99)) > 0, "out-of-range language falls back");
     CHECK(calc_error_text(CALC_OK, 0)[0] == '\0', "no text for success");
@@ -205,7 +220,10 @@ int main(void)
     test_format();
     test_errtext();
 
-    if (fails) { printf("\n%d calculator test(s) failed.\n", fails); return 1; }
+    if (fails) {
+        printf("\n%d calculator test(s) failed.\n", fails);
+        return 1;
+    }
     printf("\nAll calculator engine tests passed.\n");
     return 0;
 }

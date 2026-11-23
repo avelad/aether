@@ -16,12 +16,22 @@ void os_ctrl_build(lv_obj_t *parent);
 
 /* Stable IDs: stored independently of hardware availability and visual order. */
 typedef enum {
-    OS_CTRL_WIFI, OS_CTRL_BT, OS_CTRL_MESH, OS_CTRL_GNSS,
-    OS_CTRL_TRAFFIC, OS_CTRL_SOUND, OS_CTRL_AIRPLANE, OS_CTRL_ROTATE,
-    OS_CTRL_SCREENSHOT, OS_CTRL_COUNT
+    OS_CTRL_WIFI,
+    OS_CTRL_BT,
+    OS_CTRL_MESH,
+    OS_CTRL_GNSS,
+    OS_CTRL_TRAFFIC,
+    OS_CTRL_SOUND,
+    OS_CTRL_AIRPLANE,
+    OS_CTRL_ROTATE,
+    OS_CTRL_SCREENSHOT,
+    OS_CTRL_COUNT
 } os_ctrl_item_t;
 typedef enum {
-    OS_CTRL_BRIGHTNESS, OS_CTRL_VOLUME, OS_CTRL_MEDIA, OS_CTRL_BLOCK_COUNT
+    OS_CTRL_BRIGHTNESS,
+    OS_CTRL_VOLUME,
+    OS_CTRL_MEDIA,
+    OS_CTRL_BLOCK_COUNT
 } os_ctrl_block_t;
 typedef struct {
     uint8_t order[OS_CTRL_COUNT];

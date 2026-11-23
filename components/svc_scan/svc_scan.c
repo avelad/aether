@@ -9,8 +9,8 @@
 
 static scan_dev_table_t s_dev;
 static scan_net_table_t s_net;
-static bool     s_running;
-static bool     s_active;
+static bool s_running;
+static bool s_active;
 static uint32_t s_last_poll_ms;
 static scan_source_t s_source = SCAN_SOURCE_NONE;
 static rid_table_t s_rid;
@@ -33,9 +33,15 @@ static uint32_t s_rid_seen;
 
 static uint8_t hexval(char c)
 {
-    if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
-    if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
-    if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+    if (c >= '0' && c <= '9') {
+        return (uint8_t)(c - '0');
+    }
+    if (c >= 'a' && c <= 'f') {
+        return (uint8_t)(c - 'a' + 10);
+    }
+    if (c >= 'A' && c <= 'F') {
+        return (uint8_t)(c - 'A' + 10);
+    }
     return 0xff;
 }
 
@@ -46,11 +52,18 @@ static bool parse_addr(const char *s, uint8_t out[6])
 {
     int n = 0;
     while (*s && n < 6) {
-        if (*s == ':' || *s == '-') { s++; continue; }
+        if (*s == ':' || *s == '-') {
+            s++;
+            continue;
+        }
         uint8_t hi = hexval(s[0]);
-        if (hi == 0xff || !s[1]) return false;
+        if (hi == 0xff || !s[1]) {
+            return false;
+        }
         uint8_t lo = hexval(s[1]);
-        if (lo == 0xff) return false;
+        if (lo == 0xff) {
+            return false;
+        }
         out[n++] = (uint8_t)((hi << 4) | lo);
         s += 2;
     }
@@ -62,7 +75,9 @@ static size_t parse_hex_blob(const char *s, uint8_t *out, size_t cap)
     size_t n = 0;
     while (s[0] && s[1] && n < cap) {
         uint8_t hi = hexval(s[0]), lo = hexval(s[1]);
-        if (hi == 0xff || lo == 0xff) break;
+        if (hi == 0xff || lo == 0xff) {
+            break;
+        }
         out[n++] = (uint8_t)((hi << 4) | lo);
         s += 2;
     }
@@ -76,13 +91,19 @@ static bool field(const char *line, int idx, char *buf, size_t cap)
     const char *p = line;
     for (int i = 0; i < idx; i++) {
         p = strchr(p, '\t');
-        if (!p) return false;
+        if (!p) {
+            return false;
+        }
         p++;
     }
     const char *end = strchr(p, '\t');
     size_t len = end ? (size_t)(end - p) : strlen(p);
-    while (len && (p[len - 1] == '\n' || p[len - 1] == '\r')) len--;
-    if (len >= cap) len = cap - 1;
+    while (len && (p[len - 1] == '\n' || p[len - 1] == '\r')) {
+        len--;
+    }
+    if (len >= cap) {
+        len = cap - 1;
+    }
     memcpy(buf, p, len);
     buf[len] = '\0';
     return true;
@@ -92,13 +113,18 @@ static void read_feed(uint32_t now_ms)
 {
     const char *path = getenv("AETHER_SCAN_FEED");
     FILE *f = fopen(path ? path : FEED_DEFAULT, "r");
-    if (!f) { s_source = SCAN_SOURCE_NONE; return; }
+    if (!f) {
+        s_source = SCAN_SOURCE_NONE;
+        return;
+    }
 
     char line[640], fld[256];
     bool limited = false;
 
     while (fgets(line, sizeof line, f)) {
-        if (line[0] == '#' || line[0] == '\n') continue;
+        if (line[0] == '#' || line[0] == '\n') {
+            continue;
+        }
 
         /* 'X' lines carry a count of networks in the other band. The app
          * names the bands it actually sees rather than asserting what the
@@ -106,7 +132,9 @@ static void read_feed(uint32_t now_ms)
 
         if (line[0] == 'W') {
             uint8_t bssid[6];
-            if (!field(line, 1, fld, sizeof fld)) continue;
+            if (!field(line, 1, fld, sizeof fld)) {
+                continue;
+            }
             if (!parse_addr(fld, bssid)) {
                 /* No BSSID means macOS withheld it for want of Location
                  * permission. Without a key there is nothing to deduplicate on,
@@ -117,11 +145,21 @@ static void read_feed(uint32_t now_ms)
             }
             char ssid[SCAN_SSID_MAX] = {0};
             int rssi = 0, ch = 0, sec = 0, auth = 0, phy = 0, band = 0, width = 0;
-            if (field(line, 2, fld, sizeof fld)) rssi = atoi(fld);
-            if (field(line, 3, fld, sizeof fld)) ch   = atoi(fld);
-            if (field(line, 4, fld, sizeof fld)) sec  = atoi(fld);
-            if (field(line, 5, fld, sizeof fld)) auth = atoi(fld);
-            if (field(line, 6, fld, sizeof fld)) phy  = atoi(fld);
+            if (field(line, 2, fld, sizeof fld)) {
+                rssi = atoi(fld);
+            }
+            if (field(line, 3, fld, sizeof fld)) {
+                ch = atoi(fld);
+            }
+            if (field(line, 4, fld, sizeof fld)) {
+                sec = atoi(fld);
+            }
+            if (field(line, 5, fld, sizeof fld)) {
+                auth = atoi(fld);
+            }
+            if (field(line, 6, fld, sizeof fld)) {
+                phy = atoi(fld);
+            }
             /* The SSID is always LAST, so the field count says which format
              * this line is and nothing has to be guessed from its contents —
              * an SSID of "80" would have fooled any sniffing at the values.
@@ -131,44 +169,69 @@ static void read_feed(uint32_t now_ms)
              *  10 fields  … phy, band, width, ssid     (now)
              */
             int nf = 0;
-            while (field(line, nf, fld, sizeof fld)) nf++;
+            while (field(line, nf, fld, sizeof fld)) {
+                nf++;
+            }
             if (nf >= 10) {
-                if (field(line, 7, fld, sizeof fld)) band  = atoi(fld);
-                if (field(line, 8, fld, sizeof fld)) width = atoi(fld);
+                if (field(line, 7, fld, sizeof fld)) {
+                    band = atoi(fld);
+                }
+                if (field(line, 8, fld, sizeof fld)) {
+                    width = atoi(fld);
+                }
                 field(line, 9, ssid, sizeof ssid);
             } else if (nf == 9) {
-                if (field(line, 7, fld, sizeof fld)) band = atoi(fld);
+                if (field(line, 7, fld, sizeof fld)) {
+                    band = atoi(fld);
+                }
                 field(line, 8, ssid, sizeof ssid);
             } else {
                 field(line, 7, ssid, sizeof ssid);
             }
 
-            if (auth < 0 || auth >= SCAN_AUTH_COUNT) auth = SCAN_AUTH_OPEN;
-            if (sec < 0 || sec > SCAN_SEC_BELOW) sec = SCAN_SEC_NONE;
+            if (auth < 0 || auth >= SCAN_AUTH_COUNT) {
+                auth = SCAN_AUTH_OPEN;
+            }
+            if (sec < 0 || sec > SCAN_SEC_BELOW) {
+                sec = SCAN_SEC_NONE;
+            }
             /* Was `ch > 14`, which threw away every 5 GHz network before it
              * reached the table. The app draws one band at a time now, so the
              * only channels refused are the ones no band uses. */
-            if (ch < 1 || ch > 233) continue;
-            if (band < 0 || band > SCAN_BAND_6G) band = SCAN_BAND_UNKNOWN;
-            if (width != 20 && width != 40 && width != 80 && width != 160) width = 0;
+            if (ch < 1 || ch > 233) {
+                continue;
+            }
+            if (band < 0 || band > SCAN_BAND_6G) {
+                band = SCAN_BAND_UNKNOWN;
+            }
+            if (width != 20 && width != 40 && width != 80 && width != 160) {
+                width = 0;
+            }
 
-            scan_net_observe(&s_net, bssid, ssid[0] ? ssid : NULL, (uint8_t)ch,
-                             (scan_band_t)band, (uint16_t)width,
-                             (scan_sec_t)sec, (scan_auth_t)auth, (uint8_t)phy,
-                             (int8_t)rssi, 0.25f, now_ms);
+            scan_net_observe(&s_net, bssid, ssid[0] ? ssid : NULL, (uint8_t)ch, (scan_band_t)band,
+                (uint16_t)width, (scan_sec_t)sec, (scan_auth_t)auth, (uint8_t)phy, (int8_t)rssi, 0.25f,
+                now_ms);
             continue;
         }
 
         if (line[0] == 'B') {
             uint8_t addr[6];
-            if (!field(line, 1, fld, sizeof fld) || !parse_addr(fld, addr)) continue;
+            if (!field(line, 1, fld, sizeof fld) || !parse_addr(fld, addr)) {
+                continue;
+            }
             int rssi = 0, conn = 0;
-            if (field(line, 2, fld, sizeof fld)) rssi = atoi(fld);
-            if (field(line, 3, fld, sizeof fld)) conn = atoi(fld);
+            if (field(line, 2, fld, sizeof fld)) {
+                rssi = atoi(fld);
+            }
+            if (field(line, 3, fld, sizeof fld)) {
+                conn = atoi(fld);
+            }
 
             uint8_t raw[BLE_ADV_EXT_MAX];
             size_t len = 0;
-            if (field(line, 4, fld, sizeof fld)) len = parse_hex_blob(fld, raw, sizeof raw);
+            if (field(line, 4, fld, sizeof fld)) {
+                len = parse_hex_blob(fld, raw, sizeof raw);
+            }
 
             /* An aircraft broadcasting Remote ID is not a gadget in a list. It
              * goes to the aircraft table and NOWHERE ELSE: leaving it in the
@@ -177,8 +240,7 @@ static void read_feed(uint32_t now_ms)
             size_t odid_len = 0;
             const uint8_t *odid = odid_from_ble_ad(raw, len, &odid_len);
             if (odid) {
-                rid_table_ingest(&s_rid, addr, ODID_TECH_BLE_LEGACY,
-                                 (int8_t)rssi, 0, odid, odid_len, now_ms);
+                rid_table_ingest(&s_rid, addr, ODID_TECH_BLE_LEGACY, (int8_t)rssi, 0, odid, odid_len, now_ms);
                 s_rid_seen++;
                 continue;
             }
@@ -191,8 +253,7 @@ static void read_feed(uint32_t now_ms)
             /* macOS never discloses a BD_ADDR, so this identity is folded down
              * from CoreBluetooth's per-host UUID. It is not an address, and
              * SCAN_ADDR_OPAQUE is what stops the UI calling it one. */
-            scan_dev_observe(&s_dev, addr, SCAN_ADDR_OPAQUE, (int8_t)rssi,
-                             conn != 0, &adv, 0.25f, now_ms);
+            scan_dev_observe(&s_dev, addr, SCAN_ADDR_OPAQUE, (int8_t)rssi, conn != 0, &adv, 0.25f, now_ms);
             continue;
         }
     }
@@ -232,10 +293,10 @@ static void read_feed(uint32_t now_ms)
  * checked rather than believed. The co-processor sends rid_link_auth_t and this
  * casts it to scan_auth_t; if either side is ever renumbered the build stops
  * here instead of the survey quietly relabelling everybody's security. */
-_Static_assert((int)RID_LINK_AUTH_OPEN        == (int)SCAN_AUTH_OPEN,        "auth drift");
-_Static_assert((int)RID_LINK_AUTH_WPA2_PSK    == (int)SCAN_AUTH_WPA2_PSK,    "auth drift");
-_Static_assert((int)RID_LINK_AUTH_WPA3_PSK    == (int)SCAN_AUTH_WPA3_PSK,    "auth drift");
-_Static_assert((int)RID_LINK_AUTH_OWE         == (int)SCAN_AUTH_OWE,         "auth drift");
+_Static_assert((int)RID_LINK_AUTH_OPEN == (int)SCAN_AUTH_OPEN, "auth drift");
+_Static_assert((int)RID_LINK_AUTH_WPA2_PSK == (int)SCAN_AUTH_WPA2_PSK, "auth drift");
+_Static_assert((int)RID_LINK_AUTH_WPA3_PSK == (int)SCAN_AUTH_WPA3_PSK, "auth drift");
+_Static_assert((int)RID_LINK_AUTH_OWE == (int)SCAN_AUTH_OWE, "auth drift");
 _Static_assert((int)RID_LINK_AUTH_WPA3_ENT_192 == (int)SCAN_AUTH_WPA3_ENT_192, "auth drift");
 _Static_assert(RID_LINK_SSID_MAX < SCAN_SSID_MAX, "an SSID must fit with its terminator");
 
@@ -255,14 +316,14 @@ _Static_assert(RID_LINK_SSID_MAX < SCAN_SSID_MAX, "an SSID must fit with its ter
 #define OBS_RING (RID_LINK_GATT_MAX_SVC + RID_LINK_GATT_MAX_CHR * 2 + 32)
 
 static coproc_obs_t *s_ring;
-static volatile uint32_t   s_ring_head;   /* the link task writes */
-static volatile uint32_t   s_ring_tail;   /* svc_scan_poll reads */
-static volatile uint32_t   s_ring_lost;
-static TaskHandle_t        s_link_task;
-static volatile bool       s_link_stop;
+static volatile uint32_t s_ring_head;   /* the link task writes */
+static volatile uint32_t s_ring_tail;   /* svc_scan_poll reads */
+static volatile uint32_t s_ring_lost;
+static TaskHandle_t s_link_task;
+static volatile bool s_link_stop;
 /* Someone else is using the link. Distinct from a stop: the task stands down
  * but the bus stays up, so the handover costs neither side a power cycle. */
-static volatile bool       s_link_yield;
+static volatile bool s_link_yield;
 
 /* WHICH EARS THE CO-PROCESSOR SHOULD SPEND ITS RADIO ON.
  *
@@ -273,14 +334,20 @@ static volatile bool       s_link_yield;
  * Remote ID wants BOTH: an aircraft broadcasts over BLE or over a Wi-Fi
  * Beacon, and which one is not the user's choice to make. The other two want
  * one ear each. */
-static volatile uint8_t    s_want = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
+static volatile uint8_t s_want = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
 
 static uint8_t wanted_radios(void)
 {
     uint8_t m = 0;
-    if (os_radio_on(OS_RADIO_RID))  m |= RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
-    if (os_radio_on(OS_RADIO_BT))   m |= RID_LINK_RADIO_BLE;
-    if (os_radio_on(OS_RADIO_WIFI)) m |= RID_LINK_RADIO_WIFI;
+    if (os_radio_on(OS_RADIO_RID)) {
+        m |= RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
+    }
+    if (os_radio_on(OS_RADIO_BT)) {
+        m |= RID_LINK_RADIO_BLE;
+    }
+    if (os_radio_on(OS_RADIO_WIFI)) {
+        m |= RID_LINK_RADIO_WIFI;
+    }
     /* Nothing on means the service should not be running at all, and asking
      * for no ears would be asking the co-processor to sit powered and deaf. */
     return m ? m : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI);
@@ -296,7 +363,9 @@ static portMUX_TYPE s_request_lock = portMUX_INITIALIZER_UNLOCKED;
 
 bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
 {
-    if (len > sizeof s_req_arg || (len && !arg)) return false;
+    if (len > sizeof s_req_arg || (len && !arg)) {
+        return false;
+    }
     portENTER_CRITICAL(&s_request_lock);
     if (op == RID_LINK_REQ_GATT_CANCEL) {
         s_cancel_pending = true;
@@ -304,7 +373,9 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
     } else {
         s_req_op = op;
         s_req_len = (uint8_t)len;
-        if (len) memcpy(s_req_arg, arg, len);
+        if (len) {
+            memcpy(s_req_arg, arg, len);
+        }
         s_req_pending = true;
     }
     portEXIT_CRITICAL(&s_request_lock);
@@ -323,7 +394,9 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
  * which a borrow deliberately leaves in place. */
 void svc_scan_link_send_pending(void)
 {
-    uint8_t op, len, arg[sizeof s_req_arg];
+    uint8_t op;
+    uint8_t len;
+    uint8_t arg[sizeof s_req_arg];
     bool cancel;
     portENTER_CRITICAL(&s_request_lock);
     cancel = s_cancel_pending;
@@ -339,7 +412,9 @@ void svc_scan_link_send_pending(void)
     } else {
         op = s_req_op;
         len = s_req_len;
-        if (len) memcpy(arg, s_req_arg, len);
+        if (len) {
+            memcpy(arg, s_req_arg, len);
+        }
         s_req_pending = false;
     }
     portEXIT_CRITICAL(&s_request_lock);
@@ -360,8 +435,12 @@ void svc_scan_link_send_pending(void)
  * older than the byte, and it is the same derivation the table already has. */
 static scan_band_t link_band(uint8_t band, uint8_t channel)
 {
-    if (band == RID_LINK_BAND_2G4) return SCAN_BAND_2G4;
-    if (band == RID_LINK_BAND_5G)  return SCAN_BAND_5G;
+    if (band == RID_LINK_BAND_2G4) {
+        return SCAN_BAND_2G4;
+    }
+    if (band == RID_LINK_BAND_5G) {
+        return SCAN_BAND_5G;
+    }
     return scan_band_from_channel(channel);
 }
 
@@ -369,7 +448,10 @@ static void on_observation(const coproc_obs_t *o)
 {
     const uint32_t head = s_ring_head;
     const uint32_t next = (head + 1) % OBS_RING;
-    if (next == s_ring_tail) { s_ring_lost++; return; }   /* the UI fell behind */
+    if (next == s_ring_tail) {
+        s_ring_lost++;
+        return;
+    }   /* the UI fell behind */
     s_ring[head] = *o;
     s_ring_head = next;
 }
@@ -394,20 +476,24 @@ static void link_task(void *arg)
              * coproc_set_mode() waits for the co-processor to answer, and the
              * UI task cannot. */
             const uint8_t want = s_want;
-            if (want != applied &&
-                coproc_set_mode(RID_LINK_MODE_RID_SCAN, want)) applied = want;
+            if (want != applied && coproc_set_mode(RID_LINK_MODE_RID_SCAN, want)) {
+                applied = want;
+            }
         }
     } else {
         ESP_LOGE("svc_scan", "the co-processor would not start listening");
         /* Asked while the bus is still up: a chip that is not running our
          * firmware stops link_start() from power-cycling it again. */
-        if (coproc_is_up() && coproc_identify(NULL, 0) == COPROC_FW_FOREIGN)
+        if (coproc_is_up() && coproc_identify(NULL, 0) == COPROC_FW_FOREIGN) {
             ESP_LOGE("svc_scan", "not our firmware on the co-processor; receiver stays off");
+        }
         s_source = SCAN_SOURCE_NONE;
     }
     /* Not when yielding: the borrower is about to use this link, and pulling
      * the bus out from under it is the whole reason this exists. */
-    if (!s_link_yield) coproc_stop();
+    if (!s_link_yield) {
+        coproc_stop();
+    }
     s_link_task = NULL;
     vTaskDelete(NULL);
 }
@@ -428,7 +514,7 @@ static const svc_scan_link_holder_t *s_holder;
  * receiver is let back in only when `s_lends` falls to zero -- clearing
  * s_link_yield outright on return would restart the receiver underneath the
  * station the moment a borrow made while Wi-Fi is up is returned. */
-static int  s_lends;
+static int s_lends;
 static bool s_busy;
 static portMUX_TYPE s_lend_lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -436,7 +522,9 @@ void svc_scan_link_set_holder(const svc_scan_link_holder_t *h)
 {
     portENTER_CRITICAL(&s_lend_lock);
     s_holder = h;
-    if (h != NULL) s_busy = false;
+    if (h != NULL) {
+        s_busy = false;
+    }
     portEXIT_CRITICAL(&s_lend_lock);
 }
 
@@ -445,30 +533,40 @@ static bool lend_claim(uint32_t timeout_ms)
     for (uint32_t waited = 0;; waited += 20) {
         portENTER_CRITICAL(&s_lend_lock);
         const bool got = !s_busy;
-        if (got) s_busy = true;
+        if (got) {
+            s_busy = true;
+        }
         portEXIT_CRITICAL(&s_lend_lock);
-        if (got) return true;
-        if (waited >= timeout_ms) return false;
+        if (got) {
+            return true;
+        }
+        if (waited >= timeout_ms) {
+            return false;
+        }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
 
 bool svc_scan_link_borrow(uint32_t timeout_ms)
 {
-    if (!lend_claim(timeout_ms)) return false;
+    if (!lend_claim(timeout_ms)) {
+        return false;
+    }
 
     /* WHOEVER HAS IT, NOT JUST THIS FILE'S TASK. See the header. */
-    if (s_holder != NULL && s_holder->yield != NULL &&
-        !s_holder->yield(timeout_ms)) {
+    if (s_holder != NULL && s_holder->yield != NULL && !s_holder->yield(timeout_ms)) {
         s_busy = false;
         return false;
     }
 
     s_link_yield = true;
-    for (uint32_t waited = 0; s_link_task && waited < timeout_ms; waited += 20)
+    for (uint32_t waited = 0; s_link_task && waited < timeout_ms; waited += 20) {
         vTaskDelay(pdMS_TO_TICKS(20));
+    }
     if (s_link_task) {                                   /* it did not let go */
-        if (s_lends == 0) s_link_yield = false;
+        if (s_lends == 0) {
+            s_link_yield = false;
+        }
         s_busy = false;
         return false;
     }
@@ -489,14 +587,20 @@ bool svc_scan_link_borrow(uint32_t timeout_ms)
 void svc_scan_link_return(void)
 {
     portENTER_CRITICAL(&s_lend_lock);
-    if (s_lends > 0) s_lends--;
+    if (s_lends > 0) {
+        s_lends--;
+    }
     s_busy = false;
     const bool last = (s_lends == 0);
     portEXIT_CRITICAL(&s_lend_lock);
     /* drain_link() re-arms on its next tick, which is within the second, and
      * link_task() finds the bus already up. */
-    if (last) s_link_yield = false;
-    if (s_holder != NULL && s_holder->resume != NULL) s_holder->resume();
+    if (last) {
+        s_link_yield = false;
+    }
+    if (s_holder != NULL && s_holder->resume != NULL) {
+        s_holder->resume();
+    }
 }
 
 static void link_start(void)
@@ -512,11 +616,18 @@ static void link_start(void)
      * If it had already left the loop, drain_link() re-arms on its next tick,
      * so the receiver comes back within a second either way. */
     s_link_stop = false;
-    if (s_link_task) { coproc_on_observation(on_observation); return; }
-    if (coproc_foreign()) return;      /* nothing on it will ever answer */
+    if (s_link_task) {
+        coproc_on_observation(on_observation);
+        return;
+    }
+    if (coproc_foreign()) {
+        return;      /* nothing on it will ever answer */
+    }
     if (!s_ring) {
         s_ring = heap_caps_malloc(sizeof(*s_ring) * OBS_RING, MALLOC_CAP_SPIRAM);
-        if (!s_ring) return;
+        if (!s_ring) {
+            return;
+        }
     }
     s_ring_head = s_ring_tail = s_ring_lost = 0;
     s_link_stop = false;
@@ -535,20 +646,23 @@ static void link_stop(void)
 /* Folds whatever the link task has appended into the tables. Runs on the UI
  * task, like the bridge's reader, and takes the same two paths: an aircraft
  * goes to the aircraft table and nowhere else. */
-static void link_start(void);
 
 static void drain_link(uint32_t now_ms)
 {
     /* The receiver should be running whenever the service is. It is cheap to
      * check and it is what makes a stop-then-start across a toggle flip safe
      * without blocking the UI task to synchronise with a dying worker. */
-    if (s_running && !s_link_task && !s_link_stop && !s_link_yield) link_start();
+    if (s_running && !s_link_task && !s_link_stop && !s_link_yield) {
+        link_start();
+    }
 
     /* Cheap, and it is the only thing watching the toggles on behalf of the
      * radio: the link task blocks on the bus and cannot read NVS on a whim. */
     s_want = wanted_radios();
 
-    if (!s_ring) return;
+    if (!s_ring) {
+        return;
+    }
 
     const bool rid_allowed = os_radio_on(OS_RADIO_RID);
 
@@ -573,9 +687,8 @@ static void drain_link(uint32_t now_ms)
                                   * merely extended advertising -- an extended
                                   * advertisement on 1M is still legacy as far
                                   * as the transport field is concerned. */
-                                 (o->flags & RID_LINK_BLE_F_CODED)
-                                     ? ODID_TECH_BLE_LR : ODID_TECH_BLE_LEGACY,
-                                 o->rssi, 0, odid, odid_len, now_ms);
+                    (o->flags & RID_LINK_BLE_F_CODED) ? ODID_TECH_BLE_LR : ODID_TECH_BLE_LEGACY, o->rssi, 0,
+                    odid, odid_len, now_ms);
                 s_rid_seen++;
             } else if (!odid) {
                 ble_adv_t adv;
@@ -586,9 +699,8 @@ static void drain_link(uint32_t now_ms)
                  * came with it. */
                 const scan_addr_type_t type =
                     (o->addr_type == 0) ? SCAN_ADDR_PUBLIC : SCAN_ADDR_RANDOM_STATIC;
-                scan_dev_observe(&s_dev, o->addr, type, o->rssi,
-                                 (o->flags & RID_LINK_BLE_F_CONNECTABLE) != 0,
-                                 &adv, 0.25f, now_ms);
+                scan_dev_observe(&s_dev, o->addr, type, o->rssi, (o->flags & RID_LINK_BLE_F_CONNECTABLE) != 0,
+                    &adv, 0.25f, now_ms);
             }
 
         } else if (it->kind == RID_LINK_MSG_WIFI_OBS) {
@@ -611,17 +723,13 @@ static void drain_link(uint32_t now_ms)
              * warns about the trade before it asks for a password. */
             const rid_link_wifi_obs_t *o = &it->wifi;
             char ssid[SCAN_SSID_MAX];
-            const size_t n = o->ssid_len < SCAN_SSID_MAX - 1
-                                 ? o->ssid_len : SCAN_SSID_MAX - 1;
+            const size_t n = o->ssid_len < SCAN_SSID_MAX - 1 ? o->ssid_len : SCAN_SSID_MAX - 1;
             memcpy(ssid, o->ssid, n);
             ssid[n] = '\0';
 
-            scan_net_observe(&s_net, o->bssid, o->hidden ? NULL : ssid,
-                             o->channel,
-                             link_band(o->band, o->channel),
-                             o->width_mhz, (scan_sec_t)o->sec,
-                             (scan_auth_t)o->auth, o->phy, o->rssi,
-                             0.25f, now_ms);
+            scan_net_observe(&s_net, o->bssid, o->hidden ? NULL : ssid, o->channel,
+                link_band(o->band, o->channel), o->width_mhz, (scan_sec_t)o->sec, (scan_auth_t)o->auth,
+                o->phy, o->rssi, 0.25f, now_ms);
 
         } else if (it->kind == RID_LINK_MSG_ODID) {
             /* Remote ID over Wi-Fi. Extracted on the co-processor because a
@@ -629,8 +737,8 @@ static void drain_link(uint32_t now_ms)
              * on rid_link_odid_t. */
             if (rid_allowed) {
                 const rid_link_odid_t *o = &it->odid;
-                rid_table_ingest(&s_rid, o->addr, (odid_tech_t)o->tech,
-                                 o->rssi, o->channel, o->data, o->len, now_ms);
+                rid_table_ingest(
+                    &s_rid, o->addr, (odid_tech_t)o->tech, o->rssi, o->channel, o->data, o->len, now_ms);
                 s_rid_seen++;
             }
 
@@ -650,20 +758,35 @@ static void drain_link(uint32_t now_ms)
 /* There is no link to lend on the host: the bridge writes a file and this
  * reads it. The screen that borrows still has to build, so the answer is yes
  * and nothing happens. */
-bool svc_scan_link_borrow(uint32_t timeout_ms) { (void)timeout_ms; return true; }
-void svc_scan_link_return(void) { }
-void svc_scan_link_set_holder(const svc_scan_link_holder_t *h) { (void)h; }
+bool svc_scan_link_borrow(uint32_t timeout_ms)
+{
+    (void)timeout_ms;
+    return true;
+}
+void svc_scan_link_return(void)
+{
+}
+void svc_scan_link_set_holder(const svc_scan_link_holder_t *h)
+{
+    (void)h;
+}
 bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
 {
-    (void)op; (void)arg; (void)len;
+    (void)op;
+    (void)arg;
+    (void)len;
     return false;                 /* the bridge is asked through a file */
 }
-void svc_scan_link_send_pending(void) { }
+void svc_scan_link_send_pending(void)
+{
+}
 #endif
 
 void svc_scan_start(void)
 {
-    if (s_running) return;
+    if (s_running) {
+        return;
+    }
     scan_dev_reset(&s_dev);
     scan_net_reset(&s_net);
     s_last_poll_ms = 0;
@@ -695,21 +818,36 @@ void svc_scan_stop(void)
     link_stop();
 #endif
 }
-bool svc_scan_running(void) { return s_running; }
+bool svc_scan_running(void)
+{
+    return s_running;
+}
 
-scan_source_t svc_scan_source(void) { return s_source; }
+scan_source_t svc_scan_source(void)
+{
+    return s_source;
+}
 
-
-void svc_scan_set_active(bool active) { s_active = active; }
-bool svc_scan_active(void) { return s_active; }
+void svc_scan_set_active(bool active)
+{
+    s_active = active;
+}
+bool svc_scan_active(void)
+{
+    return s_active;
+}
 
 void svc_scan_poll(uint32_t now_ms)
 {
-    if (!s_running) return;
+    if (!s_running) {
+        return;
+    }
 
     /* Once a second, and the unsigned difference makes the millisecond wrap a
      * non-event — the same discipline scan_table uses. */
-    if (s_last_poll_ms && (uint32_t)(now_ms - s_last_poll_ms) < 1000) return;
+    if (s_last_poll_ms && (uint32_t)(now_ms - s_last_poll_ms) < 1000) {
+        return;
+    }
     s_last_poll_ms = now_ms ? now_ms : 1;
 
 #ifndef ESP_PLATFORM
@@ -723,15 +861,30 @@ void svc_scan_poll(uint32_t now_ms)
     rid_table_expire(&s_rid, now_ms, SVC_SCAN_RID_TTL_MS);
 }
 
-const scan_dev_table_t *svc_scan_devices(void)  { return &s_dev; }
-const scan_net_table_t *svc_scan_networks(void) { return &s_net; }
+const scan_dev_table_t *svc_scan_devices(void)
+{
+    return &s_dev;
+}
+const scan_net_table_t *svc_scan_networks(void)
+{
+    return &s_net;
+}
 
 bool svc_scan_take_new_aircraft(char *out, size_t cap)
 {
     return rid_table_take_new(&s_rid, out, cap);
 }
 
-const rid_table_t *svc_scan_aircraft(void) { return &s_rid; }
+const rid_table_t *svc_scan_aircraft(void)
+{
+    return &s_rid;
+}
 
-void svc_scan_sort_devices(scan_sort_t how)  { scan_dev_sort(&s_dev, how); }
-void svc_scan_sort_networks(scan_sort_t how) { scan_net_sort(&s_net, how); }
+void svc_scan_sort_devices(scan_sort_t how)
+{
+    scan_dev_sort(&s_dev, how);
+}
+void svc_scan_sort_networks(scan_sort_t how)
+{
+    scan_net_sort(&s_net, how);
+}

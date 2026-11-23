@@ -8,7 +8,9 @@
 /* Module space (u,v) to image space, as eight coefficients of a homography.
  * Eight and not six because three finders give an affine map, and affine cannot
  * express a symbol photographed at an angle. */
-typedef struct { float c[8]; } qr_transform_t;
+typedef struct {
+    float c[8];
+} qr_transform_t;
 
 /* A symbol mapped piecewise: one homography per cell of the lattice its
  * alignment patterns sit on, each from four points measured around that cell.
@@ -22,7 +24,7 @@ typedef struct {
 
 typedef struct {
     qr_transform_t t;
-    int   size;        /* modules per side */
+    int size;        /* modules per side */
     float module;      /* pixels per module, averaged over the finders */
     float cx[4], cy[4];/* corners in the image, clockwise from top-left */
     const qr_grid_t *grid;  /* NULL: `t` maps the whole symbol */

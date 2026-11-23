@@ -40,34 +40,44 @@
 
 #include "app_recorder_i18n_R.inc"
 
-
 static const char *T(int id)
 {
     const char *s = R_STR[os_i18n_lang()][id];
     return s ? s : R_STR[OS_LANG_EN][id];
 }
-static const char *recorder_name(void) { return T(R_NAME); }
+static const char *recorder_name(void)
+{
+    return T(R_NAME);
+}
 
 /* --- library --- */
 
 EXT_RAM_BSS_ATTR static char s_items[MAX_ITEMS][NAME_LEN];
 static long s_sizes[MAX_ITEMS];
-static int  s_count;
+static int s_count;
 
 static void scan_recordings(void)
 {
     s_count = 0;
     DIR *d = opendir(REC_DIR);
-    if (!d) return;
+    if (!d) {
+        return;
+    }
     struct dirent *e;
     while ((e = readdir(d)) != NULL && s_count < MAX_ITEMS) {
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.') {
+            continue;
+        }
         const char *dot = strrchr(e->d_name, '.');
-        if (!dot || strcasecmp(dot, ".wav") != 0) continue;
+        if (!dot || strcasecmp(dot, ".wav") != 0) {
+            continue;
+        }
         char full[PATHBUF + NAME_LEN];
         snprintf(full, sizeof(full), "%s/%s", REC_DIR, e->d_name);
         struct stat st;
-        if (stat(full, &st) != 0) continue;
+        if (stat(full, &st) != 0) {
+            continue;
+        }
         strlcpy(s_items[s_count], e->d_name, NAME_LEN);
         s_sizes[s_count] = (long)st.st_size;
         s_count++;
@@ -84,8 +94,18 @@ static uint32_t secs_of(long bytes)
 
 /* --- WAV header --- */
 
-static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
-static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static void put32(uint8_t *p, uint32_t v)
+{
+    p[0] = v;
+    p[1] = v >> 8;
+    p[2] = v >> 16;
+    p[3] = v >> 24;
+}
+static void put16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
 
 static void wav_header(uint8_t *h, uint32_t data_len)
 {
@@ -105,14 +125,14 @@ static void wav_header(uint8_t *h, uint32_t data_len)
 
 /* --- capture task --- */
 
-static volatile bool     s_recording;
-static bool              s_wake_held;   /* screen hold, only while recording */
-static volatile bool     s_rec_stop;
+static volatile bool s_recording;
+static bool s_wake_held;   /* screen hold, only while recording */
+static volatile bool s_rec_stop;
 static volatile uint32_t s_rec_secs;
-static TaskHandle_t      s_rec_task;
-static char              s_rec_path[PATHBUF + NAME_LEN];
-EXT_RAM_BSS_ATTR static uint8_t           s_rec_buf[CHUNK];
-static uint8_t           s_rec_level; /* published by capture, read by LVGL */
+static TaskHandle_t s_rec_task;
+static char s_rec_path[PATHBUF + NAME_LEN];
+EXT_RAM_BSS_ATTR static uint8_t s_rec_buf[CHUNK];
+static uint8_t s_rec_level; /* published by capture, read by LVGL */
 
 /* A level envelope from the exact PCM block written to disk. Averaging both
  * channels keeps a stray peak from filling the display; no extra I2S read or
@@ -120,7 +140,9 @@ static uint8_t           s_rec_level; /* published by capture, read by LVGL */
 static uint8_t pcm_level(const uint8_t *pcm, size_t bytes)
 {
     size_t samples = bytes / sizeof(int16_t);
-    if (!samples) return 0;
+    if (!samples) {
+        return 0;
+    }
     uint32_t sum = 0;
     for (size_t i = 0; i < samples; i++) {
         int16_t sample;
@@ -129,7 +151,9 @@ static uint8_t pcm_level(const uint8_t *pcm, size_t bytes)
         sum += (uint32_t)magnitude;
     }
     uint32_t mean = sum / samples;
-    if (mean < 80) return 0;          /* quiet codec/room noise */
+    if (mean < 80) {
+        return 0;          /* quiet codec/room noise */
+    }
     uint32_t level = (mean - 80) * 100 / 3500;
     return (uint8_t)(level > 100 ? 100 : level);
 }
@@ -140,7 +164,12 @@ static void rec_task(void *arg)
     os_storage_ensure(REC_DIR);
 
     FILE *f = fopen(s_rec_path, "wb");
-    if (!f) { s_recording = false; s_rec_task = NULL; vTaskDelete(NULL); return; }
+    if (!f) {
+        s_recording = false;
+        s_rec_task = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
 
     uint8_t hdr[44] = {0};
     wav_header(hdr, 0);
@@ -174,14 +203,19 @@ static void rec_task(void *arg)
     s_rec_stop = false;
     /* Belt and braces: a take that ends by itself -- the card filling, the
      * task unwinding -- releases the same hold recording_stop() would have. */
-    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
+    if (s_wake_held) {
+        os_power_wake_unlock();
+        s_wake_held = false;
+    }
     s_rec_task = NULL;
     vTaskDelete(NULL);
 }
 
 static void recording_start(void)
 {
-    if (s_recording || !board_info()->sd_mounted) return;
+    if (s_recording || !board_info()->sd_mounted) {
+        return;
+    }
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
@@ -197,28 +231,35 @@ static void recording_start(void)
      * time and should time out like anything else; a recording in progress
      * must not, because the screen going dark is how somebody loses track of
      * whether it is still running, and the button that stops it with it. */
-    if (!s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
-    xTaskCreatePinnedToCore(rec_task, "rec", 4096, NULL,
-                            OS_AUDIO_TASK_PRIO, &s_rec_task, OS_AUDIO_TASK_CORE);
+    if (!s_wake_held) {
+        os_power_wake_lock();
+        s_wake_held = true;
+    }
+    xTaskCreatePinnedToCore(rec_task, "rec", 4096, NULL, OS_AUDIO_TASK_PRIO, &s_rec_task, OS_AUDIO_TASK_CORE);
 }
 
 static void recording_stop(void)
 {
-    if (!s_recording) return;
+    if (!s_recording) {
+        return;
+    }
     s_rec_stop = true;
     /* Released here rather than in the task: this is the moment the user
      * asked for it to end, and the countdown should start from that. */
-    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
+    if (s_wake_held) {
+        os_power_wake_unlock();
+        s_wake_held = false;
+    }
 }
 
 /* --- playback task --- */
 
 static volatile bool s_playing;
 static volatile bool s_play_stop;
-static volatile int  s_play_idx = -1;
-static TaskHandle_t  s_play_task;
-static char          s_play_path[PATHBUF + NAME_LEN];
-EXT_RAM_BSS_ATTR static uint8_t       s_play_buf[CHUNK];
+static volatile int s_play_idx = -1;
+static TaskHandle_t s_play_task;
+static char s_play_path[PATHBUF + NAME_LEN];
+EXT_RAM_BSS_ATTR static uint8_t s_play_buf[CHUNK];
 
 static void play_task(void *arg)
 {
@@ -229,7 +270,9 @@ static void play_task(void *arg)
         board_audio_play_start(SAMPLE_RATE);
         while (!s_play_stop) {
             size_t n = fread(s_play_buf, 1, sizeof(s_play_buf), f);
-            if (n == 0) break;
+            if (n == 0) {
+                break;
+            }
             board_audio_play_write(s_play_buf, n);
         }
         board_audio_play_stop();
@@ -244,34 +287,40 @@ static void play_task(void *arg)
 
 static void playback_stop(void)
 {
-    if (!s_playing) return;
+    if (!s_playing) {
+        return;
+    }
     s_play_stop = true;
 }
 
 static void playback_start(int idx)
 {
-    if (s_recording || idx < 0 || idx >= s_count) return;
-    if (s_playing) return;                  /* one take at a time; play_cb queues */
+    if (s_recording || idx < 0 || idx >= s_count) {
+        return;
+    }
+    if (s_playing) {
+        return;                  /* one take at a time; play_cb queues */
+    }
     snprintf(s_play_path, sizeof(s_play_path), "%s/%s", REC_DIR, s_items[idx]);
     s_play_idx = idx;
     s_play_stop = false;
     s_playing = true;
-    xTaskCreatePinnedToCore(play_task, "recplay", 4096, NULL,
-                            OS_AUDIO_TASK_PRIO, &s_play_task, OS_AUDIO_TASK_CORE);
+    xTaskCreatePinnedToCore(
+        play_task, "recplay", 4096, NULL, OS_AUDIO_TASK_PRIO, &s_play_task, OS_AUDIO_TASK_CORE);
 }
 
 /* --- UI --- */
 
-static lv_obj_t   *s_root;
-static lv_obj_t   *s_reclbl;
-static lv_obj_t   *s_timer_lbl;
-static lv_obj_t   *s_recbtn;
-static lv_obj_t   *s_list;
-static lv_obj_t   *s_header;
-static lv_obj_t   *s_wave;
-static lv_obj_t   *s_action;
+static lv_obj_t *s_root;
+static lv_obj_t *s_reclbl;
+static lv_obj_t *s_timer_lbl;
+static lv_obj_t *s_recbtn;
+static lv_obj_t *s_list;
+static lv_obj_t *s_header;
+static lv_obj_t *s_wave;
+static lv_obj_t *s_action;
 static lv_timer_t *s_ui_timer;
-static uint8_t     s_wave_history[WAVE_SAMPLES];
+static uint8_t s_wave_history[WAVE_SAMPLES];
 
 static void wave_draw(lv_event_t *e)
 {
@@ -281,9 +330,13 @@ static void wave_draw(lv_event_t *e)
     lv_obj_get_coords(obj, &area);
     int32_t width = lv_area_get_width(&area) - 32;
     int32_t half = (lv_area_get_height(&area) - 20) / 2;
-    if (width <= 0 || half <= 0) return;
+    if (width <= 0 || half <= 0) {
+        return;
+    }
     int bars = width / 9;
-    if (bars > WAVE_SAMPLES) bars = WAVE_SAMPLES;
+    if (bars > WAVE_SAMPLES) {
+        bars = WAVE_SAMPLES;
+    }
     int32_t x0 = area.x1 + (lv_area_get_width(&area) - bars * 9) / 2;
     int32_t cy = (area.y1 + area.y2) / 2;
     lv_draw_rect_dsc_t d;
@@ -301,10 +354,22 @@ static void wave_draw(lv_event_t *e)
 
 static void recorder_relayout(void)
 {
-    if (!s_root || !s_header || !s_wave || !s_action) return;
+    if (!s_root || !s_header || !s_wave || !s_action) {
+        return;
+    }
     bool wide = lv_obj_get_width(s_root) > lv_obj_get_height(s_root);
     lv_obj_set_flex_flow(s_header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_height(s_header, wide ? (s_recording ? 160 : 132) : LV_SIZE_CONTENT);
+    int32_t header_h;
+    if (wide) {
+        if (s_recording) {
+            header_h = 160;
+        } else {
+            header_h = 132;
+        }
+    } else {
+        header_h = LV_SIZE_CONTENT;
+    }
+    lv_obj_set_height(s_header, header_h);
     lv_obj_set_width(s_timer_lbl, wide ? 140 : LV_SIZE_CONTENT);
     lv_obj_set_width(s_action, wide ? 124 : LV_SIZE_CONTENT);
     /* The column is 124 px in landscape and "Aufnehmen" is 133: held to the
@@ -326,19 +391,21 @@ static void recorder_resized(lv_event_t *e)
  * hand already is. Without these the symbol was decided once when the row was
  * built and never touched again: you pressed play, sound came out, and the
  * button still said play -- no way to tell a playing take from a stopped one. */
-static lv_obj_t   *s_play_lbl[MAX_ITEMS];
+static lv_obj_t *s_play_lbl[MAX_ITEMS];
 
 /* A take asked for while another is still winding down. Playback stops
  * asynchronously (the task notices the flag at its next chunk), so starting the
  * new one here would put two tasks on one I2S channel. ui_tick picks it up. */
-static int         s_play_next = -1;
+static int s_play_next = -1;
 
 static void rebuild_list(void);
 
 static void refresh_play_icons(void)
 {
     for (int i = 0; i < s_count; i++) {
-        if (!s_play_lbl[i]) continue;
+        if (!s_play_lbl[i]) {
+            continue;
+        }
         /* s_play_stop counts as stopped: the task only notices the flag at its
          * next chunk, and a button that stays on `pause` for 60 ms after you
          * pressed it reads as a button that missed the press. */
@@ -348,8 +415,9 @@ static void refresh_play_icons(void)
          * lv_label_set_text reallocates and invalidates even when the text is
          * identical, and a 64-take library would redraw 64 buttons twice a
          * second for nothing. */
-        if (strcmp(lv_label_get_text(s_play_lbl[i]), want) != 0)
+        if (strcmp(lv_label_get_text(s_play_lbl[i]), want) != 0) {
             lv_label_set_text(s_play_lbl[i], want);
+        }
     }
 }
 
@@ -361,19 +429,22 @@ static void mmss(uint32_t sec, char *out, size_t n)
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
-    if (!s_timer_lbl) return;
+    if (!s_timer_lbl) {
+        return;
+    }
     static bool was_recording;
 
     char b[16];
     mmss(s_recording ? s_rec_secs : 0, b, sizeof(b));
-    if (strcmp(lv_label_get_text(s_timer_lbl), b) != 0) lv_label_set_text(s_timer_lbl, b);
+    if (strcmp(lv_label_get_text(s_timer_lbl), b) != 0) {
+        lv_label_set_text(s_timer_lbl, b);
+    }
     const char *action = s_recording ? T(R_STOP) : T(R_REC);
-    if (strcmp(lv_label_get_text(s_reclbl), action) != 0)
+    if (strcmp(lv_label_get_text(s_reclbl), action) != 0) {
         lv_label_set_text(s_reclbl, action);
+    }
     if (was_recording != s_recording) {
-        lv_obj_set_style_bg_color(s_recbtn,
-                                  lv_color_hex(s_recording ? 0x8e2a2a : 0xda3633),
-                                  LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(s_recording ? 0x8e2a2a : 0xda3633), LV_PART_MAIN);
         if (s_recording) {
             memset(s_wave_history, 0, sizeof(s_wave_history));
             lv_obj_set_hidden(s_wave, false);
@@ -386,8 +457,7 @@ static void ui_tick(lv_timer_t *t)
     was_recording = s_recording;
     if (s_recording) {
         memmove(s_wave_history, s_wave_history + 1, WAVE_SAMPLES - 1);
-        s_wave_history[WAVE_SAMPLES - 1] =
-            __atomic_load_n(&s_rec_level, __ATOMIC_RELAXED);
+        s_wave_history[WAVE_SAMPLES - 1] = __atomic_load_n(&s_rec_level, __ATOMIC_RELAXED);
         lv_obj_invalidate(s_wave);
     }
 
@@ -409,9 +479,14 @@ static void ui_tick(lv_timer_t *t)
 static void recbtn_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_playing) return;                 /* the I2S channel is shared */
-    if (s_recording) recording_stop();
-    else recording_start();
+    if (s_playing) {
+        return;                 /* the I2S channel is shared */
+    }
+    if (s_recording) {
+        recording_stop();
+    } else {
+        recording_start();
+    }
     ui_tick(NULL);
 }
 
@@ -433,8 +508,12 @@ static void del_cb(lv_event_t *e);
 static void del_cb(lv_event_t *e)
 {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    if (idx < 0 || idx >= s_count || s_recording) return;
-    if (s_playing && s_play_idx == idx) playback_stop();
+    if (idx < 0 || idx >= s_count || s_recording) {
+        return;
+    }
+    if (s_playing && s_play_idx == idx) {
+        playback_stop();
+    }
     char full[PATHBUF + NAME_LEN];
     snprintf(full, sizeof(full), "%s/%s", REC_DIR, s_items[idx]);
     remove(full);
@@ -445,7 +524,9 @@ static void rebuild_list(void)
 {
     /* Any revealed row is about to be freed; drop the reference first. */
     os_swipe_close_open();
-    if (!s_list) return;
+    if (!s_list) {
+        return;
+    }
     lv_obj_clean(s_list);
     /* The labels belong to rows that are gone, and a queued index points into
      * the previous order -- after a delete it would play the wrong take. */
@@ -454,13 +535,15 @@ static void rebuild_list(void)
     scan_recordings();
 
     /* No hint: nothing has been recorded because nobody has pressed record. */
-    if (s_count == 0) { os_empty(s_list, T(R_EMPTY), NULL); return; }
+    if (s_count == 0) {
+        os_empty(s_list, T(R_EMPTY), NULL);
+        return;
+    }
 
     for (int i = 0; i < s_count; i++) {
         /* Swipe reveals a trash button; deleting is a second, deliberate tap on
          * it. Same component as Notes. */
-        lv_obj_t *row = os_swipe_row_create(s_list, del_cb, NULL,
-                                            (void *)(intptr_t)i);
+        lv_obj_t *row = os_swipe_row_create(s_list, del_cb, NULL, (void *)(intptr_t)i);
         lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
         lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(row, 10, LV_PART_MAIN);
@@ -470,8 +553,7 @@ static void rebuild_list(void)
         /* §7's `body`: the take's name at reading size, its length below it
          * one step down. */
         lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
         lv_obj_t *pb = lv_button_create(row);
         /* THE ROW'S FONT REACHES IN HERE. Putting §7's `body` on the row grew
@@ -530,17 +612,25 @@ static void on_create(lv_obj_t *root)
 {
     /* Still going from before this screen was rebuilt: take the hold back so
      * a recording in progress keeps the screen up, as it does when started. */
-    if (s_recording && !s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
+    if (s_recording && !s_wake_held) {
+        os_power_wake_lock();
+        s_wake_held = true;
+    }
     s_root = root;
     lv_obj_add_event_cb(root, recorder_resized, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
-    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    if (!board_info()->sd_mounted) { message(root, T(R_NOSD)); return; }
-    if (!board_info()->has_mic)    { message(root, T(R_NOMIC)); return; }
+    if (!board_info()->sd_mounted) {
+        message(root, T(R_NOSD));
+        return;
+    }
+    if (!board_info()->has_mic) {
+        message(root, T(R_NOMIC));
+        return;
+    }
 
     s_header = lv_obj_create(root);
     lv_obj_set_width(s_header, LV_PCT(100));
@@ -551,8 +641,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_row(s_header, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_column(s_header, 10, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_header, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(s_header, false);
 
     s_timer_lbl = lv_label_create(s_header);
@@ -578,14 +667,14 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_action, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_action, 10, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_action, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_action, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_action, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(s_action, false);
 
     s_recbtn = lv_button_create(s_action);
     lv_obj_set_size(s_recbtn, 84, 84);
 
-    os_touch_reach(s_recbtn, 84, 84);   /* §2: drawing stays, target reaches */    lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    os_touch_reach(s_recbtn, 84, 84);   /* §2: drawing stays, target reaches */
+    lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(0xda3633), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_recbtn, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(s_recbtn, recbtn_cb, LV_EVENT_CLICKED, NULL);
@@ -623,8 +712,14 @@ static void on_destroy(void)
      * background; what stops is the device being kept awake for it, which is
      * the right trade on a battery. on_create() takes it back if a recording
      * is still running when the app is reopened. */
-    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
-    if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
+    if (s_wake_held) {
+        os_power_wake_unlock();
+        s_wake_held = false;
+    }
+    if (s_ui_timer) {
+        lv_timer_delete(s_ui_timer);
+        s_ui_timer = NULL;
+    }
     recording_stop();
     playback_stop();
     s_root = s_reclbl = s_timer_lbl = s_recbtn = s_list = NULL;
@@ -641,4 +736,7 @@ static const os_app_t RECORDER_APP = {
     .on_destroy = on_destroy,
 };
 
-void app_recorder_register(void) { os_app_register(&RECORDER_APP); }
+void app_recorder_register(void)
+{
+    os_app_register(&RECORDER_APP);
+}

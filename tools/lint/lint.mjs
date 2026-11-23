@@ -7,6 +7,7 @@
 //   npm run lint -- path/a.c path/b.h whole files, every line
 //   npm run lint -- --diff <paths>    changed lines, only under these files or directories
 //   npm run lint -- --fix ...         also apply clang-tidy's fixes (to the whole file)
+//   --config <file>                   another rule file instead of .clang-tidy
 //   --skip-unknown                    files no build compiles are noted, not failed (CI:
 //                                     each board's job lints what that board compiles)
 //
@@ -24,14 +25,18 @@
 // knows the P4's RISC-V extensions; CLANG_TIDY overrides it.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILDS } from "../buildsys/builds.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const OURS = /^(components|main|coproc\/firmware)\//;
+const OURS_ROOT = /^(components|main|coproc\/firmware)\//;
+// Not ours: fetched components and build output inside the co-processor
+// project, and third-party code vendored verbatim outside libraries/.
+const NOT_OURS = /(^|\/)(managed_components|build[^/]*|libopendroneid)\//;
+const OURS = { test: (rel) => OURS_ROOT.test(rel) && !NOT_OURS.test(rel) };
 const SOURCE = /\.(c|cc|cpp)$/;
 const HEADER = /\.(h|hh|hpp|inc)$/;
 
@@ -44,11 +49,11 @@ const GCC_ONLY_PREFIX = ["-fmacro-prefix-map", "-fdiagnostics-color", "-fno-tree
 
 function usage(msg) {
   if (msg) console.error(msg);
-  console.error("usage: lint.mjs [--base <rev>] [--all] [--diff] [--fix] [--skip-unknown] [-j N] [files...]");
+  console.error("usage: lint.mjs [--base <rev>] [--all] [--diff] [--fix] [--skip-unknown] [--config <file>] [-j N] [files...]");
   process.exit(2);
 }
 
-const opts = { base: "HEAD", all: false, diff: false, fix: false, skipUnknown: false, jobs: os.cpus().length, files: [] };
+const opts = { base: "HEAD", all: false, diff: false, fix: false, skipUnknown: false, config: path.join(ROOT, ".clang-tidy"), jobs: os.cpus().length, files: [] };
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === "--base") opts.base = process.argv[++i] ?? usage("--base needs a revision");
@@ -56,6 +61,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (a === "--fix") opts.fix = true;
   else if (a === "--diff") opts.diff = true;
   else if (a === "--skip-unknown") opts.skipUnknown = true;
+  else if (a === "--config") opts.config = path.resolve(process.argv[++i] ?? usage("--config needs a file"));
   else if (a === "-j") opts.jobs = Number(process.argv[++i]) || usage("-j needs a number");
   else if (a === "-h" || a === "--help") usage();
   else if (a.startsWith("-")) usage(`unknown option ${a}`);
@@ -97,7 +103,9 @@ function loadDatabase() {
   const db = new Map();
   for (const d of dirs) {
     for (const e of JSON.parse(readFileSync(path.join(ROOT, d, "compile_commands.json"), "utf8"))) {
-      const rel = path.relative(ROOT, path.resolve(e.directory, e.file));
+      // Real paths: the co-processor reaches components/odid and rid_link by symlink.
+      const abs = path.resolve(e.directory, e.file);
+      const rel = path.relative(ROOT, existsSync(abs) ? realpathSync(abs) : abs);
       if (!OURS.test(rel) || db.has(rel)) continue;
       const args = e.arguments ?? splitCommand(e.command);
       db.set(rel, {
@@ -194,7 +202,7 @@ function runTidy(bin, dbDir, rel) {
     "--quiet",
     "--extra-arg=-w",
     "--extra-arg=-Wno-unknown-warning-option",
-    `--config-file=${path.join(ROOT, ".clang-tidy")}`,
+    `--config-file=${opts.config}`,
   ];
   if (opts.fix) args.push("--fix");
   args.push(path.join(ROOT, rel));

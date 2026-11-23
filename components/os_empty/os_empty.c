@@ -11,7 +11,9 @@
 
 lv_obj_t *os_empty(lv_obj_t *parent, const char *title, const char *hint)
 {
-    if (parent == NULL || title == NULL) return NULL;
+    if (parent == NULL || title == NULL) {
+        return NULL;
+    }
 
     lv_obj_t *box = lv_obj_create(parent);
     lv_obj_set_width(box, LV_PCT(100));

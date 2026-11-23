@@ -24,20 +24,26 @@
 #include "gf256.h"
 
 static int fails;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { printf("  FAIL: %s\n", msg); fails++; } \
-} while (0)
+#define CHECK(cond, msg)                 \
+    do {                                 \
+        if (!(cond)) {                   \
+            printf("  FAIL: %s\n", msg); \
+            fails++;                     \
+        }                                \
+    } while (0)
 
 static uint32_t grid_hash(const codes_qr_t *q)
 {
     uint32_t h = 2166136261u;
     size_t n = ((size_t)q->size * q->size + 7) / 8;
-    for (size_t i = 0; i < n; i++) { h ^= q->bits[i]; h *= 16777619u; }
+    for (size_t i = 0; i < n; i++) {
+        h ^= q->bits[i];
+        h *= 16777619u;
+    }
     return h;
 }
 
-static void expect(const char *text, codes_ecc_t ecc, int ver, int size,
-                   uint32_t hash, const char *what)
+static void expect(const char *text, codes_ecc_t ecc, int ver, int size, uint32_t hash, const char *what)
 {
     codes_qr_t q;
     if (!codes_qr_encode(text, ecc, &q)) {
@@ -46,8 +52,8 @@ static void expect(const char *text, codes_ecc_t ecc, int ver, int size,
         return;
     }
     if (q.version != ver || q.size != size || grid_hash(&q) != hash) {
-        printf("  FAIL: %s -> v%d s%d 0x%08x, want v%d s%d 0x%08x\n",
-               what, q.version, q.size, grid_hash(&q), ver, size, hash);
+        printf("  FAIL: %s -> v%d s%d 0x%08x, want v%d s%d 0x%08x\n", what, q.version, q.size, grid_hash(&q),
+            ver, size, hash);
         fails++;
     }
 }
@@ -68,9 +74,15 @@ static void test_gf(void)
      * non-zero byte appears exactly once in the first 255 powers. */
     CHECK(gf_mul(0x53, 0xCA) == gf_mul(0xCA, 0x53), "multiplication commutes");
     int seen[256] = {0};
-    for (unsigned i = 0; i < 255; i++) seen[gf_exp(i)]++;
+    for (unsigned i = 0; i < 255; i++) {
+        seen[gf_exp(i)]++;
+    }
     int once = 0;
-    for (int i = 1; i < 256; i++) if (seen[i] == 1) once++;
+    for (int i = 1; i < 256; i++) {
+        if (seen[i] == 1) {
+            once++;
+        }
+    }
     CHECK(once == 255, "0x02 generates every non-zero byte exactly once");
     CHECK(seen[0] == 0, "zero is not a power of the generator");
 
@@ -85,17 +97,27 @@ static void test_gf(void)
     uint8_t zeros[16] = {0}, ecc[10];
     gf_rs_encode(zeros, 16, 10, ecc);
     int nz = 0;
-    for (int i = 0; i < 10; i++) if (ecc[i]) nz++;
+    for (int i = 0; i < 10; i++) {
+        if (ecc[i]) {
+            nz++;
+        }
+    }
     CHECK(nz == 0, "zeros need no correction");
 
     /* And a message that is not zeros does produce check bytes -- the negative
      * control for the line above, which would pass on a function that always
      * returned zeros. */
     uint8_t msg[16];
-    for (int i = 0; i < 16; i++) msg[i] = (uint8_t)(i * 17 + 3);
+    for (int i = 0; i < 16; i++) {
+        msg[i] = (uint8_t)(i * 17 + 3);
+    }
     gf_rs_encode(msg, 16, 10, ecc);
     nz = 0;
-    for (int i = 0; i < 10; i++) if (ecc[i]) nz++;
+    for (int i = 0; i < 10; i++) {
+        if (ecc[i]) {
+            nz++;
+        }
+    }
     CHECK(nz > 0, "real data produces real check bytes");
 }
 
@@ -108,14 +130,14 @@ static void test_encode(void)
     expect("HELLO", CODES_ECC_M, 1, 21, 0x556811cf, "alphanumeric, v1");
     expect("8675309", CODES_ECC_L, 1, 21, 0x9f737fff, "numeric, v1");
     expect("Señales — ñ y acentos", CODES_ECC_Q, 3, 29, 0xaa7c439d, "UTF-8 byte mode");
-    expect("Una nota lo bastante larga para empujar esto por encima de la versión "
-           "siete, donde aparecen los bloques de versión.",
-           CODES_ECC_M, 7, 45, 0x42b3ced7, "v7, where version blocks appear");
-    expect("WIFI:T:WPA;S:MiFibra-A3F2;P:contraseña;;", CODES_ECC_M, 3, 29,
-           0xd18f919a, "a Wi-Fi payload");
+    expect(
+        "Una nota lo bastante larga para empujar esto por encima de la versión "
+        "siete, donde aparecen los bloques de versión.",
+        CODES_ECC_M, 7, 45, 0x42b3ced7, "v7, where version blocks appear");
+    expect("WIFI:T:WPA;S:MiFibra-A3F2;P:contraseña;;", CODES_ECC_M, 3, 29, 0xd18f919a, "a Wi-Fi payload");
     expect("geo:40.416800,-3.703800", CODES_ECC_M, 2, 25, 0x86429f24, "a location");
-    expect("MECARD:N:Herrero,Ana;TEL:+34600123456;;", CODES_ECC_H, 5, 37,
-           0x5d439045, "a contact at the densest level");
+    expect("MECARD:N:Herrero,Ana;TEL:+34600123456;;", CODES_ECC_H, 5, 37, 0x5d439045,
+        "a contact at the densest level");
 }
 
 static void test_limits(void)
@@ -199,8 +221,7 @@ static void test_payloads(void)
     codes_payload_geo(b, sizeof b, 0.0, 0.0);
     eqs(b, "geo:0.000000,0.000000", "null island is a place too");
 
-    codes_payload_mecard(b, sizeof b, "Herrero", "Ana", "+34600123456",
-                         "ana@meridiano.es", NULL);
+    codes_payload_mecard(b, sizeof b, "Herrero", "Ana", "+34600123456", "ana@meridiano.es", NULL);
     eqs(b, "MECARD:N:Herrero,Ana;TEL:+34600123456;EMAIL:ana@meridiano.es;;",
         "a contact, with the empty field left out");
 
@@ -222,7 +243,10 @@ int main(void)
     test_encode();
     test_limits();
     test_payloads();
-    if (fails == 0) printf("codes: all pass\n");
-    else printf("codes: %d FAILED\n", fails);
+    if (fails == 0) {
+        printf("codes: all pass\n");
+    } else {
+        printf("codes: %d FAILED\n", fails);
+    }
     return fails ? 1 : 0;
 }

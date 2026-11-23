@@ -30,9 +30,9 @@ extern "C" {
 #define BOARD_NRF9151_NMEA_LINE_MAX 128
 
 typedef struct {
-    char   line[BOARD_NRF9151_NMEA_LINE_MAX];
+    char line[BOARD_NRF9151_NMEA_LINE_MAX];
     size_t len;
-    bool   overlong;   /* this line outgrew line[]: drop all of it */
+    bool overlong;   /* this line outgrew line[]: drop all of it */
 } board_nrf9151_nmea_t;
 
 /* Forget any partial line. Call whenever something else has taken bytes from
@@ -45,8 +45,7 @@ void board_nrf9151_nmea_reset(board_nrf9151_nmea_t *f);
  * sentence that would not fit is dropped whole. The output never exceeds the
  * input plus one buffered line (BOARD_NRF9151_NMEA_LINE_MAX - 1 bytes), so a
  * caller feeding at most cap - BOARD_NRF9151_NMEA_LINE_MAX bytes drops none. */
-size_t board_nrf9151_nmea_feed(board_nrf9151_nmea_t *f, const char *in,
-                               size_t n, char *out, size_t cap);
+size_t board_nrf9151_nmea_feed(board_nrf9151_nmea_t *f, const char *in, size_t n, char *out, size_t cap);
 
 #ifdef __cplusplus
 }

@@ -56,21 +56,21 @@ extern "C" {
  * Call mesh_channel_prepare() after changing name or psk, or the cached key and
  * hash go stale and the channel silently stops matching anything. */
 typedef struct {
-    char     name[MESH_CHANNEL_NAME_MAX];
+    char name[MESH_CHANNEL_NAME_MAX];
     /* The preset's display name, used when `name` is empty. NULL or empty with
      * an empty `name` means a custom modem config, which the firmware calls
      * "Custom" and hashes as such. */
     const char *preset_name;
-    uint8_t  psk[MESH_KEY_MAX];
-    size_t   psk_len;
-    bool     enabled;
-    bool     use_aead;    /* ChannelSettings field 8; AES-CCM instead of CTR */
-    uint8_t  position_precision; /* local opt-in: 0 denies position on this channel */
+    uint8_t psk[MESH_KEY_MAX];
+    size_t psk_len;
+    bool enabled;
+    bool use_aead;    /* ChannelSettings field 8; AES-CCM instead of CTR */
+    uint8_t position_precision; /* local opt-in: 0 denies position on this channel */
 
     /* Derived — do not set by hand. */
-    uint8_t  key[MESH_KEY_MAX];
-    size_t   key_len;
-    uint8_t  hash;
+    uint8_t key[MESH_KEY_MAX];
+    size_t key_len;
+    uint8_t hash;
 } mesh_channel_t;
 
 /* Fill in key, key_len and hash from name, preset_name and psk. Returns false if
@@ -88,8 +88,8 @@ const char *mesh_channel_effective_name(const mesh_channel_t *ch);
 /* What came off the air, once a channel claimed it. */
 typedef struct {
     mesh_header_t header;
-    mesh_data_t   data;      /* .payload points into the caller's scratch buffer */
-    int           channel;   /* index into the channel array, or -1 if in clear */
+    mesh_data_t data;      /* .payload points into the caller's scratch buffer */
+    int channel;   /* index into the channel array, or -1 if in clear */
 } mesh_msg_t;
 
 /* Build a complete frame. `ch` supplies the key and the header's channel hash;
@@ -100,8 +100,8 @@ typedef struct {
  *
  * Returns the frame length, or 0 if it did not fit in `cap` or the Data would
  * not encode. Never returns a partial frame. */
-size_t mesh_msg_build(const mesh_channel_t *ch, const mesh_header_t *hdr,
-                      const mesh_data_t *data, uint8_t *out, size_t cap);
+size_t mesh_msg_build(
+    const mesh_channel_t *ch, const mesh_header_t *hdr, const mesh_data_t *data, uint8_t *out, size_t cap);
 
 /* Take a frame apart.
  *
@@ -113,9 +113,8 @@ size_t mesh_msg_build(const mesh_channel_t *ch, const mesh_header_t *hdr,
  * Returns false if the frame is too short, or if no configured channel produced
  * a parseable Data — which is the normal outcome for traffic on a channel we
  * are not a member of, not an error worth logging loudly. */
-bool mesh_msg_parse(const uint8_t *frame, size_t len,
-                    const mesh_channel_t *channels, size_t n_channels,
-                    uint8_t *scratch, size_t scratch_len, mesh_msg_t *out);
+bool mesh_msg_parse(const uint8_t *frame, size_t len, const mesh_channel_t *channels, size_t n_channels,
+    uint8_t *scratch, size_t scratch_len, mesh_msg_t *out);
 
 /* The same two, for a direct message encrypted to a NODE instead of a channel.
  *
@@ -126,12 +125,11 @@ bool mesh_msg_parse(const uint8_t *frame, size_t len,
  *
  * These exist because upstream drops channel-encrypted direct text messages
  * outright -- see the block comment in mesh_msg.c for the code that does it. */
-size_t mesh_msg_build_pkc(const uint8_t key[32], const mesh_header_t *hdr,
-                          const mesh_data_t *data, uint32_t extra,
-                          uint8_t *out, size_t cap);
+size_t mesh_msg_build_pkc(const uint8_t key[32], const mesh_header_t *hdr, const mesh_data_t *data,
+    uint32_t extra, uint8_t *out, size_t cap);
 
-bool mesh_msg_parse_pkc(const uint8_t *frame, size_t len, const uint8_t key[32],
-                        uint8_t *scratch, size_t scratch_len, mesh_msg_t *out);
+bool mesh_msg_parse_pkc(const uint8_t *frame, size_t len, const uint8_t key[32], uint8_t *scratch,
+    size_t scratch_len, mesh_msg_t *out);
 
 #ifdef __cplusplus
 }

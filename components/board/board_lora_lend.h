@@ -15,7 +15,8 @@
 
 #include <stdint.h>
 
-namespace usp_cpp_bus_driver {
+namespace usp_cpp_bus_driver
+{
 class Lr20xx;
 }
 
@@ -42,5 +43,5 @@ usp_cpp_bus_driver::Lr20xx *board_lora_lend_chip(void);
 /* RSSI per frequency, as Espectro's sweep reads it: FSK receive with filter
  * `rbw_hz`, one front-end calibration at `first_hz`, then a tune and a read
  * that waits out the filter. dBm, or -128 for no reading. Lock held. */
-bool  board_lora_lend_fsk_locked(uint32_t first_hz, uint32_t rbw_hz);
+bool board_lora_lend_fsk_locked(uint32_t first_hz, uint32_t rbw_hz);
 float board_lora_lend_rssi_locked(uint32_t hz, uint16_t dwell_us);

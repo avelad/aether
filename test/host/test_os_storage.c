@@ -18,16 +18,26 @@
 
 static int fails;
 
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 static void ieq(long got, long want, const char *msg)
 {
-    if (got != want) { printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want); fails++; }
+    if (got != want) {
+        printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want);
+        fails++;
+    }
 }
 static void seq(const char *got, const char *want, const char *msg)
 {
     if (strcmp(got, want) != 0) {
-        printf("  FAIL: %s -> \"%s\", want \"%s\"\n", msg, got, want); fails++;
+        printf("  FAIL: %s -> \"%s\", want \"%s\"\n", msg, got, want);
+        fails++;
     }
 }
 
@@ -42,8 +52,14 @@ static bool is_dir(const char *p)
 static void write_file(const char *path, size_t bytes)
 {
     FILE *f = fopen(path, "wb");
-    if (!f) { printf("  FAIL: could not write %s\n", path); fails++; return; }
-    for (size_t i = 0; i < bytes; i++) fputc('x', f);
+    if (!f) {
+        printf("  FAIL: could not write %s\n", path);
+        fails++;
+        return;
+    }
+    for (size_t i = 0; i < bytes; i++) {
+        fputc('x', f);
+    }
     fclose(f);
 }
 
@@ -120,8 +136,10 @@ static void test_dir_bytes(void)
 
     snprintf(p, sizeof p, "%s/usage", ROOT);
     os_storage_ensure(p);
-    snprintf(q, sizeof q, "%s/usage/a.bin", ROOT); write_file(q, 1000);
-    snprintf(q, sizeof q, "%s/usage/b.bin", ROOT); write_file(q, 24);
+    snprintf(q, sizeof q, "%s/usage/a.bin", ROOT);
+    write_file(q, 1000);
+    snprintf(q, sizeof q, "%s/usage/b.bin", ROOT);
+    write_file(q, 24);
 
     int files = 0;
     ieq((long)os_storage_dir_bytes(p, &files), 1024, "two files add up");
@@ -131,7 +149,8 @@ static void test_dir_bytes(void)
      * and a total that stopped at the top level would read as almost empty. */
     snprintf(q, sizeof q, "%s/usage/sub/deeper", ROOT);
     os_storage_ensure(q);
-    snprintf(q, sizeof q, "%s/usage/sub/deeper/c.bin", ROOT); write_file(q, 512);
+    snprintf(q, sizeof q, "%s/usage/sub/deeper/c.bin", ROOT);
+    write_file(q, 512);
     ieq((long)os_storage_dir_bytes(p, &files), 1536, "a nested file is included");
     ieq(files, 3, "and counted");
 
@@ -147,13 +166,20 @@ static void test_format(void)
 {
     printf("format:\n");
     char b[32];
-    os_storage_format_bytes(0, b, sizeof b);                 seq(b, "0 B", "zero");
-    os_storage_format_bytes(512, b, sizeof b);               seq(b, "512 B", "bytes");
-    os_storage_format_bytes(1024, b, sizeof b);              seq(b, "1 kB", "one kB");
-    os_storage_format_bytes(18 * 1024, b, sizeof b);         seq(b, "18 kB", "no decimal below a MB");
-    os_storage_format_bytes(1024 * 1024, b, sizeof b);       seq(b, "1,0 MB", "one MB");
-    os_storage_format_bytes(1536 * 1024, b, sizeof b);       seq(b, "1,5 MB", "a decimal from a MB up");
-    os_storage_format_bytes(1024u * 1024u * 1024u, b, sizeof b);  seq(b, "1,0 GB", "one GB");
+    os_storage_format_bytes(0, b, sizeof b);
+    seq(b, "0 B", "zero");
+    os_storage_format_bytes(512, b, sizeof b);
+    seq(b, "512 B", "bytes");
+    os_storage_format_bytes(1024, b, sizeof b);
+    seq(b, "1 kB", "one kB");
+    os_storage_format_bytes(18 * 1024, b, sizeof b);
+    seq(b, "18 kB", "no decimal below a MB");
+    os_storage_format_bytes(1024 * 1024, b, sizeof b);
+    seq(b, "1,0 MB", "one MB");
+    os_storage_format_bytes(1536 * 1024, b, sizeof b);
+    seq(b, "1,5 MB", "a decimal from a MB up");
+    os_storage_format_bytes(1024u * 1024u * 1024u, b, sizeof b);
+    seq(b, "1,0 GB", "one GB");
     /* 2.8 GB — the size a real tile cache reaches, and the number the storage
      * screen exists to show. */
     os_storage_format_bytes((size_t)(2.8 * 1024 * 1024 * 1024), b, sizeof b);
@@ -174,18 +200,16 @@ static void test_export(void)
     struct tm tm;
     localtime_r(&now, &tm);
     char want[64];
-    snprintf(want, sizeof want, "book-%04d-%02d-%02d.vcf",
-             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    snprintf(want, sizeof want, "book-%04d-%02d-%02d.vcf", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
 
-    CHECK(os_storage_export_file(dir, "book", "vcf", "ABC", 3, name, sizeof name),
-          "an export writes");
+    CHECK(os_storage_export_file(dir, "book", "vcf", "ABC", 3, name, sizeof name), "an export writes");
     seq(name, want, "the name carries the stem, today's date and the extension");
     snprintf(path, sizeof path, "%s/%s", dir, name);
     struct stat st;
     CHECK(stat(path, &st) == 0 && st.st_size == 3, "the file holds exactly the data");
 
     CHECK(os_storage_export_file(dir, "book", "vcf", "DEFG", 4, again, sizeof again),
-          "a second export the same day writes");
+        "a second export the same day writes");
     CHECK(strcmp(again, name) != 0, "…under another name");
     CHECK(strstr(again, "-2.vcf") != NULL, "…the same name with -2");
     CHECK(stat(path, &st) == 0 && st.st_size == 3, "…and the first one is untouched");
@@ -193,11 +217,10 @@ static void test_export(void)
     snprintf(path, sizeof path, "%s/%s.tmp", dir, name);
     CHECK(stat(path, &st) != 0, "no temporary file is left behind");
 
-    CHECK(!os_storage_export_file("/nonexistent/aether", "book", "vcf", "A", 1,
-                                  name, sizeof name),
-          "a missing card is a failure, not a created directory");
-    CHECK(!os_storage_export_file(NULL, "book", "vcf", "A", 1, name, sizeof name),
-          "no directory is a failure");
+    CHECK(!os_storage_export_file("/nonexistent/aether", "book", "vcf", "A", 1, name, sizeof name),
+        "a missing card is a failure, not a created directory");
+    CHECK(
+        !os_storage_export_file(NULL, "book", "vcf", "A", 1, name, sizeof name), "no directory is a failure");
 }
 
 int main(void)
@@ -205,7 +228,10 @@ int main(void)
     snprintf(ROOT, sizeof ROOT, "/tmp/aether_storage_test_%d", (int)getpid());
     char cmd[256];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", ROOT, ROOT);
-    if (system(cmd) != 0) { printf("could not make %s\n", ROOT); return 1; }
+    if (system(cmd) != 0) {
+        printf("could not make %s\n", ROOT);
+        return 1;
+    }
 
     test_ensure();
     test_ensure_does_not_write_to_its_argument();
@@ -215,9 +241,14 @@ int main(void)
     test_export();
 
     snprintf(cmd, sizeof cmd, "rm -rf %s", ROOT);
-    if (system(cmd) != 0) printf("  (could not clean up %s)\n", ROOT);
+    if (system(cmd) != 0) {
+        printf("  (could not clean up %s)\n", ROOT);
+    }
 
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("os_storage: all pass\n");
     return 0;
 }

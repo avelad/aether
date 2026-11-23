@@ -8,10 +8,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MESH_PAGING_PORT 256u
-#define MESH_PAGING_HEADER 12u
+#define MESH_PAGING_PORT     256u
+#define MESH_PAGING_HEADER   12u
 #define MESH_PAGING_TEXT_MAX 160
-typedef enum { MESH_PAGING_PAGE = 1, MESH_PAGING_CONFIRM = 2 } mesh_paging_kind_t;
+typedef enum {
+    MESH_PAGING_PAGE = 1,
+    MESH_PAGING_CONFIRM = 2
+} mesh_paging_kind_t;
 typedef struct {
     mesh_paging_kind_t kind;
     uint32_t id;

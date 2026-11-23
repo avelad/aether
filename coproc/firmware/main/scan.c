@@ -41,24 +41,24 @@ static const char *TAG = "scan";
  * entries the table is 2 KB; a street with more than 128 advertisers in one
  * window evicts the least recently heard, which is the one least likely to
  * matter. */
-#define TABLE_MAX   128
+#define TABLE_MAX 128
 
 /* An unchanged advertisement is still worth repeating this often: it is how the
  * P4 learns a device is still there, and how its RSSI stays current. Short
  * enough to feel live, long enough that a room full of static beacons is a
  * trickle rather than a flood. */
-#define REPEAT_MS   5000
+#define REPEAT_MS 5000
 
 typedef struct {
-    uint8_t  addr[6];
-    uint8_t  addr_type;
+    uint8_t addr[6];
+    uint8_t addr_type;
     uint16_t hash;       /* of the payload last forwarded */
     uint32_t sent_ms;
     uint32_t heard_ms;
-    bool     used;
+    bool used;
 } entry_t;
 
-static entry_t  s_tab[TABLE_MAX];
+static entry_t s_tab[TABLE_MAX];
 static uint32_t s_heard, s_dropped;
 
 /* THREE STATES, NOT ONE, because the radio is shared and this ear takes turns.
@@ -69,11 +69,14 @@ static uint32_t s_heard, s_dropped;
  *
  * The middle one is what STATUS reports: a bit that flapped twice every ten
  * seconds would say nothing about whether Bluetooth is working. */
-static bool     s_port_up;
-static bool     s_started;
-static bool     s_listening;
+static bool s_port_up;
+static bool s_started;
+static bool s_listening;
 
-static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
 
 /* Returns the slot for this address, evicting the least recently heard if the
  * table is full. Never NULL: a sighting that cannot be recorded would be
@@ -83,9 +86,16 @@ static entry_t *slot_for(const uint8_t addr[6], uint8_t type)
     entry_t *oldest = &s_tab[0];
     for (int i = 0; i < TABLE_MAX; i++) {
         entry_t *e = &s_tab[i];
-        if (!e->used) { oldest = e; break; }
-        if (e->addr_type == type && memcmp(e->addr, addr, 6) == 0) return e;
-        if (e->heard_ms < oldest->heard_ms) oldest = e;
+        if (!e->used) {
+            oldest = e;
+            break;
+        }
+        if (e->addr_type == type && memcmp(e->addr, addr, 6) == 0) {
+            return e;
+        }
+        if (e->heard_ms < oldest->heard_ms) {
+            oldest = e;
+        }
     }
     memset(oldest, 0, sizeof *oldest);
     memcpy(oldest->addr, addr, 6);
@@ -96,34 +106,44 @@ static entry_t *slot_for(const uint8_t addr[6], uint8_t type)
     return oldest;
 }
 
-static void observe(const uint8_t addr[6], uint8_t type, int8_t rssi,
-                    const uint8_t *data, uint8_t len, uint8_t flags)
+static void observe(
+    const uint8_t addr[6], uint8_t type, int8_t rssi, const uint8_t *data, uint8_t len, uint8_t flags)
 {
-    if (len > RID_LINK_BLE_ADV_MAX) len = RID_LINK_BLE_ADV_MAX;
+    if (len > RID_LINK_BLE_ADV_MAX) {
+        len = RID_LINK_BLE_ADV_MAX;
+    }
 
     const uint32_t t = now_ms();
     entry_t *e = slot_for(addr, type);
     const uint16_t h = rid_link_crc16(data, len);
     const bool changed = (e->hash != h) || e->sent_ms == 0;
-    const bool due     = (uint32_t)(t - e->sent_ms) >= REPEAT_MS;
+    const bool due = (uint32_t)(t - e->sent_ms) >= REPEAT_MS;
 
     e->heard_ms = t;
-    if (!changed && !due) { s_dropped++; return; }
+    if (!changed && !due) {
+        s_dropped++;
+        return;
+    }
 
     rid_link_ble_obs_t o = {
         .addr_type = type,
-        .rssi      = rssi,
-        .flags     = flags,
-        .adv_len   = len,
+        .rssi = rssi,
+        .flags = flags,
+        .adv_len = len,
     };
     memcpy(o.addr, addr, 6);
-    if (len) memcpy(o.adv, data, len);
+    if (len) {
+        memcpy(o.adv, data, len);
+    }
 
     /* As big as the record, not as big as a frame: a frame is 1.5 KB now
      * and an advertisement is not. */
     uint8_t body[RID_LINK_BLE_OBS_HDR + RID_LINK_BLE_ADV_MAX];
     const size_t n = rid_link_ble_obs_encode(&o, body, sizeof body);
-    if (n == 0) { s_dropped++; return; }
+    if (n == 0) {
+        s_dropped++;
+        return;
+    }
 
     /* QUEUED, NEVER BLOCKING. link_send() waits for the host to collect the
      * packet, and this is called from NimBLE's host task -- stalling here
@@ -131,7 +151,10 @@ static void observe(const uint8_t addr[6], uint8_t type, int8_t rssi,
      * stop the radio. A full queue is a drop, and the drop is counted: a
      * filter that never says how much it discarded cannot be told from a quiet
      * street. */
-    if (!link_send_queued(RID_LINK_MSG_BLE_OBS, body, n)) { s_dropped++; return; }
+    if (!link_send_queued(RID_LINK_MSG_BLE_OBS, body, n)) {
+        s_dropped++;
+        return;
+    }
 
     e->hash = h;
     e->sent_ms = t;
@@ -141,21 +164,30 @@ static void observe(const uint8_t addr[6], uint8_t type, int8_t rssi,
 static int disc_cb(struct ble_gap_event *ev, void *arg)
 {
     (void)arg;
-    if (ev->type != BLE_GAP_EVENT_EXT_DISC) return 0;
+    if (ev->type != BLE_GAP_EVENT_EXT_DISC) {
+        return 0;
+    }
 
     const struct ble_gap_ext_disc_desc *d = &ev->ext_disc;
 
     uint8_t flags = 0;
-    if (d->props & BLE_HCI_ADV_CONN_MASK)     flags |= RID_LINK_BLE_F_CONNECTABLE;
-    if (!(d->props & BLE_HCI_ADV_LEGACY_MASK)) flags |= RID_LINK_BLE_F_EXTENDED;
-    if (d->prim_phy == BLE_HCI_LE_PHY_CODED ||
-        d->sec_phy  == BLE_HCI_LE_PHY_CODED)  flags |= RID_LINK_BLE_F_CODED;
+    if (d->props & BLE_HCI_ADV_CONN_MASK) {
+        flags |= RID_LINK_BLE_F_CONNECTABLE;
+    }
+    if (!(d->props & BLE_HCI_ADV_LEGACY_MASK)) {
+        flags |= RID_LINK_BLE_F_EXTENDED;
+    }
+    if (d->prim_phy == BLE_HCI_LE_PHY_CODED || d->sec_phy == BLE_HCI_LE_PHY_CODED) {
+        flags |= RID_LINK_BLE_F_CODED;
+    }
 
     /* MOST SIGNIFICANT BYTE FIRST, because that is what the P4 prints.
      * NimBLE hands the address over little-endian; forwarding it as-is put
      * every MAC on the screen backwards. */
     uint8_t addr[6];
-    for (int i = 0; i < 6; i++) addr[i] = d->addr.val[5 - i];
+    for (int i = 0; i < 6; i++) {
+        addr[i] = d->addr.val[5 - i];
+    }
 
     observe(addr, d->addr.type, d->rssi, d->data, d->length_data, flags);
     return 0;
@@ -189,10 +221,8 @@ static void start_disc(void)
      * repeats this firmware exists to notice -- an aircraft re-broadcasting a
      * new position looks like a duplicate to it. The deduplication that matters
      * is the payload-aware one above. */
-    const int rc = ble_gap_ext_disc(BLE_OWN_ADDR_PUBLIC, 0 /* forever */, 0,
-                                    0 /* no duplicate filter */,
-                                    BLE_HCI_SCAN_FILT_NO_WL, 0,
-                                    &uncoded, &coded, disc_cb, NULL);
+    const int rc = ble_gap_ext_disc(BLE_OWN_ADDR_PUBLIC, 0 /* forever */, 0, 0 /* no duplicate filter */,
+        BLE_HCI_SCAN_FILT_NO_WL, 0, &uncoded, &coded, disc_cb, NULL);
     if (rc != 0) {
         ESP_LOGE(TAG, "ble_gap_ext_disc failed: %d", rc);
         s_listening = false;
@@ -211,7 +241,9 @@ static void on_sync(void)
     /* Only if this ear is still meant to be listening: the controller syncs
      * asynchronously, and by the time it does the scheduler may already have
      * handed the radio to Wi-Fi. */
-    if (s_started && s_listening) start_disc();
+    if (s_started && s_listening) {
+        start_disc();
+    }
 }
 
 static void host_task(void *arg)
@@ -223,7 +255,9 @@ static void host_task(void *arg)
 
 bool sniff_start(void)
 {
-    if (s_started) return true;
+    if (s_started) {
+        return true;
+    }
 
     memset(s_tab, 0, sizeof s_tab);
     s_heard = s_dropped = 0;
@@ -266,7 +300,9 @@ bool sniff_start(void)
 
 void sniff_stop(void)
 {
-    if (!s_started) return;
+    if (!s_started) {
+        return;
+    }
     sniff_listen(false);
     s_started = false;
 }
@@ -278,20 +314,34 @@ void sniff_stop(void)
 void sniff_listen(bool on)
 {
     if (on) {
-        if (!s_started || s_listening) return;
+        if (!s_started || s_listening) {
+            return;
+        }
         start_disc();
     } else {
-        if (!s_listening) return;
+        if (!s_listening) {
+            return;
+        }
         ble_gap_disc_cancel();
         s_listening = false;
     }
 }
 
-bool sniff_running(void)   { return s_started; }
-bool sniff_listening(void) { return s_listening; }
+bool sniff_running(void)
+{
+    return s_started;
+}
+bool sniff_listening(void)
+{
+    return s_listening;
+}
 
 void sniff_counters(uint32_t *heard, uint32_t *dropped)
 {
-    if (heard)   *heard   = s_heard;
-    if (dropped) *dropped = s_dropped;
+    if (heard) {
+        *heard = s_heard;
+    }
+    if (dropped) {
+        *dropped = s_dropped;
+    }
 }

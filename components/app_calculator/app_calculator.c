@@ -37,7 +37,6 @@
 
 #include "app_calculator_i18n_T.inc"
 
-
 static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
@@ -52,14 +51,22 @@ static const char *dec_sep(void)
 
 /* --- key tables ------------------------------------------------------- */
 
-typedef enum { K_NUM, K_FN, K_OP, K_SCI } kstyle_t;
-typedef struct { const char *lbl; kstyle_t st; } key_t;
+typedef enum {
+    K_NUM,
+    K_FN,
+    K_OP,
+    K_SCI
+} kstyle_t;
+typedef struct {
+    const char *lbl;
+    kstyle_t st;
+} key_t;
 
 #define BSP "⌫"   /* ⌫ */
 
 /* 4x5 — portrait basic, and the keypad half of both scientific layouts. */
 static const key_t KEYPAD_45[5][4] = {
-    {{BSP, K_FN},  {"AC", K_FN}, {"%", K_FN},  {"÷", K_OP}},
+    {{BSP, K_FN}, {"AC", K_FN}, {"%", K_FN}, {"÷", K_OP}},
     {{"7", K_NUM}, {"8", K_NUM}, {"9", K_NUM}, {"×", K_OP}},
     {{"4", K_NUM}, {"5", K_NUM}, {"6", K_NUM}, {"−", K_OP}},
     {{"1", K_NUM}, {"2", K_NUM}, {"3", K_NUM}, {"+", K_OP}},
@@ -71,7 +78,7 @@ static const key_t KEYPAD_45[5][4] = {
 static const key_t KEYPAD_54[4][5] = {
     {{"7", K_NUM}, {"8", K_NUM}, {"9", K_NUM}, {BSP, K_FN}, {"÷", K_OP}},
     {{"4", K_NUM}, {"5", K_NUM}, {"6", K_NUM}, {"AC", K_FN}, {"×", K_OP}},
-    {{"1", K_NUM}, {"2", K_NUM}, {"3", K_NUM}, {"%", K_FN},  {"−", K_OP}},
+    {{"1", K_NUM}, {"2", K_NUM}, {"3", K_NUM}, {"%", K_FN}, {"−", K_OP}},
     {{"+/−", K_NUM}, {"0", K_NUM}, {",", K_NUM}, {"=", K_OP}, {"+", K_OP}},
 };
 
@@ -93,7 +100,8 @@ static const key_t FUNCS_2ND[5][6] = {
     {{"2ⁿᵈ", K_SCI}, {"x²", K_SCI}, {"x³", K_SCI}, {"xʸ", K_SCI}, {"eˣ", K_SCI}, {"10ˣ", K_SCI}},
     {{"¹/x", K_SCI}, {"²√x", K_SCI}, {"³√x", K_SCI}, {"ʸ√x", K_SCI}, {"ln", K_SCI}, {"log₁₀", K_SCI}},
     {{"x!", K_SCI}, {"sin" INV, K_SCI}, {"cos" INV, K_SCI}, {"tan" INV, K_SCI}, {"e", K_SCI}, {"EE", K_SCI}},
-    {{"Rand", K_SCI}, {"sinh" INV, K_SCI}, {"cosh" INV, K_SCI}, {"tanh" INV, K_SCI}, {"π", K_SCI}, {"Grad", K_SCI}},
+    {{"Rand", K_SCI}, {"sinh" INV, K_SCI}, {"cosh" INV, K_SCI}, {"tanh" INV, K_SCI}, {"π", K_SCI},
+        {"Grad", K_SCI}},
 };
 
 /* --- state ------------------------------------------------------------ */
@@ -108,23 +116,27 @@ typedef struct {
     char result[40];
 } hist_t;
 
-static char   s_tok[MAX_TOKENS][TOKEN_LEN];
-static bool   s_number_fragment[MAX_TOKENS]; /* typed digit/decimal, not a computed value */
-static int    s_ntok;
-static char   s_shown[64];        /* result text after "=", empty while typing */
-static bool   s_has_result;
+static char s_tok[MAX_TOKENS][TOKEN_LEN];
+static bool s_number_fragment[MAX_TOKENS]; /* typed digit/decimal, not a computed value */
+static int s_ntok;
+static char s_shown[64];        /* result text after "=", empty while typing */
+static bool s_has_result;
 static double s_last;             /* value behind s_shown */
 static double s_mem;
-static bool   s_mem_set;
-static bool   s_second;
+static bool s_mem_set;
+static bool s_second;
 
 static hist_t s_hist[HIST_MAX];
-static int    s_nhist;
+static int s_nhist;
 
 /* Three modes, reached from the menu on the mode button. Converter is a wholly
  * different screen; basic/scientific differ only in the keypad. */
-typedef enum { MODE_BASIC, MODE_SCI, MODE_CONV } calc_mode_t;
-static calc_mode_t  s_mode;
+typedef enum {
+    MODE_BASIC,
+    MODE_SCI,
+    MODE_CONV
+} calc_mode_t;
+static calc_mode_t s_mode;
 #define s_scientific (s_mode == MODE_SCI)   /* the keypad code still asks this */
 
 static calc_angle_t s_angle = CALC_RAD;
@@ -135,14 +147,14 @@ static lv_obj_t *s_modelbl;
 static lv_obj_t *s_keys;          /* rebuilt on rotation */
 static lv_obj_t *s_histpanel;
 static lv_obj_t *s_menu;
-static bool      s_was_landscape;
+static bool s_was_landscape;
 
 /* --- converter state -------------------------------------------------- */
 
-static int   s_cvcat = CONV_LENGTH;
-static int   s_cvfrom = 3, s_cvto = 5;  /* km -> ft, a useful default */
-static int   s_cvactive;          /* 0 = top row is being typed, 1 = bottom */
-static char  s_cvin[40] = "0";    /* the digits typed into the active row */
+static int s_cvcat = CONV_LENGTH;
+static int s_cvfrom = 3, s_cvto = 5;  /* km -> ft, a useful default */
+static int s_cvactive;          /* 0 = top row is being typed, 1 = bottom */
+static char s_cvin[40] = "0";    /* the digits typed into the active row */
 
 static lv_obj_t *s_cv_top, *s_cv_bot;      /* the two value labels */
 static lv_obj_t *s_cv_topu, *s_cv_botu;    /* the two unit labels */
@@ -150,15 +162,16 @@ static lv_obj_t *s_cv_picker;
 static lv_obj_t *s_cv_tabs, *s_cv_list;    /* kept, so category change refills
                                             * only the list and the tab scroll
                                             * survives */
-static int       s_cv_which;               /* 0 = from unit, 1 = to unit */
+static int s_cv_which;               /* 0 = from unit, 1 = to unit */
 
 /* Localized category names; unit symbols come from the conversion engine. */
 #include "app_calculator_i18n_CONV_CATEGORY.inc"
 
-
 static const char *cvcat_name(int c)
 {
-    if (c < 0 || c >= CONV_CATEGORY_COUNT) return "";
+    if (c < 0 || c >= CONV_CATEGORY_COUNT) {
+        return "";
+    }
     const char *s = CONV_CATEGORY_STR[os_i18n_lang()][c];
     return s ? s : CONV_CATEGORY_STR[OS_LANG_EN][c];
 }
@@ -176,25 +189,40 @@ static const char *U(int id)
 
 /* Unit IDs follow the conversion engine's category and unit order. */
 static const int UNIT_IDS[CONV_CATEGORY_COUNT][10] = {
-    [CONV_LENGTH] = {U_LENGTH_MILLIMETER, U_LENGTH_CENTIMETER, U_LENGTH_METER, U_LENGTH_KILOMETER, U_LENGTH_INCH, U_LENGTH_FOOT, U_LENGTH_YARD, U_LENGTH_MILE, U_LENGTH_NAUTICAL_MILE, U_LENGTH_LIGHT_YEAR},
-    [CONV_MASS] = {U_MASS_MILLIGRAM, U_MASS_GRAM, U_MASS_KILOGRAM, U_MASS_TONNE, U_MASS_OUNCE, U_MASS_POUND, U_MASS_STONE, U_MASS_CARAT},
+    [CONV_LENGTH] = {U_LENGTH_MILLIMETER, U_LENGTH_CENTIMETER, U_LENGTH_METER, U_LENGTH_KILOMETER,
+        U_LENGTH_INCH, U_LENGTH_FOOT, U_LENGTH_YARD, U_LENGTH_MILE, U_LENGTH_NAUTICAL_MILE,
+        U_LENGTH_LIGHT_YEAR},
+    [CONV_MASS] = {U_MASS_MILLIGRAM, U_MASS_GRAM, U_MASS_KILOGRAM, U_MASS_TONNE, U_MASS_OUNCE, U_MASS_POUND,
+        U_MASS_STONE, U_MASS_CARAT},
     [CONV_TEMP] = {U_TEMP_CELSIUS, U_TEMP_FAHRENHEIT, U_TEMP_KELVIN},
-    [CONV_SPEED] = {U_SPEED_METERS_SECOND, U_SPEED_KM_HOUR, U_SPEED_MILES_HOUR, U_SPEED_KNOT, U_SPEED_FEET_SECOND, U_SPEED_MACH},
-    [CONV_AREA] = {U_AREA_SQ_CENTIMETER, U_AREA_SQ_METER, U_AREA_HECTARE, U_AREA_SQ_KILOMETER, U_AREA_SQ_INCH, U_AREA_SQ_FOOT, U_AREA_SQ_YARD, U_AREA_ACRE, U_AREA_SQ_MILE},
-    [CONV_VOLUME] = {U_VOLUME_MILLILITER, U_VOLUME_CENTILITER, U_VOLUME_LITER, U_VOLUME_CUBIC_METER, U_VOLUME_FLUID_OUNCE, U_VOLUME_CUP, U_VOLUME_PINT, U_VOLUME_QUART, U_VOLUME_GALLON_US, U_VOLUME_GALLON_UK},
-    [CONV_TIME] = {U_TIME_MILLISECOND, U_TIME_SECOND, U_TIME_MINUTE, U_TIME_HOUR, U_TIME_DAY, U_TIME_WEEK, U_TIME_YEAR},
-    [CONV_DATA] = {U_DATA_BIT, U_DATA_BYTE, U_DATA_KILOBYTE, U_DATA_MEGABYTE, U_DATA_GIGABYTE, U_DATA_TERABYTE, U_DATA_KIBIBYTE, U_DATA_MEBIBYTE, U_DATA_GIBIBYTE},
-    [CONV_ENERGY] = {U_ENERGY_JOULE, U_ENERGY_KILOJOULE, U_ENERGY_CALORIE, U_ENERGY_KILOCALORIE, U_ENERGY_WATT_HOUR, U_ENERGY_KILOWATT_HOUR, U_ENERGY_BTU, U_ENERGY_ELECTRONVOLT},
+    [CONV_SPEED] = {U_SPEED_METERS_SECOND, U_SPEED_KM_HOUR, U_SPEED_MILES_HOUR, U_SPEED_KNOT,
+        U_SPEED_FEET_SECOND, U_SPEED_MACH},
+    [CONV_AREA] = {U_AREA_SQ_CENTIMETER, U_AREA_SQ_METER, U_AREA_HECTARE, U_AREA_SQ_KILOMETER, U_AREA_SQ_INCH,
+        U_AREA_SQ_FOOT, U_AREA_SQ_YARD, U_AREA_ACRE, U_AREA_SQ_MILE},
+    [CONV_VOLUME] = {U_VOLUME_MILLILITER, U_VOLUME_CENTILITER, U_VOLUME_LITER, U_VOLUME_CUBIC_METER,
+        U_VOLUME_FLUID_OUNCE, U_VOLUME_CUP, U_VOLUME_PINT, U_VOLUME_QUART, U_VOLUME_GALLON_US,
+        U_VOLUME_GALLON_UK},
+    [CONV_TIME] = {U_TIME_MILLISECOND, U_TIME_SECOND, U_TIME_MINUTE, U_TIME_HOUR, U_TIME_DAY, U_TIME_WEEK,
+        U_TIME_YEAR},
+    [CONV_DATA] = {U_DATA_BIT, U_DATA_BYTE, U_DATA_KILOBYTE, U_DATA_MEGABYTE, U_DATA_GIGABYTE,
+        U_DATA_TERABYTE, U_DATA_KIBIBYTE, U_DATA_MEBIBYTE, U_DATA_GIBIBYTE},
+    [CONV_ENERGY] = {U_ENERGY_JOULE, U_ENERGY_KILOJOULE, U_ENERGY_CALORIE, U_ENERGY_KILOCALORIE,
+        U_ENERGY_WATT_HOUR, U_ENERGY_KILOWATT_HOUR, U_ENERGY_BTU, U_ENERGY_ELECTRONVOLT},
     [CONV_POWER] = {U_POWER_WATT, U_POWER_KILOWATT, U_POWER_METRIC_HP, U_POWER_HORSEPOWER, U_POWER_BTU_HOUR},
-    [CONV_PRESSURE] = {U_PRESSURE_PASCAL, U_PRESSURE_HECTOPASCAL, U_PRESSURE_KILOPASCAL, U_PRESSURE_BAR, U_PRESSURE_MILLIBAR, U_PRESSURE_ATMOSPHERE, U_PRESSURE_PSI, U_PRESSURE_MMHG},
-    [CONV_FORCE] = {U_FORCE_NEWTON, U_FORCE_KILONEWTON, U_FORCE_DYNE, U_FORCE_KILOGRAM_FORCE, U_FORCE_POUND_FORCE},
-    [CONV_ANGLE] = {U_ANGLE_DEGREE, U_ANGLE_RADIAN, U_ANGLE_GRADIAN, U_ANGLE_ARCMINUTE, U_ANGLE_ARCSECOND, U_ANGLE_TURN},
+    [CONV_PRESSURE] = {U_PRESSURE_PASCAL, U_PRESSURE_HECTOPASCAL, U_PRESSURE_KILOPASCAL, U_PRESSURE_BAR,
+        U_PRESSURE_MILLIBAR, U_PRESSURE_ATMOSPHERE, U_PRESSURE_PSI, U_PRESSURE_MMHG},
+    [CONV_FORCE] = {U_FORCE_NEWTON, U_FORCE_KILONEWTON, U_FORCE_DYNE, U_FORCE_KILOGRAM_FORCE,
+        U_FORCE_POUND_FORCE},
+    [CONV_ANGLE] = {U_ANGLE_DEGREE, U_ANGLE_RADIAN, U_ANGLE_GRADIAN, U_ANGLE_ARCMINUTE, U_ANGLE_ARCSECOND,
+        U_ANGLE_TURN},
     [CONV_FUEL] = {U_FUEL_L_100KM, U_FUEL_KM_L, U_FUEL_MPG_US, U_FUEL_MPG_UK},
 };
 
 static const char *cvunit_name(int c, int u)
 {
-    if (c < 0 || c >= CONV_CATEGORY_COUNT || u < 0 || u >= conv_unit_count((conv_cat_t)c)) return "";
+    if (c < 0 || c >= CONV_CATEGORY_COUNT || u < 0 || u >= conv_unit_count((conv_cat_t)c)) {
+        return "";
+    }
     return U(UNIT_IDS[c][u]);
 }
 
@@ -218,12 +246,18 @@ static void load_prefs(void)
         /* The angle mode is worth remembering; the keypad is not. Opening in
          * scientific because that is where you last were means most sessions
          * start on the wrong keypad. */
-        if (nvs_get_i32(h, "angle", &v) == ESP_OK && v >= CALC_DEG && v <= CALC_GRAD)
+        if (nvs_get_i32(h, "angle", &v) == ESP_OK && v >= CALC_DEG && v <= CALC_GRAD) {
             s_angle = (calc_angle_t)v;
-        if (nvs_get_i32(h, "cvcat", &v) == ESP_OK && v >= 0 && v < CONV_CATEGORY_COUNT)
+        }
+        if (nvs_get_i32(h, "cvcat", &v) == ESP_OK && v >= 0 && v < CONV_CATEGORY_COUNT) {
             s_cvcat = v;
-        if (nvs_get_i32(h, "cvfrom", &v) == ESP_OK) s_cvfrom = v;
-        if (nvs_get_i32(h, "cvto", &v) == ESP_OK) s_cvto = v;
+        }
+        if (nvs_get_i32(h, "cvfrom", &v) == ESP_OK) {
+            s_cvfrom = v;
+        }
+        if (nvs_get_i32(h, "cvto", &v) == ESP_OK) {
+            s_cvto = v;
+        }
         nvs_close(h);
     }
 }
@@ -236,7 +270,9 @@ static void expr_build(char *out, size_t n)
     size_t used = 0;
     for (int i = 0; i < s_ntok; i++) {
         size_t l = strlen(s_tok[i]);
-        if (used + l + 1 >= n) break;
+        if (used + l + 1 >= n) {
+            break;
+        }
         memcpy(out + used, s_tok[i], l);
         used += l;
         out[used] = '\0';
@@ -245,19 +281,29 @@ static void expr_build(char *out, size_t n)
 
 static bool is_value_end(const char *t)
 {
-    if (!t || !*t) return false;
+    if (!t || !*t) {
+        return false;
+    }
     char c = t[0];
-    if ((c >= '0' && c <= '9') || c == '.') return true;
-    return strcmp(t, ")") == 0 || strcmp(t, "pi") == 0 || strcmp(t, "e") == 0 ||
-           strcmp(t, "!") == 0 || strcmp(t, "%") == 0;
+    if ((c >= '0' && c <= '9') || c == '.') {
+        return true;
+    }
+    return strcmp(t, ")") == 0 || strcmp(t, "pi") == 0 || strcmp(t, "e") == 0 || strcmp(t, "!") == 0 ||
+           strcmp(t, "%") == 0;
 }
 
 static bool is_value_start(const char *t)
 {
-    if (!t || !*t) return false;
+    if (!t || !*t) {
+        return false;
+    }
     char c = t[0];
-    if ((c >= '0' && c <= '9') || c == '.') return true;
-    if (strcmp(t, "(") == 0 || strcmp(t, "pi") == 0 || strcmp(t, "e") == 0) return true;
+    if ((c >= '0' && c <= '9') || c == '.') {
+        return true;
+    }
+    if (strcmp(t, "(") == 0 || strcmp(t, "pi") == 0 || strcmp(t, "e") == 0) {
+        return true;
+    }
     /* "sin(", "sqrt(", "exp(" … */
     size_t l = strlen(t);
     return l > 1 && t[l - 1] == '(';
@@ -265,7 +311,9 @@ static bool is_value_start(const char *t)
 
 static void push_raw(const char *t)
 {
-    if (s_ntok >= MAX_TOKENS) return;
+    if (s_ntok >= MAX_TOKENS) {
+        return;
+    }
     s_number_fragment[s_ntok] = false;
     strlcpy(s_tok[s_ntok++], t, TOKEN_LEN);
 }
@@ -275,8 +323,7 @@ static void push_raw(const char *t)
  * A whole value such as the "10" in 10^x must remain a value boundary. */
 static bool is_number_fragment(const char *t)
 {
-    return t && t[0] && t[1] == '\0' &&
-           ((t[0] >= '0' && t[0] <= '9') || t[0] == '.');
+    return t && t[0] && t[1] == '\0' && ((t[0] >= '0' && t[0] <= '9') || t[0] == '.');
 }
 
 /* Append a token, inserting the multiplication the user did not type: "2" then
@@ -293,8 +340,12 @@ static void push(const char *t)
     bool multiply = s_ntok > 0 && is_value_end(s_tok[s_ntok - 1]) && is_value_start(t) &&
                     !(s_number_fragment[s_ntok - 1] && fragment);
     /* Reserve both slots before inserting an implicit product. */
-    if (s_ntok + 1 + (multiply ? 1 : 0) > MAX_TOKENS) return;
-    if (multiply) push_raw("*");
+    if (s_ntok + 1 + (multiply ? 1 : 0) > MAX_TOKENS) {
+        return;
+    }
+    if (multiply) {
+        push_raw("*");
+    }
     push_raw(t);
     s_number_fragment[s_ntok - 1] = fragment;
     s_has_result = false;
@@ -305,8 +356,13 @@ static void push_number(double v)
 {
     char buf[32];
     calc_format(v, buf, sizeof buf, '.');
-    if (s_has_result) { s_ntok = 0; s_has_result = false; }
-    if (s_ntok > 0 && is_value_end(s_tok[s_ntok - 1])) push_raw("*");
+    if (s_has_result) {
+        s_ntok = 0;
+        s_has_result = false;
+    }
+    if (s_ntok > 0 && is_value_end(s_tok[s_ntok - 1])) {
+        push_raw("*");
+    }
     for (const char *p = buf; *p; p++) {
         char c[2] = {*p, '\0'};
         push_raw(c);
@@ -323,8 +379,13 @@ static void clear_all(void)
 
 static void backspace(void)
 {
-    if (s_has_result) { clear_all(); return; }
-    if (s_ntok > 0) s_ntok--;
+    if (s_has_result) {
+        clear_all();
+        return;
+    }
+    if (s_ntok > 0) {
+        s_ntok--;
+    }
 }
 
 /* +/− toggles the sign of the number being typed, not of the whole
@@ -335,10 +396,15 @@ static void toggle_sign(void)
     while (i > 0) {
         const char *t = s_tok[i - 1];
         char c = t[0];
-        if (!((c >= '0' && c <= '9') || c == '.' || strcmp(t, "E") == 0)) break;
+        if (!((c >= '0' && c <= '9') || c == '.' || strcmp(t, "E") == 0)) {
+            break;
+        }
         i--;
     }
-    if (i == s_ntok) { push_raw("-"); return; }          /* nothing typed yet */
+    if (i == s_ntok) {
+        push_raw("-");
+        return;
+    }          /* nothing typed yet */
     if (i > 0 && strcmp(s_tok[i - 1], "-") == 0) {
         for (int k = i - 1; k < s_ntok - 1; k++) {
             memcpy(s_tok[k], s_tok[k + 1], TOKEN_LEN);
@@ -347,7 +413,9 @@ static void toggle_sign(void)
         s_ntok--;
         return;
     }
-    if (s_ntok >= MAX_TOKENS) return;
+    if (s_ntok >= MAX_TOKENS) {
+        return;
+    }
     for (int k = s_ntok; k > i; k--) {
         memcpy(s_tok[k], s_tok[k - 1], TOKEN_LEN);
         s_number_fragment[k] = s_number_fragment[k - 1];
@@ -364,12 +432,21 @@ static void refresh_display(void)
     char expr[EXPR_LEN];
     expr_build(expr, sizeof expr);
 
-    const char *text = s_has_result ? s_shown : (expr[0] ? expr : "0");
+    const char *text;
+    if (s_has_result) {
+        text = s_shown;
+    } else if (expr[0]) {
+        text = expr;
+    } else {
+        text = "0";
+    }
 
     /* The label is right-aligned, so when the expression outgrows the width it
      * is the head that must go, not the tail the user is typing. */
     int px = lv_obj_get_width(s_display);
-    if (px <= 0) px = lv_display_get_horizontal_resolution(NULL) - 32;
+    if (px <= 0) {
+        px = lv_display_get_horizontal_resolution(NULL) - 32;
+    }
     size_t fits = (size_t)(px / 26);                 /* montserrat_48 digit ≈ 26 px */
     size_t len = strlen(text);
     if (fits > 4 && len > fits) {
@@ -381,9 +458,19 @@ static void refresh_display(void)
     }
 
     if (s_modelbl) {
-        const char *m = s_angle == CALC_DEG ? "Deg" : (s_angle == CALC_RAD ? "Rad" : "Grad");
-        if (s_mem_set) lv_label_set_text_fmt(s_modelbl, "%s  M", m);
-        else           lv_label_set_text(s_modelbl, m);
+        const char *m;
+        if (s_angle == CALC_DEG) {
+            m = "Deg";
+        } else if (s_angle == CALC_RAD) {
+            m = "Rad";
+        } else {
+            m = "Grad";
+        }
+        if (s_mem_set) {
+            lv_label_set_text_fmt(s_modelbl, "%s  M", m);
+        } else {
+            lv_label_set_text(s_modelbl, m);
+        }
     }
 }
 
@@ -432,74 +519,132 @@ static void build(void);
 
 static void cv_on_key(const char *k);
 
-static void press_key(const char *k)
-{
-    if (s_mode == MODE_CONV) { cv_on_key(k); return; }
-    os_haptic_tick();
+/* Keys that only append to the expression: the token push() takes, then up
+ * to two pieces push_raw() adds after it. */
+typedef struct {
+    const char *key;
+    const char *token;
+    const char *raw[2];
+} push_key_t;
 
-    if (!strcmp(k, "AC")) { clear_all(); }
-    else if (!strcmp(k, BSP)) { backspace(); }
-    else if (!strcmp(k, "=")) { do_equals(); }
-    else if (!strcmp(k, "+/−")) { toggle_sign(); }
-    else if (!strcmp(k, "+")) { push("+"); }
-    else if (!strcmp(k, "−")) { push("-"); }
-    else if (!strcmp(k, "×")) { push("*"); }
-    else if (!strcmp(k, "÷")) { push("/"); }
-    else if (!strcmp(k, "%")) { push("%"); }
-    else if (!strcmp(k, "(")) { push("("); }
-    else if (!strcmp(k, ")")) { push(")"); }
-    else if (!strcmp(k, ",") || !strcmp(k, ".")) { push("."); }
-    else if (k[0] >= '0' && k[0] <= '9' && k[1] == '\0') { push(k); }
-
+static const push_key_t PUSH_KEYS[] = {
+    {"+", "+", {NULL, NULL}},
+    {"−", "-", {NULL, NULL}},
+    {"×", "*", {NULL, NULL}},
+    {"÷", "/", {NULL, NULL}},
+    {"%", "%", {NULL, NULL}},
+    {"(", "(", {NULL, NULL}},
+    {")", ")", {NULL, NULL}},
+    {",", ".", {NULL, NULL}},
+    {".", ".", {NULL, NULL}},
     /* scientific */
-    else if (!strcmp(k, "x²")) { push("^"); push_raw("2"); }
-    else if (!strcmp(k, "x³")) { push("^"); push_raw("3"); }
-    else if (!strcmp(k, "xʸ")) { push("^"); }
-    else if (!strcmp(k, "¹/x")) { push("^"); push_raw("-"); push_raw("1"); }
-    else if (!strcmp(k, "eˣ")) { push("exp("); }
-    else if (!strcmp(k, "10ˣ")) { push("10"); push_raw("^"); }
-    else if (!strcmp(k, "²√x")) { push("sqrt("); }
-    else if (!strcmp(k, "³√x")) { push("cbrt("); }
-    else if (!strcmp(k, "ʸ√x")) { push("#"); }
-    else if (!strcmp(k, "ln")) { push("ln("); }
-    else if (!strcmp(k, "log₁₀")) { push("log("); }
-    else if (!strcmp(k, "x!")) { push("!"); }
-    else if (!strcmp(k, "sin")) { push("sin("); }
-    else if (!strcmp(k, "cos")) { push("cos("); }
-    else if (!strcmp(k, "tan")) { push("tan("); }
-    else if (!strcmp(k, "sin" INV)) { push("asin("); }
-    else if (!strcmp(k, "cos" INV)) { push("acos("); }
-    else if (!strcmp(k, "tan" INV)) { push("atan("); }
-    else if (!strcmp(k, "sinh")) { push("sinh("); }
-    else if (!strcmp(k, "cosh")) { push("cosh("); }
-    else if (!strcmp(k, "tanh")) { push("tanh("); }
-    else if (!strcmp(k, "sinh" INV)) { push("asinh("); }
-    else if (!strcmp(k, "cosh" INV)) { push("acosh("); }
-    else if (!strcmp(k, "tanh" INV)) { push("atanh("); }
-    else if (!strcmp(k, "e")) { push("e"); }
-    else if (!strcmp(k, "π")) { push("pi"); }
-    else if (!strcmp(k, "EE")) { push_raw("E"); }
-    else if (!strcmp(k, "Rand")) { push_number((double)rand() / ((double)RAND_MAX + 1.0)); }
-    else if (!strcmp(k, "Grad")) {
+    {"x²", "^", {"2", NULL}},
+    {"x³", "^", {"3", NULL}},
+    {"xʸ", "^", {NULL, NULL}},
+    {"¹/x", "^", {"-", "1"}},
+    {"eˣ", "exp(", {NULL, NULL}},
+    {"10ˣ", "10", {"^", NULL}},
+    {"²√x", "sqrt(", {NULL, NULL}},
+    {"³√x", "cbrt(", {NULL, NULL}},
+    {"ʸ√x", "#", {NULL, NULL}},
+    {"ln", "ln(", {NULL, NULL}},
+    {"log₁₀", "log(", {NULL, NULL}},
+    {"x!", "!", {NULL, NULL}},
+    {"sin", "sin(", {NULL, NULL}},
+    {"cos", "cos(", {NULL, NULL}},
+    {"tan", "tan(", {NULL, NULL}},
+    {"sin" INV, "asin(", {NULL, NULL}},
+    {"cos" INV, "acos(", {NULL, NULL}},
+    {"tan" INV, "atan(", {NULL, NULL}},
+    {"sinh", "sinh(", {NULL, NULL}},
+    {"cosh", "cosh(", {NULL, NULL}},
+    {"tanh", "tanh(", {NULL, NULL}},
+    {"sinh" INV, "asinh(", {NULL, NULL}},
+    {"cosh" INV, "acosh(", {NULL, NULL}},
+    {"tanh" INV, "atanh(", {NULL, NULL}},
+    {"e", "e", {NULL, NULL}},
+    {"π", "pi", {NULL, NULL}},
+};
+
+/* Appends the key's text when it is one of PUSH_KEYS or a digit. */
+static bool push_key(const char *k)
+{
+    if (k[0] >= '0' && k[0] <= '9' && k[1] == '\0') {
+        push(k);
+        return true;
+    }
+    for (size_t i = 0; i < sizeof PUSH_KEYS / sizeof PUSH_KEYS[0]; i++) {
+        const push_key_t *p = &PUSH_KEYS[i];
+        if (strcmp(k, p->key) != 0) {
+            continue;
+        }
+        push(p->token);
+        for (int r = 0; r < 2 && p->raw[r]; r++) {
+            push_raw(p->raw[r]);
+        }
+        return true;
+    }
+    return false;
+}
+
+/* m+ / m−: the shown result, or the expression's value, into memory. */
+static void memory_add(const char *k)
+{
+    double v = 0;
+    if (s_has_result) {
+        v = s_last;
+    } else if (!evaluate(&v)) {
+        v = 0;
+    }
+    s_mem += (k[1] == '+') ? v : -v;
+    s_mem_set = true;
+}
+
+/* The keys that act rather than append. */
+static void command_key(const char *k)
+{
+    if (!strcmp(k, "AC")) {
+        clear_all();
+    } else if (!strcmp(k, BSP)) {
+        backspace();
+    } else if (!strcmp(k, "=")) {
+        do_equals();
+    } else if (!strcmp(k, "+/−")) {
+        toggle_sign();
+    } else if (!strcmp(k, "EE")) {
+        push_raw("E");
+    } else if (!strcmp(k, "Rand")) {
+        push_number((double)rand() / ((double)RAND_MAX + 1.0));
+    } else if (!strcmp(k, "Grad")) {
         s_angle = (calc_angle_t)((s_angle + 1) % 3);
         save_prefs();
+    } else if (!strcmp(k, "mc")) {
+        s_mem = 0;
+        s_mem_set = false;
+    } else if (!strcmp(k, "m+") || !strcmp(k, "m−")) {
+        memory_add(k);
+    } else if (!strcmp(k, "mr")) {
+        push_number(s_mem);
     }
-    else if (!strcmp(k, "2ⁿᵈ")) {
+}
+
+static void press_key(const char *k)
+{
+    if (s_mode == MODE_CONV) {
+        cv_on_key(k);
+        return;
+    }
+    os_haptic_tick();
+
+    if (!strcmp(k, "2ⁿᵈ")) {
         s_second = !s_second;
         refresh_display();
         rebuild_keys();
         return;
     }
-    else if (!strcmp(k, "mc")) { s_mem = 0; s_mem_set = false; }
-    else if (!strcmp(k, "m+") || !strcmp(k, "m−")) {
-        double v = 0;
-        if (s_has_result) v = s_last;
-        else if (!evaluate(&v)) v = 0;
-        s_mem += (k[1] == '+') ? v : -v;
-        s_mem_set = true;
+    if (!push_key(k)) {
+        command_key(k);
     }
-    else if (!strcmp(k, "mr")) { push_number(s_mem); }
-
     refresh_display();
 }
 
@@ -513,50 +658,90 @@ static void on_key(lv_event_t *ev)
  * leave navigation, system keys and unrelated letters to the shell. */
 static bool calculator_key(int key, char ch)
 {
-    if (!s_root || s_menu || s_histpanel || s_cv_picker) return false;
+    if (!s_root || s_menu || s_histpanel || s_cv_picker) {
+        return false;
+    }
 
     if (key == BOARD_KEY_BACKSPACE) {
         press_key(BSP);
         return true;
     }
 
-    if (key != BOARD_KEY_CHAR) return false;
+    if (key != BOARD_KEY_CHAR) {
+        return false;
+    }
 
     char token[2] = {ch, '\0'};
     switch (ch) {
-    case '0': case '1': case '2': case '3': case '4':
-    case '5': case '6': case '7': case '8': case '9':
-    case '.': case ',':
+    case '0':
+    case '1':
+    case '2':
+    case '3':
+    case '4':
+    case '5':
+    case '6':
+    case '7':
+    case '8':
+    case '9':
+    case '.':
+    case ',':
         press_key(token);
         return true;
     case '+':
-        if (s_mode != MODE_CONV) { press_key("+"); return true; }
+        if (s_mode != MODE_CONV) {
+            press_key("+");
+            return true;
+        }
         break;
     case '-':
-        if (s_mode == MODE_CONV) press_key("+/−");
-        else press_key("−");
+        if (s_mode == MODE_CONV) {
+            press_key("+/−");
+        } else {
+            press_key("−");
+        }
         return true;
     case '*':
-        if (s_mode != MODE_CONV) { press_key("×"); return true; }
+        if (s_mode != MODE_CONV) {
+            press_key("×");
+            return true;
+        }
         break;
     case '/':
-        if (s_mode != MODE_CONV) { press_key("÷"); return true; }
+        if (s_mode != MODE_CONV) {
+            press_key("÷");
+            return true;
+        }
         break;
     case '%':
-        if (s_mode != MODE_CONV) { press_key("%"); return true; }
+        if (s_mode != MODE_CONV) {
+            press_key("%");
+            return true;
+        }
         break;
     case '(':
     case ')':
-        if (s_mode == MODE_SCI) { press_key(token); return true; }
+        if (s_mode == MODE_SCI) {
+            press_key(token);
+            return true;
+        }
         break;
     case '^':
-        if (s_mode == MODE_SCI) { press_key("xʸ"); return true; }
+        if (s_mode == MODE_SCI) {
+            press_key("xʸ");
+            return true;
+        }
         break;
     case '!':
-        if (s_mode == MODE_SCI) { press_key("x!"); return true; }
+        if (s_mode == MODE_SCI) {
+            press_key("x!");
+            return true;
+        }
         break;
     case '=':
-        if (s_mode != MODE_CONV) { press_key("="); return true; }
+        if (s_mode != MODE_CONV) {
+            press_key("=");
+            return true;
+        }
         break;
     default:
         break;
@@ -569,12 +754,21 @@ static bool calculator_key(int key, char ch)
 
 static void style_key(lv_obj_t *b, kstyle_t st, bool big)
 {
-    uint32_t bg = 0x2c2c2e, fg = 0xffffff;
+    uint32_t bg = 0x2c2c2e;
+    uint32_t fg = 0xffffff;
     switch (st) {
-        case K_FN:  bg = 0xa5a5a5; fg = 0x1a1a1a; break;
-        case K_OP:  bg = 0xf59f0b; break;
-        case K_SCI: bg = 0x1c1c1e; break;
-        default: break;
+    case K_FN:
+        bg = 0xa5a5a5;
+        fg = 0x1a1a1a;
+        break;
+    case K_OP:
+        bg = 0xf59f0b;
+        break;
+    case K_SCI:
+        bg = 0x1c1c1e;
+        break;
+    default:
+        break;
     }
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN | LV_STATE_PRESSED);
@@ -632,27 +826,32 @@ static lv_obj_t *make_grid(lv_obj_t *parent)
 
 static void fill_funcs(lv_obj_t *g)
 {
-    const key_t (*t)[6] = s_second ? FUNCS_2ND : FUNCS;
+    const key_t(*t)[6] = s_second ? FUNCS_2ND : FUNCS;
     for (int r = 0; r < 5; r++) {
         lv_obj_t *row = make_row(g);
-        for (int c = 0; c < 6; c++) add_key(row, &t[r][c], false);
+        for (int c = 0; c < 6; c++) {
+            add_key(row, &t[r][c], false);
+        }
     }
 }
 
 static void rebuild_keys(void)
 {
-    if (!s_keys) return;
+    if (!s_keys) {
+        return;
+    }
     lv_obj_clean(s_keys);
 
-    bool landscape = lv_display_get_horizontal_resolution(NULL) >
-                     lv_display_get_vertical_resolution(NULL);
+    bool landscape = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
     /* Landscape basic is the one layout that is genuinely its own shape. */
     if (landscape && !s_scientific) {
         lv_obj_set_flex_flow(s_keys, LV_FLEX_FLOW_COLUMN);
         for (int r = 0; r < 4; r++) {
             lv_obj_t *row = make_row(s_keys);
-            for (int c = 0; c < 5; c++) add_key(row, &KEYPAD_54[r][c], true);
+            for (int c = 0; c < 5; c++) {
+                add_key(row, &KEYPAD_54[r][c], true);
+            }
         }
         return;
     }
@@ -677,10 +876,14 @@ static void rebuild_keys(void)
         lv_obj_set_flex_grow(pad, 5);
     }
 
-    if (s_scientific) fill_funcs(funcs);
+    if (s_scientific) {
+        fill_funcs(funcs);
+    }
     for (int r = 0; r < 5; r++) {
         lv_obj_t *row = make_row(pad);
-        for (int c = 0; c < 4; c++) add_key(row, &KEYPAD_45[r][c], !landscape);
+        for (int c = 0; c < 4; c++) {
+            add_key(row, &KEYPAD_45[r][c], !landscape);
+        }
     }
 }
 
@@ -689,7 +892,10 @@ static void rebuild_keys(void)
 static void close_history(lv_event_t *ev)
 {
     (void)ev;
-    if (s_histpanel) { lv_obj_delete(s_histpanel); s_histpanel = NULL; }
+    if (s_histpanel) {
+        lv_obj_delete(s_histpanel);
+        s_histpanel = NULL;
+    }
 }
 
 static void hist_pick(lv_event_t *ev)
@@ -697,7 +903,9 @@ static void hist_pick(lv_event_t *ev)
     int i = (int)(intptr_t)lv_event_get_user_data(ev);
     if (i >= 0 && i < s_nhist) {
         double v = 0;
-        if (calc_eval(s_hist[i].expr, s_angle, &v) == CALC_OK) push_number(v);
+        if (calc_eval(s_hist[i].expr, s_angle, &v) == CALC_OK) {
+            push_number(v);
+        }
     }
     close_history(NULL);
     refresh_display();
@@ -707,7 +915,10 @@ static void open_history(lv_event_t *ev)
 {
     (void)ev;
     os_haptic_click();
-    if (s_histpanel) { close_history(NULL); return; }
+    if (s_histpanel) {
+        close_history(NULL);
+        return;
+    }
 
     s_histpanel = lv_obj_create(s_root);
     lv_obj_set_size(s_histpanel, LV_PCT(100), LV_PCT(100));
@@ -726,8 +937,7 @@ static void open_history(lv_event_t *ev)
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *title = lv_label_create(bar);
     lv_label_set_text(title, T(T_HISTORY));
@@ -743,7 +953,10 @@ static void open_history(lv_event_t *ev)
 
     /* No hint: the history is empty until something is calculated, and the
      * keypad behind this panel is the whole explanation. */
-    if (s_nhist == 0) { os_empty(s_histpanel, T(T_EMPTY), NULL); return; }
+    if (s_nhist == 0) {
+        os_empty(s_histpanel, T(T_EMPTY), NULL);
+        return;
+    }
 
     lv_obj_t *list = lv_obj_create(s_histpanel);
     lv_obj_set_width(list, LV_PCT(100));
@@ -783,9 +996,10 @@ static void open_history(lv_event_t *ev)
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
-    bool landscape = lv_display_get_horizontal_resolution(NULL) >
-                     lv_display_get_vertical_resolution(NULL);
-    if (landscape == s_was_landscape) return;
+    bool landscape = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    if (landscape == s_was_landscape) {
+        return;
+    }
     s_was_landscape = landscape;
     build();   /* the whole screen differs by orientation, converter included */
 }
@@ -826,23 +1040,28 @@ static void cv_save(void)
 /* The active row shows what is typed; the other shows the conversion of it. */
 static void cv_recompute(void)
 {
-    if (!s_cv_top) return;
-    double in = atof(s_cvin);
+    if (!s_cv_top) {
+        return;
+    }
     /* atof wants a '.'; the user may have typed the locale comma. */
     char norm[40];
     strlcpy(norm, s_cvin, sizeof norm);
-    for (char *p = norm; *p; p++) if (*p == ',') *p = '.';
-    in = atof(norm);
+    for (char *p = norm; *p; p++) {
+        if (*p == ',') {
+            *p = '.';
+        }
+    }
+    double in = atof(norm);
 
     int from = s_cvactive == 0 ? s_cvfrom : s_cvto;
-    int to   = s_cvactive == 0 ? s_cvto   : s_cvfrom;
+    int to = s_cvactive == 0 ? s_cvto : s_cvfrom;
     double out = conv_apply(s_cvcat, from, to, in);
 
     char buf[40];
     conv_format(out, buf, sizeof buf, dec_sep()[0]);
 
     lv_obj_t *active_val = s_cvactive == 0 ? s_cv_top : s_cv_bot;
-    lv_obj_t *other_val  = s_cvactive == 0 ? s_cv_bot : s_cv_top;
+    lv_obj_t *other_val = s_cvactive == 0 ? s_cv_bot : s_cv_top;
     lv_label_set_text(active_val, s_cvin);
     lv_label_set_text(other_val, buf);
 
@@ -862,11 +1081,15 @@ static void cv_on_key(const char *k)
     if (!strcmp(k, "AC")) {
         strcpy(s_cvin, "0");
     } else if (!strcmp(k, BSP)) {
-        if (len > 1) s_cvin[len - 1] = '\0';
-        else strcpy(s_cvin, "0");
+        if (len > 1) {
+            s_cvin[len - 1] = '\0';
+        } else {
+            strcpy(s_cvin, "0");
+        }
     } else if (!strcmp(k, "+/\xE2\x88\x92") || !strcmp(k, "+/−")) {
-        if (s_cvin[0] == '-') memmove(s_cvin, s_cvin + 1, len);
-        else if (strcmp(s_cvin, "0") != 0 && len + 1 < sizeof s_cvin) {
+        if (s_cvin[0] == '-') {
+            memmove(s_cvin, s_cvin + 1, len);
+        } else if (strcmp(s_cvin, "0") != 0 && len + 1 < sizeof s_cvin) {
             memmove(s_cvin + 1, s_cvin, len + 1);
             s_cvin[0] = '-';
         }
@@ -875,8 +1098,12 @@ static void cv_on_key(const char *k)
             strcat(s_cvin, ",");
         }
     } else if (k[0] >= '0' && k[0] <= '9' && k[1] == '\0') {
-        if (!strcmp(s_cvin, "0")) s_cvin[0] = '\0';       /* replace leading 0 */
-        if (len + 1 < sizeof s_cvin) strncat(s_cvin, k, 1);
+        if (!strcmp(s_cvin, "0")) {
+            s_cvin[0] = '\0';       /* replace leading 0 */
+        }
+        if (len + 1 < sizeof s_cvin) {
+            strncat(s_cvin, k, 1);
+        }
     }
     /* =, %, and the operators do nothing in converter mode. */
     cv_recompute();
@@ -886,14 +1113,19 @@ static void cv_swap_cb(lv_event_t *e)
 {
     (void)e;
     os_haptic_click();
-    int t = s_cvfrom; s_cvfrom = s_cvto; s_cvto = t;
+    int t = s_cvfrom;
+    s_cvfrom = s_cvto;
+    s_cvto = t;
     cv_save();
     cv_recompute();
 }
 
 static void cv_picker_close(void)
 {
-    if (s_cv_picker) { lv_obj_delete(s_cv_picker); s_cv_picker = NULL; }
+    if (s_cv_picker) {
+        lv_obj_delete(s_cv_picker);
+        s_cv_picker = NULL;
+    }
     s_cv_tabs = s_cv_list = NULL;   /* children of the picker, now gone */
 }
 
@@ -902,9 +1134,14 @@ static void cv_picker_close(void)
 static void cv_pick_unit_cb(lv_event_t *e)
 {
     int packed = (int)(intptr_t)lv_event_get_user_data(e);
-    int which = packed >> 16, unit = packed & 0xffff;
+    int which = packed >> 16;
+    int unit = packed & 0xffff;
     os_haptic_tick();
-    if (which == 0) s_cvfrom = unit; else s_cvto = unit;
+    if (which == 0) {
+        s_cvfrom = unit;
+    } else {
+        s_cvto = unit;
+    }
     cv_save();
     cv_picker_close();
     cv_recompute();
@@ -912,7 +1149,11 @@ static void cv_pick_unit_cb(lv_event_t *e)
 
 static void cv_pick_cat_cb(lv_event_t *e);   /* fwd */
 static void cv_fill_list(void);
-static void cv_picker_back_cb(lv_event_t *e) { (void)e; cv_picker_close(); }
+static void cv_picker_back_cb(lv_event_t *e)
+{
+    (void)e;
+    cv_picker_close();
+}
 
 static void cv_build_picker(int which)
 {
@@ -941,8 +1182,7 @@ static void cv_build_picker(int which)
     lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
     lv_obj_set_scrollable(hdr, false);
     lv_obj_t *back = lv_button_create(hdr);
@@ -996,15 +1236,18 @@ static void cv_build_picker(int which)
     /* Bring the active tab into view on open, so opening the picker on, say,
      * Angle does not leave its chip off the right edge. */
     lv_obj_update_layout(s_cv_tabs);
-    if (s_cvcat < (int)lv_obj_get_child_count(s_cv_tabs))
+    if (s_cvcat < (int)lv_obj_get_child_count(s_cv_tabs)) {
         lv_obj_scroll_to_view(lv_obj_get_child(s_cv_tabs, s_cvcat), LV_ANIM_OFF);
+    }
 }
 
 /* (Re)populate the unit list for the current category. Each row shows the
  * localized name over the universal symbol, iOS-style. */
 static void cv_fill_list(void)
 {
-    if (!s_cv_list) return;
+    if (!s_cv_list) {
+        return;
+    }
     lv_obj_clean(s_cv_list);
     int cur = s_cv_which == 0 ? s_cvfrom : s_cvto;
     for (int u = 0; u < conv_unit_count(s_cvcat); u++) {
@@ -1019,8 +1262,8 @@ static void cv_fill_list(void)
         lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(row, 1, LV_PART_MAIN);
-        lv_obj_add_event_cb(row, cv_pick_unit_cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)((s_cv_which << 16) | u));
+        lv_obj_add_event_cb(
+            row, cv_pick_unit_cb, LV_EVENT_CLICKED, (void *)(intptr_t)((s_cv_which << 16) | u));
         bool sel = (u == cur);
 
         lv_obj_t *nm = lv_label_create(row);
@@ -1037,7 +1280,9 @@ static void cv_pick_cat_cb(lv_event_t *e)
 {
     int c = (int)(intptr_t)lv_event_get_user_data(e);
     os_haptic_tick();
-    if (c == s_cvcat) return;
+    if (c == s_cvcat) {
+        return;
+    }
     s_cvcat = c;
     s_cvfrom = 0;
     s_cvto = conv_unit_count(c) > 1 ? 1 : 0;
@@ -1052,18 +1297,26 @@ static void cv_pick_cat_cb(lv_event_t *e)
         bool on = ((int)i == s_cvcat);
         lv_obj_set_style_bg_color(chip, lv_color_hex(on ? 0xf59f0b : 0x21262d), LV_PART_MAIN);
         lv_obj_t *lbl = lv_obj_get_child(chip, 0);
-        if (lbl) lv_obj_set_style_text_color(lbl, lv_color_hex(on ? 0x000000 : 0xc9d1d9),
-                                             LV_PART_MAIN);
+        if (lbl) {
+            lv_obj_set_style_text_color(lbl, lv_color_hex(on ? 0x000000 : 0xc9d1d9), LV_PART_MAIN);
+        }
     }
     cv_fill_list();
 }
 
-static void cv_unit_top_cb(lv_event_t *e) { (void)e; cv_build_picker(0); }
-static void cv_unit_bot_cb(lv_event_t *e) { (void)e; cv_build_picker(1); }
+static void cv_unit_top_cb(lv_event_t *e)
+{
+    (void)e;
+    cv_build_picker(0);
+}
+static void cv_unit_bot_cb(lv_event_t *e)
+{
+    (void)e;
+    cv_build_picker(1);
+}
 
 /* A tappable "value  unit ⌄" row. */
-static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_unit,
-                        lv_event_cb_t unit_cb)
+static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_unit, lv_event_cb_t unit_cb)
 {
     lv_obj_t *row = lv_obj_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
@@ -1090,8 +1343,7 @@ static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_uni
     lv_obj_set_style_pad_hor(chip, 4, LV_PART_MAIN);
     lv_obj_add_event_cb(chip, unit_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(chip, 3, LV_PART_MAIN);
     lv_obj_t *unit = lv_label_create(chip);
     lv_obj_set_style_text_color(unit, lv_color_hex(0x8a949e), LV_PART_MAIN);
@@ -1117,8 +1369,7 @@ static void build_converter(void)
     lv_obj_set_style_border_width(mid, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(mid, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(mid, 10, LV_PART_MAIN);
     lv_obj_set_scrollable(mid, false);
     lv_obj_t *swap = lv_button_create(mid);
@@ -1157,7 +1408,9 @@ static void build_converter(void)
 
 static void set_mode(calc_mode_t m)
 {
-    if (m == s_mode && lv_obj_get_child_count(s_root) > 0) return;
+    if (m == s_mode && lv_obj_get_child_count(s_root) > 0) {
+        return;
+    }
     s_mode = m;
     s_cv_top = s_cv_bot = s_cv_topu = s_cv_botu = NULL;
     build();
@@ -1165,7 +1418,10 @@ static void set_mode(calc_mode_t m)
 
 static void menu_close(void)
 {
-    if (s_menu) { os_modal_close(); s_menu = NULL; }
+    if (s_menu) {
+        os_modal_close();
+        s_menu = NULL;
+    }
 }
 
 static void menu_pick_cb(lv_event_t *e)
@@ -1199,14 +1455,12 @@ static void open_mode_menu(lv_event_t *e)
         lv_obj_set_style_pad_ver(it, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(it, menu_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_set_flex_flow(it, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(it, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(it, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(it, 10, LV_PART_MAIN);
         lv_obj_t *l = lv_label_create(it);
         lv_label_set_text(l, labels[i]);
         lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? 0x4c8dff : 0xe6edf3),
-                                    LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? 0x4c8dff : 0xe6edf3), LV_PART_MAIN);
     }
 }
 
@@ -1214,7 +1468,9 @@ static void open_mode_menu(lv_event_t *e)
  * change, and on rotation, so it must be idempotent — it cleans the root first. */
 static void build(void)
 {
-    if (!s_root) return;
+    if (!s_root) {
+        return;
+    }
     cv_picker_close();
     menu_close();
     lv_obj_clean(s_root);
@@ -1234,13 +1490,13 @@ static void build(void)
     lv_obj_set_style_pad_hor(bar, OS_CHIP_EXT, LV_PART_MAIN);
     lv_obj_set_style_pad_column(bar, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(bar, false);
 
     /* History only makes sense in the calculator modes. */
-    if (s_mode != MODE_CONV) round_button(bar, AETHER_SYM_HISTORY, open_history);
-    else {
+    if (s_mode != MODE_CONV) {
+        round_button(bar, AETHER_SYM_HISTORY, open_history);
+    } else {
         lv_obj_t *spacer = lv_obj_create(bar);
         lv_obj_remove_style_all(spacer);
         lv_obj_set_size(spacer, 40, 40);
@@ -1257,8 +1513,7 @@ static void build(void)
     lv_obj_set_style_shadow_width(mode, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(mode, 20, LV_PART_MAIN);
     lv_obj_set_flex_flow(mode, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(mode, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(mode, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(mode, 12, LV_PART_MAIN);
     lv_obj_add_event_cb(mode, open_mode_menu, LV_EVENT_CLICKED, NULL);
     lv_obj_t *label = lv_label_create(mode);
@@ -1311,8 +1566,7 @@ static void on_create(lv_obj_t *root)
     s_root = root;
     s_histpanel = NULL;
     os_input_set_key_sink(calculator_key);
-    s_was_landscape = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
+    s_was_landscape = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
     lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
@@ -1336,7 +1590,10 @@ static void on_destroy(void)
     clear_all();
 }
 
-static const char *name(void) { return T(T_NAME); }
+static const char *name(void)
+{
+    return T(T_NAME);
+}
 
 static const os_app_t APP = {
     .id = "calculator",
@@ -1347,4 +1604,7 @@ static const os_app_t APP = {
     .on_destroy = on_destroy,
 };
 
-void app_calculator_register(void) { os_app_register(&APP); }
+void app_calculator_register(void)
+{
+    os_app_register(&APP);
+}

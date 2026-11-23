@@ -24,35 +24,37 @@
 
 /* The zeroing allocator the vendored sources are compiled against; on the
  * device it lives in flipper_core's furi shim, which needs FreeRTOS. */
-void* flipper_core_alloc(size_t size) {
+void *flipper_core_alloc(size_t size)
+{
     return calloc(1, size);
 }
 
-void furi_crash_impl(const char* message) {
+void furi_crash_impl(const char *message)
+{
     fprintf(stderr, "furi_crash: %s\n", message);
     abort();
 }
 
-#define CHECK(cond, what)                                 \
-    do {                                                  \
-        if(!(cond)) {                                     \
-            fprintf(stderr, "sub: FAILED — %s\n", what);  \
-            return 1;                                     \
-        }                                                 \
-        printf("sub: %s\n", what);                        \
-    } while(0)
+#define CHECK(cond, what)                                \
+    do {                                                 \
+        if (!(cond)) {                                   \
+            fprintf(stderr, "sub: FAILED — %s\n", what); \
+            return 1;                                    \
+        }                                                \
+        printf("sub: %s\n", what);                       \
+    } while (0)
 
-static const char* PATH = "/tmp/aether_test.sub";
+static const char *PATH = "/tmp/aether_test.sub";
 
-static int raw_round_trip(void) {
-    static const int32_t pulses[] = {
-        400, -390, 1200, -410, 395, -1190, 405, -405, 1205, -395, 398, -12000};
+static int raw_round_trip(void)
+{
+    static const int32_t pulses[] = {400, -390, 1200, -410, 395, -1190, 405, -405, 1205, -395, 398, -12000};
     const size_t count = sizeof(pulses) / sizeof(pulses[0]);
     uint32_t frequency = 433920000;
 
     remove(PATH);
 
-    FlipperFormat* ff = flipper_format_file_alloc(flipper_storage_record());
+    FlipperFormat *ff = flipper_format_file_alloc(flipper_storage_record());
     bool ok = flipper_format_file_open_always(ff, PATH);
     ok = ok && flipper_format_write_header_cstr(ff, "Flipper SubGhz RAW File", 1);
     ok = ok && flipper_format_write_uint32(ff, "Frequency", &frequency, 1);
@@ -64,14 +66,13 @@ static int raw_round_trip(void) {
 
     /* The bytes on disk, not merely what we can read back: a Flipper parses
      * these exact keys and this exact header. */
-    FILE* f = fopen(PATH, "r");
+    FILE *f = fopen(PATH, "r");
     CHECK(f != NULL, "the file exists after writing");
     char buf[2048] = {0};
     const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[n] = '\0';
-    CHECK(
-        strncmp(buf, "Filetype: Flipper SubGhz RAW File\nVersion: 1\n", 44) == 0,
+    CHECK(strncmp(buf, "Filetype: Flipper SubGhz RAW File\nVersion: 1\n", 44) == 0,
         "the header is the one Flipper writes, byte for byte");
     CHECK(strstr(buf, "\nFrequency: 433920000\n") != NULL, "Frequency is a plain decimal");
     CHECK(strstr(buf, "\nProtocol: RAW\n") != NULL, "Protocol says RAW");
@@ -81,14 +82,13 @@ static int raw_round_trip(void) {
     ff = flipper_format_file_alloc(flipper_storage_record());
     uint32_t read_freq = 0, values = 0;
     int32_t read_back[32] = {0};
-    FuriString* tmp = furi_string_alloc();
+    FuriString *tmp = furi_string_alloc();
     uint32_t version = 0;
 
     ok = flipper_format_file_open_existing(ff, PATH);
     ok = ok && flipper_format_read_header(ff, tmp, &version);
     CHECK(ok && version == 1, "the header reads back with its version");
-    CHECK(
-        furi_string_cmp_str(tmp, "Flipper SubGhz RAW File") == 0,
+    CHECK(furi_string_cmp_str(tmp, "Flipper SubGhz RAW File") == 0,
         "the filetype string compares equal (furi_string_cmp_str)");
 
     ok = flipper_format_read_uint32(ff, "Frequency", &read_freq, 1);
@@ -99,9 +99,7 @@ static int raw_round_trip(void) {
 
     ok = flipper_format_read_int32(ff, "RAW_Data", read_back, (uint16_t)count);
     CHECK(ok, "RAW_Data reads back");
-    CHECK(
-        memcmp(read_back, pulses, sizeof(pulses)) == 0,
-        "every timing is identical, sign and all");
+    CHECK(memcmp(read_back, pulses, sizeof(pulses)) == 0, "every timing is identical, sign and all");
 
     furi_string_free(tmp);
     flipper_format_free(ff);
@@ -112,39 +110,41 @@ static int raw_round_trip(void) {
 /* A key file is what a protocol's serialize() produces. Parsing one is how a
  * file from a Flipper becomes a transmission here, so the read path matters as
  * much as the write path. */
-static int key_file_parses(void) {
-    static const char KEY_FILE[] = "Filetype: Flipper SubGhz Key File\n"
-                                   "Version: 1\n"
-                                   "Frequency: 433920000\n"
-                                   "Preset: FuriHalSubGhzPresetOok650Async\n"
-                                   "Protocol: Princeton\n"
-                                   "Bit: 24\n"
-                                   "Key: 00 00 00 00 00 4C 5A 31\n"
-                                   "TE: 402\n";
+static int key_file_parses(void)
+{
+    static const char KEY_FILE[] =
+        "Filetype: Flipper SubGhz Key File\n"
+        "Version: 1\n"
+        "Frequency: 433920000\n"
+        "Preset: FuriHalSubGhzPresetOok650Async\n"
+        "Protocol: Princeton\n"
+        "Bit: 24\n"
+        "Key: 00 00 00 00 00 4C 5A 31\n"
+        "TE: 402\n";
     remove(PATH);
-    FILE* f = fopen(PATH, "w");
-    if(!f) return 1;
+    FILE *f = fopen(PATH, "w");
+    if (!f) {
+        return 1;
+    }
     fwrite(KEY_FILE, 1, sizeof(KEY_FILE) - 1, f);
     fclose(f);
 
-    FlipperFormat* ff = flipper_format_file_alloc(flipper_storage_record());
-    FuriString* tmp = furi_string_alloc();
+    FlipperFormat *ff = flipper_format_file_alloc(flipper_storage_record());
+    FuriString *tmp = furi_string_alloc();
     uint32_t version = 0, frequency = 0, bit = 0, te = 0;
     uint8_t key[8] = {0};
 
     bool ok = flipper_format_file_open_existing(ff, PATH);
     ok = ok && flipper_format_read_header(ff, tmp, &version);
     CHECK(ok, "a key file from elsewhere opens");
-    CHECK(
-        furi_string_cmp_str(tmp, "Flipper SubGhz Key File") == 0 && version == 1,
+    CHECK(furi_string_cmp_str(tmp, "Flipper SubGhz Key File") == 0 && version == 1,
         "its filetype and version are understood");
 
     ok = flipper_format_read_uint32(ff, "Frequency", &frequency, 1);
     CHECK(ok && frequency == 433920000, "Frequency parses");
 
     ok = flipper_format_read_string(ff, "Preset", tmp);
-    CHECK(
-        ok && furi_string_cmp_str(tmp, "FuriHalSubGhzPresetOok650Async") == 0,
+    CHECK(ok && furi_string_cmp_str(tmp, "FuriHalSubGhzPresetOok650Async") == 0,
         "Preset parses as the string the format defines");
 
     ok = flipper_format_read_string(ff, "Protocol", tmp);
@@ -155,9 +155,7 @@ static int key_file_parses(void) {
 
     ok = flipper_format_read_hex(ff, "Key", key, sizeof(key));
     CHECK(ok, "Key parses as hex");
-    CHECK(
-        key[5] == 0x4C && key[6] == 0x5A && key[7] == 0x31,
-        "the key bytes are the ones written");
+    CHECK(key[5] == 0x4C && key[6] == 0x5A && key[7] == 0x31, "the key bytes are the ones written");
 
     ok = flipper_format_read_uint32(ff, "TE", &te, 1);
     CHECK(ok && te == 402, "TE parses");
@@ -169,13 +167,12 @@ static int key_file_parses(void) {
 }
 
 /* The shim's own corner: truncate has no ftruncate under it. */
-static int truncate_works(void) {
+static int truncate_works(void)
+{
     remove(PATH);
-    File* file = storage_file_alloc(flipper_storage_record());
+    File *file = storage_file_alloc(flipper_storage_record());
     CHECK(file != NULL, "storage_file_alloc gives a handle");
-    CHECK(
-        storage_file_open(file, PATH, FSAM_READ_WRITE, FSOM_CREATE_ALWAYS),
-        "a file opens for read/write");
+    CHECK(storage_file_open(file, PATH, FSAM_READ_WRITE, FSOM_CREATE_ALWAYS), "a file opens for read/write");
     CHECK(storage_file_write(file, "0123456789", 10) == 10, "ten bytes write");
     CHECK(storage_file_seek(file, 4, true), "seek to the fourth byte");
     CHECK(storage_file_truncate(file), "truncate cuts the file there");
@@ -187,10 +184,17 @@ static int truncate_works(void) {
     return 0;
 }
 
-int main(void) {
-    if(raw_round_trip()) return 1;
-    if(key_file_parses()) return 1;
-    if(truncate_works()) return 1;
+int main(void)
+{
+    if (raw_round_trip()) {
+        return 1;
+    }
+    if (key_file_parses()) {
+        return 1;
+    }
+    if (truncate_works()) {
+        return 1;
+    }
     printf("subghz_sub: all checks passed\n");
     return 0;
 }

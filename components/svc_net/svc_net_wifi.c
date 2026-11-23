@@ -29,15 +29,18 @@ static const net_wifi_ops_t *s_wifi;
  * with the other statics because svc_net_wifi_disconnect() has to be able to
  * call the walk off, and it is declared before any of that. */
 static bool s_auto_walking;
-static int  s_auto_next;        /* index into net_creds, counting downwards */
-static int  s_auto_current;     /* the one being tried, for the retry below */
+static int s_auto_next;        /* index into net_creds, counting downwards */
+static int s_auto_current;     /* the one being tried, for the retry below */
 static bool s_auto_retried;
-static int  s_auto_busy;        /* tries left while the link is lent out */
+static int s_auto_busy;        /* tries left while the link is lent out */
 
-static net_join_t            s_join;
-static net_status_t          s_wifi_status;
+static net_join_t s_join;
+static net_status_t s_wifi_status;
 
-void svc_net_set_wifi_ops(const net_wifi_ops_t *ops) { s_wifi = ops; }
+void svc_net_set_wifi_ops(const net_wifi_ops_t *ops)
+{
+    s_wifi = ops;
+}
 
 bool svc_net_wifi_available(void)
 {
@@ -49,10 +52,11 @@ bool svc_net_wifi_join(const char *ssid, const char *password)
     return svc_net_wifi_join_eap(ssid, password, NULL, NULL);
 }
 
-bool svc_net_wifi_join_eap(const char *ssid, const char *password,
-                           const char *identity, const char *username)
+bool svc_net_wifi_join_eap(const char *ssid, const char *password, const char *identity, const char *username)
 {
-    if (!svc_net_wifi_available() || ssid == NULL || ssid[0] == '\0') return false;
+    if (!svc_net_wifi_available() || ssid == NULL || ssid[0] == '\0') {
+        return false;
+    }
 
     /* AIRPLANE MODE IS NOT ADVICE. NET_ERR_AIRPLANE has been in the failure
      * list since the screens were written and nothing ever produced it: a join
@@ -62,7 +66,7 @@ bool svc_net_wifi_join_eap(const char *ssid, const char *password,
         memset(&s_join, 0, sizeof s_join);
         snprintf(s_join.ssid, sizeof s_join.ssid, "%s", ssid);
         s_join.state = NET_JOIN_FAILED;
-        s_join.err   = NET_ERR_AIRPLANE;
+        s_join.err = NET_ERR_AIRPLANE;
         return false;
     }
 
@@ -73,12 +77,14 @@ bool svc_net_wifi_join_eap(const char *ssid, const char *password,
      * would -- from a QR code, one tap from anywhere -- put the radio on a
      * network with the Wi-Fi switch still reading "off". A switch that lies about what the radio is doing is worse
      * than no switch. */
-    if (!os_radio_on(OS_RADIO_WIFI)) os_radio_set(OS_RADIO_WIFI, true);
+    if (!os_radio_on(OS_RADIO_WIFI)) {
+        os_radio_set(OS_RADIO_WIFI, true);
+    }
     /* One at a time. Two joins would fight over one radio, and the second would
      * report the first one's phases. */
-    if (s_join.state != NET_JOIN_IDLE && s_join.state != NET_JOIN_DONE &&
-        s_join.state != NET_JOIN_FAILED)
+    if (s_join.state != NET_JOIN_IDLE && s_join.state != NET_JOIN_DONE && s_join.state != NET_JOIN_FAILED) {
         return false;
+    }
 
     memset(&s_join, 0, sizeof s_join);
     snprintf(s_join.ssid, sizeof s_join.ssid, "%s", ssid);
@@ -88,12 +94,15 @@ bool svc_net_wifi_join_eap(const char *ssid, const char *password,
      * both, and an Enterprise entry saved with only one of them must not
      * rejoin as a personal network -- that would offer the EAP password to
      * the access point as its key. */
-    if (identity == NULL) identity = "";
-    if (username == NULL || username[0] == '\0') username = identity;
-    if (s_wifi->begin == NULL ||
-        !s_wifi->begin(ssid, password ? password : "", identity, username)) {
+    if (identity == NULL) {
+        identity = "";
+    }
+    if (username == NULL || username[0] == '\0') {
+        username = identity;
+    }
+    if (s_wifi->begin == NULL || !s_wifi->begin(ssid, password ? password : "", identity, username)) {
         s_join.state = NET_JOIN_FAILED;
-        s_join.err   = NET_ERR_OTHER;
+        s_join.err = NET_ERR_OTHER;
         return false;
     }
     /* The password -- and an Enterprise identity -- is not kept here:
@@ -104,7 +113,9 @@ bool svc_net_wifi_join_eap(const char *ssid, const char *password,
 
 void svc_net_wifi_join_state(net_join_t *out)
 {
-    if (out != NULL) *out = s_join;
+    if (out != NULL) {
+        *out = s_join;
+    }
 }
 
 void svc_net_wifi_disconnect(void)
@@ -113,7 +124,9 @@ void svc_net_wifi_disconnect(void)
      * from the network it had just rejoined would send it to the next one on
      * the list, which reads as the device refusing to be disconnected. */
     s_auto_walking = false;
-    if (s_wifi != NULL && s_wifi->disconnect != NULL) s_wifi->disconnect();
+    if (s_wifi != NULL && s_wifi->disconnect != NULL) {
+        s_wifi->disconnect();
+    }
     memset(&s_join, 0, sizeof s_join);
     memset(&s_wifi_status, 0, sizeof s_wifi_status);
 }
@@ -129,7 +142,10 @@ void svc_net_wifi_disconnect(void)
  * than "give up".
  * ========================================================================== */
 
-bool svc_net_wifi_autojoining(void) { return s_auto_walking; }
+bool svc_net_wifi_autojoining(void)
+{
+    return s_auto_walking;
+}
 
 /* The next saved network marked for rejoining, newest first, or -1.
  *
@@ -140,7 +156,9 @@ static int next_auto(int from)
 {
     for (int i = from; i >= 0; i--) {
         const net_cred_t *c = net_creds_at(i);
-        if (c != NULL && c->autoconnect) return i;
+        if (c != NULL && c->autoconnect) {
+            return i;
+        }
     }
     return -1;
 }
@@ -162,7 +180,9 @@ static bool join_saved(const net_cred_t *c)
 static bool try_auto(int index)
 {
     const net_cred_t *c = net_creds_at(index);
-    if (c == NULL) return false;
+    if (c == NULL) {
+        return false;
+    }
     s_auto_next = index - 1;
     s_auto_current = index;
     s_auto_retried = false;
@@ -185,18 +205,28 @@ static bool try_auto(int index)
  * the key -- and a key that really is wrong ends up reported either way. */
 static bool retry_auto(void)
 {
-    if (s_auto_retried) return false;
+    if (s_auto_retried) {
+        return false;
+    }
     s_auto_retried = true;
     const net_cred_t *c = net_creds_at(s_auto_current);
-    if (c == NULL) return false;
+    if (c == NULL) {
+        return false;
+    }
     return join_saved(c);
 }
 
 void svc_net_wifi_autojoin(void)
 {
-    if (!svc_net_wifi_available()) return;
-    if (s_auto_walking) return;
-    if (s_wifi_status.connected) return;
+    if (!svc_net_wifi_available()) {
+        return;
+    }
+    if (s_auto_walking) {
+        return;
+    }
+    if (s_wifi_status.connected) {
+        return;
+    }
 
     /* A CABLE IS ALREADY A CONNECTION. Rejoining beside one buys nothing --
      * the traffic goes over the cable either way -- and costs the aircraft
@@ -204,11 +234,14 @@ void svc_net_wifi_autojoin(void)
      * Somebody who wants Wi-Fi as well can still ask for it by hand. */
     {
         net_status_t eth;
-        if (svc_net_eth_status(&eth) && eth.connected) return;
+        if (svc_net_eth_status(&eth) && eth.connected) {
+            return;
+        }
     }
     if (s_join.state == NET_JOIN_SWITCHING || s_join.state == NET_JOIN_ASSOCIATING ||
-        s_join.state == NET_JOIN_GETTING_IP)
+        s_join.state == NET_JOIN_GETTING_IP) {
         return;
+    }
 
     /* READ THEM FIRST.
      *
@@ -225,18 +258,29 @@ void svc_net_wifi_autojoin(void)
     net_creds_load();
 
     const int first = next_auto(net_creds_count() - 1);
-    if (first < 0) return;
+    if (first < 0) {
+        return;
+    }
 
     s_auto_walking = true;
-    if (!try_auto(first)) s_auto_walking = false;
+    if (!try_auto(first)) {
+        s_auto_walking = false;
+    }
 }
 
 static void autojoin_poll(void)
 {
-    if (!s_auto_walking) return;
+    if (!s_auto_walking) {
+        return;
+    }
 
-    if (s_join.state == NET_JOIN_DONE) { s_auto_walking = false; return; }
-    if (s_join.state != NET_JOIN_FAILED) return;
+    if (s_join.state == NET_JOIN_DONE) {
+        s_auto_walking = false;
+        return;
+    }
+    if (s_join.state != NET_JOIN_FAILED) {
+        return;
+    }
 
     /* A BUSY CO-PROCESSOR IS NOT A FAILED NETWORK. At boot the rejoin and
      * os_update_boot() start within the same second, and when the system
@@ -252,10 +296,15 @@ static void autojoin_poll(void)
      * either. */
     if (s_join.err == NET_ERR_COPROC && s_auto_busy > 0) {
         net_status_t eth;
-        if (svc_net_eth_status(&eth) && eth.connected) { s_auto_walking = false; return; }
+        if (svc_net_eth_status(&eth) && eth.connected) {
+            s_auto_walking = false;
+            return;
+        }
         s_auto_busy--;
         const net_cred_t *c = net_creds_at(s_auto_current);
-        if (c != NULL && join_saved(c)) return;
+        if (c != NULL && join_saved(c)) {
+            return;
+        }
         s_auto_walking = false;
         return;
     }
@@ -267,18 +316,23 @@ static void autojoin_poll(void)
      * second later, "disconnected, reason 2" on a boot rejoin, with the same
      * stored key joining moments after -- the reason-202 story again, under
      * another code. */
-    if ((s_join.err == NET_ERR_BAD_PASSWORD || s_join.err == NET_ERR_NO_ADDRESS) &&
-        retry_auto())
+    if ((s_join.err == NET_ERR_BAD_PASSWORD || s_join.err == NET_ERR_NO_ADDRESS) && retry_auto()) {
         return;
+    }
 
     /* ONLY "not in range" MOVES ON. A wrong password is not a reason to try
      * somewhere else -- the next network is not a better guess at this one, and
      * a device that walks a list until something accepts it is a device that
      * ends up joined somewhere nobody chose. */
-    if (s_join.err != NET_ERR_NOT_FOUND) { s_auto_walking = false; return; }
+    if (s_join.err != NET_ERR_NOT_FOUND) {
+        s_auto_walking = false;
+        return;
+    }
 
     const int next = next_auto(s_auto_next);
-    if (next < 0 || !try_auto(next)) s_auto_walking = false;
+    if (next < 0 || !try_auto(next)) {
+        s_auto_walking = false;
+    }
 }
 
 void svc_net_wifi_scan(void)
@@ -292,7 +346,9 @@ void svc_net_wifi_scan(void)
 
 void svc_net_poll(void)
 {
-    if (s_wifi == NULL || s_wifi->poll == NULL) return;
+    if (s_wifi == NULL || s_wifi->poll == NULL) {
+        return;
+    }
     s_wifi->poll(&s_join, &s_wifi_status);
     autojoin_poll();
 }
@@ -305,7 +361,9 @@ void svc_net_poll(void)
  * half knows whether it has a link. */
 bool svc_net_wifi_status(net_status_t *out)
 {
-    if (out == NULL || !s_wifi_status.connected) return false;
+    if (out == NULL || !s_wifi_status.connected) {
+        return false;
+    }
     *out = s_wifi_status;
     out->backend = NET_BACKEND_WIFI;
     snprintf(out->ssid, sizeof out->ssid, "%s", s_join.ssid);

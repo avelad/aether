@@ -19,7 +19,7 @@
  * every saved network vanished on the next read. Silently: net_creds_load()
  * cannot tell "nothing saved" from "the store refused it", and neither could
  * anybody looking at the screen. */
-#define VALLEN  9216
+#define VALLEN      9216
 #define VAL_STR2(x) #x
 #define VAL_STR(x)  VAL_STR2(x)
 #define VAL_SCAN    VAL_STR(9215)   /* VALLEN - 1 */
@@ -31,14 +31,16 @@ typedef struct {
 } rec_t;
 
 static rec_t s_rec[MAX_REC];
-static int   s_n;
-static char  s_ns[32][KEYLEN];      /* handle -> namespace */
-static int   s_nhandles = 1;        /* 0 is never handed out */
+static int s_n;
+static char s_ns[32][KEYLEN];      /* handle -> namespace */
+static int s_nhandles = 1;        /* 0 is never handed out */
 
 static void store_load(void)
 {
     FILE *f = fopen(STORE, "r");
-    if (!f) return;
+    if (!f) {
+        return;
+    }
     char line[VALLEN + 128];
     while (s_n < MAX_REC && fgets(line, sizeof line, f)) {
         rec_t *r = &s_rec[s_n];
@@ -47,8 +49,7 @@ static void store_load(void)
          * characters after the buffer grew, so a blob was written whole and
          * read back cut short -- the credentials lost every network after the
          * second. */
-        if (sscanf(line, "%31[^\t]\t%31[^\t]\t%3[^\t]\t%" VAL_SCAN "[^\n]",
-                   r->ns, r->key, t, r->val) == 4) {
+        if (sscanf(line, "%31[^\t]\t%31[^\t]\t%3[^\t]\t%" VAL_SCAN "[^\n]", r->ns, r->key, t, r->val) == 4) {
             r->type = t[0];
             s_n++;
         }
@@ -59,14 +60,20 @@ static void store_load(void)
 static void store_save(void)
 {
     FILE *f = fopen(STORE, "w");
-    if (!f) return;
-    for (int i = 0; i < s_n; i++)
-        fprintf(f, "%s\t%s\t%c\t%s\n", s_rec[i].ns, s_rec[i].key,
-                s_rec[i].type, s_rec[i].val);
+    if (!f) {
+        return;
+    }
+    for (int i = 0; i < s_n; i++) {
+        fprintf(f, "%s\t%s\t%c\t%s\n", s_rec[i].ns, s_rec[i].key, s_rec[i].type, s_rec[i].val);
+    }
     fclose(f);
 }
 
-esp_err_t nvs_flash_init(void) { store_load(); return ESP_OK; }
+esp_err_t nvs_flash_init(void)
+{
+    store_load();
+    return ESP_OK;
+}
 
 /* Real NVS has this and the factory-reset path will want it. It exists here
  * because "never written" is a state a test has to be able to reach: os_svc
@@ -84,10 +91,14 @@ esp_err_t nvs_erase_all(nvs_handle_t h)
  * a caller can tell "erased" from "was not there". */
 esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
 {
-    if (h == 0 || h >= (nvs_handle_t)s_nhandles || !key) return ESP_ERR_INVALID_ARG;
+    if (h == 0 || h >= (nvs_handle_t)s_nhandles || !key) {
+        return ESP_ERR_INVALID_ARG;
+    }
     const char *ns = s_ns[h];
     for (int i = 0; i < s_n; i++) {
-        if (strcmp(s_rec[i].ns, ns) != 0 || strcmp(s_rec[i].key, key) != 0) continue;
+        if (strcmp(s_rec[i].ns, ns) != 0 || strcmp(s_rec[i].key, key) != 0) {
+            continue;
+        }
         s_rec[i] = s_rec[--s_n];      /* order is not part of the contract */
         store_save();
         return ESP_OK;
@@ -105,31 +116,53 @@ esp_err_t nvs_flash_erase(void)
 esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *out)
 {
     (void)mode;
-    if (!ns || !out) return ESP_ERR_INVALID_ARG;
+    if (!ns || !out) {
+        return ESP_ERR_INVALID_ARG;
+    }
 
     /* One handle per namespace, reused. Handing out a fresh one each time ran
      * the table dry after sixteen opens -- and with thirty-five call sites in
      * the tree that happens within a minute of use, after which every setting
      * silently stops persisting. */
     for (int i = 1; i < s_nhandles; i++) {
-        if (strcmp(s_ns[i], ns) == 0) { *out = (nvs_handle_t)i; return ESP_OK; }
+        if (strcmp(s_ns[i], ns) == 0) {
+            *out = (nvs_handle_t)i;
+            return ESP_OK;
+        }
     }
-    if (s_nhandles >= 32) return ESP_ERR_NO_MEM;
+    if (s_nhandles >= 32) {
+        return ESP_ERR_NO_MEM;
+    }
     snprintf(s_ns[s_nhandles], KEYLEN, "%s", ns);
     *out = (nvs_handle_t)s_nhandles++;
     return ESP_OK;
 }
 
-void nvs_close(nvs_handle_t h) { (void)h; }
-esp_err_t nvs_commit(nvs_handle_t h) { (void)h; store_save(); return ESP_OK; }
+void nvs_close(nvs_handle_t h)
+{
+    (void)h;
+}
+esp_err_t nvs_commit(nvs_handle_t h)
+{
+    (void)h;
+    store_save();
+    return ESP_OK;
+}
 
 static rec_t *find(nvs_handle_t h, const char *key, char type, bool create)
 {
-    if (h == 0 || h >= (nvs_handle_t)s_nhandles) return NULL;
+    if (h == 0 || h >= (nvs_handle_t)s_nhandles) {
+        return NULL;
+    }
     const char *ns = s_ns[h];
-    for (int i = 0; i < s_n; i++)
-        if (!strcmp(s_rec[i].ns, ns) && !strcmp(s_rec[i].key, key)) return &s_rec[i];
-    if (!create || s_n >= MAX_REC) return NULL;
+    for (int i = 0; i < s_n; i++) {
+        if (!strcmp(s_rec[i].ns, ns) && !strcmp(s_rec[i].key, key)) {
+            return &s_rec[i];
+        }
+    }
+    if (!create || s_n >= MAX_REC) {
+        return NULL;
+    }
     rec_t *r = &s_rec[s_n++];
     snprintf(r->ns, KEYLEN, "%s", ns);
     snprintf(r->key, KEYLEN, "%s", key);
@@ -141,7 +174,9 @@ static rec_t *find(nvs_handle_t h, const char *key, char type, bool create)
 esp_err_t nvs_set_i32(nvs_handle_t h, const char *key, int32_t v)
 {
     rec_t *r = find(h, key, 'i', true);
-    if (!r) return ESP_FAIL;
+    if (!r) {
+        return ESP_FAIL;
+    }
     r->type = 'i';
     snprintf(r->val, VALLEN, "%d", (int)v);
     return ESP_OK;
@@ -150,7 +185,9 @@ esp_err_t nvs_set_i32(nvs_handle_t h, const char *key, int32_t v)
 esp_err_t nvs_get_i32(nvs_handle_t h, const char *key, int32_t *out)
 {
     rec_t *r = find(h, key, 'i', false);
-    if (!r || r->type != 'i') return ESP_ERR_NOT_FOUND;
+    if (!r || r->type != 'i') {
+        return ESP_ERR_NOT_FOUND;
+    }
     *out = (int32_t)strtol(r->val, NULL, 10);
     return ESP_OK;
 }
@@ -158,7 +195,9 @@ esp_err_t nvs_get_i32(nvs_handle_t h, const char *key, int32_t *out)
 esp_err_t nvs_set_i64(nvs_handle_t h, const char *key, int64_t v)
 {
     rec_t *r = find(h, key, 'l', true);
-    if (!r) return ESP_FAIL;
+    if (!r) {
+        return ESP_FAIL;
+    }
     r->type = 'l';
     snprintf(r->val, VALLEN, "%lld", (long long)v);
     return ESP_OK;
@@ -167,7 +206,9 @@ esp_err_t nvs_set_i64(nvs_handle_t h, const char *key, int64_t v)
 esp_err_t nvs_get_i64(nvs_handle_t h, const char *key, int64_t *out)
 {
     rec_t *r = find(h, key, 'l', false);
-    if (!r || r->type != 'l') return ESP_ERR_NOT_FOUND;
+    if (!r || r->type != 'l') {
+        return ESP_ERR_NOT_FOUND;
+    }
     *out = (int64_t)strtoll(r->val, NULL, 10);
     return ESP_OK;
 }
@@ -175,7 +216,9 @@ esp_err_t nvs_get_i64(nvs_handle_t h, const char *key, int64_t *out)
 esp_err_t nvs_set_str(nvs_handle_t h, const char *key, const char *v)
 {
     rec_t *r = find(h, key, 's', true);
-    if (!r) return ESP_FAIL;
+    if (!r) {
+        return ESP_FAIL;
+    }
     r->type = 's';
     snprintf(r->val, VALLEN, "%s", v ? v : "");
     return ESP_OK;
@@ -184,10 +227,19 @@ esp_err_t nvs_set_str(nvs_handle_t h, const char *key, const char *v)
 esp_err_t nvs_get_str(nvs_handle_t h, const char *key, char *out, size_t *len)
 {
     rec_t *r = find(h, key, 's', false);
-    if (!r || r->type != 's') return ESP_ERR_NOT_FOUND;
+    if (!r || r->type != 's') {
+        return ESP_ERR_NOT_FOUND;
+    }
     size_t need = strlen(r->val) + 1;
-    if (!out) { if (len) *len = need; return ESP_OK; }
-    if (!len || *len < need) return ESP_ERR_INVALID_ARG;
+    if (!out) {
+        if (len) {
+            *len = need;
+        }
+        return ESP_OK;
+    }
+    if (!len || *len < need) {
+        return ESP_ERR_INVALID_ARG;
+    }
     memcpy(out, r->val, need);
     *len = need;
     return ESP_OK;
@@ -196,10 +248,14 @@ esp_err_t nvs_get_str(nvs_handle_t h, const char *key, char *out, size_t *len)
 esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *v, size_t len)
 {
     rec_t *r = find(h, key, 'b', true);
-    if (!r || len * 2 >= VALLEN) return ESP_FAIL;
+    if (!r || len * 2 >= VALLEN) {
+        return ESP_FAIL;
+    }
     r->type = 'b';
     const unsigned char *p = v;
-    for (size_t i = 0; i < len; i++) snprintf(r->val + i * 2, 3, "%02x", p[i]);
+    for (size_t i = 0; i < len; i++) {
+        snprintf(r->val + i * 2, 3, "%02x", p[i]);
+    }
     r->val[len * 2] = '\0';
     return ESP_OK;
 }
@@ -207,10 +263,19 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *v, size_t le
 esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out, size_t *len)
 {
     rec_t *r = find(h, key, 'b', false);
-    if (!r || r->type != 'b') return ESP_ERR_NOT_FOUND;
+    if (!r || r->type != 'b') {
+        return ESP_ERR_NOT_FOUND;
+    }
     size_t have = strlen(r->val) / 2;
-    if (!out) { if (len) *len = have; return ESP_OK; }
-    if (!len || *len < have) return ESP_ERR_INVALID_ARG;
+    if (!out) {
+        if (len) {
+            *len = have;
+        }
+        return ESP_OK;
+    }
+    if (!len || *len < have) {
+        return ESP_ERR_INVALID_ARG;
+    }
     unsigned char *p = out;
     for (size_t i = 0; i < have; i++) {
         char b[3] = {r->val[i * 2], r->val[i * 2 + 1], 0};

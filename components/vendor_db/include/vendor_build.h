@@ -32,7 +32,7 @@ extern "C" {
 
 /* Which table is being built. The same numbers the file header carries. */
 typedef enum {
-    VENDOR_BUILD_OUI     = 0,   /* IEEE's oui.csv */
+    VENDOR_BUILD_OUI = 0,   /* IEEE's oui.csv */
     VENDOR_BUILD_COMPANY = 1,   /* the SIG's company_identifiers.yaml */
 } vendor_build_kind_t;
 
@@ -49,9 +49,8 @@ typedef struct vendor_build_s vendor_build_t;
  *
  * `alloc`/`free` are the caller's, so the device can put these in PSRAM and the
  * host test can use malloc. NULL for both means malloc/free. */
-vendor_build_t *vendor_build_begin(vendor_build_kind_t kind,
-                                   uint32_t max_entries, size_t blob_bytes,
-                                   void *(*alloc)(size_t), void (*release)(void *));
+vendor_build_t *vendor_build_begin(vendor_build_kind_t kind, uint32_t max_entries, size_t blob_bytes,
+    void *(*alloc)(size_t), void (*release)(void *));
 
 /* Feed bytes in the order they arrived. Returns false only when the builder is
  * full or was passed something impossible -- a malformed line is skipped, not
@@ -82,8 +81,7 @@ void vendor_build_free(vendor_build_t *b);
 
 /* What a build of this many entries will ask for, before asking for it. Both
  * out params may be NULL. */
-void vendor_build_reserve(uint32_t max_entries, size_t blob_bytes,
-                          size_t *working_bytes, size_t *file_bytes);
+void vendor_build_reserve(uint32_t max_entries, size_t blob_bytes, size_t *working_bytes, size_t *file_bytes);
 
 #ifdef __cplusplus
 }

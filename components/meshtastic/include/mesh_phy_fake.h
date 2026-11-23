@@ -21,8 +21,8 @@ void mesh_phy_fake_receive(const uint8_t *buf, size_t len, int rssi, float snr);
 
 /* What has been transmitted, oldest first. Returns NULL past the end. */
 const uint8_t *mesh_phy_fake_sent(int index, size_t *len_out);
-int            mesh_phy_fake_sent_count(void);
-void           mesh_phy_fake_reset(void);
+int mesh_phy_fake_sent_count(void);
+void mesh_phy_fake_reset(void);
 
 /* The configuration the stack last asked for, so a test can assert that a
  * preset change actually reached the radio rather than stopping at Settings. */

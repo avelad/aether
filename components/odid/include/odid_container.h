@@ -29,21 +29,21 @@ extern "C" {
 
 /* The Bluetooth SIG 16-bit UUID ASTM was assigned, and the application code that
  * marks the payload as Remote ID rather than anything else ASTM might send. */
-#define ODID_BLE_SVC_UUID   0xFFFA
-#define ODID_APP_CODE       0x0D
+#define ODID_BLE_SVC_UUID 0xFFFA
+#define ODID_APP_CODE     0x0D
 
 /* One ODID message is 25 bytes; a pack carries up to nine of them behind a
  * two-byte header, so 227 is the most that can legitimately arrive. */
-#define ODID_MSG_SIZE       25
-#define ODID_PACK_MAX       (2 + 9 * ODID_MSG_SIZE)
+#define ODID_MSG_SIZE 25
+#define ODID_PACK_MAX (2 + 9 * ODID_MSG_SIZE)
 
 /* Which carrier the payload arrived on. Same order and meaning as the reference
  * implementation's rid_tech_t, so a capture from either side means the same. */
 typedef enum {
-    ODID_TECH_BLE_LEGACY  = 0,   /* BLE 4.x legacy advertising, 1M PHY   */
-    ODID_TECH_BLE_LR      = 1,   /* BLE 5 extended advertising, Coded PHY */
+    ODID_TECH_BLE_LEGACY = 0,   /* BLE 4.x legacy advertising, 1M PHY   */
+    ODID_TECH_BLE_LR = 1,   /* BLE 5 extended advertising, Coded PHY */
     ODID_TECH_WIFI_BEACON = 2,   /* Wi-Fi Beacon, vendor-specific IE      */
-    ODID_TECH_WIFI_NAN    = 3,   /* Wi-Fi NAN Service Discovery Frame     */
+    ODID_TECH_WIFI_NAN = 3,   /* Wi-Fi NAN Service Discovery Frame     */
     ODID_TECH_COUNT
 } odid_tech_t;
 

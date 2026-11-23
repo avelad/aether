@@ -27,36 +27,48 @@ static const char *NVS_NS = "power";
 /* Offered timeouts. Keep in sync with the labels. 0 = never. */
 const int OS_POWER_TIMEOUTS[] = {15, 30, 60, 120, 300, 0};
 const char *const OS_POWER_TIMEOUT_LABELS[] = {
-    "15 s", "30 s", "1 min", "2 min", "5 min", "Never",
+    "15 s",
+    "30 s",
+    "1 min",
+    "2 min",
+    "5 min",
+    "Never",
 };
-const int OS_POWER_TIMEOUT_COUNT =
-    (int)(sizeof(OS_POWER_TIMEOUTS) / sizeof(OS_POWER_TIMEOUTS[0]));
+const int OS_POWER_TIMEOUT_COUNT = (int)(sizeof(OS_POWER_TIMEOUTS) / sizeof(OS_POWER_TIMEOUTS[0]));
 
 #define OS_POWER_DEFAULT_TIMEOUT_S  30
 #define OS_POWER_DEFAULT_BRIGHTNESS 80
 #define OS_POWER_POLL_MS            1000
 
-static int  s_timeout_s = OS_POWER_DEFAULT_TIMEOUT_S;
-static int  s_brightness = OS_POWER_DEFAULT_BRIGHTNESS;
+static int s_timeout_s = OS_POWER_DEFAULT_TIMEOUT_S;
+static int s_brightness = OS_POWER_DEFAULT_BRIGHTNESS;
 /* The keyboard accessory's backlight level. It lives here rather than on the
  * accessory because the accessory can be unplugged, and plugging one back in
  * should restore what it was set to. Default 50: a backlight that is off until
  * somebody finds a slider reads as one that does not work, and unlike the
  * screen there is no other way to discover it has one. */
-static int  s_kbd_backlight = 50;
-static int  s_wake_locks;
+static int s_kbd_backlight = 50;
+static int s_wake_locks;
 static bool s_screen_on = true;
 static lv_timer_t *s_timer;
 static void (*s_wake_cb)(void);
 static void (*s_sleep_cb)(void);
 
-void os_power_set_wake_cb(void (*cb)(void)) { s_wake_cb = cb; }
-void os_power_set_sleep_cb(void (*cb)(void)) { s_sleep_cb = cb; }
+void os_power_set_wake_cb(void (*cb)(void))
+{
+    s_wake_cb = cb;
+}
+void os_power_set_sleep_cb(void (*cb)(void))
+{
+    s_sleep_cb = cb;
+}
 
 static void nvs_save(const char *key, int32_t value)
 {
     nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
     nvs_set_i32(h, key, value);
     nvs_commit(h);
     nvs_close(h);
@@ -65,7 +77,9 @@ static void nvs_save(const char *key, int32_t value)
 static int32_t nvs_load(const char *key, int32_t fallback)
 {
     nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return fallback;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return fallback;
+    }
     int32_t v = fallback;
     nvs_get_i32(h, key, &v);
     nvs_close(h);
@@ -73,7 +87,7 @@ static int32_t nvs_load(const char *key, int32_t fallback)
 }
 
 /* Who wants the IMU, and whether it is therefore running. See os_power.h. */
-static int  s_imu_holds;
+static int s_imu_holds;
 static bool s_imu_awake = true;    /* the driver leaves it asleep; boot syncs it */
 
 static void imu_apply(void)
@@ -82,7 +96,9 @@ static void imu_apply(void)
      * fixed setting, so the only reason to spin the accelerometer up is an app that actually reads
      * it, and the Level is the one that does. */
     const bool want = s_screen_on && s_imu_holds > 0;
-    if (want == s_imu_awake) return;
+    if (want == s_imu_awake) {
+        return;
+    }
     s_imu_awake = want;
     board_imu_sleep(!want);
 }
@@ -95,7 +111,9 @@ void os_power_imu_hold(void)
 
 void os_power_imu_release(void)
 {
-    if (s_imu_holds > 0) s_imu_holds--;
+    if (s_imu_holds > 0) {
+        s_imu_holds--;
+    }
     imu_apply();
 }
 
@@ -113,7 +131,9 @@ static void light_the_panel(void)
 
 static void set_screen(bool on)
 {
-    if (on == s_screen_on) return;
+    if (on == s_screen_on) {
+        return;
+    }
     s_screen_on = on;
 #if OS_FRONT_LED_SUPPORTED
     os_front_led_set_screen_on(on);
@@ -143,12 +163,16 @@ static void set_screen(bool on)
          * os_ui_after_refresh() runs the last step where a refresh has actually
          * finished -- in the task loop, after the handler returns. Same result,
          * no re-entry. */
-        if (s_wake_cb != NULL) s_wake_cb();  /* re-lock on wake */
+        if (s_wake_cb != NULL) {
+            s_wake_cb();  /* re-lock on wake */
+        }
         os_ui_after_refresh(light_the_panel);
     } else {
         board_screen_off(true);
         board_set_keyboard_backlight(0);
-        if (s_sleep_cb) s_sleep_cb();
+        if (s_sleep_cb) {
+            s_sleep_cb();
+        }
     }
     ESP_LOGI(TAG, "screen %s", on ? "on" : "off");
 }
@@ -172,8 +196,7 @@ static void poll_cb(lv_timer_t *t)
     (void)t;
     uint32_t idle = lv_display_get_inactive_time(os_ui_display());
     if (s_screen_on) {
-        if (s_timeout_s > 0 && s_wake_locks == 0 &&
-            idle >= (uint32_t)s_timeout_s * 1000u) {
+        if (s_timeout_s > 0 && s_wake_locks == 0 && idle >= (uint32_t)s_timeout_s * 1000u) {
             set_screen(false);
         }
     }
@@ -239,24 +262,36 @@ esp_err_t os_power_init(void)
 
 void os_power_set_screen_timeout(int seconds)
 {
-    if (seconds < 0) seconds = 0;
+    if (seconds < 0) {
+        seconds = 0;
+    }
     s_timeout_s = seconds;
     nvs_save("timeout", seconds);
 }
 
-int os_power_screen_timeout(void) { return s_timeout_s; }
+int os_power_screen_timeout(void)
+{
+    return s_timeout_s;
+}
 
 void os_power_set_brightness(int percent)
 {
-    if (percent < 5) percent = 5;      /* never fully dark via the slider */
-    if (percent > 100) percent = 100;
+    if (percent < 5) {
+        percent = 5;      /* never fully dark via the slider */
+    }
+    if (percent > 100) {
+        percent = 100;
+    }
     s_brightness = percent;
     board_set_brightness((uint8_t)percent);
     nvs_save("bright", percent);
     os_power_wake();
 }
 
-int os_power_brightness(void) { return s_brightness; }
+int os_power_brightness(void)
+{
+    return s_brightness;
+}
 
 /* --- the keyboard accessory's own backlight ------------------------------
  *
@@ -270,14 +305,21 @@ int os_power_brightness(void) { return s_brightness; }
  * screen there is no other way to discover that it has one. */
 void os_power_set_kbd_backlight(int percent)
 {
-    if (percent < 0) percent = 0;
-    if (percent > 100) percent = 100;
+    if (percent < 0) {
+        percent = 0;
+    }
+    if (percent > 100) {
+        percent = 100;
+    }
     s_kbd_backlight = percent;
     board_set_keyboard_backlight((uint8_t)percent);
     nvs_save("kbdbl", percent);
 }
 
-int os_power_kbd_backlight(void) { return s_kbd_backlight; }
+int os_power_kbd_backlight(void)
+{
+    return s_kbd_backlight;
+}
 
 void os_power_kbd_apply(void)
 {
@@ -294,7 +336,9 @@ void os_power_wake_lock(void)
 
 void os_power_wake_unlock(void)
 {
-    if (s_wake_locks > 0) s_wake_locks--;
+    if (s_wake_locks > 0) {
+        s_wake_locks--;
+    }
     /* THE COUNTDOWN RESTARTS WHEN THE HOLD ENDS, not from whenever the screen
      * was last touched.
      *
@@ -320,7 +364,9 @@ void os_power_wake(void)
     /* Under the UI lock: waking re-creates the display stream LVGL flushes
      * into, and an alarm or a notification wakes from its own task. */
     os_ui_lock();
-    if (!s_screen_on) set_screen(true);
+    if (!s_screen_on) {
+        set_screen(true);
+    }
     /* THE SECOND HALF OF WHAT THE HEADER PROMISES: "force the screen on and
      * reset the idle timer". It only ever did the first, so anything that woke
      * the device without a finger -- an alarm, a notification -- got a screen
@@ -329,7 +375,10 @@ void os_power_wake(void)
     os_ui_unlock();
 }
 
-bool os_power_screen_is_on(void) { return s_screen_on; }
+bool os_power_screen_is_on(void)
+{
+    return s_screen_on;
+}
 
 /* --- the power button ---------------------------------------------------- */
 #ifdef ESP_PLATFORM
@@ -382,9 +431,13 @@ static void pwrbtn_task(void *arg)
             /* The screen, and nothing else. If the menu is open, a short press
              * is how you get rid of it — the same button that opened it. */
             os_ui_lock();
-            if (os_powermenu_is_open()) os_powermenu_close();
-            else if (os_power_screen_is_on()) set_screen(false);
-            else os_power_wake();
+            if (os_powermenu_is_open()) {
+                os_powermenu_close();
+            } else if (os_power_screen_is_on()) {
+                set_screen(false);
+            } else {
+                os_power_wake();
+            }
             os_ui_unlock();
             break;
         case OS_PWRBTN_LONG:

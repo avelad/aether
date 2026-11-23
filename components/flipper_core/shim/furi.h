@@ -55,17 +55,19 @@ typedef enum {
 } FuriStatus;
 
 /* --- check.h: assertions -------------------------------------------------- */
-void furi_crash_impl(const char* message);
+void furi_crash_impl(const char *message);
 
-#define furi_check(cond, ...)                              \
-    do {                                                   \
-        if(!(cond)) furi_crash_impl("furi_check: " #cond); \
-    } while(0)
+#define furi_check(cond, ...)                      \
+    do {                                           \
+        if (!(cond))                               \
+            furi_crash_impl("furi_check: " #cond); \
+    } while (0)
 
-#define furi_assert(cond, ...)                              \
-    do {                                                    \
-        if(!(cond)) furi_crash_impl("furi_assert: " #cond); \
-    } while(0)
+#define furi_assert(cond, ...)                      \
+    do {                                            \
+        if (!(cond))                                \
+            furi_crash_impl("furi_assert: " #cond); \
+    } while (0)
 
 #define furi_crash(...) furi_crash_impl("furi_crash")
 
@@ -88,17 +90,17 @@ void furi_crash_impl(const char* message);
 #define COUNT_OF(x) (sizeof(x) / sizeof((x)[0]))
 #endif
 
-#define FURI_BIT(x, n) (((x) >> (n)) & 1)
-#define FURI_BIT_SET(x, n) ((x) |= (1UL << (n)))
+#define FURI_BIT(x, n)       (((x) >> (n)) & 1)
+#define FURI_BIT_SET(x, n)   ((x) |= (1UL << (n)))
 #define FURI_BIT_CLEAR(x, n) ((x) &= ~(1UL << (n)))
-#define FURI_BIT_FLIP(x, n) ((x) ^= (1UL << (n)))
+#define FURI_BIT_FLIP(x, n)  ((x) ^= (1UL << (n)))
 
 #define FURI_SWAP(x, y)       \
     do {                      \
         typeof(x) SWAP = (x); \
         (x) = (y);            \
         (y) = SWAP;           \
-    } while(0)
+    } while (0)
 
 #ifndef MAX
 #define MAX(a, b)               \
@@ -128,7 +130,7 @@ bool furi_kernel_is_irq_or_masked(void);
  * worker is itself waiting on furi_hal_nfc flags, and their bit values overlap
  * (MF_CLASSIC_POLLER_COMPLETE_EVENT == FuriHalNfcEventInternalTypeAbort). The
  * impl keeps one FreeRTOS EventGroup per task (see flipper_furi.c). */
-typedef void* FuriThreadId;
+typedef void *FuriThreadId;
 
 FuriThreadId furi_thread_get_current_id(void);
 uint32_t furi_thread_flags_set(FuriThreadId thread_id, uint32_t flags);
@@ -138,7 +140,7 @@ uint32_t furi_thread_flags_wait(uint32_t flags, uint32_t options, uint32_t timeo
 
 /* The worker thread the Nfc instance runs its poller/listener loop on. */
 typedef struct FuriThread FuriThread;
-typedef int32_t (*FuriThreadCallback)(void* context);
+typedef int32_t (*FuriThreadCallback)(void *context);
 
 typedef enum {
     FuriThreadPriorityIdle = 1,
@@ -150,20 +152,20 @@ typedef enum {
     FuriThreadPriorityIsr = 32,
 } FuriThreadPriority;
 
-FuriThread* furi_thread_alloc(void);
-void furi_thread_free(FuriThread* thread);
-void furi_thread_set_name(FuriThread* thread, const char* name);
-void furi_thread_set_stack_size(FuriThread* thread, size_t stack_size);
-void furi_thread_set_context(FuriThread* thread, void* context);
-void furi_thread_set_priority(FuriThread* thread, FuriThreadPriority priority);
-void furi_thread_set_callback(FuriThread* thread, FuriThreadCallback callback);
-void furi_thread_start(FuriThread* thread);
-bool furi_thread_join(FuriThread* thread);
+FuriThread *furi_thread_alloc(void);
+void furi_thread_free(FuriThread *thread);
+void furi_thread_set_name(FuriThread *thread, const char *name);
+void furi_thread_set_stack_size(FuriThread *thread, size_t stack_size);
+void furi_thread_set_context(FuriThread *thread, void *context);
+void furi_thread_set_priority(FuriThread *thread, FuriThreadPriority priority);
+void furi_thread_set_callback(FuriThread *thread, FuriThreadCallback callback);
+void furi_thread_start(FuriThread *thread);
+bool furi_thread_join(FuriThread *thread);
 
 /* --- record.h: only the storage record is referenced, and only on the never-
  * taken nested-attack path; the stub in flipper_furi_stubs.c satisfies it. --- */
-void* furi_record_open(const char* name);
-void furi_record_close(const char* name);
+void *furi_record_open(const char *name);
+void furi_record_close(const char *name);
 
 /* --- mutex.h -------------------------------------------------------------- */
 typedef enum {
@@ -173,11 +175,11 @@ typedef enum {
 
 typedef struct FuriMutex FuriMutex;
 
-FuriMutex* furi_mutex_alloc(FuriMutexType type);
-void furi_mutex_free(FuriMutex* instance);
-FuriStatus furi_mutex_acquire(FuriMutex* instance, uint32_t timeout);
-FuriStatus furi_mutex_release(FuriMutex* instance);
-FuriThreadId furi_mutex_get_owner(FuriMutex* instance);
+FuriMutex *furi_mutex_alloc(FuriMutexType type);
+void furi_mutex_free(FuriMutex *instance);
+FuriStatus furi_mutex_acquire(FuriMutex *instance, uint32_t timeout);
+FuriStatus furi_mutex_release(FuriMutex *instance);
+FuriThreadId furi_mutex_get_owner(FuriMutex *instance);
 
 #ifdef __cplusplus
 }

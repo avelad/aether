@@ -23,39 +23,62 @@ static std::thread worker;
 static std::mutex scheduler;
 static std::condition_variable clock_tick;
 static std::function<void()> after_poll;
-struct TaskDeleted {};
+struct TaskDeleted {
+};
 
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 /* USB hardware has its own production-policy test; retain the worker seam
  * here so the battery/PD timing test exercises the V2 integration too. */
 static int usb_polls;
-void board_usb_power_poll() { ++usb_polls; }
-void board_usb_power_reset() {}
-bool board_usb_power_stop() { return true; }
+void board_usb_power_poll()
+{
+    ++usb_polls;
+}
+void board_usb_power_reset()
+{
+}
+bool board_usb_power_stop()
+{
+    return true;
+}
 #endif
 
-int64_t esp_timer_get_time(void) { return now_us; }
-int xTaskCreate(TaskFunction_t fn, const char *, uint32_t stack, void *,
-                uint32_t priority, TaskHandle_t *out)
+int64_t esp_timer_get_time(void)
+{
+    return now_us;
+}
+int xTaskCreate(TaskFunction_t fn, const char *, uint32_t stack, void *, uint32_t priority, TaskHandle_t *out)
 {
     assert(stack == 4096 && priority == 2);
-    if (!create_ok) return pdFAIL;
+    if (!create_ok) {
+        return pdFAIL;
+    }
     *out = reinterpret_cast<void *>(1);
     worker = std::thread([fn] {
         {
             std::unique_lock<std::mutex> lock(scheduler);
             clock_tick.wait(lock, [] { return polls > 0 || finishing; });
         }
-        try { fn(nullptr); } catch (const TaskDeleted &) {}
+        try {
+            fn(nullptr);
+        } catch (const TaskDeleted &) {
+        }
     });
     return pdPASS;
 }
-void vTaskDelete(TaskHandle_t task) { assert(!task); throw TaskDeleted{}; }
+void vTaskDelete(TaskHandle_t task)
+{
+    assert(!task);
+    throw TaskDeleted{};
+}
 void vTaskDelay(TickType_t ticks)
 {
     if (std::this_thread::get_id() == worker.get_id()) {
         now_us += ticks * 1000LL;
-        if (after_poll) after_poll();
+        if (after_poll) {
+            after_poll();
+        }
         std::unique_lock<std::mutex> lock(scheduler);
         --polls;
         at_boundary = true;
@@ -68,7 +91,9 @@ void vTaskDelay(TickType_t ticks)
             finishing = true;
             clock_tick.notify_all();
         }
-        if (worker.joinable()) worker.join();
+        if (worker.joinable()) {
+            worker.join();
+        }
     }
 }
 static void run_polls(int count = 1)
@@ -164,9 +189,9 @@ int main(int argc, char **argv)
         pmu.voltage = 4100;
         pmu.current = 512;
         for (auto state : {cpp_bus_driver::Axp517::ChargeStatus::kTrickleCharge,
-                           cpp_bus_driver::Axp517::ChargeStatus::kPrecharge,
-                           cpp_bus_driver::Axp517::ChargeStatus::kConstantCurrent,
-                           cpp_bus_driver::Axp517::ChargeStatus::kConstantVoltage}) {
+                 cpp_bus_driver::Axp517::ChargeStatus::kPrecharge,
+                 cpp_bus_driver::Axp517::ChargeStatus::kConstantCurrent,
+                 cpp_bus_driver::Axp517::ChargeStatus::kConstantVoltage}) {
             pmu.status.charge = state;
             run_polls();
             b = read_cache();
@@ -255,7 +280,9 @@ int main(int argc, char **argv)
         pmu.status_ok = false;
         int missed = 0;
         after_poll = [&] {
-            if (++missed < 3) assert(read_cache().present);
+            if (++missed < 3) {
+                assert(read_cache().present);
+            }
         };
         run_polls(3);
         after_poll = {};

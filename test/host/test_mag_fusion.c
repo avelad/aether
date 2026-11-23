@@ -17,7 +17,13 @@
 #include "mag_fusion.h"
 
 static int fails;
-#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+#define CHECK(c, m)                    \
+    do {                               \
+        if (!(c)) {                    \
+            printf("  FAIL: %s\n", m); \
+            fails++;                   \
+        }                              \
+    } while (0)
 
 #define D2R      0.017453292f
 #define DIP_DEG  55.0f
@@ -37,11 +43,14 @@ typedef float mat3[3][3];
 static void mul(const mat3 a, const mat3 b, mat3 out)
 {
     mat3 t;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
             t[i][j] = 0;
-            for (int k = 0; k < 3; k++) t[i][j] += a[i][k] * b[k][j];
+            for (int k = 0; k < 3; k++) {
+                t[i][j] += a[i][k] * b[k][j];
+            }
         }
+    }
     memcpy(out, t, sizeof t);
 }
 
@@ -56,23 +65,27 @@ static void body_to_world(float bearing, float pitch, float roll, int flip, mat3
     mat3 Rz = {{cosf(h), -sinf(h), 0}, {sinf(h), cosf(h), 0}, {0, 0, 1}};
     mat3 Ry = {{cosf(p), 0, sinf(p)}, {0, 1, 0}, {-sinf(p), 0, cosf(p)}};
     mat3 Rx = {{1, 0, 0}, {0, cosf(r), -sinf(r)}, {0, sinf(r), cosf(r)}};
-    mat3 F  = {{1, 0, 0}, {0, -1, 0}, {0, 0, -1}};   /* 180 about X */
+    mat3 F = {{1, 0, 0}, {0, -1, 0}, {0, 0, -1}};   /* 180 about X */
     mul(Rz, Ry, R);
     mul(R, Rx, R);
-    if (flip) mul(R, F, R);
+    if (flip) {
+        mul(R, F, R);
+    }
 }
 
 /* World vector into the body: R transposed. */
 static void to_body(const mat3 R, const float w[3], float b[3])
 {
-    for (int i = 0; i < 3; i++) b[i] = R[0][i] * w[0] + R[1][i] * w[1] + R[2][i] * w[2];
+    for (int i = 0; i < 3; i++) {
+        b[i] = R[0][i] * w[0] + R[1][i] * w[1] + R[2][i] * w[2];
+    }
 }
 
 static void readings(const mat3 R, float accel[3], float mag[3])
 {
     const float up[3] = {0, 0, 1};
-    const float field[3] = {FIELD_UT * cosf(DIP_DEG * D2R), 0,
-                            -FIELD_UT * sinf(DIP_DEG * D2R)};   /* dips DOWN */
+    const float field[3] = {
+        FIELD_UT * cosf(DIP_DEG * D2R), 0, -FIELD_UT * sinf(DIP_DEG * D2R)};   /* dips DOWN */
     to_body(R, up, accel);
     to_body(R, field, mag);
 }
@@ -92,7 +105,7 @@ static void settle(mag_fusion_t *f, int64_t *t, const mat3 R)
 static void test_flat(void)
 {
     printf("Flat, face up and face down, all the way round\n");
-    for (int flip = 0; flip < 2; flip++)
+    for (int flip = 0; flip < 2; flip++) {
         for (int b = 0; b < 360; b += 15) {
             mag_fusion_t f;
             mag_fusion_reset(&f);
@@ -104,14 +117,15 @@ static void test_flat(void)
             snprintf(msg, sizeof msg, "%s at %d", flip ? "face down" : "face up", b);
             near_deg(mag_fusion_heading(&f), (float)b, 0.5f, msg);
         }
+    }
 }
 
 static void test_tilt(void)
 {
     printf("Tilted: the bearing is where +X points, whatever the lean\n");
     const float tilts[][2] = {{20, 0}, {0, 20}, {35, -25}, {-45, 30}, {60, 0}};
-    for (unsigned k = 0; k < sizeof tilts / sizeof tilts[0]; k++)
-        for (int b = 0; b < 360; b += 30)
+    for (unsigned k = 0; k < sizeof tilts / sizeof tilts[0]; k++) {
+        for (int b = 0; b < 360; b += 30) {
             for (int flip = 0; flip < 2; flip++) {
                 mag_fusion_t f;
                 mag_fusion_reset(&f);
@@ -120,10 +134,12 @@ static void test_tilt(void)
                 body_to_world((float)b, tilts[k][0], tilts[k][1], flip, R);
                 settle(&f, &t, R);
                 char msg[80];
-                snprintf(msg, sizeof msg, "bearing %d pitch %.0f roll %.0f%s", b,
-                         (double)tilts[k][0], (double)tilts[k][1], flip ? " face down" : "");
+                snprintf(msg, sizeof msg, "bearing %d pitch %.0f roll %.0f%s", b, (double)tilts[k][0],
+                    (double)tilts[k][1], flip ? " face down" : "");
                 near_deg(mag_fusion_heading(&f), (float)b, 0.5f, msg);
             }
+        }
+    }
 }
 
 static void test_gyro_sign(void)
@@ -177,7 +193,10 @@ static void test_field_pulls_back(void)
     readings(R, a, m);
     /* Half a second of a gyro that insists on turning, with no field. */
     const float drift[3] = {0, 0, 40.0f};
-    for (int i = 0; i < 25; i++) { t += 20000; mag_fusion_update(&f, t, a, drift, NULL); }
+    for (int i = 0; i < 25; i++) {
+        t += 20000;
+        mag_fusion_update(&f, t, a, drift, NULL);
+    }
     float h = mag_fusion_heading(&f);
     float d = fabsf(fmodf(h - 200.0f + 540.0f, 360.0f) - 180.0f);
     CHECK(d > 10.0f, "the drift does move it");
@@ -202,11 +221,13 @@ static void test_shake_does_not_tip(void)
      * accelerometer is zero past 1.2 g, so the attitude must not move. */
     const float jolt[3] = {a[0] + 1.2f, a[1], a[2]};
     const float zero[3] = {0, 0, 0};
-    for (int i = 0; i < 10; i++) { t += 20000; mag_fusion_update(&f, t, jolt, zero, m); }
+    for (int i = 0; i < 10; i++) {
+        t += 20000;
+        mag_fusion_update(&f, t, jolt, zero, m);
+    }
     float up[3];
     mag_fusion_up(&f, up);
-    CHECK(fabsf(up[0]) < 0.01f && fabsf(up[1]) < 0.01f && up[2] > 0.999f,
-          "up stays up through the jolt");
+    CHECK(fabsf(up[0]) < 0.01f && fabsf(up[1]) < 0.01f && up[2] > 0.999f, "up stays up through the jolt");
     near_deg(mag_fusion_heading(&f), 90.0f, 1.0f, "and so does the bearing");
 }
 
@@ -222,7 +243,9 @@ static void test_up_is_the_accelerometer(void)
     float a[3], m[3], up[3];
     readings(R, a, m);
     mag_fusion_up(&f, up);
-    for (int i = 0; i < 3; i++) CHECK(fabsf(up[i] - a[i]) < 0.005f, "up matches gravity");
+    for (int i = 0; i < 3; i++) {
+        CHECK(fabsf(up[i] - a[i]) < 0.005f, "up matches gravity");
+    }
 }
 
 static void test_ready(void)
@@ -252,7 +275,10 @@ int main(void)
     test_shake_does_not_tip();
     test_up_is_the_accelerometer();
     test_ready();
-    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    if (fails) {
+        printf("%d FAILED\n", fails);
+        return 1;
+    }
     printf("mag_fusion: all pass\n");
     return 0;
 }

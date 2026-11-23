@@ -21,8 +21,8 @@
 
 #include <stdint.h>
 
-#define FM_TAPS    15
-#define FM_RING_N  512u                 /* output samples, a power of two */
+#define FM_TAPS   15
+#define FM_RING_N 512u                 /* output samples, a power of two */
 
 struct fm_rx {
     uint32_t ci[2][3], cc[2][3];        /* CIC integrators and combs, I and Q: they wrap */
@@ -43,21 +43,47 @@ struct fm_ring {
 };
 
 static const int16_t FM_H[FM_TAPS] = {
-    -25, 91, 181, -347, -986, 692, 4914, 7344, 4914, 692, -986, -347, 181, 91, -25,
+    -25,
+    91,
+    181,
+    -347,
+    -986,
+    692,
+    4914,
+    7344,
+    4914,
+    692,
+    -986,
+    -347,
+    181,
+    91,
+    -25,
 };
 
 /* atan(2^-i) in turns, Q24. Twelve iterations leave at most atan(2^-11): 5 of
  * the 5243 that 2.5 kHz reads, -60 dB. */
 #define FM_ITER 12
 static const int32_t FM_ATAN[FM_ITER] = {
-    2097152, 1238021, 654136, 332050, 166669, 83416, 41718,
-    20860, 10430, 5215, 2608, 1304,
+    2097152,
+    1238021,
+    654136,
+    332050,
+    166669,
+    83416,
+    41718,
+    20860,
+    10430,
+    5215,
+    2608,
+    1304,
 };
 
 /* The angle of (x, y), Q24 turns in (-1/2, 1/2]. |x|, |y| < 2^29. */
 static inline int32_t fm_angle(int32_t x, int32_t y)
 {
-    if (!x && !y) return 0;
+    if (!x && !y) {
+        return 0;
+    }
     int32_t a = 0;
     if (x < 0) {                        /* into the right half plane */
         a = y >= 0 ? (1 << 23) : -(1 << 23);
@@ -69,21 +95,40 @@ static inline int32_t fm_angle(int32_t x, int32_t y)
      * (1.65 x sqrt 2) keeps under 2^31. */
     uint32_t m = (uint32_t)x | (uint32_t)(y < 0 ? -y : y);
     int lz = __builtin_clz(m);          /* the CPU's norm: m is not 0 here */
-    if (lz > 4) { x <<= lz - 4; y = (int32_t)((uint32_t)y << (lz - 4)); }
-    else if (lz < 4) { x >>= 4 - lz; y >>= 4 - lz; }
+    if (lz > 4) {
+        x <<= lz - 4;
+        y = (int32_t)((uint32_t)y << (lz - 4));
+    } else if (lz < 4) {
+        x >>= 4 - lz;
+        y >>= 4 - lz;
+    }
     for (int i = 0; i < FM_ITER; i++) {
         int32_t xs = x >> i, ys = y >> i;
-        if (y > 0) { x += ys; y -= xs; a += FM_ATAN[i]; }
-        else       { x -= ys; y += xs; a -= FM_ATAN[i]; }
+        if (y > 0) {
+            x += ys;
+            y -= xs;
+            a += FM_ATAN[i];
+        } else {
+            x -= ys;
+            y += xs;
+            a -= FM_ATAN[i];
+        }
     }
     return a;
 }
 
 static inline void fm_emit(struct fm_ring *r, int32_t v)
 {
-    if (r->head - r->tail >= FM_RING_N) { r->drops++; return; }
-    if (v > 32767) v = 32767;
-    if (v < -32768) v = -32768;
+    if (r->head - r->tail >= FM_RING_N) {
+        r->drops++;
+        return;
+    }
+    if (v > 32767) {
+        v = 32767;
+    }
+    if (v < -32768) {
+        v = -32768;
+    }
     r->buf[r->head & (FM_RING_N - 1)] = (int16_t)v;
     r->head++;
 }
@@ -108,7 +153,9 @@ static inline void fm_filtered(struct fm_rx *s, struct fm_ring *r, int32_t fi, i
     int32_t v = (s->d2 + 2 * s->d1 + d) >> 2;    /* [1 2 1] / 4 */
     s->d2 = s->d1;
     s->d1 = d;
-    if ((s->half ^= 1u)) fm_emit(r, v);
+    if ((s->half ^= 1u)) {
+        fm_emit(r, v);
+    }
 }
 
 /* One decimated CIC output (the integrators' values), I and Q: the combs and
@@ -120,9 +167,12 @@ static inline void fm_decimated(struct fm_rx *s, struct fm_ring *r, uint32_t ai2
     for (int c = 0; c < 2; c++) {
         uint32_t *cc = s->cc[c];
         uint32_t a = in[c];
-        uint32_t u = a - cc[0]; cc[0] = a;
-        uint32_t w = u - cc[1]; cc[1] = u;
-        uint32_t z = w - cc[2]; cc[2] = w;
+        uint32_t u = a - cc[0];
+        cc[0] = a;
+        uint32_t w = u - cc[1];
+        cc[1] = u;
+        uint32_t z = w - cc[2];
+        cc[2] = w;
         int32_t v = (int32_t)z >> 6;    /* the CIC's gain is 4^3, |z| <= 2^21 */
         o[c] = v > 32767 ? 32767 : v;
     }
@@ -143,10 +193,18 @@ static inline void fm_decimated(struct fm_rx *s, struct fm_ring *r, uint32_t ai2
     ai >>= 14;
     aq >>= 14;
     /* An overshoot past full scale would overflow the power sum. */
-    if (ai > 32767) ai = 32767;
-    if (ai < -32767) ai = -32767;
-    if (aq > 32767) aq = 32767;
-    if (aq < -32767) aq = -32767;
+    if (ai > 32767) {
+        ai = 32767;
+    }
+    if (ai < -32767) {
+        ai = -32767;
+    }
+    if (aq > 32767) {
+        aq = 32767;
+    }
+    if (aq < -32767) {
+        aq = -32767;
+    }
     fm_filtered(s, r, ai, aq);
 }
 
@@ -159,14 +217,24 @@ static inline void fm_block(struct fm_rx *s, struct fm_ring *r, const int16_t *b
     uint32_t cdec = s->cdec;
     const int16_t *end = b + 2 * pairs;
     for (; b < end; b += 2) {
-        i0 += (uint32_t)(int32_t)b[0]; i1 += i0; i2 += i1;
-        q0 += (uint32_t)(int32_t)b[1]; q1 += q0; q2 += q1;
-        if (++cdec < 4) continue;
+        i0 += (uint32_t)(int32_t)b[0];
+        i1 += i0;
+        i2 += i1;
+        q0 += (uint32_t)(int32_t)b[1];
+        q1 += q0;
+        q2 += q1;
+        if (++cdec < 4) {
+            continue;
+        }
         cdec = 0;
         fm_decimated(s, r, i2, q2);
     }
-    s->ci[0][0] = i0; s->ci[0][1] = i1; s->ci[0][2] = i2;
-    s->ci[1][0] = q0; s->ci[1][1] = q1; s->ci[1][2] = q2;
+    s->ci[0][0] = i0;
+    s->ci[0][1] = i1;
+    s->ci[0][2] = i2;
+    s->ci[1][0] = q0;
+    s->ci[1][1] = q1;
+    s->ci[1][2] = q2;
     s->cdec = cdec;
 }
 

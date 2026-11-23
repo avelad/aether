@@ -39,8 +39,8 @@ typedef enum {
     CONV_CATEGORY_COUNT,
 } conv_cat_t;
 
-int         conv_category_count(void);
-int         conv_unit_count(conv_cat_t cat);
+int conv_category_count(void);
+int conv_unit_count(conv_cat_t cat);
 /* Language-neutral symbol, e.g. "km", "ft", "°C". "" if out of range. */
 const char *conv_unit_symbol(conv_cat_t cat, int unit);
 

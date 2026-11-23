@@ -9,43 +9,87 @@
 
 /* The standard 38 CTCSS tones PMR446 radios carry, in tenths of a hertz. */
 static const uint16_t k_ctcss[WALKIE_CTCSS_TONES] = {
-     670,  719,  744,  770,  797,  825,  854,  885,  915,  948,
-     974, 1000, 1035, 1072, 1109, 1148, 1188, 1230, 1273, 1318,
-    1365, 1413, 1462, 1514, 1567, 1622, 1679, 1738, 1799, 1862,
-    1928, 2035, 2107, 2181, 2257, 2336, 2418, 2503,
+    670,
+    719,
+    744,
+    770,
+    797,
+    825,
+    854,
+    885,
+    915,
+    948,
+    974,
+    1000,
+    1035,
+    1072,
+    1109,
+    1148,
+    1188,
+    1230,
+    1273,
+    1318,
+    1365,
+    1413,
+    1462,
+    1514,
+    1567,
+    1622,
+    1679,
+    1738,
+    1799,
+    1862,
+    1928,
+    2035,
+    2107,
+    2181,
+    2257,
+    2336,
+    2418,
+    2503,
 };
 
 uint32_t walkie_channel_hz(int n)
 {
-    if (n < 1 || n > WALKIE_CHANNELS) return 0;
+    if (n < 1 || n > WALKIE_CHANNELS) {
+        return 0;
+    }
     return 446006250u + (uint32_t)(n - 1) * 12500u;
 }
 
 int walkie_ctcss_dhz(int n)
 {
-    if (n < 1 || n > WALKIE_CTCSS_TONES) return 0;
+    if (n < 1 || n > WALKIE_CTCSS_TONES) {
+        return 0;
+    }
     return k_ctcss[n - 1];
 }
 
 /* ---- biquads (RBJ cookbook) ------------------------------------------- */
 
-static void bq_set(walkie_bq_t *q, float b0, float b1, float b2, float a0,
-                   float a1, float a2)
+static void bq_set(walkie_bq_t *q, float b0, float b1, float b2, float a0, float a1, float a2)
 {
-    q->b0 = b0 / a0; q->b1 = b1 / a0; q->b2 = b2 / a0;
-    q->a1 = a1 / a0; q->a2 = a2 / a0;
+    q->b0 = b0 / a0;
+    q->b1 = b1 / a0;
+    q->b2 = b2 / a0;
+    q->a1 = a1 / a0;
+    q->a2 = a2 / a0;
     q->z1 = q->z2 = 0;
 }
 
 static void bq_lowpass(walkie_bq_t *q, float fs, float f, float Q)
 {
-    float w = 2 * PI_F * f / fs, c = cosf(w), al = sinf(w) / (2 * Q);
+    float w = 2 * PI_F * f / fs;
+    float c = cosf(w);
+    float al = sinf(w) / (2 * Q);
     bq_set(q, (1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
 }
 
 static void bq_highpass(walkie_bq_t *q, float fs, float f, float Q)
 {
-    float w = 2 * PI_F * f / fs, c = cosf(w), al = sinf(w) / (2 * Q);
+    float w = 2 * PI_F * f / fs;
+    float c = cosf(w);
+    float al = sinf(w) / (2 * Q);
     bq_set(q, (1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
 }
 
@@ -70,7 +114,8 @@ static void emph_coeffs(float fs, float *a, float *g)
 {
     float al = expf(-2 * PI_F * EMPH_CORNER_HZ / fs);
     float w = 2 * PI_F * EMPH_REF_HZ / fs;
-    float re = 1 - al * cosf(w), im = al * sinf(w);
+    float re = 1 - al * cosf(w);
+    float im = al * sinf(w);
     *a = al;
     *g = sqrtf(re * re + im * im);
 }
@@ -80,7 +125,7 @@ static void emph_coeffs(float fs, float *a, float *g)
 /* Short: with no carrier the discriminator outputs full-scale noise, so every
  * millisecond of hang after the transmitter lets go is heard as a hiss. FM keeps
  * a constant envelope through speech pauses; the hang only has to bridge a fade. */
-#define SQ_HANG_MS 40
+#define SQ_HANG_MS  40
 #define SQ_CLOSE_DB 2.0f
 
 void walkie_squelch_init(walkie_squelch_t *sq)
@@ -89,34 +134,45 @@ void walkie_squelch_init(walkie_squelch_t *sq)
     sq->floor_db = -120;
 }
 
-bool walkie_squelch_update(walkie_squelch_t *sq, float p, int level,
-                           uint32_t now_ms)
+bool walkie_squelch_update(walkie_squelch_t *sq, float p, int level, uint32_t now_ms)
 {
-    if (!sq->primed) { sq->floor_db = p; sq->primed = true; }
-    if (level <= 0) { sq->open = true; return true; }
-    if (level > 9) level = 9;
+    if (!sq->primed) {
+        sq->floor_db = p;
+        sq->primed = true;
+    }
+    if (level <= 0) {
+        sq->open = true;
+        return true;
+    }
+    if (level > 9) {
+        level = 9;
+    }
     float margin = 2.0f + 1.5f * (float)level;
 
     if (!sq->open) {
         /* Follow the noise down fast and up slowly, never up into a signal. */
-        if (p < sq->floor_db) sq->floor_db += 0.3f * (p - sq->floor_db);
-        else if (p < sq->floor_db + margin) sq->floor_db += 0.03f * (p - sq->floor_db);
+        if (p < sq->floor_db) {
+            sq->floor_db += 0.3f * (p - sq->floor_db);
+        } else if (p < sq->floor_db + margin) {
+            sq->floor_db += 0.03f * (p - sq->floor_db);
+        }
         if (p > sq->floor_db + margin) {
             sq->open = true;
             sq->hang_until_ms = now_ms + SQ_HANG_MS;
         }
     } else {
-        if (p > sq->floor_db + margin - SQ_CLOSE_DB)
+        if (p > sq->floor_db + margin - SQ_CLOSE_DB) {
             sq->hang_until_ms = now_ms + SQ_HANG_MS;
-        else if ((int32_t)(now_ms - sq->hang_until_ms) >= 0)
+        } else if ((int32_t)(now_ms - sq->hang_until_ms) >= 0) {
             sq->open = false;
+        }
     }
     return sq->open;
 }
 
 /* ---- receiver --------------------------------------------------------- */
 
-#define DISC_SCALE ((float)(WALKIE_IQ_RATE / 4) / (2 * PI_F * WALKIE_FDEV_HZ))
+#define DISC_SCALE ((float)WALKIE_IQ_RATE / 4.0f / (2 * PI_F * WALKIE_FDEV_HZ))
 #define SUB_DECIM  16
 #define SUB_RATE   ((float)WALKIE_IQ_RATE / 4 / 2 / SUB_DECIM)
 #define SUB_STEP   64
@@ -136,7 +192,9 @@ void walkie_rx_init(walkie_rx_t *rx)
         rx->h[k] = s * w;
         sum += rx->h[k];
     }
-    for (int k = 0; k < WALKIE_FIR_TAPS; k++) rx->h[k] /= sum;
+    for (int k = 0; k < WALKIE_FIR_TAPS; k++) {
+        rx->h[k] /= sum;
+    }
 
     const float fs1 = (float)WALKIE_IQ_RATE / 4;
     bq_lowpass(&rx->lp5[0], fs1, 5000, BW4_Q1);
@@ -148,8 +206,9 @@ void walkie_rx_init(walkie_rx_t *rx)
     bq_highpass(&rx->hp[1], fs2, 300, BW4_Q2);
     bq_lowpass(&rx->lp34, fs2, 3400, 0.7071f);
 
-    for (int i = 0; i < WALKIE_SUB_N; i++)
+    for (int i = 0; i < WALKIE_SUB_N; i++) {
         rx->win[i] = 0.5f - 0.5f * cosf(2 * PI_F * (float)i / (WALKIE_SUB_N - 1));
+    }
 }
 
 /* Hann-windowed Goertzel over the last WALKIE_SUB_N sub-audio samples, at the
@@ -160,31 +219,44 @@ static void ctcss_update(walkie_rx_t *rx)
     float x[WALKIE_SUB_N];
     int w = rx->sub_wr;
     float mean = 0;
-    for (int i = 0; i < WALKIE_SUB_N; i++) mean += rx->sub[i];
+    for (int i = 0; i < WALKIE_SUB_N; i++) {
+        mean += rx->sub[i];
+    }
     mean /= WALKIE_SUB_N;
-    for (int i = 0; i < WALKIE_SUB_N; i++)
+    for (int i = 0; i < WALKIE_SUB_N; i++) {
         x[i] = (rx->sub[(w + i) % WALKIE_SUB_N] - mean) * rx->win[i];
+    }
 
     int best = 0;
     for (int t = 0; t < WALKIE_CTCSS_TONES; t++) {
         float f = (float)k_ctcss[t] / 10.0f;
         float coef = 2 * cosf(2 * PI_F * f / SUB_RATE);
-        float s1 = 0, s2 = 0;
+        float s1 = 0;
+        float s2 = 0;
         for (int i = 0; i < WALKIE_SUB_N; i++) {
             float s0 = x[i] + coef * s1 - s2;
-            s2 = s1; s1 = s0;
+            s2 = s1;
+            s1 = s0;
         }
         p[t] = s1 * s1 + s2 * s2 - coef * s1 * s2;
-        if (p[t] > p[best]) best = t;
+        if (p[t] > p[best]) {
+            best = t;
+        }
     }
 
     /* Everything not next to the winner is the noise the winner must clear. */
-    float fb = (float)k_ctcss[best] / 10.0f, far = 0;
+    float fb = (float)k_ctcss[best] / 10.0f;
+    float far = 0;
     int nfar = 0;
     for (int t = 0; t < WALKIE_CTCSS_TONES; t++) {
         float d = (float)k_ctcss[t] / 10.0f - fb;
-        if (d < 0) d = -d;
-        if (d >= 10.0f) { far += p[t]; nfar++; }
+        if (d < 0) {
+            d = -d;
+        }
+        if (d >= 10.0f) {
+            far += p[t];
+            nfar++;
+        }
     }
     far = nfar ? far / (float)nfar : 0;
 
@@ -194,7 +266,9 @@ static void ctcss_update(walkie_rx_t *rx)
     bool hit = amp >= 0.02f && p[best] >= 10.0f * far;
 
     if (hit && rx->cand == best + 1) {
-        if (rx->cand_hits < 8) rx->cand_hits++;
+        if (rx->cand_hits < 8) {
+            rx->cand_hits++;
+        }
     } else if (hit) {
         rx->cand = best + 1;
         rx->cand_hits = 1;
@@ -214,27 +288,40 @@ static void ctcss_update(walkie_rx_t *rx)
 /* Third-order CIC, 16:1, on integers so the integrators wrap harmlessly. */
 static void sub_push(walkie_rx_t *rx, float x)
 {
-    if (x > 4) x = 4;
-    if (x < -4) x = -4;
+    if (x > 4) {
+        x = 4;
+    }
+    if (x < -4) {
+        x = -4;
+    }
     uint32_t v = (uint32_t)(int32_t)lrintf(x * CIC_IN);
     rx->ci[0] += v;
     rx->ci[1] += rx->ci[0];
     rx->ci[2] += rx->ci[1];
-    if (++rx->cdec < SUB_DECIM) return;
+    if (++rx->cdec < SUB_DECIM) {
+        return;
+    }
     rx->cdec = 0;
 
     uint32_t a = rx->ci[2];
-    uint32_t b = a - rx->cc[0]; rx->cc[0] = a;
-    uint32_t c = b - rx->cc[1]; rx->cc[1] = b;
-    uint32_t d = c - rx->cc[2]; rx->cc[2] = c;
+    uint32_t b = a - rx->cc[0];
+    rx->cc[0] = a;
+    uint32_t c = b - rx->cc[1];
+    rx->cc[1] = b;
+    uint32_t d = c - rx->cc[2];
+    rx->cc[2] = c;
     float y = (float)(int32_t)d / (CIC_IN * 4096.0f);
 
     rx->sub[rx->sub_wr] = y;
     rx->sub_wr = (rx->sub_wr + 1) % WALKIE_SUB_N;
-    if (rx->sub_count < WALKIE_SUB_N) rx->sub_count++;
+    if (rx->sub_count < WALKIE_SUB_N) {
+        rx->sub_count++;
+    }
     if (++rx->sub_since >= SUB_STEP) {
         rx->sub_since = 0;
-        if (rx->sub_count == WALKIE_SUB_N) ctcss_update(rx);
+        if (rx->sub_count == WALKIE_SUB_N) {
+            ctcss_update(rx);
+        }
     }
 }
 
@@ -256,8 +343,12 @@ static size_t rx_voice(walkie_rx_t *rx, float a, int16_t *out, size_t n_out, siz
         float y = rx->r_y0 + (rx->r_y1 - rx->r_y0) * rx->r_t;
         rx->r_t += step;
         if (n_out < out_max) {
-            if (y > 1) y = 1;
-            if (y < -1) y = -1;
+            if (y > 1) {
+                y = 1;
+            }
+            if (y < -1) {
+                y = -1;
+            }
             out[n_out++] = (int16_t)lrintf(y * 32767.0f);
         }
     }
@@ -265,8 +356,7 @@ static size_t rx_voice(walkie_rx_t *rx, float a, int16_t *out, size_t n_out, siz
     return n_out;
 }
 
-size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs,
-                         int16_t *out, size_t out_max)
+size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs, int16_t *out, size_t out_max)
 {
     size_t n_out = 0;
 
@@ -277,11 +367,15 @@ size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs,
         rx->buf_i[rx->wr] = rx->buf_i[rx->wr + WALKIE_FIR_TAPS] = i;
         rx->buf_q[rx->wr] = rx->buf_q[rx->wr + WALKIE_FIR_TAPS] = q;
         rx->wr = (rx->wr + 1) % WALKIE_FIR_TAPS;
-        if (++rx->dec < 4) continue;
+        if (++rx->dec < 4) {
+            continue;
+        }
         rx->dec = 0;
 
-        const float *bi = rx->buf_i + rx->wr, *bq = rx->buf_q + rx->wr;
-        float fi = 0, fq = 0;
+        const float *bi = rx->buf_i + rx->wr;
+        const float *bq = rx->buf_q + rx->wr;
+        float fi = 0;
+        float fq = 0;
         for (int k = 0; k < WALKIE_FIR_TAPS; k++) {
             fi += rx->h[k] * bi[k];
             fq += rx->h[k] * bq[k];
@@ -302,7 +396,10 @@ size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs,
         rx->dc_y1 = dc;
 
         float a = bq_run(&rx->lp5[1], bq_run(&rx->lp5[0], dc));
-        if (rx->half ^= 1) continue;   /* every second sample: 15.625 kS/s */
+        rx->half ^= 1;
+        if (rx->half) {
+            continue;   /* every second sample: 15.625 kS/s */
+        }
         n_out = rx_voice(rx, a, out, n_out, out_max);
     }
     return n_out;
@@ -314,8 +411,7 @@ size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs,
 /* The same 20 Hz DC block at half the rate. */
 #define FM_DC_POLE (0.99598f * 0.99598f)
 
-size_t walkie_rx_process_fm(walkie_rx_t *rx, const int16_t *disc, size_t n,
-                            int16_t *out, size_t out_max)
+size_t walkie_rx_process_fm(walkie_rx_t *rx, const int16_t *disc, size_t n, int16_t *out, size_t out_max)
 {
     size_t n_out = 0;
     for (size_t k = 0; k < n; k++) {
@@ -336,20 +432,28 @@ void walkie_rx_add_power(walkie_rx_t *rx, double sum, uint32_t n)
 
 float walkie_rx_power_db(walkie_rx_t *rx)
 {
-    if (!rx->pn) return -120;
+    if (!rx->pn) {
+        return -120;
+    }
     float p = (float)(rx->pw / rx->pn);
     rx->pw = 0;
     rx->pn = 0;
     return 10.0f * log10f(p + 1e-12f);
 }
 
-int walkie_rx_ctcss_heard(const walkie_rx_t *rx) { return rx->heard; }
-float walkie_rx_ctcss_level(const walkie_rx_t *rx) { return rx->best_amp; }
+int walkie_rx_ctcss_heard(const walkie_rx_t *rx)
+{
+    return rx->heard;
+}
+float walkie_rx_ctcss_level(const walkie_rx_t *rx)
+{
+    return rx->best_amp;
+}
 
 /* ---- transmitter ------------------------------------------------------ */
 
-#define TX_PEAK        0.90f
-#define TX_TONE_LEVEL  0.12f
+#define TX_PEAK       0.90f
+#define TX_TONE_LEVEL 0.12f
 
 void walkie_tx_init(walkie_tx_t *tx, int ctcss)
 {
@@ -366,7 +470,10 @@ void walkie_tx_init(walkie_tx_t *tx, int ctcss)
     tx->vmax = TX_PEAK - tx->tone_amp;
 }
 
-void walkie_tx_set_gain(walkie_tx_t *tx, float gain) { tx->gain = gain; }
+void walkie_tx_set_gain(walkie_tx_t *tx, float gain)
+{
+    tx->gain = gain;
+}
 
 void walkie_tx_push(walkie_tx_t *tx, const int16_t *pcm, size_t n)
 {
@@ -387,7 +494,10 @@ void walkie_tx_push(walkie_tx_t *tx, const int16_t *pcm, size_t n)
     }
 }
 
-int walkie_tx_queued(const walkie_tx_t *tx) { return tx->count; }
+int walkie_tx_queued(const walkie_tx_t *tx)
+{
+    return tx->count;
+}
 
 void walkie_tx_pull(walkie_tx_t *tx, uint8_t *out, size_t nbytes)
 {
@@ -413,8 +523,9 @@ void walkie_tx_pull(walkie_tx_t *tx, uint8_t *out, size_t nbytes)
             if (tx->tone_amp) {
                 x += tx->tone_amp * sinf((float)tx->tone_phase);
                 tx->tone_phase += tx->tone_step;
-                if (tx->tone_phase > 2.0 * (double)PI_F)
+                if (tx->tone_phase > 2.0 * (double)PI_F) {
                     tx->tone_phase -= 2.0 * (double)PI_F;
+                }
             }
 
             /* Second-order sigma-delta, one bit out. */

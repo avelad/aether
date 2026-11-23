@@ -21,12 +21,12 @@ typedef struct {
     int pin; /* ESP-IDF gpio number, or a negative sentinel */
 } GpioPin;
 
-void furi_hal_gpio_write(const GpioPin* gpio, bool level);
-bool furi_hal_gpio_read(const GpioPin* gpio);
+void furi_hal_gpio_write(const GpioPin *gpio, bool level);
+bool furi_hal_gpio_read(const GpioPin *gpio);
 
 /* Called for every write to a sentinel (negative) pin. One handler, installed
  * by whichever port owns the sentinels in this image. */
-typedef void (*FuriHalGpioMarkerHandler)(const GpioPin* gpio, bool level);
+typedef void (*FuriHalGpioMarkerHandler)(const GpioPin *gpio, bool level);
 void furi_hal_gpio_set_marker_handler(FuriHalGpioMarkerHandler handler);
 
 #ifdef __cplusplus

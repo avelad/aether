@@ -52,7 +52,6 @@
 
 #include "app_settings_i18n_T.inc"
 
-
 /* Detail-only strings for the new Date & time / Battery / Reset screens. */
 #include "app_settings_i18n_D.inc"
 
@@ -66,7 +65,10 @@ static const char *T(int id)
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
-static const char *settings_name(void) { return T(T_NAME); }
+static const char *settings_name(void)
+{
+    return T(T_NAME);
+}
 
 static const int ROT_VALUES[] = {0, 90};
 #define ROT_COUNT ((int)(sizeof(ROT_VALUES) / sizeof(ROT_VALUES[0])))
@@ -77,11 +79,12 @@ static void slider_readout(lv_event_t *e)
 {
     lv_obj_t *slider = lv_event_get_target(e);
     lv_obj_t *value = lv_obj_get_user_data(slider);
-    if (value) lv_label_set_text_fmt(value, "%ld%%", (long)lv_slider_get_value(slider));
+    if (value) {
+        lv_label_set_text_fmt(value, "%ld%%", (long)lv_slider_get_value(slider));
+    }
 }
 
-static lv_obj_t *settings_slider(lv_obj_t *row, int32_t min, int32_t value,
-                                 lv_event_cb_t changed)
+static lv_obj_t *settings_slider(lv_obj_t *row, int32_t min, int32_t value, lv_event_cb_t changed)
 {
     const int32_t width = 150;
     const int32_t height = 13;
@@ -110,7 +113,9 @@ static void join_labels(char *dst, size_t cap, const char *const *items, int n)
     dst[0] = '\0';
     for (int i = 0; i < n; i++) {
         strlcat(dst, items[i], cap);
-        if (i + 1 < n) strlcat(dst, "\n", cap);
+        if (i + 1 < n) {
+            strlcat(dst, "\n", cap);
+        }
     }
 }
 
@@ -123,12 +128,16 @@ static void brightness_cb(lv_event_t *e)
 static void timeout_cb(lv_event_t *e)
 {
     uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
-    if ((int)sel < OS_POWER_TIMEOUT_COUNT) os_power_set_screen_timeout(OS_POWER_TIMEOUTS[sel]);
+    if ((int)sel < OS_POWER_TIMEOUT_COUNT) {
+        os_power_set_screen_timeout(OS_POWER_TIMEOUTS[sel]);
+    }
 }
 static void rotation_cb(lv_event_t *e)
 {
     uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
-    if ((int)sel < ROT_COUNT) os_ui_set_rotation_mode(ROT_VALUES[sel]);
+    if ((int)sel < ROT_COUNT) {
+        os_ui_set_rotation_mode(ROT_VALUES[sel]);
+    }
 }
 static void language_cb(lv_event_t *e)
 {
@@ -146,9 +155,11 @@ static void language_cb(lv_event_t *e)
 static void language_selection(lv_event_t *e)
 {
     lv_obj_t *apply = lv_event_get_user_data(e);
-    if (lv_dropdown_get_selected(lv_event_get_target(e)) == (uint32_t)os_i18n_lang())
+    if (lv_dropdown_get_selected(lv_event_get_target(e)) == (uint32_t)os_i18n_lang()) {
         lv_obj_add_state(apply, LV_STATE_DISABLED);
-    else lv_obj_remove_state(apply, LV_STATE_DISABLED);
+    } else {
+        lv_obj_remove_state(apply, LV_STATE_DISABLED);
+    }
 }
 /* --- detail views --- */
 
@@ -165,29 +176,33 @@ static void language_selection(lv_event_t *e)
  */
 
 typedef struct {
-    lv_obj_t     *obj;
+    lv_obj_t *obj;
     mirror_kind_t kind;
-    int         (*read)(void);   /* the truth: 0/1, a slider value, or an index */
+    int (*read)(void);   /* the truth: 0/1, a slider value, or an index */
     const char *(*read_text)(void);   /* ...or a line of text, for MIRROR_TEXT */
 } mirror_t;
 
 /* The settings list mirrors each live summary as well as the airplane switch. */
 #define MIRROR_MAX 24
-static mirror_t    s_mirror[MIRROR_MAX];
-static int         s_mirror_n;
+static mirror_t s_mirror[MIRROR_MAX];
+static int s_mirror_n;
 static lv_timer_t *s_mirror_timer;
-static mirror_t    s_root_mirror[MIRROR_MAX];
-static int         s_root_mirror_n;
+static mirror_t s_root_mirror[MIRROR_MAX];
+static int s_root_mirror_n;
 
 static void mirror_apply(lv_timer_t *t)
 {
     (void)t;
     for (int i = 0; i < s_mirror_n; i++) {
         lv_obj_t *o = s_mirror[i].obj;
-        if (!o) continue;
+        if (!o) {
+            continue;
+        }
         /* Never argue with a finger. A slider being dragged, or a dropdown with
          * its list open, is the user mid-decision. */
-        if (lv_obj_has_state(o, LV_STATE_PRESSED)) continue;
+        if (lv_obj_has_state(o, LV_STATE_PRESSED)) {
+            continue;
+        }
 
         if (s_mirror[i].kind == MIRROR_TEXT) {
             /* THE ONE ON THE SETTINGS LIST ITSELF. "Ethernet", "Wi-Fi", "Sin
@@ -195,9 +210,13 @@ static void mirror_apply(lv_timer_t *t)
              * again, so plugging a cable in while looking at it changed nothing
              * -- on the one screen whose whole job is to summarise. */
             const char *want = s_mirror[i].read_text ? s_mirror[i].read_text() : NULL;
-            if (want == NULL) continue;
+            if (want == NULL) {
+                continue;
+            }
             const char *cur = lv_label_get_text(o);
-            if (cur == NULL || strcmp(cur, want) != 0) lv_label_set_text(o, want);
+            if (cur == NULL || strcmp(cur, want) != 0) {
+                lv_label_set_text(o, want);
+            }
             continue;
         }
 
@@ -206,20 +225,28 @@ static void mirror_apply(lv_timer_t *t)
         case MIRROR_SWITCH:
             /* add/remove_state emits no VALUE_CHANGED, so this cannot loop back
              * into the handler that writes the setting. */
-            if (v) lv_obj_add_state(o, LV_STATE_CHECKED);
-            else   lv_obj_remove_state(o, LV_STATE_CHECKED);
+            if (v) {
+                lv_obj_add_state(o, LV_STATE_CHECKED);
+            } else {
+                lv_obj_remove_state(o, LV_STATE_CHECKED);
+            }
             break;
         case MIRROR_SLIDER:
             if (lv_slider_get_value(o) != v) {
                 lv_slider_set_value(o, v, LV_ANIM_OFF);
                 lv_obj_t *value = lv_obj_get_user_data(o);
-                if (value) lv_label_set_text_fmt(value, "%d%%", v);
+                if (value) {
+                    lv_label_set_text_fmt(value, "%d%%", v);
+                }
             }
             break;
         case MIRROR_DROPDOWN:
-            if (lv_dropdown_is_open(o)) continue;
-            if ((int)lv_dropdown_get_selected(o) != v)
+            if (lv_dropdown_is_open(o)) {
+                continue;
+            }
+            if ((int)lv_dropdown_get_selected(o) != v) {
                 lv_dropdown_set_selected(o, (uint32_t)v);
+            }
             break;
         case MIRROR_TEXT:
             break;                     /* handled above, before read() */
@@ -230,7 +257,10 @@ static void mirror_apply(lv_timer_t *t)
 static void mirror_gone(lv_event_t *e)
 {
     (void)e;
-    if (s_mirror_timer) { lv_timer_delete(s_mirror_timer); s_mirror_timer = NULL; }
+    if (s_mirror_timer) {
+        lv_timer_delete(s_mirror_timer);
+        s_mirror_timer = NULL;
+    }
     s_mirror_n = 0;
 }
 
@@ -238,7 +268,9 @@ static void mirror_gone(lv_event_t *e)
  * whose deletion tears the mirroring down. */
 void settings_mirror_start(lv_obj_t *parent)
 {
-    if (s_mirror_n == 0) return;
+    if (s_mirror_n == 0) {
+        return;
+    }
     if (s_mirror_timer) {
         lv_timer_delete(s_mirror_timer);
         s_mirror_timer = NULL;
@@ -250,13 +282,17 @@ void settings_mirror_start(lv_obj_t *parent)
 
 void settings_mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void))
 {
-    if (s_mirror_n >= MIRROR_MAX) return;
+    if (s_mirror_n >= MIRROR_MAX) {
+        return;
+    }
     s_mirror[s_mirror_n++] = (mirror_t){obj, kind, read, NULL};
 }
 
 void settings_mirror_add_text(lv_obj_t *label, const char *(*read)(void))
 {
-    if (s_mirror_n >= MIRROR_MAX) return;
+    if (s_mirror_n >= MIRROR_MAX) {
+        return;
+    }
     s_mirror[s_mirror_n++] = (mirror_t){label, MIRROR_TEXT, NULL, read};
 }
 
@@ -264,22 +300,52 @@ void settings_mirror_add_text(lv_obj_t *label, const char *(*read)(void))
 
 /* Readers the connections screens mirror against. They live here with the rest
  * of the table because settings_radios.c is the only other caller. */
-int settings_rd_rid(void)  { return os_radio_on(OS_RADIO_RID); }
-int settings_rd_wifi(void) { return os_radio_on(OS_RADIO_WIFI); }
-int settings_rd_bt(void)   { return os_radio_on(OS_RADIO_BT); }
-int settings_rd_mesh(void) { return os_radio_on(OS_RADIO_MESH); }
-int settings_rd_air(void)  { return os_airplane(); }
-int settings_rd_trk(void)  { return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT); }
+int settings_rd_rid(void)
+{
+    return os_radio_on(OS_RADIO_RID);
+}
+int settings_rd_wifi(void)
+{
+    return os_radio_on(OS_RADIO_WIFI);
+}
+int settings_rd_bt(void)
+{
+    return os_radio_on(OS_RADIO_BT);
+}
+int settings_rd_mesh(void)
+{
+    return os_radio_on(OS_RADIO_MESH);
+}
+int settings_rd_air(void)
+{
+    return os_airplane();
+}
+int settings_rd_trk(void)
+{
+    return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT);
+}
 
-static int rd_bright(void) { return os_power_brightness(); }
-static int rd_rotation(void) { return os_ui_rotation_mode() % 180 == 90; }
-static int rd_volume(void) { return os_audio_volume(); }
+static int rd_bright(void)
+{
+    return os_power_brightness();
+}
+static int rd_rotation(void)
+{
+    return os_ui_rotation_mode() % 180 == 90;
+}
+static int rd_volume(void)
+{
+    return os_audio_volume();
+}
 /* THE MENU'S POSITION, NOT THE ENUMERATION'S VALUE. The four modes are stored
  * in the order they were invented and read in the order a person would want
  * them -- loudest to nothing -- so everything that puts them on screen goes
  * through os_ringer_rank(). Doing it any other way is how a dropdown ends up
  * showing "Vibración" for a device that is set to sound only. */
-static int rd_ringer(void) { return os_ringer_rank(os_audio_ringer()); }
+static int rd_ringer(void)
+{
+    return os_ringer_rank(os_audio_ringer());
+}
 
 static void display_detail(lv_obj_t *root)
 {
@@ -297,15 +363,17 @@ static void display_detail(lv_obj_t *root)
     join_labels(opts, sizeof(opts), OS_POWER_TIMEOUT_LABELS, OS_POWER_TIMEOUT_COUNT);
     settings_dropdown_options(dd, opts);
     for (int i = 0; i < OS_POWER_TIMEOUT_COUNT; i++) {
-        if (OS_POWER_TIMEOUTS[i] == os_power_screen_timeout()) { lv_dropdown_set_selected(dd, i); break; }
+        if (OS_POWER_TIMEOUTS[i] == os_power_screen_timeout()) {
+            lv_dropdown_set_selected(dd, i);
+            break;
+        }
     }
     lv_obj_add_event_cb(dd, timeout_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *ro = settings_row(c, T(T_ROTATION));
     lv_obj_t *rot = settings_dropdown(ro, 130);
     char ropts[96];
-    snprintf(ropts, sizeof(ropts), "%s (0°)\n%s (90°)",
-             T(T_ROT_PORTRAIT), T(T_ROT_LANDSCAPE));
+    snprintf(ropts, sizeof(ropts), "%s (0°)\n%s (90°)", T(T_ROT_PORTRAIT), T(T_ROT_LANDSCAPE));
     settings_dropdown_options(rot, ropts);
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_mirror_add(rot, MIRROR_DROPDOWN, rd_rotation);
@@ -313,7 +381,10 @@ static void display_detail(lv_obj_t *root)
     settings_mirror_start(root);
 }
 
-static void home_detail(lv_obj_t *root) { settings_home_create(root, T(T_HOME)); }
+static void home_detail(lv_obj_t *root)
+{
+    settings_home_create(root, T(T_HOME));
+}
 
 static const int BANNER_SECS[] = {0, 3, 5, 8, 15};
 #define BANNER_OPTS ((int)(sizeof(BANNER_SECS) / sizeof(BANNER_SECS[0])))
@@ -321,7 +392,9 @@ static const int BANNER_SECS[] = {0, 3, 5, 8, 15};
 static void banner_cb(lv_event_t *e)
 {
     uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
-    if ((int)sel < BANNER_OPTS) os_notify_set_banner_seconds(BANNER_SECS[sel]);
+    if ((int)sel < BANNER_OPTS) {
+        os_notify_set_banner_seconds(BANNER_SECS[sel]);
+    }
 }
 
 /* The app id is the user data — it is a string literal owned by the app's own
@@ -329,8 +402,7 @@ static void banner_cb(lv_event_t *e)
 static void mute_cb(lv_event_t *e)
 {
     const char *app_id = (const char *)lv_event_get_user_data(e);
-    os_notify_set_app_muted(app_id,
-        !lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    os_notify_set_app_muted(app_id, !lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
 static void notifs_detail(lv_obj_t *root)
@@ -350,7 +422,9 @@ static void notifs_detail(lv_obj_t *root)
             snprintf(o, sizeof(o), "%d s", BANNER_SECS[i]);
             lv_dropdown_add_option(dd, o, (uint32_t)i);
         }
-        if (BANNER_SECS[i] == cur) lv_dropdown_set_selected(dd, (uint32_t)i);
+        if (BANNER_SECS[i] == cur) {
+            lv_dropdown_set_selected(dd, (uint32_t)i);
+        }
     }
     lv_obj_add_event_cb(dd, banner_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -368,10 +442,14 @@ static void notifs_detail(lv_obj_t *root)
     int shown = 0;
     for (int i = 0; i < os_app_count(); i++) {
         const os_app_t *a = os_app_at(i);
-        if (a == NULL || !a->notifies) continue;
+        if (a == NULL || !a->notifies) {
+            continue;
+        }
         lv_obj_t *row = settings_row(c, a->name ? a->name() : a->id);
         lv_obj_t *sw = lv_switch_create(row);
-        if (!os_notify_app_muted(a->id)) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        if (!os_notify_app_muted(a->id)) {
+            lv_obj_add_state(sw, LV_STATE_CHECKED);
+        }
         lv_obj_add_event_cb(sw, mute_cb, LV_EVENT_VALUE_CHANGED, (void *)a->id);
         shown++;
     }
@@ -415,7 +493,9 @@ static void language_detail(lv_obj_t *root)
 static void dd_fit_cb(void *p)
 {
     lv_obj_t *list = (lv_obj_t *)p;
-    if (list == NULL || !lv_obj_is_in_widget_tree(list)) return;
+    if (list == NULL || !lv_obj_is_in_widget_tree(list)) {
+        return;
+    }
 
     lv_obj_update_layout(list);
     const int32_t sw = lv_display_get_horizontal_resolution(NULL);
@@ -428,8 +508,12 @@ static void dd_fit_cb(void *p)
         lv_obj_update_layout(list);
     }
     int32_t x = lv_obj_get_x(list);
-    if (x + w > sw - margin) x = sw - margin - w;
-    if (x < margin) x = margin;
+    if (x + w > sw - margin) {
+        x = sw - margin - w;
+    }
+    if (x < margin) {
+        x = margin;
+    }
     lv_obj_set_x(list, x);
 }
 
@@ -465,7 +549,9 @@ lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width)
 void settings_dropdown_options(lv_obj_t *dd, const char *opts)
 {
     lv_dropdown_set_options(dd, opts);
-    if (opts == NULL) return;
+    if (opts == NULL) {
+        return;
+    }
 
     /* MEASURED WITH A THROWAWAY LABEL, not with lv_text_get_width(): that one
      * lives in lv_text_private.h, and reaching into LVGL's internals to lay
@@ -488,8 +574,12 @@ void settings_dropdown_options(lv_obj_t *dd, const char *opts)
         lv_label_set_text(probe, one);
         lv_obj_update_layout(probe);
         const int32_t w = lv_obj_get_width(probe);
-        if (w > widest) widest = w;
-        if (!nl) break;
+        if (w > widest) {
+            widest = w;
+        }
+        if (!nl) {
+            break;
+        }
         p = nl + 1;
     }
 
@@ -499,24 +589,32 @@ void settings_dropdown_options(lv_obj_t *dd, const char *opts)
     const int32_t arrow = lv_obj_get_width(probe);
     lv_obj_delete(probe);
 
-    const int32_t pad = lv_obj_get_style_pad_left(dd, LV_PART_MAIN)
-                      + lv_obj_get_style_pad_right(dd, LV_PART_MAIN);
+    const int32_t pad =
+        lv_obj_get_style_pad_left(dd, LV_PART_MAIN) + lv_obj_get_style_pad_right(dd, LV_PART_MAIN);
     int32_t want = widest + arrow + 12 + pad;
 
     /* Never past half the screen: beyond that the row's label has nowhere to
      * go, and a value that long belongs on its own line. */
     const int32_t cap = lv_display_get_horizontal_resolution(NULL) / 2;
-    if (want > cap) want = cap;
-    if (want > lv_obj_get_width(dd)) lv_obj_set_width(dd, want);
+    if (want > cap) {
+        want = cap;
+    }
+    if (want > lv_obj_get_width(dd)) {
+        lv_obj_set_width(dd, want);
+    }
 }
 
 static lv_obj_t *s_name_ta;
 
 static void name_save_cb(lv_event_t *e)
 {
-    if (!s_name_ta) return;
+    if (!s_name_ta) {
+        return;
+    }
     const char *n = lv_textarea_get_text(s_name_ta);
-    if (!n || !n[0]) return;
+    if (!n || !n[0]) {
+        return;
+    }
     bool ok = os_setup_set_device_name(n);
     settings_feedback(lv_event_get_target(e), settings_q(ok ? Q_NAME_SAVED : Q_ERROR), !ok);
 }
@@ -592,7 +690,10 @@ static void about_detail(lv_obj_t *root)
     }
 }
 
-static void lock_detail(lv_obj_t *root) { settings_lock_create(root, T(T_LOCK)); }
+static void lock_detail(lv_obj_t *root)
+{
+    settings_lock_create(root, T(T_LOCK));
+}
 
 /* network_detail() lived here: four rows, cable only, no toggle, no speed, and
  * a snapshot that never updated. It is settings_net.c now -- both transports,
@@ -622,12 +723,15 @@ static void weekstart_cb(lv_event_t *e)
 {
     static const int PREF[3] = {-1, 0, 6};
     uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i < 3) os_time_set_week_start(PREF[i]);
+    if (i < 3) {
+        os_time_set_week_start(PREF[i]);
+    }
 }
 static const char *clock_preview(void)
 {
     static char text[128];
-    char clock[32], date[80];
+    char clock[32];
+    char date[80];
     os_time_clock(clock, sizeof clock);
     os_time_date(date, sizeof date);
     snprintf(text, sizeof text, "%s · %s", clock, date);
@@ -642,7 +746,9 @@ static void datetime_detail(lv_obj_t *root)
     settings_mirror_add_text(preview, clock_preview);
     lv_obj_t *cr = settings_row(c, settings_d(D_CLOCK24));
     lv_obj_t *sw = lv_switch_create(cr);
-    if (os_time_is_24h()) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    if (os_time_is_24h()) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(sw, clock24_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *tr = settings_row(c, settings_d(D_TIMEZONE));
@@ -651,7 +757,9 @@ static void datetime_detail(lv_obj_t *root)
     zopts[0] = '\0';
     for (int i = 0; i < os_time_zone_count(); i++) {
         strlcat(zopts, os_time_zone_label(i), sizeof(zopts));
-        if (i + 1 < os_time_zone_count()) strlcat(zopts, "\n", sizeof(zopts));
+        if (i + 1 < os_time_zone_count()) {
+            strlcat(zopts, "\n", sizeof(zopts));
+        }
     }
     settings_dropdown_options(tz, zopts);
     for (int i = 0; i < os_time_zone_count(); i++) {
@@ -679,15 +787,28 @@ static void datetime_detail(lv_obj_t *root)
      * write a weekday mid-sentence — but this is a menu entry, not a sentence,
      * so the first letter is raised. UTF-8 safe: every one of these starts with
      * an ASCII letter in all six languages. */
-    char mon[24], sun[24];
+    char mon[24];
+    char sun[24];
     strlcpy(mon, os_time_weekday_name(0), sizeof(mon));
     strlcpy(sun, os_time_weekday_name(6), sizeof(sun));
-    if (mon[0] >= 'a' && mon[0] <= 'z') mon[0] = (char)(mon[0] - 'a' + 'A');
-    if (sun[0] >= 'a' && sun[0] <= 'z') sun[0] = (char)(sun[0] - 'a' + 'A');
+    if (mon[0] >= 'a' && mon[0] <= 'z') {
+        mon[0] = (char)(mon[0] - 'a' + 'A');
+    }
+    if (sun[0] >= 'a' && sun[0] <= 'z') {
+        sun[0] = (char)(sun[0] - 'a' + 'A');
+    }
     snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", settings_d(D_WK_AUTO), mon, sun);
     settings_dropdown_options(ws, wopts);
     int pref = os_time_week_start_pref();
-    lv_dropdown_set_selected(ws, pref == 0 ? 1 : (pref == 6 ? 2 : 0));
+    uint32_t selected;
+    if (pref == 0) {
+        selected = 1;
+    } else if (pref == 6) {
+        selected = 2;
+    } else {
+        selected = 0;
+    }
+    lv_dropdown_set_selected(ws, selected);
     lv_obj_add_event_cb(ws, weekstart_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_mirror_start(root);
 }
@@ -696,9 +817,15 @@ static void datetime_detail(lv_obj_t *root)
 
 static void fmt_minutes(int mins, char *out, size_t n)
 {
-    if (mins < 0) { strlcpy(out, "\xE2\x80\x94", n); return; }  /* em dash */
-    if (mins < 60) snprintf(out, n, "%d min", mins);
-    else snprintf(out, n, "%dh %02dm", mins / 60, mins % 60);
+    if (mins < 0) {
+        strlcpy(out, "\xE2\x80\x94", n);
+        return;
+    }  /* em dash */
+    if (mins < 60) {
+        snprintf(out, n, "%d min", mins);
+    } else {
+        snprintf(out, n, "%dh %02dm", mins / 60, mins % 60);
+    }
 }
 
 static int64_t battery_last_full(void)
@@ -741,29 +868,35 @@ static lv_timer_t *s_bat_tick;
 
 static void bat_set(lv_obj_t *l, const char *t)
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+    if (l && strcmp(lv_label_get_text(l), t) != 0) {
+        lv_label_set_text(l, t);
+    }
 }
 
 /* Amber below a fifth, green on a cable, and the ordinary blue otherwise.
  * The bar is the one thing on the screen read from across a table. */
 static uint32_t bat_colour(const board_battery_t *b)
 {
-    if (b->external) return 0x2f9e44;
+    if (b->external) {
+        return 0x2f9e44;
+    }
     return b->percent >= 0 && b->percent <= 20 ? 0xf0b429 : 0x4c8dff;
 }
 
 static void bat_refresh(void)
 {
     board_battery_t b;
-    if (!board_battery_read(&b) || !b.present) return;
+    if (!board_battery_read(&b) || !b.present) {
+        return;
+    }
 
-    char v[48], t[24];
+    char v[48];
+    char t[24];
 
     snprintf(v, sizeof v, "%d", b.percent);
     bat_set(s_bat_pc, v);
     if (s_bat_bar) {
-        lv_obj_set_width(s_bat_bar, LV_PCT(b.percent < 0 ? 0 :
-                                           (b.percent > 100 ? 100 : b.percent)));
+        lv_obj_set_width(s_bat_bar, LV_PCT(b.percent < 0 ? 0 : (b.percent > 100 ? 100 : b.percent)));
         lv_obj_set_style_bg_color(s_bat_bar, lv_color_hex(bat_colour(&b)), LV_PART_MAIN);
     }
 
@@ -772,17 +905,22 @@ static void bat_refresh(void)
      * on a charger tells you it is running down; a cable with nothing going in
      * short of full is the fourth -- the seconds before board.cpp decides the
      * battery is switched off -- and it must not read "Charging". */
-    const char *status = b.full     ? settings_d(D_FULL)
-                       : b.charging ? settings_d(D_CHARGING)
-                       : b.external ? settings_d(D_BAT_ON_CABLE)
-                                    : settings_d(D_DISCHARGING);
+    const char *status;
+    if (b.full) {
+        status = settings_d(D_FULL);
+    } else if (b.charging) {
+        status = settings_d(D_CHARGING);
+    } else if (b.external) {
+        status = settings_d(D_BAT_ON_CABLE);
+    } else {
+        status = settings_d(D_DISCHARGING);
+    }
     fmt_minutes(b.minutes_left, t, sizeof t);
     if (b.minutes_left < 0) {
         snprintf(v, sizeof v, "%s", status);
     } else {
         char tail[32];
-        snprintf(tail, sizeof tail,
-                 b.charging ? settings_d(D_BAT_TILL_FULL) : settings_d(D_BAT_LEFT), t);
+        snprintf(tail, sizeof tail, b.charging ? settings_d(D_BAT_TILL_FULL) : settings_d(D_BAT_LEFT), t);
         snprintf(v, sizeof v, "%s \xC2\xB7 %s", status, tail);
     }
     bat_set(s_bat_state, v);
@@ -792,26 +930,47 @@ static void bat_refresh(void)
     /* The label changes with the direction, not the row: a number that swaps
      * places when a cable goes in is a number you have to find again. */
     bat_set(s_bat_cur_k, settings_d(b.charging ? D_BAT_IN : D_BAT_DRAW));
-    if (b.current_ma < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
-    else snprintf(v, sizeof v, "%s%d mA", b.charging ? "+ " : "", b.current_ma);
+    if (b.current_ma < 0) {
+        snprintf(v, sizeof v, "\xE2\x80\x94");
+    } else {
+        snprintf(v, sizeof v, "%s%d mA", b.charging ? "+ " : "", b.current_ma);
+    }
     bat_set(s_bat_cur, v);
 
-    if (b.power_mw < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
-    else if (b.power_mw >= 1000) snprintf(v, sizeof v, "%d.%02d W",
-                                          b.power_mw / 1000, (b.power_mw % 1000) / 10);
-    else snprintf(v, sizeof v, "%d mW", b.power_mw);
+    if (b.power_mw < 0) {
+        snprintf(v, sizeof v, "\xE2\x80\x94");
+    } else if (b.power_mw >= 1000) {
+        snprintf(v, sizeof v, "%d.%02d W", b.power_mw / 1000, (b.power_mw % 1000) / 10);
+    } else {
+        snprintf(v, sizeof v, "%d mW", b.power_mw);
+    }
     bat_set(s_bat_pw, v);
 
-    if (b.voltage_mv < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
-    else snprintf(v, sizeof v, "%d.%02d V", b.voltage_mv / 1000, (b.voltage_mv % 1000) / 10);
+    if (b.voltage_mv < 0) {
+        snprintf(v, sizeof v, "\xE2\x80\x94");
+    } else {
+        snprintf(v, sizeof v, "%d.%02d V", b.voltage_mv / 1000, (b.voltage_mv % 1000) / 10);
+    }
     bat_set(s_bat_v, v);
 
-    if (!b.has_temp) snprintf(v, sizeof v, "\xE2\x80\x94");
-    else snprintf(v, sizeof v, "%d.%d \xC2\xB0""C", b.temp_c10 / 10, abs(b.temp_c10 % 10));
+    if (!b.has_temp) {
+        snprintf(v, sizeof v, "\xE2\x80\x94");
+    } else {
+        snprintf(v, sizeof v,
+            "%d.%d \xC2\xB0"
+            "C",
+            b.temp_c10 / 10, abs(b.temp_c10 % 10));
+    }
     bat_set(s_bat_t, v);
 
-    if (b.health >= 0) { snprintf(v, sizeof v, "%d%%", b.health); bat_set(s_bat_health, v); }
-    if (b.cycles >= 0) { snprintf(v, sizeof v, "%d", b.cycles);   bat_set(s_bat_cycles, v); }
+    if (b.health >= 0) {
+        snprintf(v, sizeof v, "%d%%", b.health);
+        bat_set(s_bat_health, v);
+    }
+    if (b.cycles >= 0) {
+        snprintf(v, sizeof v, "%d", b.cycles);
+        bat_set(s_bat_cycles, v);
+    }
     /* Full charge capacity is what it holds TODAY, which is the number that
      * makes "health" mean something instead of being a bare percentage. */
     if (b.capacity_mah >= 0 && b.full_mah > 0) {
@@ -820,12 +979,19 @@ static void bat_refresh(void)
     }
 }
 
-static void bat_tick(lv_timer_t *t) { (void)t; bat_refresh(); }
+static void bat_tick(lv_timer_t *t)
+{
+    (void)t;
+    bat_refresh();
+}
 
 static void bat_gone(lv_event_t *e)
 {
     (void)e;
-    if (s_bat_tick) { lv_timer_delete(s_bat_tick); s_bat_tick = NULL; }
+    if (s_bat_tick) {
+        lv_timer_delete(s_bat_tick);
+        s_bat_tick = NULL;
+    }
     s_bat_pc = s_bat_bar = s_bat_state = s_bat_src = NULL;
     s_bat_cur_k = s_bat_cur = s_bat_pw = s_bat_v = s_bat_t = NULL;
     s_bat_health = s_bat_cycles = s_bat_cap = NULL;
@@ -867,8 +1033,7 @@ static void battery_detail(lv_obj_t *root)
     lv_obj_set_width(big, LV_PCT(100));
     lv_obj_set_height(big, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(big, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(big, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END,
-                          LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_align(big, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(big, 3, LV_PART_MAIN);
 
     s_bat_pc = lv_label_create(big);
@@ -913,21 +1078,24 @@ static void battery_detail(lv_obj_t *root)
     s_bat_src = settings_value_row(now, settings_d(D_BAT_SOURCE), "");
     s_bat_cur = settings_value_row(now, settings_d(D_BAT_DRAW), "");
     s_bat_cur_k = row_key_of(s_bat_cur);
-    s_bat_pw  = settings_value_row(now, settings_d(D_BAT_POWER), "");
-    s_bat_v   = settings_value_row(now, settings_d(D_BAT_VOLT), "");
-    s_bat_t   = settings_value_row(now, settings_d(D_BAT_TEMP), "");
+    s_bat_pw = settings_value_row(now, settings_d(D_BAT_POWER), "");
+    s_bat_v = settings_value_row(now, settings_d(D_BAT_VOLT), "");
+    s_bat_t = settings_value_row(now, settings_d(D_BAT_TEMP), "");
 
     /* --- and what the pack is, which barely moves ------------------------ */
     settings_group_head(root, settings_d(D_BAT_PACK));
     lv_obj_t *pack = settings_card(root);
     s_bat_health = settings_value_row(pack, settings_d(D_HEALTH), "\xE2\x80\x94");
     s_bat_cycles = settings_value_row(pack, settings_d(D_CYCLES), "\xE2\x80\x94");
-    s_bat_cap    = settings_value_row(pack, settings_d(D_BAT_CAP), "\xE2\x80\x94");
+    s_bat_cap = settings_value_row(pack, settings_d(D_BAT_CAP), "\xE2\x80\x94");
 
     char v[40];
     int64_t ts = battery_last_full();
-    if (ts > 1700000000) os_time_stamp((long long)ts, v, sizeof(v));
-    else                 strlcpy(v, settings_d(D_UNKNOWN), sizeof v);
+    if (ts > 1700000000) {
+        os_time_stamp((long long)ts, v, sizeof(v));
+    } else {
+        strlcpy(v, settings_d(D_UNKNOWN), sizeof v);
+    }
     settings_info_row(pack, settings_d(D_LASTFULL), v);
 
     bat_refresh();
@@ -973,19 +1141,25 @@ static void kbd_rot_cb(lv_event_t *e)
  * dark LEDs explains nothing. */
 static void kbd_legend_fill(os_kbdled_mode_t mode)
 {
-    if (!s_kbd_legend) return;
-    const char *radio[3] = { "NFC", "Sub-GHz", settings_d(D_KBD_L_24) };
-    const char *keys[3]  = { settings_d(D_KBD_L_CAPS), "Fn", "Alt" };
+    if (!s_kbd_legend) {
+        return;
+    }
+    const char *radio[3] = {"NFC", "Sub-GHz", settings_d(D_KBD_L_24)};
+    const char *keys[3] = {settings_d(D_KBD_L_CAPS), "Fn", "Alt"};
     const char *const *txt = mode == OS_KBDLED_KEYS ? keys : radio;
-    for (int i = 0; i < 3; i++) lv_label_set_text(s_kbd_legend_l[i], txt[i]);
-    if (mode == OS_KBDLED_OFF) lv_obj_set_hidden(s_kbd_legend, true);
-    else                       lv_obj_set_hidden(s_kbd_legend, false);
+    for (int i = 0; i < 3; i++) {
+        lv_label_set_text(s_kbd_legend_l[i], txt[i]);
+    }
+    if (mode == OS_KBDLED_OFF) {
+        lv_obj_set_hidden(s_kbd_legend, true);
+    } else {
+        lv_obj_set_hidden(s_kbd_legend, false);
+    }
 }
 
 static void kbd_led_cb(lv_event_t *e)
 {
-    const os_kbdled_mode_t m =
-        (os_kbdled_mode_t)lv_dropdown_get_selected(lv_event_get_target(e));
+    const os_kbdled_mode_t m = (os_kbdled_mode_t)lv_dropdown_get_selected(lv_event_get_target(e));
     os_kbdled_set_mode(m);
     kbd_legend_fill(m);
 }
@@ -999,29 +1173,47 @@ static void kbd_refresh(void)
      * parked low, and nothing else would ever set it. */
     static bool was;
     const bool here = board_keyboard_probe();
-    if (here && !was) os_power_kbd_apply();
+    if (here && !was) {
+        os_power_kbd_apply();
+    }
     was = here;
-    if (s_kbd_state)
+    if (s_kbd_state) {
         lv_label_set_text(s_kbd_state, settings_d(here ? D_KBD_PRESENT : D_KBD_ABSENT));
+    }
     settings_group_visible(s_kbd_card, here);
-    lv_obj_t *const with[] = { s_kbd_card, s_kbd_keys };
+    lv_obj_t *const with[] = {s_kbd_card, s_kbd_keys};
     for (int i = 0; i < 2; i++) {
-        if (!with[i]) continue;
-        if (here) lv_obj_set_hidden(with[i], false);
-        else      lv_obj_set_hidden(with[i], true);
+        if (!with[i]) {
+            continue;
+        }
+        if (here) {
+            lv_obj_set_hidden(with[i], false);
+        } else {
+            lv_obj_set_hidden(with[i], true);
+        }
     }
     if (s_kbd_none) {
-        if (here) lv_obj_set_hidden(s_kbd_none, true);
-        else      lv_obj_set_hidden(s_kbd_none, false);
+        if (here) {
+            lv_obj_set_hidden(s_kbd_none, true);
+        } else {
+            lv_obj_set_hidden(s_kbd_none, false);
+        }
     }
 }
 
-static void kbd_tick(lv_timer_t *t) { (void)t; kbd_refresh(); }
+static void kbd_tick(lv_timer_t *t)
+{
+    (void)t;
+    kbd_refresh();
+}
 
 static void kbd_gone(lv_event_t *e)
 {
     (void)e;
-    if (s_kbd_tick) { lv_timer_delete(s_kbd_tick); s_kbd_tick = NULL; }
+    if (s_kbd_tick) {
+        lv_timer_delete(s_kbd_tick);
+        s_kbd_tick = NULL;
+    }
     s_kbd_state = s_kbd_card = s_kbd_keys = s_kbd_none = NULL;
     s_kbd_legend = NULL;
 }
@@ -1041,9 +1233,8 @@ static void keyboard_detail(lv_obj_t *root)
     lv_obj_t *md = settings_dropdown(mr, 170);
     {
         char opts[128];
-        const char *items[3] = { settings_d(D_KBD_M_SCREEN),
-                                 settings_d(D_KBD_M_PHYS),
-                                 settings_d(D_KBD_M_BOTH) };
+        const char *items[3] = {
+            settings_d(D_KBD_M_SCREEN), settings_d(D_KBD_M_PHYS), settings_d(D_KBD_M_BOTH)};
         join_labels(opts, sizeof opts, items, 3);
         settings_dropdown_options(md, opts);
     }
@@ -1052,7 +1243,9 @@ static void keyboard_detail(lv_obj_t *root)
 
     lv_obj_t *rr = settings_row(c, settings_d(D_KBD_ROT));
     lv_obj_t *rsw = lv_switch_create(rr);
-    if (os_ui_keyboard_landscape()) lv_obj_add_state(rsw, LV_STATE_CHECKED);
+    if (os_ui_keyboard_landscape()) {
+        lv_obj_add_state(rsw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(rsw, kbd_rot_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     s_kbd_card = settings_card(root);
@@ -1066,9 +1259,7 @@ static void keyboard_detail(lv_obj_t *root)
     lv_obj_t *ld = settings_dropdown(lr, 170);
     {
         char opts[128];
-        const char *items[3] = { settings_d(D_KBD_L_RADIO),
-                                 settings_d(D_KBD_L_KEYS),
-                                 settings_d(D_KBD_L_OFF) };
+        const char *items[3] = {settings_d(D_KBD_L_RADIO), settings_d(D_KBD_L_KEYS), settings_d(D_KBD_L_OFF)};
         join_labels(opts, sizeof opts, items, 3);
         settings_dropdown_options(ld, opts);
     }
@@ -1077,13 +1268,12 @@ static void keyboard_detail(lv_obj_t *root)
 
     /* The legend, right-aligned under the choice it explains: a dot in each
      * LED's colour, left to right as they sit on the accessory. */
-    static const uint32_t LED_RGB[3] = { 0x3fb950, 0xf85149, 0xf0883e };
+    static const uint32_t LED_RGB[3] = {0x3fb950, 0xf85149, 0xf0883e};
     s_kbd_legend = lv_obj_create(s_kbd_card);
     lv_obj_remove_style_all(s_kbd_legend);
     lv_obj_set_size(s_kbd_legend, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_kbd_legend, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_kbd_legend, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(s_kbd_legend, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(s_kbd_legend, 28, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(s_kbd_legend, 14, LV_PART_MAIN);
     lv_obj_set_scrollable(s_kbd_legend, false);
@@ -1092,8 +1282,7 @@ static void keyboard_detail(lv_obj_t *root)
         lv_obj_remove_style_all(item);
         lv_obj_set_size(item, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(item, 10, LV_PART_MAIN);
         lv_obj_set_scrollable(item, false);
         lv_obj_set_clickable(item, false);
@@ -1154,8 +1343,7 @@ static void reset_do_cb(lv_event_t *e)
     board_restart();
 }
 
-static lv_obj_t *reset_label(lv_obj_t *parent, const char *text,
-                             const lv_font_t *font, uint32_t color)
+static lv_obj_t *reset_label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *label = lv_label_create(parent);
     lv_label_set_text(label, text);
@@ -1166,8 +1354,8 @@ static lv_obj_t *reset_label(lv_obj_t *parent, const char *text,
     return label;
 }
 
-static lv_obj_t *reset_button(lv_obj_t *parent, const char *text, int height,
-                              uint32_t color, lv_event_cb_t cb)
+static lv_obj_t *reset_button(
+    lv_obj_t *parent, const char *text, int height, uint32_t color, lv_event_cb_t cb)
 {
     lv_obj_t *btn = lv_button_create(parent);
     lv_obj_set_size(btn, LV_PCT(100), height);
@@ -1188,8 +1376,7 @@ static void reset_cancel_cb(lv_event_t *e)
 
 static void reset_actions_layout(lv_obj_t *row)
 {
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     lv_obj_set_flex_flow(row, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); ++i) {
         lv_obj_t *btn = lv_obj_get_child(row, i);
@@ -1227,8 +1414,8 @@ static void reset_detail(lv_obj_t *root)
     lv_obj_set_style_pad_all(card, 24, LV_PART_MAIN);
     reset_label(card, settings_d(D_RESET_WARN), &aether_font_26, 0xe6edf3);
     settings_hint(root, settings_d(D_RESET_KEEP));
-    lv_obj_t *btn = reset_button(settings_page_parent(root), settings_d(D_RESET_BTN), OS_TOUCH_COMFY,
-                                 0xda3633, reset_ask_cb);
+    lv_obj_t *btn = reset_button(
+        settings_page_parent(root), settings_d(D_RESET_BTN), OS_TOUCH_COMFY, 0xda3633, reset_ask_cb);
     lv_obj_set_style_margin_top(btn, 16, LV_PART_MAIN);
 }
 
@@ -1242,8 +1429,11 @@ static void tile_zooms(const char *dir, char *out, size_t cap);
 static void gb(uint64_t bytes, char *out, size_t n)
 {
     double g = (double)bytes / (1024.0 * 1024.0 * 1024.0);
-    if (g >= 1.0) snprintf(out, n, "%.1f GB", g);
-    else snprintf(out, n, "%.0f MB", (double)bytes / (1024.0 * 1024.0));
+    if (g >= 1.0) {
+        snprintf(out, n, "%.1f GB", g);
+    } else {
+        snprintf(out, n, "%.0f MB", (double)bytes / (1024.0 * 1024.0));
+    }
 }
 
 /* --- the internal partition, and taking a broom to it ---------------------
@@ -1256,24 +1446,28 @@ static void gb(uint64_t bytes, char *out, size_t n)
 /* Days for each cutoff, matching the dropdown below. A month is 30 days: this
  * decides what to delete, not what to put in a contract. */
 static const int PRUNE_DAYS[] = {30, 90, 180, 365};
-static const int PRUNE_IDS[]  = {D_P_1M, D_P_3M, D_P_6M, D_P_1Y};
+static const int PRUNE_IDS[] = {D_P_1M, D_P_3M, D_P_6M, D_P_1Y};
 
 static lv_obj_t *s_prune_dd;
 static lv_obj_t *s_prune_btn;
-static int       s_prune_n = -1;      /* -1 = not counted yet */
+static int s_prune_n = -1;      /* -1 = not counted yet */
 
 static void prune_label(void)
 {
-    if (!s_prune_btn) return;
+    if (!s_prune_btn) {
+        return;
+    }
     lv_obj_t *l = lv_obj_get_child(s_prune_btn, 0);
     char b[64];
-    if (s_prune_n < 0)       snprintf(b, sizeof b, "%s", settings_d(D_PRUNE_CHECK));
-    else if (s_prune_n == 0) snprintf(b, sizeof b, "%s", settings_d(D_PRUNE_NONE));
-    else                     snprintf(b, sizeof b, settings_d(D_PRUNE_N), s_prune_n);
+    if (s_prune_n < 0) {
+        snprintf(b, sizeof b, "%s", settings_d(D_PRUNE_CHECK));
+    } else if (s_prune_n == 0) {
+        snprintf(b, sizeof b, "%s", settings_d(D_PRUNE_NONE));
+    } else {
+        snprintf(b, sizeof b, settings_d(D_PRUNE_N), s_prune_n);
+    }
     lv_label_set_text(l, b);
-    lv_obj_set_style_bg_color(s_prune_btn,
-                              lv_color_hex(s_prune_n > 0 ? 0xda3633 : 0x30363d),
-                              LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_prune_btn, lv_color_hex(s_prune_n > 0 ? 0xda3633 : 0x30363d), LV_PART_MAIN);
 }
 
 static void prune_cutoff_cb(lv_event_t *e)
@@ -1298,7 +1492,9 @@ static void prune_cb(lv_event_t *e)
         prune_label();
         return;
     }
-    if (s_prune_n == 0) return;
+    if (s_prune_n == 0) {
+        return;
+    }
 
     int gone = svc_calendar_prune(days);
     char b[64];
@@ -1313,25 +1509,27 @@ static void internal_storage(lv_obj_t *root)
     settings_group_head(root, settings_d(D_INTERNAL));
     lv_obj_t *c = settings_card(root);
 
-    size_t total = 0, used = 0;
+    size_t total = 0;
+    size_t used = 0;
     os_store_usage(&total, &used);
     char v[32];
-    gb(total, v, sizeof v);          settings_info_row(c, settings_d(D_SD_TOTAL), v);
-    gb(used, v, sizeof v);           settings_info_row(c, settings_d(D_SD_USED), v);
-    gb(total - used, v, sizeof v);   settings_info_row(c, settings_d(D_SD_FREE), v);
+    gb(total, v, sizeof v);
+    settings_info_row(c, settings_d(D_SD_TOTAL), v);
+    gb(used, v, sizeof v);
+    settings_info_row(c, settings_d(D_SD_USED), v);
+    gb(total - used, v, sizeof v);
+    settings_info_row(c, settings_d(D_SD_FREE), v);
 
     lv_obj_t *bar = lv_bar_create(c);
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, 8);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(os_store_low() ? 0xda3633 : 0x2f9e44),
-                              LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(os_store_low() ? 0xda3633 : 0x2f9e44), LV_PART_INDICATOR);
     lv_bar_set_range(bar, 0, 100);
     lv_bar_set_value(bar, total ? (int32_t)((used * 100) / total) : 0, LV_ANIM_OFF);
 
     char items[64];
-    snprintf(items, sizeof items, settings_d(D_INT_ITEMS),
-             app_contacts_count(), svc_calendar_count());
+    snprintf(items, sizeof items, settings_d(D_INT_ITEMS), app_contacts_count(), svc_calendar_count());
     lv_obj_t *it = settings_note_create(c);
     lv_label_set_text(it, items);
     lv_obj_set_style_text_color(it, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -1358,7 +1556,9 @@ static void internal_storage(lv_obj_t *root)
 
     char opts[128] = "";
     for (unsigned i = 0; i < sizeof PRUNE_DAYS / sizeof PRUNE_DAYS[0]; i++) {
-        if (i) strncat(opts, "\n", sizeof opts - strlen(opts) - 1);
+        if (i) {
+            strncat(opts, "\n", sizeof opts - strlen(opts) - 1);
+        }
         strncat(opts, settings_d(PRUNE_IDS[i]), sizeof opts - strlen(opts) - 1);
     }
     s_prune_dd = settings_dropdown(rowo, 150);
@@ -1389,16 +1589,20 @@ static void internal_storage(lv_obj_t *root)
 static void storage_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root, T(T_STORAGE));
-    uint64_t total = 0, freeb = 0;
+    uint64_t total = 0;
+    uint64_t freeb = 0;
     if (!board_sd_usage(&total, &freeb)) {
         settings_info_row(c, "microSD", settings_d(D_SD_NONE));
         internal_storage(root);      /* the internal half does not need a card */
         return;
     }
     char v[32];
-    gb(total, v, sizeof(v));            settings_info_row(c, settings_d(D_SD_TOTAL), v);
-    gb(total - freeb, v, sizeof(v));    settings_info_row(c, settings_d(D_SD_USED), v);
-    gb(freeb, v, sizeof(v));            settings_info_row(c, settings_d(D_SD_FREE), v);
+    gb(total, v, sizeof(v));
+    settings_info_row(c, settings_d(D_SD_TOTAL), v);
+    gb(total - freeb, v, sizeof(v));
+    settings_info_row(c, settings_d(D_SD_USED), v);
+    gb(freeb, v, sizeof(v));
+    settings_info_row(c, settings_d(D_SD_FREE), v);
 
     lv_obj_t *bar = lv_bar_create(c);
     lv_obj_set_width(bar, LV_PCT(100));
@@ -1414,13 +1618,16 @@ static void storage_detail(lv_obj_t *root)
      * is thousands of files and this is not free. */
     settings_group_head(root, settings_d(D_SD_BREAKDOWN));
     lv_obj_t *bc = settings_card(root);
-    static const struct { int id; const char *dir; } WHERE[] = {
-        {D_SD_TILES,  OS_SD_MAPS},
+    static const struct {
+        int id;
+        const char *dir;
+    } WHERE[] = {
+        {D_SD_TILES, OS_SD_MAPS},
         {D_SD_PHOTOS, OS_SD_DCIM},
-        {D_SD_MUSIC,  OS_SD_MUSIC},
-        {D_SD_RECS,   OS_SD_RECORDINGS},
-        {D_SD_MESH,   OS_SD_MESH},
-        {D_SD_NOTES,  OS_SD_NOTES},
+        {D_SD_MUSIC, OS_SD_MUSIC},
+        {D_SD_RECS, OS_SD_RECORDINGS},
+        {D_SD_MESH, OS_SD_MESH},
+        {D_SD_NOTES, OS_SD_NOTES},
     };
     /* A BUDGET PER DIRECTORY, because one of them can be a million files.
      *
@@ -1436,25 +1643,32 @@ static void storage_detail(lv_obj_t *root)
          * before leaving signal anyway. The other five are small enough to
          * measure and their sizes are what this screen is for. */
         if (WHERE[i].id == D_SD_TILES) {
-            char z[64], zd[256];
+            char z[64];
+            char zd[256];
             snprintf(zd, sizeof zd, "%s/%s", OS_SD_MAPS, svc_tiles_source());
             tile_zooms(zd, z, sizeof z);
-            if (z[0]) settings_info_row(bc, settings_d(WHERE[i].id), z);
+            if (z[0]) {
+                settings_info_row(bc, settings_d(WHERE[i].id), z);
+            }
             continue;
         }
         bool complete = true;
-        const size_t b = os_storage_dir_bytes_within(WHERE[i].dir, 250, NULL,
-                                                     &complete);
+        const size_t b = os_storage_dir_bytes_within(WHERE[i].dir, 250, NULL, &complete);
         /* A directory that holds nothing is not listed. Six rows of "0 B" on a
          * fresh card says nothing and hides the one row that matters. */
-        if (b == 0) continue;
-        char sz[40], row[48];
+        if (b == 0) {
+            continue;
+        }
+        char sz[40];
+        char row[48];
         os_storage_format_bytes(b, sz, sizeof sz);
         snprintf(row, sizeof row, "%s%s", complete ? "" : "≥ ", sz);
         settings_info_row(bc, settings_d(WHERE[i].id), row);
     }
 
-    if (!lv_obj_get_child_count(bc)) settings_group_visible(bc, false);
+    if (!lv_obj_get_child_count(bc)) {
+        settings_group_visible(bc, false);
+    }
 
     internal_storage(root);
 }
@@ -1470,7 +1684,9 @@ static void volume_cb(lv_event_t *e)
 static void ringer_cb(lv_event_t *e)
 {
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i < OS_RINGER_COUNT) os_audio_set_ringer(OS_RINGER_ORDER[i]);
+    if (i < OS_RINGER_COUNT) {
+        os_audio_set_ringer(OS_RINGER_ORDER[i]);
+    }
 }
 static void haptic_en_cb(lv_event_t *e)
 {
@@ -1504,9 +1720,8 @@ static void sound_detail(lv_obj_t *root)
      * sound and does not buzz -- and it is only expressible because the sound
      * and the buzz now ask the ringer separately. */
     char opts[192];
-    snprintf(opts, sizeof(opts), "%s\n%s\n%s\n%s",
-             settings_d(D_R_SOUND), settings_d(D_R_SOUND_ONLY),
-             settings_d(D_R_VIB), settings_d(D_R_SIL));
+    snprintf(opts, sizeof(opts), "%s\n%s\n%s\n%s", settings_d(D_R_SOUND), settings_d(D_R_SOUND_ONLY),
+        settings_d(D_R_VIB), settings_d(D_R_SIL));
     settings_dropdown_options(rd, opts);
     lv_dropdown_set_selected(rd, (uint32_t)os_ringer_rank(os_audio_ringer()));
     lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1526,12 +1741,16 @@ static void sound_detail(lv_obj_t *root)
 
     lv_obj_t *hr = settings_row(c, settings_d(D_HAPTIC));
     lv_obj_t *hsw = lv_switch_create(hr);
-    if (os_haptic_enabled()) lv_obj_add_state(hsw, LV_STATE_CHECKED);
+    if (os_haptic_enabled()) {
+        lv_obj_add_state(hsw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(hsw, haptic_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *kr = settings_row(c, settings_d(D_HAPTIC_KEYS));
     lv_obj_t *ksw = lv_switch_create(kr);
-    if (os_haptic_keys_enabled()) lv_obj_add_state(ksw, LV_STATE_CHECKED);
+    if (os_haptic_keys_enabled()) {
+        lv_obj_add_state(ksw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(ksw, haptic_keys_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *sr = settings_row(c, settings_d(D_HAPTIC_STR));
@@ -1557,11 +1776,12 @@ static lv_obj_t *s_cal_state;
 
 static void cal_state_paint(void)
 {
-    if (!s_cal_state) return;
+    if (!s_cal_state) {
+        return;
+    }
     const bool ok = os_magcal_is_calibrated();
     lv_label_set_text(s_cal_state, ok ? T(T_CAL_OK) : T(T_CAL_NONE));
-    lv_obj_set_style_text_color(s_cal_state,
-        lv_color_hex(ok ? 0x2f9e44 : 0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_cal_state, lv_color_hex(ok ? 0x2f9e44 : 0x8a949e), LV_PART_MAIN);
 }
 
 static void cal_finished_cb(bool ok)
@@ -1601,7 +1821,10 @@ static void sensors_detail(lv_obj_t *root)
 
 /* --- GNSS detail --- */
 
-static void gnss_detail(lv_obj_t *root) { settings_gnss_create(root, T(T_GNSS)); }
+static void gnss_detail(lv_obj_t *root)
+{
+    settings_gnss_create(root, T(T_GNSS));
+}
 
 /* --- Maps detail --- */
 
@@ -1623,25 +1846,42 @@ static void tile_zooms(const char *dir, char *out, size_t cap)
 {
     out[0] = '\0';
     DIR *d = opendir(dir);
-    if (!d) return;
+    if (!d) {
+        return;
+    }
 
-    int lo = 99, hi = -1, n = 0;
+    int lo = 99;
+    int hi = -1;
+    int n = 0;
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.') {
+            continue;
+        }
         char *end = NULL;
         const long z = strtol(e->d_name, &end, 10);
         /* A directory whose whole name is a number. Anything else in here is
          * not a zoom level and must not widen the range. */
-        if (end == e->d_name || *end != '\0' || z < 0 || z > 30) continue;
-        if ((int)z < lo) lo = (int)z;
-        if ((int)z > hi) hi = (int)z;
+        if (end == e->d_name || *end != '\0' || z < 0 || z > 30) {
+            continue;
+        }
+        if ((int)z < lo) {
+            lo = (int)z;
+        }
+        if ((int)z > hi) {
+            hi = (int)z;
+        }
         n++;
     }
     closedir(d);
-    if (n == 0) return;
-    if (lo == hi) snprintf(out, cap, "z%d", lo);
-    else          snprintf(out, cap, "z%d \xE2\x80\x93 z%d  \xC2\xB7  %d", lo, hi, n);
+    if (n == 0) {
+        return;
+    }
+    if (lo == hi) {
+        snprintf(out, cap, "z%d", lo);
+    } else {
+        snprintf(out, cap, "z%d \xE2\x80\x93 z%d  \xC2\xB7  %d", lo, hi, n);
+    }
 }
 
 static const char *tile_used_text(void)
@@ -1667,8 +1907,8 @@ static void dl_extended_cb(lv_event_t *e)
 static void provider_save_cb(lv_event_t *e)
 {
     const char *url = lv_textarea_get_text(s_url_ta);
-    if (*url && ((strncmp(url, "https://", 8) && strncmp(url, "http://", 7)) ||
-        !strstr(url, "{z}") || !strstr(url, "{x}") || !strstr(url, "{y}"))) {
+    if (*url && ((strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0) ||
+                    !strstr(url, "{z}") || !strstr(url, "{x}") || !strstr(url, "{y}"))) {
         settings_feedback(s_url_ta, settings_q(Q_MAP_ERROR), true);
         return;
     }
@@ -1693,22 +1933,41 @@ static void tile_source_cb(lv_event_t *e)
 /* Depth-first delete of the cached tree for the active source. */
 static bool rm_tree(const char *dir, int depth)
 {
-    if (depth > 4) return false;
+    if (depth > 4) {
+        return false;
+    }
     DIR *d = opendir(dir);
-    if (!d) return errno == ENOENT;
+    if (!d) {
+        return errno == ENOENT;
+    }
     bool ok = true;
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.') {
+            continue;
+        }
         char sub[512];
-        if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) { ok = false; continue; }
+        if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) {
+            ok = false;
+            continue;
+        }
         struct stat st;
-        if (stat(sub, &st) != 0) { ok = false; continue; }
-        if (S_ISDIR(st.st_mode)) { if (!rm_tree(sub, depth + 1)) ok = false; }
-        else if (remove(sub) != 0) ok = false;
+        if (stat(sub, &st) != 0) {
+            ok = false;
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            if (!rm_tree(sub, depth + 1)) {
+                ok = false;
+            }
+        } else if (remove(sub) != 0) {
+            ok = false;
+        }
     }
     closedir(d);
-    if (rmdir(dir) != 0) ok = false;
+    if (rmdir(dir) != 0) {
+        ok = false;
+    }
     return ok;
 }
 
@@ -1717,7 +1976,9 @@ static void clear_tiles_cb(lv_event_t *e)
     lv_obj_t *btn = lv_event_get_target(e);
     lv_obj_t *lbl = lv_obj_get_child(btn, 0);
     /* The source's local cache includes manually copied tiles. */
-    if (!settings_confirm_action(btn, settings_d(D_CLEAR), settings_d(D_CLEAR_OK))) return;
+    if (!settings_confirm_action(btn, settings_d(D_CLEAR), settings_d(D_CLEAR_OK))) {
+        return;
+    }
     char dir[320];
     snprintf(dir, sizeof(dir), "%s/%s", MAPS_ROOT, svc_tiles_source());
     bool ok = rm_tree(dir, 0);
@@ -1731,13 +1992,16 @@ static void maps_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root, T(T_MAPS));
 
-    if (!board_sd_mounted()) { settings_info_row(c, "microSD", settings_d(D_SD_NONE)); return; }
+    if (!board_sd_mounted()) {
+        settings_info_row(c, "microSD", settings_d(D_SD_NONE));
+        return;
+    }
 
     /* The default cache source exists before its first tile is downloaded. */
     char sources[256] = TILES_DEFAULT_SOURCE;
     int nsrc = 1;
     unsigned selected = 0;
-    if (strcmp(svc_tiles_source(), TILES_DEFAULT_SOURCE)) {
+    if (strcmp(svc_tiles_source(), TILES_DEFAULT_SOURCE) != 0) {
         strlcat(sources, "\n", sizeof sources);
         strlcat(sources, svc_tiles_source(), sizeof sources);
         selected = nsrc++;
@@ -1747,12 +2011,18 @@ static void maps_detail(lv_obj_t *root)
         struct dirent *e;
         while ((e = readdir(d)) != NULL && nsrc < 6) {
             if (e->d_name[0] == '.' || !strcmp(e->d_name, TILES_DEFAULT_SOURCE) ||
-                !strcmp(e->d_name, svc_tiles_source()) || strlen(e->d_name) >= TILES_SRC_MAX) continue;
+                !strcmp(e->d_name, svc_tiles_source()) || strlen(e->d_name) >= TILES_SRC_MAX) {
+                continue;
+            }
             char sub[320];
             snprintf(sub, sizeof(sub), "%s/%s", MAPS_ROOT, e->d_name);
             struct stat st;
-            if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
-            if (nsrc) strlcat(sources, "\n", sizeof(sources));
+            if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                continue;
+            }
+            if (nsrc) {
+                strlcat(sources, "\n", sizeof(sources));
+            }
             strlcat(sources, e->d_name, sizeof(sources));
             nsrc++;
         }
@@ -1774,7 +2044,9 @@ static void maps_detail(lv_obj_t *root)
 
     lv_obj_t *dr = settings_row(c, settings_d(D_DL));
     lv_obj_t *dsw = lv_switch_create(dr);
-    if (svc_tiles_enabled()) lv_obj_add_state(dsw, LV_STATE_CHECKED);
+    if (svc_tiles_enabled()) {
+        lv_obj_add_state(dsw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(dsw, dl_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *er = settings_row(c, settings_d(D_DL_EXTENDED));
@@ -1784,7 +2056,9 @@ static void maps_detail(lv_obj_t *root)
     lv_obj_set_flex_grow(el, 1);
     lv_label_set_long_mode(el, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(el, 0);
-    if (svc_tiles_extended()) lv_obj_add_state(esw, LV_STATE_CHECKED);
+    if (svc_tiles_extended()) {
+        lv_obj_add_state(esw, LV_STATE_CHECKED);
+    }
     lv_obj_add_event_cb(esw, dl_extended_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_hint(c, settings_d(D_DL_EXTENDED_NOTE));
 
@@ -1832,25 +2106,29 @@ static void maps_detail(lv_obj_t *root)
     lv_obj_t *cl = lv_label_create(clr);
     lv_label_set_text(cl, settings_d(D_CLEAR));
     lv_obj_center(cl);
-
-
 }
 
 /* --- the section list --- */
 
 typedef struct {
-    int          title;
-    const char  *icon;
-    uint32_t     color;
-    void       (*build)(lv_obj_t *root);
+    int title;
+    const char *icon;
+    uint32_t color;
+    void (*build)(lv_obj_t *root);
     /* Live summary below the row title, e.g. "Sí", "Sin conexión". */
     const char *(*status)(void);
     /* Airplane mode has a switch in the row itself and no detail view. */
-    bool         inline_toggle;
+    bool inline_toggle;
 } section_t;
 
-static const char *st_onoff(bool on) { return on ? T(T_ON) : T(T_OFF2); }
-static const char *st_bt(void)    { return st_onoff(os_radio_on(OS_RADIO_BT)); }
+static const char *st_onoff(bool on)
+{
+    return on ? T(T_ON) : T(T_OFF2);
+}
+static const char *st_bt(void)
+{
+    return st_onoff(os_radio_on(OS_RADIO_BT));
+}
 /* What is listening, the way the app's button says it. */
 static const char *st_traffic(void)
 {
@@ -1858,14 +2136,25 @@ static const char *st_traffic(void)
     const bool rid = os_radio_on(OS_RADIO_RID);
     const svc_air_lr_t lr = svc_air_lr();
     const char *lrs = settings_traffic_lr_name(lr);
-    if (rid && lr != SVC_AIR_LR_OFF) snprintf(buf, sizeof buf, "Remote ID + %s", lrs);
-    else if (rid) snprintf(buf, sizeof buf, "Remote ID");
-    else if (lr != SVC_AIR_LR_OFF) snprintf(buf, sizeof buf, "%s", lrs);
-    else return T(T_OFF2);
+    if (rid && lr != SVC_AIR_LR_OFF) {
+        snprintf(buf, sizeof buf, "Remote ID + %s", lrs);
+    } else if (rid) {
+        snprintf(buf, sizeof buf, "Remote ID");
+    } else if (lr != SVC_AIR_LR_OFF) {
+        snprintf(buf, sizeof buf, "%s", lrs);
+    } else {
+        return T(T_OFF2);
+    }
     return buf;
 }
-static const char *st_mesh(void)  { return st_onoff(os_radio_on(OS_RADIO_MESH)); }
-static const char *st_gnss(void) { return st_onoff(svc_gnss_enabled()); }
+static const char *st_mesh(void)
+{
+    return st_onoff(os_radio_on(OS_RADIO_MESH));
+}
+static const char *st_gnss(void)
+{
+    return st_onoff(svc_gnss_enabled());
+}
 
 /* PRESENT OR NOT, on the list row, because that is the question somebody has
  * when a scanner is showing addresses instead of names. */
@@ -1876,7 +2165,9 @@ static const char *st_net(void)
 {
     net_status_t n;
     svc_net_get(&n);
-    if (!n.connected) return settings_d(D_NO_CONN);
+    if (!n.connected) {
+        return settings_d(D_NO_CONN);
+    }
     return n.backend == NET_BACKEND_ETH ? settings_d(D_ETH) : settings_d(D_WIFI);
 }
 
@@ -1886,7 +2177,7 @@ static const char *st_net(void)
  * hardest thing to find and the most often wanted. */
 static const section_t SECTIONS[] = {
     /* connections */
-    {T_S_AIR,    AETHER_SYM_AIRPLANE,    0xe3902b, NULL,           NULL,     true},
+    {T_S_AIR, AETHER_SYM_AIRPLANE, 0xe3902b, NULL, NULL, true},
     /* ONE ROW FOR BOTH TRANSPORTS. With Wi-Fi and Ethernet as separate
      * entries, "am I online, and over what" would be a question answered by
      * visiting two screens and comparing. Red holds both, and the co-processor with
@@ -1896,33 +2187,33 @@ static const section_t SECTIONS[] = {
      * screen's whole failure mode is "no connection". A row that says
      * "not installed" three sections away from the thing that installs it is a
      * row nobody connects to the cause. */
-    {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, settings_net_detail, st_net, false},
-    {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, settings_bt_detail,      st_bt, false},
+    {T_NETWORK, AETHER_SYM_ETHERNET, 0x1f9e6e, settings_net_detail, st_net, false},
+    {T_S_BT, AETHER_SYM_BT_ON, 0x4c8dff, settings_bt_detail, st_bt, false},
     /* ONE ROW FOR AIR TRAFFIC: Remote ID on the co-processor and, where an
      * LR2021 is fitted, its one choice among ADS-B, FLARM with ADS-L, and
      * FANET -- the same two controls the app's sheet has. */
-    {T_S_TRAFFIC, AETHER_SYM_ADSB,       0x1a8a7d, settings_traffic_detail, st_traffic, false},
-    {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, settings_mesh_detail,    st_mesh, false},
+    {T_S_TRAFFIC, AETHER_SYM_ADSB, 0x1a8a7d, settings_traffic_detail, st_traffic, false},
+    {T_S_MESH, AETHER_SYM_MESH, 0x7048e8, settings_mesh_detail, st_mesh, false},
     /* the device */
-    {T_DISPLAY,  AETHER_SYM_DISPLAY,     0xe3902b, display_detail, NULL, false},
-    {T_DATETIME, AETHER_SYM_CLOCK,       0x1f6feb, datetime_detail, NULL, false},
-    {T_SOUND,    AETHER_SYM_VOLUME,      0xe5484d, sound_detail, NULL, false},
-    {T_POWER,    AETHER_SYM_BATTERY,     0x2f9e44, battery_detail, NULL, false},
-    {T_HOME,     AETHER_SYM_WALLPAPER,   0x7048e8, home_detail, NULL, false},
-    {T_LOCK,     AETHER_SYM_LOCK,        0xd29922, lock_detail, NULL, false},
-    {T_LANGUAGE, AETHER_SYM_LANGUAGE,    0x1f6feb, language_detail, NULL, false},
-    {T_NOTIFS,   AETHER_SYM_BELL,        0xe5484d, notifs_detail, NULL, false},
-    {T_STORAGE,  AETHER_SYM_SDCARD,      0x1f9e6e, storage_detail, NULL, false},
-    {T_KEYBOARD, AETHER_SYM_KEYBOARD,    0x7d8590, keyboard_detail, st_kbd, false},
-    {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss, false},
-    {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail, NULL, false},
-    {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail, NULL, false},
-    {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail, NULL, false},
-    {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail, NULL, false},
+    {T_DISPLAY, AETHER_SYM_DISPLAY, 0xe3902b, display_detail, NULL, false},
+    {T_DATETIME, AETHER_SYM_CLOCK, 0x1f6feb, datetime_detail, NULL, false},
+    {T_SOUND, AETHER_SYM_VOLUME, 0xe5484d, sound_detail, NULL, false},
+    {T_POWER, AETHER_SYM_BATTERY, 0x2f9e44, battery_detail, NULL, false},
+    {T_HOME, AETHER_SYM_WALLPAPER, 0x7048e8, home_detail, NULL, false},
+    {T_LOCK, AETHER_SYM_LOCK, 0xd29922, lock_detail, NULL, false},
+    {T_LANGUAGE, AETHER_SYM_LANGUAGE, 0x1f6feb, language_detail, NULL, false},
+    {T_NOTIFS, AETHER_SYM_BELL, 0xe5484d, notifs_detail, NULL, false},
+    {T_STORAGE, AETHER_SYM_SDCARD, 0x1f9e6e, storage_detail, NULL, false},
+    {T_KEYBOARD, AETHER_SYM_KEYBOARD, 0x7d8590, keyboard_detail, st_kbd, false},
+    {T_GNSS, AETHER_SYM_GPS, 0x1f6feb, gnss_detail, st_gnss, false},
+    {T_SENSORS, AETHER_SYM_COMPASS, 0xe3902b, sensors_detail, NULL, false},
+    {T_MAPS, AETHER_SYM_MAPS, 0x2f9e44, maps_detail, NULL, false},
+    {T_ABOUT, AETHER_SYM_INFO, 0x7d8590, about_detail, NULL, false},
+    {T_RESET, AETHER_SYM_WARNING, 0xda3633, reset_detail, NULL, false},
 #if SETTINGS_HAS_ANTENNA_SELECTOR
     /* Last in the table so the indices above keep their meaning; it is shown
      * among the connections (on_create). V1 only. */
-    {T_S_ANT,    AETHER_SYM_SUBGHZ,      0x9b7bff, settings_antenna_detail, settings_antenna_status, false},
+    {T_S_ANT, AETHER_SYM_SUBGHZ, 0x9b7bff, settings_antenna_detail, settings_antenna_status, false},
 #endif
     {T_CONTROL, AETHER_SYM_SETTINGS, 0x4c8dff, settings_control_detail, NULL, false},
 };
@@ -1930,11 +2221,13 @@ static const section_t SECTIONS[] = {
 
 const char *settings_page_name(void (*build)(lv_obj_t *))
 {
-    for (int i = 0; i < SECTION_COUNT; ++i)
-        if (SECTIONS[i].build == build) return T(SECTIONS[i].title);
+    for (int i = 0; i < SECTION_COUNT; ++i) {
+        if (SECTIONS[i].build == build) {
+            return T(SECTIONS[i].title);
+        }
+    }
     return T(T_NAME);
 }
-
 
 static void section_cb(lv_event_t *e)
 {
@@ -1947,10 +2240,16 @@ static void section_cb(lv_event_t *e)
  * than by a position that changes every time a row is added. */
 void app_settings_open_section(const char *name)
 {
-    if (name == NULL) return;
+    if (name == NULL) {
+        return;
+    }
     for (int i = 0; i < SECTION_COUNT; i++) {
-        if (SECTIONS[i].build == NULL) continue;
-        if (strcmp(T(SECTIONS[i].title), name) != 0) continue;
+        if (SECTIONS[i].build == NULL) {
+            continue;
+        }
+        if (strcmp(T(SECTIONS[i].title), name) != 0) {
+            continue;
+        }
         os_view_t v = {.on_create = SECTIONS[i].build, .on_destroy = NULL};
         os_view_push(&v);
         return;
@@ -1962,8 +2261,9 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_scrollable(r, false);
-    if (!s->inline_toggle)
+    if (!s->inline_toggle) {
         lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
+    }
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(r, last ? 0 : 1, 0);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
@@ -2027,12 +2327,15 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
 static void home_card_layout(lv_event_t *e)
 {
     lv_obj_t *card = lv_event_get_current_target(e);
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     int count = (int)lv_obj_get_child_count(card);
     int width = lv_obj_get_content_width(card);
-    if (width <= 0) return;
-    if (wide) width = (width - 24) / 2;
+    if (width <= 0) {
+        return;
+    }
+    if (wide) {
+        width = (width - 24) / 2;
+    }
     int last_band = wide ? ((count - 1) / 2) * 2 : count - 1;
     for (int i = 0; i < count; ++i) {
         lv_obj_t *row = lv_obj_get_child(card, i);
@@ -2054,8 +2357,9 @@ static void home_group(lv_obj_t *root, int title, const int *indices, int count)
     lv_obj_t *card = settings_card(root);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_column(card, 24, LV_PART_MAIN);
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < count; ++i) {
         add_list_row(card, &SECTIONS[indices[i]], i == count - 1);
+    }
     lv_obj_add_event_cb(card, home_card_layout, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
@@ -2087,7 +2391,9 @@ static void on_create(lv_obj_t *root)
     int connections = 2;
 #if SETTINGS_HAS_ANTENNA_SELECTOR
     /* After Network: the antenna the LoRa radio uses, on V1 only. */
-    if (settings_antenna_present()) connectivity[connections++] = 20;
+    if (settings_antenna_present()) {
+        connectivity[connections++] = 20;
+    }
 #endif
     connectivity[connections++] = 2;
     connectivity[connections++] = 3;
@@ -2105,10 +2411,14 @@ static void on_create(lv_obj_t *root)
 
 static void settings_on_resume(void)
 {
-    if (!s_settings_root) return;
+    if (!s_settings_root) {
+        return;
+    }
     s_mirror_n = s_root_mirror_n;
     memcpy(s_mirror, s_root_mirror, sizeof s_mirror);
-    if (s_mirror_timer) lv_timer_delete(s_mirror_timer);
+    if (s_mirror_timer) {
+        lv_timer_delete(s_mirror_timer);
+    }
     mirror_apply(NULL);
     s_mirror_timer = lv_timer_create(mirror_apply, 400, NULL);
 }
@@ -2129,4 +2439,7 @@ static const os_app_t SETTINGS_APP = {
     .on_resume = settings_on_resume,
 };
 
-void app_settings_register(void) { os_app_register(&SETTINGS_APP); }
+void app_settings_register(void)
+{
+    os_app_register(&SETTINGS_APP);
+}

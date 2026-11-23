@@ -16,6 +16,6 @@ typedef struct {
     bool png;
 } gallery_image_t;
 
-bool gallery_image_load(const char *path, uint32_t width, uint32_t height,
-                        bool thumbnail, bool scan, gallery_image_t *out);
+bool gallery_image_load(
+    const char *path, uint32_t width, uint32_t height, bool thumbnail, bool scan, gallery_image_t *out);
 void gallery_image_free(gallery_image_t *image);
