@@ -921,6 +921,9 @@ static void open_history(lv_event_t *ev)
     }
 
     s_histpanel = lv_obj_create(s_root);
+    /* The root is a flex column: without FLOATING the panel would be laid out
+     * after the keypad, below the fold, instead of covering it. */
+    lv_obj_set_floating(s_histpanel, true);
     lv_obj_set_size(s_histpanel, LV_PCT(100), LV_PCT(100));
     lv_obj_align(s_histpanel, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_bg_color(s_histpanel, lv_color_hex(0x0d1117), LV_PART_MAIN);

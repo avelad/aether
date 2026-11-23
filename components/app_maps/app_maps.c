@@ -4472,12 +4472,13 @@ static void map_layout(lv_event_t *e)
     }
     lv_obj_set_hidden(s_layer_btn, s_pick.active);
     lv_obj_set_hidden(s_locate, s_pick.active);
+    /* Sized while hidden too, so its buttons never sit at LVGL's default width. */
+    const int32_t width = lv_obj_get_width(s_stage);
+    lv_obj_set_width(s_pick_panel, wide ? 360 : width - 32);
     if (s_pick.active) {
-        const int32_t width = lv_obj_get_width(s_stage);
         const int32_t height = lv_obj_get_height(s_stage);
         const int32_t bottom = LV_MAX(s_card_off,
             s_scale_widget ? lv_obj_get_height(s_scale_widget) + SCALE_BOTTOM + OS_TOUCH_GAP : s_card_off);
-        lv_obj_set_width(s_pick_panel, wide ? 360 : width - 32);
         lv_obj_update_layout(s_pick_panel);
         lv_obj_align(
             s_pick_panel, wide ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_MID, wide ? -16 : 0, -bottom);
