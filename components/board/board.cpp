@@ -2402,6 +2402,15 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
     s_codec_rate = sample_rate;
     /* The PGA and the ADC, and only those. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kCapture);
+    /* ADC SCALE-UP AT 30 dB, NOT THE DRIVER'S 18 dB.
+     *
+     * Register 0x16[2:0] is a digital scale after the ADC, 6 dB a step;
+     * InitEs8311() leaves it at 18 dB and LILYGO's own driver moved V1 to
+     * 30 dB for stronger mic pickup. Set here on every capture because
+     * SetEs8311OperatingMode() re-runs InitEs8311() whenever the codec is not
+     * ready, and that rewrites the register. A failed write keeps 18 dB:
+     * quieter, still a recording. */
+    d.chip().es8311->SetAdcGain(cpp_bus_driver::Es8311::AdcGain::kGain30Db);
     if (!d.chip().es8311->SetI2sChannelEnable(true)) {
         return false;
     }

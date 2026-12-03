@@ -99,6 +99,10 @@ Mic (ES8311, 16 kHz) → high-pass 300 Hz → pre-emphasis → limiter → add C
 (~0.12 of full scale) → second-order sigma-delta (input kept ≲ 0.9 so it stays
 stable) → GFSK FIFO.
 
+The mic gain before the limiter is ×4 against an 18 dB ADC scale-up. V1's ES8311
+captures at 30 dB, so V1 uses ×1: the same total gain, so the deviation tested
+against analogue radios is unchanged.
+
 **One packet is at most 65 535 bytes = 5.2 s at 100 kbit/s**, so a long transmission
 is a chain of packets. The gap between them (PA ramp 48 µs + 16-bit preamble + 8-bit
 sync + SPI latency, ~0.3 ms plus software) is hidden by the receiver's squelch hang

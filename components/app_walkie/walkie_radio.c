@@ -505,6 +505,14 @@ static void run_tx(void)
 
     if (ok) {
         walkie_tx_init(s_tx, cfg.ctcss);
+        /* V1's ES8311 already scales its ADC by 30 dB (board_audio_rec_start),
+         * 12 dB above the 18 dB the engine's default gain of 4 was set
+         * against. Measured on V1: the same speech reads +12.6 dB at 30 dB.
+         * Unity here keeps the deviation that was field-tested against
+         * analogue radios. */
+        if (board_info()->target == BOARD_TARGET_T_DISPLAY_P4) {
+            walkie_tx_set_gain(s_tx, 1.0f);
+        }
         s_mic_run = true;
         s_mic_ready = false;
         xSemaphoreGive(s_mic_sem);

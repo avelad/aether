@@ -198,7 +198,7 @@ audio and battery paths (§§5d–5e).
 
 | | State | Why it matters |
 |---|---|---|
-| Audio | **done** | `SetEs8311OperatingMode()` on all four paths: `kPlayback` when a track starts, `kCapture` when recording, `kSleep` on both stops. Stopping the I2S channel stops the *data* and powers nothing down — the ADC, DAC and analogue bias would stay on |
+| Audio | **done** | `SetEs8311OperatingMode()` on all four paths: `kPlayback` when a track starts, `kCapture` when recording, `kSleep` on both stops. Stopping the I2S channel stops the *data* and powers nothing down — the ADC, DAC and analogue bias would stay on. Every capture sets the ADC scale-up (reg `0x16`, digital, 6 dB a step) to 30 dB, LILYGO's V1 value; `InitEs8311()` leaves 18 dB. Measured on V1 against the same sound: +12 dB, speech from a nearby speaker peaks at −16 dBFS |
 | IMU | **done** | It follows the screen. Auto-rotate reads the accelerometer continuously whatever is on screen, but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display |
 | GNSS | **done** | `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` runs a hold-based power policy |
 | Screen | open | `SetScreenSleep(bool)`; the panel is the light on the AMOLED, so what is left to measure is whether sleep beats blanking |
