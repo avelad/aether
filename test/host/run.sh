@@ -2,6 +2,11 @@
 # Host tests — no ESP-IDF, no board. Run: ./test/host/run.sh
 set -e
 cd "$(dirname "$0")/../.."
+# Every cc below, here and in the run_*.sh scripts, sees the POSIX and BSD
+# declarations the code uses (fileno, fsync, strdup, ...). macOS's libc and the
+# device's newlib show them under -std=c11; glibc hides them unless asked.
+cc() { command cc -D_DEFAULT_SOURCE "$@"; }
+export -f cc
 bash test/host/run_file_ops.sh
 bash test/host/run_image_fit.sh
 bash test/host/run_volume_policy.sh
