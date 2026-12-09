@@ -1,0 +1,64 @@
+name: Bug report
+description: Something on the device, the simulator, the flasher or the build does not work as documented.
+labels: [bug]
+body:
+  - type: dropdown
+    id: board
+    attributes:
+      label: Board
+      options:
+        - T-Display-P4 V1
+        - T-Display-P4 V2
+        - T-Display-P4 AIR
+        - Simulator only
+        - Not board-specific (build, flasher, docs)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings › About, or the release tag / commit you built.
+      placeholder: 1.4.0, or 1.4.0+g1a2b3c4
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware details
+      description: Panel (AMOLED or TFT), co-processor (C6 or C5), keyboard accessory, LoRa module — whatever applies.
+  - type: input
+    id: app
+    attributes:
+      label: App or area
+      placeholder: Meshtastic, NFC, Updates, web flasher, …
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Tap …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Serial log
+      description: >
+        If you can, the console output around the problem
+        (`idf.py monitor --no-reset`, see docs/BUILD-AND-FLASH.md). A crash's
+        backtrace is the most useful part.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else

@@ -100,7 +100,9 @@ existing release.
 ### 2.1 Setting up the repository
 
 - **Settings › General › Pull Requests:** allow squash merging only, with the
-  pull request title as the commit message.
+  pull request title as the commit message; delete head branches after merge.
+- **Settings › General:** the description, the website
+  (`https://avelad.github.io/aether/`) and the topics.
 - **Settings › Actions › General:** *Read and write permissions*, and *Allow
   GitHub Actions to create and approve pull requests* (release-please opens one).
 - **A ruleset on `main`:** changes only through a pull request; the checks
@@ -112,7 +114,13 @@ existing release.
   another workflow, so without it the release pull request runs no CI, its
   required checks never report and it cannot be merged. Set it with
   `gh secret set RELEASE_PLEASE_TOKEN --repo avelad/aether`, which asks for the
-  value.
+  value. A fine-grained token expires: renew it before its date, or release
+  pull requests stop running CI.
+- **Settings › Advanced Security:** Dependabot alerts and security updates,
+  secret scanning with push protection, and private vulnerability reporting,
+  which is where [SECURITY.md](../SECURITY.md) sends reports.
+  `.github/dependabot.yml` keeps the workflows' actions and the site's npm
+  packages current, esptool-js excepted.
 
 ### 2.2 The first release
 

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/avelad/aether/security/advisories/new
+    about: Report it privately, not as an issue (SECURITY.md).
+  - name: Documentation
+    url: https://avelad.github.io/aether/
+    about: Building, flashing, every app and its limits.

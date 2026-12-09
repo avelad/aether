@@ -1,0 +1,27 @@
+# The workflows' actions. The firmware's own dependencies are pinned in the
+# idf_component.yml files and the submodules, which Dependabot cannot read:
+# those move by hand, with a build of every board.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # The flasher's transfer code is measured against this exact esptool-js
+    # (docs/BUILD-AND-FLASH.md §2.7): it moves only after the hardware tests.
+    ignore:
+      - dependency-name: esptool-js
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: build

@@ -1,0 +1,30 @@
+name: Feature request
+description: A new app, or something an existing one should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The task in the field, not the solution — what are you trying to get done, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+  - type: dropdown
+    id: boards
+    attributes:
+      label: Boards it concerns
+      multiple: true
+      options:
+        - T-Display-P4 V1
+        - T-Display-P4 V2
+        - T-Display-P4 AIR
+        - All
+  - type: textarea
+    id: extra
+    attributes:
+      label: References
+      description: Specifications, other firmware that does it, hardware it needs.

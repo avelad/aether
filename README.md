@@ -179,7 +179,8 @@ Issues and pull requests are welcome. Before you start, read
 Conventional Commits, English in code and docs, every UI change checked in the
 simulator, and test expectations taken from an independent reference.
 Contributions written with AI coding agents are welcome and must say so with a
-`Co-Authored-By` trailer.
+`Co-Authored-By` trailer. Report security problems privately, as
+[SECURITY.md](SECURITY.md) explains, not as issues.
 
 ## License
 
