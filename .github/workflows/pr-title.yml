@@ -1,0 +1,41 @@
+# The pull request title. Pull requests are squash-merged, so the title becomes
+# the commit on main that release-please reads: it decides the next version and
+# the changelog (docs/RELEASES.md). Apart from ci.yml so that editing a title
+# re-runs this check alone, not every firmware build.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          subjectPattern: ^[a-z].*[^.]$
+          subjectPatternError: >
+            The summary "{subject}" must start lower-case and must not end with
+            a period (AGENTS.md, Commit messages).
