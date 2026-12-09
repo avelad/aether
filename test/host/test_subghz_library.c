@@ -44,7 +44,8 @@ int main(void)
     FILE *f = fopen(path, "r");
     assert(f);
     char bytes[512] = {0};
-    fread(bytes, 1, sizeof(bytes) - 1, f);
+    const size_t got = fread(bytes, 1, sizeof(bytes) - 1, f);
+    assert(got > 0);
     fclose(f);
     assert(!strcmp(
         bytes, "Aether SubGHz Library\t1\nM\t7\t1\tPersiana salón\nB\t7\tA\tCAME-A\nB\t7\tBajar\tCAME-B\n"));
