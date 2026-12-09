@@ -463,11 +463,13 @@ View memory shows the LDS and Unicode versions and the advertised data
 groups. Credentials and session keys are operation-local. The holder view
 keeps the fields, portrait and checks in RAM for the current reading session.
 Captures retain only EF.COM. Terminal Authentication, fingerprint and iris
-reads are outside this profile. On the V1 keyboard reader, a Spanish DNIe 4.0
-and a DESFire EV3 4K never answer REQA/WUPA or REQB, at any ANT_TUNE setting
-including ST's antenna auto-tune result, while MIFARE Classic cards read; the
-same documents on the AIR's onboard reader and physical passport
-interoperability are pending. The protocol and file layout follow
+reads are outside this profile. The V1 keyboard's reader antenna is a small
+flexible coil on a coaxial lead, in the hinge beside the case's metal strips.
+MIFARE Classic cards read across it; a DESFire EV3 4K answers only with one
+specific point of the card directly over that coil, and no ANT_TUNE setting,
+ST's antenna auto-tune result included, widens that. Reading a DNIe 4.0 on
+that reader, the same documents on the AIR's onboard reader and physical
+passport interoperability are pending. The protocol and file layout follow
 [ICAO Doc 9303 Part 11](https://www.icao.int/sites/default/files/publications/DocSeries/9303_p11_cons_en.pdf),
 [Part 10](https://www.icao.int/sites/default/files/publications/DocSeries/9303_p10_cons_en.pdf)
 and [BSI TR-03110 Part 3](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TR03110/BSI_TR-03110_Part-3-V2_2.pdf?__blob=publicationFile&v=1).
