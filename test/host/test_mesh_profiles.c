@@ -318,7 +318,7 @@ static void test_selected_primary_keeps_private_channels(void)
     mesh_config_defaults(&old, 123);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         char name[16];
-        snprintf(name, sizeof name, "Private%d", i);
+        snprintf(name, sizeof name, "Private%hhu", (unsigned char)i);
         add_channel(&old, i, name, (uint8_t)(i + 2));
     }
     other = old;

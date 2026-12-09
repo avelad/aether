@@ -618,7 +618,7 @@ static void test_join(void)
     mesh_config_defaults(&full, 1);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         full.channels[i].enabled = true;
-        snprintf(full.channels[i].name, sizeof full.channels[i].name, "c%d", i);
+        snprintf(full.channels[i].name, sizeof full.channels[i].name, "c%hhu", (unsigned char)i);
         full.channels[i].psk[0] = 0x01;
         full.channels[i].psk_len = 1;
     }
@@ -810,7 +810,7 @@ static void test_beacon_join(void)
     mesh_config_t full = cfg;
     for (int i = 1; i < MESH_CHANNEL_SLOTS; i++) {
         full.channels[i] = cfg.channels[0];
-        snprintf(full.channels[i].name, sizeof full.channels[i].name, "c%d", i);
+        snprintf(full.channels[i].name, sizeof full.channels[i].name, "c%hhu", (unsigned char)i);
         full.channels[i].enabled = true;
     }
     mesh_beacon_plan(&b, &full, &plan);

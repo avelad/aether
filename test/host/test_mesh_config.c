@@ -360,7 +360,7 @@ static void test_never_truncates(void)
         c.channels[i].enabled = true;
         c.channels[i].psk_len = 32;
         memset(c.channels[i].psk, (uint8_t)(0x40 + i), 32);
-        snprintf(c.channels[i].name, sizeof c.channels[i].name, "ch%d", i);
+        snprintf(c.channels[i].name, sizeof c.channels[i].name, "ch%hhu", (unsigned char)i);
         mesh_channel_prepare(&c.channels[i]);
     }
 
