@@ -54,7 +54,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Shared co-processor components move its version
@@ -75,12 +75,12 @@ jobs:
           - board: air
             build: t_display_p4_air
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0
       - run: git config --global --add safe.directory '*'
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Build (the board and the co-processor it carries)
@@ -99,7 +99,7 @@ jobs:
         run: |
           python "$IDF_PATH/tools/idf_tools.py" install esp-clang
           node tools/lint/lint.mjs --base "origin/${{ github.base_ref }}" --skip-unknown
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.board }}
           path: dist/
@@ -109,7 +109,7 @@ jobs:
       # sdkconfig) and the two managed components it compiles on the host.
       - name: Simulator inputs
         if: matrix.board == 'v1'
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: host-inputs
           path: |
@@ -122,20 +122,20 @@ jobs:
     needs: firmware
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: host-inputs
           path: .
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
       # Pillow draws the QR corpus test/host/run.sh generates when it is absent.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install Pillow
