@@ -7,6 +7,7 @@
 // source and <base>README.html. Links are written for GitHub and rewritten here.
 // See docs/BUILD-AND-FLASH.md §3.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +51,49 @@ export function repoPath(rel) {
   const r = path.relative(ROOT, abs).split(path.sep).join("/");
   if (HIDDEN.test(r)) return null;
   return r;
+}
+
+/**
+ * The submodules under libraries/: path -> { web, sha }. A link into one goes
+ * to its upstream repository at the commit this tree pins, because GitHub does
+ * not serve a submodule's files under this repository's blob/ URLs, and the
+ * Pages build checks out no submodules. The commit comes from the index
+ * (git ls-tree), which knows it whether or not the submodule is checked out.
+ */
+function loadSubmodules() {
+  const subs = new Map();
+  const file = path.join(ROOT, ".gitmodules");
+  if (!existsSync(file)) return subs;
+  let p = null;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    const kv = /^\s*(path|url)\s*=\s*(.+?)\s*$/.exec(line);
+    if (!kv) continue;
+    if (kv[1] === "path") p = kv[2];
+    else if (p) {
+      const web = /^https:\/\/github\.com\/[^/]+\/[^/]+?(?:\.git)?$/.test(kv[2]) ? kv[2].replace(/\.git$/, "") : null;
+      subs.set(p, { web, sha: null });
+      p = null;
+    }
+  }
+  for (const [p, sub] of subs) {
+    try {
+      const out = execFileSync("git", ["-C", ROOT, "ls-tree", "HEAD", "--", p], { encoding: "utf8" });
+      sub.sha = /^160000 commit ([0-9a-f]{40})\t/.exec(out)?.[1] ?? null;
+    } catch {
+      sub.sha = null;
+    }
+  }
+  return subs;
+}
+
+const SUBMODULES = loadSubmodules();
+
+/** The submodule a repository path lies in, and the path inside it. */
+function inSubmodule(target) {
+  for (const [p, sub] of SUBMODULES) {
+    if (target === p || target.startsWith(`${p}/`)) return { p, sub, rest: target.slice(p.length + 1) };
+  }
+  return null;
 }
 
 /** GitHub's heading anchors, so links written for GitHub work here unchanged. */
@@ -140,8 +184,11 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
       hash = `L${line[2]}`;
     }
     const target = repoPath(path.posix.join(dir, decodeURI(p)));
-    if (!target || !existsSync(path.join(ROOT, target))) return { href: "#", external: false, missing: true };
+    if (!target) return { href: "#", external: false, missing: true };
     const h = hash ? `#${hash}` : "";
+    const sm = inSubmodule(target);
+    if (sm) return upstream(target, sm, h);
+    if (!existsSync(path.join(ROOT, target))) return { href: "#", external: false, missing: true };
     const abs = path.join(ROOT, target);
     if (target.endsWith(".md")) return { href: url(encodeURI(htmlPath(target))) + h, external: false, page: target };
     if (existsSync(abs) && statSync(abs).isDirectory()) {
@@ -153,6 +200,22 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
     if (!kind || kind.startsWith("text/")) return code(target, "blob", h);
     assets.add(target);
     return { href: live ? url(`raw/${encodeURI(target)}`) : url(encodeURI(target)), external: false };
+  }
+
+  /**
+   * A path inside a submodule: its upstream repository at the pinned commit.
+   * Checked out, the path must exist (a link check like any other); not checked
+   * out (the Pages build), the commit and the name are all there is to go on.
+   */
+  function upstream(target, { p, sub, rest }, h) {
+    const abs = path.join(ROOT, target);
+    const checkedOut = existsSync(path.join(ROOT, p, ".git"));
+    if (checkedOut && !existsSync(abs)) return { href: "#", external: false, missing: true };
+    if (live && checkedOut && statSync(abs).isFile()) return { href: url(`src/${encodeURI(target)}`) + h, external: false };
+    if (!sub.web || !sub.sha) return { href: "#", external: false, missing: true };
+    if (!rest) return { href: `${sub.web}/tree/${sub.sha}${h}`, external: true };
+    const dir = checkedOut ? statSync(abs).isDirectory() : !/\.[A-Za-z0-9]+$/.test(rest);
+    return { href: `${sub.web}/${dir ? "tree" : "blob"}/${sub.sha}/${encodeURI(rest)}${h}`, external: true };
   }
 
   /** A file of code: the local source viewer, or the repository on GitHub. */

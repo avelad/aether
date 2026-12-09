@@ -816,8 +816,13 @@ to `site/` for **GitHub Pages**. Its one dependency is
 - **Links work as written for GitHub.** Relative `.md` links become pages and
   heading anchors use GitHub's slugs. Links into the code (`file.c`, or an
   IDE-style `file.c:215`) open a read-only source view at that line locally,
-  and the file on GitHub in the published site (`--repo`). Images and other
-  files the pages reference are copied next to them.
+  and the file on GitHub in the published site (`--repo`). A link into a
+  submodule under `libraries/` goes to that submodule's own repository at the
+  commit this tree pins (from `.gitmodules` and `git ls-tree`), because GitHub
+  serves no submodule file under this repository's URLs and the Pages build
+  checks out no submodules; where the submodule is checked out, the link check
+  still requires the file to exist. Images and other files the pages
+  reference are copied next to them.
 - **Search** (`/` to focus) runs in the browser over `search-index.json`, one
   record per heading section: full text, accent- and case-insensitive, landing
   on the section.
@@ -852,6 +857,7 @@ package.json                        new, repository root
 tools/buildsys/builds.mjs           the four builds, and the two pairs they form
 tools/buildsys/idf-env.mjs          §1.3, the only place that knows about layouts
 tools/buildsys/build-all.mjs        the build driver
+tools/buildsys/patches.mjs          tools/patches/ onto the submodules, before every build
 tools/buildsys/collect-dist.mjs     flasher_args.json → dist/ + manifest.json
 tools/lint/lint.mjs                 §1.6, clang-tidy on changed lines
 .clang-tidy                         §1.6, the rules
