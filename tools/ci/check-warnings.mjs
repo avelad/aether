@@ -7,11 +7,14 @@
 //
 //   node tools/ci/check-warnings.mjs build.log
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+// Real paths on both sides: a compiler may print the tree through a symlink
+// (macOS's /tmp is /private/tmp), and a plain relative() then lands outside it.
+const real = (p) => (existsSync(p) ? realpathSync(p) : p);
+const ROOT = real(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."));
 
 const file = process.argv[2];
 if (!file) {
@@ -46,7 +49,7 @@ function appliedLater(line) {
 function vendored(line) {
   const m = line.match(/^(.+?):\d+:(?:\d+:)?\s*warning:/i);
   if (!m) return false;
-  return path.relative(ROOT, path.resolve(ROOT, m[1])).split(path.sep)[0] === "libraries";
+  return path.relative(ROOT, real(path.resolve(ROOT, m[1]))).split(path.sep)[0] === "libraries";
 }
 
 const hits = readFileSync(file, "utf8")
