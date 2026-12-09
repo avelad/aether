@@ -29,6 +29,13 @@
 ## IMPORTANT: this driver targets ESP-IDF **5.5.x** and does NOT compile against
 ## 6.0.x (esp_lcd MIPI-DSI / i2s / ledc API breaks). Build Aether with ESP-IDF
 ## 5.5.x (5.5.5) until LILYGO publishes the 6.0 port. See docs/ARCHITECTURE.md §2.2.
+## REGISTRY VERSIONS ARE EXACT. dependencies.lock is not committed (it records
+## absolute local paths and flips between the three boards' `matches:`), so a
+## range here is re-solved on every fresh clone: CI and every release would
+## build whatever the registry published last, not what was tested. A newer
+## espressif/mdns already refuses to configure this project
+## (CONFIG_MDNS_ENABLE_CONSOLE_CLI without `console`). Bump on purpose: change
+## the number, build all three boards, test on hardware.
 dependencies:
   idf: ">=5.5.3"
 
@@ -57,21 +64,21 @@ dependencies:
       - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR} == True"
       - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4} == True && $CONFIG{LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2} == True"
 
-  ## 9.6.0 IS THE FLOOR, not a preference. The code is written against the
+  ## 9.6 IS THE FLOOR, not a preference. The code is written against the
   ## 9.6 API with nothing LV_DEPRECATED left in it (per-flag setters instead of
   ## lv_obj_add_flag(), lv_rotation_t, ...), which 9.5 does not have. Before
   ## that, 9.5 was already the floor: the generated fonts under
   ## components/assets carry no version conditionals -- they are resolved for
   ## LVGL 9 by tools/lvgl9-font-prune.py.
   lvgl/lvgl:
-    version: "^9.6.0"
+    version: "==9.6.0~1"
 
   ## LittleFS for the `storage` partition (os_store). Not in-IDF — IDF ships
   ## SPIFFS, which corrupts on a power cut mid-write. This is a battery device
   ## with no graceful shutdown, so the store that holds alarms had to be
   ## power-fail-safe. See partitions.csv.
   joltwallet/littlefs:
-    version: "^1.14.8"
+    version: "==1.22.3"
 
   ## The host side of the co-processor link. It is the counterpart of the
   ## `sdio_slave` driver the C6 firmware uses, and writing that protocol by
@@ -79,4 +86,4 @@ dependencies:
   ## -- is a thousand lines of somebody else's specification. Not in IDF 5.5;
   ## it moved to the registry.
   espressif/esp_serial_slave_link:
-    version: "^1.1.2"
+    version: "==1.1.2"
