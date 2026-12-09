@@ -45,6 +45,8 @@ python3 test/host/run_nfc_ul_unlock.py
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I components/flipper_nfc test/host/test_nfc_antenna.c components/flipper_nfc/flipper_nfc_antenna.c -o /tmp/aether-nfc-antenna-test
 /tmp/aether-nfc-antenna-test
 python3 test/host/run_nfc_type4.py
+python3 test/host/run_nfc_passport_auth.py
+python3 test/host/run_j2k.py
 python3 test/host/run_nfc_desfire.py
 python3 test/host/run_nfc_recovery.py
 python3 test/host/run_nfc_recovery_port.py

@@ -6,6 +6,7 @@
 #include "flipper_nfc_isodep.h"
 #include "../../components/flipper_nfc/flipper_nfc_bac.h"
 #include "../../components/flipper_nfc/flipper_nfc_passport_i.h"
+#include "../../components/flipper_nfc/flipper_nfc_chip_auth.h"
 #include "../../components/flipper_nfc/flipper_desfire_target.h"
 #include "../../components/flipper_nfc/flipper_ndef_target.h"
 #include <nfc/protocols/iso14443_4a/iso14443_4a.h>
@@ -19,6 +20,7 @@ typedef struct {
 #include "fixtures/nfc-desfire-protected.h"
 #include "fixtures/nfc-desfire-ev2.h"
 #include "fixtures/nfc-pace-ecdh.h"
+#include "fixtures/nfc-chip-auth.h"
 typedef struct {
     const Step *steps;
     unsigned count, index;
@@ -43,7 +45,7 @@ static bool exchange(void *ctx, const uint8_t *tx, size_t size, uint8_t *rx, siz
 {
     Script *s = ctx;
     assert(s->index < s->count);
-    uint8_t expected[96];
+    uint8_t expected[256];
     const Step *p = &s->steps[s->index++];
     size_t n = hex(p->tx, expected);
     if (n != size || memcmp(tx, expected, size)) {
@@ -176,19 +178,51 @@ static void pace_directory(void)
     assert(!strcmp(holder.fields.given, "ANNA MARIA") && !strcmp(holder.fields.surname, "ERIKSSON"));
     assert(!strcmp(holder.fields.number, "L898902C") && !strcmp(holder.fields.nationality, "UTO"));
     assert(!strcmp(holder.fields.birth, "06/08/69") && !strcmp(holder.fields.expiry, "23/06/94"));
-    assert(holder.jpeg_size == 15 && !memcmp(holder.jpeg, "\xff\xd8\xff\xc0", 4));
-    free(holder.jpeg);
+    assert(holder.image_size == 15 && !memcmp(holder.image, "\xff\xd8\xff\xc0", 4));
+    /* The transcript's EF.SOD is malformed and EF.COM lists no DG14. */
+    assert(holder.fields.hashes == NFC_CHECK_UNSUPPORTED && holder.fields.signature == NFC_CHECK_NOT_DONE &&
+           holder.fields.chip == NFC_CHECK_NOT_DONE && !holder.fields.id_card);
+    free(holder.image);
     holder = (flipper_passport_capture_t){0};
     holder_trace[script.count - 1].rx = "6a82";
     script.index = 0;
     assert(flipper_type4_read_b(&io, &identity, &tag, document, sizeof document, &size));
-    assert(!strcmp(holder.fields.surname, "ERIKSSON") && !holder.jpeg);
+    assert(!strcmp(holder.fields.surname, "ERIKSSON") && !holder.image);
 
     PassportSession session = {.aes = true};
     assert(hex(pace_session_enc, session.enc) == 16 && hex(pace_session_mac, session.mac) == 16);
     script = (Script){.steps = &pace_extended_offset, .count = 1};
     assert(flipper_passport_read_binary(&io, &session, 0x8000, data, 4));
     assert(script.index == 1 && !memcmp(data, "\xde\xad\xbe\xef", 4));
+}
+
+/* Chip Authentication against a scripted chip whose transcript comes from
+ * independent affine arithmetic and OpenSSL (generate_nfc_pace_vectors.py). */
+static void chip_authentication(void)
+{
+    Script script = {.steps = ca_trace, .count = sizeof ca_trace / sizeof *ca_trace};
+    flipper_type4_io_t io = {.exchange = exchange, .context = &script, .stop = &script.stop, .random = pace_random};
+    uint8_t dg14[512];
+    size_t size = hex(ca_dg14, dg14);
+    flipper_chip_auth_t ca;
+    assert(flipper_chip_auth_parse(dg14, size, &ca));
+    assert(ca.aes && ca.has_key_id && ca.key_id == 1 && ca.curve == MBEDTLS_ECP_DP_BP256R1 && ca.point_size == 65);
+    assert(!flipper_chip_auth_parse(dg14, size - 3, &ca));
+    assert(flipper_chip_auth_parse(dg14, size, &ca));
+
+    const uint8_t head[4] = {0x61, 0x5b, 0x5f, 0x1f};
+    PassportSession session = {.aes = true};
+    assert(hex(pace_session_enc, session.enc) == 16 && hex(pace_session_mac, session.mac) == 16);
+    assert(flipper_chip_auth_run(&io, &session, &ca, head) == NFC_CHECK_OK && script.index == script.count);
+
+    /* A clone that copied DG14 but not the private key derives other keys. */
+    Step clone[sizeof ca_trace / sizeof *ca_trace];
+    memcpy(clone, ca_trace, sizeof clone);
+    clone[3] = ca_clone_read;
+    script = (Script){.steps = clone, .count = sizeof clone / sizeof *clone};
+    session = (PassportSession){.aes = true};
+    assert(hex(pace_session_enc, session.enc) == 16 && hex(pace_session_mac, session.mac) == 16);
+    assert(flipper_chip_auth_run(&io, &session, &ca, head) == NFC_CHECK_FAILED && script.index == script.count);
 }
 
 static void bac_directory(void)
@@ -722,6 +756,50 @@ static void ev2_emulate(void)
     flipper_desfire_target_free(target);
 }
 
+static bool dg1(const char *mrz, nfc_passport_t *fields)
+{
+    uint8_t data[100];
+    size_t n = strlen(mrz);
+    data[0] = 0x61;
+    data[1] = n + 3;
+    data[2] = 0x5f;
+    data[3] = 0x1f;
+    data[4] = n;
+    memcpy(data + 5, mrz, n);
+    return flipper_passport_dg1(data, n + 5, fields);
+}
+
+static void mrz_layouts(void)
+{
+    nfc_passport_t f;
+    /* ICAO Doc 9303 part 5, Appendix B: TD1 specimen. */
+    assert(dg1("I<UTOD231458907<<<<<<<<<<<<<<<"
+               "7408122F1204159UTO<<<<<<<<<<<6"
+               "ERIKSSON<<ANNA<MARIA<<<<<<<<<<",
+        &f));
+    assert(f.id_card && !strcmp(f.number, "D23145890") && !f.personal[0] && !strcmp(f.issuer, "UTO"));
+    assert(!strcmp(f.surname, "ERIKSSON") && !strcmp(f.given, "ANNA MARIA") && f.sex == 'F');
+    assert(!strcmp(f.birth, "12/08/74") && !strcmp(f.expiry, "15/04/12") && !strcmp(f.nationality, "UTO"));
+    /* Spanish eID layout: support number on line 1, DNI number in its optional data. */
+    assert(dg1("IDESPBAA000589599999999R<<<<<<"
+               "8001014F3101012ESP<<<<<<<<<<<0"
+               "ESPANOLA<ESPANOLA<<CARMEN<<<<<",
+        &f));
+    assert(!strcmp(f.number, "BAA000589") && !strcmp(f.personal, "99999999R"));
+    assert(!strcmp(f.surname, "ESPANOLA ESPANOLA") && !strcmp(f.given, "CARMEN") && !strcmp(f.issuer, "ESP"));
+    /* A wrong document number check digit is rejected. */
+    assert(!dg1("I<UTOD231458906<<<<<<<<<<<<<<<"
+                "7408122F1204159UTO<<<<<<<<<<<6"
+                "ERIKSSON<<ANNA<MARIA<<<<<<<<<<",
+        &f));
+    /* ICAO Doc 9303 part 5 §4.2.2: a long number continues into the optional data. */
+    assert(dg1("I<UTOD23145890<AB118<<<<<<<<<<"
+               "7408122F1204159UTO<<<<<<<<<<<6"
+               "ERIKSSON<<ANNA<MARIA<<<<<<<<<<",
+        &f));
+    assert(!strcmp(f.number, "D23145890AB11") && !f.personal[0]);
+}
+
 int main(void)
 {
     content();
@@ -732,8 +810,10 @@ int main(void)
     st25tb_restore();
     bac_directory();
     pace_directory();
+    chip_authentication();
+    mrz_layouts();
     ndef_target();
     puts(
         "DESFire/Type-4: application, EV2 write/commit/abort and authenticated target, NDEF target, ISO "
-        "directory, PIN, BAC and PACE, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
+        "directory, PIN, BAC, PACE and Chip Authentication, TD1/TD3 MRZ, ISO-DEP, ST25TB maps and directed NFC-A vectors passed");
 }

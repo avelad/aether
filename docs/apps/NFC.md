@@ -428,26 +428,46 @@ Passport access on compatible ISO-DEP A/B documents reads the EF.COM (011E)
 file index. BAC uses 3DES secure messaging. PACE selects ECDH Generic Mapping
 with AES-128 from EF.CardAccess and supports brainpoolP256r1 and secp256r1.
 It accepts a six-digit CAN or the same MRZ input as BAC. The MRZ may be the
-44-character second line of a TD3 document or the 24-character access input.
-The app checks the three MRZ field check digits before RF access.
+44-character second line of a TD3 document or the 24-character access input;
+a TD1 identity card such as the DNIe uses its CAN. The app checks the three
+MRZ field check digits before RF access.
 
 The reader verifies the chip's authentication response and the MAC of each
 protected response. The same BAC or PACE session reads DG1 and DG2 with
 secure READ BINARY, including the extended offset command for larger files.
-The passport view presents the TD3 holder's given names, surname, nationality
-code, document number, date of birth and expiry. The dates retain the MRZ's
-two-digit year. Field values scroll when they exceed their column width.
-The NFC worker decodes a baseline JPEG portrait from an
-ISO/IEC 19794-5 facial record and fits it into the view. The holder fields
-remain visible when the portrait is missing, unreadable, or uses an
-unsupported encoding such as JPEG 2000 or ISO/IEC 39794-5.
+The holder view presents the given names, surname, nationality code, document
+number, date of birth and expiry of a TD3 passport, or of a TD1 identity card
+(such as the Spanish DNIe), which adds the personal number and sex from its
+optional data. The dates retain the MRZ's two-digit year. Field values scroll
+when they exceed their column width. The NFC worker decodes the portrait from
+an ISO/IEC 19794-5 facial record: baseline JPEG on the hardware codec, JPEG
+2000 (J2K codestream or JP2) through OpenJPEG (`components/img_j2k`), which
+decodes only the wavelet levels the thumbnail needs. The holder fields remain
+visible when the portrait is missing, unreadable or an ISO/IEC 39794-5 record.
+
+The same session reads EF.SOD and, when EF.COM lists it, DG14. Passive
+Authentication (`flipper_nfc_passport_auth.c`) compares the SHA-1/SHA-2 hash
+of each group read with the LDS security object, verifies the Document
+Signer's PKCS#1 v1.5, RSASSA-PSS or ECDSA signature over it, and verifies the
+Document Signer certificate against the country signing CA keys built into the
+reader: the three Spanish CSCAs from the BSI master list. Validity dates are
+not checked, because the reader has no trusted clock. Chip Authentication
+(`flipper_nfc_chip_auth.c`) runs ECDH with the DG14 public key, switches secure
+messaging to the derived keys and proves them by re-reading DG1's first bytes;
+a clone that copied DG14 without the private key fails that read. The view
+shows each check and a verdict: genuine document (data and chip verified),
+data signed by the issuer, authenticity not verified, or not authentic when
+any check fails.
 
 View memory shows the LDS and Unicode versions and the advertised data
 groups. Credentials and session keys are operation-local. The holder view
-keeps the fields and portrait in RAM for the current reading session.
-Captures retain only EF.COM. Passive verification against issuing authorities
-and fingerprint or iris reads are outside this profile. Physical passport
-interoperability is pending. The protocol and file layout follow
+keeps the fields, portrait and checks in RAM for the current reading session.
+Captures retain only EF.COM. Terminal Authentication, fingerprint and iris
+reads are outside this profile. On the V1 keyboard reader, a Spanish DNIe 4.0
+and a DESFire EV3 4K never answer REQA/WUPA or REQB, at any ANT_TUNE setting
+including ST's antenna auto-tune result, while MIFARE Classic cards read; the
+same documents on the AIR's onboard reader and physical passport
+interoperability are pending. The protocol and file layout follow
 [ICAO Doc 9303 Part 11](https://www.icao.int/sites/default/files/publications/DocSeries/9303_p11_cons_en.pdf),
 [Part 10](https://www.icao.int/sites/default/files/publications/DocSeries/9303_p10_cons_en.pdf)
 and [BSI TR-03110 Part 3](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TR03110/BSI_TR-03110_Part-3-V2_2.pdf?__blob=publicationFile&v=1).
@@ -468,9 +488,13 @@ physical memory offsets. The memory view itself is read-only.
 selected ISO file transcripts, including a complete AES-authenticated application,
 empty/protected/record files, ISO-DEP TX/RX chaining, WTX, bounds and cancellation.
 The passport tests include BAC and PACE wire exchanges, a forged PACE token,
-cancellation during authentication, and secure DG1/DG2 reads with a missing
-portrait fallback. The simulator exercises the holder view with a synthetic
-passport and portrait.
+cancellation during authentication, secure DG1/EF.SOD/DG2 reads with a missing
+portrait fallback, and Chip Authentication against an independent transcript
+and a clone. `run_nfc_passport_auth.py` checks Passive Authentication with
+OpenSSL-signed PKCS#1 and PSS objects, a tampered group, a forged signature and
+an unknown or impostor CSCA; `run_j2k.py` decodes OpenJPEG-encoded J2K/JP2
+vectors with resolution reduction and truncation. The simulator exercises the
+holder view with a synthetic passport and identity card, portrait and checks.
 The independent EV2 transcripts cover pre-read, write, authenticated commit,
 best-effort abort, cancellation before commit, and read-back. Target vectors
 cover an EV2 challenge, MACed directory access, chained encrypted data, and

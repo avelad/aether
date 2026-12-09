@@ -16,3 +16,6 @@
 [submodule "libraries/esp-video-components"]
 	path = libraries/esp-video-components
 	url = https://github.com/espressif/esp-video-components.git
+[submodule "libraries/openjpeg"]
+	path = libraries/openjpeg
+	url = https://github.com/uclouvain/openjpeg.git

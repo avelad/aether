@@ -1289,8 +1289,11 @@ static int run_nfc_test(void)
                         setenv("AETHER_NFC_PASSPORT", "1", 1);
                         setenv("AETHER_NFC_PASSPORT_PHOTO", photo, 1);
                         if (wide) {
+                            /* Landscape reads a TD1 identity card with a long surname. */
                             setenv("AETHER_NFC_PASSPORT_LONG_NAME", "1", 1);
+                            setenv("AETHER_NFC_PASSPORT_ID", "1", 1);
                         }
+                        const char *holder = wide ? "ID card details" : "Passport details";
                         os_app_open("nfc");
                         settle(130);
                         step("open the PACE form", nfc_tap_visible("Read with options"));
@@ -1316,12 +1319,13 @@ static int run_nfc_test(void)
                             lv_textarea_set_text(secret, "123456");
                         }
                         step("read the passport with the PACE CAN", nfc_tap_visible("Read content"));
-                        for (unsigned wait = 0; wait < 250 && !nfc_says("Passport details"); wait++) {
+                        for (unsigned wait = 0; wait < 250 && !nfc_says(holder); wait++) {
                             settle(10);
                         }
-                        step("the passport opens its holder view", nfc_says("Passport details"));
+                        step("the document opens its holder view", nfc_says(holder));
                         const char *surname = wide ? "DE LOS RIOS FERNANDEZ DE LA TORRE" : "VEGA SALAS";
-                        const char *values[] = {"LUCIA", surname, "ESP", "DEMO00001", "14/05/92", "22/09/31"};
+                        const char *values[] = {
+                            "LUCIA", surname, "ESP", wide ? "BAA000589" : "DEMO00001", "14/05/92", "22/09/31"};
                         lv_obj_update_layout(lv_screen_active());
                         bool shown = true;
                         for (unsigned i = 0; i < sizeof values / sizeof *values; i++) {
@@ -1330,6 +1334,15 @@ static int run_nfc_test(void)
                                     lv_label_get_long_mode(field) == LV_LABEL_LONG_MODE_SCROLL_CIRCULAR;
                         }
                         step("all six fields fit in the holder view", shown);
+                        if (wide) {
+                            step("the ID card shows its personal number and sex",
+                                says("Personal number") && says("99999999R") && says("Sex"));
+                            step("a verified chip makes the document genuine",
+                                says("Genuine document") && says("Chip authentication"));
+                        } else {
+                            step("verified data without the chip check is labelled",
+                                says("Data signed by the issuer") && says("Not checked") && says("CSCA DEMO"));
+                        }
                         if (wide) {
                             lv_obj_t *long_name = find_by_text(lv_screen_active(), surname);
                             step("the long surname starts a circular scroll",
@@ -1341,10 +1354,10 @@ static int run_nfc_test(void)
                         nfc_capture("passport-holder", wide);
                         step("Done returns to the content result", nfc_tap_visible("Done"));
                         settle(40);
-                        step("the holder view can reopen from the result",
-                            nfc_tap_visible("Passport details"));
+                        step("the holder view can reopen from the result", nfc_tap_visible(holder));
                         settle(40);
-                        step("the reopened holder is the same", says("DEMO00001") && nfc_tap_visible("Done"));
+                        step("the reopened holder is the same",
+                            says(wide ? "BAA000589" : "DEMO00001") && nfc_tap_visible("Done"));
                         settle(40);
                         step("open the PACE passport file index", nfc_tap_visible("View memory"));
                         settle(40);
@@ -1356,6 +1369,7 @@ static int run_nfc_test(void)
                         unsetenv("AETHER_NFC_PASSPORT");
                         unsetenv("AETHER_NFC_PASSPORT_PHOTO");
                         unsetenv("AETHER_NFC_PASSPORT_LONG_NAME");
+                        unsetenv("AETHER_NFC_PASSPORT_ID");
                     } else {
                         snprintf(fixture, sizeof fixture, "%s/type4-ndef-handover.nfc",
                             getenv("AETHER_NFC_FIXTURES"));

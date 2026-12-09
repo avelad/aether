@@ -145,7 +145,10 @@ def read_file(fid, value):
 # ICAO Doc 9303 part 10, Appendix A.2, TD3 DG1 example.
 mrz = b"P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<L898902C<3UTO6908061F9406236ZE184226B<<<<<14"
 assert len(mrz) == 88
+mrz_head = tlv("61", tlv("5f1f", mrz))[:4]
 read_file("0101", tlv("61", tlv("5f1f", mrz)))
+# A malformed EF.SOD: Passive Authentication reports it as unsupported.
+read_file("011d", tlv("77", bytes.fromhex("30020500")))
 # Minimal JPEG header for exercising extraction from an ISO 19794-5 record.
 jpeg = bytes.fromhex("ffd8ffc0000b0800b4009001011100")
 face = bytearray(32)
@@ -170,3 +173,73 @@ Path("test/host/fixtures/nfc-pace-ecdh.h").write_text(
     + f'static const char pace_session_enc[]="{enc.hex()}",pace_session_mac[]="{mac.hex()}";\n'
     + f'static const Step pace_mrz_mse={{"{mrz_mse}","9000"}};\n'
     + f'static const Step pace_mrz_nonce={{"{steps[4][0]}","{mrz_nonce}"}};\n')
+
+
+def der(tag, value):
+    n = len(value)
+    size = bytes([n]) if n < 128 else bytes([0x81, n]) if n < 256 else bytes([0x82]) + n.to_bytes(2, "big")
+    return bytes([tag]) + size + value
+
+
+# Chip Authentication (BSI TR-03110 part 3 §3.4.1, ICAO 9303-11 §6.2) with
+# a chip key on brainpoolP256r1, its domain given as explicit ECParameters.
+chip_key = 0x1D2C3B4A5968778695A4B3C2D1E0F00112233445566778899AABBCCDDEEFF00
+chip_point = mul(chip_key, G)
+explicit = subprocess.check_output([OPENSSL, "ecparam", "-name", "brainpoolP256r1", "-param_enc", "explicit",
+                                    "-outform", "DER"])
+CA_OID = bytes.fromhex("04007f0007020203 0202".replace(" ", ""))
+PK_OID = bytes.fromhex("04007f00070202010 2".replace(" ", ""))
+spki = der(0x30, der(0x30, der(0x06, bytes.fromhex("2a8648ce3d0201")) + explicit) +
+           der(0x03, b"\0" + wire(chip_point)))
+dg14 = der(0x6e, der(0x31, der(0x30, der(0x06, CA_OID) + der(0x02, b"\x01") + der(0x02, b"\x01")) +
+                          der(0x30, der(0x06, PK_OID) + spki + der(0x02, b"\x01"))))
+
+
+def ca_session(enc_key, mac_key, counter, ca_steps, header, selected=b"", le=None, reply=b"", key=None):
+    """One secure-messaging exchange; `key` signs the reply when it differs."""
+    counter += 1
+    count = counter.to_bytes(16, "big")
+    header = bytes.fromhex(header)
+    body = b""
+    if selected:
+        encrypted = aes(enc_key, pad(selected), aes(enc_key, count))
+        body = bytes([0x87, 1+len(encrypted), 1])+encrypted
+    if le is not None:
+        body += bytes([0x97, 1, le])
+    body += b"\x8e\x08"+cmac(mac_key, pad(count+pad(header)+body))
+    tx = header+bytes([len(body)])+body+b"\0"
+    counter += 1
+    count = counter.to_bytes(16, "big")
+    reply_enc, reply_mac = key or (enc_key, mac_key)
+    body = b""
+    if reply:
+        encrypted = aes(reply_enc, pad(reply), aes(reply_enc, count))
+        body = bytes([0x87, 1+len(encrypted), 1])+encrypted
+    body += bytes.fromhex("99029000")
+    ca_steps.append((tx.hex(), (body+b"\x8e\x08"+cmac(reply_mac, pad(count+body))+b"\x90\x00").hex()))
+    return counter
+
+
+ca_steps = []
+counter = 0
+counter = ca_session(enc, mac, counter, ca_steps, "0c2241a4", der(0x80, CA_OID) + bytes.fromhex("840101"))
+ephemeral = wire(mul(scalar, G))
+counter = ca_session(enc, mac, counter, ca_steps, "0c860000", der(0x7c, der(0x80, ephemeral)), le=0,
+                     reply=bytes.fromhex("7c00"))
+shared = mul(scalar, chip_point)[0].to_bytes(32, "big")
+ca_enc, ca_mac = kdf(shared, 1), kdf(shared, 2)
+counter = ca_session(ca_enc, ca_mac, 0, ca_steps, "0ca4020c", bytes.fromhex("0101"))
+ca_session(ca_enc, ca_mac, counter, ca_steps, "0cb00000", le=4, reply=mrz_head)
+# A clone without the private key: same files, keys from another scalar.
+clone = mul(chip_key + 1, G)
+clone_secret = mul(scalar, clone)[0].to_bytes(32, "big")
+clone_steps = ca_steps[:3]
+ca_session(ca_enc, ca_mac, counter, clone_steps, "0cb00000", le=4, reply=mrz_head,
+           key=(kdf(clone_secret, 1), kdf(clone_secret, 2)))
+Path("test/host/fixtures/nfc-chip-auth.h").write_text(
+    "/* Synthetic Chip Authentication transcript from independent affine math and OpenSSL. */\n"
+    f'static const char ca_dg14[]="{dg14.hex()}";\n'
+    + "static const Step ca_trace[]={\n"
+    + "".join(f'    {{"{tx}","{rx}"}},\n' for tx, rx in ca_steps) + "};\n"
+    + f'static const Step ca_clone_read={{"{clone_steps[-1][0]}","{clone_steps[-1][1]}"}};\n')
+

@@ -1,6 +1,8 @@
 #include "flipper_nfc_bac.h"
 #include "flipper_nfc_file_i.h"
 #include "flipper_nfc_passport_i.h"
+#include "flipper_nfc_chip_auth.h"
+#include "flipper_nfc_passport_auth.h"
 #include "flipper_desfire.h"
 #include <mbedtls/aes.h>
 #include <mbedtls/des.h>
@@ -256,22 +258,25 @@ static bool unwrap(PassportSession *bac, bool odd, uint8_t *rx, size_t size, uin
     return ok;
 }
 
-static bool secure_command(const flipper_type4_io_t *io, PassportSession *session, const uint8_t header[4],
-    const uint8_t *data, size_t data_size, uint8_t *out, uint8_t length)
+/* ISO 7816-4 secure messaging: data in DO 85/87, Le in DO 97, MAC in DO 8E.
+ * `le` is the Le byte to send (0 with `le_present` meaning 256); `length`
+ * is the exact plaintext length expected back. */
+bool flipper_passport_secure(const flipper_type4_io_t *io, PassportSession *session, const uint8_t header[4],
+    const uint8_t *data, size_t data_size, bool le_present, uint8_t le, uint8_t *out, uint8_t length)
 {
-    uint8_t tx[40] = {0};
-    uint8_t input[80] = {0};
+    uint8_t tx[160] = {0};
+    uint8_t input[176] = {0};
     uint8_t rx[258];
     size_t block = session->aes ? 16 : 8;
     size_t objects = 0;
     bool odd = header[1] & 1;
+    if (data_size > FLIPPER_PASSPORT_SECURE_MAX) {
+        return false;
+    }
     memcpy(tx, header, 4);
     advance(session);
     if (data_size) {
-        if (data_size >= 16) {
-            return false;
-        }
-        uint8_t padded[16] = {0};
+        uint8_t padded[FLIPPER_PASSPORT_SECURE_MAX + 16] = {0};
         memcpy(padded, data, data_size);
         padded[data_size] = 0x80;
         size_t encrypted = (data_size + block) & ~(block - 1);
@@ -281,15 +286,17 @@ static bool secure_command(const flipper_type4_io_t *io, PassportSession *sessio
         if (indicator) {
             tx[7] = 1;
         }
-        if (!crypt(session, true, padded, tx + 7 + indicator, encrypted)) {
+        bool ok = crypt(session, true, padded, tx + 7 + indicator, encrypted);
+        mbedtls_platform_zeroize(padded, sizeof padded);
+        if (!ok) {
             return false;
         }
         objects = 2 + indicator + encrypted;
     }
-    if (length) {
+    if (le_present) {
         tx[5 + objects++] = 0x97;
         tx[5 + objects++] = 1;
-        tx[5 + objects++] = length;
+        tx[5 + objects++] = le;
     }
     memcpy(input, session->ssc, block);
     memcpy(input + block, header, 4);
@@ -307,6 +314,12 @@ static bool secure_command(const flipper_type4_io_t *io, PassportSession *sessio
     }
     advance(session);
     return unwrap(session, odd, rx, size, out, length);
+}
+
+static bool secure_command(const flipper_type4_io_t *io, PassportSession *session, const uint8_t header[4],
+    const uint8_t *data, size_t data_size, uint8_t *out, uint8_t length)
+{
+    return flipper_passport_secure(io, session, header, data, data_size, length != 0, length, out, length);
 }
 
 bool flipper_passport_read_binary(
@@ -389,45 +402,106 @@ static uint8_t *passport_file(const flipper_type4_io_t *io, PassportSession *ses
         }
         offset += take;
         if (fid == 2 && io->progress) {
-            *io->progress = 20 + 75 * offset / end;
+            *io->progress = 20 + 70 * offset / end;
         }
     }
     *size = end;
     return data;
 }
 
-static void passport_holder(const flipper_type4_io_t *io, PassportSession *session)
+/* Whether EF.COM's tag list (5C) names the data group with `tag`. */
+static bool listed(const uint8_t *directory, size_t size, uint8_t tag)
 {
-    flipper_passport_capture_t *result = io->passport;
+    const uint8_t *value;
     size_t length;
-    uint8_t *data = passport_file(io, session, 1, 0x61, 256, &length);
-    if (!data) {
-        return;
+    unsigned t;
+    if (!flipper_nfc_iso_tlv(&directory, &size, &t, &value, &length) || t != 0x60) {
+        return false;
     }
-    bool parsed = flipper_passport_dg1(data, length, &result->fields);
-    mbedtls_platform_zeroize(data, length);
-    free(data);
-    if (!parsed) {
-        return;
+    while (length) {
+        const uint8_t *item;
+        size_t n;
+        if (!flipper_nfc_iso_tlv(&value, &length, &t, &item, &n)) {
+            return false;
+        }
+        if (t == 0x5c) {
+            return memchr(item, tag, n) != NULL;
+        }
     }
+    return false;
+}
+
+static void progress(const flipper_type4_io_t *io, unsigned percent)
+{
     if (io->progress) {
-        *io->progress = 20;
+        *io->progress = percent;
     }
-    data = passport_file(io, session, 2, 0x75, UINT16_MAX, &length);
-    if (!data) {
-        return;
-    }
-    const uint8_t *jpeg;
-    size_t bytes;
-    if (flipper_passport_dg2(data, length, &jpeg, &bytes)) {
-        memmove(data, jpeg, bytes);
-        mbedtls_platform_zeroize(data + bytes, length - bytes);
-        result->jpeg = data;
-        result->jpeg_size = bytes;
-    } else {
-        mbedtls_platform_zeroize(data, length);
+}
+
+static void forget(uint8_t *data, size_t size)
+{
+    if (data) {
+        mbedtls_platform_zeroize(data, size);
         free(data);
     }
+}
+
+/* DG1, EF.SOD, DG14 and DG2 in one session; then Passive Authentication
+ * and, last because it replaces the session keys, Chip Authentication. */
+static void passport_holder(
+    const flipper_type4_io_t *io, PassportSession *session, const uint8_t *directory, size_t directory_size)
+{
+    flipper_passport_capture_t *result = io->passport;
+    size_t dg1_size;
+    size_t sod_size = 0;
+    size_t dg14_size = 0;
+    size_t dg2_size = 0;
+    uint8_t *dg1 = passport_file(io, session, 1, 0x61, 256, &dg1_size);
+    if (!dg1 || !flipper_passport_dg1(dg1, dg1_size, &result->fields)) {
+        forget(dg1, dg1 ? dg1_size : 0);
+        return;
+    }
+    progress(io, 10);
+    uint8_t *sod = passport_file(io, session, 0x1d, 0x77, 16384, &sod_size);
+    progress(io, 15);
+    uint8_t *dg14 = listed(directory, directory_size, 0x6e) ? passport_file(io, session, 0x0e, 0x6e, 4096, &dg14_size)
+                                                            : NULL;
+    progress(io, 20);
+    uint8_t *dg2 = passport_file(io, session, 2, 0x75, UINT16_MAX, &dg2_size);
+
+    flipper_passport_group_t groups[3] = {{1, dg1, dg1_size}};
+    size_t count = 1;
+    if (dg2) {
+        groups[count++] = (flipper_passport_group_t){2, dg2, dg2_size};
+    }
+    if (dg14) {
+        groups[count++] = (flipper_passport_group_t){14, dg14, dg14_size};
+    }
+    flipper_passport_verify(sod, sod_size, groups, count, flipper_csca_keys, flipper_csca_key_count, &result->fields);
+    progress(io, 95);
+
+    flipper_chip_auth_t ca;
+    result->fields.chip = NFC_CHECK_NOT_DONE;
+    if (dg14 && flipper_chip_auth_parse(dg14, dg14_size, &ca)) {
+        result->fields.chip = flipper_chip_auth_run(io, session, &ca, dg1);
+    } else if (dg14) {
+        result->fields.chip = NFC_CHECK_UNSUPPORTED;
+    }
+    mbedtls_platform_zeroize(&ca, sizeof ca);
+
+    const uint8_t *image;
+    size_t bytes;
+    if (dg2 && flipper_passport_dg2(dg2, dg2_size, &image, &bytes)) {
+        memmove(dg2, image, bytes);
+        mbedtls_platform_zeroize(dg2 + bytes, dg2_size - bytes);
+        result->image = dg2;
+        result->image_size = bytes;
+        dg2 = NULL;
+    }
+    forget(dg1, dg1_size);
+    forget(sod, sod_size);
+    forget(dg14, dg14_size);
+    forget(dg2, dg2_size);
 }
 
 bool flipper_passport_directory(const flipper_type4_io_t *io, uint8_t *data, size_t capacity, size_t *size)
@@ -447,7 +521,7 @@ bool flipper_passport_directory(const flipper_type4_io_t *io, uint8_t *data, siz
         memcpy(data, directory, *size);
         free(directory);
         if (io->passport) {
-            passport_holder(io, &bac);
+            passport_holder(io, &bac, data, *size);
         }
     }
     mbedtls_platform_zeroize(&bac, sizeof bac);

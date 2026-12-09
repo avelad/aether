@@ -11,6 +11,8 @@ with tempfile.TemporaryDirectory(prefix='aether-type4-') as d:
         'components/flipper_nfc/flipper_nfc_type4_data.c','components/flipper_nfc/flipper_nfc_isodep.c',
         'components/flipper_nfc/flipper_desfire.c','components/flipper_nfc/flipper_nfc_bac.c',
         'components/flipper_nfc/flipper_nfc_pace.c','components/flipper_nfc/flipper_nfc_passport.c',
+        'components/flipper_nfc/flipper_nfc_passport_auth.c','components/flipper_nfc/flipper_nfc_csca_keys.c',
+        'components/flipper_nfc/flipper_nfc_chip_auth.c',
         'components/flipper_nfc/flipper_ndef_target.c','components/flipper_nfc/flipper_desfire_target.c',
-        *[str(mbed/'library'/name) for name in ['aes.c','aesce.c','aesni.c','des.c','platform_util.c','constant_time.c','sha1.c','ecp.c','ecp_curves.c','ecp_curves_new.c','bignum.c','bignum_core.c','bignum_mod.c','bignum_mod_raw.c','platform.c']]],additional_includes=[str(mbed/'library')])
+        *[str(path) for path in sorted((mbed/'library').glob('*.c'))]],additional_includes=[str(mbed/'library')])
     subprocess.run([str(binary)],check=True)

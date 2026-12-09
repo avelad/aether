@@ -2094,13 +2094,68 @@ static void passport_field(lv_obj_t *column, int label, const char *value)
     os_ui_label_scroll_circular(text(field, *value ? value : "—"));
 }
 
+/* One authenticity check: its name and what it found. */
+static void passport_check(lv_obj_t *parent, int label, uint8_t check)
+{
+    static const int states[] = {
+        T_CHECK_NOT_DONE, T_CHECK_OK, T_CHECK_FAILED, T_CHECK_UNKNOWN, T_CHECK_UNSUPPORTED};
+    static const uint32_t colors[] = {NF_MUTED, NF_GREEN, NF_RED, NF_WARN, NF_MUTED};
+    const unsigned state = check < sizeof states / sizeof *states ? check : NFC_CHECK_NOT_DONE;
+    lv_obj_t *line = row(parent);
+    lv_obj_set_flex_align(line, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    /* nf_text labels are full width; in a row the name takes what the state
+     * leaves, and the state keeps its own width. */
+    lv_obj_t *name = small(line, T(label));
+    lv_obj_set_width(name, 1);
+    nf_grow(name);
+    lv_obj_t *value = nf_text(line, T(states[state]), &aether_font_20, colors[state]);
+    lv_obj_set_width(value, LV_SIZE_CONTENT);
+}
+
+/* ICAO 9303-11: the data is the issuer's when the hashes match the signed
+ * security object and its signer chains to the country's CSCA; the chip is
+ * the original when it also passes Chip Authentication. */
+static void passport_verdict(lv_obj_t *parent)
+{
+    const uint8_t checks[] = {s_passport.hashes, s_passport.signature, s_passport.csca, s_passport.chip};
+    bool failed = false;
+    for (unsigned i = 0; i < sizeof checks; i++) {
+        failed = failed || checks[i] == NFC_CHECK_FAILED;
+    }
+    const bool data = s_passport.hashes == NFC_CHECK_OK && s_passport.signature == NFC_CHECK_OK &&
+                      s_passport.csca == NFC_CHECK_OK;
+    int verdict = T_VERDICT_UNVERIFIED;
+    uint32_t color = NF_WARN;
+    if (failed) {
+        verdict = T_VERDICT_FAKE;
+        color = NF_RED;
+    } else if (data && s_passport.chip == NFC_CHECK_OK) {
+        verdict = T_VERDICT_GENUINE;
+        color = NF_GREEN;
+    } else if (data) {
+        verdict = T_VERDICT_DATA;
+        color = NF_GREEN;
+    }
+    lv_obj_t *box = nf_box(parent, false, true);
+    lv_obj_set_style_pad_all(box, 10, 0);
+    lv_obj_set_style_pad_row(box, 8, 0);
+    nf_text(box, T(verdict), &aether_font_26, color);
+    passport_check(box, T_CHECK_HASHES, s_passport.hashes);
+    passport_check(box, T_CHECK_SIGNATURE, s_passport.signature);
+    passport_check(box, T_CHECK_CSCA, s_passport.csca);
+    if (s_passport.csca_name[0]) {
+        small(box, s_passport.csca_name);
+    }
+    passport_check(box, T_CHECK_CHIP, s_passport.chip);
+}
+
 static void render_passport(void)
 {
     if (s_wide) {
         lv_obj_set_style_pad_ver(s_root, 12, 0);
         lv_obj_set_style_pad_row(s_root, 10, 0);
     }
-    heading(s_root, T(T_PASSPORT));
+    heading(s_root, T(s_passport.id_card ? T_ID_CARD : T_PASSPORT));
     lv_obj_t *scroll = nf_scroll(s_root);
     lv_obj_t *card = nf_box(scroll, true, true);
     lv_obj_set_style_pad_all(card, 10, 0);
@@ -2127,23 +2182,36 @@ static void render_passport(void)
     lv_obj_t *fields = nf_box(card, false, false);
     lv_obj_set_style_pad_row(fields, 10, 0);
     nf_grow(fields);
-    const int labels[] = {T_PASSPORT_GIVEN, T_PASSPORT_SURNAME, T_PASSPORT_NATIONALITY, T_PASSPORT_NUMBER,
-        T_PASSPORT_BIRTH, T_PASSPORT_EXPIRY};
-    const char *const values[] = {s_passport.given, s_passport.surname, s_passport.nationality,
-        s_passport.number, s_passport.birth, s_passport.expiry};
-    for (unsigned i = 0; i < sizeof labels / sizeof *labels;) {
+    const char sex[] = {s_passport.sex, 0};
+    int labels[8] = {T_PASSPORT_GIVEN, T_PASSPORT_SURNAME, T_PASSPORT_NATIONALITY,
+        s_passport.id_card ? T_PASSPORT_DOCUMENT : T_PASSPORT_NUMBER, T_PASSPORT_BIRTH, T_PASSPORT_EXPIRY};
+    const char *values[8] = {s_passport.given, s_passport.surname, s_passport.nationality, s_passport.number,
+        s_passport.birth, s_passport.expiry};
+    unsigned count = 6;
+    if (s_passport.personal[0]) {
+        labels[count] = T_PASSPORT_PERSONAL;
+        values[count++] = s_passport.personal;
+    }
+    if (s_passport.sex) {
+        labels[count] = T_PASSPORT_SEX;
+        values[count++] = sex;
+    }
+    for (unsigned i = 0; i < count;) {
         if (s_wide) {
             lv_obj_t *pair = row(fields);
             for (unsigned j = 0; j < 2; j++, i++) {
                 lv_obj_t *column = nf_box(pair, false, false);
                 nf_grow(column);
-                passport_field(column, labels[i], values[i]);
+                if (i < count) {
+                    passport_field(column, labels[i], values[i]);
+                }
             }
         } else {
             passport_field(fields, labels[i], values[i]);
             i++;
         }
     }
+    passport_verdict(scroll);
     lv_obj_t *actions = row(s_root);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *done = nf_button(actions, T(T_DONE), passport_done, NF_INSET, NULL);
@@ -2489,7 +2557,7 @@ static void structured_result(void)
         small(c, T(T_PROTECTED));
     }
     if (s_passport.surname[0]) {
-        button(c, T_PASSPORT, passport_cb, NF_TINT);
+        button(c, s_passport.id_card ? T_ID_CARD : T_PASSPORT, passport_cb, NF_TINT);
     }
     transit_preview(c);
     const bool ndef = s_tag.kind == BOARD_NFC_A && s_tag.ndef_captured;

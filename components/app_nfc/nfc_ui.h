@@ -13,6 +13,7 @@
 #define NF_LILAC  0xd0b6ff
 #define NF_GREEN  0x62d7ac
 #define NF_WARN   0xf0b429
+#define NF_RED    0xff7b72
 static inline lv_obj_t *nf_box(lv_obj_t *p, bool row, bool solid)
 {
     lv_obj_t *o = lv_obj_create(p);

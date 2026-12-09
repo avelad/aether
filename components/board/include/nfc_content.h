@@ -37,8 +37,22 @@ typedef struct {
 /* Live passport result. The caller owns the RGB565 buffer after taking it. */
 #define NFC_PASSPORT_PHOTO_WIDTH  128u
 #define NFC_PASSPORT_PHOTO_HEIGHT 160u
+/* Outcome of one authenticity check (ICAO 9303-11 §5.1 passive, §6.2 chip). */
+typedef enum {
+    NFC_CHECK_NOT_DONE,    /* not attempted: missing file or interrupted read */
+    NFC_CHECK_OK,          /* verified */
+    NFC_CHECK_FAILED,      /* checked and did not match: do not trust the document */
+    NFC_CHECK_UNKNOWN,     /* no trust anchor available for this issuer */
+    NFC_CHECK_UNSUPPORTED, /* algorithm or structure this reader does not implement */
+} nfc_check_t;
 typedef struct {
-    char given[40], surname[40], nationality[4], number[10], birth[9], expiry[9];
+    /* `number` is the document number; `personal` the optional personal
+     * number an ID card carries (the DNI number on a Spanish eID). */
+    char given[40], surname[40], nationality[4], issuer[4], number[24], personal[24], birth[9], expiry[9];
+    char sex;
+    bool id_card;
+    uint8_t hashes, signature, csca, chip; /* nfc_check_t */
+    char csca_name[40];
     uint8_t *pixels;
     size_t bytes;
     uint32_t width, height;

@@ -9,7 +9,7 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     list(APPEND BOARD_SRCS "board_volume_keys.cpp" "board_battery_axp517.cpp"
                           "board_axp517_power.cpp" "board_front_led.cpp")
 endif()
-list(APPEND BOARD_REQUIRES flipper_nfc)
+list(APPEND BOARD_REQUIRES flipper_nfc img_j2k)
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
     list(APPEND BOARD_SRCS "board_nrf9151_nmea.c" "board_infrared.cpp")
     list(APPEND BOARD_REQUIRES infrared esp_driver_rmt)

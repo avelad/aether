@@ -3,10 +3,12 @@
 /* Transport exchanges ISO-DEP application bytes, without PCB or CRC bytes. */
 typedef bool (*flipper_type4_exchange_t)(
     void *context, const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t capacity, size_t *rx_len);
+/* The holder's fields and checks, and the DG2 portrait as stored on the
+ * chip (JPEG or JPEG 2000), malloc'd for the caller to decode and free. */
 typedef struct {
     nfc_passport_t fields;
-    uint8_t *jpeg;
-    size_t jpeg_size;
+    uint8_t *image;
+    size_t image_size;
 } flipper_passport_capture_t;
 typedef struct {
     flipper_type4_exchange_t exchange;

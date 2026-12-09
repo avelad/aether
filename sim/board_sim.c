@@ -1776,8 +1776,21 @@ bool board_nfc_type4_result(
                 .number = "DEMO00001",
                 .birth = "14/05/92",
                 .expiry = "22/09/31"};
+            /* A passport whose data verifies but whose chip was not checked. */
+            passport->hashes = passport->signature = passport->csca = NFC_CHECK_OK;
+            passport->chip = NFC_CHECK_NOT_DONE;
+            snprintf(passport->csca_name, sizeof passport->csca_name, "CSCA DEMO");
             if (getenv("AETHER_NFC_PASSPORT_LONG_NAME")) {
                 snprintf(passport->surname, sizeof passport->surname, "DE LOS RIOS FERNANDEZ DE LA TORRE");
+            }
+            if (getenv("AETHER_NFC_PASSPORT_ID")) {
+                /* A TD1 identity card: document and personal numbers, sex, and
+                 * a chip that also passed Chip Authentication. */
+                passport->id_card = true;
+                snprintf(passport->number, sizeof passport->number, "BAA000589");
+                snprintf(passport->personal, sizeof passport->personal, "99999999R");
+                passport->sex = 'F';
+                passport->chip = NFC_CHECK_OK;
             }
             const char *portrait = getenv("AETHER_NFC_PASSPORT_PHOTO");
             FILE *file = portrait ? fopen(portrait, "rb") : NULL;

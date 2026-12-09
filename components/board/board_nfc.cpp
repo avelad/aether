@@ -50,6 +50,7 @@
 #include "lilygo_device_driver.h"
 
 extern "C" {
+#include "img_j2k.h"
 #include "rfal_nfc.h"
 #include "rfal_nfca.h"
 #include "rfal_t2t.h"
@@ -134,13 +135,13 @@ static flipper_passport_capture_t s_passport;
 
 static void clear_passport()
 {
-    if (s_passport.jpeg) {
-        mbedtls_platform_zeroize(s_passport.jpeg, s_passport.jpeg_size);
+    if (s_passport.image) {
+        mbedtls_platform_zeroize(s_passport.image, s_passport.image_size);
     }
     if (s_passport.fields.pixels) {
         mbedtls_platform_zeroize(s_passport.fields.pixels, s_passport.fields.bytes);
     }
-    free(s_passport.jpeg);
+    free(s_passport.image);
     free(s_passport.fields.pixels);
     mbedtls_platform_zeroize(&s_passport, sizeof s_passport);
 }
@@ -2414,18 +2415,23 @@ static bool type4_b_read(void)
 }
 static void decode_passport_photo()
 {
-    if (!s_passport.jpeg) {
+    if (!s_passport.image) {
         return;
     }
     uint8_t *pixels = nullptr;
     size_t bytes = 0;
     uint32_t w = 0;
     uint32_t h = 0;
-    bool decoded = board_jpeg_decode_rgb565(s_passport.jpeg, s_passport.jpeg_size, &pixels, &bytes, &w, &h);
-    mbedtls_platform_zeroize(s_passport.jpeg, s_passport.jpeg_size);
-    free(s_passport.jpeg);
-    s_passport.jpeg = nullptr;
-    s_passport.jpeg_size = 0;
+    /* DG2 holds a JPEG or, on most ID cards, a JPEG 2000 portrait. The J2K
+     * decoder skips the wavelet levels the thumbnail does not need. */
+    bool decoded = img_j2k_detect(s_passport.image, s_passport.image_size)
+                       ? img_j2k_decode_rgb565(s_passport.image, s_passport.image_size, NFC_PASSPORT_PHOTO_WIDTH,
+                             NFC_PASSPORT_PHOTO_HEIGHT, &pixels, &bytes, &w, &h)
+                       : board_jpeg_decode_rgb565(s_passport.image, s_passport.image_size, &pixels, &bytes, &w, &h);
+    mbedtls_platform_zeroize(s_passport.image, s_passport.image_size);
+    free(s_passport.image);
+    s_passport.image = nullptr;
+    s_passport.image_size = 0;
     if (!decoded) {
         return;
     }
