@@ -3056,7 +3056,8 @@ bool board_subghz_load(
     if (!flipper_subghz_file_info(path, &info)) {
         return false;
     }
-    snprintf(sig->protocol, sizeof(sig->protocol), "%s", info.protocol);
+    /* Truncated like the device's copy_str: no protocol name comes near it. */
+    snprintf(sig->protocol, sizeof(sig->protocol), "%.*s", (int)sizeof(sig->protocol) - 1, info.protocol);
     sig->frequency = info.frequency;
     sig->preset = (uint8_t)info.preset;
     sig->rolling = flipper_subghz_protocol_is_rolling(info.protocol);

@@ -6,9 +6,9 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from nfc_build import build
+from nfc_build import build,IDF
 
-mbed = Path.home() / '.espressif/v5.5.5/esp-idf/components/mbedtls/mbedtls/library'
+mbed = IDF / 'components/mbedtls/mbedtls/library'
 with tempfile.TemporaryDirectory(prefix='aether-nfc-profiles-') as folder:
     binary = build(Path(folder), ['test/host/test_nfc_card_profiles.c'], [
         'components/app_nfc/nfc_card_profile.c',

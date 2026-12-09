@@ -2,7 +2,8 @@
 
 How a change becomes a version, how a version becomes a GitHub release with
 its images attached, and how a device finds it. The workflows are
-`.github/workflows/ci.yml` and `.github/workflows/release.yml`; the versioning
+`.github/workflows/ci.yml`, `.github/workflows/pr-title.yml` and
+`.github/workflows/release.yml`; the versioning
 is [release-please](https://github.com/googleapis/release-please).
 
 ## 1. Two versions
@@ -49,16 +50,17 @@ until it reconfigures; `npm run build` always does.
 ## 2. The flow
 
 1. **Pull request.** Squash-merged, so **its title is the commit** release-please
-   reads; CI checks it is a Conventional Commit (`type(scope): summary`, lower
-   case, no final period — AGENTS.md).
+   reads; `pr-title.yml` checks it is a Conventional Commit (`type(scope):
+   summary`, lower case, no final period — AGENTS.md), and checks it again when
+   the title is edited, without re-running the builds.
 2. **CI** (`ci.yml`) on every pull request and every push to `main`:
 
    | Job | Runs on | What |
    |---|---|---|
-   | `title` | ubuntu | the pull request title |
    | `coproc-paths` | ubuntu | §1, the shared co-processor components |
    | `firmware` (v1, v2, air) | `espressif/idf:v5.5.5` | a clean `build-all.mjs --only <board>`, which builds the co-processor it carries; **any compiler warning in our code fails** — `libraries/` is third-party and does not count (`tools/ci/check-warnings.mjs`); on pull requests, clang-tidy on the changed lines (`tools/lint/lint.mjs`, BUILD-AND-FLASH §1.6); `dist/` as an artifact |
-   | `host` | macOS | `test/host/run.sh`, the flasher's transfer tests, the simulator's `--smoke` and `--audit-fonts`, the documentation site with `--strict` |
+   | `host` | `espressif/idf:v5.5.5` on Linux | `test/host/run.sh`, the flasher's transfer tests, the documentation site with `--strict`; starts at once |
+   | `simulator` | `espressif/idf:v5.5.5` on Linux, SDL's dummy display | after the firmware jobs, for the V1 build's LVGL configuration: the simulator's `--smoke` and `--audit-fonts` |
 
 3. **Release pull request.** Every push to `main` makes release-please open or
    update one pull request, *chore: release main*, that bumps the version files
@@ -106,8 +108,8 @@ existing release.
 - **Settings › Actions › General:** *Read and write permissions*, and *Allow
   GitHub Actions to create and approve pull requests* (release-please opens one).
 - **A ruleset on `main`:** changes only through a pull request; the checks
-  `firmware (v1)`, `firmware (v2)`, `firmware (air)`, `host`, `title` and
-  `coproc-paths` must pass; no force pushes, no deletion.
+  `firmware (v1)`, `firmware (v2)`, `firmware (air)`, `host`, `simulator`,
+  `title` and `coproc-paths` must pass; no force pushes, no deletion.
 - **Secret `RELEASE_PLEASE_TOKEN`:** a fine-grained token for this repository
   with *Contents*, *Pull requests* and *Issues* read and write (release-please
   labels its pull request). GitHub does not let a workflow's own token start

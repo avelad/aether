@@ -13,20 +13,13 @@
 
 static uint8_t captured[64], parity_bits[8];
 static size_t captured_bits;
-void furi_crash_impl(const char *message)
-{
-    fprintf(stderr, "%s\n", message);
-    abort();
-}
+/* furi_crash_impl and flipper_core_alloc come from sim/flipper_host.c, which
+ * nfc_build links with the real FuriString and flipper_format. */
 void furi_log_print_format(int level, const char *tag, const char *format, ...)
 {
     (void)level;
     (void)tag;
     (void)format;
-}
-void *flipper_core_alloc(size_t size)
-{
-    return calloc(1, size);
 }
 void furi_hal_random_fill_buf(uint8_t *buffer, uint32_t len)
 {

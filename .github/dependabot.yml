@@ -1,6 +1,11 @@
 # The workflows' actions. The firmware's own dependencies are pinned in the
 # idf_component.yml files and the submodules, which Dependabot cannot read:
 # those move by hand, with a build of every board.
+#
+# Dependabot capitalises "Bump" unless its own last commit on main starts in
+# lower case (it reads "Co-Authored-By: C…" in our history as a capitalised
+# style), so its first pull requests may need their title edited to pass
+# pr-title.yml.
 version: 2
 updates:
   - package-ecosystem: github-actions

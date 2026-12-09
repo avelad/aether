@@ -49,9 +49,10 @@ int os_store_read(const char *path, void *out, size_t max);
 /* Free bytes, or 0 when the store is not mounted. */
 size_t os_store_free(void);
 
-/* True when the internal partition is nearly full — under a tenth free.
- * Callers must report failed writes even when record limits have not been hit.
- */
+/* True when the internal partition is nearly full — under a tenth free — or
+ * when the last write failed for lack of space, which a large file can hit
+ * with plenty left. Callers must report failed writes even when record limits
+ * have not been hit. */
 bool os_store_low(void);
 
 /* Delete a file. True if it is gone afterwards, which includes it never having

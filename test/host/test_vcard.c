@@ -418,12 +418,12 @@ static void test_mecard(void)
     strcpy(full.title, "Directora General Adjunta");
     full.ntel = 4;
     for (int i = 0; i < 4; i++) {
-        snprintf(full.tel[i].value, VCARD_VALUE_MAX, "+34 91%d 22 33 4%d", i, i);
+        snprintf(full.tel[i].value, VCARD_VALUE_MAX, "+34 91%hhu 22 33 4%hhu", (unsigned char)i, (unsigned char)i);
         strcpy(full.tel[i].label, i ? "WORK" : "CELL");
     }
     full.nemail = 4;
     for (int i = 0; i < 4; i++) {
-        snprintf(full.email[i].value, VCARD_VALUE_MAX, "maria.fernandez.%d@investigacion.example.org", i);
+        snprintf(full.email[i].value, VCARD_VALUE_MAX, "maria.fernandez.%hhu@investigacion.example.org", (unsigned char)i);
     }
     strcpy(full.note,
         "Prefiere que la llamen por las mañanas, nunca después "

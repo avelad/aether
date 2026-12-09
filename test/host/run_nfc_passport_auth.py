@@ -3,7 +3,8 @@
 from pathlib import Path
 import os, subprocess, tempfile
 ROOT = Path(__file__).resolve().parents[2]
-mbed = Path.home()/'.espressif/v5.5.5/esp-idf/components/mbedtls/mbedtls'
+IDF = Path(os.environ.get('IDF_PATH', Path.home() / '.espressif/v5.5.5/esp-idf'))
+mbed = IDF / 'components/mbedtls/mbedtls'
 cc = os.environ.get('CC', 'cc')
 flags = ['-g', '-O1', '-fsanitize=address,undefined', '-I', str(mbed/'include'), '-I', str(mbed/'library'),
          '-I', str(ROOT/'components/board/include'), '-I', str(ROOT/'components/flipper_nfc'), '-I', str(ROOT/'test/host')]

@@ -2,6 +2,16 @@
 # Host tests — no ESP-IDF, no board. Run: ./test/host/run.sh
 set -e
 cd "$(dirname "$0")/../.."
+# Every cc this suite runs -- here, in the run_*.sh scripts and from the Python
+# runners -- sees the POSIX and BSD declarations the code uses (fileno, fsync,
+# strnlen, ...). macOS's libc and the device's newlib show them under -std=c11;
+# glibc hides them unless asked. A wrapper first on PATH reaches all three.
+REAL_CC="$(command -v cc)"
+CC_SHIM="$(mktemp -d)"
+trap 'rm -rf "$CC_SHIM"' EXIT
+printf '#!/bin/sh\nexec "%s" -D_DEFAULT_SOURCE "$@"\n' "$REAL_CC" > "$CC_SHIM/cc"
+chmod +x "$CC_SHIM/cc"
+export PATH="$CC_SHIM:$PATH"
 bash test/host/run_file_ops.sh
 bash test/host/run_image_fit.sh
 bash test/host/run_volume_policy.sh

@@ -363,8 +363,9 @@ an editor using clangd with `build_t_display_p4/` shows the findings live.
 **In CI.** Each `firmware` job of a pull request installs esp-clang and runs
 `lint.mjs --base origin/<base> --skip-unknown` after its build, with that
 board's compile flags: a file the board does not compile is noted and left to
-the job that does. Findings are annotations on the pull request and fail the
-job.
+the job that does. It runs whenever the build succeeded, also when the
+compiler-warnings check failed, so a pull request shows both. Findings are
+annotations on the pull request and fail the job.
 
 **Cost.** Measured on an M2 Pro with ten jobs: a change touching two large
 sources (`svc_mesh.c` among them) took 10 s; `--all` 90 s.

@@ -2,9 +2,9 @@
 from pathlib import Path
 import subprocess,tempfile,sys,hashlib
 sys.dont_write_bytecode=True
-from nfc_build import build,ROOT
+from nfc_build import build,ROOT,IDF
 lib='libraries/flipper-nfc/lib/nfc/protocols/mf_ultralight/'
-mbed=Path.home()/'.espressif/v5.5.5/esp-idf/components/mbedtls/mbedtls'
+mbed=IDF / 'components/mbedtls/mbedtls'
 assert hashlib.sha256((ROOT/'libraries/flipper-nfc/assets/mf_ultralight_c_dict.nfc').read_bytes()).hexdigest()=='ab1a9ef938753aba653a884b09ba299e623baa91179768d97957615848694909'
 with tempfile.TemporaryDirectory(prefix='aether-ultralight-',dir='/tmp') as d:
     binary=build(Path(d),['test/host/test_nfc_ultralight.c'],[

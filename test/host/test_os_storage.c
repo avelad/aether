@@ -110,7 +110,7 @@ static void test_ensure_does_not_write_to_its_argument(void)
     CHECK(os_storage_ensure(literal), "a string literal path works");
     seq(literal, "/tmp/aether_storage_literal/a/b", "and was not modified");
     CHECK(is_dir("/tmp/aether_storage_literal/a/b"), "the directory exists");
-    system("rm -rf /tmp/aether_storage_literal");
+    CHECK(system("rm -rf /tmp/aether_storage_literal") == 0, "and is removed afterwards");
 }
 
 static void test_ensure_parent(void)
@@ -192,7 +192,8 @@ static void test_format(void)
 
 static void test_export(void)
 {
-    char dir[200], name[128], again[128], path[330];
+    /* path holds dir, '/', name and ".tmp": sized from them, never truncated. */
+    char dir[200], name[128], again[128], path[sizeof dir + sizeof name + 8];
     snprintf(dir, sizeof dir, "%s/exp", ROOT);
     CHECK(os_storage_ensure(dir), "export dir");
 
@@ -226,7 +227,7 @@ static void test_export(void)
 int main(void)
 {
     snprintf(ROOT, sizeof ROOT, "/tmp/aether_storage_test_%d", (int)getpid());
-    char cmd[256];
+    char cmd[2 * sizeof ROOT + 32];
     snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s", ROOT, ROOT);
     if (system(cmd) != 0) {
         printf("could not make %s\n", ROOT);

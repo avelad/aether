@@ -45,6 +45,10 @@ function appliedLater(line) {
     .some((l) => l.startsWith(`${sym}=`) || l === `# ${sym} is not set`);
 }
 
+// The build driver's own lines ("[mm:ss] …", tools/buildsys/build-all.mjs)
+// are its notes about the tree, not compiler output.
+const DRIVER = /^\[\d{2,}:\d{2}\] /;
+
 // "path:line:col: warning: …" in a file under libraries/.
 function vendored(line) {
   const m = line.match(/^(.+?):\d+:(?:\d+:)?\s*warning:/i);
@@ -54,7 +58,10 @@ function vendored(line) {
 
 const hits = readFileSync(file, "utf8")
   .split("\n")
-  .filter((line) => WARNING.test(line) && !/^\s*CMake Warning/.test(line) && !appliedLater(line) && !vendored(line));
+  .filter(
+    (line) =>
+      WARNING.test(line) && !DRIVER.test(line) && !/^\s*CMake Warning/.test(line) && !appliedLater(line) && !vendored(line),
+  );
 
 if (hits.length) {
   console.error(`${hits.length} warning(s) in ${file}:\n`);

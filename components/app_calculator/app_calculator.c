@@ -60,12 +60,12 @@ typedef enum {
 typedef struct {
     const char *lbl;
     kstyle_t st;
-} key_t;
+} calc_key_t;
 
 #define BSP "⌫"   /* ⌫ */
 
 /* 4x5 — portrait basic, and the keypad half of both scientific layouts. */
-static const key_t KEYPAD_45[5][4] = {
+static const calc_key_t KEYPAD_45[5][4] = {
     {{BSP, K_FN}, {"AC", K_FN}, {"%", K_FN}, {"÷", K_OP}},
     {{"7", K_NUM}, {"8", K_NUM}, {"9", K_NUM}, {"×", K_OP}},
     {{"4", K_NUM}, {"5", K_NUM}, {"6", K_NUM}, {"−", K_OP}},
@@ -75,7 +75,7 @@ static const key_t KEYPAD_45[5][4] = {
 
 /* 5x4 — landscape basic. Not a reflow: the reference moves ⌫/AC/% into the
  * fourth column and drops "=" beside "+". */
-static const key_t KEYPAD_54[4][5] = {
+static const calc_key_t KEYPAD_54[4][5] = {
     {{"7", K_NUM}, {"8", K_NUM}, {"9", K_NUM}, {BSP, K_FN}, {"÷", K_OP}},
     {{"4", K_NUM}, {"5", K_NUM}, {"6", K_NUM}, {"AC", K_FN}, {"×", K_OP}},
     {{"1", K_NUM}, {"2", K_NUM}, {"3", K_NUM}, {"%", K_FN}, {"−", K_OP}},
@@ -85,7 +85,7 @@ static const key_t KEYPAD_54[4][5] = {
 /* 6x5 function block, and its 2nd-shift variant. 2nd swaps the six trig and
  * hyperbolic functions for their inverses; the reference also reshuffles a
  * couple of others, which we have left alone rather than invent. */
-static const key_t FUNCS[5][6] = {
+static const calc_key_t FUNCS[5][6] = {
     {{"(", K_SCI}, {")", K_SCI}, {"mc", K_SCI}, {"m+", K_SCI}, {"m−", K_SCI}, {"mr", K_SCI}},
     {{"2ⁿᵈ", K_SCI}, {"x²", K_SCI}, {"x³", K_SCI}, {"xʸ", K_SCI}, {"eˣ", K_SCI}, {"10ˣ", K_SCI}},
     {{"¹/x", K_SCI}, {"²√x", K_SCI}, {"³√x", K_SCI}, {"ʸ√x", K_SCI}, {"ln", K_SCI}, {"log₁₀", K_SCI}},
@@ -95,7 +95,7 @@ static const key_t FUNCS[5][6] = {
 
 #define INV "⁻¹"   /* ⁻¹ */
 
-static const key_t FUNCS_2ND[5][6] = {
+static const calc_key_t FUNCS_2ND[5][6] = {
     {{"(", K_SCI}, {")", K_SCI}, {"mc", K_SCI}, {"m+", K_SCI}, {"m−", K_SCI}, {"mr", K_SCI}},
     {{"2ⁿᵈ", K_SCI}, {"x²", K_SCI}, {"x³", K_SCI}, {"xʸ", K_SCI}, {"eˣ", K_SCI}, {"10ˣ", K_SCI}},
     {{"¹/x", K_SCI}, {"²√x", K_SCI}, {"³√x", K_SCI}, {"ʸ√x", K_SCI}, {"ln", K_SCI}, {"log₁₀", K_SCI}},
@@ -795,7 +795,7 @@ static lv_obj_t *make_row(lv_obj_t *parent)
     return r;
 }
 
-static void add_key(lv_obj_t *row, const key_t *k, bool big)
+static void add_key(lv_obj_t *row, const calc_key_t *k, bool big)
 {
     const char *lbl = (!strcmp(k->lbl, ",")) ? dec_sep() : k->lbl;
 
@@ -826,7 +826,7 @@ static lv_obj_t *make_grid(lv_obj_t *parent)
 
 static void fill_funcs(lv_obj_t *g)
 {
-    const key_t(*t)[6] = s_second ? FUNCS_2ND : FUNCS;
+    const calc_key_t(*t)[6] = s_second ? FUNCS_2ND : FUNCS;
     for (int r = 0; r < 5; r++) {
         lv_obj_t *row = make_row(g);
         for (int c = 0; c < 6; c++) {

@@ -496,7 +496,7 @@ static int run_subghz_test(void)
             sg_click("Mi garaje");
             settle(30);
         }
-        (sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT)));
+        (void)(sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT)));
         sg_click("A");
         sg_shot(orientation, "19-edit-button");
         sg_set(0, "Principal");
@@ -504,7 +504,7 @@ static int run_subghz_test(void)
         settle(20);
         step("button rename persists", sg_library_load(&model, "/sdcard/subghz/library.tsv") &&
                                            !strcmp(model.buttons[0].name, "Principal"));
-        (sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT)));
+        (void)(sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT)));
         sg_click("Principal");
         step("remove association", sg_click(sg_w(W_UNLINK)));
         settle(30);

@@ -1,7 +1,7 @@
-# Every pull request: the title release-please will read, every firmware image
-# built with zero compiler warnings in our code (libraries/ is third-party),
-# the host tests, the simulator's sweeps and the documentation site. See
-# docs/RELEASES.md.
+# Every pull request and push to main: every firmware image built with zero
+# compiler warnings in our code (libraries/ is third-party), the host tests,
+# the simulator's sweeps and the documentation site. The title release-please
+# will read is pr-title.yml. See docs/RELEASES.md.
 name: CI
 
 on:
@@ -18,35 +18,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Pull requests are squash-merged, so the title becomes the commit on main
-  # that release-please reads: it decides the next version and the changelog.
-  title:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
-    steps:
-      - uses: amannn/action-semantic-pull-request@v6
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          types: |
-            feat
-            fix
-            docs
-            refactor
-            perf
-            test
-            build
-            ci
-            chore
-            revert
-          requireScope: false
-          subjectPattern: ^[a-z].*[^.]$
-          subjectPatternError: >
-            The summary "{subject}" must start lower-case and must not end with
-            a period (AGENTS.md, Commit messages).
-
   # The co-processor's version follows commits under coproc/firmware, and two
   # of its components live outside it. A change to them that touches nothing
   # under coproc/firmware would reach the chip with an unchanged number.
@@ -84,6 +55,7 @@ jobs:
         with:
           node-version: 22
       - name: Build (the board and the co-processor it carries)
+        id: build
         shell: bash
         run: |
           set -o pipefail
@@ -92,9 +64,10 @@ jobs:
         run: node tools/ci/check-warnings.mjs build.log
       # clang-tidy (.clang-tidy) on the lines the pull request changes, with
       # this board's compile flags; a file this board does not compile is
-      # another job's (docs/BUILD-AND-FLASH.md §1.6).
+      # another job's (docs/BUILD-AND-FLASH.md §1.6). It needs only the build,
+      # so a failed warnings check does not hide its findings.
       - name: Lint (clang-tidy, changed lines)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !cancelled() && steps.build.outcome == 'success'
         shell: bash
         run: |
           python "$IDF_PATH/tools/idf_tools.py" install esp-clang
@@ -104,7 +77,7 @@ jobs:
           name: firmware-${{ matrix.board }}
           path: dist/
           retention-days: 14
-      # What the simulator takes from an ESP-IDF build and the macOS runner
+      # What the simulator takes from an ESP-IDF build and its job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.
       - name: Simulator inputs
@@ -118,36 +91,62 @@ jobs:
             managed_components/chmorgan__esp-libhelix-mp3
           retention-days: 1
 
+  # Linux, in the same ESP-IDF image as the firmware: the host tests and the
+  # simulator compile mbedTLS from that ESP-IDF checkout ($IDF_PATH), and
+  # Linux runners are the ones GitHub always has free. The image keeps its own
+  # CMake off PATH, so the job installs one.
+  #
+  # Nothing here reads a firmware build, so it starts at once.
   host:
-    needs: firmware
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
-      - uses: actions/download-artifact@v5
-        with:
-          name: host-inputs
-          path: .
+      - run: git config --global --add safe.directory '*'
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
       # Pillow draws the QR corpus test/host/run.sh generates when it is absent.
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: python -m pip install Pillow
-      - run: brew install sdl2
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake make python3-pil
       - name: Host unit tests
         run: test/host/run.sh
       - name: Flasher transfer tests
         run: node --test test/flasher/serial-session.test.mjs
+      - name: Documentation site
+        run: node tools/docs/build.mjs --out site --strict
+
+  # The simulator needs LVGL's configuration and two managed components from
+  # the V1 build (the host-inputs artifact). SDL's dummy drivers stand in for
+  # a display and a sound card.
+  simulator:
+    needs: firmware
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/download-artifact@v5
+        with:
+          name: host-inputs
+          path: .
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake make libsdl2-dev libcurl4-openssl-dev zlib1g-dev
       - name: Build the simulator
         run: |
           cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
-          cmake --build sim/build -j"$(sysctl -n hw.ncpu)"
+          cmake --build sim/build -j"$(nproc)"
       # A fresh checkout has no sim_nvs.txt (it is ignored), so the simulator
       # would open the first-boot wizard and the sweeps would find no shell.
       # Completed setup and nothing else: every other preference at its default.
@@ -160,5 +159,3 @@ jobs:
       - name: Every app in six languages
         working-directory: sim
         run: ./build/aether_sim --audit-fonts
-      - name: Documentation site
-        run: node tools/docs/build.mjs --out site --strict
