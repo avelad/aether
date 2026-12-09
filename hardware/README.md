@@ -43,8 +43,8 @@ copy be diffed against upstream at any time.
 
 `libraries/*` are submodules, and changes made inside one are not tracked by
 this repository. `tools/patches/` holds every such change as a patch file, with
-a table saying what each is for. Read it before bumping a submodule: one patch
-is why the AIR target compiles, another keeps the camera from crashing when its
+a table saying what each is for, and `npm run build` applies them. Read it
+before bumping a submodule: one patch keeps the camera from crashing when its
 sensor stops answering.
 
 ## What the schematics have not answered yet

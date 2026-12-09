@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { idf, describeIdf, shQuote } from "./idf-env.mjs";
 import { BUILDS, ORDER, EMBED_TARGET, EMBED_RESTORE_FROM } from "./builds.mjs";
 import { collect } from "./collect-dist.mjs";
+import { applyPatches } from "./patches.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -150,6 +151,15 @@ function main() {
   say(describeIdf());
   say(`Building ${incremental ? "incrementally" : "clean and without ccache"}: ${ids.join(", ")}`);
   if (purgeDeps) say("--purge-deps: managed_components/ and dependencies.lock go too");
+
+  // The submodules as upstream ships them are not what Aether builds against:
+  // tools/patches/ is, and a fresh clone (CI, a release) has none of it.
+  say("Submodule patches (tools/patches/)");
+  try {
+    applyPatches({ root: ROOT, log: say });
+  } catch (e) {
+    die(e.message);
+  }
 
   for (const id of ids) buildOne(id, { purgeDeps, incremental });
 

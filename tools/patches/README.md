@@ -5,22 +5,18 @@ working tree: it is **not** tracked by this repository, and `git submodule
 update` discards it. Every such change is therefore kept here as a patch, and
 this file is the list.
 
-Apply them all after a fresh clone or a submodule bump:
+`npm run build` applies them before it builds (`tools/buildsys/patches.mjs`),
+so a fresh clone, CI and every release build compile the patched trees. To
+apply them without building, from the repository root:
 
 ```bash
-# The ABSOLUTE path matters: `git -C <dir> apply` resolves the patch path
-# relative to <dir>, not to where you are standing.
-for p in "$PWD"/tools/patches/*.patch; do
-  case "$(basename "$p")" in
-    cpp_bus_driver-*)        git -C libraries/cpp_bus_driver apply "$p" ;;
-    lilygo_device_driver-*)  git -C libraries/lilygo_device_driver apply "$p" ;;
-    esp-video-components-*)  git -C libraries/esp-video-components apply "$p" ;;
-  esac
-done
+node tools/buildsys/patches.mjs
 ```
 
-Run it from the repository root. `git apply` refuses to apply a patch twice;
-`git -C libraries/<name> diff` shows what is already in place.
+A patch names its submodule by prefix, `<submodule>-<what>.patch`. One that is
+already in place (it applies in reverse) is left alone; one that applies
+neither way stops the build, which after a submodule bump is the cue to re-make
+it against the new tree. `git -C libraries/<name> diff` shows what is in place.
 
 | Patch | Submodule | What it is |
 |---|---|---|
