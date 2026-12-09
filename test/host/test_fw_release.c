@@ -154,7 +154,8 @@ static void published(const char *dir)
         CHECK((uint32_t)ftell(img) == r.size);
         fclose(img);
 
-        char cmd[640], line[128] = {0}, want[65];
+        /* The path twice and the command around it: never truncated. */
+        char cmd[2 * sizeof path + 64], line[128] = {0}, want[65];
         snprintf(cmd, sizeof cmd, "shasum -a 256 '%s' 2>/dev/null || sha256sum '%s'", path, path);
         FILE *p = popen(cmd, "r");
         if (p) {
