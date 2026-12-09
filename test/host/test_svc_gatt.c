@@ -49,7 +49,7 @@ static void use_fixture(const char *name)
     snprintf(base, sizeof base, "/tmp/aether_gatt_fixture_%s", name);
     setenv("AETHER_SCAN_FEED", base, 1);
 
-    char src[512], dst[512];
+    char src[512], dst[sizeof base + 8];
     snprintf(src, sizeof src, "test/host/fixtures/%s.txt", name);
     snprintf(dst, sizeof dst, "%s.gatt", base);
 

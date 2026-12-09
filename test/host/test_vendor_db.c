@@ -201,7 +201,7 @@ static void test_truncated(void)
     fseek(f, 0, SEEK_END);
     long len = ftell(f);
     fclose(f);
-    truncate(OUI_F, len / 2);
+    CHECK(truncate(OUI_F, len / 2) == 0, "the table can be cut in half");
     vendor_db_init();
     char buf[64];
     const uint8_t apple[6] = {0x0C, 0x4D, 0xE9, 0, 0, 0};
