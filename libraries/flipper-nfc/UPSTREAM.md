@@ -7,3 +7,4 @@ Vendored by: tools/vendor-flipper-nfc.sh
 
 These files are verbatim. All ESP-IDF adaptation lives in components/flipper_nfc.
 To update: re-run `tools/vendor-flipper-nfc.sh`.
+GPL-3.0, Flipper Devices Inc. (`LICENSE`, upstream's own, same commit).

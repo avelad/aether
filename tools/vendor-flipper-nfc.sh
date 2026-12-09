@@ -56,6 +56,10 @@ for dictionary in mf_classic_dict.nfc mf_ultralight_c_dict.nfc; do
     -o "$DEST/assets/$dictionary"
 done
 
+# The license, from outside the sparse checkout too, at the same revision.
+curl -fsSL "https://raw.githubusercontent.com/flipperdevices/flipperzero-firmware/$HASH/LICENSE" \
+  -o "$DEST/LICENSE"
+
 # Apply our local patches (real upstream-bug fixes we carry until they land
 # upstream). Paths inside each patch are DEST-relative (a/lib/... b/lib/...), so
 # strip one level and apply from DEST. Keeping the tree "verbatim + patches"
@@ -82,6 +86,7 @@ Vendored by: tools/vendor-flipper-nfc.sh
 These files are verbatim upstream, then the patches in
 tools/flipper-nfc-patches/ are applied (real upstream-bug fixes we carry). All
 ESP-IDF adaptation lives OUTSIDE this folder, in components/flipper_nfc.
+GPL-3.0, Flipper Devices Inc. (\`LICENSE\`, upstream's own, same commit).
 To update: re-run \`tools/vendor-flipper-nfc.sh\` (it re-applies the patches).
 
 Patches applied: ${APPLIED[*]:-(none)}

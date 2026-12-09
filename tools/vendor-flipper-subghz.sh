@@ -65,11 +65,14 @@ rm -rf "$DEST/lib/subghz/devices/cc1101_ext"
 # firmware pins. Header-only, so this is the whole dependency.
 MLIB_COMMIT="$(git -C "$TMP/fz" ls-tree HEAD lib/mlib | awk '{print $3}')"
 mkdir -p "$DEST/lib/mlib"
-for h in m-core.h m-array.h; do
+for h in m-core.h m-array.h LICENSE; do
   echo "Fetching mlib/$h @ ${MLIB_COMMIT:0:8}…"
   curl -fsSL "https://raw.githubusercontent.com/P-p-H-d/mlib/$MLIB_COMMIT/$h" \
     -o "$DEST/lib/mlib/$h"
 done
+
+curl -fsSL "https://raw.githubusercontent.com/flipperdevices/flipperzero-firmware/$HASH/LICENSE" \
+  -o "$DEST/LICENSE"
 
 cat > "$DEST/UPSTREAM.md" <<EOF
 # Vendored from Flipper Zero — DO NOT EDIT BY HAND
@@ -82,6 +85,8 @@ M*LIB:  https://github.com/P-p-H-d/mlib @ $MLIB_COMMIT (m-core.h, m-array.h)
 
 These files are verbatim. All ESP-IDF adaptation lives in
 components/flipper_subghz. To update: re-run the script.
+GPL-3.0, Flipper Devices Inc. (\`LICENSE\`); M*LIB is BSD-2-Clause
+(\`lib/mlib/LICENSE\`). Both are upstream's own files, same commits.
 EOF
 
 echo "Vendored lib/subghz + cc1101 driver at $HASH into $DEST"
