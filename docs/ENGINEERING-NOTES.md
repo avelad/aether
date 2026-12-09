@@ -462,7 +462,7 @@ keeps by leaving the year blank. The leap-year rule is the Gregorian one. A
 **Photos are discarded on import**, and the import summary says how many.
 Initials on a colour derived from the name stand in — the same colour for the
 same contact, always. Storing photos whole would need 40 MB for 200 contacts
-against an 832 KiB partition.
+against a 320 KiB partition.
 
 Import scans the card for `.vcf` and shows a summary of new, duplicate and
 skipped **before anything is written**. Duplicate means the same display name
@@ -522,8 +522,10 @@ in.
 **Storage.** Settings › Storage shows the internal partition's usage, the item
 counts, and a prune (default one month, count first, and an event that still
 repeats is never deleted however long ago it started). 512 contacts and 512
-events occupy about 330 KB of the 832 KiB partition, shared with alarms and
-Meshtastic state. Record limits and free-space checks both constrain writes.
+events occupy about 330 KB, more than the 320 KiB partition, which alarms and
+Meshtastic state share: the record limits are per app, and a write that does
+not fit is refused, keeps the previous file and is reported as no space
+(`os_store_low()` remembers a write that failed with `ENOSPC`).
 
 **Verified on screen** against a seeded .ics: a weekly MO/WE/FR class lands on
 the right twelve days of a month; a five-day all-day holiday covers its five days

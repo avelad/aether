@@ -15,8 +15,8 @@
 #include "fw_image.h"
 
 static const esp_partition_t s_slots[2] = {
-    {.label = "ota_0", .address = 0x30000, .size = 0x780000},
-    {.label = "ota_1", .address = 0x7B0000, .size = 0x780000},
+    {.label = "ota_0", .address = 0x30000, .size = 0x7C0000},
+    {.label = "ota_1", .address = 0x7F0000, .size = 0x7C0000},
 };
 static int s_running = 0;
 static int s_boot = 0;

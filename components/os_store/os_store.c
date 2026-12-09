@@ -1,5 +1,6 @@
 #include "os_store.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -10,6 +11,10 @@
 
 static const char *TAG = "os_store";
 static bool s_ready;
+/* The last write ran out of space. A write larger than the free space fails
+ * long before the partition is "nearly full", and the caller's message must
+ * still say why. */
+static bool s_no_space;
 
 void os_store_init(void)
 {
@@ -95,7 +100,14 @@ bool os_store_write(const char *path, const void *data, size_t len)
     if (fflush(f) != 0) {
         ok = false;
     }
-    fclose(f);
+    int err = ok ? 0 : errno;
+    /* LittleFS commits the file on close: a close that fails leaves a temp
+     * file that must not be renamed over the good one. */
+    if (fclose(f) != 0 && ok) {
+        ok = false;
+        err = errno;
+    }
+    s_no_space = !ok && err == ENOSPC;
 
     if (!ok) {
         remove(tmp);
@@ -108,6 +120,7 @@ bool os_store_write(const char *path, const void *data, size_t len)
      * atomically, as POSIX's does, and this partition is only ever LittleFS.
      * (FatFs is the one that will not clobber, and the card is not this.) */
     if (rename(tmp, path) != 0) {
+        s_no_space = errno == ENOSPC;
         ESP_LOGE(TAG, "cannot publish %s", path);
         remove(tmp);
         return false;
@@ -131,7 +144,7 @@ bool os_store_low(void)
     if (!total) {
         return false;
     }
-    return (total - used) < total / 10;
+    return s_no_space || (total - used) < total / 10;
 }
 
 bool os_store_remove(const char *path)
