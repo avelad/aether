@@ -75,7 +75,12 @@ void furi_string_left(FuriString *s, size_t position)
 
 static void furi_string_vprintf(FuriString *s, size_t at, const char *fmt, va_list ap)
 {
-    /* Format into the buffer starting at offset `at` (append when at == len). */
+    /* Format into the buffer starting at offset `at` (append when at == len).
+     * A null format prints nothing; checking it here also tells the compiler,
+     * which otherwise sees vsnprintf reached with a possibly null format. */
+    if (!fmt) {
+        return;
+    }
     va_list ap2;
     va_copy(ap2, ap);
     int n = vsnprintf(NULL, 0, fmt, ap2);
@@ -175,6 +180,9 @@ size_t furi_string_size(const FuriString *s)
 FuriString *furi_string_alloc_vprintf(const char *fmt, va_list args)
 {
     FuriString *s = furi_string_alloc();
+    if (!fmt) {
+        return s;
+    }
     va_list copy;
     va_copy(copy, args);
     const int need = vsnprintf(NULL, 0, fmt, copy);
