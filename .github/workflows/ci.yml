@@ -104,16 +104,41 @@ jobs:
           name: firmware-${{ matrix.board }}
           path: dist/
           retention-days: 14
+      # What the simulator takes from an ESP-IDF build and the macOS runner
+      # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
+      # sdkconfig) and the two managed components it compiles on the host.
+      - name: Simulator inputs
+        if: matrix.board == 'v1'
+        uses: actions/upload-artifact@v5
+        with:
+          name: host-inputs
+          path: |
+            sdkconfig.t_display_p4
+            managed_components/lvgl__lvgl
+            managed_components/chmorgan__esp-libhelix-mp3
+          retention-days: 1
 
   host:
+    needs: firmware
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v5
+        with:
+          name: host-inputs
+          path: .
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      # Pillow draws the QR corpus test/host/run.sh generates when it is absent.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install Pillow
       - run: brew install sdl2
       - name: Host unit tests
         run: test/host/run.sh
@@ -123,6 +148,11 @@ jobs:
         run: |
           cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
           cmake --build sim/build -j"$(sysctl -n hw.ncpu)"
+      # A fresh checkout has no sim_nvs.txt (it is ignored), so the simulator
+      # would open the first-boot wizard and the sweeps would find no shell.
+      # Completed setup and nothing else: every other preference at its default.
+      - name: Completed-setup preferences for the simulator
+        run: printf 'setup\tdone\ti\t1\n' > sim/sim_nvs.txt
       # From sim/: the simulator maps /sdcard to sim/sdcard relative to it.
       - name: Simulator sweep, portrait and landscape
         working-directory: sim

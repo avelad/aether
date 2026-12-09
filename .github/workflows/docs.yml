@@ -3,6 +3,8 @@
 # published beside it: the release workflow runs this one again once a
 # release's assets are attached.
 # Enable it once under Settings › Pages › Source: "GitHub Actions".
+# No submodules: links into libraries/ go to each upstream at the pinned commit
+# (tools/docs/site.mjs), so the site builds from this repository alone.
 name: Docs
 
 # Every merge into main publishes the site, whatever the pull request touched:
@@ -26,10 +28,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
       # Same origin as the page, because a browser cannot fetch release assets

@@ -227,7 +227,9 @@ cc -std=c11 -Wall -Wextra -O1 \
 /tmp/aether_codes_test
 
 # The reader against the degraded corpus (tools/gen-code-corpus.py), through
-# both entry points. Its floors only ever go up.
+# both entry points. Its floors only ever go up. The corpus is generated, not
+# committed: a fresh clone (CI) makes it here.
+[ -d test/codes/corpus ] || python3 tools/gen-code-corpus.py
 cc -std=c11 -Wall -Wextra -O2 \
    -I components/codes/include -I components/codes \
    test/host/test_codes_corpus.c components/codes/*.c \
