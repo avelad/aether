@@ -77,7 +77,7 @@ jobs:
           name: firmware-${{ matrix.board }}
           path: dist/
           retention-days: 14
-      # What the simulator takes from an ESP-IDF build and the host job
+      # What the simulator takes from an ESP-IDF build and its job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.
       - name: Simulator inputs
@@ -91,11 +91,40 @@ jobs:
             managed_components/chmorgan__esp-libhelix-mp3
           retention-days: 1
 
-  # Linux, in the same ESP-IDF image as the firmware: the simulator compiles
-  # mbedTLS from that ESP-IDF checkout (sim/CMakeLists.txt), and Linux runners
-  # are the ones GitHub always has free. SDL's dummy drivers stand in for a
-  # display and a sound card.
+  # Linux, in the same ESP-IDF image as the firmware: the host tests and the
+  # simulator compile mbedTLS from that ESP-IDF checkout ($IDF_PATH), and
+  # Linux runners are the ones GitHub always has free. The image keeps its own
+  # CMake off PATH, so the job installs one.
+  #
+  # Nothing here reads a firmware build, so it starts at once.
   host:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # Pillow draws the QR corpus test/host/run.sh generates when it is absent.
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake make python3-pil
+      - name: Host unit tests
+        run: test/host/run.sh
+      - name: Flasher transfer tests
+        run: node --test test/flasher/serial-session.test.mjs
+      - name: Documentation site
+        run: node tools/docs/build.mjs --out site --strict
+
+  # The simulator needs LVGL's configuration and two managed components from
+  # the V1 build (the host-inputs artifact). SDL's dummy drivers stand in for
+  # a display and a sound card.
+  simulator:
     needs: firmware
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
@@ -111,21 +140,9 @@ jobs:
         with:
           name: host-inputs
           path: .
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci --ignore-scripts
-      # CMake (the image keeps ESP-IDF's own off PATH), SDL2, libcurl and zlib
-      # for the simulator; Pillow draws the QR corpus test/host/run.sh
-      # generates when it is absent.
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake make libsdl2-dev libcurl4-openssl-dev zlib1g-dev python3-pil
-      - name: Host unit tests
-        run: test/host/run.sh
-      - name: Flasher transfer tests
-        run: node --test test/flasher/serial-session.test.mjs
+          apt-get install -y --no-install-recommends cmake make libsdl2-dev libcurl4-openssl-dev zlib1g-dev
       - name: Build the simulator
         run: |
           cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
@@ -142,5 +159,3 @@ jobs:
       - name: Every app in six languages
         working-directory: sim
         run: ./build/aether_sim --audit-fonts
-      - name: Documentation site
-        run: node tools/docs/build.mjs --out site --strict

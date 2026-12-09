@@ -210,7 +210,8 @@ int main(void)
         }
         ok("the fixture is exactly at the ceiling", off == WANT);
 
-        char sib[1024], big[1024];
+        /* deep and the longest suffix below: the fixture itself must not truncate. */
+        char sib[sizeof deep + 16], big[sizeof deep + 16];
         snprintf(sib, sizeof sib, "%s/aaaa", deep);
         snprintf(big, sizeof big, "%s/aaaaZZZZZZZZZZ", deep);
         int made_dir = mkdir(sib, 0755) == 0;
