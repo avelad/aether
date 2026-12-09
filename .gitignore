@@ -46,6 +46,9 @@ sim/sdcard/maps/
 # Simulator stand-in for the internal LittleFS partition.
 sim/store/
 
+# The simulator's preferences, written to the directory it runs from.
+sim_nvs.txt
+
 # Vendor tables: fetched, never committed. tools/build-vendor-db.sh builds
 # them; the repository ships no third-party data.
 sim/sdcard/vendors/
