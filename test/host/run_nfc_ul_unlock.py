@@ -5,7 +5,8 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-mbed = Path.home() / '.espressif/v5.5.5/esp-idf/components/mbedtls/mbedtls'
+IDF = Path(os.environ.get('IDF_PATH', Path.home() / '.espressif/v5.5.5/esp-idf'))
+mbed = IDF / 'components/mbedtls/mbedtls'
 with tempfile.TemporaryDirectory(prefix='aether-ul-unlock-') as folder:
     binary = Path(folder) / 'test'
     subprocess.run([

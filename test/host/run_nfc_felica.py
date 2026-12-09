@@ -2,8 +2,8 @@
 from pathlib import Path
 import subprocess,sys,tempfile
 sys.dont_write_bytecode=True
-from nfc_build import build,ROOT
-mbed=Path.home()/'.espressif/v5.5.5/esp-idf/components/mbedtls/mbedtls'
+from nfc_build import build,ROOT,IDF
+mbed=IDF / 'components/mbedtls/mbedtls'
 with tempfile.TemporaryDirectory(prefix='aether-felica-') as folder:
     binary=build(Path(folder),['test/host/test_nfc_felica.c'],
         ['components/app_nfc/nfc_file.c',str(mbed/'library/des.c'),str(mbed/'library/platform_util.c')],

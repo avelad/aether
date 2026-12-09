@@ -2,6 +2,9 @@
 from pathlib import Path
 import os, re, subprocess, sys
 ROOT = Path(__file__).resolve().parents[2]
+# The ESP-IDF checkout whose mbedTLS the firmware compiles: $IDF_PATH (CI's
+# container) or the default install.
+IDF = Path(os.environ.get('IDF_PATH', Path.home() / '.espressif/v5.5.5/esp-idf'))
 LIB = ROOT/'libraries/flipper-nfc/lib'
 
 def build(work, tests, extra=(), additional_includes=(), source_options=None):
@@ -20,7 +23,7 @@ def build(work, tests, extra=(), additional_includes=(), source_options=None):
         'libraries/flipper-subghz/lib','libraries/flipper-subghz']
     flags=['-D_ATTRIBUTE(x)=__attribute__(x)','-std=gnu2x','-g','-O1','-fsanitize=address,undefined','-ffunction-sections','-fdata-sections']
     for p in [*additional_includes,*includes]: flags+=['-I',str(ROOT/p)]
-    flags += ['-I',str(Path.home()/'.espressif/v5.5.5/esp-idf/components/mbedtls/mbedtls/include')]
+    flags += ['-I',str(IDF/'components/mbedtls/mbedtls/include')]
     objects=[]
     for i,src in enumerate(sources):
         obj=work/f'{i}.o'
