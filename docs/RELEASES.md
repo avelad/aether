@@ -59,7 +59,7 @@ until it reconfigures; `npm run build` always does.
    |---|---|---|
    | `coproc-paths` | ubuntu | §1, the shared co-processor components |
    | `firmware` (v1, v2, air) | `espressif/idf:v5.5.5` | a clean `build-all.mjs --only <board>`, which builds the co-processor it carries; **any compiler warning in our code fails** — `libraries/` is third-party and does not count (`tools/ci/check-warnings.mjs`); on pull requests, clang-tidy on the changed lines (`tools/lint/lint.mjs`, BUILD-AND-FLASH §1.6); `dist/` as an artifact |
-   | `host` | macOS | `test/host/run.sh`, the flasher's transfer tests, the simulator's `--smoke` and `--audit-fonts`, the documentation site with `--strict` |
+   | `host` | `espressif/idf:v5.5.5` on Linux, SDL's dummy display | `test/host/run.sh`, the flasher's transfer tests, the simulator's `--smoke` and `--audit-fonts`, the documentation site with `--strict` |
 
 3. **Release pull request.** Every push to `main` makes release-please open or
    update one pull request, *chore: release main*, that bumps the version files

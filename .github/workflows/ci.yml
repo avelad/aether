@@ -77,7 +77,7 @@ jobs:
           name: firmware-${{ matrix.board }}
           path: dist/
           retention-days: 14
-      # What the simulator takes from an ESP-IDF build and the macOS runner
+      # What the simulator takes from an ESP-IDF build and the host job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.
       - name: Simulator inputs
@@ -91,13 +91,22 @@ jobs:
             managed_components/chmorgan__esp-libhelix-mp3
           retention-days: 1
 
+  # Linux, in the same ESP-IDF image as the firmware: the simulator compiles
+  # mbedTLS from that ESP-IDF checkout (sim/CMakeLists.txt), and Linux runners
+  # are the ones GitHub always has free. SDL's dummy drivers stand in for a
+  # display and a sound card.
   host:
     needs: firmware
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
+      - run: git config --global --add safe.directory '*'
       - uses: actions/download-artifact@v5
         with:
           name: host-inputs
@@ -107,12 +116,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      # Pillow draws the QR corpus test/host/run.sh generates when it is absent.
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: python -m pip install Pillow
-      - run: brew install sdl2
+      # SDL2, libcurl and zlib for the simulator; Pillow draws the QR corpus
+      # test/host/run.sh generates when it is absent.
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libsdl2-dev libcurl4-openssl-dev zlib1g-dev python3-pil
       - name: Host unit tests
         run: test/host/run.sh
       - name: Flasher transfer tests
@@ -120,7 +128,7 @@ jobs:
       - name: Build the simulator
         run: |
           cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
-          cmake --build sim/build -j"$(sysctl -n hw.ncpu)"
+          cmake --build sim/build -j"$(nproc)"
       # A fresh checkout has no sim_nvs.txt (it is ignored), so the simulator
       # would open the first-boot wizard and the sweeps would find no shell.
       # Completed setup and nothing else: every other preference at its default.
