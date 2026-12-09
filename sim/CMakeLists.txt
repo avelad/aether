@@ -250,9 +250,10 @@ set_source_files_properties(${HELIX_SRC} PROPERTIES COMPILE_OPTIONS
 # reconfigured -- the stale object in an existing build directory kept linking,
 # so the breakage was invisible to whoever already had one.
 #
-# aesce.c is the ARM crypto-extension path, needed on Apple silicon and absent
-# on the RISC-V target, which takes the software path in the same file. Both are
-# AES-128; test/host/test_mesh_crypt.c pins whichever one is linked to the NIST
+# aesce.c is the ARM crypto-extension path, needed on Apple silicon, and aesni.c
+# the x86-64 one, needed on a Linux PC (CI); the RISC-V target takes the
+# software path in the same file. Each compiles to nothing on the other
+# architectures. All are AES-128; test/host/test_mesh_crypt.c pins whichever one is linked to the NIST
 # vector, so the two cannot drift apart unnoticed.
 if(NOT DEFINED ENV{IDF_PATH})
     set(IDF_ROOT "$ENV{HOME}/.espressif/v5.5.5/esp-idf")
@@ -285,7 +286,7 @@ set(MBEDTLS_SRC
 # drift hazard sim/README.md (The one rule) is about, so instead we compile what the stock
 # config's table references. Nothing below is reachable from Aether -- only the
 # linker ever asks for them.
-foreach(opt aesce.c bignum_mod.c bignum_mod_raw.c ecp_curves_new.c
+foreach(opt aesce.c aesni.c bignum_mod.c bignum_mod_raw.c ecp_curves_new.c
             aria.c camellia.c chacha20.c chachapoly.c poly1305.c des.c gcm.c
             cmac.c nist_kw.c)
     if(EXISTS ${MBEDTLS_DIR}/library/${opt})
