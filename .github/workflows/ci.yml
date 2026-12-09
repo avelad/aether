@@ -116,11 +116,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      # SDL2, libcurl and zlib for the simulator; Pillow draws the QR corpus
-      # test/host/run.sh generates when it is absent.
+      # CMake (the image keeps ESP-IDF's own off PATH), SDL2, libcurl and zlib
+      # for the simulator; Pillow draws the QR corpus test/host/run.sh
+      # generates when it is absent.
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends libsdl2-dev libcurl4-openssl-dev zlib1g-dev python3-pil
+          apt-get install -y --no-install-recommends cmake make libsdl2-dev libcurl4-openssl-dev zlib1g-dev python3-pil
       - name: Host unit tests
         run: test/host/run.sh
       - name: Flasher transfer tests
