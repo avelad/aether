@@ -62,12 +62,12 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || needs.release-please.outputs.sha }}
           submodules: recursive
       - run: git config --global --add safe.directory '*'
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Build every image as a release
@@ -91,7 +91,7 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -O1 -I components/fw_image/include \
              test/host/test_fw_release.c components/fw_image/fw_release.c -o fw_release_test
           AETHER_RELEASE_DIR=release ./fw_release_test
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release
           path: release/
@@ -102,7 +102,7 @@ jobs:
     if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: release
           path: release
