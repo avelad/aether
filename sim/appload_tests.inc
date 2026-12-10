@@ -60,7 +60,9 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("four apps registered from the card", os_appload_count() == 4);
+    step("seven apps registered from the card", os_appload_count() == 7);
+    const os_app_t *signed_app = os_app_find("signed");
+    step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
     step("probe registered", probe != NULL);
     step("probe has the card's icon", probe && probe->icon_img != NULL);
@@ -104,6 +106,27 @@ static int run_appload_test(void)
     settle(60);
     step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "API 1.9; this one has 1.0") != NULL);
     appload_shot("newer");
+    os_app_home();
+    settle(60);
+
+    os_app_open("signed");
+    settle(60);
+    step("signed package opens", sg_find(lv_screen_active(), "Probe app") != NULL);
+    os_app_home();
+    settle(60);
+    step("signed package's leaked timer released", appload_app_timers() == 0);
+
+    os_app_open("tampered");
+    settle(60);
+    step("tampered package refused", sg_contains(lv_screen_active(), "changed after it was signed") != NULL);
+    appload_shot("tampered");
+    os_app_home();
+    settle(60);
+
+    os_app_open("stranger");
+    settle(60);
+    step("stranger's package refused", sg_contains(lv_screen_active(), "isn't signed by a publisher") != NULL);
+    appload_shot("stranger");
     os_app_home();
     settle(60);
 

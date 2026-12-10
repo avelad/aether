@@ -34,6 +34,8 @@
 #include "os_i18n.h"
 #include "os_notify.h"
 
+#include "aeapp.h"
+#include "appload_keys.inc"
 #include "appload_private.h"
 #include "os_appload_i18n_A.inc"
 
@@ -47,11 +49,16 @@ static const char *TAG = "appload";
 #define NVS_OPENING   "opening"
 #define NVS_PAUSED    "paused"
 
+/* An app is a signed package, /sdcard/apps/<id>.aeapp, or -- while it is
+ * being written -- a development directory, /sdcard/apps/<id>/, unsigned. */
 typedef struct {
     bool unknown_cap; /* requires a capability this firmware does not know */
+    bool packaged;
     appload_manifest_t m;
     os_app_t app;
-    char dir[sizeof APPLOAD_ROOT + APPLOAD_ID_MAX + 1];
+    char path[sizeof APPLOAD_ROOT + APPLOAD_ID_MAX + sizeof ".aeapp"];
+    uint32_t code_offset, code_size; /* in a package; 0, 0 for a directory */
+    uint32_t icon_offset, icon_size; /* in a package; icon_size 0: none */
     lv_image_dsc_t icon;
     image_bitmap_t icon_px;
 } slot_t;
@@ -251,17 +258,84 @@ static void newer_needed(lv_obj_t *root, const slot_t *s, uint32_t api)
     cant_open(root, s, why);
 }
 
+/* The keys in trusted_keys.txt; in the simulator, also those named in
+ * AETHER_SIM_APP_KEYS (hex, comma-separated), so tests can sign packages. */
+static const uint8_t (*trusted_keys(size_t *count))[AEAPP_KEY]
+{
+#ifdef ESP_PLATFORM
+    *count = APPLOAD_TRUSTED_COUNT;
+    return APPLOAD_TRUSTED;
+#else
+    static uint8_t keys[APPLOAD_TRUSTED_COUNT + 8][AEAPP_KEY];
+    static size_t n;
+    if (!n) {
+        memcpy(keys, APPLOAD_TRUSTED, APPLOAD_TRUSTED_COUNT * sizeof keys[0]);
+        n = APPLOAD_TRUSTED_COUNT;
+        const char *env = getenv("AETHER_SIM_APP_KEYS");
+        while (env && strlen(env) >= 2 * AEAPP_KEY && n < sizeof keys / sizeof keys[0]) {
+            for (int i = 0; i < AEAPP_KEY; i++) {
+                unsigned b = 0;
+                sscanf(env + 2 * i, "%2x", &b);
+                keys[n][i] = (uint8_t)b;
+            }
+            n++;
+            env = strchr(env, ',');
+            env = env ? env + 1 : NULL;
+        }
+    }
+    *count = n;
+    return (const uint8_t (*)[AEAPP_KEY])keys;
+#endif
+}
+
+/* A package's signature, checked each time it opens: the card can be written
+ * by anything between one open and the next. */
+static bool signature_ok(lv_obj_t *root, const slot_t *s)
+{
+    FILE *f = fopen(s->path, "rb");
+    aeapp_t pkg;
+    aeapp_err_t err = f ? aeapp_open(&pkg, f) : AEAPP_E_IO;
+    if (err == AEAPP_OK) {
+        size_t n = 0;
+        const uint8_t (*keys)[AEAPP_KEY] = trusted_keys(&n);
+        err = aeapp_verify(&pkg, keys, n);
+    }
+    if (f) {
+        fclose(f);
+    }
+    if (err == AEAPP_OK) {
+        return true;
+    }
+    ESP_LOGW(TAG, "%s: signature check failed (%d)", s->path, (int)err);
+    int why = A_BROKEN;
+    if (err == AEAPP_E_UNTRUSTED) {
+        why = A_UNTRUSTED;
+    } else if (err == AEAPP_E_SIGNATURE) {
+        why = A_TAMPERED;
+    }
+    cant_open(root, s, T(why));
+    return false;
+}
+
 static void start(slot_t *s, lv_obj_t *root)
 {
     if (!api_ok(s->m.api)) {
         newer_needed(root, s, s->m.api);
         return;
     }
+    if (s->packaged && !signature_ok(root, s)) {
+        return;
+    }
     opening_set(s->m.id);
     appload_track_begin();
     const aether_app_t *app = NULL;
     char missing[48] = "";
-    const appload_err_t err = appload_backend_load(s->dir, &app, missing, sizeof missing);
+    char code[sizeof s->path + 16]; /* the directory and "/app.elf" */
+    if (!s->packaged) {
+        snprintf(code, sizeof code, "%s/%s", s->path, APPLOAD_BINARY);
+    }
+    const appload_err_t err = appload_backend_load(s->packaged ? s->path : code, s->code_offset, s->code_size, &app,
+        missing, sizeof missing);
     if (err == APPLOAD_OK && !api_ok(app->api)) {
         const uint32_t api = app->api;
         appload_track_end(NULL);
@@ -417,9 +491,18 @@ static char *read_text(const char *path, size_t max)
  * that is cheaper than drawing Home twice. */
 static void load_icon(slot_t *s)
 {
-    char path[sizeof s->dir + 16];
-    snprintf(path, sizeof path, "%s/icon.png", s->dir);
+    char path[sizeof s->path + 16];
+    if (s->packaged) {
+        if (!s->icon_size) {
+            return;
+        }
+        strlcpy(path, s->path, sizeof path);
+    } else {
+        snprintf(path, sizeof path, "%s/icon.png", s->path);
+    }
     const image_file_options_t opt = {
+        .offset = s->icon_offset,
+        .length = s->icon_size,
         .encoded_limit = ICON_FILE_MAX,
         .source_width = ICON_MAX,
         .source_height = ICON_MAX,
@@ -448,6 +531,93 @@ static int by_id(const void *a, const void *b)
     return strcmp((*(slot_t *const *)a)->m.id, (*(slot_t *const *)b)->m.id);
 }
 
+/* A development directory: manifest.json and the code, unsigned. */
+static bool scan_directory(slot_t *s, const char *name)
+{
+    snprintf(s->path, sizeof s->path, "%s/%s", APPLOAD_ROOT, name);
+    char path[sizeof s->path + 16];
+    snprintf(path, sizeof path, "%s/manifest.json", s->path);
+    char *json = read_text(path, MANIFEST_MAX);
+    char err[64] = "unreadable";
+    const bool ok = json && appload_manifest_parse(json, &s->m, err, sizeof err);
+    free(json);
+    if (!ok) {
+        ESP_LOGW(TAG, "%s: %s", path, err);
+        return false;
+    }
+    struct stat st;
+    snprintf(path, sizeof path, "%s/%s", s->path, APPLOAD_BINARY);
+    if (strcmp(s->m.id, name) != 0 || stat(path, &st) != 0) {
+        ESP_LOGW(TAG, "%s: id is not the directory's name, or no %s", s->path, APPLOAD_BINARY);
+        return false;
+    }
+    return true;
+}
+
+/* A package: its manifest and where its code and icon are. The signature is
+ * checked when it opens, not here -- that reads the whole file. */
+static bool scan_package(slot_t *s, const char *name, size_t id_len)
+{
+    snprintf(s->path, sizeof s->path, "%s/%s", APPLOAD_ROOT, name);
+    FILE *f = fopen(s->path, "rb");
+    aeapp_t pkg;
+    aeapp_entry_t e;
+    char err[64] = "not a package";
+    char *json = NULL;
+    bool ok = f && aeapp_open(&pkg, f) == AEAPP_OK && aeapp_find(&pkg, "manifest.json", &e) &&
+              (json = aeapp_read(&pkg, &e, MANIFEST_MAX)) != NULL && appload_manifest_parse(json, &s->m, err, sizeof err);
+    free(json);
+    if (ok && (strlen(s->m.id) != id_len || strncmp(s->m.id, name, id_len) != 0)) {
+        strlcpy(err, "id is not the file's name", sizeof err);
+        ok = false;
+    }
+    if (ok && !aeapp_find(&pkg, APPLOAD_BINARY, &e)) {
+        snprintf(err, sizeof err, "no %s", APPLOAD_BINARY);
+        ok = false;
+    }
+    if (ok) {
+        s->packaged = true;
+        s->code_offset = e.offset;
+        s->code_size = e.size;
+        if (aeapp_find(&pkg, "icon.png", &e)) {
+            s->icon_offset = e.offset;
+            s->icon_size = e.size;
+        }
+    }
+    if (f) {
+        fclose(f);
+    }
+    if (!ok) {
+        ESP_LOGW(TAG, "%s: %s", s->path, err);
+    }
+    return ok;
+}
+
+static slot_t *slot_find(const char *id)
+{
+    for (size_t i = 0; i < s_count; i++) {
+        if (strcmp(s_slots[i]->m.id, id) == 0) {
+            return s_slots[i];
+        }
+    }
+    return NULL;
+}
+
+static bool slots_grow(void)
+{
+    if (s_count < s_cap) {
+        return true;
+    }
+    const size_t cap = s_cap ? s_cap * 2 : 16;
+    slot_t **grown = realloc(s_slots, cap * sizeof *grown);
+    if (!grown) {
+        return false;
+    }
+    s_slots = grown;
+    s_cap = cap;
+    return true;
+}
+
 static void scan(void)
 {
     DIR *d = opendir(APPLOAD_ROOT);
@@ -457,46 +627,34 @@ static void scan(void)
     const struct dirent *e;
     slot_t *s = NULL;
     while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.' || strlen(e->d_name) >= APPLOAD_ID_MAX) {
+        const char *name = e->d_name;
+        const size_t len = strlen(name);
+        const bool package = len > 6 && strcmp(name + len - 6, ".aeapp") == 0;
+        if (name[0] == '.' || (package ? len - 6 : len) >= APPLOAD_ID_MAX) {
             continue;
-        }
-        if (s_count == s_cap) {
-            const size_t cap = s_cap ? s_cap * 2 : 16;
-            slot_t **grown = realloc(s_slots, cap * sizeof *grown);
-            if (!grown) {
-                ESP_LOGE(TAG, "no memory for more apps");
-                break;
-            }
-            s_slots = grown;
-            s_cap = cap;
         }
         if (!s) {
             s = calloc(1, sizeof *s);
         }
-        if (!s) {
+        if (!s || !slots_grow()) {
             ESP_LOGE(TAG, "no memory for more apps");
             break;
         }
         memset(s, 0, sizeof *s);
-        snprintf(s->dir, sizeof s->dir, "%s/%s", APPLOAD_ROOT, e->d_name);
-        char path[sizeof s->dir + 16];
-        snprintf(path, sizeof path, "%s/manifest.json", s->dir);
-        char *json = read_text(path, MANIFEST_MAX);
-        char err[64] = "unreadable";
-        const bool ok = json && appload_manifest_parse(json, &s->m, err, sizeof err);
-        free(json);
-        if (!ok) {
-            ESP_LOGW(TAG, "%s: %s", path, err);
-            continue;
-        }
-        struct stat st;
-        snprintf(path, sizeof path, "%s/%s", s->dir, APPLOAD_BINARY);
-        if (strcmp(s->m.id, e->d_name) != 0 || stat(path, &st) != 0) {
-            ESP_LOGW(TAG, "%s: id is not the directory's name, or no %s", s->dir, APPLOAD_BINARY);
+        if (!(package ? scan_package(s, name, len - 6) : scan_directory(s, name))) {
             continue;
         }
         if (os_app_find(s->m.id)) {
             ESP_LOGW(TAG, "%s: id taken by a built-in app", s->m.id);
+            continue;
+        }
+        /* A package and a directory with one id: the package, which is signed. */
+        slot_t *twin = slot_find(s->m.id);
+        if (twin) {
+            ESP_LOGW(TAG, "%s: both a package and a directory; opening the package", s->m.id);
+            if (s->packaged) {
+                *twin = *s;
+            }
             continue;
         }
         s_slots[s_count++] = s;

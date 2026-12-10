@@ -1,0 +1,3 @@
+# Publishers whose .aeapp packages this firmware opens (docs/apps/EXTERNAL-APPS.md §3).
+# One Ed25519 public key per line, 64 hex digits; `tools/apps/aeapp.py pubkey`
+# prints one from its secret.

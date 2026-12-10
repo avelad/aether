@@ -734,7 +734,9 @@ from the firmware.
 | Refusals | ✅ | Missing symbol named on screen; newer API stated (V1) |
 | Safe mode | ✅ | A crash while opening pauses the app; Open anyway (V1) |
 | Simulator | 🟢 | Apps as host shared objects; `test/host/run_appload_ui.py` on both panels |
-| SDK package, signing, separate release | 🔴 | `.aeapp` with ed25519, CI and its own release-please |
+| Signed packages (`.aeapp`) | ✅ | Ed25519 over a domain tag and SHA-512, checked on every open against keys built into the firmware; tampered and untrusted packages refused with their screens (V1, simulator); RFC 8032 and OpenSSL cross-checks |
+| SDK | 🟢 | `aether-sdk-<api>.tar.gz` on each release: headers, flags, tools; the probe builds byte-identical outside the repository |
+| Separate release | 🟢 | `apps/`, its own release-please and `apps.yml`; CI builds and packs every app. The release key (`AETHER_APP_KEY`) is not made yet, and no app is released |
 | Walkie as an external app | 🔴 | The pilot |
 | Serial file service and web store | 🔴 | WebSerial access to the whole card; the same store as on the device |
 | Store app on the device | 🔴 | |

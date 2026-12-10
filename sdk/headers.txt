@@ -1,0 +1,25 @@
+# The headers an app may include, beside the C library's. tools/apps/make-sdk.py
+# copies these and everything they include into the SDK, and nothing else.
+aether/app.h
+lvgl.h
+freertos/FreeRTOS.h
+freertos/task.h
+freertos/queue.h
+freertos/semphr.h
+esp_heap_caps.h
+esp_log.h
+esp_random.h
+esp_timer.h
+nvs.h
+board.h
+board_walkie.h
+aether_font.h
+aether_icons.h
+os_audio.h
+os_core.h
+os_haptic.h
+os_i18n.h
+os_modal.h
+os_notify.h
+os_power.h
+os_svc.h

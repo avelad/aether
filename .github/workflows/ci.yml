@@ -77,6 +77,16 @@ jobs:
           name: firmware-${{ matrix.board }}
           path: dist/
           retention-days: 14
+      # The app SDK made from this build, and every app under apps/ (with
+      # test/apps/probe) built against it and packed, with a throwaway key:
+      # the release signs with its own (apps.yml).
+      - name: App SDK and packages
+        if: matrix.board == 'v1' && !cancelled() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          python3 tools/apps/make-sdk.py build_t_display_p4 sdk
+          python3 tools/apps/build-all-apps.py sdk packages --throwaway-key --also test/apps/probe
       # What the simulator takes from an ESP-IDF build and its job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.

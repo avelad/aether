@@ -6,23 +6,34 @@ closes. Its tile sits on Home with the built-in apps, with the icon, name and
 colour its manifest gives. There is no limit to how many a card holds: the
 registry grows with them and Home pages through every one.
 
-`components/os_appload` is the loader and the shell side; `sdk/` is what an app
-is built against; `tools/apps/` builds one; `test/apps/probe` is the test app.
+`components/os_appload` is the loader and the shell side; `components/aeapp`
+reads and verifies a package; `sdk/` is what an app is built against;
+`tools/apps/` builds, packs and signs one; `apps/` holds the first-party apps,
+released apart from Aether (§3.3); `test/apps/probe` is the test app.
 
 ## 1. On the card
+
+An app is installed as one signed file, its package (§3):
+
+```
+/sdcard/apps/<id>.aeapp
+```
+
+or, while it is being written, as a directory of the same files, unsigned:
 
 ```
 /sdcard/apps/<id>/
     manifest.json   what the app is (§2)
-    app.elf         the code (§4)
+    app.elf         the code (§5)
     icon.png        optional: its mark, white on transparency, up to 96 px
 ```
 
-The directory's name is the app's id and must match the manifest's. Aether
-reads every `manifest.json` under `/sdcard/apps` at boot, after the built-in
-apps register, and sorts the card's apps by id. A directory is skipped, with a
-log line saying why, when its manifest does not parse, its id is not the
-directory's name, it has no `app.elf`, or its id belongs to a built-in app.
+The file's or directory's name is the app's id and must match the manifest's.
+Aether reads every package's and directory's manifest under `/sdcard/apps` at
+boot, after the built-in apps register, and sorts the card's apps by id. When
+both forms of one id are there, the package is the one registered. An entry is
+skipped, with a log line saying why, when its manifest does not parse, its id is
+not its name, it has no `app.elf`, or its id belongs to a built-in app.
 Every card app needs the card (`needs_sd`): its tile dims while the card is out.
 
 The icon is decoded once at boot (at most 64 KB encoded, 96 × 96 px) into
@@ -47,26 +58,95 @@ the tile shows the microSD symbol.
 | Key | Required | Meaning |
 |---|---|---|
 | `id` | yes | Lower-case letters, digits, `_` and `-`; under 32 bytes |
-| `api` | yes | `"major.minor"` of the app API it was built against (§3) |
+| `api` | yes | `"major.minor"` of the app API it was built against (§4) |
 | `name` | yes | A string, or an object of `en`/`es`/`fr`/`de`/`it`/`pt`; English is required and stands in for a missing language. Under 32 bytes each |
 | `description` | no | The same shape, under 160 bytes each |
 | `version` | no | The app's own version, shown by the store |
 | `color` | no | Tile colour, `"#rrggbb"` |
-| `requires` | no | Capabilities, all needed (§5); at most 8 |
+| `requires` | no | Capabilities, all needed (§6); at most 8 |
 
 Unknown keys are skipped, so a newer manifest still reads. The reader is
 `appload_manifest.c` (no allocation, UTF-8 from `\u` escapes, surrogate pairs
 included); `test/host/test_appload_manifest.c` checks it against hand-written
 expectations.
 
-## 3. The API
+## 3. Packages and signing
+
+### 3.1 The format
+
+A `.aeapp` is the app's files in one, signed. All integers are little-endian.
+
+| Part | Bytes | Content |
+|---|---|---|
+| Header | 16 | `"AEAPP"` `0x1A`, u16 format (1), u32 entry count, u32 0 |
+| Entry, × count | 6 + name + size | u16 name length, the name, u32 size, the file's bytes |
+| Trailer | 104 | `"AESIG"` `0x1A`, u16 1, the publisher's Ed25519 public key (32), the signature (64) |
+
+Names are 1–64 bytes of `[a-z0-9._-]`, do not start with `.` and are unique.
+A package holds `manifest.json` and `app.elf` (`app.so` in the simulator, §9),
+and `icon.png` when the app has one. The signature is Ed25519 (RFC 8032) over
+the 12 bytes `AEAPP-SIG-v1` followed by the SHA-512 of every byte before the
+trailer, so a signature cannot be lifted onto another kind of file and the
+device hashes the package in one streaming pass.
+
+`components/aeapp` reads it: it checks the layout against the file's size
+before trusting any length, finds an entry by name and reads it, or gives its
+offset for a reader that streams it (the ELF loader and the icon decoder read
+in place). Ed25519 and SHA-512 are the ones the Meshtastic stack already
+carries (`libraries/meshtastic-crypto`), so the check adds no crypto code.
+`test/host/test_aeapp.c` runs the RFC 8032 vectors through them and opens good,
+tampered, foreign-key and six malformed packages; `test/host/test_aeapp.py`
+checks the Python signer against the same vectors and against OpenSSL.
+
+### 3.2 What is checked, and when
+
+The signature is checked each time the app is opened, before its code is
+loaded, so a card edited after boot is caught. The key in the trailer must be
+one of `components/os_appload/trusted_keys.txt`, built into the firmware
+(`tools/apps/gen-keys.py`). Each failure has its own screen:
+
+| Package | Screen says |
+|---|---|
+| Key not trusted | It isn't signed by a publisher this Aether trusts. |
+| Signature does not match | The copy on the card was changed after it was signed. Install it again. |
+| Layout or read error | The copy on the card is damaged or incomplete. Install it again. |
+
+A development directory is not signed and is not checked. Signing says who
+made a package and that it is the one they made; it does not stop someone who
+can write the card from running their own code there, and it does not isolate
+an app (§7).
+
+### 3.3 Building, signing and releasing
+
+```bash
+python3 tools/apps/aeapp.py keygen release.key      # once; prints the public key
+python3 tools/apps/aeapp.py pack <app_dir> <id>.aeapp --key release.key
+python3 tools/apps/aeapp.py verify <id>.aeapp --trust <public key hex>
+python3 tools/apps/aeapp.py list <id>.aeapp
+```
+
+`pack` takes `manifest.json`, `app.elf` (or `app.so`) and `icon.png` from the
+directory; with no `--key`, the secret comes from `AETHER_APP_KEY` (64 hex
+digits). `keygen` writes the secret with mode 0600 and refuses to overwrite.
+
+The first-party apps live in `apps/<id>/` (`apps/README.md`) and are released
+apart from Aether: `release-please-apps-config.json` gives each its own
+version, changelog and tag (`app-<id>-v<version>`), and the system's
+release-please skips `apps/`. `.github/workflows/apps.yml` builds every app
+against the SDK of the same commit (`tools/apps/build-all-apps.py`), signs it
+with the `AETHER_APP_KEY` secret and attaches each package to its release. CI
+builds and packs them, and `test/apps/probe`, on every pull request, with a
+throwaway key. The release key's public half goes in `trusted_keys.txt`
+([RELEASES.md §4](../RELEASES.md)).
+
+## 4. The API
 
 An app sees `sdk/include/aether/app.h` and the firmware's own headers, and may
 import only the names in `sdk/api_symbols.csv`. That table is the contract:
 
 - **`name`**: the symbol an app calls.
 - **`since`**: the API version that added it.
-- **`impl`**: when set, the os_appload wrapper the name resolves to (§6).
+- **`impl`**: when set, the os_appload wrapper the name resolves to (§7).
 
 `tools/apps/gen-api-table.py` turns it into the loader's sorted symbol table at
 build time and refuses a table that is out of order, repeats a name, or names a
@@ -74,22 +154,29 @@ build time and refuses a table that is out of order, repeats a name, or names a
 
 The API is **1.0**, 277 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, NVS, `os_notify_post`, the wake lock, the
-board queries behind §5 and the compiler's arithmetic helpers. A minor version
+board queries behind §6 and the compiler's arithmetic helpers. A minor version
 adds names; a major one may remove or change them.
 
 An app whose `api` is newer than the firmware's is not loaded: its screen says
 which API it needs and which this Aether has. An app that imports a name the
 table does not have is refused at load, and the screen names the symbol.
 
-## 4. Building an app
+## 5. Building an app
 
 ```bash
-python3 tools/apps/build-app.py build_t_display_p4 out/app.elf src/main.c [-D NAME=VALUE]
+python3 aether-sdk-1.0/build-app.py aether-sdk-1.0 out/app.elf src/main.c [-D NAME=VALUE]
 ```
 
-`build_t_display_p4` is a configured P4 build: its `compile_commands.json`
-gives the compiler, flags and include paths, so the app sees the headers the
-firmware was built with. The result is a position-independent ELF:
+The SDK, `aether-sdk-<api>.tar.gz`, is attached to every Aether release. It
+holds `sdk/headers.txt`'s headers and everything they include, the compiler
+flags and include order (`sdk.json`), the API table and the tools. It needs the
+ESP-IDF RISC-V toolchain on `PATH` (`riscv32-esp-elf-gcc`, as ESP-IDF 5.5.5
+installs it), not ESP-IDF itself. `tools/apps/make-sdk.py <build_dir> <out>`
+makes it from a P4 build. In the repository, `build-app.py` takes the build
+directory itself (`build_t_display_p4`) in place of the SDK; both give the
+same bytes, which was checked on the probe.
+
+The result is a position-independent ELF:
 
 - the entry point is `aether_app_entry`;
 - it links with no start files and no libraries;
@@ -116,7 +203,7 @@ AETHER_APP(APP)
 `on_destroy`, `on_resume`, `on_back` and `on_home` are optional and mean what
 they mean for a built-in app (APP-PATTERN.md).
 
-## 5. Capabilities
+## 6. Capabilities
 
 `requires` names hardware; an app whose requirement is absent is not on Home,
 the way a keyboard app is not on Home without the keyboard. A name this
@@ -139,7 +226,7 @@ and `needs_internet`, so it dims instead of vanishing while they are off.
 | `subghz` | a sub-GHz radio is available (CC1101 or LR2021) |
 | `walkie` | the walkie engine can run on this board |
 
-## 6. Loading, and what an app leaves behind
+## 7. Loading, and what an app leaves behind
 
 Opening a card app loads `app.elf` with Espressif's `elf_loader` (2.1.0),
 streamed from the card. The loader resolves each import through the table.
@@ -172,9 +259,9 @@ log line names anything past those counts.
 
 **Not isolated.** An app runs in the same address space and privilege as the
 firmware. Tracking cleans up after an app that forgets; it does not contain one
-that misbehaves. Safe mode (§7) is the answer to one that crashes.
+that misbehaves. Safe mode (§8) is the answer to one that crashes.
 
-## 7. Safe mode
+## 8. Safe mode
 
 Before loading, Aether writes the app's id to NVS (`appload/opening`) and
 clears it once the app has run for 5 s. If the next boot finds the mark and the
@@ -187,10 +274,10 @@ reset was a panic or a watchdog, the app is **paused**:
 A power-off while opening leaves the mark but not a crash reason, and pauses
 nothing.
 
-## 8. In the simulator
+## 9. In the simulator
 
 The simulator loads the same source as a host shared object, `app.so`.
-`build-app.py` builds one when given `sim/build` instead of a P4 build. It
+`build-app.py` builds one when given `sim/build` instead of an SDK. It
 compiles with the simulator's flags and force-includes a header generated from
 the table's `impl` column, so `malloc`, `lv_timer_create` and the rest reach
 the same tracking wrappers. The simulator exports its symbols, and the host's
@@ -201,23 +288,35 @@ on the host and cannot be stopped from outside, so the simulator counts an
 app's tasks but leaves them running, and keeps the copy's code mapped. The
 simulator has no queues.
 
-`test/host/run_appload_ui.py` builds four apps from `test/apps/probe` into a
-scratch card:
+The simulator trusts, besides `trusted_keys.txt`, the keys in
+`AETHER_SIM_APP_KEYS` (hex, comma-separated), so a test can sign packages with
+a key of its own.
+
+`test/host/run_appload_ui.py` builds four directories from `test/apps/probe`
+into a scratch card:
 
 - **probe** leaks one of everything it can;
 - **missing** imports a name outside the API;
 - **newer** asks for API 1.9;
 - **crasher** is the target of the safe-mode pass, which starts with
-  `AETHER_SIM_RESET_REASON=panic` and the opening mark left for it.
+  `AETHER_SIM_RESET_REASON=panic` and the opening mark left for it;
+
+and three packages of the probe:
+
+- **signed**, by a key it trusts through `AETHER_SIM_APP_KEYS`;
+- **tampered**, one byte of its code changed after signing;
+- **stranger**, signed by a key it does not trust.
 
 It then checks, on both panels and in both orientations:
 
 - registration, icon, name and language;
 - that the probe's leaked timer and top-layer object are gone after it closes;
-- each refusal screen;
+- that the signed package opens, with the icon from inside it, and its leaks
+  are released;
+- each refusal screen, the two signature ones included;
 - the paused screen and Open anyway.
 
-## 9. Measured (V1)
+## 10. Measured (V1)
 
 | What | Result |
 |---|---|
@@ -226,3 +325,4 @@ It then checks, on both panels and in both orientations:
 | Probe's leaks on close | 1 task, 1 timer, 1 top-layer object, 1 file and a 4096-byte block, all released |
 | After repeated opens | Timer and task counts back to the baseline |
 | Crash while opening | A store to address 0: the board restarted, the app came back paused, and its screen offered Open anyway |
+| Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |

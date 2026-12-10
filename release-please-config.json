@@ -20,7 +20,7 @@
   "packages": {
     ".": {
       "component": "aether",
-      "exclude-paths": ["coproc/firmware"]
+      "exclude-paths": ["coproc/firmware", "apps"]
     },
     "coproc/firmware": {
       "component": "coproc"

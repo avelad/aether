@@ -6,5 +6,7 @@
   "A_NEWER": "Sie braucht ein neueres Aether (API %u.%u; dieses hat %u.%u).",
   "A_OPEN_ANYWAY": "Trotzdem öffnen",
   "A_PAUSED": "%s ist pausiert",
-  "A_PAUSED_HINT": "Sie hat das Gerät beim letzten Öffnen neu gestartet. Eine neue Version behebt das vielleicht."
+  "A_PAUSED_HINT": "Sie hat das Gerät beim letzten Öffnen neu gestartet. Eine neue Version behebt das vielleicht.",
+  "A_TAMPERED": "Die Kopie auf der Karte wurde nach dem Signieren verändert. Erneut installieren.",
+  "A_UNTRUSTED": "Es ist von keinem Herausgeber signiert, dem dieses Aether vertraut."
 }

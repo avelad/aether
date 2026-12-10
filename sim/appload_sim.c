@@ -11,6 +11,7 @@
  * stays mapped; a simulator session leaks one small mapping per open.
  */
 #include <dlfcn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,13 +47,15 @@ static bool missing_name(const char *err, char *out, size_t cap)
     return false;
 }
 
-appload_err_t appload_backend_load(const char *dir, const aether_app_t **out, char *missing, size_t cap)
+appload_err_t appload_backend_load(const char *path, uint32_t offset, uint32_t size, const aether_app_t **out,
+    char *missing, size_t cap)
 {
     *out = NULL;
-    char path[512];
-    snprintf(path, sizeof path, "%s/%s", sim_path(dir), APPLOAD_BINARY);
-    FILE *in = fopen(path, "rb");
-    if (!in) {
+    FILE *in = fopen(path, "rb"); /* sdpath.h maps /sdcard */
+    if (!in || fseek(in, (long)offset, SEEK_SET) != 0) {
+        if (in) {
+            fclose(in);
+        }
         return APPLOAD_E_BROKEN;
     }
     char copy[] = "/tmp/aether-app-XXXXXX";
@@ -60,8 +63,10 @@ appload_err_t appload_backend_load(const char *dir, const aether_app_t **out, ch
     FILE *o = fd >= 0 ? fdopen(fd, "wb") : NULL;
     char buf[8192];
     size_t n;
-    while (o && (n = fread(buf, 1, sizeof buf, in)) > 0) {
+    size_t left = size ? size : SIZE_MAX;
+    while (o && left && (n = fread(buf, 1, left < sizeof buf ? left : sizeof buf, in)) > 0) {
         fwrite(buf, 1, n, o);
+        left -= n;
     }
     fclose(in);
     if (!o) {

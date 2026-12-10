@@ -51,7 +51,10 @@ extern const char APPLOAD_BINARY[];
 
 /* Loads the app in `dir` and puts its descriptor in `out`. On
  * APPLOAD_E_MISSING, `missing` holds the first name that did not resolve. */
-appload_err_t appload_backend_load(const char *dir, const aether_app_t **out, char *missing, size_t cap);
+/* Load the code at [offset, offset + size) of `path` -- the whole file when
+ * size is 0, as for a development directory's app.elf. */
+appload_err_t appload_backend_load(const char *path, uint32_t offset, uint32_t size, const aether_app_t **out,
+    char *missing, size_t cap);
 void appload_backend_unload(void);
 
 /* --- executable memory (device only, appload_exec.c) ---------------------- */

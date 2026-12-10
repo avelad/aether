@@ -38,6 +38,7 @@ static uintptr_t resolve(const char *name)
 
 typedef struct {
     FILE *f;
+    size_t base; /* where the ELF starts in the file: a package entry's offset */
     size_t size;
 } file_src_t;
 
@@ -49,7 +50,8 @@ static size_t src_size(void *ctx)
 static int src_read(void *ctx, size_t off, void *buf, size_t len)
 {
     file_src_t *s = ctx;
-    if (fseek(s->f, (long)off, SEEK_SET) != 0 || fread(buf, 1, len, s->f) != len) {
+    if (off > s->size || len > s->size - off || fseek(s->f, (long)s->base + (long)off, SEEK_SET) != 0 ||
+        fread(buf, 1, len, s->f) != len) {
         return -EIO;
     }
     return 0;
@@ -62,15 +64,15 @@ static void src_close(void *ctx)
     s->f = NULL;
 }
 
-appload_err_t appload_backend_load(const char *dir, const aether_app_t **out, char *missing, size_t cap)
+appload_err_t appload_backend_load(const char *path, uint32_t offset, uint32_t size, const aether_app_t **out,
+    char *missing, size_t cap)
 {
     *out = NULL;
     if (s_loaded) {
         appload_backend_unload();
     }
-    char path[128];
-    snprintf(path, sizeof path, "%s/%s", dir, APPLOAD_BINARY);
-    file_src_t fs = {.f = fopen(path, "rb")};
+    const char *dir = path; /* for the log */
+    file_src_t fs = {.f = fopen(path, "rb"), .base = offset};
     if (!fs.f) {
         return APPLOAD_E_BROKEN;
     }
@@ -81,12 +83,12 @@ appload_err_t appload_backend_load(const char *dir, const aether_app_t **out, ch
         fclose(fs.f);
         return APPLOAD_E_BROKEN;
     }
-    const long size = ftell(fs.f);
-    if (size <= 0) {
+    const long total = ftell(fs.f);
+    if (total <= 0 || (size_t)total < (size_t)offset + size) {
         fclose(fs.f);
         return APPLOAD_E_BROKEN;
     }
-    fs.size = (size_t)size;
+    fs.size = size ? size : (size_t)total - offset;
     const elf_source_t src = {.size = src_size, .read = src_read, .close = src_close, .ctx = &fs};
 
     elf_set_symbol_resolver(resolve);

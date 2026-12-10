@@ -6,5 +6,7 @@
   "A_NEWER": "Serve un Aether più recente (API %u.%u; questo ha %u.%u).",
   "A_OPEN_ANYWAY": "Apri comunque",
   "A_PAUSED": "%s è in pausa",
-  "A_PAUSED_HINT": "Ha riavviato il dispositivo l'ultima volta che è stata aperta. Una nuova versione potrebbe risolvere."
+  "A_PAUSED_HINT": "Ha riavviato il dispositivo l'ultima volta che è stata aperta. Una nuova versione potrebbe risolvere.",
+  "A_TAMPERED": "La copia sulla scheda è cambiata dopo la firma. Installala di nuovo.",
+  "A_UNTRUSTED": "Non è firmata da un editore di cui questo Aether si fida."
 }

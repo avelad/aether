@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Build an Aether app ELF with a firmware build's own compiler and flags.
 
-usage: build-app.py <build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]...
+usage: build-app.py <sdk_or_build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]...
 
-<build_dir> is a configured P4 build (build_t_display_p4): its
-compile_commands.json supplies the compiler, include paths and defines, so the
-app sees the same headers the firmware was built with. The result is a
-position-independent ELF whose entry point is aether_app_entry.
+The first argument is an SDK (make-sdk.py's output: sdk.json, the headers and
+the flags) or a configured P4 build (build_t_display_p4), whose
+compile_commands.json gives the same. Either way the app sees the headers the
+firmware was built with. The result is a position-independent ELF whose entry
+point is aether_app_entry.
 
 <build_dir> may instead be the simulator's (sim/build): the result is then a
 host shared object, app.so, compiled with the simulator's flags and with the
@@ -25,8 +26,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-ARCH = ['-march=rv32imafc_zicsr_zifencei_xesppie', '-mabi=ilp32f']
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from build_flags import flags_for  # noqa: E402
+
+# In the repository, tools/apps/ two levels down; in an SDK, beside sdk.json.
+ROOT = HERE.parents[1] if (HERE.parents[1] / 'sdk/api_symbols.csv').is_file() else HERE
+API_CSV = ROOT / 'sdk/api_symbols.csv' if ROOT != HERE else HERE / 'api_symbols.csv'
 
 
 def main():
@@ -42,35 +48,23 @@ def main():
     if len(rest) < 3:
         sys.exit(__doc__)
     build, out, srcs = Path(rest[0]).resolve(), Path(rest[1]).resolve(), [Path(s).resolve() for s in rest[2:]]
-    cc = json.loads((build / 'compile_commands.json').read_text())
-    # Any component that sees LVGL and FreeRTOS will do; os_appload sees both.
-    ref = next(e for e in cc if e['file'].endswith('components/os_appload/os_appload.c'))
-    argv = shlex.split(ref['command'])
-    if 'aether_sim' in (build / 'CMakeCache.txt').read_text():
-        return host(build, out, srcs, defines, ref, argv)
-    gcc = argv[0]
-    flags, skip = [], False
-    for a in argv[1:]:
-        if skip:
-            skip = False
-            continue
-        if a in ('-o', '-c', '-MF', '-MT'):
-            skip = True
-            continue
-        if a.startswith(('-ggdb', '-Werror', '-MD', '-fmacro-prefix-map')) or a.endswith('.c'):
-            continue
-        flags.append(a)
+    if (build / 'CMakeCache.txt').is_file() and 'aether_sim' in (build / 'CMakeCache.txt').read_text():
+        cc = json.loads((build / 'compile_commands.json').read_text())
+        ref = next(e for e in cc if e['file'].endswith('components/os_appload/os_appload.c'))
+        return host(build, out, srcs, defines, ref, shlex.split(ref['command']))
+    gcc, flags, includes, cwd = flags_for(build)
+    arch = [f for f in flags if f.startswith(('-march=', '-mabi='))]
     out.parent.mkdir(parents=True, exist_ok=True)
     objs = []
     for src in srcs:
         obj = out.parent / (src.stem + '.o')
-        cmd = [gcc, *flags, *ARCH, '-fPIC', '-fvisibility=hidden', '-ffunction-sections', '-fdata-sections',
-               '-I', str(ROOT / 'sdk/include'), '-I', str(src.parent), *defines, '-c', str(src), '-o', str(obj)]
-        r = subprocess.run(cmd, cwd=ref['directory'])
+        cmd = [gcc, *flags, *[f'-I{d}' for d in includes], '-fPIC', '-fvisibility=hidden', '-ffunction-sections',
+               '-fdata-sections', '-I', str(src.parent), *defines, '-c', str(src), '-o', str(obj)]
+        r = subprocess.run(cmd, cwd=cwd)
         if r.returncode:
             sys.exit(r.returncode)
         objs.append(str(obj))
-    link = [gcc, *ARCH, '-nostartfiles', '-nostdlib', '-shared', '-fPIC', '-e', 'aether_app_entry',
+    link = [gcc, *arch, '-nostartfiles', '-nostdlib', '-shared', '-fPIC', '-e', 'aether_app_entry',
             '-Wl,--gc-sections', '-o', str(out), *objs]
     subprocess.run(link, check=True)
 
@@ -91,14 +85,14 @@ def main():
 
 
 def api_names():
-    with (ROOT / 'sdk/api_symbols.csv').open() as f:
+    with API_CSV.open() as f:
         return {r['name'] for r in csv.DictReader(l for l in f if l.strip() and not l.startswith('#'))}
 
 
 def host(build, out, srcs, defines, ref, argv):
     """The simulator's build: a shared object for dlopen()."""
     redirect = build / 'appload_redirect.h'
-    subprocess.run([sys.executable, str(ROOT / 'tools/apps/gen-api-table.py'), str(ROOT / 'sdk/api_symbols.csv'),
+    subprocess.run([sys.executable, str(ROOT / 'tools/apps/gen-api-table.py'), str(API_CSV),
                     str(ROOT / 'sdk/include/aether/app.h'), '--redirect', str(redirect)], check=True)
     flags, skip = [], False
     for a in argv[1:]:

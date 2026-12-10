@@ -95,6 +95,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/ident_cache/*.c
                    ${ROOT}/components/os_storage/*.c
                    ${ROOT}/components/fw_image/*.c
+                   ${ROOT}/components/aeapp/*.c
                    ${ROOT}/components/os_modal/*.c
                    ${ROOT}/components/os_empty/*.c
                    ${ROOT}/components/svc_net/net_creds.c
@@ -355,7 +356,14 @@ add_custom_command(OUTPUT ${APPLOAD_INC}
     COMMENT "appload: API table" VERBATIM)
 add_custom_target(appload_api DEPENDS ${APPLOAD_INC})
 add_dependencies(aether_sim appload_api)
-target_sources(aether_sim PRIVATE appload_sim.c)
+target_sources(aether_sim PRIVATE appload_sim.c ${ROOT}/components/aeapp/aeapp_sig.cpp)
+set(APPLOAD_KEYS_INC ${CMAKE_BINARY_DIR}/appload_keys.inc)
+add_custom_command(OUTPUT ${APPLOAD_KEYS_INC}
+    COMMAND python3 ${ROOT}/tools/apps/gen-keys.py ${ROOT}/components/os_appload/trusted_keys.txt ${APPLOAD_KEYS_INC}
+    DEPENDS ${ROOT}/components/os_appload/trusted_keys.txt ${ROOT}/tools/apps/gen-keys.py
+    COMMENT "appload: trusted keys" VERBATIM)
+add_custom_target(appload_keys DEPENDS ${APPLOAD_KEYS_INC})
+add_dependencies(aether_sim appload_keys)
 target_include_directories(aether_sim PRIVATE ${ROOT}/sdk/include ${ROOT}/components/os_appload)
 set_target_properties(aether_sim PROPERTIES ENABLE_EXPORTS ON)
 
