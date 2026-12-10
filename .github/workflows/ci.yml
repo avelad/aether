@@ -80,16 +80,6 @@ jobs:
       # What the simulator takes from an ESP-IDF build and its job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.
-      - name: Simulator inputs
-        if: matrix.board == 'v1'
-        uses: actions/upload-artifact@v5
-        with:
-          name: host-inputs
-          path: |
-            sdkconfig.t_display_p4
-            managed_components/lvgl__lvgl
-            managed_components/chmorgan__esp-libhelix-mp3
-          retention-days: 1
 
   # Linux, in the same ESP-IDF image as the firmware: the host tests and the
   # simulator compile mbedTLS from that ESP-IDF checkout ($IDF_PATH), and
@@ -121,31 +111,42 @@ jobs:
       - name: Documentation site
         run: node tools/docs/build.mjs --out site --strict
 
-  # The simulator needs LVGL's configuration and two managed components from
-  # the V1 build (the host-inputs artifact). SDL's dummy drivers stand in for
-  # a display and a sound card.
+  # The simulator needs LVGL's configuration and two managed components, which
+  # configuring the V1 tree yields, so it runs beside the firmware jobs rather
+  # than after them. SDL's dummy drivers stand in for a display and a sound card.
   simulator:
-    needs: firmware
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
     env:
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
+      # Leak checking needs ptrace, which the container does not grant.
+      ASAN_OPTIONS: detect_leaks=0
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
       - run: git config --global --add safe.directory '*'
-      - uses: actions/download-artifact@v5
-        with:
-          name: host-inputs
-          path: .
+      # LVGL's configuration and the managed components come from configuring
+      # the V1 tree, about 20 s; building it is the firmware job's work.
+      - name: Simulator inputs (configure V1 only)
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          idf.py -B build_t_display_p4 -D SDKCONFIG=sdkconfig.t_display_p4 \
+            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \
+            -D AETHER_HOST_INPUTS_ONLY=1 reconfigure
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends cmake make libsdl2-dev libcurl4-openssl-dev zlib1g-dev
+      # Under AddressSanitizer: a memory error in a sweep then names its stack,
+      # where glibc alone only aborts with "double free or corruption".
       - name: Build the simulator
         run: |
-          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
+          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
           cmake --build sim/build -j"$(nproc)"
       # A fresh checkout has no sim_nvs.txt (it is ignored), so the simulator
       # would open the first-boot wizard and the sweeps would find no shell.

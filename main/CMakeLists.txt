@@ -6,13 +6,19 @@ set(AIR_APPS)
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
     list(APPEND AIR_APPS app_infrared)
 endif()
+# AETHER_HOST_INPUTS_ONLY (below) configures without the image, so nothing
+# is embedded then.
+set(CP_EMBED "coproc_image.bin")
+if(AETHER_HOST_INPUTS_ONLY)
+    set(CP_EMBED)
+endif()
 
 idf_component_register(
     SRCS "app_main.c" "aether_fw_desc.c"
     INCLUDE_DIRS "."
     LDFRAGMENTS "aether_extram.lf"
     REQUIRES os_text coproc vendor_db svc_vendor board os_store os_ui os_core os_power os_kbdled os_audio os_i18n os_notify os_input os_setup os_lock os_time os_haptic os_powermenu os_update fw_image svc_net svc_netscan svc_gnss svc_mesh svc_tiles svc_timer svc_alarms svc_calendar nvs_flash app_launcher app_compass app_files app_music app_recorder app_gallery app_camera app_gpsinfo app_level app_maps app_calculator app_calendar app_notes app_contacts app_meshtastic vcard dirfmt ical app_stopwatch app_timer app_alarms scan_metrics scan_table ble_adv svc_scan odid rid_table app_traffic svc_adsb svc_air adsb app_ble app_walkie ${RADIO_APPS} ${AIR_APPS} app_wifi app_net app_updates app_settings os_magcal
-    EMBED_FILES "coproc_image.bin"
+    EMBED_FILES ${CP_EMBED}
 )
 
 # --- the image descriptor's co-processor half (aether_fw_desc.c) -----------
@@ -25,7 +31,12 @@ idf_component_register(
 set(CP_IMG "${CMAKE_CURRENT_LIST_DIR}/coproc_image.bin")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CP_IMG}")
 set(CP_GEN "${CMAKE_CURRENT_BINARY_DIR}/aether_fw_desc_gen.h")
-if(EXISTS "${CP_IMG}")
+if(AETHER_HOST_INPUTS_ONLY)
+    # A configure for the host builds' inputs (sdkconfig, managed components),
+    # as CI's simulator job runs it: no co-processor image exists yet, and this
+    # tree is never compiled. If it were, the descriptor stops it here.
+    set(gen "#error \"configured with AETHER_HOST_INPUTS_ONLY: there is no co-processor image to describe\"\n")
+elseif(EXISTS "${CP_IMG}")
     include("${CMAKE_SOURCE_DIR}/cmake/aether_coproc.cmake")
     if(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR OR
        CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
