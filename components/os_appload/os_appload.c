@@ -719,3 +719,17 @@ size_t os_appload_count(void)
 {
     return s_count;
 }
+
+bool os_appload_requires(const os_app_t *app, const char *cap)
+{
+    if (!app || app->present_for != slot_present_for) {
+        return false;
+    }
+    const slot_t *s = slot_of(app);
+    for (int k = 0; k < s->m.requires_count; k++) {
+        if (strcmp(s->m.requires[k], cap) == 0) {
+            return true;
+        }
+    }
+    return false;
+}

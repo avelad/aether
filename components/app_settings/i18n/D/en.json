@@ -10,7 +10,7 @@
   "D_ANT_NOTE_SX": "Internal is the antenna on the board; External is the MMCX socket. Back to Internal after a restart.",
   "D_ANT_RADIO": "LoRa radio",
   "D_ANT_USERS": "Used by",
-  "D_ANT_WARN_LR": "Connect an antenna before choosing External: Meshtastic, Sub-GHz and Walkie Talkie transmit through it.",
+  "D_ANT_WARN_LR": "Connect an antenna before choosing External: the apps that transmit on this radio send through it.",
   "D_ANT_WARN_SX": "Connect an antenna before choosing External: Meshtastic transmits through it.",
   "D_AUTOJOIN_SHORT": "Connect automatically",
   "D_AWAY": "not in range",

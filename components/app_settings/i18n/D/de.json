@@ -10,7 +10,7 @@
   "D_ANT_NOTE_SX": "Intern ist die Antenne auf der Platine, Extern die MMCX-Buchse. Nach einem Neustart wieder Intern.",
   "D_ANT_RADIO": "LoRa-Funk",
   "D_ANT_USERS": "Genutzt von",
-  "D_ANT_WARN_LR": "Schließe eine Antenne an, bevor du Extern wählst: Meshtastic, Sub-GHz und Walkie Talkie senden darüber.",
+  "D_ANT_WARN_LR": "Schließe eine Antenne an, bevor du Extern wählst: Apps, die mit diesem Funkchip senden, senden darüber.",
   "D_ANT_WARN_SX": "Schließe eine Antenne an, bevor du Extern wählst: Meshtastic sendet darüber.",
   "D_AUTOJOIN_SHORT": "Automatisch verbinden",
   "D_AWAY": "außer Reichweite",

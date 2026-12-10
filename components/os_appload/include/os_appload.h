@@ -1,9 +1,11 @@
 /*
  * os_appload — apps that live on the microSD and run as loaded code.
  *
- * Each app is a directory /sdcard/apps/<id>/ holding manifest.json (name,
- * description, colour, API version, required capabilities), the binary
- * (app.elf) and icon.png (a white glyph on transparency, 96 x 96 at most).
+ * Each app is a signed package, /sdcard/apps/<id>.aeapp, or a development
+ * directory, /sdcard/apps/<id>/, holding manifest.json (name, description,
+ * colour, API version, required capabilities), the binary (app.elf) and
+ * icon.png (a white glyph on transparency, 96 x 96 at most). A package's
+ * signature is checked each time it opens (docs/apps/EXTERNAL-APPS.md §3).
  * At boot every valid one is registered as an ordinary os_app_t, so Home,
  * notifications and the status bar treat it like a built-in app. Opening it
  * loads the binary; closing it unloads it, releasing whatever the app left
@@ -32,6 +34,12 @@ size_t os_appload_count(void);
 
 /* True while `id` is paused by safe mode. */
 bool os_appload_paused(const char *id);
+
+/* True when `app` is from the card and its manifest requires capability `cap`
+ * (EXTERNAL-APPS.md §6); false for a built-in app. Lets the shell say which
+ * apps use a piece of hardware without a list of ids. */
+struct os_app;
+bool os_appload_requires(const struct os_app *app, const char *cap);
 
 #ifdef __cplusplus
 }

@@ -10,7 +10,7 @@
   "D_ANT_NOTE_SX": "Interne est l'antenne de la carte ; Externe, le connecteur MMCX. Revient à Interne au redémarrage.",
   "D_ANT_RADIO": "Radio LoRa",
   "D_ANT_USERS": "Utilisée par",
-  "D_ANT_WARN_LR": "Branchez une antenne avant de choisir Externe : Meshtastic, Sub-GHz et Walkie Talkie émettent par elle.",
+  "D_ANT_WARN_LR": "Branchez une antenne avant de choisir Externe : les apps qui émettent avec cette radio passent par elle.",
   "D_ANT_WARN_SX": "Branchez une antenne avant de choisir Externe : Meshtastic émet par elle.",
   "D_AUTOJOIN_SHORT": "Connexion automatique",
   "D_AWAY": "hors de portée",

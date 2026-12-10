@@ -136,7 +136,8 @@ release-please skips `apps/`. `.github/workflows/apps.yml` builds every app
 against the SDK of the same commit (`tools/apps/build-all-apps.py`), signs it
 with the `AETHER_APP_KEY` secret and attaches each package to its release. CI
 builds and packs them, and `test/apps/probe`, on every pull request, with a
-throwaway key. The release key's public half goes in `trusted_keys.txt`
+throwaway key. The first-party key's public half is in `trusted_keys.txt`,
+so every Aether firmware opens the apps of `apps/`
 ([RELEASES.md §4](../RELEASES.md)).
 
 ## 4. The API
@@ -210,6 +211,11 @@ the way a keyboard app is not on Home without the keyboard. A name this
 firmware does not know hides the app too, rather than letting it open on
 hardware nobody checked. `gps` and `internet` also set the tile's `needs_gps`
 and `needs_internet`, so it dims instead of vanishing while they are off.
+
+The shell reads them too (`os_appload_requires()`): Settings › Antennas lists,
+beside the built-in apps, every installed app that requires `lr2021`, `walkie`
+or `fft`, or `lora` on a board whose LoRa chip is the LR2021, because those use
+the antenna it switches.
 
 | Capability | Present when |
 |---|---|

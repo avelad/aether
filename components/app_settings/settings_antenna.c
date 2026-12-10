@@ -6,9 +6,9 @@
  * is compiled for them (CMakeLists.txt); the simulator builds it and shows it
  * only for V1.
  *
- * On the LR2021 SKU ADS-B, Espectro, Sub-GHz and the Walkie use the same
- * antenna as Meshtastic, so the choice lives on its own and Meshtastic links
- * here.
+ * On the LR2021 SKU ADS-B, Espectro, Sub-GHz and any app from the card that
+ * asks for the LR2021 (Walkie, for one) use the same antenna as Meshtastic, so
+ * the choice lives on its own and Meshtastic links here.
  *
  * External stays a session choice: board_lora_set_antenna() is not persisted
  * and every boot lands on the internal antenna.
@@ -23,6 +23,7 @@
 #include "aether_font.h"
 #include "board.h"
 #include "os_core.h"
+#include "os_appload.h"
 #include "os_metrics.h"
 
 static lv_obj_t *s_int, *s_ext;
@@ -77,25 +78,45 @@ static lv_obj_t *chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
     return b;
 }
 
-/* The apps on this antenna, by their own localized names. Sub-GHz only while
- * it is the LR2021 that serves it. */
+/* A built-in app on this antenna. Sub-GHz only while it is the LR2021 that
+ * serves it; Air traffic is on every board, and only its LR2021 half is here. */
+static bool builtin_on_antenna(const char *id)
+{
+    static const char *const LR[] = {"meshtastic", "traffic", "espectro", "subghz"};
+    for (size_t i = 0; i < sizeof LR / sizeof LR[0]; i++) {
+        if (strcmp(id, LR[i]) == 0) {
+            if (!strcmp(id, "subghz")) {
+                return board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021;
+            }
+            if (!strcmp(id, "traffic")) {
+                return board_lora_air868_available();
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+/* An app from the card is on this antenna when its manifest asks for the
+ * LR2021 or something only the LR2021 gives: the walkie engine, the on-chip
+ * FFT, or LoRa on a board whose LoRa chip is the LR2021. Installed or not is
+ * the card's business, so nothing here names one. */
+static bool card_app_on_antenna(const os_app_t *app)
+{
+    return os_appload_requires(app, "lr2021") || os_appload_requires(app, "walkie") ||
+           os_appload_requires(app, "fft") ||
+           (os_appload_requires(app, "lora") && board_lora_kind() == BOARD_LORA_LR2021);
+}
+
+/* The apps on this antenna, by their own localized names, in Home's
+ * registration order: the built-in ones, then the card's. */
 static void users_text(char *out, size_t cap)
 {
-    static const char *const LR[] = {"meshtastic", "traffic", "espectro", "subghz", "walkie"};
-    const char *const *ids = LR;
-    const size_t n = sizeof LR / sizeof LR[0];
     size_t k = 0;
     out[0] = '\0';
-    for (size_t i = 0; i < n; i++) {
-        const os_app_t *app = os_app_find(ids[i]);
-        if (!app || !os_app_hardware_present(app)) {
-            continue;
-        }
-        if (!strcmp(ids[i], "subghz") && board_subghz_radio() != BOARD_SUBGHZ_RADIO_LR2021) {
-            continue;
-        }
-        /* Air traffic is on every board; only its LR2021 half uses this antenna. */
-        if (!strcmp(ids[i], "traffic") && !board_lora_air868_available()) {
+    for (int i = 0; i < os_app_count(); i++) {
+        const os_app_t *app = os_app_at(i);
+        if (!os_app_hardware_present(app) || !(builtin_on_antenna(app->id) || card_app_on_antenna(app))) {
             continue;
         }
         k += (size_t)snprintf(out + k, cap > k ? cap - k : 0, "%s%s", k ? " \xC2\xB7 " : "", os_app_name(app));
