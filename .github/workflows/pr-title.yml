@@ -35,7 +35,9 @@ jobs:
             chore
             revert
           requireScope: false
-          subjectPattern: ^[a-z].*[^.]$
+          # Either case for the first letter: ours start lower-case, and
+          # Dependabot's "Bump …" passes as it comes.
+          subjectPattern: ^[A-Za-z].*[^.]$
           subjectPatternError: >
-            The summary "{subject}" must start lower-case and must not end with
-            a period (AGENTS.md, Commit messages).
+            The summary "{subject}" must start with a letter and must not end
+            with a period (AGENTS.md, Commit messages).
