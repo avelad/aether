@@ -1,15 +1,14 @@
 # Releases, by release-please (docs/RELEASES.md).
 #
-# Every push to main updates one release pull request that bumps
-# version.txt (the system, "aether") and coproc/firmware/version.txt (the
-# co-processor, "coproc") from the Conventional Commit titles since the last
-# release, and writes their changelogs. Merging that pull request tags and
-# creates the GitHub release(s); the jobs below then build every image as a
-# release (bare version numbers) and attach them.
+# Every push to main updates one release pull request per component: one bumps
+# version.txt (the system, "aether"), the other coproc/firmware/version.txt (the
+# co-processor, "coproc"), from the Conventional Commit titles since its last
+# release, each writing its changelog. Merging one tags and creates that
+# release; the jobs below then build every image as a release (bare version
+# numbers) and attach them.
 #
-# A system release and a co-processor release made by the same merge carry the
-# same files: every system image carries the co-processor, so both are built
-# from the one commit whatever moved.
+# Either release carries all five images: every system image carries the
+# co-processor, so all of them are built from the one commit whatever moved.
 name: Release
 
 on:

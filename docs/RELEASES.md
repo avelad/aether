@@ -63,12 +63,20 @@ until it reconfigures; `npm run build` always does.
    | `simulator` | `espressif/idf:v5.5.5` on Linux, SDL's dummy display | beside the firmware jobs: configures the V1 tree for its LVGL configuration (no compile), then the simulator's `--smoke` and `--audit-fonts`, under AddressSanitizer |
    | `ci-ok` | ubuntu | after all of the above, even when one fails: passes only if each succeeded or was skipped. The ruleset requires this one check, so a job added to `ci.yml` (and to its `needs`) is required without touching the ruleset |
 
-3. **Release pull request.** Every push to `main` makes release-please open or
-   update one pull request, *chore: release main*, that bumps the version files
-   and writes `CHANGELOG.md` and `coproc/firmware/CHANGELOG.md`. Nothing is
-   released until it is merged.
-4. **Release.** Merging it tags `aether-v…` and/or `coproc-v…` and creates the
-   GitHub release(s). The same workflow run then builds **all five images** with
+3. **Release pull requests.** Every push to `main` makes release-please open or
+   update one pull request per component with something to release, its version
+   in the title: *chore(main): release aether X.Y.Z* bumps `version.txt` and
+   writes `CHANGELOG.md`, *chore(main): release coproc X.Y.Z* does the same under
+   `coproc/firmware/`. Nothing is released until one is merged. Both edit
+   `.release-please-manifest.json`; after one merges, release-please rewrites
+   the other on top of it.
+
+   The title is what release-please reads back on merge to find the release, so
+   it is never edited by hand. A single pull request for both components cannot
+   carry their versions: its title holds the system's alone, and a release of
+   the co-processor alone would leave it with none to read.
+4. **Release.** Merging one tags `aether-v…` or `coproc-v…` and creates that
+   GitHub release. The same workflow run then builds **all five images** with
    `AETHER_RELEASE=1` from that commit, refuses any image whose version is not the
    bare number of its `version.txt` (`tools/buildsys/release-assets.mjs`), checks
    the manifest against the files (`test/host/test_fw_release.c`) and attaches:
@@ -82,11 +90,10 @@ until it reconfigures; `npm run build` always does.
    | `update.json` | the same, for people and tools |
    | `SHA256SUMS` | of all the above |
 
-   A merge that releases both components attaches the same files to both
-   releases: every system image carries the co-processor, so both are built
-   from the one commit whatever moved. A release whose co-processor changed and
-   whose system did not still ships new system images — the same system number
-   around the new co-processor.
+   Either release carries all five images, built from its commit: every system
+   image carries the co-processor. A co-processor release whose system did not
+   change still ships new system images — the same system number around the new
+   co-processor.
 
 The images are attached some minutes after the release appears (the build);
 until then a device asking for the newest manifest gets a 404 and says the
@@ -129,8 +136,7 @@ existing release.
 `release-please-config.json` starts at `bootstrap-sha`, the commit before the
 one that introduced it, and `.release-please-manifest.json` holds `1.0.0` for
 both. The commit that introduced them carries `Release-As: 1.0.0`, so the first
-release pull request proposes **1.0.0** for both components rather than a bump
-from it.
+release proposed **1.0.0** for both components rather than a bump from it.
 
 ## 3. The Updates app reads update.txt
 
