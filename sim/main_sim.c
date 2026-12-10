@@ -24,6 +24,7 @@
 #include "app_compass.h"
 #include "app_files.h"
 #include "app_gallery.h"
+#include "os_dirwalk.h"
 #include "app_gpsinfo.h"
 #include "app_launcher.h"
 #include "app_level.h"
@@ -3129,42 +3130,37 @@ int main(int argc, char **argv)
         }
         printf("I poke: no control crashed the UI.\n");
 
-        /* The gallery opens on the card root, so the flat poke above never got
-         * as far as an actual image. Walk in and open each one -- re-entering
-         * from scratch every time, because clicking a row rebuilds the list and
-         * any pointer collected beforehand is then dangling -- and a crash on
-         * the sweep's own stale pointers looks exactly like a product bug. */
-        printf("I poke: gallery, one level deeper\n");
-        for (int k = 0; k < 16; k++) {
-            os_app_open("gallery");
-            for (int f = 0; f < 20; f++) {
-                sim_tick();
+        /* The flat poke above never gets past the gallery's folder list. Open
+         * every picture on the card's DCIM through the gallery's own entry
+         * point, the way Files and the camera do: clicking down from the list
+         * is order-dependent, and once a click leaves the app the sweep would
+         * be pressing whatever screen came up instead. */
+        printf("I poke: gallery, every picture in DCIM\n");
+        DIR *dcim = opendir("/sdcard/DCIM");
+        int pictures = 0;
+        bool shown = true;
+        for (struct dirent *e; dcim && (e = readdir(dcim)) != NULL;) {
+            if (!os_dirwalk_ext_is(e->d_name, ".jpg") && !os_dirwalk_ext_is(e->d_name, ".jpeg") &&
+                !os_dirwalk_ext_is(e->d_name, ".png")) {
+                continue;
             }
-
-            lv_obj_t *t[64];
-            int n = collect(lv_screen_active(), t, 0, 64, 0);
-            int before = count_objects(lv_screen_active());
-            for (int i = 0; i < n; i++) {          /* enter the first folder */
-                lv_obj_send_event(t[i], LV_EVENT_CLICKED, NULL);
-                for (int f = 0; f < 15; f++) {
-                    sim_tick();
-                }
-                if (count_objects(lv_screen_active()) != before) {
-                    break;
-                }
-                n = collect(lv_screen_active(), t, 0, 64, 0);
-            }
-
-            n = collect(lv_screen_active(), t, 0, 64, 0);
-            if (k >= n) {
-                break;
-            }
-            printf("I poke: entry %d/%d\n", k + 1, n);
+            char path[300];
+            snprintf(path, sizeof path, "/sdcard/DCIM/%s", e->d_name);
+            printf("I poke: picture %s\n", e->d_name);
             fflush(stdout);
-            lv_obj_send_event(t[k], LV_EVENT_CLICKED, NULL);
-            for (int f = 0; f < 30; f++) {
+            app_gallery_show(path);
+            for (int f = 0; f < 60; f++) {
                 sim_tick();
             }
+            shown = shown && !strcmp(os_app_current(), "gallery");
+            pictures++;
+        }
+        if (dcim) {
+            closedir(dcim);
+        }
+        if (!pictures || !shown) {
+            printf("E poke: %d picture(s) in DCIM, gallery %s\n", pictures, shown ? "shown" : "not in front");
+            input_failed = 1;
         }
         printf("I poke: gallery survived every image.\n");
         /* A font problem found while clicking is a failure, not a note. This
