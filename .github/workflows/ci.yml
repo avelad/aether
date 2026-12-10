@@ -160,3 +160,24 @@ jobs:
       - name: Every app in six languages
         working-directory: sim
         run: ./build/aether_sim --audit-fonts
+
+  # The one CI check the main ruleset requires (docs/RELEASES.md §2.1): green
+  # only when every job above succeeded or was skipped (coproc-paths runs on
+  # pull requests only). A job added to this file joins it through `needs`;
+  # the ruleset then needs no change.
+  ci-ok:
+    if: always()
+    needs: [coproc-paths, firmware, host, simulator]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
