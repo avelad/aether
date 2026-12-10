@@ -944,10 +944,9 @@ static void paint(const walkie_status_t *st)
         snprintf(foot, sizeof foot, "%s", T(T_TIMED_OUT));
     }
     /* Sideways there is no footer line: fold it into the caption. */
-    if (!s_foot && foot[0]) {
-        const size_t n = strlen(sub);
-        snprintf(sub + n, sizeof sub - n, "%s%s", n ? " · " : "", foot);
-    }
+    char caption[sizeof sub + sizeof foot + 4];
+    snprintf(caption, sizeof caption, "%s%s%s", sub, !s_foot && foot[0] && sub[0] ? " · " : "",
+        !s_foot ? foot : "");
 
     bar_color(col);
     if (s_name) {
@@ -956,7 +955,7 @@ static void paint(const walkie_status_t *st)
     text_set(s_name, name);
     text_set(s_big, big);
     text_set(s_unit, unit);
-    text_set(s_sub, sub);
+    text_set(s_sub, caption);
     text_set(s_foot, foot);
     if (s_foot) {
         lv_obj_set_hidden(s_foot, !foot[0]);

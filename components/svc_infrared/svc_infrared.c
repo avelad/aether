@@ -203,9 +203,9 @@ static void scan_files(void)
         }
         ir_file_info_t *f = &work->files[work->file_count];
         memset(f, 0, sizeof(*f));
-        snprintf(f->name, sizeof(f->name), "%s", entry->d_name);
-        char path[224];
-        snprintf(path, sizeof(path), IR_DIR "/%s", entry->d_name);
+        memcpy(f->name, entry->d_name, n + 1); /* n < sizeof f->name, checked above */
+        char path[sizeof IR_DIR + sizeof f->name];
+        snprintf(path, sizeof(path), IR_DIR "/%s", f->name);
         ir_reader_t *reader = ir_reader_open(path);
         if (!reader) {
             continue;
