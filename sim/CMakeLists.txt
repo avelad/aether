@@ -83,7 +83,6 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/cal_dates/*.c
                    ${ROOT}/components/alarm_sched/*.c
                    ${ROOT}/components/calc_engine/*.c
-                   ${ROOT}/components/walkie_engine/*.c
                    ${ROOT}/components/conv_engine/*.c
                    ${ROOT}/components/chrono/*.c
                    ${ROOT}/components/maptile/*.c

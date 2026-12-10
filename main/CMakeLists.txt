@@ -17,7 +17,7 @@ idf_component_register(
     SRCS "app_main.c" "aether_fw_desc.c"
     INCLUDE_DIRS "."
     LDFRAGMENTS "aether_extram.lf"
-    REQUIRES os_text coproc vendor_db svc_vendor board os_store os_ui os_core os_power os_kbdled os_audio os_i18n os_notify os_input os_setup os_lock os_time os_haptic os_powermenu os_update fw_image svc_net svc_netscan svc_gnss svc_mesh svc_tiles svc_timer svc_alarms svc_calendar nvs_flash app_launcher app_compass app_files app_music app_recorder app_gallery app_camera app_gpsinfo app_level app_maps app_calculator app_calendar app_notes app_contacts app_meshtastic vcard dirfmt ical app_stopwatch app_timer app_alarms scan_metrics scan_table ble_adv svc_scan odid rid_table app_traffic svc_adsb svc_air adsb app_ble app_walkie ${RADIO_APPS} ${AIR_APPS} app_wifi app_net app_updates app_settings os_magcal os_appload
+    REQUIRES os_text coproc vendor_db svc_vendor board os_store os_ui os_core os_power os_kbdled os_audio os_i18n os_notify os_input os_setup os_lock os_time os_haptic os_powermenu os_update fw_image svc_net svc_netscan svc_gnss svc_mesh svc_tiles svc_timer svc_alarms svc_calendar nvs_flash app_launcher app_compass app_files app_music app_recorder app_gallery app_camera app_gpsinfo app_level app_maps app_calculator app_calendar app_notes app_contacts app_meshtastic vcard dirfmt ical app_stopwatch app_timer app_alarms scan_metrics scan_table ble_adv svc_scan odid rid_table app_traffic svc_adsb svc_air adsb app_ble ${RADIO_APPS} ${AIR_APPS} app_wifi app_net app_updates app_settings os_magcal os_appload
     EMBED_FILES ${CP_EMBED}
 )
 

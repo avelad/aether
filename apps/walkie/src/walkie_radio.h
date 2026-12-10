@@ -1,6 +1,6 @@
 /*
  * The walkie talkie's radio side: everything between the LR2021 and the
- * speaker/microphone, with no LVGL in it. app_walkie.c reads state through
+ * speaker/microphone, with no LVGL in it. walkie.c reads state through
  * walkie_radio_status() from an lv_timer and owns no task of its own.
  *
  * Three tasks and who owns what (docs/apps/WALKIE.md §3, §4):

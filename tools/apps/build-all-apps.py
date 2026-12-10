@@ -3,7 +3,7 @@
 
 usage: build-all-apps.py <sdk_or_build_dir> <out_dir> [--throwaway-key] [--also <dir>]...
 
-Each apps/<id>/ is checked against release-please-apps-config.json (it must
+Each apps/<id>/ (src/*.c, i18n/ when it has one) is checked against release-please-apps-config.json (it must
 have an entry, component app-<id>, and manifest.json's version must equal
 version.txt), its src/*.c are built with build-app.py, and manifest.json,
 app.elf and icon.png are packed into <out_dir>/<id>.aeapp, signed with
@@ -34,8 +34,9 @@ def build_one(sdk, src, out_dir, secret, released):
     sources = sorted((src / 'src').glob('*.c')) if (src / 'src').is_dir() else sorted(src.glob('*.c'))
     work = out_dir / 'work' / app
     work.mkdir(parents=True, exist_ok=True)
+    i18n = ['--i18n', str(src / 'i18n')] if (src / 'i18n').is_dir() else []
     subprocess.run([sys.executable, str(ROOT / 'tools/apps/build-app.py'), str(sdk), str(work / 'app.elf'),
-                    *map(str, sources)], check=True)
+                    *map(str, sources), *i18n], check=True)
     entries = [('manifest.json', (src / 'manifest.json').read_bytes()), ('app.elf', (work / 'app.elf').read_bytes())]
     if (src / 'icon.png').is_file():
         entries.append(('icon.png', (src / 'icon.png').read_bytes()))

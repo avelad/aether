@@ -246,7 +246,10 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 ## Repo layout
 
-- `components/app_*` — the apps. `components/os_*` — the shell/services the apps sit on
+- `apps/<id>/` — external apps (Walkie): built against the app SDK, loaded from
+  `/apps` on the microSD, released apart with their own release-please; they
+  may call only `sdk/api_symbols.csv` (`docs/apps/EXTERNAL-APPS.md`).
+- `components/app_*` — the built-in apps. `components/os_*` — the shell/services the apps sit on
   (`os_ui`, `os_core`, `os_input`, `os_i18n`, `os_store`, `os_notify`, …).
   `components/svc_*` — background services (`svc_mesh`, `svc_scan`, `svc_gnss`, …).
 - `components/board` — board HAL (display, touch, NFC, power). `BOARD_IS_BASE` (V1

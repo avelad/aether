@@ -60,7 +60,6 @@
 #include "app_traffic.h"
 #include "app_ble.h"
 #include "app_nfc.h"
-#include "app_walkie.h"
 #ifdef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
 #include "app_infrared.h"
 #endif
@@ -127,7 +126,6 @@ static void start_shell(void)
     app_wifi_register();
     app_net_register();
     app_nfc_register();   /* onboard on AIR; accessory-gated on V1/V2 */
-    app_walkie_register(); /* the LR2021 as a PMR446 hand-held, where audio is integrated */
 #ifdef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
     app_infrared_register();
 #endif

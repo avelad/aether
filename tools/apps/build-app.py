@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Build an Aether app ELF with a firmware build's own compiler and flags.
 
-usage: build-app.py <sdk_or_build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]...
+usage: build-app.py <sdk_or_build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]... [--i18n <dir>]
+
+--i18n turns <dir>/<PREFIX>/<lang>.json into <app>_i18n_<PREFIX>.inc beside the
+output, where <app> is the name of <dir>'s parent, as tools/gen-i18n.py does
+for a firmware component; the sources include it by that name.
 
 The first argument is an SDK (make-sdk.py's output: sdk.json, the headers and
 the flags) or a configured P4 build (build_t_display_p4), whose
@@ -33,21 +37,50 @@ from build_flags import flags_for  # noqa: E402
 # In the repository, tools/apps/ two levels down; in an SDK, beside sdk.json.
 ROOT = HERE.parents[1] if (HERE.parents[1] / 'sdk/api_symbols.csv').is_file() else HERE
 API_CSV = ROOT / 'sdk/api_symbols.csv' if ROOT != HERE else HERE / 'api_symbols.csv'
+# The host's spelling of an API name: the simulator's FreeRTOS shim has
+# functions for what the device's semphr.h writes as macros over the queue
+# calls, and Apple's compiler turns memset loops into its own helpers.
+HOST_SPELLING = {
+    'xSemaphoreCreateBinary': 'xQueueGenericCreate',
+    'xSemaphoreCreateMutex': 'xQueueCreateMutex',
+    'xSemaphoreCreateCounting': 'xQueueCreateCountingSemaphore',
+    'xSemaphoreGive': 'xQueueGenericSend',
+    'xSemaphoreTake': 'xQueueSemaphoreTake',
+    'vSemaphoreDelete': 'vQueueDelete',
+    'bzero': 'memset',
+    'memset_pattern16': 'memset',
+}
+GEN_I18N = ROOT / 'tools/gen-i18n.py' if ROOT != HERE else HERE / 'gen-i18n.py'
+
+
+def gen_i18n(i18n, out_dir):
+    """The string tables of every <i18n>/<PREFIX>/, into out_dir."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    app = i18n.resolve().parent.name
+    for d in sorted(p for p in i18n.iterdir() if p.is_dir()):
+        subprocess.run([sys.executable, str(GEN_I18N), str(d), d.name, str(out_dir / f'{app}_i18n_{d.name}.inc')],
+                       check=True)
 
 
 def main():
     args = sys.argv[1:]
     defines = []
     rest = []
+    i18n = None
     while args:
         a = args.pop(0)
         if a == '-D':
             defines.append('-D' + args.pop(0))
+        elif a == '--i18n':
+            i18n = Path(args.pop(0))
         else:
             rest.append(a)
     if len(rest) < 3:
         sys.exit(__doc__)
     build, out, srcs = Path(rest[0]).resolve(), Path(rest[1]).resolve(), [Path(s).resolve() for s in rest[2:]]
+    if i18n:
+        gen_i18n(i18n, out.parent / 'i18n')
+        defines.append(f'-I{out.parent / "i18n"}')
     if (build / 'CMakeCache.txt').is_file() and 'aether_sim' in (build / 'CMakeCache.txt').read_text():
         cc = json.loads((build / 'compile_commands.json').read_text())
         ref = next(e for e in cc if e['file'].endswith('components/os_appload/os_appload.c'))
@@ -117,7 +150,8 @@ def host(build, out, srcs, defines, ref, argv):
                       for l in nm.stdout.splitlines() if l.strip()})
     # The redirect turns API names into their wrappers; count those as the API.
     api = api_names() | {l.split()[2] for l in redirect.read_text().splitlines() if l.startswith('#define ')}
-    outside = [n for n in imports if n not in api and not n.startswith('__') and n != 'dyld_stub_binder']
+    outside = [n for n in imports if n not in api and HOST_SPELLING.get(n) not in api and not n.startswith('__')
+               and n != 'dyld_stub_binder']
     if outside:
         print(f'{out}: imports names outside the app API: {" ".join(outside)}', file=sys.stderr)
         if not os.environ.get('AETHER_APP_ALLOW_OUTSIDE'):

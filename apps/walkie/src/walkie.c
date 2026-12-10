@@ -1,6 +1,7 @@
 /*
  * Walkie Talkie — PMR446 on the LR2021, talking to ordinary analogue
- * hand-helds (docs/apps/WALKIE.md).
+ * hand-helds (docs/apps/WALKIE.md). An external app: it is built from
+ * apps/walkie/ and loaded from the microSD (docs/apps/EXTERNAL-APPS.md).
  *
  * This file is the screen and the settings. Everything that touches the radio
  * or the audio path is walkie_radio.c, which owns its tasks; this side reads
@@ -13,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "aether/app.h"
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
@@ -26,12 +28,10 @@
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_power.h"
-#include "os_ui.h"
 #include "walkie_engine.h"
 #include "walkie_radio.h"
 
-#include "app_walkie.h"
-#include "app_walkie_i18n_T.inc"
+#include "walkie_i18n_T.inc"
 
 static const char *T(int id)
 {
@@ -1070,11 +1070,6 @@ static void on_resize(lv_event_t *ev)
     lv_async_call(rebuild_async, NULL);
 }
 
-static const char *walkie_name(void)
-{
-    return T(T_NAME);
-}
-
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
@@ -1120,17 +1115,11 @@ static void on_destroy(void)
     faces_forget();
 }
 
-static const os_app_t WALKIE_APP = {
-    .id = "walkie",
-    .name = walkie_name,
-    .icon = AETHER_SYM_WALKIE,
-    .color = 0x31d35a,
-    .present = board_walkie_available,
+/* Its name, icon, colour and the board it needs (requires: walkie) are in
+ * apps/walkie/manifest.json. */
+static const aether_app_t WALKIE_APP = {
+    .api = AETHER_API,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };
-
-void app_walkie_register(void)
-{
-    os_app_register(&WALKIE_APP);
-}
+AETHER_APP(WALKIE_APP)

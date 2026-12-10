@@ -325,4 +325,5 @@ It then checks, on both panels and in both orientations:
 | Probe's leaks on close | 1 task, 1 timer, 1 top-layer object, 1 file and a 4096-byte block, all released |
 | After repeated opens | Timer and task counts back to the baseline |
 | Crash while opening | A store to address 0: the board restarted, the app came back paused, and its screen offered Open anyway |
+| Walkie (47.5 KB ELF, 49.5 KB package) | Loaded in 78–82 ms; receives on the LR2021 with Meshtastic paused; three opens and closes left the internal heap unchanged and nothing to release |
 | Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |

@@ -81,7 +81,7 @@ LILYGO released together for the AIR's LR2021).
 | [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation and verified restores on hardware |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the Internet on hardware |
-| [E · External apps](#e--external-apps) | 🟡 | Loader done on V1; SDK package and signing, Walkie as an external app, the serial file service, web store and device store |
+| [E · External apps](#e--external-apps) | 🟡 | Loader, signed packages, SDK and Walkie as an external app on V1; release key, the serial file service, web store and device store |
 
 ---
 
@@ -651,7 +651,8 @@ filter and discriminator; the P4 reads 15.6 kS/s of audio): on V1, no sample
 lost, core 1 82 % free, a real walkie heard with the app open; the P4's I/Q path
 remains as the fallback. **Owed:** ERP and harmonics (no RF instrument),
 DCS (no independent vectors), V2/AIR radio and audio hardware checks
-([WALKIE.md](apps/WALKIE.md)).
+([WALKIE.md](apps/WALKIE.md)). An external app since section E: installed
+from the card, not carried by the firmware.
 
 ### Air traffic — `app_traffic`, `svc_air`
 
@@ -737,7 +738,7 @@ from the firmware.
 | Signed packages (`.aeapp`) | ✅ | Ed25519 over a domain tag and SHA-512, checked on every open against keys built into the firmware; tampered and untrusted packages refused with their screens (V1, simulator); RFC 8032 and OpenSSL cross-checks |
 | SDK | 🟢 | `aether-sdk-<api>.tar.gz` on each release: headers, flags, tools; the probe builds byte-identical outside the repository |
 | Separate release | 🟢 | `apps/`, its own release-please and `apps.yml`; CI builds and packs every app. The release key (`AETHER_APP_KEY`) is not made yet, and no app is released |
-| Walkie as an external app | 🔴 | The pilot |
+| Walkie as an external app | 🟢 | Out of the firmware (−33 KB on V1), built from `apps/walkie/`; signed package loads on V1 in 78–82 ms and receives, heap unchanged over repeated opens. Transmit from the external build not yet keyed against a hand-held; no release until the signing key exists |
 | Serial file service and web store | 🔴 | WebSerial access to the whole card; the same store as on the device |
 | Store app on the device | 🔴 | |
 | Third-party apps | 🔴 | |

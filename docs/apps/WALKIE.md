@@ -7,6 +7,12 @@ the way Espectro does ([ESPECTRO §8.3](ESPECTRO.md#83-meshtastics-radio-is-lent
 The CC1101 cannot do it: it has no analogue audio path, and its FIFO and packet
 format make a 2.5 kHz-deviation voice link impractical.
 
+**An external app.** Walkie is not in the firmware: it is built from `apps/walkie/`,
+released on its own (tag `app-walkie-v<version>`) and installed by copying
+`walkie.aeapp` from its release to `/apps/` on the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)). The radio and audio halves it calls,
+`board_walkie.h`, stay in the firmware and are part of the app API.
+
 **Status: validated on V1 + LR2021 hardware and field-tested against analogue
 PMR446 walkie-talkies.** The status marker lives in [ROADMAP](../ROADMAP.md)
 (section K). The signal engine has host tests (`test/host/test_walkie_engine.c`);
@@ -149,24 +155,30 @@ measured.
 
 ## 8. The gate
 
-Hidden unless the LR2021 and the audio path are present (`.present`, like Espectro):
+Hidden unless the LR2021 and the audio path are present (`"requires": ["walkie"]`
+in its manifest, the capability `board_walkie_available()` answers):
 V1 with an LR2021, V2 (ES8389) and the AIR (ES8390); V2/AIR are unverified on
 hardware.
 
 ## 9. Code
 
-- `components/walkie_engine`: FM discriminator, CTCSS detect/generate, squelch, TX
-  modulation; pure C with host tests.
+- `apps/walkie/src/walkie_engine.c`: FM discriminator, CTCSS detect/generate,
+  squelch, TX modulation; pure C with host tests.
 - `components/board/board_walkie.cpp` (`board_walkie.h`): lends the LR2021, starts
   the chip's FM receiver (`board_lora_fm.cpp`, falling back to the I/Q stream) and
   runs the GFSK transmit chain; stubs elsewhere. The receiver hands the app
   `BOARD_WALKIE_RX_FM16` audio or `BOARD_WALKIE_RX_IQ16` pairs.
 - `components/board/pram/fm_rx.h`: the chip's half of the receive chain, built
   into `radio.bin` (`pram/build.sh`) and by the host tests.
-- `components/app_walkie`: `walkie_radio.c` (DSP, TX and mic tasks, PTT handshake with
-  the mesh pause) and `app_walkie.c` (face, channel, code and options sheets,
-  first-open notice). Settings persist in NVS namespace `walkie`.
-- Simulator: `sim/walkie_sim.c` synthesises a keyed FM carrier with CTCSS 67.0 Hz
+- `apps/walkie/src`: `walkie_radio.c` (DSP, TX and mic tasks, PTT handshake with
+  the mesh pause) and `walkie.c` (face, channel, code and options sheets,
+  first-open notice); its strings are `apps/walkie/i18n`, its tile
+  `manifest.json` and `icon.png`. Settings persist in NVS namespace `walkie`.
+- As an ELF it is 47.5 KB with 133 imports, all in API 1.0; on V1 it loads from
+  the card in 78–82 ms, and opening and closing it three times left the internal
+  heap where it was, with nothing for the loader to release.
+- Simulator: the app is built as a host `app.so` onto a card
+  (`tools/docs/shoot-apps.sh` does it for the screenshots); `sim/walkie_sim.c` synthesises a keyed FM carrier with CTCSS 67.0 Hz
   and runs `fm_rx.h` on it, as the chip does; `AETHER_SIM_WALKIE=<s>` shifts its
   cycle so a shot can catch the receiving state, and `AETHER_SIM_WALKIE_IQ=1`
   delivers I/Q pairs instead, as the fallback does.

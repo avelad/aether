@@ -895,6 +895,8 @@ analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
 
 **Needs** an LR2021 and the audio path (`present`). V1 with an LR2021, V2 and
 AIR; V2/AIR radio and audio paths are built, with hardware checks owed.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [WALKIE.md](WALKIE.md).
 

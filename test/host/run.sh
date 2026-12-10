@@ -203,8 +203,8 @@ cc -std=c11 -Wall -Wextra -O1 \
 # The walkie talkie's FM demodulator, CTCSS detector, squelch and FSK modulator,
 # against signals synthesised from FM theory and the CTCSS tone list.
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -O1 \
-   -I components/walkie_engine/include -I components/board/pram \
-   test/host/test_walkie_engine.c components/walkie_engine/walkie_engine.c \
+   -I apps/walkie/src -I components/board/pram \
+   test/host/test_walkie_engine.c apps/walkie/src/walkie_engine.c \
    -o /tmp/aether_walkie_test -lm
 /tmp/aether_walkie_test
 

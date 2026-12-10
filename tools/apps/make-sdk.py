@@ -81,6 +81,7 @@ def main():
     shutil.copy2(ROOT / 'sdk/api_symbols.csv', out / 'api_symbols.csv')
     for tool in ('build-app.py', 'build_flags.py', 'aeapp.py'):
         shutil.copy2(ROOT / 'tools/apps' / tool, out / tool)
+    shutil.copy2(ROOT / 'tools/gen-i18n.py', out / 'gen-i18n.py')
     n = sum(1 for _ in out.rglob('*.h'))
     print(f'{out}: API {api}, {n} headers in {len(used)} directories')
     if tar:
