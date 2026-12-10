@@ -1030,7 +1030,11 @@ static int scan_dir(const char *dir, const os_update_running_t *run, os_update_f
             continue;
         }
         char path[sizeof out->path];
-        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        const int length = snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        /* A cut path names some other file, or none: leave that one out. */
+        if (length < 0 || (size_t)length >= sizeof path) {
+            continue;
+        }
         if (describe(path, e->d_name, run, &out[n])) {
             n++;
         }

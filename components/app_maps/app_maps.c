@@ -1468,7 +1468,13 @@ static void card_update_adsb(const adsb_aircraft_t *a)
     adsb_name(a, buf, sizeof buf);
     lv_label_set_text(s_card_title, buf);
     /* Feet and metres, thousands with a no-break space, as the ADS-B app. */
-    const long m = lround(a->has_alt ? a->alt_ft * 0.3048 : 0);
+    long m = lround(a->has_alt ? a->alt_ft * 0.3048 : 0);
+    /* Beyond any aircraft either way; it bounds the text below to ms[]. */
+    if (m > 99999) {
+        m = 99999;
+    } else if (m < -9999) {
+        m = -9999;
+    }
     char ms[16];
     if (m >= 1000) {
         snprintf(ms, sizeof ms, "%ld\xC2\xA0%03ld m", m / 1000, m % 1000);

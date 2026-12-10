@@ -180,7 +180,8 @@ EXT_RAM_BSS_ATTR static char s_saved_names[64][40];
  * heard on. Read from the file's header when the list is built -- a few dozen
  * bytes per file, which is the difference between a list of filenames and a
  * list of signals. */
-EXT_RAM_BSS_ATTR static char s_saved_meta[64][32];
+/* proto[] (23) + " · " (4) + "4294.96" (7) + NUL */
+EXT_RAM_BSS_ATTR static char s_saved_meta[64][40];
 static int s_saved_count;
 static int s_saved_sel = -1;
 static lv_obj_t *s_detail_pane;
