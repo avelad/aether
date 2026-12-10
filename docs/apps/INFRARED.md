@@ -71,10 +71,27 @@ FAT-invalid colons or user-controlled paths.
 
 ## Universal remotes
 
-The four upstream libraries are installed on first use under
-`/sdcard/infrared/universals/{tv,audio,projector,ac}.ir`. They are embedded only
-in AIR, so a fresh card works without a download. Existing libraries are
-preserved, allowing replacement with custom Flipper-compatible data.
+The four upstream libraries live on the card under
+`/sdcard/infrared/universals/{tv,audio,projector,ac}.ir`. The firmware does not
+carry them (they are about 588 KB of a slot with little to spare): when any is
+missing, Universals shows a card that offers to download them, and each missing
+device is marked **Not downloaded**. Portrait places the card above the device
+list; landscape shows it in the right pane while a download runs or fails, or
+when the selected device is missing.
+
+Each file is fetched from `raw.githubusercontent.com` at the commit
+`libraries/flipper-infrared/UPSTREAM.md` pins, never from a branch.
+`tools/gen-infrared-assets.py` records each file's size and SHA-256 from the
+vendored copy at build time, and the download is renamed into place only when
+both match. `components/os_fetch` does the transfer (redirects, `.part` file,
+size and hash check, cancel). The download runs in its own task, not the IR
+worker, so capture and sending stay responsive, and each library is usable as
+soon as it lands. Cancel returns to **Not downloaded** and keeps what already
+arrived. A failure names its cause: no network, the server, a mismatching file,
+or the card. The card also says the files can be copied by hand.
+
+Files already on the card are never replaced, so custom Flipper-compatible
+libraries stay in use.
 
 TV provides power, volume, mute and channels; audio also provides playback
 controls. Projector provides power, volume and mute. Air conditioning provides
@@ -98,10 +115,11 @@ a branch, tag or commit. It replaces only the vendored encoder/decoder and four
 assets, copies the GPL license and records the commit in `UPSTREAM.md`.
 ESP-IDF adaptation stays in `components/infrared`, `svc_infrared` and `board`.
 
-The build regenerates the embedded libraries. Already-installed SD libraries
-are deliberately preserved: remove the four default `.ir` files from
-`infrared/universals` to install the newly embedded defaults on the next open.
-Run the independent tests after a sync and review changed upstream counts.
+The build regenerates the pinned manifest (URL commit, sizes, SHA-256) from
+the vendored assets and `UPSTREAM.md`, so a sync moves both together. Libraries
+already on a card are deliberately preserved: delete the four default `.ir`
+files from `infrared/universals` and download again to get the new ones. Run
+the independent tests after a sync and review changed upstream counts.
 
 ## Validation
 
@@ -113,7 +131,11 @@ and all records in the pinned universal libraries.
 `python3 test/host/run_infrared_ui.py --shots /tmp/ir-shots` exercises production
 callbacks and the service with isolated cards: capture, RAW, grouped buttons,
 rotation while naming, persistence, multi-button files, offline decoding and
-universal pause/selection/save. It runs portrait/landscape on TFT and AMOLED,
+universal pause/selection/save. It starts each pass with no universal libraries
+and downloads them from a local server through the simulator's real HTTP
+client: offline, a same-size file with one bit flipped (rejected, nothing left
+behind), a throttled download that is cancelled, then a complete one compared
+byte for byte with the vendored files. It runs portrait/landscape on TFT and AMOLED,
 checks closing with a queued burst of transmissions,
 audits touch/scroll/text geometry and checks every translation in all three UI
 font sizes. Only physical RMT is simulated, and no frame appears without a

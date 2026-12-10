@@ -1,6 +1,7 @@
 /* One worker owns SD files, the metadata engine, protocol objects and the IR
  * HAL. UI requests are bounded and non-blocking; snapshots contain no widgets. */
 #include "svc_infrared.h"
+#include "svc_infrared_universal.h"
 #include "board_infrared.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -17,8 +18,6 @@
 
 #define IR_DIR           "/sdcard/infrared"
 #define IR_INDEX         IR_DIR "/library.tsv"
-#define IR_UNIVERSAL_DIR IR_DIR "/universals"
-static const char *asset_names[] = {"tv", "audio", "projector", "ac"};
 static SemaphoreHandle_t mutex, wake;
 static ir_model_t *work, *published;
 static ir_signal_t pending, frame, last_sent;
@@ -60,6 +59,7 @@ bool svc_ir_get(ir_model_t *out)
     }
     *out = *published;
     xSemaphoreGive(mutex);
+    ir_universals_get(&out->universals);
     return true;
 }
 size_t svc_ir_trace(uint32_t *out, size_t cap)
@@ -301,7 +301,7 @@ static bool save_button(const ir_request_t *r)
 }
 static bool universal_open(const ir_request_t *r)
 {
-    if (r->device < 0 || r->device >= 4 || !*r->key) {
+    if (r->device < 0 || r->device >= IR_UNIVERSAL_COUNT || !*r->key) {
         return false;
     }
     stop();
@@ -310,7 +310,7 @@ static bool universal_open(const ir_request_t *r)
     work->state = IR_LOADING;
     publish();
     char path[224];
-    snprintf(path, sizeof(path), IR_UNIVERSAL_DIR "/%s.ir", asset_names[r->device]);
+    snprintf(path, sizeof(path), IR_UNIVERSAL_DIR "/%s.ir", ir_universal_assets[r->device].name);
     ir_reader_t *reader = ir_reader_open(path);
     if (!reader) {
         return false;
@@ -363,7 +363,9 @@ static bool handle_open(void)
     if (mkdir(IR_DIR, 0777) && errno != EEXIST) {
         return false;
     }
-    if (!ir_assets_install(IR_UNIVERSAL_DIR) || !sg_library_load(&work->library, IR_INDEX)) {
+    /* The universal libraries are optional: the app offers to download them. */
+    ir_universals_scan();
+    if (!sg_library_load(&work->library, IR_INDEX)) {
         return false;
     }
     work->ready = true;
@@ -657,7 +659,7 @@ bool svc_ir_start(void)
     }
     mutex = xSemaphoreCreateMutex();
     wake = xSemaphoreCreateBinary();
-    if (!mutex || !wake) {
+    if (!mutex || !wake || !ir_universals_init()) {
 #ifndef AETHER_SIM
         if (mutex) {
             vSemaphoreDelete(mutex);

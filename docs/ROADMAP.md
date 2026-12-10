@@ -466,7 +466,7 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 | Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and the Flipper I²C bridge. Host command vectors and simulator gating pass |
 | GNSS | 🟢 | nRF9151 UART with RTS/CTS, power control and AT API | Powered on first use; LILYGO's AT sequence; NMEA taken out of the AT stream (host-tested); hot/warm/cold restart. GPS + QZSS only. The NMEA switch's name and format are read off LILYGO's sources ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
 | Cellular | 🔴 | Same modem and AT API | No cellular service path; LILYGO makes it exclusive with GNSS |
-| Infrared | 🟢 | GPIO TX 28 / RX 29; P4 RMT, 38 kHz / 33 % carrier | AIR-only app: Remotes/Capture/Files, decoded and RAW learn/replay, Flipper codecs and universal libraries; independent NEC/.ir vectors and simulator workflows ([INFRARED](apps/INFRARED.md)) |
+| Infrared | 🟢 | GPIO TX 28 / RX 29; P4 RMT, 38 kHz / 33 % carrier | AIR-only app: Remotes/Capture/Files, decoded and RAW learn/replay, Flipper codecs; universal libraries downloaded to the card at the pinned commit (size + SHA-256); independent NEC/.ir vectors and simulator workflows ([INFRARED](apps/INFRARED.md)) |
 | Power key | 🟢 | GPIO 11, active-low | Shared reader |
 | Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Polling, repeat, lateral panel and synchronized sliders; shown once the codec is up |
 | Front LED | 🟢 | XL9535 IO16, `SetLedEnabled()` | Notification reminder until unlock |

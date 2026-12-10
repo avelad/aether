@@ -70,8 +70,8 @@ endif()
 file(GLOB_RECURSE IR_PROTOCOLS ${ROOT}/libraries/flipper-infrared/encoder_decoder/*.c)
 set(IR_ASSETS_HEADER ${CMAKE_BINARY_DIR}/infrared_assets.inc)
 add_custom_command(OUTPUT ${IR_ASSETS_HEADER}
-    COMMAND python3 ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets ${IR_ASSETS_HEADER}
-    DEPENDS ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets/tv.ir ${ROOT}/libraries/flipper-infrared/assets/audio.ir ${ROOT}/libraries/flipper-infrared/assets/projector.ir ${ROOT}/libraries/flipper-infrared/assets/ac.ir)
+    COMMAND python3 ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets ${ROOT}/libraries/flipper-infrared/UPSTREAM.md ${IR_ASSETS_HEADER}
+    DEPENDS ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/UPSTREAM.md ${ROOT}/libraries/flipper-infrared/assets/tv.ir ${ROOT}/libraries/flipper-infrared/assets/audio.ir ${ROOT}/libraries/flipper-infrared/assets/projector.ir ${ROOT}/libraries/flipper-infrared/assets/ac.ir)
 set_source_files_properties(${IR_PROTOCOLS} PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;${ROOT}/components/infrared/upstream_alloc.h")
 file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
 file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)

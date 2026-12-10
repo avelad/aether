@@ -12,10 +12,16 @@
  * instead of a callback-driven state machine that could disagree with the
  * device's behaviour in ways nobody would notice.
  *
+ * AETHER_SIM_HTTP_REWRITE="<prefix>=><replacement>" swaps a URL's prefix
+ * before the request, so a test can serve pinned files from a local server
+ * without the code under test knowing. Read on every open, so a test can
+ * change it between downloads.
+ *
  * WHAT THIS DOES NOT REPRODUCE: the device's TLS, its certificate bundle, its
  * timeouts under a flaky RMII link, or its memory pressure. Anything that
  * turns on those is a hardware claim. See sim/README.md.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -76,6 +82,19 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cf
     return c;
 }
 
+/* The URL to request: c->url, or its rewrite (see the note at the top). */
+static void effective_url(const char *url, char *out, size_t capacity)
+{
+    const char *rule = getenv("AETHER_SIM_HTTP_REWRITE");
+    const char *arrow = rule ? strstr(rule, "=>") : NULL;
+    size_t prefix = arrow ? (size_t)(arrow - rule) : 0;
+    if (arrow && prefix && !strncmp(url, rule, prefix)) {
+        snprintf(out, capacity, "%s%s", arrow + 2, url + prefix);
+    } else {
+        snprintf(out, capacity, "%s", url);
+    }
+}
+
 esp_err_t esp_http_client_open(esp_http_client_handle_t c, int write_len)
 {
     (void)write_len;
@@ -95,7 +114,9 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t c, int write_len)
         return ESP_FAIL;
     }
 
-    curl_easy_setopt(h, CURLOPT_URL, c->url);
+    char url[1024];
+    effective_url(c->url, url, sizeof url);
+    curl_easy_setopt(h, CURLOPT_URL, url);
     curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, c->timeout_ms);
     curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, sink);

@@ -78,7 +78,9 @@ enum {
     A_RESPONDED,
     A_USTOP,
     A_CONTINUE,
-    A_MATCH_SAVE
+    A_MATCH_SAVE,
+    A_LIB_DOWNLOAD,
+    A_LIB_CANCEL
 };
 typedef enum {
     M_NONE,
@@ -92,6 +94,7 @@ typedef enum {
 } modal_t;
 static lv_obj_t *root, *body, *status_label, *count_label, *progress_bar, *wave, *graph, *axis_end;
 static lv_obj_t *remote_field, *button_field, *error_label, *favorite_switch;
+static lv_obj_t *lib_bar, *lib_label;
 static lv_timer_t *timer;
 static ir_model_t *model, *fresh;
 static uint32_t *timings;
@@ -690,6 +693,79 @@ static void raw_view(void)
     signal_info(right);
     row_buttons(right, T(T_DECODE), A_DECODE, T(T_SEND), A_SEND_PENDING);
 }
+static bool device_ready(unsigned d)
+{
+    return (model->universals.ready & (1u << d)) != 0;
+}
+/* The download's bar and "240 of 601 KB · Television". */
+static void library_progress_paint(void)
+{
+    const ir_universals_t *u = &model->universals;
+    if (lib_bar) {
+        lv_bar_set_range(lib_bar, 0, 1000);
+        lv_bar_set_value(lib_bar, u->total ? (int)((uint64_t)u->done * 1000 / u->total) : 0, LV_ANIM_OFF);
+    }
+    if (lib_label) {
+        char text[128];
+        snprintf(text, sizeof(text), T(T_LIB_PROGRESS), (unsigned)(u->done / 1024),
+            (unsigned)((u->total + 1023) / 1024), T(category_names[u->current % IR_UNIVERSAL_COUNT]));
+        lv_label_set_text(lib_label, text);
+    }
+}
+static int library_error(os_fetch_err_t error)
+{
+    switch (error) {
+    case OS_FETCH_E_OFFLINE:
+        return T_LIB_OFFLINE;
+    case OS_FETCH_E_CARD:
+        return T_LIB_CARD;
+    case OS_FETCH_E_CORRUPT:
+        return T_LIB_CORRUPT;
+    default:
+        return T_LIB_HTTP;
+    }
+}
+/* Missing libraries: what is missing, the download, or why it stopped. */
+static void library_card(lv_obj_t *parent)
+{
+    const ir_universals_t *u = &model->universals;
+    lv_obj_t *card = sg_box(parent, LV_FLEX_FLOW_COLUMN, true);
+    lv_obj_set_style_pad_all(card, 20, 0);
+    lv_obj_set_style_pad_row(card, 12, 0);
+    if (u->state == IR_LIB_DOWNLOADING) {
+        label(card, T(T_LIB_DOWNLOADING), &aether_font_26, SG_TEXT);
+        lib_bar = lv_bar_create(card);
+        lv_obj_set_size(lib_bar, LV_PCT(100), 12);
+        lv_obj_set_style_bg_color(lib_bar, lv_color_hex(SG_INSET), 0);
+        lv_obj_set_style_bg_color(lib_bar, lv_color_hex(SG_ACCENT), LV_PART_INDICATOR);
+        lv_obj_set_style_border_width(lib_bar, 0, 0);
+        lib_label = label(card, "", &aether_font_20, SG_MUTED);
+        full(card, T(T_CANCEL), A_LIB_CANCEL, 0, SG_INSET);
+        library_progress_paint();
+        return;
+    }
+    if (u->state == IR_LIB_FAILED) {
+        label(card, T(library_error(u->error)), &aether_font_26, SG_TEXT);
+        label(card, T(T_LIB_COPY), &aether_font_20, SG_MUTED);
+        full(card, T(T_RETRY), A_LIB_DOWNLOAD, 0, SG_ACCENT);
+        return;
+    }
+    uint32_t missing = 0;
+    for (unsigned i = 0; i < IR_UNIVERSAL_COUNT; i++) {
+        if (!device_ready(i)) {
+            missing += ir_universal_assets[i].size;
+        }
+    }
+    char text[128];
+    snprintf(text, sizeof(text), T(T_LIB_SIZE), (unsigned)((missing + 1023) / 1024));
+    label(card, T(T_LIB_MISSING), &aether_font_26, SG_TEXT);
+    label(card, text, &aether_font_20, SG_MUTED);
+    full(card, T(T_DOWNLOAD), A_LIB_DOWNLOAD, 0, SG_ACCENT);
+}
+static bool library_shown(void)
+{
+    return model->universals.state != IR_LIB_IDLE || model->universals.ready != IR_LIB_ALL;
+}
 static void universal_controls(lv_obj_t *parent)
 {
     lv_obj_t *panel = sg_box(parent, LV_FLEX_FLOW_COLUMN, true);
@@ -711,7 +787,11 @@ static void universals_view(void)
 {
     if (page == P_UNIVERSAL) {
         label(body, T(T_UNIVERSALS), &aether_font_20, SG_MUTED);
-        universal_controls(body);
+        if (device_ready(device) && model->universals.state == IR_LIB_IDLE) {
+            universal_controls(body);
+        } else {
+            library_card(body);
+        }
         return;
     }
     lv_obj_t *left;
@@ -724,13 +804,22 @@ static void universals_view(void)
         lv_obj_set_flex_grow(left, 1);
     }
     label(left, T(T_UNIVERSALS), &aether_font_32, SG_TEXT);
+    /* Portrait puts the card above the list; landscape in the right pane. */
+    if (!right && library_shown()) {
+        library_card(left);
+    }
     lv_obj_t *list = sg_scroll(left);
     os_corner_list_end(list, 0);
-    for (size_t i = 0; i < 4; i++) {
-        item(list, T(category_names[i]), NULL, A_DEVICE, i, sg_wide() && device == i, false);
+    for (unsigned i = 0; i < IR_UNIVERSAL_COUNT; i++) {
+        item(list, T(category_names[i]), device_ready(i) ? NULL : T(T_NOT_DOWNLOADED), A_DEVICE, i,
+            sg_wide() && device == i, false);
     }
     if (right) {
-        universal_controls(right);
+        if (device_ready(device) && model->universals.state == IR_LIB_IDLE) {
+            universal_controls(right);
+        } else {
+            library_card(right);
+        }
     }
 }
 static int universal_label(void)
@@ -777,6 +866,7 @@ static void build(void)
     }
     page = next_page;
     status_label = count_label = progress_bar = wave = graph = axis_end = NULL;
+    lib_bar = lib_label = NULL;
     lv_obj_clean(root);
     sg_root_style(root);
     chrome();
@@ -1184,6 +1274,14 @@ static void action(lv_event_t *event)
     case A_UNIVERSALS:
         go(P_UNIVERSALS, true);
         break;
+    case A_LIB_DOWNLOAD:
+        if (!svc_ir_universals_download()) {
+            notice(T(T_BUSY));
+        }
+        break;
+    case A_LIB_CANCEL:
+        svc_ir_universals_cancel();
+        break;
     case A_DEVICE:
         device = (unsigned)index;
         if (!sg_wide()) {
@@ -1357,13 +1455,16 @@ static void tick(lv_timer_t *unused)
     bool ready_changed = fresh->ready != model->ready, state_changed = fresh->state != model->state,
          paused_changed = fresh->paused != model->paused;
     uint32_t previous_sent = model->sent;
+    bool library_changed = fresh->universals.ready != model->universals.ready ||
+                           fresh->universals.state != model->universals.state;
     *model = *fresh;
     if (completed) {
         completion_handle(previous_sent);
     }
     /* A worker can finish/fail before the next UI tick builds a requested page. */
     page_follow_state(state_changed, completed);
-    if (ready_changed || (completed && (page == P_FILES || page == P_FILE || page == P_RAW)) ||
+    if (ready_changed || (library_changed && (page == P_UNIVERSALS || page == P_UNIVERSAL)) ||
+        (completed && (page == P_FILES || page == P_FILE || page == P_RAW)) ||
         (page == P_SEARCH && (state_changed || paused_changed))) {
         dirty = true;
     }
@@ -1378,6 +1479,9 @@ static void tick(lv_timer_t *unused)
     } else if (!awake && wake_held) {
         os_power_wake_unlock();
         wake_held = false;
+    }
+    if (lib_bar) {
+        library_progress_paint();
     }
     if (page == P_SEARCH && count_label) {
         search_progress_paint();
