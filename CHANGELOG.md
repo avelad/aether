@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/avelad/aether/compare/aether-v1.0.0...aether-v1.0.1) (2026-12-10)
+
+
+### Bug fixes
+
+* size or bound every snprintf gcc says may truncate ([01cf49e](https://github.com/avelad/aether/commit/01cf49eac045c75d279f1af34097280b1b03a43b))
+
 ## [1.0.0](https://github.com/avelad/aether/compare/aether-v1.0.0...aether-v1.0.0) (2026-12-10)
 
 
