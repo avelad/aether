@@ -288,3 +288,11 @@ CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 # tools found no mDNS service at all over Wi-Fi. ETH_DEF stays, for the cable.
 CONFIG_MDNS_PREDEF_NETIF_STA=n
 CONFIG_MDNS_PREDEF_NETIF_AP=n
+
+# Apps from the card (os_appload) resolve their imports through the table
+# generated from sdk/api_symbols.csv and nothing else, so elf_loader's own
+# libc and ESP-IDF symbol tables would only widen what an app can reach.
+# Code goes to PSRAM, run through an executable alias (appload_exec.c).
+CONFIG_ELF_LOADER_LOAD_PSRAM=y
+CONFIG_ELF_LOADER_LIBC_SYMBOLS=n
+CONFIG_ELF_LOADER_ESPIDF_SYMBOLS=n

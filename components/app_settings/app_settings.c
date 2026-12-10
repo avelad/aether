@@ -445,7 +445,7 @@ static void notifs_detail(lv_obj_t *root)
         if (a == NULL || !a->notifies) {
             continue;
         }
-        lv_obj_t *row = settings_row(c, a->name ? a->name() : a->id);
+        lv_obj_t *row = settings_row(c, os_app_name(a));
         lv_obj_t *sw = lv_switch_create(row);
         if (!os_notify_app_muted(a->id)) {
             lv_obj_add_state(sw, LV_STATE_CHECKED);

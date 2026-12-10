@@ -34,6 +34,11 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
    test/host/test_air868.c components/air868/air868.c -lm -o /tmp/aether_air868_test
 /tmp/aether_air868_test
 /tmp/aether_adsb_chip_test
+# os_appload's manifest.json reader, against hand-written expectations.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_appload \
+   -I components/os_i18n/include -I sdk/include -I test/host/appload_stubs test/host/test_appload_manifest.c \
+   components/os_appload/appload_manifest.c -o /tmp/aether_appload_manifest_test
+/tmp/aether_appload_manifest_test
 python3 test/host/test_coproc_image.py
 python3 test/host/run_board_battery.py
 python3 test/host/run_nfc_transport.py

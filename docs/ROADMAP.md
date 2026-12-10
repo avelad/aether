@@ -81,6 +81,7 @@ LILYGO released together for the AIR's LR2021).
 | [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation and verified restores on hardware |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the Internet on hardware |
+| [E · External apps](#e--external-apps) | 🟡 | Loader done on V1; SDK package and signing, Walkie as an external app, the serial file service, web store and device store |
 
 ---
 
@@ -715,6 +716,29 @@ forced rollback. **Owed:** V2 and the AIR. A board gets the rollback-capable
 bootloader with a full USB flash. **From the Internet** (UPDATES §7): check,
 download, SHA-256 and confirmation run in the simulator against a local copy of
 a release; **owed** on hardware against GitHub, which has no release yet.
+
+---
+
+## E — External apps
+
+**State: 🟡** · Detail: [EXTERNAL-APPS.md](apps/EXTERNAL-APPS.md)
+
+Apps that live on the microSD and load into PSRAM when opened, released apart
+from the firmware.
+
+| Item | State | Notes |
+|---|---|---|
+| Loader (`os_appload`) | ✅ | ELF from the card, code through an executable alias of PSRAM pages with the PMP left on, imports resolved only against API 1.0 (277 names, `sdk/api_symbols.csv`); 4–12 ms for the probe on V1 |
+| Home tiles from manifests | ✅ | Name in six languages, colour, image icon (Home, shade, status chip), `requires` capabilities; no limit on how many |
+| Resource tracking | ✅ | Leaked task, timer, top-layer object, file and heap block released on close (V1) |
+| Refusals | ✅ | Missing symbol named on screen; newer API stated (V1) |
+| Safe mode | ✅ | A crash while opening pauses the app; Open anyway (V1) |
+| Simulator | 🟢 | Apps as host shared objects; `test/host/run_appload_ui.py` on both panels |
+| SDK package, signing, separate release | 🔴 | `.aeapp` with ed25519, CI and its own release-please |
+| Walkie as an external app | 🔴 | The pilot |
+| Serial file service and web store | 🔴 | WebSerial access to the whole card; the same store as on the device |
+| Store app on the device | 🔴 | |
+| Third-party apps | 🔴 | |
 
 ---
 

@@ -1,0 +1,73 @@
+/*
+ * Capability names: what a manifest's "requires" may list, and how this
+ * board answers each. The same names are the store's filter (sdk/README.md),
+ * so a name here is part of the app API: add names, never rename one.
+ */
+#include <string.h>
+
+#include "board.h"
+#include "board_walkie.h"
+#include "appload_private.h"
+
+static bool lora_any(void)
+{
+    return board_lora_kind() != BOARD_LORA_NONE;
+}
+
+static bool lora_lr2021(void)
+{
+    return board_lora_kind() == BOARD_LORA_LR2021;
+}
+
+static bool mic(void)
+{
+    const board_info_t *bi = board_info();
+    return bi && bi->has_mic;
+}
+
+static bool always(void)
+{
+    return true;
+}
+
+typedef struct {
+    const char *name;
+    bool (*present)(void);
+} cap_t;
+
+/* "gps" and "internet" are doors as well as hardware: os_appload also sets
+ * the app's needs_gps / needs_internet from them (os_core.h). */
+static const cap_t CAPS[] = {
+    {"audio", always},
+    {"fft", board_lora_fft_available},
+    {"gps", board_gps_available},
+    {"haptic", board_haptic_available},
+    {"internet", always},
+    {"keyboard", board_keyboard_present},
+    {"lora", lora_any},
+    {"lr2021", lora_lr2021},
+    {"mic", mic},
+    {"nrf24", board_nrf_available},
+    {"subghz", board_subghz_available},
+    {"walkie", board_walkie_available},
+};
+
+bool appload_cap_known(const char *name)
+{
+    for (size_t i = 0; i < sizeof CAPS / sizeof CAPS[0]; i++) {
+        if (strcmp(CAPS[i].name, name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool appload_cap_present(const char *name)
+{
+    for (size_t i = 0; i < sizeof CAPS / sizeof CAPS[0]; i++) {
+        if (strcmp(CAPS[i].name, name) == 0) {
+            return CAPS[i].present();
+        }
+    }
+    return false;
+}

@@ -24,6 +24,7 @@
 #include "app_compass.h"
 #include "app_files.h"
 #include "app_gallery.h"
+#include "os_appload.h"
 #include "os_dirwalk.h"
 #include "app_gpsinfo.h"
 #include "app_launcher.h"
@@ -902,6 +903,8 @@ static void start_shell(void)
     }
     app_subghz_register();
     app_espectro_register();
+    /* External apps from the card, after the built-ins as on the board. */
+    os_appload_init();
     app_updates_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the
@@ -1860,6 +1863,7 @@ static void type_keys(const char *keys)
 #include "files_tests.inc"
 #include "subghz_tests.inc"
 #include "infrared_tests.inc"
+#include "appload_tests.inc"
 #include "net_tests.inc"
 #include "setup_tests.inc"
 #include "espectro_tests.inc"
@@ -1909,6 +1913,7 @@ int main(int argc, char **argv)
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
     bool calculator_test = false, subghz_test = false, espectro_test = false, infrared_test = false;
+    bool appload_test = false;
     bool remoteid_test = false, traffic_test = false, net_test = false;
     bool lock_test = false;
     bool ring_test = false;
@@ -1982,6 +1987,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--test-infrared")) {
             infrared_test = true;
+        }
+        if (!strcmp(argv[i], "--test-appload")) {
+            appload_test = true;
         }
         if (!strcmp(argv[i], "--test-espectro")) {
             espectro_test = true;
@@ -2320,6 +2328,9 @@ int main(int argc, char **argv)
     }
     if (infrared_test) {
         return run_infrared_test();
+    }
+    if (appload_test) {
+        return run_appload_test();
     }
     if (espectro_test) {
         return run_espectro_test();
@@ -2973,7 +2984,7 @@ int main(int argc, char **argv)
             os_i18n_set_lang((os_lang_t)l);
             for (int i = 0; i < os_app_count(); i++) {
                 const os_app_t *a = os_app_at(i);
-                const char *n = a->name ? a->name() : NULL;
+                const char *n = (a->name || a->name_for) ? os_app_name(a) : NULL;
                 if (!n || !n[0]) {
                     printf("E name: %-11s has no name in %s\n", a->id, LANG_NAME[l]);
                     s_name_bad++;

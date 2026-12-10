@@ -408,6 +408,7 @@ Building: `BUILD-AND-FLASH.md`, `RELEASES.md` (versions, CI, release assets),
 `APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
 `WIFI.md`. **One document per app lives in `docs/apps/`**: `README.md` (every
 app and its on-screen limits), `TRAFFIC.md`, `MESHTASTIC.md`, `NFC.md`,
-`SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md` — a new app-specific doc goes there.
+`SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md`, `EXTERNAL-APPS.md` (apps from the card) — a new
+app-specific doc goes there.
 Code cites `COPROCESSOR §n` / `SCANNERS §n` by number — keep the numbering
 stable.

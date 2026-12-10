@@ -17,6 +17,10 @@ typedef struct os_app {
     const char *id;                    /* stable slug, e.g. "compass"          */
     const char *(*name)(void);         /* localized display name (app owns i18n) */
     const char *icon;                  /* LVGL symbol, e.g. LV_SYMBOL_GPS       */
+    /* An image source used in place of `icon` where set: a white glyph on
+     * transparency, tinted like the symbol would be (os_glyph.h). Apps from
+     * the card bring their mark this way; built-in apps leave it NULL. */
+    const void *icon_img;
     uint32_t color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
     bool needs_sd;              /* unavailable while no microSD is mounted */
     bool needs_gps;             /* unavailable while GPS is switched off  */
@@ -99,13 +103,24 @@ typedef struct os_app {
      * needs to be mutable BEFORE the first time it interrupts somebody, which
      * is precisely when they want the switch. */
     bool notifies;
+    /* Optional, in place of `name` and `present`: the same questions, asked
+     * with the descriptor. For apps registered at run time from data -- the
+     * card's apps (os_appload), any number of them -- where one function per
+     * app cannot be written in advance. Read through os_app_name() and
+     * os_app_hardware_present(). */
+    const char *(*name_for)(const struct os_app *app);
+    bool (*present_for)(const struct os_app *app);
 } os_app_t;
 
-/* Register an app (call before os_core_start; the descriptor must be static). */
+/* Register an app. The descriptor must outlive the registration. There is no
+ * limit to how many: Home pages through them. */
 void os_app_register(const os_app_t *app);
 int os_app_count(void);
 const os_app_t *os_app_at(int index);
 const os_app_t *os_app_find(const char *id);
+/* The app's display name in the current language: name_for, else name, else
+ * its id. */
+const char *os_app_name(const os_app_t *app);
 
 /* Whether the app's hardware is here: its `present` when it has one, else the
  * keyboard when it `needs_keyboard`, else true. Home and the gates ask this. */

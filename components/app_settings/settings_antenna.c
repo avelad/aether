@@ -98,7 +98,7 @@ static void users_text(char *out, size_t cap)
         if (!strcmp(ids[i], "traffic") && !board_lora_air868_available()) {
             continue;
         }
-        k += (size_t)snprintf(out + k, cap > k ? cap - k : 0, "%s%s", k ? " \xC2\xB7 " : "", app->name());
+        k += (size_t)snprintf(out + k, cap > k ? cap - k : 0, "%s%s", k ? " \xC2\xB7 " : "", os_app_name(app));
         if (k >= cap) {
             break;
         }

@@ -1,0 +1,563 @@
+/*
+ * os_appload — see the header.
+ *
+ * Each app on the card gets a slot holding its manifest, icon and an os_app_t
+ * whose callbacks are this file's proxies. os_core takes a name() and a
+ * present() with no arguments, so those come from a fixed bank of one-line
+ * functions, one per slot; the other callbacks find the slot through
+ * os_app_current(), which os_core sets before on_create.
+ *
+ * Order of teardown is the point of the proxies: the app's on_destroy runs
+ * first, then its root's children are deleted while its code is still there
+ * to receive their delete events, then the tracker releases what is left
+ * (tasks first), and only then is the code unloaded.
+ */
+#include "os_appload.h"
+
+#include <dirent.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "aether_font.h"
+#include "aether_icons.h"
+#include "board.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "image_decode.h"
+#include "lvgl.h"
+#include "nvs.h"
+#include "os_core.h"
+#include "os_empty.h"
+#include "os_i18n.h"
+#include "os_notify.h"
+
+#include "appload_private.h"
+#include "os_appload_i18n_A.inc"
+
+static const char *TAG = "appload";
+
+#define MANIFEST_MAX  8192
+#define ICON_MAX      96 /* px, each side */
+#define ICON_FILE_MAX (64 * 1024)
+#define SETTLE_MS     5000 /* an app that has run this long did not crash opening */
+#define NVS_NS        "appload"
+#define NVS_OPENING   "opening"
+#define NVS_PAUSED    "paused"
+
+typedef struct {
+    bool unknown_cap; /* requires a capability this firmware does not know */
+    appload_manifest_t m;
+    os_app_t app;
+    char dir[sizeof APPLOAD_ROOT + APPLOAD_ID_MAX + 1];
+    lv_image_dsc_t icon;
+    image_bitmap_t icon_px;
+} slot_t;
+
+/* One slot per app on the card, however many there are. Each is its own
+ * allocation because os_core keeps a pointer to the os_app_t inside it. */
+static slot_t **s_slots;
+static size_t s_count;
+static size_t s_cap;
+/* Paused ids, NUL-separated, as stored in NVS. */
+static char *s_paused;
+static size_t s_paused_len;
+
+/* The app that is open, if one from the card is. */
+static struct {
+    slot_t *slot;
+    const aether_app_t *app;
+    lv_obj_t *root;
+    lv_timer_t *settle;
+} s_run;
+
+static const char *T(int id)
+{
+    const char *s = A_STR[os_i18n_lang()][id];
+    return s ? s : A_STR[OS_LANG_EN][id];
+}
+
+/* --- safe mode ------------------------------------------------------------ */
+
+static void opening_set(const char *id)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (id) {
+        nvs_set_str(h, NVS_OPENING, id);
+    } else {
+        nvs_erase_key(h, NVS_OPENING);
+    }
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void paused_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (s_paused_len) {
+        nvs_set_blob(h, NVS_PAUSED, s_paused, s_paused_len);
+    } else {
+        nvs_erase_key(h, NVS_PAUSED);
+    }
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+bool os_appload_paused(const char *id)
+{
+    for (size_t off = 0; off < s_paused_len; off += strlen(s_paused + off) + 1) {
+        if (strcmp(s_paused + off, id) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void paused_add(const char *id)
+{
+    const size_t n = strlen(id) + 1;
+    if (os_appload_paused(id)) {
+        return;
+    }
+    char *grown = realloc(s_paused, s_paused_len + n);
+    if (!grown) {
+        return;
+    }
+    s_paused = grown;
+    memcpy(s_paused + s_paused_len, id, n);
+    s_paused_len += n;
+    paused_save();
+}
+
+static void paused_remove(const char *id)
+{
+    for (size_t off = 0; off < s_paused_len;) {
+        const size_t n = strlen(s_paused + off) + 1;
+        if (strcmp(s_paused + off, id) == 0) {
+            memmove(s_paused + off, s_paused + off + n, s_paused_len - off - n);
+            s_paused_len -= n;
+            paused_save();
+            return;
+        }
+        off += n;
+    }
+}
+
+/* What the last boot left: the id of an app that was opening when it ended,
+ * paused if the device restarted itself (a crash), not if it was switched off. */
+static void safe_mode_boot(char *crashed, size_t cap)
+{
+    crashed[0] = '\0';
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    size_t len = 0;
+    if (nvs_get_blob(h, NVS_PAUSED, NULL, &len) == ESP_OK && len > 0) {
+        s_paused = malloc(len);
+        if (s_paused && nvs_get_blob(h, NVS_PAUSED, s_paused, &len) == ESP_OK && s_paused[len - 1] == '\0') {
+            s_paused_len = len;
+        }
+    }
+    char id[APPLOAD_ID_MAX];
+    len = sizeof id;
+    if (nvs_get_str(h, NVS_OPENING, id, &len) == ESP_OK) {
+        nvs_erase_key(h, NVS_OPENING);
+        nvs_commit(h);
+        const esp_reset_reason_t why = esp_reset_reason();
+        if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT) {
+            strlcpy(crashed, id, cap);
+        }
+    }
+    nvs_close(h);
+    if (crashed[0]) {
+        ESP_LOGW(TAG, "%s restarted the device while opening: paused", crashed);
+        paused_add(crashed);
+    }
+}
+
+/* --- screens -------------------------------------------------------------- */
+
+static const char *slot_name(const slot_t *s)
+{
+    const char *n = s->m.name[os_i18n_lang()];
+    return n[0] ? n : s->m.name[OS_LANG_EN];
+}
+
+static void cant_open(lv_obj_t *root, const slot_t *s, const char *why)
+{
+    char title[96];
+    snprintf(title, sizeof title, T(A_CANT_OPEN), slot_name(s));
+    os_empty(root, title, why);
+}
+
+static void start(slot_t *s, lv_obj_t *root);
+
+static void open_anyway_cb(lv_event_t *e)
+{
+    slot_t *s = lv_event_get_user_data(e);
+    lv_obj_t *root = s_run.root;
+    paused_remove(s->m.id);
+    lv_obj_clean(root);
+    start(s, root);
+}
+
+static void paused_screen(slot_t *s, lv_obj_t *root)
+{
+    char title[96];
+    snprintf(title, sizeof title, T(A_PAUSED), slot_name(s));
+    lv_obj_t *box = os_empty(root, title, T(A_PAUSED_HINT));
+    lv_obj_t *b = lv_button_create(box);
+    lv_obj_set_height(b, 96);
+    lv_obj_set_style_pad_hor(b, 32, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 20, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, open_anyway_cb, LV_EVENT_CLICKED, s);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, T(A_OPEN_ANYWAY));
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_center(l);
+}
+
+/* --- load and unload ------------------------------------------------------- */
+
+static void settle_cb(lv_timer_t *t)
+{
+    (void)t;
+    s_run.settle = NULL;
+    opening_set(NULL);
+}
+
+static bool api_ok(uint32_t api)
+{
+    return (api >> 16) == (appload_api_version >> 16) && (api & 0xffff) <= (appload_api_version & 0xffff);
+}
+
+static void newer_needed(lv_obj_t *root, const slot_t *s, uint32_t api)
+{
+    char why[160];
+    snprintf(why, sizeof why, T(A_NEWER), (unsigned)(api >> 16), (unsigned)(api & 0xffff),
+        appload_api_version >> 16, appload_api_version & 0xffff);
+    cant_open(root, s, why);
+}
+
+static void start(slot_t *s, lv_obj_t *root)
+{
+    if (!api_ok(s->m.api)) {
+        newer_needed(root, s, s->m.api);
+        return;
+    }
+    opening_set(s->m.id);
+    appload_track_begin();
+    const aether_app_t *app = NULL;
+    char missing[48] = "";
+    const appload_err_t err = appload_backend_load(s->dir, &app, missing, sizeof missing);
+    if (err == APPLOAD_OK && !api_ok(app->api)) {
+        const uint32_t api = app->api;
+        appload_track_end(NULL);
+        appload_backend_unload();
+        opening_set(NULL);
+        newer_needed(root, s, api);
+        return;
+    }
+    if (err != APPLOAD_OK || !app->on_create) {
+        appload_track_end(NULL);
+        appload_backend_unload();
+        opening_set(NULL);
+        char why[160];
+        if (err == APPLOAD_E_MISSING) {
+            snprintf(why, sizeof why, T(A_MISSING), missing);
+        } else {
+            strlcpy(why, T(err == APPLOAD_E_MEMORY ? A_MEMORY : A_BROKEN), sizeof why);
+        }
+        cant_open(root, s, why);
+        return;
+    }
+    s_run.app = app;
+    s_run.settle = lv_timer_create(settle_cb, SETTLE_MS, NULL);
+    lv_timer_set_repeat_count(s_run.settle, 1);
+    app->on_create(root);
+}
+
+static slot_t *current_slot(void)
+{
+    const char *id = os_app_current();
+    for (size_t i = 0; i < s_count; i++) {
+        if (strcmp(s_slots[i]->m.id, id) == 0) {
+            return s_slots[i];
+        }
+    }
+    return NULL;
+}
+
+static void proxy_create(lv_obj_t *root)
+{
+    slot_t *s = current_slot();
+    if (!s) {
+        return;
+    }
+    s_run.slot = s;
+    s_run.root = root;
+    s_run.app = NULL;
+    if (os_appload_paused(s->m.id)) {
+        paused_screen(s, root);
+        return;
+    }
+    start(s, root);
+}
+
+static void proxy_destroy(void)
+{
+    const aether_app_t *app = s_run.app;
+    if (app) {
+        if (app->on_destroy) {
+            app->on_destroy();
+        }
+        /* Children first, while their delete handlers still exist. */
+        if (s_run.root) {
+            lv_obj_clean(s_run.root);
+        }
+        appload_leftovers_t left;
+        appload_track_end(&left);
+        if (left.tasks || left.timers || left.asyncs || left.objects || left.files || left.queues ||
+            left.wake_locks || left.blocks) {
+            ESP_LOGW(TAG,
+                "%s left %u tasks, %u timers, %u async calls, %u objects, %u files, %u queues, "
+                "%u wake locks, %u blocks (%u bytes): released",
+                s_run.slot->m.id, left.tasks, left.timers, left.asyncs, left.objects, left.files, left.queues,
+                left.wake_locks, left.blocks, (unsigned)left.block_bytes);
+        }
+        appload_backend_unload();
+    }
+    if (s_run.settle) {
+        lv_timer_delete(s_run.settle);
+        s_run.settle = NULL;
+        opening_set(NULL);
+    }
+    s_run.app = NULL;
+    s_run.slot = NULL;
+    s_run.root = NULL;
+}
+
+static void proxy_resume(void)
+{
+    if (s_run.app && s_run.app->on_resume) {
+        s_run.app->on_resume();
+    }
+}
+
+static void proxy_home(void)
+{
+    if (s_run.app && s_run.app->on_home) {
+        s_run.app->on_home();
+    }
+}
+
+static bool proxy_back(void)
+{
+    return s_run.app && s_run.app->on_back && s_run.app->on_back();
+}
+
+/* --- what os_core asks of a slot ------------------------------------------ */
+
+static const slot_t *slot_of(const os_app_t *app)
+{
+    return (const slot_t *)((const char *)app - offsetof(slot_t, app));
+}
+
+static const char *slot_name_for(const os_app_t *app)
+{
+    return slot_name(slot_of(app));
+}
+
+static bool slot_present_for(const os_app_t *app)
+{
+    const slot_t *s = slot_of(app);
+    if (s->unknown_cap) {
+        return false;
+    }
+    for (int k = 0; k < s->m.requires_count; k++) {
+        if (!appload_cap_present(s->m.requires[k])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* --- scanning the card ------------------------------------------------------ */
+
+static char *read_text(const char *path, size_t max)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return NULL;
+    }
+    char *buf = malloc(max + 1);
+    const size_t n = buf ? fread(buf, 1, max + 1, f) : 0;
+    fclose(f);
+    if (!buf || n > max) {
+        free(buf);
+        return NULL;
+    }
+    buf[n] = '\0';
+    return buf;
+}
+
+/* A 96-px icon decodes in a few milliseconds; at boot, before Home is drawn,
+ * that is cheaper than drawing Home twice. */
+static void load_icon(slot_t *s)
+{
+    char path[sizeof s->dir + 16];
+    snprintf(path, sizeof path, "%s/icon.png", s->dir);
+    const image_file_options_t opt = {
+        .encoded_limit = ICON_FILE_MAX,
+        .source_width = ICON_MAX,
+        .source_height = ICON_MAX,
+        .png_format = IMAGE_DECODE_ARGB8888,
+    };
+    if (!image_decode_file(path, &opt, &s->icon_px) || s->icon_px.format != IMAGE_DECODE_ARGB8888) {
+        image_bitmap_free(&s->icon_px);
+        return;
+    }
+    s->icon = (lv_image_dsc_t){
+        .header = {
+            .magic = LV_IMAGE_HEADER_MAGIC,
+            .cf = LV_COLOR_FORMAT_ARGB8888,
+            .w = s->icon_px.width,
+            .h = s->icon_px.height,
+            .stride = s->icon_px.stride,
+        },
+        .data_size = s->icon_px.bytes,
+        .data = s->icon_px.pixels,
+    };
+    s->app.icon_img = &s->icon;
+}
+
+static int by_id(const void *a, const void *b)
+{
+    return strcmp((*(slot_t *const *)a)->m.id, (*(slot_t *const *)b)->m.id);
+}
+
+static void scan(void)
+{
+    DIR *d = opendir(APPLOAD_ROOT);
+    if (!d) {
+        return;
+    }
+    const struct dirent *e;
+    slot_t *s = NULL;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.' || strlen(e->d_name) >= APPLOAD_ID_MAX) {
+            continue;
+        }
+        if (s_count == s_cap) {
+            const size_t cap = s_cap ? s_cap * 2 : 16;
+            slot_t **grown = realloc(s_slots, cap * sizeof *grown);
+            if (!grown) {
+                ESP_LOGE(TAG, "no memory for more apps");
+                break;
+            }
+            s_slots = grown;
+            s_cap = cap;
+        }
+        if (!s) {
+            s = calloc(1, sizeof *s);
+        }
+        if (!s) {
+            ESP_LOGE(TAG, "no memory for more apps");
+            break;
+        }
+        memset(s, 0, sizeof *s);
+        snprintf(s->dir, sizeof s->dir, "%s/%s", APPLOAD_ROOT, e->d_name);
+        char path[sizeof s->dir + 16];
+        snprintf(path, sizeof path, "%s/manifest.json", s->dir);
+        char *json = read_text(path, MANIFEST_MAX);
+        char err[64] = "unreadable";
+        const bool ok = json && appload_manifest_parse(json, &s->m, err, sizeof err);
+        free(json);
+        if (!ok) {
+            ESP_LOGW(TAG, "%s: %s", path, err);
+            continue;
+        }
+        struct stat st;
+        snprintf(path, sizeof path, "%s/%s", s->dir, APPLOAD_BINARY);
+        if (strcmp(s->m.id, e->d_name) != 0 || stat(path, &st) != 0) {
+            ESP_LOGW(TAG, "%s: id is not the directory's name, or no %s", s->dir, APPLOAD_BINARY);
+            continue;
+        }
+        if (os_app_find(s->m.id)) {
+            ESP_LOGW(TAG, "%s: id taken by a built-in app", s->m.id);
+            continue;
+        }
+        s_slots[s_count++] = s;
+        s = NULL;
+    }
+    free(s); /* the last one, if it was refused */
+    closedir(d);
+    qsort(s_slots, s_count, sizeof s_slots[0], by_id);
+}
+
+static void register_slot(slot_t *s)
+{
+    s->app = (os_app_t){
+        .id = s->m.id,
+        .name_for = slot_name_for,
+        .icon = AETHER_SYM_SDCARD, /* until icon.png decodes */
+        .color = s->m.color,
+        .needs_sd = true,
+        .present_for = slot_present_for,
+        .on_create = proxy_create,
+        .on_destroy = proxy_destroy,
+        .on_resume = proxy_resume,
+        .on_home = proxy_home,
+        .on_back = proxy_back,
+    };
+    for (int k = 0; k < s->m.requires_count; k++) {
+        const char *cap = s->m.requires[k];
+        if (!appload_cap_known(cap)) {
+            ESP_LOGW(TAG, "%s requires \"%s\", unknown here: hidden", s->m.id, cap);
+            s->unknown_cap = true;
+        }
+        s->app.needs_gps |= strcmp(cap, "gps") == 0;
+        s->app.needs_internet |= strcmp(cap, "internet") == 0;
+    }
+    load_icon(s);
+    os_app_register(&s->app);
+}
+
+void os_appload_init(void)
+{
+    char crashed[APPLOAD_ID_MAX];
+    safe_mode_boot(crashed, sizeof crashed);
+    if (!board_sd_mounted()) {
+        return;
+    }
+    scan();
+    for (size_t i = 0; i < s_count; i++) {
+        register_slot(s_slots[i]);
+    }
+    ESP_LOGI(TAG, "%u apps on the card (API %u.%u, %u names)", (unsigned)s_count, appload_api_version >> 16,
+        appload_api_version & 0xffff, appload_api_count);
+    for (size_t i = 0; crashed[0] && i < s_count; i++) {
+        if (strcmp(s_slots[i]->m.id, crashed) == 0) {
+            char title[96];
+            snprintf(title, sizeof title, T(A_PAUSED), slot_name(s_slots[i]));
+            os_notify_post(crashed, OS_NOTE_WARN, title, T(A_PAUSED_HINT));
+        }
+    }
+}
+
+size_t os_appload_count(void)
+{
+    return s_count;
+}

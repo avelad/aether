@@ -40,6 +40,7 @@ typedef struct {
     uint32_t (*color)(const char *app_id);   /* icon tile colour     */
     const char *(*name)(const char *app_id);    /* app display name     */
     void (*open)(const char *app_id);    /* bring the app forward */
+    const void *(*icon_img)(const char *app_id); /* image in place of icon, or NULL (os_glyph.h) */
 } os_notify_provider_t;
 
 /* Install the shell's app resolver/opener (call once at startup). */

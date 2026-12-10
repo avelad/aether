@@ -70,6 +70,7 @@
 #include "app_net.h"
 #include "app_updates.h"
 #include "app_settings.h"
+#include "os_appload.h"
 
 static const char *TAG = "aether";
 
@@ -135,6 +136,9 @@ static void start_shell(void)
      * `present` hides it where neither radio exists. */
     app_subghz_register();
     app_espectro_register();
+    /* Apps from the card, after every built-in one: a stored Home order keeps
+     * its arrangement and finds them appended. */
+    os_appload_init();
     /* The firmware of both chips, from the card. Beside Settings rather than
      * inside it: an update is something done deliberately, and it is the one
      * screen whose install outlives the screen. */

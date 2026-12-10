@@ -1,0 +1,10 @@
+{
+  "A_BROKEN": "The copy on the card is damaged or incomplete. Install it again.",
+  "A_CANT_OPEN": "Can't open %s",
+  "A_MEMORY": "There isn't enough free memory to load it.",
+  "A_MISSING": "It uses %s, which this Aether doesn't have. A newer Aether may.",
+  "A_NEWER": "It needs a newer Aether (API %u.%u; this one has %u.%u).",
+  "A_OPEN_ANYWAY": "Open anyway",
+  "A_PAUSED": "%s is paused",
+  "A_PAUSED_HINT": "It restarted the device the last time it opened. A newer version may fix it."
+}

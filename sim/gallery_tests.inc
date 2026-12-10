@@ -47,7 +47,7 @@ static lv_obj_t *gallery_active_root(lv_obj_t *root)
 {
     if (root == lv_screen_active() && !strcmp(os_app_current(), "gallery")) {
         const os_app_t *app = os_app_find("gallery");
-        lv_obj_t *title = gallery_find_label(root, app->name());
+        lv_obj_t *title = gallery_find_label(root, os_app_name(app));
         if (title) {
             root = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(title)));
         }
