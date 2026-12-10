@@ -131,6 +131,8 @@ jobs:
     env:
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
+      # Leak checking needs ptrace, which the container does not grant.
+      ASAN_OPTIONS: detect_leaks=0
     steps:
       - uses: actions/checkout@v5
         with:
@@ -143,9 +145,14 @@ jobs:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends cmake make libsdl2-dev libcurl4-openssl-dev zlib1g-dev
+      # Under AddressSanitizer: a memory error in a sweep then names its stack,
+      # where glibc alone only aborts with "double free or corruption".
       - name: Build the simulator
         run: |
-          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
+          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
           cmake --build sim/build -j"$(nproc)"
       # A fresh checkout has no sim_nvs.txt (it is ignored), so the simulator
       # would open the first-boot wizard and the sweeps would find no shell.
