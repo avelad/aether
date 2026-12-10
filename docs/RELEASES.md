@@ -51,7 +51,7 @@ until it reconfigures; `npm run build` always does.
 
 1. **Pull request.** Squash-merged, so **its title is the commit** release-please
    reads; `pr-title.yml` checks it is a Conventional Commit (`type(scope):
-   summary`, lower case, no final period — AGENTS.md), and checks it again when
+   summary`, a letter first in either case, no final period — AGENTS.md), and checks it again when
    the title is edited, without re-running the builds.
 2. **CI** (`ci.yml`) on every pull request and every push to `main`:
 

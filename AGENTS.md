@@ -110,7 +110,8 @@ but preferred. No free-form subjects ("Fix LAN diagnostics…", "Improve V1…")
   its prefix (`nfc`, `subghz`, `mesh`, `gatt`, `os_ui`, `board`, `coproc`, `sim`,
   `flash`, `stack`, …). Several areas: the main one, or none.
 - **Summary:** English, imperative, lower-case start, no trailing period, about
-  72 characters at most. The *why* goes in the body.
+  72 characters at most. The *why* goes in the body. The PR title check also
+  accepts an upper-case first letter, so Dependabot's "Bump …" passes unedited.
 - A breaking change (e.g. a `rid_link` change an old co-processor cannot speak)
   gets `!` after the type/scope and a `BREAKING CHANGE:` line in the body.
 
