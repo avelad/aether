@@ -148,7 +148,12 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         snprintf(it->radar_name, sizeof it->radar_name, "%s", it->title);
         if (a->has_alt) {
             /* radar_alt[] fits five digits and " m"; no aircraft is higher. */
-            const long alt = a->alt_m > 99999 ? 99999 : a->alt_m < -9999 ? -9999 : a->alt_m;
+            long alt = a->alt_m;
+            if (alt > 99999) {
+                alt = 99999;
+            } else if (alt < -9999) {
+                alt = -9999;
+            }
             snprintf(it->radar_alt, sizeof it->radar_alt, "%ld m", alt);
         }
     }
