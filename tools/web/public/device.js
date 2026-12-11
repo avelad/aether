@@ -13,6 +13,11 @@
 //   silent      the port is open but nothing answers: no Aether, or one
 //               without the file service
 //   lent        the flasher holds the port
+//
+// Or, instead of a port, Bluetooth (connectBle): the device's management
+// peripheral, open while "Connect over Bluetooth" is on its screen. The same
+// file service runs over two GATT characteristics; `dev.port` stays null and
+// `dev.link.ble` is set, so nothing here offers it to the flasher.
 
 import { FileSvc, PROTO, BASE_BAUD, BAUD_NEXT_START } from "./store/filesvc.js";
 
@@ -73,6 +78,11 @@ async function openLink(port, rate) {
 
 async function closeLink(d) {
   if (!d) return;
+  if (d.ble) {
+    d.svc.close();
+    try { d.ble.gatt.disconnect(); } catch { /* already gone */ }
+    return;
+  }
   try { await d.reader?.cancel(); } catch { /* already gone */ }
   try { d.writer.releaseLock(); } catch { /* idem */ }
   try { await d.port.close(); } catch { /* idem */ }
@@ -185,7 +195,7 @@ async function attach(port, ms = 30000) {
 // frame: a page left open keeps the line in use.
 setInterval(() => {
   const d = dev.link;
-  if (dev.state === "aether" && d && d.rate !== BASE_BAUD) d.svc.hello().catch(() => {});
+  if (dev.state === "aether" && d && !d.ble && d.rate !== BASE_BAUD) d.svc.hello().catch(() => {});
 }, 10000);
 
 /** Lets go of the link, leaving the line where the next client starts. */
@@ -194,7 +204,7 @@ async function detach() {
   const d = dev.link;
   dev.link = null;
   if (!d) return;
-  if (d.rate !== BASE_BAUD && d.info) await d.svc.baud(BASE_BAUD).catch(() => {});
+  if (!d.ble && d.rate !== BASE_BAUD && d.info) await d.svc.baud(BASE_BAUD).catch(() => {});
   await closeLink(d);
 }
 
@@ -245,6 +255,97 @@ export async function lend(port) {
 export async function giveBack(port) {
   if (!holds(port) || dev.state !== "lent") return;
   await attach(port, 90000);
+}
+
+// --- Bluetooth ------------------------------------------------------------------
+
+// COPROCESSOR §7.4: one service, RX written by the page, TX notified back.
+export const BLE_SERVICE = "a3e10001-6b9c-4f2e-9a51-7d3c2f0e8b41";
+const BLE_RX = "a3e10002-6b9c-4f2e-9a51-7d3c2f0e8b41";
+const BLE_TX = "a3e10003-6b9c-4f2e-9a51-7d3c2f0e8b41";
+// A write with response may be up to 512 bytes (the browser splits it into a
+// long write when the link's MTU is smaller), and it is acknowledged: the
+// device answers a write it cannot pass on yet with an error, and the page
+// tries it again, so no byte of the stream is lost.
+const BLE_CHUNK = 512;
+
+export const hasBle = !!navigator.bluetooth;
+
+async function bleWriter(rx) {
+  let chain = Promise.resolve();
+  return (bytes) => {
+    chain = chain.then(async () => {
+      for (let off = 0; off < bytes.length; off += BLE_CHUNK) {
+        const part = bytes.subarray(off, off + BLE_CHUNK);
+        for (let tries = 0; ; tries++) {
+          try {
+            await rx.writeValueWithResponse(part);
+            break;
+          } catch (e) {
+            if (tries >= 20) throw e;
+            await new Promise((r) => setTimeout(r, 50));
+          }
+        }
+      }
+    });
+    return chain;
+  };
+}
+
+/** Asks the person for an Aether nearby and connects to it over Bluetooth. */
+export async function connectBle() {
+  let device;
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE_SERVICE] }] });
+  } catch {
+    return; // the chooser was closed
+  }
+  await detach();
+  const mine = ++attempt;
+  dev.port = null;
+  dev.newerProto = 0;
+  set("connecting");
+  let d;
+  try {
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(BLE_SERVICE);
+    const rx = await service.getCharacteristic(BLE_RX);
+    const tx = await service.getCharacteristic(BLE_TX);
+    // Subscribing needs the encrypted link: the first time, this is where
+    // the system asks for the six digits shown on the device.
+    await tx.startNotifications();
+    d = { port: null, ble: device, rate: 0, writer: null, reader: null, svc: null, info: null, installed: new Map() };
+    d.svc = new FileSvc(await bleWriter(rx), { log: logFn });
+    tx.addEventListener("characteristicvaluechanged", (e) => {
+      const v = e.target.value;
+      d.svc.feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    });
+    device.addEventListener("gattserverdisconnected", () => {
+      d.svc.close();
+      if (dev.link === d) {
+        dev.link = null;
+        set("none", "Bluetooth");
+      }
+    });
+    dev.link = d;
+  } catch (e) {
+    try { device.gatt.disconnect(); } catch { /* not connected */ }
+    if (mine === attempt) set("none", e.message);
+    return;
+  }
+  // The first time, the person is typing the pairing code meanwhile.
+  const info = await helloWithin(d, 90000);
+  if (mine !== attempt) return;
+  if (!info || info.proto > PROTO) {
+    dev.link = null;
+    device.gatt.disconnect();
+    dev.newerProto = info ? info.proto : 0;
+    set("silent");
+    return;
+  }
+  d.info = info;
+  logFn(`HELLO ${JSON.stringify(info)} over Bluetooth`);
+  set("aether");
 }
 
 navigator.serial?.addEventListener("disconnect", (e) => {

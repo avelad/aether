@@ -5,7 +5,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
     REQUIRES lvgl__lvgl
-    PRIV_REQUIRES assets board esp_driver_uart esp_timer esp_app_format mbedtls os_appload os_i18n os_lock os_modal os_power os_ui nvs_flash
+    PRIV_REQUIRES assets board esp_driver_uart esp_timer esp_app_format mbedtls os_appload os_i18n os_lock os_modal os_power os_ui nvs_flash svc_scan
 )
 
 include("${CMAKE_SOURCE_DIR}/cmake/aether_i18n.cmake")

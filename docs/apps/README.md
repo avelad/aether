@@ -964,7 +964,9 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
 
 **What it does**
 - **Connections**: airplane mode; Wi-Fi (join, saved networks, the network's
-  details); Bluetooth; Remote ID; Meshtastic (region, radio profile,
+  details); Bluetooth (and connecting a computer or phone to manage the card,
+  with the remembered devices: [FILE-SERVICE](../FILE-SERVICE.md)); Remote ID;
+  Meshtastic (region, radio profile,
   power and airtime); **Antennas** (V1 only: the LoRa radio's internal or MMCX
   antenna, the apps sharing it on LR2021, and a warning before External -- the
   status bar shows EXT whenever External is chosen); Ethernet; manufacturer

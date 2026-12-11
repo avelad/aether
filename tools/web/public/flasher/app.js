@@ -1372,8 +1372,6 @@ async function main() {
   applyStatic($("flasherView"));
 
   const serialOk = "serial" in navigator;
-  $("serialBadge").textContent = t(serialOk ? "badge.serialOk" : "badge.serialNo");
-  $("serialBadge").className = `badge ${serialOk ? "ok" : "bad"}`;
   if (!serialOk) {
     $("unsupported").hidden = false;
     $("distBadge").hidden = true;

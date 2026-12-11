@@ -134,21 +134,18 @@ to buy it with Remote ID. The link has no 802.15.4 mode; `RID_LINK_MODE_QUIET`
 stands every radio down, which is what a co-processor update needs before an
 image is pushed.
 
-### 8.4 And yes: BLE here is only ever a receiver
+### 8.4 And yes: the scanners are only ever receivers
 
 Remote ID reception, the scanner and tracker detection are **passive scanning**.
-The device never advertises, never pairs and never becomes a peripheral; the one
-connection it ever makes is the explicit GATT read of §11.
+They never advertise, never pair and never connect; the scanners' one
+connection is the explicit GATT read of §11. The device is invisible to what it
+observes, which is what a survey tool should be.
 
-That is deliberate, and a rule rather than an accident:
-
-- nothing to pair, so no bonding database, no pairing UI, no key storage;
-- nothing advertised, so no BLE qualification questions as a peripheral;
-- the device is invisible to what it observes, which is what a survey tool
-  should be.
-
-A GATT peripheral for a phone companion app is not built
-([COPROCESSOR §7.2](COPROCESSOR.md)), and this is a second reason.
+The device advertises in one case only, unrelated to the scanners: the
+management peripheral ([COPROCESSOR §7.4](COPROCESSOR.md)), while the person
+has Settings › Bluetooth › Connect a computer or phone open. It pairs with a
+passkey shown on the screen and remembers peers until they are forgotten
+there; the scanners keep listening beside it.
 
 ### 8.5 What this means for the layers
 

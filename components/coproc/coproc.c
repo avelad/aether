@@ -435,6 +435,8 @@ typedef enum {
 static coproc_obs_cb s_on_obs;
 static coproc_eth_cb s_on_eth;
 static coproc_sta_cb s_on_sta;
+static coproc_periph_cb s_on_periph;
+static coproc_periph_data_cb s_on_periph_data;
 static rid_link_status_t s_status;
 static bool s_have_status;
 
@@ -539,6 +541,20 @@ static pump_t frame_dispatch(const rid_link_hdr_t *hdr, const uint8_t *rxbody, u
         }
         return PUMP_DRY;
     }
+
+    case RID_LINK_MSG_PERIPH: {
+        rid_link_periph_t p;
+        if (s_on_periph && rid_link_periph_decode(rxbody, hdr->len, &p)) {
+            s_on_periph(&p);
+        }
+        return PUMP_DRY;
+    }
+
+    case RID_LINK_MSG_PERIPH_DATA:
+        if (s_on_periph_data) {
+            s_on_periph_data(rxbody, hdr->len);
+        }
+        return PUMP_DRY;
 
     case RID_LINK_MSG_LINK_TEST:
         /* Filler. Counted and dropped -- see coproc_link_test(). */
@@ -1447,4 +1463,55 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
     }
     ESP_LOGW(TAG, "mode %u was asked for and never confirmed", mode);
     return false;
+}
+
+void coproc_on_periph(coproc_periph_cb state, coproc_periph_data_cb data)
+{
+    s_on_periph = state;
+    s_on_periph_data = data;
+}
+
+bool coproc_periph_send(const uint8_t *data, size_t len)
+{
+    if (!s_up || data == NULL || len == 0 || len > RID_LINK_BODY_MAX) {
+        return false;
+    }
+    /* The link's owner calls this, like every sender here (svc_scan's
+     * pending lane); the buffers are its own, so it may run beside an
+     * Ethernet frame going out from the network task. */
+    static uint8_t *out;
+    if (!out) {
+        out = heap_caps_aligned_alloc(
+            DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!out) {
+            return false;
+        }
+    }
+    static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
+    const size_t n = rid_link_frame(
+        RID_LINK_MSG_PERIPH_DATA, s_seq++, data, len, out, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
+    if (n == 0 || !bus_lock(500)) {
+        return false;
+    }
+    /* Patient, unlike Ethernet: nothing above retransmits a file-service
+     * byte, so a full far side is waited for rather than dropped. */
+    const esp_err_t rc = essl_send_packet(s_essl, out, n, 500);
+    bus_unlock();
+    return rc == ESP_OK;
+}
+
+bool coproc_periph_request(uint8_t op, const void *arg, size_t arglen, uint8_t *out, size_t *outlen)
+{
+    if (!s_up) {
+        return false;
+    }
+    uint8_t st = 0xFF;
+    size_t cap = outlen ? *outlen : 0;
+    if (!request(op, arg, arglen, &st, out, outlen ? &cap : NULL, 1000)) {
+        return false; /* an older co-processor answers nothing */
+    }
+    if (outlen) {
+        *outlen = cap;
+    }
+    return st == RID_LINK_ST_OK;
 }

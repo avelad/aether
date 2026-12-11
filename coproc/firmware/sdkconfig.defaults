@@ -47,13 +47,28 @@ CONFIG_ESP_CONSOLE_UART_NUM=0
 # and why it is never automatic.
 #
 # One connection, because there is one radio and one question at a time.
+#
+# PERIPHERAL AND BROADCASTER ARE ON for one thing: the management peripheral
+# (periph.c), which advertises only while a person has "Connect over
+# Bluetooth" open on the P4 (COPROCESSOR §7.4). It shares the one connection:
+# a walk and a management session do not run together. Its pairings are
+# remembered in this chip's NVS, up to 16.
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
-CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
-CONFIG_BT_NIMBLE_ROLE_BROADCASTER=n
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
+CONFIG_BT_NIMBLE_SM_SC=y
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_MAX_BONDS=16
+# Warnings only: at INFO NimBLE logs every notification, and this chip's log
+# goes over the link to the P4's console, so a file transfer spent its time
+# describing itself.
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
 
 # Extended advertising, which is what makes Coded PHY reachable. Remote ID over
 # BLE uses both legacy and extended, and a scanner that only hears legacy misses

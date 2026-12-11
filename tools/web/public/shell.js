@@ -43,15 +43,20 @@ function renderBar() {
   const info = d.link?.info;
   $("devDot").className = `dot ${{ aether: "ok", silent: "warn", connecting: "run", lent: "run" }[d.state] ?? ""}`;
   $("connect").hidden = !hasSerial || d.state !== "none";
+  $("connectBle").hidden = !device.hasBle || d.state !== "none";
   $("disconnect").hidden = d.state === "none" || d.state === "lent";
-  $("allow").hidden = !info || info.access === ACCESS.GRANTED;
+  $("allow").hidden = !info || info.access === ACCESS.GRANTED || !!d.link?.ble;
   $("allow").disabled = store.isBusy();
   const title = $("devTitle");
   const sub = $("devSub");
   switch (d.state) {
     case "none":
       title.textContent = t("device.none");
-      sub.textContent = d.error ? t("device.lost", d.error) : t(hasSerial ? "device.noneSub" : "unsupported.title");
+      // Only the routes this browser has: USB (WebSerial), Bluetooth (Web
+      // Bluetooth), both, or neither.
+      sub.textContent = d.error
+        ? t("device.lost", d.error)
+        : t(hasSerial && device.hasBle ? "device.noneSub" : hasSerial ? "device.noneSubUsb" : device.hasBle ? "device.noneSubBle" : "unsupported.connTitle");
       break;
     case "connecting":
       title.textContent = t("device.connecting");
@@ -71,7 +76,7 @@ function renderBar() {
       sub.textContent = [
         info.card === false ? t("device.noCard") : info.free !== undefined ? t("device.card", size(info.free), size(info.total)) : null,
         info.access === ACCESS.GRANTED ? t("device.access") : t("device.noAccess"),
-        `${rate >= 1e6 ? `${rate / 1e6} M` : `${rate / 1000} k`}baud`,
+        d.link.ble ? "Bluetooth" : `${rate >= 1e6 ? `${rate / 1e6} M` : `${rate / 1000} k`}baud`,
       ].filter(Boolean).join(" · ");
     }
   }
@@ -117,11 +122,10 @@ applyStatic($("tabs-main"));
 applyStatic($("devbar"));
 applyStatic($("asking"));
 $("advanced").querySelector("summary").textContent = t("shell.advanced");
-$("serialBadge").textContent = t(hasSerial ? "badge.serial" : "badge.noSerial");
-$("serialBadge").className = `badge ${hasSerial ? "ok" : "bad"}`;
 for (const b of document.querySelectorAll("#tabs-main .view")) b.addEventListener("click", () => show(b.dataset.view));
 window.addEventListener("hashchange", () => show(location.hash.slice(1)));
 $("connect").addEventListener("click", () => device.connect());
+$("connectBle").addEventListener("click", () => device.connectBle());
 $("disconnect").addEventListener("click", () => device.disconnect());
 $("updAll").addEventListener("click", updateAll);
 

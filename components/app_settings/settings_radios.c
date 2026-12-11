@@ -1962,6 +1962,8 @@ void settings_bt_detail(lv_obj_t *root)
     settings_mirror_add(sw, MIRROR_SWITCH, settings_rd_trk);
     radio_note(root, settings_d(D_TRACKERS_NOTE));
 
+    settings_ble_section(root);
+
     settings_mirror_start(c);
 }
 

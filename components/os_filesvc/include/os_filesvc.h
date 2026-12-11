@@ -11,6 +11,9 @@
  */
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -18,6 +21,15 @@ extern "C" {
 /* Starts listening on the console's serial port. Call once, after the shell
  * is up (os_core_start): access is asked on the screen. */
 void os_filesvc_start(void);
+
+/* The file being written, for a screen that shows progress: false when there
+ * is none. `path` is relative to the card. */
+typedef struct {
+    char path[128];
+    uint32_t done, size;
+    bool bluetooth; /* it arrives over the Bluetooth session, not the cable */
+} os_filesvc_transfer_t;
+bool os_filesvc_transfer(os_filesvc_transfer_t *out);
 
 #ifdef __cplusplus
 }

@@ -17,7 +17,6 @@
     <span class="spacer"></span>
     <span class="badge" id="distBadge" hidden></span>
     <span class="badge" id="catBadge" hidden></span>
-    <span class="badge" id="serialBadge"></span>
   </header>
 
   <!-- One connection for the whole page (device.js); the tabs below use it. -->
@@ -28,6 +27,7 @@
       <div class="dev-sub" id="devSub"></div>
     </div>
     <button class="btn" id="connect" data-i18n="device.connect"></button>
+    <button class="btn ghost" id="connectBle" data-i18n="device.connectBle" hidden></button>
     <button class="btn ghost" id="allow" data-i18n="device.allow" hidden></button>
     <button class="btn ghost" id="disconnect" data-i18n="device.disconnect" hidden></button>
   </div>
@@ -166,8 +166,8 @@
 
   <div id="storeView" class="store" hidden>
   <div class="nope" id="sUnsupported" hidden>
-    <h3 data-i18n="unsupported.title"></h3>
-    <p data-i18n-html="unsupported.body"></p>
+    <h3 data-i18n="unsupported.connTitle"></h3>
+    <p data-i18n-html="unsupported.connBody"></p>
   </div>
 
 

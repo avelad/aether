@@ -340,7 +340,8 @@ cc -std=c11 -Wall -Wextra -O1 \
    -I components/scan_table/include -I components/ble_adv/include \
    -I components/scan_metrics/include \
    test/host/test_rid_table.c components/rid_table/rid_table.c \
-   components/svc_scan/svc_scan.c components/odid/odid_container.c \
+   -I components/rid_link/include \
+   components/svc_scan/svc_scan.c components/svc_scan/svc_periph.c components/odid/odid_container.c \
    components/odid/libopendroneid/opendroneid.c components/scan_table/scan_table.c \
    components/ble_adv/ble_adv.c components/scan_metrics/scan_metrics.c \
    -o /tmp/aether_rid_test -lm

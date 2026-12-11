@@ -20,6 +20,7 @@
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "gatt.h"
+#include "periph.h"
 #include "sta.h"
 #include "scan.h"
 #include "wifi.h"
@@ -100,6 +101,19 @@ static void radios_tick(uint32_t t)
      * resumes by itself when the walk ends. The observer hears nothing
      * meanwhile, which is why a walk only happens because a person asked. */
     if (gatt_busy()) {
+        return;
+    }
+
+    /* THE MANAGEMENT PERIPHERAL KEEPS THE RADIO ON BLE, for the same reason:
+     * a Wi-Fi turn would starve its connection events and drop the person's
+     * transfer. The BLE ear keeps listening beside it. */
+    if (periph_busy()) {
+        if (wifi_sniff_running()) {
+            wifi_sniff_listen(false);
+        }
+        if (sniff_running()) {
+            sniff_listen(true);
+        }
         return;
     }
 
@@ -457,6 +471,35 @@ static void handle_request(const uint8_t *body, size_t len)
          * itself or the bootloader puts this one back. */
         break;
 
+    case RID_LINK_REQ_PERIPH_START: {
+        /* timeout(2, little-endian) + name */
+        char name[RID_LINK_PERIPH_NAME_MAX + 1] = "";
+        uint16_t timeout_s = 300;
+        if (arglen >= 2) {
+            timeout_s = (uint16_t)(arg[0] | arg[1] << 8);
+            const size_t n = arglen - 2 > RID_LINK_PERIPH_NAME_MAX ? RID_LINK_PERIPH_NAME_MAX : arglen - 2;
+            memcpy(name, arg + 2, n);
+        }
+        reply(op, periph_start(name[0] ? name : "Aether", timeout_s) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        break;
+    }
+
+    case RID_LINK_REQ_PERIPH_STOP:
+        periph_stop();
+        reply(op, RID_LINK_ST_OK, NULL, 0);
+        break;
+
+    case RID_LINK_REQ_BOND_LIST: {
+        uint8_t out[1 + 7 * RID_LINK_BOND_MAX];
+        const size_t n = periph_bonds(out, sizeof out);
+        reply(op, n ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, out, n);
+        break;
+    }
+
+    case RID_LINK_REQ_BOND_FORGET:
+        reply(op, periph_forget(arglen >= 7 ? arg : NULL) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        break;
+
     default:
         ESP_LOGW(TAG, "unknown request 0x%02x", op);
         break;
@@ -531,6 +574,7 @@ void app_main(void)
          * nothing produces no callback at all, and would hold the radio for
          * good. */
         gatt_tick(t);
+        periph_tick(t);
 
         if (n < 0) {
             continue;
@@ -552,6 +596,9 @@ void app_main(void)
                 set_mode(body[0], n >= 2 ? body[1] : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI));
             }
             send_status();
+            break;
+        case RID_LINK_MSG_PERIPH_DATA:
+            periph_tx(body, (size_t)n);
             break;
         case RID_LINK_MSG_REQ:
             handle_request(body, (size_t)n);

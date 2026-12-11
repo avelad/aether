@@ -33,6 +33,7 @@
 
 #include "link.h"
 #include "rid_link.h"
+#include "periph.h"
 #include "scan.h"
 
 static const char *TAG = "scan";
@@ -287,6 +288,8 @@ bool sniff_start(void)
     link_mark(LINK_REG_STAGE, LINK_STAGE_BLE_PORT);
     ESP_LOGI(TAG, "nimble port up");
     ble_hs_cfg.sync_cb = on_sync;
+    /* Before the host task: NimBLE takes services only before it starts. */
+    periph_register();
     nimble_port_freertos_init(host_task);
     link_mark(LINK_REG_STAGE, LINK_STAGE_BLE_TASK);
     ESP_LOGI(TAG, "host task running");
@@ -300,6 +303,9 @@ bool sniff_start(void)
 
 void sniff_stop(void)
 {
+    /* Bluetooth off, or the co-processor going QUIET for an update: the
+     * peripheral is Bluetooth too. */
+    periph_stop();
     if (!s_started) {
         return;
     }

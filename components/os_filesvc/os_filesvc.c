@@ -9,6 +9,20 @@
  * when the device locks and after IDLE_MS without a request, so a cable left
  * plugged in does not keep the card open.
  *
+ * TWO PORTS, ONE SESSION. The serial port and, on the device, the Bluetooth
+ * peripheral's tunnel (svc_periph.h) each have a task and a parser; requests
+ * are handled one at a time under s_handling, and each answer goes back
+ * through the port its request came in on. Access belongs to the port that
+ * was allowed: a request from the other one is refused until it asks, and
+ * asking moves the session (and ends a transfer in progress).
+ *
+ * BLUETOOTH ASKS NOTHING. Its tunnel exists only while the person has
+ * "Connect over Bluetooth" open on this unlocked screen and the peer has
+ * either typed the pairing code shown there or was remembered from doing so:
+ * that is the consent a question would ask for, given on the device itself.
+ * A cable needs the question because it can be plugged in unseen. The
+ * Bluetooth session's access ends with its encrypted link.
+ *
  * A file is written as <path>.part, hashed as it arrives, and renamed over
  * <path> only once PUT_END's SHA-256 matches: a cable pulled halfway, or a
  * byte the line changed, never leaves a half-written app where the loader
@@ -35,6 +49,7 @@
 #include "filesvc_port.h"
 #include "filesvc_proto.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "mbedtls/sha256.h"
@@ -46,6 +61,9 @@
 #include "os_modal.h"
 #include "os_power.h"
 #include "os_ui.h"
+#ifdef ESP_PLATFORM
+#include "svc_periph.h"
+#endif
 
 #include "os_filesvc_i18n_F.inc"
 
@@ -77,7 +95,13 @@ static const uint32_t BAUDS[] = {115200, 460800, 921600, 1500000, 3000000};
 #define NVS_NS          "filesvc"
 #define NVS_NEXT        "next_baud"
 
-static const filesvc_port_t *s_port;
+static const filesvc_port_t *s_port;     /* the serial port: the line rate is its */
+#ifdef ESP_PLATFORM
+static const filesvc_port_t BLE_PORT;    /* the Bluetooth tunnel, below */
+#endif
+static const filesvc_port_t *s_cur;      /* the port of the request being handled */
+static const filesvc_port_t *s_owner;    /* the port that was allowed access */
+static SemaphoreHandle_t s_handling;
 static filesvc_reader_t *s_rd;
 static uint8_t *s_wire;
 static uint8_t *s_out;
@@ -227,7 +251,7 @@ static void send(uint8_t type, uint8_t seq)
 {
     const size_t n = filesvc_frame(type | FILESVC_RESPONSE, seq, s_out, s_out_len, s_wire);
     if (n) {
-        s_port->write(s_wire, n);
+        s_cur->write(s_wire, n);
     }
 }
 
@@ -442,7 +466,7 @@ static void do_baud(in_t *in)
     for (size_t i = 0; i < sizeof BAUDS / sizeof BAUDS[0]; i++) {
         known |= BAUDS[i] == baud;
     }
-    if (in->bad || !known || !s_port->set_baud) {
+    if (in->bad || !known || !s_cur->set_baud) {
         out_begin(FILESVC_E_REQUEST);
         return;
     }
@@ -472,7 +496,7 @@ static void do_hello(void)
         k += (size_t)snprintf(json + k, sizeof json - k, "\"total\":%llu,\"free\":%llu,", (unsigned long long)total,
             (unsigned long long)free_bytes);
     }
-    if (s_port->set_baud && k < sizeof json) {
+    if (s_cur->set_baud && k < sizeof json) {
         k += (size_t)snprintf(json + k, sizeof json - k, "\"baud\":%lu,\"bauds\":[", (unsigned long)s_baud);
         for (size_t i = 0; i < sizeof BAUDS / sizeof BAUDS[0] && k < sizeof json; i++) {
             k += (size_t)snprintf(json + k, sizeof json - k, "%s%lu", i ? "," : "", (unsigned long)BAUDS[i]);
@@ -495,9 +519,20 @@ static uint8_t do_access(void)
     if (os_lock_is_locked()) {
         return FILESVC_E_LOCKED;
     }
-    if (s_access == FILESVC_ACCESS_GRANTED) {
+    if (s_access == FILESVC_ACCESS_GRANTED && s_owner == s_cur) {
         return FILESVC_OK;
     }
+    /* The other port had the session: it ends here, transfer and all. */
+    put_abort();
+    get_close();
+    s_owner = s_cur;
+#ifdef ESP_PLATFORM
+    if (s_cur == &BLE_PORT) {
+        s_access = svc_periph_secure() ? FILESVC_ACCESS_GRANTED : FILESVC_ACCESS_NONE;
+        ESP_LOGI(TAG, "access over Bluetooth: %s", s_access == FILESVC_ACCESS_GRANTED ? "granted" : "no link");
+        return s_access == FILESVC_ACCESS_GRANTED ? FILESVC_OK : FILESVC_E_DENIED;
+    }
+#endif
     s_answer = -1;
     s_access = FILESVC_ACCESS_ASKING;
     on_ui(ask_cb);
@@ -823,7 +858,7 @@ static uint8_t gate(void)
         get_close();
         ESP_LOGI(TAG, "access ended");
     }
-    if (s_access != FILESVC_ACCESS_GRANTED) {
+    if (s_access != FILESVC_ACCESS_GRANTED || s_owner != s_cur) {
         return os_lock_is_locked() ? FILESVC_E_LOCKED : FILESVC_E_ACCESS;
     }
     /* A transfer is the person using the device: it counts as activity, so
@@ -843,7 +878,9 @@ static uint8_t gate(void)
 static void handle(uint8_t type, uint8_t seq, const uint8_t *payload, size_t n)
 {
     in_t in = {.p = payload, .n = n};
-    rate_heard();
+    if (s_cur == s_port) {
+        rate_heard();
+    }
     if (type == FILESVC_HELLO) {
         do_hello();
     } else if (type == FILESVC_BAUD) {
@@ -901,6 +938,14 @@ static void handle(uint8_t type, uint8_t seq, const uint8_t *payload, size_t n)
     }
 }
 
+static void serve(const filesvc_port_t *port, filesvc_reader_t *rd)
+{
+    xSemaphoreTake(s_handling, portMAX_DELAY);
+    s_cur = port;
+    handle(rd->type, rd->seq, rd->payload, rd->payload_len);
+    xSemaphoreGive(s_handling);
+}
+
 static void task(void *arg)
 {
     (void)arg;
@@ -909,11 +954,79 @@ static void task(void *arg)
         const int n = s_port->read(buf, sizeof buf, 1000);
         for (int i = 0; i < n; i++) {
             if (filesvc_reader_feed(s_rd, buf[i]) && !(s_rd->type & FILESVC_RESPONSE)) {
-                handle(s_rd->type, s_rd->seq, s_rd->payload, s_rd->payload_len);
+                serve(s_port, s_rd);
             }
         }
+        xSemaphoreTake(s_handling, portMAX_DELAY);
         rate_tick();
+        xSemaphoreGive(s_handling);
     }
+}
+
+#ifdef ESP_PLATFORM
+/* --- the Bluetooth port: the peripheral's tunnel ------------------------- */
+
+static int ble_read(uint8_t *buf, size_t cap, int timeout_ms)
+{
+    return (int)svc_periph_read(buf, cap, timeout_ms);
+}
+
+static void ble_write(const uint8_t *buf, size_t n)
+{
+    svc_periph_write(buf, n);
+}
+
+static const filesvc_port_t BLE_PORT = {.read = ble_read, .write = ble_write, .set_baud = NULL};
+static filesvc_reader_t *s_rd_ble;
+
+static void ble_task(void *arg)
+{
+    (void)arg;
+    uint8_t buf[256];
+    bool was_secure = false;
+    for (;;) {
+        const int n = BLE_PORT.read(buf, sizeof buf, 500);
+        for (int i = 0; i < n; i++) {
+            if (filesvc_reader_feed(s_rd_ble, buf[i]) && !(s_rd_ble->type & FILESVC_RESPONSE)) {
+                serve(&BLE_PORT, s_rd_ble);
+            }
+        }
+        /* The encrypted link is the session: when it goes, so does access,
+         * and the next one starts from a clean parser. */
+        const bool secure = svc_periph_secure();
+        if (was_secure && !secure) {
+            xSemaphoreTake(s_handling, portMAX_DELAY);
+            filesvc_reader_init(s_rd_ble);
+            if (s_owner == &BLE_PORT && s_access != FILESVC_ACCESS_NONE) {
+                s_access = FILESVC_ACCESS_NONE;
+                put_abort();
+                get_close();
+                ESP_LOGI(TAG, "Bluetooth session ended");
+            }
+            xSemaphoreGive(s_handling);
+        }
+        was_secure = secure;
+    }
+}
+#endif
+
+bool os_filesvc_transfer(os_filesvc_transfer_t *out)
+{
+    /* A snapshot for a screen: the fields are words, read without the lock,
+     * and a torn read shows one frame of a slightly wrong number. */
+    if (!s_put.f || s_put.size == 0) {
+        return false;
+    }
+    const char *rel = s_put.path + sizeof ROOT; /* past "/sdcard/" */
+    snprintf(out->path, sizeof out->path, "%.*s", (int)(sizeof out->path - 1), rel);
+    out->done = s_put.done;
+    out->size = s_put.size;
+#ifdef ESP_PLATFORM
+    out->bluetooth = s_owner == &BLE_PORT;
+#else
+    out->bluetooth = false;
+#endif
+    return true;
 }
 
 static void *big(size_t n)
@@ -939,7 +1052,12 @@ void os_filesvc_start(void)
         return;
     }
     filesvc_reader_init(s_rd);
+    s_handling = xSemaphoreCreateMutex();
+    if (!s_handling) {
+        return;
+    }
     s_port = port;
+    s_cur = port;
     /* A page that asked for a rate "from the next start" reopened the port,
      * which on V1 resets the board: this is that start. */
     nvs_handle_t h;
@@ -958,5 +1076,14 @@ void os_filesvc_start(void)
         s_port = NULL;
         return;
     }
+#ifdef ESP_PLATFORM
+    s_rd_ble = big(sizeof *s_rd_ble);
+    if (s_rd_ble) {
+        filesvc_reader_init(s_rd_ble);
+        if (xTaskCreate(ble_task, "filesvc_ble", TASK_STACK, NULL, TASK_PRIO, NULL) != pdPASS) {
+            ESP_LOGE(TAG, "no Bluetooth task");
+        }
+    }
+#endif
     ESP_LOGI(TAG, "listening (protocol %d)", FILESVC_PROTO);
 }

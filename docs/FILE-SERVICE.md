@@ -1,11 +1,12 @@
 # File service
 
-The microSD card of a running device, from a computer, over the USB serial
-port: browse, copy both ways, rename, delete, and install apps. Every client
-speaks the same protocol: the web page (an app store and a file manager,
-beside the flasher), the command line, and the simulator's pseudo-terminal.
-Nothing on the card is reachable until the person allows it **on the device's
-screen**.
+The microSD card of a running device, from a computer or a phone, over the
+USB serial port or Bluetooth LE: browse, copy both ways, rename, delete, and
+install apps. Every client speaks the same protocol: the web page (an app
+store and a file manager, beside the flasher), the command line, and the
+simulator's pseudo-terminal. Nothing on the card is reachable until the person
+allows it **on the device**: by answering a question for the cable, by opening
+the Bluetooth connection screen for Bluetooth.
 
 The device side is `components/os_filesvc`, a task started at boot
 (`os_filesvc_start()`, after the lock screen exists).
@@ -16,8 +17,8 @@ The device side is `components/os_filesvc`, a task started at boot
 card and its space, the app API and capabilities, the line rates. Every other
 request but `ACCESS` and `BAUD` is refused until access is granted.
 
-`ACCESS` opens a question on the device, a centred card with **Allow** and
-**Deny**:
+Over the cable, `ACCESS` opens a question on the device, a centred card with
+**Allow** and **Deny**:
 
 - Only the person answers. **Deny** or a tap outside the card is a no. If
   anything else closes the card (the shell starting up, another modal, Esc),
@@ -31,13 +32,43 @@ request but `ACCESS` and `BAUD` is refused until access is granted.
   not time out and lock in the middle of a long copy. The timeout counts again
   from the last request.
 
+**Over Bluetooth, `ACCESS` asks nothing.** The tunnel exists only while the
+person has the connection screen open on the unlocked device, and the peer
+either typed the pairing code shown there or was remembered from doing so:
+that is the consent the question asks for. Access ends with the encrypted
+link, on a lock, and after 10 minutes without a request. The connection screen
+keeps the screen on while it is open.
+
+**One session at a time.** The serial port and the Bluetooth tunnel each have
+a task and a parser; requests are handled one at a time, and each answer goes
+back through the port its request came in on. Access belongs to the port that
+was allowed: the other one is refused (`ACCESS`) until it asks, and asking
+moves the session and ends a transfer in progress.
+
 ## 2. Transports and line rate
 
 | Where | Port |
 |---|---|
 | T-Display-P4 V1 | UART0, the console, behind the board's CH343 USB bridge (`1a86:55d3`) |
 | V2, AIR | UART0, as on V1; the USB-Serial/JTAG port is not a transport yet |
+| Every board | Bluetooth LE, through the co-processor's management peripheral |
 | Simulator | a pseudo-terminal (§6) |
+
+**Bluetooth** ([COPROCESSOR §7.4](COPROCESSOR.md)) carries the same frames over
+two GATT characteristics: the client writes requests to RX and subscribes to
+TX for the answers. On the device, Settings › Bluetooth › Connect a computer
+or phone makes it visible for 5 minutes as `Aether XXXX`, shows the pairing
+code, then the peer's name and the file being received; leaving the screen
+disconnects. The first connection pairs with the six digits shown; a
+remembered peer reconnects without them, and only while that screen is open.
+The same page lists the remembered peers by the name each gave when it
+connected, with **Forget** on each and **Forget all**. There is no line rate:
+`HELLO` lists no `bauds` and `BAUD` is refused.
+
+On the P4, `svc_periph` holds the peripheral's state and two 32 KB stream
+buffers; whichever task owns the `rid_link` (svc_scan's link task, or the
+network worker while the station is up) sends what is queued and polls every
+10 ms while a session is open.
 
 `filesvc_uart.c` installs the UART0 driver (16 KB in, 8 KB out) and moves the
 console onto it, so log lines and frames share one writer and a frame,
@@ -212,7 +243,13 @@ npm run web                         # catalogue from dist/apps/
 npm run web -- --apps <dir>         # another directory of .aeapp packages
 ```
 
-WebSerial needs a Chromium browser on the desktop.
+The bar offers **Connect by USB** where the browser has WebSerial (Chromium
+on a computer) and **Connect over Bluetooth** where it has Web Bluetooth
+(Chromium on a computer and on Android; not iOS). Over Bluetooth the page asks
+the browser for a device advertising the service, connects, waits up to 90 s
+for `HELLO` (the first time, the person types the pairing code meanwhile), and
+takes access without a button. Writes go as writes with response of up to
+512 bytes, retried while the device is busy, so the stream has no holes.
 
 - **Apps.** Allowing access lists what is in `apps/`: packages by their
   manifest, read from the package's head, and development directories by
@@ -243,6 +280,10 @@ every request; the site's build makes them from the newest release of each app
 - V2 and AIR have not run the service: their UART0 is wired as V1's, and on V2
   GPIO 37 and 38 also go to the GNSS receiver. The USB-Serial/JTAG port, which
   has no line rate and no reset on open, is not a transport yet.
-- One client at a time: a second program that opens the port takes it.
+- One client at a time: a second program that opens the port takes it, and
+  one session across the two transports (§1).
+- Bluetooth has run on V1 only, from Chrome on macOS; its transfer speed is
+  not measured yet, and Android has not been tried. The first install of
+  Aether stays on the cable: the P4's ROM has no Bluetooth loader.
 - Reads are one request at a time.
 - Files over 4 GiB are not supported (sizes and offsets are 32 bits).

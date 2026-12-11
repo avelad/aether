@@ -169,7 +169,7 @@ function catalogCard(app, iconUrl, onInstall) {
 /** Asks for access on the device's screen. */
 export async function allow() {
   banner("", "");
-  $("asking").hidden = false;
+  $("asking").hidden = !!dev?.ble; // nothing to answer on the device
   try {
     await task(async () => {
       try {
@@ -369,7 +369,7 @@ function render() {
 // --- start --------------------------------------------------------------------
 
 applyStatic($("storeView"));
-$("sUnsupported").hidden = hasSerial;
+$("sUnsupported").hidden = hasSerial || "bluetooth" in navigator;
 $("allow").addEventListener("click", allow);
 $("refresh").addEventListener("click", () => task(loadInstalled));
 /** Shows "apps" or "files" (shell.js owns the tabs). */
@@ -420,6 +420,9 @@ device.onChange(() => {
   const fresh = link && link !== dev;
   dev = link;
   if (fresh && dev.info.access === ACCESS.GRANTED) task(loadInstalled);
+  // Over Bluetooth the device asks nothing: having its connection screen open
+  // is the consent (FILE-SERVICE.md §2), so access is taken at once.
+  else if (fresh && dev.ble) allow();
   else render();
 });
 device.setLog(log);

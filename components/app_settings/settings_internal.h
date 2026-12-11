@@ -396,6 +396,39 @@ enum {
     D_MESH_TX_STATE,
     D_MESH_TX_UTIL,
     D_MESH_TX_WAIT,
+    D_BLE_AGAIN,
+    D_BLE_BUSY,
+    D_BLE_BUSY_BODY,
+    D_BLE_CODE,
+    D_BLE_CODE_BODY,
+    D_BLE_CONNECT,
+    D_BLE_CONNECTED,
+    D_BLE_CONNECTED_BODY,
+    D_BLE_CONNECTED_TO,
+    D_BLE_CONNECTING,
+    D_BLE_CONNECT_NOTE,
+    D_BLE_EXPIRED,
+    D_BLE_EXPIRED_BODY,
+    D_BLE_FAILED,
+    D_BLE_FAILED_BODY,
+    D_BLE_FORGET,
+    D_BLE_FORGET_ALL,
+    D_BLE_FORGET_ALL_OK,
+    D_BLE_FORGET_NOTE,
+    D_BLE_FORGET_OK,
+    D_BLE_LEFT,
+    D_BLE_LOADING,
+    D_BLE_NONE,
+    D_BLE_NOREPLY,
+    D_BLE_NOREPLY_BODY,
+    D_BLE_OFF,
+    D_BLE_OFF_BODY,
+    D_BLE_RECEIVING,
+    D_BLE_REMEMBERED,
+    D_BLE_TITLE,
+    D_BLE_UNNAMED,
+    D_BLE_VISIBLE,
+    D_BLE_VISIBLE_BODY,
     D_COUNT
 };
 
@@ -483,6 +516,8 @@ void settings_eth_detail(lv_obj_t *root);
  * it rather than printing "unknown". */
 const char *settings_phy_name(uint8_t phy);
 void settings_bt_detail(lv_obj_t *root);
+/* Connect over Bluetooth and the remembered devices (settings_ble.c). */
+void settings_ble_section(lv_obj_t *root);
 void settings_traffic_detail(lv_obj_t *root);
 /* An LR2021 choice in Settings' words (svc_air_lr_t; an int to keep svc_air.h out). */
 const char *settings_traffic_lr_name(int lr);

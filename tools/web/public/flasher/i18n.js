@@ -48,8 +48,6 @@ const STRINGS = {
     "app.sub": "WebSerial",
     "badge.loadingDist": "loading dist…",
     "badge.checking": "checking WebSerial…",
-    "badge.serialOk": "WebSerial available",
-    "badge.serialNo": "no WebSerial",
     "badge.noDist": "no dist",
 
     "unsupported.title": "This browser cannot talk to the serial port",
@@ -180,8 +178,6 @@ const STRINGS = {
     "app.sub": "WebSerial",
     "badge.loadingDist": "cargando dist…",
     "badge.checking": "comprobando WebSerial…",
-    "badge.serialOk": "WebSerial disponible",
-    "badge.serialNo": "sin WebSerial",
     "badge.noDist": "sin dist",
 
     "unsupported.title": "Este navegador no puede hablar con el puerto serie",
@@ -312,8 +308,6 @@ const STRINGS = {
     "app.sub": "WebSerial",
     "badge.loadingDist": "chargement de dist…",
     "badge.checking": "vérification de WebSerial…",
-    "badge.serialOk": "WebSerial disponible",
-    "badge.serialNo": "pas de WebSerial",
     "badge.noDist": "pas de dist",
 
     "unsupported.title": "Ce navigateur ne peut pas parler au port série",
@@ -432,8 +426,6 @@ const STRINGS = {
     "app.sub": "WebSerial",
     "badge.loadingDist": "dist wird geladen…",
     "badge.checking": "WebSerial wird geprüft…",
-    "badge.serialOk": "WebSerial verfügbar",
-    "badge.serialNo": "kein WebSerial",
     "badge.noDist": "kein dist",
 
     "unsupported.title": "Dieser Browser kann nicht mit dem seriellen Port sprechen",
@@ -552,8 +544,6 @@ const STRINGS = {
     "app.sub": "WebSerial",
     "badge.loadingDist": "caricamento di dist…",
     "badge.checking": "verifica di WebSerial…",
-    "badge.serialOk": "WebSerial disponibile",
-    "badge.serialNo": "niente WebSerial",
     "badge.noDist": "niente dist",
 
     "unsupported.title": "Questo browser non può parlare con la porta seriale",
@@ -672,8 +662,6 @@ const STRINGS = {
     "app.sub": "WebSerial",
     "badge.loadingDist": "a carregar dist…",
     "badge.checking": "a verificar WebSerial…",
-    "badge.serialOk": "WebSerial disponível",
-    "badge.serialNo": "sem WebSerial",
     "badge.noDist": "sem dist",
 
     "unsupported.title": "Este navegador não consegue falar com a porta série",
