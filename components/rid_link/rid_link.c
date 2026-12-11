@@ -1896,6 +1896,8 @@ size_t rid_link_periph_encode(const rid_link_periph_t *p, uint8_t *out, size_t c
     for (int i = 0; i < 4; i++) {
         out[10 + i] = (uint8_t)(p->passkey >> (8 * i));
     }
+    out[14] = (uint8_t)p->mtu;
+    out[15] = (uint8_t)(p->mtu >> 8);
     memcpy(out + RID_LINK_PERIPH_HDR, p->name, name);
     return RID_LINK_PERIPH_HDR + name;
 }
@@ -1912,6 +1914,7 @@ bool rid_link_periph_decode(const uint8_t *in, size_t len, rid_link_periph_t *p)
     memcpy(p->addr, in + 3, 6);
     p->bonded = in[9];
     p->passkey = (uint32_t)in[10] | (uint32_t)in[11] << 8 | (uint32_t)in[12] << 16 | (uint32_t)in[13] << 24;
+    p->mtu = (uint16_t)(in[14] | in[15] << 8);
     memcpy(p->name, in + RID_LINK_PERIPH_HDR, len - RID_LINK_PERIPH_HDR);
     return true;
 }

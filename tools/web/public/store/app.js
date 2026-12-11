@@ -5,7 +5,7 @@
 // as markup.
 
 import { t, applyStatic, LANG } from "./i18n.js";
-import { FileSvcError, S, ACCESS, sha256 } from "./filesvc.js";
+import { FileSvcError, Cancelled, S, ACCESS, sha256 } from "./filesvc.js";
 import * as device from "../device.js";
 import * as aeapp from "./aeapp.js";
 import { renderFiles } from "./files.js";
@@ -49,11 +49,19 @@ function log(line) {
   box.scrollTop = box.scrollHeight;
 }
 
+// The rate of the transfer on screen, counted from its own start: a new
+// operation, or one that went back to 0, starts the clock again.
+const rate = { what: "", at: 0 };
+
 function progress(what, n, total) {
   $("sProg").hidden = false;
   $("sProgWhat").textContent = what;
+  const now = performance.now();
+  if (what !== rate.what || !n) Object.assign(rate, { what, at: now });
+  const secs = (now - rate.at) / 1000;
+  const speed = n && secs >= 1 ? ` · ${size(n / secs)}/s` : "";
   const pct = total ? Math.round((n / total) * 100) : 0;
-  $("sProgPct").textContent = total ? `${size(n)} / ${size(total)} · ${pct}%` : "";
+  $("sProgPct").textContent = total ? `${size(n)} / ${size(total)} · ${pct}%${speed}` : "";
   $("sProgBar").style.width = `${total ? pct : 100}%`;
 }
 
@@ -87,6 +95,49 @@ function iconOf(app, iconUrl) {
 let queue = Promise.resolve();
 let pending = 0;
 
+/** Runs `fn` at once, beside the queue, for a read that must not wait behind
+ * a long operation (a folder listing during a copy); draws again when done. */
+async function now(fn) {
+  if (!dev) return;
+  try {
+    await fn();
+  } catch (e) {
+    failed(e);
+  } finally {
+    render();
+  }
+}
+
+// The copy that Cancel stops: an AbortController while one runs.
+let cancelling = null;
+
+/** An abort signal for the copy about to run, and Cancel on the progress line. */
+function cancellable() {
+  cancelling = new AbortController();
+  $("sProgCancel").hidden = false;
+  $("sProgCancel").disabled = false;
+  return cancelling.signal;
+}
+
+$("sProgCancel").addEventListener("click", () => {
+  cancelling?.abort();
+  $("sProgCancel").disabled = true; // until the device has let go of the copy
+});
+
+function failed(e) {
+  if (e instanceof Cancelled) {
+    banner("info", t("prog.cancelled"));
+    return;
+  }
+  log(String(e?.message ?? e));
+  if (dev?.info && e instanceof FileSvcError && (e.status === S.ACCESS || e.status === S.LOCKED)) {
+    dev.info.access = ACCESS.NONE;
+    banner("err", e.status === S.LOCKED ? t("device.locked") : t("device.noAccess"));
+  } else {
+    banner("err", t("prog.failed", e?.message ?? e));
+  }
+}
+
 function task(fn) {
   if (!dev) return Promise.resolve();
   pending++;
@@ -97,15 +148,11 @@ function task(fn) {
     try {
       if (dev) await fn();
     } catch (e) {
-      log(String(e?.message ?? e));
-      if (dev?.info && e instanceof FileSvcError && (e.status === S.ACCESS || e.status === S.LOCKED)) {
-        dev.info.access = ACCESS.NONE;
-        banner("err", e.status === S.LOCKED ? t("device.locked") : t("device.noAccess"));
-      } else {
-        banner("err", t("prog.failed", e?.message ?? e));
-      }
+      failed(e);
     } finally {
       busy = --pending > 0;
+      cancelling = null;
+      $("sProgCancel").hidden = true;
       $("sProg").hidden = true;
       render();
     }
@@ -222,7 +269,8 @@ async function loadInstalled() {
 async function install(id, bytes) {
   const name = aeapp.localized(dev.installed.get(id)?.name, LANG) || id;
   await dev.svc.mkdir("apps");
-  await dev.svc.write(`apps/${id}.aeapp`, bytes, (n, total) => progress(t("prog.installing", name), n, total));
+  const signal = cancellable();
+  await dev.svc.write(`apps/${id}.aeapp`, bytes, (n, total) => progress(t("prog.installing", name), n, total), signal);
   await loadInstalled();
   banner("ok", t("prog.done", aeapp.localized(dev.installed.get(id)?.name, LANG) || id));
 }
@@ -353,6 +401,8 @@ function renderCatalog() {
 const filesCtx = {
   dev: () => dev,
   task: (fn) => task(fn),
+  now: (fn) => now(fn),
+  cancellable,
   progress, banner, el, button, size,
 };
 

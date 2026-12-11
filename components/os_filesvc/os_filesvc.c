@@ -496,6 +496,15 @@ static void do_hello(void)
         k += (size_t)snprintf(json + k, sizeof json - k, "\"total\":%llu,\"free\":%llu,", (unsigned long long)total,
             (unsigned long long)free_bytes);
     }
+#ifdef ESP_PLATFORM
+    /* Over Bluetooth: the ATT MTU, so the client writes without response in
+     * slices that fit one packet (FILE-SERVICE.md §2). */
+    if (s_cur == &BLE_PORT && k < sizeof json) {
+        svc_periph_state_t st;
+        svc_periph_get(&st);
+        k += (size_t)snprintf(json + k, sizeof json - k, "\"mtu\":%u,", (unsigned)st.p.mtu);
+    }
+#endif
     if (s_cur->set_baud && k < sizeof json) {
         k += (size_t)snprintf(json + k, sizeof json - k, "\"baud\":%lu,\"bauds\":[", (unsigned long)s_baud);
         for (size_t i = 0; i < sizeof BAUDS / sizeof BAUDS[0] && k < sizeof json; i++) {
@@ -942,6 +951,13 @@ static void serve(const filesvc_port_t *port, filesvc_reader_t *rd)
 {
     xSemaphoreTake(s_handling, portMAX_DELAY);
     s_cur = port;
+#ifdef ESP_PLATFORM
+    /* Over Bluetooth every request but the data of a copy is named: a session
+     * that stalls says at which step. */
+    if (port == &BLE_PORT && rd->type != FILESVC_PUT_DATA) {
+        ESP_LOGI(TAG, "Bluetooth request 0x%02x (%u bytes)", rd->type, (unsigned)rd->payload_len);
+    }
+#endif
     handle(rd->type, rd->seq, rd->payload, rd->payload_len);
     xSemaphoreGive(s_handling);
 }

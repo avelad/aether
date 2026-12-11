@@ -139,6 +139,7 @@ async function attach(port, ms = 30000) {
   const mine = ++attempt;
   dev.port = port;
   dev.newerProto = 0;
+  dev.viaBle = false;
   set("connecting");
   try {
     dev.link = await openLink(port, BASE_BAUD);
@@ -263,23 +264,26 @@ export async function giveBack(port) {
 export const BLE_SERVICE = "a3e10001-6b9c-4f2e-9a51-7d3c2f0e8b41";
 const BLE_RX = "a3e10002-6b9c-4f2e-9a51-7d3c2f0e8b41";
 const BLE_TX = "a3e10003-6b9c-4f2e-9a51-7d3c2f0e8b41";
-// A write with response may be up to 512 bytes (the browser splits it into a
-// long write when the link's MTU is smaller), and it is acknowledged: the
-// device answers a write it cannot pass on yet with an error, and the page
-// tries it again, so no byte of the stream is lost.
+// Until HELLO says the link's ATT MTU, writes go with response, up to 512
+// bytes (the browser splits a long one). Then they go WITHOUT response in
+// slices of MTU - 3, many to a connection event: that is the speed. The
+// device buffers what its link has not taken, and it cannot overflow, because
+// the file service keeps at most three requests in flight.
 const BLE_CHUNK = 512;
 
 export const hasBle = !!navigator.bluetooth;
 
-async function bleWriter(rx) {
+async function bleWriter(rx, mode) {
   let chain = Promise.resolve();
   return (bytes) => {
     chain = chain.then(async () => {
-      for (let off = 0; off < bytes.length; off += BLE_CHUNK) {
-        const part = bytes.subarray(off, off + BLE_CHUNK);
+      const step = mode.slice || BLE_CHUNK; // 0 until HELLO says the MTU
+      for (let off = 0; off < bytes.length; off += step) {
+        const part = bytes.subarray(off, off + step);
         for (let tries = 0; ; tries++) {
           try {
-            await rx.writeValueWithResponse(part);
+            if (mode.slice) await rx.writeValueWithoutResponse(part);
+            else await rx.writeValueWithResponse(part);
             break;
           } catch (e) {
             if (tries >= 20) throw e;
@@ -304,6 +308,7 @@ export async function connectBle() {
   const mine = ++attempt;
   dev.port = null;
   dev.newerProto = 0;
+  dev.viaBle = true; // the header's hint while connecting
   set("connecting");
   let d;
   try {
@@ -315,7 +320,8 @@ export async function connectBle() {
     // the system asks for the six digits shown on the device.
     await tx.startNotifications();
     d = { port: null, ble: device, rate: 0, writer: null, reader: null, svc: null, info: null, installed: new Map() };
-    d.svc = new FileSvc(await bleWriter(rx), { log: logFn });
+    d.bleMode = { slice: 0 };
+    d.svc = new FileSvc(await bleWriter(rx, d.bleMode), { log: logFn });
     tx.addEventListener("characteristicvaluechanged", (e) => {
       const v = e.target.value;
       d.svc.feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
@@ -344,6 +350,7 @@ export async function connectBle() {
     return;
   }
   d.info = info;
+  if (info.mtu > 23) d.bleMode.slice = info.mtu - 3;
   logFn(`HELLO ${JSON.stringify(info)} over Bluetooth`);
   set("aether");
 }

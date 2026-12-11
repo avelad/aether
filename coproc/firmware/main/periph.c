@@ -46,6 +46,7 @@ void ble_store_config_init(void);
 #define ADV_ITVL    160        /* 100 ms in 0.625 ms units */
 #define TX_RING     (32 * 1024) /* answers in flight: three 4 KB reads and change */
 #define RX_CHUNK    512
+#define RX_RING     (16 * 1024) /* writes without response the link has not taken yet */
 
 /* a3e1xxxx-6b9c-4f2e-9a51-7d3c2f0e8b41, written little-endian as NimBLE wants */
 #define UUID_BASE(b12, b13) 0x41, 0x8b, 0x0e, 0x2f, 0x3c, 0x7d, 0x51, 0x9a, 0x2e, 0x4f, 0x9c, 0x6b, b12, b13, 0xe1, 0xa3
@@ -65,6 +66,13 @@ static rid_link_periph_t s_rec;
 
 static uint8_t *s_ring;
 static size_t s_head, s_len;
+
+/* Peer -> P4. A write without response cannot be refused, so what the link
+ * does not take at once waits here. It never fills: the file service keeps
+ * at most three 4 KB requests in flight, and waits for their answers. */
+static uint8_t *s_rx;
+static size_t s_rx_head, s_rx_len;
+static SemaphoreHandle_t s_rx_lock;
 static SemaphoreHandle_t s_lock; /* recursive: see drain() */
 static bool s_draining;
 
@@ -180,6 +188,28 @@ void periph_tx(const uint8_t *data, size_t len)
     drain();
 }
 
+/* What waits in the RX ring, to the P4, oldest first. One flusher at a time,
+ * so the stream stays in order whichever task calls. */
+static void rx_flush(void)
+{
+    if (!s_rx || xSemaphoreTake(s_rx_lock, 0) != pdTRUE) {
+        return;
+    }
+    uint8_t buf[RX_CHUNK];
+    while (s_rx_len) {
+        size_t n = s_rx_len < sizeof buf ? s_rx_len : sizeof buf;
+        for (size_t i = 0; i < n; i++) {
+            buf[i] = s_rx[(s_rx_head + i) % RX_RING];
+        }
+        if (!link_send_waiting(RID_LINK_MSG_PERIPH_DATA, buf, n, 50)) {
+            break; /* the tick or the next write tries again */
+        }
+        s_rx_head = (s_rx_head + n) % RX_RING;
+        s_rx_len -= n;
+    }
+    xSemaphoreGive(s_rx_lock);
+}
+
 static int rx_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)attr;
@@ -195,11 +225,23 @@ static int rx_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
     if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof buf, &n) != 0) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
-    /* Slowed down rather than dropped: a write the P4 never sees is a hole in
-     * the stream, and the peer's next write waits for this one. */
-    if (!link_send_waiting(RID_LINK_MSG_PERIPH_DATA, buf, n, 200)) {
+    xSemaphoreTake(s_rx_lock, portMAX_DELAY);
+    const bool fits = n <= RX_RING - s_rx_len;
+    if (fits) {
+        for (uint16_t i = 0; i < n; i++) {
+            s_rx[(s_rx_head + s_rx_len + i) % RX_RING] = buf[i];
+        }
+        s_rx_len += n;
+    }
+    xSemaphoreGive(s_rx_lock);
+    if (!fits) {
+        /* Past the file service's window: a client that ignores it. A stream
+         * with a hole is worse than none. */
+        ESP_LOGE(TAG, "receive ring full: disconnecting");
+        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
         return BLE_ATT_ERR_PREPARE_QUEUE_FULL;
     }
+    rx_flush();
     return 0;
 }
 
@@ -262,12 +304,30 @@ static int name_read(uint16_t conn, const struct ble_gatt_error *err, struct ble
 
 /* ------------------------------------------------------------ the link */
 
+/* The link is encrypted and authenticated: the session starts. */
+static void secured(const struct ble_gap_conn_desc *desc)
+{
+    s_secure = true;
+    s_rec.addr_type = desc->peer_id_addr.type;
+    addr_msb(&desc->peer_id_addr, s_rec.addr);
+    s_rec.bonded = !s_shown_passkey;
+    s_rec.name[0] = '\0'; /* the peer's, from here on (rid_link.h) */
+    report(RID_LINK_PERIPH_SECURE, RID_LINK_PERIPH_WHY_NONE);
+    ble_gattc_read_by_uuid(s_conn, 1, 0xffff, BLE_UUID16_DECLARE(BLE_SVC_GAP_CHR_UUID16_DEVICE_NAME), name_read, NULL);
+    drain();
+}
+
 static void stopped(uint8_t why)
 {
     s_advertising = false;
     s_secure = s_subscribed = false;
     s_conn = BLE_HS_CONN_HANDLE_NONE;
     ring_clear();
+    if (s_rx_lock) {
+        xSemaphoreTake(s_rx_lock, portMAX_DELAY);
+        s_rx_head = s_rx_len = 0;
+        xSemaphoreGive(s_rx_lock);
+    }
     security(false);
     memset(s_rec.addr, 0, sizeof s_rec.addr);
     s_rec.bonded = 0;
@@ -293,16 +353,44 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         }
         s_conn = ev->connect.conn_handle;
         s_advertising = false;
-        s_secure = s_subscribed = s_shown_passkey = false;
+        /* Not s_subscribed: a remembered peer's subscription is restored when
+         * the link encrypts, which can come before this event (ENC_CHANGE);
+         * stopped() clears it when a connection ends. */
+        s_secure = s_shown_passkey = false;
         s_mtu = 23;
+        s_rec.mtu = 23;
         if (ble_gap_conn_find(s_conn, &desc) == 0) {
             s_rec.addr_type = desc.peer_ota_addr.type;
             addr_msb(&desc.peer_ota_addr, s_rec.addr);
         }
         report(RID_LINK_PERIPH_CONNECTED, RID_LINK_PERIPH_WHY_NONE);
-        /* Ask at once: a remembered peer restores encryption without a
-         * word, and a new one starts pairing before its first write. */
-        ble_gap_security_initiate(s_conn);
+        if (ble_gap_conn_find(s_conn, &desc) == 0 && desc.sec_state.encrypted && desc.sec_state.authenticated) {
+            /* Encrypted before this event (see ENC_CHANGE): nothing to ask. */
+            secured(&desc);
+        } else {
+            /* Ask at once: a remembered peer restores encryption without a
+             * word, and a new one starts pairing before its first write. */
+            ble_gap_security_initiate(s_conn);
+        }
+        /* THE LINK'S SPEED IS NEGOTIATED, AND NOBODY ASKS FOR US. Left alone
+         * the ATT MTU stays 23 and a 512-byte write becomes 29 round trips;
+         * so this side asks for a large MTU, long link-layer packets and a
+         * short interval. The peer grants what it will (MTU and CONN_UPDATE
+         * say what it did). */
+        ble_gattc_exchange_mtu(s_conn, NULL, NULL);
+        ble_gap_set_data_len(s_conn, 251, 2120);
+        /* The 2 Mbit/s PHY halves each packet's time on air; a peer that
+         * cannot keeps 1M. */
+        ble_gap_set_prefered_le_phy(s_conn, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_CODED_ANY);
+        {
+            const struct ble_gap_upd_params up = {
+                .itvl_min = 12, /* 15 ms, the shortest phones and computers grant */
+                .itvl_max = 24, /* 30 ms */
+                .latency = 0,
+                .supervision_timeout = 400, /* 4 s */
+            };
+            ble_gap_update_params(s_conn, &up);
+        }
         return 0;
 
     case BLE_GAP_EVENT_PASSKEY_ACTION:
@@ -316,6 +404,26 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         return 0;
 
     case BLE_GAP_EVENT_ENC_CHANGE:
+        /* ENCRYPTION CAN COME BEFORE CONNECT. With the extended-advertising
+         * API NimBLE holds CONNECT back until the advertising set reports its
+         * end, and a remembered peer can encrypt in between. Then CONNECT,
+         * which finds the link encrypted, starts the session; starting it
+         * here would be undone by CONNECT a moment later. */
+        if (ev->enc_change.conn_handle != s_conn) {
+            if (ev->enc_change.status != 0) {
+                ble_gap_terminate(ev->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
+            }
+            return 0;
+        }
+        /* A REMEMBERED PEER OFTEN ENCRYPTS BEFORE OUR SECURITY REQUEST IS
+         * ANSWERED, and that request then times out 30 s later as a failed
+         * ENC_CHANGE on a link that is fine. Only a link that is not
+         * encrypted and authenticated has failed. */
+        if (ev->enc_change.status != 0 && s_secure && ble_gap_conn_find(ev->enc_change.conn_handle, &desc) == 0 &&
+            desc.sec_state.encrypted && desc.sec_state.authenticated) {
+            ESP_LOGI(TAG, "security request ended (%d); the link is already encrypted", ev->enc_change.status);
+            return 0;
+        }
         if (ev->enc_change.status != 0 || ble_gap_conn_find(ev->enc_change.conn_handle, &desc) != 0 ||
             !desc.sec_state.authenticated) {
             ESP_LOGW(TAG, "pairing failed: %d", ev->enc_change.status);
@@ -323,14 +431,9 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
             ble_gap_terminate(ev->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
             return 0;
         }
-        s_secure = true;
-        s_rec.addr_type = desc.peer_id_addr.type;
-        addr_msb(&desc.peer_id_addr, s_rec.addr);
-        s_rec.bonded = !s_shown_passkey;
-        s_rec.name[0] = '\0'; /* the peer's, from here on (rid_link.h) */
-        report(RID_LINK_PERIPH_SECURE, RID_LINK_PERIPH_WHY_NONE);
-        ble_gattc_read_by_uuid(s_conn, 1, 0xffff, BLE_UUID16_DECLARE(BLE_SVC_GAP_CHR_UUID16_DEVICE_NAME), name_read, NULL);
-        drain();
+        if (!s_secure) {
+            secured(&desc);
+        }
         return 0;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING:
@@ -343,6 +446,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
 
     case BLE_GAP_EVENT_SUBSCRIBE:
         if (ev->subscribe.attr_handle == s_tx_handle) {
+            ESP_LOGI(TAG, "notifications %s", ev->subscribe.cur_notify ? "on" : "off");
             s_subscribed = ev->subscribe.cur_notify;
             drain();
         }
@@ -350,6 +454,28 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
 
     case BLE_GAP_EVENT_MTU:
         s_mtu = ev->mtu.value;
+        s_rec.mtu = ev->mtu.value;
+        ESP_LOGI(TAG, "MTU %u", s_mtu);
+        if (s_secure) {
+            report(RID_LINK_PERIPH_SECURE, RID_LINK_PERIPH_WHY_NONE);
+        }
+        return 0;
+
+    case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE:
+        ESP_LOGI(TAG, "PHY tx %u rx %u (status %d)", ev->phy_updated.tx_phy, ev->phy_updated.rx_phy,
+            ev->phy_updated.status);
+        return 0;
+
+    case BLE_GAP_EVENT_DATA_LEN_CHG:
+        ESP_LOGI(TAG, "link-layer packets: tx %u B, rx %u B", ev->data_len_chg.max_tx_octets,
+            ev->data_len_chg.max_rx_octets);
+        return 0;
+
+    case BLE_GAP_EVENT_CONN_UPDATE:
+        if (ble_gap_conn_find(ev->conn_update.conn_handle, &desc) == 0) {
+            ESP_LOGI(TAG, "interval %u.%02u ms, latency %u", desc.conn_itvl * 125 / 100, desc.conn_itvl * 125 % 100,
+                desc.conn_latency);
+        }
         return 0;
 
     case BLE_GAP_EVENT_NOTIFY_TX:
@@ -376,13 +502,15 @@ void periph_register(void)
     }
     s_lock = xSemaphoreCreateRecursiveMutex();
     s_ring = malloc(TX_RING);
+    s_rx_lock = xSemaphoreCreateMutex();
+    s_rx = malloc(RX_RING);
     ble_svc_gap_init();
     ble_svc_gatt_init();
     int rc = ble_gatts_count_cfg(SVCS);
     if (rc == 0) {
         rc = ble_gatts_add_svcs(SVCS);
     }
-    if (rc != 0 || !s_lock || !s_ring) {
+    if (rc != 0 || !s_lock || !s_ring || !s_rx_lock || !s_rx) {
         ESP_LOGE(TAG, "not registered (%d)", rc);
         return;
     }
@@ -521,6 +649,9 @@ bool periph_forget(const uint8_t *type_addr)
 void periph_tick(uint32_t now_ms)
 {
     (void)now_ms;
+    if (s_rx_len) {
+        rx_flush();
+    }
     if (s_len) {
         drain();
     }

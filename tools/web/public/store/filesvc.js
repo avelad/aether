@@ -26,6 +26,13 @@ const STATUS_NAMES = Object.fromEntries(Object.entries(S).map(([k, v]) => [v, k.
 
 export const ACCESS = { NONE: 0, ASKING: 1, GRANTED: 2 };
 
+/** Thrown by read() and write() when their `signal` was aborted. */
+export class Cancelled extends Error {
+  constructor() {
+    super("cancelled");
+  }
+}
+
 export class FileSvcError extends Error {
   constructor(status, what = "") {
     const name = STATUS_NAMES[status] ?? `status ${status}`;
@@ -275,11 +282,13 @@ export class FileSvc {
   }
 
   /** The whole file, checked against the device's SHA-256 of it. */
-  async read(path, progress) {
+  /** Reads `path` whole. Aborting `signal` stops it between chunks. */
+  async read(path, progress, signal) {
     const st = await this.stat(path);
     if (!st || st.dir) throw new FileSvcError(S.NOTFOUND, path);
     const data = new Uint8Array(st.size);
     for (let off = 0; off < st.size;) {
+      if (signal?.aborted) throw new Cancelled();
       const r = await this.call(T.READ, new Out().path(path).u32(off).u16(Math.min(DATA_MAX, st.size - off)).done(), path);
       if (!r.length) throw new FileSvcError(S.IO, path);
       data.set(r, off);
@@ -290,13 +299,20 @@ export class FileSvc {
     return data;
   }
 
-  /** Writes `data` to `path`: as path.part, renamed once its SHA-256 matches. */
-  async write(path, data, progress) {
+  /** Writes `data` to `path`: as path.part, renamed once its SHA-256 matches.
+   * Aborting `signal` stops sending; a PUT_END before the last byte makes the
+   * device discard path.part, so the card keeps what it had. */
+  async write(path, data, progress, signal) {
     await this.call(T.PUT_BEGIN, new Out().path(path).u32(data.length).done(), path);
     const pending = [];
     let off = 0, acked = 0;
     while (off < data.length || pending.length) {
-      while (off < data.length && pending.length < WINDOW) {
+      if (signal?.aborted) {
+        await Promise.allSettled(pending.map((q) => q.answer));
+        await this.call(T.PUT_END, new Uint8Array(32), path).catch(() => {}); // answered STATE: discarded
+        throw new Cancelled();
+      }
+      while (off < data.length && pending.length < WINDOW && !signal?.aborted) {
         const chunk = data.subarray(off, off + DATA_MAX);
         pending.push({ answer: this.send(T.PUT_DATA, new Out().u32(off).bytes(chunk).done()), n: chunk.length });
         off += chunk.length;

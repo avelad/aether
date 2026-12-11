@@ -60,7 +60,7 @@ function renderBar() {
       break;
     case "connecting":
       title.textContent = t("device.connecting");
-      sub.textContent = t("device.connectingSub");
+      sub.textContent = t(d.viaBle ? "device.connectingSubBle" : "device.connectingSub");
       break;
     case "lent":
       title.textContent = t("device.lent");

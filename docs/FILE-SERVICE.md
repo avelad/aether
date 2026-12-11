@@ -63,7 +63,14 @@ disconnects. The first connection pairs with the six digits shown; a
 remembered peer reconnects without them, and only while that screen is open.
 The same page lists the remembered peers by the name each gave when it
 connected, with **Forget** on each and **Forget all**. There is no line rate:
-`HELLO` lists no `bauds` and `BAUD` is refused.
+`HELLO` lists no `bauds` and `BAUD` is refused; instead it carries `mtu`, the
+connection's ATT MTU. The page writes its first requests with response, in
+512-byte pieces; once `HELLO` names the MTU it writes without response in
+slices of MTU − 3, one after another. Measured on V1 from Chrome on macOS
+(MTU 247, 251-byte packets, 2M PHY, 30 ms interval granted): copies to the
+card at about 30 KB/s. The browser sets that pace: the co-processor forwards
+each write as it arrives and the P4 writes a 4 KB chunk to the card in about
+7 ms, and keeping several writes in flight from the page sent no more.
 
 On the P4, `svc_periph` holds the peripheral's state and two 32 KB stream
 buffers; whichever task owns the `rid_link` (svc_scan's link task, or the
@@ -175,11 +182,15 @@ type this firmware does not have).
  "api": "1.0", "caps": ["audio", "gps", "haptic", "internet", "mic"]}
 ```
 
+Over Bluetooth `baud` and `bauds` are absent and `mtu` (the ATT MTU, §2) is
+there.
+
 **A write is atomic.** `PUT_BEGIN` opens `<path>.part`; `PUT_DATA` must come in
 order; `PUT_END` carries the SHA-256 of the whole file, and only when what
 arrived matches it does the device replace `<path>`. A cable pulled halfway, or a byte the line
 changed, leaves the old file, never half of a new one where the loader would
-find it.
+find it. A `PUT_END` before the last byte discards `<path>.part` and answers
+`STATE`: that is how a client cancels a write.
 
 **A change under `apps/`** (a write, delete or rename) reads the card's apps
 again (`os_appload_rescan()`), so Home shows an installed or removed app
@@ -248,8 +259,8 @@ on a computer) and **Connect over Bluetooth** where it has Web Bluetooth
 (Chromium on a computer and on Android; not iOS). Over Bluetooth the page asks
 the browser for a device advertising the service, connects, waits up to 90 s
 for `HELLO` (the first time, the person types the pairing code meanwhile), and
-takes access without a button. Writes go as writes with response of up to
-512 bytes, retried while the device is busy, so the stream has no holes.
+takes access without a button. Writes are retried while the browser is busy,
+so the stream has no holes (§2).
 
 - **Apps.** Allowing access lists what is in `apps/`: packages by their
   manifest, read from the package's head, and development directories by
@@ -263,9 +274,18 @@ takes access without a button. Writes go as writes with response of up to
 - **Files.** Folders first, then files, with size and date: open a folder,
   go up by the breadcrumbs, upload by button or by dropping files on the
   folder, download, rename, make a folder, delete (a folder with everything
-  in it, after asking). Names the card cannot hold are refused before
-  anything is sent, and an upload over an existing file asks first.
-  Operations run one after another, in the order asked.
+  in it, after asking). Images, audio and text (the card's own formats among
+  them: `.sub`, `.nfc`, `.ir`, settings, logs) open in a viewer over the page
+  without saving; text shows its first megabyte. Names the card cannot hold
+  are refused before anything is sent, and an upload over an existing file
+  asks first. Changes run one after another, in the order asked; reading a
+  folder does not wait for them, so browsing goes on during a copy, and an
+  upload keeps the folder it was dropped on.
+- **Progress and Cancel.** A copy, a download, a view or an install shows its
+  bytes, percentage and speed, and **Cancel**. A cancelled download stops
+  asking for chunks. A cancelled upload stops sending and ends with a
+  `PUT_END` before the last byte, which the device answers `STATE` after
+  discarding `<path>.part`: the card keeps the file it had.
 
 **The catalogue** is built by `tools/web/catalog.mjs` from a directory of
 packages: one `catalog.json` (format 1) with each app's manifest fields, file,
@@ -282,8 +302,8 @@ every request; the site's build makes them from the newest release of each app
   has no line rate and no reset on open, is not a transport yet.
 - One client at a time: a second program that opens the port takes it, and
   one session across the two transports (§1).
-- Bluetooth has run on V1 only, from Chrome on macOS; its transfer speed is
-  not measured yet, and Android has not been tried. The first install of
+- Bluetooth has run on V1 only, from Chrome on macOS, at about 30 KB/s to
+  the card (§2); Android has not been tried. The first install of
   Aether stays on the cable: the P4's ROM has no Bluetooth loader.
 - Reads are one request at a time.
 - Files over 4 GiB are not supported (sizes and offsets are 32 bits).

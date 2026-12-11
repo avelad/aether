@@ -257,15 +257,29 @@ relayed to the P4 over `rid_link`.
 - **One service, two characteristics**, UUIDs `a3e1000N-6b9c-4f2e-9a51-7d3c2f0e8b41`:
   `…01` the service, `…02` RX (write, write without response; encrypted and
   authenticated), `…03` TX (notify). RX writes go to the P4 as
-  `RID_LINK_MSG_PERIPH_DATA`, waiting up to 200 ms for the link and answering an
-  ATT error rather than dropping bytes; the P4's answers come back as the same
+  `RID_LINK_MSG_PERIPH_DATA` through a 16 KB ring, so a write without response
+  is never refused; the file service's window (three 4 KB requests in flight)
+  keeps it from filling, and a client that overflows it is disconnected rather
+  than handed a stream with a hole. The P4's answers come back as the same
   message type into a 32 KB ring, sent as notifications of MTU − 3 bytes.
+- **The link's speed is asked for.** On connect the chip requests an MTU
+  exchange (it offers 247), 251-byte link-layer packets, the 2M PHY and a
+  15–30 ms interval, and logs what the peer grants; the MTU travels in every
+  `RID_LINK_MSG_PERIPH` record. Chrome on macOS grants MTU 247, 251-byte
+  packets and 2M, and picks the 30 ms interval.
 - **Pairing.** LE Secure Connections with MITM, display-only: this chip draws a
   six-digit passkey and the P4 shows it (`RID_LINK_MSG_PERIPH`, state
   `PASSKEY`). The peer is bonded in this chip's NVS (up to 16) and reconnects
   encrypted with no passkey; a peer that forgot its keys pairs again. Bonding
   and the IO capability are set only while the peripheral runs, so a GATT walk
-  never bonds.
+  never bonds. A remembered peer can encrypt before `CONNECT` is delivered:
+  with the extended-advertising API NimBLE holds `CONNECT` until the
+  advertising set reports its end. So an early `ENC_CHANGE` is left to
+  `CONNECT`, which starts the session when it finds the link already
+  encrypted and authenticated, without a security request of its own; the
+  subscription NimBLE restores with the keys, also delivered before
+  `CONNECT`, is kept. A
+  security request that ends after the link is encrypted is ignored.
 - **The peer's name.** Once encrypted, the chip reads the peer's GAP Device
   Name and sends it in a second `SECURE` record; the P4 keeps it in NVS
   (`periph` namespace, keyed by address) to list remembered peers by name.

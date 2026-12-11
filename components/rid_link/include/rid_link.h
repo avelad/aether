@@ -355,20 +355,22 @@ typedef enum {
 } rid_link_periph_why_t;
 
 #define RID_LINK_PERIPH_NAME_MAX 29 /* what a legacy advertisement leaves */
-#define RID_LINK_PERIPH_HDR      14
+#define RID_LINK_PERIPH_HDR      16
 #define RID_LINK_BOND_MAX        16
 
 /* RID_LINK_MSG_PERIPH:
  *
  *   state(1) why(1) addr_type(1) addr(6, MSB first) bonded(1)
- *   passkey(4, little-endian) name(the rest, no terminator)
+ *   passkey(4, little-endian) mtu(2, little-endian) name(the rest, no terminator)
  *
  * `addr` is the peer's identity address once it is known (SECURE), else the
  * address it connected from. `bonded` says the peer was remembered before
  * this connection, so it needed no passkey. `name` is this device's own while
  * ADVERTISING; once SECURE it is the PEER's device name (its GAP Device Name,
  * read over the encrypted link), empty until read or when it has none, and a
- * second SECURE record carries it when it arrives. */
+ * second SECURE record carries it when it arrives. `mtu` is the connection's
+ * ATT MTU (23 until the peers exchange one): a client writes at most mtu - 3
+ * bytes without response, so the file service tells it (FILE-SERVICE.md §2). */
 typedef struct {
     uint8_t state;   /* rid_link_periph_state_t */
     uint8_t why;     /* rid_link_periph_why_t */
@@ -376,6 +378,7 @@ typedef struct {
     uint8_t addr[6];
     uint8_t bonded;
     uint32_t passkey;
+    uint16_t mtu;
     char name[RID_LINK_PERIPH_NAME_MAX + 1];
 } rid_link_periph_t;
 

@@ -1181,16 +1181,17 @@ static void test_periph(void)
         .addr = {0xc0, 0x11, 0x22, 0x33, 0x44, 0x55},
         .bonded = 0,
         .passkey = 482917, /* 0x00075E65 */
+        .mtu = 247,        /* 0x00F7 */
         .name = "Aether 3F2A",
     };
-    static const uint8_t want[] = {3, 0, 1, 0xc0, 0x11, 0x22, 0x33, 0x44, 0x55, 0, 0x65, 0x5e, 0x07, 0x00, 'A', 'e',
+    static const uint8_t want[] = {3, 0, 1, 0xc0, 0x11, 0x22, 0x33, 0x44, 0x55, 0, 0x65, 0x5e, 0x07, 0x00, 0xf7, 0x00, 'A', 'e',
         't', 'h', 'e', 'r', ' ', '3', 'F', '2', 'A'};
     uint8_t buf[64];
     const size_t n = rid_link_periph_encode(&p, buf, sizeof buf);
     CHECK(n == sizeof want && memcmp(buf, want, n) == 0, "periph record: the bytes of the layout");
     rid_link_periph_t got;
     CHECK(rid_link_periph_decode(want, sizeof want, &got), "periph record decodes");
-    CHECK(got.passkey == 482917 && strcmp(got.name, "Aether 3F2A") == 0 && got.addr[0] == 0xc0,
+    CHECK(got.passkey == 482917 && got.mtu == 247 && strcmp(got.name, "Aether 3F2A") == 0 && got.addr[0] == 0xc0,
         "periph record: passkey, name and address");
     CHECK(!rid_link_periph_decode(want, RID_LINK_PERIPH_HDR - 1, &got), "a short periph record is refused");
     uint8_t longer[RID_LINK_PERIPH_HDR + RID_LINK_PERIPH_NAME_MAX + 1] = {0};

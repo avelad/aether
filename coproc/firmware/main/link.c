@@ -5,6 +5,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "link";
 
@@ -40,6 +42,8 @@ _Static_assert(
 static uint8_t *s_bufs[RECV_BUF_COUNT];
 static rid_link_rx_t s_rx;
 static uint8_t s_seq;
+/* The send pool's lock (link_send_waiting()). */
+static SemaphoreHandle_t s_send_lock;
 
 void link_mark(uint8_t reg, uint8_t value)
 {
@@ -50,6 +54,12 @@ static uint8_t s_rx_count, s_frames, s_tx_count;
 
 bool link_init(void)
 {
+    if (!s_send_lock) {
+        s_send_lock = xSemaphoreCreateMutex();
+        if (!s_send_lock) {
+            return false;
+        }
+    }
     sdio_slave_config_t cfg = {
         /* STREAM, NOT PACKET -- AND IT IS THE WHOLE SPEED OF THIS LINK.
          *
@@ -156,7 +166,28 @@ bool link_send_queued(uint8_t type, const void *body, size_t len)
     return link_send_waiting(type, body, len, 0);
 }
 
+static bool send_locked(uint8_t type, const void *body, size_t len, uint32_t wait_ms);
+
 bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait_ms)
+{
+    /* ONE SENDER AT A TIME. The pool's statics are not reentrant, and the
+     * management peripheral sends from two tasks: NimBLE's (the peer's writes,
+     * its state) and the main loop (what waited, logs). Two senders at once
+     * would take the same slot and one frame would overwrite the other. A
+     * task already inside -- a log line raised by the send itself -- is
+     * refused rather than let in. */
+    if (!s_send_lock || xSemaphoreGetMutexHolder(s_send_lock) == xTaskGetCurrentTaskHandle()) {
+        return false;
+    }
+    if (xSemaphoreTake(s_send_lock, pdMS_TO_TICKS(wait_ms + 100)) != pdTRUE) {
+        return false;
+    }
+    const bool ok = send_locked(type, body, len, wait_ms);
+    xSemaphoreGive(s_send_lock);
+    return ok;
+}
+
+static bool send_locked(uint8_t type, const void *body, size_t len, uint32_t wait_ms)
 {
     /* A POOL, NOT A BUFFER.
      *
@@ -230,13 +261,8 @@ bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait
     }
 
     uint8_t *frame = s_tx[s_next];
-    /* ONE SCRATCH, AND IT IS SAFE FOR THE SAME REASON s_next IS. This function
-     * is not reentrant and never was -- s_next and s_inflight are plain
-     * statics. It survives because exactly one ear listens at a time: the
-     * scheduler in main.c hands the radio between the BLE observer and the
-     * Wi-Fi capture and never runs both, so only one of their tasks is ever
-     * inside here. Written down because it is an invariant this file relies on
-     * and does not enforce. */
+    /* One scratch, like s_next: link_send_waiting()'s lock keeps one sender
+     * in here. */
     static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     const size_t n =
         rid_link_frame(type, s_seq++, body, len, frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
