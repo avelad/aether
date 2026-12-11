@@ -3,9 +3,6 @@
  * wizard, same app registrations. If app_main.c gains a step, this needs it
  * too; that duplication is the price of not putting #ifdefs through production
  * code. */
-/* dladdr() and Dl_info (appload_tests.inc): glibc declares them only for
- * _GNU_SOURCE, and only if it is defined before the first system header. */
-#define _GNU_SOURCE
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>

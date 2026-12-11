@@ -371,6 +371,10 @@ add_custom_target(appload_keys DEPENDS ${APPLOAD_KEYS_INC})
 add_dependencies(aether_sim appload_keys)
 target_include_directories(aether_sim PRIVATE ${ROOT}/sdk/include ${ROOT}/components/os_appload)
 set_target_properties(aether_sim PROPERTIES ENABLE_EXPORTS ON)
+# dladdr() and Dl_info (appload_tests.inc, in main_sim.c): glibc declares them
+# only for _GNU_SOURCE defined before the first system header, and the forced
+# -include headers above come before any line of the file.
+set_source_files_properties(main_sim.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE)
 
 # Lets code tell a host build from the firmware -- used by temporary probes.
 target_compile_definitions(aether_sim PRIVATE AETHER_SIM
