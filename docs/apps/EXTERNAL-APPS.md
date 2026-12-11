@@ -136,7 +136,8 @@ apart from Aether: `release-please-apps-config.json` gives each its own
 version, changelog and tag (`app-<id>-v<version>`), and the system's
 release-please skips `apps/`. `.github/workflows/apps.yml` builds every app
 against the SDK of the same commit (`tools/apps/build-all-apps.py`), signs it
-with the `AETHER_APP_KEY` secret and attaches each package to its release. CI
+with the `AETHER_APP_KEY` secret, held in the `release` environment so that
+signing waits for a reviewer's approval ([RELEASES §4](../RELEASES.md)), and attaches each package to its release. CI
 builds and packs them, and `test/apps/probe`, on every pull request, with a
 throwaway key. The first-party key's public half is in `trusted_keys.txt`,
 so every Aether firmware opens the apps of `apps/`

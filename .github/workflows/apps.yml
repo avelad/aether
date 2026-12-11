@@ -41,9 +41,14 @@ jobs:
           config-file: release-please-apps-config.json
           manifest-file: .release-please-apps-manifest.json
 
+  # The signing key lives in the `release` environment, not in the
+  # repository: this job waits there until a required reviewer approves it,
+  # so every package signed with the first-party key has been looked at once
+  # more just before it is signed (RELEASES.md §4).
   build:
     needs: release-please
     if: needs.release-please.outputs.paths != '' && needs.release-please.outputs.paths != '[]'
+    environment: release
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
     steps:

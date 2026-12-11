@@ -191,9 +191,33 @@ chat or an issue:
 python3 tools/apps/aeapp.py keygen ~/aether-release.key
 ```
 
+The secret belongs to the **`release` environment**, not to the repository.
+The job that signs (`build` in `apps.yml`) runs in that environment, and the
+environment requires a reviewer, so the job waits for approval after the
+release pull request is merged and before it can read the key. Merging a
+contributor's change and merging its release are two approvals already; this
+is the third, at the moment of signing. A pull request's own CI never sees
+the secret: a workflow started by a pull request from a fork gets no
+secrets, and `ci.yml` only builds. Set it up once:
+
 ```bash
-gh secret set AETHER_APP_KEY --repo avelad/aether < ~/aether-release.key
+gh api -X PUT repos/avelad/aether/environments/release \
+  -F 'reviewers[][type]=User' -F "reviewers[][id]=$(gh api users/avelad -q .id)" \
+  -F prevent_self_review=false \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
 ```
+
+```bash
+gh api -X POST repos/avelad/aether/environments/release/deployment-branch-policies -f name=main
+```
+
+```bash
+gh secret set AETHER_APP_KEY --env release --repo avelad/aether < ~/aether-release.key
+```
+
+The first makes the environment with its reviewer, the second lets only
+`main` deploy to it, the third stores the key in it.
 
 `keygen` prints the public key; it goes on its own line in
 `components/os_appload/trusted_keys.txt`, which a firmware release then carries.
