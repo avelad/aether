@@ -4,6 +4,7 @@
   "A_MEMORY": "Nicht genug freier Speicher zum Laden.",
   "A_MISSING": "Sie nutzt %s, das dieses Aether nicht hat. Ein neueres Aether vielleicht schon.",
   "A_NEWER": "Sie braucht ein neueres Aether (API %u.%u; dieses hat %u.%u).",
+  "A_OLDER": "Sie wurde für ein älteres Aether gebaut (API %u.%u; dieses hat %u.%u). Installiere ihre neue Version aus dem Store.",
   "A_OPEN_ANYWAY": "Trotzdem öffnen",
   "A_PAUSED": "%s ist pausiert",
   "A_PAUSED_HINT": "Sie hat das Gerät beim letzten Öffnen neu gestartet. Eine neue Version behebt das vielleicht.",

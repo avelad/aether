@@ -249,7 +249,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 - `apps/<id>/` — external apps (Walkie): built against the app SDK, loaded from
   `/apps` on the microSD, released apart with their own release-please; they
-  may call only `sdk/api_symbols.csv` (`docs/apps/EXTERNAL-APPS.md`).
+  may call only `sdk/api_symbols.csv` (`docs/apps/EXTERNAL-APPS.md`). Writing
+  and publishing one, and the API's version rules: `docs/APPS-SDK.md`.
 - `components/app_*` — the built-in apps. `components/os_*` — the shell/services the apps sit on
   (`os_ui`, `os_core`, `os_input`, `os_i18n`, `os_store`, `os_notify`, …).
   `components/svc_*` — background services (`svc_mesh`, `svc_scan`, `svc_gnss`, …).
@@ -415,7 +416,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 (board facts, driver history), `ENGINEERING-NOTES.md` (cross-cutting lessons).
 Building: `BUILD-AND-FLASH.md`, `RELEASES.md` (versions, CI, release assets),
 `sim/README.md`. Apps and UI:
-`APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
+`APP-PATTERN.md`, `UI-DESIGN.md`, `APPS-SDK.md` (writing and publishing a card app). System: `COPROCESSOR.md`, `SCANNERS.md`,
 `WIFI.md`, `FILE-SERVICE.md` (the card over USB, the web page's Apps and
 Files tabs). **One document per app lives in `docs/apps/`**: `README.md` (every
 app and its on-screen limits), `TRAFFIC.md`, `MESHTASTIC.md`, `NFC.md`,

@@ -59,7 +59,7 @@ the tile shows the microSD symbol.
 | Key | Required | Meaning |
 |---|---|---|
 | `id` | yes | Lower-case letters, digits, `_` and `-`; under 32 bytes |
-| `api` | yes | `"major.minor"` of the app API it was built against (§4) |
+| `api` | yes | `"major.minor"` of the app API it is built for: the oldest that has every name it imports (§4, [APPS-SDK §6](../APPS-SDK.md)) |
 | `name` | yes | A string, or an object of `en`/`es`/`fr`/`de`/`it`/`pt`; English is required and stands in for a missing language. Under 32 bytes each |
 | `description` | no | The same shape, under 160 bytes each |
 | `version` | no | The app's own version, shown by the store |
@@ -183,17 +183,24 @@ build time and refuses a table that is out of order, repeats a name, or names a
 The API is **1.0**, 277 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, NVS, `os_notify_post`, the wake lock, the
 board queries behind §6 and the compiler's arithmetic helpers. A minor version
-adds names; a major one may remove or change them.
+adds names; a major one may remove or change them. The rules, and the CI check
+that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
-An app whose `api` is newer than the firmware's is not loaded: its screen says
-which API it needs and which this Aether has. An app that imports a name the
+An app opens when its major is the firmware's and its minor is no newer, both
+in its manifest and in its descriptor's `api`. Otherwise its screen says which
+API it is for and which this Aether has: that it needs a newer Aether, or, for
+an older major, that it was built for an older one and its new version is in
+the Store. An app that imports a name the
 table does not have is refused at load, and the screen names the symbol.
 
 ## 5. Building an app
 
 ```bash
-python3 aether-sdk-1.0/build-app.py aether-sdk-1.0 out/app.elf src/main.c [-D NAME=VALUE]
+python3 aether-sdk-1.0/build-app.py aether-sdk-1.0 out/app.elf src/main.c [-D NAME=VALUE] [--api 1.0]
 ```
+
+The author's guide is [APPS-SDK.md](../APPS-SDK.md); this section is what the
+build does.
 
 The SDK, `aether-sdk-<api>.tar.gz`, is attached to every Aether release. It
 holds `sdk/headers.txt`'s headers and everything they include, the compiler
@@ -212,7 +219,11 @@ The result is a position-independent ELF:
 
 Before stripping, every undefined name is checked against the table. A name
 outside the API fails the build there, which is earlier and clearer than the
-refusal on the device.
+refusal on the device. So does a name whose `since` is newer than `--api`,
+the manifest's `api`, which the build passes to `AETHER_API` as
+`AETHER_APP_API_MAJOR`/`MINOR`; an `--api` of another major than the SDK's,
+or a newer minor, is refused. An SDK finds its own table beside `sdk.json`,
+wherever it is unpacked.
 
 An app is a descriptor and the macro that exports it:
 
@@ -331,6 +342,7 @@ into a scratch card:
 - **probe** leaks one of everything it can;
 - **missing** imports a name outside the API;
 - **newer** asks for API 1.9;
+- **older** is built for API 0.9, an older major;
 - **crasher** is the target of the safe-mode pass, which starts with
   `AETHER_SIM_RESET_REASON=panic` and the opening mark left for it;
 

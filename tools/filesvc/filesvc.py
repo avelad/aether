@@ -11,6 +11,9 @@ usage: filesvc.py [--port <dev>] [--baud auto|<rate>] <command> [args]
   mkdir <path>              make a directory (and its parents)
   mv <from> <to>            rename
   install <app.aeapp>       put a package in apps/ under its own name
+  install <dir>             put an unsigned app directory (manifest.json, app.elf or
+                            the simulator's app.so, icon.png) in apps/<its manifest's
+                            id>/, in one connection
 
 Paths are relative to the card, '/'-separated. The first command that needs
 access asks for it on the device's screen; answer there. Without --port, the
@@ -326,6 +329,25 @@ class Device:
         self.call(RENAME, path_bytes(a) + path_bytes(b), what=a)
 
 
+def install_dir(dev, src, bar):
+    """An app while it is being written: its directory, unsigned, under its
+    manifest's id. The device reads apps/ again after each file, so the
+    manifest goes last, when the code is already there to be read."""
+    manifest = src / 'manifest.json'
+    code = next((n for n in ('app.elf', 'app.so') if (src / n).is_file()), None)  # app.so: the simulator's
+    if not manifest.is_file() or not code:
+        sys.exit(f'install: {src} needs manifest.json and app.elf')
+    app = json.loads(manifest.read_text()).get('id')
+    if not app:
+        sys.exit(f'install: {manifest} has no "id"')
+    dev.mkdir(f'apps/{app}')
+    for name in (code, 'icon.png', 'manifest.json'):
+        if (src / name).is_file():
+            data = (src / name).read_bytes()
+            dev.write(f'apps/{app}/{name}', data, bar)
+            print(f'\napps/{app}/{name}: {len(data)} bytes, SHA-256 checked', file=sys.stderr)
+
+
 def find_port():
     from serial.tools import list_ports
     ports = [p.device for p in list_ports.comports() if p.vid]
@@ -366,6 +388,8 @@ def main():
             data = dev.read(args[0], bar)
             Path(args[1]).write_bytes(data)
             print(f'\n{len(data)} bytes in {time.monotonic() - t:.1f} s, SHA-256 checked', file=sys.stderr)
+        elif cmd == 'install' and len(args) == 1 and Path(args[0]).is_dir():
+            install_dir(dev, Path(args[0]), bar)
         elif cmd in ('put', 'install') and len(args) == (2 if cmd == 'put' else 1):
             data = Path(args[0]).read_bytes()
             dest = args[1] if cmd == 'put' else f'apps/{Path(args[0]).name}'

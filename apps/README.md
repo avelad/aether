@@ -1,5 +1,7 @@
 # Apps
 
+Writing one, and publishing it here: [APPS-SDK.md](../docs/APPS-SDK.md).
+
 First-party external apps: they run from the microSD
 ([EXTERNAL-APPS.md](../docs/apps/EXTERNAL-APPS.md)) and are released apart from
 Aether, each with its own version, changelog and tag (`app-<id>-v<version>`).

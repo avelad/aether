@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Build an Aether app ELF with a firmware build's own compiler and flags.
 
-usage: build-app.py <sdk_or_build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]... [--i18n <dir>]
+usage: build-app.py <sdk_or_build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]... [--i18n <dir>] [--api M.m]
+
+--api is the API the app is built for, its manifest's "api". Its major must be
+the SDK's and its minor no newer; the descriptor's AETHER_API carries it, and
+every import must be a name that API already had (the table's `since`), so the
+app opens on every system of that major from that minor on. Without --api the
+SDK's own version is the target.
 
 --i18n turns <dir>/<PREFIX>/<lang>.json into <app>_i18n_<PREFIX>.inc beside the
 output, where <app> is the name of <dir>'s parent, as tools/gen-i18n.py does
@@ -25,6 +31,7 @@ device. (The loader refuses it too; this is the earlier, friendlier answer.)
 import csv
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -34,8 +41,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build_flags import flags_for  # noqa: E402
 
-# In the repository, tools/apps/ two levels down; in an SDK, beside sdk.json.
-ROOT = HERE.parents[1] if (HERE.parents[1] / 'sdk/api_symbols.csv').is_file() else HERE
+# In an SDK, beside sdk.json; in the repository, tools/apps/ two levels down.
+# The SDK is asked first: one unpacked inside a checkout must use its own table.
+ROOT = HERE if (HERE / 'sdk.json').is_file() else HERE.parents[1]
 API_CSV = ROOT / 'sdk/api_symbols.csv' if ROOT != HERE else HERE / 'api_symbols.csv'
 # The host's spelling of an API name: the simulator's FreeRTOS shim has
 # functions for what the device's semphr.h writes as macros over the queue
@@ -67,24 +75,34 @@ def main():
     defines = []
     rest = []
     i18n = None
+    target = None
     while args:
         a = args.pop(0)
         if a == '-D':
             defines.append('-D' + args.pop(0))
         elif a == '--i18n':
             i18n = Path(args.pop(0))
+        elif a == '--api':
+            target = parse_api(args.pop(0))
         else:
             rest.append(a)
     if len(rest) < 3:
         sys.exit(__doc__)
     build, out, srcs = Path(rest[0]).resolve(), Path(rest[1]).resolve(), [Path(s).resolve() for s in rest[2:]]
+    sdk_api = sdk_version(build)
+    if target is None:
+        target = sdk_api
+    if target[0] != sdk_api[0] or target[1] > sdk_api[1]:
+        sys.exit(f'{out}: built for API {fmt_api(target)}, but this SDK is API {fmt_api(sdk_api)}: the major '
+                 'must be the same and the minor no newer (docs/APPS-SDK.md §6)')
+    defines += [f'-DAETHER_APP_API_MAJOR={target[0]}', f'-DAETHER_APP_API_MINOR={target[1]}']
     if i18n:
         gen_i18n(i18n, out.parent / 'i18n')
         defines.append(f'-I{out.parent / "i18n"}')
     if (build / 'CMakeCache.txt').is_file() and 'aether_sim' in (build / 'CMakeCache.txt').read_text():
         cc = json.loads((build / 'compile_commands.json').read_text())
         ref = next(e for e in cc if e['file'].endswith('components/os_appload/os_appload.c'))
-        return host(build, out, srcs, defines, ref, shlex.split(ref['command']))
+        return host(build, out, srcs, defines, ref, shlex.split(ref['command']), target)
     gcc, flags, includes, cwd = flags_for(build)
     arch = [f for f in flags if f.startswith(('-march=', '-mabi='))]
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -109,6 +127,7 @@ def main():
         print(f'{out}: imports names outside the app API: {" ".join(outside)}', file=sys.stderr)
         if not os.environ.get('AETHER_APP_ALLOW_OUTSIDE'):
             sys.exit(1)
+    check_since(out, [n for n in imports if n in api], api, target)
     # elf_loader reads the section symbol table, not the dynamic one, and has
     # no use for .dynamic: drop it with the rest of what is not loaded.
     strip = gcc.replace('-gcc', '-strip')
@@ -118,11 +137,42 @@ def main():
 
 
 def api_names():
+    """Every name of the table, with the API version that added it."""
     with API_CSV.open() as f:
-        return {r['name'] for r in csv.DictReader(l for l in f if l.strip() and not l.startswith('#'))}
+        return {r['name']: parse_api(r['since'])
+                for r in csv.DictReader(l for l in f if l.strip() and not l.startswith('#'))}
 
 
-def host(build, out, srcs, defines, ref, argv):
+def parse_api(text):
+    try:
+        major, minor = (int(x) for x in text.split('.'))
+    except ValueError:
+        sys.exit(f'API version {text!r} is not "major.minor"')
+    return major, minor
+
+
+def fmt_api(v):
+    return f'{v[0]}.{v[1]}'
+
+
+def sdk_version(build):
+    """The API an SDK was made for (sdk.json), or the repository's app.h."""
+    if (build / 'sdk.json').is_file():
+        return parse_api(json.loads((build / 'sdk.json').read_text())['api'])
+    text = (ROOT / 'sdk/include/aether/app.h').read_text()
+    return tuple(int(re.search(rf'#define AETHER_API_{k} (\d+)', text).group(1)) for k in ('MAJOR', 'MINOR'))
+
+
+def check_since(out, imports, api, target):
+    """An import newer than the target API would leave a system of that API
+    without the name: the loader would refuse the app, which says it opens."""
+    newer = [f'{n} ({fmt_api(api[n])})' for n in imports if api[n] > target]
+    if newer:
+        sys.exit(f'{out}: built for API {fmt_api(target)} but imports names added later: {" ".join(newer)}; '
+                 'raise the manifest\'s "api"')
+
+
+def host(build, out, srcs, defines, ref, argv, target):
     """The simulator's build: a shared object for dlopen()."""
     redirect = build / 'appload_redirect.h'
     subprocess.run([sys.executable, str(ROOT / 'tools/apps/gen-api-table.py'), str(API_CSV),
@@ -149,13 +199,15 @@ def host(build, out, srcs, defines, ref, argv):
     imports = sorted({l.split()[-1].split('@')[0].removeprefix('_' if darwin else '')
                       for l in nm.stdout.splitlines() if l.strip()})
     # The redirect turns API names into their wrappers; count those as the API.
-    api = api_names() | {l.split()[2] for l in redirect.read_text().splitlines() if l.startswith('#define ')}
+    table = api_names()
+    api = set(table) | {l.split()[2] for l in redirect.read_text().splitlines() if l.startswith('#define ')}
     outside = [n for n in imports if n not in api and HOST_SPELLING.get(n) not in api and not n.startswith('__')
                and n != 'dyld_stub_binder']
     if outside:
         print(f'{out}: imports names outside the app API: {" ".join(outside)}', file=sys.stderr)
         if not os.environ.get('AETHER_APP_ALLOW_OUTSIDE'):
             sys.exit(1)
+    check_since(out, [n for n in imports if n in table], table, target)
     print(f'{out}: {out.stat().st_size} bytes, {len(imports)} imports')
 
 

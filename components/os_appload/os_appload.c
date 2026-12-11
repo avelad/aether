@@ -253,11 +253,13 @@ static bool api_ok(uint32_t api)
     return (api >> 16) == (appload_api_version >> 16) && (api & 0xffff) <= (appload_api_version & 0xffff);
 }
 
-static void newer_needed(lv_obj_t *root, const slot_t *s, uint32_t api)
+static void other_api(lv_obj_t *root, const slot_t *s, uint32_t api)
 {
-    char why[160];
-    snprintf(why, sizeof why, T(A_NEWER), (unsigned)(api >> 16), (unsigned)(api & 0xffff),
-        appload_api_version >> 16, appload_api_version & 0xffff);
+    char why[192];
+    /* Another major either way: an app of an older one needs its own update. */
+    const int key = (api >> 16) < (appload_api_version >> 16) ? A_OLDER : A_NEWER;
+    snprintf(why, sizeof why, T(key), (unsigned)(api >> 16), (unsigned)(api & 0xffff), appload_api_version >> 16,
+        appload_api_version & 0xffff);
     cant_open(root, s, why);
 }
 
@@ -323,7 +325,7 @@ static bool signature_ok(lv_obj_t *root, const slot_t *s)
 static void start(slot_t *s, lv_obj_t *root)
 {
     if (!api_ok(s->m.api)) {
-        newer_needed(root, s, s->m.api);
+        other_api(root, s, s->m.api);
         return;
     }
     if (s->packaged && !signature_ok(root, s)) {
@@ -344,7 +346,7 @@ static void start(slot_t *s, lv_obj_t *root)
         appload_track_end(NULL);
         appload_backend_unload();
         opening_set(NULL);
-        newer_needed(root, s, api);
+        other_api(root, s, api);
         return;
     }
     if (err != APPLOAD_OK || !app->on_create) {

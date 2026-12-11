@@ -30,6 +30,8 @@ jobs:
           fetch-depth: 0
       - name: Shared co-processor components move its version
         run: node tools/ci/check-coproc-paths.mjs "origin/${{ github.base_ref }}" HEAD
+      - name: The app API's table follows its version policy
+        run: node tools/ci/check-api-table.mjs "origin/${{ github.base_ref }}" HEAD
 
   firmware:
     name: firmware (${{ matrix.board }})
@@ -118,8 +120,8 @@ jobs:
         run: test/host/run.sh
       - name: Flasher transfer tests
         run: node --test test/flasher/serial-session.test.mjs
-      - name: Store client tests
-        run: node --test test/store/filesvc.test.mjs
+      - name: Store and CI-check tests
+        run: node --test test/store/*.test.mjs test/ci/*.test.mjs
       - name: Documentation site
         run: node tools/docs/build.mjs --out site --strict
 

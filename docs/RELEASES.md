@@ -181,7 +181,8 @@ Publishing an app also republishes the documentation site (`apps.yml` runs
 ([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)).
 
 Every Aether release carries the SDK of its API (`tools/apps/make-sdk.py`,
-EXTERNAL-APPS §5), so a third party builds against the release they target.
+EXTERNAL-APPS §5), so a third party builds against the release they target
+([APPS-SDK.md](APPS-SDK.md)).
 
 **Secret `AETHER_APP_KEY`:** the Ed25519 secret that signs the packages, 64 hex
 digits. Made once, on a trusted machine, never in CI and never pasted into a

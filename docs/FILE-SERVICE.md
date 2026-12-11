@@ -165,12 +165,16 @@ inside and answers `NOTEMPTY`. Clients delete a tree file by file.
 python3 tools/filesvc/filesvc.py hello
 python3 tools/filesvc/filesvc.py ls apps
 python3 tools/filesvc/filesvc.py install dist/apps/walkie.aeapp
+python3 tools/filesvc/filesvc.py install out/      # an unsigned app directory
 python3 tools/filesvc/filesvc.py get DCIM/photo.jpg photo.jpg
 python3 tools/filesvc/filesvc.py put notes.txt notes.txt
 python3 tools/filesvc/filesvc.py mv a.txt b.txt
 python3 tools/filesvc/filesvc.py rm b.txt
 ```
 
+`install` with a directory copies an app while it is being written:
+`manifest.json`, `app.elf` (or the simulator's `app.so`) and `icon.png` to
+`apps/<id>/`, the id from the manifest, in one connection, the manifest last.
 `--port` names the port (default: the only USB serial port there is). The
 first command that needs access asks for it on the screen. A locked device
 refuses that at once, and opening V1's port restarts the board, which comes

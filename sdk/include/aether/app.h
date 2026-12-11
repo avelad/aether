@@ -31,10 +31,19 @@ extern "C" {
  * minor must not exceed it (sdk/api_symbols.csv carries both). */
 #define AETHER_API_MAJOR 1
 #define AETHER_API_MINOR 0
-#define AETHER_API       ((AETHER_API_MAJOR << 16) | AETHER_API_MINOR)
+
+/* The API the app is built for: its manifest's "api", which build-app.py
+ * passes as AETHER_APP_API_MAJOR/MINOR, so an app that uses only 1.0's names
+ * still opens on a 1.0 system when built with a newer SDK. Without them, this
+ * header's own version. */
+#if defined(AETHER_APP_API_MAJOR) && defined(AETHER_APP_API_MINOR)
+#define AETHER_API ((AETHER_APP_API_MAJOR << 16) | AETHER_APP_API_MINOR)
+#else
+#define AETHER_API ((AETHER_API_MAJOR << 16) | AETHER_API_MINOR)
+#endif
 
 typedef struct {
-    uint32_t api;                      /* AETHER_API, as built */
+    uint32_t api;                      /* AETHER_API: the API the app is built for */
     void (*on_create)(lv_obj_t *root); /* build the UI under root */
     void (*on_destroy)(void);          /* stop and release everything */
     void (*on_resume)(void);           /* optional: a pushed view was popped */

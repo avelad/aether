@@ -25,6 +25,7 @@ history or dates its tests: what changed and when is in the git log.
 
 - [Hardware](HARDWARE.md) — the boards as measured, the LILYGO driver as used, open measurements.
 - [Build and flash](BUILD-AND-FLASH.md) — `npm run build`, the web flasher, and this documentation site.
+- [Writing an app](APPS-SDK.md) — the SDK, building and trying a card app, its limits, API versions, and publishing it here.
 - [File service](FILE-SERVICE.md) — the microSD over USB: the protocol, the line rates, the command line and the web page's Apps and Files tabs.
 - [Releases, versions and CI](RELEASES.md) — release-please, the two version numbers, the pull-request checks and the assets every release carries.
 - [Simulator](../sim/README.md) — the UI on SDL: what it proves, what it cannot, every command.

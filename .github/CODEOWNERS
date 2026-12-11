@@ -1,0 +1,9 @@
+# What decides which code the project's key signs and every device runs:
+# a change here asks the maintainer for review (docs/APPS-SDK.md §7).
+/apps/                            @avelad
+/sdk/                             @avelad
+/tools/apps/                      @avelad
+/components/os_appload/trusted_keys.txt  @avelad
+/release-please-apps-config.json  @avelad
+/.github/workflows/apps.yml       @avelad
+/.github/CODEOWNERS               @avelad

@@ -2,7 +2,8 @@
  *
  * test/host/run_appload_ui.py builds test/apps/probe as host shared objects
  * into a scratch card -- probe (leaks one of everything it can), missing
- * (imports a name outside the API), newer (asks for API 1.9), crasher -- and,
+ * (imports a name outside the API), newer (asks for API 1.9), older (built
+ * for API 0.9, an older major), crasher -- and,
  * for the safe-mode pass, leaves the "opening" mark for crasher with
  * AETHER_SIM_RESET_REASON=panic, as a crash while opening it would. The
  * expectations are what the screen says and what is left over, not what the
@@ -60,7 +61,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("seven apps registered from the card", os_appload_count() == 7);
+    step("eight apps registered from the card", os_appload_count() == 8);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -104,8 +105,16 @@ static int run_appload_test(void)
 
     os_app_open("newer");
     settle(60);
-    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "API 1.9; this one has 1.0") != NULL);
+    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "It needs a newer Aether (API 1.9; this one has 1.0)") != NULL);
     appload_shot("newer");
+    os_app_home();
+    settle(60);
+
+    os_app_open("older");
+    settle(60);
+    step("older: built for an older Aether",
+        sg_contains(lv_screen_active(), "It was built for an older Aether (API 0.9; this one has 1.0)") != NULL);
+    appload_shot("older");
     os_app_home();
     settle(60);
 

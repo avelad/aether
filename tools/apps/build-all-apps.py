@@ -5,7 +5,7 @@ usage: build-all-apps.py <sdk_or_build_dir> <out_dir> [--throwaway-key] [--also 
 
 Each apps/<id>/ (src/*.c, i18n/ when it has one) is checked against release-please-apps-config.json (it must
 have an entry, component app-<id>, and manifest.json's version must equal
-version.txt), its src/*.c are built with build-app.py, and manifest.json,
+version.txt) and must have its page, docs/apps/<ID>.md; its src/*.c are built with build-app.py for the manifest's "api", and manifest.json,
 app.elf and icon.png are packed into <out_dir>/<id>.aeapp, signed with
 AETHER_APP_KEY. --throwaway-key signs with a fresh key instead, for checks
 that only need the packages to build. --also adds a directory laid out the
@@ -35,8 +35,10 @@ def build_one(sdk, src, out_dir, secret, released):
     work = out_dir / 'work' / app
     work.mkdir(parents=True, exist_ok=True)
     i18n = ['--i18n', str(src / 'i18n')] if (src / 'i18n').is_dir() else []
+    if 'api' not in manifest:
+        sys.exit(f'{src}: manifest has no "api"')
     subprocess.run([sys.executable, str(ROOT / 'tools/apps/build-app.py'), str(sdk), str(work / 'app.elf'),
-                    *map(str, sources), *i18n], check=True)
+                    *map(str, sources), *i18n, '--api', manifest['api']], check=True)
     aeapp.check_category(manifest, src / 'manifest.json')
     entries = [('manifest.json', (src / 'manifest.json').read_bytes()), ('app.elf', (work / 'app.elf').read_bytes())]
     if (src / 'icon.png').is_file():
@@ -64,6 +66,9 @@ def main():
         if not entry or entry.get('component') != f'app-{src.name}':
             sys.exit(f'{src}: no "apps/{src.name}" package with component "app-{src.name}" in '
                      'release-please-apps-config.json')
+        page = ROOT / 'docs/apps' / f'{src.name.upper()}.md'
+        if not page.is_file():
+            sys.exit(f'{src}: no {page.relative_to(ROOT)}, the app\'s page (docs/APPS-SDK.md §7)')
         build_one(sdk, src, out_dir, secret, True)
     for src in also:
         build_one(sdk, src.resolve(), out_dir, secret, False)

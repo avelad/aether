@@ -30,7 +30,7 @@ subprocess.run(['cmake', '--build', 'sim/build', '-j', '4'], cwd=root, check=Tru
 probe = root / 'test/apps/probe'
 manifest = json.loads((probe / 'manifest.json').read_text())
 apps = {'probe': ([], 'Probe', '1.0'), 'missing': (['-D', 'PROBE_MISSING'], 'Missing', '1.0'),
-        'newer': ([], 'Newer', '1.9'), 'crasher': ([], 'Crasher', '1.0')}
+        'newer': ([], 'Newer', '1.9'), 'older': ([], 'Older', '0.9'), 'crasher': ([], 'Crasher', '1.0')}
 
 for panel in ('tft', 'amoled'):
     with tempfile.TemporaryDirectory(prefix='aether-appload-') as temporary:
