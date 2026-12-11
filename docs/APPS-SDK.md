@@ -104,6 +104,9 @@ restart ([FILE-SERVICE.md](FILE-SERVICE.md)):
 python3 tools/filesvc/filesvc.py install out/
 ```
 
+This path was followed on V1 with an app written outside the repository and
+built from the SDK tarball alone.
+
 `python3 tools/apps/build-all-apps.py build_t_display_p4 out --throwaway-key`
 builds and packs every app under `apps/` as CI does.
 
