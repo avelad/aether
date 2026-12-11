@@ -1,0 +1,106 @@
+# External apps (apps/, docs/apps/EXTERNAL-APPS.md), released apart from Aether
+# by a release-please of their own (release-please-apps-config.json): one
+# release pull request per app, from the Conventional Commit titles that touch
+# apps/<id>/. Merging one tags app-<id>-v<version>; the jobs below build every
+# app against this commit's SDK, sign the packages with AETHER_APP_KEY and
+# attach each to its release, then publish the site again so the store on
+# GitHub Pages offers it. See docs/RELEASES.md §4.
+name: Apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: apps-release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      paths: ${{ steps.rp.outputs.paths_released }}
+      all: ${{ toJSON(steps.rp.outputs) }}
+    steps:
+      - uses: actions/checkout@v7
+      # release-please has nothing to do before the first app exists.
+      - id: any
+        run: echo "count=$(jq '.packages | length' release-please-apps-config.json)" >> "$GITHUB_OUTPUT"
+      - id: rp
+        if: steps.any.outputs.count != '0'
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-apps-config.json
+          manifest-file: .release-please-apps-manifest.json
+
+  # The signing key lives in the `release` environment, not in the
+  # repository: this job waits there until a required reviewer approves it,
+  # so every package signed with the first-party key has been looked at once
+  # more just before it is signed (RELEASES.md §4).
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.paths != '' && needs.release-please.outputs.paths != '[]'
+    environment: release
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The SDK is made from a V1 build: its headers and flags (make-sdk.py).
+      - name: Build V1
+        shell: bash
+        run: |
+          set -o pipefail
+          node tools/buildsys/build-all.mjs --only t_display_p4 2>&1 | tee build.log
+      - name: Signed packages
+        shell: bash
+        env:
+          AETHER_APP_KEY: ${{ secrets.AETHER_APP_KEY }}
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          python3 tools/apps/make-sdk.py build_t_display_p4 build_sdk
+          python3 tools/apps/build-all-apps.py build_sdk packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apps
+          path: packages/*.aeapp
+          retention-days: 7
+
+  publish:
+    needs: [release-please, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: apps
+          path: packages
+      - name: Attach each package to its app's release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PATHS: ${{ needs.release-please.outputs.paths }}
+          ALL: ${{ needs.release-please.outputs.all }}
+        run: |
+          for path in $(echo "$PATHS" | jq -r '.[]'); do
+            tag=$(echo "$ALL" | jq -r --arg p "$path" '.[$p + "--tag_name"]')
+            gh release upload "$tag" "packages/${path#apps/}.aeapp" --clobber --repo "$GITHUB_REPOSITORY"
+          done
+      # The store on Pages offers each app's newest released package: publish
+      # the site again now that this one is attached. workflow_dispatch is the
+      # one event a workflow's own token may start.
+      - name: Republish the site with this package in the store
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main

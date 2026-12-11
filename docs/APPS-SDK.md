@@ -1,0 +1,192 @@
+# Writing an app for Aether
+
+This is the guide for writing an external app: one that lives on the microSD,
+opens from Home beside the built-in apps, and is published through the Store.
+How the loader, the packages and the signatures work is in
+[EXTERNAL-APPS.md](apps/EXTERNAL-APPS.md); this page is what an author needs.
+
+Every published app is in this repository, under `apps/<id>/`. It reaches
+devices through a pull request: CI builds it, a maintainer reviews it, and its
+release is signed with the project's key, the one every Aether firmware
+trusts (§7). A device opens no package signed by any other key, so there is no
+side door to install from; while an app is being written, it runs unsigned
+from a directory on the card (§4).
+
+## 1. What you need
+
+- **The SDK** of the Aether release you target, `aether-sdk-<api>.tar.gz`,
+  attached to every release. It holds the headers, the compiler flags, the API
+  table and the tools. In a checkout of this repository, a configured V1
+  build (`build_t_display_p4`) stands in for it and gives the same bytes.
+- **The ESP-IDF RISC-V toolchain** on `PATH` (`riscv32-esp-elf-gcc`, as
+  ESP-IDF 5.5.5 installs it). ESP-IDF itself is not needed.
+- **Python 3.**
+- **The simulator**, to try the app without a board: a checkout of this
+  repository and `./sim/run.sh` ([sim/README.md](../sim/README.md)).
+
+## 2. An app's directory
+
+```
+apps/<id>/
+    manifest.json   what the app is (EXTERNAL-APPS §2)
+    version.txt     its version; release-please's from the first release on
+    icon.png        white on transparency, up to 96 px
+    src/*.c         the code; headers beside it
+    i18n/<P>/*.json optional: string tables, one file per language
+```
+
+The `id` is the directory's name: lower-case letters, digits, `_` and `-`.
+The manifest gives the name in the six languages Aether speaks (`en`
+required), a one-line `description`, a `color`, a `category` from
+`sdk/categories.txt` and what hardware it `requires` (EXTERNAL-APPS §6). Its
+`api` is the API the app is built for (§6).
+
+Strings go through tables, as the firmware's do: `i18n/T/en.json`,
+`i18n/T/es.json` and so on become `<id>_i18n_T.inc` at build time, which the
+source includes (`apps/walkie/src/walkie.c` shows the pattern). Every string
+the user sees is in all six languages.
+
+## 3. Writing it
+
+```c
+#include "aether/app.h"
+
+static void on_create(lv_obj_t *root) { /* build the UI under root */ }
+static void on_destroy(void) { /* stop and release everything */ }
+
+static const aether_app_t APP = {
+    .api = AETHER_API,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+};
+AETHER_APP(APP)
+```
+
+An app may call only the names in `sdk/api_symbols.csv`: LVGL, the C library
+subset an app needs, FreeRTOS tasks, queues and delays, NVS, notifications,
+the wake lock and the board queries behind the capabilities. The build fails
+on any other name, and says which.
+
+It is written the way a built-in app is, so the firmware's rules apply:
+
+- [APP-PATTERN.md](APP-PATTERN.md): the lifecycle, fonts that cover every
+  language, text input, what runs on the LVGL task;
+- [UI-DESIGN.md](UI-DESIGN.md): sizes in dp (1 dp = 2 px, so a 48 dp touch
+  target is 96 px), colours, both orientations, both panels.
+
+## 4. Building and trying it
+
+```bash
+python3 aether-sdk-1.0/build-app.py aether-sdk-1.0 out/app.elf apps/<id>/src/*.c \
+    --i18n apps/<id>/i18n --api 1.0
+```
+
+`--api` is the manifest's. **In the simulator**, the same command with
+`sim/build` in place of the SDK builds `app.so`, a host library the
+simulator loads the same way. A directory is the unsigned form of an app, so
+put the three files in the simulator's card:
+
+```
+$AETHER_SIM_SD/apps/<id>/manifest.json
+$AETHER_SIM_SD/apps/<id>/app.so
+$AETHER_SIM_SD/apps/<id>/icon.png
+```
+
+and check it as every screen is checked: `--shot`, `--landscape`,
+`--panel tft`, `--smoke` and `--audit-fonts` ([sim/README.md](../sim/README.md)).
+
+**On a board**, the same directory with `app.elf` goes in `/sdcard/apps/<id>/`.
+Put `app.elf`, `manifest.json` and `icon.png` in one directory, and the file
+service copies it over USB in one connection; the board takes it in without a
+restart ([FILE-SERVICE.md](FILE-SERVICE.md)):
+
+```bash
+python3 tools/filesvc/filesvc.py install out/
+```
+
+This path was followed on V1 with an app written outside the repository and
+built from the SDK tarball alone.
+
+`python3 tools/apps/build-all-apps.py build_t_display_p4 out --throwaway-key`
+builds and packs every app under `apps/` as CI does.
+
+## 5. Limits
+
+- **One app at a time.** Its code is loaded into PSRAM when its tile opens and
+  unloaded when it closes; Walkie, a 47.5 KB ELF, loads in about 80 ms.
+- **Not isolated.** An app runs with the firmware's privileges. What it forgets
+  to release is released after `on_destroy`: heap blocks, tasks, queues,
+  LVGL timers and async calls, objects on the top and system layers, files,
+  NVS handles and wake locks, up to the counts in EXTERNAL-APPS §7. A crash
+  while it opens pauses it (EXTERNAL-APPS §8).
+- **Task stacks are internal RAM.** Keep them as small as measurement allows:
+  the internal heap is what the radios and the display share.
+- **Hardware is a capability.** An app that `requires` something is not on Home
+  where that is absent (EXTERNAL-APPS §6). Radios on shared buses follow the
+  firmware's locking rules ([AGENTS.md](../AGENTS.md), the landmines).
+
+## 6. API versions
+
+The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
+`sdk/api_symbols.csv` says in which version each name came (`since`).
+
+- **A minor adds names.** The table only grows, and a new name's `since` is
+  the new version. A firmware of API 1.3 opens every app built for 1.0 to 1.3.
+- **A major removes or changes names.** Removing a name, or changing a
+  function's signature or a structure an app sees, starts a new major at
+  minor 0. A firmware opens only apps of its own major: an app built for 1.x
+  is refused by a 2.x firmware, with a screen that says which API it needs.
+- **An app is built for the oldest API it can use.** Its manifest's `api` is
+  that version, and the build passes it to the descriptor's `AETHER_API`. The
+  build refuses an `api` newer than the SDK's, of another major, or older
+  than a name the app imports, so an app opens on every firmware its manifest
+  says it does.
+- **A major moves every app with it.** The pull request that starts a new
+  major rebuilds and raises the `api` of every app under `apps/` in the same
+  change, and each app's release follows. A device that keeps the old firmware
+  keeps the apps it has; the Store shows the new releases as needing a newer
+  Aether.
+
+`tools/ci/check-api-table.mjs` checks the table against the version on every
+pull request: a name added without a new minor, a name removed without a new
+major, a `since` that is not the new version, a kept name whose `since`
+changes, or a version that goes down. A changed signature is not visible in
+the table; review is what catches it.
+
+## 7. Publishing
+
+An app is published by a pull request to this repository that adds
+`apps/<id>/`. Its title is a Conventional Commit scoped to the app
+(`feat(<id>): add …`, [AGENTS.md](../AGENTS.md)), and it carries:
+
+- `apps/<id>/`, laid out as in §2, with `version.txt` and the manifest's
+  `version` both at the first version (`0.1.0` or `1.0.0`);
+- an entry in `release-please-apps-config.json`: `"apps/<id>"` with component
+  `app-<id>`, `initial-version` the first version, and the manifest's
+  `$.version` as an extra file (Walkie's is the model);
+- `docs/apps/<ID>.md`, the app's page: what it does, what it needs, what it
+  does not do, and what was checked and on which board
+  ([apps/README.md](apps/README.md) lists every app);
+- simulator screenshots in the pull request: portrait and landscape, both
+  panels.
+
+**CI** builds the firmware and the SDK from the pull request's own commit,
+then builds and packs every app with a throwaway key
+(`tools/apps/build-all-apps.py`), which refuses an app with no release-please
+entry, versions that differ, no `api`, an `api` the SDK cannot build for, an
+import outside the API or newer than the `api`, an unknown `category`, or no
+`docs/apps/<ID>.md`. Its pull request sees no signing key.
+
+**Review** reads the code with the firmware's own care. `.github/CODEOWNERS`
+asks the maintainer for it on any change to `apps/`, `sdk/`, `tools/apps/`,
+the trusted keys or the apps workflow. An app is not
+isolated, so the reviewer looks at what it does with the radios, the card,
+the network and the user's data, not only at whether it builds.
+
+**Release.** Once merged, release-please opens the app's release pull
+request; merging that tags `app-<id>-v<version>`. The signing job then waits
+in the `release` environment for a maintainer's approval, signs the package
+with the project's key, attaches it to the release, and publishes the site
+again, so the Store on GitHub Pages offers it ([RELEASES §4](RELEASES.md)).
+Later changes are pull requests too, and every one that touches `apps/<id>/`
+with a `feat` or `fix` makes its next release.

@@ -195,7 +195,8 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
   pins it. Files are identified by their header (`components/fw_image`), never by name;
   each P4 image carries `aether_fw_desc_t` (board + carried co-processor). Rollback is on,
   so the running image must be confirmed — `os_update_boot()` does it once the shell is up.
-- The user-facing web flasher is `npm run flasher` (`docs/BUILD-AND-FLASH.md`).
+- The user-facing device page (flasher, apps, card files) is `npm run web`
+  (`docs/BUILD-AND-FLASH.md` §2).
 - **Flashing speed is not console speed.** On the measured V1 USB-UART bridge
   `1a86:55d3`, CLI stub writes passed through **3000000** (`idf.py -b 3000000`),
   but CLI reads above **230400** failed — on the stream's first data packet, not
@@ -246,7 +247,11 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 ## Repo layout
 
-- `components/app_*` — the apps. `components/os_*` — the shell/services the apps sit on
+- `apps/<id>/` — external apps (Walkie): built against the app SDK, loaded from
+  `/apps` on the microSD, released apart with their own release-please; they
+  may call only `sdk/api_symbols.csv` (`docs/apps/EXTERNAL-APPS.md`). Writing
+  and publishing one, and the API's version rules: `docs/APPS-SDK.md`.
+- `components/app_*` — the built-in apps. `components/os_*` — the shell/services the apps sit on
   (`os_ui`, `os_core`, `os_input`, `os_i18n`, `os_store`, `os_notify`, …).
   `components/svc_*` — background services (`svc_mesh`, `svc_scan`, `svc_gnss`, …).
 - `components/board` — board HAL (display, touch, NFC, power). `BOARD_IS_BASE` (V1
@@ -306,6 +311,12 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   monitor stays attached for hours with the UI running. Keep
   log floods off the LVGL task: UART output costs ~87 µs a character whether or not
   anyone listens.
+- **`uart_read_bytes()` returns only when it has the length asked for, or at
+  the timeout.** Asking for a buffer's worth holds a short request for the
+  whole timeout: wait for one byte, then take what is buffered
+  (`filesvc_uart.c`). Above ~1 Mbaud also lower the RX FIFO threshold
+  (`uart_set_rx_full_threshold`): the driver's 120 of 128 bytes leaves 27 µs at
+  3 Mbaud, and long writes lose bytes (measured on V1).
 - **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
   rotation angle.
 
@@ -405,9 +416,11 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 (board facts, driver history), `ENGINEERING-NOTES.md` (cross-cutting lessons).
 Building: `BUILD-AND-FLASH.md`, `RELEASES.md` (versions, CI, release assets),
 `sim/README.md`. Apps and UI:
-`APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
-`WIFI.md`. **One document per app lives in `docs/apps/`**: `README.md` (every
+`APP-PATTERN.md`, `UI-DESIGN.md`, `APPS-SDK.md` (writing and publishing a card app). System: `COPROCESSOR.md`, `SCANNERS.md`,
+`WIFI.md`, `FILE-SERVICE.md` (the card over USB, the web page's Apps and
+Files tabs). **One document per app lives in `docs/apps/`**: `README.md` (every
 app and its on-screen limits), `TRAFFIC.md`, `MESHTASTIC.md`, `NFC.md`,
-`SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md` — a new app-specific doc goes there.
+`SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md`, `EXTERNAL-APPS.md` (apps from the card) — a new
+app-specific doc goes there.
 Code cites `COPROCESSOR §n` / `SCANNERS §n` by number — keep the numbering
 stable.

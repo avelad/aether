@@ -4,6 +4,7 @@
 //   npm run docs:build
 //   npm run docs:build -- --base /aether/ --repo https://github.com/avelad/aether --out site
 //   npm run docs:build -- --firmware <dir>
+//   npm run docs:build -- --apps <dir>
 //
 // --base defaults to "/" (a user or custom-domain site); a project site needs
 // "/<repository>/". --repo is where links into the code point (default
@@ -13,17 +14,22 @@
 // Every page reachable from the home page and docs/README.md is written, with
 // the images and files those pages reference. See docs/BUILD-AND-FLASH.md §3.
 //
-// The web flasher goes to flasher/, with esptool-js and spark-md5 beside it.
-// --firmware names a dist/-shaped directory (manifest.json and the parts it
-// lists, plus update.json) to publish as flasher/firmware/: the workflow
-// passes the newest GitHub release's, which is what the page then writes.
+// The device page (tools/web: flasher, app store and file manager in tabs)
+// goes to device/, with esptool-js and spark-md5 beside it. --firmware names a
+// dist/-shaped directory (manifest.json and the parts it lists, plus
+// update.json) to publish as device/firmware/: the workflow passes the newest
+// GitHub release's, which is what the flasher then writes. --apps names a
+// directory of .aeapp packages for the store's catalogue (the workflow passes
+// the newest release of each app); without it the catalogue is empty and the
+// page still installs a package from a file.
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createSite, htmlPath, ROOT, PUBLIC, LOGO } from "./site.mjs";
+import { buildCatalog, catalogText } from "../web/catalog.mjs";
 
 function parseArgs(argv) {
-  const o = { base: "/", repo: process.env.AETHER_REPO_URL ?? "https://github.com/avelad/aether", branch: "main", out: "site", strict: false, firmware: null };
+  const o = { base: "/", repo: process.env.AETHER_REPO_URL ?? "https://github.com/avelad/aether", branch: "main", out: "site", strict: false, firmware: null, apps: null };
   for (let i = 0; i < argv.length; i++) {
     const [k, v] = argv[i].includes("=") ? argv[i].split(/=(.*)/s) : [argv[i], argv[i + 1]];
     const take = () => (argv[i].includes("=") ? v : (i++, v));
@@ -33,6 +39,7 @@ function parseArgs(argv) {
     else if (k === "--out") o.out = take();
     else if (k === "--strict") o.strict = true;
     else if (k === "--firmware") o.firmware = take();
+    else if (k === "--apps") o.apps = take();
     else {
       console.error(`Unknown argument: ${argv[i]}`);
       process.exit(1);
@@ -88,30 +95,40 @@ for (const a of site.assets) {
   copyFileSync(path.join(ROOT, a), path.join(OUT, a));
 }
 
-// The flasher: the same files `npm run flasher` serves, minus its proxy and
-// its local dist/.
-const FLASHER = path.join(OUT, "flasher");
-cpSync(path.join(ROOT, "tools", "flasher", "public"), FLASHER, { recursive: true });
-mkdirSync(path.join(FLASHER, "vendor"), { recursive: true });
+// The device page — one connection; System (versions, updates, the
+// flasher), Apps and Files in tabs — at
+// device/: the files `npm run web` serves, minus its proxy and its local
+// dist/. flasher/ stays as a redirect to System, for the links already out.
+const DEVICE = path.join(OUT, "device");
+cpSync(path.join(ROOT, "tools", "web", "public"), DEVICE, { recursive: true });
+mkdirSync(path.join(DEVICE, "flasher", "vendor"), { recursive: true });
 for (const [from, to] of [
-  ["node_modules/esptool-js/bundle.js", "vendor/esptool-js.js"],
-  ["node_modules/spark-md5/spark-md5.js", "vendor/spark-md5.js"],
+  ["node_modules/esptool-js/bundle.js", "flasher/vendor/esptool-js.js"],
+  ["node_modules/spark-md5/spark-md5.js", "flasher/vendor/spark-md5.js"],
 ]) {
   if (!existsSync(path.join(ROOT, from))) {
     console.error(`${from} is missing: run npm ci first.`);
     process.exit(1);
   }
-  copyFileSync(path.join(ROOT, from), path.join(FLASHER, to));
+  copyFileSync(path.join(ROOT, from), path.join(DEVICE, to));
 }
-copyFileSync(LOGO, path.join(FLASHER, "logo.svg"));
+copyFileSync(LOGO, path.join(DEVICE, "logo.svg"));
 if (opts.firmware) {
   const src = path.resolve(opts.firmware);
   if (!existsSync(path.join(src, "manifest.json"))) {
     console.error(`--firmware ${opts.firmware}: no manifest.json there`);
     process.exit(1);
   }
-  cpSync(src, path.join(FLASHER, "firmware"), { recursive: true });
+  cpSync(src, path.join(DEVICE, "firmware"), { recursive: true });
 }
+const { catalog, files } = buildCatalog(opts.apps ? path.resolve(opts.apps) : path.join(OUT, ".no-apps"));
+write(path.join("device", "catalog.json"), JSON.stringify(catalog));
+write(path.join("device", "catalog.txt"), catalogText(catalog));
+for (const [rel, data] of Object.entries(files)) write(path.join("device", rel), data);
+write(path.join("flasher", "index.html"),
+  '<!doctype html><meta charset="utf-8"><title>Aether</title>' +
+  '<script>location.replace("../device/" + (location.hash || "#system"))</script>' +
+  '<a href="../device/#system">Aether</a>');
 
 // Links: a missing file, or a heading anchor the target page does not have.
 const broken = [];
@@ -127,4 +144,5 @@ if (broken.length) {
 }
 
 console.log(`Docs site: ${done.size} pages and ${site.assets.size} files -> ${path.relative(ROOT, OUT)}/ (base ${opts.base})`);
-console.log(`Flasher: flasher/${opts.firmware ? `, writing ${opts.firmware}` : ", no firmware (no release yet)"}`);
+console.log(`Store: device/, ${catalog.apps.length} app(s)${opts.apps ? ` from ${opts.apps}` : ""}`);
+console.log(`Flasher: device/${opts.firmware ? `, writing ${opts.firmware}` : ", no firmware (no release yet)"}`);

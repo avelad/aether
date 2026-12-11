@@ -1170,6 +1170,47 @@ static void test_sta_join(void)
         "the largest join fills RID_LINK_STA_JOIN_MAX exactly");
 }
 
+/* The peripheral record and the bond list, against bytes written out by hand
+ * from the layout in rid_link.h, not from what the encoder produces. */
+static void test_periph(void)
+{
+    const rid_link_periph_t p = {
+        .state = RID_LINK_PERIPH_PASSKEY,
+        .why = RID_LINK_PERIPH_WHY_NONE,
+        .addr_type = 1,
+        .addr = {0xc0, 0x11, 0x22, 0x33, 0x44, 0x55},
+        .bonded = 0,
+        .passkey = 482917, /* 0x00075E65 */
+        .mtu = 247,        /* 0x00F7 */
+        .name = "Aether 3F2A",
+    };
+    static const uint8_t want[] = {3, 0, 1, 0xc0, 0x11, 0x22, 0x33, 0x44, 0x55, 0, 0x65, 0x5e, 0x07, 0x00, 0xf7, 0x00, 'A', 'e',
+        't', 'h', 'e', 'r', ' ', '3', 'F', '2', 'A'};
+    uint8_t buf[64];
+    const size_t n = rid_link_periph_encode(&p, buf, sizeof buf);
+    CHECK(n == sizeof want && memcmp(buf, want, n) == 0, "periph record: the bytes of the layout");
+    rid_link_periph_t got;
+    CHECK(rid_link_periph_decode(want, sizeof want, &got), "periph record decodes");
+    CHECK(got.passkey == 482917 && got.mtu == 247 && strcmp(got.name, "Aether 3F2A") == 0 && got.addr[0] == 0xc0,
+        "periph record: passkey, name and address");
+    CHECK(!rid_link_periph_decode(want, RID_LINK_PERIPH_HDR - 1, &got), "a short periph record is refused");
+    uint8_t longer[RID_LINK_PERIPH_HDR + RID_LINK_PERIPH_NAME_MAX + 1] = {0};
+    CHECK(!rid_link_periph_decode(longer, sizeof longer, &got), "a name past 29 bytes is refused");
+    CHECK(rid_link_periph_encode(&p, buf, RID_LINK_PERIPH_HDR + 10) == 0, "too small a buffer: nothing written");
+
+    const rid_link_bond_t b[2] = {{0, {1, 2, 3, 4, 5, 6}}, {1, {0xc1, 0xb2, 0xa3, 0x94, 0x85, 0x76}}};
+    static const uint8_t bw[] = {2, 0, 1, 2, 3, 4, 5, 6, 1, 0xc1, 0xb2, 0xa3, 0x94, 0x85, 0x76};
+    const size_t bn = rid_link_bonds_encode(b, 2, buf, sizeof buf);
+    CHECK(bn == sizeof bw && memcmp(buf, bw, bn) == 0, "bond list: the bytes of the layout");
+    rid_link_bond_t gb[RID_LINK_BOND_MAX];
+    CHECK(rid_link_bonds_decode(bw, sizeof bw, gb, RID_LINK_BOND_MAX) == 2 && gb[1].type == 1 && gb[1].addr[5] == 0x76,
+        "bond list decodes");
+    CHECK(rid_link_bonds_decode(bw, sizeof bw - 1, gb, RID_LINK_BOND_MAX) == -1, "a list shorter than its count is refused");
+    const uint8_t none[] = {0};
+    CHECK(rid_link_bonds_decode(none, 1, gb, RID_LINK_BOND_MAX) == 0, "an empty list is zero peers");
+    CHECK(rid_link_bonds_decode(bw, sizeof bw, gb, 1) == -1, "more peers than the caller has room for is refused");
+}
+
 int main(void)
 {
     test_crc();
@@ -1186,6 +1227,7 @@ int main(void)
     test_rx_block_matches_byte();
     test_fast_paths_match_reference();
     test_sta_join();
+    test_periph();
 
     if (fails) {
         printf("%d FAILED\n", fails);

@@ -92,6 +92,12 @@ jobs:
           cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O1 -I components/fw_image/include \
              test/host/test_fw_release.c components/fw_image/fw_release.c -o fw_release_test
           AETHER_RELEASE_DIR=release ./fw_release_test
+      # The app SDK this firmware's API is built against (docs/apps/EXTERNAL-APPS.md §5).
+      - name: App SDK
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          python3 tools/apps/make-sdk.py build_t_display_p4 build_sdk --tar release/
       - uses: actions/upload-artifact@v7
         with:
           name: release

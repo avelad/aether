@@ -263,6 +263,22 @@ void coproc_on_sta(coproc_sta_cb cb);
  * link task for exactly that reason. */
 bool coproc_gatt_request(uint8_t op, const void *arg, size_t arglen);
 
+/* --- the management peripheral (RID_LINK_MSG_PERIPH, _PERIPH_DATA) ---------
+ *
+ * Its state changes and the file-service bytes a peer writes, delivered from
+ * inside the link owner's pump like the other sinks. */
+typedef void (*coproc_periph_cb)(const rid_link_periph_t *p);
+typedef void (*coproc_periph_data_cb)(const uint8_t *data, size_t len);
+void coproc_on_periph(coproc_periph_cb state, coproc_periph_data_cb data);
+
+/* Bytes for the peer, at most RID_LINK_BODY_MAX. The link owner only. */
+bool coproc_periph_send(const uint8_t *data, size_t len);
+
+/* RID_LINK_REQ_PERIPH_* and RID_LINK_REQ_BOND_*: false for a refusal and for
+ * a co-processor too old to answer. `out`/`outlen` take the RSP's bytes.
+ * The link owner only. */
+bool coproc_periph_request(uint8_t op, const void *arg, size_t arglen, uint8_t *out, size_t *outlen);
+
 #ifdef __cplusplus
 }
 #endif

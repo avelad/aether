@@ -1,0 +1,309 @@
+# File service
+
+The microSD card of a running device, from a computer or a phone, over the
+USB serial port or Bluetooth LE: browse, copy both ways, rename, delete, and
+install apps. Every client speaks the same protocol: the web page (an app
+store and a file manager, beside the flasher), the command line, and the
+simulator's pseudo-terminal. Nothing on the card is reachable until the person
+allows it **on the device**: by answering a question for the cable, by opening
+the Bluetooth connection screen for Bluetooth.
+
+The device side is `components/os_filesvc`, a task started at boot
+(`os_filesvc_start()`, after the lock screen exists).
+
+## 1. Access
+
+`HELLO` answers without access: board, firmware version, whether there is a
+card and its space, the app API and capabilities, the line rates. Every other
+request but `ACCESS` and `BAUD` is refused until access is granted.
+
+Over the cable, `ACCESS` opens a question on the device, a centred card with
+**Allow** and **Deny**:
+
+- Only the person answers. **Deny** or a tap outside the card is a no. If
+  anything else closes the card (the shell starting up, another modal, Esc),
+  it is not an answer: the question comes back once the screen has no other
+  modal.
+- A locked device refuses at once (`LOCKED`), and locking while the question
+  is up ends it with `LOCKED`. The question gives up after 60 s.
+- Granted access ends when the device locks, and after 10 minutes without a
+  request.
+- Each request counts as activity, at most once a second, so the screen does
+  not time out and lock in the middle of a long copy. The timeout counts again
+  from the last request.
+
+**Over Bluetooth, `ACCESS` asks nothing.** The tunnel exists only while the
+person has the connection screen open on the unlocked device, and the peer
+either typed the pairing code shown there or was remembered from doing so:
+that is the consent the question asks for. Access ends with the encrypted
+link, on a lock, and after 10 minutes without a request. The connection screen
+keeps the screen on while it is open.
+
+**One session at a time.** The serial port and the Bluetooth tunnel each have
+a task and a parser; requests are handled one at a time, and each answer goes
+back through the port its request came in on. Access belongs to the port that
+was allowed: the other one is refused (`ACCESS`) until it asks, and asking
+moves the session and ends a transfer in progress.
+
+## 2. Transports and line rate
+
+| Where | Port |
+|---|---|
+| T-Display-P4 V1 | UART0, the console, behind the board's CH343 USB bridge (`1a86:55d3`) |
+| V2, AIR | UART0, as on V1; the USB-Serial/JTAG port is not a transport yet |
+| Every board | Bluetooth LE, through the co-processor's management peripheral |
+| Simulator | a pseudo-terminal (§6) |
+
+**Bluetooth** ([COPROCESSOR §7.4](COPROCESSOR.md)) carries the same frames over
+two GATT characteristics: the client writes requests to RX and subscribes to
+TX for the answers. On the device, Settings › Bluetooth › Connect a computer
+or phone makes it visible for 5 minutes as `Aether XXXX`, shows the pairing
+code, then the peer's name and the file being received; leaving the screen
+disconnects. The first connection pairs with the six digits shown; a
+remembered peer reconnects without them, and only while that screen is open.
+The same page lists the remembered peers by the name each gave when it
+connected, with **Forget** on each and **Forget all**. There is no line rate:
+`HELLO` lists no `bauds` and `BAUD` is refused; instead it carries `mtu`, the
+connection's ATT MTU. The page writes its first requests with response, in
+512-byte pieces; once `HELLO` names the MTU it writes without response in
+slices of MTU − 3, one after another. Measured on V1 from Chrome on macOS
+(MTU 247, 251-byte packets, 2M PHY, 30 ms interval granted): copies to the
+card at about 30 KB/s. The browser sets that pace: the co-processor forwards
+each write as it arrives and the P4 writes a 4 KB chunk to the card in about
+7 ms, and keeping several writes in flight from the page sent no more.
+
+On the P4, `svc_periph` holds the peripheral's state and two 32 KB stream
+buffers; whichever task owns the `rid_link` (svc_scan's link task, or the
+network worker while the station is up) sends what is queued and polls every
+10 ms while a session is open.
+
+`filesvc_uart.c` installs the UART0 driver (16 KB in, 8 KB out) and moves the
+console onto it, so log lines and frames share one writer and a frame,
+written in one call, never has a log line inside it. Text between frames is
+the console; clients show it or skip it.
+
+**Opening the port restarts a V1**: the bridge pulses RTS, which holds EN low,
+as the port opens. Clients open it with DTR and RTS released and ask `HELLO`
+for up to 30 s while it boots.
+
+**Every link starts at 115200** and the client moves it with `BAUD`:
+
+| Rate | Write | Read |
+|---|---|---|
+| 460800 | 45 KiB/s | 39 KiB/s |
+| 921600 | 89 KiB/s | 72 KiB/s |
+| 1500000 | 143 KiB/s | 104 KiB/s |
+| 3000000 | 280 KiB/s | 162 KiB/s |
+
+Measured on V1 (`5C84308131`) with the UI, the co-processor's log stream and
+the mesh service running: one random MiB written and read back by
+`tools/filesvc/filesvc.py`, SHA-256 checked, byte-identical. A write keeps
+three requests in flight; a read waits for each answer, which is why it is
+slower. 2000000 lost a request in its only run and is not offered.
+
+These rates hold because the driver moves the 128-byte RX FIFO into its buffer
+when it holds 32 bytes (`uart_set_rx_full_threshold`). At the driver's default
+of 120, 8 bytes of headroom is 27 µs at 3 Mbaud, and a late interrupt loses a
+byte of every long write.
+
+`BAUD` takes a rate and a flag:
+
+- The device answers at the old rate, waits for the answer to leave, and
+  switches.
+- A new rate must be heard (a whole frame) within 5 s, or the device goes
+  back to 115200. It also goes back after 30 s without a frame, so a client
+  that left, or a rate that does not work, never leaves the port deaf to the
+  next client, which starts at 115200.
+- **`BAUD_NEXT_START`** also stores the rate in NVS (`filesvc/next_baud`) for
+  the next start: the device listens at it from boot for 30 s, and the key is
+  erased as soon as a frame is heard. This is for WebSerial, which changes
+  speed only by closing and reopening the port, and on V1 reopening resets the
+  board.
+
+The Python client changes the open port's speed in place (pyserial) and asks
+for 115200 again before closing. The web page asks for the rate with
+`BAUD_NEXT_START`, reopens the port at it, and if `HELLO` does not answer in
+20 s it reopens at 115200 and remembers that rate as failed in the browser
+(`localStorage`), so the next connection tries the next one. While the page
+sits idle above 115200 it sends a `HELLO` every 10 s.
+
+## 3. Frames
+
+```
+0x00  COBS( 'A' 'F' type seq payload crc32 )  0x00
+```
+
+- **COBS** (Cheshire and Baker) keeps 0x00 out of the body, so a 0x00 always
+  ends a frame and a reader joins the stream anywhere.
+- `type` is the request; its answer carries the same type with 0x80 set.
+  `seq` is the client's, echoed, so a client may send several requests before
+  the first answer and match them up.
+- `crc32` is IEEE 802.3, little-endian, over magic, type, seq and payload. A
+  frame that fails it is dropped.
+- A body holds at most 4096 bytes of file data plus 512 of the rest
+  (`filesvc_proto.h`). Integers are little-endian. A path is one length byte
+  and up to 200 bytes of UTF-8, relative to the card, `/`-separated, with no
+  empty, `.` or `..` part and none of `\ : * ? " < > |`; `""` is the root
+  where a request allows it.
+
+`test/host/test_filesvc_proto.c` checks the C side against COBS reference
+vectors, the CRC check value `0xCBF43926`, framing and the path rule;
+`test/store/filesvc.test.mjs` checks the JavaScript client against the same
+vectors and against an in-memory device.
+
+## 4. Requests
+
+| Type | Request | Payload | Answer after the status |
+|---|---|---|---|
+| 0x01 | `HELLO` | — | u16 protocol, u16 data max, u8 access, JSON |
+| 0x02 | `ACCESS` | — | — (§1) |
+| 0x10 | `LIST` | path, u32 first | u8 more, u16 count, entries: u8 flags (1 = dir), u32 size, u32 mtime, name |
+| 0x11 | `STAT` | path | flags, size, mtime |
+| 0x12 | `READ` | path, u32 offset, u16 length | the bytes |
+| 0x13 | `PUT_BEGIN` | path, u32 size | — |
+| 0x14 | `PUT_DATA` | u32 offset, bytes | — |
+| 0x15 | `PUT_END` | 32-byte SHA-256 | — |
+| 0x16 | `DELETE` | path | — (a file, or an empty directory) |
+| 0x17 | `MKDIR` | path | — (an existing directory is fine) |
+| 0x18 | `RENAME` | path, path | — (refused over an existing target) |
+| 0x19 | `HASH` | path | 32-byte SHA-256 |
+| 0x1A | `BAUD` | u32 rate, u8 flags | — (§2) |
+
+The first payload byte of every answer is the status: `OK` 0, `ACCESS` 1,
+`NOTFOUND` 2, `EXISTS` 3, `IO` 4, `REQUEST` 5, `NOCARD` 6, `HASH` 7,
+`NOTEMPTY` 8, `STATE` 9, `LOCKED` 10, `DENIED` 11, `UNKNOWN` 12 (a request
+type this firmware does not have).
+
+`HELLO`'s JSON:
+
+```json
+{"board": "v1", "version": "1.0.0", "card": true, "total": 255908511744,
+ "free": 26189922304, "baud": 115200, "bauds": [115200, 460800, 921600, 1500000, 3000000],
+ "api": "1.0", "caps": ["audio", "gps", "haptic", "internet", "mic"]}
+```
+
+Over Bluetooth `baud` and `bauds` are absent and `mtu` (the ATT MTU, §2) is
+there.
+
+**A write is atomic.** `PUT_BEGIN` opens `<path>.part`; `PUT_DATA` must come in
+order; `PUT_END` carries the SHA-256 of the whole file, and only when what
+arrived matches it does the device replace `<path>`. A cable pulled halfway, or a byte the line
+changed, leaves the old file, never half of a new one where the loader would
+find it. A `PUT_END` before the last byte discards `<path>.part` and answers
+`STATE`: that is how a client cancels a write.
+
+**A change under `apps/`** (a write, delete or rename) reads the card's apps
+again (`os_appload_rescan()`), so Home shows an installed or removed app
+without a restart.
+
+FAT refuses a directory with something in it as "denied"; `DELETE` looks
+inside and answers `NOTEMPTY`. Clients delete a tree file by file.
+
+## 5. Command line
+
+`tools/filesvc/filesvc.py` (Python 3, pyserial):
+
+```bash
+python3 tools/filesvc/filesvc.py hello
+python3 tools/filesvc/filesvc.py ls apps
+python3 tools/filesvc/filesvc.py install dist/apps/walkie.aeapp
+python3 tools/filesvc/filesvc.py install out/      # an unsigned app directory
+python3 tools/filesvc/filesvc.py get DCIM/photo.jpg photo.jpg
+python3 tools/filesvc/filesvc.py put notes.txt notes.txt
+python3 tools/filesvc/filesvc.py mv a.txt b.txt
+python3 tools/filesvc/filesvc.py rm b.txt
+```
+
+`install` with a directory copies an app while it is being written:
+`manifest.json`, `app.elf` (or the simulator's `app.so`) and `icon.png` to
+`apps/<id>/`, the id from the manifest, in one connection, the manifest last.
+`--port` names the port (default: the only USB serial port there is). The
+first command that needs access asks for it on the screen. A locked device
+refuses that at once, and opening V1's port restarts the board, which comes
+up locked when a lock is set; so the client says so and asks again every 2 s
+for up to 5 minutes, until the device is unlocked. `--baud auto`, the
+default, moves to the fastest rate that answers; `--baud 115200` stays.
+
+## 6. In the simulator
+
+`AETHER_SIM_FILESVC=<path>` makes the simulator open a pseudo-terminal and
+link `<path>` to it; any client opens that path as it would the board's port.
+The card is the simulator's (`AETHER_SIM_SD`). A terminal has no line rate, so
+`BAUD` is accepted and changes nothing, and the negotiation runs as on a
+board. `--click-wait <label>` answers the access question from a script
+(sim/README.md).
+
+```bash
+AETHER_SIM_FILESVC=/tmp/aether-tty ./sim/build/aether_sim
+python3 tools/filesvc/filesvc.py --port /tmp/aether-tty ls
+```
+
+## 7. The web page
+
+The device page (`tools/web/public/`) connects once, from the bar at its
+top: `HELLO` names the board, its Aether version and its card, and the line
+rate moves (§2). The bar asks for access when a tab needs it. Three tabs use
+that connection: **System**, the installed and newest Aether, installing it
+and a first install, with the full flasher under Advanced
+([BUILD-AND-FLASH §2](BUILD-AND-FLASH.md#2-the-web-flasher)); **Apps**; and
+**Files**. When Aether or an app on the card is behind, the page offers to
+update everything. It is on GitHub Pages at `device/` and locally with:
+
+```bash
+npm run web                         # catalogue from dist/apps/
+npm run web -- --apps <dir>         # another directory of .aeapp packages
+```
+
+The bar offers **Connect by USB** where the browser has WebSerial (Chromium
+on a computer) and **Connect over Bluetooth** where it has Web Bluetooth
+(Chromium on a computer and on Android; not iOS). Over Bluetooth the page asks
+the browser for a device advertising the service, connects, waits up to 90 s
+for `HELLO` (the first time, the person types the pairing code meanwhile), and
+takes access without a button. Writes are retried while the browser is busy,
+so the stream has no holes (§2).
+
+- **Apps.** Allowing access lists what is in `apps/`: packages by their
+  manifest, read from the package's head, and development directories by
+  their `manifest.json`. The catalogue shows each app's name, version,
+  description, category chip and required capabilities, marks those the
+  device lacks, and installs or updates. A catalogue download is checked
+  against its SHA-256. A package from a file is verified in the browser
+  (Ed25519 by WebCrypto), with a warning when the key is not one the firmware
+  trusts. The categories are `sdk/categories.txt`; an id the page does not
+  know is shown as it is.
+- **Files.** Folders first, then files, with size and date: open a folder,
+  go up by the breadcrumbs, upload by button or by dropping files on the
+  folder, download, rename, make a folder, delete (a folder with everything
+  in it, after asking). Images, audio and text (the card's own formats among
+  them: `.sub`, `.nfc`, `.ir`, settings, logs) open in a viewer over the page
+  without saving; text shows its first megabyte. Names the card cannot hold
+  are refused before anything is sent, and an upload over an existing file
+  asks first. Changes run one after another, in the order asked; reading a
+  folder does not wait for them, so browsing goes on during a copy, and an
+  upload keeps the folder it was dropped on.
+- **Progress and Cancel.** A copy, a download, a view or an install shows its
+  bytes, percentage and speed, and **Cancel**. A cancelled download stops
+  asking for chunks. A cancelled upload stops sending and ends with a
+  `PUT_END` before the last byte, which the device answers `STATE` after
+  discarding `<path>.part`: the card keeps the file it had.
+
+**The catalogue** is built by `tools/web/catalog.mjs` from a directory of
+packages: one `catalog.json` (format 1) with each app's manifest fields, file,
+icon, size, SHA-256 and signer, and the trusted keys and categories, and
+`catalog.txt`, the same for the device's Store in `key=value` lines
+([STORE.md](apps/STORE.md#1-the-catalogue)). The local server makes both on
+every request; the site's build makes them from the newest release of each app
+(BUILD-AND-FLASH §3).
+
+## 8. Limits
+
+- V2 and AIR have not run the service: their UART0 is wired as V1's, and on V2
+  GPIO 37 and 38 also go to the GNSS receiver. The USB-Serial/JTAG port, which
+  has no line rate and no reset on open, is not a transport yet.
+- One client at a time: a second program that opens the port takes it, and
+  one session across the two transports (§1).
+- Bluetooth has run on V1 only, from Chrome on macOS, at about 30 KB/s to
+  the card (§2); Android has not been tried. The first install of
+  Aether stays on the cable: the P4's ROM has no Bluetooth loader.
+- Reads are one request at a time.
+- Files over 4 GiB are not supported (sizes and offsets are 32 bits).

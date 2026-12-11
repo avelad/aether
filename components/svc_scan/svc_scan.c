@@ -1,4 +1,5 @@
 #include "svc_scan.h"
+#include "svc_periph.h"
 
 #include "odid_container.h"
 #include "rid_table.h"
@@ -394,6 +395,9 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
  * which a borrow deliberately leaves in place. */
 void svc_scan_link_send_pending(void)
 {
+    /* The management peripheral's requests and its session's bytes ride the
+     * same slot: whoever owns the link sends them (svc_periph.h). */
+    svc_periph_link_pending();
     uint8_t op;
     uint8_t len;
     uint8_t arg[sizeof s_req_arg];
@@ -468,7 +472,8 @@ static void link_task(void *arg)
         while (!s_link_stop && !s_link_yield) {
             /* Before the poll, so a tap does not wait 200 ms to leave. */
             svc_scan_link_send_pending();
-            coproc_poll(200);
+            /* A management session waits on every answer, so it polls fast. */
+            coproc_poll(svc_periph_hurry() ? 10 : 200);
             /* A TOGGLE CHANGED, so the share of the radio has to change with
              * it -- switching Bluetooth off while Wi-Fi stays on should give
              * the survey the whole band, not leave it with its four seconds
@@ -794,6 +799,7 @@ void svc_scan_start(void)
     rid_table_reset(&s_rid);
     s_rid_seen = 0;
     s_running = true;
+    svc_periph_init();
 #ifdef ESP_PLATFORM
     link_start();
 #endif

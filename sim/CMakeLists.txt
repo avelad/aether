@@ -70,8 +70,8 @@ endif()
 file(GLOB_RECURSE IR_PROTOCOLS ${ROOT}/libraries/flipper-infrared/encoder_decoder/*.c)
 set(IR_ASSETS_HEADER ${CMAKE_BINARY_DIR}/infrared_assets.inc)
 add_custom_command(OUTPUT ${IR_ASSETS_HEADER}
-    COMMAND python3 ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets ${IR_ASSETS_HEADER}
-    DEPENDS ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets/tv.ir ${ROOT}/libraries/flipper-infrared/assets/audio.ir ${ROOT}/libraries/flipper-infrared/assets/projector.ir ${ROOT}/libraries/flipper-infrared/assets/ac.ir)
+    COMMAND python3 ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/assets ${ROOT}/libraries/flipper-infrared/UPSTREAM.md ${IR_ASSETS_HEADER}
+    DEPENDS ${ROOT}/tools/gen-infrared-assets.py ${ROOT}/libraries/flipper-infrared/UPSTREAM.md ${ROOT}/libraries/flipper-infrared/assets/tv.ir ${ROOT}/libraries/flipper-infrared/assets/audio.ir ${ROOT}/libraries/flipper-infrared/assets/projector.ir ${ROOT}/libraries/flipper-infrared/assets/ac.ir)
 set_source_files_properties(${IR_PROTOCOLS} PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc;-include;${ROOT}/components/infrared/upstream_alloc.h")
 file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
 file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)
@@ -83,7 +83,6 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/cal_dates/*.c
                    ${ROOT}/components/alarm_sched/*.c
                    ${ROOT}/components/calc_engine/*.c
-                   ${ROOT}/components/walkie_engine/*.c
                    ${ROOT}/components/conv_engine/*.c
                    ${ROOT}/components/chrono/*.c
                    ${ROOT}/components/maptile/*.c
@@ -95,6 +94,8 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/ident_cache/*.c
                    ${ROOT}/components/os_storage/*.c
                    ${ROOT}/components/fw_image/*.c
+                   ${ROOT}/components/aeapp/*.c
+                   ${ROOT}/components/store_catalog/*.c
                    ${ROOT}/components/os_modal/*.c
                    ${ROOT}/components/os_empty/*.c
                    ${ROOT}/components/svc_net/net_creds.c
@@ -125,6 +126,12 @@ list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
 # AIR's keyboard LED implementation replaces the base one on that board;
 # the simulator models the base board and must link only its implementation.
 list(FILTER OS_SRC EXCLUDE REGEX "os_kbdled/os_kbdled_air\\.c$")
+# os_appload's ELF loader and executable-PSRAM alias are the device's; the
+# simulator opens each app as a host shared object instead (appload_sim.c).
+list(FILTER OS_SRC EXCLUDE REGEX "os_appload/appload_(elf|exec)\\.c$")
+# The file service's UART0 port is the device's; the simulator's is a
+# pseudo-terminal (filesvc_sim.c).
+list(FILTER OS_SRC EXCLUDE REGEX "os_filesvc/filesvc_uart\\.c$")
 # The screenshot needs the P4's JPEG encoder, which the host has not got.
 # It builds and simply reports failure; Cmd-Shift-4 is right there.
 # svc_net is Ethernet on a board that is not here.
@@ -146,6 +153,9 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_vendor/svc_vendor\\.c$")
 # silent wrong choice -- which is the way round it should fail.
 list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_board\\.c$")
 
+# tools/apps/build-app.py builds an app for the simulator with the flags the
+# simulator's own sources get, read from compile_commands.json.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c netscan_stub.c lan_live.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
@@ -336,6 +346,35 @@ target_link_libraries(aether_sim PRIVATE ${SDL2_LIBRARIES} m pthread)
 target_link_directories(aether_sim PRIVATE ${SDL2_LIBRARY_DIRS})
 
 add_dependencies(aether_sim aether_i18n)
+
+# os_appload's API table, generated from sdk/api_symbols.csv. The simulator's
+# carries only the names: the host's dynamic linker resolves an app here, so the
+# executable exports its symbols, and the loader still says which name an app
+# imports that the API does not have.
+set(APPLOAD_INC ${CMAKE_BINARY_DIR}/appload_api.inc)
+add_custom_command(OUTPUT ${APPLOAD_INC}
+    COMMAND python3 ${ROOT}/tools/apps/gen-api-table.py ${ROOT}/sdk/api_symbols.csv
+        ${ROOT}/sdk/include/aether/app.h ${APPLOAD_INC} --names-only
+    DEPENDS ${ROOT}/sdk/api_symbols.csv ${ROOT}/sdk/include/aether/app.h ${ROOT}/tools/apps/gen-api-table.py
+    COMMENT "appload: API table" VERBATIM)
+add_custom_target(appload_api DEPENDS ${APPLOAD_INC})
+add_dependencies(aether_sim appload_api)
+target_sources(aether_sim PRIVATE filesvc_sim.c)
+target_include_directories(aether_sim PRIVATE ${ROOT}/components/os_filesvc)
+target_sources(aether_sim PRIVATE appload_sim.c ${ROOT}/components/aeapp/aeapp_sig.cpp)
+set(APPLOAD_KEYS_INC ${CMAKE_BINARY_DIR}/appload_keys.inc)
+add_custom_command(OUTPUT ${APPLOAD_KEYS_INC}
+    COMMAND python3 ${ROOT}/tools/apps/gen-keys.py ${ROOT}/components/os_appload/trusted_keys.txt ${APPLOAD_KEYS_INC}
+    DEPENDS ${ROOT}/components/os_appload/trusted_keys.txt ${ROOT}/tools/apps/gen-keys.py
+    COMMENT "appload: trusted keys" VERBATIM)
+add_custom_target(appload_keys DEPENDS ${APPLOAD_KEYS_INC})
+add_dependencies(aether_sim appload_keys)
+target_include_directories(aether_sim PRIVATE ${ROOT}/sdk/include ${ROOT}/components/os_appload)
+set_target_properties(aether_sim PROPERTIES ENABLE_EXPORTS ON)
+# dladdr() and Dl_info (appload_tests.inc, in main_sim.c): glibc declares them
+# only for _GNU_SOURCE defined before the first system header, and the forced
+# -include headers above come before any line of the file.
+set_source_files_properties(main_sim.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE)
 
 # Lets code tell a host build from the firmware -- used by temporary probes.
 target_compile_definitions(aether_sim PRIVATE AETHER_SIM

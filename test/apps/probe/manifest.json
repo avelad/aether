@@ -1,0 +1,10 @@
+{
+  "id": "probe",
+  "version": "1.0.0",
+  "api": "1.0",
+  "name": {"en": "Probe", "es": "Sonda"},
+  "description": {"en": "Tests the app loader."},
+  "color": "#8957e5",
+  "category": "utilities",
+  "requires": []
+}

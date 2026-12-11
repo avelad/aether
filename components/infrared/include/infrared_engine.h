@@ -38,7 +38,20 @@ ir_reader_t *ir_reader_open(const char *path);
 int ir_reader_next(ir_reader_t *reader, ir_signal_t *signal);
 void ir_reader_close(ir_reader_t *reader);
 bool ir_file_save(const char *path, const ir_signal_t *signal, const char *name);
-bool ir_assets_install(const char *directory);
+
+/* Flipper's universal libraries (tv, audio, projector, ac). The firmware does
+ * not carry them: they are downloaded to the card from the pinned upstream
+ * commit and accepted only with this size and SHA-256. A file already on the
+ * card is used as it is, so a newer or edited library stays. */
+#define IR_UNIVERSAL_COUNT 4
+typedef struct {
+    const char *name; /* file is <name>.ir */
+    uint32_t size;
+    uint8_t sha256[32];
+} ir_universal_asset_t;
+extern const ir_universal_asset_t ir_universal_assets[IR_UNIVERSAL_COUNT];
+/* The pinned download URL of asset `index`. */
+bool ir_universal_url(size_t index, char *out, size_t capacity);
 
 #ifdef __cplusplus
 }

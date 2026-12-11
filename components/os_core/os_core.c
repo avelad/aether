@@ -3,6 +3,7 @@
 #include "os_core.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -21,14 +22,17 @@
 #include "os_update.h"
 #include "svc_trackers.h"
 #include "os_time.h"
+#include "os_glyph.h"
 #include "os_ui.h"
 #include "vendor_db.h"
 
-#define OS_MAX_APPS  32
 #define OS_MAX_VIEWS 6
 
-static const os_app_t *s_apps[OS_MAX_APPS];
+/* Grown as apps register: there is no cap, because the card can hold any
+ * number of apps (os_appload) and Home pages through however many there are. */
+static const os_app_t **s_apps;
 static int s_app_count;
+static int s_app_cap;
 static const os_app_t *s_current;
 
 static lv_obj_t *s_content;
@@ -80,9 +84,20 @@ static int s_depth;
 
 void os_app_register(const os_app_t *app)
 {
-    if (app != NULL && s_app_count < OS_MAX_APPS) {
-        s_apps[s_app_count++] = app;
+    if (app == NULL) {
+        return;
     }
+    if (s_app_count == s_app_cap) {
+        const int cap = s_app_cap ? s_app_cap * 2 : 64;
+        const os_app_t **grown = realloc(s_apps, (size_t)cap * sizeof *grown);
+        if (!grown) {
+            printf("E os_core: no memory to register %s\n", app->id);
+            return;
+        }
+        s_apps = grown;
+        s_app_cap = cap;
+    }
+    s_apps[s_app_count++] = app;
 }
 
 int os_app_count(void)
@@ -93,6 +108,14 @@ int os_app_count(void)
 const os_app_t *os_app_at(int index)
 {
     return (index >= 0 && index < s_app_count) ? s_apps[index] : NULL;
+}
+
+const char *os_app_name(const os_app_t *app)
+{
+    if (app->name_for) {
+        return app->name_for(app);
+    }
+    return app->name ? app->name() : app->id;
 }
 
 const os_app_t *os_app_find(const char *id)
@@ -109,6 +132,9 @@ bool os_app_hardware_present(const os_app_t *app)
 {
     if (!app) {
         return false;
+    }
+    if (app->present_for) {
+        return app->present_for(app);
     }
     if (app->present) {
         return app->present();
@@ -451,6 +477,11 @@ static const char *notif_icon(const char *id)
     const os_app_t *a = os_app_find(id);
     return a ? a->icon : NULL;
 }
+static const void *notif_icon_img(const char *id)
+{
+    const os_app_t *a = os_app_find(id);
+    return a ? a->icon_img : NULL;
+}
 static uint32_t notif_color(const char *id)
 {
     const os_app_t *a = os_app_find(id);
@@ -459,13 +490,14 @@ static uint32_t notif_color(const char *id)
 static const char *notif_name(const char *id)
 {
     const os_app_t *a = os_app_find(id);
-    return a ? a->name() : id;
+    return a ? os_app_name(a) : id;
 }
 static const os_notify_provider_t PROVIDER = {
     notif_icon,
     notif_color,
     notif_name,
     os_app_open,
+    notif_icon_img,
 };
 
 /* --- the §2 touch exemption ---
@@ -903,9 +935,9 @@ static void chip_icons_refresh(void)
         } else {
             col = 0x3fc1b0;
         }
-        set_text_if_changed(s_chip_icon[i], app && app->icon ? app->icon : AETHER_SYM_SUBGHZ);
+        os_glyph_set(s_chip_icon[i], app && app->icon ? app->icon : AETHER_SYM_SUBGHZ, app ? app->icon_img : NULL);
         if (col != s_chip_col[i]) {
-            lv_obj_set_style_text_color(s_chip_icon[i], lv_color_hex(col), LV_PART_MAIN);
+            os_glyph_set_color(s_chip_icon[i], col);
             s_chip_col[i] = col;
         }
         icon_show(s_chip_icon[i], true);

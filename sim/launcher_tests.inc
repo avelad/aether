@@ -31,7 +31,7 @@ static lv_obj_t *launcher_test_label(lv_obj_t *obj, const char *name)
 static lv_obj_t *launcher_test_tile(const char *id)
 {
     const os_app_t *app = os_app_find(id);
-    lv_obj_t *label = app ? launcher_test_label(lv_screen_active(), app->name()) : NULL;
+    lv_obj_t *label = app ? launcher_test_label(lv_screen_active(), os_app_name(app)) : NULL;
     return label ? lv_obj_get_parent(label) : NULL;
 }
 
@@ -103,7 +103,7 @@ static bool launcher_test_geometry(int rotation)
             lv_text_get_size(&text, shown, font, lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
                 lv_obj_get_style_text_line_space(label, LV_PART_MAIN), LV_COORD_MAX, LV_TEXT_FLAG_NONE);
             bool fits =
-                !strcmp(unwrapped, a->name()) &&
+                !strcmp(unwrapped, os_app_name(a)) &&
                 lv_label_get_long_mode(label) == LV_LABEL_LONG_MODE_SCROLL_CIRCULAR && !strchr(shown, '\n') &&
                 lv_obj_get_content_height(label) == lv_font_get_line_height(font) && ca.x1 >= pa.x1 &&
                 ca.x2 <= pa.x2 && ca.y1 >= pa.y1 && ca.y2 <= pa.y2 && ia.x1 >= ca.x1 && ia.x2 <= ca.x2 &&
@@ -112,7 +112,7 @@ static bool launcher_test_geometry(int rotation)
                 lv_obj_get_height(icon) == (rotation == 90 || rotation == 270 ? 104 : 108);
             if (!fits) {
                 printf("E launcher: %s page=%u cell=%d,%d..%d,%d page=%d,%d..%d,%d label=%dx%d text=%dx%d\n",
-                    a->name(), (unsigned)p, (int)ca.x1, (int)ca.y1, (int)ca.x2, (int)ca.y2, (int)pa.x1,
+                    os_app_name(a), (unsigned)p, (int)ca.x1, (int)ca.y1, (int)ca.x2, (int)ca.y2, (int)pa.x1,
                     (int)pa.y1, (int)pa.x2, (int)pa.y2, (int)lv_obj_get_content_width(label),
                     (int)lv_obj_get_content_height(label), (int)text.x, (int)text.y);
             }
@@ -154,8 +154,9 @@ static const char *launcher_extra_name(void)
 {
     return "Extra";
 }
-static os_app_t launcher_extra[10];
-static char launcher_extra_ids[10][16];
+#define LAUNCHER_EXTRA 60 /* past any fixed table: the registry and Home have no cap */
+static os_app_t launcher_extra[LAUNCHER_EXTRA];
+static char launcher_extra_ids[LAUNCHER_EXTRA][16];
 
 static int run_launcher_test(void)
 {
@@ -317,22 +318,32 @@ static int run_launcher_test(void)
     settle(80);
     step("reset restores shipped order and preserves background",
         lv_obj_get_index(launcher_test_tile("maps")) == 0 && app_launcher_bg() == 0x14243a);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < LAUNCHER_EXTRA; ++i) {
         snprintf(launcher_extra_ids[i], sizeof launcher_extra_ids[i], "home-extra-%d", i);
         launcher_extra[i] =
             (os_app_t){.id = launcher_extra_ids[i], .name = launcher_extra_name, .icon = LV_SYMBOL_PLUS};
         os_app_register(&launcher_extra[i]);
     }
-    /* IN LANDSCAPE. The registry holds 32 apps (OS_MAX_APPS), and with 96 px
-     * tiles portrait fits 28 on one page, so no number of extras can overflow
-     * it. Landscape holds 24 -- and is where the second page really
-     * appears, with the keyboard attached. */
+    /* IN LANDSCAPE, with the keyboard attached: 24 tiles a page, so the
+     * extras run to several pages. */
     os_ui_set_rotation_mode(90);
     settle(80);
     os_app_reload();
     settle(80);
     lv_obj_t *pager = launcher_test_pager();
     step("overflow creates multiple pages", lv_obj_get_child_count(pager) > 1);
+    {
+        /* Every registered app has a tile somewhere: count the ids on all pages. */
+        unsigned extras = 0;
+        for (uint32_t p = 0; pager && p < lv_obj_get_child_count(pager); p++) {
+            lv_obj_t *pg = lv_obj_get_child(pager, p);
+            for (uint32_t c = 0; c < lv_obj_get_child_count(pg); c++) {
+                const char *id = lv_obj_get_user_data(lv_obj_get_child(pg, c));
+                extras += id && !strncmp(id, "home-extra-", 11);
+            }
+        }
+        step("all sixty extra apps have a tile", extras == LAUNCHER_EXTRA);
+    }
     step("overflow labels remain within pages", launcher_test_geometry(90));
     if (lv_obj_get_child_count(pager) < 2) {
         /* Everything below walks the second page; without one it would crash. */

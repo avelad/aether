@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aether</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="store/store.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1><img class="logo" src="logo.svg" alt="" width="30" height="30">Aether</h1>
+    <span class="sub" data-i18n="shell.sub"></span>
+    <span class="spacer"></span>
+    <span class="badge" id="distBadge" hidden></span>
+    <span class="badge" id="catBadge" hidden></span>
+  </header>
+
+  <!-- One connection for the whole page (device.js); the tabs below use it. -->
+  <div class="devbar" id="devbar">
+    <span class="dot" id="devDot"></span>
+    <div class="dev-main">
+      <div class="dev-title" id="devTitle"></div>
+      <div class="dev-sub" id="devSub"></div>
+    </div>
+    <button class="btn" id="connect" data-i18n="device.connect"></button>
+    <button class="btn ghost" id="connectBle" data-i18n="device.connectBle" hidden></button>
+    <button class="btn ghost" id="allow" data-i18n="device.allow" hidden></button>
+    <button class="btn ghost" id="disconnect" data-i18n="device.disconnect" hidden></button>
+  </div>
+  <div class="banner upd" id="updBanner" hidden>
+    <span class="i">↑</span><span id="updText"></span>
+    <button class="btn" id="updAll"></button>
+  </div>
+  <div class="banner info" id="asking" hidden><span class="i">⌁</span><span data-i18n="device.asking"></span></div>
+  <div class="banner err" id="devErr" hidden></div>
+
+  <nav class="views" id="tabs-main">
+    <button class="view" data-view="system" data-i18n="shell.system"></button>
+    <button class="view" data-view="apps" data-i18n="view.apps"></button>
+    <button class="view" data-view="files" data-i18n="view.files"></button>
+  </nav>
+
+  <div id="systemView" hidden>
+  <section class="sys" id="sysCard"></section>
+
+  <!-- The whole flasher: other images, several boards, erasing, backups. -->
+  <details class="advanced" id="advanced">
+  <summary data-i18n="shell.advanced"></summary>
+  <div id="flasherView">
+  <!-- Nothing below works without WebSerial, so it replaces the whole flow. -->
+  <div class="nope" id="unsupported" hidden>
+    <h3 data-i18n="unsupported.title"></h3>
+    <p data-i18n-html="unsupported.body"></p>
+  </div>
+
+  <div class="nope" id="noRelease" hidden>
+    <h3 data-i18n="noRelease.title"></h3>
+    <p data-i18n-html="noRelease.body"></p>
+  </div>
+
+  <div class="nope" id="noDist" hidden>
+    <h3 data-i18n="noDist.title"></h3>
+    <p data-i18n-html="noDist.body"></p>
+  </div>
+
+  <main id="flow" hidden>
+
+    <section id="secBoard">
+      <div class="step"><span class="n">1</span><h2 data-i18n="step.board"></h2>
+        <button class="act" id="changeBoard" data-i18n="action.change" hidden></button>
+      </div>
+      <div class="cards" id="boardCards"></div>
+      <div class="picked" id="boardPicked" hidden></div>
+    </section>
+
+    <section id="secImage" hidden>
+      <div class="step"><span class="n">2</span><h2 data-i18n="step.image"></h2></div>
+      <div class="tabs" id="tabs"></div>
+
+      <div id="paneLocal">
+        <div class="cards" id="imageCards"></div>
+      </div>
+
+      <div id="paneUrl" hidden>
+        <div class="src">
+          <div class="field">
+            <input type="url" id="urlInput" spellcheck="false">
+            <button class="btn" id="urlLoad" data-i18n="url.load"></button>
+          </div>
+        </div>
+        <div id="urlOut"></div>
+      </div>
+
+      <div id="paneFiles" hidden>
+        <div class="src">
+          <div class="drop" id="drop"></div>
+          <input type="file" id="fileInput" multiple accept=".bin,application/octet-stream" hidden>
+          <div id="filesOut"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="secPorts" hidden>
+      <div class="step"><span class="n">3</span><h2 data-i18n="step.device"></h2>
+        <button class="act" id="selectAllPorts" data-i18n="action.selectAll" hidden></button>
+        <button class="act" id="probeAll" data-i18n="action.probeAll"></button>
+      </div>
+      <div id="boardHint"></div>
+      <div class="ports" id="portList"></div>
+    </section>
+
+    <section id="secOptions" hidden>
+      <div class="step"><span class="n">4</span><h2 data-i18n="step.options"></h2></div>
+      <div class="row" id="singleOptions">
+        <label class="opt" id="eraseLabel">
+          <input type="checkbox" id="eraseAll"> <span data-i18n="opt.erase"></span>
+        </label>
+        <span class="hint" id="optHint"></span>
+      </div>
+      <div id="multiOptions" hidden>
+        <div class="row multi-master-opt" id="multiMasterOpt">
+          <label class="opt" id="eraseAllMasterLabel">
+            <input type="checkbox" id="eraseAllMaster"> <span data-i18n="opt.eraseAllMaster"></span>
+          </label>
+          <span class="hint" id="multiOptHint"></span>
+        </div>
+        <div class="cards dev-grid" id="multiOptionsGrid"></div>
+      </div>
+    </section>
+
+    <section id="secFlash" hidden>
+      <div class="step"><span class="n">5</span><h2 data-i18n="step.flash"></h2></div>
+      <div id="singleFlash">
+        <div id="flashBanner"></div>
+        <div class="row">
+          <button class="btn" id="flashBtn" data-i18n="flash.btn" disabled></button>
+          <button class="btn" id="backupBtn" data-i18n="backup.btn" hidden disabled></button>
+          <span class="hint" id="flashHint"></span>
+        </div>
+        <div class="prog" id="progress" hidden>
+          <div class="lbl"><span id="progLabel"></span><span id="progPct"></span></div>
+          <div class="bar"><i id="progBar" style="width:0%"></i></div>
+          <div class="parts" id="progParts"></div>
+        </div>
+        <pre class="log" id="log" hidden></pre>
+      </div>
+      <div id="multiFlash" hidden>
+        <div id="multiFlashBanner"></div>
+        <div class="row">
+          <button class="btn" id="multiFlashBtn" disabled></button>
+          <span class="hint" id="multiFlashHint"></span>
+        </div>
+        <div class="cards dev-grid" id="multiFlashGrid"></div>
+      </div>
+    </section>
+
+  </main>
+
+  </div>
+  </details>
+  </div>
+
+  <div id="storeView" class="store" hidden>
+  <div class="nope" id="sUnsupported" hidden>
+    <h3 data-i18n="unsupported.connTitle"></h3>
+    <p data-i18n-html="unsupported.connBody"></p>
+  </div>
+
+
+  <section id="viewFiles" hidden>
+    <div class="step"><span class="n">1</span><h2 data-i18n="view.files"></h2></div>
+    <div id="files"></div>
+  </section>
+
+  <div id="viewApps">
+  <section id="secInstalled" hidden>
+    <div class="step"><span class="n">1</span><h2 data-i18n="step.installed"></h2>
+      <button class="act" id="refresh" data-i18n="installed.refresh"></button>
+    </div>
+    <div class="list" id="installed"></div>
+  </section>
+
+  <section id="secCatalog">
+    <div class="step"><span class="n" id="catN">2</span><h2 data-i18n="step.catalog"></h2></div>
+    <div class="chips" id="cats" hidden></div>
+    <div class="grid" id="catalog"></div>
+    <p class="note" id="catNote" hidden></p>
+  </section>
+
+  <section id="secFile">
+    <div class="step"><span class="n" id="fileN">3</span><h2 data-i18n="step.file"></h2></div>
+    <div class="drop" id="sDrop"></div>
+    <input type="file" id="sFileInput" accept=".aeapp" hidden>
+    <div id="fileOut"></div>
+  </section>
+  </div>
+
+  <div class="prog" id="sProg" hidden>
+    <div class="lbl"><b id="sProgWhat"></b><span class="right"><span id="sProgPct"></span><button class="btn sm ghost" id="sProgCancel" data-i18n="prog.cancel" hidden></button></span></div>
+    <div class="bar"><i id="sProgBar" style="width:0"></i></div>
+  </div>
+
+  <details class="logbox">
+    <summary data-i18n="log.title"></summary>
+    <pre class="log" id="sLog"></pre>
+  </details>
+
+  <p class="foot" data-i18n-html="foot"></p>
+  </div>
+
+</div>
+<script type="module" src="shell.js"></script>
+</body>
+</html>

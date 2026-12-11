@@ -6,6 +6,7 @@
 #include "app_launcher.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -17,6 +18,7 @@
 #include "os_modal.h"
 #include "os_i18n.h"
 #include "os_time.h"
+#include "os_glyph.h"
 #include "os_ui.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
@@ -88,13 +90,36 @@ bool app_launcher_set_bg(uint32_t color)
  * removed); registered apps missing from it are appended in registration order
  * (an app was added). Both cases leave the arrangement intact.
  * ========================================================================== */
-#define ORDER_MAX 32
-#define ORDER_BUF 512
+#define ORDER_NVS_MAX 4000 /* bytes, an NVS string's limit with its NUL */
 
-static const os_app_t *s_order[ORDER_MAX];
+/* Sized to the registry, which has no cap: Home pages through every app. */
+static const os_app_t **s_order;
 static int s_order_n;
-static const os_app_t *s_all_order[ORDER_MAX];
+static const os_app_t **s_all_order;
 static int s_all_order_n;
+static int s_order_cap;
+
+/* Room for every registered app in both orders. False only without memory. */
+static bool order_reserve(void)
+{
+    const int need = os_app_count();
+    if (need <= s_order_cap) {
+        return true;
+    }
+    const os_app_t **order = realloc(s_order, (size_t)need * sizeof *order);
+    if (order) {
+        s_order = order;
+    }
+    const os_app_t **all = realloc(s_all_order, (size_t)need * sizeof *all);
+    if (all) {
+        s_all_order = all;
+    }
+    if (!order || !all) {
+        return false;
+    }
+    s_order_cap = need;
+    return true;
+}
 
 bool app_launcher_reset_order(void)
 {
@@ -122,10 +147,13 @@ static void order_save(void)
 {
     /* A drag while the accessory is absent must not erase hidden app IDs.
      * Reinsert them next to their previous predecessor in the full order. */
-    const os_app_t *saved[ORDER_MAX];
+    const os_app_t **saved = malloc((size_t)(s_order_n + s_all_order_n) * sizeof *saved);
+    if (!saved) {
+        return;
+    }
     int n = s_order_n;
     memcpy(saved, s_order, n * sizeof *saved);
-    for (int i = 0; i < s_all_order_n && n < ORDER_MAX; ++i) {
+    for (int i = 0; i < s_all_order_n; ++i) {
         const os_app_t *a = s_all_order[i];
         if (os_app_hardware_present(a)) {
             continue;
@@ -153,21 +181,39 @@ static void order_save(void)
         saved[pos] = a;
         ++n;
     }
-    char buf[ORDER_BUF];
-    buf[0] = '\0';
+    /* An NVS string holds up to ORDER_NVS_MAX bytes, a few hundred ids. Past
+     * that the tail is not remembered: those apps come back in registration
+     * order, after the arrangement, which is where a new app goes anyway. */
+    size_t len = 1;
     for (int i = 0; i < n; i++) {
-        if (buf[0]) {
-            strlcat(buf, ",", sizeof buf);
-        }
-        strlcat(buf, saved[i]->id, sizeof buf);
+        len += strlen(saved[i]->id) + 1;
     }
-    nvs_handle_t h;
-    if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) {
+    char *buf = malloc(len);
+    if (!buf) {
+        free(saved);
         return;
     }
-    nvs_set_str(h, "order", buf);
-    nvs_commit(h);
-    nvs_close(h);
+    size_t k = 0;
+    for (int i = 0; i < n; i++) {
+        const size_t id = strlen(saved[i]->id);
+        if (k + id + (k ? 1 : 0) >= ORDER_NVS_MAX) {
+            break;
+        }
+        if (k) {
+            buf[k++] = ',';
+        }
+        memcpy(buf + k, saved[i]->id, id);
+        k += id;
+    }
+    buf[k] = '\0';
+    free(saved);
+    nvs_handle_t h;
+    if (nvs_open("launcher", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "order", buf);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    free(buf);
 }
 
 /* Where an app sits in registration order (the shipped grouping in app_main.c).
@@ -187,13 +233,18 @@ static int reg_index(const os_app_t *a)
 static void order_load(void)
 {
     s_order_n = 0;
+    s_all_order_n = 0;
+    if (!order_reserve()) {
+        return;
+    }
 
-    char buf[ORDER_BUF];
-    size_t len = sizeof buf;
+    char *buf = NULL;
+    size_t len = 0;
     nvs_handle_t h;
     bool have = false;
     if (nvs_open("launcher", NVS_READONLY, &h) == ESP_OK) {
-        have = (nvs_get_str(h, "order", buf, &len) == ESP_OK);
+        have = nvs_get_str(h, "order", NULL, &len) == ESP_OK && len > 0 && (buf = malloc(len)) != NULL &&
+               nvs_get_str(h, "order", buf, &len) == ESP_OK;
         nvs_close(h);
     }
 
@@ -204,11 +255,16 @@ static void order_load(void)
                 continue;
             }
             const os_app_t *a = os_app_find(tok);
-            if (a && s_order_n < ORDER_MAX) {
+            bool dup = false;
+            for (int k = 0; a && k < s_order_n; k++) {
+                dup |= s_order[k] == a;
+            }
+            if (a && !dup && s_order_n < s_order_cap) {
                 s_order[s_order_n++] = a;
             }
         }
     }
+    free(buf);
 
     /* NEW APPS SLOT INTO THEIR SHIPPED NEIGHBOURHOOD, not the end. A device
      * whose stored order predates an app (NFC ships between Wi-Fi and Settings,
@@ -217,7 +273,7 @@ static void order_load(void)
      * was grouped. Insert each unseen app just after the last already-placed one
      * that precedes it in registration order -- Wi-Fi here -- so it lands where
      * the shipped grouping meant it to, while a user's own moves are untouched. */
-    for (int i = 0; i < os_app_count() && s_order_n < ORDER_MAX; i++) {
+    for (int i = 0; i < os_app_count() && s_order_n < s_order_cap; i++) {
         const os_app_t *a = os_app_at(i);
         if (strcmp(a->id, "launcher") == 0) {
             continue;
@@ -421,7 +477,7 @@ static void drag_commit(void)
     int n = 0;
     for (uint32_t p = 0; s_pager && p < lv_obj_get_child_count(s_pager); p++) {
         lv_obj_t *page = lv_obj_get_child(s_pager, p);
-        for (uint32_t i = 0; i < lv_obj_get_child_count(page) && n < ORDER_MAX; i++) {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(page) && n < s_order_cap; i++) {
             const char *id = lv_obj_get_user_data(lv_obj_get_child(page, i));
             const os_app_t *a = id ? os_app_find(id) : NULL;
             if (a) {
@@ -624,7 +680,7 @@ static void why_show(const os_app_t *a)
     s_why = lv_obj_get_parent(card);        /* the scrim, for why_timeout() */
 
     lv_obj_t *title = lv_label_create(card);
-    lv_label_set_text(title, a->name());
+    lv_label_set_text(title, os_app_name(a));
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
 
     lv_obj_t *l = lv_label_create(card);
@@ -755,9 +811,16 @@ static void build_home(lv_obj_t *root)
      * scrolls round rather than wrapping: sideways, wrapping a single long
      * word ("Actualizaciones", "Temporizador") across two lines clipped it,
      * where upright the marquee already read it whole. */
-    int label_heights[ORDER_MAX] = {0};
-    int cell_heights[ORDER_MAX] = {0};
-    int page_indices[ORDER_MAX] = {0};
+    int *label_heights = calloc((size_t)s_order_n + 1, sizeof *label_heights);
+    int *cell_heights = calloc((size_t)s_order_n + 1, sizeof *cell_heights);
+    int *page_indices = calloc((size_t)s_order_n + 1, sizeof *page_indices);
+    if (!label_heights || !cell_heights || !page_indices) {
+        free(label_heights);
+        free(cell_heights);
+        free(page_indices);
+        s_building = false;
+        return;
+    }
     for (int i = 0; i < s_order_n; ++i) {
         label_heights[i] = lv_font_get_line_height(&aether_font_20);
     }
@@ -819,11 +882,8 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_clickable(icon, false);
         lv_obj_set_scrollable(icon, false);
 
-        lv_obj_t *sym = lv_label_create(icon);
-        lv_label_set_text(sym, a->icon ? a->icon : LV_SYMBOL_DUMMY);
-        lv_obj_set_style_text_font(sym, &aether_icons_40, LV_PART_MAIN);
+        lv_obj_t *sym = os_glyph_create(icon, a->icon ? a->icon : LV_SYMBOL_DUMMY, a->icon_img, &aether_icons_40, 0xffffff);
         lv_obj_set_style_transform_scale(sym, 288, LV_PART_MAIN);
-        lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
         lv_obj_center(sym);
 
         lv_obj_t *label = lv_label_create(cell);
@@ -831,7 +891,7 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_letter_space(label, 0, LV_PART_MAIN);
         lv_obj_set_style_text_line_space(label, 0, LV_PART_MAIN);
-        lv_label_set_text(label, a->name());
+        lv_label_set_text(label, os_app_name(a));
         os_ui_label_scroll_circular(label);
         lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -848,6 +908,9 @@ static void build_home(lv_obj_t *root)
         lv_obj_scroll_to_view(lv_obj_get_child(s_pager, page_indices[i]), LV_ANIM_OFF);
         break;
     }
+    free(label_heights);
+    free(cell_heights);
+    free(page_indices);
     page_dots_refresh();
     s_layout_w = lv_obj_get_width(root);
     s_layout_h = lv_obj_get_height(root);

@@ -226,17 +226,70 @@ SPP are impossible at the silicon. Every Bluetooth feature here is BLE.
 | | Wi-Fi station: map tiles, SNTP, updates | Internet without the cable |
 | | BLE scanner, tracker watch, Wi-Fi survey | Free: same reception as Remote ID, filtered differently ([SCANNERS §8](SCANNERS.md)) |
 | | GATT read of one device on request | A developer's tool, never a sweep ([SCANNERS §11](SCANNERS.md)) |
+| | The management peripheral | The file service over Bluetooth, only while the person has "Connect over Bluetooth" open (§7.4) |
 | **Not used** | 802.15.4 capture | Exclusive with listening for aircraft ([SCANNERS §8.3](SCANNERS.md)) |
 | | Thread border router | Stationary mains infrastructure; wrong device shape |
 | | Matter controller | A product, not a feature |
-| | BLE peripheral / phone companion app | The device is standalone and never advertises ([SCANNERS §8.4](SCANNERS.md)) |
+| | A phone companion app | The device is standalone; the web page is the only client of the peripheral |
 | | Exposing a Meshtastic BLE interface | Building a product for someone else's app |
 
 ### 7.3 The rule behind the list
 
-Everything used except the station and the explicit GATT read is a
-**receiver**: it observes and displays, and avoids the pairing, certification
-and state that transmitting brings.
+Everything used except the station, the explicit GATT read and the
+management peripheral is a **receiver**: it observes and displays, and avoids
+the pairing, certification and state that transmitting brings. The three
+exceptions each start from a person's action on the screen and end with it.
+
+### 7.4 The management peripheral
+
+The file service ([FILE-SERVICE.md](FILE-SERVICE.md)) reaches the card over
+Bluetooth through a GATT peripheral on this chip (`coproc/firmware/main/periph.c`),
+relayed to the P4 over `rid_link`.
+
+- **Visible only on request.** It advertises only after `RID_LINK_REQ_PERIPH_START`,
+  which the P4 sends when Settings › Bluetooth › Connect a computer or phone
+  opens, for 5 minutes, and stops (`PERIPH_STOP`, connection dropped) when that
+  screen closes. It needs the BLE ear up, so Bluetooth must be on, and it is
+  refused while a GATT walk holds the one connection.
+- **Advertising.** Legacy PDUs through the extended-advertising API (instance
+  1, 100 ms): flags and the 128-bit service UUID, the name (`Aether` and the
+  last two bytes of the P4's MAC) in the scan response.
+- **One service, two characteristics**, UUIDs `a3e1000N-6b9c-4f2e-9a51-7d3c2f0e8b41`:
+  `…01` the service, `…02` RX (write, write without response; encrypted and
+  authenticated), `…03` TX (notify). RX writes go to the P4 as
+  `RID_LINK_MSG_PERIPH_DATA` through a 16 KB ring, so a write without response
+  is never refused; the file service's window (three 4 KB requests in flight)
+  keeps it from filling, and a client that overflows it is disconnected rather
+  than handed a stream with a hole. The P4's answers come back as the same
+  message type into a 32 KB ring, sent as notifications of MTU − 3 bytes.
+- **The link's speed is asked for.** On connect the chip requests an MTU
+  exchange (it offers 247), 251-byte link-layer packets, the 2M PHY and a
+  15–30 ms interval, and logs what the peer grants; the MTU travels in every
+  `RID_LINK_MSG_PERIPH` record. Chrome on macOS grants MTU 247, 251-byte
+  packets and 2M, and picks the 30 ms interval.
+- **Pairing.** LE Secure Connections with MITM, display-only: this chip draws a
+  six-digit passkey and the P4 shows it (`RID_LINK_MSG_PERIPH`, state
+  `PASSKEY`). The peer is bonded in this chip's NVS (up to 16) and reconnects
+  encrypted with no passkey; a peer that forgot its keys pairs again. Bonding
+  and the IO capability are set only while the peripheral runs, so a GATT walk
+  never bonds. A remembered peer can encrypt before `CONNECT` is delivered:
+  with the extended-advertising API NimBLE holds `CONNECT` until the
+  advertising set reports its end. So an early `ENC_CHANGE` is left to
+  `CONNECT`, which starts the session when it finds the link already
+  encrypted and authenticated, without a security request of its own; the
+  subscription NimBLE restores with the keys, also delivered before
+  `CONNECT`, is kept. A
+  security request that ends after the link is encrypted is ignored.
+- **The peer's name.** Once encrypted, the chip reads the peer's GAP Device
+  Name and sends it in a second `SECURE` record; the P4 keeps it in NVS
+  (`periph` namespace, keyed by address) to list remembered peers by name.
+- **Bonds from the P4.** `RID_LINK_REQ_BOND_LIST` answers count + (type,
+  address) entries; `RID_LINK_REQ_BOND_FORGET` takes one entry, or none for
+  all, and drops the connection if it is that peer's.
+- **The radio.** While it advertises or is connected, `radios_tick` keeps the
+  radio on BLE (the Wi-Fi survey pauses, the BLE ear keeps listening), as for a
+  GATT walk. An older co-processor answers none of these requests, and the P4
+  says Bluetooth is not answering.
 
 ---
 

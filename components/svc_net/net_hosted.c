@@ -39,6 +39,7 @@
 #include "freertos/task.h"
 #include "os_svc.h"
 #include "svc_scan.h"
+#include "svc_periph.h"
 
 static const char *TAG = "net_hosted";
 
@@ -463,7 +464,7 @@ static void hosted_task(void *arg)
          * nothing while you are on a network": the two radios were fine and
          * the command never left the P4. */
         svc_scan_link_send_pending();
-        coproc_poll(200);
+        coproc_poll(svc_periph_hurry() ? 10 : 200);
         if (s_scan_req) {
             s_scan_req = false;
             coproc_sta_scan();

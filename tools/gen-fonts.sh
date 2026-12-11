@@ -57,7 +57,6 @@ GLYPHS=(
     "connecting_airports:e7c9:ADSB"   # ADS-B: two aircraft; airplanemode_active is airplane mode
     "ssid_chart:eb66:SPECTRUM"   # 2.4 GHz scan. Verified present in the shipped
                                  # TTF before use, per APP-PATTERN "Adding a glyph".
-    "radio:e03e:WALKIE"          # a handheld radio; Material Symbols has no walkie_talkie
     "chat:e0c9:MESH"
     "notifications:e7f5:BELL"   # fallback badge for a notification with no app icon
     "home:e9b2:HOME"            # the navigation bar's home key
@@ -177,6 +176,8 @@ GLYPHS=(
     "cell_tower:ebba:NODES"
     "key_off:eb84:KEY_OFF"
     "arrow_downward:e5db:DOWN"
+    # The Store app: storefront, read from the .codepoints file.
+    "storefront:ea12:STORE"
 )
 
 # --- calculator keypad -----------------------------------------------------

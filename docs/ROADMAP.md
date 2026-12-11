@@ -81,6 +81,7 @@ LILYGO released together for the AIR's LR2021).
 | [K · Keyboard-accessory and LR2021 radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation and verified restores on hardware |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the Internet on hardware |
+| [E · External apps](#e--external-apps) | 🟡 | Loader, signed packages, SDK and Walkie as an external app on V1; release key, the serial file service and web store; the first published app for the Pages catalogue |
 
 ---
 
@@ -92,7 +93,7 @@ LILYGO released together for the AIR's LR2021).
 |---|---|---|
 | Board bring-up (V1) | ✅ | Display, touch, microSD (4-bit), fuel gauge, Ethernet, camera, codec, IMU, GNSS, SX1262/LR2021, keyboard accessory |
 | Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files |
-| Web flasher | ✅ | `npm run flasher`; several devices at once; card update files; verified P4 flash backup; V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
+| Web flasher | ✅ | `npm run web`, System › Advanced; several devices at once; card update files; verified P4 flash backup; V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
 | Documentation site | ✅ | `npm run docs` locally, `npm run docs:build` for GitHub Pages, with a link check |
 | Partition table | ✅ | Two 7.5 MiB OTA slots, 128 KB NVS, 832 KiB LittleFS `storage` (vendor tables on the card). Rollback enabled |
 | LILYGO driver | ✅ | Vendored as submodules at `d25dba8`; local patches in `tools/patches/` ([HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-as-vendored)) |
@@ -466,7 +467,7 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 | Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and the Flipper I²C bridge. Host command vectors and simulator gating pass |
 | GNSS | 🟢 | nRF9151 UART with RTS/CTS, power control and AT API | Powered on first use; LILYGO's AT sequence; NMEA taken out of the AT stream (host-tested); hot/warm/cold restart. GPS + QZSS only. The NMEA switch's name and format are read off LILYGO's sources ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
 | Cellular | 🔴 | Same modem and AT API | No cellular service path; LILYGO makes it exclusive with GNSS |
-| Infrared | 🟢 | GPIO TX 28 / RX 29; P4 RMT, 38 kHz / 33 % carrier | AIR-only app: Remotes/Capture/Files, decoded and RAW learn/replay, Flipper codecs and universal libraries; independent NEC/.ir vectors and simulator workflows ([INFRARED](apps/INFRARED.md)) |
+| Infrared | 🟢 | GPIO TX 28 / RX 29; P4 RMT, 38 kHz / 33 % carrier | AIR-only app: Remotes/Capture/Files, decoded and RAW learn/replay, Flipper codecs; universal libraries downloaded to the card at the pinned commit (size + SHA-256); independent NEC/.ir vectors and simulator workflows ([INFRARED](apps/INFRARED.md)) |
 | Power key | 🟢 | GPIO 11, active-low | Shared reader |
 | Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Polling, repeat, lateral panel and synchronized sliders; shown once the codec is up |
 | Front LED | 🟢 | XL9535 IO16, `SetLedEnabled()` | Notification reminder until unlock |
@@ -650,7 +651,8 @@ filter and discriminator; the P4 reads 15.6 kS/s of audio): on V1, no sample
 lost, core 1 82 % free, a real walkie heard with the app open; the P4's I/Q path
 remains as the fallback. **Owed:** ERP and harmonics (no RF instrument),
 DCS (no independent vectors), V2/AIR radio and audio hardware checks
-([WALKIE.md](apps/WALKIE.md)).
+([WALKIE.md](apps/WALKIE.md)). An external app since section E: installed
+from the card, not carried by the firmware.
 
 ### Air traffic — `app_traffic`, `svc_air`
 
@@ -715,6 +717,32 @@ forced rollback. **Owed:** V2 and the AIR. A board gets the rollback-capable
 bootloader with a full USB flash. **From the Internet** (UPDATES §7): check,
 download, SHA-256 and confirmation run in the simulator against a local copy of
 a release; **owed** on hardware against GitHub, which has no release yet.
+
+---
+
+## E — External apps
+
+**State: 🟡** · Detail: [EXTERNAL-APPS.md](apps/EXTERNAL-APPS.md)
+
+Apps that live on the microSD and load into PSRAM when opened, released apart
+from the firmware.
+
+| Item | State | Notes |
+|---|---|---|
+| Loader (`os_appload`) | ✅ | ELF from the card, code through an executable alias of PSRAM pages with the PMP left on, imports resolved only against API 1.0 (277 names, `sdk/api_symbols.csv`); 4–12 ms for the probe on V1 |
+| Home tiles from manifests | ✅ | Name in six languages, colour, image icon (Home, shade, status chip), `requires` capabilities; no limit on how many |
+| Resource tracking | ✅ | Leaked task, timer, top-layer object, file and heap block released on close (V1) |
+| Refusals | ✅ | Missing symbol named on screen; newer API stated (V1) |
+| Safe mode | ✅ | A crash while opening pauses the app; Open anyway (V1) |
+| Simulator | 🟢 | Apps as host shared objects; `test/host/run_appload_ui.py` on both panels |
+| Signed packages (`.aeapp`) | ✅ | Ed25519 over a domain tag and SHA-512, checked on every open against keys built into the firmware; tampered and untrusted packages refused with their screens (V1, simulator); RFC 8032 and OpenSSL cross-checks |
+| SDK | 🟢 | `aether-sdk-<api>.tar.gz` on each release: headers, flags, tools; the probe builds byte-identical outside the repository |
+| Separate release | 🟢 | `apps/`, its own release-please and `apps.yml`; CI builds and packs every app. The first-party key is in `trusted_keys.txt`; signing runs in the `release` environment (`AETHER_APP_KEY`, `main` only) and waits for approval; no app is released yet |
+| Walkie as an external app | 🟢 | Out of the firmware (−33 KB on V1), built from `apps/walkie/`; signed package loads on V1 in 78–82 ms and receives, heap unchanged over repeated opens. Transmit from the external build not yet keyed against a hand-held; not yet released |
+| Serial file service and web store | 🟢 | Access allowed on the screen; browse, copy, rename, delete and install over UART0, atomic writes, apps re-read without a restart; 3 Mbaud negotiated: 1 MiB at 280 KiB/s written and 162 KiB/s read on V1, byte-identical. One device page (`npm run web`, Pages `device/`) with one connection for System, Apps (catalogue by category, signature checked in the browser) and Files; file tabs connected and used on V1 in Chrome. Installed vs newest Aether, Update everything (apps, then Aether, the port lent to the flasher and taken back) and the first-install path checked in the simulator; installing Aether from System not yet run on a board. V2 and AIR not run ([FILE-SERVICE.md](FILE-SERVICE.md)) |
+| File service over Bluetooth LE | 🟡 | A GATT peripheral on the co-processor relayed over `rid_link`, visible only while Settings › Bluetooth › Connect a computer or phone is open; LE Secure Connections with the passkey on the screen, peers remembered on the co-processor and listed by their own name with Forget and Forget all; access without a question; Connect over Bluetooth on the device page. On V1 with Chrome on macOS: paired, reconnected without the code, access taken by the page, copies to the card at about 30 KB/s (MTU 247, 2M PHY, 30 ms interval). Android, V2 and AIR not tried; first installs stay on USB ([FILE-SERVICE.md](FILE-SERVICE.md), [COPROCESSOR §7.4](COPROCESSOR.md)) |
+| Store app on the device | 🟢 | Reads `catalog.txt` from Pages, installs and updates over the network with length, SHA-256 and signature checked before the package replaces anything; Home picks the app up at once. Installed apps listed and uninstalled offline (simulator). Update, untrusted and tampered refusals checked on V1 over Wi-Fi against a LAN catalogue, and with Update all in the simulator on both panels; not yet run against Pages, where no app is published ([STORE.md](apps/STORE.md)) |
+| Third-party apps | 🟢 | Published by pull request into `apps/` and signed with the project key at release ([APPS-SDK.md](APPS-SDK.md)). The build holds an app to its manifest's `api` (no import newer than it); CI holds the API table to its version (`check-api-table.mjs`, 10 host cases); an older-major app says so on its screen (simulator, both panels). An app written outside the repository and built with only the SDK tarball and the toolchain opened on V1 from an unsigned directory installed by `filesvc.py install`. No outside app published yet |
 
 ---
 

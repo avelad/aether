@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "nvs.h"
+#include "os_glyph.h"
 #include "os_ui.h"
 #include "esp_attr.h"
 
@@ -419,6 +420,7 @@ static void banner_show(const note_t *n)
     banner_close();          /* one at a time: the new one replaces the last */
 
     const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
+    const void *icon_img = (s_provider && s_provider->icon_img) ? s_provider->icon_img(n->app_id) : NULL;
     uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
     const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
     strlcpy(s_banner_app, n->app_id, sizeof s_banner_app);
@@ -453,10 +455,7 @@ static void banner_show(const note_t *n)
     lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
     lv_obj_set_clickable(badge, false);
     lv_obj_set_scrollable(badge, false);
-    lv_obj_t *sym = lv_label_create(badge);
-    lv_label_set_text(sym, icon ? icon : AETHER_SYM_BELL);
-    lv_obj_set_style_text_font(sym, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, 0xffffff);
     lv_obj_center(sym);
 
     lv_obj_t *col = lv_obj_create(s_banner);
@@ -657,6 +656,7 @@ static void card_gesture_cb(lv_event_t *e)
 static void add_row(lv_obj_t *panel, note_t *n)
 {
     const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
+    const void *icon_img = (s_provider && s_provider->icon_img) ? s_provider->icon_img(n->app_id) : NULL;
     uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
     const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
 
@@ -685,12 +685,9 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
     lv_obj_set_clickable(badge, false);
     lv_obj_set_scrollable(badge, false);
-    lv_obj_t *sym = lv_label_create(badge);
-    lv_label_set_text(sym, icon ? icon : AETHER_SYM_BELL);
     /* 20 px, not the launcher's 28: the badge is 38 px and LVGL fonts are
      * fixed-size bitmaps, so the larger face would overflow it. */
-    lv_obj_set_style_text_font(sym, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, 0xffffff);
     lv_obj_center(sym);
 
     lv_obj_t *col = lv_obj_create(card);

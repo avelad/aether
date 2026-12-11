@@ -1,0 +1,10 @@
+menu "Store"
+
+config APP_STORE_CATALOG
+    string "Store catalogue URL"
+    default "https://avelad.github.io/aether/device/catalog.txt"
+    help
+        The catalog.txt the Store app reads (docs/apps/STORE.md). Package
+        and icon paths in it are relative to this URL.
+
+endmenu

@@ -1,0 +1,13 @@
+{
+  "A_BROKEN": "La copia sulla scheda è danneggiata o incompleta. Installala di nuovo.",
+  "A_CANT_OPEN": "Impossibile aprire %s",
+  "A_MEMORY": "Non c'è abbastanza memoria libera per caricarla.",
+  "A_MISSING": "Usa %s, che questo Aether non ha. Uno più recente forse sì.",
+  "A_NEWER": "Serve un Aether più recente (API %u.%u; questo ha %u.%u).",
+  "A_OLDER": "È stata creata per un Aether precedente (API %u.%u; questo ha %u.%u). Installa la nuova versione dallo store.",
+  "A_OPEN_ANYWAY": "Apri comunque",
+  "A_PAUSED": "%s è in pausa",
+  "A_PAUSED_HINT": "Ha riavviato il dispositivo l'ultima volta che è stata aperta. Una nuova versione potrebbe risolvere.",
+  "A_TAMPERED": "La copia sulla scheda è cambiata dopo la firma. Installala di nuovo.",
+  "A_UNTRUSTED": "Non è firmata da un editore di cui questo Aether si fida."
+}

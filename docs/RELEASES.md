@@ -4,7 +4,8 @@ How a change becomes a version, how a version becomes a GitHub release with
 its images attached, and how a device finds it. The workflows are
 `.github/workflows/ci.yml`, `.github/workflows/pr-title.yml` and
 `.github/workflows/release.yml`; the versioning
-is [release-please](https://github.com/googleapis/release-please).
+is [release-please](https://github.com/googleapis/release-please). The
+external apps under `apps/` have their own release-please and workflow (§4).
 
 ## 1. Two versions
 
@@ -151,3 +152,76 @@ and a change an older device cannot read raises `format`, which it reports
 instead of guessing. How the app uses it is [UPDATES §7](apps/UPDATES.md).
 
 The repository is `avelad/aether` (`OS_UPDATE_RELEASES` in `os_update.h`).
+
+## 4. External apps
+
+The apps under `apps/` ([EXTERNAL-APPS.md](apps/EXTERNAL-APPS.md)) are
+versioned and released apart from the system, by a second release-please:
+
+| | System and co-processor | Apps |
+|---|---|---|
+| Configuration | `release-please-config.json` | `release-please-apps-config.json` |
+| Manifest | `.release-please-manifest.json` | `.release-please-apps-manifest.json` |
+| Workflow | `release.yml` | `apps.yml` |
+| Tag | `aether-vX.Y.Z`, `coproc-vX.Y.Z` | `app-<id>-vX.Y.Z` |
+| Assets | images, `update.txt`, `aether-sdk-<api>.tar.gz` | `<id>.aeapp`, signed |
+
+The system's configuration excludes `apps/`, so a commit there moves only the
+app it touches, with the same Conventional Commit rules, scoped to the app
+(`feat(walkie): …`). Each app is a package of its own in
+`release-please-apps-config.json` (`"apps/<id>": {"component": "app-<id>"}`)
+with its version in `apps/<id>/version.txt`, mirrored in its manifest's
+`version`; `tools/apps/build-all-apps.py` refuses an app that has no entry or
+whose two versions differ. Merging an app's release pull request tags it;
+`apps.yml` then builds V1, makes the SDK from it, builds every app against it,
+signs the packages and attaches each to its release.
+
+Publishing an app also republishes the documentation site (`apps.yml` runs
+`docs.yml`), whose store catalogue is the newest package of each app
+([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)).
+
+Every Aether release carries the SDK of its API (`tools/apps/make-sdk.py`,
+EXTERNAL-APPS §5), so a third party builds against the release they target
+([APPS-SDK.md](APPS-SDK.md)).
+
+**Secret `AETHER_APP_KEY`:** the Ed25519 secret that signs the packages, 64 hex
+digits. Made once, on a trusted machine, never in CI and never pasted into a
+chat or an issue:
+
+```bash
+python3 tools/apps/aeapp.py keygen ~/aether-release.key
+```
+
+The secret belongs to the **`release` environment**, not to the repository.
+The job that signs (`build` in `apps.yml`) runs in that environment, and the
+environment requires a reviewer, so the job waits for approval after the
+release pull request is merged and before it can read the key. Merging a
+contributor's change and merging its release are two approvals already; this
+is the third, at the moment of signing. A pull request's own CI never sees
+the secret: a workflow started by a pull request from a fork gets no
+secrets, and `ci.yml` only builds. Set it up once:
+
+```bash
+gh api -X PUT repos/avelad/aether/environments/release \
+  -F 'reviewers[][type]=User' -F "reviewers[][id]=$(gh api users/avelad -q .id)" \
+  -F prevent_self_review=false \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+```
+
+```bash
+gh api -X POST repos/avelad/aether/environments/release/deployment-branch-policies -f name=main
+```
+
+```bash
+gh secret set AETHER_APP_KEY --env release --repo avelad/aether < ~/aether-release.key
+```
+
+The first makes the environment with its reviewer, the second lets only
+`main` deploy to it, the third stores the key in it.
+
+`keygen` prints the public key; it goes on its own line in
+`components/os_appload/trusted_keys.txt`, which a firmware release then carries.
+Keep the secret offline as well: a device trusts the key its firmware was built
+with, so losing it means a firmware release with a new key before any app can
+be updated, and leaking it means a firmware release that drops it.

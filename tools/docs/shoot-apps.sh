@@ -27,6 +27,20 @@ only="${1:-}"
 [ -x "$SIM" ] || { echo "Build the simulator first: cmake --build sim/build"; exit 1; }
 mkdir -p "$OUT"
 
+# The external apps (apps/), built for the simulator and put on every card as
+# development directories (docs/apps/EXTERNAL-APPS.md §1).
+for dir in "$ROOT"/apps/*/; do
+  [ -f "$dir/manifest.json" ] || continue
+  id=$(basename "$dir")
+  mkdir -p "$TMP/apps/$id"
+  i18n=()
+  [ -d "$dir/i18n" ] && i18n=(--i18n "$dir/i18n")
+  python3 "$ROOT/tools/apps/build-app.py" "$ROOT/sim/build" "$TMP/build/$id/app.so" "$dir"/src/*.c "${i18n[@]}" >/dev/null
+  cp "$TMP/build/$id/app.so" "$TMP/apps/$id/"
+  cp "$dir/manifest.json" "$TMP/apps/$id/"
+  [ -f "$dir/icon.png" ] && cp "$dir/icon.png" "$TMP/apps/$id/"
+done
+
 # English, set up, a calibrated compass (an identity calibration: offset 0,
 # gain 1), radios off airplane mode.
 printf '%s\n' \
@@ -77,6 +91,7 @@ for row in "${APPS[@]}"; do
     mkdir -p "$W"
     cp "$TMP/nvs.txt" "$W/sim_nvs.txt"
     cp -R "$ROOT/sim/sdcard" "$W/sdcard"
+    [ -d "$TMP/apps" ] && mkdir -p "$W/sdcard/apps" && cp -R "$TMP/apps/." "$W/sdcard/apps/"
     cp -R "$ROOT/sim/store" "$W/store"
     cp "$ROOT/sim/sdcard/contacts.vcf" "$W/store/contacts.vcf"
     args=(--shot "$app" "$W/shot.bmp")

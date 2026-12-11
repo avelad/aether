@@ -1,0 +1,481 @@
+// The Apps and Files tabs: the catalogue, and what is on the card of the
+// device the page is connected to (../device.js; docs/FILE-SERVICE.md §7).
+//
+// Text from a manifest is someone else's: it goes in with textContent, never
+// as markup.
+
+import { t, applyStatic, LANG } from "./i18n.js";
+import { FileSvcError, Cancelled, S, ACCESS, sha256 } from "./filesvc.js";
+import * as device from "../device.js";
+import * as aeapp from "./aeapp.js";
+import { renderFiles } from "./files.js";
+
+const $ = (id) => document.getElementById(id);
+const hasSerial = "serial" in navigator;
+
+let catalog = null; // until catalog.json answers
+let catalogError = null;
+let dev = null;    // device.dev.link while Aether is connected: {svc, info, installed: Map(id -> entry), …}
+let busy = false;
+let fileApp = null;
+let shelf = "all";   // the category chip that is on
+let view = "apps";   // "apps" or "files" // the package chosen from a file: {pkg, bytes, verified}
+
+// --- little helpers -----------------------------------------------------------
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function button(label, cls, onClick, disabled = false) {
+  const b = el("button", `btn sm ${cls}`, label);
+  b.disabled = disabled || busy;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function size(n) {
+  if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
+  if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+function log(line) {
+  const box = $("sLog");
+  box.textContent += `${line}\n`;
+  box.scrollTop = box.scrollHeight;
+}
+
+// The rate of the transfer on screen, counted from its own start: a new
+// operation, or one that went back to 0, starts the clock again.
+const rate = { what: "", at: 0 };
+
+function progress(what, n, total) {
+  $("sProg").hidden = false;
+  $("sProgWhat").textContent = what;
+  const now = performance.now();
+  if (what !== rate.what || !n) Object.assign(rate, { what, at: now });
+  const secs = (now - rate.at) / 1000;
+  const speed = n && secs >= 1 ? ` · ${size(n / secs)}/s` : "";
+  const pct = total ? Math.round((n / total) * 100) : 0;
+  $("sProgPct").textContent = total ? `${size(n)} / ${size(total)} · ${pct}%${speed}` : "";
+  $("sProgBar").style.width = `${total ? pct : 100}%`;
+}
+
+function banner(kind, text) {
+  const b = $("devErr");
+  b.className = `banner ${kind}`;
+  b.textContent = text;
+  b.hidden = !text;
+}
+
+function iconOf(app, iconUrl) {
+  const box = el("div", "icon");
+  const colour = /^#[0-9a-f]{6}$/i.test(app.color ?? "") ? app.color : "#4b5563";
+  box.style.background = colour;
+  if (iconUrl) {
+    const img = el("img");
+    img.alt = "";
+    img.src = iconUrl;
+    box.append(img);
+  } else {
+    box.textContent = (aeapp.localized(app.name, LANG) || app.id || "?").slice(0, 1).toUpperCase();
+  }
+  return box;
+}
+
+/**
+ * Runs device operations one after another, in the order they were asked
+ * for: one that comes while another runs (a drop onto a folder still being
+ * read) waits its turn rather than being lost. The buttons are off meanwhile.
+ */
+let queue = Promise.resolve();
+let pending = 0;
+
+/** Runs `fn` at once, beside the queue, for a read that must not wait behind
+ * a long operation (a folder listing during a copy); draws again when done. */
+async function now(fn) {
+  if (!dev) return;
+  try {
+    await fn();
+  } catch (e) {
+    failed(e);
+  } finally {
+    render();
+  }
+}
+
+// The copy that Cancel stops: an AbortController while one runs.
+let cancelling = null;
+
+/** An abort signal for the copy about to run, and Cancel on the progress line. */
+function cancellable() {
+  cancelling = new AbortController();
+  $("sProgCancel").hidden = false;
+  $("sProgCancel").disabled = false;
+  return cancelling.signal;
+}
+
+$("sProgCancel").addEventListener("click", () => {
+  cancelling?.abort();
+  $("sProgCancel").disabled = true; // until the device has let go of the copy
+});
+
+function failed(e) {
+  if (e instanceof Cancelled) {
+    banner("info", t("prog.cancelled"));
+    return;
+  }
+  log(String(e?.message ?? e));
+  if (dev?.info && e instanceof FileSvcError && (e.status === S.ACCESS || e.status === S.LOCKED)) {
+    dev.info.access = ACCESS.NONE;
+    banner("err", e.status === S.LOCKED ? t("device.locked") : t("device.noAccess"));
+  } else {
+    banner("err", t("prog.failed", e?.message ?? e));
+  }
+}
+
+function task(fn) {
+  if (!dev) return Promise.resolve();
+  pending++;
+  busy = true;
+  render();
+  queue = queue.then(async () => {
+    if ($("devErr").classList.contains("err")) banner("", ""); // a new attempt: the last error is old news
+    try {
+      if (dev) await fn();
+    } catch (e) {
+      failed(e);
+    } finally {
+      busy = --pending > 0;
+      cancelling = null;
+      $("sProgCancel").hidden = true;
+      $("sProg").hidden = true;
+      render();
+    }
+  });
+  return queue;
+}
+
+// --- the catalogue ------------------------------------------------------------
+
+async function loadCatalog() {
+  try {
+    const r = await fetch("catalog.json", { cache: "no-store" });
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    catalog = await r.json();
+    $("catBadge").textContent = t("badge.apps", catalog.apps.length);
+    $("catBadge").className = "badge ok";
+  } catch (e) {
+    catalog = { apps: [], trusted: [] };
+    catalogError = e.message;
+    $("catBadge").textContent = t("badge.noCatalog");
+    $("catBadge").className = "badge bad";
+  }
+  render();
+}
+
+/** What a card says and offers for `app` on the connected device. */
+function verdict(app) {
+  if (dev?.info?.access !== ACCESS.GRANTED) return { note: t("card.connectFirst") };
+  const fit = aeapp.fits(app, dev.info);
+  if (fit === "api") return { note: t("card.needsApi", app.api), warn: true };
+  if (fit === "caps") return { note: t("card.needsCaps"), warn: true };
+  const have = dev.installed.get(app.id);
+  if (have && aeapp.compareVersions(have.version, app.version) >= 0) return { note: t("card.installed"), ok: true };
+  return { action: have ? t("card.update", app.version) : t("card.install") };
+}
+
+function catalogCard(app, iconUrl, onInstall) {
+  const c = el("div", "card");
+  c.append(iconOf(app, iconUrl));
+  const body = el("div", "body");
+  const top = el("div", "top");
+  top.append(el("span", "name", aeapp.localized(app.name, LANG) || app.id), el("span", "ver", `v${app.version}`));
+  body.append(top);
+  const desc = aeapp.localized(app.description, LANG);
+  if (desc) body.append(el("div", "desc", desc));
+  const foot = el("div", "foot2");
+  if (app.category) foot.append(el("span", "chip cat", shelfName(app.category)));
+  const caps = new Set(dev?.info?.caps ?? []);
+  for (const r of app.requires ?? []) foot.append(el("span", dev && !caps.has(r) ? "chip miss" : "chip", r));
+  foot.append(el("span", "spacer"));
+  const v = verdict(app);
+  if (v.action) foot.append(button(v.action, "", onInstall));
+  else foot.append(el("span", `state${v.ok ? " ok" : v.warn ? " warn" : ""}`, v.note));
+  body.append(foot);
+  c.append(body);
+  return c;
+}
+
+// --- the device ---------------------------------------------------------------
+
+/** Asks for access on the device's screen. */
+export async function allow() {
+  banner("", "");
+  $("asking").hidden = !!dev?.ble; // nothing to answer on the device
+  try {
+    await task(async () => {
+      try {
+        await dev.svc.access();
+      } catch (e) {
+        if (e instanceof FileSvcError && e.status === S.DENIED) {
+          banner("err", t("device.denied"));
+          return;
+        }
+        throw e;
+      }
+      dev.info.access = ACCESS.GRANTED;
+      await loadInstalled();
+    });
+  } finally {
+    $("asking").hidden = true;
+  }
+}
+
+/** What is in /apps: packages and development directories, by id. */
+async function loadInstalled() {
+  progress(t("prog.reading"));
+  dev.info = { ...(await dev.svc.hello()), access: ACCESS.GRANTED };
+  let list = [];
+  try {
+    list = await dev.svc.list("apps");
+  } catch (e) {
+    if (e.status !== S.NOTFOUND) throw e;
+  }
+  const found = new Map();
+  for (const e of list) {
+    const path = `apps/${e.name}`;
+    try {
+      if (!e.dir && e.name.endsWith(".aeapp")) {
+        let m = aeapp.manifest(await dev.svc.readAt(path, 0, Math.min(e.size, 4096)), e.size);
+        if (!m) m = aeapp.manifest(await dev.svc.readAt(path, 0, Math.min(e.size, 65536)), e.size);
+        if (m) found.set(m.id, { ...m, path, size: e.size, dir: false });
+      } else if (e.dir) {
+        const raw = await dev.svc.readAt(`${path}/manifest.json`, 0, 16384);
+        const m = JSON.parse(new TextDecoder().decode(raw));
+        if (!found.has(m.id)) found.set(m.id, { ...m, path, size: 0, dir: true });
+      }
+    } catch (err) {
+      log(`${path}: ${err.message}`);
+    }
+  }
+  dev.installed = found;
+}
+
+async function install(id, bytes) {
+  const name = aeapp.localized(dev.installed.get(id)?.name, LANG) || id;
+  await dev.svc.mkdir("apps");
+  const signal = cancellable();
+  await dev.svc.write(`apps/${id}.aeapp`, bytes, (n, total) => progress(t("prog.installing", name), n, total), signal);
+  await loadInstalled();
+  banner("ok", t("prog.done", aeapp.localized(dev.installed.get(id)?.name, LANG) || id));
+}
+
+async function installFromCatalog(app) {
+  await task(async () => {
+    const name = aeapp.localized(app.name, LANG) || app.id;
+    progress(t("prog.installing", name), 0, app.size);
+    const r = await fetch(app.file, { cache: "no-store" });
+    if (!r.ok) throw new Error(`${app.file}: ${r.status}`);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    const digest = Array.from(await sha256(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+    if (app.sha256 && digest !== app.sha256) throw new Error(`${app.file}: SHA-256`);
+    await install(app.id, bytes);
+  });
+}
+
+async function remove(entry) {
+  const name = aeapp.localized(entry.name, LANG) || entry.id;
+  if (!confirm(t("installed.removeAsk", name))) return;
+  await task(async () => {
+    progress(t("prog.removing", name));
+    await dev.svc.remove(entry.path);
+    await loadInstalled();
+    banner("ok", t("prog.removed", name));
+  });
+}
+
+// --- a package from a file ----------------------------------------------------
+
+async function chooseFile(file) {
+  const out = $("fileOut");
+  out.replaceChildren();
+  fileApp = null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let pkg;
+  try {
+    pkg = aeapp.read(bytes);
+  } catch (e) {
+    out.append(el("div", "warnbox", `${file.name}: ${e.message}`));
+    return;
+  }
+  fileApp = { pkg, bytes, verified: await aeapp.verify(bytes).catch(() => null) };
+  render();
+}
+
+function fileCard() {
+  const out = $("fileOut");
+  out.replaceChildren();
+  if (!fileApp) return;
+  const { pkg, bytes, verified } = fileApp;
+  const m = pkg.manifest;
+  const app = { ...m, size: pkg.size };
+  const url = pkg.icon ? URL.createObjectURL(new Blob([pkg.icon], { type: "image/png" })) : null;
+  out.append(catalogCard(app, url, () => task(() => install(m.id, bytes))));
+  if (verified === false) out.append(el("div", "warnbox", t("file.badSig")));
+  else if (verified === null) out.append(el("div", "warnbox", t("file.noVerify")));
+  else if (!(catalog?.trusted ?? []).includes(pkg.signer)) out.append(el("div", "warnbox", t("file.unsigned", pkg.signer.slice(0, 16))));
+}
+
+// --- drawing ------------------------------------------------------------------
+
+function renderInstalled() {
+  const granted = dev?.info?.access === ACCESS.GRANTED;
+  $("secInstalled").hidden = !granted;
+  $("refresh").disabled = busy;
+  $("catN").textContent = granted ? "2" : "1";
+  $("fileN").textContent = granted ? "3" : "2";
+  if (!granted) return;
+  const box = $("installed");
+  box.replaceChildren();
+  if (!dev.installed.size) {
+    box.append(el("div", "empty", t("installed.empty")));
+    return;
+  }
+  for (const e of [...dev.installed.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+    const fromCat = catalog?.apps.find((a) => a.id === e.id);
+    const row = el("div", "row");
+    row.append(iconOf(e, fromCat?.icon ?? null));
+    const what = el("div", "what");
+    what.append(el("b", "", aeapp.localized(e.name, LANG) || e.id));
+    what.append(el("span", "g", e.dir ? `${e.id} · v${e.version} · ${t("installed.dev")}` : `${e.id} · v${e.version} · ${size(e.size)}`));
+    row.append(what);
+    if (fromCat && aeapp.compareVersions(e.version, fromCat.version) < 0 && aeapp.fits(fromCat, dev.info) === "ok") {
+      row.append(button(t("card.update", fromCat.version), "", () => installFromCatalog(fromCat)));
+    }
+    if (!e.dir) row.append(button(t("installed.remove"), "danger", () => remove(e)));
+    box.append(row);
+  }
+}
+
+/** A category's name; one this page has no words for is shown as its id. */
+function shelfName(id) {
+  const key = `cat.${id}`;
+  const s = t(key);
+  return s === key ? id : s;
+}
+
+/** The chips: All, then each category with apps, in the catalogue's order. */
+function renderShelves() {
+  const box = $("cats");
+  box.replaceChildren();
+  const apps = catalog?.apps ?? [];
+  const used = new Set(apps.map((a) => a.category).filter(Boolean));
+  const order = [...(catalog?.categories ?? []).filter((c) => used.has(c)), ...[...used].filter((c) => !(catalog?.categories ?? []).includes(c)).sort()];
+  box.hidden = order.length < 2;
+  if (shelf !== "all" && !used.has(shelf)) shelf = "all";
+  for (const id of ["all", ...order]) {
+    const b = el("button", id === shelf ? "on" : "", id === "all" ? t("cat.all") : shelfName(id));
+    b.append(el("span", "k", String(id === "all" ? apps.length : apps.filter((a) => a.category === id).length)));
+    b.addEventListener("click", () => { shelf = id; render(); });
+    box.append(b);
+  }
+}
+
+function renderCatalog() {
+  renderShelves();
+  const grid = $("catalog");
+  grid.replaceChildren();
+  const note = $("catNote");
+  note.hidden = !catalog || (catalog.apps.length > 0 && !catalogError);
+  if (!catalog) return;
+  for (const app of catalog.apps.filter((a) => shelf === "all" || a.category === shelf)) grid.append(catalogCard(app, app.icon, () => installFromCatalog(app)));
+  note.textContent = catalogError ? t("catalog.failed", catalogError) : t("catalog.empty");
+}
+
+/** What the Files view needs from here. */
+const filesCtx = {
+  dev: () => dev,
+  task: (fn) => task(fn),
+  now: (fn) => now(fn),
+  cancellable,
+  progress, banner, el, button, size,
+};
+
+function render() {
+  appsListener();
+  $("viewApps").hidden = view !== "apps";
+  $("viewFiles").hidden = view !== "files";
+  if (view === "files") renderFiles(filesCtx, $("files"));
+  renderInstalled();
+  renderCatalog();
+  fileCard();
+}
+
+// --- start --------------------------------------------------------------------
+
+applyStatic($("storeView"));
+$("sUnsupported").hidden = hasSerial || "bluetooth" in navigator;
+$("allow").addEventListener("click", allow);
+$("refresh").addEventListener("click", () => task(loadInstalled));
+/** Shows "apps" or "files" (shell.js owns the tabs). */
+export function setView(v) {
+  const back = view === "files" && v === "apps";
+  view = v;
+  // The Files view may have changed apps/: read it again on the way back.
+  if (back && dev?.info?.access === ACCESS.GRANTED) task(loadInstalled);
+  else render();
+}
+
+export const isBusy = () => busy;
+
+let appsListener = () => {};
+/** Calls `fn` when what can be updated may have changed. */
+export function onApps(fn) {
+  appsListener = fn;
+}
+
+/** The catalogue's apps the connected device has an older version of. */
+export function appUpdates() {
+  if (dev?.info?.access !== ACCESS.GRANTED || !catalog) return [];
+  return catalog.apps.filter((a) => {
+    const have = dev.installed.get(a.id);
+    return have && !have.dir && aeapp.compareVersions(have.version, a.version) < 0 && aeapp.fits(a, dev.info) === "ok";
+  });
+}
+
+/** Updates every app appUpdates() names, one after another. */
+export async function updateApps() {
+  for (const app of appUpdates()) await installFromCatalog(app);
+}
+
+const drop = $("sDrop");
+drop.innerHTML = t("file.drop", `<a id="sPick">${t("file.choose")}</a>`);
+$("sPick").addEventListener("click", () => $("sFileInput").click());
+$("sFileInput").addEventListener("change", (e) => e.target.files[0] && chooseFile(e.target.files[0]));
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault();
+  drop.classList.remove("over");
+  if (e.dataTransfer.files[0]) chooseFile(e.dataTransfer.files[0]);
+});
+// The connection is the page's: follow it.
+device.onChange(() => {
+  const link = device.dev.link;
+  const fresh = link && link !== dev;
+  dev = link;
+  if (fresh && dev.info.access === ACCESS.GRANTED) task(loadInstalled);
+  // Over Bluetooth the device asks nothing: having its connection screen open
+  // is the consent (FILE-SERVICE.md §2), so access is taken at once.
+  else if (fresh && dev.ble) allow();
+  else render();
+});
+device.setLog(log);
+
+render();
+loadCatalog();

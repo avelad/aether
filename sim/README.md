@@ -285,6 +285,20 @@ state, `AETHER_SUBGHZ_SPANISH=1` for Spanish, or `AETHER_SUBGHZ_NOISY=1` to
 exercise four-preset failure and the RAW fallback. Offline decoding and `.sub`
 handling are the real firmware implementations; reception is a radio fixture.
 
+**The file service.** `AETHER_SIM_FILESVC=<path>` opens a pseudo-terminal for
+the microSD file service and links `<path>` to it, so `tools/filesvc/filesvc.py
+--port <path>` or the web page (through a bridge to WebSerial) reach the card
+in `AETHER_SIM_SD` as they would a board's
+([FILE-SERVICE §6](../docs/FILE-SERVICE.md#6-in-the-simulator)). `--click-wait
+<label>` keeps trying to press a control labelled `<label>` for up to 60 s, for
+a question that appears later, such as the file service's Allow (in English
+NVS); it may be given up to four times.
+
+```sh
+AETHER_SIM_FILESVC=/tmp/aether-tty AETHER_SIM_SD=card ./sim/build/aether_sim \
+  --shot launcher /tmp/x.bmp --click-wait Allow --settle-ms 60000
+```
+
 `--check-slider-ends` checks each visible slider after `--shot` navigation at
 minimum and maximum, both released and pressed. It checks the renderer's actual
 knob rectangle against the parent bounds and neighbouring controls, and fails

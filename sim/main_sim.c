@@ -24,6 +24,9 @@
 #include "app_compass.h"
 #include "app_files.h"
 #include "app_gallery.h"
+#include "os_appload.h"
+#include "os_modal.h"
+#include "os_filesvc.h"
 #include "os_dirwalk.h"
 #include "app_gpsinfo.h"
 #include "app_launcher.h"
@@ -39,12 +42,12 @@
 #include "svc_air.h"
 #include "app_ble.h"
 #include "app_nfc.h"
-#include "app_walkie.h"
 #include "app_infrared.h"
 #include "app_subghz.h"
 #include "app_espectro.h"
 #include "app_wifi.h"
 #include "app_net.h"
+#include "app_store.h"
 #include "app_updates.h"
 #include "os_update.h"
 #include "app_settings.h"
@@ -896,12 +899,14 @@ static void start_shell(void)
     app_wifi_register();
     app_net_register();
     app_nfc_register();
-    app_walkie_register();
     if (board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR) {
         app_infrared_register();
     }
     app_subghz_register();
     app_espectro_register();
+    /* External apps from the card, after the built-ins as on the board. */
+    os_appload_init();
+    app_store_register();
     app_updates_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the
@@ -909,6 +914,8 @@ static void start_shell(void)
     os_powermenu_register_app();
 
     os_core_start();
+    /* Listens only when AETHER_SIM_FILESVC names where to put its terminal. */
+    os_filesvc_start();
     /* The radio half of svc_net, made of a clock -- see net_stub.c. Without it
      * every Wi-Fi screen up here says the feature is not built, which is the
      * one state the board can never be in. */
@@ -1345,9 +1352,12 @@ static lv_obj_t *find_by_text(lv_obj_t *o, const char *text)
 
 static bool click_text(const char *text)
 {
-    lv_obj_t *l = find_by_text(lv_screen_active(), text);
+    /* With a modal up its scrim covers the screen, so a finger reaches the
+     * card first: a "Delete" on the card, not the row's that opened it. */
+    const bool modal = os_modal_is_open();
+    lv_obj_t *l = find_by_text(modal ? lv_layer_top() : lv_screen_active(), text);
     if (!l) {
-        l = find_by_text(lv_layer_top(), text);
+        l = find_by_text(modal ? lv_screen_active() : lv_layer_top(), text);
     }
     /* The label is inside the control; walk up to whatever takes the press. */
     for (lv_obj_t *o = l; o; o = lv_obj_get_parent(o)) {
@@ -1860,6 +1870,7 @@ static void type_keys(const char *keys)
 #include "files_tests.inc"
 #include "subghz_tests.inc"
 #include "infrared_tests.inc"
+#include "appload_tests.inc"
 #include "net_tests.inc"
 #include "setup_tests.inc"
 #include "espectro_tests.inc"
@@ -1904,11 +1915,13 @@ int main(int argc, char **argv)
     bool shot_rotate_after = false, wait_net_scan = false;
     /* --click <label>, repeatable: see the parser below. */
     const char *click_text_arg[4] = {0};
+    bool click_wait[4] = {0};
     long settle_ms = 0, settle_after[4] = {0};
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
     bool calculator_test = false, subghz_test = false, espectro_test = false, infrared_test = false;
+    bool appload_test = false;
     bool remoteid_test = false, traffic_test = false, net_test = false;
     bool lock_test = false;
     bool ring_test = false;
@@ -1982,6 +1995,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--test-infrared")) {
             infrared_test = true;
+        }
+        if (!strcmp(argv[i], "--test-appload")) {
+            appload_test = true;
         }
         if (!strcmp(argv[i], "--test-espectro")) {
             espectro_test = true;
@@ -2107,8 +2123,12 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        if (!strcmp(argv[i], "--click") && i + 1 < argc) {
+        /* --click-wait <text>: the same, once the control shows up (up to a
+         * minute) -- a question that something outside the simulator brings
+         * up, such as the file service's request for access. */
+        if ((!strcmp(argv[i], "--click") || !strcmp(argv[i], "--click-wait")) && i + 1 < argc) {
             if (click_n < (int)(sizeof(click_text_arg) / sizeof(click_text_arg[0]))) {
+                click_wait[click_n] = !strcmp(argv[i], "--click-wait");
                 click_text_arg[click_n++] = argv[i + 1];
             }
             i++;
@@ -2320,6 +2340,9 @@ int main(int argc, char **argv)
     }
     if (infrared_test) {
         return run_infrared_test();
+    }
+    if (appload_test) {
+        return run_appload_test();
     }
     if (espectro_test) {
         return run_espectro_test();
@@ -2616,7 +2639,13 @@ int main(int argc, char **argv)
             }
         }
         for (int c = 0; c < click_n; c++) {
-            if (!click_text(click_text_arg[c])) {
+            bool clicked = click_text(click_text_arg[c]);
+            for (const uint32_t t0 = lv_tick_get(); !clicked && click_wait[c] && lv_tick_elaps(t0) < 60000;) {
+                sim_tick();
+                usleep(2000);
+                clicked = click_text(click_text_arg[c]);
+            }
+            if (!clicked) {
                 printf("E shot: no control labelled \"%s\"\n", click_text_arg[c]);
                 return 1;
             }
@@ -2973,7 +3002,7 @@ int main(int argc, char **argv)
             os_i18n_set_lang((os_lang_t)l);
             for (int i = 0; i < os_app_count(); i++) {
                 const os_app_t *a = os_app_at(i);
-                const char *n = a->name ? a->name() : NULL;
+                const char *n = (a->name || a->name_for) ? os_app_name(a) : NULL;
                 if (!n || !n[0]) {
                     printf("E name: %-11s has no name in %s\n", a->id, LANG_NAME[l]);
                     s_name_bad++;

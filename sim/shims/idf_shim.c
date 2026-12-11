@@ -89,6 +89,12 @@ esp_err_t esp_timer_delete(esp_timer_handle_t t)
     return ESP_OK;
 }
 
+esp_reset_reason_t esp_reset_reason(void)
+{
+    const char *r = getenv("AETHER_SIM_RESET_REASON");
+    return r && !strcmp(r, "panic") ? ESP_RST_PANIC : ESP_RST_POWERON;
+}
+
 void esp_restart(void)
 {
     fprintf(stderr, "I sim: esp_restart() -- the app would reboot here\n");

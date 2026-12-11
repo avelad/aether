@@ -2286,7 +2286,7 @@ static int run_nfc_test(void)
         os_ui_set_rotation_mode(wide ? 90 : 0);
         os_app_home();
         settle(700);
-        lv_obj_t *label = launcher_test_label(lv_screen_active(), nfc->name());
+        lv_obj_t *label = launcher_test_label(lv_screen_active(), os_app_name(nfc));
         step("NFC tile is visible with its required hardware", label != NULL);
         if (!label) {
             continue;

@@ -14,9 +14,9 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     list(APPEND SETTINGS_VOLUME_REQUIRES os_volume)
 endif()
 idf_component_register(
-    SRCS ${SETTINGS_SOURCE} ${SETTINGS_USB_SOURCE} ${SETTINGS_ANTENNA_SOURCE} "settings_net.c" "settings_radios.c" "settings_vendor.c" "settings_aircraft.c" "settings_control.c" "settings_personal.c" "settings_layout.c"
+    SRCS ${SETTINGS_SOURCE} ${SETTINGS_USB_SOURCE} ${SETTINGS_ANTENNA_SOURCE} "settings_net.c" "settings_radios.c" "settings_vendor.c" "settings_aircraft.c" "settings_control.c" "settings_personal.c" "settings_layout.c" "settings_ble.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_ctrl ${SETTINGS_VOLUME_REQUIRES} os_codeinfo os_clipboard svc_vendor svc_adsb svc_air svc_scan svc_mesh os_modal os_storage app_contacts svc_calendar meshtastic os_store codes os_codeview os_input vendor_db scan_table os_svc os_setup assets lvgl__lvgl os_core os_power os_kbdled os_ui os_i18n os_input os_lock os_time os_haptic os_audio svc_net svc_gnss svc_tiles app_launcher board nvs_flash esp_system esp_app_format os_magcal
+    REQUIRES os_ctrl ${SETTINGS_VOLUME_REQUIRES} os_codeinfo os_clipboard svc_vendor svc_adsb svc_air svc_scan svc_mesh os_modal os_storage app_contacts svc_calendar meshtastic os_store codes os_codeview os_input vendor_db scan_table os_svc os_setup assets lvgl__lvgl os_core os_power os_kbdled os_ui os_i18n os_input os_lock os_time os_haptic os_audio svc_net svc_gnss svc_tiles app_launcher board nvs_flash esp_system esp_app_format os_magcal os_appload os_filesvc
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

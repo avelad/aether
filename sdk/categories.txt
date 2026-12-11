@@ -1,0 +1,10 @@
+# The store's categories: what a manifest's "category" may name. One id a
+# line, in the order the store shows them. Add ids, never rename one: a
+# published package keeps the name it was packed with. The store shows an id
+# it does not know under the id itself, and the device skips the key.
+games
+utilities
+radio
+nfc
+infrared
+media

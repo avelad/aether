@@ -1,0 +1,13 @@
+{
+  "A_BROKEN": "La copie sur la carte est endommagée ou incomplète. Réinstallez-la.",
+  "A_CANT_OPEN": "Impossible d'ouvrir %s",
+  "A_MEMORY": "Pas assez de mémoire libre pour la charger.",
+  "A_MISSING": "Elle utilise %s, absent de cet Aether. Un Aether plus récent l'a peut-être.",
+  "A_NEWER": "Elle nécessite un Aether plus récent (API %u.%u ; celui-ci a %u.%u).",
+  "A_OLDER": "Elle a été créée pour un Aether plus ancien (API %u.%u ; celui-ci a %u.%u). Installez sa nouvelle version depuis la boutique.",
+  "A_OPEN_ANYWAY": "Ouvrir quand même",
+  "A_PAUSED": "%s est en pause",
+  "A_PAUSED_HINT": "Elle a redémarré l'appareil à sa dernière ouverture. Une nouvelle version peut corriger cela.",
+  "A_TAMPERED": "La copie sur la carte a été modifiée après sa signature. Réinstallez-la.",
+  "A_UNTRUSTED": "Il n'est signé par aucun éditeur auquel cet Aether fait confiance."
+}

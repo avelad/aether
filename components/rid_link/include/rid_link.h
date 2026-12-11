@@ -172,6 +172,24 @@ typedef enum {
      * that is why rid_link_hdr_t still reads both of its versions. */
     RID_LINK_MSG_STA = 0x07,
 
+    /* --- C6 -> P4: the management peripheral's state -------------------
+     *
+     * THE ONE TIME THIS CHIP ADVERTISES. Everything else here is a receiver
+     * (COPROCESSOR §7.4); this exists because a person opened "Connect over
+     * Bluetooth" on the P4, and it stops when they leave that screen. Sent on
+     * every change, never on a timer: rid_link_periph_t, below. */
+    RID_LINK_MSG_PERIPH = 0x08,
+
+    /* --- BOTH WAYS: the file service's bytes, through the peripheral ------
+     *
+     * A tunnel, not a protocol: the body is a slice of the same COBS byte
+     * stream the file service reads from its serial port (FILE-SERVICE.md),
+     * written by the phone or computer into the peripheral's RX
+     * characteristic (C6 -> P4) or sent back as notifications (P4 -> C6).
+     * The co-processor never looks inside, and forwards only while the
+     * connection is encrypted. */
+    RID_LINK_MSG_PERIPH_DATA = 0x09,
+
     /* --- either way: request/response ---------------------------------- */
     /* Reserved, unused, and deliberately allocated now. The link is one-way
      * telemetry today; GATT extraction is the known future caller and it needs
@@ -296,7 +314,87 @@ typedef enum {
      * back to the version string. That fallback is what lets an old image be
      * replaced by a new one that then supports the exact check. */
     RID_LINK_REQ_APP_SHA = 0x0E,
+
+    /* --- the management peripheral (RID_LINK_MSG_PERIPH) -----------------
+     *
+     * START: + timeout in seconds (2, little-endian) + the name to advertise.
+     * The co-processor advertises, connectable, until a connection, STOP or
+     * the timeout; one connection at a time, encrypted and authenticated
+     * (LE Secure Connections, a passkey this chip shows through the P4)
+     * before any byte of the tunnel moves. STOP ends advertising and drops a
+     * connection.
+     *
+     * BOND_LIST answers the identity addresses of the remembered peers:
+     * count(1), then type(1) + address(6, most significant byte first) each.
+     * BOND_FORGET takes one type + address, or nothing for all of them.
+     *
+     * A co-processor older than these says nothing (an unknown request is
+     * not answered), so the P4 reads a timeout as "this one cannot". */
+    RID_LINK_REQ_PERIPH_START = 0x0F,
+    RID_LINK_REQ_PERIPH_STOP = 0x10,
+    RID_LINK_REQ_BOND_LIST = 0x11,
+    RID_LINK_REQ_BOND_FORGET = 0x12,
 } rid_link_req_t;
+
+/* What the management peripheral is doing. Protocol; do not renumber. */
+typedef enum {
+    RID_LINK_PERIPH_OFF = 0,          /* not advertising, nobody connected */
+    RID_LINK_PERIPH_ADVERTISING = 1,  /* visible as `name` */
+    RID_LINK_PERIPH_CONNECTED = 2,    /* a link, not yet encrypted */
+    RID_LINK_PERIPH_PASSKEY = 3,      /* show `passkey`; the peer types it */
+    RID_LINK_PERIPH_SECURE = 4,       /* encrypted: the tunnel moves */
+} rid_link_periph_state_t;
+
+/* Why it went OFF. Protocol; do not renumber. */
+typedef enum {
+    RID_LINK_PERIPH_WHY_NONE = 0,     /* STOP, or not yet started */
+    RID_LINK_PERIPH_WHY_TIMEOUT = 1,  /* nobody connected in time */
+    RID_LINK_PERIPH_WHY_PAIRING = 2,  /* pairing failed or was refused */
+    RID_LINK_PERIPH_WHY_GONE = 3,     /* the peer disconnected */
+    RID_LINK_PERIPH_WHY_RADIO = 4,    /* Bluetooth is not running here */
+} rid_link_periph_why_t;
+
+#define RID_LINK_PERIPH_NAME_MAX 29 /* what a legacy advertisement leaves */
+#define RID_LINK_PERIPH_HDR      16
+#define RID_LINK_BOND_MAX        16
+
+/* RID_LINK_MSG_PERIPH:
+ *
+ *   state(1) why(1) addr_type(1) addr(6, MSB first) bonded(1)
+ *   passkey(4, little-endian) mtu(2, little-endian) name(the rest, no terminator)
+ *
+ * `addr` is the peer's identity address once it is known (SECURE), else the
+ * address it connected from. `bonded` says the peer was remembered before
+ * this connection, so it needed no passkey. `name` is this device's own while
+ * ADVERTISING; once SECURE it is the PEER's device name (its GAP Device Name,
+ * read over the encrypted link), empty until read or when it has none, and a
+ * second SECURE record carries it when it arrives. `mtu` is the connection's
+ * ATT MTU (23 until the peers exchange one): a client writes at most mtu - 3
+ * bytes without response, so the file service tells it (FILE-SERVICE.md §2). */
+typedef struct {
+    uint8_t state;   /* rid_link_periph_state_t */
+    uint8_t why;     /* rid_link_periph_why_t */
+    uint8_t addr_type;
+    uint8_t addr[6];
+    uint8_t bonded;
+    uint32_t passkey;
+    uint16_t mtu;
+    char name[RID_LINK_PERIPH_NAME_MAX + 1];
+} rid_link_periph_t;
+
+size_t rid_link_periph_encode(const rid_link_periph_t *p, uint8_t *out, size_t cap);
+bool rid_link_periph_decode(const uint8_t *in, size_t len, rid_link_periph_t *p);
+
+/* One remembered peer, as BOND_LIST lists it. */
+typedef struct {
+    uint8_t type;
+    uint8_t addr[6];
+} rid_link_bond_t;
+
+/* BOND_LIST's answer, both ways. decode returns how many it read, or -1 for a
+ * body that does not say what it claims. */
+size_t rid_link_bonds_encode(const rid_link_bond_t *b, size_t n, uint8_t *out, size_t cap);
+int rid_link_bonds_decode(const uint8_t *in, size_t len, rid_link_bond_t *out, size_t cap);
 
 /* What the station is doing. Protocol; do not renumber. */
 typedef enum {

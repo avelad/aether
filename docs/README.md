@@ -25,6 +25,8 @@ history or dates its tests: what changed and when is in the git log.
 
 - [Hardware](HARDWARE.md) — the boards as measured, the LILYGO driver as used, open measurements.
 - [Build and flash](BUILD-AND-FLASH.md) — `npm run build`, the web flasher, and this documentation site.
+- [Writing an app](APPS-SDK.md) — the SDK, building and trying a card app, its limits, API versions, and publishing it here.
+- [File service](FILE-SERVICE.md) — the microSD over USB: the protocol, the line rates, the command line and the web page's Apps and Files tabs.
 - [Releases, versions and CI](RELEASES.md) — release-please, the two version numbers, the pull-request checks and the assets every release carries.
 - [Simulator](../sim/README.md) — the UI on SDL: what it proves, what it cannot, every command.
 
@@ -57,6 +59,8 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [Infrared](apps/INFRARED.md) — the AIR's IR transmitter and receiver, with Flipper's codecs.
 - [Network](apps/NETWORK.md) — IPv4 tools, DNS/mDNS/NetBIOS names, SSDP devices, and simulator tests.
 - [Updates](apps/UPDATES.md) — firmware for both chips from the microSD or the Internet, and rollback.
+- [External apps](apps/EXTERNAL-APPS.md) — apps that load from the microSD: manifest, API, building one, safe mode.
+- [Store](apps/STORE.md) — installing the published apps on the device over the network: catalogue, checks, states.
 
 ## Elsewhere in the repository
 

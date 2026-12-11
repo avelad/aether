@@ -1876,3 +1876,70 @@ size_t rid_link_rx_block(
     }
     return run + 1;                    /* the delimiter is consumed too */
 }
+
+/* --- the management peripheral ------------------------------------------ */
+
+size_t rid_link_periph_encode(const rid_link_periph_t *p, uint8_t *out, size_t cap)
+{
+    if (p == NULL || out == NULL) {
+        return 0;
+    }
+    const size_t name = strnlen(p->name, RID_LINK_PERIPH_NAME_MAX);
+    if (cap < RID_LINK_PERIPH_HDR + name) {
+        return 0;
+    }
+    out[0] = p->state;
+    out[1] = p->why;
+    out[2] = p->addr_type;
+    memcpy(out + 3, p->addr, 6);
+    out[9] = p->bonded;
+    for (int i = 0; i < 4; i++) {
+        out[10 + i] = (uint8_t)(p->passkey >> (8 * i));
+    }
+    out[14] = (uint8_t)p->mtu;
+    out[15] = (uint8_t)(p->mtu >> 8);
+    memcpy(out + RID_LINK_PERIPH_HDR, p->name, name);
+    return RID_LINK_PERIPH_HDR + name;
+}
+
+bool rid_link_periph_decode(const uint8_t *in, size_t len, rid_link_periph_t *p)
+{
+    if (in == NULL || p == NULL || len < RID_LINK_PERIPH_HDR || len > RID_LINK_PERIPH_HDR + RID_LINK_PERIPH_NAME_MAX) {
+        return false;
+    }
+    memset(p, 0, sizeof *p);
+    p->state = in[0];
+    p->why = in[1];
+    p->addr_type = in[2];
+    memcpy(p->addr, in + 3, 6);
+    p->bonded = in[9];
+    p->passkey = (uint32_t)in[10] | (uint32_t)in[11] << 8 | (uint32_t)in[12] << 16 | (uint32_t)in[13] << 24;
+    p->mtu = (uint16_t)(in[14] | in[15] << 8);
+    memcpy(p->name, in + RID_LINK_PERIPH_HDR, len - RID_LINK_PERIPH_HDR);
+    return true;
+}
+
+size_t rid_link_bonds_encode(const rid_link_bond_t *b, size_t n, uint8_t *out, size_t cap)
+{
+    if (out == NULL || n > RID_LINK_BOND_MAX || cap < 1 + 7 * n || (n && b == NULL)) {
+        return 0;
+    }
+    out[0] = (uint8_t)n;
+    for (size_t i = 0; i < n; i++) {
+        out[1 + 7 * i] = b[i].type;
+        memcpy(out + 2 + 7 * i, b[i].addr, 6);
+    }
+    return 1 + 7 * n;
+}
+
+int rid_link_bonds_decode(const uint8_t *in, size_t len, rid_link_bond_t *out, size_t cap)
+{
+    if (in == NULL || len < 1 || in[0] > RID_LINK_BOND_MAX || len != 1 + 7 * (size_t)in[0] || in[0] > cap) {
+        return -1;
+    }
+    for (size_t i = 0; i < in[0]; i++) {
+        out[i].type = in[1 + 7 * i];
+        memcpy(out[i].addr, in + 2 + 7 * i, 6);
+    }
+    return in[0];
+}

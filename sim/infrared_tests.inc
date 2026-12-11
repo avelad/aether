@@ -97,6 +97,159 @@ static void ir_field_set(unsigned index, const char *text)
         lv_textarea_set_text(field, text);
     }
 }
+/* The universal libraries: missing, offline, corrupt, throttled + cancel, then
+ * downloaded from a local server and compared with the vendored files. */
+static const char *ir_lang(const char *en, const char *es)
+{
+    return os_i18n_lang() == OS_LANG_ES ? es : en;
+}
+static bool ir_wait_library(ir_lib_state_t state, unsigned ready, int frames)
+{
+    for (int i = 0; i < frames; i++) {
+        settle(1);
+        if (svc_ir_get(&ir_test_model) && ir_test_model.universals.state == state &&
+            (ir_test_model.universals.ready & ready) == ready) {
+            return true;
+        }
+    }
+    return false;
+}
+static bool ir_wait_gone(const char *text, int frames)
+{
+    for (int i = 0; i < frames; i++) {
+        settle(1);
+        if (!sg_find(lv_screen_active(), text)) {
+            return true;
+        }
+    }
+    return false;
+}
+static void ir_serve_from(const char *folder)
+{
+    char base[192];
+    ir_universal_url(0, base, sizeof(base));
+    base[strlen(base) - strlen("tv.ir")] = 0;
+    char rule[512];
+    snprintf(rule, sizeof(rule), "%s=>%s/%s/", base, getenv("AETHER_IR_SERVER"), folder);
+    setenv("AETHER_SIM_HTTP_REWRITE", rule, 1);
+}
+static void ir_network(bool online)
+{
+    if (online) {
+        unsetenv("AETHER_SIM_OFFLINE");
+        setenv("AETHER_LAN_FIXTURE", "1", 1);
+    } else {
+        unsetenv("AETHER_LAN_FIXTURE");
+        setenv("AETHER_SIM_OFFLINE", "1", 1);
+    }
+    /* net_stub caches its answer for a second; keep the UI pumping meanwhile. */
+    for (time_t until = time(NULL) + 2; time(NULL) < until;) {
+        settle(5);
+    }
+}
+static bool ir_same_as_vendored(size_t i)
+{
+    char a[256];
+    char b[256];
+    snprintf(a, sizeof(a), "/sdcard/infrared/universals/%s.ir", ir_universal_assets[i].name);
+    snprintf(b, sizeof(b), "%s/%s.ir", getenv("AETHER_IR_ASSETS"), ir_universal_assets[i].name);
+    FILE *fa = fopen(a, "rb");
+    FILE *fb = fopen(b, "rb");
+    bool same = fa && fb;
+    while (same) {
+        int ca = fgetc(fa);
+        int cb = fgetc(fb);
+        same = ca == cb;
+        if (ca == EOF || cb == EOF) {
+            break;
+        }
+    }
+    if (fa) {
+        fclose(fa);
+    }
+    if (fb) {
+        fclose(fb);
+    }
+    return same;
+}
+static void ir_remove_universals(void)
+{
+    for (size_t i = 0; i < IR_UNIVERSAL_COUNT; i++) {
+        char path[128];
+        snprintf(path, sizeof(path), "/sdcard/infrared/universals/%s.ir", ir_universal_assets[i].name);
+        remove(path);
+        strcat(path, ".part");
+        remove(path);
+    }
+}
+static void ir_library_test(int orientation)
+{
+    const char *download = ir_lang("Download", "Descargar");
+    const char *retry = ir_lang("Try again", "Reintentar");
+    step("library server and assets given", getenv("AETHER_IR_SERVER") && getenv("AETHER_IR_ASSETS"));
+    step("universals open without libraries", sg_click(ir_t(I_UNIVERSALS)));
+    step("missing card shown",
+        ir_wait_text(ir_lang("Universal code libraries aren't on the card.",
+                         "Las bibliotecas de códigos universales no están en la tarjeta."),
+            600));
+    step("rows say not downloaded", ir_wait_text(ir_lang("Not downloaded", "Sin descargar"), 100));
+    ir_shot(orientation, "12a-library-missing");
+
+    ir_network(false);
+    step("download while offline", sg_click(download));
+    step("offline download fails", ir_wait_library(IR_LIB_FAILED, 0, 2000) &&
+                                       ir_test_model.universals.error == OS_FETCH_E_OFFLINE);
+    ir_shot(orientation, "12b-library-offline");
+
+    ir_network(true);
+    ir_serve_from("bad");
+    step("retry against a corrupted file", sg_click(retry));
+    step("corrupted library rejected", ir_wait_library(IR_LIB_FAILED, 0, 3000) &&
+                                           ir_test_model.universals.error == OS_FETCH_E_CORRUPT &&
+                                           !(ir_test_model.universals.ready & 1));
+    struct stat st;
+    step("nothing of the corrupt file is left", stat("/sdcard/infrared/universals/tv.ir", &st) &&
+                                                    stat("/sdcard/infrared/universals/tv.ir.part", &st));
+
+    ir_serve_from("slow");
+    step("retry against a slow server", sg_click(retry));
+    step("first library lands mid-download", ir_wait_library(IR_LIB_DOWNLOADING, 1, 5000));
+    ir_shot(orientation, "12c-library-downloading");
+    step("cancel the download", sg_click(ir_lang("Cancel", "Cancelar")));
+    step("cancel returns to not downloaded", ir_wait_library(IR_LIB_IDLE, 1, 5000) &&
+                                                 ir_test_model.universals.error == OS_FETCH_E_CANCELLED &&
+                                                 ir_test_model.universals.ready != IR_LIB_ALL);
+
+    /* The service is idle; let the view leave its download state before tapping. */
+    step("view leaves the download",
+        ir_wait_gone(ir_lang("Downloading libraries…", "Descargando bibliotecas…"), 600));
+    settle(30);
+    ir_serve_from("good");
+    if (orientation) {
+        /* Landscape shows the selected device; a missing one brings the card. */
+        static const char *names[2][IR_UNIVERSAL_COUNT] = {
+            {"Television", "Audio system", "Projector", "Air conditioner"},
+            {"Televisor", "Equipo de audio", "Proyector", "Aire acondicionado"}};
+        unsigned missing = 0;
+        while (missing < IR_UNIVERSAL_COUNT && (ir_test_model.universals.ready & (1u << missing))) {
+            missing++;
+        }
+        step("pick a device not downloaded",
+            missing < IR_UNIVERSAL_COUNT && sg_click(names[os_i18n_lang() == OS_LANG_ES][missing]));
+    }
+    ir_shot(orientation, "12d-library-partial");
+    step("download the rest", sg_click(download));
+    step("every library on the card", ir_wait_library(IR_LIB_IDLE, IR_LIB_ALL, 5000) &&
+                                          ir_test_model.universals.error == OS_FETCH_OK);
+    for (size_t i = 0; i < IR_UNIVERSAL_COUNT; i++) {
+        step("downloaded library equals the vendored file", ir_same_as_vendored(i));
+    }
+    step("card gone once complete", ir_wait_gone(ir_lang("Not downloaded", "Sin descargar"), 600));
+    unsetenv("AETHER_SIM_HTTP_REWRITE");
+    unsetenv("AETHER_LAN_FIXTURE");
+    step("mandos tab after library test", sg_click(ir_t(I_MANDOS)));
+    settle(80);
+}
 static bool ir_modal_gone(int frames)
 {
     for (int i = 0; i < frames; i++) {
@@ -136,11 +289,13 @@ static int run_infrared_test(void)
         mkdir("/sdcard/infrared", 0777);
         remove("/sdcard/infrared/library.tsv");
         remove("/sdcard/infrared/library.tsv.bak");
+        ir_remove_universals();
         os_app_open("infrared");
         step("infrared opens", !strcmp(os_app_current(), "infrared"));
         step("infrared service initializes", ir_wait_state(IR_IDLE, 3000));
         settle(120);
         ir_shot(orientation, "01-mandos");
+        ir_library_test(orientation);
         step("capture tab opens", sg_click(ir_t(I_CAPTURE)));
         settle(80);
         ir_shot(orientation, "02-capture");
