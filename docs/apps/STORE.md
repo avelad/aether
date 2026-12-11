@@ -113,6 +113,15 @@ running from the one on screen.
 
 ## 5. Checked
 
+On V1 over Wi-Fi, against a catalogue served from the LAN, with a build that
+also trusted a test key so a newer Walkie could be signed for the test:
+
+- the catalogue and three icons loaded;
+- Walkie updated from 1.0.0 to 1.1.0, about 2 s from the request for its
+  50 KB package to the rescan;
+- a package signed by an untrusted key and a tampered one were refused, and
+  the installed apps stayed as they were.
+
 In the simulator against `npm run web` with test packages, on both panels and
 in both orientations:
 
@@ -123,4 +132,4 @@ in both orientations:
   nothing left on the card;
 - `--smoke` and `--audit-fonts`, which reported nothing for the Store.
 
-Not yet run on a board: no app is published to the Pages catalogue yet.
+Not yet run against the Pages catalogue: no app is published there yet.
