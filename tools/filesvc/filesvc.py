@@ -44,6 +44,9 @@ HELLO, ACCESS = 0x01, 0x02
 LIST, STAT, READ, PUT_BEGIN, PUT_DATA, PUT_END, DELETE, MKDIR, RENAME, HASH, BAUD = range(0x10, 0x1B)
 BASE_BAUD = 115200
 FAST = (3000000, 1500000, 921600, 460800)  # tried in turn by --baud auto
+UNLOCK_WAIT_S = 300  # how long access() waits for the device to be unlocked
+UNLOCK_POLL_S = 2
+LOCKED = 10  # STATUS index
 CONFIRM_S = 5  # the device goes back to BASE_BAUD when a new rate is not heard in this
 NEXT_START = 0x01
 RESPONSE = 0x80
@@ -232,10 +235,29 @@ class Device:
                 if time.monotonic() >= end:
                     raise
 
-    def access(self):
-        if self.hello(wait=30)['access'] != 2:
-            print('Allow access on the device...', file=sys.stderr)
-            self.call(ACCESS, timeout=70, what='access')
+    def access(self, unlock_wait=UNLOCK_WAIT_S):
+        """Asks for access. A locked device refuses at once, and on V1 opening
+        the port restarts the board, which comes up locked when a lock is set:
+        so a lock is waited out, for `unlock_wait` seconds, and then asked."""
+        if self.hello(wait=30)['access'] == 2:
+            return
+        end = time.monotonic() + unlock_wait
+        said = False
+        asked = False
+        while True:
+            try:
+                if not asked:
+                    print('Allow access on the device...', file=sys.stderr)
+                    asked = True
+                self.call(ACCESS, timeout=70, what='access')
+                return
+            except FileSvcError as e:
+                if e.status != LOCKED or time.monotonic() >= end:
+                    raise
+            if not said:
+                print('The device is locked: unlock it...', file=sys.stderr)
+                said = True
+            time.sleep(UNLOCK_POLL_S)
 
     def ls(self, path=''):
         entries, start = [], 0

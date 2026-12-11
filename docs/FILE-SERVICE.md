@@ -172,7 +172,10 @@ python3 tools/filesvc/filesvc.py rm b.txt
 ```
 
 `--port` names the port (default: the only USB serial port there is). The
-first command that needs access asks for it on the screen. `--baud auto`, the
+first command that needs access asks for it on the screen. A locked device
+refuses that at once, and opening V1's port restarts the board, which comes
+up locked when a lock is set; so the client says so and asks again every 2 s
+for up to 5 minutes, until the device is unlocked. `--baud auto`, the
 default, moves to the fastest rate that answers; `--baud 115200` stays.
 
 ## 6. In the simulator
