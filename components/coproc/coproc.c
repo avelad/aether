@@ -125,6 +125,7 @@ static uint8_t s_seq;
  * corrupted. coproc_start() resets it. */
 static rid_link_rx_t s_rx;
 
+
 /* HOW MANY BYTES WE HAVE CLAIMED OF THE SLAVE'S STREAM, and the reason this
  * file keeps its own copy: the read path below does not go through ESSL, so
  * ESSL's rx_got_bytes does not advance and cannot be asked. It wraps exactly
@@ -699,6 +700,13 @@ static pump_t pump(
          * to append single bytes -- MEASURED at 216 us of the 267 us it took to
          * parse a frame, against 50 us for the COBS and CRC passes that are the
          * actual work. Identical decoding; test/host asserts that directly. */
+        /* THE WHOLE READ, EVEN PAST THE ANSWER. The frames behind the reply in
+         * this read are frames like any other -- a file-service byte, an
+         * Ethernet frame -- and returning at the reply threw them away with
+         * no error anywhere: measured on V1, one 244-byte Bluetooth frame in
+         * 903 lost and the copy stalled. So the rest is dispatched as
+         * unsolicited traffic and the answer returned after. */
+        pump_t answer = PUMP_DRY;
         for (size_t i = 0; i < got;) {
             bool have = false;
             i += rid_link_rx_block(&s_rx, pkt + i, got - i, &hdr, rxbody, &have);
@@ -706,12 +714,15 @@ static pump_t pump(
                 continue;
             }
 
-            const pump_t r = frame_dispatch(&hdr, rxbody, op, status, out, outlen);
-            if (r != PUMP_DRY) {
-                return r;
+            const pump_t r = frame_dispatch(&hdr, rxbody, answer == PUMP_DRY ? op : NO_OP, status, out, outlen);
+            if (r != PUMP_DRY && answer == PUMP_DRY) {
+                answer = r;
             }
         }
         s_us_parse += (uint32_t)(esp_timer_get_time() - t_p);
+        if (answer != PUMP_DRY) {
+            return answer;
+        }
     }
     if (op != NO_OP) {
         ESP_LOGW(TAG, "no reply to request 0x%02x in %ums", op, (unsigned)budget_ms);
