@@ -105,11 +105,25 @@ A refusal is said in the row and the detail, in red:
 
 A refused package is deleted and the installed one stays.
 
-## 4. Gates
+## 4. Installed apps, and no network
 
-`needs_sd` and `needs_internet`. Without either, the tile is dimmed and Home
-says why. Each visit reads the catalogue again, unless an install is still
-running from the one on screen.
+Two tabs: **Catalogue** and **Installed (n)**. The Installed tab lists the
+apps on the card from the loader (`os_appload_info()`), not from the
+catalogue, so it works with no network and with a store that does not answer.
+Each row has its icon, version and size; when the catalogue has a newer
+version the caption says so.
+
+**Uninstall** asks first ("Uninstall Walkie?", deleted from the card and off
+Home, installable again from the store), then `os_appload_remove()` deletes
+the package and rescans. It is offered for packages only: a development
+directory says to delete it in Files. An app the worker is installing shows
+*Installing…* instead, and the app that is open is never removed. A delete the
+card refuses is said in red above the list.
+
+The only gate is `needs_sd`. Without a network, or when the catalogue URL
+does not answer, the Catalogue tab says why with **Try again**, and the
+Installed tab works as always. Each visit reads the catalogue again, unless
+an install is still running from the one on screen.
 
 ## 5. Checked
 
@@ -130,6 +144,9 @@ in both orientations:
 - update from 0.1.0 to 0.2.0 with Update all;
 - an untrusted package and a tampered one, both refused with their text and
   nothing left on the card;
+- with the network off: the Catalogue tab's error, the Installed tab, and an
+  uninstall through its confirmation, after which the app left the card,
+  Home and the list;
 - `--smoke` and `--audit-fonts`, which reported nothing for the Store.
 
 Not yet run against the Pages catalogue: no app is published there yet.

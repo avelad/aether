@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <sys/stat.h>
 
 #include "aether_font.h"
@@ -883,4 +884,42 @@ bool os_appload_api_ok(uint32_t api)
 bool os_appload_cap_present(const char *cap)
 {
     return appload_cap_known(cap) && appload_cap_present(cap);
+}
+
+bool os_appload_info(size_t i, os_appload_info_t *out)
+{
+    if (i >= s_count || s_slots[i]->gone) {
+        return false;
+    }
+    const slot_t *s = s_slots[i];
+    uint32_t size = 0;
+    struct stat st;
+    if (s->packaged && stat(s->path, &st) == 0) {
+        size = (uint32_t)st.st_size;
+    }
+    *out = (os_appload_info_t){
+        .id = s->m.id,
+        .version = s->m.version,
+        .name = slot_name(s),
+        .color = s->m.color,
+        .icon = s->app.icon_img,
+        .size = size,
+        .packaged = s->packaged,
+    };
+    return true;
+}
+
+bool os_appload_remove(const char *id)
+{
+    const slot_t *s = slot_find(id);
+    if (!s || s->gone || !s->packaged || s == s_run.slot) {
+        return false;
+    }
+    if (remove(s->path) != 0) {
+        ESP_LOGW(TAG, "%s: could not remove (%d)", s->path, errno);
+        return false;
+    }
+    ESP_LOGI(TAG, "removed %s", id);
+    os_appload_rescan();
+    return true;
 }

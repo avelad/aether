@@ -25,6 +25,7 @@
 #include "app_files.h"
 #include "app_gallery.h"
 #include "os_appload.h"
+#include "os_modal.h"
 #include "os_filesvc.h"
 #include "os_dirwalk.h"
 #include "app_gpsinfo.h"
@@ -1351,9 +1352,12 @@ static lv_obj_t *find_by_text(lv_obj_t *o, const char *text)
 
 static bool click_text(const char *text)
 {
-    lv_obj_t *l = find_by_text(lv_screen_active(), text);
+    /* With a modal up its scrim covers the screen, so a finger reaches the
+     * card first: a "Delete" on the card, not the row's that opened it. */
+    const bool modal = os_modal_is_open();
+    lv_obj_t *l = find_by_text(modal ? lv_layer_top() : lv_screen_active(), text);
     if (!l) {
-        l = find_by_text(lv_layer_top(), text);
+        l = find_by_text(modal ? lv_screen_active() : lv_layer_top(), text);
     }
     /* The label is inside the control; walk up to whatever takes the press. */
     for (lv_obj_t *o = l; o; o = lv_obj_get_parent(o)) {

@@ -39,6 +39,7 @@
 #include "os_glyph.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_modal.h"
 #include "os_ui.h"
 #include "store_catalog.h"
 
@@ -593,6 +594,9 @@ static int s_seen_gen = -1;
 static int s_seen_icons = -1;
 static int s_seen_load = -1;
 static char s_shelf[STORE_CAT_WORD]; /* "" is All */
+static bool s_installed_tab;          /* the Installed tab, not the catalogue */
+static char s_remove_id[STORE_CAT_ID]; /* the app the confirmation asks about */
+static bool s_remove_failed;
 static lv_obj_t *s_glyph[MAX_APPS];
 
 /* The detail view: which app, and what the tick rewrites in place. */
@@ -859,18 +863,9 @@ static void build_row(lv_obj_t *list, int i)
     build_action(r, i, st);
 }
 
-static void build(void)
+static void build_catalogue(void)
 {
-    if (!s_root) {
-        return;
-    }
-    lv_obj_clean(s_root);
-    memset(s_glyph, 0, sizeof s_glyph);
     const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-    s_seen_gen = atomic_load(&W.gen);
-    s_seen_icons = atomic_load(&W.icon_gen);
-    s_seen_load = atomic_load(&W.load);
-
     if (s_seen_load == LOAD_BUSY || s_seen_load == LOAD_IDLE) {
         os_empty(s_root, T(A_LOADING), NULL);
         return;
@@ -916,6 +911,206 @@ static void build(void)
         if (on_shelf(i)) {
             build_row(list, i);
         }
+    }
+}
+
+/* --- the Installed tab ---------------------------------------------------------------- */
+
+/* True while the worker is installing app `id`: it is not removed under it. */
+static bool installing(const char *id)
+{
+    if (atomic_load(&W.load) != LOAD_READY) {
+        return false;
+    }
+    for (int i = 0; i < W.cat.count; i++) {
+        if (strcmp(W.cat.apps[i].id, id) == 0) {
+            const int job = atomic_load(&W.job[i]);
+            return job == JOB_QUEUED || job == JOB_FETCH || job == JOB_CHECK;
+        }
+    }
+    return false;
+}
+
+/* The catalogue's version of `id` when it is newer than `have`, else NULL. */
+static const char *newer_in_catalogue(const char *id, const char *have)
+{
+    if (atomic_load(&W.load) != LOAD_READY) {
+        return NULL;
+    }
+    for (int i = 0; i < W.cat.count; i++) {
+        if (strcmp(W.cat.apps[i].id, id) == 0) {
+            return store_cat_version_cmp(W.cat.apps[i].version, have) > 0 ? W.cat.apps[i].version : NULL;
+        }
+    }
+    return NULL;
+}
+
+static int installed_count(void)
+{
+    int n = 0;
+    os_appload_info_t info;
+    for (size_t i = 0; i < os_appload_count(); i++) {
+        n += os_appload_info(i, &info);
+    }
+    return n;
+}
+
+static void modal_close_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+}
+
+static void remove_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    s_remove_failed = !os_appload_remove(s_remove_id);
+    build();
+}
+
+static lv_obj_t *modal_button(lv_obj_t *parent, const char *str, uint32_t bg, uint32_t fg, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, 0, OS_ROW_MIN);
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_center(text(b, str, &aether_font_26, fg));
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    return b;
+}
+
+static void ask_remove_cb(lv_event_t *e)
+{
+    const char *id = lv_event_get_user_data(e);
+    os_appload_info_t info = {0};
+    for (size_t i = 0; i < os_appload_count(); i++) {
+        if (os_appload_info(i, &info) && strcmp(info.id, id) == 0) {
+            break;
+        }
+    }
+    snprintf(s_remove_id, sizeof s_remove_id, "%s", id);
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+    lv_obj_set_style_pad_row(card, 16, LV_PART_MAIN);
+    char buf[96];
+    snprintf(buf, sizeof buf, T(A_UNINSTALL_Q), info.name ? info.name : id);
+    wrap(card, buf, &aether_font_32, C_TEXT);
+    wrap(card, T(A_UNINSTALL_HINT), &aether_font_20, C_MUTED);
+    lv_obj_t *r = row(card, OS_TOUCH_GAP);
+    modal_button(r, T(A_CANCEL), C_LINE, C_LINK, modal_close_cb);
+    modal_button(r, T(A_UNINSTALL), C_RED, 0xffffff, remove_cb);
+}
+
+static void build_installed_row(lv_obj_t *list, const os_appload_info_t *info)
+{
+    lv_obj_t *r = row(list, 24);
+    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(r, 8, LV_PART_MAIN);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(r, lv_color_hex(C_LINE), LV_PART_MAIN);
+
+    lv_obj_t *t = plain(r);
+    lv_obj_set_size(t, 64, 64);
+    lv_obj_set_style_radius(t, 16, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(t, lv_color_hex(info->color ? info->color : C_TILE), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_center(os_glyph_create(t, AETHER_SYM_SDCARD, info->icon, &aether_icons_28, 0xffffff));
+
+    lv_obj_t *words = column(r, 2);
+    lv_obj_set_width(words, 0);
+    lv_obj_set_flex_grow(words, 1);
+    one_line(text(words, info->name, &aether_font_26, C_TEXT));
+    char cap[96];
+    if (!info->packaged) {
+        snprintf(cap, sizeof cap, "%s", T(A_DEV_DIR));
+    } else {
+        char sz[16];
+        fmt_size(info->size, sz, sizeof sz);
+        int n = snprintf(cap, sizeof cap, "%s · %s", info->version, sz);
+        const char *newer = newer_in_catalogue(info->id, info->version);
+        if (newer && n >= 0 && (size_t)n < sizeof cap) {
+            char up[48];
+            snprintf(up, sizeof up, T(A_UPDATE_TO), newer);
+            snprintf(cap + n, sizeof cap - (size_t)n, " · %s", up);
+        }
+    }
+    one_line(text(words, cap, &aether_font_20, C_MUTED));
+
+    if (installing(info->id)) {
+        text(r, T(A_INSTALLING), &aether_font_20, C_MUTED);
+    } else if (info->packaged) {
+        lv_obj_t *b = pill(r, T(A_UNINSTALL), C_CARD, ask_remove_cb, (void *)info->id);
+        lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(C_RED), LV_PART_MAIN);
+    }
+}
+
+static void build_installed(void)
+{
+    if (s_remove_failed) {
+        wrap(s_root, T(A_ERR_REMOVE), &aether_font_20, C_RED);
+    }
+    if (!installed_count()) {
+        os_empty(s_root, T(A_NONE_INSTALLED), T(A_NONE_INSTALLED_HINT));
+        return;
+    }
+    lv_obj_t *list = column(s_root, 0);
+    os_appload_info_t info;
+    for (size_t i = 0; i < os_appload_count(); i++) {
+        if (os_appload_info(i, &info)) {
+            build_installed_row(list, &info);
+        }
+    }
+}
+
+static void tab_cb(lv_event_t *e)
+{
+    s_installed_tab = (bool)(intptr_t)lv_event_get_user_data(e);
+    s_remove_failed = false;
+    build();
+}
+
+/* Catalogue | Installed (n): a segmented control, the side that is on filled. */
+static void build_tabs(void)
+{
+    lv_obj_t *seg = row(s_root, 0);
+    lv_obj_set_style_bg_color(seg, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(seg, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(seg, 4, LV_PART_MAIN);
+    char installed[48];
+    snprintf(installed, sizeof installed, T(A_TAB_INSTALLED), installed_count());
+    const char *labels[2] = {T(A_TAB_CATALOG), installed};
+    for (int k = 0; k < 2; k++) {
+        const bool on = (k == 1) == s_installed_tab;
+        lv_obj_t *b = lv_button_create(seg);
+        lv_obj_set_size(b, 0, OS_TOUCH_FLOOR);
+        lv_obj_set_flex_grow(b, 1);
+        lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(on ? C_ACCENT : C_CARD), LV_PART_MAIN);
+        lv_obj_center(text(b, labels[k], &aether_font_26, on ? 0xffffff : C_MUTED));
+        lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+    }
+}
+
+static void build(void)
+{
+    if (!s_root) {
+        return;
+    }
+    lv_obj_clean(s_root);
+    memset(s_glyph, 0, sizeof s_glyph);
+    s_seen_gen = atomic_load(&W.gen);
+    s_seen_icons = atomic_load(&W.icon_gen);
+    s_seen_load = atomic_load(&W.load);
+    build_tabs();
+    if (s_installed_tab) {
+        build_installed();
+    } else {
+        build_catalogue();
     }
 }
 
@@ -1124,6 +1319,8 @@ static void on_create(lv_obj_t *root)
 {
     s_root = root;
     s_shelf[0] = '\0';
+    s_installed_tab = false;
+    s_remove_failed = false;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(root, 32, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(root, 16, LV_PART_MAIN);
@@ -1144,6 +1341,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_modal_close();
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
@@ -1162,8 +1360,8 @@ static const os_app_t STORE_APP = {
     .name = app_name,
     .icon = AETHER_SYM_STORE,
     .color = 0x1f6feb,
+    /* Not needs_internet: what is installed is listed and removed offline. */
     .needs_sd = true,
-    .needs_internet = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
     .on_resume = on_resume,

@@ -47,7 +47,8 @@ void os_appload_rescan(void);
  * what an app needs (docs/FILE-SERVICE.md, HELLO). Returns the length. */
 size_t os_appload_describe(char *out, size_t cap);
 
-/* How many apps from the card are registered. */
+/* How many apps from the card are registered, including ones that have left
+ * the card since boot (os_appload_info() says which). */
 size_t os_appload_count(void);
 
 /* True while `id` is paused by safe mode. */
@@ -76,6 +77,27 @@ os_appload_pkg_t os_appload_check(const char *path, const char *id);
 /* True when app `id` is on the card and registered; its manifest version in
  * `version` (may be NULL). Call from the LVGL task, or holding os_ui_lock(). */
 bool os_appload_installed(const char *id, char *version, size_t cap);
+
+/* One app on the card, as a store lists it. The strings and the icon belong
+ * to the loader: read them on the LVGL task, before the next rescan. */
+typedef struct {
+    const char *id;
+    const char *version;
+    const char *name;  /* in the current language */
+    uint32_t color;    /* 0xRRGGBB, 0 = none */
+    const void *icon;  /* lv_image_dsc_t of icon.png, or NULL */
+    uint32_t size;     /* the package's bytes; 0 for a development directory */
+    bool packaged;     /* a signed package, which os_appload_remove() can take */
+} os_appload_info_t;
+
+/* App `i` of 0 .. os_appload_count() - 1, in Home's order; false for a slot
+ * whose app has left the card. LVGL task, or holding os_ui_lock(). */
+bool os_appload_info(size_t i, os_appload_info_t *out);
+
+/* Deletes app `id`'s package from the card and reads the card again, so it
+ * leaves Home. A development directory is not removed here (Files does it),
+ * nor the app that is open. False when nothing was removed. LVGL task. */
+bool os_appload_remove(const char *id);
 
 /* True when this firmware runs apps built against `api` ((major << 16) |
  * minor): the same major, a minor no newer than its own. */
