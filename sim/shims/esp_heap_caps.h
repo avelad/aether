@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 /* The host has gigabytes and never fails these, which is exactly why the

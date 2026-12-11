@@ -66,6 +66,10 @@ typedef struct {
     image_bitmap_t icon_px;
 } slot_t;
 
+/* The longest entry name a slot's path holds: an id (scan_entry() refuses a
+ * longer one) and ".aeapp". As a precision, it also tells GCC so. */
+#define ENTRY_NAME_MAX ((int)(APPLOAD_ID_MAX - 1 + sizeof ".aeapp" - 1))
+
 /* One slot per app on the card, however many there are. Each is its own
  * allocation because os_core keeps a pointer to the os_app_t inside it. */
 static slot_t **s_slots;
@@ -539,7 +543,7 @@ static int by_id(const void *a, const void *b)
 /* A development directory: manifest.json and the code, unsigned. */
 static bool scan_directory(slot_t *s, const char *name)
 {
-    snprintf(s->path, sizeof s->path, "%s/%s", APPLOAD_ROOT, name);
+    snprintf(s->path, sizeof s->path, "%s/%.*s", APPLOAD_ROOT, ENTRY_NAME_MAX, name);
     char path[sizeof s->path + 16];
     snprintf(path, sizeof path, "%s/manifest.json", s->path);
     char *json = read_text(path, MANIFEST_MAX);
@@ -563,7 +567,7 @@ static bool scan_directory(slot_t *s, const char *name)
  * checked when it opens, not here -- that reads the whole file. */
 static bool scan_package(slot_t *s, const char *name, size_t id_len)
 {
-    snprintf(s->path, sizeof s->path, "%s/%s", APPLOAD_ROOT, name);
+    snprintf(s->path, sizeof s->path, "%s/%.*s", APPLOAD_ROOT, ENTRY_NAME_MAX, name);
     FILE *f = fopen(s->path, "rb");
     aeapp_t pkg;
     aeapp_entry_t e;
