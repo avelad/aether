@@ -87,8 +87,8 @@ jobs:
         shell: bash
         run: |
           . "$IDF_PATH/export.sh" >/dev/null
-          python3 tools/apps/make-sdk.py build_t_display_p4 sdk
-          python3 tools/apps/build-all-apps.py sdk packages --throwaway-key --also test/apps/probe
+          python3 tools/apps/make-sdk.py build_t_display_p4 build_sdk
+          python3 tools/apps/build-all-apps.py build_sdk packages --throwaway-key --also test/apps/probe
       # What the simulator takes from an ESP-IDF build and its job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.

@@ -43,6 +43,10 @@ def main():
     if len(args) != 2:
         sys.exit(__doc__)
     build, out = Path(args[0]).resolve(), Path(args[1]).resolve()
+    # The output is replaced whole, so it must not hold the sources: `sdk`
+    # given as the output would delete sdk/include/aether/app.h itself.
+    if out == ROOT / 'sdk' or out in (ROOT / 'sdk').parents or ROOT / 'sdk' in out.parents:
+        sys.exit(f'{out}: holds the SDK\'s sources; make it elsewhere (build_sdk, for one)')
     gcc, flags, includes, cwd = firmware_flags(build)
     headers = [l.strip() for l in (ROOT / 'sdk/headers.txt').read_text().splitlines()
                if l.strip() and not l.startswith('#')]

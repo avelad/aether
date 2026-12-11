@@ -97,7 +97,7 @@ jobs:
         shell: bash
         run: |
           . "$IDF_PATH/export.sh" >/dev/null
-          python3 tools/apps/make-sdk.py build_t_display_p4 sdk --tar release/
+          python3 tools/apps/make-sdk.py build_t_display_p4 build_sdk --tar release/
       - uses: actions/upload-artifact@v7
         with:
           name: release

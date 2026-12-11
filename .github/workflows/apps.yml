@@ -71,8 +71,8 @@ jobs:
           AETHER_APP_KEY: ${{ secrets.AETHER_APP_KEY }}
         run: |
           . "$IDF_PATH/export.sh" >/dev/null
-          python3 tools/apps/make-sdk.py build_t_display_p4 sdk
-          python3 tools/apps/build-all-apps.py sdk packages
+          python3 tools/apps/make-sdk.py build_t_display_p4 build_sdk
+          python3 tools/apps/build-all-apps.py build_sdk packages
       - uses: actions/upload-artifact@v7
         with:
           name: apps
