@@ -225,9 +225,11 @@ WebSerial needs a Chromium browser on the desktop.
 
 **The catalogue** is built by `tools/web/catalog.mjs` from a directory of
 packages: one `catalog.json` (format 1) with each app's manifest fields, file,
-icon, size, SHA-256 and signer, and the trusted keys and categories. The local
-server makes it on every request; the site's build makes it from the newest
-release of each app (BUILD-AND-FLASH §3).
+icon, size, SHA-256 and signer, and the trusted keys and categories, and
+`catalog.txt`, the same for the device's Store in `key=value` lines
+([STORE.md](apps/STORE.md#1-the-catalogue)). The local server makes both on
+every request; the site's build makes them from the newest release of each app
+(BUILD-AND-FLASH §3).
 
 ## 8. Limits
 

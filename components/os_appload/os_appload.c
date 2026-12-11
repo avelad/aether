@@ -820,3 +820,67 @@ bool os_appload_requires(const os_app_t *app, const char *cap)
     }
     return false;
 }
+
+/* --- for a store ------------------------------------------------------------ */
+
+os_appload_pkg_t os_appload_check(const char *path, const char *id)
+{
+    FILE *f = fopen(path, "rb");
+    aeapp_t pkg;
+    aeapp_entry_t e;
+    aeapp_err_t err = f ? aeapp_open(&pkg, f) : AEAPP_E_IO;
+    if (err == AEAPP_OK) {
+        size_t n = 0;
+        const uint8_t (*keys)[AEAPP_KEY] = trusted_keys(&n);
+        err = aeapp_verify(&pkg, keys, n);
+    }
+    os_appload_pkg_t r = OS_APPLOAD_PKG_OK;
+    if (err == AEAPP_E_UNTRUSTED) {
+        r = OS_APPLOAD_PKG_UNTRUSTED;
+    } else if (err == AEAPP_E_SIGNATURE) {
+        r = OS_APPLOAD_PKG_TAMPERED;
+    } else if (err != AEAPP_OK) {
+        r = OS_APPLOAD_PKG_BROKEN;
+    }
+    if (r == OS_APPLOAD_PKG_OK) {
+        appload_manifest_t *m = malloc(sizeof *m);
+        char *json = m && aeapp_find(&pkg, "manifest.json", &e) ? aeapp_read(&pkg, &e, MANIFEST_MAX) : NULL;
+        char why[64];
+        if (!json || !appload_manifest_parse(json, m, why, sizeof why) || !aeapp_find(&pkg, APPLOAD_BINARY, &e)) {
+            r = OS_APPLOAD_PKG_BROKEN;
+        } else if (strcmp(m->id, id) != 0) {
+            r = OS_APPLOAD_PKG_OTHER_ID;
+        }
+        free(json);
+        free(m);
+    }
+    if (f) {
+        fclose(f);
+    }
+    if (r != OS_APPLOAD_PKG_OK) {
+        ESP_LOGW(TAG, "%s: not installable as %s (%d)", path, id, (int)r);
+    }
+    return r;
+}
+
+bool os_appload_installed(const char *id, char *version, size_t cap)
+{
+    const slot_t *s = slot_find(id);
+    if (!s || s->gone) {
+        return false;
+    }
+    if (version && cap) {
+        strlcpy(version, s->m.version, cap);
+    }
+    return true;
+}
+
+bool os_appload_api_ok(uint32_t api)
+{
+    return api_ok(api);
+}
+
+bool os_appload_cap_present(const char *cap)
+{
+    return appload_cap_known(cap) && appload_cap_present(cap);
+}

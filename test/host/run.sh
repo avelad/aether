@@ -37,13 +37,17 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
 # The .aeapp package: Ed25519 against RFC 8032 (and OpenSSL), both ends.
 python3 test/host/test_aeapp.py
 # os_appload's manifest.json reader, against hand-written expectations.
-cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_appload \
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_appload -I components/os_appload/include \
    -I components/os_i18n/include -I sdk/include -I test/host/appload_stubs test/host/test_appload_manifest.c \
    components/os_appload/appload_manifest.c -o /tmp/aether_appload_manifest_test
 /tmp/aether_appload_manifest_test
 # The file service's framing: COBS and CRC-32 reference vectors, the path rule.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_filesvc \
    test/host/test_filesvc_proto.c components/os_filesvc/filesvc_proto.c -o /tmp/aether_filesvc_proto_test
+# The store's catalog.txt reader and version order, against hand-written values.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/store_catalog/include \
+   test/host/test_store_catalog.c components/store_catalog/store_catalog.c -o /tmp/aether_store_catalog_test
+/tmp/aether_store_catalog_test
 /tmp/aether_filesvc_proto_test
 python3 test/host/test_coproc_image.py
 python3 test/host/run_board_battery.py

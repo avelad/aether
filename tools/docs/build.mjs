@@ -26,7 +26,7 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createSite, htmlPath, ROOT, PUBLIC, LOGO } from "./site.mjs";
-import { buildCatalog } from "../web/catalog.mjs";
+import { buildCatalog, catalogText } from "../web/catalog.mjs";
 
 function parseArgs(argv) {
   const o = { base: "/", repo: process.env.AETHER_REPO_URL ?? "https://github.com/avelad/aether", branch: "main", out: "site", strict: false, firmware: null, apps: null };
@@ -123,6 +123,7 @@ if (opts.firmware) {
 }
 const { catalog, files } = buildCatalog(opts.apps ? path.resolve(opts.apps) : path.join(OUT, ".no-apps"));
 write(path.join("device", "catalog.json"), JSON.stringify(catalog));
+write(path.join("device", "catalog.txt"), catalogText(catalog));
 for (const [rel, data] of Object.entries(files)) write(path.join("device", rel), data);
 write(path.join("flasher", "index.html"),
   '<!doctype html><meta charset="utf-8"><title>Aether</title>' +

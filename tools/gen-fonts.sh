@@ -176,6 +176,8 @@ GLYPHS=(
     "cell_tower:ebba:NODES"
     "key_off:eb84:KEY_OFF"
     "arrow_downward:e5db:DOWN"
+    # The Store app: storefront, read from the .codepoints file.
+    "storefront:ea12:STORE"
 )
 
 # --- calculator keypad -----------------------------------------------------

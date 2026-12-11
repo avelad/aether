@@ -46,6 +46,7 @@
 #include "app_espectro.h"
 #include "app_wifi.h"
 #include "app_net.h"
+#include "app_store.h"
 #include "app_updates.h"
 #include "os_update.h"
 #include "app_settings.h"
@@ -904,6 +905,7 @@ static void start_shell(void)
     app_espectro_register();
     /* External apps from the card, after the built-ins as on the board. */
     os_appload_init();
+    app_store_register();
     app_updates_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the

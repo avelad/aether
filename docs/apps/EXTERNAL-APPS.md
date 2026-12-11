@@ -146,9 +146,15 @@ so every Aether firmware opens the apps of `apps/`
 ### 3.4 Installing
 
 A package is installed by putting it in `/apps` on the card, under any name:
-the loader reads the card again when the file service changes `apps/`, so
-Home shows it without a restart. Three ways do that over USB, all through the
-file service ([FILE-SERVICE.md](../FILE-SERVICE.md)):
+the loader reads the card again when the file service or the Store changes
+`apps/`, so Home shows it without a restart.
+
+- **The Store app**, on the device over the network: the same catalogue as the
+  web page, each package checked for length, SHA-256 and signature before it
+  replaces anything ([STORE.md](STORE.md)).
+
+Three ways do it over USB, all through the file service
+([FILE-SERVICE.md](../FILE-SERVICE.md)):
 
 - **The web page**, Apps tab: the catalogue of released apps (on GitHub Pages,
   the newest release of each; locally, `npm run web` and the packages in

@@ -115,6 +115,71 @@ static os_fetch_err_t copy(esp_http_client_handle_t c, FILE *f, const os_fetch_r
     return err;
 }
 
+static esp_http_client_handle_t client(const char *url, const char *user_agent)
+{
+    const esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = 20000,
+#ifdef ESP_PLATFORM
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .buffer_size = 4096,
+        .max_redirection_count = REDIRECTS,
+#endif
+        .user_agent = user_agent ? user_agent : "aether/1.0",
+    };
+    return esp_http_client_init(&cfg);
+}
+
+os_fetch_err_t os_fetch_text(const char *url, char *buf, size_t cap, size_t *len, const atomic_bool *cancel)
+{
+    *len = 0;
+    if (cap) {
+        buf[0] = '\0';
+    }
+    if (!os_fetch_online()) {
+        return OS_FETCH_E_OFFLINE;
+    }
+    esp_http_client_handle_t c = client(url, NULL);
+    if (!c) {
+        return OS_FETCH_E_MEMORY;
+    }
+    os_fetch_err_t err = OS_FETCH_OK;
+    const int status = open_get(c);
+    if (status != 200) {
+        ESP_LOGW(TAG, "%s: HTTP %d", url, status);
+        err = OS_FETCH_E_HTTP;
+    }
+    size_t n = 0;
+    while (err == OS_FETCH_OK) {
+        if (cancel && atomic_load(cancel)) {
+            err = OS_FETCH_E_CANCELLED;
+            break;
+        }
+        if (n + 1 >= cap) {
+            err = OS_FETCH_E_CORRUPT;
+            break;
+        }
+        const int got = esp_http_client_read(c, buf + n, (int)(cap - 1 - n));
+        if (got < 0) {
+            err = OS_FETCH_E_HTTP;
+        } else if (got == 0) {
+            break;
+        } else {
+            n += (size_t)got;
+        }
+    }
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    if (err != OS_FETCH_OK) {
+        n = 0;
+    }
+    if (cap) {
+        buf[n] = '\0';
+    }
+    *len = n;
+    return err;
+}
+
 os_fetch_err_t os_fetch_file(
     const os_fetch_req_t *req, const atomic_bool *cancel, os_fetch_progress_t progress, void *ctx)
 {
@@ -125,18 +190,8 @@ os_fetch_err_t os_fetch_file(
     if (snprintf(part, sizeof part, "%s.part", req->path) >= (int)sizeof part) {
         return OS_FETCH_E_CARD;
     }
-    const esp_http_client_config_t cfg = {
-        .url = req->url,
-        .timeout_ms = 20000,
-#ifdef ESP_PLATFORM
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .buffer_size = 4096,
-        .max_redirection_count = REDIRECTS,
-#endif
-        .user_agent = req->user_agent ? req->user_agent : "aether/1.0",
-    };
     uint8_t *buf = ext_alloc(CHUNK);
-    esp_http_client_handle_t c = buf ? esp_http_client_init(&cfg) : NULL;
+    esp_http_client_handle_t c = buf ? client(req->url, req->user_agent) : NULL;
     FILE *f = NULL;
     os_fetch_err_t err = OS_FETCH_OK;
     if (!buf || !c) {

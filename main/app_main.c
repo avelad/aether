@@ -67,6 +67,7 @@
 #include "app_espectro.h"
 #include "app_wifi.h"
 #include "app_net.h"
+#include "app_store.h"
 #include "app_updates.h"
 #include "app_settings.h"
 #include "os_appload.h"
@@ -138,6 +139,8 @@ static void start_shell(void)
     /* Apps from the card, after every built-in one: a stored Home order keeps
      * its arrangement and finds them appended. */
     os_appload_init();
+    /* The store that fills the card with them, beside Updates. */
+    app_store_register();
     /* The firmware of both chips, from the card. Beside Settings rather than
      * inside it: an update is something done deliberately, and it is the one
      * screen whose install outlives the screen. */

@@ -7,9 +7,10 @@
 #include <stdint.h>
 
 #include "aether/app.h"
+#include "os_appload.h"
 #include "os_i18n.h"
 
-#define APPLOAD_ROOT     "/sdcard/apps"
+#define APPLOAD_ROOT     OS_APPLOAD_DIR
 #define APPLOAD_ID_MAX   32
 #define APPLOAD_NAME_MAX 32
 #define APPLOAD_DESC_MAX 160

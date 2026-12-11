@@ -430,7 +430,7 @@ for another, `--no-open` for none, `--port` for another port). It serves:
 | `/dist/*` | `dist/` |
 | `/flasher/vendor/esptool-js.js` | `node_modules/esptool-js/bundle.js` |
 | `/flasher/vendor/spark-md5.js` | `node_modules/spark-md5/spark-md5.js` |
-| `/catalog.json`, `/apps/*` | the store's catalogue, made from `--apps` (default `dist/apps/`) on every request ([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)) |
+| `/catalog.json`, `/catalog.txt`, `/apps/*` | the store's catalogue for the page and for the device's Store, made from `--apps` (default `dist/apps/`) on every request ([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)) |
 | `/doc/coproc` | `coproc/README.md`, the one document a card links to |
 | `/fetch?url=…` | whatever that URL holds — §2.8 |
 

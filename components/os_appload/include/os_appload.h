@@ -19,10 +19,16 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Where the card's apps are: <id>.aeapp and development directories. A name
+ * starting with '.' is not an app, so a store keeps its downloads in
+ * OS_APPLOAD_DIR "/.store". */
+#define OS_APPLOAD_DIR "/sdcard/apps"
 
 /* Applies safe mode for the last boot, then registers the card's apps.
  * Call once, after the built-in apps are registered and before
@@ -52,6 +58,32 @@ bool os_appload_paused(const char *id);
  * apps use a piece of hardware without a list of ids. */
 struct os_app;
 bool os_appload_requires(const struct os_app *app, const char *cap);
+
+/* What a package file is, before it is put where Home finds it. */
+typedef enum {
+    OS_APPLOAD_PKG_OK,
+    OS_APPLOAD_PKG_BROKEN,    /* not a package, or no manifest or code */
+    OS_APPLOAD_PKG_UNTRUSTED, /* signed by a key this firmware does not trust */
+    OS_APPLOAD_PKG_TAMPERED,  /* the signature does not match the contents */
+    OS_APPLOAD_PKG_OTHER_ID,  /* a valid package of another app */
+} os_appload_pkg_t;
+
+/* Checks the package at `path` the way opening it would: the signature
+ * against the trusted keys, then that its manifest names app `id` and it
+ * carries code. Reads the whole file; call from a worker, not the LVGL task. */
+os_appload_pkg_t os_appload_check(const char *path, const char *id);
+
+/* True when app `id` is on the card and registered; its manifest version in
+ * `version` (may be NULL). Call from the LVGL task, or holding os_ui_lock(). */
+bool os_appload_installed(const char *id, char *version, size_t cap);
+
+/* True when this firmware runs apps built against `api` ((major << 16) |
+ * minor): the same major, a minor no newer than its own. */
+bool os_appload_api_ok(uint32_t api);
+
+/* True when capability `cap` (os_caps, EXTERNAL-APPS.md §6) is known and
+ * present on this board. */
+bool os_appload_cap_present(const char *cap);
 
 #ifdef __cplusplus
 }

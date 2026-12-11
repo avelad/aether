@@ -14,6 +14,7 @@
 
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -48,6 +49,11 @@ bool os_fetch_online(void);
  * NULL. Checks the network itself, so an offline call returns at once. */
 os_fetch_err_t os_fetch_file(
     const os_fetch_req_t *req, const atomic_bool *cancel, os_fetch_progress_t progress, void *ctx);
+
+/* Reads a small text resource (a catalogue, a manifest) at `url` into `buf`,
+ * NUL-terminated, with its length in `*len`. A body of `cap` - 1 bytes or more is
+ * OS_FETCH_E_CORRUPT: more than the caller can hold is not that resource. */
+os_fetch_err_t os_fetch_text(const char *url, char *buf, size_t cap, size_t *len, const atomic_bool *cancel);
 
 #ifdef __cplusplus
 }

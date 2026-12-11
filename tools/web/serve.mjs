@@ -23,7 +23,7 @@ import { spawn } from "node:child_process";
 import { platform } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildCatalog } from "./catalog.mjs";
+import { buildCatalog, catalogText } from "./catalog.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
@@ -132,9 +132,10 @@ function handle(req, res) {
   if (p === "/flasher/vendor/spark-md5.js") return sendFile(res, SPARK_MD5);
 
   // The store's catalogue, made from --apps on every request.
-  if (p === "/catalog.json" || p.startsWith("/apps/")) {
+  if (p === "/catalog.json" || p === "/catalog.txt" || p.startsWith("/apps/")) {
     const { catalog, files } = buildCatalog(opts.apps);
     if (p === "/catalog.json") return send(res, 200, JSON.stringify(catalog), TYPES[".json"]);
+    if (p === "/catalog.txt") return send(res, 200, catalogText(catalog), "text/plain; charset=utf-8");
     const file = files[p.slice(1)];
     return file ? send(res, 200, file, TYPES[path.extname(p)] ?? "application/octet-stream") : send(res, 404, "Not found");
   }

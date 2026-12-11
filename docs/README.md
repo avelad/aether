@@ -59,6 +59,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [Network](apps/NETWORK.md) — IPv4 tools, DNS/mDNS/NetBIOS names, SSDP devices, and simulator tests.
 - [Updates](apps/UPDATES.md) — firmware for both chips from the microSD or the Internet, and rollback.
 - [External apps](apps/EXTERNAL-APPS.md) — apps that load from the microSD: manifest, API, building one, safe mode.
+- [Store](apps/STORE.md) — installing the published apps on the device over the network: catalogue, checks, states.
 
 ## Elsewhere in the repository
 

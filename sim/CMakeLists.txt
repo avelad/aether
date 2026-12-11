@@ -95,6 +95,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/os_storage/*.c
                    ${ROOT}/components/fw_image/*.c
                    ${ROOT}/components/aeapp/*.c
+                   ${ROOT}/components/store_catalog/*.c
                    ${ROOT}/components/os_modal/*.c
                    ${ROOT}/components/os_empty/*.c
                    ${ROOT}/components/svc_net/net_creds.c

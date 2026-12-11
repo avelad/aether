@@ -900,6 +900,30 @@ AIR; V2/AIR radio and audio paths are built, with hardware checks owed.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [WALKIE.md](WALKIE.md).
 
+## Store
+
+![Store in portrait](../images/apps/store-portrait.png)
+![Store in landscape](../images/apps/store-landscape.png)
+
+The published external apps, installed onto the microSD over the network.
+
+**What it does**
+- Lists every app in the catalogue with its icon, category, version and
+  description; chips filter by category.
+- Says per app whether it installs, updates, is installed, or cannot run here,
+  and why (a capability the board lacks, a newer API).
+- Installs and updates, one after another, with Update all for every update.
+  Each package is checked for length, SHA-256 and signature before it replaces
+  anything; Home shows the app as soon as it lands.
+
+**What it does not do**
+- Remove an app (Files, or the web page's Apps tab, does).
+- Install a package signed by a key the firmware does not trust.
+
+**Needs** the card and an Internet connection. All boards.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[STORE.md](STORE.md).
+
 ## Updates
 
 ![Updates in portrait](../images/apps/updates-portrait.png)

@@ -115,6 +115,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_NODES         "\xEE\xAE\xBA"  /* cell_tower U+EBBA */
 #define AETHER_SYM_KEY_OFF       "\xEE\xAE\x84"  /* key_off U+EB84 */
 #define AETHER_SYM_DOWN          "\xEE\x97\x9B"  /* arrow_downward U+E5DB */
+#define AETHER_SYM_STORE         "\xEE\xA8\x92"  /* storefront U+EA12 */
 
 #ifdef __cplusplus
 }
