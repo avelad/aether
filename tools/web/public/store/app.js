@@ -1,11 +1,12 @@
-// The app store page: the catalogue, the device on the other end of a
-// WebSerial port, and what is on its card (docs/FILE-SERVICE.md §7).
+// The Apps and Files tabs: the catalogue, and what is on the card of the
+// device the page is connected to (../device.js; docs/FILE-SERVICE.md §7).
 //
 // Text from a manifest is someone else's: it goes in with textContent, never
 // as markup.
 
 import { t, applyStatic, LANG } from "./i18n.js";
-import { FileSvc, FileSvcError, S, ACCESS, PROTO, sha256, BASE_BAUD, BAUD_NEXT_START } from "./filesvc.js";
+import { FileSvcError, S, ACCESS, sha256 } from "./filesvc.js";
+import * as device from "../device.js";
 import * as aeapp from "./aeapp.js";
 import { renderFiles } from "./files.js";
 
@@ -14,7 +15,7 @@ const hasSerial = "serial" in navigator;
 
 let catalog = null; // until catalog.json answers
 let catalogError = null;
-let dev = null;    // {port, reader, writer, svc, info, installed: Map(id -> entry)}
+let dev = null;    // device.dev.link while Aether is connected: {svc, info, installed: Map(id -> entry), …}
 let busy = false;
 let fileApp = null;
 let shelf = "all";   // the category chip that is on
@@ -165,141 +166,8 @@ function catalogCard(app, iconUrl, onInstall) {
 
 // --- the device ---------------------------------------------------------------
 
-// The line rate. WebSerial changes speed only by closing and reopening the
-// port, and on V1 reopening it resets the board, so the page asks the device
-// to listen at the new rate from its next start too (BAUD_NEXT_START), then
-// reopens. One rate is tried per connection: one that does not answer is
-// remembered here and the next connection tries the next one.
-const FAST = [3000000, 921600];
-const RATE_KEY = "aether.filesvc.badRates";
-const badRates = () => { try { return JSON.parse(localStorage.getItem(RATE_KEY)) ?? []; } catch { return []; } };
-const markBad = (r) => { try { localStorage.setItem(RATE_KEY, JSON.stringify([...badRates(), r])); } catch { /* private window */ } };
-
-/** Opens `port` at `rate` and starts reading: a device record, still silent. */
-async function openLink(port, rate) {
-  await port.open({ baudRate: rate, bufferSize: 65536 });
-  // RTS asserted holds a V1 in reset (its CH343 bridge drives EN).
-  await port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {});
-  const writer = port.writable.getWriter();
-  const d = { port, rate, writer, reader: null, svc: null, info: null, installed: new Map() };
-  d.svc = new FileSvc((b) => writer.write(b), { log });
-  readLoop(d);
-  return d;
-}
-
-async function closeLink(d) {
-  try { await d.reader?.cancel(); } catch { /* already gone */ }
-  try { d.writer.releaseLock(); } catch { /* idem */ }
-  try { await d.port.close(); } catch { /* idem */ }
-}
-
-/** HELLO until it answers or `ms` pass (a V1 restarts when its port opens). */
-async function helloWithin(d, ms) {
-  const until = Date.now() + ms;
-  for (;;) {
-    try {
-      return await d.svc.hello();
-    } catch (e) {
-      if (dev !== d || Date.now() > until) return null;
-    }
-  }
-}
-
-async function connect() {
-  banner("", "");
-  let port;
-  try {
-    port = await navigator.serial.requestPort();
-  } catch {
-    return; // the person closed the chooser
-  }
-  try {
-    dev = await openLink(port, BASE_BAUD);
-  } catch (e) {
-    banner("err", t("device.lost", e.message));
-    return;
-  }
-  $("devTitle").textContent = t("device.connecting");
-  $("devSub").textContent = t("device.connectingSub");
-  $("connect").hidden = true;
-  $("disconnect").hidden = false;
-
-  let info = await helloWithin(dev, 30000);
-  const rate = FAST.find((r) => info?.bauds?.includes(r) && !badRates().includes(r));
-  if (info && rate) {
-    try {
-      await dev.svc.baud(rate, BAUD_NEXT_START);
-      await closeLink(dev);
-      dev = await openLink(port, rate);
-      info = await helloWithin(dev, 20000);
-      if (!info) {
-        // That rate does not work here: back to the start rate, which the
-        // device returns to by itself, and never this rate again.
-        log(`${rate} baud: no answer, back to ${BASE_BAUD}`);
-        markBad(rate);
-        await closeLink(dev);
-        dev = await openLink(port, BASE_BAUD);
-        info = await helloWithin(dev, 40000);
-      }
-    } catch (e) {
-      log(String(e?.message ?? e));
-    }
-  }
-  if (!info) {
-    banner("err", t("device.noAnswer"));
-    await disconnect();
-    return;
-  }
-  dev.info = info;
-  log(`HELLO ${JSON.stringify(info)} at ${dev.rate} baud`);
-  if (info.proto > PROTO) {
-    banner("err", t("device.newerProto", info.proto));
-    await disconnect();
-    return;
-  }
-  render();
-  if (info.access === ACCESS.GRANTED) await task(loadInstalled);
-}
-
-// Above the start rate the device goes back to it after 30 s without a frame:
-// a page left open keeps the line in use.
-setInterval(() => {
-  if (dev?.info && dev.rate !== BASE_BAUD && !busy) dev.svc.hello().catch(() => {});
-}, 10000);
-
-async function readLoop(d) {
-  try {
-    d.reader = d.port.readable.getReader();
-    for (;;) {
-      const { value, done } = await d.reader.read();
-      if (done) break;
-      d.svc.feed(value);
-    }
-  } catch (e) {
-    if (dev === d) {
-      banner("err", t("device.lost", e.message));
-      log(String(e.message));
-    }
-  } finally {
-    d.svc.close();
-    if (dev === d) {
-      dev = null;
-      render();
-    }
-  }
-}
-
-async function disconnect() {
-  const d = dev;
-  dev = null;
-  if (!d) return;
-  // Leave the line where the next client starts.
-  if (d.rate !== BASE_BAUD && d.info) await d.svc.baud(BASE_BAUD).catch(() => {});
-  await closeLink(d);
-  render();
-}
-
-async function allow() {
+/** Asks for access on the device's screen. */
+export async function allow() {
   banner("", "");
   $("asking").hidden = false;
   try {
@@ -417,36 +285,12 @@ function fileCard() {
 
 // --- drawing ------------------------------------------------------------------
 
-function renderDevice() {
-  const connected = !!dev;
-  $("connect").hidden = connected || !hasSerial;
-  $("disconnect").hidden = !connected;
-  $("connect").disabled = busy;
-  const info = dev?.info;
-  $("allow").hidden = !info || info.access === ACCESS.GRANTED;
-  $("allow").disabled = busy;
-  if (!info) {
-    if (!connected) {
-      $("devTitle").textContent = t("device.none");
-      $("devSub").textContent = t("device.noneSub");
-    }
-    return;
-  }
-  const board = { v1: "T-Display-P4 V1", v2: "T-Display-P4 V2", air: "T-Display-P4 AIR" }[info.board] ?? info.board ?? "Aether";
-  $("devTitle").textContent = t("device.title", board, info.version ?? "?");
-  const sub = $("devSub");
-  sub.replaceChildren();
-  const bits = [info.card === false ? t("device.noCard") : info.free !== undefined ? t("device.card", size(info.free), size(info.total)) : null,
-    info.access === ACCESS.GRANTED ? t("device.access") : t("device.noAccess"), `API ${info.api ?? "?"}`, `${dev.rate >= 1e6 ? `${dev.rate / 1e6} M` : `${dev.rate / 1000} k`}baud`].filter(Boolean);
-  sub.append(el("span", "", bits.join(" · ")));
-}
-
 function renderInstalled() {
   const granted = dev?.info?.access === ACCESS.GRANTED;
   $("secInstalled").hidden = !granted;
   $("refresh").disabled = busy;
-  $("catN").textContent = granted ? "3" : "2";
-  $("fileN").textContent = granted ? "4" : "3";
+  $("catN").textContent = granted ? "2" : "1";
+  $("fileN").textContent = granted ? "3" : "2";
   if (!granted) return;
   const box = $("installed");
   box.replaceChildren();
@@ -513,10 +357,10 @@ const filesCtx = {
 };
 
 function render() {
+  appsListener();
   $("viewApps").hidden = view !== "apps";
   $("viewFiles").hidden = view !== "files";
   if (view === "files") renderFiles(filesCtx, $("files"));
-  renderDevice();
   renderInstalled();
   renderCatalog();
   fileCard();
@@ -526,8 +370,6 @@ function render() {
 
 applyStatic($("storeView"));
 $("sUnsupported").hidden = hasSerial;
-$("connect").addEventListener("click", connect);
-$("disconnect").addEventListener("click", disconnect);
 $("allow").addEventListener("click", allow);
 $("refresh").addEventListener("click", () => task(loadInstalled));
 /** Shows "apps" or "files" (shell.js owns the tabs). */
@@ -539,18 +381,27 @@ export function setView(v) {
   else render();
 }
 
-/**
- * Hands the serial port over (to the flasher): null while something runs,
- * otherwise whether there was a device to disconnect.
- */
-export async function release() {
-  if (busy) return null;
-  const had = !!dev;
-  await disconnect();
-  return had;
+export const isBusy = () => busy;
+
+let appsListener = () => {};
+/** Calls `fn` when what can be updated may have changed. */
+export function onApps(fn) {
+  appsListener = fn;
 }
 
-export const isBusy = () => busy;
+/** The catalogue's apps the connected device has an older version of. */
+export function appUpdates() {
+  if (dev?.info?.access !== ACCESS.GRANTED || !catalog) return [];
+  return catalog.apps.filter((a) => {
+    const have = dev.installed.get(a.id);
+    return have && !have.dir && aeapp.compareVersions(have.version, a.version) < 0 && aeapp.fits(a, dev.info) === "ok";
+  });
+}
+
+/** Updates every app appUpdates() names, one after another. */
+export async function updateApps() {
+  for (const app of appUpdates()) await installFromCatalog(app);
+}
 
 const drop = $("sDrop");
 drop.innerHTML = t("file.drop", `<a id="sPick">${t("file.choose")}</a>`);
@@ -563,9 +414,15 @@ drop.addEventListener("drop", (e) => {
   drop.classList.remove("over");
   if (e.dataTransfer.files[0]) chooseFile(e.dataTransfer.files[0]);
 });
-navigator.serial?.addEventListener("disconnect", (e) => {
-  if (dev && e.target === dev.port) disconnect();
+// The connection is the page's: follow it.
+device.onChange(() => {
+  const link = device.dev.link;
+  const fresh = link && link !== dev;
+  dev = link;
+  if (fresh && dev.info.access === ACCESS.GRANTED) task(loadInstalled);
+  else render();
 });
+device.setLog(log);
 
 render();
 loadCatalog();

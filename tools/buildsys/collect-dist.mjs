@@ -46,6 +46,14 @@ function sdName(id, git) {
     : `aether-coproc-${b.target.replace(/^esp32/, "")}-${tag}.bin`;
 }
 
+function imageVersion(file) {
+  const b = readFileSync(file);
+  if (b.length < 80 || b[0] !== 0xe9 || b.readUInt32LE(32) !== 0xabcd5432) return null;
+  const v = b.subarray(48, 80);
+  const end = v.indexOf(0);
+  return v.subarray(0, end < 0 ? 32 : end).toString("latin1");
+}
+
 function buildEntry(root, id, outDir, git) {
   const found = readFlasherArgs(root, id);
   if (!found) return null;
@@ -92,6 +100,9 @@ function buildEntry(root, id, outDir, git) {
     board: b.board,
     role: b.role,
     label: b.label,
+    // What the image says it is (esp_app_desc_t.version, 32 bytes at 48):
+    // the device page compares it with what a connected device runs.
+    version: imageVersion(path.join(outDir, otaPart.path)),
     chip,
     flash: {
       size: args.flash_settings.flash_size,

@@ -3,7 +3,7 @@
 
 // The Flasher tab of the device page (../index.html, ../shell.js). Its
 // fetches are relative to the page, so the same files work from
-// `npm run flasher` (at "/") and from GitHub Pages (at "<base>device/").
+// `npm run web` (at "/") and from GitHub Pages (at "<base>device/").
 import { ESPLoader, Transport } from "./vendor/esptool-js.js";
 import "./vendor/spark-md5.js";
 import { ROM_BAUD, makeLoader, connectSession, closeSession, readVerified, transferRates } from "./serial-session.js";
@@ -47,7 +47,7 @@ const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(2)} MB` : `${Math.rou
 
 // WHERE THE MAIN IMAGES COME FROM, in the order they are looked for. On the
 // documentation site the newest GitHub release is published beside the page
-// (firmware/, by .github/workflows/docs.yml); `npm run flasher` serves the
+// (firmware/, by .github/workflows/docs.yml); `npm run web` serves the
 // local build (dist/) and the /fetch proxy. Whichever answers first is the
 // primary source; a URL and your own files are the secondary ones.
 const ORIGINS = [
@@ -70,6 +70,15 @@ const state = {
   selected: [],
   busy: false,
 };
+
+// The page's connection (../device.js) may hold a port this flasher is about
+// to open: `before` takes it over and `after` hands it back. shell.js wires
+// them; on their own they do nothing.
+let hooks = { before: async () => {}, after: async () => {}, held: () => false };
+
+export function setHooks(h) {
+  hooks = { ...hooks, ...h };
+}
 
 // ── Log ──────────────────────────────────────────────────────────────────────
 
@@ -211,8 +220,14 @@ async function refreshPorts() {
   // without being asked. A UART adapter in front of a co-processor that is not
   // in download mode cannot answer at all — that one waits for a click.
   for (const rec of state.ports) {
-    if (rec.status === "unknown" && rec.guess.kind === "native") await probe(rec);
+    if (rec.status === "unknown" && rec.guess.kind === "native" && !hooks.held(rec.port)) await probe(rec);
   }
+}
+
+/** Lists `port` among the devices (the one the page connected to). */
+export function track(port) {
+  trackPort(port);
+  render();
 }
 
 /**
@@ -227,6 +242,7 @@ async function probe(rec) {
 
   let transport = null;
   try {
+    await hooks.before(rec.port);
     transport = new Transport(rec.port, false);
     const loader = makeLoader(ESPLoader, transport, ROM_BAUD, terminal);
     // esptool-js picks the reset strategy itself: UsbJtagSerialReset whenever
@@ -244,6 +260,7 @@ async function probe(rec) {
     try { await transport?.disconnect(); } catch { /* never opened */ }
     state.busy = false;
     render();
+    await hooks.after(rec.port);
   }
 }
 
@@ -1030,6 +1047,7 @@ async function backup() {
   render();
   let lastError;
   try {
+    await hooks.before(rec.port);
     for (const baudrate of transferRates(rec.port, s.chip, true)) {
       let session;
       try {
@@ -1082,6 +1100,7 @@ async function backup() {
   } finally {
     state.busy = false;
     render();
+    await hooks.after(rec.port);
   }
 }
 
@@ -1103,6 +1122,7 @@ async function flash() {
     try {
       const files = await loadParts(s);
 
+      await hooks.before(rec.port);
       session = await connectSession({ Loader: ESPLoader, Transport, port: rec.port,
         chip: s.chip, useStub: s.useStub, terminal });
       const { loader } = session;
@@ -1148,6 +1168,7 @@ async function flash() {
       try { if (session) await closeSession(session, !session.resetDone); } catch (e) { logLine(`Cleanup: ${e.message}\n`); }
       state.busy = false;
       render();
+      await hooks.after(rec.port);
     }
   } else {
     state.busy = true;
@@ -1194,6 +1215,7 @@ async function flash() {
 
         let session = null;
         try {
+          await hooks.before(rec.port);
           session = await connectSession({ Loader: ESPLoader, Transport, port: rec.port,
             chip: s.chip, useStub: s.useStub, terminal: devTerminal });
           const { loader } = session;
@@ -1240,6 +1262,7 @@ async function flash() {
           throw err;
         } finally {
           try { if (session) await closeSession(session, !session.resetDone); } catch (e) { logLine(`Cleanup: ${e.message}\n`); }
+          await hooks.after(rec.port);
         }
       });
 
@@ -1264,8 +1287,84 @@ async function flash() {
   }
 }
 
-/** Whether a probe, write or backup holds a port (shell.js asks before a tab change). */
+/** Whether a probe, write or backup holds a port. */
 export const isBusy = () => state.busy;
+
+// ── For the System tab (../system.js) ────────────────────────────────────────
+
+/** The application build `boardId` takes from the primary source. */
+function appBuild(boardId) {
+  const b = state.manifest?.boards.find((x) => x.id === boardId);
+  return b?.builds.map((id) => state.manifest.builds.find((x) => x.id === id)).find((x) => x?.role === "app") ?? null;
+}
+
+/**
+ * What the primary source offers: {mode, boards: [{id, label}], latest(id)}
+ * with latest() giving {version, date} for a board, or null when nothing is
+ * published (or built) here.
+ */
+export function offer() {
+  if (!state.manifest) return null;
+  return {
+    mode: state.mode,
+    boards: state.manifest.boards.filter((b) => appBuild(b.id)).map((b) => ({ id: b.id, label: b.label })),
+    latest(boardId) {
+      const build = appBuild(boardId);
+      if (!build) return null;
+      const version = state.mode === "release"
+        ? state.release?.systems?.[build.board]?.version ?? state.release?.version
+        : build.version;
+      return { version: version ?? null, date: state.manifest.generatedAt };
+    },
+  };
+}
+
+/**
+ * Writes the newest Aether for `boardId` (its application image, which
+ * carries the co-processor's) onto `port`, keeping everything else in flash
+ * (settings) and on the card. Throws on failure; onProgress(fraction).
+ */
+export async function installOn(port, boardId, onProgress) {
+  const build = appBuild(boardId);
+  if (!build || state.busy) throw new Error(t("flash.noBuild"));
+  const s = sourceFromManifest(state.manifest, build.id, (path) => `${state.base}${path}`);
+  state.busy = true;
+  terminal.clean();
+  render();
+  let session = null;
+  try {
+    const files = await loadParts(s);
+    const sizes = files.map((f) => f.data.length);
+    const all = sizes.reduce((a, b) => a + b, 0);
+    await hooks.before(port);
+    session = await connectSession({ Loader: ESPLoader, Transport, port, chip: s.chip, useStub: s.useStub, terminal });
+    const { loader } = session;
+    if (loader.chip.CHIP_NAME !== s.chip) throw new Error(t("flash.guardFail", s.chip, loader.chip.CHIP_NAME));
+    await loader.writeFlash({
+      fileArray: files.map(({ address, data }) => ({ address, data })),
+      flashSize: s.flash.size,
+      flashMode: s.flash.mode,
+      flashFreq: s.flash.freq,
+      eraseAll: false,
+      compress: true,
+      calculateMD5Hash: md5,
+      reportProgress: (i, written, total) => {
+        const before = sizes.slice(0, i).reduce((a, b) => a + b, 0);
+        onProgress?.((before + (written / total) * sizes[i]) / all);
+      },
+    });
+    await loader.after("hard_reset");
+    session.resetDone = true;
+  } catch (e) {
+    logLine(`\n${e.message ?? e}\n`);
+    throw e;
+  } finally {
+    try { if (session) await closeSession(session, !session.resetDone); } catch (e) { logLine(`Cleanup: ${e.message}\n`); }
+    state.busy = false;
+    render();
+    await hooks.after(port);
+  }
+}
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
 
@@ -1356,4 +1455,5 @@ async function main() {
   await refreshPorts();
 }
 
-main();
+/** Settles once the manifest has been looked for (offer() is then final). */
+export const loaded = main();

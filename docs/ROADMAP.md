@@ -93,7 +93,7 @@ LILYGO released together for the AIR's LR2021).
 |---|---|---|
 | Board bring-up (V1) | ✅ | Display, touch, microSD (4-bit), fuel gauge, Ethernet, camera, codec, IMU, GNSS, SX1262/LR2021, keyboard accessory |
 | Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files |
-| Web flasher | ✅ | `npm run flasher`; several devices at once; card update files; verified P4 flash backup; V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
+| Web flasher | ✅ | `npm run web`, System › Advanced; several devices at once; card update files; verified P4 flash backup; V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
 | Documentation site | ✅ | `npm run docs` locally, `npm run docs:build` for GitHub Pages, with a link check |
 | Partition table | ✅ | Two 7.5 MiB OTA slots, 128 KB NVS, 832 KiB LittleFS `storage` (vendor tables on the card). Rollback enabled |
 | LILYGO driver | ✅ | Vendored as submodules at `d25dba8`; local patches in `tools/patches/` ([HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-as-vendored)) |
@@ -739,7 +739,8 @@ from the firmware.
 | SDK | 🟢 | `aether-sdk-<api>.tar.gz` on each release: headers, flags, tools; the probe builds byte-identical outside the repository |
 | Separate release | 🟢 | `apps/`, its own release-please and `apps.yml`; CI builds and packs every app. The first-party key is in `trusted_keys.txt`; its secret is not yet set as `AETHER_APP_KEY` on GitHub, and no app is released |
 | Walkie as an external app | 🟢 | Out of the firmware (−33 KB on V1), built from `apps/walkie/`; signed package loads on V1 in 78–82 ms and receives, heap unchanged over repeated opens. Transmit from the external build not yet keyed against a hand-held; no release until the signing key exists |
-| Serial file service and web store | 🟢 | Access allowed on the screen; browse, copy, rename, delete and install over UART0, atomic writes, apps re-read without a restart; 3 Mbaud negotiated: 1 MiB at 280 KiB/s written and 162 KiB/s read on V1, byte-identical. One web page with Flasher, Apps (catalogue by category, signature checked in the browser) and Files tabs, on Pages and `npm run store`, connected and used on V1 in Chrome. V2 and AIR not run ([FILE-SERVICE.md](FILE-SERVICE.md)) |
+| Serial file service and web store | 🟢 | Access allowed on the screen; browse, copy, rename, delete and install over UART0, atomic writes, apps re-read without a restart; 3 Mbaud negotiated: 1 MiB at 280 KiB/s written and 162 KiB/s read on V1, byte-identical. One device page (`npm run web`, Pages `device/`) with one connection for System, Apps (catalogue by category, signature checked in the browser) and Files; file tabs connected and used on V1 in Chrome. Installed vs newest Aether, Update everything (apps, then Aether, the port lent to the flasher and taken back) and the first-install path checked in the simulator; installing Aether from System not yet run on a board. V2 and AIR not run ([FILE-SERVICE.md](FILE-SERVICE.md)) |
+| File service over Bluetooth LE | 🔴 | Future. The protocol is transport-agnostic (`filesvc_port.h`), and Web Bluetooth would bring the device page to Android. Needs a GATT server on the co-processor relayed over `rid_link`, a radio turn beside the scanners, pairing shown on the screen, and a change to the receive-only rule (SCANNERS §8.4). Slower than the cable; first installs stay on USB (the P4's ROM has no BLE loader) |
 | Store app on the device | 🔴 | |
 | Third-party apps | 🔴 | |
 

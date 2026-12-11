@@ -195,7 +195,8 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
   pins it. Files are identified by their header (`components/fw_image`), never by name;
   each P4 image carries `aether_fw_desc_t` (board + carried co-processor). Rollback is on,
   so the running image must be confirmed — `os_update_boot()` does it once the shell is up.
-- The user-facing web flasher is `npm run flasher` (`docs/BUILD-AND-FLASH.md`).
+- The user-facing device page (flasher, apps, card files) is `npm run web`
+  (`docs/BUILD-AND-FLASH.md` §2).
 - **Flashing speed is not console speed.** On the measured V1 USB-UART bridge
   `1a86:55d3`, CLI stub writes passed through **3000000** (`idf.py -b 3000000`),
   but CLI reads above **230400** failed — on the stream's first data packet, not

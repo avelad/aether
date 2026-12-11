@@ -95,9 +95,10 @@ for (const a of site.assets) {
   copyFileSync(path.join(ROOT, a), path.join(OUT, a));
 }
 
-// The device page — flasher, app store and file manager, in tabs — at
-// device/: the files `npm run flasher` serves, minus its proxy and its local
-// dist/. flasher/ stays as a redirect to its tab, for the links already out.
+// The device page — one connection; System (versions, updates, the
+// flasher), Apps and Files in tabs — at
+// device/: the files `npm run web` serves, minus its proxy and its local
+// dist/. flasher/ stays as a redirect to System, for the links already out.
 const DEVICE = path.join(OUT, "device");
 cpSync(path.join(ROOT, "tools", "web", "public"), DEVICE, { recursive: true });
 mkdirSync(path.join(DEVICE, "flasher", "vendor"), { recursive: true });
@@ -125,8 +126,8 @@ write(path.join("device", "catalog.json"), JSON.stringify(catalog));
 for (const [rel, data] of Object.entries(files)) write(path.join("device", rel), data);
 write(path.join("flasher", "index.html"),
   '<!doctype html><meta charset="utf-8"><title>Aether</title>' +
-  '<script>location.replace("../device/" + (location.hash || "#flasher"))</script>' +
-  '<a href="../device/#flasher">Aether flasher</a>');
+  '<script>location.replace("../device/" + (location.hash || "#system"))</script>' +
+  '<a href="../device/#system">Aether</a>');
 
 // Links: a missing file, or a heading anchor the target page does not have.
 const broken = [];

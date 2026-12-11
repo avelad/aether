@@ -279,7 +279,7 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
     <a href="${url(htmlPath(INDEX))}">Docs</a>
     <a href="${url("docs/apps/README.html")}">Apps</a>
     <a href="${url("docs/ROADMAP.html")}">Roadmap</a>
-    ${live ? "" : `<a href="${url("device/#flasher")}">Flasher</a>`}
+    ${live ? "" : `<a href="${url("device/#system")}">Device</a>`}
     ${live ? "" : `<a href="${url("device/#apps")}">Store</a>`}
   </nav>
   ${
@@ -396,7 +396,7 @@ ${footer()}
         on an ESP32-P4, with an ESP32-C6/C5 co-processor driving the radios.</p>
       <div class="cta">
         <a class="btn primary" href="${url(htmlPath(INDEX))}">Read the docs</a>
-        ${live ? "" : `<a class="btn" href="${url("device/#flasher")}">Flash it from the browser</a>`}
+        ${live ? "" : `<a class="btn" href="${url("device/#system")}">Install or update it from the browser</a>`}
         ${live ? "" : `<a class="btn" href="${url("device/#apps")}">Install apps</a>`}
         <a class="btn" href="${url("docs/BUILD-AND-FLASH.html")}">Build and flash</a>
         ${repoUrl ? `<a class="btn" href="${esc(repoUrl)}" target="_blank" rel="noopener">${GITHUB_ICON}GitHub</a>` : ""}

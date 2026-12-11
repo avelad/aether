@@ -20,15 +20,37 @@
     <span class="badge" id="serialBadge"></span>
   </header>
 
-  <!-- One page, three tools. A serial port has one owner at a time: shell.js
-       hands it over when the tab changes. -->
+  <!-- One connection for the whole page (device.js); the tabs below use it. -->
+  <div class="devbar" id="devbar">
+    <span class="dot" id="devDot"></span>
+    <div class="dev-main">
+      <div class="dev-title" id="devTitle"></div>
+      <div class="dev-sub" id="devSub"></div>
+    </div>
+    <button class="btn" id="connect" data-i18n="device.connect"></button>
+    <button class="btn ghost" id="allow" data-i18n="device.allow" hidden></button>
+    <button class="btn ghost" id="disconnect" data-i18n="device.disconnect" hidden></button>
+  </div>
+  <div class="banner upd" id="updBanner" hidden>
+    <span class="i">↑</span><span id="updText"></span>
+    <button class="btn" id="updAll"></button>
+  </div>
+  <div class="banner info" id="asking" hidden><span class="i">⌁</span><span data-i18n="device.asking"></span></div>
+  <div class="banner err" id="devErr" hidden></div>
+
   <nav class="views" id="tabs-main">
-    <button class="view" data-view="flasher" data-i18n="shell.flasher"></button>
+    <button class="view" data-view="system" data-i18n="shell.system"></button>
     <button class="view" data-view="apps" data-i18n="view.apps"></button>
     <button class="view" data-view="files" data-i18n="view.files"></button>
   </nav>
 
-  <div id="flasherView" hidden>
+  <div id="systemView" hidden>
+  <section class="sys" id="sysCard"></section>
+
+  <!-- The whole flasher: other images, several boards, erasing, backups. -->
+  <details class="advanced" id="advanced">
+  <summary data-i18n="shell.advanced"></summary>
+  <div id="flasherView">
   <!-- Nothing below works without WebSerial, so it replaces the whole flow. -->
   <div class="nope" id="unsupported" hidden>
     <h3 data-i18n="unsupported.title"></h3>
@@ -139,6 +161,8 @@
   </main>
 
   </div>
+  </details>
+  </div>
 
   <div id="storeView" class="store" hidden>
   <div class="nope" id="sUnsupported" hidden>
@@ -146,30 +170,15 @@
     <p data-i18n-html="unsupported.body"></p>
   </div>
 
-  <section id="secDevice">
-    <div class="step"><span class="n">1</span><h2 data-i18n="step.device"></h2>
-      <button class="act" id="disconnect" data-i18n="device.disconnect" hidden></button>
-    </div>
-    <div class="dev" id="dev">
-      <div class="dev-main">
-        <div class="dev-title" id="devTitle" data-i18n="device.none"></div>
-        <div class="dev-sub" id="devSub" data-i18n="device.noneSub"></div>
-      </div>
-      <button class="btn" id="connect" data-i18n="device.connect"></button>
-      <button class="btn" id="allow" data-i18n="device.allow" hidden></button>
-    </div>
-    <div class="banner info" id="asking" hidden><span class="i">⌁</span><span data-i18n="device.asking"></span></div>
-    <div class="banner err" id="devErr" hidden></div>
-  </section>
 
   <section id="viewFiles" hidden>
-    <div class="step"><span class="n">2</span><h2 data-i18n="view.files"></h2></div>
+    <div class="step"><span class="n">1</span><h2 data-i18n="view.files"></h2></div>
     <div id="files"></div>
   </section>
 
   <div id="viewApps">
   <section id="secInstalled" hidden>
-    <div class="step"><span class="n">2</span><h2 data-i18n="step.installed"></h2>
+    <div class="step"><span class="n">1</span><h2 data-i18n="step.installed"></h2>
       <button class="act" id="refresh" data-i18n="installed.refresh"></button>
     </div>
     <div class="list" id="installed"></div>

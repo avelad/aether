@@ -8,11 +8,6 @@
   .btn.danger { background: transparent; color: var(--err); border: 1px solid #3d1f22; }
   .btn.sm { padding: 6px 11px; font-size: 12px; }
 
-  .dev { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-  .dev-main { flex: 1; min-width: 0; }
-  .dev-title { font-weight: 600; font-size: 14.5px; }
-  .dev-sub { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
-  .dev-sub .chip { margin-right: 4px; }
 
   .banner { border-radius: 10px; padding: 12px 16px; font-size: 13px; display: flex; align-items: center; gap: 12px; margin-top: 12px; }
   .banner.info { background: #101a26; border: 1px solid #23344a; }
@@ -24,9 +19,6 @@
   .nope h3 { margin: 0 0 6px; font-size: 14px; color: #ff9d95; }
   .nope p { margin: 0; color: var(--dim); font-size: 12.5px; line-height: 1.6; }
 
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-  .chips button { background: var(--panel); color: var(--dim); border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
-  .chips button.on { color: var(--fg); border-color: var(--accent); background: #101a26; }
   .chips button .k { color: var(--dimmer); font: 11px var(--mono); margin-left: 6px; }
   .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
   @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }

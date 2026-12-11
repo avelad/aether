@@ -18,8 +18,7 @@
     "build:c5": "node tools/buildsys/build-all.mjs --only coproc_c5",
     "dist": "node tools/buildsys/collect-dist.mjs",
     "lint": "node tools/lint/lint.mjs",
-    "flasher": "node tools/web/serve.mjs --tab flasher",
-    "store": "node tools/web/serve.mjs --tab apps",
+    "web": "node tools/web/serve.mjs",
     "docs": "node tools/docs/serve.mjs",
     "docs:build": "node tools/docs/build.mjs"
   },

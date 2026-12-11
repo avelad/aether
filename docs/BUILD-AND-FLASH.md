@@ -6,7 +6,7 @@ The npm entry points over the ESP-IDF tree:
 |---|---|
 | `npm run build` | Clean-builds the five firmware images and collects them into `dist/`. |
 | `npm run build:fast` | Reuses configured build directories and collects the five images into `dist/`. |
-| `npm run flasher` | Serves a local page that writes those images to a board over WebSerial. |
+| `npm run web` | Serves the device page locally: it writes those images to a board over WebSerial, and installs apps and manages the card (§2). |
 | `npm run docs` | Serves this documentation as a local website, rendered from the Markdown (§3). |
 | `npm run docs:build` | Writes the same website as static files to `site/`, for GitHub Pages (§3). |
 
@@ -374,17 +374,44 @@ sources (`svc_mesh.c` among them) took 10 s; `--all` 90 s.
 
 ## 2. The web flasher
 
-The flasher is the first tab of the device page, whose other two are the app
-store and the card's files over the file service
-([FILE-SERVICE.md](FILE-SERVICE.md)); the hash names the tab (`#flasher`,
-`#apps`, `#files`). A serial port has one owner at a time: `shell.js` loads the
-flasher the first time its tab opens, and opening it closes the store's
-connection; neither tab is left while its tool is writing.
+The flasher is part of the device page. The page has **one connection**,
+made from the bar at its top (`device.js`): the person picks the port once,
+and the page asks the device over the file service
+([FILE-SERVICE.md](FILE-SERVICE.md)) what it is — board, Aether version, card.
+Three tabs use that connection; the hash names them (`#system`, `#apps`,
+`#files`; `#flasher` opens System):
+
+- **System** (`system.js`) shows what the device runs beside the newest Aether
+  for its board and installs it in one step: the board's application image,
+  which carries its co-processor's, written over the same port without asking
+  for it again, everything else in flash and on the card kept. A port where
+  no Aether answers in 30 s — a board without Aether, or one too old for the
+  file service — is a first install: the browser can tell the chip but not
+  the board, so the person picks the board, then installs. Under
+  **Advanced** is the whole flasher described below, for another image,
+  several boards at once, erasing and backups.
+- **Apps** and **Files** are the store and the card's files (FILE-SERVICE §7).
+
+When the device is behind the newest Aether, or apps on its card are behind
+the catalogue, a bar under the connection offers **Update everything**: the
+apps first, over the file service, then Aether, which restarts the device.
+
+A port has one owner at a time. The flasher borrows the page's (`lend`)
+before it opens a port — a probe, a write, a backup — and gives it back
+(`giveBack`) after, when the page asks the device again what it is, for up to
+90 s, since the first start of a new image updates the co-processor. The
+flasher does not probe on its own a port the page holds.
+
+The newest version comes from the release's `update.json` on the site and
+from each build's `version` in `dist/manifest.json` locally (read from the
+image's `esp_app_desc_t` by `collect-dist.mjs`). A release is newer by its
+number; locally, a different build of the same number counts as newer too,
+so a development build can be put on a board from the page.
 
 One page, two places. On the documentation site, at **`<site>/device/`**
-(`<site>/flasher/` redirects to its tab), it
+(`<site>/flasher/` redirects to System), it
 writes **the newest GitHub release** — published beside it by the docs
-workflow (§3) — and needs nothing installed. `npm run flasher` serves the same
+workflow (§3) — and needs nothing installed. `npm run web` serves the same
 page locally, where it writes **what `npm run build` left in `dist/`** and has
 the `/fetch` proxy (§2.8). The page asks for `firmware/manifest.json` (the
 release) and then `dist/manifest.json` (the local build), and the first that
@@ -394,8 +421,8 @@ under the site's base alike.
 ### 2.1 The server
 
 `tools/web/serve.mjs`, on `node:http`, **no dependencies of its own**.
-`npm run flasher` opens it at the Flasher tab, `npm run store` at the Apps tab
-(`--tab`). It serves:
+`npm run web` opens a browser at the System tab (`--tab apps` or `--tab files`
+for another, `--no-open` for none, `--port` for another port). It serves:
 
 | Route | From |
 |---|---|
@@ -846,13 +873,13 @@ to `site/` for **GitHub Pages**. Its one dependency is
   and trademark notice in its footer.
 
 **The device page** (§2) is part of the site, at `device/`, with esptool-js
-and spark-md5 copied beside it; `flasher/` is a redirect to its Flasher tab.
+and spark-md5 copied beside it; `flasher/` is a redirect to its System tab.
 `--firmware <dir>` publishes a `dist/`-shaped
 directory (its `manifest.json`, the parts it lists and `update.json`) as
 `device/firmware/`, which is what the page writes; without it the page says
 no release has been published. `--apps <dir>` makes the store's catalogue from
 the `.aeapp` packages there; without it the catalogue is empty. The header and
-the home page link to the Flasher and Apps tabs.
+the home page link to the System and Apps tabs.
 
 **Publishing.** `.github/workflows/docs.yml` builds the site on every push to
 `main` — every merged pull request, whatever it touched — and deploys it with
@@ -881,8 +908,10 @@ tools/lint/lint.mjs                 §1.6, clang-tidy on changed lines
 .clang-tidy                         §1.6, the rules
 tools/web/serve.mjs                 §2.1, the device page's local server
 tools/web/catalog.mjs               the store's catalogue (FILE-SERVICE §7)
-tools/web/public/index.html         the page: Flasher, Apps and Files tabs
-tools/web/public/shell.js           the tabs and who owns the serial port
+tools/web/public/index.html         the page: connection bar, System, Apps and Files tabs
+tools/web/public/shell.js           the bar, the tabs and the update offer
+tools/web/public/device.js          the page's one connection; lending it to the flasher
+tools/web/public/system.js          System: installed and newest Aether, install, first install
 tools/web/public/style.css
 tools/web/public/flasher/i18n.js    §2.3, the six language tables
 tools/web/public/flasher/app.js     flow (§2.5), devices (§2.6), writing (§2.7),

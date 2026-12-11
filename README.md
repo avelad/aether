@@ -109,18 +109,19 @@ limits it states on screen, is in [the apps guide](docs/apps/README.md).
 
 ### Flash a board
 
-The quickest way is the **[web flasher](https://avelad.github.io/aether/device/#flasher)**:
-open it in a Chromium browser, plug the board in over USB and it writes the
-newest release. To write your own build instead:
+The quickest way is the **[device page](https://avelad.github.io/aether/device/)**:
+open it in a Chromium browser, plug the board in over USB and connect. It shows
+which Aether the board runs and offers the newest release; a board without
+Aether asks which board it is and installs it. The same connection installs
+apps and manages the card. To write your own build instead:
 
 ```bash
 npm install
 npm run build      # all five images (three boards, two co-processors) → dist/
-npm run flasher    # write them from a Chromium browser, over WebSerial
+npm run web        # the same page, writing what is in dist/
 ```
 
-Pick your board in the flasher and it offers only the images that fit it; the
-co-processor is updated by the P4 itself on the next boot. Later updates can be copied to
+The co-processor is updated by the P4 itself on the next boot. Later updates can be copied to
 the microSD card and installed from the **Updates** app.
 
 ### Build from source

@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Serves the device page — flasher, app store and file manager, in tabs — and
-// opens a browser at it.
+// Serves the device page — one connection to the device; System (versions,
+// updates, the flasher), Apps and Files in tabs — and opens a browser at it.
 //
-//   npm run flasher                  the Flasher tab
-//   npm run store                    the Apps tab
-//   npm run store -- --apps <dir> --port 8080 --no-open
+//   npm run web
+//   npm run web -- --tab apps --apps <dir> --port 8080 --no-open
 //
 // The flasher writes what `npm run build` left in dist/, and fetches a URL the
 // user pastes through /fetch. The store's catalogue is the .aeapp packages in
@@ -84,7 +83,7 @@ const TYPES = {
 };
 
 function parseArgs(argv) {
-  const o = { port: Number(process.env.PORT) || 7331, open: true, tab: "flasher", apps: path.join(DIST, "apps") };
+  const o = { port: Number(process.env.PORT) || 7331, open: true, tab: "system", apps: path.join(DIST, "apps") };
   for (let i = 0; i < argv.length; i++) {
     const [k, v] = argv[i].includes("=") ? argv[i].split(/=(.*)/s) : [argv[i], argv[i + 1]];
     const take = () => (argv[i].includes("=") ? v : (i++, v));

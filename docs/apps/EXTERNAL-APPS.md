@@ -150,7 +150,7 @@ Home shows it without a restart. Three ways do that over USB, all through the
 file service ([FILE-SERVICE.md](../FILE-SERVICE.md)):
 
 - **The web page**, Apps tab: the catalogue of released apps (on GitHub Pages,
-  the newest release of each; locally, `npm run store` and the packages in
+  the newest release of each; locally, `npm run web` and the packages in
   `dist/apps/`), shelved by `category`, or a package from a file. It verifies
   the signature in the browser, says when the key is not one the firmware
   trusts or the device lacks a capability, and checks the SHA-256 of a

@@ -191,19 +191,23 @@ python3 tools/filesvc/filesvc.py --port /tmp/aether-tty ls
 
 ## 7. The web page
 
-The device page (`tools/web/public/`) has three tabs: the flasher
-([BUILD-AND-FLASH §2](BUILD-AND-FLASH.md#2-the-web-flasher)), **Apps** and
-**Files**. It is on GitHub Pages at `device/` and locally with:
+The device page (`tools/web/public/`) connects once, from the bar at its
+top: `HELLO` names the board, its Aether version and its card, and the line
+rate moves (§2). The bar asks for access when a tab needs it. Three tabs use
+that connection: **System**, the installed and newest Aether, installing it
+and a first install, with the full flasher under Advanced
+([BUILD-AND-FLASH §2](BUILD-AND-FLASH.md#2-the-web-flasher)); **Apps**; and
+**Files**. When Aether or an app on the card is behind, the page offers to
+update everything. It is on GitHub Pages at `device/` and locally with:
 
 ```bash
-npm run store                     # the Apps tab, catalogue from dist/apps/
-npm run store -- --apps <dir>     # another directory of .aeapp packages
+npm run web                         # catalogue from dist/apps/
+npm run web -- --apps <dir>         # another directory of .aeapp packages
 ```
 
 WebSerial needs a Chromium browser on the desktop.
 
-- **Apps.** Connecting reads the device (`HELLO`) and moves the line rate
-  (§2). Allowing access lists what is in `apps/`: packages by their
+- **Apps.** Allowing access lists what is in `apps/`: packages by their
   manifest, read from the package's head, and development directories by
   their `manifest.json`. The catalogue shows each app's name, version,
   description, category chip and required capabilities, marks those the
