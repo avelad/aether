@@ -1,0 +1,6 @@
+{
+  "F_ALLOW": "Allow",
+  "F_ASK_BODY": "A computer connected by USB wants to read and change the files on the card, apps included.",
+  "F_ASK_TITLE": "Allow access to the microSD?",
+  "F_DENY": "Don't allow"
+}

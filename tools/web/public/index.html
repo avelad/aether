@@ -3,21 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aether Flasher</title>
+<title>Aether</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="store/store.css">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 </head>
 <body>
 <div class="wrap">
 
   <header>
-    <h1><img class="logo" src="logo.svg" alt="" width="30" height="30">Aether Flasher</h1>
-    <span class="sub" data-i18n="app.sub"></span>
+    <h1><img class="logo" src="logo.svg" alt="" width="30" height="30">Aether</h1>
+    <span class="sub" data-i18n="shell.sub"></span>
     <span class="spacer"></span>
-    <span class="badge" id="distBadge" data-i18n="badge.loadingDist"></span>
-    <span class="badge" id="serialBadge" data-i18n="badge.checking"></span>
+    <span class="badge" id="distBadge" hidden></span>
+    <span class="badge" id="catBadge" hidden></span>
+    <span class="badge" id="serialBadge"></span>
   </header>
 
+  <!-- One page, three tools. A serial port has one owner at a time: shell.js
+       hands it over when the tab changes. -->
+  <nav class="views" id="tabs-main">
+    <button class="view" data-view="flasher" data-i18n="shell.flasher"></button>
+    <button class="view" data-view="apps" data-i18n="view.apps"></button>
+    <button class="view" data-view="files" data-i18n="view.files"></button>
+  </nav>
+
+  <div id="flasherView" hidden>
   <!-- Nothing below works without WebSerial, so it replaces the whole flow. -->
   <div class="nope" id="unsupported" hidden>
     <h3 data-i18n="unsupported.title"></h3>
@@ -127,7 +138,72 @@
 
   </main>
 
+  </div>
+
+  <div id="storeView" class="store" hidden>
+  <div class="nope" id="sUnsupported" hidden>
+    <h3 data-i18n="unsupported.title"></h3>
+    <p data-i18n-html="unsupported.body"></p>
+  </div>
+
+  <section id="secDevice">
+    <div class="step"><span class="n">1</span><h2 data-i18n="step.device"></h2>
+      <button class="act" id="disconnect" data-i18n="device.disconnect" hidden></button>
+    </div>
+    <div class="dev" id="dev">
+      <div class="dev-main">
+        <div class="dev-title" id="devTitle" data-i18n="device.none"></div>
+        <div class="dev-sub" id="devSub" data-i18n="device.noneSub"></div>
+      </div>
+      <button class="btn" id="connect" data-i18n="device.connect"></button>
+      <button class="btn" id="allow" data-i18n="device.allow" hidden></button>
+    </div>
+    <div class="banner info" id="asking" hidden><span class="i">⌁</span><span data-i18n="device.asking"></span></div>
+    <div class="banner err" id="devErr" hidden></div>
+  </section>
+
+  <section id="viewFiles" hidden>
+    <div class="step"><span class="n">2</span><h2 data-i18n="view.files"></h2></div>
+    <div id="files"></div>
+  </section>
+
+  <div id="viewApps">
+  <section id="secInstalled" hidden>
+    <div class="step"><span class="n">2</span><h2 data-i18n="step.installed"></h2>
+      <button class="act" id="refresh" data-i18n="installed.refresh"></button>
+    </div>
+    <div class="list" id="installed"></div>
+  </section>
+
+  <section id="secCatalog">
+    <div class="step"><span class="n" id="catN">2</span><h2 data-i18n="step.catalog"></h2></div>
+    <div class="chips" id="cats" hidden></div>
+    <div class="grid" id="catalog"></div>
+    <p class="note" id="catNote" hidden></p>
+  </section>
+
+  <section id="secFile">
+    <div class="step"><span class="n" id="fileN">3</span><h2 data-i18n="step.file"></h2></div>
+    <div class="drop" id="sDrop"></div>
+    <input type="file" id="sFileInput" accept=".aeapp" hidden>
+    <div id="fileOut"></div>
+  </section>
+  </div>
+
+  <div class="prog" id="sProg" hidden>
+    <div class="lbl"><b id="sProgWhat"></b><span id="sProgPct"></span></div>
+    <div class="bar"><i id="sProgBar" style="width:0"></i></div>
+  </div>
+
+  <details class="logbox">
+    <summary data-i18n="log.title"></summary>
+    <pre class="log" id="sLog"></pre>
+  </details>
+
+  <p class="foot" data-i18n-html="foot"></p>
+  </div>
+
 </div>
-<script type="module" src="app.js"></script>
+<script type="module" src="shell.js"></script>
 </body>
 </html>

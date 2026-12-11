@@ -75,6 +75,9 @@ void appload_track_end(appload_leftovers_t *out);
 
 /* --- export table (generated from sdk/api_symbols.csv) -------------------- */
 
+/* The capabilities present on this board, as a JSON array of names. */
+size_t appload_caps_json(char *out, size_t cap);
+
 extern const unsigned appload_api_version;
 extern const unsigned appload_api_count;
 const void *appload_api_find(const char *name);

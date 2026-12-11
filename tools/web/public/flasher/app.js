@@ -1,8 +1,9 @@
 // The flasher page: board → image → device → options → write.
 // See docs/BUILD-AND-FLASH.md § 2.5 (flow), § 2.6 (devices), § 2.7 (writing).
 
-// Relative, so the same page works from `npm run flasher` (at "/") and from the
-// documentation site on GitHub Pages (at "<base>flasher/").
+// The Flasher tab of the device page (../index.html, ../shell.js). Its
+// fetches are relative to the page, so the same files work from
+// `npm run flasher` (at "/") and from GitHub Pages (at "<base>device/").
 import { ESPLoader, Transport } from "./vendor/esptool-js.js";
 import "./vendor/spark-md5.js";
 import { ROM_BAUD, makeLoader, connectSession, closeSession, readVerified, transferRates } from "./serial-session.js";
@@ -1263,10 +1264,13 @@ async function flash() {
   }
 }
 
+/** Whether a probe, write or backup holds a port (shell.js asks before a tab change). */
+export const isBusy = () => state.busy;
+
 // ── Boot ─────────────────────────────────────────────────────────────────────
 
 async function main() {
-  applyStatic();
+  applyStatic($("flasherView"));
 
   const serialOk = "serial" in navigator;
   $("serialBadge").textContent = t(serialOk ? "badge.serialOk" : "badge.serialNo");

@@ -12,5 +12,6 @@
     "pt": "Fale com walkie-talkies PMR446 pelo LR2021: 16 canais, códigos CTCSS."
   },
   "color": "#31d35a",
+  "category": "radio",
   "requires": ["walkie"]
 }

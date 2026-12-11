@@ -8,6 +8,8 @@
  *       "name": {"en": "Walkie", "es": "Walkie"},     or one plain string
  *       "description": {"en": "PMR446 hand-held"},     optional, same shapes
  *       "color": "#2f9e44",                   optional tile accent
+ *       "category": "radio",                  the store's shelf (sdk/categories.txt);
+ *                                             the store's, not read here
  *       "requires": ["walkie", "audio"]       optional os_caps names, all needed
  *     }
  *

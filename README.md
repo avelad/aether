@@ -109,7 +109,7 @@ limits it states on screen, is in [the apps guide](docs/apps/README.md).
 
 ### Flash a board
 
-The quickest way is the **[web flasher](https://avelad.github.io/aether/flasher/)**:
+The quickest way is the **[web flasher](https://avelad.github.io/aether/device/#flasher)**:
 open it in a Chromium browser, plug the board in over USB and it writes the
 newest release. To write your own build instead:
 

@@ -1,13 +1,21 @@
 #!/usr/bin/env node
-// Serves the WebSerial flasher page and opens a browser at it.
+// Serves the device page — flasher, app store and file manager, in tabs — and
+// opens a browser at it.
 //
-//   npm run flasher
-//   npm run flasher -- --port 8080 --no-open
+//   npm run flasher                  the Flasher tab
+//   npm run store                    the Apps tab
+//   npm run store -- --apps <dir> --port 8080 --no-open
+//
+// The flasher writes what `npm run build` left in dist/, and fetches a URL the
+// user pastes through /fetch. The store's catalogue is the .aeapp packages in
+// --apps (default dist/apps/, where tools/apps/build-all-apps.py puts them),
+// read again on every page load. The page on GitHub Pages is the same files
+// with the newest release instead (tools/docs/build.mjs).
 //
 // No dependencies of its own: node:http and the files on disk. esptool-js is
 // served straight out of node_modules — its published bundle.js is a single
 // self-contained ES module, so there is no build step and nothing is fetched
-// from a CDN. See docs/BUILD-AND-FLASH.md § 2.1.
+// from a CDN. See docs/BUILD-AND-FLASH.md § 2.1 and docs/FILE-SERVICE.md § 7.
 
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { Readable } from "node:stream";
@@ -16,6 +24,7 @@ import { spawn } from "node:child_process";
 import { platform } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildCatalog } from "./catalog.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
@@ -75,19 +84,23 @@ const TYPES = {
 };
 
 function parseArgs(argv) {
-  let port = Number(process.env.PORT) || 7331;
-  let open = true;
+  const o = { port: Number(process.env.PORT) || 7331, open: true, tab: "flasher", apps: path.join(DIST, "apps") };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--port") port = Number(argv[++i]);
-    else if (argv[i].startsWith("--port=")) port = Number(argv[i].slice(7));
-    else if (argv[i] === "--no-open") open = false;
+    const [k, v] = argv[i].includes("=") ? argv[i].split(/=(.*)/s) : [argv[i], argv[i + 1]];
+    const take = () => (argv[i].includes("=") ? v : (i++, v));
+    if (k === "--port") o.port = Number(take());
+    else if (k === "--tab") o.tab = take();
+    else if (k === "--apps") o.apps = path.resolve(take());
+    else if (k === "--no-open") o.open = false;
     else {
       console.error(`Unknown argument: ${argv[i]}`);
       process.exit(1);
     }
   }
-  return { port, open };
+  return o;
 }
+
+const opts = parseArgs(process.argv.slice(2));
 
 /** Resolve a URL path inside a directory, refusing anything that escapes it. */
 function safeJoin(base, rel) {
@@ -116,8 +129,16 @@ function handle(req, res) {
   let p = decodeURIComponent(url.pathname);
   if (p === "/") p = "/index.html";
 
-  if (p === "/vendor/esptool-js.js") return sendFile(res, ESPTOOL);
-  if (p === "/vendor/spark-md5.js") return sendFile(res, SPARK_MD5);
+  if (p === "/flasher/vendor/esptool-js.js") return sendFile(res, ESPTOOL);
+  if (p === "/flasher/vendor/spark-md5.js") return sendFile(res, SPARK_MD5);
+
+  // The store's catalogue, made from --apps on every request.
+  if (p === "/catalog.json" || p.startsWith("/apps/")) {
+    const { catalog, files } = buildCatalog(opts.apps);
+    if (p === "/catalog.json") return send(res, 200, JSON.stringify(catalog), TYPES[".json"]);
+    const file = files[p.slice(1)];
+    return file ? send(res, 200, file, TYPES[path.extname(p)] ?? "application/octet-stream") : send(res, 404, "Not found");
+  }
   if (p === "/logo.svg" || p === "/favicon.ico") return sendFile(res, LOGO);
 
   if (p === "/fetch") {
@@ -162,7 +183,7 @@ function listen(server, port, attemptsLeft = 20) {
 }
 
 async function main() {
-  const { port, open } = parseArgs(process.argv.slice(2));
+  const { port, open, tab } = opts;
 
   if (!existsSync(ESPTOOL) || !existsSync(SPARK_MD5)) {
     console.error(
@@ -177,9 +198,12 @@ async function main() {
 
   const server = http.createServer(handle);
   const actual = await listen(server, port);
-  const url = `http://localhost:${actual}/`;
+  const url = `http://localhost:${actual}/#${tab}`;
+  const apps = buildCatalog(opts.apps).catalog.apps.length;
 
-  console.log(`\nAether flasher: ${url}`);
+  console.log(`\nAether flasher, app store and files: ${url}`);
+  console.log(`Store catalogue: ${apps} app(s) from ${path.relative(ROOT, opts.apps) || "."}/` +
+    (apps ? "" : " — build them with tools/apps/build-all-apps.py, or install a file from the page"));
   console.log("WebSerial needs a Chromium desktop browser (Chrome, Edge, Opera, Brave).");
   console.log("Ctrl-C to stop.\n");
   if (open) openBrowser(url);

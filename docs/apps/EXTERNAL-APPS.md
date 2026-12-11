@@ -51,6 +51,7 @@ the tile shows the microSD symbol.
   "name": {"en": "Walkie", "es": "Walkie"},
   "description": {"en": "Talk to PMR446 radios."},
   "color": "#8957e5",
+  "category": "radio",
   "requires": ["lr2021", "mic"]
 }
 ```
@@ -63,6 +64,7 @@ the tile shows the microSD symbol.
 | `description` | no | The same shape, under 160 bytes each |
 | `version` | no | The app's own version, shown by the store |
 | `color` | no | Tile colour, `"#rrggbb"` |
+| `category` | no | The store's shelf: one id from `sdk/categories.txt` (`games`, `utilities`, `radio`, `nfc`, `infrared`, `media`). The list grows by adding ids and never renames one; `pack` refuses an id not in it, and a store that does not know an id shows it as it is |
 | `requires` | no | Capabilities, all needed (§6); at most 8 |
 
 Unknown keys are skipped, so a newer manifest still reads. The reader is
@@ -139,6 +141,24 @@ builds and packs them, and `test/apps/probe`, on every pull request, with a
 throwaway key. The first-party key's public half is in `trusted_keys.txt`,
 so every Aether firmware opens the apps of `apps/`
 ([RELEASES.md §4](../RELEASES.md)).
+
+### 3.4 Installing
+
+A package is installed by putting it in `/apps` on the card, under any name:
+the loader reads the card again when the file service changes `apps/`, so
+Home shows it without a restart. Three ways do that over USB, all through the
+file service ([FILE-SERVICE.md](../FILE-SERVICE.md)):
+
+- **The web page**, Apps tab: the catalogue of released apps (on GitHub Pages,
+  the newest release of each; locally, `npm run store` and the packages in
+  `dist/apps/`), shelved by `category`, or a package from a file. It verifies
+  the signature in the browser, says when the key is not one the firmware
+  trusts or the device lacks a capability, and checks the SHA-256 of a
+  catalogue download before writing it.
+- **`tools/filesvc/filesvc.py install <id>.aeapp`**.
+- Copying the file to the card in a computer.
+
+Whichever way it arrives, the device checks the signature on every open.
 
 ## 4. The API
 

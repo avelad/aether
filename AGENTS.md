@@ -309,6 +309,12 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   monitor stays attached for hours with the UI running. Keep
   log floods off the LVGL task: UART output costs ~87 µs a character whether or not
   anyone listens.
+- **`uart_read_bytes()` returns only when it has the length asked for, or at
+  the timeout.** Asking for a buffer's worth holds a short request for the
+  whole timeout: wait for one byte, then take what is buffered
+  (`filesvc_uart.c`). Above ~1 Mbaud also lower the RX FIFO threshold
+  (`uart_set_rx_full_threshold`): the driver's 120 of 128 bytes leaves 27 µs at
+  3 Mbaud, and long writes lose bytes (measured on V1).
 - **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
   rotation angle.
 
@@ -409,7 +415,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 Building: `BUILD-AND-FLASH.md`, `RELEASES.md` (versions, CI, release assets),
 `sim/README.md`. Apps and UI:
 `APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
-`WIFI.md`. **One document per app lives in `docs/apps/`**: `README.md` (every
+`WIFI.md`, `FILE-SERVICE.md` (the card over USB, the web page's Apps and
+Files tabs). **One document per app lives in `docs/apps/`**: `README.md` (every
 app and its on-screen limits), `TRAFFIC.md`, `MESHTASTIC.md`, `NFC.md`,
 `SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md`, `EXTERNAL-APPS.md` (apps from the card) — a new
 app-specific doc goes there.

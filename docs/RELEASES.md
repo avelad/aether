@@ -176,6 +176,10 @@ whose two versions differ. Merging an app's release pull request tags it;
 `apps.yml` then builds V1, makes the SDK from it, builds every app against it,
 signs the packages and attaches each to its release.
 
+Publishing an app also republishes the documentation site (`apps.yml` runs
+`docs.yml`), whose store catalogue is the newest package of each app
+([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)).
+
 Every Aether release carries the SDK of its API (`tools/apps/make-sdk.py`,
 EXTERNAL-APPS §5), so a third party builds against the release they target.
 

@@ -54,6 +54,8 @@ static const char *TAG = "appload";
 typedef struct {
     bool unknown_cap; /* requires a capability this firmware does not know */
     bool packaged;
+    bool gone;        /* no longer on the card: off Home until it comes back */
+    bool seen;        /* found by the scan in progress */
     appload_manifest_t m;
     os_app_t app;
     char path[sizeof APPLOAD_ROOT + APPLOAD_ID_MAX + sizeof ".aeapp"];
@@ -457,7 +459,7 @@ static const char *slot_name_for(const os_app_t *app)
 static bool slot_present_for(const os_app_t *app)
 {
     const slot_t *s = slot_of(app);
-    if (s->unknown_cap) {
+    if (s->unknown_cap || s->gone) {
         return false;
     }
     for (int k = 0; k < s->m.requires_count; k++) {
@@ -618,51 +620,19 @@ static bool slots_grow(void)
     return true;
 }
 
-static void scan(void)
+static void slot_caps(slot_t *s)
 {
-    DIR *d = opendir(APPLOAD_ROOT);
-    if (!d) {
-        return;
+    s->unknown_cap = false;
+    s->app.needs_gps = s->app.needs_internet = false;
+    for (int k = 0; k < s->m.requires_count; k++) {
+        const char *cap = s->m.requires[k];
+        if (!appload_cap_known(cap)) {
+            ESP_LOGW(TAG, "%s requires \"%s\", unknown here: hidden", s->m.id, cap);
+            s->unknown_cap = true;
+        }
+        s->app.needs_gps |= strcmp(cap, "gps") == 0;
+        s->app.needs_internet |= strcmp(cap, "internet") == 0;
     }
-    const struct dirent *e;
-    slot_t *s = NULL;
-    while ((e = readdir(d)) != NULL) {
-        const char *name = e->d_name;
-        const size_t len = strlen(name);
-        const bool package = len > 6 && strcmp(name + len - 6, ".aeapp") == 0;
-        if (name[0] == '.' || (package ? len - 6 : len) >= APPLOAD_ID_MAX) {
-            continue;
-        }
-        if (!s) {
-            s = calloc(1, sizeof *s);
-        }
-        if (!s || !slots_grow()) {
-            ESP_LOGE(TAG, "no memory for more apps");
-            break;
-        }
-        memset(s, 0, sizeof *s);
-        if (!(package ? scan_package(s, name, len - 6) : scan_directory(s, name))) {
-            continue;
-        }
-        if (os_app_find(s->m.id)) {
-            ESP_LOGW(TAG, "%s: id taken by a built-in app", s->m.id);
-            continue;
-        }
-        /* A package and a directory with one id: the package, which is signed. */
-        slot_t *twin = slot_find(s->m.id);
-        if (twin) {
-            ESP_LOGW(TAG, "%s: both a package and a directory; opening the package", s->m.id);
-            if (s->packaged) {
-                *twin = *s;
-            }
-            continue;
-        }
-        s_slots[s_count++] = s;
-        s = NULL;
-    }
-    free(s); /* the last one, if it was refused */
-    closedir(d);
-    qsort(s_slots, s_count, sizeof s_slots[0], by_id);
 }
 
 static void register_slot(slot_t *s)
@@ -680,17 +650,108 @@ static void register_slot(slot_t *s)
         .on_home = proxy_home,
         .on_back = proxy_back,
     };
-    for (int k = 0; k < s->m.requires_count; k++) {
-        const char *cap = s->m.requires[k];
-        if (!appload_cap_known(cap)) {
-            ESP_LOGW(TAG, "%s requires \"%s\", unknown here: hidden", s->m.id, cap);
-            s->unknown_cap = true;
-        }
-        s->app.needs_gps |= strcmp(cap, "gps") == 0;
-        s->app.needs_internet |= strcmp(cap, "internet") == 0;
-    }
+    slot_caps(s);
     load_icon(s);
     os_app_register(&s->app);
+}
+
+/* A registered app whose files changed on the card: take the new manifest,
+ * code location and icon, keeping the os_app_t that os_core points at. */
+static void slot_update(slot_t *s, const slot_t *fresh)
+{
+    image_bitmap_t old_px = s->icon_px;
+    s->packaged = fresh->packaged;
+    s->m = fresh->m;
+    memcpy(s->path, fresh->path, sizeof s->path);
+    s->code_offset = fresh->code_offset;
+    s->code_size = fresh->code_size;
+    s->icon_offset = fresh->icon_offset;
+    s->icon_size = fresh->icon_size;
+    s->app.color = s->m.color;
+    slot_caps(s);
+    memset(&s->icon_px, 0, sizeof s->icon_px);
+    s->app.icon_img = NULL;
+    load_icon(s);
+    /* Nothing keeps the old pixels: LVGL's image cache is off
+     * (LV_CACHE_DEF_SIZE 0), so a redraw reads s->icon as it is now. */
+    image_bitmap_free(&old_px);
+}
+
+/* One entry of /sdcard/apps into *s: a package or a development directory. */
+static bool scan_entry(slot_t *s, const char *name)
+{
+    const size_t len = strlen(name);
+    const bool package = len > 6 && strcmp(name + len - 6, ".aeapp") == 0;
+    if (name[0] == '.' || (package ? len - 6 : len) >= APPLOAD_ID_MAX) {
+        return false;
+    }
+    memset(s, 0, sizeof *s);
+    return package ? scan_package(s, name, len - 6) : scan_directory(s, name);
+}
+
+/* Reads the card into the slots. At boot (`live` false) it only collects
+ * them, sorted, for os_appload_init() to register. Afterwards it registers
+ * an app that is new, updates one that changed and takes one that went away
+ * off Home; the app that is open is left as it is until it closes. A package
+ * and a directory with one id: the package, which is signed. */
+static void scan(bool live)
+{
+    DIR *d = opendir(APPLOAD_ROOT);
+    const struct dirent *e;
+    slot_t *t = NULL;
+    while (d && (e = readdir(d)) != NULL) {
+        if (!t) {
+            t = calloc(1, sizeof *t);
+        }
+        if (!t) {
+            ESP_LOGE(TAG, "no memory for more apps");
+            break;
+        }
+        if (!scan_entry(t, e->d_name)) {
+            continue;
+        }
+        const os_app_t *taken = os_app_find(t->m.id);
+        if (taken && taken->present_for != slot_present_for) {
+            ESP_LOGW(TAG, "%s: id taken by a built-in app", t->m.id);
+            continue;
+        }
+        slot_t *s = slot_find(t->m.id);
+        if (s) {
+            if (s->seen && (!t->packaged || s->packaged)) {
+                ESP_LOGW(TAG, "%s: both a package and a directory; opening the package", t->m.id);
+                continue;
+            }
+            s->seen = true;
+            s->gone = false;
+            if (s != s_run.slot) {
+                slot_update(s, t);
+            }
+            continue;
+        }
+        if (!slots_grow()) {
+            ESP_LOGE(TAG, "no memory for more apps");
+            break;
+        }
+        t->seen = true;
+        s_slots[s_count++] = t;
+        if (live) {
+            register_slot(t);
+        }
+        t = NULL;
+    }
+    free(t); /* the last one, if it was refused */
+    if (d) {
+        closedir(d);
+    }
+    for (size_t i = 0; i < s_count; i++) {
+        if (!s_slots[i]->seen && s_slots[i] != s_run.slot) {
+            s_slots[i]->gone = true;
+        }
+        s_slots[i]->seen = false;
+    }
+    if (!live) {
+        qsort(s_slots, s_count, sizeof s_slots[0], by_id);
+    }
 }
 
 void os_appload_init(void)
@@ -700,7 +761,7 @@ void os_appload_init(void)
     if (!board_sd_mounted()) {
         return;
     }
-    scan();
+    scan(false);
     for (size_t i = 0; i < s_count; i++) {
         register_slot(s_slots[i]);
     }
@@ -718,6 +779,32 @@ void os_appload_init(void)
 size_t os_appload_count(void)
 {
     return s_count;
+}
+
+size_t os_appload_describe(char *out, size_t cap)
+{
+    size_t k = (size_t)snprintf(out, cap, "\"api\":\"%u.%u\",\"caps\":", appload_api_version >> 16,
+        appload_api_version & 0xffff);
+    if (k < cap) {
+        k += appload_caps_json(out + k, cap - k);
+    }
+    return k < cap ? k : cap - 1;
+}
+
+void os_appload_rescan(void)
+{
+    if (!board_sd_mounted()) {
+        return;
+    }
+    scan(true);
+    size_t on_card = 0;
+    for (size_t i = 0; i < s_count; i++) {
+        on_card += !s_slots[i]->gone;
+    }
+    ESP_LOGI(TAG, "card read again: %u apps", (unsigned)on_card);
+    if (strcmp(os_app_current(), "launcher") == 0) {
+        os_app_reload();
+    }
 }
 
 bool os_appload_requires(const os_app_t *app, const char *cap)

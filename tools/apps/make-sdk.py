@@ -79,6 +79,7 @@ def main():
     }
     (out / 'sdk.json').write_text(json.dumps(meta, indent=2) + '\n')
     shutil.copy2(ROOT / 'sdk/api_symbols.csv', out / 'api_symbols.csv')
+    shutil.copy2(ROOT / 'sdk/categories.txt', out / 'categories.txt')
     for tool in ('build-app.py', 'build_flags.py', 'aeapp.py'):
         shutil.copy2(ROOT / 'tools/apps' / tool, out / tool)
     shutil.copy2(ROOT / 'tools/gen-i18n.py', out / 'gen-i18n.py')

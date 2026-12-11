@@ -37,6 +37,7 @@ def build_one(sdk, src, out_dir, secret, released):
     i18n = ['--i18n', str(src / 'i18n')] if (src / 'i18n').is_dir() else []
     subprocess.run([sys.executable, str(ROOT / 'tools/apps/build-app.py'), str(sdk), str(work / 'app.elf'),
                     *map(str, sources), *i18n], check=True)
+    aeapp.check_category(manifest, src / 'manifest.json')
     entries = [('manifest.json', (src / 'manifest.json').read_bytes()), ('app.elf', (work / 'app.elf').read_bytes())]
     if (src / 'icon.png').is_file():
         entries.append(('icon.png', (src / 'icon.png').read_bytes()))

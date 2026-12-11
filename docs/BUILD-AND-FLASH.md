@@ -374,7 +374,15 @@ sources (`svc_mesh.c` among them) took 10 s; `--all` 90 s.
 
 ## 2. The web flasher
 
-One page, two places. On the documentation site, at **`<site>/flasher/`**, it
+The flasher is the first tab of the device page, whose other two are the app
+store and the card's files over the file service
+([FILE-SERVICE.md](FILE-SERVICE.md)); the hash names the tab (`#flasher`,
+`#apps`, `#files`). A serial port has one owner at a time: `shell.js` loads the
+flasher the first time its tab opens, and opening it closes the store's
+connection; neither tab is left while its tool is writing.
+
+One page, two places. On the documentation site, at **`<site>/device/`**
+(`<site>/flasher/` redirects to its tab), it
 writes **the newest GitHub release** — published beside it by the docs
 workflow (§3) — and needs nothing installed. `npm run flasher` serves the same
 page locally, where it writes **what `npm run build` left in `dist/`** and has
@@ -385,14 +393,17 @@ under the site's base alike.
 
 ### 2.1 The server
 
-`tools/flasher/serve.mjs`, on `node:http`, **no dependencies of its own**. It serves:
+`tools/web/serve.mjs`, on `node:http`, **no dependencies of its own**.
+`npm run flasher` opens it at the Flasher tab, `npm run store` at the Apps tab
+(`--tab`). It serves:
 
 | Route | From |
 |---|---|
-| `/` | `tools/flasher/public/` |
+| `/` | `tools/web/public/` |
 | `/dist/*` | `dist/` |
-| `/vendor/esptool-js.js` | `node_modules/esptool-js/bundle.js` |
-| `/vendor/spark-md5.js` | `node_modules/spark-md5/spark-md5.js` |
+| `/flasher/vendor/esptool-js.js` | `node_modules/esptool-js/bundle.js` |
+| `/flasher/vendor/spark-md5.js` | `node_modules/spark-md5/spark-md5.js` |
+| `/catalog.json`, `/apps/*` | the store's catalogue, made from `--apps` (default `dist/apps/`) on every request ([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)) |
 | `/doc/coproc` | `coproc/README.md`, the one document a card links to |
 | `/fetch?url=…` | whatever that URL holds — §2.8 |
 
@@ -420,7 +431,7 @@ Portuguese. It takes the first entry of `navigator.languages` that it has
 strings for and falls back to English, which is also the fallback for any single
 key a translation is missing — a missing string renders in English, never blank.
 
-`tools/flasher/public/i18n.js` holds all six tables and nothing else; the static
+`tools/web/public/flasher/i18n.js` holds all six tables and nothing else; the static
 markup carries `data-i18n` keys and is filled at boot.
 
 ### 2.4 Browser support
@@ -834,11 +845,14 @@ to `site/` for **GitHub Pages**. Its one dependency is
   phone's width, and printing drops the chrome. Every page carries the license
   and trademark notice in its footer.
 
-**The flasher** (§2) is part of the site, at `flasher/`, with esptool-js and
-spark-md5 copied beside it. `--firmware <dir>` publishes a `dist/`-shaped
+**The device page** (§2) is part of the site, at `device/`, with esptool-js
+and spark-md5 copied beside it; `flasher/` is a redirect to its Flasher tab.
+`--firmware <dir>` publishes a `dist/`-shaped
 directory (its `manifest.json`, the parts it lists and `update.json`) as
-`flasher/firmware/`, which is what the page writes; without it the page says
-no release has been published. The header and the home page link to it.
+`device/firmware/`, which is what the page writes; without it the page says
+no release has been published. `--apps <dir>` makes the store's catalogue from
+the `.aeapp` packages there; without it the catalogue is empty. The header and
+the home page link to the Flasher and Apps tabs.
 
 **Publishing.** `.github/workflows/docs.yml` builds the site on every push to
 `main` — every merged pull request, whatever it touched — and deploys it with
@@ -848,7 +862,10 @@ For the flasher it takes the newest release that has its files attached
 (`aether-flash-X.Y.Z.zip` and `update.json`; a release still being built is
 skipped) and passes it as `--firmware`; GitHub serves release assets without
 CORS, so they have to be on the page's own origin. The release workflow runs it
-again once a release's assets are attached ([RELEASES §2](RELEASES.md)). Enable
+again once a release's assets are attached ([RELEASES §2](RELEASES.md)). For
+the store it downloads the newest `<id>.aeapp` of each app release (`app-*`
+tags) and passes them as `--apps`; `apps.yml` runs it again after publishing an
+app ([RELEASES §4](RELEASES.md)). Enable
 it once under *Settings › Pages › Source: GitHub Actions*.
 
 ## 4. Files
@@ -862,12 +879,15 @@ tools/buildsys/patches.mjs          tools/patches/ onto the submodules, before e
 tools/buildsys/collect-dist.mjs     flasher_args.json → dist/ + manifest.json
 tools/lint/lint.mjs                 §1.6, clang-tidy on changed lines
 .clang-tidy                         §1.6, the rules
-tools/flasher/serve.mjs             §2.1
-tools/flasher/public/index.html
-tools/flasher/public/style.css
-tools/flasher/public/i18n.js        §2.3, the six language tables
-tools/flasher/public/app.js         flow (§2.5), devices (§2.6), writing (§2.7),
+tools/web/serve.mjs                 §2.1, the device page's local server
+tools/web/catalog.mjs               the store's catalogue (FILE-SERVICE §7)
+tools/web/public/index.html         the page: Flasher, Apps and Files tabs
+tools/web/public/shell.js           the tabs and who owns the serial port
+tools/web/public/style.css
+tools/web/public/flasher/i18n.js    §2.3, the six language tables
+tools/web/public/flasher/app.js     flow (§2.5), devices (§2.6), writing (§2.7),
                                     URL and file sources (§2.8)
+tools/web/public/store/             the Apps and Files tabs (FILE-SERVICE §7)
 tools/docs/site.mjs                 §3: rendering, index, home page, search index
 tools/docs/serve.mjs                §3: the local server, source viewer, live reload
 tools/docs/build.mjs                §3: the static build for GitHub Pages

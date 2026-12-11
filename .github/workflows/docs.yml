@@ -1,7 +1,9 @@
-# Publishes the documentation site and the web flasher (tools/docs/build.mjs)
-# to GitHub Pages. The flasher writes the newest GitHub release, whose files are
-# published beside it: the release workflow runs this one again once a
-# release's assets are attached.
+# Publishes the documentation site, the web flasher and the app store
+# (tools/docs/build.mjs) to GitHub Pages. The flasher writes the newest GitHub
+# release, whose files are published beside it: the release workflow runs this
+# one again once a release's assets are attached. The store offers the newest
+# release of each app (app-<id>-v<version>), and the apps workflow runs this
+# one again once a package is attached.
 # Enable it once under Settings › Pages › Source: "GitHub Actions".
 # No submodules: links into libraries/ go to each upstream at the pinned commit
 # (tools/docs/site.mjs), so the site builds from this repository alone.
@@ -43,7 +45,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts \
-                         --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName'); do
+                         --exclude-pre-releases --limit 100 --json tagName \
+                         --jq '.[].tagName | select(startswith("app-") | not)'); do
             rm -rf release && mkdir -p release
             if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir release \
                  --pattern 'aether-flash-*.zip' --pattern update.json 2>/dev/null &&
@@ -56,6 +59,23 @@ jobs:
             fi
           done
           echo "No release with flasher files yet."
+      # The store's catalogue: each app's newest release that has its package,
+      # also from the Pages origin (no CORS on release assets).
+      - name: The newest release of each app, for the store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app-packages
+          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts \
+                         --exclude-pre-releases --limit 200 --json tagName \
+                         --jq '.[].tagName | select(startswith("app-"))'); do
+            id=${tag#app-}
+            id=${id%-v*}
+            [ -f "app-packages/$id.aeapp" ] && continue
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir app-packages \
+              --pattern "$id.aeapp" 2>/dev/null || echo "$tag has no $id.aeapp yet"
+          done
+          ls app-packages
       - id: pages
         uses: actions/configure-pages@v6
       - name: Build the site
@@ -66,6 +86,7 @@ jobs:
           --branch "${{ github.ref_name }}"
           --out site
           --strict
+          --apps app-packages
           $FIRMWARE
       - uses: actions/upload-pages-artifact@v5
         with:

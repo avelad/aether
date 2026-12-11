@@ -3,6 +3,7 @@
  * board answers each. The same names are the store's filter (sdk/README.md),
  * so a name here is part of the app API: add names, never rename one.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "board.h"
@@ -60,6 +61,22 @@ bool appload_cap_known(const char *name)
         }
     }
     return false;
+}
+
+size_t appload_caps_json(char *out, size_t cap)
+{
+    size_t k = (size_t)snprintf(out, cap, "[");
+    bool first = true;
+    for (size_t i = 0; i < sizeof CAPS / sizeof CAPS[0] && k < cap; i++) {
+        if (CAPS[i].present()) {
+            k += (size_t)snprintf(out + k, cap - k, "%s\"%s\"", first ? "" : ",", CAPS[i].name);
+            first = false;
+        }
+    }
+    if (k < cap) {
+        k += (size_t)snprintf(out + k, cap - k, "]");
+    }
+    return k < cap ? k : cap - 1;
 }
 
 bool appload_cap_present(const char *name)

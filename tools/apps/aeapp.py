@@ -203,6 +203,23 @@ def read_secret(path):
     return secret
 
 
+def categories():
+    """The store's category ids (sdk/categories.txt), beside this file in an
+    SDK or under sdk/ in the repository; empty if neither is there."""
+    here = Path(__file__).resolve().parent
+    for f in (here / 'categories.txt', here.parents[1] / 'sdk' / 'categories.txt'):
+        if f.is_file():
+            return [l.strip() for l in f.read_text().splitlines() if l.strip() and not l.startswith('#')]
+    return []
+
+
+def check_category(manifest, where):
+    """Exits unless the manifest names one of the store's categories."""
+    known = categories()
+    if known and manifest.get('category') not in known:
+        sys.exit(f'{where}: "category" must be one of {", ".join(known)} (sdk/categories.txt)')
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -222,6 +239,7 @@ def main():
         src, out = Path(a[0]), Path(a[1])
         key = a[a.index('--key') + 1] if '--key' in a else None
         manifest = json.loads((src / 'manifest.json').read_text())
+        check_category(manifest, src / 'manifest.json')
         if out.stem != manifest.get('id'):
             sys.exit(f'{out.name}: a package is named after its id, {manifest.get("id")}.aeapp')
         entries = [(f, (src / f).read_bytes()) for f in FILES if (src / f).is_file()]

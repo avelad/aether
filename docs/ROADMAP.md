@@ -739,7 +739,7 @@ from the firmware.
 | SDK | 🟢 | `aether-sdk-<api>.tar.gz` on each release: headers, flags, tools; the probe builds byte-identical outside the repository |
 | Separate release | 🟢 | `apps/`, its own release-please and `apps.yml`; CI builds and packs every app. The first-party key is in `trusted_keys.txt`; its secret is not yet set as `AETHER_APP_KEY` on GitHub, and no app is released |
 | Walkie as an external app | 🟢 | Out of the firmware (−33 KB on V1), built from `apps/walkie/`; signed package loads on V1 in 78–82 ms and receives, heap unchanged over repeated opens. Transmit from the external build not yet keyed against a hand-held; no release until the signing key exists |
-| Serial file service and web store | 🔴 | WebSerial access to the whole card; the same store as on the device |
+| Serial file service and web store | 🟢 | Access allowed on the screen; browse, copy, rename, delete and install over UART0, atomic writes, apps re-read without a restart; 3 Mbaud negotiated: 1 MiB at 280 KiB/s written and 162 KiB/s read on V1, byte-identical. One web page with Flasher, Apps (catalogue by category, signature checked in the browser) and Files tabs, on Pages and `npm run store`, connected and used on V1 in Chrome. V2 and AIR not run ([FILE-SERVICE.md](FILE-SERVICE.md)) |
 | Store app on the device | 🔴 | |
 | Third-party apps | 🔴 | |
 

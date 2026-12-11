@@ -25,6 +25,7 @@
 #include "app_files.h"
 #include "app_gallery.h"
 #include "os_appload.h"
+#include "os_filesvc.h"
 #include "os_dirwalk.h"
 #include "app_gpsinfo.h"
 #include "app_launcher.h"
@@ -910,6 +911,8 @@ static void start_shell(void)
     os_powermenu_register_app();
 
     os_core_start();
+    /* Listens only when AETHER_SIM_FILESVC names where to put its terminal. */
+    os_filesvc_start();
     /* The radio half of svc_net, made of a clock -- see net_stub.c. Without it
      * every Wi-Fi screen up here says the feature is not built, which is the
      * one state the board can never be in. */
@@ -1906,6 +1909,7 @@ int main(int argc, char **argv)
     bool shot_rotate_after = false, wait_net_scan = false;
     /* --click <label>, repeatable: see the parser below. */
     const char *click_text_arg[4] = {0};
+    bool click_wait[4] = {0};
     long settle_ms = 0, settle_after[4] = {0};
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
@@ -2113,8 +2117,12 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        if (!strcmp(argv[i], "--click") && i + 1 < argc) {
+        /* --click-wait <text>: the same, once the control shows up (up to a
+         * minute) -- a question that something outside the simulator brings
+         * up, such as the file service's request for access. */
+        if ((!strcmp(argv[i], "--click") || !strcmp(argv[i], "--click-wait")) && i + 1 < argc) {
             if (click_n < (int)(sizeof(click_text_arg) / sizeof(click_text_arg[0]))) {
+                click_wait[click_n] = !strcmp(argv[i], "--click-wait");
                 click_text_arg[click_n++] = argv[i + 1];
             }
             i++;
@@ -2625,7 +2633,13 @@ int main(int argc, char **argv)
             }
         }
         for (int c = 0; c < click_n; c++) {
-            if (!click_text(click_text_arg[c])) {
+            bool clicked = click_text(click_text_arg[c]);
+            for (const uint32_t t0 = lv_tick_get(); !clicked && click_wait[c] && lv_tick_elaps(t0) < 60000;) {
+                sim_tick();
+                usleep(2000);
+                clicked = click_text(click_text_arg[c]);
+            }
+            if (!clicked) {
                 printf("E shot: no control labelled \"%s\"\n", click_text_arg[c]);
                 return 1;
             }

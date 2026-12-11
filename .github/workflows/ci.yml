@@ -118,6 +118,8 @@ jobs:
         run: test/host/run.sh
       - name: Flasher transfer tests
         run: node --test test/flasher/serial-session.test.mjs
+      - name: Store client tests
+        run: node --test test/store/filesvc.test.mjs
       - name: Documentation site
         run: node tools/docs/build.mjs --out site --strict
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import SparkMD5 from 'spark-md5';
-import { transferRates, makeLoader, connectSession, readVerified, closeSession } from '../../tools/flasher/public/serial-session.js';
+import { transferRates, makeLoader, connectSession, readVerified, closeSession } from '../../tools/web/public/flasher/serial-session.js';
 
 const port = { getInfo: () => ({usbVendorId:0x1a86,usbProductId:0x55d3}) };
 const terminal = {clean(){},writeLine(){}};

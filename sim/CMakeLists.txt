@@ -128,6 +128,9 @@ list(FILTER OS_SRC EXCLUDE REGEX "os_kbdled/os_kbdled_air\\.c$")
 # os_appload's ELF loader and executable-PSRAM alias are the device's; the
 # simulator opens each app as a host shared object instead (appload_sim.c).
 list(FILTER OS_SRC EXCLUDE REGEX "os_appload/appload_(elf|exec)\\.c$")
+# The file service's UART0 port is the device's; the simulator's is a
+# pseudo-terminal (filesvc_sim.c).
+list(FILTER OS_SRC EXCLUDE REGEX "os_filesvc/filesvc_uart\\.c$")
 # The screenshot needs the P4's JPEG encoder, which the host has not got.
 # It builds and simply reports failure; Cmd-Shift-4 is right there.
 # svc_net is Ethernet on a board that is not here.
@@ -355,6 +358,8 @@ add_custom_command(OUTPUT ${APPLOAD_INC}
     COMMENT "appload: API table" VERBATIM)
 add_custom_target(appload_api DEPENDS ${APPLOAD_INC})
 add_dependencies(aether_sim appload_api)
+target_sources(aether_sim PRIVATE filesvc_sim.c)
+target_include_directories(aether_sim PRIVATE ${ROOT}/components/os_filesvc)
 target_sources(aether_sim PRIVATE appload_sim.c ${ROOT}/components/aeapp/aeapp_sig.cpp)
 set(APPLOAD_KEYS_INC ${CMAKE_BINARY_DIR}/appload_keys.inc)
 add_custom_command(OUTPUT ${APPLOAD_KEYS_INC}

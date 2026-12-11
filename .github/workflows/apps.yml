@@ -3,7 +3,8 @@
 # release pull request per app, from the Conventional Commit titles that touch
 # apps/<id>/. Merging one tags app-<id>-v<version>; the jobs below build every
 # app against this commit's SDK, sign the packages with AETHER_APP_KEY and
-# attach each to its release. See docs/RELEASES.md §4.
+# attach each to its release, then publish the site again so the store on
+# GitHub Pages offers it. See docs/RELEASES.md §4.
 name: Apps
 
 on:
@@ -15,6 +16,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  actions: write
 
 concurrency:
   group: apps-release
@@ -90,3 +92,10 @@ jobs:
             tag=$(echo "$ALL" | jq -r --arg p "$path" '.[$p + "--tag_name"]')
             gh release upload "$tag" "packages/${path#apps/}.aeapp" --clobber --repo "$GITHUB_REPOSITORY"
           done
+      # The store on Pages offers each app's newest released package: publish
+      # the site again now that this one is attached. workflow_dispatch is the
+      # one event a workflow's own token may start.
+      - name: Republish the site with this package in the store
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main

@@ -70,6 +70,7 @@
 #include "app_updates.h"
 #include "app_settings.h"
 #include "os_appload.h"
+#include "os_filesvc.h"
 
 static const char *TAG = "aether";
 
@@ -148,6 +149,7 @@ static void start_shell(void)
     os_powermenu_register_app();
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
+    os_filesvc_start(); /* the microSD over the USB serial port, once allowed on the screen */
     svc_net_start(); /* wired Ethernet (base only; no-op elsewhere) */
     /* And the radio half. Installing the backend does not start anything: it
      * only tells svc_net that a Wi-Fi radio exists, so the screens offer a
