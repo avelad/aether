@@ -378,8 +378,8 @@ The flasher is part of the device page. The page has **one connection**,
 made from the bar at its top (`device.js`): the person picks the port once,
 and the page asks the device over the file service
 ([FILE-SERVICE.md](FILE-SERVICE.md)) what it is — board, Aether version, card.
-Three tabs use that connection; the hash names them (`#system`, `#apps`,
-`#files`; `#flasher` opens System):
+Four tabs use that connection; the hash names them (`#system`, `#apps`,
+`#archive`, `#files`; `#flasher` opens System):
 
 - **System** (`system.js`) shows what the device runs beside the newest Aether
   for its board and installs it in one step: the board's application image,
@@ -390,7 +390,8 @@ Three tabs use that connection; the hash names them (`#system`, `#apps`,
   the board, so the person picks the board, then installs. Under
   **Advanced** is the whole flasher described below, for another image,
   several boards at once, erasing and backups.
-- **Apps** and **Files** are the store and the card's files (FILE-SERVICE §7).
+- **Apps**, **Archive** and **Files** are the store, the radios' saved signals and
+  cards, and the card's files (FILE-SERVICE §7).
 
 When the device is behind the newest Aether, or apps on its card are behind
 the catalogue, a bar under the connection offers **Update everything**: the
@@ -908,7 +909,7 @@ tools/lint/lint.mjs                 §1.6, clang-tidy on changed lines
 .clang-tidy                         §1.6, the rules
 tools/web/serve.mjs                 §2.1, the device page's local server
 tools/web/catalog.mjs               the store's catalogue (FILE-SERVICE §7)
-tools/web/public/index.html         the page: connection bar, System, Apps and Files tabs
+tools/web/public/index.html         the page: connection bar, System, Apps, Archive and Files tabs
 tools/web/public/shell.js           the bar, the tabs and the update offer
 tools/web/public/device.js          the page's one connection; lending it to the flasher
 tools/web/public/system.js          System: installed and newest Aether, install, first install
@@ -916,7 +917,8 @@ tools/web/public/style.css
 tools/web/public/flasher/i18n.js    §2.3, the six language tables
 tools/web/public/flasher/app.js     flow (§2.5), devices (§2.6), writing (§2.7),
                                     URL and file sources (§2.8)
-tools/web/public/store/             the Apps and Files tabs (FILE-SERVICE §7)
+tools/web/public/store/             the Apps, Archive and Files tabs (FILE-SERVICE §7);
+                                    cardfmt.js reads and writes .sub, .ir, .nfc and the indexes
 tools/docs/site.mjs                 §3: rendering, index, home page, search index
 tools/docs/serve.mjs                §3: the local server, source viewer, live reload
 tools/docs/build.mjs                §3: the static build for GitHub Pages

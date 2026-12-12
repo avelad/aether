@@ -1,8 +1,8 @@
 // The device page (docs/FILE-SERVICE.md §7, BUILD-AND-FLASH §2): one bar at
 // the top that connects to the device (device.js), an offer to update what
-// is out of date, and three tabs — System (system.js over the flasher,
-// flasher/app.js), Apps and Files (store/app.js). The hash names the tab
-// (#system, #apps, #files; #flasher is System).
+// is out of date, and four tabs — System (system.js over the flasher,
+// flasher/app.js), Apps, Archive and Files (store/app.js). The hash names the
+// tab (#system, #apps, #archive, #files; #flasher is System).
 
 import { t, applyStatic } from "./store/i18n.js";
 import * as device from "./device.js";
@@ -10,7 +10,7 @@ import * as system from "./system.js";
 import * as store from "./store/app.js";
 import { ACCESS } from "./store/filesvc.js";
 
-const VIEWS = ["system", "apps", "files"];
+const VIEWS = ["system", "apps", "archive", "files"];
 const $ = (id) => document.getElementById(id);
 const hasSerial = "serial" in navigator;
 

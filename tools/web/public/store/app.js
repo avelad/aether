@@ -9,6 +9,7 @@ import { FileSvcError, Cancelled, S, ACCESS, sha256 } from "./filesvc.js";
 import * as device from "../device.js";
 import * as aeapp from "./aeapp.js";
 import { renderFiles } from "./files.js";
+import { renderArchive } from "./archive.js";
 
 const $ = (id) => document.getElementById(id);
 const hasSerial = "serial" in navigator;
@@ -404,13 +405,16 @@ const filesCtx = {
   now: (fn) => now(fn),
   cancellable,
   progress, banner, el, button, size,
+  render: () => render(),
 };
 
 function render() {
   appsListener();
   $("viewApps").hidden = view !== "apps";
   $("viewFiles").hidden = view !== "files";
+  $("viewArchive").hidden = view !== "archive";
   if (view === "files") renderFiles(filesCtx, $("files"));
+  if (view === "archive") renderArchive(filesCtx, $("archive"));
   renderInstalled();
   renderCatalog();
   fileCard();
@@ -422,9 +426,9 @@ applyStatic($("storeView"));
 $("sUnsupported").hidden = hasSerial || "bluetooth" in navigator;
 $("allow").addEventListener("click", allow);
 $("refresh").addEventListener("click", () => task(loadInstalled));
-/** Shows "apps" or "files" (shell.js owns the tabs). */
+/** Shows "apps", "archive" or "files" (shell.js owns the tabs). */
 export function setView(v) {
-  const back = view === "files" && v === "apps";
+  const back = (view === "files" || view === "archive") && v === "apps";
   view = v;
   // The Files view may have changed apps/: read it again on the way back.
   if (back && dev?.info?.access === ACCESS.GRANTED) task(loadInstalled);

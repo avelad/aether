@@ -242,11 +242,11 @@ python3 tools/filesvc/filesvc.py --port /tmp/aether-tty ls
 
 The device page (`tools/web/public/`) connects once, from the bar at its
 top: `HELLO` names the board, its Aether version and its card, and the line
-rate moves (§2). The bar asks for access when a tab needs it. Three tabs use
+rate moves (§2). The bar asks for access when a tab needs it. Four tabs use
 that connection: **System**, the installed and newest Aether, installing it
 and a first install, with the full flasher under Advanced
-([BUILD-AND-FLASH §2](BUILD-AND-FLASH.md#2-the-web-flasher)); **Apps**; and
-**Files**. When Aether or an app on the card is behind, the page offers to
+([BUILD-AND-FLASH §2](BUILD-AND-FLASH.md#2-the-web-flasher)); **Apps**;
+**Archive**; and **Files**. When Aether or an app on the card is behind, the page offers to
 update everything. It is on GitHub Pages at `device/` and locally with:
 
 ```bash
@@ -281,6 +281,43 @@ so the stream has no holes (§2).
   asks first. Changes run one after another, in the order asked; reading a
   folder does not wait for them, so browsing goes on during a copy, and an
   upload keeps the folder it was dropped on.
+- **Archive.** What the radios saved, by kind rather than by folder:
+  Sub-GHz and infrared remotes (`library.tsv` in `subghz/` and `infrared/`,
+  [SUBGHZ.md](apps/SUBGHZ.md), [INFRARED.md](apps/INFRARED.md)), NFC cards
+  (`nfc/*.nfc`) and the NFC key dictionaries (`nfc/keys.txt`,
+  `nfc/mf_ultralight_c_dict_user.nfc`, [NFC.md](apps/NFC.md)), with a search
+  over names, protocols and UIDs. Remotes carry a favourite star.
+  - A remote lists its buttons with each signal's protocol, key (or a RAW
+    waveform), frequency and preset. Remotes and buttons are created,
+    renamed, moved between remotes and removed; a parsed infrared button's
+    address and command are edited in place, sized to its protocol, and new
+    infrared buttons are typed in as protocol, address and command. An `.ir`
+    with several signals that no remote uses is shown as a remote of its own
+    and edited inside the file.
+  - **Trash** is every `.sub` or one-signal `.ir` that no remote uses: a
+    button removed from a remote, or a capture never added to one. Its file
+    is still on the card, and it goes back into a remote from there. Removing
+    a remote sends its buttons there. `.asub` recordings are listed but join
+    no remote.
+  - An NFC card shows its type, UID, ATQA/SAK and memory, `??` where a byte
+    is unknown. Its UID and its blocks or pages are edited, and the result is
+    saved as a new card beside the original, never over it. A new UID rewrites
+    the card's own copy of it with its check bytes (block 0 of a Classic;
+    pages 0 to 2 of an Ultralight or NTAG), and a Classic sector trailer
+    keeps valid access bits or all three unknown.
+  - Dictionary keys are hidden until shown; keys are added and deleted, and
+    every other line of the file stays as it was.
+  - **Import** takes `.sub`, `.ir` and `.nfc` files, Flipper Zero's among
+    them, and places each by its `Filetype` line, not its name; Download
+    gives the file as it is on the card.
+
+  Every rule the page applies is the firmware's (`store/cardfmt.js`, checked
+  in `test/store/cardfmt.test.mjs` against files written by Flipper Zero and
+  the vendored infrared libraries). A change re-reads the file or index it
+  changes just before writing it, and a file the device would refuse is
+  shown, never rewritten. The Sub-GHz app keeps its own copy of the remotes
+  while it is open and writes it back, so the page asks for the app to be
+  closed during edits.
 - **Progress and Cancel.** A copy, a download, a view or an install shows its
   bytes, percentage and speed, and **Cancel**. A cancelled download stops
   asking for chunks. A cancelled upload stops sending and ends with a
