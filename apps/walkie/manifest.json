@@ -2,7 +2,9 @@
   "id": "walkie",
   "version": "1.0.0",
   "api": "1.0",
-  "name": {"en": "Walkie Talkie"},
+  "name": {
+    "en": "Walkie Talkie"
+  },
   "description": {
     "en": "Talk to PMR446 walkie-talkies on the LR2021: 16 channels, CTCSS codes.",
     "es": "Habla con walkie-talkies PMR446 desde el LR2021: 16 canales y códigos CTCSS.",
@@ -13,5 +15,7 @@
   },
   "color": "#31d35a",
   "category": "radio",
-  "requires": ["walkie"]
+  "requires": [
+    "walkie"
+  ]
 }
