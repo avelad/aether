@@ -1,4 +1,4 @@
-/* The Apps and Files tabs. Nested under .store so that the flasher's rules
+/* The Apps, Archive and Files tabs. Nested under .store so that the flasher's rules
    of the same names (.card, .drop, .prog, …) and these never meet. The page's
    own rules (colours, header, steps, buttons) are in ../style.css. */
 .store {
@@ -94,4 +94,67 @@
   pre.log { background: #07090c; border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; font: 11.5px/1.65 var(--mono); color: #9fb0c2; margin: 10px 0 0; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
   .note, .foot { color: var(--dimmer); font-size: 11.5px; margin-top: 9px; line-height: 1.6; }
   .foot { margin-top: 30px; border-top: 1px solid var(--line); padding-top: 14px; }
+}
+
+/* The Archive view (store/archive.js). */
+.store {
+  .archive { display: grid; grid-template-columns: 190px 1fr; gap: 18px; align-items: start; }
+  .aside { display: flex; flex-direction: column; gap: 3px; position: sticky; top: 12px; }
+  .aside .wide { margin-top: 8px; width: 100%; }
+  .asep { height: 1px; background: var(--line); margin: 6px 2px; }
+  @media (max-width: 720px) {
+    .archive { grid-template-columns: 1fr; }
+    .aside { position: static; flex-flow: row wrap; gap: 6px; }
+    .aside .acat { border-color: var(--line); }
+    .aside .wide { margin-top: 0; width: auto; }
+    .asep { display: none; }
+  }
+  .acat { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--dim); font: 13px inherit; font-family: inherit; cursor: pointer; text-align: left; }
+  .acat:hover { background: var(--panel); color: var(--fg); }
+  .acat.on { background: var(--panel-2); border-color: var(--line); color: var(--fg); }
+  .acat .n { font: 11px var(--mono); color: var(--dimmer); }
+  .amain { min-width: 0; }
+  .abar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .abar .spacer, .ahead .spacer, .aedit .spacer { flex: 1; }
+  .asearch { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--fg); padding: 8px 11px; font: 13px inherit; font-family: inherit; }
+  .agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .acard { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 13px; color: var(--fg); cursor: pointer; font-family: inherit; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .acard:hover { border-color: #34404d; background: var(--panel-2); }
+  .acard .atop { display: flex; justify-content: space-between; align-items: center; }
+  .acard .aname { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acard .asub { font: 11.5px var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .achip { font: 10.5px/1 var(--mono); padding: 4px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); flex: none; }
+  .achip.sg { color: #f0a35e; border-color: #4a3522; }
+  .achip.ir { color: #e5707a; border-color: #4a2428; }
+  .achip.nf { color: #6cc1ff; border-color: #1f3a52; }
+  .astar { background: none; border: 0; color: var(--dimmer); font-size: 16px; cursor: pointer; padding: 0 2px; }
+  .astar.on { color: #f2c94c; }
+  .ahead { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .ahead .aname { font-size: 16px; overflow-wrap: anywhere; }
+  .arow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .arow .abtn { min-width: 90px; font-weight: 500; }
+  .afacts { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; font-size: 12.5px; flex-wrap: wrap; }
+  .afacts .mono, .mono { font-family: var(--mono); }
+  .dim { color: var(--dim); }
+  .awave { width: 160px; height: 16px; flex: none; }
+  .awave path { fill: none; stroke: #f0a35e; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .aedit { display: flex; align-items: center; gap: 8px; background: var(--panel-2); padding: 8px 12px 8px 24px; font-size: 12px; flex-wrap: wrap; }
+  .ahex { width: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--fg); padding: 5px 7px; font: 12px var(--mono); }
+  .aadd { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .ametrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .ametric { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: 12px; }
+  .ametric .mono { margin-top: 5px; font-size: 13px; color: var(--fg); overflow-wrap: anywhere; }
+  .amem { margin-top: 12px; max-height: 560px; overflow: auto; }
+  .amrow { display: flex; align-items: center; gap: 12px; padding-top: 5px; padding-bottom: 5px; }
+  .amrow .aidx { width: 110px; flex: none; color: var(--dimmer); font: 11.5px var(--mono); }
+  .amrow .ahexrow { flex: 1; font-size: 12px; white-space: pre; overflow: auto; }
+  .amrow.trailer .ahexrow { color: #f2c94c; }
+  .amrow .afixed { font-size: 11.5px; }
+  .adict { font-size: 13px; font-weight: 500; margin: 18px 0 8px; color: var(--fg); }
+  .amodal { width: min(440px, 100%); }
+  .aform { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+  .aform label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .aform input, .aform select { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; color: var(--fg); padding: 7px 9px; font: 13px inherit; font-family: inherit; }
+  .afoot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .afoot .aerr { flex: 1; color: var(--err); font-size: 12px; }
 }
