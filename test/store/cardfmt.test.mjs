@@ -183,6 +183,16 @@ test("an NTAG215 from Flipper's unit tests: header, pages and the UID's check by
   assert.equal(f.ffText(same), fixture("Ntag215.nfc"));
 });
 
+test("an Ultralight C from Flipper's unit tests (version 4): 48 pages, the UID's check bytes as read", () => {
+  const n = f.parseNfc(fixture("Ultralight_C.nfc"));
+  assert.equal(n.type, "NTAG/Ultralight");
+  assert.equal(n.version, 4);
+  assert.ok(n.ultralight && f.uidEditable(n));
+  assert.equal(n.rows.length, 48);
+  // Page 0 ends in 0x88 ^ 04 ^ BA ^ FF = C9, page 2 starts with CA ^ 4D ^ 5D ^ 80 = 5A.
+  assert.equal(f.ffText(f.withUid(n, n.uid)), fixture("Ultralight_C.nfc"));
+});
+
 test("a new NTAG UID rewrites pages 0..2 with ISO 14443-3 check bytes and nothing else", () => {
   const n = f.parseNfc(fixture("Ntag215.nfc"));
   const uid = [0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66];
