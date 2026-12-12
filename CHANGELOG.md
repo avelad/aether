@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.0](https://github.com/avelad/aether/compare/aether-v1.0.0...aether-v1.1.0) (2026-12-12)
+
+
+### Features
+
+* **apps:** external apps on the microSD, with a web store and file manager ([#15](https://github.com/avelad/aether/issues/15)) ([dab2b42](https://github.com/avelad/aether/commit/dab2b428118cad243402d5ba95098f00a913669e))
+* **web:** archive tab for remotes, NFC cards and key dictionaries ([#18](https://github.com/avelad/aether/issues/18)) ([2763f8f](https://github.com/avelad/aether/commit/2763f8f979ad7edfbc5da3b8e2c474bd7a16b5b5))
+
+
+### Bug fixes
+
+* size or bound every snprintf gcc says may truncate ([01cf49e](https://github.com/avelad/aether/commit/01cf49eac045c75d279f1af34097280b1b03a43b))
+
 ## [1.0.0](https://github.com/avelad/aether/compare/aether-v1.0.0...aether-v1.0.0) (2026-12-10)
 
 
