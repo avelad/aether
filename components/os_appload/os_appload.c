@@ -34,8 +34,11 @@
 #include "os_empty.h"
 #include "os_i18n.h"
 #include "os_notify.h"
+#include "os_appdata.h"
+#include "os_storage.h"
 
 #include "aeapp.h"
+#include "appload_data.h"
 #include "appload_keys.inc"
 #include "appload_private.h"
 #include "os_appload_i18n_A.inc"
@@ -928,4 +931,69 @@ bool os_appload_remove(const char *id)
     ESP_LOGI(TAG, "removed %s", id);
     os_appload_rescan();
     return true;
+}
+
+/* --- the running app's data (os_appdata.h) -------------------------------- */
+
+const char *appload_running_id(void)
+{
+    return s_run.slot && s_run.app ? s_run.slot->m.id : NULL;
+}
+
+/* The running app's path for `name`, or -1. */
+static int data_path(const char *name, char *out, size_t cap)
+{
+    char dir[APPLOAD_DATA_PATH_MAX];
+    if (!appload_data_dir(appload_running_id(), dir, sizeof dir)) {
+        return -1;
+    }
+    return appload_data_join(dir, name, out, cap);
+}
+
+bool os_appdata_write(const char *name, const void *data, size_t len)
+{
+    char path[APPLOAD_DATA_PATH_MAX];
+    return data_path(name, path, sizeof path) >= 0 && appload_data_write_file(path, data, len);
+}
+
+int os_appdata_read(const char *name, void *out, size_t max)
+{
+    char path[APPLOAD_DATA_PATH_MAX];
+    return data_path(name, path, sizeof path) >= 0 ? appload_data_read_file(path, out, max) : -1;
+}
+
+bool os_appdata_remove(const char *name)
+{
+    char path[APPLOAD_DATA_PATH_MAX];
+    return data_path(name, path, sizeof path) >= 0 && appload_data_remove_file(path);
+}
+
+int os_appdata_path(const char *name, char *out, size_t cap)
+{
+    char path[APPLOAD_DATA_PATH_MAX];
+    const int n = data_path(name, path, sizeof path);
+    if (n < 0 || (size_t)n >= cap || !os_storage_ensure_parent(path)) {
+        return -1;
+    }
+    memcpy(out, path, (size_t)n + 1);
+    return n;
+}
+
+bool os_appload_data_exists(const char *id)
+{
+    char dir[APPLOAD_DATA_PATH_MAX];
+    struct stat st;
+    return appload_data_dir(id, dir, sizeof dir) && stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+bool os_appload_remove_data(const char *id)
+{
+    char dir[APPLOAD_DATA_PATH_MAX];
+    const slot_t *s = slot_find(id);
+    if ((s && s == s_run.slot) || !appload_data_dir(id, dir, sizeof dir)) {
+        return false;
+    }
+    const bool ok = appload_data_remove_tree(dir);
+    ESP_LOGI(TAG, "%s: data %s", id, ok ? "removed" : "not fully removed");
+    return ok;
 }

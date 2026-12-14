@@ -1,7 +1,7 @@
 {
   "id": "walkie",
   "version": "1.0.0",
-  "api": "1.0",
+  "api": "1.1",
   "name": {"en": "Walkie Talkie"},
   "description": {
     "en": "Talk to PMR446 walkie-talkies on the LR2021: 16 channels, CTCSS codes.",

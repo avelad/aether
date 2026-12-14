@@ -38,6 +38,7 @@
   "A_TAB_CATALOG": "Catalogue",
   "A_TAB_INSTALLED": "Installées (%d)",
   "A_UNINSTALL": "Désinstaller",
+  "A_UNINSTALL_DATA": "Supprimer aussi ses données enregistrées",
   "A_UNINSTALL_HINT": "Elle est supprimée de la carte et quitte l'accueil. Vous pouvez la réinstaller depuis la boutique.",
   "A_UNINSTALL_Q": "Désinstaller %s ?",
   "A_UNSUPPORTED": "Incompatible",

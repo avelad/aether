@@ -1,0 +1,10 @@
+{
+  "T_BEST": "Best",
+  "T_HINT": "Swipe on the board to move the tiles",
+  "T_KEEP": "Keep going",
+  "T_NEW": "New game",
+  "T_OVER": "No moves left",
+  "T_SCORE": "Score",
+  "T_UNDO": "Undo",
+  "T_WIN": "You made 2048!"
+}

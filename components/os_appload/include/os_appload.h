@@ -99,6 +99,14 @@ bool os_appload_info(size_t i, os_appload_info_t *out);
  * nor the app that is open. False when nothing was removed. LVGL task. */
 bool os_appload_remove(const char *id);
 
+/* True when app `id` has a data directory (os_appdata.h) on the card. */
+bool os_appload_data_exists(const char *id);
+
+/* Deletes app `id`'s data directory and everything in it, which a store
+ * offers when it uninstalls the app. Not while that app is open. True when
+ * it is gone. LVGL task. */
+bool os_appload_remove_data(const char *id);
+
 /* True when this firmware runs apps built against `api` ((major << 16) |
  * minor): the same major, a minor no newer than its own. */
 bool os_appload_api_ok(uint32_t api);

@@ -1,0 +1,10 @@
+{
+  "T_BEST": "Rekord",
+  "T_HINT": "Auf dem Spielfeld wischen, um die Steine zu schieben",
+  "T_KEEP": "Weiterspielen",
+  "T_NEW": "Neues Spiel",
+  "T_OVER": "Keine Züge mehr",
+  "T_SCORE": "Punkte",
+  "T_UNDO": "Rückgängig",
+  "T_WIN": "Du hast 2048 erreicht!"
+}

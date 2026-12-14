@@ -38,6 +38,7 @@
   "A_TAB_CATALOG": "Catalogue",
   "A_TAB_INSTALLED": "Installed (%d)",
   "A_UNINSTALL": "Uninstall",
+  "A_UNINSTALL_DATA": "Also delete its saved data",
   "A_UNINSTALL_HINT": "It is deleted from the card and leaves Home. You can install it again from the store.",
   "A_UNINSTALL_Q": "Uninstall %s?",
   "A_UNSUPPORTED": "Not compatible",

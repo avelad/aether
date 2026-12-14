@@ -38,6 +38,7 @@
   "A_TAB_CATALOG": "Catalogo",
   "A_TAB_INSTALLED": "Installate (%d)",
   "A_UNINSTALL": "Disinstalla",
+  "A_UNINSTALL_DATA": "Elimina anche i dati salvati",
   "A_UNINSTALL_HINT": "Viene eliminata dalla scheda ed esce dalla Home. Puoi reinstallarla dallo store.",
   "A_UNINSTALL_Q": "Disinstallare %s?",
   "A_UNSUPPORTED": "Non compatibile",

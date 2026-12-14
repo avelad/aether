@@ -1,0 +1,10 @@
+{
+  "T_BEST": "Record",
+  "T_HINT": "Scorri sul tabellone per spostare le tessere",
+  "T_KEEP": "Continua",
+  "T_NEW": "Nuova partita",
+  "T_OVER": "Nessuna mossa possibile",
+  "T_SCORE": "Punti",
+  "T_UNDO": "Annulla",
+  "T_WIN": "Hai raggiunto 2048!"
+}

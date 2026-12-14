@@ -1628,6 +1628,7 @@ static void storage_detail(lv_obj_t *root)
         {D_SD_RECS, OS_SD_RECORDINGS},
         {D_SD_MESH, OS_SD_MESH},
         {D_SD_NOTES, OS_SD_NOTES},
+        {D_SD_APPDATA, OS_SD_APPDATA},
     };
     /* A BUDGET PER DIRECTORY, because one of them can be a million files.
      *
@@ -1640,7 +1641,7 @@ static void storage_detail(lv_obj_t *root)
         /* TILES ARE COUNTED IN ZOOM LEVELS, NOT MEGABYTES. It is the one
          * directory that can hold a million files, so it is the one whose size
          * cannot be had cheaply -- and the levels are the thing worth knowing
-         * before leaving signal anyway. The other five are small enough to
+         * before leaving signal anyway. The others are small enough to
          * measure and their sizes are what this screen is for. */
         if (WHERE[i].id == D_SD_TILES) {
             char z[64];

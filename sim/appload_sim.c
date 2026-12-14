@@ -93,3 +93,12 @@ appload_err_t appload_backend_load(const char *path, uint32_t offset, uint32_t s
 void appload_backend_unload(void)
 {
 }
+
+/* esp_random, for apps: the shim inlines it everywhere else (esp_random.h),
+ * so the executable has no symbol for an app's import to resolve to. */
+uint32_t esp_random(void)
+{
+    uint32_t v;
+    arc4random_buf(&v, sizeof v);
+    return v;
+}

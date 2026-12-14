@@ -38,6 +38,7 @@
   "A_TAB_CATALOG": "Katalog",
   "A_TAB_INSTALLED": "Installiert (%d)",
   "A_UNINSTALL": "Deinstallieren",
+  "A_UNINSTALL_DATA": "Auch die gespeicherten Daten löschen",
   "A_UNINSTALL_HINT": "Sie wird von der Karte gelöscht und verschwindet vom Startbildschirm. Du kannst sie im Store erneut installieren.",
   "A_UNINSTALL_Q": "%s deinstallieren?",
   "A_UNSUPPORTED": "Nicht kompatibel",

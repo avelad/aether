@@ -63,14 +63,38 @@ AETHER_APP(APP)
 ```
 
 An app may call only the names in `sdk/api_symbols.csv`: LVGL, the C library
-subset an app needs, FreeRTOS tasks, queues and delays, NVS, notifications,
-the wake lock and the board queries behind the capabilities. The build fails
-on any other name, and says which.
+subset an app needs, FreeRTOS tasks, queues and delays, its data files, NVS
+under its own id, notifications, the wake lock and the board queries behind
+the capabilities. The build fails on any other name, and says which.
+
+Two apps in `apps/` show the whole of it: `2048` is the small one — a game
+played by swiping, with its rules in their own file and host tests, and its
+game kept on the card; `walkie` drives a radio and the audio path.
+
+**What an app keeps goes on the card**, through `os_appdata.h`:
+
+```c
+#include "os_appdata.h"
+
+uint8_t buf[26];
+int n = os_appdata_read("game", buf, sizeof buf);   /* -1: no game yet */
+...
+os_appdata_write("game", buf, n);                    /* atomic */
+```
+
+Each app has its own directory, `/sdcard/appdata/<id>/`, kept when the app is
+updated and offered for deletion when it is uninstalled. A write replaces the
+whole file atomically, even on FAT; streams and large files take a path from
+`os_appdata_path()` and use `fopen()`. Put a version byte in what you write,
+so a later release can read an older file or ignore it
+([EXTERNAL-APPS §11](apps/EXTERNAL-APPS.md)). NVS opens only the namespace
+named as the app's id.
 
 It is written the way a built-in app is, so the firmware's rules apply:
 
 - [APP-PATTERN.md](APP-PATTERN.md): the lifecycle, fonts that cover every
-  language, text input, what runs on the LVGL task;
+  language, text input, gestures that must not reach the shade, what runs on
+  the LVGL task;
 - [UI-DESIGN.md](UI-DESIGN.md): sizes in dp (1 dp = 2 px, so a 48 dp touch
   target is 96 px), colours, both orientations, both panels.
 

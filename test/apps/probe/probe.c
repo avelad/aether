@@ -2,7 +2,9 @@
  * The loader's test app. It builds a small screen and then, on purpose,
  * leaves everything running when it is closed -- an LVGL timer, a task, a
  * heap block, an open file and an object on the top layer -- so the tests
- * can see os_appload release each of them. Built with -DPROBE_MISSING it
+ * can see os_appload release each of them. It also writes and reads its own
+ * data file (os_appdata.h) and tries NVS namespaces, its own and the
+ * firmware's, and shows the outcome for the test to read. Built with -DPROBE_MISSING it
  * imports a name the API does not export, for the refusal path; with
  * -DPROBE_CRASH it faults while opening, for safe mode.
  */
@@ -11,8 +13,11 @@
 #include <string.h>
 
 #include "aether/app.h"
+#include "os_core.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
+#include "os_appdata.h"
 
 static lv_obj_t *s_count;
 static int s_ticks;
@@ -63,6 +68,28 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(s_count, "Ticks: 0");
     lv_obj_set_style_text_color(s_count, lv_color_hex(0x8b949e), 0);
     lv_obj_add_event_cb(s_count, count_deleted, LV_EVENT_DELETE, NULL);
+
+    /* Its own file, through the loader: written, read back, and a name
+     * outside its directory refused. */
+    char got[16] = "";
+    const bool wrote = os_appdata_write("note", "hello", 5);
+    const int n = os_appdata_read("note", got, sizeof got - 1);
+    const bool escaped = os_appdata_write("../escape", "x", 1);
+    lv_obj_t *d = lv_label_create(root);
+    lv_label_set_text_fmt(d, "Data: %s", wrote && n == 5 && !strcmp(got, "hello") && !escaped ? "ok" : "fail");
+
+    /* NVS: the namespace named after its id opens, the firmware's does not. */
+    nvs_handle_t h;
+    const bool own = nvs_open(os_app_current(), NVS_READWRITE, &h) == ESP_OK;
+    if (own) {
+        nvs_close(h);
+    }
+    const bool other = nvs_open("appload", NVS_READONLY, &h) == ESP_OK;
+    if (other) {
+        nvs_close(h);
+    }
+    lv_obj_t *v = lv_label_create(root);
+    lv_label_set_text_fmt(v, "NVS: %s", own && !other ? "ok" : "fail");
 
     lv_timer_create(tick, 100, NULL);
     xTaskCreatePinnedToCore(spin, "probe", 4096, NULL, 2, NULL, 1);

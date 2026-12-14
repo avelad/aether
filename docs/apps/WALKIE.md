@@ -148,7 +148,7 @@ V1 TFT, 1 dp = 2 px, touch targets ≥ 96 px.
 ## 7. Regulatory notice
 
 PMR446 is licence-free, so the app does not ask before every transmission (Sub-GHz
-does). It shows a **one-time notice**, remembered in NVS: licence-free band, analogue
+does). It shows a **one-time notice**, remembered on the card: licence-free band, analogue
 FM, ≤ 500 mW ERP, Meshtastic pauses, use it only where PMR446 is legal. Power steps
 are named Low / Medium / High (default Low), not in mW, because the ERP is not
 measured.
@@ -173,8 +173,11 @@ hardware.
 - `apps/walkie/src`: `walkie_radio.c` (DSP, TX and mic tasks, PTT handshake with
   the mesh pause) and `walkie.c` (face, channel, code and options sheets,
   first-open notice); its strings are `apps/walkie/i18n`, its tile
-  `manifest.json` and `icon.png`. Settings persist in NVS namespace `walkie`.
-- As an ELF it is 47.5 KB with 133 imports, all in API 1.0; on V1 it loads from
+  `manifest.json` and `icon.png`. Settings and the notice persist on the card in
+  `/sdcard/appdata/walkie/settings` (`os_appdata.h`, 11 bytes: a version, then
+  one byte a field); settings an earlier Walkie left in NVS namespace `walkie`
+  are moved there on first open and erased once the file reads back.
+- As an ELF it is 47.6 KB with 135 imports, in API 1.1; on V1 it loads from
   the card in 78–82 ms, and opening and closing it three times left the internal
   heap where it was, with nothing for the loader to release.
 - Simulator: the app is built as a host `app.so` onto a card

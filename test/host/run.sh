@@ -216,6 +216,12 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -O1 \
    -o /tmp/aether_walkie_test -lm
 /tmp/aether_walkie_test
 
+# 2048's slides, merges, score and save file, against positions worked by
+# hand from the game's rules.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/2048/src \
+   test/host/test_2048.c apps/2048/src/g2048.c -o /tmp/aether_2048_test
+/tmp/aether_2048_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \
@@ -605,6 +611,22 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    sim/shims/idf_shim.c \
    -o /tmp/aether_storage_test -lm
 /tmp/aether_storage_test
+
+# An app's data files (os_appdata.h): names, and the atomic replace with what
+# a read returns after a cut at each step. Twice: POSIX rename(), and FatFs's,
+# which refuses an existing target, as the card's does.
+for mode in posix fat; do
+  rn=""; extra=""
+  if [ "$mode" = fat ]; then rn="-Drename=fat_rename"; extra="test/host/appdata_fat_rename.c"; fi
+  cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -DAPPDATA_RENAME="\"$mode\"" \
+     -I components/os_appload -I components/os_appload/include -I components/os_storage/include -I sim/shims \
+     -c components/os_appload/appload_data.c $rn -o /tmp/aether_appdata_$mode.o
+  cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -DAPPDATA_RENAME="\"$mode\"" \
+     -I components/os_appload -I components/os_appload/include -I components/os_storage/include -I sim/shims \
+     test/host/test_appdata.c /tmp/aether_appdata_$mode.o components/os_storage/os_storage.c \
+     sim/shims/idf_shim.c $extra -o /tmp/aether_appdata_test_$mode -lm
+  /tmp/aether_appdata_test_$mode
+done
 
 # The identity cache. os_store is stubbed: the table and the file format are
 # what is under test, and they are pure.

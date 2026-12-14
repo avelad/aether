@@ -38,6 +38,7 @@
   "A_TAB_CATALOG": "Catálogo",
   "A_TAB_INSTALLED": "Instalados (%d)",
   "A_UNINSTALL": "Desinstalar",
+  "A_UNINSTALL_DATA": "Apagar também os dados guardados",
   "A_UNINSTALL_HINT": "É apagado do cartão e sai do Início. Você pode instalá-lo de novo pela loja.",
   "A_UNINSTALL_Q": "Desinstalar %s?",
   "A_UNSUPPORTED": "Incompatível",

@@ -232,6 +232,7 @@ enum {
     D_SD_NOTES,
     D_SD_MUSIC,
     D_SD_MESH,
+    D_SD_APPDATA,
     D_TRACKERS,
     D_TRACKERS_NOTE,
     D_VENDOR_DB,

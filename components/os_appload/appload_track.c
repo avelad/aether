@@ -399,8 +399,16 @@ int appapi_fclose(FILE *f)
     return fclose(f);
 }
 
+/* An app's namespace is its id. NVS is the firmware's too ("wifi", "appload",
+ * every service's), and a card app has no business in those; a longer id than
+ * NVS's 15 characters gets no namespace at all and uses os_appdata.h. */
 esp_err_t appapi_nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *out)
 {
+    const char *id = appload_running_id();
+    if (!ns || !id || strcmp(ns, id) != 0) {
+        ESP_LOGW(TAG, "NVS namespace \"%s\" refused: an app may open only its own id", ns ? ns : "");
+        return ESP_ERR_INVALID_ARG;
+    }
     esp_err_t err = nvs_open(ns, mode, out);
     if (err == ESP_OK) {
         lock();

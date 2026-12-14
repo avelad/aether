@@ -1,0 +1,10 @@
+{
+  "T_BEST": "Recorde",
+  "T_HINT": "Deslize no tabuleiro para mover as peças",
+  "T_KEEP": "Continuar",
+  "T_NEW": "Novo jogo",
+  "T_OVER": "Sem jogadas possíveis",
+  "T_SCORE": "Pontos",
+  "T_UNDO": "Desfazer",
+  "T_WIN": "Você chegou a 2048!"
+}
