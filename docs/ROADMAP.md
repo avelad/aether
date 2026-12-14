@@ -685,16 +685,16 @@ times a second on noise); the battery current saved (not measured).
 
 ### ADS-B on V1's SX1262 — `board_sx1262_adsb`
 
-🟡 **Built, no aircraft yet**: antirez/sx1262-adsb's in-radio RSSI sampler and
-its decoder, vendored verbatim, feeding the same `svc_adsb` table
+🟡 **Works, very low reception**: antirez/sx1262-adsb's in-radio RSSI sampler
+and its decoder, vendored verbatim, feeding the same `svc_adsb` table
 ([TRAFFIC.md](apps/TRAFFIC.md) §8.7). V1 only; the V2 and AIR builds compile
-none of it. On V1 indoors with an external antenna (feasibility build): the
-program's self-test passes, ~65 captures/s, long-reply shapes at a median of
-4–6 dB over a −95 dBm floor, 0 words decoded in six minutes. The decoder passes
-upstream's recordings check on the host and every reference word returns
-through `adsb_from_chips()`. **Owed:** aircraft received outdoors; the decode
-time with real traffic (1.8 s a capture on the P4 indoors); this build on the
-board.
+none of it. On V1 at a window with an external antenna, beside an LR2021
+decoding 115–466 messages a minute: 0–4 valid words a minute (7 in 272 s at
+best). The P4 decodes nearly every capture (11–44 ms each); the replies reach
+the SX1262, specified to 960 MHz and matched for 868 MHz, too weak. The
+decoder passes upstream's recordings check on the host and every reference
+word returns through `adsb_from_chips()`. **Owed:** outdoors with a 1090 MHz
+antenna.
 
 ---
 

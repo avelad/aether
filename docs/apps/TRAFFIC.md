@@ -50,6 +50,8 @@ Nothing is written to the card either.
 
 A V1 with an SX1262 hears ADS-B alone (§8.7): the sheet and Settings offer
 Nothing and ADS-B under "SX1262 radio", and the Monitor names the SX1262.
+Its reception is very low: next to an LR2021 hearing hundreds of messages a
+minute, the SX1262 decodes a few an hour.
 V2 and the AIR always carry the LR2021, and their builds compile none of the
 SX1262 code. A board with no LoRa radio has no choice at all: the sheet,
 Settings and the Monitor show Remote ID alone (`svc_air_lr_available()`).
@@ -549,32 +551,43 @@ for every transfer. With Traffic open that pool runs dry on V1: the
 allocation fails, the self-test fails, and on a read ESP-IDF's error path
 panics. Reads are clocked in whole cache lines, which the RX side requires
 (the extra bytes only read further registers); writes are sent at their own
-length. The receiver logs one line a minute, at each recalibration, with the
-captures, the filtered ones, the decoded words and the floor.
+length. The receiver logs one line a minute, at each recalibration: the captures,
+the filtered ones, how many the P4 decoded and their average and longest
+decode time, the valid words and the floor.
 
-**Why the decoder runs at the idle priority.** One capture took 1.8 s on
-average and 9.9 s at worst on the P4, with the 46.5 KB workspace in PSRAM
-(internal RAM was not to be had). At priority 1 that starved core 1's idle
-task past the task watchdog. At the idle priority it only takes cycles
-nothing else wants, and an aircraft appears seconds after its reply.
+**Why the decoder runs at the idle priority.** A capture costs 11–44 ms on
+average and up to ~640 ms on the P4, with the 46.5 KB workspace in PSRAM. At
+priority 1 the long ones starved core 1's idle task past the task watchdog.
+At the idle priority it only takes cycles nothing else wants, and it keeps up:
+with real traffic it decodes nearly every capture the admission lets in. The
+decoder is compiled with `-funroll-loops`, which is what antirez's `-O3`
+pragma (Xtensa and nRF52 only) adds on a core with no vector unit; `-O3`
+itself makes GCC misread their preamble gate as uninitialized. Its static
+tables (~17 KB) are linked into PSRAM (`components/board/sx1262_adsb_extram.lf`):
+in internal RAM they took from the heap the DMA memory the microSD and the
+SPI driver allocate on every transfer, and both failed. The workspace may be
+internal only while 64 KB stay free after it, which V1 does not have (39 KB
+free with ADS-B on).
 
-**Measured** (V1, AMOLED, indoors, external antenna, a feasibility build of
-the same program and decoder):
+**Measured** (V1, AMOLED, external antenna, 1089.8 MHz, indoors at a window,
+beside the second V1's LR2021 on the same kind of antenna):
 
-| | |
-|---|---|
-| Self-test | passes, 63 ms |
-| Floor | −94 to −95.5 dBm |
-| Captures | ~65/s, ~7/s shaped like a long reply |
-| Long-reply body over the floor | median 4–6 dB; 33 of 2,454 at 14 dB or more |
-| Words decoded | 0 in six minutes |
+| | SX1262 | LR2021 |
+|---|---|---|
+| Floor | −94 to −96 dBm | |
+| Captures | 500–5,800 a minute | |
+| Decoded by the P4 | 420–1,500 a minute, 11–44 ms each | |
+| Valid words | 0–4 a minute; 7 in 272 s at best, 0 in 3 minutes at worst | 115–466 a minute |
 
-The long-reply shapes are real: a ~110 µs plateau ~10 dB over the floor.
-They are too weak for the decoder, whose words on antirez's boards sit at a
-median of 16 dB over the floor. The LR2021 on the same bench needed the
-external antenna outdoors (§8.2). **No aircraft has been received on the
-SX1262 yet**: the outdoor test is owed, and with it the decode time with a
-sky full of replies.
+In the feasibility build the long-reply shapes stood a median of 4–6 dB over
+the floor (33 of 2,454 at 14 dB or more), while the words the decoder accepts
+on antirez's boards sit at a median of 16 dB. The decoder is not the limit —
+it decodes nearly every capture — the signal is. The SX1262 is specified to
+960 MHz and V1's module is matched and filtered for 868 MHz; at 1090 MHz it
+loses the margin the LR2021, which covers the band, keeps. Ordering the
+queue by signal strength instead of arrival made it worse (0 words in three
+minutes): the strongest captures were not Mode S. **ADS-B on the SX1262 works
+but hears very little**; outdoors with a 1090 MHz antenna is unmeasured.
 
 `test/host/run_sx1262_adsb.sh` runs upstream's recordings check against the
 vendored decoder (RTL-SDR reference words), then writes each of those words

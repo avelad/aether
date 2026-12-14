@@ -22,15 +22,15 @@
  *   held at a time, so a reply in that gap is missed).
  *
  * - THE DECODER TASK runs at the idle priority on either core, and only on
- *   cycles nothing else wants. One capture can take seconds: measured on V1
- *   with the probe build, 1.8 s on average and 9.9 s at worst, its workspace
- *   in PSRAM (46.5 KB of internal RAM was not to be had) and polled at 4 kHz.
- *   At priority 1 that starved IDLE1 past the task watchdog; at the idle
- *   priority the idle task still runs every other tick. Captures wait in a
- *   queue; past 8 of them only those shaped like replies get in, and past
- *   half of it only long ones -- antirez's admission, unchanged. Its state
- *   lives for good once made (decoder_init has no inverse); a stop empties
- *   the queue and a word from before the latest start is dropped.
+ *   cycles nothing else wants. A capture costs 11-44 ms on average and up to
+ *   ~640 ms (measured on V1), its workspace in PSRAM: V1 cannot spare 46.5 KB
+ *   of internal RAM. At priority 1 the long ones starved IDLE1 past the task
+ *   watchdog. Captures wait in a queue; past 8 of them only those shaped like
+ *   replies get in, and past half of it only long ones -- antirez's
+ *   admission, unchanged (ordering by strength instead made it worse: the
+ *   strongest captures were not Mode S). Its state lives for good once made
+ *   (decoder_init has no inverse); a stop empties the queue and a word from
+ *   before the latest start is dropped.
  *
  * The decoder hands over 56- or 112-bit words its CRC has accepted. They
  * reach svc_adsb through the same sink as the LR2021's packets, written as
@@ -38,11 +38,10 @@
  * for a 1 and "01" for a 0 -- so adsb_from_chips() checks them again and one
  * table holds both radios' aircraft. The simulator's replay does the same.
  *
- * Measured on V1 indoors, external antenna, 1089.8 MHz: the self-test
- * passes, the floor is -94 to -95.5 dBm, the program captures ~65 bursts a
- * second, ~7 of them long-reply shapes at a median of 4-6 dB over the floor
- * (33 of 2,454 at 14 dB or more), and no word decoded in six minutes. antirez's
- * decoded words sit at a median of 16 dB. Outdoors is owed (TRAFFIC §8.7). */
+ * Measured on V1 at a window, external antenna, 1089.8 MHz, beside an
+ * LR2021 decoding 115-466 messages a minute: 0-4 valid words a minute. The
+ * decoder keeps up; the replies are too weak at 1090 MHz for a chip
+ * specified to 960 MHz and matched for 868 (TRAFFIC §8.7). */
 #include "board_sx1262_adsb.h"
 
 #include <algorithm>
@@ -89,11 +88,33 @@ static std::atomic<int> s_decoder{0};         /* 0 starting, 1 ready, -1 failed 
 static std::atomic<bool> s_broken{false};     /* the radio program failed its self-test */
 static std::atomic<int64_t> s_since_ms{0};
 static std::atomic<uint32_t> s_detections{0}, s_filtered{0}, s_full{0}, s_words{0};
+static std::atomic<uint32_t> s_decoded{0}, s_decode_ms{0}, s_decode_max_ms{0};
 static const void *s_sx;                      /* the borrowed chip's HAL context */
 
 static int64_t now_ms(void)
 {
     return esp_timer_get_time() / 1000;
+}
+
+/* --- the decoder's workspace --------------------------------------------- */
+
+/* decoder.c asks for its 46.5 KB workspace in internal RAM before PSRAM (its
+ * heap_caps_calloc is renamed to this one at compile time). Internal RAM is
+ * what the microSD and the SPI driver allocate DMA buffers from on every
+ * transfer, so grant it only while 64 KB stay free after it; otherwise answer
+ * NULL and decoder.c falls back to calloc, which is PSRAM here. */
+static constexpr size_t kInternalReserve = 64 * 1024;
+
+extern "C" void *sx1262_adsb_heap_caps_calloc(size_t n, size_t size, uint32_t caps)
+{
+    if (caps & MALLOC_CAP_INTERNAL) {
+        const size_t bytes = n * size;
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < bytes + kInternalReserve ||
+            heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < bytes) {
+            return nullptr;
+        }
+    }
+    return heap_caps_calloc(n, size, caps);
 }
 
 /* --- their radio_bus.h ---------------------------------------------------- */
@@ -244,15 +265,25 @@ static void decoder_task(void *)
         vTaskDelete(nullptr);
         return;
     }
-    ESP_LOGI(TAG, "decoder ready, workspace in %s RAM", decoder_workspace_internal() ? "internal" : "PSRAM");
+    ESP_LOGI(TAG, "decoder ready, workspace in %s RAM, %u KB internal free (%u KB in one block)",
+        decoder_workspace_internal() ? "internal" : "PSRAM",
+        (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+        (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     s_decoder = 1;
-    Capture c;
+    static Capture c;
     for (;;) {
-        if (xQueueReceive(s_captures, &c, 0) == pdTRUE) {
+        bool got = xQueueReceive(s_captures, &c, 0) == pdTRUE;
+        if (!got && !decoder_idle(now_ms())) {
+            got = xQueueReceive(s_captures, &c, pdMS_TO_TICKS(100)) == pdTRUE;
+        }
+        if (got) {
+            const int64_t t0 = esp_timer_get_time();
             decoder_capture(&c);
-        } else if (!decoder_idle(now_ms())) {
-            if (xQueueReceive(s_captures, &c, pdMS_TO_TICKS(100)) == pdTRUE) {
-                decoder_capture(&c);
+            const auto ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+            s_decoded++;
+            s_decode_ms += ms;
+            if (ms > s_decode_max_ms) {
+                s_decode_max_ms = ms;
             }
         }
         vTaskDelay(1);
@@ -302,6 +333,8 @@ static int listen(void)
     uint32_t minute_d = s_detections;
     uint32_t minute_f = s_filtered;
     uint32_t minute_w = s_words;
+    uint32_t minute_n = s_decoded;
+    uint32_t minute_ms = s_decode_ms;
     while (!s_stop && !board_lora_lend_yield_wanted()) {
         vTaskDelay(1);
         uint8_t state = 0;
@@ -338,12 +371,19 @@ static int listen(void)
             }
             calibrated = now_ms();
             /* One line a recalibration, so a field test can be followed. */
-            ESP_LOGI(TAG, "minute: %lu captures, %lu filtered, %lu words, floor %.1f dBm",
-                (unsigned long)(s_detections - minute_d), (unsigned long)(s_filtered - minute_f),
+            const uint32_t n = s_decoded - minute_n;
+            ESP_LOGI(TAG,
+                "minute: %lu captures, %lu filtered, %lu decoded (%lu ms each, %lu at most), %lu words, "
+                "floor %.1f dBm",
+                (unsigned long)(s_detections - minute_d), (unsigned long)(s_filtered - minute_f), (unsigned long)n,
+                (unsigned long)(n ? (s_decode_ms - minute_ms) / n : 0), (unsigned long)s_decode_max_ms.load(),
                 (unsigned long)(s_words - minute_w), -c.floor / 2.0);
             minute_d = s_detections;
             minute_f = s_filtered;
             minute_w = s_words;
+            minute_n = s_decoded;
+            minute_ms = s_decode_ms;
+            s_decode_max_ms = 0;
         }
         last_armed = now_ms();
     }
