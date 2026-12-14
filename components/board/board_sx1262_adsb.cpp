@@ -22,8 +22,8 @@
  *   held at a time, so a reply in that gap is missed).
  *
  * - THE DECODER TASK runs at the idle priority on either core, and only on
- *   cycles nothing else wants. A capture costs 11-44 ms on average and up to
- *   ~640 ms (measured on V1), its workspace in PSRAM: V1 cannot spare 46.5 KB
+ *   cycles nothing else wants. A capture costs a few ms to ~720 ms (a
+ *   minute's average 11-363 ms on V1), its workspace in PSRAM: V1 cannot spare 46.5 KB
  *   of internal RAM. At priority 1 the long ones starved IDLE1 past the task
  *   watchdog. Captures wait in a queue; past 8 of them only those shaped like
  *   replies get in, and past half of it only long ones -- antirez's
@@ -39,9 +39,9 @@
  * table holds both radios' aircraft. The simulator's replay does the same.
  *
  * Measured on V1 at a window, external antenna, 1089.8 MHz, beside an
- * LR2021 decoding 115-466 messages a minute: 0-4 valid words a minute. The
- * decoder keeps up; the replies are too weak at 1090 MHz for a chip
- * specified to 960 MHz and matched for 868 (TRAFFIC §8.7). */
+ * LR2021 decoding 115-466 messages a minute: 0-4 valid words a minute, 0-2
+ * even when the decoder kept up. The replies are too weak at 1090 MHz for a
+ * chip specified to 960 MHz and matched for 868 (TRAFFIC §8.7). */
 #include "board_sx1262_adsb.h"
 
 #include <algorithm>

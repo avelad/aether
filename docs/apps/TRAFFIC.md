@@ -555,11 +555,13 @@ length. The receiver logs one line a minute, at each recalibration: the captures
 the filtered ones, how many the P4 decoded and their average and longest
 decode time, the valid words and the floor.
 
-**Why the decoder runs at the idle priority.** A capture costs 11–44 ms on
-average and up to ~640 ms on the P4, with the 46.5 KB workspace in PSRAM. At
-priority 1 the long ones starved core 1's idle task past the task watchdog.
-At the idle priority it only takes cycles nothing else wants, and it keeps up:
-with real traffic it decodes nearly every capture the admission lets in. The
+**Why the decoder runs at the idle priority.** A capture costs from a few
+milliseconds (no preamble) to ~720 ms (several preambles, every model
+tried) on the P4, with the 46.5 KB workspace in PSRAM; a minute's average
+ranged 11–363 ms. At priority 1 the long ones starved core 1's idle task past
+the task watchdog. At the idle priority it only takes cycles nothing else
+wants. In quiet minutes it decodes nearly every capture the admission lets
+in; in busy ones it falls behind and the admission turns most away. The
 decoder is compiled with `-funroll-loops`, which is what antirez's `-O3`
 pragma (Xtensa and nRF52 only) adds on a core with no vector unit; `-O3`
 itself makes GCC misread their preamble gate as uninitialized. Its static
@@ -576,13 +578,14 @@ beside the second V1's LR2021 on the same kind of antenna):
 |---|---|---|
 | Floor | −94 to −96 dBm | |
 | Captures | 500–5,800 a minute | |
-| Decoded by the P4 | 420–1,500 a minute, 11–44 ms each | |
+| Decoded by the P4 | 160–1,500 a minute, 11–363 ms each on average | |
 | Valid words | 0–4 a minute; 7 in 272 s at best, 0 in 3 minutes at worst | 115–466 a minute |
 
 In the feasibility build the long-reply shapes stood a median of 4–6 dB over
 the floor (33 of 2,454 at 14 dB or more), while the words the decoder accepts
-on antirez's boards sit at a median of 16 dB. The decoder is not the limit —
-it decodes nearly every capture — the signal is. The SX1262 is specified to
+on antirez's boards sit at a median of 16 dB. The decoder's speed is not
+what separates the two radios: in minutes when it decoded nearly every
+capture the SX1262 still found 0–2 words. The signal is. The SX1262 is specified to
 960 MHz and V1's module is matched and filtered for 868 MHz; at 1090 MHz it
 loses the margin the LR2021, which covers the band, keeps. Ordering the
 queue by signal strength instead of arrival made it worse (0 words in three
