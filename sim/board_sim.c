@@ -2357,6 +2357,7 @@ static bool s_sp_on;
  * The app runs one at a time, as the device does. */
 static bool s_sp_lora;
 static float s_sp_rbw_mhz = 0.812f, s_sp_floor_db = -91.0f;
+static uint32_t s_sp_lora_rbw_hz; /* what the app asked the LoRa sweep for */
 static uint32_t s_sp_last_ms, s_sp_t0_ms;
 static uint32_t s_sp_fixture_hz;
 
@@ -2371,6 +2372,12 @@ uint16_t board_sim_spectrum_frequencies(uint32_t *out, uint16_t cap)
         memcpy(out, s_sp_freq, n * sizeof(*out));
     }
     return n;
+}
+
+/* The filter the app asked the LoRa sweep for, in hertz; 0 when none runs. */
+uint32_t board_sim_lora_spectrum_rbw_hz(void)
+{
+    return s_sp_on && s_sp_lora ? s_sp_lora_rbw_hz : 0;
 }
 
 void board_sim_spectrum_carrier(uint32_t hz)
@@ -2630,16 +2637,23 @@ bool board_lora_spectrum_available(void)
     return board_lora_kind() == BOARD_LORA_LR2021;
 }
 
+/* V1's SX1262 sweeps too (AETHER_SIM_LORA=sx1262). */
+bool board_lora_sweep_available(void)
+{
+    return board_lora_spectrum_available() || board_lora_kind() == BOARD_LORA_SX1262;
+}
+
 bool board_lora_spectrum_start(
     const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us, uint8_t row_sweeps)
 {
-    if (!board_lora_spectrum_available() || !freqs || n == 0) {
+    if (!board_lora_sweep_available() || !freqs || n == 0) {
         return false;
     }
     s_lo_on = false;
     s_sp_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
     memcpy(s_sp_freq, freqs, sizeof(uint32_t) * s_sp_n);
     s_sp_lora = true;
+    s_sp_lora_rbw_hz = rbw_hz;
     s_sp_rbw_mhz = (float)rbw_hz / 1e6f;
     /* -105 dBm at 128 kHz as measured, widening with the filter. */
     s_sp_floor_db = -105.0f + 10.0f * log10f(s_sp_rbw_mhz / 0.128f);

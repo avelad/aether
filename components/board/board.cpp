@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 /*
@@ -5833,10 +5834,11 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
 #endif
 }
 
-/* --- The LR2021 as a swept receiver ------------------------------------------
+/* --- The LoRa chip as a swept receiver ---------------------------------------
  *
- * board.h has the contract and docs/apps/ESPECTRO.md §8 the measurements. What
- * this is: FSK receive (nothing is demodulated, the packet engine only has to
+ * board.h has the contract and docs/apps/ESPECTRO.md §8 the measurements. V1's
+ * SX1262 sweeps too (sx_sweep_*, below); the rest of this is the LR2021's.
+ * What this is: FSK receive (nothing is demodulated, the packet engine only has to
  * hold the chip in RX), one front-end calibration at the start -- readings
  * with one per band matched one per 4 MHz within 1 dB -- and per step a tune
  * and an instantaneous RSSI. The chip answers -255 dBm until its filter has
@@ -5935,6 +5937,81 @@ static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, uint16_t
     return SPEC_NONE;
 }
 
+#if BOARD_IS_BASE
+/* V1's SX1262 sweeps the same way, GFSK receive and its instantaneous RSSI
+ * per step. Measured on V1 (ESPECTRO §8.6): ~290 us a step with no dwell;
+ * under a 117 kHz filter or wider the first read after SetRx has settled, and
+ * under 58.6 kHz the chip reads -128, the bottom of its scale, for ~130 us --
+ * read here as "not yet", like the LR2021's -255. An image calibration costs
+ * 13 ms and changed nothing measurable, so there is none. Its widest filter is
+ * 467 kHz; DIO interrupts are off, because a GFSK receiver hearing noise
+ * raises them and the line is the expander's, shared with touch. */
+static bool sx_sweep_setup_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t rbw_hz)
+{
+    uint8_t bw = SX126X_GFSK_BW_467000;
+    if (sx126x_get_gfsk_bw_param(rbw_hz, &bw) != SX126X_STATUS_OK) {
+        bw = SX126X_GFSK_BW_467000;
+    }
+    sx126x_mod_params_gfsk_t m = {};
+    /* Nothing is decoded; the rate only has to suit the filter. */
+    m.br_in_bps = std::clamp<uint32_t>(rbw_hz / 4, 600u, 50000u);
+    m.fdev_in_hz = m.br_in_bps / 2;
+    m.pulse_shape = SX126X_GFSK_PULSE_SHAPE_OFF;
+    m.bw_dsb_param = (sx126x_gfsk_bw_t)bw;
+    const void *c = r.context();
+    return c && sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC) == SX126X_STATUS_OK &&
+           sx126x_set_dio_irq_params(c, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE) ==
+               SX126X_STATUS_OK &&
+           sx126x_set_pkt_type(c, SX126X_PKT_TYPE_GFSK) == SX126X_STATUS_OK &&
+           sx126x_set_gfsk_mod_params(c, &m) == SX126X_STATUS_OK;
+}
+
+static float sx_sweep_step_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t hz, uint16_t dwell_us)
+{
+    const void *c = r.context();
+    if (!c || sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC) != SX126X_STATUS_OK ||
+        sx126x_set_rf_freq(c, hz) != SX126X_STATUS_OK ||
+        sx126x_set_rx_with_timeout_in_rtc_step(c, SX126X_RX_CONTINUOUS) != SX126X_STATUS_OK) {
+        return SPEC_NONE;
+    }
+    esp_rom_delay_us(dwell_us);
+    for (int k = 0; k <= LS_RETRIES; k++) {
+        int16_t dbm = 0;
+        if (sx126x_get_rssi_inst(c, &dbm) != SX126X_STATUS_OK) {
+            return SPEC_NONE;
+        }
+        if (dbm > -128) { /* -128: not yet */
+            return (float)dbm;
+        }
+        esp_rom_delay_us(LS_RETRY_US);
+    }
+    return SPEC_NONE;
+}
+#endif
+
+/* The sweep on whichever chip this board carries. */
+static bool ls_setup_any_locked(uint32_t first_hz, uint32_t rbw_hz)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        return d.chip().sx1262 && sx_sweep_setup_locked(*d.chip().sx1262, rbw_hz);
+    }
+#endif
+    return d.chip().lr2021 && ls_setup_locked(*d.chip().lr2021, first_hz, rbw_hz);
+}
+
+static float ls_step_any_locked(uint32_t hz, uint16_t dwell_us)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        return d.chip().sx1262 ? sx_sweep_step_locked(*d.chip().sx1262, hz, dwell_us) : SPEC_NONE;
+    }
+#endif
+    return d.chip().lr2021 ? ls_step_locked(*d.chip().lr2021, hz, dwell_us) : SPEC_NONE;
+}
+
 /* Back to Meshtastic, or to sleep if it had not configured the radio. The
  * front end is recalibrated at its carrier first: the driver remembers where
  * it last calibrated and would otherwise skip it. */
@@ -6011,9 +6088,18 @@ static constexpr int LEND_YIELD_WAIT_MS = 2000;
 bool board_lora_lend_take(volatile bool *cancel)
 {
     auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    /* V1's SX1262 lends to Espectro's sweep, its one foreground borrower. */
+    const bool lr = s_lora_kind == BOARD_LORA_LR2021 && d.chip().lr2021;
+    const bool sx = s_lora_kind == BOARD_LORA_SX1262 && d.chip().sx1262;
+    if (!lr && !sx) {
+        return false;
+    }
+#else
     if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) {
         return false;
     }
+#endif
     int yield_waited_ms = 0;
     while (!cancel || !*cancel) {
         lora_lock();
@@ -6161,7 +6247,7 @@ float board_lora_lend_rssi_locked(uint32_t hz, uint16_t dwell_us)
 }
 
 /* One pass over the band, yielding the bus every 32 steps. */
-static void ls_sweep(usp_cpp_bus_driver::Lr20xx &r, int64_t *step_sum, uint32_t *step_cnt)
+static void ls_sweep(int64_t *step_sum, uint32_t *step_cnt)
 {
     for (uint16_t i = 0; i < s_ls_n && !s_ls_stop; i++) {
         if ((i & 31) == 31) {
@@ -6170,7 +6256,7 @@ static void ls_sweep(usp_cpp_bus_driver::Lr20xx &r, int64_t *step_sum, uint32_t 
             lora_lock();
         }
         const int64_t t = esp_timer_get_time();
-        s_ls_sweep[i] = ls_step_locked(r, s_ls_freq[i], s_ls_dwell);
+        s_ls_sweep[i] = ls_step_any_locked(s_ls_freq[i], s_ls_dwell);
         *step_sum += esp_timer_get_time() - t;
         (*step_cnt)++;
     }
@@ -6210,14 +6296,13 @@ static void ls_publish(void)
 static void ls_task(void *arg)
 {
     (void)arg;
-    auto &d = Driver::GetInstance();
     bool ready = false;
     if (board_lora_lend_take(&s_ls_stop)) {
         lora_lock();
-        ready = ls_setup_locked(*d.chip().lr2021, s_ls_freq[0], s_ls_rbw);
+        ready = ls_setup_any_locked(s_ls_freq[0], s_ls_rbw);
         lora_unlock();
         if (!ready) {
-            ESP_LOGW(TAG, "LoRa (LR2021): spectrum setup failed");
+            ESP_LOGW(TAG, "LoRa: spectrum setup failed");
         }
     }
 
@@ -6227,9 +6312,8 @@ static void ls_task(void *arg)
     uint32_t step_cnt = 0;
     bool logged = false;
     while (ready && !s_ls_stop) {
-        auto &r = *d.chip().lr2021;
         lora_lock();
-        ls_sweep(r, &step_sum, &step_cnt);
+        ls_sweep(&step_sum, &step_cnt);
         lora_unlock();
         if (s_ls_stop) {
             break;
@@ -6266,10 +6350,20 @@ extern "C" bool board_lora_spectrum_available(void)
     return s_lora_kind == BOARD_LORA_LR2021;
 }
 
+extern "C" bool board_lora_sweep_available(void)
+{
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        return true;
+    }
+#endif
+    return board_lora_spectrum_available();
+}
+
 static bool ls_start(
     const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us, uint8_t row_sweeps, bool occ)
 {
-    if (!freqs || n == 0 || !board_lora_spectrum_available()) {
+    if (!freqs || n == 0 || !board_lora_sweep_available()) {
         return false;
     }
     if (s_ls_on) {

@@ -43,13 +43,11 @@
  * THE NETWORKS ARE A SECOND MEASUREMENT, AND THEY LOOK LIKE ONE: the Wi-Fi
  * layer is espectro_nets.c, shared with the LR2021's dBm view.
  *
- * NO EMPTY STATE FOR A MISSING RADIO, deliberately: the descriptor's
- * `present` asks for the keyboard's radios OR the LR2021, so with neither this
- * app is not on Home at all and os_core sends it Home if the last one goes
- * while it is open. A screen explaining an absent module would be a screen
- * nobody can reach. Which bands are on offer follows the same answer
- * (sg_bands): the keyboard gives the nRF24's 2.4 GHz and the CC1101's bands,
- * the LR2021 2.4 GHz in dBm and 100-1500 MHz unbroken -- and every sub-GHz band
+ * ALWAYS ON HOME: every board carries a LoRa chip that sweeps -- an LR2021,
+ * or V1's SX1262 -- so the app has no hardware gate. Which bands are on offer
+ * follows the hardware (sg_bands): the keyboard gives the nRF24's 2.4 GHz and
+ * the CC1101's bands, the LR2021 2.4 GHz in dBm, 100-1500 MHz unbroken and
+ * 1.5-2.74 GHz, the SX1262 100-1100 MHz -- and either chip every sub-GHz band
  * when there is no keyboard.
  */
 #include "app_espectro.h"
@@ -283,12 +281,12 @@ static void settings_save(void)
 /* The occupancy band's reads, from whichever radio measures it. */
 static bool occ_read(board_nrf_snapshot_t *out)
 {
-    return s_osrc == ESP_SRC_LR2021 ? board_lora_occ_read(out) : board_nrf_read(out);
+    return s_osrc == ESP_SRC_LORA ? board_lora_occ_read(out) : board_nrf_read(out);
 }
 
 static size_t occ_rows(uint8_t *dst, size_t max)
 {
-    return s_osrc == ESP_SRC_LR2021 ? board_lora_occ_read_rows(dst, max) : board_nrf_read_rows(dst, max);
+    return s_osrc == ESP_SRC_LORA ? board_lora_occ_read_rows(dst, max) : board_nrf_read_rows(dst, max);
 }
 
 static bool lane_on(void)
@@ -1350,7 +1348,11 @@ static void options_open(lv_event_t *ev)
             sheet_group(card, T(T_NETS), G_NETS, net, 2);
         }
         lv_obj_t *foot = lv_label_create(card);
-        lv_label_set_text(foot, T(sg_source() == ESP_SRC_LR2021 ? T_FOOT_LR : T_FOOT_SG));
+        if (sg_source() == ESP_SRC_LORA) {
+            lv_label_set_text_fmt(foot, T(T_FOOT_LR), esp_lora_name());
+        } else {
+            lv_label_set_text(foot, T(T_FOOT_SG));
+        }
         lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(foot, LV_PCT(100));
         lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
@@ -1369,7 +1371,7 @@ static void options_open(lv_event_t *ev)
     sheet_group(colA, T(T_WINDOW), G_WINDOW, win, 3);
     /* The nRF24's knob is its dwell; the LR2021's is the power that counts
      * as occupied. Neither radio has the other's. */
-    if (s_osrc == ESP_SRC_LR2021) {
+    if (s_osrc == ESP_SRC_LORA) {
         static const char *thr[3] = {"-64 dBm", "-72 dBm", "-80 dBm"};
         sheet_group(colA, T(T_THRESHOLD), G_THRESH, thr, 3);
     } else {
@@ -1384,7 +1386,7 @@ static void options_open(lv_event_t *ev)
     }
 
     lv_obj_t *foot = lv_label_create(card);
-    lv_label_set_text(foot, T(s_osrc == ESP_SRC_LR2021 ? T_FOOT_LR_OCC : T_FOOT));
+    lv_label_set_text(foot, T(s_osrc == ESP_SRC_LORA ? T_FOOT_LR_OCC : T_FOOT));
     lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(foot, LV_PCT(100));
     lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
@@ -1762,7 +1764,7 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_rate, "—");
     lv_obj_set_style_text_font(s_rate, &aether_font_26, LV_PART_MAIN);
 
-    s_dot = esp_status(tel, s_osrc == ESP_SRC_LR2021 ? "LR2021" : "nRF24L01+");
+    s_dot = esp_status(tel, s_osrc == ESP_SRC_LORA ? "LR2021" : "nRF24L01+");
 
     /* The plot. */
     lv_obj_t *plot = card_make(body);
@@ -1821,7 +1823,7 @@ static void radio_start(void)
     if (s_band == ESP_BAND_24) {
         s_osrc = sg_band_source(ESP_BAND_24);
         rfscan_top_reset(&s_top);
-        if (s_osrc == ESP_SRC_LR2021) {
+        if (s_osrc == ESP_SRC_LORA) {
             board_lora_occ_start(LR_THR[s_thr], s_window);
         } else {
             board_nrf_start(board_nrf_cadence());
@@ -1963,18 +1965,11 @@ static void on_destroy(void)
     s_nets_chip = NULL;
 }
 
-/* The keyboard's nRF24 and CC1101, or the LR2021: either is a spectrum. */
-static bool espectro_present(void)
-{
-    return board_keyboard_present() || board_lora_spectrum_available();
-}
-
 static const os_app_t ESPECTRO_APP = {
     .id = "espectro",
     .name = espectro_name,
     .icon = AETHER_SYM_SPECTRUM,
     .color = 0xbf5af2,
-    .present = espectro_present,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

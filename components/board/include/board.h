@@ -1282,6 +1282,11 @@ uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len);
  * `freqs` must stay on one receive path: all below 1.5 GHz or all above.
  * `rbw_hz` is the receive filter, rounded up to one the chip has. */
 bool board_lora_spectrum_available(void);
+/* True where board_lora_spectrum_start() runs: every LR2021, and V1's SX1262
+ * (GFSK filters up to 467 kHz, 150-960 MHz specified and 100-1300 MHz
+ * measured, ESPECTRO §8.6). board_lora_spectrum_available() stays the LR2021's
+ * whole toolset -- 2.4 GHz, occupancy, zoom -- which the SX1262 has none of. */
+bool board_lora_sweep_available(void);
 bool board_lora_spectrum_start(
     const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us, uint8_t row_sweeps);
 void board_lora_spectrum_stop(void);

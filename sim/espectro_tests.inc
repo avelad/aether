@@ -3,6 +3,7 @@
  * interval and the final sample beyond 512 steps. */
 #include "esp_timer.h"
 uint16_t board_sim_spectrum_frequencies(uint32_t *out, uint16_t cap);
+uint32_t board_sim_lora_spectrum_rbw_hz(void);
 void board_sim_spectrum_carrier(uint32_t hz);
 
 static lv_obj_t *espectro_canvas(lv_obj_t *o)
@@ -279,6 +280,79 @@ static void espectro_lr2021_occupancy(int wide)
     settle(20);
 }
 
+/* V1's SX1262 alone: no 2.4 GHz, no zoom, its own 100-1100 MHz and every
+ * sub-GHz band under its own filters. */
+static void espectro_sx1262_story(void)
+{
+    const char *kbd_was = getenv("AETHER_KEYBOARD");
+    char kbd_saved[8] = "";
+    if (kbd_was) {
+        snprintf(kbd_saved, sizeof kbd_saved, "%s", kbd_was);
+    }
+    os_ui_set_rotation_mode(90);
+    setenv("AETHER_KEYBOARD", "0", 1);
+    os_app_open("launcher");
+    settle(150);
+    step("Espectro is on Home without the keyboard", os_app_hardware_present(os_app_find("espectro")));
+    nvs_handle_t h;
+    if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "band", 0); /* 2.4 GHz, which nothing here measures */
+        nvs_set_i32(h, "view", 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    os_app_open("espectro");
+    settle(80);
+    step("no 2.4 GHz: it opens on the SX1262's 100-1100 MHz",
+        board_lora_spectrum_running() && !board_lora_occ_running() && says("SX1262") &&
+            board_sim_lora_spectrum_rbw_hz() == 467000 && espectro_sweep_is(100000000u, 1100000000u, 401));
+    step("the SX1262 has no zoom", !says("Zoom"));
+    espectro_shot(1, "sx1262-panorama");
+    step("open the band sheet", click_text("Panorama"));
+    settle(20);
+    step("its own bands only",
+        says("315 MHz") && says("433 MHz") && says("868 MHz") && says("915 MHz") && !says("2,4 GHz") &&
+            !says("1,5–2,74 GHz") && !says("2,4 GHz · dBm"));
+    espectro_shot(1, "sx1262-bands");
+    step("select 433 MHz", click_text("433 MHz"));
+    settle(80);
+    step("the SX1262 takes 433 MHz under its 58.6 kHz filter",
+        board_lora_spectrum_running() && says("SX1262") && board_sim_lora_spectrum_rbw_hz() == 58600 &&
+            espectro_sweep_is(433050000u, 434775000u, 70));
+    step("its footnote names the SX1262",
+        click_text(espectro_options()) && says("El SX1262 mide la potencia en dBm."));
+    os_modal_close();
+    settle(20);
+    os_ui_set_rotation_mode(0);
+    settle(80);
+    espectro_shot(0, "sx1262-433");
+    {
+        const int f0 = s_audit_bad, c0 = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_screen_active(), "espectro");
+        step("SX1262 text fits and glyphs resolve", f0 == s_audit_bad && c0 == s_clip_bad);
+    }
+    os_ui_set_rotation_mode(90);
+    setenv("AETHER_KEYBOARD", "1", 1);
+    ESPECTRO_WAIT(board_subghz_spectrum_running());
+    settle(20);
+    step("plugging the keyboard moves 433 MHz to the CC1101",
+        board_subghz_spectrum_running() && !board_lora_spectrum_running() && says("CC1101"));
+    step("open the band sheet", click_text("433 MHz"));
+    settle(20);
+    step("with the keyboard the SX1262's sweep stands beside its panorama",
+        says("100–1100 MHz") && says("Panorama") && !says("100–1500 MHz"));
+    espectro_shot(1, "sx1262-both-bands");
+    os_modal_close();
+    os_app_open("launcher");
+    settle(50);
+    if (kbd_was) {
+        setenv("AETHER_KEYBOARD", kbd_saved, 1);
+    } else {
+        unsetenv("AETHER_KEYBOARD");
+    }
+}
+
 static void espectro_lr2021_story(void)
 {
     const char *kbd_was = getenv("AETHER_KEYBOARD");
@@ -290,7 +364,7 @@ static void espectro_lr2021_story(void)
     setenv("AETHER_KEYBOARD", "0", 1);
     os_app_open("launcher");
     settle(150);
-    step("LR2021 alone keeps Espectro on Home", os_app_hardware_present(os_app_find("espectro")));
+    step("Espectro is on Home without the keyboard", os_app_hardware_present(os_app_find("espectro")));
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "band", 0);
@@ -461,12 +535,6 @@ static void espectro_lr2021_story(void)
     audit_all_layers("espectro", "es");
     check_clipping(lv_screen_active(), "espectro");
     step("LR2021 text fits and glyphs resolve", fonts == s_audit_bad && clips == s_clip_bad);
-    setenv("AETHER_SIM_LORA", "none", 1);
-    ESPECTRO_WAIT(strcmp(os_app_current(), "espectro") != 0);
-    settle(20);
-    step("with neither radio Espectro leaves and is off Home",
-        strcmp(os_app_current(), "espectro") != 0 && !os_app_hardware_present(os_app_find("espectro")));
-    setenv("AETHER_SIM_LORA", "lr2021", 1);
     os_app_open("launcher");
     settle(50);
     if (kbd_was) {
@@ -672,6 +740,8 @@ static int run_espectro_test(void)
     }
     if (board_lora_spectrum_available()) {
         espectro_lr2021_story();
+    } else if (board_lora_sweep_available()) {
+        espectro_sx1262_story();
     }
     os_ui_set_keyboard_landscape(keyboard_was);
     os_ui_keyboard_landscape_apply(board_keyboard_attached());
