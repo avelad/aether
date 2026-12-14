@@ -22,6 +22,16 @@ list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cp
                        "../../libraries/lr2021-iq/src/lr2021_iq_dev.c"
                        "../../libraries/lr2021-iq/src/lr2021_iq_tx.c")
 list(APPEND BOARD_REQUIRES flipper_subghz rfscan_acc spec_acc)
+# ADS-B on V1's SX1262: antirez/sx1262-adsb's radio program and decoder,
+# vendored verbatim, with the measured filter responses it fits against
+# (board_sx1262_adsb.cpp). Only V1 can carry an SX1262, so only V1 builds it:
+# V2 and the AIR compile none of it.
+if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
+    set(SX_ADSB "${CMAKE_CURRENT_LIST_DIR}/../../libraries/sx1262-adsb")
+    include("${SX_ADSB}/models/assets.cmake")
+    list(APPEND BOARD_SRCS "board_sx1262_adsb.cpp" "${SX_ADSB}/main/radio.c" "${SX_ADSB}/main/sampler.c"
+                           "${SX_ADSB}/main/decoder.c" "${assets}")
+endif()
 list(APPEND BOARD_REQUIRES stsw-st25rfal002_cpp_bus_driver)
 
 idf_component_register(

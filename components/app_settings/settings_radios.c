@@ -2012,6 +2012,22 @@ static void traffic_lr_cb(lv_event_t *e)
     svc_air_set_lr((svc_air_lr_t)(intptr_t)lv_event_get_user_data(e));
 }
 
+#if SETTINGS_HAS_SX1262
+#include "app_settings_i18n_S.inc"
+
+/* settings_d(), for the strings that name the LoRa radio. */
+static const char *traffic_lr_d(int d_id, int s_id)
+{
+    if (board_lora_kind() != BOARD_LORA_SX1262) {
+        return settings_d(d_id);
+    }
+    const char *s = S_STR[os_i18n_lang()][s_id];
+    return s ? s : S_STR[OS_LANG_EN][s_id];
+}
+#else
+#define traffic_lr_d(d_id, s_id) settings_d(d_id)
+#endif
+
 void settings_traffic_detail(lv_obj_t *root)
 {
     /* Two blocks drawn alike, one per radio: a heading, the card, and the
@@ -2026,13 +2042,20 @@ void settings_traffic_detail(lv_obj_t *root)
     radio_switch(c, D_RID_BG, OS_RADIO_RID, settings_rd_rid);
     settings_hint(root, settings_d(D_RID_NOTE));
     if (lr) {
-        settings_group_head(root, settings_d(D_TRAFFIC_LR));
+        settings_group_head(root, traffic_lr_d(D_TRAFFIC_LR, S_TRAFFIC_LR));
         lv_obj_t *lc = settings_card(root);
         static const svc_air_lr_t ORDER[] = {
             SVC_AIR_LR_OFF, SVC_AIR_LR_ADSB, SVC_AIR_LR_FSK, SVC_AIR_LR_FANET};
         static const char *(*const CHECK[])(void) = {
             lr_check_off, lr_check_adsb, lr_check_fsk, lr_check_fanet};
         for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
+#if SETTINGS_HAS_SX1262
+            /* The SX1262 hears ADS-B alone (board.h). */
+            if (board_lora_kind() == BOARD_LORA_SX1262 && ORDER[i] != SVC_AIR_LR_OFF &&
+                ORDER[i] != SVC_AIR_LR_ADSB) {
+                continue;
+            }
+#endif
             lv_obj_t *row = settings_row(lc, settings_traffic_lr_name(ORDER[i]));
             lv_obj_set_clickable(row, true);
             lv_obj_add_event_cb(row, traffic_lr_cb, LV_EVENT_CLICKED, (void *)(intptr_t)ORDER[i]);
@@ -2041,7 +2064,7 @@ void settings_traffic_detail(lv_obj_t *root)
             lv_label_set_text(check, CHECK[i]());
             settings_mirror_add_text(check, CHECK[i]);
         }
-        settings_hint(root, settings_d(D_TRAFFIC_LR_NOTE));
+        settings_hint(root, traffic_lr_d(D_TRAFFIC_LR_NOTE, S_TRAFFIC_LR_NOTE));
     }
     settings_mirror_start(c);
 }

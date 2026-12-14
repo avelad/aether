@@ -7,14 +7,14 @@
  * map. So the receiver runs here until it is switched off, and the app and
  * Maps both read the one table.
  *
- * SWITCHED ON FOR THIS SESSION ONLY. The receiver borrows the LR2021 from
- * Meshtastic (board.h, "ADS-B on the LR2021"), so while it runs the mesh is
+ * SWITCHED ON FOR THIS SESSION ONLY. The receiver borrows the LoRa radio
+ * from Meshtastic (board.h, "ADS-B on the LoRa radio"), so while it runs the mesh is
  * deaf and silent. A setting that survived a reboot would silence Meshtastic
  * on a device whose owner had long forgotten why. Off at every boot; started
- * and stopped by svc_air when the LR2021's air-traffic choice is ADS-B (the
+ * and stopped by svc_air when the LoRa radio's air-traffic choice is ADS-B (the
  * app's sheet, the control-centre tile or Settings).
  *
- * IT GIVES WAY TO THE APP ON SCREEN. It claims the LR2021 in the background
+ * IT GIVES WAY TO THE APP ON SCREEN. It claims the radio in the background
  * (os_svc.h, "who has which chip"): an app that takes the radio sends it
  * waiting (SVC_ADSB_BUSY), and it listens again once the app lets go.
  *
@@ -41,10 +41,10 @@ extern "C" {
 typedef enum {
     SVC_ADSB_OFF = 0,
     SVC_ADSB_LISTENING,
-    SVC_ADSB_BUSY,          /* on, waiting: an app holds the LR2021 */
+    SVC_ADSB_BUSY,          /* on, waiting: an app holds the LoRa radio */
 } svc_adsb_state_t;
 
-/* The hardware can do it: an LR2021 is fitted and identified. */
+/* The hardware can do it: an LR2021, or V1's SX1262, fitted and identified. */
 bool svc_adsb_available(void);
 
 bool svc_adsb_start(void);

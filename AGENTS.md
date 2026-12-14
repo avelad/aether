@@ -404,6 +404,11 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   **keyboard's I2C bus, shared with its expander** (a hardware I2C port), and a
   `SetCc1101RfSwitch` that fails silently
   leaves the chip tuned behind the wrong filter, so `set_antenna()` retries.
+- **ADS-B on V1's SX1262** is antirez/sx1262-adsb, vendored verbatim in
+  `libraries/sx1262-adsb` (sync = `tools/vendor-sx1262-adsb.sh`); the seam is
+  `components/board/board_sx1262_adsb.cpp`, V1 only. Its `main/` is never on an
+  include path: `radio.c` includes its own `radio_bus.h` by quotes, and ours
+  (`components/radio_bus`) has the same name. TRAFFIC §8.7.
 - **Build all three P4 variants** after touching `board*.cpp`: the no-accessory
   branch is `#else`d out of the V1 and V2 builds, and the V1/V2 pins differ, so a
   mistake is invisible until the other variant is built. Pins that C files carry

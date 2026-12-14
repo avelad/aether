@@ -54,7 +54,7 @@ typedef struct {
 } ring_entry_t;
 /* ~6 KB of ring and ~80 KB of table (48 aircraft with their trails), taken
  * from PSRAM the first time the receiver is switched on -- never on a board
- * without an LR2021, and never on one whose owner does not use it. Not
+ * that cannot receive it, and never on one whose owner does not use it. Not
  * static: internal .bss of that size starves the boot-time DMA pool and the
  * board crash-loops (AGENTS.md, "Big static buffers"), and static PSRAM would
  * be held on every board for nothing. */
@@ -199,7 +199,7 @@ svc_adsb_state_t svc_adsb_state(void)
     if (!s_wanted) {
         return SVC_ADSB_OFF;
     }
-    /* An app on screen has the LR2021: the receiver waits and comes back. */
+    /* An app on screen has the radio: the receiver waits and comes back. */
     return board_lora_adsb_listening() ? SVC_ADSB_LISTENING : SVC_ADSB_BUSY;
 }
 
@@ -221,7 +221,7 @@ bool svc_adsb_reference(double *lat, double *lon)
 void svc_adsb_poll(uint32_t now)
 {
     (void)now;
-    /* Nothing runs where nothing listens: on a board without an LR2021, or
+    /* Nothing runs where nothing listens: on a board that cannot receive it, or
      * with the receiver off, this is one test and a return. */
     if (!s_table || (!s_wanted && __atomic_load_n(&s_head, __ATOMIC_ACQUIRE) ==
                                       __atomic_load_n(&s_tail, __ATOMIC_RELAXED))) {
