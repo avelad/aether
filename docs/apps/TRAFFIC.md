@@ -541,6 +541,17 @@ says, and on give-back the SX1262 is started again (reset, regulator,
 TCXO) before Meshtastic's configuration goes back in, because the program
 leaves it in a state the driver did not set.
 
+**Every transfer goes through two DMA buffers made once** (320 bytes each,
+internal, cache-line aligned). LILYGO's HAL builds each transaction in
+arrays on the caller's stack; the radio task's stack lands in LP RAM, which
+DMA cannot reach, so ESP-IDF would allocate an internal DMA bounce buffer
+for every transfer. With Traffic open that pool runs dry on V1: the
+allocation fails, the self-test fails, and on a read ESP-IDF's error path
+panics. Reads are clocked in whole cache lines, which the RX side requires
+(the extra bytes only read further registers); writes are sent at their own
+length. The receiver logs one line a minute, at each recalibration, with the
+captures, the filtered ones, the decoded words and the floor.
+
 **Why the decoder runs at the idle priority.** One capture took 1.8 s on
 average and 9.9 s at worst on the P4, with the 46.5 KB workspace in PSRAM
 (internal RAM was not to be had). At priority 1 that starved core 1's idle

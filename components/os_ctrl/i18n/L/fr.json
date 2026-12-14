@@ -7,7 +7,7 @@
   "L_PAUSED_AIR": "Trafic aérien en pause",
   "L_PAUSED_BOTH": "Meshtastic et trafic aérien en pause",
   "L_PAUSED_MESH": "Meshtastic en pause",
-  "L_PAUSE_BODY": "%s utilise le LR2021. Reprise à la fin.",
+  "L_PAUSE_BODY": "%s utilise le %s. Reprise à la fin.",
   "L_ROTATE": "Pivoter",
   "L_SHOT": "Capture",
   "L_SILENT": "Silencieux",

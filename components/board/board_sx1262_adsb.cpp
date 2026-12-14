@@ -60,6 +60,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 #include "sx126x.h"
 #include "sx126x/sx126x_context.h"
 #include "sx126x/sx126x_driver.h"
@@ -97,37 +98,81 @@ static int64_t now_ms(void)
 
 /* --- their radio_bus.h ---------------------------------------------------- */
 
-/* One SPI transaction under the radio's lock. Semtech's HAL splits it into a
- * command and the bytes clocked back after it; their driver wants the whole
- * exchange, so the reads it makes are sent as reads and the rest as writes. */
+/* Every exchange goes through two DMA buffers made once. Semtech's HAL builds
+ * each transaction in arrays on the caller's stack, and this task's stack
+ * lands in LP RAM, which DMA cannot reach, so ESP-IDF allocates an internal
+ * DMA bounce buffer for every transfer. With Traffic open that pool runs dry
+ * on V1: the allocation fails, writes and reads come back as radio faults,
+ * and for a read ESP-IDF's error path copies from an unset pointer and
+ * panics. Reads are clocked in whole cache lines, as the RX side requires
+ * (the extra bytes only read further registers); writes need no alignment
+ * and are sent at their own length. */
+static constexpr size_t kDmaAlign = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
+static constexpr size_t kDmaBytes = 320;      /* RADIO_SPI_BYTES, in whole lines */
+static_assert(kDmaBytes % kDmaAlign == 0 && kDmaBytes >= RADIO_SPI_BYTES, "one exchange, whole cache lines");
+static uint8_t *s_dma_tx, *s_dma_rx;
+
+static bool dma_buffers(void)
+{
+    if (!s_dma_tx) {
+        s_dma_tx = static_cast<uint8_t *>(
+            heap_caps_aligned_alloc(kDmaAlign, kDmaBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+    }
+    if (!s_dma_rx) {
+        s_dma_rx = static_cast<uint8_t *>(
+            heap_caps_aligned_alloc(kDmaAlign, kDmaBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+    }
+    return s_dma_tx && s_dma_rx;
+}
+
+/* One transfer, woken and waited on as Semtech's HAL does. A read is full
+ * duplex: the bytes clocked back during the command are the chip's status,
+ * as their driver expects. */
+static bool dma_exchange(const uint8_t *tx, uint8_t *rx, size_t n, bool read)
+{
+    auto *ctx = const_cast<usp_cpp_bus_driver::Sx126xContext *>(
+        static_cast<const usp_cpp_bus_driver::Sx126xContext *>(s_sx));
+    const size_t clocked = read ? (n + kDmaAlign - 1) & ~(kDmaAlign - 1) : n;
+    if (!ctx->initialized || clocked > kDmaBytes || !ctx->Wakeup()) {
+        return false;
+    }
+    memcpy(s_dma_tx, tx, n);
+    memset(s_dma_tx + n, 0, clocked - n);
+    if (read) {
+        if (!ctx->bus->WriteRead(s_dma_tx, s_dma_rx, clocked)) {
+            return false;
+        }
+        memcpy(rx, s_dma_rx, n);
+    } else if (!ctx->bus->Write(s_dma_tx, n)) {
+        return false;
+    }
+    return ctx->WaitWhileBusy();
+}
+
+/* One SPI transaction under the radio's lock. Their driver wants the whole
+ * exchange; reads are told apart by opcode, the rest are writes. SetSleep
+ * stays on the HAL, which keeps the chip's sleep state for its wake-up. */
 extern "C" int radio_exchange(const uint8_t *tx, uint8_t *rx, size_t n)
 {
-    size_t command = 0;
+    bool read = false;
     switch (tx[0]) {
-    case 0x1d:            /* ReadRegister: opcode, address, a status byte */
-        command = 4;
-        break;
+    case 0x1d:            /* ReadRegister */
     case 0xc0:            /* GetStatus */
     case 0x17:            /* GetDeviceErrors */
     case 0x11:            /* GetPacketType */
-        command = 1;
+        read = true;
         break;
     default:
         break;
     }
-    if (!s_sx || n < command) {
+    if (!s_sx || n == 0) {
         return RADIO_BAD_RESPONSE;
     }
     board_lora_lend_lock();
-    sx126x_hal_status_t st;
-    if (command) {
-        memset(rx, 0, n);
-        st = sx126x_hal_read(s_sx, tx, (uint16_t)command, rx + command, (uint16_t)(n - command));
-    } else {
-        st = sx126x_hal_write(s_sx, tx, (uint16_t)n, nullptr, 0);
-    }
+    const bool ok = tx[0] == 0x84 ? sx126x_hal_write(s_sx, tx, (uint16_t)n, nullptr, 0) == SX126X_HAL_STATUS_OK
+                                  : dma_exchange(tx, rx, n, read);
     board_lora_lend_unlock();
-    return st == SX126X_HAL_STATUS_OK ? 0 : RADIO_BAD_RESPONSE;
+    return ok ? 0 : RADIO_BAD_RESPONSE;
 }
 
 /* The reset line is on the XL9535, as the driver drives it. */
@@ -254,6 +299,9 @@ static int listen(void)
         board_lora_antenna() == BOARD_ANT_EXTERNAL ? "external" : "internal");
     int64_t last_armed = now_ms();
     int64_t calibrated = last_armed;
+    uint32_t minute_d = s_detections;
+    uint32_t minute_f = s_filtered;
+    uint32_t minute_w = s_words;
     while (!s_stop && !board_lora_lend_yield_wanted()) {
         vTaskDelay(1);
         uint8_t state = 0;
@@ -289,6 +337,13 @@ static int listen(void)
                 return err;
             }
             calibrated = now_ms();
+            /* One line a recalibration, so a field test can be followed. */
+            ESP_LOGI(TAG, "minute: %lu captures, %lu filtered, %lu words, floor %.1f dBm",
+                (unsigned long)(s_detections - minute_d), (unsigned long)(s_filtered - minute_f),
+                (unsigned long)(s_words - minute_w), -c.floor / 2.0);
+            minute_d = s_detections;
+            minute_f = s_filtered;
+            minute_w = s_words;
         }
         last_armed = now_ms();
     }
@@ -366,6 +421,10 @@ bool sx1262_adsb_start(board_adsb_sink sink, void *ctx)
     /* The decoder is made the first time and kept: decoder_init() has no
      * inverse. It starts itself on its own task, because its self-test
      * decodes a waveform and this is called from the UI. */
+    if (!dma_buffers()) {
+        ESP_LOGE(TAG, "no DMA memory for the SX1262 reads");
+        return false;
+    }
     if (!s_captures) {
         s_sink_lock = xSemaphoreCreateMutex();
         s_captures = xQueueCreateWithCaps(kQueue, sizeof(Capture), MALLOC_CAP_SPIRAM);
