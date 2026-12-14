@@ -57,10 +57,11 @@ of board, radio and accessory carries is the table in the
 | AIR | [Infrared](#infrared) | microSD; AIR only |
 | 23 | [Sub-GHz](#sub-ghz) | keyboard accessory or an LR2021 |
 | 24 | [Espectro](#espectro) | keyboard accessory or an LR2021 |
-| 25 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
-| 26 | [Updates](#updates) | — |
-| 27 | [Settings](#settings) | — |
-| 28 | [Power](#power) | — |
+| 25 | [2048](#2048) | microSD (an external app) |
+| 26 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
+| 27 | [Updates](#updates) | — |
+| 28 | [Settings](#settings) | — |
+| 29 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -874,6 +875,31 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
 (LR2021 only).
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [ESPECTRO.md](ESPECTRO.md).
+
+## 2048
+
+![2048 in portrait](../images/apps/2048-portrait.png)
+![2048 in landscape](../images/apps/2048-landscape.png)
+
+The sliding-tile number game, and the app SDK's example game.
+
+**What it does**
+- A 4 × 4 board played by swiping on it: tiles slide to the edge, equal ones
+  merge once per swipe, and each merge adds its value to the score.
+- Keeps the best score, says when 2048 is reached (keep going or start again)
+  and when no move is left; Undo takes back one move.
+- Keeps the game on the card (`/sdcard/appdata/2048/`), so it resumes where it
+  was left, after a restart too.
+
+**What it does not do**
+- Animate the slide: tiles appear in their new places.
+- Take the keyboard accessory's arrow keys.
+- Count a slow drag: a swipe is LVGL's gesture, which needs a brisk movement.
+
+**Needs** the card. All boards.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design** [2048.md](2048.md).
 
 ## Walkie Talkie
 

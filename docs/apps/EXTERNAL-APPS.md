@@ -28,6 +28,13 @@ or, while it is being written, as a directory of the same files, unsigned:
     icon.png        optional: its mark, white on transparency, up to 96 px
 ```
 
+and what an app keeps — saves, settings, anything it makes — goes in a
+directory of its own, apart from its code (§11):
+
+```
+/sdcard/appdata/<id>/
+```
+
 The file's or directory's name is the app's id and must match the manifest's.
 Aether reads every package's and directory's manifest under `/sdcard/apps` at
 boot, after the built-in apps register, and sorts the card's apps by id. When
@@ -180,9 +187,12 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.0**, 277 names: LVGL, the C library subset an app needs,
-FreeRTOS tasks, queues and delays, NVS, `os_notify_post`, the wake lock, the
-board queries behind §6 and the compiler's arithmetic helpers. A minor version
+The API is **1.1**, 283 names: LVGL, the C library subset an app needs,
+FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
+`os_notify_post`, the wake lock, the board queries behind §6 and the
+compiler's arithmetic helpers. 1.1 added `os_appdata_write`, `_read`,
+`_remove` and `_path`, `lv_obj_set_gesture_bubble` (a board an app swipes on
+must keep the shade's gesture, APP-PATTERN §4) and `aether_display_48`. A minor version
 adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
@@ -295,6 +305,11 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - open files and NVS handles;
 - wake locks.
 
+**NVS is the app's id only.** `nvs_open` from an app opens the namespace
+named exactly as its id and refuses every other, so an app cannot read or
+overwrite the firmware's (`wifi`, `appload`, a service's). An id longer than
+NVS's 15 characters has no namespace; its data goes on the card (§11).
+
 When the app closes, after its `on_destroy` and after its screen is cleared,
 whatever it did not release is released, in an order that stops its tasks
 first, and logged. One app runs at a time, so up to 16 tasks, 32 queues,
@@ -336,15 +351,19 @@ The simulator trusts, besides `trusted_keys.txt`, the keys in
 `AETHER_SIM_APP_KEYS` (hex, comma-separated), so a test can sign packages with
 a key of its own.
 
-`test/host/run_appload_ui.py` builds four directories from `test/apps/probe`
-into a scratch card:
+`test/host/run_appload_ui.py` builds directories from `test/apps/probe`,
+`apps/2048` and `apps/walkie` into a scratch card:
 
-- **probe** leaks one of everything it can;
+- **probe** leaks one of everything it can, writes and reads its data file,
+  tries a name outside its directory, and opens its own NVS namespace and the
+  firmware's;
 - **missing** imports a name outside the API;
 - **newer** asks for API 1.9;
 - **older** is built for API 0.9, an older major;
 - **crasher** is the target of the safe-mode pass, which starts with
   `AETHER_SIM_RESET_REASON=panic` and the opening mark left for it;
+- **2048**, the published game, built from its own sources and strings;
+- **walkie**, with settings an older Walkie left in NVS;
 
 and three packages of the probe:
 
@@ -359,7 +378,16 @@ It then checks, on both panels and in both orientations:
 - that the signed package opens, with the icon from inside it, and its leaks
   are released;
 - each refusal screen, the two signature ones included;
-- the paused screen and Open anyway.
+- the paused screen and Open anyway;
+- that the probe's data lands in its own directory with no side files, that
+  the escaping name and the firmware's NVS namespace are refused, and that
+  each app's directory is its own;
+- the Store's uninstall: no box for an app without data, the box unticked by
+  default, ticked removes the package and its data, unticked keeps the data;
+- that Walkie's NVS settings reach its data file byte for byte and leave NVS;
+- that swipes on 2048's board move the tiles and never open the shade, that
+  Undo restores the previous board, and that the game is on the card and
+  resumes when it opens again.
 
 ## 10. Measured (V1)
 
@@ -372,3 +400,46 @@ It then checks, on both panels and in both orientations:
 | Crash while opening | A store to address 0: the board restarted, the app came back paused, and its screen offered Open anyway |
 | Walkie (47.5 KB ELF, 49.5 KB package) | Loaded in 78–82 ms; receives on the LR2021 with Meshtastic paused; three opens and closes left the internal heap unchanged and nothing to release |
 | Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |
+
+## 11. An app's data
+
+`os_appdata.h` gives an app its own directory on the card,
+`/sdcard/appdata/<id>/`. The loader supplies the id of the app that is
+running, so the functions reach that directory and no other, and they fail
+when no card app runs.
+
+| Call | What it does |
+|---|---|
+| `os_appdata_write(name, data, len)` | Replaces a whole file, atomically |
+| `os_appdata_read(name, out, max)` | Reads a whole file; its length, or -1 |
+| `os_appdata_remove(name)` | Deletes a file and its side files |
+| `os_appdata_path(name, out, cap)` | The full path, directory created, for `fopen` |
+
+**Names** are 1 to 63 characters of `[a-z0-9._-]`, with at most one `/` for a
+subdirectory; never a leading `.`, `..`, or a `.tmp` or `.bak` ending. Lower
+case only, because FAT folds case.
+
+**The replace survives a cut.** FatFs's `f_rename` refuses an existing
+target (`FR_EXIST`), so writing a `.tmp` and renaming it over the file does
+not work on the card. The write moves the old file aside instead:
+
+1. write `<name>.tmp`, flush, `fsync`, close;
+2. if `<name>` exists: remove `<name>.bak`, rename `<name>` to `<name>.bak`;
+3. rename `<name>.tmp` to `<name>`;
+4. remove `<name>.bak`.
+
+A read takes `<name>`, or `<name>.bak` when `<name>` is missing — the state a
+cut between steps 2 and 3 leaves. A cut anywhere else leaves `<name>` whole,
+old or new. `test/host/test_appdata.c` checks each state, set up by hand, with
+POSIX `rename` and with one that refuses an existing target as FatFs does; the
+plain `.tmp`-and-rename write fails the second.
+
+**Each call is card I/O on the calling task.** Write on a change that matters
+(a game ends, the app closes), not on every frame.
+
+**Data outlives the code.** Replacing a package keeps the directory, so an
+update finds its files (a version byte in them is the app's way to change
+format). The Store's uninstall offers to delete the data too, unchecked by
+default, and Settings → Storage counts the directory under App data. The web
+page's Apps tab removes only the package; Files shows `appdata/` like any
+other directory.

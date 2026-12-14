@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Run os_appload in the simulator against apps built from test/apps/probe.
 
-A scratch card gets four development directories -- probe (leaks a timer, a
-task, a block, a file and a top-layer object), missing (imports a name outside
-the API), newer (asks for API 1.9) and crasher -- and three packages: signed
+A scratch card gets development directories -- probe (leaks a timer, a task,
+a block, a file and a top-layer object, and checks its data file and NVS),
+missing (imports a name outside the API), newer (asks for API 1.9), older,
+crasher, 2048 (played by swipes) and Walkie (its NVS settings moved to the
+card), built from apps/ -- and three packages: signed
 (by a key the simulator is told to trust), tampered (one byte of its code
 changed after signing) and stranger (signed by a key it does not trust). A second run leaves the "opening" mark for
 crasher with a panic reset reason, as a crash while opening it would, and
@@ -29,8 +31,8 @@ subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Deb
 subprocess.run(['cmake', '--build', 'sim/build', '-j', '4'], cwd=root, check=True)
 probe = root / 'test/apps/probe'
 manifest = json.loads((probe / 'manifest.json').read_text())
-apps = {'probe': ([], 'Probe', '1.0'), 'missing': (['-D', 'PROBE_MISSING'], 'Missing', '1.0'),
-        'newer': ([], 'Newer', '1.9'), 'older': ([], 'Older', '0.9'), 'crasher': ([], 'Crasher', '1.0')}
+apps = {'probe': ([], 'Probe', '1.1'), 'missing': (['-D', 'PROBE_MISSING'], 'Missing', '1.1'),
+        'newer': ([], 'Newer', '1.9'), 'older': ([], 'Older', '0.9'), 'crasher': ([], 'Crasher', '1.1')}
 
 for panel in ('tft', 'amoled'):
     with tempfile.TemporaryDirectory(prefix='aether-appload-') as temporary:
@@ -45,6 +47,16 @@ for panel in ('tft', 'amoled'):
             m = dict(manifest, id=app, api=api, name={'en': name, 'es': 'Sonda' if app == 'probe' else name})
             (d / 'manifest.json').write_text(json.dumps(m))
             shutil.copy(probe / 'icon.png', d / 'icon.png')
+        # 2048 and Walkie, as published: their own sources, strings and
+        # manifests.
+        for app in ('2048', 'walkie'):
+            d = card / 'apps' / app
+            d.mkdir(parents=True)
+            subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
+                            *sorted(str(p) for p in (root / 'apps' / app / 'src').glob('*.c')),
+                            '--i18n', str(root / 'apps' / app / 'i18n'), '--api', '1.1'], cwd=root, check=True)
+            for f in ('manifest.json', 'icon.png'):
+                shutil.copy(root / 'apps' / app / f, d / f)
         trusted, stranger = os.urandom(32), os.urandom(32)
         probe_so = (card / 'apps/probe/app.so').read_bytes()
         icon = (probe / 'icon.png').read_bytes()
@@ -56,9 +68,13 @@ for panel in ('tft', 'amoled'):
                 data[len(data) // 2] ^= 1  # in app.so
             (card / 'apps' / f'{app}.aeapp').write_bytes(bytes(data))
         for safe in (False, True):
-            nvs = 'setup\tdone\ti\t1\n' + ('appload\topening\ts\tcrasher\n' if safe else '')
+            # Settings a Walkie that kept them in NVS left behind.
+            walkie = ''.join(f'walkie\t{k}\ti\t{v}\n' for k, v in (('ch', 5), ('ctcss', 12), ('sq', 4), ('pwr', 1),
+                                                                     ('tmo', 180), ('roger', 1), ('latch', 1),
+                                                                     ('notice', 1)))
+            nvs = 'setup\tdone\ti\t1\n' + walkie + ('appload\topening\ts\tcrasher\n' if safe else '')
             (folder / 'sim_nvs.txt').write_text(nvs)
-            env = dict(os.environ, SDL_VIDEODRIVER='dummy', AETHER_SIM_SD=str(card),
+            env = dict(os.environ, SDL_VIDEODRIVER='dummy', AETHER_SIM_SD=str(card), AETHER_SIM_LORA='lr2021',
                        AETHER_SIM_STORE=str(folder / 'store'),
                        AETHER_SIM_APP_KEYS=aeapp.secret_to_public(trusted).hex())
             env.pop('AETHER_SIM_RESET_REASON', None)

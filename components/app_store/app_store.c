@@ -597,6 +597,7 @@ static char s_shelf[STORE_CAT_WORD]; /* "" is All */
 static bool s_installed_tab;          /* the Installed tab, not the catalogue */
 static char s_remove_id[STORE_CAT_ID]; /* the app the confirmation asks about */
 static bool s_remove_failed;
+static lv_obj_t *s_remove_data; /* "also delete its data", when it has any */
 static lv_obj_t *s_glyph[MAX_APPS];
 
 /* The detail view: which app, and what the tick rewrites in place. */
@@ -958,14 +959,22 @@ static int installed_count(void)
 static void modal_close_cb(lv_event_t *e)
 {
     (void)e;
+    s_remove_data = NULL;
     os_modal_close();
 }
 
 static void remove_cb(lv_event_t *e)
 {
     (void)e;
+    /* Read before closing: the box is deleted with the modal. */
+    const bool data = s_remove_data && lv_obj_has_state(s_remove_data, LV_STATE_CHECKED);
+    s_remove_data = NULL;
     os_modal_close();
     s_remove_failed = !os_appload_remove(s_remove_id);
+    /* Data only once the app is gone: a failed uninstall keeps both. */
+    if (!s_remove_failed && data) {
+        s_remove_failed = !os_appload_remove_data(s_remove_id);
+    }
     build();
 }
 
@@ -998,6 +1007,18 @@ static void ask_remove_cb(lv_event_t *e)
     snprintf(buf, sizeof buf, T(A_UNINSTALL_Q), info.name ? info.name : id);
     wrap(card, buf, &aether_font_32, C_TEXT);
     wrap(card, T(A_UNINSTALL_HINT), &aether_font_20, C_MUTED);
+    /* Off by default: what someone made in an app outlives a reinstall
+     * unless they say otherwise (os_appdata.h). */
+    s_remove_data = NULL;
+    if (os_appload_data_exists(id)) {
+        s_remove_data = lv_checkbox_create(card);
+        lv_checkbox_set_text(s_remove_data, T(A_UNINSTALL_DATA));
+        lv_obj_set_width(s_remove_data, lv_pct(100));
+        /* A 96 px target with its text in the middle, not at the top. */
+        lv_obj_set_style_pad_ver(s_remove_data, (OS_ROW_MIN - 36) / 2, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_remove_data, &aether_font_26, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_remove_data, lv_color_hex(C_TEXT), LV_PART_MAIN);
+    }
     lv_obj_t *r = row(card, OS_TOUCH_GAP);
     modal_button(r, T(A_CANCEL), C_LINE, C_LINK, modal_close_cb);
     modal_button(r, T(A_UNINSTALL), C_RED, 0xffffff, remove_cb);

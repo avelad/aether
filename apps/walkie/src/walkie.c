@@ -21,6 +21,7 @@
 #include "board_walkie.h"
 #include "lvgl.h"
 #include "nvs.h"
+#include "os_appdata.h"
 #include "os_audio.h"
 #include "os_core.h"
 #include "os_haptic.h"
@@ -76,7 +77,16 @@ static const int SQUELCHES[] = {0, 3, 5, 8};
 
 /* --------------------------------------------------------------- settings */
 
-static void settings_load(void)
+/* The settings file on the card (os_appdata.h): a version byte and one byte
+ * a field, the timeout in two (little-endian). A file of another version is
+ * ignored and the defaults stand. */
+#define SETTINGS_FILE    "settings"
+#define SETTINGS_VERSION 1
+#define SETTINGS_LEN     11
+
+static const char *const NVS_KEYS[] = {"ch", "ctcss", "sq", "pwr", "tmo", "roger", "latch", "notice"};
+
+static void settings_defaults(void)
 {
     s_cfg.channel = 1;
     s_cfg.ctcss = 0;
@@ -86,55 +96,116 @@ static void settings_load(void)
     s_cfg.roger = false;
     s_latch = false;
     s_notice_ok = false;
+}
 
-    nvs_handle_t h;
-    if (nvs_open("walkie", NVS_READONLY, &h) != ESP_OK) {
-        return;
-    }
-    int32_t v;
-    if (nvs_get_i32(h, "ch", &v) == ESP_OK && v >= 1 && v <= WALKIE_CHANNELS) {
-        s_cfg.channel = (int)v;
-    }
-    if (nvs_get_i32(h, "ctcss", &v) == ESP_OK && v >= 0 && v <= WALKIE_CTCSS_TONES) {
-        s_cfg.ctcss = (int)v;
-    }
-    if (nvs_get_i32(h, "sq", &v) == ESP_OK && v >= 0 && v <= 9) {
-        s_cfg.squelch = (int)v;
-    }
-    if (nvs_get_i32(h, "pwr", &v) == ESP_OK && v >= 0 && v <= 2) {
-        s_cfg.power = (int)v;
-    }
-    if (nvs_get_i32(h, "tmo", &v) == ESP_OK && v >= 0 && v <= 600) {
-        s_cfg.timeout_s = (int)v;
-    }
-    if (nvs_get_i32(h, "roger", &v) == ESP_OK) {
+/* Each value is range-checked wherever it came from: a file someone edited,
+ * or an NVS key an older Walkie wrote. */
+static void settings_set(int key, int32_t v)
+{
+    switch (key) {
+    case 0:
+        if (v >= 1 && v <= WALKIE_CHANNELS) {
+            s_cfg.channel = (int)v;
+        }
+        break;
+    case 1:
+        if (v >= 0 && v <= WALKIE_CTCSS_TONES) {
+            s_cfg.ctcss = (int)v;
+        }
+        break;
+    case 2:
+        if (v >= 0 && v <= 9) {
+            s_cfg.squelch = (int)v;
+        }
+        break;
+    case 3:
+        if (v >= 0 && v <= 2) {
+            s_cfg.power = (int)v;
+        }
+        break;
+    case 4:
+        if (v >= 0 && v <= 600) {
+            s_cfg.timeout_s = (int)v;
+        }
+        break;
+    case 5:
         s_cfg.roger = v != 0;
-    }
-    if (nvs_get_i32(h, "latch", &v) == ESP_OK) {
+        break;
+    case 6:
         s_latch = v != 0;
-    }
-    if (nvs_get_i32(h, "notice", &v) == ESP_OK) {
+        break;
+    case 7:
         s_notice_ok = v != 0;
+        break;
+    default:
+        break;
     }
-    nvs_close(h);
 }
 
 static void settings_save(void)
 {
+    const uint8_t b[SETTINGS_LEN] = {
+        SETTINGS_VERSION,
+        (uint8_t)s_cfg.channel,
+        (uint8_t)s_cfg.ctcss,
+        (uint8_t)s_cfg.squelch,
+        (uint8_t)s_cfg.power,
+        (uint8_t)(s_cfg.timeout_s & 0xff),
+        (uint8_t)(s_cfg.timeout_s >> 8),
+        (uint8_t)s_cfg.roger,
+        (uint8_t)s_latch,
+        (uint8_t)s_notice_ok,
+        0,
+    };
+    os_appdata_write(SETTINGS_FILE, b, sizeof b);
+}
+
+/* Walkie 1.0 kept its settings in NVS namespace "walkie". Read once, moved to
+ * the card, and erased only after the file is written. True when there were
+ * any. */
+static bool settings_from_nvs(void)
+{
     nvs_handle_t h;
     if (nvs_open("walkie", NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    bool any = false;
+    for (int i = 0; i < (int)(sizeof NVS_KEYS / sizeof *NVS_KEYS); i++) {
+        int32_t v;
+        if (nvs_get_i32(h, NVS_KEYS[i], &v) == ESP_OK) {
+            settings_set(i, v);
+            any = true;
+        }
+    }
+    if (any) {
+        settings_save();
+        uint8_t check[SETTINGS_LEN];
+        if (os_appdata_read(SETTINGS_FILE, check, sizeof check) == SETTINGS_LEN) {
+            for (int i = 0; i < (int)(sizeof NVS_KEYS / sizeof *NVS_KEYS); i++) {
+                nvs_erase_key(h, NVS_KEYS[i]);
+            }
+            nvs_commit(h);
+        }
+    }
+    nvs_close(h);
+    return any;
+}
+
+static void settings_load(void)
+{
+    settings_defaults();
+    uint8_t b[SETTINGS_LEN];
+    if (os_appdata_read(SETTINGS_FILE, b, sizeof b) == SETTINGS_LEN && b[0] == SETTINGS_VERSION) {
+        for (int i = 0; i < 4; i++) {
+            settings_set(i, b[1 + i]);
+        }
+        settings_set(4, b[5] | (b[6] << 8));
+        for (int i = 5; i < 8; i++) {
+            settings_set(i, b[2 + i]);
+        }
         return;
     }
-    nvs_set_i32(h, "ch", s_cfg.channel);
-    nvs_set_i32(h, "ctcss", s_cfg.ctcss);
-    nvs_set_i32(h, "sq", s_cfg.squelch);
-    nvs_set_i32(h, "pwr", s_cfg.power);
-    nvs_set_i32(h, "tmo", s_cfg.timeout_s);
-    nvs_set_i32(h, "roger", s_cfg.roger);
-    nvs_set_i32(h, "latch", s_latch);
-    nvs_set_i32(h, "notice", s_notice_ok);
-    nvs_commit(h);
-    nvs_close(h);
+    settings_from_nvs();
 }
 
 /* ----------------------------------------------------------------- strings */

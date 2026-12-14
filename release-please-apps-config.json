@@ -53,6 +53,17 @@
     }
   ],
   "packages": {
+    "apps/2048": {
+      "component": "app-2048",
+      "initial-version": "0.1.0",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "manifest.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    },
     "apps/walkie": {
       "component": "app-walkie",
       "initial-version": "1.0.0",

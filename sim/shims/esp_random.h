@@ -19,9 +19,16 @@ static inline void esp_fill_random(void *buf, size_t len)
     arc4random_buf(buf, len);
 }
 
+/* An app from the card (built with tools/apps/build-app.py, which defines
+ * AETHER_APP_API_MAJOR) imports esp_random from the API, as on the device;
+ * the simulator exports it (appload_sim.c). Everything else inlines it. */
+#ifdef AETHER_APP_API_MAJOR
+uint32_t esp_random(void);
+#else
 static inline uint32_t esp_random(void)
 {
     uint32_t v;
     arc4random_buf(&v, sizeof v);
     return v;
 }
+#endif

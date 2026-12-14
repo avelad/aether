@@ -550,6 +550,11 @@ It is not a substitute for looking: run
 
 ## 6. Persistence
 
+An app from the card keeps its data in its own directory on the card, through
+`os_appdata.h` ([EXTERNAL-APPS §11](apps/EXTERNAL-APPS.md)): whole files,
+replaced atomically, kept across updates. NVS is open to it only under its
+own id. What follows is for built-in apps.
+
 Small settings go in NVS under a namespace named after the app:
 
 ```c

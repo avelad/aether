@@ -1,0 +1,19 @@
+{
+  "id": "2048",
+  "version": "0.1.0",
+  "api": "1.1",
+  "name": {
+    "en": "2048"
+  },
+  "description": {
+    "en": "Slide the tiles, merge equal numbers and reach 2048. Your game is kept on the card.",
+    "es": "Desliza las fichas, une números iguales y llega a 2048. Tu partida se guarda en la tarjeta.",
+    "fr": "Faites glisser les tuiles, fusionnez les nombres égaux et atteignez 2048. La partie reste sur la carte.",
+    "de": "Steine schieben, gleiche Zahlen verbinden, 2048 erreichen. Das Spiel bleibt auf der Karte.",
+    "it": "Fai scorrere le tessere, unisci i numeri uguali e arriva a 2048. La partita resta sulla scheda.",
+    "pt": "Deslize as peças, junte números iguais e chegue a 2048. O jogo fica guardado no cartão."
+  },
+  "color": "#f5c542",
+  "category": "games",
+  "requires": []
+}

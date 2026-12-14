@@ -74,6 +74,11 @@ typedef struct {
 bool appload_track_begin(void);
 void appload_track_end(appload_leftovers_t *out);
 
+/* --- the running app (os_appload.c) -------------------------------------- */
+
+/* The id of the card app whose code is loaded, or NULL. */
+const char *appload_running_id(void);
+
 /* --- export table (generated from sdk/api_symbols.csv) -------------------- */
 
 /* The capabilities present on this board, as a JSON array of names. */

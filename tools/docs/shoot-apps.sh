@@ -77,6 +77,7 @@ APPS=(
   "infrared|AETHER_SIM_BOARD=air||p l"
   "subghz|AETHER_KEYBOARD=1||p l"
   "espectro|AETHER_KEYBOARD=1 AETHER_SCAN_FEED=$FEEDS/espectro.txt||p l"
+  "2048|||p l"
   "walkie|AETHER_SIM_LORA=lr2021|I understand|p l"
   "updates|||p l"
   "settings|||p l"

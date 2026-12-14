@@ -1,0 +1,10 @@
+{
+  "T_BEST": "Record",
+  "T_HINT": "Glissez sur le plateau pour déplacer les tuiles",
+  "T_KEEP": "Continuer",
+  "T_NEW": "Nouvelle partie",
+  "T_OVER": "Plus aucun coup possible",
+  "T_SCORE": "Score",
+  "T_UNDO": "Annuler",
+  "T_WIN": "Vous avez atteint 2048 !"
+}

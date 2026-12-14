@@ -1,5 +1,9 @@
 /* --test-appload: os_appload with real apps on the card.
  *
+ * 2048 is the published game, built from apps/2048: it is played with
+ * synthetic swipes, which must move the tiles without opening the shade, and
+ * its game must come back from the card when it is opened again.
+ *
  * test/host/run_appload_ui.py builds test/apps/probe as host shared objects
  * into a scratch card -- probe (leaks one of everything it can), missing
  * (imports a name outside the API), newer (asks for API 1.9), older (built
@@ -10,6 +14,9 @@
  * loader reports about itself. */
 
 #include <dlfcn.h>
+#include <sys/stat.h>
+
+#include "os_appdata.h"
 
 /* Timers whose callback is an app's code: Home's own timers come and go, so a
  * plain count says nothing. appload_sim.c loads each app from /tmp/aether-app-*. */
@@ -34,6 +41,265 @@ static void appload_shot(const char *name)
         snprintf(path, sizeof(path), "%s/%s.bmp", directory, name);
         step("write appload screenshot", os_ui_sim_screenshot(path));
     }
+}
+
+/* --- 2048 ------------------------------------------------------------------ */
+
+/* The board: the tiles' parent, found from a tile's number. A new game
+ * starts with two tiles, each a 2 or a 4. */
+static lv_obj_t *game_board(void)
+{
+    static const char *const START[] = {"2", "4", "8", "16", "32", "64", "128"};
+    for (size_t i = 0; i < sizeof START / sizeof *START; i++) {
+        lv_obj_t *l = sg_find(lv_screen_active(), START[i]);
+        if (l && lv_obj_get_parent(l) && lv_obj_get_child_count(lv_obj_get_parent(lv_obj_get_parent(l))) >= 16) {
+            return lv_obj_get_parent(lv_obj_get_parent(l));
+        }
+    }
+    return NULL;
+}
+
+/* The sixteen numbers, row by row, "." for an empty cell. */
+static void game_cells(char *out, size_t cap)
+{
+    out[0] = '\0';
+    lv_obj_t *b = game_board();
+    for (uint32_t i = 0; b && i < 16; i++) {
+        lv_obj_t *label = lv_obj_get_child(lv_obj_get_child(b, (int32_t)i), 0);
+        const char *t = label ? lv_label_get_text(label) : "";
+        const size_t n = strlen(out);
+        snprintf(out + n, cap - n, "%s,", t[0] ? t : ".");
+    }
+}
+
+/* A finger dragged across the middle of the board, at a swipe's speed. */
+static void game_swipe(lv_dir_t dir)
+{
+    lv_obj_t *b = game_board();
+    if (!b) {
+        return;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(b, &a);
+    const int cx = (a.x1 + a.x2) / 2;
+    const int cy = (a.y1 + a.y2) / 2;
+    const int r = (a.x2 - a.x1) / 3;
+    const int dx = dir == LV_DIR_LEFT ? -r : dir == LV_DIR_RIGHT ? r : 0;
+    const int dy = dir == LV_DIR_TOP ? -r : dir == LV_DIR_BOTTOM ? r : 0;
+    os_ui_sim_touch(cx - dx, cy - dy, true);
+    settle(4);
+    for (int s = 1; s <= 8; s++) {
+        os_ui_sim_touch(cx - dx + 2 * dx * s / 8, cy - dy + 2 * dy * s / 8, true);
+        settle(1);
+    }
+    os_ui_sim_touch(cx + dx, cy + dy, false);
+    settle(20);
+}
+
+/* Inside the display, not clipped below the fold. */
+static bool appload_visible(const char *text)
+{
+    lv_obj_t *o = sg_find(lv_screen_active(), text);
+    if (!o) {
+        return false;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    return a.y2 <= lv_display_get_vertical_resolution(NULL) && a.x2 <= lv_display_get_horizontal_resolution(NULL);
+}
+
+static void appload_2048(uint32_t top)
+{
+    remove("/sdcard/appdata/2048/game");
+    os_app_open("2048");
+    settle(60);
+    step("2048 opens", !strcmp(os_app_current(), "2048"));
+    step("2048 draws a board with two tiles", game_board() != NULL);
+    step("2048: score, best and hint", sg_find(lv_screen_active(), "Score") && sg_find(lv_screen_active(), "Best") &&
+                                           sg_find(lv_screen_active(), "Swipe on the board to move the tiles"));
+    step("2048: New game and Undo on screen", appload_visible("New game") && appload_visible("Undo"));
+    appload_shot("2048");
+
+    /* A swipe down on the board is the game's, not the shade's. */
+    char before[128];
+    char after[128];
+    bool moved = false;
+    bool shade = false;
+    static const lv_dir_t DIRS[] = {LV_DIR_BOTTOM, LV_DIR_LEFT, LV_DIR_TOP, LV_DIR_RIGHT};
+    for (int round = 0; round < 3; round++) {
+        for (size_t i = 0; i < sizeof DIRS / sizeof *DIRS; i++) {
+            game_cells(before, sizeof before);
+            game_swipe(DIRS[i]);
+            game_cells(after, sizeof after);
+            moved = moved || strcmp(before, after) != 0;
+            shade = shade || lv_obj_get_child_count(lv_layer_top()) != top;
+        }
+    }
+    step("2048: swipes move the tiles", moved);
+    step("2048: no swipe opened the shade", !shade);
+    appload_shot("2048-played");
+
+    /* Undo puts back the board before the last move. */
+    bool undone = false;
+    for (size_t i = 0; i < sizeof DIRS / sizeof *DIRS && !undone; i++) {
+        game_cells(before, sizeof before);
+        game_swipe(DIRS[i]);
+        game_cells(after, sizeof after);
+        if (strcmp(before, after) != 0) {
+            sg_click("Undo");
+            settle(20);
+            game_cells(after, sizeof after);
+            undone = !strcmp(before, after);
+            break;
+        }
+    }
+    step("2048: Undo restores the last board", undone);
+
+    /* Leaving keeps the game on the card, and opening resumes it. */
+    game_cells(before, sizeof before);
+    os_app_home();
+    settle(60);
+    struct stat st;
+    step("2048: the game is saved on the card", stat("/sdcard/appdata/2048/game", &st) == 0 && st.st_size == 26);
+    os_app_open("2048");
+    settle(60);
+    game_cells(after, sizeof after);
+    step("2048: the game resumes where it was left", !strcmp(before, after));
+    os_i18n_set_lang(OS_LANG_ES);
+    os_app_home();
+    settle(30);
+    os_app_open("2048");
+    settle(60);
+    step("2048: Spanish strings", sg_find(lv_screen_active(), "Nueva partida") != NULL);
+    appload_shot("2048-es");
+    os_i18n_set_lang(OS_LANG_EN);
+    os_app_home();
+    settle(60);
+}
+
+/* --- the Store's uninstall, with and without the app's data ------------------ */
+
+static void appload_tap(lv_obj_t *o)
+{
+    while (o && !lv_obj_is_clickable(o)) {
+        o = lv_obj_get_parent(o);
+    }
+    if (o) {
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 30);
+    }
+}
+
+/* The Uninstall pill on the Installed row whose name is `name`. */
+static lv_obj_t *store_uninstall_of(const char *name)
+{
+    lv_obj_t *label = sg_find(lv_screen_active(), name);
+    for (lv_obj_t *row = label; row; row = lv_obj_get_parent(row)) {
+        lv_obj_t *u = sg_find(row, "Uninstall");
+        if (u) {
+            return u;
+        }
+    }
+    return NULL;
+}
+
+/* A checkbox draws its own text, so it is found by class and text. */
+static lv_obj_t *appload_checkbox(lv_obj_t *o, const char *text)
+{
+    if (lv_obj_check_type(o, &lv_checkbox_class) && !strcmp(lv_checkbox_get_text(o), text)) {
+        return o;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *found = appload_checkbox(lv_obj_get_child(o, (int32_t)i), text);
+        if (found) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+static void appload_store(void)
+{
+    struct stat st;
+    os_app_open("signed"); /* writes its data file again */
+    settle(60);
+    os_app_home();
+    settle(60);
+    mkdir("/sdcard/appdata/stranger", 0777);
+    FILE *f = fopen("/sdcard/appdata/stranger/keep", "w");
+    if (f) {
+        fputs("x", f);
+        fclose(f);
+    }
+
+    os_app_open("store");
+    /* The catalogue's answer rebuilds the screen; tap once it has come. */
+    for (int i = 0; i < 600 && sg_contains(lv_screen_active(), "Loading"); i++) {
+        settle(1);
+    }
+    settle(30);
+    char tab[32];
+    lv_obj_t *t = sg_contains(lv_screen_active(), "Installed (");
+    snprintf(tab, sizeof tab, "%s", t ? lv_label_get_text(t) : "Installed");
+    sg_click(tab);
+    settle(30);
+
+    appload_tap(store_uninstall_of("Tampered"));
+    step("store: no data, no delete-data box", sg_find(lv_layer_top(), "Uninstall Tampered?") &&
+                                                  !appload_checkbox(lv_layer_top(), "Also delete its saved data"));
+    sg_click("Cancel");
+    settle(30);
+
+    appload_tap(store_uninstall_of("Signed"));
+    lv_obj_t *box = appload_checkbox(lv_layer_top(), "Also delete its saved data");
+    step("store: an app with data offers to delete it", box != NULL);
+    appload_shot("store-uninstall");
+    appload_tap(box);
+    step("store: ticking the box checks it", box && lv_obj_has_state(box, LV_STATE_CHECKED));
+    sg_click("Uninstall");
+    settle(60);
+    step("store: uninstalled", !os_appload_installed("signed", NULL, 0));
+    step("store: and its data deleted", stat("/sdcard/appdata/signed", &st) != 0);
+
+    appload_tap(store_uninstall_of("Stranger"));
+    box = appload_checkbox(lv_layer_top(), "Also delete its saved data");
+    step("store: the box starts unticked", box && !lv_obj_has_state(box, LV_STATE_CHECKED));
+    sg_click("Uninstall");
+    settle(60);
+    step("store: unticked keeps the data", !os_appload_installed("stranger", NULL, 0) &&
+                                              stat("/sdcard/appdata/stranger/keep", &st) == 0);
+    os_app_home();
+    settle(60);
+}
+
+/* Walkie's settings, left in NVS by a Walkie that kept them there
+ * (run_appload_ui.py), move to its data file the first time it opens. The
+ * expected file is the format in WALKIE.md §9 written out by hand: version 1,
+ * channel 5, code 12, squelch 4, power 1, time-out 180 (two bytes), roger,
+ * latch and notice on, a spare byte. */
+static void appload_walkie(void)
+{
+    static const uint8_t WANT[11] = {1, 5, 12, 4, 1, 180, 0, 1, 1, 1, 0};
+    os_app_open("walkie");
+    settle(60);
+    os_app_home();
+    settle(60);
+    uint8_t got[16] = {0};
+    FILE *f = fopen("/sdcard/appdata/walkie/settings", "rb");
+    const size_t n = f ? fread(got, 1, sizeof got, f) : 0;
+    if (f) {
+        fclose(f);
+    }
+    step("walkie: NVS settings moved to the card, byte for byte", n == sizeof WANT && !memcmp(got, WANT, n));
+    nvs_handle_t h;
+    int32_t v = 0;
+    bool left = false;
+    if (nvs_open("walkie", NVS_READONLY, &h) == ESP_OK) {
+        left = nvs_get_i32(h, "ch", &v) == ESP_OK;
+        nvs_close(h);
+    }
+    step("walkie: and erased from NVS", !left);
 }
 
 static int run_appload_test(void)
@@ -61,7 +327,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("eight apps registered from the card", os_appload_count() == 8);
+    step("ten apps registered from the card", os_appload_count() == 10);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -81,6 +347,9 @@ static int run_appload_test(void)
     step("probe draws", sg_find(lv_screen_active(), "Probe app") != NULL);
     lv_obj_t *ticks = sg_contains(lv_screen_active(), "Ticks: ");
     step("probe timer runs", ticks && strcmp(lv_label_get_text(ticks), "Ticks: 0") != 0);
+    step("probe: its data file round-trips, an escaping name is refused",
+        sg_find(lv_screen_active(), "Data: ok") != NULL);
+    step("probe: its own NVS namespace opens, the firmware's does not", sg_find(lv_screen_active(), "NVS: ok") != NULL);
     appload_shot("probe");
     step("probe's timer and top-layer object exist", appload_app_timers() == 1 &&
                                                          lv_obj_get_child_count(lv_layer_top()) == top + 1);
@@ -88,6 +357,11 @@ static int run_appload_test(void)
     settle(60);
     step("leaked timer released", appload_app_timers() == 0);
     step("leaked top-layer object released", lv_obj_get_child_count(lv_layer_top()) == top);
+    struct stat st;
+    step("probe's data is in its own directory", stat("/sdcard/appdata/probe/note", &st) == 0 && st.st_size == 5);
+    step("probe's data has no side files", stat("/sdcard/appdata/probe/note.bak", &st) != 0 &&
+                                                stat("/sdcard/appdata/probe/note.tmp", &st) != 0);
+    step("no data calls without a running app", !os_appdata_write("note", "x", 1) && os_appdata_read("note", NULL, 0) < 0);
 
     os_app_open("probe");
     settle(60);
@@ -105,7 +379,7 @@ static int run_appload_test(void)
 
     os_app_open("newer");
     settle(60);
-    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "It needs a newer Aether (API 1.9; this one has 1.0)") != NULL);
+    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "It needs a newer Aether (API 1.9; this one has 1.1)") != NULL);
     appload_shot("newer");
     os_app_home();
     settle(60);
@@ -113,7 +387,7 @@ static int run_appload_test(void)
     os_app_open("older");
     settle(60);
     step("older: built for an older Aether",
-        sg_contains(lv_screen_active(), "It was built for an older Aether (API 0.9; this one has 1.0)") != NULL);
+        sg_contains(lv_screen_active(), "It was built for an older Aether (API 0.9; this one has 1.1)") != NULL);
     appload_shot("older");
     os_app_home();
     settle(60);
@@ -123,6 +397,14 @@ static int run_appload_test(void)
     step("signed package opens", sg_find(lv_screen_active(), "Probe app") != NULL);
     os_app_home();
     settle(60);
+    step("each app gets its own data directory", stat("/sdcard/appdata/signed/note", &st) == 0);
+    step("data exists for the store to offer deleting", os_appload_data_exists("signed"));
+    step("store's delete-data removes the directory", os_appload_remove_data("signed") &&
+                                                          !os_appload_data_exists("signed") &&
+                                                          stat("/sdcard/appdata/signed", &st) != 0);
+    step("another app's data is untouched", os_appload_data_exists("probe"));
+
+    appload_2048(top);
     step("signed package's leaked timer released", appload_app_timers() == 0);
 
     os_app_open("tampered");
@@ -139,6 +421,9 @@ static int run_appload_test(void)
     os_app_home();
     settle(60);
 
+    appload_store();
+    appload_walkie();
+
     os_ui_set_rotation_mode(90);
     settle(160);
     appload_shot("home-landscape");
@@ -149,6 +434,14 @@ static int run_appload_test(void)
     os_app_open("probe");
     settle(60);
     step("landscape: probe draws", sg_find(lv_screen_active(), "Probe app") != NULL);
+    os_app_open("2048");
+    settle(60);
+    step("landscape: 2048 draws its board", game_board() != NULL);
+    step("landscape: 2048's buttons are on screen", appload_visible("New game") && appload_visible("Undo"));
+    appload_shot("2048-landscape");
+    game_swipe(LV_DIR_LEFT);
+    game_swipe(LV_DIR_BOTTOM);
+    step("landscape: swipes leave the shade closed", lv_obj_get_child_count(lv_layer_top()) == top);
     os_app_home();
     os_ui_set_rotation_mode(0);
     settle(160);
