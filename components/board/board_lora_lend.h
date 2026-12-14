@@ -9,7 +9,8 @@
  * back recalibrates at Meshtastic's carrier and applies its configuration.
  *
  * Every board can carry an LR2021 (V1's TFT SKU, V2, AIR); where none came up
- * the take fails.
+ * the take fails -- except the background take, which V1's SX1262 also lends
+ * to its one borrower, the ADS-B receiver (board_sx1262_adsb.cpp).
  */
 #pragma once
 
@@ -18,6 +19,7 @@
 namespace usp_cpp_bus_driver
 {
 class Lr20xx;
+class Sx126x;
 }
 
 /* Waits for a transmit in flight to finish, then takes the radio and wakes it.
@@ -26,9 +28,10 @@ class Lr20xx;
  * *cancel turned true while waiting. Never from the LVGL task: it can wait a
  * frame's airtime. */
 bool board_lora_lend_take(volatile bool *cancel);
-/* The background borrower's take (ADS-B): never waits, and refuses while the
- * radio is lent, reserved for the app on screen, wanted by a foreground take,
- * or was given back by a foreground job less than a moment ago. */
+/* The background borrower's take (ADS-B, on an LR2021 or V1's SX1262): never
+ * waits, and refuses while the radio is lent, reserved for the app on screen,
+ * wanted by a foreground take, or was given back by a foreground job less than
+ * a moment ago. */
 bool board_lora_lend_take_background(void);
 /* True when a background holder must give the radio back now. */
 bool board_lora_lend_yield_wanted(void);
@@ -45,3 +48,6 @@ usp_cpp_bus_driver::Lr20xx *board_lora_lend_chip(void);
  * that waits out the filter. dBm, or -128 for no reading. Lock held. */
 bool board_lora_lend_fsk_locked(uint32_t first_hz, uint32_t rbw_hz);
 float board_lora_lend_rssi_locked(uint32_t hz, uint16_t dwell_us);
+
+/* V1's SX1262, for its borrower; nullptr where the radio is not one. */
+usp_cpp_bus_driver::Sx126x *board_lora_lend_sx1262(void);

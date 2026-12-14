@@ -515,7 +515,8 @@ void os_ctrl_chip_tick(void)
     }
     const char *name = os_notify_app_name(holder);
     char body[128];
-    snprintf(body, sizeof body, T(L_PAUSE_BODY), name && name[0] ? name : holder);
+    snprintf(body, sizeof body, T(L_PAUSE_BODY), name && name[0] ? name : holder,
+        board_lora_kind() == BOARD_LORA_SX1262 ? "SX1262" : "LR2021");
     os_notify_post(app, OS_NOTE_INFO, title, body);
     snprintf(shown_app, sizeof shown_app, "%s", app);
     snprintf(shown_title, sizeof shown_title, "%s", title);

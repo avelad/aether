@@ -35,6 +35,15 @@
 #include "board_lora_iq.h"
 #include "board_lora_lend.h"
 #include "board_lora_pram.h"
+
+/* V1 can carry an SX1262 instead, and then its own receiver takes over
+ * (board_sx1262_adsb.cpp, built for V1 only). */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#define HAS_SX1262 1
+#include "board_sx1262_adsb.h"
+#else
+#define HAS_SX1262 0
+#endif
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -363,11 +372,20 @@ static void adsb_task(void *)
 
 extern "C" bool board_lora_adsb_available(void)
 {
+#if HAS_SX1262
+    return board_lora_spectrum_available() || board_lora_kind() == BOARD_LORA_SX1262;
+#else
     return board_lora_spectrum_available();
+#endif
 }
 
 extern "C" bool board_lora_adsb_start(board_adsb_sink sink, void *ctx)
 {
+#if HAS_SX1262
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return sx1262_adsb_start(sink, ctx);
+    }
+#endif
     if (s_on) {
         return true;
     }
@@ -389,6 +407,9 @@ extern "C" bool board_lora_adsb_start(board_adsb_sink sink, void *ctx)
 
 extern "C" void board_lora_adsb_stop(void)
 {
+#if HAS_SX1262
+    sx1262_adsb_stop();
+#endif
     if (!s_on) {
         return;
     }
@@ -406,13 +427,25 @@ extern "C" void board_lora_adsb_stop(void)
 
 extern "C" bool board_lora_adsb_running(void)
 {
+#if HAS_SX1262
+    return s_on || sx1262_adsb_running();
+#else
     return s_on;
+#endif
 }
 extern "C" bool board_lora_adsb_listening(void)
 {
+#if HAS_SX1262
+    return s_listening || sx1262_adsb_listening();
+#else
     return s_listening;
+#endif
 }
 extern "C" uint32_t board_lora_adsb_detections(void)
 {
+#if HAS_SX1262
+    return board_lora_kind() == BOARD_LORA_SX1262 ? sx1262_adsb_detections() : s_detections;
+#else
     return s_detections;
+#endif
 }

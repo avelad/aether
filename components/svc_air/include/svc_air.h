@@ -6,8 +6,9 @@
  * is told one of: nothing, ADS-B (1090 MHz, svc_adsb), FLARM and ADS-L (one
  * FSK receiver hears both) or FANET (LoRa). FSK and LoRa cannot share the
  * chip (measured, board_lora_air.cpp), which is why FANET is a choice of its
- * own. Remote ID is not here: it runs on the co-processor, beside any of
- * these, and is the OS_RADIO_RID switch.
+ * own. V1's SX1262 hears ADS-B alone; the screens offer it nothing else.
+ * Remote ID is not here: it runs on the co-processor, beside any of these,
+ * and is the OS_RADIO_RID switch.
  *
  * SESSION ONLY, like ADS-B before it, and for the same reason: every choice
  * but "nothing" lends Meshtastic's radio away (board.h), and a choice that
@@ -48,7 +49,7 @@ typedef enum {
     SVC_AIR_BUSY,           /* chosen, waiting: an app holds the LR2021 */
 } svc_air_state_t;
 
-/* An LR2021 is fitted: the three choices exist at all. */
+/* A LoRa radio that hears aircraft is fitted: the choice exists at all. */
 bool svc_air_lr_available(void);
 svc_air_lr_t svc_air_lr(void);
 /* Stops what was listening and starts the choice. False when it was refused

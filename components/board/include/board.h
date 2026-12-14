@@ -1342,7 +1342,9 @@ bool board_lora_fft_read(board_lora_fft_info_t *out);
 /* The newest rows first, BOARD_LORA_FFT_BINS bytes each; how many were copied. */
 size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows);
 
-/* --- ADS-B on the LR2021: 1090 MHz through the OOK packet engine -----------
+/* --- ADS-B on the LoRa radio: 1090 MHz ----------------------------------------
+ *
+ * ON THE LR2021, THROUGH THE OOK PACKET ENGINE.
  *
  * 1090 MHz is outside both of the LR2021's datasheet bands, and its raw I/Q
  * stops at 250 kS/s -- an eighth of what Mode S needs. Its OOK modem is what
@@ -1354,16 +1356,26 @@ size_t board_lora_fft_rows(uint8_t *dst, size_t max_rows);
  * antenna at -64..-102 dBm, fixed gain G13 well ahead of the AGC
  * (docs/apps/TRAFFIC.md §8.2).
  *
+ * V1'S SX1262 RECEIVES IT TOO, another way (board_sx1262_adsb.cpp): a program
+ * in the radio's own CPU samples RSSI every 0.75 us through its 1 MHz filter,
+ * and a decoder on the P4 fits Mode S bits to the filter's measured response
+ * (antirez/sx1262-adsb, vendored). There the sink gets each word the decoder's
+ * CRC accepted, written as the chips the LR2021 would have produced -- 13
+ * chips in, two a bit -- so the decoder above it is the same for both radios.
+ * Those arrive seconds after the reply, not milliseconds: the decoder runs on
+ * idle cycles. Its self-test passes on V1; aircraft are owed (TRAFFIC §8.7).
+ *
  * Meshtastic's radio is LENT for as long as this listens, as for a spectrum
  * sweep, and given back on stop. It borrows as a BACKGROUND job: an app that
- * takes the LR2021 makes it give the radio back and wait, and it listens again
+ * takes the radio makes it give the radio back and wait, and it listens again
  * once the radio is free -- running() stays true throughout, listening() says
- * whether it holds the radio now. The sink runs on the receiver's own task
- * (core 1) with the packets the LR2021's CPU let through (adsb_chip.h): only
- * those the decoder could accept, a few a second. If the chip's program does
- * not start, it gets every detection instead, several hundred a second, most
- * of them noise; either way it must be quick and must not block. `rssi_x2` is the packet's RSSI while
- * "on", in half-dB. */
+ * whether it holds the radio now. On the LR2021 the sink runs on the
+ * receiver's own task (core 1) with the packets the LR2021's CPU let through
+ * (adsb_chip.h): only those the decoder could accept, a few a second. If the
+ * chip's program does not start, it gets every detection instead, several
+ * hundred a second, most of them noise. On the SX1262 it runs on the
+ * decoder's task. Either way it must be quick and must not block. `rssi_x2`
+ * is the packet's RSSI while "on", in half-dB. */
 typedef void (*board_adsb_sink)(void *ctx, const uint8_t *chips, size_t n, int16_t rssi_x2);
 bool board_lora_adsb_available(void);
 bool board_lora_adsb_start(board_adsb_sink sink, void *ctx);
@@ -1371,7 +1383,7 @@ void board_lora_adsb_stop(void);
 bool board_lora_adsb_running(void);
 bool board_lora_adsb_listening(void);
 /* Detector firings since start, frames or not (counted by the chip's handler
- * when it judges them). */
+ * when it judges them; on the SX1262, the captures its program made). */
 uint32_t board_lora_adsb_detections(void);
 
 /* --- FLARM, ADS-L and FANET on the LR2021: 868.2 MHz ----------------------

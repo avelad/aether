@@ -1,0 +1,4 @@
+{
+  "S_TRAFFIC_LR": "SX1262-Funk",
+  "S_TRAFFIC_LR_NOTE": "ADS-B auf 1090 MHz. Solange er hört, pausiert Meshtastic. Schaltet sich beim Neustart aus."
+}

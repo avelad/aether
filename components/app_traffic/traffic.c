@@ -3,13 +3,13 @@
  *
  * Two receivers feed it. The co-processor hears Remote ID (drones), beside
  * anything else; the LR2021, where one is fitted, hears ONE of ADS-B, FLARM
- * with ADS-L, or FANET (svc_air.h says why one). The header's button names
- * what is listening and opens «What to listen to», a sheet with the Remote ID
- * switch and, on boards with an LR2021, the four-way choice. Nothing is saved
- * to the card.
+ * with ADS-L, or FANET (svc_air.h says why one); V1's SX1262 hears ADS-B. The
+ * header's button names what is listening and opens «What to listen to», a
+ * sheet with the Remote ID switch and the LoRa radio's choice. Nothing is
+ * saved to the card.
  *
- * The same app on every board: a board without an LR2021 shows Remote ID
- * alone, and the sheet has only its switch.
+ * The same app on every board: a board without a LoRa radio that hears
+ * aircraft shows Remote ID alone, and the sheet has only its switch.
  *
  * The shell knows no protocol. Each source turns its table into items
  * (traffic_internal.h) and owns its detail; this sorts them, keeps one
@@ -58,6 +58,35 @@ static const char *T(int id)
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
+
+/* V1 can carry an SX1262 in place of the LR2021. It hears ADS-B alone
+ * (board.h), and the screen names it. V2 and the AIR carry the LR2021 only
+ * and compile none of this; the simulator keeps it for its V1. */
+#ifndef AETHER_SIM
+#include "sdkconfig.h"
+#endif
+#if defined(AETHER_SIM) || (defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+                               !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2))
+#define TRAFFIC_HAS_SX1262 1
+#include "app_traffic_i18n_S.inc"
+
+static bool sx1262(void)
+{
+    return board_lora_kind() == BOARD_LORA_SX1262;
+}
+/* T(), for the strings that name the LoRa radio. */
+static const char *T_LR(int t_id, int s_id)
+{
+    if (!sx1262()) {
+        return T(t_id);
+    }
+    const char *s = S_STR[os_i18n_lang()][s_id];
+    return s ? s : S_STR[OS_LANG_EN][s_id];
+}
+#else
+#define TRAFFIC_HAS_SX1262 0
+#define T_LR(t_id, s_id) T(t_id)
+#endif
 static const char *traffic_name(void)
 {
     return T(T_NAME);
@@ -312,12 +341,17 @@ static void sheet_open(lv_event_t *e)
     lv_obj_set_style_text_color(s_sheet_wifi, lv_color_hex(C_AMBER), LV_PART_MAIN);
 
     if (svc_air_lr_available()) {
-        lv_obj_t *head = sheet_caption(card, T(T_LR_GROUP));
+        lv_obj_t *head = sheet_caption(card, T_LR(T_LR_GROUP, S_LR_GROUP));
         lv_obj_set_style_pad_top(head, 16, LV_PART_MAIN);
         static const svc_air_lr_t ORDER[] = {
             SVC_AIR_LR_OFF, SVC_AIR_LR_ADSB, SVC_AIR_LR_FSK, SVC_AIR_LR_FANET};
         for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
             const svc_air_lr_t lr = ORDER[i];
+#if TRAFFIC_HAS_SX1262
+            if (sx1262() && lr != SVC_AIR_LR_OFF && lr != SVC_AIR_LR_ADSB) {
+                continue;
+            }
+#endif
             lv_obj_t *row = sheet_row(card);
             lv_obj_add_event_cb(row, sheet_lr_cb, LV_EVENT_CLICKED, (void *)(intptr_t)lr);
             lv_label_set_text(text(row, &aether_font_26, C_TEXT), lr_name(lr));
@@ -881,7 +915,11 @@ static void mon_build(void)
     lv_obj_t *c = mon_card(s_monitor, T(T_RECEIVER));
     mon_row(c, M_RID, "Remote ID");
     if (svc_air_lr_available()) {
+#if TRAFFIC_HAS_SX1262
+        mon_row(c, M_LR, sx1262() ? "SX1262" : "LR2021");
+#else
         mon_row(c, M_LR, "LR2021");
+#endif
         if (lr != SVC_AIR_LR_OFF) {
             mon_row(c, M_FREQ, T(T_FREQ));
         }
@@ -1072,7 +1110,7 @@ static void refresh(void)
     lv_obj_set_style_bg_color(s_src, lv_color_hex(any ? C_ACCENT : 0x30363d), LV_PART_MAIN);
 
     const bool busy = svc_air_lr_state() == SVC_AIR_BUSY;
-    set_text(s_note, busy ? T(T_NOTE_BUSY) : "");
+    set_text(s_note, busy ? T_LR(T_NOTE_BUSY, S_NOTE_BUSY) : "");
     lv_obj_set_hidden(s_note, !busy);
     lv_obj_set_style_text_color(s_note, lv_color_hex(C_AMBER), LV_PART_MAIN);
 

@@ -189,6 +189,9 @@ Aether is released under the **GNU General Public License v3.0** — see
 [LICENSE](LICENSE). It builds on GPL-3.0 code, including LILYGO's
 `lilygo_device_driver`, Meshtastic protocol definitions and Flipper Zero's NFC,
 Sub-GHz and infrared stacks, so the firmware as a whole is a GPL-3.0 work.
+Permissively licensed code is vendored under its own terms, kept beside it in
+`libraries/` — among it antirez's `sx1262-adsb` (MIT), which carries Semtech's
+SX126x spectral-scan patch (BSD-3-Clause).
 
 ## Trademarks
 

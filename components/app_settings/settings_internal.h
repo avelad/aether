@@ -27,6 +27,11 @@
 #define SETTINGS_HAS_ANTENNA_SELECTOR 0
 #endif
 
+/* V1 can carry an SX1262 in place of the LR2021; it hears ADS-B alone, and
+ * Air traffic's detail names it (settings_radios.c). The same boards as the
+ * antenna selector: V2 and the AIR compile none of it. */
+#define SETTINGS_HAS_SX1262 SETTINGS_HAS_ANTENNA_SELECTOR
+
 /* The detail screens' string ids. Shared because both files draw rows from the
  * same table — settings_d() resolves them. */
 enum {

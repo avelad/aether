@@ -14,7 +14,8 @@ Sources: `components/app_traffic` (the shell and one detail per source),
 `components/svc_air` (the LR2021's choice and the 868 MHz table),
 `components/air868` (the FLARM, ADS-L and FANET decoders, pure C),
 `components/board/board_lora_air.cpp` (the 868 MHz receiver); Remote ID and
-ADS-B keep theirs (`svc_scan`, `rid_table`, `svc_adsb`, `adsb`).
+ADS-B keep theirs (`svc_scan`, `rid_table`, `svc_adsb`, `adsb`, and
+`board_sx1262_adsb.cpp` for V1's SX1262, §8.7).
 
 ---
 
@@ -24,6 +25,7 @@ ADS-B keep theirs (`svc_scan`, `rid_table`, `svc_adsb`, `adsb`).
 |---|---|---|
 | Co-processor (C6/C5), every board | Remote ID | `OS_RADIO_RID`, persisted, on by default |
 | LR2021, where fitted | ADS-B **or** FLARM and ADS-L **or** FANET | one choice, session only |
+| SX1262 (V1) | ADS-B (§8.7) | the same choice, Nothing or ADS-B |
 
 **Remote ID is an independent switch.** It runs on the co-processor beside any
 LR2021 choice, as it always has, with the same persisted preference and the
@@ -46,8 +48,13 @@ choice but Nothing borrows Meshtastic's radio, and a choice that survived a
 reboot would silence the mesh on a device whose owner had forgotten why.
 Nothing is written to the card either.
 
-Where there is no LR2021 (V1 with an SX1262), the choice does not exist: the
-sheet, Settings and the Monitor show Remote ID alone (`svc_air_lr_available()`).
+A V1 with an SX1262 hears ADS-B alone (§8.7): the sheet and Settings offer
+Nothing and ADS-B under "SX1262 radio", and the Monitor names the SX1262.
+Its reception is very low: next to an LR2021 hearing hundreds of messages a
+minute, the SX1262 decodes a few an hour.
+V2 and the AIR always carry the LR2021, and their builds compile none of the
+SX1262 code. A board with no LoRa radio has no choice at all: the sheet,
+Settings and the Monitor show Remote ID alone (`svc_air_lr_available()`).
 
 ## 2. Who holds the choice
 
@@ -434,9 +441,9 @@ status over SPI instead, holding the radio and letting go for a tick every
 20 ms: the chip's IRQ reaches the P4 on V1 through the XL9535, at ~1 ms of
 I2C an acknowledgement. That task runs at priority 2 on core 1.
 
-Where there is no LR2021 none of this exists: the app offers Remote ID alone,
-Maps draws no ADS-B aircraft, the service refuses to start and its tick returns
-at once.
+V1's SX1262 receives ADS-B another way (§8.7). Where neither radio is fitted
+none of this exists: the app offers Remote ID alone, Maps draws no ADS-B
+aircraft, the service refuses to start and its tick returns at once.
 
 ### 8.5 The aircraft database
 
@@ -448,7 +455,7 @@ device downloads it from the public URL when its owner asks, online, from
 **Settings › Network › Aircraft** -- beside Manufacturers and built the same
 way (state, last update, count, size, progress with rate and time left,
 Update/Cancel, Delete with a second tap). The row exists only where
-`svc_adsb_available()`, i.e. an LR2021.
+`svc_adsb_available()`: an LR2021, or V1's SX1262.
 
 The download streams: HTTP in 4 KB pieces, a 32 KB inflate window (the chip
 ROM's miniz on the device, zlib in the simulator), and `adsb_db`'s builder
@@ -499,5 +506,93 @@ and above 30,000 ft. An emergency squawk (7500/7600/7700) or TC28 emergency
 outlines the row in red.
 
 The simulator replays the frames of §8.2 through the same chip path
-(`sim/adsb_replay.inc`), so its screenshots show what the air gave. Use
-`AETHER_SIM_LORA=lr2021`.
+(`sim/adsb_replay.inc`), so its screenshots show what the air gave. It does
+so on its default V1 (an SX1262, which names the radio and offers ADS-B
+alone) and with `AETHER_SIM_LORA=lr2021` (all four choices).
+
+### 8.7 On V1's SX1262
+
+The SX1262's datasheet stops at 960 MHz and its GFSK modem cannot follow
+Mode S pulses, but the chip has its own CPU, and that CPU reads the RSSI
+register far faster than SPI can. [antirez/sx1262-adsb](https://github.com/antirez/sx1262-adsb)
+(MIT; Semtech's spectral-scan patch inside it is BSD-3) loads a program into
+the radio's RAM that does exactly that. `libraries/sx1262-adsb` vendors it
+verbatim (`tools/vendor-sx1262-adsb.sh`). `components/board/board_sx1262_adsb.cpp`
+is the seam: their `radio_bus.h` over LILYGO's SX126x HAL on the shared SPI2,
+the borrowed radio, and two tasks.
+
+**What the radio does.** Tuned to 1089.8 MHz behind the GFSK path's 1 MHz
+filter, the program samples RSSI every 0.75 µs and keeps an 80-sample running
+mean. When the mean rises 2.5 dB over the floor it keeps 84 samples before
+the crossing and 172 after, and stops. A self-test at every take checks
+every byte the program keeps against a writable register instead of RF.
+
+**What the P4 does.** A task on core 1, priority 2 (as the LR2021's receiver),
+polls the capture state once a tick. It reads the 256 samples, re-arms, and
+queues the capture; it recalibrates the floor every 60 s. A decoder task at
+the idle priority fits Mode S bits to the filter's measured response
+(`models/*.bin`) and accepts a word only through its 24-bit CRC. Past 8
+waiting captures only reply-shaped ones are queued, past 16 only long ones:
+antirez's admission rule. Each accepted word reaches `svc_adsb` through the
+same sink as the LR2021's packets, written as the chips the LR2021 would have
+produced (13 chips in, "10" for a 1 and "01" for a 0,
+`components/board/sx1262_adsb_chips.h`). `adsb_from_chips()` checks it again,
+so one table, one database and one screen serve both radios. The receiver
+borrows the radio in the background, gives way to an app exactly as §8.4
+says, and on give-back the SX1262 is started again (reset, regulator,
+TCXO) before Meshtastic's configuration goes back in, because the program
+leaves it in a state the driver did not set.
+
+**Every transfer goes through two DMA buffers made once** (320 bytes each,
+internal, cache-line aligned). LILYGO's HAL builds each transaction in
+arrays on the caller's stack; the radio task's stack lands in LP RAM, which
+DMA cannot reach, so ESP-IDF would allocate an internal DMA bounce buffer
+for every transfer. With Traffic open that pool runs dry on V1: the
+allocation fails, the self-test fails, and on a read ESP-IDF's error path
+panics. Reads are clocked in whole cache lines, which the RX side requires
+(the extra bytes only read further registers); writes are sent at their own
+length. The receiver logs one line a minute, at each recalibration: the captures,
+the filtered ones, how many the P4 decoded and their average and longest
+decode time, the valid words and the floor.
+
+**Why the decoder runs at the idle priority.** A capture costs from a few
+milliseconds (no preamble) to ~720 ms (several preambles, every model
+tried) on the P4, with the 46.5 KB workspace in PSRAM; a minute's average
+ranged 11–363 ms. At priority 1 the long ones starved core 1's idle task past
+the task watchdog. At the idle priority it only takes cycles nothing else
+wants. In quiet minutes it decodes nearly every capture the admission lets
+in; in busy ones it falls behind and the admission turns most away. The
+decoder is compiled with `-funroll-loops`, which is what antirez's `-O3`
+pragma (Xtensa and nRF52 only) adds on a core with no vector unit; `-O3`
+itself makes GCC misread their preamble gate as uninitialized. Its static
+tables (~17 KB) are linked into PSRAM (`components/board/sx1262_adsb_extram.lf`):
+in internal RAM they took from the heap the DMA memory the microSD and the
+SPI driver allocate on every transfer, and both failed. The workspace may be
+internal only while 64 KB stay free after it, which V1 does not have (39 KB
+free with ADS-B on).
+
+**Measured** (V1, AMOLED, external antenna, 1089.8 MHz, indoors at a window,
+beside the second V1's LR2021 on the same kind of antenna):
+
+| | SX1262 | LR2021 |
+|---|---|---|
+| Floor | −94 to −96 dBm | |
+| Captures | 500–5,800 a minute | |
+| Decoded by the P4 | 160–1,500 a minute, 11–363 ms each on average | |
+| Valid words | 0–4 a minute; 7 in 272 s at best, 0 in 3 minutes at worst | 115–466 a minute |
+
+In the feasibility build the long-reply shapes stood a median of 4–6 dB over
+the floor (33 of 2,454 at 14 dB or more), while the words the decoder accepts
+on antirez's boards sit at a median of 16 dB. The decoder's speed is not
+what separates the two radios: in minutes when it decoded nearly every
+capture the SX1262 still found 0–2 words. The signal is. The SX1262 is specified to
+960 MHz and V1's module is matched and filtered for 868 MHz; at 1090 MHz it
+loses the margin the LR2021, which covers the band, keeps. Ordering the
+queue by signal strength instead of arrival made it worse (0 words in three
+minutes): the strongest captures were not Mode S. **ADS-B on the SX1262 works
+but hears very little**; outdoors with a 1090 MHz antenna is unmeasured.
+
+`test/host/run_sx1262_adsb.sh` runs upstream's recordings check against the
+vendored decoder (RTL-SDR reference words), then writes each of those words
+as LR2021 chips and requires `adsb_from_chips()` to return it at offset 13,
+bit for bit.

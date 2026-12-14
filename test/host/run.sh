@@ -16,6 +16,7 @@ bash test/host/run_file_ops.sh
 bash test/host/run_image_fit.sh
 bash test/host/run_volume_policy.sh
 bash test/host/run_air_net.sh
+bash test/host/run_sx1262_adsb.sh
 cc -std=c11 -Wall -Wextra -Werror -O1 \
    -I components/os_notify/include \
    test/host/test_front_led_policy.c components/os_notify/os_front_led_policy.c \

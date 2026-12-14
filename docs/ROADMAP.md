@@ -683,6 +683,19 @@ core 1 98 % free instead of 2 %. **Owed:** V2's LR2021; whether the download's
 32–86 kB/s is the network or the card; sensitivity (the detector fires 500–1,900
 times a second on noise); the battery current saved (not measured).
 
+### ADS-B on V1's SX1262 — `board_sx1262_adsb`
+
+🟡 **Works, very low reception**: antirez/sx1262-adsb's in-radio RSSI sampler
+and its decoder, vendored verbatim, feeding the same `svc_adsb` table
+([TRAFFIC.md](apps/TRAFFIC.md) §8.7). V1 only; the V2 and AIR builds compile
+none of it. On V1 at a window with an external antenna, beside an LR2021
+decoding 115–466 messages a minute: 0–4 valid words a minute (7 in 272 s at
+best), even in minutes when the P4 decodes nearly every capture; the replies
+reach the SX1262, specified to 960 MHz and matched for 868 MHz, too weak. The
+decoder passes upstream's recordings check on the host and every reference
+word returns through `adsb_from_chips()`. **Owed:** outdoors with a 1090 MHz
+antenna.
+
 ---
 
 ## C — Codes, Contacts and Calendar

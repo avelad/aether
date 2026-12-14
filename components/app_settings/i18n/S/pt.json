@@ -1,0 +1,4 @@
+{
+  "S_TRAFFIC_LR": "Rádio SX1262",
+  "S_TRAFFIC_LR_NOTE": "ADS-B em 1090 MHz. Enquanto ouve, o Meshtastic fica em pausa. Desliga-se ao reiniciar."
+}

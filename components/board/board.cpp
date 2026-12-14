@@ -5941,7 +5941,22 @@ static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, uint16_t
 static void ls_give_back_locked(void)
 {
     auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    /* The SX1262's one borrower, the ADS-B receiver, resets the chip and runs
+     * its own program in it (board_sx1262_adsb.cpp). Start it over the way
+     * the driver first did -- reset, regulator, RF switch, TCXO -- so what
+     * follows lands on a chip in a known state, not the sampler's. */
+    if (s_lora_kind == BOARD_LORA_SX1262 && d.chip().sx1262) {
+        auto &r = *d.chip().sx1262;
+        r.Deinit(false);
+        if (!r.Init(lilygo_device_driver::t_display_p4::device::sx1262::kSpiFrequencyHz)) {
+            ESP_LOGW(TAG, "LoRa (SX1262): could not restart the radio after a loan");
+        }
+    }
+    if (s_lora_kind == BOARD_LORA_LR2021 && d.chip().lr2021 && s_lora_cfg.freq_hz) {
+#else
     if (d.chip().lr2021 && s_lora_cfg.freq_hz) {
+#endif
         auto &r = *d.chip().lr2021;
         const lr20xx_radio_common_front_end_calibration_value_t cal = {s_lora_cfg.freq_hz >= 2400000000u
                                                                            ? LR20XX_RADIO_COMMON_RX_PATH_HF
@@ -5952,9 +5967,15 @@ static void ls_give_back_locked(void)
     }
     s_lora_lent = false;
     if (s_lora_cfg_valid && !s_lora_asleep) {
+#if BOARD_IS_BASE
+        if (!lora_configure_locked(&s_lora_cfg)) {
+            ESP_LOGW(TAG, "LoRa: could not give the radio back to Meshtastic");
+        }
+#else
         if (!lr_configure_locked(&s_lora_cfg)) {
             ESP_LOGW(TAG, "LoRa (LR2021): could not give the radio back to Meshtastic");
         }
+#endif
     } else {
         lora_mode_locked(true);
     }
@@ -5963,7 +5984,8 @@ static void ls_give_back_locked(void)
 /* --- lending the radio (board_lora_lend.h) ---------------------------------
  *
  * One borrower at a time -- Espectro's sweep, the Walkie, the Sub-GHz receiver
- * when there is no CC1101, or the ADS-B receiver -- and every one the same way:
+ * when there is no CC1101, or the ADS-B receiver (the one borrower of V1's
+ * SX1262) -- and every one the same way:
  * a transmit in flight finishes first (cutting it would be a frame nobody
  * hears the end of), the chip is woken, and giving it back recalibrates at
  * Meshtastic's carrier and configures it, or puts it to sleep if Meshtastic
@@ -6034,9 +6056,18 @@ bool board_lora_lend_take(volatile bool *cancel)
 bool board_lora_lend_take_background(void)
 {
     auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    /* V1's SX1262 lends to the background borrower too (board_lora_lend.h). */
+    const bool lr = s_lora_kind == BOARD_LORA_LR2021 && d.chip().lr2021;
+    const bool sx = s_lora_kind == BOARD_LORA_SX1262 && d.chip().sx1262;
+    if (!lr && !sx) {
+        return false;
+    }
+#else
     if (s_lora_kind != BOARD_LORA_LR2021 || !d.chip().lr2021) {
         return false;
     }
+#endif
     if (lora_reserved() || s_lend_yield || esp_timer_get_time() - s_lend_fg_gave_us < LEND_GRACE_US) {
         return false;
     }
@@ -6109,6 +6140,13 @@ usp_cpp_bus_driver::Lr20xx *board_lora_lend_chip(void)
 {
     return Driver::GetInstance().chip().lr2021.get();
 }
+
+#if BOARD_IS_BASE
+usp_cpp_bus_driver::Sx126x *board_lora_lend_sx1262(void)
+{
+    return s_lora_kind == BOARD_LORA_SX1262 ? Driver::GetInstance().chip().sx1262.get() : nullptr;
+}
+#endif
 
 bool board_lora_lend_fsk_locked(uint32_t first_hz, uint32_t rbw_hz)
 {

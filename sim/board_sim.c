@@ -3580,9 +3580,11 @@ static void *adsb_replay_thread(void *arg)
     return NULL;
 }
 
+/* The LR2021 and V1's SX1262 both hear ADS-B (board.h); the replay is the
+ * same words for either, as chips at offset 13. */
 bool board_lora_adsb_available(void)
 {
-    return board_lora_spectrum_available();
+    return board_lora_spectrum_available() || board_lora_kind() == BOARD_LORA_SX1262;
 }
 
 bool board_lora_adsb_start(board_adsb_sink sink, void *ctx)

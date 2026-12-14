@@ -14,6 +14,8 @@ sdkconfig.c5
 # lr2021-re's FFT (vendored) and the sub-GHz program (built by pram/build.sh).
 !libraries/lr2021-iq/pram/*.bin
 !components/board/pram/*.bin
+# The SX1262 ADS-B decoder's measured filter responses (vendored).
+!libraries/sx1262-adsb/models/*.bin
 *.elf
 *.map
 

@@ -1,0 +1,18 @@
+# ADS-B on V1's SX1262 (board_sx1262_adsb.cpp): the static tables of
+# antirez's decoder and radio code, and the seam's, live in PSRAM. They are
+# ~17 KB, and in internal RAM they cost the heap the DMA memory the microSD
+# and the SPI driver allocate per transfer: on V1 both then fail. None is
+# touched from an ISR and none is handed to DMA -- the SPI transfers go
+# through buffers allocated internal, and radio.c's arrays are copied into
+# them. Only V1 links this fragment (components/board/CMakeLists.txt).
+[scheme:sx1262_adsb_cold_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:sx1262_adsb_extram]
+archive: libboard.a
+entries:
+    decoder (sx1262_adsb_cold_bss)
+    radio (sx1262_adsb_cold_bss)
+    board_sx1262_adsb (sx1262_adsb_cold_bss)
