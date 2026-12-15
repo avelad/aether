@@ -529,7 +529,12 @@ every byte the program keeps against a writable register instead of RF.
 
 **What the P4 does.** A task on core 1, priority 2 (as the LR2021's receiver),
 polls the capture state once a tick. It reads the 256 samples, re-arms, and
-queues the capture; it recalibrates the floor every 60 s. A decoder task at
+queues the capture; it recalibrates the floor every 60 s. Its stack is in
+PSRAM: a plain `xTaskCreate` puts it wherever internal memory is free, and
+from one boot to the next that was HP RAM or LP RAM. In LP RAM a capture took
+1.6 ms to read and 4.8 ms (up to 9 ms) from full to re-armed, leaving the
+receiver deaf 22–35 % of the time at 2,700–4,400 captures a minute; in HP RAM
+or PSRAM it takes 0.39 ms and 1.06 ms (measured on V1). A decoder task at
 the idle priority fits Mode S bits to the filter's measured response
 (`models/*.bin`) and accepts a word only through its 24-bit CRC. Past 8
 waiting captures only reply-shaped ones are queued, past 16 only long ones:
@@ -545,9 +550,8 @@ leaves it in a state the driver did not set.
 
 **Every transfer goes through two DMA buffers made once** (320 bytes each,
 internal, cache-line aligned). LILYGO's HAL builds each transaction in
-arrays on the caller's stack; the radio task's stack lands in LP RAM, which
-DMA cannot reach, so ESP-IDF would allocate an internal DMA bounce buffer
-for every transfer. With Traffic open that pool runs dry on V1: the
+arrays on the caller's stack, in PSRAM and not cache-line aligned, so
+ESP-IDF would allocate an internal DMA bounce buffer for every transfer. With Traffic open that pool runs dry on V1: the
 allocation fails, the self-test fails, and on a read ESP-IDF's error path
 panics. Reads are clocked in whole cache lines, which the RX side requires
 (the extra bytes only read further registers); writes are sent at their own

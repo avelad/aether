@@ -120,9 +120,9 @@ extern "C" void *sx1262_adsb_heap_caps_calloc(size_t n, size_t size, uint32_t ca
 /* --- their radio_bus.h ---------------------------------------------------- */
 
 /* Every exchange goes through two DMA buffers made once. Semtech's HAL builds
- * each transaction in arrays on the caller's stack, and this task's stack
- * lands in LP RAM, which DMA cannot reach, so ESP-IDF allocates an internal
- * DMA bounce buffer for every transfer. With Traffic open that pool runs dry
+ * each transaction in arrays on the caller's stack, which is in PSRAM and
+ * not cache-line aligned, so ESP-IDF would allocate an internal DMA bounce
+ * buffer for every transfer. With Traffic open that pool runs dry
  * on V1: the allocation fails, writes and reads come back as radio faults,
  * and for a read ESP-IDF's error path copies from an unset pointer and
  * panics. Reads are clocked in whole cache lines, as the RX side requires
@@ -447,7 +447,7 @@ static void radio_task(void *)
         }
     }
     s_radio_task = nullptr;
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
 }
 
 bool sx1262_adsb_start(board_adsb_sink sink, void *ctx)
@@ -483,7 +483,13 @@ bool sx1262_adsb_start(board_adsb_sink sink, void *ctx)
     s_detections = 0;
     s_stop = false;
     s_on = true;
-    if (xTaskCreatePinnedToCore(radio_task, "sx_adsb", 6144, nullptr, 2, &s_radio_task, 1) != pdPASS) {
+    /* Core 1, stack in PSRAM. A plain xTaskCreate puts the stack wherever
+     * internal memory is free, LP RAM included, where every stack access is
+     * far slower: there a capture took 1.6 ms to read and 4.8 ms from full to
+     * re-armed, the receiver deaf for 22-35 % of the time, against 0.39 and
+     * 1.06 ms in HP RAM or PSRAM (measured on V1). */
+    if (xTaskCreatePinnedToCoreWithCaps(radio_task, "sx_adsb", 6144, nullptr, 2, &s_radio_task, 1,
+            MALLOC_CAP_SPIRAM) != pdPASS) {
         s_radio_task = nullptr;
         s_on = false;
         return false;

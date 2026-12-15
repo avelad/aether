@@ -694,9 +694,16 @@ none of it. On V1 at a window with an external antenna, beside an LR2021
 decoding 115–466 messages a minute: 0–4 valid words a minute (7 in 272 s at
 best), even in minutes when the P4 decodes nearly every capture; the replies
 reach the SX1262, specified to 960 MHz and matched for 868 MHz, too weak. The
-decoder passes upstream's recordings check on the host and every reference
-word returns through `adsb_from_chips()`. **Owed:** outdoors with a 1090 MHz
-antenna.
+radio task's stack is in PSRAM, so a capture is read and re-armed in ~1.06 ms
+on every boot; a plain task stack sometimes landed in LP RAM, where that took
+4.8 ms and left the receiver deaf 22–35 % of the time. With the stack in fast
+memory either way, 0–8 words a minute (14 and 14 in two 5-minute runs with it
+in HP RAM, 3 and 8 in PSRAM) beside an LR2021 at 360–1,300 frames a minute:
+the limit is the radio, not the P4. The decoder passes upstream's recordings
+check on the host and every reference word returns through
+`adsb_from_chips()`. **Owed:** outdoors with a 1090 MHz antenna; the receiver
+could not take its two 320-byte DMA buffers in two boots in a row, with ~10 KB
+of internal DMA memory free and 4.6 KB in the largest block when it starts.
 
 ---
 
