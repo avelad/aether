@@ -2267,8 +2267,13 @@ int main(int argc, char **argv)
             "AETHER_SIM_STORE; they replace fixtures and preferences.\n");
         return 2;
     }
-    if (subghz_test || espectro_test) {
+    if (espectro_test) {
         setenv("AETHER_KEYBOARD", "1", 1);
+    }
+    /* The CC1101 unless AETHER_KEYBOARD=0 asks for V1's SX1262 (or, with
+     * AETHER_SIM_LORA=lr2021, the LR2021). */
+    if (subghz_test) {
+        setenv("AETHER_KEYBOARD", "1", 0);
     }
     if (volume_test && !getenv("AETHER_SIM_BOARD")) {
         setenv("AETHER_SIM_BOARD", "v2", 1);

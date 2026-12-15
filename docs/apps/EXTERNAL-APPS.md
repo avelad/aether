@@ -277,7 +277,7 @@ the antenna it switches.
 | `lr2021` | the LoRa radio is an LR2021 |
 | `mic` | the board has a microphone |
 | `nrf24` | the accessory's nRF24 is available |
-| `subghz` | a sub-GHz radio is available (CC1101 or LR2021) |
+| `subghz` | always: every board has a sub-GHz radio (the CC1101, the LR2021 or V1's SX1262) |
 | `walkie` | the walkie engine can run on this board |
 
 ## 7. Loading, and what an app leaves behind

@@ -612,12 +612,13 @@ Type-4A/B content and supplied-key DESFire D40/EV1 reads extend the cited readin
 baseline. Darkside and an on-device hardnested solver are outside
 the requested scope.
 
-### Sub-GHz (CC1101 or LR2021)
+### Sub-GHz (CC1101, LR2021 or SX1262)
 
 | Item | State | Notes |
 |---|---|---|
 | Radio bring-up, RMT capture, listening (CC1101) | ✅ | Chip version 0x14; edges reach the decoders |
 | LR2021 receive backend | ✅ | Without the keyboard, the OOK slicer runs on the LR2021's own CPU (Patch RAM program, no sample lost, ~5 % of the bus, a quieter floor than streaming) and feeds the same decoders; the raw I/Q stream and the P4 slicer are the fallback, and decoded a real remote live on V1 (SUBGHZ §8). A real remote through the on-chip slicer owed |
+| SX1262 receive and send (V1 AMOLED SKU) | ✅ on V1 | Without the keyboard, the P4 slices the SX1262's RSSI (~12,000 reads/s) into the same decoders (SUBGHZ §8.5): Nice FLO and CAME / HT12X remotes decoded in Listen, and the detection assistant finds the Nice on 433.92 MHz. Send keeps the carrier on and parks it on 869.525 MHz in the gaps (433.92 MHz at 10 dBm for 868 MHz sends): the LR2021 decodes it on 433.92 and 868.35 MHz, and a ceiling fan answers a saved CAME/HT12X remote. Range and other remotes' receivers not measured |
 | LR2021 transmit | 🟢 | AM presets on the chip's OOK modem, FM presets from the synthesizer written by the chip's CPU (runs timed within 0.01 % on V1), I/Q (ROM `0x0293`) for lists over 4,096 runs; on-air decode of both by a CC1101 owed |
 | `.sub` files (Flipper format) | ✅ | Read and written; round-trip host test |
 | Frequency analyser | ✅ on V1 | 35-channel plan with a floor per channel; LoRa at 869.6 MHz found within a sweep |

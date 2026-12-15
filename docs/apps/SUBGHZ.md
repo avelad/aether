@@ -6,10 +6,10 @@
 > constraints it lives with.
 
 The 300–928 MHz radio is a TI **CC1101** on the T-Mix-RF module of the keyboard
-accessory. On a board with an LR2021 (the V1 TFT model and V2) the app also runs
-without the accessory, on that chip (§8), so it is gated by `present` — the
-accessory **or** an LR2021 — rather than `needs_keyboard`. Landscape is its
-primary orientation.
+accessory. Without the accessory the app runs on the board's LoRa chip: the
+LR2021 (V1 TFT model, V2, AIR; §8) or V1's SX1262 (§8.5); each receives and
+transmits. Every board has one of them, so the app has
+no gate and is always on Home. Landscape is its primary orientation.
 
 ---
 
@@ -301,7 +301,7 @@ vectors: stronger fluctuating 927 MHz background versus a 433.92 MHz remote,
 repeated polling without new measurements, release/repress, and rejection of
 a continuous interferer. The UI fixture exercises that same classifier; it
 does not decode a signal on a wrong frequency. Hardware validation status and
-user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101-or-lr2021).
+user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101-lr2021-or-sx1262).
 Set `AETHER_SUBGHZ_NOISY=1` for the unsupported-signal path and
 `AETHER_SUBGHZ_SHOTS` to a scratch directory for rendered screenshots.
 
@@ -351,8 +351,7 @@ assistant, the analyser — runs unchanged, and plugging the keyboard back in
 returns it to the CC1101 on the next start. It also transmits — AM presets on
 the chip's OOK modem, FM presets from the chip's synthesizer (§8.2) — so Send
 and `.sub` replay work whichever radio is fitted.
-The app is gated by `present` (the accessory **or** an LR2021), not
-`needs_keyboard`. §8.1–8.3 are the measurements the backend stands on, taken on
+§8.1–8.3 are the measurements the backend stands on, taken on
 a V1 with an LR2021 and no keyboard.
 
 **How it is wired.** The LR2021's own CPU slices the OOK envelope (power over
@@ -598,3 +597,76 @@ the radio up and took it back around each one.
 The decode of these transmissions by a CC1101 is owed, as for the I/Q path:
 the deviation stands on lr2021-re's measurement of the synthesizer word, not
 on one of ours.
+
+### 8.5 V1's SX1262
+
+The V1 AMOLED SKU carries an SX1262 instead of the LR2021. It has no OOK
+demodulator, no pin with the demodulated bit and no CPU to load, so the P4
+reads the envelope itself (`board_sx1262_ook.cpp`, V1 only): the chip sits in
+GFSK continuous receive behind its 234 kHz filter, wide enough for a remote
+tens of kHz off, and a task on core 1 sends `GetRssiInst` over the bus as
+fast as it answers. The runs go to the same external source as the LR2021's,
+so the decoders, recorder and lists are the CC1101's. `board_subghz_radio()`
+returns `BOARD_SUBGHZ_RADIO_SX1262` when there is no keyboard and no LR2021.
+
+**Measured on V1** (433.92 MHz, external antenna, remotes under 1 m): about
+12,000 reads a second through the app, a Nice FLO remote decoded 15 times a
+second while held, and a CAME / Holtek HT12X remote decoded as well. Three
+things decide that rate, each measured:
+
+| What | Read interval |
+|---|---|
+| A plain `xTaskCreate`: the task's stack lands in LP RAM, where every stack access is ~100× slower, the SPI driver's transaction included | ~470 µs |
+| Buffers that are not whole cache lines: ESP-IDF allocates a DMA bounce buffer for every transfer | +135 µs |
+| Stack in PSRAM (`xTaskCreatePinnedToCoreWithCaps`), reads of one 64-byte cache line into aligned buffers | ~83 µs |
+
+The "fast RSSI" registers antirez's ADS-B receiver sets (`0x0807`, `0x089B`)
+put the floor at −86 dBm at 433 MHz, so they stay untouched; a carrier moves
+the reading from the floor (−110 dBm) to its level (−55 to −83 dBm) from one
+read to the next.
+
+The slicer is `board_subghz.cpp`'s, in dB: on at 12 dB over a floor learned
+in the first 2,000 reads, off under 9 dB, the floor following quiet readings
+only, runs of a single reading (under 120 µs) folded into their neighbours,
+20 ms of quiet ending a frame. Widths come out in steps of one read (~80 µs),
+which the decoders tolerate. The task runs at priority 10: at 3, other tasks
+took the core long enough to merge a pulse with the next or stretch it towards
+the other symbol's width, and a CAME / HT12X remote occasionally decoded with
+a well-formed but wrong key -- which, saved and sent, a ceiling fan ignored.
+It gives the bus and the core away after 5 ms of quiet and at least every
+250 ms, so the idle task runs.
+
+**The analyser** reads the SX1262's RSSI over the same channel plan through the
+lend API, recalibrating on entering each band: calibrated only at the plan's
+first channel (281 MHz), its image rejection let a remote on 433.92 MHz show in
+434.42's channel and the detection assistant picked that one. With the
+calibration, the remote reads 30–50 dB over the floor on 433.92 and the
+channels either side stay at the floor; a pass over the plan takes ~26 ms.
+
+**Transmitting** keys a continuous carrier over SPI (`board_sx1262_ook_tx()`),
+since the chip has no OOK modem. Turning the carrier off is what cannot be
+fast: leaving TX -- to FS, either standby or RX, at any power and the
+shortest ramp -- keeps the chip busy for 690–720 µs, longer than a remote's
+320 µs gap, and the next `SetTxContinuousWave` waits for it. Keyed that way,
+pulses reached the LR2021 up to ~60 µs off, which its decoders accepted and a
+ceiling fan did not. `SetTxParams` and the DIO2 switch do not take effect
+while the chip is in TX. `SetRfFrequency` does, with ~2 µs of busy, so the
+carrier stays on for the whole list and every gap parks it on another band:
+
+| Sending on | Gaps parked on | Power |
+|---|---|---|
+| more than 20 MHz from 869.525 MHz | 869.525 MHz (869.40–869.65 MHz, 500 mW at a 10 % duty cycle) | the band's ceiling (22 dBm) |
+| within 20 MHz of 869.525 MHz | 433.92 MHz | 10 dBm, that band's limit |
+
+A parking spot a few MHz away is not enough: at +2 and +5 MHz the LR2021 still
+heard the gaps. A task on core 1 at priority 20 sends each edge's command at
+its instant on `esp_timer`; both edges are the same command, so its latency
+shifts them alike.
+
+**Measured on V1**, received by the LR2021 board a metre away: a CAME list of
+338/676 µs arrives as 376/720, close to the +32 µs the LR2021 reports for a
+carrier keyed with 3 ms gaps, and decodes as CAME and Holtek HT12X ten times per send
+on 433.92 MHz (22 dBm, 3 of 3 sends) and nine on 868.35 MHz (10 dBm, 3 of 3).
+A ceiling fan's receiver answers it on 433.92 MHz. FM presets are sent as OOK:
+this path has no deviation to key. Borrowing the chip pauses Meshtastic, as
+with the LR2021.
