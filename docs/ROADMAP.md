@@ -638,6 +638,8 @@ the requested scope.
 | SX1262 (V1 AMOLED SKU) | ✅ on V1 | 100–1100 MHz panorama in 2.5 MHz steps under a 467 kHz filter (7.0 sweeps/s, gaps between steps), fine spans 14.1–26.3/s; 100–1300 MHz locks; no 2.4 GHz, occupancy or zoom; Meshtastic lent (ESPECTRO §8.6). **Owed:** a sent frame seen after the give-back |
 | 2.4 GHz occupancy (LR2021) | ✅ on V1 | The nRF24's view from the LR2021's dBm: busy above −64 / −72 / −80 dBm, 126 channels at 17.2 sweeps/s; peak ~11 % at −80, 5.4–5.8 % at −64 (ESPECTRO §8.5) |
 | Wi-Fi layer | ✅ on V1 | The networks `svc_scan` holds, over every 2.4 GHz plot (occupancy on either radio, the LR2021's dBm) and in the telemetry; never by scanning |
+| Co-processor SDR (C6) | 🔴 | Not built. The C6's RF dump engine (register knowledge from ESPARGOS/esp-sdr; the code is ours) copies up to 4,092 baseband I/Q words at 80 / 40 / 16 MS/s into a 16 KiB reservation of SRAM bank 2, with BLE stopped and a small Wi-Fi driver running. A probe on both V1s heard real signals at 1850–2700 MHz (the 5/6 LO divider below 2210 MHz) against the LR2021 as reference; 2700–2920 MHz gives output that nothing here could confirm; below 1850 and above 2930 nothing arrives. The spectrum comes out inverted, image rejection is ~37 dB. **Owed:** the SDR mode on `rid_link`, a fixed gain, the analogue filter's width, the span and the band limit in Espectro |
+| Co-processor SDR (C5) | ⛔ no board | TODO: the C5's dump-engine registers, LO and range (esp-sdr reports 2200–2650 and 5180–5800 MHz, not measured here). The source is offered only where the co-processor says it can capture |
 | Zoom: on-chip FFT (LR2021) | ✅ on V1 | lr2021-re's Patch RAM program: 256 bins over ±125 / ±62.5 kHz, overlapped single-segment FFTs at 419 / 400 a second, ~26 rows/s; filter ±50 kHz hatched; a move is the frequency alone (<1 ms, first row ~42 ms), a new span or the other path reloads (~150 ms); Meshtastic lent (ESPECTRO §9). **Owed:** the 869.5 MHz 30 kHz-spaced lines' source |
 
 **Owed:** V2's and the AIR's LR2021; the CC1101
@@ -798,6 +800,7 @@ from the firmware.
 ## Backlog
 
 - LR2021 on V2 and the AIR.
+- Co-processor SDR on the C5 (V2, AIR): its dump engine, LO plan and real range, measured against a reference transmitter.
 - LoRa IRQ servicing on V2's (GPIO 5) and the AIR's (GPIO 2) direct line; packet loss in bursts and a soak (MESHTASTIC §1.1).
 - AXP517 battery/charging on V2/AIR: pack/cable/full states, current, NTC protection, charge termination and V2's EX_VBAT selector; V2 fixed/PPS contracts with real chargers.
 - ES8389 (V2) and ES8390 (AIR) audio on hardware: playback at 44.1/48/16 kHz, capture, volume range, start-up pops, AIR speaker polarity; then the volume keys and lateral panel.
