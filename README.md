@@ -89,16 +89,19 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 | App | V1 SX1262 | V1 SX1262 + keyboard | V1 LR2021 | V1 LR2021 + keyboard | V2 † | V2 † + keyboard | AIR † |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | [Meshtastic](docs/apps/README.md#meshtastic) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
-| [Air traffic](docs/apps/README.md#air-traffic) beyond Remote ID: ADS-B, FLARM and ADS-L, FANET | — | — | ✅ ADS-B | ✅ ADS-B | ● | ● | ● |
-| [Sub-GHz](docs/apps/README.md#sub-ghz) | — | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
-| [Espectro](docs/apps/README.md#espectro) | — | ✅ | ✅ | ✅ | ● | ● | ● |
+| [Air traffic](docs/apps/README.md#air-traffic) beyond Remote ID: ADS-B, FLARM and ADS-L, FANET | 🟡 ADS-B ‡ | 🟡 ADS-B ‡ | ✅ ADS-B | ✅ ADS-B | ● | ● | ● |
+| [Sub-GHz](docs/apps/README.md#sub-ghz) | ✅ SX1262 | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
+| [Espectro](docs/apps/README.md#espectro) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
 | [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
 | [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | ● | ● | ● |
 | [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
 | Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
 
-✅ verified on V1 hardware · ● built, untested (board not yet released) ·
-— not available
+✅ verified on V1 hardware · 🟡 works, with limits · ● built, untested (board
+not yet released) · — not available
+
+‡ The SX1262 is specified to 960 MHz and matched for 868 MHz: at 1090 MHz it
+decodes a few messages a minute where an LR2021 decodes hundreds.
 
 The launcher shows only what the hardware in front of it can run: an app that
 needs the keyboard accessory appears when the accessory is plugged in, and the

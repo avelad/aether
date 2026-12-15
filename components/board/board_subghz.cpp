@@ -40,6 +40,14 @@
 #else
 #define BOARD_HAS_CC1101 0
 #endif
+/* V1 can carry an SX1262 instead of the LR2021; it receives and transmits
+ * OOK through board_sx1262_ook.cpp, built for V1 only. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#define HAS_SX1262 1
+#include "board_sx1262_ook.h"
+#else
+#define HAS_SX1262 0
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -50,6 +58,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "lilygo_device_driver.h"
 
@@ -109,6 +118,11 @@ static board_subghz_radio_t pick_radio(void)
     if (board_lora_spectrum_available()) {
         return BOARD_SUBGHZ_RADIO_LR2021;
     }
+#if HAS_SX1262
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return BOARD_SUBGHZ_RADIO_SX1262;
+    }
+#endif
     return BOARD_SUBGHZ_RADIO_NONE;
 }
 
@@ -452,6 +466,47 @@ static void lr2021_rx_stop(void)
     flipper_subghz_rx_stop();
 }
 
+#if HAS_SX1262
+/* V1's SX1262: the runs come from its RSSI, sliced on the P4
+ * (board_sx1262_ook.cpp), into the same worker, list and recorder. */
+static int64_t s_sx_rssi_at;
+
+static void sx1262_run(int32_t run_us, void *)
+{
+    flipper_subghz_rx_push(run_us);
+    const int64_t t = esp_timer_get_time();
+    if (t - s_sx_rssi_at >= 50000) {
+        flipper_subghz_rx_set_rssi(board_sx1262_ook_rx_rssi());
+        s_sx_rssi_at = t;
+    }
+}
+
+static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
+{
+    s_frequency = frequency_hz;
+    s_preset = preset;
+    /* One envelope, like the LR2021's: the preset only picks the decoding. */
+    flipper_subghz_rx_set_radio(frequency_hz, preset);
+    s_signal_count = 0;
+    s_last_pulse_count = 0;
+    if (!flipper_subghz_rx_start_external(on_decoded, on_pulse, nullptr)) {
+        return false;
+    }
+    s_sx_rssi_at = 0;
+    if (!board_sx1262_ook_rx_start(frequency_hz, sx1262_run, nullptr)) {
+        flipper_subghz_rx_stop();
+        return false;
+    }
+    return true;
+}
+
+static void sx1262_rx_stop(void)
+{
+    board_sx1262_ook_rx_stop();
+    flipper_subghz_rx_stop();
+}
+#endif
+
 extern "C" board_subghz_radio_t board_subghz_radio(void)
 {
     return s_radio != BOARD_SUBGHZ_RADIO_NONE ? s_radio : pick_radio();
@@ -459,14 +514,10 @@ extern "C" board_subghz_radio_t board_subghz_radio(void)
 
 extern "C" bool board_subghz_can_transmit(void)
 {
-    /* Both radios transmit: the CC1101 over RMT, the LR2021 over its OOK modem
-     * (board_lora_ook_tx). Only a missing radio cannot. */
+    /* Every radio transmits: the CC1101 over RMT, the LR2021 over its OOK
+     * modem (board_lora_ook_tx), V1's SX1262 keyed over SPI
+     * (board_sx1262_ook_tx). Only a missing radio cannot. */
     return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE;
-}
-
-extern "C" bool board_subghz_available(void)
-{
-    return pick_radio() != BOARD_SUBGHZ_RADIO_NONE;
 }
 
 /* LILYGO's Cc1101 drives its chip select by hand as well (Cc1101::Transfer),
@@ -515,6 +566,16 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
         s_running = true;
         return true;
     }
+#if HAS_SX1262
+    if (radio == BOARD_SUBGHZ_RADIO_SX1262) {
+        if (!sx1262_rx_start(frequency_hz, preset)) {
+            return false;
+        }
+        s_radio = BOARD_SUBGHZ_RADIO_SX1262;
+        s_running = true;
+        return true;
+    }
+#endif
 
     /* The rail first, then the path, then the chip: a wake into an unpowered
      * module answers nothing, and a frequency on the wrong path hears nothing. */
@@ -566,6 +627,13 @@ extern "C" void board_subghz_stop(void)
         s_radio = BOARD_SUBGHZ_RADIO_NONE;
         return;
     }
+#if HAS_SX1262
+    if (s_radio == BOARD_SUBGHZ_RADIO_SX1262) {
+        sx1262_rx_stop();
+        s_radio = BOARD_SUBGHZ_RADIO_NONE;
+        return;
+    }
+#endif
     flipper_subghz_rx_stop();
     flipper_subghz_end();
     /* Sleep, never deinit: the SPI device belongs to the LILYGO driver. */
@@ -759,13 +827,13 @@ static void analyser_task(void *arg)
     vTaskDelete(NULL);
 }
 
-/* The same sweep on the LR2021: borrow Meshtastic's radio, set FSK once, and
- * read each channel's RSSI through the lend API (board_lora_lend.h). The
- * scoring -- floor, hit, peak -- is the CC1101 task's, unchanged; only the
- * reading differs. No antenna switch: the LR2021's LF path covers the band. */
-static bool s_analyser_lr2021;
+/* The same sweep on the LoRa chip -- the LR2021, or V1's SX1262: borrow
+ * Meshtastic's radio, set FSK on entering each band, and read each channel's
+ * RSSI through the lend API (board_lora_lend.h). The scoring -- floor, hit,
+ * peak -- is the CC1101 task's, unchanged; only the reading differs. */
+static bool s_analyser_lora;
 
-static void lr2021_analyser_task(void *arg)
+static void lora_analyser_task(void *arg)
 {
     (void)arg;
     bool ready = false;
@@ -775,6 +843,7 @@ static void lr2021_analyser_task(void *arg)
         ready = board_lora_lend_fsk_locked(kSweep[0], 250000u);
         board_lora_lend_unlock();
     }
+    uint32_t calibrated = kSweep[0];
     while (ready && !s_analyser_stop) {
         board_lora_lend_lock();
         for (uint16_t i = 0; i < SWEEP_COUNT && !s_analyser_stop; i++) {
@@ -782,6 +851,18 @@ static void lr2021_analyser_task(void *arg)
                 board_lora_lend_unlock();
                 vTaskDelay(1);
                 board_lora_lend_lock();
+            }
+            /* The setup calibrates the front end -- on the SX1262, its image
+             * rejection -- for the frequency it is given. Calibrated only at
+             * 281 MHz, the assistant picked 434.42 MHz for a remote on 433.92
+             * on V1; calibrated on entering each band, the remote reads 30-50 dB
+             * over the floor on 433.92 and its neighbours stay at the floor. */
+            const uint32_t gap = kSweep[i] > calibrated ? kSweep[i] - calibrated : calibrated - kSweep[i];
+            if (gap > 10000000u) {
+                if (!board_lora_lend_fsk_locked(kSweep[i], 250000u)) {
+                    continue;
+                }
+                calibrated = kSweep[i];
             }
             const float rssi = board_lora_lend_rssi_locked(kSweep[i], 150);
             s_sweep_index = i;
@@ -813,11 +894,11 @@ static void lr2021_analyser_task(void *arg)
         s_sweep_passes = s_sweep_passes + 1;
         vTaskDelay(1);
     }
-    if (s_analyser_lr2021) {
+    if (s_analyser_lora) {
         board_lora_lend_give();
     }
     s_analyser = NULL;
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void analyse_reset_peaks(void)
@@ -853,23 +934,26 @@ static bool analyse_start(flipper_subghz_preset_t preset)
         return false;
     }
 
-    if (radio == BOARD_SUBGHZ_RADIO_LR2021) {
+    /* Either LoRa chip: the lend API reads RSSI on both (board_lora_lend.h). */
+    if (radio == BOARD_SUBGHZ_RADIO_LR2021 || radio == BOARD_SUBGHZ_RADIO_SX1262) {
         analyse_reset_peaks();
         s_assistant_baseline = preset == FLIPPER_SUBGHZ_PRESET_OOK270;
         s_sweep_index = 0;
         s_sweep_passes = 0;
         s_sweep_rssi = -127.0f;
-        s_analyser_lr2021 = true;
+        s_analyser_lora = true;
         s_analyser_stop = false;
-        if (xTaskCreatePinnedToCore(lr2021_analyser_task, "subghz_sweep", 4096, NULL, 5, &s_analyser, 1) !=
-            pdPASS) {
+        /* The stack in PSRAM: a plain xTaskCreate puts it in LP RAM, where the
+         * SPI driver's every transaction crawls (board_sx1262_ook.cpp). */
+        if (xTaskCreatePinnedToCoreWithCaps(
+                lora_analyser_task, "subghz_sweep", 4096, NULL, 5, &s_analyser, 1, MALLOC_CAP_SPIRAM) != pdPASS) {
             s_analyser = NULL;
             return false;
         }
         s_analysing = true;
         return true;
     }
-    s_analyser_lr2021 = false;
+    s_analyser_lora = false;
 
     if (!cc1101_awake(true)) {
         return false;
@@ -946,7 +1030,7 @@ extern "C" void board_subghz_analyse_stop(void)
     for (int i = 0; i < 120 && s_analyser; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    if (s_analyser_lr2021) {
+    if (s_analyser_lora) {
         return;
     }
 
@@ -1136,7 +1220,7 @@ extern "C" bool board_subghz_spectrum_start(
     if (s_spectrum) {
         board_subghz_spectrum_stop();
     }
-    if (!board_subghz_available()) {
+    if (pick_radio() == BOARD_SUBGHZ_RADIO_NONE) {
         return false;
     }
     if (s_analysing) {
@@ -1420,6 +1504,21 @@ extern "C" bool board_subghz_transmit(
         }
         return ok;
     }
+
+#if HAS_SX1262
+    if (radio == BOARD_SUBGHZ_RADIO_SX1262) {
+        /* At the band's ceiling, like the LR2021: at 10 dBm the LR2021 heard
+         * it and a ceiling fan's receiver did not. FM presets are keyed as
+         * OOK: the SX1262 path has no deviation to key. */
+        const bool ok = board_sx1262_ook_tx(
+            frequency_hz, board_lora_max_power_dbm_for_frequency(frequency_hz), pulses, count);
+        s_transmitting = false;
+        if (was_running) {
+            board_subghz_start(was_freq, was_preset);
+        }
+        return ok;
+    }
+#endif
 
     set_antenna(switch_for(frequency_hz));
     if (!cc1101_awake(true)) {

@@ -78,7 +78,7 @@ static lv_obj_t *chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
     return b;
 }
 
-/* A built-in app on this antenna. Sub-GHz only while it is the LR2021 that
+/* A built-in app on this antenna. Sub-GHz only while it is the LoRa chip that
  * serves it; Air traffic is on every board, and only its LR2021 half is here. */
 static bool builtin_on_antenna(const char *id)
 {
@@ -86,7 +86,8 @@ static bool builtin_on_antenna(const char *id)
     for (size_t i = 0; i < sizeof LR / sizeof LR[0]; i++) {
         if (strcmp(id, LR[i]) == 0) {
             if (!strcmp(id, "subghz")) {
-                return board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021;
+                return board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021 ||
+                       board_subghz_radio() == BOARD_SUBGHZ_RADIO_SX1262;
             }
             if (!strcmp(id, "traffic")) {
                 return board_lora_air868_available();

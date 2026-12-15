@@ -43,7 +43,7 @@ void board_lora_lend_lock(void);
 void board_lora_lend_unlock(void);
 usp_cpp_bus_driver::Lr20xx *board_lora_lend_chip(void);
 
-/* RSSI per frequency, as Espectro's sweep reads it: FSK receive with filter
+/* RSSI per frequency, as Espectro's sweep reads it, on either chip: FSK receive with filter
  * `rbw_hz`, one front-end calibration at `first_hz`, then a tune and a read
  * that waits out the filter. dBm, or -128 for no reading. Lock held. */
 bool board_lora_lend_fsk_locked(uint32_t first_hz, uint32_t rbw_hz);

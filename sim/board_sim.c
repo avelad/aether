@@ -2263,7 +2263,7 @@ static const uint32_t SG_SWEEP[] = {
 
 bool board_subghz_analyse_start(void)
 {
-    if (!board_subghz_available()) {
+    if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_NONE) {
         return false;
     }
     s_sg_running = false;
@@ -2537,7 +2537,7 @@ static void sp_pump(void)
 bool board_subghz_spectrum_start(
     const uint32_t *freqs, uint16_t n, uint8_t chanbw, uint16_t dwell_us, uint8_t row_sweeps)
 {
-    if (!board_subghz_available() || !freqs || n == 0) {
+    if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_NONE || !freqs || n == 0) {
         return false;
     }
     s_lo_on = false;
@@ -3094,8 +3094,8 @@ bool board_subghz_load(
 }
 
 /* The CC1101 whenever the keyboard is here, else the LR2021 where one is
- * fitted (AETHER_SIM_LORA=lr2021 on V1, or the V2 target) -- the same choice
- * board_subghz.cpp makes. The LR2021 only receives. */
+ * fitted (AETHER_SIM_LORA=lr2021 on V1, or the V2 target), else V1's SX1262
+ * -- the same choice board_subghz.cpp makes. */
 board_subghz_radio_t board_subghz_radio(void)
 {
     if (kbd_here()) {
@@ -3104,24 +3104,23 @@ board_subghz_radio_t board_subghz_radio(void)
     if (board_lora_spectrum_available()) {
         return BOARD_SUBGHZ_RADIO_LR2021;
     }
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return BOARD_SUBGHZ_RADIO_SX1262;
+    }
     return BOARD_SUBGHZ_RADIO_NONE;
 }
 bool board_subghz_can_transmit(void)
 {
     return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE;
 }
-bool board_subghz_available(void)
-{
-    return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE;
-}
 
 bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
-    if (!board_subghz_available()) {
+    if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_NONE) {
         return false;
     }
-    /* On the LR2021 it is Meshtastic's radio: the app shows it paused. */
-    if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021) {
+    /* On the LoRa chip it is Meshtastic's radio: the app shows it paused. */
+    if (board_subghz_radio() != BOARD_SUBGHZ_RADIO_CC1101) {
         s_ls_from_mesh = svc_mesh_running();
     }
     s_sg_running = true;

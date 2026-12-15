@@ -573,13 +573,13 @@ typedef enum {
     BOARD_SUBGHZ_RADIO_NONE = 0,
     BOARD_SUBGHZ_RADIO_CC1101,
     BOARD_SUBGHZ_RADIO_LR2021,
+    /* V1's SX1262: OOK sliced from its RSSI, polled by the P4, and sent as a
+     * carrier keyed over SPI (SUBGHZ §8.5). Meshtastic pauses meanwhile. */
+    BOARD_SUBGHZ_RADIO_SX1262,
 } board_subghz_radio_t;
 board_subghz_radio_t board_subghz_radio(void);
-/* True when board_subghz_transmit() can send: the CC1101 only. */
+/* True when board_subghz_transmit() can send: any radio here. */
 bool board_subghz_can_transmit(void);
-
-/* True when a radio for this app is there (board_subghz_radio() != NONE). */
-bool board_subghz_available(void);
 
 /* Power the module, point the antenna switch at the band, and start listening.
  * Pair with board_subghz_stop(). */

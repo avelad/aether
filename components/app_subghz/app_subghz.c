@@ -1088,8 +1088,10 @@ static void freq_chip_paint(void)
     char t[96];
     char mhz[16];
     freq_label(s_freq_hz, mhz, sizeof(mhz));
-    if (board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021) {
-        snprintf(t, sizeof(t), "%s MHz · %s · LR2021", mhz, PRESETS[s_preset]);
+    const board_subghz_radio_t radio = board_subghz_radio();
+    if (radio == BOARD_SUBGHZ_RADIO_LR2021 || radio == BOARD_SUBGHZ_RADIO_SX1262) {
+        snprintf(t, sizeof(t), "%s MHz · %s · %s", mhz, PRESETS[s_preset],
+            radio == BOARD_SUBGHZ_RADIO_LR2021 ? "LR2021" : "SX1262");
     } else {
         snprintf(t, sizeof(t), "%s MHz · %s", mhz, PRESETS[s_preset]);
     }
@@ -1099,7 +1101,7 @@ static void freq_chip_paint(void)
 static void restart_radio(void)
 {
     board_subghz_stop();
-    if (board_subghz_available()) {
+    if (board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE) {
         /* A new band is a new noise floor: what was heard on the last one says
          * nothing about this one. */
         s_rssi_floor = 0.0f;
@@ -1573,11 +1575,11 @@ EXT_RAM_BSS_ATTR static board_subghz_signal_t s_fresh[16];
 
 /* Who has the radio, for the status bar and for the LR2021's priority
  * (os_svc.h, "who has which chip"): claimed while it receives or analyses.
- * Without the keyboard the radio is the LR2021, and the claim is what sends
- * the ADS-B receiver waiting. */
+ * Without the keyboard the radio is the LoRa chip (the LR2021, or V1's
+ * SX1262), and the claim is what sends the ADS-B receiver waiting. */
 static void chip_sync(void)
 {
-    const os_chip_t chip = board_subghz_radio() == BOARD_SUBGHZ_RADIO_LR2021 ? OS_CHIP_LORA : OS_CHIP_CC1101;
+    const os_chip_t chip = board_subghz_radio() == BOARD_SUBGHZ_RADIO_CC1101 ? OS_CHIP_CC1101 : OS_CHIP_LORA;
     if (board_subghz_running() || board_subghz_analysing()) {
         os_chip_claim(chip, "subghz", false);
     } else {
@@ -1886,20 +1888,11 @@ static const char *subghz_name(void)
     return T(T_NAME);
 }
 
-/* The accessory's CC1101, or the LR2021 on the boards that carry one: with
- * neither, no app, hidden from Home (not dimmed), like NFC. The LoRa chip is
- * identified after boot, so the shell's gate tick brings the tile in then. */
-static bool subghz_present(void)
-{
-    return board_subghz_available();
-}
-
 static const os_app_t SUBGHZ_APP = {
     .id = "subghz",
     .name = subghz_name,
     .icon = AETHER_SYM_SUBGHZ,
     .color = 0x8957e5,
-    .present = subghz_present,
     .on_create = on_create,
     .on_resume = on_resume,
     .on_destroy = on_destroy,

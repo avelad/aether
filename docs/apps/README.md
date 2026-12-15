@@ -55,7 +55,7 @@ of board, radio and accessory carries is the table in the
 | 21 | [Network](#network) | an IP connection |
 | 22 | [NFC](#nfc) | keyboard accessory on V1/V2; onboard on AIR |
 | AIR | [Infrared](#infrared) | microSD; AIR only |
-| 23 | [Sub-GHz](#sub-ghz) | keyboard accessory or an LR2021 |
+| 23 | [Sub-GHz](#sub-ghz) | — (the keyboard accessory, or the LoRa chip) |
 | 24 | [Espectro](#espectro) | — (the LoRa chip, or the keyboard accessory) |
 | 25 | [2048](#2048) | microSD (an external app) |
 | 26 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
@@ -825,10 +825,11 @@ The CC1101 on the keyboard accessory, on Flipper Zero's ported stack.
 modulation, and reminds that transmitting is only for equipment you own and in
 the permitted band.
 
-**Needs** the keyboard accessory or an LR2021 (`present`): the CC1101 when the
-accessory is there, the LR2021 otherwise (receive by slicing its I/Q, transmit
-on its OOK modem; SUBGHZ.md §8). V1, V2 and the AIR (LR2021 only). Landscape
-first.
+**Needs** nothing: the CC1101 when the accessory is there, otherwise the
+board's LoRa chip — the LR2021 (receive by slicing its I/Q, transmit on its
+OOK modem; SUBGHZ.md §8) or V1's SX1262 (receive by slicing its RSSI on the
+P4, transmit by parking the carrier on another band in the gaps; SUBGHZ.md
+§8.5). Every board, always on Home. Landscape first.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [SUBGHZ.md](SUBGHZ.md).
 

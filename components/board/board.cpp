@@ -6236,14 +6236,12 @@ usp_cpp_bus_driver::Sx126x *board_lora_lend_sx1262(void)
 
 bool board_lora_lend_fsk_locked(uint32_t first_hz, uint32_t rbw_hz)
 {
-    auto *r = board_lora_lend_chip();
-    return r && ls_setup_locked(*r, first_hz, rbw_hz);
+    return ls_setup_any_locked(first_hz, rbw_hz);
 }
 
 float board_lora_lend_rssi_locked(uint32_t hz, uint16_t dwell_us)
 {
-    auto *r = board_lora_lend_chip();
-    return r ? ls_step_locked(*r, hz, dwell_us) : SPEC_NONE;
+    return ls_step_any_locked(hz, dwell_us);
 }
 
 /* One pass over the band, yielding the bus every 32 steps. */

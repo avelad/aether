@@ -49,7 +49,7 @@ static const cap_t CAPS[] = {
     {"lr2021", lora_lr2021},
     {"mic", mic},
     {"nrf24", board_nrf_available},
-    {"subghz", board_subghz_available},
+    {"subghz", always}, /* the CC1101, the LR2021 or V1's SX1262 */
     {"walkie", board_walkie_available},
 };
 
