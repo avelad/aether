@@ -1,4 +1,4 @@
-# Espectro — 2.4 GHz occupancy on the nRF24L01+, power in dBm on the CC1101 and the LR2021
+# Espectro — 2.4 GHz occupancy on the nRF24L01+, power in dBm on the CC1101, the LR2021 and the SX1262
 
 Status lives in [ROADMAP.md](../ROADMAP.md). This is how it works, and why.
 
@@ -7,7 +7,8 @@ The nRF24 is a 2.4 GHz transceiver, not a spectrum analyser, and the difference
 is the whole design of §1–5. The CC1101 can say how strong a signal is, and §7
 is what changes when it can. §8 is the LR2021 — Meshtastic's LoRa chip on the
 V1 TFT SKU and on V2 — which can say it too, with no accessory at all, and
-which also draws the nRF24's occupancy view from its own readings (§8.5). §9 is
+which also draws the nRF24's occupancy view from its own readings (§8.5); V1's
+SX1262 sweeps 100–1100 MHz and the sub-GHz bands the same way (§8.6). §9 is
 the zoom: a ±125 kHz window the LR2021 transforms itself.
 
 ---
@@ -248,17 +249,13 @@ Zigbee.
 
 ## 6. The gate
 
-`.present` — the keyboard **or** the LR2021 (`board_lora_spectrum_available()`).
-With neither, the tile is **absent**, not dimmed, and `os_core` sends the app
-Home if the last of them goes while it is open. So there is deliberately **no
-empty state for a missing radio**: it would be a screen nobody can reach. The
-LoRa chip is identified by `svc_mesh` seconds after Home is drawn; the shell's
-gate tick watches `board_lora_kind()` and brings the tile in then.
+There is none: every board carries a LoRa chip that sweeps — an LR2021, or
+V1's SX1262 (`board_lora_sweep_available()`) — so Espectro is always on Home.
 
-Which bands are offered follows the same answer (§8.2), and the app looks at it
-once a second: pulling the keyboard with the LR2021 present keeps the app open
-and moves an open keyboard band to the LR2021's equivalent, and plugging it in
-moves a fine sub-GHz band back to the CC1101.
+Which bands are offered follows the hardware (§8.2), and the app looks at it
+once a second: pulling the keyboard keeps the app open and moves an open
+keyboard band to the LoRa chip's equivalent, and plugging it in moves a fine
+sub-GHz band back to the CC1101.
 
 The module's power rail (`kTMixRfEn`, XL9555 IO0) is shared with the CC1101 and
 is switched off when the expansion sleeps, so the scan stops with the screen.
@@ -462,9 +459,11 @@ not. So:
 | Keyboard only | 2.4 GHz occupancy (nRF24), 315/433/868/915 and the panorama (CC1101) |
 | LR2021 only | 2.4 GHz occupancy (§8.5), *2.4 GHz · dBm*, 315/433/868/915, Panorama (100–1500) and 1.5–2.74 GHz, all LR2021 |
 | Both | the keyboard's, plus *2.4 GHz · dBm*, *100–1500 MHz* and 1.5–2.74 GHz on the LR2021 |
+| SX1262 only (V1) | 315/433/868/915 and Panorama (100–1100), all SX1262 (§8.6) |
+| Keyboard + SX1262 | the keyboard's, plus *100–1100 MHz* on the SX1262 |
 
 *2.4 GHz* is always occupancy, whichever radio measures it, and it is the band
-the app opens on; *2.4 GHz · dBm* is the LR2021's power view of the same band.
+the app opens on where something measures it; *2.4 GHz · dBm* is the LR2021's power view of the same band.
 Pulling the keyboard keeps the band and hands it to the LR2021.
 
 ### 8.3 Meshtastic's radio is lent
@@ -559,6 +558,49 @@ staying above the spurs. A change of threshold or window clears the history,
 because sweeps counted against another threshold are another measurement. At
 −80 dBm a busy channel passes 10 %, and the absolute scale steps its top to
 20 % (§5).
+
+### 8.6 V1's SX1262
+
+The V1 AMOLED SKU carries an SX1262 instead, and `board_lora_spectrum_*`
+sweeps it the same way: GFSK receive, standby XOSC → frequency → continuous RX
+→ `sx126x_get_rssi_inst`, the radio lent and given back as in §8.3 (giving it
+back restarts the chip, which ADS-B's sampler needs, TRAFFIC §8.7). It has none
+of the LR2021's other views: no 2.4 GHz, no occupancy, no zoom.
+
+**Measured on V1**, with a probe and then in the app, external antenna:
+
+- **A step costs ~290 µs** with no dwell: standby 73, frequency 55, RX 91, the
+  read 51 µs. The app measures 317–326 µs a step under the wide filters.
+- **Under a 117 kHz filter or wider the first read has settled** (hopping from
+  913 to 927 MHz read −55 dBm at 0 µs). Under 58.6 kHz the chip reads −128,
+  the bottom of its scale, for ~130 µs, and under 4.8 kHz for over 1 ms. The
+  sweep reads −128 as "not yet" and re-reads, as it does the LR2021's −255.
+- **The synthesiser locks from 100 to 1300 MHz** (no PLL error at any 20 MHz
+  step), past the datasheet's 150–960. It heard FM broadcast (106.5 MHz,
+  −77 dBm), the airband (116–133.5 MHz), LTE 800 (−54) and GSM 900 (−53)
+  downlinks, and a 868.55 MHz carrier. Multiples of 40 MHz (640–800,
+  1000–1080) read as likely board spurs.
+- **No image calibration**: one costs 13.3 ms, and sweeps with one per 50 MHz
+  matched sweeps with none within the reads' own ~5 dB spread.
+- **Floor**: about −107 dBm median under 467 kHz, −111 under 117 kHz,
+  −122 under 58.6 kHz. RX boosted gain changed nothing measurable.
+- **Its widest filter is 467 kHz**, so steps that touch across 100–1100 MHz
+  would be ~2,100 of them, past `BOARD_SPECTRUM_STEPS_MAX`. The panorama takes
+  2.5 MHz steps instead and hears a fifth of the band: a carrier between two
+  steps is not seen.
+
+| Band | Range | Step | Filter | Steps | Sweeps/s (V1) |
+|---|---|---|---|---|---|
+| Panorama 100–1100 | 100–1100 MHz | 2.5 MHz | 467 kHz | 401 | 6.8–7.0 |
+| 315 MHz | 281–320 MHz | 200 kHz | 234 kHz | 196 | 14.1 |
+| 433 MHz | 433.050–434.775 | 25 kHz | 58.6 kHz | 70 | 25.9–26.3 |
+| 868 MHz | 863–870 MHz | 50 kHz | 117 kHz | 141 | 15.5 |
+| 915 MHz | 902–928 MHz | 200 kHz | 234 kHz | 131 | 21.3 |
+
+With no keyboard the app opens on the panorama, since nothing here measures
+2.4 GHz. With the keyboard the CC1101 keeps the fine bands and its panorama,
+and *100–1100 MHz* stands beside them on the SX1262. The simulator covers it
+on V1's default chip (`--test-espectro`, both panels).
 
 ---
 

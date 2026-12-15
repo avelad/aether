@@ -56,7 +56,7 @@ of board, radio and accessory carries is the table in the
 | 22 | [NFC](#nfc) | keyboard accessory on V1/V2; onboard on AIR |
 | AIR | [Infrared](#infrared) | microSD; AIR only |
 | 23 | [Sub-GHz](#sub-ghz) | keyboard accessory or an LR2021 |
-| 24 | [Espectro](#espectro) | keyboard accessory or an LR2021 |
+| 24 | [Espectro](#espectro) | — (the LoRa chip, or the keyboard accessory) |
 | 25 | [2048](#2048) | microSD (an external app) |
 | 26 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
 | 27 | [Updates](#updates) | — |
@@ -857,6 +857,10 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
   panorama, 1.5–2.74 GHz, and — without the keyboard — the 315/433/868/915
   spans. Where the keyboard's radios can measure a band they do; borrowing the
   LR2021 pauses Meshtastic, and the telemetry says so.
+- **On V1's SX1262** (AMOLED SKU): a 100–1100 MHz panorama in 2.5 MHz steps
+  under its widest, 467 kHz filter — a carrier between steps is not seen — and,
+  without the keyboard, the 315/433/868/915 spans. Meshtastic pauses the same
+  way.
 - **Wi-Fi layer**: the 2.4 GHz networks the co-processor has heard, as brackets
   above any 2.4 GHz plot (channel · networks · strongest dBm), and the strongest network
   over the channel being read in the telemetry. BLE's advertising channels are
@@ -866,13 +870,14 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
 - Measure power on 2.4 GHz with the nRF24: its RPD is one bit per channel
   (above −64 dBm or not), and the screen says so. The CC1101 and the LR2021
   measure it.
-- Hear or send Meshtastic while an LR2021 band is open.
+- Hear or send Meshtastic while a LoRa-chip band is open.
+- 2.4 GHz, occupancy or the zoom on the SX1262: it has no 2.4 GHz and no FFT.
 - Decode what it sees.
 - Scan for networks: the layer shows only what the table already holds (Remote
   ID's passive survey, or Settings' list), because a station scan transmits.
 
-**Needs** the keyboard accessory or an LR2021 (`present`). V1, V2 and the AIR
-(LR2021 only).
+**Needs** nothing: every board's LoRa chip sweeps, so it is always on Home.
+V1, V2 and the AIR.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [ESPECTRO.md](ESPECTRO.md).
 

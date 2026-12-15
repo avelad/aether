@@ -77,6 +77,10 @@ typedef struct {
     uint16_t lr_rbw_khz;
     uint16_t lr_dwell_us;
     uint8_t marks;        /* MARKS_*: what is labelled under a one-segment axis */
+    /* The same band on V1's SX1262: its filter in hertz, one of the chip's
+     * own, and the wait before the first read. 0 = it does not measure it. */
+    uint32_t sx_rbw_hz;
+    uint16_t sx_dwell_us;
 } band_t;
 
 enum {
@@ -98,10 +102,10 @@ enum {
  * 497 under 2.67 MHz, so the steps touch, nothing between them goes unheard,
  * and both fit BOARD_SPECTRUM_STEPS_MAX. */
 static const band_t BANDS[ESP_BAND_COUNT] = {
-    [ESP_BAND_315] = {1, {{281000, 320000}}, 200, 0x80, 203, 400, 2, 222, 100, 0},
-    [ESP_BAND_433] = {1, {{433050, 434775}}, 25, 0xF0, 58, 800, 3, 59, 150, 0},
-    [ESP_BAND_868] = {1, {{863000, 870000}}, 50, 0xC0, 101, 600, 2, 111, 100, 0},
-    [ESP_BAND_915] = {1, {{902000, 928000}}, 200, 0x80, 203, 400, 3, 222, 100, 0},
+    [ESP_BAND_315] = {1, {{281000, 320000}}, 200, 0x80, 203, 400, 2, 222, 100, 0, 234300, 0},
+    [ESP_BAND_433] = {1, {{433050, 434775}}, 25, 0xF0, 58, 800, 3, 59, 150, 0, 58600, 100},
+    [ESP_BAND_868] = {1, {{863000, 870000}}, 50, 0xC0, 101, 600, 2, 111, 100, 0, 117300, 0},
+    [ESP_BAND_915] = {1, {{902000, 928000}}, 200, 0x80, 203, 400, 3, 222, 100, 0, 234300, 0},
     [ESP_BAND_PANORAMA] = {3, {{281000, 361000}, {378000, 481000}, {749000, 962000}}, 750, 0x00, 812, 200, 1,
         0, 0, 0},
     [ESP_BAND_LR24] = {1, {{2400000, 2500000}}, 1000, 0, 0, 0, 4, 1111, 100, MARKS_WIFI},
@@ -111,6 +115,11 @@ static const band_t BANDS[ESP_BAND_COUNT] = {
      * locks on (lr2021-sdr, research/rx-range-and-gain). */
     [ESP_BAND_LRSUB] = {1, {{100000, 1500000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_LF},
     [ESP_BAND_LRHF] = {1, {{1500000, 2740000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_HF},
+    /* V1's SX1262: 100-1100 MHz, measured to lock and hear past its
+     * datasheet's 150-960 (ESPECTRO §8.6). Its widest filter is 467 kHz, so
+     * 2.5 MHz steps leave gaps -- a fifth of the band is heard -- for ~7 sweeps
+     * a second; touching steps would be 2,100 of them, past the snapshot. */
+    [ESP_BAND_SXSUB] = {1, {{100000, 1100000}}, 2500, 0, 0, 0, 1, 0, 0, MARKS_LF, 467000, 0},
 };
 
 typedef struct {
@@ -126,8 +135,8 @@ static const landmark_t ANT[4] = {
     {915000, "915"},
 };
 
-/* The LR2021's 100-1500 MHz: the matched antenna paths and Mode S's 1090 MHz,
- * where the ADS-B app listens on the same chip. */
+/* The LoRa chip's wide sweep: the matched antenna paths and Mode S's
+ * 1090 MHz, where the ADS-B app listens on the same chip. */
 static const landmark_t LF_MARKS[5] = {
     {315000, "315"},
     {433920, "433"},
@@ -156,7 +165,8 @@ static const landmark_t HF_MARKS[5] = {
 esp_src_t sg_band_source(int band)
 {
     const bool kbd = board_keyboard_present();
-    const bool lr = board_lora_spectrum_available();
+    const bool lr = board_lora_spectrum_available();      /* an LR2021 */
+    const bool sx = !lr && board_lora_sweep_available(); /* V1's SX1262 */
     switch (band) {
     case ESP_BAND_24:
             /* Occupancy: the RPD's bit, or the LR2021's dBm over a threshold. */
@@ -164,7 +174,7 @@ esp_src_t sg_band_source(int band)
             return ESP_SRC_NRF24;
         }
         if (lr) {
-            return ESP_SRC_LR2021;
+            return ESP_SRC_LORA;
         }
         return ESP_SRC_NONE;
     case ESP_BAND_PANORAMA:
@@ -176,11 +186,13 @@ esp_src_t sg_band_source(int band)
         if (kbd) {
             return ESP_SRC_CC1101;
         }
-        return lr ? ESP_SRC_LR2021 : ESP_SRC_NONE;
+        return lr || sx ? ESP_SRC_LORA : ESP_SRC_NONE;
+    case ESP_BAND_SXSUB:
+        return sx ? ESP_SRC_LORA : ESP_SRC_NONE;
     case ESP_BAND_LR24:
     case ESP_BAND_LRSUB:
     case ESP_BAND_LRHF:
-        return lr ? ESP_SRC_LR2021 : ESP_SRC_NONE;
+        return lr ? ESP_SRC_LORA : ESP_SRC_NONE;
     default:
         return ESP_SRC_NONE;
     }
@@ -198,6 +210,7 @@ int sg_bands(int *out, int cap)
         ESP_BAND_915,
         ESP_BAND_PANORAMA,
         ESP_BAND_LRSUB,
+        ESP_BAND_SXSUB,
         ESP_BAND_LRHF,
         ESP_BAND_24,
         ESP_BAND_LR24,
@@ -221,6 +234,7 @@ int sg_band_row(int band)
         return 0;
     case ESP_BAND_PANORAMA:
     case ESP_BAND_LRSUB:
+    case ESP_BAND_SXSUB:
     case ESP_BAND_LRHF:
         return 1;
     default:
@@ -230,7 +244,17 @@ int sg_band_row(int band)
 
 int sg_band_default(void)
 {
-    return ESP_BAND_24;
+    /* 2.4 GHz occupancy where something measures it; V1's SX1262 alone has
+     * no 2.4 GHz, and opens on its wide sweep. */
+    if (sg_band_source(ESP_BAND_24) != ESP_SRC_NONE || sg_band_source(ESP_BAND_SXSUB) == ESP_SRC_NONE) {
+        return ESP_BAND_24;
+    }
+    return ESP_BAND_SXSUB;
+}
+
+const char *esp_lora_name(void)
+{
+    return board_lora_kind() == BOARD_LORA_SX1262 ? "SX1262" : "LR2021";
 }
 
 const char *sg_band_label(int band)
@@ -256,6 +280,8 @@ const char *sg_band_label(int band)
         return T(T_BAND_24_DB);
     case ESP_BAND_LRSUB:
         return kbd ? "100–1500 MHz" : T(T_PANORAMA);
+    case ESP_BAND_SXSUB:
+        return kbd ? "100–1100 MHz" : T(T_PANORAMA);
     case ESP_BAND_LRHF:
         return T(T_BAND_HF);
     default:
@@ -326,9 +352,17 @@ static uint16_t win_rows(void)
 
 /* ---------------------------------------------------------------- radio */
 
+static bool sx_sweeps(void)
+{
+    return s_src == ESP_SRC_LORA && board_lora_kind() == BOARD_LORA_SX1262;
+}
+
 static uint16_t rbw_khz_of(const band_t *b)
 {
-    return s_src == ESP_SRC_LR2021 ? b->lr_rbw_khz : b->rbw_khz;
+    if (sx_sweeps()) {
+        return (uint16_t)((b->sx_rbw_hz + 500u) / 1000u);
+    }
+    return s_src == ESP_SRC_LORA ? b->lr_rbw_khz : b->rbw_khz;
 }
 
 bool sg_start(int band)
@@ -337,7 +371,7 @@ bool sg_start(int band)
         return false;
     }
     const esp_src_t src = sg_band_source(band);
-    if (src != ESP_SRC_CC1101 && src != ESP_SRC_LR2021) {
+    if (src != ESP_SRC_CC1101 && src != ESP_SRC_LORA) {
         return false;
     }
     const band_t *b = &BANDS[band];
@@ -372,7 +406,10 @@ bool sg_start(int band)
         s_rows =
             heap_caps_malloc((size_t)(WF_MAX_H / WF_ROW_PX) * BOARD_SPECTRUM_STEPS_MAX, MALLOC_CAP_SPIRAM);
     }
-    if (s_src == ESP_SRC_LR2021) {
+    if (sx_sweeps()) {
+        return board_lora_spectrum_start(s_freq, s_n, b->sx_rbw_hz, b->sx_dwell_us, b->row_sweeps);
+    }
+    if (s_src == ESP_SRC_LORA) {
         return board_lora_spectrum_start(
             s_freq, s_n, (uint32_t)b->lr_rbw_khz * 1000u, b->lr_dwell_us, b->row_sweeps);
     }
@@ -1068,7 +1105,7 @@ static void wf_paint(int fresh)
     uint8_t *data = db->data;
 
     const int paint = fresh > 0 && fresh < rows ? fresh : rows;
-    const size_t got = s_src == ESP_SRC_LR2021 ? board_lora_spectrum_rows(s_rows, (size_t)paint)
+    const size_t got = s_src == ESP_SRC_LORA ? board_lora_spectrum_rows(s_rows, (size_t)paint)
                                                : board_subghz_spectrum_rows(s_rows, (size_t)paint);
     if (paint < rows) {
         memmove(data + (size_t)paint * stride, data, (size_t)(rows - paint) * stride);
@@ -1302,7 +1339,7 @@ void sg_tick(bool paused)
         return;
     }
     if (!paused) {
-        if (s_src == ESP_SRC_LR2021) {
+        if (s_src == ESP_SRC_LORA) {
             board_lora_spectrum_read(&s_snap, win_rows());
         } else {
             board_subghz_spectrum_read(&s_snap, win_rows());
@@ -1483,7 +1520,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     lv_obj_t *right = esp_stat_col(tel, false);
     esp_stat_tag(right, T(T_SWEEPS));
     s_rate = value_label(right, &aether_font_26);
-    s_dot = esp_status(tel, s_src == ESP_SRC_LR2021 ? "LR2021" : "CC1101");
+    s_dot = esp_status(tel, s_src == ESP_SRC_LORA ? esp_lora_name() : "CC1101");
 
     lv_obj_t *plot = esp_card(body);
     lv_obj_set_flex_grow(plot, 1);

@@ -2272,7 +2272,7 @@ static int run_nfc_test(void)
         (launcher_test_tile("nfc") != NULL) == air);
     step("radio visibility follows the fitted hardware",
         (launcher_test_tile("subghz") != NULL) == board_subghz_available() &&
-            (launcher_test_tile("espectro") != NULL) == board_lora_spectrum_available());
+            launcher_test_tile("espectro") != NULL);
     os_app_open("nfc");
     settle(100);
     step("onboard NFC opens without keyboard; accessory NFC stays gated",

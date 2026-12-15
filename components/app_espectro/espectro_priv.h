@@ -74,18 +74,20 @@ enum {
     ESP_BAND_LR24,          /* 2.4 GHz in dBm, LR2021 */
     ESP_BAND_LRSUB,         /* 100-1500 MHz unbroken, the LR2021's LF path */
     ESP_BAND_LRHF,          /* 1.5-2.74 GHz, the LR2021's HF path */
+    ESP_BAND_SXSUB,         /* 100-1100 MHz, V1's SX1262 */
     ESP_BAND_COUNT,
 };
 
 /* Which radio measures a band on the hardware that is here. THE KEYBOARD'S
  * RADIOS COME FIRST where both could: they leave Meshtastic listening, and the
- * LR2021 is Meshtastic's radio. The LR2021 serves the bands nothing on the
- * keyboard can, and every sub-GHz band when there is no keyboard. */
+ * LoRa chip -- an LR2021, or V1's SX1262 -- is Meshtastic's radio. It serves
+ * the bands nothing on the keyboard can, and every sub-GHz band when there is
+ * no keyboard. */
 typedef enum {
     ESP_SRC_NONE = 0,
     ESP_SRC_NRF24,
     ESP_SRC_CC1101,
-    ESP_SRC_LR2021,
+    ESP_SRC_LORA,
 } esp_src_t;
 esp_src_t sg_band_source(int band);
 /* The bands this hardware offers, in the picker's order; returns how many. */
@@ -96,6 +98,8 @@ int sg_band_row(int band);
 int sg_band_default(void);
 
 const char *sg_band_label(int band);
+/* The LoRa chip's name, for the status bar: "LR2021" or "SX1262". */
+const char *esp_lora_name(void);
 
 bool sg_start(int band);
 void sg_stop(void);

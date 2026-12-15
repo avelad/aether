@@ -16,7 +16,7 @@
   "T_FFTS": "FFT",
   "T_FLOOR": "Plancher",
   "T_FOOT": "Le RPD donne un bit par canal : au-dessus de -64 dBm, ou non. C'est une occupation dans le temps, pas une puissance.",
-  "T_FOOT_LR": "Le LR2021 mesure la puissance en dBm. C’est aussi la radio de Meshtastic, qui se met en pause pendant le balayage.",
+  "T_FOOT_LR": "Le %s mesure la puissance en dBm. C’est aussi la radio de Meshtastic, qui se met en pause pendant le balayage.",
   "T_FOOT_LR_OCC": "Un canal compte comme occupé dans un balayage quand le LR2021 y lit plus que le seuil. -64 dBm est le seuil fixe du nRF24 ; -80 atteint des émetteurs plus faibles. Le LR2021 est aussi la radio de Meshtastic, qui se met en pause pendant le balayage.",
   "T_FOOT_NETS": "Les réseaux sont entendus par le coprocesseur, sur une autre antenne : des suspects, pas une preuve. Cet écran ne scanne jamais ; un scan émet et se verrait ici.",
   "T_FOOT_SG": "Le CC1101 mesure la puissance en dBm à chaque pas. Les barres sont le dernier balayage, la marque blanche le maximum maintenu, la pointillée le plancher appris. Les zones hachurées sont hors du balayage.",
