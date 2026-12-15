@@ -9,6 +9,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#ifdef ESP_PLATFORM
+#include "freertos/idf_additions.h"
+#endif
+#include "os_storage.h"
 
 #define TEXT_LIMIT 16384
 static SemaphoreHandle_t s_lock, s_wake;
@@ -170,6 +174,16 @@ static void operate(files_job_t *job, files_result_t *result)
     }
     free(target);
 }
+/* The worker's stack is in PSRAM, and a task whose stack is there must never
+ * reach the flash: ESP-IDF turns the cache off for a flash operation and
+ * asserts that the stack is in internal RAM. /store is littlefs on the flash,
+ * so this worker serves the card and nothing else. */
+static bool on_card(const char *path)
+{
+    const size_t n = sizeof OS_SD_ROOT - 1;
+    return !strncmp(path, OS_SD_ROOT, n) && (path[n] == '\0' || path[n] == '/');
+}
+
 static void worker(void *arg)
 {
     (void)arg;
@@ -194,6 +208,8 @@ static void worker(void *arg)
             strlcpy(result.path, job->path, sizeof result.path);
             if (stale(job)) {
                 result.error = ECANCELED;
+            } else if (!on_card(job->path)) {
+                result.error = EACCES;
             } else if (!board_sd_mounted()) {
                 result.error = ENODEV;
             } else if (job->kind == FILES_SCAN) {
@@ -232,7 +248,14 @@ bool files_worker_init(void)
     if (!s_lock || !s_wake) {
         return false;
     }
+#ifdef ESP_PLATFORM
+    /* 16 KB that would otherwise sit in the internal RAM the DMA engines
+     * share, for a task that waits on the card nearly all the time. */
+    return xTaskCreatePinnedToCoreWithCaps(worker, "files_io", 16384, NULL, 2, &s_task, 1, MALLOC_CAP_SPIRAM) ==
+           pdPASS;
+#else
     return xTaskCreatePinnedToCore(worker, "files_io", 16384, NULL, 2, &s_task, 1) == pdPASS;
+#endif
 }
 bool files_worker_submit(files_job_t *job)
 {

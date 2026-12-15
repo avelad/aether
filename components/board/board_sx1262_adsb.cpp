@@ -50,6 +50,7 @@
 
 #include "board_lora_lend.h"
 #include "sx1262_adsb_chips.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
@@ -119,7 +120,7 @@ extern "C" void *sx1262_adsb_heap_caps_calloc(size_t n, size_t size, uint32_t ca
 
 /* --- their radio_bus.h ---------------------------------------------------- */
 
-/* Every exchange goes through two DMA buffers made once. Semtech's HAL builds
+/* Every exchange goes through two DMA buffers of its own. Semtech's HAL builds
  * each transaction in arrays on the caller's stack, which is in PSRAM and
  * not cache-line aligned, so ESP-IDF would allocate an internal DMA bounce
  * buffer for every transfer. With Traffic open that pool runs dry
@@ -127,24 +128,15 @@ extern "C" void *sx1262_adsb_heap_caps_calloc(size_t n, size_t size, uint32_t ca
  * and for a read ESP-IDF's error path copies from an unset pointer and
  * panics. Reads are clocked in whole cache lines, as the RX side requires
  * (the extra bytes only read further registers); writes need no alignment
- * and are sent at their own length. */
+ * and are sent at their own length. The buffers are static, in internal RAM:
+ * once the shell is up, the DMA-capable heap is down to ~11 KB in blocks of
+ * under 3 KB, and two 320-byte allocations made when the receiver starts
+ * failed there (measured on V1). */
 static constexpr size_t kDmaAlign = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
 static constexpr size_t kDmaBytes = 320;      /* RADIO_SPI_BYTES, in whole lines */
 static_assert(kDmaBytes % kDmaAlign == 0 && kDmaBytes >= RADIO_SPI_BYTES, "one exchange, whole cache lines");
-static uint8_t *s_dma_tx, *s_dma_rx;
-
-static bool dma_buffers(void)
-{
-    if (!s_dma_tx) {
-        s_dma_tx = static_cast<uint8_t *>(
-            heap_caps_aligned_alloc(kDmaAlign, kDmaBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    }
-    if (!s_dma_rx) {
-        s_dma_rx = static_cast<uint8_t *>(
-            heap_caps_aligned_alloc(kDmaAlign, kDmaBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    }
-    return s_dma_tx && s_dma_rx;
-}
+alignas(kDmaAlign) DRAM_ATTR static uint8_t s_dma_tx[kDmaBytes];
+alignas(kDmaAlign) DRAM_ATTR static uint8_t s_dma_rx[kDmaBytes];
 
 /* One transfer, woken and waited on as Semtech's HAL does. A read is full
  * duplex: the bytes clocked back during the command are the chip's status,
@@ -461,10 +453,6 @@ bool sx1262_adsb_start(board_adsb_sink sink, void *ctx)
     /* The decoder is made the first time and kept: decoder_init() has no
      * inverse. It starts itself on its own task, because its self-test
      * decodes a waveform and this is called from the UI. */
-    if (!dma_buffers()) {
-        ESP_LOGE(TAG, "no DMA memory for the SX1262 reads");
-        return false;
-    }
     if (!s_captures) {
         s_sink_lock = xSemaphoreCreateMutex();
         s_captures = xQueueCreateWithCaps(kQueue, sizeof(Capture), MALLOC_CAP_SPIRAM);
