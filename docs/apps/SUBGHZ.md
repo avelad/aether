@@ -301,7 +301,7 @@ vectors: stronger fluctuating 927 MHz background versus a 433.92 MHz remote,
 repeated polling without new measurements, release/repress, and rejection of
 a continuous interferer. The UI fixture exercises that same classifier; it
 does not decode a signal on a wrong frequency. Hardware validation status and
-user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101-or-lr2021).
+user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101-lr2021-or-sx1262).
 Set `AETHER_SUBGHZ_NOISY=1` for the unsupported-signal path and
 `AETHER_SUBGHZ_SHOTS` to a scratch directory for rendered screenshots.
 
