@@ -37,6 +37,22 @@ the 72 bytes of DMA descriptors a Meshtastic message needs. **Aether sets it to
 16.3 ms → 11.5 ms worst), because the allocator does not walk three nearly
 full heaps before failing over.
 
+**Task stacks are the other big tenant.** A plain `xTaskCreate` takes its
+stack from internal RAM, which on the P4 is the same DMA-capable heap. A heap
+trace on V1 with the shell up put ~110 KB of it in task stacks and 33 KB in
+the Ethernet DMA buffers (a measured choice, see
+`sdkconfig.defaults.t_display_p4`). A stack moves to PSRAM
+(`xTaskCreatePinnedToCoreWithCaps(..., MALLOC_CAP_SPIRAM)`) only when the task
+can never reach the flash: ESP-IDF turns the cache off for a flash operation
+and asserts that the stack is in internal RAM, so a task that writes NVS or
+touches `/store` (littlefs on the flash) keeps its stack internal. The Files
+app's worker (16 KB) and Music's catalog walker (8 KB) are in PSRAM and refuse
+any path off the card. Measured on V1 once the shell is up, against keeping
+them internal: DMA-capable heap free 11 KB → **25 KB**, largest block 2.8 KB →
+**14 KB**, minimum-ever 1.0–1.7 KB → **15–17 KB**. Code that needs a DMA
+buffer for as long as it runs keeps it static (`board_sx1262_adsb.cpp`)
+rather than asking a heap with blocks this small.
+
 Task stacks are sized from the measured headroom on the worst path, not an
 average one: the mesh task has 12 KB because sealing a direct message is its
 deepest call, and 8 KB leaves 648 bytes there.

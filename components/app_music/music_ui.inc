@@ -1204,7 +1204,15 @@ void app_music_register(void)
         s_scan_wake = xSemaphoreCreateBinary();
     }
     if (!s_scan_task) {
+#ifdef ESP_PLATFORM
+        /* Stack in PSRAM, out of the internal RAM the DMA engines share. It
+         * only walks the card: a task whose stack is in PSRAM must never reach
+         * the flash (ESP-IDF asserts it with the cache off). */
+        xTaskCreatePinnedToCoreWithCaps(
+            catalog_worker, "music_catalog", 8192, NULL, 2, &s_scan_task, 1, MALLOC_CAP_SPIRAM);
+#else
         xTaskCreatePinnedToCore(catalog_worker, "music_catalog", 8192, NULL, 2, &s_scan_task, 1);
+#endif
     }
     os_app_register(&MUSIC_APP);
     os_nowplaying_set_controls(np_open_cb, np_toggle_cb);

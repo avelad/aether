@@ -548,8 +548,9 @@ says, and on give-back the SX1262 is started again (reset, regulator,
 TCXO) before Meshtastic's configuration goes back in, because the program
 leaves it in a state the driver did not set.
 
-**Every transfer goes through two DMA buffers made once** (320 bytes each,
-internal, cache-line aligned). LILYGO's HAL builds each transaction in
+**Every transfer goes through two DMA buffers of its own** (320 bytes each,
+static in internal RAM, cache-line aligned; the DMA-capable heap has too
+little left once the shell is up to be asked when the receiver starts). LILYGO's HAL builds each transaction in
 arrays on the caller's stack, in PSRAM and not cache-line aligned, so
 ESP-IDF would allocate an internal DMA bounce buffer for every transfer. With Traffic open that pool runs dry on V1: the
 allocation fails, the self-test fails, and on a read ESP-IDF's error path

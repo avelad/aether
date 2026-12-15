@@ -26,6 +26,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#ifdef ESP_PLATFORM
+#include "freertos/idf_additions.h"
+#endif
 #include "mp3dec.h"
 #include "os_dirwalk.h"
 #include "os_text.h"
@@ -645,7 +648,11 @@ static void catalog_worker(void *arg)
             c->start = stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode) ? MUSIC_DIR : ROOT_DIR;
             strlcpy(c->path, c->start, sizeof c->path);
         }
-        if (!board_sd_mounted() || os_dirwalk(c->path, take_entry, c) < 0) {
+        /* The card and nothing else: this task's stack is in PSRAM, where a
+         * read of /store (littlefs on the flash) would trip ESP-IDF's assert. */
+        const bool on_card = !strncmp(c->path, ROOT_DIR, sizeof ROOT_DIR - 1) &&
+                             (c->path[sizeof ROOT_DIR - 1] == '\0' || c->path[sizeof ROOT_DIR - 1] == '/');
+        if (!on_card || !board_sd_mounted() || os_dirwalk(c->path, take_entry, c) < 0) {
             c->failed = true;
         }
         xSemaphoreTake(s_scan_lock, portMAX_DELAY);

@@ -701,9 +701,7 @@ memory either way, 0–8 words a minute (14 and 14 in two 5-minute runs with it
 in HP RAM, 3 and 8 in PSRAM) beside an LR2021 at 360–1,300 frames a minute:
 the limit is the radio, not the P4. The decoder passes upstream's recordings
 check on the host and every reference word returns through
-`adsb_from_chips()`. **Owed:** outdoors with a 1090 MHz antenna; the receiver
-could not take its two 320-byte DMA buffers in two boots in a row, with ~10 KB
-of internal DMA memory free and 4.6 KB in the largest block when it starts.
+`adsb_from_chips()`. **Owed:** outdoors with a 1090 MHz antenna.
 
 ---
 
