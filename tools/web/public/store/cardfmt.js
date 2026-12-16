@@ -359,6 +359,33 @@ export function parseNfc(text) {
   return out;
 }
 
+// A card's display name is a sidecar beside it, `<card>.nfc.name`: bare UTF-8,
+// no line break or NUL, under NFC_NAME_CAP (129) bytes. An empty one means no
+// name. While a save is under way only `<card>.nfc.name.bak` may exist, and
+// the device reads that (components/app_nfc/nfc_name.c).
+export const NAME_SUFFIX = ".name";
+const NAME_CAP = 129;
+export const NAME_CHARS = 32; // what the app's name field takes (lv_textarea_set_max_length)
+
+/** The name a `.name` sidecar holds, "" for none, or null when nfc_name_load would refuse it. */
+export function parseCardName(bytes) {
+  if (bytes.length >= NAME_CAP || bytes.some((b) => b === 0 || b === 10 || b === 13)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+/** A name as the app saves it: trimmed of ASCII spaces, then checked. Throws "long" or "char". */
+export function cardNameBytes(name) {
+  const text = name.replace(/^ +| +$/g, "");
+  if (/[\0\r\n]/.test(text)) throw new Error("char");
+  const bytes = new TextEncoder().encode(text);
+  if ([...text].length > NAME_CHARS || bytes.length >= NAME_CAP) throw new Error("long");
+  return bytes;
+}
+
 /** Which Classic blocks are sector trailers: the last of each sector (4 blocks to 32, then 16). */
 export const isTrailer = (block) => (block < 128 ? block % 4 === 3 : (block - 128) % 16 === 15);
 

@@ -89,7 +89,8 @@ async function loadAll(ctx) {
   const nfc = await listOrEmpty(svc, NFC_DIR);
   const names = new Set(nfc.map((e) => e.name));
   d.nfc = nfc.filter((e) => !e.dir && e.name.endsWith(".nfc") && `${NFC_DIR}/${e.name}` !== F.DICT.ultralightC.file)
-    .map((e) => ({ ...e, shadow: names.has(`${baseOf(e.name)}.shd`) }));
+    .map((e) => ({ ...e, shadow: names.has(`${baseOf(e.name)}.shd`), alias: "",
+      nameFile: [e.name + F.NAME_SUFFIX, `${e.name}${F.NAME_SUFFIX}.bak`].find((n) => names.has(n)) }));
   for (const [kind, dict] of Object.entries(F.DICT)) {
     const st = await svc.stat(dict.file);
     d.dict[kind] = st && !st.dir ? await readText(svc, dict.file) : "";
@@ -108,6 +109,7 @@ async function loadAll(ctx) {
     const whole = path.endsWith(".ir") && e.size <= WHOLE_IR;
     const bytes = whole ? await svc.read(path) : await svc.readAt(path, 0, Math.min(e.size, HEAD));
     d.heads.set(path, describe(path, dec.decode(bytes), whole || e.size <= HEAD));
+    if (e.nameFile) e.alias = F.parseCardName(await svc.readAt(`${NFC_DIR}/${e.nameFile}`, 0, 256)) ?? "";
     ctx.render();
   }
 }
@@ -155,7 +157,9 @@ function items() {
   for (const e of data.nfc) {
     const path = `${NFC_DIR}/${e.name}`;
     const n = data.heads.get(path)?.nfc;
-    out.push({ key: `nf:${e.name}`, kind: "nf", type: "card", name: baseOf(e.name), path, size: e.size, shadow: e.shadow,
+    // The name given on the device, else the file's (app_nfc.c imported_name).
+    out.push({ key: `nf:${e.name}`, kind: "nf", type: "card", name: e.alias || baseOf(e.name), alias: e.alias, file: e.name, path,
+      size: e.size, shadow: e.shadow,
       sub: n ? [n.type, n.uid.length ? F.hexText(n.uid) : ""].filter(Boolean).join(" · ") : t("ar.file") });
   }
   return out;
@@ -285,7 +289,7 @@ function drawList(ctx, main, all) {
     }
   }
   const q = query.trim().toLowerCase();
-  const shown = all.filter((it) => inCat(it, cat) && (!q || `${it.name} ${it.sub}`.toLowerCase().includes(q)))
+  const shown = all.filter((it) => inCat(it, cat) && (!q || `${it.name} ${it.file ?? ""} ${it.sub}`.toLowerCase().includes(q)))
     .sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || a.name.localeCompare(b.name));
   if (!shown.length) {
     main.append(el("div", "empty", t(q ? "ar.noMatch" : cat === "loose" ? "ar.noLoose" : "ar.empty")));
@@ -547,7 +551,7 @@ function drawCard(ctx, main, it) {
     });
   }
   main.append(header(ctx, it, [
-    button(t("files.rename"), "ghost", () => renameFile(ctx, it.path, ".nfc")),
+    button(t("files.rename"), "ghost", () => renameCard(ctx, it)),
     button(t("files.download"), "ghost", () => downloadFile(ctx, it.path)),
     button(t("files.delete"), "danger", () => deleteFile(ctx, it.path)),
   ]));
@@ -588,7 +592,7 @@ function drawCard(ctx, main, it) {
       ctx.render();
     }));
   }
-  acts.append(button(t("files.view"), "ghost", () => showViewer(ctx, `${it.name}.nfc`, enc.encode(F.ffText(n.lines)))));
+  acts.append(button(t("files.view"), "ghost", () => showViewer(ctx, it.file, enc.encode(F.ffText(n.lines)))));
   main.append(acts);
   if (draft.dirty) main.append(el("p", "note", t("ar.copyNote")));
 
@@ -946,7 +950,7 @@ function editDict(ctx, kind, change) {
 
 /** The edited card as a new file beside the original, which stays as it was. */
 function saveCopy(ctx, it) {
-  const name = ask(t("ar.copyAsk"), `${it.name} (2)`);
+  const name = ask(t("ar.copyAsk"), `${baseOf(it.file)} (2)`);
   if (name === null) return;
   const file = `${name}.nfc`;
   if (!nameOk(file)) return ctx.banner("err", t("files.badName", file));
@@ -959,7 +963,7 @@ function saveCopy(ctx, it) {
       return;
     }
     await svc.write(path, enc.encode(text));
-    data.nfc.push({ name: file, size: text.length, dir: false, shadow: false });
+    data.nfc.push({ name: file, size: text.length, dir: false, shadow: false, alias: "" });
     data.heads.set(path, { nfc: F.parseNfc(text) });
     draft = null;
     open = `nf:${file}`;
@@ -1004,9 +1008,46 @@ function renameFile(ctx, path, ext) {
       return;
     }
     await svc.rename(path, join(dir, file));
-    if (ext === ".nfc" && (await svc.stat(join(dir, `${baseOf(old)}.shd`)))) await svc.rename(join(dir, `${baseOf(old)}.shd`), join(dir, `${name}.shd`));
+    if (ext === ".nfc") {
+      const moves = [[`${baseOf(old)}.shd`, `${name}.shd`], ...NAME_FILES.map((s) => [old + s, file + s])];
+      for (const [a, b] of moves) if (await svc.stat(join(dir, a))) await svc.rename(join(dir, a), join(dir, b));
+    }
     open = null;
     data = undefined;
+  });
+}
+
+// A card's name and what a save of it can leave behind (nfc_name.c).
+const NAME_FILES = [F.NAME_SUFFIX, `${F.NAME_SUFFIX}.bak`, `${F.NAME_SUFFIX}.tmp`];
+
+/** Gives a card the name the device shows, leaving its file as it is. An empty
+ * name takes it away. The old name is kept as .name.bak until the new one is
+ * written, which the device falls back on (nfc_name_save). */
+function renameCard(ctx, it) {
+  const v = ask(t("ar.renameAsk", it.name), it.alias);
+  if (v === null) return;
+  let bytes;
+  try {
+    bytes = F.cardNameBytes(v);
+  } catch {
+    return ctx.banner("err", t("ar.cardNameBad", F.NAME_CHARS));
+  }
+  ctx.task(async () => {
+    const svc = ctx.dev().svc;
+    const name = it.path + F.NAME_SUFFIX;
+    const backup = `${name}.bak`;
+    if (await svc.stat(name)) {
+      if (await svc.stat(backup)) await svc.remove(backup);
+      await svc.rename(name, backup);
+    }
+    await svc.write(name, bytes);
+    if (await svc.stat(backup)) await svc.remove(backup);
+    const e = data.nfc.find((x) => x.name === it.file);
+    if (e) {
+      e.alias = new TextDecoder().decode(bytes);
+      e.nameFile = it.file + F.NAME_SUFFIX;
+    }
+    ctx.render();
   });
 }
 
@@ -1018,8 +1059,10 @@ function deleteFile(ctx, path) {
     const svc = ctx.dev().svc;
     await svc.remove(path);
     if (path.endsWith(".nfc")) {
-      const shd = path.replace(/\.nfc$/, ".shd");
-      if (await svc.stat(shd)) await svc.remove(shd);
+      // As the app deletes a card: its shadow, its backup and its name (app_nfc.c).
+      for (const p of [path.replace(/\.nfc$/, ".shd"), `${path}.bak`, ...NAME_FILES.map((s) => path + s)]) {
+        if (await svc.stat(p)) await svc.remove(p);
+      }
     }
     open = null;
     data = undefined;

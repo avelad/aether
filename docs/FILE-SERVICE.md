@@ -299,6 +299,12 @@ so the stream has no holes (§2).
     is still on the card, and it goes back into a remote from there. Removing
     a remote sends its buttons there. `.asub` recordings are listed but join
     no remote.
+  - An NFC card is listed by the name given to it on the device, the
+    `<card>.nfc.name` sidecar (or its `.bak` while a save is under way), and
+    by its file name when it has none; the search also matches the file
+    name. Rename sets that name, up to 32 characters, the same way the NFC
+    app does, and leaves the file as it is; an empty name removes it.
+    Deleting a card removes its name, backup and Classic shadow with it.
   - An NFC card shows its type, UID, ATQA/SAK and memory, `??` where a byte
     is unknown. Its UID and its blocks or pages are edited, and the result is
     saved as a new card beside the original, never over it. A new UID rewrites
