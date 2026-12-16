@@ -979,11 +979,10 @@ The published external apps, installed onto the microSD over the network.
   Each package is checked for length, SHA-256 and signature before it replaces
   anything; Home shows the app as soon as it lands.
 - Lists the installed apps and uninstalls them, after asking, with or without
-  a network.
+  a network; a development folder goes with every file in it.
 
 **What it does not do**
 - Install a package signed by a key the firmware does not trust.
-- Remove a development directory (Files does).
 
 **Needs** the card; the catalogue needs an Internet connection. All boards.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**

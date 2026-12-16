@@ -383,7 +383,8 @@ It then checks, on both panels and in both orientations:
   the escaping name and the firmware's NVS namespace are refused, and that
   each app's directory is its own;
 - the Store's uninstall: no box for an app without data, the box unticked by
-  default, ticked removes the package and its data, unticked keeps the data;
+  default, ticked removes the package and its data, unticked keeps the data,
+  and a development directory goes with a file copied in beside the app;
 - that Walkie's NVS settings reach its data file byte for byte and leave NVS;
 - that swipes on 2048's board move the tiles and never open the shade, that
   Undo restores the previous board, and that the game is on the card and
@@ -441,5 +442,5 @@ plain `.tmp`-and-rename write fails the second.
 update finds its files (a version byte in them is the app's way to change
 format). The Store's uninstall offers to delete the data too, unchecked by
 default, and Settings → Storage counts the directory under App data. The web
-page's Apps tab removes only the package; Files shows `appdata/` like any
-other directory.
+page's Apps tab removes only the app (its package, or its development
+directory); Files shows `appdata/` like any other directory.

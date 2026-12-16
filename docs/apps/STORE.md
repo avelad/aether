@@ -115,8 +115,9 @@ version the caption says so.
 
 **Uninstall** asks first ("Uninstall Walkie?", deleted from the card and off
 Home, installable again from the store), then `os_appload_remove()` deletes
-the package and rescans. It is offered for packages only: a development
-directory says to delete it in Files. An app the worker is installing shows
+the package and rescans. A development directory is uninstalled the same way:
+its caption says *Development folder*, the question says its folder and every
+file in it go, and the whole directory is deleted. An app the worker is installing shows
 *Installing…* instead, and the app that is open is never removed. A delete the
 card refuses is said in red above the list.
 

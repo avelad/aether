@@ -271,6 +271,23 @@ static void appload_store(void)
     settle(60);
     step("store: unticked keeps the data", !os_appload_installed("stranger", NULL, 0) &&
                                               stat("/sdcard/appdata/stranger/keep", &st) == 0);
+
+    /* A development directory goes with everything in it, a file copied in
+     * beside the app's own included. */
+    f = fopen("/sdcard/apps/older/notes.txt", "w");
+    if (f) {
+        fputs("x", f);
+        fclose(f);
+    }
+    lv_obj_t *dev = store_uninstall_of("Older");
+    step("store: a development folder can be uninstalled", dev != NULL);
+    appload_tap(dev);
+    step("store: it says its folder goes", sg_contains(lv_layer_top(), "Its folder and every file in it") != NULL);
+    appload_shot("store-uninstall-dev");
+    sg_click("Uninstall");
+    settle(60);
+    step("store: the development folder is gone", !os_appload_installed("older", NULL, 0) &&
+                                                     stat("/sdcard/apps/older", &st) != 0);
     os_app_home();
     settle(60);
 }

@@ -1006,7 +1006,7 @@ static void ask_remove_cb(lv_event_t *e)
     char buf[96];
     snprintf(buf, sizeof buf, T(A_UNINSTALL_Q), info.name ? info.name : id);
     wrap(card, buf, &aether_font_32, C_TEXT);
-    wrap(card, T(A_UNINSTALL_HINT), &aether_font_20, C_MUTED);
+    wrap(card, T(info.packaged ? A_UNINSTALL_HINT : A_UNINSTALL_DEV_HINT), &aether_font_20, C_MUTED);
     /* Off by default: what someone made in an app outlives a reinstall
      * unless they say otherwise (os_appdata.h). */
     s_remove_data = NULL;
@@ -1062,7 +1062,7 @@ static void build_installed_row(lv_obj_t *list, const os_appload_info_t *info)
 
     if (installing(info->id)) {
         text(r, T(A_INSTALLING), &aether_font_20, C_MUTED);
-    } else if (info->packaged) {
+    } else {
         lv_obj_t *b = pill(r, T(A_UNINSTALL), C_CARD, ask_remove_cb, (void *)info->id);
         lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(C_RED), LV_PART_MAIN);
     }

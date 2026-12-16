@@ -921,16 +921,22 @@ bool os_appload_info(size_t i, os_appload_info_t *out)
 bool os_appload_remove(const char *id)
 {
     const slot_t *s = slot_find(id);
-    if (!s || s->gone || !s->packaged || s == s_run.slot) {
+    if (!s || s->gone || s == s_run.slot) {
         return false;
     }
-    if (remove(s->path) != 0) {
+    /* A development directory goes with everything in it: what was copied
+     * there is the app, and a part left behind is no app at all. */
+    const bool gone = s->packaged ? remove(s->path) == 0 : appload_data_remove_tree(s->path);
+    if (!gone) {
         ESP_LOGW(TAG, "%s: could not remove (%d)", s->path, errno);
-        return false;
+    } else {
+        ESP_LOGI(TAG, "removed %s", id);
     }
-    ESP_LOGI(TAG, "removed %s", id);
-    os_appload_rescan();
-    return true;
+    /* A tree removed in part has changed what is on the card too. */
+    if (gone || !s->packaged) {
+        os_appload_rescan();
+    }
+    return gone;
 }
 
 /* --- the running app's data (os_appdata.h) -------------------------------- */
