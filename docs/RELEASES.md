@@ -69,8 +69,11 @@ until it reconfigures; `npm run build` always does.
    in the title: *chore(main): release aether X.Y.Z* bumps `version.txt` and
    writes `CHANGELOG.md`, *chore(main): release coproc X.Y.Z* does the same under
    `coproc/firmware/`. Nothing is released until one is merged. Both edit
-   `.release-please-manifest.json`; after one merges, release-please rewrites
-   the other on top of it.
+   `.release-please-manifest.json`, so after one merges the other conflicts with
+   `main`. release-please rewrites a release pull request only when its notes
+   change, and these have not, so the workflow closes any release pull request
+   that conflicts with `main` and runs release-please again, which opens it
+   afresh on top of `main`: a new number, the same notes.
 
    The title is what release-please reads back on merge to find the release, so
    it is never edited by hand. A single pull request for both components cannot
