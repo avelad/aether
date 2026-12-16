@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/avelad/aether/compare/aether-v1.2.1...aether-v1.3.0) (2026-12-16)
+
+
+### Features
+
+* **cheatsheets:** add the cheat sheets external app ([#34](https://github.com/avelad/aether/issues/34)) ([e6ae587](https://github.com/avelad/aether/commit/e6ae58736038f21e0e8f8c22f76c7392e0abff82))
+
 ## [1.2.1](https://github.com/avelad/aether/compare/aether-v1.2.0...aether-v1.2.1) (2026-12-16)
 
 
