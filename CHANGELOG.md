@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.2.0](https://github.com/avelad/aether/compare/aether-v1.1.0...aether-v1.2.0) (2026-12-16)
+
+
+### Features
+
+* **espectro:** sweep 1850-2700 MHz on the co-processor's own receiver ([#29](https://github.com/avelad/aether/issues/29)) ([1908c0e](https://github.com/avelad/aether/commit/1908c0e395bad53c5407f172f843557d2bc9361c))
+* **espectro:** sweep on V1's SX1262 ([#23](https://github.com/avelad/aether/issues/23)) ([556857a](https://github.com/avelad/aether/commit/556857a20ecdb96e258fea6605bfd57566ed48b7))
+* **subghz:** receive and send on V1's SX1262 ([#24](https://github.com/avelad/aether/issues/24)) ([b580d6c](https://github.com/avelad/aether/commit/b580d6c66e0d4da7bfe772a4e513f6b978b7c973))
+* **traffic:** ADS-B on V1's SX1262 ([#21](https://github.com/avelad/aether/issues/21)) ([4711ea1](https://github.com/avelad/aether/commit/4711ea166611831bd444941f397bc49078f2475a))
+
+
+### Performance
+
+* **board:** free internal DMA memory taken by idle task stacks ([#26](https://github.com/avelad/aether/issues/26)) ([9dd6289](https://github.com/avelad/aether/commit/9dd6289a316efbaa37ac55c24be30ae1138377de))
+* **traffic:** keep the SX1262 ADS-B radio task's stack in PSRAM ([#25](https://github.com/avelad/aether/issues/25)) ([20ad614](https://github.com/avelad/aether/commit/20ad6148e9a5e89c82f7b3b17920eeb737a11ad8))
+
 ## [1.1.0](https://github.com/avelad/aether/compare/aether-v1.0.0...aether-v1.1.0) (2026-12-14)
 
 
