@@ -54,6 +54,42 @@ jobs:
           AETHER: ${{ steps.rp.outputs.tag_name }}
           COPROC: ${{ steps.rp.outputs['coproc/firmware--tag_name'] }}
         run: echo "tags=$(echo $AETHER $COPROC | xargs)" >> "$GITHUB_OUTPUT"
+      # Merging one component's release pull request changes the manifest the
+      # other one edits too, so the other stops merging. release-please only
+      # rewrites a pull request whose notes changed ("remained the same"), and
+      # those have not, so it would stay conflicting. Close any that conflicts
+      # with main and run release-please again: it opens the release afresh on
+      # top of main, with the same notes.
+      - id: stale
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          closed=0
+          for n in $(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label "autorelease: pending" \
+                       --json number,headRefName -q '.[] | select(.headRefName | startswith("release-please--")) | .number'); do
+            # GitHub works mergeability out lazily: UNKNOWN until it has.
+            state=UNKNOWN
+            for _ in $(seq 1 12); do
+              state=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json mergeable -q .mergeable)
+              [ "$state" != UNKNOWN ] && break
+              sleep 5
+            done
+            echo "#$n: $state"
+            if [ "$state" = CONFLICTING ]; then
+              gh pr edit "$n" --repo "$GITHUB_REPOSITORY" --remove-label "autorelease: pending"
+              gh pr close "$n" --repo "$GITHUB_REPOSITORY" \
+                --comment "Conflicts with main after another release; release-please opens it again on top of main."
+              closed=1
+            fi
+          done
+          echo "closed=$closed" >> "$GITHUB_OUTPUT"
+      - if: steps.stale.outputs.closed == '1'
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
 
   build:
     needs: release-please
