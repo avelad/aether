@@ -270,7 +270,8 @@ so the stream has no holes (§2).
   against its SHA-256. A package from a file is verified in the browser
   (Ed25519 by WebCrypto), with a warning when the key is not one the firmware
   trusts. The categories are `sdk/categories.txt`; an id the page does not
-  know is shown as it is.
+  know is shown as it is. Remove, after asking, deletes a package, or a
+  development directory with every file in it; the app's `appdata/` stays.
 - **Files.** Folders first, then files, with size and date: open a folder,
   go up by the breadcrumbs, upload by button or by dropping files on the
   folder, download, rename, make a folder, delete (a folder with everything

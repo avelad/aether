@@ -87,16 +87,17 @@ typedef struct {
     uint32_t color;    /* 0xRRGGBB, 0 = none */
     const void *icon;  /* lv_image_dsc_t of icon.png, or NULL */
     uint32_t size;     /* the package's bytes; 0 for a development directory */
-    bool packaged;     /* a signed package, which os_appload_remove() can take */
+    bool packaged;     /* a signed package; false: a development directory */
 } os_appload_info_t;
 
 /* App `i` of 0 .. os_appload_count() - 1, in Home's order; false for a slot
  * whose app has left the card. LVGL task, or holding os_ui_lock(). */
 bool os_appload_info(size_t i, os_appload_info_t *out);
 
-/* Deletes app `id`'s package from the card and reads the card again, so it
- * leaves Home. A development directory is not removed here (Files does it),
- * nor the app that is open. False when nothing was removed. LVGL task. */
+/* Deletes app `id` from the card -- its package, or its development
+ * directory and everything in it -- and reads the card again, so it leaves
+ * Home. Never the app that is open. Its data directory stays
+ * (os_appload_remove_data). False when it is not all gone. LVGL task. */
 bool os_appload_remove(const char *id);
 
 /* True when app `id` has a data directory (os_appdata.h) on the card. */

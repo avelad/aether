@@ -289,12 +289,21 @@ async function installFromCatalog(app) {
   });
 }
 
+/** A file, or a folder and everything in it: FAT deletes a folder only once
+ * it is empty (FILE-SERVICE.md §4). */
+async function removeTree(path, dir) {
+  if (dir) for (const c of await dev.svc.list(path)) await removeTree(`${path}/${c.name}`, c.dir);
+  await dev.svc.remove(path);
+}
+
+/** A package, or a development directory with everything in it. Its data
+ * in appdata/ stays, as the device's Store leaves it unless asked. */
 async function remove(entry) {
   const name = aeapp.localized(entry.name, LANG) || entry.id;
-  if (!confirm(t("installed.removeAsk", name))) return;
+  if (!confirm(t(entry.dir ? "installed.removeDevAsk" : "installed.removeAsk", name))) return;
   await task(async () => {
     progress(t("prog.removing", name));
-    await dev.svc.remove(entry.path);
+    await removeTree(entry.path, entry.dir);
     await loadInstalled();
     banner("ok", t("prog.removed", name));
   });
@@ -358,7 +367,7 @@ function renderInstalled() {
     if (fromCat && aeapp.compareVersions(e.version, fromCat.version) < 0 && aeapp.fits(fromCat, dev.info) === "ok") {
       row.append(button(t("card.update", fromCat.version), "", () => installFromCatalog(fromCat)));
     }
-    if (!e.dir) row.append(button(t("installed.remove"), "danger", () => remove(e)));
+    row.append(button(t("installed.remove"), "danger", () => remove(e)));
     box.append(row);
   }
 }
