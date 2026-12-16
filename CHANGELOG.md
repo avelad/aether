@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/avelad/aether/compare/aether-v1.2.0...aether-v1.2.1) (2026-12-16)
+
+
+### Bug fixes
+
+* **updates:** reach the update server over Wi-Fi ([#32](https://github.com/avelad/aether/issues/32)) ([0cd9747](https://github.com/avelad/aether/commit/0cd974775e8d25a170bc2341a5fd09e83364ab50))
+
 ## [1.2.0](https://github.com/avelad/aether/compare/aether-v1.1.0...aether-v1.2.0) (2026-12-16)
 
 
