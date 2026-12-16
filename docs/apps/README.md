@@ -58,10 +58,11 @@ of board, radio and accessory carries is the table in the
 | 23 | [Sub-GHz](#sub-ghz) | — (the keyboard accessory, or the LoRa chip) |
 | 24 | [Espectro](#espectro) | — (the LoRa chip, or the keyboard accessory) |
 | 25 | [2048](#2048) | microSD (an external app) |
-| 26 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
-| 27 | [Updates](#updates) | — |
-| 28 | [Settings](#settings) | — |
-| 29 | [Power](#power) | — |
+| 26 | [Cheat sheets](#cheat-sheets) | microSD (an external app) |
+| 27 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
+| 28 | [Updates](#updates) | — |
+| 29 | [Settings](#settings) | — |
+| 30 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -910,6 +911,32 @@ The sliding-tile number game, and the app SDK's example game.
 **An external app**: installed from its own release onto the microSD
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design** [2048.md](2048.md).
+
+## Cheat sheets
+
+Twelve reference sheets for radio, hardware and the field, as an external app.
+
+**What it does**
+- NATO alphabet, Morse code, Q code, PMR446 channels, ISM bands by region
+  (EU or US), Wi-Fi channels in 2.4, 5 and 6 GHz at 20 to 320 MHz, amateur
+  bands (IARU Region 1 or 2) and aviation emergency codes and frequencies.
+- ASCII, HTTP status codes and Beaufort force.
+- A resistor colour-code calculator (4, 5 and 6 bands), its reverse (type a
+  value, see the bands) and the colour table.
+- Filters the list by group and keeps favourites on the card
+  (`/sdcard/appdata/cheatsheets/`).
+- Every label in the six languages; decimal marks follow the language.
+
+**What it does not do**
+- Search: the app API has no system keyboard to type into.
+- Translate HTTP reason phrases, which are English in the RFCs.
+- Show 6 GHz power classes (LPI, VLP, standard power).
+
+**Needs** the card. All boards.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[CHEATSHEETS.md](CHEATSHEETS.md).
 
 ## Walkie Talkie
 

@@ -49,7 +49,7 @@ for panel in ('tft', 'amoled'):
             shutil.copy(probe / 'icon.png', d / 'icon.png')
         # 2048 and Walkie, as published: their own sources, strings and
         # manifests.
-        for app in ('2048', 'walkie'):
+        for app in ('2048', 'cheatsheets', 'walkie'):
             d = card / 'apps' / app
             d.mkdir(parents=True)
             subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
