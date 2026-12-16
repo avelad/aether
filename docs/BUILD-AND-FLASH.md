@@ -875,6 +875,10 @@ to `site/` for **GitHub Pages**. Its one dependency is
 
 **The device page** (§2) is part of the site, at `device/`, with esptool-js
 and spark-md5 copied beside it; `flasher/` is a redirect to its System tab.
+It carries the site's top bar and palette, light and dark, and the docs'
+theme toggle with the same stored choice, so switching on either page holds
+for both; served alone by `npm run web`, its top-bar links go to the
+published docs.
 `--firmware <dir>` publishes a `dist/`-shaped
 directory (its `manifest.json`, the parts it lists and `update.json`) as
 `device/firmware/`, which is what the page writes; without it the page says
