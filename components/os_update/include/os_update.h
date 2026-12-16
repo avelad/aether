@@ -89,7 +89,8 @@ typedef struct {
 } os_update_coproc_t;
 
 /* (LVGL) Ask the co-processor what it runs, on the worker. False if the worker
- * is busy -- ask again later, the answer arrives through os_update_coproc(). */
+ * is busy -- ask again later, the answer arrives through os_update_coproc().
+ * The link is handed back once it has answered: borrowed, it stops Wi-Fi. */
 bool os_update_probe(void);
 void os_update_coproc(os_update_coproc_t *out);
 

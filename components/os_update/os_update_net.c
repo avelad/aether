@@ -107,6 +107,7 @@ static esp_http_client_handle_t client(const char *url)
 #ifdef ESP_PLATFORM
         .crt_bundle_attach = esp_crt_bundle_attach,
         .buffer_size = 4096,
+        .buffer_size_tx = 2048,
         .max_redirection_count = REDIRECTS,
 #endif
         .user_agent = "aether-updates/1.0",

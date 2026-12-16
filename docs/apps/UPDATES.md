@@ -187,8 +187,13 @@ with redirects, which the streaming client follows by hand.
 **Measured in the simulator** against a local server holding the files
 `release-assets.mjs` wrote: the manifest found, a 5.7 MB V1 image downloaded,
 its SHA-256 matched, the confirmation opened with the file's own checks. A
-missing manifest (HTTP 404) reads as the server not reached. **Not measured:**
-the device against GitHub (TLS, redirects, card write speed).
+missing manifest (HTTP 404) reads as the server not reached.
+
+**Measured on V1 over Wi-Fi** against GitHub: the check finds the newest
+release. Its second redirect is a signed asset URL whose request line is
+~870 bytes, so the client's send buffer is 2048 (ESP-IDF's default 512 fails
+it with "Out of buffer"). **Not measured:** the download on the device (card
+write speed).
 
 ## 8. Measured on V1
 
@@ -211,6 +216,10 @@ checked by SHA-256 on the card. Two P4 builds told apart by version
 for the V1 images. **Not measured:** V2 and AIR silicon, and the curtain on
 the screen during these installs.
 
-The link is the Updates app's while it is open: after a co-processor install
-the receiver hears nothing until the app closes (`os_update_release()`), and
-then resumes within seconds — measured, and as designed.
+Asking the co-processor what it runs hands the link back as soon as the
+answer is in. While the link is borrowed `net_hosted` yields it, so a Wi-Fi
+station stays associated and passes no frames: held for as long as the app
+was open, the Internet check timed out on DNS (measured on V1). After a
+co-processor install the link stays the app's: the receiver hears nothing
+until the app closes (`os_update_release()`), and then resumes within
+seconds — measured, and as designed.
