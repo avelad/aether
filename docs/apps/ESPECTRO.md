@@ -1,4 +1,4 @@
-# Espectro — 2.4 GHz occupancy on the nRF24L01+, power in dBm on the CC1101, the LR2021 and the SX1262
+# Espectro — 2.4 GHz occupancy on the nRF24L01+, power in dBm on the CC1101, the LR2021 and the SX1262, raw baseband on the co-processor
 
 Status lives in [ROADMAP.md](../ROADMAP.md). This is how it works, and why.
 
@@ -9,7 +9,9 @@ is what changes when it can. §8 is the LR2021 — Meshtastic's LoRa chip on the
 V1 TFT SKU and on V2 — which can say it too, with no accessory at all, and
 which also draws the nRF24's occupancy view from its own readings (§8.5); V1's
 SX1262 sweeps 100–1100 MHz and the sub-GHz bands the same way (§8.6). §9 is
-the zoom: a ±125 kHz window the LR2021 transforms itself.
+the zoom: a ±125 kHz window the LR2021 transforms itself. §10 is the
+co-processor's own receiver: bursts of raw baseband from V1's C6, turned into a
+1850–2700 MHz sweep on the P4.
 
 ---
 
@@ -711,3 +713,79 @@ them), and the board keeps 640 rows of history in PSRAM.
 **Meshtastic is lent** for as long as the zoom is open, exactly as for a
 sweep (§8.3), and given back when it closes.
 
+## 10. The co-processor SDR
+
+V1's ESP32-C6 has a debug path in its receive chain that copies the baseband
+its converter produces — complex samples, ten bits a side, and the AGC's gain
+index — into one bank of its own SRAM at 80, 40 or 16 MS/s. Espressif does not
+document it. The register knowledge is ESPARGOS/esp-sdr's (GPL-3.0-or-later);
+the code is ours: `coproc/firmware/main/sdr.c` on the chip, `components/svc_sdr`
+and `components/sdr_dsp` on the P4.
+
+**How a sweep is made.** Espectro hands `svc_sdr` the steps of the band, as it
+hands them to the other radios. The service borrows the link, puts the
+co-processor in `RID_LINK_MODE_SDR`, and hops across the steps in bursts: one
+`SDR_CAPTURE` (a tune, 4,092 samples, interrupts off for the length of the
+burst) and seven `SDR_READ`s of the samples packed five bytes to two. Each
+burst becomes overlapped 2048-point Hann FFTs, its offset removed and its
+inverted spectrum turned the right way up; the bins inside each step are
+summed (the ±200 kHz around the burst's centre left out, where the LO leaks
+through) and the steps go to `spec_acc` like any sweep. A sweep is the bursts
+edge to edge across the steps.
+
+**The unit is dBFS**: 0 is a carrier at the converter's full scale. The
+receiver's gain sits ahead of the converter and its index is not a
+calibrated number of decibels, so nothing here is dBm and the screen says so;
+the axis is the dBm axis's height slid 30 dB up.
+
+**While it runs the co-processor does nothing else** (COPROCESSOR §14):
+Bluetooth stands down, both sniffers stop and a Wi-Fi driver with two receive
+buffers stays up, because without it the converter sees nothing. A Wi-Fi
+station is never taken away: the source does not start while one is on, and
+says so. Leaving hands the link back to the receiver, which listens again
+about 0.6 s later (measured on V1).
+
+### 10.1 Range
+
+Measured on both V1s against the LR2021's own sweep: real signals arrive at
+1850–2700 MHz. Below 2210 MHz the synthesiser is set six fifths higher and a
+5/6 divider brings it down (CKGEN 0x62, register 16, bit 3); that is what
+brings 1850–2000 MHz in at all, and below 1850 nothing arrives either way.
+2700–2920 MHz gives output nothing here could confirm, so the band stops at
+2700. The spectrum comes out mirrored and image rejection is about 37 dB.
+
+### 10.2 Capture width
+
+The I/Q filter's capacitor code (BBTOP 0x67, registers 4/5) sets how much of a
+burst is usable, measured with an nRF24 carrier stepped across a fixed LO:
+
+| View | Rate | Filter code | Flat | Outside |
+|---|---|---|---|---|
+| 40 MHz | 80 MS/s | 12 | ±18 MHz used | −10 dB at ±22; past ±40 at least 47 dB down |
+| 20 MHz | 40 MS/s | the PHY's own (28) | ±10 used | aliases at least 30 dB down |
+| 10 MHz | 16 MS/s | 60 | ±5 used | 19 dB down at the edge, 36 past ±14 |
+
+At 16 MS/s the PHY's own code does not filter at all — a carrier 12 MHz away
+folds in at full strength — which is why that view forces code 60.
+
+**Measured cost on V1**: a burst and its reads are about 25 ms. 1850–2700 MHz
+in 2 MHz steps is 24 bursts, 1.5 sweeps a second in the 40 MHz view; the ISM
+band in 250 kHz steps sweeps 11.8 / 7.2 / 3.9 times a second in the 40 / 20 /
+10 MHz views. An nRF24 carrier at 2440 MHz read on the 2440.0 step in all
+three, at −3 dBFS over a −57 floor.
+
+### 10.3 Gain
+
+A fixed index, 60, rather than the AGC. The AGC settles per burst on whatever
+is strongest in it, so the floor jumped up to 15 dB from one burst to the next
+across a sweep. Index 60 kept it within a few dB, read the 2100 MHz downlink
+36 dB over it, and clipped nothing even with a 0 dBm carrier on the same
+board. Index 79, the top, clipped on ordinary Wi-Fi; 40 lost 11 dB of margin.
+A spur at 2000 MHz shows at every gain: the chip's own.
+
+### 10.4 Controls
+
+Options adds **capture width** (40 / 20 / 10 MHz) and **range**: the whole
+1850–2700 MHz in 2 MHz steps, or the ISM band, the 2100 MHz (B1) or 2600 MHz
+(B7) downlink in 250 kHz steps. Either change restarts the band. The source is
+offered where the co-processor can capture — the C6; the C5 is owed (ROADMAP).

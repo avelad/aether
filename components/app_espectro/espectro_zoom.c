@@ -83,7 +83,10 @@ static uint32_t clamp_hz(uint32_t hz)
 
 bool zm_available(int band)
 {
-    return band > ESP_BAND_24 && band < ESP_BAND_COUNT && sg_band_source(band) != ESP_SRC_NONE &&
+    /* The SDR's band is the co-processor's, and its stretch is past the
+     * LR2021's zoom; the zoom is for what the LoRa chip and the keyboard sweep. */
+    return band > ESP_BAND_24 && band < ESP_BAND_COUNT && band != ESP_BAND_SDR &&
+           sg_band_source(band) != ESP_SRC_NONE &&
            board_lora_fft_available();
 }
 

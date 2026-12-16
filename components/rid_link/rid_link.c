@@ -1638,6 +1638,7 @@ size_t rid_link_status_encode(const rid_link_status_t *st, uint8_t *out, size_t 
     put_u32(out + 16, st->wifi_heard);
     put_u32(out + 20, st->wifi_dropped);
     put_u32(out + 24, st->wifi_frames);
+    out[28] = st->features;
     return RID_LINK_STATUS_MAX;
 }
 
@@ -1665,8 +1666,11 @@ bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st
         st->wifi_dropped = get_u32(in + 20);
         st->per_radio = true;
     }
-    if (len >= RID_LINK_STATUS_MAX) {
+    if (len >= 28) {
         st->wifi_frames = get_u32(in + 24);
+    }
+    if (len >= 29) {
+        st->features = in[28];
     }
 
     /* Longer than we know about is FINE and must stay fine: it is a newer
@@ -1674,6 +1678,158 @@ bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st
      * change breaks the fields above. Refusing here would make every additive
      * change a flag-day for two chips flashed separately. */
     return true;
+}
+
+/* ==========================================================================
+ * Baseband capture
+ * ========================================================================== */
+uint32_t rid_link_sdr_rate_hz(uint8_t rate)
+{
+    switch (rate) {
+    case RID_LINK_SDR_RATE_80M:
+        return 80000000u;
+    case RID_LINK_SDR_RATE_40M:
+        return 40000000u;
+    case RID_LINK_SDR_RATE_16M:
+        return 16000000u;
+    default:
+        return 0;
+    }
+}
+
+size_t rid_link_sdr_req_encode(const rid_link_sdr_req_t *r, uint8_t *out, size_t cap)
+{
+    if (r == NULL || out == NULL || cap < RID_LINK_SDR_REQ_LEN) {
+        return 0;
+    }
+    put_u32(out, r->centre_khz);
+    out[4] = r->rate;
+    out[5] = r->filter;
+    out[6] = r->gain;
+    out[7] = (uint8_t)r->n;
+    out[8] = (uint8_t)(r->n >> 8);
+    return RID_LINK_SDR_REQ_LEN;
+}
+
+bool rid_link_sdr_req_decode(const uint8_t *in, size_t len, rid_link_sdr_req_t *r)
+{
+    if (in == NULL || r == NULL || len < RID_LINK_SDR_REQ_LEN) {
+        return false;
+    }
+    r->centre_khz = get_u32(in);
+    r->rate = in[4];
+    r->filter = in[5];
+    r->gain = in[6];
+    r->n = (uint16_t)(in[7] | in[8] << 8);
+    if (rid_link_sdr_rate_hz(r->rate) == 0 || r->n == 0 || r->n > RID_LINK_SDR_SAMPLES_MAX) {
+        return false;
+    }
+    return r->filter <= RID_LINK_SDR_FILTER_MAX || r->filter == RID_LINK_SDR_FILTER_CAL;
+}
+
+size_t rid_link_sdr_cap_encode(const rid_link_sdr_cap_t *c, uint8_t *out, size_t cap)
+{
+    if (c == NULL || out == NULL || cap < RID_LINK_SDR_CAP_LEN) {
+        return 0;
+    }
+    put_u32(out, c->lo_khz);
+    out[4] = (uint8_t)c->n;
+    out[5] = (uint8_t)(c->n >> 8);
+    out[6] = c->rate;
+    out[7] = c->flags;
+    out[8] = c->gain_min;
+    out[9] = c->gain_max;
+    out[10] = (uint8_t)c->clipped;
+    out[11] = (uint8_t)(c->clipped >> 8);
+    out[12] = (uint8_t)c->burst_us;
+    out[13] = (uint8_t)(c->burst_us >> 8);
+    out[14] = c->filter;
+    return RID_LINK_SDR_CAP_LEN;
+}
+
+bool rid_link_sdr_cap_decode(const uint8_t *in, size_t len, rid_link_sdr_cap_t *c)
+{
+    if (in == NULL || c == NULL || len < RID_LINK_SDR_CAP_LEN) {
+        return false;
+    }
+    c->lo_khz = get_u32(in);
+    c->n = (uint16_t)(in[4] | in[5] << 8);
+    c->rate = in[6];
+    c->flags = in[7];
+    c->gain_min = in[8];
+    c->gain_max = in[9];
+    c->clipped = (uint16_t)(in[10] | in[11] << 8);
+    c->burst_us = (uint16_t)(in[12] | in[13] << 8);
+    c->filter = in[14];
+    return c->n <= RID_LINK_SDR_SAMPLES_MAX;
+}
+
+size_t rid_link_sdr_packed_len(size_t samples)
+{
+    return samples / 2 * 5 + (samples & 1) * 3;
+}
+
+static uint32_t sdr_field(int16_t v)
+{
+    if (v < -512) {
+        v = -512;
+    } else if (v > 511) {
+        v = 511;
+    }
+    return (uint32_t)v & 0x3FFu;
+}
+
+static int16_t sdr_signed(uint32_t f)
+{
+    return (int16_t)((int32_t)(f & 0x3FFu) - (int32_t)((f & 0x200u) << 1));
+}
+
+size_t rid_link_sdr_pack(const int16_t *iq, size_t samples, uint8_t *out, size_t cap)
+{
+    const size_t need = rid_link_sdr_packed_len(samples);
+    if (iq == NULL || out == NULL || cap < need) {
+        return 0;
+    }
+    size_t o = 0;
+    for (size_t s = 0; s < samples; s += 2) {
+        /* Forty bits for a pair, twenty for a lone last sample. */
+        uint64_t bits = sdr_field(iq[2 * s]) | sdr_field(iq[2 * s + 1]) << 10;
+        size_t bytes = 3;
+        if (s + 1 < samples) {
+            bits |= (uint64_t)sdr_field(iq[2 * s + 2]) << 20 | (uint64_t)sdr_field(iq[2 * s + 3]) << 30;
+            bytes = 5;
+        }
+        for (size_t b = 0; b < bytes; b++) {
+            out[o++] = (uint8_t)(bits >> (8 * b));
+        }
+    }
+    return o;
+}
+
+size_t rid_link_sdr_unpack(const uint8_t *in, size_t len, int16_t *iq, size_t max_samples)
+{
+    if (in == NULL || iq == NULL) {
+        return 0;
+    }
+    size_t s = 0;
+    size_t i = 0;
+    while (s < max_samples && i + 3 <= len) {
+        const size_t bytes = (i + 5 <= len) ? 5 : 3;
+        uint64_t bits = 0;
+        for (size_t b = 0; b < bytes; b++) {
+            bits |= (uint64_t)in[i + b] << (8 * b);
+        }
+        i += bytes;
+        iq[2 * s] = sdr_signed((uint32_t)bits);
+        iq[2 * s + 1] = sdr_signed((uint32_t)(bits >> 10));
+        s++;
+        if (bytes == 5 && s < max_samples) {
+            iq[2 * s] = sdr_signed((uint32_t)(bits >> 20));
+            iq[2 * s + 1] = sdr_signed((uint32_t)(bits >> 30));
+            s++;
+        }
+    }
+    return s;
 }
 
 /* ==========================================================================

@@ -65,7 +65,8 @@ every other setting. Switching modes needs no reboot — verified on the board.
 
 The modes are a small enumeration (`RID_LINK_MODE_*`): `RID_SCAN` (both
 sniffers, by turns), `WIFI_STA` (a station, with the BLE observer alongside if
-wanted) and `QUIET` (nothing listening — used while an update is pushed).
+wanted), `QUIET` (nothing listening — used while an update is pushed) and
+`SDR` (the receiver lent to baseband capture, §14).
 `MODE_SET` also carries a mask of which ears the P4 actually wants, so an ear
 nobody reads does not cost the other one its share of the antenna (§8.1c).
 
@@ -357,6 +358,13 @@ not gated on the station toggle, or the Wi-Fi app would stay empty.
 **Meshtastic excludes nothing.** The SKY13453 switch selects between the
 on-board LoRa antenna and the MMCX socket and has nothing to do with the
 co-processor ([HARDWARE §0](HARDWARE.md)).
+
+**The SDR is not a radio of this table.** It is a mode the co-processor is
+lent while Espectro's co-processor source is open ([ESPECTRO §10](apps/ESPECTRO.md)):
+it excludes Remote ID, Bluetooth and the station, so it does not start while
+the station is on, and the receiver gets the link back when it closes. A
+co-processor that can capture says so in its STATUS (`RID_LINK_FEAT_SDR`); one
+that cannot answers the mode change with the mode it stayed in.
 
 **Airplane mode silences transmitters**, so GNSS and Ethernet stay on, as on
 phones. Leaving it restores nothing: a mode whose exit powers radios back up

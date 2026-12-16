@@ -2,9 +2,23 @@
  * from the application's table. Single-carrier fixtures exercise every new
  * interval and the final sample beyond 512 steps. */
 #include "esp_timer.h"
+#include "svc_sdr.h"
 uint16_t board_sim_spectrum_frequencies(uint32_t *out, uint16_t cap);
 uint32_t board_sim_lora_spectrum_rbw_hz(void);
 void board_sim_spectrum_carrier(uint32_t hz);
+
+/* Steps the SDR is sweeping, from its own snapshot. */
+static uint16_t espectro_sdr_steps(void)
+{
+    board_spectrum_snapshot_t snap;
+    for (int f = 0; f < 200; f++) {
+        if (svc_sdr_read(&snap, 4) && snap.n) {
+            return snap.n;
+        }
+        settle(1);
+    }
+    return 0;
+}
 
 static lv_obj_t *espectro_canvas(lv_obj_t *o)
 {
@@ -547,6 +561,58 @@ static void espectro_lr2021_story(void)
     }
 }
 
+/* The co-processor's receiver: its band opens on svc_sdr, reads in dBFS and
+ * restarts when its capture width or its stretch changes. The simulator's
+ * bursts are made up (svc_sdr.c), the arithmetic is the device's. */
+static void espectro_sdr_story(int wide)
+{
+    os_ui_set_rotation_mode(wide ? 90 : 0);
+    settle(80);
+    os_app_open("launcher");
+    settle(40);
+    nvs_handle_t h;
+    if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "band", 10); /* ESP_BAND_SDR */
+        nvs_set_i32(h, "view", 0);
+        nvs_set_i32(h, "sdrw", 0);
+        nvs_set_i32(h, "sdrr", 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    os_app_open("espectro");
+    settle(120);
+    step("the SDR band sweeps on the co-processor", svc_sdr_running() && says("C6") && says("dBFS"));
+    step("1850-2700 MHz in 2 MHz steps", espectro_sdr_steps() == 426);
+    board_spectrum_snapshot_t snap;
+    step("a sweep reaches the snapshot", svc_sdr_read(&snap, 4) && snap.sweeps > 0);
+    espectro_shot(wide, "sdr");
+    if (wide) {
+        audit_all_layers("espectro", "es");
+    }
+    step("waterfall", click_text("Cascada"));
+    settle(120);
+    espectro_shot(wide, "sdr-waterfall");
+    step("bars", click_text("Barras"));
+    step("open Options", click_text(espectro_options()));
+    settle(20);
+    step("the sheet offers the capture width", says("Ancho de captura") && says("40 MHz") && says("10 MHz"));
+    espectro_shot(wide, "sdr-options");
+    step("limit it to the ISM band", click_text("ISM 2.4"));
+    settle(60);
+    step("the sweep restarts on 2400-2483.5 MHz", svc_sdr_running() && espectro_sdr_steps() == 335);
+    settle(80);
+    espectro_shot(wide, "sdr-ism");
+    if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "sdrr", 0);
+        nvs_set_i32(h, "band", 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    os_app_open("launcher");
+    settle(40);
+    step("leaving the app stops the SDR", !svc_sdr_running());
+}
+
 static int run_espectro_test(void)
 {
     s_story_fail = 0;
@@ -738,6 +804,8 @@ static int run_espectro_test(void)
         os_app_open("launcher");
         board_sim_spectrum_carrier(0);
     }
+    espectro_sdr_story(0);
+    espectro_sdr_story(1);
     if (board_lora_spectrum_available()) {
         espectro_lr2021_story();
     } else if (board_lora_sweep_available()) {

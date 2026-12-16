@@ -1,0 +1,79 @@
+/*
+ * svc_sdr -- a sweep from the co-processor's own receiver (ESPECTRO §10).
+ *
+ * The C6 copies bursts of raw baseband into its SRAM (coproc/firmware/main/
+ * sdr.c); this service takes the link, asks for one burst per hop across the
+ * steps it is given, turns each into a spectrum and folds it onto the steps
+ * the way the other radios' sweeps are folded. The contract is theirs --
+ * start, read a snapshot, read rows, stop -- so Espectro draws it with the
+ * same code. The difference is the unit: dBFS, not dBm (sdr_dsp.h).
+ *
+ * WHILE IT RUNS THE CO-PROCESSOR DOES NOTHING ELSE: no Remote ID, no
+ * Bluetooth scan, no Wi-Fi station (COPROCESSOR §14). So it does not start
+ * while the station is on -- the user's network is not taken away by a
+ * screen -- and the receiver gets the link back when it stops.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "board.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* THE VIEWS. What one burst shows well, measured with a carrier stepped
+ * across a fixed LO (ESPECTRO §10.2): the rate, the filter's capacitor code
+ * that keeps what is outside from folding in, and how far either side of the
+ * centre the result is flat. */
+typedef enum {
+    SVC_SDR_VIEW_40 = 0,   /* 80 MS/s, code 12: ±18 MHz used of ±40 */
+    SVC_SDR_VIEW_20,       /* 40 MS/s, the calibrated code: ±10 of ±20 */
+    SVC_SDR_VIEW_10,       /* 16 MS/s, code 60: ±5 of ±8 */
+    SVC_SDR_VIEW_COUNT
+} svc_sdr_view_t;
+
+/* The lowest and highest frequency the receiver brings in (ESPECTRO §10.1). */
+#define SVC_SDR_MIN_HZ 1850000000u
+#define SVC_SDR_MAX_HZ 2700000000u
+
+typedef enum {
+    SVC_SDR_OFF = 0,
+    SVC_SDR_STARTING,  /* taking the link, the co-processor changing mode */
+    SVC_SDR_RUNNING,
+    SVC_SDR_NO_WIFI,   /* refused: the Wi-Fi station holds the co-processor */
+    SVC_SDR_NO_CHIP,   /* the co-processor did not enter the mode: a C5, or an old image */
+    SVC_SDR_FAILED,    /* the link did not answer */
+} svc_sdr_state_t;
+
+/* Where the source exists at all: a co-processor that can capture. Today the
+ * C6 on V1; the C5 is owed (ROADMAP). */
+bool svc_sdr_supported(void);
+
+/* `freqs` ascending, at most BOARD_SPECTRUM_STEPS_MAX, inside SVC_SDR_MIN_HZ..
+ * SVC_SDR_MAX_HZ. `gain` is a receiver gain index, or 0xFF for the AGC. Returns
+ * at once; the state says how it went. Restarting with new steps is a stop and
+ * a start. */
+bool svc_sdr_start(const uint32_t *freqs, uint16_t n, svc_sdr_view_t view, uint8_t gain, uint8_t row_sweeps);
+void svc_sdr_stop(void);
+svc_sdr_state_t svc_sdr_state(void);
+bool svc_sdr_running(void);
+
+/* As board_lora_spectrum_read() / _rows(), in dBFS. */
+bool svc_sdr_read(board_spectrum_snapshot_t *out, uint16_t win_rows);
+size_t svc_sdr_rows(int8_t *dst, size_t max_rows);
+
+/* The last burst's AGC gain span and clipped samples, for the status line. */
+typedef struct {
+    uint8_t gain_min, gain_max;
+    uint16_t clipped;
+    uint16_t hops;   /* bursts one sweep takes */
+} svc_sdr_info_t;
+void svc_sdr_info(svc_sdr_info_t *out);
+
+#ifdef __cplusplus
+}
+#endif

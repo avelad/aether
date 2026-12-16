@@ -434,6 +434,15 @@ static void test_status(void)
     ieq((long)got.wifi_heard, 0, "the absent counters are zero");
     ieq(got.radios, 0, "and no radio is declared");
 
+    /* THE CAPABILITY BYTE IS BYTE 28, and a 28-byte record (the image before
+     * it) says nothing about it rather than claiming no capability by accident
+     * of a short read. */
+    const rid_link_status_t sdr = {.chip = RID_LINK_CHIP_C6, .features = RID_LINK_FEAT_SDR};
+    ieq((long)rid_link_status_encode(&sdr, buf, sizeof buf), 29, "the record is 29 bytes");
+    ieq(buf[28], 0x01, "the SDR capability is bit 0 of byte 28");
+    CHECK(rid_link_status_decode(buf, 29, &got) && got.features == RID_LINK_FEAT_SDR, "and decodes");
+    CHECK(rid_link_status_decode(buf, 28, &got) && got.features == 0, "a 28-byte record has no capabilities");
+
     /* And through a real frame, since that is how it actually travels. */
     uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];
     rid_link_status_encode(&air, buf, sizeof buf);
@@ -1211,6 +1220,71 @@ static void test_periph(void)
     CHECK(rid_link_bonds_decode(bw, sizeof bw, gb, 1) == -1, "more peers than the caller has room for is refused");
 }
 
+/* --- baseband capture ---------------------------------------------------
+ *
+ * The bytes below are worked out by hand from the layout in rid_link.h, not
+ * taken from the encoder: the far end is a different chip and a round trip
+ * passes just as happily when both ends share a mistake. */
+static void test_sdr(void)
+{
+    printf("sdr:\n");
+    const rid_link_sdr_req_t req = {
+        .centre_khz = 2442000, .rate = RID_LINK_SDR_RATE_40M, .filter = RID_LINK_SDR_FILTER_CAL, .gain = 40, .n = 4092};
+    uint8_t b[32];
+    ieq((long)rid_link_sdr_req_encode(&req, b, sizeof b), 9, "a request is nine bytes");
+    /* 2442000 = 0x00254310, little-endian; 4092 = 0x0FFC. */
+    const uint8_t want_req[9] = {0x10, 0x43, 0x25, 0x00, 0x01, 0xFF, 0x28, 0xFC, 0x0F};
+    beq(b, want_req, 9, "request bytes");
+    rid_link_sdr_req_t r;
+    CHECK(rid_link_sdr_req_decode(want_req, 9, &r), "the request decodes");
+    ieq((long)r.centre_khz, 2442000, "centre");
+    ieq(r.n, 4092, "count");
+    uint8_t bad[9];
+    memcpy(bad, want_req, 9);
+    bad[4] = 3;
+    CHECK(!rid_link_sdr_req_decode(bad, 9, &r), "an unknown rate is refused");
+    memcpy(bad, want_req, 9);
+    bad[7] = 0xFD;  /* 4093 */
+    CHECK(!rid_link_sdr_req_decode(bad, 9, &r), "more samples than the co-processor holds are refused");
+    memcpy(bad, want_req, 9);
+    bad[5] = 64;
+    CHECK(!rid_link_sdr_req_decode(bad, 9, &r), "a filter code past six bits is refused");
+    CHECK(!rid_link_sdr_req_decode(want_req, 8, &r), "a short request is refused");
+    ieq((long)rid_link_sdr_rate_hz(RID_LINK_SDR_RATE_16M), 16000000, "16 MS/s");
+
+    const rid_link_sdr_cap_t cap = {.lo_khz = 2000000, .n = 2048, .rate = RID_LINK_SDR_RATE_80M,
+        .flags = RID_LINK_SDR_DIVIDED | RID_LINK_SDR_COMPLETE, .gain_min = 50, .gain_max = 78, .clipped = 0x0102,
+        .burst_us = 209, .filter = 12};
+    ieq((long)rid_link_sdr_cap_encode(&cap, b, sizeof b), 15, "a capture answer is fifteen bytes");
+    /* 2000000 = 0x001E8480. */
+    const uint8_t want_cap[15] = {0x80, 0x84, 0x1E, 0x00, 0x00, 0x08, 0x00, 0x03, 50, 78, 0x02, 0x01, 209, 0, 12};
+    beq(b, want_cap, 15, "capture answer bytes");
+    rid_link_sdr_cap_t c;
+    CHECK(rid_link_sdr_cap_decode(want_cap, 15, &c) && c.clipped == 0x0102 && c.filter == 12, "and decodes");
+
+    /* Two samples, five bytes. I0=1 Q0=-1 I1=-512 Q1=511 are the fields
+     * 0x001 0x3FF 0x200 0x1FF; least significant first that is the 40-bit
+     * number 0x7FE00FFC01. */
+    const int16_t two[4] = {1, -1, -512, 511};
+    ieq((long)rid_link_sdr_pack(two, 2, b, sizeof b), 5, "two samples pack into five bytes");
+    const uint8_t want_two[5] = {0x01, 0xFC, 0x0F, 0xE0, 0x7F};
+    beq(b, want_two, 5, "packed pair");
+    /* A lone last sample: I=-2 Q=3 are 0x3FE and 0x003, so 0x000FFE. */
+    const int16_t three[6] = {1, -1, -512, 511, -2, 3};
+    ieq((long)rid_link_sdr_pack(three, 3, b, sizeof b), 8, "three samples take five plus three bytes");
+    const uint8_t want_odd[3] = {0xFE, 0x0F, 0x00};
+    beq(b + 5, want_odd, 3, "the odd sample");
+    int16_t back[8] = {0};
+    ieq((long)rid_link_sdr_unpack(b, 8, back, 4), 3, "three come back");
+    CHECK(memcmp(back, three, sizeof three) == 0, "with their signs");
+    const int16_t loud[2] = {600, -700};
+    rid_link_sdr_pack(loud, 1, b, sizeof b);
+    rid_link_sdr_unpack(b, 3, back, 1);
+    CHECK(back[0] == 511 && back[1] == -512, "out-of-range values are clamped, not wrapped");
+    ieq((long)rid_link_sdr_packed_len(RID_LINK_SDR_READ_MAX), 1520, "a full READ is 1520 bytes");
+    ieq((long)rid_link_sdr_pack(three, 3, b, 7), 0, "a buffer too small is refused");
+}
+
 int main(void)
 {
     test_crc();
@@ -1228,6 +1302,7 @@ int main(void)
     test_fast_paths_match_reference();
     test_sta_join();
     test_periph();
+    test_sdr();
 
     if (fails) {
         printf("%d FAILED\n", fails);

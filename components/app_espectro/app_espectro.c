@@ -60,6 +60,7 @@
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "nvs.h"
+#include "svc_sdr.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
@@ -187,7 +188,9 @@ enum {
     G_BAND,
     G_HOLD,
     G_SPAN,
-    G_THRESH
+    G_THRESH,
+    G_SDR_WIDTH,
+    G_SDR_RANGE
 };
 
 /* --------------------------------------------------------------- settings */
@@ -237,6 +240,12 @@ static void settings_load(void)
         if (nvs_get_i32(h, "zcentre", &v) == ESP_OK && v > 0) {
             zm_set_centre((uint32_t)v * 1000u);
         }
+        if (nvs_get_i32(h, "sdrw", &v) == ESP_OK) {
+            sg_sdr_set_width((uint8_t)v);
+        }
+        if (nvs_get_i32(h, "sdrr", &v) == ESP_OK) {
+            sg_sdr_set_range((uint8_t)v);
+        }
         if (nvs_get_i32(h, "zspan", &v) == ESP_OK && v >= 0 && v <= 1) {
             zm_set_span((uint8_t)v);
         }
@@ -272,6 +281,8 @@ static void settings_save(void)
     nvs_set_i32(h, "hold", sg_hold());
     nvs_set_i32(h, "cadence", (int32_t)board_nrf_cadence());
     nvs_set_i32(h, "window", (int32_t)s_window);
+    nvs_set_i32(h, "sdrw", sg_sdr_width());
+    nvs_set_i32(h, "sdrr", sg_sdr_range());
     nvs_commit(h);
     nvs_close(h);
 }
@@ -1122,6 +1133,10 @@ static bool chip_is_on(uint8_t group, uint8_t value)
         return sg_hold() == value;
     case G_SPAN:
         return zm_span() == value;
+    case G_SDR_WIDTH:
+        return sg_sdr_width() == value;
+    case G_SDR_RANGE:
+        return sg_sdr_range() == value;
     default:
         return false;
     }
@@ -1144,6 +1159,12 @@ static void band_async(void *arg)
         os_modal_close();
     }
     band_set((int)(intptr_t)arg);
+}
+
+static void sdr_restart_async(void *arg)
+{
+    (void)arg;
+    band_restart();
 }
 
 static void sheet_chip_cb(lv_event_t *ev)
@@ -1192,6 +1213,18 @@ static void sheet_chip_cb(lv_event_t *ev)
     case G_SPAN:
         zm_set_span(value);
         break;
+    case G_SDR_WIDTH:
+    case G_SDR_RANGE:
+        /* Another set of steps or bursts: the band starts again, as when its
+         * radio changes -- deferred, the sheet closes with it. */
+        if (group == G_SDR_WIDTH) {
+            sg_sdr_set_width(value);
+        } else {
+            sg_sdr_set_range(value);
+        }
+        settings_save();
+        lv_async_call(sdr_restart_async, NULL);
+        return;
     default:
         break;
     }
@@ -1341,6 +1374,19 @@ static void options_open(lv_event_t *ev)
     if (s_band != ESP_BAND_24) {
         const char *hold[3] = {"1 s", "3 s", "10 s"};
         sheet_group(colA, T(T_HOLD), G_HOLD, hold, 3);
+        if (s_band == ESP_BAND_SDR) {
+            static const char *width[SVC_SDR_VIEW_COUNT] = {"40 MHz", "20 MHz", "10 MHz"};
+            const char *range[SDR_RANGE_COUNT] = {"1850–2700", "ISM 2.4", "B1 2100", "B7 2600"};
+            sheet_group(colA, T(T_SDR_WIDTH), G_SDR_WIDTH, width, SVC_SDR_VIEW_COUNT);
+            sheet_group(colB, T(T_RANGE), G_SDR_RANGE, range, SDR_RANGE_COUNT);
+            lv_obj_t *foot = lv_label_create(card);
+            lv_label_set_text(foot, T(T_FOOT_SDR));
+            lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
+            lv_obj_set_width(foot, LV_PCT(100));
+            lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
+            lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+            return;
+        }
         /* The LR2021's 2.4 GHz has the Wi-Fi layer too; sideways its switch
          * is on the bar, as for occupancy. */
         const bool lr24 = s_band == ESP_BAND_LR24;

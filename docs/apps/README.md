@@ -862,6 +862,10 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
   under its widest, 467 kHz filter — a carrier between steps is not seen — and,
   without the keyboard, the 315/433/868/915 spans. Meshtastic pauses the same
   way.
+- **Co-processor SDR** (V1): the C6's own receiver, 1850–2700 MHz in dBFS from
+  bursts of raw baseband; capture width 40 / 20 / 10 MHz and a range limit
+  (ISM, the 2100 or 2600 MHz downlink). Remote ID and Bluetooth pause while it
+  runs, and it does not start while the Wi-Fi station is on.
 - **Wi-Fi layer**: the 2.4 GHz networks the co-processor has heard, as brackets
   above any 2.4 GHz plot (channel · networks · strongest dBm), and the strongest network
   over the channel being read in the telemetry. BLE's advertising channels are

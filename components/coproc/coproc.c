@@ -750,6 +750,7 @@ static bool request(uint8_t op, const void *arg, size_t arglen, uint8_t *status,
         frame = heap_caps_aligned_alloc(
             DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!frame) {
+            ESP_LOGE(TAG, "op %u: no DMA memory for a frame", op);
             return false;
         }
     }
@@ -1509,6 +1510,43 @@ bool coproc_periph_send(const uint8_t *data, size_t len)
     const esp_err_t rc = essl_send_packet(s_essl, out, n, 500);
     bus_unlock();
     return rc == ESP_OK;
+}
+
+bool coproc_sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, int16_t *iq)
+{
+    if (!s_up || req == NULL || cap == NULL || iq == NULL) {
+        return false;
+    }
+    uint8_t arg[RID_LINK_SDR_REQ_LEN];
+    uint8_t out[RID_LINK_SDR_CAP_LEN];
+    size_t outlen = sizeof out;
+    uint8_t st = 0xFF;
+    if (!rid_link_sdr_req_encode(req, arg, sizeof arg)) {
+        return false;
+    }
+    if (!request(RID_LINK_REQ_SDR_CAPTURE, arg, sizeof arg, &st, out, &outlen, 1000)) {
+        ESP_LOGW(TAG, "baseband capture: no answer");
+        return false;
+    }
+    if (st != RID_LINK_ST_OK || !rid_link_sdr_cap_decode(out, outlen, cap) || cap->n == 0) {
+        ESP_LOGW(TAG, "baseband capture refused: status %u, %u bytes", st, (unsigned)outlen);
+        return false;
+    }
+    /* The samples in READ-sized pieces: one RSP holds RID_LINK_SDR_READ_MAX. */
+    static uint8_t packed[RID_LINK_BODY_MAX];
+    for (uint16_t off = 0; off < cap->n;) {
+        const uint16_t count =
+            (uint16_t)(cap->n - off > RID_LINK_SDR_READ_MAX ? RID_LINK_SDR_READ_MAX : cap->n - off);
+        const uint8_t rd[4] = {(uint8_t)off, (uint8_t)(off >> 8), (uint8_t)count, (uint8_t)(count >> 8)};
+        size_t got = sizeof packed;
+        if (!request(RID_LINK_REQ_SDR_READ, rd, sizeof rd, &st, packed, &got, 1000) || st != RID_LINK_ST_OK ||
+            rid_link_sdr_unpack(packed, got, iq + 2 * off, count) != count) {
+            ESP_LOGW(TAG, "baseband read at %u: status %u, %u bytes", off, st, (unsigned)got);
+            return false;
+        }
+        off = (uint16_t)(off + count);
+    }
+    return true;
 }
 
 bool coproc_periph_request(uint8_t op, const void *arg, size_t arglen, uint8_t *out, size_t *outlen)
