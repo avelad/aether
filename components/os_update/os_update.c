@@ -555,6 +555,11 @@ static void probe_body(void)
      * not power-cycle it again. */
     if (take_link() && (coproc_is_up() || coproc_start())) {
         read_coproc();
+        /* Given back at once, not when the app closes: while it is borrowed
+         * the Wi-Fi station's frames stop (net_hosted yields the link), so the
+         * Internet check this app runs next would time out on DNS. An install
+         * borrows it again. */
+        give_link();
     } else {
         os_update_coproc_t cp = s_cp;
         cp.state = OS_UPD_CP_ABSENT;
