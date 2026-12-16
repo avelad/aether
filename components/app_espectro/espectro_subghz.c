@@ -48,6 +48,7 @@
 #include "os_i18n.h"
 #include "os_ui.h"
 #include "spec_acc.h"
+#include "svc_sdr.h"
 
 #include "app_espectro_i18n_T.inc"
 
@@ -101,7 +102,9 @@ enum {
  * of 1 MHz under a 1.1 MHz filter; 100-1500 is 561 of 2.5 MHz and 1.5-2.74 GHz
  * 497 under 2.67 MHz, so the steps touch, nothing between them goes unheard,
  * and both fit BOARD_SPECTRUM_STEPS_MAX. */
-static const band_t BANDS[ESP_BAND_COUNT] = {
+/* Not const: the SDR's row is filled in from its settings at each start
+ * (sdr_band_fill). The others never change. */
+static band_t BANDS[ESP_BAND_COUNT] = {
     [ESP_BAND_315] = {1, {{281000, 320000}}, 200, 0x80, 203, 400, 2, 222, 100, 0, 234300, 0},
     [ESP_BAND_433] = {1, {{433050, 434775}}, 25, 0xF0, 58, 800, 3, 59, 150, 0, 58600, 100},
     [ESP_BAND_868] = {1, {{863000, 870000}}, 50, 0xC0, 101, 600, 2, 111, 100, 0, 117300, 0},
@@ -120,7 +123,58 @@ static const band_t BANDS[ESP_BAND_COUNT] = {
      * 2.5 MHz steps leave gaps -- a fifth of the band is heard -- for ~7 sweeps
      * a second; touching steps would be 2,100 of them, past the snapshot. */
     [ESP_BAND_SXSUB] = {1, {{100000, 1100000}}, 2500, 0, 0, 0, 1, 0, 0, MARKS_LF, 467000, 0},
+    /* The co-processor's receiver (ESPECTRO §10): its stretch and step come
+     * from the range setting, its filter is the step itself -- a step is the
+     * sum of the FFT bins inside it. */
+    [ESP_BAND_SDR] = {1, {{1850000, 2700000}}, 2000, 0, 2000, 0, 1, 0, 0, MARKS_HF},
 };
+
+/* ------------------------------------------------------------- the SDR */
+
+#define SDR_GAIN 60 /* a receiver gain index (svc_sdr_start) */
+
+static uint8_t s_sdr_width = SVC_SDR_VIEW_40;
+static uint8_t s_sdr_range = SDR_RANGE_FULL;
+
+uint8_t sg_sdr_width(void)
+{
+    return s_sdr_width;
+}
+void sg_sdr_set_width(uint8_t w)
+{
+    s_sdr_width = w < SVC_SDR_VIEW_COUNT ? w : SVC_SDR_VIEW_40;
+}
+uint8_t sg_sdr_range(void)
+{
+    return s_sdr_range;
+}
+void sg_sdr_set_range(uint8_t r)
+{
+    s_sdr_range = r < SDR_RANGE_COUNT ? r : SDR_RANGE_FULL;
+}
+
+/* The whole range in 2 MHz steps is 426 of them; a downlink or the ISM band
+ * in 250 kHz steps is 241 to 335. A step narrower than the FFT's bin would
+ * repeat a bin, so the 10 MHz view's 7.8 kHz bins and the 40 MHz view's
+ * 39 kHz both sit well inside either. */
+static void sdr_band_fill(void)
+{
+    static const struct {
+        uint32_t lo, hi, step;
+        uint8_t marks;
+    } R[SDR_RANGE_COUNT] = {
+        [SDR_RANGE_FULL] = {1850000, 2700000, 2000, MARKS_HF},
+        [SDR_RANGE_ISM] = {2400000, 2483500, 250, MARKS_WIFI},
+        [SDR_RANGE_B1] = {2110000, 2170000, 250, MARKS_NONE},
+        [SDR_RANGE_B7] = {2620000, 2690000, 250, MARKS_NONE},
+    };
+    band_t *b = &BANDS[ESP_BAND_SDR];
+    b->seg[0].lo_khz = R[s_sdr_range].lo;
+    b->seg[0].hi_khz = R[s_sdr_range].hi;
+    b->step_khz = R[s_sdr_range].step;
+    b->rbw_khz = (uint16_t)R[s_sdr_range].step;
+    b->marks = R[s_sdr_range].marks;
+}
 
 typedef struct {
     uint32_t khz;
@@ -193,6 +247,8 @@ esp_src_t sg_band_source(int band)
     case ESP_BAND_LRSUB:
     case ESP_BAND_LRHF:
         return lr ? ESP_SRC_LORA : ESP_SRC_NONE;
+    case ESP_BAND_SDR:
+        return svc_sdr_supported() ? ESP_SRC_SDR : ESP_SRC_NONE;
     default:
         return ESP_SRC_NONE;
     }
@@ -212,6 +268,7 @@ int sg_bands(int *out, int cap)
         ESP_BAND_LRSUB,
         ESP_BAND_SXSUB,
         ESP_BAND_LRHF,
+        ESP_BAND_SDR,
         ESP_BAND_24,
         ESP_BAND_LR24,
     };
@@ -236,6 +293,7 @@ int sg_band_row(int band)
     case ESP_BAND_LRSUB:
     case ESP_BAND_SXSUB:
     case ESP_BAND_LRHF:
+    case ESP_BAND_SDR:
         return 1;
     default:
         return 2;
@@ -284,6 +342,8 @@ const char *sg_band_label(int band)
         return kbd ? "100–1100 MHz" : T(T_PANORAMA);
     case ESP_BAND_LRHF:
         return T(T_BAND_HF);
+    case ESP_BAND_SDR:
+        return T(T_BAND_SDR);
     default:
         return "";
     }
@@ -362,7 +422,7 @@ static uint16_t rbw_khz_of(const band_t *b)
     if (sx_sweeps()) {
         return (uint16_t)((b->sx_rbw_hz + 500u) / 1000u);
     }
-    return s_src == ESP_SRC_LORA ? b->lr_rbw_khz : b->rbw_khz;
+    return s_src == ESP_SRC_LORA ? b->lr_rbw_khz : b->rbw_khz; /* the SDR's is its step */
 }
 
 bool sg_start(int band)
@@ -371,8 +431,11 @@ bool sg_start(int band)
         return false;
     }
     const esp_src_t src = sg_band_source(band);
-    if (src != ESP_SRC_CC1101 && src != ESP_SRC_LORA) {
+    if (src != ESP_SRC_CC1101 && src != ESP_SRC_LORA && src != ESP_SRC_SDR) {
         return false;
+    }
+    if (band == ESP_BAND_SDR) {
+        sdr_band_fill();
     }
     const band_t *b = &BANDS[band];
     s_band = band;
@@ -406,6 +469,14 @@ bool sg_start(int band)
         s_rows =
             heap_caps_malloc((size_t)(WF_MAX_H / WF_ROW_PX) * BOARD_SPECTRUM_STEPS_MAX, MALLOC_CAP_SPIRAM);
     }
+    if (s_src == ESP_SRC_SDR) {
+        /* A FIXED GAIN, NOT THE AGC. The AGC settles per burst on whatever is
+         * strongest in it, so the floor jumped up to 15 dB from one burst to
+         * the next across a sweep; index 60 kept it within a few dB, read B1
+         * 36 dB over it and clipped nothing with a 0 dBm carrier on the same
+         * board (V1, ESPECTRO §10.3). */
+        return svc_sdr_start(s_freq, s_n, (svc_sdr_view_t)s_sdr_width, SDR_GAIN, b->row_sweeps);
+    }
     if (sx_sweeps()) {
         return board_lora_spectrum_start(s_freq, s_n, b->sx_rbw_hz, b->sx_dwell_us, b->row_sweeps);
     }
@@ -422,6 +493,7 @@ void sg_stop(void)
      * band had may not be the one it has now (the keyboard came or went). */
     board_subghz_spectrum_stop();
     board_lora_spectrum_stop();
+    svc_sdr_stop();
     s_band = -1;
     s_src = ESP_SRC_NONE;
 }
@@ -707,8 +779,23 @@ static inline int32_t hole_x(const geom_t *g, int h)
     return step_x(g, s_seg_first[h + 1]) - g->gap;
 }
 
+/* THE SDR READS dBFS. Its axis is the same height, slid up so 0 dBFS -- a
+ * full-scale carrier -- is the top: what it shows is relative to its
+ * converter, and every place that turns a level into a position or a colour
+ * goes through this. The labels say the unit. */
+#define SDR_DB_SHIFT 30
+static int axis_db(int v)
+{
+    return s_src == ESP_SRC_SDR && v > -128 ? v - SDR_DB_SHIFT : v;
+}
+static const char *db_unit(void)
+{
+    return s_src == ESP_SRC_SDR ? "dBFS" : "dBm";
+}
+
 static inline int32_t db_y(const geom_t *g, int dbm)
 {
+    dbm = axis_db(dbm);
     if (dbm < DB_BOTTOM) {
         dbm = DB_BOTTOM;
     }
@@ -725,6 +812,7 @@ static inline int32_t db_y(const geom_t *g, int dbm)
  * away -40 and up. White is the held maximum's, never a bar's. */
 static uint32_t db_colour(int dbm)
 {
+    dbm = axis_db(dbm);
     if (dbm > -55) {
         return C_RED;
     }
@@ -742,6 +830,7 @@ static uint32_t db_thermal(int dbm)
     if (dbm <= -128) {
         return C_CARD;
     }
+    dbm = axis_db(dbm);
     /* -100 -> 0, -40 -> 8. The bottom sits just under the clean floor
      * (-91 with the wide filters) so the noise is near black and anything
      * above it shows: at -110 the floor was the ramp's third step and the
@@ -785,7 +874,7 @@ static void fmt_db(char *out, size_t cap, int dbm)
     if (dbm <= -128) {
         snprintf(out, cap, "—");
     } else {
-        snprintf(out, cap, "%d dBm", dbm);
+        snprintf(out, cap, "%d %s", dbm, db_unit());
     }
 }
 
@@ -808,9 +897,11 @@ static void bars_scale_draw(lv_layer_t *layer, const geom_t *g)
 {
     char buf[48];
     for (int d = -40; d >= -100; d -= 20) {
-        esp_fill(layer, g->px1, db_y(g, d), g->px2, db_y(g, d), C_GRID, LV_OPA_COVER);
-        snprintf(buf, sizeof buf, "%d", d);
-        esp_draw_text(layer, buf, g->px1 - 8, db_y(g, d) - 10, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        /* The same four lines on either axis, labelled in the source's unit. */
+        const int v = s_src == ESP_SRC_SDR ? d + SDR_DB_SHIFT : d;
+        esp_fill(layer, g->px1, db_y(g, v), g->px2, db_y(g, v), C_GRID, LV_OPA_COVER);
+        snprintf(buf, sizeof buf, "%d", v);
+        esp_draw_text(layer, buf, g->px1 - 8, db_y(g, v) - 10, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
     }
     /* With the Wi-Fi lane the unit sits in the gutter beside it, clear of
      * the -40 tick and of the brackets (which start at px1). */
@@ -822,7 +913,7 @@ static void bars_scale_draw(lv_layer_t *layer, const geom_t *g)
     } else {
         unit_y = g->py1 - 4;
     }
-    esp_draw_text(layer, "dBm", g->px1 - 8, unit_y, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+    esp_draw_text(layer, db_unit(), g->px1 - 8, unit_y, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
 }
 
 /* One column of bars: the last sweep, the floor and the held maximum. */
@@ -1105,8 +1196,14 @@ static void wf_paint(int fresh)
     uint8_t *data = db->data;
 
     const int paint = fresh > 0 && fresh < rows ? fresh : rows;
-    const size_t got = s_src == ESP_SRC_LORA ? board_lora_spectrum_rows(s_rows, (size_t)paint)
-                                               : board_subghz_spectrum_rows(s_rows, (size_t)paint);
+    size_t got;
+    if (s_src == ESP_SRC_SDR) {
+        got = svc_sdr_rows(s_rows, (size_t)paint);
+    } else if (s_src == ESP_SRC_LORA) {
+        got = board_lora_spectrum_rows(s_rows, (size_t)paint);
+    } else {
+        got = board_subghz_spectrum_rows(s_rows, (size_t)paint);
+    }
     if (paint < rows) {
         memmove(data + (size_t)paint * stride, data, (size_t)(rows - paint) * stride);
     }
@@ -1297,13 +1394,36 @@ static void telemetry_step_paint(void)
     }
 }
 
+/* Why the SDR is not sweeping, when it was refused; NULL otherwise. */
+static const char *sdr_refusal(void)
+{
+    if (s_src != ESP_SRC_SDR) {
+        return NULL;
+    }
+    switch (svc_sdr_state()) {
+    case SVC_SDR_NO_WIFI:
+        return T(T_SDR_NO_WIFI);
+    case SVC_SDR_NO_CHIP:
+        return T(T_SDR_NO_CHIP);
+    case SVC_SDR_FAILED:
+        return T(T_SDR_FAILED);
+    default:
+        return NULL;
+    }
+}
+
 static void telemetry_paint(void)
 {
     if (!s_big) {
         return;
     }
     const bool in_hole = s_cursor <= -2;
-    if (in_hole) {
+    const char *refused = sdr_refusal();
+    if (refused) {
+        set_text(s_big, refused);
+        lv_obj_set_style_text_color(s_big, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        set_text_if(s_sub, "");
+    } else if (in_hole) {
         telemetry_hole();
     } else {
         telemetry_step_paint();
@@ -1339,7 +1459,9 @@ void sg_tick(bool paused)
         return;
     }
     if (!paused) {
-        if (s_src == ESP_SRC_LORA) {
+        if (s_src == ESP_SRC_SDR) {
+            svc_sdr_read(&s_snap, win_rows());
+        } else if (s_src == ESP_SRC_LORA) {
             board_lora_spectrum_read(&s_snap, win_rows());
         } else {
             board_subghz_spectrum_read(&s_snap, win_rows());
@@ -1520,7 +1642,13 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     lv_obj_t *right = esp_stat_col(tel, false);
     esp_stat_tag(right, T(T_SWEEPS));
     s_rate = value_label(right, &aether_font_26);
-    s_dot = esp_status(tel, s_src == ESP_SRC_LORA ? esp_lora_name() : "CC1101");
+    const char *chip = "CC1101";
+    if (s_src == ESP_SRC_SDR) {
+        chip = "C6";
+    } else if (s_src == ESP_SRC_LORA) {
+        chip = esp_lora_name();
+    }
+    s_dot = esp_status(tel, chip);
 
     lv_obj_t *plot = esp_card(body);
     lv_obj_set_flex_grow(plot, 1);

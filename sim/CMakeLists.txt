@@ -88,6 +88,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/maptile/*.c
                    ${ROOT}/components/rfscan_acc/*.c
                    ${ROOT}/components/spec_acc/*.c
+                   ${ROOT}/components/sdr_dsp/*.c
                    ${ROOT}/components/subghz_library/*.c
                    ${ROOT}/components/scan_metrics/*.c
                    ${ROOT}/components/scan_table/*.c

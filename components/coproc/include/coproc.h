@@ -279,6 +279,14 @@ bool coproc_periph_send(const uint8_t *data, size_t len);
  * The link owner only. */
 bool coproc_periph_request(uint8_t op, const void *arg, size_t arglen, uint8_t *out, size_t *outlen);
 
+/* --- baseband capture (RID_LINK_MODE_SDR) -----------------------------------
+ *
+ * One burst, then its samples, I0 Q0 I1 Q1... into `iq` (2 * cap->n values).
+ * The co-processor must already be in RID_LINK_MODE_SDR (coproc_set_mode()).
+ * False for a refusal, a burst the radio did not finish, or no answer. The
+ * link owner only. */
+bool coproc_sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, int16_t *iq);
+
 #ifdef __cplusplus
 }
 #endif

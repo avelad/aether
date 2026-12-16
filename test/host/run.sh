@@ -674,6 +674,14 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_ridlink_test -lm
 /tmp/aether_ridlink_test
 
+# The co-processor SDR's arithmetic: a burst of baseband to dBFS per step of a
+# sweep, against a direct DFT, Parseval and the bin a carrier must land on.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -D_DEFAULT_SOURCE \
+   -I components/sdr_dsp/include \
+   test/host/test_sdr_dsp.c components/sdr_dsp/sdr_dsp.c \
+   -o /tmp/aether_sdr_dsp_test -lm
+/tmp/aether_sdr_dsp_test
+
 # Every mesh host suite, including independent 2.8.2 security vectors.
 python3 test/host/run_mesh_security.py --all
 

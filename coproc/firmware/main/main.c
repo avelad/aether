@@ -23,6 +23,7 @@
 #include "periph.h"
 #include "sta.h"
 #include "scan.h"
+#include "sdr.h"
 #include "wifi.h"
 #include "nvs_flash.h"
 #include "link.h"
@@ -163,6 +164,12 @@ static void set_mode(uint8_t mode, uint8_t want)
     s_want = want;
     link_mark(LINK_REG_STAGE, LINK_STAGE_MODE_SET);
 
+    /* LEAVING THE CAPTURE FIRST. Its Wi-Fi driver is not the sniffer's or the
+     * station's, and either of them initialising over it fails. */
+    if (mode != RID_LINK_MODE_SDR) {
+        sdr_stop();
+    }
+
     switch (mode) {
     case RID_LINK_MODE_RID_SCAN:
         /* The station first, if it was up. esp_wifi cannot be re-initialised
@@ -219,6 +226,15 @@ static void set_mode(uint8_t mode, uint8_t want)
         wifi_sniff_stop();
         ESP_LOGI(TAG, "quiet: both radios stopped");
         break;
+    case RID_LINK_MODE_SDR:
+        /* NOT A MODE WHERE IT CANNOT BE DONE. The P4 reads the mode back from
+         * STATUS, so a chip without the capture answers with the mode it
+         * stayed in and the P4 says so on the screen. */
+        if (!sdr_supported() || !sdr_start()) {
+            ESP_LOGW(TAG, "no baseband capture on this chip");
+            return;
+        }
+        break;
     case RID_LINK_MODE_WIFI_STA:
         /* THE WI-FI EAR GOES, THE BLE EAR STAYS IF IT WAS ASKED FOR.
          *
@@ -274,6 +290,7 @@ static void send_status(void)
 #endif
         .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
         .per_radio = true,
+        .features = sdr_supported() ? RID_LINK_FEAT_SDR : 0,
     };
 
     /* BOTH RADIOS, SEPARATELY. This sent the BLE observer's counters alone
@@ -350,6 +367,7 @@ static void handle_request(const uint8_t *body, size_t len)
          * then cannot get out -- an update that fails because the thing being
          * updated was busy being useful. Listening resumes when the P4 sets the
          * mode again, which it does after every update. */
+        sdr_stop();
         sniff_stop();
         wifi_sniff_stop();
         const uint32_t total =
@@ -373,7 +391,7 @@ static void handle_request(const uint8_t *body, size_t len)
      * RID_LINK_MSG_GATT records, over the seconds that follow -- see gatt.c
      * for why a walk cannot be a request/response at all. */
     case RID_LINK_REQ_GATT_CONNECT:
-        if (arglen != 8) {
+        if (arglen != 8 || sdr_running()) {
             reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
             break;
         }
@@ -472,6 +490,10 @@ static void handle_request(const uint8_t *body, size_t len)
         break;
 
     case RID_LINK_REQ_PERIPH_START: {
+        if (sdr_running()) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
         /* timeout(2, little-endian) + name */
         char name[RID_LINK_PERIPH_NAME_MAX + 1] = "";
         uint16_t timeout_s = 300;
@@ -499,6 +521,28 @@ static void handle_request(const uint8_t *body, size_t len)
     case RID_LINK_REQ_BOND_FORGET:
         reply(op, periph_forget(arglen >= 7 ? arg : NULL) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
         break;
+
+    /* --- baseband capture: RID_LINK_MODE_SDR only ----------------------- */
+    case RID_LINK_REQ_SDR_CAPTURE: {
+        rid_link_sdr_req_t req;
+        rid_link_sdr_cap_t cap = {0};
+        if (!sdr_running() || !rid_link_sdr_req_decode(arg, arglen, &req)) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
+        const uint8_t st = sdr_capture(&req, &cap);
+        uint8_t out[RID_LINK_SDR_CAP_LEN];
+        reply(op, st, out, rid_link_sdr_cap_encode(&cap, out, sizeof out));
+        break;
+    }
+    case RID_LINK_REQ_SDR_READ: {
+        static uint8_t out[RID_LINK_BODY_MAX - 2];
+        const size_t n = arglen == 4 ? sdr_read((uint16_t)(arg[0] | arg[1] << 8), (uint16_t)(arg[2] | arg[3] << 8),
+                                           out, sizeof out)
+                                     : 0;
+        reply(op, n ? RID_LINK_ST_OK : RID_LINK_ST_BAD_STATE, out, n);
+        break;
+    }
 
     default:
         ESP_LOGW(TAG, "unknown request 0x%02x", op);

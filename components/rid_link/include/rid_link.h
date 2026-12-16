@@ -334,6 +334,22 @@ typedef enum {
     RID_LINK_REQ_PERIPH_STOP = 0x10,
     RID_LINK_REQ_BOND_LIST = 0x11,
     RID_LINK_REQ_BOND_FORGET = 0x12,
+
+    /* --- baseband capture (RID_LINK_MODE_SDR) ----------------------------
+     *
+     * CAPTURE: + rid_link_sdr_req_t (RID_LINK_SDR_REQ_LEN bytes). The
+     * co-processor tunes, waits for the synthesiser, copies up to
+     * RID_LINK_SDR_SAMPLES_MAX I/Q pairs into its own RAM in one burst and
+     * answers rid_link_sdr_cap_t. READ: + offset(2) + count(2), samples of
+     * that capture; the RSP carries them packed (rid_link_sdr_pack()), at
+     * most RID_LINK_SDR_READ_MAX a request. A capture stays readable until
+     * the next one.
+     *
+     * Refused (BAD_STATE) outside RID_LINK_MODE_SDR, and a co-processor
+     * without the capability (RID_LINK_FEAT_SDR) answers nothing, like any
+     * request it does not know. */
+    RID_LINK_REQ_SDR_CAPTURE = 0x13,
+    RID_LINK_REQ_SDR_READ = 0x14,
 } rid_link_req_t;
 
 /* What the management peripheral is doing. Protocol; do not renumber. */
@@ -516,6 +532,11 @@ typedef enum {
     RID_LINK_MODE_RID_SCAN = 0,  /* Remote ID + BLE + Wi-Fi observations */
     RID_LINK_MODE_WIFI_STA = 1,  /* normal Wi-Fi/BT via esp-hosted */
     RID_LINK_MODE_QUIET = 2,  /* nothing listening; the radio is idle */
+    /* Baseband capture: Bluetooth and both Wi-Fi ears stand down, a minimal
+     * Wi-Fi driver keeps the receive chain clocked, and the radio is tuned
+     * only by RID_LINK_REQ_SDR_CAPTURE. A co-processor without
+     * RID_LINK_FEAT_SDR answers it with the mode it stayed in. */
+    RID_LINK_MODE_SDR = 3,
 } rid_link_mode_t;
 
 /* The header every frame carries, ahead of the message's own bytes. Packed by
@@ -593,7 +614,12 @@ typedef enum {
  * C6 older than itself every time an update is pending — see the note in
  * rid_link_status_decode(). */
 #define RID_LINK_STATUS_LEN 16
-#define RID_LINK_STATUS_MAX 28
+#define RID_LINK_STATUS_MAX 29
+
+/* What this co-processor image can do beyond the scanner, the station and the
+ * peripheral every image has. Byte 28 of STATUS; absent (zero) from an image
+ * older than the byte. */
+#define RID_LINK_FEAT_SDR 0x01
 
 typedef struct {
     uint8_t chip;        /* rid_link_chip_t */
@@ -622,6 +648,8 @@ typedef struct {
      * had never once been handed a frame looked like a quiet band. */
     uint32_t wifi_frames;
 
+    uint8_t features;    /* RID_LINK_FEAT_* */
+
     /* False when the record came from an image that only counted BLE: the
      * Wi-Fi counters and `radios` are then zero because nobody filled them,
      * which is not the same as zero because nothing was heard. */
@@ -632,6 +660,78 @@ typedef struct {
  * two chips agree today and a struct cast is how that stops being checked. */
 size_t rid_link_status_encode(const rid_link_status_t *st, uint8_t *out, size_t cap);
 bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st);
+
+/* --- baseband capture ----------------------------------------------------
+ *
+ * One capture is a burst of complex baseband samples, 10-bit signed I and Q,
+ * copied by the radio into the co-processor's RAM. What a sample means is the
+ * receiver's, not ours: the C6 delivers the spectrum mirrored (a carrier above
+ * the centre arrives below it), and the P4 undoes that by taking I - jQ.
+ *
+ * The rates are the radio's own dump clocks; the filter is the I/Q filter's
+ * capacitor code, which sets how much of the rate is usable (ESPECTRO §10).
+ * Neither is a free number, so both travel as what the chip takes. */
+#define RID_LINK_SDR_SAMPLES_MAX 4092u     /* 16 KiB of reserved RAM, less a guard */
+#define RID_LINK_SDR_MIN_KHZ 1850000u      /* the LO divider's low end, measured */
+#define RID_LINK_SDR_MAX_KHZ 2920000u      /* the last LO that delivers anything */
+
+typedef enum {
+    RID_LINK_SDR_RATE_80M = 0,
+    RID_LINK_SDR_RATE_40M = 1,
+    RID_LINK_SDR_RATE_16M = 2,
+} rid_link_sdr_rate_t;
+
+#define RID_LINK_SDR_FILTER_CAL 0xFF  /* the code the PHY calibrated */
+#define RID_LINK_SDR_FILTER_MAX 63
+#define RID_LINK_SDR_GAIN_AGC   0xFF  /* the receiver's own AGC */
+
+uint32_t rid_link_sdr_rate_hz(uint8_t rate);
+
+typedef struct {
+    uint32_t centre_khz;
+    uint8_t rate;        /* rid_link_sdr_rate_t */
+    uint8_t filter;      /* 0..RID_LINK_SDR_FILTER_MAX, or _CAL */
+    uint8_t gain;        /* a receiver gain index, or _AGC */
+    uint16_t n;          /* samples, 1..RID_LINK_SDR_SAMPLES_MAX */
+} rid_link_sdr_req_t;
+
+#define RID_LINK_SDR_REQ_LEN 9
+
+size_t rid_link_sdr_req_encode(const rid_link_sdr_req_t *r, uint8_t *out, size_t cap);
+/* False for a length, a rate or a count it does not know; the range of the
+ * frequency is the co-processor's to judge. */
+bool rid_link_sdr_req_decode(const uint8_t *in, size_t len, rid_link_sdr_req_t *r);
+
+#define RID_LINK_SDR_DIVIDED  0x01  /* tuned through the 5/6 LO divider */
+#define RID_LINK_SDR_COMPLETE 0x02  /* the radio said the copy finished */
+
+typedef struct {
+    uint32_t lo_khz;     /* the frequency actually tuned */
+    uint16_t n;          /* samples captured */
+    uint8_t rate;
+    uint8_t flags;       /* RID_LINK_SDR_DIVIDED | _COMPLETE */
+    uint8_t gain_min;    /* the AGC's index over the burst: a burst whose */
+    uint8_t gain_max;    /* two differ changed gain halfway through */
+    uint16_t clipped;    /* samples at the converter's limit */
+    uint16_t burst_us;   /* how long the copy took */
+    uint8_t filter;      /* the code in force */
+} rid_link_sdr_cap_t;
+
+#define RID_LINK_SDR_CAP_LEN 15
+
+size_t rid_link_sdr_cap_encode(const rid_link_sdr_cap_t *c, uint8_t *out, size_t cap);
+bool rid_link_sdr_cap_decode(const uint8_t *in, size_t len, rid_link_sdr_cap_t *c);
+
+/* Two samples in five bytes: I0, Q0, I1, Q1 as 10-bit two's complement,
+ * least significant bit first. An odd count leaves the last sample in three
+ * bytes. 608 samples fill 1520 bytes, what a RSP has room for. */
+#define RID_LINK_SDR_READ_MAX 608u
+size_t rid_link_sdr_packed_len(size_t samples);
+/* `iq` is I0, Q0, I1, Q1...; values outside -512..511 are clamped. */
+size_t rid_link_sdr_pack(const int16_t *iq, size_t samples, uint8_t *out, size_t cap);
+size_t rid_link_sdr_unpack(const uint8_t *in, size_t len, int16_t *iq, size_t max_samples);
+_Static_assert((RID_LINK_SDR_READ_MAX * 5u) / 2u + 2u <= RID_LINK_BODY_MAX,
+    "a READ's samples and the RSP's op and status must fit one body");
 
 /* --- what the co-processor heard ----------------------------------------
  *
