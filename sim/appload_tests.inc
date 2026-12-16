@@ -198,6 +198,8 @@ static lv_obj_t *store_uninstall_of(const char *name)
     for (lv_obj_t *row = label; row; row = lv_obj_get_parent(row)) {
         lv_obj_t *u = sg_find(row, "Uninstall");
         if (u) {
+            lv_obj_scroll_to_view_recursive(u, LV_ANIM_OFF);
+            settle(10);
             return u;
         }
     }
@@ -327,7 +329,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("ten apps registered from the card", os_appload_count() == 10);
+    step("eleven apps registered from the card", os_appload_count() == 11);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");

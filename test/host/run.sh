@@ -223,6 +223,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/2048/
    test/host/test_2048.c apps/2048/src/g2048.c -o /tmp/aether_2048_test
 /tmp/aether_2048_test
 
+# The cheat sheets' resistor colour code, E24/E96 series, Wi-Fi channel plans
+# and PMR446 frequencies, against IEC 60062/60063, IEEE 802.11 and ECC (15)05.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/cheatsheets/src \
+   test/host/test_cheatsheets.c apps/cheatsheets/src/cs_logic.c -o /tmp/aether_cheatsheets_test -lm
+/tmp/aether_cheatsheets_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

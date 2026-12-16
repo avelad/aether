@@ -1,0 +1,19 @@
+{
+  "id": "cheatsheets",
+  "version": "0.1.0",
+  "api": "1.1",
+  "name": {
+    "en": "Cheat sheets"
+  },
+  "description": {
+    "en": "Reference tables for radio, hardware and the field: Morse, Q codes, resistors, Wi-Fi channels, ISM bands and more.",
+    "es": "Tablas de consulta de radio, hardware y campo: Morse, códigos Q, resistencias, canales Wi-Fi, bandas ISM y más.",
+    "fr": "Tableaux de référence radio, matériel et terrain : Morse, code Q, résistances, canaux Wi-Fi, bandes ISM et plus.",
+    "de": "Nachschlagetabellen für Funk, Hardware und Gelände: Morse, Q-Gruppen, Widerstände, WLAN-Kanäle, ISM-Bänder u. a.",
+    "it": "Tabelle di consultazione per radio, hardware e campo: Morse, codici Q, resistenze, canali Wi-Fi, bande ISM e altro.",
+    "pt": "Tabelas de consulta para rádio, hardware e campo: Morse, códigos Q, resistores, canais Wi-Fi, bandas ISM e mais."
+  },
+  "color": "#f5c542",
+  "category": "utilities",
+  "requires": []
+}
