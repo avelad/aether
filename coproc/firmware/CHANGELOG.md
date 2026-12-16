@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/avelad/aether/compare/coproc-v1.1.0...coproc-v1.2.0) (2026-12-16)
+
+
+### Features
+
+* **espectro:** sweep 1850-2700 MHz on the co-processor's own receiver ([#29](https://github.com/avelad/aether/issues/29)) ([1908c0e](https://github.com/avelad/aether/commit/1908c0e395bad53c5407f172f843557d2bc9361c))
+
 ## [1.1.0](https://github.com/avelad/aether/compare/coproc-v1.0.0...coproc-v1.1.0) (2026-12-14)
 
 
