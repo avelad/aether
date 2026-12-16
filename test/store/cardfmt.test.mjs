@@ -259,3 +259,27 @@ test("adding and removing keys touches only their own lines", () => {
   for (let i = 0; i < 512; i++) full += `${i.toString(16).padStart(12, "0")}\n`;
   assert.throws(() => f.dictAdd(full, "classic", "FFFFFFFFFFFF"), /limit/);
 });
+
+// --- NFC display names (components/app_nfc/nfc_name.c) -----------------------------
+
+test("a card name sidecar is read by nfc_name_load's rules", () => {
+  const u = (s) => new TextEncoder().encode(s);
+  assert.equal(f.parseCardName(u("Oficina")), "Oficina");
+  assert.equal(f.parseCardName(u("Casa MariCruz · ñ")), "Casa MariCruz · ñ");
+  assert.equal(f.parseCardName(new Uint8Array(0)), ""); // empty: no name
+  assert.equal(f.parseCardName(u("a\nb")), null);
+  assert.equal(f.parseCardName(u("a\rb")), null);
+  assert.equal(f.parseCardName(Uint8Array.of(0x41, 0, 0x42)), null);
+  assert.equal(f.parseCardName(new Uint8Array(128).fill(0x41)), "A".repeat(128)); // under NFC_NAME_CAP
+  assert.equal(f.parseCardName(new Uint8Array(129).fill(0x41)), null);
+  assert.equal(f.parseCardName(Uint8Array.of(0xff)), null);
+});
+
+test("a card name is saved as the app's name field would", () => {
+  const d = (b) => new TextDecoder().decode(b);
+  assert.equal(d(f.cardNameBytes("  Oficina  ")), "Oficina");
+  assert.equal(d(f.cardNameBytes("")), "");
+  assert.equal(d(f.cardNameBytes("ñ".repeat(32))).length, 32); // 32 characters, 64 bytes
+  assert.throws(() => f.cardNameBytes("x".repeat(33)), /long/);
+  assert.throws(() => f.cardNameBytes("a\nb"), /char/);
+});
