@@ -129,6 +129,19 @@ uint32_t flipper_subghz_rx_dropped(void);
 void flipper_subghz_rx_chip_only(void);
 float flipper_subghz_rssi_now(void);
 
+/* --- packets ---------------------------------------------------------------
+ *
+ * The chip's packet handler, for board_radio.h: no worker, no RMT; the
+ * caller's task is the only one on the chip. Begin writes `regs` (address,
+ * value) over the loaded preset and enters RX. Level is the bytes waiting in
+ * the RX FIFO, -2 when it overflowed (restart then), -1 when the chip did not
+ * answer. Read takes 1..64 of them; never the last one while the packet is
+ * still arriving (errata SWRZ020). Restart flushes and receives again. */
+bool flipper_subghz_packet_begin(const uint8_t (*regs)[2], size_t count);
+int flipper_subghz_packet_level(void);
+bool flipper_subghz_packet_read(uint8_t *dst, size_t n);
+bool flipper_subghz_packet_restart(void);
+
 /* --- spectrum --------------------------------------------------------------
  *
  * Hopping on stored calibrations (CC1101 datasheet §28.2): calibrate each step

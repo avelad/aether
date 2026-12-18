@@ -26,6 +26,8 @@
 #include "board_lora_iq.h"
 #include "board_lora_subghz.h"
 #include "board_lora_lend.h"
+#include "board_radio_calc.h"
+#include "board_radio_cc1101.h"
 #include "subghz_acquisition.h"
 #include "sdkconfig.h"
 
@@ -94,6 +96,9 @@ static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mi
 
 static SemaphoreHandle_t s_mutex;
 static bool s_running;
+/* An app's packet receiver holds the CC1101 (board_radio_cc1101_*, at the
+ * end): receiving, analysing and sweeping refuse until it stops. */
+static bool s_packet;
 static uint32_t s_frequency;
 /* For the keyboard LEDs (board_subghz_activity). A held remote decodes several
  * times a second and every one of them counts: a wink per parcel is exactly
@@ -539,7 +544,7 @@ static bool cc1101_awake(bool awake)
 extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE) {
+    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet) {
         return false;
     }
     board_subghz_spectrum_stop();   /* one owner of the chip at a time */
@@ -919,7 +924,7 @@ static bool analyse_start(flipper_subghz_preset_t preset)
         return true;
     }
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE) {
+    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet) {
         return false;
     }
     board_subghz_spectrum_stop();
@@ -1220,7 +1225,7 @@ extern "C" bool board_subghz_spectrum_start(
     if (s_spectrum) {
         board_subghz_spectrum_stop();
     }
-    if (pick_radio() == BOARD_SUBGHZ_RADIO_NONE) {
+    if (pick_radio() == BOARD_SUBGHZ_RADIO_NONE || s_packet) {
         return false;
     }
     if (s_analysing) {
@@ -1466,7 +1471,7 @@ extern "C" bool board_subghz_transmit(
         return false;
     }
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE) {
+    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet) {
         return false;
     }
 
@@ -1551,6 +1556,131 @@ extern "C" board_radio_state_t board_subghz_activity(uint32_t *events)
     if (s_transmitting) {
         return BOARD_RADIO_TRANSMITTING;
     }
-    /* The analyser is the receiver too, just hopping. */
-    return (s_running || s_analysing || s_spectrum) ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
+    /* The analyser is the receiver too, just hopping; so is an app's packet
+     * receiver (board_radio.h). */
+    return (s_running || s_analysing || s_spectrum || s_packet) ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
+}
+
+/* --- packets for board_radio.h ---------------------------------------------
+ *
+ * The chip's own packet handler: a fixed number of bytes after a 16-bit sync
+ * word, drained from its 64-byte RX FIFO by board_radio's poll. Measured at
+ * 100 kbps with 255-byte packets: the FIFO never held more than 21 bytes
+ * between polls, and every packet came through clean (docs/RADIO.md). The
+ * chip is the Sub-GHz app's the rest of the time, so a receiver here refuses
+ * while that app receives, analyses or sweeps, and the other way round. */
+
+#if BOARD_HAS_CC1101
+static uint8_t *s_pk_buf;
+static uint16_t s_pk_len, s_pk_got;
+static int64_t s_pk_first_us;
+static int16_t s_pk_rssi_x2;
+#endif
+
+extern "C" bool board_radio_cc1101_present(void)
+{
+#if BOARD_HAS_CC1101
+    return board_keyboard_present() && Driver::GetInstance().IsCc1101Ready();
+#else
+    return false;
+#endif
+}
+
+extern "C" board_radio_err_t board_radio_cc1101_start(const board_radio_rx_cfg_t *cfg, uint8_t *buf)
+{
+#if BOARD_HAS_CC1101
+    if (s_running || s_analysing || s_spectrum || s_transmitting || s_packet) {
+        return BOARD_RADIO_E_BUSY;
+    }
+    uint8_t regs[BOARD_RADIO_CC1101_REGS_MAX][2];
+    const size_t n = board_radio_cc1101_regs(cfg, regs, BOARD_RADIO_CC1101_REGS_MAX);
+    set_antenna(switch_for(cfg->freq_hz));
+    if (n == 0 || !cc1101_awake(true)) {
+        return BOARD_RADIO_E_FAILED;
+    }
+    vTaskDelay(pdMS_TO_TICKS(2)); /* SLEEP to ready, as board_subghz_start() */
+    if (!flipper_subghz_begin()) {
+        cc1101_awake(false);
+        return BOARD_RADIO_E_FAILED;
+    }
+    flipper_subghz_load_preset(FLIPPER_SUBGHZ_PRESET_FM476);
+    s_frequency = flipper_subghz_set_frequency(cfg->freq_hz);
+    if (!flipper_subghz_packet_begin(regs, n)) {
+        flipper_subghz_end();
+        cc1101_awake(false);
+        return BOARD_RADIO_E_FAILED;
+    }
+    s_pk_buf = buf;
+    s_pk_len = cfg->length;
+    s_pk_got = 0;
+    s_packet = true;
+    return BOARD_RADIO_OK;
+#else
+    (void)cfg;
+    (void)buf;
+    return BOARD_RADIO_E_GONE;
+#endif
+}
+
+extern "C" board_radio_err_t board_radio_cc1101_poll(board_radio_sink sink, void *ctx)
+{
+#if BOARD_HAS_CC1101
+    if (!board_keyboard_present()) {
+        return BOARD_RADIO_E_GONE;
+    }
+    const int lvl = flipper_subghz_packet_level();
+    if (lvl == -1) {
+        return BOARD_RADIO_E_FAILED;
+    }
+    if (lvl == -2) {
+        /* Overflowed: what was in it is lost; start on the next sync word. */
+        s_pk_got = 0;
+        return flipper_subghz_packet_restart() ? BOARD_RADIO_OK : BOARD_RADIO_E_FAILED;
+    }
+    const uint16_t want = (uint16_t)(s_pk_len - s_pk_got);
+    uint16_t take = (uint16_t)lvl < want ? (uint16_t)lvl : want;
+    /* Errata SWRZ020: the last byte in the FIFO is not read while the packet
+     * is still coming in. */
+    if (take < want && take > 0) {
+        take--;
+    }
+    if (take == 0) {
+        return BOARD_RADIO_OK;
+    }
+    if (s_pk_got == 0) {
+        s_pk_first_us = esp_timer_get_time();
+        s_pk_rssi_x2 = (int16_t)(flipper_subghz_rssi_now() * 2.0f);
+    }
+    if (!flipper_subghz_packet_read(s_pk_buf + s_pk_got, take)) {
+        return BOARD_RADIO_E_FAILED;
+    }
+    s_pk_got = (uint16_t)(s_pk_got + take);
+    if (s_pk_got == s_pk_len) {
+        board_radio_packet_t p = {};
+        p.data = s_pk_buf;
+        p.len = s_pk_len;
+        p.t_us = s_pk_first_us;
+        p.rssi_x2 = s_pk_rssi_x2;
+        s_pk_got = 0;
+        sink(&p, ctx);
+    }
+    return BOARD_RADIO_OK;
+#else
+    (void)sink;
+    (void)ctx;
+    return BOARD_RADIO_E_GONE;
+#endif
+}
+
+extern "C" void board_radio_cc1101_stop(void)
+{
+#if BOARD_HAS_CC1101
+    if (!s_packet) {
+        return;
+    }
+    s_packet = false;
+    flipper_subghz_end();
+    /* Sleep, never deinit: the SPI device belongs to the LILYGO driver. */
+    cc1101_awake(false);
+#endif
 }

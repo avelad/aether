@@ -1847,6 +1847,7 @@ static void type_keys(const char *keys)
 #include "lock_tests.inc"
 #include "front_led_tests.inc"
 #include "radio_owner_tests.inc"
+#include "rf_tests.inc"
 #include "maps_tests.inc"
 #include "os_ctrl.h"
 #include "settings_tests.inc"
@@ -1937,6 +1938,7 @@ int main(int argc, char **argv)
     bool usb_test = false;
     bool front_led_test = false;
     bool radio_owner_test = false;
+    bool rf_test = false;
     bool meshtastic_test = false;
     bool mesh_ui_test = false;
     bool launcher_test = false;
@@ -2019,6 +2021,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--test-radio-owners")) {
             radio_owner_test = true;
+        }
+        if (!strcmp(argv[i], "--test-rf")) {
+            rf_test = true;
         }
         if (!strcmp(argv[i], "--test-ring")) {
             ring_test = true;
@@ -2369,6 +2374,9 @@ int main(int argc, char **argv)
     }
     if (radio_owner_test) {
         return run_radio_owner_test();
+    }
+    if (rf_test) {
+        return run_rf_test();
     }
     if (ring_test) {
         return run_ring_test();

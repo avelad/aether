@@ -30,7 +30,7 @@ extern "C" {
 /* The API this header describes. The major must equal the system's; the
  * minor must not exceed it (sdk/api_symbols.csv carries both). */
 #define AETHER_API_MAJOR 1
-#define AETHER_API_MINOR 1
+#define AETHER_API_MINOR 2
 
 /* The API the app is built for: its manifest's "api", which build-app.py
  * passes as AETHER_APP_API_MAJOR/MINOR, so an app that uses only 1.0's names

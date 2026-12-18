@@ -1,0 +1,104 @@
+/* os_rf_check.h: see there. */
+#include "os_rf_check.h"
+
+#include <string.h>
+
+#include "os_svc.h"
+
+void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *caps, os_rf_info_t *out)
+{
+    memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    out->chip = (os_rf_chip_t)chip;
+    out->name = caps->name;
+    out->modes = OS_RF_PACKET | (caps->wmbus ? OS_RF_FRAME : 0u);
+    out->mods = caps->mods;
+    out->protocols = caps->wmbus ? 1u << OS_RF_PROTO_WMBUS : 0u;
+    out->wmbus_modes = caps->wmbus ? (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) : 0u;
+    out->band_count = caps->band_count;
+    for (uint8_t i = 0; i < caps->band_count && i < OS_RF_BANDS_MAX; i++) {
+        out->bands[i].lo_hz = caps->band_lo[i];
+        out->bands[i].hi_hz = caps->band_hi[i];
+    }
+    out->bitrate_min = caps->bitrate_min;
+    out->bitrate_max = caps->bitrate_max;
+    out->deviation_max = caps->deviation_max;
+    out->bw_max = caps->bw_max;
+    out->packet_max = caps->packet_max;
+    out->sync_bits_min = caps->sync_bits_min;
+    out->sync_bits_max = caps->sync_bits_max;
+    out->bitrate_tol_ppm = caps->bitrate_tol_ppm;
+    out->pauses_mesh = caps->pauses_mesh;
+    out->on_accessory = caps->on_accessory;
+    out->os_chip = chip == BOARD_RADIO_CC1101 ? OS_CHIP_CC1101 : OS_CHIP_LORA;
+}
+
+static bool in_band(const board_radio_caps_t *caps, uint32_t hz)
+{
+    for (uint8_t i = 0; i < caps->band_count; i++) {
+        if (hz >= caps->band_lo[i] && hz <= caps->band_hi[i]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out,
+    uint32_t *ring_bytes)
+{
+    memset(out, 0, sizeof *out);
+    const uint32_t ring = cfg->ring_bytes ? cfg->ring_bytes : OS_RF_RING_DEFAULT;
+    if (ring < OS_RF_RING_MIN || ring > OS_RF_RING_MAX) {
+        return OS_RF_E_ARG;
+    }
+    if (cfg->mode == OS_RF_FRAME) {
+        if (cfg->proto != OS_RF_PROTO_WMBUS || !caps->wmbus ||
+            (cfg->proto_mode != OS_RF_WMBUS_T1 && cfg->proto_mode != OS_RF_WMBUS_C1)) {
+            return OS_RF_E_PROTO;
+        }
+        out->freq_hz = cfg->freq_hz ? cfg->freq_hz : OS_RF_WMBUS_HZ;
+        if (!in_band(caps, out->freq_hz)) {
+            return OS_RF_E_FREQ;
+        }
+        out->kind = BOARD_RADIO_RX_WMBUS;
+        out->wmbus_mode = (board_radio_wmbus_mode_t)cfg->proto_mode;
+        *ring_bytes = ring;
+        return OS_RF_OK;
+    }
+    if (cfg->mode != OS_RF_PACKET) {
+        return OS_RF_E_MODE;
+    }
+    if (!in_band(caps, cfg->freq_hz)) {
+        return OS_RF_E_FREQ;
+    }
+    if ((unsigned)cfg->mod > 31u || !(caps->mods & (1u << cfg->mod))) {
+        return OS_RF_E_MODE;
+    }
+    if (cfg->bitrate < caps->bitrate_min || cfg->bitrate > caps->bitrate_max) {
+        return OS_RF_E_BITRATE;
+    }
+    if (cfg->deviation_hz == 0 || cfg->deviation_hz > caps->deviation_max) {
+        return OS_RF_E_DEVIATION;
+    }
+    const uint32_t bw = cfg->bw_hz ? cfg->bw_hz : board_radio_auto_bw(cfg->bitrate, cfg->deviation_hz);
+    if (bw > caps->bw_max) {
+        return OS_RF_E_BW;
+    }
+    if (cfg->sync_bits % 8u || cfg->sync_bits < caps->sync_bits_min || cfg->sync_bits > caps->sync_bits_max) {
+        return OS_RF_E_SYNC;
+    }
+    if (cfg->length == 0 || cfg->length > caps->packet_max) {
+        return OS_RF_E_LENGTH;
+    }
+    out->kind = BOARD_RADIO_RX_PACKET;
+    out->freq_hz = cfg->freq_hz;
+    out->bw_hz = cfg->bw_hz;
+    out->mod = (board_radio_mod_t)cfg->mod;
+    out->bitrate = cfg->bitrate;
+    out->deviation_hz = cfg->deviation_hz;
+    memcpy(out->sync, cfg->sync, sizeof out->sync);
+    out->sync_bits = cfg->sync_bits;
+    out->length = cfg->length;
+    *ring_bytes = ring;
+    return OS_RF_OK;
+}

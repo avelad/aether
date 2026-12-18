@@ -162,7 +162,7 @@ add_executable(aether_sim
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
     coproc_stub.c vendor_stub.c update_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
-    audio_sim.c infrared_sim.c walkie_sim.c
+    audio_sim.c infrared_sim.c walkie_sim.c radio_sim.c ${ROOT}/components/board/board_radio_calc.c
     ${IR_PROTOCOLS} ${ROOT}/components/infrared/ir_codec.c ${ROOT}/components/infrared/ir_file.c ${ROOT}/components/infrared/ir_assets.c ${IR_ASSETS_HEADER})
 
 # The Mac's camera, through AVFoundation — SDL2 has no video capture. Apple
@@ -334,6 +334,10 @@ target_include_directories(aether_sim PRIVATE ${ROOT}/components/odid/libopendro
 # codes keeps its internals (the Galois field) out of include/, so the sources
 # that use them need the component root as well as its public header.
 target_include_directories(aether_sim PRIVATE ${ROOT}/components/codes)
+# The radio API's caps and filter tables (board_radio_calc.c), which name the
+# LR2021's filter codes from Semtech's driver header.
+target_include_directories(aether_sim PRIVATE ${ROOT}/components/board
+    ${ROOT}/libraries/usp_cpp_bus_driver/third_party/usp/smtc_rac_lib/radio_drivers/lr20xx_driver/inc)
 # The LR2021's FM receiver (fm_rx.h), which walkie_sim.c runs as the chip does.
 target_include_directories(aether_sim PRIVATE ${ROOT}/components/board/pram)
 

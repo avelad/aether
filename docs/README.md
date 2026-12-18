@@ -39,6 +39,7 @@ history or dates its tests: what changed and when is in the git log.
 ## System
 
 - [Co-processor](COPROCESSOR.md) — one firmware, the SDIO link, updates, and the radio model.
+- [Receiving from apps](RADIO.md) — `os_rf.h`: packets and wM-Bus frames from the sub-GHz radios, per chip, measured.
 - [Scanners](SCANNERS.md) — the scanner service behind Remote ID, Bluetooth and Wi-Fi; tracker watch, GATT, vendor names.
 - [Wi-Fi](WIFI.md) — joining a network, its failures, and where the password lives.
 

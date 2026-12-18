@@ -218,6 +218,15 @@ echo "$lock_log" | grep -E '^  |^lock:'
 [ "$lock_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "the radio API (os_rf.h) on the simulator's radios:"
+RF_OUT=$(mktemp -d)
+rf_log=$(cd "$RF_OUT" && AETHER_SCAN_FEED=/nonexistent-rf-test run_sim "$SIM" --test-rf)
+rf_rc=$?
+echo "$rf_log" | grep -E '^  |^rf:'
+[ "$rf_rc" -eq 0 ] || fail=$((fail+1))
+rm -rf "$RF_OUT"
+
+echo
 echo "settings sections, pointer navigation and rotation:"
 SETTINGS_OUT=$(mktemp -d /tmp/aether-ui-settings.XXXXXX)
 mkdir -p "$SETTINGS_OUT/sim/store" "$SETTINGS_OUT/sdcard"
