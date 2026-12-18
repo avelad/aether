@@ -16,3 +16,11 @@
 /* FSK transmit: pairs a second and the phasor's radius. */
 #define LORA_FSK_RATE   125000u
 #define LORA_FSK_RADIUS 48
+
+/* The widest deviation the I/Q transmit is given. lr2021-sdr measured its
+ * output compressing past ~28 kHz (a chirp off its track by 2 kHz at
+ * 27.3 kHz at 125,000 pairs a second, a 50 kHz tone out at 12.2 kHz) and,
+ * near that edge, moving with the pairs' amplitude; at 15 kHz three
+ * amplitudes came out within 20 Hz (its research/live-tx-rx). FM238's
+ * 2,380 Hz is inside; FM476's 47,607 Hz is not. */
+#define LORA_FSK_MAX_DEV_HZ 20000u

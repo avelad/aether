@@ -1,7 +1,8 @@
 /* The LR2021's I/Q paths on the host.
  *
  * - lora_fsk_iq.c, against arithmetic: how many pairs a list takes, where the
- *   bursts end, and the frequency each run turns at, measured from the pairs
+ *   bursts end, the tail each one ends with, and the frequency each run and
+ *   tail turns at, measured from the pairs
  *   themselves (the phase between neighbours), not from the accumulator that
  *   wrote them.
  * - The numbers board_lora_iq.cpp hands lr2021-sdr's library
@@ -60,34 +61,45 @@ static void test_fsk_counts(void)
     CHECK(lora_fsk_iq_pairs(b, 2000, 125000) == 750);
     static int8_t out[2 * 1000];
     lora_fsk_iq_cursor cur = {0};
-    CHECK(lora_fsk_iq_fill(b, 2000, 125000, 2380, 48, &cur, out, 1000) == 750);
+    CHECK(lora_fsk_iq_fill(b, 2000, 125000, 2380, 48, &cur, out, 1000) == 750 + 8);
     CHECK(lora_fsk_iq_fill(b, 2000, 125000, 2380, 48, &cur, out, 1000) == 0);
+
+    /* Room for the tail and nothing else writes nothing. */
+    memset(&cur, 0, sizeof cur);
+    CHECK(lora_fsk_iq_fill(b, 2000, 125000, 2380, 48, &cur, out, 8) == 0 && cur.pulse == 0);
 
     /* Ends round to the nearest pair: 12 us is 1.5 pairs and ends on the
      * 2nd, 24 us is 3.0 and ends on the 3rd -- runs of 2 and 1, which a
      * truncating rounding would make 1 and 2. */
     const int32_t c[] = {12, -12};
     memset(&cur, 0, sizeof cur);
-    CHECK(lora_fsk_iq_fill(c, 2, 125000, 2380, 48, &cur, out, 2) == 2 && cur.pulse == 1);
-    CHECK(lora_fsk_iq_fill(c, 2, 125000, 2380, 48, &cur, out, 2) == 1 && cur.pulse == 2);
+    CHECK(lora_fsk_iq_fill(c, 2, 125000, 2380, 48, &cur, out, 2 + 8) == 2 + 8 && cur.pulse == 1);
+    CHECK(lora_fsk_iq_fill(c, 2, 125000, 2380, 48, &cur, out, 2 + 8) == 1 + 8 && cur.pulse == 2);
 }
 
 static void test_fsk_frequency(uint32_t dev, double tol)
 {
-    /* +800 us, -800 us, +400 us: 100, 100 and 50 pairs. */
-    const int32_t runs[] = {800, -800, 400};
-    static int8_t iq[2 * 300];
+    /* +800 us, -800 us, +400 us, -400 us: 100, 100, 50 and 50 pairs, then
+     * the tail. */
+    const int32_t runs[] = {800, -800, 400, -400};
+    static int8_t iq[2 * 310];
     lora_fsk_iq_cursor cur = {0};
-    CHECK(lora_fsk_iq_fill(runs, 3, LORA_FSK_RATE, dev, LORA_FSK_RADIUS, &cur, iq, 300) == 250);
+    CHECK(lora_fsk_iq_fill(runs, 4, LORA_FSK_RATE, dev, LORA_FSK_RADIUS, &cur, iq, 310) == 300 + 8);
     /* A positive run is the carrier plus the deviation, as the CC1101's '1'.
      * The first pair of a run turns from the last of the one before. */
     const double f1 = mean_hz(iq, 0, 99, LORA_FSK_RATE);
     const double f2 = mean_hz(iq, 100, 199, LORA_FSK_RATE);
     const double f3 = mean_hz(iq, 200, 249, LORA_FSK_RATE);
+    const double f4 = mean_hz(iq, 250, 299, LORA_FSK_RATE);
+    /* The tail holds the last run's tone, a negative one here: not the
+     * positive a fixed tone would give. */
+    const double tail = mean_hz(iq, 299, 307, LORA_FSK_RATE);
     CHECK(fabs(f1 - dev) < dev * tol);
     CHECK(fabs(f2 + dev) < dev * tol);
     CHECK(fabs(f3 - dev) < dev * tol);
-    for (int n = 0; n < 250; n++) {
+    CHECK(fabs(f4 + dev) < dev * tol);
+    CHECK(fabs(tail + dev) < dev * tol);
+    for (int n = 0; n < 308; n++) {
         const double r = hypot(iq[2 * n], iq[2 * n + 1]);
         CHECK(r > LORA_FSK_RADIUS - 1.5 && r < LORA_FSK_RADIUS + 1.5);
         /* lr2021-sdr's tested contract keeps |IQ| at or under 56. */
@@ -97,8 +109,9 @@ static void test_fsk_frequency(uint32_t dev, double tol)
 
 static void test_fsk_bursts(void)
 {
-    /* Ten runs of 40 pairs into bursts of 100: each burst ends on a run
-     * boundary, 80 pairs, never splitting a run that could go whole. */
+    /* Ten runs of 40 pairs into bursts of 100, 92 of them for the list: each
+     * burst ends on a run boundary, 80 pairs and the tail, never splitting a
+     * run that could go whole. */
     int32_t r[10];
     for (int i = 0; i < 10; i++) {
         r[i] = i & 1 ? -320 : 320;
@@ -106,16 +119,18 @@ static void test_fsk_bursts(void)
     static int8_t buf[2 * 100];
     lora_fsk_iq_cursor cur = {0};
     size_t sizes[8], k = 0, n;
-    while ((n = lora_fsk_iq_fill(r, 10, 125000, 47607, 48, &cur, buf, 100)) && k < 8) {
+    while ((n = lora_fsk_iq_fill(r, 10, 125000, 2380, 48, &cur, buf, 100)) && k < 8) {
         sizes[k++] = n;
     }
     CHECK(k == 5);
     for (size_t i = 0; i < k; i++) {
-        CHECK(sizes[i] == 80);
+        CHECK(sizes[i] == 80 + 8);
     }
 
-    /* One run of 250 pairs is split, 100 + 100 + 50, and the phase runs on
-     * across the cut: the pairs either side are one step apart. */
+    /* One run of 250 pairs is split, 92 + 92 + 66, each with its tail, and
+     * the phase runs on across the cut: the pairs either side are one step
+     * apart. The last burst adds the 8 us run, one pair, and its tail is at
+     * that run's tone. */
     const int32_t one[] = {2000, -8};
     static int8_t all[2 * 260];
     memset(&cur, 0, sizeof cur);
@@ -125,7 +140,8 @@ static void test_fsk_bursts(void)
         sizes[k++] = n;
         at += n;
     }
-    CHECK(k == 3 && sizes[0] == 100 && sizes[1] == 100 && sizes[2] == 51);
+    CHECK(k == 3 && sizes[0] == 100 && sizes[1] == 100 && sizes[2] == 67 + 8);
+    CHECK(fabs(mean_hz(all, 266, 275, 125000) + 2380) < 2380 * 0.25);
     CHECK(fabs(mean_hz(all, 95, 105, 125000) - 2380) < 2380 * 0.25);
     CHECK(fabs(mean_hz(all, 195, 205, 125000) - 2380) < 2380 * 0.25);
 }
@@ -225,9 +241,9 @@ static void test_library(void)
     static int8_t iq[2 * LR2021_IQ_TX_MAX_SAMPLES];
     lora_fsk_iq_cursor cur = {0};
     const size_t n =
-        lora_fsk_iq_fill(runs, 50, LORA_FSK_RATE, 47607, LORA_FSK_RADIUS, &cur, iq, LR2021_IQ_TX_MAX_SAMPLES);
-    CHECK(n == 2500);
-    static uint8_t captured[2 * 2500 + 64];
+        lora_fsk_iq_fill(runs, 50, LORA_FSK_RATE, 2380, LORA_FSK_RADIUS, &cur, iq, LR2021_IQ_TX_MAX_SAMPLES);
+    CHECK(n == 2500 + 8);
+    static uint8_t captured[2 * 2508 + 64];
     sim.tx_capture = captured;
     sim.tx_capacity = sizeof captured;
     sim.tx_captured = 0;
@@ -256,8 +272,11 @@ static void test_library(void)
 int main(void)
 {
     test_fsk_counts();
-    test_fsk_frequency(47607, 0.01);
+    /* FM238 is sent; a 15 kHz tone (inside the measured flat range) checks
+     * the arithmetic at a wider deviation. FM476 is refused (below). */
+    test_fsk_frequency(15000, 0.01);
     test_fsk_frequency(2380, 0.03);
+    CHECK(2380u <= LORA_FSK_MAX_DEV_HZ && 47607u > LORA_FSK_MAX_DEV_HZ);
     test_fsk_bursts();
     test_library();
     if (fails) {
