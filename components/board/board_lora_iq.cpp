@@ -808,9 +808,13 @@ bool board_lora_ook_tx(uint32_t hz, int8_t dbm, const int32_t *pulses, size_t co
  * rate, so the burst runs as the stream does: on core 1 at priority 1, owning
  * that core's idle time (the top of this file). The caller blocks until it is
  * done. A list longer than one burst (32,767 pairs, 262 ms) goes out as
- * several, each ended on a run boundary, with the chip's reset between them. */
+ * several, each ended on a run boundary and its last tone held 8 pairs more
+ * (lora_fsk_iq.h), with the chip's reset between them. A deviation past
+ * LORA_FSK_MAX_DEV_HZ is refused rather than sent compressed: FM476 goes
+ * only through the synthesizer (board_lora_subghz.h). */
 static constexpr uint32_t kFskRate = LORA_FSK_RATE;
 static constexpr int kFskRadius = LORA_FSK_RADIUS;     /* lr2021-sdr: saturation near 64 */
+static constexpr uint32_t kFskMaxDev = LORA_FSK_MAX_DEV_HZ; /* past it the chip compresses the tone */
 static constexpr int8_t kFskMaxDbm = LR2021_IQ_TX_MAX_POWER / 2;
 
 struct FskJob {
@@ -879,6 +883,11 @@ bool board_lora_fsk_tx(uint32_t hz, int8_t dbm, uint32_t dev_hz, const int32_t *
     const board_lora_pll_result pll = board_lora_pll_fsk_tx(hz, dbm, dev_hz, pulses, count);
     if (pll != BOARD_LORA_PLL_UNTRIED) {
         return pll == BOARD_LORA_PLL_SENT;
+    }
+    if (dev_hz > kFskMaxDev) {
+        ESP_LOGW(TAG, "FSK TX +/-%lu Hz: past the I/Q transmit's %lu Hz, not sent", (unsigned long)dev_hz,
+            (unsigned long)kFskMaxDev);
+        return false;
     }
     board_lora_iq_stop();                                /* in case it was listening */
     if (s_task || !buffers()) {

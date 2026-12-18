@@ -427,12 +427,18 @@ and 47,607 Hz for FM476, the CC1101 presets' `DEVIATN` — at the PA power the
 caller asks. The list goes to the chip's RAM first (up to 4,096 runs) and is
 played without anything streamed (§8.4).
 
-**FM presets as I/Q**, for a list the chip's table cannot hold or a chip whose
+**FM238 as I/Q**, for a list the chip's table cannot hold or a chip whose
 program does not load. The list becomes baseband (`lora_fsk_iq.c`): a phasor of
-radius 48 turning at +dev for a positive run and −dev for a negative one —
-2,380 Hz for FM238 and 47,607 Hz for FM476, the CC1101 presets' `DEVIATN` —
-continuous in phase, each run's end rounded on the absolute time. lr2021-sdr's
-`lr2021_iq_transmit` plays it through the ROM's undocumented I/Q transmit
+radius 48 turning at +2,380 Hz for a positive run and −2,380 Hz for a negative
+one, continuous in phase, each run's end rounded on the absolute time, and each
+burst's last tone held 8 pairs more — lr2021-sdr measured a receiver losing
+the last bit of an I/Q burst without them (its `research/live-tx-rx`). The
+I/Q transmit compresses tones past ~28 kHz (lr2021-sdr: a 50 kHz tone came
+out at 12.2 kHz, and near the edge the frequency moves with the amplitude), so
+it is given at most 20 kHz (`LORA_FSK_MAX_DEV_HZ`). FM476's 47,607 Hz is past
+that: an FM476 list the synthesizer cannot play is refused, and the app shows
+the transmit as failed. lr2021-sdr's
+`lr2021_iq_transmit` plays the pairs through the ROM's undocumented I/Q transmit
 (`0x0293`) at 125,000 pairs a second, the rate lr2021-sdr found to keep a 2-FSK
 deviation (76,800 halves it, 38,400 inverts it), inside its tested contract
 (`LR2021_IQ_TX_CHECKED`: LF PA, 150–960 MHz, at most +10 dBm, |IQ| ≤ 56,
@@ -441,8 +447,9 @@ several, each ended on a run boundary, with the chip's reset between them. The
 library feeds the 1 KiB TX FIFO by polling, so the burst runs like the stream:
 priority 1 on core 1.
 
-Measured on V1 at 433.92 MHz and 0 dBm: 200 runs of ±400 µs at FM476 (one
-burst, 164 ms with setup and recovery) and 1,500 runs at FM238 (three bursts,
+Measured on V1 at 433.92 MHz and 0 dBm, the FIFO feed (it does not depend on
+the deviation): 200 runs of ±400 µs at ±47,607 Hz (one
+burst, 164 ms with setup and recovery) and 1,500 runs at ±2,380 Hz (three bursts,
 838 ms) both ended in TX_DONE with no FIFO error, the TX FIFO never under
 725 bytes, through 1,020-byte FIFO writes.
 
@@ -591,7 +598,7 @@ start stretches by ~80 µs: 3,000 runs of 300 µs at FM476 went in five calls,
 900.66 ms for 900 ms. The bus is free between calls. A 200-run list takes
 ~200 ms from the call to the radio back with Meshtastic, ~67 ms of it the
 setup and program load. A list over 4,096 runs (5,000 in the test) goes as
-I/Q instead. Meshtastic heard the mesh again after each borrow, and ADS-B gave
+I/Q instead at FM238 and is refused at FM476 (§8.2). Meshtastic heard the mesh again after each borrow, and ADS-B gave
 the radio up and took it back around each one.
 
 The decode of these transmissions by a CC1101 is owed, as for the I/Q path:
