@@ -132,7 +132,7 @@ static void test_fsk_bursts(void)
      * apart. The last burst adds the 8 us run, one pair, and its tail is at
      * that run's tone. */
     const int32_t one[] = {2000, -8};
-    static int8_t all[2 * 260];
+    static int8_t all[2 * 300]; /* 275 pairs, and room for a third call of 100 */
     memset(&cur, 0, sizeof cur);
     size_t at = 0;
     k = 0;
@@ -141,7 +141,8 @@ static void test_fsk_bursts(void)
         at += n;
     }
     CHECK(k == 3 && sizes[0] == 100 && sizes[1] == 100 && sizes[2] == 67 + 8);
-    CHECK(fabs(mean_hz(all, 266, 275, 125000) + 2380) < 2380 * 0.25);
+    CHECK(at == 275);
+    CHECK(fabs(mean_hz(all, 265, 274, 125000) + 2380) < 2380 * 0.25);
     CHECK(fabs(mean_hz(all, 95, 105, 125000) - 2380) < 2380 * 0.25);
     CHECK(fabs(mean_hz(all, 195, 205, 125000) - 2380) < 2380 * 0.25);
 }
