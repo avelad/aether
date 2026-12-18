@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0](https://github.com/avelad/aether/compare/aether-v1.3.0...aether-v1.4.0) (2026-12-18)
+
+
+### Features
+
+* **os_rf:** receive packets and wM-Bus frames from apps (API 1.2) ([#42](https://github.com/avelad/aether/issues/42)) ([e2ffca8](https://github.com/avelad/aether/commit/e2ffca8cc8786e5483c184eb7f27f7af255e137a))
+* **store:** uninstall development directories, with every file in them ([#39](https://github.com/avelad/aether/issues/39)) ([05dd918](https://github.com/avelad/aether/commit/05dd918b11b971d93bbcda8d247e44009adce5b4))
+
+
+### Bug fixes
+
+* **board:** cap the LR2021 I/Q FSK deviation, hold each burst's last tone ([#41](https://github.com/avelad/aether/issues/41)) ([e3389b1](https://github.com/avelad/aether/commit/e3389b1ae497e0b67a05b9453480d41eb3e41993))
+
 ## [1.3.0](https://github.com/avelad/aether/compare/aether-v1.2.1...aether-v1.3.0) (2026-12-16)
 
 
