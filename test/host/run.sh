@@ -35,6 +35,18 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
    test/host/test_air868.c components/air868/air868.c -lm -o /tmp/aether_air868_test
 /tmp/aether_air868_test
 /tmp/aether_adsb_chip_test
+# The radio API: CC1101 registers against SmartRF and the measured sets, the
+# LR2021 filters it picked on the boards; os_rf's ring and request checks.
+LR20XX_INC=libraries/usp_cpp_bus_driver/third_party/usp/smtc_rac_lib/radio_drivers/lr20xx_driver/inc
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/board -I components/board/include \
+   -I "$LR20XX_INC" test/host/test_board_radio_calc.c components/board/board_radio_calc.c \
+   -o /tmp/aether_board_radio_calc_test
+/tmp/aether_board_radio_calc_test
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_rf -I components/os_rf/include \
+   -I components/board -I components/board/include -I components/os_svc/include -I "$LR20XX_INC" test/host/test_os_rf.c \
+   components/os_rf/os_rf_ring.c components/os_rf/os_rf_check.c components/board/board_radio_calc.c \
+   -o /tmp/aether_os_rf_test
+/tmp/aether_os_rf_test
 # The .aeapp package: Ed25519 against RFC 8032 (and OpenSSL), both ends.
 python3 test/host/test_aeapp.py
 # os_appload's manifest.json reader, against hand-written expectations.

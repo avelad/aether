@@ -8,6 +8,7 @@
 
 #include "board.h"
 #include "board_walkie.h"
+#include "os_rf.h"
 #include "appload_private.h"
 
 static bool lora_any(void)
@@ -24,6 +25,25 @@ static bool mic(void)
 {
     const board_info_t *bi = board_info();
     return bi && bi->has_mic;
+}
+
+/* os_rf.h: a radio that receives packets, and one whose own modem does
+ * wM-Bus (the LR2021). The CC1101 counts while the keyboard is attached. */
+static bool radio_any(void)
+{
+    return os_rf_count() > 0;
+}
+
+static bool radio_wmbus(void)
+{
+    os_rf_info_t info = {.size = sizeof info};
+    for (int i = 0; os_rf_info(i, &info); i++) {
+        if (info.protocols & (1u << OS_RF_PROTO_WMBUS)) {
+            return true;
+        }
+        info.size = sizeof info;
+    }
+    return false;
 }
 
 static bool always(void)
@@ -49,8 +69,10 @@ static const cap_t CAPS[] = {
     {"lr2021", lora_lr2021},
     {"mic", mic},
     {"nrf24", board_nrf_available},
+    {"radio", radio_any},
     {"subghz", always}, /* the CC1101, the LR2021 or V1's SX1262 */
     {"walkie", board_walkie_available},
+    {"wmbus", radio_wmbus},
 };
 
 bool appload_cap_known(const char *name)

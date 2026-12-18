@@ -3,8 +3,8 @@
  *
  * The export table (sdk/api_symbols.csv) resolves the names below to these
  * wrappers instead of the firmware functions, so every task, queue, LVGL
- * timer, pending lv_async_call, file, NVS handle, wake lock, object on a top
- * layer and heap block the app makes is recorded here, and its release
+ * timer, pending lv_async_call, file, NVS handle, wake lock, radio session,
+ * object on a top layer and heap block the app makes is recorded here, and its release
  * unrecords it. appload_track_end() releases whatever on_destroy did not --
  * tasks first, so no app code is running while the rest goes.
  *
@@ -37,6 +37,7 @@
 #include "appload_private.h"
 #include "os_modal.h"
 #include "os_power.h"
+#include "os_rf.h"
 
 static const char *TAG = "appload";
 
@@ -75,6 +76,7 @@ static nvs_handle_t s_nvs[NVS];
 static lv_obj_t *s_layer_objs[LAYERS];
 static async_rec_t *s_async;
 static int s_wake;
+static os_rf_session_t *s_radio; /* os_rf has one session at a time */
 
 static void lock(void)
 {
@@ -435,6 +437,27 @@ void appapi_nvs_close(nvs_handle_t h)
     nvs_close(h);
 }
 
+os_rf_err_t appapi_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
+{
+    const os_rf_err_t e = os_rf_open(index, cfg, out);
+    if (e == OS_RF_OK) {
+        lock();
+        s_radio = *out;
+        unlock();
+    }
+    return e;
+}
+
+void appapi_rf_close(os_rf_session_t *s)
+{
+    lock();
+    if (s && s == s_radio) {
+        s_radio = NULL;
+    }
+    unlock();
+    os_rf_close(s);
+}
+
 void appapi_wake_lock(void)
 {
     os_power_wake_lock();
@@ -527,6 +550,12 @@ void appload_track_end(appload_leftovers_t *out)
         s_wake--;
         os_power_wake_unlock();
         left.wake_locks++;
+    }
+    /* After the tasks: none of them is in os_rf_read() any more. */
+    if (s_radio) {
+        os_rf_close(s_radio);
+        s_radio = NULL;
+        left.radios++;
     }
     lock();
     left.block_bytes = s_block_bytes;

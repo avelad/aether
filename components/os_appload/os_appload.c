@@ -416,12 +416,12 @@ static void proxy_destroy(void)
         appload_leftovers_t left;
         appload_track_end(&left);
         if (left.tasks || left.timers || left.asyncs || left.objects || left.files || left.queues ||
-            left.wake_locks || left.blocks) {
+            left.wake_locks || left.radios || left.blocks) {
             ESP_LOGW(TAG,
                 "%s left %u tasks, %u timers, %u async calls, %u objects, %u files, %u queues, "
-                "%u wake locks, %u blocks (%u bytes): released",
+                "%u wake locks, %u radio sessions, %u blocks (%u bytes): released",
                 s_run.slot->m.id, left.tasks, left.timers, left.asyncs, left.objects, left.files, left.queues,
-                left.wake_locks, left.blocks, (unsigned)left.block_bytes);
+                left.wake_locks, left.radios, left.blocks, (unsigned)left.block_bytes);
         }
         appload_backend_unload();
     }

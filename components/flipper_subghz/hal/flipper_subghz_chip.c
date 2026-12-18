@@ -386,3 +386,73 @@ float flipper_subghz_chip_rssi(void)
      * 74 dB offset for the 868 MHz front end. */
     return ((float)(int8_t)raw / 2.0f) - 74.0f;
 }
+
+/* --- packet mode, for board_radio.h ----------------------------------------
+ *
+ * The chip's own packet handler instead of the RMT: a fixed number of bytes
+ * after a 16-bit sync word, read out of the 64-byte RX FIFO by the caller's
+ * task about every millisecond (at 100 kbps the FIFO holds ~5 ms). The
+ * register set comes from board_radio_calc.c and is written over Flipper's FM
+ * preset, which leaves everything else as the RMT path has it. */
+
+bool flipper_subghz_packet_begin(const uint8_t (*regs)[2], size_t count)
+{
+    furi_hal_spi_acquire(HANDLE);
+    bool ok = chip_strobe(CC1101_STROBE_SIDLE, NULL);
+    for (size_t i = 0; ok && i < count; i++) {
+        ok = chip_write_reg(regs[i][0], regs[i][1]);
+    }
+    ok = ok && chip_strobe(CC1101_STROBE_SFRX, NULL) && chip_strobe(CC1101_STROBE_SFTX, NULL) &&
+         chip_strobe(CC1101_STROBE_SRX, NULL);
+    furi_hal_spi_release(HANDLE);
+    return ok;
+}
+
+int flipper_subghz_packet_level(void)
+{
+    /* Errata SWRZ020: RXBYTES can be read while it changes, so read it until
+     * two reads agree. */
+    uint8_t a = 0;
+    uint8_t b = 0;
+    furi_hal_spi_acquire(HANDLE);
+    bool ok = chip_read_reg(CC1101_STATUS_RXBYTES | CC1101_BURST, &a, NULL);
+    for (int i = 0; ok && i < 4; i++) {
+        ok = chip_read_reg(CC1101_STATUS_RXBYTES | CC1101_BURST, &b, NULL);
+        if (a == b) {
+            break;
+        }
+        a = b;
+    }
+    furi_hal_spi_release(HANDLE);
+    if (!ok) {
+        return -1;
+    }
+    return (a & 0x80) ? -2 : (a & 0x7F);
+}
+
+bool flipper_subghz_packet_read(uint8_t *dst, size_t n)
+{
+    uint8_t tx[65];
+    uint8_t rx[65];
+    if (n == 0 || n > 64) {
+        return false;
+    }
+    tx[0] = CC1101_FIFO | CC1101_READ | CC1101_BURST;
+    memset(tx + 1, 0, n);
+    furi_hal_spi_acquire(HANDLE);
+    const bool ok = furi_hal_spi_bus_trx(HANDLE, tx, rx, n + 1, CC1101_TIMEOUT);
+    furi_hal_spi_release(HANDLE);
+    if (ok) {
+        memcpy(dst, rx + 1, n);
+    }
+    return ok;
+}
+
+bool flipper_subghz_packet_restart(void)
+{
+    furi_hal_spi_acquire(HANDLE);
+    const bool ok = chip_strobe(CC1101_STROBE_SIDLE, NULL) && chip_strobe(CC1101_STROBE_SFRX, NULL) &&
+                    chip_strobe(CC1101_STROBE_SRX, NULL);
+    furi_hal_spi_release(HANDLE);
+    return ok;
+}

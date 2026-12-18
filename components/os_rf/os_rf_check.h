@@ -1,0 +1,22 @@
+/*
+ * What os_rf says about a radio and whether a request fits it -- private to
+ * os_rf, plain C over board_radio.h's types, tested on the host
+ * (test/host/test_os_rf.c).
+ */
+#pragma once
+
+#include "board_radio.h"
+#include "os_rf.h"
+
+#define OS_RF_RING_DEFAULT (64u * 1024u)
+#define OS_RF_RING_MIN (4u * 1024u)
+#define OS_RF_RING_MAX (1024u * 1024u)
+/* FRAME wM-Bus without a frequency: T1 and C1 share 868.95 MHz. */
+#define OS_RF_WMBUS_HZ 868950000u
+
+/* The whole os_rf_info_t for a chip. */
+void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *caps, os_rf_info_t *out);
+/* Checks a whole cfg (an app's, zero-extended to this API's size) against the
+ * chip; on OK fills the board's cfg and the ring size. */
+os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out,
+    uint32_t *ring_bytes);

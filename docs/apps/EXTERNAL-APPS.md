@@ -187,12 +187,15 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.1**, 283 names: LVGL, the C library subset an app needs,
+The API is **1.2**, 296 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
-`os_notify_post`, the wake lock, the board queries behind §6 and the
-compiler's arithmetic helpers. 1.1 added `os_appdata_write`, `_read`,
-`_remove` and `_path`, `lv_obj_set_gesture_bubble` (a board an app swipes on
-must keep the shade's gesture, APP-PATTERN §4) and `aether_display_48`. A minor version
+`os_notify_post`, the wake lock, the board queries behind §6, receiving with
+the radios and the compiler's arithmetic helpers. 1.1 added
+`os_appdata_write`, `_read`, `_remove` and `_path`,
+`lv_obj_set_gesture_bubble` (a board an app swipes on must keep the shade's
+gesture, APP-PATTERN §4) and `aether_display_48`. 1.2 added `os_rf.h`:
+`os_rf_count`, `_info`, `_open`, `_tune`, `_read`, `_stats` and `_close`,
+packets and wM-Bus frames from the sub-GHz radios ([RADIO.md](../RADIO.md)). A minor version
 adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
@@ -261,9 +264,9 @@ hardware nobody checked. `gps` and `internet` also set the tile's `needs_gps`
 and `needs_internet`, so it dims instead of vanishing while they are off.
 
 The shell reads them too (`os_appload_requires()`): Settings › Antennas lists,
-beside the built-in apps, every installed app that requires `lr2021`, `walkie`
-or `fft`, or `lora` on a board whose LoRa chip is the LR2021, because those use
-the antenna it switches.
+beside the built-in apps, every installed app that requires `lr2021`, `walkie`,
+`fft` or `wmbus`, or `lora` or `radio` on a board whose LoRa chip is the
+LR2021, because those use the antenna it switches.
 
 | Capability | Present when |
 |---|---|
@@ -277,8 +280,10 @@ the antenna it switches.
 | `lr2021` | the LoRa radio is an LR2021 |
 | `mic` | the board has a microphone |
 | `nrf24` | the accessory's nRF24 is available |
+| `radio` | `os_rf.h` has a radio to open (the LoRa chip, or the keyboard's CC1101) |
 | `subghz` | always: every board has a sub-GHz radio (the CC1101, the LR2021 or V1's SX1262) |
 | `walkie` | the walkie engine can run on this board |
+| `wmbus` | a radio decodes wireless M-Bus itself (`os_rf.h` FRAME: the LR2021) |
 
 ## 7. Loading, and what an app leaves behind
 
@@ -303,7 +308,8 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - LVGL timers and pending `lv_async_call`s;
 - objects created on the top and system layers;
 - open files and NVS handles;
-- wake locks.
+- wake locks;
+- an open `os_rf.h` session.
 
 **NVS is the app's id only.** `nvs_open` from an app opens the namespace
 named exactly as its id and refuses every other, so an app cannot read or
