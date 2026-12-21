@@ -275,12 +275,13 @@ LR2021, because those use the antenna it switches.
 | `gps` | the board has a GNSS receiver |
 | `haptic` | the board has a vibration motor |
 | `internet` | always (the tile dims without a connection) |
+| `iq` | `os_rf.h` has the co-processor's IQ bursts (V1's C6) |
 | `keyboard` | the keyboard accessory is attached |
 | `lora` | any LoRa radio was identified |
 | `lr2021` | the LoRa radio is an LR2021 |
 | `mic` | the board has a microphone |
 | `nrf24` | the accessory's nRF24 is available |
-| `radio` | `os_rf.h` has a radio to open (the LoRa chip, or the keyboard's CC1101) |
+| `radio` | `os_rf.h` has a packet radio to open (the LoRa chip, or the keyboard's CC1101) |
 | `subghz` | always: every board has a sub-GHz radio (the CC1101, the LR2021 or V1's SX1262) |
 | `walkie` | the walkie engine can run on this board |
 | `wmbus` | a radio gives wireless M-Bus frames (`os_rf.h` FRAME: the LR2021's modem, the firmware's decoder on the SX1262 and CC1101) |

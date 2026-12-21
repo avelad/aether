@@ -169,6 +169,12 @@ static void set_mode(uint8_t mode, uint8_t want)
     if (mode != RID_LINK_MODE_SDR) {
         sdr_stop();
     }
+    /* THE BANK'S SPARE 48 KiB go to the heap before anything else starts,
+     * unless this is the long capture (sdr.c). */
+    const bool long_sdr = mode == RID_LINK_MODE_SDR && (want & RID_LINK_SDR_MODE_LONG) != 0;
+    if (!long_sdr) {
+        sdr_give_back();
+    }
 
     switch (mode) {
     case RID_LINK_MODE_RID_SCAN:
@@ -230,7 +236,7 @@ static void set_mode(uint8_t mode, uint8_t want)
         /* NOT A MODE WHERE IT CANNOT BE DONE. The P4 reads the mode back from
          * STATUS, so a chip without the capture answers with the mode it
          * stayed in and the P4 says so on the screen. */
-        if (!sdr_supported() || !sdr_start()) {
+        if (!sdr_supported() || !sdr_start(long_sdr)) {
             ESP_LOGW(TAG, "no baseband capture on this chip");
             return;
         }
@@ -290,7 +296,7 @@ static void send_status(void)
 #endif
         .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
         .per_radio = true,
-        .features = sdr_supported() ? RID_LINK_FEAT_SDR : 0,
+        .features = sdr_supported() ? RID_LINK_FEAT_SDR | RID_LINK_FEAT_SDR_LONG : 0,
     };
 
     /* BOTH RADIOS, SEPARATELY. This sent the BLE observer's counters alone

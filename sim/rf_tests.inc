@@ -5,6 +5,8 @@
  * receive at once, and wM-Bus is decoded where the chip has no modem. */
 #include "board_sim.h"
 #include "os_rf.h"
+#include "svc_sdr.h"
+#include <math.h>
 
 static bool rf_test_find(os_rf_chip_t chip, int *index, os_rf_info_t *info)
 {
@@ -161,6 +163,112 @@ static int run_rf_test(void)
         rf_test_next(s, &rec, buf, sizeof buf, 4000) && rec.type == OS_RF_REC_PACKET && rec.bytes == 255);
     os_rf_close(s);
     unsetenv("AETHER_KEYBOARD");
+
+    /* IQ: the co-processor's bursts (svc_sdr's simulated air: the B1
+     * downlink as a steady block at 2131-2149 MHz). */
+    step("the co-processor is listed for IQ", rf_test_find(OS_RF_CHIP_C6, &idx, &info));
+    step("it takes IQ only, 1850-2700 MHz, three rates, 16384 samples",
+        info.modes == OS_RF_IQ && info.band_count == 1 && info.bands[0].lo_hz == 1850000000u &&
+            info.bands[0].hi_hz == 2700000000u && info.iq_rate_count == 3 && info.iq_rate_hz[0] == 80000000u &&
+            info.iq_rate_hz[2] == 16000000u && info.iq_flat_hz[2] == 5000000u && info.iq_samples_max == 16384u &&
+            info.iq_samples_quick == 4092u && info.iq_clock_hz == 16000000u && info.os_chip == -1);
+    os_rf_cfg_t q = {.size = sizeof q, .mode = OS_RF_IQ, .freq_hz = 2140000000u, .iq_rate_hz = 16000000u,
+                     .iq_samples = 16384u, .iq_period_ticks = 80000u};
+    os_rf_cfg_t bad = q;
+    bad.iq_rate_hz = 20000000u;
+    step("a rate it does not have", os_rf_open(idx, &bad, &s) == OS_RF_E_RATE && s == NULL);
+    bad = q;
+    bad.iq_samples = 16385u;
+    step("a burst past 16384", os_rf_open(idx, &bad, &s) == OS_RF_E_SAMPLES);
+    bad = q;
+    bad.ring_bytes = 32768u;
+    step("a ring that holds no burst", os_rf_open(idx, &bad, &s) == OS_RF_E_SAMPLES);
+    bad = q;
+    bad.iq_gain = 80;
+    step("a gain past the top", os_rf_open(idx, &bad, &s) == OS_RF_E_GAIN);
+    bad = q;
+    bad.freq_hz = 1800000000u;
+    step("1800 MHz is below what arrives", os_rf_open(idx, &bad, &s) == OS_RF_E_FREQ);
+    bad.mode = OS_RF_PACKET;
+    step("PACKET is not its mode", os_rf_open(idx, &bad, &s) == OS_RF_E_MODE);
+
+    static int16_t iq[2 * 16384];
+    step("an IQ session opens", os_rf_open(idx, &q, &s) == OS_RF_OK && s);
+    step("a second is refused", os_rf_open(idx, &q, &t) == OS_RF_E_BUSY);
+    step("and so is the sweep while it is open", !svc_sdr_start((const uint32_t[]){2400000000u}, 1,
+                                                    SVC_SDR_VIEW_10, 60, 1));
+    step("its first record is STARTED at 2140 MHz",
+        os_rf_read(s, &rec, iq, sizeof iq, 4000) && rec.type == OS_RF_REC_STARTED && rec.freq_hz == 2140000000u);
+    uint32_t t_prev = 0;
+    bool spaced = true;
+    double p_b1 = 0;
+    for (int n = 0; n < 4; n++) {
+        rec.size = sizeof rec;
+        const bool got = os_rf_read(s, &rec, iq, sizeof iq, 2000) && rec.type == OS_RF_REC_IQ;
+        step("a burst of 16384 samples, 64 KiB", got && rec.bytes == 65536u && rec.iq_rate_hz == 16000000u);
+        spaced = spaced && (n == 0 || rec.iq_t - t_prev == 80000u * (1u + rec.lost));
+        t_prev = rec.iq_t;
+        for (int i = 0; i < 16384; i++) {
+            p_b1 += (double)iq[2 * i] * iq[2 * i] + (double)iq[2 * i + 1] * iq[2 * i + 1];
+        }
+    }
+    step("bursts every period on the co-processor's clock", spaced);
+    step("os_rf_iq_at lines the next one up", os_rf_iq_at(s, t_prev + 1000000u) == OS_RF_OK);
+    bool at_ok = false;
+    for (int n = 0; n < 4 && !at_ok; n++) {
+        rec.size = sizeof rec;
+        at_ok = os_rf_read(s, &rec, iq, sizeof iq, 2000) && rec.type == OS_RF_REC_IQ &&
+                (rec.iq_t - (t_prev + 1000000u)) % 80000u == 0;
+    }
+    step("and the grid follows it", at_ok);
+    /* 2150 MHz: the block is all below the centre, so the phase advances
+     * backwards from one sample to the next -- the spectrum the right way up. */
+    step("tuning inside the band", os_rf_tune(s, 2150000000u) == OS_RF_OK);
+    double re = 0, im = 0;
+    for (int n = 0; n < 6; n++) {
+        rec.size = sizeof rec;
+        if (os_rf_read(s, &rec, iq, sizeof iq, 2000) && rec.type == OS_RF_REC_IQ && rec.freq_hz == 2150000000u) {
+            for (int i = 0; i + 1 < 16384; i++) {
+                /* x[i+1] * conj(x[i]) */
+                re += (double)iq[2 * i + 2] * iq[2 * i] + (double)iq[2 * i + 3] * iq[2 * i + 1];
+                im += (double)iq[2 * i + 3] * iq[2 * i] - (double)iq[2 * i + 2] * iq[2 * i + 1];
+            }
+        }
+    }
+    step("a block below the centre reads below it", im < -0.2 * fabs(re) && im < 0);
+    step("tuning out of the band is refused", os_rf_tune(s, 2800000000u) == OS_RF_E_FREQ);
+    os_rf_close(s);
+    q.freq_hz = 2300000000u;
+    step("it opens again once closed", os_rf_open(idx, &q, &s) == OS_RF_OK);
+    double p_quiet = 0;
+    for (int n = 0; n < 4; n++) {
+        if (rf_test_next(s, &rec, (uint8_t *)iq, sizeof iq, 2000) && rec.type == OS_RF_REC_IQ) {
+            for (int i = 0; i < 16384; i++) {
+                p_quiet += (double)iq[2 * i] * iq[2 * i] + (double)iq[2 * i + 1] * iq[2 * i + 1];
+            }
+        }
+    }
+    step("the downlink is 10 dB over a quiet stretch", p_b1 > 10 * p_quiet && p_quiet > 0);
+    os_rf_close(s);
+    /* One slot, read slowly: bursts are lost, counted on the grid. */
+    q.ring_bytes = 65536u;
+    step("a one-burst session opens", os_rf_open(idx, &q, &s) == OS_RF_OK);
+    usleep(400000);
+    os_rf_stats_t iq_st = {.size = sizeof iq_st};
+    os_rf_stats(s, &iq_st);
+    step("bursts the app did not take are lost", iq_st.lost > 0);
+    uint32_t iq_lost = 0;
+    for (int n = 0; n < 4 && !iq_lost; n++) {
+        rec.size = sizeof rec;
+        if (os_rf_read(s, &rec, iq, sizeof iq, 1000) && rec.type == OS_RF_REC_IQ) {
+            iq_lost = rec.lost;
+        }
+    }
+    step("and the next burst says how many", iq_lost > 0);
+    os_rf_stats(s, &iq_st);
+    os_rf_close(s);
+    step("the sweep may start again", svc_sdr_start((const uint32_t[]){2400000000u}, 1, SVC_SDR_VIEW_10, 60, 1));
+    svc_sdr_stop();
 
     printf("rf: %s\n", s_story_fail == before ? "all checks passed" : "FAILED");
     return s_story_fail == before ? 0 : 1;

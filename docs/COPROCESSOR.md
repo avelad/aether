@@ -360,11 +360,16 @@ on-board LoRa antenna and the MMCX socket and has nothing to do with the
 co-processor ([HARDWARE §0](HARDWARE.md)).
 
 **The SDR is not a radio of this table.** It is a mode the co-processor is
-lent while Espectro's co-processor source is open ([ESPECTRO §10](apps/ESPECTRO.md)):
-it excludes Remote ID, Bluetooth and the station, so it does not start while
-the station is on, and the receiver gets the link back when it closes. A
-co-processor that can capture says so in its STATUS (`RID_LINK_FEAT_SDR`); one
-that cannot answers the mode change with the mode it stayed in.
+lent while Espectro's co-processor source or an app's IQ session is open
+([ESPECTRO §10](apps/ESPECTRO.md), [RADIO §5](RADIO.md)): it excludes Remote
+ID, Bluetooth and the station, so it does not start while the station is on,
+and the receiver gets the link back when it closes. A co-processor that can
+capture says so in its STATUS (`RID_LINK_FEAT_SDR`; `RID_LINK_FEAT_SDR_LONG`
+for long and timed bursts); one that cannot answers the mode change with the
+mode it stayed in. **The long capture** keeps 48 KiB of the bank that every
+other mode gives to the heap, so it is only the first mode after a power
+cycle, and an IQ session that needs it restarts the co-processor
+(ESPECTRO §10.5).
 
 **Airplane mode silences transmitters**, so GNSS and Ethernet stay on, as on
 phones. Leaving it restores nothing: a mode whose exit powers radios back up

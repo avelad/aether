@@ -9,6 +9,14 @@
  * a wM-Bus modem, FRAME wM-Bus is a PACKET receiver whose packets the task
  * decodes (os_rf_wmbus.h) before they reach the ring.
  *
+ * IQ is the co-processor (svc_sdr's raw bursts), the last radio in the list
+ * where svc_sdr has a source. Its bursts are up to 64 KiB, too much to copy
+ * inside the ring's lock (below), so the ring carries each burst's header and
+ * the number of a slot -- one of plan.slots burst-sized buffers, filled and
+ * emptied in order -- and the samples are copied in and out with the lock
+ * free. The task owns the slot after the last one queued; the reader the
+ * oldest.
+ *
  * THE RING'S LOCK IS A SPINLOCK on the device, not a mutex: os_appload deletes
  * an app's tasks before it closes the app's session, and a task deleted while
  * it held a mutex would leave the radio task waiting on it forever. A task
@@ -31,13 +39,16 @@
 #include "freertos/idf_additions.h"
 #endif
 #include "os_rf_check.h"
+#include "os_rf_iq.h"
 #include "os_rf_ring.h"
 #include "os_rf_wmbus.h"
+#include "svc_sdr.h"
 
 static const char *TAG = "os_rf";
 
 #define STACK_BYTES 6144
 #define TASK_PRIO 10
+#define IQ_TASK_PRIO 3
 
 struct os_rf_session {
     board_radio_chip_t chip;
@@ -62,6 +73,15 @@ struct os_rf_session {
     bool stopped_read;
     uint16_t stopped_status;
     int64_t stopped_us;
+
+    /* IQ */
+    bool iq;
+    os_rf_iq_plan_t plan;
+    uint8_t *slots;
+    uint32_t slot_wr;        /* the task's next slot; the reader's is in each record */
+    uint32_t slots_used;     /* queued, not yet read */
+    volatile bool at_set;
+    volatile uint32_t at;
 };
 
 #ifdef ESP_PLATFORM
@@ -75,7 +95,8 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED; /* every session's rin
 
 /* The open sessions, by board_radio_chip_t. Opened and closed from one task
  * at a time: the app's, or the loader's as it closes the app. */
-#define CHIPS 4
+#define CHIPS 5
+_Static_assert((int)OS_RF_CHIP_C6 < CHIPS, "the co-processor has its slot");
 static os_rf_session_t *s_open[CHIPS];
 
 /* By address only: a closed session's memory is freed, never read. */
@@ -91,29 +112,56 @@ static bool is_open(const os_rf_session_t *s)
 
 /* ---- the radios ---- */
 
+/* The co-processor is not one of board_radio's chips: it is OS_RF_CHIP_C6,
+ * after them. */
+#define CHIP_IQ ((board_radio_chip_t)OS_RF_CHIP_C6)
+
 static board_radio_chip_t chip_at(int index)
 {
     board_radio_chip_t chips[4];
     const size_t n = board_radio_list(chips, sizeof chips / sizeof chips[0]);
-    return index >= 0 && (size_t)index < n ? chips[index] : BOARD_RADIO_NONE;
+    if (index >= 0 && (size_t)index < n) {
+        return chips[index];
+    }
+    return index >= 0 && (size_t)index == n && svc_sdr_supported() ? CHIP_IQ : BOARD_RADIO_NONE;
 }
 
 int os_rf_count(void)
 {
     board_radio_chip_t chips[4];
-    return (int)board_radio_list(chips, sizeof chips / sizeof chips[0]);
+    return (int)board_radio_list(chips, sizeof chips / sizeof chips[0]) + (svc_sdr_supported() ? 1 : 0);
+}
+
+/* svc_sdr's views, fastest first. */
+static int iq_views(os_rf_iq_view_t *out)
+{
+    static const svc_sdr_view_t ORDER[] = {SVC_SDR_VIEW_40, SVC_SDR_VIEW_20, SVC_SDR_VIEW_10};
+    int n = 0;
+    for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
+        svc_sdr_view_info_t v;
+        if (svc_sdr_view_info(ORDER[i], &v)) {
+            out[n++] = (os_rf_iq_view_t){.rate_hz = v.rate_hz, .flat_hz = v.flat_hz, .rate = v.rate, .filter = v.filter};
+        }
+    }
+    return n;
 }
 
 bool os_rf_info(int index, os_rf_info_t *info)
 {
     const board_radio_chip_t chip = chip_at(index);
     board_radio_caps_t caps;
-    if (!info || info->size < sizeof(uint32_t) || chip == BOARD_RADIO_NONE || !board_radio_caps(chip, &caps)) {
+    if (!info || info->size < sizeof(uint32_t) || chip == BOARD_RADIO_NONE ||
+        (chip != CHIP_IQ && !board_radio_caps(chip, &caps))) {
         return false;
     }
     const uint32_t size = info->size;
     os_rf_info_t full;
-    os_rf_info_from_caps(chip, &caps, &full);
+    if (chip == CHIP_IQ) {
+        os_rf_iq_view_t views[SVC_SDR_VIEW_COUNT];
+        os_rf_iq_info(views, iq_views(views), &full);
+    } else {
+        os_rf_info_from_caps(chip, &caps, &full);
+    }
     memcpy(info, &full, size < sizeof full ? size : sizeof full);
     info->size = size;
     return true;
@@ -243,6 +291,214 @@ static void session_task(void *arg)
 #endif
 }
 
+/* ---- the co-processor's bursts ---- */
+
+static void lose(os_rf_session_t *s, uint32_t k)
+{
+    RING_LOCK(s);
+    s->pending_lost += k;
+    s->stats.lost += k;
+    RING_UNLOCK(s);
+}
+
+/* The burst in the task's slot goes to the reader, or is lost. */
+static void iq_put(os_rf_session_t *s, const rid_link_sdr_cap_t *cap)
+{
+    os_rf_rec_t rec = {0};
+    rec.size = sizeof rec;
+    rec.type = OS_RF_REC_IQ;
+    rec.bytes = (uint32_t)cap->n * 4u;
+    rec.t_us = esp_timer_get_time();
+    rec.freq_hz = cap->lo_khz * 1000u;
+    rec.rssi_x2 = INT16_MIN;
+    rec.iq_t = cap->t_trig;
+    rec.iq_rate_hz = s->plan.rate_hz;
+    rec.iq_gain_min = cap->gain_min;
+    rec.iq_gain_max = cap->gain_max;
+    rec.iq_clipped = cap->clipped;
+    const uint32_t slot = s->slot_wr;
+    bool ok = false;
+    RING_LOCK(s);
+    rec.lost = s->pending_lost;
+    if (s->slots_used < s->plan.slots) {
+        ok = os_rf_ring_put(&s->ring, &rec, sizeof rec, &slot, sizeof slot);
+    }
+    if (ok) {
+        s->slots_used++;
+        s->slot_wr = (slot + 1u) % s->plan.slots;
+        s->pending_lost = 0;
+        s->stats.records++;
+        s->stats.ring_peak = s->slots_used * s->plan.slot_bytes;
+    } else {
+        s->pending_lost++;
+        s->stats.lost++;
+    }
+    RING_UNLOCK(s);
+    if (ok) {
+        xSemaphoreGive(s->avail);
+    }
+}
+
+/* Is the task's slot free to fill? */
+static bool iq_slot_free(os_rf_session_t *s)
+{
+    RING_LOCK(s);
+    const bool free_ = s->slots_used < s->plan.slots;
+    RING_UNLOCK(s);
+    return free_;
+}
+
+static os_rf_err_t iq_err(svc_sdr_state_t st)
+{
+    switch (st) {
+    case SVC_SDR_RUNNING:
+        return OS_RF_OK;
+    case SVC_SDR_NO_WIFI:
+        return OS_RF_E_BUSY;
+    case SVC_SDR_NO_CHIP:
+        return OS_RF_E_MODE;
+    default:
+        return OS_RF_E_FAILED;
+    }
+}
+
+/* Far enough ahead of the co-processor's clock for a request to reach it. */
+#define IQ_LEAD_TICKS (RID_LINK_SDR_CLOCK_HZ / 200u) /* 5 ms */
+
+/* Where an IQ session's bursts stand: the request, and the grid's next time. */
+typedef struct {
+    rid_link_sdr_req_t req;
+    bool timed;     /* `next` is the next burst's time */
+    uint32_t next;
+    unsigned failures;
+} iq_run_t;
+
+static os_rf_err_t iq_enter(os_rf_session_t *s)
+{
+    os_rf_err_t e = iq_err(svc_sdr_iq_enter(s->plan.long_bursts));
+    if (e == OS_RF_OK && !(svc_sdr_iq_features() & RID_LINK_FEAT_SDR_LONG) &&
+        (s->plan.long_bursts || s->plan.period)) {
+        /* A co-processor pinned to an image without the long mode or the clock. */
+        e = s->plan.long_bursts ? OS_RF_E_SAMPLES : OS_RF_E_MODE;
+    }
+    return e;
+}
+
+/* What the app asked for since the last burst: a frequency, a time. */
+static void iq_requests(os_rf_session_t *s, iq_run_t *r)
+{
+    if (s->tune) {
+        s->tune = false;
+        s->freq_hz = s->tune_hz;
+        r->req.centre_khz = (s->tune_hz + 500u) / 1000u;
+        s->stats.restarts++;
+        started(s);
+    }
+    if (s->at_set) {
+        s->at_set = false;
+        r->next = s->at;
+        r->timed = true;
+    }
+}
+
+/* A timed burst the co-processor did not take. Too far ahead: wait here and
+ * ask again. Its time gone: the grid moves on past the clock and every burst
+ * it skips is lost; without a period the timing ends there. */
+static void iq_not_taken(os_rf_session_t *s, iq_run_t *r, const rid_link_sdr_cap_t *cap)
+{
+    if (cap->flags & RID_LINK_SDR_EARLY) {
+        const uint32_t ahead_ms = (r->next - cap->now) / (RID_LINK_SDR_CLOCK_HZ / 1000u);
+        vTaskDelay(pdMS_TO_TICKS(ahead_ms > 300u ? ahead_ms - 300u : 1u));
+        return;
+    }
+    uint32_t skipped = 1;
+    if (!s->plan.period) {
+        r->timed = false;
+    } else {
+        r->next += s->plan.period;
+        while ((int32_t)(r->next - cap->now) < (int32_t)IQ_LEAD_TICKS) {
+            r->next += s->plan.period;
+            skipped++;
+        }
+    }
+    lose(s, skipped);
+}
+
+/* One burst into the task's slot, and on to the reader. OS_RF_OK to go on. */
+static os_rf_err_t iq_once(os_rf_session_t *s, iq_run_t *r)
+{
+    if (!iq_slot_free(s)) {
+        /* The app has every slot. On a grid, its burst is lost: counted. */
+        if (r->timed && s->plan.period) {
+            r->next += s->plan.period;
+            lose(s, 1);
+            vTaskDelay(pdMS_TO_TICKS(s->plan.period / (RID_LINK_SDR_CLOCK_HZ / 1000u)) + 1);
+        } else {
+            vTaskDelay(1);
+        }
+        return OS_RF_OK;
+    }
+    r->req.flags = r->timed ? RID_LINK_SDR_AT : 0;
+    r->req.at = r->timed ? r->next : 0;
+    int16_t *iq = (int16_t *)(s->slots + (size_t)s->slot_wr * s->plan.slot_bytes);
+    rid_link_sdr_cap_t cap;
+    if (!svc_sdr_iq_burst(&r->req, &cap, iq)) {
+        if (++r->failures >= 5) {
+            return OS_RF_E_FAILED;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+        return OS_RF_OK;
+    }
+    r->failures = 0;
+    if (cap.n == 0) {
+        iq_not_taken(s, r, &cap);
+        return OS_RF_OK;
+    }
+    /* I - jQ: the C6 delivers the spectrum mirrored (rid_link.h). */
+    for (uint32_t i = 0; i < cap.n; i++) {
+        iq[2 * i + 1] = (int16_t)-iq[2 * i + 1];
+    }
+    iq_put(s, &cap);
+    if (s->plan.period) {
+        r->next = (r->timed ? r->next : cap.t_trig) + s->plan.period;
+        r->timed = true;
+    } else {
+        r->timed = false;
+        vTaskDelay(1); /* back to back, but the rest of core 1 gets its turn */
+    }
+    return OS_RF_OK;
+}
+
+static void iq_task(void *arg)
+{
+    os_rf_session_t *s = (os_rf_session_t *)arg;
+    os_rf_err_t e = iq_enter(s);
+    if (e == OS_RF_OK) {
+        started(s);
+        iq_run_t r = {.req = s->plan.req};
+        while (!s->stop && e == OS_RF_OK) {
+            iq_requests(s, &r);
+            e = iq_once(s, &r);
+        }
+    }
+    svc_sdr_iq_release();
+    if (e != OS_RF_OK && !s->stop) {
+        ESP_LOGW(TAG, "IQ stopped: %d", (int)e);
+        RING_LOCK(s);
+        s->stopped = true;
+        s->stopped_status = (uint16_t)e;
+        s->stopped_us = esp_timer_get_time();
+        RING_UNLOCK(s);
+        xSemaphoreGive(s->avail);
+    }
+    xSemaphoreGive(s->done);
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(NULL);
+#else
+    vTaskDelete(NULL);
+#endif
+}
+
 /* ---- open, tune, close ---- */
 
 static void session_free(os_rf_session_t *s)
@@ -259,6 +515,7 @@ static void session_free(os_rf_session_t *s)
     }
 #endif
     heap_caps_free(s->ring_buf);
+    heap_caps_free(s->slots);
     heap_caps_free(s);
 }
 
@@ -273,7 +530,7 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
     }
     const board_radio_chip_t chip = chip_at(index);
     board_radio_caps_t caps;
-    if (chip == BOARD_RADIO_NONE || (unsigned)chip >= CHIPS || !board_radio_caps(chip, &caps)) {
+    if (chip == BOARD_RADIO_NONE || (unsigned)chip >= CHIPS || (chip != CHIP_IQ && !board_radio_caps(chip, &caps))) {
         return OS_RF_E_NO_RADIO;
     }
     if (s_open[chip]) {
@@ -283,12 +540,24 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
      * end: they read as zero. */
     os_rf_cfg_t full = {0};
     memcpy(&full, cfg, cfg->size < sizeof full ? cfg->size : sizeof full);
-    board_radio_rx_cfg_t bcfg;
+    board_radio_rx_cfg_t bcfg = {0};
     uint32_t ring = 0;
     uint32_t decode = 0;
-    const os_rf_err_t e = os_rf_check(&caps, &full, &bcfg, &ring, &decode);
-    if (e != OS_RF_OK) {
-        return e;
+    os_rf_iq_plan_t plan = {0};
+    if (chip == CHIP_IQ) {
+        os_rf_iq_view_t views[SVC_SDR_VIEW_COUNT];
+        const os_rf_err_t e = os_rf_iq_check(views, iq_views(views), &full, &plan);
+        if (e != OS_RF_OK) {
+            return e;
+        }
+        /* The headers' queue: one per slot, and room for STARTED records. */
+        ring = (plan.slots + 16u) * (uint32_t)(sizeof(uint32_t) + sizeof(os_rf_rec_t) + sizeof(uint32_t));
+        ring = ring < OS_RF_RING_MIN ? OS_RF_RING_MIN : ring;
+    } else {
+        const os_rf_err_t e = os_rf_check(&caps, &full, &bcfg, &ring, &decode);
+        if (e != OS_RF_OK) {
+            return e;
+        }
     }
 
     os_rf_session_t *s = (os_rf_session_t *)heap_caps_calloc(1, sizeof *s, MALLOC_CAP_SPIRAM);
@@ -299,8 +568,17 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
     s->cfg = bcfg;
     s->decode = decode;
     s->proto_mode = full.mode == OS_RF_FRAME ? full.proto_mode : 0;
-    s->freq_hz = bcfg.freq_hz;
+    s->freq_hz = chip == CHIP_IQ ? plan.req.centre_khz * 1000u : bcfg.freq_hz;
     s->stats.size = sizeof s->stats;
+    s->iq = chip == CHIP_IQ;
+    s->plan = plan;
+    if (s->iq) {
+        s->slots = (uint8_t *)heap_caps_malloc((size_t)plan.slots * plan.slot_bytes, MALLOC_CAP_SPIRAM);
+        if (!s->slots) {
+            session_free(s);
+            return OS_RF_E_NO_MEMORY;
+        }
+    }
     s->ring_buf = (uint8_t *)heap_caps_malloc(ring, MALLOC_CAP_SPIRAM);
     s->avail = xSemaphoreCreateBinary();
     s->done = xSemaphoreCreateBinary();
@@ -315,13 +593,24 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
         return OS_RF_E_NO_MEMORY;
     }
     os_rf_ring_init(&s->ring, s->ring_buf, ring);
+    /* The co-processor is one holder's at a time, and never the sweep's then. */
+    if (s->iq && !svc_sdr_iq_claim()) {
+        session_free(s);
+        return OS_RF_E_BUSY;
+    }
+    /* IQ BELOW THE LVGL TASK, as the sweep is: a burst's reads keep the link
+     * for up to ~45 ms, and the timing is the co-processor's, not this task's. */
+    TaskFunction_t fn = s->iq ? iq_task : session_task;
+    const unsigned prio = s->iq ? IQ_TASK_PRIO : TASK_PRIO;
 #ifdef ESP_PLATFORM
-    const BaseType_t made = xTaskCreatePinnedToCoreWithCaps(
-        session_task, "os_rf", STACK_BYTES, s, TASK_PRIO, NULL, 1, MALLOC_CAP_SPIRAM);
+    const BaseType_t made = xTaskCreatePinnedToCoreWithCaps(fn, "os_rf", STACK_BYTES, s, prio, NULL, 1, MALLOC_CAP_SPIRAM);
 #else
-    const int made = xTaskCreatePinnedToCore(session_task, "os_rf", STACK_BYTES, s, TASK_PRIO, NULL, 1);
+    const int made = xTaskCreatePinnedToCore(fn, "os_rf", STACK_BYTES, s, prio, NULL, 1);
 #endif
     if (made != pdPASS) {
+        if (s->iq) {
+            svc_sdr_iq_release();
+        }
         session_free(s);
         return OS_RF_E_NO_MEMORY;
     }
@@ -332,6 +621,14 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
 
 os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz)
 {
+    if (is_open(s) && s->iq) {
+        if (!os_rf_iq_freq_ok(freq_hz)) {
+            return OS_RF_E_FREQ;
+        }
+        s->tune_hz = freq_hz;
+        s->tune = true;
+        return OS_RF_OK;
+    }
     board_radio_caps_t caps;
     if (!is_open(s) || !board_radio_caps(s->chip, &caps)) {
         return OS_RF_E_ARG;
@@ -345,6 +642,19 @@ os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz)
     }
     s->tune_hz = freq_hz;
     s->tune = true;
+    return OS_RF_OK;
+}
+
+os_rf_err_t os_rf_iq_at(os_rf_session_t *s, uint32_t iq_t)
+{
+    if (!is_open(s)) {
+        return OS_RF_E_ARG;
+    }
+    if (!s->iq) {
+        return OS_RF_E_MODE;
+    }
+    s->at = iq_t;
+    s->at_set = true;
     return OS_RF_OK;
 }
 
@@ -374,8 +684,10 @@ bool os_rf_read(os_rf_session_t *s, os_rf_rec_t *rec, void *buf, size_t cap, uin
     for (;;) {
         os_rf_rec_t r = {0};
         uint32_t plen = 0;
+        uint32_t slot = UINT32_MAX;
         RING_LOCK(s);
-        bool got = os_rf_ring_get(&s->ring, &r, sizeof r, buf, (uint32_t)cap, &plen);
+        bool got = s->iq ? os_rf_ring_get(&s->ring, &r, sizeof r, &slot, sizeof slot, &plen)
+                         : os_rf_ring_get(&s->ring, &r, sizeof r, buf, (uint32_t)cap, &plen);
         if (!got && s->stopped && !s->stopped_read) {
             s->stopped_read = true;
             r.type = OS_RF_REC_STOPPED;
@@ -387,6 +699,16 @@ bool os_rf_read(os_rf_session_t *s, os_rf_rec_t *rec, void *buf, size_t cap, uin
             got = true;
         }
         RING_UNLOCK(s);
+        if (got && s->iq && r.type == OS_RF_REC_IQ) {
+            /* The samples outside the lock: the slot is the reader's until
+             * it is given back. */
+            if (cap) {
+                memcpy(buf, s->slots + (size_t)slot * s->plan.slot_bytes, cap < r.bytes ? cap : r.bytes);
+            }
+            RING_LOCK(s);
+            s->slots_used--;
+            RING_UNLOCK(s);
+        }
         if (got) {
             r.size = size;
             memcpy(rec, &r, size < sizeof r ? size : sizeof r);

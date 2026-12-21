@@ -1,11 +1,12 @@
 # Receiving from apps: `os_rf.h`
 
-`os_rf.h` lets an app receive with the board's sub-GHz radios: the LoRa chip
-(LR2021 or V1's SX1262) and the keyboard accessory's CC1101. It is part of the
-app API from **1.2** ([APPS-SDK §6](APPS-SDK.md)), and the built-in firmware
-uses the same calls. It receives only; nothing here transmits.
+`os_rf.h` lets an app receive with the board's sub-GHz radios -- the LoRa
+chip (LR2021 or V1's SX1262) and the keyboard accessory's CC1101 -- and with
+the co-processor's own Wi-Fi receiver. It is part of the app API from **1.2**
+(**1.3** for IQ, [APPS-SDK §6](APPS-SDK.md)), and the built-in firmware uses
+the same calls. It receives only; nothing here transmits.
 
-Two modes, both measured on the boards below:
+Three modes, all measured on the boards below:
 
 - **PACKET**: FSK or GFSK at a bitrate, deviation and sync word the app
   chooses, a fixed number of bytes after the sync word. The app gets the raw
@@ -14,6 +15,9 @@ Two modes, both measured on the boards below:
   **wireless M-Bus T1 and C1** (EN 13757-4, 868.95 MHz): on the LR2021 by
   its own wM-Bus modem, one mode at a time; on the SX1262 and the CC1101 by
   the firmware (`os_rf_wmbus.c`), T1 and C1 together if the app asks.
+- **IQ**: bursts of raw complex baseband from V1's ESP32-C6, 1850–2700 MHz,
+  at 80, 40 or 16 MS/s, up to 16 384 samples a burst, at once or at times on
+  the co-processor's clock (§5). The app does its own signal processing.
 
 The layers: `components/os_rf` (sessions, the ring, validation, the wM-Bus
 decoder) over `components/board/board_radio*` (one receiver per chip). The
@@ -75,9 +79,9 @@ while (os_rf_read(s, &rec, buf, sizeof buf, 1000)) { ... }
   stopped (EXTERNAL-APPS §7). Claiming the chip is the app's, like the walkie:
   the shell drops its claims when it closes.
 
-An app that needs a radio says so in its manifest: `radio` (any radio here)
-or `wmbus` (a radio with the wM-Bus FRAME mode, which all of them have)
-(EXTERNAL-APPS §6).
+An app that needs a radio says so in its manifest: `radio` (a radio with
+PACKET: any sub-GHz one), `wmbus` (a radio with the wM-Bus FRAME mode, which
+all of those have) or `iq` (the co-processor's bursts) (EXTERNAL-APPS §6).
 
 ## 2. The radios
 
@@ -178,3 +182,63 @@ simulator's `--test-rf` (in `test/ui/run.sh`) runs the API against
 `sim/radio_sim.c`, which makes up a meter frame every 2 s (as the modem
 gives it, or on the wire for the decoder) and noise packets, and opens the
 SX1262 and the CC1101 at once.
+
+## 5. IQ: the co-processor's bursts
+
+The last radio in the list on V1 is `OS_RF_CHIP_C6`, "ESP32-C6": the
+co-processor's Wi-Fi receiver, its baseband copied raw into its own RAM
+([ESPECTRO §10](apps/ESPECTRO.md)). It takes `OS_RF_IQ` only. V2 and AIR do
+not list it (the C5's capture is owed, ROADMAP).
+
+```c
+os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
+                   .freq_hz = 2147600000u,      /* the centre, to the kHz */
+                   .iq_rate_hz = 16000000u,     /* one of info.iq_rate_hz */
+                   .iq_samples = 16384,         /* up to info.iq_samples_max */
+                   .iq_period_ticks = 80000,    /* every 5 ms; 0: back to back */
+                   .iq_gain = 60};              /* OS_RF_IQ_GAIN_AGC, or 1..79 */
+```
+
+- **A record is a burst**: `OS_RF_REC_IQ`, `iq_samples` pairs of `int16` I
+  and Q, ten bits of range, the spectrum the right way up (the chip delivers
+  it mirrored; the firmware undoes that). The converter's DC offset (tens of
+  counts) and the LO's leak at the centre are left in: remove them first.
+  `iq_t` is the trigger on the co-processor's 16 MHz clock (at 16 MS/s one
+  tick is one sample), with the burst's gain span and clipped samples.
+- **The rates and what each is good for**, from ESPECTRO §10.2:
+
+  | `iq_rate_hz` | Filter | Flat (`iq_flat_hz`) | Longest burst |
+  |---|---|---|---|
+  | 80 MS/s | code 12 | ±18 MHz | 205 µs |
+  | 40 MS/s | the PHY's own | ±10 MHz | 410 µs |
+  | 16 MS/s | code 60 | ±5 MHz | 1.024 ms |
+
+- **Up to 4092 samples a session opens at once; more** (to 16 384, the
+  engine's own limit) **power-cycles the co-processor first**, about 2.1 s,
+  because a longer burst needs 64 KiB of its RAM that the scanner otherwise
+  uses (COPROCESSOR §14).
+- **Timed bursts.** With `iq_period_ticks` the bursts fall on a grid of the
+  co-processor's clock: the first as soon as it can, the rest every period
+  from it. `os_rf_iq_at()` moves the grid: an app that found where something
+  starts in one burst (`iq_t` + the sample index) asks for the next ones
+  there. A burst whose time has gone by is not taken late; it is counted in
+  `lost`, as is one on the grid the app had no room for (back to back, the
+  next burst simply waits for room). Reading a burst out over the
+  link takes 25–45 ms, so a period shorter than that loses most of them.
+- **While a session is open the co-processor does nothing else**: no
+  Remote ID, no Bluetooth scan, and Espectro's co-processor source cannot
+  start. It does not open (`OS_RF_E_BUSY`) while the Wi-Fi station is on or
+  the sweep runs. A co-processor pinned to an image without the long mode
+  stops the session with `OS_RF_E_SAMPLES` (more than 4092) or `_MODE` (a
+  period).
+- **The ring holds bursts**: four by default, `ring_bytes` / (4 ×
+  `iq_samples`) otherwise, at most 256. The samples are copied with no lock
+  held (a 64 KiB copy inside one would stop interrupts on core 1 for about a
+  millisecond).
+
+**Measured on V1** through `os_rf.h`: a burst of 16 384 at 16 MS/s and its
+reads in 43–46 ms; a timed trigger 33 ticks after its time, every burst.
+An LTE cell's PSS (B1, 2147.6 MHz, PCI 152) found in one burst and the grid
+moved onto it with `os_rf_iq_at()`: on a 55 ms grid every burst then held
+it at its predicted sample, drifting 0.9 sample a burst (the two clocks are
+1 ppm apart). Its MIB decodes off-board from such bursts (ESPECTRO §10.5).

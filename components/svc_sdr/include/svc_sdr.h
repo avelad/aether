@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 #include "board.h"
+#include "rid_link.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -65,6 +66,34 @@ bool svc_sdr_running(void);
 /* As board_lora_spectrum_read() / _rows(), in dBFS. */
 bool svc_sdr_read(board_spectrum_snapshot_t *out, uint16_t win_rows);
 size_t svc_sdr_rows(int8_t *dst, size_t max_rows);
+
+/* What a view is, for os_rf's IQ sessions: the rate, the rid_link rate and
+ * filter codes, and how far either side of the centre it is flat. */
+typedef struct {
+    uint32_t rate_hz;
+    uint32_t flat_hz;
+    uint8_t rate;     /* rid_link_sdr_rate_t */
+    uint8_t filter;   /* capacitor code, or RID_LINK_SDR_FILTER_CAL */
+} svc_sdr_view_info_t;
+bool svc_sdr_view_info(svc_sdr_view_t view, svc_sdr_view_info_t *out);
+
+/* --- RAW BURSTS ----------------------------------------------------------------
+ *
+ * For os_rf's IQ sessions (os_rf.h): the bursts themselves, not a sweep. One
+ * holder at a time, and never while the sweep runs: claim() is quick and says
+ * whether it may go on (false: the sweep, another holder, or the Wi-Fi
+ * station); enter() takes the link and the mode, slowly, from the holder's own
+ * task -- with `long_bursts` it power-cycles the co-processor first, for bursts
+ * of more than RID_LINK_SDR_SAMPLES_MAX (rid_link.h, the long mode); release()
+ * hands everything back, and the sweep may start again. */
+bool svc_sdr_iq_claim(void);
+/* SVC_SDR_RUNNING, or why not. */
+svc_sdr_state_t svc_sdr_iq_enter(bool long_bursts);
+/* As coproc_sdr_capture(): a timed burst not taken is true with cap->n 0. */
+bool svc_sdr_iq_burst(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, int16_t *iq);
+/* Features the co-processor said it has (RID_LINK_FEAT_*), read by enter(). */
+uint8_t svc_sdr_iq_features(void);
+void svc_sdr_iq_release(void);
 
 /* The last burst's AGC gain span and clipped samples, for the status line. */
 typedef struct {

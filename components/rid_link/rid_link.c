@@ -1708,12 +1708,14 @@ size_t rid_link_sdr_req_encode(const rid_link_sdr_req_t *r, uint8_t *out, size_t
     out[6] = r->gain;
     out[7] = (uint8_t)r->n;
     out[8] = (uint8_t)(r->n >> 8);
+    out[9] = r->flags;
+    put_u32(out + 10, r->at);
     return RID_LINK_SDR_REQ_LEN;
 }
 
 bool rid_link_sdr_req_decode(const uint8_t *in, size_t len, rid_link_sdr_req_t *r)
 {
-    if (in == NULL || r == NULL || len < RID_LINK_SDR_REQ_LEN) {
+    if (in == NULL || r == NULL || len < RID_LINK_SDR_REQ_MIN) {
         return false;
     }
     r->centre_khz = get_u32(in);
@@ -1721,7 +1723,9 @@ bool rid_link_sdr_req_decode(const uint8_t *in, size_t len, rid_link_sdr_req_t *
     r->filter = in[5];
     r->gain = in[6];
     r->n = (uint16_t)(in[7] | in[8] << 8);
-    if (rid_link_sdr_rate_hz(r->rate) == 0 || r->n == 0 || r->n > RID_LINK_SDR_SAMPLES_MAX) {
+    r->flags = len >= RID_LINK_SDR_REQ_LEN ? in[9] : 0;
+    r->at = len >= RID_LINK_SDR_REQ_LEN ? get_u32(in + 10) : 0;
+    if (rid_link_sdr_rate_hz(r->rate) == 0 || r->n == 0 || r->n > RID_LINK_SDR_SAMPLES_LONG) {
         return false;
     }
     return r->filter <= RID_LINK_SDR_FILTER_MAX || r->filter == RID_LINK_SDR_FILTER_CAL;
@@ -1744,12 +1748,14 @@ size_t rid_link_sdr_cap_encode(const rid_link_sdr_cap_t *c, uint8_t *out, size_t
     out[12] = (uint8_t)c->burst_us;
     out[13] = (uint8_t)(c->burst_us >> 8);
     out[14] = c->filter;
+    put_u32(out + 15, c->t_trig);
+    put_u32(out + 19, c->now);
     return RID_LINK_SDR_CAP_LEN;
 }
 
 bool rid_link_sdr_cap_decode(const uint8_t *in, size_t len, rid_link_sdr_cap_t *c)
 {
-    if (in == NULL || c == NULL || len < RID_LINK_SDR_CAP_LEN) {
+    if (in == NULL || c == NULL || len < RID_LINK_SDR_CAP_MIN) {
         return false;
     }
     c->lo_khz = get_u32(in);
@@ -1761,7 +1767,9 @@ bool rid_link_sdr_cap_decode(const uint8_t *in, size_t len, rid_link_sdr_cap_t *
     c->clipped = (uint16_t)(in[10] | in[11] << 8);
     c->burst_us = (uint16_t)(in[12] | in[13] << 8);
     c->filter = in[14];
-    return c->n <= RID_LINK_SDR_SAMPLES_MAX;
+    c->t_trig = len >= RID_LINK_SDR_CAP_LEN ? get_u32(in + 15) : 0;
+    c->now = len >= RID_LINK_SDR_CAP_LEN ? get_u32(in + 19) : 0;
+    return c->n <= RID_LINK_SDR_SAMPLES_LONG;
 }
 
 size_t rid_link_sdr_packed_len(size_t samples)

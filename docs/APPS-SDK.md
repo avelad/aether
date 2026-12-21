@@ -65,7 +65,8 @@ AETHER_APP(APP)
 An app may call only the names in `sdk/api_symbols.csv`: LVGL, the C library
 subset an app needs, FreeRTOS tasks, queues and delays, its data files, NVS
 under its own id, notifications, the wake lock, the board queries behind
-the capabilities and receiving with the sub-GHz radios (`os_rf.h`). The build fails on any other name, and says which.
+the capabilities, and receiving with the sub-GHz radios and the
+co-processor's raw bursts (`os_rf.h`). The build fails on any other name, and says which.
 
 Two apps in `apps/` show the whole of it: `2048` is the small one — a game
 played by swiping, with its rules in their own file and host tests, and its
@@ -148,8 +149,8 @@ builds and packs every app under `apps/` as CI does.
 - **Hardware is a capability.** An app that `requires` something is not on Home
   where that is absent (EXTERNAL-APPS §6). Radios on shared buses follow the
   firmware's locking rules ([AGENTS.md](../AGENTS.md), the landmines); to
-  receive packets or wM-Bus frames, use `os_rf.h` ([RADIO.md](RADIO.md)),
-  which follows them for the app.
+  receive packets, wM-Bus frames or the co-processor's I/Q bursts, use
+  `os_rf.h` ([RADIO.md](RADIO.md)), which follows them for the app.
 
 ## 6. API versions
 
