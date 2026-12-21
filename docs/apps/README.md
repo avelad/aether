@@ -973,8 +973,9 @@ The water, heat, gas and electricity meters around you on 868.95 MHz
 - Lists every meter heard: what it measures, maker, number, mode, signal and
   whether it is readable, encrypted, opened with your key or so far heard
   only with errors.
-- Shows a meter's readings (OMS records, or a Techem Compact V's two
-  periods), its message counter, frame count, interval, layers and last frame.
+- Shows a meter's readings (OMS records, or Techem's own layouts: heat
+  meters, heat cost allocators, water meters and smoke detectors), its
+  message counter, frame count, interval, layers and last frame.
 - Opens AES mode 5, mode 7 (with its CMAC checked) and the ELL's AES-CTR with
   keys from `/sdcard/appdata/wmbus/keys.txt`, and says when a key is wrong.
 - Listens with the keyboard's CC1101 (T1 and C1, Meshtastic carries on), the
@@ -984,7 +985,7 @@ The water, heat, gas and electricity meters around you on 868.95 MHz
 **What it does not do**
 - Type a key on the device or log readings: the app API has no keyboard and
   no wall clock.
-- Read manufacturers' own layouts other than the Compact V (Apator 162, for
+- Read manufacturers' own layouts other than Techem's (Apator 162, for
   one): those meters are listed with their frames.
 - Send anything.
 

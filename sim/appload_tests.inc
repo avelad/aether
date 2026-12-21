@@ -356,8 +356,16 @@ static void appload_wmbus(void)
     appload_shot("wmbus");
     step("wmbus: a meter opens", sg_click("Heat · Techem Compact V") && wmbus_shows("This period", 120));
     step("wmbus: its readings, as wmbusmeters reads them",
-        sg_contains(lv_screen_active(), "205") && sg_contains(lv_screen_active(), "Last period · 155712 kWh"));
+        sg_contains(lv_screen_active(), "205") && sg_contains(lv_screen_active(), "155712 kWh") &&
+            sg_contains(lv_screen_active(), "155917 kWh"));
     appload_shot("wmbus-meter");
+    os_view_pop();
+    settle(30);
+    step("wmbus: the FHKV data III is listed", wmbus_shows("Heat cost allocator · Techem FHKV data III", 30000));
+    step("wmbus: its units, dates and temperatures", sg_click("Heat cost allocator · Techem FHKV data III") &&
+        wmbus_shows("2019-12-31", 120) && sg_contains(lv_screen_active(), "1026") &&
+        sg_contains(lv_screen_active(), "22.44 °C"));
+    appload_shot("wmbus-hca");
     os_app_home();
     settle(60);
     step("wmbus: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||

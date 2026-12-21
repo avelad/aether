@@ -2,10 +2,11 @@
  * A wireless M-Bus frame taken apart, without a screen: the link layer
  * (EN 13757-4), the extended link layer (ELL), the authentication and
  * fragmentation layer (AFL), the transport layer (TPL), security modes 5 and
- * 7 (EN 13757-7) and the data records (EN 13757-3). Techem's Compact V heat
- * meters send their own unencrypted layout, decoded as wmbusmeters' compact5
- * driver does. Pure C, so test/host/test_wmbus.c checks it against telegrams
- * whose values other software already established.
+ * 7 (EN 13757-7) and the data records (EN 13757-3). Techem's own unencrypted
+ * layouts (heat meters, heat cost allocators, water meters, smoke detectors)
+ * are decoded as wmbusmeters' drivers for them do. Pure C, so
+ * test/host/test_wmbus.c checks it against telegrams whose values other
+ * software already established.
  *
  * A frame comes as os_rf.h hands it over: from the C field, without L and
  * the block CRCs.
@@ -57,6 +58,35 @@ typedef struct {
     uint16_t minutes;   /* WM_Q_DATETIME: hour * 60 + minute */
 } wm_record_t;
 
+/* Techem's own layouts (CI A0..B7), each named for the wmbusmeters driver
+ * that reads it the same way (drivers/src/<driver>.xmq). */
+typedef enum {
+    WM_TCH_NONE,
+    WM_TCH_COMPACT5, /* Compact V heat meter: kWh */
+    WM_TCH_VARIO451, /* Vario 4 heat meter: kWh, sent in 1/1000 GJ */
+    WM_TCH_FHKV3,    /* FHKV data III heat cost allocator: units, two temperatures */
+    WM_TCH_MKRADIO3, /* MK Radio 3 water meter: m3, with the period's dates */
+    WM_TCH_MKRADIO4, /* MK Radio 4 water meter: m3 */
+    WM_TCH_MKRADIO3A, /* MK Radio 3a water meter: the meter's total, m3 */
+    WM_TCH_TSD2,     /* smoke detector: its status */
+} wm_tch_model_t;
+
+/* What a Techem layout carries. Dates are year * 10000 + month * 100 + day,
+ * 0 when the frame carries none. */
+typedef struct {
+    wm_tch_model_t model;
+    bool has_periods;   /* current and previous are set */
+    bool has_total;     /* total is set */
+    double current;     /* this billing period: kWh, units or m3 */
+    double previous;    /* the last billing period */
+    double total;       /* compact5, vario451, mkradio3/4: previous + current; mkradio3a: the meter's */
+    uint32_t prev_date; /* the last period's end */
+    uint32_t curr_date; /* the date of the current value */
+    bool has_temps;
+    double t_room, t_radiator; /* degrees C */
+    uint8_t status;     /* TSD2: 0x00 no alarm, 0x01 smoke, 0x80 defect */
+} wm_tch_t;
+
 typedef struct {
     /* Link layer. */
     uint8_t c;
@@ -99,9 +129,8 @@ typedef struct {
     int records;
     wm_record_t rec[WM_RECORDS_MAX];
 
-    /* Techem Compact V: kWh this billing period and the last one. */
-    bool compact5;
-    uint32_t c5_current, c5_previous;
+    /* A Techem layout, when the frame is one this app reads. */
+    wm_tch_t tch;
 } wm_frame_t;
 
 /* Takes the frame apart; key (16 bytes) or NULL. False when it is too short
@@ -117,6 +146,11 @@ void wm_id_text(const uint8_t a[6], char out[9]);
 /* The meter the data is about: the TPL's address when the frame carries one
  * (a radio converter for a meter), else the link layer's. */
 void wm_meter_address(const wm_frame_t *f, uint16_t *m, const uint8_t **a);
+
+/* The model, for the meters this app names by their manufacturer, version
+ * and type (as wmbusmeters detects them), e.g. "Compact V"; NULL when it
+ * does not know it. */
+const char *wm_model(uint16_t m, uint8_t version, uint8_t type);
 
 /* EN 13757-3's device types (and Techem's own), coarsely. */
 typedef enum {

@@ -298,7 +298,7 @@ static state_t meter_state(const meter_t *mt)
     case WM_BAD_KEY: return ST_BAD_KEY;
     case WM_DECRYPTED: return ST_KEY_OK;
     case WM_PLAIN:
-    default: return (f->compact5 || f->records) ? ST_READABLE : ST_UNKNOWN;
+    default: return (f->tch.model != WM_TCH_NONE || f->records) ? ST_READABLE : ST_UNKNOWN;
     }
 }
 
@@ -680,8 +680,9 @@ static void meter_title(const meter_t *mt, char *out, size_t cap)
     wm_meter_address(&mt->f, &m, &a);
     char code[4];
     const char *maker = mfct_name(m, code);
-    if (mt->f.compact5) {
-        snprintf(out, cap, "%s · Techem Compact V", T(MEDIUM_T[meter_medium(mt)]));
+    const char *model = wm_model(m, a[4], a[5]);
+    if (model) {
+        snprintf(out, cap, "%s · %s %s", T(MEDIUM_T[meter_medium(mt)]), maker, model);
     } else {
         snprintf(out, cap, "%s · %s", T(MEDIUM_T[meter_medium(mt)]), maker);
     }
@@ -1005,6 +1006,64 @@ static void record_label(const wm_record_t *r, bool heating, char *out, size_t c
     }
 }
 
+/* A Techem layout's readings: this period large, then what else it sends. */
+static void techem_card(lv_obj_t *c, const wm_tch_t *t)
+{
+    const bool heat = t->model == WM_TCH_COMPACT5 || t->model == WM_TCH_VARIO451;
+    const bool hca = t->model == WM_TCH_FHKV3;
+    const char *unit = heat ? "kWh" : hca ? T(T_UNITS) : "m³";
+    const int dec = heat || hca ? 0 : 1;
+    char s[64];
+    char n[32];
+    if (t->model == WM_TCH_TSD2) {
+        if (t->status == 0x00) {
+            text(c, T(T_SMOKE_OK), &aether_font_32, C_GOOD);
+        } else if (t->status == 0x01) {
+            text(c, T(T_SMOKE_ALARM), &aether_font_32, C_BAD);
+        } else if (t->status == 0x80) {
+            text(c, T(T_SMOKE_DEFECT), &aether_font_32, C_WARN);
+        } else {
+            snprintf(s, sizeof s, T(T_SMOKE_STATUS), (unsigned)t->status);
+            text(c, s, &aether_font_32, C_WARN);
+        }
+    } else {
+        const double big = t->has_periods ? t->current : t->total;
+        text(c, T(t->has_periods ? T_THIS_PERIOD : T_TOTAL), &aether_font_20, C_DIM);
+        lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 12);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        fmt_num(big, dec, n, sizeof n);
+        text(r, n, &aether_display_48, C_TEXT);
+        text(r, unit, &aether_font_26, C_DIM);
+    }
+    if (t->has_periods) {
+        fmt_num(t->previous, dec, n, sizeof n);
+        snprintf(s, sizeof s, "%s %s", n, unit);
+        pair(c, T(T_LAST_PERIOD), s);
+        if (t->has_total) {
+            fmt_num(t->total, dec, n, sizeof n);
+            snprintf(s, sizeof s, "%s %s", n, unit);
+            pair(c, T(T_TOTAL), s);
+        }
+    }
+    const uint32_t dates[2] = {t->prev_date, t->curr_date};
+    const int labels[2] = {T_PERIOD_END, T_VALUE_DATE};
+    for (int i = 0; i < 2; i++) {
+        if (dates[i]) {
+            snprintf(s, sizeof s, "%04u-%02u-%02u", (unsigned)(dates[i] / 10000), (unsigned)(dates[i] / 100 % 100),
+                (unsigned)(dates[i] % 100));
+            pair(c, T(labels[i]), s);
+        }
+    }
+    if (t->has_temps) {
+        fmt_num(t->t_room, 2, n, sizeof n);
+        snprintf(s, sizeof s, "%s °C", n);
+        pair(c, T(T_ROOM), s);
+        fmt_num(t->t_radiator, 2, n, sizeof n);
+        snprintf(s, sizeof s, "%s °C", n);
+        pair(c, T(T_RADIATOR), s);
+    }
+}
+
 static void build_detail(lv_obj_t *page, const meter_t *mt)
 {
     lv_obj_t *list = scroller(page);
@@ -1038,15 +1097,8 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
     if (st == ST_DAMAGED) {
         text(c, T(T_DAMAGED), &aether_font_26, C_WARN);
         wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
-    } else if (f->compact5) {
-        text(c, T(T_THIS_PERIOD), &aether_font_20, C_DIM);
-        lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 12);
-        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-        snprintf(s, sizeof s, "%lu", (unsigned long)f->c5_current);
-        text(r, s, &aether_display_48, C_TEXT);
-        text(r, "kWh", &aether_font_26, C_DIM);
-        snprintf(s, sizeof s, T(T_LAST_PERIOD), (unsigned long)f->c5_previous);
-        text(c, s, &aether_font_26, C_DIM);
+    } else if (f->tch.model != WM_TCH_NONE) {
+        techem_card(c, &f->tch);
     } else if (f->records > 0 && (st == ST_READABLE || st == ST_KEY_OK)) {
         for (int i = 0; i < f->records; i++) {
             char k[64];
