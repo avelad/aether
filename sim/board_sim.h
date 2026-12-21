@@ -40,3 +40,7 @@ void board_sim_gnss_fix(bool valid);
 void board_sim_rtc_valid(bool valid);
 unsigned board_sim_rtc_writes(void);
 void board_sim_gnss_position(int32_t lat, int32_t lon); /* 1e-7 degrees */
+
+/* True when f is one of the wM-Bus frames radio_sim.c puts on the air, from
+ * its C field, whole and unchanged. */
+bool board_sim_wmbus_ours(const uint8_t *f, size_t n);

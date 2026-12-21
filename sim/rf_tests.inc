@@ -3,6 +3,7 @@
  * CC1101. A session starts, hears its synthetic air, reports a full ring as
  * lost records, refuses what its radio cannot do and closes; two radios
  * receive at once, and wM-Bus is decoded where the chip has no modem. */
+#include "board_sim.h"
 #include "os_rf.h"
 
 static bool rf_test_find(os_rf_chip_t chip, int *index, os_rf_info_t *info)
@@ -57,8 +58,8 @@ static int run_rf_test(void)
     step("its first record is STARTED at 868.95 MHz",
         os_rf_read(s, &rec, buf, sizeof buf, 2000) && rec.type == OS_RF_REC_STARTED && rec.freq_hz == 868950000u);
     step("a frame comes within 3 s", rf_test_next(s, &rec, buf, sizeof buf, 3000) && rec.type == OS_RF_REC_FRAME);
-    step("it starts at its C field: SND_NR from KAM", rec.bytes >= 10 && buf[0] == 0x44 && buf[1] == 0x2D &&
-                                                          buf[2] == 0x2C);
+    step("it starts at its C field: a meter's SND_NR, whole",
+        rec.bytes >= 10 && buf[0] == 0x44 && board_sim_wmbus_ours(buf, rec.bytes));
     step("with its RSSI and LQI", rec.rssi_x2 < -100 && rec.rssi_x2 > -260 && rec.lqi > 0);
     /* A record cut to the reader's buffer says how long it was. */
     step("a short buffer gets the start and the length",
@@ -137,19 +138,19 @@ static int run_rf_test(void)
         if (rf_test_next(sx, &rec, buf, sizeof buf, 0) && rec.type == OS_RF_REC_FRAME) {
             sx_c1 += rec.proto_mode == OS_RF_WMBUS_C1;
             sx_t1 += rec.proto_mode == OS_RF_WMBUS_T1;
-            kam = kam && rec.bytes == 16 && buf[0] == 0x44 && buf[1] == 0x2D && buf[2] == 0x2C;
+            kam = kam && board_sim_wmbus_ours(buf, rec.bytes);
             bad_marked = bad_marked || rec.crc_bad == 0x2u;
         }
         if (rf_test_next(kb, &rec, buf, sizeof buf, 1000) && rec.type == OS_RF_REC_FRAME) {
             kb_c1 += rec.proto_mode == OS_RF_WMBUS_C1;
             kb_t1 += rec.proto_mode == OS_RF_WMBUS_T1;
-            kam = kam && rec.bytes == 16 && buf[0] == 0x44 && buf[1] == 0x2D && buf[2] == 0x2C;
+            kam = kam && board_sim_wmbus_ours(buf, rec.bytes);
             bad_marked = bad_marked || rec.crc_bad == 0x2u;
         }
     }
     step("the SX1262 decodes C1 and leaves T1", sx_c1 >= 2 && sx_t1 == 0);
     step("the CC1101 decodes both", kb_c1 >= 2 && kb_t1 >= 2);
-    step("the frames are the meter's, from the C field", kam);
+    step("the frames are the meters', whole, from the C field", kam);
     step("a bad block is marked, the frame kept", bad_marked);
     os_rf_close(sx);
     os_rf_close(kb);

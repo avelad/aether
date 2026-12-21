@@ -1,0 +1,21 @@
+{
+  "id": "wmbus",
+  "version": "0.1.0",
+  "api": "1.2",
+  "name": {
+    "en": "wM-Bus"
+  },
+  "description": {
+    "en": "Water, heat and energy meters around you on 868 MHz: readings, encryption, your keys.",
+    "es": "Contadores de agua, calor y energía a tu alrededor en 868 MHz: lecturas, cifrado, tus claves.",
+    "fr": "Compteurs d'eau, de chaleur et d'énergie autour de vous en 868 MHz : relevés, chiffrement, vos clés.",
+    "de": "Wasser-, Wärme- und Energiezähler in Ihrer Nähe auf 868 MHz: Messwerte, Verschlüsselung, Ihre Schlüssel.",
+    "it": "Contatori di acqua, calore ed energia intorno a te sugli 868 MHz: letture, cifratura, le tue chiavi.",
+    "pt": "Contadores de água, calor e energia à sua volta em 868 MHz: leituras, cifragem, as suas chaves."
+  },
+  "color": "#3fb6e8",
+  "category": "radio",
+  "requires": [
+    "wmbus"
+  ]
+}

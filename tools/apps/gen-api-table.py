@@ -55,7 +55,7 @@ if redirect:
          '/* Force-included in the simulator\'s app builds: names the device resolves to a wrapper. */',
          '#pragma once',
          '#include <stdio.h>', '#include <stdlib.h>', '#include "esp_heap_caps.h"', '#include "freertos/FreeRTOS.h"',
-         '#include "freertos/task.h"', '#include "lvgl.h"', '#include "nvs.h"', '#include "os_power.h"',
+         '#include "freertos/task.h"', '#include "lvgl.h"', '#include "nvs.h"', '#include "os_power.h"', '#include "os_rf.h"',
          '#if __has_include("freertos/queue.h")', '#include "freertos/queue.h"', '#define APPLOAD_QUEUES 1',
          '#endif']
     for n, i in rows:

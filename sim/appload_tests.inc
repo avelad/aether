@@ -2,7 +2,8 @@
  *
  * 2048 is the published game, built from apps/2048: it is played with
  * synthetic swipes, which must move the tiles without opening the shade, and
- * its game must come back from the card when it is opened again.
+ * its game must come back from the card when it is opened again. wM-Bus
+ * lists the simulated meters on the LR2021 and lets the chip go on close.
  *
  * test/host/run_appload_ui.py builds test/apps/probe as host shared objects
  * into a scratch card -- probe (leaks one of everything it can), missing
@@ -16,7 +17,13 @@
 #include <dlfcn.h>
 #include <sys/stat.h>
 
+#include "aether/app.h"
 #include "os_appdata.h"
+
+/* The API this system offers, as the refusals print it. */
+#define APPLOAD_STR2(x) #x
+#define APPLOAD_STR(x) APPLOAD_STR2(x)
+#define APPLOAD_API APPLOAD_STR(AETHER_API_MAJOR) "." APPLOAD_STR(AETHER_API_MINOR)
 
 /* Timers whose callback is an app's code: Home's own timers come and go, so a
  * plain count says nothing. appload_sim.c loads each app from /tmp/aether-app-*. */
@@ -321,6 +328,43 @@ static void appload_walkie(void)
     step("walkie: and erased from NVS", !left);
 }
 
+/* wM-Bus, built from apps/wmbus, on the LR2021 this run simulates: it lists
+ * radio_sim.c's meters as they are heard, opens one, and lets the radio go
+ * when it closes. */
+static bool wmbus_shows(const char *text, int frames)
+{
+    for (int f = 0; f < frames; f++) {
+        if (sg_contains(lv_screen_active(), text)) {
+            return true;
+        }
+        settle(1);
+    }
+    return false;
+}
+
+static void appload_wmbus(void)
+{
+    os_app_open("wmbus");
+    settle(60);
+    step("wmbus opens", !strcmp(os_app_current(), "wmbus"));
+    step("wmbus: the LR2021 listens and holds the chip",
+        wmbus_shows("LR2021 C1", 300) && os_chip_foreground(OS_CHIP_LORA) &&
+            !strcmp(os_chip_foreground(OS_CHIP_LORA), "wmbus"));
+    step("wmbus: the made-up water meter is listed, readable",
+        wmbus_shows("Water · Kamstrup", 3000) && sg_contains(lv_screen_active(), "Readable"));
+    step("wmbus: the Compact V is listed", wmbus_shows("Heat · Techem Compact V", 3000));
+    appload_shot("wmbus");
+    step("wmbus: a meter opens", sg_click("Heat · Techem Compact V") && wmbus_shows("This period", 120));
+    step("wmbus: its readings, as wmbusmeters reads them",
+        sg_contains(lv_screen_active(), "205") && sg_contains(lv_screen_active(), "Last period · 155712 kWh"));
+    appload_shot("wmbus-meter");
+    os_app_home();
+    settle(60);
+    step("wmbus: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||
+                                          strcmp(os_chip_foreground(OS_CHIP_LORA), "wmbus") != 0);
+    step("wmbus: no timer of its own left", appload_app_timers() == 0);
+}
+
 static int run_appload_test(void)
 {
     for (int i = 0; i < 3000 && !os_app_count(); i++) {
@@ -346,7 +390,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("eleven apps registered from the card", os_appload_count() == 11);
+    step("twelve apps registered from the card", os_appload_count() == 12);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -398,7 +442,7 @@ static int run_appload_test(void)
 
     os_app_open("newer");
     settle(60);
-    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "It needs a newer Aether (API 1.9; this one has 1.1)") != NULL);
+    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "It needs a newer Aether (API 1.9; this one has " APPLOAD_API ")") != NULL);
     appload_shot("newer");
     os_app_home();
     settle(60);
@@ -406,7 +450,7 @@ static int run_appload_test(void)
     os_app_open("older");
     settle(60);
     step("older: built for an older Aether",
-        sg_contains(lv_screen_active(), "It was built for an older Aether (API 0.9; this one has 1.1)") != NULL);
+        sg_contains(lv_screen_active(), "It was built for an older Aether (API 0.9; this one has " APPLOAD_API ")") != NULL);
     appload_shot("older");
     os_app_home();
     settle(60);
@@ -442,6 +486,7 @@ static int run_appload_test(void)
 
     appload_store();
     appload_walkie();
+    appload_wmbus();
 
     os_ui_set_rotation_mode(90);
     settle(160);
