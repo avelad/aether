@@ -59,7 +59,8 @@ wm_medium_t wm_medium(uint16_t m, uint8_t type)
 {
     if (m == MFCT('T', 'C', 'H')) {
         switch (type) {
-        case 0x43: return WM_MEDIUM_HEAT;
+        case 0x43:
+        case 0xC3: return WM_MEDIUM_HEAT;
         case 0x62: return WM_MEDIUM_WARM_WATER;
         case 0x72: return WM_MEDIUM_WATER;
         case 0x80: return WM_MEDIUM_HCA;
@@ -377,10 +378,181 @@ static void parse_records(wm_frame_t *f)
 
 /* ------------------------------------------------------------------ layers */
 
-static bool compact5_type(uint8_t ver, uint8_t type)
+/* ------------------------------------------------------------------ Techem */
+
+/* The models, by (manufacturer, version, type) as wmbusmeters detects them
+ * (drivers/src/<driver>.xmq). The ones with a layout decode below; the rest
+ * send OMS records, read like any other meter's. */
+static const struct {
+    uint16_t m;
+    uint8_t version, type;
+    wm_tch_model_t layout;
+    const char *name;
+} MODELS[] = {
+    {MFCT('T', 'C', 'H'), 0x45, 0x04, WM_TCH_COMPACT5, "Compact V"},
+    {MFCT('T', 'C', 'H'), 0x45, 0xC3, WM_TCH_COMPACT5, "Compact V"},
+    {MFCT('T', 'C', 'H'), 0x22, 0x43, WM_TCH_COMPACT5, "Compact V"},
+    {MFCT('T', 'C', 'H'), 0x45, 0x43, WM_TCH_COMPACT5, "Compact V"},
+    {MFCT('T', 'C', 'H'), 0x39, 0x43, WM_TCH_COMPACT5, "Compact V"},
+    {MFCT('T', 'C', 'H'), 0x27, 0x04, WM_TCH_VARIO451, "Vario 4.5.1"},
+    {MFCT('T', 'C', 'H'), 0x27, 0xC3, WM_TCH_VARIO451, "Vario 4.5.1"},
+    {MFCT('T', 'C', 'H'), 0x17, 0x04, WM_TCH_NONE, "Vario 4.5.1 MID"},
+    {MFCT('T', 'C', 'H'), 0x28, 0x04, WM_TCH_NONE, "Vario 4.1.1"},
+    {MFCT('T', 'C', 'H'), 0x69, 0x80, WM_TCH_FHKV3, "FHKV data III"},
+    {MFCT('T', 'C', 'H'), 0x94, 0x80, WM_TCH_FHKV3, "FHKV data III"},
+    {MFCT('T', 'C', 'H'), 0x69, 0x08, WM_TCH_NONE, "FHKV data IV"},
+    {MFCT('T', 'C', 'H'), 0x6A, 0x08, WM_TCH_NONE, "FHKV data IV"},
+    {MFCT('T', 'C', 'H'), 0x94, 0x08, WM_TCH_NONE, "FHKV data IV"},
+    {MFCT('T', 'C', 'H'), 0x74, 0x62, WM_TCH_MKRADIO3, "MK Radio 3"},
+    {MFCT('T', 'C', 'H'), 0x74, 0x72, WM_TCH_MKRADIO3, "MK Radio 3"},
+    {MFCT('T', 'C', 'H'), 0x50, 0x72, WM_TCH_MKRADIO3A, "MK Radio 3a"},
+    {MFCT('T', 'C', 'H'), 0x95, 0x62, WM_TCH_MKRADIO4, "MK Radio 4"},
+    {MFCT('T', 'C', 'H'), 0x70, 0x62, WM_TCH_MKRADIO4, "MK Radio 4"},
+    {MFCT('T', 'C', 'H'), 0x95, 0x72, WM_TCH_MKRADIO4, "MK Radio 4"},
+    {MFCT('T', 'C', 'H'), 0x70, 0x72, WM_TCH_MKRADIO4, "MK Radio 4"},
+    {MFCT('H', 'Y', 'D'), 0xFE, 0x06, WM_TCH_NONE, "MK Radio 4a"},
+    {MFCT('T', 'C', 'H'), 0x76, 0xF0, WM_TCH_TSD2, "TSD2"},
+};
+
+static int model_at(uint16_t m, uint8_t version, uint8_t type)
 {
-    return (ver == 0x45 && (type == 0x04 || type == 0xC3 || type == 0x43)) ||
-           (ver == 0x22 && type == 0x43) || (ver == 0x39 && type == 0x43);
+    for (size_t i = 0; i < sizeof MODELS / sizeof *MODELS; i++) {
+        if (MODELS[i].m == m && MODELS[i].version == version && MODELS[i].type == type) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+const char *wm_model(uint16_t m, uint8_t version, uint8_t type)
+{
+    const int i = model_at(m, version, type);
+    return i < 0 ? NULL : MODELS[i].name;
+}
+
+static uint32_t le16(const uint8_t *b)
+{
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8);
+}
+
+static uint32_t le24(const uint8_t *b)
+{
+    return le16(b) | ((uint32_t)b[2] << 16);
+}
+
+static uint32_t ymd(uint32_t year, uint32_t month, uint32_t day)
+{
+    if (day < 1 || day > 31 || month < 1 || month > 12) {
+        return 0;
+    }
+    return year * 10000 + month * 100 + day;
+}
+
+/* Techem's packing of the last period's end: day in bits 0-4, month in 5-8,
+ * years since 2000 from bit 9. */
+static uint32_t tch_date(uint32_t w)
+{
+    return ymd(2000 + (w >> 9), (w >> 5) & 0x0F, w & 0x1F);
+}
+
+/* The current value's date: day in bits 4-8, month in 9-12, and no year: it
+ * is the last period's, or the next one when the month and day are not past
+ * it. fhkvdataiii reads a day 0 as 1 and a month 0 as 12; mkradio3 does not. */
+static uint32_t tch_curr_date(uint32_t w, uint32_t prev_w, bool zero_fix)
+{
+    uint32_t day = (w >> 4) & 0x1F;
+    uint32_t month = (w >> 9) & 0x0F;
+    if (zero_fix) {
+        day += day == 0;
+        month += month == 0 ? 12 : 0;
+    }
+    const uint32_t prev_day = prev_w & 0x1F;
+    const uint32_t prev_month = (prev_w >> 5) & 0x0F;
+    const uint32_t year = 2000 + (prev_w >> 9) +
+                          (month < prev_month || (month == prev_month && day <= prev_day));
+    return ymd(year, month, day);
+}
+
+/* d: the payload after the CI, n bytes of it. */
+static void parse_techem(wm_tch_model_t model, const uint8_t *d, size_t n, wm_tch_t *t)
+{
+    switch (model) {
+    case WM_TCH_COMPACT5:
+        /* 3 bytes, the last period (3), 1, this one (3); in kWh. */
+        if (n < 10) {
+            return;
+        }
+        t->previous = le24(d + 3);
+        t->current = le24(d + 7);
+        t->has_periods = t->has_total = true;
+        break;
+    case WM_TCH_VARIO451:
+        /* 3 bytes, the last period (2), 2, this one (2); in 1/1000 GJ. */
+        if (n < 9) {
+            return;
+        }
+        t->previous = le16(d + 3) / 3.6;
+        t->current = le16(d + 7) / 3.6;
+        t->has_periods = t->has_total = true;
+        break;
+    case WM_TCH_FHKV3: {
+        /* A version byte (01 and 11 alike, or 0F with a byte more before
+         * the temperatures), then dates, units and temperatures in 1/100 C. */
+        const size_t temps = d[0] == 0x0F ? 10 : 9;
+        if (n < temps + 4 || (d[0] != 0x01 && d[0] != 0x11 && d[0] != 0x0F)) {
+            return;
+        }
+        t->prev_date = tch_date(le16(d + 1));
+        t->previous = le16(d + 3);
+        t->curr_date = tch_curr_date(le16(d + 5), le16(d + 1), true);
+        t->current = le16(d + 7);
+        t->has_periods = true;
+        t->t_room = (int16_t)le16(d + temps) / 100.0;
+        t->t_radiator = (int16_t)le16(d + temps + 2) / 100.0;
+        t->has_temps = true;
+        break;
+    }
+    case WM_TCH_MKRADIO3:
+    case WM_TCH_MKRADIO4:
+        /* 1 byte, the last period's date (2) and m3 (2), this period's date
+         * (2) and m3 (2); in 1/10 m3. MK Radio 4 sends no dates. */
+        if (n < 9) {
+            return;
+        }
+        t->previous = le16(d + 3) / 10.0;
+        t->current = le16(d + 7) / 10.0;
+        t->has_periods = t->has_total = true;
+        if (model == WM_TCH_MKRADIO3) {
+            t->prev_date = tch_date(le16(d + 1));
+            t->curr_date = tch_curr_date(le16(d + 5), le16(d + 1), false);
+        }
+        break;
+    case WM_TCH_MKRADIO3A:
+        /* 2 bytes, the date (2, packed like a last period's end), the
+         * meter's total (3, 1/10 m3), then twelve months of history. */
+        if (n < 7) {
+            return;
+        }
+        t->curr_date = tch_date(le16(d + 2));
+        t->has_total = true;
+        break;
+    case WM_TCH_TSD2:
+        /* The status, then the last period's end. */
+        if (n < 3) {
+            return;
+        }
+        t->status = d[0];
+        t->prev_date = tch_date(le16(d + 1));
+        break;
+    case WM_TCH_NONE:
+    default: return;
+    }
+    if (model == WM_TCH_MKRADIO3A) {
+        t->total = le24(d + 4) / 10.0;
+    } else if (t->has_total) {
+        t->total = t->previous + t->current;
+    }
+    t->model = model;
 }
 
 static void derive(const uint8_t key[16], uint8_t dc, const uint8_t mcr[4], const uint8_t id[4], uint8_t out[16])
@@ -622,12 +794,9 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
     f->data_len = n - p;
 
     if (f->tpl_ci >= 0xA0 && f->tpl_ci <= 0xB7) {
-        /* Techem Compact V: 3 bytes, the last period (3), 1, this one (3). */
-        if (f->m == MFCT('T', 'C', 'H') && compact5_type(f->a[4], f->a[5]) && n - p >= 10) {
-            const uint8_t *d = f->data + p;
-            f->compact5 = true;
-            f->c5_previous = (uint32_t)d[3] | ((uint32_t)d[4] << 8) | ((uint32_t)d[5] << 16);
-            f->c5_current = (uint32_t)d[7] | ((uint32_t)d[8] << 8) | ((uint32_t)d[9] << 16);
+        const int i = model_at(f->m, f->a[4], f->a[5]);
+        if (i >= 0) {
+            parse_techem(MODELS[i].layout, f->data + p, n - p, &f->tch);
         }
         return true;
     }

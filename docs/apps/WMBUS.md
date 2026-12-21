@@ -24,8 +24,8 @@ mode of its last frame, how long ago, the signal in dBm and its state:
 
 Above the list, the radios listening, their modes and the count of meters.
 
-**A meter.** Its readings in large type (a Techem Compact V's this period and
-last period, or every OMS record with its unit, storage number and
+**A meter.** Its readings (a Techem layout's this period in large type with
+what else it sends, §4, or every OMS record with its unit, storage number and
 maximum/minimum), or what is in the way of reading them; then the message
 counter of its encryption layer, the last signal and LQI, how many frames and
 how many with a bad CRC, the interval between frames, when it was last heard,
@@ -91,14 +91,29 @@ the transport layer (CI 72 long, 7A short, 78 none).
   impossible length or a request's "no data" field is a manufacturer's own
   layout, and then no value is shown rather than numbers that only look like
   readings.
-- **Techem Compact V** (CI A1/A2 from the heat meters wmbusmeters' `compact5`
-  driver lists): this period's and last period's kWh.
+- **Techem's own layouts** (CI A0–B7), recognised by manufacturer, version
+  and type as wmbusmeters' drivers of the same name detect them:
+
+  | Model | wmbusmeters driver | Shows |
+  |---|---|---|
+  | Compact V heat meter | `compact5` | kWh this period, last period and their total |
+  | Vario 4.5.1 heat meter | `vario451` | The same, sent in 1/1000 GJ |
+  | FHKV data III heat cost allocator | `fhkvdataiii` | Units this period and last, the last period's end, the current value's date, room and radiator temperature |
+  | MK Radio 3 water meter | `mkradio3` | m³ this period, last period and their total, and the two dates |
+  | MK Radio 4 water meter | `mkradio4` | m³ this period, last period and their total |
+  | MK Radio 3a water meter | `mkradio3a` | The meter's total m³ and its date |
+  | TSD2 smoke detector | `tsd2` | No alarm, smoke or defect (any other status byte in hexadecimal), and the last period's end |
+
+  Techem's meters that send OMS records are read like any other and named
+  by their model: FHKV data IV, Vario 4.1.1, Vario 4.5.1 MID and the MK
+  Radio 4a behind a Techem converter.
 
 The crypto, the layers and the readings are host-tested
 (`test/host/test_wmbus.c`): AES against FIPS-197 and SP 800-38A, CMAC against
 RFC 4493, and the frames against the readings wmbusmeters publishes for its
-test telegrams (iPERL, Diehl, EV200, Aerius, Emerlin, Compact V, an Apator in
-mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under ELL CTR).
+test telegrams (iPERL, Diehl, EV200, Aerius, Emerlin, every Techem model
+above, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
+ELL CTR).
 
 ## 5. Keys
 
@@ -121,8 +136,9 @@ reloads the file and opens every meter's last frame with it.
 
 - Type a key on the device: the app API has no system keyboard.
 - Log readings to the card: the app API has no wall clock to stamp them with.
-- Read manufacturers' own layouts other than the Compact V (Apator 162,
+- Read manufacturers' own layouts other than Techem's (Apator 162,
   Kamstrup's compact frames): those are shown as frames, with their state.
+  MK Radio 3a's twelve months of history are not shown.
 - Hear S, N or the other wM-Bus modes, or decode format B from a real meter
   (format B is decoded, not yet received from one).
 - Send anything, ever.

@@ -1,7 +1,7 @@
 /*
  * The wM-Bus app's decoding (apps/wmbus/src): AES-128, CMAC, the layers,
  * security modes 5 and 7, the ELL's AES-CTR, the data records and Techem's
- * Compact V layout.
+ * own layouts.
  *
  * Every expectation comes from elsewhere: AES from FIPS-197 appendix C.1,
  * CBC from SP 800-38A F.2.2, CMAC from RFC 4493 section 4; the telegrams,
@@ -125,31 +125,163 @@ static void aes_tests(void)
     }
 }
 
-static void compact5_tests(void)
+/* Techem's own layouts, against drivers/src/<driver>.xmq's tests at commit
+ * 110e858d: total, current and previous; dates; temperatures; status. */
+static void techem_tests(void)
 {
-    /* drivers/src/compact5.xmq: current_kwh, previous_kwh. */
     static const struct {
         const char *telegram;
-        uint32_t current, previous;
+        wm_tch_model_t model;
+        double current, previous, total;
+        uint32_t prev_date, curr_date;
+        double t_room, t_radiator; /* 0: none */
+        wm_medium_t medium;
     } V[] = {
+        /* compact5.xmq: current_kwh, previous_kwh, total_kwh. */
         {"36446850626262624543A1_009F2777010060780000000A000000000000000000000000000000000000000000000000A0400000B4010000",
-         120, 375},
+         WM_TCH_COMPACT5, 120, 375, 495, 0, 0, 0, 0, WM_MEDIUM_HEAT},
         {"37446850336633663943a2_10672c866100181c01000480794435d50000000000000000000000000000000000000000000000000000000000",
-         284, 24966},
+         WM_TCH_COMPACT5, 284, 24966, 25250, 0, 0, 0, 0, WM_MEDIUM_HEAT},
         {"37446850792055673943A2_109F2F13C500608F1D00008066E8A69B26988D335F6411450C564C5145145CA0F1DA35B9DD37A1936BBF3D31D8",
-         7567, 50451},
+         WM_TCH_COMPACT5, 7567, 50451, 58018, 0, 0, 0, 0, WM_MEDIUM_HEAT},
         {"3d446850221471414543a100ff32406002c8cd0000019f81071f68e001072c0c9106642075B5a6ac6ad229e993376aa7d10e1e5c60c1050000000056fed3",
-         205, 155712},
+         WM_TCH_COMPACT5, 205, 155712, 155917, 0, 0, 0, 0, WM_MEDIUM_HEAT},
+        /* vario451.xmq. */
+        {"374468506549235827C3A2_129F25383300A8622600008200800A2AF862115175552877A36F26C9AB1CB24400000004000000000004908002",
+         WM_TCH_VARIO451, 2729.444444, 3642.222222, 6371.666667, 0, 0, 0, 0, WM_MEDIUM_HEAT},
+        /* fhkvdataiii.xmq: current_hca, previous_hca, the dates, temp_room_c, temp_radiator_c. */
+        {"34446850226677116980A0119F27020480048300C408F709143C003D341A2B0B2A0707000000000000062D114457563D71A1850000",
+         WM_TCH_FHKV3, 131, 1026, 0, 20191231, 20200208, 22.44, 25.51, WM_MEDIUM_HCA},
+        {"33446850341211119480A2_0F9F292D005024040011BD08380904000000070000000000000000000000000001000000000003140E",
+         WM_TCH_FHKV3, 4, 45, 0, 20201231, 20210205, 22.37, 23.6, WM_MEDIUM_HCA},
+        {"32446850059605416980A0_019F334805400CFE029808B1080000000000060F4F3467AEA9A88D7B8D503E000000000000000000",
+         WM_TCH_FHKV3, 766, 1352, 0, 20251231, 20260604, 22, 22.25, WM_MEDIUM_HCA},
+        {"33446850828712129480A2_0F9F3344042016960091E807DC0701030003030000000000000000010001020F05161635162A1B4018",
+         WM_TCH_FHKV3, 150, 1092, 0, 20251231, 20261102, 20.24, 20.12, WM_MEDIUM_HCA},
+        /* mkradio3.xmq: target_m3 is the last period, total_m3 the sum. */
+        {"2F446850313233347462A2_069F255900B029310000000306060906030609070606050509050505050407040605070500",
+         WM_TCH_MKRADIO3, 4.9, 8.9, 13.8, 20181231, 20190427, 0, 0, WM_MEDIUM_WARM_WATER},
+        {"2F446850313233347462A2_067F245900B029310000000306060906030609070606050509050505050407040605070500",
+         WM_TCH_MKRADIO3, 4.9, 8.9, 13.8, 20180331, 20180427, 0, 0, WM_MEDIUM_WARM_WATER},
+        {"2F446850313233347462A2_067F245900F007310000000306060906030609070606050509050505050407040605070500",
+         WM_TCH_MKRADIO3, 4.9, 8.9, 13.8, 20180331, 20190331, 0, 0, WM_MEDIUM_WARM_WATER},
+        {"2F446850313233347462A2_067F2459001008310000000306060906030609070606050509050505050407040605070500",
+         WM_TCH_MKRADIO3, 4.9, 8.9, 13.8, 20180331, 20180401, 0, 0, WM_MEDIUM_WARM_WATER},
+        /* mkradio4.xmq. */
+        {"2F446850200141029562A2_06702901006017030004000300000000000000000000000000000000000000000000000000",
+         WM_TCH_MKRADIO4, 0.3, 0.1, 0.4, 0, 0, 0, 0, WM_MEDIUM_WARM_WATER},
+        /* mkradio3a.xmq: total_m3 and target_date. */
+        {"36446850420656625072A2_0C007C3110250000293400373A002E38000E15002F37003A39003835002F24003930001D2500312500162900",
+         WM_TCH_MKRADIO3A, 0, 0, 948.8, 0, 20241128, 0, 0, WM_MEDIUM_WATER},
+        /* tsd2.xmq: OK, then its prev_date. */
+        {"294468506935639176F0A0_009F2782290060822900000401D6311AF93E1BF93E008DC3009ED4000FE500",
+         WM_TCH_TSD2, 0, 0, 0, 20191231, 0, 0, 0, WM_MEDIUM_SMOKE},
     };
     for (size_t i = 0; i < sizeof V / sizeof *V; i++) {
         wm_frame_t f;
-        CHECK("compact5 parse", parse(V[i].telegram, NULL, &f));
-        CHECK("compact5 found", f.compact5 && f.sec == WM_PLAIN);
-        CHECK("compact5 current", f.c5_current == V[i].current);
-        CHECK("compact5 previous", f.c5_previous == V[i].previous);
-        CHECK("compact5 heat", wm_medium(f.m, f.a[5]) == WM_MEDIUM_HEAT);
+        char what[48];
+        snprintf(what, sizeof what, "techem %zu parse", i);
+        CHECK(what, parse(V[i].telegram, NULL, &f) && f.sec == WM_PLAIN);
+        snprintf(what, sizeof what, "techem %zu model", i);
+        CHECK(what, f.tch.model == V[i].model && wm_model(f.m, f.a[4], f.a[5]) != NULL);
+        snprintf(what, sizeof what, "techem %zu periods", i);
+        CHECK(what, !f.tch.has_periods || (near(f.tch.current, V[i].current) && near(f.tch.previous, V[i].previous)));
+        CHECK(what, f.tch.has_periods == (V[i].previous != 0));
+        snprintf(what, sizeof what, "techem %zu total", i);
+        CHECK(what, f.tch.has_total == (V[i].total != 0) && (!f.tch.has_total || fabs(f.tch.total - V[i].total) < 1e-5));
+        snprintf(what, sizeof what, "techem %zu dates", i);
+        CHECK(what, f.tch.prev_date == V[i].prev_date && f.tch.curr_date == V[i].curr_date);
+        snprintf(what, sizeof what, "techem %zu temperatures", i);
+        CHECK(what, f.tch.has_temps == (V[i].t_room != 0) &&
+                        (!f.tch.has_temps || (near(f.tch.t_room, V[i].t_room) && near(f.tch.t_radiator, V[i].t_radiator))));
+        snprintf(what, sizeof what, "techem %zu medium", i);
+        CHECK(what, wm_medium(f.m, f.a[5]) == V[i].medium);
     }
+
+    /* tsd2.xmq: SMOKE, DEFECT, an unknown status, and a payload too short to read. */
+    static const struct {
+        const char *telegram;
+        bool read;
+        uint8_t status;
+    } S[] = {
+        {"294468506935639176F0A0_019F2782290060822900000401D6311AF93E1BF93E008DC3009ED4000FE500", true, 0x01},
+        {"294468506935639176F0A0_809F2782290060822900000401D6311AF93E1BF93E008DC3009ED4000FE580", true, 0x80},
+        {"294468506935639176F0A0_719F2782290060822900000401D6311AF93E1BF93E008DC3009ED4000FE500", true, 0x71},
+        {"0C4468506935639176F0A0_019F", false, 0},
+    };
+    for (size_t i = 0; i < sizeof S / sizeof *S; i++) {
+        wm_frame_t f;
+        CHECK("tsd2 parse", parse(S[i].telegram, NULL, &f));
+        CHECK("tsd2 status", (f.tch.model == WM_TCH_TSD2) == S[i].read && f.tch.status == S[i].status);
+    }
+
+    /* Techem's OMS meters: named, and read by the record walker.
+     * fhkvdataiv.xmq (mode 7, already decrypted): current_consumption_hca 619,
+     * consumption_at_set_date_hca 487, set_date 2025-12-31. */
     wm_frame_t f;
+    CHECK("fhkvdataiv parse",
+        parse("3E446850655527266A088C2000900F002C25DC4A0500FDD3B109719CA3717A3C001007102F2F_036E6B0200436EE70100426C3F3C0F0F15380EC8D8592B0E14",
+            NULL, &f));
+    CHECK("fhkvdataiv named", wm_model(f.m, f.a[4], f.a[5]) && !strcmp(wm_model(f.m, f.a[4], f.a[5]), "FHKV data IV"));
+    const wm_record_t *r = find(&f, WM_Q_HCA, 0);
+    CHECK("fhkvdataiv now", r && near(r->value, 619));
+    r = find(&f, WM_Q_HCA, 1);
+    CHECK("fhkvdataiv set date value", r && near(r->value, 487));
+    r = find(&f, WM_Q_DATE, 1);
+    CHECK("fhkvdataiv set date", r && r->value == 20251231);
+
+    /* vario411.xmq: target_kwh 6625 at 2021-12-31. */
+    CHECK("vario411 parse",
+        parse("624468507578626728048C00F3900F002C25FEEB0600BA84134D9202A1327AFF003007102F2F_4406E1190000426CBF2C0F206730E2E7516874F5DB46B5A97816F575A29A1EA2717D6ADE5C2FE64517ED2B0497EE0FF64C2674CD0832572C484DDFED30",
+            NULL, &f));
+    CHECK("vario411 named", wm_model(f.m, f.a[4], f.a[5]) && !strcmp(wm_model(f.m, f.a[4], f.a[5]), "Vario 4.1.1"));
+    r = find(&f, WM_Q_ENERGY, 1);
+    CHECK("vario411 target", r && near(r->value, 6625000));
+    r = find(&f, WM_Q_DATE, 1);
+    CHECK("vario411 target date", r && r->value == 20211231);
+
+    /* mkradio4a.xmq: behind a Techem converter, target_m3 16.1 and 75.2 at 2021-12-31. */
+    static const struct {
+        const char *telegram;
+        double target;
+        wm_medium_t medium;
+    } M[] = {
+        {"4B44685036494600953772253895662423FE064E0030052F2F_4315A10000426CBF2C0F542CF2DD8BEC869511B2DB8301C3ABA390FB4FDB6F1144DA1F3897DD55F2AD0D194F68510FF8FADFB9",
+         16.1, WM_MEDIUM_WARM_WATER},
+        {"4B4468508644710095377202007701A85CFE078A0030052F2F_4315F00200426CBF2C0FEE456BF6F802216503E25EB73E9377D54F672681B76C469696E4C7BCCC9072CC79F712360FC3F57D85",
+         75.2, WM_MEDIUM_WATER},
+    };
+    for (size_t i = 0; i < sizeof M / sizeof *M; i++) {
+        CHECK("mkradio4a parse", parse(M[i].telegram, NULL, &f));
+        uint16_t m;
+        const uint8_t *a;
+        wm_meter_address(&f, &m, &a);
+        CHECK("mkradio4a medium", wm_medium(m, a[5]) == M[i].medium);
+        r = find(&f, WM_Q_VOLUME, 1);
+        CHECK("mkradio4a target", r && near(r->value, M[i].target));
+        r = find(&f, WM_Q_DATE, 1);
+        CHECK("mkradio4a target date", r && r->value == 20211231);
+    }
+    {
+        uint16_t m;
+        const uint8_t *a;
+        parse(M[0].telegram, NULL, &f);
+        wm_meter_address(&f, &m, &a);
+        CHECK("mkradio4a named", wm_model(m, a[4], a[5]) && !strcmp(wm_model(m, a[4], a[5]), "MK Radio 4a"));
+    }
+
+    /* vario451mid.xmq: total_energy_consumption_kwh 18377, energy_at_set_date_kwh 17960 at 2020-12-31. */
+    CHECK("vario451mid parse",
+        parse("734468501204439417048c0084900f002c2536700000B767B64527c50ac67a33005007102f2f8404062846000082046c9f2c8d04861f1e72fe00000000000000000000000000000000000000000000000000000000440600000000426cffff0406c94700002f2f2f2f2f2f2f2f2f2f2f2f2f2f2f",
+            NULL, &f));
+    CHECK("vario451mid named", wm_model(f.m, f.a[4], f.a[5]) && !strcmp(wm_model(f.m, f.a[4], f.a[5]), "Vario 4.5.1 MID"));
+    r = find(&f, WM_Q_ENERGY, 0);
+    CHECK("vario451mid total", r && near(r->value, 18377000));
+    r = find(&f, WM_Q_ENERGY, 8);
+    CHECK("vario451mid at set date", r && near(r->value, 17960000));
+    r = find(&f, WM_Q_DATE, 8);
+    CHECK("vario451mid set date", r && r->value == 20201231);
+
     parse("36446850626262624543A1_009F2777010060780000000A0000", NULL, &f);
     char m[4], id[9];
     wm_mfct(f.m, m);
@@ -287,7 +419,7 @@ static void key_tests(void)
 int main(void)
 {
     aes_tests();
-    compact5_tests();
+    techem_tests();
     record_tests();
     security_tests();
     air_tests();
