@@ -236,8 +236,9 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
   held (a 64 KiB copy inside one would stop interrupts on core 1 for about a
   millisecond).
 
-**Measured on V1** through a probe of the same requests: a burst of 16 384
-at 16 MS/s and its reads in 43–46 ms; a timed trigger 15–29 ticks after its
-time; an LTE cell's PSS (B1, 2147.6 MHz) on a straight line through 2 s of
-bursts to 0.3 sample, and its MIB decoded off-board from them (ESPECTRO
-§10.5).
+**Measured on V1** through `os_rf.h`: a burst of 16 384 at 16 MS/s and its
+reads in 43–46 ms; a timed trigger 33 ticks after its time, every burst.
+An LTE cell's PSS (B1, 2147.6 MHz, PCI 152) found in one burst and the grid
+moved onto it with `os_rf_iq_at()`: on a 55 ms grid every burst then held
+it at its predicted sample, drifting 0.9 sample a burst (the two clocks are
+1 ppm apart). Its MIB decodes off-board from such bursts (ESPECTRO §10.5).

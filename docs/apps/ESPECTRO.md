@@ -808,9 +808,11 @@ What the bursts can be, measured on V1 with a probe of those requests:
   233 KB in the quiet mode once the 48 KiB are given back.
 - **Readout**: a 16 384-sample burst and its reads take 43–46 ms.
 - **Timed triggers** run on the system timer (16 MHz), not the CPU's cycle
-  counter, which stops in WFI. The request waits until 300 µs before its
-  time with interrupts on, then spins with them off: the trigger lands 15–29
-  ticks after it. A burst with the same centre, rate, filter and gain as the
+  counter, which stops in WFI. The request waits until 1.5 ms before its
+  time with interrupts on, then sets up the engine and spins with them off:
+  the trigger lands 33 ticks (2 µs) after it, the same every burst. With
+  300 µs of margin every burst landed 532 µs late: the way into the
+  critical section is not ours to time. A burst with the same centre, rate, filter and gain as the
   last skips the retune and its 3 ms settle.
 - **Checked against a real cell.** A B1 LTE cell at 2147.6 MHz (PCI 152,
   15 MHz): its PSS phase across 2 s of timed bursts fits a straight line

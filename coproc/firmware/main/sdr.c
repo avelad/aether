@@ -30,7 +30,7 @@
  * and the scanner never runs in it.
  *
  * TIMED BURSTS (RID_LINK_SDR_AT) are triggered when the system timer reads a
- * time the P4 chose: on V1 a trigger lands 15-29 ticks (1-2 us) after it, and
+ * time the P4 chose: on V1 a trigger lands 33 ticks (2 us) after it, and
  * an LTE cell's PSS fell on a straight line over 2 s of them to 0.3 sample
  * (ESPECTRO §10.5). The CPU's cycle counter is no clock for this: it stops in
  * WFI.
@@ -201,12 +201,6 @@ static bool burst(unsigned n, unsigned clock, bool timed, uint32_t at, uint32_t 
     const uint32_t s_gate = REG_READ(DUMP_GATE);
 
     portENTER_CRITICAL(&s_mux);
-    if (timed) {
-        /* The last stretch with interrupts off; the caller came to within
-         * 300 us of it with them on. */
-        while ((int32_t)(NOW() - at) < 0) {
-        }
-    }
     const uint32_t owner = REG_READ(SRAM_OWNER);
     REG_WRITE(CLK_A, 0xffffffffu);
     REG_WRITE(CLK_B, 0x7ffffu);
@@ -219,6 +213,14 @@ static bool burst(unsigned n, unsigned clock, bool timed, uint32_t at, uint32_t 
     __asm__ volatile("fence rw,rw" ::: "memory");
     (void)REG_READ(SRAM_OWNER);
     const uint32_t ctl = n | (clock << 15);
+    if (timed) {
+        /* The engine is set up first and the wait comes last, so nothing
+         * stands between the deadline and the trigger: 33 ticks (2 us) late,
+         * the same every burst (ESPECTRO §10.5). The caller came to within
+         * IQ_SPIN_US of it with interrupts on. */
+        while ((int32_t)(NOW() - at) < 0) {
+        }
+    }
     const int64_t t0 = esp_timer_get_time();
     *t_trig = NOW();
     REG_WRITE(DUMP_CTRL, ctl | (1u << 18));
@@ -336,13 +338,19 @@ static bool same_tune(const rid_link_sdr_req_t *a, const rid_link_sdr_req_t *b)
     return a->centre_khz == b->centre_khz && a->rate == b->rate && a->filter == b->filter && a->gain == b->gain;
 }
 
+/* HOW LONG BEFORE ITS TIME A TIMED BURST STOPS WAITING with interrupts on;
+ * burst() spins the rest with them off. The stretch from here into its
+ * critical section is not ours to time: with 300 us every burst landed
+ * 532 us late (measured on V1). */
+#define IQ_SPIN_US 1500u
+
 /* Back to the scheduler until the trigger is near: sleeping while more than
- * 3 ms away, spinning with interrupts on to 300 us. */
+ * 3 ms away, spinning with interrupts on to IQ_SPIN_US. */
 static void wait_until(uint32_t at)
 {
     for (;;) {
         const int32_t left = (int32_t)(at - NOW());
-        if (left <= (int32_t)(300u * TICKS_PER_US)) {
+        if (left <= (int32_t)(IQ_SPIN_US * TICKS_PER_US)) {
             return;
         }
         if (left > (int32_t)(3000u * TICKS_PER_US)) {
