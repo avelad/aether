@@ -64,7 +64,9 @@ typedef struct {
     int16_t rssi_x2;
     uint8_t lqi;
     uint32_t frames;
-    uint32_t crc_bad;    /* frames with a block that failed its CRC */
+    uint32_t crc_bad;    /* transmissions no copy of which passed every CRC */
+    bool last_bad;       /* the last transmission's, so far */
+    bool good;           /* a frame with every block's CRC good has come */
     int64_t first_us, last_us;
     uint16_t len;
     uint8_t raw[WM_FRAME_MAX]; /* the last frame, from C */
@@ -282,11 +284,14 @@ static wm_medium_t meter_medium(const meter_t *mt)
     return wm_medium(m, a[5]);
 }
 
-typedef enum { ST_READABLE, ST_ENCRYPTED, ST_KEY_OK, ST_BAD_KEY, ST_UNKNOWN } state_t;
+typedef enum { ST_READABLE, ST_ENCRYPTED, ST_KEY_OK, ST_BAD_KEY, ST_UNKNOWN, ST_DAMAGED } state_t;
 
 static state_t meter_state(const meter_t *mt)
 {
     const wm_frame_t *f = &mt->f;
+    if (!mt->good) {
+        return ST_DAMAGED;
+    }
     switch (f->sec) {
     case WM_ENCRYPTED:
     case WM_UNSUPPORTED: return ST_ENCRYPTED;
@@ -297,8 +302,8 @@ static state_t meter_state(const meter_t *mt)
     }
 }
 
-static const int STATE_T[] = {T_ST_READABLE, T_ST_ENCRYPTED, T_ST_KEY_OK, T_ST_BAD_KEY, T_ST_UNKNOWN};
-static const uint32_t STATE_C[] = {C_GOOD, C_WARN, C_GOOD, C_BAD, C_DIM};
+static const int STATE_T[] = {T_ST_READABLE, T_ST_ENCRYPTED, T_ST_KEY_OK, T_ST_BAD_KEY, T_ST_UNKNOWN, T_ST_DAMAGED};
+static const uint32_t STATE_C[] = {C_GOOD, C_WARN, C_GOOD, C_BAD, C_DIM, C_WARN};
 
 /* ------------------------------------------------------------------ radio */
 
@@ -448,27 +453,62 @@ static void heard(const os_rf_rec_t *rec, const uint8_t *raw, size_t len)
     h->len = (uint16_t)len;
     memcpy(h->raw, raw, len);
 
+    /* Its first block carries who sent it: failed, the address is noise
+     * and would list a meter that does not exist. */
+    if (rec->crc_bad & 1u) {
+        s_dirty = s_dirty || s_tab == TAB_FRAMES;
+        return;
+    }
     bool created;
     meter_t *mt = meter_find(raw, len, &created);
     if (!mt) {
         return;
     }
-    mt->frames++;
-    if (rec->crc_bad) {
-        mt->crc_bad++;
+    /* Two radios hear one transmission a few ms apart, and a meter sends
+     * every few seconds at the most: within a second it is the same frame,
+     * counted once, its strongest copy's signal, its clean copy's bytes. */
+    const int64_t since = rec->t_us - mt->last_us;
+    const bool again = mt->frames > 0 && since < 1000000 && since > -1000000;
+    if (again) {
+        if (rec->rssi_x2 > mt->rssi_x2) {
+            mt->rssi_x2 = rec->rssi_x2;
+            mt->lqi = rec->lqi;
+        }
+        if (rec->crc_bad || !mt->last_bad) {
+            s_dirty = s_dirty || s_tab == TAB_FRAMES;
+            return;
+        }
+        mt->crc_bad--;
+        mt->last_bad = false;
+    } else {
+        mt->frames++;
+        mt->last_bad = rec->crc_bad != 0;
+        if (mt->last_bad) {
+            mt->crc_bad++;
+        }
+        if (!mt->first_us) {
+            mt->first_us = rec->t_us;
+        }
+        mt->last_us = rec->t_us;
+        mt->rssi_x2 = rec->rssi_x2;
+        mt->lqi = rec->lqi;
     }
-    if (!mt->first_us) {
-        mt->first_us = rec->t_us;
-    }
-    mt->last_us = rec->t_us;
-    mt->rssi_x2 = rec->rssi_x2;
-    mt->lqi = rec->lqi;
     mt->mode = rec->proto_mode;
-    /* A frame with a bad block keeps the meter's last good reading. */
-    if (!rec->crc_bad || mt->len == 0) {
+    /* A frame with a bad block keeps the meter's last good reading; until
+     * one comes, the meter is what its first block says, and no reading. */
+    if (!rec->crc_bad) {
+        mt->good = true;
+    }
+    if (!rec->crc_bad || !mt->good) {
         mt->len = (uint16_t)len;
         memcpy(mt->raw, raw, len);
         take_apart(mt->raw, mt->len, &mt->f);
+    }
+    if (!mt->good) {
+        memset(&mt->f, 0, sizeof mt->f);
+        mt->f.c = raw[0];
+        mt->f.m = mt->m;
+        memcpy(mt->f.a, mt->a, sizeof mt->a);
     }
     s_dirty = s_dirty || created || s_tab == TAB_FRAMES || s_detail == (int)(mt - s_meters);
 }
@@ -995,7 +1035,10 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
     const bool heating = medium == WM_MEDIUM_HEAT || medium == WM_MEDIUM_WARM_WATER ||
                          medium == WM_MEDIUM_COOLING || medium == WM_MEDIUM_HCA;
     lv_obj_t *c = card(list);
-    if (f->compact5) {
+    if (st == ST_DAMAGED) {
+        text(c, T(T_DAMAGED), &aether_font_26, C_WARN);
+        wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
+    } else if (f->compact5) {
         text(c, T(T_THIS_PERIOD), &aether_font_20, C_DIM);
         lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 12);
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
@@ -1038,7 +1081,11 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
     }
     char rssi[24];
     fmt_rssi(mt->rssi_x2, rssi, sizeof rssi);
-    snprintf(s, sizeof s, "%s · LQI %u", rssi, mt->lqi);
+    if (mt->lqi) {
+        snprintf(s, sizeof s, "%s · LQI %u", rssi, mt->lqi);
+    } else {
+        snprintf(s, sizeof s, "%s", rssi); /* the radio gives none */
+    }
     pair(d, T(T_SIGNAL), s);
     if (mt->crc_bad) {
         snprintf(s, sizeof s, T(T_FRAMES_BAD), (unsigned long)mt->frames, (unsigned long)mt->crc_bad);
@@ -1210,7 +1257,9 @@ static void act_cb(lv_event_t *e)
     case A_RELOAD:
         keys_load();
         for (int i = 0; i < s_meter_count; i++) {
-            take_apart(s_meters[i].raw, s_meters[i].len, &s_meters[i].f);
+            if (s_meters[i].good) {
+                take_apart(s_meters[i].raw, s_meters[i].len, &s_meters[i].f);
+            }
         }
         break;
     }

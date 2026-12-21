@@ -971,7 +971,8 @@ The water, heat, gas and electricity meters around you on 868.95 MHz
 
 **What it does**
 - Lists every meter heard: what it measures, maker, number, mode, signal and
-  whether it is readable, encrypted or opened with your key.
+  whether it is readable, encrypted, opened with your key or so far heard
+  only with errors.
 - Shows a meter's readings (OMS records, or a Techem Compact V's two
   periods), its message counter, frame count, interval, layers and last frame.
 - Opens AES mode 5, mode 7 (with its CMAC checked) and the ELL's AES-CTR with
