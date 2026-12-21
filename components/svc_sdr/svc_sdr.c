@@ -120,7 +120,7 @@ static float frand(void)
     return (float)((s_rng >> 8) + 0.5) / 16777216.0f;
 }
 
-static void add_block(double rel_hz, double width_hz, double amp, double rate)
+static void add_block(int16_t *iq, unsigned n, double rel_hz, double width_hz, double amp, double rate)
 {
     /* A band of carriers, random phases: wideband enough to read as one. */
     const int tones = 24;
@@ -128,21 +128,20 @@ static void add_block(double rel_hz, double width_hz, double amp, double rate)
         const double f = rel_hz - width_hz / 2 + width_hz * (t + frand()) / tones;
         const double ph = 2 * M_PI * frand();
         const double w = 2 * M_PI * f / rate;
-        for (unsigned s = 0; s < RID_LINK_SDR_SAMPLES_MAX; s++) {
+        for (unsigned s = 0; s < n; s++) {
             const double a = w * s + ph;
-            s_iq[2 * s] = (int16_t)(s_iq[2 * s] + lround(amp * cos(a)));
-            s_iq[2 * s + 1] = (int16_t)(s_iq[2 * s + 1] - lround(amp * sin(a)));
+            iq[2 * s] = (int16_t)(iq[2 * s] + lround(amp * cos(a)));
+            iq[2 * s + 1] = (int16_t)(iq[2 * s + 1] - lround(amp * sin(a)));
         }
     }
 }
 
-static bool capture(uint32_t centre_hz, rid_link_sdr_cap_t *cap)
+static void sim_air(uint32_t centre_hz, double rate, int16_t *iq, unsigned n)
 {
-    const double rate = s_view.hz;
-    for (unsigned s = 0; s < RID_LINK_SDR_SAMPLES_MAX; s++) {
+    for (unsigned s = 0; s < n; s++) {
         const float u1 = frand(), u2 = frand(), u3 = frand(), u4 = frand();
-        s_iq[2 * s] = (int16_t)lroundf(3.0f * sqrtf(-2.0f * logf(u1)) * cosf(6.2831853f * u2));
-        s_iq[2 * s + 1] = (int16_t)lroundf(3.0f * sqrtf(-2.0f * logf(u3)) * cosf(6.2831853f * u4));
+        iq[2 * s] = (int16_t)lroundf(3.0f * sqrtf(-2.0f * logf(u1)) * cosf(6.2831853f * u2));
+        iq[2 * s + 1] = (int16_t)lroundf(3.0f * sqrtf(-2.0f * logf(u3)) * cosf(6.2831853f * u4));
     }
     static const struct {
         double f, w, amp, duty;
@@ -154,9 +153,14 @@ static bool capture(uint32_t centre_hz, rid_link_sdr_cap_t *cap)
     for (size_t i = 0; i < sizeof air / sizeof air[0]; i++) {
         const double rel = air[i].f - (double)centre_hz;
         if (fabs(rel) - air[i].w / 2 < rate / 2 && frand() < air[i].duty) {
-            add_block(rel, air[i].w, air[i].amp, rate);
+            add_block(iq, n, rel, air[i].w, air[i].amp, rate);
         }
     }
+}
+
+static bool capture(uint32_t centre_hz, rid_link_sdr_cap_t *cap)
+{
+    sim_air(centre_hz, s_view.hz, s_iq, RID_LINK_SDR_SAMPLES_MAX);
     vTaskDelay(pdMS_TO_TICKS(4)); /* what a burst and its reads cost on the link */
     *cap = (rid_link_sdr_cap_t){
         .lo_khz = centre_hz / 1000u, .n = RID_LINK_SDR_SAMPLES_MAX, .rate = s_view.rate,
@@ -169,20 +173,27 @@ static bool capture(uint32_t centre_hz, rid_link_sdr_cap_t *cap)
 
 /* --- the link ---------------------------------------------------------------- */
 
+/* Raw bursts (svc_sdr_iq_*): held by one os_rf session, never with the sweep. */
+static volatile bool s_iq_held;
+static uint8_t s_iq_features;
+
 #ifdef ESP_PLATFORM
 static bool s_borrowed;
 
-static bool enter(void)
+/* The link, and the co-processor in the capture mode: SVC_SDR_RUNNING or why
+ * not. The long mode is the first MODE_SET after a power cycle (rid_link.h). */
+static svc_sdr_state_t enter_mode(bool long_mode)
 {
     s_borrowed = svc_scan_link_borrow(5000);
     if (!s_borrowed) {
-        s_state = SVC_SDR_FAILED;
-        return false;
+        return SVC_SDR_FAILED;
+    }
+    if (long_mode && coproc_is_up()) {
+        coproc_stop();
     }
     if (!coproc_is_up()) {
         if (!coproc_start()) {
-            s_state = SVC_SDR_FAILED;
-            return false;
+            return SVC_SDR_FAILED;
         }
         /* POWERED JUST NOW, IT IS STILL BOOTING. The link is up before the
          * far chip listens on it (measured on V1: its clock read 470 ms half
@@ -197,15 +208,24 @@ static bool enter(void)
             }
         }
         if (!talking) {
-            s_state = SVC_SDR_FAILED;
-            return false;
+            return SVC_SDR_FAILED;
         }
     }
-    if (!coproc_set_mode(RID_LINK_MODE_SDR, 0)) {
+    rid_link_status_t st;
+    if (!coproc_set_mode(RID_LINK_MODE_SDR, long_mode ? RID_LINK_SDR_MODE_LONG : 0)) {
         /* A chip that cannot capture says so in its status; one that said
          * nothing is a link that failed. */
-        rid_link_status_t st;
-        s_state = coproc_status(&st) && !(st.features & RID_LINK_FEAT_SDR) ? SVC_SDR_NO_CHIP : SVC_SDR_FAILED;
+        return coproc_status(&st) && !(st.features & RID_LINK_FEAT_SDR) ? SVC_SDR_NO_CHIP : SVC_SDR_FAILED;
+    }
+    s_iq_features = coproc_status(&st) ? st.features : 0;
+    return SVC_SDR_RUNNING;
+}
+
+static bool enter(void)
+{
+    const svc_sdr_state_t st = enter_mode(false);
+    if (st != SVC_SDR_RUNNING) {
+        s_state = st;
         return false;
     }
     return true;
@@ -225,6 +245,12 @@ static void leave(void)
     }
 }
 #else
+static svc_sdr_state_t enter_mode(bool long_mode)
+{
+    (void)long_mode;
+    s_iq_features = RID_LINK_FEAT_SDR | RID_LINK_FEAT_SDR_LONG;
+    return SVC_SDR_RUNNING;
+}
 static bool enter(void)
 {
     return true;
@@ -347,6 +373,11 @@ bool svc_sdr_start(const uint32_t *freqs, uint16_t n, svc_sdr_view_t view, uint8
         return false;
     }
     svc_sdr_stop();
+    if (s_iq_held) {
+        /* An app's raw bursts have the co-processor (os_rf.h). */
+        s_state = SVC_SDR_FAILED;
+        return false;
+    }
 #ifdef ESP_PLATFORM
     if (os_radio_on(OS_RADIO_WIFI)) {
         s_state = SVC_SDR_NO_WIFI;
@@ -459,4 +490,102 @@ void svc_sdr_info(svc_sdr_info_t *out)
     } else {
         *out = (svc_sdr_info_t){0};
     }
+}
+
+bool svc_sdr_view_info(svc_sdr_view_t view, svc_sdr_view_info_t *out)
+{
+    if (out == NULL || (unsigned)view >= SVC_SDR_VIEW_COUNT) {
+        return false;
+    }
+    *out = (svc_sdr_view_info_t){
+        .rate_hz = VIEWS[view].hz, .flat_hz = VIEWS[view].usable_hz, .rate = VIEWS[view].rate,
+        .filter = VIEWS[view].filter};
+    return true;
+}
+
+/* --- raw bursts ---------------------------------------------------------------- */
+
+bool svc_sdr_iq_claim(void)
+{
+    if (!svc_sdr_supported() || s_task || s_iq_held) {
+        return false;
+    }
+#ifdef ESP_PLATFORM
+    if (os_radio_on(OS_RADIO_WIFI)) {
+        return false;
+    }
+#endif
+    s_iq_held = true;
+    return true;
+}
+
+svc_sdr_state_t svc_sdr_iq_enter(bool long_bursts)
+{
+    if (!s_iq_held) {
+        return SVC_SDR_FAILED;
+    }
+    s_iq_features = 0;
+    return enter_mode(long_bursts);
+}
+
+uint8_t svc_sdr_iq_features(void)
+{
+    return s_iq_features;
+}
+
+#ifdef ESP_PLATFORM
+bool svc_sdr_iq_burst(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, int16_t *iq)
+{
+    return s_iq_held && coproc_sdr_capture(req, cap, iq);
+}
+#else
+/* THE SIMULATOR'S CLOCK: the host's, at the co-processor's 16 MHz. A timed
+ * burst waits for it, and one asked for a time gone is missed, as on the chip. */
+static uint32_t sim_clock(void)
+{
+    return (uint32_t)(esp_timer_get_time() * (int64_t)(RID_LINK_SDR_CLOCK_HZ / 1000000u));
+}
+
+bool svc_sdr_iq_burst(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, int16_t *iq)
+{
+    /* The views' rates: rid_link.c is not part of the simulator. */
+    uint32_t rate = 0;
+    for (int v = 0; v < SVC_SDR_VIEW_COUNT; v++) {
+        rate = VIEWS[v].rate == req->rate ? VIEWS[v].hz : rate;
+    }
+    if (!s_iq_held || rate == 0 || req->n == 0 || req->n > RID_LINK_SDR_SAMPLES_LONG) {
+        return false;
+    }
+    *cap = (rid_link_sdr_cap_t){.lo_khz = req->centre_khz, .rate = req->rate};
+    if (req->flags & RID_LINK_SDR_AT) {
+        const int32_t ahead = (int32_t)(req->at - sim_clock());
+        if (ahead < 0 || ahead > (int32_t)RID_LINK_SDR_AT_AHEAD_MAX) {
+            cap->flags = ahead < 0 ? RID_LINK_SDR_MISSED : RID_LINK_SDR_EARLY;
+            cap->now = sim_clock();
+            return true;
+        }
+        while ((int32_t)(req->at - sim_clock()) > 0) {
+            vTaskDelay(1);
+        }
+    }
+    /* A timed trigger lands on its time (1-2 us late on V1). */
+    cap->t_trig = (req->flags & RID_LINK_SDR_AT) ? req->at : sim_clock();
+    sim_air(req->centre_khz * 1000u, rate, iq, req->n);
+    vTaskDelay(pdMS_TO_TICKS(4)); /* what a burst and its reads cost on the link */
+    cap->n = req->n;
+    cap->flags = RID_LINK_SDR_COMPLETE;
+    cap->gain_min = cap->gain_max = req->gain == RID_LINK_SDR_GAIN_AGC ? 62 : req->gain;
+    cap->filter = req->filter;
+    cap->now = sim_clock();
+    return true;
+}
+#endif
+
+void svc_sdr_iq_release(void)
+{
+    if (!s_iq_held) {
+        return;
+    }
+    leave();
+    s_iq_held = false;
 }

@@ -283,6 +283,8 @@ bool coproc_periph_request(uint8_t op, const void *arg, size_t arglen, uint8_t *
  *
  * One burst, then its samples, I0 Q0 I1 Q1... into `iq` (2 * cap->n values).
  * The co-processor must already be in RID_LINK_MODE_SDR (coproc_set_mode()).
+ * A timed burst (RID_LINK_SDR_AT) that was not taken -- RID_LINK_SDR_MISSED or
+ * _EARLY in cap->flags -- is true with cap->n 0 and the clock in cap->now.
  * False for a refusal, a burst the radio did not finish, or no answer. The
  * link owner only. */
 bool coproc_sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, int16_t *iq);

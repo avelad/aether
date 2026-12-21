@@ -4,7 +4,8 @@
  * hand-written expectations for each chip's caps (board_radio_calc.c); the
  * decoder against frames put on the wire by other code: the CRC is checked
  * first against its catalogue value, the 3-of-6 coder is rtl-wmbus's
- * (mode_t_util.h) and the block layouts are its cook_pkt()s'.
+ * (mode_t_util.h) and the block layouts are its cook_pkt()s'. The IQ checks
+ * against ESPECTRO §10.2's table of views and rid_link.h's codes.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 
 #include "board_radio_calc.h"
 #include "os_rf_check.h"
+#include "os_rf_iq.h"
 #include "os_rf_ring.h"
 #include "os_rf_wmbus.h"
 #include "os_svc.h"
@@ -459,11 +461,83 @@ static void wmbus_tests(void)
     CHECK("noise", passed <= 2);
 }
 
+/* --- IQ: the co-processor ------------------------------------------------- */
+
+/* ESPECTRO §10.2: 80 MS/s with code 12 flat over +-18 MHz, 40 with the PHY's
+ * own over +-10, 16 with code 60 over +-5; rid_link's rate codes 0, 1, 2. */
+static const os_rf_iq_view_t VIEWS[3] = {
+    {80000000u, 18000000u, 0, 12},
+    {40000000u, 10000000u, 1, 0xFF},
+    {16000000u, 5000000u, 2, 60},
+};
+
+static void iq_tests(void)
+{
+    os_rf_info_t info;
+    os_rf_iq_info(VIEWS, 3, &info);
+    CHECK("iq: the co-processor is chip 4, IQ only", info.chip == OS_RF_CHIP_C6 && info.modes == OS_RF_IQ);
+    CHECK("iq: 1850-2700 MHz", info.band_count == 1 && info.bands[0].lo_hz == 1850000000u &&
+                                    info.bands[0].hi_hz == 2700000000u);
+    CHECK("iq: three rates, fastest first, with their flat width",
+        info.iq_rate_count == 3 && info.iq_rate_hz[0] == 80000000u && info.iq_rate_hz[1] == 40000000u &&
+            info.iq_rate_hz[2] == 16000000u && info.iq_flat_hz[0] == 18000000u && info.iq_flat_hz[2] == 5000000u);
+    CHECK("iq: 16384 a burst, 4092 without a restart, gain to 79, a 16 MHz clock",
+        info.iq_samples_max == 16384u && info.iq_samples_quick == 4092u && info.iq_gain_max == 79 &&
+            info.iq_clock_hz == 16000000u && info.os_chip == -1);
+
+    os_rf_cfg_t c = {.size = sizeof c, .mode = OS_RF_IQ, .freq_hz = 2147600000u, .iq_rate_hz = 16000000u,
+                     .iq_samples = 16384u, .iq_period_ticks = 880000u, .iq_gain = 60};
+    os_rf_iq_plan_t p;
+    CHECK("iq: a 16 MS/s session", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK);
+    CHECK("iq: its request: 2147600 kHz, rate 2, code 60, index 60, 16384",
+        p.req.centre_khz == 2147600u && p.req.rate == 2 && p.req.filter == 60 && p.req.gain == 60 &&
+            p.req.n == 16384 && p.req.flags == 0);
+    CHECK("iq: more than 4092 is the long mode", p.long_bursts && p.period == 880000u && p.rate_hz == 16000000u);
+    /* 0 = four bursts of 64 KiB. */
+    CHECK("iq: the default ring is four bursts", p.slot_bytes == 65536u && p.slots == 4);
+    c.iq_samples = 4092u;
+    c.iq_gain = OS_RF_IQ_GAIN_AGC;
+    c.iq_rate_hz = 40000000u;
+    c.freq_hz = 2442000400u; /* rounds to the kHz */
+    CHECK("iq: 4092 at 40 MS/s with the AGC", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK && !p.long_bursts &&
+                                                    p.req.gain == 0xFF && p.req.filter == 0xFF && p.req.rate == 1 &&
+                                                    p.req.centre_khz == 2442000u);
+    /* 4 x 16368 B is below 64 KiB: the ring's own default, 65536 / 16368 = 4. */
+    CHECK("iq: a small burst's ring is at least 64 KiB", p.slot_bytes == 16368u && p.slots == 4);
+    c.iq_samples = 1;
+    CHECK("iq: tiny bursts are held 256 at a time", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK && p.slots == 256);
+    c.iq_samples = 0;
+    CHECK("iq: no samples", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_SAMPLES);
+    c.iq_samples = 16385u;
+    CHECK("iq: past the engine", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_SAMPLES);
+    c.iq_samples = 16384u;
+    c.ring_bytes = 65535u;
+    CHECK("iq: a ring that holds no burst", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_SAMPLES);
+    c.ring_bytes = 2u * 1024u * 1024u;
+    CHECK("iq: a ring past 1 MiB", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_ARG);
+    c.ring_bytes = 0;
+    c.iq_rate_hz = 20000000u;
+    CHECK("iq: a rate not offered", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_RATE);
+    c.iq_rate_hz = 80000000u;
+    c.iq_gain = 80;
+    CHECK("iq: a gain past 79", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_GAIN);
+    c.iq_gain = 79;
+    c.freq_hz = 1849999999u;
+    CHECK("iq: below 1850 MHz", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_FREQ);
+    c.freq_hz = 2700000001u;
+    CHECK("iq: above 2700 MHz", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_FREQ);
+    c.freq_hz = 2700000000u;
+    CHECK("iq: 2700 MHz itself", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK);
+    c.mode = OS_RF_PACKET;
+    CHECK("iq: not PACKET", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_MODE);
+}
+
 int main(void)
 {
     ring_tests();
     check_tests();
     wmbus_tests();
+    iq_tests();
     if (s_fail) {
         printf("os_rf: %d failed\n", s_fail);
         return 1;

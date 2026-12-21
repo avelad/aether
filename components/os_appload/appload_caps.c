@@ -27,23 +27,34 @@ static bool mic(void)
     return bi && bi->has_mic;
 }
 
-/* os_rf.h: a radio that receives packets, and one whose own modem does
- * wM-Bus (the LR2021). The CC1101 counts while the keyboard is attached. */
-static bool radio_any(void)
-{
-    return os_rf_count() > 0;
-}
-
-static bool radio_wmbus(void)
+/* os_rf.h: a radio that receives packets, one that gives wM-Bus frames, and
+ * one that gives raw bursts (the co-processor). The CC1101 counts while the
+ * keyboard is attached. */
+static bool radio_has(uint32_t modes, uint32_t protocols)
 {
     os_rf_info_t info = {.size = sizeof info};
     for (int i = 0; os_rf_info(i, &info); i++) {
-        if (info.protocols & (1u << OS_RF_PROTO_WMBUS)) {
+        if ((info.modes & modes) && (!protocols || (info.protocols & protocols))) {
             return true;
         }
         info.size = sizeof info;
     }
     return false;
+}
+
+static bool radio_any(void)
+{
+    return radio_has(OS_RF_PACKET, 0);
+}
+
+static bool radio_wmbus(void)
+{
+    return radio_has(OS_RF_FRAME, 1u << OS_RF_PROTO_WMBUS);
+}
+
+static bool radio_iq(void)
+{
+    return radio_has(OS_RF_IQ, 0);
 }
 
 static bool always(void)
@@ -64,6 +75,7 @@ static const cap_t CAPS[] = {
     {"gps", board_gps_available},
     {"haptic", board_haptic_available},
     {"internet", always},
+    {"iq", radio_iq},
     {"keyboard", board_keyboard_present},
     {"lora", lora_any},
     {"lr2021", lora_lr2021},

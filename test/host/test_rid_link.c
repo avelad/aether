@@ -1229,38 +1229,53 @@ static void test_sdr(void)
 {
     printf("sdr:\n");
     const rid_link_sdr_req_t req = {
-        .centre_khz = 2442000, .rate = RID_LINK_SDR_RATE_40M, .filter = RID_LINK_SDR_FILTER_CAL, .gain = 40, .n = 4092};
+        .centre_khz = 2442000, .rate = RID_LINK_SDR_RATE_40M, .filter = RID_LINK_SDR_FILTER_CAL, .gain = 40, .n = 4092,
+        .flags = RID_LINK_SDR_AT, .at = 0x89ABCDEFu};
     uint8_t b[32];
-    ieq((long)rid_link_sdr_req_encode(&req, b, sizeof b), 9, "a request is nine bytes");
-    /* 2442000 = 0x00254310, little-endian; 4092 = 0x0FFC. */
-    const uint8_t want_req[9] = {0x10, 0x43, 0x25, 0x00, 0x01, 0xFF, 0x28, 0xFC, 0x0F};
-    beq(b, want_req, 9, "request bytes");
+    ieq((long)rid_link_sdr_req_encode(&req, b, sizeof b), 14, "a request is fourteen bytes");
+    /* 2442000 = 0x00254310, little-endian; 4092 = 0x0FFC; then the flags and
+     * the time, little-endian. */
+    const uint8_t want_req[14] = {0x10, 0x43, 0x25, 0x00, 0x01, 0xFF, 0x28, 0xFC, 0x0F, 0x01, 0xEF, 0xCD, 0xAB, 0x89};
+    beq(b, want_req, 14, "request bytes");
     rid_link_sdr_req_t r;
-    CHECK(rid_link_sdr_req_decode(want_req, 9, &r), "the request decodes");
+    CHECK(rid_link_sdr_req_decode(want_req, 14, &r), "the request decodes");
     ieq((long)r.centre_khz, 2442000, "centre");
     ieq(r.n, 4092, "count");
-    uint8_t bad[9];
-    memcpy(bad, want_req, 9);
+    CHECK(r.flags == RID_LINK_SDR_AT && r.at == 0x89ABCDEFu, "the time");
+    /* An older P4 sends the first nine bytes only: no time. */
+    CHECK(rid_link_sdr_req_decode(want_req, 9, &r) && r.n == 4092 && r.flags == 0 && r.at == 0,
+        "an older P4's request decodes without a time");
+    uint8_t bad[14];
+    memcpy(bad, want_req, 14);
     bad[4] = 3;
-    CHECK(!rid_link_sdr_req_decode(bad, 9, &r), "an unknown rate is refused");
-    memcpy(bad, want_req, 9);
-    bad[7] = 0xFD;  /* 4093 */
-    CHECK(!rid_link_sdr_req_decode(bad, 9, &r), "more samples than the co-processor holds are refused");
-    memcpy(bad, want_req, 9);
+    CHECK(!rid_link_sdr_req_decode(bad, 14, &r), "an unknown rate is refused");
+    memcpy(bad, want_req, 14);
+    bad[7] = 0x00;
+    bad[8] = 0x40;  /* 16384 */
+    CHECK(rid_link_sdr_req_decode(bad, 14, &r) && r.n == 16384, "the long mode's count decodes");
+    bad[7] = 0x01;  /* 16385 */
+    CHECK(!rid_link_sdr_req_decode(bad, 14, &r), "more samples than the engine takes are refused");
+    memcpy(bad, want_req, 14);
     bad[5] = 64;
-    CHECK(!rid_link_sdr_req_decode(bad, 9, &r), "a filter code past six bits is refused");
+    CHECK(!rid_link_sdr_req_decode(bad, 14, &r), "a filter code past six bits is refused");
     CHECK(!rid_link_sdr_req_decode(want_req, 8, &r), "a short request is refused");
     ieq((long)rid_link_sdr_rate_hz(RID_LINK_SDR_RATE_16M), 16000000, "16 MS/s");
 
     const rid_link_sdr_cap_t cap = {.lo_khz = 2000000, .n = 2048, .rate = RID_LINK_SDR_RATE_80M,
         .flags = RID_LINK_SDR_DIVIDED | RID_LINK_SDR_COMPLETE, .gain_min = 50, .gain_max = 78, .clipped = 0x0102,
-        .burst_us = 209, .filter = 12};
-    ieq((long)rid_link_sdr_cap_encode(&cap, b, sizeof b), 15, "a capture answer is fifteen bytes");
-    /* 2000000 = 0x001E8480. */
-    const uint8_t want_cap[15] = {0x80, 0x84, 0x1E, 0x00, 0x00, 0x08, 0x00, 0x03, 50, 78, 0x02, 0x01, 209, 0, 12};
-    beq(b, want_cap, 15, "capture answer bytes");
+        .burst_us = 209, .filter = 12, .t_trig = 0x01020304u, .now = 0xA0B0C0D0u};
+    ieq((long)rid_link_sdr_cap_encode(&cap, b, sizeof b), 23, "a capture answer is 23 bytes");
+    /* 2000000 = 0x001E8480; the two times little-endian. */
+    const uint8_t want_cap[23] = {0x80, 0x84, 0x1E, 0x00, 0x00, 0x08, 0x00, 0x03, 50, 78, 0x02, 0x01, 209, 0, 12,
+        0x04, 0x03, 0x02, 0x01, 0xD0, 0xC0, 0xB0, 0xA0};
+    beq(b, want_cap, 23, "capture answer bytes");
     rid_link_sdr_cap_t c;
-    CHECK(rid_link_sdr_cap_decode(want_cap, 15, &c) && c.clipped == 0x0102 && c.filter == 12, "and decodes");
+    CHECK(rid_link_sdr_cap_decode(want_cap, 23, &c) && c.clipped == 0x0102 && c.filter == 12 &&
+              c.t_trig == 0x01020304u && c.now == 0xA0B0C0D0u,
+        "and decodes");
+    CHECK(rid_link_sdr_cap_decode(want_cap, 15, &c) && c.n == 2048 && c.t_trig == 0 && c.now == 0,
+        "an older co-processor's answer decodes without the clock");
+    CHECK(!rid_link_sdr_cap_decode(want_cap, 14, &c), "a short answer is refused");
 
     /* Two samples, five bytes. I0=1 Q0=-1 I1=-512 Q1=511 are the fields
      * 0x001 0x3FF 0x200 0x1FF; least significant first that is the 40-bit

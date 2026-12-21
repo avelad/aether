@@ -1524,9 +1524,18 @@ bool coproc_sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, 
     if (!rid_link_sdr_req_encode(req, arg, sizeof arg)) {
         return false;
     }
-    if (!request(RID_LINK_REQ_SDR_CAPTURE, arg, sizeof arg, &st, out, &outlen, 1000)) {
+    /* A timed burst may wait up to RID_LINK_SDR_AT_AHEAD_MAX on the far side. */
+    const uint32_t wait_ms = 1000u + ((req->flags & RID_LINK_SDR_AT) ? 1000u * RID_LINK_SDR_AT_AHEAD_MAX /
+                                                                          RID_LINK_SDR_CLOCK_HZ
+                                                                    : 0u);
+    if (!request(RID_LINK_REQ_SDR_CAPTURE, arg, sizeof arg, &st, out, &outlen, wait_ms)) {
         ESP_LOGW(TAG, "baseband capture: no answer");
         return false;
+    }
+    if (st == RID_LINK_ST_OK && rid_link_sdr_cap_decode(out, outlen, cap) &&
+        (cap->flags & (RID_LINK_SDR_MISSED | RID_LINK_SDR_EARLY))) {
+        cap->n = 0;
+        return true;
     }
     if (st != RID_LINK_ST_OK || !rid_link_sdr_cap_decode(out, outlen, cap) || cap->n == 0) {
         ESP_LOGW(TAG, "baseband capture refused: status %u, %u bytes", st, (unsigned)outlen);

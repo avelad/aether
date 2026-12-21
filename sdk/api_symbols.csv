@@ -251,6 +251,7 @@ os_power_wake_unlock,1.0,appapi_wake_unlock
 os_rf_close,1.2,appapi_rf_close
 os_rf_count,1.2,
 os_rf_info,1.2,
+os_rf_iq_at,1.3,
 os_rf_open,1.2,appapi_rf_open
 os_rf_read,1.2,
 os_rf_stats,1.2,

@@ -1,5 +1,5 @@
 /*
- * os_rf -- receiving with the board's radios, for apps (API 1.2).
+ * os_rf -- receiving with the board's radios, for apps (API 1.3).
  *
  * An app opens a session on a radio, one per radio and as many radios as
  * the board has at once. It describes the signal, not the chip: a
@@ -14,6 +14,12 @@
  * reads records from it on its own task. No app code runs on the radio task,
  * so a slow app loses records -- counted -- and never stalls the radio. A
  * session the app leaves open is closed when the app closes.
+ *
+ * IQ (API 1.3) is the co-processor's own receiver, 1850-2700 MHz: bursts of
+ * raw complex baseband, at once or at times on the co-processor's clock, for
+ * an app to do its own signal processing. While an IQ session is open the
+ * co-processor does nothing else -- no Remote ID, no Bluetooth scan -- and it
+ * does not open while the Wi-Fi station is on.
  *
  * Receive only. Every struct starts with `size`, which the caller sets to
  * sizeof the struct it was built with: a later API can add fields at the end.
@@ -34,6 +40,7 @@ typedef enum {
     OS_RF_CHIP_LR2021 = 1,
     OS_RF_CHIP_SX1262 = 2,
     OS_RF_CHIP_CC1101 = 3, /* on the keyboard accessory */
+    OS_RF_CHIP_C6 = 4,     /* the ESP32-C6 co-processor's Wi-Fi receiver: IQ only */
 } os_rf_chip_t;
 
 /* Receive modes: bits in os_rf_info_t.modes, one of them in a cfg. */
@@ -44,6 +51,8 @@ typedef enum {
     /* Whole frames of a protocol, checked by the radio or the firmware
      * (os_rf_proto_t). */
     OS_RF_FRAME = 1u << 1,
+    /* Bursts of complex baseband samples (API 1.3): OS_RF_REC_IQ. */
+    OS_RF_IQ = 1u << 2,
 } os_rf_mode_t;
 
 typedef enum {
@@ -72,6 +81,10 @@ typedef struct {
 } os_rf_band_t;
 
 #define OS_RF_BANDS_MAX 4
+#define OS_RF_IQ_RATES_MAX 4
+/* os_rf_cfg_t.iq_gain: the receiver's own AGC, which settles on whatever is
+ * strongest in each burst. */
+#define OS_RF_IQ_GAIN_AGC 0
 
 typedef struct {
     uint32_t size;          /* the caller sets sizeof(os_rf_info_t) */
@@ -96,8 +109,21 @@ typedef struct {
     bool on_accessory;      /* goes away when the keyboard is pulled */
     /* The os_chip_t (os_svc.h) this radio is: an app claims it with
      * os_chip_claim() while its session is open, so the status bar shows
-     * who holds the chip. */
+     * who holds the chip. -1: nothing to claim (the co-processor). */
     int os_chip;
+
+    /* IQ (API 1.3) */
+    uint8_t iq_rate_count;
+    uint32_t iq_rate_hz[OS_RF_IQ_RATES_MAX]; /* samples a second, fastest first */
+    /* How far either side of the centre each rate's filter is flat; past it
+     * the response falls and, further out, what is outside folds in. */
+    uint32_t iq_flat_hz[OS_RF_IQ_RATES_MAX];
+    uint32_t iq_samples_max;   /* in one burst */
+    /* Up to this many a session starts at once; more restarts the
+     * co-processor first (about 2 s) for the RAM a longer burst needs. */
+    uint32_t iq_samples_quick;
+    uint8_t iq_gain_max;       /* a fixed gain index 1..this, or OS_RF_IQ_GAIN_AGC */
+    uint32_t iq_clock_hz;      /* the clock of os_rf_rec_t.iq_t and iq_period_ticks */
 } os_rf_info_t;
 
 /* The radios here now, in a stable order; the CC1101 only while the keyboard
@@ -127,7 +153,17 @@ typedef struct {
     os_rf_proto_t proto;
     uint8_t proto_mode;     /* wM-Bus: an os_rf_wmbus_mode_t */
 
-    uint32_t ring_bytes;    /* the session's buffer; 0 = 64 KiB, at most 1 MiB */
+    uint32_t ring_bytes;    /* the session's buffer; 0 = 64 KiB (IQ: four bursts), at most 1 MiB */
+
+    /* IQ (API 1.3). freq_hz is the centre, to the kHz. */
+    uint32_t iq_rate_hz;    /* one of info.iq_rate_hz */
+    uint32_t iq_samples;    /* in each burst, 1..info.iq_samples_max */
+    /* 0: each burst as soon as the last was read out. Otherwise a burst every
+     * this many ticks of info.iq_clock_hz on the co-processor's clock, the
+     * first as soon as it can (or at os_rf_iq_at()); a burst whose time has
+     * gone by is not taken late but counted in os_rf_rec_t.lost. */
+    uint32_t iq_period_ticks;
+    uint8_t iq_gain;        /* OS_RF_IQ_GAIN_AGC, or a fixed index 1..info.iq_gain_max */
 } os_rf_cfg_t;
 
 typedef enum {
@@ -145,6 +181,9 @@ typedef enum {
     OS_RF_E_ARG,         /* a NULL pointer, a size too small, a bad ring size */
     OS_RF_E_NO_MEMORY,
     OS_RF_E_FAILED,      /* the radio refused a command */
+    OS_RF_E_RATE,        /* IQ: not one of info.iq_rate_hz */
+    OS_RF_E_SAMPLES,     /* IQ: 0, past info.iq_samples_max, or more than the ring holds */
+    OS_RF_E_GAIN,        /* IQ: past info.iq_gain_max */
 } os_rf_err_t;
 
 typedef struct os_rf_session os_rf_session_t;
@@ -154,8 +193,17 @@ typedef struct os_rf_session os_rf_session_t;
  * receivers give way first (up to ~2 s), and the first record, STARTED or
  * STOPPED, says how it went. Safe from the LVGL task. */
 os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out);
-/* Another frequency, same everything else: the radio restarts on it. */
+/* Another frequency, same everything else: the radio restarts on it. IQ: the
+ * next burst is taken on it (a retune costs it about 3 ms). */
 os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz);
+/* IQ (API 1.3): the next burst starts when the co-processor's clock reads
+ * iq_t, and with iq_period_ticks those after it follow every period from
+ * there -- an app that found where a frame starts in one burst lines the
+ * next ones up on it. A time ahead is waited for (up to two minutes: the
+ * clock wraps every 268 s); one already gone is counted lost. A burst takes
+ * about 25-45 ms to read out, so bursts closer together than that are lost
+ * too. OS_RF_E_MODE on a session that is not IQ. */
+os_rf_err_t os_rf_iq_at(os_rf_session_t *s, uint32_t iq_t);
 /* Stops, gives the radio back and frees the ring; records not read are lost.
  * Waits for the radio task, a few milliseconds. NULL is ignored. */
 void os_rf_close(os_rf_session_t *s);
@@ -170,6 +218,11 @@ typedef enum {
      * All bits set: the LR2021's modem found the length bad. The firmware's
      * decoder drops a frame whose first block fails: noise. */
     OS_RF_REC_FRAME = 2,
+    /* IQ: iq_samples complex samples, int16 I then Q for each, ten bits of
+     * range (-512..512), the spectrum the right way up (a carrier above the
+     * centre turns positive). Not corrected: the converter's DC offset (tens
+     * of counts on V1) and the LO's leak are in it. */
+    OS_RF_REC_IQ = 3,
     OS_RF_REC_STARTED = 16, /* no payload: the radio is receiving at freq_hz */
     OS_RF_REC_STOPPED = 17, /* no payload: it stopped; status is an os_rf_err_t */
 } os_rf_rec_type_t;
@@ -186,6 +239,14 @@ typedef struct {
     uint32_t lost;          /* records dropped just before this one: the ring was full */
     uint32_t crc_bad;       /* FRAME */
     uint8_t proto_mode;     /* FRAME wM-Bus: OS_RF_WMBUS_T1 or _C1, the mode it came in */
+
+    /* IQ (API 1.3). `lost` counts bursts: not read in time, or whose time
+     * had gone by. t_us is when the P4 had it, tens of ms after the air. */
+    uint32_t iq_t;          /* the co-processor's clock at the trigger, info.iq_clock_hz */
+    uint32_t iq_rate_hz;
+    uint8_t iq_gain_min;    /* the gain index over the burst: two that differ */
+    uint8_t iq_gain_max;    /* mean the AGC moved during it */
+    uint16_t iq_clipped;    /* samples at the converter's limit */
 } os_rf_rec_t;
 
 /* The next record: its header in *rec and up to cap bytes of its payload in

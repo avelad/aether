@@ -339,8 +339,9 @@ typedef enum {
      *
      * CAPTURE: + rid_link_sdr_req_t (RID_LINK_SDR_REQ_LEN bytes). The
      * co-processor tunes, waits for the synthesiser, copies up to
-     * RID_LINK_SDR_SAMPLES_MAX I/Q pairs into its own RAM in one burst and
-     * answers rid_link_sdr_cap_t. READ: + offset(2) + count(2), samples of
+     * RID_LINK_SDR_SAMPLES_MAX I/Q pairs (RID_LINK_SDR_SAMPLES_LONG in the
+     * long mode) into its own RAM in one burst, at once or at a time on its
+     * clock, and answers rid_link_sdr_cap_t. READ: + offset(2) + count(2), samples of
      * that capture; the RSP carries them packed (rid_link_sdr_pack()), at
      * most RID_LINK_SDR_READ_MAX a request. A capture stays readable until
      * the next one.
@@ -620,6 +621,10 @@ typedef enum {
  * peripheral every image has. Byte 28 of STATUS; absent (zero) from an image
  * older than the byte. */
 #define RID_LINK_FEAT_SDR 0x01
+/* Bursts up to RID_LINK_SDR_SAMPLES_LONG in the long mode, bursts at a time
+ * on the co-processor's clock (RID_LINK_SDR_AT), and the clock in every
+ * rid_link_sdr_cap_t. */
+#define RID_LINK_FEAT_SDR_LONG 0x02
 
 typedef struct {
     uint8_t chip;        /* rid_link_chip_t */
@@ -672,6 +677,17 @@ bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st
  * capacitor code, which sets how much of the rate is usable (ESPECTRO §10).
  * Neither is a free number, so both travel as what the chip takes. */
 #define RID_LINK_SDR_SAMPLES_MAX 4092u     /* 16 KiB of reserved RAM, less a guard */
+/* THE LONG MODE. MODE_SET with RID_LINK_MODE_SDR and this bit in its second
+ * byte, as the first MODE_SET after the co-processor boots: it keeps 64 KiB of
+ * the capture bank to itself, and a burst may be up to RID_LINK_SDR_SAMPLES_LONG
+ * (the engine's own limit, measured). Any other MODE_SET gives the extra 48 KiB
+ * to the heap for good, so the long mode needs a power cycle before it. Without
+ * RID_LINK_FEAT_SDR_LONG the bit is ignored. */
+#define RID_LINK_SDR_MODE_LONG 0x80u
+#define RID_LINK_SDR_SAMPLES_LONG 16384u
+/* The clock bursts are timed on: the co-processor's system timer, 16 MHz,
+ * wrapping every 268 s. At 16 MS/s one tick is one sample. */
+#define RID_LINK_SDR_CLOCK_HZ 16000000u
 #define RID_LINK_SDR_MIN_KHZ 1850000u      /* the LO divider's low end, measured */
 #define RID_LINK_SDR_MAX_KHZ 2920000u      /* the last LO that delivers anything */
 
@@ -692,18 +708,34 @@ typedef struct {
     uint8_t rate;        /* rid_link_sdr_rate_t */
     uint8_t filter;      /* 0..RID_LINK_SDR_FILTER_MAX, or _CAL */
     uint8_t gain;        /* a receiver gain index, or _AGC */
-    uint16_t n;          /* samples, 1..RID_LINK_SDR_SAMPLES_MAX */
+    uint16_t n;          /* samples, 1..RID_LINK_SDR_SAMPLES_MAX (_LONG in the long mode) */
+    uint8_t flags;       /* RID_LINK_SDR_AT */
+    uint32_t at;         /* RID_LINK_SDR_AT: the trigger's time on the clock */
 } rid_link_sdr_req_t;
 
-#define RID_LINK_SDR_REQ_LEN 9
+/* Trigger the burst when the clock reads `at`, not as soon as it is tuned. A
+ * time already past is not captured late: the answer has RID_LINK_SDR_MISSED
+ * and no samples. One more than RID_LINK_SDR_AT_AHEAD_MAX ticks ahead is not
+ * waited for either: RID_LINK_SDR_EARLY, so a request never holds the link
+ * longer than that. Both answers carry the clock (`now`). */
+#define RID_LINK_SDR_AT 0x01
+#define RID_LINK_SDR_AT_AHEAD_MAX (RID_LINK_SDR_CLOCK_HZ / 2u)
+
+/* 9 is the SHORTEST request accepted, as an older P4 sends it: flags and `at`
+ * read as zero. An older co-processor reads the first 9 bytes of a longer one. */
+#define RID_LINK_SDR_REQ_MIN 9
+#define RID_LINK_SDR_REQ_LEN 14
 
 size_t rid_link_sdr_req_encode(const rid_link_sdr_req_t *r, uint8_t *out, size_t cap);
-/* False for a length, a rate or a count it does not know; the range of the
- * frequency is the co-processor's to judge. */
+/* False for a length, a rate or a count it does not know (above
+ * RID_LINK_SDR_SAMPLES_LONG); the range of the frequency and whether the count
+ * fits the mode are the co-processor's to judge. */
 bool rid_link_sdr_req_decode(const uint8_t *in, size_t len, rid_link_sdr_req_t *r);
 
 #define RID_LINK_SDR_DIVIDED  0x01  /* tuned through the 5/6 LO divider */
 #define RID_LINK_SDR_COMPLETE 0x02  /* the radio said the copy finished */
+#define RID_LINK_SDR_MISSED   0x04  /* RID_LINK_SDR_AT, already past: no burst */
+#define RID_LINK_SDR_EARLY    0x08  /* RID_LINK_SDR_AT, too far ahead: no burst */
 
 typedef struct {
     uint32_t lo_khz;     /* the frequency actually tuned */
@@ -715,9 +747,14 @@ typedef struct {
     uint16_t clipped;    /* samples at the converter's limit */
     uint16_t burst_us;   /* how long the copy took */
     uint8_t filter;      /* the code in force */
+    uint32_t t_trig;     /* the clock when the burst was triggered */
+    uint32_t now;        /* the clock when the answer was made */
 } rid_link_sdr_cap_t;
 
-#define RID_LINK_SDR_CAP_LEN 15
+/* 15 is the SHORTEST answer accepted, an older co-processor's: t_trig and now
+ * read as zero. */
+#define RID_LINK_SDR_CAP_MIN 15
+#define RID_LINK_SDR_CAP_LEN 23
 
 size_t rid_link_sdr_cap_encode(const rid_link_sdr_cap_t *c, uint8_t *out, size_t cap);
 bool rid_link_sdr_cap_decode(const uint8_t *in, size_t len, rid_link_sdr_cap_t *c);

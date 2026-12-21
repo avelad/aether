@@ -789,3 +789,37 @@ Options adds **capture width** (40 / 20 / 10 MHz) and **range**: the whole
 1850–2700 MHz in 2 MHz steps, or the ISM band, the 2100 MHz (B1) or 2600 MHz
 (B7) downlink in 250 kHz steps. Either change restarts the band. The source is
 offered where the co-processor can capture — the C6; the C5 is owed (ROADMAP).
+
+### 10.5 Raw bursts for apps
+
+Apps get the bursts themselves through `os_rf.h`'s IQ mode
+([RADIO §5](../RADIO.md)), on the same requests: `svc_sdr_iq_*` holds the
+link and the mode for the session, and the sweep cannot start meanwhile.
+What the bursts can be, measured on V1 with a probe of those requests:
+
+- **16 384 samples is the engine's limit**: 1.024 ms at 16 MS/s, 410 µs at
+  40, 205 µs at 80. Asked for 24 000 or 32 767 it never reports the copy
+  done. It writes exactly the words asked for: a sentinel past them stays.
+- **A longer burst needs RAM the scanner uses.** The image keeps 64 KiB of
+  the bank from boot and gives 48 of it to the heap at the first mode
+  change, unless that change asks for the long capture
+  (`RID_LINK_SDR_MODE_LONG`), which is therefore entered after a power cycle:
+  1.6 s of boot and 0.5 s for the mode. 92 KB of heap stay free in it;
+  233 KB in the quiet mode once the 48 KiB are given back.
+- **Readout**: a 16 384-sample burst and its reads take 43–46 ms.
+- **Timed triggers** run on the system timer (16 MHz), not the CPU's cycle
+  counter, which stops in WFI. The request waits until 300 µs before its
+  time with interrupts on, then spins with them off: the trigger lands 15–29
+  ticks after it. A burst with the same centre, rate, filter and gain as the
+  last skips the retune and its 3 ms settle.
+- **Checked against a real cell.** A B1 LTE cell at 2147.6 MHz (PCI 152,
+  15 MHz): its PSS phase across 2 s of timed bursts fits a straight line
+  (0.97 ppm between the two clocks) to 0.16–0.32 samples, and its MIB
+  decodes off-board (CRC good, 2 ports) from two bursts 11 × 100.9 ms apart
+  with SFN 138 and 249 -- the 111 frames between them. On the board, bursts
+  every 55 ms after a PSS found by correlation landed it where predicted,
+  SF0 and SF5 alternating; the DCI of the cell's SIB1 (SI-RNTI) decoded from
+  them with its CRC good. The SIB1 itself did not decode: its PRBs sit at
+  −6.75 MHz, past this view's flat ±5 MHz, and the off-board turbo decoder
+  was never checked against a known vector, so which of the two is not
+  established.
