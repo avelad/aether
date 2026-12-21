@@ -4,8 +4,9 @@
 A scratch card gets development directories -- probe (leaks a timer, a task,
 a block, a file and a top-layer object, and checks its data file and NVS),
 missing (imports a name outside the API), newer (asks for API 1.9), older,
-crasher, 2048 (played by swipes) and Walkie (its NVS settings moved to the
-card), built from apps/ -- and three packages: signed
+crasher, 2048 (played by swipes), the cheat sheets, Walkie (its NVS settings
+moved to the card) and wM-Bus (the simulated meters, on the LR2021), built
+from apps/ -- and three packages: signed
 (by a key the simulator is told to trust), tampered (one byte of its code
 changed after signing) and stranger (signed by a key it does not trust). A second run leaves the "opening" mark for
 crasher with a panic reset reason, as a crash while opening it would, and
@@ -47,14 +48,14 @@ for panel in ('tft', 'amoled'):
             m = dict(manifest, id=app, api=api, name={'en': name, 'es': 'Sonda' if app == 'probe' else name})
             (d / 'manifest.json').write_text(json.dumps(m))
             shutil.copy(probe / 'icon.png', d / 'icon.png')
-        # 2048 and Walkie, as published: their own sources, strings and
-        # manifests.
-        for app in ('2048', 'cheatsheets', 'walkie'):
+        # The published apps: their own sources, strings, manifests and APIs.
+        for app in ('2048', 'cheatsheets', 'walkie', 'wmbus'):
             d = card / 'apps' / app
             d.mkdir(parents=True)
+            api = json.loads((root / 'apps' / app / 'manifest.json').read_text())['api']
             subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
                             *sorted(str(p) for p in (root / 'apps' / app / 'src').glob('*.c')),
-                            '--i18n', str(root / 'apps' / app / 'i18n'), '--api', '1.1'], cwd=root, check=True)
+                            '--i18n', str(root / 'apps' / app / 'i18n'), '--api', api], cwd=root, check=True)
             for f in ('manifest.json', 'icon.png'):
                 shutil.copy(root / 'apps' / app / f, d / f)
         trusted, stranger = os.urandom(32), os.urandom(32)

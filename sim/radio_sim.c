@@ -6,17 +6,19 @@
  *
  * Each chip receives on its own, so two sessions run at once as on a board.
  *
- * FRAME wM-Bus hears one made-up water meter every two seconds: Kamstrup's
- * manufacturer code, id 12345678, a volume register that counts up, and every
- * fifth frame with a bad CRC in its second block, so an app's filter has
- * something to throw away. A PACKET receiver waiting for 0x543D -- what
- * os_rf sets up for wM-Bus on the SX1262 and the CC1101 -- hears the same
- * meter on the wire, C1 format A and T1 in turn, for os_rf's decoder (255
- * bytes at 100 kbps after 0x543D is taken to be that). Any
- * other PACKET hears `length` pseudo-random bytes every three seconds
- * (AETHER_SIM_RF_MS sets another period) -- what a short sync word catches
- * out of noise, which the boards do too (docs/RADIO.md). Nothing here is a
- * real meter's data.
+ * FRAME wM-Bus hears a meter every two seconds, in turn from a set: a
+ * made-up water meter (Kamstrup's manufacturer code, id 12345678, a volume
+ * register that counts up) and telegrams from wmbusmeters' public test suite
+ * (GPL-3) -- a Techem Compact V, a plain OMS water meter, AES mode 5 and
+ * mode 7 frames and an ELL-encrypted Kamstrup -- so an app sees each layout
+ * and each kind of encryption. Every fifth frame has a bad CRC in its second
+ * block, so an app's filter has something to throw away. A PACKET receiver
+ * waiting for 0x543D -- what os_rf sets up for wM-Bus on the SX1262 and the
+ * CC1101 -- hears the same meters on the wire, C1 format A and T1 in turn,
+ * for os_rf's decoder (255 bytes at 100 kbps after 0x543D is taken to be
+ * that). Any other PACKET hears `length` pseudo-random bytes every three
+ * seconds (AETHER_SIM_RF_MS sets another period) -- what a short sync word
+ * catches out of noise, which the boards do too (docs/RADIO.md).
  */
 #include <limits.h>
 #include <stdlib.h>
@@ -25,6 +27,7 @@
 #include "board.h"
 #include "board_radio.h"
 #include "board_radio_calc.h"
+#include "board_sim.h"
 #include "esp_timer.h"
 #include "os_rf_wmbus.h"
 
@@ -86,9 +89,66 @@ board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radi
     return BOARD_RADIO_OK;
 }
 
+/* wmbusmeters' test telegrams, from their L field: a Techem Compact V
+ * (compact5.xmq), a Sensus iPERL (iperl.xmq), an Apator in AES mode 5 under
+ * the all-zero key and a Kamstrup under ELL AES-CTR
+ * (simulations/serial_aes.msg), a Diehl mode 7 behind an AFL with a CMAC
+ * (xeeny.xmq) and a Diehl Aerius with dates (aerius.xmq). */
+static const char *const SIM_TELEGRAMS[] = {
+    "3d446850221471414543a100ff32406002c8cd0000019f81071f68e001072c0c9106642075B5a6ac6ad229e993376aa7d10e1e5c60"
+    "c1050000000056fed3",
+    "1E44AE4C9956341268077A360010002F2F0413181E0000023B00002F2F2F2F",
+    "6e4401068888888805077a85006085bc2630713819512eb4cd87fba554fb43f67cf9654a68ee8e194088160df752e716238292e8af"
+    "1ac20986202ee561d743602466915e42f1105d9c6782a54504e4f099e65a7656b930c73a30775122d2fdf074b5035cfaa7e0050bf32"
+    "faae03a77",
+    "4344A560190000000237_8C2080900F002C25265B0000F1D5D79F_DD106B1B7A8020200710671E3B8F9E17_67A5D00A8105A70B6E7134"
+    "88867AE396_3AA200536119DEBF3C7B",
+    "2A442D2C998734761B168D2091D37CAC21E1D68CDAFFCD3DC452BD802913FF7B1706CA9E355D6C2701CC24",
+    "2E44A5119870659930037A060020052F2F0C933E842784060A3B00000A5A5901C4016D3B37DF2CCC01933E24032606",
+};
+#define SIM_METERS (1u + sizeof SIM_TELEGRAMS / sizeof SIM_TELEGRAMS[0])
+
+static int nibble(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+/* A telegram's bytes after its L field. */
+static uint16_t telegram(const char *hex, uint8_t *f)
+{
+    uint16_t n = 0;
+    bool l_seen = false;
+    for (const char *p = hex; p[0] && p[1];) {
+        const int hi = nibble(p[0]);
+        if (hi < 0) {
+            p++;
+            continue;
+        }
+        const uint8_t b = (uint8_t)(hi << 4 | nibble(p[1]));
+        p += 2;
+        if (l_seen) {
+            f[n++] = b;
+        }
+        l_seen = true;
+    }
+    return n;
+}
+
 /* The frame from its C field, as the LR2021's modem hands it over. */
 static uint16_t wmbus_frame(uint8_t *f, uint32_t seq)
 {
+    if (seq % SIM_METERS != 0) {
+        return telegram(SIM_TELEGRAMS[seq % SIM_METERS - 1], f);
+    }
     const uint32_t litres = 123456u + seq * 7u;
     const uint8_t v[] = {
         0x44,                   /* C: SND_NR */
@@ -103,11 +163,25 @@ static uint16_t wmbus_frame(uint8_t *f, uint32_t seq)
     return (uint16_t)sizeof v;
 }
 
+bool board_sim_wmbus_ours(const uint8_t *f, size_t n)
+{
+    uint8_t want[256];
+    for (uint32_t i = 0; i < SIM_METERS; i++) {
+        const uint16_t len = wmbus_frame(want, i);
+        /* The made-up meter's register counts: its header is what it is. */
+        const size_t same = i == 0 ? 12 : len;
+        if (n == len && memcmp(f, want, same) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The frame on the wire in format A: L, then blocks of 10 and 16 bytes,
  * each with its CRC (EN 13757-4). */
 static size_t wmbus_wire(const uint8_t *frame, size_t n, uint8_t *w)
 {
-    uint8_t all[64];
+    uint8_t all[256];
     all[0] = (uint8_t)n;
     memcpy(all + 1, frame, n);
     size_t at = 0;
@@ -177,11 +251,15 @@ board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink 
         p.crc_bad = r->seq % 5u == 4u ? 0x2u : 0u;
         r->next_us = now + 2000000;
     } else if (wmbus_sync(&r->cfg)) {
-        uint8_t frame[32];
-        uint8_t wire[64];
-        const size_t wn = wmbus_wire(frame, wmbus_frame(frame, r->seq), wire);
+        uint8_t frame[256];
+        uint8_t wire[300];
+        const uint16_t fn = wmbus_frame(frame, r->seq);
+        const size_t wn = wmbus_wire(frame, fn, wire);
         if (r->seq % 5u == 4u) {
-            wire[14] ^= 0x40; /* the second block's CRC fails */
+            /* The second block's CRC fails: its first byte, after the
+             * block's data (L + fn bytes, 10 of them in block 0). */
+            const size_t data1 = fn + 1u - 10u < 16u ? fn + 1u - 10u : 16u;
+            wire[12 + data1] ^= 0x40;
         }
         memset(r->buf, 0x55, r->cfg.length);
         if (r->seq % 2u == 0) {

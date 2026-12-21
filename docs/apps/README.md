@@ -60,9 +60,10 @@ of board, radio and accessory carries is the table in the
 | 25 | [2048](#2048) | microSD (an external app) |
 | 26 | [Cheat sheets](#cheat-sheets) | microSD (an external app) |
 | 27 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
-| 28 | [Updates](#updates) | — |
-| 29 | [Settings](#settings) | — |
-| 30 | [Power](#power) | — |
+| 28 | [wM-Bus](#wm-bus) | microSD (an external app); a radio with wM-Bus |
+| 29 | [Updates](#updates) | — |
+| 30 | [Settings](#settings) | — |
+| 31 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -962,6 +963,38 @@ AIR; V2/AIR radio and audio paths are built, with hardware checks owed.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
 [WALKIE.md](WALKIE.md).
+
+## wM-Bus
+
+The water, heat, gas and electricity meters around you on 868.95 MHz
+(wireless M-Bus T1 and C1), as an external app. It only listens.
+
+**What it does**
+- Lists every meter heard: what it measures, maker, number, mode, signal and
+  whether it is readable, encrypted, opened with your key or so far heard
+  only with errors.
+- Shows a meter's readings (OMS records, or a Techem Compact V's two
+  periods), its message counter, frame count, interval, layers and last frame.
+- Opens AES mode 5, mode 7 (with its CMAC checked) and the ELL's AES-CTR with
+  keys from `/sdcard/appdata/wmbus/keys.txt`, and says when a key is wrong.
+- Listens with the keyboard's CC1101 (T1 and C1, Meshtastic carries on), the
+  SX1262 (T1 and C1) or the LR2021 (one mode, or both in turns), and with the
+  CC1101 and the LoRa chip at once if asked.
+
+**What it does not do**
+- Type a key on the device or log readings: the app API has no keyboard and
+  no wall clock.
+- Read manufacturers' own layouts other than the Compact V (Apator 162, for
+  one): those meters are listed with their frames.
+- Send anything.
+
+**Needs** the card and a radio with wM-Bus: the LoRa chip on every board, or
+the keyboard accessory's CC1101. The LoRa chip pauses Meshtastic while it
+listens.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[WMBUS.md](WMBUS.md).
 
 ## Store
 

@@ -1,0 +1,1332 @@
+/*
+ * wM-Bus — the utility meters around you, heard on 868.95 MHz
+ * (docs/apps/WMBUS.md). An external app: built from apps/wmbus/ and loaded
+ * from the microSD (docs/apps/EXTERNAL-APPS.md).
+ *
+ * The radio is os_rf.h's FRAME wM-Bus. The keyboard's CC1101 and V1's SX1262
+ * hear T1 and C1 at once; the LR2021's modem one of them at a time, so on a
+ * board with only the LR2021 the person picks C1, T1 or both in turns. With
+ * the CC1101 attached it does the listening, Meshtastic carries on, and the
+ * LoRa chip can be added beside it. Sessions are read from an lv_timer with
+ * a zero timeout (os_rf_read allows it on the LVGL task); a frame is a few
+ * hundred bytes every few seconds, and taking it apart is microseconds.
+ *
+ * Frames are taken apart by wm_frame.c; keys come from keys.txt in the app's
+ * directory on the card. Nothing is sent: the app only listens.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "aether/app.h"
+#include "aether_font.h"
+#include "esp_timer.h"
+#include "lvgl.h"
+#include "os_appdata.h"
+#include "os_i18n.h"
+#include "os_metrics.h"
+#include "os_rf.h"
+#include "os_svc.h"
+#include "wm_frame.h"
+
+#include "wmbus_i18n_T.inc"
+
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
+
+#define C_CARD   0x161b22
+#define C_BTN    0x26303b
+#define C_TEXT   0xe6edf3
+#define C_DIM    0x9da7b3
+#define C_ACCENT 0x3fb6e8
+#define C_DARK   0x04141c
+#define C_GOOD   0x31d35a
+#define C_WARN   0xffb020
+#define C_BAD    0xff7c8a
+
+#define OWNER        "wmbus"
+#define METERS_MAX   64
+#define FRAMES_MAX   40
+#define KEYS_MAX     32
+#define SESSIONS_MAX 2
+#define ALT_US       (30 * 1000000LL) /* the LR2021 switches modes this often */
+#define TICK_MS      200
+
+/* ------------------------------------------------------------------ state */
+
+typedef struct {
+    uint16_t m;          /* link layer: who sent it */
+    uint8_t a[6];
+    uint8_t mode;        /* OS_RF_WMBUS_T1 or _C1, the last frame's */
+    int16_t rssi_x2;
+    uint8_t lqi;
+    uint32_t frames;
+    uint32_t crc_bad;    /* transmissions no copy of which passed every CRC */
+    bool last_bad;       /* the last transmission's, so far */
+    bool good;           /* a frame with every block's CRC good has come */
+    int64_t first_us, last_us;
+    uint16_t len;
+    uint8_t raw[WM_FRAME_MAX]; /* the last frame, from C */
+    wm_frame_t f;              /* the last frame, taken apart */
+} meter_t;
+
+typedef struct {
+    int64_t t_us;
+    uint8_t mode;
+    int16_t rssi_x2;
+    uint32_t crc_bad;
+    uint16_t len;
+    uint8_t raw[WM_FRAME_MAX];
+} heard_t;
+
+typedef struct {
+    os_rf_session_t *s;
+    int index;
+    os_rf_info_t info;
+    uint8_t mode;         /* what it was opened for */
+    int64_t opened_us;
+    os_rf_err_t err;      /* the last open's answer */
+} sess_t;
+
+enum { TAB_METERS, TAB_FRAMES, TAB_KEYS };
+enum { LR_C1, LR_T1, LR_ALT };
+
+static meter_t *s_meters; /* METERS_MAX, from the heap */
+static int s_meter_count;
+static heard_t *s_heard;  /* FRAMES_MAX, a ring, newest at s_heard_head - 1 */
+static int s_heard_head, s_heard_count;
+static wm_key_t s_keys[KEYS_MAX];
+static int s_key_count;
+
+static sess_t s_sess[SESSIONS_MAX];
+static int s_sess_count;
+static int s_radio_count;  /* os_rf_count() when the plan was made */
+static int64_t s_replan_us;
+
+static int s_lr_mode = LR_ALT;
+static bool s_also_lora;
+
+static lv_obj_t *s_root;
+static lv_timer_t *s_tick;
+static bool s_pending;
+static bool s_wide;
+static int s_tab = TAB_METERS;
+static int s_detail = -1;  /* the meter open, or -1 for the tabs */
+static bool s_dirty;       /* the screen's structure changed */
+static int64_t s_last_render_us;
+
+/* Labels updated in place each second. */
+static lv_obj_t *s_status;
+static lv_obj_t *s_row_sub[METERS_MAX];
+static lv_obj_t *s_row_rssi[METERS_MAX];
+
+/* -------------------------------------------------------------- settings */
+
+#define SETTINGS_FILE    "settings"
+#define SETTINGS_VERSION 1
+#define KEYS_FILE        "keys.txt"
+
+static void settings_load(void)
+{
+    uint8_t b[3];
+    if (os_appdata_read(SETTINGS_FILE, b, sizeof b) == (int)sizeof b && b[0] == SETTINGS_VERSION) {
+        if (b[1] <= LR_ALT) {
+            s_lr_mode = b[1];
+        }
+        s_also_lora = b[2] != 0;
+    }
+}
+
+static void settings_save(void)
+{
+    const uint8_t b[3] = {SETTINGS_VERSION, (uint8_t)s_lr_mode, (uint8_t)s_also_lora};
+    os_appdata_write(SETTINGS_FILE, b, sizeof b);
+}
+
+static void keys_load(void)
+{
+    s_key_count = 0;
+    char path[160];
+    if (os_appdata_path(KEYS_FILE, path, sizeof path) < 0) {
+        return;
+    }
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        return;
+    }
+    char *text = malloc(8192);
+    if (text) {
+        const size_t n = fread(text, 1, 8191, fp);
+        text[n] = '\0';
+        s_key_count = wm_keys_parse(text, s_keys, KEYS_MAX);
+        free(text);
+    }
+    fclose(fp);
+}
+
+static const uint8_t *key_for(const uint8_t *a)
+{
+    for (int i = 0; i < s_key_count; i++) {
+        if (memcmp(s_keys[i].id, a, 4) == 0) {
+            return s_keys[i].key;
+        }
+    }
+    return NULL;
+}
+
+/* The frame taken apart with the key for its meter, if there is one. */
+static void take_apart(const uint8_t *raw, size_t len, wm_frame_t *f)
+{
+    wm_frame_parse(raw, len, NULL, f);
+    uint16_t m;
+    const uint8_t *a;
+    wm_meter_address(f, &m, &a);
+    const uint8_t *key = key_for(a);
+    if (!key) {
+        key = key_for(f->a);
+    }
+    if (key && f->sec != WM_PLAIN) {
+        wm_frame_parse(raw, len, key, f);
+    }
+}
+
+/* -------------------------------------------------------------- formatting */
+
+/* v with `dec` decimals, trailing zeros dropped, the language's decimal mark. */
+static void fmt_num(double v, int dec, char *out, size_t cap)
+{
+    int64_t scale = 1;
+    for (int i = 0; i < dec; i++) {
+        scale *= 10;
+    }
+    const bool neg = v < 0;
+    const int64_t x = (int64_t)((neg ? -v : v) * (double)scale + 0.5);
+    const int64_t whole = x / scale;
+    int64_t frac = x % scale;
+    int fd = dec;
+    while (fd > 0 && frac % 10 == 0) {
+        frac /= 10;
+        fd--;
+    }
+    if (fd == 0) {
+        snprintf(out, cap, "%s%lld", neg ? "-" : "", (long long)whole);
+    } else {
+        snprintf(out, cap, "%s%lld%c%0*lld", neg ? "-" : "", (long long)whole,
+            os_i18n_lang() == OS_LANG_EN ? '.' : ',', fd, (long long)frac);
+    }
+}
+
+static void fmt_ago(int64_t us, char *out, size_t cap)
+{
+    const int64_t s = (esp_timer_get_time() - us) / 1000000;
+    if (s < 60) {
+        snprintf(out, cap, T(T_AGO_S), (int)s);
+    } else if (s < 3600) {
+        snprintf(out, cap, T(T_AGO_M), (int)(s / 60));
+    } else {
+        snprintf(out, cap, T(T_AGO_H), (int)(s / 3600));
+    }
+}
+
+static void fmt_rssi(int16_t x2, char *out, size_t cap)
+{
+    char n[16];
+    fmt_num(x2 / 2.0, 1, n, sizeof n);
+    snprintf(out, cap, "%s dBm", n);
+}
+
+static const char *mode_name(uint8_t mode)
+{
+    return mode == OS_RF_WMBUS_T1 ? "T1" : "C1";
+}
+
+static const int MEDIUM_T[WM_MEDIUM_COUNT] = {
+    T_M_OTHER, T_M_ELECTRICITY, T_M_GAS, T_M_HEAT, T_M_WARM_WATER, T_M_WATER,
+    T_M_HCA, T_M_COOLING, T_M_SMOKE, T_M_CONVERTER, T_M_REPEATER, T_M_SENSOR,
+};
+
+static const uint32_t MEDIUM_C[WM_MEDIUM_COUNT] = {
+    0x7d8896, 0xf5c542, 0xff8a65, 0xff6b4a, 0xff9f43, 0x3fb6e8,
+    0xd4537e, 0x6cc3ff, 0xbbbbbb, 0x9a8cff, 0x9a8cff, 0x31d35a,
+};
+
+static const struct {
+    char code[4];
+    const char *name;
+} MFCT[] = {
+    {"APA", "Apator"},      {"BMT", "BMETERS"},  {"DME", "Diehl"},     {"EFE", "Engelmann"},
+    {"ELS", "Elster"},      {"HYD", "Hydrometer"}, {"ITW", "Itron"},   {"KAM", "Kamstrup"},
+    {"LUG", "Landis+Gyr"},  {"QDS", "Qundis"},   {"SEN", "Sensus"},    {"SON", "Sontex"},
+    {"TCH", "Techem"},      {"ZRI", "Zenner"},   {"ZRM", "Zenner"},    {"IST", "ista"},
+    {"BHG", "Brunata"},     {"MAD", "Maddalena"}, {"WEH", "Wehrle"},   {"AMT", "Aquametro"},
+};
+
+static const char *mfct_name(uint16_t m, char code[4])
+{
+    wm_mfct(m, code);
+    for (size_t i = 0; i < sizeof MFCT / sizeof *MFCT; i++) {
+        if (strcmp(MFCT[i].code, code) == 0) {
+            return MFCT[i].name;
+        }
+    }
+    return code;
+}
+
+/* What the meter is: its own address when a converter carries it. */
+static wm_medium_t meter_medium(const meter_t *mt)
+{
+    uint16_t m;
+    const uint8_t *a;
+    wm_meter_address(&mt->f, &m, &a);
+    return wm_medium(m, a[5]);
+}
+
+typedef enum { ST_READABLE, ST_ENCRYPTED, ST_KEY_OK, ST_BAD_KEY, ST_UNKNOWN, ST_DAMAGED } state_t;
+
+static state_t meter_state(const meter_t *mt)
+{
+    const wm_frame_t *f = &mt->f;
+    if (!mt->good) {
+        return ST_DAMAGED;
+    }
+    switch (f->sec) {
+    case WM_ENCRYPTED:
+    case WM_UNSUPPORTED: return ST_ENCRYPTED;
+    case WM_BAD_KEY: return ST_BAD_KEY;
+    case WM_DECRYPTED: return ST_KEY_OK;
+    case WM_PLAIN:
+    default: return (f->compact5 || f->records) ? ST_READABLE : ST_UNKNOWN;
+    }
+}
+
+static const int STATE_T[] = {T_ST_READABLE, T_ST_ENCRYPTED, T_ST_KEY_OK, T_ST_BAD_KEY, T_ST_UNKNOWN, T_ST_DAMAGED};
+static const uint32_t STATE_C[] = {C_GOOD, C_WARN, C_GOOD, C_BAD, C_DIM, C_WARN};
+
+/* ------------------------------------------------------------------ radio */
+
+static void sess_close(sess_t *x)
+{
+    if (x->s) {
+        os_rf_close(x->s);
+        os_chip_release((os_chip_t)x->info.os_chip, OWNER);
+        x->s = NULL;
+    }
+}
+
+static void sess_open(sess_t *x, uint8_t mode)
+{
+    os_rf_cfg_t cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = sizeof cfg;
+    cfg.mode = OS_RF_FRAME;
+    cfg.proto = OS_RF_PROTO_WMBUS;
+    cfg.proto_mode = mode;
+    x->mode = mode;
+    x->err = os_rf_open(x->index, &cfg, &x->s);
+    if (x->err == OS_RF_OK) {
+        os_chip_claim((os_chip_t)x->info.os_chip, OWNER, false);
+        x->opened_us = esp_timer_get_time();
+    } else {
+        x->s = NULL;
+    }
+}
+
+static uint8_t mode_for(const os_rf_info_t *info)
+{
+    if (info->wmbus_modes & (1u << OS_RF_WMBUS_T1C1)) {
+        return OS_RF_WMBUS_T1C1;
+    }
+    return s_lr_mode == LR_T1 ? OS_RF_WMBUS_T1 : OS_RF_WMBUS_C1;
+}
+
+static void radios_stop(void)
+{
+    for (int i = 0; i < s_sess_count; i++) {
+        sess_close(&s_sess[i]);
+    }
+    s_sess_count = 0;
+}
+
+/* The CC1101 listens when it is here; the LoRa chip on its own when it is
+ * not, or beside it when the person asks. */
+static void radios_plan(void)
+{
+    radios_stop();
+    s_radio_count = os_rf_count();
+    int cc = -1;
+    int lora = -1;
+    os_rf_info_t info;
+    for (int i = 0; i < s_radio_count; i++) {
+        memset(&info, 0, sizeof info);
+        info.size = sizeof info;
+        if (!os_rf_info(i, &info) || !(info.protocols & (1u << OS_RF_PROTO_WMBUS))) {
+            continue;
+        }
+        if (info.chip == OS_RF_CHIP_CC1101) {
+            cc = i;
+        } else if (lora < 0) {
+            lora = i;
+        }
+    }
+    const int pick[SESSIONS_MAX] = {cc >= 0 ? cc : lora, cc >= 0 && s_also_lora ? lora : -1};
+    for (int k = 0; k < SESSIONS_MAX; k++) {
+        if (pick[k] < 0) {
+            continue;
+        }
+        sess_t *x = &s_sess[s_sess_count++];
+        memset(x, 0, sizeof *x);
+        x->index = pick[k];
+        x->info.size = sizeof x->info;
+        os_rf_info(pick[k], &x->info);
+        sess_open(x, mode_for(&x->info));
+    }
+}
+
+/* The LoRa chip, if the board has one, for the options. */
+static bool lora_info(os_rf_info_t *out)
+{
+    const int n = os_rf_count();
+    for (int i = 0; i < n; i++) {
+        memset(out, 0, sizeof *out);
+        out->size = sizeof *out;
+        if (os_rf_info(i, out) && out->chip != OS_RF_CHIP_CC1101) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool have_cc1101(void)
+{
+    os_rf_info_t info;
+    const int n = os_rf_count();
+    for (int i = 0; i < n; i++) {
+        memset(&info, 0, sizeof info);
+        info.size = sizeof info;
+        if (os_rf_info(i, &info) && info.chip == OS_RF_CHIP_CC1101) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static meter_t *meter_find(const uint8_t *raw, size_t len, bool *created)
+{
+    *created = false;
+    const uint16_t m = (uint16_t)(raw[1] | (raw[2] << 8));
+    for (int i = 0; i < s_meter_count; i++) {
+        if (s_meters[i].m == m && memcmp(s_meters[i].a, raw + 3, 6) == 0) {
+            return &s_meters[i];
+        }
+    }
+    if (s_meter_count >= METERS_MAX || len < 10) {
+        return NULL;
+    }
+    meter_t *mt = &s_meters[s_meter_count++];
+    memset(mt, 0, sizeof *mt);
+    mt->m = m;
+    memcpy(mt->a, raw + 3, 6);
+    *created = true;
+    return mt;
+}
+
+static void heard(const os_rf_rec_t *rec, const uint8_t *raw, size_t len)
+{
+    if (len < 10) {
+        return;
+    }
+    if (len > WM_FRAME_MAX) {
+        len = WM_FRAME_MAX;
+    }
+    heard_t *h = &s_heard[s_heard_head];
+    s_heard_head = (s_heard_head + 1) % FRAMES_MAX;
+    if (s_heard_count < FRAMES_MAX) {
+        s_heard_count++;
+    }
+    h->t_us = rec->t_us;
+    h->mode = rec->proto_mode;
+    h->rssi_x2 = rec->rssi_x2;
+    h->crc_bad = rec->crc_bad;
+    h->len = (uint16_t)len;
+    memcpy(h->raw, raw, len);
+
+    /* Its first block carries who sent it: failed, the address is noise
+     * and would list a meter that does not exist. */
+    if (rec->crc_bad & 1u) {
+        s_dirty = s_dirty || s_tab == TAB_FRAMES;
+        return;
+    }
+    bool created;
+    meter_t *mt = meter_find(raw, len, &created);
+    if (!mt) {
+        return;
+    }
+    /* Two radios hear one transmission a few ms apart, and a meter sends
+     * every few seconds at the most: within a second it is the same frame,
+     * counted once, its strongest copy's signal, its clean copy's bytes. */
+    const int64_t since = rec->t_us - mt->last_us;
+    const bool again = mt->frames > 0 && since < 1000000 && since > -1000000;
+    if (again) {
+        if (rec->rssi_x2 > mt->rssi_x2) {
+            mt->rssi_x2 = rec->rssi_x2;
+            mt->lqi = rec->lqi;
+        }
+        if (rec->crc_bad || !mt->last_bad) {
+            s_dirty = s_dirty || s_tab == TAB_FRAMES;
+            return;
+        }
+        mt->crc_bad--;
+        mt->last_bad = false;
+    } else {
+        mt->frames++;
+        mt->last_bad = rec->crc_bad != 0;
+        if (mt->last_bad) {
+            mt->crc_bad++;
+        }
+        if (!mt->first_us) {
+            mt->first_us = rec->t_us;
+        }
+        mt->last_us = rec->t_us;
+        mt->rssi_x2 = rec->rssi_x2;
+        mt->lqi = rec->lqi;
+    }
+    mt->mode = rec->proto_mode;
+    /* A frame with a bad block keeps the meter's last good reading; until
+     * one comes, the meter is what its first block says, and no reading. */
+    if (!rec->crc_bad) {
+        mt->good = true;
+    }
+    if (!rec->crc_bad || !mt->good) {
+        mt->len = (uint16_t)len;
+        memcpy(mt->raw, raw, len);
+        take_apart(mt->raw, mt->len, &mt->f);
+    }
+    if (!mt->good) {
+        memset(&mt->f, 0, sizeof mt->f);
+        mt->f.c = raw[0];
+        mt->f.m = mt->m;
+        memcpy(mt->f.a, mt->a, sizeof mt->a);
+    }
+    s_dirty = s_dirty || created || s_tab == TAB_FRAMES || s_detail == (int)(mt - s_meters);
+}
+
+static void radio_tick(void)
+{
+    static uint8_t buf[WM_FRAME_MAX + 16];
+    const int64_t now = esp_timer_get_time();
+    bool stopped = false;
+    for (int i = 0; i < s_sess_count; i++) {
+        sess_t *x = &s_sess[i];
+        for (int n = 0; x->s && n < 32; n++) {
+            os_rf_rec_t rec;
+            memset(&rec, 0, sizeof rec);
+            rec.size = sizeof rec;
+            if (!os_rf_read(x->s, &rec, buf, sizeof buf, 0)) {
+                break;
+            }
+            if (rec.type == OS_RF_REC_FRAME) {
+                heard(&rec, buf, rec.bytes < sizeof buf ? rec.bytes : sizeof buf);
+            } else if (rec.type == OS_RF_REC_STOPPED) {
+                sess_close(x);
+                x->err = (os_rf_err_t)rec.status;
+                stopped = true;
+            }
+        }
+        /* The LR2021's modem takes one mode: in turns, both. */
+        if (x->s && s_lr_mode == LR_ALT && !(x->info.wmbus_modes & (1u << OS_RF_WMBUS_T1C1)) &&
+            now - x->opened_us > ALT_US) {
+            const uint8_t next = x->mode == OS_RF_WMBUS_C1 ? OS_RF_WMBUS_T1 : OS_RF_WMBUS_C1;
+            sess_close(x);
+            sess_open(x, next);
+            s_dirty = true;
+        }
+    }
+    if (stopped && !s_replan_us) {
+        s_replan_us = now + 2000000;
+    }
+    if (os_rf_count() != s_radio_count && !s_replan_us) {
+        s_replan_us = now + 1000000; /* the keyboard came or went */
+    }
+    if (s_replan_us && now > s_replan_us) {
+        s_replan_us = 0;
+        radios_plan();
+        s_dirty = true;
+    }
+}
+
+/* ------------------------------------------------------------------ widgets */
+
+static lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(o, radius, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(o, false);
+    return o;
+}
+
+static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_label_set_text(l, s);
+    return l;
+}
+
+static lv_obj_t *wrap_text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
+{
+    lv_obj_t *l = text(parent, s, font, colour);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    return l;
+}
+
+/* A transparent container that lays its children out and takes no touches. */
+static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int gap)
+{
+    lv_obj_t *o = box(parent, 0, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_width(o, lv_pct(100));
+    lv_obj_set_height(o, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(o, flow);
+    lv_obj_set_style_pad_row(o, gap, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(o, gap, LV_PART_MAIN);
+    return o;
+}
+
+static lv_obj_t *card(lv_obj_t *parent)
+{
+    lv_obj_t *c = box(parent, C_CARD, 16);
+    lv_obj_set_clickable(c, false);
+    lv_obj_set_width(c, lv_pct(100));
+    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(c, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(c, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    return c;
+}
+
+static void group(lv_obj_t *parent, const char *s)
+{
+    lv_obj_t *l = text(parent, s, &aether_font_20, C_DIM);
+    lv_obj_set_style_pad_top(l, 16, LV_PART_MAIN);
+}
+
+typedef enum { A_TAB, A_METER, A_LRMODE, A_ALSO, A_RELOAD } action_t;
+
+#define ACT(a, v) ((void *)(uintptr_t)(((uintptr_t)(a) << 16) | (uintptr_t)(v)))
+
+static void act_cb(lv_event_t *e);
+
+static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bool active)
+{
+    lv_obj_t *c = lv_button_create(parent);
+    lv_obj_set_style_bg_color(c, lv_color_hex(active ? C_ACCENT : C_BTN), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(c, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_min_height(c, OS_CHIP_H, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(c, 24, LV_PART_MAIN);
+    lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
+    lv_obj_add_event_cb(c, act_cb, LV_EVENT_CLICKED, ACT(a, v));
+    lv_obj_center(text(c, label, &aether_font_26, active ? C_DARK : C_TEXT));
+    return c;
+}
+
+static lv_obj_t *chips(lv_obj_t *parent)
+{
+    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW_WRAP, OS_CHIP_GAP);
+    lv_obj_set_style_pad_ver(r, OS_CHIP_EXT, LV_PART_MAIN);
+    return r;
+}
+
+/* A label and its value, side by side. */
+static void pair(lv_obj_t *parent, const char *k, const char *v)
+{
+    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, 16);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    text(r, k, &aether_font_20, C_DIM);
+    lv_obj_t *l = text(r, v, &aether_font_26, C_TEXT);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_set_flex_grow(l, 1);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+}
+
+static lv_obj_t *scroller(lv_obj_t *parent)
+{
+    lv_obj_t *o = flex(parent, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    lv_obj_set_clickable(o, true);
+    lv_obj_set_scrollable(o, true);
+    lv_obj_set_scroll_dir(o, LV_DIR_VER);
+    lv_obj_set_flex_grow(o, 1);
+    lv_obj_set_height(o, lv_pct(100));
+    return o;
+}
+
+/* --------------------------------------------------------------- the texts */
+
+static void meter_title(const meter_t *mt, char *out, size_t cap)
+{
+    uint16_t m;
+    const uint8_t *a;
+    wm_meter_address(&mt->f, &m, &a);
+    char code[4];
+    const char *maker = mfct_name(m, code);
+    if (mt->f.compact5) {
+        snprintf(out, cap, "%s · Techem Compact V", T(MEDIUM_T[meter_medium(mt)]));
+    } else {
+        snprintf(out, cap, "%s · %s", T(MEDIUM_T[meter_medium(mt)]), maker);
+    }
+}
+
+/* "85695823 via TCH 10636364" or just the id. */
+static void meter_ids(const meter_t *mt, char *out, size_t cap)
+{
+    uint16_t m;
+    const uint8_t *a;
+    wm_meter_address(&mt->f, &m, &a);
+    char id[9];
+    wm_id_text(a, id);
+    if (mt->f.tpl_long && (m != mt->m || memcmp(a, mt->a, 4) != 0)) {
+        char code[4];
+        char link[9];
+        wm_mfct(mt->m, code);
+        wm_id_text(mt->a, link);
+        snprintf(out, cap, T(T_VIA), id, code, link);
+    } else {
+        snprintf(out, cap, "%s", id);
+    }
+}
+
+static void status_text(char *out, size_t cap)
+{
+    char radios[96] = "";
+    size_t o = 0;
+    bool any = false;
+    for (int i = 0; i < s_sess_count; i++) {
+        const sess_t *x = &s_sess[i];
+        if (!x->s) {
+            continue;
+        }
+        const char *what = x->mode == OS_RF_WMBUS_T1C1 ? "T1+C1" : mode_name(x->mode);
+        o += (size_t)snprintf(radios + o, sizeof radios - o, "%s%s %s", any ? " · " : "", x->info.name, what);
+        any = true;
+        if (o >= sizeof radios) {
+            break;
+        }
+    }
+    if (!any) {
+        snprintf(out, cap, "%s", T(T_NO_RADIO));
+        return;
+    }
+    if (s_meter_count == 1) {
+        snprintf(out, cap, T(T_STATUS_ONE), radios);
+    } else {
+        snprintf(out, cap, T(T_STATUS), radios, s_meter_count);
+    }
+}
+
+static void row_sub_text(const meter_t *mt, char *out, size_t cap)
+{
+    char ids[48];
+    char ago[24];
+    meter_ids(mt, ids, sizeof ids);
+    fmt_ago(mt->last_us, ago, sizeof ago);
+    snprintf(out, cap, "%s · %s · %s", ids, mode_name(mt->mode), ago);
+}
+
+/* ----------------------------------------------------------------- screens */
+
+static void build_meters(lv_obj_t *page)
+{
+    lv_obj_t *list = scroller(page);
+    memset(s_row_sub, 0, sizeof s_row_sub);
+    memset(s_row_rssi, 0, sizeof s_row_rssi);
+    if (s_meter_count == 0) {
+        lv_obj_t *c = card(list);
+        text(c, T(T_LISTENING), &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_LISTENING_SUB), &aether_font_20, C_DIM);
+        return;
+    }
+    /* In the order they were first heard: a signal changes with every
+     * frame, and a list sorted by it would move under the finger. */
+    for (int idx = 0; idx < s_meter_count; idx++) {
+        const meter_t *mt = &s_meters[idx];
+        lv_obj_t *row = lv_button_create(list);
+        lv_obj_set_style_bg_color(row, lv_color_hex(C_CARD), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
+        lv_obj_set_width(row, lv_pct(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
+        lv_obj_set_style_pad_left(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_right(row, 24, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_METER, idx));
+
+        lv_obj_t *bar = box(row, MEDIUM_C[meter_medium(mt)], 4);
+        lv_obj_set_clickable(bar, false);
+        lv_obj_set_size(bar, 8, 64);
+
+        lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+        lv_obj_set_width(mid, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(mid, 1);
+        char s[96];
+        meter_title(mt, s, sizeof s);
+        lv_obj_t *t = text(mid, s, &aether_font_26, C_TEXT);
+        lv_obj_set_width(t, lv_pct(100));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+        row_sub_text(mt, s, sizeof s);
+        s_row_sub[idx] = text(mid, s, &aether_font_20, C_DIM);
+        lv_obj_set_width(s_row_sub[idx], lv_pct(100));
+        lv_label_set_long_mode(s_row_sub[idx], LV_LABEL_LONG_WRAP);
+
+        lv_obj_t *right = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+        lv_obj_set_width(right, LV_SIZE_CONTENT);
+        lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        char r[24];
+        fmt_num(mt->rssi_x2 / 2.0, 0, r, sizeof r);
+        s_row_rssi[idx] = text(right, r, &aether_font_26, C_TEXT);
+        const state_t st = meter_state(mt);
+        text(right, T(STATE_T[st]), &aether_font_20, STATE_C[st]);
+    }
+}
+
+static void hex_text(const uint8_t *b, size_t n, size_t max, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (size_t i = 0; i < n && i < max && o + 4 < cap; i++) {
+        o += (size_t)snprintf(out + o, cap - o, i ? " %02X" : "%02X", b[i]);
+    }
+    if (n > max && o + 4 < cap) {
+        snprintf(out + o, cap - o, " …");
+    }
+}
+
+static void build_frames(lv_obj_t *page)
+{
+    lv_obj_t *list = scroller(page);
+    if (s_heard_count == 0) {
+        lv_obj_t *c = card(list);
+        text(c, T(T_LISTENING), &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_FRAMES_SUB), &aether_font_20, C_DIM);
+        return;
+    }
+    for (int k = 0; k < s_heard_count; k++) {
+        const heard_t *h = &s_heard[(s_heard_head - 1 - k + FRAMES_MAX) % FRAMES_MAX];
+        lv_obj_t *c = card(list);
+        lv_obj_set_style_pad_all(c, 16, LV_PART_MAIN);
+        char code[4];
+        char id[9];
+        char rssi[24];
+        char ago[24];
+        char line[128];
+        wm_mfct((uint16_t)(h->raw[1] | (h->raw[2] << 8)), code);
+        wm_id_text(h->raw + 3, id);
+        fmt_rssi(h->rssi_x2, rssi, sizeof rssi);
+        snprintf(line, sizeof line, "%s · %s %s · %u B · %s", mode_name(h->mode), code, id, h->len, rssi);
+        text(c, line, &aether_font_26, C_TEXT);
+        fmt_ago(h->t_us, ago, sizeof ago);
+        if (h->crc_bad) {
+            snprintf(line, sizeof line, "%s · %s", ago, T(T_CRC_BAD_BLOCKS));
+        } else {
+            snprintf(line, sizeof line, "%s · %s", ago, T(T_CRC_OK));
+        }
+        text(c, line, &aether_font_20, h->crc_bad ? C_WARN : C_DIM);
+        char hx[160];
+        hex_text(h->raw, h->len, 40, hx, sizeof hx);
+        wrap_text(c, hx, &aether_font_20, C_DIM);
+    }
+}
+
+static void lr_options(lv_obj_t *c, const os_rf_info_t *lora, bool alone)
+{
+    char s[96];
+    if (alone) {
+        snprintf(s, sizeof s, T(T_LR_LISTENS), lora->name);
+        text(c, s, &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, C_DIM);
+    }
+    snprintf(s, sizeof s, T(T_LR_ONE_MODE), lora->name);
+    wrap_text(c, s, &aether_font_20, C_DIM);
+    lv_obj_t *r = chips(c);
+    chip(r, "C1", A_LRMODE, LR_C1, s_lr_mode == LR_C1);
+    chip(r, "T1", A_LRMODE, LR_T1, s_lr_mode == LR_T1);
+    chip(r, T(T_ALTERNATE), A_LRMODE, LR_ALT, s_lr_mode == LR_ALT);
+}
+
+static void build_keys(lv_obj_t *page)
+{
+    lv_obj_t *list = scroller(page);
+    os_rf_info_t lora;
+    const bool has_lora = lora_info(&lora);
+    const bool cc = have_cc1101();
+    const bool lr = has_lora && !(lora.wmbus_modes & (1u << OS_RF_WMBUS_T1C1));
+
+    group(list, T(T_LISTEN));
+    lv_obj_t *c = card(list);
+    if (cc) {
+        text(c, T(T_CC_LISTENS), &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_CC_LISTENS_SUB), &aether_font_20, C_DIM);
+        if (has_lora) {
+            lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 16);
+            lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_top(r, 16, LV_PART_MAIN);
+            lv_obj_t *col = flex(r, LV_FLEX_FLOW_COLUMN, 4);
+            lv_obj_set_width(col, LV_SIZE_CONTENT);
+            lv_obj_set_flex_grow(col, 1);
+            char s[96];
+            snprintf(s, sizeof s, T(T_ALSO_LORA), lora.name);
+            wrap_text(col, s, &aether_font_26, C_TEXT);
+            wrap_text(col, T(T_ALSO_LORA_SUB), &aether_font_20, C_DIM);
+            lv_obj_t *sw = lv_switch_create(r);
+            lv_obj_set_size(sw, 96, 52);
+            lv_obj_set_ext_click_area(sw, 24);
+            if (s_also_lora) {
+                lv_obj_add_state(sw, LV_STATE_CHECKED);
+            }
+            lv_obj_add_event_cb(sw, act_cb, LV_EVENT_VALUE_CHANGED, ACT(A_ALSO, 0));
+            if (s_also_lora && lr) {
+                lr_options(c, &lora, false);
+            }
+        }
+    } else if (lr) {
+        lr_options(c, &lora, true);
+    } else if (has_lora) {
+        char s[96];
+        snprintf(s, sizeof s, T(T_SX_LISTENS), lora.name);
+        text(c, s, &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, C_DIM);
+    }
+
+    group(list, T(T_KEYS_GROUP));
+    lv_obj_t *k = card(list);
+    if (s_key_count == 0) {
+        text(k, T(T_NO_KEYS), &aether_font_26, C_TEXT);
+    }
+    for (int i = 0; i < s_key_count; i++) {
+        char id[9];
+        uint8_t a[6] = {0};
+        memcpy(a, s_keys[i].id, 4);
+        wm_id_text(a, id);
+        pair(k, id, s_keys[i].label[0] ? s_keys[i].label : T(T_KEY_AES));
+    }
+    wrap_text(k, T(T_KEYS_HOW), &aether_font_20, C_DIM);
+    lv_obj_t *r = chips(k);
+    chip(r, T(T_RELOAD), A_RELOAD, 0, false);
+}
+
+static const int QUANTITY_T[WM_Q_COUNT] = {
+    T_Q_VALUE, T_Q_ENERGY, T_Q_VOLUME, T_Q_MASS, T_Q_POWER, T_Q_FLOW, T_Q_FLOW_TEMP,
+    T_Q_RETURN_TEMP, T_Q_TEMP_DIFF, T_Q_EXT_TEMP, T_Q_PRESSURE, T_Q_HCA, T_Q_DATE, T_Q_DATETIME,
+};
+
+static void record_value(const wm_record_t *r, char *out, size_t cap)
+{
+    char n[32];
+    switch (r->q) {
+    case WM_Q_ENERGY:
+        fmt_num(r->value / 1000.0, 3, n, sizeof n);
+        snprintf(out, cap, "%s kWh", n);
+        break;
+    case WM_Q_VOLUME:
+        fmt_num(r->value, 3, n, sizeof n);
+        snprintf(out, cap, "%s m³", n);
+        break;
+    case WM_Q_MASS:
+        fmt_num(r->value, 3, n, sizeof n);
+        snprintf(out, cap, "%s kg", n);
+        break;
+    case WM_Q_POWER:
+        fmt_num(r->value / 1000.0, 3, n, sizeof n);
+        snprintf(out, cap, "%s kW", n);
+        break;
+    case WM_Q_FLOW:
+        fmt_num(r->value, 3, n, sizeof n);
+        snprintf(out, cap, "%s m³/h", n);
+        break;
+    case WM_Q_FLOW_TEMP:
+    case WM_Q_RETURN_TEMP:
+    case WM_Q_EXT_TEMP:
+        fmt_num(r->value, 2, n, sizeof n);
+        snprintf(out, cap, "%s °C", n);
+        break;
+    case WM_Q_TEMP_DIFF:
+        fmt_num(r->value, 2, n, sizeof n);
+        snprintf(out, cap, "%s K", n);
+        break;
+    case WM_Q_PRESSURE:
+        fmt_num(r->value, 3, n, sizeof n);
+        snprintf(out, cap, "%s bar", n);
+        break;
+    case WM_Q_DATE:
+    case WM_Q_DATETIME: {
+        const uint32_t d = (uint32_t)r->value;
+        if (r->q == WM_Q_DATE) {
+            snprintf(out, cap, "%04u-%02u-%02u", (unsigned)(d / 10000), (unsigned)(d / 100 % 100), (unsigned)(d % 100));
+        } else {
+            snprintf(out, cap, "%04u-%02u-%02u %02u:%02u", (unsigned)(d / 10000), (unsigned)(d / 100 % 100),
+                (unsigned)(d % 100), (unsigned)(r->minutes / 60), (unsigned)(r->minutes % 60));
+        }
+        break;
+    }
+    default:
+        fmt_num(r->value, 3, out, cap);
+        break;
+    }
+}
+
+/* A flow temperature is a heating circuit's; on a gas or water meter the
+ * same VIF is the medium's own temperature. */
+static void record_label(const wm_record_t *r, bool heating, char *out, size_t cap)
+{
+    const char *q = T(r->q == WM_Q_FLOW_TEMP && !heating ? T_Q_TEMP : QUANTITY_T[r->q]);
+    const char *fn = "";
+    if (r->function == 1) {
+        fn = T(T_MAX);
+    } else if (r->function == 2) {
+        fn = T(T_MIN);
+    }
+    if (r->storage) {
+        snprintf(out, cap, T(T_STORED), q, fn, (unsigned)r->storage);
+    } else {
+        snprintf(out, cap, "%s%s", q, fn);
+    }
+}
+
+static void build_detail(lv_obj_t *page, const meter_t *mt)
+{
+    lv_obj_t *list = scroller(page);
+    const wm_frame_t *f = &mt->f;
+    uint16_t m;
+    const uint8_t *a;
+    wm_meter_address(f, &m, &a);
+    char s[160];
+    char id[9];
+    char code[4];
+
+    meter_title(mt, s, sizeof s);
+    wrap_text(list, s, &aether_font_32, C_TEXT);
+    wm_id_text(a, id);
+    wm_mfct(m, code);
+    snprintf(s, sizeof s, T(T_DETAIL_SUB), code, id, (unsigned)a[4], (unsigned)a[5], mode_name(mt->mode));
+    wrap_text(list, s, &aether_font_20, C_DIM);
+    if (f->tpl_long && (m != mt->m || memcmp(a, mt->a, 4) != 0)) {
+        char link[9];
+        wm_mfct(mt->m, code);
+        wm_id_text(mt->a, link);
+        snprintf(s, sizeof s, T(T_VIA_CONVERTER), code, link);
+        wrap_text(list, s, &aether_font_20, C_DIM);
+    }
+
+    const state_t st = meter_state(mt);
+    const wm_medium_t medium = meter_medium(mt);
+    const bool heating = medium == WM_MEDIUM_HEAT || medium == WM_MEDIUM_WARM_WATER ||
+                         medium == WM_MEDIUM_COOLING || medium == WM_MEDIUM_HCA;
+    lv_obj_t *c = card(list);
+    if (st == ST_DAMAGED) {
+        text(c, T(T_DAMAGED), &aether_font_26, C_WARN);
+        wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
+    } else if (f->compact5) {
+        text(c, T(T_THIS_PERIOD), &aether_font_20, C_DIM);
+        lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 12);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        snprintf(s, sizeof s, "%lu", (unsigned long)f->c5_current);
+        text(r, s, &aether_display_48, C_TEXT);
+        text(r, "kWh", &aether_font_26, C_DIM);
+        snprintf(s, sizeof s, T(T_LAST_PERIOD), (unsigned long)f->c5_previous);
+        text(c, s, &aether_font_26, C_DIM);
+    } else if (f->records > 0 && (st == ST_READABLE || st == ST_KEY_OK)) {
+        for (int i = 0; i < f->records; i++) {
+            char k[64];
+            char v[48];
+            record_label(&f->rec[i], heating, k, sizeof k);
+            record_value(&f->rec[i], v, sizeof v);
+            pair(c, k, v);
+        }
+    } else if (st == ST_ENCRYPTED) {
+        if (f->sec == WM_UNSUPPORTED || (f->sec_mode != 5 && f->sec_mode != 7)) {
+            text(c, T(T_ENCRYPTED_OTHER), &aether_font_26, C_WARN);
+        } else {
+            snprintf(s, sizeof s, T(T_ENCRYPTED_MODE), (int)f->sec_mode);
+            text(c, s, &aether_font_26, C_WARN);
+        }
+        wrap_text(c, T(T_ENCRYPTED_SUB), &aether_font_20, C_DIM);
+    } else if (st == ST_BAD_KEY) {
+        text(c, T(T_BAD_KEY), &aether_font_26, C_BAD);
+        wrap_text(c, T(T_BAD_KEY_SUB), &aether_font_20, C_DIM);
+    } else {
+        /* Plain or opened, and in a layout of the manufacturer's own. */
+        text(c, T(T_UNKNOWN), &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_UNKNOWN_SUB), &aether_font_20, C_DIM);
+    }
+
+    lv_obj_t *d = card(list);
+    if (f->afl_has_mcr) {
+        const uint32_t mcr = (uint32_t)f->afl_mcr[0] | ((uint32_t)f->afl_mcr[1] << 8) |
+                             ((uint32_t)f->afl_mcr[2] << 16) | ((uint32_t)f->afl_mcr[3] << 24);
+        snprintf(s, sizeof s, "%lu", (unsigned long)mcr);
+        pair(d, T(T_MESSAGE_NO), s);
+    }
+    char rssi[24];
+    fmt_rssi(mt->rssi_x2, rssi, sizeof rssi);
+    if (mt->lqi) {
+        snprintf(s, sizeof s, "%s · LQI %u", rssi, mt->lqi);
+    } else {
+        snprintf(s, sizeof s, "%s", rssi); /* the radio gives none */
+    }
+    pair(d, T(T_SIGNAL), s);
+    if (mt->crc_bad) {
+        snprintf(s, sizeof s, T(T_FRAMES_BAD), (unsigned long)mt->frames, (unsigned long)mt->crc_bad);
+    } else {
+        snprintf(s, sizeof s, "%lu", (unsigned long)mt->frames);
+    }
+    pair(d, T(T_FRAMES), s);
+    if (mt->frames > 1) {
+        const int64_t every = (mt->last_us - mt->first_us) / (int64_t)(mt->frames - 1) / 1000000;
+        if (every < 120) {
+            snprintf(s, sizeof s, T(T_EVERY_S), (int)every);
+        } else {
+            snprintf(s, sizeof s, T(T_EVERY_M), (int)((every + 30) / 60));
+        }
+        pair(d, T(T_INTERVAL), s);
+    }
+    fmt_ago(mt->last_us, s, sizeof s);
+    pair(d, T(T_LAST), s);
+
+    size_t o = 0;
+    s[0] = '\0';
+    if (f->ell) {
+        o += (size_t)snprintf(s + o, sizeof s - o, "ELL (%02X)", f->ell_ci);
+    }
+    if (f->afl && o < sizeof s) {
+        o += (size_t)snprintf(s + o, sizeof s - o, "%sAFL%s (90)", o ? " · " : "", f->afl_mac_len ? " + MAC" : "");
+    }
+    if (f->tpl_ci && o < sizeof s) {
+        snprintf(s + o, sizeof s - o, "%sTPL (%02X)", o ? " · " : "", f->tpl_ci);
+    }
+    if (s[0]) {
+        pair(d, T(T_LAYERS), s);
+    }
+
+    group(list, T(T_LAST_FRAME));
+    lv_obj_t *h = card(list);
+    char hx[WM_FRAME_MAX * 3 + 8];
+    hex_text(mt->raw, mt->len, WM_FRAME_MAX, hx, sizeof hx);
+    wrap_text(h, hx, &aether_font_20, C_DIM);
+}
+
+static void render(void)
+{
+    s_pending = false;
+    s_dirty = false;
+    s_last_render_us = esp_timer_get_time();
+    if (!s_root) {
+        return;
+    }
+    lv_obj_clean(s_root);
+    s_status = NULL;
+    memset(s_row_sub, 0, sizeof s_row_sub);
+    memset(s_row_rssi, 0, sizeof s_row_rssi);
+    lv_obj_set_scrollable(s_root, false);
+    lv_obj_update_layout(s_root);
+    const int w = lv_obj_get_width(s_root);
+    const int h = lv_obj_get_height(s_root);
+    s_wide = w > h;
+
+    lv_obj_t *page = box(s_root, 0, 0);
+    lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_clickable(page, false);
+    lv_obj_set_size(page, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_pad_hor(page, 32, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(page, s_wide ? 8 : 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(page, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
+
+    if (s_detail >= 0 && s_detail < s_meter_count) {
+        build_detail(page, &s_meters[s_detail]);
+        return;
+    }
+    s_detail = -1;
+    lv_obj_t *tabs = chips(page);
+    lv_obj_set_style_pad_top(tabs, 0, LV_PART_MAIN);
+    /* Tighter than an option chip, so the three fit one row on the TFT's
+     * narrower portrait in every language. */
+    const int tab_v[] = {TAB_METERS, TAB_FRAMES, TAB_KEYS};
+    const int tab_t[] = {T_TAB_METERS, T_TAB_FRAMES, T_TAB_KEYS};
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *t = chip(tabs, T(tab_t[i]), A_TAB, tab_v[i], s_tab == tab_v[i]);
+        lv_obj_set_style_pad_hor(t, 16, LV_PART_MAIN);
+    }
+    char st[160];
+    status_text(st, sizeof st);
+    s_status = wrap_text(page, st, &aether_font_20, C_DIM);
+    switch (s_tab) {
+    case TAB_FRAMES: build_frames(page); break;
+    case TAB_KEYS: build_keys(page); break;
+    default: build_meters(page); break;
+    }
+}
+
+static void render_async(void *arg)
+{
+    (void)arg;
+    render();
+}
+
+static void request_render(void)
+{
+    if (!s_pending) {
+        s_pending = true;
+        lv_async_call(render_async, NULL);
+    }
+}
+
+/* Each second: the ages and signals in place; a rebuild when the list grew
+ * or the frames tab has new ones (not more than once a second). */
+static void refresh_in_place(void)
+{
+    char s[160];
+    if (s_status) {
+        status_text(s, sizeof s);
+        lv_label_set_text(s_status, s);
+    }
+    for (int i = 0; i < s_meter_count; i++) {
+        if (s_row_sub[i]) {
+            row_sub_text(&s_meters[i], s, sizeof s);
+            lv_label_set_text(s_row_sub[i], s);
+        }
+        if (s_row_rssi[i]) {
+            fmt_num(s_meters[i].rssi_x2 / 2.0, 0, s, sizeof s);
+            lv_label_set_text(s_row_rssi[i], s);
+        }
+    }
+}
+
+static void tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    radio_tick();
+    const int64_t now = esp_timer_get_time();
+    if (now - s_last_render_us < 1000000) {
+        return;
+    }
+    if (s_dirty) {
+        request_render();
+    } else {
+        s_last_render_us = now;
+        refresh_in_place();
+    }
+}
+
+/* ------------------------------------------------------------------ actions */
+
+static void act_cb(lv_event_t *e)
+{
+    const uintptr_t c = (uintptr_t)lv_event_get_user_data(e);
+    const int a = (int)(c >> 16);
+    const int v = (int)(c & 0xffff);
+    switch ((action_t)a) {
+    case A_TAB:
+        s_tab = v;
+        break;
+    case A_METER:
+        s_detail = v;
+        break;
+    case A_LRMODE:
+        s_lr_mode = v;
+        settings_save();
+        radios_plan();
+        break;
+    case A_ALSO:
+        s_also_lora = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
+        settings_save();
+        radios_plan();
+        break;
+    case A_RELOAD:
+        keys_load();
+        for (int i = 0; i < s_meter_count; i++) {
+            if (s_meters[i].good) {
+                take_apart(s_meters[i].raw, s_meters[i].len, &s_meters[i].f);
+            }
+        }
+        break;
+    }
+    request_render();
+}
+
+/* ---------------------------------------------------------------- lifecycle */
+
+static void on_resize(lv_event_t *e)
+{
+    (void)e;
+    request_render();
+}
+
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    s_pending = false;
+    s_tab = TAB_METERS;
+    s_detail = -1;
+    s_meter_count = 0;
+    s_heard_head = s_heard_count = 0;
+    s_meters = calloc(METERS_MAX, sizeof *s_meters);
+    s_heard = calloc(FRAMES_MAX, sizeof *s_heard);
+    settings_load();
+    keys_load();
+    if (s_meters && s_heard) {
+        radios_plan();
+    }
+    render();
+    lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
+    s_tick = lv_timer_create(tick_cb, TICK_MS, NULL);
+}
+
+static void on_destroy(void)
+{
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
+    if (s_pending) {
+        lv_async_call_cancel(render_async, NULL);
+        s_pending = false;
+    }
+    radios_stop();
+    free(s_meters);
+    free(s_heard);
+    s_meters = NULL;
+    s_heard = NULL;
+    s_root = NULL;
+}
+
+static bool on_back(void)
+{
+    if (s_detail < 0) {
+        return false;
+    }
+    s_detail = -1;
+    request_render();
+    return true;
+}
+
+/* Its name, icon and colour are in apps/wmbus/manifest.json. */
+static const aether_app_t APP = {
+    .api = AETHER_API,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+    .on_back = on_back,
+};
+AETHER_APP(APP) // NOLINT(bugprone-casting-through-void): the SDK's entry macro; C has no reinterpret_cast

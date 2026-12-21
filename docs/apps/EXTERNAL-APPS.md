@@ -357,8 +357,9 @@ The simulator trusts, besides `trusted_keys.txt`, the keys in
 `AETHER_SIM_APP_KEYS` (hex, comma-separated), so a test can sign packages with
 a key of its own.
 
-`test/host/run_appload_ui.py` builds directories from `test/apps/probe`,
-`apps/2048` and `apps/walkie` into a scratch card:
+`test/host/run_appload_ui.py` builds directories from `test/apps/probe`
+and the published apps in `apps/`, each for its manifest's API, into a
+scratch card:
 
 - **probe** leaks one of everything it can, writes and reads its data file,
   tries a name outside its directory, and opens its own NVS namespace and the
@@ -369,7 +370,9 @@ a key of its own.
 - **crasher** is the target of the safe-mode pass, which starts with
   `AETHER_SIM_RESET_REASON=panic` and the opening mark left for it;
 - **2048**, the published game, built from its own sources and strings;
+- **cheatsheets**, as published;
 - **walkie**, with settings an older Walkie left in NVS;
+- **wmbus**, on the simulated LR2021 and its meters;
 
 and three packages of the probe:
 
@@ -394,7 +397,10 @@ It then checks, on both panels and in both orientations:
 - that Walkie's NVS settings reach its data file byte for byte and leave NVS;
 - that swipes on 2048's board move the tiles and never open the shade, that
   Undo restores the previous board, and that the game is on the card and
-  resumes when it opens again.
+  resumes when it opens again;
+- that wM-Bus holds the LoRa chip while it listens, lists the simulated
+  meters with their states, opens one to its readings, and lets the chip go
+  and leaves no timer when it closes.
 
 ## 10. Measured (V1)
 

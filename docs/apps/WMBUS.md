@@ -1,0 +1,134 @@
+# wM-Bus
+
+The water, heat, gas and electricity meters around the device, as they send
+on 868.95 MHz (wireless M-Bus, EN 13757-4, modes T1 and C1). An external app:
+it lives on the microSD, is released apart from Aether (`app-wmbus-v<version>`)
+and listens through the app radio API, `os_rf.h` ([RADIO.md](../RADIO.md),
+[APPS-SDK.md](../APPS-SDK.md)). Its sources are `apps/wmbus/`. It only
+listens: nothing is ever sent.
+
+## 1. Screens
+
+**Meters.** One row per meter, in the order they were first heard: a bar in
+the colour of what it measures, what it is and who made it, its number, the
+mode of its last frame, how long ago, the signal in dBm and its state:
+
+| State | Meaning |
+|---|---|
+| Readable | Plain frame, laid out by this app |
+| Encrypted | AES, and no key for it in `keys.txt` |
+| Key OK | Decrypted with the key from `keys.txt` |
+| Wrong key | A key is there for it, and the frame's check fails with it |
+| Unknown | Plain, in a layout this app does not read |
+| Damaged | Every frame so far had a block whose CRC failed: who sent it is known, its readings are not |
+
+Above the list, the radios listening, their modes and the count of meters.
+
+**A meter.** Its readings in large type (a Techem Compact V's this period and
+last period, or every OMS record with its unit, storage number and
+maximum/minimum), or what is in the way of reading them; then the message
+counter of its encryption layer, the last signal and LQI, how many frames and
+how many with a bad CRC, the interval between frames, when it was last heard,
+the layers the frame carries (ELL, AFL with its MAC, TPL with its CI) and the
+whole last frame in hexadecimal. A meter behind a radio converter is named by
+its own address, with the converter's beside it. Back returns to the list.
+
+A frame whose first block fails its CRC is noise: its address cannot be
+trusted, so it shows under Frames and lists no meter. A frame with a later
+block bad names its meter, and keeps the meter's last good reading. Copies of
+one transmission that two radios hear, or that arrive within a second, count
+as one frame, with the strongest copy's signal; it counts as bad only if no
+copy passed every CRC.
+
+**Frames.** The last 40 frames, newest first: mode, manufacturer and number,
+length, signal, whether every block passed its CRC, and the first 40 bytes.
+
+**Keys.** Which radios listen and their options (§2), the keys read from the
+card and how to add one.
+
+## 2. Radios
+
+| Board | Listens with | Mode |
+|---|---|---|
+| Keyboard attached (V1, V2) | The CC1101 | T1 and C1 together; Meshtastic carries on |
+| Keyboard attached, *Also listen with* on | The CC1101 and the LoRa chip, at once | The LoRa chip pauses Meshtastic |
+| V1 with an SX1262 | The SX1262 | T1 and C1 together; Meshtastic pauses |
+| V1 with an LR2021, V2, AIR | The LR2021's modem | C1, T1, or both in turns of 30 s |
+
+The LR2021's wM-Bus modem hears one mode at a time, and on the SX1262 and
+the CC1101 the firmware decodes both from one packet receiver
+([RADIO.md](../RADIO.md)). A meter heard on two radios is one row. While a
+session is open the app holds its chip (`os_chip_claim`), which is what pauses
+Meshtastic on the LoRa chip and lets it go on close. Pulling the keyboard
+stops the CC1101's session; the app plans its radios again two seconds later,
+and again when the keyboard comes back.
+
+## 3. Measured
+
+On V1, with the meters of a block of flats 20 to 30 m away through walls:
+
+| Board | Radios | What it heard |
+|---|---|---|
+| SX1262 + keyboard | CC1101 and SX1262 at once, T1 and C1 | 45 to 52 meters within a few minutes. Techem Compact V heat meters (T1) Readable, with this and last period; Hydrometer water and hot-water meters behind Techem radio converters (C1, mode 7, ELL + AFL with its MAC + TPL) Encrypted |
+| LR2021, TFT panel | The LR2021's modem, C1 and T1 in turns | 21 meters in 200 s: the same Compact V meters Readable, the converters Encrypted. Several T1 meters at -93 to -105 dBm arrived only with a bad block, and show as Damaged until a clean frame comes |
+
+## 4. What it reads
+
+The frame from its C field, as `os_rf` hands it over: link layer (manufacturer
+and number), the extended link layer (CI 8C–8F, with its AES-CTR), the
+authentication and fragmentation layer (CI 90: message counter and CMAC) and
+the transport layer (CI 72 long, 7A short, 78 none).
+
+- **AES mode 5** (CBC, IV from the address and access number) and **mode 7**
+  (CBC with a zero IV, keys derived by CMAC from the message counter, KDF 1,
+  and the frame's CMAC checked) open with a key; the ELL's AES-CTR is checked
+  by its payload CRC. A key is right when the data opens to `2F 2F` and, in
+  mode 7, the MAC matches.
+- **OMS records** (EN 13757-3): energy, volume, mass, power, flow, flow and
+  return temperature, their difference, outside temperature, pressure, heat
+  cost allocator units, dates and date-times; storage numbers and maximum or
+  minimum. A record walk that runs off the end of the data, meets an
+  impossible length or a request's "no data" field is a manufacturer's own
+  layout, and then no value is shown rather than numbers that only look like
+  readings.
+- **Techem Compact V** (CI A1/A2 from the heat meters wmbusmeters' `compact5`
+  driver lists): this period's and last period's kWh.
+
+The crypto, the layers and the readings are host-tested
+(`test/host/test_wmbus.c`): AES against FIPS-197 and SP 800-38A, CMAC against
+RFC 4493, and the frames against the readings wmbusmeters publishes for its
+test telegrams (iPERL, Diehl, EV200, Aerius, Emerlin, Compact V, an Apator in
+mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under ELL CTR).
+
+## 5. Keys
+
+A meter's AES key comes from whoever supplies the meter. The app reads them
+from `/sdcard/appdata/wmbus/keys.txt`, which the device page's Files tab can
+edit ([FILE-SERVICE.md](../FILE-SERVICE.md)): one line per meter, its number
+as printed (8 digits), its key as 32 hexadecimal digits and an optional name;
+`#` starts a comment.
+
+```
+# number   key                              name
+12345678   00112233445566778899AABBCCDDEEFF Kitchen water
+```
+
+A frame is matched by the meter's own number (the transport layer's, when a
+radio converter carries it), then by the link layer's. *Read keys again*
+reloads the file and opens every meter's last frame with it.
+
+## 6. What it does not do
+
+- Type a key on the device: the app API has no system keyboard.
+- Log readings to the card: the app API has no wall clock to stamp them with.
+- Read manufacturers' own layouts other than the Compact V (Apator 162,
+  Kamstrup's compact frames): those are shown as frames, with their state.
+- Hear S, N or the other wM-Bus modes, or decode format B from a real meter
+  (format B is decoded, not yet received from one).
+- Send anything, ever.
+
+## 7. Settings and data
+
+`/sdcard/appdata/wmbus/settings`: a version byte, the LR2021's mode and the
+*Also listen with* switch. `keys.txt` beside it. Nothing else is written; the
+meters and frames are kept only while the app is open.
